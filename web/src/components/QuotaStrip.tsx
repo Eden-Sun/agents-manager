@@ -559,7 +559,7 @@ function Gauge({
             </span>
           ) : null}
         </span>
-        {compact && !entry.identity ? null : (
+        {compact && !entry.identity && entry.kind !== 'agy' ? null : (
           <span className={`quota-identity${loggedOut ? ' logged-out' : ''}`} aria-hidden="true">
             {quotaIdentityLabel(entry.kind, entry.identity)}
           </span>

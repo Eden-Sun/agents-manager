@@ -34,3 +34,21 @@ test('agy 身份每個一格、標身份名；還沒有讀數的身份也列出�
   const title = ag1?.querySelector('.quota-bars-open')?.getAttribute('aria-label') ?? ''
   assert.ok(title.includes('agy · ag1'), title || 'no ag1 cell')
 })
+
+test('手機 compact 模式下預設 agy 仍顯示 ag0，不因 entry.identity 為 null 被隱藏', async () => {
+  const original = window.matchMedia
+  window.matchMedia = ((q: string) => ({ matches: q.includes('max-width: 640px'), media: q, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia
+  try {
+    mockApi(sharedMock)
+    await useStore.getState().refreshState()
+    useStore.setState({ identities: [agyIdent('ag2')] } as never)
+    await useStore.getState().loadQuota()
+    useStore.setState({ quota: { agy: agyQuota(40), 'agy:ag2': agyQuota(25) } } as never)
+    await mount(<QuotaStrip />)
+    await until(() => document.querySelectorAll('.quota-hp.agy').length >= 2, 'compact 下預設與 ag2 都畫出來')
+    const names = [...document.querySelectorAll<HTMLElement>('.quota-hp.agy')].map((el) => el.querySelector('.quota-identity')?.textContent ?? '')
+    assert.ok(names.includes('ag0') && names.includes('ag2'), JSON.stringify(names))
+  } finally {
+    window.matchMedia = original
+  }
+})
