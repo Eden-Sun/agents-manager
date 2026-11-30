@@ -414,15 +414,14 @@ is pinned by `daemon-swap_test.sh`:
   list must also be read successfully and be non-empty. Exception (issue #771): the status is read once before the daemon
   is stopped, and if it was `waiting_quota` **before** the swap and still is after, it is treated as a quota wait unrelated
   to the new version and does not roll back (the log says so). Healthy before and `waiting_quota` after, or an unreadable
-  "before", still rolls back. When the AGM supervisor is deliberately disabled — `/api/supervisor` reports
-  `desired_running: false` (a JSON boolean) both before and after the swap — the AGM liveness check and its `SETTLE` wait
-  are skipped (log: `AGM 已停用，略過 supervisor 檢查`). A `stopped` status alone is not enough: a missing or non-boolean
-  field, `true`, or a change between before and after still runs the check, and `stopped` then rolls back. Env
-  `SWAP_SKIP_SUPERVISOR=1` forces the skip; it exists for the first swap away from a daemon that predates the field (set
-  it in a drop-in for `com.agm.daemon-update.service`, `Environment=SWAP_SKIP_SUPERVISOR=1`, `systemctl --user
-  daemon-reload`; the kick passes its environment to `daemon-swap.sh`), and should be removed once the new daemon is up.
-  Skipping never covers the `last_deploy.sha_full`/`dirty` check, `/api/session`, health, schema, the restart lease or
-  the bot list. A sha that earlier landed in `daemon-update.rejected` because of this rule (09a2438d on
+  "before", still rolls back. After the `SETTLE` soak the pid must still be the new daemon's and `agm health` must pass; then the
+  status value is compared unless one rule applies, read from the **new** daemon's `/api/supervisor` (script and binary
+  ship from the same sha, so the field is always there; no env is needed for the first swap): `configured: false`
+  (`not_configured`) or `desired_running: false` (AGM deliberately stopped). If the new daemon reports no
+  `desired_running`, the fallback is "stopped before and after the swap". Env `SWAP_SKIP_SUPERVISOR=1` is an emergency
+  override only. The log names the rule applied. `desired_running: true` with `stopped` rolls back. Skipping the status
+  comparison never skips the soak, the `last_deploy.sha_full`/`dirty` check, `/api/session`, health, schema, the restart
+  lease or the bot list. A sha that earlier landed in `daemon-update.rejected` because of this rule (09a2438d on
   2026-10-02) is not released automatically: once you are sure it was innocent, delete that line from the file
   (`grep -vx <full sha> daemon-update.rejected`) and the next round will pick it up again.
 

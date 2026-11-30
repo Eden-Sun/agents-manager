@@ -114,7 +114,7 @@ setup() {
   export STUB_WINDOW_APPROVAL=ap-auto-1
   export STUB_RECHECK_WORKING="" STUB_RECHECK_DELIVERING="" STUB_ESCALATED_APPROVAL=""
   export STUB_WINDOW_ESCALATED_BY="" STUB_RECHECK_UNREADABLE="" STUB_RECHECK_OTHER_LEASE="" STUB_RECHECK_NO_FIELDS=""
-  unset STUB_SUPERVISOR_BEFORE STUB_QUOTA_RESET_AT STUB_DESIRED_BEFORE STUB_DESIRED SWAP_SKIP_SUPERVISOR
+  unset STUB_SUPERVISOR_BEFORE STUB_QUOTA_RESET_AT STUB_DESIRED_BEFORE STUB_DESIRED STUB_CONFIGURED SWAP_SKIP_SUPERVISOR STUB_PID_AFTER_SOAK STUB_HEALTH_OK_CALLS
   export SWAP_SETTLE_SECS=0
   export STUB_RELEASE_FAIL=""
   export STUB_RENEW_FAIL=""
@@ -185,12 +185,14 @@ case "$sub:$op" in
       fi
       [ -n "${STUB_RELEASE_FAIL:-}" ] && { printf '{"error":"http_error","status":409,"detail":{"error":"conflict","reason":"fence_mismatch"}}'; exit 1; }
       printf '{"released":true}' ;;
-  health:*)      [ -n "$STUB_HEALTH_OK" ] || exit 1; printf '{"status":"healthy"}' ;;
+  health:*)      [ -n "$STUB_HEALTH_OK" ] || exit 1
+                 if [ -n "${STUB_HEALTH_OK_CALLS:-}" ] && [ "$(grep -cE '(^| )health( |$)' "$AGM_DIR/calls.log")" -gt "$STUB_HEALTH_OK_CALLS" ]; then exit 1; fi
+                 printf '{"status":"healthy"}' ;;
   supervisor:*)  sup_calls=$(grep -c ' supervisor' "$AGM_DIR/calls.log" 2>/dev/null || true); sup_calls=${sup_calls:-0}
                  if [ -n "$STUB_AGM_SUPERVISOR_FAIL" ] || [ "${STUB_AGM_SUPERVISOR_FAIL_AT:-0}" = "$sup_calls" ]; then printf '{"status":"idle"}'; exit 1; fi
                  # 換版前（started 還沒出現）可用 STUB_SUPERVISOR_BEFORE 單獨指定；沒設就跟換版後同一個值。
                  if [ ! -e "$AGM_DIR/started" ] && [ -n "${STUB_SUPERVISOR_BEFORE+x}" ]; then printf '{"status":"%s"%s}' "$STUB_SUPERVISOR_BEFORE" "${STUB_DESIRED_BEFORE:+,\"desired_running\":$STUB_DESIRED_BEFORE}"; exit 0; fi
-                 printf '{"status":"%s"%s,"quota_reset_at":%s,"last_deploy":{"sha":"x","sha_full":"%s","dirty":%s}}' "$STUB_SUPERVISOR" "${STUB_DESIRED:+,\"desired_running\":$STUB_DESIRED}" "$( [ -n "${STUB_QUOTA_RESET_AT:-}" ] && printf '"%s"' "$STUB_QUOTA_RESET_AT" || printf null )" "$STUB_DAEMON_SHA" "${STUB_DAEMON_DIRTY:-false}" ;;
+                 printf '{"status":"%s"%s,"quota_reset_at":%s,"last_deploy":{"sha":"x","sha_full":"%s","dirty":%s}}' "$STUB_SUPERVISOR" "${STUB_DESIRED:+,\"desired_running\":$STUB_DESIRED}${STUB_CONFIGURED:+,\"configured\":$STUB_CONFIGURED}" "$( [ -n "${STUB_QUOTA_RESET_AT:-}" ] && printf '"%s"' "$STUB_QUOTA_RESET_AT" || printf null )" "$STUB_DAEMON_SHA" "${STUB_DAEMON_DIRTY:-false}" ;;
   state:*)       if [ -e "$AGM_DIR/started" ]; then
                    phase=after
                    n=$(cat "$ROOT/after-state-reads" 2>/dev/null || echo 0); n=$((n + 1)); echo "$n" > "$ROOT/after-state-reads"
@@ -310,6 +312,10 @@ STUB
 cat > "$ROOT/bin/pgrep" <<'STUB'
 #!/bin/bash
 [ -z "${STUB_NO_PID:-}" ] || exit 1
+if [ -n "${STUB_PID_AFTER_SOAK:-}" ] && [ -e "$AGM_DIR/started" ]; then
+  n=$(cat "$AGM_DIR/pgrep-after" 2>/dev/null || echo 0); n=$((n + 1)); echo "$n" > "$AGM_DIR/pgrep-after"
+  if [ "$n" -gt 1 ]; then printf '%s\n' "$STUB_PID_AFTER_SOAK"; exit 0; fi
+fi
 if [ -n "${STUB_PID_AFTER_START:-}" ] && [ -e "$AGM_DIR/started" ]; then
   printf '%s\n' "$STUB_PID_AFTER_START"
 else
@@ -828,7 +834,7 @@ check_eq "supervisor 讀取失敗後還原舊 binary" "old-binary" "$(cat "$AGM_
 teardown
 
 setup 10 10
-export STUB_AGM_SUPERVISOR_FAIL_AT=3
+export STUB_AGM_SUPERVISOR_FAIL_AT=2
 rc=$(run)
 check_eq "新 daemon provenance 讀取失敗即回滾（rc=7）" "7" "$rc"
 check "provenance 讀取失敗原因清楚" "新 daemon 的 agm supervisor 讀取失敗" "$SWAP_LOG"
@@ -897,60 +903,80 @@ for status in stopped failed unknown; do
 done
 
 setup 10 10
-export STUB_SUPERVISOR_BEFORE="stopped" STUB_SUPERVISOR="stopped" STUB_DESIRED_BEFORE=false STUB_DESIRED=false SWAP_SETTLE_SECS=30
-t0=$(date +%s); rc=$(run); t1=$(date +%s)
-check_eq "AGM 明確停用（desired_running 前後都 false）不回滾（rc=0）" "0" "$rc"
-check "log 講明略過 supervisor 檢查" "AGM 已停用，略過 supervisor 檢查（換版前後 desired_running 都是 false）" "$SWAP_LOG"
-check_no "略過時不讀換版後 status" "supervisor status: stopped" "$SWAP_LOG"
-check_eq "略過時不等 SETTLE（30 秒）" "yes" "$( [ $((t1 - t0)) -lt 25 ] && echo yes || echo no )"
+export STUB_SUPERVISOR_BEFORE="" STUB_SUPERVISOR="stopped" STUB_DESIRED=false
+rc=$(run)
+check_eq "換版前讀不到、新 daemon desired_running=false 不回滾（rc=0）" "0" "$rc"
+check "log 寫明套用 desired_running=false" "supervisor 狀態值不比對：套用 desired_running=false（status=stopped）" "$SWAP_LOG"
+check "略過比對仍有浸泡檢查" "soak ok: pid" "$SWAP_LOG"
 check_eq "AGM 停用時新 binary 留在線上" "new-binary" "$(tail -1 "$AGM_REPO/target/release/agents-managerd")"
 teardown
 
 setup 10 10
-export STUB_SUPERVISOR_BEFORE="stopped" STUB_SUPERVISOR="stopped" STUB_DESIRED_BEFORE=true STUB_DESIRED=true
+export STUB_SUPERVISOR_BEFORE="stopped" STUB_SUPERVISOR="stopped" STUB_DESIRED=true
 rc=$(run)
-check_eq "應運行（desired_running=true）卻 stopped 要 rollback（rc=7）" "7" "$rc"
+check_eq "desired_running=true 卻 stopped 要 rollback（rc=7）" "7" "$rc"
 check "應運行卻 stopped 講明不健康" "supervisor status 不健康或未知（stopped）" "$SWAP_LOG"
+check_no "desired true 不走 PRE_SUP 退回" "PRE_SUP 退回" "$SWAP_LOG"
 teardown
 
-for case in "stopped||" "stopped|false|" "stopped||false" "stopped|\"false\"|\"false\"" "stopped|false|true"; do
-  IFS='|' read -r post dpre dpost <<< "$case"
+setup 10 10
+export STUB_SUPERVISOR_BEFORE="not_configured" STUB_SUPERVISOR="not_configured" STUB_CONFIGURED=false STUB_DESIRED=true
+rc=$(run)
+check_eq "not_configured 不回滾（rc=0）" "0" "$rc"
+check "log 寫明套用 not_configured" "supervisor 狀態值不比對：套用 not_configured" "$SWAP_LOG"
+teardown
+
+setup 10 10
+export STUB_SUPERVISOR_BEFORE="stopped" STUB_SUPERVISOR="stopped"
+rc=$(run)
+check_eq "新 daemon 缺 desired_running、換版前後都 stopped：PRE_SUP 退回不回滾（rc=0）" "0" "$rc"
+check "log 寫明套用 PRE_SUP 退回" "supervisor 狀態值不比對：套用 PRE_SUP 退回" "$SWAP_LOG"
+teardown
+
+for case in "|stopped" "idle|stopped" "busy|stopped" "stopped|failed"; do
+  IFS='|' read -r pre post <<< "$case"
   setup 10 10
-  export STUB_SUPERVISOR_BEFORE="stopped" STUB_SUPERVISOR="$post" STUB_DESIRED_BEFORE="$dpre" STUB_DESIRED="$dpost"
+  export STUB_SUPERVISOR_BEFORE="$pre" STUB_SUPERVISOR="$post"
   rc=$(run)
-  check_eq "desired_running 缺欄位／非布林／前後不一（${case}）照舊 rollback（rc=7）" "7" "$rc"
-  check_no "沒有明確停用就不略過（${case}）" "AGM 已停用，略過 supervisor 檢查" "$SWAP_LOG"
+  check_eq "新 daemon 缺 desired_running、換版前 ${pre:-讀不到}、換版後 ${post} 要 rollback（rc=7）" "7" "$rc"
+  check_no "沒有規則可套用就比對（${case}）" "supervisor 狀態值不比對" "$SWAP_LOG"
   teardown
 done
 
 setup 10 10
-export STUB_SUPERVISOR_BEFORE="stopped" STUB_SUPERVISOR="stopped" STUB_DESIRED_BEFORE=false STUB_DESIRED=false STUB_DAEMON_SHA="0000000000000000000000000000000000000bad"
+export STUB_SUPERVISOR_BEFORE="stopped" STUB_SUPERVISOR="stopped" STUB_DESIRED=false STUB_PID_AFTER_SOAK=88888
 rc=$(run)
-check_eq "已略過 AGM 但新 daemon sha 不符仍 rollback（rc=7）" "7" "$rc"
-check "sha 不符講明" "不是核准的" "$SWAP_LOG"
+check_eq "浸泡後 daemon pid 換了要 rollback（rc=7）" "7" "$rc"
+check "講明浸泡後 pid 換了" "秒後 daemon pid 不是 99999（現在 88888）" "$SWAP_LOG"
+teardown
+
+setup 10 10
+export STUB_SUPERVISOR_BEFORE="stopped" STUB_SUPERVISOR="stopped" STUB_DESIRED=false STUB_HEALTH_OK_CALLS=1
+rc=$(run)
+check_eq "浸泡後 health 失敗要 rollback（rc=7）" "7" "$rc"
+check "講明浸泡後 health 失敗" "秒後 health 失敗" "$SWAP_LOG"
+teardown
+
+setup 10 10
+export STUB_SUPERVISOR_BEFORE="stopped" STUB_SUPERVISOR="stopped" STUB_DESIRED=false STUB_DAEMON_SHA="0000000000000000000000000000000000000bad"
+rc=$(run)
+check_eq "desired_running=false 但新 daemon sha 不符仍 rollback（rc=7）" "7" "$rc"
 teardown
 export STUB_DAEMON_SHA="$SHA"
 
 setup 10 10
-export STUB_SUPERVISOR_BEFORE="stopped" STUB_SUPERVISOR="stopped" STUB_DESIRED_BEFORE=false STUB_DESIRED=false STUB_NAMES_AFTER='["a"]'
+export STUB_SUPERVISOR_BEFORE="stopped" STUB_SUPERVISOR="stopped" STUB_DESIRED=false STUB_NAMES_AFTER='["a"]'
 rc=$(run)
-check_eq "已略過 AGM 但 bot 不見仍 rollback（rc=7）" "7" "$rc"
+check_eq "desired_running=false 但 bot 不見仍 rollback（rc=7）" "7" "$rc"
 check "bot 不見講明" "有 bot 不見了" "$SWAP_LOG"
 teardown
 
 setup 10 10
-export STUB_SUPERVISOR_BEFORE="stopped" STUB_SUPERVISOR="stopped" SWAP_SKIP_SUPERVISOR=1
+export STUB_SUPERVISOR_BEFORE="stopped" STUB_SUPERVISOR="stopped" STUB_DESIRED=true SWAP_SKIP_SUPERVISOR=1
 rc=$(run)
-check_eq "SWAP_SKIP_SUPERVISOR=1（舊 daemon 沒有 desired_running）不回滾（rc=0）" "0" "$rc"
-check "log 講明是 env 覆寫" "AGM 已停用，略過 supervisor 檢查（SWAP_SKIP_SUPERVISOR=1）" "$SWAP_LOG"
+check_eq "緊急 env SWAP_SKIP_SUPERVISOR=1 不回滾（rc=0）" "0" "$rc"
+check "log 寫明套用 env" "supervisor 狀態值不比對：套用 env SWAP_SKIP_SUPERVISOR=1" "$SWAP_LOG"
 teardown
-
-setup 10 10
-export STUB_SUPERVISOR_BEFORE="stopped" STUB_SUPERVISOR="stopped" SWAP_SKIP_SUPERVISOR=1 STUB_DAEMON_SHA="0000000000000000000000000000000000000bad"
-rc=$(run)
-check_eq "SWAP_SKIP_SUPERVISOR=1 不蓋過 sha 複核（rc=7）" "7" "$rc"
-teardown
-export STUB_DAEMON_SHA="$SHA"
 
 for pre in idle busy ""; do
   setup 10 10
@@ -961,12 +987,6 @@ for pre in idle busy ""; do
   check_eq "換版前 ${pre:-讀不到} 變 stopped 還原舊 binary" "old-binary" "$(cat "$AGM_REPO/target/release/agents-managerd")"
   teardown
 done
-
-setup 10 10
-export STUB_SUPERVISOR_BEFORE="stopped" STUB_SUPERVISOR="stopped"
-rc=$(run)
-check_eq "沒有 desired_running 欄位、前後都 stopped 不再放行（rc=7）" "7" "$rc"
-teardown
 
 setup 10 10
 export STUB_SUPERVISOR_BEFORE="waiting_quota" STUB_SUPERVISOR="idle"

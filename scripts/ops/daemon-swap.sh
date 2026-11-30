@@ -860,22 +860,21 @@ if t <= datetime.now(timezone.utc):
     raise SystemExit(1)
 print(at.strip())'
 }
-read_supervisor_desired() {
+read_supervisor_intent() {
     set -o pipefail
     agm supervisor | "$PYTHON" -c 'import json,sys
 try:
     d = json.load(sys.stdin)
 except Exception:
     raise SystemExit(1)
-v = d.get("desired_running") if isinstance(d, dict) else None
-if not isinstance(v, bool):
+if not isinstance(d, dict):
     raise SystemExit(1)
-print("true" if v else "false")'
+c = d.get("configured")
+v = d.get("desired_running")
+print("false" if c is False else "true" if c is True else "-", "true" if v is True else "false" if v is False else "-")'
 }
 PRE_SUP=$(read_supervisor_status 2>/dev/null) || PRE_SUP=""
 log "supervisor status before swap: ${PRE_SUP:-讀不到}"
-PRE_DESIRED=$(read_supervisor_desired 2>/dev/null) || PRE_DESIRED=""
-log "supervisor desired_running before swap: ${PRE_DESIRED:-讀不到}"
 
 OLDPIDS=$(daemon_pids)
 OLDPID_COUNT=$(printf '%s\n' "$OLDPIDS" | awk 'NF { n++ } END { print n + 0 }')
@@ -974,19 +973,30 @@ log "restart lease held=$HELD_AFTER"
 RELEASE_FAILED=0
 [ "$HELD_AFTER" = True ] && { release_window "daemon 沒有自動放掉，手動交還" || RELEASE_FAILED=1; }
 
-SKIP_SUP=""
+sleep "$SETTLE"
+SOAK_PID=$(dpid)
+[ "$SOAK_PID" = "$NEWPID" ] || rollback "浸泡 ${SETTLE} 秒後 daemon pid 不是 ${NEWPID}（現在 ${SOAK_PID:-沒有}）"
+agm health >/dev/null 2>&1 || rollback "浸泡 ${SETTLE} 秒後 health 失敗"
+log "soak ok: pid ${NEWPID}、health 通"
+if ! SUP=$(read_supervisor_status); then rollback "agm supervisor 讀取失敗"; fi
+log "supervisor status: $SUP"
+read -r SUP_CONFIGURED SUP_DESIRED <<EOF_INTENT
+$(read_supervisor_intent 2>/dev/null || echo "- -")
+EOF_INTENT
+SUP_RULE=""
 if [ "${SWAP_SKIP_SUPERVISOR:-}" = 1 ]; then
-    SKIP_SUP="SWAP_SKIP_SUPERVISOR=1"
-elif [ "$PRE_DESIRED" = false ]; then
-    POST_DESIRED=$(read_supervisor_desired 2>/dev/null) || POST_DESIRED=""
-    [ "$POST_DESIRED" = false ] && SKIP_SUP="換版前後 desired_running 都是 false"
+    SUP_RULE="env SWAP_SKIP_SUPERVISOR=1"
+elif [ "$SUP_CONFIGURED" = false ]; then
+    SUP_RULE="not_configured"
+elif [ "$SUP_DESIRED" = false ]; then
+    SUP_RULE="desired_running=false"
+elif [ "$SUP_DESIRED" = - ] && [ "$SUP" = stopped ] && [ "$PRE_SUP" = stopped ]; then
+    SUP_RULE="PRE_SUP 退回（新 daemon 沒有 desired_running，換版前後都 stopped）"
 fi
-if [ -n "$SKIP_SUP" ]; then
-    log "AGM 已停用，略過 supervisor 檢查（${SKIP_SUP}）"
+if [ -n "$SUP_RULE" ]; then
+    log "supervisor 狀態值不比對：套用 ${SUP_RULE}（status=${SUP}）"
 else
-    sleep "$SETTLE"
-    if ! SUP=$(read_supervisor_status); then rollback "agm supervisor 讀取失敗"; fi
-    log "supervisor status: $SUP"
+    log "supervisor 狀態值比對：desired_running=${SUP_DESIRED}"
     case "$SUP" in
         starting|idle|busy) ;;
         waiting_quota)
