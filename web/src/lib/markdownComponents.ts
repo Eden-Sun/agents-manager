@@ -5,6 +5,7 @@ import { safeHttpUrl } from './safeUrl'
 type MarkdownComponents = {
   img: (props: ComponentProps<'img'>) => React.JSX.Element
   a: (props: ComponentProps<'a'>) => React.JSX.Element
+  table: (props: ComponentProps<'table'>) => React.JSX.Element
 }
 
 const MARKDOWN_COMPONENTS_CACHE_LIMIT = 300
@@ -32,6 +33,7 @@ export function markdownComponents(botId: string | null | undefined): MarkdownCo
         src: typeof props.src === 'string' ? props.src : undefined,
         alt: props.alt,
       }),
+    table: ({ children }: ComponentProps<'table'>) => createElement('div', { className: 'md-table-wrap' }, createElement('table', null, children)),
   }
   cache.set(key, c)
   if (cache.size > MARKDOWN_COMPONENTS_CACHE_LIMIT) {

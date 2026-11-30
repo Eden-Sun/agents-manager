@@ -79,6 +79,7 @@ async fn relay_from_keeps_the_name_of_a_retired_bot_for_users_only() {
     let m = &user["messages"][0];
     assert_eq!(m["relay_from_name"], "lx1752");
     assert_eq!(m["relay_from_deleted"], true);
+    assert_eq!(m["relay_from_project_id"], e.project_id.as_str());
 
     let Json(bot) = get_messages_with_relay_names(State(app), Path(target.into()), Query(HashMap::new()), Extension(RequestPrincipal::Bot(listener.into()))).await.unwrap();
     assert!(bot["messages"][0].get("relay_from_name").is_none(), "{bot}");

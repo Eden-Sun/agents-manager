@@ -135,3 +135,11 @@ test('自動連結的全形標點：連結只包網址，句尾的「。」「�
   const explicit = await render('[https://example.com/x。](https://example.com/x。)')
   assert.equal(decodeURI(explicit.querySelector('a')?.getAttribute('href') ?? ''), 'https://example.com/x。')
 })
+
+test('Markdown 表格包在可水平捲動的容器裡', async () => {
+  const el = await render('| 項目 | 原因 | 狀態 | 下一步 |\n|---|---|---|---|\n| a | 很長的原因 | ok | 等 |\n')
+  const wrap = el.querySelector('.md-table-wrap')
+  assert.ok(wrap, el.innerHTML)
+  assert.equal(wrap.firstElementChild?.tagName, 'TABLE')
+  assert.equal(wrap.querySelectorAll('th').length, 4)
+})

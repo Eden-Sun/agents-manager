@@ -30,7 +30,7 @@ test('譯文狀態列自己會斷行（長字串 overflow-wrap:anywhere）', () 
 })
 
 test('表格與 code block 在自己內部橫向捲動，不靠整體 overflow-x', () => {
-  assert.match(ruleBody(styles, '.bubble.md table'), /overflow-x:\s*auto;/)
+  assert.match(ruleBody(styles, '.bubble.md .md-table-wrap'), /overflow-x:\s*auto;/)
   assert.match(ruleBody(styles, '.bubble.md pre'), /overflow(-x)?:\s*auto;/)
 })
 

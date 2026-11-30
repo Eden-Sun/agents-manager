@@ -828,6 +828,7 @@ export class MockTransport implements Transport {
     this.seedGroupRelay(p.id)
     this.seedSharedBot()
     this.seedExpertDemoProject()
+    this.seedCrossProjectRelay(p.id)
     installDevHelpers(this)
   }
 
@@ -1053,6 +1054,25 @@ export class MockTransport implements Transport {
     if (peers.length < 2) return null
     const short = (b.model ?? b.kind).replace(/^claude-(\d+-)*/, '').replace(/[^a-z0-9.-]+/gi, '-').toLowerCase() || b.kind
     return short
+  }
+
+  private seedCrossProjectRelay(projectId: string) {
+    const target = this.bots.find((b) => b.project_id === projectId)
+    const from = this.bots.find((b) => b.project_id !== projectId && b.name === 'expert-mgr')
+    if (!target || !from) return
+    const base = { conversation_id: this.conv(target.id), turn_id: null, bot_id: target.id, source: 'web' as const, incomplete: 0 }
+    this.addMessage({
+      ...base,
+      role: 'user',
+      content: L('請把手機聊天畫面的三個問題整理一下：跨專案派工標示、訊息動作選單出界、表格擠成直排。每項寫清楚原因、影響、修法與驗收方式，做完回報 commit。這段刻意寫長一點，讓預覽被截斷、出現「展開全文」按鈕，方便核對選單不會蓋住它。', 'Please sort out the three phone chat issues: cross-project relay labels, the message action menu overflowing, and tables squeezed into one column. For each, write the cause, impact, fix and how to verify, then report the commit. This is deliberately long so the preview is truncated and shows the expand button.'),
+      relay_from: from.id,
+    })
+    this.addMessage({
+      ...base,
+      role: 'assistant',
+      source: 'hook',
+      content: L('| 項目 | 原因 | 影響 | 修法 |\n|---|---|---|---|\n| 派工標示 | 只用 bot 名稱，跨專案同名就分不出來 | 看不出是誰派的 | 跨專案加專案縮寫 |\n| ⋯ 選單 | 固定靠右對齊往左長 | 靠左訊息的選單出畫面 | 依按鈕位置選方向 |\n| 表格 | 儲存格沒有最小寬度 | 手機上一字一行 | 外層可捲動＋最小寬度 |', '| Item | Cause | Impact | Fix |\n|---|---|---|---|\n| Relay label | Uses only the bot name, so same names across projects collide | You cannot tell who sent it | Prefix the project initial across projects |\n| ⋯ menu | Always right-aligned, grows left | Menu leaves the screen for left messages | Pick direction from the button position |\n| Table | Cells have no minimum width | One character per line on phones | Scrollable wrapper plus min width |'),
+    })
   }
 
   private seedGroupRelay(projectId: string) {

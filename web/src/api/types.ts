@@ -551,6 +551,7 @@ export interface Message {
   assignee_name?: string | null
   ledger_items?: LedgerItem[]
   relay_from_deleted?: boolean
+  relay_from_project_id?: string | null
   terminal_snapshot: string | null
   created_at: string
   rewound_at?: string | null

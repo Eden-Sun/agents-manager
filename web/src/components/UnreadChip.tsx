@@ -10,6 +10,7 @@ import { KIND_LABEL } from './kindMeta'
 import { useMediaQuery } from '../hooks/useMediaQuery'
 import { clipAfterRows, layoutBoxes, lineBudget, moreTitle } from '../lib/chipOverflow'
 import { chipTracked } from '../lib/supervisorProject'
+import { withProjectInitial } from '../lib/projectLabel'
 import { requestBotToTop } from '../lib/scrollBot'
 import { loadPinGridRows, pinGridLayout, pinGridRowsNeeded, rowsFromDrag, savePinGridRows, sortPinned } from '../lib/pinnedOrder'
 import { useChipFlip } from './useChipFlip'
@@ -230,7 +231,7 @@ export function UnreadChip() {
       bots.filter((b) => b.parent_bot_id === id && (lamps[b.id] === 'working' || lamps[b.id] === 'blocked')).length
     const hidden = new Set(hiddenBotIds)
     const out: ChipItem[] = []
-    const projectInitials = new Map(projects.map((p) => [p.id, Array.from((p.label ?? '').trim())[0]?.toUpperCase()]))
+    const projectLabels = new Map(projects.map((p) => [p.id, p.label]))
     for (const b of bots) {
       if (b.pending || hidden.has(b.id)) continue
       const pinned = b.primary
@@ -251,7 +252,7 @@ export function UnreadChip() {
       const codexUsageTitle = pinned && b.kind === 'codex' ? `context · ${codexUsage === null ? t('未知') : `${(codexUsage * 100).toFixed(1)}%`}` : null
       out.push({
         id: b.id,
-        name: pinned && projectInitials.get(b.project_id) ? `${projectInitials.get(b.project_id)}.${b.name}` : b.name,
+        name: pinned ? withProjectInitial(b.name, projectLabels.get(b.project_id)) : b.name,
         go: () => {
           selectBot(b.id)
           if (pinned) requestBotToTop(b.id)

@@ -14,7 +14,9 @@ test('Markdown 載入前的純文字 fallback 在 .bubble.md 內仍會折行，�
 
 test('氣泡內 pre 與表格限制在氣泡寬度內並可水平捲動', () => {
   assert.match(css, /\.bubble\.md pre\s*\{[^}]*max-width:\s*100%[^}]*overflow-x:\s*auto/)
-  assert.match(css, /\.bubble\.md table\s*\{[^}]*display:\s*block[^}]*max-width:\s*100%[^}]*overflow-x:\s*auto/)
+  assert.match(css, /\.bubble\.md \.md-table-wrap\s*\{[^}]*max-width:\s*100%[^}]*overflow-x:\s*auto/)
+  assert.match(css, /\.bubble\.md th, \.bubble\.md td\s*\{[^}]*min-width:\s*4em/)
+  assert.match(css, /\.bubble\.md th\s*\{\s*white-space:\s*nowrap/)
   assert.match(css, /\.bubble\.md p,\s*\.bubble\.md li,\s*\.bubble\.md a\s*\{\s*overflow-wrap:\s*anywhere/)
 })
 

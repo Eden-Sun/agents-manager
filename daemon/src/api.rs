@@ -7239,13 +7239,13 @@ pub(crate) fn prune_duplicate_incomplete_fallback_messages(msgs: &mut Vec<db::Me
     });
 }
 
-/// `id → (名字, 已收掉)`。不濾 `deleted_at`：已收掉的 child 也要認得出名字。`?` 數量受一頁 500 則限制，低於 SQLite 的 999。
-async fn relay_names(app: &App, ids: &[&str]) -> Result<HashMap<String, (String, bool)>, LcError> {
+/// `id → (名字, 已收掉, 專案 id)`。不濾 `deleted_at`：已收掉的 child 也要認得出名字。`?` 數量受一頁 500 則限制，低於 SQLite 的 999。
+async fn relay_names(app: &App, ids: &[&str]) -> Result<HashMap<String, (String, bool, String)>, LcError> {
     if ids.is_empty() {
         return Ok(HashMap::new());
     }
-    let sql = format!("SELECT id, name, deleted_at IS NOT NULL FROM bots WHERE id IN ({})", vec!["?"; ids.len()].join(","));
-    let mut query = sqlx::query_as::<_, (String, String, bool)>(&sql);
+    let sql = format!("SELECT id, name, deleted_at IS NOT NULL, project_id FROM bots WHERE id IN ({})", vec!["?"; ids.len()].join(","));
+    let mut query = sqlx::query_as::<_, (String, String, bool, String)>(&sql);
     for id in ids {
         query = query.bind(*id);
     }
@@ -7254,15 +7254,16 @@ async fn relay_names(app: &App, ids: &[&str]) -> Result<HashMap<String, (String,
         .await
         .map_err(any_err)?
         .into_iter()
-        .map(|(id, name, gone)| (id, (name, gone)))
+        .map(|(id, name, gone, project)| (id, (name, gone, project)))
         .collect())
 }
 
-/// 把 `relay_from_name`／`relay_from_deleted` 補到一則訊息的 JSON 上（查得到才補）。
-fn stamp_relay_name(m: &mut Value, names: &HashMap<String, (String, bool)>) {
-    if let Some((name, gone)) = m["relay_from"].as_str().and_then(|id| names.get(id)).cloned() {
+/// 把 `relay_from_name`／`relay_from_deleted`／`relay_from_project_id` 補到一則訊息的 JSON 上（查得到才補）。
+fn stamp_relay_name(m: &mut Value, names: &HashMap<String, (String, bool, String)>) {
+    if let Some((name, gone, project)) = m["relay_from"].as_str().and_then(|id| names.get(id)).cloned() {
         m["relay_from_name"] = json!(name);
         m["relay_from_deleted"] = json!(gone);
+        m["relay_from_project_id"] = json!(project);
     }
 }
 
@@ -7288,13 +7289,13 @@ async fn cluster_dispatch_by_turn(app: &App, turn_ids: &[&str]) -> Result<HashMa
 }
 
 /// 把 `via_cluster`／`assignee_bot_id`／`assignee_name` 補到一則群集派工相關的訊息上。
-fn stamp_cluster_dispatch(m: &mut Value, by_turn: &HashMap<String, (String, String)>, names: &HashMap<String, (String, bool)>) {
+fn stamp_cluster_dispatch(m: &mut Value, by_turn: &HashMap<String, (String, String)>, names: &HashMap<String, (String, bool, String)>) {
     let Some((cluster, assignee)) = m["turn_id"].as_str().and_then(|t| by_turn.get(t)).cloned() else { return };
     if m["relay_from"].is_null() {
         return;
     }
     m["via_cluster"] = json!(cluster);
-    if let Some((name, _)) = names.get(&assignee) {
+    if let Some((name, ..)) = names.get(&assignee) {
         m["assignee_name"] = json!(name);
     }
     m["assignee_bot_id"] = json!(assignee);

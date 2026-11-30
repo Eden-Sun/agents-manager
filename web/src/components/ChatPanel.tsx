@@ -74,7 +74,7 @@ import { ModelQuickPicker } from './ModelPicker'
 import { RuntimeDriftBadge } from './RuntimeDriftBadge'
 import { trimClippedTail } from '../lib/statusLineTail'
 import { quotedFrom } from '../lib/agmQuote'
-import { relaySource } from '../lib/relaySource'
+import { relayProjectLabels, relaySource } from '../lib/relaySource'
 import { relayPreview } from '../lib/relayPreview'
 import { relayFromName } from '../lib/relayFromName'
 import { pastedFiles } from '../lib/pasteFiles'
@@ -136,6 +136,7 @@ const RelayFrom = memo(function RelayFrom({
   unverified,
   savedName,
   savedDeleted,
+  savedProjectId,
   cluster,
   assigneeId,
 }: {
@@ -144,15 +145,21 @@ const RelayFrom = memo(function RelayFrom({
   unverified: boolean
   savedName?: string | null
   savedDeleted: boolean
+  savedProjectId?: string | null
   cluster?: string | null
   assigneeId?: string | null
 }) {
   useT()
   const names = useStore(
-    useShallow((s) => ({
-      from: s.bots.find((b) => b.id === fromId)?.name ?? '',
-      to: toId ? (s.bots.find((b) => b.id === toId)?.name ?? '') : '',
-    })),
+    useShallow((s) => {
+      const fromBot = s.bots.find((b) => b.id === fromId)
+      const toBot = toId ? s.bots.find((b) => b.id === toId) : undefined
+      return {
+        from: fromBot?.name ?? '',
+        to: toBot?.name ?? '',
+        ...relayProjectLabels(fromBot?.project_id ?? savedProjectId, toBot?.project_id, s.projects),
+      }
+    }),
   )
   const fromName = relayFromName({ fromId, liveName: names.from, savedName, deleted: savedDeleted })
   const label = relaySource({
@@ -163,6 +170,7 @@ const RelayFrom = memo(function RelayFrom({
     cluster,
     fromIsAssignee: !!assigneeId && assigneeId === fromId,
     toIsAssignee: !!assigneeId && assigneeId === toId,
+    projects: names.cross ? { fromLabel: names.fromLabel, toLabel: names.toLabel } : null,
   })
   return (
     <span className={`msg-targets relay${fromName ? '' : ' daemon'}${unverified ? ' unverified' : ''}`} title={label.title}>
@@ -232,7 +240,7 @@ const PlainBubble = memo(function PlainBubble({
               {from}
             </span>
           ) : null}
-          {msg.role === 'user' && msg.relay_from ? <RelayFrom fromId={msg.relay_from} toId={msg.bot_id ?? null} unverified={msg.relay_unverified === true} savedName={msg.relay_from_name} savedDeleted={msg.relay_from_deleted === true} cluster={msg.via_cluster} assigneeId={msg.assignee_bot_id} /> : null}
+          {msg.role === 'user' && msg.relay_from ? <RelayFrom fromId={msg.relay_from} toId={msg.bot_id ?? null} unverified={msg.relay_unverified === true} savedName={msg.relay_from_name} savedDeleted={msg.relay_from_deleted === true} savedProjectId={msg.relay_from_project_id} cluster={msg.via_cluster} assigneeId={msg.assignee_bot_id} /> : null}
           {quoted ? (
             <span className="msg-targets relay quoted" title={t('這一則的內容來自 {source}，不是使用者自己打的', { source: quoted })}>
               {quoted}{t('（轉述）')}

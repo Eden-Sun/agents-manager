@@ -655,6 +655,7 @@ export function toMessage(v: unknown, botId?: string): Message | null {
     assignee_bot_id: optStr(pick(v, 'assignee_bot_id')),
     assignee_name: optStr(pick(v, 'assignee_name')),
     relay_from_deleted: bool(pick(v, 'relay_from_deleted')),
+    relay_from_project_id: optStr(pick(v, 'relay_from_project_id')),
     terminal_snapshot: optStr(pick(v, 'terminal_snapshot')),
     created_at: str(v.created_at),
     rewound_at: optStr(pick(v, 'rewound_at')),

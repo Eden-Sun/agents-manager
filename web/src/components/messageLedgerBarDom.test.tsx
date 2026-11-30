@@ -202,3 +202,16 @@ test('待驗收：完成／不知道兩顆按鈕；不知道 PATCH 回到進行�
   assert.equal(body.next_step, '使用者不確定是否完成：請複查完成度並附驗證證據（commit、測試、截圖或實測結果）後再交件')
   assert.ok(!Number.isNaN(Date.parse(body.due_at)) && Date.parse(body.due_at) <= Date.now() + 1000, 'due_at 是現在')
 })
+
+test('「⋯」選單：靠左的按鈕往右長、不出視窗；上方放得下就往上開；點外面關掉', async () => {
+  setup()
+  const el = await mount(<MessageLedgerBar msg={msg(undefined)} />)
+  const more = el.querySelector<HTMLButtonElement>('.ledger-more')!
+  more.getBoundingClientRect = () => ({ left: 12, right: 40, top: 400, bottom: 428, width: 28, height: 28, x: 12, y: 400, toJSON: () => ({}) }) as DOMRect
+  await click(more)
+  const menu = el.querySelector('.ledger-add-menu')!
+  assert.ok(menu.classList.contains('left'), menu.className)
+  assert.ok(menu.classList.contains('up'), menu.className)
+  await act(() => document.body.dispatchEvent(new window.PointerEvent('pointerdown', { bubbles: true })))
+  assert.equal(el.querySelector('.ledger-add-menu'), null)
+})

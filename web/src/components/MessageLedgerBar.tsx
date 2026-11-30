@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { completeLedgerItem, createLedgerItems, fetchProjectLedger, notSureLedgerItem, patchLedgerItem } from '../api/ledger'
 import type { LedgerDeployState, LedgerItem, LedgerItemStatus, Message } from '../api/types'
 import { ApiError } from '../api/types'
@@ -7,6 +7,7 @@ import { useStore } from '../store/store'
 import { AwaitingActions } from './AwaitingActions'
 import { useNotSureNext } from '../lib/ledgerNotSure'
 import './messageLedgerBar.css'
+import { popMenuPlacement, type PopMenuPlacement } from '../lib/popMenuPlacement'
 
 const SUMMARY_ORDER: LedgerItemStatus[] = ['answered', 'clarifying', 'untriaged', 'following', 'done']
 const ACTIONABLE: LedgerItemStatus[] = ['untriaged', 'following', 'clarifying']
@@ -26,6 +27,26 @@ export function MessageLedgerBar({ msg }: { msg: Message }) {
   const [draft, setDraft] = useState('')
   const [busy, setBusy] = useState(false)
   const [addMenu, setAddMenu] = useState(false)
+  const [addPlace, setAddPlace] = useState<PopMenuPlacement>({ align: 'right', up: true })
+  const addRowRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    if (!addMenu) return
+    const close = (e: Event) => {
+      if (e instanceof KeyboardEvent ? e.key === 'Escape' : !addRowRef.current?.contains(e.target as Node)) setAddMenu(false)
+    }
+    document.addEventListener('pointerdown', close)
+    document.addEventListener('keydown', close)
+    return () => {
+      document.removeEventListener('pointerdown', close)
+      document.removeEventListener('keydown', close)
+    }
+  }, [addMenu])
+
+  const toggleAddMenu = (btn: HTMLElement) => {
+    if (!addMenu) setAddPlace(popMenuPlacement(btn.getBoundingClientRect(), { width: window.innerWidth }, { width: 150, height: 52 }))
+    setAddMenu((v) => !v)
+  }
 
   useEffect(() => {
     if (msg.ledger_items) setItems(msg.ledger_items)
@@ -113,12 +134,12 @@ export function MessageLedgerBar({ msg }: { msg: Message }) {
 
   const addRow =
     msg.role === 'user' ? (
-      <div className="ledger-add-row">
-        <button type="button" className="ledger-more" aria-label={t('訊息動作')} aria-haspopup="menu" aria-expanded={addMenu} onClick={() => setAddMenu((v) => !v)}>
+      <div className="ledger-add-row" ref={addRowRef}>
+        <button type="button" className="ledger-more" aria-label={t('訊息動作')} aria-haspopup="menu" aria-expanded={addMenu} onClick={(e) => toggleAddMenu(e.currentTarget)}>
           ⋯
         </button>
         {addMenu ? (
-          <div className="ledger-menu ledger-add-menu" role="menu">
+          <div className={`ledger-menu ledger-add-menu ${addPlace.align}${addPlace.up ? ' up' : ''}`} role="menu">
             {live.length > 0 ? (
               <button type="button" role="menuitem" disabled>
                 {t('已在追蹤')}
