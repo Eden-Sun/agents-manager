@@ -2033,6 +2033,27 @@ print(json.dumps({{'type': 'turn.completed', 'usage': {{'input_tokens': 145000, 
         self.assertIn("for=ticket-1", FakeDaemon.seen[1]["path"])
         self.assertIn("open=1", FakeDaemon.seen[-1]["path"])
 
+    def test_schedules_list_show_history_use_bot_proof(self):
+        sched = {"id": "sch1", "code": "S1", "name": "nightly", "bot_id": "b1", "mode": "daily", "next_due": "2026-12-01T00:00:00Z",
+                 "enabled": True, "from_base": False, "prompt": "p", "open": None,
+                 "last": {"status": "failed", "outcome": "error", "error": "bot offline", "finished_at": "2026-11-30T00:00:00Z"}}
+        FakeDaemon.routes["GET /api/projects/p1/schedules"] = (200, {"schedules": [sched]})
+        FakeDaemon.routes["GET /api/schedules/S1"] = (200, {**sched, "recent": []})
+        FakeDaemon.routes["GET /api/schedules/S1/history"] = (200, {"occurrences": [], "limit": 5, "offset": 0})
+        with patch.dict(os.environ, {"AM_BOT_ID": "bot-a", "AM_BOT_TOKEN": "bot-secret", "AM_PROJECT_ID": "p1", "AM_DAEMON_URL": f"http://127.0.0.1:{self.port}", "AGM_RUNTIME_DIR": "/nonexistent"}):
+            listed = self.ok("schedules")
+            self.assertEqual(self.ok("schedules", "list"), listed)
+            shown = self.ok("schedules", "show", "S1")
+            history = self.ok("schedules", "history", "S1", "--limit", "5")
+        self.assertEqual(listed["schedules"][0]["code"], "S1")
+        self.assertEqual(listed["schedules"][0]["last_error"], "bot offline")
+        self.assertEqual(listed["schedules"][0]["last_outcome"], "error")
+        self.assertNotIn("prompt", listed["schedules"][0])
+        self.assertEqual(shown["recent"], [])
+        self.assertEqual(history["limit"], 5)
+        self.assertIn("limit=5", FakeDaemon.seen[-1]["path"])
+        self.assertEqual({r["bot_id"] for r in FakeDaemon.seen}, {"bot-a"})
+
     def test_role_puts_with_bot_proof(self):
         FakeDaemon.routes["PUT /api/bots/bot-b/role"] = (200, {"needs_restart": True})
         with patch.dict(os.environ, {"AM_BOT_ID": "bot-a", "AM_BOT_TOKEN": "bot-secret", "AM_PROJECT_ID": "p1", "AM_DAEMON_URL": f"http://127.0.0.1:{self.port}", "AGM_RUNTIME_DIR": "/nonexistent"}):

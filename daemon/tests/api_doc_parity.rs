@@ -98,6 +98,11 @@ fn api_route_methods_match_documented_inventory() {
                     "UserOrAgm policy must deny plain Bots and preserve registered AGM access for {} {}: {policy}",
                     expected_route.0, expected_route.1
                 ),
+                "UserOrSameProjectBot" => assert!(
+                    policy.contains("同專案 Bot 唯讀可讀") && policy.contains("403 `user_only`") && policy.contains("AGM role"),
+                    "UserOrSameProjectBot policy must name same-project read, the 403 for others, and AGM access for {} {}: {policy}",
+                    expected_route.0, expected_route.1
+                ),
                 other => panic!("unknown central Bot route policy {other} for {} {}", expected_route.0, expected_route.1),
             }
         }
@@ -121,6 +126,8 @@ fn bot_route_policies(source: &str) -> BTreeMap<(String, String), String> {
                 "UserOnly"
             } else if line.contains("BotRoutePolicy::UserOrAgm") {
                 "UserOrAgm"
+            } else if line.contains("BotRoutePolicy::UserOrSameProjectBot") {
+                "UserOrSameProjectBot"
             } else {
                 panic!("unknown Bot route policy variant: {line}");
             };

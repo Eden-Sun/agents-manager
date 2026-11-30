@@ -2393,6 +2393,33 @@ def cmd_member(client: Client, cfg: dict, args) -> object:
     body = {key: getattr(args, key) for key in ("role", "effort", "session_id") if getattr(args, key)}
     return client.post("/api/bots/" + urllib.parse.quote(args.bot_id, safe="") + "/member", body)
 
+def _schedule_path(key: str, tail: str = "") -> str:
+    key = (key or "").strip()
+    if not key:
+        raise AgmError("bad_args", "需要排程代號（S<編號>）或 id", 2)
+    return "/api/schedules/" + urllib.parse.quote(key, safe="") + tail
+
+def _schedule_summary(s: dict) -> dict:
+    last = s.get("last") or {}
+    return {
+        "code": s.get("code"), "id": s.get("id"), "name": s.get("name"), "bot_id": s.get("bot_id"),
+        "mode": s.get("mode"), "next_due": s.get("next_due"), "enabled": s.get("enabled"), "from_base": s.get("from_base"),
+        "open_status": (s.get("open") or {}).get("status"),
+        "last_status": last.get("status"), "last_outcome": last.get("outcome"),
+        "last_error": last.get("error") or last.get("turn_start_error"), "last_finished_at": last.get("finished_at"),
+    }
+
+def cmd_schedules_list(client: Client, cfg: dict, args) -> object:
+    data = client.get("/api/projects/" + urllib.parse.quote(_project_id(), safe="") + "/schedules")
+    rows = (data.get("schedules") if isinstance(data, dict) else None) or []
+    return {"schedules": [_schedule_summary(s) for s in rows if isinstance(s, dict)]}
+
+def cmd_schedules_show(client: Client, cfg: dict, args) -> object:
+    return client.get(_schedule_path(args.key))
+
+def cmd_schedules_history(client: Client, cfg: dict, args) -> object:
+    return client.get(_schedule_path(args.key, "/history"), {"limit": args.limit, "offset": args.offset})
+
 def cmd_requests(client: Client, cfg: dict, args) -> object:
     return client.get("/api/relay-requests", {"from": args.from_bot, "to": args.to_bot, "open": "1" if args.open else None})
 
@@ -3463,6 +3490,19 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--effort")
     s.add_argument("--session-id", dest="session_id")
     s.set_defaults(func=cmd_member)
+    s = sub.add_parser("schedules", help="本專案排程（唯讀）：省略子指令＝列表；show／history 接 S<編號> 或 id")
+    s.set_defaults(func=cmd_schedules_list)
+    schedules = s.add_subparsers(dest="schedules_op")
+    s = schedules.add_parser("list", help="列本專案排程與最近一次結果")
+    s.set_defaults(func=cmd_schedules_list)
+    s = schedules.add_parser("show", help="排程詳情＋未結束的執行＋最近 10 筆")
+    s.add_argument("key", help="S<編號> 或排程 id")
+    s.set_defaults(func=cmd_schedules_show)
+    s = schedules.add_parser("history", help="執行紀錄（分頁）")
+    s.add_argument("key", help="S<編號> 或排程 id")
+    s.add_argument("--limit", type=int, help="1–100，預設 20")
+    s.add_argument("--offset", type=int)
+    s.set_defaults(func=cmd_schedules_history)
     s = sub.add_parser("requests", help="查詢請求結果通知")
     s.add_argument("--to", dest="to_bot")
     s.add_argument("--from", dest="from_bot")
@@ -3557,7 +3597,7 @@ def main(argv: list[str] | None = None) -> int:
         client = None
         if getattr(args, "needs_client", True):
             timeout = args.timeout if args.timeout is not None else DEFAULT_TIMEOUT
-            if (args.cmd in ("peers", "requests", "role", "hire", "member", "lineage", "ledger", "consult", "ops-alert", "project", "identity") or (args.cmd == "bot" and getattr(args, "op", "") in ("start", "restart", "stop", "restore", "delete", "set") and os.environ.get("AM_DAEMON_URL") and (os.environ.get("AM_PROJECT_MODE") == "expert" or not os.environ.get("AM_PORT")))) and os.environ.get("AM_BOT_ID"):
+            if (args.cmd in ("peers", "requests", "schedules", "role", "hire", "member", "lineage", "ledger", "consult", "ops-alert", "project", "identity") or (args.cmd == "bot" and getattr(args, "op", "") in ("start", "restart", "stop", "restore", "delete", "set") and os.environ.get("AM_DAEMON_URL") and (os.environ.get("AM_PROJECT_MODE") == "expert" or not os.environ.get("AM_PORT")))) and os.environ.get("AM_BOT_ID"):
                 headers = bot_auth_headers({})
                 if not (headers.get("X-AM-Bot-Token") or (headers.get("X-AM-Child-Spawn-Id") and headers.get("X-AM-Child-Token"))):
                     raise AgmError("no_bot_token", "缺少 bot 憑證", 2)

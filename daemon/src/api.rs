@@ -115,6 +115,10 @@ pub(crate) fn cfg_err(e: anyhow::Error) -> LcError {
 #[cfg(test)]
 mod changed_on_disk_tests;
 
+mod schedule_read_scope;
+#[cfg(test)]
+mod schedule_read_scope_tests;
+
 #[cfg(test)]
 mod startup_readiness_tests;
 
@@ -802,6 +806,8 @@ pub(crate) enum RequestPrincipal {
 enum BotRoutePolicy {
     UserOnly,
     UserOrAgm,
+    /// 同專案 bot 可讀（child 依 parent 鏈的專案），AGM 角色與 fleet operator 跨專案可讀；見 `schedule_read_scope`。
+    UserOrSameProjectBot,
 }
 
 const BOT_ROUTE_POLICIES: &[(&str, &str, BotRoutePolicy)] = &[
@@ -872,14 +878,14 @@ const BOT_ROUTE_POLICIES: &[(&str, &str, BotRoutePolicy)] = &[
     ("POST", "/api/panes/{id}/focus", BotRoutePolicy::UserOnly),
     ("PUT", "/api/panes/{id}/alias", BotRoutePolicy::UserOnly),
     ("PUT", "/api/drafts/{key}", BotRoutePolicy::UserOnly),
-    ("GET", "/api/projects/{id}/schedules", BotRoutePolicy::UserOnly),
+    ("GET", "/api/projects/{id}/schedules", BotRoutePolicy::UserOrSameProjectBot),
     ("POST", "/api/projects/{id}/schedules", BotRoutePolicy::UserOnly),
     ("POST", "/api/projects/{id}/schedules/rebind", BotRoutePolicy::UserOnly),
-    ("GET", "/api/schedules/{id}", BotRoutePolicy::UserOnly),
+    ("GET", "/api/schedules/{id}", BotRoutePolicy::UserOrSameProjectBot),
     ("PATCH", "/api/schedules/{id}", BotRoutePolicy::UserOnly),
     ("DELETE", "/api/schedules/{id}", BotRoutePolicy::UserOnly),
     ("POST", "/api/schedules/{id}/run", BotRoutePolicy::UserOnly),
-    ("GET", "/api/schedules/{id}/history", BotRoutePolicy::UserOnly),
+    ("GET", "/api/schedules/{id}/history", BotRoutePolicy::UserOrSameProjectBot),
     ("GET", "/api/fs/dirs", BotRoutePolicy::UserOrAgm),
     ("POST", "/api/fs/dirs", BotRoutePolicy::UserOnly),
     ("GET", "/api/build/remote", BotRoutePolicy::UserOrAgm),
@@ -1081,6 +1087,12 @@ async fn auth(State(app): State<Arc<App>>, mut req: axum::extract::Request, next
         let method = req.method().as_str();
         let path = uri.path();
         let policy = bot_route_policy(method, uri);
+        let schedule_read = if policy == Some(BotRoutePolicy::UserOrSameProjectBot) {
+            match schedule_read_scope::allows(&app, &principal, path).await {
+                Ok(allowed) => allowed,
+                Err(e) => return e.into_response(),
+            }
+        } else { false };
         let is_agm_role = if policy == Some(BotRoutePolicy::UserOrAgm) && matches!(&principal, RequestPrincipal::Bot(_)) {
             match crate::supervisor::roles::role_of_bot(&app.db, bot_id).await {
                 Ok(Some(_)) => true,
@@ -1119,11 +1131,14 @@ async fn auth(State(app): State<Arc<App>>, mut req: axum::extract::Request, next
             && matches!(&principal, RequestPrincipal::Bot(_))
             && decoded_bot_path_segments(path).is_some_and(|p| p.len() == 3 && p[0] == "api" && p[1] == "identities")
             && is_fleet_operator(&app, bot_id).await.unwrap_or(false);
-        if (policy == Some(BotRoutePolicy::UserOnly) && !sender_withdraw && !manager_base && !fleet_codex_hook) || (policy == Some(BotRoutePolicy::UserOrAgm) && !is_agm_role && !manager_lifecycle && !fleet_lifecycle && !fleet_project_path && !fleet_identity_delete) {
+        if (policy == Some(BotRoutePolicy::UserOnly) && !sender_withdraw && !manager_base && !fleet_codex_hook) || (policy == Some(BotRoutePolicy::UserOrAgm) && !is_agm_role && !manager_lifecycle && !fleet_lifecycle && !fleet_project_path && !fleet_identity_delete)
+            || (policy == Some(BotRoutePolicy::UserOrSameProjectBot) && !schedule_read) {
             return bot_user_only().into_response();
         }
-        if let Err(e) = authorize_bot_path(&app, bot_id, method, path).await {
-            return e.into_response();
+        if !schedule_read {
+            if let Err(e) = authorize_bot_path(&app, bot_id, method, path).await {
+                return e.into_response();
+            }
         }
         let Some(decoded) = decoded_bot_path_segments(path) else { return bot_scope_denied(bot_id).into_response() };
         let decoded_path = format!("/{}", decoded.join("/"));
