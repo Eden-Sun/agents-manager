@@ -364,6 +364,8 @@ const BLOCKED_SETTLE: Duration = Duration::from_secs(3);
 const PRESENCE_STALE: Duration = Duration::from_secs(90);
 /// 「正在看」要求最近這麼久內有互動。
 const PRESENCE_ACTIVE_SECS: u64 = 60;
+/// 「桌面網頁使用中」要求最近這麼久內有互動（看長回覆時不一定有輸入事件，60 秒太短；使用者 2026-11-30）。
+const DESKTOP_ACTIVE_SECS: u64 = 180;
 const BODY_MAX: usize = 80;
 /// 推播內文的短句上限（字）：單行且不超過才直接用原文；長的或多行的一律用 `LONG_BODY`（不再呼叫模型摘要，2026-11-19）。
 const SHORT_MAX_CHARS: usize = 40;
@@ -432,7 +434,8 @@ fn settings_json(dir: &Path) -> Value {
         "quota": setting_enabled(dir, "quota"),
         "schedules": setting_enabled(dir, "schedules"),
         "ops": setting_enabled(dir, "ops"),
-        "new_models": setting_enabled(dir, "new_models")
+        "new_models": setting_enabled(dir, "new_models"),
+        "suppress_when_desktop_active": setting_enabled(dir, "suppress_when_desktop_active")
     })
 }
 
@@ -503,6 +506,19 @@ fn phone_in_foreground() -> bool {
     g.as_ref().is_some_and(|m| {
         m.values().any(|p| p.mobile && p.visible && p.received.elapsed() < PRESENCE_STALE)
     })
+}
+
+/// 任一個非手機版網頁可見、回報未過期、最近 [`DESKTOP_ACTIVE_SECS`] 內有互動（不看選中哪顆 bot）。
+fn desktop_in_use() -> bool {
+    let g = PRESENCE.lock().unwrap_or_else(|e| e.into_inner());
+    g.as_ref().is_some_and(|m| {
+        m.values().any(|p| !p.mobile && p.visible && p.received.elapsed() < PRESENCE_STALE && p.idle_secs + p.received.elapsed().as_secs() <= DESKTOP_ACTIVE_SECS)
+    })
+}
+
+/// 桌面網頁使用中就不推訊息類與 bot 停止推播（開關 `suppress_when_desktop_active`，預設開；使用者 2026-11-30）。
+fn desktop_suppresses(dir: &Path) -> bool {
+    setting_enabled(dir, "suppress_when_desktop_active") && desktop_in_use()
 }
 
 #[cfg(test)]
@@ -585,11 +601,20 @@ async fn send_main(
     jev_check: Option<crate::judge::push_worth::Sample>,
     line: impl std::future::Future<Output = String>,
 ) {
-    if !n.admit(&bot.id, kind, key, user_is_watching(&bot.id) || phone_in_foreground()) {
+    let desktop = desktop_suppresses(&app.data_dir);
+    if desktop {
+        tracing::debug!(bot = %bot.name, turn = %key, reason = "desktop_in_use", "web push: suppressed");
+    }
+    if !n.admit(&bot.id, kind, key, user_is_watching(&bot.id) || phone_in_foreground() || desktop) {
         return;
     }
     tokio::time::sleep(Duration::from_millis(READ_DELAY_MS.load(Ordering::Relaxed))).await;
     if is_read(app, &bot.id, &read).await || phone_in_foreground() {
+        return;
+    }
+    if desktop_suppresses(&app.data_dir) {
+        tracing::debug!(bot = %bot.name, turn = %key, reason = "desktop_in_use", "web push: suppressed");
+        n.release_throttle(&bot.id, kind);
         return;
     }
     if let Some(sample) = jev_check {
@@ -607,6 +632,11 @@ async fn send_main(
     }
     let payload = main_payload(&bot.id, &bot.name, kind, &line.await);
     if is_read(app, &bot.id, &read).await || phone_in_foreground() {
+        return;
+    }
+    if desktop_suppresses(&app.data_dir) {
+        tracing::debug!(bot = %bot.name, turn = %key, reason = "desktop_in_use", "web push: suppressed");
+        n.release_throttle(&bot.id, kind);
         return;
     }
     let seq = SENT_SEQ.fetch_add(1, Ordering::SeqCst) + 1;
@@ -1015,6 +1045,10 @@ pub(crate) async fn handle_incident(
                 }
             }
             if user_is_watching(resource) || phone_in_foreground() {
+                return false;
+            }
+            if desktop_suppresses(&app.data_dir) {
+                tracing::debug!(bot = %resource, reason = "desktop_in_use", "web push: bot_stopped suppressed");
                 return false;
             }
             let name = inc.pointer("/detail/name")
@@ -1827,6 +1861,8 @@ pub(crate) struct SettingsInput {
     pub ops: Option<bool>,
     #[serde(default)]
     pub new_models: Option<bool>,
+    #[serde(default)]
+    pub suppress_when_desktop_active: Option<bool>,
 }
 
 pub(crate) async fn put_settings(State(app): State<Arc<App>>, Extension(p): Extension<RequestPrincipal>, Json(input): Json<SettingsInput>) -> Result<Json<Value>, LcError> {
@@ -1845,6 +1881,7 @@ pub(crate) async fn put_settings(State(app): State<Arc<App>>, Extension(p): Exte
         ("schedules", input.schedules),
         ("ops", input.ops),
         ("new_models", input.new_models),
+        ("suppress_when_desktop_active", input.suppress_when_desktop_active),
     ] {
         if let Some(v) = v {
             cur[k] = json!(v);
@@ -2807,6 +2844,57 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn desktop_in_use_needs_a_visible_fresh_recently_used_non_mobile_page() {
+        let _ = SENDER_TESTS.try_lock();
+        clear_presence();
+        let now = std::time::Instant::now();
+        let desk = |visible, idle, received| Presence { bot_id: Some("a".into()), visible, idle_secs: idle, mobile: false, received };
+        record_presence("d", desk(true, 30, now));
+        assert!(desktop_in_use(), "互動 30 秒內");
+        record_presence("d", desk(true, 181, now));
+        assert!(!desktop_in_use(), "超過 180 秒沒互動");
+        record_presence("d", desk(false, 0, now));
+        assert!(!desktop_in_use(), "頁面不可見");
+        record_presence("d", desk(true, 0, now.checked_sub(PRESENCE_STALE + Duration::from_secs(1)).unwrap()));
+        assert!(!desktop_in_use(), "回報過期");
+        clear_presence();
+        record_presence("m", Presence { bot_id: None, visible: true, idle_secs: 0, mobile: true, received: now });
+        assert!(!desktop_in_use(), "只有手機不算桌面");
+        clear_presence();
+    }
+
+    #[tokio::test]
+    async fn desktop_in_use_suppresses_other_bots_pushes_until_turned_off() {
+        let _g = SENDER_TESTS.lock().await;
+        clear_presence();
+        let (env, bot_id, n, mut rx) = primary_env().await;
+        let app = env.app.clone();
+        for t in ["d1", "d2", "d3"] {
+            add_reply(&env, &bot_id, t, "ok").await;
+        }
+        record_presence("desk", Presence { bot_id: Some("another-bot".into()), visible: true, idle_secs: 30, mobile: false, received: std::time::Instant::now() });
+        handle_event(&app, &n, &turn_ev(&bot_id, "d1", "completed")).await;
+        assert!(rx.try_recv().is_err(), "桌面正在用（看別顆 bot）：不推");
+
+        let notifier = Arc::new(IncidentNotifier::default());
+        let stopped = crate::testing::claude_bot(&app, &env.project_id, "停掉的").await;
+        let inc = json!({"id": "inc_desk", "kind": "bot_stopped", "resource": stopped.id, "status": "open", "detail": {"bot_id": stopped.id, "name": stopped.name}});
+        assert!(!handle_incident(&app, &notifier, &inc).await, "桌面正在用：bot 停止也不推");
+
+        record_presence("desk", Presence { bot_id: Some("another-bot".into()), visible: true, idle_secs: 200, mobile: false, received: std::time::Instant::now() });
+        handle_event(&app, &n, &turn_ev(&bot_id, "d2", "completed")).await;
+        assert!(rx.try_recv().is_ok(), "桌面閒置超過 180 秒：推");
+
+        write_private(&settings_path(&app.data_dir), br#"{"suppress_when_desktop_active":false}"#).unwrap();
+        record_presence("desk", Presence { bot_id: Some("another-bot".into()), visible: true, idle_secs: 1, mobile: false, received: std::time::Instant::now() });
+        let n2 = Arc::new(MainNotifier::default());
+        handle_event(&app, &n2, &turn_ev(&bot_id, "d3", "completed")).await;
+        assert!(rx.try_recv().is_ok(), "開關關掉：回到舊行為，推");
+        clear_presence();
+        set_test_sender(None);
+    }
+
+    #[test]
     fn phone_in_foreground_suppression_and_desktop_fallback() {
         let _ = SENDER_TESTS.try_lock();
         clear_presence();
@@ -3012,6 +3100,11 @@ pub(crate) mod tests {
         assert_eq!(res["auth"], true);
         assert_eq!(res["quota"], true);
         assert_eq!(res["jev_filter"], true);
+        assert_eq!(res["suppress_when_desktop_active"], true, "預設開");
+
+        let off = put_settings(State(app.clone()), user(), Json(SettingsInput { suppress_when_desktop_active: Some(false), ..Default::default() })).await.unwrap().0;
+        assert_eq!(off["suppress_when_desktop_active"], false);
+        assert!(!setting_enabled(&app.data_dir, "suppress_when_desktop_active"));
 
         let updated = put_settings(State(app.clone()), user(), Json(SettingsInput {
             auth: Some(false),

@@ -74,7 +74,7 @@ test('設定頁：支援且已訂閱時顯示「已啟用」，可送測試通�
 test('設定頁：主力 bot、Jev 過濾、其他 bot、更新、重置券、被登出與撞額度推播開關', async () => {
   const puts: unknown[] = []
   fakeApi((req) => {
-    if (req.method === 'GET' && req.path.endsWith('/push/settings')) return { main_bots: true, jev_filter: true, other_bots: true, updates: true, reset_credits: true, auth: true, quota: true, hosts: true, schedules: true, ops: true, new_models: true }
+    if (req.method === 'GET' && req.path.endsWith('/push/settings')) return { main_bots: true, jev_filter: true, other_bots: true, updates: true, reset_credits: true, auth: true, quota: true, hosts: true, schedules: true, ops: true, new_models: true, suppress_when_desktop_active: true }
     if (req.method === 'PUT' && req.path.endsWith('/push/settings')) {
       puts.push(req.body)
       return req.body
@@ -84,7 +84,7 @@ test('設定頁：主力 bot、Jev 過濾、其他 bot、更新、重置券、�
   await mount(<PushSettings />)
   await settle()
   const checkboxes = document.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')
-  assert.equal(checkboxes.length, 11, '應有十一個推播開關')
+  assert.equal(checkboxes.length, 12, '應有十二個推播開關')
   for (const cb of checkboxes) assert.equal(cb.checked, true)
   await click(checkboxes[1])
   await settle()
@@ -102,5 +102,10 @@ test('設定頁：主力 bot、Jev 過濾、其他 bot、更新、重置券、�
   await settle()
   assert.deepEqual(puts[3], { new_models: false })
   assert.equal(checkboxes[10].checked, false)
+  assert.match(checkboxes[11].parentElement?.textContent ?? '', /桌面網頁使用中時不推播到手機/)
+  await click(checkboxes[11])
+  await settle()
+  assert.deepEqual(puts[4], { suppress_when_desktop_active: false })
+  assert.equal(checkboxes[11].checked, false)
   await unmountAll()
 })

@@ -41,6 +41,7 @@ export interface PushSettingsValue {
   schedules: boolean
   ops: boolean
   new_models: boolean
+  suppress_when_desktop_active: boolean
 }
 
 export async function setPushSettings(s: Partial<PushSettingsValue>): Promise<PushSettingsValue> {

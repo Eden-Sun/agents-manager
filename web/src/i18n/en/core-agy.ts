@@ -221,6 +221,7 @@ const dict: Dict = {
   '遠端主機斷線與 bot 停止推播': 'Push when remote host disconnects or Bot stops',
   '排程等不到 bot 超時推播': 'Push when schedule times out waiting for Bot',
   'claude 或 codex 上新模型時推播': 'Push when a new claude or codex model is released',
+  '桌面網頁使用中時不推播到手機（最近 3 分鐘內在電腦上操作過網頁就不推）': 'Do not push to the phone while the desktop web page is in use (skipped if you used it on a computer in the last 3 minutes)',
   '系統異常時推播：換版失敗／回滾、磁碟不足、herdr 非預期重啟、多顆 agent 同時消失、巡檢停止': 'Push on system anomaly: upgrade failure/rollback, low disk space, unexpected herdr restart, multiple agents vanishing, patrol stopped',
 
   '圖片': 'Image',
