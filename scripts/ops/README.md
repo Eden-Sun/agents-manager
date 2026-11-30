@@ -414,7 +414,9 @@ is pinned by `daemon-swap_test.sh`:
   list must also be read successfully and be non-empty. Exception (issue #771): the status is read once before the daemon
   is stopped, and if it was `waiting_quota` **before** the swap and still is after, it is treated as a quota wait unrelated
   to the new version and does not roll back (the log says so). Healthy before and `waiting_quota` after, or an unreadable
-  "before", still rolls back. A sha that earlier landed in `daemon-update.rejected` because of this rule (09a2438d on
+  "before", still rolls back. Likewise, if the supervisor was deliberately stopped (`stopped`/`disabled`) **before** the
+  swap and reports the same status after (e.g. the AGM supervisor retired since c078ef94f), it is unrelated to the new
+  version and does not roll back; healthy or unreadable before and `stopped`/`disabled` after still rolls back. A sha that earlier landed in `daemon-update.rejected` because of this rule (09a2438d on
   2026-10-02) is not released automatically: once you are sure it was innocent, delete that line from the file
   (`grep -vx <full sha> daemon-update.rejected`) and the next round will pick it up again.
 

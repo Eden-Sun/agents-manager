@@ -493,7 +493,7 @@ check_no "不會把 migrate 成功當成失敗回滾" "ROLLBACK" "$SWAP_LOG"
 teardown
 
 setup 11 10
-export STUB_SUPERVISOR=stopped
+export STUB_SUPERVISOR_BEFORE=idle STUB_SUPERVISOR=stopped
 rc=$(run)
 check_eq "往前修之後以 rc=6 結束（不是回滾）" "6" "$rc"
 check "講清楚往前修的理由" "先往前修（舊 binary 開不了這個 DB）" "$SWAP_LOG"
@@ -503,7 +503,7 @@ check_eq "線上留著新 binary" "new-binary" "$(tail -1 "$AGM_DIR/started-bina
 teardown
 
 setup 11 10
-export STUB_SUPERVISOR=stopped STUB_SESSION_OK_AFTER_FORWARD=""
+export STUB_SUPERVISOR_BEFORE=idle STUB_SUPERVISOR=stopped STUB_SESSION_OK_AFTER_FORWARD=""
 rc=$(run)
 check_eq "真的救不回來才回滾（rc=7）" "7" "$rc"
 check "往前修失敗有講" "forward-fix 失敗" "$SWAP_LOG"
@@ -517,7 +517,7 @@ setup 10 10
 printf 'older-backup\n' > "$DAEMON_DB.bak-20000101-0000"
 printf 'stale-bak\n' > "$AGM_REPO/target/release/agents-managerd.bak-0000dead"
 printf 'stale-prev\n' > "$AGM_REPO/target/release/agents-managerd.prev-0000dead-20000101-000000-1"
-export STUB_SUPERVISOR=stopped
+export STUB_SUPERVISOR_BEFORE=idle STUB_SUPERVISOR=stopped
 rc=$(run)
 check_eq "沒升 schema 的失敗走回滾（rc=7）" "7" "$rc"
 check_file "回滾不清舊的 .bak- binary 備份" yes "$AGM_REPO/target/release/agents-managerd.bak-0000dead"
@@ -536,7 +536,7 @@ check_eq "回滾後保留新舊兩份 DB 備份" "2" "$(db_backup_count)"
 teardown
 
 setup 10 10
-export STUB_SUPERVISOR=stopped STUB_SESSION_OK_AFTER_ROLLBACK=""
+export STUB_SUPERVISOR_BEFORE=idle STUB_SUPERVISOR=stopped STUB_SESSION_OK_AFTER_ROLLBACK=""
 rc=$(run)
 check_eq "回滾後舊 daemon 沒起來：rc=12（不是已回滾的 7）" "12" "$rc"
 check "log 講明回滾後 daemon 沒有在服務" "回滾後 daemon 沒有在服務" "$SWAP_LOG"
@@ -545,7 +545,7 @@ check_eq "舊 binary 確實被起過" "old-binary" "$(tail -1 "$AGM_DIR/started-
 teardown
 
 setup 10 10
-export STUB_SUPERVISOR=stopped STUB_MUTATE_DB=1
+export STUB_SUPERVISOR_BEFORE=idle STUB_SUPERVISOR=stopped STUB_MUTATE_DB=1
 rc=$(run)
 check_eq "沒升 schema 的回滾 rc=7" "7" "$rc"
 check_eq "新 daemon 寫過的 DB 內容保留" "mutated-by-new-binary" "$(cat "$DAEMON_DB")"
@@ -554,7 +554,7 @@ teardown
 unset STUB_MUTATE_DB
 
 setup 11 10
-export STUB_SUPERVISOR=stopped STUB_SESSION_OK_AFTER_FORWARD="" STUB_MUTATE_DB=1
+export STUB_SUPERVISOR_BEFORE=idle STUB_SUPERVISOR=stopped STUB_SESSION_OK_AFTER_FORWARD="" STUB_MUTATE_DB=1
 rc=$(run)
 check_eq "原子還原：回滾 rc=7" "7" "$rc"
 check_eq "DB 內容是備份的（新版寫的被還原掉）" "db@10" "$(cat "$DAEMON_DB")"
@@ -566,7 +566,7 @@ check_eq "沒有留下暫存檔" "0" "$LEFT"
 teardown
 
 setup 11 10
-export STUB_SUPERVISOR=stopped STUB_SESSION_OK_AFTER_FORWARD="" STUB_MUTATE_DB=1
+export STUB_SUPERVISOR_BEFORE=idle STUB_SUPERVISOR=stopped STUB_SESSION_OK_AFTER_FORWARD="" STUB_MUTATE_DB=1
 mkdir -p "$ROOT/fakecp"
 cat > "$ROOT/fakecp/cp" <<'STUB'
 #!/bin/bash
@@ -649,7 +649,7 @@ check_eq "正式 binary 沒動" "old-binary" "$(cat "$AGM_REPO/target/release/ag
 teardown
 
 setup 10 10
-export STUB_SUPERVISOR=stopped
+export STUB_SUPERVISOR_BEFORE=idle STUB_SUPERVISOR=stopped
 mkdir -p "$ROOT/fakecp"
 cat > "$ROOT/fakecp/cp" <<'STUB'
 #!/bin/bash
@@ -667,7 +667,7 @@ check "有說回滾完成" "rolled back" "$SWAP_LOG"
 teardown
 
 setup 10 10
-export STUB_SUPERVISOR=stopped
+export STUB_SUPERVISOR_BEFORE=idle STUB_SUPERVISOR=stopped
 mkdir -p "$ROOT/fakecp" "$ROOT/fakemv"
 cat > "$ROOT/fakecp/cp" <<'STUB'
 #!/bin/bash
@@ -693,7 +693,7 @@ teardown
 unset STUB_SUPERVISOR
 
 setup 11 10
-export STUB_SUPERVISOR=stopped STUB_SESSION_OK_AFTER_FORWARD="" STUB_MUTATE_DB=1
+export STUB_SUPERVISOR_BEFORE=idle STUB_SUPERVISOR=stopped STUB_SESSION_OK_AFTER_FORWARD="" STUB_MUTATE_DB=1
 mkdir -p "$ROOT/fakemv"
 cat > "$ROOT/fakemv/mv" <<'STUB'
 #!/bin/bash
@@ -894,6 +894,33 @@ for status in stopped failed unknown; do
   check_eq "額度等待中壞掉的版本（${status}）還原舊 binary" "old-binary" "$(cat "$AGM_REPO/target/release/agents-managerd")"
   teardown
 done
+
+for status in stopped disabled; do
+  setup 10 10
+  export STUB_SUPERVISOR_BEFORE="$status" STUB_SUPERVISOR="$status"
+  rc=$(run)
+  check_eq "換版前後都 ${status} 不回滾（rc=0）" "0" "$rc"
+  check "log 講明換版前就是 ${status}" "supervisor 換版前就是 ${status}，與這顆 binary 無關，不回滾" "$SWAP_LOG"
+  check_no "${status} 沒有 ROLLBACK" "ROLLBACK requested" "$SWAP_LOG"
+  check_eq "${status} 新 binary 留在線上" "new-binary" "$(tail -1 "$AGM_REPO/target/release/agents-managerd")"
+  teardown
+done
+
+for pre in idle busy ""; do
+  setup 10 10
+  export STUB_SUPERVISOR_BEFORE="$pre" STUB_SUPERVISOR="stopped"
+  rc=$(run)
+  check_eq "換版前 ${pre:-讀不到}、換版後 stopped 要 rollback（rc=7）" "7" "$rc"
+  check "換版前 ${pre:-讀不到} 變 stopped 講明不健康" "supervisor status 不健康或未知（stopped）" "$SWAP_LOG"
+  check_eq "換版前 ${pre:-讀不到} 變 stopped 還原舊 binary" "old-binary" "$(cat "$AGM_REPO/target/release/agents-managerd")"
+  teardown
+done
+
+setup 10 10
+export STUB_SUPERVISOR_BEFORE="stopped" STUB_SUPERVISOR="disabled"
+rc=$(run)
+check_eq "換版前 stopped、換版後 disabled 狀態不同要 rollback（rc=7）" "7" "$rc"
+teardown
 
 setup 10 10
 export STUB_SUPERVISOR_BEFORE="waiting_quota" STUB_SUPERVISOR="idle"
@@ -1847,7 +1874,7 @@ check_eq "binary 照常還原" "old-binary" "$(cat "$AGM_REPO/target/release/age
 teardown
 
 setup 11 10
-export STUB_SUPERVISOR=stopped STUB_SESSION_OK_AFTER_FORWARD=""
+export STUB_SUPERVISOR_BEFORE=idle STUB_SUPERVISOR=stopped STUB_SESSION_OK_AFTER_FORWARD=""
 rc=$(run_capture)
 check_eq "forced rollback 完成（rc=7）" "7" "$rc"
 check_no "rollback 時 helper 已定義" "rollback_new_children: command not found" "$ROOT/swap.out"
@@ -1855,7 +1882,7 @@ check_no "rollback 不會因缺 helper 遺漏 child 對帳" "could not determine
 teardown
 
 setup 10 10
-export STUB_SUPERVISOR=stopped
+export STUB_SUPERVISOR_BEFORE=idle STUB_SUPERVISOR=stopped
 : > "$AGM_DIR/kills.log"
 kill() {
   echo "kill $*" >> "$AGM_DIR/kills.log"
@@ -1909,7 +1936,7 @@ check "多個 daemon pid 時記錄拒絕換檔" "found 2 matching daemon process
 teardown
 
 setup 10 10
-export STUB_SUPERVISOR=stopped STUB_MUTATE_DB=1
+export STUB_SUPERVISOR_BEFORE=idle STUB_SUPERVISOR=stopped STUB_MUTATE_DB=1
 : > "$AGM_DIR/kills.log"
 kill() {
   echo "kill $*" >> "$AGM_DIR/kills.log"
@@ -1929,7 +1956,7 @@ check_no "rollback KILL 後仍存活時不進行 DB restore" "db restored from" 
 teardown
 
 setup 10 10
-export STUB_SUPERVISOR=stopped STUB_MUTATE_DB=1 STUB_PID_AFTER_START=$'99998\n99997'
+export STUB_SUPERVISOR_BEFORE=idle STUB_SUPERVISOR=stopped STUB_MUTATE_DB=1 STUB_PID_AFTER_START=$'99998\n99997'
 rc=$(run_capture)
 check_eq "rollback 發現多顆 daemon 就以 rc=11 停手" "11" "$rc"
 check_eq "rollback 多顆 daemon 時正式 binary 不還原" "$(shasum -a 256 "$CHECKOUT/target/release/agents-managerd" | awk '{print $1}')" "$(shasum -a 256 "$AGM_REPO/target/release/agents-managerd" | awk '{print $1}')"
@@ -1948,7 +1975,7 @@ check "有換上新 binary" "new-binary" "$AGM_DIR/started-binary.log"
 teardown
 
 setup 11 10
-export AGM_OPS_PLATFORM=linux STUB_SUPERVISOR=stopped
+export AGM_OPS_PLATFORM=linux STUB_SUPERVISOR_BEFORE=idle STUB_SUPERVISOR=stopped
 rc=$(run)
 check_eq "Linux 往前修 rc=6" "6" "$rc"
 check "第一次啟動 unit -1" "--unit=am-daemon-swap-[0-9]*-1 " "$AGM_DIR/systemd-run.log"

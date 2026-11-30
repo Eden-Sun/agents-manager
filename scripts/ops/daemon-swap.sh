@@ -973,6 +973,12 @@ case "$SUP" in
         else
             rollback "supervisor status 不健康或未知（${SUP:-空}）"
         fi ;;
+    stopped|disabled)
+        if [ "$PRE_SUP" = "$SUP" ]; then
+            log "supervisor 換版前就是 ${SUP}，與這顆 binary 無關，不回滾"
+        else
+            rollback "supervisor status 不健康或未知（${SUP:-空}）"
+        fi ;;
     *) rollback "supervisor status 不健康或未知（${SUP:-空}）" ;;
 esac
 
