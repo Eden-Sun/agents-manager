@@ -19,6 +19,9 @@ export interface Preview {
   command: string | null
   others: PreviewOther[]
   lan: boolean | null
+  host: string | null
+  remote: boolean
+  spawnSupported: boolean
 }
 
 export interface PreviewCandidate {
@@ -58,6 +61,9 @@ export const PREVIEW_OFF: Preview = {
   command: null,
   others: [],
   lan: null,
+  host: null,
+  remote: false,
+  spawnSupported: true,
 }
 
 const posInt = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? Math.floor(v) : null)
@@ -95,6 +101,9 @@ export function toPreview(v: unknown): Preview {
     })(),
     command: optStr(pick(v, 'command')),
     lan: typeof pick(v, 'lan') === 'boolean' ? (pick(v, 'lan') as boolean) : null,
+    host: optStr(pick(v, 'host')),
+    remote: pick(v, 'remote') === true,
+    spawnSupported: pick(v, 'spawn_supported') !== false,
     others: (() => {
       const x = pick(v, 'others')
       if (!Array.isArray(x)) return []
@@ -116,6 +125,7 @@ export function toPreviewEvent(data: unknown, prev: Preview): Preview {
   const status = n.status
   return {
     ...prev,
+    host: n.host ?? prev.host,
     status,
     port: status === 'off' ? null : (n.port ?? prev.port),
     error: status === 'failed' ? prev.error : null,
@@ -143,8 +153,18 @@ export function previewReasonText(reason: string, body: ApiErrorBody = {}): stri
       return t('只有頂層 bot 能開預覽。')
     case 'remote_host': {
       const host = typeof body.host === 'string' && body.host ? t('（這顆 bot 在 {host}）', { host: body.host }) : ''
-      return t('預覽只能開在跑 daemon 的這台機器上{host}。', { host })
+      return t('遠端主機的預覽代理還沒就緒{host}：daemon 要支援遠端預覽並重啟後才能用。', { host })
     }
+    case 'remote_spawn_unsupported': {
+      const host = typeof body.host === 'string' && body.host ? body.host : t('遠端主機')
+      return t('{host} 上的預覽目前只能「接上」已經在跑的 dev server，AG Man 不會在遠端替你起新的。請先在那台機器的專案目錄起 dev server（綁 127.0.0.1 即可），再按重新整理挑它。', { host })
+    }
+    case 'preview_public_url_required': {
+      const proxyPort = num('proxy_port') ?? 7800
+      return t('這一頁是 https，而預覽代理是 http（port {port}），直接內嵌會被瀏覽器當混合內容擋掉。請在 config.toml 設 [preview] public_base_url（一個 https 網址，例如用 tailscale serve 把 :9443 接到 http://127.0.0.1:{port}），設好後再開。', { port: proxyPort })
+    }
+    case 'preview_not_running':
+      return t('這個遠端預覽已經關了，沒辦法再開；重新接上一次。')
     case 'bot_not_running':
       return t('這顆 bot 沒在跑：dev server 要開在它的 pane 裡，先啟動 bot 再按一次。')
     case 'stale_selection':
@@ -180,6 +200,20 @@ export async function startPreview(botId: string, opts?: StartPreviewOpts): Prom
 
 export async function stopPreview(botId: string): Promise<Preview> {
   return toPreview(await rawTransport.request('DELETE', path(botId)))
+}
+
+export interface PreviewTicket {
+  url: string
+  expiresIn: number
+  singlePreview: boolean
+}
+
+export async function fetchPreviewTicket(botId: string): Promise<PreviewTicket> {
+  const r = await rawTransport.request('POST', `${path(botId)}/ticket`)
+  const url = isRec(r) ? optStr(pick(r, 'url')) : null
+  if (!url) throw new Error(t('daemon 沒有回預覽網址'))
+  const exp = isRec(r) ? pick(r, 'expires_in') : null
+  return { url, expiresIn: typeof exp === 'number' ? exp : 60, singlePreview: !isRec(r) || pick(r, 'single_preview') !== false }
 }
 
 export function previewUrl(port: number): string {

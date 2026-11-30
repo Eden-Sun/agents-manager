@@ -3491,6 +3491,14 @@ max_input_chars={n}
   跟本機「掃描失敗當沒變」一致：SSH 問不到（連線失敗、逾時、非 0）＝沒變，保持現狀（`PreviewEnv::port_state` 回 `None`）；只有 SSH 成功且明確查到
   port 沒人 listen 或換主（pid 與 cwd 都不同）才轉 `off`。連續問不到超過 120 秒才轉 `off`，`error` 寫原因（`off` 的回應此時帶 `error`）；
   問到一次就重新計時，計時只在記憶體（daemon 重啟重算）。使用者 2026-11-30 修正。
+  **代理與網頁（P1b／P1c）**：瀏覽器不直連遠端，一律經 daemon 的**單一預覽 listener**（`[preview] proxy_port`，預設 7800，只綁 loopback，
+  `allow_lan` 開著才綁全部介面；7790 是分享入口，不能共用）。它跟管理 UI 不同 origin（port 不同），預覽頁的腳本讀不到 UI 的 localStorage／token。
+  對外網址是 `[preview] public_base_url`（例：`tailscale serve --bg --https=9443 http://127.0.0.1:7800` 掛成 `https://<主機>:9443`，tailnet only）；
+  沒設時是 `http://<瀏覽器連 daemon 的 host>:<proxy_port>`，只有 http 管理頁能用。網頁對遠端 bot（回應 `remote: true`，或專案主機不是本機）不畫本機那套：
+  `off`／`failed` 只列遠端掃到的 dev server 與「接上」，沒有「啟動預覽」；`running` 先 `POST …/preview/ticket` 取 60 秒一次性票，iframe 開票網址
+  （兌成 HttpOnly cookie 後 302 到 `/`，Vite 的 `/@vite/client` 與 HMR websocket 都從 `/` 走，不必改 `base`）。「重新整理」與「在新分頁開」各取一張新票
+  （票只能兌一次）。https 管理頁沒設 `public_base_url` → 409 `preview_public_url_required`，網頁不放 iframe、改顯示要設定什麼（不讓混合內容默默被擋）。
+  **第一期限制**：同一個瀏覽器同時只有一個遠端預覽有效（cookie 只有一顆，後取的票覆蓋前一顆），網頁在預覽上方常駐說明，回來按「重新整理」重新接上。
   bot 沒在跑（沒有 running 的 run／pane）409 `bot_not_running`：要起新的才需要，pane 要切在它旁邊；接上既有的不需要。
 - **候選目錄**（`candidates`）：目錄取 `bots.cwd`，沒有就用專案路徑；在它底下**有界地往下找**——最多 3 層（`<dir>` 是第 0 層）、
   最多走過 2000 個目錄、最多留 20 個。一個目錄算候選，若有 `vite.config.{ts,mts,js,mjs}`，**或** `package.json` 的 `scripts.dev`

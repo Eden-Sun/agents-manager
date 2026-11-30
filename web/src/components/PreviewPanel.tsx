@@ -3,9 +3,10 @@ import { orderRows, showRepo } from '../lib/previewList'
 import { shownPreviewErr } from '../lib/previewErr'
 import { groupOthers, kindLabel, fetchPreview, type PreviewOther, type PreviewRelation, type StartPreviewOpts, previewApiMissing, PREVIEW_API_MISSING, previewOutOfReach, previewReasonText, previewUrl, startPreview, stopPreview, NO_DEV_REASONS, PREVIEW_OFF, type Preview, previewMixedContent } from '../api/preview'
 import { isMock } from '../api'
+import { RemotePreview } from './RemotePreview'
 import { ApiError } from '../api/types'
 import type { ReactNode } from 'react'
-import { useStore } from '../store/store'
+import { projectHostName, useStore } from '../store/store'
 import { msg, t, useT } from '../lib/i18n'
 import './previewPanel.css'
 
@@ -111,11 +112,13 @@ function OthersList({
   root,
   busy,
   onAttach,
+  intro,
 }: {
   others: PreviewOther[]
   root: string | null
   busy: boolean
   onAttach: (o: PreviewOther) => void
+  intro?: string
 }) {
   const t = useT()
   const [showAll, setShowAll] = useState(false)
@@ -130,7 +133,7 @@ function OthersList({
   }, 0)
   return (
     <div className="preview-others">
-      <p className="preview-body">{t('本機已開的 dev server，點一列直接接上：')}</p>
+      <p className="preview-body">{intro ?? t('本機已開的 dev server，點一列直接接上：')}</p>
       {groups.map((g) => {
         if (hasSameDir && !showAll && g.relation !== 'same_dir') return null
         const rows = showAll ? [...g.known, ...g.unknown] : g.known
@@ -191,6 +194,7 @@ export function PreviewPanel({ botId, headStart, headEnd }: { botId: string; hea
   const [nonce, setNonce] = useState(0)
 
   const root = useStore((s) => s.projects.find((x) => x.id === bot?.project_id)?.path ?? bot?.cwd ?? null)
+  const botHost = useStore((s) => (bot ? projectHostName(s, bot.project_id) : null))
   const fromState = bot?.preview
   const p0: Preview =
     stored ?? (fromState ? { ...PREVIEW_OFF, status: fromState.status, port: fromState.port } : PREVIEW_OFF)
@@ -244,6 +248,11 @@ export function PreviewPanel({ botId, headStart, headEnd }: { botId: string; hea
     }
   }, [botId, notify, setPreview, t])
 
+  const reload = useCallback(() => {
+    setErr(null)
+    fetchPreview(botId).then((r) => setPreview(botId, r)).catch((e) => setLoadErr(startError(e)))
+  }, [botId, setPreview])
+
   const [pickDir, setPickDir] = useState('')
   const attached = p.source === 'attached'
   const busy = pending !== null
@@ -284,6 +293,28 @@ export function PreviewPanel({ botId, headStart, headEnd }: { botId: string; hea
       ) : null}
     </>
   )
+
+  const remoteHost = p.remote ? (p.host ?? botHost ?? 'remote') : botHost && botHost !== 'local' ? botHost : null
+  if (remoteHost) {
+    const attach = (o: PreviewOther) => void start({ mode: 'attach', port: o.port, pid: o.pid ?? undefined, dir: o.dir })
+    return (
+      <RemotePreview
+        botId={botId}
+        botName={bot?.name ?? ''}
+        p={{ ...p, host: p.host ?? remoteHost }}
+        busy={busy}
+        connected={connected}
+        stopping={pending === 'stop'}
+        list={<OthersList others={p.others} root={p.dir ?? bot?.cwd ?? root} busy={busy || !connected} onAttach={attach} intro={t('{host} 上已開的 dev server，點一列接上：', { host: remoteHost })} />}
+        errNote={err ? <ErrNote err={err} /> : null}
+        headStart={headStart}
+        headEnd={headEnd}
+        mockDoc={mockDoc()}
+        onStop={() => void stop()}
+        onReload={reload}
+      />
+    )
+  }
 
   if (p.status === 'running' && url) {
     const outOfReach = previewOutOfReach(p.lan, location.hostname)

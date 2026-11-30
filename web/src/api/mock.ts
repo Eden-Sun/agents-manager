@@ -1354,6 +1354,7 @@ export class MockTransport implements Transport {
       if (method === 'DELETE' && !action) return this.deleteBot(botId)
       if (method === 'GET' && action === 'messages') return this.messagesOf(botId, q)
       if (method === 'POST' && action === 'keep-warm' && seg[3] === 'skip' && seg.length === 4) return this.setKeepWarmSkip(botId, b)
+      if (action === 'preview' && seg[3] === 'ticket' && seg.length === 4 && method === 'POST') return this.previewTicket(botId)
       if (action === 'preview' && seg.length === 3) {
         if (method === 'GET') return this.previewOf(botId)
         if (method === 'POST') return this.startPreview(botId, b)
@@ -3238,7 +3239,28 @@ export class MockTransport implements Transport {
     return { ...(this.previews.get(botId) ?? { status: 'off' }), ...this.previewHints(botId) }
   }
 
+  private previewHost(botId: string): string {
+    return this.projects.find((p) => p.id === this.bot(botId).project_id)?.host ?? 'local'
+  }
+
+  private previewTicket(botId: string) {
+    const pv = this.previews.get(botId)
+    if (this.previewHost(botId) === 'local' || pv?.status !== 'running') throw new ApiError(409, { error: 'conflict', reason: 'preview_not_running', bot_id: botId }, 'preview_not_running')
+    return { url: `http://127.0.0.1:7800/__agm_preview/enter?t=mock-${Date.now()}`, expires_in: 60, single_preview: true }
+  }
+
   private previewHints(botId: string) {
+    const host = this.previewHost(botId)
+    if (host !== 'local') {
+      const dir = this.projects.find((p) => p.id === this.bot(botId).project_id)?.path ?? '/Users/me/project'
+      return {
+        lan: true, host, remote: true, spawn_supported: false, candidates: [], command: null,
+        others: [
+          { port: 5173, dir: `${dir}/web`, pid: 7101, relation: 'same_dir', kind: 'vite', repo: dir.split('/').pop() ?? null },
+          { port: 3000, dir: '/Users/me/project/other-app', pid: 7102, relation: 'other', kind: 'next', repo: 'other-app' },
+        ],
+      }
+    }
     const base = this.bot(botId).cwd ?? '/Users/me/project/agents-manager'
     const root = this.projects.find((p) => p.id === this.bot(botId).project_id)?.path ?? base
     return {
@@ -3272,6 +3294,12 @@ export class MockTransport implements Transport {
     }
     const cur = this.previews.get(botId)
     if (cur && (cur.status === 'starting' || cur.status === 'running')) return cur
+    const host = this.previewHost(botId)
+    if (host !== 'local' && body.mode !== 'attach') {
+      const hit = this.previewHints(botId).others.find((o) => o.relation === 'same_dir')
+      if (body.mode === 'spawn' || !hit) throw new ApiError(409, { error: 'conflict', reason: 'remote_spawn_unsupported', bot_id: botId, host }, 'remote_spawn_unsupported')
+      return { ...this.setPreviewState(botId, { status: 'running', port: hit.port, dir: hit.dir, pane_id: null, error: null, started_at: now(), source: 'attached', pid: hit.pid, host }), ...this.previewHints(botId) }
+    }
     if (bot.name === 'am-claude-2' && body.mode !== 'attach') {
       const b = bot.cwd ?? '/Users/me/project/agents-manager'
       const tried = [b, `${b}/web`, ...['web', 'admin', 'docs', 'site', 'ui'].flatMap((n) => [`${b}/apps/${n}`, `${b}/packages/${n}`])].map((d) => `${d}/vite.config.{ts,mts,js,mjs} 或 package.json 的 dev script`)

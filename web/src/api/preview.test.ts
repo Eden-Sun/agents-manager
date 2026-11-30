@@ -79,7 +79,7 @@ test('v4：candidates 可帶指令、others 帶 kind、kind 標籤', () => {
 
 test('預覽的 409 講人話，不是丟一個英文代碼給使用者（issue #524）', () => {
   assert.equal(previewReasonText('bot_not_running'), '這顆 bot 沒在跑：dev server 要開在它的 pane 裡，先啟動 bot 再按一次。')
-  assert.match(previewReasonText('remote_host', { host: 'mini' }) ?? '', /這台機器.*mini/)
+  assert.match(previewReasonText('remote_host', { host: 'mini' }) ?? '', /代理還沒就緒.*mini/)
   assert.match(previewReasonText('stale_selection', { port: 5173, pid: 1234 }) ?? '', /:5173.*pid 1234/)
   assert.match(previewReasonText('not_vite', { port: 3200 }) ?? '', /:3200/)
   assert.match(previewReasonText('no_free_port') ?? '', /port/)

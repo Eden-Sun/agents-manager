@@ -715,6 +715,19 @@ claude（2.1.280 起）回合結束後在終端輸入框畫一句灰字建議，
 - **手機**：一樣有這個分頁，iframe 滿版（去掉左右框線與圓角）。截圖：`docs/screenshots/preview/`。
 - **mock**（`VITE_MOCK=1`）：三個端點與 `preview_changed` 都演；iframe 用 `srcDoc` 放一頁說明，因為沒有真的 vite。
 
+## 遠端主機的預覽：daemon 代理、獨立 port、單一 listener（使用者 2026-11-30，P1a～P1c）
+- **daemon 代理，瀏覽器只連 daemon**：桌機、iPad、手機只保證連得到跑 daemon 的那台（經 tailscale serve 的 https），連不到 m4p；m4p 的 dev server 照樣只綁 `127.0.0.1`。
+- **用獨立 port 做 origin 隔離，不用子網域**：代理不能跟管理 UI 同源，否則預覽頁的腳本讀得到 localStorage 裡的 UI token。顧問建議每個預覽一個 hostname，
+  但那要私網 DNS＋萬用憑證，這個部署（tailnet 上的單一 `agm.<tailnet>.ts.net`）做不到。origin 含 port，所以換 port 就是另一個 origin、localStorage 各自分開，
+  tailscale serve 也能直接把另一個 https port（9443）接到它。
+- **單一 listener，不是每個預覽一個 port**：每多一個 port 就要多一條 `tailscale serve` 設定與使用者核准，https 下又不能隨開隨用；改成固定一個 port
+  （`[preview] proxy_port`），以 cookie 裡的預覽 id 路由到對應上游。代價是**同一個瀏覽器同時只能看一個遠端預覽**（cookie 只有一顆，後開的蓋前面的）：
+  預覽上方常駐一行說明，回來按「重新整理」重新取票即可。要同時看多個再考慮每個預覽一個 port。
+- **票換 cookie**：iframe 先開一次性 60 秒的票網址，兌成 HttpOnly cookie 後 302 到 `/`；網址裡不留長效憑證，預覽 listener 不收 UI token。重新整理與新分頁各取新票。
+- **只接上，不起新的（第一期）**：遠端 bot 的預覽面板只列遠端掃到的 dev server 與「接上」，沒有「啟動預覽」；自動接不到時照 daemon 的 `remote_spawn_unsupported` 說明請使用者先在那台起。
+- **https 沒設對外網址就明說**：`preview_public_url_required` 不放 iframe（放了也只會被混合內容擋成空白），改寫明要設 `[preview] public_base_url` 與 tailscale serve 的接法。
+- 截圖：mock（`__amMock.remoteDemo('m4p')`）的淺色、深色。
+
 ## 環境設定的「Jev 建議」（原稱 Jev 第二意見）（使用者 2026-09-19，issue #240）
 - API key 用 `type="password"` 的輸入框，存檔後清空；daemon 不回 key，所以這裡只顯示「已設定／未設定（原因）」，沒有「顯示 key」。留空存檔＝不更換。
 - 「啟用」那一行直接寫出會送什麼出去（專案撞限畫面最後 60 行、遮罩後、送到 TypeSafe），不收進說明或 tooltip——這是會讓內容離開這台機器的開關。
