@@ -1611,3 +1611,5 @@ async fn macos_local_ps_commands_lists_this_process() {
     let name = exe.file_name().unwrap().to_str().unwrap();
     assert!(cmds.get(&me).is_some_and(|c| c.contains(name)), "ps 列不到自己（{me}，{name}）：{:?}", cmds.get(&me));
 }
+
+mod remote_tests;

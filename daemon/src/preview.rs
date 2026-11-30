@@ -262,6 +262,36 @@ fn fallback_env(app: &Arc<App>) -> Arc<dyn PreviewEnv> {
     Arc::new(RealEnv { client: app.herdr.clone(), app: app.clone() })
 }
 
+/// 遠端主機預覽的開關：P1b 的代理 listener 綁好之後呼叫 [`enable_remote_attach`]。沒開之前遠端 bot 照舊 409 `remote_host`、
+/// GET 也不經 SSH 掃描（沒有代理，接上了瀏覽器也看不到）。
+static REMOTE_ATTACH: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn enable_remote_attach() {
+    REMOTE_ATTACH.store(true, std::sync::atomic::Ordering::SeqCst);
+}
+
+pub fn remote_attach_enabled() -> bool {
+    REMOTE_ATTACH.load(std::sync::atomic::Ordering::SeqCst)
+}
+
+fn is_remote(host: &str) -> bool {
+    host != crate::config::LOCAL_HOST
+}
+
+/// 遠端主機的 env（[`remote::RemoteEnv`]，經 SSH 查詢；只有 attach）。測試同樣吃 `App::preview_env`。
+fn remote_env(app: &Arc<App>, host: &str) -> Arc<dyn PreviewEnv> {
+    #[cfg(test)]
+    if let Some(e) = app.preview_env.lock().unwrap().clone() {
+        return e;
+    }
+    Arc::new(remote::RemoteEnv { shell: Arc::new(remote::HostShell { app: app.clone(), host: host.to_string() }) })
+}
+
+/// 沒有 run 可依靠時用的 env：本機是管理 session，遠端是那台主機的 SSH。
+fn host_env(app: &Arc<App>, host: &str) -> Arc<dyn PreviewEnv> {
+    if is_remote(host) { remote_env(app, host) } else { fallback_env(app) }
+}
+
 /// 這顆 bot 沒有 active run 時關舊 pane 用的 env：bot 自己設定的 session（不是猜管理 session）。
 /// 拿不到（bot／session 讀不到、herdr 沒連）＝`None`：不知道 pane 在哪個 session，呼叫端不可動它。
 async fn env_for_bot(app: &Arc<App>, bot_id: &str) -> Option<Arc<dyn PreviewEnv>> {
@@ -610,6 +640,7 @@ impl Row {
             "pid": self.pid,
             "command": self.command,
             "kind": self.kind,
+            "host": self.host,
         })
     }
 }
@@ -709,22 +740,28 @@ async fn candidates_of(app: &impl crate::capabilities::Db, bot: &db::Bot) -> LcR
     Ok(detect_dirs(Path::new(&cwd), |p| p.is_file(), subdirs, |d| read_dev_script(d).is_some()))
 }
 
-/// AG Man 認得的本機專案路徑：行程 cwd 落在其中一個底下就算「跟專案有關」。
-async fn local_project_roots(app: &impl crate::capabilities::Db) -> Vec<String> {
+/// AG Man 認得的、在 `host` 上的專案路徑：行程 cwd 落在其中一個底下就算「跟專案有關」。
+async fn project_roots(app: &impl crate::capabilities::Db, host: &str) -> Vec<String> {
     db::live_projects(app.db())
         .await
-        .map(|ps| ps.into_iter().filter(|p| p.host == crate::config::LOCAL_HOST).map(|p| p.path).collect())
+        .map(|ps| ps.into_iter().filter(|p| p.host == host).map(|p| p.path).collect())
         .unwrap_or_default()
 }
 
 /// 回應在 [`Row::body`] 之外多幾欄：`candidates`（可以起 dev server 的目錄）與 `candidate_info`（各自會跑的那一行）、
 /// 沒在用的狀態下另有 `command`（預設候選會跑的那一行）與 `others`（本機所有 dev server，各帶 `kind`／`relation`／`repo`）。
 async fn decorated(app: &Arc<App>, bot: &db::Bot, mut body: Value, live: bool) -> LcResult<Value> {
-    let cands = candidates_of(app, bot).await?.unwrap_or_default();
+    let host = db::bot_host(&app.db, &bot.id).await.map_err(up)?;
+    let remote = is_remote(&host);
+    let cands = if remote { Vec::new() } else { candidates_of(app, bot).await?.unwrap_or_default() };
     let mut others: Vec<(Relation, String, ViteProc)> = Vec::new();
-    let env = match db::active_run(&app.db, &bot.id).await {
-        Ok(Some(run)) => env_for(app, &run).await.unwrap_or_else(|_| fallback_env(app)),
-        _ => fallback_env(app),
+    let env = if remote {
+        remote_env(app, &host)
+    } else {
+        match db::active_run(&app.db, &bot.id).await {
+            Ok(Some(run)) => env_for(app, &run).await.unwrap_or_else(|_| fallback_env(app)),
+            _ => fallback_env(app),
+        }
     };
     let devs: Vec<Option<String>> = cands.iter().map(|c| read_dev_script(c)).collect();
     let mut port = PORT_START;
@@ -740,11 +777,11 @@ async fn decorated(app: &Arc<App>, bot: &db::Bot, mut body: Value, live: bool) -
             json!({"dir": c.to_string_lossy(), "command": run_command(d.as_deref(), kind, app.allow_lan(), port)})
         })
         .collect();
-    if !live {
+    if !live && (!remote || remote_attach_enabled()) {
         let base = base_dir(app, bot).await?;
-        let scan = env.scan_servers(&local_project_roots(app).await).await.unwrap_or_default();
+        let scan = env.scan_servers(&project_roots(app, &host).await).await.unwrap_or_default();
         let mine = env.repo_key(&base).await;
-        let mut same_dirs = cands.clone();
+        let mut same_dirs = if remote { remote::same_dirs(&base, &scan) } else { cands.clone() };
         same_dirs.push(PathBuf::from(&base));
         for p in scan {
             let key = env.repo_key(&p.cwd).await;
@@ -756,6 +793,9 @@ async fn decorated(app: &Arc<App>, bot: &db::Bot, mut body: Value, live: bool) -
     }
     if let Some(o) = body.as_object_mut() {
         o.insert("lan".into(), json!(app.allow_lan()));
+        o.insert("host".into(), json!(host));
+        o.insert("remote".into(), json!(remote));
+        o.insert("spawn_supported".into(), json!(!remote));
         o.insert("candidates".into(), json!(cands.iter().map(|c| c.to_string_lossy()).collect::<Vec<_>>()));
         if !live {
             o.insert("command".into(), info.first().map(|i| i["command"].clone()).unwrap_or(Value::Null));
@@ -809,9 +849,16 @@ pub async fn start(app: &Arc<App>, bot_id: &str, req: StartReq) -> LcResult<Valu
     }
     crate::app_ports_p13::refuse_default_session(&bot)?;
     let host = db::bot_host(&app.db, bot_id).await.map_err(up)?;
-    if host != crate::config::LOCAL_HOST {
+    let remote = is_remote(&host);
+    if remote && !remote_attach_enabled() {
         return Err(LcError::conflict("remote_host", json!({"bot_id": bot_id, "host": host})));
     }
+    let remote_spawn = || {
+        LcError::conflict(
+            "remote_spawn_unsupported",
+            json!({"bot_id": bot_id, "host": host, "message": "遠端主機的預覽目前只能接上已經在跑的 dev server；由 AG Man 起新的要等第二期"}),
+        )
+    };
     let mode = match req.mode.as_deref().unwrap_or("auto") {
         "auto" => Mode::Auto,
         "attach" => Mode::Attach,
@@ -820,6 +867,9 @@ pub async fn start(app: &Arc<App>, bot_id: &str, req: StartReq) -> LcResult<Valu
     };
     if mode == Mode::Attach && req.port.is_none() {
         return Err(LcError::Bad("mode=attach 必須帶 port".into()));
+    }
+    if remote && mode == Mode::Spawn {
+        return Err(remote_spawn());
     }
     let explicit = mode != Mode::Auto || req.port.is_some() || req.dir.is_some();
     let _g = gate().lock().await;
@@ -846,14 +896,15 @@ pub async fn start(app: &Arc<App>, bot_id: &str, req: StartReq) -> LcResult<Valu
             }
         }
     }
-    let cands = candidates_of(app, &bot).await?;
+    let cands = if remote { Ok(Vec::new()) } else { candidates_of(app, &bot).await? };
     let no_config = |tried: Vec<String>| LcError::conflict("no_vite_config", json!({"bot_id": bot_id, "tried": tried}));
     let run = db::active_run(&app.db, bot_id).await.map_err(up)?;
     let env = match &run {
+        _ if remote => remote_env(app, &host),
         Some(run) => env_for(app, run).await?,
         None => fallback_env(app),
     };
-    let roots = local_project_roots(app).await;
+    let roots = project_roots(app, &host).await;
     let scan = env.scan_servers(&roots).await;
 
     let attach_to: Option<ViteProc> = match mode {
@@ -875,6 +926,7 @@ pub async fn start(app: &Arc<App>, bot_id: &str, req: StartReq) -> LcResult<Valu
                 Some(d) => vec![all.iter().find(|c| norm(&c.to_string_lossy()) == norm(d)).cloned().ok_or_else(|| {
                     LcError::Bad(format!("dir `{d}` 不是這顆 bot 的 dev server 候選目錄"))
                 })?],
+                None if remote => remote::same_dirs(&base_dir(app, &bot).await?, scan.as_deref().unwrap_or_default()),
                 None => all.into_iter().chain([PathBuf::from(base_dir(app, &bot).await?)]).collect(),
             };
             classify(scan.as_deref().unwrap_or_default(), &pool).0
@@ -903,6 +955,9 @@ pub async fn start(app: &Arc<App>, bot_id: &str, req: StartReq) -> LcResult<Valu
         #[cfg(not(test))]
         spawn_watcher(app.clone(), bot_id.to_string());
         return decorated(app, &bot, r.body(), true).await;
+    }
+    if remote {
+        return Err(remote_spawn());
     }
 
     let cands = cands.map_err(no_config)?;
@@ -1132,7 +1187,7 @@ async fn refresh_locked(app: &Arc<App>, bot_id: &str) -> Option<Row> {
                 return Some(r);
             }
         },
-        _ => fallback_env(app),
+        _ => host_env(app, &r.host),
     };
     let mut port = r.port;
     let mut rebind: Option<i64> = None;
@@ -1249,7 +1304,7 @@ enum Identity {
 
 async fn attached_identity(app: &impl crate::capabilities::Db, env: &dyn PreviewEnv, r: &Row, port: u16) -> Identity {
     let (Some(pid), Some(dir)) = (r.pid, r.dir.as_deref()) else { return Identity::Unknown };
-    let Some(all) = env.scan_servers(&local_project_roots(app).await).await else { return Identity::Unknown };
+    let Some(all) = env.scan_servers(&project_roots(app, &r.host).await).await else { return Identity::Unknown };
     match all.iter().find(|p| p.port == port) {
         None => Identity::Lost,
         Some(p) if i64::from(p.pid) == pid => Identity::Same,
@@ -1345,6 +1400,8 @@ async fn listening_window(env: &dyn PreviewEnv) -> HashSet<u16> {
     let checks = (PORT_START..PORT_START + PORT_SPAN).map(|p| async move { (p, env.port_listening(p).await) });
     futures::future::join_all(checks).await.into_iter().filter(|(_, l)| *l).map(|(p, _)| p).collect()
 }
+
+pub(crate) mod remote;
 
 #[cfg(test)]
 mod tests;

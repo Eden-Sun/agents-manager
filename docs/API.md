@@ -1313,7 +1313,10 @@ bot 或 active Run 不存在 404。
 - `lan`（issue #527）：這顆 daemon 的 `allow_lan`。**三個端點都帶**（`DELETE` 那份也有）。`false` ＝ daemon 起的 dev server 釘在
   loopback（下一條），所以只有跟 daemon 同一台機器的瀏覽器連得到 `port`；前端據此在手機／別台機器上把 iframe 換成說明，
   而不是顯示一片空白。舊 daemon 沒有這個欄位＝不知道，前端不下結論。
-- `GET`／`POST` 回全部欄位；`off` 時只有 `status`＋`lan`＋`candidates`／`candidate_info`／`command`／`others`，`DELETE` 回 `{"status":"off","lan":…}`。
+- `host`／`remote`／`spawn_supported`（使用者 2026-11-30）：bot 所在主機、是不是遠端、能不能由 AG Man 起新的（遠端是 `false`，UI 只顯示「接上」）。
+  遠端 bot 的 `candidates`／`candidate_info` 是空的、`others` 是經 SSH 掃那台主機的結果（`same_dir`＝cwd 在 bot 工作目錄底下），見 SPEC §6.12。
+  非 `off` 的列另帶 `host`。
+- `GET`／`POST` 回全部欄位；`off` 時只有 `status`＋`lan`＋`host`／`remote`／`spawn_supported`＋`candidates`／`candidate_info`／`command`／`others`，`DELETE` 回 `{"status":"off","lan":…}`。
   `failed` 的 `error` 帶原因與 pane 最後 40 行。iframe 網址用 `http://${location.hostname}:${port}/`。
 - **綁到對外介面一律 `failed`**（issue #434、#452）：`allow_lan` 關著時，daemon 起的 dev server（`source=spawned`）會量它實際 listen 的位址——
   轉 `running` 的那一拍一定量，之後 `running` 期間每 60 秒再量一次（起來之後才改綁對外的也要抓得到）。有任何一個不是 loopback
@@ -1347,7 +1350,8 @@ port 存活探測同時連 `127.0.0.1` 與 `::1`，因此只綁 IPv6 loopback �
 |---|---|
 | `not_top_level` | 不是頂層 bot（子 agent、team 成員） |
 | `default_session` | 從使用者自己的 herdr default session 匯入的 bot |
-| `remote_host` | bot 在遠端主機（body 帶 `host`） |
+| `remote_host` | bot 在遠端主機，而遠端預覽代理還沒就緒（body 帶 `host`） |
+| `remote_spawn_unsupported` | 遠端主機只能接上已經在跑的 dev server：`mode=spawn`，或 `auto` 找不到可接的（body 帶 `host`、`message`；使用者 2026-11-30，起新的等第二期） |
 | `bot_not_running` | bot 現在沒有在跑的 run |
 | `no_vite_config` | 找不到 vite 設定或帶 `dev` script 的 `package.json`（名字沿用）；`tried` 是試過的路徑 |
 | `no_free_port` | 5180 起的 100 顆都被佔了 |

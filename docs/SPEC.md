@@ -3482,7 +3482,13 @@ max_input_chars={n}
 
 - **誰能開**：只有頂層 bot（`parent_bot_id IS NULL` 且 `managed_by = 'user'`）；子 agent、team 成員 409 `not_top_level`。
   user 自己 `default` session 匯入的 bot 409 `default_session`（daemon 不往使用者的 session 多開 pane）。
-  只給本機：iframe 連的是瀏覽器所在機器上的 port，遠端主機上的 server 連不到，409 `remote_host`。
+  遠端主機（使用者 2026-11-30，第一期 P1a）：瀏覽器只保證連得到 daemon，遠端的 dev server 要靠 daemon 代理（P1b）才看得到；
+  代理還沒就緒（`preview::enable_remote_attach` 沒被呼叫）時照舊 409 `remote_host`，GET 也不經 SSH 掃描。就緒後遠端 bot 只做 **attach**：
+  經既有 SSH 連線（`HostConn`，每次查詢 10 秒上限）跑 `ps -axo pid=,command=`、`lsof -nP -iTCP -sTCP:LISTEN -Fpn`、`lsof -a -d cwd -Fpn`
+  （macOS 沒有 `/proc`）與 `git rev-parse --git-common-dir`（在遠端 `pwd -P` 解成絕對路徑），實作在 `daemon/src/preview/remote.rs`；
+  專案路徑取該主機上的專案。遠端沒有候選目錄偵測：cwd 落在 bot 工作目錄底下（含正好等於）的都算 `same_dir`，`auto` 自動接；
+  `mode=spawn` 與 `auto` 找不到可接的都是 409 `remote_spawn_unsupported`（起新的等第二期）。斷開只關代理，絕不 kill 遠端行程；
+  SSH 問不到 port 視同不在 listen、port 換主（pid 與 cwd 都不同）都轉 `off`。
   bot 沒在跑（沒有 running 的 run／pane）409 `bot_not_running`：要起新的才需要，pane 要切在它旁邊；接上既有的不需要。
 - **候選目錄**（`candidates`）：目錄取 `bots.cwd`，沒有就用專案路徑；在它底下**有界地往下找**——最多 3 層（`<dir>` 是第 0 層）、
   最多走過 2000 個目錄、最多留 20 個。一個目錄算候選，若有 `vite.config.{ts,mts,js,mjs}`，**或** `package.json` 的 `scripts.dev`
