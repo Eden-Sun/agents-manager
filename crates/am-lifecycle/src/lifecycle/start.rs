@@ -266,13 +266,7 @@ async fn start_bot_locked_with_host_fence_body(
         }
     }
     if let Some(idn) = bot.identity.as_deref().filter(|s| !s.is_empty()) {
-        if app.identity_for_host(&project.host, idn).await.is_none() {
-            return Err(LcError::conflict(
-                "identity is not known on this host",
-                json!({"identity": idn, "host": project.host,
-                       "hint": format!("主機 {} 沒有 `{idn}` 這個身份（config.toml 的 [[identities]] 或該機 zshrc 的 ccN alias）；先在那台建好，或到主機設定按「重新偵測」", project.host)}),
-            ));
-        }
+        resolve_host_identity(app, &project.host, idn).await?;
         let mut not_logged_in = app.cached_identity_logged_out(&project.host, idn).await;
         if not_logged_in {
             if let Some(fresh) = app.recheck_identity_login(&project.host, idn).await {
@@ -2543,6 +2537,131 @@ mod codex_resume_cwd_tests {
         }
         assert!(codex_resume_cwd_args(&[], "  ").is_empty());
         assert_eq!(codex_resume_cwd_args(&["--model".into(), "gpt".into()], "/p"), ["-C", "/p"]);
+    }
+}
+
+async fn resolve_host_identity(
+    app: &impl IdentityAccess,
+    host: &str,
+    idn: &str,
+) -> LcResult<crate::config::IdentityCfg> {
+    if let Some(cfg) = app.identity_for_host(host, idn).await {
+        return Ok(cfg);
+    }
+    if let Err(err) = app.ensure_host_tools_detected(host).await {
+        return Err(LcError::Upstream(format!(
+            "主機 {host} 工具與身份尚在偵測中，暫時無法驗證身份 `{idn}`（{err}）；請稍後重試"
+        )));
+    }
+    app.identity_for_host(host, idn).await.ok_or_else(|| {
+        LcError::conflict(
+            "identity is not known on this host",
+            json!({"identity": idn, "host": host,
+                   "hint": format!("主機 {host} 沒有 `{idn}` 這個身份（config.toml 的 [[identities]] 或該機 zshrc 的 ccN alias）；先在那台建好，或到主機設定按「重新偵測」")}),
+        )
+    })
+}
+
+#[cfg(test)]
+mod resolve_host_identity_tests {
+    use super::*;
+    use std::collections::BTreeMap;
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+
+    struct StubIdentityAccess {
+        detected: AtomicBool,
+        detect_calls: AtomicUsize,
+        detect_err: Option<String>,
+        has_cc0_after_detect: bool,
+    }
+
+    impl IdentityAccess for StubIdentityAccess {
+        async fn identity_for_host(&self, _host: &str, name: &str) -> Option<crate::config::IdentityCfg> {
+            if self.detected.load(Ordering::SeqCst) && self.has_cc0_after_detect && name == "cc0" {
+                Some(crate::config::IdentityCfg {
+                    name: "cc0".into(),
+                    kind: "claude".into(),
+                    host: None,
+                    env: BTreeMap::new(),
+                    args: vec![],
+                })
+            } else {
+                None
+            }
+        }
+
+        async fn ensure_host_tools_detected(&self, _host: &str) -> Result<(), String> {
+            self.detect_calls.fetch_add(1, Ordering::SeqCst);
+            if let Some(err) = &self.detect_err {
+                return Err(err.clone());
+            }
+            self.detected.store(true, Ordering::SeqCst);
+            Ok(())
+        }
+
+        async fn cached_identity_logged_out(&self, _host: &str, _name: &str) -> bool {
+            false
+        }
+
+        async fn recheck_identity_login(&self, _host: &str, _name: &str) -> Option<bool> {
+            Some(true)
+        }
+    }
+
+    #[tokio::test]
+    async fn cached_identity_returns_without_redetect() {
+        let app = StubIdentityAccess {
+            detected: AtomicBool::new(true),
+            detect_calls: AtomicUsize::new(0),
+            detect_err: None,
+            has_cc0_after_detect: true,
+        };
+        let cfg = resolve_host_identity(&app, "m4p", "cc0").await.unwrap();
+        assert_eq!(cfg.name, "cc0");
+        assert_eq!(app.detect_calls.load(Ordering::SeqCst), 0);
+    }
+
+    #[tokio::test]
+    async fn cold_start_triggers_detect_and_resolves_identity() {
+        let app = StubIdentityAccess {
+            detected: AtomicBool::new(false),
+            detect_calls: AtomicUsize::new(0),
+            detect_err: None,
+            has_cc0_after_detect: true,
+        };
+        let cfg = resolve_host_identity(&app, "m4p", "cc0").await.unwrap();
+        assert_eq!(cfg.name, "cc0");
+        assert_eq!(app.detect_calls.load(Ordering::SeqCst), 1);
+    }
+
+    #[tokio::test]
+    async fn detect_failure_returns_upstream_instead_of_unknown_identity_conflict() {
+        let app = StubIdentityAccess {
+            detected: AtomicBool::new(false),
+            detect_calls: AtomicUsize::new(0),
+            detect_err: Some("ssh timeout".into()),
+            has_cc0_after_detect: false,
+        };
+        let err = resolve_host_identity(&app, "m4p", "cc0").await.unwrap_err();
+        match err {
+            LcError::Upstream(msg) => assert!(msg.contains("尚在偵測中") && msg.contains("ssh timeout"), "{msg}"),
+            other => panic!("expected Upstream, got {other:?}"),
+        }
+    }
+
+    #[tokio::test]
+    async fn missing_identity_after_detect_returns_conflict() {
+        let app = StubIdentityAccess {
+            detected: AtomicBool::new(false),
+            detect_calls: AtomicUsize::new(0),
+            detect_err: None,
+            has_cc0_after_detect: false,
+        };
+        let err = resolve_host_identity(&app, "m4p", "cc0").await.unwrap_err();
+        match err {
+            LcError::Conflict(v) => assert_eq!(v["reason"], "identity is not known on this host"),
+            other => panic!("expected Conflict, got {other:?}"),
+        }
     }
 }
 

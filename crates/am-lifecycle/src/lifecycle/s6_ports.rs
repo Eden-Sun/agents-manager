@@ -121,6 +121,10 @@ pub trait IdentityAccess: Send + Sync {
         host: &str,
         name: &str,
     ) -> impl Future<Output = Option<crate::config::IdentityCfg>> + Send;
+    fn ensure_host_tools_detected(
+        &self,
+        host: &str,
+    ) -> impl Future<Output = Result<(), String>> + Send;
     fn cached_identity_logged_out(&self, host: &str, name: &str) -> impl Future<Output = bool> + Send;
     fn recheck_identity_login(&self, host: &str, name: &str) -> impl Future<Output = Option<bool>> + Send;
 }

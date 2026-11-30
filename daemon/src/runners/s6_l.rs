@@ -95,6 +95,34 @@ impl s6_ports::IdentityAccess for App {
         crate::tools::identity_for_host(&self.shared(), host, name).await
     }
 
+    async fn ensure_host_tools_detected(&self, host: &str) -> Result<(), String> {
+        if self.tools.lock().await.contains_key(host) {
+            return Ok(());
+        }
+        let shared = self.shared();
+        let host_owned = host.to_string();
+        Box::pin(async move {
+            match tokio::time::timeout(std::time::Duration::from_secs(20), crate::tools::detect(&shared, &host_owned)).await {
+                Ok(Ok(_)) => Ok(()),
+                Ok(Err(e)) => {
+                    if shared.tools.lock().await.contains_key(&host_owned) {
+                        Ok(())
+                    } else {
+                        Err(e.to_string())
+                    }
+                }
+                Err(_) => {
+                    if shared.tools.lock().await.contains_key(&host_owned) {
+                        Ok(())
+                    } else {
+                        Err(format!("主機 {host_owned} 工具與身份偵測逾時"))
+                    }
+                }
+            }
+        })
+        .await
+    }
+
     async fn cached_identity_logged_out(&self, host: &str, name: &str) -> bool {
         self.tools.lock().await.get(host).and_then(|tools| tools.identities.get(name)).is_some_and(|identity| identity.logged_in == Some(false))
     }

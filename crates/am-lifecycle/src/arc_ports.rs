@@ -787,6 +787,10 @@ mod arc_port_54_identityaccess {
             host: &str,
             name: &str,
         ) -> impl Future<Output = Option<crate::config::IdentityCfg>> + Send { <T as crate::lifecycle::s6_ports::IdentityAccess>::identity_for_host(self.as_ref(), host, name) }
+        fn ensure_host_tools_detected(
+            &self,
+            host: &str,
+        ) -> impl Future<Output = Result<(), String>> + Send { <T as crate::lifecycle::s6_ports::IdentityAccess>::ensure_host_tools_detected(self.as_ref(), host) }
         fn cached_identity_logged_out(&self, host: &str, name: &str) -> impl Future<Output = bool> + Send { <T as crate::lifecycle::s6_ports::IdentityAccess>::cached_identity_logged_out(self.as_ref(), host, name) }
         fn recheck_identity_login(&self, host: &str, name: &str) -> impl Future<Output = Option<bool>> + Send { <T as crate::lifecycle::s6_ports::IdentityAccess>::recheck_identity_login(self.as_ref(), host, name) }
     }
