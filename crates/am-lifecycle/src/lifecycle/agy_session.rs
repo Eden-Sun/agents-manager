@@ -239,7 +239,8 @@ pub async fn load(app: &(impl crate::capabilities::Db + crate::hosts::HostsAcces
 /// 排程基準快照的「分岔」（agy 沒有原生 fork，1.5.16 實測）：把對話資料庫 `conversations/<id>.db` 複成新 id、
 /// 改掉庫裡 `trajectory_meta.cascade_id`，連同 `brain/<id>/` 一起複製，再 `--conversation=<新 id>` 接續；來源檔不動。
 /// 回新對話 id。本機與遠端都在 agy 那台主機上跑（身份 HOME 與 [`Site`] 同一套）。主機沒有 `sqlite3` 指令時錯誤以 [`SQLITE3_MISSING`] 開頭。
-pub async fn clone_conversation(app: &(impl crate::hosts::HostsAccess + crate::lifecycle::s6_ports::IdentityAccess), host: &str, identity: Option<&str>, src: &str) -> anyhow::Result<String> {
+/// `cwd` 有值時，複本裡記的舊工作目錄（搬家前鎖的基準）一併改成它（[`super::agy_workspace`]）；改不成就刪掉複本、回錯。
+pub async fn clone_conversation(app: &(impl crate::hosts::HostsAccess + crate::lifecycle::s6_ports::IdentityAccess), host: &str, identity: Option<&str>, src: &str, cwd: Option<&str>) -> anyhow::Result<String> {
     if !valid_session_id(src) {
         anyhow::bail!("bad conversation id `{src}`");
     }
@@ -253,7 +254,61 @@ pub async fn clone_conversation(app: &(impl crate::hosts::HostsAccess + crate::l
     if !out.contains(CLONE_OK) {
         anyhow::bail!("conversation copy did not finish: {}", out.trim());
     }
+    if let Some(cwd) = cwd.map(str::trim).filter(|c| !c.is_empty()) {
+        let db = format!("{}/conversations/{new}.db", site.agy_dir().to_string_lossy().trim_end_matches('/'));
+        if let Err(e) = retarget(&site, &db, cwd).await {
+            let _ = run_on(&site, &remove_script(&site.agy_dir().to_string_lossy(), std::slice::from_ref(&new))).await;
+            return Err(e.context(format!("could not move the copied conversation `{new}` to `{cwd}`")));
+        }
+    }
     Ok(new)
+}
+
+/// 把複本記的工作目錄改成 `cwd`；回改了幾格（本來就在 `cwd`＝0）。
+async fn retarget(site: &Site, db: &str, cwd: &str) -> anyhow::Result<usize> {
+    use super::agy_workspace as ws;
+    let f = crate::hosts::sh_quote(db);
+    let sql = |q: &str| format!("sqlite3 -batch -bail -noheader {f} {}", crate::hosts::sh_quote(q));
+    let probe = ws::parse_probe(&run_on(site, &sql(ws::COLUMNS_SQL)).await?);
+    if !probe.has_workspace_blob() {
+        return Ok(0);
+    }
+    let Some(old) = ws::parse_probe(&run_on(site, &sql(ws::WORKSPACE_SQL)).await?).workspace else { return Ok(0) };
+    let pats = ws::patterns(&old, cwd);
+    let Some(query) = ws::cells_sql(&probe.columns, &pats) else { return Ok(0) };
+    let cells = run_on(site, &sql(&query)).await?;
+    let (Some(sql), n) = ws::update_sql(&cells, &pats) else { return Ok(0) };
+    let out = run_on_stdin(site, &format!("sqlite3 -batch -bail {f} && echo {CLONE_OK}"), sql.as_bytes()).await?;
+    if !out.contains(CLONE_OK) {
+        anyhow::bail!("workspace rewrite did not finish: {}", out.trim());
+    }
+    tracing::info!(db, from = %old, to = cwd, cells = n, "agy copy: moved the conversation's workspace to the bot's current directory");
+    Ok(n)
+}
+
+async fn run_on_stdin(site: &Site, script: &str, data: &[u8]) -> anyhow::Result<String> {
+    match site {
+        Site::Local { .. } => {
+            use tokio::io::AsyncWriteExt;
+            let mut child = tokio::process::Command::new("sh")
+                .arg("-c")
+                .arg(script)
+                .stdin(std::process::Stdio::piped())
+                .stdout(std::process::Stdio::piped())
+                .stderr(std::process::Stdio::piped())
+                .spawn()?;
+            let mut stdin = child.stdin.take().ok_or_else(|| anyhow::anyhow!("no stdin"))?;
+            stdin.write_all(data).await?;
+            drop(stdin);
+            let o = child.wait_with_output().await?;
+            let stdout = String::from_utf8_lossy(&o.stdout).into_owned();
+            if !o.status.success() {
+                anyhow::bail!("{}{}", stdout, String::from_utf8_lossy(&o.stderr).trim());
+            }
+            Ok(stdout)
+        }
+        Site::Remote { conn, .. } => conn.ssh_exec_path_stdin(script, data, std::time::Duration::from_secs(120)).await,
+    }
 }
 
 async fn run_on(site: &Site, script: &str) -> anyhow::Result<String> {
@@ -449,6 +504,41 @@ mod tests {
         assert!(brain.join(&new).join(".system_generated/t.jsonl").is_file());
         let missing = std::process::Command::new("sh").arg("-c").arg(clone_script(&dir.to_string_lossy(), "nope", &new_conversation_id())).output().unwrap();
         assert!(!missing.status.success());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+    #[tokio::test]
+    async fn a_copy_locked_before_the_project_moved_is_retargeted_to_the_current_directory() {
+        use super::super::agy_workspace::hex;
+        let dir = crate::home::dir().unwrap().join(format!(".agy-retarget-{}", new_conversation_id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let db = dir.join("c.db");
+        let (old, new) = ("/Users/u/project/old-root/projects/wt", "/Users/u/project/wt");
+        let lenf = |n: u8, p: &[u8]| [vec![(n << 3) | 2, p.len() as u8], p.to_vec()].concat();
+        let uri = |root: &str| format!("file://{root}");
+        let meta = |root: &str| [lenf(1, &[lenf(1, uri(root).as_bytes()), lenf(2, uri(root).as_bytes())].concat()), lenf(7, uri(root).as_bytes())].concat();
+        let step = |root: &str| lenf(2, format!("run in {root}/src").as_bytes());
+        let q = |sql: &str| {
+            let o = std::process::Command::new("sqlite3").arg(&db).arg(sql).output().unwrap();
+            assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+            String::from_utf8_lossy(&o.stdout).trim().to_string()
+        };
+        q(&format!(
+            "CREATE TABLE trajectory_metadata_blob (id text DEFAULT 'main', data blob, PRIMARY KEY (id)); \
+             CREATE TABLE steps (idx integer, step_payload blob, metadata blob, PRIMARY KEY (idx)); \
+             INSERT INTO trajectory_metadata_blob VALUES ('main', X'{}'); \
+             INSERT INTO steps VALUES (0, X'{}', X'0801'), (1, X'{}', NULL);",
+            hex(&meta(old)), hex(&step(old)), hex(&step("/elsewhere"))
+        ));
+        let site = Site::Local { home: dir.clone(), recorded: None };
+        let path = db.to_string_lossy().into_owned();
+        assert_eq!(retarget(&site, &path, new).await.unwrap(), 2);
+        assert_eq!(q("SELECT hex(data) FROM trajectory_metadata_blob"), hex(&meta(new)));
+        assert_eq!(q("SELECT hex(step_payload) FROM steps ORDER BY idx"), format!("{}\n{}", hex(&step(new)), hex(&step("/elsewhere"))));
+        assert_eq!(retarget(&site, &path, new).await.unwrap(), 0, "已在目前目錄就不再改");
+        let bare = dir.join("bare.db");
+        let o = std::process::Command::new("sqlite3").arg(&bare).arg("CREATE TABLE trajectory_meta (cascade_id text);").output().unwrap();
+        assert!(o.status.success());
+        assert_eq!(retarget(&site, &bare.to_string_lossy(), new).await.unwrap(), 0, "沒有 workspace 表的舊格式不動");
         std::fs::remove_dir_all(&dir).unwrap();
     }
     #[test]

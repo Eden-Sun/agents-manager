@@ -127,7 +127,9 @@ async fn lock_latest(app: &Arc<App>, bot: &db::Bot, by: &str) -> Result<Snapshot
     let mut copied_on = None;
     if bot.kind == "agy" {
         let host = db::bot_host(&app.db, &bot.id).await.map_err(up)?;
-        session_id = lifecycle::agy_session::clone_conversation(app.as_ref(), &host, bot.identity.as_deref(), &session_id).await.map_err(|e| {
+        let project = db::project(&app.db, &bot.project_id).await.map_err(up)?;
+        let cwd = project.as_ref().map(|p| lifecycle::start::bot_cwd(bot, p));
+        session_id = lifecycle::agy_session::clone_conversation(app.as_ref(), &host, bot.identity.as_deref(), &session_id, cwd).await.map_err(|e| {
             let reason = if lifecycle::agy_session::is_sqlite3_missing(&e) { lifecycle::agy_session::SQLITE3_MISSING } else { "base_snapshot_copy_failed" };
             LcError::conflict(reason, json!({"bot_id": bot.id, "host": host, "cause": e.to_string()}))
         })?;

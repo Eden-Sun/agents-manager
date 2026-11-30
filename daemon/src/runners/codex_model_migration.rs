@@ -2,6 +2,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use crate::db;
+use crate::lifecycle::s6_ports::QueueServices;
 use crate::state::App;
 use crate::codex_model_migration::{open, Dialog, Episode, CLOSED_NOTE};
 
@@ -28,6 +29,16 @@ pub async fn observe(app: &Arc<App>, run: &db::Run) {
     let Ok(read) = client.pane_read(pane, "visible", 80).await else {
         return;
     };
+    if crate::lifecycle::codex_cwd_prompt::prompt_open(&read.text) {
+        let lock = app.bot_lock(&run.bot_id).await;
+        if let Ok(_guard) = lock.try_lock() {
+            if crate::lifecycle::codex_cwd_prompt::answer_if_shown(app.as_ref(), run).await.unwrap_or(false) {
+                app.bot_status_changed(&run.bot_id).await;
+                crate::lifecycle::queue::schedule_flush_queued(app, &run.bot_id);
+                return;
+            }
+        };
+    }
     observe_screen(app, run, &read.text).await;
 }
 

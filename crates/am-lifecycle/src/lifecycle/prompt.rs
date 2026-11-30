@@ -654,6 +654,7 @@ pub(super) fn agent_prompt_dialog_reason(kind: &str, screen: &str) -> Option<&'s
         "grok" if crate::tui_prompts::is_grok_trust_dialog(screen) => Some("dialog_open"),
         "agy" => crate::agy_screen::blocking_dialog(screen).map(|d| d.reason()),
         "codex" if super::codex_hook_review::review_open(screen) => Some(super::codex_hook_review::REASON),
+        "codex" if super::codex_cwd_prompt::prompt_open(screen) => Some(super::codex_cwd_prompt::REASON),
         "codex" if crate::codex_live::permission_approval_open(screen) => Some("dialog_open"),
         "codex" if crate::codex_live::picker_open(screen) => Some("picker_open"),
         "codex" if super::codex_banner::blocks_typing(screen) => Some(super::codex_banner::REASON),
@@ -877,6 +878,13 @@ pub async fn pane_ready_for_prompt(app: &impl LcHost, bot: &db::Bot, run: &db::R
     }
     if bot.kind == "codex" {
         if let (Some(pane), Some(client)) = (pane, client.as_ref()) {
+            if super::codex_cwd_prompt::prompt_open(&screen) {
+                super::codex_cwd_prompt::answer_if_shown(app, run).await.map_err(|_| pane_guard_retry(run, super::codex_cwd_prompt::REASON))?;
+                screen = read_guard_screen(client, pane, run, "composer_unreadable").await?;
+                if super::codex_cwd_prompt::prompt_open(&screen) {
+                    return Err(pane_guard_retry(run, super::codex_cwd_prompt::REASON));
+                }
+            }
             if super::codex_hook_review::review_open(&screen) {
                 app.observe_codex_screen(run, &screen).await;
                 return Err(LcError::conflict(

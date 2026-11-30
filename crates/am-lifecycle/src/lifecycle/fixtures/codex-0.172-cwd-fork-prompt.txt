@@ -1,0 +1,13 @@
+
+  Working directory · fork
+  Session = latest cwd recorded in the forked session
+  Current = your current working directory
+
+› 1. Use session directory (~/project/hermes-agents/projects/wt)
+  2. Use current directory (~/project/wt)
+  3. Always use session directory
+  4. Always use current directory
+
+  enter continue · esc use session · ⌃c quit
+
+

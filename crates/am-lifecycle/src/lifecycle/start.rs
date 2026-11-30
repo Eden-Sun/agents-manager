@@ -1650,7 +1650,7 @@ async fn start_inner_body(
     };
     if let Some(from) = opts.fork_session.as_deref() {
         let fork = if bot.kind == "agy" {
-            let copy = super::agy_session::clone_conversation(app, &host, bot.identity.as_deref(), from).await.map_err(|e| {
+            let copy = super::agy_session::clone_conversation(app, &host, bot.identity.as_deref(), from, Some(restricted.as_deref().unwrap_or_else(|| bot_cwd(bot, project)))).await.map_err(|e| {
                 let code = if super::agy_session::is_sqlite3_missing(&e) { super::agy_session::SQLITE3_MISSING } else { "base_fork_failed" };
                 LcError::conflict("base_fork_failed", json!({"session_id": from, "code": code, "cause": e.to_string()}))
             })?;

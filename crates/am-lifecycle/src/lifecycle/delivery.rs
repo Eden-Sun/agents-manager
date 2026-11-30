@@ -520,7 +520,16 @@ async fn agent_prompt_usable(client: &HerdrClient, target: &str) -> bool {
 /// 開頭數字會被當成選項吃掉（#782）：整則不送、可重試，第一次看到時通知人；不按 Esc 或任何鍵。
 pub(super) async fn composer_ready(app: &impl LcHost, run: &db::Run, kind: &str, screen: &str) -> Result<(), Delivered> {
     let refreshed;
-    let screen = if kind == "claude" && crate::tui_prompts::cold_resume_choice(screen).is_some() {
+    let screen = if kind == "codex" && super::codex_cwd_prompt::prompt_open(screen) {
+        let pending = || Delivered::NotAttempted { reason: super::codex_cwd_prompt::REASON, retry: true };
+        super::codex_cwd_prompt::answer_if_shown(app, run).await.map_err(|_| pending())?;
+        let client = super::client_for_run(app, run).await.map_err(|_| pending())?;
+        refreshed = read_composer(&client, run.pane_id.as_deref().ok_or_else(pending)?).await.map_err(|_| pending())?;
+        if super::codex_cwd_prompt::prompt_open(&refreshed) {
+            return Err(pending());
+        }
+        &refreshed
+    } else if kind == "claude" && crate::tui_prompts::cold_resume_choice(screen).is_some() {
         let pending = || Delivered::NotAttempted { reason: super::claude_resume_menu::PENDING, retry: true };
         super::claude_resume_menu::accept_if_shown(app, run).await.map_err(|_| pending())?;
         let client = super::client_for_run(app, run).await.map_err(|_| pending())?;
