@@ -367,8 +367,12 @@ React 前端 (Vite) ◄── REST + WebSocket ──► Rust daemon (axum) ◄�
   （跳過框線）就是空的輸入列**（空白含 U+00A0，2.1.285 起空輸入列是 `❯` 接 NBSP；#1554）。2.1.281 的真問卷畫在輸入框正上方、輸入列空著（一打字問卷就收掉），所以不能套其他對話框
   「輸入列空著就不是框」的守衛；回覆裡照抄問卷時，引文和輸入框之間隔著回合結束那一行 `✻ … · done`。不看行首是不是 `●`——
   那正是 Claude 自己印助理訊息的符號（issue #485）。真畫面 fixture：`claude-2.1.281-feedback-survey.txt`（`CLAUDE_FORCE_DISPLAY_SURVEY=1`
-  叫出）與 `claude-2.1.281-feedback-survey-quoted.txt`。單按 `0` 就收掉；`0` 若其實落進輸入列（`❯ 0`），畫面隨即不再算問卷，
-  不補 Enter、下一輪也不再按。已知的殘留：`showTurnDuration` 關掉（沒有 `✻ … · done`）且回覆**以**逐字照抄的問卷結尾時仍會誤認，
+  叫出）與 `claude-2.1.281-feedback-survey-quoted.txt`。單按 `0` 就收掉；但 2.1.332 的問卷（`am` 數字 hook）剛畫出來 600ms 內打的數字當一般文字留在輸入框，
+  之後只有 Enter 才收走（2026-11-30 m4p 衣服-PM 卡在 `❯\u{a0}0`、每次送字都 `composer_busy`）。所以兩次確認讀之間至少隔 900ms 才按 `0`；
+  按後若問卷還在、輸入列**整列只有**一個 `0`（`❯ 0`／`❯\u{a0}0`，`stray_zero_under_survey`；按前輸入列一定是空的，所以是 daemon 打的）
+  就再讀一次確認畫面沒變、按一次 `backspace` 清掉，**不補 Enter**（會把 0 當訊息送出），記下清完那一幀的指紋（同一幀不再按）；
+  畫面換了（例如狀態列時間）再試，同一個 run 清過 2 次就不再按 `0`（WARN 一次 `survey_zero_typed_into_composer`）。
+  使用者自己的字（`0abc`、`hi0`、多行）一律不碰。問卷留在空輸入列上方不擋送字（composer 仍是 Empty）。已知的殘留：`showTurnDuration` 關掉（沒有 `✻ … · done`）且回覆**以**逐字照抄的問卷結尾時仍會誤認，
   最壞是在空的輸入列留下一個 `0`。
   每個自動按鍵前都要重讀：run 仍是同一個 running run、pane／有效 Herdr host/session/socket 未換、pane id 相同，且畫面仍是
   同文字的問卷並有空閒 composer；第二階段 Enter 以按過 `0` 後新讀到的文字為基準再做同一檢查。**不用 `pane.read` 的 revision 當證據**

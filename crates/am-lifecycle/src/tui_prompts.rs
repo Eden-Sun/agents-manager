@@ -183,12 +183,70 @@ fn is_option_row(line: &str) -> bool {
 /// 還隔著回合結束那一行 `✻ … for Ns · done`（`claude-2.1.281-feedback-survey-quoted.txt`）；
 /// 按下的 `0` 如果其實落進輸入列（`❯ 0`），這一條也就不再成立——不會再補 Enter、下一輪也不會再按。
 fn sits_on_empty_composer(below: &[&str]) -> bool {
+    composer_row_below(below).is_some_and(|rest| matches!(rest.as_str(), "❯" | "›" | ">"))
+}
+
+/// 問卷底下第一個非框線列（空白、NBSP、框線字元都拿掉）；模式列跳過。
+fn composer_row_below(below: &[&str]) -> Option<String> {
     below
         .iter()
         .filter(|l| !crate::claude_mode::is_mode_row(l))
         .map(|l| l.chars().filter(|c| !c.is_whitespace() && !"│┃╭╮╰╯─━▔".contains(*c)).collect::<String>())
         .find(|rest| !rest.is_empty())
-        .is_some_and(|rest| matches!(rest.as_str(), "❯" | "›" | ">"))
+}
+
+/// 按下的 `0` 沒被問卷吃掉、落進了輸入列：問卷還在，底下的輸入列**只有**一個 `0`（`❯ 0`、`❯\u{a0}0`）。
+///
+/// 2.1.332 的問卷（`am` 數字 hook，`mountDelayMs` 600ms）剛畫出來的那段時間打進來的數字當一般文字留在輸入框，
+/// 之後只有 Enter 才會被問卷收走；daemon 第二階段又因為輸入列不再是空的而不按 Enter，`0` 就永遠卡著（2026-11-30 m4p 衣服-PM）。
+/// 只認「輸入列整列就是 0」：使用者自己打的字（`❯ 0abc`、`❯ hi0`、多行）一律不算。
+pub fn stray_zero_under_survey(screen: &str) -> bool {
+    survey_span_where(screen, |rest| matches!(rest, "❯0" | "›0" | ">0")).is_some()
+        && crate::composer_parse::composer_text_whole("claude", screen).is_some_and(|text| text.trim_matches(|c: char| c.is_whitespace()) == "0")
+}
+
+#[cfg(all(test, not(feature = "test-hooks")))]
+mod stray_zero_tests {
+    use super::*;
+
+    const STRAY: &str = include_str!("lifecycle/fixtures/claude-2.1.332-survey-stray-zero.txt");
+
+    #[test]
+    fn the_real_nbsp_zero_under_a_2_1_332_survey_is_a_stray_zero() {
+        assert!(STRAY.contains("❯\u{a0}0\n"));
+        assert!(stray_zero_under_survey(STRAY));
+        assert!(!is_feedback_survey(STRAY), "輸入列有字時不是「可以按 0」的問卷");
+    }
+
+    #[test]
+    fn a_plain_space_zero_is_a_stray_zero_and_the_empty_composer_is_not() {
+        assert!(stray_zero_under_survey(&STRAY.replace("❯\u{a0}0", "❯ 0")));
+        let empty = STRAY.replace("❯\u{a0}0", "❯\u{a0}");
+        assert!(!stray_zero_under_survey(&empty));
+        assert!(is_feedback_survey(&empty), "清掉之後問卷仍認得，下一輪才能再按");
+    }
+
+    #[test]
+    fn text_the_user_typed_is_never_a_stray_zero() {
+        for typed in ["❯\u{a0}0abc", "❯\u{a0}hi0", "❯\u{a0}00", "❯\u{a0}10", "❯\u{a0}0 0", "❯\u{a0}abc"] {
+            assert!(!stray_zero_under_survey(&STRAY.replace("❯\u{a0}0", typed)), "{typed:?}");
+        }
+        let multiline = STRAY.replace("❯\u{a0}0\n", "❯\u{a0}0\n  second line\n");
+        assert!(!stray_zero_under_survey(&multiline), "多行草稿第一行是 0 也不算");
+    }
+
+    #[test]
+    fn a_quoted_survey_above_a_composer_holding_zero_is_not_a_stray_zero() {
+        let screen = format!("⏺ How is Claude doing this session? (optional)\n  1: Bad    2: Fine   3: Good   0: Dismiss\n✻ Worked for 2s\n{}", "─".repeat(40)) + "\n❯ 0\n";
+        assert!(!stray_zero_under_survey(&screen));
+    }
+
+    #[test]
+    fn a_survey_over_an_empty_composer_does_not_block_typing() {
+        let empty = STRAY.replace("❯\u{a0}0", "❯\u{a0}");
+        assert_eq!(crate::composer_parse::box_state("claude", &empty), crate::composer_parse::BoxState::Empty);
+        assert_eq!(crate::composer_parse::box_state("claude", STRAY), crate::composer_parse::BoxState::NonEmpty);
+    }
 }
 
 #[cfg(all(test, not(feature = "test-hooks")))]
@@ -215,6 +273,10 @@ pub fn is_feedback_survey(screen: &str) -> bool {
 /// 開著的問卷在畫面上佔哪幾行：`(問句那一行, 最後一列選項那一行)`，都是 `screen.lines()` 的索引（含頭尾）。
 /// 沒有開著的問卷就是 `None`。[`is_feedback_survey`] 只問有沒有；要把問卷從回覆裡切掉的人要知道位置。
 pub fn feedback_survey_span(screen: &str) -> Option<(usize, usize)> {
+    survey_span_where(screen, |rest| matches!(rest, "❯" | "›" | ">"))
+}
+
+fn survey_span_where(screen: &str, composer_ok: impl Fn(&str) -> bool) -> Option<(usize, usize)> {
     let kept: Vec<(usize, &str, String)> = screen
         .lines()
         .enumerate()
@@ -242,7 +304,7 @@ pub fn feedback_survey_span(screen: &str) -> Option<(usize, usize)> {
                 last_row = Some(i);
             }
             if found.into_iter().filter(|present| *present).count() >= 3 {
-                if let Some(last) = last_row.filter(|&i| sits_on_empty_composer(&raw_tail[i + 1..])) {
+                if let Some(last) = last_row.filter(|&i| composer_row_below(&raw_tail[i + 1..]).is_some_and(|rest| composer_ok(&rest))) {
                     let question_row = (start..end).rev().find(|&j| tail[j..end].join(" ").contains(question)).unwrap_or(start);
                     return Some((kept[from + question_row].0, kept[from + last].0));
                 }
@@ -1088,6 +1150,7 @@ async fn release_survey_fingerprint(app: &impl crate::tui_prompts::SurveyFingerp
 pub struct SurveyFingerprintState {
     fingerprint: u64,
     attempt_complete: bool,
+    stray_cleanups: u8,
 }
 
 /// 去重表記錄畫面指紋。herdr 的 revision 恆為 0，不能拿來區分畫面。
@@ -1104,6 +1167,12 @@ const SURVEY_SCREEN_CHANGED: &str = "survey_screen_changed_or_unreadable_before_
 const SURVEY_AUTHORITY_CHANGED: &str = "survey_run_host_session_or_pane_changed";
 const SURVEY_SEND_FAILED: &str = "survey_send_keys_failed";
 const SURVEY_KEY_NOT_TAKEN: &str = "survey_key_not_taken";
+const SURVEY_ZERO_TYPED: &str = "survey_zero_typed_into_composer";
+
+/// 問卷剛畫出來時打的數字會被當成一般文字（2.1.332 `mountDelayMs` 600ms）；兩次讀之間至少隔這麼久才按 `0`。
+const SURVEY_MOUNT_GRACE: Duration = Duration::from_millis(900);
+/// 同一個 run 的 `0` 落進輸入列、清掉之後最多再試幾次（每次都是新的畫面指紋）。
+const MAX_STRAY_CLEANUPS: u8 = 2;
 
 /// 放棄時每個 (run, 原因) 只寫一次 WARN；去重表與冷快取 Resume 共用（上限／TTL 見 `claude_resume_menu::GiveUps`）。
 fn warn_survey_give_up(run: &db::Run, reason: &'static str) {
@@ -1143,6 +1212,40 @@ async fn dismiss_agy_survey(app: &(impl crate::capabilities::Db + crate::capabil
     true
 }
 
+/// 送出的 `0` 落進輸入列（[`stray_zero_under_survey`]）就按一次 backspace 清掉，記下清掉後那一幀的指紋（同一幀不再按 `0`），
+/// 回那個指紋；沒有殘留＝`None`。按 `0` 之前輸入列一定是空的（[`read_actionable_survey`]），所以那個 `0` 是 daemon 打的。
+async fn clear_stray_zero(
+    app: &(impl crate::capabilities::Db + crate::capabilities::HerdrRoutes + crate::tui_prompts::SurveyFingerprints),
+    run: &db::Run,
+    target: &SurveyTarget,
+    stray_cleanups: u8,
+) -> Option<u64> {
+    let read = target.client.pane_read(&target.pane, "visible", 80).await.ok()?;
+    if read.pane_id != target.pane || read.source != "visible" || read.truncated || !stray_zero_under_survey(&read.text) {
+        return None;
+    }
+    #[cfg(feature = "test-hooks")]
+    crate::race_point::hit("survey_before_backspace", &run.id).await;
+    let again = target.client.pane_read(&target.pane, "visible", 80).await.ok()?;
+    if again.text != read.text || !survey_target_is_current(app, target).await {
+        warn_survey_give_up(run, SURVEY_SCREEN_CHANGED);
+        return None;
+    }
+    if let Err(e) = target.client.pane_send_keys(&target.pane, &["backspace"]).await {
+        tracing::warn!(run = %run.id, error = %e, "claude 滿意度問卷：輸入列留下的 0 清不掉");
+        return None;
+    }
+    tokio::time::sleep(crate::lifecycle::pane_settle(SETTLE)).await;
+    let after = target.client.pane_read(&target.pane, "visible", 80).await.ok();
+    let fingerprint = survey_fingerprint(after.as_ref().map_or(read.text.as_str(), |a| a.text.as_str()));
+    app.survey_fingerprints().lock().await.insert(
+        run.id.clone(),
+        SurveyFingerprintState { fingerprint, attempt_complete: false, stray_cleanups: stray_cleanups.saturating_add(1) },
+    );
+    tracing::warn!(run = %run.id, bot = %run.bot_id, "claude 滿意度問卷：0 沒被問卷吃掉、落進輸入列，已用 backspace 清掉");
+    Some(fingerprint)
+}
+
 pub async fn dismiss_if_survey(app: &(impl crate::capabilities::Db + crate::capabilities::HerdrRoutes + crate::tui_prompts::SurveyFingerprints), run: &db::Run) -> bool {
     if matches!(db::bot(app.db(), &run.bot_id).await, Ok(Some(bot)) if bot.kind == "agy") {
         return dismiss_agy_survey(app, run).await;
@@ -1154,16 +1257,24 @@ pub async fn dismiss_if_survey(app: &(impl crate::capabilities::Db + crate::capa
     };
     let fingerprint = survey_fingerprint(&read.text);
     let pane = target.pane.as_str();
-    let (first_for_this_run, already_seen, attempt_complete) = {
+    let (first_for_this_run, already_seen, attempt_complete, stray_cleanups) = {
         let mut fingerprints = app.survey_fingerprints().lock().await;
         if let Some(state) = fingerprints.get(&run.id).filter(|state| state.fingerprint == fingerprint) {
-            (false, true, state.attempt_complete)
+            (false, true, state.attempt_complete, state.stray_cleanups)
         } else {
             let first = !fingerprints.contains_key(&run.id);
-            fingerprints.insert(run.id.clone(), SurveyFingerprintState { fingerprint, attempt_complete: false });
-            (first, false, false)
+            let stray_cleanups = fingerprints.get(&run.id).map_or(0, |state| state.stray_cleanups);
+            fingerprints.insert(run.id.clone(), SurveyFingerprintState { fingerprint, attempt_complete: false, stray_cleanups });
+            (first, false, false, stray_cleanups)
         }
     };
+    if stray_cleanups >= MAX_STRAY_CLEANUPS {
+        if let Some(state) = app.survey_fingerprints().lock().await.get_mut(&run.id) {
+            state.attempt_complete = true;
+        }
+        warn_survey_give_up(run, SURVEY_ZERO_TYPED);
+        return false;
+    }
     if already_seen {
         if PRESS_KEYS_ON_SURVEY && attempt_complete {
             warn_survey_give_up(run, SURVEY_KEY_NOT_TAKEN);
@@ -1186,6 +1297,7 @@ pub async fn dismiss_if_survey(app: &(impl crate::capabilities::Db + crate::capa
     tracing::info!(run = %run.id, bot = %run.bot_id, "claude 滿意度問卷：自動選 0（Dismiss）");
     #[cfg(feature = "test-hooks")]
     crate::race_point::hit("survey_before_first_key", &run.id).await;
+    tokio::time::sleep(crate::lifecycle::pane_settle(SURVEY_MOUNT_GRACE)).await;
     let was_current = survey_target_is_current(app, &target).await;
     let final_read = if was_current { read_actionable_survey(&target, Some(&read)).await } else { None };
     let still_current = final_read.is_some() && survey_target_is_current(app, &target).await;
@@ -1203,12 +1315,14 @@ pub async fn dismiss_if_survey(app: &(impl crate::capabilities::Db + crate::capa
     crate::race_point::hit("survey_after_zero", &run.id).await;
     tokio::time::sleep(SETTLE).await;
     let mut attempted_fingerprint = fingerprint;
-    if survey_target_is_current(app, &target).await {
+    if let Some(cleaned) = clear_stray_zero(app, run, &target, stray_cleanups).await {
+        attempted_fingerprint = cleaned;
+    } else if survey_target_is_current(app, &target).await {
         if let Some(second_stage) = read_actionable_survey(&target, None).await {
             let second_fingerprint = survey_fingerprint(&second_stage.text);
             app.survey_fingerprints().lock().await.insert(
                 run.id.clone(),
-                SurveyFingerprintState { fingerprint: second_fingerprint, attempt_complete: false },
+                SurveyFingerprintState { fingerprint: second_fingerprint, attempt_complete: false, stray_cleanups },
             );
             attempted_fingerprint = second_fingerprint;
             #[cfg(feature = "test-hooks")]
@@ -1237,6 +1351,8 @@ pub async fn dismiss_if_survey(app: &(impl crate::capabilities::Db + crate::capa
 /// 測試共用的真畫面／抄錄畫面（`lifecycle::prompt` 的整合測試也用）。
 #[cfg(any(test, feature = "test-hooks"))]
 pub mod screens {
+    /// 2026-11-30 m4p 衣服-PM（claude 2.1.332）：問卷剛畫出來就按的 `0` 落進輸入列（`❯` 接 NBSP 再接 `0`）。
+    pub const SURVEY_2_1_332_STRAY_ZERO: &str = include_str!("lifecycle/fixtures/claude-2.1.332-survey-stray-zero.txt");
     /// 2026-09-22 build child 停在這裡的畫面（巡檢抄錄的原文，選項與提示逐字；框線照 2.1.278 的樣子）。
     pub const AUTO_MODE: &str = "\
  ╭──────────────────────────────────────────────────────────────────────────────╮
@@ -1365,7 +1481,7 @@ pub mod screens {
 pub mod test_seams {
     pub const SURVEY_KEY_NOT_TAKEN: &str = super::SURVEY_KEY_NOT_TAKEN;
     pub fn survey_fingerprint_state(fingerprint: u64, attempt_complete: bool) -> super::SurveyFingerprintState {
-        super::SurveyFingerprintState { fingerprint, attempt_complete }
+        super::SurveyFingerprintState { fingerprint, attempt_complete, stray_cleanups: 0 }
     }
 }
 

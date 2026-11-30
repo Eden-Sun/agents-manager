@@ -265,6 +265,47 @@ mod tests {
         assert_eq!(keys, [serde_json::json!(["0"])]);
     }
 
+    /// 2.1.332 的問卷剛畫出來時把 `0` 當一般文字（2026-11-30 m4p）：清掉殘留的 `0`、不按 Enter（Enter 會把 0 當訊息送出或替問卷作答）；
+    /// 換了畫面再試，同一個 run 清過 2 次就不再按 `0`。
+    #[tokio::test]
+    async fn a_zero_typed_into_the_composer_is_backspaced_and_retries_are_bounded() {
+        let (env, run) = survey_test_env().await;
+        let pane = run.pane_id.clone().unwrap();
+        let stray = screens::SURVEY_2_1_332_STRAY_ZERO;
+        let empty = |minute: u32| stray.replace("❯\u{a0}0", "❯\u{a0}").replace("rst 2h 39m", &format!("rst 2h {minute}m"));
+        for (round, minute) in [(1usize, 39), (2, 38)] {
+            env.herdr.set_screen(&pane, &empty(minute));
+            let replace = env.herdr.set_screen_later();
+            let p = pane.clone();
+            crate::race_point::arm("survey_after_zero", &run.id, move || async move {
+                replace(&p, stray);
+            });
+            assert!(dismiss_if_survey(&env.app, &run).await, "round {round}: the authorized 0 was sent");
+            let mut want = Vec::new();
+            for _ in 0..round {
+                want.push(serde_json::json!(["0"]));
+                want.push(serde_json::json!(["backspace"]));
+            }
+            assert_eq!(press_keys(&env), want, "round {round}: no Enter after a stray 0");
+        }
+        env.herdr.set_screen(&pane, &empty(37));
+        assert!(!dismiss_if_survey(&env.app, &run).await);
+        assert_eq!(press_keys(&env).len(), 4, "after two cleanups the run gets no more 0");
+    }
+
+    #[tokio::test]
+    async fn text_the_user_typed_after_the_zero_is_not_backspaced() {
+        let (env, run) = survey_test_env().await;
+        let pane = run.pane_id.clone().unwrap();
+        env.herdr.set_screen(&pane, &screens::SURVEY_2_1_332_STRAY_ZERO.replace("❯\u{a0}0", "❯\u{a0}"));
+        let replace = env.herdr.set_screen_later();
+        crate::race_point::arm("survey_after_zero", &run.id, move || async move {
+            replace(&pane, &screens::SURVEY_2_1_332_STRAY_ZERO.replace("❯\u{a0}0", "❯\u{a0}0hello"));
+        });
+        assert!(dismiss_if_survey(&env.app, &run).await);
+        assert_eq!(press_keys(&env), [serde_json::json!(["0"])], "no backspace, no Enter over the user's text");
+    }
+
     #[tokio::test]
     async fn a_changed_second_stage_receives_no_stale_enter() {
         let (env, run) = survey_test_env().await;
