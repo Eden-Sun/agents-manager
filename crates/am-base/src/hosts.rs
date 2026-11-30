@@ -948,6 +948,49 @@ herdr session list 2>&1 | sed 's/^/AM_LIST /'
         }
     }
 
+    /// 現在的連線世代：重連、換設定都會換代。遠端預覽的 SSH 轉發記下開的那一代，換代就當轉發已斷。
+    pub fn current_generation(&self) -> u64 {
+        self.generation.load(Ordering::SeqCst)
+    }
+
+    /// 經既有的 ControlMaster 加一條本機轉發 `127.0.0.1:<local> → 遠端 127.0.0.1:<remote>`（`ssh -O forward`），只綁 loopback。
+    pub async fn forward_loopback(&self, local: u16, remote: u16) -> Result<()> {
+        self.control_forward("forward", local, remote).await
+    }
+
+    /// 收掉 [`Self::forward_loopback`] 加的那條轉發；master 已經不在也算收掉。
+    pub async fn cancel_loopback_forward(&self, local: u16, remote: u16) -> Result<()> {
+        self.control_forward("cancel", local, remote).await
+    }
+
+    async fn control_forward(&self, op: &str, local: u16, remote: u16) -> Result<()> {
+        let Some(cfg) = &self.cfg else { bail!("port forwarding is only for remote hosts") };
+        let ctl = self.ctl_path();
+        if !ctl.exists() {
+            if op == "cancel" {
+                return Ok(());
+            }
+            bail!("host {} has no SSH master", self.name);
+        }
+        let mut cmd = tokio::process::Command::new("ssh");
+        cmd.arg("-S")
+            .arg(&ctl)
+            .arg("-O")
+            .arg(op)
+            .arg("-L")
+            .arg(format!("127.0.0.1:{local}:127.0.0.1:{remote}"))
+            .args(self.ssh_args())
+            .arg(&cfg.ssh);
+        cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped()).kill_on_drop(true);
+        let out = tokio::time::timeout(Duration::from_secs(10), cmd.output())
+            .await
+            .map_err(|_| anyhow::anyhow!("ssh -O {op} to {} timed out", self.name))??;
+        if !out.status.success() {
+            bail!("ssh -O {op} to {} failed: {}", self.name, String::from_utf8_lossy(&out.stderr).trim());
+        }
+        Ok(())
+    }
+
     /// SPEC §11.3.5 — close the master; the remote herdr server and its agents stay alive.
     pub async fn kill_master(&self) {
         if self.is_local() {

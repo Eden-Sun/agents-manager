@@ -228,6 +228,7 @@ mod share_tests;
 mod supervisor_tests;
 pub mod identity_prefs;
 mod preview;
+mod preview_proxy;
 mod primary_order;
 mod pane_probe;
 mod agy_install;

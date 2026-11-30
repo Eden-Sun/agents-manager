@@ -481,6 +481,38 @@ pub struct ConfigFile {
     /// CLI 自動更新設定（`[updates]`）。
     #[serde(default, skip_serializing_if = "UpdatesCfg::is_default")]
     pub updates: UpdatesCfg,
+    /// 遠端預覽代理（`[preview]`，SPEC §6.12）：單一 listener 的 port 與對外網址。沒寫＝預設 port、沒有對外網址。
+    #[serde(default, skip_serializing_if = "PreviewCfg::is_default")]
+    pub preview: PreviewCfg,
+}
+
+/// 遠端預覽代理的預設 port。
+pub const PREVIEW_PROXY_PORT: u16 = 7800;
+
+/// `[preview]`：`proxy_port` 是代理 listener 的 port（預設 [`PREVIEW_PROXY_PORT`]）；`public_base_url` 是瀏覽器連代理用的網址（例如 tailscale serve 掛上的 https）。
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PreviewCfg {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub proxy_port: Option<u16>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub public_base_url: Option<String>,
+}
+
+impl PreviewCfg {
+    pub fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+
+    pub fn port(&self) -> u16 {
+        self.proxy_port.filter(|p| *p != 0).unwrap_or(PREVIEW_PROXY_PORT)
+    }
+
+    /// `https://…`／`http://…`，去掉結尾的 `/`；帶路徑、查詢或空白的當沒設。
+    pub fn base(&self) -> Option<String> {
+        let b = self.public_base_url.as_deref()?.trim().trim_end_matches('/');
+        let rest = b.strip_prefix("https://").or_else(|| b.strip_prefix("http://"))?;
+        (!rest.is_empty() && !rest.contains(['/', '?', '#', '@']) && !rest.contains(char::is_whitespace)).then(|| b.to_string())
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]

@@ -322,6 +322,7 @@ pub async fn serve(config_path: Option<PathBuf>, dev_watch_all_panes: bool) -> R
     }
     tracing::info!(%addr, "listening");
     share::portal::spawn_listener(&app, addr.port()).await;
+    crate::preview_proxy::spawn_listener(&app, addr.port()).await;
     crate::runners::share_budget::spawn_ticker(&app);
     crate::runners::reset_credit_expiry::spawn_ticker(&app);
     crate::claude_console_balance::spawn_ticker(&app);

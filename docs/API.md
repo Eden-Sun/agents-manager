@@ -344,6 +344,7 @@ A 組與 `git/push` 標「待裁示」的原因：這幾支唯一的呼叫端是
 | POST | `/api/bots/{id}/keep-warm/skip` | User-only；一般 Bot → 403 `user_only`；已登記 AGM 角色略過共用 fence，仍受既有路由／資源權限限制 |
 | POST | `/api/bots/{id}/pane/move-to-tab` | User-only；一般 Bot → 403 `user_only`；已登記 AGM 角色略過共用 fence，仍受既有路由／資源權限限制 |
 | POST | `/api/bots/{id}/preview` | User-only；一般 Bot → 403 `user_only`；已登記 AGM 角色略過共用 fence，仍受既有路由／資源權限限制 |
+| POST | `/api/bots/{id}/preview/ticket` | 遠端預覽的一次性票；User-only，其他 Bot 與 AGM role 均 → 403 `user_only` |
 | POST | `/api/bots/{id}/promote` | User-only；一般 Bot → 403 `user_only`；已登記 AGM 角色略過共用 fence，仍受既有路由／資源權限限制 |
 | POST | `/api/bots/{id}/prompt` | User 或 Bot；Bot `relay_from` 必須是自己，但可送給其他目標 Bot |
 | POST | `/api/bots/{id}/read` | User-only；Bot 與 AGM role 均 → 403 `user_only`；Service 依明列 path scope（本路徑未授權） |
@@ -1364,6 +1365,11 @@ port 存活探測同時連 `127.0.0.1` 與 `::1`，因此只綁 IPv6 loopback �
 `spawned` 的 pane 關不掉（讀不到 run 或身份檢查、拿不到 session 的 client、關指令失敗）回 409 `preview_stop_failed`，列維持原狀態，不謊報 `off`。bot 被停止／重啟／刪除、§6.11 閒置收 bot 時 daemon 也會做同一件事。
 已移交專案的 bot 回 409 `handed_off`，不關 pane、不改預覽列；移交查詢失敗時同樣不碰 pane。
 每次狀態變動推 WS `preview_changed`。
+
+### `POST /api/bots/{id}/preview/ticket`
+遠端主機的預覽（`attached`、`running`）經 daemon 的預覽代理（`[preview] proxy_port`，預設 7800）開啟。回 `{"url","expires_in":60,"single_preview":true}`：
+`url` 是 `<[preview] public_base_url，沒設則 http://<管理頁的 host>:<proxy_port>>/__agm_preview/enter?t=<票>`，票只能兌一次、60 秒內有效，兌成代理的 HttpOnly cookie 後 302 到 `/`。
+沒有開著的遠端預覽 → 409 `preview_not_running`；管理頁是 https 而沒設 `public_base_url` → 409 `preview_public_url_required`（`proxy_port`）。同一個瀏覽器同時只有一個遠端預覽有效。
 
 ## 非 agent 的 pane（SPEC §6.5e）
 

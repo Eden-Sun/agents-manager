@@ -239,6 +239,7 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/bots/{id}/stop", post(stop_bot))
         .route("/bots/{id}/rewind", post(crate::runners::rewind::post_rewind))
         .route("/bots/{id}/preview", get(preview_get).post(preview_start).delete(preview_stop))
+        .route("/bots/{id}/preview/ticket", post(preview_ticket))
         .route("/bots/{id}/interrupt", post(interrupt_bot))
         .route("/bots/{id}/login", post(login_bot))
         .route("/bots/{id}/compact", post(compact_bot))
@@ -930,6 +931,7 @@ const BOT_ROUTE_POLICIES: &[(&str, &str, BotRoutePolicy)] = &[
     ("POST", "/api/bots/{id}/restore", BotRoutePolicy::UserOrAgm),
     ("POST", "/api/bots/{id}/preview", BotRoutePolicy::UserOrAgm),
     ("DELETE", "/api/bots/{id}/preview", BotRoutePolicy::UserOrAgm),
+    ("POST", "/api/bots/{id}/preview/ticket", BotRoutePolicy::UserOnly),
     ("POST", "/api/turns/{id}/withdraw", BotRoutePolicy::UserOnly),
     ("POST", "/api/turns/{id}/abandon", BotRoutePolicy::UserOrAgm),
     ("POST", "/api/projects", BotRoutePolicy::UserOrAgm),
@@ -3790,6 +3792,9 @@ async fn preview_start(State(app): State<Arc<App>>, Path(id): Path<String>, body
         serde_json::from_slice(&body).map_err(|e| LcError::Bad(format!("preview body: {e}")))?
     };
     Ok(Json(crate::preview::start(&app, &id, req).await?).into_response())
+}
+async fn preview_ticket(State(app): State<Arc<App>>, Path(id): Path<String>, headers: HeaderMap) -> Result<Response, LcError> {
+    Ok(Json(crate::preview_proxy::ticket(&app, &id, &headers).await?).into_response())
 }
 async fn preview_stop(State(app): State<Arc<App>>, Path(id): Path<String>) -> Result<Response, LcError> {
     Ok(Json(crate::preview::stop(&app, &id).await?).into_response())

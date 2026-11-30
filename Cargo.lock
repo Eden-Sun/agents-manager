@@ -77,6 +77,8 @@ dependencies = [
  "ferrous-opencc",
  "futures",
  "hkdf",
+ "hyper",
+ "hyper-util",
  "image",
  "libc",
  "mime_guess",

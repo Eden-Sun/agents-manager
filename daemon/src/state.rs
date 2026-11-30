@@ -280,6 +280,8 @@ pub struct App {
     /// 預覽（`preview.rs`）的行程／port 查詢，測試換成假貨；正式是 herdr＋本機 TCP。
     #[cfg(test)]
     pub preview_env: crate::preview::EnvOverride,
+    /// 遠端預覽代理的 SSH 轉發、一次性票與 cookie（`preview_proxy.rs`）。
+    pub preview_proxy: crate::preview_proxy::ProxyState,
     /// 行程 dump 與 listen port 的來源；正式是 `ps`／`lsof`，測試可換成決定性的假貨（`pane_probe`）。
     pub pane_probe: std::sync::Mutex<Arc<dyn crate::pane_probe::PaneProbe>>,
     /// §6.1 autostart pass 的主機狀態；被取消的 pass 由 guard 清掉 InProgress，允許下次成功對帳重試。
@@ -442,6 +444,7 @@ impl App {
             claude_login_expiry: Default::default(),
             #[cfg(test)]
             preview_env: Default::default(),
+            preview_proxy: Default::default(),
             pane_live: Default::default(),
             pane_probe: std::sync::Mutex::new(Arc::new(crate::pane_probe::Real)),
             autostart_hosts: Default::default(),

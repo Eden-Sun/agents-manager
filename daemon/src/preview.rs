@@ -982,6 +982,9 @@ pub async fn start(app: &Arc<App>, bot_id: &str, req: StartReq) -> LcResult<Valu
         Mode::Spawn => None,
     };
     if let Some(p) = attach_to {
+        if remote {
+            crate::preview_proxy::open(app, bot_id, &host, p.port).await?;
+        }
         let now = db::now();
         let r = Row {
             bot_id: bot_id.to_string(),
@@ -998,7 +1001,10 @@ pub async fn start(app: &Arc<App>, bot_id: &str, req: StartReq) -> LcResult<Valu
             command: None,
             kind: Some(p.kind),
         };
-        put(&app.db, &r).await.map_err(up)?;
+        if let Err(e) = put(&app.db, &r).await {
+            crate::preview_proxy::close(app, bot_id).await;
+            return Err(up(e));
+        }
         emit_changed(app, &r).await;
         #[cfg(not(test))]
         spawn_watcher(app.clone(), bot_id.to_string());
@@ -1122,6 +1128,7 @@ async fn close_row_pane(app: &Arc<App>, r: &Row) -> bool {
         return false;
     }
     if r.attached() {
+        crate::preview_proxy::close(app, &r.bot_id).await;
         return true;
     }
     let Some(pane) = r.pane_id.as_deref() else { return true };
@@ -1217,6 +1224,12 @@ async fn refresh_locked(app: &Arc<App>, bot_id: &str) -> Option<Row> {
         return Some(r);
     }
     let attached = r.attached();
+    if let (true, true, Some(port)) = (attached, is_remote(&r.host), r.port) {
+        if crate::preview_proxy::ensure(app, bot_id, &r.host, port as u16).await == Some(false) {
+            tracing::warn!(bot = bot_id, host = %r.host, "preview: cannot re-open the SSH forward to the remote dev server; disconnecting");
+            return disconnect_locked(app, r).await;
+        }
+    }
     let run = match db::active_run(&app.db, bot_id).await {
         Ok(run) => run,
         Err(e) if !attached => {
@@ -1351,6 +1364,7 @@ async fn refresh_locked(app: &Arc<App>, bot_id: &str) -> Option<Row> {
 /// 連續問不到超過寬限：只斷開（attached 沒有 pane、不碰遠端行程），標 `off` 並寫原因。
 async fn mark_unreachable_off(app: &Arc<App>, r: Row, error: Option<String>) -> Option<Row> {
     crate::preview_bind::forget(&r.bot_id);
+    crate::preview_proxy::close(app, &r.bot_id).await;
     clear_unreachable(&r.bot_id);
     let off = Row { pane_id: None, status: Status::Off.as_str().into(), error, updated_at: db::now(), ..r.clone() };
     match put(&app.db, &off).await {
