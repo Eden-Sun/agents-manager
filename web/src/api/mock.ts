@@ -1,5 +1,6 @@
 import { mockOpenAiBalance } from './mockOpenAiBalance'
 
+import { withdrawnNote } from '../lib/turnEndNote'
 import { mockBuildSlots, type MockBuildScene } from './mockBuildSlots'
 import { BOT_NAME_HINT, isValidBotName } from '../lib/botName'
 import { ApiError, BOT_KINDS } from './types'
@@ -3318,7 +3319,10 @@ export class MockTransport implements Transport {
         'turn_not_in_flight',
       )
     }
-    if (inFlight) this.updateTurn(inFlight, { status: 'failed', completed_at: now() })
+    if (inFlight) {
+      this.updateTurn(inFlight, { status: 'failed', completed_at: now() })
+      this.addMessage({ conversation_id: inFlight.conversation_id, turn_id: inFlight.id, bot_id: botId, role: 'system', content: 'interrupted by user', source: 'system', incomplete: 0 })
+    }
     setAgentStatus(run, 'idle')
     this.emitBotStatus(botId)
     this.addMessage({
@@ -4032,9 +4036,7 @@ export class MockTransport implements Transport {
       turn_id: turn.id,
       bot_id: turn.bot_id,
       role: 'system',
-      content: awaitsIdle
-        ? '使用者撤回了這一則排隊訊息；它還沒交給 agent，不會再送。'
-        : '使用者取消了這一則：它是 bot 沒在跑時送的，還在等 bot 起來，沒有送出，不會再送。',
+      content: withdrawnNote(userMessage?.content ?? '', !awaitsIdle),
       source: 'system',
       incomplete: 0,
     })

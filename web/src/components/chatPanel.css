@@ -1232,3 +1232,12 @@
   font-size: 12px;
   line-height: 1;
 }
+
+.msg.user.ended.withdrawn .bubble {
+  opacity: 0.55;
+}
+
+.src-tag.ended-tag {
+  border-color: var(--warn);
+  color: var(--warn);
+}

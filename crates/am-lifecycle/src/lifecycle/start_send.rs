@@ -505,6 +505,21 @@ pub async fn withdraw_turn_by_sender(app: &impl LcHost, turn_id: &str, sender: &
     Ok(())
 }
 
+/// 撤回使用者訊息時寫進聊天的系統說明：帶該則開頭約 20 字，說明沒送出、已放回輸入框。
+pub fn withdrawn_note(text: &str, awaited_start: bool) -> String {
+    let flat = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let mut quote: String = flat.chars().take(20).collect();
+    if flat.chars().count() > 20 {
+        quote.push('…');
+    }
+    let head = if quote.is_empty() { "已撤回這一則".to_string() } else { format!("已撤回「{quote}」") };
+    if awaited_start {
+        format!("{head}：bot 還沒起來，這則還沒送出，已放回輸入框。")
+    } else {
+        format!("{head}：還沒送出，已放回輸入框。")
+    }
+}
+
 pub async fn withdraw_turn(app: &impl LcHost, turn_id: &str) -> LcResult<WithdrawnPrompt> {
     let bot_id: String = sqlx::query_scalar("SELECT c.bot_id FROM turns t JOIN conversations c ON c.id = t.conversation_id WHERE t.id=?")
         .bind(turn_id)
@@ -520,19 +535,11 @@ pub async fn withdraw_turn(app: &impl LcHost, turn_id: &str) -> LcResult<Withdra
     .fetch_one(app.db())
     .await
     .map_err(up)?;
-    let why = if awaits_start == 1 {
-        "使用者取消了這一則：它是 bot 沒在跑時送的，還在等 bot 起來，沒有送出，不會再送。"
-    } else if awaits_idle == 1 && origin == "web" {
-        "使用者取消了這一則：bot 忙碌時先排進佇列，還沒送出，不會再送。"
-    } else if queue_class == super::prompt::QueueClass::DaemonNotice.as_str() {
-        super::daemon_notice::WITHDRAWN_WHY
-    } else {
-        ""
-    };
-    if status != "queued" || why.is_empty() {
+    let restores_user_prompt = awaits_start == 1 || (awaits_idle == 1 && origin == "web");
+    let is_notice = queue_class == super::prompt::QueueClass::DaemonNotice.as_str();
+    if status != "queued" || !(restores_user_prompt || is_notice) {
         return Err(LcError::conflict("turn is not waiting for its bot to start", json!({"turn_id": turn_id, "status": status})));
     }
-    let restores_user_prompt = awaits_start == 1 || (awaits_idle == 1 && origin == "web");
     let (text, attachments) = if restores_user_prompt {
         let message: Option<(String, Option<String>)> = sqlx::query_as(
             "SELECT content, attachments_json FROM messages WHERE turn_id=? AND role='user' ORDER BY created_at, rowid LIMIT 1",
@@ -551,7 +558,8 @@ pub async fn withdraw_turn(app: &impl LcHost, turn_id: &str) -> LcResult<Withdra
     } else {
         (String::new(), Vec::new())
     };
-    if !revoke_queued_turn(app, turn_id, why).await.map_err(up)? {
+    let why = if restores_user_prompt { withdrawn_note(&text, awaits_start == 1) } else { super::daemon_notice::WITHDRAWN_WHY.to_string() };
+    if !revoke_queued_turn(app, turn_id, &why).await.map_err(up)? {
         return Err(LcError::conflict("turn is not waiting for its bot to start", json!({"turn_id": turn_id, "status": status})));
     }
     Ok(WithdrawnPrompt { text, attachments })

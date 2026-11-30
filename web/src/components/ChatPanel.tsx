@@ -105,6 +105,7 @@ import { COMPACTING_LABEL } from './lampLabel'
 import { GPT_61_SOL_CONTEXT_WINDOW, effectiveModelOf, sol500kContext, solWindowApplies } from '../lib/codexContextWindow'
 import { ChildNoticeMessages } from './ChildNoticeMessages'
 import { childNotice } from '../lib/childNotice'
+import { interruptSuffix, phoneAskTurn, turnEnds, type TurnEnd } from '../lib/turnEndNote'
 import { msg, t, useT } from '../lib/i18n'
 import './chatPanel.css'
 
@@ -121,6 +122,8 @@ const SOURCE_LABEL: Record<string, string> = {
 function refuseAttachments(): void {}
 
 function systemNoticeText(content: string): string {
+  const suffix = interruptSuffix(content)
+  if (suffix !== null) return t('已中斷：你按了停止，這則沒有做完。') + (suffix ? ` ${suffix}` : '')
   const m = content.match(/^You have (\d+) usage limit resets? available\b/i)
   if (!m) return content
   const n = m[1]
@@ -177,6 +180,7 @@ interface BubbleProps {
   flash?: boolean
   expandRelay?: boolean
   recent?: boolean
+  ended?: TurnEnd
 }
 
 export const Bubble = memo(function Bubble(props: BubbleProps) {
@@ -194,6 +198,7 @@ const PlainBubble = memo(function PlainBubble({
   flash,
   expandRelay,
   recent,
+  ended,
 }: BubbleProps) {
   const t = useT()
   const fallback = msg.source === 'terminal_fallback'
@@ -215,7 +220,7 @@ const PlainBubble = memo(function PlainBubble({
 
   return (
     <article
-      className={`msg ${msg.role}${rail ? ' rail' : ''}${daemonNotice ? ' daemon-notice' : ''}${flash ? ' flash' : ''}${msg.rewound_at ? ' rewound' : ''}`}
+      className={`msg ${msg.role}${rail ? ' rail' : ''}${daemonNotice ? ' daemon-notice' : ''}${flash ? ' flash' : ''}${msg.rewound_at ? ' rewound' : ''}${ended ? ` ended ${ended}` : ''}`}
       data-msg-id={msg.id}
       data-turn-id={msg.turn_id ?? undefined}
     >
@@ -252,6 +257,11 @@ const PlainBubble = memo(function PlainBubble({
           ) : null}
           {fallback || msg.incomplete ? <span className="meta-warn">{t('可能不完整')}</span> : null}
           {msg.rewound_at ? <RewoundTag at={msg.rewound_at} /> : null}
+          {ended === 'withdrawn' ? (
+            <span className="src-tag ended-tag" title={t('這則被撤回，沒有交給 bot；原文已放回輸入框')}>{t('已撤回・沒有送出')}</span>
+          ) : ended === 'interrupted' ? (
+            <span className="src-tag ended-tag" title={t('你按了停止，這則沒有做完')}>{t('已中斷')}</span>
+          ) : null}
         </div>
         {msg.role === 'user' ? <RewindButton msg={msg} /> : null}
         {translation.button}
@@ -670,8 +680,9 @@ function MessageList({ botId }: { botId: string }) {
   const completedAnswered = latestCompletedTurnId !== null && list.some(
     (m) => m.role === 'assistant' && m.turn_id === latestCompletedTurnId,
   )
+  const ends = useMemo(() => turnEnds(messages ?? []), [messages])
   const turnId = phone
-    ? (!working && !inFlight && completedAnswered ? latestCompletedTurnId : null)
+    ? (!working && !inFlight && completedAnswered ? phoneAskTurn(list, latestCompletedTurnId) : null)
     : inFlightTurnId
   const recentIds = useMemo(() => new Set((messages ?? []).slice(-AUTO_TRANSLATE_RECENT).map((m) => m.id)), [messages])
   const ask = turnId ? lastAskOf(list, turnId) : null
@@ -717,7 +728,7 @@ function MessageList({ botId }: { botId: string }) {
           {loaded ? t('在下方輸入框寫下第一則訊息。') : t('載入訊息中…')}
         </EmptyState>
       ) : (
-        <ChildNoticeMessages messages={list} renderMessage={(m, expanded) => <Bubble msg={m} flash={m.id === flashId} expandRelay={expanded} recent={recentIds.has(m.id)} />}
+        <ChildNoticeMessages messages={list} renderMessage={(m, expanded) => <Bubble msg={m} flash={m.id === flashId} expandRelay={expanded} recent={recentIds.has(m.id)} ended={m.role === 'user' && m.turn_id ? ends.get(m.turn_id) : undefined} />}
           liveReply={<LiveReplyBubble botId={botId} abandon />} />
       )}
       {list.length === 0 ? <LiveReplyBubble botId={botId} abandon /> : null}

@@ -153,9 +153,16 @@ mod tests {
         withdraw_turn(&app, &t.id).await.unwrap();
         let t = turn_of(&app, "crid-fail").await;
         assert_eq!((t.status.as_str(), t.delivery.as_str()), ("failed", "failed"));
-        assert_eq!(count(&app, "SELECT COUNT(*) FROM messages WHERE turn_id=? AND role='system' AND content LIKE '%使用者取消%'", &t.id).await, 1);
+        assert_eq!(count(&app, "SELECT COUNT(*) FROM messages WHERE turn_id=? AND role='system' AND content LIKE '%已撤回「%' AND content LIKE '%已放回輸入框%'", &t.id).await, 1);
         assert!(matches!(withdraw_turn(&app, &t.id).await, Err(LcError::Conflict(_))), "撤掉的不能再取消一次");
         assert_eq!(resume_after_boot(&app, LOCAL_HOST).await, 0, "撤掉的不再替它啟動");
+    }
+    #[test]
+    fn withdrawn_note_quotes_the_first_twenty_chars_and_says_it_went_back_to_the_input() {
+        use crate::lifecycle::start_send::withdrawn_note;
+        assert_eq!(withdrawn_note("分析後派給child", false), "已撤回「分析後派給child」：還沒送出，已放回輸入框。");
+        assert_eq!(withdrawn_note("一二三四五六七八九十\n一二三四五六七八九十多", true), "已撤回「一二三四五六七八九十 一二三四五六七八九…」：bot 還沒起來，這則還沒送出，已放回輸入框。");
+        assert_eq!(withdrawn_note("  ", false), "已撤回這一則：還沒送出，已放回輸入框。");
     }
     /// 取消只撤「還在等 bot 起來」的那一則：已經被佇列領走（字打進去了）、或 AGM 排的派工，一律 409、原樣不動——
     /// 拿「放棄回合」頂替的話，web 會把已經送出的文字放回輸入框，再按一次就送兩次。
