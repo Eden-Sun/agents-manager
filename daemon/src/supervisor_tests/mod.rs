@@ -124,4 +124,17 @@ mod tests {
         }
         assert!(v["responder"].get("remote_control").is_none(), "協調者那格也不再講 remote_control：{v}");
     }
+
+    #[tokio::test]
+    async fn the_status_payload_carries_the_patrol_desired_running_flag() {
+        let env = crate::testing::env().await;
+        let app = env.app.clone();
+        store::get_or_init(&app.db).await.unwrap();
+        store::set_desired_running(&app.db, false).await.unwrap();
+        let v = crate::supervisor::status_json(&app).await.unwrap();
+        assert_eq!(v["desired_running"], serde_json::json!(false), "{v}");
+        store::set_desired_running(&app.db, true).await.unwrap();
+        let v = crate::supervisor::status_json(&app).await.unwrap();
+        assert_eq!(v["desired_running"], serde_json::json!(true), "{v}");
+    }
 }

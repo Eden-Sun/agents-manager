@@ -860,8 +860,22 @@ if t <= datetime.now(timezone.utc):
     raise SystemExit(1)
 print(at.strip())'
 }
+read_supervisor_desired() {
+    set -o pipefail
+    agm supervisor | "$PYTHON" -c 'import json,sys
+try:
+    d = json.load(sys.stdin)
+except Exception:
+    raise SystemExit(1)
+v = d.get("desired_running") if isinstance(d, dict) else None
+if not isinstance(v, bool):
+    raise SystemExit(1)
+print("true" if v else "false")'
+}
 PRE_SUP=$(read_supervisor_status 2>/dev/null) || PRE_SUP=""
 log "supervisor status before swap: ${PRE_SUP:-讀不到}"
+PRE_DESIRED=$(read_supervisor_desired 2>/dev/null) || PRE_DESIRED=""
+log "supervisor desired_running before swap: ${PRE_DESIRED:-讀不到}"
 
 OLDPIDS=$(daemon_pids)
 OLDPID_COUNT=$(printf '%s\n' "$OLDPIDS" | awk 'NF { n++ } END { print n + 0 }')
@@ -960,27 +974,32 @@ log "restart lease held=$HELD_AFTER"
 RELEASE_FAILED=0
 [ "$HELD_AFTER" = True ] && { release_window "daemon 沒有自動放掉，手動交還" || RELEASE_FAILED=1; }
 
-sleep "$SETTLE"
-if ! SUP=$(read_supervisor_status); then rollback "agm supervisor 讀取失敗"; fi
-log "supervisor status: $SUP"
-case "$SUP" in
-    starting|idle|busy) ;;
-    waiting_quota)
-        if [ "$PRE_SUP" = waiting_quota ]; then
-            log "supervisor status waiting_quota：換版前就是 waiting_quota，額度等待與這顆 binary 無關，不回滾"
-        elif RESET_AT=$(supervisor_quota_gated 2>/dev/null); then
-            log "supervisor status waiting_quota：額度閘門擋著（重置 ${RESET_AT}），與這顆 binary 無關，不回滾"
-        else
-            rollback "supervisor status 不健康或未知（${SUP:-空}）"
-        fi ;;
-    stopped|disabled)
-        if [ "$PRE_SUP" = "$SUP" ]; then
-            log "supervisor 換版前就是 ${SUP}，與這顆 binary 無關，不回滾"
-        else
-            rollback "supervisor status 不健康或未知（${SUP:-空}）"
-        fi ;;
-    *) rollback "supervisor status 不健康或未知（${SUP:-空}）" ;;
-esac
+SKIP_SUP=""
+if [ "${SWAP_SKIP_SUPERVISOR:-}" = 1 ]; then
+    SKIP_SUP="SWAP_SKIP_SUPERVISOR=1"
+elif [ "$PRE_DESIRED" = false ]; then
+    POST_DESIRED=$(read_supervisor_desired 2>/dev/null) || POST_DESIRED=""
+    [ "$POST_DESIRED" = false ] && SKIP_SUP="換版前後 desired_running 都是 false"
+fi
+if [ -n "$SKIP_SUP" ]; then
+    log "AGM 已停用，略過 supervisor 檢查（${SKIP_SUP}）"
+else
+    sleep "$SETTLE"
+    if ! SUP=$(read_supervisor_status); then rollback "agm supervisor 讀取失敗"; fi
+    log "supervisor status: $SUP"
+    case "$SUP" in
+        starting|idle|busy) ;;
+        waiting_quota)
+            if [ "$PRE_SUP" = waiting_quota ]; then
+                log "supervisor status waiting_quota：換版前就是 waiting_quota，額度等待與這顆 binary 無關，不回滾"
+            elif RESET_AT=$(supervisor_quota_gated 2>/dev/null); then
+                log "supervisor status waiting_quota：額度閘門擋著（重置 ${RESET_AT}），與這顆 binary 無關，不回滾"
+            else
+                rollback "supervisor status 不健康或未知（${SUP:-空}）"
+            fi ;;
+        *) rollback "supervisor status 不健康或未知（${SUP:-空}）" ;;
+    esac
+fi
 
 if ! AFTER_ROWS=$(bot_rows) || [ -z "$AFTER_ROWS" ]; then
     rollback "新版後 agm state 讀取失敗或 bot 名單為空"

@@ -3063,7 +3063,7 @@ CLI：`agents-managerd release-triage-check --kind <claude|codex|agy|grok> [--si
 
 ### 狀態、啟停、模型切換
 - `GET /api/supervisor` → `{configured,bot_id,project_id,model:"fable"|"opus",model_arg,identity:"cc0",effort:"low",status,status_detail,generation,cwd,quota_reset_at,pending_count,assignments:[]}`。
-  `status`：`not_configured` | `stopped` | `starting` | `idle` | `busy` | `waiting_quota` | `failed`。`pending_count` = 未結案 assignment + 未 ack inbox。（`remote`／`remote_provider` 已隨 #1477 移除，見下「手機 Remote Control 已移除」。）
+  `status`：`not_configured` | `stopped` | `starting` | `idle` | `busy` | `waiting_quota` | `failed`。`desired_running`（布林）＝巡檢的啟停意圖（`supervisors.desired_running`；`false`＝使用者刻意停用，daemon-swap 據此略過 AGM 存活檢查）。`pending_count` = 未結案 assignment + 未 ack inbox。（`remote`／`remote_provider` 已隨 #1477 移除，見下「手機 Remote Control 已移除」。）
   另有 `last_deploy:{sha,sha_full,dirty,at}`＝現在跑的這顆 binary 的 commit（`sha_full` 是 40 碼完整 sha；`dirty:true`＝建置時工作樹有未提交的追蹤檔改動，這顆 binary 不是任何一個 commit，daemon-swap 的複核會拒收）（建置時編進去，拿不到 git 是 `unknown`）與**這顆 binary 第一次上線**的時間（記在 `<data_dir>/last-deploy.json`；binary 沒換的重啟不會把它往前推）；
   前端用它排除上次上線以前的舊重建申請。
   頂層欄位都是**巡檢**（SPEC §18.15）；另有 `role:"patrol"`、`stats:{wakes,events_delivered,duplicates,merged,last_wake_at,last_wake_reason,last_notify_at,notify_next_at}`、

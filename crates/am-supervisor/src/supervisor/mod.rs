@@ -270,6 +270,7 @@ pub async fn status_json(app: &(impl crate::capabilities::Db + crate::supervisor
         "identity": sup.identity,
         "effort": sup.effort,
         "status": status,
+        "desired_running": sup.wants_running(),
         "status_detail": sup.status_detail,
         "generation": sup.generation,
         "cwd": sup.cwd,
