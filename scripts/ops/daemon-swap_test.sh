@@ -1348,6 +1348,30 @@ check_no "不用 runtime.json 的值" "bot-from-runtime" "$AGM_DIR/probe.log"
 teardown
 
 setup 10 10
+echo 5 > "$AGM_DIR/daemon-swap.probe-skips"
+rm -f "$AGM_DIR/probe.log"
+export SWAP_SKIP_PROBE=1
+rc=$(run)
+unset SWAP_SKIP_PROBE
+check_eq "SWAP_SKIP_PROBE=1 停用自測並正常換版（rc=0）" "0" "$rc"
+check "log 標示停用自測" "3b self probe disabled" "$SWAP_LOG"
+check_file "停用自測不送 prompt" no "$AGM_DIR/probe.log"
+check_file "停用自測清掉舊 probe-skips" no "$AGM_DIR/daemon-swap.probe-skips"
+teardown
+
+setup 10 10
+unset SWAP_PROBE_BOT
+echo 4 > "$AGM_DIR/daemon-swap.probe-skips"
+printf '{"swap_probe_bot_id": false, "responder_bot_id": "bot-resp"}\n' > "$AGM_DIR/runtime.json"
+rm -f "$AGM_DIR/probe.log"
+rc=$(run)
+check_eq "runtime.json swap_probe_bot_id=false 停用自測（rc=0）" "0" "$rc"
+check "log 標示停用自測" "3b self probe disabled" "$SWAP_LOG"
+check_file "不退回 responder_bot_id" no "$AGM_DIR/probe.log"
+check_file "清掉舊 probe-skips" no "$AGM_DIR/daemon-swap.probe-skips"
+teardown
+
+setup 10 10
 unset HERDR_PANE_ID
 export STUB_PANE_CURRENT=""
 rc=$(run)

@@ -861,6 +861,20 @@ equals "已交接 issue 重跑不重派實作" "$(assigns)" "1"
 teardown
 
 setup
+cp "$HERE/fixtures/herdr-update-runtime.json" "$AGM_DIR/runtime.json"
+rm "$AGM_DIR/release-triage-task.md"
+mk_pending claude 2.1.278 2.1.278; mk_empty codex
+cp "$HERE/release-issue-task.md" "$AGM_DIR/release-issue-task.md"
+NOW=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+printf '{"rows":[{"kind":"claude","version":"2.1.278","issues":[{"number":992,"url":"https://x/992","created_at":"%s","comment":false}]}]}' "$NOW" > "$AGM_DIR/auto-published.json"
+export STUB_AUTO_ENABLED=true STUB_AUTO_JSON='{"results":[{"version":"2.1.278","outcome":"judged","status":"published","quiet":false}]}'
+export AGM_RELEASE_ISSUE_HANDOFF=0
+bash "$SCRIPT"
+unset AGM_RELEASE_ISSUE_HANDOFF
+equals "AGM_RELEASE_ISSUE_HANDOFF=0：開票但不交接給 LLM" "$(assigns)" "0"
+teardown
+
+setup
 mk_pending claude 2.1.278 2.1.278; mk_empty codex
 cp "$HERE/release-issue-task.md" "$AGM_DIR/release-issue-task.md"
 python3 - "$AGM_DIR" <<'PYFIX'

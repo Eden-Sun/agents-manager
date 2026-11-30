@@ -18,14 +18,18 @@ PLATFORM="${AGM_OPS_PLATFORM:-$(uname -s | tr 'A-Z' 'a-z')}"
 PGREP="${PGREP_BIN:-pgrep}"
 PYTHON="${PYTHON_BIN:-python3}"
 HERDR="${HERDR_BIN:-herdr}"
+SKIP_PROBE="${SWAP_SKIP_PROBE:-0}"
 PROBE_BOT="${SWAP_PROBE_BOT:-}"
 PROBE_FALLBACK=""
-if [ -z "$PROBE_BOT" ]; then
+if [ "$SKIP_PROBE" != 1 ] && [ -z "$PROBE_BOT" ]; then
     _probe_ids=$("$PYTHON" -c 'import json,sys
 try:
     d = json.load(open(sys.argv[1]))
 except Exception:
     d = {}
+if isinstance(d, dict) and "swap_probe_bot_id" in d and (d["swap_probe_bot_id"] is False or (isinstance(d["swap_probe_bot_id"], str) and d["swap_probe_bot_id"].strip().lower() in ("none", "off", "false"))):
+    print("__DISABLED__")
+    raise SystemExit
 ok = lambda v: isinstance(v, str) and v.strip() and len(v.split()) == 1
 ids = []
 for k in ("swap_probe_bot_id", "responder_bot_id", "manager_bot_id"):
@@ -38,6 +42,11 @@ print(ids[0] if ids else "")
 print(ids[-1] if len(ids) > 1 else "")' "$AGM_DIR/runtime.json" 2>/dev/null) || _probe_ids=""
     PROBE_BOT=$(printf '%s\n' "$_probe_ids" | sed -n 1p)
     PROBE_FALLBACK=$(printf '%s\n' "$_probe_ids" | sed -n 2p)
+    if [ "$PROBE_BOT" = "__DISABLED__" ]; then
+        SKIP_PROBE=1
+        PROBE_BOT=""
+        PROBE_FALLBACK=""
+    fi
 fi
 PROBE_SKIPS="$AGM_DIR/daemon-swap.probe-skips"
 PROBE_TRIES="${SWAP_PROBE_TRIES:-12}"
@@ -459,9 +468,14 @@ else
     log "3b herdr pane read $PANE ok"
 fi
 
-PROBE_SKIPPED=no; PROBE_SKIP_WHY=""; PROBE_BLOCKED_REPLY=""
+PROBE_SKIPPED=no; PROBE_SKIP_WHY=""; PROBE_BLOCKED_REPLY=""; PROBE=""
 i=0
-if [ -z "$PROBE_BOT" ]; then
+if [ "$SKIP_PROBE" = 1 ]; then
+    log "3b self probe disabled (HTTP health/state only)"
+    rm -f "$PROBE_SKIPS" "$PROBE_SKIPS.why"
+    PROBE_SKIPPED=yes
+    i="$PROBE_TRIES"
+elif [ -z "$PROBE_BOT" ]; then
     PROBE="no active run (沒有設定自測對象)"; PROBE_SKIPPED=yes; PROBE_SKIP_WHY="no active run"; i="$PROBE_TRIES"; PROBE_BOT="（未設定）"
 fi
 while [ "$i" -lt "$PROBE_TRIES" ]; do
@@ -494,6 +508,7 @@ while [ "$i" -lt "$PROBE_TRIES" ]; do
         *) log "ABORT: 自測 prompt 回 $(printf '%s' "$PROBE" | head -c 160)"; exit 3 ;;
     esac
 done
+if [ "$SKIP_PROBE" != 1 ]; then
 case "$PROBE" in
     200*) log "3b self probe ok: $(printf '%s' "$PROBE" | head -c 120)"; rm -f "$PROBE_SKIPS" "$PROBE_SKIPS.why" ;;
     *) if [ "$PROBE_SKIPPED" = yes ]; then
@@ -512,6 +527,7 @@ case "$PROBE" in
            log "ABORT: 自測對象一直在跑回合，送不進去"; exit 3
        fi ;;
 esac
+fi
 
 i=0; SETTLED=no; BUSY=no
 [ "$PROBE_SKIPPED" = yes ] && SETTLE_TRIES=0

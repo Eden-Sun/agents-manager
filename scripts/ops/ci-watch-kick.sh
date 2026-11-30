@@ -273,6 +273,11 @@ print(d.get("ci_bot_id") or d.get("responder_bot_id") or "")
   fi
 }
 dispatch() {
+  if [ "${AGM_CI_DISPATCH:-1}" = 0 ]; then
+    BOT="（已停用）"
+    log "已停用 CI 自動派工（AGM_CI_DISPATCH=0），issue #${1} 只開票不派給 LLM"
+    return 0
+  fi
   find_bot
   [ -n "$BOT" ] || { log "找不到要派給誰（AGM_CI_BOT／runtime.json 的 ci_bot_id 或 responder_bot_id），issue #${1} 先開著，下一輪再派"; return 1; }
   _body="$WORK/assign.md"

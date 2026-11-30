@@ -619,6 +619,19 @@ equals "error 之下的真 failure：派一次" "$(assigns)" "1"
 equals "error 之下的真 failure：起點是 failure 的 sha" "$(state first_red_sha)" "ccc3"
 teardown
 
+setup
+export AGM_CI_SOURCE=ubuntu-ci
+export AGM_CI_DISPATCH=0
+mkdir -p "$AGM_CI_LOG_DIR"
+mk_ubuntu ccc3:failure aaa1:success
+printf '==> daemon: cargo test\ntest foo::bar ... FAILED\n' > "$AGM_CI_LOG_DIR/ccc3.log"
+bash "$SCRIPT"
+unset AGM_CI_DISPATCH
+equals "AGM_CI_DISPATCH=0：照開一張" "$(creates)" "1"
+equals "AGM_CI_DISPATCH=0：不派給 LLM" "$(assigns)" "0"
+equals "AGM_CI_DISPATCH=0：狀態標為已處理不重試" "$(state assigned)" "true"
+teardown
+
 skew_ubuntu() {
   python3 - "$GHDIR" "$@" <<'PY'
 import json, sys

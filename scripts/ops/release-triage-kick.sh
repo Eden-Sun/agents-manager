@@ -236,6 +236,9 @@ HANDED="$DIR/release-issue-handed"
 SKIPPED="$DIR/release-issue-skipped"
 GH="${GH_BIN:-gh}"
 handoff_issues() {
+  if [ "${AGM_RELEASE_ISSUE_HANDOFF:-1}" = 0 ]; then
+    return 0
+  fi
   local KIND
 for KIND in "$@"; do
   if ! SHOW=$("$AGM" --compact release-triage show --kind "$KIND" 2>/dev/null); then
@@ -497,6 +500,10 @@ print(json.dumps(out, ensure_ascii=False, indent=2))
     fi
   fi
 
+  if [ "${AGM_RELEASE_BOT_DISPATCH:-1}" = 0 ]; then
+    log "已停用分診退回派給 LLM（AGM_RELEASE_BOT_DISPATCH=0），略過 ${KIND}"
+    continue
+  fi
   [ -n "$BOT" ] || { note_fail "找不到要派給誰（AGM_RELEASE_BOT／runtime.json 的 release_bot_id 或 responder_bot_id），跳過"; exit 0; }
   [ -f "$TASK" ] || { note_fail "找不到 ${TASK}，跳過 AGM 分診"; continue; }
   quota_gate || exit 0

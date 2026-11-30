@@ -387,7 +387,9 @@ is pinned by `daemon-swap_test.sh`:
   `AGM_OPS_PLATFORM`); without `XDG_RUNTIME_DIR` it fills in `/run/user/<uid>`.
 - Step 3b sends a self-test prompt to a fixed probe bot: `SWAP_PROBE_BOT` > `swap_probe_bot_id` in `AGM_DIR/runtime.json` >
   `responder_bot_id` (the cheap haiku responder; the probe fires on every swap, so it no longer wakes the sonnet supervisor with its
-  200k+ context, 2026-11-02) > `manager_bot_id` in the same file (the AGM supervisor itself; issue #882). If the responder has
+  200k+ context, 2026-11-02) > `manager_bot_id` in the same file (the AGM supervisor itself; issue #882). Setting
+  `SWAP_SKIP_PROBE=1` (or `"swap_probe_bot_id": false` / `"none"` in `runtime.json`) disables the LLM self-test prompt cleanly
+  (relying on step 3a's HTTP health/state checks and clearing `daemon-swap.probe-skips` without counting skips). If the responder has
   no active run, the step retries once against `manager_bot_id`. If the target has
   **no active run** (`no active run`) the step is skipped, logged and counted in `daemon-swap.probe-skips` (the kick reads
   it to raise an alert) without blocking the deploy. If the target's input box holds unsent text (409 with `draft`, e.g. the
@@ -465,6 +467,8 @@ for the update dialog.
 | `AGM_REPO` | `~/project/agents-manager` | Repo to find `target/release/agents-managerd` in (fully overridden by `AM_BINARY`) |
 | `AM_BINARY` | `$AGM_REPO/target/release/agents-managerd` | Binary used to call `release-triage-check` |
 | `AGM_RELEASE_BOT` | `release_bot_id` in `runtime.json`, else `responder_bot_id` | Whom to dispatch to; **never the supervisor itself**. If none is found it skips rather than guessing |
+| `AGM_RELEASE_ISSUE_HANDOFF` | `1` | Set to `0` to keep API triage + GitHub issue publishing without handing issues off to an LLM bot |
+| `AGM_RELEASE_BOT_DISPATCH` | `1` | Set to `0` to disable fallback LLM triage dispatch when API mode is off or unavailable |
 | `AGM_TRIAGE_QUOTA_MAX` | `85` | Do not dispatch when the target bot's 5h usage is at least this percentage |
 | `AGM_LOCK_STALE_SECS` | `120` | With no discoverable owner, a lock older than this is reclaimed; not reclaimed while the OS advisory lock is held |
 | `AGM_LOCK_HUNG_SECS` | `3600` | Owner alive but stuck this long: push `ops_alert` (the lock is not stolen) |
@@ -721,7 +725,7 @@ missing dependencies go through `ops-alert`, silent when nothing happens).
 - If `gh` fails or is rate-limited, the round does nothing, leaves the state alone and logs one line — it never reports a
   false red or green.
 - Whom to dispatch to: `AGM_CI_BOT` > `ci_bot_id` in `runtime.json` > `responder_bot_id`; never the supervisor itself. The
-  task body is `ci-watch-task.md`.
+  task body is `ci-watch-task.md`. Set `AGM_CI_DISPATCH=0` to open/update GitHub issues without dispatching to an LLM bot.
 - If a red stretch ends green without anyone closing its issue and the next red stretch arrives, the still-open issue is
   adopted — so the fixer must remember to close it.
 
