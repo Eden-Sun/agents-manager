@@ -1329,6 +1329,9 @@ export class MockTransport implements Transport {
     if (method === 'POST' && seg[0] === 'projects' && seg[2] === 'bots') return this.addBot(seg[1], b)
     if (method === 'GET' && seg[0] === 'projects' && seg[2] === 'submodules') return { project_id: seg[1], submodules: [] }
     if (method === 'GET' && seg[0] === 'projects' && seg[2] === 'issues') return this.issues(seg[1], seg[3], q)
+    if (method === 'GET' && seg[0] === 'projects' && seg[2] === 'deleted-bots' && seg.length === 3) {
+      return { bots: this.deletedBots.filter((d) => d.bot.project_id === seg[1] && d.bot.managed_by === 'user' && !d.bot.parent_bot_id).map((d) => ({ id: d.bot.id, name: d.bot.name, kind: d.bot.kind, model: d.bot.model, deleted_at: d.deleted_at })) }
+    }
     if (method === 'GET' && seg[0] === 'projects' && seg[2] === 'lineage' && seg[3] === 'stats') return this.lineageStats(seg[1])
     if (method === 'GET' && seg[0] === 'projects' && seg[2] === 'lineage') return { project_id: seg[1], sessions: [] }
 

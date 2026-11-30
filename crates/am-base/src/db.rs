@@ -750,6 +750,7 @@ pub const SCHEMA_HISTORY: &[(i64, &str)] = &[
     (112, "56f8895dd103439d"),
     (113, "1a45813b3a9010a2"),
     (114, "f6bb57281254371e"),
+    (115, "c3d576f8dd3b33cc"),
 ];
 pub const SCHEMA_VERSION: i64 = SCHEMA_HISTORY[SCHEMA_HISTORY.len() - 1].0;
 
@@ -996,6 +997,7 @@ async fn apply_migrations_inner(pool: &SqlitePool, fail_after_spawn_hints_drop: 
         ("lineage_sessions", "output_tokens", "ALTER TABLE lineage_sessions ADD COLUMN output_tokens INTEGER NOT NULL DEFAULT 0"),
         // codex session 血統 token 含父歷史標記（issue #1943 子票 D2，2026-11-21）：父尚未記帳時保留原值並標記
         ("lineage_sessions", "tokens_include_parent", "ALTER TABLE lineage_sessions ADD COLUMN tokens_include_parent INTEGER NOT NULL DEFAULT 0"),
+        ("bots", "deleted_cfg_json", "ALTER TABLE bots ADD COLUMN deleted_cfg_json TEXT"),
     ] {
         if !has_column(&mut *tx, table, col).await? {
             sqlx::query(ddl).execute(&mut *tx).await.with_context(|| format!("add {table}.{col}"))?;

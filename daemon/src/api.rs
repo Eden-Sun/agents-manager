@@ -116,6 +116,7 @@ pub(crate) fn cfg_err(e: anyhow::Error) -> LcError {
 mod changed_on_disk_tests;
 
 mod schedule_read_scope;
+pub(crate) mod bot_restore_cfg;
 #[cfg(test)]
 mod schedule_read_scope_tests;
 
@@ -193,6 +194,7 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/intents", get(list_intents))
         .route("/drafts", get(crate::drafts::get_http))
         .route("/drafts/{key}", axum::routing::put(crate::drafts::put_http))
+        .route("/projects/{id}/deleted-bots", get(bot_restore_cfg::list_deleted))
         .route("/projects/{id}/schedules", get(crate::schedules::api::list_for_project).post(crate::schedules::api::create))
         .route("/projects/{id}/schedules/rebind", post(crate::schedules::api::rebind))
         .route("/schedules/{id}", get(crate::schedules::api::get_one).patch(crate::schedules::api::patch).delete(crate::schedules::api::delete))
@@ -901,6 +903,7 @@ const BOT_ROUTE_POLICIES: &[(&str, &str, BotRoutePolicy)] = &[
     ("PUT", "/api/claude-api/settings", BotRoutePolicy::UserOrAgm),
     ("GET", "/api/claude-api/ledger", BotRoutePolicy::UserOrAgm),
     ("GET", "/api/claude-api/balance", BotRoutePolicy::UserOnly),
+    ("GET", "/api/projects/{id}/deleted-bots", BotRoutePolicy::UserOnly),
     ("PUT", "/api/claude-api/balance-anchor", BotRoutePolicy::UserOnly),
     ("GET", "/api/claude-api/cap", BotRoutePolicy::UserOnly),
     ("PUT", "/api/claude-api/cap", BotRoutePolicy::UserOnly),
@@ -3065,13 +3068,14 @@ pub(crate) async fn expert_manager_over(app: &Arc<App>, caller: &str, target: &d
 }
 
 /// fleet operator 能做的操作形狀：start／restart／stop／interrupt、PATCH（欄位在 `patch_bot` 限 model／effort／fast／name／env）、
-/// 讀 terminal、刪除（使用者 2026-11-27 授權）。角色、credential、fork／promote／rewind／login、子資源一律不在內。
+/// 讀 terminal、刪除（使用者 2026-11-27 授權）、還原已刪的 bot（`POST …/restore`，使用者 2026-11-30）。
+/// 角色、credential、fork／promote／rewind／login、子資源一律不在內。
 fn fleet_operator_op(method: &str, parts: &[impl AsRef<str>]) -> bool {
     if parts.len() < 3 || parts[0].as_ref() != "api" || parts[1].as_ref() != "bots" {
         return false;
     }
     match (method, parts.len(), parts.get(3).map(|p| p.as_ref())) {
-        ("POST", 4, Some("start" | "restart" | "stop" | "interrupt")) => true,
+        ("POST", 4, Some("start" | "restart" | "stop" | "interrupt" | "restore")) => true,
         ("GET" | "HEAD", 4, Some("terminal")) => true,
         ("PATCH" | "DELETE", 3, None) => true,
         _ => false,
@@ -3079,11 +3083,13 @@ fn fleet_operator_op(method: &str, parts: &[impl AsRef<str>]) -> bool {
 }
 
 /// `caller` 列在 `[agents] fleet_operators`（熱重載，只認 bot id）、本身是存活的頂層 bot，而 `target` 是任何專案、任何主機上
-/// 別的存活頂層 bot，且這次是 [`fleet_operator_op`] 的操作。child 不繼承；AGM 角色（巡檢／協調者）不能被 stop 或刪除。
+/// 別的存活頂層 bot，且這次是 [`fleet_operator_op`] 的操作。child 不繼承；AGM 角色（巡檢／協調者）不能被 stop、刪除或還原。
+/// `restore` 也放行已刪除的頂層 bot（還沒刪的由 handler 回 409），其餘限制與刪除對稱（使用者 2026-11-30）。
 /// 分享用 bot 只放行 `POST start|restart`（[`fleet_share_op`]，使用者 2026-11-27 授權：套用新規則要能重啟，restart 保留對話）；
 /// stop、interrupt、刪除、PATCH、讀 terminal 一律不碰（外部使用者在用、內容可能敏感）。
 async fn fleet_operator_over(app: &Arc<App>, caller: &str, method: &str, parts: &[impl AsRef<str>], target: &db::Bot) -> Result<bool, LcError> {
-    if !fleet_operator_op(method, parts) || target.id == caller || target.parent_bot_id.is_some() || target.managed_by == "child" || target.deleted_at.is_some() {
+    let restore = parts.get(3).map(|p| p.as_ref()) == Some("restore");
+    if !fleet_operator_op(method, parts) || target.id == caller || target.parent_bot_id.is_some() || target.managed_by == "child" || (target.deleted_at.is_some() && !restore) {
         return Ok(false);
     }
     if !is_fleet_operator(app, caller).await? {
@@ -3094,7 +3100,7 @@ async fn fleet_operator_over(app: &Arc<App>, caller: &str, method: &str, parts: 
         Ok(true) if fleet_share_op(method, parts) => {}
         _ => return Ok(false),
     }
-    if (parts.get(3).map(|p| p.as_ref()) == Some("stop") || method == "DELETE") && crate::supervisor::roles::role_of_bot(&app.db, &target.id).await.map_err(any_err)?.is_some() {
+    if (restore || parts.get(3).map(|p| p.as_ref()) == Some("stop") || method == "DELETE") && crate::supervisor::roles::role_of_bot(&app.db, &target.id).await.map_err(any_err)?.is_some() {
         return Ok(false);
     }
     Ok(true)
@@ -3831,7 +3837,14 @@ async fn finish_bot_delete(app: Arc<App>, id: String, bot: db::Bot, host: String
     let decided: Result<(), LcError> = if bot.managed_by == "child" {
         sqlx::query("UPDATE bots SET deleted_at = ? WHERE id = ?").bind(db::now()).bind(&id).execute(&app.db).await.map(|_| ()).map_err(any_err)
     } else {
-        delete_in_config(&app, crate::projection::DeleteTarget::Bot(&id)).await.map(|_| ())
+        let cfg_json = bot_restore_cfg::snapshot(&app, &bot.project_id, &id).await;
+        let done = delete_in_config(&app, crate::projection::DeleteTarget::Bot(&id)).await.map(|_| ());
+        if done.is_ok() {
+            if let Err(e) = sqlx::query("UPDATE bots SET deleted_cfg_json = ? WHERE id = ?").bind(cfg_json).bind(&id).execute(&app.db).await {
+                tracing::warn!(bot = %id, error = %e, "could not keep the deleted bot's config entry; restore falls back to the DB columns");
+            }
+        }
+        done
     };
     if let Err(e) = decided {
         crate::delete_intents::abandon(&app, &intent, "the delete was refused").await;
@@ -4063,27 +4076,8 @@ pub(crate) async fn restore_bot(State(app): State<Arc<App>>, Path(id): Path<Stri
         abandon_pending_restart(&mut *tx, &id).await.map_err(any_err)?;
         tx.commit().await.map_err(any_err)?;
     } else {
-        let args = serde_json::from_str(&bot.args_json).map_err(|e| LcError::conflict("bot args_json is unreadable; not restoring", json!({"bot_id": id, "error": e.to_string()})))?;
-        let env = serde_json::from_str(&bot.env_json).map_err(|e| LcError::conflict("bot env_json is unreadable; not restoring", json!({"bot_id": id, "error": e.to_string()})))?;
-        let entry = crate::config::BotCfg { role: None, manager_use: true, track: None, runtime_override: None, fork_from: None,
-            id: Some(bot.id.clone()),
-            name: bot.name.clone(),
-            kind: bot.kind.clone(),
-            model: bot.model.clone(),
-            effort: bot.effort.clone(),
-            fast: bot.fast != 0,
-            persona: bot.persona.clone(),
-            args,
-            autostart: bot.autostart != 0,
-            inject_hooks: bot.inject_hooks != 0,
-            auto_approve: bot.auto_approve != 0,
-            identity: bot.identity.clone(),
-            env,
-            herdr_session: bot.herdr_session.clone(),
-            create_request_id: None,
-            create_fingerprint: None,
-            ..Default::default()
-        };
+        let saved: Option<String> = sqlx::query_scalar("SELECT deleted_cfg_json FROM bots WHERE id = ?").bind(&id).fetch_one(&app.db).await.map_err(any_err)?;
+        let entry = bot_restore_cfg::rebuild(&bot, saved.as_deref())?;
         let pid = bot.project_id.clone();
         crate::projection::update_and_project(&app.cfg, &app.db, move |cfg| {
             let Some(p) = cfg.projects.iter_mut().find(|p| p.id.as_deref() == Some(pid.as_str())) else {
@@ -4103,6 +4097,7 @@ pub(crate) async fn restore_bot(State(app): State<Arc<App>>, Path(id): Path<Stri
             }
         })?;
         abandon_pending_restart(&app.db, &id).await.map_err(any_err)?;
+        sqlx::query("UPDATE bots SET deleted_cfg_json = NULL WHERE id = ?").bind(&id).execute(&app.db).await.map_err(any_err)?;
     }
     if let Ok(dir) = app.bot_dir(&id) {
         match crate::bot_trash::restore(&app.data_dir, &id, &dir) {

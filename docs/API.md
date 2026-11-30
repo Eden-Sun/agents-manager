@@ -39,7 +39,7 @@ Vite proxy 要把 `/api`、`/ws`（含 upgrade）、`/hook` 轉到 daemon。daem
 | A | `GET/PUT /build/remote`、`POST /build/remote/{test,install-toolchain}` | 網頁、AGM 角色 | User principal 或已登記 AGM 角色；一般 Bot → 403 `user_only` | 改外部編譯主機＝之後的 cargo 送到哪台機器跑 | 維持 UserOrAgm |
 | B | `POST /projects/{id}/git/{commit,push,pull}` | 網頁、AGM 角色 | User principal 或已登記 AGM 角色；一般 Bot → 403 `user_only`；pull 固定 `--rebase --no-autostash` | 本機 git 歷史與遠端推送 | 維持 UserOrAgm |
 | B | `POST /deploy/now` | 只有網頁（確認框之後） | User token；有效 Bot principal 回 403 `ui_only`，無效 Bot 身份由全域中介層回 401；已有部署在跑 409、kick 沒裝或太舊 503（什麼都不寫） | 以使用者名義核准 rebuild（kick 同輪開並核准 restart）→ 重建並重啟正式 daemon；沒人 working 才換、租約、`.bak`、回滾照舊 | 維持（網頁已有確認框） |
-| C | `DELETE /bots/{id}`、`DELETE /projects/{id}` | 網頁、`agm` | User UI token；一般 Bot → 403 `user_only`；已登記 AGM 角色可呼叫，AGM 自己的 bot／專案另要 `?confirm=supervisor`（`supervisor_owned`）；已移交專案 → 409 `handed_off` | 軟刪，`POST /bots/{id}/restore` 救得回（網頁只在刪除通知的「復原」按鈕上提供） | 維持 |
+| C | `DELETE /bots/{id}`、`DELETE /projects/{id}` | 網頁、`agm` | User UI token；一般 Bot → 403 `user_only`；已登記 AGM 角色可呼叫，AGM 自己的 bot／專案另要 `?confirm=supervisor`（`supervisor_owned`）；已移交專案 → 409 `handed_off` | 軟刪，`POST /bots/{id}/restore` 救得回（網頁：刪除通知的「復原」與專案設定的「已刪除的 bot」列表，使用者 2026-11-30） | 維持 |
 | C | `POST /hosts`（新增／更新）、`DELETE /hosts/{name}` | 網頁、AGM 角色 | User principal 或已登記 AGM 角色；一般 Bot → 403 `user_only`；還有專案在用時改 SSH 目標或 `ssh_opts` 要 `?confirm=repoint`、刪除 409 | 改 config.toml 或改現有 run 的連線權威 | 維持 UserOrAgm |
 | C | `DELETE /hosts/{name}/shells/{pane_id}`、`POST /panes/{id}/close` | 網頁 | 服務 pane 要 `?confirm=true`；agent pane 403 | 關掉 pane | 維持 |
 | C | `PUT /drafts/{key}` | 網頁 | UI token（key 只收 `bot:<id>`／`group:<id>`／`shell:<host>/<pane id>`、內容 ≤ 256 KiB） | 改輸入框草稿，空字串＝清掉；不碰任何 bot | 維持 |
@@ -102,6 +102,7 @@ Service token 由 daemon 在資料目錄建立於 `service-tokens/`（目錄 `07
 | `PATCH /api/bots/{id}` | 只收 `model`／`effort`／`fast`／`name`／`env`／`env_merge`（env 使用者 2026-11-27 授權；保留鍵檢查照舊）；帶其他欄位 403 `user_only`。env 只能刪鍵（`env_merge` 的 `null`、`env` 省略）與設定白名單 `CLAUDE_CODE_AUTO_COMPACT_WINDOW`／`CLAUDE_CODE_MAX_OUTPUT_TOKENS`／`CLAUDE_CODE_DISABLE_TERMINAL_TITLE`／`CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC`；新增或改值的其他鍵（`CLAUDE_CONFIG_DIR`／`CODEX_HOME`／`HOME`、`*_BASE_URL`、`HTTPS_PROXY`、`PATH`、`LD_PRELOAD`、`DYLD_*`、`NODE_OPTIONS`…）403 `env_key_forbidden`＋`keys`（#2234） |
 | `GET /api/bots/{id}/terminal` | 唯讀 |
 | `DELETE /api/bots/{id}` | 使用者 2026-11-27 授權；與使用者刪除相同（軟刪、子 agent 一起收）；不能刪自己、AGM 角色；帶 `?confirm=supervisor` → 403；expert 專案唯一的 manager → 409 `last_manager`（任何 Bot principal 都擋） |
+| `POST /api/bots/{id}/restore` | 使用者 2026-11-30 授權（能刪就要能救）；對象是**已刪除**的頂層 user bot，限制與刪除對稱：不能還原自己、child、分享用 bot、AGM 角色（403）；還沒刪的照 §10.4a 回 409。還原保留刪除前的設定、不自動啟動 |
 | `DELETE /api/identities/{name}` | 使用者 2026-11-27 授權；沒有目標 bot，只看 caller；還有 bot 在用 → 409 `identity still used by bots`。新增身份、login／logout 不放行 |
 
 另外可代使用者查看與確認 Codex Stop hook 信任：`GET /api/codex/stop-hook`、`POST /api/codex/stop-hook/trust`（body `{"host":"<主機名>","identity":null}`；這兩支沒有目標 bot，只看 caller 是不是 fleet operator）；信任時記一行 log `fleet operator trusts the Codex Stop hook on behalf of the user`（`op="codex_stop_hook_trust"`、`host`、`identity`、`codex_home`）。
@@ -362,7 +363,9 @@ A 組與 `git/push` 標「待裁示」的原因：這幾支唯一的呼叫端是
 | DELETE | `/api/bots/{id}/base-snapshot` | 清除基準（沒有也回 `{locked:false}`）。仍勾 `from_base` 的排程之後到點會重新在背景製作基準並延後（`base_building`），不會失敗。agy 的基準複本在背景刪除。權限同 GET（其他 Bot 與 AGM role 均 → 403 `user_only`） |
 | POST | `/api/bots/{id}/base-snapshot/build` | 失敗後重新在背景製作基準（已有基準就不動）。立即回 202，回傳同 GET（`build` 為 `building`），結果看 `base_snapshot_progress` 與 GET 的 `build`。權限同 GET（其他 Bot 與 AGM role 均 → 403 `user_only`）。非 codex／agy → 400 `base_snapshot_unsupported_kind` |
 | PUT | `/api/bots/{id}/role` | body `{role, track?}`。User 可設任何角色（含 `scheduler`＝排程專屬，「轉成專屬」用，之後不再當執行者）與 `track`；expert 專案的 manager 只能把同專案頂層 bot 或自己的 child 設為 executor／advisor／specialist／null；其他 Bot → 403 `manager_role_scope`。設 `specialist` 一律要帶 `track`（缺 → 400 `track_required`）；manager 只能在設 `specialist` 時一併帶 `track`，其他情況帶 `track` → 403 `user_only` |
-| POST | `/api/bots/{id}/restore` | User-only；一般 Bot → 403 `user_only`；已登記 AGM 角色略過共用 fence，仍受既有路由／資源權限限制 |
+| POST | `/api/bots/{id}/restore` | User-only；一般 Bot → 403 `user_only`；已登記 AGM 角色略過共用 fence，仍受既有路由／資源權限限制；fleet operator 見上（2026-11-30） |
+| GET | `/api/projects/{id}/deleted-bots` | User-only；Bot 與 AGM role 均 → 403 `user_only`；網頁「已刪除的 bot」列表（使用者 2026-11-30） |
+| HEAD | `/api/projects/{id}/deleted-bots` | User-only；Bot 與 AGM role 均 → 403 `user_only` |
 | POST | `/api/bots/{id}/rewind` | User-only；一般 Bot → 403 `user_only`；已登記 AGM 角色略過共用 fence，仍受既有路由／資源權限限制 |
 | POST | `/api/bots/{id}/start` | User-only；一般 Bot → 403 `user_only`；已登記 AGM 角色略過共用 fence，仍受既有路由／資源權限限制 |
 | POST | `/api/bots/{id}/stop` | User-only；一般 Bot → 403 `user_only`；已登記 AGM 角色略過共用 fence，仍受既有路由／資源權限限制 |
@@ -2282,6 +2285,8 @@ WS：每顆兩次 `bots_restart_progress`（`restarting`，然後 `ok` / `failed
 
 ### 10.4a `POST /api/bots/{id}/restore`
 軟刪復原：`200 {"bot_id"}`，推 `bot_changed` / `project_changed`。child 直接清 `deleted_at`；user bot 把 config.toml 那一筆加回去再投影。
+加回去的那一筆就是刪除前的整份條目（使用者 2026-11-30）：刪除當下把 `BotCfg` 原樣存進 `bots.deleted_cfg_json`，還原時照它重建（只拿掉建立冪等鍵與 `fork_from`），成功後清掉；沒有存檔的舊資料退回 DB 欄位（`role`、`track`、`runtime_override_json`、`manager_use`、model／effort／persona／identity／env…）。
+`GET /api/projects/{id}/deleted-bots` → `{"bots":[{"id","name","kind","model","deleted_at"}]}`：該專案已刪除的頂層 user bot（不列 child），新刪的在前；User-only。
 所屬專案已移交時回 409 `handed_off`，不改分享、intent、config 或 DB。
 刪除時搬進 `bots-trash/` 的 bot 目錄搬回來（本機直接搬；遠端 ssh 搬，最多等 10 秒）：`bots/<id>/` 已經是真的目錄或檔案（重新啟動過、重建了）就不動，免得蓋掉新的；原地若是 symlink，只拆掉連結本身（不刪它指到的東西）再把回收區搬回來；
 受限分享用 bot 的工作區若仍在回收區則還原回原路徑；已過期或被淘汰則重建乾淨工作區與 `inbox/`；

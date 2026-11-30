@@ -27,3 +27,8 @@
   }
 }
 .project-savebar { position: sticky; bottom: calc(-1 * var(--project-settings-pad, 0px)); z-index: 1; margin-top: 12px; padding: 10px 0 calc(10px + env(safe-area-inset-bottom, 0px)); background: var(--bg-panel, var(--bg)); border-top: 1px solid var(--border); }
+.project-deleted-bots-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.project-deleted-bot { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 6px 0; border-top: 1px solid var(--border); }
+.project-deleted-bot:first-child { border-top: 0; }
+.project-deleted-bot .spacer { flex: 1; }
+.project-deleted-bots { margin-top: 20px; }

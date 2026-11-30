@@ -482,4 +482,9 @@ export default {
   '🔓 信任分享（未分享）': '🔓 Trusted share (not shared)',
   '🔗 分享用（受限）（分享中）': '🔗 Restricted share (sharing)',
   '🔗 分享用（受限）（未分享）': '🔗 Restricted share (not shared)',
+  '已刪除的 bot': 'Deleted bots',
+  '沒有已刪除的 bot。': 'No deleted bots.',
+  '刪除於 {time}': 'Deleted {time}',
+  '還原 bot': 'Restore',
+  '已還原 {name}（未啟動）': 'Restored {name} (not started)',
 } satisfies Dict

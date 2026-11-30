@@ -3320,3 +3320,6 @@ async fn project_relocate_route_admits_a_fleet_operator_for_path_only() {
     let r = as_bot(&f.e, &f.operator, "PATCH", &route, r#"{"label":"x"}"#).await;
     assert!(forbidden(&r) && r.contains("user_only"), "path only: {r}");
 }
+
+#[path = "per_principal_auth_tests/fleet_restore_tests.rs"]
+mod fleet_restore_tests;

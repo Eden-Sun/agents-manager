@@ -1693,7 +1693,7 @@ async fn restoring_keeps_env_args_and_session_and_refuses_unreadable_json() {
     crate::testing::seed_project_config(&e).await;
     let id = add(&e, json!({"name": "keep2", "kind": "claude"})).await.unwrap();
     delete_bot(State(e.app.clone()), Path(id.clone())).await.unwrap();
-    sqlx::query(r#"UPDATE bots SET herdr_session='sess', env_json='{"A":"1"}', args_json='["--x"]' WHERE id=?"#).bind(&id).execute(&e.app.db).await.unwrap();
+    sqlx::query(r#"UPDATE bots SET deleted_cfg_json=NULL, herdr_session='sess', env_json='{"A":"1"}', args_json='["--x"]' WHERE id=?"#).bind(&id).execute(&e.app.db).await.unwrap();
     restore_bot(State(e.app.clone()), Path(id.clone())).await.unwrap();
     let cfg = e.app.cfg.get().await;
     let b = cfg.projects[0].bots.iter().find(|b| b.id.as_deref() == Some(id.as_str())).unwrap();
@@ -1703,7 +1703,7 @@ async fn restoring_keeps_env_args_and_session_and_refuses_unreadable_json() {
     assert_eq!(db::bot(&e.app.db, &id).await.unwrap().unwrap().herdr_session.as_deref(), Some("sess"));
 
     delete_bot(State(e.app.clone()), Path(id.clone())).await.unwrap();
-    sqlx::query("UPDATE bots SET env_json='not json' WHERE id=?").bind(&id).execute(&e.app.db).await.unwrap();
+    sqlx::query("UPDATE bots SET deleted_cfg_json=NULL, env_json='not json' WHERE id=?").bind(&id).execute(&e.app.db).await.unwrap();
     assert!(restore_bot(State(e.app.clone()), Path(id.clone())).await.is_err(), "讀不懂的 env 不能還原成空的");
     assert!(db::bot(&e.app.db, &id).await.unwrap().unwrap().deleted_at.is_some());
     assert!(e.app.cfg.get().await.projects[0].bots.iter().all(|b| b.id.as_deref() != Some(id.as_str())));

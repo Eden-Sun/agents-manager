@@ -4,6 +4,7 @@ import { useT } from '../lib/i18n'
 import { projectHostName, useStore } from '../store/store'
 import { ConfirmDialog } from './ConfirmDialog'
 import { HostBadge } from './HostsPanel'
+import { ProjectDeletedBots } from './ProjectDeletedBots'
 import { ProjectExpertSettings } from './ProjectExpertSettings'
 import { ProjectLineageSection } from './ProjectLineageSection'
 import { ProjectNameField } from './ProjectNameField'
@@ -37,6 +38,7 @@ export function ProjectSettingsPanel({ projectId, onOpenSidebar }: { projectId: 
       <p>{t('路徑')}：<code>{project.path}</code></p>
       <ProjectExpertSettings projectId={projectId} />
       <ProjectLineageSection projectId={projectId} />
+      <ProjectDeletedBots projectId={projectId} />
       <button type="button" className="btn" onClick={() => setDeleting(true)}>{t('刪除專案…')}</button>
     </div>
     <ConfirmDialog open={deleting} title={t('刪除 Project')} confirmLabel={t('刪除 Project')} danger confirmDisabled={blockers.active > 0}

@@ -825,6 +825,14 @@ export async function searchMessages(q: string): Promise<Record<string, MessageH
   return out
 }
 
+export interface DeletedBot { id: string; name: string; kind: string; model: string | null; deleted_at: string }
+
+export async function fetchDeletedBots(projectId: string): Promise<DeletedBot[]> {
+  const r = await transport.request('GET', `/projects/${encodeURIComponent(projectId)}/deleted-bots`)
+  const rows = isRec(r) && Array.isArray(r.bots) ? r.bots : []
+  return rows.filter(isRec).map((b) => ({ id: str(b.id), name: str(b.name), kind: str(b.kind), model: optStr(b.model), deleted_at: str(b.deleted_at) })).filter((b) => b.id)
+}
+
 export async function restoreBot(botId: string): Promise<void> {
   await transport.request('POST', `/bots/${encodeURIComponent(botId)}/restore`)
 }
