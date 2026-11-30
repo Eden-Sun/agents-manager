@@ -104,9 +104,12 @@ impl PreviewEnv for RemoteEnv {
     fn close_pane<'a>(&'a self, _pane_id: &'a str) -> BoxFuture<'a, bool> {
         Box::pin(async { false })
     }
-    /// SSH 問不到也回 `false`：接上的遠端預覽會因此轉 `off`（SSH 斷線＝斷開，SPEC §6.12）。
     fn port_listening(&self, port: u16) -> BoxFuture<'_, bool> {
-        Box::pin(async move { self.shell.run(&port_script(port)).await.is_some_and(|o| !o.trim().is_empty()) })
+        Box::pin(async move { self.port_state(port).await.unwrap_or(false) })
+    }
+    /// SSH 問不到＝`None`（沒變），問到了才有「在聽／沒人聽」。
+    fn port_state(&self, port: u16) -> BoxFuture<'_, Option<bool>> {
+        Box::pin(async move { self.shell.run(&port_script(port)).await.map(|o| !o.trim().is_empty()) })
     }
     fn scan_servers<'a>(&'a self, roots: &'a [String]) -> BoxFuture<'a, Option<Vec<ViteProc>>> {
         Box::pin(async move { parse_scan(&self.shell.run(&scan_script()).await?, roots) })

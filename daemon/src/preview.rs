@@ -90,6 +90,10 @@ pub trait PreviewEnv: Send + Sync {
     }
     /// 本機這個 port 現在有沒有人在 listen。
     fn port_listening(&self, port: u16) -> BoxFuture<'_, bool>;
+    /// 同 [`PreviewEnv::port_listening`]，但分得出「問不到」（`None`）：遠端 SSH 失敗不可當成沒人在聽。
+    fn port_state(&self, port: u16) -> BoxFuture<'_, Option<bool>> {
+        Box::pin(async move { Some(self.port_listening(port).await) })
+    }
     /// 本機上在 listen 的 dev server：命令列對得上已知的 dev server，或行程 cwd 落在 `roots`（AG Man 認得的專案路徑）底下；
     /// `None`＝掃不到（不是「沒有」）。
     fn scan_servers<'a>(&'a self, roots: &'a [String]) -> BoxFuture<'a, Option<Vec<ViteProc>>>;
@@ -264,14 +268,54 @@ fn fallback_env(app: &Arc<App>) -> Arc<dyn PreviewEnv> {
 
 /// 遠端主機預覽的開關：P1b 的代理 listener 綁好之後呼叫 [`enable_remote_attach`]。沒開之前遠端 bot 照舊 409 `remote_host`、
 /// GET 也不經 SSH 掃描（沒有代理，接上了瀏覽器也看不到）。
+#[cfg(not(test))]
 static REMOTE_ATTACH: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
+#[cfg(test)]
+thread_local! {
+    static REMOTE_ATTACH: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// 測試裡每個 `#[tokio::test]` 各有一條執行緒，開關只對那個測試有效。
 pub fn enable_remote_attach() {
+    #[cfg(not(test))]
     REMOTE_ATTACH.store(true, std::sync::atomic::Ordering::SeqCst);
+    #[cfg(test)]
+    REMOTE_ATTACH.with(|c| c.set(true));
 }
 
 pub fn remote_attach_enabled() -> bool {
-    REMOTE_ATTACH.load(std::sync::atomic::Ordering::SeqCst)
+    #[cfg(not(test))]
+    return REMOTE_ATTACH.load(std::sync::atomic::Ordering::SeqCst);
+    #[cfg(test)]
+    REMOTE_ATTACH.with(|c| c.get())
+}
+
+/// 遠端接上的預覽連續問不到（SSH 失敗、逾時）多久才轉 `off`；在那之前當「沒變」（SPEC §6.12）。
+pub const REMOTE_UNREACHABLE_GRACE: Duration = Duration::from_secs(120);
+
+/// 每顆 bot 從哪一刻開始連續問不到；問到一次（不論有沒有人在聽）就清掉。只在記憶體：daemon 重啟重新計時。
+fn unreachable_since() -> &'static std::sync::Mutex<HashMap<String, std::time::Instant>> {
+    static U: OnceLock<std::sync::Mutex<HashMap<String, std::time::Instant>>> = OnceLock::new();
+    U.get_or_init(Default::default)
+}
+
+/// 記一次問不到；回這一輪是不是已經超過 [`REMOTE_UNREACHABLE_GRACE`]。
+fn note_unreachable(bot_id: &str) -> bool {
+    let mut m = unreachable_since().lock().unwrap();
+    m.entry(bot_id.to_string()).or_insert_with(std::time::Instant::now).elapsed() >= REMOTE_UNREACHABLE_GRACE
+}
+
+fn clear_unreachable(bot_id: &str) {
+    unreachable_since().lock().unwrap().remove(bot_id);
+}
+
+/// 測試用：把「開始問不到」往前推，不必真的等兩分鐘。
+#[cfg(test)]
+fn backdate_unreachable(bot_id: &str, by: Duration) {
+    if let Some(t) = unreachable_since().lock().unwrap().get_mut(bot_id) {
+        *t -= by;
+    }
 }
 
 fn is_remote(host: &str) -> bool {
@@ -627,7 +671,11 @@ impl Row {
     /// `GET/POST/DELETE` 的回應形狀。
     pub fn body(&self) -> Value {
         if self.status() == Status::Off {
-            return off_body();
+            let mut b = off_body();
+            if let (Some(e), Some(o)) = (&self.error, b.as_object_mut()) {
+                o.insert("error".into(), json!(e));
+            }
+            return b;
         }
         json!({
             "status": self.status,
@@ -1018,6 +1066,7 @@ pub async fn start(app: &Arc<App>, bot_id: &str, req: StartReq) -> LcResult<Valu
 /// 斷開一列：`spawned` 關 pane，`attached` 什麼都不動（那顆 vite 是別人的），然後標 `off`。要在 [`gate`] 裡呼叫。
 async fn disconnect_locked(app: &Arc<App>, r: Row) -> Option<Row> {
     crate::preview_bind::forget(&r.bot_id);
+    clear_unreachable(&r.bot_id);
     if !close_row_pane(app, &r).await {
         tracing::warn!(bot = %r.bot_id, "preview: cannot tell which herdr session owns the pane; leaving the preview as is");
         return Some(r);
@@ -1206,7 +1255,15 @@ async fn refresh_locked(app: &Arc<App>, bot_id: &str) -> Option<Row> {
             (alive, port.is_some())
         }
         (None, Some(port)) if attached => {
-            let mut up = env.port_listening(port as u16).await;
+            let Some(mut up) = env.port_state(port as u16).await else {
+                if !note_unreachable(bot_id) {
+                    return Some(r);
+                }
+                tracing::warn!(bot = bot_id, host = %r.host, "preview: the attached dev server has been unreachable for too long; disconnecting");
+                let why = format!("連不上 {} 超過 {} 秒（SSH 問不到），已斷開預覽；遠端 dev server 沒有被動到", r.host, REMOTE_UNREACHABLE_GRACE.as_secs());
+                return mark_unreachable_off(app, r, Some(why)).await;
+            };
+            clear_unreachable(bot_id);
             if up && r.status() == Status::Running {
                 match attached_identity(app, env.as_ref(), &r, port as u16).await {
                     Identity::Lost => up = false,
@@ -1286,6 +1343,23 @@ async fn refresh_locked(app: &Arc<App>, bot_id: &str) -> Option<Row> {
         }
         Err(e) => {
             tracing::warn!(bot = bot_id, error = %e, "preview: cannot record the new preview status");
+            Some(r)
+        }
+    }
+}
+
+/// 連續問不到超過寬限：只斷開（attached 沒有 pane、不碰遠端行程），標 `off` 並寫原因。
+async fn mark_unreachable_off(app: &Arc<App>, r: Row, error: Option<String>) -> Option<Row> {
+    crate::preview_bind::forget(&r.bot_id);
+    clear_unreachable(&r.bot_id);
+    let off = Row { pane_id: None, status: Status::Off.as_str().into(), error, updated_at: db::now(), ..r.clone() };
+    match put(&app.db, &off).await {
+        Ok(()) => {
+            emit_changed(app, &off).await;
+            Some(off)
+        }
+        Err(e) => {
+            tracing::warn!(bot = %off.bot_id, error = %e, "preview: cannot mark the unreachable preview off");
             Some(r)
         }
     }

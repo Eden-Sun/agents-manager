@@ -3487,8 +3487,10 @@ max_input_chars={n}
   經既有 SSH 連線（`HostConn`，每次查詢 10 秒上限）跑 `ps -axo pid=,command=`、`lsof -nP -iTCP -sTCP:LISTEN -Fpn`、`lsof -a -d cwd -Fpn`
   （macOS 沒有 `/proc`）與 `git rev-parse --git-common-dir`（在遠端 `pwd -P` 解成絕對路徑），實作在 `daemon/src/preview/remote.rs`；
   專案路徑取該主機上的專案。遠端沒有候選目錄偵測：cwd 落在 bot 工作目錄底下（含正好等於）的都算 `same_dir`，`auto` 自動接；
-  `mode=spawn` 與 `auto` 找不到可接的都是 409 `remote_spawn_unsupported`（起新的等第二期）。斷開只關代理，絕不 kill 遠端行程；
-  SSH 問不到 port 視同不在 listen、port 換主（pid 與 cwd 都不同）都轉 `off`。
+  `mode=spawn` 與 `auto` 找不到可接的都是 409 `remote_spawn_unsupported`（起新的等第二期）。斷開只關代理，絕不 kill 遠端行程。
+  跟本機「掃描失敗當沒變」一致：SSH 問不到（連線失敗、逾時、非 0）＝沒變，保持現狀（`PreviewEnv::port_state` 回 `None`）；只有 SSH 成功且明確查到
+  port 沒人 listen 或換主（pid 與 cwd 都不同）才轉 `off`。連續問不到超過 120 秒才轉 `off`，`error` 寫原因（`off` 的回應此時帶 `error`）；
+  問到一次就重新計時，計時只在記憶體（daemon 重啟重算）。使用者 2026-11-30 修正。
   bot 沒在跑（沒有 running 的 run／pane）409 `bot_not_running`：要起新的才需要，pane 要切在它旁邊；接上既有的不需要。
 - **候選目錄**（`candidates`）：目錄取 `bots.cwd`，沒有就用專案路徑；在它底下**有界地往下找**——最多 3 層（`<dir>` 是第 0 層）、
   最多走過 2000 個目錄、最多留 20 個。一個目錄算候選，若有 `vite.config.{ts,mts,js,mjs}`，**或** `package.json` 的 `scripts.dev`

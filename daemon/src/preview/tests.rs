@@ -24,6 +24,8 @@ struct FakeEnv {
     close_fails: std::sync::atomic::AtomicBool,
     /// 模擬本機掃描失敗（問不到，不是「沒有」）。
     scan_fails: std::sync::atomic::AtomicBool,
+    /// 模擬遠端 SSH 問不到 port（`port_state` 回 `None`）。
+    port_unknown: std::sync::atomic::AtomicBool,
     /// 模擬讀不到 dev script 行程樹的 listen 位址。
     pane_listeners_fails: std::sync::atomic::AtomicBool,
 }
@@ -97,6 +99,14 @@ impl PreviewEnv for FakeEnv {
     }
     fn resolvable(&self) -> bool {
         !self.unresolvable.load(std::sync::atomic::Ordering::SeqCst)
+    }
+    fn port_state(&self, port: u16) -> BoxFuture<'_, Option<bool>> {
+        Box::pin(async move {
+            if self.port_unknown.load(std::sync::atomic::Ordering::SeqCst) {
+                return None;
+            }
+            Some(self.listening.lock().unwrap().contains(&port))
+        })
     }
     fn port_listening(&self, port: u16) -> BoxFuture<'_, bool> {
         Box::pin(async move { self.listening.lock().unwrap().contains(&port) })

@@ -1315,7 +1315,7 @@ bot 或 active Run 不存在 404。
   而不是顯示一片空白。舊 daemon 沒有這個欄位＝不知道，前端不下結論。
 - `host`／`remote`／`spawn_supported`（使用者 2026-11-30）：bot 所在主機、是不是遠端、能不能由 AG Man 起新的（遠端是 `false`，UI 只顯示「接上」）。
   遠端 bot 的 `candidates`／`candidate_info` 是空的、`others` 是經 SSH 掃那台主機的結果（`same_dir`＝cwd 在 bot 工作目錄底下），見 SPEC §6.12。
-  非 `off` 的列另帶 `host`。
+  非 `off` 的列另帶 `host`。遠端接上的預覽連續 120 秒 SSH 問不到才轉 `off`，此時 `off` 的回應帶 `error`（說明原因）；短暫問不到維持原狀態。
 - `GET`／`POST` 回全部欄位；`off` 時只有 `status`＋`lan`＋`host`／`remote`／`spawn_supported`＋`candidates`／`candidate_info`／`command`／`others`，`DELETE` 回 `{"status":"off","lan":…}`。
   `failed` 的 `error` 帶原因與 pane 最後 40 行。iframe 網址用 `http://${location.hostname}:${port}/`。
 - **綁到對外介面一律 `failed`**（issue #434、#452）：`allow_lan` 關著時，daemon 起的 dev server（`source=spawned`）會量它實際 listen 的位址——

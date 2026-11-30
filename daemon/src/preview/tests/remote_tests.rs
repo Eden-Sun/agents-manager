@@ -62,14 +62,21 @@ async fn the_remote_env_answers_through_the_shell_and_never_spawns_or_closes() {
     assert_eq!(env.scan_servers(&[BASE.to_string()]).await.unwrap().len(), 1);
     assert!(env.port_listening(5173).await);
     assert!(!env.port_listening(5174).await);
-    assert!(!env.port_listening(5175).await, "SSH 問不到＝不在聽（接上的預覽會斷開）");
+    assert_eq!(env.port_state(5174).await, Some(false), "SSH 問到了、沒人在聽");
+    assert_eq!(env.port_state(5175).await, None, "SSH 問不到＝不知道，不是沒人在聽");
     assert_eq!(env.repo_key(BASE).await.unwrap().common, "/Users/me/proj/.git");
     assert!(env.spawn("p", BASE, "bunx vite").await.is_err());
     assert!(!env.close_pane("p").await, "遠端沒有我們的 pane，什麼都不關");
 }
 
 async fn remote_bot(r: &Rig) -> String {
-    crate::preview::enable_remote_attach();
+    remote_bot_with(r, true).await
+}
+
+async fn remote_bot_with(r: &Rig, enabled: bool) -> String {
+    if enabled {
+        crate::preview::enable_remote_attach();
+    }
     let pid = db::ulid();
     sqlx::query("INSERT INTO projects (id, path, label, host, created_at) VALUES (?,?,?,'m4p',?)")
         .bind(&pid)
@@ -140,11 +147,55 @@ async fn a_remote_port_that_changes_owner_turns_off_and_stopping_kills_nothing()
 }
 
 #[tokio::test]
-async fn a_remote_preview_turns_off_when_ssh_loses_the_port() {
+async fn a_remote_preview_turns_off_when_ssh_confirms_nobody_listens() {
     let r = rig().await;
     let bot = remote_bot(&r).await;
     r.fake.vite(101, 5173, "/Users/me/proj/web");
     start(&r.e.app, &bot, StartReq::default()).await.unwrap();
     r.fake.unlisten(5173);
     assert_eq!(status(&get(&r.e.app, &bot).await.unwrap()), "off");
+}
+
+#[tokio::test]
+async fn an_unreachable_remote_host_keeps_the_preview_until_the_grace_runs_out() {
+    use std::sync::atomic::Ordering::SeqCst;
+    let r = rig().await;
+    let bot = remote_bot(&r).await;
+    r.fake.vite(101, 5173, "/Users/me/proj/web");
+    start(&r.e.app, &bot, StartReq::default()).await.unwrap();
+
+    r.fake.port_unknown.store(true, SeqCst);
+    r.fake.scan_fails.store(true, SeqCst);
+    assert_eq!(status(&get(&r.e.app, &bot).await.unwrap()), "running", "問不到＝沒變");
+    backdate_unreachable(&bot, REMOTE_UNREACHABLE_GRACE / 2);
+    assert_eq!(status(&get(&r.e.app, &bot).await.unwrap()), "running", "還在寬限內");
+
+    r.fake.port_unknown.store(false, SeqCst);
+    r.fake.scan_fails.store(false, SeqCst);
+    assert_eq!(status(&get(&r.e.app, &bot).await.unwrap()), "running", "問到一次就重新計時");
+    r.fake.port_unknown.store(true, SeqCst);
+    r.fake.scan_fails.store(true, SeqCst);
+    assert_eq!(status(&get(&r.e.app, &bot).await.unwrap()), "running");
+    backdate_unreachable(&bot, REMOTE_UNREACHABLE_GRACE / 2);
+    assert_eq!(status(&get(&r.e.app, &bot).await.unwrap()), "running", "前一段已經被問到的那次清掉");
+
+    backdate_unreachable(&bot, REMOTE_UNREACHABLE_GRACE);
+    let off = get(&r.e.app, &bot).await.unwrap();
+    assert_eq!(status(&off), "off");
+    assert!(off["error"].as_str().unwrap().contains("m4p"), "{off}");
+    assert!(r.fake.closed.lock().unwrap().is_empty() && r.fake.listening.lock().unwrap().contains(&5173), "只斷開，不碰遠端行程");
+    let again = start(&r.e.app, &bot, StartReq::default()).await;
+    assert!(again.is_err(), "還問不到時不會接上");
+}
+
+#[tokio::test]
+async fn a_remote_bot_is_refused_while_the_proxy_is_not_ready() {
+    let r = rig().await;
+    let bot = remote_bot_with(&r, false).await;
+    r.fake.vite(101, 5173, "/Users/me/proj/web");
+    assert!(!crate::preview::remote_attach_enabled());
+    assert_eq!(reason(start(&r.e.app, &bot, StartReq::default()).await.unwrap_err()), "remote_host");
+    let listed = get(&r.e.app, &bot).await.unwrap();
+    assert_eq!(listed["others"], json!([]), "沒就緒時 GET 不經 SSH 掃描");
+    assert!(row(&r.e.app.db, &bot).await.unwrap().is_none());
 }
