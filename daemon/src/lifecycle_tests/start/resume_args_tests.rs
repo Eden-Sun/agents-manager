@@ -2405,3 +2405,86 @@ async fn claude_start_enables_the_retry_watchdog_with_wait_caps() {
     assert_eq!(pane_env["CLAUDE_CODE_RETRY_WATCHDOG_MAX_WAIT_MS"], "600000", "{pane_env}");
     assert_eq!(pane_env["CLAUDE_CODE_RETRY_WATCHDOG_MAX_USAGE_LIMIT_WAIT_MS"], "60000", "{pane_env}");
 }
+
+/// #2248：grok 沒記到 session 時 `--resume=-1` 的條件（cwd 範圍、版本、唯一、該 cwd 有 session）。
+#[test]
+fn grok_resume_latest_needs_a_new_cli_a_unique_cwd_and_a_session_there() {
+    use crate::lifecycle::start::{grok_resume_latest_allowed, GrokLatestFacts};
+    let ok = GrokLatestFacts { version: Some("1.0.97".into()), had_conversation: true, other_grok_bots_in_cwd: 0, sessions_in_cwd: 1 };
+    assert!(grok_resume_latest_allowed(&ok));
+    assert!(grok_resume_latest_allowed(&GrokLatestFacts { version: Some("1.1.0".into()), ..ok.clone() }));
+    assert!(!grok_resume_latest_allowed(&GrokLatestFacts { version: Some("1.0.92".into()), ..ok.clone() }), "old grok");
+    assert!(!grok_resume_latest_allowed(&GrokLatestFacts { version: None, ..ok.clone() }), "unknown version");
+    assert!(!grok_resume_latest_allowed(&GrokLatestFacts { other_grok_bots_in_cwd: 1, ..ok.clone() }), "another grok bot in the cwd");
+    assert!(!grok_resume_latest_allowed(&GrokLatestFacts { sessions_in_cwd: 0, ..ok.clone() }), "grok exits 1 when the cwd has no session");
+    assert!(!grok_resume_latest_allowed(&GrokLatestFacts { had_conversation: false, ..ok }), "the bot never talked");
+}
+
+#[test]
+fn grok_probe_and_session_dir_key_parse() {
+    use crate::lifecycle::start::{grok_session_dir_key, parse_grok_probe};
+    assert_eq!(grok_session_dir_key("/home/u/p/agents-manager/").as_deref(), Some("%2Fhome%2Fu%2Fp%2Fagents-manager"));
+    assert_eq!(grok_session_dir_key("/tmp/agm-grok-smoke.2o7Ush").as_deref(), Some("%2Ftmp%2Fagm-grok-smoke.2o7Ush"));
+    assert_eq!(grok_session_dir_key("~/p"), None);
+    assert_eq!(grok_session_dir_key("/home/u/my dir"), None);
+    assert_eq!(parse_grok_probe("grok 1.0.97 (945b2101f8a1) [stable]\n---AM-GROK-SESSIONS---\nS\nS\n"), (Some("1.0.97".into()), 2));
+    assert_eq!(parse_grok_probe("sh: grok: not found\n---AM-GROK-SESSIONS---\n"), (None, 0));
+}
+
+async fn grok_bot(e: &Env, name: &str) -> db::Bot {
+    let bot = claude_bot(&e.app, &e.project_id, name).await;
+    sqlx::query("UPDATE bots SET kind='grok' WHERE id=?").bind(&bot.id).execute(e.app.db()).await.unwrap();
+    db::bot(e.app.db(), &bot.id).await.unwrap().unwrap()
+}
+
+async fn said_something(e: &Env, bot_id: &str) {
+    let conv = db::conversation_id(e.app.db(), bot_id).await.unwrap();
+    sqlx::query("INSERT INTO messages (id, conversation_id, turn_id, role, content, source, created_at) VALUES (?,?,NULL,'user','hi','web',?)")
+        .bind(db::ulid()).bind(&conv).bind(db::now()).execute(e.app.db()).await.unwrap();
+}
+
+/// 有記到 session 照舊 `--resume <id>`；沒記到、同 cwd 還有別顆 grok bot（或自己沒講過話）就不用 `-1`。
+#[tokio::test]
+async fn grok_without_a_session_never_uses_the_latest_fallback_when_unsafe() {
+    let e = env().await;
+    let bot = grok_bot(&e, "gk-a").await;
+    said_something(&e, &bot.id).await;
+    let other = grok_bot(&e, "gk-b").await;
+    let plan = native_resume_plan(&e.app, &bot, crate::config::LOCAL_HOST, false, None).await.unwrap();
+    assert_eq!(plan.unwrap_err().reason, "no_session_id", "two grok bots share the cwd");
+    sqlx::query("UPDATE bots SET deleted_at=? WHERE id=?").bind(db::now()).bind(&other.id).execute(e.app.db()).await.unwrap();
+    let plan = native_resume_plan(&e.app, &bot, crate::config::LOCAL_HOST, false, None).await.unwrap();
+    assert_eq!(plan.unwrap_err().reason, "no_session_id", "a deleted bot's sessions still sit in the cwd");
+    let quiet = grok_bot(&e, "gk-quiet").await;
+    sqlx::query("UPDATE bots SET cwd='/tmp/gk-quiet-own' WHERE id=?").bind(&quiet.id).execute(e.app.db()).await.unwrap();
+    let quiet = db::bot(e.app.db(), &quiet.id).await.unwrap().unwrap();
+    let plan = native_resume_plan(&e.app, &quiet, crate::config::LOCAL_HOST, false, None).await.unwrap();
+    assert_eq!(plan.unwrap_err().reason, "no_session_id", "never talked");
+    sqlx::query("INSERT INTO runs (id, bot_id, state, agent_status, workspace_id, pane_id, started_at, ended_at, native_session_id)
+                 VALUES (?,?,'exited','idle','ws-1','p-old',?,?, 'g-sess-1')")
+        .bind(db::ulid()).bind(&bot.id).bind(db::now()).bind(db::now()).execute(e.app.db()).await.unwrap();
+    let (sid, argv) = native_resume_plan(&e.app, &bot, crate::config::LOCAL_HOST, false, None).await.unwrap().unwrap();
+    assert_eq!((sid.as_str(), argv), ("g-sess-1", vec!["--resume".to_string(), "g-sess-1".to_string()]));
+}
+
+/// `-1` 接回後：hook 回報的 session 屬於別顆 bot＝`mismatch`；不屬於別人＝`verified`，並寫回 `native_session_id`。
+#[tokio::test]
+async fn a_latest_resume_is_a_mismatch_only_when_the_session_belongs_to_another_bot() {
+    let e = env().await;
+    let bot = grok_bot(&e, "gk-own").await;
+    let other = grok_bot(&e, "gk-other").await;
+    sqlx::query("INSERT INTO runs (id, bot_id, state, agent_status, workspace_id, pane_id, started_at, ended_at, native_session_id)
+                 VALUES (?,?,'exited','idle','ws-1','p-x',?,?, 'g-theirs')")
+        .bind(db::ulid()).bind(&other.id).bind(db::now()).bind(db::now()).execute(e.app.db()).await.unwrap();
+    for (reported, outcome) in [("g-mine", "verified"), ("g-theirs", "mismatch")] {
+        let run_id = db::ulid();
+        sqlx::query("INSERT INTO runs (id, bot_id, state, agent_status, workspace_id, pane_id, started_at, ended_at, resume_session_id)
+                     VALUES (?,?,'exited','idle','ws-1','p-own',?,?, '-1')")
+            .bind(&run_id).bind(&bot.id).bind(db::now()).bind(db::now()).execute(e.app.db()).await.unwrap();
+        let run = db::run(e.app.db(), &run_id).await.unwrap().unwrap();
+        crate::hookrecv::consume_resume_session(&e.app, &bot, &run, Some(reported)).await.unwrap();
+        let run = db::run(e.app.db(), &run_id).await.unwrap().unwrap();
+        assert_eq!(run.resume_outcome.as_deref(), Some(outcome), "{reported}");
+        assert_eq!(run.native_session_id.as_deref(), Some(reported));
+    }
+}

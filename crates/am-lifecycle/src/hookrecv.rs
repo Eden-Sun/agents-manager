@@ -1119,7 +1119,17 @@ pub async fn consume_resume_session(
 ) -> Result<()> {
     let Some(expected) = run.resume_session_id.as_deref() else { return Ok(()) };
     let Some(reported) = reported_session_id else { return Ok(()) };
-    let mismatch = reported != expected;
+    let latest = bot.kind == "grok" && expected == lifecycle::start::GROK_RESUME_LATEST;
+    let mismatch = if latest {
+        sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM runs WHERE native_session_id = ? AND bot_id <> ?")
+            .bind(reported)
+            .bind(&bot.id)
+            .fetch_one(app.db())
+            .await?
+            > 0
+    } else {
+        reported != expected
+    };
     let consumed = sqlx::query(
         "UPDATE runs SET resume_session_id = NULL, resume_outcome = ?, native_session_id = COALESCE(native_session_id, ?)
           WHERE id = ? AND resume_session_id IS NOT NULL",
@@ -1134,7 +1144,7 @@ pub async fn consume_resume_session(
     }
     if mismatch {
         lifecycle::resume_context::invalidate(app.db(), &run.id, reported).await?;
-        app.context_lost(bot, "resume_mismatch", Some(expected))
+        app.context_lost(bot, "resume_mismatch", (!latest).then_some(expected))
             .await
             .map_err(|e| anyhow::anyhow!("{e:?}"))?;
     }

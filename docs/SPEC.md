@@ -2058,6 +2058,12 @@ herdr server 重啟會讓**所有** pane 同時消失。照 §6.5 的規則，�
 4. **接回對話**：`POST /api/bots/{id}/start?resume=native`（或 `restart?resume=native`）用 DB 記的 native session 啟動；
    接不回就回 `409 cannot_resume`、**不開新對話**。argv：claude `--resume <sid>`、grok `--resume <sid>`、codex `resume <sid>`（子命令排最前）。
    `GET /api/capabilities` 宣告 `resume_native_start`。
+   **grok 沒記到 session 的後備**（#2248）：grok 1.0.97 起 `--resume=-1` 接回「最近一段」，2026-12-01 實測範圍是 **cwd**（`<GROK_HOME>/sessions/<cwd 編碼>/`），
+   不是整台：同一個 cwd 有多段時接回最新的那段、不管是誰開的；該 cwd 一段都沒有時 grok exit 1、不會開新對話。所以只在全部成立時用：
+   沒有指名也沒記到 session、那台 `grok --version` ≥ 1.0.97、這顆 bot 有過 user／assistant 訊息、同主機同 cwd 沒有別的 grok bot（含已刪除的）、
+   而且那個 cwd 底下 grok 有 session（cwd 只含英數與 `/ . -` 時才算得出目錄名，其他字元一律不用）。任一不成立照舊（開新對話＋「接不回」警告，或 409）。
+   用了就記 `runs.resume_session_id = '-1'`；hook 回報的 session 屬於別顆 bot＝`resume_mismatch`，否則 `verified` 並寫回 `native_session_id`。
+   AG Man 以外手動在同一 cwd 開的 grok session 看不到，仍可能被接回，mismatch 也抓不到，只能靠 cwd 不共用避免。
    **不帶參數的 start／restart 預設也接回**（2026-10-02 使用者：console-rpa 換身分後重啟沒帶參數，起了新 session、整個失憶）：有記錄的 session 就 `--resume`，
    接不回（沒有 session、transcript 不在）才退回開新對話、不回 409；要開新對話明確帶 `?resume=fresh`（`bin/agm bot restart --resume fresh`）。
    全新 bot 第一次啟動（沒有任何先前的 run、對話裡也沒有 user／assistant 訊息）沒有「原本的對話」可接，只是靜靜開新對話、不寫「接不回」警告（issue #1001）；有過 run 或已有訊息的，沒記到 session 仍照樣警告。

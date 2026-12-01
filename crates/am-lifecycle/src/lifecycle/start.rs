@@ -391,6 +391,108 @@ pub fn can_resume_native(kind: &str, session_id: &str) -> bool {
     resume_args_by_kind(kind, session_id).is_ok()
 }
 
+/// grok 沒記到 session id 時的後備：`--resume=-1` 接回「這個 cwd 最近一段」（#2248）。
+///
+/// grok 1.0.97 實測：範圍是 **cwd**（`<GROK_HOME>/sessions/<cwd 編碼>/`），不是整台——A、B 兩個目錄各開一段、B 較新，
+/// 在 A 接回的是 A 那段；同一個 cwd 有兩段時接回較新的那段，不管是誰開的；該 cwd 一段都沒有時 exit 1（不會開新對話）。
+/// 所以只在 [`grok_resume_latest_allowed`] 全部成立時用。`runs.resume_session_id` 記這個哨兵值，
+/// hook 回報的 session 若屬於別顆 bot 就記成 `resume_mismatch`（`hookrecv::consume_resume_session`）。
+pub const GROK_RESUME_LATEST: &str = "-1";
+const GROK_RESUME_LATEST_SINCE: [u64; 3] = [1, 0, 97];
+const GROK_PROBE_MARK: &str = "---AM-GROK-SESSIONS---";
+
+/// [`grok_resume_latest_allowed`] 要的事實，由 [`grok_latest_facts`] 從 DB 與主機收集。
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct GrokLatestFacts {
+    /// 那台主機 `grok --version` 讀到的版本。
+    pub version: Option<String>,
+    /// 這顆 bot 自己有過對話（有 user／assistant 訊息）。
+    pub had_conversation: bool,
+    /// 同主機、同 cwd 的其他 grok bot 數（含已刪除的：它們的 session 還留在同一個目錄）。
+    pub other_grok_bots_in_cwd: i64,
+    /// 那個 cwd 底下 grok 留著的 session 數。
+    pub sessions_in_cwd: i64,
+}
+
+pub fn grok_resume_latest_allowed(f: &GrokLatestFacts) -> bool {
+    f.had_conversation
+        && f.other_grok_bots_in_cwd == 0
+        && f.sessions_in_cwd > 0
+        && f.version.as_deref().and_then(am_base::changelog::parse_version).is_some_and(|v| v >= GROK_RESUME_LATEST_SINCE.to_vec())
+}
+
+/// grok 的 session 目錄名：cwd 的 `/` 換成 `%2F`。只收實測過的字元，其他字元的編碼沒驗證過，回 `None`＝不用後備。
+pub fn grok_session_dir_key(cwd: &str) -> Option<String> {
+    let cwd = if cwd.len() > 1 { cwd.trim_end_matches('/') } else { cwd };
+    (cwd.starts_with('/') && cwd.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'/' | b'.' | b'-')))
+        .then(|| cwd.replace('/', "%2F"))
+}
+
+pub fn parse_grok_probe(out: &str) -> (Option<String>, i64) {
+    let (head, tail) = out.split_once(GROK_PROBE_MARK).unwrap_or((out, ""));
+    let version = head.lines().find_map(am_base::changelog::cli_version_string);
+    (version, tail.lines().filter(|l| l.trim() == "S").count() as i64)
+}
+
+async fn grok_latest_facts(app: &(impl Db + HostsAccess), bot: &db::Bot, host: &str) -> anyhow::Result<GrokLatestFacts> {
+    let project = db::project(app.db(), &bot.project_id).await?.ok_or_else(|| anyhow::anyhow!("project not found"))?;
+    let cwd = bot_cwd(bot, &project);
+    let key = grok_session_dir_key(cwd).ok_or_else(|| anyhow::anyhow!("cwd `{cwd}` has characters whose grok encoding is unverified"))?;
+    let other_grok_bots_in_cwd: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM bots b JOIN projects p ON p.id = b.project_id
+          WHERE b.kind = 'grok' AND b.id <> ? AND p.host = ?
+            AND RTRIM(COALESCE(NULLIF(TRIM(b.cwd), ''), p.path), '/') = RTRIM(?, '/')",
+    )
+    .bind(&bot.id)
+    .bind(host)
+    .bind(cwd)
+    .fetch_one(app.db())
+    .await?;
+    let conv = db::conversation_id(app.db(), &bot.id).await?;
+    let said: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM messages WHERE conversation_id = ? AND role IN ('user','assistant')")
+        .bind(&conv)
+        .fetch_one(app.db())
+        .await?;
+    let mut facts = GrokLatestFacts { had_conversation: said > 0, other_grok_bots_in_cwd, ..Default::default() };
+    if !facts.had_conversation || other_grok_bots_in_cwd > 0 {
+        return Ok(facts);
+    }
+    let fence = app.hosts().fence(host).await.ok_or_else(|| anyhow::anyhow!("unknown host `{host}`"))?;
+    let home = crate::hosts::home_for_fence(&fence).await?;
+    let env: Value = serde_json::from_str(&bot.env_json).unwrap_or_else(|_| json!({}));
+    let grok_home = super::setup::grok_home(&env, &home);
+    if !grok_home.starts_with('/') {
+        anyhow::bail!("GROK_HOME `{grok_home}` is not absolute");
+    }
+    let script = format!(
+        "{}; \"$p\" --version; echo {GROK_PROBE_MARK}; for d in {}/*/; do [ -d \"$d\" ] && echo S; done; :",
+        crate::tools::login_abs_sh("grok"),
+        sh_quote(&format!("{grok_home}/sessions/{key}")),
+    );
+    let out = if host == LOCAL_HOST {
+        crate::hosts::sh_local_stdout(&script, Duration::from_secs(5), "grok --version").await?
+    } else {
+        let conn = app.hosts().get(host).await.ok_or_else(|| anyhow::anyhow!("unknown host `{host}`"))?;
+        conn.ssh_exec_path_timeout(&script, Duration::from_secs(5)).await?
+    };
+    (facts.version, facts.sessions_in_cwd) = parse_grok_probe(&out);
+    Ok(facts)
+}
+
+async fn grok_resume_latest(app: &(impl Db + HostsAccess), bot: &db::Bot, host: &str) -> bool {
+    match grok_latest_facts(app, bot, host).await {
+        Ok(facts) => {
+            let ok = grok_resume_latest_allowed(&facts);
+            tracing::info!(bot = %bot.name, ?facts, ok, "grok has no recorded session; checked the --resume=-1 fallback");
+            ok
+        }
+        Err(e) => {
+            tracing::warn!(bot = %bot.name, error = %e, "grok --resume=-1 fallback not checkable; not using it");
+            false
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NativeResumeFailure {
     pub reason: &'static str,
@@ -445,10 +547,12 @@ pub async fn native_resume_plan(
     } else {
         db::last_native_session(app.db(), &bot.id).await.map_err(up)?
     };
-    let Some((session_id, transcript)) = last else { return Ok(Err(NativeResumeFailure::without_session("no_session_id"))) };
-    if session_id.trim().is_empty() {
+    let Some((session_id, transcript)) = last.filter(|(sid, _)| !sid.trim().is_empty()) else {
+        if bot.kind == "grok" && override_session.is_none() && grok_resume_latest(app, bot, host).await {
+            return Ok(Ok((GROK_RESUME_LATEST.to_string(), vec![format!("--resume={GROK_RESUME_LATEST}")])));
+        }
         return Ok(Err(NativeResumeFailure::without_session("no_session_id")));
-    }
+    };
     if !include_active && bot.kind == "claude" {
         crate::rewind::anchor::ensure(app, &session_id).await;
     }
