@@ -75,6 +75,8 @@ for v in SHA OLD OLDHASH OWNER CHECKOUT; do
 done
 
 LOG="${SWAP_LOG:-$AGM_DIR/daemon-swap.log}"
+LAST_ATTEMPT="$AGM_DIR/daemon-swap.last.json"
+STAGE=""
 log() { echo "$(date '+%F %T') $*" | tee -a "$LOG"; }
 case "$SHA" in
     ''|*[!0123456789abcdef]*) log "ABORT: --sha 必須是完整 40 碼小寫 commit id（收到 '${SHA}'）"; exit 10 ;;
@@ -145,6 +147,39 @@ write_rejected_marker() {
     fi
     if ! mv -f "$tmp" "$marker"; then rm -f "$tmp"; return 1; fi
     return 0
+}
+write_last_attempt() {
+    local outcome="$1" reason="${2:-}" rule="${3:-}"
+    "$PYTHON" -c 'import json, os, sys, tempfile
+from datetime import datetime, timezone
+path, sha, old, started, stage, outcome, reason, rule = sys.argv[1:9]
+reason = reason.removeprefix("ERROR: ")
+rec = {"sha": sha, "live_sha": old, "started_at": started or None,
+       "finished_at": None if outcome == "rolling_back" else datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z"),
+       "outcome": outcome, "stage": stage or None, "reason": reason or None}
+if rule:
+    rec["supervisor_rule"] = rule
+if outcome != "rolling_back":
+    try:
+        prev = json.load(open(path))
+        if isinstance(prev, dict) and prev.get("sha") == sha and prev.get("outcome") == "rolling_back":
+            rec["stage"] = rec["stage"] or prev.get("stage")
+            rec["reason"] = prev.get("reason") or rec["reason"]
+            if reason and reason != prev.get("reason"):
+                rec["detail"] = reason
+    except Exception:
+        pass
+fd, tmp = tempfile.mkstemp(prefix=".daemon-swap.last.", dir=os.path.dirname(path))
+try:
+    with os.fdopen(fd, "w") as f:
+        json.dump(rec, f, ensure_ascii=False)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(tmp, path)
+except Exception:
+    os.unlink(tmp)
+    raise' "$LAST_ATTEMPT" "$SHA" "$OLD" "${SWAP_T0:-}" "${STAGE:-}" "$outcome" "$reason" "$rule" \
+        || log "WARN: 換版紀錄 ${LAST_ATTEMPT} 寫入失敗（outcome=${outcome}）"
 }
 service_capability() {
     [ -n "${SWAP_CAP_CMD:-}" ] && { "$SWAP_CAP_CMD"; return; }
@@ -691,6 +726,7 @@ wait_session_after_rollback() {
 
 rollback() {
     log "ROLLBACK requested: $*"
+    write_last_attempt rolling_back "$*"
     ROLLBACK_CHILDREN_KNOWN=yes
     ROLLBACK_NEW_CHILDREN=""
     if [ "$BUMPED" = yes ] && ! ROLLBACK_NEW_CHILDREN=$(rollback_new_children); then
@@ -701,6 +737,7 @@ rollback() {
         log "schema bumped $PRE_UV -> ${EXP_UV}：先往前修（舊 binary 開不了這個 DB）"
         if ! stop_daemon_for_rollback; then
             log "ERROR: cannot forward-fix while daemon is still alive; binary and DB left untouched"
+            write_last_attempt rollback_failed "ERROR: cannot forward-fix while daemon is still alive; binary and DB left untouched"
             exit 11
         fi
         if install_new_binary; then
@@ -708,6 +745,7 @@ rollback() {
             j=0; while [ $j -lt 30 ]; do api /api/session && break; sleep 1; j=$((j + 1)); done
             if api /api/session; then
                 log "forward-fix ok：新 binary 服務中 pid $(dpid)，DB 留在 $EXP_UV 沒有還原"
+                write_last_attempt forward_fixed
                 exit 6
             fi
         else
@@ -722,10 +760,12 @@ rollback() {
         fi
         if ! stop_daemon_for_rollback; then
             log "ERROR: cannot roll back while daemon is still alive; binary and DB left untouched"
+            write_last_attempt rollback_failed "ERROR: cannot roll back while daemon is still alive; binary and DB left untouched"
             exit 11
         fi
         if ! restore_old_binary; then
             log "ERROR: 舊 binary 還原失敗（${PREV}／${BAK} 都放不回或驗不過 ${OLDHASH}）；不起 daemon，DB 與備份原樣保留，要人工處理"
+            write_last_attempt rollback_failed "ERROR: 舊 binary 還原失敗（${PREV}／${BAK} 都放不回或驗不過 ${OLDHASH}）；不起 daemon，DB 與備份原樣保留，要人工處理"
             exit 11
         fi
         rm -f "$AM_DATA/service-tokens/daemon-swap.token" "$AM_DATA/service-tokens/herdr-upgrade.token"
@@ -734,9 +774,11 @@ rollback() {
         start; sleep 5
         if ! wait_session_after_rollback; then
             log "ERROR: 回滾後 daemon 沒有在服務（舊 binary 已換回，但 /api/session 30 秒內沒起來），不算已回滾，要人工處理"
+            write_last_attempt rollback_failed "ERROR: 回滾後 daemon 沒有在服務（舊 binary 已換回，但 /api/session 30 秒內沒起來），不算已回滾，要人工處理"
             exit 12
         fi
         log "rolled back pid $(dpid)"
+        write_last_attempt rolled_back
         exit 7
     fi
     if write_rejected_marker "$SHA"; then
@@ -746,10 +788,12 @@ rollback() {
     fi
     if ! stop_daemon_for_rollback; then
         log "ERROR: cannot roll back while daemon is still alive; binary and DB left untouched"
+        write_last_attempt rollback_failed "ERROR: cannot roll back while daemon is still alive; binary and DB left untouched"
         exit 11
     fi
     if ! restore_old_binary; then
         log "ERROR: 舊 binary 還原失敗（${PREV}／${BAK} 都放不回或驗不過 ${OLDHASH}）；不起 daemon，DB 與備份原樣保留，要人工處理"
+        write_last_attempt rollback_failed "ERROR: 舊 binary 還原失敗（${PREV}／${BAK} 都放不回或驗不過 ${OLDHASH}）；不起 daemon，DB 與備份原樣保留，要人工處理"
         exit 11
     fi
     rm -f "$AM_DATA/service-tokens/daemon-swap.token" "$AM_DATA/service-tokens/herdr-upgrade.token"
@@ -812,14 +856,17 @@ finally:
     fi
     if [ "$RESTORE_READY" != done ]; then
         log "不起任何 daemon：舊 binary 開不了已升 schema 的 DB，要先人工還原 DB 再啟動"
+        write_last_attempt rollback_failed "不起任何 daemon：舊 binary 開不了已升 schema 的 DB，要先人工還原 DB 再啟動"
         exit 11
     fi
     start; sleep 5
     if ! wait_session_after_rollback; then
         log "ERROR: 回滾後 daemon 沒有在服務（舊 binary 已換回，但 /api/session 30 秒內沒起來），不算已回滾，要人工處理"
+        write_last_attempt rollback_failed "ERROR: 回滾後 daemon 沒有在服務（舊 binary 已換回，但 /api/session 30 秒內沒起來），不算已回滾，要人工處理"
         exit 12
     fi
     log "rolled back pid $(dpid)"
+    write_last_attempt rolled_back
     exit 7
 }
 
@@ -938,13 +985,16 @@ sleep 2
 NEWPID=$(dpid)
 log "new pid $NEWPID binary=$(date -r target/release/agents-managerd '+%F %T' 2>/dev/null)"
 
+STAGE=session
 ok=""; j=0
 while [ $j -lt 30 ]; do api /api/session && { ok=1; break; }; sleep 1; j=$((j + 1)); done
 [ -n "$ok" ] || rollback "/api/session 30 秒內沒起來"
 log "session ok"
+STAGE=health
 agm health >/dev/null 2>&1 || rollback "health 失敗"
 log "health ok"
 
+STAGE=provenance
 SUP_JSON=$(agm supervisor 2>/dev/null) || rollback "新 daemon 的 agm supervisor 讀取失敗，無法複核 sha"
 DEPLOYED=$(printf '%s' "$SUP_JSON" | "$PYTHON" -c 'import json,sys
 try:
@@ -962,6 +1012,7 @@ esac
 [ "${DEPLOYED_DIRTY:-clean}" = clean ] || rollback "新 daemon 回報自己是髒樹建的（${DEPLOYED_SHA}）"
 [ -z "${DEPLOYED_SHA:-}" ] || log "deployed sha ok: daemon 回報 ${DEPLOYED_SHA}"
 
+STAGE=schema
 UV=$("$SQLITE" "$DB" "pragma user_version")
 log "user_version=$UV (expected $EXP_UV)"
 [ "$UV" = "$EXP_UV" ] || rollback "user_version 是 ${UV}，預期 $EXP_UV"
@@ -973,11 +1024,13 @@ log "restart lease held=$HELD_AFTER"
 RELEASE_FAILED=0
 [ "$HELD_AFTER" = True ] && { release_window "daemon 沒有自動放掉，手動交還" || RELEASE_FAILED=1; }
 
+STAGE=soak
 sleep "$SETTLE"
 SOAK_PID=$(dpid)
 [ "$SOAK_PID" = "$NEWPID" ] || rollback "浸泡 ${SETTLE} 秒後 daemon pid 不是 ${NEWPID}（現在 ${SOAK_PID:-沒有}）"
 agm health >/dev/null 2>&1 || rollback "浸泡 ${SETTLE} 秒後 health 失敗"
 log "soak ok: pid ${NEWPID}、health 通"
+STAGE=supervisor
 if ! SUP=$(read_supervisor_status); then rollback "agm supervisor 讀取失敗"; fi
 log "supervisor status: $SUP"
 read -r SUP_CONFIGURED SUP_DESIRED <<EOF_INTENT
@@ -1011,6 +1064,7 @@ else
     esac
 fi
 
+STAGE=bots
 if ! AFTER_ROWS=$(bot_rows) || [ -z "$AFTER_ROWS" ]; then
     rollback "新版後 agm state 讀取失敗或 bot 名單為空"
 fi
@@ -1125,6 +1179,8 @@ log "bots before=$(printf '%s\n' "$BEFORE_ROWS" | grep -c .) after=$(printf '%s\
 ERRS=$(tail -c "+$((OFF + 1))" "$DLOG" 2>/dev/null | grep -cE '\bERROR\b|drift')
 log "daemon.log since restart: ERROR/drift lines=$ERRS"
 
+STAGE=done
+write_last_attempt deployed "" "${SUP_RULE:-compared}"
 BUILT_WRITE_FAILED=0
 if write_built_marker "$SHORT"; then
     prune_old_db_backups

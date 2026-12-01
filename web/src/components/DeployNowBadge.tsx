@@ -2,7 +2,8 @@ import { useCallback, useEffect, useState } from 'react'
 import { usePollWhileVisible } from '../hooks/usePollWhileVisible'
 import { fetchDeployStatus, startDeployNow } from '../api/deploy'
 import { useStore } from '../store/store'
-import { deployNowNotice, deployVisible, runningText, type DeployStatus } from '../lib/deployNow'
+import { deployNowNotice, deployVisible, lastAttemptWarning, runningText, type DeployStatus } from '../lib/deployNow'
+import { fmtDateTime } from '../lib/userTime'
 import { useT } from '../lib/i18n'
 import { ConfirmDialog } from './ConfirmDialog'
 import './deployNow.css'
@@ -41,6 +42,10 @@ export function DeployNowBadge() {
           behind: status.behind,
           code: status.code_commits,
         })
+
+  const lastWarn = lastAttemptWarning(status, (ms) =>
+    fmtDateTime(ms, { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }),
+  )
 
   const confirm = () => {
     setOpen(false)
@@ -96,6 +101,11 @@ export function DeployNowBadge() {
                 code: <strong>{status.code_commits}</strong>,
               })}
             </p>
+            {lastWarn ? (
+              <p className="deploy-last" role="alert">
+                {lastWarn.text}
+              </p>
+            ) : null}
             <ul className="deploy-commits">
               {status.commits.map((c) => (
                 <li key={c.sha}>
@@ -112,6 +122,9 @@ export function DeployNowBadge() {
             <p className="deploy-note">
               {t('不等排程、不等 ubuntu-ci；在專用乾淨 checkout 建置（建置已在推 main 前測過），備份 binary 與 DB，驗證失敗自動回滾。')}
             </p>
+            {lastWarn?.sameTarget ? (
+              <p className="deploy-working">{t('這次要上的就是同一顆 {sha}：同一個原因多半會再失敗。', { sha: status.target_short })}</p>
+            ) : null}
             {!status.kick_ready ? (
               <p className="deploy-working">{t('裝好的 daemon-update-kick.sh 還不認得立即部署，要先照 scripts/ops/README.md install 新版。')}</p>
             ) : null}

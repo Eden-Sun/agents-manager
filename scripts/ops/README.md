@@ -229,7 +229,12 @@ see above — which must reach `git`, `gh`, `bun`, `python3` and `nice`):
 State files (all in `AGM_DIR`): `daemon-update.built` (short sha last swapped in, written by `daemon-swap.sh`),
 `daemon-update.rejected` (full shas that were swapped in and rolled back; never picked again), `daemon-update.fails`
 (consecutive failed rounds), `daemon-update.lock` (owner and diagnostics), `daemon-update.lock.guard` (kernel-released
-advisory lock preventing overlap), `daemon-update.now.json` (a deploy-now request), `daemon-update.log`.
+advisory lock preventing overlap), `daemon-update.now.json` (a deploy-now request), `daemon-update.log`,
+`daemon-swap.last.json` (the last swap attempt, written atomically by `daemon-swap.sh`: `rolling_back` with the candidate
+sha, failing stage and reason the moment `rollback()` starts, then overwritten with the final `rolled_back`,
+`forward_fixed` or `rollback_failed`; a successful swap writes `deployed` with the supervisor rule it applied. It is
+independent of the request file, survives `drop_now`, and is shown in the Deploy now dialog via `GET /api/deploy/status`
+→ `last_attempt`).
 Trust order (since 2026-11-26): the running daemon is the truth. Each round the kick asks the running daemon which commit it was built from (`agm supervisor` → `last_deploy.sha_full`, i.e. the process's own `BUILD_SHA_FULL`); it never reads the binary on disk, which can differ when someone rebuilt `target/release` without restarting. If the daemon cannot be asked, `.built` is kept as is. If that commit exists in the dedicated checkout and differs from `daemon-update.built` (someone replaced the binary outside the pipeline), the kick rewrites `.built` to the live sha, pushes `ops_alert built_reconciled`, and swaps from there. A dirty or unknown sha keeps the `.built` value (safe ABORT path). Because the live sha is re-read every round, a swap that ABORTs with rc=3 (\"線上 binary 已改變\") heals itself on the next round.
 
 Each `daemon-swap.sh` run leaves `agents-managerd.bak-<old sha>` (for rollback) and

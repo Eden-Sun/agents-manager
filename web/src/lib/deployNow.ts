@@ -13,6 +13,16 @@ export interface DeployRunning {
   owner?: string
 }
 
+export interface DeployLastAttempt {
+  sha: string
+  started_at: string | null
+  finished_at: string | null
+  outcome: string
+  stage: string | null
+  reason: string | null
+  detail: string | null
+}
+
 export interface DeployStatus {
   live_sha: string
   target_sha: string
@@ -27,6 +37,7 @@ export interface DeployStatus {
   log_path: string
   kick_ready: boolean
   error: string | null
+  last_attempt: DeployLastAttempt | null
 }
 
 export function deployVisible(s: DeployStatus | null): boolean {
@@ -43,6 +54,27 @@ export function runningText(r: DeployRunning): string {
     default:
       return t('有部署在跑')
   }
+}
+
+export interface LastAttemptWarning {
+  text: string
+  sameTarget: boolean
+}
+
+export function lastAttemptWarning(s: DeployStatus, fmtWhen: (ms: number) => string): LastAttemptWarning | null {
+  const a = s.last_attempt
+  if (!a || (a.outcome !== 'rolled_back' && a.outcome !== 'rollback_failed')) return null
+  const ms = Date.parse(a.finished_at ?? a.started_at ?? '')
+  const when = Number.isFinite(ms) ? fmtWhen(ms) : t('時間不明')
+  const reason = a.reason || a.detail || t('原因不明，見 daemon-swap.log')
+  const short = a.sha.slice(0, 8)
+  const text =
+    a.outcome === 'rolled_back'
+      ? t('上一次換上 {sha} 已回滾：{reason}（{when}）', { sha: short, reason, when })
+      : t('上一次換上 {sha} 回滾失敗：{reason}（{when}），要人工處理', { sha: short, reason, when })
+  const target = s.target_sha
+  const sameTarget = target.length >= 7 && (a.sha.startsWith(target) || target.startsWith(a.sha))
+  return { text, sameTarget }
 }
 
 export interface DeployNotice {

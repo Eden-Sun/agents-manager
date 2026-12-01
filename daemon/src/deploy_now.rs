@@ -30,6 +30,8 @@ use std::time::{Duration, Instant};
 /// 使用者的請求：kick 讀到就走「立即」模式，部署做完（或那顆 sha 已經不能部署）才刪。
 pub const REQUEST_FILE: &str = "daemon-update.now.json";
 pub const LOG_FILE: &str = "daemon-update.log";
+/// `daemon-swap.sh` 每趟換版的最後結果（回滾當下先寫 `rolling_back`，收尾覆寫成最終結果）；獨立於會被清掉的請求檔。
+pub const LAST_ATTEMPT_FILE: &str = "daemon-swap.last.json";
 pub const KICK_SCRIPT: &str = "bin/daemon-update-kick.sh";
 pub const LAUNCHD_LABEL: &str = "com.agm.daemon-update";
 /// Linux 上同一個 job 的 systemd user unit（`scripts/ops/systemd/`，issue #677）。
@@ -230,6 +232,19 @@ fn read_request(agm_dir: &Path) -> Option<Value> {
     })
 }
 
+/// 上一趟換版的結果，只轉出已知欄位；檔案不在、讀不懂或缺 sha／outcome 時回 `None`。
+pub fn last_attempt(agm_dir: &Path) -> Option<Value> {
+    let v: Value = serde_json::from_str(&std::fs::read_to_string(agm_dir.join(LAST_ATTEMPT_FILE)).ok()?).ok()?;
+    let text = |k: &str| v.get(k).and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty());
+    text("sha")?;
+    text("outcome")?;
+    let mut out = serde_json::Map::new();
+    for k in ["sha", "live_sha", "started_at", "finished_at", "outcome", "stage", "reason", "detail", "supervisor_rule"] {
+        out.insert(k.into(), text(k).map_or(Value::Null, |s| json!(s)));
+    }
+    Some(Value::Object(out))
+}
+
 /// 使用者按了「立即部署」＝這次部署不等工作中的 bot（使用者 2026-10-30：「不用等沒有 bot 在工作吧」）：
 /// 請求檔還在、而且這張是 daemon-swap 為**同一顆 sha** 開的自動核准，就跟等滿門檻一樣放寬——working 不擋，
 /// 送達臨界區、別人的租約、讀不到狀態照樣擋（`maintenance::escalation_for`）。例行自動部署不受影響。
@@ -296,6 +311,7 @@ pub async fn status(app: &(impl crate::capabilities::Db + crate::supervisor::por
     out["working"] = json!(working_bots(app).await);
     out["log_path"] = json!(ctx.agm_dir.join(LOG_FILE));
     out["kick_ready"] = json!(kick_ready(&ctx.agm_dir).is_ok());
+    out["last_attempt"] = last_attempt(&ctx.agm_dir).unwrap_or(Value::Null);
     Ok(out)
 }
 
@@ -534,6 +550,29 @@ mod tests {
         let e = start(&f.env.app, &f.ctx, None, &kick).await.unwrap_err();
         assert!(matches!(&e, LcError::Conflict(v) if v["reason"] == "deploy_in_progress" && v["running"]["kind"] == "requested"), "{e:?}");
         assert_eq!(kick.calls.load(Ordering::SeqCst), 1);
+    }
+
+    #[tokio::test]
+    async fn status_reports_the_last_swap_attempt_and_ignores_a_broken_record() {
+        let f = fixture().await;
+        let st = status(&f.env.app, &f.ctx).await.unwrap();
+        assert_eq!(st["last_attempt"], Value::Null, "沒換過版就沒有紀錄");
+        std::fs::write(f.ctx.agm_dir.join(LAST_ATTEMPT_FILE), "{not json").unwrap();
+        assert_eq!(status(&f.env.app, &f.ctx).await.unwrap()["last_attempt"], Value::Null);
+        std::fs::write(f.ctx.agm_dir.join(LAST_ATTEMPT_FILE), r#"{"sha":"","outcome":"rolled_back"}"#).unwrap();
+        assert_eq!(last_attempt(&f.ctx.agm_dir), None, "沒有 sha 的紀錄不算");
+        std::fs::write(
+            f.ctx.agm_dir.join(LAST_ATTEMPT_FILE),
+            format!(r#"{{"sha":"{}","started_at":"2026-11-30T02:00:00.000Z","finished_at":"2026-11-30T02:03:00.000Z","outcome":"rolled_back","stage":"supervisor","reason":"supervisor status 不健康或未知（stopped）","extra":1}}"#, f.code),
+        )
+        .unwrap();
+        let la = status(&f.env.app, &f.ctx).await.unwrap()["last_attempt"].clone();
+        assert_eq!(la["sha"], f.code);
+        assert_eq!(la["outcome"], "rolled_back");
+        assert_eq!(la["stage"], "supervisor");
+        assert_eq!(la["reason"], "supervisor status 不健康或未知（stopped）");
+        assert_eq!(la["detail"], Value::Null);
+        assert!(la.get("extra").is_none(), "只轉出已知欄位");
     }
 
     #[tokio::test]

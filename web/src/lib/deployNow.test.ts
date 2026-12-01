@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { ApiError } from '../api/types.ts'
-import { deployNowNotice, deployVisible, runningText, type DeployStatus } from './deployNow.ts'
+import { deployNowNotice, deployVisible, lastAttemptWarning, runningText, type DeployStatus } from './deployNow.ts'
 
 const status = (o: Partial<DeployStatus>): DeployStatus => ({
   live_sha: 'aaaa1111',
@@ -17,6 +17,7 @@ const status = (o: Partial<DeployStatus>): DeployStatus => ({
   log_path: '/x/daemon-update.log',
   kick_ready: true,
   error: null,
+  last_attempt: null,
   ...o,
 })
 
@@ -49,4 +50,28 @@ test('送出的結果分得清楚：開始了／已經在跑／不用部署／�
   const old = deployNowNotice(null, new ApiError(503, { reason: 'kick_outdated', message: '先 install 新版' }, 'x'))
   assert.match(old.text, /沒有開始：先 install 新版/)
   assert.match(deployNowNotice(null, new TypeError('Failed to fetch')).text, /Failed to fetch/)
+})
+
+test('上一次換版回滾時寫出 sha、原因與時間；同一顆 sha 另外提醒', () => {
+  const when = (ms: number) => `T${ms}`
+  const attempt = {
+    sha: 'c'.repeat(40),
+    started_at: '2026-11-30T02:00:00.000Z',
+    finished_at: '2026-11-30T02:03:00.000Z',
+    outcome: 'rolled_back',
+    stage: 'supervisor',
+    reason: 'supervisor status 不健康或未知（stopped）',
+    detail: null,
+  }
+  assert.equal(lastAttemptWarning(status({}), when), null)
+  assert.equal(lastAttemptWarning(status({ last_attempt: { ...attempt, outcome: 'deployed', reason: null } }), when), null)
+  const w = lastAttemptWarning(status({ last_attempt: attempt }), when)
+  assert.ok(w)
+  assert.match(w.text, /cccccccc 已回滾：supervisor status 不健康或未知（stopped）/)
+  assert.ok(w.text.includes(`T${Date.parse(attempt.finished_at)}`), w.text)
+  assert.equal(w.sameTarget, false)
+  assert.equal(lastAttemptWarning(status({ target_sha: 'c'.repeat(40), last_attempt: attempt }), when)?.sameTarget, true)
+  const failed = lastAttemptWarning(status({ last_attempt: { ...attempt, outcome: 'rollback_failed' } }), when)
+  assert.match(failed?.text ?? '', /回滾失敗.*人工處理/)
+  assert.match(lastAttemptWarning(status({ last_attempt: { ...attempt, reason: null, finished_at: null, started_at: null } }), when)?.text ?? '', /原因不明.*時間不明/)
 })

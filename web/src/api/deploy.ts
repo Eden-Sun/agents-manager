@@ -1,7 +1,7 @@
 import { rawTransport } from './index'
 import { ApiError } from './types'
 import { L } from './mockText'
-import type { DeployCommit, DeployRunning, DeployStatus } from '../lib/deployNow'
+import type { DeployCommit, DeployLastAttempt, DeployRunning, DeployStatus } from '../lib/deployNow'
 
 export interface DeploySnapshot {
   status: DeployStatus | null
@@ -29,6 +29,20 @@ function toStatus(raw: unknown): DeployStatus | null {
         owner: str(r.owner) || undefined,
       }
     : null
+  const la = typeof o.last_attempt === 'object' && o.last_attempt !== null ? (o.last_attempt as Record<string, unknown>) : null
+  const nul = (v: unknown): string | null => str(v) || null
+  const last_attempt: DeployLastAttempt | null =
+    la && str(la.sha) && str(la.outcome)
+      ? {
+          sha: str(la.sha),
+          started_at: nul(la.started_at),
+          finished_at: nul(la.finished_at),
+          outcome: str(la.outcome),
+          stage: nul(la.stage),
+          reason: nul(la.reason),
+          detail: nul(la.detail),
+        }
+      : null
   const working = Array.isArray(o.working)
     ? o.working
         .map((w) => (typeof w === 'object' && w !== null ? (w as Record<string, unknown>) : null))
@@ -49,6 +63,7 @@ function toStatus(raw: unknown): DeployStatus | null {
     log_path: str(o.log_path),
     kick_ready: o.kick_ready !== false,
     error: str(o.error) || null,
+    last_attempt,
   }
 }
 
@@ -71,6 +86,15 @@ const mock = (): DeployStatus => ({
   log_path: '~/.config/agents-manager/supervisor/AGM/daemon-update.log',
   kick_ready: true,
   error: null,
+  last_attempt: {
+    sha: '9f3c2a1d0b7e4c5f8a6d2e1f0c9b8a7d6e5f4c3b',
+    started_at: '2026-11-30T02:00:00.000Z',
+    finished_at: '2026-11-30T02:03:00.000Z',
+    outcome: 'rolled_back',
+    stage: 'supervisor',
+    reason: L('supervisor status 不健康或未知（stopped）', 'supervisor status unhealthy or unknown (stopped)'),
+    detail: null,
+  },
 })
 let mockStarted = false
 

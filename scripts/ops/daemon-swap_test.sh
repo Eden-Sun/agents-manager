@@ -49,6 +49,10 @@ db_backup_count() {
   echo "$n"
 }
 
+last_attempt() {
+  jq -r "$1" "$AGM_DIR/daemon-swap.last.json" 2>/dev/null
+}
+
 logged_db_backup() {
   sed -n 's/.*db backup \(.*\) integrity=.*/\1/p' "$SWAP_LOG" | tail -1
 }
@@ -497,12 +501,18 @@ check_eq "升 schema 也是 rc=0" "0" "$rc"
 check "認得出這批升了 schema" "SCHEMA_VERSION=11, db user_version=10, bumped=yes" "$SWAP_LOG"
 check "用 checkout 的版本比對，不是寫死的數字" "user_version=11 (expected 11)" "$SWAP_LOG"
 check_no "不會把 migrate 成功當成失敗回滾" "ROLLBACK" "$SWAP_LOG"
+check_eq "成功換版寫下 outcome=deployed" "deployed" "$(last_attempt .outcome)"
+check_eq "成功紀錄帶候選 sha" "$SHA" "$(last_attempt .sha)"
+check_eq "成功紀錄帶套用的 supervisor 規則" "compared" "$(last_attempt .supervisor_rule)"
+check_eq "成功紀錄有開始與結束時間" "true" "$(last_attempt '(.started_at|type=="string") and (.finished_at|type=="string")')"
+check_eq "成功紀錄沒有原因" "null" "$(last_attempt .reason)"
 teardown
 
 setup 11 10
 export STUB_SUPERVISOR_BEFORE=idle STUB_SUPERVISOR=stopped
 rc=$(run)
 check_eq "往前修之後以 rc=6 結束（不是回滾）" "6" "$rc"
+check_eq "往前修紀錄 outcome=forward_fixed" "forward_fixed" "$(last_attempt .outcome)"
 check "講清楚往前修的理由" "先往前修（舊 binary 開不了這個 DB）" "$SWAP_LOG"
 check "往前修成功就停在新 binary" "forward-fix ok" "$SWAP_LOG"
 check_no "沒有還原 DB" "db restored" "$SWAP_LOG"
@@ -534,6 +544,11 @@ check_no "沒升 schema 不還原 DB" "db restored" "$SWAP_LOG"
 check "說明 DB 原樣保留" "db left as is" "$SWAP_LOG"
 check_eq "binary 換回舊的" "old-binary" "$(cat "$AGM_REPO/target/release/agents-managerd")"
 check "swap 回滾時先持久化 rejected sha" "$SHA" "$AGM_DIR/daemon-update.rejected"
+check_eq "回滾紀錄 outcome=rolled_back" "rolled_back" "$(last_attempt .outcome)"
+check_eq "回滾紀錄帶候選 sha" "$SHA" "$(last_attempt .sha)"
+check_eq "回滾紀錄帶失敗階段" "supervisor" "$(last_attempt .stage)"
+check_eq "回滾紀錄帶原因" "supervisor status 不健康或未知（stopped）" "$(last_attempt .reason)"
+check_eq "回滾紀錄有結束時間" "string" "$(last_attempt '.finished_at|type')"
 check_eq "DB 沒被動" "db@10" "$(cat "$DAEMON_DB")"
 check_eq "-wal 原樣保留" "stale-wal" "$(cat "$DAEMON_DB-wal" 2>/dev/null)"
 check_eq "-shm 原樣保留" "stale-shm" "$(cat "$DAEMON_DB-shm" 2>/dev/null)"
@@ -548,6 +563,9 @@ rc=$(run)
 check_eq "回滾後舊 daemon 沒起來：rc=12（不是已回滾的 7）" "12" "$rc"
 check "log 講明回滾後 daemon 沒有在服務" "回滾後 daemon 沒有在服務" "$SWAP_LOG"
 check_no "沒起來時不說已回滾" "rolled back pid" "$SWAP_LOG"
+check_eq "回復失敗紀錄 outcome=rollback_failed" "rollback_failed" "$(last_attempt .outcome)"
+check_eq "回復失敗紀錄保留觸發回滾的原因" "supervisor status 不健康或未知（stopped）" "$(last_attempt .reason)"
+check "回復失敗紀錄寫下回復為何失敗" "回滾後 daemon 沒有在服務" <(last_attempt .detail)
 check_eq "舊 binary 確實被起過" "old-binary" "$(tail -1 "$AGM_DIR/started-binary.log")"
 teardown
 

@@ -81,6 +81,15 @@
   color: var(--text-faint);
 }
 
+.deploy-last {
+  padding: 6px 8px;
+  border: 1px solid var(--lamp-red);
+  border-radius: 6px;
+  color: var(--lamp-red);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
 .deploy-working {
   color: var(--lamp-yellow);
 }

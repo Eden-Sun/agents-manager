@@ -3160,7 +3160,10 @@ CLI：`agents-managerd release-triage-check --kind <claude|codex|agy|grok> [--si
 - `GET /api/supervisor/build-inputs` → `{paths,embedded:[{path,symbol}],note}`：會編進 binary 的路徑（含 `docs/goals/agm-supervisor-persona.md`、`docs/goals/agm-responder-persona.md`、`scripts/agm.py`）。
 
 ### 立即部署 `/api/deploy/*`（SPEC §18.2，使用者 2026-09-25）
-- `GET /api/deploy/status` → `{live_sha,live_full,target_sha,target_short,behind,code_commits,code_changed,commits:[{sha,subject}],commits_truncated,running,working:[{bot_id,name,is_supervisor}],log_path,kick_ready,error?}`。
+- `GET /api/deploy/status` → `{live_sha,live_full,target_sha,target_short,behind,code_commits,code_changed,commits:[{sha,subject}],commits_truncated,running,working:[{bot_id,name,is_supervisor}],log_path,kick_ready,last_attempt,error?}`。
+  `last_attempt`＝上一趟 `daemon-swap.sh` 換版（`supervisor/AGM/daemon-swap.last.json`，沒有或讀不懂＝`null`）：`{sha,live_sha,started_at,finished_at,outcome,stage,reason,detail,supervisor_rule}`，未知欄位不轉出、空值為 `null`。
+  `outcome`：`deployed`（成功，`supervisor_rule` 是浸泡後 supervisor 狀態比對套用的規則，`compared`＝照常比對）、`rolled_back`（已回到舊版）、`forward_fixed`（升了 schema，新版仍在服務）、`rollback_failed`（回復失敗，要人工處理）、`rolling_back`（回滾中，`finished_at:null`）。
+  `stage` 是觸發回滾的驗證階段（`session`／`health`／`provenance`／`schema`／`soak`／`supervisor`／`bots`），`reason` 是觸發回滾的原因，`detail` 是回復失敗時的原因。立即部署對話框在 `rolled_back`／`rollback_failed` 時於 commit 清單上方顯示這一行；要上的就是同一顆 sha 時另外提醒。
   只供 User／網頁讀取；Bot（含 AGM role）回 403 `user_only`，因為內容含全域工作中 Bot、部署 repo 與 log 路徑。
   `live_sha`＝這顆 binary 建置時的 short sha（同 `GET /api/supervisor` 的 `last_deploy.sha`），`target_sha`＝daemon 所在 repo 的 `origin/main`（完整 sha）。
   `behind`＝`live..origin/main` 的 commit 數，`code_commits`／`code_changed` 只看 `build-inputs` 的路徑（docs-only 的落後是 `code_changed:false`，規則同 kick）；`commits` 最多 30 個、最新在前，超過時 `commits_truncated:true`。
