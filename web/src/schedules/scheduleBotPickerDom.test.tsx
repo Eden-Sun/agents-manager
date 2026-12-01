@@ -60,7 +60,7 @@ test('Bot 清單：只列本專案的排程專屬 bot（不列執行者、別專
   assert.match(row('b1').textContent ?? '', /bot-b1/)
   assert.match(row('b1').textContent ?? '', /cc0/)
   assert.match(row('b2').textContent ?? '', /cc1/)
-  assert.match(row('b2').textContent ?? '', /排/)
+  assert.doesNotMatch(row('b2').textContent ?? '', /排/, '清單已限定排程專屬 bot，不重複顯示冗餘「排」徽章')
   assert.equal(row('b1').getAttribute('aria-pressed'), 'true')
   assert.equal(row('b2').disabled, false)
   assert.equal(row('b4').disabled, true)
@@ -94,12 +94,17 @@ test('選了已被排程用、時間相近的 Bot：顯示同一顆 Bot 依序�
   assert.equal(document.querySelector('.sched-conflict'), null)
 })
 
-test('儲存列固定在底部（sticky），任務內容在表單最後', async () => {
+test('儲存列固定在底部（sticky），任務內容優先於誰來執行與進階設定', async () => {
   await openNew([])
   const actions = document.querySelector<HTMLElement>('.schedule-editor .form-actions')!
   assert.ok(actions, '儲存列存在')
   const prompt = document.querySelector<HTMLElement>('.schedule-editor .schedule-prompt')!
-  assert.ok(prompt.compareDocumentPosition(actions) & Node.DOCUMENT_POSITION_FOLLOWING, '儲存列在任務內容之後')
+  const picker = document.querySelector<HTMLElement>('.schedule-editor .sched-bot-picker')!
+  const advanced = document.querySelector<HTMLDetailsElement>('.schedule-editor .schedule-advanced')!
+  assert.ok(prompt.compareDocumentPosition(picker) & Node.DOCUMENT_POSITION_FOLLOWING, '任務內容在誰來執行之前')
+  assert.ok(picker.compareDocumentPosition(advanced) & Node.DOCUMENT_POSITION_FOLLOWING, '誰來執行在進階設定之前')
+  assert.ok(advanced.compareDocumentPosition(actions) & Node.DOCUMENT_POSITION_FOLLOWING, '儲存列在表單底部')
+  assert.equal(advanced.open, false, '進階設定預設收合')
   const css = await import('node:fs').then((fs) => fs.readFileSync(new URL('./scheduleEditor.css', import.meta.url), 'utf8'))
   assert.match(css, /\.schedule-editor \.form-actions \{[^}]*position: sticky/s)
 })

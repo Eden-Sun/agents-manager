@@ -76,20 +76,18 @@ export function ScheduleBotPicker({
                 disabled={disabled || reason !== null}
                 onClick={() => onSelect(b.id)}
               >
-                <span className="sched-bot-name">
-                  {selected ? <span className="sched-bot-check" aria-hidden="true">✓ </span> : null}
-                  {b.name}
+                <span className="sched-bot-main">
+                  <span className="sched-bot-dot" data-lamp={lamp} aria-hidden="true" />
+                  <span className="sched-bot-name">{b.name}</span>
                   <span className="sched-bot-kind">{KIND_LABEL[b.kind]}</span>
-                </span>
-                <span className="sched-bot-meta">
                   <ModelTag botId={b.id} />
                   {b.identity ? <span className="sched-bot-identity">{b.identity}</span> : null}
-                  {b.role ? <span className="sched-bot-role">{t.tr(ROLE_LABEL[b.role] ?? b.role)}</span> : null}
+                  {b.role && b.role !== 'scheduler' ? <span className="sched-bot-role">{t.tr(ROLE_LABEL[b.role] ?? b.role)}</span> : null}
                 </span>
-                <span className="sched-bot-state">
-                  <span className="sched-bot-dot" data-lamp={lamp} aria-hidden="true" />
-                  {t.tr(LAMP_LABEL[lamp])}
+                <span className="sched-bot-trail">
+                  <span className="sched-bot-lamp-text">{t.tr(LAMP_LABEL[lamp])}</span>
                   {used.length > 0 ? <span className="sched-bot-used">{t('已有 {n} 個排程', { n: used.length })}</span> : null}
+                  {selected ? <span className="sched-bot-check" aria-hidden="true">✓</span> : null}
                 </span>
                 {reason ? <span className="sched-bot-reason">{t.tr(reason)}</span> : null}
               </button>

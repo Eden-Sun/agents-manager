@@ -609,7 +609,7 @@ const scheduleRow = (over: Record<string, unknown> = {}) => ({
   next_due: '2030-01-01T00:00:00.000Z', enabled: true, generation: 1, notify: 'failure', clear_after: false, created_at: '', updated_at: '', open: null, ...over,
 })
 
-test('編輯器：名稱 → Bot → 時間 → 任務內容最後，textarea 至少 8 行', async () => {
+test('編輯器：名稱 → 任務內容 → 時間 → Bot，textarea 至少 6 行', async () => {
   fakeApi(() => ({ schedules: [] }))
   await mount(<Sidebar />)
   await settle()
@@ -622,10 +622,10 @@ test('編輯器：名稱 → Bot → 時間 → 任務內容最後，textarea �
   const bot = dialog.querySelector<HTMLElement>('.sched-bot-picker')!
   const time = dialog.querySelector<HTMLElement>('.schedule-time-grid')!
   const follows = Node.DOCUMENT_POSITION_FOLLOWING
-  assert.ok(name.compareDocumentPosition(bot) & follows, 'Bot 選單要在名稱之後')
-  assert.ok(bot.compareDocumentPosition(time) & follows, '時間要在 Bot 之後')
-  assert.ok(time.compareDocumentPosition(prompt) & follows, '任務內容最後')
-  assert.equal(prompt.getAttribute('rows'), '8', '任務內容框最少 8 行')
+  assert.ok(name.compareDocumentPosition(prompt) & follows, '任務內容要在名稱之後')
+  assert.ok(prompt.compareDocumentPosition(time) & follows, '時間要在任務內容之後')
+  assert.ok(time.compareDocumentPosition(bot) & follows, 'Bot 選單要在時間之後')
+  assert.equal(prompt.getAttribute('rows'), '6', '任務內容框 6 行')
   assert.match(dialog.textContent ?? '', /⌘\/Ctrl\+Enter 儲存/, 'label 旁要有快捷鍵提示')
   const timing = dialog.querySelector('.schedule-time-grid')!
   const context = timing.querySelector('.schedule-when-context')!
@@ -705,7 +705,7 @@ test('編輯器：Ctrl+Enter 在輸入法選字中不儲存', async () => {
   assert.equal(requests.filter((r) => r.method === 'PATCH').length, 0)
 })
 
-test('「跑完就清空對話」勾選：建立送出 clear_after:true；編輯時可改、GET 回的值會勾上', async () => {
+test('「跑完清空」對話模式：建立送出 clear_after:true；編輯時可改回延續對話、GET 回的值會選中', async () => {
   const requests = fakeApi((req) => {
     if (req.method === 'GET' && req.path.endsWith('/projects/p1/schedules')) return { schedules: [] }
     if (req.method === 'POST') return scheduleRow({ clear_after: true })
@@ -717,12 +717,12 @@ test('「跑完就清空對話」勾選：建立送出 clear_after:true；編輯
   await click(menuItem('新增排程'))
   await settle()
   const dialog = dialogs().find((d) => d.textContent?.includes('新增排程'))!
-  assert.match(dialog.textContent ?? '', /建議搭配專用 Bot/, '勾選框下要有說明')
   await typeInto(dialog.querySelector<HTMLInputElement>('input')!, '每日摘要')
   await typeInto(dialog.querySelector<HTMLTextAreaElement>('textarea')!, '請整理今天的進度')
-  const check = dialog.querySelector<HTMLInputElement>('input[type="checkbox"]:not([role="switch"])')!
-  assert.equal(check.checked, false, '預設不勾')
-  await act(async () => check.click())
+  const clearOpt = dialog.querySelector<HTMLInputElement>('.schedule-clear-after input')!
+  assert.equal(clearOpt.checked, false, '預設為延續對話')
+  await click(clearOpt)
+  assert.match(dialog.textContent ?? '', /不留記憶、不佔 context/, '切到跑完清空後要有說明')
   await click([...dialog.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === '建立排程')!)
   await settle()
   const post = requests.find((r) => r.method === 'POST')!
@@ -740,9 +740,10 @@ test('「跑完就清空對話」勾選：建立送出 clear_after:true；編輯
   await click(document.querySelector<HTMLButtonElement>('.project-schedule-row')!)
   await settle()
   const edit = dialogs().find((d) => d.textContent?.includes('排程'))!
-  const editCheck = edit.querySelector<HTMLInputElement>('input[type="checkbox"]:not([role="switch"])')!
-  assert.equal(editCheck.checked, true, '編輯時要反映 clear_after')
-  await act(async () => editCheck.click())
+  const editClear = edit.querySelector<HTMLInputElement>('.schedule-clear-after input')!
+  assert.equal(editClear.checked, true, '編輯時要反映 clear_after')
+  const continueOpt = edit.querySelector<HTMLInputElement>('.schedule-session-opt input')!
+  await click(continueOpt)
   await click([...edit.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === '儲存')!)
   await settle()
   const patch = editRequests.find((r) => r.method === 'PATCH')!

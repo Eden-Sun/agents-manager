@@ -528,53 +528,25 @@ export function ScheduleEditor({
         <input value={form.name} maxLength={80} disabled={loading} onChange={(e) => set('name', e.target.value)} />
       </label>
 
-      <p className="schedule-section-title">{t('誰來執行')}</p>
-      <label className="field">
-        <span>{t('執行的 Bot')}</span>
-        <div ref={botSelectRef} tabIndex={-1} className="schedule-bot-focus">
-        <ScheduleBotPicker
-          projectId={projectId}
-          bots={pickable}
-          selectedId={effectiveBotId}
-          usageOf={(id) => otherSchedules.filter((x) => x.bot_id === id)}
-          onSelect={(id) => set('botId', id)}
+      <label className="field schedule-prompt-field">
+        <span>
+          {t('任務內容')}<small className="hint schedule-prompt-hint">{t('⌘/Ctrl+Enter 儲存')}</small>
+        </span>
+        <textarea
+          ref={promptRef}
+          className="schedule-prompt"
+          rows={6}
+          value={form.prompt}
           disabled={loading}
+          onChange={(e) => set('prompt', e.target.value)}
+          onKeyDown={(e) => {
+            if (busy || loading || e.key !== 'Enter' || !(e.ctrlKey || e.metaKey) || isImeEnter(e.nativeEvent)) return
+            e.preventDefault()
+            void save()
+          }}
         />
-        </div>
       </label>
-      <p className="hint">
-        {t('排程一律用「排程專屬 bot」：它不算執行者、不會被派工，側欄收在「排程 bot」區。排程會排進這顆 Bot 的對話與佇列；同一網站的上班／下班可共用一顆，預設建新的。')}
-      </p>
-      {boundBot && boundBot.role !== 'scheduler' ? (
-        <p className="hint" role="status">
-          {t('這個排程綁的不是排程專屬 bot（{name}）：照常執行不受影響。可「轉成專屬」（把它標成排程專屬，之後不再當執行者），或「＋ 建立專屬 bot」改綁到新的。', { name: boundBot.name })}
-        </p>
-      ) : null}
-      <div className="schedule-bot-actions">
-        <button type="button" className="btn" disabled={loading} onClick={() => setBotSheet(true)}>
-          {t('＋ 建立專屬 bot')}
-        </button>
-        {boundBot && boundBot.role !== 'scheduler' && effectiveBotId === boundBot.id ? (
-          <button type="button" className="btn" disabled={loading} onClick={() => void convertToDedicated(boundBot.id)}>
-            {t('轉成專屬')}
-          </button>
-        ) : null}
-        {effectiveBotId ? (
-          <button
-            type="button"
-            className="btn"
-            disabled={loading}
-            onClick={() => {
-              selectBot(effectiveBotId)
-              onClose()
-            }}
-          >
-            {t('開啟 Bot 對話')}
-          </button>
-        ) : null}
-      </div>
 
-      {conflictNote}
       <p className="schedule-section-title">{t('何時執行')}</p>
       <div className="schedule-time-grid">
         <div className="schedule-when-context">
@@ -641,59 +613,133 @@ export function ScheduleEditor({
             ))}
           </fieldset>
         ) : null}
-
       </div>
 
-      <p className="schedule-section-title">{t('通知、重試與每次怎麼開始')}</p>
-      <label className="field">
-        <span>{t('通知')}</span>
-        <select value={form.notify} disabled={loading} onChange={(e) => set('notify', e.target.value as ScheduleNotify)}>
-          <option value="failure">{t('失敗、拒絕或結果不明時通知')}</option>
-          <option value="all">{t('每次執行都通知')}</option>
-          <option value="none">{t('不通知')}</option>
-        </select>
-      </label>
-      <p className="hint">{t('推播跟這項一起走：每次執行都通知時，成功也會推到手機；只在失敗時通知，就只推失敗、拒絕與結果不明。不通知則不推。全站開關在環境設定的推播。')}</p>
-
-      <fieldset className="schedule-retry">
-        <legend>{t('失敗重試')}</legend>
-        <div className="schedule-time-grid">
-          <label className="field"><span>{t('重試次數（0 表示不重試）')}</span><input type="number" min={0} max={5} value={form.retryCount} disabled={loading} onChange={(e) => set('retryCount', Number(e.target.value))} /></label>
-          <label className="field"><span>{t('重試間隔（分鐘）')}</span><input type="number" min={1} max={1440} value={form.retryInterval} disabled={loading} onChange={(e) => set('retryInterval', Number(e.target.value))} /></label>
+      <div className="schedule-section-head">
+        <p className="schedule-section-title">{t('誰來執行')}</p>
+        <div className="schedule-bot-actions">
+          <button type="button" className="btn btn-sm" disabled={loading} onClick={() => setBotSheet(true)}>
+            {t('＋ 建立專屬 bot')}
+          </button>
+          {boundBot && boundBot.role !== 'scheduler' && effectiveBotId === boundBot.id ? (
+            <button type="button" className="btn btn-sm" disabled={loading} onClick={() => void convertToDedicated(boundBot.id)}>
+              {t('轉成專屬')}
+            </button>
+          ) : null}
+          {effectiveBotId ? (
+            <button
+              type="button"
+              className="btn btn-sm"
+              disabled={loading}
+              onClick={() => {
+                selectBot(effectiveBotId)
+                onClose()
+              }}
+            >
+              {t('開啟 Bot 對話')}
+            </button>
+          ) : null}
         </div>
-        <p className="hint">{t('只有明確失敗才重試；拒絕與結果不明不會重試。重試可能重複外部操作，請確認任務可安全重做。')}</p>
-      </fieldset>
-
-      <label className="inline-check schedule-clear-after">
-        <input type="checkbox" checked={form.clearAfter} disabled={loading} onChange={(e) => set('clearAfter', e.target.checked)} />
-        {t('跑完就清空對話（不留記憶、不佔 context）')}
-      </label>
-      <p className="hint">{t('每次跑完會讓這顆 Bot 開新對話；它跟你手動聊的內容也會一起清掉，建議搭配專用 Bot。')}</p>
-
-      <label className="inline-check schedule-from-base">
-        <input type="checkbox" checked={form.fromBase} disabled={loading} onChange={(e) => set('fromBase', e.target.checked)} />
-        {t('每次從基準快照開始')}
-      </label>
-      <p className="hint">{baseLocked ? t('每次觸發前，Bot 會先重啟成「基準快照」的一份新對話再執行；基準本身不會被改動，基準不見了這次就會失敗。') : t('這顆 Bot 還沒有基準快照：儲存後會在背景以此 Bot 目前對話建立基準（沒有對話就先啟動它一次）。只支援 codex、agy Bot。')}</p>
-
-      <label className="field schedule-prompt-field">
-        <span>
-          {t('任務內容')}<small className="hint schedule-prompt-hint">{t('⌘/Ctrl+Enter 儲存')}</small>
-        </span>
-        <textarea
-          ref={promptRef}
-          className="schedule-prompt"
-          rows={8}
-          value={form.prompt}
+      </div>
+      <div ref={botSelectRef} tabIndex={-1} className="schedule-bot-focus">
+        <ScheduleBotPicker
+          projectId={projectId}
+          bots={pickable}
+          selectedId={effectiveBotId}
+          usageOf={(id) => otherSchedules.filter((x) => x.bot_id === id)}
+          onSelect={(id) => set('botId', id)}
           disabled={loading}
-          onChange={(e) => set('prompt', e.target.value)}
-          onKeyDown={(e) => {
-            if (busy || loading || e.key !== 'Enter' || !(e.ctrlKey || e.metaKey) || isImeEnter(e.nativeEvent)) return
-            e.preventDefault()
-            void save()
-          }}
         />
-      </label>
+      </div>
+      <p className="hint schedule-bot-hint">
+        {t('僅列排程專屬 bot（不算執行者、不會被派工）；同一網站的上班／下班可共用一顆。')}
+      </p>
+      {boundBot && boundBot.role !== 'scheduler' ? (
+        <p className="hint" role="status">
+          {t('這個排程綁的不是排程專屬 bot（{name}）：照常執行不受影響。可「轉成專屬」（把它標成排程專屬，之後不再當執行者），或「＋ 建立專屬 bot」改綁到新的。', { name: boundBot.name })}
+        </p>
+      ) : null}
+      {conflictNote}
+
+      <details className="schedule-advanced">
+        <summary>
+          <span className="schedule-advanced-title">{t('進階設定')}</span>
+          <span className="schedule-advanced-summary">
+            {[
+              form.notify === 'all' ? t('每次通知') : form.notify === 'none' ? t('不通知') : t('僅失敗通知'),
+              form.retryCount > 0 ? t('重試 {n} 次', { n: form.retryCount }) : t('不重試'),
+              form.fromBase ? t('基準快照') : form.clearAfter ? t('跑完清空') : t('延續對話'),
+            ].join(' · ')}
+          </span>
+        </summary>
+        <div className="schedule-advanced-body">
+          <label className="field">
+            <span>{t('通知')}</span>
+            <select value={form.notify} disabled={loading} onChange={(e) => set('notify', e.target.value as ScheduleNotify)}>
+              <option value="failure">{t('失敗、拒絕或結果不明時通知')}</option>
+              <option value="all">{t('每次執行都通知')}</option>
+              <option value="none">{t('不通知')}</option>
+            </select>
+          </label>
+          <p className="hint">{t('手機推播會同步遵循此設定（全站開關在環境設定）。')}</p>
+
+          <fieldset className="schedule-retry">
+            <legend>{t('失敗重試')}</legend>
+            <div className="schedule-time-grid">
+              <label className="field"><span>{t('重試次數（0 表示不重試）')}</span><input type="number" min={0} max={5} value={form.retryCount} disabled={loading} onChange={(e) => set('retryCount', Number(e.target.value))} /></label>
+              <label className="field"><span>{t('重試間隔（分鐘）')}</span><input type="number" min={1} max={1440} value={form.retryInterval} disabled={loading} onChange={(e) => set('retryInterval', Number(e.target.value))} /></label>
+            </div>
+            <p className="hint">{t('僅明確失敗時重試；請確認任務可安全重做。')}</p>
+          </fieldset>
+
+          <fieldset className="schedule-session-mode">
+            <legend>{t('每次開始方式')}</legend>
+            <div className="schedule-session-options">
+              <label className={`schedule-session-opt${!form.clearAfter && !form.fromBase ? ' active' : ''}`}>
+                <input
+                  type="radio"
+                  name="schedule-session-mode"
+                  checked={!form.clearAfter && !form.fromBase}
+                  disabled={loading}
+                  onChange={() => setForm((f) => ({ ...f, clearAfter: false, fromBase: false }))}
+                />
+                <span>{t('延續對話')}</span>
+              </label>
+              <label className={`schedule-session-opt schedule-clear-after${form.clearAfter && !form.fromBase ? ' active' : ''}`}>
+                <input
+                  type="radio"
+                  name="schedule-session-mode"
+                  checked={form.clearAfter && !form.fromBase}
+                  disabled={loading}
+                  onChange={() => setForm((f) => ({ ...f, clearAfter: true, fromBase: false }))}
+                />
+                <span>{t('跑完清空')}</span>
+              </label>
+              <label className={`schedule-session-opt schedule-from-base${form.fromBase ? ' active' : ''}`}>
+                <input
+                  type="radio"
+                  name="schedule-session-mode"
+                  checked={form.fromBase}
+                  disabled={loading}
+                  onChange={() => setForm((f) => ({ ...f, clearAfter: false, fromBase: true }))}
+                />
+                <span>{t('基準快照')}</span>
+              </label>
+            </div>
+            <p className="hint">
+              {form.fromBase
+                ? (baseLocked
+                    ? t('每次觸發前從基準快照開新對話，基準本身不被改動。')
+                    : t('這顆 Bot 還沒有基準快照：儲存後會在背景以此 Bot 目前對話建立基準（沒有對話就先啟動它一次）。只支援 codex、agy Bot。'))
+                : form.clearAfter
+                  ? t('每次跑完開新對話（不留記憶、不佔 context），手動聊的內容也會一起清掉。')
+                  : !baseLocked
+                    ? t('延續同一段對話脈絡。若改用基準快照，儲存後會在背景以此 Bot 目前對話建立基準（只支援 codex、agy）。')
+                    : t('延續同一段對話脈絡。')}
+            </p>
+          </fieldset>
+        </div>
+      </details>
 
       {error ? <p className="hint schedule-error" role="alert">{error}</p> : null}
       {notice ? <p className="hint" role="status">{notice}</p> : null}
@@ -707,25 +753,38 @@ export function ScheduleEditor({
       {unsaved ? <p className="hint" role="status">{t('請先儲存變更，再立即執行。')}</p> : null}
       {!unsaved && botUnavailable ? <p className="hint" role="status">{t('已綁定的 Bot 無法使用，請選擇其他 Bot 並儲存。')}</p> : null}
 
-      <div className="form-actions">
-        <button type="button" className="btn primary" disabled={busy || (Boolean(scheduleId) && Boolean(loadError))} onClick={() => void save()}>
-          {scheduleId ? t('儲存') : t('建立排程')}
-        </button>
+      <div className="form-actions schedule-actions-bar">
         {detail ? (
-          <>
-            <button type="button" className="btn" disabled={busy || loading || !detail.enabled || unsaved || botUnavailable} onClick={() => setConfirmRun(true)}>
-              {t('立即執行')}
-            </button>
-            <button type="button" className="btn" disabled={busy || loading || !detail.enabled || unsaved || botUnavailable} onClick={() => void runNow(true)}>{t('試跑')}</button>
-            <span className="hint schedule-action-note">{t('試跑會要求 Bot 在實際操作前停下，但不能保證不會產生實際效果。')}</span>
+          <div className="schedule-actions-left">
             <button type="button" className="btn" disabled={busy || loading} onClick={() => detail.enabled ? setConfirmPause(true) : void toggle()}>
               {detail.enabled ? t('停用') : t('啟用')}
             </button>
             <button type="button" className="btn danger" disabled={busy || loading} onClick={() => setConfirmDelete(true)}>
               {t('刪除')}
             </button>
-          </>
+          </div>
         ) : null}
+        <div className="schedule-actions-right">
+          {detail ? (
+            <>
+              <button
+                type="button"
+                className="btn"
+                title={t('試跑會要求 Bot 在實際操作前停下，但不能保證不會產生實際效果。')}
+                disabled={busy || loading || !detail.enabled || unsaved || botUnavailable}
+                onClick={() => void runNow(true)}
+              >
+                {t('試跑')}
+              </button>
+              <button type="button" className="btn" disabled={busy || loading || !detail.enabled || unsaved || botUnavailable} onClick={() => setConfirmRun(true)}>
+                {t('立即執行')}
+              </button>
+            </>
+          ) : null}
+          <button type="button" className="btn primary" disabled={busy || (Boolean(scheduleId) && Boolean(loadError))} onClick={() => void save()}>
+            {scheduleId ? t('儲存') : t('建立排程')}
+          </button>
+        </div>
       </div>
 
       {detail ? (
