@@ -187,6 +187,17 @@ AM_USAGE_DONE=0
         assert_eq!(q.source, "claude-usage");
     }
 
+    /// claude 2.1.333 的 stream-json 會在 `usage_report` 前插入 `{"type":"keep_alive"}` 行（SDK `-p` 宿主離開時的心跳）；
+    /// 解析要略過它，仍然拿到後面的 `usage_report`，而且只有心跳時不能誤判成有資料。
+    #[test]
+    fn a_keep_alive_line_before_the_usage_report_is_ignored() {
+        let report = r#"{"type":"assistant","usage_report":{"rate_limits":{"limits":[{"kind":"session","percent":12,"resets_at":"2026-09-15T23:50:00+00:00","scope":null}]}}}"#;
+        let screen = format!("{{\"type\":\"keep_alive\"}}\n{{\"type\":\"keep_alive\",\"session_id\":\"s\"}}\n{report}\nAM_USAGE_DONE=0\n");
+        let q = parse_claude_usage_report(&screen, Some("cc0")).expect("keep_alive 之後的 usage_report 要照常解析");
+        assert_eq!(q.five_hour.as_ref().unwrap().used_pct, 12.0);
+        assert!(parse_claude_usage_report("{\"type\":\"keep_alive\"}\n", None).is_none());
+    }
+
     /// Fable 列的 `display_name` 帶版號（`Fable 5.1`）也要認；別的模型（`Opus`）不能被當成 Fable。
     #[test]
     fn a_versioned_fable_name_still_fills_the_fable_window() {

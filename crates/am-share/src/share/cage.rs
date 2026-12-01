@@ -413,3 +413,26 @@ mod tests {
         assert!(none.contains("只能用文字回覆"));
     }
 }
+
+#[cfg(test)]
+mod tool_flag_tests {
+    use super::*;
+
+    #[test]
+    fn tools_flags_take_exactly_one_comma_separated_value() {
+        let args = launch_args(&serde_json::json!({}), Path::new("/p/share-system-prompt.md"));
+        for flag in ["--tools", "--allowedTools", "--allowed-tools"] {
+            let hits: Vec<usize> = args.iter().enumerate().filter(|(_, a)| a.as_str() == flag).map(|(i, _)| i).collect();
+            assert!(hits.len() <= 1, "{flag} 只能出現一次：{args:?}");
+            for i in hits {
+                let value = args.get(i + 1).expect("--tools 後面要有值");
+                assert!(!value.starts_with("--"), "{flag} 後面不能直接接旗標（會被當成工具名）：{args:?}");
+                assert!(!value.contains(char::is_whitespace), "{flag} 的值不能含空白：{value:?}");
+                assert!(value.split(',').all(|t| !t.is_empty() && !t.starts_with('-')), "{flag} 的值必須是逗號分隔的工具名：{value:?}");
+            }
+        }
+        let pos = args.iter().position(|a| a == "--tools").expect("受限 bot 要帶 --tools");
+        assert_eq!(args[pos + 1], TOOLS);
+        assert_eq!(TOOLS.split(',').count(), 6);
+    }
+}
