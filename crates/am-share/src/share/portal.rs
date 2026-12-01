@@ -1049,6 +1049,22 @@ pub async fn map_for_test<H: PortalEnv>(stream: &mut Stream<H>, ev: &WsEvent) ->
 
 /// 收得下的檔案種類：副檔名決定，內容要對得上（圖片／PDF／Office 看檔頭，文字檔要是 UTF-8、不能有 NUL）。
 /// 呼叫端給的 Content-Type 不採信。
+/// 舊版 Office（`.xls`／`.doc`／`.ppt`）的 OLE2 複合檔檔頭。
+const OLE2_MAGIC: &[u8] = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1";
+
+/// 銀行／ERP 匯出的「.xls」常是 HTML 表格、SpreadsheetML 或 tab 分隔文字：UTF-16 BOM 開頭、
+/// 去 BOM／空白後以 `<` 開頭（Big5 等非 UTF-8 的 HTML 也算），或整份是不含 NUL 的 UTF-8 文字。
+fn legacy_xls_text(data: &[u8]) -> bool {
+    if data.starts_with(b"\xff\xfe") || data.starts_with(b"\xfe\xff") {
+        return true;
+    }
+    let body = data.strip_prefix(b"\xef\xbb\xbf").unwrap_or(data);
+    if body.iter().find(|b| !b.is_ascii_whitespace()) == Some(&b'<') {
+        return !body.contains(&0);
+    }
+    std::str::from_utf8(body).is_ok() && !body.contains(&0)
+}
+
 pub fn classify_upload(name: &str, data: &[u8]) -> Result<&'static str, &'static str> {
     let ext = name.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()).unwrap_or_default();
     let starts = |m: &[u8]| data.starts_with(m);
@@ -1061,6 +1077,9 @@ pub fn classify_upload(name: &str, data: &[u8]) -> Result<&'static str, &'static
         "docx" => ooxml::valid_for(data, b"word/document.xml").then_some("application/vnd.openxmlformats-officedocument.wordprocessingml.document"),
         "xlsx" => ooxml::valid_for(data, b"xl/workbook.xml").then_some("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"),
         "pptx" => ooxml::valid_for(data, b"ppt/presentation.xml").then_some("application/vnd.openxmlformats-officedocument.presentationml.presentation"),
+        "xls" => (starts(OLE2_MAGIC) || legacy_xls_text(data)).then_some("application/vnd.ms-excel"),
+        "doc" => starts(OLE2_MAGIC).then_some("application/msword"),
+        "ppt" => starts(OLE2_MAGIC).then_some("application/vnd.ms-powerpoint"),
         "txt" | "md" | "csv" | "tsv" | "json" | "xml" | "yaml" | "yml" | "log" | "html" | "htm" | "py" | "js" | "ts" | "rs" | "go"
         | "java" | "c" | "h" | "cpp" | "sql" => (std::str::from_utf8(data).is_ok() && !data.contains(&0)).then_some("text/plain"),
         _ => return Err("unsupported_type"),
@@ -1120,7 +1139,8 @@ async fn upload<H: PortalEnv>(
     let mime = match classify_upload(&name, &data) {
         Ok(m) => m,
         Err(reason) => {
-            return (StatusCode::UNSUPPORTED_MEDIA_TYPE, Json(json!({"error": "unsupported", "reason": reason, "message": "只收文字、圖片、PDF、Office 檔，而且內容要跟副檔名對得上"})))
+            let message = if reason == "content_mismatch" { "檔案內容跟副檔名對不上" } else { "這種檔案沒辦法傳（可傳文字、圖片、PDF、Office）" };
+            return (StatusCode::UNSUPPORTED_MEDIA_TYPE, Json(json!({"error": "unsupported", "reason": reason, "message": message})))
                 .into_response()
         }
     };

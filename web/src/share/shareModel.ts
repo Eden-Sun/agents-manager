@@ -157,12 +157,16 @@ export class ShareHttpError extends Error {
   }
 }
 
+export function unsupportedUploadText(reason: string | null): string {
+  return reason === 'content_mismatch' ? t('檔案內容跟副檔名對不上') : t('這種檔案沒辦法傳（可傳文字、圖片、PDF、Office）')
+}
+
 export function shareErrorText(e: unknown, what: 'send' | 'upload' | 'load' | 'older'): string {
   if (e instanceof ShareHttpError) {
     if (e.status === 404) return t('這個分享連結已失效。')
     if (e.status === 429) return e.retryAfter ? t('傳得太快了，請 {sec} 秒後再試。', { sec: e.retryAfter }) : t('傳得太快了，請稍等一下再試。')
     if (e.status === 413) return what === 'upload' ? t('檔案太大了（單檔上限 25 MB）。') : t('訊息太長了，請分成幾段送。')
-    if (e.status === 415) return t('不支援這種檔案。')
+    if (e.status === 415) return unsupportedUploadText(e.reason)
     if (e.status === 507) return t('空間滿了，請跟分享給你的人說一聲；你打的字還在。')
     if (e.status === 409) return t('上一則還沒回完，等 bot 回完再送；你打的字還在。')
     if (e.status === 400 && e.reason === 'unknown_attachment') return t('有附件已經不在了，請把附件移除、重新選一次再送；你打的字還在。')

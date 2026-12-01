@@ -610,3 +610,23 @@ async fn per_share_upload_permits_are_released_on_timeout() {
 fn the_permit_wait_is_a_failure_bound_not_a_timing_assertion() {
     assert!(PERMIT_WAIT >= Duration::from_secs(30), "被等的是真的 TCP＋DB：上限太緊在高負載下會假紅（#952）");
 }
+
+#[test]
+fn legacy_office_uploads_need_an_ole2_header_and_only_xls_also_takes_text_exports() {
+    let ole = |tail: &[u8]| [b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1".as_slice(), tail].concat();
+    assert_eq!(classify_upload("20624_20261130_1(monthly).xls", &ole(b"\0\0rest")), Ok("application/vnd.ms-excel"));
+    assert_eq!(classify_upload("memo.DOC", &ole(b"\0")), Ok("application/msword"));
+    assert_eq!(classify_upload("deck.ppt", &ole(b"\0")), Ok("application/vnd.ms-powerpoint"));
+    let html = "\u{feff}  <html><table><tr><td>\u{91d1}\u{984d}</td></tr></table></html>";
+    assert_eq!(classify_upload("bank.xls", html.as_bytes()), Ok("application/vnd.ms-excel"), "HTML 匯出的 xls");
+    assert_eq!(classify_upload("bank.xls", b"<html><td>\xaa\xf7\xc3\x42</td></html>"), Ok("application/vnd.ms-excel"), "Big5 HTML");
+    assert_eq!(classify_upload("ss.xls", b"<?xml version=\"1.0\"?><Workbook/>"), Ok("application/vnd.ms-excel"), "SpreadsheetML");
+    assert_eq!(classify_upload("tab.xls", "\u{65e5}\u{671f}\tamount\n2026-11-30\t100\n".as_bytes()), Ok("application/vnd.ms-excel"), "tab 分隔文字");
+    let utf16: Vec<u8> = [0xff, 0xfe].into_iter().chain("<html></html>".encode_utf16().flat_map(u16::to_le_bytes)).collect();
+    assert_eq!(classify_upload("u16.xls", &utf16), Ok("application/vnd.ms-excel"), "UTF-16 BOM");
+    assert_eq!(classify_upload("random.xls", b"\x01\x02\x00\xff\xfe\x80garbage"), Err("content_mismatch"));
+    assert_eq!(classify_upload("random.xls", b"<html>\0</html>"), Err("content_mismatch"), "含 NUL 的不算文字");
+    assert_eq!(classify_upload("memo.doc", b"<html><body>hi</body></html>"), Err("content_mismatch"), "只有 xls 放寬");
+    assert_eq!(classify_upload("deck.ppt", b"plain text"), Err("content_mismatch"));
+    assert_eq!(classify_upload("a.xlsx", &ole(b"\0")), Err("content_mismatch"), "既有類型不變");
+}

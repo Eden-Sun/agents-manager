@@ -1,5 +1,5 @@
 import type { ShareClient } from './shareApi'
-import { SHARE_FILE_MAX, ShareHttpError } from './shareModel'
+import { SHARE_FILE_MAX, ShareHttpError, unsupportedUploadText } from './shareModel'
 import { t } from './shareI18n'
 
 export const PHOTO_MAX_EDGE = 2048
@@ -151,7 +151,7 @@ export function uploadErrorText(e: unknown): string {
   if (e instanceof PhotoUnreadableError) return t('這張照片打不開，請換一張或改用截圖')
   if (e instanceof ShareHttpError) {
     if (e.status === 413) return t('這個檔案太大了')
-    if (e.status === 415) return t('這種檔案沒辦法傳')
+    if (e.status === 415) return unsupportedUploadText(e.reason)
     if (e.status === 507) return t('空間滿了，請跟分享給你的人說一聲')
     if (e.status === 404) return t('這個分享連結已失效')
   }

@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import type { ShareClient } from './shareApi'
-import { ShareHttpError } from './shareModel'
+import { ShareHttpError, shareErrorText } from './shareModel'
 import { PhotoUnreadableError, PHOTO_MAX_EDGE, UploadCancelledError, preparePhoto, uploadErrorText, uploadPatiently, uploadRetryable, type ImageCodec } from './shareUpload'
 
 function fakeCodec(width: number, height: number, opts: { decodable?: boolean; outBytes?: number } = {}) {
@@ -185,4 +185,11 @@ test('取消（#1661）：進來時就已中止，不碰照片、不送出', asy
   const { client, calls } = clientWith([null])
   await assert.rejects(uploadPatiently(client, file('a.txt', 'text/plain', 3), { signal: ctl.signal }), UploadCancelledError)
   assert.equal(calls(), 0)
+})
+
+test('415 依 reason 分成「不能傳的類型」與「內容跟副檔名對不上」', () => {
+  assert.equal(uploadErrorText(new ShareHttpError(415, null, 'unsupported_type')), '這種檔案沒辦法傳（可傳文字、圖片、PDF、Office）')
+  assert.equal(uploadErrorText(new ShareHttpError(415, null, 'content_mismatch')), '檔案內容跟副檔名對不上')
+  assert.equal(uploadErrorText(new ShareHttpError(415)), '這種檔案沒辦法傳（可傳文字、圖片、PDF、Office）')
+  assert.equal(shareErrorText(new ShareHttpError(415, null, 'content_mismatch'), 'upload'), '檔案內容跟副檔名對不上')
 })

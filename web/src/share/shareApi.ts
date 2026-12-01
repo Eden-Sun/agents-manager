@@ -35,7 +35,7 @@ async function check(res: Response): Promise<Response> {
   if (res.ok) return res
   const ra = Number(res.headers.get('Retry-After'))
   let reason: string | null = null
-  if (res.status === 400) {
+  if (res.status === 400 || res.status === 415) {
     try {
       const b = (await res.json()) as { reason?: unknown }
       if (typeof b?.reason === 'string') reason = b.reason
