@@ -287,7 +287,9 @@ mod tests {
             c.env(k, v);
         }
         let mut child = c.stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped()).spawn().unwrap();
-        child.stdin.take().unwrap().write_all(stdin.as_bytes()).unwrap();
+        if let Err(e) = child.stdin.take().unwrap().write_all(stdin.as_bytes()) {
+            assert_eq!(e.kind(), std::io::ErrorKind::BrokenPipe, "{e}");
+        }
         child.wait_with_output().unwrap()
     }
 
@@ -301,6 +303,13 @@ mod tests {
         assert!(String::from_utf8_lossy(&broken.stderr).contains(crate::kill_guard::KILL_GUARD_UNAVAILABLE_MSG));
         let remote = run_sh(&remote_command("/no/such/kill-guard.sh"), &[("AM_BOT_ID", "b1")], "{}");
         assert_eq!(remote.status.code(), Some(2));
+    }
+
+    #[test]
+    fn a_command_that_never_reads_stdin_still_reports_its_exit_code() {
+        let big = "x".repeat(1 << 20);
+        let outside = run_sh(&local_command(Path::new("/no/such/data")), &[], &big);
+        assert!(outside.status.success() && outside.stdout.is_empty());
     }
 
     #[test]
