@@ -170,6 +170,11 @@ async fn flush_queued_inner<C: QueueContext>(app: &C, bot_id: &str) -> anyhow::R
         schedule_flush_retry(app, bot_id, wait);
         return Ok(());
     }
+    if bot.kind == "agy" && super::agy_busy::holds(&run.id, &turn.id) {
+        tracing::info!(bot = %bot_id, turn = %turn.id, "agy 還有背景工作或子 agent 在跑（herdr 仍報 idle）：排隊的 prompt 等它完全閒置再送");
+        schedule_flush_retry(app, bot_id, std::time::Duration::from_secs(15));
+        return Ok(());
+    }
     if !queued_from_the_user(app, &turn).await {
         if let Some(left) = app.interrupt_grace_left(&bot, &run, &conv).await {
         tracing::info!(bot = %bot_id, turn = %turn.id, wait_s = left.as_secs(), "使用者剛 interrupt：排隊的派工等寬限結束再送");

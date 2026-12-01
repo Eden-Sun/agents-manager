@@ -307,6 +307,16 @@ mod flush_queue_tests {
         assert!(!f.env.herdr.methods().iter().any(|m| m == "agent.prompt" || m == "pane.send_text"));
     }
 
+    #[tokio::test]
+    async fn an_agy_run_with_background_work_keeps_the_awaits_idle_prompt_queued() {
+        let f = queued_kind("agy", "test").await;
+        sqlx::query("UPDATE turns SET awaits_idle=1 WHERE id=?").bind(&f.turn_id).execute(f.env.app.db()).await.unwrap();
+        crate::lifecycle::agy_busy::mark_not_idle(&f.run_id, &f.turn_id);
+        flush_queued_locked(&f.env.app, &f.bot_id).await.unwrap();
+        assert_eq!(turn(&f.env.app, &f.turn_id).await.status, "queued", "herdr 報 idle 但 agy 還有背景工作：不送");
+        assert!(!f.env.herdr.methods().iter().any(|m| m == "agent.prompt" || m == "pane.send_text"));
+    }
+
     /// Running bot with one queued prompt. `session` other than `"test"` makes `client_for_run` fail
     /// (a host that dropped out between queueing and flush).
     async fn queued(session: &str) -> Fixture {
