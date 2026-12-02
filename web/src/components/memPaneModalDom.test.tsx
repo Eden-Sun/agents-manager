@@ -68,3 +68,21 @@ test('回來之後才排下一趟，畫面是最後回來的那一張', async ()
     timers.restore()
   }
 })
+
+test('回前景時上一趟還沒回來：等它回來就立刻補讀', async () => {
+  const timers = installManualClockTimers()
+  const h = holdPaneReads()
+  try {
+    await mount(<MemPaneModal host="local" p={proc} onClose={() => {}} />)
+    await act(async () => void document.dispatchEvent(new Event('visibilitychange')))
+    assert.equal(h.calls.n, 1)
+    await act(async () => {
+      h.resolvers[0](frame('frame-1'))
+      await timers.clock.advance(20)
+    })
+    assert.equal(h.calls.n, 2)
+  } finally {
+    h.restore()
+    timers.restore()
+  }
+})

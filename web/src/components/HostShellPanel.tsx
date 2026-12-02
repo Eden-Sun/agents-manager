@@ -177,6 +177,7 @@ export function HostShellPanel({
     if (xtermMode) return
     let alive = true
     let busy = false
+    let readAgain = false
     let timer: ReturnType<typeof setTimeout> | null = null
     const next = () => {
       if (alive) timer = setTimeout(() => void tick(), syncOn ? SYNC_POLL_MS : IDLE_POLL_MS)
@@ -204,10 +205,17 @@ export function HostShellPanel({
         if (alive) setErr(denied ?? (e instanceof Error ? e.message : String(e)))
       }
       busy = false
-      next()
+      if (alive && readAgain) {
+        readAgain = false
+        void tick()
+      } else next()
     }
     const onVisible = () => {
-      if (document.visibilityState !== 'visible' || busy) return
+      if (document.visibilityState !== 'visible') return
+      if (busy) {
+        readAgain = true
+        return
+      }
       if (timer) clearTimeout(timer)
       timer = null
       void tick()

@@ -21,6 +21,7 @@ export function MemPaneModal({ host, p, onClose }: { host: string; p: MemProcess
   useEffect(() => {
     let alive = true
     let busy = false
+    let readAgain = false
     let timer: ReturnType<typeof setTimeout> | null = null
     const next = () => {
       if (alive) timer = setTimeout(() => void tick(), REFRESH_MS)
@@ -41,10 +42,17 @@ export function MemPaneModal({ host, p, onClose }: { host: string; p: MemProcess
         if (alive) setErr(e instanceof Error ? e.message : t('讀不到'))
       }
       busy = false
-      next()
+      if (alive && readAgain) {
+        readAgain = false
+        void tick()
+      } else next()
     }
     const onVisible = () => {
-      if (document.visibilityState !== 'visible' || busy) return
+      if (document.visibilityState !== 'visible') return
+      if (busy) {
+        readAgain = true
+        return
+      }
       if (timer) clearTimeout(timer)
       timer = null
       void tick()

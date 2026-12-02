@@ -54,3 +54,37 @@ test('背景時不打 /terminal，回前景立刻補一次', async () => {
     setVisibility('visible')
   }
 })
+
+test('回前景時前一趟還沒回來：等它回來立刻補一次，不變成兩條輪詢鏈；卸載後不補', async () => {
+  resetStoreForTest()
+  const pending: (() => void)[] = []
+  useStore.setState({
+    readTerminal: () =>
+      new Promise<TerminalSnapshot>((resolve) => {
+        pending.push(() => resolve({ text: '', revision: null, truncated: false, source: 'visible', pane_id: null, columns: null, rows: null } as TerminalSnapshot))
+      }),
+  })
+  const show = () => act(async () => void document.dispatchEvent(new Event('visibilitychange')))
+  setVisibility('visible')
+  const timers = installManualClockTimers()
+  try {
+    await mount(<Probe botId="b1" />)
+    await show()
+    assert.equal(pending.length, 1, '前一趟還在路上，不同時讀兩趟')
+    await act(async () => pending[0]())
+    assert.equal(pending.length, 2, '回來後立刻補一次')
+
+    await act(async () => pending[1]())
+    assert.equal(pending.length, 2, '補過就回到一般間隔')
+    await act(async () => timers.clock.advance(1000))
+    assert.equal(pending.length, 3)
+
+    await show()
+    timers.restore()
+    await unmountAll()
+    await act(async () => pending[2]())
+    assert.equal(pending.length, 3, '卸載後不再讀')
+  } finally {
+    timers.restore()
+  }
+})
