@@ -1,5 +1,6 @@
 import test, { after, afterEach, before } from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { act, click, mount, setupDom, teardownDom, unmountAll } from '../testing/domHarness'
 import { rawTransport } from '../api/index'
 import { toDeployWait } from '../api/deployWait'
@@ -88,4 +89,14 @@ test('header：在等才出現；「現在換版」「先等」打對的端點�
   } finally {
     rawTransport.request = orig
   }
+})
+
+test('手機版 .deploy-wait-pop 以 fixed 貼齊左右邊距，避免被螢幕右邊界裁切', () => {
+  const css = readFileSync(new URL('./deployWait.css', import.meta.url), 'utf8')
+  const m = css.match(/@media\s*\(width\s*<=\s*640px\)\s*\{([\s\S]*)\}/)
+  assert.ok(m)
+  assert.match(m[1], /\.deploy-wait-pop\s*\{[^}]*position:\s*fixed/)
+  assert.match(m[1], /\.deploy-wait-pop\s*\{[^}]*left:\s*12px/)
+  assert.match(m[1], /\.deploy-wait-pop\s*\{[^}]*right:\s*12px/)
+  assert.match(m[1], /\.deploy-wait-pop\s*\{[^}]*width:\s*auto/)
 })
