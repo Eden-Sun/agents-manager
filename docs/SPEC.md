@@ -1373,6 +1373,8 @@ user 文字先照 CLI 自己的拆法還原（`lifecycle::pasted_content`，只�
 - **UI 只標沒人補救的那一種**（2026-09-16）：turn JSON 同時帶 `delivery_verified` 與 `auto_resend`；
   無證據＋會重送 → 只在 hover 說明，無證據＋不重送 → 畫「未驗證送達」。理由與實作見 UI-DECISIONS 與 `web/src/lib/deliveryNotice.ts`。
 
+Codex 派工含 `$`、`@` 或以 `/` 開頭時走 pane 路徑，以便檢查送出鍵的目標。pane 貼上後會先讀輸入框上方的補全選單（如 `enter insert · esc close`、`enter/tab insert · esc close`）。選單開著時先比對草稿，再按一次 Esc，重讀確認選單已關且原稿仍在才按送出鍵。同步補按、idle 收尾及 watchdog 補按沿用同一檢查與既有重試額度。第一個字元為 `/` 的多行派工，貼上時暫加一個前導空格以略過 Codex 的斜線指令解析，Codex 送出時會去掉該空格。
+
 **結果五種，對呼叫端意義不同**：
 - `Submitted`：打字進 pane，而且有無損證據證明送出。verified=1、**不**自動重送：證據就是「已經進了 session」，
   stall 時畫面上找不到回音（長段貼上被 TUI 摺成 `[Pasted text …]`）再打一次只會做兩次（review3 c3 M4）。

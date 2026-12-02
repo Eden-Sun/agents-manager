@@ -185,6 +185,9 @@ pub async fn deliver(
             KeyFate::Unknown => match app.send_now_landed(client, run, bot, text, &typed).await {
                 Landed::Yes(d) => break Some(d),
                 Landed::No if presses < 2 => {
+                    if !super::delivery::retry_submit_ready(client, &bot.kind, text, &typed).await.unwrap_or(false) {
+                        return unknown(bot, run, interrupted, SentProof::of(&typed, text), "retry_composer_unconfirmed");
+                    }
                     tracing::warn!(bot = %bot.name, "插隊送出：送出鍵沒有回、字還在框裡——鍵沒生效，再按一次");
                     fate = key_fate(&press_submit(client, &typed).await);
                     presses += 1;

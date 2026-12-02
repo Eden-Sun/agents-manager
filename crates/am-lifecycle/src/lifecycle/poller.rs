@@ -939,7 +939,10 @@ async fn nudge_unsent_prompt(app: &(impl crate::capabilities::Db + crate::capabi
     let Some(pane) = run.pane_id.clone() else { return Ok(false) };
     let Ok(client) = client_for_run(app, &run).await else { return Ok(false) };
     let Ok(screen) = super::delivery::read_styled(&client, &pane, "visible", 80).await else { return Ok(false) };
-    if !sent.iter().any(|p| composer_holds_prompt(&bot.kind, &screen, p)) {
+    let Some(text) = sent.iter().find(|p| composer_holds_prompt(&bot.kind, &screen, p)) else {
+        return Ok(false);
+    };
+    if !super::delivery::dismiss_codex_completion(&client, &pane, &bot.kind, &screen, text).await? {
         return Ok(false);
     }
     if let Err(e) = client.pane_send_keys(&pane, &["Enter"]).await {

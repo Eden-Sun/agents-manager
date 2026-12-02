@@ -233,7 +233,7 @@ async fn still_in_box(app: &impl StuckTurnContext, run: &db::Run, bot: &db::Bot,
 }
 
 /// 補按一次 Enter：host 世代沒換、run 與 in-flight turn 還是同一筆、框裡的字仍然是這一則才按
-/// （畫面在 fence 外讀過一次，fence 內送鍵前再讀一次）。沒按就退還額度，這一輪不收。
+/// （畫面在 fence 外讀過一次，fence 內送鍵前再讀一次）。畫面或回合對不上就退還額度；選單或送鍵處理失敗則用掉額度。
 async fn press_enter_once(app: &impl StuckTurnContext, run: &db::Run, kind: &str, turn: &db::Turn, sent: &[String]) -> anyhow::Result<Recovery> {
     let pressed = match client_for_run(app, run).await {
         Ok(client) => {
@@ -245,7 +245,13 @@ async fn press_enter_once(app: &impl StuckTurnContext, run: &db::Run, kind: &str
                 let Ok(screen) = super::delivery::read_composer(&client, &pane).await else {
                     return anyhow::Ok(false);
                 };
-                if !sent.iter().any(|p| super::poller::composer_holds_prompt(kind, &screen, p)) {
+                let Some(text) = sent.iter().find(|p| super::poller::composer_holds_prompt(kind, &screen, p)) else {
+                    return anyhow::Ok(false);
+                };
+                if !super::delivery::dismiss_codex_completion(&client, &pane, kind, &screen, text).await? {
+                    anyhow::bail!("Codex completion could not be dismissed with the draft intact");
+                }
+                if kind == "codex" && !still_the_same(app, run, turn).await? {
                     return anyhow::Ok(false);
                 }
                 client.pane_send_keys(&pane, &["Enter"]).await?;
@@ -266,7 +272,7 @@ async fn press_enter_once(app: &impl StuckTurnContext, run: &db::Run, kind: &str
             Ok(Recovery::Wait)
         }
         Err(e) => {
-            tracing::warn!(turn = %turn.id, error = %e, "pressing Enter for a prompt left in the composer failed; not pressing it again");
+            tracing::warn!(turn = %turn.id, error = %e, "could not retry a prompt left in the composer; the retry budget is spent");
             Ok(Recovery::Wait)
         }
     }

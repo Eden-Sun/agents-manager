@@ -294,6 +294,14 @@ pub async fn step(app: &impl RelayWatchContext, w: &mut Watch, now: Instant) -> 
             Err(_) => return Step::Waiting,
         }
     }
+    match super::delivery::dismiss_codex_completion(&client, &pane, &bot.kind, &fresh.text, &w.text).await {
+        Ok(true) => {}
+        Ok(false) => return Step::Waiting,
+        Err(error) => {
+            tracing::warn!(%error, run = %w.run_id, "could not dismiss the Codex completion before nudging a relayed prompt");
+            return Step::Waiting;
+        }
+    }
     if let Err(e) = client.pane_send_keys(&pane, &["Enter"]).await {
         tracing::warn!(error = ?e, run = %w.run_id, "could not re-send Enter for a relayed prompt");
         return Step::Waiting;

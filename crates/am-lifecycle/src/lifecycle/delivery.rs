@@ -609,7 +609,8 @@ pub async fn plan_delivery(
             }
         };
     let resumed_claude = bot.kind == "claude" && (run.resume_session_id.is_some() || run.resume_outcome.is_some());
-    if !(force_pane || marked || resumed_claude || !agent_prompt_usable(client, &target).await) {
+    let guarded_codex_paste = bot.kind == "codex" && (text.contains(['$', '@']) || text.starts_with('/'));
+    if !(force_pane || marked || resumed_claude || guarded_codex_paste || !agent_prompt_usable(client, &target).await) {
         return Ok(Ok(Plan::AgentPrompt { target }));
     }
     let Some(pane) = run.pane_id.as_deref().map(str::trim).filter(|p| !p.is_empty()).map(str::to_string) else {
@@ -870,7 +871,11 @@ const BRACKETED_PASTE_OPEN: &str = "\x1b[200~";
 const BRACKETED_PASTE_CLOSE: &str = "\x1b[201~";
 
 /// agy 空輸入列的第一個 `?`（開快捷鍵說明）、`!`（進 bash 模式並吃掉字元）、`@`（開檔案選單）會被當成快捷鍵而不進輸入列；用 bracketed paste 包住那一個字元，其餘照舊直送，原文一字不改。
+/// Codex 用貼上時的開頭空格略過 slash 指令辨識，送出時會去掉這個空格。
 pub(super) fn send_pieces(kind: &str, text: &str) -> Vec<String> {
+    if kind == "codex" && text.starts_with('/') && text.contains('\n') {
+        return vec![format!(" {text}")];
+    }
     let lead = text.chars().next().filter(|c| matches!(c, '?' | '!' | '@'));
     match lead {
         Some(c) if kind == "agy" => {
@@ -1043,13 +1048,73 @@ pub async fn type_text(
         BoxState::Empty => return Ok(Typing::Done(Delivered::Unproven("nothing_typed"))),
         BoxState::Unready => return Ok(Typing::Done(Delivered::Unproven("composer_unreadable"))),
     }
+    if !dismiss_codex_completion(client, &pane, &bot.kind, &seen, text).await? {
+        return Ok(Typing::Done(Delivered::Unproven("codex_completion_unresolved")));
+    }
     Ok(Typing::Ready(Typed { pane, proof, submit, offset, baseline, structured }))
+}
+
+/// Codex draws inline completions immediately above its current composer.
+fn codex_completion_open(screen: &str) -> bool {
+    use crate::composer_parse::{codex_main_conversation, composer_row, strip_ansi};
+    let scoped = codex_main_conversation(screen);
+    let plain = strip_ansi(&scoped);
+    let rows: Vec<_> = plain.lines().collect();
+    let Some(composer) = composer_row("codex", &rows) else { return false };
+    let mut above = rows[..composer].iter().rev();
+    let mut menu = above.clone().map(|row| row.trim()).filter(|row| !row.is_empty());
+    match menu.next() {
+        Some(hint) if hint.starts_with("enter insert") && hint.contains("esc close") => {
+            return menu.take(2).any(|row| row == "no matches" || row.contains("[Skill]") || row.contains("[App]") || row.contains("[Plugin]"));
+        }
+        Some(hint) if hint.starts_with("enter/tab insert · esc close") => {
+            return hint.contains("↑/↓ select") || menu.take(16).any(|row| row == "Mentions" || row == "no matches");
+        }
+        _ => {}
+    }
+    let Some(prefix) = rows[composer].strip_prefix("› /").map(str::trim_end) else { return false };
+    !prefix.chars().any(char::is_whitespace)
+        && above.find(|row| row.starts_with("› /") || !row.starts_with("  /")).is_some_and(|row| {
+            row.strip_prefix("› /")
+                .and_then(|option| option.split_once("  "))
+                .is_some_and(|(command, description)| command.starts_with(prefix) && !description.trim().is_empty())
+        })
+}
+
+fn codex_draft_ready_after_escape(screen: &str, text: &str) -> bool {
+    !codex_completion_open(screen)
+        && super::prompt::agent_prompt_dialog_reason("codex", screen).is_none()
+        && composer_still_holds("codex", screen, text)
+}
+
+/// Esc is safe only on the inline menu, and Enter needs a fresh confirmation of the same draft.
+pub(super) async fn dismiss_codex_completion(client: &HerdrClient, pane: &str, kind: &str, screen: &str, text: &str) -> anyhow::Result<bool> {
+    if kind != "codex" || !codex_completion_open(screen) {
+        return Ok(true);
+    }
+    if super::prompt::agent_prompt_dialog_reason(kind, screen).is_some() || !composer_still_holds(kind, screen, text) {
+        return Ok(false);
+    }
+    client.pane_send_keys(pane, &["Escape"]).await?;
+    tokio::time::sleep(pane_settle(Duration::from_millis(TYPE_SETTLE_MS))).await;
+    Ok(codex_draft_ready_after_escape(&read_composer(client, pane).await?, text))
 }
 
 /// 按送出鍵。插隊送出時，會打斷正在跑的那一回合的是**這一顆鍵**，不是上面打的字——claude 忙的時候框裡照樣可以打字，
 /// 回合照跑（#120）。
 pub async fn press_submit(client: &HerdrClient, t: &Typed) -> anyhow::Result<()> {
     client.pane_send_keys(&t.pane, t.submit.keys()).await
+}
+
+pub(super) async fn retry_submit_ready(client: &HerdrClient, kind: &str, text: &str, t: &Typed) -> anyhow::Result<bool> {
+    if kind != "codex" {
+        return Ok(true);
+    }
+    let screen = read_composer(client, &t.pane).await?;
+    if !may_press_retry_submit(kind, &screen, text, false, false) {
+        return Ok(false);
+    }
+    dismiss_codex_completion(client, &t.pane, kind, &screen, text).await
 }
 
 fn may_press_retry_submit(
@@ -1178,6 +1243,9 @@ pub async fn confirm_submitted(
             }
             BoxState::Unready => {}
             BoxState::NonEmpty if may_press_retry_submit(&bot.kind, &now, text, false, pressed_again) => {
+                if !dismiss_codex_completion(client, pane, &bot.kind, &now, text).await? {
+                    break;
+                }
                 tracing::warn!(run = %run.id, bot = %bot.name, ?submit, retry = 1, max_retries = 1, "prompt still in the composer after the submit key; pressing it again");
                 client.pane_send_keys(pane, submit.keys()).await?;
                 pressed_again = true;
@@ -1316,6 +1384,54 @@ mod plain_warn_tests {
 
 #[cfg(test)]
 mod tests {
+    const CODEX_COMPLETION_DRAFT: &str = "這是隔離的測試，請只回覆測試字樣。\n第二行測試派工輸入框。\n第三行應完整保留 $AM_OUTBOX";
+    const CODEX_COMPLETION_DRAFT_SCREEN: &str = "\
+› 這是隔離的測試，請只回覆測試字樣。
+  第二行測試派工輸入框。
+  第三行應完整保留 $AM_OUTBOX
+
+  GPT-6.2-Sol default · /tmp/am-codex-popup
+";
+
+    #[test]
+    fn codex_completion_footers_above_the_current_composer_are_detected() {
+        for popup in [
+            "no matches\n\n  \x1b[2menter insert · esc close\x1b[0m\n\n",
+            "  Mentions\n  path\n  no matches\n\n  enter/tab insert · esc close · ↑/↓ select · ←/→ filter\n\n",
+        ] {
+            assert!(super::codex_completion_open(&format!("{popup}{CODEX_COMPLETION_DRAFT_SCREEN}")));
+            let history = format!("{popup}› 引用選單的舊問題\n\n• 舊回覆\n\n{CODEX_COMPLETION_DRAFT_SCREEN}");
+            assert!(!super::codex_completion_open(&history));
+        }
+        assert!(!super::codex_completion_open(CODEX_COMPLETION_DRAFT_SCREEN));
+        let quoted_hint = format!("• 可用的快捷鍵如下\n\n  enter insert · esc close\n\n{CODEX_COMPLETION_DRAFT_SCREEN}");
+        assert!(!super::codex_completion_open(&quoted_hint));
+        let matching_skill = format!("› Create pet  [Skill] Create pets\n↓\n  enter insert · esc close\n\n{CODEX_COMPLETION_DRAFT_SCREEN}");
+        assert!(super::codex_completion_open(&matching_skill));
+        assert!(super::codex_completion_open("› /model  choose what model and reasoning effort to use\n› /mo\n  GPT-6.2-Sol default · /tmp/am-codex-popup\n"));
+        assert!(super::codex_completion_open("› /model  choose what model and reasoning effort to use\n  /fast  2x speed\n› /\n  GPT-6.2-Sol default · /tmp/am-codex-popup\n"));
+        assert!(!super::codex_completion_open("  /model  choose what model and reasoning effort to use\n› /這是一般訊息\n  第二行\n  GPT-6.2-Sol default · /tmp/am-codex-popup\n"));
+    }
+
+    #[test]
+    fn codex_escape_requires_both_a_closed_menu_and_the_same_draft() {
+        assert!(super::codex_draft_ready_after_escape(CODEX_COMPLETION_DRAFT_SCREEN, CODEX_COMPLETION_DRAFT));
+        let menu = format!("no matches\n\n  enter insert · esc close\n\n{CODEX_COMPLETION_DRAFT_SCREEN}");
+        assert!(super::may_press_retry_submit("codex", &menu, CODEX_COMPLETION_DRAFT, false, false));
+        assert!(!super::codex_draft_ready_after_escape(&menu, CODEX_COMPLETION_DRAFT));
+        assert!(!super::codex_draft_ready_after_escape("›\n\n  GPT-6.2-Sol default · /tmp/am-codex-popup\n", CODEX_COMPLETION_DRAFT));
+        let edited = CODEX_COMPLETION_DRAFT_SCREEN.replace("$AM_OUTBOX", "$OTHER");
+        assert!(!super::codex_draft_ready_after_escape(&edited, CODEX_COMPLETION_DRAFT));
+    }
+
+    #[test]
+    fn codex_multiline_prose_can_start_with_a_slash() {
+        let text = "/請回覆這段文字\n第二行";
+        assert_eq!(super::send_pieces("codex", text), vec![format!(" {text}")]);
+        assert_eq!(super::send_pieces("codex", "/help"), vec!["/help".to_string()]);
+        assert_eq!(super::send_pieces("claude", text), vec![text.to_string()]);
+    }
+
     #[test]
     fn agy_leading_question_mark_is_pasted_alone_and_the_text_is_unchanged() {
         let joined = |k: &str, t: &str| super::send_pieces(k, t).concat();
