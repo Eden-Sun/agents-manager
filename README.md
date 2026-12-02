@@ -117,7 +117,7 @@ cargo build --release -p agents-managerd
 ./target/release/agents-managerd serve
 ```
 
-Then open **http://127.0.0.1:7788** (signed in automatically; on a phone or other device on the same network, open `http://<host-ip>:7788`). Click **Add Project**, then **Add Bot**, and start chatting.
+Then open **http://127.0.0.1:7788** (signed in automatically; new installations listen on `127.0.0.1` only — to connect a phone or another device, enable **Environment Settings → Hosts → Allow other devices to connect** and copy an address). Click **Add Project**, then **Add Bot**, and start chatting.
 
 ## Windows
 
@@ -155,6 +155,7 @@ See [`docs/FRONTEND.md`](docs/FRONTEND.md), [`docs/AGENT-VERIFY.md`](docs/AGENT-
 | [`docs/HOOK.md`](docs/HOOK.md) | How each CLI's hooks report replies |
 | [`docs/UI-DECISIONS.md`](docs/UI-DECISIONS.md) | Settled interface trade-offs |
 | [`docs/PACKAGING.md`](docs/PACKAGING.md) | Packaging macOS `.dmg` and Windows `.zip` |
+| [`docs/README-windows.md`](docs/README-windows.md) | Windows 11 x64 setup, phone access, updates, limits, and troubleshooting |
 
 ## License
 

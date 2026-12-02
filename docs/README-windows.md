@@ -20,8 +20,15 @@ v0.3.0 is the **first stable release that includes Windows**: `agents-managerd.e
    | Antigravity (`agy`) | `winget install --id Google.AntigravityCLI -e` |
    | Grok | `winget install --id xAI.GrokBuild -e` |
 
-3. Download `agents-managerd-<version>-windows-x64.zip` from [Releases](https://github.com/Eden-Sun/agents-manager/releases/latest) and extract it. The `.sha256` file next to it has the checksum.
-4. Double-click `agents-managerd.exe` in the extracted directory. The executable is unsigned, so SmartScreen may block the first start: choose **More info → Run anyway**（其他資訊 → 仍要執行）.
+3. Open a **new** PowerShell window so it picks up the updated `PATH`, verify `herdr`, and sign in to each CLI you installed once before starting Agents Manager:
+
+   ```powershell
+   herdr --version      # must be 0.9.5 or newer
+   claude --version     # then run `claude` once to finish sign-in (or `codex` / `agy` / `grok`)
+   ```
+
+4. Download `agents-managerd-<version>-windows-x64.zip` from [Releases](https://github.com/Eden-Sun/agents-manager/releases/latest) and extract it to a permanent folder (for example `C:\Tools\agents-manager`, not inside `Downloads` where it may be cleaned up). The `.sha256` file next to it has the checksum.
+5. Double-click `agents-managerd.exe` in the extracted directory. The executable is unsigned, so SmartScreen may block the first start: choose **More info → Run anyway**（其他資訊 → 仍要執行）.
 
 A console window opens and, once the daemon is ready, your default browser opens <http://127.0.0.1:7788>. **Closing the console window stops Agents Manager.** Double-clicking again while it runs only opens the page. If it cannot start, the window shows the error until you press Enter.
 
@@ -31,9 +38,38 @@ To start it from PowerShell instead, open a **new** window after installing herd
 .\agents-managerd.exe serve
 ```
 
-Only this computer can open the page by default. To connect a phone, open **Environment Settings → Hosts → Allow other devices to connect** and copy an address. The switch takes effect immediately. Windows may ask you to allow access through the firewall. **Every device that can reach it gets full control without a password.** Use this on a network you trust.
-
 Run the daemon and herdr with the same privileges: an elevated herdr server only accepts elevated clients.
+
+## First project and bot
+
+1. Open <http://127.0.0.1:7788> (signed in automatically on this computer).
+2. If the Setup banner reports a missing `herdr` or CLI, install it with the command shown, open a new terminal to verify it is in `PATH`, and press **Check again** in the web UI.
+3. Click **Add Project** and enter a Windows folder path (for example `C:\Users\<you>\code\my-repo`).
+4. Click **Add Bot**, pick the installed CLI kind (`claude`, `codex`, `agy`, or `grok`), and send your first message.
+
+## Connect from your phone or another device
+
+Only this computer (`127.0.0.1`) can open the page by default.
+
+1. Open **Environment Settings → Hosts → Allow other devices to connect** and turn it on. The switch takes effect immediately.
+2. When Windows Defender Firewall prompts, allow access on **Private networks** (avoid Public networks).
+3. Copy one of the LAN or Tailscale addresses shown in that panel and open it on your phone.
+
+**Every device that can reach it gets full control without a password.** Use this only on a network you trust (such as home Wi-Fi or Tailscale).
+
+## Updating on Windows
+
+One-click updates are not supported on Windows yet. To update manually:
+
+1. Close the running `agents-managerd.exe` console window (or press Ctrl-C if started from PowerShell).
+2. Download the new `agents-managerd-<version>-windows-x64.zip` from [Releases](https://github.com/Eden-Sun/agents-manager/releases/latest) and extract it over the old folder. Your settings and history stay in `%APPDATA%\agents-manager` and are preserved.
+3. Update `herdr` and your agent CLIs with winget:
+
+   ```powershell
+   winget upgrade Herdr.Herdr
+   ```
+
+4. Double-click `agents-managerd.exe` again to restart.
 
 ## Startup check
 
@@ -68,6 +104,14 @@ The web UI shows "Not supported on Windows yet" for these, and the API answers `
 - Windows Service, installer, automatic start and code signing.
 
 [WSL2](https://learn.microsoft.com/windows/wsl/install) has the complete feature set: follow the [Linux quick start](https://github.com/Eden-Sun/agents-manager#quick-start) there, with Linux herdr and the CLIs installed inside WSL2, and open `http://localhost:7788` from your Windows browser. It uses its own data directory. Do not run both daemons on port 7788 at once.
+
+## Troubleshooting
+
+- **SmartScreen blocks `agents-managerd.exe`**: Click **More info → Run anyway**（其他資訊 → 仍要執行）. The binary is currently unsigned.
+- **`herdr` or a CLI shows as missing right after `winget install`**: Windows updates `PATH` only for newly opened processes. Close and restart `agents-managerd.exe` (or open a new PowerShell window) and click **Check again** in the web UI.
+- **`herdr` is installed but unreachable**: Make sure `agents-managerd.exe` and `herdr` run at the same privilege level (both standard user or both Administrator).
+- **Port 7788 is already in use**: Check whether another `agents-managerd.exe` window or a WSL2 daemon is already listening on 7788; stop one of them before starting again.
+- **Refuses to start with a `%APPDATA%\agents-manager` permission error**: Run the `icacls` command printed in the console window so only your Windows account can access the data directory.
 
 ## Report a problem
 

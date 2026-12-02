@@ -117,7 +117,7 @@ cargo build --release -p agents-managerd
 ./target/release/agents-managerd serve
 ```
 
-启动后打开 **http://127.0.0.1:7788**（自动登录；同一网络的手机或其他设备请打开 `http://<主机 IP>:7788`）。点击 **新增 Project**、再点击 **新增 Bot** 即可开始对话。
+启动后打开 **http://127.0.0.1:7788**（自动登录；新安装默认仅监听本机 `127.0.0.1`，要从手机或其他设备连接请先到「环境设置 → 主机」开启「允许其他设备连接」并复制地址）。点击 **新增 Project**、再点击 **新增 Bot** 即可开始对话。
 
 ## Windows
 
@@ -155,6 +155,7 @@ cargo dev                   # 同时启动 daemon (:7788) 与 Vite (:5173)，car
 | [`docs/HOOK.md`](docs/HOOK.md) | 各 CLI hook 回报机制 |
 | [`docs/UI-DECISIONS.md`](docs/UI-DECISIONS.md) | 已定案的界面取舍 |
 | [`docs/PACKAGING.md`](docs/PACKAGING.md) | 打包 macOS `.dmg` 和 Windows `.zip` |
+| [`docs/README-windows.md`](docs/README-windows.md) | Windows 11 x64 安装教程、手机连接、更新方式、限制与排错 |
 
 ## 许可
 

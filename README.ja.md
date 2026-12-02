@@ -117,7 +117,7 @@ cargo build --release -p agents-managerd
 ./target/release/agents-managerd serve
 ```
 
-起動後、ブラウザで **http://127.0.0.1:7788** を開きます（自動サインイン。同じネットワークのスマートフォンや別端末からは `http://<ホストIP>:7788` を開きます）。**Add Project** → **Add Bot** を選べばチャットを始められます。
+起動後、ブラウザで **http://127.0.0.1:7788** を開きます（自動サインイン。新規インストールでは `127.0.0.1` のみで待ち受けるため、スマートフォンや別端末から接続する場合は「環境設定 → ホスト」で他の端末からの接続を有効にし、表示されたアドレスをコピーしてください）。**Add Project** → **Add Bot** を選べばチャットを始められます。
 
 ## Windows
 
@@ -155,6 +155,7 @@ cargo dev                   # daemon (:7788) と Vite (:5173) を同時起動（
 | [`docs/HOOK.md`](docs/HOOK.md) | 各 CLI の hook による応答通知 |
 | [`docs/UI-DECISIONS.md`](docs/UI-DECISIONS.md) | 確定済みの UI 設計判断 |
 | [`docs/PACKAGING.md`](docs/PACKAGING.md) | macOS `.dmg` と Windows `.zip` のパッケージング |
+| [`docs/README-windows.md`](docs/README-windows.md) | Windows 11 x64 のセットアップ手順、スマホ接続、更新、制限事項、トラブルシューティング |
 
 ## ライセンス
 
