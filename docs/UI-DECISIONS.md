@@ -1962,4 +1962,4 @@ bot 其實還在正常回合（codex 7d 寫 0、codex-sol 還在回）。
 
 ## 側欄部署狀態獨立成列（2026-12-02，使用者選定方案 A）
 
-- **位置**：將 `.sidebar-head` 的 `.head-deploy`（`DeployNowBadge`、`DeployWaitChip`）由 `.head-brand-title` 移至 `.head-brand` 與 `.head-ram` 之間獨立成橫排可折行列（`.sidebar-head > .head-deploy`），無部署狀態時以 `:empty { display: none }` 零佔位隱藏，徹底避免「部署中」／「Deploying」在第一行被 `overflow: hidden` 切斷右邊框。
+- **位置**：將 `.sidebar-head` 的 `.head-deploy`（`DeployNowBadge`、`DeployWaitChip`）由 `.head-brand-title` 移至 `.head-brand` 上方獨立成橫排可折行列（`.sidebar-head > .head-deploy`），無部署狀態時以 `:empty { display: none }` 零佔位隱藏，徹底避免「部署中」／「Deploying」在標題列被 `overflow: hidden` 切斷右邊框。
