@@ -1196,7 +1196,7 @@ pub async fn confirm_submitted(
     let mut pressed_again = false;
     let mut history_conn = None;
     for _ in 0..SUBMIT_CHECKS {
-        tokio::time::sleep(Duration::from_millis(SUBMIT_SETTLE_MS)).await;
+        tokio::time::sleep(pane_settle(Duration::from_millis(SUBMIT_SETTLE_MS))).await;
         let now = read().await?;
         if bot.kind == "claude" && crate::tui_prompts::cold_resume_choice(&now).is_some() {
             if super::claude_resume_menu::accept_if_shown(app, run).await.is_err() {
