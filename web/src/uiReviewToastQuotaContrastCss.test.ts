@@ -7,10 +7,12 @@ const styles = read('./styles.css')
 const quota = read('./components/quotaStrip.css')
 const picker = read('./components/modelPicker.css')
 
-test('桌機 toast 墊在輸入列（dock）上方，沒有 dock 時仍高過專案設定的 Save 列', () => {
+test('桌機 toast 固定在右上角標題列下方，不壓輸入列與最新訊息', () => {
   const m = styles.match(/(?:^|\n)\.notices\s*\{([^}]*)\}/)
   assert.ok(m)
-  assert.match(m[1], /bottom:\s*calc\(var\(--composer-bottom-offset,\s*64px\)\s*\+\s*12px\)/)
+  assert.match(m[1], /top:\s*calc\(env\(safe-area-inset-top\)\s*\+\s*64px\)/)
+  assert.match(m[1], /right:\s*16px/)
+  assert.doesNotMatch(m[1], /bottom:/)
 })
 
 test('額度 stale 標記是標籤左側的小點，不疊到進度條，保留 tooltip 文字', () => {

@@ -1955,3 +1955,7 @@ bot 其實還在正常回合（codex 7d 寫 0、codex-sol 還在回）。
 - **插入**：結果插入「按下錄音時」的選取區，優先 `execCommand('insertText')` 讓 Ctrl+Z 可復原，另給「復原」鍵（手機沒有快捷鍵）；草稿再被改就收掉。轉錄途中草稿被改、已送出或切到別的 Bot（ChatPanel 以 botId 為 key 會 unmount，轉錄工作放在模組層 `voiceJob`），一律不自動插入，改顯示「轉錄完成：…」與「插入轉錄文字」由使用者決定插到目前的輸入框。空結果寫「沒有辨識到語音」。完成、取消或在麥克風鍵上按 Enter 都不會送出訊息。
 - **重試**：連線中斷（沒拿到回應）給「重試」，沿用同一個 `request_id` 讓 daemon 回快取結果、不重複計費；上游錯誤／逾時（408／429／5xx）給「再轉一次（可能再計費）」換新 ID；4xx（太大、太長、格式不符）不給重試。錄音 Blob 只在記憶體留 2 分鐘供重試，取消或成功即釋放。轉錄中的「取消」只停止等待，tooltip 註明已送出的錄音可能仍會計費。
 - **前端對 daemon 的期待**：`POST /api/bots/{id}/voice/transcriptions`，multipart 先 `request_id` 再 `audio`（檔名依實際 MIME：`voice.webm`／`voice.m4a`／`voice.ogg`），成功回 `{ "text": "…" }`；錯誤顯示回應的 `reason`。格式探測順序 WebM/Opus → MP4 → Ogg/Opus，都不支援就交給瀏覽器預設。mock 模式（`VITE_MOCK=1`）用假錄音與假逐字稿，`?mockVoice=insecure|unsupported|denied|fail|empty|slow` 模擬各狀態。
+
+## 桌機全局通知移至右上角標題列下方（2026-12-02，使用者拍板）
+
+- **位置**：寬於 1366px 的桌機，`.notices` 由原本輸入列上方改移至右上角標題列下方（`top: calc(env(safe-area-inset-top) + 64px); right: 16px`），避免在寬螢幕橫跨聊天區右緣與右側留白、壓到輸入列與最新訊息；與 `<= 1366px` 的右上角策略一致。平板（`top: +136px`）、手機（輸入列上方膠囊，仍保留 `--composer-bottom-offset`）、modal 開啟時讓到左下角的規則不變。
