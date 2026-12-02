@@ -349,6 +349,9 @@
         let (code, _, err) = sh_verdict(&script, None, "claude", r#"{"tool_input":{"command":"pkill -P 1"#);
         assert_eq!(code, Some(0), "截斷的 JSON 放行並記一行");
         assert!(err.contains("kill_guard"), "{err}");
+        let raw_newline = "{\"tool_input\": {\n \"command\": \"echo a\npkill -P 1\"\n}}";
+        let (_, out, _) = sh_verdict(&script, None, "claude", raw_newline);
+        assert!(out.contains("deny"), "字串裡的裸換行不是結尾：{out}");
     }
 
     #[test]

@@ -35,39 +35,26 @@ function junesc(p,    m, U, j, v, out) {
   }
   return out
 }
-function junescape(raw,    n, w, t, h, m, nq, Q, k, buf, mid, nb, out) {
-  n = length(raw); mid = ""; nb = 0
-  for (w = 1; w <= n; w += h) {
-    t = substr(raw, w, 4096); h = length(t)
+function jstring(s, i,    n, w, t, h, m, u, e, nq, Q, k, buf, mid, nb, out) {
+  JOK = 0; n = length(s); mid = ""; nb = 0
+  for (w = i; w <= n && !JOK; w += h) {
+    t = substr(s, w, 4096); h = length(t)
     if (w + h <= n && match(t, /\\+(u[0-9A-Fa-f]?[0-9A-Fa-f]?[0-9A-Fa-f]?)?$/)) {
       m = index(substr(t, RSTART), "u"); m = m ? m - 1 : RLENGTH
       if (m % 2) { h = RSTART + m - 2; t = substr(t, 1, h) }
     }
+    u = t; gsub(/\\\\/, "xx", u); gsub(/\\"/, "xx", u)
+    e = index(u, "\"")
+    if (e) { JOK = 1; t = substr(t, 1, e - 1) }
     nq = split(t, Q, /\\\\/); buf = ""
     for (k = 1; k <= nq; k++) buf = buf (k > 1 ? "\\" : "") junesc(Q[k])
     mid = mid buf
     if (length(mid) > 262144) { nb++; JB[nb] = mid; mid = "" }
   }
+  if (!JOK) return ""
   out = ""
   for (k = 1; k <= nb; k++) out = out JB[k]
   return out mid
-}
-function jstring(s, i,    n, P, k, e, raw, buf, mid, nb) {
-  JOK = 0
-  raw = substr(s, i)
-  n = split(raw, P, "\"")
-  e = 0
-  for (k = 1; k < n; k++) if (!match(P[k], /\\+$/) || RLENGTH % 2 == 0) { e = k; break }
-  if (e == 0) return ""
-  JOK = 1
-  buf = ""; mid = ""; nb = 0
-  for (k = 1; k <= e; k++) {
-    buf = buf (k > 1 ? "\"" : "") P[k]
-    if (length(buf) > 4096) { mid = mid buf; buf = ""; if (length(mid) > 262144) { nb++; JB[nb] = mid; mid = "" } }
-  }
-  raw = ""
-  for (k = 1; k <= nb; k++) raw = raw JB[k]
-  return junescape(raw mid buf)
 }
 function payload_command(s,    r) {
   if (!match(s, /"([cC][oO][mM][mM][aA][nN][dD]([lL][iI][nN][eE])?|[cC][mM][dD])"[ \t\r\n]*:[ \t\r\n]*"/)) return ""
