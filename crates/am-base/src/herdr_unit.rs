@@ -24,12 +24,15 @@ fn instance_name_ok(session: &str) -> bool {
 
 impl UnitStart {
     /// 這台該不該、能不能交給 systemd。非 Linux 一律 `None`。
+    #[cfg(target_os = "linux")]
     pub fn for_this_host(session: &str) -> Option<Self> {
-        if !cfg!(target_os = "linux") {
-            return None;
-        }
         let uid = unsafe { libc::getuid() };
         Self::systemd(uid, std::env::var_os("XDG_RUNTIME_DIR").is_some(), session)
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    pub fn for_this_host(_session: &str) -> Option<Self> {
+        None
     }
 
     /// daemon 不是從登入 session 起的（沒有 pam_systemd）就沒有 `XDG_RUNTIME_DIR`，`systemctl --user`
@@ -47,6 +50,7 @@ impl UnitStart {
         })
     }
 
+    #[cfg(unix)]
     pub fn run(&self) -> Result<(), String> {
         let out = std::process::Command::new(&self.program)
             .args(&self.args)
@@ -60,6 +64,11 @@ impl UnitStart {
             let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
             Err(if err.is_empty() { format!("{} {} rc={:?}", self.program, self.args.join(" "), out.status.code()) } else { err })
         }
+    }
+
+    #[cfg(not(unix))]
+    pub fn run(&self) -> Result<(), String> {
+        Err("unsupported_on_windows: systemd".into())
     }
 }
 

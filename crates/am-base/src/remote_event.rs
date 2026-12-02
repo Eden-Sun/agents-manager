@@ -8,9 +8,13 @@
 //! 所有檔案與鎖檔強制 POSIX 0600。
 
 use serde::Serialize;
+#[cfg(unix)]
 use std::fs::{File, OpenOptions};
+#[cfg(unix)]
 use std::io::Write;
+#[cfg(unix)]
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+#[cfg(unix)]
 use std::os::unix::io::AsRawFd;
 use std::path::Path;
 
@@ -39,8 +43,10 @@ pub enum RecordOutcome {
     IoError,
 }
 
+#[cfg(unix)]
 struct LockGuard(File);
 
+#[cfg(unix)]
 impl Drop for LockGuard {
     fn drop(&mut self) {
         unsafe { libc::flock(self.0.as_raw_fd(), libc::LOCK_UN) };
@@ -63,6 +69,7 @@ pub fn record(data_dir: &Path, ev: &RemoteCargoEvent) -> RecordOutcome {
     }
 }
 
+#[cfg(unix)]
 fn record_inner(data_dir: &Path, ev: &RemoteCargoEvent) -> std::io::Result<RecordOutcome> {
     let mut line = serde_json::to_vec(ev).map_err(std::io::Error::other)?;
     line.push(b'\n');
@@ -118,7 +125,12 @@ fn record_inner(data_dir: &Path, ev: &RemoteCargoEvent) -> std::io::Result<Recor
     Ok(RecordOutcome::Recorded)
 }
 
-#[cfg(test)]
+#[cfg(not(unix))]
+fn record_inner(_data_dir: &Path, _ev: &RemoteCargoEvent) -> std::io::Result<RecordOutcome> {
+    Err(std::io::Error::new(std::io::ErrorKind::Unsupported, "unsupported_on_windows: remote Cargo event log"))
+}
+
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
 

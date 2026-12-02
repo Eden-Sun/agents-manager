@@ -4,25 +4,37 @@
 //!
 //! Budget ≤ 2 s; never exits non-zero; never panics past `run`.
 
+#[cfg(unix)]
 use std::io::{Read, Write};
+#[cfg(unix)]
 use std::process::{Command, Stdio};
+#[cfg(unix)]
 use std::time::{Duration, Instant};
+#[cfg(unix)]
 use std::{io, thread};
 
+#[cfg(unix)]
 use std::os::unix::process::CommandExt;
 
+#[cfg(unix)]
 const TOTAL_BUDGET: Duration = Duration::from_millis(1_900);
+#[cfg(unix)]
 const STDIN_BUDGET: Duration = Duration::from_millis(600);
+#[cfg(unix)]
 const CONNECT_TIMEOUT: Duration = Duration::from_millis(300);
+#[cfg(unix)]
 const MAX_PAYLOAD: usize = 1024 * 1024;
+#[cfg(unix)]
 const MAX_STATUSLINE_OUTPUT: usize = 64 * 1024;
 
+#[cfg(unix)]
 pub struct StatuslineArgs {
     pub bot: String,
     pub token: String,
     pub port: u16,
 }
 
+#[cfg(unix)]
 pub fn run(args: StatuslineArgs) {
     let prev = std::panic::take_hook();
     std::panic::set_hook(Box::new(|info| {
@@ -32,6 +44,7 @@ pub fn run(args: StatuslineArgs) {
     std::panic::set_hook(prev);
 }
 
+#[cfg(unix)]
 fn inner(args: StatuslineArgs) {
     let deadline = Instant::now() + TOTAL_BUDGET;
     let (input, truncated) = read_stdin_capped(STDIN_BUDGET);
@@ -108,6 +121,7 @@ pub fn statusline_command_from_settings(text: &str) -> Option<String> {
     Some(cmd)
 }
 
+#[cfg(unix)]
 struct CommandOutput {
     bytes: Vec<u8>,
     truncated: bool,
@@ -115,6 +129,7 @@ struct CommandOutput {
 
 /// Run in a process group so timing out also terminates ordinary child processes started by the
 /// user's shell command. The reader always drains stdout, while retaining only a bounded prefix.
+#[cfg(unix)]
 fn run_user_command(cmd: &str, input: &str, deadline: Instant) -> Option<CommandOutput> {
     let mut command = Command::new("/bin/sh");
     command
@@ -217,10 +232,12 @@ fn run_user_command(cmd: &str, input: &str, deadline: Instant) -> Option<Command
     }
 }
 
+#[cfg(unix)]
 fn kill_process_group(pgid: i32) {
     let _ = unsafe { libc::kill(-pgid, libc::SIGKILL) };
 }
 
+#[cfg(unix)]
 fn relay_user_command(cmd: &str, input: &str, deadline: Instant) -> Option<String> {
     let output = run_user_command(cmd, input, deadline)?;
     {
@@ -236,6 +253,7 @@ fn relay_user_command(cmd: &str, input: &str, deadline: Instant) -> Option<Strin
     if text.is_empty() { None } else { Some(text) }
 }
 
+#[cfg(unix)]
 fn read_capped<R: Read>(reader: R, max: usize) -> io::Result<(Vec<u8>, bool)> {
     let mut buf = Vec::with_capacity(max.min(8192));
     reader
@@ -253,6 +271,7 @@ fn read_capped<R: Read>(reader: R, max: usize) -> io::Result<(Vec<u8>, bool)> {
     Ok((buf, truncated))
 }
 
+#[cfg(unix)]
 fn read_stdin_capped(budget: Duration) -> (String, bool) {
     let (tx, rx) = std::sync::mpsc::channel::<(String, bool)>();
     thread::spawn(move || {
@@ -264,6 +283,7 @@ fn read_stdin_capped(budget: Duration) -> (String, bool) {
     rx.recv_timeout(budget).unwrap_or_default()
 }
 
+#[cfg(unix)]
 fn post(body: &serde_json::Value, token: &str, port: u16, deadline: Instant) {
     let remaining = deadline.saturating_duration_since(Instant::now());
     if remaining.is_zero() {
@@ -282,7 +302,7 @@ fn post(body: &serde_json::Value, token: &str, port: u16, deadline: Instant) {
     });
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
 

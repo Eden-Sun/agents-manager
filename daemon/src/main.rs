@@ -6,7 +6,7 @@
 //!
 //! 薄 bin：只做 CLI 解析與派發，其餘都在 `agents_managerd` 函式庫（lib.rs）。
 
-use agents_managerd::{herdr_update, hook_cmd, release_triage, remote_cargo, serve, statusline_cmd, Cli, Cmd};
+use agents_managerd::{herdr_update, hook_cmd, release_triage, remote_cargo, serve, Cli, Cmd};
 use clap::Parser;
 
 fn main() {
@@ -17,9 +17,16 @@ fn main() {
             hook_cmd::run(hook_cmd::HookArgs { provider, bot, token, port, data_dir, event, payload_arg });
             std::process::exit(0);
         }
+        #[cfg(unix)]
         Cmd::Statusline { bot, token, port, data_dir: _ } => {
+            use agents_managerd::statusline_cmd;
             statusline_cmd::run(statusline_cmd::StatuslineArgs { bot, token, port });
             std::process::exit(0);
+        }
+        #[cfg(not(unix))]
+        Cmd::Statusline { .. } => {
+            eprintln!("unsupported_on_windows: statusline command");
+            std::process::exit(1);
         }
         Cmd::RemoteCargo { config, data_dir, cwd, host, list_hosts, engine, cargo_args } => std::process::exit(
             remote_cargo::run_command_cli(&config, data_dir.as_deref(), &cwd, &cargo_args, host.as_deref(), list_hosts, engine),
