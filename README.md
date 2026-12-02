@@ -121,7 +121,7 @@ Then open **http://127.0.0.1:7788** (auto-signed-in locally; on a phone or other
 
 ## Windows
 
-**Native Windows 11 x64 preview.** The daemon starts natively and serves the web UI. It is tested on GitHub Actions; physical Windows machines have yet to be verified.
+**Native Windows 11 x64 preview.** The daemon starts natively and serves the web UI. Releases are built by GitHub Actions without running the Windows tests, and physical Windows machines have yet to be verified.
 
 1. Install [herdr for Windows](https://herdr.dev/docs/windows-beta/) 0.9.5 or newer with `winget install --id Herdr.Herdr -e`, plus at least one agent CLI.
 2. Download `agents-manager-<version>-windows-x64.zip` from a Windows pre-release in [Releases](https://github.com/Eden-Sun/agents-manager/releases) and extract it.

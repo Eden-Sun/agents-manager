@@ -121,7 +121,7 @@ cargo build --release -p agents-managerd
 
 ## Windows
 
-**Windows 11 x64 原生预览版，daemon 可直接在 Windows 上启动并提供网页 UI。** 测试在 GitHub Actions 上运行，尚未在 Windows 真机上验证。
+**Windows 11 x64 原生预览版，daemon 可直接在 Windows 上启动并提供网页 UI。** 发行包由 GitHub Actions 构建，发行时不运行 Windows 测试，也尚未在 Windows 真机上验证。
 
 1. 用 `winget install --id Herdr.Herdr -e` 安装 [Windows 版 herdr](https://herdr.dev/docs/windows-beta/) 0.9.5 或更高版本，并至少安装一种 agent CLI。
 2. 从 [Releases](https://github.com/Eden-Sun/agents-manager/releases) 的 Windows 预览发行版下载 `agents-manager-<version>-windows-x64.zip`，并解压。

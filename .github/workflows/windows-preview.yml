@@ -46,10 +46,13 @@ jobs:
         run: |
           & "target/$env:WINDOWS_TARGET/release/agents-managerd.exe" --version
       - name: Smoke test serve without herdr
+        if: github.event_name == 'workflow_dispatch'
         run: python scripts/windows-smoke.py "target/$env:WINDOWS_TARGET/release/agents-managerd.exe" without-herdr
       - name: Smoke test a double-click
+        if: github.event_name == 'workflow_dispatch'
         run: python scripts/windows-smoke.py "target/$env:WINDOWS_TARGET/release/agents-managerd.exe" double-click
       - name: Install herdr, Claude Code and Codex
+        if: github.event_name == 'workflow_dispatch'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -64,14 +67,18 @@ jobs:
           claude --version
           codex --version
       - name: Run Windows platform tests
+        if: github.event_name == 'workflow_dispatch'
         env:
           AM_TEST_HERDR: "1"
         run: cargo test --locked -p am-base --features test-hooks --test windows_platform --target $env:WINDOWS_TARGET
       - name: Verify Claude message delivery
+        if: github.event_name == 'workflow_dispatch'
         run: python scripts/windows-smoke-delivery.py "target/$env:WINDOWS_TARGET/release/agents-managerd.exe" claude
       - name: Verify Codex message delivery
+        if: github.event_name == 'workflow_dispatch'
         run: python scripts/windows-smoke-delivery.py "target/$env:WINDOWS_TARGET/release/agents-managerd.exe" codex
       - name: Smoke test serve with herdr
+        if: github.event_name == 'workflow_dispatch'
         run: python scripts/windows-smoke.py "target/$env:WINDOWS_TARGET/release/agents-managerd.exe" with-herdr
       - name: Package preview
         id: package
@@ -119,4 +126,4 @@ jobs:
         run: |
           gh release create "$GITHUB_REF_NAME" "dist/$PACKAGE.zip" --repo "$GITHUB_REPOSITORY" \
             --verify-tag --prerelease --title "$GITHUB_REF_NAME" \
-            --notes "Windows 11 x64 native preview. The daemon starts natively and serves the web UI. Needs herdr 0.9.5 or newer; see README-windows.md in the zip for setup and limits. Validated on a GitHub Actions runner; physical Windows machines have not been verified."
+            --notes "Windows 11 x64 native preview. The daemon starts natively and serves the web UI. Needs herdr 0.9.5 or newer; see README-windows.md in the zip for setup and limits. This package was built and packaged by GitHub Actions without running the Windows tests, and has not been verified on physical Windows machines. Please report problems in GitHub Issues."

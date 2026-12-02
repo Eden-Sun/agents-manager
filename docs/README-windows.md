@@ -1,6 +1,6 @@
 # Agents Manager on Windows 11 x64
 
-This is a **native preview**: `agents-managerd.exe serve` starts on Windows, stores its data in `%APPDATA%\agents-manager` and serves the web UI. It is built and smoke-tested on a GitHub Actions Windows runner. The test opens a shell through real herdr and starts Claude Code up to its sign-in. Conversations with a signed-in CLI and physical Windows machines have yet to be verified.
+This is a **native preview**: `agents-managerd.exe serve` starts on Windows, stores its data in `%APPDATA%\agents-manager` and serves the web UI. Releases are built and packaged on a GitHub Actions Windows runner without running the Windows tests. Those run only in manual workflow runs. Physical Windows machines have yet to be verified.
 
 ## Install
 
