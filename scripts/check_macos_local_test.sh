@@ -255,7 +255,7 @@ for round in $(seq 1 40); do
     group=$!
     set +m
     "$AM_TEST_REAL_SLEEP" "0.00$((round % 10))"
-    kill_group "$group"
+    kill_group "$group" || exit 1
     if kill -0 -- "-$group" 2>/dev/null; then
         "$AM_TEST_REAL_SLEEP" 0.2
         if kill -KILL -- "-$group" 2>/dev/null; then
@@ -264,5 +264,21 @@ for round in $(seq 1 40); do
         fi
     fi
 done
+
+set -m
+"$AM_TEST_REAL_SLEEP" 60 </dev/null >/dev/null 2>&1 &
+group=$!
+set +m
+rc=0
+output="$(
+    kill() { :; }
+    KILL_GROUP_TIMEOUT=1 kill_group "$group" 2>&1
+)" || rc=$?
+if [[ "$rc" == 0 || "$output" != *"行程群組 $group 送過 KILL 後仍有行程"*"sleep 60"* ]]; then
+    printf 'kill_group must fail and name the processes it could not remove (rc=%s): %s\n' "$rc" "$output" >&2
+    kill_group "$group" || true
+    exit 1
+fi
+kill_group "$group" || exit 1
 
 echo "macos-local dispatch is native, scoped, and serial"

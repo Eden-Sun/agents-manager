@@ -146,12 +146,34 @@ mem_pressure_level() {
 }
 
 kill_group() {
-    local n
-    kill -KILL -- "-$1" 2>/dev/null || true
-    wait "$1" 2>/dev/null || true
-    for ((n = 0; n < 200; n++)); do
-        kill -KILL -- "-$1" 2>/dev/null || return 0
-    done
+    local n table left problem="" deadline=$((SECONDS + ${KILL_GROUP_TIMEOUT:-5}))
+    {
+        for ((n = 0; n < 200; n++)); do
+            kill -KILL -- "-$1" || break
+        done
+        while :; do
+            if ! table="$(ps -axo pgid=,pid=,stat=,command=)"; then
+                problem="讀不到行程表，無法確認行程群組 $1 已清空"
+                break
+            fi
+            left="$(awk -v group="$1" '$1 == group && $3 !~ /^Z/' <<<"$table")"
+            if [ -z "$left" ]; then
+                wait "$1" || true
+                break
+            fi
+            if [ "$SECONDS" -ge "$deadline" ]; then
+                problem="行程群組 $1 送過 KILL 後仍有行程（pgid pid stat command）："$'\n'"$left"
+                break
+            fi
+            if ! awk -v leader="$1" '$2 == leader { found = 1 } END { exit !found }' <<<"$left"; then
+                kill -KILL -- "-$1" || true
+            fi
+            command -p sleep 0.05
+        done
+    } 2>/dev/null
+    [ -n "$problem" ] || return 0
+    printf '%s\n' "$problem" >&2
+    return 1
 }
 
 run_with_pressure_watchdog() {
@@ -164,7 +186,7 @@ run_with_pressure_watchdog() {
         while :; do
             if [ "$(mem_pressure_level)" = 4 ]; then
                 : >"$tripped"
-                kill_group "$cpid"
+                kill_group "$cpid" || true
                 exit 0
             fi
             sleep "${CHECK_MEM_WATCH_INTERVAL:-5}"
@@ -172,12 +194,15 @@ run_with_pressure_watchdog() {
     ) </dev/null >/dev/null 2>&1 &
     wpid=$!
     set +m
-    trap 'kill_group "$cpid"; kill_group "$wpid"; exit 130' INT TERM
+    trap 'kill_group "$cpid" || true; kill_group "$wpid" || true; exit 130' INT TERM
     wait "$cpid" 2>/dev/null || rc=$?
-    kill_group "$wpid"
+    if ! kill_group "$wpid"; then
+        echo "macos-local 的記憶體看門狗收不掉" >&2
+        [ "$rc" != 0 ] || rc=1
+    fi
     trap - INT TERM
     if [ -e "$tripped" ]; then
-        kill_group "$cpid"
+        kill_group "$cpid" || echo "macos-local 的 cargo 行程收不掉" >&2
         echo "記憶體壓力 critical，已中止 macos-local，避免整台機器卡死" >&2
         return 1
     fi
