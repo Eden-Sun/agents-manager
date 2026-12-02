@@ -42,6 +42,12 @@ Run the daemon and herdr with the same privileges: an elevated herdr server only
 
 **Settings → Setup** in the web UI shows the same list with commands to copy. Agents Manager does not run installers on Windows.
 
+## Switching the default CLI account
+
+For a Claude bot using the default account, wait until it is idle, then run `cswap switch`. With claude-swap 1.3.0 and Claude Code 2.1.334, the next message used the new account in the same conversation. Each prompt was sent once, Stop hooks still delivered replies, and a new bot opened without a trust or onboarding prompt. The sidebar identity label stays the same when the underlying account changes. [Windows test with synthetic credentials](https://github.com/Eden-Sun/agents-manager/actions/runs/46851892140)
+
+For an Antigravity bot using the default account, stop the bot, switch accounts under the same Windows user, then start the bot again. The Python swapper updates the CLI token file and active email. The Go swapper also updates Windows Credential Manager by default. The Python switch depends on the CLI reading the token file. Neither switcher was tested end to end with a Google login. [Python implementation](https://github.com/pr656d/agy-swap/blob/7b3a66dc84c81af75c875343ba89cf77b29dfe9c/agyswap/switcher.py) · [Go implementation](https://github.com/aklkbqx/agy-swap/blob/70cb6e761d36ff6df83c4a8a75d5d0790143d3e5/internal/app/credentials.go)
+
 ## Data and permissions
 
 `%APPDATA%\agents-manager` is created so that only your Windows account can open it. If the directory already exists and other accounts can reach it, `serve` refuses to start and prints an `icacls` command instead of changing the directory itself. `ui-token` in that directory grants full control of the UI.
