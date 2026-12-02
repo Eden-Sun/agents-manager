@@ -97,7 +97,7 @@ brew services start agents-manager    # 停止：brew services stop agents-manag
 **方法 2：事前ビルドバイナリ**（Web UI 内蔵。リリースアーカイブには `agents-managerd` のみ含まれ `herdr` は同梱されないため、先に [herdr.dev](https://herdr.dev) から `herdr` を導入し `PATH` に通してください）。[Releases](https://github.com/Eden-Sun/agents-manager/releases/latest) から最新版を取得：
 
 ```bash
-VERSION=v0.3.0          # Releases ページの最新タグに置き換えてください
+VERSION=v0.3.1          # Releases ページの最新タグに置き換えてください
 ASSET=linux-x86_64      # または linux-arm64 / macos-arm64
 curl -fLO "https://github.com/Eden-Sun/agents-manager/releases/download/$VERSION/agents-managerd-$VERSION-$ASSET.tar.gz"
 tar -xzf "agents-managerd-$VERSION-$ASSET.tar.gz"

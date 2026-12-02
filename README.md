@@ -97,7 +97,7 @@ The service starts at login. It only sees Homebrew's `bin` and `~/.local/bin`; i
 **Option 2: Prebuilt binary** (web UI embedded; the release archive contains only `agents-managerd`, not `herdr` — install [herdr](https://herdr.dev) first and make sure it is in `PATH`). Download the latest archive from [Releases](https://github.com/Eden-Sun/agents-manager/releases/latest):
 
 ```bash
-VERSION=v0.3.0          # replace with the latest tag on Releases
+VERSION=v0.3.1          # replace with the latest tag on Releases
 ASSET=linux-x86_64      # or linux-arm64 / macos-arm64
 curl -fLO "https://github.com/Eden-Sun/agents-manager/releases/download/$VERSION/agents-managerd-$VERSION-$ASSET.tar.gz"
 tar -xzf "agents-managerd-$VERSION-$ASSET.tar.gz"
