@@ -1120,11 +1120,11 @@ fn a_guard_that_answers_with_another_token_is_not_a_lease() {
 fn the_production_guard_script_is_byte_identical_to_before_the_loadavg_placeholder() {
     use sha2::Digest as _;
     let tok = LeaseToken::parse("0123456789abcdef0123456789abcdef").unwrap();
-    let trial = Admission { max: 3, jobs: 5, shared_wait_secs: 900, queue_wait_secs: 3, pool: 0, try_only: true, max_load: Some(12.5) };
-    let queued = Admission { max: 0, jobs: 12, shared_wait_secs: 900, queue_wait_secs: 3, pool: 0, try_only: false, max_load: None };
+    let trial = Admission { max: 3, jobs: 5, shared_wait_secs: 900, queue_wait_secs: 3, pool: 0, try_only: true, max_load: Some(12.5), max_shared_kb: 0, low_disk_pct: 0 };
+    let queued = Admission { max: 0, jobs: 12, shared_wait_secs: 900, queue_wait_secs: 3, pool: 0, try_only: false, max_load: None, max_shared_kb: 0, low_disk_pct: 0 };
     for (adm, want) in [
-        (trial, "0788dfca10036aa8ceb1c9ecda4ad4083b957887517ffc848ad71c11564ae69b"),
-        (queued, "618a3cac3c3cae40f5a55e096c5e41de99304fe23d83b74e5d5ec98ef8238f93"),
+        (trial, "f3b491ede58c38c5e3ea9d46bf4577f1cf0f72f4e4e2547b8e4d3734ab6e995d"),
+        (queued, "273a08ab21dbcd5a1c95f599f49fe01cda6fe2b257b9d5a5614710cdf21dcbcf"),
     ] {
         let s = guard_script("/r", "0123456789abcdef", "job-1-1", &tok, adm);
         let got: String = sha2::Sha256::digest(s.as_bytes()).iter().map(|x| format!("{x:02x}")).collect();

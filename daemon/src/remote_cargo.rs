@@ -973,6 +973,10 @@ struct Admission {
     try_only: bool,
     /// 試用時 1 分鐘負載超過這個值就當沒有空槽（只有本機執行器設，見 [`hosts::local_max_load`]）。
     max_load: Option<f64>,
+    /// 共用 target 單份上限，KB（`max_shared_gb`）；`0`＝不限。
+    max_shared_kb: u64,
+    /// 遠端磁碟剩不到這個百分比就修剪所有閒置的共用 target（正式＝[`LOW_DISK_FREE_PCT`]；測試用 0／101 固定結果）。
+    low_disk_pct: u64,
 }
 
 /// 排遠端 shared 目錄的等待秒數：正式是 [`SHARED_WAIT_SECS`]；測試覆寫見 [`TEST_SHARED_WAIT_SECS`]。
@@ -1007,6 +1011,8 @@ impl Admission {
             pool: 0,
             try_only: false,
             max_load: None,
+            max_shared_kb: remote.max_shared_gb.saturating_mul(1024 * 1024),
+            low_disk_pct: LOW_DISK_FREE_PCT,
         }
     }
 
@@ -1050,6 +1056,10 @@ impl LeaseToken {
 /// `SLOT\t<第幾個名額>\t<名額總數>`、每個候選目錄一行 `D\t<路徑>\t<鎖被持有>\t<有行程 cwd 在裡面>\t<閒置秒數>`、`F\t<剩餘 KB>\t<總 KB>`，最後 `END`。
 /// 之後 stdin 每行 `rm <路徑>` 是要它回收的孤兒（它自己拿鎖、重看一次有沒有人在用才刪），EOF＝這次結束。
 /// 排遠端名額排超過 `queue_wait_secs` 就不交目錄、exit 75（[`EXIT_QUEUE_FULL`]）。
+///
+/// 拿到共用 target 的鎖、交目錄之前先修剪（`trim`）：`target` 超過 `max_shared_kb` 先刪 `incremental`，仍超過刪整個 `target`；
+/// 磁碟剩不到 `low_disk_pct`% 時（`trim_idle`）另對鎖拿得到的每一份共用 target 做同樣修剪，並刪自訂 profile
+/// （`target/` 或 target triple 底下有 `.fingerprint`、但不是 debug／release 的目錄）。只動持有鎖的份，有動到就在 stderr 印一行前後大小與原因。
 fn guard_script(root: &str, hash: &str, job: &str, token: &LeaseToken, adm: Admission) -> String {
     GUARD_SH
         .replace("@ROOT@", &sh_quote(root))
@@ -1064,6 +1074,8 @@ fn guard_script(root: &str, hash: &str, job: &str, token: &LeaseToken, adm: Admi
         .replace("@TRY@", if adm.try_only { "1" } else { "0" })
         .replace("@MAXLOAD@", &adm.max_load.filter(|m| *m > 0.0).map(|m| format!("{m:.2}")).unwrap_or_else(|| "0".into()))
         .replace("@LOADAVG@", &sh_quote(&loadavg_path()))
+        .replace("@MAXKB@", &adm.max_shared_kb.to_string())
+        .replace("@LOWPCT@", &adm.low_disk_pct.to_string())
         .replace("@RESERVE_KB@", &AUTO_RESERVE_KB.to_string())
         .replace("@PER_JOB_KB@", &AUTO_PER_JOB_KB.to_string())
         .replace("@HEX16@", &"[0-9a-f]".repeat(16))
@@ -1073,6 +1085,7 @@ const GUARD_SH: &str = r#"set -u
 trap '' HUP PIPE
 root=@ROOT@; hash=@HASH@; job=@JOB@; token=@TOKEN@
 max=@MAX@; jobs=@JOBS@; swait=@SWAIT@; qwait=@QWAIT@; pool=@POOL@; try=@TRY@; maxload=@MAXLOAD@
+maxkb=@MAXKB@; lowpct=@LOWPCT@
 if ! command -v flock >/dev/null 2>&1 || [ ! -r /proc/self/stat ]; then
   echo 'agents-manager: remote Cargo 的遠端要有 flock（util-linux）與 /proc（Linux）' >&2; exit 2
 fi
@@ -1126,6 +1139,34 @@ gc_rm() {
   [ "$1" != "$2" ] && ours "$1" && [ -d "$1" ] && [ ! -L "$1" ] || return 0
   { flock -n 9 && same "$1.lock" 9 && ! cwds | grep -qF "$1/" && rm -rf "$1" && rm -f "$1.owner" "$1".pgid-* "$1.lock" "$1.source-manifest" "$1".source-manifest.tmp-*; } 9>>"$1.lock"
   rmdir "${1%/*}" 2>/dev/null
+  return 0
+}
+kb() { du -sk "$1" 2>/dev/null | awk '{ s = $1 } END { print s + 0 }'; }
+low_disk() { [ "$lowpct" -gt 0 ] && df -Pk "$root" | awk -v p="$lowpct" 'NR == 2 { exit !($2 > 0 && $4 * 100 < $2 * p) }'; }
+trim() {
+  tt="$1/target"
+  [ -d "$tt" ] && [ ! -L "$tt" ] || return 0
+  tb=$(kb "$tt"); tw=
+  if [ "$2" = 1 ]; then
+    for tp in "$tt"/* "$tt"/*/*; do
+      [ -d "$tp/.fingerprint" ] && [ ! -L "$tp" ] || continue
+      case "${tp##*/}" in debug|release) continue ;; esac
+      rm -rf "$tp"; tw="磁碟剩不到 $lowpct%：刪自訂 profile"
+    done
+  fi
+  if [ "$maxkb" -gt 0 ] && [ "$(kb "$tt")" -gt "$maxkb" ]; then
+    rm -rf "$tt"/*/incremental "$tt"/*/*/incremental
+    tw="${tw:+$tw；}超過上限 $((maxkb / 1024))M：刪 incremental"
+    if [ "$(kb "$tt")" -gt "$maxkb" ]; then rm -rf "$tt"; tw="$tw；仍超過：刪整個 target"; fi
+  fi
+  [ -z "$tw" ] || echo "agents-manager: 修剪共用 target ${1#"$root"/}：$((tb / 1024))M → $(($(kb "$tt") / 1024))M（$tw）" >&2
+  return 0
+}
+trim_idle() {
+  for c in "$root"/*/shared "$root"/*/shared-*; do
+    [ "$c" != "$1" ] && [ -d "$c" ] && [ ! -L "$c" ] && ours "$c" || continue
+    { flock -n 9 && same "$c.lock" 9 && trim "$c" 1; } 9>>"$c.lock"
+  done
   return 0
 }
 reap() {
@@ -1214,6 +1255,9 @@ take_slot() {
 hold() {
   lock_dir "$2" || return $?
   same "$1.lock" 8 || return 76
+  lo=0; low_disk && lo=1
+  case "${1##*/}" in shared|shared-*) trim "$1" "$lo" ;; esac
+  [ "$lo" = 0 ] || trim_idle "$1"
   take_slot || return $?
   # 不再排隊了：撤掉排隊號碼牌（`.queue/<token>`，挑主機時數人頭用）。
   exec 6>&-; rm -f "$qf"

@@ -1579,6 +1579,11 @@ max_concurrent = 1
   **`shared/` 另有數量上限（issue #196）**：`[build.remote] max_shared_dirs`（預設 12，`0`＝不限；設定檔寫死了就以設定檔為準，改線上的值走 `PUT /api/build/remote`）——一天開十幾顆子 agent、每張票數個變異副本，每個路徑一個新的 hash、
   各 2～3G（實測 36 個 hash、29G），只靠時間擋不住。超過就從最久沒用的開始收（LRU；至少閒置 10 分鐘，剛用完的不動；鎖被持有、有行程在用、這次自己的永遠不收），
   時機是每次 remote-cargo 呼叫開始時（跟 #141 的孤兒回收同一處），不靠 crontab。
+  **共用 target 另有單份大小上限**：`[build.remote] max_shared_gb`（預設 20，`0`＝不限；`hosts` 沿用第一台的值）。輪流在用的份永遠不閒置、不會被上面兩條整份收掉，
+  cargo 又不清舊版本的 deps 與 incremental（2026-12-02 三份各長到約 58G 塞滿根磁碟）：守門拿到那份的鎖、開始建置前 `du` 它的 `target`，超過上限先刪
+  `target/*/incremental`（含 target triple 底下的），仍超過就刪整個 `target`（下次全量重建）。遠端磁碟剩不到 25% 時，另對鎖拿得到的**所有**共用 target
+  （任何 hash 的 `shared`／`shared-<N>`）做同樣修剪，並刪自訂 profile（`target/` 或 target triple 底下有 `.fingerprint`、但不是 `debug`／`release` 的目錄；
+  `cargo-timings`、`doc` 等不動）；鎖被持有的一個檔都不碰。有修剪就在 stderr 印一行 `修剪共用 target <hash>/<份>：前 M → 後 M（原因）`。
 - **遠端名額（issue #104）**：同一個 `remote_root` 不分 worktree 同時最多 `[build.remote] max_concurrent` 個遠端編譯（`<remote_root>/.slots/<n>`
   的 flock，守門拿到目錄之後再搶、拿著直到結束，怎麼死都會放）。#155 讓遠端編譯不佔本機名額之後遠端沒有自己的上限，2026-09-19 就是 9 個冷編譯同時跑把遠端壓垮。
   `0`（預設）＝守門依那台的核數與 RAM 算：`min(核數 × 3 ÷ cargo_jobs, (MemTotal − 8 GiB) ÷ 14 GiB)`，至少 1——CPU 容許 3 倍超賣（一次編譯大多時間只有

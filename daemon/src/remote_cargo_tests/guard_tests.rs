@@ -12,7 +12,7 @@ pub(super) fn base() -> PathBuf {
 }
 
 /// 既有測試用的：名額夠多、shared 被佔著就馬上改用 job 目錄（等待另有測試）。
-pub(super) const QUICK: Admission = Admission { max: 64, jobs: 1, shared_wait_secs: 0, queue_wait_secs: 30, pool: 1, try_only: false, max_load: None };
+pub(super) const QUICK: Admission = Admission { max: 64, jobs: 1, shared_wait_secs: 0, queue_wait_secs: 30, pool: 1, try_only: false, max_load: None, max_shared_kb: 0, low_disk_pct: 0 };
 
 fn guard(base: &Path, hash: &str, job: &str) -> Lease {
     guard_with(base, hash, job, QUICK)
@@ -3028,4 +3028,99 @@ fn pool_copies_are_shared_targets_for_gc() {
     };
     let policy = GcPolicy { shared_idle_secs: 24 * 3600, max_shared: 2 };
     assert_eq!(select_gc(&hs, &policy), vec!["/r/0123456789abcdef/shared-2".to_string()], "連自己這份共 3 份、上限 2：收最久沒用的");
+}
+
+fn put_kb(path: &Path, kb: usize) {
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(path, vec![7u8; kb * 1024]).unwrap();
+}
+
+fn capped(max_shared_kb: u64, low_disk_pct: u64) -> Admission {
+    Admission { max_shared_kb, low_disk_pct, ..QUICK }
+}
+
+/// 自己拿到的共用 target 超過單份上限：先刪 incremental，夠了就保留 deps；仍超過才整個 target 刪掉。
+#[test]
+fn an_oversized_shared_target_drops_incremental_first_then_the_whole_target() {
+    let base = base();
+    let target = base.join("rc").join(HASH).join("shared/target");
+    put_kb(&target.join("debug/deps/a"), 300);
+    put_kb(&target.join("debug/incremental/x/y"), 300);
+    put_kb(&target.join("x86_64-unknown-linux-gnu/release/incremental/z"), 100);
+    let mut g = guard_with(&base, HASH, "job-1-1", capped(500, 0));
+    assert!(g.hs.dir.ends_with("/shared"), "{}", g.hs.dir);
+    assert!(g.finish().unwrap().success());
+    assert!(target.join("debug/deps/a").is_file(), "刪完 incremental 就夠了，deps 要留著");
+    assert!(!target.join("debug/incremental").exists() && !target.join("x86_64-unknown-linux-gnu/release/incremental").exists());
+
+    put_kb(&target.join("debug/deps/b"), 400);
+    put_kb(&target.join("debug/incremental/x/y"), 100);
+    let mut g = guard_with(&base, HASH, "job-2-2", capped(500, 0));
+    assert!(g.finish().unwrap().success());
+    assert!(!target.exists(), "刪完 incremental 仍超過上限就整個 target 刪掉");
+    assert!(target.parent().unwrap().is_dir(), "共用目錄本身（原始碼）留著");
+
+    put_kb(&target.join("debug/deps/a"), 300);
+    put_kb(&target.join("debug/incremental/x/y"), 300);
+    let mut g = guard_with(&base, HASH, "job-3-3", capped(0, 0));
+    assert!(g.finish().unwrap().success());
+    assert!(target.join("debug/incremental/x/y").is_file(), "上限 0＝不限");
+    let _ = std::fs::remove_dir_all(base);
+}
+
+/// 磁碟低水位：鎖拿得到的其他共用 target 一起修剪（刪自訂 profile、超過上限刪 incremental），標準 profile 保留；
+/// 鎖被別人持有的那份一個檔都不碰；不是低水位時不碰別份。
+#[test]
+fn low_disk_trims_every_idle_shared_target_but_never_a_locked_one() {
+    let base = base();
+    let hash_dir = base.join("rc").join(HASH);
+    let other = base.join("rc").join("00000000000000cc");
+    let fill = |t: &Path| {
+        put_kb(&t.join("debug/.fingerprint/f"), 4);
+        put_kb(&t.join("debug/deps/a"), 100);
+        put_kb(&t.join("debug/incremental/i"), 300);
+        put_kb(&t.join("release/.fingerprint/f"), 4);
+        put_kb(&t.join("x86_64-unknown-linux-gnu/debug/.fingerprint/f"), 4);
+        put_kb(&t.join("x86_64-unknown-linux-gnu/kx-fast/.fingerprint/f"), 4);
+        put_kb(&t.join("kx2197-exp/.fingerprint/f"), 4);
+        put_kb(&t.join("kx2197-exp/deps/a"), 50);
+        put_kb(&t.join("cargo-timings/t.html"), 4);
+    };
+    let idle = hash_dir.join("shared-3/target");
+    let elsewhere = other.join("shared/target");
+    let locked = hash_dir.join("shared-2/target");
+    for t in [&idle, &elsewhere, &locked] {
+        fill(t);
+    }
+
+    let mut g = guard_with(&base, HASH, "job-1-1", capped(400, 0));
+    assert!(g.finish().unwrap().success());
+    assert!(idle.join("kx2197-exp").is_dir() && idle.join("debug/incremental").is_dir(), "不是低水位時不碰別份");
+
+    let mut locker = Command::new("flock")
+        .arg(hash_dir.join("shared-2.lock"))
+        .arg("sh")
+        .arg("-c")
+        .arg("echo LOCKED; exec sleep 60")
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut line = String::new();
+    BufReader::new(locker.stdout.take().unwrap()).read_line(&mut line).unwrap();
+    assert_eq!(line.trim(), "LOCKED");
+
+    let mut g = guard_with(&base, HASH, "job-2-2", capped(400, 101));
+    assert!(g.finish().unwrap().success());
+    for t in [&idle, &elsewhere] {
+        assert!(!t.join("kx2197-exp").exists() && !t.join("x86_64-unknown-linux-gnu/kx-fast").exists(), "自訂 profile 要清：{t:?}");
+        assert!(!t.join("debug/incremental").exists(), "超過上限要刪 incremental：{t:?}");
+        for keep in ["debug/deps/a", "release/.fingerprint/f", "x86_64-unknown-linux-gnu/debug/.fingerprint/f", "cargo-timings/t.html"] {
+            assert!(t.join(keep).is_file(), "標準 profile 要留：{t:?} {keep}");
+        }
+    }
+    assert!(locked.join("kx2197-exp/deps/a").is_file() && locked.join("debug/incremental/i").is_file(), "鎖被持有的不能動");
+
+    let _ = locker.kill();
+    let _ = locker.wait();
+    let _ = std::fs::remove_dir_all(base);
 }

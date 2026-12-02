@@ -1563,6 +1563,10 @@ pub struct BuildRemoteCfg {
     /// 遠端 `shared/` 最多留幾份（連同正在用的）；超過就從最久沒用的開始收。`0`＝不限（issue #196）。
     #[serde(default = "default_remote_max_shared_dirs")]
     pub max_shared_dirs: usize,
+    /// 遠端共用 target 池每一份 `target` 的大小上限，GB；`0`＝不限。cargo 不清舊版本的 deps 與 incremental，
+    /// 輪流在用的份永遠不閒置、不會被整份回收，所以拿到鎖、開始建置前超過就先刪 `incremental`，仍超過就刪整個 `target`。
+    #[serde(default = "default_remote_max_shared_gb")]
+    pub max_shared_gb: u64,
     /// 同一個 `remote_root` 同時最多幾個遠端編譯（不分 worktree）；滿了就排隊。`0`（預設）＝依遠端的核數與 RAM 自動算（issue #104）。
     #[serde(default)]
     pub max_concurrent: usize,
@@ -1697,6 +1701,7 @@ impl Default for BuildRemoteCfg {
             timeout_secs: default_remote_build_timeout_secs(),
             shared_idle_hours: default_remote_shared_idle_hours(),
             max_shared_dirs: default_remote_max_shared_dirs(),
+            max_shared_gb: default_remote_max_shared_gb(),
             max_concurrent: 0,
             password_id: None,
             identity_file: String::new(),
@@ -1730,6 +1735,11 @@ fn default_remote_shared_idle_hours() -> u64 {
 /// 要改線上的值得走 `PUT /api/build/remote`。
 fn default_remote_max_shared_dirs() -> usize {
     12
+}
+
+/// 2026-12-02 三份共用 target 各長到約 58G 把根磁碟塞滿；一份乾淨的 debug＋release 約 15～20G。
+fn default_remote_max_shared_gb() -> u64 {
+    20
 }
 
 /// 12 分鐘：實測 112 次遠端編譯最長 8.9 分鐘（全套 test 中位數 5.0、P90 8.7），約 1.35 倍，不誤殺正常編譯（issue #194）。
