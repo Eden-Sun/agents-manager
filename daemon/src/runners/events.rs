@@ -471,8 +471,9 @@ fn replay_status_later(app: &Arc<App>, host: &str, session: &str, ev: &crate::he
         return;
     };
     let (app, host, session, ev) = (app.clone(), host.to_string(), session.to_string(), ev.clone());
+    let retry_at = tokio::time::Instant::now() + wait;
     tokio::spawn(Box::pin(async move {
-        tokio::time::sleep(wait).await;
+        tokio::time::sleep_until(retry_at).await;
         if status_seq().lock().unwrap().get(&key) != Some(&seq) {
             return;
         }
@@ -1154,7 +1155,30 @@ mod tests {
 
     /// 這顆 pane 是否還在待修復清單裡（登錄表在這顆 App 上，只看這顆 App 的）。
     fn pending_repair(app: &Arc<App>, pane: &str) -> bool {
-        app.status_repairs.lock().unwrap().contains_key(&(LOCAL_HOST.to_string(), "test".to_string(), pane.to_string()))
+        repair_generation(app, pane).is_some()
+    }
+
+    fn repair_generation(app: &App, pane: &str) -> Option<u64> {
+        let key = (LOCAL_HOST.to_string(), "test".to_string(), pane.to_string());
+        app.status_repairs.lock().unwrap().get(&key).map(|repair| repair.gen)
+    }
+
+    async fn await_failed_replays(app: &App, panes: &[&str]) {
+        for &delay in status_replay_delays() {
+            let generations: Vec<_> = panes
+                .iter()
+                .map(|pane| repair_generation(app, pane).expect("failed write must register its repair"))
+                .collect();
+            tokio::time::pause();
+            tokio::time::advance(delay + Duration::from_millis(1)).await;
+            tokio::time::resume();
+            assert!(
+                crate::testing::eventually!(panes.iter().zip(&generations).all(|(pane, last)| {
+                    repair_generation(app, pane).is_some_and(|generation| generation != *last)
+                })),
+                "every pane must record the failed replay after waiting {delay:?}"
+            );
+        }
     }
 
     async fn status_in_db(app: &Arc<App>, run: &str) -> String {
@@ -1169,7 +1193,7 @@ mod tests {
             .unwrap();
     }
 
-    /// #1184：DB 寫不進去的時間超過重放的預算（測試裡 20 次、每次 100ms），之後 herdr 沒有任何新事件：
+    /// #1184：DB 寫不進去的時間超過重放的預算，之後 herdr 沒有任何新事件：
     /// 修復迴圈重讀 pane 當下的狀態寫回去。頂層 bot 與子 agent 形狀的 bot 都要收得回來。
     #[tokio::test]
     async fn a_status_write_that_outlasts_the_replay_is_repaired_without_a_new_event() {
@@ -1189,7 +1213,8 @@ mod tests {
         for (_, pane) in &cases {
             handle_status(&app, LOCAL_HOST, "test", &status_event(pane, "idle")).await;
         }
-        tokio::time::sleep(Duration::from_secs(5)).await;
+        let panes: Vec<_> = cases.iter().map(|(_, pane)| pane.as_str()).collect();
+        await_failed_replays(&app, &panes).await;
         for (run, _) in &cases {
             assert_eq!(status_in_db(&app, run).await, "working", "寫不進去時 DB 停在舊狀態");
         }
@@ -1221,7 +1246,7 @@ mod tests {
         sqlx::query("UPDATE runs SET agent_status='working' WHERE id=?").bind(&run).execute(&app.db).await.unwrap();
         break_status_writes(&app).await;
         handle_status(&app, LOCAL_HOST, "test", &status_event(&pane, "idle")).await;
-        tokio::time::sleep(Duration::from_secs(5)).await;
+        await_failed_replays(&app, &[&pane]).await;
         assert!(pending_repair(&app, &pane), "寫不進去的 pane 還欠著 DB 一個狀態");
 
         repair_pending_statuses(&app).await;
@@ -1244,7 +1269,7 @@ mod tests {
         sqlx::query("UPDATE runs SET agent_status='working' WHERE id=?").bind(&run).execute(&app.db).await.unwrap();
         break_status_writes(&app).await;
         handle_status(&app, LOCAL_HOST, "test", &status_event(&pane, "idle")).await;
-        tokio::time::sleep(Duration::from_secs(5)).await;
+        await_failed_replays(&app, &[&pane]).await;
         repair_pending_statuses(&app).await;
         assert!(pending_repair(&app, &pane), "寫不進去的 pane 還欠著 DB 一個狀態");
 
