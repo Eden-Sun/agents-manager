@@ -65,6 +65,7 @@ export type VoiceRetry = 'same' | 'new' | null
 
 export function voiceRetryFor(err: unknown): VoiceRetry {
   if (err instanceof ApiError) {
+    if (err.status === 503) return null
     if (err.status === 408 || err.status === 429 || err.status >= 500) return 'new'
     return null
   }
@@ -76,4 +77,19 @@ export function newVoiceRequestId(): string {
   const c = (globalThis as { crypto?: { randomUUID?: () => string } }).crypto
   if (typeof c?.randomUUID === 'function') return c.randomUUID()
   return `v-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`
+}
+
+export type VoiceErrorView =
+  | { kind: 'daemon-too-old' }
+  | { kind: 'reason'; code: string; status: number }
+  | { kind: 'unknown'; raw: string; status: number }
+  | { kind: 'network' }
+
+export function voiceErrorView(err: unknown): VoiceErrorView {
+  if (!(err instanceof ApiError)) return { kind: 'network' }
+  const reason = typeof err.body.reason === 'string' ? err.body.reason.trim() : ''
+  if (err.status === 404 && (err.body.what === 'route' || !reason)) return { kind: 'daemon-too-old' }
+  if (reason) return { kind: 'reason', code: reason, status: err.status }
+  const raw = [err.body.error, err.body.what, err.body.message].find((v): v is string => typeof v === 'string' && v.trim() !== '')
+  return { kind: 'unknown', raw: raw?.trim() || err.message, status: err.status }
 }

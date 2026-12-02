@@ -24,7 +24,7 @@ const mockTranscribe: Transcribe = (_botId, audio, _requestId, signal) =>
   new Promise((resolve, reject) => {
     const flag = MOCK_VOICE_FLAG
     const timer = setTimeout(() => {
-      if (flag === 'fail') reject(new ApiError(502, { error: 'upstream_error', reason: '（mock）OpenAI 回 502，這段錄音沒有轉成文字' }, 'mock'))
+      if (flag === 'fail') reject(new ApiError(502, { error: 'transcription_upstream_error', reason: 'transcription_upstream_error' }, 'mock'))
       else resolve({ text: flag === 'empty' || audio.size === 0 ? '' : MOCK_TEXT })
     }, flag === 'slow' ? 60_000 : 1200)
     signal.addEventListener('abort', () => {

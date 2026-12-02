@@ -1,9 +1,8 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { useT } from '../lib/i18n'
-import { ApiError } from '../api/types'
 import { transcribeVoice, type Transcribe } from '../api/voice'
 import { useStore, type DraftKey } from '../store/store'
-import { formatElapsed, micFailure, spliceDraft, VOICE_MAX_MS, type MicFailure, type VoiceSupport } from '../lib/voiceInput'
+import { formatElapsed, micFailure, voiceErrorView, spliceDraft, VOICE_MAX_MS, type MicFailure, type VoiceSupport } from '../lib/voiceInput'
 import { currentVoiceSupport, startRecorder, type StartRecorder, type VoiceRecorder } from '../lib/voiceRecorder'
 import { cancelTranscription, clearVoiceJob, retryTranscription, startTranscription, useVoiceJob, type VoiceSnap } from './voiceJob'
 import './voiceInput.css'
@@ -63,8 +62,61 @@ export function useVoiceInput({
             ? unsupportedText
             : t('麥克風沒有啟動，請再試一次')
 
-  const failText = (error: unknown) =>
-    error instanceof ApiError ? error.message : t('連線中斷，沒有拿到轉錄結果')
+  const reasonText = (code: string): string | null => {
+    switch (code) {
+      case 'invalid_voice_upload':
+        return t('上傳的錄音格式不對，請重錄一次')
+      case 'invalid_request_id':
+      case 'request_id_conflict':
+        return t('請求編號衝突或不合格，請重錄一次')
+      case 'empty_audio':
+        return t('錄音是空的，請重錄一次')
+      case 'invalid_audio':
+        return t('錄音檔損壞或無法辨認，請重錄一次')
+      case 'user_only':
+        return t('只有管理頁登入的使用者能用語音輸入')
+      case 'bot_not_found':
+        return t('找不到這個 Bot')
+      case 'voice_busy':
+      case 'transcription_in_progress':
+        return t('上一段語音還在轉文字，等它完成再試')
+      case 'transcription_unconfirmed':
+        return t('上一次送出後結果不明，為避免重複計費不再重送；請重錄一次')
+      case 'transcription_expired':
+        return t('轉錄結果已過期（超過 2 分鐘），請重錄一次')
+      case 'audio_too_large':
+        return t('錄音超過 4 MiB，請縮短後重錄')
+      case 'unsupported_audio_format':
+        return t('這個瀏覽器錄出的格式不支援，請改用鍵盤聽寫')
+      case 'audio_too_long':
+        return t('錄音超過 60 秒，請分段錄')
+      case 'audio_duration_unverified':
+        return t('無法確認錄音長度，請重錄一次')
+      case 'transcription_rate_limited':
+        return t('OpenAI 暫時限流，稍後再試')
+      case 'transcription_upstream_error':
+        return t('OpenAI 轉錄失敗')
+      case 'transcription_timeout':
+        return t('OpenAI 轉錄逾時')
+      case 'voice_disabled':
+        return t('語音輸入已在設定中關閉')
+      case 'voice_key_unavailable':
+        return t('沒有可用的 OpenAI API key，請到設定填入')
+      case 'voice_storage_unavailable':
+        return t('daemon 暫時無法處理語音，稍後再試')
+      default:
+        return null
+    }
+  }
+
+  const failText = (error: unknown) => {
+    const view = voiceErrorView(error)
+    if (view.kind === 'daemon-too-old') return t('這個 daemon 版本還不支援語音輸入（等更新後再試）')
+    if (view.kind === 'network') return t('沒能轉成文字：{reason}', { reason: t('連線中斷，沒有拿到轉錄結果') })
+    const known = view.kind === 'reason' ? reasonText(view.code) : null
+    if (known) return t('沒能轉成文字：{reason}', { reason: known })
+    return t('轉錄失敗（HTTP {status}）：{reason}', { status: view.status, reason: view.kind === 'reason' ? view.code : view.raw })
+  }
 
   const stopRecording = useCallback(
     async (autoStopped: boolean) => {
@@ -263,7 +315,7 @@ export function useVoiceInput({
   } else if (job?.phase === 'failed') {
     bar = (
       <>
-        <span className="voice-msg">{t('沒能轉成文字：{reason}', { reason: failText(job.error) })}</span>
+        <span className="voice-msg">{failText(job.error)}</span>
         {job.retry ? (
           <button type="button" className="mini-btn" onClick={retryTranscription}>
             {job.retry === 'same' ? t('重試') : t('再轉一次（可能再計費）')}

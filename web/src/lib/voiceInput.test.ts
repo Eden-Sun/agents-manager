@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { ApiError } from '../api/types'
-import { formatElapsed, micFailure, pickVoiceMime, spliceDraft, voiceFileName, voiceRetryFor, voiceSupport } from './voiceInput'
+import { formatElapsed, voiceErrorView, micFailure, pickVoiceMime, spliceDraft, voiceFileName, voiceRetryFor, voiceSupport } from './voiceInput'
 
 test('非安全環境一律回 insecure，不看 API 是否存在', () => {
   assert.equal(voiceSupport({ secure: false, getUserMedia: true, mediaRecorder: true }), 'insecure')
@@ -39,4 +39,14 @@ test('重試種類：連線中斷同 ID、上游錯誤新 ID、錄音不合格�
   assert.equal(voiceRetryFor(new ApiError(429, {}, 'x')), 'new')
   assert.equal(voiceRetryFor(new ApiError(422, {}, 'x')), null)
   assert.equal(voiceRetryFor(Object.assign(new Error('a'), { name: 'AbortError' })), null)
+})
+
+test('錯誤分類：404 路由或沒 reason＝daemon 太舊；有 reason 交給對照表；其餘帶原始欄位', () => {
+  assert.deepEqual(voiceErrorView(new ApiError(404, { error: 'not_found', what: 'route' }, 'x')), { kind: 'daemon-too-old' })
+  assert.deepEqual(voiceErrorView(new ApiError(404, {}, 'x')), { kind: 'daemon-too-old' })
+  assert.deepEqual(voiceErrorView(new ApiError(404, { error: 'not_found', reason: 'bot_not_found' }, 'x')), { kind: 'reason', code: 'bot_not_found', status: 404 })
+  assert.deepEqual(voiceErrorView(new ApiError(500, { error: 'boom' }, 'x')), { kind: 'unknown', raw: 'boom', status: 500 })
+  assert.deepEqual(voiceErrorView(new TypeError('Failed to fetch')), { kind: 'network' })
+  assert.equal(voiceRetryFor(new ApiError(404, { what: 'route' }, 'x')), null)
+  assert.equal(voiceRetryFor(new ApiError(503, { reason: 'voice_disabled' }, 'x')), null)
 })
