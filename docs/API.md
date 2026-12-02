@@ -347,6 +347,7 @@ A 組與 `git/push` 標「待裁示」的原因：這幾支唯一的呼叫端是
 | POST | `/api/bots/{id}/preview/ticket` | 遠端預覽的一次性票；User-only，其他 Bot 與 AGM role 均 → 403 `user_only` |
 | POST | `/api/bots/{id}/promote` | User-only；一般 Bot → 403 `user_only`；已登記 AGM 角色略過共用 fence，仍受既有路由／資源權限限制 |
 | POST | `/api/bots/{id}/prompt` | User 或 Bot；Bot `relay_from` 必須是自己，但可送給其他目標 Bot |
+| POST | `/api/bots/{id}/voice/transcriptions` | User-only；Bot、AGM role 均 403 `user_only`；Child、Service、分享憑證 → 403 `user_only`；上傳錄音以回填草稿 |
 | POST | `/api/bots/{id}/read` | User-only；Bot 與 AGM role 均 → 403 `user_only`；Service 依明列 path scope（本路徑未授權） |
 | POST | `/api/bots/{id}/restart` | User-only；一般 Bot → 403 `user_only`；已登記 AGM 角色略過共用 fence，仍受既有路由／資源權限限制 |
 | POST | `/api/bots/{id}/member` | User 或同專案 expert manager；把 expert 專案留下的 child 原地轉成成員（同 id 寫進 config.toml、清 parent），body `{role?: executor|advisor|specialist, effort?, session_id?, track?}`（`role=specialist` 必帶 `track`，缺 → 400 `track_required`；與 PATCH／PUT role 同一條規則）；pane 不重啟，回 `needs_restart:true` |
@@ -3043,7 +3044,7 @@ WS `upstream_update`：快照有變或要通知時推，`data` ＝上面一筆 i
 - `PUT /api/claude-api/settings {enabled?, groups?:{<組 id>:{enabled?, model?, effort?, max_per_hour?, auto?, retry_model?（空字串＝不升級；非空須為 `claude-` 開頭的安全字元）}}, uses?:{<用途 id>:{…}}, token?}（`uses` 是舊寫法，映射到所屬組；兩者都有時 `groups` 後套用）` → 同上。`token` 非空＝寫進 key 檔（600）、空或省略＝不動。`400` 不認得的用途、模型 id 不是 `claude-` 開頭的安全字元、effort 不在 `low|medium|high|xhigh|max`、`max_per_hour` 不在 0–1000（`0`＝不限，寫進 `[claude_api.groups.<組>]` 後不再被換回預設；缺鍵才用預設）；`409 {"error":"needs_key","reason"}` 任何一層要從關變開而沒有可用 key（新貼的 `token` 算數）。存檔當下生效。 存檔把該組的生效值整組寫進 `[claude_api.groups.<組>]`（舊設定檔的逐用途值／`[changelog_translate]` 先投影成組的值再疊上這次的欄位）；寫翻譯組時也把開關／模型／effort 同步到 `[changelog_translate]`。`400` 另含不認得的組、`auto` 帶在沒有自動開關的組。
 - `GET /api/claude-api/ledger?limit=`（預設 20、上限 200）→ `{totals:{calls,ok,errors,input_tokens,output_tokens}, by_use:{<id>:{…同 totals}}, rows:[{at,use,model,ms,ok,error_kind,input_tokens,output_tokens,stop_reason}], since:"daemon_start"}`，rows 新的在前。記憶體帳本，daemon 重啟歸零；不含 prompt 與回覆。`error_kind`：`auth`／`rate_limited`／`server`／`timeout`／`network`／`rejected`／`bad_response`。
 
-## 管理頁語音轉寫（P1b 路由契約）
+## 管理頁語音轉寫
 
 **POST /api/bots/{id}/voice/transcriptions** · 管理頁 User-only。Bot、Child、Service 與分享憑證回 403；既有認證與 CSRF 規則照常。
 

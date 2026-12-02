@@ -39,6 +39,8 @@ pub struct OpenAiApiCfg {
     pub console_org_id: Option<String>,
     #[serde(default, skip_serializing_if = "OpenAiApiBotCfg::is_default")]
     pub api_bot: OpenAiApiBotCfg,
+    #[serde(default, skip_serializing_if = "VoiceInputCfg::is_default")]
+    pub voice_input: VoiceInputCfg,
 }
 
 fn default_true() -> bool {
@@ -63,12 +65,31 @@ impl Default for OpenAiApiCfg {
             console_state_file: default_openai_console_state_file(),
             console_org_id: None,
             api_bot: OpenAiApiBotCfg::default(),
+            voice_input: VoiceInputCfg::default(),
         }
     }
 }
 
 impl OpenAiApiCfg {
     pub fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct VoiceInputCfg {
+    #[serde(default = "default_true")]
+    pub enabled: bool,
+}
+
+impl Default for VoiceInputCfg {
+    fn default() -> Self {
+        Self { enabled: true }
+    }
+}
+
+impl VoiceInputCfg {
+    fn is_default(&self) -> bool {
         *self == Self::default()
     }
 }

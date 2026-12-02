@@ -175,6 +175,7 @@ pub struct App {
     /// Cancellable background work and its join barrier for daemon shutdown.
     pub shutdown: tokio_util::sync::CancellationToken,
     pub background_tasks: tokio_util::task::TaskTracker,
+    pub(crate) voice_transcription: crate::voice_transcription::VoiceRuntime,
     pub(crate) api_bot_runtime: crate::api_bot::runtime::ApiBotRuntime,
     pub(crate) api_startup_gate: crate::api_bot::startup_gate::Gate,
     /// 狀態寫不進 DB、重放也用完的 pane，等修復（#1184）。放在 App 上，不放 process-global：平行的測試各有各的 DB，
@@ -393,6 +394,7 @@ impl App {
             default_connected: std::sync::atomic::AtomicBool::new(false),
             shutdown: tokio_util::sync::CancellationToken::new(),
             background_tasks: tokio_util::task::TaskTracker::new(),
+            voice_transcription: Default::default(),
             api_bot_runtime: crate::api_bot::runtime::ApiBotRuntime::new(),
             api_startup_gate: crate::api_bot::startup_gate::Gate::new(),
             status_repairs: std::sync::Mutex::new(HashMap::new()),

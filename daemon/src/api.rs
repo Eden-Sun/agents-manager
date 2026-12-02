@@ -246,6 +246,11 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/bots/{id}/keep-warm/skip", post(keep_warm_skip_bot))
         .route("/bots/{id}/pane/move-to-tab", post(move_bot_pane_to_tab))
         .route("/bots/{id}/prompt", post(prompt_bot))
+        .route(
+            "/bots/{id}/voice/transcriptions",
+            post(crate::voice_transcription::transcribe)
+                .layer(DefaultBodyLimit::max(crate::voice_transcription::MAX_MULTIPART_BYTES)),
+        )
         .route("/relay-requests", get(list_relay_requests))
         .route("/relay/resolve", get(resolve_relay_target))
         .route("/pane-authorize", post(crate::pane_authority::authorize))
@@ -840,6 +845,7 @@ const BOT_ROUTE_POLICIES: &[(&str, &str, BotRoutePolicy)] = &[
     ("GET", "/api/attachments/{id}", BotRoutePolicy::UserOnly),
     ("GET", "/api/bots/{id}/local-image", BotRoutePolicy::UserOnly),
     ("GET", "/api/bots/{id}/api_fresh_target", BotRoutePolicy::UserOnly),
+    ("POST", "/api/bots/{id}/voice/transcriptions", BotRoutePolicy::UserOnly),
     ("POST", "/api/bots/{id}/api-session/retire", BotRoutePolicy::UserOnly),
     ("GET", "/api/bots/{id}/api-usage", BotRoutePolicy::UserOnly),
     ("GET", "/api/bots/{id}/turns/{turn_id}/api-timeline", BotRoutePolicy::UserOnly),
@@ -1035,6 +1041,16 @@ async fn auth(State(app): State<Arc<App>>, mut req: axum::extract::Request, next
     let has_service = headers.contains_key("X-AM-Service-Id") || headers.contains_key("X-AM-Service-Token");
     let has_ui = headers.contains_key("X-AM-Token");
     let has_child = headers.contains_key("X-AM-Child-Spawn-Id") || headers.contains_key("X-AM-Child-Token");
+    let original_path = req.extensions().get::<OriginalUri>().map(|uri| uri.0.path()).unwrap_or_else(|| req.uri().path());
+    if req.method() == axum::http::Method::POST
+        && decoded_bot_path_segments(original_path).is_some_and(|parts| matches!(
+            parts.as_slice(), [api, bots, _, voice, transcriptions]
+                if api == "api" && bots == "bots" && voice == "voice" && transcriptions == "transcriptions"
+        ))
+        && (has_bot || has_service || has_child || !headers.get("X-AM-Token").and_then(|v| v.to_str().ok()).is_some_and(|tok| ct_eq(tok, &app.ui_token)))
+    {
+        return bot_user_only().into_response();
+    }
     let principal = if has_child {
         if has_bot || has_service || has_ui { return unauthorized(); }
         let id = headers.get("X-AM-Child-Spawn-Id").and_then(|v| v.to_str().ok()).unwrap_or("");

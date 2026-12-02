@@ -266,6 +266,11 @@ CREATE TABLE IF NOT EXISTS bot_previews (
 );
 -- 持久 intent（#355）：多步驟動作「已承諾、可能只做了一半」的紀錄，daemon 中途死掉後開機由 `intents` 模組接續。
 -- 一列＝一件動作；同一目標同一種動作同時只能有一件開著（partial unique index）。見 `intents.rs`。
+CREATE TABLE IF NOT EXISTS voice_transcription_requests (
+    request_id TEXT PRIMARY KEY,
+    fingerprint BLOB NOT NULL,
+    completed INTEGER NOT NULL DEFAULT 0 CHECK (completed IN (0, 1))
+);
 CREATE TABLE IF NOT EXISTS intents (
   id TEXT PRIMARY KEY, kind TEXT NOT NULL, subject_id TEXT NOT NULL, host TEXT NOT NULL DEFAULT 'local',
   payload_json TEXT NOT NULL DEFAULT '{}', step TEXT,
@@ -751,6 +756,7 @@ pub const SCHEMA_HISTORY: &[(i64, &str)] = &[
     (113, "1a45813b3a9010a2"),
     (114, "f6bb57281254371e"),
     (115, "c3d576f8dd3b33cc"),
+    (116, "7306cb7931167d93"),
 ];
 pub const SCHEMA_VERSION: i64 = SCHEMA_HISTORY[SCHEMA_HISTORY.len() - 1].0;
 

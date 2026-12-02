@@ -16,7 +16,7 @@ am-core = { path = "../crates/am-core" }
 am-ports = { path = "../crates/am-ports" }
 am-config = { path = "../crates/am-config" }
 am-supervisor = { path = "../crates/am-supervisor" }
-axum = { version = "0.8", features = ["ws", "macros"] }
+axum = { version = "0.8", features = ["ws", "macros", "multipart"] }
 base64 = "0.22"
 tokio = { version = "1", features = ["full"] }
 tokio-util = { version = "0.7", features = ["rt"] }
@@ -40,7 +40,7 @@ anyhow = "1"
 thiserror = "2"
 futures = "0.3"
 rand = "0.8"
-reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "multipart", "rustls-tls"] }
 # 遠端預覽代理（preview_proxy.rs）把 HTTP 與 WebSocket upgrade 轉到 SSH 轉發；axum／reqwest 已帶進來的同一版，不新增下載。
 hyper = { version = "1", features = ["client", "http1"] }
 hyper-util = { version = "0.1", features = ["tokio"] }

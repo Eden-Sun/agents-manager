@@ -4757,6 +4757,12 @@ daemon 只接受唯一的直接單行 alias 定義。本機 bash（目前 `SHELL
 - 刪 bot／刪專案時 daemon 自己清它們的草稿（含 child），並通知其他瀏覽器。
 - PUT 因為太大被拒（400 `draft_too_large`，帶 `max_bytes`）：網頁不重送，輸入框上方顯示一行說明（上限數字取 `max_bytes`，沒帶就不寫），草稿內容留在本機；送成功、別台寫入新版本、或 bot 被刪時收掉（#1656）。
 
+## 16c. 管理頁語音輸入（P1）
+
+使用者 2026-12-02 決定，管理頁在停錄後才上傳，轉寫結果回到可編輯草稿。沿用 `[openai_api]` 總開關與同一份 `key_file`，`[openai_api.voice_input].enabled` 預設 `true`。使用固定的 OpenAI `gpt-transcribe`，語言提示為 `zh-tw` 與 `en`，繁中提示加當前 bot／專案名稱及短詞表。分享頁沒有語音入口。
+
+每段限 60 秒、4 MiB。同一管理登入同時只處理一段；每日使用量沒有額度上限。長度以音軌樣本／封包與時間軸驗證。錄音與轉寫文字只在記憶體處理，結果可用同 request ID 取回兩分鐘。SQLite 只保存 request ID、目標與音檔的合併指紋、完成標記，讓重啟或斷線後也能拒絕重送。使用者在上傳後取消時，只會停止等待回應。端點只回傳文字，由使用者另行決定是否送出草稿。
+
 ## 17. claude 的 `--effort`
 
 claude 有 `--effort <low|medium|high|xhigh|max>`：
