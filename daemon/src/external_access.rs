@@ -366,7 +366,7 @@ async fn bind_external(
         .into_iter()
         .filter(|addr| !existing.contains_key(addr))
     {
-        match TcpListener::bind(addr)
+        match bind_external_listener(addr, strict)
             .await
             .with_context(|| format!("bind {addr}"))
         {
@@ -378,6 +378,23 @@ async fn bind_external(
         }
     }
     Ok(sockets)
+}
+
+async fn bind_external_listener(addr: SocketAddr, strict: bool) -> io::Result<TcpListener> {
+    let retry_until = tokio::time::Instant::now() + Duration::from_millis(100);
+    loop {
+        match TcpListener::bind(addr).await {
+            Err(error)
+                if cfg!(target_os = "macos")
+                    && strict
+                    && error.kind() == io::ErrorKind::AddrInUse
+                    && tokio::time::Instant::now() < retry_until =>
+            {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+            result => return result,
+        }
+    }
 }
 
 fn activate(

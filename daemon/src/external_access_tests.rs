@@ -292,10 +292,23 @@ async fn external_access_rolls_back_all_listeners_when_the_preview_port_is_taken
     assert_eq!(app.cfg.get().await.server.external_access, Some(false));
     assert!(TcpStream::connect(external).await.is_err());
     drop(busy);
-    assert_eq!(set(&client(), local, true).await.status(), StatusCode::OK);
+    let reply = set(&client(), local, true).await;
+    let status = reply.status();
+    assert_eq!(status, StatusCode::OK, "{}", reply.text().await.unwrap());
     assert_eq!(set(&client(), local, false).await.status(), StatusCode::OK);
     app.shutdown.cancel();
     server.await.unwrap().unwrap();
+}
+
+#[cfg(target_os = "macos")]
+#[tokio::test(start_paused = true)]
+async fn macos_local_external_access_retries_a_transient_bind_conflict() {
+    let busy = local_listener().await;
+    let addr = busy.local_addr().unwrap();
+    let mut binding = std::pin::pin!(bind_external_listener(addr, true));
+    assert!(futures::poll!(&mut binding).is_pending());
+    drop(busy);
+    assert_eq!(binding.await.unwrap().local_addr().unwrap(), addr);
 }
 
 #[tokio::test]

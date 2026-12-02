@@ -3712,6 +3712,7 @@ child 把長工作（遠端 cargo）丟到背景就結束回合：agent 真的 i
 ### 7.1 存取控制
 - 新安裝只聽 `127.0.0.1`，管理埠取自 `[server] listen`。在「環境設定 → 主機」啟用 `[server] external_access` 後，daemon 另綁可用的非 loopback 介面位址，顯示可複製的區網／Tailscale 網址。本機 listener 持續運作。關閉時立即收掉外部 listener 並中斷外部 HTTP／WebSocket，包含經 loopback 轉入但使用 `.ts.net` Host 的 Tailscale Serve。7800 預覽代理與受管 dev server 同步收斂，7790 分享入口維持獨立。
 - 只有 User principal 可改，關閉時只能從 loopback 對端與 loopback Host 啟用。啟用先綁埠，再寫設定，失敗回原狀。既有設定及資料且未設定欄位時，Linux／macOS 直接執行的安裝寫入 `true`，打包版 macOS app 與 Windows 寫入 `false`。啟動前已存在的資料庫或 UI token 用於辨識舊安裝。
+- macOS 手動啟用時，外部位址若遇到埠已被占用，會短暫重試約 100 ms，讓尚未執行新程式的子行程有時間釋放繼承的 listener。
 - 啟動時產生 UI token 寫 `~/.config/agents-manager/ui-token`，**權限一律 0600**（issue #512）：新檔走 `write_private`
   （先建 0600 的暫存檔再 rename，明文 token 不會先躺在一個 0644 的 inode 上），開機讀到既有檔時發現權限比 0600 寬就修回來、
   修不動記 WARN 但不擋開機。`GET /api/session`（**TCP 對端**須為 loopback，且 `Origin`、`Host`（若有）的主機都須是 `127.0.0.1`／`localhost`／`[::1]`：同源 GET 不帶 Origin，DNS rebinding 的頁面只有 Host 看得出來；外部連線啟用時允許外部對端，仍檢查 Host／Origin）回 User token；帶 Bot 或 Service header 一律 403 `user_only`，不把共用 UI token 回給機器 principal；
