@@ -3381,6 +3381,6 @@ pub(crate) mod tests {
 }
 
 #[cfg(windows)]
-pub(crate) fn write_private(_path: &Path, _bytes: &[u8]) -> std::io::Result<()> {
-    Err(am_base::platform::unsupported("private Web Push state ACL"))
+pub(crate) fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    am_config::windows_fs::write_atomic(path, bytes)
 }

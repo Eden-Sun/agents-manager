@@ -1137,6 +1137,16 @@ pub fn carry_over(info: &mut IdentityInfo, prev: Option<&IdentityInfo>) {
 const PROBE_TIMEOUT: Duration = Duration::from_secs(40);
 const IDENTITY_PROBE_TIMEOUT: Duration = Duration::from_secs(90);
 
+#[cfg(unix)]
+async fn probe_local(script: &str) -> Result<String> {
+    run_local(script, PROBE_TIMEOUT).await
+}
+
+#[cfg(windows)]
+async fn probe_local(_script: &str) -> Result<String> {
+    Ok(crate::windows_env::probe().await)
+}
+
 async fn run_local(script: &str, budget: Duration) -> Result<String> {
     let o = crate::hosts::sh_local(script, budget).await?.ok_or_else(|| anyhow::anyhow!("local probe timed out"))?;
     Ok(String::from_utf8_lossy(&o.stdout).to_string())
@@ -1161,7 +1171,7 @@ async fn detect_with_fence_checked<H: ToolsEnv>(app: &Arc<H>, host: &str, fence:
         anyhow::bail!("host fence for `{}` cannot detect `{host}`", fence.conn().name);
     }
     let script = format!("{PROBE_SH}\n{}", crate::host_baseline::baseline_sh());
-    let probed = if host == LOCAL_HOST { run_local(&script, PROBE_TIMEOUT).await } else { fence.conn().ssh_exec_path(&script).await };
+    let probed = if host == LOCAL_HOST { probe_local(&script).await } else { fence.conn().ssh_exec_path(&script).await };
     let out = match probed {
         Ok(out) => out,
         Err(e) => {

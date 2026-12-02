@@ -46,20 +46,11 @@ pub(crate) fn herdr_session_socket(session: &str) -> PathBuf {
     }
 }
 
-pub(crate) fn create_private_dir(_dir: &Path) -> io::Result<()> {
-    Err(super::unsupported("private directory ACL"))
-}
+pub(crate) use am_config::windows_fs::{append_private, create_private_dir, create_private_truncate};
 
-pub(crate) fn create_private_truncate(_path: &Path) -> io::Result<std::fs::File> {
-    Err(super::unsupported("private file ACL"))
-}
-
-pub(crate) fn append_private(_path: &Path) -> io::Result<std::fs::File> {
-    Err(super::unsupported("private file ACL"))
-}
-
-pub(crate) fn write_atomic(_path: &Path, _data: &[u8], _mode: crate::atomic_file::Mode) -> io::Result<()> {
-    Err(super::unsupported("private atomic file"))
+/// Every mode maps to an owner-only DACL: never wider than the requested mode.
+pub(crate) fn write_atomic(path: &Path, data: &[u8], _mode: crate::atomic_file::Mode) -> io::Result<()> {
+    am_config::windows_fs::write_atomic(path, data)
 }
 
 pub(crate) fn default_data_dir() -> PathBuf {
@@ -75,6 +66,16 @@ pub(crate) async fn local_shell_output(_script: &str, _limit: Duration) -> io::R
     Err(super::unsupported("local POSIX shell"))
 }
 
+/// Ctrl-C, Ctrl-Break, or the console window being closed.
 pub async fn wait_for_shutdown_signal() {
-    let _ = tokio::signal::ctrl_c().await;
+    use tokio::signal::windows::{ctrl_break, ctrl_close};
+    let (Ok(mut stop), Ok(mut close)) = (ctrl_break(), ctrl_close()) else {
+        let _ = tokio::signal::ctrl_c().await;
+        return;
+    };
+    tokio::select! {
+        _ = tokio::signal::ctrl_c() => {}
+        _ = stop.recv() => {}
+        _ = close.recv() => {}
+    }
 }

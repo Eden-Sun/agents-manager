@@ -40,7 +40,7 @@ fn normalize_config_file(p: &Path) -> Result<PathBuf> {
     let parent = if parent.as_os_str().is_empty() { Path::new(".") } else { parent };
     let file = normalize(parent)?.join(name);
     if std::fs::symlink_metadata(&file).is_ok() {
-        if let Err(e) = std::fs::canonicalize(&file) {
+        if let Err(e) = am_config::canonicalize(&file) {
             bail!("{} 是解析不了的 symlink（{e}）：拒絕把它當成設定檔", file.display());
         }
     }
@@ -121,14 +121,30 @@ pub struct Prepared {
 
 /// `env_dir` 由呼叫端傳（`serve` 傳 [`env_dir()`]）：本機 bot 的 pane 都被注入 `AM_DATA_DIR`，
 /// 測試若自己讀行程 env，在 pane 裡跑 `cargo test` 就會被「AM_DATA_DIR 不一致」擋掉（review3 c3 L8）。
-#[cfg(unix)]
 pub fn prepare(config_arg: Option<PathBuf>, env_dir: Option<PathBuf>, wait: std::time::Duration) -> Result<Prepared> {
     let config_given = config_arg.is_some();
     let cfg_path = config_path(config_arg, env_dir.clone())?;
     let dir = data_dir(&cfg_path, config_given, peek_data_dir(&cfg_path).as_deref(), env_dir.clone())?;
-    std::fs::create_dir_all(&dir).with_context(|| format!("create data dir {}", dir.display()))?;
+    create_data_dir(&dir)?;
     let lock = lock_dir(&dir, wait)?;
     Ok(Prepared { cfg_path, dir, lock, env_dir })
+}
+
+#[cfg(unix)]
+fn create_data_dir(dir: &Path) -> Result<()> {
+    std::fs::create_dir_all(dir).with_context(|| format!("create data dir {}", dir.display()))
+}
+
+/// Files inside inherit this directory's ACL (SQLite creates its own), so a directory other accounts can reach is refused.
+#[cfg(windows)]
+fn create_data_dir(dir: &Path) -> Result<()> {
+    am_config::windows_fs::create_data_dir(dir).with_context(|| {
+        format!(
+            "資料目錄 {0} 必須只有目前的 Windows 使用者（與 SYSTEM、Administrators）能存取。\
+             請改用使用者設定檔底下的目錄，或先在 PowerShell 執行：icacls \"{0}\" /inheritance:r /grant:r \"${{env:USERNAME}}:(OI)(CI)F\"",
+            dir.display()
+        )
+    })
 }
 
 /// `serve` 的前半段，原封不動：prepare（唯讀解析 → 建資料目錄 → 拿鎖）→ 載入設定 → 確認 →
@@ -209,7 +225,7 @@ pub fn instance() -> Option<String> {
 /// 資料目錄的獨佔鎖，活到行程結束為止（`flock` 綁在 fd 上，關檔／行程死掉就自動放開）。
 #[derive(Debug)]
 pub struct DirLock {
-    #[cfg(unix)]
+    #[cfg_attr(windows, allow(dead_code))]
     file: std::fs::File,
 }
 
@@ -311,7 +327,7 @@ fn normalize(p: &Path) -> Result<PathBuf> {
                 match std::fs::symlink_metadata(&out) {
                     Err(e) if e.kind() == std::io::ErrorKind::NotFound => pending = 1,
                     Err(e) => bail!("無法解析路徑 {}：{e}", out.display()),
-                    Ok(_) => match std::fs::canonicalize(&out) {
+                    Ok(_) => match am_config::canonicalize(&out) {
                         Ok(real) => out = real,
                         Err(e) => bail!(
                             "{} 是解析不了的 symlink（{e}）：拒絕把它當成資料目錄的一段",
@@ -596,11 +612,25 @@ mod tests {
 }
 
 #[cfg(windows)]
-pub fn prepare(_config_arg: Option<PathBuf>, _env_dir: Option<PathBuf>, _wait: std::time::Duration) -> Result<Prepared> {
-    Err(am_base::platform::unsupported("exclusive daemon data directory lock").into())
-}
+pub fn lock_dir(dir: &Path, wait: std::time::Duration) -> Result<DirLock> {
+    use std::io::Write;
 
-#[cfg(windows)]
-pub fn lock_dir(_dir: &Path, _wait: std::time::Duration) -> Result<DirLock> {
-    Err(am_base::platform::unsupported("exclusive daemon data directory lock").into())
+    const ERROR_SHARING_VIOLATION: i32 = 32;
+    let path = dir.join("daemon.lock");
+    let deadline = std::time::Instant::now() + wait;
+    let mut file = loop {
+        match am_config::windows_fs::open_instance_lock(&path) {
+            Err(e) if e.raw_os_error() == Some(ERROR_SHARING_VIOLATION) && std::time::Instant::now() < deadline => {
+                std::thread::sleep(std::time::Duration::from_millis(200));
+            }
+            Err(e) if e.raw_os_error() == Some(ERROR_SHARING_VIOLATION) => {
+                let who = std::fs::read_to_string(&path).ok().map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).unwrap_or_else(|| "pid 不明".into());
+                bail!("資料目錄 {} 已經有一顆 daemon 佔著（{who}；{e}）。同一個資料目錄只能有一顆 daemon。", dir.display());
+            }
+            result => break result.with_context(|| format!("open {}", path.display()))?,
+        }
+    };
+    file.set_len(0)?;
+    writeln!(file, "pid {}", std::process::id())?;
+    Ok(DirLock { file })
 }

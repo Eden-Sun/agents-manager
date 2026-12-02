@@ -465,8 +465,13 @@ Vite + React + TypeScript + Zustand，只做 daemon 狀態的投影；正式版 
 - Linux 與 macOS 維持 Unix socket、私有檔案權限與既有本機行程管理。
 - Windows B0 已以 MinGW-w64 對 `x86_64-pc-windows-gnu` 交叉檢查 daemon 與各 crate。Ubuntu 的 Rust 變更仍走 GNU 交叉檢查。Desktop 需要已打包的 Windows daemon sidecar，因此排除於這項檢查。
 - Windows 的預設資料目錄是 `%APPDATA%\agents-manager`。herdr 0.9.5 的本機連線使用 named pipe 與既有換行分隔的 JSON 協定。預設 session 可用 `HERDR_SOCKET_PATH` 指定 pipe 名稱。
-- Windows 缺少資料目錄互斥鎖，daemon 在建立資料目錄或開 SQLite 前回 `unsupported_on_windows`。私有檔案寫入、可信目錄內的檔案操作、本機 POSIX shell、SSH、Unix 行程探測與終止、預覽、服務換版及 systemd 也不支援。日常使用可在 WSL2 內執行 Linux 套件。
-- Windows B1 提供 Windows 11 x64 打包預覽。GitHub-hosted `windows-latest` 以 `x86_64-pc-windows-msvc` 建置嵌入 Web UI 的 daemon，執行 `--version` 與 Windows 平台 fixture 後上傳 zip。手動 dispatch 只產生 artifact，`v<major>.<minor>.<patch>-windows-preview.<n>` tag 另發 GitHub pre-release。Windows 真機尚未驗證，MSI、Windows Service、自動更新與程式碼簽章留待 B2。
+- Windows 的資料目錄由 `am_config::windows_fs` 建立：受保護的 DACL 只給目前使用者，裡面的檔案（含 SQLite）繼承它。既有目錄的擁有者與允許項只能是目前使用者、SYSTEM、Administrators，否則拒絕啟動並印出 `icacls` 指令，不自動改。`ui-token`、設定檔等私有檔案寫入時一律只給目前使用者；讀到過寬的會先收緊，收不緊就拒絕。`daemon.lock` 以不共用寫入的開檔方式當互斥鎖。`canonicalize` 的 `\\?\` 前綴在 `am_config::canonicalize` 拿掉。
+- Windows `serve` 在 herdr 缺少、太舊或連不上時**照樣啟動**（`connected=false`，events 迴圈照常重連）；Linux／macOS 維持啟動失敗。啟動時 `am_base::windows_env` 檢查 herdr（PATH、0.9.5 以上、named pipe）與 claude／codex／agy／grok（PATH 上的 `.exe`／`.cmd`／`.bat` 與 `--version`），在終端印清單：缺 herdr＝主要功能不能用，缺 CLI＝該 kind 的 bot 不能啟動，都附 winget 指令與官方連結。`tools::detect` 在 Windows 用同一份檢查，網頁「環境準備」顯示同樣結果。
+- 主機 shell 打字前的複查在 Windows 用 `am_base::windows_proc`（Toolhelp 行程表與 `GetExtendedTcpTable`），「有 listen port 就唯讀」的規則不變。
+- Windows 上 daemon 不跑安裝程式：本機的 `tools/install`、`agy/install` 回 `unsupported_on_windows`，網頁只給可複製的指令。
+- Windows 的 bot 沒有 POSIX shim（`herdr`／`agm`／`cargo`），`bots/<id>/bin` 只放指示檔、不進 PATH；Claude 不設 `statusLine`；grok／agy 的 hook 裝不了，仍啟動、回覆走終端。hook 指令的路徑用正斜線。
+- Windows 仍不支援、各自回 `unsupported_on_windows`：預覽、SSH 遠端主機、外部 Cargo、daemon／herdr／CLI 一鍵更新、分享資料夾、API bot 工具沙箱、對話轉正、Claude／Codex 額度探測、依 PID 列出或終止行程、systemd。前端把帶這個代碼的錯誤一律顯示成「Windows 尚不支援」。完整功能可在 WSL2 內執行 Linux 套件。
+- Windows 11 x64 預覽套件由 GitHub-hosted `windows-latest` 以 `x86_64-pc-windows-msvc` 建置，跑平台測試與 `scripts/windows-smoke.py`（沒有 herdr 與真的 herdr 0.9.5 各一輪：`serve`、`/api/healthz`、網頁、主機 shell 的 list／start／prompt／read、啟動 Claude bot、正常關閉）後上傳 zip。手動 dispatch 只產生 artifact，`v<major>.<minor>.<patch>-windows-preview.<n>` tag 另發 GitHub pre-release。Windows 真機尚未驗證；MSI、Windows Service、自動更新與程式碼簽章未做。
 
 ## 4. 回覆擷取
 

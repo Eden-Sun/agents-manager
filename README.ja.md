@@ -70,7 +70,7 @@ CLI bot はコマンド実行やファイル編集を行い、API bot は質問�
 
 ## 対応プラットフォームと要件
 
-- **macOS（arm64）**、**Linux（x86_64、arm64）**、**Windows 上の WSL2** に対応します。Windows 11 x64 向けのネイティブパッケージもプレビューとして提供します。
+- **macOS（arm64）**、**Linux（x86_64、arm64）**、**Windows 上の WSL2** に対応します。Windows 11 x64 ネイティブ版もプレビューとして提供します。
 - **[herdr](https://herdr.dev)** — Homebrew では自動インストールされます。事前ビルドバイナリやソースビルドの場合は、先に [herdr.dev](https://herdr.dev) から `herdr` を導入してください。
 - **上表のいずれか 1 つ以上の agent CLI または API キー**。
 - ソースビルド時は Rust ツールチェーン（`cargo`）と [Bun](https://bun.sh) も必要です。
@@ -121,13 +121,13 @@ cargo build --release -p agents-managerd
 
 ## Windows
 
-**Windows 11 x64 ネイティブパッケージのプレビュー版です。** GitHub Actions の Windows runner で検証しており、Windows の実機検証は行っていません。
+**Windows 11 x64 ネイティブのプレビュー版です。daemon は Windows 上で直接起動し、Web UI を提供します。** GitHub Actions でテストしており、Windows の実機検証は行っていません。
 
-1. ConPTY と名前付きパイプを使うために、[Windows 版 herdr](https://herdr.dev) 0.9.5 以降をインストールし、`herdr.exe` を PATH に追加します。
-2. [Releases](https://github.com/Eden-Sun/agents-manager/releases) の Windows プレビュー、または手動の [Windows Preview run](https://github.com/Eden-Sun/agents-manager/actions/workflows/windows-preview.yml) から `agents-manager-<version>-windows-x64.zip` をダウンロードします。展開したディレクトリで PowerShell を開き、`.\agents-managerd.exe --version` を実行します。Web UI は daemon に組み込まれています。
-3. daemon の起動コマンドは `.\agents-managerd.exe serve` で、既定のデータディレクトリは `%APPDATA%\agents-manager` です。現在のネイティブ版は、データディレクトリにアクセスしたり SQLite を開いたりする前に `unsupported_on_windows` で終了します。所有者専用の権限を必要とするファイル操作、プレビュー、SSH 接続、POSIX シェルとプロセス操作、デプロイスクリプト、systemd も Windows では使えません。
+1. `winget install --id Herdr.Herdr -e` で [Windows 版 herdr](https://herdr.dev/docs/windows-beta/) 0.9.5 以降をインストールし、agent CLI も 1 つ以上インストールします。
+2. [Releases](https://github.com/Eden-Sun/agents-manager/releases) の Windows プレビューから `agents-manager-<version>-windows-x64.zip` をダウンロードして展開し、そのディレクトリで新しい PowerShell ウィンドウを開きます。
+3. `.\agents-managerd.exe serve` を実行し、**http://127.0.0.1:7788** を開きます。起動時に、見つからない herdr／CLI とインストールコマンドを表示します。不足していても起動は続きます。データは `%APPDATA%\agents-manager` に保存します。
 
-**通常の利用**では WSL2 内で Linux のクイックスタートに従い、Linux 版 herdr もインストールします。Windows のブラウザで `http://localhost:7788` を開いてください。詳細は [Windows インストールガイド](docs/README-windows.md) を参照してください。問題はパッケージのバージョン、Windows のビルド番号、コマンド、エラーを添えて [GitHub Issues](https://github.com/Eden-Sun/agents-manager/issues) に報告できます。
+プレビュー、SSH リモートホスト、ワンクリック更新、共有フォルダー、管理対象の子 agent は、Windows ではまだ使えません。すべての機能が必要な場合は、WSL2 内で Linux のクイックスタートに従ってください。制限の一覧と問題の報告方法は [Windows ガイド](docs/README-windows.md) を参照してください。
 
 ## データとセキュリティ
 

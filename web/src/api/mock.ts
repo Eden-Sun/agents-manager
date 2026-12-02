@@ -1510,6 +1510,17 @@ export class MockTransport implements Transport {
     this.forceResync()
   }
 
+  private platform = 'linux'
+  private localHerdrRow = { server_version: '0.9.1' as string | null, protocol: 22, protocol_supported: true, cli_version: '0.9.1' as string | null, mismatch: false }
+
+  windowsDemo(herdr: string | null = null, connected = false) {
+    this.freshStart()
+    this.platform = 'windows'
+    this.connected = connected
+    this.localHerdrRow = { ...this.localHerdrRow, server_version: connected ? herdr : null, cli_version: herdr }
+    this.forceResync()
+  }
+
   private installTool(hostName: string, b: Rec) {
     const kind = String(b.kind ?? '')
     if (!BOT_KINDS.includes(kind as BotKind)) {
@@ -2474,6 +2485,7 @@ export class MockTransport implements Transport {
       connected: this.connected,
       default_connected: false,
       herdr_session: 'agents-manager',
+      platform: this.platform,
       identities: this.identities.map((i) => ({ ...i, env: { ...i.env }, args: [...i.args] })),
       hosts: [
         {
@@ -2485,7 +2497,7 @@ export class MockTransport implements Transport {
           connected: this.connected,
           error: null,
           attach_command: 'herdr --session agents-manager',
-          herdr: { server_version: '0.9.1', protocol: 22, protocol_supported: true, cli_version: '0.9.1', mismatch: false },
+          herdr: this.localHerdrRow,
           tools: this.localTools,
           identities: this.localIdentityStatus,
         },
@@ -4470,6 +4482,7 @@ function installDevHelpers(mock: MockTransport) {
   ;(globalThis as unknown as Rec).__amMock = {
     resync: () => mock.forceResync(),
     freshStart: () => mock.freshStart(),
+    windowsDemo: (herdr?: string | null, connected?: boolean) => mock.windowsDemo(herdr, connected),
     installFail: (kind: string, mode: 'error' | 'timeout' | 'superseded' | null = 'error') => mock.setInstallFail(kind, mode),
     emptyEnvIdentity: () => mock.addEmptyEnvIdentity(),
     dropSocket: () => mock.dropSocket(),

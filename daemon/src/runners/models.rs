@@ -28,8 +28,12 @@ async fn resolve_local_exe(exe: &str, probe_timeout: Duration) -> Result<String>
 
 /// 同 [`resolve_local_exe`]；`script_prefix` 接在探測腳本前面（測試用來只替子行程設 `SHELL` 等環境，不碰全域環境）。
 async fn resolve_local_exe_with(exe: &str, probe_timeout: Duration, script_prefix: &str) -> Result<String> {
-    if exe.contains('/') {
+    if exe.contains('/') || cfg!(windows) && exe.contains('\\') {
         return Ok(exe.to_string());
+    }
+    #[cfg(windows)]
+    if let Some(path) = am_base::windows_env::find(exe) {
+        return Ok(path.to_string_lossy().into_owned());
     }
     let probe = format!("{script_prefix}{}; printf '%s\\n' \"$p\"", crate::tools::login_abs_sh(exe));
     let out = crate::hosts::sh_local_stdout(&probe, probe_timeout, "codex path probe").await?;
@@ -40,7 +44,6 @@ async fn resolve_local_exe_with(exe: &str, probe_timeout: Duration, script_prefi
     Ok(p)
 }
 
-#[cfg(unix)]
 async fn codex_rpc_local(exe: &str, lines: &[String], id: u64, home: Option<&str>) -> Result<Value> {
     let exe = resolve_local_exe(exe, Duration::from_secs(10)).await?;
     let mut cmd = tokio::process::Command::new(&exe);
@@ -48,8 +51,11 @@ async fn codex_rpc_local(exe: &str, lines: &[String], id: u64, home: Option<&str
         .stdin(std::process::Stdio::piped())
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::null())
-        .process_group(0)
         .kill_on_drop(true);
+    #[cfg(unix)]
+    cmd.process_group(0);
+    #[cfg(windows)]
+    cmd.creation_flags(0x0800_0000);
     if let Some(dir) = home {
         cmd.env("CODEX_HOME", dir);
     }
@@ -117,6 +123,13 @@ pub async fn codex_rpc_in(app: &Arc<App>, host: &str, home: Option<&str>, method
 async fn agy_model_list(app: &Arc<App>, host: &str, identity: Option<&str>) -> Result<(&'static str, Vec<Value>)> {
     let Some(exe) = crate::tools::cached_path(app, host, "agy").await else { return Ok(("static", agy_static_models())) };
     let home = identity_home_dir(app, host, identity, "agy", "HOME").await?;
+    #[cfg(windows)]
+    if host == LOCAL_HOST {
+        let env: Vec<(&str, &str)> = home.as_deref().map(|dir| ("USERPROFILE", dir)).into_iter().collect();
+        let text = am_base::windows_env::stdout_of(std::path::Path::new(&exe), &["models"], &env, AGY_MODELS_TIMEOUT).await.unwrap_or_default();
+        let models = agy_models_from_text(&text);
+        return Ok(if models.is_empty() { ("static", agy_static_models()) } else { ("agy-cli", models) });
+    }
     if host == LOCAL_HOST {
         if let Ok(run) = crate::hosts::sh_local_capture(&agy_models_script(&exe, home.as_deref()), AGY_MODELS_TIMEOUT).await {
             let models = agy_models_from_text(&String::from_utf8_lossy(&run.stdout));
@@ -208,7 +221,15 @@ pub async fn fetch(app: &Arc<App>, host: &str, kind: &str, identity: Option<&str
                     q = sh_quote(&format!("{exe} models")),
                     exe = sh_quote(&exe)
                 );
-                crate::hosts::sh_local_stdout(&script, Duration::from_secs(30), "`grok models`").await?
+                #[cfg(windows)]
+                let text = {
+                    let env: Vec<(&str, &str)> = home.as_deref().map(|dir| ("GROK_HOME", dir)).into_iter().collect();
+                    let _ = script;
+                    am_base::windows_env::stdout_of(std::path::Path::new(&exe), &["models"], &env, Duration::from_secs(30)).await?
+                };
+                #[cfg(unix)]
+                let text = crate::hosts::sh_local_stdout(&script, Duration::from_secs(30), "`grok models`").await?;
+                text
             } else {
                 let conn = app.hosts.get(host).await.ok_or_else(|| anyhow!("unknown host `{host}`"))?;
                 conn.ssh_exec_path(&format!("{env}{} models 2>/dev/null </dev/null\n", sh_quote(&exe))).await?
@@ -612,11 +633,12 @@ gpt-oss-120b-medium         GPT-OSS 120B (Medium)\n\nAM_AGY_DONE=0\nm4p@mac ~ % 
 }
 
 #[cfg(windows)]
-fn save_last_known(_dir: &std::path::Path, _host: &str, _kind: &str, _identity: Option<&str>, _v: &Value) {
-    tracing::debug!("unsupported_on_windows: private model-cache persistence");
+fn save_last_known(dir: &std::path::Path, host: &str, kind: &str, identity: Option<&str>, v: &Value) {
+    if kind == "agy" {
+        migrate_agy_default_last_known(dir);
+    }
+    let path = last_known_path(dir, host, kind, identity);
+    let _ = path.parent().map(std::fs::create_dir_all);
+    let _ = am_config::windows_fs::write_atomic(&path, v.to_string().as_bytes());
 }
 
-#[cfg(windows)]
-async fn codex_rpc_local(_exe: &str, _lines: &[String], _id: u64, _home: Option<&str>) -> Result<Value> {
-    Err(am_base::platform::unsupported("Codex app-server process supervision").into())
-}

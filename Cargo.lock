@@ -167,6 +167,7 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "ulid",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -185,6 +186,7 @@ dependencies = [
  "toml_edit 0.22.27",
  "tracing",
  "ulid",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

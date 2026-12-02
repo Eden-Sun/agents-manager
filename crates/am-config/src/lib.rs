@@ -4,6 +4,8 @@
 pub mod api_bot;
 pub mod openai_api;
 pub mod runtime_params;
+#[cfg(windows)]
+pub mod windows_fs;
 
 use anyhow::{anyhow, Context, Result};
 use serde::{Deserialize, Serialize};
@@ -2367,6 +2369,14 @@ pub fn valid_host_name(name: &str) -> bool {
     valid_slug_name(name)
 }
 
+/// `std::fs::canonicalize` without the `\\?\` prefix Windows adds.
+pub fn canonicalize(path: impl AsRef<Path>) -> std::io::Result<PathBuf> {
+    let path = std::fs::canonicalize(path)?;
+    #[cfg(windows)]
+    let path = windows_fs::strip_verbatim(path);
+    Ok(path)
+}
+
 pub fn canonical_path(p: &str) -> Result<String> {
     let expanded = if p == "~" {
         dirs::home_dir().ok_or_else(|| anyhow!("no home dir"))?
@@ -2375,7 +2385,7 @@ pub fn canonical_path(p: &str) -> Result<String> {
     } else {
         PathBuf::from(p)
     };
-    let c = std::fs::canonicalize(&expanded)
+    let c = canonicalize(&expanded)
         .with_context(|| format!("project path does not exist: {}", expanded.display()))?;
     Ok(c.to_string_lossy().to_string())
 }
@@ -2733,7 +2743,7 @@ pub(crate) fn write_atomic_over(path: &Path, base: Option<&str>, cfg: &ConfigFil
 }
 
 fn resolve_write_target(path: &Path) -> Result<PathBuf> {
-    match std::fs::canonicalize(path) {
+    match canonicalize(path) {
         Ok(target) => Ok(target),
         Err(_) if unresolvable_symlink(path) => {
             anyhow::bail!("{} 是解析不了的 symlink：拒絕用預設設定蓋掉它（先把連結的目標放回來）", path.display());
@@ -4137,6 +4147,10 @@ mod claude_exclude_dynamic_default_tests {
 }
 
 #[cfg(windows)]
-fn write_resolved(_target: &Path, _base: Option<&str>, _cfg: &ConfigFile) -> Result<()> {
-    Err(std::io::Error::new(std::io::ErrorKind::Unsupported, "unsupported_on_windows: private config rewrite").into())
+fn write_resolved(target: &Path, base: Option<&str>, cfg: &ConfigFile) -> Result<()> {
+    let text = match base {
+        Some(old) => render_preserving(old, cfg)?,
+        None => toml::to_string_pretty(cfg)?,
+    };
+    Ok(windows_fs::write_atomic(target, text.as_bytes())?)
 }

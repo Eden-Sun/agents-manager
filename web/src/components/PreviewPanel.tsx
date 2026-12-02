@@ -185,6 +185,7 @@ export function PreviewPanel({ botId, headStart, headEnd }: { botId: string; hea
   const stored = useStore((s) => s.previews[botId])
   const setPreview = useStore((s) => s.setPreview)
   const connected = useStore((s) => s.connected)
+  const windows = useStore((s) => s.platform === 'windows')
   const notify = useStore((s) => s.notify)
   const [pending, setPending] = useState<'start' | 'stop' | null>(null)
   const [startErr, setErr] = useState<PreviewErr | null>(null)
@@ -293,6 +294,17 @@ export function PreviewPanel({ botId, headStart, headEnd }: { botId: string; hea
       ) : null}
     </>
   )
+
+  if (windows) {
+    return (
+      <div className="preview-pane">
+        <div className="preview-empty" role="status">
+          <h2 className="preview-title">{t('預覽')}</h2>
+          <p className="preview-body">{t('Windows 尚不支援')}</p>
+        </div>
+      </div>
+    )
+  }
 
   const remoteHost = p.remote ? (p.host ?? botHost ?? 'remote') : botHost && botHost !== 'local' ? botHost : null
   if (remoteHost) {

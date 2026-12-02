@@ -767,6 +767,7 @@ export function toState(raw: unknown): AppState {
     connected: bool(pick(root, 'connected'), true),
     default_connected: bool(pick(root, 'default_connected'), false),
     attach_command: attachCommand,
+    platform: str(pick(root, 'platform')),
     herdr: localHerdr,
     tools: localTools,
     baseline: localBaseline,

@@ -458,12 +458,33 @@ const LOCAL_READ_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(1
 /// 遠端 `ssh_exec` 看 exit code，所以缺檔那條要自己收成 0（`|| true`），不然缺檔也是 Err。
 pub async fn read_optional_text(app: &impl crate::hosts::HostsAccess, host: &str, path_expr: &str) -> Result<String> {
     let script = optional_cat_script(path_expr);
+    #[cfg(windows)]
+    if host == LOCAL_HOST {
+        return read_local_expr(path_expr);
+    }
     if host == LOCAL_HOST {
         crate::hosts::sh_local_stdout(&script, LOCAL_READ_TIMEOUT, &format!("read {path_expr}")).await
     } else {
         let conn = app.hosts().get(host).await.ok_or_else(|| anyhow!("unknown host `{host}`"))?;
         conn.ssh_exec(&format!("{script}\n")).await.with_context(|| format!("read {path_expr} on {host}"))
     }
+}
+
+/// Reads what [`home_file_expr`] points at, with the same 1 MiB limit and the same answer for a missing file.
+#[cfg(windows)]
+fn read_local_expr(path_expr: &str) -> Result<String> {
+    use std::io::Read as _;
+    let home = dirs::home_dir().ok_or_else(|| anyhow!("no home dir"))?;
+    let path = match path_expr.strip_prefix("\"$HOME/").and_then(|rest| rest.strip_suffix('"')) {
+        Some(rest) => home.join(rest),
+        None => std::path::PathBuf::from(path_expr.replace("'\\''", "\0").replace('\'', "").replace('\0', "'")),
+    };
+    if !path.is_file() {
+        return Ok(String::new());
+    }
+    let mut bytes = Vec::new();
+    std::fs::File::open(&path).and_then(|file| file.take(1 << 20).read_to_end(&mut bytes)).with_context(|| format!("read {}", path.display()))?;
+    Ok(String::from_utf8_lossy(&bytes).into_owned())
 }
 
 /// settings.json 頂層的 `model`：claude 的 `/model` 寫進去的那個預設（`sonnet`、`claude-sonnet-5-5`…）。沒有＝`None`，不猜。

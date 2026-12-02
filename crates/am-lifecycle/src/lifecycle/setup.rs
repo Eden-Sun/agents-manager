@@ -9,7 +9,13 @@ use super::s6_ports::SetupShareServices;
 /// on the argv (issue #43: `ps` shows every user the full command line, and the statusLine
 /// runs on every redraw); the subcommands read `AM_HOOK_TOKEN` from the pane env instead.
 fn hook_cmd_parts(app: &(impl crate::capabilities::DataDir + crate::capabilities::ExePath + crate::capabilities::ListenPort), bot: &db::Bot, provider: &str) -> Vec<String> {
-    hook_cmd_parts_for(&app.exe().to_string_lossy(), app.port(), &bot.id, provider, &app.data_dir().to_string_lossy())
+    hook_cmd_parts_for(&hook_path(app.exe()), app.port(), &bot.id, provider, &hook_path(app.data_dir()))
+}
+
+/// Claude runs hooks in Git Bash or PowerShell on Windows; forward slashes need no quoting in either.
+fn hook_path(path: &std::path::Path) -> String {
+    let text = path.to_string_lossy().into_owned();
+    if cfg!(windows) { text.replace('\\', "/") } else { text }
 }
 
 /// `--data-dir` 寫死在 argv 裡：pane env 只保護這顆 daemon 新開的 pane，舊 pane 的 env 換不掉，
@@ -752,6 +758,7 @@ async fn install_remote_hook(conn: &HostConn, bot: &db::Bot, instance: Option<&s
 }
 
 /// Put the `herdr` shim (SPEC §6.5b) where this bot's pane can reach it; returns the PATH dir.
+/// The shims are POSIX scripts: on Windows the directory only holds the instruction files and stays off the PATH.
 /// An unwritable host does not block the start: reconcile's descent match still tracks children.
 ///
 /// The `cargo` build-scheduler shim (issue #90) rides along into the **same** dir — one PATH
@@ -759,7 +766,14 @@ async fn install_remote_hook(conn: &HostConn, bot: &db::Bot, instance: Option<&s
 /// that cannot get a scheduled `cargo` still gets a working `herdr`, which is what actually gates
 /// starting at all.
 pub async fn install_shim(app: &(impl crate::capabilities::DataDir + crate::hosts::HostInstance + crate::hosts::HostsAccess + crate::lifecycle::start::ports::ShimInstallPort), bot: &db::Bot, project: &db::Project) -> Option<String> {
-    let installed = if project.host == LOCAL_HOST {
+    let installed = if cfg!(windows) && project.host == LOCAL_HOST {
+        app.bot_dir(&bot.id).and_then(|dir| {
+            let bin = dir.join("bin");
+            crate::private_files::create_private_dir(&dir)?;
+            crate::private_files::create_private_dir(&bin)?;
+            Ok(bin.to_string_lossy().into_owned())
+        })
+    } else if project.host == LOCAL_HOST {
         app.bot_dir(&bot.id).and_then(|dir| {
             let bin = app.install_local_herdr_shim(&dir)?;
             if let Err(e) = app.install_local_cargo_shim(&dir) {
@@ -911,6 +925,9 @@ pub async fn injected_args(app: &(impl crate::capabilities::Cfg + crate::capabil
             let time_zone = app.cfg().agents_fresh().await.time_zone().to_string();
             let mut settings = claude_settings(&cmd, &statusline, wants_remote, bot.auto_approve != 0, &time_zone);
             with_kill_guard(&mut settings, &cmd);
+            if cfg!(windows) {
+                settings.as_object_mut().map(|s| s.remove("statusLine"));
+            }
             if let Some(ws) = &restricted {
                 if bot.inject_hooks == 0 {
                     settings = json!({});
@@ -959,7 +976,10 @@ pub async fn injected_args(app: &(impl crate::capabilities::Cfg + crate::capabil
             }
         }
         "grok" => {
-            install_local_grok_hook(app, env)?;
+            match install_local_grok_hook(app, env) {
+                Err(e) if cfg!(windows) => tracing::warn!(bot = %bot.name, error = %format!("{e:#}"), "the grok bot starts without hooks; replies come from the terminal"),
+                result => drop(result?),
+            }
             vec![]
         }
         "agy" => {
@@ -1100,8 +1120,8 @@ pub fn write_private(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()
         }
         return written;
     }
-    #[cfg(not(unix))]
-    std::fs::write(path, bytes)
+    #[cfg(windows)]
+    am_config::windows_fs::write_atomic(path, bytes)
 }
 
 fn shell_join(parts: &[String]) -> String {
@@ -1165,7 +1185,7 @@ pub async fn pane_env_for_fence(
     if let Some(e) = bot.effort.as_deref().filter(|e| !e.trim().is_empty()) {
         env.insert("AM_EFFORT".into(), json!(e));
     }
-    if let Some(dir) = shim_dir {
+    if let Some(dir) = shim_dir.filter(|_| cfg!(unix) || host != LOCAL_HOST) {
         let path = match std::env::var("PATH") {
             Ok(p) if host == LOCAL_HOST => crate::shim_path::prepend_own_shim_dir(&p, dir),
             _ => {

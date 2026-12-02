@@ -104,6 +104,9 @@ pub fn check_new_dir_name(raw: &str) -> Result<String, LcError> {
     if name.contains('/') {
         return Err(LcError::Bad("folder name must not contain `/` (one folder at a time)".into()));
     }
+    if cfg!(windows) && (name.contains(['\\', ':', '*', '?', '"', '<', '>', '|']) || name.ends_with('.')) {
+        return Err(LcError::Bad("folder name contains characters Windows does not allow".into()));
+    }
     if name.chars().any(|c| c == '\0' || c.is_control() || is_invisible_format_char(c)) {
         return Err(LcError::Bad("folder name must not contain control or invisible characters".into()));
     }

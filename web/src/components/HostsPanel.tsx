@@ -758,6 +758,7 @@ function RemoteCargoPanel() {
 export function HostsPanel() {
   const t = useT()
   const hosts = useStore((s) => s.hosts)
+  const windows = useStore((s) => s.platform === 'windows')
   const [result, setResult] = useState<HostResult | null>(null)
 
   return (
@@ -781,8 +782,14 @@ export function HostsPanel() {
             : t('✕ {name}：{error}', { name: result.name, error: result.error ?? t('連線失敗') })}
         </div>
       ) : null}
-      <NewHostForm onResult={setResult} />
-      <RemoteCargoPanel />
+      {windows ? (
+        <p className="hint">{t('Windows 尚不支援 SSH 遠端主機與外部 Cargo。')}</p>
+      ) : (
+        <>
+          <NewHostForm onResult={setResult} />
+          <RemoteCargoPanel />
+        </>
+      )}
     </div>
   )
 }

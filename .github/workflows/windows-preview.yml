@@ -45,8 +45,27 @@ jobs:
       - name: Check daemon version
         run: |
           & "target/$env:WINDOWS_TARGET/release/agents-managerd.exe" --version
+      - name: Smoke test serve without herdr
+        run: python scripts/windows-smoke.py "target/$env:WINDOWS_TARGET/release/agents-managerd.exe" without-herdr
+      - name: Install herdr and Claude Code
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $dir = "$env:RUNNER_TEMP/herdr"
+          gh release download v0.9.5 --repo herdrdev/herdr --pattern herdr-windows-x86_64.zip --dir $dir
+          Expand-Archive -LiteralPath "$dir/herdr-windows-x86_64.zip" -DestinationPath $dir
+          $herdr = Get-ChildItem -Path $dir -Recurse -Filter herdr.exe | Select-Object -First 1
+          & $herdr.FullName --version
+          Add-Content -LiteralPath $env:GITHUB_PATH -Value $herdr.DirectoryName
+          npm install --global @anthropic-ai/claude-code
+          claude --version
       - name: Run Windows platform tests
+        env:
+          AM_TEST_HERDR: "1"
         run: cargo test --locked -p am-base --features test-hooks --test windows_platform --target $env:WINDOWS_TARGET
+      - name: Smoke test serve with herdr
+        run: python scripts/windows-smoke.py "target/$env:WINDOWS_TARGET/release/agents-managerd.exe" with-herdr
       - name: Package preview
         id: package
         run: |
@@ -93,4 +112,4 @@ jobs:
         run: |
           gh release create "$GITHUB_REF_NAME" "dist/$PACKAGE.zip" --repo "$GITHUB_REPOSITORY" \
             --verify-tag --prerelease --title "$GITHUB_REF_NAME" \
-            --notes "Windows 11 x64 packaging preview. Validated on a GitHub Actions runner. Native daemon startup is unavailable and physical Windows machines have not been verified."
+            --notes "Windows 11 x64 native preview. The daemon starts natively and serves the web UI. Needs herdr 0.9.5 or newer; see README-windows.md in the zip for setup and limits. Validated on a GitHub Actions runner; physical Windows machines have not been verified."

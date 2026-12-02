@@ -6,6 +6,7 @@ import { dispatchFrameForTest, resetStoreForTest, useStore } from '../store/stor
 import type { ToolMap } from '../api/types'
 import { OnboardingBanner, OnboardingChecklist } from './OnboardingChecklist'
 import { QuickAddBots } from './QuickAddBots'
+import { ApiError } from '../api/types'
 import { resetLangForTest, setLangPref } from '../lib/i18n'
 
 virtualMockTime()
@@ -219,4 +220,38 @@ it('英文介面：清單文字、插值與複數都換成英文；切回繁中�
   assert.equal(document.querySelector('.onb-banner')?.getAttribute('aria-label'), 'Setup')
   await act(async () => setLangPref('system'))
   assert.match(row('codex').textContent ?? '', /未安裝/)
+})
+
+it('Windows：缺 herdr／CLI 時只給可複製的 winget 指令，沒有安裝鈕', async () => {
+  await setLocal(fresh())
+  await act(async () => {
+    useStore.setState({ platform: 'windows', connected: false, localHerdr: { server_version: null, protocol: null, protocol_supported: null, cli_version: null, mismatch: false } })
+  })
+  try {
+    await mount(<OnboardingChecklist />)
+    assert.match(row('herdr').textContent ?? '', /找不到 herdr.*winget install --id Herdr\.Herdr -e/)
+    for (const [kind, id] of [['claude', 'Anthropic.ClaudeCode'], ['codex', 'OpenAI.Codex'], ['agy', 'Google.AntigravityCLI'], ['grok', 'xAI.GrokBuild']]) {
+      assert.ok(row(kind).textContent?.includes(`winget install --id ${id} -e`), kind)
+      assert.equal(btn(row(kind), '安裝'), undefined, kind)
+    }
+    const herdr = (cli: string) => act(async () => useStore.setState((s) => ({ localHerdr: { ...s.localHerdr, cli_version: cli } })))
+    await herdr('0.9.4')
+    assert.match(row('herdr').textContent ?? '', /0\.9\.4 太舊，需要 0\.9\.5 以上/)
+    await herdr('0.10.0')
+    assert.match(row('herdr').textContent ?? '', /named pipe 連不上/)
+    assert.doesNotMatch(row('herdr').textContent ?? '', /winget/)
+    await act(async () => useStore.setState({ connected: true }))
+    assert.equal(row('herdr').getAttribute('data-state'), 'ok')
+  } finally {
+    await act(async () => useStore.setState({ platform: '' }))
+  }
+})
+
+it('daemon 回 unsupported_on_windows 時，錯誤訊息是「Windows 尚不支援」', async () => {
+  const coded = new ApiError(422, { error: 'unsupported_on_windows', reason: 'unsupported_on_windows', feature: 'SSH remote host' }, 'x')
+  assert.equal(coded.message, 'Windows 尚不支援（SSH remote host）')
+  assert.equal(coded.body.message, coded.message)
+  assert.equal(coded.body.reason, 'unsupported_on_windows')
+  assert.equal(new ApiError(500, { error: 'run: unsupported_on_windows: local shell' }, 'x').message, 'Windows 尚不支援（local shell）')
+  assert.equal(new ApiError(500, { error: 'boom' }, 'x').message, 'boom')
 })

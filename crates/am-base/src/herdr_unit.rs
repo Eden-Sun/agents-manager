@@ -95,6 +95,12 @@ pub fn start_server(session: &str, log_dir: &std::path::Path, unit: Option<&Unit
         .stderr(std::process::Stdio::from(errlog));
     #[cfg(unix)]
     std::os::unix::process::CommandExt::process_group(&mut cmd, 0);
+    #[cfg(windows)]
+    {
+        const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        std::os::windows::process::CommandExt::creation_flags(&mut cmd, CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW);
+    }
     crate::local_sh::reap_in_background(cmd.spawn()?);
     Ok("spawn")
 }

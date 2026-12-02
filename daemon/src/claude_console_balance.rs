@@ -552,11 +552,11 @@ pub async fn current_json(app: &Arc<App>) -> Value {
 mod tests;
 
 #[cfg(windows)]
-pub(crate) fn create_private_file(_p: &Path) -> std::io::Result<()> {
-    Err(am_base::platform::unsupported("private console state ACL"))
+pub(crate) fn create_private_file(p: &Path) -> std::io::Result<()> {
+    am_config::windows_fs::create_private_truncate(p).map(drop)
 }
 
 #[cfg(windows)]
-pub(crate) fn set_mode_600(_p: &Path) -> std::io::Result<()> {
-    Err(am_base::platform::unsupported("private console state ACL"))
+pub(crate) fn set_mode_600(p: &Path) -> std::io::Result<()> {
+    am_config::windows_fs::read_private(p).map(drop)
 }

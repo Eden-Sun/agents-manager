@@ -1498,7 +1498,14 @@ pub(crate) fn claude_fresh_session_id(args: &[String]) -> Option<String> {
 async fn record_codex_cli_version(app: &impl StartContext, host: &str, run_id: &str) {
     let script = crate::codex_live::version_probe_command();
     let out = if host == LOCAL_HOST {
-        crate::hosts::sh_local_stdout(&script, Duration::from_secs(5), "codex --version").await.ok()
+        #[cfg(windows)]
+        let version = match am_base::windows_env::find("codex") {
+            Some(path) => am_base::windows_env::version_of(&path).await,
+            None => None,
+        };
+        #[cfg(unix)]
+        let version = crate::hosts::sh_local_stdout(&script, Duration::from_secs(5), "codex --version").await.ok();
+        version
     } else {
         match app.hosts().get(host).await {
             Some(conn) => conn.ssh_exec_path_timeout(&script, Duration::from_secs(5)).await.ok(),
@@ -1913,7 +1920,7 @@ async fn start_inner_body(
     if bot.kind == "claude" && !args.iter().any(|a| matches!(a.as_str(), "--resume" | "-r" | "--continue" | "-c")) {
         app.claude_live_start_fresh(run_id);
     }
-    if let Some(dir) = shim_dir.as_deref() {
+    if let Some(dir) = shim_dir.as_deref().filter(|_| cfg!(unix)) {
         let line = crate::shim_path::pane_export_line(&sh_quote(dir));
         if let Err(e) = client.pane_send_text(&pane_id, &line).await {
             tracing::warn!(bot = %bot.name, pane = %pane_id, error = %e, "could not prepend the herdr shim to the pane PATH");
@@ -2035,7 +2042,11 @@ async fn ensure_kind_installed(app: &(impl crate::hosts::HostsAccess + crate::ki
     let found: Option<String> = if let Some(run) = app.kind_probe().get() {
         run(host, kind, &probe)
     } else if host == LOCAL_HOST {
-        crate::hosts::sh_local_stdout(&probe, Duration::from_secs(10), "kind preflight").await.ok().map(|o| o.trim().to_string())
+        #[cfg(windows)]
+        let found = Some(am_base::windows_env::find(kind).map(|path| path.to_string_lossy().into_owned()).unwrap_or_default());
+        #[cfg(unix)]
+        let found = crate::hosts::sh_local_stdout(&probe, Duration::from_secs(10), "kind preflight").await.ok().map(|o| o.trim().to_string());
+        found
     } else {
         match app.hosts().get(host).await {
             Some(conn) => match conn.ssh_exec_path(&probe).await {

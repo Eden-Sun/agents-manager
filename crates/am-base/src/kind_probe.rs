@@ -50,7 +50,10 @@ pub fn probe_command(kind: &str) -> String {
 /// 探測結果的判讀：`None`（查不了）不擋；空字串＝確定沒有＝拒絕，並講清楚是哪台機器缺什麼。
 pub fn verdict(host: &str, kind: &str, found: Option<String>) -> Result<(), String> {
     match found {
-        Some(path) if path.is_empty() || !path.starts_with('/') => {
+        Some(path) if path.is_empty() || !std::path::Path::new(&path).is_absolute() => {
+            if cfg!(windows) && host == crate::config::LOCAL_HOST {
+                return Err(format!("PATH 上找不到 `{kind}`。請先安裝（環境準備頁有 winget 指令），再開新的 PowerShell 視窗重新啟動 AG Man。"));
+            }
             let where_ = if host == crate::config::LOCAL_HOST { "本機".to_string() } else { format!("主機 {host}") };
             if kind == "agy" {
                 return Err(format!(

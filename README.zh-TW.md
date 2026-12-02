@@ -70,7 +70,7 @@ CLI bot 可執行指令與編輯檔案；API bot 專責問答與第二意見，�
 
 ## 支援平台與需求
 
-- **macOS（arm64）**、**Linux（x86_64、arm64）**與 **Windows 上的 WSL2**。另提供 Windows 11 x64 原生打包預覽版。
+- **macOS（arm64）**、**Linux（x86_64、arm64）**與 **Windows 上的 WSL2**。另提供 Windows 11 x64 原生預覽版。
 - **[herdr](https://herdr.dev)**——Homebrew 會自動安裝；若使用預編譯執行檔或從原始碼建置，請先從 [herdr.dev](https://herdr.dev) 安裝 `herdr`。
 - **至少一個上表支援的 agent CLI 或 API key**。
 - 從原始碼建置另需 Rust 工具鏈（`cargo`）與 [Bun](https://bun.sh)。
@@ -121,13 +121,13 @@ cargo build --release -p agents-managerd
 
 ## Windows
 
-**Windows 11 x64 原生打包預覽版。** 驗證在 GitHub Actions 的 Windows runner 執行，尚未驗證 Windows 真機。
+**Windows 11 x64 原生預覽版，daemon 可直接在 Windows 啟動並提供網頁 UI。** 測試在 GitHub Actions 執行，尚未驗證 Windows 真機。
 
-1. 安裝 [Windows 版 herdr](https://herdr.dev) 0.9.5 以上版本，供 ConPTY 和 named pipe 使用，並把 `herdr.exe` 加入 PATH。
-2. 從 [Releases](https://github.com/Eden-Sun/agents-manager/releases) 的 Windows 預覽發行，或手動 [Windows Preview run](https://github.com/Eden-Sun/agents-manager/actions/workflows/windows-preview.yml) 下載 `agents-manager-<version>-windows-x64.zip`。解壓縮後在該目錄開 PowerShell，執行 `.\agents-managerd.exe --version`。網頁 UI 已內嵌於 daemon。
-3. daemon 啟動指令為 `.\agents-managerd.exe serve`，預設資料目錄為 `%APPDATA%\agents-manager`。目前原生啟動會在接觸資料目錄或開啟 SQLite 前以 `unsupported_on_windows` 結束。需限擁有者權限的檔案操作、預覽、SSH 遠端連線、POSIX shell 與行程操作、換版腳本及 systemd 在 Windows 上也不支援。
+1. 用 `winget install --id Herdr.Herdr -e` 安裝 [Windows 版 herdr](https://herdr.dev/docs/windows-beta/) 0.9.5 以上版本，並至少安裝一種 agent CLI。
+2. 從 [Releases](https://github.com/Eden-Sun/agents-manager/releases) 的 Windows 預覽發行下載 `agents-manager-<version>-windows-x64.zip`，解壓縮後在該目錄開新的 PowerShell 視窗。
+3. 執行 `.\agents-managerd.exe serve`，再開啟 **http://127.0.0.1:7788**。啟動時會列出缺少的 herdr／CLI 與安裝指令，缺少時仍會啟動。資料放在 `%APPDATA%\agents-manager`。
 
-**日常使用**請在 WSL2 內照 Linux 快速開始安裝，包含 Linux 版 herdr，再用 Windows 瀏覽器開 `http://localhost:7788`。詳見 [Windows 安裝文件](docs/README-windows.md)。回報預覽版問題時，請到 [GitHub Issues](https://github.com/Eden-Sun/agents-manager/issues) 附上套件版本、Windows 組建版本、指令與錯誤。
+Windows 尚不支援：預覽、SSH 遠端主機、一鍵更新、分享資料夾、受管的子 agent。需要完整功能請在 WSL2 內照 Linux 快速開始安裝。全部限制與回報方式見 [Windows 說明](docs/README-windows.md)。
 
 ## 資料與安全
 

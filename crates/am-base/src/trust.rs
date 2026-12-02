@@ -36,7 +36,7 @@ const CODEX_TRUSTED: &str = "trusted";
 
 /// Falls back to the input when the directory does not exist (a bad key is inert).
 pub fn canonical(path: &str) -> String {
-    match std::fs::canonicalize(path) {
+    match am_config::canonicalize(path) {
         Ok(p) => p.to_string_lossy().into_owned(),
         Err(_) => path.to_string(),
     }
@@ -158,7 +158,7 @@ pub fn grok_merge(existing: &str, paths: &[String], now_secs: i64) -> Result<Opt
 /// 若路徑是 symlink（例如使用者用 dotfiles 管理設定），解開成目標檔的實際路徑，
 /// 避免 `rename` 把 symlink 換成普通檔而破壞 dotfiles 連結。不存在時回原路徑。
 fn resolve_symlink(path: &Path) -> PathBuf {
-    match std::fs::canonicalize(path) {
+    match am_config::canonicalize(path) {
         Ok(p) => p,
         Err(_) => {
             if let Ok(dest) = std::fs::read_link(path) {

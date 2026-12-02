@@ -131,7 +131,7 @@ pub(crate) async fn prepare(app: &Arc<App>, id: &str, raw: &str) -> Result<Optio
         return Err(LcError::conflict("handed_off", json!({"project_id": id, "handed_off_to": h})));
     }
     let new = if project.host == LOCAL_HOST {
-        match std::fs::canonicalize(&new) {
+        match am_config::canonicalize(&new) {
             Ok(c) => c.to_string_lossy().trim_end_matches('/').to_string(),
             Err(_) => return Err(LcError::BadValue(json!({"error": "bad_request", "reason": "path_not_found", "host": project.host, "path": new}))),
         }

@@ -117,6 +117,10 @@ pub mod trust;
 pub mod trusted_open;
 pub mod update_watch;
 pub mod upstream_update;
+#[cfg(any(windows, test))]
+pub mod windows_env;
+#[cfg(windows)]
+pub mod windows_proc;
 pub mod ws_event;
 
 #[cfg(any(test, feature = "test-hooks"))]

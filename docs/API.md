@@ -573,6 +573,8 @@ daemon 重啟前開始、正在接手確認的那筆也在，`recovered:true`、
 
 `codex_reset`：第三方 [資料：codex-reset.com](https://codex-reset.com/) 的全域公告快照，首次成功讀取前為 `null`；舊 daemon 可省略。格式 `{source,checked_at,source_updated_at,last_reset_at,upcoming,latest,notice}`，時間皆 RFC3339；`latest`／`notice` 為 `{id,at,text,url}` 或 `null`。`upcoming` 只表示 forecast 的非空 `official_signal`，不由機率推導；個人額度與重置時間不因此修改。`notice` 保留最近一批新消息的最新一則，客戶端依 `id` 去重。daemon 啟動即讀取，其後每 30 分鐘刷新；失敗保留前次快照，客戶端以 `checked_at` 判斷過期。
 
+`platform`：daemon 所在的作業系統（Rust `std::env::consts::OS`：`linux`／`macos`／`windows`）。`windows` 時本機的 `tools/install`、`agy/install` 回 422 `unsupported_on_windows`；帶這個代碼的錯誤可能另有 `feature`（SPEC §3.3）。舊 daemon 沒有這欄。
+
 `herdr_updates`：進行中的 herdr 一鍵更新（§12.7b）`[{"update_id","host","session","target_version","phase","started_at","manual_upgrade_command"}]`，沒有就是 `[]`。只在記憶體：
 daemon 重啟後就是空的（那次不會再推 `herdr_update_done`，前端照樣清掉手上那一筆）。
 
@@ -585,6 +587,7 @@ daemon 重啟後就是空的（那次不會再推 `herdr_update_done`，前端�
   "connected": true,
   "default_connected": true,
   "herdr_session": "agents-manager",
+  "platform": "linux",
   "projects": [
     {
       "id": "01M1S2SQPS9TA1DYRKNYCF2SJK",

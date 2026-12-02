@@ -1662,6 +1662,7 @@ pub async fn state_json(app: &Arc<App>) -> Result<Value, LcError> {
         "connected": connected,
         "default_connected": app.default_connected.load(Ordering::SeqCst),
         "herdr_session": app.herdr_session,
+        "platform": std::env::consts::OS,
         "hosts": hosts,
         "identities": cfg.identities,
         "projects": out,
@@ -1780,7 +1781,7 @@ fn fs_dir_denied(path: &std::path::Path, home: &std::path::Path, data_dir: &std:
     const UNDER_HOME: [&str; 9] = [".ssh", ".gnupg", ".aws", ".kube", ".config/agents-manager", ".claude", ".codex", ".grok", ".gemini"];
     if UNDER_HOME.iter().any(|d| {
         let root = home.join(d);
-        path.starts_with(&root) || std::fs::canonicalize(&root).is_ok_and(|root| path.starts_with(root))
+        path.starts_with(&root) || am_config::canonicalize(&root).is_ok_and(|root| path.starts_with(root))
     }) {
         return true;
     }
@@ -1788,7 +1789,7 @@ fn fs_dir_denied(path: &std::path::Path, home: &std::path::Path, data_dir: &std:
         for entry in entries.flatten() {
             if entry.file_name().to_string_lossy().starts_with(".claude-") {
                 let root = entry.path();
-                if path.starts_with(&root) || std::fs::canonicalize(root).is_ok_and(|root| path.starts_with(root)) {
+                if path.starts_with(&root) || am_config::canonicalize(root).is_ok_and(|root| path.starts_with(root)) {
                     return true;
                 }
             }
@@ -1862,12 +1863,12 @@ async fn list_dirs(State(app): State<Arc<App>>, Extension(principal): Extension<
     }
     let home = dirs::home_dir().unwrap_or_else(|| std::path::PathBuf::from("/"));
     let raw = expand_dir_path(q.path.as_deref(), &home)?;
-    let path = std::fs::canonicalize(&raw).map_err(|e| LcError::Bad(format!("{raw}: {e}")))?;
+    let path = am_config::canonicalize(&raw).map_err(|e| LcError::Bad(format!("{raw}: {e}")))?;
     if !path.is_dir() {
         return Err(LcError::Bad(format!("{raw} is not a directory")));
     }
-    let canon_home = std::fs::canonicalize(&home).unwrap_or_else(|_| home.clone());
-    let canon_data = std::fs::canonicalize(&app.data_dir).unwrap_or_else(|_| app.data_dir.clone());
+    let canon_home = am_config::canonicalize(&home).unwrap_or_else(|_| home.clone());
+    let canon_data = am_config::canonicalize(&app.data_dir).unwrap_or_else(|_| app.data_dir.clone());
     if fs_dir_denied(&path, &canon_home, &canon_data) {
         return Err(LcError::Forbidden(json!({"error": "forbidden", "reason": "directory_not_browsable"})));
     }
@@ -1890,6 +1891,7 @@ async fn list_dirs(State(app): State<Arc<App>>, Extension(principal): Extension<
 
 /// 在已經 canonicalize 的 `parent`（沿路 `O_NOFOLLOW` 逐層開，不給「檢查完才被換成 symlink」的空檔）底下新建 `name`。
 /// 已存在（含同名檔案、symlink）回 `AlreadyExists`。
+#[cfg(unix)]
 fn local_make_dir(parent: &std::path::Path, name: &str) -> std::io::Result<()> {
     let components = if parent == std::path::Path::new("/") {
         Vec::new()
@@ -1929,12 +1931,12 @@ async fn make_dir(State(app): State<Arc<App>>, Extension(principal): Extension<R
     }
     let home = dirs::home_dir().unwrap_or_else(|| std::path::PathBuf::from("/"));
     let raw = expand_dir_path(b.parent.as_deref(), &home)?;
-    let parent = std::fs::canonicalize(&raw).map_err(|e| LcError::Bad(format!("{raw}: {e}")))?;
+    let parent = am_config::canonicalize(&raw).map_err(|e| LcError::Bad(format!("{raw}: {e}")))?;
     if !parent.is_dir() {
         return Err(LcError::Bad(format!("{raw} is not a directory")));
     }
-    let canon_home = std::fs::canonicalize(&home).unwrap_or_else(|_| home.clone());
-    let canon_data = std::fs::canonicalize(&app.data_dir).unwrap_or_else(|_| app.data_dir.clone());
+    let canon_home = am_config::canonicalize(&home).unwrap_or_else(|_| home.clone());
+    let canon_data = am_config::canonicalize(&app.data_dir).unwrap_or_else(|_| app.data_dir.clone());
     let target = parent.join(&name);
     if fs_dir_denied(&parent, &canon_home, &canon_data) || fs_dir_denied(&target, &canon_home, &canon_data) {
         return Err(LcError::Forbidden(json!({"error": "forbidden", "reason": "directory_not_browsable"})));
@@ -4647,6 +4649,15 @@ struct InstallTool {
     install_id: Option<String>,
 }
 
+/// The installers are POSIX scripts; on Windows the setup page shows winget commands instead.
+fn refuse_local_install(_host: &str) -> Result<(), LcError> {
+    #[cfg(windows)]
+    if _host == LOCAL_HOST {
+        return Err(am_base::platform::unsupported_request("CLI installer"));
+    }
+    Ok(())
+}
+
 async fn install_tool(
     State(app): State<Arc<App>>,
     Path(name): Path<String>,
@@ -4654,6 +4665,7 @@ async fn install_tool(
     Json(b): Json<InstallTool>,
 ) -> Result<Response, LcError> {
     require_user(&principal)?;
+    refuse_local_install(&name)?;
     let Some(via) = b.via_bot_id.as_deref().map(str::trim).filter(|v| !v.is_empty()) else {
         let out = crate::tool_install_shell::start(&app, &name, &b.kind, b.install_id.as_deref()).await?;
         return Ok((StatusCode::OK, Json(out)).into_response());
@@ -4775,6 +4787,7 @@ async fn install_agy(
     Extension(principal): Extension<RequestPrincipal>,
 ) -> Result<Json<Value>, LcError> {
     require_user(&principal)?;
+    refuse_local_install(&name)?;
     let attempts_file = crate::runners::upstream_update::attempts_path(&app.data_dir);
     crate::runners::upstream_update::clear_attempt(&attempts_file, &name, "agy");
     match crate::agy_install::install(&app, &name).await {
@@ -7762,8 +7775,32 @@ mod openai_api_balance_tests;
 mod project_relocate_tests;
 
 #[cfg(windows)]
-fn local_dir_entries(_path: &std::path::Path, _hidden: bool) -> std::io::Result<(Vec<Value>, bool)> {
-    Err(am_base::platform::unsupported("trusted directory listing"))
+fn local_dir_entries(path: &std::path::Path, hidden: bool) -> std::io::Result<(Vec<Value>, bool)> {
+    use std::os::windows::fs::MetadataExt as _;
+    const FILE_ATTRIBUTE_HIDDEN: u32 = 2;
+    let mut names: Vec<String> = std::fs::read_dir(path)?
+        .flatten()
+        .filter(|entry| entry.metadata().is_ok_and(|m| m.is_dir() && (hidden || m.file_attributes() & FILE_ATTRIBUTE_HIDDEN == 0)))
+        .map(|entry| entry.file_name().to_string_lossy().into_owned())
+        .filter(|name| !name.chars().any(char::is_control) && (hidden || !name.starts_with('.')))
+        .take(crate::hosts::DIR_LIST_LIMIT * 10)
+        .collect();
+    names.sort_by_key(|name| name.to_lowercase());
+    let truncated = names.len() > crate::hosts::DIR_LIST_LIMIT;
+    names.truncate(crate::hosts::DIR_LIST_LIMIT);
+    let entries = names
+        .into_iter()
+        .map(|name| {
+            let full = path.join(&name);
+            json!({"name": name, "path": full.to_string_lossy(), "git": full.join(".git").exists()})
+        })
+        .collect();
+    Ok((entries, truncated))
+}
+
+#[cfg(windows)]
+fn local_make_dir(parent: &std::path::Path, name: &str) -> std::io::Result<()> {
+    std::fs::create_dir(parent.join(name))
 }
 
 #[cfg(windows)]

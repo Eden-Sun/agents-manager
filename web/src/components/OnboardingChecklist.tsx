@@ -4,16 +4,33 @@ import { useOnboarding } from '../lib/useOnboarding'
 import { installBusyKey, installKindOnHost } from '../lib/onboardingActions'
 import { AGY_LOGIN_GUIDE, CODEX_LOGIN_GUIDE, cliLoginCommand } from '../lib/quotaLogin'
 import { useStore } from '../store/store'
+import { WINDOWS_INSTALL, windowsHerdrProblem } from '../lib/windowsSetup'
 import { AgyInstallButton } from './AgyInstall'
+import { CopyChip } from './CopyChip'
 import { useT } from '../lib/i18n'
 import { KindTag } from './KindTag'
 import { KIND_LABEL } from './kindMeta'
 import { QuotaLoginShell } from './QuotaLoginShell'
 import './onboarding.css'
 
+function WindowsInstall({ tool }: { tool: string }) {
+  const t = useT()
+  if (!(tool in WINDOWS_INSTALL)) return null
+  const { command, link } = WINDOWS_INSTALL[tool as keyof typeof WINDOWS_INSTALL]
+  return (
+    <div className="onb-win">
+      <CopyChip label="PowerShell" value={command} title={t('在 PowerShell 執行這行安裝')} />
+      <a href={link} target="_blank" rel="noreferrer">
+        {t('官方說明')}
+      </a>
+    </div>
+  )
+}
+
 function KindRowView({ row }: { row: OnbKindRow }) {
   const t = useT()
   const installBusy = useStore((s) => s.busy[installBusyKey('local', row.kind)] === true)
+  const windows = useStore((s) => s.platform === 'windows')
   const label = KIND_LABEL[row.kind]
   return (
     <li className={`onb-row is-${row.state}`} data-kind={row.kind} data-state={row.state}>
@@ -28,7 +45,9 @@ function KindRowView({ row }: { row: OnbKindRow }) {
         {row.account ? t('（{account}）', { account: row.account }) : ''}
       </span>
       {row.state === 'missing' ? (
-        row.kind === 'agy' ? (
+        windows ? (
+          <WindowsInstall tool={row.kind} />
+        ) : row.kind === 'agy' ? (
           <div className="onb-act">
             <AgyInstallButton host="local" />
           </div>
@@ -60,20 +79,25 @@ export function OnboardingChecklist() {
   const refreshTools = useStore((s) => s.refreshTools)
   const refreshState = useStore((s) => s.refreshState)
   const toolsBusy = useStore((s) => s.busy['tools:local'] === true)
+  const windows = useStore((s) => s.platform === 'windows')
+  const localHerdr = useStore((s) => s.localHerdr)
+  const problem = windows ? windowsHerdrProblem(m.herdrConnected, localHerdr) : null
+  const herdrState = !m.herdrConnected ? 'missing' : problem ? 'out' : 'ok'
   return (
     <div className="onb" role="group" aria-label={t('環境準備')}>
       <ul className="onb-list">
-        <li className={`onb-row is-${m.herdrConnected ? 'ok' : 'missing'}`} data-kind="herdr" data-state={m.herdrConnected ? 'ok' : 'missing'}>
+        <li className={`onb-row is-${herdrState}`} data-kind="herdr" data-state={herdrState}>
           <span className="onb-mark" aria-hidden="true">
-            {m.herdrConnected ? '✓' : '✗'}
+            {herdrState === 'ok' ? '✓' : herdrState === 'out' ? '!' : '✗'}
           </span>
           <span className="onb-name">herdr</span>
-          <span className="onb-state">{m.herdrConnected ? t('已連線') : t('連不上——請確認 herdr 已安裝並在背景執行')}</span>
+          <span className="onb-state">{problem ? problem.text : m.herdrConnected ? t('已連線') : t('連不上——請確認 herdr 已安裝並在背景執行')}</span>
           {m.herdrConnected ? null : (
             <button type="button" className="btn onb-act" onClick={() => void refreshState()}>
               {t('重試')}
             </button>
           )}
+          {problem?.install ? <WindowsInstall tool="herdr" /> : null}
         </li>
         {m.rows.map((r) => (
           <KindRowView key={r.kind} row={r} />
@@ -99,6 +123,7 @@ export function OnboardingChecklist() {
           </ol>
         ) : null}
       </div>
+      {windows ? <p className="onb-all hint">{t('Windows 尚不支援：預覽、SSH 遠端主機、一鍵更新、分享資料夾。')}</p> : null}
       {m.needed ? null : <p className="onb-all hint">{t('環境已就緒。')}</p>}
     </div>
   )

@@ -28,6 +28,7 @@ fn load_or_create_ui_token(dir: &PathBuf) -> Result<String> {
 
 /// [`tighten_ui_token`] 這一趟做了什麼（測試看得到，`serve` 只拿它記 log）。
 #[derive(Debug, PartialEq, Eq)]
+#[cfg(unix)]
 enum Tightened {
     /// 已經是 0600。
     AlreadyPrivate,
@@ -84,9 +85,6 @@ fn file_owner(path: &std::path::Path) -> String {
     std::fs::metadata(path).map(|m| m.uid().to_string()).unwrap_or_else(|_| "?".into())
 }
 
-#[cfg(not(unix))]
-fn tighten_ui_token(_path: &std::path::Path) {}
-
 pub async fn serve(config_path: Option<PathBuf>, dev_watch_all_panes: bool) -> Result<()> {
     tracing_subscriber::fmt()
         .with_env_filter(
@@ -106,12 +104,24 @@ pub async fn serve(config_path: Option<PathBuf>, dev_watch_all_panes: bool) -> R
         .await
         .context("project config into sqlite")?;
 
-    let herdr_client = state::ensure_session(&cfg.server.herdr_session, &dir).await?;
-    let pong = herdr_client.ping().await?;
-    if !herdr::protocol_supported(pong.protocol) {
-        tracing::warn!(got = pong.protocol, expected = herdr::EXPECTED_PROTOCOL, "unexpected herdr protocol version");
+    let connected = async {
+        let client = state::ensure_session(&cfg.server.herdr_session, &dir).await?;
+        let pong = client.ping().await?;
+        if !herdr::protocol_supported(pong.protocol) {
+            tracing::warn!(got = pong.protocol, expected = herdr::EXPECTED_PROTOCOL, "unexpected herdr protocol version");
+        }
+        tracing::info!(version = %pong.version, protocol = pong.protocol, "herdr ping ok");
+        Ok::<_, anyhow::Error>(client)
     }
-    tracing::info!(version = %pong.version, protocol = pong.protocol, "herdr ping ok");
+    .await;
+    let (herdr_client, herdr_error) = match connected {
+        Ok(client) => (client, None),
+        Err(e) if cfg!(windows) => (herdr::HerdrClient::new(herdr::HerdrClient::session_socket(&cfg.server.herdr_session)), Some(format!("{e:#}"))),
+        Err(e) => return Err(e),
+    };
+    let herdr_up = herdr_error.is_none();
+    #[cfg(windows)]
+    tokio::spawn(async move { println!("{}", am_base::windows_env::report(&am_base::windows_env::check().await, herdr_error.as_deref())) });
     let default_herdr = herdr::HerdrClient::new(herdr::HerdrClient::session_socket(default_session::SESSION));
 
     let mut addr: std::net::SocketAddr = cfg.server.listen.parse().context("parse server.listen")?;
@@ -137,9 +147,9 @@ pub async fn serve(config_path: Option<PathBuf>, dev_watch_all_panes: bool) -> R
             dev_lan,
         );
         *app.service_tokens.write().expect("service token lock") = service_tokens;
-        app.connected.store(true, std::sync::atomic::Ordering::SeqCst);
+        app.connected.store(herdr_up, std::sync::atomic::Ordering::SeqCst);
         if let Some(local) = app.hosts.get("local").await {
-            local.connected.store(true, std::sync::atomic::Ordering::SeqCst);
+            local.connected.store(herdr_up, std::sync::atomic::Ordering::SeqCst);
         }
         Ok::<_, anyhow::Error>((listener, app))
     }).await?;
@@ -588,6 +598,14 @@ mod tests {
 }
 
 #[cfg(windows)]
-fn load_or_create_ui_token(_dir: &PathBuf) -> Result<String> {
-    Err(am_base::platform::unsupported("private UI token ACL").into())
+fn load_or_create_ui_token(dir: &PathBuf) -> Result<String> {
+    let path = dir.join("ui-token");
+    match am_config::windows_fs::read_private(&path) {
+        Ok(s) if !s.trim().is_empty() => return Ok(s.trim().to_string()),
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e).with_context(|| format!("secure {}", path.display())),
+        _ => {}
+    }
+    let tok = projection::new_token();
+    am_config::windows_fs::write_atomic(&path, tok.as_bytes()).with_context(|| format!("write {}", path.display()))?;
+    Ok(tok)
 }

@@ -41,6 +41,10 @@ impl PaneProbe for Real {
                     .ok_or_else(|| anyhow::anyhow!("pid {shell_pid} 不在 /proc 裡"))
             });
         }
+        #[cfg(windows)]
+        if host == crate::config::LOCAL_HOST {
+            return Box::pin(async move { Ok(tokio::task::spawn_blocking(am_base::windows_proc::dump).await??) });
+        }
         Box::pin(async move { self.dump(app, host).await })
     }
 }

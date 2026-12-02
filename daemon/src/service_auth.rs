@@ -79,8 +79,8 @@ fn tighten_token(path: &Path) -> std::io::Result<()> {
 }
 
 #[cfg(not(unix))]
-fn tighten_token(_path: &Path) -> std::io::Result<()> {
-    Err(am_base::platform::unsupported("private service token ACL"))
+fn tighten_token(path: &Path) -> std::io::Result<()> {
+    am_config::windows_fs::read_private(path).map(drop)
 }
 
 #[cfg(test)]

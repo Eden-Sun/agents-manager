@@ -1461,6 +1461,7 @@ bot 其實還在正常回合（codex 7d 寫 0、codex-sol 還在回）。
 - **引導**：清單底下 `安裝並登入至少一種 CLI → 新增 Project → 新增 Bot`，目前這一步粗體；前一步沒完成的鈕 disabled。「新增 Project」打 `am:add-project` 事件讓 Sidebar 開既有的視窗，「新增 Bot」走 `requestOpenBotSheet`。
 - **環境設定裡找得到**：環境設定第一個分頁「環境準備」放同一份清單（清單出現時才有「N 待處理」徽章，此時第一次打開預設停這頁；平常預設仍是主機）；全部就緒仍看得到，底下寫「環境已就緒」。
 - **新增 Bot 的快速鈕**（`QuickAddBots`）：未登入的 kind／身份改成可點，標「未登入・點此登入」，點了直接開登入流程（命名身份走 `identities/{id}/login`＝登入協助面板；預設帳號開 shell 打 `<cli> login`），不新增 Bot；預設帳號登好後按快捷列的「登入好了，重新偵測」，狀態更新後再點才是新增。新增 Bot 表單的「預設帳號還沒登入」提示旁加「登入 <kind>」鈕。已在額度條停用的仍是不可點。
+- **Windows 只給指令、不代跑安裝**（`platform` 為 `windows`）：缺 herdr／CLI 的列改成可複製的 winget 指令加官方連結，沒有安裝鈕；herdr 那列分「找不到／太舊／named pipe 連不上」三種說法。底下一行列出 Windows 尚不支援的功能，主機頁的新增表單與預覽欄換成「Windows 尚不支援」。
 - **已登出橫幅不變**（`LoginPromptBanner`）：仍只提示有 bot 綁著的 claude 身份；沒有 bot 綁著的登出身份不提示，**一個 kind 都沒登入**時由上面的清單負責。
 
 ## 介面語言（issue #1932）

@@ -19,7 +19,13 @@ pub async fn listen_fpn(pids: Option<&[i32]>, t: Duration) -> Option<String> {
         let pids = pids.map(<[i32]>::to_vec);
         blocking(t, move || listen_fpn_in(Path::new("/proc"), pids.as_deref())).await
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(windows)]
+    {
+        let pids = pids.map(<[i32]>::to_vec);
+        let listed = tokio::time::timeout(t, tokio::task::spawn_blocking(move || crate::windows_proc::listen_fpn(pids.as_deref())));
+        listed.await.ok()?.ok()?.ok()
+    }
+    #[cfg(not(any(target_os = "linux", windows)))]
     {
         let script = match pids {
             None => "lsof -nP -iTCP -sTCP:LISTEN -Fpn 2>/dev/null".to_string(),

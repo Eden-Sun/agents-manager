@@ -571,6 +571,7 @@ export interface AppState {
   connected: boolean
   default_connected: boolean
   attach_command: string
+  platform: string
   herdr: HerdrVersion
   tools: ToolMap
   baseline: HostBaseline | null
@@ -645,12 +646,21 @@ export interface ApiErrorBody {
   [k: string]: unknown
 }
 
+function windowsUnsupported(body: ApiErrorBody): string | null {
+  const hit = Object.values(body).find((v): v is string => typeof v === 'string' && v.includes('unsupported_on_windows'))
+  if (hit === undefined) return null
+  const feature = typeof body.feature === 'string' ? body.feature : /unsupported_on_windows: ([^\n]+)/.exec(hit)?.[1]
+  return feature ? t('Windows 尚不支援（{feature}）', { feature }) : t('Windows 尚不支援')
+}
+
 export class ApiError extends Error {
   status: number
   body: ApiErrorBody
   constructor(status: number, body: ApiErrorBody, fallback: string) {
     const detail = String(body.reason ?? body.message ?? body.what ?? body.error ?? '').trim()
-    super(detail || fallback)
+    const onWindows = windowsUnsupported(body)
+    if (onWindows) body = { ...body, message: onWindows }
+    super(onWindows ?? (detail || fallback))
     this.name = 'ApiError'
     this.status = status
     this.body = body

@@ -6,7 +6,7 @@
 
 Windows zip 由 [Windows Preview workflow](https://github.com/Eden-Sun/agents-manager/actions/workflows/windows-preview.yml) 在 GitHub-hosted `windows-latest` 上用 MSVC 建置。手動 dispatch 產出 zip artifact，`v<major>.<minor>.<patch>-windows-preview.<n>` tag 另發布 GitHub pre-release。Ubuntu 本機仍只做 Windows GNU 交叉檢查。
 
-安裝、`--version` 驗證方式、WSL2 路線和回報問題方式見 [Windows 安裝文件](README-windows.md)。預覽套件已內嵌網頁 UI，原生 `serve` 仍回 `unsupported_on_windows`。目前驗證範圍為 GitHub Actions runner，Windows 真機驗證待補。MSI、Windows Service、自動更新與程式碼簽章留待 B2。
+安裝、啟動檢查、限制和回報問題方式見 [Windows 說明](README-windows.md)。workflow 會用打包的 exe 跑 `scripts/windows-smoke.py`，失敗就不發布。目前驗證範圍為 GitHub Actions runner，Windows 真機驗證待補。MSI、Windows Service、自動更新與程式碼簽章未做。
 
 ## macOS .dmg
 

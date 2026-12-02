@@ -39,7 +39,7 @@ fn canonical_prefix(p: &Path) -> PathBuf {
     let mut tail = Vec::new();
     let mut cur = p;
     loop {
-        if let Ok(c) = std::fs::canonicalize(cur) {
+        if let Ok(c) = am_config::canonicalize(cur) {
             return tail.iter().rev().fold(c, |acc: PathBuf, part| acc.join(part));
         }
         match (cur.parent(), cur.file_name()) {
@@ -94,7 +94,7 @@ fn normalize(p: &std::path::Path) -> anyhow::Result<PathBuf> {
                 match std::fs::symlink_metadata(&out) {
                     Err(e) if e.kind() == std::io::ErrorKind::NotFound => pending = 1,
                     Err(e) => anyhow::bail!("無法解析路徑 {}：{e}", out.display()),
-                    Ok(_) => match std::fs::canonicalize(&out) {
+                    Ok(_) => match am_config::canonicalize(&out) {
                         Ok(real) => out = real,
                         Err(e) => anyhow::bail!(
                             "{} 是解析不了的 symlink（{e}）：拒絕把它當成資料目錄的一段",

@@ -212,7 +212,7 @@ fn agent_cwd(agent: &AgentInfo) -> Option<&str> {
 }
 
 fn canonical_or_original(path: &str) -> PathBuf {
-    std::fs::canonicalize(path).unwrap_or_else(|_| PathBuf::from(path))
+    am_config::canonicalize(path).unwrap_or_else(|_| PathBuf::from(path))
 }
 
 /// Exact directory matching. A child directory is intentionally not considered the same

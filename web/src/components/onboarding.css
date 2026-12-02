@@ -111,6 +111,26 @@
   min-height: 30px;
 }
 
+.onb-win {
+  display: flex;
+  flex: 1 1 100%;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  min-width: 0;
+  font-size: 12px;
+}
+
+.onb-win .copy-chip {
+  max-width: 100%;
+  text-align: left;
+}
+
+.onb-win .copy-chip-value {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 .onb-foot {
   display: flex;
   flex-wrap: wrap;

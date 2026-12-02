@@ -376,6 +376,7 @@ export interface StoreState {
   hosts: Host[]
   attachCommand: string
   localTools: ToolMap
+  platform: string
   localHerdr: HerdrVersion
   localBaseline: HostBaseline | null
   hostBaselineSync: Record<string, 'off' | 'ask' | 'auto'>
@@ -799,6 +800,7 @@ export const useStore = create<StoreState>((set, get) => {
   hosts: [],
   attachCommand: 'herdr --session agents-manager',
   localTools: toToolMap(undefined),
+  platform: '',
   localHerdr: toHerdrVersion(undefined),
   localBaseline: null,
   hostBaselineSync: {},
@@ -994,6 +996,7 @@ export const useStore = create<StoreState>((set, get) => {
         hosts: st.hosts,
         attachCommand: st.attach_command,
         localTools: st.tools,
+        platform: st.platform,
         localHerdr: st.herdr,
         localBaseline: st.baseline,
         hostBaselineSync: st.host_baseline_sync ?? {},

@@ -1,27 +1,64 @@
 # Agents Manager on Windows 11 x64
 
-This is a **native packaging preview**. The GitHub Actions Windows runner builds the MSVC executable and runs a subset of platform tests. Physical Windows machines have yet to be verified.
+This is a **native preview**: `agents-managerd.exe serve` starts on Windows, stores its data in `%APPDATA%\agents-manager` and serves the web UI. It is built and smoke-tested on a GitHub Actions Windows runner. The test opens a shell through real herdr and starts Claude Code up to its sign-in. Conversations with a signed-in CLI and physical Windows machines have yet to be verified.
 
-1. Install [herdr for Windows](https://herdr.dev) 0.9.5 or newer. Make sure PowerShell can find herdr with `herdr --version`. Windows herdr uses ConPTY and a named pipe.
-2. Download `agents-manager-<version>-windows-x64.zip` from a Windows pre-release in [Releases](https://github.com/Eden-Sun/agents-manager/releases). A manual [Windows Preview run](https://github.com/Eden-Sun/agents-manager/actions/workflows/windows-preview.yml) provides an Actions artifact containing that same zip. Extract the package and open PowerShell inside the extracted directory.
-3. Verify the extracted executable.
+## Install
+
+1. Install herdr 0.9.5 or newer. Starting bots, chat and terminals all need it. Windows herdr is a beta that uses ConPTY and a named pipe.
 
    ```powershell
-   .\agents-managerd.exe --version
+   winget install --id Herdr.Herdr -e
    ```
 
-The zip includes the daemon with the web UI embedded and the project license. Install herdr and your agent CLI separately. The Unix `agm` launcher and the desktop app are outside this package.
+   `Herdr.HerdrCore` is a different product. The [herdr Windows guide](https://herdr.dev/docs/windows-beta/) lists other ways to install it.
+2. Install and sign in to at least one agent CLI.
 
-## Daemon startup and limits
+   | CLI | Command |
+   |---|---|
+   | Claude Code | `winget install --id Anthropic.ClaudeCode -e` |
+   | Codex | `winget install --id OpenAI.Codex -e` |
+   | Antigravity (`agy`) | `winget install --id Google.AntigravityCLI -e` |
+   | Grok | `winget install --id xAI.GrokBuild -e` |
 
-The daemon command is `.\agents-managerd.exe serve`. The default data directory is `%APPDATA%\agents-manager`, also written as `$env:APPDATA\agents-manager` in PowerShell. In this preview, `serve` exits with `unsupported_on_windows` before creating that directory or opening SQLite because Windows data-directory locking is unavailable. The UI cannot be served natively yet.
+3. Download `agents-manager-<version>-windows-x64.zip` from a Windows pre-release in [Releases](https://github.com/Eden-Sun/agents-manager/releases) and extract it. A manual [Windows Preview run](https://github.com/Eden-Sun/agents-manager/actions/workflows/windows-preview.yml) has the same zip as an artifact.
+4. Open a **new** PowerShell window in the extracted directory, so that it sees the updated PATH, and start the daemon.
 
-Owner-only file writes, trusted file operations, previews, SSH remote hosts, POSIX shell and process operations, deployment scripts and systemd are also unavailable on Windows. Installer, Windows Service, automatic updates and code signing are deferred to B2.
+   ```powershell
+   .\agents-managerd.exe serve
+   ```
 
-## Use WSL2 for normal operation
+5. Open <http://127.0.0.1:7788>. Press Ctrl-C in the PowerShell window to stop the daemon.
 
-Open a WSL2 Linux distribution and follow the [Linux quick start](https://github.com/Eden-Sun/agents-manager#quick-start) there. Install Linux herdr and your agent CLI inside WSL2. Start `agents-managerd serve` in that environment and open `http://localhost:7788` from your Windows browser. WSL2 uses the Linux package and Linux data directory.
+The executable is unsigned, so SmartScreen may ask before the first start. Run the daemon and herdr with the same privileges: an elevated herdr server only accepts elevated clients.
+
+## Startup check
+
+`serve` prints what it found and starts either way.
+
+- herdr missing, older than 0.9.5 or unreachable: the web UI opens, but the main features do not work. After installing herdr, restart the daemon from a new PowerShell window.
+- An agent CLI missing: bots of that kind cannot start.
+
+**Settings → Setup** in the web UI shows the same list with commands to copy. Agents Manager does not run installers on Windows.
+
+## Data and permissions
+
+`%APPDATA%\agents-manager` is created so that only your Windows account can open it. If the directory already exists and other accounts can reach it, `serve` refuses to start and prints an `icacls` command instead of changing the directory itself. `ui-token` in that directory grants full control of the UI.
+
+## Not supported on Windows yet
+
+The web UI shows "Not supported on Windows yet" for these, and the API answers `unsupported_on_windows`.
+
+- Web previews, SSH remote hosts and external Cargo.
+- One-click updates of Agents Manager, herdr and the CLIs. Update them with winget or by replacing the zip.
+- Shared folders, the tool sandbox of API bots, and trusted transcript promotion.
+- The `herdr`, `agm` and `cargo` wrappers that bots get on Linux and macOS. Bots cannot open managed child agents.
+- Quota display for Claude and Codex accounts.
+- The Claude status line and the Grok and Antigravity hooks. Replies of those bots are read from the terminal.
+- Claude hooks when the path of `agents-managerd.exe` or of `%APPDATA%` contains a space and Git for Windows is not installed. Replies are then read from the terminal.
+- Windows Service, installer, automatic start and code signing.
+
+[WSL2](https://learn.microsoft.com/windows/wsl/install) has the complete feature set: follow the [Linux quick start](https://github.com/Eden-Sun/agents-manager#quick-start) there, with Linux herdr and the CLIs installed inside WSL2, and open `http://localhost:7788` from your Windows browser. It uses its own data directory. Do not run both daemons on port 7788 at once.
 
 ## Report a problem
 
-File a [GitHub issue](https://github.com/Eden-Sun/agents-manager/issues) with the zip name or Actions run link, Windows version and build, the command you ran, and its error output. Remove credentials from any logs you attach.
+File a [GitHub issue](https://github.com/Eden-Sun/agents-manager/issues) with the zip name, Windows version and build, `herdr --version`, the startup check and the error output. Remove credentials from any logs you attach.

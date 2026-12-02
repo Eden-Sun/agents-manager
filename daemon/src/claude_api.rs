@@ -1425,6 +1425,13 @@ mod tests {
 }
 
 #[cfg(windows)]
-fn append_spend(_path: &std::path::Path, _line: &Value) -> std::io::Result<()> {
-    Err(am_base::platform::unsupported("private spending log"))
+fn append_spend(path: &std::path::Path, line: &Value) -> std::io::Result<()> {
+    use std::io::Write;
+    if let Some(dir) = path.parent() {
+        am_config::windows_fs::create_private_dir(dir)?;
+    }
+    if std::fs::metadata(path).map(|m| m.len() > SPEND_TRIM_BYTES).unwrap_or(false) {
+        trim_spend(path);
+    }
+    writeln!(am_config::windows_fs::append_private(path)?, "{line}")
 }
