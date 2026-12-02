@@ -236,10 +236,12 @@ function PhoneOutboxTrayInner() {
                       {base}
                     </span>
                     <span className={`outbox-meta${left !== null && left <= 600 ? ' soon' : ''}`}>
-                      {fileSize(f.size)}
-                      {f.ownerName ? t(' · 來自 {name}', { name: f.ownerName }) : ''}
-                      {left === null ? '' : ` · ${remainingLabel(left)}`}
-                      {isBusy ? t(' · 開啟中…') : ''}
+                      <span className="outbox-meta-text">
+                        {fileSize(f.size)}
+                        {f.ownerName ? t(' · 來自 {name}', { name: f.ownerName }) : ''}
+                        {isBusy ? t(' · 開啟中…') : ''}
+                      </span>
+                      {left === null ? null : <span className="outbox-meta-ttl">{remainingLabel(left)}</span>}
                     </span>
                   </button>
                 </li>

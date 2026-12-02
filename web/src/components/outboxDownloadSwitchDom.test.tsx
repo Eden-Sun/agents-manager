@@ -295,3 +295,15 @@ test('關窗後每 30 秒輪詢時才釋放 Blob URL', async () => {
   activeIntervals.forEach((fn) => fn())
   assert.equal(revokedUrls.includes(url), true, '分頁關閉後應 revoke Blob URL')
 })
+
+test('剩餘時間獨立於 .outbox-meta-ttl 且不縮排，來源名過長時只截斷來源名而不截斷剩餘時間', async () => {
+  useStore.setState({ selectedProjectId: null, selectedBotId: 'a', bots, previews: {} } as never)
+  await mount(<OutboxFiles />)
+  await until(listLoaded, 'bot a 的清單載入')
+  const textEl = document.querySelector('.outbox-meta-text')
+  const ttlEl = document.querySelector('.outbox-meta-ttl')
+  assert.ok(textEl)
+  assert.ok(ttlEl)
+  assert.match(ttlEl.textContent ?? '', /剩 \d+ 分鐘|minute/)
+  assert.doesNotMatch(textEl.textContent ?? '', /剩 \d+ 分鐘|minute/)
+})

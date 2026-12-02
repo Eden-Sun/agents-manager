@@ -118,9 +118,9 @@ export function OutboxFiles({ onCount }: { onCount?: (n: number) => void } = {})
                     <span className="outbox-meta-text">
                       {fileSize(f.size)}
                       {f.ownerName ? t(' · 來自 {name}', { name: f.ownerName }) : ''}
-                      {left === null ? '' : ` · ${remainingLabel(left)}`}
                       {itemBusy === 'preview' ? t(' · 開啟中…') : itemBusy === 'download' ? t(' · 下載中…') : ''}
                     </span>
+                    {left === null ? null : <span className="outbox-meta-ttl">{remainingLabel(left)}</span>}
                   </span>
                 </button>
                 {canPreview ? (
