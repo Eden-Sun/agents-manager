@@ -1,6 +1,14 @@
-# 打包成 macOS .dmg
+# 打包與安裝
 
 正式打包使用原生 Cargo／rustc 的 release 產物；本專案的 Blaze 開發入口不接管 release／跨目標建置。開發迭代與切換方式見 [BUILD-CACHE.md](BUILD-CACHE.md)。
+
+## Windows 11 x64 原生打包預覽
+
+Windows zip 由 [Windows Preview workflow](https://github.com/Eden-Sun/agents-manager/actions/workflows/windows-preview.yml) 在 GitHub-hosted `windows-latest` 上用 MSVC 建置。手動 dispatch 產出 zip artifact，`v<major>.<minor>.<patch>-windows-preview.<n>` tag 另發布 GitHub pre-release。Ubuntu 本機仍只做 Windows GNU 交叉檢查。
+
+安裝、`--version` 驗證方式、WSL2 路線和回報問題方式見 [Windows 安裝文件](README-windows.md)。預覽套件已內嵌網頁 UI，原生 `serve` 仍回 `unsupported_on_windows`。目前驗證範圍為 GitHub Actions runner，Windows 真機驗證待補。MSI、Windows Service、自動更新與程式碼簽章留待 B2。
+
+## macOS .dmg
 
 目標：把 `agents-managerd` + web UI 包成一個 **Apple Silicon 專用**的 `AgentsManager.app`，
 再壓成 `.dmg` 給人安裝。**沒有 Apple Developer 帳號**，所以簽章是 ad-hoc，收到的人要手動放行一次。

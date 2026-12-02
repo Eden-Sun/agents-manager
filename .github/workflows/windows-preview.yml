@@ -1,0 +1,94 @@
+name: Windows Preview
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*-windows-preview.*"]
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  WINDOWS_TARGET: x86_64-pc-windows-msvc
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: pwsh
+    outputs:
+      package: ${{ steps.package.outputs.name }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.3.14
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+      - name: Build web UI
+        working-directory: web
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          bun install --frozen-lockfile
+          bun run build
+          if (-not (Test-Path -PathType Leaf dist/index.html)) { throw "Missing web bundle" }
+      - name: Build daemon
+        run: cargo build --release --locked -p agents-managerd --target $env:WINDOWS_TARGET
+      - name: Check daemon version
+        run: |
+          & "target/$env:WINDOWS_TARGET/release/agents-managerd.exe" --version
+      - name: Run Windows platform tests
+        run: cargo test --locked -p am-base --features test-hooks --test windows_platform --target $env:WINDOWS_TARGET
+      - name: Package preview
+        id: package
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          if ($env:GITHUB_EVENT_NAME -eq 'push') {
+            if ($env:GITHUB_REF_NAME -notmatch '^v[0-9]+\.[0-9]+\.[0-9]+-windows-preview\.[0-9]+$') {
+              throw "Expected a v<major>.<minor>.<patch>-windows-preview.<n> tag"
+            }
+            $version = $env:GITHUB_REF_NAME.Substring(1)
+          } else {
+            $metadata = cargo metadata --locked --no-deps --format-version 1 | ConvertFrom-Json
+            $version = ($metadata.packages | Where-Object name -eq 'agents-managerd').version
+          }
+          if ($version -notmatch '^[0-9][0-9A-Za-z.-]*$') { throw "Invalid package version" }
+          $name = "agents-manager-$version-windows-x64"
+          $stage = New-Item -ItemType Directory -Force -Path "dist/$name"
+          Copy-Item -LiteralPath "target/$env:WINDOWS_TARGET/release/agents-managerd.exe", "docs/README-windows.md", "LICENSE" -Destination $stage.FullName
+          $zip = "dist/$name.zip"
+          Compress-Archive -LiteralPath $stage.FullName -DestinationPath $zip
+          Add-Content -LiteralPath $env:GITHUB_OUTPUT -Value "name=$name"
+          Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Value "$name.zip ($((Get-Item -LiteralPath $zip).Length) bytes)"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.package.outputs.name }}
+          path: dist/${{ steps.package.outputs.name }}.zip
+          if-no-files-found: error
+          compression-level: 0
+
+  publish:
+    if: github.event_name == 'push'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ needs.build.outputs.package }}
+          path: dist
+      - name: Publish Windows pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PACKAGE: ${{ needs.build.outputs.package }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" "dist/$PACKAGE.zip" --repo "$GITHUB_REPOSITORY" \
+            --verify-tag --prerelease --title "$GITHUB_REF_NAME" \
+            --notes "Windows 11 x64 packaging preview. Validated on a GitHub Actions runner. Native daemon startup is unavailable and physical Windows machines have not been verified."

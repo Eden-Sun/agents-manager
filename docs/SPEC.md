@@ -463,9 +463,10 @@ Vite + React + TypeScript + Zustand，只做 daemon 狀態的投影；正式版 
 ### 3.3 平台支援
 
 - Linux 與 macOS 維持 Unix socket、私有檔案權限與既有本機行程管理。
-- Windows B0 的驗收是以 MinGW-w64 對 `x86_64-pc-windows-gnu` 交叉檢查 daemon 與各 crate。MSVC 留待正式發行。Desktop 需要已打包的 Windows daemon sidecar，因此排除於這項檢查。
+- Windows B0 已以 MinGW-w64 對 `x86_64-pc-windows-gnu` 交叉檢查 daemon 與各 crate。Ubuntu 的 Rust 變更仍走 GNU 交叉檢查。Desktop 需要已打包的 Windows daemon sidecar，因此排除於這項檢查。
 - Windows 的預設資料目錄是 `%APPDATA%\agents-manager`。herdr 0.9.5 的本機連線使用 named pipe 與既有換行分隔的 JSON 協定。預設 session 可用 `HERDR_SOCKET_PATH` 指定 pipe 名稱。
-- B0 在 Windows 缺少資料目錄互斥鎖，daemon 在建立資料目錄或開 SQLite 前回 `unsupported_on_windows`。私有檔案寫入、可信目錄內的檔案操作、本機 POSIX shell、SSH、Unix 行程探測與終止、預覽及服務換版也會拒絕，保留原本的權限邊界。Windows fixture 隨交叉檢查編譯，真機執行、服務與安裝程式留待後續驗證。
+- Windows 缺少資料目錄互斥鎖，daemon 在建立資料目錄或開 SQLite 前回 `unsupported_on_windows`。私有檔案寫入、可信目錄內的檔案操作、本機 POSIX shell、SSH、Unix 行程探測與終止、預覽、服務換版及 systemd 也不支援。日常使用可在 WSL2 內執行 Linux 套件。
+- Windows B1 提供 Windows 11 x64 打包預覽。GitHub-hosted `windows-latest` 以 `x86_64-pc-windows-msvc` 建置嵌入 Web UI 的 daemon，執行 `--version` 與 Windows 平台 fixture 後上傳 zip。手動 dispatch 只產生 artifact，`v<major>.<minor>.<patch>-windows-preview.<n>` tag 另發 GitHub pre-release。Windows 真機尚未驗證，MSI、Windows Service、自動更新與程式碼簽章留待 B2。
 
 ## 4. 回覆擷取
 

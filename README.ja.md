@@ -70,7 +70,7 @@ CLI bot はコマンド実行やファイル編集を行い、API bot は質問�
 
 ## 対応プラットフォームと要件
 
-- **macOS（arm64）**・**Linux（x86_64、arm64）**。Windows では **WSL2** 内で動かし、Windows のブラウザから開きます。
+- **macOS（arm64）**、**Linux（x86_64、arm64）**、**Windows 上の WSL2** に対応します。Windows 11 x64 向けのネイティブパッケージもプレビューとして提供します。
 - **[herdr](https://herdr.dev)** — Homebrew では自動インストールされます。事前ビルドバイナリやソースビルドの場合は、先に [herdr.dev](https://herdr.dev) から `herdr` を導入してください。
 - **上表のいずれか 1 つ以上の agent CLI または API キー**。
 - ソースビルド時は Rust ツールチェーン（`cargo`）と [Bun](https://bun.sh) も必要です。
@@ -119,6 +119,16 @@ cargo build --release -p agents-managerd
 
 起動後、ブラウザで **http://127.0.0.1:7788** を開きます（ローカルは自動サインイン。スマートフォンや別端末からは `http://<ホストIP>:7788` を開き `~/.config/agents-manager/ui-token` を貼り付けます）。**Add Project** → **Add Bot** を選べばチャットを始められます。
 
+## Windows
+
+**Windows 11 x64 ネイティブパッケージのプレビュー版です。** GitHub Actions の Windows runner で検証しており、Windows の実機検証は行っていません。
+
+1. ConPTY と名前付きパイプを使うために、[Windows 版 herdr](https://herdr.dev) 0.9.5 以降をインストールし、`herdr.exe` を PATH に追加します。
+2. [Releases](https://github.com/Eden-Sun/agents-manager/releases) の Windows プレビュー、または手動の [Windows Preview run](https://github.com/Eden-Sun/agents-manager/actions/workflows/windows-preview.yml) から `agents-manager-<version>-windows-x64.zip` をダウンロードします。展開したディレクトリで PowerShell を開き、`.\agents-managerd.exe --version` を実行します。Web UI は daemon に組み込まれています。
+3. daemon の起動コマンドは `.\agents-managerd.exe serve` で、既定のデータディレクトリは `%APPDATA%\agents-manager` です。現在のネイティブ版は、データディレクトリにアクセスしたり SQLite を開いたりする前に `unsupported_on_windows` で終了します。所有者専用の権限を必要とするファイル操作、プレビュー、SSH 接続、POSIX シェルとプロセス操作、デプロイスクリプト、systemd も Windows では使えません。
+
+**通常の利用**では WSL2 内で Linux のクイックスタートに従い、Linux 版 herdr もインストールします。Windows のブラウザで `http://localhost:7788` を開いてください。詳細は [Windows インストールガイド](docs/README-windows.md) を参照してください。問題はパッケージのバージョン、Windows のビルド番号、コマンド、エラーを添えて [GitHub Issues](https://github.com/Eden-Sun/agents-manager/issues) に報告できます。
+
 ## データとセキュリティ
 
 - 設定と履歴は `~/.config/agents-manager/` に保存されます（`AM_DATA_DIR` で変更可能）。リモートプロジェクトのデータは各ホストに残ります。
@@ -144,7 +154,7 @@ cargo dev                   # daemon (:7788) と Vite (:5173) を同時起動（
 | [`docs/API.md`](docs/API.md) | HTTP / WebSocket API |
 | [`docs/HOOK.md`](docs/HOOK.md) | 各 CLI の hook による応答通知 |
 | [`docs/UI-DECISIONS.md`](docs/UI-DECISIONS.md) | 確定済みの UI 設計判断 |
-| [`docs/PACKAGING.md`](docs/PACKAGING.md) | macOS `.dmg` のパッケージング |
+| [`docs/PACKAGING.md`](docs/PACKAGING.md) | macOS `.dmg` と Windows `.zip` のパッケージング |
 
 ## ライセンス
 

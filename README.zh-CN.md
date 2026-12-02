@@ -70,7 +70,7 @@ CLI bot 可执行命令与编辑文件；API bot 专责问答与第二意见，�
 
 ## 支持平台与需求
 
-- **macOS（arm64）**与 **Linux（x86_64、arm64）**。Windows 请在 **WSL2** 内运行，由 Windows 浏览器打开网页。
+- **macOS（arm64）**、**Linux（x86_64、arm64）**和 **Windows 上的 WSL2**。另提供 Windows 11 x64 原生打包预览版。
 - **[herdr](https://herdr.dev)**——Homebrew 会自动安装；若使用预编译可执行文件或从源码构建，请先从 [herdr.dev](https://herdr.dev) 安装 `herdr`。
 - **至少一个上表支持的 agent CLI 或 API key**。
 - 从源码构建另需 Rust 工具链（`cargo`）与 [Bun](https://bun.sh)。
@@ -119,6 +119,16 @@ cargo build --release -p agents-managerd
 
 启动后打开 **http://127.0.0.1:7788**（本机自动登录；手机或其他设备请打开 `http://<主机 IP>:7788` 并粘贴 `~/.config/agents-manager/ui-token`）。点击 **新增 Project**、再点击 **新增 Bot** 即可开始对话。
 
+## Windows
+
+**Windows 11 x64 原生打包预览版。** 验证在 GitHub Actions 的 Windows runner 上运行，尚未在 Windows 真机上验证。
+
+1. 安装 [Windows 版 herdr](https://herdr.dev) 0.9.5 或更高版本，以支持 ConPTY 和 named pipe，并把 `herdr.exe` 加入 PATH。
+2. 从 [Releases](https://github.com/Eden-Sun/agents-manager/releases) 的 Windows 预览发行版，或手动 [Windows Preview run](https://github.com/Eden-Sun/agents-manager/actions/workflows/windows-preview.yml) 下载 `agents-manager-<version>-windows-x64.zip`。解压后在该目录打开 PowerShell，运行 `.\agents-managerd.exe --version`。网页 UI 已嵌入 daemon。
+3. daemon 启动命令为 `.\agents-managerd.exe serve`，默认数据目录为 `%APPDATA%\agents-manager`。目前原生启动会在接触数据目录或打开 SQLite 前以 `unsupported_on_windows` 退出。需要仅所有者权限的文件操作、预览、SSH 远程连接、POSIX shell 和进程操作、更新部署脚本及 systemd 在 Windows 上也不受支持。
+
+**日常使用**请在 WSL2 内按 Linux 快速开始安装，包括 Linux 版 herdr，再用 Windows 浏览器打开 `http://localhost:7788`。详见 [Windows 安装文档](docs/README-windows.md)。报告预览版问题时，请在 [GitHub Issues](https://github.com/Eden-Sun/agents-manager/issues) 附上安装包版本、Windows 内部版本、命令和错误信息。
+
 ## 数据与安全
 
 - 设置与历史记录存于 `~/.config/agents-manager/`（可用 `AM_DATA_DIR` 覆盖）；远程项目数据留在各自远程主机。
@@ -144,7 +154,7 @@ cargo dev                   # 同时启动 daemon (:7788) 与 Vite (:5173)，car
 | [`docs/API.md`](docs/API.md) | HTTP／WebSocket API |
 | [`docs/HOOK.md`](docs/HOOK.md) | 各 CLI hook 回报机制 |
 | [`docs/UI-DECISIONS.md`](docs/UI-DECISIONS.md) | 已定案的界面取舍 |
-| [`docs/PACKAGING.md`](docs/PACKAGING.md) | 打包 macOS `.dmg` |
+| [`docs/PACKAGING.md`](docs/PACKAGING.md) | 打包 macOS `.dmg` 和 Windows `.zip` |
 
 ## 许可
 

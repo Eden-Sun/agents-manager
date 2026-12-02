@@ -1017,6 +1017,16 @@ are not moved. Installation on the target and rollback both take `daemon.lock` a
 `scripts/ops/cutover-to-host_test.sh` (two fake daemons, fake ssh/rsync/launchctl, no production environment touched; it
 also runs the host-state temp-directory test).
 
+## Windows preview packaging
+
+The [Windows Preview workflow](../../.github/workflows/windows-preview.yml) builds `x86_64-pc-windows-msvc` on GitHub-hosted `windows-latest`. It builds `web/dist` before compiling the release daemon, so the zip carries the embedded UI in `agents-managerd.exe`. The archive also includes `README-windows.md` and `LICENSE`. The Unix `agm` launcher, herdr and the desktop app are outside the package.
+
+Run an artifact-only build with `gh workflow run windows-preview.yml --ref main`. The workflow runs `agents-managerd.exe --version` and `cargo test --locked -p am-base --features test-hooks --test windows_platform --target x86_64-pc-windows-msvc` before uploading `agents-manager-<version>-windows-x64.zip`. The runner exercises the Windows platform fixtures. The full daemon unit suite includes Unix-only fixtures and stays in the existing Linux and macOS checks. Physical Windows verification is pending.
+
+To publish a Windows pre-release, push a `v<major>.<minor>.<patch>-windows-preview.<n>` tag. Only Windows Preview handles these tags. The existing Release workflow handles other `v*` tags. The Windows publish job downloads the tested zip and attaches it to the verified tag with the GitHub pre-release flag. Manual dispatch only uploads an Actions artifact.
+
+Ubuntu preflight retains `scripts/check.sh windows-gnu` for compile checks. Native daemon startup still returns `unsupported_on_windows` before opening SQLite. Installation and WSL2 instructions are in the [Windows guide](../../docs/README-windows.md). MSI, Windows Service, automatic updates and code signing are deferred to B2.
+
 ## ubuntu background CI and periodic full verification (issue #716)
 
 Pushes to main no longer wait for GitHub Actions: a systemd user timer on agm-host runs `scripts/ops/ubuntu-ci.sh` every

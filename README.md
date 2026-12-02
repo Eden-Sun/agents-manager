@@ -70,7 +70,7 @@ English and Chinese UI included (switches in Settings → Display). Full behavio
 
 ## Platforms and requirements
 
-- **macOS (arm64)** and **Linux (x86_64, arm64)**. On Windows, run inside **WSL2** and open the UI from a Windows browser.
+- **macOS (arm64)**, **Linux (x86_64, arm64)** and **Windows via WSL2**. A native Windows 11 x64 packaging preview is also available.
 - **[herdr](https://herdr.dev)** — installed automatically by Homebrew; for prebuilt binaries or source builds, install `herdr` from [herdr.dev](https://herdr.dev) first.
 - **At least one agent CLI or API key** from the table above.
 - Building from source also requires a Rust toolchain (`cargo`) and [Bun](https://bun.sh).
@@ -119,6 +119,16 @@ cargo build --release -p agents-managerd
 
 Then open **http://127.0.0.1:7788** (auto-signed-in locally; on a phone or other device, open `http://<host-ip>:7788` and paste `~/.config/agents-manager/ui-token`). Click **Add Project**, then **Add Bot**, and start chatting.
 
+## Windows
+
+**Native Windows 11 x64 packaging preview.** Windows checks run on GitHub Actions. Physical Windows machines have yet to be verified.
+
+1. Install [herdr for Windows](https://herdr.dev) 0.9.5 or newer for ConPTY and named-pipe support. Put `herdr.exe` on your PATH.
+2. Download `agents-manager-<version>-windows-x64.zip` from a Windows pre-release in [Releases](https://github.com/Eden-Sun/agents-manager/releases) or from a manual [Windows Preview run](https://github.com/Eden-Sun/agents-manager/actions/workflows/windows-preview.yml). Extract it, open PowerShell in the extracted directory and run `.\agents-managerd.exe --version`. The daemon embeds the web UI.
+3. The daemon command is `.\agents-managerd.exe serve`, with default data directory `%APPDATA%\agents-manager`. Native startup currently exits with `unsupported_on_windows` before touching the data directory or opening SQLite. File operations requiring owner-only permissions, previews, SSH remote access, POSIX shell and process operations, deployment scripts and systemd are unsupported on Windows.
+
+**For normal use**, follow the Linux quick start inside WSL2, including installing Linux herdr there. Open `http://localhost:7788` from your Windows browser. See the [Windows installation guide](docs/README-windows.md). Report preview issues with the asset version, Windows build, command and error on [GitHub Issues](https://github.com/Eden-Sun/agents-manager/issues).
+
 ## Data and security
 
 - Settings and history live in `~/.config/agents-manager/` (override with `AM_DATA_DIR`). Remote projects keep their data on their own host.
@@ -144,7 +154,7 @@ See [`docs/FRONTEND.md`](docs/FRONTEND.md), [`docs/AGENT-VERIFY.md`](docs/AGENT-
 | [`docs/API.md`](docs/API.md) | HTTP / WebSocket API |
 | [`docs/HOOK.md`](docs/HOOK.md) | How each CLI's hooks report replies |
 | [`docs/UI-DECISIONS.md`](docs/UI-DECISIONS.md) | Settled interface trade-offs |
-| [`docs/PACKAGING.md`](docs/PACKAGING.md) | Building the macOS `.dmg` |
+| [`docs/PACKAGING.md`](docs/PACKAGING.md) | Packaging macOS `.dmg` and Windows `.zip` |
 
 ## License
 
