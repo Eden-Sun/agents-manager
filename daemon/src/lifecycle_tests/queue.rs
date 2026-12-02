@@ -317,6 +317,24 @@ mod flush_queue_tests {
         assert!(!f.env.herdr.methods().iter().any(|m| m == "agent.prompt" || m == "pane.send_text"));
     }
 
+    #[tokio::test]
+    async fn agy_turn_complete_clears_stale_statusline_so_queued_child_notice_flushes() {
+        let f = queued_kind("agy", "test").await;
+        db::set_pane_typed(f.env.app.db(), &f.run_id).await.unwrap();
+        f.env.herdr.live_pane("pane-1", crate::testing::LivePane { width: Some(120), ..Default::default() });
+        sqlx::query("UPDATE turns SET awaits_idle=1 WHERE id=?").bind(&f.turn_id).execute(f.env.app.db()).await.unwrap();
+        crate::lifecycle::agy_busy::note_statusline(&f.run_id, Some("working"), 0, 0, false);
+        flush_queued_locked(&f.env.app, &f.bot_id).await.unwrap();
+        assert_eq!(turn(&f.env.app, &f.turn_id).await.claimed_from_queue, 0, "statusLine 報 working 時先暫緩送出");
+        assert!(f.env.herdr.methods().is_empty(), "被 agy_busy 擋住時不應進入認領與送出");
+
+        crate::lifecycle::agy_busy::clear(&f.run_id);
+        assert!(!crate::lifecycle::agy_busy::holds(&f.run_id, &f.turn_id), "TurnComplete 必須同時清除過時 statusLine");
+        flush_queued_locked(&f.env.app, &f.bot_id).await.unwrap();
+        assert_eq!(turn(&f.env.app, &f.turn_id).await.claimed_from_queue, 1, "清除過時 statusLine 後排隊通知要立刻認領送出");
+        assert!(!f.env.herdr.methods().is_empty());
+    }
+
     /// Running bot with one queued prompt. `session` other than `"test"` makes `client_for_run` fail
     /// (a host that dropped out between queueing and flush).
     async fn queued(session: &str) -> Fixture {

@@ -73,9 +73,11 @@ pub fn mark_not_idle(run_id: &str, turn_id: &str) {
     lock().insert(run_id.to_string(), Evidence { turn_id: turn_id.to_string(), saw_working: false });
 }
 
-/// 同 run 的 `fullyIdle:true` Stop（或回合已收）：解除 Stop 的 `fullyIdle:false` 證據。
+/// 同 run 的 `fullyIdle:true` Stop（或回合已收）：同時解除 Stop 的 `fullyIdle:false` 與過時的 statusLine 忙碌狀態，
+/// 避免遠端 spool 未在 TurnComplete 後補送 `idle` statusLine 時讓排隊通知（如 child 完成回報）永久卡死。
 pub fn clear(run_id: &str) {
     lock().remove(run_id);
+    live_lock().remove(run_id);
 }
 
 /// 收到 agy `statusLine`（`state`）：更新這個 run 的即時 `agent_state`、`task_count`、`pending_input_count`、`tool_confirmation_pending`。
@@ -97,7 +99,7 @@ pub fn note_statusline(
     let fully_idle = state.is_fully_idle();
     live_lock().insert(run_id.to_string(), state);
     if fully_idle {
-        clear(run_id);
+        lock().remove(run_id);
     }
 }
 
