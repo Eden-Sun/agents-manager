@@ -5,10 +5,13 @@ import { DEV_ALLOWED_HOSTS, devHostAllowed } from './src/lib/devHosts.ts'
 const DAEMON = process.env.VITE_DAEMON ?? 'http://127.0.0.1:7788'
 const DAEMON_WS = DAEMON.replace(/^http/, 'ws')
 
-const rewriteOrigin: ProxyOptions['configure'] = proxy => {
-  const set = (req: { setHeader: (k: string, v: string) => void }) => req.setHeader('origin', DAEMON)
-  proxy.on('proxyReq', (proxyReq) => set(proxyReq))
-  proxy.on('proxyReqWs', (proxyReq) => set(proxyReq))
+const proxyBypass: ProxyOptions['bypass'] = req => {
+  const host = req.headers.host?.trim() ?? ''
+  if (!devHostAllowed(host, DEV_ALLOWED_HOSTS)) return false
+  const loopbackHost = /^(localhost|127\.0\.0\.1|\[::1\])(?::\d+)?$/i.test(host)
+  const peer = req.socket.remoteAddress ?? ''
+  const loopbackPeer = peer === '::1' || /^(?:::ffff:)?127\./i.test(peer)
+  if (loopbackHost && !loopbackPeer) return false
 }
 
 export default defineConfig({
@@ -20,17 +23,13 @@ export default defineConfig({
       '/api': {
         target: DAEMON,
         ws: true,
-        changeOrigin: true,
-        configure: rewriteOrigin,
-        bypass: req => (req.headers.upgrade && !devHostAllowed(req.headers.host, DEV_ALLOWED_HOSTS) ? false : undefined),
+        bypass: proxyBypass,
       },
-      '/hook': { target: DAEMON, changeOrigin: true, configure: rewriteOrigin },
+      '/hook': { target: DAEMON, bypass: proxyBypass },
       '/ws': {
         target: DAEMON_WS,
         ws: true,
-        changeOrigin: true,
-        configure: rewriteOrigin,
-        bypass: req => (devHostAllowed(req.headers.host, DEV_ALLOWED_HOSTS) ? undefined : false),
+        bypass: proxyBypass,
       },
     },
   },
