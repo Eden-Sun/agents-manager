@@ -245,4 +245,24 @@ if ! gone "$(cat "$AM_TEST_WATCH_SLEEP")"; then
     exit 1
 fi
 
+eval "$(sed -n '/^kill_group() {/,/^}/p' "$ROOT/scripts/check.sh")"
+for round in $(seq 1 40); do
+    set -m
+    (
+        for _ in $(seq 1 30); do "$AM_TEST_REAL_SLEEP" 7 & done
+        wait
+    ) </dev/null >/dev/null 2>&1 &
+    group=$!
+    set +m
+    "$AM_TEST_REAL_SLEEP" "0.00$((round % 10))"
+    kill_group "$group"
+    if kill -0 -- "-$group" 2>/dev/null; then
+        "$AM_TEST_REAL_SLEEP" 0.2
+        if kill -KILL -- "-$group" 2>/dev/null; then
+            echo "kill_group left a process that was forked while the group was being killed (round $round)" >&2
+            exit 1
+        fi
+    fi
+done
+
 echo "macos-local dispatch is native, scoped, and serial"

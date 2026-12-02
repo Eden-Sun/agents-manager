@@ -145,6 +145,15 @@ mem_pressure_level() {
     fi
 }
 
+kill_group() {
+    local n
+    kill -KILL -- "-$1" 2>/dev/null || true
+    wait "$1" 2>/dev/null || true
+    for ((n = 0; n < 200; n++)); do
+        kill -KILL -- "-$1" 2>/dev/null || return 0
+    done
+}
+
 run_with_pressure_watchdog() {
     local out="$1" tripped="$1.critical" cpid wpid rc=0
     shift
@@ -155,7 +164,7 @@ run_with_pressure_watchdog() {
         while :; do
             if [ "$(mem_pressure_level)" = 4 ]; then
                 : >"$tripped"
-                kill -KILL -- "-$cpid" 2>/dev/null || true
+                kill_group "$cpid"
                 exit 0
             fi
             sleep "${CHECK_MEM_WATCH_INTERVAL:-5}"
@@ -163,12 +172,12 @@ run_with_pressure_watchdog() {
     ) </dev/null >/dev/null 2>&1 &
     wpid=$!
     set +m
-    trap 'kill -KILL -- "-$cpid" "-$wpid" 2>/dev/null; exit 130' INT TERM
+    trap 'kill_group "$cpid"; kill_group "$wpid"; exit 130' INT TERM
     wait "$cpid" 2>/dev/null || rc=$?
-    kill -KILL -- "-$wpid" 2>/dev/null || true
-    wait "$wpid" 2>/dev/null || true
+    kill_group "$wpid"
     trap - INT TERM
     if [ -e "$tripped" ]; then
+        kill_group "$cpid"
         echo "記憶體壓力 critical，已中止 macos-local，避免整台機器卡死" >&2
         return 1
     fi
