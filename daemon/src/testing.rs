@@ -1236,6 +1236,10 @@ pub(crate) fn release_scratch(dir: &std::path::Path) -> bool {
 
 /// The data directory is a **sibling** of the repo, so nothing the daemon writes lands in the checkout.
 pub async fn env() -> Env {
+    env_with_port(7799).await
+}
+
+pub(crate) async fn env_with_port(port: u16) -> Env {
     let dir = std::env::temp_dir().join(format!("am-test-{}", short_id()));
     let repo = dir.join("repo");
     let data = dir.join("data");
@@ -1259,7 +1263,7 @@ pub async fn env() -> Env {
         cfg,
         data.clone(),
         data.join("agents-managerd"),
-        7799,
+        port,
         "test-token".into(),
         "test".into(),
         false,

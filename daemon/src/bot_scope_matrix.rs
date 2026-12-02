@@ -133,6 +133,8 @@ fn rules() -> Vec<Rule> {
         rule("PUT", "/api/settings/time-zone", Expect::UserOnly, None),
         rule("GET", "/api/settings/auto-update", Expect::UserOnly, None),
         rule("PUT", "/api/settings/auto-update", Expect::UserOnly, None),
+        rule("GET", "/api/settings/external-access", Expect::UserOnly, None),
+        rule("PUT", "/api/settings/external-access", Expect::UserOnly, None),
         rule("GET", "/api/bots/update-restart", Expect::UserOnly, None),
         rule("POST", "/api/bots/update-restart", Expect::UserOnly, None),
         rule("DELETE", "/api/bots/update-restart", Expect::UserOnly, None),

@@ -16,6 +16,7 @@ import { useT } from '../lib/i18n'
 import { OnboardingChecklist } from './OnboardingChecklist'
 import { useOnboarding } from '../lib/useOnboarding'
 import { HostsPanel } from './HostsPanel'
+import { ExternalAccessSettings } from './ExternalAccessSettings'
 import { UpdateCheckPanel } from './UpdateCheckPanel'
 import { IdentitiesPanel } from './IdentitiesPanel'
 import { JudgePanel } from './JudgePanel'
@@ -188,6 +189,7 @@ export function EnvShell() {
           hidden={activeTab !== 'hosts'}
         >
           <h2 className="page-title">{t('主機')}</h2>
+          {activeTab === 'hosts' && <ExternalAccessSettings />}
           <HostsPanel />
         </section>
 

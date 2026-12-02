@@ -258,33 +258,39 @@ pub async fn ticket(app: &Arc<App>, bot_id: &str, headers: &HeaderMap) -> LcResu
 }
 
 pub fn router(app: Arc<App>) -> Router {
-    Router::new().fallback(handle).with_state(app)
+    Router::new().fallback(handle).with_state(app.clone())
+        .layer(axum::middleware::from_fn_with_state(app, crate::external_access::guard))
 }
 
-/// 開代理 listener：`allow_lan` 開著綁全部介面，否則只綁 loopback；跟管理 API 同一個 port 就不開。開不起來只記 error。
-pub async fn spawn_listener(app: &Arc<App>, main_port: u16) {
-    let port = app.cfg.get().await.preview.port();
-    if port == main_port {
+pub(crate) async fn spawn_loopback_listener(app: &Arc<App>, port: u16) -> bool {
+    if port == app.port {
         tracing::error!(port, "preview proxy not started: [preview] proxy_port must differ from the management API port");
-        return;
+        return false;
     }
-    let ip: std::net::IpAddr = if app.allow_lan() { std::net::Ipv4Addr::UNSPECIFIED.into() } else { std::net::Ipv4Addr::LOCALHOST.into() };
-    let addr = std::net::SocketAddr::new(ip, port);
+    let addr = std::net::SocketAddr::from(([127, 0, 0, 1], port));
     let listener = match tokio::net::TcpListener::bind(addr).await {
-        Ok(l) => l,
-        Err(e) => {
-            tracing::error!(%addr, error = %e, "preview proxy not started: bind failed");
-            return;
+        Ok(listener) => listener,
+        Err(error) => {
+            tracing::error!(%addr, %error, "preview proxy not started: bind failed");
+            return false;
         }
     };
     tracing::info!(%addr, "preview proxy listening");
     crate::preview::enable_remote_attach();
     let router = router(app.clone());
+    let shutdown = app.shutdown.clone();
     tokio::spawn(async move {
-        if let Err(e) = axum::serve(listener, router).await {
-            tracing::error!(error = %e, "preview proxy stopped");
+        let server = axum::serve(listener, router.into_make_service_with_connect_info::<std::net::SocketAddr>());
+        tokio::select! {
+            _ = shutdown.cancelled() => {}
+            result = server => {
+                if let Err(error) = result {
+                    tracing::error!(%error, "preview proxy stopped");
+                }
+            }
         }
     });
+    true
 }
 
 fn plain(status: StatusCode, msg: &str) -> Response<Body> {
@@ -393,6 +399,7 @@ fn wants_upgrade(headers: &HeaderMap) -> bool {
 }
 
 async fn forward(mut req: Request<Body>, t: &Tunnel) -> anyhow::Result<Response<Body>> {
+    let lease = req.extensions().get::<crate::external_access::ExternalLease>().cloned();
     let client_upgrade = wants_upgrade(req.headers()).then(|| hyper::upgrade::on(&mut req));
     let (mut parts, body) = req.into_parts();
     sanitize_request_headers(&mut parts.headers, t.remote_port);
@@ -409,9 +416,11 @@ async fn forward(mut req: Request<Body>, t: &Tunnel) -> anyhow::Result<Response<
         if let Some(client) = client_upgrade {
             let upstream = hyper::upgrade::on(&mut resp);
             tokio::spawn(async move {
-                let (Ok(c), Ok(u)) = futures::future::join(client, upstream).await else { return };
-                let (mut c, mut u) = (hyper_util::rt::TokioIo::new(c), hyper_util::rt::TokioIo::new(u));
-                let _ = tokio::io::copy_bidirectional(&mut c, &mut u).await;
+                crate::external_access::until_disconnected(lease, async move {
+                    let (Ok(c), Ok(u)) = futures::future::join(client, upstream).await else { return };
+                    let (mut c, mut u) = (hyper_util::rt::TokioIo::new(c), hyper_util::rt::TokioIo::new(u));
+                    let _ = tokio::io::copy_bidirectional(&mut c, &mut u).await;
+                }).await;
             });
         }
     }

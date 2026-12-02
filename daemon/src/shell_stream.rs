@@ -552,6 +552,7 @@ pub async fn stream(
     Path((name, pane_id)): Path<(String, String)>,
     Query(q): Query<HashMap<String, String>>,
     headers: HeaderMap,
+    lease: Option<axum::Extension<crate::external_access::ExternalLease>>,
     ws: WebSocketUpgrade,
 ) -> Response {
     if !origin_is_local(&headers, app.port, app.allow_lan()) {
@@ -581,7 +582,7 @@ pub async fn stream(
                 Some(code) => {
                     let _ = socket.send(Message::Text(error_message(code).to_string().into())).await;
                 }
-                None => Box::pin(serve(app, name, pane_id, socket)).await,
+                None => crate::external_access::until_disconnected(lease.map(|value| value.0), Box::pin(serve(app, name, pane_id, socket))).await,
             }
             drop(slot);
         })

@@ -1967,3 +1967,8 @@ bot 其實還在正常回合（codex 7d 寫 0、codex-sol 還在回）。
 ## 側欄部署狀態單列讓位（2026-12-02，使用者選定方案 2）
 
 - **位置**：維持 `.sidebar-head` 固定兩列不增高，將 `.head-deploy`（`DeployNowBadge`、`DeployWaitChip`）放進第一列 `.head-brand-meta` 最前面（靠右與狀態群對齊）。平常無部署狀態時 `:empty { display: none }` 照常顯示 `pane` 數；有部署狀態時以 `:has(> .head-deploy:not(:empty)) > .pane-badge { display: none }` 由 `pane` 數自動讓位；當「⏳ 部署等 N 分」（`.deploy-wait`）出現時同步隱藏冗餘的 `⇪ 部署中`（`.deploy-badge.running`），確保 280px 側欄單列完整顯示不切邊。
+
+## 外部裝置連線由環境設定控制
+
+- 開關位在「環境設定 → 主機」。開啟前以應用程式內的確認框說明同網路任何人可免密操作 AG Man、叫 bot 執行指令。開啟後顯示可複製的實際位址。關閉會立即中斷其他裝置（含 Tailscale Serve）。
+- 新安裝預設關閉。既有 Linux／macOS 直接執行的安裝升級後維持開放，打包版 macOS app 與 Windows 維持本機限定。

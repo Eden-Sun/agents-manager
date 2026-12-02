@@ -467,7 +467,7 @@ Vite + React + TypeScript + Zustand，只做 daemon 狀態的投影；正式版 
 - Windows 的預設資料目錄是 `%APPDATA%\agents-manager`。herdr 0.9.5 的本機連線使用 named pipe 與既有換行分隔的 JSON 協定。預設 session 可用 `HERDR_SOCKET_PATH` 指定 pipe 名稱。
 - Windows 的資料目錄由 `am_config::windows_fs` 建立：受保護的 DACL 只給目前使用者，裡面的檔案（含 SQLite）繼承它。既有目錄的擁有者與允許項只能是目前使用者、SYSTEM、Administrators，否則拒絕啟動並印出 `icacls` 指令，不自動改。`ui-token`、設定檔等私有檔案寫入時一律只給目前使用者；讀到過寬的會先收緊，收不緊就拒絕。`daemon.lock` 以不共用寫入的開檔方式當互斥鎖。`canonicalize` 的 `\\?\` 前綴在 `am_config::canonicalize` 拿掉。
 - Windows `serve` 在 herdr 缺少、太舊或連不上時**照樣啟動**（`connected=false`，events 迴圈照常重連）；Linux／macOS 維持啟動失敗。啟動時 `am_base::windows_env` 檢查 herdr（PATH、0.9.5 以上、named pipe）與 claude／codex／agy／grok（PATH 上的 `.exe`／`.cmd`／`.bat` 與 `--version`），在終端印清單：缺 herdr＝主要功能不能用，缺 CLI＝該 kind 的 bot 不能啟動，都附 winget 指令與官方連結。`tools::detect` 在 Windows 用同一份檢查，網頁「環境準備」顯示同樣結果。
-- Windows 不帶任何參數執行（雙擊，`daemon/src/windows_launch.rs`）等同 `serve`，就緒後用預設瀏覽器開設定的監聽位址（`0.0.0.0` 換成 `127.0.0.1`）並在視窗印出網址與「關閉視窗就停止」；`/api/healthz` 認得出是自己的 daemon 已在執行時，只開瀏覽器後以 0 結束；port 被別的程式占用或啟動失敗時印出錯誤，等 Enter（stdin 關閉就不等）後以 1 結束。`AM_NO_BROWSER` 有值時不開瀏覽器。帶參數的執行（含 `serve`）與 Linux／macOS 不變。
+- Windows 不帶任何參數執行（雙擊，`daemon/src/windows_launch.rs`）等同 `serve`，就緒後用預設瀏覽器開 `127.0.0.1` 與設定的管理埠並在視窗印出網址與「關閉視窗就停止」；`/api/healthz` 認得出是自己的 daemon 已在執行時，只開瀏覽器後以 0 結束；port 被別的程式占用或啟動失敗時印出錯誤，等 Enter（stdin 關閉就不等）後以 1 結束。`AM_NO_BROWSER` 有值時不開瀏覽器。帶參數的執行（含 `serve`）與 Linux／macOS 不變。
 - Windows 裝好 herdr 或 CLI 不必重開 AG Man：`windows_env::find` 每次先把登錄檔的系統與使用者 `Path`（變數已展開）中行程 `PATH` 沒有的目錄補到後面，之後起的 herdr server 與 bot pane 都用這份 `PATH`。`POST /api/hosts/local/tools/refresh`（網頁「重新檢查」）在沒連上而找得到 herdr 時，先以 `ensure_session` 啟動 server 並重新訂閱，再偵測。除了 daemon 啟動與這次檢查，AG Man 不會自己把停掉的 herdr server 帶起來。
 - 主機 shell 打字前的複查在 Windows 用 `am_base::windows_proc`（Toolhelp 行程表與 `GetExtendedTcpTable`），「有 listen port 就唯讀」的規則不變。
 - Windows 上 daemon 不跑安裝程式：本機的 `tools/install`、`agy/install` 回 `unsupported_on_windows`，網頁只給可複製的指令。
@@ -3521,8 +3521,8 @@ max_input_chars={n}
   跟本機「掃描失敗當沒變」一致：SSH 問不到（連線失敗、逾時、非 0）＝沒變，保持現狀（`PreviewEnv::port_state` 回 `None`）；只有 SSH 成功且明確查到
   port 沒人 listen 或換主（pid 與 cwd 都不同）才轉 `off`。連續問不到超過 120 秒才轉 `off`，`error` 寫原因（`off` 的回應此時帶 `error`）；
   問到一次就重新計時，計時只在記憶體（daemon 重啟重算）。使用者 2026-11-30 修正。
-  **代理與網頁（P1b／P1c）**：瀏覽器不直連遠端，一律經 daemon 的**單一預覽 listener**（`[preview] proxy_port`，預設 7800，只綁 loopback，
-  `allow_lan` 開著才綁全部介面；7790 是分享入口，不能共用）。它跟管理 UI 不同 origin（port 不同），預覽頁的腳本讀不到 UI 的 localStorage／token。
+  **代理與網頁（P1b／P1c）**：瀏覽器不直連遠端，一律經 daemon 的**單一預覽 listener**（`[preview] proxy_port`，預設 7800，常駐 loopback，
+  `external_access` 開啟時增綁外部介面位址；7790 是分享入口，不能共用）。它跟管理 UI 不同 origin（port 不同），預覽頁的腳本讀不到 UI 的 localStorage／token。
   對外網址是 `[preview] public_base_url`（例：`tailscale serve --bg --https=9443 http://127.0.0.1:7800` 掛成 `https://<主機>:9443`，tailnet only）；
   沒設時是 `http://<瀏覽器連 daemon 的 host>:<proxy_port>`，只有 http 管理頁能用。網頁對遠端 bot（回應 `remote: true`，或專案主機不是本機）不畫本機那套：
   `off`／`failed` 只列遠端掃到的 dev server 與「接上」，沒有「啟動預覽」；`running` 先 `POST …/preview/ticket` 取 60 秒一次性票，iframe 開票網址
@@ -3576,7 +3576,7 @@ max_input_chars={n}
     `127.0.0.1`；`<port>` 從 5180 起往上找 100 顆，跳過別的預覽佔著的（`starting`／`running` 的列）與當下有人在 listen 的
     （5173 留給人手開）。`failed`／`off` 的列不佔 port。
 - **綁哪個介面：兩道，缺一不可**（issue #434，`crates/am-base/src/preview_bind.rs`）。`allow_lan` 是 daemon 的對外開關（§7.1，
-  同一個判斷也決定 daemon 自己 bind 哪裡與放不放行同網段的 peer／`Origin`），**由 daemon 起的 dev server 不能繞過它**。
+  同一個判斷也決定 daemon 啟用哪些外部 listener與放不放行同網段的 peer／`Origin`），**由 daemon 起的 dev server 不能繞過它**。
   以前只有 `bunx vite` 那條受管：`bun run dev` 綁哪裡完全由專案決定，這個 repo 自己的 `web/` 就是
   `dev: "vite"` ＋ `vite.config.ts` 的 `server.host: true`（＝`0.0.0.0`），`allow_lan` 關著也照樣對外。
   1. **能指定就指定**：`allow_lan` 關著而且認得出框架時，`bun run dev` 後面接 `-- <旗標> 127.0.0.1`（vite 是 `--host`、
@@ -3710,10 +3710,11 @@ child 把長工作（遠端 cargo）丟到背景就結束回合：agent 真的 i
 完整契約在 `API.md`；這裡只記存取控制與 WS 語意。
 
 ### 7.1 存取控制
-- bind：開發版 bind `0.0.0.0`；打包成 macOS app 的執行檔（路徑在 `…app/Contents/MacOS/`）與 Windows 照 `[server] listen`（預設 `127.0.0.1`），不開放區網；`AM_DEV_LAN` 可雙向覆寫（`serve.rs::dev_lan_default`）。
+- 新安裝只聽 `127.0.0.1`，管理埠取自 `[server] listen`。在「環境設定 → 主機」啟用 `[server] external_access` 後，daemon 另綁可用的非 loopback 介面位址，顯示可複製的區網／Tailscale 網址。本機 listener 持續運作。關閉時立即收掉外部 listener 並中斷外部 HTTP／WebSocket，包含經 loopback 轉入但使用 `.ts.net` Host 的 Tailscale Serve。7800 預覽代理與受管 dev server 同步收斂，7790 分享入口維持獨立。
+- 只有 User principal 可改，關閉時只能從 loopback 對端與 loopback Host 啟用。啟用先綁埠，再寫設定，失敗回原狀。既有設定及資料且未設定欄位時，Linux／macOS 直接執行的安裝寫入 `true`，打包版 macOS app 與 Windows 寫入 `false`。啟動前已存在的資料庫或 UI token 用於辨識舊安裝。
 - 啟動時產生 UI token 寫 `~/.config/agents-manager/ui-token`，**權限一律 0600**（issue #512）：新檔走 `write_private`
   （先建 0600 的暫存檔再 rename，明文 token 不會先躺在一個 0644 的 inode 上），開機讀到既有檔時發現權限比 0600 寬就修回來、
-  修不動記 WARN 但不擋開機。`GET /api/session`（**TCP 對端**須為 loopback，且 `Origin`、`Host`（若有）的主機都須是 `127.0.0.1`／`localhost`／`[::1]`：同源 GET 不帶 Origin，DNS rebinding 的頁面只有 Host 看得出來；`allow_lan` 開著一律放行）回 User token；帶 Bot 或 Service header 一律 403 `user_only`，不把共用 UI token 回給機器 principal；
+  修不動記 WARN 但不擋開機。`GET /api/session`（**TCP 對端**須為 loopback，且 `Origin`、`Host`（若有）的主機都須是 `127.0.0.1`／`localhost`／`[::1]`：同源 GET 不帶 Origin，DNS rebinding 的頁面只有 Host 看得出來；外部連線啟用時允許外部對端，仍檢查 Host／Origin）回 User token；帶 Bot 或 Service header 一律 403 `user_only`，不把共用 UI token 回給機器 principal；
   其餘 `/api/*` 接受 User `X-AM-Token`、Bot 成對 `X-AM-Bot-Id`＋`X-AM-Bot-Token`，或路徑限定的 service 成對 `X-AM-Service-Id`＋`X-AM-Service-Token`；
   出現 Bot／service header 即選該身份，缺欄、錯誤或混帶其他 principal 一律拒絕，不降級成 User。沒帶 Bot／service header 且帶有效共用 UI token 就是 User，
   這保留使用者接受的 LAN／共用 token 風險，不做額外人類證明。`/ws` 維持 `?token=`；`Origin` 存在時主機須為本機。
@@ -3721,7 +3722,7 @@ child 把長工作（遠端 cargo）丟到背景就結束回合：agent 真的 i
   活 bot 重啟取得新值、停止 bot 下次啟動取得。child 不是獨立 principal：它的 pane 由母 bot 開、herdr shim 帶下的是**母 bot 的** `AM_BOT_ID`／token，
   daemon 原地重啟 child 也不重建 env，所以對 child 輪替回 409 `child_uses_parent_credential`；若母 bot 有仍活著的 child／grandchild 後代 pane 繼承憑證，輪替亦回 409 `live_children_use_credential` 並列出依賴後代，不改 token、不重啟。child 以母 bot 的名義呼叫 API（跟它本來就能替母 bot 做事同一條界線）。Service token 在 `<data_dir>/service-tokens/` 建立（目錄 0700、token 檔 0600），重啟保持不變；`/api/capabilities` 的
   `service_principals` 標記代表 launchd clients 不得在憑證遺失時退回 User。service scope 與固定維運 route 見 API.md。
-  開發版（`App::allow_lan`，跟 bind `0.0.0.0` 同一個判斷）對端與 `Origin` 都直接放行，同網段誰都拿得到 token：使用者裁示保留（`e7392dd` 撤掉配對碼時記明）。
+  外部連線啟用時，通過 Host／Origin allowlist 的請求即使來自外部也能取得 UI token。
 - `/hook/*`、`/relay/announce`、`/relay/pane`、`/relay/spawn/begin`、`/relay/spawn/finish`、`/relay/spawn/abort`、`/relay/spawn/claim` 驗 **per-bot** `X-AM-Bot-Token`。
   shim 在建立會繼承 bot proof 的 pane／child agent 前取得 spawn permit；permit 捕獲目前 host、session 與可選的 active run；managed shell 沒有 active run 時仍可取得 permit，這允許母 CLI 停止後、同 host/session 上仍執行的 child 繼續建立 pane。輪替在讀 descendants 前立起同 daemon 共用的 fence。permit 未完成且未過期（60 秒；`agent start` 帶 `--timeout` 時涵蓋它再加 30 秒、上限 330 秒）時輪替回 409，fence 存在時 shim 不呼叫 herdr；`finish` 確認 host、session 與 active run 仍符合 permit（run 仍缺席可完成；run 出現或 ID 改變、host/session 改變則拒絕），再用捕獲的 herdr session 呼叫 `pane.get` 確認 pane 存在（空 shell pane 不要求已有 agent），原子綁定唯一 `pane_id` 並登記到 `panes` inventory 才釋放 permit。找不到 pane 時回 503 並保留 permit，允許相同 pane id 重試。同一 permit 並行重送不能登記第二個 pane，finish 註冊期間的 abort 不會釋放它；登記失敗保留 pane 綁定，只有相同 pane id 可重試（不同 id 回 409）。herdr 失敗且沒有新 pane id、或 shim 被中斷，走 `POST /relay/spawn/abort` 釋放（#664）。Bot 或 DB 讀取失敗時 spawn／rotation 都 fail closed。遠端 bot 以 `AM_DAEMON_URL` 取得 permit；沒有位址或 daemon 不可達時拒絕開 child。
 

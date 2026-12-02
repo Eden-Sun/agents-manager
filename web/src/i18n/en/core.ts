@@ -1,6 +1,15 @@
 import type { Dict } from '../../lib/i18n/types'
 
 export default {
+  '允許其他裝置連線': 'Allow other devices to connect',
+  '同一個網路上的任何人，不用密碼就能完全控制 AG Man，包括叫 bot 執行指令。只在信任的網路開啟。': 'Anyone on the same network can fully control AG Man without a password, including asking bots to run commands. Only enable this on a network you trust.',
+  '關閉時只有本機能連線，也會中斷其他裝置的連線（含 Tailscale Serve）。': 'Turning this off limits access to this computer and disconnects other devices, including Tailscale Serve.',
+  '無法變更外部連線設定：{error}': 'Could not change external access: {error}',
+  '無法複製網址，請選取網址後手動複製。': 'Could not copy the address. Select it and copy it manually.',
+  '目前沒有可用的外部網路位址。': 'There are no external network addresses available.',
+  '其他裝置若無法連線，請確認裝置位於同一網路或 Tailscale，並檢查防火牆。': 'If another device cannot connect, check that it is on the same network or Tailscale and check the firewall.',
+  '允許連線': 'Allow connections',
+  '複製網址': 'Copy address',
   'Session 血統與快取節省': 'Session Lineage & Cache Savings',
   'Session 血統': 'Session Lineage',
   '重新整理血統資料': 'Refresh lineage data',

@@ -1216,6 +1216,27 @@ pub async fn reconcile_all(app: &Arc<App>) {
     }
 }
 
+#[cfg(unix)]
+pub(crate) async fn restrict_local_previews(app: &Arc<App>) {
+    let rows = match live_rows(&app.db).await {
+        Ok(rows) => rows,
+        Err(error) => {
+            tracing::warn!(%error, "could not check running previews after external access was disabled");
+            return;
+        }
+    };
+    for row in rows.into_iter().filter(|row| row.host == crate::config::LOCAL_HOST && row.source == SOURCE_SPAWNED) {
+        let _guard = gate().lock().await;
+        if !app.allow_lan() {
+            crate::preview_bind::forget(&row.bot_id);
+            let _ = refresh_locked(app, &row.bot_id).await;
+        }
+    }
+}
+
+#[cfg(not(unix))]
+pub(crate) async fn restrict_local_previews(_app: &Arc<App>) {}
+
 /// 一次觀察＋轉移＋寫回＋通知；回最新的列（沒有這列回 `None`）。要在 [`gate`] 裡呼叫。
 async fn refresh_locked(app: &Arc<App>, bot_id: &str) -> Option<Row> {
     let r = match row(&app.db, bot_id).await {

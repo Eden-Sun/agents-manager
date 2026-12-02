@@ -164,7 +164,7 @@ macro_rules! agm_gate {
 }
 
 pub fn router(app: Arc<App>) -> Router {
-    let upload_slots = Arc::new(tokio::sync::Semaphore::new(UPLOAD_CONCURRENCY));
+    let upload_slots = app.upload_slots.clone();
     let api = Router::new()
         .route("/projects/{id}/peers", get(crate::expert_peers::list))
         .route("/projects/{id}/lineage", get(crate::session_lineage::list).post(crate::session_lineage::create))
@@ -180,6 +180,7 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/model-mode", get(crate::model_mode::get).put(crate::model_mode::put))
         .route("/settings/time-zone", get(crate::user_settings::get).put(crate::user_settings::put))
         .route("/settings/auto-update", get(crate::auto_update_settings::get).put(crate::auto_update_settings::put))
+        .route("/settings/external-access", get(crate::external_access::get).put(crate::external_access::put))
         .route("/bots/update-restart", get(crate::update_restart::get).post(crate::update_restart::post).delete(crate::update_restart::delete))
         .route("/codex/stop-hook", get(crate::codex_stop_hook_api::get))
         .route("/codex/stop-hook/trust", post(crate::codex_stop_hook_api::post_trust))
@@ -434,6 +435,7 @@ pub fn router(app: Arc<App>) -> Router {
         .fallback(get(crate::assets::serve))
         .with_state(app.clone())
         .layer(axum::middleware::from_fn_with_state(app.clone(), startup_readiness))
+        .layer(axum::middleware::from_fn_with_state(app.clone(), crate::external_access::guard))
         .layer(axum::middleware::from_fn_with_state(app, reject_rebound_host))
 }
 
@@ -714,7 +716,7 @@ fn peer_is_local(peer: &std::net::SocketAddr, allow_lan: bool) -> bool {
 /// A5: compare the **host** exactly — `starts_with` let `http://localhost.attacker.com` through.
 /// Port not pinned: the Vite dev proxy forwards Origin verbatim; cross-origin reads still need the token.
 /// `Host` 或 Origin 的 authority 是不是 loopback 名稱（可帶 port）；`[::1]` 自己有冒號，只有尾端全是數字才當 port。
-fn is_loopback_host(authority: &str) -> bool {
+pub(crate) fn is_loopback_host(authority: &str) -> bool {
     let a = authority.trim();
     let host = match a.rsplit_once(':') {
         Some((h, tail)) if !tail.is_empty() && tail.chars().all(|c| c.is_ascii_digit()) => h,
@@ -828,6 +830,8 @@ const BOT_ROUTE_POLICIES: &[(&str, &str, BotRoutePolicy)] = &[
     ("PUT", "/api/settings/time-zone", BotRoutePolicy::UserOnly),
     ("GET", "/api/settings/auto-update", BotRoutePolicy::UserOnly),
     ("PUT", "/api/settings/auto-update", BotRoutePolicy::UserOnly),
+    ("GET", "/api/settings/external-access", BotRoutePolicy::UserOnly),
+    ("PUT", "/api/settings/external-access", BotRoutePolicy::UserOnly),
     ("GET", "/api/bots/update-restart", BotRoutePolicy::UserOnly),
     ("POST", "/api/bots/update-restart", BotRoutePolicy::UserOnly),
     ("DELETE", "/api/bots/update-restart", BotRoutePolicy::UserOnly),
@@ -1181,7 +1185,7 @@ async fn auth(State(app): State<Arc<App>>, mut req: axum::extract::Request, next
     crate::config_audit::HTTP_CALLER.scope(caller, next.run(req)).await
 }
 
-fn bot_user_only() -> LcError {
+pub(crate) fn bot_user_only() -> LcError {
     LcError::Forbidden(json!({"error": "forbidden", "reason": "user_only"}))
 }
 
@@ -7475,6 +7479,7 @@ async fn ws_handler(
     State(app): State<Arc<App>>,
     Query(q): Query<HashMap<String, String>>,
     headers: HeaderMap,
+    lease: Option<Extension<crate::external_access::ExternalLease>>,
     ws: WebSocketUpgrade,
 ) -> Response {
     if !origin_is_local(&headers, app.port, app.allow_lan()) {
@@ -7496,7 +7501,7 @@ async fn ws_handler(
     ws.max_message_size(crate::state::WS_MAX_INBOUND_BYTES)
         .max_frame_size(crate::state::WS_MAX_INBOUND_BYTES)
         .on_upgrade(move |socket| async move {
-            ws_loop(app, socket, since).await;
+            crate::external_access::until_disconnected(lease.map(|value| value.0), ws_loop(app, socket, since)).await;
             drop(slot);
         })
 }

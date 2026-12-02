@@ -117,6 +117,7 @@ pub struct Prepared {
     pub lock: DirLock,
     /// 解析時用的 `AM_DATA_DIR`：拿鎖之後的確認要跟同一份比，不再讀一次行程 env。
     env_dir: Option<PathBuf>,
+    pub(crate) existing_install: bool,
 }
 
 /// `env_dir` 由呼叫端傳（`serve` 傳 [`env_dir()`]）：本機 bot 的 pane 都被注入 `AM_DATA_DIR`，
@@ -125,9 +126,10 @@ pub fn prepare(config_arg: Option<PathBuf>, env_dir: Option<PathBuf>, wait: std:
     let config_given = config_arg.is_some();
     let cfg_path = config_path(config_arg, env_dir.clone())?;
     let dir = data_dir(&cfg_path, config_given, peek_data_dir(&cfg_path).as_deref(), env_dir.clone())?;
+    let existing_install = cfg_path.is_file() && (dir.join("agents-manager.sqlite3").is_file() || dir.join("ui-token").is_file());
     create_data_dir(&dir)?;
     let lock = lock_dir(&dir, wait)?;
-    Ok(Prepared { cfg_path, dir, lock, env_dir })
+    Ok(Prepared { cfg_path, dir, lock, env_dir, existing_install })
 }
 
 #[cfg(unix)]
@@ -157,6 +159,7 @@ pub struct Instance {
     pub lock: DirLock,
     /// `None` = 正式實例（預設資料目錄）。
     pub slug: Option<String>,
+    pub existing_install: bool,
 }
 
 pub async fn open_instance(
@@ -171,8 +174,8 @@ pub async fn open_instance(
     confirm_data_dir(&prepared, data_dir_in_cfg.as_deref(), config_given)?;
     let slug = instance_slug(&prepared.dir)?;
     let pool = crate::db::open_with(&prepared.dir.join("agents-manager.sqlite3"), crate::app_ports_p1::FEATURE_MIGRATIONS).await?;
-    let Prepared { cfg_path, dir, lock, .. } = prepared;
-    Ok(Instance { dir, cfg_path, store, pool, lock, slug })
+    let Prepared { cfg_path, dir, lock, existing_install, .. } = prepared;
+    Ok(Instance { dir, cfg_path, store, pool, lock, slug, existing_install })
 }
 
 /// 拿鎖之後載入的設定，`data_dir` 必須跟當初唯讀看到的同一個——不同就是有人在這中間改了檔案，

@@ -133,7 +133,7 @@ Previews, SSH remote hosts, one-click updates, shared folders and managed child 
 
 - Settings and history live in `~/.config/agents-manager/` (override with `AM_DATA_DIR`). Remote projects keep their data on their own host.
 - `ui-token` in that directory grants full control of the UI — keep it private.
-- On Linux and macOS, `agents-managerd serve` listens on all interfaces so phones on your LAN/Tailscale can connect. **Any device that can reach it gets full control without a password**; set `AM_DEV_LAN=0` to keep it local only. The packaged macOS app and Windows listen on `127.0.0.1` only, unless you set `AM_DEV_LAN=1`.
+- New installations listen on `127.0.0.1`. To connect a phone over your LAN or Tailscale, open **Environment Settings → Hosts → Allow other devices to connect** and copy an address. **Any device that can reach it gets full control without a password.** The switch takes effect immediately. Existing standalone Linux and macOS installations keep network access after upgrading.
 - Paid third-party features (Claude API, OpenAI API, message translation, sharing) are off until you turn them on.
 - Web Push goes through your browser vendor's push service (payloads are encrypted, but delivery metadata is visible to the push service).
 

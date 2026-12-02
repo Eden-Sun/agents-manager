@@ -251,6 +251,7 @@ mod reconcile;
 mod state;
 mod state_timing;
 mod supervisor_evidence;
+mod external_access;
 mod startup;
 mod service_auth;
 #[cfg(test)]

@@ -51,6 +51,8 @@ pub const LOCAL_HOST: &str = "local";
 pub struct ServerConfig {
     #[serde(default = "default_listen")]
     pub listen: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub external_access: Option<bool>,
     #[serde(default = "default_session")]
     pub herdr_session: String,
     /// 資料目錄（SQLite、ui-token、spool）。留空＝跟著設定檔所在目錄，預設設定檔就是 `~/.config/agents-manager`。
@@ -64,7 +66,7 @@ pub struct ServerConfig {
 
 impl Default for ServerConfig {
     fn default() -> Self {
-        Self { listen: default_listen(), herdr_session: default_session(), data_dir: None, push_subject: None }
+        Self { listen: default_listen(), external_access: None, herdr_session: default_session(), data_dir: None, push_subject: None }
     }
 }
 

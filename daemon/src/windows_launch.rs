@@ -1,7 +1,7 @@
 //! Double-clicking `agents-managerd.exe` on Windows: no arguments means `serve`, plus the web page and a window that stays open on errors.
 
 use std::ffi::OsString;
-use std::net::{IpAddr, SocketAddr};
+use std::net::SocketAddr;
 use std::path::Path;
 
 use crate::config::ServerConfig;
@@ -35,17 +35,6 @@ fn configured_address(config: &Path) -> Option<SocketAddr> {
     let text = std::fs::read_to_string(config).unwrap_or_default();
     let listen = toml::from_str::<toml::Value>(&text).ok().and_then(|v| Some(v.get("server")?.get("listen")?.as_str()?.to_string()));
     listen.unwrap_or_else(|| ServerConfig::default().listen).parse().ok()
-}
-
-/// An address that a browser on this machine can open.
-fn reachable(mut address: SocketAddr) -> SocketAddr {
-    if address.ip().is_unspecified() {
-        address.set_ip(match address.ip() {
-            IpAddr::V4(_) => IpAddr::from([127, 0, 0, 1]),
-            IpAddr::V6(_) => IpAddr::from([0, 0, 0, 0, 0, 0, 0, 1]),
-        });
-    }
-    address
 }
 
 #[cfg(windows)]
@@ -118,7 +107,7 @@ mod live {
 
     fn launch() -> Result<()> {
         let config = crate::startup::config_path(None, crate::startup::env_dir()?)?;
-        let address = configured_address(&config).map(reachable);
+        let address = configured_address(&config).map(crate::external_access::management_address);
         let runtime = tokio::runtime::Runtime::new()?;
         let Some(address) = address else {
             return runtime.block_on(crate::serve::serve(None, false));
@@ -208,13 +197,13 @@ mod tests {
         let config = dir.join("config.toml");
         let address = |text: &str| {
             std::fs::write(&config, text).unwrap();
-            configured_address(&config).map(|a| reachable(a).to_string())
+            configured_address(&config).map(|a| crate::external_access::management_address(a).to_string())
         };
         assert_eq!(configured_address(&dir.join("missing.toml")).unwrap().to_string(), "127.0.0.1:7788");
         assert_eq!(address("[server]\nherdr_session = 'x'\n").as_deref(), Some("127.0.0.1:7788"));
         assert_eq!(address("[server]\nlisten = '0.0.0.0:7801'\n").as_deref(), Some("127.0.0.1:7801"));
-        assert_eq!(address("[server]\nlisten = '[::]:7801'\n").as_deref(), Some("[::1]:7801"));
-        assert_eq!(address("[server]\nlisten = '192.168.1.5:80'\n").as_deref(), Some("192.168.1.5:80"));
+        assert_eq!(address("[server]\nlisten = '[::]:7801'\n").as_deref(), Some("127.0.0.1:7801"));
+        assert_eq!(address("[server]\nlisten = '192.168.1.5:80'\n").as_deref(), Some("127.0.0.1:80"));
         assert_eq!(address("[server]\nlisten = 'nonsense'\n"), None);
         std::fs::remove_dir_all(&dir).ok();
     }

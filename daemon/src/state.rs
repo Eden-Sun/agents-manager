@@ -9,7 +9,7 @@ use serde_json::{json, Value};
 use sqlx::SqlitePool;
 use std::collections::{HashMap, VecDeque};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Weak};
 use tokio::sync::{broadcast, Mutex};
 
@@ -136,14 +136,11 @@ pub struct App {
     pub exe: PathBuf,
     pub port: u16,
     pub ui_token: String,
+    pub(crate) upload_slots: Arc<tokio::sync::Semaphore>,
     /// Fixed-scope credentials for launchd maintenance clients (keyed by service id).
     pub service_tokens: std::sync::RwLock<HashMap<String, String>>,
     pub herdr_session: String,
-    /// True for every dev run of the daemon (see `main.rs::dev_lan_default`): it is bound to
-    /// every interface for direct LAN/Tailscale/etc access, so the peer-address and Origin
-    /// checks accept any peer, not just loopback. Windows, the packaged macOS app — or an explicit
-    /// `AM_DEV_LAN=0` — stay localhost-only.
-    allow_lan: AtomicBool,
+    pub(crate) external_access: crate::external_access::ExternalAccess,
     /// #472：`roles::classify` 連續失敗幾拍了（成功就歸零）。
     ///
     /// 記憶體、重啟重算——跟 incident 的門檻計時同一個原則（SPEC §18.9）。
@@ -320,12 +317,12 @@ impl App {
     }
 
     pub(crate) fn allow_lan(&self) -> bool {
-        self.allow_lan.load(Ordering::Relaxed)
+        self.external_access.enabled()
     }
 
     #[cfg(test)]
     pub(crate) fn set_allow_lan_for_test(&self, enabled: bool) {
-        self.allow_lan.store(enabled, Ordering::Relaxed);
+        self.external_access.set_enabled_for_test(enabled);
     }
 
     pub fn set_startup_ready(&self, ready: bool) {
@@ -380,9 +377,10 @@ impl App {
             exe,
             port,
             ui_token,
+            upload_slots: Arc::new(tokio::sync::Semaphore::new(crate::api::UPLOAD_CONCURRENCY)),
             service_tokens: std::sync::RwLock::new(HashMap::new()),
             herdr_session,
-            allow_lan: AtomicBool::new(allow_lan),
+            external_access: crate::external_access::ExternalAccess::new(allow_lan),
             judge_fuse: Mutex::new(()),
             judge_stuck_seen: Mutex::new(HashMap::new()),
             classify_failures: std::sync::atomic::AtomicU32::new(0),

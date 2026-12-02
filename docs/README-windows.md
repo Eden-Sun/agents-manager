@@ -31,11 +31,7 @@ To start it from PowerShell instead, open a **new** window after installing herd
 .\agents-managerd.exe serve
 ```
 
-Only this computer can open the page by default. To use it from a phone on the same network, quit Agents Manager and start it with `AM_DEV_LAN=1`, then open `http://<this computer's IP>:7788`. Windows may ask to allow it through the firewall. **Every device that can reach it then gets full control without a password**, so use this only on a network you trust.
-
-```powershell
-$env:AM_DEV_LAN = "1"; .\agents-managerd.exe serve
-```
+Only this computer can open the page by default. To connect a phone, open **Environment Settings → Hosts → Allow other devices to connect** and copy an address. The switch takes effect immediately. Windows may ask you to allow access through the firewall. **Every device that can reach it gets full control without a password.** Use this on a network you trust.
 
 Run the daemon and herdr with the same privileges: an elevated herdr server only accepts elevated clients.
 

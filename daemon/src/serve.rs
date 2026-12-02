@@ -94,10 +94,12 @@ pub async fn serve(config_path: Option<PathBuf>, dev_watch_all_panes: bool) -> R
         .with_target(false)
         .init();
 
-    let startup::Instance { dir, cfg_path, store, pool, lock, slug } =
+    let startup::Instance { dir, cfg_path, store, pool, lock, slug, existing_install } =
         startup::open_instance(config_path, startup::env_dir()?, startup::LOCK_WAIT).await?;
     let _dir_lock = lock;
     startup::set_instance(slug.clone());
+    let exe = std::env::current_exe()?;
+    let desired_external = crate::external_access::initialize_config(&store, existing_install, cfg!(windows), &exe).await?;
     let cfg = store.get().await;
     tracing::info!(config = %cfg_path.display(), data_dir = %dir.display(), instance = slug.as_deref().unwrap_or("default"), listen = %cfg.server.listen, session = %cfg.server.herdr_session, "starting agents-managerd");
     projection::project_config_at_startup(&store, &pool, projection::bulk_delete_allowed_by_env())
@@ -124,14 +126,11 @@ pub async fn serve(config_path: Option<PathBuf>, dev_watch_all_panes: bool) -> R
     tokio::spawn(async move { println!("{}", am_base::windows_env::report(&am_base::windows_env::check().await, herdr_error.as_deref())) });
     let default_herdr = herdr::HerdrClient::new(herdr::HerdrClient::session_socket(default_session::SESSION));
 
-    let mut addr: std::net::SocketAddr = cfg.server.listen.parse().context("parse server.listen")?;
-    let exe = std::env::current_exe()?;
-    let dev_lan = dev_lan_default(&exe);
-    if dev_lan {
-        addr.set_ip(std::net::IpAddr::V4(std::net::Ipv4Addr::UNSPECIFIED));
-    }
+    let configured: std::net::SocketAddr = cfg.server.listen.parse().context("parse server.listen")?;
+    let addr = crate::external_access::management_address(configured);
     let host_cfg = cfg.hosts.clone();
     let (listener, app) = startup::bind_then(addr, |listener| async move {
+        let port = listener.local_addr()?.port();
         let ui_token = load_or_create_ui_token(&dir)?;
         let service_tokens = service_auth::load_or_create(&dir)?;
         let app = state::App::new(
@@ -141,10 +140,10 @@ pub async fn serve(config_path: Option<PathBuf>, dev_watch_all_panes: bool) -> R
             store,
             dir.clone(),
             exe,
-            addr.port(),
+            port,
             ui_token,
             cfg.server.herdr_session.clone(),
-            dev_lan,
+            false,
         );
         *app.service_tokens.write().expect("service token lock") = service_tokens;
         app.connected.store(herdr_up, std::sync::atomic::Ordering::SeqCst);
@@ -170,6 +169,7 @@ pub async fn serve(config_path: Option<PathBuf>, dev_watch_all_panes: bool) -> R
             .await
     });
     tracing::info!(%addr, "HTTP listener bound; startup requests receive 503");
+    crate::external_access::start(&app, desired_external).await;
     crate::api_bot::startup_gate::barrier(&app).await;
     lifecycle::recover_live_apply_debts(&app).await;
     if let Err(e) = judge::settle_interrupted(&app).await {
@@ -326,8 +326,7 @@ pub async fn serve(config_path: Option<PathBuf>, dev_watch_all_panes: bool) -> R
         tokio::spawn(async move { crate::runners::reconcile::autostart_after_reconcile(&app2, config::LOCAL_HOST, local_reconciled).await });
     }
     tracing::info!(%addr, "listening");
-    share::portal::spawn_listener(&app, addr.port()).await;
-    crate::preview_proxy::spawn_listener(&app, addr.port()).await;
+    share::portal::spawn_listener(&app, app.port).await;
     crate::runners::share_budget::spawn_ticker(&app);
     crate::runners::reset_credit_expiry::spawn_ticker(&app);
     crate::claude_console_balance::spawn_ticker(&app);
@@ -396,45 +395,8 @@ async fn finish_serve<E>(app: &Arc<state::App>, serve_result: Result<(), E>) -> 
     serve_result
 }
 
-/// Whether to listen on every interface. `GET /api/session` then gives the UI token to any device on the network, so
-/// Windows, where people double-click the exe, stays localhost-only like the packaged macOS app. Linux and macOS
-/// binaries default to LAN. `AM_DEV_LAN=0|1` overrides either way.
-fn dev_lan_default(exe: &std::path::Path) -> bool {
-    lan_enabled(std::env::var("AM_DEV_LAN").ok().as_deref(), cfg!(windows), exe)
-}
-
-fn lan_enabled(dev_lan: Option<&str>, windows: bool, exe: &std::path::Path) -> bool {
-    match dev_lan {
-        Some("1") => true,
-        Some("0") => false,
-        _ => !windows && !in_app_bundle(exe),
-    }
-}
-
-/// `scripts/package-dmg.sh` puts the daemon at `<app>.app/Contents/MacOS/agents-managerd`.
-fn in_app_bundle(exe: &std::path::Path) -> bool {
-    let mut dirs = exe.ancestors().skip(1);
-    dirs.next().is_some_and(|d| d.file_name().is_some_and(|n| n == "MacOS"))
-        && dirs.next().is_some_and(|d| d.file_name().is_some_and(|n| n == "Contents"))
-}
-
 #[cfg(test)]
 mod tests {
-    #[test]
-    fn lan_is_off_by_default_on_windows_and_in_the_macos_app_only() {
-        let app = std::path::Path::new("/Applications/AgentsManager.app/Contents/MacOS/agents-managerd");
-        let plain = std::path::Path::new("/usr/local/bin/agents-managerd");
-        for unset in [None, Some(""), Some("yes")] {
-            assert!(!super::lan_enabled(unset, true, plain), "Windows {unset:?}");
-            assert!(!super::lan_enabled(unset, false, app), "macOS app {unset:?}");
-            assert!(super::lan_enabled(unset, false, plain), "Linux and macOS binary {unset:?}");
-        }
-        for (windows, exe) in [(true, plain), (false, app), (false, plain)] {
-            assert!(super::lan_enabled(Some("1"), windows, exe));
-            assert!(!super::lan_enabled(Some("0"), windows, exe));
-        }
-    }
-
     /// #2036：HTTP server 在關機時卡住（請求不結束）→ 等滿上限後 abort，回 `Ok(None)`，不掛住關機。
     #[tokio::test(start_paused = true)]
     async fn http_server_that_never_drains_is_aborted_after_the_shutdown_wait() {
@@ -599,8 +561,8 @@ mod tests {
     }
 
     #[test]
-    fn bundled_daemon_is_localhost_only() {
-        assert!(in_app_bundle(Path::new("/Applications/AG Man.app/Contents/MacOS/agents-managerd")));
+    fn recognizes_the_packaged_daemon() {
+        assert!(crate::external_access::in_app_bundle(Path::new("/Applications/AG Man.app/Contents/MacOS/agents-managerd")));
     }
 
     #[test]
@@ -611,7 +573,7 @@ mod tests {
             "/usr/local/bin/agents-managerd",
             "/Users/x/MacOS/agents-managerd",
         ] {
-            assert!(!in_app_bundle(Path::new(p)), "{p} should not look bundled");
+            assert!(!crate::external_access::in_app_bundle(Path::new(p)), "{p} should not look bundled");
         }
     }
 }
