@@ -117,7 +117,7 @@ cargo build --release -p agents-managerd
 ./target/release/agents-managerd serve
 ```
 
-Then open **http://127.0.0.1:7788** (auto-signed-in locally; on a phone or other device, open `http://<host-ip>:7788` and paste `~/.config/agents-manager/ui-token`). Click **Add Project**, then **Add Bot**, and start chatting.
+Then open **http://127.0.0.1:7788** (signed in automatically; on a phone or other device on the same network, open `http://<host-ip>:7788`). Click **Add Project**, then **Add Bot**, and start chatting.
 
 ## Windows
 
@@ -133,7 +133,7 @@ Previews, SSH remote hosts, one-click updates, shared folders and managed child 
 
 - Settings and history live in `~/.config/agents-manager/` (override with `AM_DATA_DIR`). Remote projects keep their data on their own host.
 - `ui-token` in that directory grants full control of the UI — keep it private.
-- `agents-managerd serve` listens on all interfaces so phones on your LAN/Tailscale can connect; set `AM_DEV_LAN=0` to keep it local only. The packaged macOS app listens on `127.0.0.1` only.
+- On Linux and macOS, `agents-managerd serve` listens on all interfaces so phones on your LAN/Tailscale can connect. **Any device that can reach it gets full control without a password**; set `AM_DEV_LAN=0` to keep it local only. The packaged macOS app and Windows listen on `127.0.0.1` only, unless you set `AM_DEV_LAN=1`.
 - Paid third-party features (Claude API, OpenAI API, message translation, sharing) are off until you turn them on.
 - Web Push goes through your browser vendor's push service (payloads are encrypted, but delivery metadata is visible to the push service).
 

@@ -31,6 +31,12 @@ To start it from PowerShell instead, open a **new** window after installing herd
 .\agents-managerd.exe serve
 ```
 
+Only this computer can open the page by default. To use it from a phone on the same network, quit Agents Manager and start it with `AM_DEV_LAN=1`, then open `http://<this computer's IP>:7788`. Windows may ask to allow it through the firewall. **Every device that can reach it then gets full control without a password**, so use this only on a network you trust.
+
+```powershell
+$env:AM_DEV_LAN = "1"; .\agents-managerd.exe serve
+```
+
 Run the daemon and herdr with the same privileges: an elevated herdr server only accepts elevated clients.
 
 ## Startup check
@@ -60,7 +66,7 @@ The web UI shows "Not supported on Windows yet" for these, and the API answers `
 - One-click updates of Agents Manager, herdr and the CLIs. Update them with winget or by replacing the zip.
 - Shared folders, the tool sandbox of API bots, and trusted transcript promotion.
 - The `herdr`, `agm` and `cargo` wrappers that bots get on Linux and macOS. Bots cannot open managed child agents.
-- Quota display for Claude and Codex accounts.
+- Quota display for Claude and Antigravity accounts. Codex quota is implemented but has not been verified with a real account on Windows.
 - The Claude status line and the Grok and Antigravity hooks. Replies of those bots are read from the terminal.
 - Claude hooks when the path of `agents-managerd.exe` or of `%APPDATA%` contains a space and Git for Windows is not installed. Replies are then read from the terminal.
 - Windows Service, installer, automatic start and code signing.

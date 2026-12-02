@@ -396,14 +396,18 @@ async fn finish_serve<E>(app: &Arc<state::App>, serve_result: Result<(), E>) -> 
     serve_result
 }
 
-/// LAN is the default for dev runs; only the packaged macOS app stays localhost-only. Security
-/// boundary: an .app bundle can't be forgotten like an env var on the many manual restarts.
-/// `AM_DEV_LAN=0|1` overrides either way.
+/// Whether to listen on every interface. `GET /api/session` then gives the UI token to any device on the network, so
+/// Windows, where people double-click the exe, stays localhost-only like the packaged macOS app. Linux and macOS
+/// binaries default to LAN. `AM_DEV_LAN=0|1` overrides either way.
 fn dev_lan_default(exe: &std::path::Path) -> bool {
-    match std::env::var("AM_DEV_LAN").as_deref() {
-        Ok("1") => true,
-        Ok("0") => false,
-        _ => !in_app_bundle(exe),
+    lan_enabled(std::env::var("AM_DEV_LAN").ok().as_deref(), cfg!(windows), exe)
+}
+
+fn lan_enabled(dev_lan: Option<&str>, windows: bool, exe: &std::path::Path) -> bool {
+    match dev_lan {
+        Some("1") => true,
+        Some("0") => false,
+        _ => !windows && !in_app_bundle(exe),
     }
 }
 
@@ -416,6 +420,21 @@ fn in_app_bundle(exe: &std::path::Path) -> bool {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn lan_is_off_by_default_on_windows_and_in_the_macos_app_only() {
+        let app = std::path::Path::new("/Applications/AgentsManager.app/Contents/MacOS/agents-managerd");
+        let plain = std::path::Path::new("/usr/local/bin/agents-managerd");
+        for unset in [None, Some(""), Some("yes")] {
+            assert!(!super::lan_enabled(unset, true, plain), "Windows {unset:?}");
+            assert!(!super::lan_enabled(unset, false, app), "macOS app {unset:?}");
+            assert!(super::lan_enabled(unset, false, plain), "Linux and macOS binary {unset:?}");
+        }
+        for (windows, exe) in [(true, plain), (false, app), (false, plain)] {
+            assert!(super::lan_enabled(Some("1"), windows, exe));
+            assert!(!super::lan_enabled(Some("0"), windows, exe));
+        }
+    }
+
     /// #2036：HTTP server 在關機時卡住（請求不結束）→ 等滿上限後 abort，回 `Ok(None)`，不掛住關機。
     #[tokio::test(start_paused = true)]
     async fn http_server_that_never_drains_is_aborted_after_the_shutdown_wait() {

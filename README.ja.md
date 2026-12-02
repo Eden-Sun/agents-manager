@@ -117,7 +117,7 @@ cargo build --release -p agents-managerd
 ./target/release/agents-managerd serve
 ```
 
-起動後、ブラウザで **http://127.0.0.1:7788** を開きます（ローカルは自動サインイン。スマートフォンや別端末からは `http://<ホストIP>:7788` を開き `~/.config/agents-manager/ui-token` を貼り付けます）。**Add Project** → **Add Bot** を選べばチャットを始められます。
+起動後、ブラウザで **http://127.0.0.1:7788** を開きます（自動サインイン。同じネットワークのスマートフォンや別端末からは `http://<ホストIP>:7788` を開きます）。**Add Project** → **Add Bot** を選べばチャットを始められます。
 
 ## Windows
 
@@ -133,7 +133,7 @@ cargo build --release -p agents-managerd
 
 - 設定と履歴は `~/.config/agents-manager/` に保存されます（`AM_DATA_DIR` で変更可能）。リモートプロジェクトのデータは各ホストに残ります。
 - 同ディレクトリの `ui-token` は Web UI の全権限を持つため、厳重に管理してください。
-- `agents-managerd serve` を直接実行すると LAN／Tailscale 上の端末から接続できるよう全インターフェースで待ち受けます（ローカル限定にするには `AM_DEV_LAN=0`）。パッケージ版 macOS アプリは `127.0.0.1` のみで待ち受けます。
+- Linux／macOS で `agents-managerd serve` を直接実行すると、LAN／Tailscale 上の端末から接続できるよう全インターフェースで待ち受けます。**接続できる端末はパスワードなしで全権限を得ます**（ローカル限定にするには `AM_DEV_LAN=0`）。パッケージ版 macOS アプリと Windows は `127.0.0.1` のみで待ち受け、`AM_DEV_LAN=1` を設定した場合だけ公開します。
 - 課金を伴う外部機能（Claude API、OpenAI API、メッセージ翻訳、共有機能）は明示的に有効化するまでオフです。
 - Web Push は各ブラウザベンダーのプッシュサービスを経由します（本文は暗号化されますが、送信メタデータはサービス側から見えます）。
 

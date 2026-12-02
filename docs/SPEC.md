@@ -3710,7 +3710,7 @@ child 把長工作（遠端 cargo）丟到背景就結束回合：agent 真的 i
 完整契約在 `API.md`；這裡只記存取控制與 WS 語意。
 
 ### 7.1 存取控制
-- bind：開發版 bind `0.0.0.0`；打包成 macOS app 的執行檔（路徑在 `…app/Contents/MacOS/`）bind `127.0.0.1`；`AM_DEV_LAN` 可雙向覆寫（`serve.rs::dev_lan_default`）。
+- bind：開發版 bind `0.0.0.0`；打包成 macOS app 的執行檔（路徑在 `…app/Contents/MacOS/`）與 Windows 照 `[server] listen`（預設 `127.0.0.1`），不開放區網；`AM_DEV_LAN` 可雙向覆寫（`serve.rs::dev_lan_default`）。
 - 啟動時產生 UI token 寫 `~/.config/agents-manager/ui-token`，**權限一律 0600**（issue #512）：新檔走 `write_private`
   （先建 0600 的暫存檔再 rename，明文 token 不會先躺在一個 0644 的 inode 上），開機讀到既有檔時發現權限比 0600 寬就修回來、
   修不動記 WARN 但不擋開機。`GET /api/session`（**TCP 對端**須為 loopback，且 `Origin`、`Host`（若有）的主機都須是 `127.0.0.1`／`localhost`／`[::1]`：同源 GET 不帶 Origin，DNS rebinding 的頁面只有 Host 看得出來；`allow_lan` 開著一律放行）回 User token；帶 Bot 或 Service header 一律 403 `user_only`，不把共用 UI token 回給機器 principal；

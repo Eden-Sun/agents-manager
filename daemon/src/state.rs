@@ -141,8 +141,8 @@ pub struct App {
     pub herdr_session: String,
     /// True for every dev run of the daemon (see `main.rs::dev_lan_default`): it is bound to
     /// every interface for direct LAN/Tailscale/etc access, so the peer-address and Origin
-    /// checks accept any peer, not just loopback. Only the packaged macOS app — or an explicit
-    /// `AM_DEV_LAN=0` — stays localhost-only.
+    /// checks accept any peer, not just loopback. Windows, the packaged macOS app — or an explicit
+    /// `AM_DEV_LAN=0` — stay localhost-only.
     allow_lan: AtomicBool,
     /// #472：`roles::classify` 連續失敗幾拍了（成功就歸零）。
     ///

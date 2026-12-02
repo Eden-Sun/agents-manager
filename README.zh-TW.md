@@ -117,7 +117,7 @@ cargo build --release -p agents-managerd
 ./target/release/agents-managerd serve
 ```
 
-啟動後開啟 **http://127.0.0.1:7788**（本機自動登入；手機或其他裝置請開 `http://<主機 IP>:7788` 並貼上 `~/.config/agents-manager/ui-token`）。按 **新增 Project**、再按 **新增 Bot** 即可開始對話。
+啟動後開啟 **http://127.0.0.1:7788**（自動登入；同網路的手機或其他裝置請開 `http://<主機 IP>:7788`）。按 **新增 Project**、再按 **新增 Bot** 即可開始對話。
 
 ## Windows
 
@@ -133,7 +133,7 @@ Windows 尚不支援：預覽、SSH 遠端主機、一鍵更新、分享資料�
 
 - 設定與歷史紀錄存於 `~/.config/agents-manager/`（可用 `AM_DATA_DIR` 覆寫）；遠端專案資料留在各自遠端主機。
 - 該目錄內的 `ui-token` 擁有完整網頁權限，請妥善保管。
-- 直接執行 `agents-managerd serve` 預設監聽所有介面以供區網／Tailscale 手機連線；若只限本機可設 `AM_DEV_LAN=0`。打包版 macOS app 僅監聽 `127.0.0.1`。
+- 在 Linux／macOS 直接執行 `agents-managerd serve` 預設監聽所有介面，供區網／Tailscale 手機連線。**連得到的裝置不需密碼就有完整管理權限**；若只限本機可設 `AM_DEV_LAN=0`。打包版 macOS app 與 Windows 僅監聽 `127.0.0.1`，設 `AM_DEV_LAN=1` 才開放。
 - 付費第三方功能（Claude API、OpenAI API、訊息翻譯、分享入口）預設全部關閉，需手動啟用。
 - 網頁推播經由各瀏覽器廠商推播服務傳遞（內容加密，但推播服務可見發送時間與對象）。
 
