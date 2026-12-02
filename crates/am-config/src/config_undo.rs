@@ -1,5 +1,56 @@
 use anyhow::{Result, ensure};
+use std::collections::HashMap;
+use std::hash::Hash;
 use toml::{Table, Value};
+
+/// 投影與 SQLite 的唯一鍵：回滾不能造出檔案現況（`latest`）與寫入前（`before`）都沒有的重複，否則之後每次投影都失敗。
+/// 本來就有的重複照樣還原得回去。bot 名字（同一專案內）在 [`undo_array`] 逐個陣列查。
+pub(super) fn ensure_no_new_duplicates(
+    merged: &super::ConfigFile,
+    latest: &super::ConfigFile,
+    before: &super::ConfigFile,
+) -> Result<()> {
+    fn check<K: Eq + Hash>(
+        what: &str,
+        [merged, latest, before]: [&super::ConfigFile; 3],
+        keys: impl Fn(&super::ConfigFile) -> Vec<K>,
+    ) -> Result<()> {
+        let (latest, before) = (counts(keys(latest)), counts(keys(before)));
+        for (key, count) in counts(keys(merged)) {
+            let existing = latest.get(&key).max(before.get(&key)).copied().unwrap_or(0);
+            ensure!(
+                count <= 1 || count <= existing,
+                "config rollback would duplicate a {what}"
+            );
+        }
+        Ok(())
+    }
+    let all = [merged, latest, before];
+    check("host name", all, |cfg| {
+        cfg.hosts.iter().map(|h| h.name.clone()).collect()
+    })?;
+    check("project id", all, |cfg| {
+        cfg.projects.iter().filter_map(|p| p.id.clone()).collect()
+    })?;
+    check("project path", all, |cfg| {
+        cfg.projects
+            .iter()
+            .map(|p| (p.host.clone(), super::projected_path(&p.host, &p.path)))
+            .collect()
+    })?;
+    check("bot id", all, |cfg| {
+        let bots = cfg.projects.iter().flat_map(|p| &p.bots);
+        bots.filter_map(|b| b.id.clone()).collect()
+    })
+}
+
+fn counts<K: Eq + Hash>(keys: impl IntoIterator<Item = K>) -> HashMap<K, usize> {
+    let mut counts = HashMap::new();
+    for key in keys {
+        *counts.entry(key).or_insert(0) += 1;
+    }
+    counts
+}
 
 pub(super) fn undo_table(
     latest: &mut Table,
@@ -102,16 +153,13 @@ impl ArrayKey {
         };
         match self {
             Self::Project => {
-                same("host")
-                    && (same("path")
-                        || field(left, "path")
-                            .zip(field(right, "path"))
-                            .is_some_and(|(a, b)| {
-                                super::canonical_path(a)
-                                    .ok()
-                                    .zip(super::canonical_path(b).ok())
-                                    .is_some_and(|(a, b)| a == b)
-                            }))
+                let path = |row| {
+                    Some(super::projected_path(
+                        field(row, "host")?,
+                        field(row, "path")?,
+                    ))
+                };
+                same("host") && path(left).is_some() && path(left) == path(right)
             }
             Self::Bot | Self::Host => same("name"),
             Self::Identity => same("name") && field(left, "host") == field(right, "host"),
@@ -263,17 +311,14 @@ fn undo_array(
     Ok(merged)
 }
 
-fn bot_name_counts(rows: &[Value]) -> std::collections::HashMap<&str, usize> {
-    let mut counts = std::collections::HashMap::new();
-    for name in rows.iter().filter_map(|row| field(row, "name")) {
-        *counts.entry(name).or_insert(0) += 1;
-    }
-    counts
+fn bot_name_counts(rows: &[Value]) -> HashMap<&str, usize> {
+    counts(rows.iter().filter_map(|row| field(row, "name")))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ConfigFile;
 
     fn undo(latest: &str, before: &str, applied: &str) -> Result<Table> {
         let mut latest: Table = latest.parse()?;
@@ -342,5 +387,89 @@ mod tests {
                 .contains("duplicate a bot name at projects[0].bots"),
             "{error:#}"
         );
+    }
+
+    async fn undo_on_disk(before: &str, applied: &str, latest: &str) -> (Result<()>, ConfigFile, ConfigFile) {
+        let dir = crate::test_support::scratch_dir("config-undo-unique");
+        let path = dir.join("config.toml");
+        std::fs::write(&path, latest).unwrap();
+        let store = crate::ConfigStore::load_with_hooks(path, std::sync::Arc::new(crate::test_support::NoHooks)).await.unwrap();
+        let edit = (Box::new(toml::from_str(before).unwrap()), Box::new(toml::from_str(applied).unwrap()));
+        let result = store.undo_edits_at(std::panic::Location::caller(), vec![edit]).await;
+        (result, store.get().await, toml::from_str(latest).unwrap())
+    }
+
+    fn project(id: &str, host: &str, path: &str, bots: &[(&str, &str)]) -> String {
+        let bots: String = bots.iter().map(|(id, name)| format!("[[projects.bots]]\nid='{id}'\nname='{name}'\nkind='claude'\n")).collect();
+        format!("[[projects]]\nid='{id}'\nlabel='{id}'\nhost='{host}'\npath='{path}'\n{bots}")
+    }
+
+    /// 回滾後會撞到投影或 SQLite 唯一鍵的，整個回滾都不做、檔案維持現狀。
+    #[tokio::test]
+    async fn a_rollback_never_creates_a_duplicate_unique_key() {
+        let dir = crate::test_support::scratch_dir("config-undo-paths");
+        let real = dir.join("alpha");
+        std::fs::create_dir_all(&real).unwrap();
+        let real = real.to_string_lossy().into_owned();
+        let same_dir = format!("{real}/../alpha");
+        let cases = [
+            (
+                "搬走後舊路徑被新專案用掉",
+                project("a", "box", "/alpha", &[]),
+                project("a", "box", "/moved", &[]),
+                project("a", "box", "/moved", &[]) + &project("b", "box", "/alpha", &[]),
+                "project path",
+            ),
+            (
+                "本機路徑寫法不同但正規化後相同",
+                project("a", "local", &real, &[]),
+                project("a", "local", "/moved", &[]),
+                project("a", "local", "/moved", &[]) + &project("b", "local", &same_dir, &[]),
+                "project path",
+            ),
+            (
+                "刪掉的專案同路徑重建",
+                project("a", "box", "/alpha", &[]),
+                String::new(),
+                project("b", "box", "/alpha", &[]),
+                "project path",
+            ),
+            (
+                "bot 已移到別的專案",
+                project("a", "box", "/alpha", &[("x", "x")]) + &project("b", "box", "/beta", &[]),
+                project("a", "box", "/alpha", &[]) + &project("b", "box", "/beta", &[]),
+                project("a", "box", "/alpha", &[]) + &project("b", "box", "/beta", &[("x", "x")]),
+                "bot id",
+            ),
+        ];
+        for (what, before, applied, latest, key) in cases {
+            let (result, now, unchanged) = undo_on_disk(&before, &applied, &latest).await;
+            let error = format!("{:#}", result.expect_err(what));
+            assert!(error.contains(&format!("config rollback would duplicate a {key}")), "{what}: {error}");
+            assert_eq!(now, unchanged, "{what}");
+        }
+    }
+
+    /// 遠端路徑不在這台機器上正規化；不同主機同路徑、回滾前後本來就有的重複都不算新造成的。
+    #[tokio::test]
+    async fn a_rollback_still_runs_when_no_new_duplicate_appears() {
+        let dir = crate::test_support::scratch_dir("config-undo-paths-ok");
+        let real = dir.join("alpha");
+        std::fs::create_dir_all(&real).unwrap();
+        let real = real.to_string_lossy().into_owned();
+        let same_dir = format!("{real}/../alpha");
+        let dup = project("c", "box", "/dup", &[]) + &project("d", "box", "/dup", &[]);
+        for (host, path, other_host, other_path) in [("box", "/alpha", "other", "/alpha"), ("box", real.as_str(), "box", same_dir.as_str())] {
+            let others = project("b", other_host, other_path, &[]) + &dup;
+            let (result, now, _) = undo_on_disk(
+                &(project("a", host, path, &[]) + &dup),
+                &(project("a", host, "/moved", &[]) + &dup),
+                &(project("a", host, "/moved", &[]) + &others),
+            )
+            .await;
+            result.unwrap();
+            assert_eq!(now.projects.iter().find(|p| p.id.as_deref() == Some("a")).unwrap().path, path);
+            assert_eq!(now.projects.len(), 4);
+        }
     }
 }

@@ -3,7 +3,7 @@
 //! config.toml is the authority for the desired Project / Bot set. Rows removed from
 //! the TOML are soft-deleted so their conversation history survives.
 
-use crate::config::{canonical_path, valid_bot_name, valid_host_name, valid_id, ConfigStore, ID_RE, LOCAL_HOST};
+use crate::config::{projected_path, valid_bot_name, valid_host_name, valid_id, ConfigStore, ID_RE, LOCAL_HOST};
 use crate::db;
 use am_config::ConfigEdit;
 use anyhow::{bail, Result};
@@ -451,13 +451,10 @@ async fn project_inner(
                         p.id = Some(db::ulid());
                         dirty = true;
                     }
-                    if p.host == crate::config::LOCAL_HOST {
-                        if let Ok(c) = canonical_path(&p.path) {
-                            if c != p.path {
-                                p.path = c;
-                                dirty = true;
-                            }
-                        }
+                    let projected = projected_path(&p.host, &p.path);
+                    if projected != p.path {
+                        p.path = projected;
+                        dirty = true;
                     }
                     for b in p.bots.iter_mut() {
                         if b.id.is_none() {
@@ -1312,6 +1309,59 @@ mod tests {
 
         pool.close().await;
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// A 從 alpha 搬到 moved 已落盤、投影還沒完成時，有人在檔案裡新增同主機、路徑 alpha 的 B：回滾不能把 A 放回 alpha，
+    /// 否則 `projects_host_path_live` 讓之後每次投影（含開機）都失敗。
+    #[tokio::test]
+    async fn a_rollback_that_would_put_two_projects_on_one_path_is_refused_and_the_file_stays_projectable() {
+        let dir = crate::testing::scratch_dir("projection-path-collision");
+        let (alpha, moved) = (dir.join("alpha"), dir.join("moved"));
+        std::fs::create_dir_all(&alpha).unwrap();
+        std::fs::create_dir_all(&moved).unwrap();
+        let alpha_s = alpha.to_string_lossy().into_owned();
+        let moved_s = moved.to_string_lossy().into_owned();
+        let path = dir.join("config.toml");
+        let pool = crate::app_ports_p1::open(&dir.join("db.sqlite3")).await.unwrap();
+        project_text(&path, &pool, &config_text(&["alfa"])).await.unwrap();
+        let store = crate::runners::app_ports_p2::load_config(path.clone()).await.unwrap();
+        update_and_project(&store, &pool, |cfg| {
+            cfg.projects[0].host = crate::config::LOCAL_HOST.into();
+            cfg.projects[0].path = alpha_s.clone();
+            Ok(())
+        })
+        .await
+        .unwrap();
+        sqlx::query("CREATE TRIGGER projection_fails BEFORE UPDATE ON projects BEGIN SELECT RAISE(ABORT, 'injected'); END").execute(&pool).await.unwrap();
+
+        let blocker = db::begin_write(&pool).await.unwrap();
+        let project = update_and_project(&store, &pool, |cfg| {
+            cfg.projects[0].path = moved_s.clone();
+            Ok(())
+        });
+        let external_edit = async {
+            let saved = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+                while store.get().await.projects[0].path != moved_s {
+                    tokio::task::yield_now().await;
+                }
+            })
+            .await;
+            let text = std::fs::read_to_string(&path).unwrap();
+            std::fs::write(&path, format!("{text}\n[[projects]]\nid = 'p2'\npath = '{alpha_s}/../alpha'\nlabel = 'B'\n")).unwrap();
+            blocker.rollback().await.unwrap();
+            saved.unwrap();
+        };
+        let (result, ()) = tokio::join!(project, external_edit);
+        let error = format!("{:#}", result.unwrap_err());
+        assert!(error.contains("injected") && error.contains("config rollback would duplicate a project path"), "{error}");
+
+        sqlx::query("DROP TRIGGER projection_fails").execute(&pool).await.unwrap();
+        let reloaded = crate::runners::app_ports_p2::load_config(path.clone()).await.unwrap();
+        project_config(&reloaded, &pool).await.unwrap();
+        let mut paths: Vec<(String, String)> = db::live_projects(&pool).await.unwrap().into_iter().map(|p| (p.id, p.path)).collect();
+        paths.sort();
+        assert_eq!(paths, [("p1".to_string(), moved_s), ("p2".to_string(), alpha_s)]);
+        pool.close().await;
     }
 
     #[tokio::test]

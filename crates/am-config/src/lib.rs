@@ -2392,6 +2392,11 @@ pub fn canonical_path(p: &str) -> Result<String> {
     Ok(c.to_string_lossy().to_string())
 }
 
+/// 專案投影進 SQLite 的 `path`（唯一索引 `projects_host_path_live` 比的就是它）：本機取真實路徑、解不開就照原文；遠端照原文。
+pub fn projected_path(host: &str, path: &str) -> String {
+    if host == LOCAL_HOST { canonical_path(path).unwrap_or_else(|_| path.to_string()) } else { path.to_string() }
+}
+
 /// `ConfigStore` 寫入流程裡「不屬於設定本身」的那幾步：落盤前的投影驗證、與寫入／外部改動的稽核。
 /// ConfigStore 只做 parse／atomic write，順序與錯誤處理在它這裡，**內容**由注入的實作決定
 /// （`projection::validate`、`config_audit::log_*` 在 `app_ports_p2.rs` 組起來），所以 config 不依賴它們。
@@ -2602,10 +2607,14 @@ impl ConfigStore {
     pub async fn undo_edits_at(&self, at: &'static std::panic::Location<'static>, edits: Vec<ConfigEdit>) -> Result<()> {
         self.update_guarded_inner(at, move |cfg| {
             let mut latest = toml::Table::try_from(&*cfg)?;
-            for (before, applied) in edits.into_iter().rev() {
-                config_undo::undo_table(&mut latest, &toml::Table::try_from(&*before)?, &toml::Table::try_from(&*applied)?, "")?;
+            for (before, applied) in edits.iter().rev() {
+                config_undo::undo_table(&mut latest, &toml::Table::try_from(&**before)?, &toml::Table::try_from(&**applied)?, "")?;
             }
-            *cfg = latest.try_into()?;
+            let merged: ConfigFile = latest.try_into()?;
+            if let Some((before, _)) = edits.first() {
+                config_undo::ensure_no_new_duplicates(&merged, cfg, before)?;
+            }
+            *cfg = merged;
             Ok(())
         }, |_| Ok(()), false).await
     }
