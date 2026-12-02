@@ -1022,6 +1022,39 @@ async fn confirm_delivery_by_tool_use<H: HookHost>(app: &H, run: &db::Run, at: O
     Ok(())
 }
 
+pub const AGY_SUBAGENT_REASON: &str = "agy built-in subagent event (rootConversationId is another conversation)";
+
+/// #2257：agy 1.5.22 的內建子 agent 也跑同一份 hook，`rootConversationId` 是主對話的 id。
+/// 反過來不成立：AG Man 複製的對話（`agy_session::clone_conversation`）與直接接回的子對話，自己是主對話、root 卻是別段。
+/// 所以 root 不等時再看這段對話是不是這個 run 綁著／要接回的、或這顆 bot 的複本；run 還沒綁任何對話時一律當主對話，免得回合收不到。
+/// 查不到 DB 回錯，由收件匣重試，不當成子 agent 丟掉。
+async fn agy_subagent_event(pool: &sqlx::SqlitePool, bot_id: &str, run: Option<&db::Run>, kind: &HookKind, p: &Value) -> Result<bool> {
+    let about_conversation = match kind {
+        HookKind::Identity { .. } | HookKind::TurnComplete { .. } | HookKind::TurnFailed { .. } => true,
+        HookKind::Ignore(why) => why == lifecycle::agy_busy::NOT_IDLE_REASON,
+        _ => false,
+    };
+    if !about_conversation {
+        return Ok(false);
+    }
+    let id = |camel: &str, snake: &str| [camel, snake].iter().find_map(|k| p.get(*k).and_then(Value::as_str).map(str::trim).filter(|v| !v.is_empty()));
+    let (Some(conv), Some(root)) = (id("conversationId", "conversation_id"), id("rootConversationId", "root_conversation_id")) else { return Ok(false) };
+    if conv == root {
+        return Ok(false);
+    }
+    let Some(run) = run else { return Ok(false) };
+    let bound: Vec<&str> = [&run.native_session_id, &run.resume_session_id].into_iter().filter_map(|s| s.as_deref()).map(str::trim).filter(|s| !s.is_empty()).collect();
+    if bound.is_empty() || bound.contains(&conv) {
+        return Ok(false);
+    }
+    let copy: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM agy_conversation_copies WHERE id = ? AND bot_id = ?)")
+        .bind(conv)
+        .bind(bot_id)
+        .fetch_one(pool)
+        .await?;
+    Ok(!copy)
+}
+
 /// #1969：agy 1.4.7 起 PreInvocation hook 帶 `lastUserInput`。
 /// 當 run 處於本機、hook 通過世代圍籬（admitted 是 Some）、非 truncated，且為 PreInvocation 時，
 /// 若帶有非空 `lastUserInput`，在嚴格 CRLF/LF 正規化與 trim 全等、時間解析且 delivered_at <= fired <= now + 5s、
@@ -1368,7 +1401,10 @@ async fn process_locked_for_with_outcome<H: HookHost>(
     let provider = body.provider.to_ascii_lowercase();
     let conv = db::conversation_id(app.db(), &bot.id).await?;
     let run = db::active_run(app.db(), &bot.id).await?;
-    let kind = classify(&provider, &body.payload);
+    let mut kind = classify(&provider, &body.payload);
+    if provider == "agy" && Box::pin(agy_subagent_event(app.db(), &bot.id, run.as_ref(), &kind, &body.payload)).await? {
+        kind = HookKind::Ignore(AGY_SUBAGENT_REASON.into());
+    }
     if body.truncated || matches!(&kind, HookKind::Ignore(why) if why.starts_with("unparseable payload")) {
         tracing::warn!(
             bot = %bot.name, provider = %body.provider, truncated = body.truncated,

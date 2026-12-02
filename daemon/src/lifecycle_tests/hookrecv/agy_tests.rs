@@ -385,3 +385,171 @@ fn session_start_and_the_first_pre_invocation_both_give_the_identity_and_state_i
     assert!(matches!(classify("agy", &json!({"conversationId": "c-9"})), HookKind::Ignore(_)));
     assert!(matches!(classify("agy", &json!({"hookEventName": "PostInvocation"})), HookKind::Ignore(_)));
 }
+
+const SUBAGENT: &str = include_str!("../../../../crates/am-lifecycle/src/lifecycle/fixtures/agy_1.5.22_subagent_hooks.json");
+const CLONED: &str = include_str!("../../../../crates/am-lifecycle/src/lifecycle/fixtures/agy_1.5.22_cloned_conversation_hooks.json");
+const RESUMED_CHILD: &str = include_str!("../../../../crates/am-lifecycle/src/lifecycle/fixtures/agy_1.5.22_resumed_child_hooks.json");
+/// 真 agy 1.5.22，模型端是本機 mock（子 agent 的請求回 400）。
+const SUBAGENT_ERROR: &str = include_str!("../../../../crates/am-lifecycle/src/lifecycle/fixtures/agy_1.5.22_subagent_error_hooks.json");
+
+fn conv_of(p: &Value) -> &str {
+    p["conversationId"].as_str().unwrap()
+}
+
+/// 主對話＝最後一則（`fullyIdle:true` 的 Stop）；子 agent＝另一段。
+fn split(fixture: &str) -> (Vec<Value>, Vec<Value>) {
+    let all: Vec<Value> = serde_json::from_str(fixture).unwrap();
+    let main = conv_of(all.last().unwrap()).to_string();
+    all.into_iter().partition(|p| conv_of(p) == main)
+}
+
+fn event<'a>(payloads: &'a [Value], name: &str) -> &'a Value {
+    payloads.iter().rfind(|p| p["hookEventName"] == name).unwrap()
+}
+
+fn with_reply(p: &Value, reply: &str) -> Value {
+    let mut v = p.clone();
+    v["lastAssistantMessage"] = json!(reply);
+    v["lastUserMessage"] = json!("say OK");
+    v
+}
+
+async fn native(app: &Arc<App>, run: &str) -> Option<String> {
+    db::run(&app.db, run).await.unwrap().unwrap().native_session_id
+}
+
+async fn status(app: &Arc<App>, turn: &str) -> String {
+    sqlx::query_scalar("SELECT status FROM turns WHERE id=?").bind(turn).fetch_one(&app.db).await.unwrap()
+}
+
+/// 子 agent 的每一則事件都不動主回合與 session；主對話隨後的 Stop 照常收掉。
+async fn subagent_events_leave_the_turn_to_the_main_conversation(app: &Arc<App>, ids: &(String, String, String), main: &[Value], child: &[Value]) {
+    let (bot_id, run_id, turn_id) = ids;
+    process(app, &body(bot_id, event(main, "PreInvocation").clone())).await.unwrap();
+    let conv = conv_of(&main[0]);
+    assert_eq!(native(app, run_id).await.as_deref(), Some(conv));
+    assert!(child.len() >= 2);
+    for p in child {
+        process(app, &body(bot_id, with_reply(p, "CHILD"))).await.unwrap();
+        assert_eq!(native(app, run_id).await.as_deref(), Some(conv), "{p}");
+        assert_eq!(status(app, turn_id).await, "in_flight", "{p}");
+    }
+    let mut busy = event(child, "Stop").clone();
+    busy["fullyIdle"] = json!(false);
+    busy["terminationReason"] = json!("NO_TOOL_CALL");
+    busy["error"] = json!("");
+    process(app, &body(bot_id, busy)).await.unwrap();
+    assert!(!lifecycle::agy_busy::holds(run_id, turn_id), "子 agent 自己的背景工作不是主對話的 fullyIdle 證據");
+    assert!(replies(app, turn_id).await.is_empty());
+    process(app, &body(bot_id, with_reply(event(main, "Stop"), "MAIN"))).await.unwrap();
+    assert_eq!(status(app, turn_id).await, "completed");
+    assert_eq!(replies(app, turn_id).await, [("assistant".to_string(), "MAIN".to_string())]);
+}
+
+#[tokio::test]
+async fn a_builtin_subagent_neither_takes_the_session_nor_ends_the_turn() {
+    for fixture in [SUBAGENT, SUBAGENT_ERROR] {
+        let env = tt::env().await;
+        let app = env.app.clone();
+        let ids = agy_turn(&app, &env.project_id).await;
+        let (main, child) = split(fixture);
+        subagent_events_leave_the_turn_to_the_main_conversation(&app, &ids, &main, &child).await;
+    }
+    let (_, child) = split(SUBAGENT_ERROR);
+    assert!(matches!(classify("agy", event(&child, "Stop")), HookKind::TurnFailed { .. }), "fixture 的子 agent Stop 要是錯誤的那種");
+}
+
+#[tokio::test]
+async fn a_subagent_error_in_snake_case_does_not_fail_the_turn() {
+    let env = tt::env().await;
+    let app = env.app.clone();
+    let (bot_id, run_id, turn_id) = agy_turn(&app, &env.project_id).await;
+    sqlx::query("UPDATE runs SET native_session_id='main' WHERE id=?").bind(&run_id).execute(&app.db).await.unwrap();
+    let synthetic = json!({"hookEventName": "Stop", "conversation_id": "child", "root_conversation_id": "main", "terminationReason": "ERROR", "error": "API key not valid", "fullyIdle": true});
+    process(&app, &body(&bot_id, synthetic)).await.unwrap();
+    assert_eq!((status(&app, &turn_id).await.as_str(), native(&app, &run_id).await.as_deref()), ("in_flight", Some("main")));
+}
+
+/// 基準快照複本的主對話 root 是來源對話：複本登記在同一顆 bot 底下才算主對話。
+#[tokio::test]
+async fn a_cloned_main_conversation_still_completes_turns_and_its_subagents_do_not() {
+    let (main, child) = split(CLONED);
+    let copy = conv_of(&main[0]).to_string();
+    assert_ne!(main[0]["rootConversationId"], json!(copy));
+    let env = tt::env().await;
+    let app = env.app.clone();
+    let ids = agy_turn(&app, &env.project_id).await;
+    subagent_events_leave_the_turn_to_the_main_conversation(&app, &ids, &main, &child).await;
+
+    for (owner_is_this_bot, want) in [(true, "completed"), (false, "in_flight")] {
+        let env = tt::env().await;
+        let app = env.app.clone();
+        let (bot_id, run_id, turn_id) = agy_turn(&app, &env.project_id).await;
+        let (other, _, _) = agy_turn(&app, &env.project_id).await;
+        sqlx::query("UPDATE runs SET native_session_id='earlier' WHERE id=?").bind(&run_id).execute(&app.db).await.unwrap();
+        let owner = if owner_is_this_bot { &bot_id } else { &other };
+        lifecycle::agy_session::record_copy(&app.db, &copy, owner, "local", None, "run", None).await.unwrap();
+        process(&app, &body(&bot_id, with_reply(event(&main, "Stop"), "MAIN"))).await.unwrap();
+        assert_eq!(status(&app, &turn_id).await, want, "owner_is_this_bot={owner_is_this_bot}");
+    }
+}
+
+/// 直接接回子對話（`--conversation=<子對話>` 或 TUI 的 `/resume`）：root 不等，但它就是這個 run 的主對話。
+#[tokio::test]
+async fn a_directly_resumed_child_conversation_is_the_main_conversation() {
+    let payloads: Vec<Value> = serde_json::from_str(RESUMED_CHILD).unwrap();
+    let conv = conv_of(&payloads[0]).to_string();
+    assert_ne!(payloads[0]["rootConversationId"], json!(conv));
+    for switched_in_tui in [false, true] {
+        let env = tt::env().await;
+        let app = env.app.clone();
+        let (bot_id, run_id, turn_id) = agy_turn(&app, &env.project_id).await;
+        if switched_in_tui {
+            sqlx::query("UPDATE runs SET native_session_id='earlier' WHERE id=?").bind(&run_id).execute(&app.db).await.unwrap();
+            process(&app, &body(&bot_id, json!({"hookEventName": "state", "conversation_id": conv, "agent_state": "idle"}))).await.unwrap();
+        } else {
+            sqlx::query("UPDATE runs SET resume_session_id=? WHERE id=?").bind(&conv).bind(&run_id).execute(&app.db).await.unwrap();
+        }
+        process(&app, &body(&bot_id, event(&payloads, "PreInvocation").clone())).await.unwrap();
+        assert_eq!(native(&app, &run_id).await.as_deref(), Some(conv.as_str()));
+        process(&app, &body(&bot_id, with_reply(event(&payloads, "Stop"), "MAIN"))).await.unwrap();
+        assert_eq!(status(&app, &turn_id).await, "completed", "switched_in_tui={switched_in_tui}");
+    }
+}
+
+/// 舊版沒有 `rootConversationId`、或它是空字串／等於自己：照舊，換了對話（`/clear`）也跟著換。
+#[tokio::test]
+async fn without_a_different_root_the_old_behaviour_stays() {
+    let (main, _) = split(SUBAGENT);
+    for root in [None, Some(json!("")), Some(json!(conv_of(&main[0])))] {
+        let env = tt::env().await;
+        let app = env.app.clone();
+        let (bot_id, run_id, turn_id) = agy_turn(&app, &env.project_id).await;
+        sqlx::query("UPDATE runs SET native_session_id='earlier' WHERE id=?").bind(&run_id).execute(&app.db).await.unwrap();
+        for name in ["PreInvocation", "Stop"] {
+            let mut p = with_reply(event(&main, name), "MAIN");
+            match &root {
+                Some(r) => p["rootConversationId"] = r.clone(),
+                None => {
+                    p.as_object_mut().unwrap().remove("rootConversationId");
+                }
+            }
+            process(&app, &body(&bot_id, p)).await.unwrap();
+        }
+        assert_eq!(native(&app, &run_id).await.as_deref(), Some(conv_of(&main[0])), "{root:?}");
+        assert_eq!(status(&app, &turn_id).await, "completed", "{root:?}");
+    }
+}
+
+#[tokio::test]
+async fn an_unreadable_copy_table_is_an_error_for_the_inbox_to_retry() {
+    let env = tt::env().await;
+    let app = env.app.clone();
+    let (bot_id, run_id, turn_id) = agy_turn(&app, &env.project_id).await;
+    sqlx::query("UPDATE runs SET native_session_id='earlier' WHERE id=?").bind(&run_id).execute(&app.db).await.unwrap();
+    sqlx::query("ALTER TABLE agy_conversation_copies RENAME TO gone").execute(&app.db).await.unwrap();
+    let (main, _) = split(CLONED);
+    process(&app, &body(&bot_id, with_reply(event(&main, "Stop"), "MAIN"))).await.unwrap_err();
+    assert_eq!(status(&app, &turn_id).await, "in_flight");
+    sqlx::query("ALTER TABLE gone RENAME TO agy_conversation_copies").execute(&app.db).await.unwrap();
+}

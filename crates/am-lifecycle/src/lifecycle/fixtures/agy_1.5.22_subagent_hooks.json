@@ -1,0 +1,142 @@
+[
+  {
+    "artifactDirectoryPath": "/h/.gemini/antigravity-cli/brain/92f04d7c-74e1-41de-b035-cb525830a405",
+    "conversationId": "92f04d7c-74e1-41de-b035-cb525830a405",
+    "cwd": "/w",
+    "hookEventName": "SessionStart",
+    "lastUserInput": "Use the invoke_subagent tool to start exactly one subagent whose only task is to reply with the single word PONG (it must use no tools). Wait for its result, then reply with that word.",
+    "modelName": "gemini-4-neon-low",
+    "rootConversationId": "92f04d7c-74e1-41de-b035-cb525830a405",
+    "transcriptPath": "/h/.gemini/antigravity-cli/brain/92f04d7c-74e1-41de-b035-cb525830a405/.system_generated/logs/transcript_full.jsonl",
+    "workspacePaths": [
+      "/w"
+    ]
+  },
+  {
+    "artifactDirectoryPath": "/h/.gemini/antigravity-cli/brain/91c50f9e-6f1c-4ab6-abbc-a3cd13bc8034",
+    "conversationId": "91c50f9e-6f1c-4ab6-abbc-a3cd13bc8034",
+    "cwd": "/w",
+    "hookEventName": "SessionStart",
+    "lastUserInput": "",
+    "modelName": "gemini-4-neon-low",
+    "rootConversationId": "92f04d7c-74e1-41de-b035-cb525830a405",
+    "transcriptPath": "/h/.gemini/antigravity-cli/brain/91c50f9e-6f1c-4ab6-abbc-a3cd13bc8034/.system_generated/logs/transcript_full.jsonl",
+    "workspacePaths": [
+      "/w"
+    ]
+  },
+  {
+    "artifactDirectoryPath": "/h/.gemini/antigravity-cli/brain/92f04d7c-74e1-41de-b035-cb525830a405",
+    "conversationId": "92f04d7c-74e1-41de-b035-cb525830a405",
+    "cwd": "/w",
+    "hookEventName": "PreInvocation",
+    "initialNumSteps": 1,
+    "invocationNum": 0,
+    "lastUserInput": "Use the invoke_subagent tool to start exactly one subagent whose only task is to reply with the single word PONG (it must use no tools). Wait for its result, then reply with that word.",
+    "modelName": "gemini-4-neon-low",
+    "rootConversationId": "92f04d7c-74e1-41de-b035-cb525830a405",
+    "transcriptPath": "/h/.gemini/antigravity-cli/brain/92f04d7c-74e1-41de-b035-cb525830a405/.system_generated/logs/transcript_full.jsonl",
+    "workspacePaths": [
+      "/w"
+    ]
+  },
+  {
+    "artifactDirectoryPath": "/h/.gemini/antigravity-cli/brain/92f04d7c-74e1-41de-b035-cb525830a405",
+    "conversationId": "92f04d7c-74e1-41de-b035-cb525830a405",
+    "cwd": "/w",
+    "hookEventName": "PreInvocation",
+    "initialNumSteps": 3,
+    "invocationNum": 1,
+    "lastUserInput": "Use the invoke_subagent tool to start exactly one subagent whose only task is to reply with the single word PONG (it must use no tools). Wait for its result, then reply with that word.",
+    "modelName": "gemini-4-neon-low",
+    "rootConversationId": "92f04d7c-74e1-41de-b035-cb525830a405",
+    "transcriptPath": "/h/.gemini/antigravity-cli/brain/92f04d7c-74e1-41de-b035-cb525830a405/.system_generated/logs/transcript_full.jsonl",
+    "workspacePaths": [
+      "/w"
+    ]
+  },
+  {
+    "artifactDirectoryPath": "/h/.gemini/antigravity-cli/brain/91c50f9e-6f1c-4ab6-abbc-a3cd13bc8034",
+    "conversationId": "91c50f9e-6f1c-4ab6-abbc-a3cd13bc8034",
+    "cwd": "/w",
+    "hookEventName": "PreInvocation",
+    "initialNumSteps": 0,
+    "invocationNum": 0,
+    "lastUserInput": "",
+    "modelName": "gemini-4-neon-low",
+    "rootConversationId": "92f04d7c-74e1-41de-b035-cb525830a405",
+    "transcriptPath": "/h/.gemini/antigravity-cli/brain/91c50f9e-6f1c-4ab6-abbc-a3cd13bc8034/.system_generated/logs/transcript_full.jsonl",
+    "workspacePaths": [
+      "/w"
+    ]
+  },
+  {
+    "artifactDirectoryPath": "/h/.gemini/antigravity-cli/brain/92f04d7c-74e1-41de-b035-cb525830a405",
+    "conversationId": "92f04d7c-74e1-41de-b035-cb525830a405",
+    "cwd": "/w",
+    "hookEventName": "PreInvocation",
+    "initialNumSteps": 4,
+    "invocationNum": 0,
+    "lastUserInput": "Use the invoke_subagent tool to start exactly one subagent whose only task is to reply with the single word PONG (it must use no tools). Wait for its result, then reply with that word.",
+    "modelName": "gemini-4-neon-low",
+    "rootConversationId": "92f04d7c-74e1-41de-b035-cb525830a405",
+    "transcriptPath": "/h/.gemini/antigravity-cli/brain/92f04d7c-74e1-41de-b035-cb525830a405/.system_generated/logs/transcript_full.jsonl",
+    "workspacePaths": [
+      "/w"
+    ]
+  },
+  {
+    "artifactDirectoryPath": "/h/.gemini/antigravity-cli/brain/92f04d7c-74e1-41de-b035-cb525830a405",
+    "continuationActive": false,
+    "conversationId": "92f04d7c-74e1-41de-b035-cb525830a405",
+    "cwd": "/w",
+    "error": "",
+    "executionNum": 0,
+    "fullyIdle": false,
+    "hookEventName": "Stop",
+    "lastUserInput": "Use the invoke_subagent tool to start exactly one subagent whose only task is to reply with the single word PONG (it must use no tools). Wait for its result, then reply with that word.",
+    "modelName": "gemini-4-neon-low",
+    "rootConversationId": "92f04d7c-74e1-41de-b035-cb525830a405",
+    "terminationReason": "NO_TOOL_CALL",
+    "transcriptPath": "/h/.gemini/antigravity-cli/brain/92f04d7c-74e1-41de-b035-cb525830a405/.system_generated/logs/transcript_full.jsonl",
+    "workspacePaths": [
+      "/w"
+    ]
+  },
+  {
+    "artifactDirectoryPath": "/h/.gemini/antigravity-cli/brain/91c50f9e-6f1c-4ab6-abbc-a3cd13bc8034",
+    "continuationActive": false,
+    "conversationId": "91c50f9e-6f1c-4ab6-abbc-a3cd13bc8034",
+    "cwd": "/w",
+    "error": "",
+    "executionNum": 0,
+    "fullyIdle": true,
+    "hookEventName": "Stop",
+    "lastUserInput": "",
+    "modelName": "gemini-4-neon-low",
+    "rootConversationId": "92f04d7c-74e1-41de-b035-cb525830a405",
+    "terminationReason": "NO_TOOL_CALL",
+    "transcriptPath": "/h/.gemini/antigravity-cli/brain/91c50f9e-6f1c-4ab6-abbc-a3cd13bc8034/.system_generated/logs/transcript_full.jsonl",
+    "workspacePaths": [
+      "/w"
+    ]
+  },
+  {
+    "artifactDirectoryPath": "/h/.gemini/antigravity-cli/brain/92f04d7c-74e1-41de-b035-cb525830a405",
+    "continuationActive": false,
+    "conversationId": "92f04d7c-74e1-41de-b035-cb525830a405",
+    "cwd": "/w",
+    "error": "",
+    "executionNum": 0,
+    "fullyIdle": true,
+    "hookEventName": "Stop",
+    "lastUserInput": "Use the invoke_subagent tool to start exactly one subagent whose only task is to reply with the single word PONG (it must use no tools). Wait for its result, then reply with that word.",
+    "modelName": "gemini-4-neon-low",
+    "rootConversationId": "92f04d7c-74e1-41de-b035-cb525830a405",
+    "terminationReason": "NO_TOOL_CALL",
+    "transcriptPath": "/h/.gemini/antigravity-cli/brain/92f04d7c-74e1-41de-b035-cb525830a405/.system_generated/logs/transcript_full.jsonl",
+    "workspacePaths": [
+      "/w"
+    ]
+  }
+]
