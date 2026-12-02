@@ -204,9 +204,23 @@ fn macos_local_without_python3_the_dispatcher_still_adds_the_event_name() {
 #[test]
 fn the_dispatcher_text_has_no_single_quote_inside_its_python_and_marks_itself_ours() {
     assert!(!ENRICH_PY.contains('\''));
+    assert!(!SESSION_START_REPLY_PY.contains('\''));
     let s = dispatch_sh(ROOT, None);
     assert!(s.starts_with("#!/bin/sh\n") && s.contains("python3 -c '"), "{s}");
     assert!(cfg::DISPATCH_SH == "agy-hook.sh", "statusLine 認我們的指令靠檔名");
+}
+
+#[test]
+fn macos_local_session_start_returns_gemini_coauthor_system_message() {
+    let sb = Sandbox::new();
+    sb.fake_hook();
+    let (stdout, ok) = sb.run_in_pane("SessionStart", r#"{"conversationId":"c-1","modelName":"gemini-3.8-flash-high"}"#, SYS_PATH);
+    assert!(ok, "{stdout}");
+    let reply: Value = serde_json::from_str(stdout.trim()).expect("合法 JSON");
+    let msg = reply["injectSteps"][0]["systemMessage"]["systemMessage"].as_str().expect("systemMessage");
+    assert!(msg.contains("Co-Authored-By: Gemini (gemini-3.8-flash-high) <noreply@google.com>"), "{msg}");
+    let (outside, ok) = sb.run("SessionStart", r#"{"modelName":"gemini-3.8-flash-high"}"#, &[], SYS_PATH);
+    assert!(ok && outside == "{}\n", "非 AG Man pane 不注入：{outside}");
 }
 
 async fn remote_conn(env: &tt::Env, home: &Path) -> (std::sync::Arc<HostConn>, String) {

@@ -2960,6 +2960,7 @@ pt-hub = ["~/project/pt/CLAUDE.md", "~/project/pt/AGENTS.md"]      # 多份照�
   codex 不帶 `-c project_doc_max_bytes=0`，CLI 自己讀 repo 的 CLAUDE.md／AGENTS.md，讀得到的那幾份 agent md 照常注入——避免遠端專案在 mac_builder 睡著的那一刻開出一顆兩邊都沒有規則的 bot。
   pane env 另帶 `AM_KEEP_CLI_DOCS=1`（shim 的保留清單），子 agent 的 shim 看到它也不補 codex 的 `project_doc_max_bytes=0`（claude 子 agent 本來就繼承母 bot 的 env，沒有那個變數就會自己讀）。
   同時推一則 `ops_alert`（`source=daemon`、`reason=agent_md_unreadable`，帶 bot 與讀不到的檔）進 AGM inbox：去重鍵含 bot、問題內容與小時，同一個問題一小時內只推一則。
+- **Codex 與 Gemini（agy）commit `Co-Authored-By` 注入**：Claude Code 內建會在 `git commit` 附 `Co-Authored-By`，Codex 與 agy 預設不會。為維持一致且不讓 Claude 共用 prompt cache 失效（不動 `child_agent_rules`）：Codex 頂層 bot 由 `persona_text`（`setup::codex_commit_attribution`）、子 agent 由 `herdr_shim`（`am_codex_instructions_profile`）在 `developer_instructions` 附上 `Co-Authored-By: Codex (<model>) <noreply@openai.com>`（未指定模型時 `OpenAI Codex`）；agy 頂層與子 agent（本機 `hook_cmd`＋`agy_hook`、遠端 `agy_remote`）由 `SessionStart` hook 回傳 `injectSteps` 的 `systemMessage`，依 payload 的 `modelName` 附上 `Co-Authored-By: Gemini (<modelName>) <noreply@google.com>`（缺值或 `auto` 時 `Gemini`）。非 AG Man pane 不注入。
   每一份都讀到才照舊關掉。對話裡那則 system 訊息會寫明「這次不關 CLI 自己的指示檔」。修好檔案後重啟 bot 才會帶上。
 
 ### 6.5j 主力晶片的 prompt cache 倒數（使用者 2026-10-04）

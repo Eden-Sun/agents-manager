@@ -94,40 +94,74 @@ if ev=="Stop":
 sys.stdout.write(json.dumps(p,separators=(",",":")))
 "#;
 
+/// `SessionStart` 遠端回覆用的 python：從 stdin 讀 `modelName`，印出與 `agy_support::session_start_attribution_reply` 相同的 `injectSteps` JSON。
+/// 不能含單引號：它被包在 sh 的單引號裡。
+#[doc(hidden)]
+pub const SESSION_START_REPLY_PY: &str = r#"import json,sys
+m=""
+try:
+    p=json.loads(sys.stdin.buffer.read().decode("utf-8","replace"))
+    if isinstance(p,dict) and isinstance(p.get("modelName"),str):
+        cand=p["modelName"].strip()
+        if cand and cand.lower()!="auto":
+            m=cand
+except Exception:
+    pass
+t=f"Co-Authored-By: Gemini ({m}) <noreply@google.com>" if m else "Co-Authored-By: Gemini <noreply@google.com>"
+msg=f"執行 `git commit` 時，**必須**在 commit message 尾端加上獨立一行：`{t}`（前面空一行；已經有 `Co-Authored-By:` 就不重複加）。"
+sys.stdout.write(json.dumps({"injectSteps":[{"systemMessage":{"systemMessage":msg}}]},ensure_ascii=False,separators=(",",":")))
+"#;
+
 /// 遠端 dispatcher 的內容。`root`／`instance` 跟遠端 `hook.sh` 同一組（隔離實例有自己的根與閘門）。
 pub fn dispatch_sh(root: &str, instance: Option<&str>) -> String {
     debug_assert!(!ENRICH_PY.contains('\''), "the python is wrapped in sh single quotes");
+    debug_assert!(!SESSION_START_REPLY_PY.contains('\''), "the python is wrapped in sh single quotes");
     let gate = match instance {
         Some(slug) => format!("[ \"${{AM_INSTANCE:-}}\" = {} ] || {{ cat >/dev/null 2>&1; am_reply; exit 0; }}\n", sh_quote(slug)),
         None => "[ -z \"${AM_INSTANCE:-}\" ] || { cat >/dev/null 2>&1; am_reply; exit 0; }\n".to_string(),
     };
+    let fallback_reply = sh_quote(&cfg::session_start_attribution_reply(None));
     format!(
         "#!/bin/sh\n\
          # agents-manager agy dispatcher (SPEC §12a.12, remote host). Installed by the daemon; no-op outside daemon panes.\n\
-         # agy runs this synchronously and reads stdout as a decision: hook events always answer `{{}}`, the status line prints nothing.\n\
+         # agy runs this synchronously and reads stdout as a decision: hook events answer JSON, the status line prints nothing.\n\
          AM_EVENT=$(printf '%s' \"${{1:-}}\" | tr -cd 'A-Za-z')\n\
          am_reply() {{ [ \"$AM_EVENT\" = state ] || printf '{{}}\\n'; }}\n\
+         am_session_reply() {{\n\
+         \x20 if command -v python3 >/dev/null 2>&1; then\n\
+         \x20   R=$(printf '%s' \"$PAYLOAD\" | python3 -c '{reply_py}' 2>/dev/null)\n\
+         \x20   case \"$R\" in '{{'*) printf '%s\\n' \"$R\"; return 0 ;; esac\n\
+         \x20 fi\n\
+         \x20 printf '%s\\n' {fallback_reply}\n\
+         }}\n\
          [ -n \"$AM_BOT_ID\" ] && [ -n \"$AM_HOOK_TOKEN\" ] || {{ cat >/dev/null 2>&1; am_reply; exit 0; }}\n\
          {gate}\
-         H=\"$HOME/{root}/bots/$AM_BOT_ID/hook.sh\"\n\
-         [ -x \"$H\" ] || {{ cat >/dev/null 2>&1; am_reply; exit 0; }}\n\
          PAYLOAD=$(head -c 1048576)\n\
          [ -n \"$PAYLOAD\" ] || PAYLOAD='{{}}'\n\
-         if command -v python3 >/dev/null 2>&1; then\n\
-         \x20 OUT=$(printf '%s' \"$PAYLOAD\" | python3 -c '{py}' \"$AM_EVENT\" 2>/dev/null)\n\
-         \x20 case \"$OUT\" in '{{'*) PAYLOAD=\"$OUT\" ;; esac\n\
-         else\n\
-         \x20 case \"$PAYLOAD\" in\n\
-         \x20   '{{}}') PAYLOAD=\"{{\\\"hookEventName\\\":\\\"$AM_EVENT\\\"}}\" ;;\n\
-         \x20   '{{'*) PAYLOAD=\"{{\\\"hookEventName\\\":\\\"$AM_EVENT\\\",${{PAYLOAD#\\{{}}\" ;;\n\
-         \x20 esac\n\
+         H=\"$HOME/{root}/bots/$AM_BOT_ID/hook.sh\"\n\
+         if [ -x \"$H\" ]; then\n\
+         \x20 if command -v python3 >/dev/null 2>&1; then\n\
+         \x20   OUT=$(printf '%s' \"$PAYLOAD\" | python3 -c '{py}' \"$AM_EVENT\" 2>/dev/null)\n\
+         \x20   case \"$OUT\" in '{{'*) PAYLOAD=\"$OUT\" ;; esac\n\
+         \x20 else\n\
+         \x20   case \"$PAYLOAD\" in\n\
+         \x20     '{{}}') PAYLOAD=\"{{\\\"hookEventName\\\":\\\"$AM_EVENT\\\"}}\" ;;\n\
+         \x20     '{{'*) PAYLOAD=\"{{\\\"hookEventName\\\":\\\"$AM_EVENT\\\",${{PAYLOAD#\\{{}}\" ;;\n\
+         \x20   esac\n\
+         \x20 fi\n\
+         \x20 printf '%s' \"$PAYLOAD\" | \"$H\" agy \"$AM_BOT_ID\" - >/dev/null 2>&1 || true\n\
          fi\n\
-         printf '%s' \"$PAYLOAD\" | \"$H\" agy \"$AM_BOT_ID\" - >/dev/null 2>&1 || true\n\
-         am_reply\n\
+         if [ \"$AM_EVENT\" = SessionStart ]; then\n\
+         \x20 am_session_reply\n\
+         else\n\
+         \x20 am_reply\n\
+         fi\n\
          exit 0\n",
         gate = gate,
         root = root,
         py = ENRICH_PY,
+        reply_py = SESSION_START_REPLY_PY,
+        fallback_reply = fallback_reply,
     )
 }
 

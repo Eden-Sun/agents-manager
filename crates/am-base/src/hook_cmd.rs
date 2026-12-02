@@ -119,6 +119,11 @@ fn inner(args: HookArgs) {
             return;
         }
     }
+    if args.provider == "agy" && args.event == "SessionStart" {
+        let parsed = parse_payload(&text);
+        let model = parsed.get("modelName").and_then(|v| v.as_str());
+        let _ = writeln!(std::io::stdout(), "{}", crate::agy_support::session_start_attribution_reply(model));
+    }
     if child {
         return;
     }

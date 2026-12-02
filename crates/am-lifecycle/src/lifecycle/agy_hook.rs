@@ -40,6 +40,11 @@ pub(super) fn dispatch_sh(exe: &str, data_dir: &str, instance: Option<&str>) -> 
          case $AM_OUT in '{{'*) printf '%s\\n' \"$AM_OUT\"; exit 0 ;; esac\n\
          am_reply; exit 0\n\
          fi\n\
+         if [ \"$AM_EVENT\" = SessionStart ]; then\n\
+         AM_OUT=$({exe} hook agy --bot \"$AM_BOT_ID\" --port \"${{AM_PORT:-7788}}\" --data-dir {data_dir} --event SessionStart 2>/dev/null) || AM_OUT=\n\
+         case $AM_OUT in '{{'*) printf '%s\\n' \"$AM_OUT\"; exit 0 ;; esac\n\
+         am_reply; exit 0\n\
+         fi\n\
          {exe} hook agy --bot \"$AM_BOT_ID\" --port \"${{AM_PORT:-7788}}\" --data-dir {data_dir} --event \"$AM_EVENT\" >/dev/null || true\n\
          am_reply\n\
          exit 0\n",

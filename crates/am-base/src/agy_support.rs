@@ -645,10 +645,35 @@ pub fn parse_mtimes(out: &str) -> std::collections::HashMap<String, std::time::S
         .collect()
 }
 
+/// `SessionStart` 回傳給 agy 的 `injectSteps` JSON：要求在 `git commit` 尾端加上對應的 `Co-Authored-By` trailer。
+pub fn session_start_attribution_reply(model_name: Option<&str>) -> String {
+    let model = model_name.map(str::trim).filter(|m| !m.is_empty() && !m.eq_ignore_ascii_case("auto"));
+    let trailer = match model {
+        Some(m) => format!("Co-Authored-By: Gemini ({m}) <noreply@google.com>"),
+        None => "Co-Authored-By: Gemini <noreply@google.com>".to_string(),
+    };
+    let msg = format!(
+        "執行 `git commit` 時，**必須**在 commit message 尾端加上獨立一行：`{trailer}`（前面空一行；已經有 `Co-Authored-By:` 就不重複加）。"
+    );
+    json!({"injectSteps": [{"systemMessage": {"systemMessage": msg}}]}).to_string()
+}
+
 #[cfg(test)]
 mod lsof_and_mtime_tests {
     use super::*;
     use std::time::{Duration, UNIX_EPOCH};
+
+    #[test]
+    fn session_start_attribution_reply_includes_model_or_falls_back_to_gemini() {
+        let with_model: Value = serde_json::from_str(&session_start_attribution_reply(Some("gemini-3.8-flash-high"))).unwrap();
+        let msg = with_model["injectSteps"][0]["systemMessage"]["systemMessage"].as_str().unwrap();
+        assert!(msg.contains("Co-Authored-By: Gemini (gemini-3.8-flash-high) <noreply@google.com>"), "{msg}");
+        for empty in [None, Some(""), Some("  "), Some("auto"), Some("AUTO")] {
+            let fallback: Value = serde_json::from_str(&session_start_attribution_reply(empty)).unwrap();
+            let fmsg = fallback["injectSteps"][0]["systemMessage"]["systemMessage"].as_str().unwrap();
+            assert!(fmsg.contains("Co-Authored-By: Gemini <noreply@google.com>"), "{empty:?}: {fmsg}");
+        }
+    }
 
     /// 遠端 lsof 的輸出：對話 id 去重、`-wal`／`-shm` 認得、非對話檔與 `p`／`f` 行略過。
     #[test]

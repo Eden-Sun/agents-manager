@@ -1294,7 +1294,14 @@ esac"#, calls.display()));
             ["agent", "start", "p-1-kid", "--kind", "codex", "--pane", "w1:p9", "--", "fork", "--last", "go", "-p", "am-child-b1", "-c", "project_doc_max_bytes=0"]
         );
         let profile = std::fs::read_to_string(codex_home.join("am-child-b1.config.toml")).unwrap();
-        assert_eq!(profile, format!("developer_instructions = '''{body}'''\n"));
+        let parsed: toml::Table = toml::from_str(&profile).expect("profile 必須是合法 TOML");
+        let got = parsed["developer_instructions"].as_str().unwrap();
+        assert!(got.starts_with(body), "{got}");
+        assert!(got.contains("Co-Authored-By: OpenAI Codex <noreply@openai.com>"), "{got}");
+        let (out, err) = s.run(&env, &["agent", "start", "kid", "--kind", "codex", "--pane", "w1:p9", "--", "--model", "gpt-6.2-astra"]);
+        every_arg_fits_herdr(&out, &err);
+        let profile_m = std::fs::read_to_string(codex_home.join("am-child-b1.config.toml")).unwrap();
+        assert!(profile_m.contains("Co-Authored-By: Codex (gpt-6.2-astra) <noreply@openai.com>"), "{profile_m}");
         let (out, err) = s.run(&env, &["agent", "start", "kid", "--kind", "codex", "--pane", "w1:p9", "--", "--profile", "mine"]);
         assert_eq!(out.iter().filter(|a| *a == "-p" || *a == "--profile").count(), 1, "{out:?}");
         assert!(err.contains("沒帶指示檔"), "{err}");
@@ -2220,7 +2227,9 @@ esac"#, calls.display()));
             let text = std::fs::read_to_string(home.join("am-child-b1.config.toml")).unwrap();
             let parsed: toml::Table = toml::from_str(&text).unwrap_or_else(|e| panic!("case {i}: profile 不是合法 TOML：{e}\n{text:?}"));
             let got = parsed["developer_instructions"].as_str().unwrap();
-            assert_eq!(got.trim_start_matches('\n'), expected(raw).trim_start_matches('\n'), "case {i}");
+            let (prefix, suffix) = got.rsplit_once("\n\n").expect("尾端應附 codex Co-Authored-By 規則");
+            assert!(suffix.contains("Co-Authored-By: OpenAI Codex <noreply@openai.com>"), "case {i}: {suffix}");
+            assert_eq!(prefix.trim_start_matches('\n'), expected(raw).trim_start_matches('\n'), "case {i}");
         }
     }
 
@@ -2330,7 +2339,10 @@ esac"#, calls.display()));
                 while !stop.load(std::sync::atomic::Ordering::SeqCst) {
                     let Ok(text) = std::fs::read_to_string(&path) else { continue };
                     let t: toml::Table = toml::from_str(&text).unwrap_or_else(|e| panic!("讀到半份 profile：{e}"));
-                    assert_eq!(t["developer_instructions"].as_str().unwrap(), want);
+                    let got = t["developer_instructions"].as_str().unwrap();
+                    let (prefix, suffix) = got.rsplit_once("\n\n").expect("尾端應附 codex Co-Authored-By 規則");
+                    assert_eq!(prefix, want);
+                    assert!(suffix.contains("Co-Authored-By: OpenAI Codex <noreply@openai.com>"));
                     seen += 1;
                 }
                 seen

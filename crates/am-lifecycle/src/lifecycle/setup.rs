@@ -1572,6 +1572,19 @@ pub fn child_instructions(agent_md: &str) -> String {
     format!("{}\n\n{}", super::agent_md::compose(child_agent_rules(), agent_md), child_agent_name_note())
 }
 
+/// Codex 沒有內建 `Co-Authored-By`（Claude Code 會自己加），只在 codex bot 的注入指示附上。
+/// 不放進共用的 [`child_agent_rules`]，避免讓所有 claude bot 的 prompt cache 失效（#1941）。
+pub fn codex_commit_attribution(model: Option<&str>) -> String {
+    let model = model.map(str::trim).filter(|m| !m.is_empty());
+    let trailer = match model {
+        Some(m) => format!("Co-Authored-By: Codex ({m}) <noreply@openai.com>"),
+        None => "Co-Authored-By: OpenAI Codex <noreply@openai.com>".to_string(),
+    };
+    format!(
+        "執行 `git commit` 時，**必須**在 commit message 尾端加上獨立一行：`{trailer}`（前面空一行；已經有 `Co-Authored-By:` 就不重複加）。"
+    )
+}
+
 /// `bot.persona` appended to the system prompt per kind. Order: `child_agent_rules`, then the
 /// `[agents]` agent md (§6.5i), then the bot's own persona, then [`agent_name_note`] last.
 /// Grok receives a short `--rules` path pointer to a staged full-text file.
@@ -1579,10 +1592,14 @@ pub fn child_instructions(agent_md: &str) -> String {
 pub fn persona_text(bot: &db::Bot, agent_name: &str, agent_md: Option<&str>) -> String {
     let base = super::agent_md::compose(child_agent_rules(), agent_md.unwrap_or(""));
     let user = bot.persona.as_deref().map(str::trim).filter(|s| !s.is_empty());
-    let text = match user {
+    let mut text = match user {
         Some(u) => format!("{base}\n\n{u}"),
         None => base,
     };
+    if bot.kind == "codex" {
+        text.push_str("\n\n");
+        text.push_str(&codex_commit_attribution(bot.model.as_deref()));
+    }
     format!("{text}\n\n{}", agent_name_note(agent_name))
 }
 
@@ -1957,7 +1974,8 @@ mod model_args_tests {
         assert_eq!(persona_args(&b, "proj-abc123", None, None), vec!["--rules".to_string(), want.clone()]);
         b.kind = "codex".into();
         b.persona = Some("line1\nsay \"hi\" \\ done".into());
-        let want = format!("{rule}\n\nline1\nsay \"hi\" \\ done\n\n{note}");
+        let attr = super::codex_commit_attribution(None);
+        let want = format!("{rule}\n\nline1\nsay \"hi\" \\ done\n\n{attr}\n\n{note}");
         assert_eq!(
             persona_args(&b, "proj-abc123", None, None),
             vec!["-c".to_string(), format!("developer_instructions={}", toml_basic_string(&want))],
@@ -1965,7 +1983,11 @@ mod model_args_tests {
         );
         let args = persona_args(&b, "proj-abc123", Some("AGENT-MD"), None);
         assert_eq!(&args[2..], ["-c", "project_doc_max_bytes=0"], "§6.5i：設了 [agents] 就不讀 AGENTS.md");
-        assert_eq!(args[1], format!("developer_instructions={}", toml_basic_string(&format!("{rule}\n\nAGENT-MD\n\nline1\nsay \"hi\" \\ done\n\n{note}"))));
+        assert_eq!(args[1], format!("developer_instructions={}", toml_basic_string(&format!("{rule}\n\nAGENT-MD\n\nline1\nsay \"hi\" \\ done\n\n{attr}\n\n{note}"))));
+        b.model = Some("gpt-6.2-astra".into());
+        let with_model = super::persona_text(&b, "proj-abc123", None);
+        assert!(with_model.contains("Co-Authored-By: Codex (gpt-6.2-astra) <noreply@openai.com>"), "{with_model}");
+        b.model = None;
         b.kind = "claude".into();
         b.persona = None;
         assert_eq!(persona_args(&b, "proj-abc123", None, None), vec!["--append-system-prompt".to_string(), format!("{rule}\n\n{note}")]);

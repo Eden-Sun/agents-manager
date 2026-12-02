@@ -106,10 +106,29 @@ am_toml_string_of_file() {
     _am_c1_pattern=$(printf '\302[\200-\237]')
     _body=$(LC_ALL=C tr -d '\000-\010\013-\037\177' < "$1" 2>/dev/null) || return 1
     _body=$(printf '%s' "$_body" | LC_ALL=C sed "s/${_am_c1_pattern}//g") || return 1
+    if [ -n "${2:-}" ]; then
+        _extra=$(printf '%s' "$2" | LC_ALL=C tr -d '\000-\010\013-\037\177' | LC_ALL=C sed "s/${_am_c1_pattern}//g") || return 1
+        _body="${_body}
+
+${_extra}"
+    fi
     case "$_body" in
         *"$_q3"*) return 1 ;;
     esac
     printf '%s%s%s' "$_q3" "$_body" "$_q3"
+}
+
+am_codex_coauthor_rule() {
+    _cm=$(printf '%s' "${1:-}" | LC_ALL=C tr -d '\000-\037\177')
+    case "$_cm" in
+        *"'''"*) _cm="" ;;
+    esac
+    if [ -n "$_cm" ]; then
+        _ct="Co-Authored-By: Codex ($_cm) <noreply@openai.com>"
+    else
+        _ct="Co-Authored-By: OpenAI Codex <noreply@openai.com>"
+    fi
+    printf '執行 `git commit` 時，**必須**在 commit message 尾端加上獨立一行：`%s`（前面空一行；已經有 `Co-Authored-By:` 就不重複加）。' "$_ct"
 }
 
 # codex 沒有「從檔案讀 developer_instructions」的參數；`-c developer_instructions=<內容>` 是多行，herdr ≥0.9.0
@@ -118,7 +137,8 @@ am_toml_string_of_file() {
 # 每顆 bot 一個檔（同帳號的 bot 共用 CODEX_HOME），0600（內容是 AG Man 的規則）、暫存檔＋mv 換上，兩個 child 同時開也不會讀到半份。
 # 回傳碼：0＝成功（印 profile 名）、2＝寫不進去、3＝內容表示不了（三個連續單引號）。
 am_codex_instructions_profile() {
-    _toml=$(am_toml_string_of_file "$1") || return 3
+    _rule=$(am_codex_coauthor_rule "${2:-}")
+    _toml=$(am_toml_string_of_file "$1" "$_rule") || return 3
     _home=${CODEX_HOME:-$HOME/.codex}
     _name="am-child-$(printf '%s' "${AM_BOT_ID:-${AM_AGENT_NAME:-local}}" | tr -c 'A-Za-z0-9_-' '_')"
     _dst="$_home/$_name.config.toml"
@@ -557,6 +577,7 @@ am_agent_start() {
     _kind=""
     _pane=""
     _has_model=0
+    _child_model=""
     _model_state=outer
     _has_effort=0
     _has_instr=0
@@ -576,7 +597,10 @@ am_agent_start() {
         _i=$((_i + 1))
         _orig=$_a
         am_model_arg "$_a"
-        [ -z "$_model_type" ] || _has_model=1
+        if [ -n "$_model_type" ]; then
+            _has_model=1
+            _child_model=$_model_token
+        fi
         # `--identity <名>`（issue #1775）：只在 `--` 之前認，認了就剝掉，不轉給 herdr。
         if [ "$_stop" = 0 ]; then
             case "$_a" in
@@ -731,6 +755,7 @@ am_agent_start() {
             [ "$_stop" = 1 ] || set -- "$@" --
             _stop=1
             set -- "$@" --model "$AM_MODEL"
+            _child_model=$AM_MODEL
             if [ -n "${AM_EFFORT:-}" ] && [ "$_has_effort" = 0 ] && [ "${AM_KIND:-}" = "claude" ]; then
                 if am_arg_ok "$AM_EFFORT"; then
                     set -- "$@" --effort "$AM_EFFORT"
@@ -769,7 +794,7 @@ am_agent_start() {
                 if [ "$_has_profile" = 1 ]; then
                     printf 'agents-manager: 你自己帶了 codex 的 -p/--profile，子 agent 這次沒帶指示檔 %s\n' "$_instr" >&2
                 else
-                    _prof=$(am_codex_instructions_profile "$_instr")
+                    _prof=$(am_codex_instructions_profile "$_instr" "$_child_model")
                     case $? in
                         0) set -- "$@" -p "$_prof" ;;
                         3) printf 'agents-manager: %s 含有三個連續單引號，TOML 表示不了，子 agent 這次沒帶指示檔\n' "$_instr" >&2 ;;
