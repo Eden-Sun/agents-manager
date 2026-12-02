@@ -35,10 +35,27 @@ function junesc(p,    m, U, j, v, out) {
   }
   return out
 }
-function jstring(s, i,    n, P, k, e, raw, buf, mid, nb, nq, Q, out) {
+function junescape(raw,    n, w, t, h, m, nq, Q, k, buf, mid, nb, out) {
+  n = length(raw); mid = ""; nb = 0
+  for (w = 1; w <= n; w += h) {
+    t = substr(raw, w, 4096); h = length(t)
+    if (w + h <= n && match(t, /\\+(u[0-9A-Fa-f]?[0-9A-Fa-f]?[0-9A-Fa-f]?)?$/)) {
+      m = index(substr(t, RSTART), "u"); m = m ? m - 1 : RLENGTH
+      if (m % 2) { h = RSTART + m - 2; t = substr(t, 1, h) }
+    }
+    nq = split(t, Q, /\\\\/); buf = ""
+    for (k = 1; k <= nq; k++) buf = buf (k > 1 ? "\\" : "") junesc(Q[k])
+    mid = mid buf
+    if (length(mid) > 262144) { nb++; JB[nb] = mid; mid = "" }
+  }
+  out = ""
+  for (k = 1; k <= nb; k++) out = out JB[k]
+  return out mid
+}
+function jstring(s, i,    n, P, k, e, raw, buf, mid, nb) {
   JOK = 0
   raw = substr(s, i)
-  n = split(raw, P, /"/)
+  n = split(raw, P, "\"")
   e = 0
   for (k = 1; k < n; k++) if (!match(P[k], /\\+$/) || RLENGTH % 2 == 0) { e = k; break }
   if (e == 0) return ""
@@ -50,16 +67,7 @@ function jstring(s, i,    n, P, k, e, raw, buf, mid, nb, nq, Q, out) {
   }
   raw = ""
   for (k = 1; k <= nb; k++) raw = raw JB[k]
-  raw = raw mid buf
-  nq = split(raw, Q, /\\\\/)
-  buf = ""; mid = ""; nb = 0
-  for (k = 1; k <= nq; k++) {
-    buf = buf (k > 1 ? "\\" : "") junesc(Q[k])
-    if (length(buf) > 4096) { mid = mid buf; buf = ""; if (length(mid) > 262144) { nb++; JB[nb] = mid; mid = "" } }
-  }
-  out = ""
-  for (k = 1; k <= nb; k++) out = out JB[k]
-  return out mid buf
+  return junescape(raw mid buf)
 }
 function payload_command(s,    r) {
   if (!match(s, /"([cC][oO][mM][mM][aA][nN][dD]([lL][iI][nN][eE])?|[cC][mM][dD])"[ \t\r\n]*:[ \t\r\n]*"/)) return ""
@@ -145,9 +153,16 @@ function nextline(s, pos, n, d,    nd, L, w, k, t) {
   if (n - L + 2 >= pos - 1 && t == "\n" d) return n - L + 2
   return 0
 }
-function nokill(t) {
-  gsub(/["\\]/, "", t); gsub(SQ, "", t)
-  return index(t, "kill") == 0
+function nokill(s,    n, w, t, tail) {
+  n = length(s); tail = ""
+  for (w = 1; w <= n; w += 4096) {
+    t = substr(s, w, 4096)
+    gsub(/["\\]/, "", t); gsub(SQ, "", t)
+    t = tail t
+    if (index(t, "kill")) return 0
+    tail = (length(t) > 3) ? substr(t, length(t) - 2) : t
+  }
+  return 1
 }
 function docs(D, s, n, pos,    p, st, e, t, found, body, k, m) {
   for (p = 1; p <= PN; p++) {

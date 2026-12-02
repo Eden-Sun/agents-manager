@@ -390,32 +390,58 @@
         }
     }
 
-    /// 四倍輸入的線性成本約四倍，平方成本約十六倍。
-    /// 交錯取五次中位數以降低 runner 抖動，十二倍門檻容許不同 awk 的成本差異。
+    /// 判斷要線性：8 倍大的指令，線性約 8 倍、O(n²) 約 30 倍以上，門檻取中間的 16 倍。
+    /// 量子行程的 CPU 時間取最小值，不受 runner 上其他測試搶 CPU 的等待影響。
+    /// 由外層 bash 的 `times` 計時：dash 的 `times` 只有 10ms 刻度。
     #[test]
     fn the_remote_sh_guard_is_fast_on_big_commands() {
-        let script = remote_kill_guard_sh();
+        let script = format!(
+            "exec bash -c 'sh -c \"$0\" kill-guard.sh claude; rc=$?; times >&2; exit $rc' '{}'",
+            remote_kill_guard_sh().replace('\'', "'\\''")
+        );
         let heredoc = |k: usize| format!("cat > f <<'EOF'\n{}\nEOF\nkill 4242", "line of text with $(x) and `y`\n".repeat(1000 * k));
         let quoted = |k: usize| format!("git commit -m '{}' && kill 4242", "x \"y\" $(z)\n".repeat(5000 * k));
         let plain = |k: usize| format!("cat > f <<'EOF'\n{}\nEOF\necho done", "line of text with $(x) and `y`\n".repeat(1000 * k));
-        let elapsed = |cmd: &str| {
-            let start = std::time::Instant::now();
-            assert_eq!(sh_reason(&script, None, cmd), None, "{}", &cmd[..40]);
-            start.elapsed()
+        let cpu_ms = |cmd: &str| -> f64 {
+            let payload = json!({"tool_input": {"command": cmd}}).to_string();
+            let (code, out, err) = sh_verdict(&script, None, "claude", &payload);
+            assert_eq!((code, out.as_str()), (Some(0), ""), "{}: {err}", &cmd[..40]);
+            let children = err.lines().last().unwrap_or_default();
+            let parts: Vec<f64> = children
+                .split_whitespace()
+                .map(|t| {
+                    let (m, s) = t.trim_end_matches('s').split_once('m').unwrap_or_else(|| panic!("times 輸出：{err}"));
+                    (m.parse::<f64>().unwrap() * 60.0 + s.parse::<f64>().unwrap()) * 1000.0
+                })
+                .collect();
+            assert_eq!(parts.len(), 2, "times 輸出：{err}");
+            parts.iter().sum()
         };
         for (name, make) in [("heredoc", &heredoc as &dyn Fn(usize) -> String), ("quoted", &quoted), ("plain", &plain)] {
-            let (small, big) = (make(1), make(4));
-            let mut small_samples = [std::time::Duration::ZERO; 5];
-            let mut big_samples = small_samples;
-            for (small_sample, big_sample) in small_samples.iter_mut().zip(&mut big_samples) {
-                *small_sample = elapsed(&small);
-                *big_sample = elapsed(&big);
+            let (small_cmd, big_cmd) = (make(1), make(8));
+            let samples: Vec<(f64, f64)> = (0..5).map(|_| (cpu_ms(&small_cmd), cpu_ms(&big_cmd))).collect();
+            let small = samples.iter().map(|s| s.0).fold(f64::INFINITY, f64::min);
+            let big = samples.iter().map(|s| s.1).fold(f64::INFINITY, f64::min);
+            eprintln!("{name}：1× {small:.1}ms、8× {big:.1}ms");
+            assert!(big > 0.0, "{name}：沒量到 CPU 時間");
+            assert!(big <= small * 16.0 + 10.0, "{name}：1× {small:.1}ms、8× {big:.1}ms，不是線性；取樣 {samples:?}");
+        }
+    }
+
+    /// 腳本以 4096 位元組的窗解碼與找 `kill`：跳脫序列與 `kill` 跨過窗界時，判定與原因仍要和 Rust 一致。
+    #[test]
+    fn the_remote_sh_guard_matches_rust_across_window_boundaries() {
+        let script = remote_kill_guard_sh();
+        for pad in 4070..4100 {
+            let pad = "a".repeat(pad);
+            for cmd in [
+                format!("kill '{pad}\\\\\\\"\u{1}\\u0041\t\u{1}\n\\'"),
+                format!("echo {pad}; k\"i\"l\\l 0"),
+            ] {
+                let expected = rust_reason(&cmd);
+                assert!(expected.is_some());
+                assert_eq!(sh_reason(&script, None, &cmd), expected, "pad {}", pad.len());
             }
-            small_samples.sort_unstable();
-            big_samples.sort_unstable();
-            let (small, big) = (small_samples[2], big_samples[2]);
-            let limit = small * 12 + std::time::Duration::from_millis(10);
-            assert!(big <= limit, "{name}：1× {small:?}、4× {big:?}，超過上限 {limit:?}；取樣 {small_samples:?} / {big_samples:?}");
         }
     }
 
