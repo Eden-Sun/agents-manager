@@ -1,4 +1,4 @@
-# 預編譯的 agents-managerd（UI 已嵌入）：推 v* tag 時建三個平台並發 GitHub Release；
+# 預編譯的 agents-managerd（UI 已嵌入）：推 v* tag 時建四個平台並發 GitHub Release（說明取自 docs/releases/<tag>.md）；
 # 手動觸發只建 artifact、不發 release（用來先試建置）。
 name: Release
 
@@ -22,6 +22,7 @@ jobs:
           - { os: ubuntu-22.04, target: x86_64-unknown-linux-gnu, asset: linux-x86_64 }
           - { os: ubuntu-22.04-arm, target: aarch64-unknown-linux-gnu, asset: linux-arm64 }
           - { os: macos-15, target: aarch64-apple-darwin, asset: macos-arm64 }
+          - { os: windows-latest, target: x86_64-pc-windows-msvc, asset: windows-x64 }
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -35,10 +36,17 @@ jobs:
         with:
           targets: ${{ matrix.target }}
       - name: Build daemon
+        if: runner.os != 'Windows'
         run: |
           export RUSTFLAGS="${RUSTFLAGS:+$RUSTFLAGS }--remap-path-prefix=$PWD=/src --remap-path-prefix=$HOME=/home"
           cargo build --release --locked -p agents-managerd --target ${{ matrix.target }}
+      - name: Build daemon (Windows)
+        if: runner.os == 'Windows'
+        env:
+          RUSTC_WRAPPER: ""
+        run: cargo build --release --locked -p agents-managerd --target ${{ matrix.target }}
       - name: Package
+        if: runner.os != 'Windows'
         shell: bash
         run: |
           name="agents-managerd-${GITHUB_REF_NAME//\//-}-${{ matrix.asset }}"
@@ -47,16 +55,32 @@ jobs:
           tar -C dist -czf "dist/$name.tar.gz" "$name"
           (cd dist && shasum -a 256 "$name.tar.gz" > "$name.tar.gz.sha256")
           echo "PKG=$name" >> "$GITHUB_ENV"
+      - name: Package (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $exe = "target/${{ matrix.target }}/release/agents-managerd.exe"
+          & $exe --version
+          $name = "agents-managerd-$($env:GITHUB_REF_NAME -replace '/', '-')-${{ matrix.asset }}"
+          New-Item -ItemType Directory -Force -Path "dist/$name" | Out-Null
+          Copy-Item -LiteralPath $exe, "docs/README-windows.md", "LICENSE" -Destination "dist/$name"
+          Compress-Archive -LiteralPath "dist/$name" -DestinationPath "dist/$name.zip"
+          $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath "dist/$name.zip").Hash.ToLower()
+          Set-Content -NoNewline -LiteralPath "dist/$name.zip.sha256" -Value "$hash  $name.zip`n"
+          Add-Content -LiteralPath $env:GITHUB_ENV -Value "PKG=$name"
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ env.PKG }}
-          path: dist/${{ env.PKG }}.tar.gz*
+          path: dist/${{ env.PKG }}.*
+          if-no-files-found: error
 
   release:
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     needs: build
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           path: dist
@@ -64,4 +88,4 @@ jobs:
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --generate-notes
+        run: gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --verify-tag --latest --title "$GITHUB_REF_NAME" --notes-file "docs/releases/$GITHUB_REF_NAME.md"

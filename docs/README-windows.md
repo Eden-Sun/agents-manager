@@ -1,6 +1,6 @@
 # Agents Manager on Windows 11 x64
 
-This is a **native preview**: `agents-managerd.exe serve` starts on Windows, stores its data in `%APPDATA%\agents-manager` and serves the web UI. Releases are built and packaged on a GitHub Actions Windows runner without running the Windows tests. Those run only in manual workflow runs. Physical Windows machines have yet to be verified.
+v0.3.0 is the **first stable release that includes Windows**: `agents-managerd.exe` runs natively, stores its data in `%APPDATA%\agents-manager` and serves the web UI. The executable is unsigned. Releases are built and packaged on a GitHub Actions Windows runner without running the Windows tests, which run only in manual workflow runs. Verification on physical Windows machines is limited.
 
 ## Install
 
@@ -20,7 +20,7 @@ This is a **native preview**: `agents-managerd.exe serve` starts on Windows, sto
    | Antigravity (`agy`) | `winget install --id Google.AntigravityCLI -e` |
    | Grok | `winget install --id xAI.GrokBuild -e` |
 
-3. Download `agents-manager-<version>-windows-x64.zip` from a Windows pre-release in [Releases](https://github.com/Eden-Sun/agents-manager/releases) and extract it. A manual [Windows Preview run](https://github.com/Eden-Sun/agents-manager/actions/workflows/windows-preview.yml) has the same zip as an artifact.
+3. Download `agents-managerd-<version>-windows-x64.zip` from [Releases](https://github.com/Eden-Sun/agents-manager/releases/latest) and extract it. The `.sha256` file next to it has the checksum.
 4. Double-click `agents-managerd.exe` in the extracted directory. The executable is unsigned, so SmartScreen may block the first start: choose **More info → Run anyway**（其他資訊 → 仍要執行）.
 
 A console window opens and, once the daemon is ready, your default browser opens <http://127.0.0.1:7788>. **Closing the console window stops Agents Manager.** Double-clicking again while it runs only opens the page. If it cannot start, the window shows the error until you press Enter.

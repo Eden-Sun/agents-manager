@@ -70,7 +70,7 @@ CLI bot 可执行命令与编辑文件；API bot 专责问答与第二意见，�
 
 ## 支持平台与需求
 
-- **macOS（arm64）**、**Linux（x86_64、arm64）**和 **Windows 上的 WSL2**。另提供 Windows 11 x64 原生预览版。
+- **macOS（arm64）**、**Linux（x86_64、arm64）**和 **Windows 11 x64**（v0.3.0 起可原生运行，部分功能不支持；需要完整功能请用 WSL2）。
 - **[herdr](https://herdr.dev)**——Homebrew 会自动安装；若使用预编译可执行文件或从源码构建，请先从 [herdr.dev](https://herdr.dev) 安装 `herdr`。
 - **至少一个上表支持的 agent CLI 或 API key**。
 - 从源码构建另需 Rust 工具链（`cargo`）与 [Bun](https://bun.sh)。
@@ -97,7 +97,7 @@ brew services start agents-manager    # 停止：brew services stop agents-manag
 **方式二：预编译可执行文件**（已内嵌网页界面；release 归档仅含 `agents-managerd`、不含 `herdr`，请先从 [herdr.dev](https://herdr.dev) 安装 `herdr` 并确认在 `PATH` 中）。从 [Releases](https://github.com/Eden-Sun/agents-manager/releases/latest) 下载最新版：
 
 ```bash
-VERSION=v0.2.0          # 请改为 Releases 页最新版本号
+VERSION=v0.3.0          # 请改为 Releases 页最新版本号
 ASSET=linux-x86_64      # 或 linux-arm64 / macos-arm64
 curl -fLO "https://github.com/Eden-Sun/agents-manager/releases/download/$VERSION/agents-managerd-$VERSION-$ASSET.tar.gz"
 tar -xzf "agents-managerd-$VERSION-$ASSET.tar.gz"
@@ -121,10 +121,10 @@ cargo build --release -p agents-managerd
 
 ## Windows
 
-**Windows 11 x64 原生预览版，daemon 可直接在 Windows 上启动并提供网页 UI。** 发行包由 GitHub Actions 构建，发行时不运行 Windows 测试，也尚未在 Windows 真机上验证。
+**v0.3.0 是第一个包含 Windows 11 x64 原生版的正式版，daemon 可直接在 Windows 上启动并提供网页 UI。** 可执行文件未签名，发行构建不运行 Windows 测试，真机验证有限。
 
 1. 用 `winget install --id Herdr.Herdr -e` 安装 [Windows 版 herdr](https://herdr.dev/docs/windows-beta/) 0.9.5 或更高版本，并至少安装一种 agent CLI。
-2. 从 [Releases](https://github.com/Eden-Sun/agents-manager/releases) 的 Windows 预览发行版下载 `agents-manager-<version>-windows-x64.zip`，并解压。
+2. 从 [Releases](https://github.com/Eden-Sun/agents-manager/releases/latest) 下载 `agents-managerd-<version>-windows-x64.zip`，并解压。
 3. 双击 `agents-managerd.exe`（SmartScreen 拦截时点击“更多信息 → 仍要运行”），浏览器会打开 **http://127.0.0.1:7788**；关闭控制台窗口就会停止 daemon。启动时会列出缺少的 herdr／CLI 和安装命令，缺少时仍会启动。数据保存在 `%APPDATA%\agents-manager`。
 
 Windows 尚不支持：预览、SSH 远程主机、一键更新、共享文件夹、受管的子 agent。需要完整功能请在 WSL2 内按 Linux 快速开始安装。全部限制和反馈方式见 [Windows 说明](docs/README-windows.md)。

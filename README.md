@@ -70,7 +70,7 @@ English and Chinese UI included (switches in Settings → Display). Full behavio
 
 ## Platforms and requirements
 
-- **macOS (arm64)**, **Linux (x86_64, arm64)** and **Windows via WSL2**. A native Windows 11 x64 preview is also available.
+- **macOS (arm64)**, **Linux (x86_64, arm64)** and **Windows 11 x64** (native since v0.3.0 with some limits, or WSL2 for every feature).
 - **[herdr](https://herdr.dev)** — installed automatically by Homebrew; for prebuilt binaries or source builds, install `herdr` from [herdr.dev](https://herdr.dev) first.
 - **At least one agent CLI or API key** from the table above.
 - Building from source also requires a Rust toolchain (`cargo`) and [Bun](https://bun.sh).
@@ -97,7 +97,7 @@ The service starts at login. It only sees Homebrew's `bin` and `~/.local/bin`; i
 **Option 2: Prebuilt binary** (web UI embedded; the release archive contains only `agents-managerd`, not `herdr` — install [herdr](https://herdr.dev) first and make sure it is in `PATH`). Download the latest archive from [Releases](https://github.com/Eden-Sun/agents-manager/releases/latest):
 
 ```bash
-VERSION=v0.2.0          # replace with the latest tag on Releases
+VERSION=v0.3.0          # replace with the latest tag on Releases
 ASSET=linux-x86_64      # or linux-arm64 / macos-arm64
 curl -fLO "https://github.com/Eden-Sun/agents-manager/releases/download/$VERSION/agents-managerd-$VERSION-$ASSET.tar.gz"
 tar -xzf "agents-managerd-$VERSION-$ASSET.tar.gz"
@@ -121,10 +121,10 @@ Then open **http://127.0.0.1:7788** (auto-signed-in locally; on a phone or other
 
 ## Windows
 
-**Native Windows 11 x64 preview.** The daemon starts natively and serves the web UI. Releases are built by GitHub Actions without running the Windows tests, and physical Windows machines have yet to be verified.
+**v0.3.0 is the first stable release with a native Windows 11 x64 build.** The daemon starts natively and serves the web UI. The executable is unsigned, the release build does not run the Windows tests, and verification on physical Windows machines is limited.
 
 1. Install [herdr for Windows](https://herdr.dev/docs/windows-beta/) 0.9.5 or newer with `winget install --id Herdr.Herdr -e`, plus at least one agent CLI.
-2. Download `agents-manager-<version>-windows-x64.zip` from a Windows pre-release in [Releases](https://github.com/Eden-Sun/agents-manager/releases) and extract it.
+2. Download `agents-managerd-<version>-windows-x64.zip` from [Releases](https://github.com/Eden-Sun/agents-manager/releases/latest) and extract it.
 3. Double-click `agents-managerd.exe` (if SmartScreen blocks it: **More info → Run anyway**). Your browser opens **http://127.0.0.1:7788**; closing the console window stops the daemon. Startup prints which of herdr and the CLIs are missing and how to install them; it does not block on them. Data lives in `%APPDATA%\agents-manager`.
 
 Previews, SSH remote hosts, one-click updates, shared folders and managed child agents are not supported on Windows yet. Use WSL2 with the Linux quick start for the complete feature set. See the [Windows guide](docs/README-windows.md) for all limits and how to report a problem.

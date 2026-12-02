@@ -70,7 +70,7 @@ CLI bot はコマンド実行やファイル編集を行い、API bot は質問�
 
 ## 対応プラットフォームと要件
 
-- **macOS（arm64）**、**Linux（x86_64、arm64）**、**Windows 上の WSL2** に対応します。Windows 11 x64 ネイティブ版もプレビューとして提供します。
+- **macOS（arm64）**、**Linux（x86_64、arm64）**、**Windows 11 x64** に対応します（v0.3.0 からネイティブ動作。一部機能は未対応で、すべての機能が必要な場合は WSL2 を使用）。
 - **[herdr](https://herdr.dev)** — Homebrew では自動インストールされます。事前ビルドバイナリやソースビルドの場合は、先に [herdr.dev](https://herdr.dev) から `herdr` を導入してください。
 - **上表のいずれか 1 つ以上の agent CLI または API キー**。
 - ソースビルド時は Rust ツールチェーン（`cargo`）と [Bun](https://bun.sh) も必要です。
@@ -97,7 +97,7 @@ brew services start agents-manager    # 停止：brew services stop agents-manag
 **方法 2：事前ビルドバイナリ**（Web UI 内蔵。リリースアーカイブには `agents-managerd` のみ含まれ `herdr` は同梱されないため、先に [herdr.dev](https://herdr.dev) から `herdr` を導入し `PATH` に通してください）。[Releases](https://github.com/Eden-Sun/agents-manager/releases/latest) から最新版を取得：
 
 ```bash
-VERSION=v0.2.0          # Releases ページの最新タグに置き換えてください
+VERSION=v0.3.0          # Releases ページの最新タグに置き換えてください
 ASSET=linux-x86_64      # または linux-arm64 / macos-arm64
 curl -fLO "https://github.com/Eden-Sun/agents-manager/releases/download/$VERSION/agents-managerd-$VERSION-$ASSET.tar.gz"
 tar -xzf "agents-managerd-$VERSION-$ASSET.tar.gz"
@@ -121,10 +121,10 @@ cargo build --release -p agents-managerd
 
 ## Windows
 
-**Windows 11 x64 ネイティブのプレビュー版です。daemon は Windows 上で直接起動し、Web UI を提供します。** リリースは GitHub Actions でビルドしますが、その際に Windows のテストは実行せず、Windows の実機検証も行っていません。
+**v0.3.0 は Windows 11 x64 ネイティブ版を含む最初の正式版です。daemon は Windows 上で直接起動し、Web UI を提供します。** 実行ファイルは未署名です。リリースのビルドでは Windows のテストを実行せず、実機での検証は限られています。
 
 1. `winget install --id Herdr.Herdr -e` で [Windows 版 herdr](https://herdr.dev/docs/windows-beta/) 0.9.5 以降をインストールし、agent CLI も 1 つ以上インストールします。
-2. [Releases](https://github.com/Eden-Sun/agents-manager/releases) の Windows プレビューから `agents-manager-<version>-windows-x64.zip` をダウンロードして展開します。
+2. [Releases](https://github.com/Eden-Sun/agents-manager/releases/latest) から `agents-managerd-<version>-windows-x64.zip` をダウンロードして展開します。
 3. `agents-managerd.exe` をダブルクリックします（SmartScreen にブロックされたら「詳細情報 → 実行」）。ブラウザで **http://127.0.0.1:7788** が開きます。コンソールウィンドウを閉じると daemon も停止します。起動時に、見つからない herdr／CLI とインストールコマンドを表示します。不足していても起動は続きます。データは `%APPDATA%\agents-manager` に保存します。
 
 プレビュー、SSH リモートホスト、ワンクリック更新、共有フォルダー、管理対象の子 agent は、Windows ではまだ使えません。すべての機能が必要な場合は、WSL2 内で Linux のクイックスタートに従ってください。制限の一覧と問題の報告方法は [Windows ガイド](docs/README-windows.md) を参照してください。

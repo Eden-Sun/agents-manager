@@ -70,7 +70,7 @@ CLI bot 可執行指令與編輯檔案；API bot 專責問答與第二意見，�
 
 ## 支援平台與需求
 
-- **macOS（arm64）**、**Linux（x86_64、arm64）**與 **Windows 上的 WSL2**。另提供 Windows 11 x64 原生預覽版。
+- **macOS（arm64）**、**Linux（x86_64、arm64）**與 **Windows 11 x64**（v0.3.0 起可原生執行，部分功能不支援；需要完整功能請用 WSL2）。
 - **[herdr](https://herdr.dev)**——Homebrew 會自動安裝；若使用預編譯執行檔或從原始碼建置，請先從 [herdr.dev](https://herdr.dev) 安裝 `herdr`。
 - **至少一個上表支援的 agent CLI 或 API key**。
 - 從原始碼建置另需 Rust 工具鏈（`cargo`）與 [Bun](https://bun.sh)。
@@ -97,7 +97,7 @@ brew services start agents-manager    # 停止：brew services stop agents-manag
 **方式二：預編譯執行檔**（已內嵌網頁介面；release 封存檔僅含 `agents-managerd`、不含 `herdr`，請先從 [herdr.dev](https://herdr.dev) 安裝 `herdr` 並確認在 `PATH` 中）。從 [Releases](https://github.com/Eden-Sun/agents-manager/releases/latest) 下載最新版：
 
 ```bash
-VERSION=v0.2.0          # 請改為 Releases 頁最新版號
+VERSION=v0.3.0          # 請改為 Releases 頁最新版號
 ASSET=linux-x86_64      # 或 linux-arm64 / macos-arm64
 curl -fLO "https://github.com/Eden-Sun/agents-manager/releases/download/$VERSION/agents-managerd-$VERSION-$ASSET.tar.gz"
 tar -xzf "agents-managerd-$VERSION-$ASSET.tar.gz"
@@ -121,10 +121,10 @@ cargo build --release -p agents-managerd
 
 ## Windows
 
-**Windows 11 x64 原生預覽版，daemon 可直接在 Windows 啟動並提供網頁 UI。** 發行套件由 GitHub Actions 建置，發行時不跑 Windows 測試，也尚未驗證 Windows 真機。
+**v0.3.0 是第一個包含 Windows 11 x64 原生版的正式版，daemon 可直接在 Windows 啟動並提供網頁 UI。** 執行檔未簽章，發行建置不跑 Windows 測試，真機驗證有限。
 
 1. 用 `winget install --id Herdr.Herdr -e` 安裝 [Windows 版 herdr](https://herdr.dev/docs/windows-beta/) 0.9.5 以上版本，並至少安裝一種 agent CLI。
-2. 從 [Releases](https://github.com/Eden-Sun/agents-manager/releases) 的 Windows 預覽發行下載 `agents-manager-<version>-windows-x64.zip`，並解壓縮。
+2. 從 [Releases](https://github.com/Eden-Sun/agents-manager/releases/latest) 下載 `agents-managerd-<version>-windows-x64.zip`，並解壓縮。
 3. 雙擊 `agents-managerd.exe`（SmartScreen 擋下時按「其他資訊 → 仍要執行」），瀏覽器會開啟 **http://127.0.0.1:7788**；關閉主控台視窗就會停止 daemon。啟動時會列出缺少的 herdr／CLI 與安裝指令，缺少時仍會啟動。資料放在 `%APPDATA%\agents-manager`。
 
 Windows 尚不支援：預覽、SSH 遠端主機、一鍵更新、分享資料夾、受管的子 agent。需要完整功能請在 WSL2 內照 Linux 快速開始安裝。全部限制與回報方式見 [Windows 說明](docs/README-windows.md)。
