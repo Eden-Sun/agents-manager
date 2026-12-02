@@ -47,6 +47,8 @@ jobs:
           & "target/$env:WINDOWS_TARGET/release/agents-managerd.exe" --version
       - name: Smoke test serve without herdr
         run: python scripts/windows-smoke.py "target/$env:WINDOWS_TARGET/release/agents-managerd.exe" without-herdr
+      - name: Smoke test a double-click
+        run: python scripts/windows-smoke.py "target/$env:WINDOWS_TARGET/release/agents-managerd.exe" double-click
       - name: Install herdr, Claude Code and Codex
         env:
           GH_TOKEN: ${{ github.token }}

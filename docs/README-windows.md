@@ -21,21 +21,23 @@ This is a **native preview**: `agents-managerd.exe serve` starts on Windows, sto
    | Grok | `winget install --id xAI.GrokBuild -e` |
 
 3. Download `agents-manager-<version>-windows-x64.zip` from a Windows pre-release in [Releases](https://github.com/Eden-Sun/agents-manager/releases) and extract it. A manual [Windows Preview run](https://github.com/Eden-Sun/agents-manager/actions/workflows/windows-preview.yml) has the same zip as an artifact.
-4. Open a **new** PowerShell window in the extracted directory, so that it sees the updated PATH, and start the daemon.
+4. Double-click `agents-managerd.exe` in the extracted directory. The executable is unsigned, so SmartScreen may block the first start: choose **More info → Run anyway**（其他資訊 → 仍要執行）.
 
-   ```powershell
-   .\agents-managerd.exe serve
-   ```
+A console window opens and, once the daemon is ready, your default browser opens <http://127.0.0.1:7788>. **Closing the console window stops Agents Manager.** Double-clicking again while it runs only opens the page. If it cannot start, the window shows the error until you press Enter.
 
-5. Open <http://127.0.0.1:7788>. Press Ctrl-C in the PowerShell window to stop the daemon.
+To start it from PowerShell instead, open a **new** window after installing herdr and the CLIs, so that it sees the updated PATH. This does not open a browser; Ctrl-C stops the daemon.
 
-The executable is unsigned, so SmartScreen may ask before the first start. Run the daemon and herdr with the same privileges: an elevated herdr server only accepts elevated clients.
+```powershell
+.\agents-managerd.exe serve
+```
+
+Run the daemon and herdr with the same privileges: an elevated herdr server only accepts elevated clients.
 
 ## Startup check
 
 `serve` prints what it found and starts either way.
 
-- herdr missing, older than 0.9.5 or unreachable: the web UI opens, but the main features do not work. After installing herdr, restart the daemon from a new PowerShell window.
+- herdr missing, older than 0.9.5 or unreachable: the web UI opens, but the main features do not work. After installing herdr, close Agents Manager and start it again.
 - An agent CLI missing: bots of that kind cannot start.
 
 **Settings → Setup** in the web UI shows the same list with commands to copy. Agents Manager does not run installers on Windows.

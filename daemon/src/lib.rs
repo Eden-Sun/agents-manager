@@ -265,5 +265,7 @@ mod timestamp_compat_tests;
 mod same_ms_order_tests;
 mod send_now_capability;
 pub mod serve;
+#[cfg(any(windows, test))]
+pub mod windows_launch;
 pub mod cli;
 pub use cli::{Cli, Cmd};

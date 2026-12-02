@@ -467,6 +467,7 @@ Vite + React + TypeScript + Zustand，只做 daemon 狀態的投影；正式版 
 - Windows 的預設資料目錄是 `%APPDATA%\agents-manager`。herdr 0.9.5 的本機連線使用 named pipe 與既有換行分隔的 JSON 協定。預設 session 可用 `HERDR_SOCKET_PATH` 指定 pipe 名稱。
 - Windows 的資料目錄由 `am_config::windows_fs` 建立：受保護的 DACL 只給目前使用者，裡面的檔案（含 SQLite）繼承它。既有目錄的擁有者與允許項只能是目前使用者、SYSTEM、Administrators，否則拒絕啟動並印出 `icacls` 指令，不自動改。`ui-token`、設定檔等私有檔案寫入時一律只給目前使用者；讀到過寬的會先收緊，收不緊就拒絕。`daemon.lock` 以不共用寫入的開檔方式當互斥鎖。`canonicalize` 的 `\\?\` 前綴在 `am_config::canonicalize` 拿掉。
 - Windows `serve` 在 herdr 缺少、太舊或連不上時**照樣啟動**（`connected=false`，events 迴圈照常重連）；Linux／macOS 維持啟動失敗。啟動時 `am_base::windows_env` 檢查 herdr（PATH、0.9.5 以上、named pipe）與 claude／codex／agy／grok（PATH 上的 `.exe`／`.cmd`／`.bat` 與 `--version`），在終端印清單：缺 herdr＝主要功能不能用，缺 CLI＝該 kind 的 bot 不能啟動，都附 winget 指令與官方連結。`tools::detect` 在 Windows 用同一份檢查，網頁「環境準備」顯示同樣結果。
+- Windows 不帶任何參數執行（雙擊，`daemon/src/windows_launch.rs`）等同 `serve`，就緒後用預設瀏覽器開設定的監聽位址（`0.0.0.0` 換成 `127.0.0.1`）並在視窗印出網址與「關閉視窗就停止」；`/api/healthz` 認得出是自己的 daemon 已在執行時，只開瀏覽器後以 0 結束；port 被別的程式占用或啟動失敗時印出錯誤，等 Enter（stdin 關閉就不等）後以 1 結束。`AM_NO_BROWSER` 有值時不開瀏覽器。帶參數的執行（含 `serve`）與 Linux／macOS 不變。
 - 主機 shell 打字前的複查在 Windows 用 `am_base::windows_proc`（Toolhelp 行程表與 `GetExtendedTcpTable`），「有 listen port 就唯讀」的規則不變。
 - Windows 上 daemon 不跑安裝程式：本機的 `tools/install`、`agy/install` 回 `unsupported_on_windows`，網頁只給可複製的指令。
 - Windows 的 bot 沒有 POSIX shim（`herdr`／`agm`／`cargo`），`bots/<id>/bin` 只放指示檔、不進 PATH；Claude 不設 `statusLine`；grok／agy 的 hook 裝不了，仍啟動、回覆走終端。hook 指令的路徑用正斜線。

@@ -53,7 +53,7 @@ pub fn report(programs: &[Program], herdr_error: Option<&str>) -> String {
         let version = program.version.as_deref().and_then(crate::changelog::cli_version_string).unwrap_or_else(|| "版本讀不到".into());
         let install = format!("winget install --id {winget} -e（官網：{url}）");
         let line = match (program.name, &program.path) {
-            ("herdr", None) => format!("[缺少] herdr：主要功能（啟動 bot、對話、終端）都不能用。\n         安裝：{install}\n         裝好後開新的 PowerShell 視窗再執行 serve。"),
+            ("herdr", None) => format!("[缺少] herdr：主要功能（啟動 bot、對話、終端）都不能用。\n         安裝：{install}\n         裝好後關掉 AG Man 再重新啟動（用 PowerShell 的話要開新視窗）。"),
             ("herdr", Some(_)) if herdr_is_old(program.version.as_deref()) == Some(true) => {
                 let (a, b, c) = HERDR_MIN;
                 format!("[太舊] herdr {version}：需要 {a}.{b}.{c} 以上，主要功能可能不能用。\n         更新：{install}")

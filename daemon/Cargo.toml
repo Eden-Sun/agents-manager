@@ -57,6 +57,9 @@ p256 = { version = "0.13", features = ["ecdh", "ecdsa"] }
 aes-gcm = "0.10"
 hkdf = "0.12"
 
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_System_Console"] }
+
 [dev-dependencies]
 am-base = { path = "../crates/am-base", features = ["test-hooks"] }
 am-share = { path = "../crates/am-share", features = ["test-hooks"] }

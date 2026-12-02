@@ -124,8 +124,8 @@ Then open **http://127.0.0.1:7788** (auto-signed-in locally; on a phone or other
 **Native Windows 11 x64 preview.** The daemon starts natively and serves the web UI. It is tested on GitHub Actions; physical Windows machines have yet to be verified.
 
 1. Install [herdr for Windows](https://herdr.dev/docs/windows-beta/) 0.9.5 or newer with `winget install --id Herdr.Herdr -e`, plus at least one agent CLI.
-2. Download `agents-manager-<version>-windows-x64.zip` from a Windows pre-release in [Releases](https://github.com/Eden-Sun/agents-manager/releases), extract it and open a new PowerShell window in that directory.
-3. Run `.\agents-managerd.exe serve` and open **http://127.0.0.1:7788**. Startup prints which of herdr and the CLIs are missing and how to install them; it does not block on them. Data lives in `%APPDATA%\agents-manager`.
+2. Download `agents-manager-<version>-windows-x64.zip` from a Windows pre-release in [Releases](https://github.com/Eden-Sun/agents-manager/releases) and extract it.
+3. Double-click `agents-managerd.exe` (if SmartScreen blocks it: **More info → Run anyway**). Your browser opens **http://127.0.0.1:7788**; closing the console window stops the daemon. Startup prints which of herdr and the CLIs are missing and how to install them; it does not block on them. Data lives in `%APPDATA%\agents-manager`.
 
 Previews, SSH remote hosts, one-click updates, shared folders and managed child agents are not supported on Windows yet. Use WSL2 with the Linux quick start for the complete feature set. See the [Windows guide](docs/README-windows.md) for all limits and how to report a problem.
 

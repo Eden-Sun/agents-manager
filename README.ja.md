@@ -124,8 +124,8 @@ cargo build --release -p agents-managerd
 **Windows 11 x64 ネイティブのプレビュー版です。daemon は Windows 上で直接起動し、Web UI を提供します。** GitHub Actions でテストしており、Windows の実機検証は行っていません。
 
 1. `winget install --id Herdr.Herdr -e` で [Windows 版 herdr](https://herdr.dev/docs/windows-beta/) 0.9.5 以降をインストールし、agent CLI も 1 つ以上インストールします。
-2. [Releases](https://github.com/Eden-Sun/agents-manager/releases) の Windows プレビューから `agents-manager-<version>-windows-x64.zip` をダウンロードして展開し、そのディレクトリで新しい PowerShell ウィンドウを開きます。
-3. `.\agents-managerd.exe serve` を実行し、**http://127.0.0.1:7788** を開きます。起動時に、見つからない herdr／CLI とインストールコマンドを表示します。不足していても起動は続きます。データは `%APPDATA%\agents-manager` に保存します。
+2. [Releases](https://github.com/Eden-Sun/agents-manager/releases) の Windows プレビューから `agents-manager-<version>-windows-x64.zip` をダウンロードして展開します。
+3. `agents-managerd.exe` をダブルクリックします（SmartScreen にブロックされたら「詳細情報 → 実行」）。ブラウザで **http://127.0.0.1:7788** が開きます。コンソールウィンドウを閉じると daemon も停止します。起動時に、見つからない herdr／CLI とインストールコマンドを表示します。不足していても起動は続きます。データは `%APPDATA%\agents-manager` に保存します。
 
 プレビュー、SSH リモートホスト、ワンクリック更新、共有フォルダー、管理対象の子 agent は、Windows ではまだ使えません。すべての機能が必要な場合は、WSL2 内で Linux のクイックスタートに従ってください。制限の一覧と問題の報告方法は [Windows ガイド](docs/README-windows.md) を参照してください。
 

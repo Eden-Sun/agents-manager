@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Start agents-managerd.exe serve on Windows and drive it over HTTP.
 
-Usage: windows-smoke.py <agents-managerd.exe> without-herdr|with-herdr
+Usage: windows-smoke.py <agents-managerd.exe> without-herdr|with-herdr|double-click
+
+double-click starts the program without arguments, like Explorer does, with AM_NO_BROWSER set.
 
 with-herdr needs a real herdr.exe and claude on the PATH. Claude stays signed out: the bot only has to start and show its screen.
 """
@@ -9,6 +11,7 @@ import json
 import os
 import pathlib
 import signal
+import socket
 import subprocess
 import sys
 import tempfile
@@ -54,10 +57,10 @@ def wait(what, check, seconds=60):
 
 
 class Daemon:
-    def __init__(self, exe, log):
+    def __init__(self, exe, log, *args):
         self.log = log
         self.out = open(log, "wb")
-        self.proc = subprocess.Popen([exe, "serve"], stdout=self.out, stderr=subprocess.STDOUT, creationflags=subprocess.CREATE_NEW_PROCESS_GROUP)
+        self.proc = subprocess.Popen([exe, *args], stdin=subprocess.DEVNULL, stdout=self.out, stderr=subprocess.STDOUT, creationflags=subprocess.CREATE_NEW_PROCESS_GROUP)
 
     def text(self):
         return self.log.read_text("utf-8", "replace")
@@ -151,12 +154,31 @@ def claude_bot(token):
     ok("POST", f"/api/bots/{bot}/stop", {}, token)
 
 
+def double_click(exe, daemon):
+    wait("the address line", lambda: "Agents Manager is at http://127.0.0.1:7788" in daemon.text())
+    second = subprocess.run([exe], stdin=subprocess.DEVNULL, capture_output=True, timeout=60)
+    assert second.returncode == 0 and b"already running" in second.stdout, second
+    assert daemon.proc.poll() is None and request("GET", "/api/healthz")[0] == 200, "the first daemon must survive"
+
+
+def other_program_on_the_port(exe):
+    with socket.create_server(("127.0.0.1", 7788)):
+        failed = subprocess.run([exe], stdin=subprocess.DEVNULL, capture_output=True, timeout=60)
+    print(failed.stderr.decode("utf-8", "replace"))
+    assert failed.returncode == 1 and b"used by another program" in failed.stderr, failed
+
+
 def main():
     sys.stdout.reconfigure(encoding="utf-8")
     exe, mode = sys.argv[1:]
-    scenario = {"without-herdr": without_herdr, "with-herdr": with_herdr}[mode]
+    scenario = {"without-herdr": without_herdr, "with-herdr": with_herdr, "double-click": double_click}[mode]
     log = pathlib.Path(tempfile.gettempdir()) / f"agents-managerd-{mode}.log"
-    daemon = Daemon(exe, log)
+    args = ["serve"]
+    if mode == "double-click":
+        os.environ["AM_NO_BROWSER"] = "1"
+        other_program_on_the_port(exe)
+        args = []
+    daemon = Daemon(exe, log, *args)
     try:
         daemon.wait_healthy()
         scenario(exe, daemon)

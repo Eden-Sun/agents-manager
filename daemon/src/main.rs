@@ -2,6 +2,7 @@
 //!
 //! Subcommands:
 //!   serve                       run the daemon (REST + WS + hook receiver)
+//!   (none, Windows only)        double-click: `serve`, then open the web page (`windows_launch`)
 //!   hook claude|codex ...       the tiny process agent CLIs invoke; always exits 0
 //!
 //! 薄 bin：只做 CLI 解析與派發，其餘都在 `agents_managerd` 函式庫（lib.rs）。
@@ -10,6 +11,10 @@ use agents_managerd::{herdr_update, hook_cmd, release_triage, remote_cargo, serv
 use clap::Parser;
 
 fn main() {
+    #[cfg(windows)]
+    if agents_managerd::windows_launch::no_arguments(std::env::args_os()) {
+        std::process::exit(agents_managerd::windows_launch::run());
+    }
     let cli = Cli::parse();
     match cli.cmd {
         Cmd::Hook { provider, bot, token, port, data_dir, event, payload } => {
