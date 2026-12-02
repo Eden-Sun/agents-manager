@@ -80,7 +80,7 @@ fn tighten_token(path: &Path) -> std::io::Result<()> {
 
 #[cfg(not(unix))]
 fn tighten_token(_path: &Path) -> std::io::Result<()> {
-    Ok(())
+    Err(am_base::platform::unsupported("private service token ACL"))
 }
 
 #[cfg(test)]

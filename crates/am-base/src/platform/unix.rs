@@ -84,3 +84,47 @@ pub(crate) fn write_atomic(path: &Path, data: &[u8], mode: crate::atomic_file::M
 pub(crate) fn default_data_dir() -> PathBuf {
     crate::home::dir().unwrap_or_else(|| PathBuf::from(".")).join(".config/agents-manager")
 }
+
+pub(crate) async fn local_shell_output(script: &str, limit: std::time::Duration) -> std::io::Result<std::process::Output> {
+    use std::process::Stdio;
+    let mut cmd = tokio::process::Command::new("/bin/sh");
+    cmd.arg("-c").arg(script).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).kill_on_drop(true);
+    unsafe {
+        cmd.pre_exec(|| {
+            if libc::setsid() == -1 {
+                return Err(std::io::Error::last_os_error());
+            }
+            Ok(())
+        });
+    }
+    let child = cmd.spawn()?;
+    let mut group = KillGroupOnDrop(child.id().map(|pid| pid as i32));
+    match tokio::time::timeout(limit, child.wait_with_output()).await {
+        Ok(r) => {
+            group.0 = None;
+            r
+        }
+        Err(_) => Err(std::io::Error::new(std::io::ErrorKind::TimedOut, format!("local sh timed out after {limit:?}"))),
+    }
+}
+
+/// 逾時或 future 被丟掉（還沒跑完）時殺整個行程群組；正常結束前會先清成 `None`。
+struct KillGroupOnDrop(Option<i32>);
+
+impl Drop for KillGroupOnDrop {
+    fn drop(&mut self) {
+        if let Some(pgid) = self.0 {
+            unsafe { libc::killpg(pgid, libc::SIGKILL) };
+        }
+    }
+}
+
+pub async fn wait_for_shutdown_signal() {
+    let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()).ok();
+    match term.as_mut() {
+        Some(t) => tokio::select! { _ = tokio::signal::ctrl_c() => {}, _ = t.recv() => {} },
+        None => {
+            let _ = tokio::signal::ctrl_c().await;
+        }
+    }
+}

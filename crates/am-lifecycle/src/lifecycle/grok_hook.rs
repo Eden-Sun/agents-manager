@@ -121,6 +121,7 @@ fn is_local_daemon_dispatcher(text: &str) -> bool {
 }
 
 /// 同目錄暫存檔 → `rename`。`mode` 是新檔／換檔後的權限。
+#[cfg(unix)]
 pub(super) fn write_atomic(path: &Path, content: &str, mode: u32) -> anyhow::Result<()> {
     use std::io::Write as _;
     use std::os::unix::fs::{OpenOptionsExt as _, PermissionsExt as _};
@@ -141,6 +142,7 @@ pub(super) fn write_atomic(path: &Path, content: &str, mode: u32) -> anyhow::Res
 }
 
 /// 換檔後的權限：照原檔，但別人（群組／其他）寫得進去的一律收回 0600；新檔 0600。
+#[cfg(unix)]
 fn mode_for(path: &Path) -> u32 {
     use std::os::unix::fs::PermissionsExt as _;
     match std::fs::metadata(path).map(|m| m.permissions().mode() & 0o7777) {
@@ -153,6 +155,7 @@ fn dispatcher_text(app: &(impl crate::capabilities::DataDir + crate::capabilitie
     local_grok_dispatch_sh(&app.exe().to_string_lossy(), &app.data_dir().to_string_lossy(), app.instance().as_deref())
 }
 
+#[cfg(unix)]
 fn read_hook_file(path: &Path) -> anyhow::Result<Option<String>> {
     use std::io::Read as _;
     use std::os::unix::fs::MetadataExt as _;
@@ -175,6 +178,7 @@ fn read_hook_file(path: &Path) -> anyhow::Result<Option<String>> {
 }
 
 /// dispatcher 腳本與 hook 檔都對了就不動。回「有沒有改到東西」。
+#[cfg(unix)]
 fn ensure(app: &(impl crate::capabilities::DataDir + crate::capabilities::ExePath + crate::hosts::HostInstance), hooks_path: &Path) -> anyhow::Result<bool> {
     let dispatcher = app.data_dir().join(GROK_DISPATCH_SH);
     let want_script = dispatcher_text(app);
@@ -218,6 +222,7 @@ pub(super) fn selected_grok_home(env: &Value, home: Option<&Path>) -> Option<Str
 }
 
 /// grok bot 啟動（本機）：裝／修這顆 bot 的 `GROK_HOME`（身份可以指到別的目錄）底下的 hook 檔。
+#[cfg(unix)]
 pub fn install_local(app: &(impl crate::capabilities::DataDir + crate::capabilities::Db + crate::capabilities::ExePath + crate::hosts::HostInstance), env: &Value) -> anyhow::Result<bool> {
     let root = selected_grok_home(env, crate::home::dir().as_deref()).ok_or_else(|| anyhow::anyhow!("no home dir or GROK_HOME"))?;
     let path = hooks_path(app, &root);
@@ -229,6 +234,7 @@ pub fn install_local(app: &(impl crate::capabilities::DataDir + crate::capabilit
 }
 
 /// daemon 開機：預設位置（`grok_home` 沒給就看行程的 `GROK_HOME`，再退 `~/.grok`）的 hook 檔**存在**才檢查／修；不存在不建。
+#[cfg(unix)]
 pub fn heal_at_startup(app: &(impl crate::capabilities::DataDir + crate::capabilities::Db + crate::capabilities::ExePath + crate::hosts::HostInstance), grok_home_override: Option<&str>) -> anyhow::Result<bool> {
     let env = match grok_home_override.map(str::to_string).or_else(|| std::env::var("GROK_HOME").ok()) {
         Some(g) => json!({"GROK_HOME": g}),
@@ -247,4 +253,30 @@ pub fn heal_at_startup(app: &(impl crate::capabilities::DataDir + crate::capabil
 pub mod test_seams {
     use super::*;
     pub fn selected_grok_home(env: &Value, home: Option<&Path>) -> Option<String> { super::selected_grok_home(env, home) }
+}
+
+#[cfg(windows)]
+pub(super) fn write_atomic(_path: &Path, _content: &str, _mode: u32) -> anyhow::Result<()> {
+    Err(am_base::platform::unsupported("Grok hook write").into())
+}
+
+#[cfg(windows)]
+fn read_hook_file(_path: &Path) -> anyhow::Result<Option<String>> {
+    Err(am_base::platform::unsupported("Grok hook read").into())
+}
+
+#[cfg(windows)]
+pub fn install_local(
+    _app: &(impl crate::capabilities::DataDir + crate::capabilities::Db + crate::capabilities::ExePath + crate::hosts::HostInstance),
+    _env: &Value,
+) -> anyhow::Result<bool> {
+    Err(am_base::platform::unsupported("Grok hook install").into())
+}
+
+#[cfg(windows)]
+pub fn heal_at_startup(
+    _app: &(impl crate::capabilities::DataDir + crate::capabilities::Db + crate::capabilities::ExePath + crate::hosts::HostInstance),
+    _grok_home_override: Option<&str>,
+) -> anyhow::Result<bool> {
+    Err(am_base::platform::unsupported("Grok hook install").into())
 }

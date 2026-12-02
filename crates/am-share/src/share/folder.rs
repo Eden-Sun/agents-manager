@@ -130,6 +130,7 @@ pub fn check_existing(path: &str, home: &Path, data_dir: &Path) -> Result<PathBu
 }
 
 /// 建新資料夾（0700）。已經有同名的就 409 `folder_exists`：不能讓「新資料夾」悄悄變成分享一個既有的。
+#[cfg(unix)]
 pub fn create_new(root: &Path, name: &str, home: &Path, data_dir: &Path) -> Result<PathBuf, LcError> {
     check_new_name(name)?;
     std::fs::create_dir_all(root).map_err(|e| LcError::Upstream(format!("share folders root {}: {e}", root.display())))?;
@@ -434,4 +435,9 @@ mod tests {
         assert_eq!(daemon_owned_workspace(&data, Some(&root_s), &home_s, "relative/support"), None);
         assert_eq!(daemon_owned_workspace(&data, Some("/etc"), &home_s, "/etc/foo"), None);
     }
+}
+
+#[cfg(windows)]
+pub fn create_new(_root: &Path, _name: &str, _home: &Path, _data_dir: &Path) -> Result<PathBuf, LcError> {
+    Err(am_base::platform::unsupported_request("private shared folder ACL"))
 }

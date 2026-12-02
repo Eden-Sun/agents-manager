@@ -60,6 +60,7 @@ pub struct SchedulerKick {
 }
 
 impl SchedulerKick {
+    #[cfg(unix)]
     pub fn for_this_host() -> Self {
         let uid = unsafe { libc::getuid() };
         if cfg!(target_os = "linux") {
@@ -67,6 +68,11 @@ impl SchedulerKick {
         } else {
             Self::launchd(uid)
         }
+    }
+
+    #[cfg(windows)]
+    pub fn for_this_host() -> Self {
+        Self { program: String::new(), args: Vec::new(), env: Vec::new(), timeout: KICK_TIMEOUT }
     }
 
     /// 不帶 -k：正在跑的那一輪不能被砍掉（它可能正拿著租約派工）；沒在跑就起一輪。
@@ -90,6 +96,7 @@ impl SchedulerKick {
 }
 
 impl KickLauncher for SchedulerKick {
+    #[cfg(unix)]
     fn kick<'a>(&'a self) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<(), String>> + Send + 'a>> {
         Box::pin(async move {
             let mut cmd = tokio::process::Command::new(&self.program);
@@ -105,6 +112,11 @@ impl KickLauncher for SchedulerKick {
                 Err(if err.is_empty() { format!("{} {} rc={:?}", self.program, self.args.join(" "), out.status.code()) } else { err })
             }
         })
+    }
+
+    #[cfg(windows)]
+    fn kick<'a>(&'a self) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<(), String>> + Send + 'a>> {
+        Box::pin(async { Err(am_base::platform::unsupported("daemon update scheduler").to_string()) })
     }
 }
 
@@ -300,6 +312,7 @@ fn maybe_fetch(repo: &Path) {
     });
 }
 
+#[cfg(unix)]
 pub async fn status(app: &(impl crate::capabilities::Db + crate::supervisor::ports::HostProbes + crate::supervisor::ports::LocalAccountView), ctx: &Ctx) -> Result<Value, LcError> {
     let diff = behind(&ctx.repo, &ctx.live_sha).await;
     let running = in_progress(app, &ctx.agm_dir).await?;
@@ -348,6 +361,7 @@ pub async fn post_now(State(app): State<Arc<App>>, headers: HeaderMap, body: Opt
     Ok(Json(start(&app, &Ctx::of(&app), b.sha.as_deref(), &SchedulerKick::for_this_host()).await?))
 }
 
+#[cfg(unix)]
 pub async fn start(app: &(impl crate::capabilities::Db + crate::capabilities::Emit), ctx: &Ctx, sha: Option<&str>, launcher: &dyn KickLauncher) -> Result<Value, LcError> {
     let _g = START_LOCK.lock().await;
     if let Some(running) = in_progress(app, &ctx.agm_dir).await? {
@@ -787,4 +801,22 @@ mod tests {
                 "headers {pairs:?} must not fall back to the user principal");
         }
     }
+}
+
+#[cfg(windows)]
+pub async fn status(
+    _app: &(impl crate::capabilities::Db + crate::supervisor::ports::HostProbes + crate::supervisor::ports::LocalAccountView),
+    _ctx: &Ctx,
+) -> Result<Value, LcError> {
+    Err(am_base::platform::unsupported_request("daemon update"))
+}
+
+#[cfg(windows)]
+pub async fn start(
+    _app: &(impl crate::capabilities::Db + crate::capabilities::Emit),
+    _ctx: &Ctx,
+    _sha: Option<&str>,
+    _launcher: &dyn KickLauncher,
+) -> Result<Value, LcError> {
+    Err(am_base::platform::unsupported_request("daemon update"))
 }

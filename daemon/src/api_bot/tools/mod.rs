@@ -1,4 +1,8 @@
 mod bash;
+#[cfg(unix)]
+pub(super) mod editor;
+#[cfg(windows)]
+#[path = "editor_windows.rs"]
 pub(super) mod editor;
 mod remote;
 use super::protocol::ToolCall;

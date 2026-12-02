@@ -100,16 +100,23 @@ pub async fn execute(
         ]).arg(check).arg("sandbox-check").arg(expected).arg(command);
         supervise(cmd, editor.root(), limits, cancel).await
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(all(unix, not(target_os = "linux")))]
     {
         let _ = editor;
         Err("bash isolation unsupported on this platform".into())
+    }
+    #[cfg(windows)]
+    {
+        let _ = editor;
+        Err(am_base::platform::unsupported("API bot tool sandbox").to_string())
     }
 }
 
 /// A PID owned by us, never looked up by process-name matching. Linux's PID namespace makes
 /// its init's death terminate all descendants (including ones that called setsid).
+#[cfg(unix)]
 struct OwnedGroup(u32);
+#[cfg(unix)]
 impl Drop for OwnedGroup {
     fn drop(&mut self) {
         unsafe {
@@ -138,6 +145,7 @@ async fn read_capped(
         bytes.extend_from_slice(&chunk[..count]);
     }
 }
+#[cfg(unix)]
 async fn supervise(
     mut cmd: Command,
     root: &Path,

@@ -539,6 +539,7 @@ pub struct CliUpdateIn {
 }
 
 /// `POST /api/hosts/{name}/cli-update`
+#[cfg(unix)]
 pub async fn post_cli_update(
     State(app): State<Arc<App>>,
     headers: HeaderMap,
@@ -4182,4 +4183,12 @@ mod tests {
         };
         assert!(crate::testing::eventually!(codex_restarted_later()), "那批結束後這台的 codex 要自己接著重啟");
     }
+}
+
+#[cfg(windows)]
+pub async fn post_cli_update(headers: HeaderMap) -> Result<Response, LcError> {
+    if headers.contains_key("X-AM-Bot-Id") || headers.contains_key("X-AM-Bot-Token") {
+        return Err(LcError::Forbidden(json!({"error":"forbidden","reason":"ui_only"})));
+    }
+    Err(am_base::platform::unsupported_request("CLI update"))
 }

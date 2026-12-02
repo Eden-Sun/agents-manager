@@ -9,6 +9,7 @@
 
 use serde_json::{json, Value};
 use std::io::Write;
+#[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
@@ -38,6 +39,7 @@ pub enum Outcome {
 ///
 /// 暫存檔名帶 pid ＋ 單調遞增的序號：同一個行程裡兩個呼叫（`deploy_files` 與 `refresh_cli`）可能同時
 /// 寫同一個目錄，只用 pid 會互相蓋掉對方的暫存檔。
+#[cfg(unix)]
 pub fn install_executable(path: &Path, contents: &[u8]) -> std::io::Result<()> {
     use std::sync::atomic::{AtomicU64, Ordering};
     static SEQ: AtomicU64 = AtomicU64::new(0);
@@ -62,6 +64,7 @@ pub fn install_executable(path: &Path, contents: &[u8]) -> std::io::Result<()> {
 }
 
 /// 比對 `<dir>/bin/agm` 與 `embedded`，不同就備份舊檔（同雜湊已備份過不重複）再原子寫入（tmp＋rename，0755）。
+#[cfg(unix)]
 pub fn refresh_cli(dir: &Path, embedded: &str) -> std::io::Result<Outcome> {
     let bin_dir = dir.join("bin");
     if !bin_dir.is_dir() {
@@ -122,6 +125,7 @@ pub async fn refresh_on_startup(app: &(impl crate::capabilities::DataDir + crate
 /// （`install-manifest.tsv` 明寫「bin/agm 由 daemon 部署，不在這裡」）。於是「腳本比 CLI 新」
 /// 這個組合一律回報 ok，而它正是最會痛的那一種：`daemon-update-kick.sh` 派出的正文用
 /// `--lease-token-file`，舊的 `bin/agm` 不認得就 argparse rc 2，rebuild 窗口沒交還、握到 TTL。
+#[cfg(unix)]
 pub async fn status(app: &(impl crate::capabilities::DataDir + crate::capabilities::Db), embedded: &str) -> Value {
     let embedded_hash = short_hash(embedded.as_bytes());
     let mut roles = Vec::new();
@@ -191,4 +195,19 @@ pub async fn refresh_with(app: &(impl crate::capabilities::DataDir + crate::capa
         }
     }
     outcomes
+}
+
+#[cfg(windows)]
+pub fn install_executable(_path: &Path, _contents: &[u8]) -> std::io::Result<()> {
+    Err(am_base::platform::unsupported("POSIX CLI installation"))
+}
+
+#[cfg(windows)]
+pub fn refresh_cli(_dir: &Path, _embedded: &str) -> std::io::Result<Outcome> {
+    Err(am_base::platform::unsupported("POSIX CLI refresh"))
+}
+
+#[cfg(windows)]
+pub async fn status(_app: &(impl crate::capabilities::DataDir + crate::capabilities::Db), _embedded: &str) -> Value {
+    json!({"error": "unsupported_on_windows"})
 }

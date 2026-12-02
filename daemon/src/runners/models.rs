@@ -40,6 +40,7 @@ async fn resolve_local_exe_with(exe: &str, probe_timeout: Duration, script_prefi
     Ok(p)
 }
 
+#[cfg(unix)]
 async fn codex_rpc_local(exe: &str, lines: &[String], id: u64, home: Option<&str>) -> Result<Value> {
     let exe = resolve_local_exe(exe, Duration::from_secs(10)).await?;
     let mut cmd = tokio::process::Command::new(&exe);
@@ -284,6 +285,7 @@ fn migrate_agy_default_last_known(dir: &std::path::Path) {
 }
 
 /// 成功查詢後寫「最後抓到」：0600、暫存檔＋rename。寫不成不影響回應。
+#[cfg(unix)]
 fn save_last_known(dir: &std::path::Path, host: &str, kind: &str, identity: Option<&str>, v: &Value) {
     use std::io::Write as _;
     use std::os::unix::fs::OpenOptionsExt as _;
@@ -607,4 +609,14 @@ gpt-oss-120b-medium         GPT-OSS 120B (Medium)\n\nAM_AGY_DONE=0\nm4p@mac ~ % 
     async fn an_exe_with_a_slash_skips_the_probe() {
         assert_eq!(resolve_local_exe("/opt/x/codex", Duration::from_millis(1)).await.unwrap(), "/opt/x/codex");
     }
+}
+
+#[cfg(windows)]
+fn save_last_known(_dir: &std::path::Path, _host: &str, _kind: &str, _identity: Option<&str>, _v: &Value) {
+    tracing::debug!("unsupported_on_windows: private model-cache persistence");
+}
+
+#[cfg(windows)]
+async fn codex_rpc_local(_exe: &str, _lines: &[String], _id: u64, _home: Option<&str>) -> Result<Value> {
+    Err(am_base::platform::unsupported("Codex app-server process supervision").into())
 }

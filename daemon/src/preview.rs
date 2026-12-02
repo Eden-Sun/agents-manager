@@ -858,6 +858,7 @@ async fn decorated(app: &Arc<App>, bot: &db::Bot, mut body: Value, live: bool) -
 }
 
 /// `GET`：先對一次帳（pane 還在嗎、port 還在 listen 嗎），再回。
+#[cfg(unix)]
 pub async fn get(app: &Arc<App>, bot_id: &str) -> LcResult<Value> {
     let bot = top_level_bot(app, bot_id).await?;
     crate::handoff::refuse(&app.db, bot_id).await?;
@@ -889,6 +890,7 @@ enum Mode {
 }
 
 /// `POST`：冪等啟動。
+#[cfg(unix)]
 pub async fn start(app: &Arc<App>, bot_id: &str, req: StartReq) -> LcResult<Value> {
     let bot = top_level_bot(app, bot_id).await?;
     crate::handoff::refuse(&app.db, bot_id).await?;
@@ -1091,6 +1093,7 @@ async fn disconnect_locked(app: &Arc<App>, r: Row) -> Option<Row> {
 }
 
 /// `DELETE`：關 pane、放掉 port。
+#[cfg(unix)]
 pub async fn stop(app: &Arc<App>, bot_id: &str) -> LcResult<Value> {
     top_level_bot(app, bot_id).await?;
     crate::handoff::refuse(&app.db, bot_id).await?;
@@ -1105,6 +1108,7 @@ pub async fn stop(app: &Arc<App>, bot_id: &str) -> LcResult<Value> {
 }
 
 /// bot 被停止／刪除／閒置收掉時一起收預覽。盡力而為：讀不到就記 log，不擋 bot 的停機。
+#[cfg(unix)]
 pub async fn stop_for_bot(app: &Arc<App>, bot_id: &str) -> bool {
     if bot_is_handed_off(app, bot_id).await {
         return false;
@@ -1190,6 +1194,7 @@ async fn bot_is_handed_off(app: &Arc<App>, bot_id: &str) -> bool {
 }
 
 /// 開機對帳：`starting`／`running` 的列拿「pane 還在不在」＋「port 有沒有在 listen」對回去；還在 `starting` 的補上 watcher。
+#[cfg(unix)]
 pub async fn reconcile_all(app: &Arc<App>) {
     let rows = match live_rows(&app.db).await {
         Ok(r) => r,
@@ -1493,3 +1498,26 @@ pub(crate) mod remote;
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(windows)]
+pub async fn get(_app: &Arc<App>, _bot_id: &str) -> LcResult<Value> {
+    Err(am_base::platform::unsupported_request("preview scan"))
+}
+
+#[cfg(windows)]
+pub async fn start(_app: &Arc<App>, _bot_id: &str, _req: StartReq) -> LcResult<Value> {
+    Err(am_base::platform::unsupported_request("preview start"))
+}
+
+#[cfg(windows)]
+pub async fn stop(_app: &Arc<App>, _bot_id: &str) -> LcResult<Value> {
+    Err(am_base::platform::unsupported_request("preview stop"))
+}
+
+#[cfg(windows)]
+pub async fn stop_for_bot(_app: &Arc<App>, _bot_id: &str) -> bool {
+    false
+}
+
+#[cfg(windows)]
+pub async fn reconcile_all(_app: &Arc<App>) {}

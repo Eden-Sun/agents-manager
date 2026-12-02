@@ -236,7 +236,15 @@ mod agy_install;
 mod tool_install_shell;
 pub(crate) mod shell_stream;
 mod read_marks;
+#[cfg(unix)]
 pub mod remote_cargo;
+#[cfg(windows)]
+#[path = "platform/remote_cargo_windows.rs"]
+pub mod remote_cargo;
+#[cfg(unix)]
+pub mod remote_cargo_runs;
+#[cfg(windows)]
+#[path = "platform/remote_cargo_runs_windows.rs"]
 pub mod remote_cargo_runs;
 mod reconcile;
 mod state;

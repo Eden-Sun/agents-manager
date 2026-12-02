@@ -10,6 +10,7 @@ use std::sync::Arc;
 /// token 之後才 chmod，而且 chmod 失敗被 `let _` 吞掉；既有檔走早退那條路時權限更是連看都不看。
 /// 新檔走 `write_private`（0600 的暫存檔 + rename，新內容永遠不進舊 inode）；既有檔開機時修回 0600，
 /// 修不動就 warn——不擋開機（token 本身是好的），但不能沉默。
+#[cfg(unix)]
 fn load_or_create_ui_token(dir: &PathBuf) -> Result<String> {
     let path = dir.join("ui-token");
     if let Ok(s) = std::fs::read_to_string(&path) {
@@ -151,13 +152,7 @@ pub async fn serve(config_path: Option<PathBuf>, dev_watch_all_panes: bool) -> R
         axum::serve(listener, router.into_make_service_with_connect_info::<std::net::SocketAddr>())
             .with_graceful_shutdown(async move {
                 let _ = wait_to_enable_shutdown.await;
-                let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()).ok();
-                match term.as_mut() {
-                    Some(t) => tokio::select! { _ = tokio::signal::ctrl_c() => {}, _ = t.recv() => {} },
-                    None => {
-                        let _ = tokio::signal::ctrl_c().await;
-                    }
-                }
+                am_base::platform::wait_for_shutdown_signal().await;
                 tracing::info!("shutting down; draining daemon background loops");
                 shutdown_app.shutdown.cancel();
                 shutdown_app.background_tasks.close();
@@ -590,4 +585,9 @@ mod tests {
             assert!(!in_app_bundle(Path::new(p)), "{p} should not look bundled");
         }
     }
+}
+
+#[cfg(windows)]
+fn load_or_create_ui_token(_dir: &PathBuf) -> Result<String> {
+    Err(am_base::platform::unsupported("private UI token ACL").into())
 }

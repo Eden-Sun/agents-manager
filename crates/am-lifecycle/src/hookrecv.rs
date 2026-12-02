@@ -2437,6 +2437,7 @@ pub fn scan_script(root: &str) -> String {
 ///
 /// 位元組層合併，不經 UTF-8：崩在半個多位元組字元上的 `.replaying` 以前 `read_to_string` 失敗、
 /// `unwrap_or_default` 成空字串，接著整份被新的 spool 覆蓋——舊事件就此消失（#302）。
+#[cfg(unix)]
 fn fold_spool(src: &std::path::Path, dst: &std::path::Path) -> std::io::Result<()> {
     use std::io::Write as _;
     if !src.exists() {
@@ -2833,4 +2834,9 @@ mod grok_reply_failure_tests {
         assert!(grok_reply_is_failure("Summary of the run.\n⏺ You've reached your usage limit. Try again at 6:43 PM.\n"));
         assert!(grok_reply_is_failure("ERROR: You've hit your usage limit. Upgrade to Pro, or try again at Aug 8th, 2025 1:47 PM."));
     }
+}
+
+#[cfg(windows)]
+fn fold_spool(_src: &std::path::Path, _dst: &std::path::Path) -> std::io::Result<()> {
+    Err(am_base::platform::unsupported("private hook spool replay"))
 }

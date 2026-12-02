@@ -114,6 +114,7 @@ const SSH_CONNECT_TIMEOUT_SECS: u64 = 15;
 /// so an isolated/alt-data-dir daemon managing the same remote host name never shares this
 /// production daemon's SSH master control socket or forwarded herdr socket (issue #85) —
 /// otherwise one instance's explicit reconnect or shutdown kills the other's tunnel.
+#[cfg(unix)]
 pub fn short_dir(instance: Option<&str>) -> PathBuf {
     let uid = unsafe { libc::geteuid() };
     match instance {
@@ -124,6 +125,7 @@ pub fn short_dir(instance: Option<&str>) -> PathBuf {
 
 /// ssh 控制目錄（`/tmp/agents-manager-<uid>[-slug]`）：路徑可預測，所以只准是自己的、0700、非符號連結的真目錄。
 /// 不存在就以 0700 建立；已存在但不合就回錯（不去 chmod 不是自己的目錄，別人預先佔位只會讓連線失敗，不會讓 socket 落進別人的目錄）。
+#[cfg(unix)]
 pub fn ensure_private_dir(path: &Path) -> Result<()> {
     use std::os::unix::fs::{DirBuilderExt, MetadataExt};
     match std::fs::DirBuilder::new().mode(0o700).create(path) {
@@ -278,6 +280,7 @@ where
 }
 
 /// 逾時時整個行程群組都砍掉（卡住的 `git merge`、pinentry 不能繼續佔著 `index.lock`），並回傳逾時前已讀到的輸出。
+#[cfg(unix)]
 pub async fn sh_local_capture(script: &str, timeout: Duration) -> Result<LocalRun> {
     let mut cmd = tokio::process::Command::new("/bin/sh");
     cmd.arg("-c").arg(script).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
@@ -559,6 +562,7 @@ impl HostConn {
         self.ssh_exec_timeout(script, SSH_EXEC_TIMEOUT).await
     }
 
+    #[cfg(unix)]
     pub async fn ssh_exec_timeout(&self, script: &str, timeout: Duration) -> Result<String> {
         #[cfg(any(test, feature = "test-hooks"))]
         if let Some(d) = ssh_delay_for(&self.name) {
@@ -576,6 +580,7 @@ impl HostConn {
     }
 
     /// Script in argv, stdin carries the file (`ssh_exec` already uses stdin for the script).
+    #[cfg(unix)]
     pub async fn ssh_put(&self, path: &str, data: &[u8]) -> Result<()> {
         let Some(cfg) = &self.cfg else { bail!("ssh_put called on the local host") };
         let script = ssh_put_script(path);
@@ -600,6 +605,7 @@ impl HostConn {
 
     /// For payloads like a gh token: script in argv, bytes on stdin (same quoting as `ssh_put`).
     /// Failures report stderr only — stdout may be sensitive.
+    #[cfg(unix)]
     pub async fn ssh_exec_stdin(&self, script: &str, data: &[u8], timeout: Duration) -> Result<String> {
         #[cfg(any(test, feature = "test-hooks"))]
         if let Some(d) = ssh_delay_for(&self.name) {
@@ -626,6 +632,7 @@ impl HostConn {
         Ok(String::from_utf8_lossy(&out.stdout).to_string())
     }
 
+    #[cfg(unix)]
     pub async fn ssh_stream(&self, script: &str, stdin: &[u8]) -> Result<SshStream> {
         #[cfg(any(test, feature = "test-hooks"))]
         if let Some(d) = ssh_delay_for(&self.name) {
@@ -876,6 +883,7 @@ herdr session list 2>&1 | sed 's/^/AM_LIST /'
     }
 
     /// SPEC §11.3.2.
+    #[cfg(unix)]
     async fn start_master(&self, remote_sock: &str) -> Result<()> {
         let cfg = self.cfg.as_ref().unwrap();
         let dir = short_dir(self.instance.as_deref());
@@ -963,6 +971,7 @@ herdr session list 2>&1 | sed 's/^/AM_LIST /'
         self.control_forward("cancel", local, remote).await
     }
 
+    #[cfg(unix)]
     async fn control_forward(&self, op: &str, local: u16, remote: u16) -> Result<()> {
         let Some(cfg) = &self.cfg else { bail!("port forwarding is only for remote hosts") };
         let ctl = self.ctl_path();
@@ -992,6 +1001,7 @@ herdr session list 2>&1 | sed 's/^/AM_LIST /'
     }
 
     /// SPEC §11.3.5 — close the master; the remote herdr server and its agents stay alive.
+    #[cfg(unix)]
     pub async fn kill_master(&self) {
         if self.is_local() {
             return;
@@ -1983,5 +1993,58 @@ mod ssh_daemon_address_tests {
         set_ssh_fake(name, |_| Ok("AM_HOME=/home/test\nAM_SSH_CONNECTION=\nAM_SOCK=/tmp/herdr.sock\nAM_OK=1\n".into()));
         conn.ensure_remote_session(false).await.unwrap();
         assert_eq!(conn.daemon_url(7788).await, None);
+    }
+}
+
+#[cfg(windows)]
+pub fn short_dir(instance: Option<&str>) -> PathBuf {
+    let root = crate::home::default_dir().join("ssh");
+    match instance {
+        Some(name) => root.join(name),
+        None => root,
+    }
+}
+
+#[cfg(windows)]
+pub fn ensure_private_dir(_path: &Path) -> Result<()> {
+    Err(crate::platform::unsupported("SSH control directory").into())
+}
+
+#[cfg(windows)]
+pub async fn sh_local_capture(_script: &str, _timeout: Duration) -> Result<LocalRun> {
+    Err(crate::platform::unsupported("local POSIX shell").into())
+}
+
+#[cfg(windows)]
+impl HostConn {
+    pub async fn ssh_exec_timeout(&self, _script: &str, _timeout: Duration) -> Result<String> {
+        Err(crate::platform::unsupported("SSH remote host").into())
+    }
+
+    pub async fn ssh_put(&self, _path: &str, _data: &[u8]) -> Result<()> {
+        Err(crate::platform::unsupported("SSH remote host").into())
+    }
+
+    pub async fn ssh_exec_stdin(&self, _script: &str, _data: &[u8], _timeout: Duration) -> Result<String> {
+        Err(crate::platform::unsupported("SSH remote host").into())
+    }
+
+    pub async fn ssh_stream(&self, _script: &str, _stdin: &[u8]) -> Result<SshStream> {
+        Err(crate::platform::unsupported("SSH remote host").into())
+    }
+
+    async fn start_master(&self, _remote_sock: &str) -> Result<()> {
+        Err(crate::platform::unsupported("SSH ControlMaster").into())
+    }
+
+    async fn control_forward(&self, _op: &str, _local: u16, _remote: u16) -> Result<()> {
+        Err(crate::platform::unsupported("SSH port forwarding").into())
+    }
+
+    pub async fn kill_master(&self) {
+        if let Some(mut child) = self.master.lock().await.take() {
+            let _ = child.kill().await;
+            let _ = child.wait().await;
+        }
     }
 }

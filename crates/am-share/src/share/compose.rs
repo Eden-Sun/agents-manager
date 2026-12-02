@@ -12,6 +12,7 @@
 
 use std::collections::{HashMap, VecDeque};
 use std::ffi::OsStr;
+#[cfg(unix)]
 use std::os::unix::fs::MetadataExt as _;
 use std::path::Path;
 use std::sync::{Arc, Mutex, OnceLock};
@@ -87,6 +88,7 @@ impl PhotoSource for LocalSource<'_> {
         self.folder.to_string_lossy().into_owned()
     }
 
+    #[cfg(unix)]
     fn stat(&self, parts: &[&str]) -> Result<PhotoMeta, &'static str> {
         let comps: Vec<&OsStr> = parts.iter().map(OsStr::new).collect();
         let file = crate::trusted_open::open_bound_file(self.folder, &comps, None).map_err(|_| "not_found")?;
@@ -94,6 +96,7 @@ impl PhotoSource for LocalSource<'_> {
         Ok(PhotoMeta { ino: meta.ino(), len: meta.len(), mtime_ns: meta.mtime() as i128 * 1_000_000_000 + meta.mtime_nsec() as i128 })
     }
 
+    #[cfg(unix)]
     fn read(&self, parts: &[&str], max: u64) -> Result<Vec<u8>, &'static str> {
         let comps: Vec<&OsStr> = parts.iter().map(OsStr::new).collect();
         let file = crate::trusted_open::open_bound_file(self.folder, &comps, None).map_err(|_| "not_found")?;
@@ -102,6 +105,16 @@ impl PhotoSource for LocalSource<'_> {
             Err(crate::trusted_open::BoundedReadError::TooLarge { .. }) => Err("source_too_large"),
             Err(crate::trusted_open::BoundedReadError::Io) => Err("read_failed"),
         }
+    }
+
+    #[cfg(windows)]
+    fn stat(&self, _parts: &[&str]) -> Result<PhotoMeta, &'static str> {
+        Err("unsupported_on_windows")
+    }
+
+    #[cfg(windows)]
+    fn read(&self, _parts: &[&str], _max: u64) -> Result<Vec<u8>, &'static str> {
+        Err("unsupported_on_windows")
     }
 }
 

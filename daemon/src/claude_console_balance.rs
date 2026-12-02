@@ -470,12 +470,14 @@ async fn save_state_back<R: BrowserRunner>(r: &R, state_path: &Path, deadline: I
     result
 }
 
+#[cfg(unix)]
 pub(crate) fn create_private_file(p: &Path) -> std::io::Result<()> {
     use std::os::unix::fs::OpenOptionsExt;
     let _ = std::fs::remove_file(p);
     std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(p).map(|_| ())
 }
 
+#[cfg(unix)]
 pub(crate) fn set_mode_600(p: &Path) -> std::io::Result<()> {
     use std::os::unix::fs::PermissionsExt;
     std::fs::set_permissions(p, std::fs::Permissions::from_mode(0o600))
@@ -548,3 +550,13 @@ pub async fn current_json(app: &Arc<App>) -> Value {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(windows)]
+pub(crate) fn create_private_file(_p: &Path) -> std::io::Result<()> {
+    Err(am_base::platform::unsupported("private console state ACL"))
+}
+
+#[cfg(windows)]
+pub(crate) fn set_mode_600(_p: &Path) -> std::io::Result<()> {
+    Err(am_base::platform::unsupported("private console state ACL"))
+}

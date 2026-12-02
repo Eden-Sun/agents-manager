@@ -261,6 +261,7 @@ pub struct HerdrUpdateIn {
 }
 
 /// `POST /api/hosts/{name}/herdr-update`
+#[cfg(unix)]
 pub async fn post_herdr_update(
     State(app): State<Arc<App>>,
     headers: HeaderMap,
@@ -276,6 +277,7 @@ pub async fn post_herdr_update(
 }
 
 /// 檢查、佔位、背景執行；`current_target` 是上游快照裡這台該升到的版本（呼叫端讀，測試直接給）。
+#[cfg(unix)]
 pub async fn start(
     app: &Arc<App>,
     headers: &HeaderMap,
@@ -724,6 +726,7 @@ fn restore(backup: &Path, install: &Path) -> Result<(), String> {
     })
 }
 
+#[cfg(unix)]
 fn set_exec(p: &Path) -> Result<(), String> {
     use std::os::unix::fs::PermissionsExt;
     std::fs::set_permissions(p, std::fs::Permissions::from_mode(0o755)).map_err(|e| format!("chmod {}: {e}", p.display()))
@@ -1701,4 +1704,30 @@ mod tests {
             assert!(!session_ok(bad), "{bad:?}");
         }
     }
+}
+
+#[cfg(windows)]
+fn set_exec(_p: &Path) -> Result<(), String> {
+    Err(am_base::platform::unsupported("herdr executable replacement").to_string())
+}
+
+#[cfg(windows)]
+pub async fn post_herdr_update(headers: HeaderMap) -> Result<Response, LcError> {
+    if headers.contains_key("X-AM-Bot-Id") || headers.contains_key("X-AM-Bot-Token") {
+        return Err(LcError::Forbidden(json!({"error":"forbidden","reason":"ui_only"})));
+    }
+    Err(am_base::platform::unsupported_request("herdr update"))
+}
+
+#[cfg(windows)]
+pub async fn start(
+    _app: &Arc<App>,
+    _headers: &HeaderMap,
+    _host: &str,
+    _target: Option<&str>,
+    _current_target: Option<String>,
+    _ops: Arc<dyn Ops>,
+    _timing: Timing,
+) -> Result<Value, LcError> {
+    Err(am_base::platform::unsupported_request("herdr update"))
 }

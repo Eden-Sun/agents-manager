@@ -542,6 +542,7 @@ pub(crate) fn cost_usd(model: &str, u: &Usage) -> Option<f64> {
     cost_microusd(model, u).map(|m| m as f64 / 1e6)
 }
 
+#[cfg(unix)]
 fn append_spend(path: &std::path::Path, line: &Value) -> std::io::Result<()> {
     use std::io::Write;
     use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
@@ -1421,4 +1422,9 @@ mod tests {
         assert_eq!(defaults.claude_use_state("message_translate").unwrap().max_per_hour, 0);
         std::fs::remove_dir_all(&dir).ok();
     }
+}
+
+#[cfg(windows)]
+fn append_spend(_path: &std::path::Path, _line: &Value) -> std::io::Result<()> {
+    Err(am_base::platform::unsupported("private spending log"))
 }

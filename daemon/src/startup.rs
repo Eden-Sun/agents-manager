@@ -121,6 +121,7 @@ pub struct Prepared {
 
 /// `env_dir` 由呼叫端傳（`serve` 傳 [`env_dir()`]）：本機 bot 的 pane 都被注入 `AM_DATA_DIR`，
 /// 測試若自己讀行程 env，在 pane 裡跑 `cargo test` 就會被「AM_DATA_DIR 不一致」擋掉（review3 c3 L8）。
+#[cfg(unix)]
 pub fn prepare(config_arg: Option<PathBuf>, env_dir: Option<PathBuf>, wait: std::time::Duration) -> Result<Prepared> {
     let config_given = config_arg.is_some();
     let cfg_path = config_path(config_arg, env_dir.clone())?;
@@ -208,6 +209,7 @@ pub fn instance() -> Option<String> {
 /// 資料目錄的獨佔鎖，活到行程結束為止（`flock` 綁在 fd 上，關檔／行程死掉就自動放開）。
 #[derive(Debug)]
 pub struct DirLock {
+    #[cfg(unix)]
     file: std::fs::File,
 }
 
@@ -215,6 +217,7 @@ pub struct DirLock {
 pub const LOCK_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
 
 /// 對 `<dir>/daemon.lock` 拿獨佔鎖。拿不到就回錯，呼叫端在**碰 DB 之前**就停住。
+#[cfg(unix)]
 pub fn lock_dir(dir: &Path, wait: std::time::Duration) -> Result<DirLock> {
     use std::io::{Seek, Write};
     use std::os::unix::io::AsRawFd;
@@ -256,6 +259,7 @@ pub fn lock_dir(dir: &Path, wait: std::time::Duration) -> Result<DirLock> {
     Ok(DirLock { file })
 }
 
+#[cfg(unix)]
 impl Drop for DirLock {
     fn drop(&mut self) {
         use std::os::unix::io::AsRawFd;
@@ -292,7 +296,8 @@ fn normalize(p: &Path) -> Result<PathBuf> {
     for comp in abs.components() {
         match comp {
             Component::Prefix(prefix) => out = PathBuf::from(prefix.as_os_str()),
-            Component::RootDir | Component::CurDir => {}
+            Component::RootDir => out.push(comp.as_os_str()),
+            Component::CurDir => {}
             Component::ParentDir => {
                 out.pop();
                 pending = pending.saturating_sub(1);
@@ -588,4 +593,14 @@ mod tests {
         assert!(lock_file.exists());
         std::fs::remove_dir_all(&dir).ok();
     }
+}
+
+#[cfg(windows)]
+pub fn prepare(_config_arg: Option<PathBuf>, _env_dir: Option<PathBuf>, _wait: std::time::Duration) -> Result<Prepared> {
+    Err(am_base::platform::unsupported("exclusive daemon data directory lock").into())
+}
+
+#[cfg(windows)]
+pub fn lock_dir(_dir: &Path, _wait: std::time::Duration) -> Result<DirLock> {
+    Err(am_base::platform::unsupported("exclusive daemon data directory lock").into())
 }

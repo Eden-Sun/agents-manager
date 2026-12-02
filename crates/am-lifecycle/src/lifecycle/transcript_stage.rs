@@ -11,6 +11,7 @@
 
 use std::ffi::OsStr;
 use std::io::Write;
+#[cfg(unix)]
 use std::os::unix::fs::MetadataExt as _;
 use std::path::{Path, PathBuf};
 
@@ -27,6 +28,7 @@ pub enum Staged {
 }
 
 /// 來源的形狀與種類：`<projects>/<key>/<name>.jsonl`，一般檔、不是符號連結。
+#[cfg(unix)]
 pub fn is_claude_transcript(src: &Path) -> bool {
     let Some(cwd_dir) = src.parent() else { return false };
     let Some(projects_dir) = cwd_dir.parent() else { return false };
@@ -50,6 +52,7 @@ pub fn has_claude_transcript_shape(path: &str) -> bool {
 }
 
 /// `a` 的內容是不是 `b` 開頭那一段（`a` 比 `b` 短或一樣長）。
+#[cfg(unix)]
 pub fn is_prefix_of(a: &std::fs::File, b: &std::fs::File) -> std::io::Result<bool> {
     use std::os::unix::fs::FileExt as _;
     let (mut ba, mut bb) = (vec![0u8; 64 * 1024], vec![0u8; 64 * 1024]);
@@ -75,10 +78,12 @@ pub fn is_prefix_of(a: &std::fs::File, b: &std::fs::File) -> std::io::Result<boo
 }
 
 /// 把 `src` 放到 `dest_dir/fname`（規則見檔頭）。
+#[cfg(unix)]
 pub fn stage_file(src: &Path, dest_dir: &Path, fname: &OsStr) -> std::io::Result<Staged> {
     stage_file_after_missing_check(src, dest_dir, fname, || {})
 }
 
+#[cfg(unix)]
 fn stage_file_after_missing_check(
     src: &Path,
     dest_dir: &Path,
@@ -219,4 +224,19 @@ pub mod test_seams {
     pub fn stage_file_after_missing_check(src: &Path, dest_dir: &Path, fname: &OsStr, after_missing_check: impl FnOnce()) -> std::io::Result<Staged> {
         super::stage_file_after_missing_check(src, dest_dir, fname, after_missing_check)
     }
+}
+
+#[cfg(windows)]
+pub fn is_claude_transcript(_src: &Path) -> bool {
+    false
+}
+
+#[cfg(windows)]
+pub fn is_prefix_of(_a: &std::fs::File, _b: &std::fs::File) -> std::io::Result<bool> {
+    Err(am_base::platform::unsupported("trusted transcript comparison"))
+}
+
+#[cfg(windows)]
+pub fn stage_file(_src: &Path, _dest_dir: &Path, _fname: &OsStr) -> std::io::Result<Staged> {
+    Err(am_base::platform::unsupported("private transcript staging"))
 }

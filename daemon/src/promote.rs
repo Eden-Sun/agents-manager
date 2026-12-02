@@ -24,6 +24,7 @@ use axum::response::{IntoResponse, Response};
 use axum::Json;
 use serde::Deserialize;
 use serde_json::{json, Value};
+#[cfg(unix)]
 use std::os::unix::fs::MetadataExt as _;
 use std::path::{Path as FsPath, PathBuf};
 use std::sync::Arc;
@@ -152,11 +153,13 @@ struct FileVersion {
     ctime_nsec: i64,
 }
 
+#[cfg(unix)]
 fn file_identity(file: &std::fs::File) -> std::io::Result<FileIdentity> {
     let m = file.metadata()?;
     Ok(FileIdentity { dev: m.dev(), ino: m.ino() })
 }
 
+#[cfg(unix)]
 fn file_version(file: &std::fs::File) -> std::io::Result<FileVersion> {
     let m = file.metadata()?;
     Ok(FileVersion {
@@ -185,6 +188,7 @@ impl Staged {
 
 /// 複製到 `dest_dir/<sid>.jsonl`：來源與目標是同一個檔就什麼都不做；目標已存在且內容相同視為上次留下的
 /// （冪等）；內容不同就拒絕，不覆寫。
+#[cfg(unix)]
 fn stage_transcript(src: &FsPath, dest_dir: &FsPath, session_id: &str) -> Result<Staged, LcError> {
     use lifecycle::transcript_stage as ts;
     let dest = dest_dir.join(format!("{session_id}.jsonl"));
@@ -282,6 +286,7 @@ fn validate_complete_transcript(file: &mut std::fs::File) -> std::io::Result<()>
 
 /// 停止 transcript writer 後，把這次 promote 擁有的 staged inode 原子更新成最後一致的來源。
 /// 舊 intent 沒有 ownership metadata 時，只能在目標已等於來源時完成，不猜測是否可以覆寫。
+#[cfg(unix)]
 pub(crate) fn finalize_staged_transcript(
     src: &FsPath,
     dest: &FsPath,
@@ -439,6 +444,7 @@ pub(crate) fn user_bot_cfg(child: &db::Bot, new_id: &str, name: &str, model: &Op
 }
 
 /// `POST /api/bots/:id/promote` —— 見模組說明。
+#[cfg(unix)]
 pub async fn promote_bot(
     State(app): State<Arc<App>>,
     Path(id): Path<String>,
@@ -459,6 +465,7 @@ pub async fn promote_bot(
 }
 
 /// promote 的本體（見 `promote_bot`）：在脫離出去的 task 裡跑，回傳要給 client 的 body。
+#[cfg(unix)]
 async fn promote_detached(app: Arc<App>, id: String, req: PromoteReq) -> Result<Value, LcError> {
     let lock = app.bot_lock(&id).await;
     let _g = lock.lock().await;
@@ -1513,4 +1520,28 @@ mod tests {
         assert!(!deleted && run.is_some(), "child 照跑");
         assert!(!r.dest().exists(), "複製收回");
     }
+}
+
+#[cfg(windows)]
+pub(crate) fn finalize_staged_transcript(
+    _src: &FsPath,
+    _dest: &FsPath,
+    _session_id: &str,
+    _source_identity: Option<FileIdentity>,
+    _staged_identity: Option<FileIdentity>,
+) -> Result<(), LcError> {
+    Err(am_base::platform::unsupported_request("trusted transcript promotion"))
+}
+
+#[cfg(windows)]
+pub async fn promote_bot(
+    State(_app): State<Arc<App>>,
+    Path(_id): Path<String>,
+    Extension(principal): Extension<crate::api::RequestPrincipal>,
+    _body: Option<Json<PromoteReq>>,
+) -> Result<Response, LcError> {
+    if principal != crate::api::RequestPrincipal::User {
+        return Err(LcError::Forbidden(json!({"error":"forbidden","reason":"user_only"})));
+    }
+    Err(am_base::platform::unsupported_request("trusted transcript promotion"))
 }

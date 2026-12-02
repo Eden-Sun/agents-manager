@@ -78,6 +78,7 @@ fn user_only(principal: &RequestPrincipal) -> Result<(), LcError> {
     Ok(())
 }
 
+#[cfg(unix)]
 pub(crate) fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     use std::io::Write as _;
     use std::os::unix::fs::OpenOptionsExt as _;
@@ -3377,4 +3378,9 @@ pub(crate) mod tests {
 
         set_test_sender(None);
     }
+}
+
+#[cfg(windows)]
+pub(crate) fn write_private(_path: &Path, _bytes: &[u8]) -> std::io::Result<()> {
+    Err(am_base::platform::unsupported("private Web Push state ACL"))
 }

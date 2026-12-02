@@ -136,3 +136,11 @@ fn private_files_fail_before_creating_or_truncating_anything() {
     assert!(!missing_file.exists());
     assert_eq!(std::fs::read(existing).unwrap(), b"sentinel");
 }
+
+pub(crate) async fn local_shell_output(_script: &str, _limit: Duration) -> io::Result<std::process::Output> {
+    Err(super::unsupported("local POSIX shell"))
+}
+
+pub async fn wait_for_shutdown_signal() {
+    let _ = tokio::signal::ctrl_c().await;
+}

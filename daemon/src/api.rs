@@ -1784,6 +1784,7 @@ fn fs_dir_denied(path: &std::path::Path, home: &std::path::Path, data_dir: &std:
         .is_some_and(|first| first.as_os_str().to_string_lossy().starts_with(".claude-"))
 }
 
+#[cfg(unix)]
 fn local_dir_entries(path: &std::path::Path, hidden: bool) -> std::io::Result<(Vec<Value>, bool)> {
     use std::os::unix::io::AsRawFd as _;
     let components = if path == std::path::Path::new("/") {
@@ -3793,6 +3794,7 @@ async fn preview_start(State(app): State<Arc<App>>, Path(id): Path<String>, body
     };
     Ok(Json(crate::preview::start(&app, &id, req).await?).into_response())
 }
+#[cfg(unix)]
 async fn preview_ticket(State(app): State<Arc<App>>, Path(id): Path<String>, headers: HeaderMap) -> Result<Response, LcError> {
     Ok(Json(crate::preview_proxy::ticket(&app, &id, &headers).await?).into_response())
 }
@@ -4124,6 +4126,7 @@ pub(crate) async fn restore_bot(State(app): State<Arc<App>>, Path(id): Path<Stri
             match crate::bot_trash::restore_kind(&app.data_dir, &id, Some(crate::bot_trash::SHARE_WORKSPACE), &ws_path) {
                 Ok(Some(from)) => tracing::info!(bot = %id, from = %from.display(), to = %ws, "restored restricted share workspace from bots-trash"),
                 Ok(None) => {
+                    #[cfg(unix)]
                     if !ws_path.exists() {
                         let mut b = std::fs::DirBuilder::new();
                         b.recursive(true);
@@ -4196,6 +4199,7 @@ async fn host_bots_requiring_attention(app: &Arc<App>, host: &str) -> Result<Vec
     .map_err(any_err)?)
 }
 
+#[cfg(unix)]
 async fn create_host(
     State(app): State<Arc<App>>,
     Query(q): Query<DeleteQuery>,
@@ -4374,6 +4378,7 @@ async fn delete_host(
     Ok((StatusCode::OK, Json(json!({}))).into_response())
 }
 
+#[cfg(unix)]
 async fn reconnect_host(
     State(app): State<Arc<App>>,
     Path(name): Path<String>,
@@ -5220,6 +5225,7 @@ async fn get_mem(State(app): State<Arc<App>>) -> Result<Json<Value>, LcError> {
 }
 
 /// SPEC §15.4.
+#[cfg(unix)]
 async fn get_mem_processes(State(app): State<Arc<App>>, Query(q): Query<HashMap<String, String>>) -> Result<Json<Value>, LcError> {
     let host = q.get("host").cloned().unwrap_or_else(|| crate::config::LOCAL_HOST.to_string());
     if app.hosts.get(&host).await.is_none() {
@@ -5268,6 +5274,7 @@ fn kill_signal(body: &Value) -> Result<&'static str, LcError> {
 
 /// SPEC §15.4. Guard rails (in the tree, never herdr／daemon, never a bot) live in `memproc::kill`,
 /// which re-samples first and confirms the pid is still the same process in the same command (#526).
+#[cfg(unix)]
 async fn kill_mem_process(State(app): State<Arc<App>>, Json(body): Json<Value>) -> Result<Json<Value>, LcError> {
     let host = body.get("host").and_then(|v| v.as_str()).unwrap_or(crate::config::LOCAL_HOST).to_string();
     let pid = kill_pid(&body)?;
@@ -7737,3 +7744,35 @@ mod openai_api_balance_tests;
 
 #[cfg(test)]
 mod project_relocate_tests;
+
+#[cfg(windows)]
+fn local_dir_entries(_path: &std::path::Path, _hidden: bool) -> std::io::Result<(Vec<Value>, bool)> {
+    Err(am_base::platform::unsupported("trusted directory listing"))
+}
+
+#[cfg(windows)]
+async fn create_host(Extension(principal): Extension<RequestPrincipal>) -> Result<Response, LcError> {
+    require_user(&principal)?;
+    Err(am_base::platform::unsupported_request("SSH remote host"))
+}
+
+#[cfg(windows)]
+async fn reconnect_host(Extension(principal): Extension<RequestPrincipal>) -> Result<Response, LcError> {
+    require_user(&principal)?;
+    Err(am_base::platform::unsupported_request("SSH remote host"))
+}
+
+#[cfg(windows)]
+async fn get_mem_processes() -> Result<Json<Value>, LcError> {
+    Err(am_base::platform::unsupported_request("process listing"))
+}
+
+#[cfg(windows)]
+async fn kill_mem_process() -> Result<Json<Value>, LcError> {
+    Err(am_base::platform::unsupported_request("PID-based process termination"))
+}
+
+#[cfg(windows)]
+async fn preview_ticket() -> Result<Response, LcError> {
+    Err(am_base::platform::unsupported_request("preview stream"))
+}
