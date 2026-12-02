@@ -78,7 +78,7 @@ windows-gnu 45。選測省不掉 `agents-managerd` 的編譯與 windows-gnu，�
 約一半的握鎖時間沒有在編譯，其中 239 輪是等不到窗口、約 3 分鐘後放棄。12-02 有等到鎖的 11 輪 CI 合計等 3830 秒：
 2202 秒落在 cargo，1635 秒落在等窗口與換版（6 輪整段都是後者）。
 
-改動（`b2031ac03`）：kick 建完後在鎖目錄寫 `phase`＝`swap`，CI 看到就不再等。依當天的資料回推，等待會從 3830 秒降到約 2200 秒；
+改動（commit「stop holding CI back while a deploy waits for its window or swaps」）：kick 建完後在鎖目錄寫 `phase`＝`swap`，CI 看到就不再等。依當天的資料回推，等待會從 3830 秒降到約 2200 秒；
 這是用 log 回推，不是上線後的實測。
 
 - 不會多出搶編譯：建置階段照舊讓路；沒有 `phase` 檔（舊 kick、disk-gc）一律當成建置中。
