@@ -85,3 +85,37 @@ test('pinch-to-zoom scales image up to 5x while blocking page pinch-zoom, and st
   assert.equal(picture().getAttribute('aria-pressed'), 'false', '再次單純點一下縮回整張')
   assert.equal(document.querySelector('.image-viewer-scale'), null)
 })
+test('phone: panel expands while zoomed or pinching and fits again afterwards', async () => {
+  await open()
+  const panel = () => document.querySelector<HTMLElement>('.image-viewer-panel')!
+  const picture = () => document.querySelector<HTMLButtonElement>('.image-viewer-picture')!
+  const expanded = () => panel().classList.contains('expanded')
+  assert.equal(expanded(), false)
+  await act(() => picture().click())
+  assert.equal(expanded(), true)
+  await act(() => picture().click())
+  assert.equal(expanded(), false)
+  const at = (d: number) => [{ clientX: 200 - d, clientY: 200 }, { clientX: 200 + d, clientY: 200 }]
+  await act(() => stage().dispatchEvent(touchEv('touchstart', at(50))))
+  await act(() => stage().dispatchEvent(touchEv('touchmove', at(100))))
+  assert.equal(expanded(), true)
+  await act(() => stage().dispatchEvent(touchEv('touchmove', at(40))))
+  assert.equal(expanded(), true, '雙指進行中縮回 1× 不收合')
+  await act(() => stage().dispatchEvent(touchEv('touchend', [], at(40))))
+  assert.equal(expanded(), false)
+})
+test('phone: the backdrop closes, blank space inside the panel does not', async () => {
+  const original = window.matchMedia
+  window.matchMedia = ((query: string) => ({ matches: query === '(max-width: 640px)' })) as typeof window.matchMedia
+  try {
+    await open()
+    await act(() => document.querySelector<HTMLElement>('.image-viewer-panel')!.click())
+    await act(() => stage().click())
+    await act(() => document.querySelector<HTMLElement>('.image-viewer-panel footer')!.click())
+    assert.ok(dialog())
+    await act(() => dialog()!.click())
+    assert.equal(dialog(), null)
+  } finally {
+    window.matchMedia = original
+  }
+})
