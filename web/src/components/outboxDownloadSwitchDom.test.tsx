@@ -307,3 +307,12 @@ test('剩餘時間獨立於 .outbox-meta-ttl 且不縮排，來源名過長時�
   assert.match(ttlEl.textContent ?? '', /剩 \d+ 分鐘|minute/)
   assert.doesNotMatch(textEl.textContent ?? '', /剩 \d+ 分鐘|minute/)
 })
+
+test('outboxFiles.css 的 .outbox-name 允許最多兩行換行而非單行截斷', async () => {
+  const { readFileSync } = await import('node:fs')
+  const css = readFileSync(new URL('./outboxFiles.css', import.meta.url), 'utf8')
+  const block = css.match(/\.outbox-name\s*\{([^}]*)\}/)?.[1] ?? ''
+  assert.match(block, /line-clamp:\s*2/)
+  assert.match(block, /overflow-wrap:\s*anywhere/)
+  assert.doesNotMatch(block, /white-space:\s*nowrap/)
+})

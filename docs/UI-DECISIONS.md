@@ -1972,3 +1972,7 @@ bot 其實還在正常回合（codex 7d 寫 0、codex-sol 還在回）。
 
 - 開關位在「環境設定 → 主機」。開啟前以應用程式內的確認框說明同網路任何人可免密操作 AG Man、叫 bot 執行指令。開啟後顯示可複製的實際位址。關閉會立即中斷其他裝置（含 Tailscale Serve）。
 - 新安裝預設關閉。既有 Linux／macOS 直接執行的安裝升級後維持開放，打包版 macOS app 與 Windows 維持本機限定。
+
+## 檔案暫存檔名允許最多兩行換行（2026-12-02，使用者拍板）
+
+- 「bot 給你的檔案」（`OutboxFiles` 與手機 `PhoneOutboxTray` 共用的 `.outbox-name`）由單行 `white-space: nowrap` 改為最多兩行自動換行（`-webkit-line-clamp: 2`、`line-clamp: 2`、`overflow-wrap: anywhere`、`line-height: 1.35`）。短檔名仍佔 1 行；前綴相同、結尾不同的長檔名（如日期／版本號）在窄側欄不需 hover 就能直接分辨。
