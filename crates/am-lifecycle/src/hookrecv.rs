@@ -1026,7 +1026,8 @@ pub const AGY_SUBAGENT_REASON: &str = "agy built-in subagent event (rootConversa
 
 /// #2257：agy 1.5.22 的內建子 agent 也跑同一份 hook，`rootConversationId` 是主對話的 id。
 /// 反過來不成立：AG Man 複製的對話（`agy_session::clone_conversation`）與直接接回的子對話，自己是主對話、root 卻是別段。
-/// 所以 root 不等時再看這段對話是不是這個 run 綁著／要接回的、或這顆 bot 的複本；run 還沒綁任何對話時一律當主對話，免得回合收不到。
+/// 所以 root 不等時再看這段對話是不是這個 run 綁著／要接回的、或這顆 bot 的複本。
+/// run 還沒綁任何對話時也一樣判：新對話的 root 都等於自己，root 不等又不是複本的就是子 agent，它的 hook 可能比主對話的先到。
 /// 查不到 DB 回錯，由收件匣重試，不當成子 agent 丟掉。
 async fn agy_subagent_event(pool: &sqlx::SqlitePool, bot_id: &str, run: Option<&db::Run>, kind: &HookKind, p: &Value) -> Result<bool> {
     let about_conversation = match kind {
@@ -1043,8 +1044,7 @@ async fn agy_subagent_event(pool: &sqlx::SqlitePool, bot_id: &str, run: Option<&
         return Ok(false);
     }
     let Some(run) = run else { return Ok(false) };
-    let bound: Vec<&str> = [&run.native_session_id, &run.resume_session_id].into_iter().filter_map(|s| s.as_deref()).map(str::trim).filter(|s| !s.is_empty()).collect();
-    if bound.is_empty() || bound.contains(&conv) {
+    if [&run.native_session_id, &run.resume_session_id].into_iter().any(|s| s.as_deref().map(str::trim) == Some(conv)) {
         return Ok(false);
     }
     let copy: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM agy_conversation_copies WHERE id = ? AND bot_id = ?)")

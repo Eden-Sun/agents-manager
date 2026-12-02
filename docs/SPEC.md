@@ -4351,10 +4351,10 @@ agy 沒有每次啟動指定 hook 的旗標，設定又是使用者（和 Gemini
 
 **內建子 agent 的事件（`agy_subagent_event`，#2257，agy 1.5.22 實測）**：agy 的 `invoke_subagent` 子對話也跑同一份 hook（`SessionStart`／`PreInvocation`／`Stop`），`conversationId` 是子對話、`rootConversationId` 是主對話；子 agent 的 `Stop` 自己帶 `fullyIdle:true`，比主對話真正的結束早到。`rootConversationId` 存在、非空且不等於 `conversationId` 時，在處理階段（不是 `classify`）依序判：
 1. `conversationId` 是這個 run 的 `native_session_id` 或 `resume_session_id`，或登記在同一顆 bot 的 `agy_conversation_copies` → 主對話，照上表。複本（`clone_conversation`）的 root 仍是來源對話，直接接回的子對話 root 也是原本的主對話，所以「root 不等」本身不代表子 agent。
-2. 這個 run 還沒綁任何對話、也沒有要接回的（或沒有在跑的 run）→ 當主對話，免得收不到回合。
-3. 其餘 → 子 agent：整則 Ignore（原因 `AGY_SUBAGENT_REASON`），不換 session、不完成也不判失敗、不記撞限，`fullyIdle:false` 也不當主對話的忙碌證據。
+2. 沒有在跑的 run → 照上表（沒有 session 可換、沒有回合可收）。
+3. 其餘 → 子 agent，**run 還沒綁任何對話時也一樣**（子 agent 的 `SessionStart` 可能比主對話的識別 hook 先到，綁上去之後它的 `Stop` 會提早收掉主回合；新主對話的 root 都等於自己，複本在啟動前就登記，不會落到這裡）：整則 Ignore（原因 `AGY_SUBAGENT_REASON`），不換 session、不完成也不判失敗、不記撞限，`fullyIdle:false` 也不當主對話的忙碌證據。
 
-查 DB 失敗回錯，由收件匣重試。欄位缺漏（1.5.22 以前）或相等時行為不變。TUI 的 `/fork`、`/clear` 產生的新對話 root 都等於自己（從複本或子對話 `/fork` 也是）；`/resume` 切到 root 不等的對話時，statusLine 在切換當下就回報新的 `conversation_id` 並改寫 `native_session_id`，下一則 prompt 的 hook 走第 1 條。使用者自己換掉 statusLine 時沒有這個信標，切到這種對話的回合改由終端備援收。`PostToolUse` 不訂：它的 `result` 沒有使用者，訂了每次工具呼叫都多跑一個同步 hook 行程。
+查 DB 失敗回錯，由收件匣重試。欄位缺漏（1.5.22 以前）或相等時行為不變。TUI 的 `/fork`、`/clear` 產生的新對話 root 都等於自己（從複本或子對話 `/fork` 也是）；`/resume` 切到 root 不等的對話時，statusLine 在切換當下就回報新的 `conversation_id` 並改寫 `native_session_id`，下一則 prompt 的 hook 走第 1 條。使用者自己換掉 statusLine 時沒有這個信標，切到這種對話（或 bot 的啟動參數自己帶 `--conversation=<子對話>`）的回合改由終端備援收。`PostToolUse` 不訂：它的 `result` 沒有使用者，訂了每次工具呼叫都多跑一個同步 hook 行程。
 
 **agy 的終端備援（`try_fallback`）**：agy 的輸入列在思考與工具之間一直可見、herdr 也會短暫判 idle，所以備援先查證據，不能只看畫面：
 1. 先讀 run 的 transcript（`agy_session::load`＋`parse_turns`）：最後一問對得上這個回合的 prompt 時，已結束（最後一筆是給使用者的 `PLANNER_RESPONSE`）就用它的文字收尾，訊息 `source=transcript`、不標 incomplete、回合 `completed`；還沒結束且最後一筆紀錄在 180 秒內＝還在工作，不收。
