@@ -231,6 +231,7 @@ pub fn ensure(data_dir: &Path, bot_id: &str) -> Option<PathBuf> {
 /// [`trusted_open::read_dir_bound`]，可信檢查跟列舉共用同一次 `openat` 鏈開出來的同一個 fd，不是
 /// 「查完路徑安全 → 再用路徑名字重新 open 一次去列」（issue #96，跟 #89 是同一個形狀）。
 /// `Ok(None)`：這一段還沒建過，不算不安全（還沒寫過、被清理收掉）。`Err(())`：符號連結或不是同一個 owner。
+#[cfg(unix)]
 pub fn open_trusted_dir(data_dir: &Path, dir: &Path) -> Result<Option<std::fs::File>, ()> {
     use std::os::unix::fs::MetadataExt as _;
     let owner = std::fs::metadata(data_dir).map(|m| m.uid()).map_err(|_| ())?;
@@ -408,6 +409,7 @@ fn content_disposition_with_type(name: &str, disp_type: &str) -> String {
 /// 深度上限 [`WALK_MAX_DEPTH`]、總項目數上限 [`WALK_MAX_ENTRIES`]；隱藏項目與 [`withheld_name`]（目錄名也算）整個略過，
 /// 內容擋（[`content_is_withheld`]）逐檔照套。`strict` ＝ 任何一步讀不了就整個失敗（分享入口），否則當作要擋、略過那一項。
 /// 檔案以相對路徑（`子資料夾/檔名`，[`WALK_MAX_DEPTH`] 層以內）收進 `files`：（name、size、mtime、搬入時間）。
+#[cfg(unix)]
 fn walk_scan(
     dir: &std::fs::File,
     rel_prefix: &str,
@@ -571,6 +573,7 @@ async fn outbox_of(app: &impl OutboxEnv, bot_id: &str) -> Result<PathBuf, LcErro
 }
 
 /// `GET /api/bots/{id}/outbox` — 這顆 bot 交給使用者的檔案（新的排前面），各自還剩多久被清掉。
+#[cfg(unix)]
 pub async fn list_for(app: &impl crate::outbox_remote::OutboxRemoteEnv, id: String) -> Result<Response, LcError> {
     let resp = list_outbox_files(app, id.clone()).await?;
     let extra = match crate::agy_images::outbox_entries(app.db_pool(), &id, now_secs()).await {
@@ -650,6 +653,7 @@ async fn list_outbox_files(app: &impl crate::outbox_remote::OutboxRemoteEnv, id:
 
 /// `GET /api/bots/{id}/outbox/file?path=…` — 一律當附件下載。整段路徑驗證＋open＋fstat＋讀內容都走
 /// [`open_outbox_entry`] 那條 fd-bound 的鏈，不再分開「驗證路徑」與「用路徑重新讀」兩步（issue #89）。
+#[cfg(unix)]
 pub async fn file_for(app: &impl crate::outbox_remote::OutboxRemoteEnv, id: String, q: std::collections::HashMap<String, String>) -> Result<Response, LcError> {
     use std::os::unix::fs::MetadataExt as _;
     let not_found = || LcError::NotFound("file".into());
@@ -731,6 +735,7 @@ pub async fn share_file(app: &impl OutboxEnv, bot_id: &str, requested: &str) -> 
 
 /// [`share_file`] 的實作：照 [`share_file_read_with_limit`] 同一條鏈（`bot_place` → fd-bound 開檔 → fstat 大小上限），
 /// 只讀檔頭 64 bytes 做內容黑名單（`read_at`，不動游標），之後把**同一個 fd** 包成串流 body 送出。
+#[cfg(unix)]
 pub async fn share_file_stream(app: &impl OutboxEnv, bot_id: &str, requested: &str) -> Result<Response, ShareFileError> {
     use std::os::unix::fs::{FileExt as _, MetadataExt as _};
     use tokio::io::AsyncReadExt as _;
@@ -803,6 +808,7 @@ pub struct ShareFileRead {
 /// 同 [`share_file_bytes`]，但允許呼叫端指定讀取上限（例如 SVG 檢查只需 4 MiB）。
 /// 回傳包含 metadata（ino、mtime_ns、ctime_ns），方便做版本指紋檢查。
 /// 超過上限會在讀檔前由 fstat 拒絕，不進行記憶體配置與實際內容讀取。
+#[cfg(unix)]
 pub async fn share_file_read_with_limit(
     app: &impl OutboxEnv,
     bot_id: &str,
@@ -865,4 +871,51 @@ pub async fn share_file_bytes_with_limit(
 /// 不讓它掉進 SPA fallback 回一頁 HTML 200，舊分頁也看得出「這條路沒了」。
 pub async fn scratchpad_gone() -> LcError {
     LcError::NotFound("scratchpad".into())
+}
+
+#[cfg(windows)]
+pub fn open_trusted_dir(_data_dir: &Path, _dir: &Path) -> Result<Option<std::fs::File>, ()> {
+    Err(())
+}
+
+#[cfg(windows)]
+fn walk_scan(
+    _dir: &std::fs::File,
+    _rel_prefix: &str,
+    _depth: usize,
+    _max_depth: usize,
+    _files: &mut Vec<(String, u64, u64, u64, String)>,
+    _seen: &mut usize,
+    _strict: bool,
+) -> Result<(), ()> {
+    Err(())
+}
+
+#[cfg(windows)]
+pub async fn list_for(_app: &impl crate::outbox_remote::OutboxRemoteEnv, _id: String) -> Result<Response, LcError> {
+    Err(LcError::Unprocessable(json!({"reason":"unsupported_on_windows"})))
+}
+
+#[cfg(windows)]
+pub async fn file_for(
+    _app: &impl crate::outbox_remote::OutboxRemoteEnv,
+    _id: String,
+    _q: std::collections::HashMap<String, String>,
+) -> Result<Response, LcError> {
+    Err(LcError::Unprocessable(json!({"reason":"unsupported_on_windows"})))
+}
+
+#[cfg(windows)]
+pub async fn share_file_stream(_app: &impl OutboxEnv, _bot_id: &str, _requested: &str) -> Result<Response, ShareFileError> {
+    Err(ShareFileError::Unavailable)
+}
+
+#[cfg(windows)]
+pub async fn share_file_read_with_limit(
+    _app: &impl OutboxEnv,
+    _bot_id: &str,
+    _requested: &str,
+    _max_bytes: u64,
+) -> Result<ShareFileRead, ShareFileError> {
+    Err(ShareFileError::Unavailable)
 }

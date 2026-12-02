@@ -9,7 +9,9 @@ use anyhow::{anyhow, Context, Result};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::SystemTime;
+#[cfg(unix)]
+use std::time::UNIX_EPOCH;
 
 #[cfg(test)]
 type DiskReadHook = Option<Box<dyn Fn(&Path)>>;
@@ -2730,6 +2732,7 @@ fn resolve_write_target(path: &Path) -> Result<PathBuf> {
     }
 }
 
+#[cfg(unix)]
 fn write_resolved(target: &Path, base: Option<&str>, cfg: &ConfigFile) -> Result<()> {
     use std::io::Write as _;
     let text = match base {
@@ -4121,4 +4124,9 @@ mod claude_exclude_dynamic_default_tests {
         let v = serde_json::to_value(ConfigFile::default()).unwrap();
         assert!(v.get("claude").is_none(), "{v}");
     }
+}
+
+#[cfg(windows)]
+fn write_resolved(_target: &Path, _base: Option<&str>, _cfg: &ConfigFile) -> Result<()> {
+    Err(std::io::Error::new(std::io::ErrorKind::Unsupported, "unsupported_on_windows: private config rewrite").into())
 }

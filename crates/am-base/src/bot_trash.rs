@@ -41,6 +41,7 @@ fn create_root(data_dir: &Path) -> std::io::Result<File> {
     crate::trusted_open::create_bound_dirs(data_dir, &[OsStr::new("bots-trash")])
 }
 
+#[cfg(unix)]
 fn path_parent(data_dir: &Path, path: &Path, create: bool) -> std::io::Result<(File, OsString)> {
     if let Ok(relative) = path.strip_prefix(data_dir) {
         let components = crate::trusted_open::safe_relative_components(relative).ok_or_else(|| std::io::Error::new(std::io::ErrorKind::InvalidInput, "path has no safe entry name"))?;
@@ -75,6 +76,11 @@ fn path_parent(data_dir: &Path, path: &Path, create: bool) -> std::io::Result<(F
         crate::trusted_open::open_dir(parent)?
     };
     Ok((dir, name.to_os_string()))
+}
+
+#[cfg(windows)]
+fn path_parent(_data_dir: &Path, _path: &Path, _create: bool) -> std::io::Result<(File, OsString)> {
+    Err(crate::platform::unsupported("trusted trash directory"))
 }
 
 pub fn now_ms() -> u128 {

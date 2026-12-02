@@ -245,6 +245,7 @@ pub async fn ensure(app: &impl crate::capabilities::Db, session_id: &str) {
 
 /// 檔案那一半。檔案比倒回當時短＝被換過了，當作作廢。
 /// 只開一次檔（讀＋附加、不跟 symlink）：決定與寫入用同一個 fd，寫之前再驗長度與路徑（issue #851）。
+#[cfg(unix)]
 pub fn apply(path: &Path, session_id: &str, leaf: &Leaf, len: u64) -> std::io::Result<Need> {
     use std::os::unix::fs::OpenOptionsExt;
     let f = std::fs::OpenOptions::new().read(true).append(true).custom_flags(libc::O_NOFOLLOW).open(path)?;
@@ -257,6 +258,7 @@ pub fn apply(path: &Path, session_id: &str, leaf: &Leaf, len: u64) -> std::io::R
 /// 讀 `[len, end)` 判斷要不要補；要補就在**同一個 fd** 上重驗長度（變長＝有人剛寫了東西，重來）與路徑（`path` 不再指向這個檔＝被換掉，作廢）才寫。
 /// 最多重試 3 次，都在長就回 `WouldBlock`（`ensure` 記 warn、保留 DB 那筆，下次 resume 再試）。
 /// 殘餘窗口只剩最後一次 `metadata` 到 `write` 之間；`before_append` 讓測試在判斷之後、重驗之前插進一段寫入。
+#[cfg(unix)]
 pub fn decide_and_append(f: &std::fs::File, path: &Path, session_id: &str, leaf: &Leaf, len: u64, mut before_append: impl FnMut()) -> std::io::Result<Need> {
     use std::io::Write;
     use std::os::unix::fs::{FileExt, MetadataExt};
@@ -287,4 +289,9 @@ pub fn decide_and_append(f: &std::fs::File, path: &Path, session_id: &str, leaf:
         return Ok(Need::Append);
     }
     Err(std::io::Error::from(std::io::ErrorKind::WouldBlock))
+}
+
+#[cfg(windows)]
+pub fn apply(_path: &Path, _session_id: &str, _leaf: &Leaf, _len: u64) -> std::io::Result<Need> {
+    Err(crate::platform::unsupported("transcript rewrite"))
 }

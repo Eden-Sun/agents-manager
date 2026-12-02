@@ -5,10 +5,7 @@
 //! 同目錄暫存檔（`create_new` ＋ 一開始就 0600，內容不會先以 umask 的 0644 露出來）→ 寫 → `sync_all` →
 //! 套權限 → `rename` → 目錄 `fsync` → 失敗刪暫存。
 
-use std::io::Write as _;
-use std::os::unix::fs::{OpenOptionsExt as _, PermissionsExt as _};
 use std::path::Path;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 /// 寫完之後檔案的權限。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -21,45 +18,14 @@ pub enum Mode {
 
 /// 把 `data` 原子地寫成 `path`。目錄必須已經存在。
 pub fn write(path: &Path, data: &[u8], mode: Mode) -> std::io::Result<()> {
-    static SEQ: AtomicU64 = AtomicU64::new(0);
-    let dir = path
-        .parent()
-        .filter(|d| !d.as_os_str().is_empty())
-        .unwrap_or_else(|| Path::new("."));
-    let name = path
-        .file_name()
-        .and_then(|s| s.to_str())
-        .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::InvalidInput, format!("{} 沒有檔名", path.display())))?;
-    let tmp = dir.join(format!(".{name}.am-tmp.{}.{}", std::process::id(), SEQ.fetch_add(1, Ordering::Relaxed)));
-    let written = (|| {
-        let mut f = std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&tmp)?;
-        f.write_all(data)?;
-        match mode {
-            Mode::Exact(m) => f.set_permissions(std::fs::Permissions::from_mode(m))?,
-            Mode::Preserve => {
-                if let Ok(md) = std::fs::metadata(path) {
-                    f.set_permissions(md.permissions())?;
-                }
-            }
-        }
-        f.sync_all()?;
-        drop(f);
-        std::fs::rename(&tmp, path)
-    })();
-    if let Err(e) = written {
-        let _ = std::fs::remove_file(&tmp);
-        return Err(e);
-    }
-    if let Ok(d) = std::fs::File::open(dir) {
-        let _ = d.sync_all();
-    }
-    Ok(())
+    crate::platform::write_atomic(path, data, mode)
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
-    use std::sync::atomic::AtomicBool;
+    use std::os::unix::fs::PermissionsExt as _;
+    use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::Arc;
 
     fn scratch(tag: &str) -> std::path::PathBuf {

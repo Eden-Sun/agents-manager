@@ -5,6 +5,7 @@
 //! 一次讀的量有上限（[`read_tail`]、[`read_since`]）。
 
 use std::io::{Read, Seek, SeekFrom};
+#[cfg(unix)]
 use std::os::unix::fs::{MetadataExt as _, OpenOptionsExt as _};
 use std::future::Future;
 use std::path::{Path, PathBuf};
@@ -14,6 +15,7 @@ pub(crate) const MAX_SINCE_BYTES: u64 = 32 * 1024 * 1024;
 
 /// 只開一般檔：FIFO 用 `O_NONBLOCK` 開就不會卡住、之後 `metadata` 說不是一般檔就退；`/dev/zero` 之類的裝置同樣被擋
 /// （它們的 `len()` 是 0，後面照 `read_to_end` 就是讀到記憶體滿）。
+#[cfg(unix)]
 pub fn open_regular(path: &Path) -> std::io::Result<std::fs::File> {
     let anchored = path.ancestors().find(|p| matches!(p.file_name(), Some(n) if n == "projects" || n == "sessions"));
     let f = if let Some(root) = anchored {
@@ -173,4 +175,9 @@ pub async fn local_transcript_allowed_for(src: &impl TranscriptRoots, path: &str
         return false;
     }
     path_within_roots(path, &trusted_roots_for(src).await)
+}
+
+#[cfg(windows)]
+pub fn open_regular(_path: &Path) -> std::io::Result<std::fs::File> {
+    Err(crate::platform::unsupported("trusted transcript open"))
 }

@@ -54,7 +54,7 @@ fn canonical_prefix(p: &Path) -> PathBuf {
 
 /// 沒有 `--config` 也沒有 `AM_DATA_DIR` 時的資料目錄。
 pub fn default_dir() -> PathBuf {
-    dir().unwrap_or_else(|| PathBuf::from(".")).join(".config/agents-manager")
+    crate::platform::default_data_dir()
 }
 
 /// `AM_DATA_DIR`（空字串當沒設）。`hook_cmd.rs` 的 spool 也讀同一個變數。
@@ -79,7 +79,8 @@ fn normalize(p: &std::path::Path) -> anyhow::Result<PathBuf> {
     for comp in abs.components() {
         match comp {
             Component::Prefix(prefix) => out = PathBuf::from(prefix.as_os_str()),
-            Component::RootDir | Component::CurDir => {}
+            Component::RootDir => out.push(comp.as_os_str()),
+            Component::CurDir => {}
             Component::ParentDir => {
                 out.pop();
                 pending = pending.saturating_sub(1);

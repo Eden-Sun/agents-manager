@@ -6,6 +6,18 @@ mod unix;
 mod windows;
 
 #[cfg(unix)]
-pub(crate) use unix::{connect_herdr, herdr_session_socket};
+#[path = "bound_fs_unix.rs"]
+pub(crate) mod bound_fs;
 #[cfg(windows)]
-pub(crate) use windows::{connect_herdr, herdr_session_socket};
+#[path = "bound_fs_windows.rs"]
+pub(crate) mod bound_fs;
+
+#[cfg(unix)]
+pub(crate) use unix::{append_private, connect_herdr, create_private_dir, create_private_truncate, default_data_dir, herdr_session_socket, write_atomic};
+#[cfg(windows)]
+pub(crate) use windows::{append_private, connect_herdr, create_private_dir, create_private_truncate, default_data_dir, herdr_session_socket, write_atomic};
+
+#[cfg(windows)]
+pub fn unsupported(feature: &str) -> std::io::Error {
+    std::io::Error::new(std::io::ErrorKind::Unsupported, format!("unsupported_on_windows: {feature}"))
+}

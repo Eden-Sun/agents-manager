@@ -91,3 +91,48 @@ mod tests {
         }
     }
 }
+
+pub(crate) fn create_private_dir(_dir: &Path) -> io::Result<()> {
+    Err(super::unsupported("private directory ACL"))
+}
+
+pub(crate) fn create_private_truncate(_path: &Path) -> io::Result<std::fs::File> {
+    Err(super::unsupported("private file ACL"))
+}
+
+pub(crate) fn append_private(_path: &Path) -> io::Result<std::fs::File> {
+    Err(super::unsupported("private file ACL"))
+}
+
+pub(crate) fn write_atomic(_path: &Path, _data: &[u8], _mode: crate::atomic_file::Mode) -> io::Result<()> {
+    Err(super::unsupported("private atomic file"))
+}
+
+pub(crate) fn default_data_dir() -> PathBuf {
+    std::env::var_os("APPDATA")
+        .filter(|value| !value.is_empty())
+        .map(PathBuf::from)
+        .or_else(dirs::config_dir)
+        .unwrap_or_else(|| PathBuf::from("."))
+        .join("agents-manager")
+}
+
+#[cfg(test)]
+#[test]
+fn private_files_fail_before_creating_or_truncating_anything() {
+    let dir = crate::test_dirs::scratch_dir("windows-private-files");
+    let missing_dir = dir.join("private");
+    let missing_file = dir.join("new.txt");
+    let existing = dir.join("existing.txt");
+    std::fs::write(&existing, b"sentinel").unwrap();
+    let kinds = [
+        create_private_dir(&missing_dir).unwrap_err().kind(),
+        create_private_truncate(&missing_file).unwrap_err().kind(),
+        append_private(&missing_file).unwrap_err().kind(),
+        write_atomic(&existing, b"replacement", crate::atomic_file::Mode::Preserve).unwrap_err().kind(),
+    ];
+    assert!(kinds.into_iter().all(|kind| kind == io::ErrorKind::Unsupported));
+    assert!(!missing_dir.exists());
+    assert!(!missing_file.exists());
+    assert_eq!(std::fs::read(existing).unwrap(), b"sentinel");
+}
