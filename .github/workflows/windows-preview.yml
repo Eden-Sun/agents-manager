@@ -16,6 +16,8 @@ jobs:
   build:
     runs-on: windows-latest
     timeout-minutes: 45
+    env:
+      RUSTC_WRAPPER: ""
     defaults:
       run:
         shell: pwsh
