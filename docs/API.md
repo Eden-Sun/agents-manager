@@ -554,8 +554,8 @@ A 組與 `git/push` 標「待裁示」的原因：這幾支唯一的呼叫端是
 
 ### 1.2 外部連線設定
 
-- `GET /api/settings/external-access` 回 `{"enabled":false,"urls":[]}`。開啟時 `urls` 為管理埠已綁定的外部位址。
-- `PUT /api/settings/external-access` body 為 `{"enabled":true}` 或 `{"enabled":false}`。User principal 才能使用，從關閉切到開啟另要求 loopback 對端及 loopback Host。開啟綁埠與寫設定失敗回 `409 {"error":"external_access_failed","message":"…","enabled":false}`。外部 User 關閉時，請求所在的連線也會立刻斷開。
+- `GET /api/settings/external-access` 回 `{"enabled":false,"available":false,"urls":[]}`。 `enabled` 是已保存的設定意圖，`available` 是 daemon 目前是否已允許外部連線，`urls` 是管理埠已綁定的外部位址。啟動後等待網路時可回 `{"enabled":true,"available":false,"urls":[]}`。
+- `PUT /api/settings/external-access` body 為 `{"enabled":true}` 或 `{"enabled":false}`，成功回與 GET 相同的欄位。User principal 才能使用，從關閉切到開啟另要求 loopback 對端及 loopback Host。綁埠或寫設定失敗時回 409，含當前 `enabled`、`available`、`urls`，以及 `"error":"external_access_failed"` 和 `message`。等待網路時可用 `{"enabled":false}` 取消重試。外部 User 關閉時，請求所在的連線也會立刻斷開。
 - 設定存於 `[server] external_access`。關閉會中斷外部管理與預覽代理連線，`.ts.net` Host 即使經 loopback 轉入也會拒絕。7790 分享入口有獨立政策。
 
 ## 2. `GET /api/state`

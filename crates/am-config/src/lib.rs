@@ -2603,7 +2603,7 @@ impl ConfigStore {
         self.update_guarded_inner(at, move |cfg| {
             let mut latest = toml::Table::try_from(&*cfg)?;
             for (before, applied) in edits.into_iter().rev() {
-                undo_table(&mut latest, &toml::Table::try_from(&*before)?, &toml::Table::try_from(&*applied)?);
+                config_undo::undo_table(&mut latest, &toml::Table::try_from(&*before)?, &toml::Table::try_from(&*applied)?, "")?;
             }
             *cfg = latest.try_into()?;
             Ok(())
@@ -2670,28 +2670,7 @@ impl ConfigStore {
     }
 }
 
-fn undo_table(latest: &mut toml::Table, before: &toml::Table, applied: &toml::Table) {
-    use toml::Value::Table;
-    for (key, applied_value) in applied {
-        let before_value = before.get(key);
-        if Some(applied_value) == before_value {
-            continue;
-        }
-        match (latest.get_mut(key), before_value, applied_value) {
-            (Some(latest), Some(before), applied) if latest == applied => *latest = before.clone(),
-            (Some(latest_value), None, applied) if latest_value == applied => {
-                latest.remove(key);
-            }
-            (Some(Table(latest)), Some(Table(before)), Table(applied)) => undo_table(latest, before, applied),
-            _ => {}
-        }
-    }
-    for (key, before_value) in before {
-        if !applied.contains_key(key) && !latest.contains_key(key) {
-            latest.insert(key.clone(), before_value.clone());
-        }
-    }
-}
+mod config_undo;
 
 /// Unknown keys warn, not error: an older daemon must start on a newer file, but typos must not vanish silently.
 fn parse_config(text: &str) -> Result<(ConfigFile, Vec<String>)> {

@@ -1304,11 +1304,17 @@ async fn refresh_locked(app: &Arc<App>, bot_id: &str) -> Option<Row> {
     if r.restriction_pending() {
         let Some((ports, error)) = r.pending_ports_and_error() else { return Some(r) };
         let env = fallback_env(app);
-        if !restriction_ports_released(env.as_ref(), &ports).await {
+        let closed = r.pane_id.is_none() || try_close_preview_pane(app, &r).await;
+        if !closed {
             return Some(r);
         }
-        let updated = Row { error: Some(error.to_owned()), ..r.clone() };
-        return record_refresh(app, r, updated).await;
+        let released = restriction_ports_released(env.as_ref(), &ports).await;
+        if released || r.pane_id.is_some() {
+            let error = if released { Some(error.to_owned()) } else { r.error.clone() };
+            let updated = Row { error, pane_id: None, ..r.clone() };
+            return record_refresh(app, r, updated).await;
+        }
+        return Some(r);
     }
     if !r.status().is_live() {
         return Some(r);
@@ -1438,7 +1444,7 @@ async fn refresh_locked(app: &Arc<App>, bot_id: &str) -> Option<Row> {
     }
     let (closed, pending) = if !exposed_ports.is_empty() {
         let (closed, released) = restrict_exposed_preview(app, &r, env.as_ref(), &exposed_ports).await;
-        (closed, !released)
+        (closed, !closed || !released)
     } else {
         (to == Status::Off && close_row_pane(app, &r).await, false)
     };
@@ -1471,7 +1477,7 @@ async fn restrict_exposed_preview(app: &Arc<App>, r: &Row, env: &dyn PreviewEnv,
             tokio::time::sleep(Duration::from_millis(100)).await;
         }
         if !closed {
-            closed = tokio::time::timeout(Duration::from_millis(500), close_row_pane(app, r)).await.unwrap_or(false);
+            closed = try_close_preview_pane(app, r).await;
         }
         released = restriction_ports_released(env, ports).await;
         if closed && released {
@@ -1479,6 +1485,10 @@ async fn restrict_exposed_preview(app: &Arc<App>, r: &Row, env: &dyn PreviewEnv,
         }
     }
     (closed, released)
+}
+
+async fn try_close_preview_pane(app: &Arc<App>, r: &Row) -> bool {
+    tokio::time::timeout(Duration::from_millis(500), close_row_pane(app, r)).await.unwrap_or(false)
 }
 
 async fn restriction_ports_released(env: &dyn PreviewEnv, ports: &[u16]) -> bool {

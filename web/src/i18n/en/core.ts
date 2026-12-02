@@ -7,6 +7,7 @@ export default {
   '無法變更外部連線設定：{error}': 'Could not change external access: {error}',
   '無法複製網址，請選取網址後手動複製。': 'Could not copy the address. Select it and copy it manually.',
   '目前沒有可用的外部網路位址。': 'There are no external network addresses available.',
+  '已啟用，等待網路。': 'Enabled, waiting for the network.',
   '其他裝置若無法連線，請確認裝置位於同一網路或 Tailscale，並檢查防火牆。': 'If another device cannot connect, check that it is on the same network or Tailscale and check the firewall.',
   '允許連線': 'Allow connections',
   '複製網址': 'Copy address',

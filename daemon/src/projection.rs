@@ -1321,6 +1321,7 @@ mod tests {
         let pool = crate::app_ports_p1::open(&dir.join("db.sqlite3")).await.unwrap();
         project_text(&path, &pool, &config_text(&["alfa"])).await.unwrap();
         let store = crate::runners::app_ports_p2::load_config(path.clone()).await.unwrap();
+        let original_label = store.get().await.projects[0].label.clone();
         store.update(|cfg| {
             cfg.server.external_access = Some(true);
             Ok(())
@@ -1333,6 +1334,7 @@ mod tests {
         let blocker = db::begin_write(&pool).await.unwrap();
         let project = update_and_project(&store, &pool, |cfg| {
             cfg.server.herdr_session = "projector".into();
+            cfg.projects[0].label = "after".into();
             let mut bot = cfg.projects[0].bots[0].clone();
             bot.id = None;
             bot.name = "review".into();
@@ -1353,6 +1355,7 @@ mod tests {
                 store.update(|cfg| {
                     cfg.server.external_access = Some(false);
                     cfg.server.push_subject = Some("mailto:concurrent@example.test".into());
+                    cfg.projects[0].bots[0].name = "bravo".into();
                     Ok(())
                 }).await.unwrap();
             }
@@ -1368,6 +1371,8 @@ mod tests {
         assert_eq!(cfg.server.push_subject.as_deref(), Some("mailto:concurrent@example.test"));
         assert_ne!(cfg.server.herdr_session, "projector");
         assert_eq!(cfg.projects[0].bots.len(), 1);
+        assert_eq!(cfg.projects[0].label, original_label);
+        assert_eq!(cfg.projects[0].bots[0].name, "bravo");
     }
 
     /// 投影到一半失敗（後面那顆撞名）：config 會退回，DB 也得退回；以前前面那顆已經寫進 DB 的 bot 會留下來，

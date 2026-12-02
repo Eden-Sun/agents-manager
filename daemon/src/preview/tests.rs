@@ -1478,6 +1478,36 @@ async fn a_loopback_dev_server_is_not_affected_by_the_bind_check() {
 
 /// `allow_lan` 開著＝使用者明講要對外（手機／Tailscale 連得到）：綁 `*` 照常 running。
 #[tokio::test]
+async fn preview_rebind_during_cleanup_does_not_end_tracking_or_close_a_reused_pane() {
+    use std::sync::atomic::Ordering::SeqCst;
+    let r = rig().await;
+    let app = &r.e.app;
+    let bot = running_bot(&r, "alfa").await;
+    app.set_allow_lan_for_test(true);
+    let body = start(app, &bot, StartReq::default()).await.unwrap();
+    let pane = body["pane_id"].as_str().unwrap();
+    let port = body["port"].as_u64().unwrap() as u16;
+    r.fake.pane_listens_on(pane, "192.0.2.33", port);
+    assert_eq!(status(&get(app, &bot).await.unwrap()), "running");
+    r.fake.close_fails.store(true, SeqCst);
+    r.fake.unlisten(port);
+    app.set_allow_lan_for_test(false);
+    restrict_local_previews(app).await;
+    assert!(row(&app.db, &bot).await.unwrap().unwrap().restriction_pending());
+    r.fake.listen(port);
+    assert!(is_watched(&bot));
+    assert!(row(&app.db, &bot).await.unwrap().unwrap().restriction_pending());
+
+    sqlx::query("INSERT INTO panes (pane_id, host, kind, last_output_at, first_seen, last_seen)
+                 VALUES (?, 'local', 'shell', '2099-01-01', '2099-01-01', '2099-01-01')")
+        .bind(pane).execute(&app.db).await.unwrap();
+    r.fake.close_fails.store(false, SeqCst);
+    get(app, &bot).await.unwrap();
+    assert!(r.fake.closed.lock().unwrap().is_empty());
+    assert!(row(&app.db, &bot).await.unwrap().unwrap().pane_id.is_none());
+}
+
+#[tokio::test]
 async fn exposed_preview_stays_tracked_until_its_listener_has_stopped() {
     use std::sync::atomic::Ordering::SeqCst;
     let r = rig().await;

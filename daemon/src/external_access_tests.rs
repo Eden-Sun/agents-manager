@@ -227,7 +227,7 @@ async fn macos_local_external_access_switches_real_sockets_and_drains_only_exter
             .json::<serde_json::Value>()
             .await
             .unwrap(),
-        json!({"enabled":false,"urls":[]})
+        json!({"enabled":false,"available":false,"urls":[]})
     );
     disconnected_websocket(&mut external_ws).await;
     disconnected_websocket(&mut proxied_ws).await;
@@ -284,6 +284,8 @@ async fn external_access_rolls_back_all_listeners_when_the_preview_port_is_taken
     assert_eq!(reply.status(), StatusCode::CONFLICT);
     let reply = reply.json::<serde_json::Value>().await.unwrap();
     assert_eq!(reply["enabled"], false);
+    assert_eq!(reply["available"], false);
+    assert_eq!(reply["urls"], json!([]));
     assert!(reply["message"]
         .as_str()
         .unwrap()
@@ -313,7 +315,7 @@ async fn macos_local_external_access_retries_a_transient_bind_conflict() {
 
 #[tokio::test]
 async fn refresh_recovers_from_failed_startup_interface_enumeration() {
-    let (env, _listener, _, external, _) = settings_rig().await;
+    let (env, listener, local, external, _) = settings_rig().await;
     let app = &env.app;
     app.cfg.update(|cfg| {
         cfg.server.external_access = Some(true);
@@ -327,12 +329,19 @@ async fn refresh_recovers_from_failed_startup_interface_enumeration() {
 
     assert!(app.allow_lan());
     assert!(TcpStream::connect(external).await.is_ok());
+    let server = management(listener, app);
+    let active: serde_json::Value = client()
+        .get(format!("http://{local}/api/settings/external-access"))
+        .header("X-AM-Token", "test-token")
+        .send().await.unwrap().json().await.unwrap();
+    assert_eq!(active, json!({"enabled":true,"available":true,"urls":[format!("http://{external}")]}));
     app.shutdown.cancel();
+    server.await.unwrap().unwrap();
 }
 
 #[tokio::test]
 async fn manual_disable_cancels_startup_interface_recovery() {
-    let (env, listener, local, external, _) = settings_rig().await;
+    let (env, listener, local, external, preview) = settings_rig().await;
     let app = &env.app;
     app.cfg.update(|cfg| {
         cfg.server.external_access = Some(true);
@@ -340,6 +349,19 @@ async fn manual_disable_cancels_startup_interface_recovery() {
     }).await.unwrap();
     let server = management(listener, app);
     start_listeners(app, true, || Err(io::Error::other("test interface enumeration failure"))).await;
+    let pending: serde_json::Value = client()
+        .get(format!("http://{local}/api/settings/external-access"))
+        .header("X-AM-Token", "test-token")
+        .send().await.unwrap().json().await.unwrap();
+    assert_eq!(pending, json!({"enabled":true,"available":false,"urls":[]}));
+    let busy = TcpListener::bind(SocketAddr::new(external.ip(), preview)).await.unwrap();
+    let conflict = set(&client(), local, true).await;
+    assert_eq!(conflict.status(), StatusCode::CONFLICT);
+    let conflict: serde_json::Value = conflict.json().await.unwrap();
+    assert_eq!(conflict["enabled"], pending["enabled"]);
+    assert_eq!(conflict["available"], pending["available"]);
+    assert_eq!(conflict["urls"], pending["urls"]);
+    drop(busy);
     assert_eq!(set(&client(), local, false).await.status(), StatusCode::OK);
 
     refresh_interfaces(app, || panic!("external refresh should no longer enumerate interfaces")).await;

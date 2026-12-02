@@ -260,7 +260,7 @@ React 前端 (Vite) ◄── REST + WebSocket ──► Rust daemon (axum) ◄�
   刪除 API 另記 WARN `bot delete requested` 並把同一段呼叫端寫進 delete intent 的 `requested_by`（DB 裡查得到）。13:28Z 那次就是只有投影那行 `soft-deleted`，最後只能從 `intents` 表反推是刪除 API，呼叫端至今不明。mtime 只作為變更觀測，不能當唯一重讀條件，因為檔案系統可能保留或降低 mtime 精度。
   驗不過就直接回錯誤，**config.toml 一個字都不動**，
   記憶體裡那份也不變；錯誤訊息保留原因並附「（config.toml 未變更）」，recovery path 就是改個合法的值再送一次。
-  落盤之後投影失敗（例如撞上 child 才占著的 `(project_id, name)`）只撤銷這次投影寫入的變更，保留其他寫入者在此期間已存檔的設定（#654）。新增 bot 的重名檢查同時看 config 與 DB 裡還活著的名字（含 child）。
+  落盤之後投影失敗（例如撞上 child 才占著的 `(project_id, name)`）只撤銷這次投影寫入的變更，保留其他寫入者在此期間已存檔的設定（#654）。專案、bot、主機等有穩定鍵的陣列逐筆合併，無法安全合併的衝突回報回滾失敗並保留磁碟內容。新增 bot 的重名檢查同時看 config 與 DB 裡還活著的名字（含 child）。
   以前只在投影當下驗，而投影跑在 config 已經落盤之後：一筆會被擋的修改先把 TOML 改壞，API 回了錯，現場卻已經變了，
   daemon 下次啟動才爆。`validate` 是純函式（bot／專案 id 格式、bot 名字、kind、identity 綁定與 kind 相符、identity 名字與 kind，
   `[[projects]]` 的 id 不得重複、`[[projects.bots]]` 的 id 不得重複（bot id 全域，名字同一專案內不得重複——#1351：兩列同 id 會靜默合成一顆）；以及 `[[hosts]]` 的名字不得是保留的 `local`、要合 slug 規則、`ssh` 不得為空、不得同名重複——issue #506：這四條以前只擋得住
@@ -3713,8 +3713,8 @@ child 把長工作（遠端 cargo）丟到背景就結束回合：agent 真的 i
 - Vite 開發代理在 `/api`、`/hook` 與 `/ws` 保留原始 Host 與 Origin，包含 WebSocket upgrade。開發代理先檢查 Host allowlist，且只有 TCP loopback 對端可以使用 loopback Host。區網與 Tailscale Serve 的請求由 daemon 依外部連線設定處理。
 - 新安裝只聽 `127.0.0.1`，管理埠取自 `[server] listen`。在「環境設定 → 主機」啟用 `[server] external_access` 後，daemon 另綁可用的非 loopback 介面位址，顯示可複製的區網／Tailscale 網址。本機 listener 持續運作。關閉時立即收掉外部 listener 並中斷外部 HTTP／WebSocket，包含經 loopback 轉入但使用 `.ts.net` Host 的 Tailscale Serve。7800 預覽代理與受管 dev server 同步收斂，7790 分享入口維持獨立。
 - 只有 User principal 可改，關閉時只能從 loopback 對端與 loopback Host 啟用。啟用先綁埠，再寫設定，失敗回原狀。新安裝在建立資料庫或 UI token 前先落盤 `external_access = false`。既有設定及資料且未設定欄位時，Linux／macOS 直接執行的安裝寫入 `true`，打包版 macOS app 與 Windows 寫入 `false`。啟動前已存在的資料庫或 UI token 用於辨識舊安裝。
-- 設定已開啟、啟動時列舉介面失敗，外部連線維持關閉並每 5 秒重試。使用者關閉設定後停止重試介面。預覽代理的 loopback 埠未就緒時由同一個刷新循環重試，綁定成功後再加入已啟用的外部位址。
-- 關閉外部連線後，若受管預覽仍綁在外部位址，daemon 最多嘗試關閉自己的 pane 三次。面板會列出待確認的連接埠並顯示警告，daemon 繼續追蹤所有偵測到的外部預覽埠，直到確認均已釋放。
+- 設定已開啟、啟動時列舉介面失敗，外部連線維持關閉並每 5 秒重試。設定頁的開關反映已保存的意圖，開著的設定頁持續刷新可連狀態，等待期間也可直接關閉並停止重試。預覽代理的 loopback 埠未就緒時由同一個刷新循環重試，綁定成功後再加入已啟用的外部位址。
+- 關閉外部連線後，若受管預覽仍綁在外部位址，daemon 先嘗試關閉自己的 pane 三次。面板會列出待確認的連接埠並顯示警告。背景每輪再次核對 pane 歸屬與收尾狀態，直到自有 pane 已關閉或確認已移交給其他人，且所有偵測到的外部預覽埠均已釋放。
 - macOS 手動啟用時，外部位址若遇到埠已被占用，會短暫重試約 100 ms，讓尚未執行新程式的子行程有時間釋放繼承的 listener。
 - 啟動時產生 UI token 寫 `~/.config/agents-manager/ui-token`，**權限一律 0600**（issue #512）：新檔走 `write_private`
   （先建 0600 的暫存檔再 rename，明文 token 不會先躺在一個 0644 的 inode 上），開機讀到既有檔時發現權限比 0600 寬就修回來、

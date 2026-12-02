@@ -137,7 +137,16 @@ fn management_urls(listeners: &BTreeMap<SocketAddr, BoundListener>, port: u16) -
 #[derive(Serialize)]
 pub(crate) struct Settings {
     enabled: bool,
+    available: bool,
     urls: Vec<String>,
+}
+
+#[derive(Serialize)]
+struct SettingsConflict {
+    #[serde(flatten)]
+    settings: Settings,
+    error: &'static str,
+    message: String,
 }
 
 #[derive(Deserialize)]
@@ -145,9 +154,10 @@ pub(crate) struct SettingsChange {
     enabled: bool,
 }
 
-fn settings(app: &App, listeners: &BTreeMap<SocketAddr, BoundListener>) -> Settings {
+async fn settings(app: &App, listeners: &BTreeMap<SocketAddr, BoundListener>) -> Settings {
     Settings {
-        enabled: app.allow_lan(),
+        enabled: app.cfg.get().await.server.external_access == Some(true),
+        available: app.allow_lan(),
         urls: management_urls(listeners, app.port),
     }
 }
@@ -225,7 +235,7 @@ pub(crate) async fn get(
         return crate::api::bot_user_only().into_response();
     }
     let listeners = app.external_access.listeners.lock().await;
-    Json(settings(&app, &listeners)).into_response()
+    Json(settings(&app, &listeners).await).into_response()
 }
 
 pub(crate) async fn put(
@@ -256,15 +266,16 @@ pub(crate) async fn put(
     } else {
         disable(&app, &mut listeners).await
     };
+    let settings = settings(&app, &listeners).await;
     match result {
-        Ok(()) => Json(settings(&app, &listeners)).into_response(),
+        Ok(()) => Json(settings).into_response(),
         Err(error) => (
             StatusCode::CONFLICT,
-            Json(json!({
-                "error": "external_access_failed",
-                "message": format!("{error:#}"),
-                "enabled": app.allow_lan(),
-            })),
+            Json(SettingsConflict {
+                settings,
+                error: "external_access_failed",
+                message: format!("{error:#}"),
+            }),
         )
             .into_response(),
     }

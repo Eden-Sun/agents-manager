@@ -2,6 +2,7 @@ import { rawTransport } from './index'
 
 export interface ExternalAccessSettings {
   enabled: boolean
+  available: boolean
   urls: string[]
 }
 

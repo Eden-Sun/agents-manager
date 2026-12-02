@@ -1267,7 +1267,7 @@ export class MockTransport implements Transport {
     if (method === 'POST' && seg[0] === 'hosts' && seg[2] === 'herdr-update' && seg.length === 3) return this.herdrUpdate.start(decodeURIComponent(seg[1]), b)
     if (rawPath === '/settings/external-access' && (method === 'GET' || method === 'PUT')) {
       if (method === 'PUT') this.externalAccess = b.enabled === true
-      return { enabled: this.externalAccess, urls: this.externalAccess ? ['http://192.168.1.42:7788', 'http://100.85.42.11:7788'] : [] }
+      return { enabled: this.externalAccess, available: this.externalAccess, urls: this.externalAccess ? ['http://192.168.1.42:7788', 'http://100.85.42.11:7788'] : [] }
     }
     if (method === 'GET' && rawPath === '/settings/auto-update') return { ...this.autoUpdate }
     if (method === 'PUT' && rawPath === '/settings/auto-update') {
