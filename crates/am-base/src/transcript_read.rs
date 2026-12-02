@@ -178,6 +178,40 @@ pub async fn local_transcript_allowed_for(src: &impl TranscriptRoots, path: &str
 }
 
 #[cfg(windows)]
-pub fn open_regular(_path: &Path) -> std::io::Result<std::fs::File> {
-    Err(crate::platform::unsupported("trusted transcript open"))
+pub fn open_regular(path: &Path) -> std::io::Result<std::fs::File> {
+    use std::ffi::OsString;
+    use std::io::{Error, ErrorKind};
+    use std::os::windows::{ffi::OsStringExt, fs::OpenOptionsExt, io::AsRawHandle};
+    use std::path::{Component, Prefix};
+    use windows_sys::Win32::Storage::FileSystem::{
+        GetFileInformationByHandle, GetFileType, GetFinalPathNameByHandleW, BY_HANDLE_FILE_INFORMATION,
+        FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_REPARSE_POINT, FILE_FLAG_OPEN_REPARSE_POINT, FILE_TYPE_DISK,
+    };
+
+    let denied = || Error::new(ErrorKind::PermissionDenied, "expected a local transcript at its original path");
+    let mut parts = path.components();
+    if !matches!(parts.next(), Some(Component::Prefix(p)) if matches!(p.kind(), Prefix::Disk(_)))
+        || parts.next() != Some(Component::RootDir)
+        || parts.any(|p| !matches!(p, Component::Normal(name) if !name.to_string_lossy().contains(':')))
+        || !path.ancestors().any(|p| matches!(p.file_name(), Some(n) if n == "projects" || n == "sessions"))
+        || path.extension().is_none_or(|e| e != "jsonl")
+    {
+        return Err(denied());
+    }
+    let file = std::fs::OpenOptions::new().read(true).custom_flags(FILE_FLAG_OPEN_REPARSE_POINT).open(path)?;
+    let handle = file.as_raw_handle();
+    let mut info = BY_HANDLE_FILE_INFORMATION::default();
+    if unsafe { GetFileType(handle) } != FILE_TYPE_DISK { return Err(denied()); }
+    if unsafe { GetFileInformationByHandle(handle, &mut info) } == 0 { return Err(Error::last_os_error()); }
+    if info.nNumberOfLinks != 1 || info.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT) != 0 {
+        return Err(denied());
+    }
+    let mut name = vec![0u16; 32768];
+    let len = unsafe { GetFinalPathNameByHandleW(handle, name.as_mut_ptr(), name.len() as u32, 0) } as usize;
+    if len == 0 { return Err(Error::last_os_error()); }
+    if len >= name.len() { return Err(denied()); }
+    let resolved = OsString::from_wide(&name[..len]);
+    let resolved = resolved.to_str().and_then(|s| s.strip_prefix(r"\\?\")).ok_or_else(denied)?;
+    if Path::new(resolved) != path { return Err(denied()); }
+    Ok(file)
 }

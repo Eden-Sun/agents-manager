@@ -180,3 +180,14 @@ async fn local_posix_shell_is_unsupported_on_windows() {
     assert_eq!(error.kind(), ErrorKind::Unsupported);
     assert!(error.to_string().starts_with("unsupported_on_windows"));
 }
+
+#[test]
+fn transcript_reads_unicode_from_a_single_link_at_the_expected_drive_path() {
+    let dir = am_config::canonicalize(test_dirs::scratch_dir("windows-transcript")).unwrap().join("projects");
+    std::fs::create_dir(&dir).unwrap();
+    let log = dir.join("中文 session.jsonl");
+    std::fs::write(&log, "第一行\n第二行").unwrap();
+    assert_eq!(am_base::transcript_read::read_tail(&log, 128).as_deref(), Some("第一行\n第二行"));
+    std::fs::hard_link(&log, dir.join("second.jsonl")).unwrap();
+    assert!(am_base::transcript_read::open_regular(&log).is_err());
+}

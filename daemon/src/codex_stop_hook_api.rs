@@ -82,7 +82,7 @@ async fn resolve(app: &Arc<App>, host: &str, identity: Option<&str>) -> Result<T
     if host == am_config::LOCAL_HOST {
         let home = crate::home::dir().ok_or_else(|| LcError::Upstream("local home unavailable".into()))?.to_string_lossy().into_owned();
         let codex_home = env_home.map(|v| am_config::expand_home(&v, &home)).unwrap_or_else(|| format!("{}/.codex", home.trim_end_matches('/')));
-        let command = sh_quote(&app.data_dir.join(codex_hook::CODEX_HOOK_SH).to_string_lossy());
+        let command = codex_hook::local_stop_command(&app.data_dir);
         return Ok(Target { host: host.into(), identity: identity.map(str::to_owned), codex_home, command, kill_guard_sh: None });
     }
     let conn = app.hosts.get(host).await.ok_or_else(|| LcError::NotFound(format!("host `{host}`")))?;

@@ -470,6 +470,8 @@ Vite + React + TypeScript + Zustand，只做 daemon 狀態的投影；正式版 
 - 主機 shell 打字前的複查在 Windows 用 `am_base::windows_proc`（Toolhelp 行程表與 `GetExtendedTcpTable`），「有 listen port 就唯讀」的規則不變。
 - Windows 上 daemon 不跑安裝程式：本機的 `tools/install`、`agy/install` 回 `unsupported_on_windows`，網頁只給可複製的指令。
 - Windows 的 bot 沒有 POSIX shim（`herdr`／`agm`／`cargo`），`bots/<id>/bin` 只放指示檔、不進 PATH；Claude 不設 `statusLine`；grok／agy 的 hook 裝不了，仍啟動、回覆走終端。hook 指令的路徑用正斜線。
+- Windows 本機啟動 Claude 前依 CLI 的斜線格式登錄工作目錄，並建立帳號的 `projects` 目錄，供首次 SessionStart 驗證。Claude／Codex session log 可從磁碟機絕對路徑讀取。daemon 驗證已開啟檔案的實際路徑與單一連結，僅讀取通過來源檢查的 `projects`／`sessions` JSONL。
+- Windows 的 Codex 原生 Stop 與觀測 hook 經使用者信任後，以 PowerShell 呼叫 daemon。預設仍透過 Codex notify 回傳回合結果。
 - Windows 仍不支援、各自回 `unsupported_on_windows`：預覽、SSH 遠端主機、外部 Cargo、daemon／herdr／CLI 一鍵更新、分享資料夾、API bot 工具沙箱、對話轉正、Claude／Codex 額度探測、依 PID 列出或終止行程、systemd。前端把帶這個代碼的錯誤一律顯示成「Windows 尚不支援」。完整功能可在 WSL2 內執行 Linux 套件。
 - Windows 11 x64 預覽套件由 GitHub-hosted `windows-latest` 以 `x86_64-pc-windows-msvc` 建置，跑平台測試與 `scripts/windows-smoke.py`（沒有 herdr 與真的 herdr 0.9.5 各一輪：`serve`、`/api/healthz`、網頁、主機 shell 的 list／start／prompt／read、啟動 Claude bot、正常關閉）後上傳 zip。手動 dispatch 只產生 artifact，`v<major>.<minor>.<patch>-windows-preview.<n>` tag 另發 GitHub pre-release。Windows 真機尚未驗證；MSI、Windows Service、自動更新與程式碼簽章未做。
 

@@ -47,7 +47,7 @@ jobs:
           & "target/$env:WINDOWS_TARGET/release/agents-managerd.exe" --version
       - name: Smoke test serve without herdr
         run: python scripts/windows-smoke.py "target/$env:WINDOWS_TARGET/release/agents-managerd.exe" without-herdr
-      - name: Install herdr and Claude Code
+      - name: Install herdr, Claude Code and Codex
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -58,12 +58,17 @@ jobs:
           $herdr = Get-ChildItem -Path $dir -Recurse -Filter herdr.exe | Select-Object -First 1
           & $herdr.FullName --version
           Add-Content -LiteralPath $env:GITHUB_PATH -Value $herdr.DirectoryName
-          npm install --global @anthropic-ai/claude-code
+          npm install --global @anthropic-ai/claude-code @openai/codex
           claude --version
+          codex --version
       - name: Run Windows platform tests
         env:
           AM_TEST_HERDR: "1"
         run: cargo test --locked -p am-base --features test-hooks --test windows_platform --target $env:WINDOWS_TARGET
+      - name: Verify Claude message delivery
+        run: python scripts/windows-smoke-delivery.py "target/$env:WINDOWS_TARGET/release/agents-managerd.exe" claude
+      - name: Verify Codex message delivery
+        run: python scripts/windows-smoke-delivery.py "target/$env:WINDOWS_TARGET/release/agents-managerd.exe" codex
       - name: Smoke test serve with herdr
         run: python scripts/windows-smoke.py "target/$env:WINDOWS_TARGET/release/agents-managerd.exe" with-herdr
       - name: Package preview

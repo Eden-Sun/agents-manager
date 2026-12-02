@@ -271,15 +271,27 @@ pub async fn pretrust_bots<T: TrustEnv>(app: &Arc<T>, bots: &[db::Bot]) -> Vec<S
     };
     let home = home.to_string_lossy().into_owned();
 
+    let mut errors = Vec::new();
     let mut jobs: BTreeMap<PathBuf, (String, BTreeSet<String>)> = BTreeMap::new();
     for b in bots {
         let Some(cwd) = b.cwd.as_deref().map(str::trim).filter(|s| !s.is_empty()) else { continue };
         let env = config_env(app, b, crate::config::LOCAL_HOST, &home).await;
         let Some(store) = store_path(&b.kind, &env, &home) else { continue };
-        jobs.entry(store).or_insert_with(|| (b.kind.clone(), BTreeSet::new())).1.insert(canonical(cwd));
+        #[cfg(windows)]
+        if b.kind == "claude" {
+            let config = env.get("CLAUDE_CONFIG_DIR").map(|s| s.trim()).filter(|s| !s.is_empty())
+                .map(PathBuf::from).unwrap_or_else(|| Path::new(&home).join(".claude"));
+            let projects = config.join("projects");
+            if let Err(error) = std::fs::create_dir_all(&projects) {
+                errors.push(format!("{}: {error}", projects.display()));
+            }
+        }
+        let path = canonical(cwd);
+        #[cfg(windows)]
+        let path = if b.kind == "claude" { path.replace('\\', "/") } else { path };
+        jobs.entry(store).or_insert_with(|| (b.kind.clone(), BTreeSet::new())).1.insert(path);
     }
 
-    let mut errors = Vec::new();
     for (store, (kind, paths)) in jobs {
         let paths: Vec<String> = paths.into_iter().collect();
         if let Err(e) = mark_trusted(&kind, &store, &paths) {

@@ -944,7 +944,7 @@ pub async fn injected_args(app: &(impl crate::capabilities::Cfg + crate::capabil
             let legacy = vec!["-c".into(), format!("notify={arr}")];
             let home = crate::home::dir().ok_or_else(|| anyhow::anyhow!("Codex home unavailable"))
                 .and_then(|h| codex_hook_home(env, h.to_string_lossy().into_owned()));
-            let command = sh_quote(&app.data_dir().join(am_base::codex_hook::CODEX_HOOK_SH).to_string_lossy());
+            let command = am_base::codex_hook::local_stop_command(app.data_dir());
             let lock = home.as_deref().ok().map(|h| am_base::codex_hook::home_lock(am_config::LOCAL_HOST, h));
             let _guard = match &lock {
                 Some(lock) => Some(lock.lock().await),

@@ -127,6 +127,33 @@ async fn install_observations_remote(conn: &HostConn, home: &str, command: &str,
     Ok(())
 }
 
+pub fn local_stop_command(data_dir: &Path) -> String {
+    #[cfg(windows)]
+    { windows_hook_command(data_dir, false) }
+    #[cfg(not(windows))]
+    { sh_quote(&data_dir.join(CODEX_HOOK_SH).to_string_lossy()) }
+}
+
+#[cfg(windows)]
+pub(crate) fn windows_hook_command(data_dir: &Path, guard: bool) -> String {
+    use base64::Engine as _;
+    let data: Vec<_> = data_dir.to_string_lossy().encode_utf16().flat_map(u16::to_le_bytes).collect();
+    let dir = base64::engine::general_purpose::STANDARD.encode(data);
+    let scope = if guard {
+        "if (!$env:AM_DAEMON_EXE -or !$env:AM_PORT) {exit 2};"
+    } else {
+        "if ($env:AM_CHILD_OF -or !$env:AM_HOOK_TOKEN -or !$env:AM_DAEMON_EXE -or !$env:AM_PORT -or $env:AM_DATA_DIR -cne $dir) {exit 0};"
+    };
+    let script = format!(
+        "$ErrorActionPreference='Stop'; if (!$env:AM_BOT_ID) {{exit 0}}; \
+         $dir=[Text.Encoding]::Unicode.GetString([Convert]::FromBase64String('{dir}')); \
+         {scope} & $env:AM_DAEMON_EXE hook codex --bot $env:AM_BOT_ID --port $env:AM_PORT --data-dir $dir; exit $LASTEXITCODE"
+    );
+    let bytes: Vec<_> = script.encode_utf16().flat_map(u16::to_le_bytes).collect();
+    let encoded = base64::engine::general_purpose::STANDARD.encode(bytes);
+    format!("powershell.exe -NoLogo -NoProfile -NonInteractive -EncodedCommand {encoded}")
+}
+
 /// Script body for the local `codex-hook.sh` dispatcher.
 ///
 /// Guards against non-daemon execution:
@@ -613,9 +640,11 @@ pub async fn reconcile_remote(conn: &HostConn, codex_home: &str, command: &str, 
 /// 註冊只在使用者確認信任時（[`install_and_trust_local`]），所以這裡不會製造未信任的項目（#1989）。
 pub fn install_local(codex_home: &Path, data_dir: &Path, instance: Option<&str>) -> Result<bool> {
     crate::private_files::create_private_dir(data_dir)?;
-    let dispatcher = data_dir.join(CODEX_HOOK_SH);
-    write_local_dispatcher(&dispatcher, &local_dispatch_sh(data_dir, instance))?;
-    let command = sh_quote(&dispatcher.to_string_lossy());
+    #[cfg(not(windows))]
+    write_local_dispatcher(&data_dir.join(CODEX_HOOK_SH), &local_dispatch_sh(data_dir, instance))?;
+    #[cfg(windows)]
+    let _ = instance;
+    let command = local_stop_command(data_dir);
     let trusted = local_stop_hook_status(codex_home, &command)? == StopHookStatus::Trusted;
     if trusted { install_observations_local(codex_home, &command, false)?; }
     Ok(trusted)
@@ -627,10 +656,12 @@ pub fn install_local(codex_home: &Path, data_dir: &Path, instance: Option<&str>)
 pub fn install_and_trust_local(codex_home: &Path, data_dir: &Path, instance: Option<&str>, guard_policy: Option<FailurePolicy>) -> Result<()> {
     crate::private_files::create_private_dir(data_dir)?;
     crate::private_files::create_private_dir(codex_home)?;
-    let dispatcher = data_dir.join(CODEX_HOOK_SH);
-    write_local_dispatcher(&dispatcher, &local_dispatch_sh(data_dir, instance))?;
+    #[cfg(not(windows))]
+    write_local_dispatcher(&data_dir.join(CODEX_HOOK_SH), &local_dispatch_sh(data_dir, instance))?;
+    #[cfg(windows)]
+    let _ = instance;
     let hooks = codex_home.join("hooks.json");
-    let command = sh_quote(&dispatcher.to_string_lossy());
+    let command = local_stop_command(data_dir);
     let existing = std::fs::read_to_string(&hooks).unwrap_or_default();
     let merged = merge_hooks_json(&existing, &command)?;
     let key = stop_hook_state_key(&hooks.to_string_lossy(), merged.group_index);

@@ -32,6 +32,9 @@ fn fail_closed(inner: &str) -> String {
 
 /// 本機 `PreToolUse` 指令：pane 的 `$AM_DAEMON_EXE`（daemon 換版瞬間不存在＝擋下並提示重試）。
 pub fn local_command(data_dir: &Path) -> String {
+    #[cfg(windows)]
+    return crate::codex_hook::windows_hook_command(data_dir, true);
+    #[cfg(not(windows))]
     fail_closed(&format!("\"$AM_DAEMON_EXE\" hook codex --bot \"$AM_BOT_ID\" --data-dir {}", sh_quote(&data_dir.to_string_lossy())))
 }
 
