@@ -33,20 +33,23 @@ deploy_lock_held() {
     case "${pid}" in ''|*[!0-9]*) return 1 ;; esac
     kill -0 "${pid}" 2>/dev/null
 }
+deploy_building() {
+    deploy_lock_held && [ "$(cat "${DEPLOY_DIR}/daemon-update.lock/phase" 2>/dev/null || true)" != swap ]
+}
 yield_to_deploy() {
     local out="$1" waited=0
     [ "${DEPLOY_WAIT}" -gt 0 ] || return 0
-    deploy_lock_held || return 0
-    printf '[ubuntu-ci] 部署正在建置／換版（%s/daemon-update.lock），CI 讓路，最多等 %ss\n' "${DEPLOY_DIR}" "${DEPLOY_WAIT}" | tee -a "${out}" >&2
-    while deploy_lock_held; do
+    deploy_building || return 0
+    printf '[ubuntu-ci] 部署正在建置（%s/daemon-update.lock），CI 讓路，最多等 %ss\n' "${DEPLOY_DIR}" "${DEPLOY_WAIT}" | tee -a "${out}" >&2
+    while deploy_building; do
         if [ "${waited}" -ge "${DEPLOY_WAIT}" ]; then
-            printf '[ubuntu-ci] 等了 %ss 部署還沒結束，不再讓路，照跑\n' "${waited}" | tee -a "${out}" >&2
+            printf '[ubuntu-ci] 等了 %ss 部署還沒建完，不再讓路，照跑\n' "${waited}" | tee -a "${out}" >&2
             return 0
         fi
         sleep "${DEPLOY_POLL}"
         waited=$((waited + DEPLOY_POLL))
     done
-    printf '[ubuntu-ci] 部署已結束（等了 %ss），開始跑\n' "${waited}" | tee -a "${out}" >&2
+    printf '[ubuntu-ci] 部署已建完（等了 %ss），開始跑\n' "${waited}" | tee -a "${out}" >&2
 }
 
 GIT_BIN="${AGM_CI_GIT_BIN:-git}"

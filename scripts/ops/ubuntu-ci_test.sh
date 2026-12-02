@@ -946,9 +946,27 @@ hold_lock "$HOLDER"
 RELEASER=$!
 equals "部署鎖被持有：等到釋放後照常跑、exit 0" "$(run)" "0"
 check "等待期間印一行說明" "CI 讓路" "$ROOT/out"
-check "釋放後繼續" "部署已結束" "$ROOT/out"
+check "釋放後繼續" "部署已建完" "$ROOT/out"
 check "釋放後 CI 跑完是 success" "state=success" "$FIX/gh.log"
 wait "$RELEASER" 2>/dev/null
+kill "$HOLDER" 2>/dev/null
+teardown
+
+setup
+export AGM_CI_DEPLOY_WAIT=30 AGM_CI_DEPLOY_POLL=1
+sleep 30 & HOLDER=$!
+hold_lock "$HOLDER"
+( sleep 3; echo swap > "$AGM_CI_DEPLOY_DIR/daemon-update.lock/phase" ) &
+RELEASER=$!
+equals "建置完進到換版階段：鎖還在也往下跑" "$(run)" "0"
+check "換版階段前有讓路" "CI 讓路" "$ROOT/out"
+check "看到換版階段就繼續" "部署已建完" "$ROOT/out"
+equals "整輪跑完時鎖還被持有" "$([ -d "$AGM_CI_DEPLOY_DIR/daemon-update.lock" ] && kill -0 "$HOLDER" && echo held)" "held"
+wait "$RELEASER" 2>/dev/null
+push_file daemon/src/a.rs swap-phase
+equals "一開始就在換版階段：不等" "$(run)" "0"
+check_no "換版階段沒有讓路訊息" "CI 讓路" "$ROOT/out"
+equals "這輪有跑 daemon" "$(json_get state)" "success"
 kill "$HOLDER" 2>/dev/null
 teardown
 

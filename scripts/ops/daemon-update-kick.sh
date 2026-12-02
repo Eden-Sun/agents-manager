@@ -441,6 +441,7 @@ else
   echo "$TARGET" > "$BUILD_MARK"
   log "建好 ${SHORT}"
 fi
+echo swap > "$LOCK/phase" 2>/dev/null || log "寫不下部署階段標記，ubuntu-ci 會讓路到換版結束"
 
 OLDHASH=$(shasum -a 256 "$LIVE_BIN" 2>/dev/null | cut -c1-16)
 [ -n "$OLDHASH" ] || { note_fail "讀不到正式 binary ${LIVE_BIN}，不換版"; exit 0; }

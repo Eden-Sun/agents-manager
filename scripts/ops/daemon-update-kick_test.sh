@@ -114,6 +114,7 @@ STUB
   cat > "$ROOT/bin/cargo" <<'STUB'
 #!/bin/bash
 echo "cargo $* @ $(pwd) AM_REAL_CARGO=${AM_REAL_CARGO:-} PATH_HEAD=${PATH%%:*} LTO=${CARGO_PROFILE_RELEASE_LTO:-unset} INC=${CARGO_PROFILE_RELEASE_INCREMENTAL:-unset} CINC=${CARGO_INCREMENTAL:-unset}" >> "$AGM_DIR/build.log"
+echo "cargo:$(cat "$AGM_DIR/daemon-update.lock/phase" 2>/dev/null || echo none)" >> "$AGM_DIR/phase.log"
 [ -z "$STUB_CARGO_FAIL" ] || exit 1
 mkdir -p target/release
 git rev-parse HEAD > target/release/agents-managerd
@@ -122,6 +123,7 @@ STUB
   cat > "$ROOT/bin/swap.sh" <<'STUB'
 #!/bin/bash
 echo "$*" >> "$AGM_DIR/swap.log"
+echo "swap:$(cat "$AGM_DIR/daemon-update.lock/phase" 2>/dev/null || echo none)" >> "$AGM_DIR/phase.log"
 [ "$STUB_SWAP_RC" != 0 ] || echo "$(echo "$2" | cut -c1-8)" > "$AGM_DIR/daemon-update.built"
 [ -z "$STUB_BUILT_BLOCK" ] || { rm -f "$AGM_DIR/daemon-update.built"; mkdir "$AGM_DIR/daemon-update.built"; }
 exit "$STUB_SWAP_RC"
@@ -158,6 +160,8 @@ check "cargo 帶 AM_REAL_CARGO 與 cargo 的 PATH" "AM_REAL_CARGO=$ROOT/bin/carg
 check_eq "專用 checkout 停在目標 sha" "$C3" "$("$GITBIN" -C "$ROOT/deploy" rev-parse HEAD)"
 check "預設部署建置關 LTO、關 incremental" "LTO=false INC=unset CINC=0" "$AGM_DIR/build.log"
 check "換版的 sha" "--sha $C3" "$AGM_DIR/swap.log"
+check_eq "建置時鎖裡沒有階段標記，換版時是 swap（ubuntu-ci 靠它決定讓不讓路）" "cargo:none swap:swap" "$(tr '\n' ' ' < "$AGM_DIR/phase.log" | sed 's/ $//')"
+check_eq "跑完鎖與階段標記都收掉" "gone" "$([ -e "$AGM_DIR/daemon-update.lock" ] && echo left || echo gone)"
 check "換版的舊版是 .built" "--old $(echo "$C0" | cut -c1-8)" "$AGM_DIR/swap.log"
 check "換版帶舊 binary 的 hash" "--old-hash $(shasum -a 256 "$AGM_REPO/target/release/agents-managerd" | cut -c1-16)" "$AGM_DIR/swap.log"
 check "換版指向專用 checkout" "--checkout $ROOT/deploy" "$AGM_DIR/swap.log"
