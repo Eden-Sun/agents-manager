@@ -3038,6 +3038,31 @@ WS `upstream_update`：快照有變或要通知時推，`data` ＝上面一筆 i
 - `PUT /api/claude-api/settings {enabled?, groups?:{<組 id>:{enabled?, model?, effort?, max_per_hour?, auto?, retry_model?（空字串＝不升級；非空須為 `claude-` 開頭的安全字元）}}, uses?:{<用途 id>:{…}}, token?}（`uses` 是舊寫法，映射到所屬組；兩者都有時 `groups` 後套用）` → 同上。`token` 非空＝寫進 key 檔（600）、空或省略＝不動。`400` 不認得的用途、模型 id 不是 `claude-` 開頭的安全字元、effort 不在 `low|medium|high|xhigh|max`、`max_per_hour` 不在 0–1000（`0`＝不限，寫進 `[claude_api.groups.<組>]` 後不再被換回預設；缺鍵才用預設）；`409 {"error":"needs_key","reason"}` 任何一層要從關變開而沒有可用 key（新貼的 `token` 算數）。存檔當下生效。 存檔把該組的生效值整組寫進 `[claude_api.groups.<組>]`（舊設定檔的逐用途值／`[changelog_translate]` 先投影成組的值再疊上這次的欄位）；寫翻譯組時也把開關／模型／effort 同步到 `[changelog_translate]`。`400` 另含不認得的組、`auto` 帶在沒有自動開關的組。
 - `GET /api/claude-api/ledger?limit=`（預設 20、上限 200）→ `{totals:{calls,ok,errors,input_tokens,output_tokens}, by_use:{<id>:{…同 totals}}, rows:[{at,use,model,ms,ok,error_kind,input_tokens,output_tokens,stop_reason}], since:"daemon_start"}`，rows 新的在前。記憶體帳本，daemon 重啟歸零；不含 prompt 與回覆。`error_kind`：`auth`／`rate_limited`／`server`／`timeout`／`network`／`rejected`／`bad_response`。
 
+## 管理頁語音轉寫（P1b 路由契約）
+
+**POST /api/bots/{id}/voice/transcriptions** · 管理頁 User-only。Bot、Child、Service 與分享憑證回 403；既有認證與 CSRF 規則照常。
+
+請求是 `multipart/form-data`，各帶一次 `audio`（帶檔名的單一錄音）和 `request_id`（UUID v4）。支援 WebM/Opus、MP4/AAC、Ogg/Opus，限單音軌、最多 60 秒和 4 MiB。伺服器以容器與音軌內容驗證。
+
+200 JSON 是 `{"request_id":"…","text":"…"}`，沒有辨識到語音時 `text` 為空字串。同一管理 principal 的同 ID 綁定原 bot 與錄音，至多送一次上游。文字回應留在記憶體兩分鐘，逾時或結果不明的原 ID 也不能重新送上游。使用者停止等待後，上游可能已收到請求。
+
+語音路由的錯誤 JSON 包含 `error` 和機器可讀的 `reason`。
+
+| HTTP | reason |
+| --- | --- |
+| 400 | `invalid_voice_upload`、`invalid_request_id`、`empty_audio`、`invalid_audio` |
+| 403 | `user_only` |
+| 404 | `bot_not_found` |
+| 409 | `voice_busy`、`transcription_in_progress`、`request_id_conflict`、`transcription_unconfirmed` |
+| 410 | `transcription_expired` |
+| 413 | `audio_too_large` |
+| 415 | `unsupported_audio_format` |
+| 422 | `audio_too_long`、`audio_duration_unverified` |
+| 429 | `transcription_rate_limited` |
+| 502 | `transcription_upstream_error` |
+| 503 | `voice_disabled`、`voice_key_unavailable`、`voice_storage_unavailable` |
+| 504 | `transcription_timeout` |
+
 ## 上游新版分診 `/api/release-triage/*`（SPEC §18.2c，issue #204）
 
 CLI：`agents-managerd release-triage-check --kind <claude|codex|agy|grok> [--since <ver>] --json`（抓 feed、切條、分桶、寫帳本；抓不到 exit 1）輸出

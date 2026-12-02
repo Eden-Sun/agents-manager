@@ -181,6 +181,7 @@ pub mod zh_convert;
 pub mod claude_api;
 pub mod openai_api_settings;
 pub mod openai_text;
+pub mod voice_audio;
 pub mod balance_utils;
 pub mod claude_api_balance;
 pub mod openai_api_balance;
