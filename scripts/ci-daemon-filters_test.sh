@@ -224,7 +224,9 @@ for root, dirs, files in os.walk("daemon/src"):
                 target_full = os.path.normpath(os.path.join(root, target_rel))
                 if target_full.startswith("daemon/src") and not target_full.startswith("daemon/src/runners/am_base_tests"):
                     parent_rel = os.path.relpath(p, "daemon/src")
-                    if parent_rel.endswith("/mod.rs"):
+                    if parent_rel in ("lib.rs", "main.rs"):
+                        parent_mod = ""
+                    elif parent_rel.endswith("/mod.rs"):
                         parent_mod = parent_rel[:-7]
                     elif parent_rel.endswith(".rs"):
                         parent_mod = parent_rel[:-3]
