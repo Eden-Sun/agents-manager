@@ -56,6 +56,7 @@ pub mod herdr_unit;
 pub mod herdr_update;
 pub mod herdr_version;
 pub mod home;
+pub mod platform;
 pub mod hook_body;
 pub mod agy_rtk;
 pub mod hook_cmd;

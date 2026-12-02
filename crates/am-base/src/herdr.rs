@@ -1,4 +1,4 @@
-//! herdr Unix socket client.
+//! herdr local IPC client.
 //!
 //! Wire contract (verified against herdr 0.8.2 / protocol 20 and 0.9.1 / protocol 22 — 同一組 RPC 的請求與回應形狀逐項比對過，#242):
 //!   0.9.3（同為 protocol 22）對同一組 RPC 只多了欄位（`AgentInfo.completion_seq`、`PaneInfo.restore_error`）；codex unknown 的折疊依來源提供的啟動證據處理（#732、#745）。
@@ -13,7 +13,6 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
-use tokio::net::UnixStream;
 use tokio::sync::mpsc;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -385,12 +384,7 @@ impl HerdrClient {
     }
 
     pub fn session_socket(session: &str) -> PathBuf {
-        let base = dirs::home_dir().unwrap_or_else(|| PathBuf::from("."));
-        if session == "default" {
-            base.join(".config/herdr/herdr.sock")
-        } else {
-            base.join(".config/herdr/sessions").join(session).join("herdr.sock")
-        }
+        crate::platform::herdr_session_socket(session)
     }
 
     fn next_id(&self) -> String {
@@ -432,7 +426,7 @@ impl HerdrClient {
                 crate::herdr_relay::Exchange::NotSent(e) => tracing::debug!(%method, error = %e, "herdr relay not usable; using the socket"),
             }
         }
-        let mut stream = UnixStream::connect(&self.socket)
+        let mut stream = crate::platform::connect_herdr(&self.socket)
             .await
             .map_err(|source| HerdrUnreachable { socket: self.socket.display().to_string(), source })?;
         stream.write_all(line).await?;
@@ -772,7 +766,7 @@ impl HerdrClient {
         let id = self.next_id();
         let req = json!({"id": id.clone(), "method": "events.subscribe", "params": {"subscriptions": subscriptions}});
         let handshake = async {
-            let mut stream = UnixStream::connect(&self.socket).await.context("connect herdr socket for subscribe")?;
+            let mut stream = crate::platform::connect_herdr(&self.socket).await.context("connect herdr socket for subscribe")?;
             let mut line = serde_json::to_vec(&req)?;
             line.push(b'\n');
             stream.write_all(&line).await?;
