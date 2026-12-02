@@ -159,6 +159,57 @@ async fn child_pretrust_identity(app: &Arc<App>, parent: &crate::db::Bot, host: 
     inherited
 }
 
+const CODEX_MODEL_FAMILIES: [&str; 4] = ["astra", "sol", "terra", "luna"];
+
+fn spawn_model_family(label: &str) -> Option<&'static str> {
+    label.split(|c: char| !c.is_ascii_alphanumeric()).find_map(|part| {
+        CODEX_MODEL_FAMILIES.into_iter().find(|family| part.eq_ignore_ascii_case(family))
+    })
+}
+
+fn spawn_model_version(label: &str) -> Vec<u32> {
+    label.to_ascii_lowercase().strip_prefix("gpt-")
+        .and_then(|label| label.split(['-', ' ']).next())
+        .and_then(|version| version.split('.').map(|n| n.parse().ok()).collect())
+        .unwrap_or_default()
+}
+
+fn resolve_spawn_model(snapshot: &Value, requested: &str) -> Result<Option<String>, String> {
+    let Some(models) = snapshot["models"].as_array() else { return Ok(None); };
+    let family_alias = CODEX_MODEL_FAMILIES.into_iter().find(|family| requested.eq_ignore_ascii_case(family));
+    let previous = |model: &Value| {
+        model["description"].as_str().unwrap_or("").to_ascii_lowercase().contains("previous generation")
+    };
+    let family_of = |model: &Value| {
+        spawn_model_family(model["id"].as_str().unwrap_or(""))
+            .or_else(|| spawn_model_family(model["display_name"].as_str().unwrap_or("")))
+    };
+    let version_of = |model: &Value| {
+        let version = spawn_model_version(model["id"].as_str().unwrap_or(""));
+        if version.is_empty() { spawn_model_version(model["display_name"].as_str().unwrap_or("")) } else { version }
+    };
+    let old_model = models.iter().find(|model| model["id"].as_str() == Some(requested) && previous(model));
+    let family = family_alias.or_else(|| old_model.and_then(family_of));
+    let Some(family) = family else { return Ok(None); };
+    let old_version = old_model.map(version_of).unwrap_or_default();
+    let latest = models.iter()
+        .filter(|model| !previous(model) && family_of(model) == Some(family))
+        .filter(|model| model["id"].as_str().is_some_and(|id| !id.is_empty()))
+        .filter_map(|model| {
+            let version = version_of(model);
+            (old_version.is_empty() || version.is_empty() || version > old_version)
+                .then(|| ((version, model["is_default"].as_bool().unwrap_or(false)), model))
+        })
+        .max_by(|(left, _), (right, _)| left.cmp(right))
+        .map(|(_, model)| model)
+        .and_then(|model| model["id"].as_str());
+    match (family_alias, latest) {
+        (Some(_), Some(latest)) => Ok(Some(latest.into())),
+        (None, Some(latest)) if latest != requested => Err(format!("模型 {requested} 是上一代，請改用現行模型 {latest} 或簡稱 {family}。")),
+        _ => Ok(None),
+    }
+}
+
 #[derive(Deserialize)]
 pub struct SpawnBegin {
     pub bot_id: String,
@@ -175,6 +226,8 @@ pub struct SpawnBegin {
     /// `herdr agent start --identity <名>` 的值（舊 shim 不帶＝空）。只用來決定預先信任寫進哪個身份的設定檔。
     #[serde(default)]
     pub identity: String,
+    #[serde(default)]
+    pub model: String,
 }
 
 #[derive(Deserialize)]
@@ -228,6 +281,19 @@ pub async fn begin(State(app): State<Arc<App>>, headers: axum::http::HeaderMap, 
         Some(fence) => fence,
         None => return fail(StatusCode::CONFLICT, "spawn_host_unavailable", "bot host is unavailable; spawn refused"),
     };
+    let mut child_identity = None;
+    let mut resolved_model = None;
+    if body.purpose == "agent" && body.kind == "codex" && !body.model.trim().is_empty() {
+        child_identity = Some(child_pretrust_identity(&app, &bot, &host, &body.kind, &body.identity).await);
+        let identity = child_identity.as_ref().and_then(Option::as_deref)
+            .filter(|name| !crate::tools::is_builtin_default_identity(&body.kind, name));
+        if let Some(snapshot) = crate::models::cached(&*app, &host, &body.kind, identity).await {
+            match resolve_spawn_model(&snapshot, body.model.trim()) {
+                Ok(model) => resolved_model = model,
+                Err(message) => return fail(StatusCode::UNPROCESSABLE_ENTITY, "previous_model_generation", &message),
+            }
+        }
+    }
     let run = match crate::db::active_run(&app.db, &bot.id).await {
         Ok(run) => run,
         Err(e) => {
@@ -265,6 +331,10 @@ pub async fn begin(State(app): State<Arc<App>>, headers: axum::http::HeaderMap, 
         release(&app, &body.bot_id, &permit_id);
         return fail(StatusCode::CONFLICT, "spawn_authority_changed", "bot host or run changed while reserving spawn; retry");
     }
+    let mut response = json!({"permit_id": permit_id});
+    if let Some(model) = resolved_model {
+        response["resolved_model"] = json!(model);
+    }
     if body.purpose == "agent" && !body.pane_id.is_empty() && !body.child_name.is_empty() {
         let Some(client) = app.herdr_for_host_fence(&fence, &authority.herdr_session).await else {
             release(&app, &body.bot_id, &permit_id);
@@ -300,7 +370,10 @@ pub async fn begin(State(app): State<Arc<App>>, headers: axum::http::HeaderMap, 
             if let Some(target_cwd) = pane_cwd {
                 let mut child_bot = bot.clone();
                 child_bot.kind = body.kind.clone();
-                child_bot.identity = child_pretrust_identity(&app, &bot, &authority.host, &body.kind, &body.identity).await;
+                child_bot.identity = match child_identity {
+                    Some(identity) => identity,
+                    None => child_pretrust_identity(&app, &bot, &authority.host, &body.kind, &body.identity).await,
+                };
                 child_bot.cwd = Some(target_cwd.to_string());
                 for w in crate::trust::pretrust_for_start(&app, &child_bot, &authority.host, target_cwd).await {
                     tracing::warn!(parent = %bot.name, host = %authority.host, target_cwd, warning = %w, "could not pre-trust child workspace");
@@ -321,9 +394,10 @@ pub async fn begin(State(app): State<Arc<App>>, headers: axum::http::HeaderMap, 
             release(&app, &body.bot_id, &permit_id);
             return fail(StatusCode::SERVICE_UNAVAILABLE, "child_credential_unavailable", "cannot issue child credential");
         }
-        return (StatusCode::OK, Json(json!({"permit_id":permit_id,"spawn_id":spawn_id,"child_token":child_token})));
+        response["spawn_id"] = json!(spawn_id);
+        response["child_token"] = json!(child_token);
     }
-    (StatusCode::OK, Json(json!({"permit_id": permit_id})))
+    (StatusCode::OK, Json(response))
 }
 
 /// `POST /relay/spawn/claim` (issue #1790): the shim registers that `bot_id` itself just started the agent in `pane_id`.
@@ -497,11 +571,74 @@ mod tests {
         headers
     }
 
+    fn spawn_model_snapshot() -> Value {
+        json!({"models": [
+            {"id": "gpt-6.9-astra"},
+            {"id": "gpt-6-astra", "description": "Previous generation"},
+            {"id": "preview-id", "display_name": "GPT-6.10-Astra"},
+            {"id": "gpt-99-astra", "description": "Previous generation"},
+            {"id": "gpt-7-sol"},
+            {"id": "gpt-6-luna", "description": "Previous generation"}
+        ]})
+    }
+
+    #[test]
+    fn spawn_model_alias_uses_the_latest_current_member_of_the_family() {
+        let snapshot = spawn_model_snapshot();
+        assert_eq!(resolve_spawn_model(&snapshot, "AsTrA"), Ok(Some("preview-id".into())));
+        assert_eq!(resolve_spawn_model(&snapshot, "sol"), Ok(Some("gpt-7-sol".into())));
+        assert_eq!(resolve_spawn_model(&snapshot, "gpt-6.9-astra"), Ok(None));
+        assert_eq!(resolve_spawn_model(&snapshot, "gpt-6-luna"), Ok(None));
+        assert_eq!(resolve_spawn_model(&snapshot, "gpt-99-astra"), Ok(None));
+        assert_eq!(resolve_spawn_model(&snapshot, "terra"), Ok(None));
+        assert_eq!(resolve_spawn_model(&snapshot, "unknown"), Ok(None));
+        assert!(resolve_spawn_model(&snapshot, "gpt-6-astra").unwrap_err().contains("preview-id"));
+    }
+
+    #[tokio::test]
+    async fn spawn_begin_checks_the_requested_identity_cache_before_issuing_a_permit() {
+        let e = crate::testing::env().await;
+        let parent = crate::testing::claude_bot(&e.app, &e.project_id, "spawn-model-parent").await;
+        crate::testing::fake_run(&e.app, &parent.id).await;
+        e.app.cfg.update(|cfg| {
+            cfg.identities.push(crate::config::IdentityCfg {
+                name: "codex-test".into(), kind: "codex".into(), host: None, env: Default::default(), args: vec![],
+            });
+            Ok(())
+        }).await.unwrap();
+        let call = |model: &str, identity: &str| begin(
+            State(e.app.clone()),
+            bot_headers(&parent.hook_token),
+            Form(SpawnBegin {
+                bot_id: parent.id.clone(), timeout_ms: String::new(), purpose: "agent".into(),
+                pane_id: String::new(), child_name: String::new(), kind: "codex".into(),
+                identity: identity.into(), model: model.into(),
+            }),
+        );
+        e.app.models_cache.lock().await.insert("local/codex/codex-test".into(), (std::time::Instant::now(), spawn_model_snapshot()));
+
+        let (status, Json(body)) = call("gpt-6-astra", "codex-test").await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+        assert_eq!(body["reason"], "previous_model_generation");
+        assert_eq!(body["permit_id"], Value::Null);
+        for (model, identity, resolved) in [
+            ("astra", "codex-test", json!("preview-id")),
+            ("gpt-6.9-astra", "codex-test", Value::Null),
+            ("gpt-6-astra", "", Value::Null),
+            ("", "codex-test", Value::Null),
+        ] {
+            let (status, Json(body)) = call(model, identity).await;
+            assert_eq!(status, StatusCode::OK, "{body}");
+            assert_eq!(body["resolved_model"], resolved);
+            release(&e.app, &parent.id, body["permit_id"].as_str().unwrap());
+        }
+    }
+
     async fn reserve(app: &Arc<App>, parent: &crate::db::Bot) -> String {
         let (status, Json(body)) = begin(
             State(app.clone()),
             bot_headers(&parent.hook_token),
-            Form(SpawnBegin { bot_id: parent.id.clone(), timeout_ms: String::new(), purpose: String::new(), pane_id: String::new(), child_name: String::new(), kind: String::new(), identity: String::new(), }),
+            Form(SpawnBegin { bot_id: parent.id.clone(), timeout_ms: String::new(), purpose: String::new(), pane_id: String::new(), child_name: String::new(), kind: String::new(), identity: String::new(), model: String::new(), }),
         )
         .await;
         assert_eq!(status, StatusCode::OK, "spawn begin should reserve the parent credential: {body}");
@@ -531,7 +668,7 @@ mod tests {
         e.herdr.set_agent("existing-agent", "w1:p-busy", false);
         let (status, _) = begin(State(e.app.clone()), bot_headers(&parent.hook_token), Form(SpawnBegin {
             bot_id: parent.id, timeout_ms: String::new(), purpose: "agent".into(),
-            pane_id: "w1:p-busy".into(), child_name: "other-child".into(), kind: String::new(), identity: String::new(),
+            pane_id: "w1:p-busy".into(), child_name: "other-child".into(), kind: String::new(), identity: String::new(), model: String::new(),
         })).await;
         assert_eq!(status, StatusCode::CONFLICT);
         let count: i64 = sqlx::query_scalar("SELECT count(*) FROM child_credentials").fetch_one(&e.app.db).await.unwrap();
@@ -602,7 +739,7 @@ mod tests {
                 purpose: "agent".into(),
                 pane_id: pane_id.into(),
                 child_name: "agy-kid".into(),
-                kind: "agy".into(), identity: String::new(),
+                kind: "agy".into(), identity: String::new(), model: String::new(),
             }),
         )
         .await;
@@ -660,7 +797,7 @@ mod tests {
                 purpose: "agent".into(),
                 pane_id: pane_id.into(),
                 child_name: "remote-agy-kid".into(),
-                kind: "agy".into(), identity: String::new(),
+                kind: "agy".into(), identity: String::new(), model: String::new(),
             }),
         )
         .await;
@@ -711,7 +848,7 @@ mod tests {
         let (status, Json(body)) = begin(
             State(e.app.clone()),
             bot_headers(&parent.hook_token),
-            Form(SpawnBegin { bot_id: parent.id.clone(), timeout_ms: String::new(), purpose: "agent".into(), pane_id: pane_id.into(), child_name: "remote-agy-kid".into(), kind: "agy".into(), identity: identity.into() }),
+            Form(SpawnBegin { bot_id: parent.id.clone(), timeout_ms: String::new(), purpose: "agent".into(), pane_id: pane_id.into(), child_name: "remote-agy-kid".into(), kind: "agy".into(), identity: identity.into(), model: String::new() }),
         )
         .await;
         assert_eq!(status, StatusCode::OK, "{body}");
@@ -784,7 +921,7 @@ mod tests {
                 purpose: "agent".into(),
                 pane_id: pane_id.into(),
                 child_name: "broken-kid".into(),
-                kind: "agy".into(), identity: String::new(),
+                kind: "agy".into(), identity: String::new(), model: String::new(),
             }),
         )
         .await;
@@ -818,7 +955,7 @@ mod tests {
                 purpose: "agent".into(),
                 pane_id: pane_id.into(),
                 child_name: "codex-kid".into(),
-                kind: "codex".into(), identity: String::new(),
+                kind: "codex".into(), identity: String::new(), model: String::new(),
             }),
         )
         .await;
@@ -887,7 +1024,7 @@ mod tests {
         let (status, Json(body)) = begin(
             State(e.app.clone()),
             bot_headers(&parent.hook_token),
-            Form(SpawnBegin { bot_id: parent.id.clone(), timeout_ms: String::new(), purpose: "agent".into(), pane_id: pane_id.clone(), child_name: format!("{kind}-local-kid"), kind: kind.into(), identity: identity.into() }),
+            Form(SpawnBegin { bot_id: parent.id.clone(), timeout_ms: String::new(), purpose: "agent".into(), pane_id: pane_id.clone(), child_name: format!("{kind}-local-kid"), kind: kind.into(), identity: identity.into(), model: String::new() }),
         )
         .await;
         (status, body)
@@ -931,7 +1068,7 @@ mod tests {
         let (status, Json(body)) = begin(
             State(e.app.clone()),
             bot_headers(&parent.hook_token),
-            Form(SpawnBegin { bot_id: parent.id.clone(), timeout_ms: String::new(), purpose: "agent".into(), pane_id, child_name: format!("{kind}-remote-kid"), kind: kind.into(), identity: identity.into() }),
+            Form(SpawnBegin { bot_id: parent.id.clone(), timeout_ms: String::new(), purpose: "agent".into(), pane_id, child_name: format!("{kind}-remote-kid"), kind: kind.into(), identity: identity.into(), model: String::new() }),
         )
         .await;
         assert_eq!(status, StatusCode::OK, "{body}");

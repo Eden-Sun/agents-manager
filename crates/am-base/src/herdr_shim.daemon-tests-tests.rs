@@ -2040,6 +2040,87 @@ esac"#, calls.display()));
         assert!(sent.contains("/relay/spawn/abort"), "{sent}");
     }
 
+    #[test]
+    fn macos_local_spawn_model_shim_rewrites_supported_spellings_without_rewriting_prompt_arguments() {
+        let s = Sandbox::new();
+        s.install_fake_curl(r#"
+            case "$*" in
+                */api/pane-authorize*) printf '{"allowed":true,"pane_id":"w1:p9"}\n200';;
+                */api/spawn-authority*) printf 200;;
+                */relay/spawn/begin*model=AsTrA*) printf '{"permit_id":"permit","spawn_id":"spawn","child_token":"test","resolved_model":"gpt-7.2-astra"}\n200';;
+                */relay/spawn/begin*) printf '{"error":"model argument missing"}\n422';;
+                *) printf '{}\n200';;
+            esac
+        "#);
+        let env = [("AM_AGENT_NAME", "parent"), ("AM_BOT_ID", "b1")];
+        for (model_args, expected) in [
+            (&["--model", "AsTrA"][..], "gpt-7.2-astra"),
+            (&["--model=AsTrA"][..], "--model=gpt-7.2-astra"),
+            (&["-m", "AsTrA"][..], "gpt-7.2-astra"),
+            (&["-m=AsTrA"][..], "-m=gpt-7.2-astra"),
+            (&["-c", "model=AsTrA"][..], "model=gpt-7.2-astra"),
+            (&["-c", "model=\"AsTrA\""][..], "model=\"gpt-7.2-astra\""),
+        ] {
+            let mut args = vec!["agent", "start", "kid", "--kind", "codex", "--pane", "w1:p9", "--"];
+            args.extend_from_slice(model_args);
+            args.extend(["fork", "--last", "--", "--model=AsTrA"]);
+            let (out, err, rc) = s.run_full(&env, &args);
+            assert_eq!(rc, 0, "{model_args:?}: {out:?} {err}");
+            assert!(out.iter().any(|arg| arg == expected), "{out:?}");
+            assert!(out.iter().any(|arg| arg == "--model=AsTrA"), "{out:?}");
+            assert!(err.contains("模型 AsTrA 解析為 gpt-7.2-astra"), "{err}");
+            if model_args[0] == "-c" {
+                assert_eq!(out.iter().filter(|arg| *arg == expected).count(), 2, "{out:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn macos_local_spawn_model_shim_prints_a_422_and_never_calls_herdr() {
+        let s = Sandbox::new();
+        s.install_fake_curl(r#"
+            case "$*" in
+                */api/pane-authorize*) printf '{"allowed":true,"pane_id":"w1:p9"}\n200';;
+                */api/spawn-authority*) printf 200;;
+                */relay/spawn/begin*model=gpt-6-astra*) printf '{"error":"上一代模型，請改用 gpt-7.2-astra 或 astra。"}\n422';;
+                *) exit 7;;
+            esac
+        "#);
+        let calls = s.dir.join("herdr-calls");
+        let env = [("AM_AGENT_NAME", "parent"), ("AM_BOT_ID", "b1"), ("AM_TEST_CALL_LOG", calls.to_str().unwrap())];
+        let (out, err, rc) = s.run_full(&env, &["agent", "start", "kid", "--kind", "codex", "--pane", "w1:p9", "--", "-m=gpt-6-astra"]);
+        assert_eq!(rc, 2, "{out:?} {err}");
+        assert!(err.contains("上一代模型，請改用 gpt-7.2-astra 或 astra。"), "{err}");
+        assert!(!calls.exists());
+    }
+
+    #[test]
+    fn macos_local_spawn_model_cli_uses_the_daemon_url_or_local_port_and_bot_headers() {
+        let s = Sandbox::new();
+        s.install_fake_curl(r#"
+            cat > "$TMPDIR/models-headers"
+            printf '%s\n' "$@" > "$TMPDIR/models-args"
+            printf '{"models":[{"id":"a-cached-model"}]}\n'
+        "#);
+        for (settings, url) in [
+            (("AM_PORT", "7788"), "http://127.0.0.1:7788/api/models"),
+            (("AM_DAEMON_URL", "http://daemon:7788/"), "http://daemon:7788/api/models"),
+        ] {
+            let (out, err, rc) = s.run_full(
+                &[("AM_BOT_ID", "bot"), ("AM_BOT_TOKEN", "test-proof"), settings],
+                &["models", "--kind", "codex", "--identity", "codex-test"],
+            );
+            assert_eq!(rc, 0, "{out:?} {err}");
+            assert!(out[0].contains("a-cached-model"), "{out:?}");
+            let args = std::fs::read_to_string(s.dir.join("models-args")).unwrap();
+            for expected in [url, "kind=codex", "self_host=1", "identity=codex-test"] {
+                assert!(args.lines().any(|arg| arg == expected), "{args}");
+            }
+            let headers = std::fs::read_to_string(s.dir.join("models-headers")).unwrap();
+            assert_eq!(headers, "X-AM-Bot-Id: bot\nX-AM-Bot-Token: test-proof\n");
+        }
+    }
+
     /// 遠端沒有 AM_PORT 時也必須用明確的 daemon URL 授權。
     #[test]
     fn a_remote_bot_uses_daemon_url_to_spawn_children() {

@@ -1070,6 +1070,28 @@ async fn a_plain_bot_model_cache_miss_does_not_spawn_the_cli() {
     assert!(response.starts_with("HTTP/1.1 503") && response.contains("model_cache_miss"), "a stale cache must not trigger an implicit probe: {response}");
 }
 
+#[tokio::test]
+async fn a_remote_bot_model_query_can_target_its_own_host() {
+    let e = crate::testing::env().await;
+    let bot = distinct_bot(&e, "model-host-bot").await;
+    let cfg = crate::config::HostCfg { name: "models-host".into(), ssh: "unused".into(), ..Default::default() };
+    let client = crate::herdr::HerdrClient::new(e.dir.join("data/herdr.sock"));
+    e.app.hosts.insert_remote_with_client_for_test(cfg, client).await;
+    sqlx::query("UPDATE projects SET host='models-host' WHERE id=?")
+        .bind(&bot.project_id).execute(&e.app.db).await.unwrap();
+    for host in ["local", "models-host"] {
+        let value = json!({"kind":"codex","host":host,"models":[{"id":format!("{host}-model")}]});
+        e.app.models_cache.lock().await.insert(format!("{host}/codex/"), (std::time::Instant::now(), value));
+    }
+    for (query, model) in [("self_host=1", "models-host-model"), ("self_host=1&host=local", "local-model"), ("", "local-model")] {
+        let response = raw(e.app.clone(), format!(
+            "GET /api/models?kind=codex&{query} HTTP/1.1\r\nHost: 127.0.0.1\r\nX-AM-Bot-Id: {}\r\nX-AM-Bot-Token: {}\r\nConnection: close\r\n\r\n",
+            bot.id, bot.hook_token
+        )).await;
+        assert!(response.starts_with("HTTP/1.1 200") && response.contains(model), "{response}");
+    }
+}
+
 /// agy 的預設帳號 `ag0`（舊資料 `agy`）＝不指定身份：`?identity=ag0` 讀的是預設帳號那一格快取，不是另一格永遠 miss 的
 /// `…/agy/ag0`（2026-11-20 上線後實測：ag0 一直回 `model_cache_miss`）。ag1 是另一個帳號，不借預設帳號的清單。
 #[tokio::test]

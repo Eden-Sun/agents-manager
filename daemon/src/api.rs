@@ -5020,6 +5020,7 @@ async fn close_host_shell(
 struct ModelsQuery {
     kind: String,
     host: Option<String>,
+    self_host: Option<String>,
     refresh: Option<String>,
     /// claude only; unknown / wrong-kind names fall back to the default account (SPEC §17.1).
     identity: Option<String>,
@@ -5090,7 +5091,17 @@ async fn get_models(
     if !crate::config::valid_kind(&q.kind) {
         return Err(LcError::Bad(format!("kind must be {}", crate::config::kinds_list())));
     }
-    let host = q.host.clone().filter(|s| !s.trim().is_empty()).unwrap_or_else(|| LOCAL_HOST.to_string());
+    let host = if let Some(host) = q.host.filter(|s| !s.trim().is_empty()) {
+        host
+    } else if flag(&q.self_host) {
+        let bot_id = match &principal {
+            RequestPrincipal::Bot(id) | RequestPrincipal::Child { child_id: id, .. } => id,
+            _ => return Err(LcError::Bad("self_host requires a bot principal".into())),
+        };
+        db::bot_host(&app.db, bot_id).await.map_err(any_err)?
+    } else {
+        LOCAL_HOST.to_string()
+    };
     if app.hosts.get(&host).await.is_none() {
         return Err(LcError::NotFound("host".into()));
     }

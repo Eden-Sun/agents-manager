@@ -166,6 +166,7 @@ am_spawn_daemon_base() {
 
 am_spawn_begin() {
     _AM_SPAWN_PERMIT=""
+    _AM_RESOLVED_MODEL=""
     am_spawn_fenced || return 0
     _tok=$(am_principal_headers)
     if [ -z "$_tok" ] || ! command -v curl >/dev/null 2>&1; then
@@ -183,10 +184,16 @@ am_spawn_begin() {
         --data-urlencode "timeout_ms=${_AM_SPAWN_TIMEOUT_MS:-}" \
         --data-urlencode "purpose=${_spawn_purpose}" \
         --data-urlencode "pane_id=${_pane:-}" --data-urlencode "child_name=${_child_name:-}" \
-        --data-urlencode "kind=${_spawn_kind:-}" --data-urlencode "identity=${_spawn_identity}" 2>/dev/null)
+        --data-urlencode "kind=${_spawn_kind:-}" --data-urlencode "identity=${_spawn_identity}" \
+        --data-urlencode "model=${3:-}" 2>/dev/null)
     _rc=$?
     _code=$(printf '%s\n' "$_out" | tail -n 1)
     _body=$(printf '%s\n' "$_out" | sed '$d')
+    if [ "$_rc" -eq 0 ] && [ "$_code" = 422 ]; then
+        _model_error=$(printf '%s\n' "$_body" | jq -r '.error | strings' 2>/dev/null)
+        printf 'agents-manager: %s\n' "${_model_error:-daemon 拒絕這個子 agent 模型}" >&2
+        return 2
+    fi
     if [ "$_rc" -ne 0 ] || [ "$_code" != 200 ]; then
         printf 'agents-manager: credential rotation 或 daemon 暫時不可確認，沒有建立子 pane；請稍後重試\n' >&2
         return 75
@@ -196,6 +203,16 @@ am_spawn_begin() {
         printf 'agents-manager: daemon 沒有回 spawn permit，拒絕建立子 pane\n' >&2
         return 75
     fi
+    case "$_body" in
+        *'"resolved_model"'*)
+            _AM_RESOLVED_MODEL=$(printf '%s\n' "$_body" | jq -er '.resolved_model | strings | select(length > 0)' 2>/dev/null)
+            if [ -z "$_AM_RESOLVED_MODEL" ] || ! am_arg_ok "$_AM_RESOLVED_MODEL"; then
+                printf 'agents-manager: 無法讀取 daemon 解析的模型，沒有開 agent（請確認 jq 可用）\n' >&2
+                am_spawn_abort
+                return 75
+            fi
+            ;;
+    esac
     if [ "${1:-agent}" = agent ]; then
         _AM_CHILD_SPAWN_ID=$(printf '%s\n' "$_body" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("spawn_id", ""))' 2>/dev/null)
         _AM_CHILD_TOKEN=$(printf '%s\n' "$_body" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("child_token", ""))' 2>/dev/null)
@@ -421,6 +438,84 @@ am_agent_rename() {
     am_exec "$@"
 }
 
+am_model_arg() {
+    _model_token=""
+    _model_prefix=""
+    _model_suffix=""
+    _model_type=""
+    case "$_model_state" in
+        outer) [ "$1" != -- ] || _model_state=cli; return ;;
+        done) return ;;
+        skip) _model_state=cli; return ;;
+        flag) _model_state=cli; _model_type=flag; _model_token=$1; return ;;
+        config)
+            _model_state=cli
+            case "$1" in model=*) _model_prefix=model= ;; *) return ;; esac
+            ;;
+        cli)
+            case "$1" in
+                --) _model_state=done; return ;;
+                --model|-m) _model_state=flag; return ;;
+                -c|--config) _model_state=config; return ;;
+                --model=*|-m=*) _model_type=flag; _model_prefix="${1%%=*}="; _model_token=${1#*=}; return ;;
+                -c=model=*|--config=model=*) _model_prefix="${1%%=*}=model=" ;;
+                -s|--sandbox|-a|--ask-for-approval|-p|--profile|-C|--cd|-i|--image|--effort|--append-system-prompt|--append-system-prompt-file|--rules|--mode) _model_state=skip; return ;;
+                *) return ;;
+            esac
+            ;;
+    esac
+    _model_type=config
+    _model_token=${1#"$_model_prefix"}
+    case "$_model_token" in
+        \"*\") _model_suffix='"' ;;
+        \'*\') _model_suffix="'" ;;
+    esac
+    if [ -n "$_model_suffix" ]; then
+        _model_prefix="$_model_prefix$_model_suffix"
+        _model_token=${_model_token#"$_model_suffix"}
+        _model_token=${_model_token%"$_model_suffix"}
+    fi
+}
+
+am_requested_model() {
+    _model_state=outer
+    _flag_model=""; _config_model=""
+    for _model_arg do
+        am_model_arg "$_model_arg"
+        case "$_model_type" in
+            flag) _flag_model=$_model_token ;;
+            config) _config_model=$_model_token ;;
+        esac
+    done
+    printf '%s' "${_flag_model:-$_config_model}"
+}
+
+am_models() {
+    shift
+    _models_kind=""; _models_host=""; _models_identity=""
+    while [ "$#" -gt 0 ]; do
+        case "$1" in
+            --kind) [ "$#" -ge 2 ] || break; _models_kind=$2; shift ;;
+            --host) [ "$#" -ge 2 ] && [ -n "$2" ] || break; _models_host=$2; shift ;;
+            --identity) [ "$#" -ge 2 ] && [ -n "$2" ] || break; _models_identity=$2; shift ;;
+            --kind=*) _models_kind=${1#*=} ;;
+            --host=*) _models_host=${1#*=} ;;
+            --identity=*) _models_identity=${1#*=} ;;
+            *) break ;;
+        esac
+        shift
+    done
+    if [ "$#" -ne 0 ] || [ -z "$_models_kind" ]; then
+        printf '用法：herdr models --kind <kind> [--host <host>] [--identity <身份>]\n' >&2
+        return 2
+    fi
+    _models_base=$(am_spawn_daemon_base) || { printf 'agents-manager: daemon 位址不可用\n' >&2; return 75; }
+    am_principal_headers >/dev/null || { printf 'agents-manager: 缺少 bot 憑證\n' >&2; return 77; }
+    am_curl_bot -sS --noproxy '*' --no-location --fail-with-body --connect-timeout 2 --max-time 10 -G "$_models_base/api/models" \
+        --data-urlencode "kind=$_models_kind" --data-urlencode "self_host=1" \
+        --data-urlencode "host=$_models_host" --data-urlencode "identity=$_models_identity"
+}
+
 am_agent_start() {
     shift 2
     # `--help` 只是查用法：不開 pane、不補 env。以前照樣走 spawn 流程，env 補送就打進呼叫者自己的 pane（目標預設是 ${HERDR_PANE_ID}）。
@@ -462,6 +557,7 @@ am_agent_start() {
     _kind=""
     _pane=""
     _has_model=0
+    _model_state=outer
     _has_effort=0
     _has_instr=0
     _has_docs=0
@@ -479,6 +575,8 @@ am_agent_start() {
         shift
         _i=$((_i + 1))
         _orig=$_a
+        am_model_arg "$_a"
+        [ -z "$_model_type" ] || _has_model=1
         # `--identity <名>`（issue #1775）：只在 `--` 之前認，認了就剝掉，不轉給 herdr。
         if [ "$_stop" = 0 ]; then
             case "$_a" in
@@ -545,7 +643,6 @@ am_agent_start() {
                 esac
             fi
             case "$_a" in
-                --model | --model=* | -m | -m=* | model=*) _has_model=1 ;;
                 --effort | --effort=*) _has_effort=1 ;;
                 -c) : ;;
                 model_reasoning_effort=*) _has_effort=1 ;;
@@ -739,14 +836,6 @@ am_agent_start() {
         printf 'agents-manager: agent start 沒有 --pane（或是空的，多半是前面的 pane split 失敗）；先 herdr pane split 開新 pane，再把新 pane id 給 --pane。沒有呼叫 herdr\n' >&2
         exit 2
     fi
-    # 目標 pane 裡已經有 agent（別顆 bot 的 pane、拿錯的 id）就一個字都不送：補送 env 那行會被打進那顆 agent 的
-    # 輸入框（2026-10-02 A issuers-1 拿 wW:p3 去開 child，那是別顆 bot 的 pane，使用者收到一行 ` . '/tmp/am-env…'`）。
-    # 問不到（pane 不在、herdr 沒回）就照舊交給 herdr 自己判斷，只有確定有 agent 才擋。
-    _tagent=$(am_herdr pane get "$_pane" 2>/dev/null | tr ',' '\n' | sed -n 's/.*"agent" *: *"\([^"]*\)".*/\1/p' | head -n 1)
-    if [ -n "$_tagent" ]; then
-        printf 'agents-manager: --pane %s 裡已經在跑 %s，不是空的 shell；先 herdr pane split 開新 pane，再把新 pane id 給 --pane。沒有送任何東西\n' "$_pane" "$_tagent" >&2
-        exit 2
-    fi
     # 子 agent 的全名要寫進它 pane 的 `$AM_AGENT_NAME`（am_reexport_env_before_start）。名稱只准 [A-Za-z0-9._-]，
     # 其他字元在送進 pane 之前就拒絕，不靠後面的 quote 去救。
     case "$_child_name" in
@@ -755,13 +844,35 @@ am_agent_start() {
             exit 2
             ;;
     esac
+    _requested_model=$(am_requested_model "$@")
+    am_spawn_begin agent "${_kind:-${AM_KIND:-}}" "$_requested_model" || exit $?
+    trap 'am_spawn_abort; exit 130' INT TERM
+    if [ -n "$_AM_RESOLVED_MODEL" ] && [ "$_AM_RESOLVED_MODEL" != "$_requested_model" ]; then
+        _model_state=outer
+        for _model_arg do
+            shift
+            am_model_arg "$_model_arg"
+            if [ -n "$_model_type" ] && [ "$_model_token" = "$_requested_model" ]; then
+                _model_arg="$_model_prefix$_AM_RESOLVED_MODEL$_model_suffix"
+            fi
+            set -- "$@" "$_model_arg"
+        done
+        printf 'agents-manager: 模型 %s 解析為 %s\n' "$_requested_model" "$_AM_RESOLVED_MODEL" >&2
+    fi
+    # 目標 pane 裡已經有 agent（別顆 bot 的 pane、拿錯的 id）就一個字都不送：補送 env 那行會被打進那顆 agent 的
+    # 輸入框（2026-10-02 A issuers-1 拿 wW:p3 去開 child，那是別顆 bot 的 pane，使用者收到一行 ` . '/tmp/am-env…'`）。
+    # 問不到（pane 不在、herdr 沒回）就照舊交給 herdr 自己判斷，只有確定有 agent 才擋。
+    _tagent=$(am_herdr pane get "$_pane" 2>/dev/null | tr ',' '\n' | sed -n 's/.*"agent" *: *"\([^"]*\)".*/\1/p' | head -n 1)
+    if [ -n "$_tagent" ]; then
+        printf 'agents-manager: --pane %s 裡已經在跑 %s，不是空的 shell；先 herdr pane split 開新 pane，再把新 pane id 給 --pane。沒有送任何東西\n' "$_pane" "$_tagent" >&2
+        am_spawn_abort
+        exit 2
+    fi
     if [ "${_kind:-${AM_KIND:-}}" = "claude" ]; then
         _hd=""
         [ -z "$_idkv" ] || _hd=$(am_kv_get "$_idkv" CLAUDE_CONFIG_DIR)
         am_ensure_claude_hook "$_hd"
     fi
-    am_spawn_begin agent "${_kind:-${AM_KIND:-}}" || exit $?
-    trap 'am_spawn_abort; exit 130' INT TERM
     am_reexport_env_before_start "$_pane" "$_idkv" "$_idacct" "$_child_name" "${_kind:-${AM_KIND:-}}" || { am_spawn_abort; exit 75; }
     if [ -z "${AM_BOT_ID:-}" ]; then
         am_exec agent start "$@"
@@ -1260,7 +1371,7 @@ am_authorize_pane() {
 # Managed calls may not enter an interactive client or mutate shared server state.
 if [ -n "${AM_BOT_ID:-}" ]; then
     case "${1:-} ${2:-}" in
-        'agent '*|'pane '*|'terminal session'|'tab '*|'workspace '*|'worktree '*|'notification '*|'status '*|'api snapshot'|'api schema'|'session list'|'integration install'|'--help '*|'-h '*|'--version '*|'-V '*|'--skill '*|'--default-config '*) : ;;
+        'agent '*|'pane '*|'terminal session'|'tab '*|'workspace '*|'worktree '*|'notification '*|'status '*|'api snapshot'|'api schema'|'session list'|'integration install'|'models '*|'--help '*|'-h '*|'--version '*|'-V '*|'--skill '*|'--default-config '*) : ;;
         *) printf 'agents-manager: 受管 bot 不允許此 herdr 命令\n' >&2; exit 75 ;;
     esac
     if [ -n "$_AM_HERDR_REMOTE" ] || [ -n "$_AM_HERDR_HANDOFF" ]; then
@@ -1300,6 +1411,11 @@ am_authorize_report() {
     [ -n "$_report_target" ] || { printf 'agents-manager: pane 目標不明\n' >&2; return 75; }
     am_authorize_pane pane "$_report_target"
 }
+
+if [ "${1:-}" = models ]; then
+    am_models "$@"
+    exit $?
+fi
 
 case "${1:-} ${2:-}" in
     "agent start")

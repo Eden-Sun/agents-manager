@@ -45,7 +45,7 @@ async fn compact_is_unsupported_for_an_openai_api_bot_both_as_a_prompt_and_as_th
 #[tokio::test]
 async fn the_openai_api_model_list_is_the_locally_approved_one() {
     let env = crate::testing::env().await;
-    let q = ModelsQuery { kind: "openai-api".into(), host: None, refresh: None, identity: None };
+    let q = ModelsQuery { kind: "openai-api".into(), host: None, self_host: None, refresh: None, identity: None };
     let Json(models) = get_models(State(env.app.clone()), Extension(RequestPrincipal::User), Query(q)).await.unwrap();
     assert_eq!((models["kind"].clone(), models["source"].clone()), (json!("openai-api"), json!("static")));
     let list = models["models"].as_array().unwrap();
@@ -56,7 +56,7 @@ async fn the_openai_api_model_list_is_the_locally_approved_one() {
     assert_eq!(list[1]["efforts"], json!(["low", "medium", "high", "xhigh", "max"]), "sol 不收 none");
     assert_eq!(list[2]["efforts"], json!(["none", "low", "medium", "high", "xhigh", "max"]), "luna 仍收 none");
     assert!(list.iter().all(|m| m["service_tiers"] == json!([])));
-    let q = ModelsQuery { kind: "claude-api".into(), host: None, refresh: None, identity: None };
+    let q = ModelsQuery { kind: "claude-api".into(), host: None, self_host: None, refresh: None, identity: None };
     let Json(claude) = get_models(State(env.app.clone()), Extension(RequestPrincipal::User), Query(q)).await.unwrap();
     assert_eq!(claude["models"].as_array().unwrap().iter().map(|m| m["id"].as_str().unwrap()).collect::<Vec<_>>(), ["claude-opus-5-5", "claude-fable-5-2"]);
 }

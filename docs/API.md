@@ -1402,6 +1402,8 @@ token 不對 401；其他失敗照樣回 200（`recorded:false`），少一個�
 token 不對 401，restricted 分享 bot 403，讀 DB 失敗 503（shim 都只是不印）。
 
 ### `POST /relay/spawn/begin`、`POST /relay/spawn/finish` 與 `POST /relay/spawn/abort`（表單，bot shim 專用）
+
+Codex 子 agent 的 `purpose=agent` 可附表單欄位 `model`（舊 shim 可省略）。daemon 只讀目標主機與身份的現行模型快取。`astra`、`sol`、`terra`、`luna` 不分大小寫，命中時 `200` 回應附 `resolved_model`。明列為上一代且同家族有現行模型的 ID 回 `422 previous_model_generation`，`error` 附現行 ID 與簡稱，且不建立 permit。快取未命中、模型未列出或沒有現行替代者時保留原值。
 pane split／tab create／workspace create 與 `agent start` 在呼叫 herdr 前，shim 以 `X-AM-Bot-Token` 送 `begin` 的 `bot_id`（`agent start` 另帶 `timeout_ms`＝它的 `--timeout`，沒帶為空）；daemon 捕獲當前 host、session 與可選的 active run（managed shell 沒有 active run 時仍可建立 permit），回 `200 {"permit_id":"…"}` 才可繼續。`finish` 會確認這些權威狀態仍與 permit 相同；run 的存在或 ID 改變、host/session 改變時拒絕完成。credential rotation 進行中回 `409 credential_rotation_pending`，Bot proof 或 DB 讀取失敗回 401／503；shim 一律不呼叫 herdr。
 
 herdr 成功後，shim 以 `X-AM-Bot-Token` 送 `finish` 的 `bot_id,permit_id,pane_id,purpose?`。daemon 以 permit 捕獲的 herdr session 呼叫 `pane.get` 確認 pane 存在；空 shell pane 不必先有 agent。查不到 pane 時回 `503 spawn_pane_unverified` 並保留 permit，讓相同 pane id 可重試。確認後 daemon 以原子操作把 permit 綁到這一個 `pane_id`，再把非母 bot pane 登記到 `panes` inventory，成功後才釋放 permit 並回 `200 {"pane_id":"…","registered":true}`。同一 permit 的並行重送不能登記第二個 pane；finish 進行時 abort 不會搶先釋放 permit。若 pane 登記失敗，permit 留著且只可用相同 pane id 重試；換 pane id 回 `409 spawn_permit_mismatch`。缺 pane id、permit 無效、DB／pane 登記失敗會回非 200，shim 以 retryable failure 結束；這避免在登記狀態未知時讓舊憑證輪替。輪替在 descendants 快照前建立 fence，已有**未過期** permit 時回 `409 child_spawn_in_progress`，fence 存在時新的 `begin` 被拒；token 交易提交或中止後 fence 才清除。
@@ -2362,6 +2364,8 @@ agy 的 `payload` 是 stdin JSON（camelCase：`conversationId`、`transcriptPat
 ## 12. 模型、fast、attach、額度、工具、人設、GitHub
 
 ### 12.1 `GET /api/models?kind=claude|codex|grok|agy&host=<name>&identity=<name>&refresh=1`
+
+`herdr models --kind <kind> [--host <host>] [--identity <name>]` 使用同一條路由與 bot 憑證。`self_host=1` 在未指定 `host` 時取驗證後的 Bot／Child 所在主機。未帶 `self_host` 時仍預設 `local`。
 
 AGM CLI：`bin/agm models --kind codex --host mac_builder --refresh`，指定身份加 `--identity <name>`。沿用 CLI 的角色認證與 timeout，不將 token 放在 argv；一般 Bot 的 403／503 原樣回報，不換憑證或自動重試。省略 `--refresh` 為查詢，省略 `--host` 為 local。
 
