@@ -390,31 +390,50 @@
         }
     }
 
-    /// 判斷要線性：同一台機器上 4 倍大的指令最多慢 8 倍（線性約 4 倍、O(n²) 約 16 倍）。
-    /// 用相對比例，不用絕對秒數：GH macOS runner 比 m4p 慢約 10 倍，絕對門檻在慢機器上會誤判。
-    /// 前兩條含 `kill`，走完整解析；第三條沒有，走快速路徑，要比完整解析的 heredoc 快。
+    /// 四倍輸入的線性成本約四倍，平方成本約十六倍。
+    /// 交錯取五次中位數以降低 runner 抖動，十二倍門檻容許不同 awk 的成本差異。
     #[test]
     fn the_remote_sh_guard_is_fast_on_big_commands() {
         let script = remote_kill_guard_sh();
         let heredoc = |k: usize| format!("cat > f <<'EOF'\n{}\nEOF\nkill 4242", "line of text with $(x) and `y`\n".repeat(1000 * k));
         let quoted = |k: usize| format!("git commit -m '{}' && kill 4242", "x \"y\" $(z)\n".repeat(5000 * k));
         let plain = |k: usize| format!("cat > f <<'EOF'\n{}\nEOF\necho done", "line of text with $(x) and `y`\n".repeat(1000 * k));
-        let best = |cmd: &str| {
-            (0..3)
-                .map(|_| {
-                    let t = std::time::Instant::now();
-                    assert_eq!(sh_reason(&script, None, cmd), None, "{}", &cmd[..40]);
-                    t.elapsed()
-                })
-                .min()
-                .unwrap()
+        let elapsed = |cmd: &str| {
+            let start = std::time::Instant::now();
+            assert_eq!(sh_reason(&script, None, cmd), None, "{}", &cmd[..40]);
+            start.elapsed()
         };
-        let mut full = std::time::Duration::ZERO;
         for (name, make) in [("heredoc", &heredoc as &dyn Fn(usize) -> String), ("quoted", &quoted), ("plain", &plain)] {
-            let (small, big) = (best(&make(1)), best(&make(4)));
-            assert!(big < small * 8 + std::time::Duration::from_millis(50), "{name}：1× {small:?}、4× {big:?}，不是線性");
-            if name == "heredoc" { full = big; }
-            if name == "plain" { assert!(big <= full, "沒有 kill 的指令要走快速路徑：plain {big:?}、heredoc {full:?}"); }
+            let (small, big) = (make(1), make(4));
+            let mut small_samples = [std::time::Duration::ZERO; 5];
+            let mut big_samples = small_samples;
+            for (small_sample, big_sample) in small_samples.iter_mut().zip(&mut big_samples) {
+                *small_sample = elapsed(&small);
+                *big_sample = elapsed(&big);
+            }
+            small_samples.sort_unstable();
+            big_samples.sort_unstable();
+            let (small, big) = (small_samples[2], big_samples[2]);
+            let limit = small * 12 + std::time::Duration::from_millis(10);
+            assert!(big <= limit, "{name}：1× {small:?}、4× {big:?}，超過上限 {limit:?}；取樣 {small_samples:?} / {big_samples:?}");
+        }
+    }
+
+    /// 用同一份大指令確認完整解析的探針會觸發，並確認純文字走快速路徑。
+    #[test]
+    fn the_remote_sh_guard_skips_the_parser_for_big_commands_without_kill() {
+        let script = remote_kill_guard_sh().replacen(
+            "  n = split(s, CH, \"\")",
+            "  note(\"entered the shell parser\")\n  n = split(s, CH, \"\")",
+            1,
+        );
+        let body = "line of text with $(x) and `y`\n".repeat(4000);
+        for (tail, enters_parser) in [("kill 4242", true), ("echo done", false)] {
+            let command = format!("cat > f <<'EOF'\n{body}\nEOF\n{tail}");
+            let payload = json!({"tool_input": {"command": command}}).to_string();
+            let (code, out, err) = sh_verdict(&script, None, "claude", &payload);
+            assert_eq!((code, out.as_str()), (Some(0), ""), "{tail}: {err}");
+            assert_eq!(err.contains("entered the shell parser"), enters_parser, "{tail}: {err}");
         }
     }
 
