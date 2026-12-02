@@ -10,10 +10,14 @@ use tokio::net::windows::named_pipe::ServerOptions;
 
 #[tokio::test]
 async fn herdr_rpc_and_subscription_use_the_windows_pipe() {
-    let path = format!(r"C:\AgentsManagerTest\{}\herdr.sock", db::ulid());
-    let address = format!(r"\\.\pipe\{path}");
-    for (method, client_path) in [("ping", path), ("events.subscribe", address.clone())] {
-        let pipe = ServerOptions::new().first_pipe_instance(true).create(&address).unwrap();
+    for method in ["ping", "events.subscribe"] {
+        let path = format!(r"C:\AgentsManagerTest\{}\herdr.sock", db::ulid());
+        let address = format!(r"\\.\pipe\{path}");
+        let client_path = if method == "ping" { path } else { address.clone() };
+        let pipe = ServerOptions::new()
+            .first_pipe_instance(true)
+            .create(&address)
+            .unwrap_or_else(|error| panic!("{method}: failed to create fixture pipe: {error}"));
         let client = HerdrClient::new(PathBuf::from(client_path));
         let (received, keep_pipe_open) = tokio::sync::oneshot::channel();
         let serve = async {
