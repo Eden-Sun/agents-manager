@@ -55,6 +55,74 @@ async fn setup_codex_fixture(session: &str, _native_turn: &str) -> CodexFixture 
     }
 }
 
+#[cfg(unix)]
+#[tokio::test]
+async fn codex_pre_tool_failure_is_logged_from_stop_and_legacy_notify() {
+    use tracing::instrument::WithSubscriber;
+
+    #[derive(Clone, Default)]
+    struct Log(std::sync::Arc<std::sync::Mutex<Vec<u8>>>);
+
+    impl std::io::Write for Log {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            self.0.lock().unwrap().extend_from_slice(bytes);
+            Ok(bytes.len())
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    for legacy in [false, true] {
+        let (session, native_turn) = ("session-guard", "turn-guard");
+        let f = setup_codex_fixture(session, native_turn).await;
+        let home = f.env.dir.canonicalize().unwrap().join("codex");
+        let date = home.join("sessions/2026/12/02");
+        std::fs::create_dir_all(&date).unwrap();
+        let path = date.join(format!("rollout-2026-12-02T02-35-17-{session}.jsonl"));
+        std::fs::write(&path, concat!(
+            r#"{"type":"response_item","payload":{"type":"function_call","name":"exec_command","call_id":"call_guard","internal_chat_message_metadata_passthrough":{"turn_id":"turn-guard"}}}"#,
+            "\n",
+            r#"{"type":"response_item","payload":{"type":"function_call_output","output":"Command blocked by PreToolUse hook: PreToolUse hook failed. This hook is configured to block continuation on failure. Command: private-fixture-command","call_id":"call_guard","internal_chat_message_metadata_passthrough":{"turn_id":"turn-guard"}}}"#,
+            "\n",
+        )).unwrap();
+        let app = &f.env.app;
+        sqlx::query("UPDATE bots SET env_json = ? WHERE id = ?")
+            .bind(json!({"CODEX_HOME": home}).to_string())
+            .bind(&f.bot_id)
+            .execute(&app.db)
+            .await
+            .unwrap();
+        let payload = if legacy {
+            json!({"type": "agent-turn-complete", "thread-id": session, "turn-id": native_turn, "last-assistant-message": "done"})
+        } else {
+            json!({"hook_event_name": "Stop", "session_id": session, "turn_id": native_turn, "last_assistant_message": "done", "transcript_path": path})
+        };
+        let body = HookBody {
+            bot_id: f.bot_id.clone(), provider: "codex".into(), payload,
+            received_at: Some(db::now()), truncated: false, run_id: Some(f.run_id.clone()),
+        };
+        let log = Log::default();
+        let writer = log.clone();
+        let subscriber = tracing_subscriber::fmt().without_time().with_ansi(false)
+            .with_writer(move || writer.clone()).finish();
+        async {
+            process(app, &body).await.unwrap();
+            process(app, &body).await.unwrap();
+        }.with_subscriber(subscriber).await;
+        let bytes = log.0.lock().unwrap();
+        let contents = std::str::from_utf8(&bytes).unwrap();
+        let blocks: Vec<_> = contents.lines().filter(|l| l.contains("codex PreToolUse hook blocked a tool")).collect();
+        assert_eq!(blocks.len(), 1, "{contents}");
+        assert!(blocks[0].contains("exec_command") && blocks[0].contains("call_guard") && blocks[0].contains("hook_failed"));
+        assert!(!contents.contains("private-fixture-command"));
+        let status: String = sqlx::query_scalar("SELECT status FROM turns WHERE id = ?")
+            .bind(&f.turn_id).fetch_one(&app.db).await.unwrap();
+        assert_eq!(status, "completed");
+    }
+}
+
 #[tokio::test]
 async fn codex_process_single_completion_order_legacy_then_stop() {
     let session = "sess-codex-ord1";

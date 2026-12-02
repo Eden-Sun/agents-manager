@@ -11,6 +11,9 @@ use serde_json::{json, Value};
 
 pub use crate::hook_body::HookBody;
 
+#[path = "hookrecv/codex_tool_blocks.rs"]
+mod codex_tool_blocks;
+
 /// 驗 per-bot token → **寫進耐久收件匣並 commit** → 才回 200（SPEC §3.1、issue #70）。
 ///
 /// `200` 的意思是「這則事件已經寫進 `hook_events`」，不是「已經處理完」。寫不進去就回 503：
@@ -1920,6 +1923,14 @@ async fn process_locked_for_with_outcome<H: HookHost>(
                 return Ok(());
             }
 
+            if provider == "codex" && admitted.is_some() {
+                if let (Some(run), Some(session), Some(turn)) = (&run, session_id.as_deref(), turn_id.as_deref()) {
+                    Box::pin(codex_tool_blocks::record(
+                        app, &bot, run, session, turn, transcript_read_path.as_deref(),
+                    )).await;
+                }
+            }
+
             let target = match &run {
                 Some(r) => db::in_flight_turn(app.db(), &r.id).await?,
                 None => None,
@@ -2672,6 +2683,7 @@ pub trait HookHost:
     /// transcript 路徑是不是這顆 bot 讀得的（遠端／本機分別把關）。
     fn transcript_allowed<'a>(&'a self, bot: &'a db::Bot, path: &'a str) -> impl std::future::Future<Output = bool> + Send + 'a;
     fn local_transcript_allowed<'a>(&'a self, bot: &'a db::Bot, path: &'a str) -> impl std::future::Future<Output = bool> + Send + 'a;
+    fn local_codex_home<'a>(&'a self, bot: &'a db::Bot) -> impl std::future::Future<Output = Option<std::path::PathBuf>> + Send + 'a;
     /// claude 的回合被 API 類 `StopFailure` 收成 failed 之後：背景補讀畫面錯誤列、排 `api_error_nudge`（不持鎖、不擋 hook 回應）。
     fn after_api_stop_failure(&self, bot_id: &str, run_id: &str);
 }

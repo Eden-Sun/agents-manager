@@ -51,6 +51,13 @@ impl HookHost for App {
         crate::app_ports_p5::local_transcript_allowed(&self.shared(), bot, path).await
     }
 
+    async fn local_codex_home(&self, bot: &db::Bot) -> Option<std::path::PathBuf> {
+        if db::bot_host(&self.db, &bot.id).await.ok()?.as_str() != crate::config::LOCAL_HOST {
+            return None;
+        }
+        crate::lifecycle::codex_home(&self.shared(), bot).await
+    }
+
     fn after_api_stop_failure(&self, bot_id: &str, run_id: &str) {
         crate::lifecycle::api_error_nudge::after_stop_failure(&self.shared(), bot_id, run_id);
     }
