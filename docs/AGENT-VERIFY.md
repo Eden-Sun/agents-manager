@@ -6,6 +6,18 @@
 
 Linux／Mac 開發 `build/run` 預設以 `AGM_RUST_ENGINE=blaze` 透過受管 shim 或 `scripts/project-cargo.sh` 要求 Blaze（缺工具時失敗，切換 Cargo 須明確設定），詳見 [BUILD-CACHE.md](BUILD-CACHE.md)。收尾入口 `scripts/check.sh` 與 Ubuntu CI 強制 `AGM_RUST_ENGINE=cargo`，連其下的 Cargo shim／xtask 都維持原生 rustc；macOS 原生驗證、release／打包、check／Clippy／fmt 同樣使用原生 Cargo。`test` 一律保留原生 Cargo 與 r7 等設定的遠端分流。Blaze 開發建置不算最終驗證，仍須執行以下收尾檢查。安裝與背景 worker 不會由驗證入口自動啟動。
 
+### Windows GNU 交叉檢查
+
+在 Linux 裝好 `gcc-mingw-w64-x86-64`，並執行 `rustup target add x86_64-pc-windows-gnu`。用以下指令驗證。
+
+```sh
+CHECK_MAX_LOAD=40 scripts/check.sh windows-gnu
+```
+
+這一步會執行 `cargo check --locked --workspace --exclude agents-manager-desktop --target x86_64-pc-windows-gnu`，並編譯 `am-base` 的 `windows_platform` fixture。Desktop 需要先打包 `agents-managerd-x86_64-pc-windows-gnu.exe` sidecar。B0 用 GNU 驗編譯，MSVC 留待正式發行。Fixture 的執行需要 Windows 真機。
+
+Linux 的 `changed` 在 Rust 原始碼或建置輸入有改動時執行此步。Ubuntu CI 以 daemon 段上次成功的 SHA 比較，沒有可用基準時先驗一次。使用 MinGW 的 Cargo 留在已配置工具鏈的 Linux 主機，避免派到缺少目標工具鏈的共用建置池。
+
 ## 驗證（收尾前必跑）
 - **瀏覽器簡稱（使用者 2026-10-14）**：對話與派工中的 `ab` 一律指 `agent-browser`；實際 CLI 指令仍用 `agent-browser`，沿用自己的 `--session <agent 名>`，做完 `close`。
 - Claude 端另有 project skill `verify`（`.claude/skills/verify/`，issue #747）在 commit 前叫起同一個 `scripts/check.sh changed`；它只是這條規則的入口，不另有判斷，Ubuntu Full CI 仍非同步。

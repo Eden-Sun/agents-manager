@@ -410,8 +410,12 @@ for part in ${PARTS}; do
         [ "${prc}" = 0 ] || bundle_failed=1
     fi
     if [ "${bundle_failed}" = 0 ]; then
-    timeout -k "${KILL_AFTER}" "${TIMEOUT}" env -u AM_MODEL -u AM_EFFORT -u AM_DATA_DIR -u AM_DAEMON_EXE -u AM_CONFIG_PATH \
-        bash scripts/check.sh "${part}" >> "${log}" 2>&1 || prc=$?
+        check_args=("${part}")
+        if [ "${part}" = daemon ]; then
+            check_args+=("$(read_sha_file "${CI_ROOT}/part-success/daemon" || true)")
+        fi
+        timeout -k "${KILL_AFTER}" "${TIMEOUT}" env -u AM_MODEL -u AM_EFFORT -u AM_DATA_DIR -u AM_DAEMON_EXE -u AM_CONFIG_PATH \
+            bash scripts/check.sh "${check_args[@]}" >> "${log}" 2>&1 || prc=$?
     fi
     if [ "${part}" = daemon ] && [ -n "${real_herdr}" ] && [ "${bundle_failed}" = 0 ]; then
         main_prc=${prc}

@@ -20,6 +20,9 @@ setup() {
 #!/bin/bash
 part="$1"
 echo "==> fake $part"
+if [ "$part" = daemon ] && [ "$#" -gt 1 ]; then
+  printf "==> windows-gnu baseline %s\n" "${2:-none}"
+fi
 [ -e "$FIX/title.$part" ] && cat "$FIX/title.$part"
 if [ -e "$FIX/hang.$part" ]; then trap '' TERM; sleep 30 & wait; fi
 exit "$(cat "$FIX/rc.$part" 2>/dev/null || echo 0)"
@@ -637,6 +640,7 @@ new_baseline() { setup; run >/dev/null; BASE=$(cur); B8=${BASE:0:8}; }
 
 new_baseline
 equals "完整四段建立各段基準" "$(cat "$CI/part-success/daemon")" "$BASE"
+check "daemon 無基準時仍驗 Windows" "windows-gnu baseline none" "$CI/logs/$BASE.log"
 rm -f "$FIX/bundle.log"
 push_file web/src/a.ts web1
 : > "$FIX/gh.log"
@@ -658,6 +662,7 @@ push_file daemon/src/x.rs rust1
 : > "$FIX/gh.log"
 equals "rust-only exit 0" "$(run)" "0"
 equals "只跑 daemon" "$(ran web)$(ran ob)$(ran ops)$(ran daemon)" "0001"
+check "Windows 比較 daemon 的上次成功 SHA" "windows-gnu baseline $BASE" "$CI/logs/$(cur).log"
 check "description 是 scoped daemon" "scoped daemon（沿用完整成功基準 ${B8}）" "$FIX/gh.log"
 equals "daemon 前重建過 bundle" "$(wc -l < "$FIX/bundle.log" | tr -d ' ')" "1"
 equals "web 基準仍是上一個 web 提交（沒因為別段而前進）" "$(cat "$CI/part-success/web")" "$(git -C "$ROOT/work" rev-parse HEAD~1)"

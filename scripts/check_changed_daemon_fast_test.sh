@@ -117,7 +117,8 @@ else
 fi
 SH
 
-chmod +x "$fixture/bin/git" "$fixture/bin/bun" "$fixture/bin/bunx" "$fixture/bin/cargo"
+printf '#!/usr/bin/env bash\nexit 99\n' >"$fixture/bin/x86_64-w64-mingw32-gcc"
+chmod +x "$fixture/bin/git" "$fixture/bin/bun" "$fixture/bin/bunx" "$fixture/bin/cargo" "$fixture/bin/x86_64-w64-mingw32-gcc"
 export AM_TEST_BUN_LOG="$tmp/bun.log"
 export AM_TEST_CARGO_LOG="$tmp/cargo.log"
 
@@ -149,6 +150,14 @@ export AM_TEST_DIFF_HEAD=daemon/src/queue.rs
 changed >/dev/null || fail "daemon changed path with mount check failed: $(cat "$AM_TEST_CARGO_LOG")"
 [ "$(cat "$AM_TEST_MOUNT_LOG")" = mount-ran ] || fail "daemon change did not run the mount check"
 [ "$(head -1 "$AM_TEST_CARGO_LOG")" = mount ] || fail "mount check did not run before cargo: $(cat "$AM_TEST_CARGO_LOG")"
+if [ "$(uname -s)" = Linux ]; then
+    grep -qx 'check --locked --workspace --exclude agents-manager-desktop --target x86_64-pc-windows-gnu' "$AM_TEST_CARGO_LOG" \
+        || fail "Rust change did not check the Windows workspace"
+    grep -qx 'check --locked -p am-base --test windows_platform --features test-hooks --target x86_64-pc-windows-gnu' "$AM_TEST_CARGO_LOG" \
+        || fail "Rust change did not typecheck the Windows fixture"
+else
+    ! grep -q 'x86_64-pc-windows-gnu' "$AM_TEST_CARGO_LOG" || fail "non-Linux changed ran a Windows check"
+fi
 
 : >"$AM_TEST_CARGO_LOG"
 AM_TEST_MOUNT_FAIL=1 changed >/dev/null 2>&1 && fail 'mount check failure was ignored'
@@ -160,8 +169,10 @@ unset AM_TEST_MOUNT_FAIL
 CHECK_TESTS=none changed >/dev/null || fail 'CHECK_TESTS=none changed failed'
 [ ! -s "$AM_TEST_MOUNT_LOG" ] || fail 'CHECK_TESTS=none ran the mount checker'
 : >"$AM_TEST_MOUNT_LOG"
+: >"$AM_TEST_CARGO_LOG"
 export AM_TEST_DIFF_HEAD=web/src/App.tsx
 changed >/dev/null || fail 'web-only changed failed'
+! grep -q 'x86_64-pc-windows-gnu' "$AM_TEST_CARGO_LOG" || fail "web-only changed ran a Windows check"
 [ ! -s "$AM_TEST_MOUNT_LOG" ] || fail 'web-only changed ran the mount checker'
 : >"$AM_TEST_MOUNT_LOG"
 export AM_TEST_DIFF_HEAD=daemon/src/queue.rs

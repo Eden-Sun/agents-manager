@@ -84,6 +84,40 @@ run_daemon_tests() {
     return "$rc"
 }
 
+check_windows_gnu() {
+    local target=x86_64-pc-windows-gnu
+    if [ "$(uname -s)" != Linux ]; then
+        echo "windows-gnu 交叉檢查需要 Linux 與 MinGW-w64" >&2
+        return 2
+    fi
+    if ! command -v x86_64-w64-mingw32-gcc >/dev/null; then
+        echo "缺 x86_64-w64-mingw32-gcc，Ubuntu 請安裝 gcc-mingw-w64-x86-64" >&2
+        return 2
+    fi
+    step "windows-gnu: cargo check daemon 與 crates（desktop 需要已打包的 daemon sidecar）"
+    CARGO_BUILD_TARGET="$target" cargo check --locked --workspace --exclude agents-manager-desktop --target "$target"
+    step "windows-gnu: typecheck Windows 平台 fixture"
+    CARGO_BUILD_TARGET="$target" cargo check --locked -p am-base --test windows_platform --features test-hooks --target "$target"
+}
+
+check_windows_gnu_for_changes() {
+    if [ "$(uname -s)" = Linux ] &&
+        grep -Eq '(\.rs$|(^|/)Cargo\.(toml|lock)$|^rust-toolchain(\.toml)?$|^\.cargo/)' <<<"$1"; then
+        check_windows_gnu
+    fi
+}
+
+check_windows_gnu_since() {
+    local base="$1" files
+    [ "$(uname -s)" = Linux ] || return 0
+    if [ -z "$base" ] || ! git merge-base --is-ancestor "$base" HEAD; then
+        check_windows_gnu
+        return
+    fi
+    files="$(git -c core.quotePath=false diff --no-renames --name-only "$base" HEAD)"
+    check_windows_gnu_for_changes "$files"
+}
+
 check_daemon() {
     if [ ! -f web/dist/index.html ]; then
         echo "web/dist/index.html 不存在：先跑 scripts/check.sh web（daemon 會把它嵌進去）" >&2
@@ -362,6 +396,7 @@ check_changed() {
     fi
     if grep -qx full <<<"$parts"; then
         check_ob; check_ops; check_web; check_daemon
+        check_windows_gnu_for_changes "$files"
         return
     fi
     if grep -qx ob <<<"$parts"; then check_ob; fi
@@ -473,6 +508,7 @@ check_changed() {
             fi
         fi
     fi
+    check_windows_gnu_for_changes "$files"
 }
 
 case "${1:-default}" in
@@ -480,7 +516,11 @@ case "${1:-default}" in
     web) check_web ;;
     web-bundle) check_web_bundle ;;
     web-verify) check_web_verify ;;
-    daemon) check_daemon ;;
+    daemon)
+        check_daemon
+        if [ "$#" -gt 1 ]; then check_windows_gnu_since "$2"; fi
+        ;;
+    windows-gnu) check_windows_gnu ;;
     macos-local) check_macos_local ;;
     ob) check_ob ;;
     ops)
@@ -509,5 +549,5 @@ case "${1:-default}" in
         check_fmt || echo "!! fmt 不乾淨（不擋）"
         check_clippy || echo "!! clippy 不乾淨（不擋）"
         ;;
-    *) echo "用法：scripts/check.sh [changed [base]|web|daemon|macos-local|ob|ops|fmt|clippy|all]" >&2; exit 2 ;;
+    *) echo "用法：scripts/check.sh [changed [base]|web|daemon|windows-gnu|macos-local|ob|ops|fmt|clippy|all]" >&2; exit 2 ;;
 esac
