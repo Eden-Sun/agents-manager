@@ -2672,6 +2672,8 @@ pid 不拿去對 listen port。agy 的登入 TUI 會在 127.0.0.1 自己開兩�
 - **硬連結不給開**：`O_NOFOLLOW` 擋不住硬連結（它就是一般檔案），`ln ui-token outbox/notes.txt` 之後名字黑名單也看不出來；`trusted_open::open_entry_in` 對連結數 > 1 的檔案一律拒絕（outbox 列表／下載、附件、local-image 共用）。`/proc`、裝置檔、FIFO 因為要求 `S_IFREG` 且只從信任邊界逐層打開而進不來。
 - **讀取內容也受大小上限約束（issue #621）**：outbox 與 local-image 先以 fd metadata 快速拒絕已超限的檔案，真正讀取再用 `take(max_bytes + 1)` 限制最多讀取的位元組數。檢查後持續 append 的檔案只會讀到上限加一個位元組便拒絕；outbox 回 `409 file_too_large`，local-image 回 `404 image`。
 
+- **手動刪除**：User 可從桌面托盤或手機對話下方逐檔確認刪除。轉交檔案刪擁有者那份，分享用 bot 的檔案也會從分享頁消失。一般檔案用已驗證的目錄 fd 移入暫存位置，確認是已開啟的同一個 inode 才刪除，若檔案被換掉則嘗試還原且不覆寫目前的檔案。遠端 SSH 使用相同的目錄 fd 與 inode 檢查。刪掉 agy 產圖只移除 daemon 的圖檔副本並保留去重與附件紀錄，既有對話顯示附件已過期。
+
 ### 6.5g build scheduler：全機 cargo/rustc 併發（issue #90）
 
 **問題**：多顆 agent 各自跑 `cargo build`/`check`/`test`/`clippy` 會讓 rustc 併發數乘起來，就算單一指令的資源用量合理，

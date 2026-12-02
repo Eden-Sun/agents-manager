@@ -274,7 +274,7 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/bots/{id}/pending-question", get(crate::runners::pending_question::get_pending_question))
         .route("/bots/{id}/local-image", get(crate::app_ports_p10::get))
         .route("/bots/{id}/outbox", get(crate::app_ports_p10::list))
-        .route("/bots/{id}/outbox/file", get(crate::app_ports_p10::file))
+        .route("/bots/{id}/outbox/file", get(crate::app_ports_p10::file).delete(crate::app_ports_p10::delete_file))
         .route("/bots/{id}/scratchpad", get(crate::outbox::scratchpad_gone))
         .route("/bots/{id}/scratchpad/file", get(crate::outbox::scratchpad_gone))
         .route("/bots/{id}/read", post(crate::read_marks::post))
@@ -855,6 +855,7 @@ const BOT_ROUTE_POLICIES: &[(&str, &str, BotRoutePolicy)] = &[
     ("GET", "/api/bots/{id}/turns/{turn_id}/api-timeline", BotRoutePolicy::UserOnly),
     ("GET", "/api/bots/{id}/outbox", BotRoutePolicy::UserOnly),
     ("GET", "/api/bots/{id}/outbox/file", BotRoutePolicy::UserOnly),
+    ("DELETE", "/api/bots/{id}/outbox/file", BotRoutePolicy::UserOnly),
     ("GET", "/api/build-slots", BotRoutePolicy::UserOnly),
     ("GET", "/api/changelog", BotRoutePolicy::UserOnly),
     ("GET", "/api/changelog/translation", BotRoutePolicy::UserOnly),
@@ -7052,7 +7053,7 @@ async fn upload_attachment(
 /// （UI token 就在這個 origin 的 localStorage）——原本擋住它的只是「認證只看 header，導航不帶 token」
 /// 與「前端只對 image/* 抓位元組」這兩個跟這支端點無關的巧合（#471）。
 async fn get_attachment(State(app): State<Arc<App>>, Path(id): Path<String>) -> Result<Response, LcError> {
-    let (mime, data) = crate::attach::read(&app, &id).await.map_err(|e| {
+    let (mime, data, generated) = crate::attach::read_for_preview(&app, &id).await.map_err(|e| {
         tracing::warn!(attachment = %id, error = %e, "attachment read failed");
         LcError::NotFound("attachment".into())
     })?;
@@ -7065,7 +7066,7 @@ async fn get_attachment(State(app): State<Arc<App>>, Path(id): Path<String>) -> 
             (header::CONTENT_DISPOSITION, disposition.to_string()),
             (header::X_CONTENT_TYPE_OPTIONS, "nosniff".to_string()),
             (header::CONTENT_SECURITY_POLICY, "sandbox; default-src 'none'".to_string()),
-            (header::CACHE_CONTROL, "private, max-age=31536000".to_string()),
+            (header::CACHE_CONTROL, if generated { "private, no-store" } else { "private, max-age=31536000" }.to_string()),
         ],
         data,
     )

@@ -1135,7 +1135,10 @@ export class MockTransport implements Transport {
   async blobUrl(path: string): Promise<string> {
     const out = /^\/bots\/([^/]+)\/outbox\/file\?path=(.+)$/.exec(path)
     if (out) {
-      const name = decodeURIComponent(out[2])
+      const name = new URLSearchParams(path.split('?')[1]).get('path') ?? ''
+      if (this.outboxDeleted.get(decodeURIComponent(out[1]))?.has(name)) {
+        throw new ApiError(404, { error: 'not_found', what: 'file' }, 'File is already gone')
+      }
       if (/\.html?$/i.test(name)) return URL.createObjectURL(new Blob([MOCK_REPORT_HTML], { type: 'application/octet-stream' }))
       return URL.createObjectURL(new Blob([`（mock）${name} 的內容\n`], { type: 'text/plain' }))
     }
@@ -1296,6 +1299,17 @@ export class MockTransport implements Transport {
     if (method === 'POST' && seg[0] === 'hosts' && seg[2] === 'kinds' && seg[4] === 'logout' && seg.length === 5) return this.logoutKindDefault(decodeURIComponent(seg[1]), decodeURIComponent(seg[3]))
     if (method === 'POST' && seg[0] === 'hosts' && seg[2] === 'agy' && seg[3] === 'install' && seg.length === 4) return this.installAgy(decodeURIComponent(seg[1]))
     if (method === 'POST' && seg[0] === 'hosts' && seg[2] === 'identities' && seg[4] === 'logout') return this.logoutIdentity(seg[1], decodeURIComponent(seg[3]))
+    if (method === 'DELETE' && seg[0] === 'bots' && seg[2] === 'outbox' && seg[3] === 'file' && seg.length === 4) {
+      const id = decodeURIComponent(seg[1])
+      const name = q.get('path')
+      if (!name || !this.outbox(id).files.some((file) => file.name === name)) {
+        throw new ApiError(404, { error: 'not_found', reason: 'outbox_file_gone' }, 'File is already gone')
+      }
+      let deleted = this.outboxDeleted.get(id)
+      if (!deleted) this.outboxDeleted.set(id, deleted = new Set())
+      deleted.add(name)
+      return undefined
+    }
     if (method === 'GET' && seg[0] === 'bots' && seg[2] === 'outbox' && seg.length === 3) {
       return this.outbox(decodeURIComponent(seg[1]))
     }
@@ -2105,6 +2119,7 @@ export class MockTransport implements Transport {
     return { host: host || 'local', kind, identity: name, disabled }
   }
 
+  private outboxDeleted = new Map<string, Set<string>>()
   private outboxAdded = new Map<string, string[]>()
 
   private outbox(botId: string) {
@@ -2130,7 +2145,7 @@ export class MockTransport implements Transport {
         file('tracking.tsv', 18_432, 120),
         file(L('出貨追蹤 v2.md', 'shipment-tracking v2.md'), 4_096, 1_500),
         file('run.log', 1_204_233, 3_300),
-      ],
+      ].filter((file) => !this.outboxDeleted.get(botId)?.has(file.name)),
     }
   }
 

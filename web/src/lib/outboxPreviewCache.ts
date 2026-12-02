@@ -35,9 +35,14 @@ export function blobFor(
   modified: number,
   load: (botId: string, name: string) => Promise<string> = defaultLoad,
 ): BlobLease {
-  return cache.acquire(`${botId} ${name} ${modified}`, () => load(botId, name))
+  return cache.acquire(`${botId}\0${name}\0${modified}`, () => load(botId, name))
 }
 
 export function clearOutboxPreviews() {
   cache.clear()
+}
+
+export function forgetOutboxPreview(botId: string, name: string) {
+  const prefix = `${botId}\0${name}\0`
+  cache.clear((key) => key.startsWith(prefix))
 }

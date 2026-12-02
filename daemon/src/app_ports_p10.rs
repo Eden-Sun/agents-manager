@@ -178,6 +178,15 @@ pub async fn file(
     crate::outbox::file_for(&app, id, q).await
 }
 
+pub async fn delete_file(
+    State(app): State<Arc<App>>,
+    UrlPath(id): UrlPath<String>,
+    Query(q): Query<std::collections::HashMap<String, String>>,
+) -> Result<Response, LcError> {
+    let path = q.get("path").ok_or_else(|| LcError::Bad("path required".into()))?;
+    am_base::outbox_delete::delete_for(&app, &id, path).await
+}
+
 /// `GET /api/bots/{id}/local-image?path=…`
 pub async fn get(
     State(app): State<Arc<App>>,
@@ -207,6 +216,101 @@ mod tests {
         sqlx::query("PRAGMA foreign_keys = ON").execute(&mut *conn).await.unwrap();
         drop(conn);
         assert_eq!(e.app.bot_place(&bot.id).await.unwrap_err(), BotLookup::ProjectMissing);
+    }
+
+    async fn delete_outbox(app: &Arc<App>, bot: &str, path: &str) -> Response {
+        match delete_file(State(app.clone()), UrlPath(bot.into()), Query([("path".into(), path.into())].into())).await {
+            Ok(response) => response,
+            Err(error) => axum::response::IntoResponse::into_response(error),
+        }
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn macos_local_outbox_delete_removes_nested_files_and_keeps_the_root() {
+        use axum::http::StatusCode;
+        let e = env().await;
+        let bot = claude_bot(&e.app, &e.project_id, "remove").await;
+        let root = crate::outbox::ensure(&e.app.data_dir, &bot.id).unwrap();
+        let nested = root.join("reports/weekly");
+        std::fs::create_dir_all(&nested).unwrap();
+        std::fs::write(nested.join("summary.txt "), "ready").unwrap();
+        std::fs::write(root.join("keep.txt"), "keep").unwrap();
+        std::fs::write(root.join("private.txt"), b"SQLite format 3\0").unwrap();
+        std::os::unix::fs::symlink(root.join("keep.txt"), root.join("link.txt")).unwrap();
+        std::os::unix::fs::symlink(&nested, root.join("linked-dir")).unwrap();
+        for path in ["../keep.txt", "/keep.txt", "reports/../keep.txt", "link.txt", "linked-dir/summary.txt ", "private.txt", ".am-share-keep", "reports"] {
+            let result = delete_outbox(&e.app, &bot.id, path).await;
+            assert!(result.status().is_client_error(), "{path}: {}", result.status());
+        }
+        assert_eq!(
+            delete_outbox(&e.app, &bot.id, "reports/weekly/summary.txt ").await.status(),
+            StatusCode::NO_CONTENT,
+        );
+        assert!(!root.join("reports").exists());
+        assert!(root.join("keep.txt").exists());
+        assert!(root.join("private.txt").exists());
+        assert_eq!(delete_outbox(&e.app, &bot.id, "keep.txt").await.status(), StatusCode::NO_CONTENT);
+        let result = delete_outbox(&e.app, &bot.id, "keep.txt").await;
+        assert_eq!(result.status(), StatusCode::NOT_FOUND);
+        let body = axum::body::to_bytes(result.into_body(), 4096).await.unwrap();
+        assert_eq!(serde_json::from_slice::<serde_json::Value>(&body).unwrap()["reason"], "outbox_file_gone");
+        assert!(root.is_dir());
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn deleting_outbox_files_removes_share_downloads_and_only_the_selected_agy_image() {
+        use axum::http::StatusCode;
+        use serde_json::json;
+        let e = env().await;
+        let bot = claude_bot(&e.app, &e.project_id, "images").await;
+        sqlx::query("INSERT INTO shared_bots(bot_id,profile,workspace,created_at) VALUES (?,'trusted','/tmp/shared-ws',?)")
+            .bind(&bot.id).bind(crate::db::now()).execute(&e.app.db).await.unwrap();
+        let root = crate::outbox::ensure(&e.app.data_dir, &bot.id).unwrap();
+        crate::outbox::mark_share_keep(&e.app.data_dir, &bot.id);
+        std::fs::write(root.join("share.txt"), "shared").unwrap();
+        assert!(crate::outbox::share_file_bytes(&e.app, &bot.id, "share.txt").await.is_ok());
+        let listing = list(State(e.app.clone()), UrlPath(bot.id.clone())).await.unwrap();
+        let body = axum::body::to_bytes(listing.into_body(), 4096).await.unwrap();
+        assert_eq!(serde_json::from_slice::<serde_json::Value>(&body).unwrap()["keep_days"], 14);
+        assert_eq!(delete_outbox(&e.app, &bot.id, "share.txt").await.status(), StatusCode::NO_CONTENT);
+        assert!(matches!(crate::outbox::share_file_bytes(&e.app, &bot.id, "share.txt").await, Err(ShareFileError::NotFound)));
+        assert!(root.join(crate::outbox::SHARE_KEEP_MARK).is_file());
+
+        let path = e.app.data_dir.join("attachments").join(&bot.id);
+        std::fs::create_dir_all(&path).unwrap();
+        let now = crate::db::now();
+        let sha = "a".repeat(64);
+        let other = "b".repeat(64);
+        for (hash, id) in [(&sha, "selected"), (&other, "keep")] {
+            let local = path.join(format!("agy-{hash}.png"));
+            std::fs::write(&local, b"image bytes").unwrap();
+            sqlx::query("INSERT INTO attachments (id, bot_id, name, mime, size, local_path, agent_path, host, created_at)
+                         VALUES (?, ?, 'test.png', 'image/png', 11, ?, '/original.png', 'local', ?)")
+                .bind(id).bind(&bot.id).bind(local.to_str()).bind(&now).execute(&e.app.db).await.unwrap();
+            sqlx::query("INSERT INTO agy_images (bot_id, sha256, attachment_id, size, created_at) VALUES (?, ?, ?, 11, ?)")
+                .bind(&bot.id).bind(hash).bind(id).bind(&now).execute(&e.app.db).await.unwrap();
+        }
+
+        let name = format!("agy-images/{sha}.png");
+        assert!(matches!(am_base::attach::read_for_preview(&e.app, "selected").await, Ok((_, _, true))));
+        let result = delete_outbox(&e.app, &bot.id, &name).await;
+        assert_eq!(result.status(), StatusCode::OK);
+        let body = axum::body::to_bytes(result.into_body(), 4096).await.unwrap();
+        assert_eq!(serde_json::from_slice::<serde_json::Value>(&body).unwrap(), json!({"attachment_id":"selected"}));
+        assert!(!path.join(format!("agy-{sha}.png")).exists());
+        assert!(path.join(format!("agy-{other}.png")).exists());
+        assert!(am_base::attach::read(&e.app, "selected").await.is_err());
+        assert!(am_base::attach::read(&e.app, "keep").await.is_ok());
+        let entries = am_base::agy_images::outbox_entries(&e.app.db, &bot.id, chrono::Utc::now().timestamp() as u64).await.unwrap();
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0]["name"], format!("agy-images/{other}.png"));
+        let stored: (String, String) = sqlx::query_as("SELECT name, local_path FROM attachments WHERE id = 'selected'")
+            .fetch_one(&e.app.db).await.unwrap();
+        assert_eq!(stored, ("test.png".into(), String::new()));
+        assert!(am_base::agy_images::known_hashes(&e.app.db, &bot.id).await.unwrap().contains(&sha));
+        assert_eq!(delete_outbox(&e.app, &bot.id, &name).await.status(), StatusCode::NOT_FOUND);
     }
 
     #[tokio::test]

@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { OutboxFile } from '../api'
 import { isHtmlFile } from '../lib/htmlPreview'
 import { emptyReason, fileSize, isBrowserPreviewable, isPreviewableImage, LOAD_FAILED, outboxExtTone, remainingLabel, remainingNow, splitOutboxExt, splitOutboxName } from '../lib/outboxList'
+import { OutboxDeleteAction } from './OutboxDeleteAction'
 import { OutboxImagePreview } from './OutboxImagePreview'
 import { useOutboxFiles } from './useOutboxFiles'
 import './outboxFiles.css'
@@ -11,7 +12,7 @@ const isHoverPointer = (pointerType: string) => pointerType === 'mouse' || point
 
 export function OutboxFiles({ onCount }: { onCount?: (n: number) => void } = {}) {
   const t = useT()
-  const { botId, files, reason, dir, kept, fetchedAt, now, loadedFor, busy, refresh, download, openPreview } = useOutboxFiles()
+  const { botId, files, reason, dir, kept, fetchedAt, now, loadedFor, busy, refresh, download, openPreview, remove } = useOutboxFiles()
   const settled = !botId || loadedFor === botId
   useEffect(() => {
     if (settled) onCount?.(files.length)
@@ -138,6 +139,7 @@ export function OutboxFiles({ onCount }: { onCount?: (n: number) => void } = {})
                     ↗
                   </button>
                 ) : null}
+                <OutboxDeleteAction file={f} disabled={isBusy} remove={remove} onOpen={hidePeek} />
               </li>
             )
           })}

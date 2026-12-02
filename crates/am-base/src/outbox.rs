@@ -279,8 +279,7 @@ pub fn content_is_withheld(head: &[u8]) -> bool {
 /// 這裡不對攻擊者能控制的輸入解符號連結，真正的界線檢查交給後面的 fd-bound open），相對路徑直接拆；
 /// `..`、隱藏目錄／檔名一律拒絕。回傳最後一段的檔名（給 `withheld_name`／`mime_of`／回應檔名用）與完整的
 /// component 鏈。
-fn safe_outbox_path<'a>(root: &Path, requested: &'a str) -> Option<(String, Vec<&'a OsStr>)> {
-    let requested = requested.trim();
+pub(crate) fn safe_outbox_path<'a>(root: &Path, requested: &'a str) -> Option<(String, Vec<&'a OsStr>)> {
     if requested.is_empty() {
         return None;
     }
@@ -433,6 +432,9 @@ fn walk_scan(
             return true;
         }
         if e.is_file {
+            if e.name.to_str().is_none() {
+                return true;
+            }
             let mut version = String::new();
             let is_withheld = match trusted_open::open_entry_in(dir, &e.name) {
                 Ok(mut file) => {
@@ -483,9 +485,11 @@ fn walk_scan(
                 } else {
                     format!("{rel_prefix}{name_str}")
                 };
-                files.push((name, e.size, modified, landed, version));
+                if crate::agy_images::outbox_name(&name).is_none() {
+                    files.push((name, e.size, modified, landed, version));
+                }
             }
-        } else if e.is_dir && depth < max_depth {
+        } else if e.is_dir && depth < max_depth && e.name.to_str().is_some() {
             let next_prefix = if rel_prefix.is_empty() {
                 format!("{name_str}/")
             } else {
@@ -659,7 +663,7 @@ pub async fn file_for(app: &impl crate::outbox_remote::OutboxRemoteEnv, id: Stri
     let not_found = || LcError::NotFound("file".into());
     let requested = q.get("path").ok_or_else(|| LcError::Bad("path required".into()))?.clone();
     let inline_req = q.get("inline").map(|v| v == "1" || v == "true").unwrap_or(false);
-    if requested.starts_with(crate::agy_images::OUTBOX_PREFIX) {
+    if crate::agy_images::outbox_name(&requested).is_some() {
         let (path, mime, name) = crate::agy_images::outbox_file(app.db_pool(), &id, &requested, now_secs())
             .await
             .map_err(|_| not_found())?

@@ -145,6 +145,7 @@ A 組與 `git/push` 標「待裁示」的原因：這幾支唯一的呼叫端是
 | GET | `/api/bots/{id}/messages` | User 或 Bot principal；Service 僅可走其明列 method/path scope |
 | GET | `/api/bots/{id}/outbox` | User-only；Bot 與 AGM role 均 → 403 `user_only`；Service 依明列 path scope（本路徑未授權） |
 | GET | `/api/bots/{id}/outbox/file` | User-only；Bot 與 AGM role 均 → 403 `user_only`；Service 依明列 path scope（本路徑未授權） |
+| DELETE | `/api/bots/{id}/outbox/file` | User-only；Bot 與 AGM role 均 → 403 `user_only`；Service 依明列 path scope（本路徑未授權） |
 | GET | `/api/bots/{id}/pending-question` | User 或 Bot principal；Service 僅可走其明列 method/path scope |
 | GET | `/api/bots/{id}/preview` | User 或 Bot principal；Service 僅可走其明列 method/path scope |
 | GET | `/api/bots/{id}/share` | User-only；Bot／Service principal（含 AGM role Bot）→ 403 `user_only` |
@@ -1263,7 +1264,7 @@ bot 或 active Run 不存在 404。
 - `DELETE /api/bots/{id}`、`DELETE /api/projects/{id}` 成功後 daemon 會把該 bot（含一併刪掉的 child）、該專案的 `group:` 草稿清成空字串，並推 `draft_updated`（`client_id:""`）。bot 復原後 key 沿用，rev 接著加。
 
 ### `GET /api/bots/{id}/local-image?path=<路徑>`
-檔案讀寫 API（本路由、下方 outbox 兩路由，以及 §10.4 的附件上傳／下載）只接受 User principal；bot token 一律 `403 {"error":"forbidden","reason":"user_only"}`。附件上傳在讀取 body 與取得上傳名額之前就拒絕 bot principal。
+檔案讀寫 API（本路由、下方 outbox 列表、下載與刪除，以及 §10.4 的附件上傳／下載）只接受 User principal；bot token 一律 `403 {"error":"forbidden","reason":"user_only"}`。附件上傳在讀取 body 與取得上傳名額之前就拒絕 bot principal。
 
 對話 Markdown 裡的本機圖片（`![](docs/shot.png)`、`/Users/…/x.png`、`file://…`）。相對路徑先以該 bot 的工作目錄（`bots.cwd`，child 的 worktree）為底、那裡沒有再退回**專案目錄**；
 字面路徑讀不到時再試 `%XX` 解碼後的（Markdown 渲染會把中文檔名、空白編碼）。**允許範圍一律是專案目錄**：符號連結解開後仍須在專案目錄內，副檔名限 `png/jpg/jpeg/gif/webp`（不含 svg），≤ 20 MiB；檢查大小後又長大的檔案也會在讀取上限被拒絕。回圖片位元組與對應 `Content-Type`。
@@ -1292,6 +1293,12 @@ bot 或 active Run 不存在 404。
 
 預設 `Content-Disposition: attachment`（檔名走 `filename` + RFC 5987 `filename*`），加 `X-Content-Type-Options: nosniff` 與 `Cache-Control: private, no-store`。`Content-Type` 只認白名單（文字/JSON/CSV/TSV/PNG/JPEG/GIF/WebP/PDF），其餘一律 `application/octet-stream`。只讀，沒有刪除或覆寫的端點。
 帶 `&inline=1` 或 `&inline=true` 時（issue #1866），若副檔名在安全預覽白名單內（PDF、點陣圖 PNG/JPEG/GIF/WebP、文字 txt/log/md/csv/tsv、JSON），改回 `Content-Disposition: inline` 並額外帶 `Content-Security-Policy: sandbox; default-src 'none'`；非白名單格式或可執行內容（如 SVG、HTML）絕不 inline，仍維持 `attachment`。注意：前端若轉成 `blob:` URL 開啟新分頁，該頁與主畫面同源，伺服器的 CSP sandbox 對它無效，真正的安全防線在於 MIME 白名單（只對應純文字、圖片、JSON 與 PDF，不對應可執行腳本；issue #1868）；未來若要支援 SVG/HTML 預覽必須另行設計隔離容器，不能直接納入 inline 白名單。
+
+### `DELETE /api/bots/{id}/outbox/file?path=<相對路徑>`
+
+僅 User 可用。以清單中的 `name` 傳入 URL 編碼後的相對路徑，轉交檔案以擁有者 bot 的 ID 為準。一般檔案成功回 204。agy 產圖成功回 200 與 `{"attachment_id":"…"}`，保留對話中的附件引用供前端顯示過期狀態。檔案已不在回 404 `reason:"outbox_file_gone"`，已刪除的產圖仍帶 `attachment_id`。前端收到這個 404 時移除清單列。
+
+沿用下載的檔名與檔頭限制，逐段拒絕符號連結，只刪單一連結的一般檔；子資料夾變空時順帶清理。檔案在刪除時被換掉回 409 `outbox_file_changed`，路徑無效回 400 `outbox_untrusted`。遠端透過 SSH 執行（路徑作為 stdin 資料傳入），離線回 409 `outbox_remote_unreachable`。遠端缺少 Python 3 或安全改名功能時回 409 `outbox_remote_delete_unavailable`。分享用 bot 的檔案刪除後也會從分享頁移除。
 
 ### `GET /api/bots/{id}/scratchpad`、`GET /api/bots/{id}/scratchpad/file`（已移除）
 2026-09-16 起一律 `404 {"what":"scratchpad"}`：scratchpad 不再給使用者（它暴露過私鑰與正式 DB 複本）。明確回 404，不落到 SPA fallback 回 HTML。

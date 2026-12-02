@@ -313,16 +313,9 @@ fn parse_list_with(out: &str, now: u64, keep: bool) -> Option<Vec<serde_json::Va
         let mut meta = meta.split_whitespace();
         let (Some(Ok(size)), Some(Ok(modified))) = (meta.next().map(str::parse::<u64>), meta.next().map(str::parse::<u64>)) else { continue };
         let changed = meta.next().and_then(|c| c.parse::<u64>().ok()).unwrap_or(0);
-        if name.is_empty()
-            || name.chars().any(char::is_control)
+        if safe_name("", name).is_none()
+            || crate::agy_images::outbox_name(name).is_some()
             || content_is_withheld(&hex_bytes(hex))
-        {
-            continue;
-        }
-        let parts: Vec<&str> = name.split('/').collect();
-        if parts.is_empty()
-            || parts.len() > crate::outbox::WALK_MAX_DEPTH + 1
-            || parts.iter().any(|p| p.is_empty() || p.starts_with('.') || *p == ".." || withheld_name(&p.to_ascii_lowercase()))
         {
             continue;
         }
@@ -373,8 +366,11 @@ pub async fn list(t: Target, now: u64) -> Result<Response, LcError> {
 
 /// 下載只收 outbox 裡的檔案：相對路徑不含 `..`、隱藏目錄／檔名，不在擋掉的名單裡，深度不超過上限。絕對路徑只收落在 outbox 裡的。
 pub fn safe_name<'a>(dir: &str, requested: &'a str) -> Option<&'a str> {
-    let r = requested.trim();
-    let name = r.strip_prefix(dir).and_then(|rest| rest.strip_prefix('/')).unwrap_or(r);
+    let name = if dir.is_empty() {
+        requested
+    } else {
+        requested.strip_prefix(dir).and_then(|rest| rest.strip_prefix('/')).unwrap_or(requested)
+    };
     if name.is_empty() || name.chars().any(char::is_control) || name.contains(['\0', '\n', '\r', '\\']) {
         return None;
     }
@@ -515,6 +511,39 @@ pub async fn file(t: Target, requested: &str, inline: bool) -> Result<Response, 
         );
     }
     Ok(resp)
+}
+
+#[cfg(unix)]
+fn delete_command() -> String {
+    format!(
+        "if command -v python3 >/dev/null 2>&1; then exec python3 -I -c {}; fi; printf 'unavailable\\n'",
+        sh_quote(include_str!("outbox_delete_remote.py")),
+    )
+}
+
+#[cfg(unix)]
+pub(crate) async fn delete(t: Target, requested: &str) -> Result<(), LcError> {
+    use crate::outbox_delete::{changed, gone, invalid};
+
+    if !t.conn.is_connected() {
+        return Err(unreachable(&t.conn.name));
+    }
+    let name = safe_name(&t.dir, requested).ok_or_else(invalid)?;
+    let payload = serde_json::to_vec(&(&t.dir, name)).map_err(|e| LcError::Upstream(e.to_string()))?;
+    let _permit = file_slot(&t.conn.name).acquire_owned().await.ok();
+    let result = t.conn.ssh_exec_path_stdin(&delete_command(), &payload, LIST_TIMEOUT).await
+        .map_err(|e| {
+            tracing::warn!(host = %t.conn.name, error = %e, "could not delete a remote outbox file");
+            unreachable(&t.conn.name)
+        })?;
+    match result.trim() {
+        "deleted" => Ok(()),
+        "gone" => Err(gone()),
+        "untrusted" => Err(invalid()),
+        "changed" => Err(changed()),
+        "unavailable" => Err(LcError::conflict("outbox_remote_delete_unavailable", json!({"host": t.conn.name}))),
+        failed => Err(LcError::Upstream(failed.strip_prefix("failed: ").unwrap_or("remote outbox delete failed").into())),
+    }
 }
 
 #[cfg(test)]

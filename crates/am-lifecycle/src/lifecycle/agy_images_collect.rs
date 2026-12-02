@@ -127,25 +127,51 @@ async fn collect(app: &impl Host, mark: &agy_images::Mark) -> Result<&'static st
     }
     let dir = attach::local_copy_dir(app, &mark.bot_id)?;
     tokio::fs::create_dir_all(&dir).await?;
-    let mut staged: Vec<(PathBuf, PathBuf)> = Vec::with_capacity(collected.images.len());
+    let mut staged: Vec<(PathBuf, PathBuf, String)> = Vec::with_capacity(collected.images.len());
     let written = store(app, mark, &conversation_id, &root, &dir, &collected, &notes, &mut staged).await;
     let msg = match written {
         Ok(msg) => msg,
         Err(e) => {
-            for (tmp, _) in &staged {
+            for (tmp, _, _) in &staged {
                 let _ = tokio::fs::remove_file(tmp).await;
             }
             return Err(e);
         }
     };
-    for (tmp, local) in &staged {
+    if let Err(error) = publish_staged(app.db(), &staged).await {
+        for (tmp, _, _) in &staged {
+            let _ = tokio::fs::remove_file(tmp).await;
+        }
+        return Err(error);
+    }
+    emit_message_added(app, &mark.bot_id, msg).await;
+    Ok("done")
+}
+
+async fn publish_staged(pool: &sqlx::SqlitePool, staged: &[(PathBuf, PathBuf, String)]) -> Result<()> {
+    if staged.is_empty() {
+        return Ok(());
+    }
+    let mut tx = db::begin_write(pool).await?;
+    for (tmp, local, id) in staged {
+        let publish = sqlx::query_scalar::<_, bool>(
+            "SELECT EXISTS (SELECT 1 FROM attachments a JOIN agy_images i ON i.attachment_id = a.id
+             WHERE a.id = ? AND a.local_path <> '')",
+        )
+        .bind(id)
+        .fetch_one(&mut *tx)
+        .await?;
+        if !publish {
+            tokio::fs::remove_file(tmp).await?;
+            continue;
+        }
         if let Err(e) = tokio::fs::rename(tmp, local).await {
             tracing::warn!(path = %local.display(), error = ?e, "agy images: collected image could not be moved into place");
             let _ = tokio::fs::remove_file(tmp).await;
         }
     }
-    emit_message_added(app, &mark.bot_id, msg).await;
-    Ok("done")
+    tx.commit().await?;
+    Ok(())
 }
 
 /// 圖檔先寫成同目錄的暫存名（`.agy-<sha>.<ext>.stage-<ulid>`），收進 `staged`；交易提交後呼叫端才改名到正式位置，
@@ -159,7 +185,7 @@ async fn store(
     dir: &std::path::Path,
     collected: &Collected,
     notes: &[String],
-    staged: &mut Vec<(PathBuf, PathBuf)>,
+    staged: &mut Vec<(PathBuf, PathBuf, String)>,
 ) -> Result<db::Message> {
     let mut tx = app.db().begin().await?;
     let mut msg = insert_message_tx(&mut tx, conversation_id, Some(&mark.turn_id), "assistant", &notes.join("\n"), "system", false, None).await?;
@@ -167,9 +193,9 @@ async fn store(
     for img in &collected.images {
         let local = dir.join(format!("agy-{}.{}", img.sha256, img.kind));
         let tmp = dir.join(format!(".agy-{}.{}.stage-{}", img.sha256, img.kind, db::ulid()));
-        staged.push((tmp.clone(), local.clone()));
-        tokio::fs::write(&tmp, &img.bytes).await?;
         let id = db::ulid();
+        staged.push((tmp.clone(), local.clone(), id.clone()));
+        tokio::fs::write(&tmp, &img.bytes).await?;
         let name = img.rel.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| format!("agy-{}.{}", img.sha256, img.kind));
         let mime = agy_images::mime_of(img.kind);
         let size = img.bytes.len() as i64;
