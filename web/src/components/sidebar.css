@@ -29,16 +29,23 @@
   white-space: nowrap;
 }
 
-.sidebar-head > .head-deploy {
-  display: flex;
+.head-brand-meta > .head-deploy {
+  display: inline-flex;
   flex-direction: row;
-  flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
-  min-width: 0;
+  gap: 4px;
+  flex: none;
 }
 
-.sidebar-head > .head-deploy:empty {
+.head-brand-meta > .head-deploy:empty {
+  display: none;
+}
+
+.head-brand-meta:has(> .head-deploy:not(:empty)) > .pane-badge {
+  display: none;
+}
+
+.head-brand-meta > .head-deploy:has(> .deploy-wait) > .deploy-badge.running {
   display: none;
 }
 

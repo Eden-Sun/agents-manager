@@ -54,10 +54,12 @@ test('環境設定副標拆成不可斷開的片段，窄側欄時整段換行�
   assert.match(block(side, '.env-note-part {'), /white-space: nowrap;/)
 })
 
-test('側欄頂部出現部署狀態時，徽章獨立成橫排可折行列，無狀態時不佔高度，不擠壓第一列或切邊', () => {
+test('側欄頂部出現部署狀態時，留在第一列靠右並由 pane 數讓位；等換版窗口出現時隱藏冗餘的部署中徽章', () => {
   const side = css('./sidebar.css')
-  assert.match(block(side, '.sidebar-head > .head-deploy {'), /flex-direction: row;[\s\S]*flex-wrap: wrap;/)
-  assert.match(block(side, '.sidebar-head > .head-deploy:empty {'), /display: none;/)
+  assert.match(block(side, '.head-brand-meta > .head-deploy {'), /flex-direction: row;[\s\S]*flex: none;/)
+  assert.match(block(side, '.head-brand-meta > .head-deploy:empty {'), /display: none;/)
+  assert.match(block(side, '.head-brand-meta:has(> .head-deploy:not(:empty)) > .pane-badge {'), /display: none;/)
+  assert.match(block(side, '.head-brand-meta > .head-deploy:has(> .deploy-wait) > .deploy-badge.running {'), /display: none;/)
   assert.match(block(side, '.head-brand-title {'), /min-width: 0;[\s\S]*white-space: nowrap;/)
   assert.match(block(side, '.head-brand-meta {'), /flex: none;/)
 })

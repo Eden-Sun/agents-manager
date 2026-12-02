@@ -1336,10 +1336,6 @@ export function Sidebar() {
         {t('Bot 順序可以拖曳調整，鍵盤按 Alt 加上下方向鍵移動一格。')}
       </span>
       <div className="sidebar-head">
-        <div className="head-deploy">
-          <DeployNowBadge />
-          <DeployWaitChip />
-        </div>
         <div className="head-brand">
           <div className="head-brand-title">
             <h1 title="Agents Manager">AG Man</h1>
@@ -1348,6 +1344,10 @@ export function Sidebar() {
             {phone ? <UpdateQuotaChip /> : null}
           </div>
           <div className="head-brand-meta">
+            <span className="head-deploy">
+              <DeployNowBadge />
+              <DeployWaitChip />
+            </span>
             <PaneBadge />
             <BuildSlotsChip />
             <TabsBadge />
