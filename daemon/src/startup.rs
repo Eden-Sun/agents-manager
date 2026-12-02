@@ -126,9 +126,9 @@ pub fn prepare(config_arg: Option<PathBuf>, env_dir: Option<PathBuf>, wait: std:
     let config_given = config_arg.is_some();
     let cfg_path = config_path(config_arg, env_dir.clone())?;
     let dir = data_dir(&cfg_path, config_given, peek_data_dir(&cfg_path).as_deref(), env_dir.clone())?;
-    let existing_install = cfg_path.is_file() && (dir.join("agents-manager.sqlite3").is_file() || dir.join("ui-token").is_file());
     create_data_dir(&dir)?;
     let lock = lock_dir(&dir, wait)?;
+    let existing_install = cfg_path.is_file() && (dir.join("agents-manager.sqlite3").is_file() || dir.join("ui-token").is_file());
     Ok(Prepared { cfg_path, dir, lock, env_dir, existing_install })
 }
 
@@ -159,7 +159,8 @@ pub struct Instance {
     pub lock: DirLock,
     /// `None` = 正式實例（預設資料目錄）。
     pub slug: Option<String>,
-    pub existing_install: bool,
+    pub exe: PathBuf,
+    pub desired_external: bool,
 }
 
 pub async fn open_instance(
@@ -173,9 +174,12 @@ pub async fn open_instance(
     let data_dir_in_cfg = store.get().await.server.data_dir;
     confirm_data_dir(&prepared, data_dir_in_cfg.as_deref(), config_given)?;
     let slug = instance_slug(&prepared.dir)?;
+    let exe = std::env::current_exe()?;
+    let desired_external =
+        crate::external_access::initialize_config(&store, prepared.existing_install, cfg!(windows), &exe).await?;
     let pool = crate::db::open_with(&prepared.dir.join("agents-manager.sqlite3"), crate::app_ports_p1::FEATURE_MIGRATIONS).await?;
-    let Prepared { cfg_path, dir, lock, existing_install, .. } = prepared;
-    Ok(Instance { dir, cfg_path, store, pool, lock, slug, existing_install })
+    let Prepared { cfg_path, dir, lock, .. } = prepared;
+    Ok(Instance { dir, cfg_path, store, pool, lock, slug, exe, desired_external })
 }
 
 /// 拿鎖之後載入的設定，`data_dir` 必須跟當初唯讀看到的同一個——不同就是有人在這中間改了檔案，
@@ -507,6 +511,22 @@ mod tests {
     }
 
     /// 真的走一次 serve 的前半段（prepare → 載入設定 → 確認 → 開 DB），順序性質才驗得到。
+    #[tokio::test]
+    async fn first_boot_persists_local_only_before_creating_the_database() {
+        let dir = tmp("external-access-first-boot");
+        let path = dir.join("config.toml");
+        let instance = open_instance(Some(path.clone()), None, std::time::Duration::ZERO)
+            .await
+            .unwrap();
+        instance.pool.close().await;
+        drop(instance);
+
+        let prepared = prepare(Some(path.clone()), None, std::time::Duration::ZERO).unwrap();
+        assert!(prepared.existing_install, "the database is now evidence of an existing install");
+        let loaded = crate::runners::app_ports_p2::load_config(path).await.unwrap();
+        assert_eq!(loaded.get().await.server.external_access, Some(false));
+    }
+
     #[tokio::test]
     async fn open_instance_writes_nothing_until_it_owns_the_dir() {
         let dir = tmp("open");

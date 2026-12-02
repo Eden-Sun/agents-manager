@@ -312,6 +312,88 @@ async fn macos_local_external_access_retries_a_transient_bind_conflict() {
 }
 
 #[tokio::test]
+async fn refresh_recovers_from_failed_startup_interface_enumeration() {
+    let (env, _listener, _, external, _) = settings_rig().await;
+    let app = &env.app;
+    app.cfg.update(|cfg| {
+        cfg.server.external_access = Some(true);
+        Ok(())
+    }).await.unwrap();
+    start_listeners(app, true, || Err(io::Error::other("test interface enumeration failure"))).await;
+    assert!(!app.allow_lan());
+    assert!(TcpStream::connect(external).await.is_err());
+
+    refresh_interfaces(app, || Ok(BTreeSet::from([external.ip()]))).await;
+
+    assert!(app.allow_lan());
+    assert!(TcpStream::connect(external).await.is_ok());
+    app.shutdown.cancel();
+}
+
+#[tokio::test]
+async fn manual_disable_cancels_startup_interface_recovery() {
+    let (env, listener, local, external, _) = settings_rig().await;
+    let app = &env.app;
+    app.cfg.update(|cfg| {
+        cfg.server.external_access = Some(true);
+        Ok(())
+    }).await.unwrap();
+    let server = management(listener, app);
+    start_listeners(app, true, || Err(io::Error::other("test interface enumeration failure"))).await;
+    assert_eq!(set(&client(), local, false).await.status(), StatusCode::OK);
+
+    refresh_interfaces(app, || panic!("external refresh should no longer enumerate interfaces")).await;
+
+    assert!(!app.allow_lan());
+    assert_eq!(app.cfg.get().await.server.external_access, Some(false));
+    assert!(TcpStream::connect(external).await.is_err());
+    app.shutdown.cancel();
+    server.await.unwrap().unwrap();
+}
+
+#[tokio::test]
+async fn refresh_does_not_enable_a_daemon_that_started_with_external_access_off() {
+    let (env, _listener, _, _, _) = settings_rig().await;
+    let app = &env.app;
+    start_listeners(app, false, || panic!("disabled startup should not enumerate interfaces")).await;
+    app.cfg.update(|cfg| {
+        cfg.server.external_access = Some(true);
+        Ok(())
+    }).await.unwrap();
+
+    refresh_interfaces(app, || panic!("external refresh only retries an attempted startup")).await;
+
+    assert!(!app.allow_lan());
+    app.shutdown.cancel();
+}
+
+#[tokio::test]
+async fn refresh_rebinds_the_preview_listener_after_the_startup_conflict_clears() {
+    let (env, _listener, local, external, _) = settings_rig().await;
+    let app = &env.app;
+    let busy = local_listener().await;
+    let port = busy.local_addr().unwrap().port();
+    app.cfg.update(|cfg| {
+        cfg.preview.proxy_port = Some(port);
+        cfg.server.external_access = Some(true);
+        Ok(())
+    }).await.unwrap();
+    let loopback_preview = SocketAddr::new(local.ip(), port);
+    let external_preview = SocketAddr::new(external.ip(), port);
+    let interfaces = || Ok(BTreeSet::from([external.ip()]));
+    start_listeners(app, true, interfaces).await;
+    assert!(app.allow_lan());
+    assert!(TcpStream::connect(external_preview).await.is_err());
+    drop(busy);
+
+    refresh_interfaces(app, interfaces).await;
+
+    assert!(TcpStream::connect(loopback_preview).await.is_ok());
+    assert!(TcpStream::connect(external_preview).await.is_ok());
+    app.shutdown.cancel();
+}
+
+#[tokio::test]
 async fn external_access_migration_distinguishes_old_installations_from_first_launch() {
     let direct = Path::new("/usr/local/bin/agents-managerd");
     let bundle = Path::new("/Applications/AG Man.app/Contents/MacOS/agents-managerd");

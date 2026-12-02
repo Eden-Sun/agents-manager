@@ -5,6 +5,7 @@
 
 use crate::config::{canonical_path, valid_bot_name, valid_host_name, valid_id, ConfigStore, ID_RE, LOCAL_HOST};
 use crate::db;
+use am_config::ConfigEdit;
 use anyhow::{bail, Result};
 use rand::Rng;
 use sqlx::SqlitePool;
@@ -39,7 +40,7 @@ pub fn project_config<'a>(store: &'a ConfigStore, pool: &'a SqlitePool) -> impl 
     let at = Location::caller();
     async move {
         let _g = PROJECTION.lock().await;
-        project_inner(at, store, pool, None, false).await
+        project_inner(at, store, pool, None, false, None).await
     }
 }
 
@@ -55,7 +56,7 @@ pub fn project_config_at_startup<'a>(
     let at = Location::caller();
     async move {
         let _g = PROJECTION.lock().await;
-        project_inner(at, store, pool, None, allow_bulk).await
+        project_inner(at, store, pool, None, allow_bulk, None).await
     }
 }
 
@@ -175,7 +176,7 @@ async fn delete_from_config_at(at: &'static Location<'static>, store: &ConfigSto
             Ok(allow)
         }, |_| Ok(()))
         .await?;
-    project_inner(at, store, pool, Some(&allow), false).await?;
+    project_inner(at, store, pool, Some(&allow), false, None).await?;
     Ok(allow)
 }
 
@@ -368,14 +369,14 @@ where
     let db_projects = db::live_projects(pool).await?;
     let owned = pool.load_owned().await?;
     let recent = recently_removed_bots(pool).await?;
-    let (snapshot, out) = match store
+    let (edit, out) = match store
         .update_guarded_at(
             at,
             move |cfg| {
-                let snapshot = cfg.clone();
+                let before = Box::new(cfg.clone());
                 let out = f(cfg)?;
                 for p in &mut cfg.projects { p.clear_invalid_deputy(); }
-                Ok((snapshot, out))
+                Ok(((before, Box::new(cfg.clone())), out))
             },
             |next| {
                 let (live_projects, live_bots) = live_ids(next);
@@ -396,8 +397,9 @@ where
             return Err(e);
         }
     };
-    if let Err(e) = project_inner(at, store, pool, None, false).await {
-        match restore_config(at, store, snapshot).await {
+    let mut edits = vec![edit];
+    if let Err(e) = project_inner(at, store, pool, None, false, Some(&mut edits)).await {
+        match store.undo_edits_at(at, edits).await {
             Ok(()) => tracing::warn!(caller = %at, "投影失敗，config.toml 已退回這次寫入之前"),
             Err(restore) => {
                 tracing::error!(caller = %at, error = %restore, "投影失敗，而且 config.toml 退不回去");
@@ -409,27 +411,25 @@ where
     Ok(out)
 }
 
-/// 把記憶體與磁碟上的 config 退成 `snapshot`。內容相同就不會重寫。
-async fn restore_config(at: &'static Location<'static>, store: &ConfigStore, snapshot: crate::config::ConfigFile) -> Result<()> {
-    store.restore_snapshot_at(at, snapshot).await
-}
-
 async fn project_inner(
     at: &'static Location<'static>,
     store: &ConfigStore,
     pool: &SqlitePool,
     allow: Option<&Deleting>,
     allow_bulk: bool,
+    edits: Option<&mut Vec<ConfigEdit>>,
 ) -> Result<()> {
     let db_bots: Vec<db::Bot> =
         db::live_bots(pool).await?.into_iter().filter(|b| b.managed_by == "user").collect();
     let db_projects = db::live_projects(pool).await?;
     let owned = if allow.is_none() { pool.load_owned().await? } else { Default::default() };
     let recent = if allow.is_none() { recently_removed_bots(pool).await? } else { 0 };
+    let track_edits = edits.is_some();
     let changed = store
         .update_guarded_at(
             at,
             |cfg| {
+                let before = track_edits.then(|| Box::new(cfg.clone()));
                 let mut dirty = false;
                 for h in cfg.hosts.iter_mut() {
                     for (field, default) in
@@ -466,7 +466,8 @@ async fn project_inner(
                         }
                     }
                 }
-                Ok(dirty)
+                let edit = before.filter(|_| dirty).map(|before| (before, Box::new(cfg.clone())));
+                Ok((dirty, edit))
             },
             |next| {
                 if allow.is_some() {
@@ -489,13 +490,16 @@ async fn project_inner(
             },
         )
         .await;
-    let changed = match changed {
+    let (changed, edit) = match changed {
         Ok(v) => v,
         Err(e) => {
             alert_on_refusal(pool, &e).await;
             return Err(e);
         }
     };
+    if let (Some(edits), Some(edit)) = (edits, edit) {
+        edits.push(edit);
+    }
     if changed {
         tracing::info!("config.toml: filled in missing ids / canonical paths");
     }
@@ -1308,6 +1312,62 @@ mod tests {
 
         pool.close().await;
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn failed_projection_preserves_a_concurrent_external_access_disable() {
+        let dir = crate::testing::scratch_dir("projection-external-access");
+        let path = dir.join("config.toml");
+        let pool = crate::app_ports_p1::open(&dir.join("db.sqlite3")).await.unwrap();
+        project_text(&path, &pool, &config_text(&["alfa"])).await.unwrap();
+        let store = crate::runners::app_ports_p2::load_config(path.clone()).await.unwrap();
+        store.update(|cfg| {
+            cfg.server.external_access = Some(true);
+            Ok(())
+        }).await.unwrap();
+        sqlx::query(
+            "INSERT INTO bots (id, project_id, name, kind, args_json, autostart, inject_hooks, hook_token, managed_by, created_at)
+             VALUES ('child-review','p1','review','claude','[]',0,1,'tok','child',?)",
+        ).bind(db::now()).execute(&pool).await.unwrap();
+
+        let blocker = db::begin_write(&pool).await.unwrap();
+        let project = update_and_project(&store, &pool, |cfg| {
+            cfg.server.herdr_session = "projector".into();
+            let mut bot = cfg.projects[0].bots[0].clone();
+            bot.id = None;
+            bot.name = "review".into();
+            cfg.projects[0].bots.push(bot);
+            Ok(())
+        });
+        let disable = async {
+            let saved = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+                loop {
+                    let cfg = store.get().await;
+                    if cfg.projects[0].bots.get(1).is_some_and(|bot| bot.id.is_some()) {
+                        break;
+                    }
+                    tokio::task::yield_now().await;
+                }
+            }).await;
+            if saved.is_ok() {
+                store.update(|cfg| {
+                    cfg.server.external_access = Some(false);
+                    cfg.server.push_subject = Some("mailto:concurrent@example.test".into());
+                    Ok(())
+                }).await.unwrap();
+            }
+            blocker.rollback().await.unwrap();
+            saved.unwrap();
+        };
+        let (result, ()) = tokio::join!(project, disable);
+        let error = result.unwrap_err();
+        assert!(error.to_string().contains("UNIQUE"), "{error:#}");
+        let reloaded = crate::runners::app_ports_p2::load_config(path).await.unwrap();
+        let cfg = reloaded.get().await;
+        assert_eq!(cfg.server.external_access, Some(false));
+        assert_eq!(cfg.server.push_subject.as_deref(), Some("mailto:concurrent@example.test"));
+        assert_ne!(cfg.server.herdr_session, "projector");
+        assert_eq!(cfg.projects[0].bots.len(), 1);
     }
 
     /// 投影到一半失敗（後面那顆撞名）：config 會退回，DB 也得退回；以前前面那顆已經寫進 DB 的 bot 會留下來，

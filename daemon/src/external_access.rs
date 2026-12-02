@@ -32,6 +32,7 @@ pub(crate) struct ExternalAccess {
     epoch: RwLock<Option<CancellationToken>>,
     listeners: Mutex<BTreeMap<SocketAddr, BoundListener>>,
     preview: OnceLock<PreviewPort>,
+    retry_start: AtomicBool,
 }
 
 struct PreviewPort {
@@ -53,6 +54,7 @@ impl ExternalAccess {
             epoch: RwLock::new(enabled.then(CancellationToken::new)),
             listeners: Mutex::new(BTreeMap::new()),
             preview: OnceLock::new(),
+            retry_start: AtomicBool::new(false),
         }
     }
 
@@ -61,6 +63,7 @@ impl ExternalAccess {
     }
 
     fn replace_epoch(&self, token: Option<CancellationToken>) {
+        self.retry_start.store(false, Ordering::Relaxed);
         if let Some(previous) = std::mem::replace(&mut *self.epoch.write().unwrap(), token) {
             previous.cancel();
         }
@@ -276,20 +279,7 @@ async fn enable(
     let ips = ips?;
     if persist {
         anyhow::ensure!(!ips.is_empty(), "no active external network interfaces");
-        let preview = app
-            .external_access
-            .preview
-            .get()
-            .context("preview listener has not started")?;
-        if !preview.ready.load(Ordering::Acquire) {
-            let ready = crate::preview_proxy::spawn_loopback_listener(app, preview.port).await;
-            preview.ready.store(ready, Ordering::Release);
-            anyhow::ensure!(
-                ready,
-                "preview listener is unavailable on port {}",
-                preview.port
-            );
-        }
+        ensure_preview_loopback(app).await?;
     }
     let epoch = app.shutdown.child_token();
     let sockets = bind_external(app, &ips, listeners, persist).await?;
@@ -307,11 +297,26 @@ async fn enable(
     Ok(())
 }
 
+async fn ensure_preview_loopback(app: &Arc<App>) -> Result<()> {
+    let preview = app
+        .external_access
+        .preview
+        .get()
+        .context("preview listener has not started")?;
+    if !preview.ready.load(Ordering::Acquire) {
+        let ready = crate::preview_proxy::spawn_loopback_listener(app, preview.port).await;
+        preview.ready.store(ready, Ordering::Release);
+        anyhow::ensure!(ready, "preview listener is unavailable on port {}", preview.port);
+    }
+    Ok(())
+}
+
 async fn disable(
     app: &Arc<App>,
     listeners: &mut BTreeMap<SocketAddr, BoundListener>,
 ) -> Result<()> {
     if !app.allow_lan() && app.cfg.get().await.server.external_access != Some(true) {
+        app.external_access.retry_start.store(false, Ordering::Relaxed);
         return Ok(());
     }
     app.cfg
@@ -433,51 +438,77 @@ async fn serve_external(listener: TcpListener, router: Router, cancel: Cancellat
 }
 
 pub(crate) async fn start(app: &Arc<App>, enabled: bool) {
-    let port = app.cfg.get().await.preview.port();
-    let ready = crate::preview_proxy::spawn_loopback_listener(app, port).await;
-    let _ = app.external_access.preview.set(PreviewPort {
-        port,
-        ready: AtomicBool::new(ready),
-    });
-    if enabled {
-        let mut listeners = app.external_access.listeners.lock().await;
-        if let Err(error) = enable(
-            app,
-            &mut listeners,
-            addresses().context("list network interfaces"),
-            false,
-        )
-        .await
-        {
-            tracing::error!(error = %format!("{error:#}"), "external access could not start");
-        }
-    }
+    start_listeners(app, enabled, addresses).await;
     crate::background_loop::spawn_periodic(
         app,
         "external interface refresh",
         Duration::from_secs(5),
         Duration::from_secs(5),
-        |app| async move {
-            let mut live = app.external_access.listeners.lock().await;
-            let Some(epoch) = app.external_access.epoch() else {
-                return;
-            };
-            let Ok(ips) = addresses() else { return };
-            let targets = external_targets(&app, &ips);
-            live.retain(|addr, bound| {
-                if targets.contains(addr) && !bound.task.is_finished() {
-                    true
-                } else {
-                    bound.cancel.cancel();
-                    bound.task.abort();
-                    false
-                }
-            });
-            if let Ok(sockets) = bind_external(&app, &ips, &live, false).await {
-                activate(&app, &mut live, sockets, &epoch);
-            }
-        },
+        |app| async move { refresh_interfaces(&app, addresses).await },
     );
+}
+
+async fn start_listeners(
+    app: &Arc<App>,
+    enabled: bool,
+    list_interfaces: impl FnOnce() -> io::Result<BTreeSet<IpAddr>>,
+) {
+    let port = app.cfg.get().await.preview.port();
+    let _ = app.external_access.preview.set(PreviewPort {
+        port,
+        ready: AtomicBool::new(false),
+    });
+    let _ = ensure_preview_loopback(app).await;
+    if enabled {
+        let mut listeners = app.external_access.listeners.lock().await;
+        if let Err(error) = enable(
+            app,
+            &mut listeners,
+            list_interfaces().context("list network interfaces"),
+            false,
+        )
+        .await
+        {
+            app.external_access.retry_start.store(true, Ordering::Relaxed);
+            tracing::error!(error = %format!("{error:#}"), "external access could not start");
+        }
+    }
+}
+
+async fn refresh_interfaces(
+    app: &Arc<App>,
+    list_interfaces: impl FnOnce() -> io::Result<BTreeSet<IpAddr>>,
+) {
+    let mut live = app.external_access.listeners.lock().await;
+    let _ = ensure_preview_loopback(app).await;
+    let epoch = app.external_access.epoch();
+    if epoch.is_none() {
+        if !app.external_access.retry_start.load(Ordering::Relaxed) {
+            return;
+        }
+        if app.cfg.get().await.server.external_access != Some(true) {
+            app.external_access.retry_start.store(false, Ordering::Relaxed);
+            return;
+        }
+    }
+    let Ok(ips) = list_interfaces() else { return };
+    let Some(epoch) = epoch else {
+        let _ = enable(app, &mut live, Ok(ips), false).await;
+        return;
+    };
+    let targets = external_targets(app, &ips);
+    live.retain(|addr, bound| {
+        if targets.contains(addr) && !bound.task.is_finished() {
+            true
+        } else {
+            bound.cancel.cancel();
+            bound.task.abort();
+            false
+        }
+    });
+    if let Ok(sockets) = bind_external(app, &ips, &live, false).await {
+        activate(app, &mut live, sockets, &epoch);
+    }
 }
 
 struct ExternalListener {

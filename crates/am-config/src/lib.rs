@@ -2436,6 +2436,8 @@ pub struct ConfigStore {
     hooks: std::sync::Arc<dyn ConfigChangeHooks>,
 }
 
+pub type ConfigEdit = (Box<ConfigFile>, Box<ConfigFile>);
+
 struct Loaded {
     cfg: ConfigFile,
     mtime: Option<SystemTime>,
@@ -2596,10 +2598,16 @@ impl ConfigStore {
         self.update_guarded_inner(at, f, guard, true).await
     }
 
-    /// 還原先前已載入的完整快照。這是投影失敗時的 rollback；快照可能包含 mutation 正在修復的舊語意錯誤，
-    /// 因此只保留重讀、外部變更稽核與寫前競態檢查，不再驗證這份舊狀態。
-    pub async fn restore_snapshot_at(&self, at: &'static std::panic::Location<'static>, snapshot: ConfigFile) -> Result<()> {
-        self.update_guarded_inner(at, move |cfg| { *cfg = snapshot; Ok(()) }, |_| Ok(()), false).await
+    /// 倒序撤銷投影實際做的編輯，保留其他寫入者已更新的設定。仍允許還原投影原本要修復的舊語意錯誤。
+    pub async fn undo_edits_at(&self, at: &'static std::panic::Location<'static>, edits: Vec<ConfigEdit>) -> Result<()> {
+        self.update_guarded_inner(at, move |cfg| {
+            let mut latest = toml::Table::try_from(&*cfg)?;
+            for (before, applied) in edits.into_iter().rev() {
+                undo_table(&mut latest, &toml::Table::try_from(&*before)?, &toml::Table::try_from(&*applied)?);
+            }
+            *cfg = latest.try_into()?;
+            Ok(())
+        }, |_| Ok(()), false).await
     }
 
     async fn update_guarded_inner<F, T, G>(
@@ -2659,6 +2667,29 @@ impl ConfigStore {
         }
         g.cfg = next;
         Ok(out)
+    }
+}
+
+fn undo_table(latest: &mut toml::Table, before: &toml::Table, applied: &toml::Table) {
+    use toml::Value::Table;
+    for (key, applied_value) in applied {
+        let before_value = before.get(key);
+        if Some(applied_value) == before_value {
+            continue;
+        }
+        match (latest.get_mut(key), before_value, applied_value) {
+            (Some(latest), Some(before), applied) if latest == applied => *latest = before.clone(),
+            (Some(latest_value), None, applied) if latest_value == applied => {
+                latest.remove(key);
+            }
+            (Some(Table(latest)), Some(Table(before)), Table(applied)) => undo_table(latest, before, applied),
+            _ => {}
+        }
+    }
+    for (key, before_value) in before {
+        if !applied.contains_key(key) && !latest.contains_key(key) {
+            latest.insert(key.clone(), before_value.clone());
+        }
     }
 }
 

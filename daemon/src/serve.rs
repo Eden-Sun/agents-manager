@@ -94,12 +94,10 @@ pub async fn serve(config_path: Option<PathBuf>, dev_watch_all_panes: bool) -> R
         .with_target(false)
         .init();
 
-    let startup::Instance { dir, cfg_path, store, pool, lock, slug, existing_install } =
+    let startup::Instance { dir, cfg_path, store, pool, lock, slug, exe, desired_external } =
         startup::open_instance(config_path, startup::env_dir()?, startup::LOCK_WAIT).await?;
     let _dir_lock = lock;
     startup::set_instance(slug.clone());
-    let exe = std::env::current_exe()?;
-    let desired_external = crate::external_access::initialize_config(&store, existing_install, cfg!(windows), &exe).await?;
     let cfg = store.get().await;
     tracing::info!(config = %cfg_path.display(), data_dir = %dir.display(), instance = slug.as_deref().unwrap_or("default"), listen = %cfg.server.listen, session = %cfg.server.herdr_session, "starting agents-managerd");
     projection::project_config_at_startup(&store, &pool, projection::bulk_delete_allowed_by_env())

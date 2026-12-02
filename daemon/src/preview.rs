@@ -94,6 +94,9 @@ pub trait PreviewEnv: Send + Sync {
     fn port_state(&self, port: u16) -> BoxFuture<'_, Option<bool>> {
         Box::pin(async move { Some(self.port_listening(port).await) })
     }
+    fn port_released(&self, port: u16) -> BoxFuture<'_, bool> {
+        Box::pin(async move { self.port_state(port).await == Some(false) })
+    }
     /// 本機上在 listen 的 dev server：命令列對得上已知的 dev server，或行程 cwd 落在 `roots`（AG Man 認得的專案路徑）底下；
     /// `None`＝掃不到（不是「沒有」）。
     fn scan_servers<'a>(&'a self, roots: &'a [String]) -> BoxFuture<'a, Option<Vec<ViteProc>>>;
@@ -186,6 +189,21 @@ impl PreviewEnv for RealEnv {
             let c = tokio::net::TcpStream::connect(addr);
             matches!(tokio::time::timeout(Duration::from_millis(400), c).await, Ok(Ok(_)))
         }))
+    }
+    #[cfg(unix)]
+    fn port_released(&self, port: u16) -> BoxFuture<'_, bool> {
+        Box::pin(async move {
+            use tokio::net::TcpSocket;
+            let Ok(v4) = TcpSocket::new_v4() else { return false };
+            if v4.bind(([0, 0, 0, 0], port).into()).is_err() {
+                return false;
+            }
+            drop(v4);
+            match TcpSocket::new_v6() {
+                Ok(v6) => v6.bind((std::net::Ipv6Addr::UNSPECIFIED, port).into()).is_ok(),
+                Err(error) => error.raw_os_error() == Some(libc::EAFNOSUPPORT),
+            }
+        })
     }
     fn scan_servers<'a>(&'a self, roots: &'a [String]) -> BoxFuture<'a, Option<Vec<ViteProc>>> {
         Box::pin(scan_real(roots))
@@ -661,12 +679,26 @@ pub struct Row {
     pub kind: Option<String>,
 }
 
+const RESTRICTION_PENDING: &str = "預覽仍在監聽或尚未確認停止。\n連接埠：";
+
 impl Row {
     fn status(&self) -> Status {
         Status::parse(&self.status)
     }
     fn attached(&self) -> bool {
         self.source == SOURCE_ATTACHED
+    }
+    fn restriction_pending(&self) -> bool {
+        self.status() == Status::Failed
+            && self.error.as_deref().is_some_and(|e| e.starts_with(RESTRICTION_PENDING))
+    }
+    fn pending_ports_and_error(&self) -> Option<(Vec<u16>, &str)> {
+        let (ports, original) = self.error.as_deref()?.strip_prefix(RESTRICTION_PENDING)?.split_once('\n')?;
+        let ports = ports.split(", ").map(str::parse).collect::<Result<Vec<_>, _>>().ok()?;
+        Some((ports, original))
+    }
+    fn tracked(&self) -> bool {
+        self.status().is_live() || self.restriction_pending()
     }
     /// `GET/POST/DELETE` 的回應形狀。
     pub fn body(&self) -> Value {
@@ -702,11 +734,23 @@ pub async fn row(pool: &SqlitePool, bot_id: &str) -> anyhow::Result<Option<Row>>
 }
 
 async fn live_rows(pool: &SqlitePool) -> anyhow::Result<Vec<Row>> {
-    Ok(sqlx::query_as::<_, Row>("SELECT * FROM bot_previews WHERE status IN ('starting','running')").fetch_all(pool).await?)
+    Ok(sqlx::query_as::<_, Row>(
+        "SELECT * FROM bot_previews WHERE status IN ('starting','running')
+         OR (status = 'failed' AND error LIKE ?)",
+    )
+    .bind(format!("{RESTRICTION_PENDING}%"))
+    .fetch_all(pool).await?)
 }
 
 async fn taken_ports(pool: &SqlitePool) -> anyhow::Result<HashSet<u16>> {
-    Ok(live_rows(pool).await?.into_iter().filter_map(|r| r.port).filter_map(|p| u16::try_from(p).ok()).collect())
+    let mut ports = HashSet::new();
+    for row in live_rows(pool).await? {
+        ports.extend(row.port.and_then(|p| u16::try_from(p).ok()));
+        if let Some((pending, _)) = row.pending_ports_and_error() {
+            ports.extend(pending);
+        }
+    }
+    Ok(ports)
 }
 
 async fn put(pool: &SqlitePool, r: &Row) -> anyhow::Result<()> {
@@ -932,14 +976,14 @@ pub async fn start(app: &Arc<App>, bot_id: &str, req: StartReq) -> LcResult<Valu
                 return decorated(app, &bot, r.body(), true).await;
             }
             match disconnect_locked(app, r).await {
-                Some(stopped) if !stopped.status().is_live() => {}
+                Some(stopped) if !stopped.tracked() => {}
                 _ => {
                     return Err(LcError::conflict("preview_stop_failed", json!({"bot_id": bot_id})));
                 }
             }
         } else if status == Status::Failed {
             match disconnect_locked(app, r).await {
-                Some(stopped) if !stopped.status().is_live() => {}
+                Some(stopped) if !stopped.tracked() => {}
                 _ => {
                     return Err(LcError::conflict("preview_stop_failed", json!({"bot_id": bot_id})));
                 }
@@ -1079,6 +1123,17 @@ async fn disconnect_locked(app: &Arc<App>, r: Row) -> Option<Row> {
         tracing::warn!(bot = %r.bot_id, "preview: cannot tell which herdr session owns the pane; leaving the preview as is");
         return Some(r);
     }
+    if r.restriction_pending() {
+        let env = fallback_env(app);
+        let released = match r.pending_ports_and_error() {
+            Some((ports, _)) => restriction_ports_released(env.as_ref(), &ports).await,
+            None => false,
+        };
+        if !released {
+            let waiting = Row { pane_id: None, ..r.clone() };
+            return record_refresh(app, r, waiting).await;
+        }
+    }
     let off = Row { pane_id: None, status: Status::Off.as_str().into(), error: None, updated_at: db::now(), ..r };
     match put(&app.db, &off).await {
         Ok(()) => {
@@ -1209,7 +1264,7 @@ pub async fn reconcile_all(app: &Arc<App>) {
         }
         let _g = gate().lock().await;
         if let Some(now) = refresh_locked(app, &r.bot_id).await {
-            if now.status().is_live() {
+            if now.tracked() {
                 spawn_watcher(app.clone(), r.bot_id.clone());
             }
         }
@@ -1246,6 +1301,15 @@ async fn refresh_locked(app: &Arc<App>, bot_id: &str) -> Option<Row> {
             return None;
         }
     };
+    if r.restriction_pending() {
+        let Some((ports, error)) = r.pending_ports_and_error() else { return Some(r) };
+        let env = fallback_env(app);
+        if !restriction_ports_released(env.as_ref(), &ports).await {
+            return Some(r);
+        }
+        let updated = Row { error: Some(error.to_owned()), ..r.clone() };
+        return record_refresh(app, r, updated).await;
+    }
     if !r.status().is_live() {
         return Some(r);
     }
@@ -1317,10 +1381,9 @@ async fn refresh_locked(app: &Arc<App>, bot_id: &str) -> Option<Row> {
     };
     let mut next = next_status(r.status(), attached, Observed { pane_alive, listening }, elapsed_secs(r.started_at.as_deref()));
     let becoming_running = matches!(next, Next::To(Status::Running, _));
-    let still_running = matches!(next, Next::Stay) && r.status() == Status::Running;
     let mut forced_error: Option<String> = None;
-    if (becoming_running || still_running)
-        && !attached
+    let mut exposed_ports = Vec::new();
+    if !attached
         && r.source == SOURCE_SPAWNED
         && !app.allow_lan()
         && (becoming_running || crate::preview_bind::take_recheck_slot(bot_id, &db::now()))
@@ -1330,17 +1393,21 @@ async fn refresh_locked(app: &Arc<App>, bot_id: &str) -> Option<Row> {
                 listeners = env.pane_listeners(p).await;
             }
         }
-        if let Some(addr) = listeners.as_deref().and_then(crate::preview_bind::exposed_addr) {
+        let mut exposed = listeners.iter().flatten().filter(|(addr, _)| !crate::preview_bind::is_loopback(addr));
+        if let Some((addr, first_port)) = exposed.next() {
             tracing::warn!(bot = bot_id, %addr, "preview: the dev server bound a non-loopback address while allow_lan is off; failing it");
             forced_error = Some(format!(
                 "dev server 綁在 {addr}，不是 loopback；daemon 的 allow_lan 是關的，不能讓預覽對外聽（issue #434）。\
                  改專案的 dev script／設定檔綁 {}，或開 allow_lan",
                 crate::preview_bind::LOOPBACK
             ));
+            exposed_ports.push(*first_port);
+            exposed_ports.extend(exposed.map(|(_, port)| *port));
+            exposed_ports.sort_unstable();
+            exposed_ports.dedup();
             next = Next::To(Status::Failed, Some("bind_not_loopback"));
         }
     }
-    let exposed_fail = forced_error.is_some();
     let Next::To(to, why) = next else {
         let Some(pid) = rebind else { return Some(r) };
         let updated = Row { pid: Some(pid), updated_at: db::now(), ..r.clone() };
@@ -1369,19 +1436,70 @@ async fn refresh_locked(app: &Arc<App>, bot_id: &str) -> Option<Row> {
     if to != Status::Running {
         crate::preview_bind::forget(bot_id);
     }
-    let closed = (to == Status::Off || exposed_fail) && close_row_pane(app, &r).await;
+    let (closed, pending) = if !exposed_ports.is_empty() {
+        let (closed, released) = restrict_exposed_preview(app, &r, env.as_ref(), &exposed_ports).await;
+        (closed, !released)
+    } else {
+        (to == Status::Off && close_row_pane(app, &r).await, false)
+    };
     if to == Status::Off && !closed {
         return Some(r);
     }
     let pane_id = if closed { None } else { r.pane_id.clone() };
-    let updated = Row { status: to.as_str().into(), error, pane_id, port, updated_at: db::now(), ..r.clone() };
+    let error = error.map(|e| {
+        if pending {
+            let ports = exposed_ports.iter().map(u16::to_string).collect::<Vec<_>>().join(", ");
+            format!("{RESTRICTION_PENDING}{ports}\n{e}")
+        } else {
+            e
+        }
+    });
+    let updated_at = if pending && !closed { r.updated_at.clone() } else { db::now() };
+    let updated = Row { status: to.as_str().into(), error, pane_id, port, updated_at, ..r.clone() };
+    let updated = record_refresh(app, r, updated).await;
+    if updated.as_ref().is_some_and(Row::restriction_pending) {
+        spawn_watcher(app.clone(), bot_id.to_string());
+    }
+    updated
+}
+
+async fn restrict_exposed_preview(app: &Arc<App>, r: &Row, env: &dyn PreviewEnv, ports: &[u16]) -> (bool, bool) {
+    let mut closed = false;
+    let mut released = false;
+    for attempt in 0..3 {
+        if attempt > 0 {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        if !closed {
+            closed = tokio::time::timeout(Duration::from_millis(500), close_row_pane(app, r)).await.unwrap_or(false);
+        }
+        released = restriction_ports_released(env, ports).await;
+        if closed && released {
+            break;
+        }
+    }
+    (closed, released)
+}
+
+async fn restriction_ports_released(env: &dyn PreviewEnv, ports: &[u16]) -> bool {
+    tokio::time::timeout(Duration::from_millis(200), async {
+        for &port in ports {
+            if !env.port_released(port).await {
+                return false;
+            }
+        }
+        true
+    }).await.unwrap_or(false)
+}
+
+async fn record_refresh(app: &Arc<App>, r: Row, updated: Row) -> Option<Row> {
     match put(&app.db, &updated).await {
         Ok(()) => {
             emit_changed(app, &updated).await;
             Some(updated)
         }
         Err(e) => {
-            tracing::warn!(bot = bot_id, error = %e, "preview: cannot record the new preview status");
+            tracing::warn!(bot = %r.bot_id, error = %e, "preview: cannot record the new preview status");
             Some(r)
         }
     }
@@ -1471,15 +1589,15 @@ fn spawn_watcher(app: Arc<App>, bot_id: String) -> bool {
             let next = match row(&app.db, &bot_id).await {
                 Err(_) => Some(Status::Starting),
                 Ok(None) => None,
-                Ok(Some(r)) if !r.status().is_live() => None,
+                Ok(Some(r)) if !r.tracked() => None,
                 Ok(Some(seen)) => match refresh_locked(&app, &bot_id).await {
-                    Some(r) if r.status().is_live() => Some(r.status()),
+                    Some(r) if r.tracked() => Some(r.status()),
                     Some(_) => None,
                     None => Some(seen.status()),
                 },
             };
             match next {
-                Some(Status::Running) => wait = RUNNING_POLL,
+                Some(Status::Running | Status::Failed) => wait = RUNNING_POLL,
                 Some(_) => wait = POLL,
                 None => {
                     watched().lock().unwrap().remove(&bot_id);

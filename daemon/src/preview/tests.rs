@@ -22,10 +22,12 @@ struct FakeEnv {
     unresolvable: std::sync::atomic::AtomicBool,
     /// 模擬 herdr 的關 pane 失敗。
     close_fails: std::sync::atomic::AtomicBool,
+    close_attempts: std::sync::atomic::AtomicUsize,
     /// 模擬本機掃描失敗（問不到，不是「沒有」）。
     scan_fails: std::sync::atomic::AtomicBool,
     /// 模擬遠端 SSH 問不到 port（`port_state` 回 `None`）。
     port_unknown: std::sync::atomic::AtomicBool,
+    loopback_unreachable: std::sync::atomic::AtomicBool,
     /// 模擬讀不到 dev script 行程樹的 listen 位址。
     pane_listeners_fails: std::sync::atomic::AtomicBool,
 }
@@ -89,6 +91,7 @@ impl PreviewEnv for FakeEnv {
     }
     fn close_pane<'a>(&'a self, pane_id: &'a str) -> BoxFuture<'a, bool> {
         Box::pin(async move {
+            self.close_attempts.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
             if self.close_fails.load(std::sync::atomic::Ordering::SeqCst) {
                 return false;
             }
@@ -109,7 +112,10 @@ impl PreviewEnv for FakeEnv {
         })
     }
     fn port_listening(&self, port: u16) -> BoxFuture<'_, bool> {
-        Box::pin(async move { self.listening.lock().unwrap().contains(&port) })
+        Box::pin(async move {
+            !self.loopback_unreachable.load(std::sync::atomic::Ordering::SeqCst)
+                && self.listening.lock().unwrap().contains(&port)
+        })
     }
     fn scan_servers<'a>(&'a self, _roots: &'a [String]) -> BoxFuture<'a, Option<Vec<ViteProc>>> {
         Box::pin(async move {
@@ -1471,6 +1477,52 @@ async fn a_loopback_dev_server_is_not_affected_by_the_bind_check() {
 }
 
 /// `allow_lan` 開著＝使用者明講要對外（手機／Tailscale 連得到）：綁 `*` 照常 running。
+#[tokio::test]
+async fn exposed_preview_stays_tracked_until_its_listener_has_stopped() {
+    use std::sync::atomic::Ordering::SeqCst;
+    let r = rig().await;
+    let bot = running_bot(&r, "alfa").await;
+    let app = &r.e.app;
+    app.set_allow_lan_for_test(true);
+    let body = start(app, &bot, StartReq::default()).await.unwrap();
+    let pane = body["pane_id"].as_str().unwrap();
+    let port = body["port"].as_u64().unwrap() as u16;
+    let second_port = port + 1;
+    r.fake.pane_listens_on(pane, "192.0.2.33", port);
+    r.fake.pane_listens_on(pane, "192.0.2.33", second_port);
+    assert_eq!(status(&get(app, &bot).await.unwrap()), "running");
+
+    r.fake.close_fails.store(true, SeqCst);
+    r.fake.loopback_unreachable.store(true, SeqCst);
+    app.set_allow_lan_for_test(false);
+    restrict_local_previews(app).await;
+
+    assert_eq!(r.fake.close_attempts.load(SeqCst), 3);
+    assert!(r.fake.closed.lock().unwrap().is_empty());
+    let pending = get(app, &bot).await.unwrap();
+    assert_eq!(status(&pending), "failed");
+    assert_eq!(pending["pane_id"], pane);
+    assert!(pending["error"].as_str().unwrap().contains("仍在監聽"));
+    assert!(taken_ports(&app.db).await.unwrap().contains(&port));
+    assert!(taken_ports(&app.db).await.unwrap().contains(&second_port));
+
+    r.fake.close_fails.store(false, SeqCst);
+    assert!(!stop_for_bot(app, &bot).await, "closing the pane alone does not stop tracking the port");
+    assert_eq!(r.fake.closed.lock().unwrap().as_slice(), [pane]);
+    assert!(taken_ports(&app.db).await.unwrap().contains(&port));
+    r.fake.port_unknown.store(true, SeqCst);
+    r.fake.unlisten(port);
+    assert!(get(app, &bot).await.unwrap()["error"].as_str().unwrap().contains("仍在監聽"));
+    r.fake.port_unknown.store(false, SeqCst);
+    assert!(get(app, &bot).await.unwrap()["error"].as_str().unwrap().contains("仍在監聽"));
+    r.fake.unlisten(second_port);
+
+    let stopped = get(app, &bot).await.unwrap();
+    assert!(!stopped["error"].as_str().unwrap().contains("仍在監聽"));
+    assert!(!taken_ports(&app.db).await.unwrap().contains(&port));
+    assert!(!taken_ports(&app.db).await.unwrap().contains(&second_port));
+}
+
 #[tokio::test]
 async fn the_lan_flag_allows_a_public_dev_server() {
     let r = rig().await;
