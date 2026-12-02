@@ -53,6 +53,12 @@ pub struct ServerConfig {
     pub listen: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub external_access: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub external_auth_required: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub external_password_hash: Option<ExternalPasswordHash>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub external_auth_generation: Option<String>,
     #[serde(default = "default_session")]
     pub herdr_session: String,
     /// 資料目錄（SQLite、ui-token、spool）。留空＝跟著設定檔所在目錄，預設設定檔就是 `~/.config/agents-manager`。
@@ -64,9 +70,19 @@ pub struct ServerConfig {
     pub push_subject: Option<String>,
 }
 
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct ExternalPasswordHash(pub String);
+
+impl std::fmt::Debug for ExternalPasswordHash {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("[redacted]")
+    }
+}
+
 impl Default for ServerConfig {
     fn default() -> Self {
-        Self { listen: default_listen(), external_access: None, herdr_session: default_session(), data_dir: None, push_subject: None }
+        Self { listen: default_listen(), external_access: None, external_auth_required: None, external_password_hash: None, external_auth_generation: None, herdr_session: default_session(), data_dir: None, push_subject: None }
     }
 }
 

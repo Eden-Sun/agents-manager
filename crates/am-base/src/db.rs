@@ -615,6 +615,14 @@ CREATE TABLE IF NOT EXISTS ledger_events (
 
 CREATE INDEX IF NOT EXISTS idx_ledger_events_item
     ON ledger_events(item_id, created_at);
+
+CREATE TABLE IF NOT EXISTS external_device_sessions (
+    id TEXT PRIMARY KEY NOT NULL,
+    digest BLOB NOT NULL UNIQUE,
+    generation TEXT NOT NULL,
+    origin TEXT NOT NULL,
+    expires_at INTEGER NOT NULL
+);
 "#;
 
 /// 這個 binary 認得的 schema 版本，存在 SQLite 內建的 `PRAGMA user_version`（跟資料庫檔案綁在一起，
@@ -757,6 +765,7 @@ pub const SCHEMA_HISTORY: &[(i64, &str)] = &[
     (114, "f6bb57281254371e"),
     (115, "c3d576f8dd3b33cc"),
     (116, "7306cb7931167d93"),
+    (117, "ded769aabb2df39c"),
 ];
 pub const SCHEMA_VERSION: i64 = SCHEMA_HISTORY[SCHEMA_HISTORY.len() - 1].0;
 
