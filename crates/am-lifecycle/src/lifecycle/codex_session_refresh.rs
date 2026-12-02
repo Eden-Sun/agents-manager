@@ -52,8 +52,9 @@ async fn refresh_inner(app: &impl LcHost, run: &db::Run, turn: Option<&str>) -> 
     let client = match super::super::client_for_run(app, run).await { Ok(c) => c, Err(_) => return Ok(None) };
     if host.as_deref().is_some_and(|h| h != client.fence.conn().name)
         || generation != client.fence.target_epoch() { return Ok(None) }
-    let started = std::time::Instant::now();
-    let observed = match tokio::time::timeout(Duration::from_secs(5), client.agent_get(pane)).await {
+    let observation_budget = Duration::from_secs(5);
+    let started = tokio::time::Instant::now();
+    let observed = match tokio::time::timeout(observation_budget, client.agent_get(pane)).await {
         Ok(Ok(Some(agent))) => agent,
         _ => return Ok(None),
     };
@@ -63,7 +64,7 @@ async fn refresh_inner(app: &impl LcHost, run: &db::Run, turn: Option<&str>) -> 
     #[cfg(feature = "test-hooks")]
     super::super::race_point::hit("codex_session_refresh_before_write", &run.id).await;
     let result = client.fence.run_current(Box::pin(async {
-        if started.elapsed() >= Duration::from_secs(5) { return Ok::<_, anyhow::Error>(None) }
+        if started.elapsed() >= observation_budget { return Ok::<_, anyhow::Error>(None) }
         let changed = sqlx::query(
             "UPDATE runs SET native_session_id=? WHERE id=? AND bot_id=? AND adopted=?
              AND state IN ('starting','running','stopping') AND ended_at IS NULL AND native_session_id IS NULL
