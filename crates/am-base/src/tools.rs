@@ -202,6 +202,9 @@ pub fn login_abs_sh(name: &str) -> String {
 /// 重探那台的 herdr CLI 版本；連不上或讀不到＝None（不沿用舊值）。
 pub async fn probe_herdr_cli<H: ToolsEnv>(app: &Arc<H>, host: &str) -> Option<String> {
     let out = if host == LOCAL_HOST {
+        #[cfg(windows)]
+        return crate::windows_env::version_of(&crate::windows_env::find("herdr")?).await;
+        #[cfg(unix)]
         run_local(HERDR_CLI_SH, PROBE_TIMEOUT).await.ok()?
     } else {
         let conn = app.hosts().get(host).await?;

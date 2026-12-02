@@ -31,7 +31,23 @@ fn find_in(path: &OsStr, name: &str) -> Option<PathBuf> {
 }
 
 pub fn find(name: &str) -> Option<PathBuf> {
+    #[cfg(windows)]
+    live::refresh_path();
     find_in(&std::env::var_os("PATH")?, name)
+}
+
+/// `current` with the directories of `added` it lacks at the end, or `None` when it lacks none.
+#[cfg(any(windows, test))]
+fn extended_path(current: &OsStr, added: &[std::ffi::OsString]) -> Option<std::ffi::OsString> {
+    let key = |dir: &Path| dir.to_string_lossy().trim_end_matches(['\\', '/']).to_lowercase();
+    let mut dirs: Vec<PathBuf> = std::env::split_paths(current).collect();
+    let before = dirs.len();
+    for dir in added.iter().flat_map(std::env::split_paths).filter(|dir| dir.is_absolute()) {
+        if !dirs.iter().any(|known| key(known) == key(&dir)) {
+            dirs.push(dir);
+        }
+    }
+    (dirs.len() > before).then(|| std::env::join_paths(dirs).ok()).flatten()
 }
 
 fn version_numbers(line: &str) -> Option<(u64, u64, u64)> {
@@ -53,7 +69,7 @@ pub fn report(programs: &[Program], herdr_error: Option<&str>) -> String {
         let version = program.version.as_deref().and_then(crate::changelog::cli_version_string).unwrap_or_else(|| "版本讀不到".into());
         let install = format!("winget install --id {winget} -e（官網：{url}）");
         let line = match (program.name, &program.path) {
-            ("herdr", None) => format!("[缺少] herdr：主要功能（啟動 bot、對話、終端）都不能用。\n         安裝：{install}\n         裝好後關掉 AG Man 再重新啟動（用 PowerShell 的話要開新視窗）。"),
+            ("herdr", None) => format!("[缺少] herdr：主要功能（啟動 bot、對話、終端）都不能用。\n         安裝：{install}\n         裝好後在網頁的「環境準備」按「重新檢查」，不必重新啟動。"),
             ("herdr", Some(_)) if herdr_is_old(program.version.as_deref()) == Some(true) => {
                 let (a, b, c) = HERDR_MIN;
                 format!("[太舊] herdr {version}：需要 {a}.{b}.{c} 以上，主要功能可能不能用。\n         更新：{install}")
@@ -78,8 +94,50 @@ mod live {
     use std::process::Stdio;
     use std::time::Duration;
 
+    use std::ffi::OsString;
+    use std::os::windows::ffi::OsStringExt;
+    use windows_sys::Win32::System::Registry::{RegGetValueW, HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ};
+
     const VERSION_TIMEOUT: Duration = Duration::from_secs(15);
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+    fn wide(text: &str) -> Vec<u16> {
+        text.encode_utf16().chain([0]).collect()
+    }
+
+    /// The `Path` value under `key`; `RRF_RT_REG_SZ` also returns a `REG_EXPAND_SZ` with its variables expanded.
+    fn registry_path(root: HKEY, key: &str) -> Option<OsString> {
+        let (key, name) = (wide(key), wide("Path"));
+        let mut bytes = 0u32;
+        for _ in 0..3 {
+            let mut buffer = vec![0u16; bytes.div_ceil(2) as usize];
+            let data = if buffer.is_empty() { std::ptr::null_mut() } else { buffer.as_mut_ptr().cast() };
+            let status = unsafe { RegGetValueW(root, key.as_ptr(), name.as_ptr(), RRF_RT_REG_SZ, std::ptr::null_mut(), data, &mut bytes) };
+            if status == 0 && !buffer.is_empty() {
+                buffer.truncate(buffer.iter().position(|unit| *unit == 0).unwrap_or(buffer.len()));
+                return Some(OsString::from_wide(&buffer));
+            }
+            if status != 0 && status != windows_sys::Win32::Foundation::ERROR_MORE_DATA {
+                return None;
+            }
+        }
+        None
+    }
+
+    /// A process keeps the PATH it was started with. Append what installers have added to the registry since, so that
+    /// lookups here and every program started from here see a herdr or CLI installed while the daemon runs.
+    pub fn refresh_path() {
+        let added: Vec<OsString> = [
+            registry_path(HKEY_LOCAL_MACHINE, r"SYSTEM\CurrentControlSet\Control\Session Manager\Environment"),
+            registry_path(HKEY_CURRENT_USER, "Environment"),
+        ]
+        .into_iter()
+        .flatten()
+        .collect();
+        if let Some(path) = extended_path(&std::env::var_os("PATH").unwrap_or_default(), &added) {
+            std::env::set_var("PATH", path);
+        }
+    }
 
     /// Run a CLI without a console window and return its stdout.
     pub async fn stdout_of(program: &Path, args: &[&str], env: &[(&str, &str)], limit: Duration) -> anyhow::Result<String> {
@@ -167,6 +225,18 @@ mod tests {
         assert_eq!(find_in(&path, "codex"), Some(second.join("codex.exe")), "a directory is not a program");
         assert_eq!(find_in(&path, "agy"), None);
         std::fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn directories_added_after_start_are_appended_once() {
+        let root = Path::new(if cfg!(windows) { r"C:\apps" } else { "/apps" });
+        let dir = |name: &str| root.join(name);
+        let join = |dirs: &[PathBuf]| std::env::join_paths(dirs).unwrap();
+        let current = join(&[dir("Windows"), dir("Tools")]);
+        let added = [join(&[dir("windows"), dir("System")]), join(&[PathBuf::from("relative"), dir("Links"), dir("system").join("")])];
+        let extended = extended_path(&current, &added).unwrap();
+        assert_eq!(extended, join(&[dir("Windows"), dir("Tools"), dir("System"), dir("Links")]));
+        assert_eq!(extended_path(&extended, &added), None);
     }
 
     #[test]

@@ -1,0 +1,100 @@
+#!/usr/bin/env python3
+"""Install herdr and claude while agents-managerd.exe serve runs: "check again" must find both without a restart.
+
+Usage: windows-smoke-late-herdr.py <agents-managerd.exe>
+
+Needs herdr and claude on the PATH. The daemon starts without their directories; they then show up where installers
+put them, in the user's Path in the registry.
+"""
+import os
+import pathlib
+import runpy
+import shutil
+import subprocess
+import sys
+import tempfile
+import winreg
+
+smoke = runpy.run_path(str(pathlib.Path(__file__).with_name("windows-smoke.py")))
+ok = smoke["ok"]
+
+
+def same(a, b):
+    return os.path.normcase(os.path.normpath(a)) == os.path.normcase(os.path.normpath(b))
+
+
+def set_user_path(value, kind=winreg.REG_EXPAND_SZ):
+    with winreg.OpenKey(winreg.HKEY_CURRENT_USER, "Environment", 0, winreg.KEY_SET_VALUE) as key:
+        if value is None:
+            winreg.DeleteValue(key, "Path")
+        else:
+            winreg.SetValueEx(key, "Path", 0, kind, value)
+
+
+def user_path():
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, "Environment") as key:
+            return winreg.QueryValueEx(key, "Path")
+    except FileNotFoundError:
+        return None, winreg.REG_EXPAND_SZ
+
+
+def recheck(token):
+    tools = ok("POST", "/api/hosts/local/tools/refresh", {}, token)["tools"]
+    state = ok("GET", "/api/state", token=token)
+    local = next(host for host in state["hosts"] if host["name"] == "local")
+    print("recheck:", state["connected"], local["herdr"], tools["claude"])
+    return state["connected"], local["herdr"], tools["claude"]["installed"]
+
+
+def main():
+    sys.stdout.reconfigure(encoding="utf-8")
+    exe = sys.argv[1]
+    source = pathlib.Path(shutil.which("herdr")).parent
+    npm = pathlib.Path(shutil.which("claude")).parent
+    herdr_exe = str(source / "herdr.exe")
+    subprocess.run([herdr_exe, "--session", "agents-manager", "server", "stop"], capture_output=True, timeout=30)
+
+    root = pathlib.Path(tempfile.mkdtemp(prefix="am-late-"))
+    os.environ["AM_LATE_ROOT"] = str(root)
+    hidden = [(npm / name, npm / name.replace("claude", "late-claude")) for name in ("claude", "claude.cmd", "claude.ps1") if (npm / name).is_file()]
+    for shown, parked in hidden:
+        shown.rename(parked)
+    (root / "claude.cmd").write_text(f'@"{npm / "late-claude.cmd"}" %*\r\n', "utf-8")
+    os.environ["PATH"] = os.pathsep.join(d for d in os.environ["PATH"].split(os.pathsep) if d and not same(d, str(source)))
+    assert shutil.which("herdr") is None and shutil.which("claude") is None
+
+    before, kind = user_path()
+    daemon = smoke["Daemon"](exe, pathlib.Path(tempfile.gettempdir()) / "agents-managerd-late-herdr.log", "serve")
+    try:
+        daemon.wait_healthy()
+        token = smoke["session"]()
+        connected, herdr, claude = recheck(token)
+        assert (connected, herdr["cli_version"], claude) == (False, None, False), "nothing is installed yet"
+
+        user = [part for part in (before or "").split(os.pathsep) if part]
+        set_user_path(os.pathsep.join([*user, str(source)]))
+        connected, herdr, claude = recheck(token)
+        assert connected and herdr["cli_version"] and herdr["server_version"], "herdr must be found, started and connected"
+        assert not claude
+
+        set_user_path(os.pathsep.join([*user, str(source), "%AM_LATE_ROOT%"]))
+        assert recheck(token)[2], "claude must be found through an expanded registry variable"
+        smoke["claude_bot"](token)
+
+        subprocess.run([herdr_exe, "--session", "agents-manager", "server", "stop"], check=True, timeout=30)
+        smoke["wait"]("the dropped connection", lambda: not ok("GET", "/api/state", token=token)["connected"])
+        connected, herdr, _ = recheck(token)
+        assert connected and herdr["cli_version"], "check again must start a stopped herdr server"
+        daemon.stop()
+        print("late-herdr: ok")
+    finally:
+        set_user_path(before, kind)
+        for shown, parked in hidden:
+            parked.rename(shown)
+        daemon.close()
+        print(daemon.text())
+
+
+if __name__ == "__main__":
+    main()

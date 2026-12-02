@@ -4414,6 +4414,10 @@ async fn refresh_tools(
 ) -> Result<Response, LcError> {
     require_user(&principal)?;
     let fence = app.hosts.fence(&name).await.ok_or_else(|| LcError::NotFound("host".into()))?;
+    #[cfg(windows)]
+    if name == LOCAL_HOST {
+        crate::state::bring_up_local_herdr(&app).await;
+    }
     let ht = crate::tools::detect_with_fence(&app, &name, &fence).await.map_err(|e| detect_error(&name, e))?;
     crate::state::emit_host_changed(&app, &fence).await;
     Ok((

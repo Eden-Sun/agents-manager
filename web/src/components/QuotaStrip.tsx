@@ -79,6 +79,13 @@ function useLoggedOut(entry: QuotaEntry, host: string): boolean {
   })
 }
 
+function useNoReadingReason(entry: QuotaEntry, host: string): 'missing' | 'unsupported' | null {
+  return useStore((s) => {
+    if (toolsOfHost(s, host)[entry.kind]?.installed === false) return 'missing'
+    return host === LOCAL_HOST && s.platform === 'windows' && (entry.kind === 'claude' || entry.kind === 'agy') ? 'unsupported' : null
+  })
+}
+
 type Level = 'crit' | 'warn' | 'ok'
 
 function remaining(w: QuotaWindow | null | undefined): number | null {
@@ -422,7 +429,8 @@ function Gauge({
   const fable = remaining(q?.fable)
   const argon = entry.kind === 'agy' ? remaining(q?.argon_weekly) : null
   const noReading = five === null && seven === null && fable === null && argon === null
-  const placeholder = loggedOut ? t('未登入') : t('查詢中…')
+  const reason = useNoReadingReason(entry, host)
+  const placeholder = reason === 'missing' ? t('未安裝') : loggedOut ? t('未登入') : reason === 'unsupported' ? t('不支援') : t('查詢中…')
   const disabledMap = useDisabledQuota()
   const expiryMap = useStore((s) =>
     host === LOCAL_HOST ? s.localClaudeLoginExpiresAt : (s.hosts.find((h) => h.name === host)?.claude_login_expires_at ?? EMPTY_EXPIRY),
@@ -837,7 +845,9 @@ function PopRow({ entry, host }: { entry: QuotaEntry; host: string }) {
   })
   const supported = QUERYABLE.includes(entry.kind)
   const loggedOut = useLoggedOut(entry, host)
-  const agyMissing = useAgyMissing(host) && entry.kind === 'agy' && !entry.identity
+  const reason = useNoReadingReason(entry, host)
+  const windowsLocal = useStore((s) => host === LOCAL_HOST && s.platform === 'windows')
+  const agyMissing = useAgyMissing(host) && entry.kind === 'agy' && !entry.identity && !windowsLocal
   const agyQuotaError = useStore((s) => (entry.kind === 'agy' && !entry.identity ? toolsOfHost(s, host).agy?.quota_error ?? null : null))
   const five = remaining(q?.five_hour)
   const seven = remaining(q?.seven_day)
@@ -875,8 +885,12 @@ function PopRow({ entry, host }: { entry: QuotaEntry; host: string }) {
         </>
       ) : !known || (five === null && seven === null && fable === null && (entry.kind !== 'agy' || remaining(q?.argon_weekly) === null)) ? (
         <>
-          <p className={`quota-pop-note${loggedOut || agyQuotaError ? ' warn' : ''}`}>
-            {loggedOut
+          <p className={`quota-pop-note${reason !== 'missing' && (loggedOut || (agyQuotaError && reason === null)) ? ' warn' : ''}`}>
+            {reason === 'missing'
+              ? t('{host} 沒有安裝 {kind}。', { host: hostLabel(host, t), kind: KIND_LABEL[entry.kind] })
+              : reason === 'unsupported' && !loggedOut
+                ? t('Windows 上還不能查 {kind} 的額度。', { kind: KIND_LABEL[entry.kind] })
+                : loggedOut
               ? t('{host} 上這個帳號未登入。', { host: hostLabel(host, t) })
               : agyQuotaError
                 ? t('已登入，但額度暫時拿不到：{error}（{time} 起；會自動重試）', {
@@ -887,7 +901,7 @@ function PopRow({ entry, host }: { entry: QuotaEntry; host: string }) {
                   ? t('背景查詢中')
                   : t('尚未取得（啟動一個 {kind} bot 後回報）', { kind: KIND_LABEL[entry.kind] })}
           </p>
-          {loggedOut ? <PopLogin entry={entry} host={host} /> : null}
+          {loggedOut && reason !== 'missing' ? <PopLogin entry={entry} host={host} /> : null}
         </>
       ) : (
         entry.kind === 'agy' ? (

@@ -80,6 +80,9 @@ jobs:
       - name: Smoke test serve with herdr
         if: github.event_name == 'workflow_dispatch'
         run: python scripts/windows-smoke.py "target/$env:WINDOWS_TARGET/release/agents-managerd.exe" with-herdr
+      - name: Smoke test installing herdr while serve runs
+        if: github.event_name == 'workflow_dispatch'
+        run: python scripts/windows-smoke-late-herdr.py "target/$env:WINDOWS_TARGET/release/agents-managerd.exe"
       - name: Package preview
         id: package
         run: |

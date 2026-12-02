@@ -56,3 +56,17 @@ test('有讀數的身份不顯示佔位', async () => {
   assert.equal(ag1.querySelector('.quota-placeholder'), null)
   assert.ok(cell)
 })
+
+test('沒裝的 CLI 顯示「未安裝」，Windows 本機查不到的顯示「不支援」，都不是「查詢中…」', async () => {
+  const tools = useStore.getState().localTools
+  const agy = { installed: true, path: 'agy', version: '1', logged_in: null }
+  try {
+    const windows = await mountWith({ platform: 'windows', localIdentityStatus: {}, localTools: { ...tools, agy } })
+    assert.equal(windows.querySelector('.quota-placeholder')?.textContent, '不支援')
+    await unmountAll()
+    const missing = await mountWith({ localTools: { ...tools, agy: { ...agy, installed: false, path: null } } })
+    assert.equal(missing.querySelector('.quota-placeholder')?.textContent, '未安裝')
+  } finally {
+    useStore.setState({ platform: '', localTools: tools })
+  }
+})

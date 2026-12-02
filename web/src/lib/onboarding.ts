@@ -1,8 +1,10 @@
-import type { BotKind, IdentityStatusMap, ToolMap } from '../api/types'
+import type { BotKind, HerdrVersion, IdentityStatusMap, ToolMap } from '../api/types'
 import { msg } from './i18n'
 import { BOT_KINDS } from '../api/types'
+import { herdrTooOldForWindows } from './windowsSetup'
 
 export type OnbKindState = 'missing' | 'out' | 'ok' | 'unknown'
+export type HerdrState = 'ok' | 'checking' | 'missing' | 'old' | 'down'
 
 export interface OnbKindRow {
   kind: BotKind
@@ -14,17 +16,31 @@ export interface OnbKindRow {
 export interface OnbInput {
   tools: ToolMap
   identities: IdentityStatusMap
-  herdrConnected: boolean
+  herdr: HerdrState
   projectCount: number
 }
 
 export interface OnbModel {
-  herdrConnected: boolean
+  herdr: HerdrState
   rows: OnbKindRow[]
+  optional: OnbKindRow[]
   anyReady: boolean
   needed: boolean
   next: 'herdr' | 'cli' | 'project' | 'bot' | 'done'
   pending: number
+}
+
+export function herdrState(i: { platform: string; connected: boolean; herdr: HerdrVersion; tools: ToolMap }): HerdrState {
+  if (i.platform !== 'windows') return i.connected ? 'ok' : 'down'
+  if (herdrTooOldForWindows(i.herdr)) return 'old'
+  if (i.connected) return 'ok'
+  if (i.herdr.cli_version) return 'down'
+  const detected = BOT_KINDS.some((k) => !i.tools[k].installed || i.tools[k].path !== null)
+  return detected ? 'missing' : 'checking'
+}
+
+export function herdrDropBannerHidden(i: { platform: string; state: HerdrState; everConnected: boolean; projectCount: number }): boolean {
+  return i.platform === 'windows' && !i.everConnected && (i.state === 'missing' || i.state === 'checking' || i.projectCount === 0)
 }
 
 export function kindRow(kind: BotKind, tools: ToolMap, identities: IdentityStatusMap): OnbKindRow {
@@ -37,17 +53,19 @@ export function kindRow(kind: BotKind, tools: ToolMap, identities: IdentityStatu
 }
 
 export function onboardingModel(i: OnbInput): OnbModel {
-  const rows = BOT_KINDS.map((k) => kindRow(k, i.tools, i.identities))
-  const anyReady = rows.some((r) => r.state === 'ok' || r.state === 'unknown')
-  const needed = !i.herdrConnected || !anyReady || i.projectCount === 0
-  const next = !i.herdrConnected ? 'herdr' : !anyReady ? 'cli' : i.projectCount === 0 ? 'project' : 'bot'
+  const all = BOT_KINDS.map((k) => kindRow(k, i.tools, i.identities))
+  const anyReady = all.some((r) => r.state === 'ok' || r.state === 'unknown')
+  const herdrReady = i.herdr === 'ok'
+  const needed = !herdrReady || !anyReady || i.projectCount === 0
+  const next = !herdrReady ? 'herdr' : !anyReady ? 'cli' : i.projectCount === 0 ? 'project' : 'bot'
   return {
-    herdrConnected: i.herdrConnected,
-    rows,
+    herdr: i.herdr,
+    rows: anyReady ? all.filter((r) => r.state !== 'missing') : all,
+    optional: anyReady ? all.filter((r) => r.state === 'missing') : [],
     anyReady,
     needed,
     next: needed ? next : 'done',
-    pending: rows.filter((r) => r.state === 'missing' || r.state === 'out').length + (i.herdrConnected ? 0 : 1),
+    pending: (herdrReady ? 0 : 1) + (anyReady ? 0 : 1),
   }
 }
 

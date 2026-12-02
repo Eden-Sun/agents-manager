@@ -29,6 +29,7 @@ after(async () => {
 const it = (name: string, fn: () => Promise<void>) => test(name, { timeout: 30_000 }, fn)
 const btn = (root: ParentNode, text: string) => [...root.querySelectorAll('button')].find((b) => b.textContent?.includes(text))
 const row = (kind: string) => document.querySelector(`.onb-row[data-kind="${kind}"]`)!
+const step = (id: string) => document.querySelector(`.onb-step[data-step="${id}"]`)!
 const none = { installed: false, path: null, version: null, logged_in: null }
 const fresh = (over: Partial<ToolMap> = {}): ToolMap => ({ claude: none, codex: none, grok: none, agy: none, 'claude-api': none, 'openai-api': none, ...over })
 
@@ -52,10 +53,12 @@ it('一個 CLI 都沒裝：四列都是未安裝＋安裝鈕，下一步引導�
   await setLocal(fresh())
   await mount(<OnboardingBanner compact={false} />)
   for (const k of ['claude', 'codex', 'grok', 'agy']) assert.equal(row(k).getAttribute('data-state'), 'missing', k)
-  assert.equal(row('herdr').getAttribute('data-state'), 'ok')
+  assert.equal(step('herdr').getAttribute('data-state'), 'done')
+  assert.equal(step('cli').getAttribute('data-state'), 'now')
   assert.match(document.body.textContent ?? '', /還沒有可用的 agent CLI/)
   assert.ok(btn(row('claude'), '安裝'))
-  assert.equal(btn(document.body, '新增 Project')?.disabled, true, 'CLI 還沒就緒前不能新增 Project')
+  assert.equal(step('project').getAttribute('data-state'), 'todo')
+  assert.equal(btn(document.body, '新增 Project'), undefined, 'CLI 還沒就緒前不能新增 Project')
 })
 
 it('claude 安裝：不帶 via_bot_id，daemon 開 shell；裝好後那列翻成已安裝・未登入並出現登入鈕', async () => {
@@ -106,7 +109,7 @@ it('有 Project 且有就緒的 CLI：主畫面自動收起；環境設定用的
   await mount(<OnboardingChecklist />)
   assert.equal(row('claude').getAttribute('data-state'), 'ok')
   assert.match(document.body.textContent ?? '', /環境已就緒/)
-  assert.equal(document.querySelector('.onb-steps'), null, '環境就緒時不顯示矛盾的引導步驟')
+  assert.deepEqual([...document.querySelectorAll('.onb-step')].map((el) => [el.getAttribute('data-step'), el.getAttribute('data-state')]), [['herdr', 'done'], ['cli', 'done']], '環境就緒時不顯示矛盾的引導步驟')
 })
 
 it('新增 Bot 快速鈕：未登入的 kind 可點、點了開登入終端（不是新增 Bot）', async () => {
@@ -222,29 +225,60 @@ it('英文介面：清單文字、插值與複數都換成英文；切回繁中�
   assert.match(row('codex').textContent ?? '', /未安裝/)
 })
 
-it('Windows：缺 herdr／CLI 時只給可複製的 winget 指令，沒有安裝鈕', async () => {
+it('Windows：只有一顆「重新檢查」，herdr 是目前這一步；CLI 給可複製的 winget 指令，沒有安裝鈕', async () => {
   await setLocal(fresh())
   await act(async () => {
     useStore.setState({ platform: 'windows', connected: false, localHerdr: { server_version: null, protocol: null, protocol_supported: null, cli_version: null, mismatch: false } })
   })
   try {
     await mount(<OnboardingChecklist />)
-    assert.match(row('herdr').textContent ?? '', /找不到 herdr.*winget install --id Herdr\.Herdr -e/)
+    const recheck = () => [...document.querySelectorAll('button')].filter((b) => /重試|重新/.test(b.textContent ?? '')).map((b) => b.textContent)
+    assert.equal(step('herdr').getAttribute('data-state'), 'now')
+    assert.match(step('herdr').textContent ?? '', /還沒有安裝.*winget install --id Herdr\.Herdr -e.*複製指令.*不必重開 AG Man/)
+    assert.deepEqual(recheck(), ['重新檢查'])
     for (const [kind, id] of [['claude', 'Anthropic.ClaudeCode'], ['codex', 'OpenAI.Codex'], ['agy', 'Google.AntigravityCLI'], ['grok', 'xAI.GrokBuild']]) {
       assert.ok(row(kind).textContent?.includes(`winget install --id ${id} -e`), kind)
       assert.equal(btn(row(kind), '安裝'), undefined, kind)
     }
     const herdr = (cli: string) => act(async () => useStore.setState((s) => ({ localHerdr: { ...s.localHerdr, cli_version: cli } })))
     await herdr('0.9.4')
-    assert.match(row('herdr').textContent ?? '', /0\.9\.4 太舊，需要 0\.9\.5 以上/)
+    assert.match(step('herdr').textContent ?? '', /0\.9\.4 太舊，需要 0\.9\.5 以上.*winget/)
+    assert.doesNotMatch(step('herdr').textContent ?? '', /server stop/)
     await herdr('0.10.0')
-    assert.match(row('herdr').textContent ?? '', /named pipe 連不上/)
-    assert.doesNotMatch(row('herdr').textContent ?? '', /winget/)
+    assert.match(step('herdr').textContent ?? '', /已安裝，但還沒連上.*herdr --session agents-manager server/)
+    assert.doesNotMatch(step('herdr').textContent ?? '', /winget/)
+    assert.deepEqual(recheck(), ['重新檢查'])
     await act(async () => useStore.setState({ connected: true }))
-    assert.equal(row('herdr').getAttribute('data-state'), 'ok')
+    assert.equal(step('herdr').getAttribute('data-state'), 'done')
+    assert.deepEqual(recheck(), ['重新檢查'])
   } finally {
     await act(async () => useStore.setState({ platform: '' }))
   }
+})
+
+it('已有可用的 CLI：沒裝的收在「其他 CLI（選用）」，預設收合；缺 herdr 時標題只講這件事', async () => {
+  await setLocal(fresh({ claude: { installed: true, path: '/bin/claude', version: '2.1.0', logged_in: true } }))
+  await act(async () => useStore.setState({ platform: 'windows', connected: false, localHerdr: { server_version: null, protocol: null, protocol_supported: null, cli_version: null, mismatch: false } }))
+  try {
+    await mount(<OnboardingBanner compact={false} />)
+    assert.equal(document.querySelector('.onb-head h2')?.textContent, '還差一步：安裝 herdr')
+    const more = document.querySelector<HTMLDetailsElement>('.onb-more')!
+    assert.equal(more.open, false)
+    assert.deepEqual([...more.querySelectorAll('.onb-row')].map((r) => r.getAttribute('data-kind')), ['codex', 'grok', 'agy'])
+    assert.equal(document.querySelector('.onb')?.textContent?.includes('✗'), false)
+    assert.equal(btn(document.body, '新增 Project'), undefined)
+  } finally {
+    await act(async () => useStore.setState({ platform: '', connected: true }))
+  }
+})
+
+it('「重新檢查」重讀 CLI 與整份狀態', async () => {
+  await setLocal(fresh())
+  const requests = mockApi(sharedMock)
+  await mount(<OnboardingChecklist />)
+  await click(btn(document.body, '重新檢查')!)
+  await until(() => requests.some((r) => r.method === 'GET' && /\/state$/.test(r.path)), '重讀狀態')
+  assert.ok(requests.some((r) => r.method === 'POST' && /\/hosts\/local\/tools\/refresh$/.test(r.path)))
 })
 
 it('daemon 回 unsupported_on_windows 時，錯誤訊息是「Windows 尚不支援」', async () => {

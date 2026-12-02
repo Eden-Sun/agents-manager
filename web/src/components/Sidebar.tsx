@@ -81,6 +81,7 @@ import { KIND_LABEL, isApiKind } from './kindMeta'
 import { QuickAddBots } from './QuickAddBots'
 import { loginKindOnHost } from '../lib/onboardingActions'
 import { ADD_PROJECT_EVENT } from '../lib/onboarding'
+import { useOnboarding } from '../lib/useOnboarding'
 import { UpdateAllBanner } from './UpdateAllBanner'
 import { ApiModelFields } from './ModelPicker'
 import { InstallToolButton } from './Tools'
@@ -1086,6 +1087,7 @@ type ProjectDrag = { id: string; overId: string | null; edge: 'before' | 'after'
 
 export function Sidebar() {
   const t = useT()
+  const setupNext = useOnboarding().next
   const phone = useMediaQuery(PHONE_QUERY)
   const rawProjects = useStore((s) => s.projects)
   const projectOrder = useStore((s) => s.projectOrder)
@@ -1404,7 +1406,7 @@ export function Sidebar() {
           </p>
         ) : projects.length === 0 ? (
           <p className="hint" style={{ padding: '12px 14px' }}>
-            {t('尚未設定任何 Project。請用下方的「新增 Project」開始。')}
+            {setupNext === 'herdr' || setupNext === 'cli' ? t('先完成「環境準備」，再新增 Project。') : t('尚未設定任何 Project。請用下方的「新增 Project」開始。')}
           </p>
         ) : null}
         {projects.map((p) => {

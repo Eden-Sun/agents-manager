@@ -60,3 +60,9 @@ export async function loginKindOnHost(host: string, kind: BotKind, identity: str
 }
 
 export const installBusyKey = busyKey
+
+export async function recheckEnvironment(): Promise<void> {
+  const s = useStore.getState()
+  await s.refreshTools('local')
+  await s.refreshState()
+}

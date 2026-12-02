@@ -1198,6 +1198,11 @@ pub async fn pane_env_for_fence(
         };
         env.insert("PATH".into(), json!(path));
     }
+    if cfg!(windows) && host == LOCAL_HOST {
+        if let Ok(path) = std::env::var("PATH") {
+            env.insert("PATH".into(), json!(path));
+        }
+    }
     env.insert("AM_RUN_ID".into(), json!(run_id));
     if host == LOCAL_HOST {
         env.insert("AM_PORT".into(), json!(app.port().to_string()));

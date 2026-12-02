@@ -1521,6 +1521,18 @@ export class MockTransport implements Transport {
     this.forceResync()
   }
 
+  windowsFirstOpen() {
+    this.windowsDemo()
+    this.localTools.claude = { installed: true, path: 'C:\\bin\\claude.exe', version: '2.1.329 (Claude Code)', logged_in: true }
+    this.localTools.codex = { installed: true, path: 'C:\\bin\\codex.exe', version: 'codex-cli 0.144.4', logged_in: true }
+    this.localTools.agy = { installed: true, path: 'C:\\bin\\agy.exe', version: '1.5.22', logged_in: null }
+    this.identities.length = 0
+    const codex = this.quota.codex
+    for (const k of Object.keys(this.quota)) delete this.quota[k]
+    Object.assign(this.quota, { claude: null, codex: codex ? { ...codex, five_hour: null } : null, grok: null, agy: null })
+    this.forceResync()
+  }
+
   private installTool(hostName: string, b: Rec) {
     const kind = String(b.kind ?? '')
     if (!BOT_KINDS.includes(kind as BotKind)) {
@@ -4479,10 +4491,12 @@ export class MockTransport implements Transport {
 }
 
 function installDevHelpers(mock: MockTransport) {
+  if (typeof location !== 'undefined' && new URLSearchParams(location.search).get('mock_windows') === 'first') mock.windowsFirstOpen()
   ;(globalThis as unknown as Rec).__amMock = {
     resync: () => mock.forceResync(),
     freshStart: () => mock.freshStart(),
     windowsDemo: (herdr?: string | null, connected?: boolean) => mock.windowsDemo(herdr, connected),
+    windowsFirstOpen: () => mock.windowsFirstOpen(),
     installFail: (kind: string, mode: 'error' | 'timeout' | 'superseded' | null = 'error') => mock.setInstallFail(kind, mode),
     emptyEnvIdentity: () => mock.addEmptyEnvIdentity(),
     dropSocket: () => mock.dropSocket(),

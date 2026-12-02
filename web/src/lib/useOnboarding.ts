@@ -1,11 +1,21 @@
 import { useMemo } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import { useStore } from '../store/store'
-import { onboardingModel, type OnbModel } from './onboarding'
+import { herdrState, onboardingModel, type OnbModel } from './onboarding'
 
 export function useOnboarding(): OnbModel {
-  const { tools, identities, herdrConnected, projectCount } = useStore(
-    useShallow((s) => ({ tools: s.localTools, identities: s.localIdentityStatus, herdrConnected: s.connected, projectCount: s.projects.length })),
+  const { tools, identities, platform, connected, herdr, projectCount } = useStore(
+    useShallow((s) => ({
+      tools: s.localTools,
+      identities: s.localIdentityStatus,
+      platform: s.platform,
+      connected: s.connected,
+      herdr: s.localHerdr,
+      projectCount: s.projects.length,
+    })),
   )
-  return useMemo(() => onboardingModel({ tools, identities, herdrConnected, projectCount }), [tools, identities, herdrConnected, projectCount])
+  return useMemo(
+    () => onboardingModel({ tools, identities, herdr: herdrState({ platform, connected, herdr, tools }), projectCount }),
+    [tools, identities, platform, connected, herdr, projectCount],
+  )
 }

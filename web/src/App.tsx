@@ -16,6 +16,8 @@ import { LoginPromptBanner } from './components/LoginPromptBanner'
 import { CodexLoginReplaceDialog } from './components/CodexLoginReplaceDialog'
 import { ApiModelConflictDialog } from './components/ApiModelConflictDialog'
 import { OnboardingBanner } from './components/OnboardingChecklist'
+import { herdrDropBannerHidden } from './lib/onboarding'
+import { useOnboarding } from './lib/useOnboarding'
 import { lazy, Suspense } from 'react'
 
 const ProjectSettingsPanel = lazy(() => import('./components/ProjectSettingsPanel').then((m) => ({ default: m.ProjectSettingsPanel })))
@@ -189,9 +191,14 @@ export function Notices() {
   )
 }
 
-function ConnBanner() {
+function ConnBanner({ setupShown }: { setupShown: boolean }) {
   const t = useT()
   const connected = useStore((s) => s.connected)
+  const platform = useStore((s) => s.platform)
+  const projectCount = useStore((s) => s.projects.length)
+  const { herdr } = useOnboarding()
+  const [everConnected, setEverConnected] = useState(connected)
+  if (connected && !everConnected) setEverConnected(true)
   const socket = useStore((s) => s.socket)
   const stateStale = useStore((s) => s.stateStale)
   const refreshState = useStore((s) => s.refreshState)
@@ -208,6 +215,7 @@ function ConnBanner() {
     }
   }, [refreshState, shouldRetry])
   if (socket === 'open' && connected && !stateStale) return null
+  if (herdrDown && !stateStale && herdrDropBannerHidden({ platform, state: herdr, everConnected, projectCount })) return null
   const label =
     socket !== 'open'
       ? socket === 'connecting'
@@ -220,9 +228,11 @@ function ConnBanner() {
     <div className="conn-banner" role="status">
       <span className={`conn-dot ${socket === 'open' && !connected ? 'closed' : socket}`} />
       <span>{label}</span>
-      <button type="button" className="btn conn-retry" onClick={() => void refreshState()}>
-        {t('立即重試')}
-      </button>
+      {setupShown && herdrDown && !stateStale ? null : (
+        <button type="button" className="btn conn-retry" onClick={() => void refreshState()}>
+          {t('立即重試')}
+        </button>
+      )}
     </div>
   )
 }
@@ -238,6 +248,8 @@ export default function App() {
   const settingsBotId = useStore((s) => s.settingsBotId)
   const [drawer, setDrawer] = useState(false)
   const isMobile = useMediaQuery(DRAWER_QUERY)
+  const setupNeeded = useOnboarding().needed
+  const setupShown = setupNeeded && !botId && !groupProjectId && !shellView
   useViewportPin()
   useWakeLockHolder()
   useFileDropGuard()
@@ -324,14 +336,14 @@ export default function App() {
         <button type="button" className="scrim" aria-label={t('關閉側邊欄')} onClick={() => setDrawer(false)} />
       ) : null}
       <main className="main">
-        <ConnBanner />
+        <ConnBanner setupShown={setupShown} />
         <HostOfflineBanner />
         <LoginPromptBanner />
         <CodexLoginReplaceDialog />
         <ApiModelConflictDialog />
-        <OnboardingBanner compact={Boolean(botId || groupProjectId || shellView)} />
+        <OnboardingBanner compact={!setupShown} onOpenSidebar={() => setDrawer(true)} />
         {}
-        {shellView && (groupProjectId || !botId) ? (
+        {setupShown ? null : shellView && (groupProjectId || !botId) ? (
           <HostShellPanel
             key={`${shellView.host}:${shellView.paneId}`}
             host={shellView.host}

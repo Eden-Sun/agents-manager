@@ -37,7 +37,7 @@ Run the daemon and herdr with the same privileges: an elevated herdr server only
 
 `serve` prints what it found and starts either way.
 
-- herdr missing, older than 0.9.5 or unreachable: the web UI opens, but the main features do not work. After installing herdr, close Agents Manager and start it again.
+- herdr missing, older than 0.9.5 or unreachable: the web UI opens, but the main features do not work. After installing herdr, press **Check again** in the web UI; there is no need to restart.
 - An agent CLI missing: bots of that kind cannot start.
 
 **Settings → Setup** in the web UI shows the same list with commands to copy. Agents Manager does not run installers on Windows.

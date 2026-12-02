@@ -880,6 +880,28 @@ pub async fn ensure_session(session: &str, log_dir: &PathBuf) -> Result<HerdrCli
     anyhow::bail!("herdr session `{session}` did not come up within 10s (started via {how})")
 }
 
+/// 「重新檢查」：herdr 是啟動之後才裝好（或 server 沒在跑）時，把它帶起來並接上，不必重開 AG Man。
+/// 找不到 herdr、已連上就什麼都不做；起不來只記 log，畫面照舊顯示連不上。
+#[cfg(windows)]
+pub async fn bring_up_local_herdr(app: &Arc<App>) {
+    static ONE_AT_A_TIME: Mutex<()> = Mutex::const_new(());
+    let _guard = ONE_AT_A_TIME.lock().await;
+    if app.connected.load(Ordering::SeqCst) || am_base::windows_env::find("herdr").is_none() {
+        return;
+    }
+    if let Err(error) = ensure_session(&app.herdr_session, &app.data_dir).await {
+        tracing::warn!(error = %format!("{error:#}"), "herdr is installed but could not be started");
+        return;
+    }
+    crate::runners::events::spawn_global(app.clone()).await;
+    for _ in 0..50 {
+        if app.connected.load(Ordering::SeqCst) {
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+}
+
 #[cfg(test)]
 mod scrub_tests {
     use super::scrub_credentials;
