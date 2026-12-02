@@ -1341,13 +1341,6 @@ export function Sidebar() {
             <h1 title="Agents Manager">AG Man</h1>
             {MOCK_MODE ? <span className="mock-badge">MOCK</span> : null}
             {}
-            <span className="head-deploy">
-              {}
-              <DeployNowBadge />
-              {}
-              <DeployWaitChip />
-            </span>
-            {}
             {phone ? <UpdateQuotaChip /> : null}
           </div>
           <div className="head-brand-meta">
@@ -1357,6 +1350,10 @@ export function Sidebar() {
             <ThemeToggle />
             <ConnBadge socket={socket} connected={connected} />
           </div>
+        </div>
+        <div className="head-deploy">
+          <DeployNowBadge />
+          <DeployWaitChip />
         </div>
         <HeadMemBadges />
       </div>

@@ -54,9 +54,10 @@ test('環境設定副標拆成不可斷開的片段，窄側欄時整段換行�
   assert.match(block(side, '.env-note-part {'), /white-space: nowrap;/)
 })
 
-test('側欄頂部出現部署狀態時，徽章橫排留在第一列，不把 RAM 或主題鈕擠到別列', () => {
+test('側欄頂部出現部署狀態時，徽章獨立成橫排可折行列，無狀態時不佔高度，不擠壓第一列或切邊', () => {
   const side = css('./sidebar.css')
-  assert.match(block(side, '.sidebar-head .head-brand-title > .head-deploy {'), /flex-direction: row;[\s\S]*overflow: hidden;/)
+  assert.match(block(side, '.sidebar-head > .head-deploy {'), /flex-direction: row;[\s\S]*flex-wrap: wrap;/)
+  assert.match(block(side, '.sidebar-head > .head-deploy:empty {'), /display: none;/)
   assert.match(block(side, '.head-brand-title {'), /min-width: 0;[\s\S]*white-space: nowrap;/)
   assert.match(block(side, '.head-brand-meta {'), /flex: none;/)
 })

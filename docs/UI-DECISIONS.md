@@ -1959,3 +1959,7 @@ bot 其實還在正常回合（codex 7d 寫 0、codex-sol 還在回）。
 ## 桌機全局通知移至右上角標題列下方（2026-12-02，使用者拍板）
 
 - **位置**：寬於 1366px 的桌機，`.notices` 由原本輸入列上方改移至右上角標題列下方（`top: calc(env(safe-area-inset-top) + 64px); right: 16px`），避免在寬螢幕橫跨聊天區右緣與右側留白、壓到輸入列與最新訊息；與 `<= 1366px` 的右上角策略一致。平板（`top: +136px`）、手機（輸入列上方膠囊，仍保留 `--composer-bottom-offset`）、modal 開啟時讓到左下角的規則不變。
+
+## 側欄部署狀態獨立成列（2026-12-02，使用者選定方案 A）
+
+- **位置**：將 `.sidebar-head` 的 `.head-deploy`（`DeployNowBadge`、`DeployWaitChip`）由 `.head-brand-title` 移至 `.head-brand` 與 `.head-ram` 之間獨立成橫排可折行列（`.sidebar-head > .head-deploy`），無部署狀態時以 `:empty { display: none }` 零佔位隱藏，徹底避免「部署中」／「Deploying」在第一行被 `overflow: hidden` 切斷右邊框。

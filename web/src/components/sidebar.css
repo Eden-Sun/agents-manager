@@ -29,12 +29,17 @@
   white-space: nowrap;
 }
 
-.sidebar-head .head-brand-title > .head-deploy {
+.sidebar-head > .head-deploy {
+  display: flex;
   flex-direction: row;
+  flex-wrap: wrap;
   align-items: center;
-  margin-left: 0;
+  gap: 6px;
   min-width: 0;
-  overflow: hidden;
+}
+
+.sidebar-head > .head-deploy:empty {
+  display: none;
 }
 
 .head-brand-meta {
