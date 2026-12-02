@@ -334,6 +334,23 @@ async fn grok_start_passes_a_short_rules_file_pointer_without_truncating_the_rul
     assert!(full_rules.contains(persona), "configured persona survives outside the shell argv");
 }
 
+#[tokio::test]
+async fn grok_start_rejects_custom_rules_that_conflict_with_managed_rules() {
+    let e = env().await;
+    let bot = claude_bot(&e.app, &e.project_id, "grok-rules-conflict").await;
+    sqlx::query("UPDATE bots SET kind='grok', inject_hooks=0, args_json=? WHERE id=?")
+        .bind(serde_json::json!(["--rules=custom"]).to_string())
+        .bind(&bot.id)
+        .execute(e.app.db())
+        .await
+        .unwrap();
+
+    let result = start_bot(&e.app, &bot.id).await;
+
+    assert!(matches!(result, Err(crate::lifecycle::LcError::Bad(msg)) if msg.ends_with("--rules")));
+    assert!(started_args(&e).is_empty());
+}
+
 /// #769：claude 母 bot 的完整指示以前整份塞進 `--append-system-prompt`，被 herdr 的 900 bytes 預算砍成「…（後略）」，
 /// 只剩 AG Man 規則的前段，agent md 與 persona 一個字都沒帶到。現在走檔案。
 #[tokio::test]

@@ -55,6 +55,29 @@ fn codex_resume_cwd_args(bot_args: &[String], cwd: &str) -> Vec<String> {
     vec!["-C".into(), cwd.into()]
 }
 
+fn validate_grok_launch_args(kind: &str, args: &[String]) -> LcResult<()> {
+    if kind != "grok" {
+        return Ok(());
+    }
+    let mut seen = std::collections::HashSet::new();
+    for arg in args.iter().take_while(|arg| arg.as_str() != "--") {
+        let flag = arg.split_once('=').map_or(arg.as_str(), |(flag, _)| flag);
+        let canonical = match flag {
+            "--always-approve" | "--permission-mode" | "--sandbox" | "--rules" | "--model"
+            | "--resume" | "--fork-session" | "--tools" | "--disallowed-tools" => flag,
+            _ => match flag.strip_prefix('-').and_then(|short| short.trim_start_matches('c').chars().next()) {
+                Some('m') => "--model",
+                Some('r') => "--resume",
+                _ => continue,
+            },
+        };
+        if !seen.insert(canonical) {
+            return Err(LcError::Bad(format!("Grok 啟動參數重複：{canonical}")));
+        }
+    }
+    Ok(())
+}
+
 fn codex_pane_guard_args(kind: &str) -> Vec<String> {
     if kind == "codex" {
         vec![
@@ -1804,6 +1827,7 @@ async fn start_inner_body(
         }
     }
     args.extend(codex_pane_guard_args(&bot.kind));
+    validate_grok_launch_args(&bot.kind, &args)?;
     if bot.kind == "claude" {
         if app.cfg().get().await.claude.exclude_dynamic_system_prompt {
             args.extend(claude_exclude_dynamic_args(&args));
@@ -2441,6 +2465,7 @@ pub async fn restart_child_in_pane_with(app: &impl StartContext, bot_id: &str, r
         tracing::info!(bot = %bot.name, "子 agent 沒有可接續的 session，重啟後從新的對話開始");
     }
     args.extend(codex_pane_guard_args(&bot.kind));
+    validate_grok_launch_args(&bot.kind, &args)?;
 
     let run_id = db::ulid();
     sqlx::query(
@@ -2610,6 +2635,41 @@ mod add_dir_args_tests {
         let args: Vec<String> = ["--restricted", "--add-dir", "/o/B1", "--add-dir=/x", "--add-dir", "--model", "opus"].map(String::from).to_vec();
         assert_eq!(super::add_dir_args(&args), vec!["/o/B1", "/x"]);
         assert!(super::add_dir_args(&["--model".to_string(), "opus".to_string()]).is_empty());
+    }
+}
+
+#[cfg(test)]
+mod grok_launch_args_tests {
+    use super::*;
+
+    #[test]
+    fn rejects_repeated_managed_flags_and_tool_lists() {
+        for (args, flag) in [
+            (["--rules", "managed", "--rules=custom"], "--rules"),
+            (["-cmgrok-4.6", "--model", "grok-4.7"], "--model"),
+            (["-r", "old", "--resume=-1"], "--resume"),
+            (["--tools", "read_file", "--tools=shell"], "--tools"),
+            (["--disallowed-tools=read_file", "--disallowed-tools", "shell"], "--disallowed-tools"),
+            (["--always-approve", "--debug", "--always-approve"], "--always-approve"),
+        ] {
+            let args = args.map(String::from);
+            assert!(matches!(
+                validate_grok_launch_args("grok", &args),
+                Err(LcError::Bad(msg)) if msg.ends_with(flag)
+            ), "{args:?}");
+        }
+    }
+
+    #[test]
+    fn accepts_existing_repeatable_rules_and_ignores_positional_text() {
+        let args = [
+            "-m=grok-4.7", "--reasoning-effort", "low", "--effort=high", "--rules=managed",
+            "--always-approve", "--tools=read_file", "--disallowed-tools=shell", "-r=session",
+            "--allow=Read", "--allowed-tools=Write", "--deny=Read", "--deny=Write",
+            "--add-dir", "/foo", "--add-dir=/bar", "--", "--tools", "--rules", "-m",
+        ].map(String::from);
+        assert!(validate_grok_launch_args("grok", &args).is_ok());
+        assert!(validate_grok_launch_args("claude", &["--rules".into(), "--rules".into()]).is_ok());
     }
 }
 

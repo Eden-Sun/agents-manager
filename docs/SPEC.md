@@ -2917,6 +2917,9 @@ pt-hub = ["~/project/pt/CLAUDE.md", "~/project/pt/AGENTS.md"]      # 多份照�
   ssh 失敗）就寫一則 system 訊息「無法把 <kind> 的完整啟動指示寫進 bot 目錄；拒絕以遭截斷的系統提示啟動」並拒絕啟動（`Upstream`），不退回截斷的 argv。
   例外：codex bot 自己的參數（bot args 或身份 args）已有 `-p`／`--profile` 時不寫 profile、不覆蓋它的設定，指示仍以 `-c developer_instructions=` 放 argv（會被截斷），
   並寫一則 system 訊息說明。受限 bot（分享）不走這條，用 cage 自己的檔。
+- daemon 會**拒絕 Grok 啟動參數衝突（#2253）**並回報旗標名稱。檢查範圍包括模型、接續對話、fork、權限模式、sandbox、
+  `--always-approve`、`--rules`、`--tools` 和 `--disallowed-tools`。Grok 1.0.98 會接受這些重複旗標，後面的自訂值可覆蓋 AG Man 注入的設定，
+  工具清單也會合併。模型與接續對話的長短旗標各自視為同一選項。工具清單各用一次旗標，以逗號分隔多項工具。個別權限規則仍可用多個 `--allow` 或 `--deny`。
 - **CLI 自己的指示檔一律關掉**（這個專案有任一份 agent md 時）：pane env `CLAUDE_CODE_DISABLE_CLAUDE_MDS=1`（claude 不讀任何 CLAUDE.md，帳號層與 repo 都是；
   不分 kind 都設，別種 bot 開出來的 claude 子 agent 也繼承）、codex 加 `-c project_doc_max_bytes=0`（不讀 AGENTS.md）。
   **沒設定的專案維持 CLI 原本的行為**：換版之後、設定寫好之前，bot 不會兩邊都讀不到。
