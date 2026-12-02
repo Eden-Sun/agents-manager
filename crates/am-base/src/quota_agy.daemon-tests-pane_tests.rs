@@ -95,6 +95,7 @@
         assert_eq!(creates.len(), 1, "{creates:?}");
         assert_eq!(creates[0]["cwd"], "/Users/me", "在遠端 home 開 pane");
         let typed: String = r.herdr.calls_to("pane.send_text").iter().filter_map(|c| c["text"].as_str().map(String::from)).collect();
+        assert!(typed.contains("'/Users/me/.local/bin/agy' usage --output-format json"), "{typed}");
         assert!(typed.contains("'/Users/me/.local/bin/agy' -p /usage --output-format json"), "{typed}");
         assert_eq!(open_workspaces(&r.herdr).await, 0, "探測完 workspace 關掉");
         assert_eq!(agy_flag(&app, &r.host).await, Some(true));
@@ -213,6 +214,6 @@
         let mut lines = seen.lines();
         let cwd = lines.next().unwrap();
         assert!(!cwd.starts_with(dir.to_str().unwrap()) && !std::path::Path::new(cwd).exists(), "拋棄式 cwd 用完刪掉：{cwd}");
-        assert_eq!(lines.next().unwrap(), "true -p /usage --output-format json");
+        assert_eq!(lines.next().unwrap(), "true usage --output-format json");
         assert!(!pane_probe_command(None).contains(PANE_BEGIN) && !pane_probe_command(None).contains(PANE_DONE), "回顯的指令不能長得像標記");
     }

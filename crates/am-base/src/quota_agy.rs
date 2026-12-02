@@ -1,4 +1,4 @@
-//! agy（Antigravity CLI）額度（SPEC §12a.7）。數字來自 `agy -p "/usage" --output-format json`：唯讀指令，**不開對話、不耗額度**，
+//! agy（Antigravity CLI）額度（SPEC §12a.7）。數字優先來自 `agy usage --output-format json`（1.5.22 新增，舊版不支援時退回 `agy -p /usage --output-format json`）：唯讀指令，**不開對話、不耗額度**，
 //! 所以不必像 grok 那樣開一顆探測 pane——在拋棄式暫存目錄裡直接跑、有逾時、跑完刪目錄。
 //!
 //! 新版輸出在 `command.data.groups[].buckets[]`：只讀 Gemini 組的 weekly 與 five-hour 窗口，`remaining_fraction` 是剩餘比例，
@@ -27,7 +27,11 @@ pub fn probe_script_with_env(exe: Option<&str>, env: &BTreeMap<String, String>) 
     let assign = env_assignments(env);
     format!(
         "d=$(mktemp -d 2>/dev/null) || exit 1; cd \"$d\" || exit 1; \
-         AGY_CLI_DISABLE_AUTO_UPDATE=true {assign}{exe} -p /usage --output-format json </dev/null; rc=$?; cd / ; rm -rf \"$d\"; exit $rc"
+         (AGY_CLI_DISABLE_AUTO_UPDATE=true {assign}{exe} usage --output-format json </dev/null 2>&1; echo $? > \"$d/rc\") | tee \"$d/out\"; \
+         rc=$(cat \"$d/rc\" 2>/dev/null || echo 1); \
+         if [ \"$rc\" -ne 0 ] && grep -qiE 'unknown|unrecognized|no such|invalid.*command|usage of agy' \"$d/out\" 2>/dev/null; then \
+         AGY_CLI_DISABLE_AUTO_UPDATE=true {assign}{exe} -p /usage --output-format json </dev/null; rc=$?; fi; \
+         cd / ; rm -rf \"$d\"; exit $rc"
     )
 }
 
@@ -213,7 +217,11 @@ pub fn pane_probe_command_with_env(exe: Option<&str>, env: &BTreeMap<String, Str
     let assign = env_assignments(env);
     format!(
         "d=$(mktemp -d 2>/dev/null) && cd \"$d\" && {{ printf '\\nAM_AGY_%s\\n' BEGIN; \
-         AGY_CLI_DISABLE_AUTO_UPDATE=true {assign}{exe} -p /usage --output-format json </dev/null 2>&1; rc=$?; cd /; rm -rf \"$d\"; \
+         (AGY_CLI_DISABLE_AUTO_UPDATE=true {assign}{exe} usage --output-format json </dev/null 2>&1; echo $? > \"$d/rc\") | tee \"$d/out\"; \
+         rc=$(cat \"$d/rc\" 2>/dev/null || echo 1); \
+         if [ \"$rc\" -ne 0 ] && grep -qiE 'unknown|unrecognized|no such|invalid.*command|usage of agy' \"$d/out\" 2>/dev/null; then \
+         AGY_CLI_DISABLE_AUTO_UPDATE=true {assign}{exe} -p /usage --output-format json </dev/null 2>&1; rc=$?; fi; \
+         cd /; rm -rf \"$d\"; \
          printf '\\nAM_AGY_%s=%s\\n' DONE \"$rc\"; }} || printf '\\nAM_AGY_%s=%s\\n' DONE 1"
     )
 }

@@ -163,9 +163,10 @@
     fn the_probe_runs_in_a_throwaway_dir_without_updates_or_stdin_and_cleans_up() {
         let s = probe_script(Some("/home/u/.local/bin/agy"));
         assert!(s.contains("mktemp -d") && s.contains("rm -rf \"$d\""), "{s}");
-        assert!(s.contains("AGY_CLI_DISABLE_AUTO_UPDATE=true") && s.contains("'/home/u/.local/bin/agy' -p /usage --output-format json </dev/null"), "{s}");
+        assert!(s.contains("AGY_CLI_DISABLE_AUTO_UPDATE=true") && s.contains("'/home/u/.local/bin/agy' usage --output-format json </dev/null"), "{s}");
+        assert!(s.contains("'/home/u/.local/bin/agy' -p /usage --output-format json </dev/null"), "{s}");
         assert!(probe_script(Some("/tmp/a b/agy")).contains("'/tmp/a b/agy'"), "路徑要 quote");
-        assert!(probe_script(None).contains(" agy -p /usage") || probe_script(None).contains("'agy' -p /usage") || probe_script(None).contains("agy -p /usage"));
+        assert!(probe_script(None).contains(" agy usage") || probe_script(None).contains("'agy' usage") || probe_script(None).contains("agy usage"));
     }
 
     /// 真的跑一次那段 shell：用假 `agy`（輸出真機的 JSON），確認在別的目錄跑、目錄用完就刪、環境變數有帶、exit code 傳得出來。
@@ -185,7 +186,28 @@
         let mut lines = seen.lines();
         let cwd = lines.next().unwrap();
         assert!(!cwd.starts_with(dir.to_str().unwrap()) && !std::path::Path::new(cwd).exists(), "拋棄式 cwd 用完刪掉：{cwd}");
-        assert_eq!(lines.next().unwrap(), "true -p /usage --output-format json");
+        assert_eq!(lines.next().unwrap(), "true usage --output-format json");
+    }
+
+    #[test]
+    fn the_script_falls_back_to_print_usage_when_usage_subcommand_is_unsupported() {
+        let dir = crate::testing::scratch_dir("am-agy-quota-fallback");
+        let fake = dir.join("agy");
+        let calls = dir.join("calls.txt");
+        crate::testing::write_exec(
+            &fake,
+            format!(
+                "#!/bin/sh\necho \"$*\" >> {c}\nif [ \"$1\" = usage ]; then echo 'unknown command: usage' >&2; exit 2; fi\nprintf '%s\\n' '{j}'\n",
+                c = calls.display(),
+                j = real()
+            ),
+        );
+        let out = crate::exec_retry::output(std::process::Command::new("/bin/sh").arg("-c").arg(probe_script(fake.to_str()))).unwrap();
+        assert!(out.status.success());
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        assert!(parse_usage(json_line(&stdout).expect("JSON line")).is_some());
+        let got: Vec<String> = std::fs::read_to_string(&calls).unwrap().lines().map(str::to_string).collect();
+        assert_eq!(got, vec!["usage --output-format json", "-p /usage --output-format json"]);
     }
 
     /// macOS 的 agy 憑證在 Keychain、沒有檔案（mac_builder 實測）：用假 `security`（PATH 前面）跑真的 sh，確認「有 Keychain 項目」算已登入、
@@ -306,9 +328,11 @@
     fn an_identity_probe_puts_its_home_in_front_of_agy_and_the_default_is_unchanged() {
         let env = std::collections::BTreeMap::from([("HOME".to_string(), "/home/u/.agy-ag1".to_string())]);
         let s = probe_script_with_env(Some("/home/u/.local/bin/agy"), &env);
+        assert!(s.contains("AGY_CLI_DISABLE_AUTO_UPDATE=true HOME='/home/u/.agy-ag1' '/home/u/.local/bin/agy' usage"), "{s}");
         assert!(s.contains("AGY_CLI_DISABLE_AUTO_UPDATE=true HOME='/home/u/.agy-ag1' '/home/u/.local/bin/agy' -p /usage"), "{s}");
         assert_eq!(probe_script(Some("/a/agy")), probe_script_with_env(Some("/a/agy"), &Default::default()));
         let p = pane_probe_command_with_env(Some("/a/agy"), &env);
+        assert!(p.contains("HOME='/home/u/.agy-ag1' '/a/agy' usage"), "{p}");
         assert!(p.contains("HOME='/home/u/.agy-ag1' '/a/agy' -p /usage"), "{p}");
         assert_eq!(pane_probe_command(Some("/a/agy")), pane_probe_command_with_env(Some("/a/agy"), &Default::default()));
         let bad = std::collections::BTreeMap::from([("A;rm".to_string(), "x".to_string())]);
