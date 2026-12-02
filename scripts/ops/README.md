@@ -1069,14 +1069,14 @@ Locally, agents wrap up with `scripts/check.sh changed`: a Rust-only change in a
 `web/dist/index.html` temporarily creates a rust-embed stub and removes it afterwards, so it neither installs dependencies
 nor builds web. Web checks and the background full CI still build the real production bundle.
 
-**Yielding to a deploy build.** Before running any part, `ubuntu-ci.sh` checks the deploy's
+**Yielding to a deploy build.** Before the `daemon` part (the only one that runs `cargo`), `ubuntu-ci.sh` checks the deploy's
 own `daemon-update.lock` (`${AGM_CI_DEPLOY_DIR:-$AGM_DIR}`, default `~/.config/agents-manager/supervisor/AGM`; owner pid alive).
-While a deploy holds it and is still building, the round waits and prints one line (`CI 讓路`), then continues when the binary
-is built. The kick writes `swap` to `daemon-update.lock/phase` once the binary is built, so
+While a deploy holds it and is still building, the part waits and prints one line (`CI 讓路`), then continues when the binary
+is built. `ob`, `ops` and `web` never wait. The kick writes `swap` to `daemon-update.lock/phase` once the binary is built, so
 waiting for the restart window and the swap itself do not hold CI back; a lock without that file (an older kick, or disk-gc
 trimming the deploy target) counts as building. The wait is bounded by `AGM_CI_DEPLOY_WAIT` seconds (default `1800`, `0` =
 never yield); on timeout it prints the reason and runs anyway. A stale lock whose owner is dead is not waited for, and no new
-lock is created. A CI round already running when a deploy starts is never killed. `AGM_CI_DEPLOY_POLL` (default 10 s)
+lock is created. A CI round already running `cargo` when a deploy starts is never killed. `AGM_CI_DEPLOY_POLL` (default 10 s)
 is the poll step.
 
 Isolated test: `bash scripts/ops/ubuntu-ci_test.sh` (a local bare repo, fake `gh`, `AGM_CI_GIT_BIN` as a fake git).

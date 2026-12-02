@@ -947,6 +947,7 @@ RELEASER=$!
 equals "部署鎖被持有：等到釋放後照常跑、exit 0" "$(run)" "0"
 check "等待期間印一行說明" "CI 讓路" "$ROOT/out"
 check "釋放後繼續" "部署已建完" "$ROOT/out"
+check "讓路期間先跑不用 cargo 的段，daemon 等到最後" "ob rc=0,ops rc=0,web rc=0,CI 讓路,部署已建完,daemon rc=0," <(grep -oE '(ob|ops|web|daemon) rc=0|CI 讓路|部署已建完' "$CI"/logs/*.log | tr '\n' ',')
 check "釋放後 CI 跑完是 success" "state=success" "$FIX/gh.log"
 wait "$RELEASER" 2>/dev/null
 kill "$HOLDER" 2>/dev/null
@@ -967,6 +968,18 @@ push_file daemon/src/a.rs swap-phase
 equals "一開始就在換版階段：不等" "$(run)" "0"
 check_no "換版階段沒有讓路訊息" "CI 讓路" "$ROOT/out"
 equals "這輪有跑 daemon" "$(json_get state)" "success"
+kill "$HOLDER" 2>/dev/null
+teardown
+
+setup
+export AGM_CI_DEPLOY_WAIT=30 AGM_CI_DEPLOY_POLL=1 AGM_CI_FULL_INTERVAL=0
+run >/dev/null
+sleep 30 & HOLDER=$!
+hold_lock "$HOLDER"
+push_file web/src/a.ts web-only
+equals "這輪沒有 daemon 段：部署在建置也不等" "$(run)" "0"
+check_no "沒有 daemon 段就沒有讓路訊息" "CI 讓路" "$ROOT/out"
+equals "只跑 web" "$(ran web)$(ran ob)$(ran ops)$(ran daemon):$(json_get state)" "1000:success"
 kill "$HOLDER" 2>/dev/null
 teardown
 

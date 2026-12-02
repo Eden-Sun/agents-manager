@@ -392,7 +392,6 @@ printf '==> [ubuntu-ci] mode=%s reason=%s run=[%s]\n' "${mode}" "${select_reason
 part_state_json=""
 part_base_json=""
 if [ "${docs_only}" = 0 ]; then
-yield_to_deploy "${log}"
 for part in ${PARTS}; do
     if ! in_run_parts "${part}"; then
         part_state_json="${part_state_json}${part_state_json:+,}\"${part}\":\"reused\""
@@ -402,6 +401,7 @@ for part in ${PARTS}; do
     fi
     part_state_json="${part_state_json}${part_state_json:+,}\"${part}\":\"run\""
     part_base_json="${part_base_json}${part_base_json:+,}\"${part}\":\"\""
+    if [ "${part}" = daemon ]; then yield_to_deploy "${log}"; fi
     write_sha_file "${CI_ROOT}/part-pending/${part}" "${sha}"
     prc=0
     bundle_failed=0
