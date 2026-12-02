@@ -105,16 +105,17 @@ fn subs_path(dir: &Path) -> PathBuf {
 /// 同一時間只有一個人讀改寫這兩個檔。
 static FILE_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
+fn load_key(path: &Path) -> Option<SigningKey> {
+    let text = std::fs::read_to_string(path).ok()?;
+    let value: Value = serde_json::from_str(&text).ok()?;
+    let bytes = B64.decode(value["private_key"].as_str()?).ok()?;
+    SigningKey::from_slice(&bytes).ok()
+}
+
 fn load_or_create_key(dir: &Path) -> anyhow::Result<SigningKey> {
     let path = vapid_path(dir);
-    if let Ok(text) = std::fs::read_to_string(&path) {
-        if let Some(sk) = serde_json::from_str::<Value>(&text)
-            .ok()
-            .and_then(|v| v["private_key"].as_str().and_then(|s| B64.decode(s).ok()))
-            .and_then(|b| SigningKey::from_slice(&b).ok())
-        {
-            return Ok(sk);
-        }
+    if let Some(key) = load_key(&path) {
+        return Ok(key);
     }
     let sk = SigningKey::random(&mut rand::rngs::OsRng);
     write_private(&path, json!({"private_key": B64.encode(sk.to_bytes())}).to_string().as_bytes())?;
@@ -1749,6 +1750,13 @@ pub(crate) fn spawn_system_alert(app: &Arc<App>, kind: &str, payload: &Value) {
 pub(crate) async fn get_vapid_key(State(app): State<Arc<App>>, Extension(p): Extension<RequestPrincipal>) -> Result<Json<Value>, LcError> {
     user_only(&p)?;
     let _g = FILE_LOCK.lock().await;
+    let sk = load_key(&vapid_path(&app.data_dir)).ok_or_else(|| LcError::NotFound("vapid_key".into()))?;
+    Ok(Json(json!({"public_key": public_key_b64(&sk)})))
+}
+
+pub(crate) async fn prepare_vapid_key(State(app): State<Arc<App>>, Extension(p): Extension<RequestPrincipal>) -> Result<Json<Value>, LcError> {
+    user_only(&p)?;
+    let _g = FILE_LOCK.lock().await;
     let sk = load_or_create_key(&app.data_dir).map_err(|e| LcError::Upstream(format!("{e:#}")))?;
     Ok(Json(json!({"public_key": public_key_b64(&sk)})))
 }
@@ -2103,7 +2111,7 @@ pub(crate) mod tests {
         assert!(matches!(subscribe(State(app.clone()), bot(), Json(input())).await, Err(LcError::Forbidden(_))));
         assert!(matches!(unsubscribe(State(app.clone()), bot(), Query(EndpointQuery { endpoint: "x".into() })).await, Err(LcError::Forbidden(_))));
         assert!(matches!(test_push(State(app.clone()), bot()).await, Err(LcError::Forbidden(_))));
-        assert!(get_vapid_key(State(app), user()).await.unwrap().0["public_key"].as_str().unwrap().len() >= 86);
+        assert!(prepare_vapid_key(State(app), user()).await.unwrap().0["public_key"].as_str().unwrap().len() >= 86);
     }
 
     /// 全域假 sender 只有一份：用到的測試在同一把鎖裡跑。

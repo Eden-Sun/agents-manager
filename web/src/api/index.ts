@@ -67,7 +67,22 @@ export const isMock = transport.mock
 export const rawTransport: Pick<Transport, 'request' | 'mock'> = transport
 
 export function session(): Promise<string> {
+  if (MOCK_MODE && new URLSearchParams(location.search).get('external-login') === '1') {
+    return Promise.reject(new ApiError(401, { error: 'login_required' }, 'Login required'))
+  }
   return transport.session()
+}
+
+export function externalDeviceLogin(password: string): Promise<boolean> {
+  if (transport instanceof HttpTransport) return transport.login(password)
+  const url = new URL(location.href)
+  url.searchParams.delete('external-login')
+  history.replaceState(history.state, '', url)
+  return Promise.resolve(true)
+}
+
+export function isExternalDevice(): boolean {
+  return transport instanceof HttpTransport && transport.isDevice()
 }
 
 export function openSocket(handlers: SocketHandlers): () => void {
@@ -368,11 +383,10 @@ export async function outboxFileUrl(botId: string, name: string, inline = false)
   return inline ? utf8PreviewUrl(url) : url
 }
 
-export async function outboxHtmlUrl(botId: string, name: string): Promise<string> {
+export async function outboxHtml(botId: string, name: string): Promise<string> {
   const raw = await outboxFileUrl(botId, name, false)
   try {
-    const blob = await (await fetch(raw)).blob()
-    return URL.createObjectURL(new Blob([blob], { type: 'text/html;charset=utf-8' }))
+    return await (await fetch(raw)).text()
   } finally {
     URL.revokeObjectURL(raw)
   }
@@ -783,6 +797,15 @@ export async function uploadAttachment(botId: string, file: File, opts?: UploadO
 
 export function attachmentUrl(id: string): Promise<string> {
   return transport.blobUrl(`/attachments/${encodeURIComponent(id)}`)
+}
+
+export async function downloadOriginalAttachment(id: string, name: string): Promise<void> {
+  const url = await transport.blobUrl(`/attachments/${encodeURIComponent(id)}?download=1`)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = name
+  link.click()
+  setTimeout(() => URL.revokeObjectURL(url), 30_000)
 }
 
 export function localImageUrl(botId: string, path: string): Promise<string> {

@@ -366,6 +366,7 @@ export interface ShellIdentityDeleteOutcome {
 export interface StoreState {
   ready: boolean
   bootError: string | null
+  loginRequired: boolean
   socket: SocketStatus
   connected: boolean
   defaultConnected: boolean
@@ -790,6 +791,7 @@ export const useStore = create<StoreState>((set, get) => {
   ready: false,
   userTimeZone: DEFAULT_USER_TIME_ZONE,
   bootError: null,
+  loginRequired: false,
   socket: 'connecting',
   connected: true,
   defaultConnected: false,
@@ -917,9 +919,9 @@ export const useStore = create<StoreState>((set, get) => {
       await get().refreshState()
       if (get().stateStale) throw new Error(lastRefreshError ?? t('無法讀取 daemon 狀態'))
       await get().restoreShellView()
-      set({ ready: true, bootError: null })
+      set({ ready: true, bootError: null, loginRequired: false })
     } catch (e) {
-      set({ ready: false, bootError: errText(e) })
+      set({ ready: false, bootError: errText(e), loginRequired: e instanceof ApiError && e.body.error === 'login_required' })
       return
     }
     connectSocket(set, get)

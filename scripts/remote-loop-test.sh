@@ -36,7 +36,7 @@ api() {
 }
 
 step "0. daemon reachable at $BASE"
-curl -s -o "$TMP/sess" "$BASE/api/session" || fail "daemon not reachable at $BASE"
+curl -s -o "$TMP/sess" -H "Origin: $BASE" "$BASE/api/session" || fail "daemon not reachable at $BASE"
 TOKEN=$(py 'd["token"]' "$TMP/sess") || fail "could not read the UI token"
 ok "token acquired"
 

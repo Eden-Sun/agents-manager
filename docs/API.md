@@ -5,26 +5,28 @@ daemon 預設 `http://127.0.0.1:7788`（`config.toml` 的 `server.listen`）。�
 
 ## 0. 認證
 
-1. `GET /api/session` 不需 token，但**連線的 TCP 對端**必須是 loopback（不看 `Host`：那是呼叫端自己填的），`Origin`（若有）的主機必須是 `127.0.0.1` / `localhost` / `[::1]`（不限 port）；**`Host`（若有）也必須是這三個名稱之一**（安全審查：DNS rebinding 的頁面對自己 origin 的 GET 不帶 `Origin`，只看 Origin 與 TCP 對端擋不住）。這條 loopback 檢查（Origin／Host／對端）套在 `/api/*` 的 auth 中介層、`/api/session` 與 `/ws`。沒有 `Host` 的請求（不是瀏覽器）照舊放行。回 `{"token":"<32 hex>","port":7788}`。
-   比對是整段、精確的（`localhost.`、`[::ffff:127.0.0.1]`、`127.1`、帶帳密或多餘冒號的寫法一律拒絕＝fail closed）。**注意**：放在本機反向代理（nginx、tailscale serve 等）後面時，TCP 對端是代理的 loopback、`Host` 若被改寫成 `localhost` 就等於這兩道檢查都沒了——代理須保留外部 Host（如 `.ts.net`），由外部連線開關決定是否接受。
-   外部連線開啟時（`[server] external_access`，見 SPEC §7.1）**對端**不限：同網段誰都拿得到 token——這是使用者裁示保留的風險（`e7392dd`）；但 `Host`／`Origin`（若有）的主機名仍要過關：IP 字面值、`localhost`、單一標籤主機名、`.local`／`.ts.net`／`.home.arpa`／`.lan`／`.internal`／`.localdomain`，或環境變數 `AM_ALLOWED_HOSTS`（逗號分隔）明列的主機名；其他（例如被 DNS rebind 過來的 `evil.example`）一律 403。
-2. 其餘 `/api/*` 接受一種身份：User 的 `X-AM-Token`、Bot 的 `X-AM-Bot-Id`＋`X-AM-Bot-Token`、或範圍受限的 service `X-AM-Service-Id`＋`X-AM-Service-Token`。出現 Bot／service header 就表示要用該 principal；欄位不完整、token 不符、或混帶其他 principal 都拒絕，不降級成 User。沒有 Bot／service header 且 token 有效的請求是 User；這符合使用者裁示接受共用 UI token 的風險。
-3. WebSocket：精確路徑 `/ws?token=<token>[&since=<seq>]`，只接受 User token；Bot／Child／service 身份 header 即使同時帶有效 query token 也回 401，不會忽略另一個 principal。尾斜線、重複斜線、大小寫或 percent-encoded 路徑別名不等同 `/ws`。
+1. 網頁以 `POST /api/session` 開始，CLI 可用 `GET /api/session`。本機是 loopback TCP 對端加 loopback Host，使用 `X-AM-Token`。外部連線免密時，同網路的裝置也可取得此共用憑證。取得共用憑證要附與請求相符的完整 `Origin`，回 `{"token":"<ui-token>","port":7788}`。帶 Bot／Child／Service header 回 403 `user_only`。
+2. 啟用密碼時，外部裝置用 `POST /api/auth/login` 登入，以 `Authorization: Bearer <access_token>` 呼叫管理 API。Bootstrap 驗證後回 `{"mode":"device","port":7788}`。沒有有效裝置憑證回 401 `login_required`。本機與外部免密模式的 User 仍使用 `X-AM-Token`。Bot 與 Service 仍分別使用成對的 `X-AM-Bot-Id`／`X-AM-Bot-Token` 與 `X-AM-Service-Id`／`X-AM-Service-Token`，混用不同 principal 的憑證會被拒絕。
+3. Host 仍須通過 allowlist。外部管理請求會比對簽發時的 scheme、host、port，寫入與取得憑證的請求需要相符的 `Origin`。反向代理應保留外部 Host；來自 loopback 代理且 Host 為 `.ts.net` 或 `AM_ALLOWED_HOSTS` 明列的名稱，才接受 `X-Forwarded-Proto: https`。WebSocket 在密碼模式使用短效一次性票，見下節。相同主機不同 port 的預覽屬於另一個 origin。
 4. `/hook/*`、`/relay/announce`、`/relay/pane`、`/relay/kids`、`/relay/spawn/*` 仍用 per-bot 的 `X-AM-Bot-Token`。Bot pane 一律注入 `AM_BOT_TOKEN`；hook 開關只控制 `AM_HOOK_TOKEN`。兩者目前是同一個 `bots.hook_token`。User 可用 `POST /bots/{id}/credential/rotate` 立即輪替：舊值立刻失效，執行中的 bot 會重啟以取得新值，停止中的 bot 下次啟動時取得。若有任何仍活著的 child／grandchild pane 繼承該母 bot 的憑證，回 `409 {"reason":"live_children_use_credential","children":[...]}` 且不改 token、不重啟，待後代 pane 都停止後再重試。`/hook/{provider}` 的 provider 還必須等於那顆 bot 的 `kind`，否則 `409 {"error":"provider_mismatch","bot_kind","provider"}`：bot pane 裡起的別種 CLI 子行程（例如 claude bot 裡跑 `codex exec -c notify=…`）繼承了 `AM_BOT_ID`／token，不擋就會把自己的 session id 記成這顆 bot 的（2026-09-22）。
 
-Vite proxy 要把 `/api`、`/ws`（含 upgrade）、`/hook` 轉到 daemon。proxy 從本機連線，仍受 daemon 的 Host／Origin 檢查。
+Vite proxy 要把 `/api`、`/ws`（含 upgrade）、`/hook` 轉到 daemon。proxy 保留瀏覽器的 Host 與 Origin，外部管理請求仍受 daemon 的密碼檢查。proxy 移除非 loopback 對端送入的 `X-Forwarded-Proto`。
+
+### 裝置登入與外部連線設定
+
+- `POST /api/auth/login` 帶相符的 `Origin` 和 JSON `{"password":"…"}`。成功回 `{"access_token":"…"}` 和 `Cache-Control: no-store`。失敗回 401 `invalid_login`。每來源每分鐘最多 5 次，全域最多 30 次。超過回 429 `login_rate_limited` 與 `Retry-After`。
+- `GET /api/settings/external-access` 回 `{enabled,available,urls,require_password,password_set,can_manage_password}`。`enabled` 是已保存的設定，`available` 是 daemon 目前是否接受外部連線，等待網路時可同時是 `enabled=true`、`available=false`。`PUT` 接受可省略的 `enabled`、`require_password`、`password`。新開放預設需密碼，未設定回 409 `password_required`。更改保護或密碼限本機或已登入裝置。只有本機能從關閉狀態開啟外部連線。
+- `GET /api/settings/external-access/devices` 回 `[{id,origin,expires_at}]`，期限是 Unix 秒。`DELETE /api/settings/external-access/devices/{id}` 撤銷單一裝置，`POST /api/settings/external-access/revoke-all` 撤銷所有外部裝置。成功回 204。
+- `POST /api/auth/ws-ticket` 用裝置憑證與相符的 `Origin`，JSON `{"path":"/ws"}` 或完整 shell stream 路徑，回 `{"ticket":"…"}`。票在 30 秒內限同一 origin、同一路徑兌一次。升級用 `Sec-WebSocket-Protocol: agm.v1, agm.ticket.<ticket>`，只協商 `agm.v1`。`/ws?since=<seq>` 仍支援補事件。只有本機和外部免密連線使用舊的 `?token=`。
 
 ### 0.1 寫入端點授權總表（issue #478）
 
-`/api` 的 `auth` 中介層驗 `Origin` 與單一 principal。網頁繼續用共用 User token；Bot 呼叫帶 `X-AM-Bot-Id`＋該 bot 的 token；兩個 service 只可呼叫明列的路徑。`X-AM-Caller` 只當自稱記進 config 寫入 log。需要角色閘門的操作再檢查已驗證的 Bot id 是否為巡檢或協調者；需要明確確認的操作仍用 `?confirm=<字>`。
+`/api` 的 `auth` 中介層驗 `Origin` 與單一 principal。網頁依連線模式使用共用 User token 或裝置憑證；Bot 呼叫帶 `X-AM-Bot-Id`＋該 bot 的 token；兩個 service 只可呼叫明列的路徑。`X-AM-Caller` 只當自稱記進 config 寫入 log。需要角色閘門的操作再檢查已驗證的 Bot id 是否為巡檢或協調者；需要明確確認的操作仍用 `?confirm=<字>`。
 
 先讀前提，否則會高估角色閘門：
 
-- **使用者證明刻意不新增**：網頁繼續拿共用 UI token；使用者已接受 LAN 可取用此 token 的現況。`GET /api/session` 仍依 loopback／`allow_lan` 規則發 token，Bot 請求不會自動攜帶它。
-- 同一個 unix 使用者的本機行程仍能讀到 UI token 與 pane 環境；Bot principal 是讓 Bot 呼叫明確以自己的憑證驗證，並防止帶錯／缺少 Bot proof 的同一請求降級成 User。它不區分同一使用者下的惡意本機行程。
-- 會因為 token 而**多拿到**權限的是本機使用者以外的人：外部連線開啟時，同網段的任何人
-  `GET /api/session` 就拿得到 token；但瀏覽器裡的 DNS rebinding 走不到這條：`allow_lan` 開著時 `Host`／`Origin` 也要是區網名稱（見 §0.1），攻擊者的網域不在其中；別的網頁直接從使用者瀏覽器打區網 IP，也因為沒有 CORS 回應標頭讀不到 `/api/session`，且 `Origin` 不合會被擋。
-- 遠端主機上沒有 daemon、也不開反向埠（SPEC §11.4），遠端的 bot 打不到 `/api`。
+- 同一個 Unix 使用者的本機行程可讀本機 UI token 與 pane 環境。Bot principal 為遠端與本機 Bot 呼叫提供明示的 scope。
+- 外部免密讓同網路的裝置取得共用 UI token。啟用密碼後，外部裝置收到可撤銷的獨立憑證。跨來源管理回應不提供 CORS 讀取授權。
 
 | 組 | 端點 | 呼叫端 | 目前守衛 | 後果 | 建議要求 |
 |---|---|---|---|---|---|
@@ -166,6 +168,14 @@ A 組與 `git/push` 標「待裁示」的原因：這幾支唯一的呼叫端是
 | GET | `/api/settings/time-zone` | Bot 與 User 皆可讀；回 `{"time_zone","utc_offset"}`（如 `Asia/Taipei`、`+8`） |
 | HEAD | `/api/settings/time-zone` | 同 GET |
 | GET | `/api/settings/auto-update` | User-only；Bot 與 AGM role 均 → 403 `user_only`；回 `{"claude":false,"codex":false,"agy":false,"grok":false}` |
+| POST | `/api/session` | User-only；Bot 與 AGM role 均 403 `user_only` |
+| POST | `/api/auth/login` | User-only；Bot 與 AGM role 均 403 `user_only` |
+| POST | `/api/auth/ws-ticket` | User-only；Bot 與 AGM role 均 403 `user_only` |
+| GET | `/api/settings/external-access/devices` | User-only；Bot 與 AGM role 均 403 `user_only` |
+| HEAD | `/api/settings/external-access/devices` | User-only；Bot 與 AGM role 均 403 `user_only` |
+| DELETE | `/api/settings/external-access/devices/{id}` | User-only；Bot 與 AGM role 均 403 `user_only` |
+| POST | `/api/settings/external-access/revoke-all` | User-only；Bot 與 AGM role 均 403 `user_only` |
+| POST | `/api/push/vapid-key` | User-only；Bot 與 AGM role 均 403 `user_only` |
 | GET | `/api/settings/external-access` | User-only；Bot 與 AGM role 均 → 403 `user_only`；Service 無權限；回目前狀態與已綁定的外部網址 |
 | GET | `/api/codex/stop-hook` | User，或 `[agents] fleet_operators` 列名的頂層 bot（使用者 2026-11-18 授權代為確認）；其他 Bot 與 AGM role 均 → 403 `user_only`；回 `{"enabled":false,"entries":[{"host":"local","identity":null,"codex_home":"…","status":"untrusted","kill_guard":"untrusted","kill_guard_policy_change_available":false}]}`，`status`（Stop hook）與 `kill_guard`（廣域 kill 守門 `PreToolUse`，SPEC §4.4c）∈ `not_installed`／`untrusted`／`hash_mismatch`／`trusted`／`unavailable`（讀不到或逾時 8 秒）；`kill_guard` 不受 `enabled` 影響，`kill_guard_policy_change_available` 表示可透過再次信任套用該主機 Codex 版本支援的守門政策 |
 | HEAD | `/api/codex/stop-hook` | User，或 `[agents] fleet_operators` 列名的頂層 bot（使用者 2026-11-18 授權代為確認）；其他 Bot 與 AGM role 均 → 403 `user_only` |
@@ -215,8 +225,8 @@ A 組與 `git/push` 標「待裁示」的原因：這幾支唯一的呼叫端是
 | GET | `/api/quota` | User 或 Bot principal；讀取快照；一般 Bot 的 `refresh=1|true|yes` → 403 `user_only`；已登記 AGM 角色沿用原有權限 |
 | GET | `/api/release-triage` | User／AGM 角色看全域帳本；一般 Bot 只看派給它（或它底下的 child）、還在 `dispatched` 的列（#801） |
 | GET | `/api/search/messages` | User 或已登記 AGM 角色 Bot；一般 Bot → 403 `role_required`；Service 僅可走其明列 method/path scope |
-| GET | `/api/session` | UI bootstrap 不需 principal；TCP loopback、Host 與 Origin 守衛；帶 Bot／Service header 一律 403 `user_only`，不回傳 UI token |
-| GET | `/api/healthz` | 無 principal；不做 origin 檢查；對 DB 池跑 `SELECT 1`（#2036） |
+| GET | `/api/session` | UI bootstrap；Bot 與 AGM role 均 403 `user_only` |
+| GET | `/api/healthz` | 對 DB 池跑 `SELECT 1`。受密碼保護的外部入口要求裝置或機器憑證 |
 | GET | `/api/state` | User 取得全域狀態；Bot 只取得自己與 descendants 的投影並移除 global/private fields；Service 僅可走其明列 method/path scope |
 | GET | `/api/supervisor` | User 或已登記 AGM 角色 Bot；一般 Bot → 403 `role_required`；Service 僅可走其明列 method/path scope |
 | GET | `/api/supervisor/approvals` | User 或已登記 AGM 角色 Bot；一般 Bot → 403 `role_required`；Service 僅可走其明列 method/path scope |
@@ -304,8 +314,8 @@ A 組與 `git/push` 標「待裁示」的原因：這幾支唯一的呼叫端是
 | HEAD | `/api/quota` | User 或 Bot principal；一般 Bot 的 `refresh=1` → 403 `user_only`；快取讀取維持原權限；已登記 AGM 角色沿用原有權限 |
 | HEAD | `/api/release-triage` | 同 GET（#801）：User／AGM 全域，一般 Bot 只看派給它的列 |
 | HEAD | `/api/search/messages` | User 或已登記 AGM 角色 Bot；一般 Bot → 403 `role_required`；Service 僅可走其明列 method/path scope |
-| HEAD | `/api/session` | 無 principal；TCP loopback、Host 與 Origin 守衛 |
-| HEAD | `/api/healthz` | 無 principal；同 GET（#2036） |
+| HEAD | `/api/session` | UI bootstrap；Bot 與 AGM role 均 403 `user_only` |
+| HEAD | `/api/healthz` | 同 GET |
 | HEAD | `/api/state` | User 或 Bot principal；Service 僅可走其明列 method/path scope |
 | HEAD | `/api/supervisor` | User 或已登記 AGM 角色 Bot；一般 Bot → 403 `role_required`；Service 僅可走其明列 method/path scope |
 | HEAD | `/api/supervisor/approvals` | User 或已登記 AGM 角色 Bot；一般 Bot → 403 `role_required`；Service 僅可走其明列 method/path scope |
@@ -482,7 +492,7 @@ A 組與 `git/push` 標「待裁示」的原因：這幾支唯一的呼叫端是
 | PUT | `/api/model-mode` | User-only；Bot 與 AGM role 均 403 `user_only` |
 | PUT | `/api/settings/time-zone` | User-only；Bot 與 AGM role 均 403 `user_only`；body `{"time_zone":"America/New_York"}`，寫入 `[agents] user_time_zone`；不合法的 IANA 名稱回 400 `{"error":"bad_time_zone"}`；回同 GET 形狀。新啟動的 bot 套用 |
 | PUT | `/api/settings/auto-update` | User-only；Bot 與 AGM role 均 403 `user_only`；body `{"codex":true}`（部分欄位可），更新 `[updates] auto`；回同 GET 形狀 |
-| PUT | `/api/settings/external-access` | User-only；Bot 與 AGM role 均 → 403 `user_only`；Service 無權限；body `{"enabled":true}` 或 `{"enabled":false}`，開啟限本機 |
+| PUT | `/api/settings/external-access` | User-only；Bot 與 AGM role 均 403 `user_only`；接受 `enabled`、`require_password` 與 `password` |
 | PUT | `/api/push/settings` | User-only；Bot 與 AGM role 均 403 `user_only` |
 | PUT | `/api/build/remote` | User-only；一般 Bot → 403 `user_only`；已登記 AGM 角色略過共用 fence，仍受既有路由／資源權限限制 |
 | PUT | `/api/drafts/{key}` | User-only；Bot 與 AGM role 均 → 403 `user_only`；Service 依明列 path scope（本路徑未授權） |
@@ -545,7 +555,7 @@ A 組與 `git/push` 標「待裁示」的原因：這幾支唯一的呼叫端是
 
 ### 1.1 `GET /api/healthz`（#2036）
 
-不需登入、不做 origin 檢查，User／Bot／Service 都能打（不在 Bot 範圍表的 deny 名單內）。實際對 DB 池跑一次 `SELECT 1`，最多等 2 秒。
+本機與外部免密模式可直接探測。受密碼保護的外部入口驗裝置 bearer 或有效的 Bot／Service 憑證。實際對 DB 池跑一次 `SELECT 1`，最多等 2 秒。
 
 - 成功：`200 {"ok":true,"db_ms":N}`
 - 池被佔滿或查詢失敗／逾時：`503 {"ok":false,"error":"db_unavailable","detail":"..."}`
@@ -554,8 +564,8 @@ A 組與 `git/push` 標「待裁示」的原因：這幾支唯一的呼叫端是
 
 ### 1.2 外部連線設定
 
-- `GET /api/settings/external-access` 回 `{"enabled":false,"available":false,"urls":[]}`。 `enabled` 是已保存的設定意圖，`available` 是 daemon 目前是否已允許外部連線，`urls` 是管理埠已綁定的外部位址。啟動後等待網路時可回 `{"enabled":true,"available":false,"urls":[]}`。
-- `PUT /api/settings/external-access` body 為 `{"enabled":true}` 或 `{"enabled":false}`，成功回與 GET 相同的欄位。User principal 才能使用，從關閉切到開啟另要求 loopback 對端及 loopback Host。綁埠或寫設定失敗時回 409，含當前 `enabled`、`available`、`urls`，以及 `"error":"external_access_failed"` 和 `message`。等待網路時可用 `{"enabled":false}` 取消重試。外部 User 關閉時，請求所在的連線也會立刻斷開。
+- 設定及登入契約見「裝置登入與外部連線設定」。
+- 綁埠或寫設定失敗回 409 `external_access_failed`，含當前設定及 `message`。等待網路時可用 `{"enabled":false}` 取消重試。外部 User 關閉連線時，該請求所在的連線會立即中斷。
 - 設定存於 `[server] external_access`。關閉會中斷外部管理與預覽代理連線，`.ts.net` Host 即使經 loopback 轉入也會拒絕。7790 分享入口有獨立政策。
 
 ## 2. `GET /api/state`
@@ -1291,7 +1301,7 @@ bot 或 active Run 不存在 404。
 下載 outbox 裡的一個檔案。`path` 是清單裡的 `name`（可含子資料夾，如 `報價_Q-1/報價單.pdf`；要 URL-encode），逐段驗證（不准 `..`、空段、隱藏段、被擋的名字，最多 33 段）後從 outbox 起逐層 `openat(O_NOFOLLOW)` 打開；路徑上任何一層是符號連結、最後不是一般檔案，或是上面「一律不列」的那幾類，都是 `404 {"what":"file"}`（指到 scratchpad 的絕對路徑或符號連結一樣 404）；缺 `path` 400；bot 不存在 404；遠端主機的 bot 走 ssh 取檔（同樣逐段驗證、逐層確認不是符號連結），連不上那台 409 `outbox_remote_unreachable`；大於 64 MiB，或檢查大小後又長大的檔案，409 `file_too_large`。
 
 預設 `Content-Disposition: attachment`（檔名走 `filename` + RFC 5987 `filename*`），加 `X-Content-Type-Options: nosniff` 與 `Cache-Control: private, no-store`。`Content-Type` 只認白名單（文字/JSON/CSV/TSV/PNG/JPEG/GIF/WebP/PDF），其餘一律 `application/octet-stream`。只讀，沒有刪除或覆寫的端點。
-帶 `&inline=1` 或 `&inline=true` 時（issue #1866），若副檔名在安全預覽白名單內（PDF、點陣圖 PNG/JPEG/GIF/WebP、文字 txt/log/md/csv/tsv、JSON），改回 `Content-Disposition: inline` 並額外帶 `Content-Security-Policy: sandbox; default-src 'none'`；非白名單格式或可執行內容（如 SVG、HTML）絕不 inline，仍維持 `attachment`。注意：前端若轉成 `blob:` URL 開啟新分頁，該頁與主畫面同源，伺服器的 CSP sandbox 對它無效，真正的安全防線在於 MIME 白名單（只對應純文字、圖片、JSON 與 PDF，不對應可執行腳本；issue #1868）；未來若要支援 SVG/HTML 預覽必須另行設計隔離容器，不能直接納入 inline 白名單。
+帶 `&inline=1` 或 `&inline=true` 時（issue #1866），若副檔名在安全預覽白名單內（PDF、點陣圖 PNG/JPEG/GIF/WebP、文字 txt/log/md/csv/tsv、JSON），改回 `Content-Disposition: inline` 並額外帶 `Content-Security-Policy: sandbox; default-src 'none'`；非白名單格式或可執行內容（如 SVG、HTML）絕不 inline，仍維持 `attachment`。注意：前端若轉成 `blob:` URL 開啟新分頁，該頁與主畫面同源，伺服器的 CSP sandbox 對它無效，真正的安全防線在於 MIME 白名單（只對應純文字、圖片、JSON 與 PDF，不對應可執行腳本；issue #1868）；Outbox HTML 透過沙箱 iframe 顯示。附件 SVG 顯示來源是點陣 blob，原始資料使用 `?download=1` 強制下載。
 
 ### `GET /api/bots/{id}/scratchpad`、`GET /api/bots/{id}/scratchpad/file`（已移除）
 2026-09-16 起一律 `404 {"what":"scratchpad"}`：scratchpad 不再給使用者（它暴露過私鑰與正式 DB 複本）。明確回 404，不落到 SPA fallback 回 HTML。
@@ -1338,7 +1348,7 @@ bot 或 active Run 不存在 404。
   量不到位址不算違規。`attached` 不受這條管（那是使用者明確挑的別人的 server）。
 
 ### `GET /api/bots/{id}/preview`
-先對一次帳（pane 還在不在、port 有沒有在 listen）再回。`running` 期間 daemon 也有常駐監看（SPEC §6.12），server 半路掛掉會自己轉 `failed`（`attached` 轉 `off`）並推 `preview_changed`，不必等 GET。
+讀取目前狀態。`running` 期間 daemon 有常駐監看（SPEC §6.12），server 半路掛掉會自己轉 `failed`（`attached` 轉 `off`）並推 `preview_changed`，不必等 GET。
 port 存活探測同時連 `127.0.0.1` 與 `::1`，因此只綁 IPv6 loopback 的 dev server 仍會回報為存活。
 已移交專案回 409 `handed_off`，不對帳 preview pane；移交查詢失敗時不回報為未移交。
 
@@ -1380,9 +1390,9 @@ port 存活探測同時連 `127.0.0.1` 與 `::1`，因此只綁 IPv6 loopback �
 每次狀態變動推 WS `preview_changed`。
 
 ### `POST /api/bots/{id}/preview/ticket`
-遠端主機的預覽（`attached`、`running`）經 daemon 的預覽代理（`[preview] proxy_port`，預設 7800）開啟。回 `{"url","expires_in":60,"single_preview":true}`：
-`url` 是 `<[preview] public_base_url，沒設則 http://<管理頁的 host>:<proxy_port>>/__agm_preview/enter?t=<票>`，票只能兌一次、60 秒內有效，兌成代理的 HttpOnly cookie 後 302 到 `/`。
-沒有開著的遠端預覽 → 409 `preview_not_running`；管理頁是 https 而沒設 `public_base_url` → 409 `preview_public_url_required`（`proxy_port`）。同一個瀏覽器同時只有一個遠端預覽有效。
+遠端主機的執行中預覽，以及已登入的外部裝置開啟的本機預覽，經 daemon 預覽代理（`[preview] proxy_port`，預設 7800）開啟。回 `{"url","expires_in":60,"single_preview":true}`。
+`url` 是預覽 origin 的 `/__agm_preview/enter#<票>`。該頁清除網址片段，在預覽 origin 以 POST 兌成 30 分鐘 HttpOnly cookie，再導向 `/`。代理依預覽 origin、父裝置授權與 tunnel 驗證 HTTP 及 HMR。HTTPS 使用 `Secure`。
+沒有執行中的預覽回 409 `preview_not_running`；HTTPS 管理頁未設 `[preview] public_base_url` 回 409 `preview_public_url_required`。預覽與管理頁需使用不同 origin，本機管理入口使用 loopback 預覽網址。同一瀏覽器一次保留一個代理預覽。
 
 ## 非 agent 的 pane（SPEC §6.5e）
 
@@ -3471,7 +3481,7 @@ WS 事件（耐久、只帶 id，網頁自己重抓）：
 
 排程終態通知另外走 Web Push（RFC 8030／8291／8292），手機鎖屏也收得到；iPhone 需「加入主畫面」以 PWA 開啟才收得到。實作 `daemon/src/webpush.rs`，加密為自行實作（RustCrypto `p256`／`hkdf`／`aes-gcm`，不依賴 OpenSSL）。
 
-- `GET /api/push/vapid-key` → `{public_key}`（base64url，65 bytes 未壓縮點）。VAPID 私鑰第一次需要時產生，存 `{data_dir}/vapid.json`（0600），不進 config／git／log，API 不回私鑰。
+- `POST /api/push/vapid-key` 準備並回 `{public_key}`（base64url，65 bytes 未壓縮點）。`GET` 只讀現有公鑰，沒有時回 404。私鑰存 `{data_dir}/vapid.json`（0600）。
 - `GET /api/push/subscriptions` → `{subscriptions:[{endpoint, created_at}]}`（不回 keys）。
 - `POST /api/push/subscriptions` body `{endpoint, keys:{p256dh, auth}, origin?}`（瀏覽器 `PushSubscription.toJSON()`；`origin`＝網頁 `location.origin`，只收 https，存起來當 VAPID `sub`）→ `{ok, created, count}`。endpoint 必須是 https；`p256dh` 須為合法 P-256 點、`auth` 16 bytes，否則 400 `invalid_endpoint`／`invalid_p256dh`／`invalid_auth`；同 endpoint 去重（更新 keys，`created:false`）；上限 50 筆（400 `too_many_subscriptions`）。存於 `{data_dir}/push-subscriptions.json`（0600）。
 - `DELETE /api/push/subscriptions?endpoint=<url>` → `{ok, removed}`。

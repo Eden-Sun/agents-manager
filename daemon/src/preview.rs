@@ -791,7 +791,7 @@ async fn emit_changed(app: &impl crate::capabilities::Emit, r: &Row) {
 }
 
 /// 預覽操作的全域鎖：見模組說明。
-fn gate() -> &'static tokio::sync::Mutex<()> {
+pub(crate) fn gate() -> &'static tokio::sync::Mutex<()> {
     static G: OnceLock<tokio::sync::Mutex<()>> = OnceLock::new();
     G.get_or_init(|| tokio::sync::Mutex::new(()))
 }
@@ -866,7 +866,7 @@ async fn decorated(app: &Arc<App>, bot: &db::Bot, mut body: Value, live: bool) -
         .zip(&devs)
         .map(|(c, d)| {
             let kind = d.as_deref().and_then(dev_kind).unwrap_or(if d.is_some() { "unknown" } else { "vite" });
-            json!({"dir": c.to_string_lossy(), "command": run_command(d.as_deref(), kind, app.allow_lan(), port)})
+            json!({"dir": c.to_string_lossy(), "command": run_command(d.as_deref(), kind, app.allow_preview_lan(), port)})
         })
         .collect();
     if !live && (!remote || remote_attach_enabled()) {
@@ -884,7 +884,7 @@ async fn decorated(app: &Arc<App>, bot: &db::Bot, mut body: Value, live: bool) -
         others.sort_by_key(|(r, _, p)| (*r, p.port));
     }
     if let Some(o) = body.as_object_mut() {
-        o.insert("lan".into(), json!(app.allow_lan()));
+        o.insert("lan".into(), json!(app.allow_preview_lan()));
         o.insert("host".into(), json!(host));
         o.insert("remote".into(), json!(remote));
         o.insert("spawn_supported".into(), json!(!remote));
@@ -901,19 +901,22 @@ async fn decorated(app: &Arc<App>, bot: &db::Bot, mut body: Value, live: bool) -
     Ok(body)
 }
 
-/// `GET`：先對一次帳（pane 還在嗎、port 還在 listen 嗎），再回。
 #[cfg(unix)]
 pub async fn get(app: &Arc<App>, bot_id: &str) -> LcResult<Value> {
     let bot = top_level_bot(app, bot_id).await?;
     crate::handoff::refuse(&app.db, bot_id).await?;
-    let _g = gate().lock().await;
-    let r = refresh_locked(app, bot_id).await;
+    let r = row(&app.db, bot_id).await.map_err(|error| LcError::Upstream(error.to_string()))?;
     let live = r.as_ref().is_some_and(|r| r.status().is_live());
-    #[cfg(not(test))]
-    if live {
-        spawn_watcher(app.clone(), bot_id.to_string());
-    }
     decorated(app, &bot, r.map(|r| r.body()).unwrap_or_else(off_body), live).await
+}
+
+#[cfg(all(unix, test))]
+pub(crate) async fn observe_now(app: &Arc<App>, bot_id: &str) -> LcResult<Value> {
+    {
+        let _guard = gate().lock().await;
+        refresh_locked(app, bot_id).await;
+    }
+    get(app, bot_id).await
 }
 
 #[derive(Debug, Default, Clone, serde::Deserialize)]
@@ -1086,7 +1089,7 @@ pub async fn start(app: &Arc<App>, bot_id: &str, req: StartReq) -> LcResult<Valu
         )
     };
     let kind = dev.as_deref().and_then(dev_kind).unwrap_or(if dev.is_some() { "unknown" } else { "vite" });
-    let cmd = run_command(dev.as_deref(), kind, app.allow_lan(), port.unwrap_or(PORT_START));
+    let cmd = run_command(dev.as_deref(), kind, app.allow_preview_lan(), port.unwrap_or(PORT_START));
     let pane = run.pane_id.clone().unwrap_or_default();
     let pane_id = env.spawn(&pane, &dir, &cmd).await.map_err(up)?;
     let now = db::now();
@@ -1134,6 +1137,7 @@ async fn disconnect_locked(app: &Arc<App>, r: Row) -> Option<Row> {
             return record_refresh(app, r, waiting).await;
         }
     }
+    crate::preview_proxy::close(app, &r.bot_id).await;
     let off = Row { pane_id: None, status: Status::Off.as_str().into(), error: None, updated_at: db::now(), ..r };
     match put(&app.db, &off).await {
         Ok(()) => {
@@ -1157,7 +1161,7 @@ pub async fn stop(app: &Arc<App>, bot_id: &str) -> LcResult<Value> {
     }
     let mut body = off_body();
     if let Some(o) = body.as_object_mut() {
-        o.insert("lan".into(), json!(app.allow_lan()));
+        o.insert("lan".into(), json!(app.allow_preview_lan()));
     }
     Ok(body)
 }
@@ -1282,7 +1286,7 @@ pub(crate) async fn restrict_local_previews(app: &Arc<App>) {
     };
     for row in rows.into_iter().filter(|row| row.host == crate::config::LOCAL_HOST && row.source == SOURCE_SPAWNED) {
         let _guard = gate().lock().await;
-        if !app.allow_lan() {
+        if !app.allow_preview_lan() {
             crate::preview_bind::forget(&row.bot_id);
             let _ = refresh_locked(app, &row.bot_id).await;
         }
@@ -1391,7 +1395,7 @@ async fn refresh_locked(app: &Arc<App>, bot_id: &str) -> Option<Row> {
     let mut exposed_ports = Vec::new();
     if !attached
         && r.source == SOURCE_SPAWNED
-        && !app.allow_lan()
+        && !app.allow_preview_lan()
         && (becoming_running || crate::preview_bind::take_recheck_slot(bot_id, &db::now()))
     {
         if listeners.is_none() {
@@ -1450,6 +1454,9 @@ async fn refresh_locked(app: &Arc<App>, bot_id: &str) -> Option<Row> {
     };
     if to == Status::Off && !closed {
         return Some(r);
+    }
+    if to != Status::Running {
+        crate::preview_proxy::close(app, bot_id).await;
     }
     let pane_id = if closed { None } else { r.pane_id.clone() };
     let error = error.map(|e| {

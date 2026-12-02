@@ -517,6 +517,7 @@ fn deadline_comparisons_never_compare_raw_timestamp_strings() {
         ("build_scheduler.rs", "build_slots 的 since／last_seen／expires_at 只由本檔用 Utc::now() 的毫秒格式寫，從來沒有秒格式"),
         ("hook_inbox.rs", "hook_events.next_attempt_at 只由 mark_failed 用 Utc 的毫秒格式寫"),
         ("herdr_maintenance.rs", "herdr_maintenance.until 只由本檔用 Utc 的毫秒格式寫"),
+        ("external_auth.rs", "裝置憑證的 expires_at 是 SQLite INTEGER 與 Rust i64 的 Unix 秒"),
         ("read_marks.rs", "normalize_at 先把輸入 parse 成 Utc 再寫成毫秒，才跟 db::now() 比"),
     ];
     const DEADLINE_COLS: &[&str] = &[

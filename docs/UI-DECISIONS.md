@@ -1647,13 +1647,10 @@ bot 其實還在正常回合（codex 7d 寫 0、codex-sol 還在回）。
 - 表格與 code block 維持各自在 `.bubble.md` 內橫向捲動（`table`、`pre` 的 `overflow-x:auto`），不影響列表寬度。
 - 測試：`chatMobileOverflow.test.ts` 斷言上述規則。
 
-## outbox 的 .html 預覽：直接開、不沙箱化（2026-11-18，使用者決定）
+## Outbox HTML 與 SVG 的預覽隔離
 
-- 使用者原話：「.html 預覽不需要沙箱化」。要的是能正常打開 bot 產的 html 報表（含 CDN 的 Chart.js 等外部 script／樣式／圖片）；同日稍早的 sandbox iframe 版（外殼 CSP 擋掉所有外部資源）取代掉，`lib/sandboxPreview.ts` 與其測試移除。
-- 「bot 給你的檔案」的 `.html`／`.htm` 有 ↗（title 同其他預覽「開新分頁預覽（不下載）」）；`.svg` 與其他未列副檔名沒有。判斷函式 `isHtmlFile`（`lib/htmlPreview.ts`），不動 `INLINE_PREVIEW_EXTENSIONS`／`isBrowserPreviewable` 的語意。
-- 流程沿用 `openPreview`：點擊當下 `window.open('')` 先開空白頁、`opener = null` → `api.outboxHtmlUrl` 帶 token 下載（非 inline、後端回 octet-stream）→ 重包成 `text/html;charset=utf-8` 的 blob URL（原本取檔的 blob 立刻釋放）→ 新分頁導過去；每 30 秒看分頁是否關閉，關了才 revoke。後端不用改，blob 的 type 由前端決定。
-- 風險（使用者已接受）：blob URL 與主應用同源，bot 產的 html 以同源身分執行，讀得到 localStorage／token、打得到 API。
-- 測試：`outboxHtmlPreviewDom.test.tsx`（html 點 ↗ 產生 `text/html` blob 並開新分頁、關閉後 revoke、`.txt` 行為不變、`.svg`／未列副檔名沒有 ↗）、`htmlPreview.test.ts`。
+- Outbox 的 .html／.htm 用 ↗ 開新分頁。可信外殼以 opaque origin iframe 顯示報表，允許腳本與 CDN 資源載入。檔案下載維持原樣。
+- SVG 附件顯示用點陣圖，原始 SVG 可下載。Outbox 的 .svg 維持下載入口。
 
 ## 更新晶片永遠可點：全忙時「閒下來自動重啟」（2026-11-18，使用者：「這個更新無法點，不合理」）
 
@@ -1970,8 +1967,9 @@ bot 其實還在正常回合（codex 7d 寫 0、codex-sol 還在回）。
 
 ## 外部裝置連線由環境設定控制
 
-- 開關位在「環境設定 → 主機」。開啟前以應用程式內的確認框說明同網路任何人可免密操作 AG Man、叫 bot 執行指令。開啟後顯示可複製的實際位址。關閉會立即中斷其他裝置（含 Tailscale Serve）。
-- 新安裝預設關閉。既有 Linux／macOS 直接執行的安裝升級後維持開放，打包版 macOS app 與 Windows 維持本機限定。
+- 開關位於「環境設定 → 主機」。第一次開放預選「其他裝置需要密碼」。選擇免密前顯示完整管理權限的警告。升級時已開放的安裝保留免密設定並提示可啟用。
+- 開放後顯示可複製的地址和 QR code，有 HTTPS 網址時優先。QR 只含地址。HTTP 登入和設定說明密碼可能被攔截並用來登入 HTTPS，提醒避免重複用密碼。
+- 改密碼、登出單一或所有其他裝置都立即生效。關閉外部連線仍會中斷其他裝置，包含 Tailscale Serve。
 
 ## 檔案暫存檔名允許最多兩行換行（2026-12-02，使用者拍板）
 

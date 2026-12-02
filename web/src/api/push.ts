@@ -1,7 +1,7 @@
 import { rawTransport } from './index'
 
 export async function getVapidKey(): Promise<string> {
-  const r = (await rawTransport.request('GET', '/push/vapid-key')) as { public_key?: string }
+  const r = (await rawTransport.request('POST', '/push/vapid-key')) as { public_key?: string }
   if (!r?.public_key) throw new Error('no vapid key')
   return r.public_key
 }

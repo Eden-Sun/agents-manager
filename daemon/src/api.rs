@@ -181,10 +181,14 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/settings/time-zone", get(crate::user_settings::get).put(crate::user_settings::put))
         .route("/settings/auto-update", get(crate::auto_update_settings::get).put(crate::auto_update_settings::put))
         .route("/settings/external-access", get(crate::external_access::get).put(crate::external_access::put))
+        .route("/settings/external-access/devices", get(crate::external_access::devices))
+        .route("/settings/external-access/devices/{id}", delete(crate::external_access::revoke_device))
+        .route("/settings/external-access/revoke-all", post(crate::external_access::revoke_all))
+        .route("/auth/ws-ticket", post(crate::external_auth::ws_ticket))
         .route("/bots/update-restart", get(crate::update_restart::get).post(crate::update_restart::post).delete(crate::update_restart::delete))
         .route("/codex/stop-hook", get(crate::codex_stop_hook_api::get))
         .route("/codex/stop-hook/trust", post(crate::codex_stop_hook_api::post_trust))
-        .route("/push/vapid-key", get(crate::webpush::get_vapid_key))
+        .route("/push/vapid-key", get(crate::webpush::get_vapid_key).post(crate::webpush::prepare_vapid_key))
         .route("/push/subscriptions", get(crate::webpush::list).post(crate::webpush::subscribe).delete(crate::webpush::unsubscribe))
         .route("/push/test", post(crate::webpush::test_push))
         .route("/push/settings", get(crate::webpush::get_settings).put(crate::webpush::put_settings))
@@ -413,8 +417,9 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/supervisor/herdr-maintenance/end", post(crate::runners::herdr_maintenance::end))
         .layer(axum::middleware::from_fn(json_rejections))
         .layer(axum::middleware::from_fn_with_state(app.clone(), auth))
-        .route("/session", get(get_session))
-        .route("/healthz", get(healthz))
+        .route("/session", get(get_session).post(get_session))
+        .route("/auth/login", post(crate::external_auth::login).layer(DefaultBodyLimit::max(8192)))
+        .route("/healthz", get(healthz).layer(axum::middleware::from_fn_with_state(app.clone(), healthz_auth)))
         .fallback(api_route_not_found);
 
     Router::new()
@@ -429,9 +434,9 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/relay/spawn/claim", post(crate::runners::credential_spawn::claim))
         .route("/relay/pane", post(relay_pane))
         .route("/relay/kids", post(relay_kids))
-        .route("/build-slots/acquire", post(crate::runners::build_scheduler::post_acquire))
+        .route("/build-slots/acquire", post(crate::runners::build_scheduler::post_acquire).layer(axum::middleware::from_fn_with_state(app.clone(), protect_build_slot)))
         .route("/build-slots/renew", post(crate::runners::build_scheduler::post_renew))
-        .route("/build-slots/release", post(crate::runners::build_scheduler::post_release))
+        .route("/build-slots/release", post(crate::runners::build_scheduler::post_release).layer(axum::middleware::from_fn_with_state(app.clone(), protect_build_slot)))
         .fallback(get(crate::assets::serve))
         .with_state(app.clone())
         .layer(axum::middleware::from_fn_with_state(app.clone(), startup_readiness))
@@ -442,6 +447,17 @@ pub fn router(app: Arc<App>) -> Router {
 async fn reject_rebound_host(State(app): State<Arc<App>>, req: axum::extract::Request, next: Next) -> Response {
     if !origin_is_local(req.headers(), app.port, app.allow_lan()) {
         return (StatusCode::FORBIDDEN, Json(json!({"error": "bad origin"}))).into_response();
+    }
+    let mut response = next.run(req).await;
+    let headers = response.headers_mut();
+    headers.entry("content-security-policy").or_insert(axum::http::HeaderValue::from_static("frame-ancestors 'self'"));
+    headers.insert("cross-origin-resource-policy", axum::http::HeaderValue::from_static("same-origin"));
+    response
+}
+
+async fn protect_build_slot(State(app): State<Arc<App>>, mut req: axum::extract::Request, next: Next) -> Response {
+    if app.external_auth.required() && crate::external_auth::is_external(&app, crate::external_auth::peer(&req), req.headers()) {
+        req.headers_mut().remove("x-am-token");
     }
     next.run(req).await
 }
@@ -753,7 +769,7 @@ fn lan_host_ok(authority: &str, extra: &[String]) -> bool {
         .any(|suffix| host.ends_with(suffix) && host.len() > suffix.len())
 }
 
-fn extra_allowed_hosts() -> &'static [String] {
+pub(crate) fn extra_allowed_hosts() -> &'static [String] {
     static EXTRA: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
     EXTRA.get_or_init(|| {
         std::env::var("AM_ALLOWED_HOSTS")
@@ -832,12 +848,17 @@ const BOT_ROUTE_POLICIES: &[(&str, &str, BotRoutePolicy)] = &[
     ("PUT", "/api/settings/auto-update", BotRoutePolicy::UserOnly),
     ("GET", "/api/settings/external-access", BotRoutePolicy::UserOnly),
     ("PUT", "/api/settings/external-access", BotRoutePolicy::UserOnly),
+    ("GET", "/api/settings/external-access/devices", BotRoutePolicy::UserOnly),
+    ("DELETE", "/api/settings/external-access/devices/{id}", BotRoutePolicy::UserOnly),
+    ("POST", "/api/settings/external-access/revoke-all", BotRoutePolicy::UserOnly),
+    ("POST", "/api/auth/ws-ticket", BotRoutePolicy::UserOnly),
     ("GET", "/api/bots/update-restart", BotRoutePolicy::UserOnly),
     ("POST", "/api/bots/update-restart", BotRoutePolicy::UserOnly),
     ("DELETE", "/api/bots/update-restart", BotRoutePolicy::UserOnly),
     ("GET", "/api/codex/stop-hook", BotRoutePolicy::UserOnly),
     ("POST", "/api/codex/stop-hook/trust", BotRoutePolicy::UserOnly),
     ("GET", "/api/push/vapid-key", BotRoutePolicy::UserOnly),
+    ("POST", "/api/push/vapid-key", BotRoutePolicy::UserOnly),
     ("GET", "/api/push/subscriptions", BotRoutePolicy::UserOnly),
     ("POST", "/api/push/subscriptions", BotRoutePolicy::UserOnly),
     ("DELETE", "/api/push/subscriptions", BotRoutePolicy::UserOnly),
@@ -1036,7 +1057,24 @@ async fn startup_readiness(State(app): State<Arc<App>>, req: axum::extract::Requ
     next.run(req).await
 }
 
-async fn auth(State(app): State<Arc<App>>, mut req: axum::extract::Request, next: Next) -> Response {
+pub(crate) fn has_machine_headers(headers: &HeaderMap) -> bool {
+    ["X-AM-Bot-Id", "X-AM-Bot-Token", "X-AM-Child-Spawn-Id", "X-AM-Child-Token", "X-AM-Service-Id", "X-AM-Service-Token"]
+        .iter().any(|name| headers.contains_key(*name))
+}
+
+async fn healthz_auth(State(app): State<Arc<App>>, req: axum::extract::Request, next: Next) -> Response {
+    if app.external_auth.required() && crate::external_auth::is_external(&app, crate::external_auth::peer(&req), req.headers()) {
+        Box::pin(auth(State(app), req, next)).await
+    } else {
+        next.run(req).await
+    }
+}
+
+async fn auth(State(app): State<Arc<App>>, req: axum::extract::Request, next: Next) -> Response {
+    Box::pin(authenticate_request(app, req, next)).await
+}
+
+async fn authenticate_request(app: Arc<App>, mut req: axum::extract::Request, next: Next) -> Response {
     let headers = req.headers().clone();
     if !origin_is_local(&headers, app.port, app.allow_lan()) {
         return (StatusCode::FORBIDDEN, Json(json!({"error": "bad origin"}))).into_response();
@@ -1044,19 +1082,22 @@ async fn auth(State(app): State<Arc<App>>, mut req: axum::extract::Request, next
     let has_bot = headers.contains_key("X-AM-Bot-Id") || headers.contains_key("X-AM-Bot-Token");
     let has_service = headers.contains_key("X-AM-Service-Id") || headers.contains_key("X-AM-Service-Token");
     let has_ui = headers.contains_key("X-AM-Token");
+    let has_bearer = headers.contains_key(header::AUTHORIZATION);
+    let peer = crate::external_auth::peer(&req);
+    let is_external = crate::external_auth::is_external(&app, peer, &headers);
+    let mut user_grant = None;
     let has_child = headers.contains_key("X-AM-Child-Spawn-Id") || headers.contains_key("X-AM-Child-Token");
     let original_path = req.extensions().get::<OriginalUri>().map(|uri| uri.0.path()).unwrap_or_else(|| req.uri().path());
-    if req.method() == axum::http::Method::POST
+    let is_voice = req.method() == axum::http::Method::POST
         && decoded_bot_path_segments(original_path).is_some_and(|parts| matches!(
             parts.as_slice(), [api, bots, _, voice, transcriptions]
                 if api == "api" && bots == "bots" && voice == "voice" && transcriptions == "transcriptions"
-        ))
-        && (has_bot || has_service || has_child || !headers.get("X-AM-Token").and_then(|v| v.to_str().ok()).is_some_and(|tok| ct_eq(tok, &app.ui_token)))
-    {
+        ));
+    if is_voice && (has_bot || has_service || has_child) {
         return bot_user_only().into_response();
     }
     let principal = if has_child {
-        if has_bot || has_service || has_ui { return unauthorized(); }
+        if has_bot || has_service || has_ui || has_bearer { return unauthorized(); }
         let id = headers.get("X-AM-Child-Spawn-Id").and_then(|v| v.to_str().ok()).unwrap_or("");
         let token = headers.get("X-AM-Child-Token").and_then(|v| v.to_str().ok()).unwrap_or("");
         let child = match crate::child_credentials::authenticate(&app, id, token).await {
@@ -1070,7 +1111,7 @@ async fn auth(State(app): State<Arc<App>>, mut req: axum::extract::Request, next
         if !is_read && !allowed_prompt && !(*req.method() == axum::http::Method::POST && path == "/api/pane-authorize") { return (StatusCode::FORBIDDEN, Json(json!({"error":"child_scope_denied"}))).into_response(); }
         RequestPrincipal::Child { child_id: child.child_id, parent_bot_id: child.parent_id }
     } else if has_bot || has_service {
-        if has_bot == has_service || has_ui {
+        if has_bot == has_service || has_ui || has_bearer {
             return unauthorized();
         }
         if has_service {
@@ -1101,9 +1142,25 @@ async fn auth(State(app): State<Arc<App>>, mut req: axum::extract::Request, next
             RequestPrincipal::Bot(bot.id)
         }
     } else {
-        let tok = headers.get("X-AM-Token").and_then(|v| v.to_str().ok()).unwrap_or("");
-        if !has_ui || !ct_eq(tok, &app.ui_token) {
-            return unauthorized();
+        if is_external && app.external_auth.required() {
+            if has_ui { return crate::external_auth::login_required(); }
+            match crate::external_auth::authorize(&app, peer, &headers, req.method()).await {
+                Ok(grant) => user_grant = Some(grant),
+                Err(response) => return response,
+            }
+        } else {
+            let tok = headers.get("X-AM-Token").and_then(|v| v.to_str().ok()).unwrap_or("");
+            if has_bearer { return crate::external_auth::login_required(); }
+            if !has_ui || !ct_eq(tok, &app.ui_token) {
+                return if is_voice { bot_user_only().into_response() } else { unauthorized() };
+            }
+            if headers.contains_key(header::ORIGIN) && crate::external_auth::exact_origin(peer, &headers).is_none() {
+                return crate::external_auth::bad_origin();
+            }
+            if is_external {
+                let Some(grant) = app.external_auth.legacy_grant() else { return crate::external_auth::login_required() };
+                user_grant = Some(grant);
+            }
         }
         RequestPrincipal::User
     };
@@ -1173,7 +1230,19 @@ async fn auth(State(app): State<Arc<App>>, mut req: axum::extract::Request, next
     }
     req.extensions_mut().insert(principal.clone());
     if matches!(*req.method(), axum::http::Method::GET | axum::http::Method::HEAD | axum::http::Method::OPTIONS) {
+        if let Some(grant) = user_grant {
+            req.extensions_mut().insert(grant.clone());
+            return tokio::select! {
+                biased;
+                _ = grant.ended() => crate::external_auth::login_required(),
+                response = next.run(req) => grant.stream(response),
+            };
+        }
         return next.run(req).await;
+    }
+    if let Some(grant) = user_grant {
+        if !grant.active() { return crate::external_auth::login_required(); }
+        req.extensions_mut().insert(grant);
     }
     let verified = match &principal {
         RequestPrincipal::Child { child_id, .. } => Some(child_id.clone()),
@@ -1420,18 +1489,35 @@ async fn authorize_bot_path(app: &Arc<App>, caller: &str, method: &str, path: &s
 async fn get_session(
     State(app): State<Arc<App>>,
     ConnectInfo(peer): ConnectInfo<std::net::SocketAddr>,
+    method: axum::http::Method,
     headers: HeaderMap,
 ) -> Response {
-    if ["X-AM-Bot-Id", "X-AM-Bot-Token", "X-AM-Child-Spawn-Id", "X-AM-Child-Token", "X-AM-Service-Id", "X-AM-Service-Token"]
-        .iter()
-        .any(|name| headers.contains_key(*name))
-    {
-        return (StatusCode::FORBIDDEN, Json(json!({"error": "forbidden", "reason": "user_only"}))).into_response();
+    if has_machine_headers(&headers) {
+        return bot_user_only().into_response();
     }
-    if !peer_is_local(&peer, app.allow_lan()) || !origin_is_local(&headers, app.port, app.allow_lan()) {
-        return (StatusCode::FORBIDDEN, Json(json!({"error": "non-local request"}))).into_response();
-    }
-    Json(json!({"token": app.ui_token, "port": app.port})).into_response()
+    let external = crate::external_auth::is_external(&app, Some(peer), &headers);
+    let response = if external && app.external_auth.required() {
+        if headers.contains_key("x-am-token") {
+            return crate::external_auth::login_required();
+        }
+        if crate::external_auth::exact_origin(Some(peer), &headers).is_none() && method == axum::http::Method::POST {
+            return crate::external_auth::bad_origin();
+        }
+        if let Err(error) = crate::external_auth::authorize(&app, Some(peer), &headers, &method).await {
+            return error;
+        }
+        json!({"mode":"device","port":app.port})
+    } else {
+        if !peer_is_local(&peer, app.allow_lan()) || crate::external_auth::exact_origin(Some(peer), &headers).is_none() {
+            return crate::external_auth::bad_origin();
+        }
+        let _guard = app.external_auth.changes.lock().await;
+        if external && app.external_auth.required() {
+            return crate::external_auth::login_required();
+        }
+        json!({"token":app.ui_token,"port":app.port})
+    };
+    ([(header::CACHE_CONTROL, "no-store")], Json(response)).into_response()
 }
 
 /// `/api/healthz` 等 DB 池的上限（#2036）：池被佔滿時 acquire 會等到 pool 的預設逾時，這裡先放棄。
@@ -3817,8 +3903,16 @@ async fn preview_start(State(app): State<Arc<App>>, Path(id): Path<String>, body
     Ok(Json(crate::preview::start(&app, &id, req).await?).into_response())
 }
 #[cfg(unix)]
-async fn preview_ticket(State(app): State<Arc<App>>, Path(id): Path<String>, headers: HeaderMap) -> Result<Response, LcError> {
-    Ok(Json(crate::preview_proxy::ticket(&app, &id, &headers).await?).into_response())
+async fn preview_ticket(
+    State(app): State<Arc<App>>,
+    Path(id): Path<String>,
+    peer: Result<ConnectInfo<std::net::SocketAddr>, axum::extract::rejection::ExtensionRejection>,
+    grant: Option<Extension<crate::external_auth::Grant>>,
+    headers: HeaderMap,
+) -> Result<Response, LcError> {
+    let peer = peer.ok().map(|peer| peer.0);
+    let Some(origin) = crate::external_auth::exact_origin(peer, &headers) else { return Ok(crate::external_auth::bad_origin()) };
+    Ok(([(header::CACHE_CONTROL, "no-store")], Json(crate::preview_proxy::ticket(&app, &id, origin, grant.map(|grant| grant.0)).await?)).into_response())
 }
 async fn preview_stop(State(app): State<Arc<App>>, Path(id): Path<String>) -> Result<Response, LcError> {
     Ok(Json(crate::preview::stop(&app, &id).await?).into_response())
@@ -7008,6 +7102,7 @@ async fn upload_attachment(
     Path(id): Path<String>,
     Query(q): Query<HashMap<String, String>>,
     headers: HeaderMap,
+    grant: Option<Extension<crate::external_auth::Grant>>,
     body: Bytes,
 ) -> Result<Response, LcError> {
     if body.is_empty() {
@@ -7040,6 +7135,9 @@ async fn upload_attachment(
         .map(|m| m.split(';').next().unwrap_or(m).trim().to_string())
         .unwrap_or_default();
     let mime = if mime.is_empty() { "application/octet-stream".to_string() } else { mime };
+    if grant.as_ref().is_some_and(|grant| !grant.0.active()) {
+        return Ok(crate::external_auth::login_required());
+    }
     let a = crate::attach::save_bytes(&app, &id, name, &mime, body)
         .await
         .map_err(|e| LcError::Upstream(format!("{e:#}")))?;
@@ -7051,13 +7149,13 @@ async fn upload_attachment(
 /// `Content-Disposition: attachment`、一律 `nosniff`。使用者的 HTML 不該在 daemon 這個 origin 跑起來
 /// （UI token 就在這個 origin 的 localStorage）——原本擋住它的只是「認證只看 header，導航不帶 token」
 /// 與「前端只對 image/* 抓位元組」這兩個跟這支端點無關的巧合（#471）。
-async fn get_attachment(State(app): State<Arc<App>>, Path(id): Path<String>) -> Result<Response, LcError> {
+async fn get_attachment(State(app): State<Arc<App>>, Path(id): Path<String>, Query(query): Query<HashMap<String, String>>) -> Result<Response, LcError> {
     let (mime, data) = crate::attach::read(&app, &id).await.map_err(|e| {
         tracing::warn!(attachment = %id, error = %e, "attachment read failed");
         LcError::NotFound("attachment".into())
     })?;
-    let served = crate::attach::served_mime(&mime);
-    let disposition = if crate::attach::is_inline(served) { "inline" } else { "attachment" };
+    let served = if query.get("download").is_some_and(|value| value == "1") { "application/octet-stream" } else { crate::attach::served_mime(&mime) };
+    let disposition = if served != "image/svg+xml" && crate::attach::is_inline(served) { "inline" } else { "attachment" };
     Ok((
         StatusCode::OK,
         [
@@ -7479,6 +7577,7 @@ async fn ws_handler(
     State(app): State<Arc<App>>,
     Query(q): Query<HashMap<String, String>>,
     headers: HeaderMap,
+    connect: Result<ConnectInfo<std::net::SocketAddr>, axum::extract::rejection::ExtensionRejection>,
     lease: Option<Extension<crate::external_access::ExternalLease>>,
     ws: WebSocketUpgrade,
 ) -> Response {
@@ -7491,9 +7590,10 @@ async fn ws_handler(
     {
         return (StatusCode::UNAUTHORIZED, "mixed credentials").into_response();
     }
-    if !ct_eq(q.get("token").map(|s| s.as_str()).unwrap_or(""), &app.ui_token) {
-        return (StatusCode::UNAUTHORIZED, "bad token").into_response();
-    }
+    let (ws, grant) = match crate::external_auth::redeem_ws(&app, connect.ok().map(|value| value.0), &headers, "/ws", ws, q.get("token").map_or("", String::as_str)) {
+        Ok(value) => value,
+        Err(response) => return response,
+    };
     let since: Option<u64> = q.get("since").and_then(|s| s.parse().ok());
     let Some(slot) = WsSlot::take(&app) else {
         return (StatusCode::SERVICE_UNAVAILABLE, "too many websocket connections").into_response();
@@ -7501,7 +7601,14 @@ async fn ws_handler(
     ws.max_message_size(crate::state::WS_MAX_INBOUND_BYTES)
         .max_frame_size(crate::state::WS_MAX_INBOUND_BYTES)
         .on_upgrade(move |socket| async move {
-            crate::external_access::until_disconnected(lease.map(|value| value.0), ws_loop(app, socket, since)).await;
+            let work = ws_loop(app, socket, since);
+            crate::external_access::until_disconnected(lease.map(|value| value.0), async move {
+                if let Some(grant) = grant {
+                    grant.run(work).await;
+                } else {
+                    work.await;
+                }
+            }).await;
             drop(slot);
         })
 }

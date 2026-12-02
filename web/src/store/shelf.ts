@@ -1,4 +1,4 @@
-
+import { isRasterImage, isSvg, rasterSvgUrl } from '../lib/attachmentImages'
 import { create } from 'zustand'
 import { t } from '../lib/i18n'
 
@@ -40,7 +40,20 @@ interface ShelfState {
 }
 
 function isImage(file: File): boolean {
-  return file.type.startsWith('image/')
+  return !isSvg(file) && isRasterImage(file.type)
+}
+
+function renderSvg(item: ShelfItem) {
+  if (!isSvg(item.file)) return
+  void rasterSvgUrl(item.file).then((url) => {
+    useShelf.setState((state) => {
+      if (!state.items.includes(item)) {
+        URL.revokeObjectURL(url)
+        return state
+      }
+      return { items: state.items.map((entry) => entry === item ? { ...item, url, isImage: true } : entry) }
+    })
+  }).catch(() => {})
 }
 
 let seq = 0
@@ -79,7 +92,10 @@ export const useShelf = create<ShelfState>((set, get) => ({
       })
     }
     result.added = accepted.length
-    if (accepted.length) set((s) => ({ items: [...s.items, ...accepted] }))
+    if (accepted.length) {
+      set((s) => ({ items: [...s.items, ...accepted] }))
+      accepted.forEach(renderSvg)
+    }
     return result
   },
 
@@ -125,6 +141,7 @@ export const useShelf = create<ShelfState>((set, get) => ({
         })
       }
       if (!back.length) return {}
+      back.forEach(renderSvg)
       return { items: [...s.items, ...back].sort((a, b) => a.addedAt - b.addedAt) }
     }),
 

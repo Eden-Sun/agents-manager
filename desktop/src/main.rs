@@ -256,7 +256,7 @@ fn identify(addr: SocketAddr) -> Port {
     } else {
         addr.to_string()
     };
-    let req = format!("GET /api/session HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n");
+    let req = format!("GET /api/session HTTP/1.1\r\nHost: {host}\r\nOrigin: http://{host}\r\nConnection: close\r\n\r\n");
     if s.write_all(req.as_bytes()).is_err() {
         return Port::Foreign;
     }

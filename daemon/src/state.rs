@@ -141,6 +141,7 @@ pub struct App {
     pub service_tokens: std::sync::RwLock<HashMap<String, String>>,
     pub herdr_session: String,
     pub(crate) external_access: crate::external_access::ExternalAccess,
+    pub(crate) external_auth: crate::external_auth::ExternalAuth,
     /// #472：`roles::classify` 連續失敗幾拍了（成功就歸零）。
     ///
     /// 記憶體、重啟重算——跟 incident 的門檻計時同一個原則（SPEC §18.9）。
@@ -320,6 +321,10 @@ impl App {
         self.external_access.enabled()
     }
 
+    pub(crate) fn allow_preview_lan(&self) -> bool {
+        self.allow_lan() && !self.external_auth.required()
+    }
+
     #[cfg(test)]
     pub(crate) fn set_allow_lan_for_test(&self, enabled: bool) {
         self.external_access.set_enabled_for_test(enabled);
@@ -381,6 +386,7 @@ impl App {
             service_tokens: std::sync::RwLock::new(HashMap::new()),
             herdr_session,
             external_access: crate::external_access::ExternalAccess::new(allow_lan),
+            external_auth: Default::default(),
             judge_fuse: Mutex::new(()),
             judge_stuck_seen: Mutex::new(HashMap::new()),
             classify_failures: std::sync::atomic::AtomicU32::new(0),

@@ -25,6 +25,8 @@ BASE = "http://127.0.0.1:7788"
 
 def request(method, path, body=None, token=None, timeout=90):
     headers = {"Content-Type": "application/json"}
+    if path == "/api/session":
+        headers["Origin"] = BASE
     if token:
         headers["X-AM-Token"] = token
     data = None if body is None else json.dumps(body).encode()

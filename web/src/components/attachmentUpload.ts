@@ -39,6 +39,7 @@ export function restoredAttachment(attachment: Attachment, key: string): Pending
 export type PendingAction =
   | { type: 'add'; item: Pending }
   | { type: 'restore'; item: Pending }
+  | { type: 'preview'; key: string; url: string }
   | { type: 'compressed'; key: string; name: string; size: number }
   | { type: 'uploading'; key: string }
   | { type: 'progress'; key: string; loaded: number }
@@ -64,6 +65,8 @@ export function pendingReducer(items: Pending[], action: PendingAction): Pending
       return [...items, action.item]
     case 'restore':
       return items.some((it) => (action.item.id && it.id === action.item.id) || it.key === action.item.key) ? items : [...items, action.item]
+    case 'preview':
+      return patch(action.key, (it) => ({ ...it, previewUrl: action.url, isImage: true }))
     case 'compressed':
       return patch(action.key, (it) => ({ ...it, name: action.name, originalSize: it.size, size: action.size }))
     case 'uploading':

@@ -23,6 +23,7 @@ async fn upload_rejects_empty_oversized_unknown_and_deleted_bots() {
             Path("missing".into()),
             query.clone(),
             image_headers(),
+            None,
             Bytes::new(),
         )
         .await)
@@ -35,6 +36,7 @@ async fn upload_rejects_empty_oversized_unknown_and_deleted_bots() {
             Path("missing".into()),
             query.clone(),
             image_headers(),
+            None,
             Bytes::from(vec![0; crate::attach::MAX_BYTES + 1]),
         )
         .await)
@@ -47,6 +49,7 @@ async fn upload_rejects_empty_oversized_unknown_and_deleted_bots() {
             Path("missing".into()),
             query.clone(),
             image_headers(),
+            None,
             Bytes::from_static(b"png"),
         )
         .await)
@@ -74,6 +77,7 @@ async fn upload_rejects_empty_oversized_unknown_and_deleted_bots() {
             Path(deleted_id),
             query,
             image_headers(),
+            None,
             Bytes::from_static(b"png"),
         )
         .await)
@@ -90,12 +94,12 @@ async fn upload_takes_any_file_not_just_images() {
     let query = Query(HashMap::from([("name".to_string(), "run.log".to_string())]));
     let headers = HeaderMap::from_iter([(header::CONTENT_TYPE, HeaderValue::from_static("text/plain"))]);
     assert_eq!(
-        status(upload_attachment(State(e.app.clone()), Path(bot_id.clone()), query, headers, Bytes::from_static(b"boom\n")).await).await,
+        status(upload_attachment(State(e.app.clone()), Path(bot_id.clone()), query, headers, None, Bytes::from_static(b"boom\n")).await).await,
         StatusCode::OK
     );
     let query = Query(HashMap::from([("name".to_string(), "notes.md".to_string())]));
     assert_eq!(
-        status(upload_attachment(State(e.app.clone()), Path(bot_id), query, HeaderMap::new(), Bytes::from_static(b"# hi")).await).await,
+        status(upload_attachment(State(e.app.clone()), Path(bot_id), query, HeaderMap::new(), None, Bytes::from_static(b"# hi")).await).await,
         StatusCode::OK
     );
 }

@@ -2,6 +2,8 @@ import { AgmDeleteConfirm } from './components/AgmDeleteConfirm'
 import { ResetCreditOffer } from './components/ResetCreditOffer'
 import { useEffect, useRef, useState } from 'react'
 import { MOCK_MODE } from './api'
+import { DEVICE_AUTH_CHANGED } from './api/transport'
+import { ExternalDeviceLogin } from './components/ExternalDeviceLogin'
 import { useDialogFocus } from './hooks/useDialogFocus'
 import { useViewportPin } from './hooks/useViewportPin'
 import { useWakeLockHolder } from './hooks/useWakeLock'
@@ -241,6 +243,7 @@ export default function App() {
   const t = useT()
   const ready = useStore((s) => s.ready)
   const bootError = useStore((s) => s.bootError)
+  const loginRequired = useStore((s) => s.loginRequired)
   const bootstrap = useStore((s) => s.bootstrap)
   const groupProjectId = useStore((s) => s.selectedProjectId)
   const shellView = useStore((s) => s.shellView)
@@ -258,6 +261,9 @@ export default function App() {
 
   useEffect(() => {
     void bootstrap()
+    const reload = () => location.reload()
+    window.addEventListener(DEVICE_AUTH_CHANGED, reload)
+    return () => window.removeEventListener(DEVICE_AUTH_CHANGED, reload)
   }, [bootstrap])
 
   useBotSwitchKeys()
@@ -287,6 +293,8 @@ export default function App() {
   }, [drawerOpen])
 
   useDialogFocus(drawerOpen, sidebarRef)
+
+  if (loginRequired) return <ExternalDeviceLogin onLogin={bootstrap} />
 
   if (!ready) {
     return (

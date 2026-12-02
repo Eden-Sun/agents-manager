@@ -314,9 +314,13 @@ async fn transcribe_inner(
         .map_err(|_| STORAGE)?
         .filter(|p| p.deleted_at.is_none())
         .ok_or(BOT_NOT_FOUND)?;
+    let grant = request.extensions().get::<crate::external_auth::Grant>().cloned();
     let (id, audio) = tokio::time::timeout(UPLOAD_TIMEOUT, read_upload(request, &app))
         .await
         .map_err(|_| INVALID_UPLOAD)??;
+    if grant.as_ref().is_some_and(|grant| !grant.active()) {
+        return Err(VoiceError(StatusCode::UNAUTHORIZED, "login_required"));
+    }
     let mut hash = Sha256::new();
     hash.update(bot.id.as_bytes());
     hash.update([0]);

@@ -13,7 +13,7 @@
 //! （observe 的子行程隨之被殺）。
 
 use crate::api::shell;
-use crate::api::{ct_eq, origin_is_local, WsSlot};
+use crate::api::{origin_is_local, WsSlot};
 use am_base::herdr::HerdrClient;
 use am_base::herdr_observe::{ObserveMsg, ObserveStream};
 use crate::lifecycle::LcError;
@@ -545,13 +545,14 @@ async fn serve(app: Arc<App>, host: String, pane_id: String, mut socket: WebSock
     wake_key(&k);
 }
 
-/// `GET /api/hosts/:name/shells/:pane_id/stream`。認證與 `/ws` 相同：Origin 必須是本機、
-/// 只接受 UI token（query `token`），帶 bot／service／child 憑證一律拒絕；連線數共用 `/ws` 的上限。
+/// `GET /api/hosts/:name/shells/:pane_id/stream`。認證與連線數上限沿用 `/ws`。
 pub async fn stream(
     State(app): State<Arc<App>>,
     Path((name, pane_id)): Path<(String, String)>,
     Query(q): Query<HashMap<String, String>>,
     headers: HeaderMap,
+    connect: Result<axum::extract::ConnectInfo<std::net::SocketAddr>, axum::extract::rejection::ExtensionRejection>,
+    axum::extract::OriginalUri(uri): axum::extract::OriginalUri,
     lease: Option<axum::Extension<crate::external_access::ExternalLease>>,
     ws: WebSocketUpgrade,
 ) -> Response {
@@ -564,9 +565,10 @@ pub async fn stream(
     {
         return (StatusCode::UNAUTHORIZED, "mixed credentials").into_response();
     }
-    if !ct_eq(q.get("token").map(|s| s.as_str()).unwrap_or(""), &app.ui_token) {
-        return (StatusCode::UNAUTHORIZED, "bad token").into_response();
-    }
+    let (ws, grant) = match crate::external_auth::redeem_ws(&app, connect.ok().map(|value| value.0), &headers, uri.path(), ws, q.get("token").map_or("", String::as_str)) {
+        Ok(value) => value,
+        Err(response) => return response,
+    };
     let param_error = match (q.get("source").map(String::as_str).unwrap_or("visible"), q.get("format").map(String::as_str).unwrap_or("ansi")) {
         ("visible", "ansi") => None,
         (_, "ansi") => Some("bad_source"),
@@ -582,7 +584,12 @@ pub async fn stream(
                 Some(code) => {
                     let _ = socket.send(Message::Text(error_message(code).to_string().into())).await;
                 }
-                None => crate::external_access::until_disconnected(lease.map(|value| value.0), Box::pin(serve(app, name, pane_id, socket))).await,
+                None => {
+                    let work = Box::pin(serve(app, name, pane_id, socket));
+                    crate::external_access::until_disconnected(lease.map(|value| value.0), async move {
+                        if let Some(grant) = grant { grant.run(work).await; } else { work.await; }
+                    }).await;
+                }
             }
             drop(slot);
         })

@@ -25,7 +25,7 @@ OWNER=daemon-boot
 
 alive() {
   local code
-  code=$("$CURL" -sS -o /dev/null -m 3 -w '%{http_code}' "http://127.0.0.1:${PORT}/api/session" 2>/dev/null) || return 1
+  code=$("$CURL" -sS -o /dev/null -m 3 -w '%{http_code}' -H "Origin: http://127.0.0.1:${PORT}" "http://127.0.0.1:${PORT}/api/session" 2>/dev/null) || return 1
   case "$code" in 2??|401) return 0 ;; *) return 1 ;; esac
 }
 

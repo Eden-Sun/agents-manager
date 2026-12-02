@@ -136,7 +136,7 @@ async fn a_remote_port_that_changes_owner_turns_off_and_stopping_kills_nothing()
     start(&r.e.app, &bot, StartReq::default()).await.unwrap();
     r.fake.vite_exits(5173);
     r.fake.vite(999, 5173, "/Users/me/other");
-    assert_eq!(status(&get(&r.e.app, &bot).await.unwrap()), "off", "port 換主不默默跟過去");
+    assert_eq!(status(&observe_now(&r.e.app, &bot).await.unwrap()), "off", "port 換主不默默跟過去");
 
     r.fake.vite_exits(5173);
     r.fake.vite(101, 5173, "/Users/me/proj/web");
@@ -153,7 +153,7 @@ async fn a_remote_preview_turns_off_when_ssh_confirms_nobody_listens() {
     r.fake.vite(101, 5173, "/Users/me/proj/web");
     start(&r.e.app, &bot, StartReq::default()).await.unwrap();
     r.fake.unlisten(5173);
-    assert_eq!(status(&get(&r.e.app, &bot).await.unwrap()), "off");
+    assert_eq!(status(&observe_now(&r.e.app, &bot).await.unwrap()), "off");
 }
 
 #[tokio::test]
@@ -166,21 +166,21 @@ async fn an_unreachable_remote_host_keeps_the_preview_until_the_grace_runs_out()
 
     r.fake.port_unknown.store(true, SeqCst);
     r.fake.scan_fails.store(true, SeqCst);
-    assert_eq!(status(&get(&r.e.app, &bot).await.unwrap()), "running", "問不到＝沒變");
+    assert_eq!(status(&observe_now(&r.e.app, &bot).await.unwrap()), "running", "問不到＝沒變");
     backdate_unreachable(&bot, REMOTE_UNREACHABLE_GRACE / 2);
-    assert_eq!(status(&get(&r.e.app, &bot).await.unwrap()), "running", "還在寬限內");
+    assert_eq!(status(&observe_now(&r.e.app, &bot).await.unwrap()), "running", "還在寬限內");
 
     r.fake.port_unknown.store(false, SeqCst);
     r.fake.scan_fails.store(false, SeqCst);
-    assert_eq!(status(&get(&r.e.app, &bot).await.unwrap()), "running", "問到一次就重新計時");
+    assert_eq!(status(&observe_now(&r.e.app, &bot).await.unwrap()), "running", "問到一次就重新計時");
     r.fake.port_unknown.store(true, SeqCst);
     r.fake.scan_fails.store(true, SeqCst);
-    assert_eq!(status(&get(&r.e.app, &bot).await.unwrap()), "running");
+    assert_eq!(status(&observe_now(&r.e.app, &bot).await.unwrap()), "running");
     backdate_unreachable(&bot, REMOTE_UNREACHABLE_GRACE / 2);
-    assert_eq!(status(&get(&r.e.app, &bot).await.unwrap()), "running", "前一段已經被問到的那次清掉");
+    assert_eq!(status(&observe_now(&r.e.app, &bot).await.unwrap()), "running", "前一段已經被問到的那次清掉");
 
     backdate_unreachable(&bot, REMOTE_UNREACHABLE_GRACE);
-    let off = get(&r.e.app, &bot).await.unwrap();
+    let off = observe_now(&r.e.app, &bot).await.unwrap();
     assert_eq!(status(&off), "off");
     assert!(off["error"].as_str().unwrap().contains("m4p"), "{off}");
     assert!(r.fake.closed.lock().unwrap().is_empty() && r.fake.listening.lock().unwrap().contains(&5173), "只斷開，不碰遠端行程");

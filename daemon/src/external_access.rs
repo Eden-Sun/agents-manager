@@ -139,6 +139,9 @@ pub(crate) struct Settings {
     enabled: bool,
     available: bool,
     urls: Vec<String>,
+    require_password: bool,
+    password_set: bool,
+    can_manage_password: bool,
 }
 
 #[derive(Serialize)]
@@ -151,23 +154,70 @@ struct SettingsConflict {
 
 #[derive(Deserialize)]
 pub(crate) struct SettingsChange {
-    enabled: bool,
+    enabled: Option<bool>,
+    require_password: Option<bool>,
+    password: Option<String>,
 }
 
-async fn settings(app: &App, listeners: &BTreeMap<SocketAddr, BoundListener>) -> Settings {
+async fn settings(
+    app: &App,
+    listeners: &BTreeMap<SocketAddr, BoundListener>,
+    can_manage_password: bool,
+    origin: Option<String>,
+) -> Settings {
+    let policy = app.external_auth.policy();
+    let available = app.allow_lan();
+    let mut urls = management_urls(listeners, app.port);
+    if let Some(https) = origin.filter(|origin| available && origin.starts_with("https://")) {
+        urls.insert(0, https);
+    }
     Settings {
         enabled: app.cfg.get().await.server.external_access == Some(true),
-        available: app.allow_lan(),
-        urls: management_urls(listeners, app.port),
+        available,
+        urls,
+        require_password: policy.required,
+        password_set: policy.password_set(),
+        can_manage_password,
     }
 }
 
-fn is_local(peer: Option<SocketAddr>, headers: &HeaderMap) -> bool {
+fn tailscale_https_urls(status: &serde_json::Value, port: u16) -> Vec<String> {
+    let Some(web) = status["Web"].as_object() else { return Vec::new() };
+    web.iter().filter_map(|(host, web)| {
+        let url = reqwest::Url::parse(&format!("https://{host}")).ok()?;
+        let proxy = reqwest::Url::parse(web["Handlers"]["/"]["Proxy"].as_str()?).ok()?;
+        let matching_port = proxy.port_or_known_default() == Some(port);
+        let matching_host = matches!(proxy.host_str(), Some("localhost" | "127.0.0.1" | "[::1]"));
+        let https_port = url.port_or_known_default()?.to_string();
+        if url.host_str()?.ends_with(".ts.net")
+            && status["TCP"][https_port]["HTTPS"].as_bool() == Some(true)
+            && matching_host && matching_port
+            && proxy.path() == "/" && proxy.query().is_none() && proxy.fragment().is_none()
+        {
+            Some(url.origin().ascii_serialization())
+        } else {
+            None
+        }
+    }).collect()
+}
+
+async fn discover_tailscale_https(port: u16) -> Vec<String> {
+    let mut command = tokio::process::Command::new("tailscale");
+    command.args(["serve", "status", "--json"]).kill_on_drop(true);
+    let Ok(Ok(output)) = tokio::time::timeout(Duration::from_millis(750), command.output()).await else { return Vec::new() };
+    if !output.status.success() || output.stdout.len() > 1024 * 1024 {
+        return Vec::new();
+    }
+    serde_json::from_slice(&output.stdout).map_or_else(|_| Vec::new(), |status| tailscale_https_urls(&status, port))
+}
+
+pub(crate) fn is_local(peer: Option<SocketAddr>, headers: &HeaderMap) -> bool {
     peer.is_some_and(|peer| peer.ip().to_canonical().is_loopback())
-        && headers
-            .get(header::HOST)
-            .and_then(|value| value.to_str().ok())
-            .is_some_and(is_loopback_host)
+        && headers.get(header::HOST).and_then(|value| value.to_str().ok()).is_some_and(is_loopback_host)
+}
+
+fn managed(local: bool, grant: Option<&Extension<crate::external_auth::Grant>>) -> bool {
+    local || grant.and_then(|value| value.0.session.as_ref()).is_some_and(crate::external_auth::Session::active)
 }
 
 fn external_denied() -> Response {
@@ -230,43 +280,95 @@ pub(crate) async fn until_disconnected(
 pub(crate) async fn get(
     State(app): State<Arc<App>>,
     Extension(principal): Extension<RequestPrincipal>,
+    connect: Result<ConnectInfo<SocketAddr>, axum::extract::rejection::ExtensionRejection>,
+    grant: Option<Extension<crate::external_auth::Grant>>,
+    headers: HeaderMap,
 ) -> Response {
     if principal != RequestPrincipal::User {
         return crate::api::bot_user_only().into_response();
     }
-    let listeners = app.external_access.listeners.lock().await;
-    Json(settings(&app, &listeners).await).into_response()
+    let peer = connect.ok().map(|value| value.0);
+    let local = is_local(peer, &headers);
+    let mut settings = {
+        let listeners = app.external_access.listeners.lock().await;
+        settings(&app, &listeners, managed(local, grant.as_ref()), crate::external_auth::effective_origin(peer, &headers)).await
+    };
+    if settings.available {
+        let mut https = discover_tailscale_https(app.port).await;
+        https.retain(|url| !settings.urls.contains(url));
+        settings.urls.splice(0..0, https);
+    }
+    Json(settings).into_response()
 }
 
 pub(crate) async fn put(
     State(app): State<Arc<App>>,
     Extension(principal): Extension<RequestPrincipal>,
     connect: Result<ConnectInfo<SocketAddr>, axum::extract::rejection::ExtensionRejection>,
+    grant: Option<Extension<crate::external_auth::Grant>>,
     headers: HeaderMap,
     Json(change): Json<SettingsChange>,
 ) -> Response {
     if principal != RequestPrincipal::User {
         return crate::api::bot_user_only().into_response();
     }
-    let mut listeners = app.external_access.listeners.lock().await;
-    let result = if change.enabled {
-        if app.allow_lan() {
-            Ok(())
-        } else if !is_local(connect.ok().map(|info| info.0), &headers) {
-            return StatusCode::FORBIDDEN.into_response();
-        } else {
-            enable(
-                &app,
-                &mut listeners,
-                addresses().context("list network interfaces"),
-                true,
-            )
-            .await
+    let peer = connect.ok().map(|value| value.0);
+    let Some(origin) = crate::external_auth::exact_origin(peer, &headers) else { return crate::external_auth::bad_origin() };
+    let local = is_local(peer, &headers);
+    let can_manage_password = managed(local, grant.as_ref());
+    if (change.password.is_some() || change.require_password.is_some()) && !can_manage_password {
+        return StatusCode::FORBIDDEN.into_response();
+    }
+    let password_changed = change.password.is_some();
+    let hash = if let Some(password) = change.password {
+        match crate::external_auth::password_hash(&app, password).await {
+            Ok(hash) => Some(hash),
+            Err(_) => return (StatusCode::BAD_REQUEST, Json(json!({"error":"invalid_password"}))).into_response(),
         }
     } else {
-        disable(&app, &mut listeners).await
+        None
     };
-    let settings = settings(&app, &listeners).await;
+    let mut listeners = app.external_access.listeners.lock().await;
+    let _authority = app.external_auth.changes.lock().await;
+    if grant.as_ref().is_some_and(|value| !value.0.active()) {
+        return crate::external_auth::login_required();
+    }
+    let was_enabled = app.allow_lan();
+    let saved_enabled = app.cfg.get().await.server.external_access == Some(true);
+    let enabled = change.enabled.unwrap_or(saved_enabled || was_enabled);
+    let enabling = change.enabled == Some(true) && !was_enabled;
+    let disabling = change.enabled == Some(false) && (saved_enabled || was_enabled);
+    if enabling && !local {
+        return StatusCode::FORBIDDEN.into_response();
+    }
+    let mut policy = app.external_auth.policy();
+    let required = change.require_password.unwrap_or(if enabling && !saved_enabled { true } else { policy.required });
+    crate::external_auth::set_password(&mut policy, hash);
+    if required && !policy.password_set() && (enabled || change.require_password == Some(true)) {
+        return (StatusCode::CONFLICT, Json(json!({"error":"password_required"}))).into_response();
+    }
+    let changed = enabling || disabling || policy.required != required || password_changed;
+    let result = if changed {
+        policy.required = required;
+        policy.rotate();
+        if enabling {
+            enable(&app, &mut listeners, addresses().context("list network interfaces"), Some(policy)).await
+        } else if disabling {
+            disable(&app, &mut listeners, policy).await
+        } else {
+            async {
+                persist(&app, None, &policy).await?;
+                app.external_auth.replace(policy);
+                if was_enabled && required {
+                    crate::preview::restrict_local_previews(&app).await;
+                }
+                Ok(())
+            }.await
+        }
+    } else {
+        Ok(())
+    };
+    let settings = settings(&app, &listeners, can_manage_password, Some(origin)).await;
     match result {
         Ok(()) => Json(settings).into_response(),
         Err(error) => (
@@ -281,27 +383,103 @@ pub(crate) async fn put(
     }
 }
 
+async fn persist(app: &App, enabled: Option<bool>, policy: &crate::external_auth::Policy) -> Result<()> {
+    app.cfg.update(|cfg| {
+        if let Some(enabled) = enabled {
+            cfg.server.external_access = Some(enabled);
+        }
+        policy.write(&mut cfg.server);
+        Ok(())
+    }).await.context("save external access setting")
+}
+
+pub(crate) async fn devices(
+    State(app): State<Arc<App>>,
+    Extension(principal): Extension<RequestPrincipal>,
+    connect: Result<ConnectInfo<SocketAddr>, axum::extract::rejection::ExtensionRejection>,
+    grant: Option<Extension<crate::external_auth::Grant>>,
+    headers: HeaderMap,
+) -> Response {
+    if principal != RequestPrincipal::User {
+        return crate::api::bot_user_only().into_response();
+    }
+    if !managed(is_local(connect.ok().map(|value| value.0), &headers), grant.as_ref()) {
+        return StatusCode::FORBIDDEN.into_response();
+    }
+    match crate::external_auth::devices(&app).await {
+        Ok(devices) => ([(header::CACHE_CONTROL, "no-store")], Json(devices)).into_response(),
+        Err(_) => StatusCode::SERVICE_UNAVAILABLE.into_response(),
+    }
+}
+
+pub(crate) async fn revoke_device(
+    State(app): State<Arc<App>>,
+    Extension(principal): Extension<RequestPrincipal>,
+    connect: Result<ConnectInfo<SocketAddr>, axum::extract::rejection::ExtensionRejection>,
+    grant: Option<Extension<crate::external_auth::Grant>>,
+    axum::extract::Path(id): axum::extract::Path<String>,
+    headers: HeaderMap,
+) -> Response {
+    if principal != RequestPrincipal::User {
+        return crate::api::bot_user_only().into_response();
+    }
+    let peer = connect.ok().map(|value| value.0);
+    if crate::external_auth::exact_origin(peer, &headers).is_none() {
+        return crate::external_auth::bad_origin();
+    }
+    let _authority = app.external_auth.changes.lock().await;
+    if !managed(is_local(peer, &headers), grant.as_ref()) {
+        return StatusCode::FORBIDDEN.into_response();
+    }
+    match crate::external_auth::revoke_device(&app, &id).await {
+        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Err(_) => StatusCode::SERVICE_UNAVAILABLE.into_response(),
+    }
+}
+
+pub(crate) async fn revoke_all(
+    State(app): State<Arc<App>>,
+    Extension(principal): Extension<RequestPrincipal>,
+    connect: Result<ConnectInfo<SocketAddr>, axum::extract::rejection::ExtensionRejection>,
+    grant: Option<Extension<crate::external_auth::Grant>>,
+    headers: HeaderMap,
+) -> Response {
+    if principal != RequestPrincipal::User {
+        return crate::api::bot_user_only().into_response();
+    }
+    let peer = connect.ok().map(|value| value.0);
+    if crate::external_auth::exact_origin(peer, &headers).is_none() {
+        return crate::external_auth::bad_origin();
+    }
+    let _authority = app.external_auth.changes.lock().await;
+    if !managed(is_local(peer, &headers), grant.as_ref()) {
+        return StatusCode::FORBIDDEN.into_response();
+    }
+    let mut policy = app.external_auth.policy();
+    policy.rotate();
+    if persist(&app, None, &policy).await.is_err() {
+        return StatusCode::SERVICE_UNAVAILABLE.into_response();
+    }
+    app.external_auth.replace(policy);
+    StatusCode::NO_CONTENT.into_response()
+}
+
 async fn enable(
     app: &Arc<App>,
     listeners: &mut BTreeMap<SocketAddr, BoundListener>,
     ips: Result<BTreeSet<IpAddr>>,
-    persist: bool,
+    policy: Option<crate::external_auth::Policy>,
 ) -> Result<()> {
     let ips = ips?;
-    if persist {
+    if policy.is_some() {
         anyhow::ensure!(!ips.is_empty(), "no active external network interfaces");
         ensure_preview_loopback(app).await?;
     }
     let epoch = app.shutdown.child_token();
-    let sockets = bind_external(app, &ips, listeners, persist).await?;
-    if persist {
-        app.cfg
-            .update(|cfg| {
-                cfg.server.external_access = Some(true);
-                Ok(())
-            })
-            .await
-            .context("save external access setting")?;
+    let sockets = bind_external(app, &ips, listeners, policy.is_some()).await?;
+    if let Some(policy) = policy {
+        persist(app, Some(true), &policy).await?;
+        app.external_auth.replace(policy);
     }
     app.external_access.replace_epoch(Some(epoch.clone()));
     activate(app, listeners, sockets, &epoch);
@@ -325,18 +503,10 @@ async fn ensure_preview_loopback(app: &Arc<App>) -> Result<()> {
 async fn disable(
     app: &Arc<App>,
     listeners: &mut BTreeMap<SocketAddr, BoundListener>,
+    policy: crate::external_auth::Policy,
 ) -> Result<()> {
-    if !app.allow_lan() && app.cfg.get().await.server.external_access != Some(true) {
-        app.external_access.retry_start.store(false, Ordering::Relaxed);
-        return Ok(());
-    }
-    app.cfg
-        .update(|cfg| {
-            cfg.server.external_access = Some(false);
-            Ok(())
-        })
-        .await
-        .context("save external access setting")?;
+    persist(app, Some(false), &policy).await?;
+    app.external_auth.replace(policy);
     app.external_access.replace_epoch(None);
     let stopped = std::mem::take(listeners);
     for bound in stopped.values() {
@@ -476,7 +646,7 @@ async fn start_listeners(
             app,
             &mut listeners,
             list_interfaces().context("list network interfaces"),
-            false,
+            None,
         )
         .await
         {
@@ -504,7 +674,7 @@ async fn refresh_interfaces(
     }
     let Ok(ips) = list_interfaces() else { return };
     let Some(epoch) = epoch else {
-        let _ = enable(app, &mut live, Ok(ips), false).await;
+        let _ = enable(app, &mut live, Ok(ips), None).await;
         return;
     };
     let targets = external_targets(app, &ips);

@@ -641,7 +641,9 @@ export class MockTransport implements Transport {
   readonly remoteCargo = new MockRemoteCargo()
   buildScene: MockBuildScene = 'idle'
   readonly integrationUpdates = new MockIntegrationUpdates()
-  externalAccess = false
+  externalAccess = typeof location !== 'undefined' && new URLSearchParams(location.search).get('external-settings') === '1'
+  private externalPassword = this.externalAccess
+  private externalPasswordRequired = this.externalAccess
   autoUpdate = { claude: false, codex: true, agy: false, grok: false }
   stopHooks: { host: string; identity: string | null; codex_home: string; status: string; kill_guard: string }[] = [
     { host: 'local', identity: null, codex_home: '/home/me/.codex', status: 'trusted', kill_guard: 'trusted' },
@@ -1266,9 +1268,21 @@ export class MockTransport implements Transport {
     if (method === 'POST' && seg[0] === 'update-chain' && seg.length === 1) return this.updateChain(Array.isArray(b.installs) ? (b.installs as Rec[]) : [])
     if (method === 'POST' && seg[0] === 'hosts' && seg[2] === 'herdr-update' && seg.length === 3) return this.herdrUpdate.start(decodeURIComponent(seg[1]), b)
     if (rawPath === '/settings/external-access' && (method === 'GET' || method === 'PUT')) {
-      if (method === 'PUT') this.externalAccess = b.enabled === true
-      return { enabled: this.externalAccess, available: this.externalAccess, urls: this.externalAccess ? ['http://192.168.1.42:7788', 'http://100.85.42.11:7788'] : [] }
+      if (method === 'PUT') {
+        if (typeof b.enabled === 'boolean') this.externalAccess = b.enabled
+        if (typeof b.require_password === 'boolean') this.externalPasswordRequired = b.require_password
+        if (typeof b.password === 'string' && b.password) this.externalPassword = true
+      }
+      return {
+        enabled: this.externalAccess,
+        available: this.externalAccess,
+        require_password: this.externalPasswordRequired,
+        password_set: this.externalPassword,
+        can_manage_password: true,
+        urls: this.externalAccess ? ['https://agm.example.ts.net', 'http://192.168.1.42:7788'] : [],
+      }
     }
+    if (rawPath.startsWith('/settings/external-access/')) return method === 'GET' ? [] : null
     if (method === 'GET' && rawPath === '/settings/auto-update') return { ...this.autoUpdate }
     if (method === 'PUT' && rawPath === '/settings/auto-update') {
       for (const k of ['claude', 'codex', 'agy', 'grok'] as const) if (typeof b[k] === 'boolean') this.autoUpdate[k] = b[k]

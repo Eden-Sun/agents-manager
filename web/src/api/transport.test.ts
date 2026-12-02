@@ -3,13 +3,13 @@ import assert from 'node:assert/strict'
 import { HttpTransport } from './transport'
 import { ApiError } from './types'
 
-type Call = { url: string; token: string | undefined; method: string }
+type Call = { url: string; token: string | undefined; authorization: string | undefined; method: string }
 
 function stubFetch(handler: (c: Call) => { status: number; body: unknown }) {
   const calls: Call[] = []
   globalThis.fetch = (async (input: string, init?: RequestInit) => {
     const headers = (init?.headers ?? {}) as Record<string, string>
-    const call = { url: String(input), token: headers['X-AM-Token'], method: init?.method ?? 'GET' }
+    const call = { url: String(input), token: headers['X-AM-Token'], authorization: headers.Authorization, method: init?.method ?? 'GET' }
     calls.push(call)
     const { status, body } = handler(call)
     return {
@@ -240,4 +240,29 @@ test('FormData 原樣送出，不加 JSON Content-Type（讓瀏覽器帶 multipa
   assert.deepEqual(out, { text: 'ok' })
   assert.equal(seen?.body, form)
   assert.equal((seen?.headers as Record<string, string>)['Content-Type'], undefined)
+})
+
+
+test('an external device uses bearer headers for bootstrap, writes, and file fetches', async () => {
+  const t = new HttpTransport()
+  const token = 'a'.repeat(43)
+  const file = new Blob(['fixture'], { type: 'text/plain' })
+  const calls = stubFetch((c) => {
+    if (c.url === '/api/auth/login') return { status: 200, body: { access_token: token } }
+    if (c.url === '/api/session') return { status: 200, body: { mode: 'device' } }
+    if (c.url === '/api/attachments/fixture') return { status: 200, body: file }
+    return { status: 200, body: {} }
+  })
+  await t.login('fixture')
+  await t.session()
+  await t.request('PUT', '/settings/external-access', { require_password: true })
+  const url = await t.blobUrl('/attachments/fixture')
+  URL.revokeObjectURL(url)
+  assert.equal(calls[0].authorization, undefined)
+  for (const call of calls.slice(1)) {
+    assert.equal(call.authorization, `Bearer ${token}`)
+    assert.equal(call.token, undefined)
+    assert.ok(!call.url.includes(token))
+  }
+  assert.equal(calls[1].method, 'POST')
 })

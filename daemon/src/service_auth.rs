@@ -22,6 +22,7 @@ pub fn allows(id: &str, method: &str, path: &str) -> bool {
             | (HERDR_UPGRADE, "POST", "/api/services/herdr-upgrade/notify")
     );
     exact
+        || IDS.contains(&id) && matches!(method, "GET" | "HEAD") && path == "/api/healthz"
         || id == DAEMON_SWAP && method == "POST" && one_id_under(path, "/api/services/daemon-swap/probe/")
         || id == HERDR_UPGRADE && method == "POST" && one_id_under(path, "/api/services/herdr-upgrade/resume/")
 }

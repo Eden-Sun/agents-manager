@@ -2650,11 +2650,11 @@ pid 不拿去對 listen port。agy 的登入 TUI 會在 127.0.0.1 自己開兩�
   指到 scratchpad 的絕對路徑、`..` 或符號連結一律 404。**分享入口（§20）維持單層**：portal 的 `/api/files` 只列 outbox 最上層、`/api/files/{name}` 只認單一檔名，外部使用者的清單與下載面不隨子資料夾擴大。禁放清單在 daemon 端再擋一次（檔名＋檔頭：`SQLite format 3`、PEM 私鑰），不列、下載 404。
 - 舊的 `/api/bots/{id}/scratchpad*` 明確 404。
 - 網頁「檔案暫存」下半段「bot 給你的檔案」：每列標剩餘時間（剩不到 10 分鐘用警告色），附件下載（UI-DECISIONS）。下載中切到別的 bot 時，舊那趟回來的結果只交付檔案或通知（會寫明是哪顆 bot 的），不改目前 bot 的清單、重讀或下載中狀態（#1805）。
-  .html／.htm 的 ↗ 直接在新分頁打開完整頁面（使用者 2026-11-18：「.html 預覽不需要沙箱化」，取代同日稍早的 sandbox iframe 版）：後端不變（仍 octet-stream、`inline` 模式絕不回 text/html）；前端用帶 token 的下載取回檔案，重包成 `text/html;charset=utf-8` 的 blob URL，`window.open` 先開空白頁（`opener = null`）再導過去，分頁關閉後回收——跟其他預覽同一條流程，不包 iframe、不加 CSP，所以頁面裡的外部 script／樣式／圖片（CDN 的 Chart.js 等）可載入。**接受的風險**：blob URL 與主應用同源，bot 產的 html 以同源身分執行（讀得到 storage／token、打得到 API）。`INLINE_PREVIEW_EXTENSIONS` 語意不變，svg 不在範圍。
+  .html／.htm 的 ↗ 先開可信空白分頁並清除 opener，從已驗證的檔案 API 取內容，再以 `sandbox="allow-scripts"` 的 opaque origin iframe 顯示。報表可載入 CDN 腳本、樣式與圖片，無法讀取管理頁的儲存或借用管理憑證。SVG 附件的顯示轉成點陣圖，原始檔走強制下載。
   子資料夾裡的檔顯示成 `資料夾/檔名`（資料夾前綴淡色），存檔名只取最後一段。
   圖檔（PNG/JPEG/GIF/WebP）滑鼠停 150ms 或鍵盤聚焦就在那一列左邊浮出預覽（使用者 2026-09-18），走同一支下載 API 抓成 blob，快取最多 12 張、換 bot 全部釋放；手機沒有 hover，照舊點一下下載。
   瀏覽器能直接顯示的格式（PDF 為主，以及點陣圖、純文字/Markdown/JSON 等；#1866）每列提供預覽按鈕（「↗」），點擊時以帶認證的 Blob URL 開啟新分頁展示且不觸發下載，關閉分頁後回收 Blob URL；非白名單格式或可執行檔案維持僅下載。
-  **預覽安全邊界（#1868）**：前端建立之 `blob:` URL 與主畫面同源，伺服器回應之 CSP sandbox 對該分頁無效；實際防止 XSS 的防線是後端嚴格的 MIME 白名單（只映射到純文字、圖片、JSON 與 PDF，排除所有可執行類型）。未來若要新增 SVG 或 HTML 預覽，不能依賴 CSP 擋腳本，必須另行設計隔離容器（如獨立 sandbox iframe）。
+  **預覽安全邊界**：同源 blob 只用於安全類型。HTML 以沙箱顯示，SVG 的瀏覽器顯示來源是點陣 blob。
 - **驗證跟真正讀檔是同一個 fd（issue #89，2026-09-17）**：下載（`outbox::file`）與 `GET /api/bots/{id}/local-image`
   以前都是「驗證路徑（canonicalize＋containment＋metadata）」與「用路徑名字重新 open 讀內容」分開兩步，寫得到那個目錄的
   process（bot 自己）能在兩步之間把驗證通過的路徑換成指到界線外的符號連結。現在共用 `trusted_open`（`crates/am-base/src/trusted_open.rs`）：
@@ -3521,12 +3521,12 @@ max_input_chars={n}
   跟本機「掃描失敗當沒變」一致：SSH 問不到（連線失敗、逾時、非 0）＝沒變，保持現狀（`PreviewEnv::port_state` 回 `None`）；只有 SSH 成功且明確查到
   port 沒人 listen 或換主（pid 與 cwd 都不同）才轉 `off`。連續問不到超過 120 秒才轉 `off`，`error` 寫原因（`off` 的回應此時帶 `error`）；
   問到一次就重新計時，計時只在記憶體（daemon 重啟重算）。使用者 2026-11-30 修正。
-  **代理與網頁（P1b／P1c）**：瀏覽器不直連遠端，一律經 daemon 的**單一預覽 listener**（`[preview] proxy_port`，預設 7800，常駐 loopback，
+  **代理與網頁（P1b／P1c）**：遠端預覽與已登入外部裝置的本機預覽，都經 daemon 的**單一預覽 listener**（`[preview] proxy_port`，預設 7800，常駐 loopback，
   `external_access` 開啟時增綁外部介面位址；7790 是分享入口，不能共用）。它跟管理 UI 不同 origin（port 不同），預覽頁的腳本讀不到 UI 的 localStorage／token。
   對外網址是 `[preview] public_base_url`（例：`tailscale serve --bg --https=9443 http://127.0.0.1:7800` 掛成 `https://<主機>:9443`，tailnet only）；
   沒設時是 `http://<瀏覽器連 daemon 的 host>:<proxy_port>`，只有 http 管理頁能用。網頁對遠端 bot（回應 `remote: true`，或專案主機不是本機）不畫本機那套：
   `off`／`failed` 只列遠端掃到的 dev server 與「接上」，沒有「啟動預覽」；`running` 先 `POST …/preview/ticket` 取 60 秒一次性票，iframe 開票網址
-  （兌成 HttpOnly cookie 後 302 到 `/`，Vite 的 `/@vite/client` 與 HMR websocket 都從 `/` 走，不必改 `base`）。「重新整理」與「在新分頁開」各取一張新票
+  （用預覽 origin 的 POST 兌成 30 分鐘的 HttpOnly cookie 再進入 `/`，Vite 的 `/@vite/client` 與 HMR websocket 都從 `/` 走，不必改 `base`）。「重新整理」與「在新分頁開」各取一張新票
   （票只能兌一次）。https 管理頁沒設 `public_base_url` → 409 `preview_public_url_required`，網頁不放 iframe、改顯示要設定什麼（不讓混合內容默默被擋）。
   **第一期限制**：同一個瀏覽器同時只有一個遠端預覽有效（cookie 只有一顆，後取的票覆蓋前一顆），網頁在預覽上方常駐說明，回來按「重新整理」重新接上。
   bot 沒在跑（沒有 running 的 run／pane）409 `bot_not_running`：要起新的才需要，pane 要切在它旁邊；接上既有的不需要。
@@ -3710,7 +3710,7 @@ child 把長工作（遠端 cargo）丟到背景就結束回合：agent 真的 i
 完整契約在 `API.md`；這裡只記存取控制與 WS 語意。
 
 ### 7.1 存取控制
-- Vite 開發代理在 `/api`、`/hook` 與 `/ws` 保留原始 Host 與 Origin，包含 WebSocket upgrade。開發代理先檢查 Host allowlist，且只有 TCP loopback 對端可以使用 loopback Host。區網與 Tailscale Serve 的請求由 daemon 依外部連線設定處理。
+- Vite 開發代理在 `/api`、`/hook` 與 `/ws` 保留原始 Host 與 Origin，包含 WebSocket upgrade。開發代理先檢查 Host allowlist，且只有 TCP loopback 對端可以使用 loopback Host。區網與 Tailscale Serve 的請求由 daemon 依外部連線與密碼設定處理。代理會移除非 loopback 對端送入的 `X-Forwarded-Proto`。
 - 新安裝只聽 `127.0.0.1`，管理埠取自 `[server] listen`。在「環境設定 → 主機」啟用 `[server] external_access` 後，daemon 另綁可用的非 loopback 介面位址，顯示可複製的區網／Tailscale 網址。本機 listener 持續運作。關閉時立即收掉外部 listener 並中斷外部 HTTP／WebSocket，包含經 loopback 轉入但使用 `.ts.net` Host 的 Tailscale Serve。7800 預覽代理與受管 dev server 同步收斂，7790 分享入口維持獨立。
 - 只有 User principal 可改，關閉時只能從 loopback 對端與 loopback Host 啟用。啟用先綁埠，再寫設定，失敗回原狀。新安裝在建立資料庫或 UI token 前先落盤 `external_access = false`。既有設定及資料且未設定欄位時，Linux／macOS 直接執行的安裝寫入 `true`，打包版 macOS app 與 Windows 寫入 `false`。啟動前已存在的資料庫或 UI token 用於辨識舊安裝。
 - 設定已開啟、啟動時列舉介面失敗，外部連線維持關閉並每 5 秒重試。設定頁的開關反映已保存的意圖，開著的設定頁持續刷新可連狀態，等待期間也可直接關閉並停止重試。預覽代理的 loopback 埠未就緒時由同一個刷新循環重試，綁定成功後再加入已啟用的外部位址。
@@ -3718,15 +3718,14 @@ child 把長工作（遠端 cargo）丟到背景就結束回合：agent 真的 i
 - macOS 手動啟用時，外部位址若遇到埠已被占用，會短暫重試約 100 ms，讓尚未執行新程式的子行程有時間釋放繼承的 listener。
 - 啟動時產生 UI token 寫 `~/.config/agents-manager/ui-token`，**權限一律 0600**（issue #512）：新檔走 `write_private`
   （先建 0600 的暫存檔再 rename，明文 token 不會先躺在一個 0644 的 inode 上），開機讀到既有檔時發現權限比 0600 寬就修回來、
-  修不動記 WARN 但不擋開機。`GET /api/session`（**TCP 對端**須為 loopback，且 `Origin`、`Host`（若有）的主機都須是 `127.0.0.1`／`localhost`／`[::1]`：同源 GET 不帶 Origin，DNS rebinding 的頁面只有 Host 看得出來；外部連線啟用時允許外部對端，仍檢查 Host／Origin）回 User token；帶 Bot 或 Service header 一律 403 `user_only`，不把共用 UI token 回給機器 principal；
-  其餘 `/api/*` 接受 User `X-AM-Token`、Bot 成對 `X-AM-Bot-Id`＋`X-AM-Bot-Token`，或路徑限定的 service 成對 `X-AM-Service-Id`＋`X-AM-Service-Token`；
-  出現 Bot／service header 即選該身份，缺欄、錯誤或混帶其他 principal 一律拒絕，不降級成 User。沒帶 Bot／service header 且帶有效共用 UI token 就是 User，
-  這保留使用者接受的 LAN／共用 token 風險，不做額外人類證明。`/ws` 維持 `?token=`；`Origin` 存在時主機須為本機。
+  修不動記 WARN 但不擋開機。本機免密需 loopback TCP 對端與 loopback Host，`.ts.net` 即使經 loopback 仍屬外部。Browser bootstrap 用 `POST /api/session`。本機與外部免密的 CLI 可用 `GET /api/session`，取得共用 token 都要帶相符的完整 Origin。
+- 首次開啟外部連線預選「其他裝置需要密碼」，升級時已開放的安裝保留免密。存 `[server] external_auth_required`、Argon2id 加鹽雜湊與隨機世代。設定、變更密碼、撤銷裝置立即生效，改密碼、登出全部或切換連線模式會撤銷已有外部授權。Bot 與 Service principal 無權調整。
+- 外部裝置登入後取得 256-bit 隨機憑證，只存於該管理 origin 的瀏覽器儲存，透過 `Authorization: Bearer` 發送。SQLite schema 117 的 `external_device_sessions` 存摘要、簽發 origin、世代與 90 天期限，重啟後仍可驗證。寫入、登入、領票與 WebSocket 驗精確 Origin。HTTP 也能登入，頁面會提醒密碼可能被截取並用於 HTTPS。預覽有獨立短效 Cookie。管理 WebSocket 和 shell stream 使用 30 秒一次性升級票。
+- Bot／child／service 身份持續使用各自明示的憑證與 scope。混帶不同 principal 的憑證一律拒絕。
   Bot proof 重用 `bots.hook_token`；pane 一律注入 `AM_BOT_TOKEN`，hooks 開啟時另注入 `AM_HOOK_TOKEN`。User 用 `POST /api/bots/{id}/credential/rotate` 輪替；執行中的 bot 將 restart intent 與新 token 同 transaction 提交，交易失敗不改舊值，提交後舊值即刻失效，
   活 bot 重啟取得新值、停止 bot 下次啟動取得。child 不是獨立 principal：它的 pane 由母 bot 開、herdr shim 帶下的是**母 bot 的** `AM_BOT_ID`／token，
   daemon 原地重啟 child 也不重建 env，所以對 child 輪替回 409 `child_uses_parent_credential`；若母 bot 有仍活著的 child／grandchild 後代 pane 繼承憑證，輪替亦回 409 `live_children_use_credential` 並列出依賴後代，不改 token、不重啟。child 以母 bot 的名義呼叫 API（跟它本來就能替母 bot 做事同一條界線）。Service token 在 `<data_dir>/service-tokens/` 建立（目錄 0700、token 檔 0600），重啟保持不變；`/api/capabilities` 的
   `service_principals` 標記代表 launchd clients 不得在憑證遺失時退回 User。service scope 與固定維運 route 見 API.md。
-  外部連線啟用時，通過 Host／Origin allowlist 的請求即使來自外部也能取得 UI token。
 - `/hook/*`、`/relay/announce`、`/relay/pane`、`/relay/spawn/begin`、`/relay/spawn/finish`、`/relay/spawn/abort`、`/relay/spawn/claim` 驗 **per-bot** `X-AM-Bot-Token`。
   shim 在建立會繼承 bot proof 的 pane／child agent 前取得 spawn permit；permit 捕獲目前 host、session 與可選的 active run；managed shell 沒有 active run 時仍可取得 permit，這允許母 CLI 停止後、同 host/session 上仍執行的 child 繼續建立 pane。輪替在讀 descendants 前立起同 daemon 共用的 fence。permit 未完成且未過期（60 秒；`agent start` 帶 `--timeout` 時涵蓋它再加 30 秒、上限 330 秒）時輪替回 409，fence 存在時 shim 不呼叫 herdr；`finish` 確認 host、session 與 active run 仍符合 permit（run 仍缺席可完成；run 出現或 ID 改變、host/session 改變則拒絕），再用捕獲的 herdr session 呼叫 `pane.get` 確認 pane 存在（空 shell pane 不要求已有 agent），原子綁定唯一 `pane_id` 並登記到 `panes` inventory 才釋放 permit。找不到 pane 時回 503 並保留 permit，允許相同 pane id 重試。同一 permit 並行重送不能登記第二個 pane，finish 註冊期間的 abort 不會釋放它；登記失敗保留 pane 綁定，只有相同 pane id 可重試（不同 id 回 409）。herdr 失敗且沒有新 pane id、或 shim 被中斷，走 `POST /relay/spawn/abort` 釋放（#664）。Bot 或 DB 讀取失敗時 spawn／rotation 都 fail closed。遠端 bot 以 `AM_DAEMON_URL` 取得 permit；沒有位址或 daemon 不可達時拒絕開 child。
 
@@ -4831,8 +4830,7 @@ SQLite 池健康探測獨立於使用 DB 的業務巡邏：每 30 秒檢查池�
   `web/bun.lock` 變了才 `bun install` 並重啟 vite；install 失敗不砍還在跑的 vite，並留下待安裝標記，之後每輪重試到成功。原始碼變動靠 HMR。**5173 看到的 = 已合併進 origin/main 的事實。** 共用工作樹不再被 5173 使用（它永遠有別人的 WIP、pull 不了）。
 - **bot 驗自己未提交的改動用自己的 port**（例如 5188、`VITE_MOCK=1`），自己起自己收。5173 是使用者的視窗。其他 port 不歸看門狗管。
 - **runtime 是 node 不是 bun**：`node web/node_modules/vite/bin/vite.js`。bun 的 upgrade socket 沒有 `destroySoon`，daemon 一重啟代理斷線 vite 就 crash。bun 只用來 build 與裝套件。
-- **必綁 `--host 0.0.0.0`**（手機／LAN／Tailscale）；`vite.config.ts` 也設 `server.host: true`，手動起的也對外。代理把 `Origin` 改寫成 daemon 位址。
-  代價：同網段裝置都能透過 5173 的 `/api` 代理打到 7788。
+- **必綁 `--host 0.0.0.0`**（手機／LAN／Tailscale）；`vite.config.ts` 也設 `server.host: true`，手動起的也對外。代理保留 `Host` 與 `Origin`，外部請求仍受 daemon 的外部連線與密碼設定限制。
 - **看門狗** launchd `com.agm.dev-server`（Linux 是 systemd user timer，§18.2e）：`StartInterval 60`（使用者指示；推上去後最多一分鐘可見）、`RunAtLoad`，跑 `bun run supervisor/AGM/bin/dev-server-kick.ts`（來源檔是 `scripts/ops/dev-server-kick.ts`，手動 install，見 §18.2a 與 `scripts/ops/README.md`），
   plist 的 `PATH` 要含 `/opt/homebrew/bin` 與 `~/.local/bin`（launchd 不給登入 shell 的 PATH）。行為：
   1. **健康 = 對外可達**：`lsof -nP -iTCP:5173 -sTCP:LISTEN -Fpn`（要用 `-F` 機器格式；Linux 用 `ss -Hltnp 'sport = :5173'` 的本地位址欄，Ubuntu server 不保證有 lsof，#676）綁 `*`／`0.0.0.0`／`[::]` 且 curl 127.0.0.1 有回應 → exit 0、不寫 log。只綁 loopback 的是**錯誤實例**。
@@ -4842,7 +4840,7 @@ SQLite 池健康探測獨立於使用 DB 的業務巡邏：每 30 秒檢查池�
   4. 沒人聽 → `node vite.js --host 0.0.0.0 --port 5173 --strictPort`，用 `Bun.spawn` 的 `detached` ＋ `unref()` 脫離（**不是 `nohup`**；launchd 會在 kick 結束後收掉整個 job 的程序群），stdout／stderr 以附加模式接到 `dev-server.log`；≤ 15 秒複驗；失敗交下一輪，不在腳本內重試。
   5. 健康檢查的 `fetch` 有 3 秒逾時。「健康」還要求這一輪沒有因為 `web/bun.lock` 變動而需要重啟；需要重啟、但占用 port 的不是孤兒 vite 時不搶，留給下一輪。
   log：`supervisor/AGM/dev-server.log`、`dev-server.launchd.log`。
-- **驗證**（改規則或腳本後）：kill vite → 跑一次 kick → `curl 127.0.0.1:5173/`、`<LAN IP>:5173/`、`<LAN IP>:5173/api/session` 都 200。LAN IP 用 `route -n get default` 的介面問，不寫死 `en0`。
+- **驗證**（改規則或腳本後）：kill vite → 跑一次 kick → loopback 與 LAN 的 SPA 首頁皆回 200。LAN 的 `/api/session` 依設定回 403（外部連線關閉）、401（需要登入）或 200（免密或已登入）。LAN IP 用 `route -n get default` 的介面問，不寫死 `en0`。
 
 ### 18.2 正式 daemon 的定義與例行更新
 

@@ -207,7 +207,7 @@ function StoredThumb({ item, onOpen }: { item: Attachment; onOpen: () => void })
       data-viewable-image={isImage || undefined}
       className={`msg-attachment${isImage ? '' : ' file'}${isImage && !url && !failure ? ' loading' : ''}${failure ? ' failed' : ''}`}
       title={`${item.name} · ${formatSize(item.size)}\n${item.path}${failure ? `\n${failureHint(failure)}` : ''}`}
-      onClick={(event) => { if (!isImage || !openImage(event)) onOpen() }}
+      onClick={(event) => { if (item.mime === 'image/svg+xml' || !isImage || !openImage(event)) onOpen() }}
     >
       {isImage ? (
         url ? (
@@ -303,6 +303,11 @@ function Lightbox({ item, onClose }: { item: Attachment; onClose: () => void }) 
             {item.name} · {formatSize(item.size)}
           </span>
           <code className="lightbox-path mono">{item.path}</code>
+          {item.mime === 'image/svg+xml' && <button type="button" className="mini-btn" onClick={() => {
+            void api.downloadOriginalAttachment(item.id, item.name).catch((error: unknown) => {
+              useStore.getState().notify('error', error instanceof Error ? error.message : String(error))
+            })
+          }}>{t('下載原始 SVG')}</button>}
           <button type="button" className="mini-btn" ref={closeRef} onClick={onClose}>
             {t("關閉")}
           </button>

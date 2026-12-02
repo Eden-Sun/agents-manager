@@ -474,9 +474,9 @@ async fn get_advances_starting_to_running_and_emits() {
     let bot = running_bot(&r, "alfa").await;
     start(&r.e.app, &bot, StartReq::default()).await.unwrap();
     let seq = r.e.app.current_seq();
-    assert_eq!(status(&get(&r.e.app, &bot).await.unwrap()), "starting");
+    assert_eq!(status(&observe_now(&r.e.app, &bot).await.unwrap()), "starting");
     r.fake.listen(5180);
-    assert_eq!(status(&get(&r.e.app, &bot).await.unwrap()), "running");
+    assert_eq!(status(&observe_now(&r.e.app, &bot).await.unwrap()), "running");
     assert!(r.e.app.current_seq() > seq, "preview_changed 有發出去");
     let map = state_map(&r.e.app.db).await.unwrap();
     assert_eq!(map[&bot], json!({"status": "running", "port": 5180, "source": "spawned"}));
@@ -489,23 +489,23 @@ async fn every_preview_body_says_whether_the_dev_server_is_reachable_from_elsewh
     let r = rig().await;
     assert!(!r.e.app.allow_lan(), "測試的 App 預設 allow_lan 關著");
     let bot = running_bot(&r, "alfa").await;
-    assert_eq!(get(&r.e.app, &bot).await.unwrap()["lan"], json!(false));
+    assert_eq!(observe_now(&r.e.app, &bot).await.unwrap()["lan"], json!(false));
     assert_eq!(start(&r.e.app, &bot, StartReq::default()).await.unwrap()["lan"], json!(false));
     r.fake.listen(5180);
-    let running = get(&r.e.app, &bot).await.unwrap();
+    let running = observe_now(&r.e.app, &bot).await.unwrap();
     assert_eq!(status(&running), "running");
     assert_eq!(running["lan"], json!(false));
     assert_eq!(stop(&r.e.app, &bot).await.unwrap()["lan"], json!(false));
 
     r.e.app.set_allow_lan_for_test(true);
-    assert_eq!(get(&r.e.app, &bot).await.unwrap()["lan"], json!(true), "開著就是 true，不是寫死的");
+    assert_eq!(observe_now(&r.e.app, &bot).await.unwrap()["lan"], json!(true), "開著就是 true，不是寫死的");
 }
 
 #[tokio::test]
 async fn never_started_is_off_and_absent_from_state() {
     let r = rig().await;
     let bot = running_bot(&r, "alfa").await;
-    let off = get(&r.e.app, &bot).await.unwrap();
+    let off = observe_now(&r.e.app, &bot).await.unwrap();
     assert_eq!(status(&off), "off");
     assert_eq!(off["candidates"], json!([r.e.repo.join("web").to_string_lossy()]));
     assert_eq!(off["others"], json!([]));
@@ -520,7 +520,7 @@ async fn a_start_that_never_listens_fails_with_the_pane_tail() {
     *r.fake.tail.lock().unwrap() = "error: port 5180 is in use\n".into();
     let old = (chrono::Utc::now() - chrono::Duration::seconds(61)).to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
     sqlx::query("UPDATE bot_previews SET started_at = ? WHERE bot_id = ?").bind(old).bind(&bot).execute(&r.e.app.db).await.unwrap();
-    let body = get(&r.e.app, &bot).await.unwrap();
+    let body = observe_now(&r.e.app, &bot).await.unwrap();
     assert_eq!(status(&body), "failed");
     let err = body["error"].as_str().unwrap();
     assert!(err.contains("port 5180 is in use"), "{err}");
@@ -536,7 +536,7 @@ async fn retry_closes_a_failed_preview_pane_before_spawning_again() {
     let old = (chrono::Utc::now() - chrono::Duration::seconds(61)).to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
     sqlx::query("UPDATE bot_previews SET started_at = ? WHERE bot_id = ?").bind(old).bind(&bot).execute(&r.e.app.db).await.unwrap();
 
-    assert_eq!(status(&get(&r.e.app, &bot).await.unwrap()), "failed");
+    assert_eq!(status(&observe_now(&r.e.app, &bot).await.unwrap()), "failed");
     assert!(r.fake.closed.lock().unwrap().is_empty(), "失敗當下仍保留 pane，應由重試清理");
 
     let second = start(&r.e.app, &bot, StartReq::default()).await.unwrap();
@@ -558,7 +558,7 @@ async fn stopping_a_failed_preview_does_not_close_a_pane_reused_by_another_activ
         .execute(&r.e.app.db)
         .await
         .unwrap();
-    assert_eq!(status(&get(&r.e.app, &bot).await.unwrap()), "failed");
+    assert_eq!(status(&observe_now(&r.e.app, &bot).await.unwrap()), "failed");
 
     sqlx::query("UPDATE runs SET pane_id = ? WHERE bot_id = ?")
         .bind(&reused_pane)
@@ -585,7 +585,7 @@ async fn retrying_a_failed_preview_does_not_close_a_pane_seen_after_the_preview_
         .execute(&r.e.app.db)
         .await
         .unwrap();
-    assert_eq!(status(&get(&r.e.app, &bot).await.unwrap()), "failed");
+    assert_eq!(status(&observe_now(&r.e.app, &bot).await.unwrap()), "failed");
     let preview_updated_at: String = sqlx::query_scalar("SELECT updated_at FROM bot_previews WHERE bot_id = ?")
         .bind(&bot)
         .fetch_one(&r.e.app.db)
@@ -623,16 +623,16 @@ async fn a_running_preview_whose_vite_died_fails_and_one_whose_pane_was_closed_g
     let bot = running_bot(&r, "alfa").await;
     start(&r.e.app, &bot, StartReq::default()).await.unwrap();
     r.fake.listen(5180);
-    assert_eq!(status(&get(&r.e.app, &bot).await.unwrap()), "running");
+    assert_eq!(status(&observe_now(&r.e.app, &bot).await.unwrap()), "running");
     r.fake.unlisten(5180);
-    assert_eq!(status(&get(&r.e.app, &bot).await.unwrap()), "failed");
+    assert_eq!(status(&observe_now(&r.e.app, &bot).await.unwrap()), "failed");
 
     let again = start(&r.e.app, &bot, StartReq::default()).await.unwrap();
     let pane = again["pane_id"].as_str().unwrap().to_string();
     r.fake.listen(5180);
-    assert_eq!(status(&get(&r.e.app, &bot).await.unwrap()), "running");
+    assert_eq!(status(&observe_now(&r.e.app, &bot).await.unwrap()), "running");
     r.fake.kill_pane(&pane);
-    assert_eq!(status(&get(&r.e.app, &bot).await.unwrap()), "off");
+    assert_eq!(status(&observe_now(&r.e.app, &bot).await.unwrap()), "off");
 }
 
 #[tokio::test]
@@ -644,7 +644,7 @@ async fn stop_closes_the_pane_and_frees_the_port() {
     let pane = started["pane_id"].as_str().unwrap().to_string();
     assert_eq!(stop(&r.e.app, &a).await.unwrap(), json!({"status": "off", "lan": false}));
     assert_eq!(r.fake.closed.lock().unwrap().clone(), vec![pane]);
-    assert_eq!(status(&get(&r.e.app, &a).await.unwrap()), "off");
+    assert_eq!(status(&observe_now(&r.e.app, &a).await.unwrap()), "off");
     assert!(state_map(&r.e.app.db).await.unwrap().is_empty());
     assert_eq!(start(&r.e.app, &b, StartReq::default()).await.unwrap()["port"], 5180, "5180 放出來了");
     let c = running_bot(&r, "charlie").await;
@@ -673,7 +673,7 @@ async fn stopping_the_bot_takes_its_preview_with_it() {
     let pane = start(&r.e.app, &bot, StartReq::default()).await.unwrap()["pane_id"].as_str().unwrap().to_string();
     stop_for_bot(&r.e.app, &bot).await;
     assert_eq!(r.fake.closed.lock().unwrap().clone(), vec![pane]);
-    assert_eq!(status(&get(&r.e.app, &bot).await.unwrap()), "off");
+    assert_eq!(status(&observe_now(&r.e.app, &bot).await.unwrap()), "off");
 }
 
 #[tokio::test]
@@ -682,7 +682,7 @@ async fn a_preview_whose_bot_no_longer_runs_is_reaped_on_the_next_look() {
     let bot = running_bot(&r, "alfa").await;
     let pane = start(&r.e.app, &bot, StartReq::default()).await.unwrap()["pane_id"].as_str().unwrap().to_string();
     sqlx::query("UPDATE runs SET state = 'exited' WHERE bot_id = ?").bind(&bot).execute(&r.e.app.db).await.unwrap();
-    assert_eq!(status(&get(&r.e.app, &bot).await.unwrap()), "off");
+    assert_eq!(status(&observe_now(&r.e.app, &bot).await.unwrap()), "off");
     assert_eq!(r.fake.closed.lock().unwrap().clone(), vec![pane]);
 }
 
@@ -758,8 +758,8 @@ async fn startup_reconcile_matches_rows_against_panes_and_ports() {
     start(&r.e.app, &c, StartReq::default()).await.unwrap();
     r.fake.listen(5180);
     r.fake.listen(5181);
-    assert_eq!(status(&get(&r.e.app, &a).await.unwrap()), "running");
-    assert_eq!(status(&get(&r.e.app, &b).await.unwrap()), "running");
+    assert_eq!(status(&observe_now(&r.e.app, &a).await.unwrap()), "running");
+    assert_eq!(status(&observe_now(&r.e.app, &b).await.unwrap()), "running");
     let app2 = testing::restart_app(&r.e).await;
     *app2.preview_env.lock().unwrap() = Some(r.fake.clone());
     r.fake.kill_pane(&pa);
@@ -785,14 +785,14 @@ async fn an_unreadable_active_run_never_closes_a_healthy_preview() {
     let bot = running_bot(&r, "alfa").await;
     start(&r.e.app, &bot, StartReq::default()).await.unwrap();
     r.fake.listen(5180);
-    assert_eq!(status(&get(&r.e.app, &bot).await.unwrap()), "running");
+    assert_eq!(status(&observe_now(&r.e.app, &bot).await.unwrap()), "running");
     break_runs(&r).await;
-    get(&r.e.app, &bot).await.unwrap();
+    observe_now(&r.e.app, &bot).await.unwrap();
     reconcile_all(&r.e.app).await;
     assert!(r.fake.closed.lock().unwrap().is_empty(), "健康的 vite pane 被關了");
     assert_eq!(row(&r.e.app.db, &bot).await.unwrap().unwrap().status, "running");
     fix_runs(&r).await;
-    assert_eq!(status(&get(&r.e.app, &bot).await.unwrap()), "running");
+    assert_eq!(status(&observe_now(&r.e.app, &bot).await.unwrap()), "running");
     assert!(r.fake.closed.lock().unwrap().is_empty());
 }
 
@@ -822,11 +822,11 @@ async fn cleanup_never_goes_through_another_session_when_the_owner_session_is_un
     assert!(r.fake.closed.lock().unwrap().is_empty());
     assert_eq!(row(&r.e.app.db, &bot).await.unwrap().unwrap().status, "starting");
     sqlx::query("UPDATE runs SET state = 'exited' WHERE bot_id = ?").bind(&bot).execute(&r.e.app.db).await.unwrap();
-    get(&r.e.app, &bot).await.unwrap();
+    observe_now(&r.e.app, &bot).await.unwrap();
     assert!(r.fake.closed.lock().unwrap().is_empty());
     assert_eq!(row(&r.e.app.db, &bot).await.unwrap().unwrap().status, "starting");
     r.fake.unresolvable.store(false, SeqCst);
-    assert_eq!(status(&get(&r.e.app, &bot).await.unwrap()), "off");
+    assert_eq!(status(&observe_now(&r.e.app, &bot).await.unwrap()), "off");
     assert_eq!(r.fake.closed.lock().unwrap().clone(), vec![pane]);
 }
 
@@ -961,7 +961,7 @@ async fn startup_reconcile_also_monitors_a_preview_that_was_already_running() {
     let bot = running_bot(&r, "alfa").await;
     start(&r.e.app, &bot, StartReq::default()).await.unwrap();
     r.fake.listen(5180);
-    assert_eq!(status(&get(&r.e.app, &bot).await.unwrap()), "running");
+    assert_eq!(status(&observe_now(&r.e.app, &bot).await.unwrap()), "running");
     let app2 = testing::restart_app(&r.e).await;
     *app2.preview_env.lock().unwrap() = Some(r.fake.clone());
     reconcile_all(&app2).await;
@@ -1006,7 +1006,7 @@ async fn another_checkout_is_listed_not_attached_and_a_spawn_follows() {
     assert_eq!(r.fake.spawns().len(), 1);
     assert_eq!(body["port"], 5180);
     stop(&r.e.app, &bot).await.unwrap();
-    let off = get(&r.e.app, &bot).await.unwrap();
+    let off = observe_now(&r.e.app, &bot).await.unwrap();
     assert_eq!(
         off["others"],
         json!([{"port": 5173, "dir": "/somewhere/agents-manager-main/web", "pid": 1, "kind": "vite", "relation": "same_repo", "repo": "am"}])
@@ -1025,7 +1025,7 @@ async fn disconnecting_an_attached_preview_never_touches_the_others_server() {
     start(&r.e.app, &bot, StartReq::default()).await.unwrap();
     stop_for_bot(&r.e.app, &bot).await;
     assert!(r.fake.closed.lock().unwrap().is_empty());
-    assert_eq!(status(&get(&r.e.app, &bot).await.unwrap()), "off");
+    assert_eq!(status(&observe_now(&r.e.app, &bot).await.unwrap()), "off");
 }
 
 /// 刪 bot 時接上別人 vite 的預覽：只斷開（那顆 server 是別人的，不動、不關），AG Man 這邊的紀錄標 `off`，
@@ -1058,9 +1058,9 @@ async fn an_attached_preview_goes_off_when_that_server_exits_even_without_a_runn
     let bot = running_bot(&r, "alfa").await;
     start(&r.e.app, &bot, StartReq::default()).await.unwrap();
     sqlx::query("UPDATE runs SET state = 'exited' WHERE bot_id = ?").bind(&bot).execute(&r.e.app.db).await.unwrap();
-    assert_eq!(status(&get(&r.e.app, &bot).await.unwrap()), "running", "接上的只看它自己的 port");
+    assert_eq!(status(&observe_now(&r.e.app, &bot).await.unwrap()), "running", "接上的只看它自己的 port");
     r.fake.vite_exits(5241);
-    assert_eq!(status(&get(&r.e.app, &bot).await.unwrap()), "off");
+    assert_eq!(status(&observe_now(&r.e.app, &bot).await.unwrap()), "off");
     assert!(r.fake.closed.lock().unwrap().is_empty());
 }
 
@@ -1083,18 +1083,18 @@ async fn an_attached_preview_does_not_silently_follow_an_unrelated_process_that_
     let bot = running_bot(&r, "alfa").await;
     r.fake.vite(100, 5180, &web_dir(&r));
     start(&r.e.app, &bot, req("attach", Some(5180), None)).await.unwrap();
-    assert_eq!(status(&get(&r.e.app, &bot).await.unwrap()), "running");
+    assert_eq!(status(&observe_now(&r.e.app, &bot).await.unwrap()), "running");
     r.fake.vite_exits(5180);
     r.fake.server(200, 5180, "/other/web", "vite");
     let seq = r.e.app.current_seq();
-    assert_eq!(status(&get(&r.e.app, &bot).await.unwrap()), "off");
+    assert_eq!(status(&observe_now(&r.e.app, &bot).await.unwrap()), "off");
     assert!(r.e.app.current_seq() > seq, "身份變了要推 preview_changed");
     r.fake.vite_exits(5180);
     r.fake.vite(300, 5180, &web_dir(&r));
     start(&r.e.app, &bot, req("attach", Some(5180), None)).await.unwrap();
     r.fake.vite_exits(5180);
     r.fake.listen(5180);
-    assert_eq!(status(&get(&r.e.app, &bot).await.unwrap()), "off");
+    assert_eq!(status(&observe_now(&r.e.app, &bot).await.unwrap()), "off");
     assert!(r.fake.closed.lock().unwrap().is_empty(), "別人的 server 一律不動");
 }
 
@@ -1106,13 +1106,13 @@ async fn an_attached_preview_follows_the_same_app_restarting_with_a_new_pid() {
     start(&r.e.app, &bot, req("attach", Some(5180), None)).await.unwrap();
     r.fake.vite_exits(5180);
     r.fake.vite(101, 5180, &web_dir(&r));
-    assert_eq!(status(&get(&r.e.app, &bot).await.unwrap()), "running");
+    assert_eq!(status(&observe_now(&r.e.app, &bot).await.unwrap()), "running");
     assert_eq!(row(&r.e.app.db, &bot).await.unwrap().unwrap().pid, Some(101));
     r.fake.scan_fails.store(true, std::sync::atomic::Ordering::SeqCst);
-    assert_eq!(status(&get(&r.e.app, &bot).await.unwrap()), "running");
+    assert_eq!(status(&observe_now(&r.e.app, &bot).await.unwrap()), "running");
     r.fake.scan_fails.store(false, std::sync::atomic::Ordering::SeqCst);
     r.fake.vites.lock().unwrap().clear();
-    assert_eq!(status(&get(&r.e.app, &bot).await.unwrap()), "off");
+    assert_eq!(status(&observe_now(&r.e.app, &bot).await.unwrap()), "off");
 }
 
 #[tokio::test]
@@ -1267,7 +1267,7 @@ async fn others_lists_every_local_vite_with_its_relation() {
     r.fake.repo("/x/hermes/apps/web", "/git/sample-agents/.git", Some("git@h:me/hermes.git"));
     r.fake.vite(4, 3002, "/x/not-git/web");
     let bot = running_bot(&r, "alfa").await;
-    let off = get(&r.e.app, &bot).await.unwrap();
+    let off = observe_now(&r.e.app, &bot).await.unwrap();
     let got: Vec<(u64, &str, &str)> = off["others"]
         .as_array()
         .unwrap()
@@ -1292,7 +1292,7 @@ async fn every_vite_is_other_when_the_bots_own_repo_cannot_be_read() {
     r.fake.vite(1, 5173, "/x/am-main/web");
     r.fake.repo("/x/am-main/web", "/git/am/.git", None);
     let bot = running_bot(&r, "alfa").await;
-    let off = get(&r.e.app, &bot).await.unwrap();
+    let off = observe_now(&r.e.app, &bot).await.unwrap();
     assert_eq!(off["others"][0]["relation"], "other");
 }
 
@@ -1320,7 +1320,7 @@ async fn a_bot_with_no_vite_config_still_gets_relations_from_its_own_dir() {
     r.fake.vite(4, 3002, "/x/other/web");
     r.fake.repo("/x/other/web", "/git/other/.git", None);
     let bot = running_bot(&r, "alfa").await;
-    let off = get(&r.e.app, &bot).await.unwrap();
+    let off = observe_now(&r.e.app, &bot).await.unwrap();
     assert_eq!(off["candidates"], json!([]));
     let rel: Vec<(&str, &str)> =
         off["others"].as_array().unwrap().iter().map(|o| (o["relation"].as_str().unwrap(), o["repo"].as_str().unwrap())).collect();
@@ -1375,14 +1375,14 @@ async fn a_dev_script_directory_is_spawned_with_bun_run_dev_and_the_port_is_obse
     assert_eq!(body["port"], Value::Null, "不硬塞 port");
     assert_eq!(r.fake.spawns()[0].2, "bun run dev -- -H 127.0.0.1");
     assert_eq!(r.fake.spawns()[0].1, r.e.repo.to_string_lossy());
-    assert_eq!(status(&get(&r.e.app, &bot).await.unwrap()), "starting");
+    assert_eq!(status(&observe_now(&r.e.app, &bot).await.unwrap()), "starting");
     let pane = body["pane_id"].as_str().unwrap().to_string();
     r.fake.pane_listens(&pane, 3200);
-    let seen = get(&r.e.app, &bot).await.unwrap();
+    let seen = observe_now(&r.e.app, &bot).await.unwrap();
     assert_eq!((status(&seen), seen["port"].as_u64()), ("running", Some(3200)));
     assert_eq!(state_map(&r.e.app.db).await.unwrap()[&bot], json!({"status": "running", "port": 3200, "source": "spawned"}));
     r.fake.unlisten(3200);
-    assert_eq!(status(&get(&r.e.app, &bot).await.unwrap()), "failed");
+    assert_eq!(status(&observe_now(&r.e.app, &bot).await.unwrap()), "failed");
 }
 
 /// dev script 自己綁了 `0.0.0.0`（`lsof` 寫成 `*`）：旗標管不到（專案在設定檔裡蓋回去）時，
@@ -1397,7 +1397,7 @@ async fn a_dev_server_that_binds_a_public_address_fails_and_its_pane_is_closed()
     let pane = body["pane_id"].as_str().unwrap().to_string();
 
     r.fake.pane_listens_on(&pane, "*", 3200);
-    let seen = get(&r.e.app, &bot).await.unwrap();
+    let seen = observe_now(&r.e.app, &bot).await.unwrap();
 
     assert_eq!(status(&seen), "failed", "綁到對外介面不能算 running：{seen}");
     let err = seen["error"].as_str().unwrap_or_default();
@@ -1417,11 +1417,11 @@ async fn a_dev_server_that_rebinds_to_a_public_address_later_is_caught_too() {
     let pane = start(&r.e.app, &bot, StartReq::default()).await.unwrap()["pane_id"].as_str().unwrap().to_string();
 
     r.fake.pane_listens_on(&pane, "127.0.0.1", 3200);
-    assert_eq!(status(&get(&r.e.app, &bot).await.unwrap()), "running");
+    assert_eq!(status(&observe_now(&r.e.app, &bot).await.unwrap()), "running");
     assert!(r.fake.closed.lock().unwrap().is_empty());
 
     r.fake.pane_listens_on(&pane, "*", 3200);
-    let seen = get(&r.e.app, &bot).await.unwrap();
+    let seen = observe_now(&r.e.app, &bot).await.unwrap();
 
     assert_eq!(status(&seen), "failed", "起來之後才改綁對外也要擋：{seen}");
     assert!(seen["error"].as_str().unwrap_or_default().contains('*'), "{seen}");
@@ -1439,7 +1439,7 @@ async fn repeated_rechecks_never_fail_a_loopback_preview() {
     r.fake.pane_listens_on(&pane, "127.0.0.1", 3200);
 
     for i in 0..5 {
-        assert_eq!(status(&get(&r.e.app, &bot).await.unwrap()), "running", "第 {i} 次重驗");
+        assert_eq!(status(&observe_now(&r.e.app, &bot).await.unwrap()), "running", "第 {i} 次重驗");
     }
     assert!(r.fake.closed.lock().unwrap().is_empty());
 }
@@ -1454,7 +1454,7 @@ async fn rechecks_never_touch_an_attached_server() {
     assert_eq!(start(&r.e.app, &bot, req("attach", Some(3300), None)).await.unwrap()["source"], "attached");
 
     for _ in 0..3 {
-        assert_eq!(status(&get(&r.e.app, &bot).await.unwrap()), "running");
+        assert_eq!(status(&observe_now(&r.e.app, &bot).await.unwrap()), "running");
     }
     assert!(r.fake.closed.lock().unwrap().is_empty(), "別人的 server 一根毛都不能動");
 }
@@ -1471,7 +1471,7 @@ async fn a_loopback_dev_server_is_not_affected_by_the_bind_check() {
     r.fake.pane_listens_on(&pane, "127.0.0.1", 3200);
     r.fake.pane_listens_on(&pane, "[::1]", 3200);
 
-    let seen = get(&r.e.app, &bot).await.unwrap();
+    let seen = observe_now(&r.e.app, &bot).await.unwrap();
     assert_eq!((status(&seen), seen["port"].as_u64()), ("running", Some(3200)));
     assert!(r.fake.closed.lock().unwrap().is_empty());
 }
@@ -1488,7 +1488,7 @@ async fn preview_rebind_during_cleanup_does_not_end_tracking_or_close_a_reused_p
     let pane = body["pane_id"].as_str().unwrap();
     let port = body["port"].as_u64().unwrap() as u16;
     r.fake.pane_listens_on(pane, "192.0.2.33", port);
-    assert_eq!(status(&get(app, &bot).await.unwrap()), "running");
+    assert_eq!(status(&observe_now(app, &bot).await.unwrap()), "running");
     r.fake.close_fails.store(true, SeqCst);
     r.fake.unlisten(port);
     app.set_allow_lan_for_test(false);
@@ -1502,7 +1502,7 @@ async fn preview_rebind_during_cleanup_does_not_end_tracking_or_close_a_reused_p
                  VALUES (?, 'local', 'shell', '2099-01-01', '2099-01-01', '2099-01-01')")
         .bind(pane).execute(&app.db).await.unwrap();
     r.fake.close_fails.store(false, SeqCst);
-    get(app, &bot).await.unwrap();
+    observe_now(app, &bot).await.unwrap();
     assert!(r.fake.closed.lock().unwrap().is_empty());
     assert!(row(&app.db, &bot).await.unwrap().unwrap().pane_id.is_none());
 }
@@ -1520,7 +1520,7 @@ async fn exposed_preview_stays_tracked_until_its_listener_has_stopped() {
     let second_port = port + 1;
     r.fake.pane_listens_on(pane, "192.0.2.33", port);
     r.fake.pane_listens_on(pane, "192.0.2.33", second_port);
-    assert_eq!(status(&get(app, &bot).await.unwrap()), "running");
+    assert_eq!(status(&observe_now(app, &bot).await.unwrap()), "running");
 
     r.fake.close_fails.store(true, SeqCst);
     r.fake.loopback_unreachable.store(true, SeqCst);
@@ -1547,7 +1547,7 @@ async fn exposed_preview_stays_tracked_until_its_listener_has_stopped() {
     assert!(get(app, &bot).await.unwrap()["error"].as_str().unwrap().contains("仍在監聽"));
     r.fake.unlisten(second_port);
 
-    let stopped = get(app, &bot).await.unwrap();
+    let stopped = observe_now(app, &bot).await.unwrap();
     assert!(!stopped["error"].as_str().unwrap().contains("仍在監聽"));
     assert!(!taken_ports(&app.db).await.unwrap().contains(&port));
     assert!(!taken_ports(&app.db).await.unwrap().contains(&second_port));
@@ -1564,7 +1564,7 @@ async fn the_lan_flag_allows_a_public_dev_server() {
 
     r.fake.pane_listens_on(&pane, "*", 3200);
 
-    assert_eq!(status(&get(&r.e.app, &bot).await.unwrap()), "running");
+    assert_eq!(status(&observe_now(&r.e.app, &bot).await.unwrap()), "running");
     assert!(r.fake.closed.lock().unwrap().is_empty());
 }
 
@@ -1581,7 +1581,7 @@ async fn even_the_daemons_own_vite_command_is_verified_against_the_real_address(
 
     r.fake.pane_listens_on(&pane, "0.0.0.0", port);
 
-    let seen = get(&r.e.app, &bot).await.unwrap();
+    let seen = observe_now(&r.e.app, &bot).await.unwrap();
     assert_eq!(status(&seen), "failed", "{seen}");
     assert!(seen["error"].as_str().unwrap_or_default().contains("0.0.0.0"));
 }
@@ -1595,7 +1595,7 @@ async fn an_unreadable_address_probe_never_fails_the_preview() {
     r.fake.listen(body["port"].as_u64().unwrap() as u16);
     r.fake.pane_listeners_fails.store(true, std::sync::atomic::Ordering::SeqCst);
 
-    let seen = get(&r.e.app, &bot).await.unwrap();
+    let seen = observe_now(&r.e.app, &bot).await.unwrap();
     assert_eq!(status(&seen), "running", "讀不到位址要當成不知道，不能擋下正常的預覽：{seen}");
     assert_eq!(seen["port"], body["port"]);
 }
@@ -1610,7 +1610,7 @@ async fn an_attached_server_is_never_failed_for_its_bind_address() {
     let body = start(&r.e.app, &bot, req("attach", Some(3300), None)).await.unwrap();
     assert_eq!(body["source"], "attached");
 
-    let seen = get(&r.e.app, &bot).await.unwrap();
+    let seen = observe_now(&r.e.app, &bot).await.unwrap();
     assert_eq!(status(&seen), "running");
     assert!(r.fake.closed.lock().unwrap().is_empty(), "別人的 server 一根毛都不能動");
 }
@@ -1624,7 +1624,7 @@ async fn a_dev_script_that_never_listens_fails_after_60s_with_the_pane_tail() {
     *r.fake.tail.lock().unwrap() = "error: script dev exited\n".into();
     let old = (chrono::Utc::now() - chrono::Duration::seconds(61)).to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
     sqlx::query("UPDATE bot_previews SET started_at = ? WHERE bot_id = ?").bind(old).bind(&bot).execute(&r.e.app.db).await.unwrap();
-    let body = get(&r.e.app, &bot).await.unwrap();
+    let body = observe_now(&r.e.app, &bot).await.unwrap();
     assert_eq!(status(&body), "failed");
     assert!(body["error"].as_str().unwrap().contains("script dev exited"));
 }
@@ -1640,7 +1640,7 @@ async fn an_unreadable_dev_script_ports_read_does_not_count_as_a_timeout() {
     sqlx::query("UPDATE bot_previews SET started_at = ? WHERE bot_id = ?").bind(old).bind(&bot).execute(&r.e.app.db).await.unwrap();
     r.fake.pane_listeners_fails.store(true, std::sync::atomic::Ordering::SeqCst);
 
-    let body = get(&r.e.app, &bot).await.unwrap();
+    let body = observe_now(&r.e.app, &bot).await.unwrap();
     assert_eq!(status(&body), "starting", "讀不到實際 ports 不能當成 60 秒都沒 listen");
     assert_eq!(body["pane_id"], pane);
     assert_eq!(body["port"], Value::Null);
@@ -1651,7 +1651,7 @@ async fn off_state_shows_the_command_it_would_run_per_candidate() {
     let r = rig().await;
     write_pkg(&r.e.repo.join("apps/site"), Some("next dev"));
     let bot = running_bot(&r, "alfa").await;
-    let off = get(&r.e.app, &bot).await.unwrap();
+    let off = observe_now(&r.e.app, &bot).await.unwrap();
     let web = r.e.repo.join("web").to_string_lossy().into_owned();
     let site = r.e.repo.join("apps/site").to_string_lossy().into_owned();
     assert_eq!(off["candidates"], json!([web, site]));
@@ -1685,7 +1685,7 @@ async fn others_carry_the_kind_and_a_server_in_the_project_dir_is_same_dir_even_
     r.fake.server(1, 3200, &base, "next");
     r.fake.server(2, 6006, "/x/other/sb", "storybook");
     let bot = running_bot(&r, "alfa").await;
-    let off = get(&r.e.app, &bot).await.unwrap();
+    let off = observe_now(&r.e.app, &bot).await.unwrap();
     assert_eq!(off["candidates"], json!([]));
     let got: Vec<(&str, &str)> =
         off["others"].as_array().unwrap().iter().map(|o| (o["kind"].as_str().unwrap(), o["relation"].as_str().unwrap())).collect();

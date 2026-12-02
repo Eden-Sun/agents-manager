@@ -109,25 +109,31 @@ async fn attach(r: &Rig, port: u16) -> Value {
     preview::start(&r.e.app, &r.bot, StartReq::default()).await.unwrap()
 }
 
-fn ui_headers(origin: &str) -> HeaderMap {
-    let mut h = HeaderMap::new();
-    h.insert(header::ORIGIN, HeaderValue::from_str(origin).unwrap());
-    h
+fn ui_origin(origin: &str) -> String {
+    origin.to_owned()
 }
 
-async fn send(app: &Arc<App>, req: Request<Body>) -> Response<Body> {
+async fn send(app: &Arc<App>, mut req: Request<Body>) -> Response<Body> {
+    req.extensions_mut().insert(axum::extract::ConnectInfo("127.0.0.1:9000".parse::<std::net::SocketAddr>().unwrap()));
+    req.headers_mut().entry(header::HOST).or_insert(HeaderValue::from_static("127.0.0.1:7800"));
     router(app.clone()).oneshot(req).await.unwrap()
 }
 
 fn enter_req(url: &str) -> Request<Body> {
-    let path = &url[url.find(ENTER_PATH).unwrap()..];
-    Request::get(path).body(Body::empty()).unwrap()
+    let url = reqwest::Url::parse(url).unwrap();
+    let mut req = Request::post(url.path())
+        .header(header::HOST, url.as_str().split("://").nth(1).unwrap().split("/").next().unwrap())
+        .header(header::ORIGIN, url.origin().ascii_serialization());
+    if url.scheme() == "https" {
+        req = req.header("x-forwarded-proto", "https");
+    }
+    req.body(Body::from(url.fragment().unwrap().to_string())).unwrap()
 }
 
 async fn cookie_for(r: &Rig) -> String {
-    let t = ticket(&r.e.app, &r.bot, &ui_headers("http://127.0.0.1:7788")).await.unwrap();
+    let t = ticket(&r.e.app, &r.bot, ui_origin("http://127.0.0.1:7788"), None).await.unwrap();
     let resp = send(&r.e.app, enter_req(t["url"].as_str().unwrap())).await;
-    assert_eq!(resp.status(), StatusCode::FOUND);
+    assert_eq!(resp.status(), StatusCode::NO_CONTENT);
     let set = resp.headers()[header::SET_COOKIE].to_str().unwrap().to_string();
     set.split(';').next().unwrap().to_string()
 }
@@ -185,18 +191,17 @@ async fn an_explicit_attach_on_a_remote_bot_forwards_the_chosen_port() {
 async fn a_ticket_is_single_use_and_expires() {
     let r = rig().await;
     attach(&r, 5173).await;
-    let t = ticket(&r.e.app, &r.bot, &ui_headers("http://127.0.0.1:7788")).await.unwrap();
+    let t = ticket(&r.e.app, &r.bot, ui_origin("http://127.0.0.1:7788"), None).await.unwrap();
     let url = t["url"].as_str().unwrap();
-    assert!(url.starts_with("http://127.0.0.1:7800/__agm_preview/enter?t="), "{url}");
+    assert!(url.starts_with("http://127.0.0.1:7800/__agm_preview/enter#"), "{url}");
     let first = send(&r.e.app, enter_req(url)).await;
-    assert_eq!(first.status(), StatusCode::FOUND);
-    assert_eq!(first.headers()[header::LOCATION], "/");
+    assert_eq!(first.status(), StatusCode::NO_CONTENT);
     let cookie = first.headers()[header::SET_COOKIE].to_str().unwrap();
     assert!(cookie.starts_with("agm_preview=") && cookie.contains("HttpOnly") && cookie.contains("SameSite=Lax"), "{cookie}");
     assert!(!cookie.contains("Secure"), "http 不能帶 Secure");
     assert_eq!(send(&r.e.app, enter_req(url)).await.status(), StatusCode::UNAUTHORIZED, "票只能兌一次");
 
-    let late = ticket(&r.e.app, &r.bot, &ui_headers("http://127.0.0.1:7788")).await.unwrap();
+    let late = ticket(&r.e.app, &r.bot, ui_origin("http://127.0.0.1:7788"), None).await.unwrap();
     r.e.app.preview_proxy.expire_tickets_for_test();
     assert_eq!(send(&r.e.app, enter_req(late["url"].as_str().unwrap())).await.status(), StatusCode::UNAUTHORIZED, "過期的票不收");
 }
@@ -205,17 +210,22 @@ async fn a_ticket_is_single_use_and_expires() {
 async fn an_https_ui_needs_a_public_base_url_and_then_gets_a_secure_cross_site_cookie() {
     let r = rig().await;
     attach(&r, 5173).await;
-    let https = ui_headers("https://agm.example.ts.net");
-    let LcError::Conflict(v) = ticket(&r.e.app, &r.bot, &https).await.unwrap_err() else { panic!() };
+    r.e.app.set_allow_lan_for_test(true);
+    let https = ui_origin("https://agm.example.ts.net");
+    let LcError::Conflict(v) = ticket(&r.e.app, &r.bot, https.clone(), None).await.unwrap_err() else { panic!() };
     assert_eq!(v["reason"], "preview_public_url_required");
     r.e.app.cfg.update(|c| {
         c.preview.public_base_url = Some("https://agm.example.ts.net:9443/".into());
         Ok(())
     }).await.unwrap();
-    let t = ticket(&r.e.app, &r.bot, &https).await.unwrap();
+    let local = ticket(&r.e.app, &r.bot, ui_origin("http://127.0.0.1:7788"), None).await.unwrap();
+    assert!(local["url"].as_str().unwrap().starts_with("http://127.0.0.1:7800/__agm_preview/enter#"));
+    assert_eq!(send(&r.e.app, enter_req(local["url"].as_str().unwrap())).await.status(), StatusCode::NO_CONTENT);
+    let t = ticket(&r.e.app, &r.bot, https.clone(), None).await.unwrap();
     let url = t["url"].as_str().unwrap();
-    assert!(url.starts_with("https://agm.example.ts.net:9443/__agm_preview/enter?t="), "{url}");
+    assert!(url.starts_with("https://agm.example.ts.net:9443/__agm_preview/enter#"), "{url}");
     let resp = send(&r.e.app, enter_req(url)).await;
+    assert_eq!(resp.status(), StatusCode::NO_CONTENT);
     let cookie = resp.headers()[header::SET_COOKIE].to_str().unwrap();
     assert!(cookie.contains("Secure") && cookie.contains("SameSite=None"), "{cookie}");
 }
@@ -223,7 +233,7 @@ async fn an_https_ui_needs_a_public_base_url_and_then_gets_a_secure_cross_site_c
 #[tokio::test]
 async fn tickets_need_a_running_remote_preview() {
     let r = rig().await;
-    let LcError::Conflict(v) = ticket(&r.e.app, &r.bot, &ui_headers("http://127.0.0.1:7788")).await.unwrap_err() else { panic!() };
+    let LcError::Conflict(v) = ticket(&r.e.app, &r.bot, ui_origin("http://127.0.0.1:7788"), None).await.unwrap_err() else { panic!() };
     assert_eq!(v["reason"], "preview_not_running");
 }
 
@@ -294,10 +304,10 @@ async fn a_websocket_upgrade_with_the_cookie_is_spliced_through() {
     let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = l.local_addr().unwrap();
     let app = r.e.app.clone();
-    tokio::spawn(async move { axum::serve(l, router(app)).await.ok() });
+    tokio::spawn(async move { axum::serve(l, router(app).into_make_service_with_connect_info::<std::net::SocketAddr>()).await.ok() });
     let mut c = tokio::net::TcpStream::connect(addr).await.unwrap();
     let hello = format!(
-        "GET /hmr HTTP/1.1\r\nHost: {addr}\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nCookie: {cookie}\r\n\r\n"
+        "GET /hmr HTTP/1.1\r\nHost: 127.0.0.1:7800\r\nOrigin: http://127.0.0.1:7800\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nCookie: {cookie}\r\n\r\n"
     );
     c.write_all(hello.as_bytes()).await.unwrap();
     let mut buf = vec![0u8; 4096];
@@ -319,7 +329,7 @@ async fn a_remote_port_taken_by_another_process_turns_the_preview_off_and_closes
     attach(&r, 5173).await;
     let cookie = cookie_for(&r).await;
     r.env.serve(9999, 5173, "/Users/me/unrelated");
-    assert_eq!(preview::get(&r.e.app, &r.bot).await.unwrap()["status"], "off");
+    assert_eq!(preview::observe_now(&r.e.app, &r.bot).await.unwrap()["status"], "off");
     assert_eq!(r.tunnel.closed.lock().unwrap().len(), 1);
     assert!(r.e.app.preview_proxy.tunnel(&r.bot).is_none());
     let req = Request::get("/").header(header::COOKIE, cookie).body(Body::empty()).unwrap();
@@ -333,18 +343,18 @@ async fn an_ssh_reconnect_reopens_the_forward_and_keeps_the_cookie_but_a_failed_
     attach(&r, 5173).await;
     let cookie = cookie_for(&r).await;
     r.tunnel.down.store(true, Ordering::SeqCst);
-    assert_eq!(preview::get(&r.e.app, &r.bot).await.unwrap()["status"], "running", "斷線＝問不到，不動");
+    assert_eq!(preview::observe_now(&r.e.app, &r.bot).await.unwrap()["status"], "running", "斷線＝問不到，不動");
     assert_eq!(r.tunnel.opened.lock().unwrap().len(), 1);
     r.tunnel.down.store(false, Ordering::SeqCst);
     r.tunnel.generation.store(2, Ordering::SeqCst);
-    assert_eq!(preview::get(&r.e.app, &r.bot).await.unwrap()["status"], "running");
+    assert_eq!(preview::observe_now(&r.e.app, &r.bot).await.unwrap()["status"], "running");
     assert_eq!(r.tunnel.opened.lock().unwrap().len(), 2, "換代＝舊轉發跟著舊 master 沒了，重開一條");
     assert_eq!(r.e.app.preview_proxy.tunnel(&r.bot).map(|t| t.generation), Some(2));
     let req = Request::get("/").header(header::COOKIE, cookie.clone()).body(Body::empty()).unwrap();
     assert_eq!(send(&r.e.app, req).await.status(), StatusCode::OK, "重開後舊 cookie 繼續有效");
     r.tunnel.generation.store(3, Ordering::SeqCst);
     r.tunnel.open_fails.store(true, Ordering::SeqCst);
-    assert_eq!(preview::get(&r.e.app, &r.bot).await.unwrap()["status"], "off", "重開失敗才轉 off");
+    assert_eq!(preview::observe_now(&r.e.app, &r.bot).await.unwrap()["status"], "off", "重開失敗才轉 off");
     let req = Request::get("/").header(header::COOKIE, cookie).body(Body::empty()).unwrap();
     assert_eq!(send(&r.e.app, req).await.status(), StatusCode::UNAUTHORIZED);
 }
@@ -366,4 +376,33 @@ fn origin_host_drops_scheme_and_port() {
     assert_eq!(origin_host("http://127.0.0.1:7788"), "127.0.0.1");
     assert_eq!(origin_host("http://[::1]:7788"), "[::1]");
     assert_eq!(origin_host("http://agm-box"), "agm-box");
+}
+
+#[tokio::test]
+async fn preview_handoff_is_read_only_and_cookie_lifetime_tracks_the_management_grant() {
+    let r = rig().await;
+    *r.tunnel.upstream.lock().unwrap() = echo_upstream().await;
+    attach(&r, 5173).await;
+    let grant = r.e.app.external_auth.legacy_grant().unwrap();
+    let ticket = ticket(&r.e.app, &r.bot, ui_origin("http://127.0.0.1:7788"), Some(grant)).await.unwrap();
+    let url = ticket["url"].as_str().unwrap();
+
+    let landing = send(&r.e.app, Request::get(ENTER_PATH).body(Body::empty()).unwrap()).await;
+    assert_eq!(landing.status(), StatusCode::OK);
+    assert!(landing.headers().get(header::SET_COOKIE).is_none());
+    let mut foreign = enter_req(url);
+    foreign.headers_mut().insert(header::ORIGIN, HeaderValue::from_static("http://127.0.0.1:7801"));
+    assert_eq!(send(&r.e.app, foreign).await.status(), StatusCode::FORBIDDEN);
+
+    let entered = send(&r.e.app, enter_req(url)).await;
+    assert_eq!(entered.status(), StatusCode::NO_CONTENT);
+    let cookie = entered.headers()[header::SET_COOKIE].to_str().unwrap().split(';').next().unwrap();
+    let page = || Request::get("/").header(header::COOKIE, cookie);
+    assert_eq!(send(&r.e.app, page().body(Body::empty()).unwrap()).await.status(), StatusCode::OK);
+    assert_eq!(send(&r.e.app, page().header(header::HOST, "127.0.0.1:7801").body(Body::empty()).unwrap()).await.status(), StatusCode::UNAUTHORIZED);
+
+    let mut policy = r.e.app.external_auth.policy();
+    policy.rotate();
+    r.e.app.external_auth.replace(policy);
+    assert_eq!(send(&r.e.app, page().body(Body::empty()).unwrap()).await.status(), StatusCode::UNAUTHORIZED);
 }

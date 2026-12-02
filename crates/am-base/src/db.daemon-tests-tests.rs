@@ -1395,6 +1395,7 @@
         sqlx::query("DROP TABLE IF EXISTS lineage_claims").execute(&mut *tx).await.unwrap();
         sqlx::query("DROP TABLE IF EXISTS lineage_sessions").execute(&mut *tx).await.unwrap();
         sqlx::query("DROP TABLE IF EXISTS ledger_events").execute(&mut *tx).await.unwrap();
+        sqlx::query("DROP TABLE external_device_sessions").execute(&mut *tx).await.unwrap();
         sqlx::query("DROP TABLE IF EXISTS ledger_items").execute(&mut *tx).await.unwrap();
         sqlx::query("DROP TABLE api_bot_join_receipts").execute(&mut *tx).await.unwrap();
         sqlx::query("DROP TABLE api_bot_attempts").execute(&mut *tx).await.unwrap();
@@ -1563,6 +1564,7 @@
         sqlx::query("DROP TABLE IF EXISTS lineage_claims").execute(&pool).await.unwrap();
         sqlx::query("DROP TABLE IF EXISTS lineage_sessions").execute(&pool).await.unwrap();
         sqlx::query("DROP TABLE IF EXISTS ledger_events").execute(&pool).await.unwrap();
+        sqlx::query("DROP TABLE external_device_sessions").execute(&pool).await.unwrap();
         sqlx::query("DROP TABLE IF EXISTS ledger_items").execute(&pool).await.unwrap();
         for sql in ["DROP TRIGGER api_bot_attempts_provider_immutable", "DROP INDEX api_bot_attempts_provider_created", "ALTER TABLE api_bot_attempts DROP COLUMN provider", "ALTER TABLE api_bot_attempts DROP COLUMN service_tier"] {
             sqlx::query(sql).execute(&pool).await.unwrap();

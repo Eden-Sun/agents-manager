@@ -336,9 +336,9 @@ async fn expert_manager_may_read_its_project_members_including_claude_api_bots()
         Err(LcError::Forbidden(_))
     ));
 
-    let res_exec = get_attachment(State(env.app.clone()), Path(exec_attachment.id.clone())).await.unwrap();
+    let res_exec = get_attachment(State(env.app.clone()), Path(exec_attachment.id.clone()), Query(HashMap::new())).await.unwrap();
     assert_eq!(res_exec.status(), StatusCode::OK);
-    let res_api = get_attachment(State(env.app.clone()), Path(api_attachment.id.clone())).await.unwrap();
+    let res_api = get_attachment(State(env.app.clone()), Path(api_attachment.id.clone()), Query(HashMap::new())).await.unwrap();
     assert_eq!(res_api.status(), StatusCode::OK);
 
     let resp_att_http = http_get(env.app.clone(), &format!("/api/attachments/{}", exec_attachment.id), &bot_headers(&manager)).await;

@@ -117,7 +117,22 @@ export function useOutboxFiles() {
     const kept0 = kept
     setBusy(mine)
     try {
-      const url = isHtmlFile(name) ? await api.outboxHtmlUrl(from, name) : await api.outboxFileUrl(from, name, true)
+      if (isHtmlFile(name)) {
+        const html = await api.outboxHtml(from, name)
+        if (w.closed) return
+        const doc = w.document
+        doc.title = name
+        doc.body.style.margin = '0'
+        const frame = doc.createElement('iframe')
+        frame.setAttribute('sandbox', 'allow-scripts')
+        frame.setAttribute('referrerpolicy', 'no-referrer')
+        frame.title = name
+        frame.style.cssText = 'display:block;width:100%;height:100vh;border:0'
+        frame.srcdoc = html
+        doc.body.append(frame)
+        return
+      }
+      const url = await api.outboxFileUrl(from, name, true)
       try {
         w.location.href = url
       } catch {

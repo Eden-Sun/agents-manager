@@ -68,7 +68,8 @@ async fn set(client: &reqwest::Client, addr: SocketAddr, enabled: bool) -> reqwe
     client
         .put(format!("http://{addr}/api/settings/external-access"))
         .header("X-AM-Token", "test-token")
-        .json(&json!({"enabled": enabled}))
+        .header(header::ORIGIN, format!("http://{addr}"))
+        .json(&if enabled { json!({"enabled":true,"require_password":false}) } else { json!({"enabled":false}) })
         .send()
         .await
         .unwrap()
@@ -125,6 +126,7 @@ async fn macos_local_external_access_switches_real_sockets_and_drains_only_exter
         client
             .get(&local_session)
             .header(header::HOST, PROXY_HOST)
+            .header(header::ORIGIN, format!("http://{PROXY_HOST}"))
             .send()
             .await
             .unwrap()
@@ -163,6 +165,7 @@ async fn macos_local_external_access_switches_real_sockets_and_drains_only_exter
         client
             .get(&local_session)
             .header(header::HOST, PROXY_HOST)
+            .header(header::ORIGIN, format!("http://{PROXY_HOST}"))
             .send()
             .await
             .unwrap()
@@ -172,6 +175,7 @@ async fn macos_local_external_access_switches_real_sockets_and_drains_only_exter
     assert_eq!(
         client
             .get(format!("http://{external}/api/session"))
+            .header(header::ORIGIN, format!("http://{external}"))
             .send()
             .await
             .unwrap()
@@ -227,7 +231,7 @@ async fn macos_local_external_access_switches_real_sockets_and_drains_only_exter
             .json::<serde_json::Value>()
             .await
             .unwrap(),
-        json!({"enabled":false,"available":false,"urls":[]})
+        json!({"enabled":false,"available":false,"urls":[],"require_password":false,"password_set":false,"can_manage_password":true})
     );
     disconnected_websocket(&mut external_ws).await;
     disconnected_websocket(&mut proxied_ws).await;
@@ -245,7 +249,7 @@ async fn macos_local_external_access_switches_real_sockets_and_drains_only_exter
         StatusCode::FORBIDDEN
     );
     assert_eq!(
-        client.get(&local_session).send().await.unwrap().status(),
+        client.get(&local_session).header(header::ORIGIN, format!("http://{local}")).send().await.unwrap().status(),
         StatusCode::OK
     );
     post_hook(&client, local, &bot, "Stop").await;
@@ -334,7 +338,7 @@ async fn refresh_recovers_from_failed_startup_interface_enumeration() {
         .get(format!("http://{local}/api/settings/external-access"))
         .header("X-AM-Token", "test-token")
         .send().await.unwrap().json().await.unwrap();
-    assert_eq!(active, json!({"enabled":true,"available":true,"urls":[format!("http://{external}")]}));
+    assert_eq!(active, json!({"enabled":true,"available":true,"urls":[format!("http://{external}")],"require_password":false,"password_set":false,"can_manage_password":true}));
     app.shutdown.cancel();
     server.await.unwrap().unwrap();
 }
@@ -353,7 +357,7 @@ async fn manual_disable_cancels_startup_interface_recovery() {
         .get(format!("http://{local}/api/settings/external-access"))
         .header("X-AM-Token", "test-token")
         .send().await.unwrap().json().await.unwrap();
-    assert_eq!(pending, json!({"enabled":true,"available":false,"urls":[]}));
+    assert_eq!(pending, json!({"enabled":true,"available":false,"urls":[],"require_password":false,"password_set":false,"can_manage_password":true}));
     let busy = TcpListener::bind(SocketAddr::new(external.ip(), preview)).await.unwrap();
     let conflict = set(&client(), local, true).await;
     assert_eq!(conflict.status(), StatusCode::CONFLICT);
@@ -486,6 +490,7 @@ async fn macos_local_existing_installation_keeps_direct_and_proxied_access_at_st
     assert_eq!(
         client
             .get(format!("http://{external}/api/session"))
+            .header(header::ORIGIN, format!("http://{external}"))
             .send()
             .await
             .unwrap()
@@ -496,6 +501,7 @@ async fn macos_local_existing_installation_keeps_direct_and_proxied_access_at_st
         client
             .get(format!("http://{local}/api/session"))
             .header(header::HOST, PROXY_HOST)
+            .header(header::ORIGIN, format!("http://{PROXY_HOST}"))
             .send()
             .await
             .unwrap()
@@ -518,4 +524,228 @@ async fn macos_local_existing_installation_keeps_direct_and_proxied_access_at_st
     assert_eq!(set(&client, local, false).await.status(), StatusCode::OK);
     app.shutdown.cancel();
     server.await.unwrap().unwrap();
+}
+
+async fn device_socket(addr: SocketAddr, path: &str, origin: &str, ticket: Option<&str>) -> (String, TcpStream) {
+    device_socket_with_host(addr, &addr.to_string(), path, origin, ticket).await
+}
+
+async fn device_socket_with_host(addr: SocketAddr, host: &str, path: &str, origin: &str, ticket: Option<&str>) -> (String, TcpStream) {
+    let mut stream = TcpStream::connect(addr).await.unwrap();
+    let protocols = ticket.map_or_else(String::new, |ticket| format!("Sec-WebSocket-Protocol: agm.v1, agm.ticket.{ticket}\r\n"));
+    stream.write_all(format!(
+        "GET {path} HTTP/1.1\r\nHost: {host}\r\nOrigin: {origin}\r\nUpgrade: websocket\r\nConnection: upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n{protocols}\r\n"
+    ).as_bytes()).await.unwrap();
+    let head = tokio::time::timeout(Duration::from_secs(3), async {
+        let mut head = Vec::new();
+        while !head.ends_with(b"\r\n\r\n") {
+            head.push(stream.read_u8().await.unwrap());
+        }
+        String::from_utf8(head).unwrap()
+    }).await.unwrap();
+    (head, stream)
+}
+
+async fn change_password(client: &reqwest::Client, addr: SocketAddr, settings: serde_json::Value) -> reqwest::Response {
+    client.put(format!("http://{addr}/api/settings/external-access"))
+        .header(header::ORIGIN, format!("http://{addr}"))
+        .header("X-AM-Token", "test-token")
+        .json(&settings)
+        .send().await.unwrap()
+}
+
+async fn device_login(client: &reqwest::Client, base: &str, password: &str) -> reqwest::Response {
+    client.post(format!("{base}/api/auth/login"))
+        .header(header::ORIGIN, base)
+        .json(&json!({"password":password}))
+        .send().await.unwrap()
+}
+
+async fn device_ticket(client: &reqwest::Client, base: &str, token: &str, path: &str) -> String {
+    let response: serde_json::Value = client.post(format!("{base}/api/auth/ws-ticket"))
+        .bearer_auth(token)
+        .header(header::ORIGIN, base)
+        .json(&json!({"path":path}))
+        .send().await.unwrap().error_for_status().unwrap().json().await.unwrap();
+    response["ticket"].as_str().unwrap().to_owned()
+}
+
+#[tokio::test]
+async fn macos_local_external_password_controls_management_and_scopes_live_credentials() {
+    let (env, listener, local, external, preview) = settings_rig().await;
+    let app = &env.app;
+    let local_base = format!("http://{local}");
+    let base = format!("http://{external}");
+    let preview_addr = SocketAddr::new(external.ip(), preview);
+    let preview_origin = format!("http://{preview_addr}");
+    let server = management(listener, app);
+    crate::external_auth::initialize(app, false).await.unwrap();
+    start(app, false).await;
+    let client = client();
+
+    let missing = change_password(&client, local, json!({"enabled":true})).await;
+    assert_eq!(missing.status(), StatusCode::CONFLICT);
+    assert!(!app.allow_lan());
+    let configured = change_password(&client, local, json!({"enabled":true,"password":"isolated test password"})).await;
+    assert_eq!(configured.status(), StatusCode::OK);
+    let settings: serde_json::Value = configured.json().await.unwrap();
+    assert_eq!(settings["require_password"], true);
+    assert_eq!(settings["password_set"], true);
+    assert!(!settings.to_string().contains("isolated test password"));
+    let config = std::fs::read_to_string(app.data_dir.join("config.toml")).unwrap();
+    assert!(config.contains("$argon2id$"));
+    assert!(!config.contains("isolated test password"));
+
+    for path in ["/api/session", "/api/state", "/api/healthz", "/api/attachments/missing", "/api/bots/missing/outbox/file?path=sample.txt"] {
+        let response = client.get(format!("{base}{path}")).header(header::ORIGIN, &base).header("X-AM-Token", "test-token").send().await.unwrap();
+        assert_eq!(response.status(), StatusCode::UNAUTHORIZED, "{path}");
+        assert!(!response.text().await.unwrap().contains("test-token"));
+    }
+    assert_eq!(client.post(format!("{base}/api/bots/missing/attachments")).header(header::ORIGIN, &base).body("test file").send().await.unwrap().status(), StatusCode::UNAUTHORIZED);
+    assert_eq!(client.get(format!("{local_base}/api/session")).header(header::ORIGIN, &local_base).send().await.unwrap().status(), StatusCode::OK);
+    assert_eq!(client.get(format!("{local_base}/api/session")).header(header::HOST, PROXY_HOST).header("x-forwarded-proto", "https").send().await.unwrap().status(), StatusCode::UNAUTHORIZED);
+    let proxy_origin = format!("https://{PROXY_HOST}");
+    let proxied_login = client.post(format!("{local_base}/api/auth/login"))
+        .header(header::HOST, PROXY_HOST).header(header::ORIGIN, &proxy_origin)
+        .header("x-forwarded-proto", "https").json(&json!({"password":"isolated test password"}))
+        .send().await.unwrap().error_for_status().unwrap().json::<serde_json::Value>().await.unwrap();
+    let https_token = proxied_login["access_token"].as_str().unwrap();
+    let proxied_state = || client.get(format!("{local_base}/api/state")).header(header::HOST, PROXY_HOST).bearer_auth(https_token);
+    assert_eq!(proxied_state().header("x-forwarded-proto", "https").send().await.unwrap().status(), StatusCode::OK);
+    assert_eq!(proxied_state().send().await.unwrap().status(), StatusCode::UNAUTHORIZED);
+    let device_url = format!("{local_base}/api/settings/external-access/devices");
+    let proxied_id: String = sqlx::query_scalar("SELECT id FROM external_device_sessions WHERE origin = ?")
+        .bind(&proxy_origin).fetch_one(&app.db).await.unwrap();
+    assert_eq!(client.delete(format!("{device_url}/{proxied_id}")).header("X-AM-Token", "test-token")
+        .header(header::ORIGIN, &local_base).send().await.unwrap().status(), StatusCode::NO_CONTENT);
+    assert_eq!(client.get(format!("{preview_origin}/")).send().await.unwrap().status(), StatusCode::UNAUTHORIZED);
+    assert!(device_socket(external, "/ws?token=test-token", &base, None).await.0.starts_with("HTTP/1.1 401"));
+
+    let bad = device_login(&client, &base, "wrong password").await;
+    assert_eq!(bad.status(), StatusCode::UNAUTHORIZED);
+    let body: serde_json::Value = device_login(&client, &base, "isolated test password").await.error_for_status().unwrap().json().await.unwrap();
+    let token = body["access_token"].as_str().unwrap();
+    let second: serde_json::Value = device_login(&client, &base, "isolated test password").await.error_for_status().unwrap().json().await.unwrap();
+    let second_token = second["access_token"].as_str().unwrap();
+
+    let state = || client.get(format!("{base}/api/state")).bearer_auth(token);
+    let session = client.post(format!("{base}/api/session")).bearer_auth(token).header(header::ORIGIN, &base).send().await.unwrap();
+    assert_eq!(session.status(), StatusCode::OK);
+    assert!(session.headers().get(header::SET_COOKIE).is_none());
+    let session: serde_json::Value = session.json().await.unwrap();
+    assert_eq!(session["mode"], "device");
+    assert!(session.get("token").is_none());
+    assert_eq!(state().send().await.unwrap().status(), StatusCode::OK);
+    assert_eq!(state().header(header::ORIGIN, &preview_origin).send().await.unwrap().status(), StatusCode::FORBIDDEN);
+    assert_eq!(client.get(format!("{local_base}/api/state")).header(header::HOST, PROXY_HOST).header("x-forwarded-proto", "https").bearer_auth(token).send().await.unwrap().status(), StatusCode::UNAUTHORIZED);
+
+    for content_type in ["text/plain", "application/x-www-form-urlencoded"] {
+        let response = client.post(format!("{base}/api/settings/external-access/revoke-all"))
+            .header(header::ORIGIN, &preview_origin)
+            .header(header::CONTENT_TYPE, content_type)
+            .body("fixture=true").send().await.unwrap();
+        assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+    }
+    assert_eq!(client.get(&base).send().await.unwrap().headers()[header::CONTENT_SECURITY_POLICY], "frame-ancestors 'self'");
+
+    let shell = "/api/hosts/local/shells/w1%3Ap2/stream";
+    let ws_token = device_ticket(&client, &base, token, "/ws").await;
+    assert!(device_socket(external, "/ws", &preview_origin, Some(&ws_token)).await.0.starts_with("HTTP/1.1 403"));
+    assert!(device_socket(external, shell, &base, Some(&ws_token)).await.0.starts_with("HTTP/1.1 401"));
+    let (head, mut socket) = device_socket(external, "/ws", &base, Some(&ws_token)).await;
+    assert!(head.starts_with("HTTP/1.1 101") && head.contains("sec-websocket-protocol: agm.v1"), "{head}");
+    assert!(!head.contains(&ws_token));
+    assert!(device_socket(external, "/ws", &base, Some(&ws_token)).await.0.starts_with("HTTP/1.1 401"));
+
+    let devices: Vec<serde_json::Value> = client.get(&device_url).header("X-AM-Token", "test-token").send().await.unwrap().error_for_status().unwrap().json().await.unwrap();
+    assert_eq!(devices.len(), 2);
+    let second_id: String = sqlx::query_scalar("SELECT id FROM external_device_sessions ORDER BY id DESC LIMIT 1").fetch_one(&app.db).await.unwrap();
+    assert_eq!(client.delete(format!("{device_url}/{second_id}")).header("X-AM-Token", "test-token").header(header::ORIGIN, &local_base).send().await.unwrap().status(), StatusCode::NO_CONTENT);
+    assert_eq!(client.get(format!("{base}/api/state")).bearer_auth(second_token).send().await.unwrap().status(), StatusCode::UNAUTHORIZED);
+    assert_eq!(state().send().await.unwrap().status(), StatusCode::OK);
+
+    assert_eq!(change_password(&client, local, json!({"password":"replacement test password"})).await.status(), StatusCode::OK);
+    disconnected_websocket(&mut socket).await;
+    assert_eq!(state().send().await.unwrap().status(), StatusCode::UNAUTHORIZED);
+    assert_eq!(device_login(&client, &base, "isolated test password").await.status(), StatusCode::UNAUTHORIZED);
+    let fresh: serde_json::Value = device_login(&client, &base, "replacement test password").await.error_for_status().unwrap().json().await.unwrap();
+    let fresh = fresh["access_token"].as_str().unwrap();
+    let ticket = device_ticket(&client, &base, fresh, "/ws").await;
+    let (_, mut fresh_socket) = device_socket(external, "/ws", &base, Some(&ticket)).await;
+    assert_eq!(client.post(format!("{local_base}/api/settings/external-access/revoke-all"))
+        .header("X-AM-Token", "test-token").header(header::ORIGIN, &local_base)
+        .send().await.unwrap().status(), StatusCode::NO_CONTENT);
+    disconnected_websocket(&mut fresh_socket).await;
+    assert_eq!(client.get(format!("{base}/api/state")).bearer_auth(fresh).send().await.unwrap().status(), StatusCode::UNAUTHORIZED);
+
+    assert_eq!(device_login(&client, &base, "replacement test password").await.status(), StatusCode::TOO_MANY_REQUESTS);
+
+    assert_eq!(change_password(&client, local, json!({"require_password":false})).await.status(), StatusCode::OK);
+    assert_eq!(client.get(format!("{base}/api/session")).header(header::ORIGIN, &base).send().await.unwrap().status(), StatusCode::OK);
+    assert_eq!(set(&client, local, false).await.status(), StatusCode::OK);
+    app.shutdown.cancel();
+    server.await.unwrap().unwrap();
+}
+
+
+#[tokio::test]
+async fn macos_local_vite_proxy_requests_require_origin_bound_device_credentials() {
+    let (env, listener, local, _, _) = settings_rig().await;
+    let app = &env.app;
+    let server = management(listener, app);
+    crate::external_auth::initialize(app, false).await.unwrap();
+    start(app, false).await;
+    let client = client();
+    let local_base = format!("http://{local}");
+    let vite_host = "agm:5173";
+    let vite_origin = format!("http://{vite_host}");
+
+    assert_eq!(change_password(&client, local, json!({"enabled":true,"password":"isolated proxy password"})).await.status(), StatusCode::OK);
+
+    let session = || client.get(format!("{local_base}/api/session")).header(header::HOST, vite_host);
+    let denied = session().header(header::ORIGIN, &vite_origin).header("X-AM-Token", "test-token").send().await.unwrap();
+    assert_eq!(denied.status(), StatusCode::UNAUTHORIZED);
+    assert!(!denied.text().await.unwrap().contains("test-token"));
+
+    for path in ["/ws", "/api/hosts/local/shells/w1%3Ap2/stream"] {
+        let (head, _) = device_socket_with_host(local, vite_host, path, &vite_origin, None).await;
+        assert!(head.starts_with("HTTP/1.1 401"), "{path}: {head}");
+    }
+
+    let login = client.post(format!("{local_base}/api/auth/login"))
+        .header(header::HOST, vite_host).header(header::ORIGIN, &vite_origin)
+        .json(&json!({"password":"isolated proxy password"}))
+        .send().await.unwrap().error_for_status().unwrap().json::<serde_json::Value>().await.unwrap();
+    let token = login["access_token"].as_str().unwrap();
+    assert_eq!(session().bearer_auth(token).header(header::ORIGIN, &vite_origin).send().await.unwrap().status(), StatusCode::OK);
+    assert_eq!(session().bearer_auth(token).header(header::ORIGIN, "http://agm:7800").send().await.unwrap().status(), StatusCode::FORBIDDEN);
+    let other_port = client.get(format!("{local_base}/api/session"))
+        .header(header::HOST, "agm:7788").header(header::ORIGIN, "http://agm:7788")
+        .bearer_auth(token).send().await.unwrap();
+    assert_eq!(other_port.status(), StatusCode::UNAUTHORIZED);
+
+    let ticket = client.post(format!("{local_base}/api/auth/ws-ticket"))
+        .header(header::HOST, vite_host).header(header::ORIGIN, &vite_origin)
+        .bearer_auth(token).json(&json!({"path":"/ws"}))
+        .send().await.unwrap().error_for_status().unwrap().json::<serde_json::Value>().await.unwrap();
+    let (head, mut socket) = device_socket_with_host(local, vite_host, "/ws", &vite_origin, ticket["ticket"].as_str()).await;
+    assert!(head.starts_with("HTTP/1.1 101"), "{head}");
+    assert_eq!(set(&client, local, false).await.status(), StatusCode::OK);
+    disconnected_websocket(&mut socket).await;
+    assert_eq!(session().bearer_auth(token).send().await.unwrap().status(), StatusCode::FORBIDDEN);
+    app.shutdown.cancel();
+    server.await.unwrap().unwrap();
+}
+
+#[test]
+fn the_qr_uses_https_serve_handlers_that_actually_forward_to_management() {
+    let status = json!({
+        "TCP": {"443":{"HTTPS":true}, "9443":{"HTTPS":true}, "8080":{"HTTP":true}},
+        "Web": {
+            "host.test.ts.net:443":{"Handlers":{"/":{"Proxy":"http://127.0.0.1:7788"}}},
+            "host.test.ts.net:9443":{"Handlers":{"/":{"Proxy":"http://127.0.0.1:7800"}}},
+            "host.test.ts.net:8080":{"Handlers":{"/":{"Proxy":"http://127.0.0.1:7788"}}}
+        }
+    });
+    assert_eq!(tailscale_https_urls(&status, 7788), ["https://host.test.ts.net"]);
 }

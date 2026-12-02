@@ -217,6 +217,8 @@ class Client:
         url = self.base + path
         data = None
         headers = {"Accept": "application/json"}
+        if path == "/api/session":
+            headers["Origin"] = self.base
         if body is not None:
             data = json.dumps(body).encode("utf-8")
             headers["Content-Type"] = "application/json"

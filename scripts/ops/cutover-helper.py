@@ -75,7 +75,7 @@ def call(args, method, path, body=None):
     base = check_loopback(args.base)
     secret = token(args)
     req = urllib.request.Request(base + path, data=data, method=method,
-                                 headers={"X-AM-Token": secret, "Content-Type": "application/json"})
+                                 headers={"X-AM-Token": secret, "Content-Type": "application/json", "Origin": base})
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
     try:
         with opener.open(req, timeout=args.timeout_http) as r:

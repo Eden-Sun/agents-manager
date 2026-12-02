@@ -16,15 +16,16 @@ const created: Blob[] = []
 const realSetInterval = globalThis.setInterval
 const realClearInterval = globalThis.clearInterval
 const polls: Array<() => void> = []
-let opened: { opener: unknown; href: string; closed: boolean } | null = null
+let opened: { opener: unknown; href: string; closed: boolean; document: Document } | null = null
 
 before(async () => {
   await setupDom()
   realOpen = window.open
   window.open = (() => {
-    const state = { opener: window as unknown, href: '', closed: false }
+    const state = { opener: window as unknown, href: '', closed: false, document: document.implementation.createHTMLDocument() }
     opened = state
     return {
+      document: state.document,
       get closed() { return state.closed },
       close() { state.closed = true },
       get opener() { return state.opener },
@@ -84,29 +85,20 @@ test('.html／.htm 與 .txt 有 ↗，.svg 與未列副檔名沒有；title 相�
   assert.equal(previewBtn('chart.html')!.title, '開新分頁預覽（不下載）')
 })
 
-test('點 .html 的 ↗：產生 type=text/html 的 blob、新分頁（opener=null）直接導到它，不是 iframe；分頁關閉後 revoke', async () => {
+test('HTML 預覽用 opaque origin sandbox 保留報表的外部腳本', async () => {
   useStore.setState({ selectedProjectId: null, selectedBotId: 'a', bots, previews: {} } as never)
   await mount(<OutboxFiles />)
   await until(() => document.querySelectorAll('button.outbox-file').length === 5, '清單載入')
   await click(previewBtn('chart.html')!)
-  await until(() => opened !== null && opened.href !== '', '新分頁導向')
-  await settle()
-  const o = opened!
-  assert.equal(o.opener, null, 'w.opener 被切斷')
-  const html = created.find((b) => b.type.startsWith('text/html'))
-  assert.ok(html, '有一個 text/html 的 blob')
-  assert.equal(html!.type, 'text/html;charset=utf-8')
-  assert.equal(await html!.text(), HTML, '內容原封不動（含外部 script），不包殼、不加 CSP')
-  assert.ok(o.href.startsWith('blob:test-'), `分頁導到 blob URL：${o.href}`)
-  const fileReq = fetched.find((u) => u.includes('/outbox/file'))!
-  assert.ok(fileReq.includes('chart.html') && !fileReq.includes('inline=1'))
-  assert.ok(revoked.length >= 1, '原本取檔的 blob URL 已釋放')
-  assert.ok(!revoked.includes(o.href), '分頁還開著，預覽用的 blob URL 不能先被收掉')
-  polls.forEach((p) => p())
-  assert.ok(!revoked.includes(o.href), '分頁還開著：輪詢不收')
-  o.closed = true
-  polls.forEach((p) => p())
-  assert.ok(revoked.includes(o.href), '分頁關閉後釋放')
+  await until(() => Boolean(opened?.document.querySelector('iframe')), '預覽 iframe')
+  const frame = opened!.document.querySelector('iframe')!
+  assert.equal(opened!.opener, null)
+  assert.equal(opened!.href, '')
+  assert.equal(frame.getAttribute('sandbox'), 'allow-scripts')
+  assert.equal(frame.srcdoc, HTML)
+  assert.ok(!created.some((blob) => blob.type.startsWith('text/html')))
+  assert.ok(fetched.some((url) => url.includes('chart.html') && !url.includes('inline=1')))
+  assert.ok(revoked.length >= 1)
 })
 
 test('其他副檔名（.txt）行為不變：走 inline 下載，不重包成 text/html', async () => {

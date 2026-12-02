@@ -42,3 +42,50 @@
 .external-access-urls code {
   overflow-wrap: anywhere;
 }
+
+.external-login,
+.external-access-editor {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.external-login {
+  max-width: min(26rem, calc(100vw - 2rem));
+}
+
+.external-login label,
+.external-access-editor label:has(input[type='password']) {
+  display: grid;
+  gap: 0.35rem;
+}
+
+.external-login input,
+.external-access-editor input[type='password'] {
+  padding: 0.6rem;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--text);
+  font-size: 1rem;
+}
+
+.external-access-actions,
+.external-access-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+  align-items: center;
+}
+
+.external-qr {
+  display: grid;
+  gap: 0.25rem;
+  margin: 0;
+  font-size: 0.8rem;
+}
+
+.external-qr svg {
+  width: 8rem;
+  background: #fff;
+  border-radius: 4px;
+}

@@ -151,6 +151,7 @@ pub async fn serve(config_path: Option<PathBuf>, dev_watch_all_panes: bool) -> R
         Ok::<_, anyhow::Error>((listener, app))
     }).await?;
 
+    crate::external_auth::initialize(&app, desired_external).await?;
     app.set_startup_ready(false);
     let router = api::router(app.clone());
     let shutdown_app = app.clone();

@@ -70,7 +70,7 @@ async fn lan_mode_does_not_hand_the_token_to_a_rebound_host() {
     let rebound = raw(app.clone(), "GET /api/session HTTP/1.1\r\nHost: evil.example:7788\r\nConnection: close\r\n\r\n").await;
     assert!(rebound.starts_with("HTTP/1.1 403"), "{rebound}");
     assert!(!rebound.contains("test-token"), "{rebound}");
-    let lan = raw(app.clone(), "GET /api/session HTTP/1.1\r\nHost: 192.168.1.5:7788\r\nConnection: close\r\n\r\n").await;
+    let lan = raw(app.clone(), "GET /api/session HTTP/1.1\r\nHost: 192.168.1.5:7788\r\nOrigin: http://192.168.1.5:7788\r\nConnection: close\r\n\r\n").await;
     assert!(lan.starts_with("HTTP/1.1 200"), "區網 IP 存取照舊（#556：持有 UI token 就是使用者，allow_lan 的風險使用者已接受）：{lan}");
     let api = raw(app.clone(), "GET /api/state HTTP/1.1\r\nHost: evil.example\r\nX-AM-Token: test-token\r\nConnection: close\r\n\r\n").await;
     assert!(api.starts_with("HTTP/1.1 403"), "有 token 也不行：{api}");

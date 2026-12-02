@@ -1,3 +1,4 @@
+import { attachmentImageUrl } from '../lib/attachmentImages'
 import { ApiError } from './types'
 import type { ApiErrorBody } from './types'
 import { CHECK_MS, CONNECT_TIMEOUT_MS, RESUME_STALE_MS, SILENCE_MS, STABLE_MS, TOKEN_REFRESH_AFTER_FAILS, TOKEN_REFRESH_MIN_GAP_MS, isForeground, realLivenessDeps } from './socketLiveness'
@@ -84,7 +85,7 @@ export function xhrUpload(
     const settle = () => signal?.removeEventListener('abort', onAbort)
     xhr.open('POST', url)
     xhr.setRequestHeader('Accept', 'application/json')
-    if (token) xhr.setRequestHeader('X-AM-Token', token)
+    for (const [name, value] of Object.entries(credentialHeaders(token))) xhr.setRequestHeader(name, value)
     xhr.setRequestHeader('Content-Type', file.type || 'application/octet-stream')
     if (onProgress) {
       xhr.upload.onprogress = (e: ProgressEvent) => onProgress(e.loaded, e.lengthComputable ? e.total : file.size)
@@ -120,6 +121,24 @@ export interface TransportOptions {
   timers?: TransportTimers
 }
 
+export const DEVICE_STORAGE = 'agm:external-device'
+export const DEVICE_AUTH_CHANGED = 'agm:external-auth-changed'
+const BEARER_PREFIX = 'Bearer '
+
+function credentialHeaders(token: string): Record<string, string> {
+  if (token.startsWith(BEARER_PREFIX)) return { Authorization: token }
+  return token ? { 'X-AM-Token': token } : {}
+}
+
+function storedDevice(): string {
+  try {
+    const raw = localStorage.getItem(DEVICE_STORAGE)
+    return raw && /^[A-Za-z0-9_-]{43}$/.test(raw) ? BEARER_PREFIX + raw : ''
+  } catch {
+    return ''
+  }
+}
+
 const TOKEN_TEXT = /^[^\s<>]{1,256}$/
 
 const GET_TIMEOUT_MS = 30_000
@@ -130,10 +149,17 @@ const realTimers: TransportTimers = {
 
 export class HttpTransport implements Transport {
   readonly mock = false
-  private token = ''
+  private token = storedDevice()
   private readonly opts: TransportOptions
   constructor(opts: TransportOptions = {}) {
     this.opts = opts
+    if (typeof window !== 'undefined') window.addEventListener('storage', (event) => {
+      if (event.key !== DEVICE_STORAGE && event.key !== null) return
+      const token = storedDevice()
+      if (token === this.token || (!token && !this.token.startsWith(BEARER_PREFIX))) return
+      this.token = token
+      window.dispatchEvent(new Event(DEVICE_AUTH_CHANGED))
+    })
   }
   private refreshing: Promise<string> | null = null
 
@@ -176,15 +202,57 @@ export class HttpTransport implements Transport {
     }
   }
 
+  isDevice(): boolean {
+    return this.token.startsWith(BEARER_PREFIX)
+  }
+
+  private forgetDevice(token: string) {
+    if (!token.startsWith(BEARER_PREFIX) || token !== this.token) return
+    this.token = ''
+    try {
+      if (storedDevice() === token) localStorage.removeItem(DEVICE_STORAGE)
+    } catch {}
+    if (typeof window !== 'undefined') window.dispatchEvent(new Event(DEVICE_AUTH_CHANGED))
+  }
+
+  async login(password: string): Promise<boolean> {
+    const res = await fetch('/api/auth/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ password }),
+      redirect: 'error',
+    })
+    const body = await readBody(res) as ApiErrorBody & { access_token?: string }
+    if (!res.ok || !body?.access_token || !/^[A-Za-z0-9_-]{43}$/.test(body.access_token)) throw new ApiError(res.status, body ?? {}, 'Login failed')
+    this.token = BEARER_PREFIX + body.access_token
+    try {
+      localStorage.setItem(DEVICE_STORAGE, body.access_token)
+      return storedDevice() === this.token
+    } catch {
+      return false
+    }
+  }
+
   private async fetchSession(signal: AbortSignal): Promise<string> {
-    const res = await fetch('/api/session', { headers: { Accept: 'application/json' }, signal })
+    const credential = this.token
+    const headers = { Accept: 'application/json', ...(this.isDevice() ? credentialHeaders(credential) : {}) }
+    let res = await fetch('/api/session', { method: 'POST', headers, signal, redirect: 'error' })
+    if (res.status === 405 && !this.isDevice()) res = await fetch('/api/session', { headers, signal, redirect: 'error' })
     const body = await readBody(res)
     if (!res.ok) {
-      throw new ApiError(res.status, (body ?? {}) as ApiErrorBody, `GET /api/session failed (${res.status})`)
+      if (res.status === 401 && credential) {
+        if (credential.startsWith(BEARER_PREFIX)) this.forgetDevice(credential)
+        else if ((body as ApiErrorBody)?.error === 'login_required' && credential === this.token) {
+          this.token = ''
+          if (typeof window !== 'undefined') window.dispatchEvent(new Event(DEVICE_AUTH_CHANGED))
+        }
+      }
+      throw new ApiError(res.status, (body ?? {}) as ApiErrorBody, `POST /api/session failed (${res.status})`)
     }
     if ((res.headers?.get?.('content-type') ?? '').includes('text/html')) {
       throw new Error(t('GET /api/session 回的是網頁，不是 token（代理或前端服務擋住了 /api）'))
     }
+    if (body && typeof body === 'object' && 'mode' in body && body.mode === 'device' && this.isDevice()) return this.token
     const token =
       typeof body === 'string'
         ? TOKEN_TEXT.test(body)
@@ -193,9 +261,17 @@ export class HttpTransport implements Transport {
         : body && typeof body === 'object' && typeof (body as { token?: unknown }).token === 'string'
           ? (body as { token: string }).token
           : ''
-    if (!token) throw new Error('GET /api/session returned no token')
+    if (!token) throw new Error('POST /api/session returned no token')
+    if (this.isDevice()) this.forgetDevice(credential)
     this.token = token
     return token
+  }
+
+  private wsTicket(path: string): Promise<string[]> {
+    return this.request('POST', '/auth/ws-ticket', { path }, AbortSignal.timeout(10_000)).then((body) => {
+      const { ticket } = body as { ticket: string }
+      return ['agm.v1', `agm.ticket.${ticket}`]
+    })
   }
 
   async request(method: HttpMethod, path: string, body?: unknown, signal?: AbortSignal): Promise<unknown> {
@@ -213,8 +289,7 @@ export class HttpTransport implements Transport {
     }
     try {
       const send = (tok: string) => {
-        const headers: Record<string, string> = { Accept: 'application/json' }
-        if (tok) headers['X-AM-Token'] = tok
+        const headers: Record<string, string> = { Accept: 'application/json', ...credentialHeaders(tok) }
         const form = typeof FormData !== 'undefined' && body instanceof FormData
         if (body !== undefined && !form) headers['Content-Type'] = 'application/json'
         return fetch(`/api${path}`, {
@@ -222,8 +297,10 @@ export class HttpTransport implements Transport {
           headers,
           body: body === undefined ? undefined : form ? body : JSON.stringify(body),
           signal: effective,
+          redirect: 'error',
         })
       }
+      const sent = this.token
       const exchange = async () => {
         const res = method === 'GET' ? await this.withFreshToken(send, async (r) => r, effective) : await send(this.token)
         return { res, parsed: await readBody(res) }
@@ -232,6 +309,7 @@ export class HttpTransport implements Transport {
       if (!res.ok) {
         const errBody: ApiErrorBody =
           parsed && typeof parsed === 'object' ? (parsed as ApiErrorBody) : { reason: plainReason(parsed) }
+        if (res.status === 401 && (errBody.error === 'login_required' || errBody.reason === 'login_required')) this.forgetDevice(sent)
         throw new ApiError(res.status, errBody, `${method} ${path} failed (${res.status})`)
       }
       return parsed
@@ -244,7 +322,9 @@ export class HttpTransport implements Transport {
   }
 
   async upload(path: string, file: Blob, opts?: UploadOptions): Promise<unknown> {
-    const { status, body: parsed } = await xhrUpload(`/api${path}`, file, this.token, opts)
+    const sent = this.token
+    const { status, body: parsed } = await xhrUpload(`/api${path}`, file, sent, opts)
+    if (status === 401) this.forgetDevice(sent)
     if (status < 200 || status >= 300) {
       const errBody: ApiErrorBody =
         parsed && typeof parsed === 'object' ? (parsed as ApiErrorBody) : { reason: plainReason(parsed) }
@@ -263,7 +343,7 @@ export class HttpTransport implements Transport {
       ctl.abort()
     }, limitMs)
     try {
-      const send = (tok: string) => fetch(`/api${path}`, { headers: tok ? { 'X-AM-Token': tok } : {}, signal: ctl.signal })
+      const send = (tok: string) => fetch(`/api${path}`, { headers: credentialHeaders(tok), signal: ctl.signal, redirect: 'error' })
       const res = await untilAborted(this.withFreshToken(send, async (r) => r, ctl.signal), ctl.signal)
       if (!res.ok) {
         const parsed = parseText(res.status, await untilAborted(res.text().catch(() => ''), ctl.signal))
@@ -273,7 +353,10 @@ export class HttpTransport implements Transport {
             : { reason: plainReason(parsed) || res.statusText }
         throw new ApiError(res.status, body, `GET ${path} failed (${res.status})`)
       }
-      return URL.createObjectURL(await untilAborted(res.blob(), ctl.signal))
+      const blob = await untilAborted(res.blob(), ctl.signal)
+      return path.startsWith('/attachments/') && !path.endsWith('?download=1')
+        ? attachmentImageUrl(blob)
+        : URL.createObjectURL(blob)
     } catch (e) {
       if (timedOut) throw new Error(t('GET {path} 逾時：{sec} 秒沒有回應', { path, sec: limitMs / 1000 }))
       throw e
@@ -286,11 +369,12 @@ export class HttpTransport implements Transport {
     let closed = false
     let opened = false
     let sock: WebSocket | null = null
-    const connect = () => {
+    const connect = (protocols?: string[]) => {
       if (closed) return
       const scheme = location.protocol === 'https:' ? 'wss' : 'ws'
-      const qs = new URLSearchParams({ token: this.token })
-      const ws = new WebSocket(`${scheme}://${location.host}/api${path}${path.includes('?') ? '&' : '?'}${qs.toString()}`)
+      const url = new URL(`${scheme}://${location.host}/api${path}`)
+      if (!protocols) url.searchParams.set('token', this.token)
+      const ws = protocols ? new WebSocket(url.href, protocols) : new WebSocket(url.href)
       sock = ws
       ws.onopen = () => {
         if (sock !== ws) return
@@ -316,11 +400,14 @@ export class HttpTransport implements Transport {
         handlers.onClose(opened)
       }
     }
-    if (this.token) connect()
-    else
-      void this.refreshToken().then(connect, () => {
-        if (!closed) handlers.onClose(false)
-      })
+    const failed = () => { if (!closed) handlers.onClose(false) }
+    const begin = () => {
+      if (closed) return
+      if (this.isDevice()) void this.wsTicket(`/api${path.split('?')[0]}`).then(connect, failed)
+      else connect()
+    }
+    if (this.token) begin()
+    else void this.refreshToken().then(begin, failed)
     return () => {
       closed = true
       const old = sock
@@ -340,8 +427,27 @@ export class HttpTransport implements Transport {
     let lastTokenRefresh = Number.NEGATIVE_INFINITY
     let sock: WebSocket | null = null
     let timer: ReturnType<typeof setTimeout> | null = null
+    let connecting = 0
 
-    const connect = () => {
+    const start = () => {
+      if (closed) return
+      const pending = ++connecting
+      if (!this.isDevice()) {
+        connect()
+        return
+      }
+      handlers.onStatus('connecting')
+      void this.wsTicket('/ws').then((protocols) => {
+        if (!closed && connecting === pending) connect(protocols)
+      }, () => {
+        if (closed || connecting !== pending) return
+        handlers.onStatus('closed')
+        if (timer) clearTimeout(timer)
+        timer = setTimeout(() => { timer = null; start() }, 1500)
+      })
+    }
+
+    const connect = (protocols?: string[]) => {
       if (closed) return
       connectingSince = liveness.now()
       if (sock) {
@@ -358,8 +464,10 @@ export class HttpTransport implements Transport {
       if (!this.token) {
         void this.refreshToken().then(retryNow, () => {})
       }
-      const qs = new URLSearchParams({ token: this.token, since: String(handlers.since()) })
-      const ws = new WebSocket(`${scheme}://${location.host}/ws?${qs.toString()}`)
+      const qs = new URLSearchParams({ since: String(handlers.since()) })
+      if (!protocols) qs.set('token', this.token)
+      const url = `${scheme}://${location.host}/ws?${qs.toString()}`
+      const ws = protocols ? new WebSocket(url, protocols) : new WebSocket(url)
       sock = ws
       ws.onopen = () => {
         if (sock !== ws) return
@@ -404,10 +512,10 @@ export class HttpTransport implements Transport {
             void this.refreshToken().then(
               () => {},
               () => {},
-            ).finally(connect)
+            ).finally(start)
             return
           }
-          connect()
+          start()
         }, delay)
       }
     }
@@ -423,17 +531,17 @@ export class HttpTransport implements Transport {
         timer = null
       }
       attempt = 0
-      connect()
+      start()
     }
     const resume = () => {
       if (closed || !isForeground()) return
       if (stuckConnecting()) {
         failsBeforeOpen += 1
-        connect()
+        start()
         return
       }
       if (daemonPings && sock && sock.readyState === WebSocket.OPEN && liveness.now() - lastActive > RESUME_STALE_MS) {
-        connect()
+        start()
         return
       }
       retryNow()
@@ -445,7 +553,7 @@ export class HttpTransport implements Transport {
       if (closed || !isForeground()) return
       if (stuckConnecting()) {
         failsBeforeOpen += 1
-        connect()
+        start()
         return
       }
       if (daemonPings && sock && sock.readyState === WebSocket.OPEN && liveness.now() - lastActive > SILENCE_MS) connect()
@@ -454,7 +562,7 @@ export class HttpTransport implements Transport {
     window.addEventListener('focus', resume)
     document.addEventListener('visibilitychange', onVisible)
 
-    connect()
+    start()
     return () => {
       closed = true
       stopWatchdog()

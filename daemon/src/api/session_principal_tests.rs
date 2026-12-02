@@ -28,7 +28,7 @@ async fn session_bootstrap_keeps_ui_access_but_never_returns_the_ui_token_to_a_b
         assert!(!response.text().await.unwrap().contains(&env.app.ui_token));
     }
 
-    let response = client.get(format!("http://{addr}/api/session")).send().await.unwrap();
+    let response = client.get(format!("http://{addr}/api/session")).header("Origin", format!("http://{addr}")).send().await.unwrap();
     assert_eq!(response.status(), StatusCode::OK, "the browser bootstrap remains unauthenticated on loopback");
     assert_eq!(response.json::<Value>().await.unwrap()["token"], env.app.ui_token);
     server.abort();

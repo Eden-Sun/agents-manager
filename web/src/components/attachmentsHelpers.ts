@@ -1,3 +1,4 @@
+import { isRasterImage, isSvg, rasterSvgUrl } from '../lib/attachmentImages'
 import { t } from '../lib/i18n'
 import { useCallback, useEffect, useLayoutEffect, useReducer, useRef, useState } from 'react'
 import type { DragEvent } from 'react'
@@ -22,7 +23,7 @@ import type { Pending, UploadDeps } from './attachmentUpload'
 export type { Pending } from './attachmentUpload'
 
 export function isImageFile(f: File): boolean {
-  return f.type.startsWith('image/')
+  return !isSvg(f) && isRasterImage(f.type)
 }
 
 export function formatSize(bytes: number): string {
@@ -76,6 +77,18 @@ export function useAttachments(uploadTo: string | null, resetKey: string | null)
     itemsRef.current = items
   }, [items])
 
+  const previewSvg = useCallback((key: string, file: File) => {
+    const source = sources.current.get(key)
+    void rasterSvgUrl(file).then((url) => {
+      if (sources.current.get(key) !== source) {
+        URL.revokeObjectURL(url)
+        return
+      }
+      urls.current.add(url)
+      dispatch({ type: 'preview', key, url })
+    }).catch(() => {})
+  }, [])
+
   const start = useCallback(
     (to: string, key: string, file: File, compress: boolean) => {
       const ctl = new AbortController()
@@ -116,7 +129,7 @@ export function useAttachments(uploadTo: string | null, resetKey: string | null)
         if (match) seq.current = Math.max(seq.current, parseInt(match[1], 10))
 
         const file = draft.file as File | undefined
-        const previewUrl = draft.isImage && file ? URL.createObjectURL(file) : ''
+        const previewUrl = file && isImageFile(file) ? URL.createObjectURL(file) : ''
         if (previewUrl) urls.current.add(previewUrl)
         seen.current.add(draft.fp)
 
@@ -128,7 +141,7 @@ export function useAttachments(uploadTo: string | null, resetKey: string | null)
             name: draft.name,
             size: draft.size,
             originalSize: draft.originalSize,
-            isImage: Boolean(previewUrl || draft.isImage),
+            isImage: Boolean(previewUrl),
             previewUrl,
             compressing: false,
             loaded: draft.size,
@@ -137,6 +150,7 @@ export function useAttachments(uploadTo: string | null, resetKey: string | null)
             retryable: false,
           }
           dispatch({ type: 'restore', item })
+          if (file && isSvg(file)) previewSvg(draft.key, file)
         } else if (file) {
           sources.current.set(draft.key, { file, prepared: false })
           const item: Pending = {
@@ -145,7 +159,7 @@ export function useAttachments(uploadTo: string | null, resetKey: string | null)
             name: draft.name,
             size: draft.size,
             originalSize: draft.originalSize,
-            isImage: draft.isImage,
+            isImage: Boolean(previewUrl),
             previewUrl,
             compressing: false,
             loaded: 0,
@@ -154,11 +168,12 @@ export function useAttachments(uploadTo: string | null, resetKey: string | null)
             retryable: true,
           }
           dispatch({ type: 'add', item })
+          if (isSvg(file)) previewSvg(draft.key, file)
           if (uploadTo) start(uploadTo, draft.key, file, false)
         }
       }
     },
-    [start, uploadTo],
+    [previewSvg, start, uploadTo],
   )
 
   useLayoutEffect(() => {
@@ -193,7 +208,8 @@ export function useAttachments(uploadTo: string | null, resetKey: string | null)
       }
       for (const file of files) {
         const fp = `${file.name}|${file.size}|${file.lastModified}`
-        const compress = compressible(file.type)
+        const svg = isSvg(file)
+        const compress = !svg && compressible(file.type)
         const verdict = admitFile(seen.current, fp, file.size, compress)
         if (verdict === 'duplicate') continue
         if (verdict === 'too-large') {
@@ -211,6 +227,7 @@ export function useAttachments(uploadTo: string | null, resetKey: string | null)
         }
         dispatch({ type: 'add', item })
         sources.current.set(key, { file, prepared: !compress })
+        if (svg) previewSvg(key, file)
         if (resetKey) {
           saveAttachmentDraft(resetKey, {
             key,
@@ -226,7 +243,7 @@ export function useAttachments(uploadTo: string | null, resetKey: string | null)
         start(uploadTo, key, file, compress)
       }
     },
-    [notify, resetKey, start, uploadTo],
+    [notify, previewSvg, resetKey, start, uploadTo],
   )
 
   const retry = useCallback(

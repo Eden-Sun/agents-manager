@@ -161,7 +161,7 @@ start_dst_daemon() {
     rsh "set -u; export XDG_RUNTIME_DIR=\${XDG_RUNTIME_DIR:-/run/user/\$(id -u)}
 N=\$(wc -l < $(q "$DST_DATA/daemon.log") 2>/dev/null || echo 0); echo \"\$N\" > $(q "$DST_DATA/.cutover-log-mark")
 systemd-run --user --collect --unit=$(q "$1") -p Type=forking -p KillMode=process -- /usr/bin/python3 $(q "$DST_REPO/scripts/ops/daemon-start.py") $(q "$DST_REPO") $(q "$DST_DATA/daemon.log")
-for i in \$(seq $DAEMON_WAIT); do curl -sf -o /dev/null http://127.0.0.1:$PORT/api/session && exit 0; sleep 1; done
+for i in \$(seq $DAEMON_WAIT); do curl -sf -o /dev/null -H $(q "Origin: http://127.0.0.1:$PORT") http://127.0.0.1:$PORT/api/session && exit 0; sleep 1; done
 echo 'target daemon did not answer /api/session' >&2; exit 1"
 }
 
@@ -449,7 +449,7 @@ do_start_src() {
     x "$LAUNCHCTL" submit -l "am-cutover-rollback-$$" -- "$PY" "$SRC_REPO/scripts/ops/daemon-start.py" "$SRC_REPO" "$SRC_DATA/daemon.log"
     [ "$EXECUTE" = 1 ] || return 0
     local i
-    for i in $(seq "$DAEMON_WAIT"); do "${CURL_BIN:-curl}" -sf -o /dev/null "$SRC_API/api/session" && { "$LAUNCHCTL" remove "am-cutover-rollback-$$" 2>/dev/null; return 0; }; sleep 1; done
+    for i in $(seq "$DAEMON_WAIT"); do "${CURL_BIN:-curl}" -sf -o /dev/null -H "Origin: $SRC_API" "$SRC_API/api/session" && { "$LAUNCHCTL" remove "am-cutover-rollback-$$" 2>/dev/null; return 0; }; sleep 1; done
     die "Mac daemon 起不來：看 $SRC_DATA/daemon.log"
 }
 
@@ -580,7 +580,7 @@ fi
 if [ "$CMD" = rollback ] && [ -z "$STATE" ]; then die "rollback 要 --state-dir（cutover 的狀態目錄）"; fi
 if [ -n "$FROM" ] && [ -z "$STATE" ]; then die "--from 要搭 --state-dir"; fi
 eval "STEPS=\$STEPS_$CMD"
-if [ -n "$FROM" ] && ! printf '%s\n' $STEPS | grep -qx -- "$FROM"; then die "沒有步驟 ${FROM}（${STEPS}）"; fi
+if [ -n "$FROM" ] && ! printf '%s\n' $STEPS | grep -Fx -- "$FROM" >/dev/null; then die "沒有步驟 ${FROM}（${STEPS}）"; fi
 
 TMP_STATE=""
 if [ -z "$STATE" ]; then

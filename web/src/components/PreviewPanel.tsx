@@ -1,3 +1,4 @@
+import { isExternalDevice } from '../api'
 import { useCallback, useEffect, useState } from 'react'
 import { orderRows, showRepo } from '../lib/previewList'
 import { shownPreviewErr } from '../lib/previewErr'
@@ -307,17 +308,17 @@ export function PreviewPanel({ botId, headStart, headEnd }: { botId: string; hea
   }
 
   const remoteHost = p.remote ? (p.host ?? botHost ?? 'remote') : botHost && botHost !== 'local' ? botHost : null
-  if (remoteHost) {
+  if (remoteHost || (isExternalDevice() && p.status === 'running')) {
     const attach = (o: PreviewOther) => void start({ mode: 'attach', port: o.port, pid: o.pid ?? undefined, dir: o.dir })
     return (
       <RemotePreview
         botId={botId}
         botName={bot?.name ?? ''}
-        p={{ ...p, host: p.host ?? remoteHost }}
+        p={{ ...p, host: p.host ?? remoteHost ?? t('本機') }}
         busy={busy}
         connected={connected}
         stopping={pending === 'stop'}
-        list={<OthersList others={p.others} root={p.dir ?? bot?.cwd ?? root} busy={busy || !connected} onAttach={attach} intro={t('{host} 上已開的 dev server，點一列接上：', { host: remoteHost })} />}
+        list={<OthersList others={p.others} root={p.dir ?? bot?.cwd ?? root} busy={busy || !connected} onAttach={attach} intro={t('{host} 上已開的 dev server，點一列接上：', { host: remoteHost ?? t('本機') })} />}
         errNote={err ? <ErrNote err={err} /> : null}
         headStart={headStart}
         headEnd={headEnd}

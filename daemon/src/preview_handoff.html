@@ -1,0 +1,17 @@
+<!doctype html><meta charset="utf-8"><title>Agents Manager 預覽 / Preview</title>
+<p id="status">正在開啟預覽 / Opening preview…</p>
+<script>
+const ticket = location.hash.slice(1)
+history.replaceState(null, '', location.pathname)
+if (/^[a-f0-9]{64}$/.test(ticket)) {
+  fetch(location.pathname, { method: 'POST', body: ticket, redirect: 'error' }).then((response) => {
+    if (!response.ok) throw new Error()
+    location.replace('/')
+  }).catch(showError)
+} else {
+  showError()
+}
+function showError() {
+  document.getElementById('status').textContent = '請從 AG Man 重新開啟預覽 / Reopen the preview from Agents Manager.'
+}
+</script>

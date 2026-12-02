@@ -191,6 +191,7 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
 base = f"http://127.0.0.1:{sys.argv[1]}"
 try:
+    opener.addheaders = [("Origin", base)]
     with opener.open(base + "/api/session", timeout=3) as response:
         token = json.load(response).get("token", "")
     if not token:
@@ -329,7 +330,7 @@ stop_daemon_for_rollback() {
     [ "$count" -eq 0 ] && return 0
     stop_daemon "$pids"
 }
-api() { "$CURL" -sf -o /dev/null "http://127.0.0.1:$PORT$1"; }
+api() { "$CURL" -sf -o /dev/null -H "Origin: http://127.0.0.1:$PORT" "http://127.0.0.1:$PORT$1"; }
 agm_probe() {
     [ -n "${SWAP_PROBE_CMD:-}" ] && { "$SWAP_PROBE_CMD" "$1"; return; }
     "$PYTHON" - "$PORT" "$SERVICE_TOKEN_FILE" "$1" "$SERVICE_MODE" <<'PY'
@@ -360,6 +361,7 @@ if mode == "service":
     data = b""
 else:
     # 舊 daemon 不認 service token：只在明確 --approval 的 bootstrap 使用 User 身份自測。
+    opener.addheaders = [("Origin", base)]
     with opener.open(base + "/api/session") as response:
         tok = json.load(response)["token"]
     headers = {"X-AM-Token": tok, "Content-Type": "application/json"}
