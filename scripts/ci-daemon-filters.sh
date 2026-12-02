@@ -118,6 +118,7 @@ while IFS= read -r f; do
         daemon/src/changelog_translate_stream.rs) printf 'changelog_translate::stream::\n' ;;
         daemon/src/state_limit_hit_tests.rs) printf 'state::limit_hit_tests::\n' ;;
         daemon/src/preview_proxy_tests.rs) printf 'preview_proxy::tests::\n' ;;
+        daemon/src/external_access_tests.rs) printf 'external_access::tests::\n' ;;
         daemon/src/api_bot/runtime_tests.rs) printf 'api_bot::runtime::tests::\n' ;;
         daemon/src/api_bot/tools/editor_windows.rs) printf 'api_bot::tools::editor::\napi_bot::tests::macos_local_editor_\n' ;;
         daemon/src/api_bot/startup_abandonment_tests.rs) printf 'api_bot::startup_recovery_tests::startup_abandonment_tests::\n' ;;
