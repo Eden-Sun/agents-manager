@@ -143,7 +143,7 @@ fn create_data_dir(dir: &Path) -> Result<()> {
     am_config::windows_fs::create_data_dir(dir).with_context(|| {
         format!(
             "資料目錄 {0} 必須只有目前的 Windows 使用者（與 SYSTEM、Administrators）能存取。\
-             請改用使用者設定檔底下的目錄，或先在 PowerShell 執行：icacls \"{0}\" /inheritance:r /grant:r \"${{env:USERNAME}}:(OI)(CI)F\"",
+             請改用使用者設定檔底下的目錄，或先在 PowerShell 執行：icacls \"{0}\" /reset; icacls \"{0}\" /inheritance:r /grant:r \"${{env:USERNAME}}:(OI)(CI)F\"",
             dir.display()
         )
     })

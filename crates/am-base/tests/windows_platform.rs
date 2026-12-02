@@ -104,6 +104,35 @@ fn a_shared_data_directory_is_refused_without_changing_it() {
     assert_eq!(entries(&data), before);
 }
 
+/// SQLite creates its own files, so they get what the directory passes on.
+#[test]
+fn a_data_directory_that_passes_access_on_to_its_files_is_refused() {
+    let dir = test_dirs::scratch_dir("windows-data-dir-inherit");
+    for (name, grant) in [("files", "*S-1-1-0:(OI)(IO)R"), ("directories", "*S-1-1-0:(CI)(IO)R"), ("creator-group", "*S-1-3-1:(OI)(CI)(IO)R")] {
+        let data = dir.join(name);
+        windows_fs::create_data_dir(&data).unwrap();
+        icacls(&data, &["/grant", grant]);
+        let before = entries(&data);
+        assert_eq!(windows_fs::create_data_dir(&data).unwrap_err().kind(), ErrorKind::PermissionDenied, "{name}");
+        assert_eq!(entries(&data), before, "{name}");
+        private_files::create_private_dir(&data).unwrap();
+        assert_eq!(entries(&data), 1, "{name}");
+        windows_fs::create_data_dir(&data).unwrap();
+    }
+}
+
+/// What a directory in a user profile looks like, plus the CREATOR OWNER entry that many Windows directories have.
+#[test]
+fn a_data_directory_that_only_passes_access_on_to_trusted_accounts_is_accepted() {
+    let data = test_dirs::scratch_dir("windows-data-dir-profile").join("data");
+    windows_fs::create_data_dir(&data).unwrap();
+    icacls(&data, &["/grant", "*S-1-5-18:(OI)(CI)F", "*S-1-5-32-544:(OI)(CI)F", "*S-1-3-0:(OI)(CI)(IO)F"]);
+    let before = entries(&data);
+    assert!(before > 1);
+    windows_fs::create_data_dir(&data).unwrap();
+    assert_eq!(entries(&data), before);
+}
+
 #[test]
 fn the_instance_lock_is_exclusive_until_it_is_dropped() {
     let path = test_dirs::scratch_dir("windows-lock").join("daemon.lock");

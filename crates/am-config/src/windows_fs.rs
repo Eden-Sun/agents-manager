@@ -17,8 +17,8 @@ use windows_sys::Win32::Security::Authorization::{
 };
 use windows_sys::Win32::Security::{
     EqualSid, GetAce, GetSecurityDescriptorDacl, GetTokenInformation, IsWellKnownSid, TokenUser, WinBuiltinAdministratorsSid, WinCreatorOwnerRightsSid,
-    WinLocalSystemSid, ACCESS_ALLOWED_ACE, ACL, DACL_SECURITY_INFORMATION, INHERIT_ONLY_ACE, OWNER_SECURITY_INFORMATION, PROTECTED_DACL_SECURITY_INFORMATION,
-    PSECURITY_DESCRIPTOR, PSID, SECURITY_ATTRIBUTES, TOKEN_QUERY, TOKEN_USER,
+    WinCreatorOwnerSid, WinLocalSystemSid, ACCESS_ALLOWED_ACE, ACL, CONTAINER_INHERIT_ACE, DACL_SECURITY_INFORMATION, INHERIT_ONLY_ACE, OBJECT_INHERIT_ACE,
+    OWNER_SECURITY_INFORMATION, PROTECTED_DACL_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR, PSID, SECURITY_ATTRIBUTES, TOKEN_QUERY, TOKEN_USER,
 };
 use windows_sys::Win32::Storage::FileSystem::{
     CreateDirectoryW, CreateFileW, GetFileInformationByHandle, BY_HANDLE_FILE_INFORMATION, CREATE_NEW, FILE_APPEND_DATA, FILE_ATTRIBUTE_DIRECTORY,
@@ -92,7 +92,11 @@ impl Identity {
     }
 
     /// `(owner is trusted, DACL only admits trusted accounts)`.
-    fn audit(&self, file: &File) -> io::Result<(bool, bool)> {
+    ///
+    /// For a directory that includes entries which only its children inherit: SQLite creates its files with the inherited DACL.
+    /// CREATOR OWNER is fine there, because a child gets whoever created it in its place. CREATOR GROUP is not: that becomes
+    /// the creator's primary group, which can hold every local or domain user.
+    fn audit(&self, file: &File, directory: bool) -> io::Result<(bool, bool)> {
         let mut owner = null_mut();
         let mut dacl: *mut ACL = null_mut();
         let mut descriptor: PSECURITY_DESCRIPTOR = null_mut();
@@ -123,11 +127,15 @@ impl Identity {
             }
             let ace = unsafe { &*entry.cast::<ACCESS_ALLOWED_ACE>() };
             let kind = u32::from(ace.Header.AceType);
-            if kind == ACCESS_DENIED_ACE_TYPE || u32::from(ace.Header.AceFlags) & INHERIT_ONLY_ACE != 0 {
+            let flags = u32::from(ace.Header.AceFlags);
+            let inherit_only = flags & INHERIT_ONLY_ACE != 0;
+            let reaches_children = directory && flags & (OBJECT_INHERIT_ACE | CONTAINER_INHERIT_ACE) != 0;
+            if kind == ACCESS_DENIED_ACE_TYPE || (inherit_only && !reaches_children) {
                 continue;
             }
             let sid: PSID = std::ptr::addr_of!(ace.SidStart).cast_mut().cast();
-            if kind != ACCESS_ALLOWED_ACE_TYPE || !(self.trusts(sid) || unsafe { IsWellKnownSid(sid, WinCreatorOwnerRightsSid) } != 0) {
+            let is = |well_known| unsafe { IsWellKnownSid(sid, well_known) } != 0;
+            if kind != ACCESS_ALLOWED_ACE_TYPE || !(self.trusts(sid) || is(WinCreatorOwnerRightsSid) || (inherit_only && is(WinCreatorOwnerSid))) {
                 return Ok((owned, false));
             }
         }
@@ -145,7 +153,7 @@ impl Identity {
         {
             return Err(denied("not a regular file or directory of its own (reparse point or hard link)"));
         }
-        let (owned, private) = self.audit(file)?;
+        let (owned, private) = self.audit(file, directory)?;
         if owned && private {
             return Ok(());
         }
@@ -171,7 +179,7 @@ impl Identity {
         if status != 0 {
             return Err(io::Error::from_raw_os_error(status as i32));
         }
-        match self.audit(file)? {
+        match self.audit(file, directory)? {
             (true, true) => Ok(()),
             _ => Err(denied("its permissions could not be restricted to the current user")),
         }
