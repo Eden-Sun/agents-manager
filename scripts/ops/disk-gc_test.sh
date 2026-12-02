@@ -277,5 +277,69 @@ equals "50% exit 0" "$(run)" "0"
 equals "50% 不呼叫 agm" "$(wc -c < "$FIX/agm.log" | tr -d ' ')" "0"
 teardown
 
+if command -v flock >/dev/null 2>&1 && { [ -r /proc/self/cwd ] || [ -L /proc/self/cwd ]; }; then
+blob() { mkdir -p "${1%/*}"; head -c $(($2 * 1024)) /dev/zero > "$1"; }
+run_cap() { PATH="$BIN:${AM_CANARY_DIR:+$AM_CANARY_DIR:}/usr/bin:/bin" AGM_REPO="$REPO" DF_BIN="$BIN/df" AGM_BIN="$BIN/agm" DISK_GC_LOG="$LOG" DISK_GC_CI_TARGET_MB=1 DISK_GC_DEPLOY_TARGET_MB=1 bash "$AGM_DIR/bin/disk-gc.sh" >/dev/null 2>&1; echo $?; }
+hold_lock() { ( exec flock "$1" sleep 30 ) >/dev/null 2>&1 & SLEEPERS="$SLEEPERS $!"; for _ in $(seq 1 2000); do flock -n "$1" true 2>/dev/null || return 0; done; }
+
+setup
+CIT="$HOME/.cache/agents-manager/ci/repo/target"
+blob "$CIT/debug/deps/a" 400; blob "$CIT/debug/incremental/c/x" 1200; blob "$CIT/x86_64-unknown-linux-gnu/release/incremental/c/y" 100
+equals "CI 超過上限 exit 0" "$(run_cap)" "0"
+exists "CI 超過上限：先刪 incremental，deps 留著" "$CIT/debug/deps/a"
+gone   "CI 超過上限：debug/incremental 刪掉" "$CIT/debug/incremental"
+gone   "CI 超過上限：triple 底下的 incremental 也刪" "$CIT/x86_64-unknown-linux-gnu/release/incremental"
+check  "CI 修剪記一行 log" "修剪 .*ci/repo/target：.*刪 incremental" "$LOG"
+blob "$CIT/debug/deps/b" 1200
+equals "CI 仍超過 exit 0" "$(run_cap)" "0"
+gone   "CI 刪完 incremental 仍超過：整個 target 刪掉" "$CIT"
+check  "CI 刪整個 target 記 log" "仍超過：刪整個 target" "$LOG"
+teardown
+
+setup
+CIT="$HOME/.cache/agents-manager/ci/repo/target"
+blob "$CIT/debug/deps/a" 1500; blob "$CIT/debug/incremental/c/x" 1200
+hold_lock "$HOME/.cache/agents-manager/ci/lock"
+equals "CI 鎖被持有 exit 0" "$(run_cap)" "0"
+exists "CI 鎖被持有：一個檔都不碰" "$CIT/debug/incremental/c/x"
+check  "CI 鎖被持有：log 記下跳過" "ubuntu-ci 正在跑" "$LOG"
+teardown
+
+setup
+DT="$HOME/.cache/agents-manager/deploy-checkout/target"
+blob "$DT/release/deps/a" 400; blob "$DT/release/incremental/c/x" 1200
+equals "部署超過上限 exit 0" "$(run_cap)" "0"
+exists "部署超過上限：deps 留著" "$DT/release/deps/a"
+gone   "部署超過上限：incremental 刪掉" "$DT/release/incremental"
+gone   "部署修剪完放掉部署鎖" "$AGM_DIR/daemon-update.lock"
+check  "部署修剪記一行 log" "修剪 .*deploy-checkout/target" "$LOG"
+teardown
+
+setup
+DT="$HOME/.cache/agents-manager/deploy-checkout/target"
+blob "$DT/release/deps/a" 1500; blob "$DT/release/incremental/c/x" 1200
+hold_lock "$AGM_DIR/daemon-update.lock.guard"
+equals "部署 guard 被持有 exit 0" "$(run_cap)" "0"
+exists "部署 guard 被持有：不碰" "$DT/release/incremental/c/x"
+teardown
+
+setup
+DT="$HOME/.cache/agents-manager/deploy-checkout/target"
+blob "$DT/release/deps/a" 1500; blob "$DT/release/incremental/c/x" 1200
+mkdir -p "$AGM_DIR/daemon-update.lock"; echo "1 0" > "$AGM_DIR/daemon-update.lock/owner"
+equals "部署鎖目錄存在 exit 0" "$(run_cap)" "0"
+exists "部署鎖目錄存在：不碰" "$DT/release/incremental/c/x"
+exists "部署鎖目錄存在：別人的鎖不刪" "$AGM_DIR/daemon-update.lock/owner"
+check  "部署鎖目錄存在：log 記下跳過" "部署正在建置" "$LOG"
+teardown
+
+setup
+DT="$HOME/.cache/agents-manager/deploy-checkout/target"
+blob "$DT/release/incremental/c/x" 500
+equals "部署未超過 exit 0" "$(run_cap)" "0"
+exists "部署未超過上限：不動" "$DT/release/incremental/c/x"
+teardown
+fi
+
 echo "$PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

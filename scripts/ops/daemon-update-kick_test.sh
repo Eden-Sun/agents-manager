@@ -113,7 +113,7 @@ exit 0
 STUB
   cat > "$ROOT/bin/cargo" <<'STUB'
 #!/bin/bash
-echo "cargo $* @ $(pwd) AM_REAL_CARGO=${AM_REAL_CARGO:-} PATH_HEAD=${PATH%%:*} LTO=${CARGO_PROFILE_RELEASE_LTO:-unset} INC=${CARGO_PROFILE_RELEASE_INCREMENTAL:-unset}" >> "$AGM_DIR/build.log"
+echo "cargo $* @ $(pwd) AM_REAL_CARGO=${AM_REAL_CARGO:-} PATH_HEAD=${PATH%%:*} LTO=${CARGO_PROFILE_RELEASE_LTO:-unset} INC=${CARGO_PROFILE_RELEASE_INCREMENTAL:-unset} CINC=${CARGO_INCREMENTAL:-unset}" >> "$AGM_DIR/build.log"
 [ -z "$STUB_CARGO_FAIL" ] || exit 1
 mkdir -p target/release
 git rev-parse HEAD > target/release/agents-managerd
@@ -156,7 +156,7 @@ check "web 建置在專用 checkout" "bun run build --outDir $REAL_WEB/.dist-sta
 check "cargo 建置在專用 checkout" "cargo build --release -p agents-managerd @ $ROOT/deploy" "$AGM_DIR/build.log"
 check "cargo 帶 AM_REAL_CARGO 與 cargo 的 PATH" "AM_REAL_CARGO=$ROOT/bin/cargo PATH_HEAD=$ROOT/bin" "$AGM_DIR/build.log"
 check_eq "專用 checkout 停在目標 sha" "$C3" "$("$GITBIN" -C "$ROOT/deploy" rev-parse HEAD)"
-check "預設部署建置關 LTO、開 incremental" "LTO=false INC=true" "$AGM_DIR/build.log"
+check "預設部署建置關 LTO、關 incremental" "LTO=false INC=unset CINC=0" "$AGM_DIR/build.log"
 check "換版的 sha" "--sha $C3" "$AGM_DIR/swap.log"
 check "換版的舊版是 .built" "--old $(echo "$C0" | cut -c1-8)" "$AGM_DIR/swap.log"
 check "換版帶舊 binary 的 hash" "--old-hash $(shasum -a 256 "$AGM_REPO/target/release/agents-managerd" | cut -c1-16)" "$AGM_DIR/swap.log"
@@ -171,7 +171,7 @@ ci "$C3" success
 export AGM_DEPLOY_FAST_BUILD=0
 rc=$(run)
 check_eq "rc=0" "0" "$rc"
-check "開關為 0 時兩個環境變數都不帶" "LTO=unset INC=unset" "$AGM_DIR/build.log"
+check "開關為 0 時不帶 LTO，incremental 照樣關" "LTO=unset INC=unset CINC=0" "$AGM_DIR/build.log"
 unset AGM_DEPLOY_FAST_BUILD
 teardown
 

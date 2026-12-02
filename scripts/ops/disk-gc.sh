@@ -14,7 +14,11 @@ POOL_HOURS="${DISK_GC_POOL_INCREMENTAL_HOURS:-6}"
 TARGET_DAYS="${DISK_GC_TARGET_DAYS:-7}"
 ALERT_PCT="${DISK_GC_ALERT_PCT:-85}"
 ALERT_FREE_GB="${DISK_GC_ALERT_FREE_GB:-20}"
-for v in REMOTE_DAYS INC_DAYS TARGET_DAYS POOL_HOURS ALERT_PCT ALERT_FREE_GB; do
+DEPLOY="${AGM_DEPLOY_CHECKOUT:-$HOME/.cache/agents-manager/deploy-checkout}"
+KICK_DIR="${DISK_GC_KICK_DIR:-$DIR}"
+CI_CAP_MB="${DISK_GC_CI_TARGET_MB:-25600}"
+DEPLOY_CAP_MB="${DISK_GC_DEPLOY_TARGET_MB:-15360}"
+for v in REMOTE_DAYS INC_DAYS TARGET_DAYS POOL_HOURS ALERT_PCT ALERT_FREE_GB CI_CAP_MB DEPLOY_CAP_MB; do
   case "${!v}" in ''|*[!0-9]*) echo "disk-gc: ${v} 不是數字（${!v}）" >&2; exit 2 ;; esac
 done
 
@@ -181,6 +185,55 @@ EOF_WTS
   CI_REPO="${CI_ROOT}/repo"
   if [ -e "$CI_REPO" ] || [ -L "$CI_REPO" ]; then
     gc_tree "$CI_REPO" main
+  fi
+
+  over_cap() {
+    local kb
+    [ "$2" -gt 0 ] && [ -d "$1/target" ] && [ ! -L "$1/target" ] || return 1
+    kb=$(kb_of "$1/target"); [ "${kb:-0}" -gt $(($2 * 1024)) ]
+  }
+  cap_tree() {
+    local tree="$1" cap_mb="$2" t="$1/target" kb0 kb1 why inc
+    if ! safe_dir "$tree" || ! safe_dir "$t"; then skip "${t}（路徑不符預期或含 symlink）"; return 0; fi
+    if under "$CWDS" "$(phys "$t")" || under "$FDS" "$(phys "$t")"; then skip "${t}（有行程在用）"; return 0; fi
+    kb0=$(kb_of "$t"); kb0=${kb0:-0}
+    [ "$kb0" -gt $((cap_mb * 1024)) ] || return 0
+    for inc in "$t"/*/incremental "$t"/*/*/incremental; do
+      [ -d "$inc" ] && [ ! -L "$inc" ] || continue
+      remove "$inc" || skip "${inc}（刪除失敗）"
+    done
+    why="超過上限 ${cap_mb} MB：刪 incremental"
+    kb1=$(kb_of "$t"); kb1=${kb1:-0}
+    if [ "$kb1" -gt $((cap_mb * 1024)) ]; then
+      if remove "$t"; then why="${why}；仍超過：刪整個 target"; kb1=0; else skip "${t}（刪除失敗）"; fi
+    fi
+    log "修剪 ${t}：$((kb0 / 1024)) MB → $((kb1 / 1024)) MB（${why}）"
+  }
+  if over_cap "$CI_REPO" "$CI_CAP_MB"; then
+    if [ ! -L "${CI_ROOT}/lock" ] && exec 7>>"${CI_ROOT}/lock" && flock -n 7; then
+      date +%s > "${CI_ROOT}/running-since" 2>/dev/null
+      cap_tree "$CI_REPO" "$CI_CAP_MB"
+      exec 7>&-
+    else
+      exec 7>&- 2>/dev/null
+      skip "${CI_REPO}/target（ubuntu-ci 正在跑，拿不到 ${CI_ROOT}/lock）"
+    fi
+  fi
+  if over_cap "$DEPLOY" "$DEPLOY_CAP_MB"; then
+    KLOCK="$KICK_DIR/daemon-update.lock"
+    if [ -d "$KICK_DIR" ] && [ ! -L "$KLOCK.guard" ] && exec 8>>"$KLOCK.guard" && flock -n 8; then
+      if mkdir "$KLOCK" 2>/dev/null; then
+        echo "$$ $(date +%s)" > "$KLOCK/owner"
+        cap_tree "$DEPLOY" "$DEPLOY_CAP_MB"
+        rm -rf "$KLOCK"
+      else
+        skip "${DEPLOY}/target（部署正在建置，${KLOCK} 存在）"
+      fi
+      exec 8>&-
+    else
+      exec 8>&- 2>/dev/null
+      skip "${DEPLOY}/target（部署正在建置，拿不到 ${KLOCK}.guard）"
+    fi
   fi
   cd / || true
 fi
