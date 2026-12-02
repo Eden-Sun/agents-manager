@@ -8,6 +8,7 @@ export interface StopHookEntry {
   codex_home: string
   status: StopHookStatus
   kill_guard?: StopHookStatus
+  kill_guard_policy_change_available?: boolean
 }
 
 export interface StopHookReport {

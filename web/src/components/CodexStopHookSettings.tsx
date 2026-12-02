@@ -86,7 +86,7 @@ export function CodexStopHookSettings() {
             <span>{label(e)}</span> <span>{t('Stop：{status}', { status: statusText(e.status) })}</span>{' '}
             <span>{t('kill 守門：{status}', { status: statusText(e.kill_guard) })}</span>{' '}
             {e.kill_guard !== 'trusted' ? <strong className="codex-kill-guard-off">{t('codex kill 守門未生效')}</strong> : null}{' '}
-            {needsTrust(e.status) || needsTrust(e.kill_guard) ? (
+            {needsTrust(e.status) || needsTrust(e.kill_guard) || e.kill_guard_policy_change_available ? (
               <button type="button" disabled={busy} onClick={() => setPending(e)}>
                 {t('信任此 hook')}
               </button>

@@ -1,4 +1,5 @@
 //! Opt-in Codex Stop dispatcher installation; trust remains user-owned.
+use crate::codex_kill_guard::FailurePolicy;
 use crate::hosts::{sh_quote, HostConn};
 use anyhow::{anyhow, bail, Context, Result};
 use std::path::Path;
@@ -623,7 +624,7 @@ pub fn install_local(codex_home: &Path, data_dir: &Path, instance: Option<&str>)
 /// 使用者確認後：註冊 AG Man 自己的 Stop group，並信任**這一項**的精確 hash。
 /// 順序是先寫信任、後寫 handler：任何時刻 codex 看到的 handler 都已經被信任，或根本還不存在；
 /// 中途失敗最多留下一筆沒有對應 handler 的信任（無害），不會留下未信任的 handler。
-pub fn install_and_trust_local(codex_home: &Path, data_dir: &Path, instance: Option<&str>) -> Result<()> {
+pub fn install_and_trust_local(codex_home: &Path, data_dir: &Path, instance: Option<&str>, guard_policy: Option<FailurePolicy>) -> Result<()> {
     crate::private_files::create_private_dir(data_dir)?;
     crate::private_files::create_private_dir(codex_home)?;
     let dispatcher = data_dir.join(CODEX_HOOK_SH);
@@ -645,7 +646,7 @@ pub fn install_and_trust_local(codex_home: &Path, data_dir: &Path, instance: Opt
             std::fs::set_permissions(&backup, std::fs::Permissions::from_mode(0o600))?;
         }
     }
-    crate::codex_kill_guard::install_and_trust_local(codex_home, data_dir)?;
+    crate::codex_kill_guard::install_and_trust_local(codex_home, data_dir, guard_policy)?;
     crate::trust::update_file(&config, |existing| trust_edit(existing, &key, &hash))?;
     crate::trust::update_file(&hooks, |existing| Ok(merge_hooks_json(existing, &command)?.merged_json))?;
     #[cfg(unix)]
@@ -684,7 +685,7 @@ pub fn install_remote<'a>(
 }
 
 /// 遠端版的 [`install_and_trust_local`]：同樣先寫信任、後寫 handler；寫前備份 config.toml。
-pub async fn install_and_trust_remote(conn: &HostConn, codex_home: &str, remote_root: &str, instance: Option<&str>) -> Result<()> {
+pub async fn install_and_trust_remote(conn: &HostConn, codex_home: &str, remote_root: &str, instance: Option<&str>, guard_policy: Option<FailurePolicy>) -> Result<()> {
     let root = remote_root.trim_end_matches('/');
     let home = conn.home().await?;
     let dispatcher = format!("{home}/{root}/{CODEX_HOOK_SH}");
@@ -703,7 +704,7 @@ pub async fn install_and_trust_remote(conn: &HostConn, codex_home: &str, remote_
     let hash = stop_hook_trust_hash(&command);
     let q = sh_quote(&config);
     conn.ssh_exec(&format!("[ -f {q} ] && cp -p {q} {q}.am-bak-$(date +%s) || true")).await?;
-    crate::codex_kill_guard::install_and_trust_remote(conn, codex_home, &format!("{home}/{root}/{}", crate::kill_guard::REMOTE_KILL_GUARD_SH)).await?;
+    crate::codex_kill_guard::install_and_trust_remote(conn, codex_home, &format!("{home}/{root}/{}", crate::kill_guard::REMOTE_KILL_GUARD_SH), guard_policy).await?;
     crate::trust::update_remote_file(conn, &config, |existing| trust_edit(existing, &key, &hash)).await?;
     crate::trust::update_remote_file(conn, &hooks, |existing| Ok(merge_hooks_json(existing, &command)?.merged_json)).await?;
     conn.ssh_exec(&format!("chmod 600 {}", sh_quote(&hooks))).await?;
@@ -1020,7 +1021,7 @@ mod tests {
         std::fs::write(home.join("config.toml"), config).unwrap();
         let initial = serde_json::json!({"hooks":{"Stop":[{"hooks":[{"type":"command","command":"user-hook"}]}]}});
         std::fs::write(home.join("hooks.json"), initial.to_string()).unwrap();
-        install_and_trust_local(&home, &data, None).unwrap();
+        install_and_trust_local(&home, &data, None, None).unwrap();
         assert!(install_local(&home, &data, None).unwrap(), "the trusted handler reads as trusted");
         let merged: serde_json::Value = serde_json::from_slice(&std::fs::read(home.join("hooks.json")).unwrap()).unwrap();
         assert_eq!(merged["hooks"]["Stop"][0], initial["hooks"]["Stop"][0], "the user's own Stop group is untouched");
@@ -1044,7 +1045,7 @@ mod tests {
         let home = dir.join("codex");
         let data = dir.join("data");
         std::fs::create_dir_all(home.join("hooks.json")).unwrap();
-        assert!(install_and_trust_local(&home, &data, None).is_err());
+        assert!(install_and_trust_local(&home, &data, None, None).is_err());
         let command = sh_quote(&data.join(CODEX_HOOK_SH).to_string_lossy());
         let hooks = home.join("hooks.json");
         assert_eq!(
@@ -1066,7 +1067,7 @@ mod tests {
         std::fs::write(home.join("config.toml"), format!("[hooks.state.{key:?}]\ntrusted_hash=\"sha256:stale\"\n")).unwrap();
         assert!(!install_local(&home, &data, None).unwrap(), "wrong hash is untrusted");
         std::fs::remove_file(home.join("config.toml")).unwrap();
-        install_and_trust_local(&home, &data, None).unwrap();
+        install_and_trust_local(&home, &data, None, None).unwrap();
         assert!(install_local(&home, &data, None).unwrap(), "the exact recorded hash is trusted");
         std::fs::write(home.join("config.toml"), "not = [valid").unwrap();
         assert!(!install_local(&home, &data, None).unwrap(), "unparseable config is untrusted");
@@ -1145,7 +1146,7 @@ mod tests {
         std::fs::create_dir_all(&home).unwrap();
         let data = dir.join("data");
         let command = sh_quote(&data.join(CODEX_HOOK_SH).to_string_lossy());
-        install_and_trust_local(&home, &data, None).unwrap();
+        install_and_trust_local(&home, &data, None, None).unwrap();
         let before = std::fs::read(home.join("hooks.json")).unwrap();
         assert!(reconcile_local(&home, &command, true).unwrap());
         assert_eq!(std::fs::read(home.join("hooks.json")).unwrap(), before);

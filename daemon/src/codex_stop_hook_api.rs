@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use am_base::codex_hook::{self, StopHookStatus};
-use am_base::codex_kill_guard;
+use am_base::codex_kill_guard::{self, FailurePolicy};
 use am_base::hosts::sh_quote;
 use axum::{extract::State, Extension, Json};
 use serde::{Deserialize, Serialize};
@@ -27,6 +27,7 @@ pub struct Entry {
     pub status: String,
     /// 廣域 kill 守門（`PreToolUse`）的信任狀態，值同 `status`；同一次「信任」一起寫入。
     pub kill_guard: String,
+    pub kill_guard_policy_change_available: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -101,20 +102,27 @@ async fn probe(app: &Arc<App>, t: &Target) -> anyhow::Result<StopHookStatus> {
     codex_hook::remote_stop_hook_status(&conn, &t.codex_home, &t.command).await
 }
 
-async fn probe_kill_guard(app: &Arc<App>, t: &Target) -> &'static str {
+async fn guard_policy(app: &Arc<App>, host: &str) -> Option<FailurePolicy> {
+    let version = tokio::time::timeout(PROBE_BUDGET, am_base::changelog::installed_version(app, host, "codex")).await.ok()?.ok()?;
+    FailurePolicy::from_version(&version)
+}
+
+async fn probe_kill_guard(app: &Arc<App>, t: &Target, policy: Option<FailurePolicy>) -> (&'static str, bool) {
     let status = match &t.kill_guard_sh {
-        None => codex_kill_guard::local_status(std::path::Path::new(&t.codex_home), &app.data_dir),
+        None => codex_kill_guard::local_status(std::path::Path::new(&t.codex_home), &app.data_dir, policy),
         Some(guard) => match app.hosts.get(&t.host).await {
-            Some(conn) => match tokio::time::timeout(PROBE_BUDGET, codex_kill_guard::remote_status(&conn, &t.codex_home, guard)).await {
+            Some(conn) => match tokio::time::timeout(PROBE_BUDGET, codex_kill_guard::remote_status(&conn, &t.codex_home, guard, policy)).await {
                 Ok(r) => r,
                 Err(_) => Err(anyhow::anyhow!("timed out")),
             },
             None => Err(anyhow::anyhow!("unknown host")),
         },
     };
-    let label = status.map(codex_kill_guard::status_label).unwrap_or("unavailable");
+    let (label, policy_change) = status
+        .map(|s| (status_str(s.trust), s.policy_change_available))
+        .unwrap_or(("unavailable", false));
     codex_kill_guard::record(&t.host, &t.codex_home, label);
-    label
+    (label, policy_change)
 }
 
 /// 使用者，或 `[agents] fleet_operators` 列名的頂層 bot（使用者授權它代為確認信任）。回傳 fleet operator 的 bot id（使用者＝`None`）。
@@ -130,6 +138,7 @@ pub(crate) async fn get(State(app): State<Arc<App>>, Extension(principal): Exten
     user_or_fleet_operator(&app, &principal).await?;
     let mut entries = Vec::new();
     for host in host_names(&app).await {
+        let policy = guard_policy(&app, &host).await;
         let mut ids: Vec<Option<String>> = vec![None];
         ids.extend(
             crate::tools::identities_for_host(&app, &host).await.into_iter().filter(|i| i.kind == "codex").map(|i| Some(i.name)),
@@ -138,7 +147,7 @@ pub(crate) async fn get(State(app): State<Arc<App>>, Extension(principal): Exten
             let t = match resolve(&app, &host, identity.as_deref()).await {
                 Ok(t) => t,
                 Err(_) => {
-                    entries.push(Entry { host: host.clone(), identity, codex_home: String::new(), status: "unavailable".into(), kill_guard: "unavailable".into() });
+                    entries.push(Entry { host: host.clone(), identity, codex_home: String::new(), status: "unavailable".into(), kill_guard: "unavailable".into(), kill_guard_policy_change_available: false });
                     continue;
                 }
             };
@@ -146,8 +155,8 @@ pub(crate) async fn get(State(app): State<Arc<App>>, Extension(principal): Exten
                 Ok(Ok(s)) => status_str(s),
                 _ => "unavailable",
             };
-            let kill_guard = probe_kill_guard(&app, &t).await;
-            entries.push(Entry { host: t.host, identity: t.identity, codex_home: t.codex_home, status: status.into(), kill_guard: kill_guard.into() });
+            let (kill_guard, kill_guard_policy_change_available) = probe_kill_guard(&app, &t, policy).await;
+            entries.push(Entry { host: t.host, identity: t.identity, codex_home: t.codex_home, status: status.into(), kill_guard: kill_guard.into(), kill_guard_policy_change_available });
         }
     }
     Ok(Json(Report { enabled: app.cfg.get().await.codex.stop_hook, entries }))
@@ -177,20 +186,21 @@ pub(crate) async fn post_trust(
     let lock = codex_hook::home_lock(&t.host, &t.codex_home);
     let _guard = lock.lock().await;
     let instance = app.instance();
+    let policy = guard_policy(&app, &t.host).await;
     let wrote = if t.host == am_config::LOCAL_HOST {
-        codex_hook::install_and_trust_local(std::path::Path::new(&t.codex_home), &app.data_dir, instance.as_deref())
+        codex_hook::install_and_trust_local(std::path::Path::new(&t.codex_home), &app.data_dir, instance.as_deref(), policy)
     } else {
         let conn = app.hosts.get(&t.host).await.ok_or_else(|| LcError::NotFound(format!("host `{}`", t.host)))?;
         let root = crate::hosts::remote_root_for(instance.as_deref());
-        match tokio::time::timeout(PROBE_BUDGET, codex_hook::install_and_trust_remote(&conn, &t.codex_home, &root, instance.as_deref())).await {
+        match tokio::time::timeout(PROBE_BUDGET, codex_hook::install_and_trust_remote(&conn, &t.codex_home, &root, instance.as_deref(), policy)).await {
             Ok(r) => r,
             Err(_) => Err(anyhow::anyhow!("timed out")),
         }
     };
     wrote.map_err(|e| LcError::Conflict(json!({"error": "stop_hook_not_trustable", "detail": format!("{e:#}")})))?;
     let status = probe(&app, &t).await.map(status_str).unwrap_or("unavailable");
-    let kill_guard = probe_kill_guard(&app, &t).await;
-    Ok(Json(Entry { host: t.host, identity: t.identity, codex_home: t.codex_home, status: status.into(), kill_guard: kill_guard.into() }))
+    let (kill_guard, kill_guard_policy_change_available) = probe_kill_guard(&app, &t, policy).await;
+    Ok(Json(Entry { host: t.host, identity: t.identity, codex_home: t.codex_home, status: status.into(), kill_guard: kill_guard.into(), kill_guard_policy_change_available }))
 }
 
 #[cfg(test)]
@@ -210,7 +220,7 @@ mod tests {
         let before = "# keep me\n[projects.\"/x\"]\ntrust_level = \"trusted\"\n";
         std::fs::write(codex_home.join("config.toml"), before).unwrap();
         assert_eq!(status_str(probe(&app, &t).await.unwrap()), "not_installed");
-        assert_eq!(probe_kill_guard(&app, &t).await, "not_installed");
+        assert_eq!(probe_kill_guard(&app, &t, None).await, ("not_installed", false));
         let untrusted = codex_kill_guard::health_json();
         assert_eq!(untrusted["status"], "not_effective");
         assert!(untrusted["not_effective"].as_array().unwrap().iter().any(|r| r["codex_home"] == t.codex_home.as_str() && r["message"] == codex_kill_guard::NOT_EFFECTIVE));
@@ -220,7 +230,7 @@ mod tests {
         let after = std::fs::read_to_string(codex_home.join("config.toml")).unwrap();
         assert!(after.starts_with(before), "everything the user wrote stays byte-identical");
         assert!(after.contains("trusted_hash"));
-        assert!(after.contains(&codex_kill_guard::trust_hash(&codex_kill_guard::local_command(&app.data_dir))));
+        assert_eq!(probe_kill_guard(&app, &t, None).await, ("trusted", false));
         assert!(after.contains(&codex_hook::stop_hook_trust_hash(&t.command)));
         assert_eq!(codex_kill_guard::health_json()["not_effective"].as_array().unwrap().iter().filter(|r| r["codex_home"] == t.codex_home.as_str()).count(), 0);
         let backups: Vec<_> = std::fs::read_dir(&codex_home).unwrap().filter_map(|e| e.ok()).filter(|e| e.file_name().to_string_lossy().starts_with("config.toml.am-bak-")).collect();

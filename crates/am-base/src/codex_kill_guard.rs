@@ -5,12 +5,13 @@
 //! 同樣先寫 `trusted_hash`、後寫 handler。信任鍵是 `<hooks.json>:pre_tool_use:<組>:0`，hash 的身分含 matcher
 //! （codex 0.172 `hooks/src/engine/discovery.rs` 的 `hook_hash`）。
 //!
-//! 守門失效一律擋：codex 只把 exit 0＋決策 JSON 或 exit 2＋stderr 當成擋下，其他退出碼、逾時都是**放行**，
-//! 所以指令外層包 `|| { echo <提示> >&2; exit 2; }`。不在 AG Man pane（沒有 `AM_BOT_ID`，例如使用者自己開的 codex）直接放行。
+//! Codex 0.173 起用 `onFailure: block` 涵蓋 hook 逾時。舊版用決策 JSON 或 exit 2＋stderr 擋下，
+//! 指令外層包 `|| { echo <提示> >&2; exit 2; }`。不在 AG Man pane（沒有 `AM_BOT_ID`，例如使用者自己開的 codex）直接放行。
 
 use crate::codex_hook::{recorded_trusted_hash, trust_edit, StopHookStatus};
 use crate::hosts::{sh_quote, HostConn};
 use anyhow::{anyhow, bail, Result};
+use serde_json::{json, Value};
 use std::path::Path;
 
 /// codex 的 shell 工具（`exec_command`／`shell`）在 hook 裡的 `tool_name` 一律是 `Bash`（`HookToolName::bash()`）。
@@ -39,107 +40,160 @@ pub fn remote_command(kill_guard_sh: &str) -> String {
     fail_closed(&format!("{} codex", sh_quote(kill_guard_sh)))
 }
 
-fn canonical_group(command: &str) -> serde_json::Value {
-    serde_json::json!({"matcher": MATCHER, "hooks": [{"type": "command", "command": command, "timeout": TIMEOUT_SECS}]})
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FailurePolicy {
+    Legacy,
+    Block,
 }
 
-/// codex 記在 `[hooks.state."<key>"].trusted_hash` 的值：鍵排序緊湊 JSON 的 sha256，身分含 `matcher`。
-pub fn trust_hash(command: &str) -> String {
+impl FailurePolicy {
+    pub fn from_version(version: &str) -> Option<Self> {
+        let parts = crate::changelog::parse_version(version)?;
+        let [major, minor, patch, ..] = parts.as_slice() else { return None };
+        Some(if (*major, *minor, *patch) >= (0, 173, 0) { Self::Block } else { Self::Legacy })
+    }
+
+    fn handler(self, command: &str) -> Value {
+        let mut handler = json!({"type": "command", "command": command, "timeout": TIMEOUT_SECS});
+        if self == Self::Block {
+            handler["onFailure"] = json!("block");
+        }
+        handler
+    }
+
+    fn group(self, command: &str) -> Value {
+        json!({"matcher": MATCHER, "hooks": [self.handler(command)]})
+    }
+}
+
+/// `[hooks.state."<key>"].trusted_hash` 雜湊身分含 matcher 與新版的失敗政策。
+pub fn trust_hash(command: &str, policy: FailurePolicy) -> String {
     use sha2::{Digest, Sha256};
-    let identity = serde_json::json!({
-        "event_name": EVENT_KEY,
-        "matcher": MATCHER,
-        "hooks": [{"async": false, "command": command, "timeout": TIMEOUT_SECS, "type": "command"}],
-    });
-    let digest = Sha256::digest(serde_json::to_vec(&identity).unwrap_or_default());
-    format!("sha256:{}", digest.iter().map(|b| format!("{b:02x}")).collect::<String>())
+    let mut handler = policy.handler(command);
+    handler["async"] = json!(false);
+    let identity = json!({"event_name": EVENT_KEY, "matcher": MATCHER, "hooks": [handler]});
+    let digest = Sha256::digest(serde_json::to_vec(&identity).expect("hook identity is serializable"));
+    format!("sha256:{digest:x}")
 }
 
 pub fn state_key(hooks_path: &str, group_index: usize) -> String {
     format!("{hooks_path}:{EVENT_KEY}:{group_index}:0")
 }
 
-/// 把我們的組併進 `hooks.json`：已有且形狀完全相符＝`(None, 位置)`；沒有＝接在 `PreToolUse` 尾端（不動別組的位置）。
-/// 同指令的組被改過或有兩組：`Err`，不動檔案。
-pub fn merge(existing: &str, command: &str) -> Result<(Option<String>, usize)> {
-    let mut doc: serde_json::Value = if existing.trim().is_empty() {
-        serde_json::json!({})
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct GuardSlot {
+    index: usize,
+    policy: FailurePolicy,
+}
+
+fn find_guard(groups: &[Value], command: &str) -> Result<Option<GuardSlot>> {
+    let mut matched = None;
+    for (index, group) in groups.iter().enumerate() {
+        let has_command = group.get("hooks").and_then(Value::as_array).is_some_and(|hooks| {
+            hooks.iter().any(|handler| handler.get("command").and_then(Value::as_str) == Some(command))
+        });
+        if has_command {
+            let policy = [FailurePolicy::Legacy, FailurePolicy::Block].into_iter().find(|policy| *group == policy.group(command));
+            match policy {
+                Some(policy) if matched.is_none() => matched = Some(GuardSlot { index, policy }),
+                _ => bail!("ambiguous or modified {EVENT} kill-guard handler"),
+            }
+        }
+    }
+    Ok(matched)
+}
+
+#[derive(Debug, PartialEq, Eq)]
+struct InstallPlan {
+    previous: Option<GuardSlot>,
+    target: GuardSlot,
+}
+
+fn plan_install(existing: &str, command: &str, desired: Option<FailurePolicy>) -> Result<(InstallPlan, Option<String>)> {
+    let mut doc: Value = if existing.trim().is_empty() {
+        json!({})
     } else {
         serde_json::from_str(existing).map_err(|_| anyhow!("invalid JSON in hooks.json"))?
     };
     let root = doc.as_object_mut().ok_or_else(|| anyhow!("hooks.json root must be an object"))?;
-    let hooks = root.entry("hooks").or_insert_with(|| serde_json::json!({})).as_object_mut().ok_or_else(|| anyhow!("hooks must be an object"))?;
-    let groups = hooks.entry(EVENT).or_insert_with(|| serde_json::json!([])).as_array_mut().ok_or_else(|| anyhow!("hooks.{EVENT} must be an array"))?;
-    let expected = canonical_group(command);
-    let ours: Vec<usize> = groups
-        .iter()
-        .enumerate()
-        .filter(|(_, g)| g.get("hooks").and_then(|h| h.as_array()).is_some_and(|hs| hs.iter().any(|h| h.get("command").and_then(|c| c.as_str()) == Some(command))))
-        .map(|(i, _)| i)
-        .collect();
-    match ours.as_slice() {
-        [] => {
-            groups.push(expected);
-            let index = groups.len() - 1;
-            Ok((Some(serde_json::to_string_pretty(&doc)?), index))
+    let hooks = root.entry("hooks").or_insert_with(|| json!({})).as_object_mut().ok_or_else(|| anyhow!("hooks must be an object"))?;
+    let groups = hooks.entry(EVENT).or_insert_with(|| json!([])).as_array_mut().ok_or_else(|| anyhow!("hooks.{EVENT} must be an array"))?;
+    let previous = find_guard(groups, command)?;
+    let policy = desired.or(previous.map(|slot| slot.policy)).unwrap_or(FailurePolicy::Legacy);
+    if let Some(target) = previous.filter(|slot| slot.policy == policy) {
+        return Ok((InstallPlan { previous, target }, None));
+    }
+
+    let target = GuardSlot { index: groups.len(), policy };
+    if let Some(old) = previous {
+        groups[old.index] = json!({"hooks": []});
+    }
+    groups.push(policy.group(command));
+    Ok((InstallPlan { previous, target }, Some(serde_json::to_string_pretty(&doc)?)))
+}
+
+impl InstallPlan {
+    fn trust_config(&self, config: &str, hooks_path: &str, command: &str) -> Result<Option<String>> {
+        trust_edit(config, &state_key(hooks_path, self.target.index), &trust_hash(command, self.target.policy))
+    }
+
+    /// 新 hash 寫入空的新位置後，才一次替換 hooks.json。原位置留下空組，避免別人的信任索引位移。
+    fn commit_hooks(&self, hooks: &str, command: &str) -> Result<Option<String>> {
+        let (current, merged) = plan_install(hooks, command, Some(self.target.policy))?;
+        if current != *self {
+            bail!("hook positions changed during install");
         }
-        [i] if groups[*i] == expected => Ok((None, *i)),
-        _ => bail!("ambiguous or modified {EVENT} kill-guard handler"),
+        Ok(merged)
     }
 }
 
-/// 兩個檔案的文字 → 狀態。`hooks.json` 讀不懂或我們的組被改過：`Err`。
-pub fn status_in(hooks_text: &str, config_text: &str, hooks_path: &str, command: &str) -> Result<StopHookStatus> {
-    let (merged, index) = merge(hooks_text, command)?;
-    if merged.is_some() {
-        return Ok(StopHookStatus::NotInstalled);
-    }
-    Ok(match recorded_trusted_hash(config_text, &state_key(hooks_path, index)) {
+pub struct GuardStatus {
+    pub trust: StopHookStatus,
+    pub policy_change_available: bool,
+}
+
+fn status_in(hooks_text: &str, config_text: &str, hooks_path: &str, command: &str, desired: Option<FailurePolicy>) -> Result<GuardStatus> {
+    let (plan, _) = plan_install(hooks_text, command, None)?;
+    let Some(slot) = plan.previous else {
+        return Ok(GuardStatus { trust: StopHookStatus::NotInstalled, policy_change_available: false });
+    };
+    let effective_policy = if desired == Some(FailurePolicy::Legacy) { FailurePolicy::Legacy } else { slot.policy };
+    let trust = match recorded_trusted_hash(config_text, &state_key(hooks_path, slot.index)) {
         None => StopHookStatus::Untrusted,
-        Some(h) if h == trust_hash(command) => StopHookStatus::Trusted,
+        Some(h) if h == trust_hash(command, effective_policy) => StopHookStatus::Trusted,
         Some(_) => StopHookStatus::HashMismatch,
-    })
+    };
+    Ok(GuardStatus { trust, policy_change_available: desired.is_some_and(|policy| policy != slot.policy) })
 }
 
-pub fn local_status(codex_home: &Path, data_dir: &Path) -> Result<StopHookStatus> {
+pub fn local_status(codex_home: &Path, data_dir: &Path, desired: Option<FailurePolicy>) -> Result<GuardStatus> {
     let hooks = codex_home.join("hooks.json");
     let hooks_text = std::fs::read_to_string(&hooks).unwrap_or_default();
     let config_text = std::fs::read_to_string(codex_home.join("config.toml")).unwrap_or_default();
-    status_in(&hooks_text, &config_text, &hooks.to_string_lossy(), &local_command(data_dir))
+    status_in(&hooks_text, &config_text, &hooks.to_string_lossy(), &local_command(data_dir), desired)
 }
 
-pub async fn remote_status(conn: &HostConn, codex_home: &str, kill_guard_sh: &str) -> Result<StopHookStatus> {
+pub async fn remote_status(conn: &HostConn, codex_home: &str, kill_guard_sh: &str, desired: Option<FailurePolicy>) -> Result<GuardStatus> {
     let home = codex_home.trim_end_matches('/');
     let hooks = format!("{home}/hooks.json");
     let hooks_text = crate::trust::read_remote_text(conn, &hooks).await?;
     let config_text = crate::trust::read_remote_text(conn, &format!("{home}/config.toml")).await?;
-    status_in(&hooks_text, &config_text, &hooks, &remote_command(kill_guard_sh))
+    status_in(&hooks_text, &config_text, &hooks, &remote_command(kill_guard_sh), desired)
 }
 
-/// 使用者確認後（本機）：先寫信任、後寫 handler，寫前由呼叫端備份 config.toml；寫後讀回不是 trusted 就報錯。
-pub fn install_and_trust_local(codex_home: &Path, data_dir: &Path) -> Result<()> {
+/// 使用者確認後（本機）：先寫信任、後寫 handler，寫前由呼叫端備份 config.toml。
+pub fn install_and_trust_local(codex_home: &Path, data_dir: &Path, desired: Option<FailurePolicy>) -> Result<()> {
     let hooks = codex_home.join("hooks.json");
     let config = codex_home.join("config.toml");
     let command = local_command(data_dir);
-    let (_, index) = merge(&std::fs::read_to_string(&hooks).unwrap_or_default(), &command)?;
-    let key = state_key(&hooks.to_string_lossy(), index);
-    let hash = trust_hash(&command);
-    crate::trust::update_file(&config, |cur| trust_edit(cur, &key, &hash))?;
-    crate::trust::update_file(&hooks, |cur| {
-        let (merged, now) = merge(cur, &command)?;
-        if now != index {
-            bail!("hook positions changed during install");
-        }
-        Ok(merged)
-    })?;
-    if local_status(codex_home, data_dir)? != StopHookStatus::Trusted {
-        bail!("Codex kill guard is not trusted after the write (check config.toml for a conflicting entry)");
-    }
-    Ok(())
+    let (plan, _) = plan_install(&std::fs::read_to_string(&hooks).unwrap_or_default(), &command, desired)?;
+    crate::trust::update_file(&config, |cur| plan.trust_config(cur, &hooks.to_string_lossy(), &command))?;
+    crate::trust::update_file(&hooks, |cur| plan.commit_hooks(cur, &command))?;
+    verify_install(local_status(codex_home, data_dir, desired)?)
 }
 
 /// 遠端版的 [`install_and_trust_local`]；`kill-guard.sh` 也在這裡補寫（信任可能早於這台第一次啟動 bot）。
-pub async fn install_and_trust_remote(conn: &HostConn, codex_home: &str, kill_guard_sh: &str) -> Result<()> {
+pub async fn install_and_trust_remote(conn: &HostConn, codex_home: &str, kill_guard_sh: &str, desired: Option<FailurePolicy>) -> Result<()> {
     let out = conn.ssh_exec(&crate::codex_hook::write_remote_dispatcher_script(kill_guard_sh, &crate::kill_guard::remote_kill_guard_sh())).await?;
     if !out.contains("AM_CODEX_DISPATCH_OK") {
         bail!("remote kill-guard.sh installation failed");
@@ -148,19 +202,14 @@ pub async fn install_and_trust_remote(conn: &HostConn, codex_home: &str, kill_gu
     let hooks = format!("{home}/hooks.json");
     let config = format!("{home}/config.toml");
     let command = remote_command(kill_guard_sh);
-    let (_, index) = merge(&crate::trust::read_remote_text(conn, &hooks).await?, &command)?;
-    let key = state_key(&hooks, index);
-    let hash = trust_hash(&command);
-    crate::trust::update_remote_file(conn, &config, |cur| trust_edit(cur, &key, &hash)).await?;
-    crate::trust::update_remote_file(conn, &hooks, |cur| {
-        let (merged, now) = merge(cur, &command)?;
-        if now != index {
-            bail!("hook positions changed during install");
-        }
-        Ok(merged)
-    })
-    .await?;
-    if remote_status(conn, codex_home, kill_guard_sh).await? != StopHookStatus::Trusted {
+    let (plan, _) = plan_install(&crate::trust::read_remote_text(conn, &hooks).await?, &command, desired)?;
+    crate::trust::update_remote_file(conn, &config, |cur| plan.trust_config(cur, &hooks, &command)).await?;
+    crate::trust::update_remote_file(conn, &hooks, |cur| plan.commit_hooks(cur, &command)).await?;
+    verify_install(remote_status(conn, codex_home, kill_guard_sh, desired).await?)
+}
+
+fn verify_install(status: GuardStatus) -> Result<()> {
+    if status.trust != StopHookStatus::Trusted || status.policy_change_available {
         bail!("Codex kill guard is not trusted after the write (check config.toml for a conflicting entry)");
     }
     Ok(())
@@ -194,17 +243,17 @@ fn note(host: &str, codex_home: &str, label: &str) {
 
 /// bot 啟動時（本機）讀一次狀態，記給 `agm health`；沒生效只 warn，不擋啟動。
 pub fn observe_local(host: &str, codex_home: &str, data_dir: &Path) {
-    note(host, codex_home, local_status(Path::new(codex_home), data_dir).map(status_label).unwrap_or("unavailable"));
+    note(host, codex_home, local_status(Path::new(codex_home), data_dir, None).map(|status| status_label(status.trust)).unwrap_or("unavailable"));
 }
 
 /// 遠端版的 [`observe_local`]，`budget` 內讀不完記成 `unavailable`。
 pub async fn observe_remote(conn: &HostConn, host: &str, codex_home: &str, remote_root: &str, budget: std::time::Duration) {
     let probe = async {
         let guard = format!("{}/{}/{}", conn.home().await?, remote_root.trim_end_matches('/'), crate::kill_guard::REMOTE_KILL_GUARD_SH);
-        remote_status(conn, codex_home, &guard).await
+        remote_status(conn, codex_home, &guard, None).await
     };
     let label = match tokio::time::timeout(budget, probe).await {
-        Ok(Ok(s)) => status_label(s),
+        Ok(Ok(s)) => status_label(s.trust),
         _ => "unavailable",
     };
     note(host, codex_home, label);
@@ -237,46 +286,108 @@ mod tests {
             "matcher": "Bash",
         });
         assert_eq!(serde_json::to_string(&identity).unwrap(), r#"{"event_name":"pre_tool_use","hooks":[{"async":false,"command":"x","timeout":5,"type":"command"}],"matcher":"Bash"}"#);
-        assert_ne!(trust_hash("x"), crate::codex_hook::stop_hook_trust_hash("x"));
+        assert_ne!(trust_hash("x", FailurePolicy::Legacy), crate::codex_hook::stop_hook_trust_hash("x"));
     }
 
     /// Real Codex 0.172.0 `hooks/list` `currentHash` for [`local_command`] with data dir `/d` (2026-11-28 live verification).
     #[test]
     fn trust_hash_matches_codex_0_172_current_hash() {
         assert_eq!(
-            trust_hash("[ -z \"${AM_BOT_ID:-}\" ] || \"$AM_DAEMON_EXE\" hook codex --bot \"$AM_BOT_ID\" --data-dir '/d' || { echo 'x' >&2; exit 2; }"),
+            trust_hash("[ -z \"${AM_BOT_ID:-}\" ] || \"$AM_DAEMON_EXE\" hook codex --bot \"$AM_BOT_ID\" --data-dir '/d' || { echo 'x' >&2; exit 2; }", FailurePolicy::Legacy),
             "sha256:795ea87b66936f6ee6a63247053e9c62e98b7ef201d9c0095ed48f16853c3163"
         );
+    }
+
+    /// Real Codex 0.173.0 `hooks/list` currentHash with `onFailure: block` (#2255).
+    #[test]
+    fn trust_hash_matches_codex_0_173_current_hash() {
+        assert_eq!(trust_hash("exit 7", FailurePolicy::Block), "sha256:45691369962bfdeabbc62ae0036ea3f2e8d25a16c0326b319ab27dd7c7ff2ea9");
+    }
+
+    #[test]
+    fn only_supported_codex_versions_get_on_failure_block() {
+        for (version, expected) in [
+            ("0.172.9", Value::Null),
+            ("0.173.0", json!("block")),
+            ("0.174.0", json!("block")),
+            ("1.0.0", json!("block")),
+        ] {
+            let policy = FailurePolicy::from_version(version).unwrap();
+            let (_, hooks) = plan_install("", "guard", Some(policy)).unwrap();
+            let doc: Value = serde_json::from_str(&hooks.unwrap()).unwrap();
+            assert_eq!(doc["hooks"][EVENT][0]["hooks"][0].get("onFailure"), (!expected.is_null()).then_some(&expected));
+        }
+        assert_eq!(FailurePolicy::from_version("unknown"), None);
     }
 
     #[test]
     fn merge_appends_after_user_groups_and_is_idempotent() {
         let cmd = local_command(Path::new("/d"));
-        let existing = serde_json::json!({"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"user"}]}],"Stop":[]}}).to_string();
-        let (merged, idx) = merge(&existing, &cmd).unwrap();
-        assert_eq!(idx, 1);
+        let existing = json!({"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"user"}]}],"Stop":[]}}).to_string();
+        let (plan, merged) = plan_install(&existing, &cmd, None).unwrap();
+        assert_eq!(plan.target.index, 1);
         let merged = merged.unwrap();
-        let v: serde_json::Value = serde_json::from_str(&merged).unwrap();
-        assert_eq!(v["hooks"]["PreToolUse"][0]["hooks"][0]["command"], "user");
-        assert_eq!(v["hooks"]["PreToolUse"][1]["matcher"], "Bash");
-        assert_eq!(merge(&merged, &cmd).unwrap(), (None, 1));
+        let v: Value = serde_json::from_str(&merged).unwrap();
+        assert_eq!(v["hooks"][EVENT][0]["hooks"][0]["command"], "user");
+        assert_eq!(v["hooks"][EVENT][1]["matcher"], "Bash");
+        let (again, change) = plan_install(&merged, &cmd, None).unwrap();
+        assert_eq!(again.target, plan.target);
+        assert!(change.is_none());
         let edited = merged.replace("\"timeout\": 5", "\"timeout\": 9");
-        assert!(merge(&edited, &cmd).is_err(), "a group of ours someone changed is reported, not rewritten");
+        assert!(plan_install(&edited, &cmd, None).is_err(), "a group of ours someone changed is reported, not rewritten");
     }
 
     #[test]
     fn status_covers_every_state() {
         let cmd = remote_command("/h/.config/agents-manager/kill-guard.sh");
-        assert_eq!(status_in("", "", "/c/hooks.json", &cmd).unwrap(), StopHookStatus::NotInstalled);
-        let (hooks, idx) = merge("", &cmd).unwrap();
+        let path = "/c/hooks.json";
+        let inspect = |hooks, config| status_in(hooks, config, path, &cmd, None).unwrap().trust;
+        assert_eq!(inspect("", ""), StopHookStatus::NotInstalled);
+        let (plan, hooks) = plan_install("", &cmd, None).unwrap();
         let hooks = hooks.unwrap();
-        assert_eq!(status_in(&hooks, "", "/c/hooks.json", &cmd).unwrap(), StopHookStatus::Untrusted);
-        let key = state_key("/c/hooks.json", idx);
+        assert_eq!(inspect(&hooks, ""), StopHookStatus::Untrusted);
+        let key = state_key(path, plan.target.index);
         assert_eq!(key, "/c/hooks.json:pre_tool_use:0:0");
-        let stale = format!("[hooks.state.{key:?}]\ntrusted_hash = \"sha256:stale\"\n");
-        assert_eq!(status_in(&hooks, &stale, "/c/hooks.json", &cmd).unwrap(), StopHookStatus::HashMismatch);
-        let good = trust_edit("", &key, &trust_hash(&cmd)).unwrap().unwrap();
-        assert_eq!(status_in(&hooks, &good, "/c/hooks.json", &cmd).unwrap(), StopHookStatus::Trusted);
+        let stale = trust_edit("", &key, "sha256:stale").unwrap().unwrap();
+        assert_eq!(inspect(&hooks, &stale), StopHookStatus::HashMismatch);
+        let good = plan.trust_config("", path, &cmd).unwrap().unwrap();
+        assert_eq!(inspect(&hooks, &good), StopHookStatus::Trusted);
+    }
+
+    #[test]
+    fn interrupted_upgrade_leaves_legacy_trust_and_retry_switches_only_our_group() {
+        let before = json!({"hooks":{"PreToolUse":[
+            FailurePolicy::Legacy.group("guard"),
+            {"hooks":[{"type":"command","command":"user"}]}
+        ]}});
+        let hooks = before.to_string();
+        let path = "/c/hooks.json";
+        let old_key = state_key(path, 0);
+        let old_hash = trust_hash("guard", FailurePolicy::Legacy);
+        let user_key = state_key(path, 1);
+        let config = trust_edit("", &old_key, &old_hash).unwrap().unwrap();
+        let config = trust_edit(&config, &user_key, "sha256:user").unwrap().unwrap();
+        let desired = Some(FailurePolicy::Block);
+        let (plan, _) = plan_install(&hooks, "guard", desired).unwrap();
+
+        let staged = plan.trust_config(&config, path, "guard").unwrap().unwrap();
+        let interrupted = status_in(&hooks, &staged, path, "guard", desired).unwrap();
+        assert_eq!(interrupted.trust, StopHookStatus::Trusted);
+        assert!(interrupted.policy_change_available);
+        assert_eq!(recorded_trusted_hash(&staged, &old_key).as_deref(), Some(old_hash.as_str()));
+        assert_eq!(recorded_trusted_hash(&staged, &user_key).as_deref(), Some("sha256:user"));
+
+        let (retry, _) = plan_install(&hooks, "guard", desired).unwrap();
+        assert_eq!(retry, plan);
+        assert!(retry.trust_config(&staged, path, "guard").unwrap().is_none());
+        let after = retry.commit_hooks(&hooks, "guard").unwrap().unwrap();
+        let status = status_in(&after, &staged, path, "guard", desired).unwrap();
+        assert_eq!(status.trust, StopHookStatus::Trusted);
+        assert!(!status.policy_change_available);
+        let after: Value = serde_json::from_str(&after).unwrap();
+        assert_eq!(after["hooks"][EVENT][0], json!({"hooks": []}));
+        assert_eq!(after["hooks"][EVENT][1], before["hooks"][EVENT][1]);
+        assert_eq!(after["hooks"][EVENT][2]["hooks"][0]["onFailure"], "block");
     }
 
     fn run_sh(command: &str, env: &[(&str, &str)], stdin: &str) -> std::process::Output {
@@ -362,15 +473,16 @@ mod tests {
         std::fs::create_dir_all(&home).unwrap();
         let config = "# user\n[projects.\"/x\"]\ntrust_level = \"trusted\"\n";
         std::fs::write(home.join("config.toml"), config).unwrap();
-        assert_eq!(local_status(&home, &data).unwrap(), StopHookStatus::NotInstalled);
-        install_and_trust_local(&home, &data).unwrap();
-        assert_eq!(local_status(&home, &data).unwrap(), StopHookStatus::Trusted);
+        assert_eq!(local_status(&home, &data, None).unwrap().trust, StopHookStatus::NotInstalled);
+        install_and_trust_local(&home, &data, Some(FailurePolicy::Block)).unwrap();
+        assert_eq!(local_status(&home, &data, None).unwrap().trust, StopHookStatus::Trusted);
         let after = std::fs::read_to_string(home.join("config.toml")).unwrap();
         assert!(after.starts_with(config));
-        assert!(after.contains(&trust_hash(&local_command(&data))));
-        install_and_trust_local(&home, &data).unwrap();
+        assert!(after.contains(&trust_hash(&local_command(&data), FailurePolicy::Block)));
+        install_and_trust_local(&home, &data, Some(FailurePolicy::Block)).unwrap();
         let v: serde_json::Value = serde_json::from_slice(&std::fs::read(home.join("hooks.json")).unwrap()).unwrap();
-        assert_eq!(v["hooks"]["PreToolUse"].as_array().unwrap().len(), 1, "a second trust does not add a second group");
+        assert_eq!(v["hooks"][EVENT][0]["hooks"][0]["onFailure"], "block");
+        assert_eq!(v["hooks"][EVENT].as_array().unwrap().len(), 1, "a second trust does not add a second group");
     }
 
     #[test]

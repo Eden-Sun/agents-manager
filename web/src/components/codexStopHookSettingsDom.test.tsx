@@ -94,6 +94,26 @@ test('CodexStopHookSettings：Stop 已信任但 kill 守門沒有時，仍標「
   }
 })
 
+test('CodexStopHookSettings：舊守門仍受信任時，可以確認更新失敗政策', async () => {
+  const api = stubApi((url) =>
+    url === '/api/codex/stop-hook'
+      ? json({
+          enabled: true,
+          entries: [{ host: 'local', identity: null, codex_home: '/h/.codex', status: 'trusted', kill_guard: 'trusted', kill_guard_policy_change_available: true }],
+        })
+      : null,
+  )
+  try {
+    await mount(<CodexStopHookSettings />)
+    await settle()
+    assert.match(text(), /kill 守門：已信任/)
+    assert.doesNotMatch(text(), /codex kill 守門未生效/)
+    assert.ok([...document.querySelectorAll('button')].some((b) => b.textContent === '信任此 hook'))
+  } finally {
+    api.restore()
+  }
+})
+
 test('CodexStopHookSettings：讀取失敗時區塊仍在，顯示錯誤並可重試', async () => {
   let fail = true
   const api = stubApi((url) => {

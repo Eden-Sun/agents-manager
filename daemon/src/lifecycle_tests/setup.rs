@@ -1080,7 +1080,7 @@ mod codex_stop_args_tests {
         assert!(!hooks_path.exists());
         assert_eq!(std::fs::read_to_string(home.join("config.toml")).unwrap(), reviewed);
         let command = am_base::hosts::sh_quote(&env.app.data_dir.join("codex-hook.sh").to_string_lossy());
-        am_base::codex_hook::install_and_trust_local(&home, &env.app.data_dir, env.app.instance().as_deref()).unwrap();
+        am_base::codex_hook::install_and_trust_local(&home, &env.app.data_dir, env.app.instance().as_deref(), None).unwrap();
         let mut old_hooks: Value = serde_json::from_slice(&std::fs::read(&hooks_path).unwrap()).unwrap();
         old_hooks["hooks"].as_object_mut().unwrap().remove("SessionStart");
         old_hooks["hooks"].as_object_mut().unwrap().remove("UserPromptSubmit");
@@ -1154,7 +1154,7 @@ mod codex_stop_args_tests {
         std::fs::create_dir_all(&bin).unwrap();
         tt::write_exec(&bin.join("codex"), "#!/bin/sh\nprintf 'codex-cli 0.169.0\\n'\n");
         let pane_env = json!({"CODEX_HOME":home, "PATH":bin});
-        am_base::codex_hook::install_and_trust_local(&home, &env.app.data_dir, env.app.instance().as_deref()).unwrap();
+        am_base::codex_hook::install_and_trust_local(&home, &env.app.data_dir, env.app.instance().as_deref(), None).unwrap();
         let hooks_path = home.join("hooks.json");
         let (hooks_before, config_before) = (std::fs::read(&hooks_path).unwrap(), std::fs::read(home.join("config.toml")).unwrap());
         env.app.cfg.update(|cfg| { cfg.codex.stop_hook = true; Ok(()) }).await.unwrap();
@@ -1168,7 +1168,7 @@ mod codex_stop_args_tests {
         let cfg = std::fs::read_to_string(home.join("config.toml")).unwrap();
         let stop_cmd = am_base::hosts::sh_quote(&env.app.data_dir.join(am_base::codex_hook::CODEX_HOOK_SH).to_string_lossy());
         assert!(!cfg.contains(&am_base::codex_hook::stop_hook_trust_hash(&stop_cmd)), "and so is its trust entry");
-        assert!(cfg.contains(&am_base::codex_kill_guard::trust_hash(&am_base::codex_kill_guard::local_command(&env.app.data_dir))), "the kill guard is not tied to `[codex] stop_hook`");
+        assert!(cfg.contains(&am_base::codex_kill_guard::trust_hash(&am_base::codex_kill_guard::local_command(&env.app.data_dir), am_base::codex_kill_guard::FailurePolicy::Legacy)), "the kill guard is not tied to `[codex] stop_hook`");
         assert_eq!(backups(&home, "hooks.json.am-bak-"), 1);
     }
     async fn fake_remote(env: &tt::Env, home: &std::path::Path) -> (std::sync::Arc<HostConn>, String) {
@@ -1211,7 +1211,8 @@ mod codex_stop_args_tests {
         assert_eq!(std::fs::read(&hooks_path).unwrap(), settled);
         assert_eq!(backups(&dir, "hooks.json.am-bak-"), 1);
 
-        am_base::codex_hook::install_and_trust_remote(&conn, &codex_home, &root, env.app.instance().as_deref()).await.unwrap();
+        let policy = am_base::codex_kill_guard::FailurePolicy::Block;
+        am_base::codex_hook::install_and_trust_remote(&conn, &codex_home, &root, env.app.instance().as_deref(), Some(policy)).await.unwrap();
         let registered: serde_json::Value = serde_json::from_slice(&std::fs::read(&hooks_path).unwrap()).unwrap();
         for event in ["SessionStart", "UserPromptSubmit"] {
             assert_eq!(registered["hooks"][event][0]["hooks"][0]["command"], command);
@@ -1220,8 +1221,9 @@ mod codex_stop_args_tests {
         let guard_cmd = am_base::codex_kill_guard::remote_command(&guard_sh);
         assert_eq!(registered["hooks"]["PreToolUse"][0]["matcher"], "Bash");
         assert_eq!(registered["hooks"]["PreToolUse"][0]["hooks"][0]["command"], guard_cmd);
+        assert_eq!(registered["hooks"]["PreToolUse"][0]["hooks"][0]["onFailure"], "block");
         assert!(std::fs::read_to_string(&guard_sh).unwrap().starts_with("#!/bin/sh"), "the trust also installs kill-guard.sh");
-        assert_eq!(am_base::codex_kill_guard::remote_status(&conn, &codex_home, &guard_sh).await.unwrap(), am_base::codex_hook::StopHookStatus::Trusted);
+        assert_eq!(am_base::codex_kill_guard::remote_status(&conn, &codex_home, &guard_sh, Some(policy)).await.unwrap().trust, am_base::codex_hook::StopHookStatus::Trusted);
         let trusted = std::fs::read(&hooks_path).unwrap();
         assert!(reconcile_remote_stop_hook(&conn, &host, &codex_home, &command, true).await, "trusted: kept");
         assert_eq!(std::fs::read(&hooks_path).unwrap(), trusted);
@@ -1235,6 +1237,6 @@ mod codex_stop_args_tests {
         let cfg = std::fs::read_to_string(dir.join("config.toml")).unwrap();
         assert!(cfg.contains("sha256:user-last") && cfg.starts_with("model = \"x\"\n"), "{cfg:?}");
         assert!(!cfg.contains(&am_base::codex_hook::stop_hook_trust_hash(&command)), "{cfg:?}");
-        assert!(after.contains("kill-guard.sh") && cfg.contains(&am_base::codex_kill_guard::trust_hash(&guard_cmd)), "turning the Stop hook off keeps the kill guard");
+        assert!(after.contains("kill-guard.sh") && cfg.contains(&am_base::codex_kill_guard::trust_hash(&guard_cmd, policy)), "turning the Stop hook off keeps the kill guard");
     }
 }
