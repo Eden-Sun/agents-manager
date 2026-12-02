@@ -35,6 +35,7 @@ export const AREA_FILES: Readonly<Record<AreaId, readonly string[]>> = {
     'components/TerminalTab.tsx',
     'components/TurnErrorBadge.tsx',
     'components/TypeAnswerField.tsx',
+    'components/useVoiceInput.tsx',
     'components/attachmentUpload.ts',
     'components/attachmentsHelpers.ts',
     'hooks/usePaneKeys.ts',

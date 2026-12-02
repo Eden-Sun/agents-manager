@@ -1,0 +1,122 @@
+.voice-btn {
+  flex: none;
+  align-self: flex-end;
+  height: 38px;
+  width: 34px;
+  font-size: 15px;
+  color: var(--text-dim);
+}
+
+.icon-btn.voice-btn:hover:not(:disabled) {
+  color: var(--accent-ink);
+  background: var(--accent-soft);
+}
+
+.voice-btn.unavailable {
+  opacity: 0.45;
+}
+
+.icon-btn.voice-btn.recording,
+.icon-btn.voice-btn.recording:hover:not(:disabled) {
+  color: var(--danger);
+  background: var(--danger-soft);
+}
+
+.voice-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+  font-size: 12px;
+  color: var(--text-dim);
+  background: var(--bg-sunken);
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  padding: 4px 10px;
+  margin-bottom: 8px;
+}
+
+.voice-bar.empty {
+  padding: 0;
+  margin: 0;
+  border: 0;
+  min-height: 0;
+}
+
+.voice-bar.error {
+  color: var(--danger);
+  background: var(--danger-soft);
+  border-color: color-mix(in srgb, var(--danger) 40%, transparent);
+}
+
+.voice-bar.recording {
+  color: var(--text);
+  border-color: color-mix(in srgb, var(--danger) 45%, transparent);
+}
+
+.voice-msg {
+  flex: 1 1 12em;
+  min-width: 0;
+}
+
+.voice-preview {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.voice-dot {
+  flex: none;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--danger);
+  animation: voice-pulse 1.2s ease-in-out infinite;
+}
+
+.voice-spin {
+  flex: none;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  border: 2px solid var(--border-strong);
+  border-top-color: var(--accent);
+  animation: voice-spin 0.8s linear infinite;
+}
+
+.voice-dismiss {
+  padding: 0 6px;
+}
+
+@keyframes voice-pulse {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+@keyframes voice-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .voice-dot,
+  .voice-spin {
+    animation: none;
+  }
+}
+
+@media (width <= 640px) {
+  .icon-btn.voice-btn {
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  .voice-bar .mini-btn {
+    min-height: 36px;
+  }
+}

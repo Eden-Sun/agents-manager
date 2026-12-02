@@ -1,0 +1,356 @@
+import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
+import { useT } from '../lib/i18n'
+import { ApiError } from '../api/types'
+import { transcribeVoice, type Transcribe } from '../api/voice'
+import { useStore, type DraftKey } from '../store/store'
+import { formatElapsed, micFailure, spliceDraft, VOICE_MAX_MS, type MicFailure, type VoiceSupport } from '../lib/voiceInput'
+import { currentVoiceSupport, startRecorder, type StartRecorder, type VoiceRecorder } from '../lib/voiceRecorder'
+import { cancelTranscription, clearVoiceJob, retryTranscription, startTranscription, useVoiceJob, type VoiceSnap } from './voiceJob'
+import './voiceInput.css'
+
+export interface VoiceDeps {
+  support: () => VoiceSupport
+  startRecorder: StartRecorder
+  transcribe: Transcribe
+  now: () => number
+}
+
+const DEFAULT_DEPS: VoiceDeps = { support: currentVoiceSupport, startRecorder, transcribe: transcribeVoice, now: () => Date.now() }
+
+type Local =
+  | { k: 'idle' }
+  | { k: 'starting' }
+  | { k: 'recording'; started: number }
+  | { k: 'note'; tone: 'info' | 'error'; text: string; https?: boolean }
+  | { k: 'inserted'; key: DraftKey; before: string; after: string }
+
+export function useVoiceInput({
+  botId,
+  draftKey,
+  inputRef,
+  disabled,
+  deps = DEFAULT_DEPS,
+}: {
+  botId: string
+  draftKey: DraftKey
+  inputRef: RefObject<HTMLTextAreaElement | null>
+  disabled?: boolean
+  deps?: VoiceDeps
+}): { button: ReactNode; bar: ReactNode } {
+  const t = useT()
+  const [support] = useState(deps.support)
+  const [now, setNow] = useState(deps.now)
+  const job = useVoiceJob((s) => s.job)
+  const recorder = useRef<VoiceRecorder | null>(null)
+  const snapRef = useRef<VoiceSnap | null>(null)
+  const startedRef = useRef(0)
+  const stoppingRef = useRef(false)
+
+  const insecureText = t('語音輸入需要 HTTPS；也可用鍵盤聽寫')
+  const unsupportedText = t('這個瀏覽器不支援網頁錄音；可用鍵盤聽寫')
+  const [local, setLocal] = useState<Local>(() =>
+    support === 'insecure' && !httpsHintDismissed() ? { k: 'note', tone: 'info', text: insecureText, https: true } : { k: 'idle' },
+  )
+
+  const micText = (f: MicFailure) =>
+    f === 'denied'
+      ? t('麥克風權限被拒絕：到瀏覽器網址列左側的網站設定，把麥克風改成允許後再試')
+      : f === 'no-device'
+        ? t('找不到麥克風，接上或啟用後再試')
+        : f === 'busy'
+          ? t('麥克風被其他程式佔用或無法啟動，關掉佔用它的程式後再試')
+          : f === 'unsupported'
+            ? unsupportedText
+            : t('麥克風沒有啟動，請再試一次')
+
+  const failText = (error: unknown) =>
+    error instanceof ApiError ? error.message : t('連線中斷，沒有拿到轉錄結果')
+
+  const stopRecording = useCallback(
+    async (autoStopped: boolean) => {
+      const rec = recorder.current
+      const snap = snapRef.current
+      if (!rec || !snap || stoppingRef.current) return
+      stoppingRef.current = true
+      recorder.current = null
+      try {
+        const blob = await rec.stop()
+        setLocal({ k: 'idle' })
+        if (blob.size === 0) {
+          setLocal({ k: 'note', tone: 'info', text: t('沒有錄到聲音') })
+          return
+        }
+        startTranscription(snap, blob, deps.transcribe, autoStopped)
+      } finally {
+        stoppingRef.current = false
+      }
+    },
+    [deps.transcribe, t],
+  )
+
+  const cancelRecording = useCallback(() => {
+    recorder.current?.cancel()
+    recorder.current = null
+    setLocal({ k: 'idle' })
+  }, [])
+
+  useEffect(() => () => {
+    recorder.current?.cancel()
+    recorder.current = null
+  }, [])
+
+  const recording = local.k === 'recording'
+  useEffect(() => {
+    if (!recording) return
+    const id = setInterval(() => {
+      const n = deps.now()
+      setNow(n)
+      if (n - startedRef.current >= VOICE_MAX_MS) void stopRecording(true)
+    }, 250)
+    return () => clearInterval(id)
+  }, [recording, deps, stopRecording])
+
+  const insert = useCallback(
+    (text: string, at: { start: number; end: number } | null) => {
+      const state = useStore.getState()
+      const cur = state.drafts[draftKey] ?? ''
+      const el = inputRef.current
+      const sel = at ?? (el ? { start: el.selectionStart, end: el.selectionEnd } : { start: cur.length, end: cur.length })
+      let after: string | null = null
+      if (el && !el.disabled && el.value === cur) {
+        el.focus()
+        el.setSelectionRange(sel.start, sel.end)
+        if (typeof document.execCommand === 'function' && document.execCommand('insertText', false, text)) {
+          after = useStore.getState().drafts[draftKey] ?? el.value
+          if (after === cur) after = null
+        }
+      }
+      if (after === null) {
+        const next = spliceDraft(cur, sel.start, sel.end, text)
+        state.setDraft(draftKey, next.text)
+        state.setDraftCursor(draftKey, next.cursor)
+        after = next.text
+        requestAnimationFrame(() => {
+          const node = inputRef.current
+          if (!node) return
+          node.focus()
+          node.setSelectionRange(next.cursor, next.cursor)
+        })
+      }
+      setLocal({ k: 'inserted', key: draftKey, before: cur, after })
+    },
+    [draftKey, inputRef],
+  )
+
+  useEffect(() => {
+    if (job?.phase !== 'result') return
+    if (!job.text) {
+      clearVoiceJob()
+      setLocal({ k: 'note', tone: 'info', text: t('沒有辨識到語音') })
+      return
+    }
+    const untouched = job.snap.botId === botId && (useStore.getState().drafts[job.snap.key] ?? '') === job.snap.text
+    if (!untouched) return
+    clearVoiceJob()
+    insert(job.text, { start: job.snap.start, end: job.snap.end })
+  }, [job, botId, insert, t])
+
+  const insertedKey = local.k === 'inserted' ? local.key : null
+  const insertedAfter = local.k === 'inserted' ? local.after : null
+  useEffect(() => {
+    if (!insertedKey) return
+    return useStore.subscribe((s) => {
+      if ((s.drafts[insertedKey] ?? '') !== insertedAfter) setLocal({ k: 'idle' })
+    })
+  }, [insertedKey, insertedAfter])
+
+  const undo = () => {
+    if (local.k !== 'inserted') return
+    const state = useStore.getState()
+    if ((state.drafts[local.key] ?? '') === local.after) state.setDraft(local.key, local.before)
+    setLocal({ k: 'idle' })
+    inputRef.current?.focus()
+  }
+
+  const begin = async () => {
+    if (support !== 'ok') {
+      setLocal({ k: 'note', tone: 'info', text: support === 'insecure' ? insecureText : unsupportedText })
+      return
+    }
+    if (job?.phase === 'transcribing') return
+    const el = inputRef.current
+    const text = useStore.getState().drafts[draftKey] ?? ''
+    const start = el && el.value === text ? el.selectionStart : text.length
+    const end = el && el.value === text ? el.selectionEnd : text.length
+    snapRef.current = { botId, key: draftKey, text, start, end }
+    if (job) clearVoiceJob()
+    setLocal({ k: 'starting' })
+    try {
+      const rec = await deps.startRecorder(() => {
+        recorder.current = null
+        setLocal({ k: 'note', tone: 'error', text: t('錄音被中斷（來電、鎖屏或麥克風拔除），這段沒有送出') })
+      })
+      recorder.current = rec
+      const started = deps.now()
+      startedRef.current = started
+      setNow(started)
+      setLocal({ k: 'recording', started })
+    } catch (e) {
+      setLocal({ k: 'note', tone: 'error', text: micText(micFailure(e)) })
+    }
+  }
+
+  const transcribing = job?.phase === 'transcribing'
+  const unavailable = support !== 'ok'
+  const label = recording ? t('停止並轉文字') : unavailable ? (support === 'insecure' ? insecureText : unsupportedText) : t('語音輸入')
+
+  const button = (
+    <button
+      type="button"
+      className={`icon-btn voice-btn icon-tip${recording ? ' recording' : ''}${unavailable ? ' unavailable' : ''}`}
+      aria-label={label}
+      aria-pressed={recording}
+      aria-disabled={unavailable || undefined}
+      data-tip={label}
+      disabled={disabled || transcribing || local.k === 'starting'}
+      onMouseDown={(e) => e.preventDefault()}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') e.stopPropagation()
+      }}
+      onClick={() => {
+        if (recording) void stopRecording(false)
+        else void begin()
+      }}
+    >
+      {recording ? STOP_ICON : MIC_ICON}
+    </button>
+  )
+
+  const dismiss = (onClick: () => void) => (
+    <button type="button" className="mini-btn voice-dismiss" aria-label={t('關閉')} onClick={onClick}>
+      ✕
+    </button>
+  )
+
+  let bar: ReactNode = null
+  if (local.k === 'starting') {
+    bar = <span className="voice-msg">{t('正在開啟麥克風…')}</span>
+  } else if (recording) {
+    bar = (
+      <>
+        <span className="voice-dot" aria-hidden="true" />
+        <span className="voice-msg">
+          {t('錄音中 {elapsed} / {max}', { elapsed: formatElapsed(now - local.started), max: formatElapsed(VOICE_MAX_MS) })}
+        </span>
+        <button type="button" className="mini-btn primary" onClick={() => void stopRecording(false)}>
+          {t('停止並轉文字')}
+        </button>
+        <button type="button" className="mini-btn" onClick={cancelRecording}>
+          {t('取消')}
+        </button>
+      </>
+    )
+  } else if (job?.phase === 'transcribing') {
+    bar = (
+      <>
+        <span className="voice-spin" aria-hidden="true" />
+        <span className="voice-msg">{job.autoStopped ? t('已到 60 秒上限，自動停止；正在轉文字…') : t('正在轉文字…')}</span>
+        <button type="button" className="mini-btn" title={t('不等結果了；已送出的錄音可能仍會計費')} onClick={cancelTranscription}>
+          {t('取消')}
+        </button>
+      </>
+    )
+  } else if (job?.phase === 'failed') {
+    bar = (
+      <>
+        <span className="voice-msg">{t('沒能轉成文字：{reason}', { reason: failText(job.error) })}</span>
+        {job.retry ? (
+          <button type="button" className="mini-btn" onClick={retryTranscription}>
+            {job.retry === 'same' ? t('重試') : t('再轉一次（可能再計費）')}
+          </button>
+        ) : null}
+        {dismiss(clearVoiceJob)}
+      </>
+    )
+  } else if (job?.phase === 'result' && job.text) {
+    bar = (
+      <>
+        <span className="voice-msg voice-preview" title={job.text}>
+          {t('轉錄完成：{text}', { text: job.text })}
+        </span>
+        <button
+          type="button"
+          className="mini-btn primary"
+          onClick={() => {
+            clearVoiceJob()
+            insert(job.text, null)
+          }}
+        >
+          {t('插入轉錄文字')}
+        </button>
+        {dismiss(clearVoiceJob)}
+      </>
+    )
+  } else if (local.k === 'note') {
+    bar = (
+      <>
+        <span className="voice-msg">{local.text}</span>
+        {dismiss(() => {
+          if (local.https) dismissHttpsHint()
+          setLocal({ k: 'idle' })
+        })}
+      </>
+    )
+  } else if (local.k === 'inserted') {
+    bar = (
+      <>
+        <span className="voice-msg">{t('已插入轉錄文字')}</span>
+        <button type="button" className="mini-btn" onClick={undo}>
+          {t('復原')}
+        </button>
+        {dismiss(() => setLocal({ k: 'idle' }))}
+      </>
+    )
+  }
+
+  const tone = local.k === 'note' ? local.tone : job?.phase === 'failed' && !recording ? 'error' : 'info'
+  return {
+    button,
+    bar: (
+      <div className={`voice-bar${bar ? '' : ' empty'}${tone === 'error' ? ' error' : ''}${recording ? ' recording' : ''}`} role="status" aria-live="polite">
+        {bar}
+      </div>
+    ),
+  }
+}
+
+const HTTPS_HINT_KEY = 'am.voiceHttpsHintDismissed'
+
+function httpsHintDismissed(): boolean {
+  try {
+    return localStorage.getItem(HTTPS_HINT_KEY) === '1'
+  } catch {
+    return false
+  }
+}
+
+function dismissHttpsHint() {
+  try {
+    localStorage.setItem(HTTPS_HINT_KEY, '1')
+  } catch {
+    return
+  }
+}
+
+const MIC_ICON = (
+  <svg viewBox="0 0 16 16" width="1em" height="1em" aria-hidden="true">
+    <rect x="5.5" y="1.75" width="5" height="8" rx="2.5" fill="none" stroke="currentColor" strokeWidth="1.5" />
+    <path d="M3.25 7.5a4.75 4.75 0 0 0 9.5 0M8 12.25v2" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+  </svg>
+)
+
+const STOP_ICON = (
+  <svg viewBox="0 0 16 16" width="1em" height="1em" aria-hidden="true">
+    <rect x="4" y="4" width="8" height="8" rx="1.5" fill="currentColor" />
+  </svg>
+)

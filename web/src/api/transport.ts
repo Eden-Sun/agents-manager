@@ -215,11 +215,12 @@ export class HttpTransport implements Transport {
       const send = (tok: string) => {
         const headers: Record<string, string> = { Accept: 'application/json' }
         if (tok) headers['X-AM-Token'] = tok
-        if (body !== undefined) headers['Content-Type'] = 'application/json'
+        const form = typeof FormData !== 'undefined' && body instanceof FormData
+        if (body !== undefined && !form) headers['Content-Type'] = 'application/json'
         return fetch(`/api${path}`, {
           method,
           headers,
-          body: body === undefined ? undefined : JSON.stringify(body),
+          body: body === undefined ? undefined : form ? body : JSON.stringify(body),
           signal: effective,
         })
       }

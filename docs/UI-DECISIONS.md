@@ -1946,3 +1946,12 @@ bot 其實還在正常回合（codex 7d 寫 0、codex-sol 還在回）。
 - **高頻核心區優先**：表單順序改為 `狀態摘要` → `名稱` → `任務內容（Prompt）` → `何時執行` → `誰來執行` → `進階設定`（預設折疊）→ `最近執行`。
 - **進階設定折疊與互斥對話模式**：將通知、失敗重試、每次開始方式收進 `<details class="schedule-advanced">`，折疊列即時顯示摘要（例：`僅失敗通知 · 不重試 · 基準快照`）；「跑完清空」與「從基準快照開始」改為三選一互斥 radio（`延續對話`／`跑完清空`／`基準快照`），精簡冗長教學提示。
 - **底部 Sticky Action Bar 左右分區**：桌機左側放 `停用`/`刪除`，右側放 `試跑`/`立即執行`/`儲存`，試跑說明移至按鈕 `title`，不再夾在按鈕中間；手機版 `儲存` 佔滿頂列，其餘兩欄對齊。
+
+## 語音輸入：管理頁的麥克風鍵（2026-12-02，使用者拍板第一期）
+
+- **位置**：管理頁 Bot 輸入列的附件鍵右邊、輸入框左邊（`useVoiceInput`，`components/useVoiceInput.tsx`）；手機 390px 為 44px 點擊區，送出鍵不讓位。分享頁不放（第一期不開）。API bot 不支援附件也照樣有麥克風。
+- **非 HTTPS**：不要求麥克風權限，按鈕變淡、tooltip／aria-label 寫「語音輸入需要 HTTPS；也可用鍵盤聽寫」，並在輸入列上方直接顯示同一句；按 ✕ 後記在 `localStorage` 的 `am.voiceHttpsHintDismissed`，之後只留 tooltip 與點按時的提示。
+- **錄音中**：輸入列上方的 `voice-bar`（`role=status`、`aria-live=polite`）顯示紅點、`錄音中 0:12 / 1:00`、「停止並轉文字」「取消」；麥克風鍵變紅色停止鍵。60 秒自動停止並送出轉錄。權限被拒、找不到麥克風、裝置佔用、來電／鎖屏中斷各有一句可行的提示，不用原生 alert／confirm／prompt；中斷的殘段不送。
+- **插入**：結果插入「按下錄音時」的選取區，優先 `execCommand('insertText')` 讓 Ctrl+Z 可復原，另給「復原」鍵（手機沒有快捷鍵）；草稿再被改就收掉。轉錄途中草稿被改、已送出或切到別的 Bot（ChatPanel 以 botId 為 key 會 unmount，轉錄工作放在模組層 `voiceJob`），一律不自動插入，改顯示「轉錄完成：…」與「插入轉錄文字」由使用者決定插到目前的輸入框。空結果寫「沒有辨識到語音」。完成、取消或在麥克風鍵上按 Enter 都不會送出訊息。
+- **重試**：連線中斷（沒拿到回應）給「重試」，沿用同一個 `request_id` 讓 daemon 回快取結果、不重複計費；上游錯誤／逾時（408／429／5xx）給「再轉一次（可能再計費）」換新 ID；4xx（太大、太長、格式不符）不給重試。錄音 Blob 只在記憶體留 2 分鐘供重試，取消或成功即釋放。轉錄中的「取消」只停止等待，tooltip 註明已送出的錄音可能仍會計費。
+- **前端對 daemon 的期待**：`POST /api/bots/{id}/voice/transcriptions`，multipart 先 `request_id` 再 `audio`（檔名依實際 MIME：`voice.webm`／`voice.m4a`／`voice.ogg`），成功回 `{ "text": "…" }`；錯誤顯示回應的 `reason`。格式探測順序 WebM/Opus → MP4 → Ogg/Opus，都不支援就交給瀏覽器預設。mock 模式（`VITE_MOCK=1`）用假錄音與假逐字稿，`?mockVoice=insecure|unsupported|denied|fail|empty|slow` 模擬各狀態。

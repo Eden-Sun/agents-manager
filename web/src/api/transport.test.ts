@@ -227,3 +227,17 @@ test('blobUrl 掛住不回：GET 有期限會逾時丟錯，計時器清掉', as
   assert.ok(out instanceof Error && /逾時/.test(out.message), String(out))
   assert.equal(timers.pending(), 0)
 })
+
+test('FormData 原樣送出，不加 JSON Content-Type（讓瀏覽器帶 multipart boundary）', async () => {
+  let seen: RequestInit | undefined
+  globalThis.fetch = (async (_input: string, init?: RequestInit) => {
+    seen = init
+    return { ok: true, status: 200, statusText: '200', text: async () => '{"text":"ok"}' } as unknown as Response
+  }) as unknown as typeof fetch
+  const form = new FormData()
+  form.append('request_id', 'r1')
+  const out = await new HttpTransport().request('POST', '/bots/b1/voice/transcriptions', form)
+  assert.deepEqual(out, { text: 'ok' })
+  assert.equal(seen?.body, form)
+  assert.equal((seen?.headers as Record<string, string>)['Content-Type'], undefined)
+})

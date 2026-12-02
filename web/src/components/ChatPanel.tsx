@@ -27,6 +27,7 @@ import { cleanLiveActivity, cleanLiveText } from '../store/liveText'
 import { typeAlongside } from '../store/alongside'
 import { sendNowButton } from '../store/sendNowCopy'
 import { trackDraftEdits } from '../store/draftEdits'
+import { useVoiceInput } from './useVoiceInput'
 import { SentViaTag } from './SentViaTag'
 import { startingSend, startingSendLabel } from '../store/startingSend'
 import { ATTACHMENT_FAILED_NOTICE, composerPlaceholder, sendButtonLabel, sendButtonTitle } from '../lib/composerLabels'
@@ -894,6 +895,7 @@ function Composer({
     const el = ref.current
     if (el) setDraftCursor(draftKey, el.selectionStart, el.selectionEnd)
   }
+  const voice = useVoiceInput({ botId, draftKey, inputRef: ref, disabled: sending })
 
   return (
     <div className="composer bot-composer">
@@ -1020,9 +1022,11 @@ function Composer({
       <ComposerCostHint botId={botId} />
       <AttachTray items={files.items} onRemove={files.remove} onRetry={files.retry} disabled={sending} />
       <DraftTooLargeNote draftKey={draftKey} />
+      {voice.bar}
       <div className="composer-box">
         {}
         {botKind === 'openai-api' ? null : <AttachPicker onFiles={files.add} disabled={state.disabled || sending} />}
+        {voice.button}
         <textarea
           ref={ref}
           data-draft-key={draftKey}
