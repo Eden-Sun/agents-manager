@@ -10,7 +10,6 @@ import { parseCodexModelLine, splitCodexTerminalFooter } from '../lib/codexTermi
 import { projectNoFiveHour } from '../lib/quotaNoFiveHour'
 import { memo, useEffect, useLayoutEffect, useRef, useState, useId, useMemo } from 'react'
 import { useAgyWaiting } from '../hooks/useAgyWaiting'
-import { AgyWaitingBubble } from './AgyWaitingBubble'
 import { CompactButton } from './CompactButton'
 import { KeepWarmSkipButton } from './KeepWarmSkipButton'
 import type { ReactNode, RefObject } from 'react'
@@ -428,14 +427,13 @@ export function LiveReplyBubble({
 
   const waiting = useAgyWaiting(botId)
 
-  if (!active) return null
+  if (!active || waiting) return null
   const liveActions = (
     <span className="live-actions">
       <BotRecheckAction botId={botId} />
       {abandon ? <AbandonTurnAction botId={botId} /> : null}
     </span>
   )
-  if (waiting) return <AgyWaitingBubble botId={botId} from={from} action={liveActions} />
   return (
     <LiveBubble
       text={text}
@@ -1801,7 +1799,7 @@ export function ChatPanel({ onOpenSidebar }: { onOpenSidebar: () => void }) {
               </button>
             </div>
           ) : null}
-          <BackgroundJobsBar botId={botId} />
+          <BackgroundJobsBar botId={botId} action={<AbandonTurnAction botId={botId} />} />
           {}
           <div className="chat-dock" ref={dockRef}>
             <PhoneOutboxTray />
