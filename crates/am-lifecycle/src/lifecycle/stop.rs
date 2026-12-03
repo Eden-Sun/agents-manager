@@ -1011,8 +1011,14 @@ fn interrupt_arrival_unavailable(bot_id: &str, read: &str, e: impl std::fmt::Dis
 ///
 /// 讀法跟送出前的檢查一樣（#581）：以前讀 `visible` 80 列、放回來的長 prompt 撐高的框找不到框頂，
 /// 判成「框是空的」沒按，框就一直卡著那段字。按完重讀一次，框沒空就留一筆 log（不再按：空框的 `ctrl+c` 是「再按一次離開」）。
-async fn clear_restored_prompt(app: &impl crate::capabilities::Db, client: &HerdrClient, run: &db::Run, bot: &db::Bot, expected_prompt: Option<&str>) {
+async fn clear_restored_prompt(app: &(impl crate::capabilities::Db + HostsAccess), client: &HerdrClient, run: &db::Run, bot: &db::Bot, expected_prompt: Option<&str>) {
     use super::delivery::{box_state, read_styled, read_styled_snapshot, BoxState, DELIVER_SCAN_LINES, SCAN_SOURCE};
+    if bot.kind == "agy" {
+        tokio::time::sleep(pane_settle(Duration::from_millis(350))).await;
+        if let (Some(pane), Ok(host)) = (run.pane_id.as_deref().map(str::trim).filter(|p| !p.is_empty()), db::bot_host(app.db(), &bot.id).await) {
+            super::agy_tty::restore_echo(app, &host, client, pane).await;
+        }
+    }
     if bot.kind != "claude" {
         return;
     }

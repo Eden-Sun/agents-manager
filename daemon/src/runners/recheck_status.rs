@@ -124,6 +124,16 @@ async fn recheck_claimed(app: &Arc<App>, bot: db::Bot, before: db::Run) -> LcRes
     } else {
         Some(Observed::from(Finding { outcome: Outcome::Working, reason: "hook_activity" }))
     };
+    if bot.kind == "agy" {
+        if let Some(pane) = before.pane_id.as_deref().filter(|p| !p.trim().is_empty()) {
+            match crate::lifecycle::client_for_run(app.as_ref(), &before).await {
+                Ok(client) => {
+                    crate::lifecycle::agy_tty::restore_echo(app.as_ref(), &host, &client, pane).await;
+                }
+                Err(e) => tracing::debug!(error = ?e, "recheck: no herdr client for the agy echo restore"),
+            }
+        }
+    }
     report(app, &bot, before, turn, observed).await
 }
 
