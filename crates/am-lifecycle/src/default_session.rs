@@ -89,8 +89,19 @@ pub async fn sync(app: &(impl crate::capabilities::BotLocks + crate::capabilitie
         let (bot, created) = ensure_imported_bot(app, project, &agent, agent_name, kind).await?;
         let bot_id = bot.id.clone();
         seen_bots.insert(bot_id.clone());
+        #[cfg(feature = "test-hooks")]
+        crate::race_point::hit("default_session.before_bot_lock", &bot_id).await;
         let lock = app.bot_lock(&bot_id).await;
         let _bot_guard = lock.lock().await;
+        let Some(agent) = confirmed_agent(&client, &agent, kind, &project.path).await else { continue };
+        if crate::lifecycle::dead_panes::herdr_session_id(&agent).is_none()
+            && agent.terminal_id.as_deref().is_none_or(str::is_empty)
+            && sqlx::query_scalar::<_, bool>("SELECT EXISTS(SELECT 1 FROM bot_sleeps WHERE bot_id=?)")
+                .bind(&bot_id).fetch_one(app.db()).await?
+        {
+            continue;
+        }
+        let agent_name = agent.name.as_deref().filter(|s| !s.trim().is_empty()).unwrap_or("default-bot");
         let status = agent.agent_status.normalized().as_str().to_string();
         let active = db::active_run(app.db(), &bot_id).await?;
 
@@ -109,7 +120,7 @@ pub async fn sync(app: &(impl crate::capabilities::BotLocks + crate::capabilitie
             let mut tx = app.db().begin().await?;
             sqlx::query(
                 "UPDATE runs SET pane_id=?, workspace_id=?, tab_id=?, agent_status=COALESCE(?, agent_status), agent_name=?,
-                 herdr_session=?, native_session_id=COALESCE(native_session_id, ?), adopted=1, state=CASE WHEN state='starting' THEN 'running' ELSE state END,
+                 herdr_session=?, native_session_id=COALESCE(native_session_id, ?), terminal_id=COALESCE(?, terminal_id), adopted=1, state=CASE WHEN state='starting' THEN 'running' ELSE state END,
                  ended_at=NULL WHERE id=?",
             )
             .bind(&agent.pane_id)
@@ -119,6 +130,7 @@ pub async fn sync(app: &(impl crate::capabilities::BotLocks + crate::capabilitie
             .bind(agent_name)
             .bind(SESSION)
             .bind(crate::lifecycle::dead_panes::herdr_session_id(&agent))
+            .bind(&agent.terminal_id)
             .bind(&run.id)
             .execute(&mut *tx)
             .await?;
@@ -138,7 +150,7 @@ pub async fn sync(app: &(impl crate::capabilities::BotLocks + crate::capabilitie
             let mut tx = app.db().begin().await?;
             sqlx::query(
                 "INSERT INTO runs (id, bot_id, state, agent_status, workspace_id, pane_id, tab_id, adopted,
-                 agent_name, herdr_session, native_session_id, started_at) VALUES (?,?,'running',?,?,?,?,1,?,?,?,?)",
+                 agent_name, herdr_session, native_session_id, terminal_id, started_at) VALUES (?,?,'running',?,?,?,?,1,?,?,?,?,?)",
             )
             .bind(&run_id)
             .bind(&bot.id)
@@ -149,6 +161,7 @@ pub async fn sync(app: &(impl crate::capabilities::BotLocks + crate::capabilitie
             .bind(agent_name)
             .bind(SESSION)
             .bind(crate::lifecycle::dead_panes::herdr_session_id(&agent))
+            .bind(&agent.terminal_id)
             .bind(db::now())
             .execute(&mut *tx)
             .await?;
@@ -204,6 +217,33 @@ pub fn session_absent(e: &anyhow::Error) -> bool {
 
 async fn set_connected(app: &impl crate::events::ports::HostSidePort, connected: bool) {
     app.set_default_connected(connected).await;
+}
+
+fn confirmed_agent<'a>(
+    client: &'a crate::herdr::HerdrClient,
+    listed: &'a AgentInfo,
+    kind: &'a str,
+    project_path: &'a str,
+) -> impl Future<Output = Option<AgentInfo>> + Send + 'a {
+    Box::pin(async move {
+        let live = match client.agent_get(&listed.pane_id).await {
+            Ok(Some(live)) => live,
+            Ok(None) => return None,
+            Err(e) => {
+                tracing::debug!(pane = %listed.pane_id, error = %e, "default session: could not confirm the listed agent");
+                return None;
+            }
+        };
+        let session = crate::lifecycle::dead_panes::herdr_session_id;
+        (live.pane_id == listed.pane_id
+            && live.workspace_id == listed.workspace_id
+            && live.tab_id == listed.tab_id
+            && live.terminal_id == listed.terminal_id
+            && agent_kind(&live) == Some(kind)
+            && session(&live) == session(listed)
+            && agent_cwd(&live).is_some_and(|cwd| same_workdir(cwd, project_path)))
+            .then_some(live)
+    })
 }
 
 fn agent_kind(agent: &AgentInfo) -> Option<&'static str> {

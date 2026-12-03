@@ -3488,6 +3488,9 @@ max_input_chars={n}
   對帳收成 `exited` 時保留標記。對帳確認 agent 仍在並記為 `running` 時清掉標記。收完在它自己的對話裡留一則 system 訊息說為什麼。
 - **怎麼叫醒**（`idle_sleep::wake`／`wake_locked`）：用 `StartOpts { resume_native: true, resume_required: true }`
   起回來。睡眠標記若記有 session ID，就接回收起當時的對話。沒有記錄 ID 的舊標記沿用最近一次可續接的 session。
+  狀態投影、收起與叫醒共用睡眠標記的有效性判斷。已有較新的成功 run 或可證實交付過回合的退出 run 時，舊標記失效；
+  只失敗的 starting 不會讓標記失效。default-session 在 bot 鎖內用同一個 herdr session 重讀 pane 與原生身分，
+  確認 agent 仍活著才登記 running 並清標記。
   Claude 會用 `--resume <session>`，和 §6.9 的批次重啟共用啟動流程。`resume_required`
   是重點：接不回原本那段對話時**不默默開新的**——「只留下 resume」是這個功能的全部前提，悄悄換成
   空白對話等於把脈絡弄丟還不說。真的接不回（session／transcript 在睡眠期間被清掉）就退回開新對話，

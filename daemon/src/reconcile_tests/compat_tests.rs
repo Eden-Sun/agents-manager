@@ -974,6 +974,58 @@ async fn an_agent_that_left_while_reconcile_waited_for_the_lock_is_not_adopted()
     );
 }
 
+#[tokio::test]
+async fn default_session_does_not_adopt_a_stale_list_entry_after_sleep() {
+    for replacement in [None, Some("another-session"), Some("original-session")] {
+        let env = tt::env().await;
+        let app = &env.app;
+        let path = env.repo.to_string_lossy().to_string();
+        let (project_id, project_path) = (env.project_id.clone(), path.clone());
+        app.cfg.update(move |cfg| {
+            cfg.projects.push(crate::config::ProjectCfg {
+                mode: "parent_child".into(), role_policy: Default::default(), deputy: None, specialist_dispatch: true,
+                handed_off_to: None, id: Some(project_id), path: project_path, label: "proj".into(),
+                host: crate::config::LOCAL_HOST.into(), bots: Vec::new(),
+            });
+            Ok(())
+        }).await.unwrap();
+        let listed = json!({
+            "name": "owned", "agent": "claude", "agent_status": "working",
+            "workspace_id": "ws-1", "pane_id": "pane-in-default", "tab_id": "tab-1", "cwd": path,
+            "agent_session": {"agent": "claude", "kind": "id", "value": "original-session"},
+        });
+        *env.herdr.agents.lock().unwrap() = vec![listed.clone()];
+        crate::default_session::sync(app).await.unwrap();
+        let first: db::Run = sqlx::query_as("SELECT * FROM runs WHERE pane_id='pane-in-default' AND herdr_session='default'")
+            .fetch_one(&app.db).await.unwrap();
+        let id = first.bot_id.clone();
+        let run_id = first.id.clone();
+        let app2 = app.clone();
+        let agents = env.herdr.agents.clone();
+        let fault = env.herdr.fail_later();
+        crate::race_point::arm("default_session.before_bot_lock", &first.bot_id, move || async move {
+            let _guard = app2.bot_lock(&id).await.lock_owned().await;
+            sqlx::query("INSERT INTO bot_sleeps (bot_id,native_session_id,idle_minutes,slept_at) VALUES (?,'original-session',90,?)")
+                .bind(&id).bind(db::now()).execute(&app2.db).await.unwrap();
+            sqlx::query("UPDATE runs SET state='stopped',ended_at=? WHERE id=?")
+                .bind(db::now()).bind(run_id).execute(&app2.db).await.unwrap();
+            let mut agents = agents.lock().unwrap();
+            agents.clear();
+            if let Some(sid) = replacement {
+                let mut other = listed;
+                other["agent_session"]["value"] = json!(sid);
+                agents.push(other);
+                if sid == "original-session" {
+                    fault("agent.get", tt::Fault::Refuse);
+                }
+            }
+        });
+        crate::default_session::sync(app).await.unwrap();
+        assert!(db::active_run(&app.db, &first.bot_id).await.unwrap().is_none());
+        assert!(crate::supervisor::idle_sleep::all_asleep(app).await.contains_key(&first.bot_id));
+    }
+}
+
 /// A stale list must not roll a run's status back (review 2026-09-12 a).
 #[tokio::test]
 async fn a_stale_agent_list_does_not_roll_a_runs_status_back() {
