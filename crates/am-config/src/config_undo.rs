@@ -394,8 +394,13 @@ mod tests {
         let path = dir.join("config.toml");
         std::fs::write(&path, latest).unwrap();
         let store = crate::ConfigStore::load_with_hooks(path, std::sync::Arc::new(crate::test_support::NoHooks)).await.unwrap();
-        let edit = (Box::new(toml::from_str(before).unwrap()), Box::new(toml::from_str(applied).unwrap()));
-        let result = store.undo_edits_at(std::panic::Location::caller(), vec![edit]).await;
+        let change = crate::ConfigChange {
+            before: Box::new(toml::from_str(before).unwrap()),
+            next: Box::new(toml::from_str(applied).unwrap()),
+            text: Some(before.into()),
+            written: Some(applied.into()),
+        };
+        let result = store.undo_at(std::panic::Location::caller(), change).await;
         (result, store.get().await, toml::from_str(latest).unwrap())
     }
 

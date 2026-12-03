@@ -5,11 +5,10 @@
 
 use crate::config::{projected_path, valid_bot_name, valid_host_name, valid_id, ConfigStore, ID_RE, LOCAL_HOST};
 use crate::db;
-use am_config::ConfigEdit;
 use anyhow::{bail, Result};
 use rand::Rng;
 use sqlx::SqlitePool;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::panic::Location;
 
 pub use am_lifecycle::projection::Owned;
@@ -40,7 +39,7 @@ pub fn project_config<'a>(store: &'a ConfigStore, pool: &'a SqlitePool) -> impl 
     let at = Location::caller();
     async move {
         let _g = PROJECTION.lock().await;
-        project_inner(at, store, pool, None, false, None).await
+        project_file(at, store, pool, false).await
     }
 }
 
@@ -56,7 +55,7 @@ pub fn project_config_at_startup<'a>(
     let at = Location::caller();
     async move {
         let _g = PROJECTION.lock().await;
-        project_inner(at, store, pool, None, allow_bulk, None).await
+        project_file(at, store, pool, allow_bulk).await
     }
 }
 
@@ -127,8 +126,11 @@ async fn delete_from_config_at(at: &'static Location<'static>, store: &ConfigSto
     let db_bots: Vec<db::Bot> =
         db::live_bots(pool).await?.into_iter().filter(|b| b.managed_by == "user").collect();
     let db_projects = db::live_projects(pool).await?;
-    let allow = store
-        .update_guarded_at(at, |cfg| {
+    write_then_project(
+        at,
+        store,
+        pool,
+        |cfg| {
             let allow = match target {
                 DeleteTarget::Project { id, held } => {
                     let p = cfg
@@ -174,10 +176,12 @@ async fn delete_from_config_at(at: &'static Location<'static>, store: &ConfigSto
             }
             *cfg = next;
             Ok(allow)
-        }, |_| Ok(()))
-        .await?;
-    project_inner(at, store, pool, Some(&allow), false, None).await?;
-    Ok(allow)
+        },
+        |_| Ok(()),
+        |deleting| Some(deleting),
+        false,
+    )
+    .await
 }
 
 fn live_ids(cfg: &crate::config::ConfigFile) -> (HashSet<String>, HashSet<String>) {
@@ -213,7 +217,7 @@ fn removals(
 ///
 /// `ConfigStore::update` 在 `write_atomic` 之前對「改完之後」的整份 config 跑這支（issue #73）。
 /// 以前只在投影當下查，而投影是在 config 已經落盤之後才跑的：一筆會被擋下的修改先把 TOML 改壞，
-/// API 回錯誤，現場卻已經變了，daemon 下次啟動才爆（`project_inner` 裡那句「而那時 config 已經落盤、
+/// API 回錯誤，現場卻已經變了，daemon 下次啟動才爆（以前投影裡那句「而那時 config 已經落盤、
 /// 之後 daemon 起不來」講的就是這個）。搬到落盤前，錯誤照樣回，但檔案一個字都不會動。
 ///
 /// 只查**投影自己會擋**的事。需要 DB 才判得出來的安全閘（大量軟刪）不在這裡：那條路是刪除
@@ -369,37 +373,87 @@ where
     let db_projects = db::live_projects(pool).await?;
     let owned = pool.load_owned().await?;
     let recent = recently_removed_bots(pool).await?;
-    let (edit, out) = match store
-        .update_guarded_at(
+    write_then_project(
+        at,
+        store,
+        pool,
+        move |cfg| {
+            let out = f(cfg)?;
+            for p in &mut cfg.projects { p.clear_invalid_deputy(); }
+            Ok(out)
+        },
+        |next| {
+            let (live_projects, live_bots) = live_ids(next);
+            match bulk_removal_check(&db_bots, &db_projects, &live_projects, &live_bots, &owned, recent) {
+                Ok(()) => Ok(()),
+                Err(refused) => {
+                    tracing::warn!(caller = %at, http = %crate::config_audit::http_caller(), "拒絕投影 config.toml；本次不執行軟刪：{}", refused.detail);
+                    Err(anyhow::Error::new(refused))
+                }
+            }
+        },
+        |_| None,
+        false,
+    )
+    .await
+}
+
+/// 把既有的檔案套進 DB（啟動）。
+async fn project_file(at: &'static Location<'static>, store: &ConfigStore, pool: &SqlitePool, allow_bulk: bool) -> Result<()> {
+    let db_bots: Vec<db::Bot> =
+        db::live_bots(pool).await?.into_iter().filter(|b| b.managed_by == "user").collect();
+    let db_projects = db::live_projects(pool).await?;
+    let owned = pool.load_owned().await?;
+    let recent = recently_removed_bots(pool).await?;
+    write_then_project(
+        at,
+        store,
+        pool,
+        |_| Ok(()),
+        |next| {
+            let (live_projects, live_bots) = live_ids(next);
+            implicit_gate(at, bulk_removal_check(&db_bots, &db_projects, &live_projects, &live_bots, &owned, recent), allow_bulk)
+        },
+        |_| None,
+        allow_bulk,
+    )
+    .await
+}
+
+/// 啟動、一般更新與明確刪除共用（呼叫端拿著 `PROJECTION`）：套用＋正規化 → 判重與 `guard` → 落盤一次 → 投影，投影失敗就撤銷落盤。
+/// 落盤前的拒絕不動檔案。補出的 id 先落盤才進 DB，所以中間當機時下次啟動照檔案投影就對齊。`allow` 從 `f` 的結果取出刪除授權。
+async fn write_then_project<T>(
+    at: &'static Location<'static>,
+    store: &ConfigStore,
+    pool: &SqlitePool,
+    f: impl FnOnce(&mut crate::config::ConfigFile) -> Result<T>,
+    guard: impl FnOnce(&crate::config::ConfigFile) -> Result<()>,
+    allow: fn(&T) -> Option<&Deleting>,
+    allow_bulk: bool,
+) -> Result<T> {
+    let written = store
+        .change_at(
             at,
-            move |cfg| {
-                let before = Box::new(cfg.clone());
+            |cfg| {
                 let out = f(cfg)?;
-                for p in &mut cfg.projects { p.clear_invalid_deputy(); }
-                Ok(((before, Box::new(cfg.clone())), out))
+                normalize(cfg);
+                Ok(out)
             },
             |next| {
-                let (live_projects, live_bots) = live_ids(next);
-                match bulk_removal_check(&db_bots, &db_projects, &live_projects, &live_bots, &owned, recent) {
-                    Ok(()) => Ok(()),
-                    Err(refused) => {
-                        tracing::warn!(caller = %at, http = %crate::config_audit::http_caller(), "拒絕投影 config.toml；本次不執行軟刪：{}", refused.detail);
-                        Err(anyhow::Error::new(refused))
-                    }
-                }
+                ensure_distinct_locations(next)?;
+                guard(next)
             },
         )
-        .await
-    {
-        Ok(result) => result,
+        .await;
+    let (change, out) = match written {
+        Ok(v) => v,
         Err(e) => {
             alert_on_refusal(pool, &e).await;
             return Err(e);
         }
     };
-    let mut edits = vec![edit];
-    if let Err(e) = project_inner(at, store, pool, None, false, Some(&mut edits)).await {
-        match store.undo_edits_at(at, edits).await {
+    if let Err(e) = project_rows(at, pool, change.next(), allow(&out), allow_bulk).await {
+        match store.undo_at(at, change).await {
             Ok(()) => tracing::warn!(caller = %at, "投影失敗，config.toml 已退回這次寫入之前"),
             Err(restore) => {
                 tracing::error!(caller = %at, error = %restore, "投影失敗，而且 config.toml 退不回去");
@@ -411,110 +465,48 @@ where
     Ok(out)
 }
 
-async fn project_inner(
+/// 落盤的標準形：補 id、路徑取 `projected_path`、主機欄位去空白並補預設 session。
+fn normalize(cfg: &mut crate::config::ConfigFile) {
+    for h in &mut cfg.hosts {
+        h.ssh = h.ssh.trim().to_string();
+        h.herdr_session = match h.herdr_session.trim() {
+            "" => crate::config::DEFAULT_HERDR_SESSION.to_string(),
+            session => session.to_string(),
+        };
+    }
+    for p in &mut cfg.projects {
+        p.id.get_or_insert_with(db::ulid);
+        p.path = projected_path(&p.host, &p.path);
+        for b in &mut p.bots {
+            b.id.get_or_insert_with(db::ulid);
+        }
+    }
+}
+
+/// 大量軟刪閘門 → 一個 SQLite 交易。`cfg` 已經正規化、判過重。
+async fn project_rows(
     at: &'static Location<'static>,
-    store: &ConfigStore,
     pool: &SqlitePool,
+    cfg: &crate::config::ConfigFile,
     allow: Option<&Deleting>,
     allow_bulk: bool,
-    edits: Option<&mut Vec<ConfigEdit>>,
 ) -> Result<()> {
-    let db_bots: Vec<db::Bot> =
-        db::live_bots(pool).await?.into_iter().filter(|b| b.managed_by == "user").collect();
-    let db_projects = db::live_projects(pool).await?;
-    let owned = if allow.is_none() { pool.load_owned().await? } else { Default::default() };
-    let recent = if allow.is_none() { recently_removed_bots(pool).await? } else { 0 };
-    let track_edits = edits.is_some();
-    let changed = store
-        .update_guarded_at(
-            at,
-            |cfg| {
-                let before = track_edits.then(|| Box::new(cfg.clone()));
-                let mut dirty = false;
-                for h in cfg.hosts.iter_mut() {
-                    for (field, default) in
-                        [(&mut h.ssh, None), (&mut h.herdr_session, Some(crate::config::DEFAULT_HERDR_SESSION))]
-                    {
-                        let trimmed = field.trim();
-                        let want = match default {
-                            Some(d) if trimmed.is_empty() => d.to_string(),
-                            _ => trimmed.to_string(),
-                        };
-                        if *field != want {
-                            *field = want;
-                            dirty = true;
-                        }
-                    }
-                }
-                for p in cfg.projects.iter_mut() {
-                    if p.id.is_none() {
-                        p.id = Some(db::ulid());
-                        dirty = true;
-                    }
-                    let projected = projected_path(&p.host, &p.path);
-                    if projected != p.path {
-                        p.path = projected;
-                        dirty = true;
-                    }
-                    for b in p.bots.iter_mut() {
-                        if b.id.is_none() {
-                            b.id = Some(db::ulid());
-                            dirty = true;
-                        }
-                    }
-                }
-                let edit = before.filter(|_| dirty).map(|before| (before, Box::new(cfg.clone())));
-                Ok((dirty, edit))
-            },
-            |next| {
-                if allow.is_some() {
-                    return Ok(());
-                }
-                let (live_projects, live_bots) = live_ids(next);
-                match bulk_removal_check(&db_bots, &db_projects, &live_projects, &live_bots, &owned, recent) {
-                    Ok(()) => Ok(()),
-                    Err(refused)
-                        if allow_bulk && refused.supervisor_children.is_empty() && !refused.bot_limit_exceeded =>
-                    {
-                        tracing::warn!("{ALLOW_BULK_ENV}=1：照使用者確認的做大量軟刪（{}）", refused.detail);
-                        Ok(())
-                    }
-                    Err(refused) => {
-                        tracing::warn!(caller = %at, http = %crate::config_audit::http_caller(), "拒絕投影 config.toml；本次不執行軟刪：{}", refused.detail);
-                        Err(anyhow::Error::new(refusal_with_guidance(refused)))
-                    }
-                }
-            },
-        )
-        .await;
-    let (changed, edit) = match changed {
-        Ok(v) => v,
-        Err(e) => {
-            alert_on_refusal(pool, &e).await;
-            return Err(e);
-        }
-    };
-    if let (Some(edits), Some(edit)) = (edits, edit) {
-        edits.push(edit);
-    }
-    if changed {
-        tracing::info!("config.toml: filled in missing ids / canonical paths");
-    }
-
-    let cfg = store.get().await;
     let now = db::now();
     let live_projects: HashSet<String> = cfg.projects.iter().filter_map(|p| p.id.clone()).collect();
     let live_bots: HashSet<String> =
         cfg.projects.iter().flat_map(|p| p.bots.iter()).filter_map(|b| b.id.clone()).collect();
 
-    if let Err(e) = guard_removals(pool, &live_projects, &live_bots, allow, allow_bulk).await {
+    if let Err(e) = guard_removals(at, pool, &live_projects, &live_bots, allow, allow_bulk).await {
         alert_on_refusal(pool, &e).await;
         return Err(e);
     }
 
-    let live_bots_before = db::live_bots(pool).await?;
-    let live_projects_before = db::live_projects(pool).await?;
+    let removed_bots: Vec<db::Bot> =
+        db::live_bots(pool).await?.into_iter().filter(|b| b.managed_by == "user" && !live_bots.contains(&b.id)).collect();
+    let removed_projects: Vec<db::Project> =
+        db::live_projects(pool).await?.into_iter().filter(|p| !live_projects.contains(&p.id)).collect();
     let mut tx = db::begin_write(pool).await?;
+    vacate_locations(&mut tx, cfg, &removed_projects).await?;
     for (p_at, p) in cfg.projects.iter().enumerate() {
         let pid = p.id.clone().unwrap();
         let role_policy_json = serde_json::to_string(&p.role_policy)?;
@@ -540,6 +532,9 @@ async fn project_inner(
         .execute(&mut *tx)
         .await?;
 
+        for b in removed_bots.iter().filter(|b| b.project_id == pid) {
+            retire_bot(&mut tx, at, b, &now).await?;
+        }
         for (b_at, b) in p.bots.iter().enumerate() {
             let bid = b.id.clone().unwrap();
             let args_json = serde_json::to_string(&b.args)?;
@@ -587,21 +582,53 @@ async fn project_inner(
         }
     }
 
-    for b in live_bots_before {
-        if b.managed_by != "user" {
-            continue;
-        }
-        if !live_bots.contains(&b.id) {
-            sqlx::query("UPDATE bots SET deleted_at=? WHERE id=?").bind(&now).bind(&b.id).execute(&mut *tx).await?;
-            tracing::info!(bot = %b.name, bot_id = %b.id, caller = %at, http = %crate::config_audit::http_caller(), "bot removed from config.toml; soft-deleted");
-        }
+    for b in removed_bots.iter().filter(|b| !live_projects.contains(&b.project_id)) {
+        retire_bot(&mut tx, at, b, &now).await?;
     }
-    for p in live_projects_before {
-        if !live_projects.contains(&p.id) {
-            sqlx::query("UPDATE projects SET deleted_at=? WHERE id=?").bind(&now).bind(&p.id).execute(&mut *tx).await?;
-        }
+    for p in removed_projects {
+        sqlx::query("UPDATE projects SET deleted_at=?, path=? WHERE id=?").bind(&now).bind(&p.path).bind(&p.id).execute(&mut *tx).await?;
     }
     tx.commit().await?;
+    Ok(())
+}
+
+async fn retire_bot(tx: &mut sqlx::SqliteConnection, at: &'static Location<'static>, b: &db::Bot, now: &str) -> Result<()> {
+    sqlx::query("UPDATE bots SET deleted_at=? WHERE id=?").bind(now).bind(&b.id).execute(tx).await?;
+    tracing::info!(bot = %b.name, bot_id = %b.id, caller = %at, http = %crate::config_audit::http_caller(), "bot removed from config.toml; soft-deleted");
+    Ok(())
+}
+
+/// 最終狀態真的有兩個專案在同一個 `(host, path)`：落盤與投影之前就拒絕並指名，不讓 SQLite 只回一句 UNIQUE。`cfg` 要先正規化。
+fn ensure_distinct_locations(cfg: &crate::config::ConfigFile) -> Result<()> {
+    let mut seen: HashMap<(&str, &str), &crate::config::ProjectCfg> = HashMap::new();
+    for p in &cfg.projects {
+        if let Some(first) = seen.insert((&p.host, &p.path), p) {
+            let name = |p: &crate::config::ProjectCfg| format!("`{}`（{}）", p.label, p.id.as_deref().unwrap_or("沒有 id"));
+            return Err(anyhow::Error::new(ConfigInvalid(format!(
+                "專案 {} 與 {} 都在主機 `{}` 的 `{}`；把其中一個改到別的路徑或移除",
+                name(first),
+                name(p),
+                p.host,
+                p.path
+            ))));
+        }
+    }
+    Ok(())
+}
+
+/// `projects_host_path_live` 逐句檢查：位置有變與要移除的專案先讓出舊路徑，互換、輪換、同路徑換 id 才不會在中途相撞（#2264）。
+/// 只動 `path`，`host` 與 `deleted_at` 的 trigger 看到的順序與值都不變；暫時值在同一交易內就被 upsert 或軟刪蓋掉。
+async fn vacate_locations(tx: &mut sqlx::SqliteConnection, cfg: &crate::config::ConfigFile, removed: &[db::Project]) -> Result<()> {
+    let moved = cfg.projects.iter().map(|p| (p.id.as_deref(), p.host.as_str(), p.path.as_str()));
+    for (id, host, path) in moved.chain(removed.iter().map(|p| (Some(p.id.as_str()), "", ""))) {
+        sqlx::query("UPDATE projects SET path=? WHERE id=? AND deleted_at IS NULL AND (host<>? OR path<>?)")
+            .bind(format!("vacated:{}", db::ulid()))
+            .bind(id)
+            .bind(host)
+            .bind(path)
+            .execute(&mut *tx)
+            .await?;
+    }
     Ok(())
 }
 
@@ -723,6 +750,7 @@ fn bulk_removal_check(
 /// 「config 空了但 DB 還有列」必然是拿錯 config／被換掉的檔案，不是使用者剛刪完——
 /// 真的刪走的是刪除 API，那條路自己帶授權（`project_config_after_delete`）。
 async fn guard_removals(
+    at: &'static Location<'static>,
     pool: &SqlitePool,
     live_projects: &HashSet<String>,
     live_bots: &HashSet<String>,
@@ -751,14 +779,18 @@ async fn guard_removals(
 
     let owned = pool.load_owned().await?;
     let recent = recently_removed_bots(pool).await?;
-    match bulk_removal_check(&db_bots, &db_projects, live_projects, live_bots, &owned, recent) {
+    implicit_gate(at, bulk_removal_check(&db_bots, &db_projects, live_projects, live_bots, &owned, recent), allow_bulk)
+}
+
+fn implicit_gate(at: &'static Location<'static>, verdict: Result<(), ProjectionRefused>, allow_bulk: bool) -> Result<()> {
+    match verdict {
         Ok(()) => Ok(()),
         Err(refused) if allow_bulk && refused.supervisor_children.is_empty() && !refused.bot_limit_exceeded => {
             tracing::warn!("{ALLOW_BULK_ENV}=1：照使用者確認的做大量軟刪（{}）", refused.detail);
             Ok(())
         }
         Err(refused) => {
-            tracing::warn!("拒絕投影 config.toml；本次不執行軟刪：{}", refused.detail);
+            tracing::warn!(caller = %at, http = %crate::config_audit::http_caller(), "拒絕投影 config.toml；本次不執行軟刪：{}", refused.detail);
             Err(anyhow::Error::new(refusal_with_guidance(refused)))
         }
     }
@@ -1172,7 +1204,7 @@ mod tests {
     }
 
     /// issue #73 reopen：`update_and_project` 把 DB-backed 的大量軟刪閘門搬到落盤之前。以前只有
-    /// `project_inner`（投影當下）會問，這裡驗的是「commit 之前就先問」這件事本身——`f` 只是把 bot 列表
+    /// `project_rows`（投影當下）會問，這裡驗的是「commit 之前就先問」這件事本身——`f` 只是把 bot 列表
     /// 換成一份會踩到閘門的（相對 DB 少了 3 顆），不代表任何一支真的存在的 API：目的是釘住
     /// `ConfigStore::update_guarded_at` 的 `guard` 真的接在寫檔前，不是形式上傳進去卻沒生效。
     #[tokio::test]
@@ -1309,6 +1341,401 @@ mod tests {
 
         pool.close().await;
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    type Located = (&'static str, &'static str, &'static str);
+
+    struct Placement {
+        dir: std::path::PathBuf,
+        config: std::path::PathBuf,
+        pool: SqlitePool,
+    }
+
+    impl Placement {
+        async fn new(before: &[Located]) -> Self {
+            let dir = crate::testing::scratch_dir("projection-order");
+            let pool = crate::app_ports_p1::open(&dir.join("db.sqlite3")).await.unwrap();
+            let this = Self { config: dir.join("config.toml"), dir, pool };
+            project_text(&this.config, &this.pool, &this.text(before)).await.unwrap();
+            assert_eq!(this.live().await, this.expected(before));
+            this
+        }
+
+        fn path(&self, sub: &str) -> String {
+            let d = self.dir.join(sub);
+            std::fs::create_dir_all(&d).unwrap();
+            d.to_string_lossy().into_owned()
+        }
+
+        fn text(&self, projects: &[Located]) -> String {
+            let rows = projects.iter().map(|(id, host, sub)| {
+                format!("\n# 手寫備註 {id}\n[[projects]]\nid = '{id}'\nlabel = 'label-{id}'  # 行尾備註\nfuture_key = 'keep-{id}'\nhost = '{host}'\npath = '{}'\n", self.path(sub))
+            });
+            format!("[server]\nlisten = '127.0.0.1:7788'\n{}", rows.collect::<String>())
+        }
+
+        fn expected(&self, projects: &[Located]) -> Vec<(String, String, String)> {
+            projects.iter().map(|(id, host, sub)| (id.to_string(), host.to_string(), self.path(sub))).collect()
+        }
+
+        async fn live(&self) -> Vec<(String, String, String)> {
+            db::live_projects(&self.pool).await.unwrap().into_iter().map(|p| (p.id, p.host, p.path)).collect()
+        }
+
+        async fn all(&self) -> Vec<(String, String, String, Option<String>)> {
+            sqlx::query_as("SELECT id, host, path, deleted_at FROM projects ORDER BY id").fetch_all(&self.pool).await.unwrap()
+        }
+
+        /// 內容與 inode：落盤是 rename，寫過再還原的檔 inode 會變。
+        fn file(&self) -> (String, u64) {
+            #[cfg(unix)]
+            let inode = std::os::unix::fs::MetadataExt::ino(&std::fs::metadata(&self.config).unwrap());
+            #[cfg(not(unix))]
+            let inode = 0;
+            (std::fs::read_to_string(&self.config).unwrap(), inode)
+        }
+
+        async fn load(&self) -> ConfigStore {
+            crate::runners::app_ports_p2::load_config(self.config.clone()).await.unwrap()
+        }
+
+        async fn project(&self, after: &[Located], startup: bool) -> Result<()> {
+            if startup {
+                std::fs::write(&self.config, self.text(after)).unwrap();
+                return project_config_at_startup(&self.load().await, &self.pool, false).await;
+            }
+            let next: crate::config::ConfigFile = toml::from_str(&self.text(after)).unwrap();
+            update_and_project(&self.load().await, &self.pool, move |cfg| {
+                cfg.projects = next.projects;
+                Ok(())
+            })
+            .await
+        }
+    }
+
+    /// #2264：最終狀態合法就要投得進去，不管檔案裡的順序，也不管是開機或執行中。
+    #[tokio::test]
+    async fn projects_can_trade_places_at_startup_and_at_runtime() {
+        let cases: [(&str, &[Located], &[Located]); 8] = [
+            ("互換", &[("p1", "local", "a"), ("p2", "local", "b")], &[("p1", "local", "b"), ("p2", "local", "a")]),
+            ("在前的接手在後的", &[("p1", "local", "a"), ("p2", "local", "b")], &[("p1", "local", "b"), ("p2", "local", "c")]),
+            ("在後的接手在前的", &[("p1", "local", "a"), ("p2", "local", "b")], &[("p1", "local", "c"), ("p2", "local", "a")]),
+            ("同路徑換 id", &[("p1", "local", "a"), ("p2", "local", "b")], &[("p1", "local", "a"), ("p3", "local", "b")]),
+            (
+                "三個輪換",
+                &[("p1", "local", "a"), ("p2", "local", "b"), ("p3", "local", "c")],
+                &[("p1", "local", "b"), ("p2", "local", "c"), ("p3", "local", "a")],
+            ),
+            ("只換 host", &[("p1", "h1", "a"), ("p2", "h2", "a")], &[("p1", "h2", "a"), ("p2", "h1", "a")]),
+            (
+                "host 與路徑一起輪換",
+                &[("p1", "local", "a"), ("p2", "h1", "b"), ("p3", "h2", "a")],
+                &[("p1", "h1", "b"), ("p2", "h2", "a"), ("p3", "local", "a")],
+            ),
+            ("接手被移除專案的位置並換 host", &[("p1", "h1", "a"), ("p2", "h2", "b")], &[("p1", "h2", "b")]),
+        ];
+        for (what, before, after) in cases {
+            for startup in [true, false] {
+                let env = Placement::new(before).await;
+                env.project(after, startup).await.unwrap_or_else(|e| panic!("{what}（startup={startup}）：{e:#}"));
+                assert_eq!(env.live().await, env.expected(after), "{what}（startup={startup}）");
+                for (id, host, path, deleted_at) in env.all().await {
+                    if let Some(old) = env.expected(before).into_iter().find(|p| p.0 == id).filter(|_| deleted_at.is_some()) {
+                        assert_eq!((id, host, path), old, "{what}：軟刪的專案保留原本的位置");
+                    }
+                }
+                env.pool.close().await;
+            }
+        }
+    }
+
+    /// 真的重複：指名兩個專案，軟刪與搬家都不留下；執行中那條連 config.toml 也退回。
+    #[tokio::test]
+    async fn a_real_duplicate_names_both_projects_and_changes_nothing() {
+        let before: &[Located] = &[("p1", "local", "a"), ("p2", "local", "b"), ("p3", "local", "c")];
+        let after: &[Located] = &[("p1", "local", "d"), ("p2", "local", "d")];
+        for startup in [true, false] {
+            let env = Placement::new(before).await;
+            let rows = env.all().await;
+            let written = env.file();
+            let error = format!("{:#}", env.project(after, startup).await.unwrap_err());
+            for part in ["label-p1", "p1", "label-p2", "p2", &env.path("d")] {
+                assert!(error.contains(part), "startup={startup}：{part} 不在 {error}");
+            }
+            assert_eq!(env.all().await, rows, "startup={startup}");
+            if startup {
+                assert_eq!(env.file().0, env.text(after), "開機拒絕時手編檔不變");
+            } else {
+                assert_eq!(env.file(), written, "判重在第一次落盤之前：同一個檔、逐位元組不變");
+            }
+            env.pool.close().await;
+        }
+    }
+
+    /// 讓出路徑、軟刪都做完之後才失敗：整筆回滾，暫時值不落地。
+    #[tokio::test]
+    async fn a_failure_after_vacating_rolls_everything_back() {
+        let env = Placement::new(&[("p1", "h1", "a"), ("p2", "h2", "b"), ("p3", "h1", "c")]).await;
+        let rows = env.all().await;
+        sqlx::query(
+            "CREATE TRIGGER last_write_fails BEFORE UPDATE OF deleted_at ON projects
+             WHEN NEW.id='p3' AND EXISTS (SELECT 1 FROM projects WHERE id='p1' AND host='h2')
+             BEGIN SELECT RAISE(ABORT, 'injected after vacating'); END",
+        )
+        .execute(&env.pool)
+        .await
+        .unwrap();
+        let error = env.project(&[("p1", "h2", "b"), ("p2", "h1", "a")], true).await.unwrap_err().to_string();
+        assert!(error.contains("injected after vacating"), "{error}");
+        assert_eq!(env.all().await, rows);
+        env.pool.close().await;
+    }
+
+    /// 暫時值只經過 `path`：schema 裡沒有 trigger 會在 `projects.path` 改變時執行，host 的 trigger 只看到真正的舊主機。
+    #[tokio::test]
+    async fn the_temporary_path_is_invisible_to_triggers_and_host_moves_are_recorded_once() {
+        let env = Placement::new(&[("p1", "h1", "a"), ("p2", "h2", "a")]).await;
+        let triggers: Vec<String> =
+            sqlx::query_scalar("SELECT sql FROM sqlite_master WHERE type='trigger' AND tbl_name='projects'").fetch_all(&env.pool).await.unwrap();
+        assert!(!triggers.is_empty());
+        for sql in triggers {
+            assert!(
+                sql.contains("AFTER UPDATE OF host ON projects") || sql.contains("AFTER UPDATE OF deleted_at ON projects"),
+                "這個 trigger 可能看到讓出路徑時的暫時值：{sql}"
+            );
+        }
+        for (bot, project) in [("gone1", "p1"), ("gone2", "p2")] {
+            insert_deleted_bot(&env.pool, bot, project).await;
+        }
+        env.project(&[("p1", "h2", "a"), ("p2", "h1", "a")], true).await.unwrap();
+        assert_eq!(owed(&env.pool).await, [("gone1".to_string(), "h1".to_string()), ("gone2".to_string(), "h2".to_string())]);
+        env.pool.close().await;
+    }
+
+    async fn insert_deleted_bot(pool: &SqlitePool, id: &str, project: &str) {
+        sqlx::query("INSERT INTO bots (id, project_id, name, kind, hook_token, created_at, deleted_at) VALUES (?, ?, ?, 'claude', ?, 't', '2026-01-01T00:00:00.000Z')")
+            .bind(id)
+            .bind(project)
+            .bind(id)
+            .bind(id)
+            .execute(pool)
+            .await
+            .unwrap();
+    }
+
+    async fn owed(pool: &SqlitePool) -> Vec<(String, String)> {
+        sqlx::query_as("SELECT bot_id, host FROM remote_bot_dir_purges ORDER BY bot_id").fetch_all(pool).await.unwrap()
+    }
+
+    const BOT_BACK: &str = "\n[[projects.bots]]\nid = 'back'\nname = 'back'\nkind = 'claude'\n";
+
+    async fn fail_project_updates(pool: &SqlitePool) {
+        sqlx::query("CREATE TRIGGER db_fails BEFORE UPDATE OF position ON projects BEGIN SELECT RAISE(ABORT, 'injected'); END").execute(pool).await.unwrap();
+    }
+
+    /// 只有 DB 才會發現的失敗：沒有別人改過檔案，就還原原始全文（註解與未知鍵都在），三條入口都一樣。
+    #[tokio::test]
+    async fn a_database_failure_restores_the_original_text() {
+        let env = Placement::new(&[("p1", "local", "a"), ("p2", "local", "b"), ("p3", "local", "c")]).await;
+        std::fs::write(&env.config, env.text(&[("p1", "local", "a"), ("p2", "local", "b"), ("p3", "local", "c")]) + BOT_BACK).unwrap();
+        project_config_at_startup(&env.load().await, &env.pool, false).await.unwrap();
+        let (text, rows) = (env.file().0, env.all().await);
+        fail_project_updates(&env.pool).await;
+
+        let error = env.project(&[("p1", "local", "a"), ("p2", "local", "d")], false).await.unwrap_err().to_string();
+        assert!(error.contains("injected"), "{error}");
+        assert_eq!(env.file().0, text, "一般更新");
+
+        let held = HashSet::from(["back".to_string()]);
+        for target in [DeleteTarget::Bot("back"), DeleteTarget::Project { id: "p3", held: &held }] {
+            let store = env.load().await;
+            let error = delete_from_config(&store, &env.pool, target).await.unwrap_err().to_string();
+            assert!(error.contains("injected"), "{error}");
+            assert_eq!(env.file().0, text, "明確刪除");
+            assert_eq!(store.get().await, env.load().await.get().await, "記憶體那份也要退回");
+            assert_eq!(env.all().await, rows);
+            assert_eq!(db::live_bots(&env.pool).await.unwrap().len(), 1);
+        }
+
+        sqlx::query("DROP TRIGGER db_fails").execute(&env.pool).await.unwrap();
+        delete_from_config(&env.load().await, &env.pool, DeleteTarget::Project { id: "p3", held: &held }).await.expect("修好之後刪得掉");
+        env.pool.close().await;
+    }
+
+    /// 手編檔裡別的專案重複：刪除不相干的目標要先被擋，目標在檔案與 DB 都還在；刪掉重複的其中一個則是修復，要過。
+    #[tokio::test]
+    async fn deleting_is_refused_before_writing_when_other_projects_collide() {
+        let env = Placement::new(&[("p1", "local", "a"), ("p2", "local", "b"), ("p3", "local", "c")]).await;
+        std::fs::write(&env.config, env.text(&[("p1", "local", "a"), ("p2", "local", "a"), ("p3", "local", "c")])).unwrap();
+        let (file, rows, held) = (env.file(), env.all().await, HashSet::new());
+        let error = delete_from_config(&env.load().await, &env.pool, DeleteTarget::Project { id: "p3", held: &held }).await.unwrap_err().to_string();
+        assert!(error.contains("label-p1") && error.contains("label-p2"), "{error}");
+        assert_eq!(env.file(), file);
+        assert_eq!(env.all().await, rows);
+        delete_from_config(&env.load().await, &env.pool, DeleteTarget::Project { id: "p2", held: &held }).await.expect("刪掉重複的那個");
+        env.pool.close().await;
+    }
+
+    /// 刪除落盤後、投影失敗前有人改了檔案：他的改動留著，被刪的目標照樣退回來。
+    #[tokio::test]
+    async fn a_failed_delete_keeps_a_concurrent_edit() {
+        let env = Placement::new(&[("p1", "local", "a"), ("p2", "local", "b"), ("p3", "local", "c")]).await;
+        fail_project_updates(&env.pool).await;
+        let store = env.load().await;
+        let held = HashSet::new();
+        let blocker = db::begin_write(&env.pool).await.unwrap();
+        let delete = delete_from_config(&store, &env.pool, DeleteTarget::Project { id: "p3", held: &held });
+        let edit = async {
+            let saved = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+                while store.get().await.projects.len() != 2 {
+                    tokio::task::yield_now().await;
+                }
+            })
+            .await;
+            std::fs::write(&env.config, env.file().0.replace("label-p1", "renamed-p1")).unwrap();
+            blocker.rollback().await.unwrap();
+            saved.unwrap();
+        };
+        let (result, ()) = tokio::join!(delete, edit);
+        assert!(result.unwrap_err().to_string().contains("injected"));
+        let labels: Vec<String> = env.load().await.get().await.projects.into_iter().map(|p| p.label).collect();
+        assert_eq!(labels, ["renamed-p1", "label-p2", "label-p3"]);
+        for kept in ["手寫備註 p1", "# 手寫備註 p3", "label = 'label-p3'  # 行尾備註", "future_key = 'keep-p3'"] {
+            assert!(env.file().0.contains(kept), "{kept} 不見了：{}", env.file().0);
+        }
+        env.pool.close().await;
+    }
+
+    type WithBots<'a> = (Located, &'a [&'a str]);
+
+    fn with_bots(env: &Placement, projects: &[WithBots<'_>]) -> String {
+        let mut text = env.text(&[]);
+        for (project, bots) in projects {
+            text += env.text(&[*project]).split_once("7788'\n").unwrap().1;
+            for bot in *bots {
+                text += &BOT_BACK.replace("back", bot);
+            }
+        }
+        text
+    }
+
+    /// p1 有一顆活的 `live`、兩顆已刪的 `back`／`gone`，p2 在 h3；投影成 `after` 之後的清理記號與各主機的待清。
+    async fn cleanup_after(start: &'static str, mark: Option<Option<&str>>, after: &[WithBots<'_>]) -> String {
+        let env = Placement::new(&[("p1", start, "a"), ("p2", "h3", "b")]).await;
+        project_text(&env.config, &env.pool, &with_bots(&env, &[(("p1", start, "a"), &["live"]), (("p2", "h3", "b"), &[])])).await.unwrap();
+        for bot in ["back", "gone"] {
+            insert_deleted_bot(&env.pool, bot, "p1").await;
+        }
+        if let Some(purged_at) = mark {
+            sqlx::query("INSERT INTO remote_bot_dir_purges (bot_id, host, purged_at, updated_at) SELECT id, 'h0', ?, 't' FROM bots WHERE id IN ('back', 'live')")
+                .bind(purged_at)
+                .execute(&env.pool)
+                .await
+                .unwrap();
+        }
+        project_text(&env.config, &env.pool, &with_bots(&env, after)).await.unwrap();
+        let marks: Vec<String> = sqlx::query_scalar("SELECT bot_id || '@' || host || iif(purged_at IS NULL, '', ' done') FROM remote_bot_dir_purges ORDER BY bot_id")
+            .fetch_all(&env.pool)
+            .await
+            .unwrap();
+        let mut out = format!("marks={}", marks.join(","));
+        for host in ["h1", "h2", "h3"] {
+            out += &format!(" {host}={}", am_base::remote_purge::pending(&env.pool, host, false).await.unwrap().join(","));
+        }
+        env.pool.close().await;
+        out
+    }
+
+    /// 清理的帳與 #2264 之前相同（右欄是當時的結果）：讓出路徑不可以改變 trigger 看到的順序。已知的不足在 #2269。
+    #[tokio::test]
+    async fn freeing_locations_does_not_change_cleanup_records() {
+        let (p1, p2): (Located, Located) = (("p1", "h2", "a"), ("p2", "h3", "b"));
+        let cases: [(&str, &str, &[WithBots<'_>], &str); 7] = [
+            ("搬主機", "h1", &[(p1, &["live"]), (p2, &[])], "marks=back@h1,gone@h1 h1=back,gone h2= h3="),
+            ("搬主機並移除 bot", "h1", &[(p1, &[]), (p2, &[])], "marks=back@h1,gone@h1 h1=back,gone h2=live h3="),
+            ("復活在後面的專案", "h1", &[(p1, &["live"]), (p2, &["back"])], "marks=back@h1,gone@h1 h1=gone h2= h3="),
+            ("復活在前面的專案", "h1", &[(p2, &["back"]), (p1, &["live"])], "marks=gone@h1 h1=gone h2= h3="),
+            ("刪專案", "h1", &[(p2, &["live"])], "marks=back@h1,gone@h1 h1=back,gone h2= h3="),
+            ("刪專案並復活", "h1", &[(p2, &["back"])], "marks=gone@h1,live@h1 h1=gone,live h2= h3="),
+            ("從本機搬走", "local", &[(p1, &["live"]), (p2, &[])], "marks= h1= h2=back,gone h3="),
+        ];
+        for (what, start, after, expected) in cases {
+            assert_eq!(cleanup_after(start, None, after).await, expected, "{what}");
+        }
+    }
+
+    async fn identity(pool: &SqlitePool, project: &str) -> Vec<(String, String, String)> {
+        sqlx::query_as("SELECT b.id, b.hook_token, c.id FROM bots b JOIN conversations c ON c.bot_id = b.id WHERE b.project_id = ? AND b.deleted_at IS NULL")
+            .bind(project)
+            .fetch_all(pool)
+            .await
+            .unwrap()
+    }
+
+    /// 沒有 id 就是新的：路徑、名字、kind 都一樣也不接舊 bot 的對話與 token；舊 id 的刪除請求不會刪到新列。
+    #[tokio::test]
+    async fn rows_without_an_id_never_take_over_an_existing_identity() {
+        for drop_project_id in [false, true] {
+            let env = Placement::new(&[("p1", "h1", "a")]).await;
+            let old_text = with_bots(&env, &[(("p1", "h1", "a"), &["old"])]);
+            project_text(&env.config, &env.pool, &old_text).await.unwrap();
+            let old = identity(&env.pool, "p1").await;
+            let text = old_text.replace("id = 'old'\n", "");
+            let text = if drop_project_id { text.replace("id = 'p1'\n", "") } else { text };
+            std::fs::write(&env.config, &text).unwrap();
+
+            let held = HashSet::from(["old".to_string()]);
+            let mut targets = vec![DeleteTarget::Bot("old")];
+            if drop_project_id {
+                targets.push(DeleteTarget::Project { id: "p1", held: &held });
+            }
+            for target in targets {
+                let error = delete_from_config(&env.load().await, &env.pool, target).await.unwrap_err();
+                assert!(error.downcast_ref::<NotInConfig>().is_some(), "{error:#}");
+                assert_eq!(env.file().0, text);
+            }
+
+            project_config_at_startup(&env.load().await, &env.pool, false).await.unwrap();
+            let project = env.load().await.get().await.projects[0].id.clone().unwrap();
+            assert_eq!(project != "p1", drop_project_id);
+            let new = identity(&env.pool, &project).await;
+            assert_eq!(new.len(), 1);
+            assert!(new[0].0 != old[0].0 && new[0].1 != old[0].1 && new[0].2 != old[0].2, "{old:?} → {new:?}");
+            assert!(db::bot(&env.pool, "old").await.unwrap().unwrap().deleted_at.is_some());
+            env.pool.close().await;
+        }
+    }
+
+    /// 啟動：真重複不寫檔；落盤後 DB 才失敗就還原手編全文；落盤後、投影前當機，下次照檔案裡的 id 對齊。
+    #[tokio::test]
+    async fn startup_keeps_or_restores_the_hand_edited_file_and_recovers_from_a_crash() {
+        let env = Placement::new(&[("p1", "local", "a")]).await;
+        let text = format!(
+            "{}\n# 新加的\n[[projects]]\nlabel = 'fresh'\npath = '{}/../fresh'\n\n[[projects.bots]]\nname = 'worker'\nkind = 'claude'\n",
+            env.text(&[("p1", "local", "a")]),
+            env.path("fresh"),
+        );
+        std::fs::write(&env.config, format!("{text}\n[[projects]]\nlabel = 'again'\npath = '{}/../a'\n", env.path("a"))).unwrap();
+        let file = env.file();
+        let error = project_config_at_startup(&env.load().await, &env.pool, false).await.unwrap_err().to_string();
+        assert!(error.contains("label-p1") && error.contains("again"), "{error}");
+        assert_eq!(env.file(), file, "真重複");
+
+        std::fs::write(&env.config, &text).unwrap();
+        fail_project_updates(&env.pool).await;
+        let error = project_config_at_startup(&env.load().await, &env.pool, false).await.unwrap_err().to_string();
+        assert!(error.contains("injected"), "{error}");
+        assert_eq!(env.file().0, text, "DB 失敗");
+        sqlx::query("DROP TRIGGER db_fails").execute(&env.pool).await.unwrap();
+
+        env.load().await.update(|cfg| { normalize(cfg); Ok(()) }).await.unwrap();
+        let written = env.file();
+        project_config_at_startup(&env.load().await, &env.pool, false).await.unwrap();
+        assert_eq!(env.file(), written, "當機前已落盤的 id 直接沿用");
+        let cfg = env.load().await.get().await;
+        assert_eq!(env.live().await[1], (cfg.projects[1].id.clone().unwrap(), "local".to_string(), env.path("fresh")));
+        assert_eq!(identity(&env.pool, &env.live().await[1].0).await[0].0, cfg.projects[1].bots[0].id.clone().unwrap());
+        env.pool.close().await;
     }
 
     /// A 從 alpha 搬到 moved 已落盤、投影還沒完成時，有人在檔案裡新增同主機、路徑 alpha 的 B：回滾不能把 A 放回 alpha，

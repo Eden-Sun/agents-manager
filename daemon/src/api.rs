@@ -1735,7 +1735,7 @@ async fn delete_in_config(
         } else if let Some(r) = e.downcast_ref::<crate::projection::DeleteRefused>() {
             LcError::conflict("delete_refused", json!({"message": r.to_string()}))
         } else {
-            any_err(e)
+            cfg_err(e)
         }
     })
 }

@@ -250,11 +250,16 @@ React 前端 (Vite) ◄── REST + WebSocket ──► Rust daemon (axum) ◄�
     在 `timestamp_compat_tests` 的 `CANONICAL_ONLY` 各列理由。
   有測試掃原始碼擋著（新寫一個裸字串比較會紅），也有用**兩種格式混存**的資料打真判斷的測試（同一秒內、跨種類、`+08:00`）。
 - **權威劃分**：TOML 是 Project／Bot 期望設定的唯一權威；SQLite 存 Run／Turn／Message／Conversation／hook token／workspace 映射。啟動與每次寫回 TOML 後做 TOML→SQLite 投影（依 id upsert；TOML 移除的 bot 標 `deleted_at`，保留歷史）。
+- **落盤與投影的順序**（#2264，`projection::write_then_project`；啟動、一般更新、刪除 API 共用）：在記憶體套用並正規化（補 id、`projected_path`、主機欄位去空白）→ 判重與閘門 → 落盤一次 → 一個 SQLite 交易投影 → 失敗就撤銷落盤。
+  最終狀態有兩個專案在同一 `(host, path)` 時，落盤前就以 `ConfigInvalid` 拒絕並指名兩個專案的 label 與 id，檔案與 SQLite 都不動。
+  沒有 id 的專案或 bot 一律是新的，不從 DB 猜身分；刪除 API 只認磁碟上寫明的 id。補出的 id 先落盤才進 DB，所以中間當機時下次啟動照檔案投影就對齊。
+  唯一索引 `projects_host_path_live` 逐句檢查，所以交易一開始讓位置有變與要移除的專案把 `path` 換成一次性的暫時值；互換、輪換、同路徑換 id 因此與檔案順序無關。之後照檔案順序 upsert，移除的 bot 在同專案的新 bot 寫入前軟刪，移除的專案最後軟刪並放回原路徑。
+  `host`、`deleted_at` 的 trigger 看到的順序不變；`projects` 不可有看 `path` 變動的 trigger（有測試守著）。
 - **落盤前先驗投影**（issue #73）：`ConfigStore::update` 的順序是「每次先重讀磁碟上的最新版 → 在記憶體套用修改 →
   `projection::validate` 乾跑 → 原子寫入（唯一暫存檔 + `rename`）」。
   真正不存在的設定檔可以建立預設值；解析不了的 symlink（含目標消失）則拒絕載入或寫入，保留連結以免覆蓋設定。
   重讀時空檔檢查與解析使用同一份已讀內容；檔案在讀取後被截斷，不會把預設設定載入記憶體。
-  mutation 在同一個 ConfigStore 鎖內重讀並取得更新前快照，再套用修改；完整驗證仍針對 mutation 後的整份設定，所以合法修改能修復可解析但語意不合法的舊值，其他非法值仍會阻止落盤（#1658）。若後續 SQLite 投影失敗，rollback 會還原該快照，即使快照含有原本要修復的語意錯誤。
+  mutation 在同一個 ConfigStore 鎖內重讀並取得更新前快照，再套用修改；完整驗證仍針對 mutation 後的整份設定，所以合法修改能修復可解析但語意不合法的舊值，其他非法值仍會阻止落盤（#1658）。若後續 SQLite 投影失敗，rollback 會還原寫入前的內容，即使快照含有原本要修復的語意錯誤。
   **每次寫入與外部改動都記 log**（issue #406）：寫出去記 INFO `config.toml written`；重讀時內容跟 daemon 記得的不同（＝不是 daemon 自己寫的）記 WARN
   `config.toml changed outside this daemon`。兩者都帶呼叫位置（`#[track_caller]`，`projection` 的公開函式把自己的呼叫端傳下來）、觸發它的 HTTP 請求
   （`api::auth` 對非 GET 請求設的 task-local：method／path／對端／User-Agent／Origin／Referer，不含 token；身份分兩格——`bot=` 是驗過的
@@ -262,7 +267,7 @@ React 前端 (Vite) ◄── REST + WebSocket ──► Rust daemon (axum) ◄�
   刪除 API 另記 WARN `bot delete requested` 並把同一段呼叫端寫進 delete intent 的 `requested_by`（DB 裡查得到）。13:28Z 那次就是只有投影那行 `soft-deleted`，最後只能從 `intents` 表反推是刪除 API，呼叫端至今不明。mtime 只作為變更觀測，不能當唯一重讀條件，因為檔案系統可能保留或降低 mtime 精度。
   驗不過就直接回錯誤，**config.toml 一個字都不動**，
   記憶體裡那份也不變；錯誤訊息保留原因並附「（config.toml 未變更）」，recovery path 就是改個合法的值再送一次。
-  落盤之後投影失敗（例如撞上 child 才占著的 `(project_id, name)`）只撤銷這次投影寫入的變更，保留其他寫入者在此期間已存檔的設定（#654）。專案、bot、主機等有穩定鍵的陣列逐筆合併，無法安全合併的衝突回報回滾失敗並保留磁碟內容；回滾會新造成重複的唯一鍵（主機名、專案 id、`(host, path)`（本機先取真實路徑，與投影共用 `projected_path`）、bot id、同專案的 bot 名字）也算衝突，例如 A 搬離 `/alpha` 後有人在檔案裡用 `/alpha` 新增了 B。新增 bot 的重名檢查同時看 config 與 DB 裡還活著的名字（含 child）。
+  落盤之後投影失敗（例如撞上 child 才占著的 `(project_id, name)`）會撤銷這次落盤（`ConfigStore::undo_at`）：磁碟仍是這次寫出的全文就還原寫入前的全文，暫存檔備妥後、`rename` 之前才比對；期間有別人寫過就逐鍵撤銷，保留其他寫入者已存檔的設定（#654），被移除的專案與 bot 依 id 從寫入前的全文取回整段表格（含註解與未知鍵）。外部編輯器不拿 daemon 的鎖，比對與 `rename` 之間的極小窗口（Windows 是比對與整個寫入之間）內存檔仍可能被蓋掉。專案、bot、主機等有穩定鍵的陣列逐筆合併，無法安全合併的衝突回報回滾失敗並保留磁碟內容；回滾會新造成重複的唯一鍵（主機名、專案 id、`(host, path)`（本機先取真實路徑，與投影共用 `projected_path`）、bot id、同專案的 bot 名字）也算衝突，例如 A 搬離 `/alpha` 後有人在檔案裡用 `/alpha` 新增了 B。新增 bot 的重名檢查同時看 config 與 DB 裡還活著的名字（含 child）。
   以前只在投影當下驗，而投影跑在 config 已經落盤之後：一筆會被擋的修改先把 TOML 改壞，API 回了錯，現場卻已經變了，
   daemon 下次啟動才爆。`validate` 是純函式（bot／專案 id 格式、bot 名字、kind、identity 綁定與 kind 相符、identity 名字與 kind，
   `[[projects]]` 的 id 不得重複、`[[projects.bots]]` 的 id 不得重複（bot id 全域，名字同一專案內不得重複——#1351：兩列同 id 會靜默合成一顆）；以及 `[[hosts]]` 的名字不得是保留的 `local`、要合 slug 規則、`ssh` 不得為空、不得同名重複——issue #506：這四條以前只擋得住
@@ -270,7 +275,7 @@ React 前端 (Vite) ◄── REST + WebSocket ──► Rust daemon (axum) ◄�
   不碰 DB；每個 mutation 都走同一支，規則只有一份。`apply_config` 自己也跳過叫 `local` 的列當第二層保險。
   **壞掉的 `[[hosts]]` ＝拒絕開機**：開機那一次投影走的是同一支 `validate`，所以驗不過時 `serve` 直接帶著
   `project config into sqlite` 與具體原因（哪一台、哪一條規則）退出，不會半套跑起來。前後空白與空的
-  `herdr_session` 不算壞：跟補 id／canonical path 一樣由 `project_inner` trim 掉、補回預設再寫回檔案。
+  `herdr_session` 不算壞：跟補 id／canonical path 一樣由 `projection::normalize` trim 掉、補回預設再寫回檔案。
   **需要 DB 才判得出來的大量軟刪閘門不在這支裡**（純函式不碰 DB）：刪除 API（`delete_from_config`）本來就先在記憶體算出結果、
   對著 DB 快照驗過才寫檔；issue #73 之後，daemon 裡**所有**寫 config.toml 的 mutation（Project／Bot 的建/改/排序/還原，
   以及身份的建/刪）都改走 `projection::update_and_project`——同一個 `PROJECTION` 臨界區內先查一次 DB 快照，交給
@@ -301,7 +306,7 @@ React 前端 (Vite) ◄── REST + WebSocket ──► Rust daemon (axum) ◄�
   `AM_ALLOW_BULK_DELETE` 提示）——被擋時變更（如果有的話）已經在 config.toml 裡，重試同一個請求只會撞「已存在」。
   502 的定義是「herdr／DB 出錯」，呼叫端分不出「你的設定沒被套用」跟「ssh 斷了」，而且之後每一次寫設定都會再撞一次（review 2026-09-16）。
   唯一的例外是明確的刪除 API（`DELETE /api/bots/:id`、`DELETE /api/projects/:id`），走 `projection::delete_from_config` 的單一臨界區：
-  **重讀 config → 確認目標此刻在 TOML（不在就 409 `not_in_config`）→ 從當下的 TOML 算出實際要拿掉的 id → 閘門（寫檔前）→ 寫 config → 投影**。
+  **重讀 config → 確認目標此刻在 TOML（不在就 409 `not_in_config`）→ 從當下的 TOML 算出實際要拿掉的 id → 判重與閘門（寫檔前）→ 寫 config → 投影（失敗就撤銷寫檔）**。
   刪除模式的閘門是嚴格的：除了這次拿掉的 id，只要還有任何一列會不見就 409 `delete_refused`，不套小量門檻、不吃 `AM_ALLOW_BULK_DELETE`。
   所有投影與刪除共用同一把鎖，兩支 DELETE 並發時不會互相把對方的刪除當成未授權、也不會替對方放行。
   **先定案、再停機**：`DELETE /api/bots/:id` 全程拿著該 bot 的 per-bot 鎖（start 用同一把，拿到時 bot 已刪 → NotFound），會 409 的只有定案那一步、那時什麼都還沒停；

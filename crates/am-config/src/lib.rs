@@ -21,6 +21,7 @@ type DiskReadHook = Option<Box<dyn Fn(&Path)>>;
 #[cfg(test)]
 thread_local! {
     static AFTER_DISK_READ: std::cell::RefCell<DiskReadHook> = const { std::cell::RefCell::new(None) };
+    static BEFORE_RENAME: std::cell::RefCell<DiskReadHook> = const { std::cell::RefCell::new(None) };
 }
 
 fn default_listen() -> String {
@@ -2441,7 +2442,19 @@ pub struct ConfigStore {
     hooks: std::sync::Arc<dyn ConfigChangeHooks>,
 }
 
-pub type ConfigEdit = (Box<ConfigFile>, Box<ConfigFile>);
+/// 一次已經落盤的設定更新，失敗時交給 [`ConfigStore::undo_at`]。`text`／`written`＝寫入前後的全文；沒寫檔時 `written` 是 `None`。
+pub struct ConfigChange {
+    before: Box<ConfigFile>,
+    next: Box<ConfigFile>,
+    text: Option<String>,
+    written: Option<String>,
+}
+
+impl ConfigChange {
+    pub fn next(&self) -> &ConfigFile {
+        &self.next
+    }
+}
 
 struct Loaded {
     cfg: ConfigFile,
@@ -2600,32 +2613,52 @@ impl ConfigStore {
         F: FnOnce(&mut ConfigFile) -> Result<T>,
         G: FnOnce(&ConfigFile) -> Result<()>,
     {
-        self.update_guarded_inner(at, f, guard, true).await
+        Ok(self.change_at(at, f, guard).await?.1)
     }
 
-    /// 倒序撤銷投影實際做的編輯，保留其他寫入者已更新的設定。仍允許還原投影原本要修復的舊語意錯誤。
-    pub async fn undo_edits_at(&self, at: &'static std::panic::Location<'static>, edits: Vec<ConfigEdit>) -> Result<()> {
-        self.update_guarded_inner(at, move |cfg| {
+    /// 同 [`Self::update_guarded_at`]，另回這次的 [`ConfigChange`]。
+    pub async fn change_at<F, T, G>(&self, at: &'static std::panic::Location<'static>, f: F, guard: G) -> Result<(ConfigChange, T)>
+    where
+        F: FnOnce(&mut ConfigFile) -> Result<T>,
+        G: FnOnce(&ConfigFile) -> Result<()>,
+    {
+        self.update_guarded_inner(at, f, guard, None).await
+    }
+
+    /// 撤銷一次落盤。磁碟仍是這次寫出的全文就還原寫入前的全文；期間有別人寫過，只逐鍵撤銷這次的編輯（被移除的專案與 bot 從
+    /// 寫入前的全文取回整段），合不起來就回錯、保留磁碟內容。仍允許還原這次原本要修復的舊語意錯誤。
+    pub async fn undo_at(&self, at: &'static std::panic::Location<'static>, change: ConfigChange) -> Result<()> {
+        let (Some(text), Some(written)) = (&change.text, &change.written) else { return Ok(()) };
+        {
+            let mut g = self.inner.lock().await;
+            if write_text(&resolve_write_target(&self.path)?, text, Some(written))? {
+                g.cfg = (*change.before).clone();
+                g.mtime = std::fs::metadata(&self.path).ok().and_then(|m| m.modified().ok());
+                g.hot_fingerprint = Some(config_fingerprint(text));
+                g.hot_read_error = None;
+                self.hooks.audit_write(at, &self.path, &change.next, &g.cfg);
+                return Ok(());
+            }
+        }
+        self.update_guarded_inner(at, |cfg| {
             let mut latest = toml::Table::try_from(&*cfg)?;
-            for (before, applied) in edits.iter().rev() {
-                config_undo::undo_table(&mut latest, &toml::Table::try_from(&**before)?, &toml::Table::try_from(&**applied)?, "")?;
-            }
+            config_undo::undo_table(&mut latest, &toml::Table::try_from(&*change.before)?, &toml::Table::try_from(&*change.next)?, "")?;
             let merged: ConfigFile = latest.try_into()?;
-            if let Some((before, _)) = edits.first() {
-                config_undo::ensure_no_new_duplicates(&merged, cfg, before)?;
-            }
+            config_undo::ensure_no_new_duplicates(&merged, cfg, &change.before)?;
             *cfg = merged;
             Ok(())
-        }, |_| Ok(()), false).await
+        }, |_| Ok(()), Some(text)).await?;
+        Ok(())
     }
 
+    /// `undo_from`＝撤銷時寫入前的全文：不做投影驗證，插回的列從它取原始節點。
     async fn update_guarded_inner<F, T, G>(
         &self,
         at: &'static std::panic::Location<'static>,
         f: F,
         guard: G,
-        validate: bool,
-    ) -> Result<T>
+        undo_from: Option<&str>,
+    ) -> Result<(ConfigChange, T)>
     where
         F: FnOnce(&mut ConfigFile) -> Result<T>,
         G: FnOnce(&ConfigFile) -> Result<()>,
@@ -2660,22 +2693,25 @@ impl ConfigStore {
         }
         let mut next = g.cfg.clone();
         let out = f(&mut next)?;
-        if validate {
+        if undo_from.is_none() {
             self.hooks.validate_projection(&next)?;
         }
         guard(&next)?;
+        let before = Box::new(g.cfg.clone());
+        let mut written = None;
         if next != g.cfg {
             if std::fs::read_to_string(&self.path).ok() != base {
                 return Err(anyhow::Error::new(ConfigChangedOnDisk));
             }
-            write_atomic_over(&self.path, base.as_deref(), &next)?;
+            let text = write_resolved(&resolve_write_target(&self.path)?, base.as_deref(), &next, undo_from)?;
             g.mtime = std::fs::metadata(&self.path).ok().and_then(|m| m.modified().ok());
-            g.hot_fingerprint = std::fs::read_to_string(&self.path).ok().map(|text| config_fingerprint(&text));
+            g.hot_fingerprint = Some(config_fingerprint(&text));
             g.hot_read_error = None;
             self.hooks.audit_write(at, &self.path, &g.cfg, &next);
+            written = Some(text);
         }
-        g.cfg = next;
-        Ok(out)
+        g.cfg = next.clone();
+        Ok((ConfigChange { before, next: Box::new(next), text: base, written }, out))
     }
 }
 
@@ -2754,13 +2790,7 @@ fn config_fingerprint(text: &str) -> [u8; 32] {
 pub fn write_atomic(path: &Path, cfg: &ConfigFile) -> Result<()> {
     let target = resolve_write_target(path)?;
     let base = std::fs::read_to_string(&target).ok();
-    write_resolved(&target, base.as_deref(), cfg)
-}
-
-/// 同 [`write_atomic`]，但合併的底稿是呼叫端剛讀到的那一份（`None`＝讀的時候檔案還不存在）。
-/// `update_guarded_at` 用它：寫的時候不再重讀，否則讀與寫之間的手改會被合併時換回舊值（#1612）。
-pub(crate) fn write_atomic_over(path: &Path, base: Option<&str>, cfg: &ConfigFile) -> Result<()> {
-    write_resolved(&resolve_write_target(path)?, base, cfg)
+    write_resolved(&target, base.as_deref(), cfg, None).map(|_| ())
 }
 
 fn resolve_write_target(path: &Path) -> Result<PathBuf> {
@@ -2773,16 +2803,24 @@ fn resolve_write_target(path: &Path) -> Result<PathBuf> {
     }
 }
 
-#[cfg(unix)]
-fn write_resolved(target: &Path, base: Option<&str>, cfg: &ConfigFile) -> Result<()> {
-    use std::io::Write as _;
+/// 合併的底稿 `base` 是呼叫端剛讀到的那一份（`None`＝讀的時候檔案還不存在），寫的時候不再重讀，否則讀與寫之間的手改會被
+/// 合併時換回舊值（#1612）。回寫出去的全文。
+fn write_resolved(target: &Path, base: Option<&str>, cfg: &ConfigFile, undo_from: Option<&str>) -> Result<String> {
     let text = match base {
-        Some(old) => render_preserving(old, cfg)?,
+        Some(old) => render_preserving(old, cfg, undo_from)?,
         None => toml::to_string_pretty(cfg)?,
     };
+    write_text(target, &text, None)?;
+    Ok(text)
+}
+
+/// `expected`＝只有磁碟內容仍是它才換掉；在暫存檔備妥之後、`rename` 之前比對，不符就不寫、回 `false`。
+#[cfg(unix)]
+fn write_text(target: &Path, text: &str, expected: Option<&str>) -> Result<bool> {
+    use std::io::Write as _;
     let nonce = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_nanos();
     let tmp = target.with_extension(format!("toml.{}.{}.tmp", std::process::id(), nonce));
-    let result = (|| -> Result<()> {
+    let result = (|| -> Result<bool> {
         let mut opts = std::fs::OpenOptions::new();
         opts.write(true).create_new(true);
         #[cfg(unix)]
@@ -2797,19 +2835,31 @@ fn write_resolved(target: &Path, base: Option<&str>, cfg: &ConfigFile) -> Result
         }
         f.sync_all()?;
         drop(f);
+        #[cfg(test)]
+        BEFORE_RENAME.with(|hook| {
+            if let Some(hook) = hook.borrow_mut().take() {
+                hook(target);
+            }
+        });
+        if !still_expected(target, expected) {
+            return Ok(false);
+        }
         std::fs::rename(&tmp, target)?;
         if let Some(dir) = target.parent() {
             if let Ok(d) = std::fs::File::open(dir) {
                 let _ = d.sync_all();
             }
         }
-        Ok(())
+        Ok(true)
     })();
-    if result.is_err() {
+    if !matches!(result, Ok(true)) {
         let _ = std::fs::remove_file(&tmp);
     }
-    result?;
-    Ok(())
+    result
+}
+
+fn still_expected(target: &Path, expected: Option<&str>) -> bool {
+    expected.is_none_or(|want| std::fs::read_to_string(target).is_ok_and(|now| now == want))
 }
 
 /// 把 `next` 套進 `old_text`（使用者的檔）：以舊文件為底就地改，所以註解、空行、排版、鍵的順序都留著。
@@ -2820,13 +2870,15 @@ fn write_resolved(target: &Path, base: Option<&str>, cfg: &ConfigFile) -> Result
 /// - `[[projects]]`、`[[projects.bots]]`、`[[hosts]]`、`[[identities]]` 這類陣列表格依 `id`／`name`／`label` 認人而不是靠位置，
 ///   刪掉或重排一顆 bot 不會讓別顆 bot 的註解與未知鍵錯位。
 ///
+/// `undo_from`（撤銷時寫入前的全文）：要插回 `old_text` 裡已經沒有的專案或 bot 時，依 id 取它原本的整段表格當底稿。
+///
 /// 保險：合併後的文字必須重新解析成**完全等於** `next`，否則退回整份重新序列化（不留半吊子的檔）。
-fn render_preserving(old_text: &str, next: &ConfigFile) -> Result<String> {
+fn render_preserving(old_text: &str, next: &ConfigFile, undo_from: Option<&str>) -> Result<String> {
     let plain = toml::to_string_pretty(next)?;
     let Ok(mut doc) = old_text.parse::<toml_edit::DocumentMut>() else { return Ok(plain) };
     let want: toml_edit::DocumentMut = plain.parse().context("re-serialized config is not valid TOML")?;
-    let unknown: std::collections::HashSet<String> = parse_config(old_text).map(|(_, u)| u.into_iter().collect()).unwrap_or_default();
-    merge_table(doc.as_table_mut(), want.as_table(), "", &unknown);
+    let keep = Keep { removed: undo_from.map(removed_rows).unwrap_or_default(), ..Keep::unknown_in(old_text) };
+    merge_table(doc.as_table_mut(), want.as_table(), "", &keep);
     let merged = doc.to_string();
     match parse_config(&merged) {
         Ok((cfg, _)) if cfg == *next => Ok(merged),
@@ -2837,15 +2889,52 @@ fn render_preserving(old_text: &str, next: &ConfigFile) -> Result<String> {
     }
 }
 
+#[derive(Default)]
+struct Keep {
+    unknown: std::collections::HashSet<String>,
+    removed: std::collections::HashMap<(&'static str, String), RemovedRow>,
+}
+
+struct RemovedRow {
+    table: toml_edit::Table,
+    path: String,
+    keep: std::rc::Rc<Keep>,
+}
+
+impl Keep {
+    fn unknown_in(text: &str) -> Self {
+        Self { unknown: parse_config(text).map(|(_, u)| u.into_iter().collect()).unwrap_or_default(), ..Default::default() }
+    }
+}
+
+fn removed_rows(text: &str) -> std::collections::HashMap<(&'static str, String), RemovedRow> {
+    let keep = std::rc::Rc::new(Keep::unknown_in(text));
+    let mut rows = std::collections::HashMap::new();
+    let Ok(doc) = text.parse::<toml_edit::DocumentMut>() else { return rows };
+    let mut add = |kind: &'static str, path: &str, table: &toml_edit::Table| {
+        if let Some(id) = table.get("id").and_then(|id| id.as_str()) {
+            rows.insert((kind, id.to_string()), RemovedRow { table: rebuilt_table(table), path: path.to_string(), keep: keep.clone() });
+        }
+    };
+    let array = |item: Option<&toml_edit::Item>| item.and_then(|i| i.as_array_of_tables()).cloned().unwrap_or_default();
+    for (i, project) in array(doc.get("projects")).iter().enumerate() {
+        add("projects", &format!("projects.{i}"), project);
+        for (j, bot) in array(project.get("bots")).iter().enumerate() {
+            add("bots", &format!("projects.{i}.bots.{j}"), bot);
+        }
+    }
+    rows
+}
+
 fn join_path(prefix: &str, key: &str) -> String {
     if prefix.is_empty() { key.to_string() } else { format!("{prefix}.{key}") }
 }
 
-fn merge_table(old: &mut toml_edit::Table, new: &toml_edit::Table, path: &str, unknown: &std::collections::HashSet<String>) {
+fn merge_table(old: &mut toml_edit::Table, new: &toml_edit::Table, path: &str, keep: &Keep) {
     let stale: Vec<String> = old
         .iter()
         .map(|(k, _)| k.to_string())
-        .filter(|k| !new.contains_key(k) && !unknown.contains(&join_path(path, k)))
+        .filter(|k| !new.contains_key(k) && !keep.unknown.contains(&join_path(path, k)))
         .collect();
     for k in stale {
         old.remove(&k);
@@ -2853,19 +2942,19 @@ fn merge_table(old: &mut toml_edit::Table, new: &toml_edit::Table, path: &str, u
     for (k, n) in new.iter() {
         let p = join_path(path, k);
         match old.get_mut(k) {
-            Some(o) => merge_item(o, n, &p, unknown),
+            Some(o) => merge_item(o, n, &p, keep),
             None => {
-                old.insert(k, without_positions(n));
+                old.insert(k, inserted(n, &p, keep));
             }
         }
     }
 }
 
-fn merge_item(old: &mut toml_edit::Item, new: &toml_edit::Item, path: &str, unknown: &std::collections::HashSet<String>) {
+fn merge_item(old: &mut toml_edit::Item, new: &toml_edit::Item, path: &str, keep: &Keep) {
     use toml_edit::Item;
     match (&mut *old, new) {
-        (Item::Table(o), Item::Table(n)) => merge_table(o, n, path, unknown),
-        (Item::ArrayOfTables(o), Item::ArrayOfTables(n)) => merge_array_of_tables(o, n, path, unknown),
+        (Item::Table(o), Item::Table(n)) => merge_table(o, n, path, keep),
+        (Item::ArrayOfTables(o), Item::ArrayOfTables(n)) => merge_array_of_tables(o, n, path, keep),
         (Item::Value(o), Item::Value(n)) => {
             if !same_value(o, n) {
                 let decor = o.decor().clone();
@@ -2875,7 +2964,7 @@ fn merge_item(old: &mut toml_edit::Item, new: &toml_edit::Item, path: &str, unkn
             }
         }
         _ => {
-            *old = without_positions(new);
+            *old = inserted(new, path, keep);
         }
     }
 }
@@ -2919,15 +3008,31 @@ fn match_old_element(old: &toml_edit::ArrayOfTables, used: &[bool], new: &toml_e
     None
 }
 
-fn merge_array_of_tables(old: &mut toml_edit::ArrayOfTables, new: &toml_edit::ArrayOfTables, path: &str, unknown: &std::collections::HashSet<String>) {
+/// 舊檔沒有的項目；陣列表格逐列走 [`merge_array_of_tables`]，撤銷時才找得回每一列的原始節點。
+fn inserted(new: &toml_edit::Item, path: &str, keep: &Keep) -> toml_edit::Item {
+    let toml_edit::Item::ArrayOfTables(rows) = new else { return without_positions(new) };
+    let mut out = toml_edit::ArrayOfTables::new();
+    merge_array_of_tables(&mut out, rows, path, keep);
+    toml_edit::Item::ArrayOfTables(out)
+}
+
+fn merge_array_of_tables(old: &mut toml_edit::ArrayOfTables, new: &toml_edit::ArrayOfTables, path: &str, keep: &Keep) {
+    let kind = if path == "projects" { "projects" } else if path.ends_with(".bots") { "bots" } else { "" };
+    let id = |t: &toml_edit::Table| t.get("id").and_then(|id| id.as_str()).map(str::to_owned);
     let mut used = vec![false; old.len()];
     let mut merged = toml_edit::ArrayOfTables::new();
     for n in new.iter() {
+        if let Some(row) = id(n).filter(|want| !old.iter().any(|t| id(t).as_ref() == Some(want))).and_then(|want| keep.removed.get(&(kind, want))) {
+            let mut t = row.table.clone();
+            merge_table(&mut t, n, &row.path, &row.keep);
+            merged.push(t);
+            continue;
+        }
         match match_old_element(old, &used, n) {
             Some(i) => {
                 used[i] = true;
                 let mut t = old.get(i).expect("matched index").clone();
-                merge_table(&mut t, n, &format!("{path}.{i}"), unknown);
+                merge_table(&mut t, n, &format!("{path}.{i}"), keep);
                 merged.push(t);
             }
             None => {
@@ -2939,7 +3044,7 @@ fn merge_array_of_tables(old: &mut toml_edit::ArrayOfTables, new: &toml_edit::Ar
 }
 
 /// 從另一份文件複製過來的表格帶著那份文件的顯示順序（`position`），toml_edit 又不給清掉：重建一份沒有 position 的（內容與
-/// 表格旗標照舊），才會接在目標的最後面，不會插到別的表格中間。新加的內容來自序列化器，沒有註解可丟。
+/// 表格旗標照舊），才會接在目標的最後面，不會插到別的表格中間。鍵上的註解照帶（撤銷時插回的是使用者原本的表格）。
 fn without_positions(item: &toml_edit::Item) -> toml_edit::Item {
     match item {
         toml_edit::Item::Table(t) => toml_edit::Item::Table(rebuilt_table(t)),
@@ -2958,7 +3063,7 @@ fn rebuilt_table(t: &toml_edit::Table) -> toml_edit::Table {
     out.set_dotted(t.is_dotted());
     *out.decor_mut() = t.decor().clone();
     for (k, v) in t.iter() {
-        out.insert(k, without_positions(v));
+        out.insert_formatted(t.key(k).expect("iterated key"), without_positions(v));
     }
     out
 }
@@ -3594,7 +3699,7 @@ mod supervisor_cfg_tests {
         let (mut cfg, _) = parse_config(old).unwrap();
         assert_eq!(cfg.changelog_translate.timeout_ms, Some(8000));
         cfg.changelog_translate.max_per_hour = 7;
-        let out = render_preserving(old, &cfg).unwrap();
+        let out = render_preserving(old, &cfg, None).unwrap();
         assert!(out.contains("timeout_ms = 8000"), "{out}");
         assert!(out.contains("max_per_hour = 7"), "{out}");
         assert!(out.contains("# mine"), "{out}");
@@ -3658,6 +3763,44 @@ kind = "codex"
 # b 的註解
 model = "gpt-6"
 "#;
+
+    const ONE_PROJECT: &str = "[[projects]]\n# 唯一的專案\nid = 'p'\nlabel = 'p'\npath = '/p'\nhost = 'h'\nfuture = 1\n";
+
+    /// 撤銷時別人改過檔案：他的修改留著，被移除的專案與 bot 連註解、未知鍵整段插回原位（那層陣列被清空也一樣）。
+    #[tokio::test(flavor = "current_thread")]
+    async fn an_undo_after_a_concurrent_edit_puts_back_the_original_tables() {
+        type Remove = fn(&mut ConfigFile);
+        let cases: [(&str, &str, Remove); 5] = [
+            ("第一顆 bot", HAND_WRITTEN, |c| { c.projects[0].bots.remove(0); }),
+            ("全部 bot", HAND_WRITTEN, |c| c.projects[0].bots.clear()),
+            ("整個專案", HAND_WRITTEN, |c| { c.projects.remove(0); }),
+            ("中間的專案", "", |c| { c.projects.remove(1); }),
+            ("唯一的專案", ONE_PROJECT, |c| c.projects.clear()),
+        ];
+        let three = ["a", "b", "c"].map(|id| format!("# 備註 {id}\n[[projects]]  # 標頭\n# 鍵的註解\nid = '{id}'\nlabel = 'same'\npath = '/{id}'  # 行尾\nhost = 'h'\nfuture = '{id}'\n\n[[projects.bots]]\nid = 'bot-{id}'\nname = 'w'\nkind = 'claude'\nnote = '{id}'\n\n")).concat();
+        for late in [false, true] {
+            for (what, text, remove) in cases {
+                let body = if text.is_empty() { &three } else { text }.replace("[server]\n", "");
+                let text = format!("[server]\nherdr_session = 'mine'\n{body}");
+                let (store, path) = store_with(&text).await;
+                let at = std::panic::Location::caller();
+                let (change, ()) = store.change_at(at, |c| { remove(c); Ok(()) }, |_| Ok(())).await.unwrap();
+                let edit = |p: &Path| std::fs::write(p, std::fs::read_to_string(p).unwrap().replace("'mine'", "'theirs'  # 我改的")).unwrap();
+                if late {
+                    BEFORE_RENAME.with(|hook| *hook.borrow_mut() = Some(Box::new(edit)));
+                } else {
+                    edit(&path);
+                }
+                store.undo_at(at, change).await.unwrap();
+                let now = std::fs::read_to_string(&path).unwrap();
+                assert!(now.contains("'theirs'  # 我改的"), "{what} late={late}：\n{now}");
+                for line in text.lines().filter(|l| !l.trim().is_empty() && !l.contains("'mine'")) {
+                    assert_eq!(now.matches(line).count(), text.matches(line).count(), "{what} late={late}：`{line}`\n{now}");
+                }
+                assert_eq!(store.get().await, parse_config(&text.replace("'mine'", "'theirs'")).unwrap().0, "{what}");
+            }
+        }
+    }
 
     async fn store_with(text: &str) -> (ConfigStore, PathBuf) {
         let dir = super::test_support::scratch_dir("am-config-write-review");
@@ -4168,10 +4311,10 @@ mod claude_exclude_dynamic_default_tests {
 }
 
 #[cfg(windows)]
-fn write_resolved(target: &Path, base: Option<&str>, cfg: &ConfigFile) -> Result<()> {
-    let text = match base {
-        Some(old) => render_preserving(old, cfg)?,
-        None => toml::to_string_pretty(cfg)?,
-    };
-    Ok(windows_fs::write_atomic(target, text.as_bytes())?)
+fn write_text(target: &Path, text: &str, expected: Option<&str>) -> Result<bool> {
+    if !still_expected(target, expected) {
+        return Ok(false);
+    }
+    windows_fs::write_atomic(target, text.as_bytes())?;
+    Ok(true)
 }
