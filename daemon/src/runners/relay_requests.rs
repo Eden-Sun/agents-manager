@@ -476,6 +476,13 @@ async fn reconcile(app: &Arc<App>, id: &str) -> anyhow::Result<()> {
             .bind(&turn_id).bind(run_id).bind(next).bind(answered).bind(answered).bind(completed).bind(db::now()).bind(id).execute(&app.db).await?;
         if !answered { return Ok(()) }
     }
+    let to_conv = db::conversation_id(&app.db, &to).await?;
+    let insert_unabsorbed = match &turn {
+        Some(target) => sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM turns t JOIN codex_steers s ON s.bot_id=? AND s.client_request_id=t.client_request_id WHERE t.conversation_id=? AND t.status='queued' AND s.turn_id=? AND s.created_at>?)")
+            .bind(&to).bind(&to_conv).bind(target).bind(db::iso_in(-INSERT_ABSORB_WAIT_SECS)).fetch_one(&app.db).await?,
+        None => false,
+    };
+    if insert_unabsorbed { return Ok(()) }
     let mixed: bool = if let Some(turn_id) = &turn {
         sqlx::query_scalar("SELECT COUNT(*)>1 FROM messages m JOIN conversations c ON c.id=m.conversation_id JOIN bots b ON b.id=c.bot_id WHERE m.turn_id=? AND m.role='user' AND NOT (b.kind='agy' AND COALESCE(m.sent_via,'')='supplement')")
             .bind(turn_id).fetch_one(&app.db).await?
@@ -530,13 +537,6 @@ async fn reconcile(app: &Arc<App>, id: &str) -> anyhow::Result<()> {
         }
     }
     if !db::active_run(&app.db, &from).await?.is_some_and(|run| run.state == "running") { return Ok(()) }
-    let to_conv = db::conversation_id(&app.db, &to).await?;
-    let insert_unabsorbed = match &target_turn {
-        Some(target) => sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM turns t JOIN codex_steers s ON s.bot_id=? AND s.client_request_id=t.client_request_id WHERE t.conversation_id=? AND t.status='queued' AND s.turn_id=? AND s.created_at>?)")
-            .bind(&to).bind(&to_conv).bind(target).bind(db::iso_in(-INSERT_ABSORB_WAIT_SECS)).fetch_one(&app.db).await?,
-        None => false,
-    };
-    if insert_unabsorbed { return Ok(()) }
     let slot_busy: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM turns WHERE conversation_id=? AND status='queued' AND queue_class='daemon' AND client_request_id<>?)")
         .bind(&conv).bind(&notice_key).fetch_one(&app.db).await?;
     if slot_busy { return Ok(()) }
@@ -931,6 +931,49 @@ mod tests {
         let (state, err_str): (String, Option<String>) = sqlx::query_as("SELECT state, error FROM relay_requests WHERE id=?").bind(&request).fetch_one(&env.app.db).await.unwrap();
         assert_eq!(state, "failed");
         assert_eq!(err_str.as_deref(), Some("start_failed:api_bot_disabled"));
+    }
+
+    #[tokio::test]
+    async fn a_supplemented_result_is_sent_once_after_the_insert_is_absorbed() {
+        let env = crate::testing::env().await;
+        let a = crate::testing::claude_bot(&env.app, &env.project_id, "supp-a").await;
+        let b = crate::testing::claude_bot(&env.app, &env.project_id, "supp-b").await;
+        sqlx::query("UPDATE bots SET kind='agy' WHERE id=?").bind(&b.id).execute(&env.app.db).await.unwrap();
+        let arun = crate::testing::fake_run(&env.app, &a.id).await;
+        let brun = crate::testing::fake_run(&env.app, &b.id).await;
+        sqlx::query("UPDATE runs SET agent_status='working' WHERE id=?").bind(&arun).execute(&env.app.db).await.unwrap();
+        let ac = db::conversation_id(&env.app.db, &a.id).await.unwrap();
+        let bc = db::conversation_id(&env.app.db, &b.id).await.unwrap();
+        let target = db::ulid();
+        sqlx::query("INSERT INTO turns(id,conversation_id,run_id,origin,status,delivery,created_at,completed_at) VALUES(?,?,?,'web','completed','ok',?,?)")
+            .bind(&target).bind(&bc).bind(&brun).bind(db::now()).bind(db::now()).execute(&env.app.db).await.unwrap();
+        for (role, content) in [("user", "first request"), ("assistant", "ALPHA reply"), ("assistant", "BETA reply")] {
+            sqlx::query("INSERT INTO messages(id,conversation_id,turn_id,role,content,source,created_at) VALUES(?,?,?,?,?,'hook',?)")
+                .bind(db::ulid()).bind(&bc).bind(&target).bind(role).bind(content).bind(db::now()).execute(&env.app.db).await.unwrap();
+        }
+        let queued = db::ulid();
+        sqlx::query("INSERT INTO turns(id,conversation_id,run_id,origin,status,delivery,client_request_id,created_at) VALUES(?,?,?,'web','queued','ok','steer-6',?)")
+            .bind(&queued).bind(&bc).bind(&brun).bind(db::now()).execute(&env.app.db).await.unwrap();
+        sqlx::query("INSERT INTO codex_steers(bot_id,client_request_id,turn_id,text_hash,delivery,message_id,created_at) VALUES(?,'steer-6',?,'h','pending',NULL,?)")
+            .bind(&b.id).bind(&target).bind(db::now()).execute(&env.app.db).await.unwrap();
+        let id = db::ulid();
+        sqlx::query("INSERT INTO relay_requests(id,from_bot_id,to_bot_id,client_request_id,prompt_text,attachments_json,to_turn_id,state,created_at) VALUES(?,?,?,'key','first request','[]',?,'delivered',?)")
+            .bind(&id).bind(&a.id).bind(&b.id).bind(&target).bind(db::now()).execute(&env.app.db).await.unwrap();
+        sweep(&env.app).await;
+        assert_eq!(relay_result_notices(&env.app.db, &ac).await, 0, "插話還沒併進去，結果先不送");
+        sqlx::query("DELETE FROM turns WHERE id=?").bind(&queued).execute(&env.app.db).await.unwrap();
+        sqlx::query("DELETE FROM codex_steers WHERE client_request_id='steer-6'").execute(&env.app.db).await.unwrap();
+        sqlx::query("INSERT INTO messages(id,conversation_id,turn_id,role,content,source,sent_via,created_at) VALUES(?,?,?,'user','補充的話','web','supplement',?)")
+            .bind(db::ulid()).bind(&bc).bind(&target).bind(db::now()).execute(&env.app.db).await.unwrap();
+        sweep(&env.app).await;
+        assert_eq!(relay_result_notices(&env.app.db, &ac).await, 1, "併完之後只送一次");
+        let body: Vec<String> = sqlx::query_scalar("SELECT m.content FROM messages m JOIN turns t ON t.id=m.turn_id WHERE t.conversation_id=? AND t.client_request_id LIKE 'relay-result:%' AND m.role='user'")
+            .bind(&ac).fetch_all(&env.app.db).await.unwrap();
+        let body = body.join("\n");
+        assert!(body.contains("中間有使用者補充"), "{body}");
+        assert!(body.contains("ALPHA reply") && body.contains("BETA reply"), "{body}");
+        sweep(&env.app).await;
+        assert_eq!(relay_result_notices(&env.app.db, &ac).await, 1, "同一個通知鍵不重送");
     }
 
     async fn relay_result_notices(db: &sqlx::SqlitePool, conv: &str) -> i64 {
