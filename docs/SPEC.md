@@ -4479,6 +4479,7 @@ agy 中斷 workflow 後，底層 PTY 的 termios 從 `-echo` 變成 `echo`，之
 agy 掛著計時器、cron、背景指令或 workflow 時，主對話已經停在輸入框，但每一則 Stop 都是 `fullyIdle:false`。**回合收尾規則不變**：等主對話 `fullyIdle:true` 的 Stop（#2146），
 備援只有 statusLine 回報 idle＋零工作＋無待確認。不因為等了多久提早釋出回合。真機（agy 1.5.22）確認：等待中打字它照常回覆、能照要求取消排程，之後才來 `fullyIdle:true`；
 statusLine 只在狀態改變時送，值是 0／false 的欄位會省略。
+**常駐排程例外**：agy 用 `schedule` 建 `IsDaemon:true` 的 cron 時 Stop 報的是 `fullyIdle:true`（同版實測），回合照規則收掉、之後每次觸發各開一筆外部回合，使用者的訊息就是一般的新回合，不走插話。
 
 - **資料來源**：`runs.status_json` 的 statusLine 欄位（`agent_state`、`task_count`、`pending_input_count`、`tool_confirmation_pending`）＋`fullyIdle:false` 證據（`lifecycle/agy_busy.rs`）。
   畫面底部的 `N task(s) · /tasks` 只能讓判斷更保守（不收回合、補數字），不能拿來當閒置或解鎖的依據。

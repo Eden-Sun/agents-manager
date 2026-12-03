@@ -349,6 +349,7 @@ export interface ComposerState {
   unknownTurnId: string | null
   unknownWorking?: boolean
   autoStart?: boolean
+  supplement?: boolean
 }
 
 export interface ShellIdentityDeleteRef {
@@ -3696,7 +3697,9 @@ export function composerState(state: StoreState, botId: string | null): Composer
   }
   const inflight = inFlightTurn(state, botId)
   if (inflight) {
-    return { ...base, disabled: false, queued: true, reason: agyWaiting(run, true) ? t('agy 在等背景工作，送出會補充進這一回合') : t('這回合還在跑，送出會排到結束後'), inFlightTurnId: inflight.id }
+    const waiting = agyWaiting(run, true, Date.now(), queuedSendFor(state, botId) !== null)
+    const reason = waiting?.insertable ? t('回合進行中') : waiting ? t('agy 暫時收不了，送出會先排隊') : t('這回合還在跑，送出會排到結束後')
+    return { ...base, disabled: false, queued: true, supplement: waiting?.insertable ?? false, reason, inFlightTurnId: inflight.id }
   }
   const queued = Object.values(state.turns[botId] ?? {}).find((t) => t.status === 'queued')
   if (queued) return { ...base, disabled: false, queued: true, reason: t('已有訊息排隊中，等它送出後再試') }

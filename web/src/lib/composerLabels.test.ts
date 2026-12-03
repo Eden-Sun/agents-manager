@@ -50,3 +50,14 @@ test('#917 有附件上傳失敗：送出鍵說有附件失敗；送出中／上
 test('noFiles 不提示拖放檔案', () => {
   assert.equal(composerPlaceholder(idle, { phone: false, starting: false, noFiles: true }), composerPlaceholder(idle, { phone: true, starting: false }))
 })
+
+test('agy 可插話：說補充，不說排隊；收不了才說排隊', () => {
+  const open = { disabled: false, reason: '', queued: true, supplement: true }
+  for (const phone of [true, false]) {
+    assert.equal(composerPlaceholder(open, { phone, starting: false }), '補充這一回合…')
+    const label = sendButtonLabel(open, { phone, sending: false, uploading: false })
+    assert.equal(label, phone ? '補充' : '送出補充')
+    assert.match(sendButtonLabel({ ...open, supplement: false }, { phone, sending: false, uploading: false }), /排隊/)
+  }
+  assert.doesNotMatch(sendButtonTitle(open, false) ?? '', /排隊|結束後/)
+})

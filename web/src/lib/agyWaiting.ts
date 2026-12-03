@@ -6,14 +6,15 @@ export const AGY_REPORT_STALE_MS = 10 * 60_000
 export interface AgyWaiting {
   tasks: number
   staleSince: number | null
+  insertable: boolean
 }
 
-export function agyWaiting(run: Run | null | undefined, inFlight: boolean, now: number = Date.now()): AgyWaiting | null {
+export function agyWaiting(run: Run | null | undefined, inFlight: boolean, now: number = Date.now(), queuedSend = false): AgyWaiting | null {
   const waiting = run?.agy_waiting
   if (!run || !waiting || !inFlight || run.state !== 'running' || run.agent_status !== 'idle') return null
   const at = waiting.reported_at ? Date.parse(waiting.reported_at) : NaN
   const stale = !waiting.on_screen && !Number.isNaN(at) && now - at >= AGY_REPORT_STALE_MS
-  return { tasks: waiting.tasks, staleSince: stale ? at : null }
+  return { tasks: waiting.tasks, staleSince: stale ? at : null, insertable: !stale && !queuedSend }
 }
 
 export function agyWaitingLabel(tasks: number, queued: number): string {

@@ -5,12 +5,14 @@ export interface ComposerLabelState {
   reason: string
   queued: boolean
   autoStart?: boolean
+  supplement?: boolean
 }
 
 export function composerPlaceholder(state: ComposerLabelState, o: { phone: boolean; starting: boolean; noFiles?: boolean }): string {
   if (state.disabled) return o.phone
     ? state.reason || t('目前無法送出訊息')
     : t('{reason}——可以先打，恢復後再送', { reason: state.reason || t('目前無法送出訊息') })
+  if (state.supplement) return t('補充這一回合…')
   if (state.queued) {
     if (o.phone) return state.autoStart ? t('輸入訊息…') : t('下一則訊息…')
     if (state.autoStart) return t('輸入訊息…（bot 沒在跑，送出會先啟動它）')
@@ -28,6 +30,7 @@ export function sendButtonLabel(state: ComposerLabelState, o: { phone: boolean; 
   if (o.uploading) return t('上傳中…')
   if (o.failed) return t('有附件上傳失敗')
   if (state.queued && state.autoStart) return o.phone ? t('啟動送出') : t('啟動並送出')
+  if (state.supplement) return o.phone ? t('補充') : t('送出補充')
   if (state.queued) return o.phone ? t('排隊') : t('排隊送出')
   return t('送出')
 }
@@ -36,5 +39,6 @@ export function sendButtonTitle(state: ComposerLabelState, uploading: boolean, f
   if (uploading) return t('附件上傳中…')
   if (failed) return tr(ATTACHMENT_FAILED_NOTICE)
   if (state.queued && state.autoStart) return t('先啟動這顆 bot，起來後自動送出')
+  if (state.supplement) return t('送進正在進行的這一回合，不另開回合')
   return state.queued ? t('這回合結束後自動送出') : undefined
 }

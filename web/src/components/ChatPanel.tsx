@@ -973,7 +973,7 @@ function Composer({
       ) : null}
       {showLock ? (
         <div className={`composer-lock${state.disabled ? '' : ' running'}`} role="status">
-          <span title={state.reason}>{phone && !state.disabled && state.inFlightTurnId ? t('執行中 · 送出排隊') : state.reason}</span>
+          <span title={state.reason}>{phone && !state.disabled && state.inFlightTurnId && !state.supplement ? t('執行中 · 送出排隊') : state.reason}</span>
           {}
           {state.unknownTurnId && !state.unknownWorking ? (
             <button type="button" className="mini-btn" onClick={() => void abandonTurn(botId, state.unknownTurnId!)}>

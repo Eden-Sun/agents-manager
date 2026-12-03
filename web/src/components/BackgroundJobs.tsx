@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { inFlightTurn, useStore } from '../store/store'
+import { useAgyWaiting } from '../hooks/useAgyWaiting'
 import { useT } from '../lib/i18n'
 import {
   backgroundAge,
@@ -61,11 +62,12 @@ export function BackgroundJobsBar({ botId }: { botId: string }) {
   const lines = useStore((s) => backgroundTaskLines(s.runs[botId]).join('\n'))
   const cron = useStore((s) => cronLabel(s.runs[botId]))
   const [open, setOpen] = useState(false)
+  const inBubble = useAgyWaiting(botId) !== null
   if (n === 0) return null
   const ageT = age ? t('已持續 {age}。', { age }) : ''
   const detail = stuck ? backgroundStuckDetail(age ?? t('超過 1 小時'), turnOpen) : backgroundDetail(kind, n, turnOpen) + ageT
   return (
-    <div className={`bg-jobs-bar${stuck ? ' bg-jobs-stuck' : ''}${open ? ' open' : ''}`} role="status">
+    <div className={`bg-jobs-bar${inBubble ? ' bg-jobs-in-bubble' : ''}${stuck ? ' bg-jobs-stuck' : ''}${open ? ' open' : ''}`} role="status">
       <button type="button" className="bg-jobs-summary" aria-expanded={open} title={detail} onClick={() => setOpen((v) => !v)}>
         <span className="bg-jobs-dot" aria-hidden="true" />
         <strong>{stuck ? backgroundStuckLabel(n) : backgroundLabel(n)}</strong>

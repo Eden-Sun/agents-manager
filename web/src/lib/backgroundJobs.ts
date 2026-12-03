@@ -42,7 +42,7 @@ export function backgroundStuckDetail(age: string, turnOpen: boolean): string {
 }
 
 export function backgroundDetail(kind: string, n: number, turnOpen = false): string {
-  if (turnOpen) return t('agy 在等背景 {n} 個工作，做完會接著回報，這一回合才結束。現在傳的訊息會直接補充進這一回合。', { n })
+  if (turnOpen) return t('agy 在等背景 {n} 個工作，做完會接著回報，這一回合才結束。', { n })
   if (kind === 'codex') return t('回合已經結束，背景還有 {n} 個終端在跑。跑完它會自己接著回報；現在也可以照常送訊息。', { n })
   if (kind === 'agy') return t('回合已經結束，背景還有 {n} 個工作在跑。跑完它會自己接著回報；現在也可以照常送訊息。', { n })
   return t('回合已經結束，背景還有 {n} 個 shell 在跑。跑完它會自己接著回報；現在也可以照常送訊息。', { n })
