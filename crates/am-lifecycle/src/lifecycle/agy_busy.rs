@@ -316,15 +316,10 @@ pub fn holds(run_id: &str, turn_id: &str) -> bool {
     live_lock().get(run_id).is_some_and(LiveState::is_busy) || lock().get(run_id).is_some_and(|e| e.turn_id == turn_id)
 }
 
-/// [`holds`] 的唯讀版（診斷用）：只回答，不解除也不寫入任何證據。
-pub fn is_held(run_id: &str, turn_id: &str) -> bool {
-    holds(run_id, turn_id)
-}
-
-/// [`is_held`]，但重啟後記憶體還沒由 [`restore`] 接回來時，改看資料庫存的進行中回合證據。只讀資料庫，不接回記憶體。
+/// [`holds`]，但重啟後記憶體還沒由 [`restore`] 接回來時，改看資料庫存的進行中回合證據。只讀資料庫，不接回記憶體。
 /// 記憶體已經有這個 run 的狀態就以記憶體為準（與 [`restore`] 相同）。
 pub async fn is_held_stored(db: &sqlx::SqlitePool, run: &am_base::db::Run, turn_id: &str) -> sqlx::Result<bool> {
-    if is_held(&run.id, turn_id) {
+    if holds(&run.id, turn_id) {
         return Ok(true);
     }
     if live_lock().contains_key(&run.id) {

@@ -295,7 +295,7 @@ async fn recheck_keeps_the_agy_not_idle_evidence_while_the_status_stays_working(
     lifecycle::agy_busy::mark_not_idle(&f.run.id, &flight);
     let before = f.rows().await;
     for _ in 0..2 {
-        assert!(lifecycle::agy_busy::is_held(&f.run.id, &flight));
+        assert!(lifecycle::agy_busy::holds(&f.run.id, &flight));
         let result = f.check().await;
         assert_eq!(result["outcome"], "working", "{result}");
     }
@@ -310,7 +310,10 @@ async fn recheck_keeps_the_agy_not_idle_evidence_while_the_status_stays_working(
     assert!(sweep(0).await.is_empty());
     sqlx::query("UPDATE runs SET agent_status='idle' WHERE id=?").bind(&f.run.id).execute(&f.env.app.db).await.unwrap();
     assert!(sweep(1).await.is_empty());
-    assert_eq!(sweep(700).await, vec![flight.clone()]);
+    assert!(sweep(700).await.is_empty(), "沒有新的正向證據，等多久都不收");
+    assert_eq!(f.turn_status(&flight).await, "in_flight");
+    assert!(lifecycle::agy_busy::note_statusline_at(&f.run.id, Some("idle"), 0, 0, false, Some(chrono::Utc::now())));
+    assert_eq!(sweep(1000).await, vec![flight.clone()]);
     assert_ne!(f.turn_status(&flight).await, "in_flight");
 }
 
