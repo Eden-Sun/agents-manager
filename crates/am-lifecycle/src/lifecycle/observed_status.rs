@@ -333,7 +333,7 @@ pub(super) async fn settle_stale_working(app: &impl LcHost, run: &db::Run) -> an
         return Ok(false);
     }
     let screen = client.pane_read(pane, "recent_unwrapped", 160).await.ok();
-    let background = crate::background_jobs::get(app, &run.id);
+    let background = crate::background_jobs::known(app, &run.id).unwrap_or_default();
     if claude_idle_evidence(&run.id, screen.as_ref().map(|s| s.text.as_str()), background) != ClaudeIdleEvidence::Idle {
         return Ok(false);
     }
@@ -432,7 +432,7 @@ pub(super) async fn claude_working_report(
     let Some(pane) = run.pane_id.as_deref() else { return Ok(Unknown) };
     let Ok(client) = client_for_run(app, run).await else { return Ok(Unknown) };
     let screen = client.pane_read(pane, "recent_unwrapped", 160).await.ok();
-    let background = crate::background_jobs::get(app, &run.id);
+    let background = crate::background_jobs::known(app, &run.id).unwrap_or_default();
     let evidence = claude_idle_evidence(&run.id, screen.as_ref().map(|s| s.text.as_str()), background);
     Ok(client.fence.run_current(Box::pin(async {
         match idle_receipt_activity(app.db(), run).await? {
