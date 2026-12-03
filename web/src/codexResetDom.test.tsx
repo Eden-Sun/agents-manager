@@ -4,9 +4,11 @@ import { act, mount, setupDom, teardownDom, unmountAll } from './testing/domHarn
 import { receiveCodexReset, useCodexReset } from './store/codexReset'
 import { CodexResetHint } from './components/CodexResetHint'
 import { QuotaStrip } from './components/QuotaStrip'
+import { Notices } from './App'
+import { setLangOverride } from './lib/i18n'
 import { resetStoreForTest, useStore } from './store/store'
 before(setupDom)
-afterEach(async () => { await unmountAll(); useCodexReset.setState({ info: null }); resetStoreForTest(); localStorage.clear() })
+afterEach(async () => { await unmountAll(); useCodexReset.setState({ info: null }); resetStoreForTest(); setLangOverride(null); localStorage.clear() })
 after(teardownDom)
 function snapshot(id: string | null = 'reset:1', checked = new Date().toISOString()) {
   return { checked_at: checked, source: 'https://untrusted.example/', upcoming: false, last_reset_at: null,
@@ -19,11 +21,46 @@ test('new announcement notifies once across state refresh, WS replay and browser
   useCodexReset.setState({ info: null })
   receiveCodexReset(snapshot(), notify)
   assert.equal(notices.length, 1)
-  assert.match(notices[0], /codex-reset.com/)
+  assert.equal(notices[0], 'Codex 額度已重置')
+  localStorage.setItem('am:codex-reset-notices', JSON.stringify(['reset:1', 'upcoming:seen-before-upgrade']))
+  receiveCodexReset(snapshot('upcoming:seen-before-upgrade'), notify)
+  assert.equal(notices.length, 1)
   receiveCodexReset(snapshot('reset:2'), notify)
   assert.equal(notices.length, 2)
   assert.equal(useCodexReset.getState().info?.source, 'https://codex-reset.com/')
 })
+test('notice IDs select the localized copy independently of the current forecast', () => {
+  setLangOverride('en')
+  const notices: string[] = []
+  const notify = (_kind: 'info', text: string) => notices.push(text)
+  receiveCodexReset({ ...snapshot('reset:english'), upcoming: true }, notify)
+  receiveCodexReset(snapshot('upcoming:english'), notify)
+  receiveCodexReset({ ...snapshot('feed-english'), upcoming: true }, notify)
+  assert.deepEqual(notices, ['Codex quota has reset', 'Codex quota will reset soon', 'Codex: Global reset confirmed'])
+})
+
+test('other announcements keep the original text and both toast buttons', async () => {
+  const raw = snapshot('long-announcement')
+  raw.notice!.text = '新公告原文'.repeat(30)
+  await mount(<Notices />)
+  await act(async () => receiveCodexReset(raw, useStore.getState().notify))
+  assert.equal(document.querySelector('.notice-text-clamped')?.textContent, `Codex：${raw.notice!.text}`)
+  const source = document.querySelector<HTMLButtonElement>('.notice-action')!
+  assert.equal(source.textContent, '查看來源')
+  const close = document.querySelector<HTMLButtonElement>('.notice button[aria-label="關閉"]')!
+  assert.ok(close)
+  const originalOpen = window.open
+  const opened: unknown[][] = []
+  window.open = (...args) => { opened.push(args); return null }
+  try {
+    await act(async () => source.click())
+    assert.deepEqual(opened, [['https://codex-reset.com/', '_blank', 'noopener,noreferrer']])
+    assert.equal(document.querySelector('.notice'), null)
+  } finally {
+    window.open = originalOpen
+  }
+})
+
 test('baseline and expired announcements are silent; fresh announcement still arrives', () => {
   let count = 0; const notify = () => { count++ }
   receiveCodexReset(snapshot(null), notify)
@@ -48,6 +85,12 @@ test('only a fresh official signal appears on the head; history and stale data s
   assert.match(badge.textContent!, /即將重置/)
   assert.match(badge.title, /尚未確認生效/)
   assert.equal(badge.href, 'https://codex-reset.com/')
+  const detail = document.querySelector<HTMLAnchorElement>('.codex-reset-detail')!
+  assert.equal(detail.querySelector('.codex-reset-announcement')?.textContent, '即將重置')
+  assert.doesNotMatch(detail.textContent!, /\/status/)
+  assert.match(detail.title, /尚未確認生效/)
+  assert.match(detail.title, /\/status/)
+  assert.match(detail.title, /codex-reset.com/)
   await act(async () => useCodexReset.setState({ info: { ...useCodexReset.getState().info!, checked_at: new Date(now - 80 * 60_000).toISOString() } }))
   assert.equal(document.querySelector('.codex-reset-badge'), null)
   assert.match(document.querySelector('.codex-reset-detail')!.textContent!, /資料過期/)

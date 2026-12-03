@@ -162,7 +162,7 @@ export function Notices() {
             role={n.kind === 'error' ? 'alert' : undefined}
             onClick={lightInfo ? () => dismiss(n.id) : undefined}
           >
-            <span style={{ flex: 1 }}>{n.text}</span>
+            <span className={n.action?.clampText ? 'notice-text-clamped' : undefined} style={{ flex: 1 }}>{n.text}</span>
             {n.action ? (
               <button
                 type="button"

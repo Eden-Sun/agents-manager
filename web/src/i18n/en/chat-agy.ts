@@ -100,7 +100,6 @@ const dict: Dict = {
   "每 30 分鐘刷新；最後成功讀取：{time}": "Refreshes every 30 minutes; last successful fetch: {time}",
   "資料：codex-reset.com（第三方追蹤）": "Data: codex-reset.com (third-party tracking)",
   "資料過期 · ": "Data stale · ",
-  "即將重置（公告預告，個人額度以 /status 為準）": "Reset imminent (announced; personal quota subject to /status)",
   "即將重置": "resetting soon",
   "關閉 attach 指令": "Close attach command",
   "複製 attach 指令": "Copy attach command",

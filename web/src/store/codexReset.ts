@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import { t } from '../lib/i18n'
+import type { Notice } from './store'
 
 export interface CodexResetInfo {
   source: string
@@ -19,7 +20,7 @@ function news(v: unknown): CodexResetInfo['latest'] {
 }
 export const useCodexReset = create<{ info: CodexResetInfo | null }>(() => ({ info: null }))
 
-export function receiveCodexReset(raw: unknown, notify: (kind: 'info', text: string, action?: { label: string; run: () => void }) => void) {
+export function receiveCodexReset(raw: unknown, notify: (kind: 'info', text: string, action?: Notice['action']) => void) {
   if (raw === null) { useCodexReset.setState({ info: null }); return }
   if (!record(raw) || typeof raw.checked_at !== 'string' || !Number.isFinite(Date.parse(raw.checked_at))) return
   const previous = useCodexReset.getState().info
@@ -37,7 +38,12 @@ export function receiveCodexReset(raw: unknown, notify: (kind: 'info', text: str
   delivered.add(info.notice.id)
   if (delivered.size > 100) delivered.delete(delivered.values().next().value!)
   try { localStorage.setItem(SEEN, JSON.stringify([...seen.slice(-99), info.notice.id])) } catch {  }
-  notify('info', t('Codex 額度新消息：{text}（資料：codex-reset.com）', { text: info.notice.text }), {
-    label: t('查看來源'), run: () => { window.open(SOURCE, '_blank', 'noopener,noreferrer') },
+  const reset = info.notice.id.startsWith('reset:')
+  const upcoming = info.notice.id.startsWith('upcoming:')
+  const text = reset ? t('Codex 額度已重置') : upcoming ? t('Codex 額度即將重置') : t('Codex：{text}', { text: info.notice.text })
+  notify('info', text, {
+    label: t('查看來源'),
+    run: () => { window.open(SOURCE, '_blank', 'noopener,noreferrer') },
+    clampText: !reset && !upcoming,
   })
 }

@@ -313,7 +313,7 @@ export interface Notice {
   text: string
   topCenter?: boolean
   leaving?: boolean
-  action?: { label: string; run: () => void | Promise<void> }
+  action?: { label: string; run: () => void | Promise<void>; clampText?: boolean }
 }
 
 const LIVE_THROTTLE_MS = 250

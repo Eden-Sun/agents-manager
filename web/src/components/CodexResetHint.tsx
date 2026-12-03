@@ -16,7 +16,7 @@ export function CodexResetHint({ now, detail = false, compact = false }: { now: 
     {detail ? <>
       {stale ? <span>{t('資料過期 · ')}</span> : null}
       <span className="codex-reset-record">{t('最近全域重置：{last}', { last })}</span>
-      {upcoming ? <span className="codex-reset-announcement">{t('即將重置（公告預告，個人額度以 /status 為準）')}</span> : null}
+      {upcoming ? <span className="codex-reset-announcement">{t('即將重置')}</span> : null}
       <span> · codex-reset.com ↗</span>
     </> : <><span className="codex-reset-dot" aria-hidden="true" /><span className="codex-reset-label">{t('即將重置')}</span></>}
   </a>

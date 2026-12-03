@@ -2199,6 +2199,14 @@ button.pane-toggle:hover:not(:disabled) {
   animation: notice-in 0.16s ease-out;
 }
 
+.notice-text-clamped {
+  min-width: 0;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
 .notice.error {
   border-color: color-mix(in srgb, var(--danger) 45%, var(--border-strong));
   border-left-color: var(--danger);
