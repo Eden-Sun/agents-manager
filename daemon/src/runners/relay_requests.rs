@@ -256,7 +256,7 @@ fn join_replies(parts: &[String], limit: usize) -> String {
 const MIDDLE_EXCERPT_CHARS: usize = 20;
 const MIDDLE_POINTER: &str = "（中段完整內容見目標回合，請讀取目標對話）";
 
-/// 目標還有排著、尚未併進回合的插話（`codex_steers`）時，結果通知先等；超過這個秒數就不再等，照送（插話之後仍會併進去）。
+/// 結果回合的目標還有排著、尚未併進去的插話（`codex_steers`，只看指向這個回合的帳）時，結果通知先等；從插話帳記下的時間起算，超過這個秒數就不再等，照送（插話之後仍會併進去）。
 const INSERT_ABSORB_WAIT_SECS: i64 = 600;
 
 /// 已通知過的請求：目標之後自己接續的回合（不是別人送進來的）完成時，以「請求結果通知（後續）」再通知來源。
@@ -531,8 +531,11 @@ async fn reconcile(app: &Arc<App>, id: &str) -> anyhow::Result<()> {
     }
     if !db::active_run(&app.db, &from).await?.is_some_and(|run| run.state == "running") { return Ok(()) }
     let to_conv = db::conversation_id(&app.db, &to).await?;
-    let insert_unabsorbed: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM turns t JOIN codex_steers s ON s.bot_id=? AND s.client_request_id=t.client_request_id WHERE t.conversation_id=? AND t.status='queued' AND t.created_at>?)")
-        .bind(&to).bind(&to_conv).bind(db::iso_in(-INSERT_ABSORB_WAIT_SECS)).fetch_one(&app.db).await?;
+    let insert_unabsorbed = match &target_turn {
+        Some(target) => sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM turns t JOIN codex_steers s ON s.bot_id=? AND s.client_request_id=t.client_request_id WHERE t.conversation_id=? AND t.status='queued' AND s.turn_id=? AND s.created_at>?)")
+            .bind(&to).bind(&to_conv).bind(target).bind(db::iso_in(-INSERT_ABSORB_WAIT_SECS)).fetch_one(&app.db).await?,
+        None => false,
+    };
     if insert_unabsorbed { return Ok(()) }
     let slot_busy: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM turns WHERE conversation_id=? AND status='queued' AND queue_class='daemon' AND client_request_id<>?)")
         .bind(&conv).bind(&notice_key).fetch_one(&app.db).await?;
@@ -640,14 +643,73 @@ mod tests {
         sqlx::query("INSERT INTO messages(id,conversation_id,turn_id,role,content,source,created_at) VALUES(?,?,?,'assistant','ALPHA reply','hook',?)")
             .bind(db::ulid()).bind(&bc).bind(&target).bind(db::now()).execute(&env.app.db).await.unwrap();
         sqlx::query("INSERT INTO turns(id,conversation_id,run_id,origin,status,delivery,client_request_id,created_at) VALUES(?,?,?,'web','queued','ok','steer-2',?)")
-            .bind(db::ulid()).bind(&bc).bind(&brun).bind(db::iso_in(-3600)).execute(&env.app.db).await.unwrap();
+            .bind(db::ulid()).bind(&bc).bind(&brun).bind(db::now()).execute(&env.app.db).await.unwrap();
         sqlx::query("INSERT INTO codex_steers(bot_id,client_request_id,turn_id,text_hash,delivery,message_id,created_at) VALUES(?,'steer-2',?,'h','pending',NULL,?)")
-            .bind(&b.id).bind(&target).bind(db::now()).execute(&env.app.db).await.unwrap();
+            .bind(&b.id).bind(&target).bind(db::iso_in(-3600)).execute(&env.app.db).await.unwrap();
         let id = db::ulid();
         sqlx::query("INSERT INTO relay_requests(id,from_bot_id,to_bot_id,client_request_id,prompt_text,attachments_json,to_turn_id,state,created_at) VALUES(?,?,?,'key','first request','[]',?,'delivered',?)")
             .bind(&id).bind(&a.id).bind(&b.id).bind(&target).bind(db::now()).execute(&env.app.db).await.unwrap();
         sweep(&env.app).await;
         assert_eq!(relay_result_notices(&env.app.db, &ac).await, 1, "排太久的插話不能無限擋住結果");
+    }
+
+    #[tokio::test]
+    async fn an_insert_queued_long_ago_but_absorbed_just_now_still_holds_the_result() {
+        let env = crate::testing::env().await;
+        let a = crate::testing::claude_bot(&env.app, &env.project_id, "fresh-a").await;
+        let b = crate::testing::claude_bot(&env.app, &env.project_id, "fresh-b").await;
+        let arun = crate::testing::fake_run(&env.app, &a.id).await;
+        let brun = crate::testing::fake_run(&env.app, &b.id).await;
+        sqlx::query("UPDATE runs SET agent_status='working' WHERE id=?").bind(&arun).execute(&env.app.db).await.unwrap();
+        let ac = db::conversation_id(&env.app.db, &a.id).await.unwrap();
+        let bc = db::conversation_id(&env.app.db, &b.id).await.unwrap();
+        let target = db::ulid();
+        sqlx::query("INSERT INTO turns(id,conversation_id,run_id,origin,status,delivery,created_at,completed_at) VALUES(?,?,?,'web','completed','ok',?,?)")
+            .bind(&target).bind(&bc).bind(&brun).bind(db::now()).bind(db::now()).execute(&env.app.db).await.unwrap();
+        sqlx::query("INSERT INTO messages(id,conversation_id,turn_id,role,content,source,created_at) VALUES(?,?,?,'user','first request','hook',?)")
+            .bind(db::ulid()).bind(&bc).bind(&target).bind(db::now()).execute(&env.app.db).await.unwrap();
+        sqlx::query("INSERT INTO messages(id,conversation_id,turn_id,role,content,source,created_at) VALUES(?,?,?,'assistant','ALPHA reply','hook',?)")
+            .bind(db::ulid()).bind(&bc).bind(&target).bind(db::now()).execute(&env.app.db).await.unwrap();
+        sqlx::query("INSERT INTO turns(id,conversation_id,run_id,origin,status,delivery,client_request_id,created_at) VALUES(?,?,?,'web','queued','ok','steer-3',?)")
+            .bind(db::ulid()).bind(&bc).bind(&brun).bind(db::iso_in(-3600)).execute(&env.app.db).await.unwrap();
+        sqlx::query("INSERT INTO codex_steers(bot_id,client_request_id,turn_id,text_hash,delivery,message_id,created_at) VALUES(?,'steer-3',?,'h','pending',NULL,?)")
+            .bind(&b.id).bind(&target).bind(db::now()).execute(&env.app.db).await.unwrap();
+        let id = db::ulid();
+        sqlx::query("INSERT INTO relay_requests(id,from_bot_id,to_bot_id,client_request_id,prompt_text,attachments_json,to_turn_id,state,created_at) VALUES(?,?,?,'key','first request','[]',?,'delivered',?)")
+            .bind(&id).bind(&a.id).bind(&b.id).bind(&target).bind(db::now()).execute(&env.app.db).await.unwrap();
+        sweep(&env.app).await;
+        assert_eq!(relay_result_notices(&env.app.db, &ac).await, 0, "排很久、剛剛才插進去：等它併進去");
+    }
+
+    #[tokio::test]
+    async fn an_insert_booked_for_another_turn_does_not_hold_this_result() {
+        let env = crate::testing::env().await;
+        let a = crate::testing::claude_bot(&env.app, &env.project_id, "other-a").await;
+        let b = crate::testing::claude_bot(&env.app, &env.project_id, "other-b").await;
+        let arun = crate::testing::fake_run(&env.app, &a.id).await;
+        let brun = crate::testing::fake_run(&env.app, &b.id).await;
+        sqlx::query("UPDATE runs SET agent_status='working' WHERE id=?").bind(&arun).execute(&env.app.db).await.unwrap();
+        let ac = db::conversation_id(&env.app.db, &a.id).await.unwrap();
+        let bc = db::conversation_id(&env.app.db, &b.id).await.unwrap();
+        let target = db::ulid();
+        let elsewhere = db::ulid();
+        for turn in [&target, &elsewhere] {
+            sqlx::query("INSERT INTO turns(id,conversation_id,run_id,origin,status,delivery,created_at,completed_at) VALUES(?,?,?,'web','completed','ok',?,?)")
+                .bind(turn).bind(&bc).bind(&brun).bind(db::now()).bind(db::now()).execute(&env.app.db).await.unwrap();
+        }
+        sqlx::query("INSERT INTO messages(id,conversation_id,turn_id,role,content,source,created_at) VALUES(?,?,?,'user','first request','hook',?)")
+            .bind(db::ulid()).bind(&bc).bind(&target).bind(db::now()).execute(&env.app.db).await.unwrap();
+        sqlx::query("INSERT INTO messages(id,conversation_id,turn_id,role,content,source,created_at) VALUES(?,?,?,'assistant','ALPHA reply','hook',?)")
+            .bind(db::ulid()).bind(&bc).bind(&target).bind(db::now()).execute(&env.app.db).await.unwrap();
+        sqlx::query("INSERT INTO turns(id,conversation_id,run_id,origin,status,delivery,client_request_id,created_at) VALUES(?,?,?,'web','queued','ok','steer-4',?)")
+            .bind(db::ulid()).bind(&bc).bind(&brun).bind(db::now()).execute(&env.app.db).await.unwrap();
+        sqlx::query("INSERT INTO codex_steers(bot_id,client_request_id,turn_id,text_hash,delivery,message_id,created_at) VALUES(?,'steer-4',?,'h','pending',NULL,?)")
+            .bind(&b.id).bind(&elsewhere).bind(db::now()).execute(&env.app.db).await.unwrap();
+        let id = db::ulid();
+        sqlx::query("INSERT INTO relay_requests(id,from_bot_id,to_bot_id,client_request_id,prompt_text,attachments_json,to_turn_id,state,created_at) VALUES(?,?,?,'key','first request','[]',?,'delivered',?)")
+            .bind(&id).bind(&a.id).bind(&b.id).bind(&target).bind(db::now()).execute(&env.app.db).await.unwrap();
+        sweep(&env.app).await;
+        assert_eq!(relay_result_notices(&env.app.db, &ac).await, 1, "別的回合的插話帳不相干");
     }
 
     #[tokio::test]
