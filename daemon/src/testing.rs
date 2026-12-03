@@ -1424,8 +1424,10 @@ async fn rename_table(app: &Arc<App>, from: &str, to: &str) {
 
 pub mod git {
     //! So the git tests never touch the repo they run in.
-    use std::path::PathBuf;
+    use std::fs::Permissions;
+    use std::path::{Path, PathBuf};
     use std::process::Command;
+    use std::sync::OnceLock;
 
     pub fn run(dir: &std::path::Path, args: &[&str]) -> String {
         let o = Command::new("git")
@@ -1441,8 +1443,43 @@ pub mod git {
         String::from_utf8_lossy(&o.stdout).trim().to_string()
     }
 
+    /// A repo with one commit, private to the caller. Git runs once per process; every repo is written out from that result.
     pub fn init_repo(dir: &PathBuf) {
+        static SEED: OnceLock<Vec<(PathBuf, Option<Vec<u8>>, Permissions)>> = OnceLock::new();
+        let seed = SEED.get_or_init(|| {
+            let root = super::scratch_dir("am-git-seed");
+            init_repo_with_git(&root);
+            let mut entries = Vec::new();
+            snapshot(&root, &root, &mut entries);
+            std::fs::remove_dir_all(&root).unwrap();
+            entries
+        });
         std::fs::create_dir_all(dir).unwrap();
+        for (path, bytes, permissions) in seed {
+            let target = dir.join(path);
+            match bytes {
+                Some(bytes) => std::fs::write(&target, bytes).unwrap(),
+                None => std::fs::create_dir(&target).unwrap(),
+            }
+            std::fs::set_permissions(&target, permissions.clone()).unwrap();
+        }
+    }
+
+    /// Parents come before what is in them.
+    fn snapshot(root: &Path, dir: &Path, entries: &mut Vec<(PathBuf, Option<Vec<u8>>, Permissions)>) {
+        for entry in std::fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            let metadata = std::fs::symlink_metadata(&path).unwrap();
+            assert!(metadata.is_dir() || metadata.is_file(), "unexpected file type in the git seed: {}", path.display());
+            let bytes = metadata.is_file().then(|| std::fs::read(&path).unwrap());
+            entries.push((path.strip_prefix(root).unwrap().to_path_buf(), bytes, metadata.permissions()));
+            if metadata.is_dir() {
+                snapshot(root, &path, entries);
+            }
+        }
+    }
+
+    fn init_repo_with_git(dir: &Path) {
         run(dir, &["init", "--initial-branch=main", "-q"]);
         run(dir, &["config", "user.name", "am-test"]);
         run(dir, &["config", "user.email", "am-test@example.invalid"]);
@@ -1450,6 +1487,40 @@ pub mod git {
         std::fs::write(dir.join("README.md"), "base\n").unwrap();
         run(dir, &["add", "-A"]);
         run(dir, &["commit", "-q", "-m", "base"]);
+    }
+
+    /// Each repo starts clean and valid, and nothing done in one shows up in another or in a repo made later.
+    #[test]
+    fn repos_from_the_seed_do_not_share_config_refs_index_or_objects() {
+        let root = super::scratch_dir("am-git-seed-test");
+        let [a, b, c] = ["a", "b", "c"].map(|name| root.join(name));
+        init_repo(&a);
+        init_repo(&b);
+        let pristine = |dir: &PathBuf| {
+            assert_eq!(run(dir, &["status", "--porcelain"]), "");
+            run(dir, &["fsck", "--strict"]);
+            assert_eq!(run(dir, &["for-each-ref", "--format=%(refname)"]), "refs/heads/main");
+            assert_eq!(run(dir, &["ls-files"]), "README.md");
+            assert_eq!(run(dir, &["rev-list", "--count", "--all"]), "1");
+            assert_eq!(run(dir, &["config", "user.name"]), "am-test");
+            assert_eq!(std::fs::read_to_string(dir.join("README.md")).unwrap(), "base\n");
+        };
+        pristine(&a);
+        run(&a, &["config", "user.name", "changed"]);
+        run(&a, &["branch", "other"]);
+        std::fs::write(a.join("README.md"), "BASE\n").unwrap();
+        std::fs::write(a.join("new.txt"), "new\n").unwrap();
+        assert_eq!(run(&a, &["status", "--porcelain"]), "M README.md\n?? new.txt");
+        run(&a, &["add", "-A"]);
+        run(&a, &["commit", "-q", "-m", "second"]);
+        std::fs::write(a.join("staged.txt"), "staged\n").unwrap();
+        run(&a, &["add", "staged.txt"]);
+        pristine(&b);
+        init_repo(&c);
+        pristine(&c);
+        assert_eq!(run(&a, &["config", "user.name"]), "changed");
+        assert_eq!(run(&a, &["rev-list", "--count", "main"]), "2");
+        std::fs::remove_dir_all(&root).unwrap();
     }
 }
 

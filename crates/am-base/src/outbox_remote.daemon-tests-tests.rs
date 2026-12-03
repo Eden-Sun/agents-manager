@@ -39,6 +39,54 @@
         assert!(matches!(crate::app_ports_p10::file(State(env.app.clone()), UrlPath(bot.id.clone()), q).await, Err(LcError::NotFound(_))));
     }
 
+    #[tokio::test]
+    async fn macos_local_remote_outbox_delete_uses_stdin_and_reports_offline() {
+        use axum::extract::{Path as UrlPath, Query, State};
+        use std::io::Write as _;
+        use std::process::{Command, Stdio};
+        let host = "outbox-delete-box";
+        let env = crate::testing::env().await;
+        let home = env.dir.canonicalize().unwrap();
+        let cfg = crate::config::HostCfg { name: host.into(), ssh: host.into(), ..Default::default() };
+        let conn = env.app.hosts.insert_remote_for_test(cfg).await;
+        *conn.remote_home.lock().await = Some(home.to_str().unwrap().into());
+        sqlx::query("UPDATE projects SET host = ? WHERE id = ?").bind(host).bind(&env.project_id).execute(&env.app.db).await.unwrap();
+        let bot = crate::testing::claude_bot(&env.app, &env.project_id, "file delete").await;
+        let dir = remote_dir(home.to_str().unwrap(), env.app.instance().as_deref(), &bot.id).unwrap();
+        let dir = std::path::PathBuf::from(dir);
+        let nested = dir.join("reports");
+        std::fs::create_dir_all(&nested).unwrap();
+        let name = "reports/one ' ; literal.txt";
+        std::fs::write(dir.join(name), "ready").unwrap();
+        let elsewhere = home.join("outside");
+        std::fs::write(&elsewhere, "keep").unwrap();
+        std::os::unix::fs::symlink(&elsewhere, nested.join("link")).unwrap();
+        crate::hosts::set_ssh_fake_io(host, move |script, payload| {
+            assert!(!script.contains(name), "{script}");
+            let mut child = Command::new("/bin/sh").args(["-c", script])
+                .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn()?;
+            child.stdin.take().unwrap().write_all(payload)?;
+            let output = child.wait_with_output()?;
+            anyhow::ensure!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+            Ok(output.stdout)
+        });
+        let delete = |path: &str| crate::app_ports_p10::delete_file(
+            State(env.app.clone()),
+            UrlPath(bot.id.clone()),
+            Query([("path".into(), path.into())].into()),
+        );
+        let Err(LcError::Conflict(error)) = delete(name).await else { panic!("offline must be explicit") };
+        assert_eq!(error["reason"], "outbox_remote_unreachable");
+        conn.connected.store(true, std::sync::atomic::Ordering::SeqCst);
+        assert!(matches!(delete("reports/link").await, Err(LcError::BadValue(_))));
+        assert_eq!(std::fs::read_to_string(&elsewhere).unwrap(), "keep");
+        std::fs::remove_file(nested.join("link")).unwrap();
+        assert_eq!(delete(name).await.unwrap().status(), StatusCode::NO_CONTENT);
+        assert!(dir.is_dir() && !nested.exists());
+        let Err(LcError::NotFoundValue(error)) = delete(name).await else { panic!("must report gone") };
+        assert_eq!(error["reason"], "outbox_file_gone");
+    }
+
     /// 主機睡著／tailscale 斷線：這台已知連不上時，網頁開「檔案暫存」不能再去等一趟 ssh（列表 30 秒、下載 180 秒才逾時），
     /// 也不能每次開都多養一條卡住的 ssh 行程；直接回「連不上那台」，一個 ssh 都不打。
     #[tokio::test]

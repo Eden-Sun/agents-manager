@@ -5,6 +5,7 @@ import { useT } from '../lib/i18n'
 import { fileSize, isPreviewableImage, remainingLabel, remainingNow, splitOutboxName } from '../lib/outboxList'
 import { blobFor } from '../lib/outboxPreviewCache'
 import { ImageViewer, type Picture } from './ImageViewer'
+import { OutboxDeleteAction } from './OutboxDeleteAction'
 import { useOutboxFiles } from './useOutboxFiles'
 import './phoneOutboxTray.css'
 
@@ -34,7 +35,7 @@ export function PhoneOutboxTray() {
 
 function PhoneOutboxTrayInner() {
   const t = useT()
-  const { botId, files, fetchedAt, now, loadedFor, busy, openPreview } = useOutboxFiles()
+  const { botId, files, fetchedAt, now, loadedFor, busy, openPreview, remove } = useOutboxFiles()
   const [open, setOpen] = useState(readOpen)
   const [peek, setPeek] = useState<OutboxFile | null>(null)
   const [viewer, setViewer] = useState<{ pictures: Picture[]; index: number; bot: string } | null>(null)
@@ -133,10 +134,11 @@ function PhoneOutboxTrayInner() {
           {images.length > 0 ? (
             <ul ref={thumbsRef} className={`phone-outbox-thumbs${peek ? ' peeking' : ''}`} role="list">
               {images.map((f) => (
-                <li key={`${f.owner ?? ''}/${f.name}`}>
+                <li key={`${f.owner ?? ''}/${f.name}`} className="phone-outbox-image-item">
                   <button
                     type="button"
                     className={`phone-outbox-thumb${peek?.name === f.name ? ' peeking' : ''}`}
+                    disabled={busy?.bot === (f.owner ?? botId) && busy.name === f.name}
                     data-outbox-name={f.name}
                     aria-label={t('按住預覽 {name}', { name: f.name })}
                     onPointerDown={(e) => {
@@ -211,6 +213,7 @@ function PhoneOutboxTrayInner() {
                   >
                     <OutboxThumb botId={f.owner ?? botId} file={f} />
                   </button>
+                  <OutboxDeleteAction file={f} remove={remove} onOpen={endPeek} />
                 </li>
               ))}
             </ul>
@@ -239,11 +242,12 @@ function PhoneOutboxTrayInner() {
                       <span className="outbox-meta-text">
                         {fileSize(f.size)}
                         {f.ownerName ? t(' · 來自 {name}', { name: f.ownerName }) : ''}
-                        {isBusy ? t(' · 開啟中…') : ''}
+                        {isBusy && busy?.mode !== 'delete' ? t(' · 開啟中…') : ''}
                       </span>
                       {left === null ? null : <span className="outbox-meta-ttl">{remainingLabel(left)}</span>}
                     </span>
                   </button>
+                  <OutboxDeleteAction file={f} disabled={isBusy} remove={remove} />
                 </li>
               )
             })}

@@ -1,0 +1,61 @@
+.outbox-item,
+.phone-outbox-item,
+.phone-outbox-image-item {
+  flex-wrap: wrap;
+}
+
+.phone-outbox-image-item {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.phone-outbox-image-item:has(.outbox-delete-confirm) {
+  flex: 0 0 min(240px, 74vw);
+}
+
+.outbox-delete-button {
+  width: 32px;
+  min-width: 32px;
+  min-height: 32px;
+  margin-inline-start: 4px;
+  padding: 0;
+  color: var(--text-faint);
+  flex-shrink: 0;
+}
+
+.outbox-delete-button:hover:not(:disabled),
+.outbox-delete-button:focus-visible,
+.outbox-delete-destructive,
+.outbox-delete-error {
+  color: var(--danger);
+}
+
+.outbox-delete-confirm {
+  box-sizing: border-box;
+  flex: 0 0 100%;
+  min-width: 0;
+  margin: 2px 0 5px;
+  padding: 7px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-sunken);
+  font-size: 12px;
+}
+
+.outbox-delete-confirm p {
+  margin: 0 0 5px;
+  overflow-wrap: anywhere;
+}
+
+.outbox-delete-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.phone-outbox .outbox-delete-button,
+.phone-outbox .outbox-delete-actions button {
+  min-width: 44px;
+  min-height: 44px;
+}

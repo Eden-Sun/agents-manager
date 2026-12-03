@@ -389,12 +389,40 @@ async fn refresh_does_not_enable_a_daemon_that_started_with_external_access_off(
     app.shutdown.cancel();
 }
 
+async fn occupied_on_both(external: IpAddr) -> (TcpListener, TcpListener) {
+    for _ in 0..20 {
+        let loopback = local_listener().await;
+        let port = loopback.local_addr().unwrap().port();
+        if let Ok(other) = TcpListener::bind(SocketAddr::new(external, port)).await {
+            return (loopback, other);
+        }
+    }
+    panic!("no port was free on both loopback and {external}");
+}
+
+async fn refresh_until_bound(app: &Arc<App>, ip: IpAddr, addr: SocketAddr) {
+    for _ in 0..20 {
+        refresh_interfaces(app, || Ok(BTreeSet::from([ip]))).await;
+        let bound = if addr.ip().is_loopback() {
+            app.external_access.preview.get().unwrap().ready.load(Ordering::Acquire)
+        } else {
+            app.external_access.listeners.lock().await.contains_key(&addr)
+        };
+        if bound {
+            assert!(TcpStream::connect(addr).await.is_ok());
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    panic!("refresh never bound {addr}");
+}
+
 #[tokio::test]
 async fn refresh_rebinds_the_preview_listener_after_the_startup_conflict_clears() {
     let (env, _listener, local, external, _) = settings_rig().await;
     let app = &env.app;
-    let busy = local_listener().await;
-    let port = busy.local_addr().unwrap().port();
+    let (busy_loopback, busy_external) = occupied_on_both(external.ip()).await;
+    let port = busy_loopback.local_addr().unwrap().port();
     app.cfg.update(|cfg| {
         cfg.preview.proxy_port = Some(port);
         cfg.server.external_access = Some(true);
@@ -402,16 +430,17 @@ async fn refresh_rebinds_the_preview_listener_after_the_startup_conflict_clears(
     }).await.unwrap();
     let loopback_preview = SocketAddr::new(local.ip(), port);
     let external_preview = SocketAddr::new(external.ip(), port);
-    let interfaces = || Ok(BTreeSet::from([external.ip()]));
-    start_listeners(app, true, interfaces).await;
+    start_listeners(app, true, || Ok(BTreeSet::from([external.ip()]))).await;
     assert!(app.allow_lan());
-    assert!(TcpStream::connect(external_preview).await.is_err());
-    drop(busy);
+    assert!(!app.external_access.listeners.lock().await.contains_key(&external_preview));
+    drop(busy_loopback);
 
-    refresh_interfaces(app, interfaces).await;
+    refresh_until_bound(app, external.ip(), loopback_preview).await;
+    assert!(!app.external_access.listeners.lock().await.contains_key(&external_preview));
+    drop(busy_external);
 
+    refresh_until_bound(app, external.ip(), external_preview).await;
     assert!(TcpStream::connect(loopback_preview).await.is_ok());
-    assert!(TcpStream::connect(external_preview).await.is_ok());
     app.shutdown.cancel();
 }
 

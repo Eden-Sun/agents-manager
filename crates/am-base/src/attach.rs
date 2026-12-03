@@ -560,13 +560,22 @@ pub fn deliver_text(text: &str, items: &[Attachment]) -> String {
 /// [`crate::trusted_open`]：從信任邊界逐層 `openat(O_NOFOLLOW)`、拿 fd 讀，並設大小上限。被換成符號連結（指到私鑰、別的 bot 的檔案、
 /// `/dev/zero`）一律讀不到。以前是 `std::fs::read(local_path)`：跟著連結走、沒有上限。
 pub async fn read(app: &(impl crate::capabilities::DataDir + crate::capabilities::Db), id: &str) -> Result<(String, Vec<u8>)> {
-    let row = sqlx::query_as::<_, (String, String, String)>(
-        "SELECT mime, local_path, bot_id FROM attachments WHERE id = ? AND state = 'ready'",
+    let (mime, bytes, _) = read_for_preview(app, id).await?;
+    Ok((mime, bytes))
+}
+
+pub async fn read_for_preview(
+    app: &(impl crate::capabilities::DataDir + crate::capabilities::Db),
+    id: &str,
+) -> Result<(String, Vec<u8>, bool)> {
+    let row = sqlx::query_as::<_, (String, String, String, bool)>(
+        "SELECT mime, local_path, bot_id, EXISTS(SELECT 1 FROM agy_images i WHERE i.bot_id = attachments.bot_id AND i.attachment_id = attachments.id)
+         FROM attachments WHERE id = ? AND state = 'ready' AND local_path <> ''",
     )
     .bind(id)
     .fetch_optional(app.db())
     .await?;
-    let Some((mime, path, bot_id)) = row else { bail!("unknown attachment") };
+    let Some((mime, path, bot_id, generated)) = row else { bail!("unknown attachment") };
     let data = match read_contained(app.data_dir(), Path::new(&path)).await {
         Ok(d) => d,
         Err(e) => match trashed_copy(app, &bot_id, &path) {
@@ -574,7 +583,7 @@ pub async fn read(app: &(impl crate::capabilities::DataDir + crate::capabilities
             None => return Err(e).with_context(|| format!("read {path}")),
         },
     };
-    Ok((mime, data))
+    Ok((mime, data, generated))
 }
 
 /// 信任邊界內讀一個附件。資料目錄底下的（遠端 bot 的副本、回收區）以資料目錄為界；本機專案裡的

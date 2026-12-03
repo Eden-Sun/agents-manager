@@ -78,6 +78,7 @@ pub mod memproc;
 pub mod memstat;
 pub mod models;
 pub mod outbox;
+pub mod outbox_delete;
 pub mod outbox_remote;
 pub mod pane_identity;
 pub mod pasted_content;

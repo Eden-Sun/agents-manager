@@ -48,9 +48,12 @@ export function createBlobUrlCache(
     }
   }
 
-  function clear() {
-    for (const e of cache.values()) revoke(e)
-    cache.clear()
+  function clear(matches: (key: string) => boolean = () => true) {
+    for (const [key, entry] of cache) {
+      if (!matches(key)) continue
+      cache.delete(key)
+      revoke(entry)
+    }
   }
 
   return { acquire, clear, size: () => cache.size }

@@ -337,6 +337,7 @@ export type OutboxFile = {
   remainingSecs: number | null
   owner?: string
   ownerName?: string
+  kept?: boolean
 }
 
 export async function fetchOutbox(
@@ -351,6 +352,7 @@ export async function fetchOutbox(
         size: num(pick(r, 'size')),
         modified: num(pick(r, 'modified')),
         remainingSecs: typeof pick(r, 'remaining_secs') === 'number' ? num(pick(r, 'remaining_secs')) : null,
+        ...(pick(o, 'kept') === true ? { kept: true } : {}),
       }))
     : []
   return {
@@ -359,6 +361,18 @@ export async function fetchOutbox(
     ttlSecs: num(pick(o, 'ttl_secs')),
     kept: pick(o, 'kept') === true,
     files: files.filter((f) => f.name),
+  }
+}
+
+export async function deleteOutboxFile(botId: string, name: string): Promise<string | undefined> {
+  try {
+    const result = await transport.request('DELETE', `/bots/${encodeURIComponent(botId)}/outbox/file?path=${encodeURIComponent(name)}`)
+    return isRec(result) ? optStr(pick(result, 'attachment_id')) ?? undefined : undefined
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 404 && error.body.reason === 'outbox_file_gone') {
+      return typeof error.body.attachment_id === 'string' ? error.body.attachment_id : undefined
+    }
+    throw error
   }
 }
 

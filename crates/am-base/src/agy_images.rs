@@ -333,7 +333,7 @@ pub async fn known_hashes(pool: &SqlitePool, bot_id: &str) -> sqlx::Result<BTree
 pub async fn expired(pool: &SqlitePool, cutoff: &str) -> sqlx::Result<Vec<Stored>> {
     let rows: Vec<(String, String, String, String, i64)> = sqlx::query_as(
         "SELECT i.bot_id, i.sha256, i.attachment_id, a.local_path, i.size FROM agy_images i JOIN attachments a ON a.id = i.attachment_id
-         WHERE i.created_at < ? ORDER BY i.created_at, i.sha256",
+         WHERE a.local_path <> '' AND i.created_at < ? ORDER BY i.created_at, i.sha256",
     )
     .bind(cutoff)
     .fetch_all(pool)
@@ -344,7 +344,7 @@ pub async fn expired(pool: &SqlitePool, cutoff: &str) -> sqlx::Result<Vec<Stored
 pub async fn over_cap(pool: &SqlitePool, bot_id: &str, cap: i64) -> sqlx::Result<Vec<Stored>> {
     let rows: Vec<(String, String, String, String, i64)> = sqlx::query_as(
         "SELECT i.bot_id, i.sha256, i.attachment_id, a.local_path, i.size FROM agy_images i JOIN attachments a ON a.id = i.attachment_id
-         WHERE i.bot_id = ? ORDER BY i.created_at, i.sha256",
+         WHERE i.bot_id = ? AND a.local_path <> '' ORDER BY i.created_at, i.sha256",
     )
     .bind(bot_id)
     .fetch_all(pool)
@@ -367,7 +367,16 @@ pub async fn bots_with_images(pool: &SqlitePool) -> sqlx::Result<Vec<String>> {
 
 pub async fn drop_rows(pool: &SqlitePool, gone: &[Stored]) -> sqlx::Result<()> {
     for s in gone {
-        sqlx::query("DELETE FROM agy_images WHERE bot_id = ? AND sha256 = ?").bind(&s.bot_id).bind(&s.sha256).execute(pool).await?;
+        sqlx::query(
+            "DELETE FROM agy_images WHERE bot_id = ? AND sha256 = ? AND attachment_id = ?
+             AND EXISTS (SELECT 1 FROM attachments WHERE id = ? AND local_path <> '')",
+        )
+        .bind(&s.bot_id)
+        .bind(&s.sha256)
+        .bind(&s.attachment_id)
+        .bind(&s.attachment_id)
+        .execute(pool)
+        .await?;
     }
     Ok(())
 }
@@ -396,7 +405,7 @@ fn cutoff_at(now: u64) -> String {
 pub async fn outbox_entries(pool: &SqlitePool, bot_id: &str, now: u64) -> sqlx::Result<Vec<serde_json::Value>> {
     let rows: Vec<(String, i64, String, String)> = sqlx::query_as(
         "SELECT i.sha256, i.size, i.created_at, a.mime FROM agy_images i JOIN attachments a ON a.id = i.attachment_id
-         WHERE i.bot_id = ? AND i.created_at >= ? ORDER BY i.created_at DESC LIMIT ?",
+         WHERE i.bot_id = ? AND a.local_path <> '' AND i.created_at >= ? ORDER BY i.created_at DESC LIMIT ?",
     )
     .bind(bot_id)
     .bind(cutoff_at(now))
@@ -422,14 +431,10 @@ pub async fn outbox_entries(pool: &SqlitePool, bot_id: &str, now: u64) -> sqlx::
 
 /// 下載 `agy-images/<sha>.<ext>`：要在產圖區、沒過期、副檔名與內容型別一致。回傳（本機檔案、MIME、下載檔名）。
 pub async fn outbox_file(pool: &SqlitePool, bot_id: &str, requested: &str, now: u64) -> sqlx::Result<Option<(PathBuf, String, String)>> {
-    let Some(rest) = requested.strip_prefix(OUTBOX_PREFIX) else { return Ok(None) };
-    let Some((sha, ext)) = rest.rsplit_once('.') else { return Ok(None) };
-    if sha.len() != 64 || !sha.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)) {
-        return Ok(None);
-    }
+    let Some((sha, ext)) = outbox_name(requested) else { return Ok(None) };
     let row: Option<(String, String)> = sqlx::query_as(
         "SELECT a.local_path, a.mime FROM agy_images i JOIN attachments a ON a.id = i.attachment_id
-         WHERE i.bot_id = ? AND i.sha256 = ? AND i.created_at >= ?",
+         WHERE i.bot_id = ? AND i.sha256 = ? AND a.local_path <> '' AND i.created_at >= ?",
     )
     .bind(bot_id)
     .bind(sha)
@@ -437,6 +442,69 @@ pub async fn outbox_file(pool: &SqlitePool, bot_id: &str, requested: &str, now: 
     .fetch_optional(pool)
     .await?;
     Ok(row.filter(|(_, mime)| ext_of_mime(mime) == ext).map(|(path, mime)| (PathBuf::from(path), mime, format!("{sha}.{ext}"))))
+}
+
+pub(crate) fn outbox_name(requested: &str) -> Option<(&str, &str)> {
+    let (sha, ext) = requested.strip_prefix(OUTBOX_PREFIX)?.rsplit_once('.')?;
+    (sha.len() == 64
+        && sha.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+        && matches!(ext, "jpg" | "png" | "gif" | "webp"))
+    .then_some((sha, ext))
+}
+
+#[cfg(unix)]
+pub(crate) async fn delete_outbox_file(
+    pool: &SqlitePool,
+    base: PathBuf,
+    bot_id: &str,
+    sha: &str,
+    ext: &str,
+) -> Result<String, crate::lc_error::LcError> {
+    use crate::lc_error::LcError;
+    use crate::outbox_delete::{DeleteError, delete_error, delete_local, gone, invalid};
+    use std::ffi::OsStr;
+
+    let database_error = |error: sqlx::Error| LcError::Upstream(error.to_string());
+    let mut tx = crate::db::begin_write(pool).await.map_err(database_error)?;
+    let row: Option<(String, String, String)> = sqlx::query_as(
+        "SELECT a.id, a.local_path, a.mime FROM agy_images i JOIN attachments a ON a.id = i.attachment_id
+         WHERE i.bot_id = ? AND i.sha256 = ? AND a.bot_id = i.bot_id",
+    )
+    .bind(bot_id)
+    .bind(sha)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(database_error)?;
+    let (id, path, _) = row.filter(|(_, _, mime)| ext_of_mime(mime) == ext).ok_or_else(gone)?;
+    let already_gone = || LcError::NotFoundValue(serde_json::json!({
+        "error":"not_found", "reason":"outbox_file_gone", "attachment_id":id,
+    }));
+    if path.is_empty() {
+        return Err(already_gone());
+    }
+    let filename = format!("agy-{sha}.{ext}");
+    if Path::new(&path) != base.join("attachments").join(bot_id).join(&filename) {
+        return Err(invalid());
+    }
+    sqlx::query("UPDATE attachments SET local_path = '' WHERE id = ?")
+        .bind(&id)
+        .execute(&mut *tx)
+        .await
+        .map_err(database_error)?;
+    let bot_id = bot_id.to_owned();
+    let result = tokio::task::spawn_blocking(move || {
+        delete_local(&base, &[OsStr::new("attachments"), OsStr::new(&bot_id)], &[OsStr::new(&filename)], false)
+    })
+    .await
+    .map_err(|e| LcError::Upstream(e.to_string()))?;
+    match result {
+        Ok(()) => tx.commit().await.map(|()| id).map_err(database_error),
+        Err(DeleteError::Gone) => {
+            tx.commit().await.map_err(database_error)?;
+            Err(already_gone())
+        }
+        Err(e) => Err(delete_error(e)),
+    }
 }
 
 #[cfg(test)]

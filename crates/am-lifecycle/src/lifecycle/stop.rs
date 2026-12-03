@@ -112,140 +112,7 @@ async fn stop_locked_body(
     let bot = db::bot(app.db(), bot_id).await.map_err(up)?.ok_or_else(|| LcError::NotFound("bot".into()))?;
     app.refuse_handed_off(bot_id).await?;
     if crate::config::is_api_kind(&bot.kind) {
-        if for_restart {
-            return Err(LcError::conflict(
-                "api_bot_restart_unsupported",
-                json!({"bot_id": bot_id}),
-            ));
-        }
-        if !crate::lifecycle::api_bot_port::ApiBotPort::api_recovery_ready(app) {
-            return Err(LcError::Unavailable(json!({"error":"api_startup_quarantined", "message":"修復 API bot 恢復問題後，正常重啟 daemon 再試", "retryable":true})));
-        }
-        let Some(run) = db::active_run(app.db(), bot_id).await.map_err(up)? else {
-            return Ok(false);
-        };
-        if only_if_idle && refuse_background_jobs {
-            app.refresh_background_jobs(&run, &bot.kind).await;
-            if let Some(n) = app.background_jobs_count(&run.id).filter(|n| *n > 0) {
-                return Err(LcError::conflict(
-                    "not_idle",
-                    json!({"bot_id": bot_id, "busy": "background_jobs", "background_jobs": n}),
-                ));
-            }
-        }
-        use super::api_bot_port::{ApiBeginStopError, ApiBeginStopMode, ApiBeginStopResult, ApiBotPort, ApiRunKey};
-        let key = ApiRunKey { bot_id: bot_id.to_string(), run_id: run.id.clone() };
-        let mode = if only_if_idle { ApiBeginStopMode::Idle } else {
-            ApiBeginStopMode::User { withdraw: !super::restart_hold::in_progress(bot_id) }
-        };
-        let (moved, withdrawn) = match app.api_run_begin_stop(&key, mode).await {
-            Ok(ApiBeginStopResult::Applied { withdrawn }) => (super::run_state::Moved::Applied, withdrawn),
-            Ok(ApiBeginStopResult::Lost) => (super::run_state::Moved::Lost, Vec::new()),
-            Err(error) => {
-                let reason = match error {
-                    ApiBeginStopError::Storage => "storage",
-                    ApiBeginStopError::IdentityMismatch => "identity_mismatch",
-                    ApiBeginStopError::Busy => "busy",
-                    ApiBeginStopError::Ambiguous => "unconfirmed",
-                };
-                return Err(LcError::Upstream(format!("api_bot_stop_unconfirmed:{reason}")));
-            }
-        };
-        for (turn_id, revoked) in withdrawn {
-            app.announce_revoked(&turn_id, revoked).await;
-        }
-        match moved {
-            super::run_state::Moved::Applied => {}
-            super::run_state::Moved::Lost if only_if_idle => {
-                app.notify_bot_status(bot_id).await;
-                return Err(LcError::conflict("no_longer_idle", json!({"bot_id": bot_id, "run_id": run.id})));
-            }
-            super::run_state::Moved::Lost => {
-                app.notify_bot_status(bot_id).await;
-                return Ok(false);
-            }
-        }
-        app.notify_bot_status(bot_id).await;
-        let Some(turn) = db::in_flight_turn(app.db(), &run.id).await.map_err(up)? else {
-            let key = crate::lifecycle::api_bot_port::ApiRunKey {
-                bot_id: bot_id.to_string(),
-                run_id: run.id.clone(),
-            };
-            let proof = crate::lifecycle::api_bot_port::ApiBotPort::api_run_stop_proof(app, &key)
-                .await;
-            match proof {
-                Ok(proof) if proof.key == key => {}
-                Ok(_) => {
-                    tracing::warn!(bot = bot_id, run = %run.id, error_code = "identity_mismatch", "API bot stop received proof for another run");
-                    return Err(LcError::Upstream("api_bot_stop_unconfirmed:identity_mismatch".into()));
-                }
-                Err(error) => {
-                    let code = match error {
-                        crate::lifecycle::api_bot_port::ApiBotError::Busy => "busy",
-                        crate::lifecycle::api_bot_port::ApiBotError::IdentityMismatch => "identity_mismatch",
-                        crate::lifecycle::api_bot_port::ApiBotError::Unconfirmed => "unconfirmed",
-                        crate::lifecycle::api_bot_port::ApiBotError::Upstream => "upstream",
-                    };
-                    tracing::warn!(bot = bot_id, run = %run.id, error_code = code, "API bot stop did not confirm the idle runner proof");
-                    return Err(LcError::Upstream(format!("api_bot_stop_unconfirmed:{code}")));
-                }
-            }
-            #[cfg(feature = "test-hooks")]
-            super::race_point::hit("api_stop_proof_before_recover", &run.id).await;
-            if db::api_bot::recover_unknown(app.db(), &run.id).await.is_err() {
-                tracing::warn!(bot = bot_id, run = %run.id, error_code = "recover_unknown", "API bot stop could not recover unknown attempts");
-                return Err(LcError::Upstream("api_bot_stop_unconfirmed:recover_unknown".into()));
-            }
-            match commit_stopped(app, &run.id, false).await {
-                Ok(StopCommit::Applied) => {
-                    app.revoke_orphaned_queued_turns(bot_id, "bot 已被停止").await;
-                }
-                Ok(StopCommit::Relabelled | StopCommit::Lost) => {}
-                Err(_) => {
-                    tracing::warn!(bot = bot_id, run = %run.id, error_code = "stop_commit", "API bot stop could not record the stopped run");
-                    super::run_state::schedule_settle(app, &run.id, super::run_state::Settle::FinishStop);
-                    return Err(LcError::Upstream("api_bot_stop_unconfirmed:stop_commit".into()));
-                }
-            }
-            app.notify_bot_status(bot_id).await;
-            return Ok(true);
-        };
-        let key = crate::lifecycle::api_bot_port::ApiTurnKey {
-            bot_id: bot_id.to_string(),
-            run_id: run.id.clone(),
-            turn_id: turn.id.clone(),
-        };
-        if let Err(error) = crate::lifecycle::api_bot_port::ApiBotPort::api_run_cancel_and_join(app, &key).await {
-            let code = match error {
-                crate::lifecycle::api_bot_port::ApiBotError::Busy => "busy",
-                crate::lifecycle::api_bot_port::ApiBotError::IdentityMismatch => "identity_mismatch",
-                crate::lifecycle::api_bot_port::ApiBotError::Unconfirmed => "unconfirmed",
-                crate::lifecycle::api_bot_port::ApiBotError::Upstream => "upstream",
-            };
-            tracing::warn!(bot = bot_id, run = %run.id, turn = %turn.id, error_code = code, "API bot stop did not confirm the runner join");
-            return Err(LcError::Upstream(format!("api_bot_stop_unconfirmed:{code}")));
-        }
-        if db::api_bot::recover_unknown(app.db(), &run.id).await.is_err() {
-            tracing::warn!(bot = bot_id, run = %run.id, error_code = "recover_unknown", "API bot stop could not recover unknown attempts");
-            return Err(LcError::Upstream("api_bot_stop_unconfirmed:recover_unknown".into()));
-        }
-        if app.fail_in_flight(&run.id, "run stopped by user").await.is_err() {
-            tracing::warn!(bot = bot_id, run = %run.id, error_code = "turn_settle", "API bot stop could not settle the in-flight turn");
-            return Err(LcError::Upstream("api_bot_stop_unconfirmed:turn_settle".into()));
-        }
-        match commit_stopped(app, &run.id, false).await {
-            Ok(StopCommit::Applied) => {
-                app.revoke_orphaned_queued_turns(bot_id, "bot 已被停止").await;
-            }
-            Ok(StopCommit::Relabelled | StopCommit::Lost) => {}
-            Err(_) => {
-                tracing::warn!(bot = bot_id, run = %run.id, error_code = "stop_commit", "API bot stop could not record the stopped run");
-                super::run_state::schedule_settle(app, &run.id, super::run_state::Settle::FinishStop);
-                return Err(LcError::Upstream("api_bot_stop_unconfirmed:stop_commit".into()));
-            }
-        }
-        app.notify_bot_status(bot_id).await;
-        return Ok(true);
+        return stop_api_bot(app, &bot, for_restart, only_if_idle, refuse_background_jobs).await;
     }
     let Some(run) = db::active_run(app.db(), bot_id).await.map_err(up)? else {
         match host_fence {
@@ -308,12 +175,54 @@ async fn stop_locked_body(
         }
     }
     app.notify_bot_status(bot_id).await;
+    signal_stop(app, &bot, &run, &host, &client, &target, host_fence).await?;
+    let outcome = confirm_stopped(&bot, &run, &client, &target).await;
+    if matches!(outcome, StopOutcome::StillAlive | StopOutcome::Unknown) {
+        if outcome == StopOutcome::StillAlive {
+            back_to_running(app, &run.id).await;
+        } else {
+            super::run_state::schedule_settle(app, &run.id, super::run_state::Settle::Reconcile { stuck: "stopping".into() });
+        }
+        app.notify_bot_status(bot_id).await;
+        return Err(LcError::Upstream(format!(
+            "stop_not_confirmed: agent `{target}` did not exit ({outcome:?}); the run is not recorded as stopped"
+        )));
+    }
+    #[cfg(feature = "test-hooks")]
+    {
+        super::race_point::hit("stop_before_stopped", bot_id).await;
+    }
+    record_stopped(app, &bot, &run, &host, for_restart).await
+}
+
+fn signal_stop<'a>(
+    app: &'a impl StopContext,
+    bot: &'a db::Bot,
+    run: &'a db::Run,
+    host: &'a str,
+    client: &'a HerdrClient,
+    target: &'a str,
+    host_fence: Option<&'a crate::hosts::HostFence>,
+) -> impl std::future::Future<Output = LcResult<()>> + 'a {
+    Box::pin(signal_stop_body(app, bot, run, host, client, target, host_fence))
+}
+
+async fn signal_stop_body(
+    app: &impl StopContext,
+    bot: &db::Bot,
+    run: &db::Run,
+    host: &str,
+    client: &HerdrClient,
+    target: &str,
+    host_fence: Option<&crate::hosts::HostFence>,
+) -> LcResult<()> {
+    let bot_id = bot.id.as_str();
     let stop_signal = async {
         if let Err(e) = app.fail_in_flight(&run.id, "run stopped by user").await {
             return Err(turn_unwritable(app, bot_id, &run.id, "停", e).await);
         }
         for _ in 0..2 {
-            let _ = client.agent_send_keys(&target, &["ctrl+c".to_string()]).await;
+            let _ = client.agent_send_keys(target, &["ctrl+c".to_string()]).await;
             tokio::time::sleep(pane_settle(Duration::from_millis(500))).await;
         }
         Ok(())
@@ -342,9 +251,22 @@ async fn stop_locked_body(
             let _ = app.stop_preview(bot_id, None).await;
         }
     }
+    Ok(())
+}
+
+fn confirm_stopped<'a>(
+    bot: &'a db::Bot,
+    run: &'a db::Run,
+    client: &'a HerdrClient,
+    target: &'a str,
+) -> impl std::future::Future<Output = StopOutcome> + 'a {
+    Box::pin(confirm_stopped_body(bot, run, client, target))
+}
+
+async fn confirm_stopped_body(bot: &db::Bot, run: &db::Run, client: &HerdrClient, target: &str) -> StopOutcome {
     let mut gone = false;
     for _ in 0..20 {
-        let agent = client.agent_get(&target).await;
+        let agent = client.agent_get(target).await;
         let pane = match run.pane_id.as_deref() {
             Some(p) => Some(client.pane_get(p).await),
             None => None,
@@ -360,7 +282,7 @@ async fn stop_locked_body(
         }
         tokio::time::sleep(pane_settle(Duration::from_millis(500))).await;
     }
-    let outcome = if in_default_session(&run) {
+    if in_default_session(run) {
         if gone {
             StopOutcome::Gone
         } else {
@@ -368,7 +290,7 @@ async fn stop_locked_body(
             StopOutcome::StillAlive
         }
     } else if let Some(p) = run.pane_id.as_deref() {
-        close_pane_and_tab(&client, run.workspace_id.as_deref(), run.tab_id.as_deref(), p).await;
+        close_pane_and_tab(client, run.workspace_id.as_deref(), run.tab_id.as_deref(), p).await;
         if gone {
             StopOutcome::Gone
         } else {
@@ -383,24 +305,23 @@ async fn stop_locked_body(
         StopOutcome::Gone
     } else {
         StopOutcome::Unknown
-    };
-    if matches!(outcome, StopOutcome::StillAlive | StopOutcome::Unknown) {
-        if outcome == StopOutcome::StillAlive {
-            back_to_running(app, &run.id).await;
-        } else {
-            super::run_state::schedule_settle(app, &run.id, super::run_state::Settle::Reconcile { stuck: "stopping".into() });
-        }
-        app.notify_bot_status(bot_id).await;
-        return Err(LcError::Upstream(format!(
-            "stop_not_confirmed: agent `{target}` did not exit ({outcome:?}); the run is not recorded as stopped"
-        )));
     }
-    #[cfg(feature = "test-hooks")]
-    {
-        super::race_point::hit("stop_before_stopped", bot_id).await;
-    }
+}
+
+fn record_stopped<'a>(
+    app: &'a impl StopContext,
+    bot: &'a db::Bot,
+    run: &'a db::Run,
+    host: &'a str,
+    for_restart: bool,
+) -> impl std::future::Future<Output = LcResult<bool>> + 'a {
+    Box::pin(record_stopped_body(app, bot, run, host, for_restart))
+}
+
+async fn record_stopped_body(app: &impl StopContext, bot: &db::Bot, run: &db::Run, host: &str, for_restart: bool) -> LcResult<bool> {
+    let bot_id = bot.id.as_str();
     match commit_stopped(app, &run.id, for_restart).await {
-        Ok(StopCommit::Applied) => after_stop(app, bot_id, &run, &host).await,
+        Ok(StopCommit::Applied) => after_stop(app, bot_id, run, host).await,
         Ok(StopCommit::Relabelled | StopCommit::Lost) => {}
         Err(e) => {
             tracing::warn!(bot = %bot.name, run = %run.id, error = %e, "the agent is stopped but its run could not be recorded as stopped");
@@ -417,6 +338,160 @@ async fn stop_locked_body(
                 "agent 已經停了，但 run 的狀態寫不進 DB；已排重試，會補記成停止",
                 e,
             ));
+        }
+    }
+    app.notify_bot_status(bot_id).await;
+    Ok(true)
+}
+
+fn stop_api_bot<'a>(
+    app: &'a impl StopContext,
+    bot: &'a db::Bot,
+    for_restart: bool,
+    only_if_idle: bool,
+    refuse_background_jobs: bool,
+) -> impl std::future::Future<Output = LcResult<bool>> + 'a {
+    Box::pin(stop_api_bot_body(app, bot, for_restart, only_if_idle, refuse_background_jobs))
+}
+
+async fn stop_api_bot_body(
+    app: &impl StopContext,
+    bot: &db::Bot,
+    for_restart: bool,
+    only_if_idle: bool,
+    refuse_background_jobs: bool,
+) -> LcResult<bool> {
+    let bot_id = bot.id.as_str();
+    if for_restart {
+        return Err(LcError::conflict(
+            "api_bot_restart_unsupported",
+            json!({"bot_id": bot_id}),
+        ));
+    }
+    if !crate::lifecycle::api_bot_port::ApiBotPort::api_recovery_ready(app) {
+        return Err(LcError::Unavailable(json!({"error":"api_startup_quarantined", "message":"修復 API bot 恢復問題後，正常重啟 daemon 再試", "retryable":true})));
+    }
+    let Some(run) = db::active_run(app.db(), bot_id).await.map_err(up)? else {
+        return Ok(false);
+    };
+    if only_if_idle && refuse_background_jobs {
+        app.refresh_background_jobs(&run, &bot.kind).await;
+        if let Some(n) = app.background_jobs_count(&run.id).filter(|n| *n > 0) {
+            return Err(LcError::conflict(
+                "not_idle",
+                json!({"bot_id": bot_id, "busy": "background_jobs", "background_jobs": n}),
+            ));
+        }
+    }
+    use super::api_bot_port::{ApiBeginStopError, ApiBeginStopMode, ApiBeginStopResult, ApiBotPort, ApiRunKey};
+    let key = ApiRunKey { bot_id: bot_id.to_string(), run_id: run.id.clone() };
+    let mode = if only_if_idle { ApiBeginStopMode::Idle } else {
+        ApiBeginStopMode::User { withdraw: !super::restart_hold::in_progress(bot_id) }
+    };
+    let (moved, withdrawn) = match app.api_run_begin_stop(&key, mode).await {
+        Ok(ApiBeginStopResult::Applied { withdrawn }) => (super::run_state::Moved::Applied, withdrawn),
+        Ok(ApiBeginStopResult::Lost) => (super::run_state::Moved::Lost, Vec::new()),
+        Err(error) => {
+            let reason = match error {
+                ApiBeginStopError::Storage => "storage",
+                ApiBeginStopError::IdentityMismatch => "identity_mismatch",
+                ApiBeginStopError::Busy => "busy",
+                ApiBeginStopError::Ambiguous => "unconfirmed",
+            };
+            return Err(LcError::Upstream(format!("api_bot_stop_unconfirmed:{reason}")));
+        }
+    };
+    for (turn_id, revoked) in withdrawn {
+        app.announce_revoked(&turn_id, revoked).await;
+    }
+    match moved {
+        super::run_state::Moved::Applied => {}
+        super::run_state::Moved::Lost if only_if_idle => {
+            app.notify_bot_status(bot_id).await;
+            return Err(LcError::conflict("no_longer_idle", json!({"bot_id": bot_id, "run_id": run.id})));
+        }
+        super::run_state::Moved::Lost => {
+            app.notify_bot_status(bot_id).await;
+            return Ok(false);
+        }
+    }
+    app.notify_bot_status(bot_id).await;
+    let Some(turn) = db::in_flight_turn(app.db(), &run.id).await.map_err(up)? else {
+        let key = crate::lifecycle::api_bot_port::ApiRunKey {
+            bot_id: bot_id.to_string(),
+            run_id: run.id.clone(),
+        };
+        let proof = crate::lifecycle::api_bot_port::ApiBotPort::api_run_stop_proof(app, &key)
+            .await;
+        match proof {
+            Ok(proof) if proof.key == key => {}
+            Ok(_) => {
+                tracing::warn!(bot = bot_id, run = %run.id, error_code = "identity_mismatch", "API bot stop received proof for another run");
+                return Err(LcError::Upstream("api_bot_stop_unconfirmed:identity_mismatch".into()));
+            }
+            Err(error) => {
+                let code = match error {
+                    crate::lifecycle::api_bot_port::ApiBotError::Busy => "busy",
+                    crate::lifecycle::api_bot_port::ApiBotError::IdentityMismatch => "identity_mismatch",
+                    crate::lifecycle::api_bot_port::ApiBotError::Unconfirmed => "unconfirmed",
+                    crate::lifecycle::api_bot_port::ApiBotError::Upstream => "upstream",
+                };
+                tracing::warn!(bot = bot_id, run = %run.id, error_code = code, "API bot stop did not confirm the idle runner proof");
+                return Err(LcError::Upstream(format!("api_bot_stop_unconfirmed:{code}")));
+            }
+        }
+        #[cfg(feature = "test-hooks")]
+        super::race_point::hit("api_stop_proof_before_recover", &run.id).await;
+        if db::api_bot::recover_unknown(app.db(), &run.id).await.is_err() {
+            tracing::warn!(bot = bot_id, run = %run.id, error_code = "recover_unknown", "API bot stop could not recover unknown attempts");
+            return Err(LcError::Upstream("api_bot_stop_unconfirmed:recover_unknown".into()));
+        }
+        match commit_stopped(app, &run.id, false).await {
+            Ok(StopCommit::Applied) => {
+                app.revoke_orphaned_queued_turns(bot_id, "bot 已被停止").await;
+            }
+            Ok(StopCommit::Relabelled | StopCommit::Lost) => {}
+            Err(_) => {
+                tracing::warn!(bot = bot_id, run = %run.id, error_code = "stop_commit", "API bot stop could not record the stopped run");
+                super::run_state::schedule_settle(app, &run.id, super::run_state::Settle::FinishStop);
+                return Err(LcError::Upstream("api_bot_stop_unconfirmed:stop_commit".into()));
+            }
+        }
+        app.notify_bot_status(bot_id).await;
+        return Ok(true);
+    };
+    let key = crate::lifecycle::api_bot_port::ApiTurnKey {
+        bot_id: bot_id.to_string(),
+        run_id: run.id.clone(),
+        turn_id: turn.id.clone(),
+    };
+    if let Err(error) = crate::lifecycle::api_bot_port::ApiBotPort::api_run_cancel_and_join(app, &key).await {
+        let code = match error {
+            crate::lifecycle::api_bot_port::ApiBotError::Busy => "busy",
+            crate::lifecycle::api_bot_port::ApiBotError::IdentityMismatch => "identity_mismatch",
+            crate::lifecycle::api_bot_port::ApiBotError::Unconfirmed => "unconfirmed",
+            crate::lifecycle::api_bot_port::ApiBotError::Upstream => "upstream",
+        };
+        tracing::warn!(bot = bot_id, run = %run.id, turn = %turn.id, error_code = code, "API bot stop did not confirm the runner join");
+        return Err(LcError::Upstream(format!("api_bot_stop_unconfirmed:{code}")));
+    }
+    if db::api_bot::recover_unknown(app.db(), &run.id).await.is_err() {
+        tracing::warn!(bot = bot_id, run = %run.id, error_code = "recover_unknown", "API bot stop could not recover unknown attempts");
+        return Err(LcError::Upstream("api_bot_stop_unconfirmed:recover_unknown".into()));
+    }
+    if app.fail_in_flight(&run.id, "run stopped by user").await.is_err() {
+        tracing::warn!(bot = bot_id, run = %run.id, error_code = "turn_settle", "API bot stop could not settle the in-flight turn");
+        return Err(LcError::Upstream("api_bot_stop_unconfirmed:turn_settle".into()));
+    }
+    match commit_stopped(app, &run.id, false).await {
+        Ok(StopCommit::Applied) => {
+            app.revoke_orphaned_queued_turns(bot_id, "bot 已被停止").await;
+        }
+        Ok(StopCommit::Relabelled | StopCommit::Lost) => {}
+        Err(_) => {
+            tracing::warn!(bot = bot_id, run = %run.id, error_code = "stop_commit", "API bot stop could not record the stopped run");
+            super::run_state::schedule_settle(app, &run.id, super::run_state::Settle::FinishStop);
+            return Err(LcError::Upstream("api_bot_stop_unconfirmed:stop_commit".into()));
         }
     }
     app.notify_bot_status(bot_id).await;

@@ -18,3 +18,14 @@ export function failureHint(f: AttachmentFailure): string {
     ? t('附件檔已過期或已清除（產圖保留 7 天、每顆 bot 上限 200 MB；bot 刪除後也會清掉）；這裡只留檔名與當時的路徑。')
     : t('附件暫時載入失敗，稍後再開一次。')
 }
+
+const attachmentRemovals = new Set<(id: string) => void>()
+
+export function onAttachmentRemoved(listener: (id: string) => void): () => void {
+  attachmentRemovals.add(listener)
+  return () => { attachmentRemovals.delete(listener) }
+}
+
+export function forgetAttachmentPreview(id: string) {
+  for (const listener of attachmentRemovals) listener(id)
+}

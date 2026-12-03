@@ -404,7 +404,7 @@ fn rules() -> Vec<Rule> {
         rule("POST", "/api/bots/{id}/outbox/file", Expect::Forbidden, None),
         rule("PUT", "/api/bots/{id}/outbox/file", Expect::Forbidden, None),
         rule("PATCH", "/api/bots/{id}/outbox/file", Expect::Forbidden, None),
-        rule("DELETE", "/api/bots/{id}/outbox/file", Expect::Forbidden, None),
+        rule("DELETE", "/api/bots/{id}/outbox/file", Expect::UserOnly, None),
         rule("POST", "/api/panes/{id}/focus", Expect::Forbidden, None),
         rule("PUT", "/api/panes/{id}/alias", Expect::Forbidden, None),
         rule("POST", "/api/identities", Expect::UserOnly, None),

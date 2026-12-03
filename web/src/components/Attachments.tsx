@@ -1,7 +1,7 @@
 import { useT } from '../lib/i18n'
 
 import { useEffect, useRef, useState } from 'react'
-import { failureHint, failureLabel, loadFailure } from '../lib/attachmentLoad'
+import { failureHint, failureLabel, loadFailure, onAttachmentRemoved } from '../lib/attachmentLoad'
 import type { AttachmentFailure } from '../lib/attachmentLoad'
 import * as api from '../api'
 import type { Attachment } from '../api/types'
@@ -177,6 +177,10 @@ export function FileIcon() {
 
 let urlCache: ReturnType<typeof createBlobUrlCache> | null = null
 
+onAttachmentRemoved((id) => {
+  urlCache?.clear((key) => key === id)
+})
+
 function storedUrl(id: string): BlobLease {
   urlCache ??= createBlobUrlCache(64)
   return urlCache.acquire(id, () => api.attachmentUrl(id))
@@ -238,6 +242,11 @@ function useStoredUrl(id: string | null): { url: string | null; failure: Attachm
   useEffect(() => {
     if (!id) return
     let live = true
+    const unsubscribe = onAttachmentRemoved((removed) => {
+      if (removed !== id) return
+      live = false
+      setState({ url: null, failure: 'gone' })
+    })
     const lease = storedUrl(id)
     lease.url
       .then((u) => {
@@ -248,6 +257,7 @@ function useStoredUrl(id: string | null): { url: string | null; failure: Attachm
       })
     return () => {
       live = false
+      unsubscribe()
       lease.release()
     }
   }, [id, attempt])

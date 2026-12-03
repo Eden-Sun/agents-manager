@@ -4,8 +4,11 @@ import * as api from '../api'
 import type { OutboxFile } from '../api'
 import { downloadFailure, lastSettledTurnKey, orderFiles, readOutbox, relayedOutboxRefs, splitOutboxName } from '../lib/outboxList'
 import { isHtmlFile } from '../lib/htmlPreview'
-import { clearOutboxPreviews } from '../lib/outboxPreviewCache'
+import { clearOutboxPreviews, forgetOutboxPreview } from '../lib/outboxPreviewCache'
+import { forgetAttachmentPreview } from '../lib/attachmentLoad'
 import { useStore } from '../store/store'
+
+const outboxRemovals = new Set<(owner: string, name: string) => void>()
 
 export function useOutboxFiles() {
   const t = useT()
@@ -19,7 +22,7 @@ export function useOutboxFiles() {
   const [kept, setKept] = useState(false)
   const [fetchedAt, setFetchedAt] = useState(0)
   const [loadedFor, setLoadedFor] = useState<string | null>(null)
-  const [busy, setBusy] = useState<{ bot: string; name: string; mode: 'download' | 'preview' } | null>(null)
+  const [busy, setBusy] = useState<{ bot: string; name: string; mode: 'download' | 'preview' | 'delete' } | null>(null)
   const botRef = useRef(botId)
   useEffect(() => {
     botRef.current = botId
@@ -27,6 +30,7 @@ export function useOutboxFiles() {
   const [now, setNow] = useState(() => Date.now())
 
   const [nonce, setNonce] = useState(0)
+  const listRevision = useRef(0)
 
   const [lastBot, setLastBot] = useState(botId)
   if (lastBot !== botId) {
@@ -48,10 +52,11 @@ export function useOutboxFiles() {
   useEffect(() => {
     if (!botId) return
     let alive = true
+    const revision = listRevision.current
     void (async () => {
       const out = await readOutbox(() => api.fetchOutbox(botId))
       const relayed = await relayedFiles(botId, JSON.parse(relayKey) as Record<string, string[]>)
-      if (!alive) return
+      if (!alive || revision !== listRevision.current) return
       setFiles(orderFiles([...out.files, ...relayed]))
       setReason(out.reason)
       setDir(out.dir)
@@ -64,6 +69,17 @@ export function useOutboxFiles() {
       alive = false
     }
   }, [botId, nonce, settledTurn, relayKey])
+
+  useEffect(() => {
+    if (!botId) return
+    const update = (owner: string, name: string) => {
+      listRevision.current += 1
+      setFiles((current) => current.filter((file) => (file.owner ?? botId) !== owner || file.name !== name))
+      setNonce((n) => n + 1)
+    }
+    outboxRemovals.add(update)
+    return () => { outboxRemovals.delete(update) }
+  }, [botId])
 
   const dropFile = (name: string, owner: string | undefined) =>
     setFiles((fs) => fs.filter((f) => f.name !== name || f.owner !== owner))
@@ -156,13 +172,28 @@ export function useOutboxFiles() {
     }
   }
 
+  const remove = async ({ name, owner }: OutboxFile) => {
+    if (!botId) return
+    const from = owner ?? botId
+    const mine = { bot: from, name, mode: 'delete' as const }
+    setBusy(mine)
+    try {
+      const attachment = await api.deleteOutboxFile(from, name)
+      forgetOutboxPreview(from, name)
+      if (attachment) forgetAttachmentPreview(attachment)
+      for (const update of outboxRemovals) update(from, name)
+    } finally {
+      setBusy((current) => current === mine ? null : current)
+    }
+  }
+
   const refresh = () => {
     if (!botId) return
     setLoadedFor(null)
     setNonce((n) => n + 1)
   }
 
-  return { botId, files, reason, dir, kept, fetchedAt, now, loadedFor, busy, refresh, download, openPreview }
+  return { botId, files, reason, dir, kept, fetchedAt, now, loadedFor, busy, refresh, download, openPreview, remove }
 }
 
 async function relayedFiles(selfId: string, refs: Record<string, string[]>): Promise<OutboxFile[]> {

@@ -263,7 +263,11 @@ export class HttpTransport implements Transport {
       ctl.abort()
     }, limitMs)
     try {
-      const send = (tok: string) => fetch(`/api${path}`, { headers: tok ? { 'X-AM-Token': tok } : {}, signal: ctl.signal })
+      const send = (tok: string) => fetch(`/api${path}`, {
+        headers: tok ? { 'X-AM-Token': tok } : {},
+        signal: ctl.signal,
+        ...(path.startsWith('/attachments/') ? { cache: 'no-cache' } : {}),
+      })
       const res = await untilAborted(this.withFreshToken(send, async (r) => r, ctl.signal), ctl.signal)
       if (!res.ok) {
         const parsed = parseText(res.status, await untilAborted(res.text().catch(() => ''), ctl.signal))

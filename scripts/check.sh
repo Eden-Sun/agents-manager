@@ -316,9 +316,10 @@ check_ops() {
         echo "destructive-canary arm 失敗：護欄沒有裝起來，不能在沒有保護的情況下跑 ops 測試" >&2
         exit 1
     fi
-    local tests=()
-    for t in scripts/*_test.sh scripts/ops/*_test.sh scripts/agm_test.py; do
+    local tests=() slowest=(scripts/ops/daemon-swap_test.sh scripts/ops/disk-gc_test.sh scripts/ops/release-triage-kick_test.sh)
+    for t in "${slowest[@]}" scripts/*_test.sh scripts/ops/*_test.sh scripts/agm_test.py; do
         [ -f "$t" ] || continue
+        case " ${tests[*]:-} " in *" $t "*) continue ;; esac
         if [ "$selected" != __all__ ] && ! grep -qxF -- "$t" <<<"$selected"; then continue; fi
         tests+=("$t")
     done

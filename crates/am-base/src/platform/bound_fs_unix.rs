@@ -154,14 +154,18 @@ pub fn link_in(dir: &File, old: &OsStr, new: &OsStr) -> io::Result<()> {
 /// 避免使用 hard link + unlink 發布時在兩呼叫間留下 `nlink > 1` 的空窗，
 /// 導致並行讀取者因硬連結防護檢查（`nlink == 1`）誤報 `PermissionDenied`。
 pub fn rename_noreplace_in(dir: &File, old: &OsStr, new: &OsStr) -> io::Result<()> {
+    rename_noreplace_between(dir, old, dir, new)
+}
+
+pub(crate) fn rename_noreplace_between(from: &File, old: &OsStr, to: &File, new: &OsStr) -> io::Result<()> {
     let old = entry_cstr(old)?;
     let new = entry_cstr(new)?;
     #[cfg(target_os = "linux")]
     let rc = unsafe {
         libc::renameat2(
-            dir.as_raw_fd(),
+            from.as_raw_fd(),
             old.as_ptr(),
-            dir.as_raw_fd(),
+            to.as_raw_fd(),
             new.as_ptr(),
             libc::RENAME_NOREPLACE,
         )
@@ -169,9 +173,9 @@ pub fn rename_noreplace_in(dir: &File, old: &OsStr, new: &OsStr) -> io::Result<(
     #[cfg(target_os = "macos")]
     let rc = unsafe {
         libc::renameatx_np(
-            dir.as_raw_fd(),
+            from.as_raw_fd(),
             old.as_ptr(),
-            dir.as_raw_fd(),
+            to.as_raw_fd(),
             new.as_ptr(),
             libc::RENAME_EXCL,
         )
@@ -185,9 +189,9 @@ pub fn rename_noreplace_in(dir: &File, old: &OsStr, new: &OsStr) -> io::Result<(
     let err = io::Error::last_os_error();
     #[cfg(target_os = "linux")]
     if matches!(err.raw_os_error(), Some(libc::ENOSYS | libc::EINVAL)) {
-        let rc = unsafe { libc::linkat(dir.as_raw_fd(), old.as_ptr(), dir.as_raw_fd(), new.as_ptr(), 0) };
+        let rc = unsafe { libc::linkat(from.as_raw_fd(), old.as_ptr(), to.as_raw_fd(), new.as_ptr(), 0) };
         if rc == 0 {
-            let _ = unsafe { libc::unlinkat(dir.as_raw_fd(), old.as_ptr(), 0) };
+            let _ = unsafe { libc::unlinkat(from.as_raw_fd(), old.as_ptr(), 0) };
             return Ok(());
         }
         return Err(io::Error::last_os_error());
@@ -217,6 +221,24 @@ pub fn make_new_dir_in(dir: &File, name: &OsStr, mode: u32) -> io::Result<File> 
         return Err(io::Error::last_os_error());
     }
     open_dir_entry_in(dir, name)
+}
+
+pub(crate) fn remove_empty_dir_in(dir: &File, name: &OsStr, child: &File) -> io::Result<()> {
+    let name = entry_cstr(name)?;
+    let meta = child.metadata()?;
+    let mut current = std::mem::MaybeUninit::<libc::stat>::uninit();
+    if unsafe { libc::fstatat(dir.as_raw_fd(), name.as_ptr(), current.as_mut_ptr(), libc::AT_SYMLINK_NOFOLLOW) } != 0 {
+        return Err(io::Error::last_os_error());
+    }
+    let current = unsafe { current.assume_init() };
+    if current.st_dev as u64 != meta.dev() || current.st_ino != meta.ino() {
+        return Err(io::Error::other("directory was replaced"));
+    }
+    if unsafe { libc::unlinkat(dir.as_raw_fd(), name.as_ptr(), libc::AT_REMOVEDIR) } == 0 {
+        Ok(())
+    } else {
+        Err(io::Error::last_os_error())
+    }
 }
 
 pub fn remove_tree_in(dir: &File, name: &OsStr) -> io::Result<()> {

@@ -190,8 +190,13 @@ use crate::lifecycle::poller::codex_session_refresh::test_seams::*;
             let bot = db::bot(&env.app.db, &run.bot_id).await.unwrap().unwrap();
             let fence = crate::lifecycle::client_for_run(&env.app, &run).await.unwrap().fence;
             crate::race_point::arm("codex_session_refresh_before_write", &run_id, move || async move {
-                if case == "fence" { fence.conn().bump_generation_for_test(); }
-                else { tokio::time::sleep(Duration::from_millis(5100)).await; }
+                if case == "fence" {
+                    fence.conn().bump_generation_for_test();
+                } else {
+                    tokio::time::pause();
+                    tokio::time::advance(Duration::from_millis(5100)).await;
+                    tokio::time::resume();
+                }
             });
             assert!(refresh(&env.app, &run, &bot, &turn).await.is_none(), "{case}");
             assert!(db::run(&env.app.db, &run_id).await.unwrap().unwrap().native_session_id.is_none(), "{case}");

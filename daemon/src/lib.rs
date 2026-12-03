@@ -260,6 +260,8 @@ mod ingress_ports;
 mod testing;
 #[cfg(test)]
 mod test_home;
+#[cfg(all(test, target_os = "linux"))]
+mod test_sqlite;
 #[cfg(test)]
 mod timestamp_compat_tests;
 #[cfg(test)]
