@@ -718,6 +718,7 @@ pub(crate) async fn reconcile_host_locked(app: &impl ReconcileHostEnv, host: &st
                     }
                 }
                 let status = agent.agent_status.normalized().as_str().to_string();
+                let mut tx = app.db().begin().await?;
                 sqlx::query("UPDATE runs SET pane_id=?, workspace_id=?, tab_id=?, agent_status=?, agent_name=COALESCE(?, agent_name), herdr_session=COALESCE(herdr_session, ?), native_session_id=COALESCE(native_session_id, ?), terminal_id=COALESCE(terminal_id, ?), state=CASE WHEN state='starting' OR (state='stopping' AND ?=0) THEN 'running' ELSE state END WHERE id=?")
                     .bind(&agent.pane_id)
                     .bind(&agent.workspace_id)
@@ -729,8 +730,10 @@ pub(crate) async fn reconcile_host_locked(app: &impl ReconcileHostEnv, host: &st
                     .bind(agent.terminal_id.as_deref().filter(|id| !id.trim().is_empty()))
                     .bind(preserve_stopping)
                     .bind(&run.id)
-                    .execute(app.db())
+                    .execute(&mut *tx)
                     .await?;
+                db::clear_sleep_for_running_run(&mut tx, &run.id).await?;
+                tx.commit().await?;
                 if run.pane_id.as_deref() != Some(agent.pane_id.as_str()) {
                     if let Some(old) = run.pane_id.as_deref() {
                         app.unwatch_pane_on_session(host, &session, old).await;
@@ -785,6 +788,7 @@ pub(crate) async fn reconcile_host_locked(app: &impl ReconcileHostEnv, host: &st
                 }
                 let run_id = db::ulid();
                 let status = agent.agent_status.normalized().as_str().to_string();
+                let mut tx = app.db().begin().await?;
                 sqlx::query(
                     "INSERT INTO runs (id, bot_id, state, agent_status, workspace_id, pane_id, tab_id, adopted, agent_name, herdr_session, native_session_id, started_at)
                      VALUES (?,?,'running',?,?,?,?,1,?,?,?,?)",
@@ -799,13 +803,15 @@ pub(crate) async fn reconcile_host_locked(app: &impl ReconcileHostEnv, host: &st
                 .bind(&session)
                 .bind(crate::lifecycle::dead_panes::herdr_session_id(agent))
                 .bind(db::now())
-                .execute(app.db())
+                .execute(&mut *tx)
                 .await?;
                 sqlx::query("UPDATE projects SET workspace_id=? WHERE id=? AND workspace_id IS NULL")
                     .bind(&agent.workspace_id)
                     .bind(&bot.project_id)
-                    .execute(app.db())
+                    .execute(&mut *tx)
                     .await?;
+                db::clear_sleep_for_running_run(&mut tx, &run_id).await?;
+                tx.commit().await?;
                 app.watch_pane_on_session(host, &session, &agent.pane_id).await;
                 if bot.kind == "codex" {
                     app.schedule_codex_notice_capture(&bot.id, &run_id);
@@ -1118,6 +1124,7 @@ async fn adopt_child(
     .bind(&now)
     .execute(&mut *tx)
     .await?;
+    db::clear_sleep_for_running_run(&mut tx, &run_id).await?;
     let expiry = db::ts_sql("expires_at");
     let pending: Vec<(String, String, String)> = sqlx::query_as(&format!(
         "SELECT spawn_id,parent_bot_id,child_name FROM child_credentials WHERE host=? AND herdr_session=? AND pane_id=? AND state='pending' AND {expiry}>?"

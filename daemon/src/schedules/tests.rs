@@ -1219,6 +1219,8 @@ mod from_base {
         ended_session(&e, &bot.id, "sid-base", None).await;
         call(&e, "lock", &bot.id, RequestPrincipal::User).await.unwrap();
         let run1 = lifecycle::start_bot(&e.app, &bot.id).await.unwrap();
+        sqlx::query("INSERT INTO bot_sleeps (bot_id, idle_minutes, slept_at) VALUES (?,90,?)")
+            .bind(&bot.id).bind(db::now()).execute(&e.app.db).await.unwrap();
         let before = started_args(&e).len();
         let s = from_base_schedule(&e, &bot.id, 0).await;
         let occ = pending(&e.app, &s).await;
@@ -1228,6 +1230,8 @@ mod from_base {
         assert_eq!(&args.last().unwrap()[..2], ["fork", "sid-base"], "{args:?}");
         let run2 = db::active_run(&e.app.db, &bot.id).await.unwrap().unwrap().id;
         assert_ne!(run2, run1, "新的 run");
+        assert_eq!(sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM bot_sleeps WHERE bot_id=?")
+            .bind(&bot.id).fetch_one(&e.app.db).await.unwrap(), 0);
         let o = store::get_occurrence(&e.app.db, &occ).await.unwrap().unwrap();
         assert_eq!(o.status, "queued");
         assert!(o.turn_id.is_some());

@@ -1627,7 +1627,7 @@ pub async fn state_json(app: &Arc<App>) -> Result<Value, LcError> {
                 "agent_name": run.as_ref().and_then(|r| r.agent_name.clone()).unwrap_or_else(|| crate::config::agent_name(&p.label, &b.id)),
                 "run": run_v,
                 "preview": previews.get(&b.id),
-                "asleep": asleep.get(&b.id).map(|(at, mins)| json!({"since": at, "idle_minutes": mins})),
+                "asleep": crate::supervisor::idle_sleep::asleep_json(asleep.get(&b.id), run.as_ref()),
                 "queued_turn": queued_turn,
                 "lamp": lamp(bot_connected, run.as_ref()),
                 "unread": unread.get(&b.id).copied().unwrap_or(0),

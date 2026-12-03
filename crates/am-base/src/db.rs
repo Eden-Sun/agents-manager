@@ -110,6 +110,16 @@ CREATE TABLE IF NOT EXISTS runs (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS runs_one_active ON runs(bot_id) WHERE state IN ('starting','running','stopping');
 CREATE INDEX IF NOT EXISTS runs_pane ON runs(pane_id);
+-- §6.11：被 AGM 因為閒置收起來的 bot。有這一列 = 它不是壞掉也不是使用者關的，是睡著的，
+-- 下次要用時得用 `--resume <native_session_id>` 接回原本那段對話。叫醒成功就把列刪掉。
+CREATE TABLE IF NOT EXISTS bot_sleeps (
+  bot_id TEXT PRIMARY KEY,
+  native_session_id TEXT,
+  -- 收起來時已經閒置幾分鐘。
+  idle_minutes INTEGER NOT NULL DEFAULT 0,
+  reason TEXT NOT NULL DEFAULT 'idle',
+  slept_at TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS relay_requests (
   id TEXT PRIMARY KEY,
   from_bot_id TEXT NOT NULL REFERENCES bots(id),
@@ -1960,6 +1970,14 @@ pub async fn rebase_active_run_host_epoch(pool: &SqlitePool, host: &str, epoch: 
         .execute(pool)
         .await?;
     Ok(res.rows_affected())
+}
+
+pub async fn clear_sleep_for_running_run(conn: &mut sqlx::SqliteConnection, run_id: &str) -> std::result::Result<(), sqlx::Error> {
+    sqlx::query("DELETE FROM bot_sleeps WHERE bot_id = (SELECT bot_id FROM runs WHERE id = ? AND state = 'running')")
+        .bind(run_id)
+        .execute(conn)
+        .await?;
+    Ok(())
 }
 
 pub async fn active_run(pool: &SqlitePool, bot_id: &str) -> Result<Option<Run>> {

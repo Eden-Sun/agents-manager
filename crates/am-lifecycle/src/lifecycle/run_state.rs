@@ -33,7 +33,13 @@ pub async fn transition(
     to: &str,
     agent_status: Option<&str>,
 ) -> Result<Moved, sqlx::Error> {
-    cas(&mut *db.acquire().await?, run_id, from, to, agent_status, "").await
+    if to != "running" || !from.contains(&"starting") {
+        return cas(&mut *db.acquire().await?, run_id, from, to, agent_status, "").await;
+    }
+    let mut tx = db.begin().await?;
+    let moved = transition_on(&mut tx, run_id, from, to, agent_status).await?;
+    tx.commit().await?;
+    Ok(moved)
 }
 
 /// [`transition`] 的交易內版本：轉移要跟別的寫入一起成立或一起不成立時用（例如 stop 記 `stopping` 與撤回，#199）。
@@ -44,7 +50,11 @@ pub async fn transition_on(
     to: &str,
     agent_status: Option<&str>,
 ) -> Result<Moved, sqlx::Error> {
-    cas(conn, run_id, from, to, agent_status, "").await
+    let moved = cas(conn, run_id, from, to, agent_status, "").await?;
+    if moved == Moved::Applied && to == "running" && from.contains(&"starting") {
+        db::clear_sleep_for_running_run(conn, run_id).await?;
+    }
+    Ok(moved)
 }
 
 /// 終態改標：`exited ↔ stopped`，只改「這顆為什麼停」，不復活任何東西。`stopped` 是「使用者要它停」——incident 探針

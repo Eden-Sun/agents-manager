@@ -109,3 +109,32 @@ async fn starting_a_sleeping_bot_with_bad_resume_params_is_refused_before_waking
     let sleeps: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM bot_sleeps WHERE bot_id = ?").bind(&bot.id).fetch_one(&app.db).await.unwrap();
     assert_eq!(sleeps, 1);
 }
+
+#[tokio::test]
+async fn state_hides_a_stale_sleep_marker_only_while_the_run_is_starting_or_running() {
+    let e = tt::env().await;
+    let (bot, run) = resumed_run(&e.app, &e.project_id, "stale-marker", None).await;
+    sqlx::query("INSERT INTO bot_sleeps (bot_id, idle_minutes, slept_at) VALUES (?,90,?)")
+        .bind(&bot)
+        .bind(db::now())
+        .execute(&e.app.db)
+        .await
+        .unwrap();
+    for (state, asleep) in [("running", false), ("starting", false), ("stopping", true), ("stopped", true)] {
+        sqlx::query("UPDATE runs SET state=? WHERE id=?").bind(state).bind(&run).execute(&e.app.db).await.unwrap();
+        let snapshot = state_json(&e.app).await.unwrap();
+        let row = snapshot["projects"].as_array().unwrap().iter()
+            .flat_map(|project| project["bots"].as_array().unwrap())
+            .find(|row| row["id"] == bot).unwrap();
+        let supervisor = crate::supervisor::sanitized_state(&e.app).await.unwrap();
+        let sanitized = supervisor["bots"].as_array().unwrap().iter().find(|row| row["id"] == bot).unwrap();
+        for bot_row in [row, sanitized] {
+            let info = bot_row.get("asleep").expect("asleep field");
+            if asleep {
+                assert_eq!(info["idle_minutes"], 90, "{state}: {bot_row}");
+            } else {
+                assert!(info.is_null(), "{state}: {bot_row}");
+            }
+        }
+    }
+}

@@ -135,6 +135,8 @@ mod tests {
         let bot = autostart_bot(&env, "auto").await;
         crate::lifecycle::start_bot(&env.app, &bot.id).await.unwrap();
         autostart_done(&env.app);
+        sqlx::query("INSERT INTO bot_sleeps (bot_id, idle_minutes, slept_at) VALUES (?,90,?)")
+            .bind(&bot.id).bind(db::now()).execute(&env.app.db).await.unwrap();
         herdr_forgets_everything(&env).await;
 
         crate::reconcile::reconcile_host(&env.app, config::LOCAL_HOST).await.unwrap();
@@ -144,6 +146,8 @@ mod tests {
         assert_eq!(runs.len(), 2, "舊的收掉、新的起來：{runs:?}");
         assert_eq!(runs[0], ("exited".into(), Some("agent not found during reconcile".into())));
         assert_eq!(runs[1].0, "running");
+        assert_eq!(sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM bot_sleeps WHERE bot_id=?")
+            .bind(&bot.id).fetch_one(&env.app.db).await.unwrap(), 0);
         let events = bot_lost_events(&env.app, &bot.id).await;
         assert_eq!(events.len(), 1, "立刻推一則 inbox：{events:?}");
         assert_eq!(events[0]["outcome"], "restarted");

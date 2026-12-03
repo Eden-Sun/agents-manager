@@ -870,8 +870,13 @@ async fn a_production_instance_still_adopts_through_reconcile_and_the_default_se
         "workspace_id": ws.workspace_id, "tab_id": pane.tab_id, "pane_id": pane.pane_id,
         "cwd": "/tmp/p"})];
     register_ended_identity(&env, &bot, &pane).await;
+    sqlx::query("INSERT INTO bot_sleeps (bot_id, idle_minutes, slept_at) VALUES (?,90,?)")
+        .bind(&bot).bind(db::now()).execute(&app.db).await.unwrap();
     super::reconcile_host(&app, crate::config::LOCAL_HOST).await.unwrap();
     assert_eq!(run_of(&app, &bot).await.expect("reconcile 照收").adopted, 1);
+
+    assert_eq!(sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM bot_sleeps WHERE bot_id=?")
+        .bind(&bot).fetch_one(&app.db).await.unwrap(), 0);
 
     let repo = env.repo.to_string_lossy().to_string();
     let (pid, path, alfa) = (env.project_id.clone(), repo.clone(), bot.clone());

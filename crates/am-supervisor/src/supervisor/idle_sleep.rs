@@ -568,8 +568,8 @@ async fn clear_asleep(db: &SqlitePool, bot_id: &str) {
     let _ = sqlx::query("DELETE FROM bot_sleeps WHERE bot_id = ?").bind(bot_id).execute(db).await;
 }
 
-async fn read_asleep(db: &SqlitePool, bot_id: &str) -> anyhow::Result<Option<(String, i64)>> {
-    Ok(sqlx::query_as::<_, (String, i64)>("SELECT slept_at, idle_minutes FROM bot_sleeps WHERE bot_id = ?")
+async fn read_asleep(db: &SqlitePool, bot_id: &str) -> anyhow::Result<Option<(String, i64, Option<String>)>> {
+    Ok(sqlx::query_as("SELECT slept_at, idle_minutes, native_session_id FROM bot_sleeps WHERE bot_id = ?")
         .bind(bot_id)
         .fetch_optional(db)
         .await?)
@@ -579,7 +579,7 @@ async fn read_asleep(db: &SqlitePool, bot_id: &str) -> anyhow::Result<Option<(St
 #[cfg(any(test, feature = "test-hooks"))]
 #[doc(hidden)]
 pub async fn read_asleep_for_test(db: &SqlitePool, bot_id: &str) -> anyhow::Result<Option<(String, i64)>> {
-    read_asleep(db, bot_id).await
+    Ok(read_asleep(db, bot_id).await?.map(|(at, mins, _)| (at, mins)))
 }
 
 /// 所有被收起來的 bot：`bot_id -> (slept_at, idle_minutes)`。狀態 JSON 一次讀完，不必每顆問一次。
@@ -591,6 +591,13 @@ pub async fn all_asleep(app: &impl crate::capabilities::Db) -> std::collections:
         .into_iter()
         .map(|(id, at, mins)| (id, (at, mins)))
         .collect()
+}
+
+pub fn asleep_json(marker: Option<&(String, i64)>, run: Option<&db::Run>) -> Option<serde_json::Value> {
+    if run.is_some_and(|r| r.state != "stopping") {
+        return None;
+    }
+    marker.map(|(at, mins)| json!({"since": at, "idle_minutes": mins}))
 }
 
 async fn say(app: &(impl crate::capabilities::Db + crate::supervisor::ports::TurnOps), bot_id: &str, text: &str) {
@@ -761,18 +768,21 @@ pub async fn wake(app: &(impl crate::capabilities::BotLocks + crate::capabilitie
 /// [`wake`]，呼叫端已經握著這顆 bot 的鎖。`prompt` 用這個：叫醒與後面建回合在同一次持鎖裡，巡邏不會夾在
 /// 「叫醒檢查過了」與「拿到鎖」之間把剛檢查過的 bot 收掉（那樣 prompt 拿到鎖只會看到 409 `bot has no active run`）。
 pub async fn wake_locked(app: &(impl crate::capabilities::Db + crate::capabilities::Emit + crate::supervisor::ports::TurnOps), bot_id: &str, why: &str) -> anyhow::Result<bool> {
-    let Some((_, mins)) = read_asleep(app.db(), bot_id).await? else { return Ok(false) };
+    let Some((_, mins, session)) = read_asleep(app.db(), bot_id).await? else { return Ok(false) };
     if let Some(run) = db::active_run(app.db(), bot_id).await? {
-        if run.state == "stopping" {
-            return Ok(false);
+        if run.state == "running" {
+            clear_asleep(app.db(), bot_id).await;
         }
-        clear_asleep(app.db(), bot_id).await;
         return Ok(false);
     }
-    let resumed = StartOpts { resume_native: true, resume_required: true, ..Default::default() };
+    let resumed = StartOpts {
+        resume_native: true,
+        resume_required: true,
+        resume_session: session.filter(|sid| !sid.trim().is_empty()),
+        ..Default::default()
+    };
     match app.start_bot_locked_with(bot_id, resumed).await {
         Ok(run_id) => {
-            clear_asleep(app.db(), bot_id).await;
             tracing::info!(bot = %bot_id, run = %run_id, why, "woke a sleeping bot with --resume");
             say(
                 app,
@@ -787,7 +797,6 @@ pub async fn wake_locked(app: &(impl crate::capabilities::Db + crate::capabiliti
             let reason = v.get("resume_reason").and_then(|r| r.as_str()).unwrap_or("unknown").to_string();
             match app.start_bot_locked_with(bot_id, StartOpts::default()).await {
                 Ok(run_id) => {
-                    clear_asleep(app.db(), bot_id).await;
                     tracing::warn!(bot = %bot_id, run = %run_id, why, reason, "woke a sleeping bot, but its old session could not be resumed");
                     say(
                         app,
