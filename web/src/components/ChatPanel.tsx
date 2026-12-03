@@ -429,8 +429,13 @@ export function LiveReplyBubble({
   const waiting = useAgyWaiting(botId)
 
   if (!active) return null
-  const abandonAction = abandon ? <AbandonTurnAction botId={botId} /> : undefined
-  if (waiting) return <AgyWaitingBubble botId={botId} from={from} action={abandonAction} />
+  const liveActions = (
+    <span className="live-actions">
+      <BotRecheckAction botId={botId} />
+      {abandon ? <AbandonTurnAction botId={botId} /> : null}
+    </span>
+  )
+  if (waiting) return <AgyWaitingBubble botId={botId} from={from} action={liveActions} />
   return (
     <LiveBubble
       text={text}
@@ -439,12 +444,7 @@ export function LiveReplyBubble({
       kind={kind}
       from={from}
       botId={botId}
-      action={
-        <span className="live-actions">
-          <BotRecheckAction botId={botId} />
-          {abandon ? <AbandonTurnAction botId={botId} /> : null}
-        </span>
-      }
+      action={liveActions}
     />
   )
 }

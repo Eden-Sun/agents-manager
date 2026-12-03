@@ -46,3 +46,23 @@ test('卡住超過一小時與過期資料各有提示', async () => {
   assert.match(text, /上次回報/)
   assert.match(text, /可能卡住：傳訊息請 agy 取消/)
 })
+
+test('agy 等背景工作的泡泡也有「重新偵測狀態」與「強制中止」，和進行中泡泡同一組按鈕', async () => {
+  const old = new Date(Date.now() - 10 * 60_000).toISOString()
+  useStore.setState({ bots: [bot], runs: { b1: run() }, turns: { b1: { t1: { ...turn('t1', 'in_flight'), created_at: old } } } })
+  await mount(<LiveReplyBubble botId="b1" kind="agy" abandon />)
+  const bubble = document.querySelector('.agy-waiting')!
+  const actions = bubble.querySelector('.msg-meta-below .live-actions')!
+  const labels = [...actions.querySelectorAll('button')].map((b) => b.textContent ?? '')
+  assert.equal(labels.length, 2, JSON.stringify(labels))
+  assert.equal(labels[0], '重新偵測狀態')
+  assert.match(labels[1], /^強制中止/)
+  assert.equal(document.querySelectorAll('.live-actions').length, 1, '只有一組按鈕')
+})
+
+test('沒有解除權限（非 abandon）的 agy 等待泡泡只留重新偵測狀態', async () => {
+  useStore.setState({ bots: [bot], runs: { b1: run() }, turns: { b1: { t1: turn('t1', 'in_flight') } } })
+  await mount(<LiveReplyBubble botId="b1" kind="agy" />)
+  const labels = [...document.querySelectorAll('.agy-waiting .live-actions button')].map((b) => b.textContent)
+  assert.deepEqual(labels, ['重新偵測狀態'])
+})
