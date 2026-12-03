@@ -228,7 +228,11 @@ async fn a_codex_child_restarted_in_its_pane_is_recorded_idle_once_ready() {
         "workspace_id": ws.workspace_id, "tab_id": kid_pane.tab_id, "pane_id": kid_pane.pane_id,
         "cwd": "/tmp/p"})];
 
+    sqlx::query("INSERT INTO bot_sleeps (bot_id,idle_minutes,slept_at) VALUES (?,90,?)")
+        .bind(&kid).bind(db::now()).execute(app.db()).await.unwrap();
     let run_id = restart_child_in_pane(&app, &kid).await.unwrap();
+    assert_eq!(sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM bot_sleeps WHERE bot_id=?")
+        .bind(&kid).fetch_one(app.db()).await.unwrap(), 0);
 
     let status: String = sqlx::query_scalar("SELECT agent_status FROM runs WHERE id=?").bind(&run_id).fetch_one(app.db()).await.unwrap();
     assert_eq!(status, "idle", "ready 之後要記下折過的狀態，不能留在 unknown");

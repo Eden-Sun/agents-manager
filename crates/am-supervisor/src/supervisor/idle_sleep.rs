@@ -540,9 +540,6 @@ pub mod test_ps {
 /// 而 [`wake`] 對一顆其實還活著的 bot 只會把這列清掉，不會誤動它——反過來（停完才寫）
 /// 死在中間就變成一顆沒人知道要 `--resume` 叫醒的 bot。
 async fn mark_asleep(db: &SqlitePool, c: &Cand, session: Option<&str>) -> anyhow::Result<()> {
-    if read_asleep(db, &c.bot_id).await?.is_some() {
-        return Ok(());
-    }
     sqlx::query(
         "INSERT INTO bot_sleeps (bot_id, native_session_id, idle_minutes, reason, slept_at)
          VALUES (?,?,?,'idle',?)

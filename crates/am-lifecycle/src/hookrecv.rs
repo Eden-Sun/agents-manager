@@ -1373,6 +1373,35 @@ struct TerminalSubmit {
     created: bool,
 }
 
+/// `UserPromptSubmit` 最多比 `-> working` 邊開的外部回合早這麼多秒；更早的屬於前一個回合。
+const SUBMIT_LEADS_TURN_SECS: i64 = 10;
+
+/// 這一則送出證明不了屬於在飛的外部回合：比回合早太多，或同一個 run 之後已經有別的送出／Stop。
+/// 不寫的那一句由回合自己的送出或 Stop 補上；寫錯回合沒有東西會改回來。
+async fn submit_predates_turn(
+    conn: &mut sqlx::SqliteConnection,
+    run: &db::Run,
+    received_at: Option<&str>,
+    opened_at: &str,
+) -> Result<bool> {
+    let Some(received) = received_at else { return Ok(false) };
+    let parse = |s: &str| chrono::DateTime::parse_from_rfc3339(s).ok();
+    let (Some(fired), Some(opened)) = (parse(received), parse(opened_at)) else { return Ok(true) };
+    if opened - fired > chrono::Duration::seconds(SUBMIT_LEADS_TURN_SECS) {
+        return Ok(true);
+    }
+    Ok(sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM hook_events e WHERE e.bot_id=? AND e.provider='claude'
+            AND julianday(e.received_at)>julianday(?)
+            AND json_extract(e.body_json,'$.run_id')=?
+            AND json_extract(e.body_json,'$.payload.hook_event_name') IN ('UserPromptSubmit','Stop','StopFailure')
+            AND COALESCE(json_extract(e.body_json,'$.payload.agent_id'),'')=''
+            AND COALESCE(json_extract(e.body_json,'$.payload.agent_type'),'')='')",
+    )
+    .bind(&run.bot_id).bind(received).bind(&run.id)
+    .fetch_one(conn).await?)
+}
+
 async fn open_terminal_submit(
     app: &impl HookHost,
     run: &db::Run,
@@ -1406,12 +1435,12 @@ async fn open_terminal_submit(
             return Ok(None);
         }
     }
-    let active: Option<(String, String)> = sqlx::query_as(
-        "SELECT id,origin FROM turns WHERE run_id=? AND status='in_flight'",
+    let active: Option<(String, String, String)> = sqlx::query_as(
+        "SELECT id,origin,created_at FROM turns WHERE run_id=? AND status='in_flight'",
     ).bind(&run.id).fetch_optional(&mut *tx).await?;
     let (turn, created) = match active {
-        Some((turn, origin)) => {
-            if origin != "external" {
+        Some((turn, origin, opened_at)) => {
+            if origin != "external" || submit_predates_turn(&mut tx, run, body.received_at.as_deref(), &opened_at).await? {
                 return Ok(None);
             }
             if let Some(event) = event_id {

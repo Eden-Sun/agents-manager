@@ -249,12 +249,12 @@ pub enum ClaudeIdleEvidence {
     Unknown,
 }
 
-pub fn claude_idle_evidence(run_id: &str, screen: Option<&str>, background_jobs: u32) -> ClaudeIdleEvidence {
+pub fn claude_idle_evidence(run_id: &str, screen: Option<&str>, background_jobs: Option<u32>) -> ClaudeIdleEvidence {
     use crate::capture::claude::{active_status_row, composer_status_rows, is_mode_row};
     use ClaudeIdleEvidence::{Idle, Unknown, Working};
 
     let Some(screen) = screen else { return Unknown };
-    if background_jobs > 0 || crate::compacting::hook_is_active(run_id, chrono::Utc::now()) {
+    if background_jobs.is_some_and(|n| n > 0) || crate::compacting::hook_is_active(run_id, chrono::Utc::now()) {
         return Working;
     }
     let lines: Vec<_> = screen.lines().collect();
@@ -270,7 +270,7 @@ pub fn claude_idle_evidence(run_id: &str, screen: Option<&str>, background_jobs:
         {
             return Working;
         }
-        return Idle;
+        return if background_jobs.is_some() { Idle } else { Unknown };
     }
     let slash_menu = tail.iter().any(|line| {
         line.strip_prefix("  ❯ /").is_some_and(|entry| entry.split_once("  ").is_some())
@@ -333,7 +333,7 @@ pub(super) async fn settle_stale_working(app: &impl LcHost, run: &db::Run) -> an
         return Ok(false);
     }
     let screen = client.pane_read(pane, "recent_unwrapped", 160).await.ok();
-    let background = crate::background_jobs::known(app, &run.id).unwrap_or_default();
+    let background = crate::background_jobs::known(app, &run.id);
     if claude_idle_evidence(&run.id, screen.as_ref().map(|s| s.text.as_str()), background) != ClaudeIdleEvidence::Idle {
         return Ok(false);
     }
@@ -432,7 +432,7 @@ pub(super) async fn claude_working_report(
     let Some(pane) = run.pane_id.as_deref() else { return Ok(Unknown) };
     let Ok(client) = client_for_run(app, run).await else { return Ok(Unknown) };
     let screen = client.pane_read(pane, "recent_unwrapped", 160).await.ok();
-    let background = crate::background_jobs::known(app, &run.id).unwrap_or_default();
+    let background = crate::background_jobs::known(app, &run.id);
     let evidence = claude_idle_evidence(&run.id, screen.as_ref().map(|s| s.text.as_str()), background);
     Ok(client.fence.run_current(Box::pin(async {
         match idle_receipt_activity(app.db(), run).await? {

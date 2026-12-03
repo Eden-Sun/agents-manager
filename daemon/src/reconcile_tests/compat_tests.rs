@@ -211,8 +211,12 @@ async fn nr1791_adoption_reuses_native_identity_instead_of_child_nickname() {
     let agent: crate::herdr::AgentInfo = serde_json::from_value(json!({"name":"renamed","agent":"claude","agent_status":"idle",
         "workspace_id":ws.workspace_id,"tab_id":root.tab_id,"pane_id":root.pane_id,
         "agent_session":{"kind":"id","value":"native-child"}})).unwrap();
+    sqlx::query("INSERT INTO bot_sleeps (bot_id,idle_minutes,slept_at) VALUES (?,90,?)")
+        .bind(&kid).bind(db::now()).execute(&app.db).await.unwrap();
     let id = super::adopt_child(app,"local",&client,"test",&agent,"renamed",&parent,"new-display","new-display","claude").await.unwrap();
     assert_eq!(id, kid, "renaming must reuse the proven native identity");
+    assert_eq!(sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM bot_sleeps WHERE bot_id=?")
+        .bind(&kid).fetch_one(&app.db).await.unwrap(), 0);
     sqlx::query("UPDATE runs SET state='exited' WHERE bot_id=?").bind(&kid).execute(&app.db).await.unwrap();
     let mut reused = agent.clone();
     reused.pane_id = other.pane_id;
@@ -910,6 +914,42 @@ async fn a_production_instance_still_adopts_through_reconcile_and_the_default_se
         .await
         .unwrap();
     assert_eq!(adopted, 1, "default session 照收");
+}
+
+#[tokio::test]
+async fn adoption_through_the_default_session_clears_the_sleep_marker() {
+    let env = tt::env().await;
+    let app = &env.app;
+    let path = env.repo.to_string_lossy().to_string();
+    let (project_id, project_path) = (env.project_id.clone(), path.clone());
+    app.cfg.update(move |cfg| {
+        cfg.projects.push(crate::config::ProjectCfg {
+            mode: "parent_child".into(), role_policy: Default::default(), deputy: None, specialist_dispatch: true,
+            handed_off_to: None, id: Some(project_id), path: project_path, label: "proj".into(),
+            host: crate::config::LOCAL_HOST.into(), bots: Vec::new(),
+        });
+        Ok(())
+    }).await.unwrap();
+    *env.herdr.agents.lock().unwrap() = vec![json!({
+        "name": "owned", "agent": "claude", "agent_status": "idle",
+        "workspace_id": "ws-1", "pane_id": "pane-in-default", "tab_id": "tab-1", "cwd": path,
+        "agent_session": {"agent": "claude", "kind": "id", "value": "original-session"},
+    })];
+    crate::default_session::sync(app).await.unwrap();
+    let (bot, run): (String, String) = sqlx::query_as("SELECT bot_id,id FROM runs WHERE pane_id='pane-in-default'")
+        .fetch_one(&app.db).await.unwrap();
+    for ended in [false, true] {
+        if ended {
+            sqlx::query("UPDATE runs SET state='stopped',ended_at=? WHERE id=?")
+                .bind(db::now()).bind(&run).execute(&app.db).await.unwrap();
+        }
+        sqlx::query("INSERT INTO bot_sleeps (bot_id,idle_minutes,slept_at) VALUES (?,90,?)")
+            .bind(&bot).bind(db::now()).execute(&app.db).await.unwrap();
+        crate::default_session::sync(app).await.unwrap();
+        assert_eq!(db::active_run(&app.db, &bot).await.unwrap().unwrap().id != run, ended);
+        assert_eq!(sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM bot_sleeps WHERE bot_id=?")
+            .bind(&bot).fetch_one(&app.db).await.unwrap(), 0, "ended={ended}");
+    }
 }
 
 /// Until the mock herdr was asked `method`, i.e. the reconcile is heading for a bot's lock.

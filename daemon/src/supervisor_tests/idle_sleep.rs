@@ -943,6 +943,19 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn sleeping_a_live_run_replaces_the_session_left_by_an_older_marker() {
+        let env = crate::testing::env().await;
+        let app = &env.app;
+        let (bot, _) = idle_bot(&env, "stale-marker").await;
+        sqlx::query("INSERT INTO bot_sleeps (bot_id,native_session_id,idle_minutes,slept_at) VALUES (?,'old-session',90,?)")
+            .bind(&bot).bind(db::now()).execute(&app.db).await.unwrap();
+        sleep_one(app, &stale_cand(app, &bot).await, 90).await;
+        assert!(db::active_run(&app.db, &bot).await.unwrap().is_none());
+        assert!(wake(app, &bot, "測試").await.unwrap());
+        assert!(started_with_resume(&env, "sid-1"));
+    }
+
+    #[tokio::test]
     async fn restart_clears_the_sleep_marker_and_a_later_stop_does_not_wake_it() {
         let env = crate::testing::env().await;
         let app = &env.app;

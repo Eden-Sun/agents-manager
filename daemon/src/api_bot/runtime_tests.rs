@@ -53,8 +53,13 @@ async fn native_start_and_prompt_dispatch_to_fake_provider() {
     let crid = crate::db::ulid();
     sqlx::query("INSERT INTO bots(id,project_id,name,kind,effort,fast,hook_token,created_at) VALUES(?,?,'native-api','claude-api','high',0,'fixture',?)")
         .bind(&bot).bind(&env.project_id).bind(crate::db::now()).execute(&env.app.db).await.unwrap();
+    sqlx::query("INSERT INTO bot_sleeps (bot_id,idle_minutes,slept_at) VALUES (?,90,?)")
+        .bind(&bot).bind(crate::db::now()).execute(&env.app.db).await.unwrap();
     let result = tokio::time::timeout(DEADLOCK_TIMEOUT, async {
         let run = crate::lifecycle::start_bot(&env.app, &bot).await.map_err(|_| "native start failed")?;
+        let sleeps = sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM bot_sleeps WHERE bot_id=?")
+            .bind(&bot).fetch_one(&env.app.db).await.map_err(|_| "sleep markers unreadable")?;
+        if sleeps != 0 { return Err("sleep marker survived the start"); }
         let pane: Option<String> = sqlx::query_scalar("SELECT pane_id FROM runs WHERE id=?")
             .bind(&run).fetch_one(&env.app.db).await.map_err(|_| "run missing")?;
         if pane.is_some() { return Err("API run has a pane"); }

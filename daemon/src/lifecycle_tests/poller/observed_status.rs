@@ -454,12 +454,17 @@ use crate::lifecycle::poller::observed_status::test_seams::*;
         assert_eq!(status(&f).await, "idle", "composer draft must not keep the run working");
     }
 
+    fn no_background_jobs(app: &std::sync::Arc<crate::state::App>, run_id: &str) {
+        crate::background_jobs::record(&mut app.background_jobs.lock().unwrap(), run_id, 0);
+    }
+
     async fn stale_working(f: &Fixture, minutes_ago: i64, screen: &str) -> db::Run {
         sqlx::query("UPDATE runs SET agent_status='working' WHERE id=?").bind(&f.run.id).execute(f.env.app.db()).await.unwrap();
         let old = db::iso_in(-minutes_ago * 60);
         sqlx::query("UPDATE runs SET agent_status_since=? WHERE id=?").bind(&old).bind(&f.run.id).execute(f.env.app.db()).await.unwrap();
         sqlx::query("UPDATE turns SET status='completed',completed_at=? WHERE id=?").bind(&old).bind(&f.turn).execute(f.env.app.db()).await.unwrap();
         f.env.herdr.set_screen(f.run.pane_id.as_deref().unwrap(), screen);
+        no_background_jobs(&f.env.app, &f.run.id);
         db::run(f.env.app.db(), &f.run.id).await.unwrap().unwrap()
     }
 
@@ -597,6 +602,127 @@ use crate::lifecycle::poller::observed_status::test_seams::*;
         }
     }
 
+    fn submit(run: &db::Run, prompt: &str, secs_ago: i64) -> crate::hookrecv::HookBody {
+        crate::hookrecv::HookBody {
+            provider: "claude".into(),
+            bot_id: run.bot_id.clone(),
+            run_id: Some(run.id.clone()),
+            received_at: Some(db::iso_in(-secs_ago)),
+            truncated: false,
+            payload: json!({
+                "hook_event_name": "UserPromptSubmit", "session_id": "fixture-native",
+                "prompt_id": format!("id-{prompt}"), "prompt": prompt,
+            }),
+        }
+    }
+
+    async fn deliver(app: &std::sync::Arc<crate::state::App>, hook: &crate::hookrecv::HookBody) {
+        assert!(crate::hook_inbox::accept(&app.db, hook, crate::hook_inbox::Source::Http).await.unwrap().is_new());
+        assert_eq!(crate::runners::hook_inbox::drain_once(app).await.unwrap(), 1);
+    }
+
+    async fn user_texts(app: &std::sync::Arc<crate::state::App>, turn: &str) -> Vec<String> {
+        sqlx::query_scalar("SELECT content FROM messages WHERE turn_id=? AND role='user' ORDER BY created_at")
+            .bind(turn).fetch_all(&app.db).await.unwrap()
+    }
+
+    async fn external_without_a_prompt(f: &Fixture) -> (db::Run, String) {
+        let app = &f.env.app;
+        sqlx::query("UPDATE runs SET native_session_id='fixture-native' WHERE id=?")
+            .bind(&f.run.id).execute(&app.db).await.unwrap();
+        let run = stale_working(f, 10, BUSY).await;
+        let conv = db::conversation_id(&app.db, &run.bot_id).await.unwrap();
+        let turn = db::ulid();
+        sqlx::query("INSERT INTO turns(id,conversation_id,run_id,origin,status,delivery,created_at) VALUES(?,?,?,'external','in_flight','ok',?)")
+            .bind(&turn).bind(conv).bind(&run.id).bind(db::now()).execute(&app.db).await.unwrap();
+        (run, turn)
+    }
+
+    #[tokio::test]
+    async fn a_terminal_submit_from_an_unrecorded_turn_is_not_written_into_the_next_one() {
+        let f = fixture().await;
+        let (run, turn) = external_without_a_prompt(&f).await;
+        let app = &f.env.app;
+        deliver(app, &submit(&run, "The earlier request", 45)).await;
+        assert!(user_texts(app, &turn).await.is_empty());
+        deliver(app, &submit(&run, "The current request", 0)).await;
+        assert_eq!(user_texts(app, &turn).await, ["The current request"]);
+        assert_eq!(db::in_flight_turn(&app.db, &run.id).await.unwrap().unwrap().id, turn);
+    }
+
+    #[tokio::test]
+    async fn a_terminal_submit_overtaken_by_a_later_hook_is_not_written_into_the_next_turn() {
+        for overtaken_by in ["UserPromptSubmit", "Stop"] {
+            let f = fixture().await;
+            let (run, turn) = external_without_a_prompt(&f).await;
+            let app = &f.env.app;
+            let mut later = submit(&run, "/status", 2);
+            later.payload["hook_event_name"] = json!(overtaken_by);
+            assert!(crate::hook_inbox::accept(&app.db, &later, crate::hook_inbox::Source::Http).await.unwrap().is_new());
+            sqlx::query("UPDATE hook_events SET processed_at=?").bind(db::now()).execute(&app.db).await.unwrap();
+            deliver(app, &submit(&run, "The earlier request", 4)).await;
+            assert!(user_texts(app, &turn).await.is_empty(), "{overtaken_by}");
+            deliver(app, &submit(&run, "The current request", 0)).await;
+            assert_eq!(user_texts(app, &turn).await, ["The current request"]);
+        }
+    }
+
+    #[tokio::test]
+    async fn a_terminal_submit_just_before_the_working_edge_still_names_its_turn() {
+        let f = fixture().await;
+        let (run, turn) = external_without_a_prompt(&f).await;
+        deliver(&f.env.app, &submit(&run, "The current request", 3)).await;
+        assert_eq!(user_texts(&f.env.app, &turn).await, ["The current request"]);
+    }
+
+    #[tokio::test]
+    async fn reconcile_before_the_spool_replay_does_not_call_a_run_with_background_work_idle() {
+        use crate::lifecycle::poller::{claude_working_report, ClaudeWorkingReport};
+        let f = fixture().await;
+        sqlx::query("UPDATE runs SET native_session_id='fixture-native' WHERE id=?")
+            .bind(&f.run.id).execute(&f.env.app.db).await.unwrap();
+        let run = stale_working(&f, 10, IDLE).await;
+        assert!(settle_stale_working(&f.env.app, &run).await.unwrap());
+        f.env.herdr.agents.lock().unwrap()[0] = json!({
+            "name": "agent", "agent": "claude", "agent_status": "working", "pane_id": run.pane_id,
+            "workspace_id": "ws-1", "tab_id": "tab-1",
+        });
+
+        let app = tt::restart_app(&f.env).await;
+        let mut stop = submit(&run, "", 0);
+        stop.payload = json!({
+            "hook_event_name": "Stop", "session_id": "fixture-native", "prompt_id": "while-down",
+            "last_assistant_message": "Started the build.",
+            "background_tasks": [{"id": "shell-1", "type": "shell", "status": "running", "description": "build", "command": "make"}],
+        });
+        let dir = crate::hookrecv::HookHost::hook_bot_dir(&app, &run.bot_id).unwrap();
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("hook-spool.jsonl"), format!("{}\n", serde_json::to_string(&stop).unwrap())).unwrap();
+
+        crate::reconcile::reconcile_host_locked(&app, crate::config::LOCAL_HOST).await.unwrap();
+        let now = db::run(&app.db, &run.id).await.unwrap().unwrap();
+        assert_eq!(claude_working_report(&app, &now).await, ClaudeWorkingReport::Unknown);
+
+        crate::runners::hookrecv::replay_host(&app, crate::config::LOCAL_HOST).await;
+        crate::runners::hook_inbox::drain_once(&app).await.unwrap();
+        assert_eq!(crate::background_jobs::known(&app, &run.id), Some(1));
+        crate::reconcile::reconcile_host_locked(&app, crate::config::LOCAL_HOST).await.unwrap();
+        assert_eq!(status(&f).await, "working");
+        assert!(!settle_stale_working(&app, &db::run(&app.db, &run.id).await.unwrap().unwrap()).await.unwrap());
+    }
+
+    #[tokio::test]
+    async fn a_working_run_is_not_settled_until_its_background_work_has_been_read() {
+        let f = fixture().await;
+        let run = stale_working(&f, 10, IDLE).await;
+        let app = tt::restart_app(&f.env).await;
+        assert!(!settle_stale_working(&app, &run).await.unwrap());
+        assert_eq!(status(&f).await, "working");
+        no_background_jobs(&app, &run.id);
+        assert!(settle_stale_working(&app, &run).await.unwrap());
+        assert_eq!(status(&f).await, "idle");
+    }
+
     #[tokio::test]
     async fn an_adopted_working_run_with_no_status_timestamp_can_settle() {
         let f = fixture().await;
@@ -724,6 +850,7 @@ use crate::lifecycle::poller::observed_status::test_seams::*;
         sqlx::query("UPDATE runs SET agent_status_since=? WHERE id=?").bind(db::iso_in(-600)).bind(&f.run.id).execute(f.env.app.db()).await.unwrap();
         f.env.herdr.agents.lock().unwrap()[0]["agent_status"] = serde_json::json!("working");
         f.env.herdr.set_screen(f.run.pane_id.as_deref().unwrap(), &quoted_pane().render());
+        no_background_jobs(&f.env.app, &f.run.id);
         let run = db::run(f.env.app.db(), &f.run.id).await.unwrap().unwrap();
         assert!(settle_stale_working(&f.env.app, &run).await.unwrap());
         assert_eq!(status(&f).await, "idle");
