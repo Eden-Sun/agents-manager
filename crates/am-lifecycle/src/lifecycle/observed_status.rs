@@ -243,9 +243,10 @@ pub(super) async fn finish(app: &impl LcHost, run: &str, turn: &str) -> anyhow::
 const STALE_WORKING_AFTER_SECS: i64 = 120;
 
 /// 防呆（2026-10-30 hub-8p5dpe）：`finish` 的收據在 daemon 重啟、poller 被取代或 40 分鐘上限時會遺失，
-/// herdr 本身已經是 idle/done 就不會再有 `-> idle` 邊，DB 的 working 永遠不動。
-/// 條件全部成立才校正：run 在跑、`working` 超過 [`STALE_WORKING_AFTER_SECS`]、沒有 in_flight 回合、
-/// 最後一回合已收掉且收掉超過同樣時間、herdr 回報 idle/done、畫面沒有 spinner 或選單且輸入框在。
+/// 或是 herdr 被工具輸出裡引用到的別顆 pane spinner（例如 `herdr pane read`）騙成持續 `working`，
+/// 導致不再有 `-> idle` 邊、DB 的 working 永遠不動。
+/// 條件全部成立才校正：run 在跑、`working` 超過 [`STALE_WORKING_AFTER_SECS`]、沒有背景工作、沒有 in_flight 回合、
+/// 最後一回合已收掉且收掉超過同樣時間、herdr 回報 idle/done/working（非 blocked）、畫面沒有 spinner 或選單且輸入框在。
 /// 用與 `finish` 相同的 CAS（`agent_status_since`）；回傳 true 表示有改。
 pub(super) async fn settle_stale_working(app: &impl LcHost, run: &db::Run) -> anyhow::Result<bool> {
     if run.state != "running" || run.ended_at.is_some() || run.agent_status != "working" { return Ok(false) }
@@ -257,16 +258,22 @@ pub(super) async fn settle_stale_working(app: &impl LcHost, run: &db::Run) -> an
     let latest: Option<(String, String, Option<String>)> = sqlx::query_as(
         "SELECT id,status,completed_at FROM turns WHERE run_id=? ORDER BY created_at DESC,id DESC LIMIT 1")
         .bind(&run.id).fetch_optional(app.db()).await?;
-    let Some((turn, status, completed)) = latest else { return Ok(false) };
-    if !matches!(status.as_str(), "completed" | "completed_fallback" | "failed")
-        || !completed.as_deref().is_some_and(|at| at < cutoff.as_str()) { return Ok(false) }
+    let latest_turn = match latest {
+        Some((turn, status, completed)) => {
+            if !matches!(status.as_str(), "completed" | "completed_fallback" | "failed")
+                || !completed.as_deref().is_some_and(|at| at < cutoff.as_str()) { return Ok(false) }
+            Some(turn)
+        }
+        None => None,
+    };
     let stamp = Stamp::capture(app, run).await?;
     let client = client_for_run(app, run).await.map_err(|e| anyhow::anyhow!("{e:?}"))?;
     let live = client.pane_get(&pane).await?;
-    if !live.and_then(|p| p.agent_status).is_some_and(|s| s.normalized() == crate::herdr::AgentStatus::Idle) { return Ok(false) }
+    if !live.and_then(|p| p.agent_status).is_some_and(|s| matches!(s.normalized(), crate::herdr::AgentStatus::Idle | crate::herdr::AgentStatus::Working)) { return Ok(false) }
     let screen = client.pane_read(&pane, "recent_unwrapped", 160).await?;
     if menu(&screen.text)
         || crate::capture::claude::PARSER.still_busy(&screen.text)
+        || crate::background_jobs::parse("claude", &screen.text) > 0
         || !crate::capture::claude::composer_visible(&screen.text) { return Ok(false) }
     let lock = app.bot_lock(&run.bot_id).await;
     let Ok(guard) = lock.try_lock() else { return Ok(false) };
@@ -274,23 +281,36 @@ pub(super) async fn settle_stale_working(app: &impl LcHost, run: &db::Run) -> an
         if db::bot_host(app.db(), &run.bot_id).await? != client.fence.conn().name { return Ok::<_, anyhow::Error>(false) }
         let Some(fresh) = db::run(app.db(), &run.id).await? else { return Ok(false) };
         if !stamp.matches(app, &fresh).await? { return Ok(false) }
-        let result = sqlx::query(
-            "UPDATE runs SET agent_status='idle' WHERE id=? AND state='running' AND ended_at IS NULL
-             AND agent_status='working' AND agent_status_since IS ? AND pane_id IS ? AND herdr_session IS ?
-             AND native_session_id IS ? AND terminal_id IS ? AND host IS ? AND host_generation IS ?
-             AND EXISTS(SELECT 1 FROM bots b JOIN projects p ON p.id=b.project_id
-                        WHERE b.id=runs.bot_id AND b.kind='claude' AND b.deleted_at IS NULL AND p.host=?)
-             AND ?=(SELECT id FROM turns WHERE run_id=runs.id ORDER BY created_at DESC,id DESC LIMIT 1)
-             AND NOT EXISTS(SELECT 1 FROM turns WHERE run_id=runs.id AND status IN('queued','in_flight'))")
-            .bind(&run.id).bind(&since).bind(&stamp.run.pane_id).bind(&stamp.run.herdr_session)
-            .bind(&stamp.run.native_session_id).bind(&stamp.run.terminal_id)
-            .bind(&stamp.host).bind(stamp.generation).bind(&client.fence.conn().name).bind(&turn)
-            .execute(app.db()).await?;
+        let result = match latest_turn.as_deref() {
+            Some(turn) => sqlx::query(
+                "UPDATE runs SET agent_status='idle' WHERE id=? AND state='running' AND ended_at IS NULL
+                 AND agent_status='working' AND agent_status_since IS ? AND pane_id IS ? AND herdr_session IS ?
+                 AND native_session_id IS ? AND terminal_id IS ? AND host IS ? AND host_generation IS ?
+                 AND EXISTS(SELECT 1 FROM bots b JOIN projects p ON p.id=b.project_id
+                            WHERE b.id=runs.bot_id AND b.kind='claude' AND b.deleted_at IS NULL AND p.host=?)
+                 AND ?=(SELECT id FROM turns WHERE run_id=runs.id ORDER BY created_at DESC,id DESC LIMIT 1)
+                 AND NOT EXISTS(SELECT 1 FROM turns WHERE run_id=runs.id AND status='in_flight')")
+                .bind(&run.id).bind(&since).bind(&stamp.run.pane_id).bind(&stamp.run.herdr_session)
+                .bind(&stamp.run.native_session_id).bind(&stamp.run.terminal_id)
+                .bind(&stamp.host).bind(stamp.generation).bind(&client.fence.conn().name).bind(turn)
+                .execute(app.db()).await?,
+            None => sqlx::query(
+                "UPDATE runs SET agent_status='idle' WHERE id=? AND state='running' AND ended_at IS NULL
+                 AND agent_status='working' AND agent_status_since IS ? AND pane_id IS ? AND herdr_session IS ?
+                 AND native_session_id IS ? AND terminal_id IS ? AND host IS ? AND host_generation IS ?
+                 AND EXISTS(SELECT 1 FROM bots b JOIN projects p ON p.id=b.project_id
+                            WHERE b.id=runs.bot_id AND b.kind='claude' AND b.deleted_at IS NULL AND p.host=?)
+                 AND NOT EXISTS(SELECT 1 FROM turns WHERE run_id=runs.id)")
+                .bind(&run.id).bind(&since).bind(&stamp.run.pane_id).bind(&stamp.run.herdr_session)
+                .bind(&stamp.run.native_session_id).bind(&stamp.run.terminal_id)
+                .bind(&stamp.host).bind(stamp.generation).bind(&client.fence.conn().name)
+                .execute(app.db()).await?,
+        };
         Ok(result.rows_affected() == 1)
     })).await.transpose()?.unwrap_or(false);
     drop(guard);
     if changed {
-        tracing::warn!(run = %run.id, turn = %turn, working_since = %since, "run stuck at working after its turn completed and the pane is idle; settled to idle");
+        tracing::warn!(run = %run.id, turn = latest_turn.as_deref().unwrap_or("none"), working_since = %since, "run stuck at working after its turn completed and the pane is idle; settled to idle");
         owned().lock().unwrap_or_else(|e| e.into_inner()).remove(&run.id);
         app.emit_bot_status(&run.bot_id).await;
         super::super::queue::schedule_flush_queued(app, &run.bot_id);

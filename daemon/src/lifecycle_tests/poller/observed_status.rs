@@ -472,6 +472,58 @@ use crate::lifecycle::poller::observed_status::test_seams::*;
     }
 
     #[tokio::test]
+    async fn a_run_whose_herdr_status_is_stuck_at_working_by_quoted_pane_spinner_is_settled_to_idle() {
+        let f = fixture().await;
+        let quoted_pane_screen = "\
+● Bash(herdr pane read w17:pWQ | tail -25)
+  ⎿  * Slithering… (37m 25s · ↓ 6.2k tokens)
+     ────────────────────────────────────────────────────
+     ❯
+     ────────────────────────────────────────────────────
+       ⏵⏵ bypass permissions on (shift+tab to cycle) · esc to interrupt
+
+● 都修好了，等發布。
+
+✻ Worked for 5s · done 00:42
+
+────────────────────────────────────────────────────────
+❯
+────────────────────────────────────────────────────────
+  ⏵⏵ bypass permissions on (shift+tab to cycle)
+";
+        f.env.herdr.agents.lock().unwrap()[0]["agent_status"] = serde_json::json!("working");
+        let run = stale_working(&f, 10, quoted_pane_screen).await;
+        assert!(settle_stale_working(&f.env.app, &run).await.unwrap());
+        assert_eq!(status(&f).await, "idle");
+    }
+
+    #[tokio::test]
+    async fn a_fresh_resumed_run_with_no_turns_stuck_at_working_by_redrawn_history_is_settled_to_idle() {
+        let f = fixture().await;
+        sqlx::query("DELETE FROM turns WHERE run_id=?").bind(&f.run.id).execute(f.env.app.db()).await.unwrap();
+        sqlx::query("UPDATE runs SET agent_status='working' WHERE id=?").bind(&f.run.id).execute(f.env.app.db()).await.unwrap();
+        sqlx::query("UPDATE runs SET agent_status_since=? WHERE id=?").bind(db::iso_in(-600)).bind(&f.run.id).execute(f.env.app.db()).await.unwrap();
+        f.env.herdr.agents.lock().unwrap()[0]["agent_status"] = serde_json::json!("working");
+        f.env.herdr.set_screen(f.run.pane_id.as_deref().unwrap(), IDLE);
+        let run = db::run(f.env.app.db(), &f.run.id).await.unwrap().unwrap();
+        assert!(settle_stale_working(&f.env.app, &run).await.unwrap());
+        assert_eq!(status(&f).await, "idle");
+    }
+
+    #[tokio::test]
+    async fn the_sweep_leaves_blocked_herdr_or_background_jobs_alone() {
+        let f = fixture().await;
+        f.env.herdr.agents.lock().unwrap()[0]["agent_status"] = serde_json::json!("blocked");
+        let run = stale_working(&f, 10, IDLE).await;
+        assert!(!settle_stale_working(&f.env.app, &run).await.unwrap(), "herdr blocked must not settle to idle");
+        f.env.herdr.agents.lock().unwrap()[0]["agent_status"] = serde_json::json!("working");
+        let bg_screen = "● ok\n\n────────────────────────────────────────\n❯\n────────────────────────────────────────\n  2 background tasks · ↓ to manage\n";
+        let run = stale_working(&f, 10, bg_screen).await;
+        assert!(!settle_stale_working(&f.env.app, &run).await.unwrap(), "background jobs running must not settle to idle");
+        assert_eq!(status(&f).await, "working");
+    }
+
+    #[tokio::test]
     async fn the_sweep_leaves_fresh_busy_or_in_flight_runs_alone() {
         let f = fixture().await;
         let run = stale_working(&f, 1, IDLE).await;
