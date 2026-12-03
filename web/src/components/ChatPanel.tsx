@@ -90,7 +90,7 @@ import { ComposerCostHint } from './ComposerCostHint'
 import { ModelCapacityNote } from './ModelCapacityNote'
 import { StatusCache } from './StatusCache'
 import { MobileContextPanel } from './MobileContextPanel'
-import { BotRecheckStatus } from './BotRecheckStatus'
+import { BotRecheckAction, BotRecheckStatus } from './BotRecheckStatus'
 import { StatusLamp } from './StatusLamp'
 import { DELIVERY_HINT_TEXT, DELIVERY_WARN_TEXT, deliveryNotice } from '../lib/deliveryNotice'
 import { JevNoticeText } from './JevNoticeText'
@@ -433,7 +433,12 @@ export function LiveReplyBubble({
       kind={kind}
       from={from}
       botId={botId}
-      action={abandon ? <AbandonTurnAction botId={botId} /> : undefined}
+      action={
+        <span className="live-actions">
+          <BotRecheckAction botId={botId} />
+          {abandon ? <AbandonTurnAction botId={botId} /> : null}
+        </span>
+      }
     />
   )
 }

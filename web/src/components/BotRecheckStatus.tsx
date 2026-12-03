@@ -3,46 +3,24 @@ import { createPortal } from 'react-dom'
 import { ApiError } from '../api/types'
 import { abortBot, recheckBotStatus, restartBot } from '../api'
 import { recheckLocale, recheckStatusCopy } from '../i18n/recheckStatus'
+import { isApiKind } from './kindMeta'
 import { getLangPref, useLang } from '../lib/i18n'
 import { interpolate } from '../lib/i18n/translate'
-import { inFlightTurn, useStore } from '../store/store'
+import { composerState, inFlightTurn, useStore } from '../store/store'
 import { ConfirmDialog } from './ConfirmDialog'
-import { HeadMoreMenu } from './HeadMoreMenu'
 import './botRecheckStatus.css'
 
 const QUEUE_WAIT_MS = 5 * 60 * 1000
 const UNCONFIRMED = new Set(['status_unconfirmed', 'hook_activity'])
 
-export function BotRecheckStatus({ botId, botName, canRestart, statusArea }: {
-  botId: string
-  botName: string
-  canRestart: boolean
-  statusArea: HTMLElement | null
-}) {
+function useRecheckBot(botId: string, canRestart: boolean) {
   const lang = useLang()
   const locale = typeof navigator === 'undefined' || getLangPref() !== 'system' ? ''
     : new URLSearchParams(location.search).get('lang') ?? navigator.language
   const copy = recheckStatusCopy[recheckLocale(locale, lang)]
-  const unreadable = useStore((s) => s.runs[botId]?.composer_unreadable === true)
-  const idleInFlight = useStore((s) => {
-    const run = s.runs[botId]
-    return run?.agent_status === 'idle' && (run.background_jobs ?? 0) === 0 && Boolean(inFlightTurn(s, botId))
-  })
-  const deadline = useStore((s) => {
-    const oldest = Object.values(s.turns[botId] ?? {}).reduce((min, turn) =>
-      turn.status === 'queued' ? Math.min(min, Date.parse(turn.created_at) || Infinity) : min, Infinity)
-    return Number.isFinite(oldest) ? oldest + QUEUE_WAIT_MS : null
-  })
-  const [expiredDeadline, setExpiredDeadline] = useState<number | null>(null)
   const [checking, setChecking] = useState(false)
   const [restartRunId, setRestartRunId] = useState<string | null>(null)
   const pending = useRef(false)
-
-  useEffect(() => {
-    if (deadline === null) return
-    const timer = window.setTimeout(() => setExpiredDeadline(deadline), Math.max(0, deadline - Date.now()))
-    return () => window.clearTimeout(timer)
-  }, [deadline])
 
   const run = async () => {
     if (pending.current) return
@@ -120,14 +98,77 @@ export function BotRecheckStatus({ botId, botName, canRestart, statusArea }: {
     }
   }
 
-  const showStatus = unreadable || idleInFlight || (deadline !== null && deadline === expiredDeadline)
+  const dialog = (
+    <ConfirmDialog
+      open={restartRunId !== null}
+      title={copy.restart}
+      body={copy.restartBody}
+      confirmLabel={copy.restart}
+      cancelLabel={copy.cancel}
+      onCancel={() => setRestartRunId(null)}
+      onConfirm={() => {
+        if (restartRunId) void recover(restartRunId)
+        setRestartRunId(null)
+      }}
+    />
+  )
+
+  return { copy, checking, run, dialog }
+}
+
+export function BotRecheckAction({ botId }: { botId: string }) {
+  const bot = useStore((s) => s.bots.find((b) => b.id === botId))
+  const runState = useStore((s) => s.runs[botId]?.state)
+  const herdrSession = useStore((s) => s.runs[botId]?.herdr_session)
+  const canRestart = bot?.managed_by !== 'child' && herdrSession !== 'default'
+  const { copy, checking, run, dialog } = useRecheckBot(botId, canRestart)
+
+  if (runState !== 'running' || (bot && isApiKind(bot.kind))) return null
+
   return (
     <>
-      <HeadMoreMenu label={interpolate(copy.menu, { name: botName })} triggerClassName="icon-btn head-menu-btn icon-tip bot-recheck-menu">
-        <button type="button" role="menuitem" className="head-menu-item bot-recheck-item" disabled={checking} onClick={() => void run()}>
-          {checking ? copy.checking : copy.recheck}
-        </button>
-      </HeadMoreMenu>
+      <button
+        type="button"
+        className="live-recheck"
+        disabled={checking}
+        onClick={() => void run()}
+      >
+        {checking ? copy.checking : copy.recheck}
+      </button>
+      {dialog}
+    </>
+  )
+}
+
+export function BotRecheckStatus({ botId, canRestart, statusArea }: {
+  botId: string
+  botName?: string
+  canRestart: boolean
+  statusArea: HTMLElement | null
+}) {
+  const { copy, checking, run, dialog } = useRecheckBot(botId, canRestart)
+  const unreadable = useStore((s) => s.runs[botId]?.composer_unreadable === true)
+  const liveActive = useStore((s) => s.runs[botId]?.agent_status === 'working' || composerState(s, botId).inFlightTurnId !== null)
+  const idleInFlight = useStore((s) => {
+    const run = s.runs[botId]
+    return run?.agent_status === 'idle' && (run.background_jobs ?? 0) === 0 && Boolean(inFlightTurn(s, botId))
+  })
+  const deadline = useStore((s) => {
+    const oldest = Object.values(s.turns[botId] ?? {}).reduce((min, turn) =>
+      turn.status === 'queued' ? Math.min(min, Date.parse(turn.created_at) || Infinity) : min, Infinity)
+    return Number.isFinite(oldest) ? oldest + QUEUE_WAIT_MS : null
+  })
+  const [expiredDeadline, setExpiredDeadline] = useState<number | null>(null)
+
+  useEffect(() => {
+    if (deadline === null) return
+    const timer = window.setTimeout(() => setExpiredDeadline(deadline), Math.max(0, deadline - Date.now()))
+    return () => window.clearTimeout(timer)
+  }, [deadline])
+
+  const showStatus = unreadable || (!liveActive && (idleInFlight || (deadline !== null && deadline === expiredDeadline)))
+  return (
+    <>
       {statusArea && (showStatus || checking) ? createPortal(
         <div className="bot-recheck-status" role="status">
           {unreadable ? <span>{copy.warning}</span> : null}
@@ -137,18 +178,7 @@ export function BotRecheckStatus({ botId, botName, canRestart, statusArea }: {
         </div>,
         statusArea,
       ) : null}
-      <ConfirmDialog
-        open={restartRunId !== null}
-        title={copy.restart}
-        body={copy.restartBody}
-        confirmLabel={copy.restart}
-        cancelLabel={copy.cancel}
-        onCancel={() => setRestartRunId(null)}
-        onConfirm={() => {
-          if (restartRunId) void recover(restartRunId)
-          setRestartRunId(null)
-        }}
-      />
+      {dialog}
     </>
   )
 }

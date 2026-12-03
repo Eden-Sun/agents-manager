@@ -1,18 +1,3 @@
-.main-head button.bot-recheck-menu {
-  min-width: 44px;
-  min-height: 44px;
-}
-
-.bot-head .main-title:has(.bot-recheck-menu[aria-expanded='true']) {
-  overflow: visible;
-}
-
-@media (width > 640px) {
-  .bot-head:has(.bot-recheck-menu) {
-    min-height: 70px;
-  }
-}
-
 .bot-recheck-status {
   display: flex;
   align-items: center;
@@ -25,11 +10,37 @@
   font-size: 12px;
 }
 
-.bot-recheck-button,
-.bot-recheck-item {
+.bot-recheck-button {
   min-height: 44px;
+  white-space: nowrap;
 }
 
-.bot-recheck-button {
+.live-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+
+.live-recheck {
+  flex: none;
+  padding: 0 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--text-faint);
+  font-size: 11px;
+  line-height: 15px;
   white-space: nowrap;
+  cursor: pointer;
+}
+
+.live-recheck:hover:not(:disabled) {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.live-recheck:disabled {
+  opacity: 0.6;
+  cursor: default;
 }
