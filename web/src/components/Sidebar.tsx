@@ -345,7 +345,7 @@ function BotRowImpl({
       {}
       <span className="bot-gutter">
         <span className="bot-gutter-top">
-          <StatusLamp lamp={lamp} background={bgJobs} kids={kidsRunning} capacity={capacity} title={t('{name}：{status}{title}', { name: bot.name, status: capacity && lamp === 'idle' ? t.tr(CAPACITY_LABEL) : stateLabel, title: agentTitle && !showTitle ? t(' · {title}', { title: agentTitle }) : '' })} />
+          <StatusLamp lamp={lamp} background={bgJobs} showBackground={bot.kind === 'agy'} kids={kidsRunning} capacity={capacity} title={t('{name}：{status}{title}', { name: bot.name, status: capacity && lamp === 'idle' && !(bot.kind === 'agy' && bgJobs > 0) ? t.tr(CAPACITY_LABEL) : stateLabel, title: agentTitle && !showTitle ? t(' · {title}', { title: agentTitle }) : '' })} />
           {}
           {kidsWait ? (
             <span

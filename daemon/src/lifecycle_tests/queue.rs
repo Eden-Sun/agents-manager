@@ -317,6 +317,170 @@ mod flush_queue_tests {
         assert!(!f.env.herdr.methods().iter().any(|m| m == "agent.prompt" || m == "pane.send_text"));
     }
 
+    const AGY_BACKGROUND: &str = "Gemini 4 Neon · high · 1 task(s) · /tasks";
+
+    async fn agy_background_fixture() -> (Fixture, String, String) {
+        let f = queued_kind("agy", "test").await;
+        let app = &f.env.app;
+        let first = db::ulid();
+        let session = db::ulid();
+        sqlx::query("UPDATE runs SET native_session_id=?, runtime_model='gemini-4-neon-high' WHERE id=?")
+            .bind(&session).bind(&f.run_id).execute(app.db()).await.unwrap();
+        sqlx::query("INSERT INTO turns (id,conversation_id,run_id,origin,status,delivery,prompt_text,created_at)
+                     VALUES (?,?,?,'web','in_flight','ok','first prompt',?)")
+            .bind(&first).bind(&f.conv).bind(&f.run_id).bind(db::now()).execute(app.db()).await.unwrap();
+        sqlx::query("UPDATE turns SET awaits_idle=1 WHERE id=?")
+            .bind(&f.turn_id).execute(app.db()).await.unwrap();
+        let file = crate::agy_support::transcript_path(&crate::home::dir().unwrap(), &session);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(&file, format!("{}\n{}\n",
+            json!({"step_index": 7, "type": "USER_INPUT", "content": "<USER_REQUEST>first prompt</USER_REQUEST>"}),
+            json!({"step_index": 9, "type": "PLANNER_RESPONSE", "status": "DONE", "content": "FIRST REPLY"}),
+        )).unwrap();
+        f.env.herdr.set_agent("agent", "pane-1", false);
+        f.env.herdr.live_pane("pane-1", tt::LivePane {
+            agy: true, no_spinner: true, width: Some(120),
+            notice: Some(format!("  ● [00:00:00] sleep 45 running\n────────────────────────────────────────\n{AGY_BACKGROUND}")),
+            ..Default::default()
+        });
+        db::set_pane_typed(app.db(), &f.run_id).await.unwrap();
+        crate::lifecycle::agy_busy::note_statusline(&f.run_id, Some("working"), 1, 0, false);
+        crate::lifecycle::agy_busy::mark_not_idle(&f.run_id, &first);
+        (f, first, session)
+    }
+
+    fn age_agy_background(f: &Fixture, minutes: i64) {
+        use crate::background_jobs::test_seams::{now_ms, record_at};
+        let mut jobs = f.env.app.background_jobs.lock().unwrap();
+        jobs.remove(&f.run_id);
+        record_at(&mut jobs, &f.run_id, 1, now_ms() - minutes * 60_000);
+    }
+
+    async fn sweep_agy_background(f: &Fixture) {
+        let run = db::run(f.env.app.db(), &f.run_id).await.unwrap().unwrap();
+        crate::runners::update_watch::sweep_runs(&f.env.app, Ok(vec![run])).await;
+    }
+
+    async fn assert_agy_queue_sent(f: &Fixture) {
+        let app = &f.env.app;
+        assert!(take_scheduled_flush_count(&f.bot_id) > 0);
+        let lock = app.bot_lock(&f.bot_id).await;
+        let _guard = lock.lock().await;
+        flush_queued_locked(app, &f.bot_id).await.unwrap();
+        assert!(f.env.herdr.pane("pane-1").unwrap().transcript.iter().any(|line| line == "❯ ping"),
+            "queued prompt was not submitted: {:?}", f.env.herdr.methods());
+    }
+
+    #[tokio::test]
+    async fn agy_background_sweep_preserves_the_turn_for_59_minutes_and_flushes_at_61() {
+        for queue_class in ["user", "daemon"] {
+            let (f, first, _) = agy_background_fixture().await;
+            let app = &f.env.app;
+            if queue_class == "daemon" {
+                sqlx::query("UPDATE turns SET queue_class='daemon' WHERE id=?")
+                    .bind(&f.turn_id).execute(app.db()).await.unwrap();
+            }
+            assert_eq!(crate::background_jobs::known(app, &f.run_id), None);
+            sweep_agy_background(&f).await;
+            assert_eq!(crate::background_jobs::known(app, &f.run_id), Some(1));
+            assert_eq!(db::run(app.db(), &f.run_id).await.unwrap().unwrap().agent_status, "idle");
+
+            age_agy_background(&f, 59);
+            sweep_agy_background(&f).await;
+            assert_eq!(turn(app, &first).await.status, "in_flight");
+            assert_eq!(turn(app, &f.turn_id).await.status, "queued");
+
+            age_agy_background(&f, 61);
+            sweep_agy_background(&f).await;
+            assert_eq!(turn(app, &first).await.status, "completed");
+            assert_eq!(turn(app, &first).await.native_turn_id.as_deref(), Some("agy-background:7"));
+            let actual: (String, String) = sqlx::query_as("SELECT content,source FROM messages WHERE turn_id=? AND role='assistant'")
+                .bind(&first).fetch_one(app.db()).await.unwrap();
+            assert_eq!(actual, ("FIRST REPLY".into(), "transcript".into()));
+            assert_agy_queue_sent(&f).await;
+        }
+    }
+
+    #[tokio::test]
+    async fn agy_background_completing_normally_before_the_limit_uses_the_stop_hook() {
+        let (f, first, session) = agy_background_fixture().await;
+        let app = &f.env.app;
+        age_agy_background(&f, 59);
+        sweep_agy_background(&f).await;
+        assert_eq!(turn(app, &first).await.status, "in_flight");
+        f.env.herdr.live_pane("pane-1", tt::LivePane { notice: None, ..f.env.herdr.pane("pane-1").unwrap() });
+
+        let body = crate::hookrecv::HookBody {
+            bot_id: f.bot_id.clone(),
+            provider: "agy".into(),
+            payload: json!({"hookEventName": "Stop", "conversationId": session, "fullyIdle": true,
+                "lastUserInput": "first prompt", "lastAssistantMessage": "NORMAL STOP"}),
+            received_at: Some(db::now()),
+            run_id: Some(f.run_id.clone()),
+            truncated: false,
+        };
+        crate::hookrecv::process(app, &body).await.unwrap();
+        assert_eq!(turn(app, &first).await.status, "completed");
+        assert!(turn(app, &first).await.native_turn_id.is_none());
+        let actual: (String, String) = sqlx::query_as("SELECT content,source FROM messages WHERE turn_id=? AND role='assistant'")
+            .bind(&first).fetch_one(app.db()).await.unwrap();
+        assert_eq!(actual, ("NORMAL STOP".into(), "hook".into()));
+        assert_agy_queue_sent(&f).await;
+    }
+
+    #[tokio::test]
+    async fn agy_background_release_waits_for_an_empty_unblocked_composer_and_matching_transcript() {
+        let (f, first, _) = agy_background_fixture().await;
+        age_agy_background(&f, 61);
+        let app = &f.env.app;
+        crate::lifecycle::agy_busy::note_statusline(&f.run_id, Some("working"), 1, 0, true);
+        sweep_agy_background(&f).await;
+        assert_eq!(turn(app, &first).await.status, "in_flight");
+
+        crate::lifecycle::agy_busy::note_statusline(&f.run_id, Some("working"), 1, 0, false);
+        let idle = f.env.herdr.pane("pane-1").unwrap();
+        for pane in [
+            tt::LivePane { composer: vec!["unsent draft".into()], ..idle.clone() },
+            tt::LivePane { cold_resume_menu: Some(format!("Select Model and Effort\n› 1. gpt-5 (current)\n  2. gpt-5-mini\nPress enter to confirm or esc to go back\n{AGY_BACKGROUND}")), ..idle.clone() },
+            tt::LivePane { cold_resume_menu: Some(format!("Run this command?\n> Allow once\n  Deny\n{AGY_BACKGROUND}")), ..idle.clone() },
+            tt::LivePane { notice: Some(format!("esc to cancel · {AGY_BACKGROUND}")), ..idle.clone() },
+        ] {
+            f.env.herdr.live_pane("pane-1", pane);
+            sweep_agy_background(&f).await;
+            assert_eq!(turn(app, &first).await.status, "in_flight");
+            assert_eq!(turn(app, &f.turn_id).await.status, "queued");
+        }
+        f.env.herdr.live_pane("pane-1", idle);
+        sqlx::query("UPDATE turns SET prompt_text='another prompt' WHERE id=?")
+            .bind(&first).execute(app.db()).await.unwrap();
+        sweep_agy_background(&f).await;
+        assert_eq!(turn(app, &first).await.status, "in_flight");
+        assert_eq!(turn(app, &f.turn_id).await.status, "queued");
+    }
+
+    #[tokio::test]
+    async fn agy_background_screen_protects_idle_sleep_and_one_click_restart_before_the_sweep() {
+        let (f, _, _) = agy_background_fixture().await;
+        let app = &f.env.app;
+        sqlx::query("DELETE FROM turns WHERE conversation_id=?")
+            .bind(&f.conv).execute(app.db()).await.unwrap();
+        sqlx::query("UPDATE runs SET update_notice='Update installed · Restart to update' WHERE id=?")
+            .bind(&f.run_id).execute(app.db()).await.unwrap();
+        assert_eq!(crate::background_jobs::known(app, &f.run_id), None);
+
+        let plan = crate::runners::bulk_restart::spawn(app).await.unwrap();
+        assert!(!plan["planned"].as_array().unwrap().iter().any(|row| row["bot_id"] == f.bot_id));
+        let opts = crate::lifecycle::StartOpts { require_idle: true, refuse_background_jobs: true, ..Default::default() };
+        let restart = crate::lifecycle::restart_bot_with(app, &f.bot_id, opts).await;
+        assert!(matches!(restart, Err(crate::lifecycle::LcError::Conflict(v)) if v["busy"] == "background_jobs:1"));
+        app.background_jobs.lock().unwrap().remove(&f.run_id);
+
+        let stop = crate::lifecycle::stop::stop_bot_locked_if_idle(app, &f.bot_id).await;
+        assert!(matches!(stop, Err(crate::lifecycle::LcError::Conflict(v)) if v["busy"] == "background_jobs"));
+        assert_eq!(db::run(app.db(), &f.run_id).await.unwrap().unwrap().state, "running");
+        assert!(!f.env.herdr.methods().iter().any(|method| method == "pane.close"));
+    }
+
     #[tokio::test]
     async fn agy_turn_complete_clears_stale_statusline_so_queued_child_notice_flushes() {
         let f = queued_kind("agy", "test").await;

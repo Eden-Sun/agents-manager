@@ -213,6 +213,7 @@ pub fn enrich_agy_payload(payload: &mut serde_json::Value, event: &str) {
     if let Some(n) = crate::agy_support::last_input_tokens(&tail) {
         obj.insert("lastInputTokens".into(), serde_json::json!(n));
     }
+    obj.insert("agmAgyStop".into(), serde_json::json!(crate::agy_support::stop_provenance(&tail)));
     let ex = crate::agy_support::last_exchange(&tail);
     if let Some(a) = ex.assistant {
         obj.insert("lastAssistantMessage".into(), serde_json::json!(a));

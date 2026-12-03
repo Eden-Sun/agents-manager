@@ -266,15 +266,20 @@ pub async fn arm_progress(app: &impl LcHost, run_id: &str, bot_id: &str, turn_id
             quiet += 1;
             let said_something = !(last.0.is_empty() && last.1.is_empty() && last.2.is_empty());
             if quiet >= idle_threshold(said_something, &agent_status) {
-                tracing::info!(turn = %turn_id, "pane idle at an empty prompt; completing via fallback");
                 let done = {
                     let lock = app2.bot_lock(&bot_id).await;
                     let _g = lock.lock().await;
                     try_fallback(&app2, &run_id, Some(&turn_id)).await
                 };
                 match done {
-                    Ok(true) => break,
-                    Ok(false) => quiet = 0,
+                    Ok(true) => {
+                        tracing::info!(turn = %turn_id, "pane idle at an empty prompt; completed via fallback");
+                        break;
+                    }
+                    Ok(false) => {
+                        tracing::debug!(turn = %turn_id, "idle-prompt fallback left the turn in flight");
+                        quiet = 0;
+                    }
                     Err(e) => {
                         tracing::debug!(turn = %turn_id, error = ?e, "idle-prompt fallback failed; keeping the poller");
                         quiet = 0;

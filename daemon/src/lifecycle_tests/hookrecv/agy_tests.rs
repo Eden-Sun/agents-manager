@@ -577,3 +577,73 @@ async fn an_unreadable_copy_table_is_an_error_for_the_inbox_to_retry() {
     assert_eq!(status(&app, &turn_id).await, "in_flight");
     sqlx::query("ALTER TABLE gone RENAME TO agy_conversation_copies").execute(&app.db).await.unwrap();
 }
+
+#[tokio::test]
+async fn agy_released_background_stop_keeps_the_next_prompt_and_records_the_external_reply_once() {
+    let env = tt::env().await;
+    let app = &env.app;
+    let (bot, run, first) = agy_turn(app, &env.project_id).await;
+    sqlx::query("UPDATE runs SET native_session_id='c-1' WHERE id=?").bind(&run).execute(&app.db).await.unwrap();
+    sqlx::query("UPDATE turns SET status='completed', native_session_id='c-1', native_turn_id='agy-background:7', completed_at=? WHERE id=?")
+        .bind(db::now()).bind(&first).execute(&app.db).await.unwrap();
+    let next = db::ulid();
+    let conv = db::conversation_id(&app.db, &bot).await.unwrap();
+    sqlx::query("INSERT INTO turns (id,conversation_id,run_id,origin,status,delivery,prompt_text,created_at)
+                 VALUES (?,?,?,'web','in_flight','ok','say OK',?)")
+        .bind(&next).bind(&conv).bind(&run).bind(db::now()).execute(&app.db).await.unwrap();
+    lifecycle::agy_busy::note_statusline(&run, Some("working"), 1, 0, false);
+
+    for evidence in [json!({"user_step": 7}), Value::Null] {
+        let old = stop(json!({"agmAgyStop": evidence, "lastUserInput": "say OK", "lastAssistantMessage": "OLD"}));
+        process(app, &body(&bot, old)).await.unwrap();
+        assert_eq!(status(app, &next).await, "in_flight");
+        assert!(lifecycle::agy_busy::holds(&run, &next));
+    }
+
+    let background = stop(json!({"lastUserInput": "say OK", "lastAssistantMessage": "BACKGROUND",
+        "agmAgyStop": {"user_step": 7, "background_step": 12, "foreground_reply": "OLD", "background_reply": "BACKGROUND"}}));
+    for _ in 0..2 {
+        process(app, &body(&bot, background.clone())).await.unwrap();
+    }
+    assert_eq!(status(app, &next).await, "in_flight");
+    assert!(replies(app, &next).await.is_empty());
+    assert!(lifecycle::agy_busy::holds(&run, &next));
+    let external: Vec<(String,String)> = sqlx::query_as(
+        "SELECT m.role,m.content FROM messages m JOIN turns t ON t.id=m.turn_id WHERE t.run_id=? AND t.origin='external'",
+    ).bind(&run).fetch_all(&app.db).await.unwrap();
+    assert_eq!(external, [("assistant".into(), "BACKGROUND".into())]);
+
+    let current = stop(json!({"lastUserInput": "say OK", "lastAssistantMessage": "NEW", "agmAgyStop": {"user_step": 13}}));
+    process(app, &body(&bot, current)).await.unwrap();
+    assert_eq!(status(app, &next).await, "completed");
+    assert_eq!(replies(app, &next).await, [("assistant".into(), "NEW".into())]);
+}
+
+#[tokio::test]
+async fn agy_background_finishing_before_the_next_sweep_keeps_both_replies() {
+    let env = tt::env().await;
+    let app = &env.app;
+    let (bot, run, first) = agy_turn(app, &env.project_id).await;
+    sqlx::query("UPDATE runs SET native_session_id='c-1' WHERE id=?").bind(&run).execute(&app.db).await.unwrap();
+    sqlx::query("UPDATE turns SET status='completed', native_session_id='c-1', native_turn_id='agy-background:7', completed_at=? WHERE id=?")
+        .bind(db::now()).bind(&first).execute(&app.db).await.unwrap();
+    let next = db::ulid();
+    let conv = db::conversation_id(&app.db, &bot).await.unwrap();
+    sqlx::query("INSERT INTO turns (id,conversation_id,run_id,origin,status,delivery,prompt_text,created_at)
+                 VALUES (?,?,?,'web','in_flight','ok','next prompt',?)")
+        .bind(&next).bind(&conv).bind(&run).bind(db::now()).execute(&app.db).await.unwrap();
+    let partial = stop(json!({"fullyIdle": false, "lastUserInput": "next prompt", "lastAssistantMessage": "FOREGROUND",
+        "agmAgyStop": {"user_step": 10}}));
+    process(app, &body(&bot, partial)).await.unwrap();
+    assert_eq!(status(app, &next).await, "in_flight");
+
+    let final_stop = stop(json!({"lastUserInput": "next prompt", "lastAssistantMessage": "BACKGROUND",
+        "agmAgyStop": {"user_step": 10, "background_step": 12, "foreground_reply": "FOREGROUND", "background_reply": "BACKGROUND"}}));
+    process(app, &body(&bot, final_stop)).await.unwrap();
+    assert_eq!(status(app, &next).await, "completed");
+    assert_eq!(replies(app, &next).await, [("assistant".into(), "FOREGROUND".into())]);
+    let external: String = sqlx::query_scalar(
+        "SELECT m.content FROM messages m JOIN turns t ON t.id=m.turn_id WHERE t.run_id=? AND t.origin='external' AND m.role='assistant'",
+    ).bind(&run).fetch_one(&app.db).await.unwrap();
+    assert_eq!(external, "BACKGROUND");
+}

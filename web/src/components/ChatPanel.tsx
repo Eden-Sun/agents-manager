@@ -1497,7 +1497,7 @@ export function ChatPanel({ onOpenSidebar }: { onOpenSidebar: () => void }) {
         </button>
         <div className="main-title">
           <div className="main-title-row">
-            <StatusLamp lamp={lamp} background={bgJobs} kids={kidsRunning} />
+            <StatusLamp lamp={lamp} background={bgJobs} showBackground={bot.kind === 'agy'} kids={kidsRunning} />
             {}
             {phone ? <BotSwitcher botId={botId} name={bot.name} /> : <BotNameField botId={botId} name={bot.name} />}
             {}

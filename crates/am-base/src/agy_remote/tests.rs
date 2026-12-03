@@ -133,6 +133,31 @@ fn macos_local_a_stop_is_spooled_with_its_event_name_and_the_reply_read_from_the
 }
 
 #[test]
+fn macos_local_agy_stop_carries_the_background_wake_and_preceding_foreground_reply() {
+    if !has_python3() {
+        return;
+    }
+    let sb = Sandbox::new();
+    sb.real_hook();
+    let tp = sb.home.join(".gemini/antigravity-cli/brain/c-2/.system_generated/logs/transcript_full.jsonl");
+    std::fs::create_dir_all(tp.parent().unwrap()).unwrap();
+    let tail = [
+        json!({"step_index": 4, "type": "USER_INPUT", "source": "USER_EXPLICIT", "content": "<USER_REQUEST>next</USER_REQUEST>"}),
+        json!({"step_index": 5, "type": "PLANNER_RESPONSE", "status": "DONE", "content": "Foreground"}),
+        json!({"step_index": 6, "type": "SYSTEM_MESSAGE", "source": "SYSTEM", "status": "DONE",
+            "content": "<SYSTEM_MESSAGE>\n[Message] timestamp=2026-01-01T00:00:00Z sender=session/task-2 priority=MESSAGE_PRIORITY_HIGH content=Task id \"session/task-2\" finished with result:\nCommand exited with code 0.\n</SYSTEM_MESSAGE>"}),
+        json!({"step_index": 7, "type": "PLANNER_RESPONSE", "status": "DONE", "content": "Background"}),
+    ].map(|value| value.to_string()).join("\n");
+    std::fs::write(&tp, &tail).unwrap();
+    let payload = json!({"conversationId": "c-2", "transcriptPath": tp, "fullyIdle": true}).to_string();
+    assert!(sb.run_in_pane("Stop", &payload, SYS_PATH).1);
+    assert_eq!(sb.spooled()[0]["payload"]["agmAgyStop"], json!(cfg::stop_provenance(&tail)));
+    assert_eq!(sb.spooled()[0]["payload"]["agmAgyStop"], json!({
+        "user_step": 4, "background_step": 6, "foreground_reply": "Foreground", "background_reply": "Background"
+    }));
+}
+
+#[test]
 fn macos_local_other_events_only_get_their_event_name_and_the_state_event_prints_nothing() {
     if !has_python3() {
         return;

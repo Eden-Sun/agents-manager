@@ -63,6 +63,7 @@ if ev=="Stop":
                 f.seek(max(0,n-2097152))
                 data=f.read()
             user=asst=tokens=None
+            evidence=dict(user_step=None,background_step=None,foreground_reply=None,background_reply=None)
             for line in data.decode("utf-8","replace").splitlines():
                 try:
                     v=json.loads(line)
@@ -70,19 +71,31 @@ if ev=="Stop":
                     continue
                 if not isinstance(v,dict):
                     continue
+                i=v.get("step_index")
+                has_index=isinstance(i,int) and not isinstance(i,bool) and i>=0
                 u=user_text(v)
                 if u is not None:
                     user=u
                     asst=None
+                    if has_index:
+                        evidence=dict(user_step=i,background_step=None,foreground_reply=None,background_reply=None)
                     continue
+                c=v.get("content")
+                if has_index and v.get("type")=="SYSTEM_MESSAGE" and v.get("source")=="SYSTEM" and isinstance(c,str) and all(mark in c for mark in ("[Message] "," sender=","/task-"," finished with result:")):
+                    evidence["background_step"]=i
+                    evidence["background_reply"]=None
                 a=assistant_text(v)
                 if a is not None:
                     asst=a
+                    if has_index and (not isinstance(v.get("status"),str) or v["status"]=="DONE"):
+                        key="foreground_reply" if evidence["background_step"] is None else "background_reply"
+                        evidence[key]=a
                     def _n(k):
                         x=v.get(k)
                         return x if isinstance(x,int) and not isinstance(x,bool) else 0
                     t=_n("input_tokens")+_n("cache_read_tokens")
                     tokens=t if t>0 else tokens
+            p["agmAgyStop"]=evidence
             if tokens is not None:
                 p["lastInputTokens"]=tokens
             if asst is not None:

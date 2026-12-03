@@ -248,7 +248,7 @@ pub enum Synced {
     },
 }
 
-fn is_transcript_run(bot: &db::Bot, run: &db::Run) -> bool {
+pub(super) fn is_transcript_run(bot: &db::Bot, run: &db::Run) -> bool {
     matches!(bot.kind.as_str(), "grok" | "agy" | "claude") && run.adopted != 0 && bot.inject_hooks == 0 && run.state == "running"
 }
 

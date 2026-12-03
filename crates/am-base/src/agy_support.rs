@@ -181,6 +181,41 @@ pub fn last_exchange(jsonl: &str) -> Exchange {
     out
 }
 
+#[derive(Default, serde::Serialize)]
+pub struct StopProvenance {
+    pub user_step: Option<u64>,
+    pub background_step: Option<u64>,
+    pub foreground_reply: Option<String>,
+    pub background_reply: Option<String>,
+}
+
+pub fn stop_provenance(jsonl: &str) -> StopProvenance {
+    let mut out = StopProvenance::default();
+    for line in jsonl.lines() {
+        let Ok(row) = serde_json::from_str::<Value>(line) else { continue };
+        let Some(index) = row.get("step_index").and_then(Value::as_u64) else { continue };
+        if user_text(line).is_some() {
+            out = StopProvenance { user_step: Some(index), ..Default::default() };
+        } else if row["type"] == "SYSTEM_MESSAGE" && row["source"] == "SYSTEM"
+            && row["content"].as_str().is_some_and(|content| {
+                content.contains("[Message] ") && content.contains(" sender=") && content.contains("/task-") && content.contains(" finished with result:")
+            })
+        {
+            out.background_step = Some(index);
+            out.background_reply = None;
+        } else if row["status"].as_str().is_none_or(|status| status == "DONE") {
+            if let Some(reply) = assistant_text(line) {
+                if out.background_step.is_some() {
+                    out.background_reply = Some(reply);
+                } else {
+                    out.foreground_reply = Some(reply);
+                }
+            }
+        }
+    }
+    out
+}
+
 /// 一問一答：`USER_INPUT` 與它之後最後一段 `PLANNER_RESPONSE`（`lifecycle::grok_transcript` 把它記成回合，沒有 hook 的 agy child 靠這個）。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Turn {

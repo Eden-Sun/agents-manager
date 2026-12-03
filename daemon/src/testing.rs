@@ -234,6 +234,10 @@ impl LivePane {
                 Some((first, _)) => out.push_str(&format!("> {first}\n")),
             }
             out.push_str(&format!("{rule}\n"));
+            if let Some(footer) = &self.notice {
+                out.push_str(footer);
+                out.push('\n');
+            }
             return out;
         }
         if self.boxed {
@@ -1030,6 +1034,7 @@ impl MockHerdr {
         agent.insert("name".into(), json!(name));
         agent.insert("agent".into(), json!("claude"));
         agent.insert("agent_status".into(), json!("idle"));
+        agent.insert("interactive_ready".into(), json!(true));
         agent.insert("workspace_id".into(), json!("ws-1"));
         agent.insert("tab_id".into(), json!("tab-1"));
         agent.insert("pane_id".into(), json!(pane_id));

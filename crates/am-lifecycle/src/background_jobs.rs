@@ -100,7 +100,10 @@ pub fn parse(kind: &str, screen: &str) -> u32 {
     match kind {
         "claude" => bottom.iter().rev().find_map(|l| claude_shells(l)).unwrap_or(0),
         "codex" => bottom.iter().rev().find_map(|l| codex_terminals(l)).unwrap_or(0),
-        "agy" => bottom.iter().rev().find_map(|l| claude_shells(l)).unwrap_or(0),
+        "agy" => bottom.iter().rev()
+            .filter(|line| line.split('·').any(|segment| segment.trim() == "/tasks"))
+            .find_map(|line| claude_shells(line))
+            .unwrap_or(0),
         _ => 0,
     }
 }

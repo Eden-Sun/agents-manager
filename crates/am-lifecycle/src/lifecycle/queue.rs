@@ -170,7 +170,9 @@ async fn flush_queued_inner<C: QueueContext>(app: &C, bot_id: &str) -> anyhow::R
         schedule_flush_retry(app, bot_id, wait);
         return Ok(());
     }
-    if bot.kind == "agy" && super::agy_busy::holds(&run.id, &turn.id) {
+    if bot.kind == "agy" && super::agy_busy::holds(&run.id, &turn.id)
+        && !Box::pin(super::agy_background::can_send_after_release(app, &run)).await?
+    {
         tracing::info!(bot = %bot_id, turn = %turn.id, "agy 還有背景工作或子 agent 在跑（herdr 仍報 idle）：排隊的 prompt 等它完全閒置再送");
         schedule_flush_retry(app, bot_id, std::time::Duration::from_secs(15));
         return Ok(());

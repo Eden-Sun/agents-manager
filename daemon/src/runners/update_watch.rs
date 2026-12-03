@@ -93,7 +93,11 @@ pub async fn sweep_runs(app: &Arc<App>, runs: anyhow::Result<Vec<db::Run>>) {
         }
         if kind == "agy" {
             let Ok(read) = client.pane_read(&pane, "visible", 60).await else { continue };
+            crate::runners::background_jobs::observe(app, &run, &kind, &read.text, &client, &pane).await;
             crate::agy_live::sync_runtime(app, &client, &run.bot_id, &run.id, &pane, &read.text).await;
+            if let Err(error) = Box::pin(crate::lifecycle::agy_background::settle_stuck(app, &run, &read.text)).await {
+                tracing::debug!(run = %run.id, %error, "could not settle agy after the background wait limit");
+            }
             continue;
         }
         let Ok(read) = client.pane_read(&pane, "visible", 80).await else { continue };

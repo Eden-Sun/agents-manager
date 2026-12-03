@@ -546,6 +546,7 @@ pub trait QueueServices: Send + Sync {
 
 pub trait QueueContext:
     crate::capabilities::Db
+    + crate::background_jobs::JobCounts
     + crate::capabilities::HerdrRoutes
     + crate::hosts::HostsAccess
     + crate::capabilities::BotLocks
@@ -689,6 +690,7 @@ pub trait RestartHoldHostServices: Send + Sync {
 
 impl<T> QueueContext for T where
     T: crate::capabilities::Db
+        + crate::background_jobs::JobCounts
         + crate::capabilities::HerdrRoutes
         + crate::hosts::HostsAccess
         + crate::capabilities::BotLocks

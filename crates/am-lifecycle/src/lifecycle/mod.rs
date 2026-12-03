@@ -66,6 +66,7 @@ pub mod agent_md;
 pub mod grok_hook;
 pub mod agy_hook;
 pub mod agy_busy;
+pub mod agy_background;
 pub mod agy_session;
 pub mod agy_workspace;
 pub mod agy_images_collect;

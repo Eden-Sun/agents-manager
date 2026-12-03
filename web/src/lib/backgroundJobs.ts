@@ -37,7 +37,7 @@ export function backgroundStuckLabel(n: number): string {
 
 export function backgroundDetail(kind: string, n: number): string {
   if (kind === 'codex') return t('回合已經結束，背景還有 {n} 個終端在跑。跑完它會自己接著回報；現在也可以照常送訊息。', { n })
-  if (kind === 'agy') return t('回合已經結束，背景還有 {n} 個工作在跑。跑完它會自己接著回報；現在也可以照常送訊息。', { n })
+  if (kind === 'agy') return t('背景還有 {n} 個工作在跑。跑完後 agy 會接著回報。', { n })
   return t('回合已經結束，背景還有 {n} 個 shell 在跑。跑完它會自己接著回報；現在也可以照常送訊息。', { n })
 }
 

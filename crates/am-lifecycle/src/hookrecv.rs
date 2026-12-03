@@ -1318,6 +1318,101 @@ pub async fn vetted_transcript<H: HookHost>(app: &H, bot: &db::Bot, path: Option
     }
 }
 
+enum AgyStopRoute {
+    Legacy,
+    Ignore,
+    Foreground(String),
+    Background { native_turn: String, reply: String, overlaps: bool },
+}
+
+async fn agy_stop_route(
+    app: &impl HookHost,
+    run: &db::Run,
+    bot: &db::Bot,
+    body: &HookBody,
+    admitted: &lifecycle::fence::Admitted,
+) -> Result<AgyStopRoute> {
+    let Some(released) = lifecycle::agy_background::latest_release(app.db(), run).await? else { return Ok(AgyStopRoute::Legacy) };
+    let Some(session) = run.native_session_id.as_deref().filter(|sid| hook_session_id(&body.payload) == Some(*sid)) else {
+        return Ok(AgyStopRoute::Ignore);
+    };
+    let prefix = lifecycle::agy_background::RELEASED_PREFIX;
+    let Some(cutoff) = released.native_turn_id.as_deref().and_then(|id| id.strip_prefix(prefix)).and_then(|step| step.parse::<u64>().ok()) else {
+        return Ok(AgyStopRoute::Ignore);
+    };
+
+    let target = db::in_flight_turn(app.db(), &run.id).await?;
+    let evidence = &body.payload["agmAgyStop"];
+    let user_step = evidence["user_step"].as_u64();
+    let background_step = evidence["background_step"].as_u64();
+    let user = body.payload.get("lastUserMessage").and_then(Value::as_str)
+        .or_else(|| body.payload.get("lastUserInput").and_then(Value::as_str));
+    if let Some(step) = background_step {
+        let Some(reply) = evidence["background_reply"].as_str().filter(|s| !s.trim().is_empty() && step > cutoff) else {
+            return Ok(AgyStopRoute::Ignore);
+        };
+        let native_turn = format!("agy-stop:{step}");
+        if seen_turn(app, bot, Some(session), Some(&native_turn)).await?.is_some() {
+            return Ok(AgyStopRoute::Ignore);
+        }
+        if let (Some(target), Some(user_step), Some(reply)) = (
+            target.as_ref(),
+            user_step.filter(|index| *index > cutoff && *index < step),
+            evidence["foreground_reply"].as_str(),
+        ) {
+            let native = format!("agy-stop:{user_step}");
+            if agy_stop_matches(app, target, user).await? && seen_turn(app, bot, Some(session), Some(&native)).await?.is_none() {
+                let native = native_evidence(app, &bot.id, Some(session), Some(&native)).await?;
+                let mut tx = app.db().begin().await?;
+                if tx.complete_with_native_evidence(&target.id, admitted, native).await? == lifecycle::turn_controller::Outcome::Applied {
+                    let message = lifecycle::messages::insert_message_tx(&mut tx, &target.conversation_id, Some(&target.id), "assistant", reply, "transcript", false, None).await?;
+                    tx.commit().await?;
+                    app.emit_message_added(&bot.id, message).await;
+                    app.emit_turn(&target.id).await;
+                }
+            }
+        }
+        let overlaps = if let Some(target) = db::in_flight_turn(app.db(), &run.id).await? {
+            target.origin != "external" || !lifecycle::poller::turn_echo_texts(app, &target.id).await?.is_empty()
+        } else {
+            false
+        };
+        return Ok(AgyStopRoute::Background { native_turn, reply: reply.to_owned(), overlaps });
+    }
+    if let Some(step) = user_step {
+        if step <= cutoff {
+            return Ok(AgyStopRoute::Ignore);
+        }
+        if let Some(target) = &target {
+            if !agy_stop_matches(app, target, user).await?
+                && (target.origin != "external" || !lifecycle::poller::turn_echo_texts(app, &target.id).await?.is_empty())
+            {
+                return Ok(AgyStopRoute::Ignore);
+            }
+        }
+        let native = format!("agy-stop:{step}");
+        if seen_turn(app, bot, Some(session), Some(&native)).await?.is_some() {
+            return Ok(AgyStopRoute::Ignore);
+        }
+        return Ok(AgyStopRoute::Foreground(native));
+    }
+    let Some(target) = target else { return Ok(AgyStopRoute::Ignore) };
+    let sent = turn_prompt(app, &released).await?;
+    if sent.as_deref().zip(user).is_some_and(|(sent, user)| !lifecycle::agy_background::prompt_matches(sent, user))
+        && agy_stop_matches(app, &target, user).await?
+        && fired_within(app, &target, body.received_at.as_deref()).await?
+    {
+        return Ok(AgyStopRoute::Legacy);
+    }
+    Ok(AgyStopRoute::Ignore)
+}
+
+async fn agy_stop_matches(app: &impl crate::capabilities::Db, turn: &db::Turn, user: Option<&str>) -> Result<bool> {
+    let Some(user) = user else { return Ok(false) };
+    let prompts = lifecycle::poller::turn_echo_texts(app, &turn.id).await?;
+    Ok(prompts.iter().any(|prompt| lifecycle::agy_background::prompt_matches(prompt, user)))
+}
+
 pub async fn process_locked<H: HookHost>(app: &H, body: &HookBody) -> Result<()> {
     process_locked_for(app, body, None).await
 }
@@ -1488,9 +1583,41 @@ async fn process_locked_for_with_outcome<H: HookHost>(
         }
     }
 
-    if provider == "agy" && matches!(&kind, HookKind::TurnComplete { .. }) {
-        if let Some(r) = &run {
-            lifecycle::agy_busy::clear(&r.id);
+    let mut agy_background_stop = false;
+    let mut agy_overlapping_turn = false;
+    if provider == "agy" && (matches!(&kind, HookKind::TurnComplete { .. } | HookKind::TurnFailed { .. })
+        || matches!(&kind, HookKind::Ignore(why) if why == lifecycle::agy_busy::NOT_IDLE_REASON))
+    {
+        if let (Some(r), Some(admitted)) = (&run, &admitted) {
+            match Box::pin(agy_stop_route(app, r, &bot, body, admitted)).await? {
+                AgyStopRoute::Legacy => {}
+                AgyStopRoute::Ignore => {
+                    tracing::debug!(run = %r.id, "ignored an agy Stop without evidence for the current turn after background release");
+                    return Ok(());
+                }
+                AgyStopRoute::Foreground(native) => match &mut kind {
+                    HookKind::TurnComplete { turn_id, .. } | HookKind::TurnFailed { turn_id, .. } => *turn_id = Some(native),
+                    _ => {}
+                },
+                AgyStopRoute::Background { native_turn, reply, overlaps } => {
+                    agy_background_stop = true;
+                    agy_overlapping_turn = overlaps;
+                    kind = HookKind::TurnComplete {
+                        session_id: r.native_session_id.clone(),
+                        turn_id: Some(native_turn),
+                        transcript_path: None,
+                        assistant: Some(reply),
+                        user: None,
+                    };
+                }
+            }
+        }
+        if matches!(&kind, HookKind::TurnComplete { .. }) && !agy_overlapping_turn
+            && (!agy_background_stop || body.payload["fullyIdle"].as_bool() == Some(true))
+        {
+            if let Some(r) = &run {
+                lifecycle::agy_busy::clear(&r.id);
+            }
         }
     }
     if provider == "claude" && matches!(&kind, HookKind::TurnComplete { .. }) {
@@ -1522,7 +1649,7 @@ async fn process_locked_for_with_outcome<H: HookHost>(
         }
     }
 
-    if matches!(kind, HookKind::TurnComplete { .. } | HookKind::TurnFailed { .. }) {
+    if !agy_overlapping_turn && matches!(kind, HookKind::TurnComplete { .. } | HookKind::TurnFailed { .. }) {
         app.settle_interruption(&bot.id, lifecycle::InterruptEvidence::Nothing).await?;
         app.settle_owed_deliveries(&bot.id).await?;
     }
@@ -1968,8 +2095,8 @@ async fn process_locked_for_with_outcome<H: HookHost>(
             }
 
             let target = match &run {
-                Some(r) => db::in_flight_turn(app.db(), &r.id).await?,
-                None => None,
+                Some(r) if !agy_overlapping_turn => db::in_flight_turn(app.db(), &r.id).await?,
+                _ => None,
             };
             let (target, user) = match target {
                 Some(t) if t.delivery == "unknown" => {
@@ -2021,7 +2148,7 @@ async fn process_locked_for_with_outcome<H: HookHost>(
 
             let handled = Box::pin(async {
                 if let (Some(t), Some(admitted)) = (target, &admitted) {
-                    let resent_prompt = if t.origin == "external" && user.as_deref().map(str::trim).filter(|s| !s.is_empty()).is_none() {
+                    let resent_prompt = if !agy_background_stop && t.origin == "external" && user.as_deref().map(str::trim).filter(|s| !s.is_empty()).is_none() {
                         human_started_prompt(&body.payload, transcript_read_path.as_deref()).await
                     } else { None };
                     let native = native_evidence(app, &bot.id, session_id.as_deref(), turn_id.as_deref()).await?;
@@ -2085,7 +2212,7 @@ async fn process_locked_for_with_outcome<H: HookHost>(
 
             let mut user = user;
             let handled = Box::pin(async {
-                if let Some(r) = &run {
+                if let Some(r) = run.as_ref().filter(|_| !agy_background_stop) {
                     let late = recent_fallback_turn(app, &r.id).await?;
                     if let Some(t) = late {
                         let seen = hook_user_text(user.as_deref(), &body.payload, transcript_read_path.as_deref()).await;

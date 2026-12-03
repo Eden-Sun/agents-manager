@@ -3682,6 +3682,7 @@ child 把長工作（遠端 cargo）丟到背景就結束回合：agent 真的 i
   它留在捲動區，背景早就跑完了還在（實測同一個 pane 前一天的那行還在）；`Ran 1 shell command` 也不算。
 - codex（0.157.1 真機，fixture `codex-0.157-background-*.txt`）：`N background terminal(s) running`，閒著時是輸入框上方
   `1 background terminal running · /ps to view · /stop to close`，回合中併在 `• Working (…) · 2 background terminals running · …`。`/stop` 後整行消失。
+- agy 1.5.22 從畫面底部的 `N task(s) · /tasks` 讀取背景工作數。模型也從同一份畫面判讀。
 - 只看畫面最底下 8 個非空行，對話內容裡引用到的同一句不算。
 - **常駐服務不算**（2026-09-29 使用者：wits-ops 起了 dev server，回合早結束卻一直標「背景執行中」）：claude 數到 N > 0 時，
   到那台主機看 pane 的行程樹（本機 `ps`＋`linux_proc::listen_fpn`；遠端一趟 ssh：`ps -Awwo pid=,ppid=,args=` 與
@@ -3697,13 +3698,15 @@ child 把長工作（遠端 cargo）丟到背景就結束回合：agent 真的 i
 - 數字記在記憶體、以 run 為鍵（`background_jobs.rs`）：屬於這個 process，新 run 自然歸零；run 結束那一輪就丟掉；daemon 重啟後
   等下一輪巡邏補上。數字變了才推 `bot_status`。背景跑完到畫面更新之間最多晚一輪（30 秒）。
 - **誰看這本帳**：一鍵重啟（§6.9）、閒置回收（§6.11，帳上有就不收，帳上沒有仍要行程樹證明沒有）、網頁。daemon 換版（`daemon-swap`、maintenance 的 `safety`）**不看**背景工作：它只殺 daemon 行程；Linux 上 herdr server 與所有 pane 在自己的 systemd unit／cgroup（`herdr@<session>.service`，`KillMode=process`，2026-10-02 實測 pane 的 cgroup 是 `app-herdr.slice`），背景 shell 不受影響。macOS 上 herdr server 是 daemon 直接 spawn 的（launchd 管不到），換版時它會不會跟著走**沒有驗證過**。herdr server 升級（`herdr_upgrade`）會殺掉所有 pane 的行程，目前它的 `busy` 只看 working／blocked／回合在飛，不看背景工作（待使用者決定）。
-- 投影：`run.background_jobs`（`GET /api/state` 與 `bot_status` 的 run 物件）；巡邏還沒看過這個 run 時是 `null`（不是 0）。hook 報過的另帶 `background_source:"hook"`、`background_tasks[]`、`session_crons[]`（API.md）。**不改排隊／送 prompt 的語意**——agent 本身確實 idle。一鍵重啟（§6.9）會跳過 `background_jobs > 0` 的 bot（#767）；`null` 不擋。
+- `GET /api/state` 和 `bot_status` 的 run 物件用 `background_jobs` 回報背景工作數。巡邏還沒看過這個 run 時，值為 `null`。hook 報過的另帶 `background_source:"hook"`、`background_tasks[]`、`session_crons[]`（API.md）。一鍵重啟（§6.9）與閒置回收（§6.11）會跳過仍有背景工作的 bot。agy 閒置回收在停機前重讀畫面。
 - **跑了多久、是不是卡住（issue #774）**：claude 2.1.288 起，終端 session 的背景指令不再有時間上限（上游只對 `-p`／SDK／CI 保留），卡住或忘了收的
   背景 shell 會讓 bot 無限期標著「背景執行中」。帳上同時記這一段背景的開始時間（數字第一次 > 0；N 變 M 不重算、歸零清掉），投影帶
   `background_since`／`background_secs`；持續超過 1 小時（`STUCK_AFTER_SECS`）`background_stuck = true`，網頁改標「背景工作可能卡住（N）」（warn 色）；跨過門檻時 daemon 對該 bot 送一次 daemon 通知（每段只一次，歸零重置），提醒它確認還需不需要，不自動停任何工作（#2049），
   `GET /api/supervisor/health` 的 `background_stuck[]` 列出這些 bot（`{bot_id, name, kind, run_id, background_jobs, since, secs}`）。只是露出：不進 `status`、
   不叫醒巡檢、**不自動殺行程**。開始時間在記憶體，daemon 重啟後從重啟後第一次看到算起（下限）。
-- 網頁只在 run `running` 且 `agent_status = idle` 時標（回合中燈號已經說了）：側欄那格「閒置」換成「背景 N」、輸入框上方一條說明（標題列不放，2026-09-30 使用者）（claude 說 shell、codex 說終端）。
+- 網頁在 run `running` 且 `agent_status = idle` 時，側欄顯示「背景 N」，輸入框上方顯示工作數與耗時。agy 即使回合仍在 `in_flight`，側欄與對話標題的燈號也顯示背景轉圈，並標「背景執行中（N）」。`runs.agent_status` 維持 herdr 的狀態語意。
+- **agy 的排隊上限（#2266）**從第一次看到背景工作起算。未滿 `STUCK_AFTER_SECS`（60 分鐘）時沿用 `fullyIdle:false` 的等待規則（#2146）。滿 60 分鐘後，巡邏確認 herdr 閒置且可輸入、輸入框空、沒有選單或待確認、畫面仍有背景工作，並從 transcript 找到吻合這個回合的最後一問和已完成的前景回覆，才存下回覆、釋出回合並放行排隊的使用者訊息與 daemon 通知。背景工作繼續執行。daemon 重啟後，背景年齡從第一次重新看到時計算。
+- agy 從背景工作收到結果並自行續答時，Stop 以 transcript 的工作通知步驟與前景輸入步驟辨識來源。若前景回覆尚未存下，先用相符的前景回覆收尾，再把工作結果的回覆記為外部回合。遲到的 Stop 依步驟辨識為原回合，新回合保留自己的狀態與忙碌證據。
 
 ## 7. API
 
@@ -4345,7 +4348,7 @@ agy 沒有每次啟動指定 hook 的旗標，設定又是使用者（和 Gemini
 | `SessionStart`／`PreInvocation` | Identity：`conversationId`→`runs.native_session_id`、`transcriptPath`→`runs.transcript_path`（只收 `~/.gemini/antigravity-cli/brain/` 底下的 `.jsonl`，`transcript_read::trusted_roots`）。對話是**第一則 prompt 才建立**，`SessionStart` 沒有文件、不一定來，所以第一個 `PreInvocation` 補身份 |
 | `state`（statusLine） | StatusLine（單槽、最新的贏、不進收件匣，官方 `https://antigravity.google/docs/cli/statusline`）：有 `conversation_id` 時補 `native_session_id`；**不記它的 `transcript_path`**（真機給的是 `~/.gemini/antigravity/brain/<id>/.system_generated/logs/transcript.jsonl` 摘要版、另一個目錄，完整的 `transcript_full.jsonl` 只有 hook 的 `transcriptPath` 帶得出來）；解析 `context_window.{context_window_size,total_input_tokens,total_output_tokens,used_percentage,remaining_percentage,current_usage.{input_tokens,output_tokens,cache_creation_input_tokens,cache_read_input_tokens}}`、`model.{id,display_name,effort}`、`agent_state`、`tool_confirmation_pending`、`task_count`、`pending_input_count`、`quota` 寫進 `runs.status_json`（形狀對齊 claude statusLine／`agy_support::status_json`，標 `_agm_statusline: true`）：有 statusLine 的讀數**優先於** Stop hook／transcript 估算與 `[agy] context_window_tokens`；`model.{id,effort}` 合成合規 slug 校正 `runs.runtime_model`（`agy_live::adopt_statusline_model`，有 statusLine 時優先於 30 秒畫面爬字）；`agent_state`＋`task_count` 連動 `agy_busy`（`task_count > 0` 或 `agent_state` 為工作中狀態時不提早收，回到 `idle` 且 `task_count == 0` 時解除 `fullyIdle:false` 證據）；`tool_confirmation_pending` 連動 blocked 判斷（為 `true` 時補標 `blocked`、`blocked_reason.code = agy_dialog`，為 `false` 時還原並叫醒排隊 flush）；`quota` 只記在 `status_json.quota`，不取代 `/usage` 探測；statusLine 沒來（舊版、沒有 hook 的子 agent）時維持既有 transcript 估算與畫面判讀備援 |
 | `Stop` 有 `error` 文字，或 `terminationReason == "ERROR"` | TurnFailed：`error` 文字進 `classify_failure`（429／quota→額度、auth／API key→帳號、其他→API；`Interrupted` 不算失敗） |
-| `Stop` 且 `fullyIdle == false` | Ignore（背景工作還在跑，回合還沒真的結束） |
+| `Stop` 且 `fullyIdle == false` | 保留原回合等待背景工作（§6.14）。若已用逾時備援釋出前景回合，另用 transcript 步驟辨識並記錄背景續答。 |
 | 其他 `Stop` | TurnComplete：`assistant`＝`lastAssistantMessage`、`user`＝`lastUserMessage`；**不給 `turn_id`**（`executionNum` 跨回合是否唯一沒驗過，當去重鑰匙會吃掉之後的回合） |
 | 其他 | Ignore。`terminationReason` 的值域不可假設（官方 `model_stop`／`max_steps_exceeded`／`error`，實測 `ERROR`，第三方 `NO_TOOL_CALL`），只認 `ERROR` |
 

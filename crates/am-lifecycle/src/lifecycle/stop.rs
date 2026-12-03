@@ -276,7 +276,7 @@ async fn stop_locked_body(
         super::race_point::hit("stop_before_stopping", bot_id).await;
     }
 
-    if only_if_idle && refuse_background_jobs {
+    if only_if_idle && (refuse_background_jobs || (!for_restart && bot.kind == "agy")) {
         app.refresh_background_jobs(&run, &bot.kind).await;
         if let Some(n) = app.background_jobs_count(&run.id).filter(|n| *n > 0) {
             return Err(LcError::conflict(
