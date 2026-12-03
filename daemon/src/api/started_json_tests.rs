@@ -138,3 +138,33 @@ async fn state_hides_a_stale_sleep_marker_only_while_the_run_is_starting_or_runn
         }
     }
 }
+
+#[tokio::test]
+async fn a_later_stopped_run_invalidates_an_old_sleep_marker() {
+    let e = tt::env().await;
+    let (bot, run) = resumed_run(&e.app, &e.project_id, "old-sleep", None).await;
+    sqlx::query("UPDATE runs SET state='stopped', native_session_id='new-session', ended_at=? WHERE id=?")
+        .bind(db::now()).bind(&run).execute(&e.app.db).await.unwrap();
+    sqlx::query("INSERT INTO bot_sleeps (bot_id,native_session_id,idle_minutes,slept_at) VALUES (?,'old-session',90,?)")
+        .bind(&bot).bind(db::iso_in(-600)).execute(&e.app.db).await.unwrap();
+    let snapshot = state_json(&e.app).await.unwrap();
+    let row = snapshot["projects"].as_array().unwrap().iter()
+        .flat_map(|project| project["bots"].as_array().unwrap())
+        .find(|row| row["id"] == bot).unwrap();
+    assert!(row["asleep"].is_null());
+    let supervisor = crate::supervisor::sanitized_state(&e.app).await.unwrap();
+    let row = supervisor["bots"].as_array().unwrap().iter().find(|row| row["id"] == bot).unwrap();
+    assert!(row["asleep"].is_null());
+    assert!(!crate::supervisor::idle_sleep::wake(&e.app, &bot, "fixture").await.unwrap());
+    assert!(e.herdr.calls_to("agent.start").is_empty());
+
+    sqlx::query("UPDATE runs SET state='exited', agent_status='working' WHERE id=?")
+        .bind(&run).execute(&e.app.db).await.unwrap();
+    assert!(crate::supervisor::idle_sleep::all_asleep(&e.app).await.contains_key(&bot),
+        "a failed starting attempt that reported status did not reach running");
+    let conv = db::conversation_id(&e.app.db, &bot).await.unwrap();
+    sqlx::query("INSERT INTO turns(id,conversation_id,run_id,origin,status,delivery,created_at) VALUES(?,?,?,'external','completed','ok',?)")
+        .bind(db::ulid()).bind(conv).bind(&run).bind(db::now()).execute(&e.app.db).await.unwrap();
+    assert!(!crate::supervisor::idle_sleep::all_asleep(&e.app).await.contains_key(&bot),
+        "a later exited run that processed a turn reached running");
+}

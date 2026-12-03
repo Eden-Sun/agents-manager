@@ -540,6 +540,9 @@ pub mod test_ps {
 /// 而 [`wake`] 對一顆其實還活著的 bot 只會把這列清掉，不會誤動它——反過來（停完才寫）
 /// 死在中間就變成一顆沒人知道要 `--resume` 叫醒的 bot。
 async fn mark_asleep(db: &SqlitePool, c: &Cand, session: Option<&str>) -> anyhow::Result<()> {
+    if read_asleep(db, &c.bot_id).await?.is_some() {
+        return Ok(());
+    }
     sqlx::query(
         "INSERT INTO bot_sleeps (bot_id, native_session_id, idle_minutes, reason, slept_at)
          VALUES (?,?,?,'idle',?)
@@ -568,11 +571,29 @@ async fn clear_asleep(db: &SqlitePool, bot_id: &str) {
     let _ = sqlx::query("DELETE FROM bot_sleeps WHERE bot_id = ?").bind(bot_id).execute(db).await;
 }
 
+async fn valid_sleep_markers(
+    db: &SqlitePool,
+    bot_id: Option<&str>,
+) -> sqlx::Result<Vec<(String, String, i64, Option<String>)>> {
+    sqlx::query_as(
+        "SELECT s.bot_id, s.slept_at, s.idle_minutes, s.native_session_id
+         FROM bot_sleeps s WHERE (?1 IS NULL OR s.bot_id = ?1)
+         AND NOT EXISTS (
+             SELECT 1 FROM runs r WHERE r.bot_id = s.bot_id
+             AND julianday(r.started_at) > julianday(s.slept_at)
+             AND (r.state IN ('running', 'stopping', 'stopped') OR
+                  (r.state = 'exited' AND EXISTS (
+                      SELECT 1 FROM turns t WHERE t.run_id = r.id AND
+                      (t.delivered_at IS NOT NULL OR t.delivery IN ('ok', 'unverified')))))
+         )",
+    )
+    .bind(bot_id)
+    .fetch_all(db)
+    .await
+}
+
 async fn read_asleep(db: &SqlitePool, bot_id: &str) -> anyhow::Result<Option<(String, i64, Option<String>)>> {
-    Ok(sqlx::query_as("SELECT slept_at, idle_minutes, native_session_id FROM bot_sleeps WHERE bot_id = ?")
-        .bind(bot_id)
-        .fetch_optional(db)
-        .await?)
+    Ok(valid_sleep_markers(db, Some(bot_id)).await?.pop().map(|(_, at, mins, sid)| (at, mins, sid)))
 }
 
 /// 測試接縫（#1862 S3a）：`read_asleep` 在模組外不可見，daemon 的 `supervisor_tests` 只透過這個轉呼叫（不改行為）；`#[doc(hidden)]`，正式 build 不編。
@@ -584,12 +605,11 @@ pub async fn read_asleep_for_test(db: &SqlitePool, bot_id: &str) -> anyhow::Resu
 
 /// 所有被收起來的 bot：`bot_id -> (slept_at, idle_minutes)`。狀態 JSON 一次讀完，不必每顆問一次。
 pub async fn all_asleep(app: &impl crate::capabilities::Db) -> std::collections::HashMap<String, (String, i64)> {
-    sqlx::query_as::<_, (String, String, i64)>("SELECT bot_id, slept_at, idle_minutes FROM bot_sleeps")
-        .fetch_all(app.db())
+    valid_sleep_markers(app.db(), None)
         .await
         .unwrap_or_default()
         .into_iter()
-        .map(|(id, at, mins)| (id, (at, mins)))
+        .map(|(id, at, mins, _)| (id, (at, mins)))
         .collect()
 }
 
