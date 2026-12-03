@@ -516,9 +516,31 @@ export async function promoteBot(botId: string, name?: string): Promise<PromoteR
   return { id: str(pick(o, 'bot_id')), name: str(pick(o, 'name')) }
 }
 
-export async function restartBot(botId: string, resumeNative?: boolean): Promise<string> {
-  const qs = resumeNative ? '?resume=native' : ''
+export async function recheckBotStatus(botId: string) {
+  const raw = await transport.request('POST', `/bots/${encodeURIComponent(botId)}/recheck-status`)
+  const result = isRec(raw) ? raw : {}
+  return {
+    outcome: str(result.outcome),
+    reason: str(result.reason),
+    runId: optStr(result.run_id),
+    turnId: optStr(result.turn_id),
+    changed: isRec(result.changed) && Object.values(result.changed).includes(true),
+    queuedScheduled: result.queued_scheduled === true,
+    backgroundJobs: num(result.background_jobs),
+    backgroundSecs: result.background_secs == null ? null : num(result.background_secs),
+    suggestRestart: result.suggest === 'restart',
+  }
+}
+
+export async function restartBot(botId: string, resumeNative?: boolean, expectedRunId?: string): Promise<string> {
+  const params = new URLSearchParams()
+  if (resumeNative || expectedRunId) params.set('resume', 'native')
+  if (expectedRunId) params.set('expected_run_id', expectedRunId)
+  const qs = params.size ? `?${params}` : ''
   const raw = await transport.request('POST', `/bots/${encodeURIComponent(botId)}/restart${qs}`)
+  if (expectedRunId && (!isRec(raw) || raw.resumed !== true)) {
+    throw new ApiError(409, { reason: 'cannot_resume' }, 'cannot_resume')
+  }
   return isRec(raw) ? str(pick(raw, 'run_id')) : ''
 }
 

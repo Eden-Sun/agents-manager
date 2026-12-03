@@ -135,6 +135,7 @@ interface MockRun {
   started_at: string
   ended_at: string | null
   agent_status_since: string | null
+  composer_unreadable?: boolean
   prompt_suggestion?: string | null
   last_api_at?: string | null
   cache_ttl_secs?: number | null
@@ -1385,7 +1386,7 @@ export class MockTransport implements Transport {
       if (method === 'GET' && action === 'composer-draft') return { ...this.composerDrafts.snapshot(botId), run_id: this.activeRun(botId)?.id ?? null }
       if (method === 'GET' && action === 'pending-question') return this.pendingQuestion(botId)
       if (method === 'POST') {
-        if (seg.length === 3 && ['start', 'stop', 'restart', 'keys', 'text', 'interrupt', 'login', 'abort'].includes(action)) this.refuseHandedOff(botId)
+        if (seg.length === 3 && ['start', 'stop', 'restart', 'recheck-status', 'keys', 'text', 'interrupt', 'login', 'abort'].includes(action)) this.refuseHandedOff(botId)
         if ((action === 'start' || action === 'restart') && seg.length === 3) {
           const parent = this.bots.find((x) => x.id === botId)?.parent_bot_id
           if (parent) {
@@ -1402,7 +1403,13 @@ export class MockTransport implements Transport {
             )
           }
         }
-        if ((action === 'start' || action === 'restart') && q.get('resume') === 'native' && !this.runs.some((r) => r.bot_id === botId && r.native_session_id)) {
+        const restartRun = action === 'restart' ? q.get('expected_run_id') : null
+        if (restartRun && this.activeRun(botId)?.id !== restartRun) {
+          throw new ApiError(409, { reason: 'restart_run_changed' }, 'conflict')
+        }
+        const hasSession = restartRun ? !!this.activeRun(botId)?.native_session_id
+          : this.runs.some((r) => r.bot_id === botId && r.native_session_id)
+        if ((action === 'start' || action === 'restart') && q.get('resume') === 'native' && !hasSession) {
           throw new ApiError(
             409,
             { error: 'conflict', reason: 'cannot_resume', resumed: false, resume_reason: 'no_session_id', bot_id: botId },
@@ -1415,7 +1422,11 @@ export class MockTransport implements Transport {
           return r
         }
         if (action === 'stop') return this.stop(botId)
-        if (action === 'restart') return this.restart(botId)
+        if (action === 'restart') {
+          const result = this.restart(botId)
+          return restartRun ? { ...result, resumed: true } : result
+        }
+        if (action === 'recheck-status' && seg.length === 3) return this.recheckStatus(botId)
         if (action === 'rewind') return this.rewind(botId, b)
         if (action === 'fork') return this.fork(botId, b)
         if (action === 'promote') return this.promote(botId, b)
@@ -3047,6 +3058,31 @@ export class MockTransport implements Transport {
     return this.start(botId)
   }
 
+  markComposerUnreadable(botId: string) {
+    const run = this.activeRun(botId)
+    if (!run) return
+    run.composer_unreadable = true
+    this.emitBotStatus(botId)
+  }
+
+  private async recheckStatus(botId: string) {
+    const { kind } = this.bot(botId)
+    if (kind === 'claude-api' || kind === 'openai-api') throw new ApiError(422, { error: 'recheck_requires_terminal' }, 'unprocessable')
+    const run = this.activeRun(botId)
+    if (!run || run.state !== 'running') throw new ApiError(409, { reason: 'no_active_run' }, 'conflict')
+    await new Promise<void>((resolve) => later(resolve, 600))
+    const status = { state: run.state, agent_status: run.agent_status }
+    const turn = this.turns.find((t) => t.run_id === run.id && t.status === 'in_flight')
+    const outcome = run.composer_unreadable || run.agent_status === 'unknown' ? 'unreadable'
+      : run.agent_status === 'idle' && turn ? 'turn_open' : run.agent_status
+    return {
+      run_id: run.id, outcome, before: status, after: status,
+      changed: { status: false, turn: false, composer_warning: false },
+      turn_id: turn?.id ?? null, queued_scheduled: false,
+      ...(outcome === 'unreadable' ? { suggest: 'restart', reason: 'missing_composer' } : { reason: outcome }),
+    }
+  }
+
   private cliUpdateRunning = new Set<string>()
   private cliUpdate(host: string, b: Rec) {
     const kind = String(b.kind ?? '')
@@ -4541,6 +4577,7 @@ function installDevHelpers(mock: MockTransport) {
     failNext: (method: HttpMethod, pattern: string, status: number, body: Rec = {}) => mock.failNext(method, pattern, status, body),
     suggestion: (botIdOrName: string, text: string | null) => mock.setPromptSuggestion(mock.botIdByName(botIdOrName) ?? botIdOrName, text),
     composerDraft: (botIdOrName: string, text: string | null) => mock.setComposerDraft(mock.botIdByName(botIdOrName) ?? botIdOrName, text),
+    composerUnreadable: (botIdOrName: string) => mock.markComposerUnreadable(mock.botIdByName(botIdOrName) ?? botIdOrName),
     triageOff: (kind: string) => mock.releaseTriage.triageOff(kind),
     remoteDraft: (key: string, text: string) => mock.remoteDraft(key, text),
     updateNotice: (botIdOrName: string, notice: string | null) => mock.setUpdateNotice(mock.botIdByName(botIdOrName) ?? botIdOrName, notice),

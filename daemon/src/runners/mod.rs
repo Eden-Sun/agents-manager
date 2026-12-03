@@ -61,6 +61,7 @@ pub mod reset_credit;
 pub mod quota;
 pub mod quota_claude;
 pub mod quota_grok;
+pub mod recheck_status;
 pub mod reconcile;
 pub mod release_triage;
 pub mod remote_purge;

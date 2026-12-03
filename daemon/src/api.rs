@@ -234,6 +234,7 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/bots/{id}/turns/{turn_id}/api-timeline", get(api_bot_turn_timeline))
         .route("/bots/{id}/start", post(start_bot_http))
         .route("/bots/{id}/restart", post(restart_bot))
+        .route("/bots/{id}/recheck-status", post(recheck_status))
         .route("/bots/{id}/credential/rotate", post(rotate_bot_credential))
         .route("/bots/{id}/fork", post(crate::fork::fork_bot))
         .route("/bots/{id}/promote", post(crate::promote::promote_bot))
@@ -929,6 +930,7 @@ const BOT_ROUTE_POLICIES: &[(&str, &str, BotRoutePolicy)] = &[
     ("DELETE", "/api/bots/{id}", BotRoutePolicy::UserOrAgm),
     ("POST", "/api/bots/{id}/start", BotRoutePolicy::UserOrAgm),
     ("POST", "/api/bots/{id}/restart", BotRoutePolicy::UserOrAgm),
+    ("POST", "/api/bots/{id}/recheck-status", BotRoutePolicy::UserOrAgm),
     ("POST", "/api/bots/{id}/fork", BotRoutePolicy::UserOrAgm),
     ("POST", "/api/bots/{id}/promote", BotRoutePolicy::UserOrAgm),
     ("POST", "/api/bots/{id}/stop", BotRoutePolicy::UserOrAgm),
@@ -5818,6 +5820,7 @@ struct StartQuery {
     resume: Option<String>,
     /// 跟 `resume=native` 或 `resume=fork` 一起：不看 DB，指名接回或分岔這一段 session。
     session: Option<String>,
+    expected_run_id: Option<String>,
 }
 
 fn valid_plain_session(s: &str) -> bool {
@@ -5886,6 +5889,12 @@ async fn started_json(app: &Arc<App>, run_id: &str, opts: &lifecycle::StartOpts)
         Some("mismatch") => (false, None),
         _ => (pending.is_some(), pending),
     };
+    if opts.expected_restart_run.is_some() && !resumed {
+        let why = if outcome.as_deref() == Some("mismatch") { "session_mismatch" } else { "no_session_id" };
+        return Err(LcError::conflict("cannot_resume", json!({
+            "resumed": false, "resume_reason": why, "run_id": run_id,
+        })));
+    }
     Ok(json!({"run_id": run_id, "resumed": resumed, "session_id": sid, "resume_outcome": outcome}))
 }
 
@@ -5898,7 +5907,7 @@ pub(crate) struct NativeStartQuery {
 }
 
 pub(crate) async fn start_bot_http(State(app): State<Arc<App>>, Path(id): Path<String>, Query(q): Query<NativeStartQuery>, Extension(principal): Extension<RequestPrincipal>) -> Result<Response, LcError> {
-    let common = StartQuery { resume: q.resume, session: q.session };
+    let common = StartQuery { resume: q.resume, session: q.session, ..Default::default() };
     let opts = resume_opts(&common)?;
     let kind = db::bot(&app.db, &id).await.map_err(|_| LcError::Upstream("bot_kind_unconfirmed".into()))?.map(|b| b.kind);
     if kind.as_deref().is_some_and(crate::config::is_api_kind) {
@@ -5980,8 +5989,21 @@ async fn restart_idle_bots(State(app): State<Arc<App>>) -> Result<Response, LcEr
     Ok((StatusCode::ACCEPTED, Json(plan)).into_response())
 }
 
+async fn recheck_status(
+    State(app): State<Arc<App>>,
+    Path(id): Path<String>,
+) -> Result<Json<crate::runners::recheck_status::Recheck>, LcError> {
+    crate::runners::recheck_status::recheck(&app, &id).await.map(Json)
+}
+
 async fn restart_bot(State(app): State<Arc<App>>, Path(id): Path<String>, Query(q): Query<StartQuery>) -> Result<Response, LcError> {
-    let opts = resume_opts(&q)?;
+    let mut opts = resume_opts(&q)?;
+    if let Some(expected) = q.expected_run_id {
+        if expected.is_empty() || !valid_plain_session(&expected) || !opts.resume_required || opts.resume_session.is_some() {
+            return Err(LcError::Bad("expected_run_id requires resume=native and the recorded session".into()));
+        }
+        opts.expected_restart_run = Some(expected);
+    }
     refuse_child_restart(&app, &id).await?;
     let lead = match crate::restart_coalesce::admit(&id, &format!("{opts:?}")).await {
         crate::restart_coalesce::Admission::Joined(run_id) => {
@@ -6353,7 +6375,7 @@ async fn service_herdr_upgrade_resume(
     start_bot(
         State(app),
         Path(id),
-        Query(StartQuery { resume: Some("native".into()), session: None }),
+        Query(StartQuery { resume: Some("native".into()), session: None, ..Default::default() }),
     )
     .await
 }
@@ -7839,3 +7861,7 @@ async fn kill_mem_process() -> Result<Json<Value>, LcError> {
 async fn preview_ticket() -> Result<Response, LcError> {
     Err(am_base::platform::unsupported_request("preview stream"))
 }
+
+#[cfg(test)]
+#[path = "api/recheck_status_tests.rs"]
+mod recheck_status_tests;

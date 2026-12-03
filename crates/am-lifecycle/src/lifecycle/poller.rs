@@ -13,6 +13,9 @@ pub mod observed_status;
 #[path = "observed_status.rs"]
 mod observed_status;
 
+#[path = "recheck_status.rs"]
+pub mod recheck_status;
+
 /// Observe one Claude menu, or discard receipts for runs no longer active.
 pub async fn observe_claude_menu(app: &impl LcHost, run: Option<&db::Run>, active: &[String]) -> anyhow::Result<bool> {
     observed_status::retain_menu_receipts(active);

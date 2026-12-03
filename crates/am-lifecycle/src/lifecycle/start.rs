@@ -2097,7 +2097,7 @@ fn restart_bot_with_authority<'a>(
 async fn restart_bot_with_authority_body(
     app: &impl StartContext,
     bot_id: &str,
-    opts: StartOpts,
+    mut opts: StartOpts,
     fence: Option<&crate::hosts::HostFence>,
 ) -> LcResult<String> {
     let locked_bot = bot_id.to_string();
@@ -2111,6 +2111,17 @@ async fn restart_bot_with_authority_body(
         ensure_current_host_fence(app, bot_id, fence).await?;
     }
     refuse_default_session(&bot)?;
+    if let Some(expected) = opts.expected_restart_run.as_deref() {
+        let active = db::active_run(app.db(), bot_id).await.map_err(up)?;
+        let run = active.filter(|r| r.id == expected && r.state == "running")
+            .ok_or_else(|| LcError::conflict("restart_run_changed", json!({"expected_run_id": expected})))?;
+        let session = run.native_session_id.filter(|sid| !sid.trim().is_empty())
+            .ok_or_else(|| cannot_resume(bot_id, "no_session_id"))?;
+        opts.resume_native = true;
+        opts.resume_required = true;
+        opts.resume_session = Some(session);
+    }
+
     if bot.managed_by == "child" {
         return Err(LcError::conflict(
             "child_restarts_in_pane",
@@ -2125,7 +2136,7 @@ async fn restart_bot_with_authority_body(
     if opts.resume_native && opts.resume_required {
         let host = db::bot_host(app.db(), bot_id).await.map_err(up)?;
         if let Err(why) = native_resume_plan(app, &bot, &host, true, opts.resume_session.as_deref()).await? {
-            if why.reason != "no_session_id" || unsettled_fork(app, bot_id).await.is_none() {
+            if opts.expected_restart_run.is_some() || why.reason != "no_session_id" || unsettled_fork(app, bot_id).await.is_none() {
                 return Err(cannot_resume(bot_id, why.reason));
             }
         }
@@ -2170,7 +2181,7 @@ async fn settle_restart_intent(app: &(impl crate::capabilities::Db + crate::life
     let out = match res {
         Ok(_) => app.complete_intent(intent_id).await,
         Err(LcError::Uncommitted(v)) if v.get("start_error").is_none() => app.complete_intent(intent_id).await,
-        Err(LcError::Conflict(v)) if matches!(v.get("reason").and_then(|r| r.as_str()), Some("not_idle" | "no_longer_idle")) => {
+        Err(LcError::Conflict(v)) if matches!(v.get("reason").and_then(|r| r.as_str()), Some("not_idle" | "no_longer_idle" | "restart_run_changed")) => {
             app.abandon_intent(intent_id, "refused before anything was stopped").await
         }
         Err(e) => app.fail_intent(intent_id, &format!("{e:?}")).await,
@@ -2209,6 +2220,9 @@ async fn restart_stop_and_start_body(
         (false, None) => stop_for_restart_locked(app, bot_id).await,
     };
     match stopped {
+        Ok(false) if opts.expected_restart_run.is_some() => {
+            return Err(LcError::conflict("restart_run_changed", json!({"expected_run_id": opts.expected_restart_run})));
+        }
         Ok(_) => {}
         Err(LcError::Conflict(v)) if v.get("reason").and_then(|r| r.as_str()) == Some("no_longer_idle") => {
             let why = busy_reason_locked(app, bot_id, opts.refuse_background_jobs).await.ok().flatten().unwrap_or_else(|| "working".to_string());
@@ -2295,7 +2309,7 @@ async fn restart_start_body(
     fence: Option<&crate::hosts::HostFence>,
 ) -> LcResult<String> {
     match start_bot_locked_with_host_fence(app, bot_id, opts.clone(), fence).await {
-        Err(LcError::Conflict(v)) if v.get("reason").and_then(|r| r.as_str()) == Some("active run already exists") => {
+        Err(LcError::Conflict(v)) if opts.expected_restart_run.is_none() && v.get("reason").and_then(|r| r.as_str()) == Some("active run already exists") => {
             let Some(run) = db::active_run(app.db(), bot_id).await.map_err(up)? else {
                 return start_bot_locked_with_host_fence(app, bot_id, opts.clone(), fence).await;
             };

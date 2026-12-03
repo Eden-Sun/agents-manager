@@ -90,6 +90,7 @@ import { ComposerCostHint } from './ComposerCostHint'
 import { ModelCapacityNote } from './ModelCapacityNote'
 import { StatusCache } from './StatusCache'
 import { MobileContextPanel } from './MobileContextPanel'
+import { BotRecheckStatus } from './BotRecheckStatus'
 import { StatusLamp } from './StatusLamp'
 import { DELIVERY_HINT_TEXT, DELIVERY_WARN_TEXT, deliveryNotice } from '../lib/deliveryNotice'
 import { JevNoticeText } from './JevNoticeText'
@@ -1354,6 +1355,7 @@ export function ChatPanel({ onOpenSidebar }: { onOpenSidebar: () => void }) {
   const mobileContextAnchor = useRef<HTMLButtonElement>(null)
   const [gitInfoBotId, setGitInfoBotId] = useState<string | null>(null)
   const [costOverviewOpen, setCostOverviewOpen] = useState(false)
+  const [recheckStatusArea, setRecheckStatusArea] = useState<HTMLDivElement | null>(null)
   const jumpToTurn = (turnId: string) => {
     const el = document.querySelector(`article[data-turn-id="${turnId}"]`)
     if (el) {
@@ -1514,6 +1516,11 @@ export function ChatPanel({ onOpenSidebar }: { onOpenSidebar: () => void }) {
             >
               <GearIcon />
             </button>
+            {run?.state === 'running' && !apiBot ? (
+              <BotRecheckStatus key={botId} botId={botId} botName={bot.name}
+                statusArea={recheckStatusArea}
+                canRestart={bot.managed_by !== 'child' && run.herdr_session !== 'default'} />
+            ) : null}
             <ShareLinkButton botId={botId} />
             <PersonaMark persona={bot.persona} />
             <HostBadge host={hostName} connected={hostUp} />
@@ -1675,6 +1682,7 @@ export function ChatPanel({ onOpenSidebar }: { onOpenSidebar: () => void }) {
           ) : null}
         </div>
       </div>
+      <div ref={setRecheckStatusArea} />
       <UnreadChip />
       <ToolsHint focusHost={hostName} focusKinds={[bot.kind]} />
       {}

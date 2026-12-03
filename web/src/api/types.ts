@@ -392,6 +392,7 @@ export interface Run {
   background_jobs?: number | null
   background_since?: string | null
   background_stuck?: boolean
+  composer_unreadable?: boolean
   blocked_reason?: BlockedReason | null
   prompt_suggestion?: string | null
   compacting_since?: string | null

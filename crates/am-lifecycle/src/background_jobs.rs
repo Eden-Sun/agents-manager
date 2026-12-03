@@ -259,6 +259,7 @@ pub async fn services(app: &(impl crate::capabilities::Db + crate::hosts::HostsA
 
 /// 這一輪沒看到的 run（結束了）不留帳。
 pub fn retain_runs(app: &(impl crate::background_hook::HookSnapshots + crate::background_jobs::JobCounts), active: &[String]) {
+    crate::lifecycle::poller::recheck_status::retain_composer_warnings(active);
     app.background_jobs().lock().unwrap_or_else(|e| e.into_inner()).retain(|id, _| active.contains(id));
     crate::background_hook::retain_runs(app, active);
 }
@@ -279,6 +280,7 @@ pub fn run_json<T: serde::Serialize>(app: &(impl crate::background_hook::HookSna
             o.get("terminal_id").and_then(Value::as_str),
         );
         o.insert("identity_recovery_reason".into(), reason.into());
+        o.insert("composer_unreadable".into(), crate::lifecycle::poller::recheck_status::composer_warning(id).into());
         o.insert("background_jobs".into(), known(app, id).into());
         let d = duration(app, id);
         let since = d.and_then(|(t, _, _)| chrono::DateTime::from_timestamp_millis(t));

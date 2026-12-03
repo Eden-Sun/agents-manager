@@ -2,7 +2,7 @@ use super::*;
 
 #[test]
 fn only_native_is_a_resume_mode_and_it_is_strict() {
-    let q = |v: Option<&str>| StartQuery { resume: v.map(str::to_string), session: None };
+    let q = |v: Option<&str>| StartQuery { resume: v.map(str::to_string), session: None, ..Default::default() };
     let default = resume_opts(&q(None)).unwrap();
     assert!(default.resume_native && !default.resume_required, "預設：能接就接，接不回照樣啟動");
     assert_eq!(resume_opts(&q(Some(""))).unwrap(), default);
@@ -15,7 +15,7 @@ fn only_native_is_a_resume_mode_and_it_is_strict() {
 /// `session=<id>` 只跟 `resume=native` 一起收，而且只收乾淨的 id（救援路徑，2026-09-22）。
 #[test]
 fn an_explicit_session_rides_only_on_native_and_must_be_plain() {
-    let q = |r: Option<&str>, s: Option<&str>| StartQuery { resume: r.map(str::to_string), session: s.map(str::to_string) };
+    let q = |r: Option<&str>, s: Option<&str>| StartQuery { resume: r.map(str::to_string), session: s.map(str::to_string), ..Default::default() };
     let o = resume_opts(&q(Some("native"), Some(" 246fcf93-af39-48d3-8041-b27df5a91958 "))).unwrap();
     assert_eq!(o.resume_session.as_deref(), Some("246fcf93-af39-48d3-8041-b27df5a91958"));
     assert!(o.resume_native && o.resume_required);

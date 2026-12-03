@@ -85,7 +85,7 @@ async fn a_refused_restore_leaves_the_pending_restart_intent_alone() {
 async fn start_and_restart_refuse_children() {
     let e = tt::env().await;
     let kid = live_child(&e, "kid").await;
-    let q = || Query(StartQuery { resume: None, session: None });
+    let q = || Query(StartQuery { resume: None, session: None, ..Default::default() });
     assert_eq!(conflict_reason(restart_bot(State(e.app.clone()), Path(kid.id.clone()), q()).await.unwrap_err()), "child_restart_forbidden");
     assert_eq!(conflict_reason(start_bot(State(e.app.clone()), Path(kid.id.clone()), q()).await.unwrap_err()), "child_restart_forbidden");
     assert!(db::active_run(&e.app.db, &kid.id).await.unwrap().is_some(), "子 agent 的 run 一根毛都不能動");

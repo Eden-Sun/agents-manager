@@ -530,6 +530,7 @@ export function toRun(v: unknown, botId?: string): Run | null {
     background_jobs: v.background_jobs === null ? null : Math.max(0, Math.floor(num(pick(v, 'background_jobs')))),
     background_since: optStr(pick(v, 'background_since')),
     background_stuck: bool(pick(v, 'background_stuck')),
+    composer_unreadable: bool(pick(v, 'composer_unreadable')),
     blocked_reason: toBlockedReason(v.blocked_reason),
     prompt_suggestion: optStr(v.prompt_suggestion),
     compacting_since: optStr(pick(v, 'compacting_since')),

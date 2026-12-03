@@ -791,7 +791,11 @@ impl s6_ports::OwedDeliveryServices for App {
         record: crate::lifecycle::DeliveryRecord,
         delivered_at: &str,
     ) -> anyhow::Result<()> {
-        crate::lifecycle::mark_delivery(&self.shared(), turn_id, record, delivered_at).await
+        crate::lifecycle::mark_delivery(&self.shared(), turn_id, record, delivered_at).await?;
+        if matches!(record.stored, "ok" | "unverified") {
+            crate::lifecycle::poller::recheck_status::clear_composer_warning_after_delivery(self, turn_id).await;
+        }
+        Ok(())
     }
 
     fn watch_late_proof_after_owed(&self, run_id: &str, bot_id: &str, turn_id: &str) {

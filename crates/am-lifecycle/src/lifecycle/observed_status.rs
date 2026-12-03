@@ -88,7 +88,7 @@ fn forget(run: &str, prior: &Owned) {
     }
 }
 
-fn menu(text: &str) -> bool {
+pub(super) fn menu(text: &str) -> bool {
     crate::tui_prompts::awaits_menu_choice(text)
         || crate::tui_prompts::permission_prompt(text).is_some()
         || crate::tui_prompts::is_login_menu(text)

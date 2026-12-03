@@ -343,7 +343,7 @@ async fn a_second_restart_of_the_same_bot_is_coalesced_not_run_again() {
     let id = add(&e, json!({"name": "dbl", "kind": "claude"})).await.unwrap();
     lifecycle::start_bot(&e.app, &id).await.unwrap();
     let starts = || e.herdr.calls_to("agent.start").len();
-    let q = |resume: Option<&str>| Query(StartQuery { resume: resume.map(String::from), session: None });
+    let q = |resume: Option<&str>| Query(StartQuery { resume: resume.map(String::from), session: None, ..Default::default() });
     let body = |r: Response| async move {
         assert_eq!(r.status(), StatusCode::OK);
         let bytes = axum::body::to_bytes(r.into_body(), 1 << 20).await.unwrap();

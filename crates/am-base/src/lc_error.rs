@@ -143,6 +143,8 @@ pub struct StartOpts {
     /// 跟 `resume_native` 一起用：不看 DB 記的 session，改接這一段（`?resume=native&session=<id>`）。
     /// 救援用：DB 記錯（例如 2026-09-22 被 codex 子行程的 thread-id 蓋掉）時，讓 AGM 指名接回真正的對話。
     pub resume_session: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub expected_restart_run: Option<String>,
 }
 
 /// queued turn 的 lane，由 daemon 的可信寫入路徑選定；request id 前綴不參與分類。

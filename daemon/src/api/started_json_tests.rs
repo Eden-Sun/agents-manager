@@ -75,7 +75,7 @@ async fn waking_a_sleeping_bot_that_could_not_resume_says_so() {
         .execute(&app.db)
         .await
         .unwrap();
-    let resp = start_bot(State(app.clone()), Path(bot.id.clone()), Query(StartQuery { resume: None, session: None })).await.unwrap();
+    let resp = start_bot(State(app.clone()), Path(bot.id.clone()), Query(StartQuery { resume: None, session: None, ..Default::default() })).await.unwrap();
     assert_eq!(resp.status(), StatusCode::OK);
     let body: Value = serde_json::from_slice(&axum::body::to_bytes(resp.into_body(), 1 << 20).await.unwrap()).unwrap();
     let run = db::active_run(&app.db, &bot.id).await.unwrap().expect("叫醒了");
@@ -97,9 +97,9 @@ async fn starting_a_sleeping_bot_with_bad_resume_params_is_refused_before_waking
         .await
         .unwrap();
     let bad = [
-        StartQuery { resume: Some("bogus".into()), session: None },
-        StartQuery { resume: None, session: Some("abc".into()) },
-        StartQuery { resume: Some("native".into()), session: Some("a b".into()) },
+        StartQuery { resume: Some("bogus".into()), session: None, ..Default::default() },
+        StartQuery { resume: None, session: Some("abc".into()), ..Default::default() },
+        StartQuery { resume: Some("native".into()), session: Some("a b".into()), ..Default::default() },
     ];
     for q in bad {
         let err = start_bot(State(app.clone()), Path(bot.id.clone()), Query(q)).await.unwrap_err();

@@ -337,6 +337,15 @@ pub async fn put_back<C: QueueContext>(app: &C, bot_id: &str, conv: &str, turn_i
         Deferred::GaveUp(message) => {
             tracing::warn!(bot = %bot_id, turn = %turn_id, %reason, "queued prompt gave up after its retry limit");
             app.message_added(bot_id, message).await;
+            if matches!(reason, "composer_unreadable" | "pane not ready for a prompt: composer_unreadable") {
+                let run = sqlx::query_scalar::<_, String>("SELECT run_id FROM turns WHERE id=? AND run_id IS NOT NULL")
+                    .bind(turn_id).fetch_optional(app.db()).await;
+                if let Ok(Some(run_id)) = run {
+                    if super::poller::recheck_status::mark_composer_warning(&run_id) {
+                        app.bot_status_changed(bot_id).await;
+                    }
+                }
+            }
         }
         Deferred::Settled(now) => tracing::info!(bot = %bot_id, turn = %turn_id, %reason, ?now, "要放回佇列時已經被別的路徑收掉：不重試"),
     }

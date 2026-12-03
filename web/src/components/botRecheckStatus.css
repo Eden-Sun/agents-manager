@@ -1,0 +1,35 @@
+.main-head button.bot-recheck-menu {
+  min-width: 44px;
+  min-height: 44px;
+}
+
+.bot-head .main-title:has(.bot-recheck-menu[aria-expanded='true']) {
+  overflow: visible;
+}
+
+@media (width > 640px) {
+  .bot-head:has(.bot-recheck-menu) {
+    min-height: 70px;
+  }
+}
+
+.bot-recheck-status {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  padding: 2px 16px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-panel);
+  color: var(--text-dim);
+  font-size: 12px;
+}
+
+.bot-recheck-button,
+.bot-recheck-item {
+  min-height: 44px;
+}
+
+.bot-recheck-button {
+  white-space: nowrap;
+}

@@ -353,6 +353,7 @@ A 組與 `git/push` 標「待裁示」的原因：這幾支唯一的呼叫端是
 | POST | `/api/bots/{id}/voice/transcriptions` | User-only；Bot、AGM role 均 403 `user_only`；Child、Service、分享憑證 → 403 `user_only`；上傳錄音以回填草稿 |
 | POST | `/api/bots/{id}/read` | User-only；Bot 與 AGM role 均 → 403 `user_only`；Service 依明列 path scope（本路徑未授權） |
 | POST | `/api/bots/{id}/restart` | User-only；一般 Bot → 403 `user_only`；已登記 AGM 角色略過共用 fence，仍受既有路由／資源權限限制 |
+| POST | `/api/bots/{id}/recheck-status` | UserOrAgm（使用者與已登記 AGM 角色）。一般 Bot → 403 `user_only`。觸發既有的收件與對帳流程後回報終端狀態，見下方「重新偵測狀態」 |
 | POST | `/api/bots/{id}/member` | User 或同專案 expert manager；把 expert 專案留下的 child 原地轉成成員（同 id 寫進 config.toml、清 parent），body `{role?: executor|advisor|specialist, effort?, session_id?, track?}`（`role=specialist` 必帶 `track`，缺 → 400 `track_required`；與 PATCH／PUT role 同一條規則）；pane 不重啟，回 `needs_restart:true` |
 | POST | `/api/projects/{id}/members` | User 或該 expert 專案的 manager；增聘頂層成員，body `{name, kind?, model?, effort?, identity?, role?, track?, fork_from?}`。kind／model／effort 由使用者或 manager 自行決定；`role` 為 `executor`（預設）或 `specialist`（後者必帶 `track`，缺 → 400 `track_required`），不自動啟動。舊 body 的 `pool_entry` 退役並忽略 |
 | POST | `/api/projects/{id}/lineage` | User、同專案的 AGM role Bot、expert 專案的 manager（含代班中的副管理者）、母子模式專案的頂層 Bot；其他同專案 Bot 與 child 403 `role_required`；跨專案 403；登記一顆 active session |
@@ -662,6 +663,19 @@ daemon 重啟後就是空的（那次不會再推 `herdr_update_done`，前端�
   不是任何一個前端看到的時間。`null` = 這個 run 還沒真的變過狀態，或升級前的舊列。前端算「跑了
   多久」（SPEC §2.2）以這欄為準，只有它是 `null` 時才退回這回合最早那筆 in_flight turn 的
   `created_at`，兩個都沒有才用網頁自己的觀察時間墊底。
+
+
+- `composer_unreadable`：這個 run 的排隊訊息因讀不到輸入框而用盡重試時為 `true`。後續送達或重新偵測確認輸入框空閒即清掉。與 `bot_status` 事件共用，警示記在 daemon 記憶體。
+
+### 重新偵測狀態
+
+`POST /api/bots/{id}/recheck-status` 不帶 body，使用者與已登記的 AGM 角色可呼叫。API bot 回 422 `recheck_requires_terminal`，沒有運作中的 run 回 409（`no_active_run` 或 `run_not_running`）。同一 bot 有操作進行中時回 409 `recheck_busy`，取樣期間 run 或主機換代回 409。主機斷線、spool 收取失敗或取樣逾時回 503 `recheck_host_unavailable`。
+
+成功回應包含受診斷的 `run_id`、`outcome`（`blocked`／`working`／`background`／`idle`／`draft`／`unreadable`／`pane_gone`／`turn_open`）、`reason`、仍在途的 `turn_id`（沒有是 `null`）、`before` 與 `after`（各有 `state`、`agent_status`），以及 `changed`（布林欄位 `status`、`turn`、`composer_warning`，前兩項是既有流程在這段期間造成的變化）。`queued_scheduled` 表示有排隊項目並已喚醒佇列，送達照常由事件回報。`background` 帶 `background_jobs`、`background_secs` 與 `background_stuck`。
+
+`turn_open` 表示輸入框已空但回合還沒結束，端點不會代為收尾。`working` 的 `reason` 若是 `status_unconfirmed` 或 `hook_activity`（還有 hook 在處理），表示無法確認，不代表看到工作中。
+
+由已核對身分且完整的畫面判為 `missing_composer` 時，`unreadable` 帶 `suggest: "restart"` 與 `screen_summary`（至多五行，只回給呼叫者）。`pane_gone` 在 run 仍是 `running` 時也帶重啟建議，run 已由 reconcile 收掉時沒有。使用者確認重啟時可把同一個 `run_id` 交給 §10.3 的 `expected_run_id`。整個請求包含等待 hook、reconcile 與兩次取樣，通常幾秒，最長約一分鐘。
 
 ### `asleep`（2026-09-17 新增，SPEC §6.11）
 
@@ -2215,7 +2229,8 @@ claude-api bot 有未退役對話時改 `model`：回應 `needs_restart:false` �
 有 Run 先 stop（ctrl+c ×2、逾時關 pane）再 start → `200 {"run_id","resumed","session_id","resume_outcome"}`（新 Run；`?resume=fresh` 只回 `{"run_id"}`）。沒有 Run 也可呼叫（= start）。錯誤同 start，另加 stop 那一半的錯誤（同 `POST /stop`）。過程推 `bot_status`。
 子 agent（`parent_bot_id` 非空）不收：`409 {"reason":"child_restart_forbidden","parent_bot_id"}`，由父 bot 用 herdr 重開（SPEC §6.5a）；`start` 同。內部原地重啟若 herdr 回 `agent_name_taken`，daemon 把新 run 留為 `running`、記下保護原因，回 `409 {"reason":"agent_name_taken","bot_id","run_id","message"}`；reconcile 不會因此軟刪 bot。
 `?resume=native`：同 start 的語意，**停之前**就判斷接不接得回（看現在這個 Run 的 session）；接不回回 `409 cannot_resume`，原本的 agent 不會被停。**預設（不帶）也會接回**（2026-10-02 使用者：「預設必 resume」）：有記錄的 session 就接、接不回才開新對話，不回 409；`?resume=fresh` 才是明確開新對話。
-**連點會合併**（`restart_coalesce`）：同一顆 bot、同樣的重啟種類（`resume`／`session` 一樣）已經有一個**仍在進行中**，後來的請求**不再重啟一次**，等它做完、回同一個 `{"run_id"}` 並多一個 `"coalesced":true`；**做完之後再來的一律是新的一次**（改了 model／effort／設定馬上重啟要套用新設定，沒有「剛重啟過」這種窗口）；種類不同（例如 `?resume=fresh`）是另一件事，照做；領頭的那個失敗，等著的自己重試（不假裝成功）。只在這個 HTTP 入口合併，一鍵重啟、換版、輪替憑證等 daemon 內部流程直接重啟、不經這裡。
+`?resume=native&expected_run_id=<run_id>` 是針對受診斷 run 的嚴格重啟。伺服器在 bot 鎖內及停止前核對 active run，run 已換回 `409 restart_run_changed`。以該 run 記錄的原 session 接回，不能搭配 `session` 指定另一段對話。若停止前已確認接不回，回 `409 cannot_resume` 並保留原 run。原生 CLI 若回報 session 不符，也回 `409 cannot_resume`。
+**連點會合併**（`restart_coalesce`）：同一顆 bot、同樣的重啟種類（`resume`／`session`／`expected_run_id` 一樣）已經有一個**仍在進行中**，後來的請求**不再重啟一次**，等它做完、回同一個 `{"run_id"}` 並多一個 `"coalesced":true`；**做完之後再來的一律是新的一次**（改了 model／effort／設定馬上重啟要套用新設定，沒有「剛重啟過」這種窗口）；種類不同（例如 `?resume=fresh`）是另一件事，照做；領頭的那個失敗，等著的自己重試（不假裝成功）。只在這個 HTTP 入口合併，一鍵重啟、換版、輪替憑證等 daemon 內部流程直接重啟、不經這裡。
 重啟期間這顆 bot 排著的 queued（AGM 派工）**不撤**，留給新的 Run 送；重啟沒能把 bot 開回來才撤（SPEC §4.4a「重啟不是停」，issue #106）。
 停掉了卻沒能開回來時，舊 Run 改標 `exited`；改標寫不進 DB 回 `503 {"error":"restart_state_uncommitted","run_id":<舊 Run>,"retryable":true,"message","detail","start_error"}`（`start_error` 是 start 那一半的錯），已排重試（SPEC §6.4）。
 
