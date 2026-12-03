@@ -5,7 +5,7 @@ import { humanMessage, plainErrMsg } from './errText'
 export function canOfferRewind(msg: Message, bot: (Pick<Bot, 'kind' | 'herdr_session'> & { inject_hooks?: boolean }) | null | undefined): boolean {
   if (!bot || msg.role !== 'user' || msg.rewound_at) return false
   if (bot.herdr_session === 'default') return false
-  if (bot.kind === 'agy') return bot.inject_hooks !== false
+  if (bot.kind === 'agy') return bot.inject_hooks === true
   return bot.kind === 'claude'
 }
 

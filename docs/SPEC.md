@@ -3699,10 +3699,13 @@ max_input_chars={n}
 - **agy（#2274，2026-12-03）**：走同一個端點，驅動的是 agy 自己的「只倒對話」選單，**絕不使用 agy 的 `/rewind`**：那個指令會直接還原使用者的檔案，而且沒有確認頁。
   流程：輸入列要空 → 按 `Esc` 一次，等提示「press esc again to rewind」→ 再按 `Esc` 開選單；選單標題必須是 `Rewind Conversation (chat only)` 且有「Workspace and artifact files are left untouched.」那行，否則 `Esc` 退出、回 409 `menu_not_shown`，絕不按 Enter。
   選單的每則是兩列（內文加 `> ` 游標、下一列 `(7m ago) · …`），最下面是 `(current)`。游標那則的內文（去掉 `...`）必須是目標全文的前綴（換行當空白）；沒截斷就要整段相同（不是第一行）。
-  選單裡符合的則數要等於紀錄裡（未倒回、真的送達）符合的則數，不等就 `Esc` 退出、回 `not_in_menu`。目標是選單第一則（對話的第一句）：`Esc` 退出，回 409 `first_message`，因為那等於開新對話。
-  按 Enter 後選單必須關掉、輸入框的字（去空白後）等於目標才算成功，否則 `rewind_unconfirmed`、不標記。清輸入框只用 `ctrl+u`（一行一下），**絕不送 `ctrl+c`**（agy 的 ctrl+c 會出離開提示）；清不掉就 `pane_cleared:false`。
+  **只算目前這段 agy session**（原規格算整段網頁對話，會讓常說「進度」「繼續」的 bot 幾乎都倒不了，已改）：紀錄裡的符合則數只數 `COALESCE(turns.native_session_id, runs.native_session_id)` 等於目前 run 的 `native_session_id` 的那幾則（未倒回、真的送達）；選單的符合則數要等於它，不等就 `Esc` 退出、回 `not_in_menu`。目標屬於別的 session、或目前 run 沒有 session，一個鍵都不送（後者回 `not_in_menu`，前者同）。
+  `expected == 1` 時從底往上掃到第一個符合，再按一次 `↑` 確認它不是第一則（沒動就是第一則：`Esc` 退出，回 409 `first_message`，因為那等於開新對話），然後 `↓` 回來，Enter 前重讀一次；`expected > 1` 才掃到頂。選單比對只看內文：`(Nm ago)` 之類的 meta 列排除，`[x-y of N items]` 保留；只有時間變的不算一步。
+  按 Enter 後選單必須關掉、輸入框的字（去空白後）等於目標才算成功，否則 `rewind_unconfirmed`、不標記。清輸入框只用 `ctrl+u`，**絕不送 `ctrl+c`**（agy 的 ctrl+c 會出離開提示）；清不掉就 `pane_cleared:false`。上限依目標行數：`3 × 行數 + 6`（真機：`ctrl+u` 約一邏輯行兩下，舊的固定 64 次上限會清不完 60 行的訊息）。
+  長訊息：輸入框可能只顯示一段（`↑ N more lines`）。成功＝選單關掉、看得到的字是目標的連續一段。真機（agy 1.5.23，2026-12-03）：60 行、1738 字的訊息倒回後完整文字回傳、`pane_cleared:true`；2000 字單行整段回到輸入框、沒有視窗。
+  附圖訊息（真機 2026-12-03）：選單那列是「文字＋兩個空白＋`附加圖片（請讀取這個檔案來查看）：`＋路徑」，比對只拿文字，這段尾巴讓它對不上，回 `not_in_menu`（只開選單、沒按 Enter，已退出）。目前附圖的訊息倒不回來，待定：要嘛比對時去掉附圖區塊並把附件還給網頁，要嘛在送出前就拒絕倒回。
   agy 沒有 claude 的「被中斷、沒留在對話裡」那條（`rewind_dropped`），也不寫 anchor（`anchor` 靠 claude 的 session 找回）。
-  只收 `inject_hooks=1`：匯入的 agy 回 `unsupported_kind`，因為它靠 transcript 的 `step_index` 認回合，而倒回後同一個 `step_index` 會被新的一則重用（真機 2026-12-03：倒回後重送同一句，新的 USER_INPUT 仍是 step 4）。
+  只收 `inject_hooks=1`：匯入的 agy 回 `unsupported_kind`，因為它靠 transcript 的 `step_index` 認回合，而倒回後同一個 `step_index` 會被新的一則重用（真機 2026-12-03：倒回後重送同一句，新的 USER_INPUT 仍是 step 4）。daemon 端也查過：lifecycle 不拿 `step_index` 當回合鍵（只解析進 `Turn`），agy 的回合是用 transcript 的 echo 文字比對；真機重送後新的一問一答接在新回合下，重啟後也沒混。
   真機實測（Linux，拋棄式 git 目錄，agy 1.5.23）：改檔 → 倒回到中間那則 → 檔案不變、輸入框空、同一句重送、回覆接在後面；重啟接回後選單只剩倒回點之前的那則。
 - **不做的**：`Summarize from here／up to here`、還原程式碼（`--rewind-files`）、codex／grok。
 

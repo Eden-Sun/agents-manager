@@ -551,4 +551,6 @@ fn preview(s: &str, n: usize) -> String {
 }
 
 pub mod agy;
+#[cfg(any(test, feature = "test-hooks"))]
+pub mod agy_fake;
 pub mod anchor;

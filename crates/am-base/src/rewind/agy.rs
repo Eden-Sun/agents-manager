@@ -15,16 +15,17 @@ use super::{keys, Done, Fail, Pane, MENU_WAIT_MS, POLL_MS, RESTORE_WAIT_MS, STEP
 use crate::composer_parse::plain_without_hints;
 
 const KIND: &str = "agy";
-const TITLE: &str = "Rewind Conversation";
-const CHAT_ONLY: &str = "(chat only)";
-const UNTOUCHED: &str = "Workspace and artifact files are left untouched.";
+pub const TITLE: &str = "Rewind Conversation";
+pub const CHAT_ONLY: &str = "(chat only)";
+pub const UNTOUCHED: &str = "Workspace and artifact files are left untouched.";
 const FOOTER: &str = "Keyboard:";
 /// 第一下 Esc 之後頁尾的提示：再按一下才開選單。
 pub const HINT: &str = "press esc again to rewind";
 /// 往上最多移幾格：超過就當找不到。
 const MAX_STEPS: usize = 400;
-/// 清輸入列的按鍵上限的硬頂（每行最多兩下，多行也不會超過這個）。
-const CLEAR_MAX_KEYS: usize = 64;
+/// 清輸入列：每個邏輯行大約兩下 ctrl+u（實機 2026-12-03：60 行約 120 下），上限依目標行數算，再多留一點。
+const CLEAR_KEYS_PER_LINE: usize = 3;
+const CLEAR_KEYS_SLACK: usize = 6;
 
 /// 讀畫面（去樣式），跟 claude 的 [`super::read`] 一樣，只是判讀用 agy 的規則。
 pub async fn read(pane: &dyn Pane) -> Result<String, Fail> {
@@ -36,9 +37,27 @@ fn is_rule(line: &str) -> bool {
     t.chars().count() >= 8 && t.chars().all(|c| c == '─')
 }
 
-/// 輸入列的文字：最下面一個方框（兩條 `─` 之間）的內容，第一列是 `> `、續列縮排兩格。空的＝`None`。
+/// 輸入列看得到的文字與是不是只顯示了一部分。長的多行文字會被截成一段（上面一列 `↑ N more lines`），
+/// 那時看得到的字是目標的連續一段，不是全文（實機 2026-12-03：60 行的訊息只看得到最後約 20 行）。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Composer {
+    pub text: String,
+    pub windowed: bool,
+    /// 輸入列的邏輯行數（含看不見的，從 `↑ N more lines` 算出來）。
+    pub lines: usize,
+}
+
+fn more_lines(row: &str) -> Option<usize> {
+    let t = row.trim();
+    if !(t.starts_with('↑') || t.starts_with('↓')) || !t.ends_with("more lines") {
+        return None;
+    }
+    t.split_whitespace().find_map(|w| w.parse::<usize>().ok())
+}
+
+/// 輸入列：最下面一個方框（兩條 `─` 之間）。第一列是 `> `、續列縮排兩格；`↑ N more lines` 不算字。空的＝`None`。
 /// 不用 `composer_text_whole`：那個會抓到上面對話紀錄裡的 `> ` 列。
-pub fn composer_text(screen: &str) -> Option<String> {
+pub fn composer(screen: &str) -> Option<Composer> {
     let lines: Vec<&str> = screen.lines().collect();
     let rules: Vec<usize> = lines.iter().enumerate().filter(|(_, l)| is_rule(l)).map(|(i, _)| i).collect();
     let n = rules.len();
@@ -53,8 +72,16 @@ pub fn composer_text(screen: &str) -> Option<String> {
     for r in &rows[1..] {
         out.push(r.strip_prefix("  ").unwrap_or(r.trim_start()).trim_end().to_string());
     }
-    let text = out.join("\n").trim().to_string();
-    (!text.is_empty()).then_some(text)
+    let hidden: usize = out.iter().filter_map(|r| more_lines(r)).sum();
+    let windowed = out.iter().any(|r| more_lines(r).is_some());
+    let visible: Vec<&String> = out.iter().filter(|r| more_lines(r).is_none()).collect();
+    let text = visible.iter().map(|r| r.as_str()).collect::<Vec<_>>().join("\n").trim().to_string();
+    let lines = visible.len() + hidden;
+    (!text.is_empty()).then_some(Composer { text, windowed, lines })
+}
+
+pub fn composer_text(screen: &str) -> Option<String> {
+    composer(screen).map(|c| c.text)
 }
 
 /// 游標的位置：一則訊息，或最下面的 `(current)`。
@@ -121,7 +148,7 @@ pub fn parse_menu(screen: &str) -> Option<Menu> {
         }
         entries.push(b.to_string());
     }
-    let block = region.iter().map(|l| body(l)).collect::<Vec<_>>().join("\n");
+    let block = region.iter().map(|l| body(l)).filter(|b| !is_meta(b)).collect::<Vec<_>>().join("\n");
     Some(Menu { chat_only, entries, cursor: cursor?, block })
 }
 
@@ -164,6 +191,15 @@ fn is_refill_of(text: &str, target: &str) -> bool {
     !squash(text).is_empty() && squash(target).contains(&squash(text))
 }
 
+/// 按 Enter 後輸入列裡的字，算不算這一則的倒回：整段相同；或只看得到一部分時，看得到的字是目標的連續一段。
+pub fn refill_matches(c: &Composer, target: &str) -> bool {
+    if c.windowed {
+        is_refill_of(&c.text, target)
+    } else {
+        squash(&c.text) == squash(target)
+    }
+}
+
 /// 在 `ms` 內輪詢畫面直到 `f` 給出答案（agy 的讀法）。
 async fn wait_agy<T>(pane: &dyn Pane, ms: u64, mut f: impl FnMut(&str) -> Option<T>) -> Result<Option<T>, Fail> {
     let deadline = Instant::now() + Duration::from_millis(ms);
@@ -180,6 +216,12 @@ async fn wait_agy<T>(pane: &dyn Pane, ms: u64, mut f: impl FnMut(&str) -> Option
 }
 
 /// 退出選單：Esc 到畫面離開選單為止。只按 Esc，絕不按 Enter。
+async fn step(pane: &dyn Pane, menu: &Menu, key: &str) -> Result<Option<Menu>, Fail> {
+    keys(pane, &[key]).await?;
+    let prev = menu.block.clone();
+    wait_agy(pane, STEP_WAIT_MS, |s| parse_menu(s).filter(|m| m.chat_only && m.block != prev)).await
+}
+
 async fn back_out(pane: &dyn Pane) {
     for _ in 0..3 {
         match read(pane).await {
@@ -246,51 +288,78 @@ pub async fn drive(pane: &dyn Pane, target: &str, skip: usize, expected: usize) 
     }
     let mut menu = open_menu(pane).await?;
 
-    let mut steps = 0usize;
-    let mut seen = 0usize;
-    let mut found_at = None;
-    let mut reached_top = false;
-    for _ in 0..MAX_STEPS {
-        keys(pane, &["Up"]).await?;
-        let prev = menu.block.clone();
-        let Some(next) = wait_agy(pane, STEP_WAIT_MS, |s| parse_menu(s).filter(|m| m.chat_only && m.block != prev)).await? else {
-            reached_top = true;
-            break;
-        };
-        steps += 1;
-        menu = next;
-        if cursor_text(&menu).is_some_and(|d| entry_matches(d, target)) {
-            if seen == skip && found_at.is_none() {
-                found_at = Some(steps);
+    if expected == 1 {
+        let mut found = false;
+        for _ in 0..MAX_STEPS {
+            if cursor_text(&menu).is_some_and(|d| entry_matches(d, target)) {
+                found = true;
+                break;
             }
-            seen += 1;
+            match step(pane, &menu, "Up").await? {
+                Some(next) => menu = next,
+                None => break,
+            }
         }
-    }
-    if !reached_top {
-        back_out(pane).await;
-        return Err(Fail::NotInMenu);
-    }
-    if seen != expected {
-        tracing::warn!(menu = seen, record = expected, "rewind(agy): the menu and the record disagree on how many times this text was said");
-        back_out(pane).await;
-        return Err(Fail::NotInMenu);
-    }
-    let Some(found) = found_at else {
-        back_out(pane).await;
-        return Err(Fail::NotInMenu);
-    };
-    if found == steps {
-        back_out(pane).await;
-        return Err(Fail::FirstMessage);
-    }
-    for _ in found..steps {
-        keys(pane, &["Down"]).await?;
-        let prev = menu.block.clone();
-        let Some(next) = wait_agy(pane, STEP_WAIT_MS, |s| parse_menu(s).filter(|m| m.chat_only && m.block != prev)).await? else {
+        if !found {
+            back_out(pane).await;
+            return Err(Fail::NotInMenu);
+        }
+        match step(pane, &menu, "Up").await? {
+            None => {
+                back_out(pane).await;
+                return Err(Fail::FirstMessage);
+            }
+            Some(above) => {
+                let Some(back) = step(pane, &above, "Down").await? else {
+                    back_out(pane).await;
+                    return Err(Fail::NotInMenu);
+                };
+                menu = back;
+            }
+        }
+    } else {
+        let mut steps = 0usize;
+        let mut seen = 0usize;
+        let mut found_at = None;
+        let mut reached_top = false;
+        for _ in 0..MAX_STEPS {
+            let Some(next) = step(pane, &menu, "Up").await? else {
+                reached_top = true;
+                break;
+            };
+            steps += 1;
+            menu = next;
+            if cursor_text(&menu).is_some_and(|d| entry_matches(d, target)) {
+                if seen == skip && found_at.is_none() {
+                    found_at = Some(steps);
+                }
+                seen += 1;
+            }
+        }
+        if !reached_top {
+            back_out(pane).await;
+            return Err(Fail::NotInMenu);
+        }
+        if seen != expected {
+            tracing::warn!(menu = seen, record = expected, "rewind(agy): the menu and the record disagree on how many times this text was said");
+            back_out(pane).await;
+            return Err(Fail::NotInMenu);
+        }
+        let Some(found) = found_at else {
             back_out(pane).await;
             return Err(Fail::NotInMenu);
         };
-        menu = next;
+        if found == steps {
+            back_out(pane).await;
+            return Err(Fail::FirstMessage);
+        }
+        for _ in found..steps {
+            let Some(next) = step(pane, &menu, "Down").await? else {
+                back_out(pane).await;
+                return Err(Fail::NotInMenu);
+            };
+            menu = next;
+        }
     }
 
     let s = read(pane).await?;
@@ -305,30 +374,30 @@ pub async fn drive(pane: &dyn Pane, target: &str, skip: usize, expected: usize) 
     }
 
     keys(pane, &["Enter"]).await?;
-    let refill = wait_agy(pane, RESTORE_WAIT_MS, |s| (!ui_open(s)).then(|| composer_text(s))).await?;
-    let Some(Some(text)) = refill else {
+    let refill = wait_agy(pane, RESTORE_WAIT_MS, |s| (!ui_open(s)).then(|| composer(s))).await?;
+    let Some(Some(view)) = refill else {
         return Err(Fail::Unconfirmed);
     };
-    if squash(&text) != squash(target) {
+    if !refill_matches(&view, target) {
         return Err(Fail::Unconfirmed);
     }
-    Ok(Done { pane_cleared: clear_refill(pane, text, target).await? })
+    Ok(Done { pane_cleared: clear_refill(pane, view.text, target).await? })
 }
 
 /// 倒回後輸入列裡的原文交給網頁；輸入列要空著。只清 CLI 放回來的那段（整段是目標的一部分才清）。
 async fn clear_refill(pane: &dyn Pane, text: String, target: &str) -> Result<bool, Fail> {
     if is_refill_of(&text, target) {
-        clear_all(pane, text.lines().count() + text.chars().count() / 60).await
+        clear_all(pane, target.lines().count().max(1)).await
     } else {
         tracing::warn!(composer_chars = text.chars().count(), "rewind(agy): the composer holds something other than the rewound prompt; leaving it");
         Ok(false)
     }
 }
 
-/// 用 ctrl+u 清輸入列：每行最多兩下，按一下讀一次，直到空；設上限。**絕不送 ctrl+c**（agy 的 ctrl+c 會顯示退出提示）。
-/// `rows`：輸入列大約幾行（含折行），決定按幾下。
-pub async fn clear_all(pane: &dyn Pane, rows: usize) -> Result<bool, Fail> {
-    let cap = (2 * rows + 2).min(CLEAR_MAX_KEYS);
+/// 用 ctrl+u 清輸入列：按一下讀一次，直到空；上限依邏輯行數算。**絕不送 ctrl+c**（agy 的 ctrl+c 會顯示退出提示）。
+/// `lines`：要清的文字有幾個邏輯行（折行不算：一下 ctrl+u 就清掉一整行）。
+pub async fn clear_all(pane: &dyn Pane, lines: usize) -> Result<bool, Fail> {
+    let cap = CLEAR_KEYS_PER_LINE * lines.max(1) + CLEAR_KEYS_SLACK;
     for _ in 0..cap {
         let s = read(pane).await?;
         if ui_open(&s) {
@@ -338,7 +407,7 @@ pub async fn clear_all(pane: &dyn Pane, rows: usize) -> Result<bool, Fail> {
             return Ok(true);
         }
         keys(pane, &["ctrl+u"]).await?;
-        tokio::time::sleep(Duration::from_millis(TYPE_SETTLE_MS.max(POLL_MS))).await;
+        tokio::time::sleep(Duration::from_millis(POLL_MS)).await;
     }
     let s = read(pane).await?;
     Ok(!ui_open(&s) && composer_text(&s).is_none())
@@ -415,6 +484,66 @@ mod tests {
         assert_eq!(squash(&text), squash("first line X\nsecond line Y, reply only ok4"));
     }
 
+    #[tokio::test]
+    async fn a_time_that_moves_on_its_own_is_not_a_step() {
+        let a = FakeAgy::new(&["one", "two"], "");
+        a.key("Escape");
+        a.key("Escape");
+        let pane: &dyn Pane = &a;
+        let first = parse_menu(&pane.read().await.unwrap()).expect("menu");
+        let second = parse_menu(&pane.read().await.unwrap()).expect("menu");
+        assert_eq!(first.cursor, second.cursor);
+        assert_eq!(first.block, second.block, "只有 (Nm ago) 變了，不算游標動");
+    }
+
+    #[tokio::test]
+    async fn a_single_expected_match_is_found_and_confirmed_with_one_up_and_one_down() {
+        let a = FakeAgy::new(&["one", "two", "three"], "");
+        let pane: &dyn Pane = &a;
+        let done = drive(pane, "two", 0, 1).await.expect("rewind to two");
+        assert!(done.pane_cleared);
+        let ups = a.log().iter().filter(|k| *k == "Up").count();
+        let downs = a.log().iter().filter(|k| *k == "Down").count();
+        assert_eq!((ups, downs), (3, 1), "Up 到 two（1 次 three、1 次 two）、再 Up 確認 one、Down 回 two：{:?}", a.log());
+        assert_eq!(a.composer(), "");
+    }
+
+    #[tokio::test]
+    async fn a_single_expected_first_message_is_refused_without_enter() {
+        let a = FakeAgy::new(&["one", "two"], "");
+        let pane: &dyn Pane = &a;
+        assert!(matches!(drive(pane, "one", 0, 1).await, Err(Fail::FirstMessage)));
+        assert!(!a.log().iter().any(|k| k == "Enter"));
+    }
+
+    #[tokio::test]
+    async fn a_sixty_line_refill_needs_a_cap_that_counts_its_lines() {
+        let text: String = (1..=60).map(|i| format!("row {i}")).collect::<Vec<_>>().join("\n");
+        let a = FakeAgy::new(&[], &text);
+        let pane: &dyn Pane = &a;
+        assert!(!clear_all(pane, 1).await.unwrap(), "一行的上限清不掉六十行");
+        let b = FakeAgy::new(&[], &text);
+        let pane: &dyn Pane = &b;
+        assert!(clear_all(pane, 60).await.unwrap());
+        assert_eq!(b.composer(), "");
+    }
+
+    #[test]
+    fn a_windowed_composer_reports_its_hidden_lines_and_matches_a_contiguous_part() {
+        let target: String = (1..=60).map(|i| format!("row {i}")).collect::<Vec<_>>().join("\n");
+        let screen = "────────────────────\n> ↑ 58 more lines\n  row 59\n  row 60\n────────────────────\n";
+        let c = composer(screen).expect("composer");
+        assert!(c.windowed);
+        assert_eq!(c.lines, 60);
+        assert_eq!(c.text, "row 59\nrow 60");
+        assert!(refill_matches(&c, &target));
+        assert!(!refill_matches(&c, "row 1"), "看得到的不是目標的連續一段");
+        let whole = composer("────────────────────\n> row 1\n  row 2\n────────────────────\n").expect("composer");
+        assert!(!whole.windowed);
+        assert!(refill_matches(&whole, "row 1\nrow 2"));
+        assert!(!refill_matches(&whole, "row 1"), "沒截斷就要整段相同");
+    }
+
     #[test]
     fn same_whole_compares_every_line_not_just_the_first() {
         assert!(same_whole("a\nb", "a b"));
@@ -423,127 +552,7 @@ mod tests {
     }
 
 
-    struct FakeAgy {
-        composer: StdMutex<String>,
-        /// 由舊到新的使用者訊息（整段）。
-        entries: StdMutex<Vec<String>>,
-        /// `None`＝選單關著；`Some(i)`＝游標在第 i 則（`entries.len()`＝`(current)`）。
-        menu: StdMutex<Option<usize>>,
-        hint: StdMutex<bool>,
-        dangerous: bool,
-        log: StdMutex<Vec<String>>,
-    }
-
-    impl FakeAgy {
-        fn new(entries: &[&str], composer: &str) -> Arc<Self> {
-            Self::new_with(entries, composer, false)
-        }
-        fn new_with(entries: &[&str], composer: &str, dangerous: bool) -> Arc<Self> {
-            Arc::new(FakeAgy {
-                composer: StdMutex::new(composer.to_string()),
-                entries: StdMutex::new(entries.iter().map(|s| s.to_string()).collect()),
-                menu: StdMutex::new(None),
-                hint: StdMutex::new(false),
-                dangerous,
-                log: StdMutex::new(Vec::new()),
-            })
-        }
-        fn log(&self) -> Vec<String> {
-            self.log.lock().unwrap().clone()
-        }
-        fn composer(&self) -> String {
-            self.composer.lock().unwrap().clone()
-        }
-        fn entries(&self) -> Vec<String> {
-            self.entries.lock().unwrap().clone()
-        }
-        fn key(&self, k: &str) {
-            self.log.lock().unwrap().push(k.to_string());
-            let len = self.entries.lock().unwrap().len();
-            let mut menu = self.menu.lock().unwrap();
-            match (*menu, k) {
-                (None, "Escape") => {
-                    let mut hint = self.hint.lock().unwrap();
-                    if *hint {
-                        *hint = false;
-                        *menu = Some(len);
-                    } else if self.composer().is_empty() {
-                        *hint = true;
-                    }
-                }
-                (Some(_), "Escape") => *menu = None,
-                (Some(c), "Up") => *menu = Some(c.saturating_sub(1)),
-                (Some(c), "Down") => *menu = Some((c + 1).min(len)),
-                (Some(c), "Enter") if c < len => {
-                    let text = self.entries.lock().unwrap()[c].clone();
-                    self.entries.lock().unwrap().truncate(c);
-                    *self.composer.lock().unwrap() = text;
-                    *menu = None;
-                }
-                (None, "ctrl+u") => {
-                    let mut c = self.composer.lock().unwrap();
-                    match c.rfind('\n') {
-                        Some(i) => c.truncate(i),
-                        None => c.clear(),
-                    }
-                }
-                _ => {}
-            }
-        }
-        fn render(&self) -> String {
-            let menu = *self.menu.lock().unwrap();
-            let mut out = String::new();
-            out.push_str(&format!("{}\n", "─".repeat(40)));
-            out.push_str(&format!("> {}\n", self.composer().replace('\n', "\n  ")));
-            out.push_str(&format!("{}\n", "─".repeat(40)));
-            match menu {
-                None => {
-                    if *self.hint.lock().unwrap() {
-                        out.push_str(&format!("  {HINT}\n"));
-                    }
-                    out.push_str("? for shortcuts    Gemini 4 Neon · high\n");
-                }
-                Some(c) => {
-                    let title = if self.dangerous { TITLE.to_string() } else { format!("{TITLE} {CHAT_ONLY}") };
-                    out.push_str(&format!("{title}\n"));
-                    if !self.dangerous {
-                        out.push_str(&format!("{UNTOUCHED}\n"));
-                    }
-                    out.push('\n');
-                    for (i, e) in self.entries().iter().enumerate() {
-                        let mark = if i == c { "> " } else { "  " };
-                        out.push_str(&format!("{mark}{}\n    (just now)\n", e.replace('\n', " ")));
-                    }
-                    let mark = if c == self.entries().len() { "> " } else { "  " };
-                    out.push_str(&format!("{mark}(current)\n"));
-                    out.push_str("Keyboard: ↑/↓ Navigate  enter Select  esc Cancel\n");
-                }
-            }
-            out
-        }
-    }
-
-    impl Pane for Arc<FakeAgy> {
-        fn read(&self) -> futures::future::BoxFuture<'_, anyhow::Result<String>> {
-            let s = self.render();
-            Box::pin(async move { Ok(s) })
-        }
-        fn send_text<'a>(&'a self, _text: &'a str) -> futures::future::BoxFuture<'a, anyhow::Result<()>> {
-            Box::pin(async move { panic!("agy 倒回絕不打字（/rewind 會還原檔案）") })
-        }
-        fn send_keys<'a>(&'a self, keys: &'a [&'a str]) -> futures::future::BoxFuture<'a, anyhow::Result<()>> {
-            Box::pin(async move {
-                for k in keys {
-                    self.key(k);
-                }
-                Ok(())
-            })
-        }
-        #[cfg(any(test, feature = "test-hooks"))]
-        fn race_key(&self) -> String {
-            format!("{:p}", std::sync::Arc::as_ptr(self))
-        }
-    }
+    use super::super::agy_fake::FakeAgy;
 
     fn agy(entries: &[&str]) -> Arc<FakeAgy> {
         FakeAgy::new(entries, "")

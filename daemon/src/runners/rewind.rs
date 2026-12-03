@@ -21,6 +21,9 @@ fn conflict(reason: &str, message: &str) -> LcError {
     LcError::conflict(reason, json!({"message": message}))
 }
 
+/// 這則訊息屬於哪一段 agy session：回合記的 session，沒有就用它那回合的 run 的 session。
+const SESSION_OF: &str = "COALESCE(t.native_session_id, r.native_session_id)";
+
 fn preview(s: &str, n: usize) -> String {
     let one = s.split_whitespace().collect::<Vec<_>>().join(" ");
     if one.chars().count() > n {
@@ -72,15 +75,14 @@ async fn clear_composer_agy(pane: &dyn Pane, expect: &str) -> LcResult<()> {
     if agy::ui_open(&s) {
         return Err(conflict(Fail::UiBusy.reason(), &Fail::UiBusy.message()));
     }
-    let Some(text) = agy::composer_text(&s) else { return Ok(()) };
-    if !same_composer(&text, expect) {
+    let Some(view) = agy::composer(&s) else { return Ok(()) };
+    if !same_composer(&view.text, expect) {
         return Err(LcError::conflict(
             "composer_changed",
-            json!({"message": "終端輸入列裡的字跟剛才不一樣了，沒有動它；再按一次倒回看看現在是什麼。", "draft": text}),
+            json!({"message": "終端輸入列裡的字跟剛才不一樣了，沒有動它；再按一次倒回看看現在是什麼。", "draft": view.text}),
         ));
     }
-    let rows = text.lines().count() + text.chars().count() / 60;
-    match agy::clear_all(pane, rows).await {
+    match agy::clear_all(pane, view.lines).await {
         Ok(true) => Ok(()),
         Ok(false) => Err(conflict(Fail::ComposerBusy.reason(), "輸入列沒有清乾淨，沒有倒回。")),
         Err(f) => Err(up(f.message())),
@@ -121,19 +123,22 @@ pub async fn rewind_with(app: &Arc<App>, bot_id: &str, message_id: &str, pane: O
         None => None,
     };
     let target = prompt_text.filter(|t| !t.trim().is_empty()).unwrap_or_else(|| msg.content.clone());
-    let later: Vec<(String, Option<String>)> = sqlx::query_as(
-        "SELECT content, turn_id FROM messages WHERE conversation_id = ? AND role = 'user' AND rewound_at IS NULL
-           AND rowid > (SELECT rowid FROM messages WHERE id = ?) ORDER BY rowid",
-    )
+    let current_session: Option<String> = db::active_run(&app.db, bot_id).await.map_err(up)?.and_then(|r| r.native_session_id);
+    let later: Vec<(String, Option<String>, Option<String>)> = sqlx::query_as(&format!(
+        "SELECT m.content, m.turn_id, {SESSION_OF} FROM messages m LEFT JOIN turns t ON t.id = m.turn_id
+           LEFT JOIN runs r ON r.id = t.run_id
+          WHERE m.conversation_id = ? AND m.role = 'user' AND m.rewound_at IS NULL
+            AND m.rowid > (SELECT rowid FROM messages WHERE id = ?) ORDER BY m.rowid",
+    ))
     .bind(&conv)
     .bind(&msg.id)
     .fetch_all(&app.db)
     .await
     .map_err(up)?;
     let mut skip = 0;
-    for (c, t) in &later {
+    for (c, t, session) in &later {
         let same = if agy_bot { agy::same_whole(c, &target) } else { same_first_line(c, &target) };
-        if !same {
+        if !same || (agy_bot && !same_session(session.as_deref(), current_session.as_deref())) {
             continue;
         }
         if let Some(t) = t {
@@ -147,6 +152,23 @@ pub async fn rewind_with(app: &Arc<App>, bot_id: &str, message_id: &str, pane: O
     let run = db::active_run(&app.db, bot_id).await.map_err(up)?.ok_or_else(|| conflict("not_running", "bot 沒在跑。"))?;
     if let Some(why) = busy_reason(app, bot_id, &run).await? {
         return Err(LcError::conflict("not_idle", json!({"busy": why, "message": "它正在忙，等這一回合結束再倒回。"})));
+    }
+    if agy_bot {
+        if current_session.is_none() {
+            return Err(conflict(Fail::NotInMenu.reason(), "這顆 agy 還沒有 session id，無法確認選單上的是哪一段對話，沒有倒回。"));
+        }
+        let target_session: Option<String> = match msg.turn_id.as_deref() {
+            Some(t) => sqlx::query_scalar(&format!("SELECT {SESSION_OF} FROM turns t LEFT JOIN runs r ON r.id = t.run_id WHERE t.id = ?"))
+                .bind(t)
+                .fetch_optional(&app.db)
+                .await
+                .map_err(up)?
+                .flatten(),
+            None => None,
+        };
+        if !same_session(target_session.as_deref(), current_session.as_deref()) {
+            return Err(conflict(Fail::NotInMenu.reason(), "這則是較早那段 agy 對話的，目前選單上沒有它，沒有倒回。"));
+        }
     }
     let pane: Arc<dyn Pane> = match pane {
         Some(p) => p,
@@ -164,7 +186,10 @@ pub async fn rewind_with(app: &Arc<App>, bot_id: &str, message_id: &str, pane: O
         Some(t) if !agy_bot => turn_dropped(app, t).await.map_err(up)?,
         _ => false,
     };
-    let expected = if agy_bot { agy_expected_matches(app, &conv, &target).await.map_err(up)? } else { 0 };
+    let expected = match (agy_bot, current_session.as_deref()) {
+        (true, Some(session)) => agy_expected_matches(app, &conv, &target, session).await.map_err(up)?,
+        _ => 0,
+    };
     let history: Vec<(String, Option<String>)> = sqlx::query_as(
         "SELECT m.content, t.prompt_text FROM messages m LEFT JOIN turns t ON t.id = m.turn_id
          WHERE m.conversation_id = ? AND m.role = 'user'",
@@ -288,17 +313,25 @@ async fn rewind_failed(bot: &str, pane: &dyn Pane, kind: &str, f: Fail) -> LcErr
     }
 }
 
-/// agy：紀錄裡（未倒回、真的送達）整段等於目標的則數，含目標本身。選單上的則數必須等於它。
-async fn agy_expected_matches(app: &impl crate::capabilities::Db, conv: &str, target: &str) -> anyhow::Result<usize> {
-    let rows: Vec<(String, Option<String>, Option<String>)> = sqlx::query_as(
-        "SELECT m.content, t.prompt_text, m.turn_id FROM messages m LEFT JOIN turns t ON t.id = m.turn_id
+fn same_session(a: Option<&str>, current: Option<&str>) -> bool {
+    matches!((a, current), (Some(a), Some(c)) if a == c)
+}
+
+/// agy：這段 session 裡（未倒回、真的送達）整段等於目標的則數，含目標本身。選單上的則數必須等於它。
+async fn agy_expected_matches(app: &impl crate::capabilities::Db, conv: &str, target: &str, session: &str) -> anyhow::Result<usize> {
+    let rows: Vec<(String, Option<String>, Option<String>, Option<String>)> = sqlx::query_as(&format!(
+        "SELECT m.content, t.prompt_text, m.turn_id, {SESSION_OF} FROM messages m LEFT JOIN turns t ON t.id = m.turn_id
+           LEFT JOIN runs r ON r.id = t.run_id
           WHERE m.conversation_id = ? AND m.role = 'user' AND m.rewound_at IS NULL",
-    )
+    ))
     .bind(conv)
     .fetch_all(app.db())
     .await?;
     let mut n = 0;
-    for (content, prompt, turn) in &rows {
+    for (content, prompt, turn, row_session) in &rows {
+        if !same_session(row_session.as_deref(), Some(session)) {
+            continue;
+        }
         let hit = agy::same_whole(content, target) || prompt.as_deref().is_some_and(|p| agy::same_whole(p, target));
         if !hit {
             continue;
@@ -346,3 +379,6 @@ async fn busy_reason(app: &impl crate::capabilities::Db, bot_id: &str, run: &db:
         None
     })
 }
+
+#[cfg(test)]
+mod tests;
