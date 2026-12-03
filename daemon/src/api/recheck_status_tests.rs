@@ -723,3 +723,29 @@ async fn recheck_recovery_refuses_an_unresumable_run_without_stopping_it() {
         f.run.id
     );
 }
+
+#[tokio::test]
+async fn the_stored_hold_check_agrees_with_the_poller_and_writes_nothing() {
+    let f = Fixture::new("agy", "idle", AGY_IDLE).await;
+    let flight = f.turn("in_flight", "ok", 0).await;
+    sqlx::query("UPDATE runs SET status_json=? WHERE id=?")
+        .bind(r#"{"agent_state":"working","task_count":0,"pending_input_count":0,"tool_confirmation_pending":false}"#)
+        .bind(&f.run.id)
+        .execute(&f.env.app.db)
+        .await
+        .unwrap();
+    let run = db::run(&f.env.app.db, &f.run.id).await.unwrap().unwrap();
+    let before = f.rows().await;
+    assert!(lifecycle::agy_busy::is_held_stored(&f.env.app.db, &run, &flight).await.unwrap(), "statusLine 還在工作，即使沒有 not_idle_at 也要算忙");
+    assert!(lifecycle::agy_busy::live_state(&run.id).is_none(), "唯讀：不接回記憶體");
+    assert_eq!(f.rows().await, before, "唯讀：不寫任何列");
+
+    sqlx::query("UPDATE runs SET status_json=? WHERE id=?")
+        .bind(r#"{"agent_state":"idle","task_count":0,"pending_input_count":0,"tool_confirmation_pending":false,"agm_state_at":"2026-12-03T10:00:00.000Z"}"#)
+        .bind(&f.run.id)
+        .execute(&f.env.app.db)
+        .await
+        .unwrap();
+    let idle = db::run(&f.env.app.db, &f.run.id).await.unwrap().unwrap();
+    assert!(!lifecycle::agy_busy::is_held_stored(&f.env.app.db, &idle, &flight).await.unwrap(), "沒有 not_idle_at、statusLine 是閒置：不算忙");
+}

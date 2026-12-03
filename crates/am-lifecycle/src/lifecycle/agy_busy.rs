@@ -186,7 +186,7 @@ pub async fn restore(db: &sqlx::SqlitePool, run: &am_base::db::Run) -> sqlx::Res
         .fetch_one(db)
         .await?;
         state.inserted_at = inserted.and_then(|t| chrono::DateTime::parse_from_rfc3339(&t).ok()).map_or(0, |t| t.timestamp_millis());
-        if let Some(at) = not_idle_at.filter(|at| !(state.is_fully_idle() && state.reported_at > *at)) {
+        if let Some(at) = stored_evidence(&state, not_idle_at) {
             lock().entry(run.id.clone()).or_insert(Evidence { turn_id, at });
         }
     }
@@ -327,9 +327,14 @@ pub async fn is_held_stored(db: &sqlx::SqlitePool, run: &am_base::db::Run, turn_
     }
     let stored: Option<(Option<i64>,)> =
         sqlx::query_as("SELECT agy_not_idle_at FROM turns WHERE id = ? AND run_id = ? AND status = 'in_flight'").bind(turn_id).bind(&run.id).fetch_optional(db).await?;
-    let Some((Some(at),)) = stored else { return Ok(false) };
+    let Some((not_idle_at,)) = stored else { return Ok(false) };
     let state = LiveState::from_status_json(run.status_json.as_deref()).unwrap_or_default();
-    Ok(!(state.is_fully_idle() && state.reported_at > at))
+    Ok(state.is_busy() || stored_evidence(&state, not_idle_at).is_some())
+}
+
+/// 重啟後持久的 `agy_not_idle_at` 還算不算證據：比它新的閒置 statusLine 會推翻它。[`restore`] 與 [`is_held_stored`] 共用這一份判斷。
+fn stored_evidence(state: &LiveState, not_idle_at: Option<i64>) -> Option<i64> {
+    not_idle_at.filter(|at| !(state.is_fully_idle() && state.reported_at > *at))
 }
 
 /// 終端收尾（備援、閒置收尾）該不該放手：statusLine 顯示還在忙、背景工作的證據未解除，或畫面結構上還在忙。存著的證據讀不到也不收。
