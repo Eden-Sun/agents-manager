@@ -156,3 +156,53 @@ async fn an_agy_idle_screen_without_a_quota_banner_is_unchanged() {
     assert_eq!(turn_status(&app, &a).await, "completed_fallback");
     assert!(app.quotas.lock().await.values().all(|q| q.limit_hit.is_none()));
 }
+
+async fn stop_at(f: &F, fully_idle: bool, at: &str) {
+    let payload = json!({"hookEventName": "Stop", "conversationId": "c-1", "terminationReason": "NO_TOOL_CALL", "fullyIdle": fully_idle,
+        "lastAssistantMessage": "SEG", "lastUserMessage": "go"});
+    let body = HookBody { bot_id: f.bot_id.clone(), provider: "agy".into(), payload, received_at: Some(at.into()), truncated: false, run_id: None };
+    process(&f.env.app, &body).await.unwrap();
+}
+
+async fn idle_status_at(f: &F, at: &str) {
+    let payload = json!({"hookEventName": "state", "conversation_id": "c-1", "agent_state": "idle", "task_count": 0,
+        "pending_input_count": 0, "tool_confirmation_pending": false});
+    let body = HookBody { bot_id: f.bot_id.clone(), provider: "agy".into(), payload, received_at: Some(at.into()), truncated: false, run_id: None };
+    process(&f.env.app, &body).await.unwrap();
+}
+
+async fn stored_not_idle_at(app: &crate::state::App, turn: &str) -> Option<i64> {
+    sqlx::query_scalar("SELECT agy_not_idle_at FROM turns WHERE id = ?").bind(turn).fetch_one(&app.db).await.unwrap()
+}
+
+#[tokio::test]
+async fn a_late_false_older_than_a_newer_idle_status_never_locks_the_turn_even_after_a_restart() {
+    let f = fixture().await;
+    let app = f.env.app.clone();
+    let a = a_turn(&app, &f.bot_id, Some(&f.run_id), "in_flight").await;
+    idle_status_at(&f, "2026-12-03T10:00:00.000Z").await;
+    idle_status_at(&f, "2026-12-03T10:00:20.000Z").await;
+    crate::lifecycle::agy_busy::forget_for_test(&f.run_id);
+    stop_at(&f, false, "2026-12-03T10:00:10.000Z").await;
+    assert!(!crate::lifecycle::agy_busy::holds(&f.run_id, &a), "10 秒的 false 比 20 秒的 idle 舊，不能留證據");
+    assert_eq!(stored_not_idle_at(&app, &a).await, None, "也不寫進資料庫");
+    assert_eq!(turn_status(&app, &a).await, "in_flight");
+    crate::lifecycle::agy_busy::forget_for_test(&f.run_id);
+    let run = crate::db::run(&app.db, &f.run_id).await.unwrap().unwrap();
+    assert!(!crate::lifecycle::agy_busy::is_held_stored(&app.db, &run, &a).await.unwrap(), "重啟後仍不鎖");
+}
+
+#[tokio::test]
+async fn an_older_idle_stop_does_not_close_a_turn_whose_newer_false_stop_is_on_record() {
+    let f = fixture().await;
+    let app = f.env.app.clone();
+    let a = a_turn(&app, &f.bot_id, Some(&f.run_id), "in_flight").await;
+    stop_at(&f, false, "2026-12-03T10:00:20.000Z").await;
+    assert!(stored_not_idle_at(&app, &a).await.is_some());
+    stop_at(&f, true, "2026-12-03T10:00:10.000Z").await;
+    assert_eq!(turn_status(&app, &a).await, "in_flight", "較舊的 fullyIdle:true 不收回合");
+    assert!(crate::lifecycle::agy_busy::holds(&f.run_id, &a), "也不清掉較新的 false");
+    assert!(stored_not_idle_at(&app, &a).await.is_some(), "資料庫的證據保留");
+    stop_at(&f, true, "2026-12-03T10:00:30.000Z").await;
+    assert_eq!(turn_status(&app, &a).await, "completed", "比證據新的 true 照常收");
+}

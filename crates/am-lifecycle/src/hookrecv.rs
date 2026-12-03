@@ -1554,6 +1554,14 @@ async fn process_locked_for_with_outcome<H: HookHost>(
             "hook payload was truncated or unparseable; the event itself is lost and the turn will close via the terminal fallback",
         );
     }
+    if provider == "agy" && matches!(kind, HookKind::TurnComplete { .. }) {
+        if let Some(r) = &run {
+            if lifecycle::agy_busy::stop_predates_evidence(app.db(), r, body.received_at.as_deref()).await? {
+                tracing::info!(bot = %bot.name, run = %r.id, "agy 的 fullyIdle:true 比在途回合的背景工作證據早：當成還沒結束");
+                kind = HookKind::Ignore(lifecycle::agy_busy::NOT_IDLE_REASON.into());
+            }
+        }
+    }
     if provider == "claude" && body.payload.get("hook_event_name").and_then(Value::as_str) == Some("PostToolUse") {
         if let Some(r) = &run {
             confirm_delivery_by_tool_use(app, r, body.received_at.as_deref()).await?;
@@ -1846,7 +1854,8 @@ async fn process_locked_for_with_outcome<H: HookHost>(
                     },
                     None => rich,
                 }) {
-                    let rich = lifecycle::agy_busy::stamp_reported_at(&r.id, &rich, r.status_json.as_deref(), reported_at);
+                    let in_flight = db::in_flight_turn(app.db(), &r.id).await?.is_some();
+                    let rich = lifecycle::agy_busy::stamp_reported_at(&r.id, &rich, r.status_json.as_deref(), reported_at, in_flight);
                     if r.status_json.as_deref() != Some(rich.as_str()) {
                         crate::cache_clock::on_statusline(&r.id, r.status_json.as_deref(), Some(&rich), &db::now());
                         sqlx::query("UPDATE runs SET status_json = ? WHERE id = ?")

@@ -126,6 +126,14 @@ pub fn mark_not_idle(run_id: &str, turn_id: &str) {
     note_evidence(run_id, turn_id, now_ms());
 }
 
+/// 這則 `fullyIdle:true` 的 Stop 比同一個在途回合的背景工作證據還早：早的不是結束，不收回合也不清證據。沒有時間照現況（`false`）。
+pub async fn stop_predates_evidence(db: &sqlx::SqlitePool, run: &am_base::db::Run, received_at: Option<&str>) -> anyhow::Result<bool> {
+    let Some(fired) = received_at.and_then(|t| chrono::DateTime::parse_from_rfc3339(t).ok()) else { return Ok(false) };
+    restore(db, run).await?;
+    let Some(turn) = am_base::db::in_flight_turn(db, &run.id).await? else { return Ok(false) };
+    Ok(lock().get(&run.id).is_some_and(|e| e.turn_id == turn.id && fired.timestamp_millis() < e.at))
+}
+
 /// 收到 `fullyIdle:false`（或 statusLine 說還有背景工作）：這個 run 的這個 turn 還沒完全閒置，重啟後也算。
 pub async fn record_not_idle(db: &sqlx::SqlitePool, run: &am_base::db::Run, turn_id: &str, at: Option<chrono::DateTime<chrono::Utc>>) -> sqlx::Result<()> {
     restore(db, run).await?;
@@ -195,13 +203,15 @@ pub async fn restore(db: &sqlx::SqlitePool, run: &am_base::db::Run) -> sqlx::Res
 }
 
 /// 把回報時間記進要存的 `status_json`。狀態沒變就沿用上次的時間（三十秒內、中間沒有插話），不為了時間欄位每筆都重寫。
-pub fn stamp_reported_at(run_id: &str, rich: &str, prev: Option<&str>, reported_at: Option<chrono::DateTime<chrono::Utc>>) -> String {
+/// `refresh_idle`（agy 且有在途回合）：同內容但較新的閒置零工作回報要把新時間寫進去，否則重啟後較舊的 false 會被當成較新。
+pub fn stamp_reported_at(run_id: &str, rich: &str, prev: Option<&str>, reported_at: Option<chrono::DateTime<chrono::Utc>>, refresh_idle: bool) -> String {
     let Ok(mut v) = serde_json::from_str::<Value>(rich) else { return rich.to_string() };
     let at = reported_at.map_or_else(now_ms, |t| t.timestamp_millis().min(now_ms()));
     let (old, new) = (LiveState::from_status_json(prev), LiveState::from_status_json(Some(rich)));
     let inserted_at = live_state(run_id).map_or(0, |s| s.inserted_at);
+    let refresh = refresh_idle && new.as_ref().is_some_and(LiveState::is_fully_idle);
     let keep = old.filter(|o| o.reported_at > inserted_at).filter(|o| {
-        new.is_some_and(|n| LiveState { reported_at: o.reported_at, ..n } == *o) && (0..30_000).contains(&(at - o.reported_at))
+        !refresh && new.as_ref().is_some_and(|n| LiveState { reported_at: o.reported_at, ..n.clone() } == *o) && (0..30_000).contains(&(at - o.reported_at))
     });
     let at = keep.map_or(at, |o| o.reported_at);
     let stamp = chrono::DateTime::from_timestamp_millis(at).map(|t| t.to_rfc3339_opts(chrono::SecondsFormat::Millis, true));
