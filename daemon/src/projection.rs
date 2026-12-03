@@ -507,6 +507,7 @@ async fn project_rows(
         db::live_projects(pool).await?.into_iter().filter(|p| !live_projects.contains(&p.id)).collect();
     let mut tx = db::begin_write(pool).await?;
     vacate_locations(&mut tx, cfg, &removed_projects).await?;
+    vacate_bot_names(&mut tx, cfg).await?;
     for (p_at, p) in cfg.projects.iter().enumerate() {
         let pid = p.id.clone().unwrap();
         let role_policy_json = serde_json::to_string(&p.role_policy)?;
@@ -632,6 +633,21 @@ async fn vacate_locations(tx: &mut sqlx::SqliteConnection, cfg: &crate::config::
     Ok(())
 }
 
+/// 名字有變的 bot 先讓出名字（#2272）：同專案互換、輪換時，後面那顆 upsert 會撞到還沒改名的舊列（`bots_name_project_live`）。
+/// 暫名只在同一交易內存在，之後的 upsert 就蓋掉；沒有 trigger 監看 `bots.name`，也不經過 herdr 改名流程。
+async fn vacate_bot_names(tx: &mut sqlx::SqliteConnection, cfg: &crate::config::ConfigFile) -> Result<()> {
+    for b in cfg.projects.iter().flat_map(|p| p.bots.iter()) {
+        let Some(id) = b.id.as_deref() else { continue };
+        sqlx::query("UPDATE bots SET name=? WHERE id=? AND deleted_at IS NULL AND name<>?")
+            .bind(format!("vacated:{}", db::ulid()))
+            .bind(id)
+            .bind(&b.name)
+            .execute(&mut *tx)
+            .await?;
+    }
+    Ok(())
+}
+
 /// Implicit projection may retire at most one user bot at a time; explicit DELETE has its own authorization.
 const MAX_REMOVED_BOTS: usize = 1;
 /// Projects retain the previous count limit. The ratio also catches large drops from larger configurations.
@@ -658,7 +674,7 @@ fn refusal_with_guidance(mut refused: ProjectionRefused) -> ProjectionRefused {
     let hint = if !refused.supervisor_children.is_empty() {
         "補回 supervisor child 的設定列或先由人工確認處理；AM_ALLOW_BULK_DELETE 不會放行 supervisor child.".to_string()
     } else if refused.bot_limit_exceeded {
-        "本次 bot 軟刪數超過隱式投影上限；請修復 config.toml 後重試，AM_ALLOW_BULK_DELETE 不會放行 bot 刪除.".to_string()
+        "本次 bot 軟刪數超過隱式投影上限；請把漏掉的 bot 補回 config.toml 後重啟。確定要刪，就先補回 config.toml 再用網頁或 API 的刪除 bot（自帶授權，不經這道閘）；AM_ALLOW_BULK_DELETE 不會放行 bot 刪除.".to_string()
     } else {
         format!(
             "確認過真的要刪，就帶 {ALLOW_BULK_ENV}=1 重啟 daemon（只放行啟動時那一次投影，之後的重投照樣擋）。"
@@ -1445,6 +1461,50 @@ mod tests {
                     }
                 }
                 env.pool.close().await;
+            }
+        }
+    }
+
+    /// #2272：同一專案裡兩顆 bot 互換名字、或三顆輪換，最終名字不重複就要投得進去，開機與執行中都一樣。
+    #[tokio::test]
+    async fn bots_can_trade_names_within_a_project() {
+        let cases: [(&str, &[(&str, &str)], &[(&str, &str)]); 3] = [
+            ("互換", &[("b1", "x"), ("b2", "y")], &[("b1", "y"), ("b2", "x")]),
+            ("三個輪換", &[("b1", "x"), ("b2", "y"), ("b3", "z")], &[("b1", "y"), ("b2", "z"), ("b3", "x")]),
+            ("改名並讓出", &[("b1", "x"), ("b2", "y")], &[("b1", "z"), ("b2", "x")]),
+        ];
+        let text = |bots: &[(&str, &str)]| {
+            let rows: String = bots.iter().map(|(id, name)| format!("[[projects.bots]]\nid = '{id}'\nname = '{name}'\nkind = 'claude'\n")).collect();
+            format!("[server]\nlisten = '127.0.0.1:7788'\n[[projects]]\nid = 'p1'\npath = '/tmp'\nlabel = 'demo'\nhost = 'local'\n{rows}")
+        };
+        for (what, before, after) in cases {
+            for startup in [true, false] {
+                let dir = crate::testing::track(std::env::temp_dir().join(format!("am-projection-bot-names-{}", db::ulid())));
+                std::fs::create_dir_all(&dir).unwrap();
+                let path = dir.join("config.toml");
+                let pool = crate::app_ports_p1::open(&dir.join("db.sqlite3")).await.unwrap();
+                project_text(&path, &pool, &text(before)).await.unwrap();
+                let store = crate::runners::app_ports_p2::load_config(path.clone()).await.unwrap();
+                if startup {
+                    std::fs::write(&path, text(after)).unwrap();
+                    let store = crate::runners::app_ports_p2::load_config(path.clone()).await.unwrap();
+                    project_config_at_startup(&store, &pool, false).await.unwrap_or_else(|e| panic!("{what}（startup）：{e:#}"));
+                } else {
+                    let next: crate::config::ConfigFile = toml::from_str(&text(after)).unwrap();
+                    update_and_project(&store, &pool, move |cfg| {
+                        cfg.projects = next.projects;
+                        Ok(())
+                    })
+                    .await
+                    .unwrap_or_else(|e| panic!("{what}（runtime）：{e:#}"));
+                }
+                let names: Vec<(String, String)> = sqlx::query_as("SELECT id, name FROM bots WHERE deleted_at IS NULL ORDER BY id").fetch_all(&pool).await.unwrap();
+                let expect: Vec<(String, String)> = after.iter().map(|(id, name)| (id.to_string(), name.to_string())).collect();
+                assert_eq!(names, expect, "{what}（startup={startup}）");
+                let leftover: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM bots WHERE name LIKE 'vacated:%'").fetch_one(&pool).await.unwrap();
+                assert_eq!(leftover, 0, "{what}：暫名不落地");
+                pool.close().await;
+                std::fs::remove_dir_all(&dir).unwrap();
             }
         }
     }

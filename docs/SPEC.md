@@ -253,7 +253,7 @@ React 前端 (Vite) ◄── REST + WebSocket ──► Rust daemon (axum) ◄�
 - **落盤與投影的順序**（#2264，`projection::write_then_project`；啟動、一般更新、刪除 API 共用）：在記憶體套用並正規化（補 id、`projected_path`、主機欄位去空白）→ 判重與閘門 → 落盤一次 → 一個 SQLite 交易投影 → 失敗就撤銷落盤。
   最終狀態有兩個專案在同一 `(host, path)` 時，落盤前就以 `ConfigInvalid` 拒絕並指名兩個專案的 label 與 id，檔案與 SQLite 都不動。
   沒有 id 的專案或 bot 一律是新的，不從 DB 猜身分；刪除 API 只認磁碟上寫明的 id。補出的 id 先落盤才進 DB，所以中間當機時下次啟動照檔案投影就對齊。
-  唯一索引 `projects_host_path_live` 逐句檢查，所以交易一開始讓位置有變與要移除的專案把 `path` 換成一次性的暫時值；互換、輪換、同路徑換 id 因此與檔案順序無關。之後照檔案順序 upsert，移除的 bot 在同專案的新 bot 寫入前軟刪，移除的專案最後軟刪並放回原路徑。
+  唯一索引 `projects_host_path_live` 逐句檢查，所以交易一開始讓位置有變與要移除的專案把 `path` 換成一次性的暫時值；互換、輪換、同路徑換 id 因此與檔案順序無關。同一專案內名字有變的 bot 同樣先換成一次性暫名（`vacated:` 開頭，#2272；唯一索引 `bots_name_project_live` 逐句檢查，互換與三顆輪換因此不撞名；沒有 trigger 監看 `bots.name`，暫名只在交易內存在）。之後照檔案順序 upsert，移除的 bot 在同專案的新 bot 寫入前軟刪，移除的專案最後軟刪並放回原路徑。
   `host`、`deleted_at` 的 trigger 看到的順序不變；`projects` 不可有看 `path` 變動的 trigger（有測試守著）。
 - **落盤前先驗投影**（issue #73）：`ConfigStore::update` 的順序是「每次先重讀磁碟上的最新版 → 在記憶體套用修改 →
   `projection::validate` 乾跑 → 原子寫入（唯一暫存檔 + `rename`）」。
@@ -267,7 +267,7 @@ React 前端 (Vite) ◄── REST + WebSocket ──► Rust daemon (axum) ◄�
   刪除 API 另記 WARN `bot delete requested` 並把同一段呼叫端寫進 delete intent 的 `requested_by`（DB 裡查得到）。13:28Z 那次就是只有投影那行 `soft-deleted`，最後只能從 `intents` 表反推是刪除 API，呼叫端至今不明。mtime 只作為變更觀測，不能當唯一重讀條件，因為檔案系統可能保留或降低 mtime 精度。
   驗不過就直接回錯誤，**config.toml 一個字都不動**，
   記憶體裡那份也不變；錯誤訊息保留原因並附「（config.toml 未變更）」，recovery path 就是改個合法的值再送一次。
-  落盤之後投影失敗（例如撞上 child 才占著的 `(project_id, name)`）會撤銷這次落盤（`ConfigStore::undo_at`）：磁碟仍是這次寫出的全文就還原寫入前的全文，暫存檔備妥後、`rename` 之前才比對；期間有別人寫過就逐鍵撤銷，保留其他寫入者已存檔的設定（#654），被移除的專案與 bot 依 id 從寫入前的全文取回整段表格（含註解與未知鍵）。外部編輯器不拿 daemon 的鎖，比對與 `rename` 之間的極小窗口（Windows 是比對與整個寫入之間）內存檔仍可能被蓋掉。專案、bot、主機等有穩定鍵的陣列逐筆合併，無法安全合併的衝突回報回滾失敗並保留磁碟內容；回滾會新造成重複的唯一鍵（主機名、專案 id、`(host, path)`（本機先取真實路徑，與投影共用 `projected_path`）、bot id、同專案的 bot 名字）也算衝突，例如 A 搬離 `/alpha` 後有人在檔案裡用 `/alpha` 新增了 B。新增 bot 的重名檢查同時看 config 與 DB 裡還活著的名字（含 child）。
+  落盤之後投影失敗（例如撞上 child 才占著的 `(project_id, name)`）會撤銷這次落盤（`ConfigStore::undo_at`）：磁碟仍是這次寫出的全文就還原寫入前的全文，暫存檔備妥後、`rename` 之前才比對；期間有別人寫過就逐鍵撤銷，保留其他寫入者已存檔的設定（#654），被移除的專案與 bot 依 id 從寫入前的全文取回整段表格（含註解與未知鍵）。寫入前檔案不存在（撤銷時沒有寫入前的全文）的情況，撤銷只在磁碟仍是這次寫出的全文時移除該檔並把記憶體還原成寫入前的設定、mtime 與指紋；內容已被別人改過就回錯、檔案不動（#2272）。外部編輯器不拿 daemon 的鎖，比對與 `rename` 之間的極小窗口（Windows 是比對與整個寫入之間）內存檔仍可能被蓋掉。專案、bot、主機等有穩定鍵的陣列逐筆合併，無法安全合併的衝突回報回滾失敗並保留磁碟內容；回滾會新造成重複的唯一鍵（主機名、專案 id、`(host, path)`（本機先取真實路徑，與投影共用 `projected_path`）、bot id、同專案的 bot 名字）也算衝突，例如 A 搬離 `/alpha` 後有人在檔案裡用 `/alpha` 新增了 B。新增 bot 的重名檢查同時看 config 與 DB 裡還活著的名字（含 child）。
   以前只在投影當下驗，而投影跑在 config 已經落盤之後：一筆會被擋的修改先把 TOML 改壞，API 回了錯，現場卻已經變了，
   daemon 下次啟動才爆。`validate` 是純函式（bot／專案 id 格式、bot 名字、kind、identity 綁定與 kind 相符、identity 名字與 kind，
   `[[projects]]` 的 id 不得重複、`[[projects.bots]]` 的 id 不得重複（bot id 全域，名字同一專案內不得重複——#1351：兩列同 id 會靜默合成一顆）；以及 `[[hosts]]` 的名字不得是保留的 `local`、要合 slug 規則、`ssh` 不得為空、不得同名重複——issue #506：這四條以前只擋得住

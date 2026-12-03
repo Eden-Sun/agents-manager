@@ -2628,18 +2628,26 @@ impl ConfigStore {
     /// 撤銷一次落盤。磁碟仍是這次寫出的全文就還原寫入前的全文；期間有別人寫過，只逐鍵撤銷這次的編輯（被移除的專案與 bot 從
     /// 寫入前的全文取回整段），合不起來就回錯、保留磁碟內容。仍允許還原這次原本要修復的舊語意錯誤。
     pub async fn undo_at(&self, at: &'static std::panic::Location<'static>, change: ConfigChange) -> Result<()> {
-        let (Some(text), Some(written)) = (&change.text, &change.written) else { return Ok(()) };
+        let Some(written) = &change.written else { return Ok(()) };
         {
             let mut g = self.inner.lock().await;
-            if write_text(&resolve_write_target(&self.path)?, text, Some(written))? {
+            let target = resolve_write_target(&self.path)?;
+            let restored = match &change.text {
+                Some(text) => write_text(&target, text, Some(written))?,
+                None => remove_if_expected(&target, written)?,
+            };
+            if restored {
                 g.cfg = (*change.before).clone();
                 g.mtime = std::fs::metadata(&self.path).ok().and_then(|m| m.modified().ok());
-                g.hot_fingerprint = Some(config_fingerprint(text));
+                g.hot_fingerprint = change.text.as_deref().map(config_fingerprint);
                 g.hot_read_error = None;
                 self.hooks.audit_write(at, &self.path, &change.next, &g.cfg);
                 return Ok(());
             }
         }
+        let Some(text) = &change.text else {
+            anyhow::bail!("config.toml changed after this change created it; keeping the file as it is");
+        };
         self.update_guarded_inner(at, |cfg| {
             let mut latest = toml::Table::try_from(&*cfg)?;
             config_undo::undo_table(&mut latest, &toml::Table::try_from(&*change.before)?, &toml::Table::try_from(&*change.next)?, "")?;
@@ -2860,6 +2868,14 @@ fn write_text(target: &Path, text: &str, expected: Option<&str>) -> Result<bool>
 
 fn still_expected(target: &Path, expected: Option<&str>) -> bool {
     expected.is_none_or(|want| std::fs::read_to_string(target).is_ok_and(|now| now == want))
+}
+
+fn remove_if_expected(target: &Path, expected: &str) -> Result<bool> {
+    if !still_expected(target, Some(expected)) {
+        return Ok(false);
+    }
+    std::fs::remove_file(target)?;
+    Ok(true)
 }
 
 /// 把 `next` 套進 `old_text`（使用者的檔）：以舊文件為底就地改，所以註解、空行、排版、鍵的順序都留著。
@@ -3800,6 +3816,33 @@ model = "gpt-6"
                 assert_eq!(store.get().await, parse_config(&text.replace("'mine'", "'theirs'")).unwrap().0, "{what}");
             }
         }
+    }
+
+    /// 寫入前檔案不存在：撤銷要把這次寫出來的檔案移掉、記憶體還原成寫入前的樣子。
+    #[tokio::test(flavor = "current_thread")]
+    async fn undo_of_a_first_write_removes_the_file_it_created() {
+        let (store, path) = store_with("[server]\nherdr_session = 'mine'\n").await;
+        let before = store.get().await;
+        std::fs::remove_file(&path).unwrap();
+        let at = std::panic::Location::caller();
+        let (change, ()) = store.change_at(at, |c| { c.server.herdr_session = "other".into(); Ok(()) }, |_| Ok(())).await.unwrap();
+        assert!(path.exists());
+        store.undo_at(at, change).await.unwrap();
+        assert!(!path.exists(), "撤銷後檔案應該移除");
+        assert_eq!(store.get().await, before);
+    }
+
+    /// 寫入前檔案不存在，寫完又被別人改過：撤銷回錯，檔案一個字都不動。
+    #[tokio::test(flavor = "current_thread")]
+    async fn undo_of_a_first_write_refuses_when_the_file_changed_since() {
+        let (store, path) = store_with("[server]\nherdr_session = 'mine'\n").await;
+        std::fs::remove_file(&path).unwrap();
+        let at = std::panic::Location::caller();
+        let (change, ()) = store.change_at(at, |c| { c.server.herdr_session = "other".into(); Ok(()) }, |_| Ok(())).await.unwrap();
+        let theirs = "[server]\nherdr_session = 'theirs'\n";
+        std::fs::write(&path, theirs).unwrap();
+        assert!(store.undo_at(at, change).await.is_err());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), theirs);
     }
 
     async fn store_with(text: &str) -> (ConfigStore, PathBuf) {
