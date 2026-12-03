@@ -68,6 +68,10 @@ export class DraftSync {
     return this.dirty.has(key)
   }
 
+  hasUnsaved(): boolean {
+    return this.dirty.size > 0 || this.inflight.size > 0 || this.rejected.size > 0
+  }
+
   knownRev(key: string): number {
     return this.rev.get(key) ?? 0
   }

@@ -1,4 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { ChunkBoundary } from '../lib/ChunkBoundary'
 import { createRequestId, settleCreateRequest } from '../lib/createRequestId'
 import type { ShareClient } from './shareApi'
 import { displayName, imagesByMessage, isImageName } from './shareImage'
@@ -49,14 +50,29 @@ function sendRequestId(key: string): string {
 }
 
 function Bubble({ m, images, client, onOpen }: { m: ShareMessage; images: ShareFile[]; client: ShareClient; onOpen: (f: ShareFile) => void }) {
+  const t = useT()
   const text = stripShareMarks(m.text)
   return (
     <div className={`sh-msg ${m.role}`}>
       <div className="sh-bubble">
         {m.role === 'assistant' ? (
-          <Suspense fallback={<p className="sh-plain">{text}</p>}>
-            <ShareMarkdown text={text} />
-          </Suspense>
+          <ChunkBoundary
+            fallback={
+              <>
+                <p className="sh-plain">{text}</p>
+                <p className="sh-chunk-note">
+                  {t('介面已更新或元件載入失敗，請重新整理頁面')}{' '}
+                  <button type="button" className="sh-link" onClick={() => window.location.reload()}>
+                    {t('重新整理')}
+                  </button>
+                </p>
+              </>
+            }
+          >
+            <Suspense fallback={<p className="sh-plain">{text}</p>}>
+              <ShareMarkdown text={text} />
+            </Suspense>
+          </ChunkBoundary>
         ) : (
           <p className="sh-plain">{text}</p>
         )}

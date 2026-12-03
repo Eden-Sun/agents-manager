@@ -1,0 +1,30 @@
+.chunk-load-notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 16px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-panel);
+  color: var(--text);
+  font-size: 14px;
+}
+
+.chunk-load-notice.floating {
+  position: fixed;
+  top: 30%;
+  left: 50%;
+  z-index: 1000;
+  width: min(480px, calc(100vw - 32px));
+  margin: 0;
+  transform: translateX(-50%);
+  box-shadow: var(--shadow);
+}
+
+@media (width <= 640px) {
+  .chunk-load-notice .btn {
+    min-height: 44px;
+  }
+}

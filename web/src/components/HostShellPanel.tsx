@@ -15,6 +15,8 @@ import { ConfirmDialog } from './ConfirmDialog'
 import { ServicePaneNote } from './ServicePaneNote'
 // xterm（約 300 KB）只有開到 xterm 模式才要，拆成另一個 chunk。
 const HostShellXterm = lazy(() => import('./HostShellXterm').then((m) => ({ default: m.HostShellXterm })))
+import { ChunkLoadNotice } from './ChunkLoadNotice'
+import { ChunkBoundary } from '../lib/ChunkBoundary'
 import { HostBadge } from './HostsPanel'
 import { linkifyTerm } from './termLinks'
 import { fitRules } from '../lib/termRules'
@@ -531,21 +533,23 @@ export function HostShellPanel({
         ) : null}
 
         {xtermMode ? (
-          <Suspense fallback={<div className="term shell-term" aria-busy="true" />}>
-            <HostShellXterm
-              key={`${host}/${paneId}`}
-              host={host}
-              paneId={paneId}
-              wrap={wrap}
-              onTyping={setTyping}
-              onRead={xtermRead}
-              onSend={xtermSend}
-              onGeometry={(cols, rows) => setXtermGeo({ cols, rows })}
-              onStreaming={setXtermStreaming}
-              onObserve={setXtermObserve}
-              fitScreen={fitScreen}
-            />
-          </Suspense>
+          <ChunkBoundary fallback={<ChunkLoadNotice />}>
+            <Suspense fallback={<div className="term shell-term" aria-busy="true" />}>
+              <HostShellXterm
+                key={`${host}/${paneId}`}
+                host={host}
+                paneId={paneId}
+                wrap={wrap}
+                onTyping={setTyping}
+                onRead={xtermRead}
+                onSend={xtermSend}
+                onGeometry={(cols, rows) => setXtermGeo({ cols, rows })}
+                onStreaming={setXtermStreaming}
+                onObserve={setXtermObserve}
+                fitScreen={fitScreen}
+              />
+            </Suspense>
+          </ChunkBoundary>
         ) : (
         <pre
           ref={termRef}

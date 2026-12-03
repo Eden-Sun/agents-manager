@@ -32,7 +32,7 @@ test('換版：連上後跳橫幅；相同版不跳', async () => {
   await mount(<StaleBundleBanner loaded="/assets/index-OLD.js" />)
   await openSocket()
   await until(() => document.querySelector('.stale-bundle-banner') !== null)
-  assert.match(document.querySelector('.stale-bundle-banner')!.textContent ?? '', /請關閉後重新開啟/)
+  assert.match(document.querySelector('.stale-bundle-banner')!.textContent ?? '', /請重新整理頁面/)
   assert.ok(document.querySelector('.stale-bundle-reload'))
 })
 

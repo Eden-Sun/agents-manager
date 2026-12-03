@@ -145,6 +145,10 @@ export function getAttachmentDrafts(botId: string): DraftAttachmentItem[] {
   return memoryDrafts.get(botId) ? [...memoryDrafts.get(botId)!] : []
 }
 
+export function hasAttachmentDrafts(): boolean {
+  return memoryDrafts.size > 0
+}
+
 export function saveAttachmentDraft(botId: string, item: DraftAttachmentItem): void {
   let list = memoryDrafts.get(botId)
   if (!list) {

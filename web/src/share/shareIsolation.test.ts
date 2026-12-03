@@ -16,6 +16,8 @@ test('src/share 只 import 自己資料夾、react、markdown 套件', () => {
         spec === '../lib/markdownGuard' ||
         spec === '../lib/createRequestId' ||
         spec === '../lib/markdownAutolink' ||
+        spec === '../lib/ChunkBoundary' ||
+        spec === '../lib/chunkReload' ||
         spec === '../lib/i18n/translate' ||
         spec === '../lib/i18n/lang' ||
         ['react', 'react-dom/client', 'react-markdown', 'remark-gfm'].includes(spec)
@@ -28,6 +30,15 @@ test('分享頁可 import 的 ../lib 檔自己不 import 任何東西（不能�
   for (const name of ['createRequestId.ts', 'markdownAutolink.ts']) {
     const src = readFileSync(join(dir, '..', 'lib', name), 'utf8')
     assert.equal(/(?:from|import)\s*\(?\s*'/.test(src), false, `${name} 不能有 import`)
+  }
+})
+
+test('分享頁用到的 chunk 載入保護只互相 import 與 react', () => {
+  for (const name of ['ChunkBoundary.tsx', 'chunkReload.ts', 'chunkLoadError.ts', 'staleBundle.ts']) {
+    const src = readFileSync(join(dir, '..', 'lib', name), 'utf8')
+    for (const m of src.matchAll(/(?:from|import)\s*\(?\s*'([^']+)'/g)) {
+      assert.ok(['react', './chunkLoadError', './staleBundle'].includes(m[1]), `${name} import 了 ${m[1]}`)
+    }
   }
 })
 

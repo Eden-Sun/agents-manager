@@ -36,6 +36,8 @@ import { installPresenceReporter, installPushClickBridge, parseResetOfferUrl } f
 import { reopenResetCreditOffer } from './store/resetCreditOffer'
 import { drawerShouldClose } from './lib/drawerNav'
 import { StaleBundleBanner } from './components/StaleBundleBanner'
+import { ChunkLoadNotice } from './components/ChunkLoadNotice'
+import { ChunkBoundary } from './lib/ChunkBoundary'
 
 const BASE_TITLE = (typeof document === 'undefined' ? 'Agents Manager' : document.title)
   .replace(/^\(\d+\+?\)\s*/, '')
@@ -237,6 +239,21 @@ function ConnBanner({ setupShown }: { setupShown: boolean }) {
   )
 }
 
+function ProjectSettingsLoadFailed({ onOpenSidebar }: { onOpenSidebar: () => void }) {
+  const t = useT()
+  return (
+    <>
+      <div className="main-head">
+        <button type="button" className="btn menu-btn icon-tip" onClick={onOpenSidebar} aria-label={t('開啟側邊欄')} data-tip={t('開啟側邊欄')}>
+          ☰
+        </button>
+        <div className="main-title">{t('專案設定')}</div>
+      </div>
+      <ChunkLoadNotice />
+    </>
+  )
+}
+
 export default function App() {
   const t = useT()
   const ready = useStore((s) => s.ready)
@@ -352,9 +369,11 @@ export default function App() {
             onOpenSidebar={() => setDrawer(true)}
           />
         ) : groupProjectId ? (
-          <Suspense fallback={null}>
-            <ProjectSettingsPanel key={groupProjectId} projectId={groupProjectId} onOpenSidebar={() => setDrawer(true)} />
-          </Suspense>
+          <ChunkBoundary fallback={<ProjectSettingsLoadFailed onOpenSidebar={() => setDrawer(true)} />}>
+            <Suspense fallback={null}>
+              <ProjectSettingsPanel key={groupProjectId} projectId={groupProjectId} onOpenSidebar={() => setDrawer(true)} />
+            </Suspense>
+          </ChunkBoundary>
         ) : (
           <ChatPanel key={botId ?? 'none'} onOpenSidebar={() => setDrawer(true)} />
         )}

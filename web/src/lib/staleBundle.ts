@@ -24,25 +24,51 @@ export function shouldCheck(now: number, lastCheckAt: number | null, gapMs = 30_
 
 let lastCheckAt: number | null = null
 let dismissedFor: string | null = null
+let shown: string | null = null
+const listeners = new Set<() => void>()
 
-export function resetStaleBundleForTest(): void {
-  lastCheckAt = null
-  dismissedFor = null
+function setShown(version: string | null): void {
+  if (shown === version) return
+  shown = version
+  for (const l of listeners) l()
 }
 
-export async function checkServedBundle(loaded: string | null): Promise<string | null> {
-  if (loaded === null || !shouldCheck(Date.now(), lastCheckAt)) return null
-  lastCheckAt = Date.now()
+export function shownStaleBundle(): string | null {
+  return shown
+}
+
+export function subscribeStaleBundle(listener: () => void): () => void {
+  listeners.add(listener)
+  return () => void listeners.delete(listener)
+}
+
+export function announceStaleBundle(version: string): void {
+  if (version !== dismissedFor) setShown(version)
+}
+
+export async function fetchServedScript(page: string): Promise<string | null> {
   try {
-    const res = await fetch('/index.html', { cache: 'no-store' })
-    if (!res.ok) return null
-    const served = mainScriptFromHtml(await res.text())
-    return isStaleBundle(loaded, served) && served !== dismissedFor ? served : null
+    const res = await fetch(page, { cache: 'no-store' })
+    return res.ok ? mainScriptFromHtml(await res.text()) : null
   } catch {
     return null
   }
 }
 
+export function resetStaleBundleForTest(): void {
+  lastCheckAt = null
+  dismissedFor = null
+  setShown(null)
+}
+
+export async function checkServedBundle(loaded: string | null): Promise<string | null> {
+  if (loaded === null || !shouldCheck(Date.now(), lastCheckAt)) return null
+  lastCheckAt = Date.now()
+  const served = await fetchServedScript('/index.html')
+  return isStaleBundle(loaded, served) && served !== dismissedFor ? served : null
+}
+
 export function dismissStaleBundle(version: string): void {
   dismissedFor = version
+  setShown(null)
 }

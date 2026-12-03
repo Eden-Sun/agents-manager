@@ -1,6 +1,8 @@
 import { Component, Fragment, lazy, Suspense, useState, type ReactNode } from 'react'
 import { useT } from '../lib/i18n'
+import { ChunkBoundary } from '../lib/ChunkBoundary'
 import { markdownTooDeep, markdownTooLong } from '../lib/markdownGuard'
+import { ChunkLoadNotice } from './ChunkLoadNotice'
 
 const CachedMarkdown = lazy(() => import('./SafeMarkdownContent'))
 
@@ -61,9 +63,11 @@ export function SafeMarkdown({ text, botId, cache = true }: { text: string; botI
             .catch(() => {})
         } : undefined}
       >
-        <MarkdownSuspense text={text}>
-          <CachedMarkdown text={text} botId={botId} cache={shouldCache} />
-        </MarkdownSuspense>
+        <ChunkBoundary fallback={plain(<ChunkLoadNotice inline />)}>
+          <MarkdownSuspense text={text}>
+            <CachedMarkdown text={text} botId={botId} cache={shouldCache} />
+          </MarkdownSuspense>
+        </ChunkBoundary>
       </MarkdownBoundary>
     </Fragment>
   )

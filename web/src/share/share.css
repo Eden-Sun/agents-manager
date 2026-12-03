@@ -207,6 +207,12 @@ input {
   white-space: pre-wrap;
 }
 
+.sh-chunk-note {
+  margin: 6px 0 0;
+  font-size: 12.5px;
+  color: var(--sh-dim);
+}
+
 .sh-md > :first-child {
   margin-top: 0;
 }

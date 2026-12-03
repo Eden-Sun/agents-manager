@@ -1,5 +1,6 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
+import { hasTypedText, installChunkReload } from '../lib/chunkReload'
 import { t } from './shareI18n'
 import { httpShareClient, type ShareClient } from './shareApi'
 import { ShareApp } from './ShareApp'
@@ -7,6 +8,11 @@ import { tokenFromLocation } from './shareModel'
 import './share.css'
 
 const MOCK = import.meta.env.VITE_MOCK === '1' || import.meta.env.VITE_MOCK === 'true'
+
+installChunkReload({
+  page: () => window.location.pathname,
+  blocked: () => hasTypedText(document) || document.querySelector('.sh-pending li') !== null,
+})
 
 async function boot() {
   const root = createRoot(document.getElementById('root')!)
