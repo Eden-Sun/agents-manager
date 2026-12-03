@@ -386,9 +386,8 @@ pub async fn confirm_by_input(pool: &sqlx::SqlitePool, bot_id: &str, run_id: &st
     .fetch_all(pool)
     .await?;
     let same = |a: &str, b: &str| a.trim().replace("\r\n", "\n") == b.trim().replace("\r\n", "\n");
-    let Some((request_id, turn_id, ..)) =
-        rows.into_iter().find(|(_, _, content, files)| crate::attach::delivered_texts(content, files.as_deref()).iter().any(|t| same(t, input)))
-    else {
+    let mut matched = rows.into_iter().filter(|(_, _, content, files)| crate::attach::delivered_texts(content, files.as_deref()).iter().any(|t| same(t, input)));
+    let (Some((request_id, turn_id, ..)), None) = (matched.next(), matched.next()) else {
         return Ok(None);
     };
     let mut tx = db::begin_write(pool).await?;

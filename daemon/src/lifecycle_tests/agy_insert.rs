@@ -777,3 +777,19 @@ async fn a_survey_or_draft_that_appears_while_the_spool_is_collected_gets_no_tex
         assert!(f.env.herdr.calls_to("pane.send_keys").is_empty(), "{why}：一個鍵都不按");
     }
 }
+
+#[tokio::test]
+async fn two_unproven_inserts_with_the_same_text_are_not_confirmed_by_one_pre_invocation() {
+    let f = fixture().await;
+    for (key, at) in [("same-1", db::iso_in(-30)), ("same-2", db::iso_in(-20))] {
+        let msg = db::ulid();
+        sqlx::query("INSERT INTO messages (id,conversation_id,turn_id,role,content,source,sent_via,created_at) VALUES (?,?,?,'user','hello','web','supplement',?)")
+            .bind(&msg).bind(&f.conv).bind(&f.turn).bind(&at).execute(&f.app().db).await.unwrap();
+        sqlx::query("INSERT INTO codex_steers (bot_id,client_request_id,turn_id,text_hash,delivery,message_id,created_at) VALUES (?,?,?,'h','unknown',?,?)")
+            .bind(&f.bot).bind(key).bind(&f.turn).bind(&msg).bind(db::now()).execute(&f.app().db).await.unwrap();
+    }
+    f.hook(json!({"hookEventName": "PreInvocation", "conversationId": SID, "lastUserInput": "hello"}), None).await;
+    let deliveries: Vec<String> = sqlx::query_scalar("SELECT delivery FROM codex_steers WHERE bot_id=? ORDER BY client_request_id").bind(&f.bot).fetch_all(&f.app().db).await.unwrap();
+    assert_eq!(deliveries, ["unknown", "unknown"]);
+    assert!(!f.messages(&f.turn).await.iter().any(|(r, c, _)| r == "system" && c.contains("確認送達")));
+}

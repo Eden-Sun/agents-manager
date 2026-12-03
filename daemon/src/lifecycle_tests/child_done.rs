@@ -635,6 +635,41 @@
         assert_eq!(notice_count(&f).await, 1);
     }
 
+    #[tokio::test]
+    async fn an_agy_child_supplemented_midturn_reports_every_reply_not_only_the_last() {
+        let f = fixture("hook", "completed").await;
+        sqlx::query("UPDATE bots SET kind='agy' WHERE id=?").bind(&f.child_id).execute(&f.env.app.db).await.unwrap();
+        let at = db::now();
+        for (role, content, via) in [("user", "改用 v2 的做法", Some("supplement")), ("assistant", "收到補充，改用 v2 重做。", None)] {
+            sqlx::query("INSERT INTO messages (id, conversation_id, turn_id, role, content, source, sent_via, created_at) VALUES (?,?,?,?,?,'hook',?,?)")
+                .bind(db::ulid())
+                .bind(&f.child_conversation)
+                .bind(&f.child_turn)
+                .bind(role)
+                .bind(content)
+                .bind(via)
+                .bind(&at)
+                .execute(&f.env.app.db)
+                .await
+                .unwrap();
+        }
+        make_parent_busy(&f, "parent-working-supplement").await;
+        notify_turn(&f.env.app, &f.child_turn).await.unwrap();
+        let notice: String = sqlx::query_scalar(
+            "SELECT content FROM messages WHERE conversation_id=? AND role='user' AND turn_id=(
+                SELECT id FROM turns WHERE conversation_id=? AND client_request_id=?
+             )",
+        )
+        .bind(&f.parent_conversation)
+        .bind(&f.parent_conversation)
+        .bind(format!("{CRID_PREFIX}{}:{}", f.child_id, f.child_turn))
+        .fetch_one(&f.env.app.db)
+        .await
+        .unwrap();
+        assert!(notice.contains("工作完成，結果如下。"), "{notice}");
+        assert!(notice.contains("收到補充，改用 v2 重做。"), "{notice}");
+    }
+
     #[test]
     fn nearly_same_reply_compares_normalized_edit_distance() {
         assert!(nearly_same_reply(

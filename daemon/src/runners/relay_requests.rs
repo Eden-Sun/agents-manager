@@ -1,6 +1,7 @@
 //! Durable reconciliation for explicitly requested relay results.
 use std::sync::Arc;
 use crate::{db, lifecycle, state::App};
+use am_lifecycle::child_done::{clip_reply, join_replies, supplemented_replies};
 
 /// 撤回一般派工時記的 failed 請求所用的 `client_request_id` 前綴（daemon 保留，`POST /api/bots/{id}/prompt` 拒用）。
 pub const WITHDRAWN_PREFIX: &str = "withdrawn:";
@@ -207,54 +208,6 @@ pub(crate) async fn followup_sweep(app: &Arc<App>, cfg: &FollowCfg) {
     }
 }
 
-fn clip_reply(reply: &str, limit: usize) -> String {
-    let mut excerpt: String = reply.chars().take(limit).collect();
-    if reply.chars().count() > limit { excerpt.push_str("…（已截斷，請讀取目標對話）"); }
-    excerpt
-}
-
-/// agy 回合中間被使用者補充過（#2266）：這一回合的每一段回覆，依序。最後一段回答的可能只是那句補充，單獨拿出來不能當交辦的結果。
-async fn supplemented_replies(app: &Arc<App>, turn_id: &str) -> sqlx::Result<Option<Vec<String>>> {
-    let supplemented: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM messages m JOIN conversations c ON c.id=m.conversation_id JOIN bots b ON b.id=c.bot_id WHERE m.turn_id=? AND m.role='user' AND m.sent_via='supplement' AND b.kind='agy')")
-        .bind(turn_id).fetch_one(&app.db).await?;
-    if !supplemented { return Ok(None) }
-    let parts: Vec<String> = sqlx::query_scalar("SELECT content FROM messages WHERE turn_id=? AND role='assistant' ORDER BY created_at,rowid")
-        .bind(turn_id).fetch_all(&app.db).await?;
-    Ok(Some(parts.into_iter().filter(|p| !p.trim().is_empty()).collect()))
-}
-
-/// 放得下就全部列出；超過 `limit` 留第一段（交辦的第一個答覆）與最後一段，各至少分到一半。
-fn join_replies(parts: &[String], limit: usize) -> String {
-    let n = parts.len();
-    let (Some(first), Some(last)) = (parts.first(), parts.last()) else { return String::new() };
-    if n == 1 { return clip_reply(first, limit) }
-    let titled = |i: usize, text: &str| format!("【第 {}／{n} 段】\n{text}", i + 1);
-    let all = parts.iter().enumerate().map(|(i, p)| titled(i, p)).collect::<Vec<_>>().join("\n\n");
-    if all.chars().count() <= limit { return all }
-    let middle: Vec<String> = parts[1..n - 1]
-        .iter()
-        .enumerate()
-        .map(|(k, p)| {
-            let head: String = p.chars().take(MIDDLE_EXCERPT_CHARS).collect();
-            let more = if p.chars().count() > MIDDLE_EXCERPT_CHARS { "…" } else { "" };
-            titled(k + 1, &format!("{head}{more}"))
-        })
-        .collect();
-    let middle_len: usize = middle.iter().map(|m| m.chars().count() + 2).sum();
-    let pointer = if n > 2 { MIDDLE_POINTER } else { "" };
-    let room = limit.saturating_sub(middle_len + pointer.chars().count() + 2);
-    let keep_last = last.chars().count().min(room / 2);
-    let keep_first = first.chars().count().min(room - keep_last);
-    let mut kept = vec![titled(0, &clip_reply(first, keep_first))];
-    kept.extend(middle);
-    if n > 2 { kept.push(pointer.to_string()); }
-    kept.push(titled(n - 1, &clip_reply(last, keep_last)));
-    kept.join("\n\n")
-}
-
-/// 超過上限時，中段每段只留開頭這麼多字當摘錄（完整內容在目標回合）。
-const MIDDLE_EXCERPT_CHARS: usize = 20;
-const MIDDLE_POINTER: &str = "（中段完整內容見目標回合，請讀取目標對話）";
 
 /// 結果回合的目標還有排著、尚未併進去的插話（`codex_steers`，只看指向這個回合的帳）時，結果通知先等；從插話帳記下的時間起算，超過這個秒數就不再等，照送（插話之後仍會併進去）。
 const INSERT_ABSORB_WAIT_SECS: i64 = 600;
@@ -489,7 +442,7 @@ async fn reconcile(app: &Arc<App>, id: &str) -> anyhow::Result<()> {
     } else { false };
     let target_turn = turn.clone();
     let supplemented: Option<Vec<String>> = match &turn {
-        Some(turn_id) => supplemented_replies(app, turn_id).await?,
+        Some(turn_id) => supplemented_replies(&app.db, turn_id).await?,
         None => None,
     };
     let (status, reply) = if state == "failed" { ("denied".to_string(), None) } else if let Some(turn_id) = turn {

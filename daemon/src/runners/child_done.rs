@@ -1,7 +1,7 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, OnceLock};
 use futures::{stream, StreamExt};
-use crate::child_done::{alert_undeliverable, child_already_reported, message_for_child, notice_reply_limit, record_unsent_attempt, unsent_composer_conflict, CRID_PREFIX, RETRY_LIMIT};
+use crate::child_done::{alert_undeliverable, child_already_reported, join_replies, message_for_child, notice_reply_limit, record_unsent_attempt, supplemented_replies, unsent_composer_conflict, CRID_PREFIX, RETRY_LIMIT};
 use crate::events::ports::TurnCommands;
 use crate::state::App;
 
@@ -278,6 +278,7 @@ pub(crate) async fn notify_turn(app: &Arc<App>, turn_id: &str) -> anyhow::Result
         .bind(&conv).bind(base).bind(base).bind(base).fetch_optional(&app.db).await?;
     let crid = last_crid.as_deref().map(|s| format!("{base}:r{}",crate::child_done::attempt_of(base,s)+1)).unwrap_or_else(|| base.to_string());
     let mut excerpts = Vec::new();
+    let parent_kind: String = sqlx::query_scalar("SELECT kind FROM bots WHERE id=?").bind(&child.parent_id).fetch_one(&app.db).await?;
     let batch_turns: Vec<String> = sqlx::query_scalar("SELECT turn_id FROM child_done_sources WHERE child_id=? AND batch=? AND covered=0")
         .bind(&child.child_id).bind(base).fetch_all(&app.db).await?;
     if batch_turns.is_empty() && !child.gone && state.pending_rowid.is_some_and(|row| row > 0) {
@@ -299,7 +300,14 @@ pub(crate) async fn notify_turn(app: &Arc<App>, turn_id: &str) -> anyhow::Result
         let reply = t.reply.as_deref().filter(|r| !r.trim().is_empty());
         if let Some(reply) = reply {
             if child_already_reported(&app.db,&conv,&child.child_id,&prefix,&t.id,reply).await? { continue }
-            excerpts.push(format!("回合 {}：\n{}", t.id, reply));
+            match supplemented_replies(&app.db, &t.id).await? {
+                Some(parts) if !parts.is_empty() => {
+                    let head = format!("回合 {}（中間有使用者補充，以下依序是這一回合的每一段回覆，後面的段落可能是在回答補充）：\n", t.id);
+                    let budget = notice_reply_limit(&parent_kind).saturating_sub(head.chars().count());
+                    excerpts.push(format!("{head}{}", join_replies(&parts, budget)));
+                }
+                _ => excerpts.push(format!("回合 {}：\n{}", t.id, reply)),
+            }
         } else if child.gone { excerpts.push(format!("回合 {}：沒有回覆文字；child pane 已收掉。", t.id)); } else { excerpts.push(format!("回合 {}：未擷取到回覆（沒有回覆文字），請讀它的 pane：herdr agent read {} --lines 200",t.id,child.child_name)); }
     }
     if excerpts.is_empty() && !background_finished && !idle_again && !gone_owed && state.pending_background != Some(1) {
@@ -315,7 +323,6 @@ pub(crate) async fn notify_turn(app: &Arc<App>, turn_id: &str) -> anyhow::Result
     excerpts.reverse();
     if n > 1 { excerpts.insert(0, format!("本次合併 {n} 個回合（最新回合在前；完整內容可讀 child 的對話或 pane）。")); }
     if excerpts.is_empty() { excerpts.push(if child.gone { "child pane 已收掉，沒有新的回覆文字。" } else if background_finished { "背景工作已結束，child 仍閒置。" } else { "未擷取到回覆，child 已閒置，請讀它的 pane。" }.into()); }
-    let parent_kind: String = sqlx::query_scalar("SELECT kind FROM bots WHERE id=?").bind(&child.parent_id).fetch_one(&app.db).await?;
     let reply = excerpts.join("\n\n");
     let mut message = message_for_child(&child.child_id,&child.child_name,&reply,notice_reply_limit(&parent_kind));
     if turns.iter().any(|t| batch_turns.contains(&t.id) && t.status == "failed" && t.delivery == "unknown") {
