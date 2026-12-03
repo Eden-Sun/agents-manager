@@ -304,26 +304,44 @@ enum Probe {
     Hint,
 }
 
-/// 兩下 Esc 開選單：每一下都讀畫面再決定。第一下出現提示就再按一下；選單已經開了就不再按。
+/// 兩下 Esc 開選單：畫面尚未顯示 `HINT` 時，同一次 RPC 連送兩下 `Escape`，避免遠端主機在兩下之間
+/// 插入一次 `pane_read` 往返而超過 agy 的雙擊 Esc 時間窗；若畫面已有殘留 `HINT`，則先按一下，
+/// 避免把剛打開的選單關掉，未開出時再補連送兩下。
+#[cfg(test)]
 async fn open_menu(pane: &dyn Pane) -> Result<Menu, Fail> {
-    keys(pane, &["Escape"]).await?;
-    let first = wait_agy(pane, MENU_WAIT_MS, |s| {
-        if ui_open(s) {
-            Some(Probe::Open)
-        } else if s.contains(HINT) {
-            Some(Probe::Hint)
-        } else {
-            None
+    let has_hint = read(pane).await?.contains(HINT);
+    open_menu_with_hint(pane, has_hint).await
+}
+
+async fn open_menu_with_hint(pane: &dyn Pane, has_hint: bool) -> Result<Menu, Fail> {
+    let opened = if has_hint {
+        keys(pane, &["Escape"]).await?;
+        let first = wait_agy(pane, MENU_WAIT_MS, |s| {
+            if ui_open(s) {
+                Some(Probe::Open)
+            } else if s.contains(HINT) {
+                Some(Probe::Hint)
+            } else {
+                None
+            }
+        })
+        .await?;
+        match first {
+            Some(Probe::Open) => true,
+            Some(Probe::Hint) => {
+                keys(pane, &["Escape"]).await?;
+                if wait_agy(pane, MENU_WAIT_MS, |s| ui_open(s).then_some(())).await?.is_some() {
+                    true
+                } else {
+                    keys(pane, &["Escape", "Escape"]).await?;
+                    wait_agy(pane, MENU_WAIT_MS, |s| ui_open(s).then_some(())).await?.is_some()
+                }
+            }
+            None => false,
         }
-    })
-    .await?;
-    let opened = match first {
-        Some(Probe::Open) => true,
-        Some(Probe::Hint) => {
-            keys(pane, &["Escape"]).await?;
-            wait_agy(pane, MENU_WAIT_MS, |s| ui_open(s).then_some(())).await?.is_some()
-        }
-        None => false,
+    } else {
+        keys(pane, &["Escape", "Escape"]).await?;
+        wait_agy(pane, MENU_WAIT_MS, |s| ui_open(s).then_some(())).await?.is_some()
     };
     if !opened {
         return Err(Fail::MenuNotShown);
@@ -348,7 +366,7 @@ pub async fn drive(pane: &dyn Pane, target: &str, skip: usize, expected: usize) 
     if composer_text(&s).is_some() {
         return Err(Fail::ComposerBusy);
     }
-    let mut menu = open_menu(pane).await?;
+    let mut menu = open_menu_with_hint(pane, s.contains(HINT)).await?;
 
     if expected == 1 && super::attachment_tail(target).is_none() {
         let mut found = false;
@@ -768,6 +786,35 @@ mod tests {
         let done = drive(pane, "two", 0, 1).await.expect("rewind");
         assert!(done.pane_cleared);
         assert_eq!(a.log().iter().filter(|k| *k == "Escape").count(), 1, "只按一下");
+    }
+
+    #[tokio::test]
+    async fn opening_without_hint_sends_double_escape_in_one_batch_so_remote_latency_cannot_expire_it() {
+        struct ExpiringHintPane {
+            inner: Arc<FakeAgy>,
+            batches: std::sync::Mutex<Vec<Vec<String>>>,
+        }
+        impl Pane for ExpiringHintPane {
+            #[cfg(any(test, feature = "test-hooks"))]
+            fn race_key(&self) -> String {
+                String::new()
+            }
+            fn read(&self) -> super::super::BoxFuture<'_, anyhow::Result<String>> {
+                *self.inner.hint.lock().unwrap() = false;
+                self.inner.read()
+            }
+            fn send_text<'a>(&'a self, text: &'a str) -> super::super::BoxFuture<'a, anyhow::Result<()>> {
+                self.inner.send_text(text)
+            }
+            fn send_keys<'a>(&'a self, keys: &'a [&'a str]) -> super::super::BoxFuture<'a, anyhow::Result<()>> {
+                self.batches.lock().unwrap().push(keys.iter().map(|s| (*s).to_string()).collect());
+                self.inner.send_keys(keys)
+            }
+        }
+        let pane = ExpiringHintPane { inner: agy(&["one", "two"]), batches: std::sync::Mutex::new(Vec::new()) };
+        let done = drive(&pane, "two", 0, 1).await.expect("remote double-Escape in one batch opens menu");
+        assert!(done.pane_cleared);
+        assert_eq!(pane.batches.lock().unwrap().first().map(Vec::as_slice), Some(&["Escape".to_string(), "Escape".to_string()][..]));
     }
 
     #[tokio::test]
