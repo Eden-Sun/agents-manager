@@ -243,6 +243,42 @@ async fn start_bot_locked_with_host_fence_body(
     opts: StartOpts,
     fence: Option<&crate::hosts::HostFence>,
 ) -> LcResult<String> {
+    let bot = start_load_bot(app, bot_id, &opts).await?;
+    let project = db::project(app.db(), &bot.project_id)
+        .await
+        .map_err(up)?
+        .ok_or_else(|| LcError::NotFound("project".into()))?;
+    let expert_gate = db::expert_host_gate(&project.host);
+    let _expert_guard = expert_gate.lock().await;
+    let session = start_session(app, bot_id, &bot, &project, fence).await?;
+    let (nudge, run_id) = start_insert_run(app, bot_id, &bot, &project, &session, &opts).await?;
+    match start_inner(app, &bot, &project, &run_id, &session, opts.clone(), fence).await {
+        Ok(()) => {
+            if let Some(busy) = nudge {
+                super::resume_nudge::arm(app, &bot, &run_id, busy).await;
+            }
+            Ok(run_id)
+        }
+        Err(e @ LcError::Uncommitted(_)) => {
+            app.bot_status_changed(bot_id).await;
+            Err(e)
+        }
+        Err(e) => {
+            if let Err(db_err) = super::run_state::transition(app.db(), &run_id, &["starting"], "exited", None).await {
+                tracing::warn!(bot = %bot.name, run = %run_id, error = %db_err, "failed start could not be recorded as exited");
+                super::run_state::schedule_settle(app, &run_id, super::run_state::Settle::Reconcile { stuck: "starting".into() });
+            }
+            app.bot_status_changed(bot_id).await;
+            Err(e)
+        }
+    }
+}
+
+fn start_load_bot<'a>(app: &'a impl StartContext, bot_id: &'a str, opts: &'a StartOpts) -> impl std::future::Future<Output = LcResult<db::Bot>> + 'a {
+    Box::pin(start_load_bot_body(app, bot_id, opts))
+}
+
+async fn start_load_bot_body(app: &impl StartContext, bot_id: &str, opts: &StartOpts) -> LcResult<db::Bot> {
     let bot = db::bot(app.db(), bot_id).await.map_err(up)?.ok_or_else(|| LcError::NotFound("bot".into()))?;
     if bot.deleted_at.is_some() {
         return Err(LcError::NotFound("bot".into()));
@@ -267,12 +303,14 @@ async fn start_bot_locked_with_host_fence_body(
             }
         }
     }
-    let project = db::project(app.db(), &bot.project_id)
-        .await
-        .map_err(up)?
-        .ok_or_else(|| LcError::NotFound("project".into()))?;
-    let expert_gate = db::expert_host_gate(&project.host);
-    let _expert_guard = expert_gate.lock().await;
+    Ok(bot)
+}
+
+fn start_session<'a>(app: &'a impl StartContext, bot_id: &'a str, bot: &'a db::Bot, project: &'a db::Project, fence: Option<&'a crate::hosts::HostFence>) -> impl std::future::Future<Output = LcResult<String>> + 'a {
+    Box::pin(start_session_body(app, bot_id, bot, project, fence))
+}
+
+async fn start_session_body(app: &impl StartContext, bot_id: &str, bot: &db::Bot, project: &db::Project, fence: Option<&crate::hosts::HostFence>) -> LcResult<String> {
     let session = match fence {
         Some(fence) => app
             .session_for_bot_with_host_fence(&bot, &project.host, fence)
@@ -335,6 +373,14 @@ async fn start_bot_locked_with_host_fence_body(
         }
     }
 
+    Ok(session)
+}
+
+fn start_insert_run<'a>(app: &'a impl StartContext, bot_id: &'a str, bot: &'a db::Bot, project: &'a db::Project, session: &'a String, opts: &'a StartOpts) -> impl std::future::Future<Output = LcResult<(Option<&'static str>, String)>> + 'a {
+    Box::pin(start_insert_run_body(app, bot_id, bot, project, session, opts))
+}
+
+async fn start_insert_run_body(app: &impl StartContext, bot_id: &str, bot: &db::Bot, project: &db::Project, session: &String, opts: &StartOpts) -> LcResult<(Option<&'static str>, String)> {
     let nudge = super::resume_nudge::prior_run_ended_busy(app, &bot, &opts).await;
     let run_id = db::ulid();
     let started_identity = bot.identity.as_deref().map(str::trim).unwrap_or("").to_string();
@@ -368,27 +414,9 @@ async fn start_bot_locked_with_host_fence_body(
     }
     app.bot_status_changed(bot_id).await;
 
-    match start_inner(app, &bot, &project, &run_id, &session, opts.clone(), fence).await {
-        Ok(()) => {
-            if let Some(busy) = nudge {
-                super::resume_nudge::arm(app, &bot, &run_id, busy).await;
-            }
-            Ok(run_id)
-        }
-        Err(e @ LcError::Uncommitted(_)) => {
-            app.bot_status_changed(bot_id).await;
-            Err(e)
-        }
-        Err(e) => {
-            if let Err(db_err) = super::run_state::transition(app.db(), &run_id, &["starting"], "exited", None).await {
-                tracing::warn!(bot = %bot.name, run = %run_id, error = %db_err, "failed start could not be recorded as exited");
-                super::run_state::schedule_settle(app, &run_id, super::run_state::Settle::Reconcile { stuck: "starting".into() });
-            }
-            app.bot_status_changed(bot_id).await;
-            Err(e)
-        }
-    }
+    Ok((nudge, run_id))
 }
+
 
 /// Native-session continuation args. codex `resume` is a subcommand (must come first).
 /// grok 1.0.34 起 `--resume <id>` 接得回（2026-09-17 herdr 0.9.0 隔離實測：server 重啟後記得先前的暗號）。
@@ -1557,6 +1585,20 @@ async fn start_inner_body(
     opts: StartOpts,
     fence: Option<&crate::hosts::HostFence>,
 ) -> LcResult<()> {
+    let (host, ready_fence, client) = start_connect(app, bot, project, session, fence).await?;
+    let (agent, restricted, shim_dir, env, agent_md, child_instructions_ready) = start_environment(app, bot, project, run_id, &host, fence).await?;
+    let (identity_args_v, staged_persona) = start_persona(app, bot, project, &restricted, &shim_dir, &env, &agent, &agent_md, child_instructions_ready).await?;
+    let args = start_launch_args(app, bot, project, run_id, &host, &restricted, &env, identity_args_v, &agent, &agent_md, &staged_persona).await?;
+    let (args, opts) = start_fork_and_resume(app, bot, project, run_id, &host, &restricted, args, opts).await?;
+    let (workspace_id, tab_id, pane_id) = start_pane_and_launch(app, bot, project, run_id, session, &host, &client, fence, &agent, &env, &shim_dir, &restricted, args).await?;
+    start_finish(app, bot, run_id, session, &host, &client, fence, ready_fence, &opts, workspace_id, tab_id, pane_id).await
+}
+
+fn start_connect<'a>(app: &'a impl StartContext, bot: &'a db::Bot, project: &'a db::Project, session: &'a str, fence: Option<&'a crate::hosts::HostFence>) -> impl std::future::Future<Output = LcResult<(String, Option<crate::hosts::HostFence>, crate::herdr::HerdrClient)>> + 'a {
+    Box::pin(start_connect_body(app, bot, project, session, fence))
+}
+
+async fn start_connect_body(app: &impl StartContext, bot: &db::Bot, project: &db::Project, session: &str, fence: Option<&crate::hosts::HostFence>) -> LcResult<(String, Option<crate::hosts::HostFence>, crate::herdr::HerdrClient)> {
     let host = project.host.clone();
     let ready_fence = app.hosts().fence(&host).await;
     let client = match fence {
@@ -1587,6 +1629,14 @@ async fn start_inner_body(
             let _ = insert_message(app, &conv, None, "system", &warning, "system", false, None).await;
         }
     }
+    Ok((host, ready_fence, client))
+}
+
+fn start_environment<'a>(app: &'a impl StartContext, bot: &'a db::Bot, project: &'a db::Project, run_id: &'a str, host: &'a str, fence: Option<&'a crate::hosts::HostFence>) -> impl std::future::Future<Output = LcResult<(String, Option<String>, Option<String>, Value, super::agent_md::AgentMd, bool)>> + 'a {
+    Box::pin(start_environment_body(app, bot, project, run_id, host, fence))
+}
+
+async fn start_environment_body(app: &impl StartContext, bot: &db::Bot, project: &db::Project, run_id: &str, host: &str, fence: Option<&crate::hosts::HostFence>) -> LcResult<(String, Option<String>, Option<String>, Value, super::agent_md::AgentMd, bool)> {
     let agent = crate::config::agent_name(&project.label, &bot.id);
     let restricted = app.prepare_restricted_bot(bot, &host).await?;
     let shim_dir = if restricted.is_some() { None } else { install_shim(app, bot, project).await };
@@ -1665,6 +1715,14 @@ async fn start_inner_body(
             map.insert("AM_INSTRUCTIONS_FILE".into(), serde_json::json!(path));
         }
     }
+    Ok((agent, restricted, shim_dir, env, agent_md, child_instructions_ready))
+}
+
+fn start_persona<'a>(app: &'a impl StartContext, bot: &'a db::Bot, project: &'a db::Project, restricted: &'a Option<String>, shim_dir: &'a Option<String>, env: &'a Value, agent: &'a str, agent_md: &'a super::agent_md::AgentMd, child_instructions_ready: bool) -> impl std::future::Future<Output = LcResult<(Vec<String>, StagedPersona)>> + 'a {
+    Box::pin(start_persona_body(app, bot, project, restricted, shim_dir, env, agent, agent_md, child_instructions_ready))
+}
+
+async fn start_persona_body(app: &impl StartContext, bot: &db::Bot, project: &db::Project, restricted: &Option<String>, shim_dir: &Option<String>, env: &Value, agent: &str, agent_md: &super::agent_md::AgentMd, child_instructions_ready: bool) -> LcResult<(Vec<String>, StagedPersona)> {
     let identity_args_v = if restricted.is_some() { Vec::new() } else { identity_args(app, bot, &project.host).await };
     let fork_note = if restricted.is_some() { None } else { fork_identity_note(app.db(), &bot.id).await.map_err(up)? };
     let staged_persona = if restricted.is_some() {
@@ -1696,6 +1754,14 @@ async fn start_inner_body(
         install_herdr_skill(app, bot, project, &env, &agent).await;
     }
 
+    Ok((identity_args_v, staged_persona))
+}
+
+fn start_launch_args<'a>(app: &'a impl StartContext, bot: &'a db::Bot, project: &'a db::Project, run_id: &'a str, host: &'a str, restricted: &'a Option<String>, env: &'a Value, identity_args_v: Vec<String>, agent: &'a str, agent_md: &'a super::agent_md::AgentMd, staged_persona: &'a StagedPersona) -> impl std::future::Future<Output = LcResult<Vec<String>>> + 'a {
+    Box::pin(start_launch_args_body(app, bot, project, run_id, host, restricted, env, identity_args_v, agent, agent_md, staged_persona))
+}
+
+async fn start_launch_args_body(app: &impl StartContext, bot: &db::Bot, project: &db::Project, run_id: &str, host: &str, restricted: &Option<String>, env: &Value, identity_args_v: Vec<String>, agent: &str, agent_md: &super::agent_md::AgentMd, staged_persona: &StagedPersona) -> LcResult<Vec<String>> {
     let injected = injected_args(app, bot, project, &env).await.map_err(up)?;
     let mut args = injected;
     if let Some(ws) = &restricted {
@@ -1744,6 +1810,14 @@ async fn start_inner_body(
         record_codex_cli_version(app, &host, run_id).await;
     }
 
+    Ok(args)
+}
+
+fn start_fork_and_resume<'a>(app: &'a impl StartContext, bot: &'a db::Bot, project: &'a db::Project, run_id: &'a str, host: &'a str, restricted: &'a Option<String>, args: Vec<String>, opts: StartOpts) -> impl std::future::Future<Output = LcResult<(Vec<String>, StartOpts)>> + 'a {
+    Box::pin(start_fork_and_resume_body(app, bot, project, run_id, host, restricted, args, opts))
+}
+
+async fn start_fork_and_resume_body(app: &impl StartContext, bot: &db::Bot, project: &db::Project, run_id: &str, host: &str, restricted: &Option<String>, mut args: Vec<String>, opts: StartOpts) -> LcResult<(Vec<String>, StartOpts)> {
     let mut opts = opts;
     if opts.fork_session.is_none() {
         if let Some((sid, source)) = pending_fork(app, bot).await.map_err(up)? {
@@ -1833,6 +1907,14 @@ async fn start_inner_body(
             super::resume_context::restore(app.db(), &bot.id, run_id, &session_id, crate::models::model_effort_from_argv(&bot.kind, &args).0.as_deref()).await.map_err(up)?;
         }
     }
+    Ok((args, opts))
+}
+
+fn start_pane_and_launch<'a>(app: &'a impl StartContext, bot: &'a db::Bot, project: &'a db::Project, run_id: &'a str, session: &'a str, host: &'a str, client: &'a crate::herdr::HerdrClient, fence: Option<&'a crate::hosts::HostFence>, agent: &'a str, env: &'a Value, shim_dir: &'a Option<String>, restricted: &'a Option<String>, args: Vec<String>) -> impl std::future::Future<Output = LcResult<(String, String, String)>> + 'a {
+    Box::pin(start_pane_and_launch_body(app, bot, project, run_id, session, host, client, fence, agent, env, shim_dir, restricted, args))
+}
+
+async fn start_pane_and_launch_body(app: &impl StartContext, bot: &db::Bot, project: &db::Project, run_id: &str, session: &str, host: &str, client: &crate::herdr::HerdrClient, fence: Option<&crate::hosts::HostFence>, agent: &str, env: &Value, shim_dir: &Option<String>, restricted: &Option<String>, mut args: Vec<String>) -> LcResult<(String, String, String)> {
     args.extend(codex_pane_guard_args(&bot.kind));
     validate_grok_launch_args(&bot.kind, &args)?;
     if bot.kind == "claude" {
@@ -1975,6 +2057,14 @@ async fn start_inner_body(
     }
     pane_guard.disarm();
 
+    Ok((workspace_id, tab_id, pane_id))
+}
+
+fn start_finish<'a>(app: &'a impl StartContext, bot: &'a db::Bot, run_id: &'a str, session: &'a str, host: &'a str, client: &'a crate::herdr::HerdrClient, fence: Option<&'a crate::hosts::HostFence>, ready_fence: Option<crate::hosts::HostFence>, opts: &'a StartOpts, workspace_id: String, tab_id: String, pane_id: String) -> impl std::future::Future<Output = LcResult<()>> + 'a {
+    Box::pin(start_finish_body(app, bot, run_id, session, host, client, fence, ready_fence, opts, workspace_id, tab_id, pane_id))
+}
+
+async fn start_finish_body(app: &impl StartContext, bot: &db::Bot, run_id: &str, session: &str, host: &str, client: &crate::herdr::HerdrClient, fence: Option<&crate::hosts::HostFence>, ready_fence: Option<crate::hosts::HostFence>, opts: &StartOpts, workspace_id: String, tab_id: String, pane_id: String) -> LcResult<()> {
     app.watch_pane_on_session(&host, session, &pane_id).await;
 
     let until = [AgentStatus::Idle, AgentStatus::Done, AgentStatus::Blocked];
@@ -2030,6 +2120,7 @@ async fn start_inner_body(
     app.bot_status_changed(&bot.id).await;
     Ok(())
 }
+
 
 /// Find the kind's executable via the user's login shell (`$SHELL -lic`), else PATH. Returns a
 /// user-facing reason when missing; a lookup that itself fails passes. 「怎麼去問」測試可以換掉
