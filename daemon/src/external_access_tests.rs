@@ -271,6 +271,19 @@ async fn macos_local_external_access_switches_real_sockets_and_drains_only_exter
     server.await.unwrap().unwrap();
 }
 
+async fn enable_once_the_port_frees(local: SocketAddr) -> reqwest::Response {
+    for _ in 0..50 {
+        let reply = set(&client(), local, true).await;
+        if reply.status() == StatusCode::OK {
+            return reply;
+        }
+        let text = reply.text().await.unwrap();
+        assert!(text.contains("Address already in use"), "{text}");
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    panic!("the preview port stayed taken for five seconds");
+}
+
 #[tokio::test]
 async fn external_access_rolls_back_all_listeners_when_the_preview_port_is_taken() {
     let (env, listener, local, external, preview) = settings_rig().await;
@@ -294,7 +307,7 @@ async fn external_access_rolls_back_all_listeners_when_the_preview_port_is_taken
     assert_eq!(app.cfg.get().await.server.external_access, Some(false));
     assert!(TcpStream::connect(external).await.is_err());
     drop(busy);
-    let reply = set(&client(), local, true).await;
+    let reply = enable_once_the_port_frees(local).await;
     let status = reply.status();
     assert_eq!(status, StatusCode::OK, "{}", reply.text().await.unwrap());
     assert_eq!(set(&client(), local, false).await.status(), StatusCode::OK);

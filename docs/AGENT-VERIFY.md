@@ -19,6 +19,7 @@ CHECK_MAX_LOAD=40 scripts/check.sh windows-gnu
 Linux 的 `changed` 在 Rust 原始碼或建置輸入有改動時執行此步。Ubuntu CI 以 daemon 段上次成功的 SHA 比較，沒有可用基準時先驗一次。使用 MinGW 的 Cargo 留在已配置工具鏈的 Linux 主機，避免派到缺少目標工具鏈的共用建置池。
 
 ## 驗證（收尾前必跑）
+- **隔離 daemon 測 agy 的收尾順序**：清 data dir 之前，必須先還原 agy 全域設定，即移除 `~/.gemini/config/hooks.json` 裡該隔離 daemon 加的 hook 區塊，並把 `~/.gemini/antigravity-cli/settings.json` 的 `statusLine` 改回正式 daemon 的 `agy-hook.sh state` dispatcher；否則 agy 所有工具呼叫都會因指向已刪除腳本的 hook 而 exit 127（2026-12-03 事故）。
 - **瀏覽器簡稱（使用者 2026-10-14）**：對話與派工中的 `ab` 一律指 `agent-browser`；實際 CLI 指令仍用 `agent-browser`，沿用自己的 `--session <agent 名>`，做完 `close`。
 - Claude 端另有 project skill `verify`（`.claude/skills/verify/`，issue #747）在 commit 前叫起同一個 `scripts/check.sh changed`；它只是這條規則的入口，不另有判斷，Ubuntu Full CI 仍非同步。
 - 收尾跑 `scripts/check.sh changed`（issue #716）：只跑改到的部分（跟 `origin/main` 比）；daemon 若會跑改到模組的測試（`scripts/ci-daemon-filters.sh` 由路徑挑），由 `cargo test` 編譯 targets，不另跑重複的 `cargo check --all-targets`；`CHECK_TESTS=none` 或自動挑不到 daemon 測試時仍跑 check。跨模組的連帶影響抓不到，交給 ubuntu-ci。要明講跑哪些加 `CHECK_TESTS=<過濾字串>`（只收一個過濾字串），不跑測試用 `CHECK_TESTS=none`。改動範圍大、或改到共用基礎時再跑整樹 `scripts/check.sh`。

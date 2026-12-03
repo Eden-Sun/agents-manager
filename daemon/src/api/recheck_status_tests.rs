@@ -71,6 +71,20 @@ impl Fixture {
         serde_json::to_value(value).unwrap()
     }
 
+    async fn check_past_a_busy_lock(&self) -> Value {
+        for _ in 0..40 {
+            match recheck_status(State(self.env.app.clone()), Path(self.run.bot_id.clone())).await {
+                Ok(value) => return serde_json::to_value(value.0).unwrap(),
+                Err(err) => {
+                    let text = format!("{err:?}");
+                    assert!(text.contains("recheck_busy"), "{text}");
+                    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+                }
+            }
+        }
+        panic!("the bot lock stayed held for two seconds");
+    }
+
     async fn rows(&self) -> Vec<String> {
         sqlx::query_scalar(
             "SELECT 'turn '||id||' '||status||' '||delivery||' '||COALESCE(completed_at,'-')||' '||COALESCE(delivered_at,'-')||' '||flush_retries FROM turns
@@ -397,7 +411,7 @@ async fn recheck_does_not_release_an_idle_only_prompt_while_codex_is_unknown() {
         f.turn("queued", "pending", 0).await;
         let before = f.rows().await;
         for _ in 0..2 {
-            let result = f.check().await;
+            let result = f.check_past_a_busy_lock().await;
             assert_eq!(result["reason"], "status_unconfirmed", "{result}");
             assert_eq!(result["after"]["agent_status"], after, "{status} {launching}");
             assert_eq!(result["queued_scheduled"], false);
