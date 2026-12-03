@@ -119,7 +119,7 @@ async fn recheck_claimed(app: &Arc<App>, bot: db::Bot, before: db::Run) -> LcRes
         }
     }
     let observed = if hooks_settled(app, &bot.id).await? {
-        Box::pin(run_usual_flows(app, &host, &before.id)).await;
+        Box::pin(run_usual_flows(app, &host, &before, turn.as_deref())).await;
         None
     } else {
         Some(Observed::from(Finding { outcome: Outcome::Working, reason: "hook_activity" }))
@@ -139,13 +139,15 @@ async fn hooks_settled(app: &Arc<App>, bot_id: &str) -> LcResult<bool> {
     Ok(true)
 }
 
-async fn run_usual_flows(app: &Arc<App>, host: &str, run_id: &str) {
-    let (app, owned_host, run_id) = (app.clone(), host.to_string(), run_id.to_string());
+async fn run_usual_flows(app: &Arc<App>, host: &str, run: &db::Run, turn: Option<&str>) {
+    let (app, owned_host, run, turn) = (app.clone(), host.to_string(), run.clone(), turn.map(str::to_string));
     let pass = tokio::spawn(Box::pin(async move {
-        if let Err(e) = super::reconcile::reconcile_host_throttled(&app, &owned_host).await {
+        if let Err(e) = super::reconcile::reconcile_host_for_recheck(&app, &owned_host).await {
             tracing::warn!(host = %owned_host, error = ?e, "recheck: reconcile pass failed");
         }
-        rearm_missing_poller(&app, &run_id).await;
+        if let Some(turn) = turn {
+            rearm_missing_poller(&app, &run, &turn).await;
+        }
     }));
     match tokio::time::timeout(RECONCILE_WAIT, pass).await {
         Ok(Ok(())) => {}
@@ -154,11 +156,13 @@ async fn run_usual_flows(app: &Arc<App>, host: &str, run_id: &str) {
     }
 }
 
-async fn rearm_missing_poller(app: &Arc<App>, run_id: &str) {
-    let Ok(Some(run)) = db::run(&app.db, run_id).await else { return };
-    let delivered = matches!(db::in_flight_turn(&app.db, run_id).await, Ok(Some(turn)) if turn.delivery == "ok");
-    if run.state == "running" && delivered {
-        crate::reconcile::rearm_run(app, &run).await;
+async fn rearm_missing_poller(app: &Arc<App>, run: &db::Run, turn_id: &str) {
+    let lock = app.bot_lock(&run.bot_id).await;
+    let _guard = lock.lock().await;
+    let same_run = matches!(db::active_run(&app.db, &run.bot_id).await, Ok(Some(now)) if now.id == run.id && now.state == "running");
+    let same_turn = matches!(db::in_flight_turn(&app.db, &run.id).await, Ok(Some(now)) if now.id == turn_id && now.delivery == "ok");
+    if same_run && same_turn && !app.progress_pollers.lock().await.contains_key(&run.id) {
+        crate::lifecycle::arm_progress(app, &run.id, &run.bot_id, turn_id).await;
     }
 }
 

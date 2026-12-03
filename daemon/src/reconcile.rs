@@ -146,7 +146,7 @@ impl Recovery {
 }
 
 /// 一個 run 在飛的那一筆接回 poller（剛送出的再補 stall watchdog）。`false`＝這一輪讀寫不到，之後再補。
-pub(crate) async fn rearm_run(app: &(impl crate::capabilities::BotLocks + crate::capabilities::Db + crate::events::ports::TurnCommands), run: &db::Run) -> bool {
+async fn rearm_run(app: &(impl crate::capabilities::BotLocks + crate::capabilities::Db + crate::events::ports::TurnCommands), run: &db::Run) -> bool {
     let lock = app.bot_lock(&run.bot_id).await;
     let _g = lock.lock().await;
     if let Err(e) = app.settle_owed_deliveries(&run.bot_id).await {
@@ -545,6 +545,12 @@ pub(crate) async fn host_pass_lock(app: &impl crate::capabilities::DataDir, host
 }
 
 pub(crate) async fn reconcile_host_locked(app: &impl ReconcileHostEnv, host: &str) -> Result<Vec<crate::autostart_revive::Lost>> {
+    let lost = reconcile_host_without_sweep(app, host).await?;
+    app.sweep_stuck_turns(Some(host)).await;
+    Ok(lost)
+}
+
+pub(crate) async fn reconcile_host_without_sweep(app: &impl ReconcileHostEnv, host: &str) -> Result<Vec<crate::autostart_revive::Lost>> {
     let Some(session) = app.session_for_host(host).await else {
         anyhow::bail!("unknown host `{host}`");
     };
@@ -1005,7 +1011,6 @@ pub(crate) async fn reconcile_host_locked(app: &impl ReconcileHostEnv, host: &st
         }
         Err(e) => tracing::warn!(host, error = ?e, "non-agent pane scan failed"),
     }
-    app.sweep_stuck_turns(Some(host)).await;
     Ok(lost_autostart)
 }
 

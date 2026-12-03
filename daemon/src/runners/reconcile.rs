@@ -61,6 +61,33 @@ pub async fn reconcile_host_throttled(app: &Arc<App>, host: &str) -> Result<bool
     Ok(true)
 }
 
+pub async fn reconcile_host_for_recheck(app: &Arc<App>, host: &str) -> Result<()> {
+    let asked = std::time::Instant::now();
+    let key = immediate_key(app, host);
+    let lock = crate::reconcile::host_pass_lock(app.as_ref(), host).await;
+    loop {
+        let pass = lock.lock().await;
+        let wait = {
+            let mut st = immediate_state().lock().unwrap_or_else(|e| e.into_inner());
+            match st.last.get(&key).copied() {
+                Some(last) if last >= asked => return Ok(()),
+                Some(last) if last.elapsed() < IMMEDIATE_PASS_GAP => IMMEDIATE_PASS_GAP.saturating_sub(last.elapsed()),
+                _ => {
+                    st.last.insert(key.clone(), std::time::Instant::now());
+                    std::time::Duration::ZERO
+                }
+            }
+        };
+        if wait.is_zero() {
+            let lost = crate::reconcile::reconcile_host_without_sweep(app, host).await?;
+            crate::runners::autostart_revive::spawn_revive(app, host, lost);
+            return Ok(());
+        }
+        drop(pass);
+        tokio::time::sleep(wait).await;
+    }
+}
+
 pub fn request_immediate_pass(app: &Arc<App>, host: &str) {
     let key = immediate_key(app, host);
     let wait = {

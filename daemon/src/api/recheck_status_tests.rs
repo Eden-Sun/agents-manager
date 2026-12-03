@@ -5,6 +5,7 @@ use crate::testing as tt;
 const CLAUDE_IDLE: &str = "❯ Work\n⏺ Done\n✻ Cooked for 2s\n──────\n❯\n──────\n";
 const CLAUDE_BUSY: &str = "❯ Work\n✻ Drizzling… (1m 24s · ↓ 6.2k tokens)\n──────\n❯\n──────\n";
 const CODEX_IDLE: &str = "› Reply with PONG\n\n• PONG\n\n› \n\n  gpt-6.1-sol default · /tmp/x\n";
+const CODEX_BUSY: &str = "› go\n\n• Working (12s • esc to interrupt)\n\n› \n\n  gpt-6.1-sol default · /tmp/x\n";
 const GROK_IDLE: &str = "╭────────────────────────────────╮\n│ ❯                              │\n╰────────────────────────────────╯\n";
 const AGY_IDLE: &str = "Antigravity CLI\n────────────────────────────────────────\n>\n────────────────────────────────────────\n? for shortcuts · Gemini\n";
 const AGY_BACKGROUND: &str = "Antigravity CLI\n────────────────────────────────────────\n>\n────────────────────────────────────────\n? for shortcuts · 1 background tasks · /tasks\n";
@@ -297,15 +298,66 @@ async fn recheck_keeps_the_agy_not_idle_evidence_while_the_status_stays_working(
         assert!(lifecycle::agy_busy::is_held(&f.run.id, &flight));
         let result = f.check().await;
         assert_eq!(result["outcome"], "working", "{result}");
-        tokio::time::sleep(std::time::Duration::from_millis(60)).await;
     }
+    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
     assert!(lifecycle::agy_busy::holds(&f.run.id, &flight));
     assert_eq!(f.rows().await, before);
     assert_eq!(queue::take_scheduled_flush_count(&f.run.bot_id), 0);
     f.assert_no_keys();
 
-    lifecycle::agy_busy::note_status_since(&f.run.id, "working", Some(&db::iso_in(5)));
-    assert!(!lifecycle::agy_busy::holds(&f.run.id, &flight));
+    let (start, threshold) = (std::time::Instant::now(), std::time::Duration::from_secs(300));
+    let sweep = |secs| lifecycle::stuck_turns::sweep_at(&f.env.app, None, start + std::time::Duration::from_secs(secs), threshold);
+    assert!(sweep(0).await.is_empty());
+    sqlx::query("UPDATE runs SET agent_status='idle' WHERE id=?").bind(&f.run.id).execute(&f.env.app.db).await.unwrap();
+    assert!(sweep(1).await.is_empty());
+    assert_eq!(sweep(700).await, vec![flight.clone()]);
+    assert_ne!(f.turn_status(&flight).await, "in_flight");
+}
+
+#[tokio::test]
+async fn recheck_does_not_pin_an_earlier_interrupt_on_the_turn_in_flight() {
+    let f = Fixture::new("codex", "working", CODEX_BUSY).await;
+    let app = &f.env.app;
+    let session = "01a18888-0000-7000-8000-000000002272";
+    let home = app.data_dir.join("recheck-codex-home");
+    let dir = home.join("sessions/2026/12/03");
+    std::fs::create_dir_all(&dir).unwrap();
+    let user = |content: Value| json!({"type":"response_item","payload":{"type":"message","role":"user","content":content}}).to_string();
+    let log = [
+        user(json!([{"type":"input_text","text":"go"}])),
+        json!({"type":"event_msg","payload":{"type":"turn_aborted","reason":"interrupted"}}).to_string(),
+        user(json!([{"type":"input_text","text":"go"},{"type":"input_image","image_url":"data:image/png;base64,AA=="}])),
+    ];
+    std::fs::write(dir.join(format!("rollout-2026-12-03T01-00-00-{session}.jsonl")), log.join("\n") + "\n").unwrap();
+    sqlx::query("UPDATE bots SET env_json=? WHERE id=?")
+        .bind(json!({"CODEX_HOME": home.to_string_lossy()}).to_string()).bind(&f.run.bot_id).execute(&app.db).await.unwrap();
+    sqlx::query("UPDATE runs SET native_session_id=? WHERE id=?").bind(session).bind(&f.run.id).execute(&app.db).await.unwrap();
+    let flight = f.turn("in_flight", "ok", 0).await;
+    sqlx::query("UPDATE turns SET prompt_text='go' WHERE id=?").bind(&flight).execute(&app.db).await.unwrap();
+    let bot = db::bot(&app.db, &f.run.bot_id).await.unwrap().unwrap();
+    let run = db::run(&app.db, &f.run.id).await.unwrap().unwrap();
+    assert!(lifecycle::interrupt_grace::log_interrupted_after(app, &bot, &run, &["go".to_string()]).await);
+
+    let before = f.rows().await;
+    let poller = || async { app.progress_pollers.lock().await.get(&f.run.id).map(|h| h.id()) };
+    f.check().await;
+    let armed = poller().await;
+    assert!(armed.is_some());
+    f.check().await;
+    assert_eq!(poller().await, armed);
+    assert_eq!(f.turn_status(&flight).await, "in_flight");
+    assert_eq!(f.rows().await, before);
+    f.assert_no_keys();
+}
+
+#[tokio::test]
+async fn recheck_leaves_an_unproven_delivery_without_a_poller() {
+    let f = Fixture::new("claude", "working", CLAUDE_BUSY).await;
+    f.turn("in_flight", "pending", 0).await;
+    let before = f.rows().await;
+    f.check().await;
+    assert!(f.env.app.progress_pollers.lock().await.is_empty());
+    assert_eq!(f.rows().await, before);
 }
 
 #[tokio::test]
