@@ -926,6 +926,39 @@ mod tests {
         }
     }
 
+    #[tokio::test]
+    async fn a_failed_direct_start_keeps_the_sleep_marker_for_the_next_wake() {
+        let env = crate::testing::env().await;
+        let app = &env.app;
+        let (bot, _) = idle_bot(&env, "retry-sleep").await;
+        sleep_one(app, &stale_cand(app, &bot).await, 90).await;
+        let marker = asleep(app, &bot).await.expect("sleep marker");
+        env.herdr.fail_next("agent.start", crate::testing::Fault::Refuse);
+        assert!(crate::lifecycle::start_bot(app, &bot).await.is_err());
+        assert_eq!(asleep(app, &bot).await, Some(marker));
+        assert!(db::active_run(&app.db, &bot).await.unwrap().is_none());
+        assert!(wake(app, &bot, "測試").await.unwrap());
+        assert!(started_with_resume(&env, "sid-1"));
+        assert!(asleep(app, &bot).await.is_none());
+    }
+
+    #[tokio::test]
+    async fn restart_clears_the_sleep_marker_and_a_later_stop_does_not_wake_it() {
+        let env = crate::testing::env().await;
+        let app = &env.app;
+        let (bot, _) = idle_bot(&env, "restart-sleep").await;
+        sleep_one(app, &stale_cand(app, &bot).await, 90).await;
+        assert!(asleep(app, &bot).await.is_some());
+
+        crate::lifecycle::restart_bot(app, &bot).await.unwrap();
+        assert_eq!(db::active_run(&app.db, &bot).await.unwrap().unwrap().state, "running");
+        assert!(asleep(app, &bot).await.is_none());
+
+        crate::lifecycle::stop_bot(app, &bot).await.unwrap();
+        assert!(!wake(app, &bot, "測試").await.unwrap());
+        assert!(db::active_run(&app.db, &bot).await.unwrap().is_none());
+    }
+
     /// 一顆已標記、還沒停的 bot 被叫醒（使用者按了啟動）：叫醒要等停機做完，再看到標記、走 `--resume`。
     /// 以前 `wake` 不拿鎖，落在中間就看到「標記在、run 還活著」，把標記清掉回 `false`；接著巡邏把它停掉，
     /// 留下一顆停著、沒有標記、沒有人知道要叫醒的 bot。

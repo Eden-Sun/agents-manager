@@ -3485,9 +3485,10 @@ max_input_chars={n}
   `stopped` 寫不進 DB（run 停在 `stopping`，背景重試補記），它就是睡著的，標記留著。其餘的停機錯誤也只在**確定它還在跑**
   （active run 是 `running`：許可沒過、agent 對 ctrl+c 沒反應被放回 running、在飛的那一筆收不成）時才收回標記；
   問不到 herdr 證實 agent 不在（`stop_not_confirmed`，pane 已經關了、run 留在 `stopping` 交給對帳）一樣留著（issue #170）——
-  對帳收成 `exited` 它就是睡著的；對帳看到 agent 放回 `running`，叫醒那條路看到活著的 run 會自己清掉。收完在它自己的對話裡留一則 system 訊息說為什麼。
+  對帳收成 `exited` 時保留標記；對帳確認 agent 仍在並記為 `running` 時清掉標記。收完在它自己的對話裡留一則 system 訊息說為什麼。
 - **怎麼叫醒**（`idle_sleep::wake`／`wake_locked`）：用 `StartOpts { resume_native: true, resume_required: true }`
-  起回來，claude 拿到的是 `--resume <上一個 session>`，跟 §6.9 的批次是同一條路。`resume_required`
+  起回來。睡眠標記若記有 session ID，就接回收起當時的對話。沒有記錄 ID 的舊標記沿用最近一次可續接的 session。
+  Claude 會用 `--resume <session>`，和 §6.9 的批次重啟共用啟動流程。`resume_required`
   是重點：接不回原本那段對話時**不默默開新的**——「只留下 resume」是這個功能的全部前提，悄悄換成
   空白對話等於把脈絡弄丟還不說。真的接不回（session／transcript 在睡眠期間被清掉）就退回開新對話，
   但在那顆 bot 自己的對話裡寫明「原本那段接不回來（原因）」。三個入口：
@@ -3497,11 +3498,12 @@ max_input_chars={n}
      只看到 409 `bot has no active run`；而且那條路在「已標記、還沒停」的瞬間會把標記清掉，留下一顆沒人知道要叫醒的 bot。
   2. `POST /api/bots/{id}/start`（`wake`，自己拿鎖）——使用者按「啟動」想要的是把剛剛那顆帶著對話的 bot 叫回來，
      不是開一段新的空白對話。
-  3. 已經有 active run 卻還標著睡著（stop 其實沒成功、或使用者自己起回來了）：只把標記清掉——但那個 run 停在 `stopping`
-     （巡邏停掉了它、`stopped` 還沒補記上，issue #152）時標記留著、回「不是睡著的」，補記之後照 `--resume` 叫醒；
-     不拿一次 start 去撞正在跑的 run。
-- **看得出來**：`GET /api/state` 的每顆 bot 多一個 `asleep`（`{"since","idle_minutes"}` 或 `null`），
-  `GET /api/supervisor/state` 的 bot 也有同一個欄位——總管才不會把「睡著」當成「掛了」。
+  3. 已經有 active run 時跳過啟動。活著的 `running` run 還有舊標記時收回標記；停在 `stopping` 時保留標記，
+     補記停止之後照 `--resume` 叫醒（issue #152）。尚未確認的 `starting` 也保留標記。
+- **清除標記**：啟動、重啟、排程與收編確認 run 為 `running` 時，在同一筆交易刪掉標記。啟動失敗會保留標記，
+  下次可再叫醒。清除與閒置收起共用 bot 鎖。
+- **看得出來**：`GET /api/state` 與 `GET /api/supervisor/state` 的 bot 都有 `asleep`（`{"since","idle_minutes"}` 或 `null`）。
+  有 `starting` 或 `running` 的 run 時回 `null`，即使資料庫裡還留著舊標記。
 - **記憶體**：一顆 claude 的常駐大約在數百 MB 級別，這條規則的價值就是把「幾小時沒人理」的那幾顆
   從 RSS 裡拿掉，而使用者下次打字時看不出差別（多的只有 resume 起來那幾秒）。
 

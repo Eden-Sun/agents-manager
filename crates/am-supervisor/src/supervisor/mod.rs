@@ -604,7 +604,7 @@ pub async fn sanitized_state(app: &(impl crate::capabilities::Db + crate::capabi
             "host_connected": hosts.get(&b.project_id).map(|h| connected.contains(h)),
             "lamp": app.bot_lamp(&b.id, run.as_ref()).await,
             "queued_turns": queued,
-            "asleep": asleep.get(&b.id).map(|(at, mins)| json!({"since": at, "idle_minutes": mins})),
+            "asleep": idle_sleep::asleep_json(asleep.get(&b.id), run.as_ref()),
             "run": run.as_ref().map(|r| json!({
                 "id": r.id,
                 "state": r.state,

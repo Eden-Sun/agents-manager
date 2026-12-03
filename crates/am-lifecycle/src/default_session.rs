@@ -104,6 +104,7 @@ pub async fn sync(app: &(impl crate::capabilities::BotLocks + crate::capabilitie
             {
                 continue;
             }
+            let mut tx = app.db().begin().await?;
             sqlx::query(
                 "UPDATE runs SET pane_id=?, workspace_id=?, tab_id=?, agent_status=?, agent_name=?,
                  herdr_session=?, native_session_id=COALESCE(native_session_id, ?), adopted=1, state=CASE WHEN state='starting' THEN 'running' ELSE state END,
@@ -117,8 +118,10 @@ pub async fn sync(app: &(impl crate::capabilities::BotLocks + crate::capabilitie
             .bind(SESSION)
             .bind(crate::lifecycle::dead_panes::herdr_session_id(&agent))
             .bind(&run.id)
-            .execute(app.db())
+            .execute(&mut *tx)
             .await?;
+            db::clear_sleep_for_running_run(&mut tx, &run.id).await?;
+            tx.commit().await?;
             if run.pane_id.as_deref() != Some(agent.pane_id.as_str()) {
                 if let Some(old) = run.pane_id.as_deref() {
                     app.unwatch_pane_on_session(LOCAL_HOST, SESSION, old).await;
@@ -130,6 +133,7 @@ pub async fn sync(app: &(impl crate::capabilities::BotLocks + crate::capabilitie
             }
         } else {
             let run_id = db::ulid();
+            let mut tx = app.db().begin().await?;
             sqlx::query(
                 "INSERT INTO runs (id, bot_id, state, agent_status, workspace_id, pane_id, tab_id, adopted,
                  agent_name, herdr_session, native_session_id, started_at) VALUES (?,?,'running',?,?,?,?,1,?,?,?,?)",
@@ -144,8 +148,10 @@ pub async fn sync(app: &(impl crate::capabilities::BotLocks + crate::capabilitie
             .bind(SESSION)
             .bind(crate::lifecycle::dead_panes::herdr_session_id(&agent))
             .bind(db::now())
-            .execute(app.db())
+            .execute(&mut *tx)
             .await?;
+            db::clear_sleep_for_running_run(&mut tx, &run_id).await?;
+            tx.commit().await?;
             app.watch_pane_on_session(LOCAL_HOST, SESSION, &agent.pane_id).await;
             if bot.kind == "codex" {
                 app.schedule_codex_notice_capture(&bot.id, &run_id);
