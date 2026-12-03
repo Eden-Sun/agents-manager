@@ -103,8 +103,8 @@ export function RewindConfirm({
         <>
           <p>
             {after > 0
-            ? t.x('這則與之後的 {n} 則會從 {name} 的對話脈絡裡拿掉（在終端用 claude 的 /rewind，不重啟），接著這則之前的對話繼續；這則的原文會放回輸入框讓你改寫。', { n: after, name: <strong>{name}</strong> })
-            : t.x('這則會從 {name} 的對話脈絡裡拿掉（在終端用 claude 的 /rewind，不重啟），接著這則之前的對話繼續；這則的原文會放回輸入框讓你改寫。', { name: <strong>{name}</strong> })}
+            ? t.x('這則與之後的 {n} 則會從 {name} 的對話脈絡裡拿掉（在終端倒回對話，不重啟），接著這則之前的對話繼續；這則的原文會放回輸入框讓你改寫。', { n: after, name: <strong>{name}</strong> })
+            : t.x('這則會從 {name} 的對話脈絡裡拿掉（在終端倒回對話，不重啟），接著這則之前的對話繼續；這則的原文會放回輸入框讓你改寫。', { name: <strong>{name}</strong> })}
           </p>
           <p>{t('程式碼與檔案不會跟著還原。網頁上的紀錄保留（收成「已倒回」）。')}</p>
         </>

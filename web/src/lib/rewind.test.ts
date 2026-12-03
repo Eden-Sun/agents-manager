@@ -16,6 +16,11 @@ test('claude（含子 agent）的使用者訊息給倒回；codex／grok、defau
   assert.equal(canOfferRewind(msg('u'), { ...claude, kind: 'codex' }), false)
   assert.equal(canOfferRewind(msg('u'), { ...claude, kind: 'grok' }), false)
   assert.equal(canOfferRewind(msg('u'), { ...claude, herdr_session: 'default' }), false)
+  const agy = { kind: 'agy' as const, herdr_session: null, inject_hooks: true }
+  assert.equal(canOfferRewind(msg('u'), agy), true, 'AG Man 啟動的 agy 可以倒回（只倒對話）')
+  assert.equal(canOfferRewind(msg('u'), { ...agy, inject_hooks: false }), false, '匯入的 agy 不給')
+  assert.equal(canOfferRewind(msg('u'), { kind: 'agy', herdr_session: null }), true, '欄位拿不到就照舊顯示，後端擋')
+  assert.equal(canOfferRewind(msg('u'), { ...agy, herdr_session: 'default' }), false)
   assert.equal(canOfferRewind(msg('u'), null), false)
 })
 

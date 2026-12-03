@@ -1065,7 +1065,7 @@ UI 標籤：`hook` 不標；`terminal_fallback` 或 `incomplete = 1` 標「終�
 `seq`：訊息的插入順序（SQLite rowid，單調遞增整數；`before=` 分頁也照它切）。`created_at` 只有毫秒、`id`（ULID）的隨機段在同一毫秒內不單調，所以同一毫秒的訊息靠 `seq` 定先後。本端點與 WS `message_added` 的 `message` 都帶。排序鍵是 `(created_at, seq)`；`seq` 只在同一個 daemon 資料庫內可比，缺（舊 daemon）或 0 視為未知，前端退回 `id`。
 
 ### 6.1 對話倒回 `POST /api/bots/{id}/rewind`（SPEC §6.13，issue #405）
-`{"message_id": "<messages.id>"}`：在 bot 的終端驅動 claude 自己的 `/rewind`，把對話倒回到這則**使用者訊息送出之前**——這則與之後的問答都不在 CLI 的 context 裡，
+`{"message_id": "<messages.id>"}`：在 bot 的終端驅動 claude 自己的 `/rewind`（AG Man 啟動的 agy 則驅動它的「只倒對話」選單，`Esc Esc`，絕不用 agy 的 `/rewind`，見 SPEC §6.13），把對話倒回到這則**使用者訊息送出之前**——這則與之後的問答都不在 CLI 的 context 裡，
 不重啟、session id 不變，程式碼與檔案不動。每一步讀畫面確認；確認頁的原文對不上就 Esc 退出、回 409，不會在沒確認的情況下選 Restore。
 成功後那則與之後的訊息標上 `rewound_at`，對話多一則 system 說明。
 
@@ -1078,7 +1078,8 @@ UI 標籤：`hook` 不標；`terminal_fallback` 或 `incomplete = 1` 標「終�
 | 狀態 | `reason` | 意思 |
 |---|---|---|
 | 404 | `what: bot`／`message` | 沒有這顆 bot；或訊息不存在／不是這顆 bot 的 |
-| 409 | `unsupported_kind` | 不是 claude（codex／grok 沒有對應的 `/rewind`） |
+| 409 | `unsupported_kind` | 不是 claude，也不是 AG Man 啟動的 agy（`inject_hooks=1`）；codex／grok 沒有對應的倒回，匯入的 agy 靠 `step_index` 認回合，也不支援 |
+| 409 | `first_message` | agy：要倒回的是對話的第一則。倒到那裡等於開新對話，這裡不做；訊息「這是對話的第一則，agy 倒回到這裡等於開新對話；請直接開新對話。」 |
 | 409 | `default_session` | 從使用者自己 default session 匯入的 bot：只看不代打 |
 | 409 | `not_a_user_message`／`already_rewound` | 只能倒回到還沒被倒掉的使用者訊息 |
 | 409 | `not_running`／`not_idle`（`busy`：`working`／`blocked`／`unknown_status`／`turn_in_flight`／`queued_turn`）／`no_pane` | 要閒著、有 pane 的 run（在 bot 鎖裡查） |

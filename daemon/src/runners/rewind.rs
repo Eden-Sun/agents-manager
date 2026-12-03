@@ -8,7 +8,7 @@ use serde_json::{json, Value};
 use crate::db;
 use crate::lc_error::{LcError, LcResult};
 use crate::rewind::{
-    anchor, drive_with_identity, in_rewind_ui, keys, read, rewind_dropped, same_composer, same_first_line,
+    agy, anchor, drive_with_identity, in_rewind_ui, keys, read, rewind_dropped, same_composer, same_first_line,
     wait_for, Fail, HerdrPane, Pane, RewindIn, CLEAR_WAIT_MS, CTRL_C_HINT, HINT_WAIT_MS,
 };
 use crate::state::App;
@@ -42,7 +42,10 @@ pub async fn rewind(app: &Arc<App>, bot_id: &str, message_id: &str, pane: Option
 }
 
 /// 清掉終端輸入列裡那段（使用者在確認框看過、`expect` 是那段字）。逐字比對，只正規化 CRLF/LF 換行；有任何其他差異就不動，回 `composer_changed`。
-async fn clear_composer(pane: &dyn Pane, expect: &str) -> LcResult<()> {
+async fn clear_composer(pane: &dyn Pane, kind: &str, expect: &str) -> LcResult<()> {
+    if kind == "agy" {
+        return clear_composer_agy(pane, expect).await;
+    }
     let s = read(pane).await.map_err(|f| up(f.message()))?;
     if in_rewind_ui(&s) {
         return Err(conflict(Fail::UiBusy.reason(), &Fail::UiBusy.message()));
@@ -63,11 +66,33 @@ async fn clear_composer(pane: &dyn Pane, expect: &str) -> LcResult<()> {
     Ok(())
 }
 
+/// agy 的清法：ctrl+u（絕不送 ctrl+c），同樣先比對、不一樣就不動。
+async fn clear_composer_agy(pane: &dyn Pane, expect: &str) -> LcResult<()> {
+    let s = agy::read(pane).await.map_err(|f| up(f.message()))?;
+    if agy::ui_open(&s) {
+        return Err(conflict(Fail::UiBusy.reason(), &Fail::UiBusy.message()));
+    }
+    let Some(text) = agy::composer_text(&s) else { return Ok(()) };
+    if !same_composer(&text, expect) {
+        return Err(LcError::conflict(
+            "composer_changed",
+            json!({"message": "終端輸入列裡的字跟剛才不一樣了，沒有動它；再按一次倒回看看現在是什麼。", "draft": text}),
+        ));
+    }
+    let rows = text.lines().count() + text.chars().count() / 60;
+    match agy::clear_all(pane, rows).await {
+        Ok(true) => Ok(()),
+        Ok(false) => Err(conflict(Fail::ComposerBusy.reason(), "輸入列沒有清乾淨，沒有倒回。")),
+        Err(f) => Err(up(f.message())),
+    }
+}
+
 /// `clear`：先清掉輸入列裡這段再倒回（`None`＝不清）。
 pub async fn rewind_with(app: &Arc<App>, bot_id: &str, message_id: &str, pane: Option<Arc<dyn Pane>>, clear: Option<String>) -> LcResult<Value> {
     let bot = db::bot(&app.db, bot_id).await.map_err(up)?.filter(|b| b.deleted_at.is_none()).ok_or_else(|| LcError::NotFound("bot".into()))?;
-    if bot.kind != "claude" {
-        return Err(conflict("unsupported_kind", "只有 claude 能倒回：codex／grok 沒有對應的 /rewind。"));
+    let agy_bot = bot.kind == "agy";
+    if !(bot.kind == "claude" || (agy_bot && bot.inject_hooks == 1)) {
+        return Err(conflict("unsupported_kind", "只有 claude 與 AG Man 啟動的 agy 能倒回：codex／grok 沒有對應的倒回，匯入的 agy 也不行。"));
     }
     crate::default_session::refuse_default_session(&bot)?;
     let conv = db::conversation_id(&app.db, bot_id).await.map_err(up)?;
@@ -107,7 +132,8 @@ pub async fn rewind_with(app: &Arc<App>, bot_id: &str, message_id: &str, pane: O
     .map_err(up)?;
     let mut skip = 0;
     for (c, t) in &later {
-        if !same_first_line(c, &target) {
+        let same = if agy_bot { agy::same_whole(c, &target) } else { same_first_line(c, &target) };
+        if !same {
             continue;
         }
         if let Some(t) = t {
@@ -132,12 +158,13 @@ pub async fn rewind_with(app: &Arc<App>, bot_id: &str, message_id: &str, pane: O
     };
     crate::app_ports_r2a8::mark_pane_typed(app, &run.id).await.map_err(up)?;
     if let Some(expect) = clear.as_deref() {
-        clear_composer(pane.as_ref(), expect).await?;
+        clear_composer(pane.as_ref(), &bot.kind, expect).await?;
     }
     let dropped = match msg.turn_id.as_deref() {
-        Some(t) => turn_dropped(app, t).await.map_err(up)?,
-        None => false,
+        Some(t) if !agy_bot => turn_dropped(app, t).await.map_err(up)?,
+        _ => false,
     };
+    let expected = if agy_bot { agy_expected_matches(app, &conv, &target).await.map_err(up)? } else { 0 };
     let history: Vec<(String, Option<String>)> = sqlx::query_as(
         "SELECT m.content, t.prompt_text FROM messages m LEFT JOIN turns t ON t.id = m.turn_id
          WHERE m.conversation_id = ? AND m.role = 'user'",
@@ -146,7 +173,12 @@ pub async fn rewind_with(app: &Arc<App>, bot_id: &str, message_id: &str, pane: O
         same_first_line(text, &target) || delivered.as_deref().is_some_and(|text| same_first_line(text, &target))
     }).count() == 1;
     let mut restored = Some((target.clone(), skip));
-    let done = match drive_with_identity(pane.as_ref(), &target, skip, unique_target).await {
+    let driven = if agy_bot {
+        agy::drive(pane.as_ref(), &target, skip, expected).await
+    } else {
+        drive_with_identity(pane.as_ref(), &target, skip, unique_target).await
+    };
+    let done = match driven {
         Ok(d) => d,
         Err(Fail::NotInMenu | Fail::ComposerBusy) if dropped => {
             let next = next_in_context(app, &conv, &msg.id).await.map_err(up)?;
@@ -156,10 +188,10 @@ pub async fn rewind_with(app: &Arc<App>, bot_id: &str, message_id: &str, pane: O
                     tracing::info!(bot = %bot.name, "rewind: the target was interrupted before any output and never stayed in the context");
                     d
                 }
-                Err(f) => return Err(rewind_failed(&bot.name, pane.as_ref(), f).await),
+                Err(f) => return Err(rewind_failed(&bot.name, pane.as_ref(), &bot.kind, f).await),
             }
         }
-        Err(f) => return Err(rewind_failed(&bot.name, pane.as_ref(), f).await),
+        Err(f) => return Err(rewind_failed(&bot.name, pane.as_ref(), &bot.kind, f).await),
     };
 
     let now = db::now();
@@ -170,7 +202,7 @@ pub async fn rewind_with(app: &Arc<App>, bot_id: &str, message_id: &str, pane: O
     let _ = crate::app_ports_r2a8::insert_message(app, &conv, None, "system", &note, "system", false, None).await;
     app.emit("messages_rewound", json!({"bot_id": bot_id, "message_id": msg.id, "rewound_at": now})).await;
     tracing::info!(bot = %bot.name, hidden, pane_cleared = done.pane_cleared, "rewound the conversation");
-    if let Some((text, skip)) = &restored {
+    if let (false, Some((text, skip))) = (agy_bot, &restored) {
         anchor::record(app, &bot, &run, text, *skip).await;
     }
     Ok(json!({
@@ -236,9 +268,10 @@ async fn next_in_context(app: &impl crate::capabilities::Db, conv: &str, message
 }
 
 /// 倒回沒做成：記 log、轉成 API 錯誤。輸入列有字時把那段字帶回去（`draft`），網頁才能讓人看過再選「清掉再倒回」。
-async fn rewind_failed(bot: &str, pane: &dyn Pane, f: Fail) -> LcError {
+async fn rewind_failed(bot: &str, pane: &dyn Pane, kind: &str, f: Fail) -> LcError {
     let draft = if f == Fail::ComposerBusy {
-        read(pane).await.ok().and_then(|s| crate::composer_parse::composer_text_whole("claude", &s))
+        let screen = if kind == "agy" { agy::read(pane).await.ok() } else { read(pane).await.ok() };
+        screen.and_then(|s| if kind == "agy" { agy::composer_text(&s) } else { crate::composer_parse::composer_text_whole(kind, &s) })
     } else {
         None
     };
@@ -253,6 +286,31 @@ async fn rewind_failed(bot: &str, pane: &dyn Pane, f: Fail) -> LcError {
         Fail::Pane(_) => up(f.message()),
         _ => LcError::conflict(f.reason(), json!({"message": f.message(), "draft": draft})),
     }
+}
+
+/// agy：紀錄裡（未倒回、真的送達）整段等於目標的則數，含目標本身。選單上的則數必須等於它。
+async fn agy_expected_matches(app: &impl crate::capabilities::Db, conv: &str, target: &str) -> anyhow::Result<usize> {
+    let rows: Vec<(String, Option<String>, Option<String>)> = sqlx::query_as(
+        "SELECT m.content, t.prompt_text, m.turn_id FROM messages m LEFT JOIN turns t ON t.id = m.turn_id
+          WHERE m.conversation_id = ? AND m.role = 'user' AND m.rewound_at IS NULL",
+    )
+    .bind(conv)
+    .fetch_all(app.db())
+    .await?;
+    let mut n = 0;
+    for (content, prompt, turn) in &rows {
+        let hit = agy::same_whole(content, target) || prompt.as_deref().is_some_and(|p| agy::same_whole(p, target));
+        if !hit {
+            continue;
+        }
+        if let Some(t) = turn {
+            if never_delivered(app, t).await? {
+                continue;
+            }
+        }
+        n += 1;
+    }
+    Ok(n)
 }
 
 /// 這一則與之後的都標成倒回（標記不刪）。回標了幾則。

@@ -1,0 +1,16 @@
+
+  ok8
+
+[90m────────────────────────────────────────────────────────────
+[94m>[39m
+[90m────────────────────────────────────────────────────────────
+[1m[39mRewind Conversation (chat only)[0m
+[90mWorkspace and artifact files are left untouched.[39m
+
+[94m> create a file a.txt containing ONE, then reply only: done1
+[39m    [2m(7m ago)[0m · [37m1 file changed [32m+1[39m [31m-1[39m
+[90m  [1-1 of 4 items][39m
+
+[1mKeyboard: [0m[94m↑/↓[39m [90mNavigate[39m  [94menter[39m [90mSelect[39m  [94mesc[39m [90mCancel[39m
+
+                                        [2mGemini 4 Neon · high

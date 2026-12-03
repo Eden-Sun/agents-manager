@@ -3026,7 +3026,7 @@ export class MockTransport implements Transport {
 
   private rewind(botId: string, b: Rec) {
     const bot = this.bot(botId)
-    if (bot.kind !== 'claude') throw new ApiError(409, { reason: 'unsupported_kind', message: '只有 claude 能倒回。' }, 'conflict')
+    if (!(bot.kind === 'claude' || (bot.kind === 'agy' && bot.inject_hooks === 1))) throw new ApiError(409, { reason: 'unsupported_kind', message: '只有 claude 與 AG Man 啟動的 agy 能倒回。' }, 'conflict')
     const id = typeof b.message_id === 'string' ? b.message_id : ''
     const mine = this.messages.filter((m) => m.bot_id === botId)
     const i = mine.findIndex((m) => m.id === id)

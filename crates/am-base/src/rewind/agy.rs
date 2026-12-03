@@ -1,0 +1,799 @@
+//! agy 的對話倒回（#2274，SPEC §6.13）：只倒對話，**不動檔案**。
+//!
+//! **絕不使用 `/rewind`**：agy 的 `/rewind` 會直接還原使用者的檔案，沒有確認頁。這裡只用輸入列空著時的兩下 Esc：
+//! 第一下頁尾出現 `press esc again to rewind`，第二下開 `Rewind Conversation (chat only)` 選單
+//! （`Workspace and artifact files are left untouched.`）。標題不是 `(chat only)`、或沒有那一行，就 Esc 退出，絕不按 Enter。
+//!
+//! 按 Enter 之前：選單是 chat-only、游標那則就是目標（去掉 `...` 後是目標全文的前綴；沒截斷就要整段相同）。
+//! 選單上的則數必須等於紀錄裡（未倒回、真的送達）符合的則數，不等就 Esc 退出。按 Enter 後輸入列的字要等於目標才算成功。
+//!
+//! 畫面樣本：`agy_1.5.23_rewind_*.txt`（實機 agy 1.5.23，Linux，預設 inline 畫面）。
+
+use std::time::{Duration, Instant};
+
+use super::{keys, Done, Fail, Pane, MENU_WAIT_MS, POLL_MS, RESTORE_WAIT_MS, STEP_WAIT_MS, TYPE_SETTLE_MS};
+use crate::composer_parse::plain_without_hints;
+
+const KIND: &str = "agy";
+const TITLE: &str = "Rewind Conversation";
+const CHAT_ONLY: &str = "(chat only)";
+const UNTOUCHED: &str = "Workspace and artifact files are left untouched.";
+const FOOTER: &str = "Keyboard:";
+/// 第一下 Esc 之後頁尾的提示：再按一下才開選單。
+pub const HINT: &str = "press esc again to rewind";
+/// 往上最多移幾格：超過就當找不到。
+const MAX_STEPS: usize = 400;
+/// 清輸入列的按鍵上限的硬頂（每行最多兩下，多行也不會超過這個）。
+const CLEAR_MAX_KEYS: usize = 64;
+
+/// 讀畫面（去樣式），跟 claude 的 [`super::read`] 一樣，只是判讀用 agy 的規則。
+pub async fn read(pane: &dyn Pane) -> Result<String, Fail> {
+    pane.read().await.map(|raw| plain_without_hints(KIND, &raw)).map_err(|e| Fail::Pane(e.to_string()))
+}
+
+fn is_rule(line: &str) -> bool {
+    let t = line.trim();
+    t.chars().count() >= 8 && t.chars().all(|c| c == '─')
+}
+
+/// 輸入列的文字：最下面一個方框（兩條 `─` 之間）的內容，第一列是 `> `、續列縮排兩格。空的＝`None`。
+/// 不用 `composer_text_whole`：那個會抓到上面對話紀錄裡的 `> ` 列。
+pub fn composer_text(screen: &str) -> Option<String> {
+    let lines: Vec<&str> = screen.lines().collect();
+    let rules: Vec<usize> = lines.iter().enumerate().filter(|(_, l)| is_rule(l)).map(|(i, _)| i).collect();
+    let n = rules.len();
+    if n < 2 {
+        return None;
+    }
+    let (top, bottom) = (rules[n - 2], rules[n - 1]);
+    let rows = &lines[top + 1..bottom];
+    let first = rows.first()?;
+    let head = first.strip_prefix("> ").or_else(|| (first.trim_end() == ">").then_some(""))?;
+    let mut out = vec![head.trim_end().to_string()];
+    for r in &rows[1..] {
+        out.push(r.strip_prefix("  ").unwrap_or(r.trim_start()).trim_end().to_string());
+    }
+    let text = out.join("\n").trim().to_string();
+    (!text.is_empty()).then_some(text)
+}
+
+/// 游標的位置：一則訊息，或最下面的 `(current)`。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Cursor {
+    Entry(usize),
+    Current,
+}
+
+/// 選單的樣子。`entries` 是看得到的則數（由舊到新，各是第一列內文）；`block` 用來判斷游標有沒有真的移動。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Menu {
+    pub chat_only: bool,
+    pub entries: Vec<String>,
+    pub cursor: Cursor,
+    pub block: String,
+}
+
+fn body(line: &str) -> &str {
+    line.trim()
+}
+
+/// 最後一個選單標題（標題行，之後到 `Keyboard:` 頁尾之間的列）。沒有頁尾就不是選單。
+fn menu_region(screen: &str) -> Option<(usize, Vec<&str>)> {
+    let lines: Vec<&str> = screen.lines().collect();
+    let title = lines.iter().rposition(|l| body(l).starts_with(TITLE))?;
+    let footer = title + 1 + lines[title + 1..].iter().position(|l| body(l).starts_with(FOOTER))?;
+    Some((title, lines[title + 1..footer].to_vec()))
+}
+
+/// 選單開著（不論是哪一種，就算讀不全）：退出時用這個判斷還要不要按 Esc。
+pub fn ui_open(screen: &str) -> bool {
+    menu_region(screen).is_some()
+}
+
+/// 內文那一列之後縮排的 `(7m ago) · 1 file changed +1 -1`／`(just now)`：不是一則。
+fn is_meta(b: &str) -> bool {
+    b.starts_with('(') && (b.contains(" ago)") || b.starts_with("(just now)"))
+}
+
+/// 選單的判讀。沒有游標（`> `）看得到就回 `None`。
+pub fn parse_menu(screen: &str) -> Option<Menu> {
+    let (title, region) = menu_region(screen)?;
+    let lines: Vec<&str> = screen.lines().collect();
+    let title_text = body(lines[title]);
+    let chat_only = title_text.contains(CHAT_ONLY) && region.iter().any(|l| body(l) == UNTOUCHED);
+    let mut entries: Vec<String> = Vec::new();
+    let mut cursor = None;
+    for line in &region {
+        let is_cursor = line.starts_with("> ");
+        let rest = if is_cursor { &line[2..] } else { *line };
+        let b = rest.trim();
+        if b.is_empty() || b == UNTOUCHED || (b.starts_with('[') && b.ends_with(']')) || is_meta(b) {
+            continue;
+        }
+        if b == "(current)" {
+            if is_cursor {
+                cursor = Some(Cursor::Current);
+            }
+            continue;
+        }
+        if is_cursor {
+            cursor = Some(Cursor::Entry(entries.len()));
+        }
+        entries.push(b.to_string());
+    }
+    let block = region.iter().map(|l| body(l)).collect::<Vec<_>>().join("\n");
+    Some(Menu { chat_only, entries, cursor: cursor?, block })
+}
+
+/// 游標那一則的顯示文字（在 `(current)` 上＝`None`）。
+pub fn cursor_text(menu: &Menu) -> Option<&str> {
+    match menu.cursor {
+        Cursor::Entry(i) => menu.entries.get(i).map(String::as_str),
+        Cursor::Current => None,
+    }
+}
+
+/// 比對用：拿掉所有空白（換行當空白、折行不算）與圖片佔位，同 [`super::squash`]。
+fn squash(s: &str) -> String {
+    super::squash(s)
+}
+
+/// 選單上的一則是不是目標：顯示的文字尾巴是 `...`（被截）就只比前綴；沒有截斷就要整段相同。換行已經是空白，整段比。
+pub fn entry_matches(display: &str, target: &str) -> bool {
+    let want = squash(target);
+    if want.is_empty() {
+        return false;
+    }
+    let shown = display.trim();
+    match shown.strip_suffix("...") {
+        Some(head) => {
+            let head = squash(head);
+            !head.is_empty() && want.starts_with(&head)
+        }
+        None => squash(shown) == want,
+    }
+}
+
+/// 整段相同（跳過較新的同文字訊息用；agy 會把各行接起來，不能只比第一行）。
+pub fn same_whole(a: &str, b: &str) -> bool {
+    let a = squash(a);
+    !a.is_empty() && a == squash(b)
+}
+
+fn is_refill_of(text: &str, target: &str) -> bool {
+    !squash(text).is_empty() && squash(target).contains(&squash(text))
+}
+
+/// 在 `ms` 內輪詢畫面直到 `f` 給出答案（agy 的讀法）。
+async fn wait_agy<T>(pane: &dyn Pane, ms: u64, mut f: impl FnMut(&str) -> Option<T>) -> Result<Option<T>, Fail> {
+    let deadline = Instant::now() + Duration::from_millis(ms);
+    loop {
+        let s = read(pane).await?;
+        if let Some(v) = f(&s) {
+            return Ok(Some(v));
+        }
+        if Instant::now() >= deadline {
+            return Ok(None);
+        }
+        tokio::time::sleep(Duration::from_millis(POLL_MS)).await;
+    }
+}
+
+/// 退出選單：Esc 到畫面離開選單為止。只按 Esc，絕不按 Enter。
+async fn back_out(pane: &dyn Pane) {
+    for _ in 0..3 {
+        match read(pane).await {
+            Ok(s) if !ui_open(&s) => return,
+            Err(_) => return,
+            _ => {}
+        }
+        let _ = keys(pane, &["Escape"]).await;
+        if let Ok(Some(())) = wait_agy(pane, MENU_WAIT_MS, |s| (!ui_open(s)).then_some(())).await {
+            return;
+        }
+    }
+    tracing::warn!("rewind(agy): the rewind menu would not close after three Esc");
+}
+
+enum Probe {
+    Open,
+    Hint,
+}
+
+/// 兩下 Esc 開選單：每一下都讀畫面再決定。第一下出現提示就再按一下；選單已經開了就不再按。
+async fn open_menu(pane: &dyn Pane) -> Result<Menu, Fail> {
+    keys(pane, &["Escape"]).await?;
+    let first = wait_agy(pane, MENU_WAIT_MS, |s| {
+        if ui_open(s) {
+            Some(Probe::Open)
+        } else if s.contains(HINT) {
+            Some(Probe::Hint)
+        } else {
+            None
+        }
+    })
+    .await?;
+    let opened = match first {
+        Some(Probe::Open) => true,
+        Some(Probe::Hint) => {
+            keys(pane, &["Escape"]).await?;
+            wait_agy(pane, MENU_WAIT_MS, |s| ui_open(s).then_some(())).await?.is_some()
+        }
+        None => false,
+    };
+    if !opened {
+        return Err(Fail::MenuNotShown);
+    }
+    let s = read(pane).await?;
+    match parse_menu(&s) {
+        Some(m) if m.chat_only => Ok(m),
+        _ => {
+            back_out(pane).await;
+            Err(Fail::MenuNotShown)
+        }
+    }
+}
+
+/// 驅動 agy 的倒回到 `target` 之前。`skip`：從新到舊，整段相同的較新訊息有幾則要跳過。`expected`：紀錄裡（未倒回、真的送達）
+/// 整段相同的則數（含目標本身）；選單上的則數必須等於它。呼叫端持 bot 鎖、已確認閒著、輸入列空著之前會先檢查。
+pub async fn drive(pane: &dyn Pane, target: &str, skip: usize, expected: usize) -> Result<Done, Fail> {
+    let s = read(pane).await?;
+    if ui_open(&s) {
+        return Err(Fail::UiBusy);
+    }
+    if composer_text(&s).is_some() {
+        return Err(Fail::ComposerBusy);
+    }
+    let mut menu = open_menu(pane).await?;
+
+    let mut steps = 0usize;
+    let mut seen = 0usize;
+    let mut found_at = None;
+    let mut reached_top = false;
+    for _ in 0..MAX_STEPS {
+        keys(pane, &["Up"]).await?;
+        let prev = menu.block.clone();
+        let Some(next) = wait_agy(pane, STEP_WAIT_MS, |s| parse_menu(s).filter(|m| m.chat_only && m.block != prev)).await? else {
+            reached_top = true;
+            break;
+        };
+        steps += 1;
+        menu = next;
+        if cursor_text(&menu).is_some_and(|d| entry_matches(d, target)) {
+            if seen == skip && found_at.is_none() {
+                found_at = Some(steps);
+            }
+            seen += 1;
+        }
+    }
+    if !reached_top {
+        back_out(pane).await;
+        return Err(Fail::NotInMenu);
+    }
+    if seen != expected {
+        tracing::warn!(menu = seen, record = expected, "rewind(agy): the menu and the record disagree on how many times this text was said");
+        back_out(pane).await;
+        return Err(Fail::NotInMenu);
+    }
+    let Some(found) = found_at else {
+        back_out(pane).await;
+        return Err(Fail::NotInMenu);
+    };
+    if found == steps {
+        back_out(pane).await;
+        return Err(Fail::FirstMessage);
+    }
+    for _ in found..steps {
+        keys(pane, &["Down"]).await?;
+        let prev = menu.block.clone();
+        let Some(next) = wait_agy(pane, STEP_WAIT_MS, |s| parse_menu(s).filter(|m| m.chat_only && m.block != prev)).await? else {
+            back_out(pane).await;
+            return Err(Fail::NotInMenu);
+        };
+        menu = next;
+    }
+
+    let s = read(pane).await?;
+    let Some(now) = parse_menu(&s).filter(|m| m.chat_only) else {
+        back_out(pane).await;
+        return Err(Fail::NotInMenu);
+    };
+    let shown = cursor_text(&now).map(str::to_string);
+    if !shown.as_deref().is_some_and(|d| entry_matches(d, target)) {
+        back_out(pane).await;
+        return Err(Fail::TextMismatch(shown.unwrap_or_default()));
+    }
+
+    keys(pane, &["Enter"]).await?;
+    let refill = wait_agy(pane, RESTORE_WAIT_MS, |s| (!ui_open(s)).then(|| composer_text(s))).await?;
+    let Some(Some(text)) = refill else {
+        return Err(Fail::Unconfirmed);
+    };
+    if squash(&text) != squash(target) {
+        return Err(Fail::Unconfirmed);
+    }
+    Ok(Done { pane_cleared: clear_refill(pane, text, target).await? })
+}
+
+/// 倒回後輸入列裡的原文交給網頁；輸入列要空著。只清 CLI 放回來的那段（整段是目標的一部分才清）。
+async fn clear_refill(pane: &dyn Pane, text: String, target: &str) -> Result<bool, Fail> {
+    if is_refill_of(&text, target) {
+        clear_all(pane, text.lines().count() + text.chars().count() / 60).await
+    } else {
+        tracing::warn!(composer_chars = text.chars().count(), "rewind(agy): the composer holds something other than the rewound prompt; leaving it");
+        Ok(false)
+    }
+}
+
+/// 用 ctrl+u 清輸入列：每行最多兩下，按一下讀一次，直到空；設上限。**絕不送 ctrl+c**（agy 的 ctrl+c 會顯示退出提示）。
+/// `rows`：輸入列大約幾行（含折行），決定按幾下。
+pub async fn clear_all(pane: &dyn Pane, rows: usize) -> Result<bool, Fail> {
+    let cap = (2 * rows + 2).min(CLEAR_MAX_KEYS);
+    for _ in 0..cap {
+        let s = read(pane).await?;
+        if ui_open(&s) {
+            return Ok(false);
+        }
+        if composer_text(&s).is_none() {
+            return Ok(true);
+        }
+        keys(pane, &["ctrl+u"]).await?;
+        tokio::time::sleep(Duration::from_millis(TYPE_SETTLE_MS.max(POLL_MS))).await;
+    }
+    let s = read(pane).await?;
+    Ok(!ui_open(&s) && composer_text(&s).is_none())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::{Arc, Mutex as StdMutex};
+
+    const CHAT_ONLY_MENU: &str = include_str!("agy_1.5.23_rewind_chat_only_menu.txt");
+    const CHAT_ONLY_SHORT: &str = include_str!("agy_1.5.23_rewind_chat_only_60x16.txt");
+    const CHAT_ONLY_CHERRY: &str = include_str!("agy_1.5.23_rewind_chat_only_cherry.txt");
+    const DONE_MULTILINE: &str = include_str!("agy_1.5.23_rewind_done_multiline_composer.txt");
+    const HINT_ONLY: &str = include_str!("agy_1.5.23_rewind_hint_after_one_esc.txt");
+    const DANGEROUS: &str = include_str!("agy_1.5.23_slash_rewind_DANGEROUS_restores_files.txt");
+
+    const LONG: &str = "create a file a.txt containing ONE, then reply only: done1這是一則很長的中文訊息，用來看選單在超過寬度時怎麼截斷：一二三四五六七八九十一二三四五六七八九十一二三四五六七八\n九十一二三四五六七八九十一二三四五六七八九十結尾。只回\nok3";
+
+    fn plain(raw: &str) -> String {
+        plain_without_hints(KIND, raw)
+    }
+
+    #[test]
+    fn chat_only_menu_parses_entries_and_the_current_cursor() {
+        let s = plain(CHAT_ONLY_MENU);
+        assert!(ui_open(&s));
+        let m = parse_menu(&s).expect("menu");
+        assert!(m.chat_only);
+        assert_eq!(m.cursor, Cursor::Current);
+        assert_eq!(m.entries.len(), 3, "{:?}", m.entries);
+        assert!(m.entries[1].starts_with("first line X second line Y"), "{:?}", m.entries);
+    }
+
+    #[test]
+    fn a_short_screen_still_shows_the_cursor_entry() {
+        let m = parse_menu(&plain(CHAT_ONLY_SHORT)).expect("menu");
+        assert!(m.chat_only);
+        assert_eq!(m.cursor, Cursor::Entry(0));
+        assert_eq!(cursor_text(&m), Some("create a file a.txt containing ONE, then reply only: done1"));
+    }
+
+    #[test]
+    fn a_truncated_entry_matches_only_the_full_text_it_starts() {
+        let m = parse_menu(&plain(CHAT_ONLY_CHERRY)).expect("menu");
+        let shown = m.entries.iter().find(|e| e.ends_with("...")).expect("truncated entry");
+        assert!(entry_matches(shown, LONG));
+        assert!(!entry_matches(shown, "create a file a.txt containing TWO"));
+        assert!(!entry_matches("first line X second line Y, reply only ok4", "first line X second line Y, reply only ok5"), "沒截斷就要整段相同");
+        assert!(entry_matches("first line X second line Y, reply only ok4", "first line X\nsecond line Y, reply only ok4"), "換行當空白");
+    }
+
+    #[test]
+    fn the_dangerous_slash_rewind_menu_is_open_but_not_chat_only() {
+        let s = plain(DANGEROUS);
+        assert!(ui_open(&s));
+        let m = parse_menu(&s).expect("menu");
+        assert!(!m.chat_only, "/rewind 的選單不是 chat only，絕不能按 Enter");
+    }
+
+    #[test]
+    fn the_hint_is_not_a_menu_and_the_composer_is_empty() {
+        let s = plain(HINT_ONLY);
+        assert!(!ui_open(&s));
+        assert!(s.contains(HINT));
+        assert_eq!(composer_text(&s), None);
+    }
+
+    #[test]
+    fn a_restored_multiline_composer_reads_back_whole() {
+        let s = plain(DONE_MULTILINE);
+        assert!(!ui_open(&s));
+        let text = composer_text(&s).expect("composer");
+        assert_eq!(squash(&text), squash("first line X\nsecond line Y, reply only ok4"));
+    }
+
+    #[test]
+    fn same_whole_compares_every_line_not_just_the_first() {
+        assert!(same_whole("a\nb", "a b"));
+        assert!(!same_whole("a\nb", "a\nc"));
+        assert!(!same_whole("", ""));
+    }
+
+
+    struct FakeAgy {
+        composer: StdMutex<String>,
+        /// 由舊到新的使用者訊息（整段）。
+        entries: StdMutex<Vec<String>>,
+        /// `None`＝選單關著；`Some(i)`＝游標在第 i 則（`entries.len()`＝`(current)`）。
+        menu: StdMutex<Option<usize>>,
+        hint: StdMutex<bool>,
+        dangerous: bool,
+        log: StdMutex<Vec<String>>,
+    }
+
+    impl FakeAgy {
+        fn new(entries: &[&str], composer: &str) -> Arc<Self> {
+            Self::new_with(entries, composer, false)
+        }
+        fn new_with(entries: &[&str], composer: &str, dangerous: bool) -> Arc<Self> {
+            Arc::new(FakeAgy {
+                composer: StdMutex::new(composer.to_string()),
+                entries: StdMutex::new(entries.iter().map(|s| s.to_string()).collect()),
+                menu: StdMutex::new(None),
+                hint: StdMutex::new(false),
+                dangerous,
+                log: StdMutex::new(Vec::new()),
+            })
+        }
+        fn log(&self) -> Vec<String> {
+            self.log.lock().unwrap().clone()
+        }
+        fn composer(&self) -> String {
+            self.composer.lock().unwrap().clone()
+        }
+        fn entries(&self) -> Vec<String> {
+            self.entries.lock().unwrap().clone()
+        }
+        fn key(&self, k: &str) {
+            self.log.lock().unwrap().push(k.to_string());
+            let len = self.entries.lock().unwrap().len();
+            let mut menu = self.menu.lock().unwrap();
+            match (*menu, k) {
+                (None, "Escape") => {
+                    let mut hint = self.hint.lock().unwrap();
+                    if *hint {
+                        *hint = false;
+                        *menu = Some(len);
+                    } else if self.composer().is_empty() {
+                        *hint = true;
+                    }
+                }
+                (Some(_), "Escape") => *menu = None,
+                (Some(c), "Up") => *menu = Some(c.saturating_sub(1)),
+                (Some(c), "Down") => *menu = Some((c + 1).min(len)),
+                (Some(c), "Enter") if c < len => {
+                    let text = self.entries.lock().unwrap()[c].clone();
+                    self.entries.lock().unwrap().truncate(c);
+                    *self.composer.lock().unwrap() = text;
+                    *menu = None;
+                }
+                (None, "ctrl+u") => {
+                    let mut c = self.composer.lock().unwrap();
+                    match c.rfind('\n') {
+                        Some(i) => c.truncate(i),
+                        None => c.clear(),
+                    }
+                }
+                _ => {}
+            }
+        }
+        fn render(&self) -> String {
+            let menu = *self.menu.lock().unwrap();
+            let mut out = String::new();
+            out.push_str(&format!("{}\n", "─".repeat(40)));
+            out.push_str(&format!("> {}\n", self.composer().replace('\n', "\n  ")));
+            out.push_str(&format!("{}\n", "─".repeat(40)));
+            match menu {
+                None => {
+                    if *self.hint.lock().unwrap() {
+                        out.push_str(&format!("  {HINT}\n"));
+                    }
+                    out.push_str("? for shortcuts    Gemini 4 Neon · high\n");
+                }
+                Some(c) => {
+                    let title = if self.dangerous { TITLE.to_string() } else { format!("{TITLE} {CHAT_ONLY}") };
+                    out.push_str(&format!("{title}\n"));
+                    if !self.dangerous {
+                        out.push_str(&format!("{UNTOUCHED}\n"));
+                    }
+                    out.push('\n');
+                    for (i, e) in self.entries().iter().enumerate() {
+                        let mark = if i == c { "> " } else { "  " };
+                        out.push_str(&format!("{mark}{}\n    (just now)\n", e.replace('\n', " ")));
+                    }
+                    let mark = if c == self.entries().len() { "> " } else { "  " };
+                    out.push_str(&format!("{mark}(current)\n"));
+                    out.push_str("Keyboard: ↑/↓ Navigate  enter Select  esc Cancel\n");
+                }
+            }
+            out
+        }
+    }
+
+    impl Pane for Arc<FakeAgy> {
+        fn read(&self) -> futures::future::BoxFuture<'_, anyhow::Result<String>> {
+            let s = self.render();
+            Box::pin(async move { Ok(s) })
+        }
+        fn send_text<'a>(&'a self, _text: &'a str) -> futures::future::BoxFuture<'a, anyhow::Result<()>> {
+            Box::pin(async move { panic!("agy 倒回絕不打字（/rewind 會還原檔案）") })
+        }
+        fn send_keys<'a>(&'a self, keys: &'a [&'a str]) -> futures::future::BoxFuture<'a, anyhow::Result<()>> {
+            Box::pin(async move {
+                for k in keys {
+                    self.key(k);
+                }
+                Ok(())
+            })
+        }
+        #[cfg(any(test, feature = "test-hooks"))]
+        fn race_key(&self) -> String {
+            format!("{:p}", std::sync::Arc::as_ptr(self))
+        }
+    }
+
+    fn agy(entries: &[&str]) -> Arc<FakeAgy> {
+        FakeAgy::new(entries, "")
+    }
+
+    fn pressed_enter(a: &FakeAgy) -> bool {
+        a.log().iter().any(|k| k == "Enter")
+    }
+
+    #[tokio::test]
+    async fn rewinds_to_the_middle_and_clears_the_refill_with_ctrl_u() {
+        let a = agy(&["one", "two", "three"]);
+        let pane: &dyn Pane = &a;
+        let done = drive(pane, "two", 0, 1).await.expect("rewind");
+        assert!(done.pane_cleared);
+        assert_eq!(a.entries(), vec!["one".to_string()]);
+        assert_eq!(a.composer(), "");
+        assert!(!a.log().iter().any(|k| k == "ctrl+c"), "絕不送 ctrl+c");
+        assert!(!a.log().iter().any(|k| k.contains("rewind")), "絕不送 /rewind");
+    }
+
+    #[tokio::test]
+    async fn the_dangerous_menu_is_refused_and_enter_is_never_pressed() {
+        let a = FakeAgy::new_with(&["one", "two"], "", true);
+        let pane: &dyn Pane = &a;
+        assert_eq!(drive(pane, "two", 0, 1).await.unwrap_err(), Fail::MenuNotShown);
+        assert!(!pressed_enter(&a), "/rewind 的選單絕不按 Enter");
+        assert_eq!(a.entries().len(), 2, "什麼都沒倒");
+    }
+
+    #[tokio::test]
+    async fn the_first_message_is_refused_with_a_new_reason() {
+        let a = agy(&["one", "two"]);
+        let pane: &dyn Pane = &a;
+        assert_eq!(drive(pane, "one", 0, 1).await.unwrap_err(), Fail::FirstMessage);
+        assert!(!pressed_enter(&a));
+        assert_eq!(a.entries().len(), 2);
+    }
+
+    #[tokio::test]
+    async fn a_count_mismatch_between_menu_and_record_refuses() {
+        let a = agy(&["same", "x", "same"]);
+        let pane: &dyn Pane = &a;
+        assert_eq!(drive(pane, "same", 0, 3).await.unwrap_err(), Fail::NotInMenu);
+        assert!(!pressed_enter(&a));
+    }
+
+    #[tokio::test]
+    async fn duplicates_pick_the_one_at_the_right_depth() {
+        let a = agy(&["same", "x", "same"]);
+        let pane: &dyn Pane = &a;
+        assert!(drive(pane, "same", 0, 2).await.is_ok());
+        assert_eq!(a.entries(), vec!["same".to_string(), "x".to_string()], "最新的那則被倒掉");
+        let b = agy(&["same", "x", "same", "y"]);
+        let pane: &dyn Pane = &b;
+        assert_eq!(drive(pane, "same", 1, 2).await.unwrap_err(), Fail::FirstMessage, "skip=1 的目標是最舊的那則＝第一則");
+    }
+
+    #[tokio::test]
+    async fn a_missing_target_is_not_in_menu_and_nothing_is_pressed_but_escape() {
+        let a = agy(&["one", "two"]);
+        let pane: &dyn Pane = &a;
+        assert_eq!(drive(pane, "never sent", 0, 1).await.unwrap_err(), Fail::NotInMenu);
+        assert!(!pressed_enter(&a));
+        assert!(a.log().iter().all(|k| k == "Escape" || k == "Up" || k == "Down"));
+    }
+
+    #[tokio::test]
+    async fn a_busy_composer_or_open_menu_is_left_alone() {
+        let a = FakeAgy::new(&["one", "two"], "typing");
+        let pane: &dyn Pane = &a;
+        assert_eq!(drive(pane, "two", 0, 1).await.unwrap_err(), Fail::ComposerBusy);
+        assert!(a.log().is_empty());
+        let b = agy(&["one", "two"]);
+        *b.menu.lock().unwrap() = Some(1);
+        let pane: &dyn Pane = &b;
+        assert_eq!(drive(pane, "two", 0, 1).await.unwrap_err(), Fail::UiBusy);
+        assert!(b.log().is_empty());
+    }
+
+    #[tokio::test]
+    async fn the_hint_left_over_from_an_earlier_press_opens_the_menu_on_the_first_escape() {
+        let a = agy(&["one", "two"]);
+        *a.hint.lock().unwrap() = true;
+        let pane: &dyn Pane = &a;
+        let done = drive(pane, "two", 0, 1).await.expect("rewind");
+        assert!(done.pane_cleared);
+        assert_eq!(a.log().iter().filter(|k| *k == "Escape").count(), 1, "只按一下");
+    }
+
+    #[tokio::test]
+    async fn a_multiline_refill_is_cleared_line_by_line() {
+        let a = FakeAgy::new(&["one", "first\nsecond"], "");
+        let pane: &dyn Pane = &a;
+        assert!(drive(pane, "first\nsecond", 0, 1).await.expect("rewind").pane_cleared);
+        assert_eq!(a.composer(), "");
+        assert_eq!(a.log().iter().filter(|k| *k == "ctrl+u").count(), 2, "兩行，每行一下");
+    }
+
+    #[tokio::test]
+    async fn clear_all_clears_one_line_with_one_ctrl_u_and_never_ctrl_c() {
+        let a = FakeAgy::new(&[], "stuck");
+        let pane: &dyn Pane = &a;
+        assert!(clear_all(pane, 1).await.unwrap());
+        assert_eq!(a.composer(), "");
+        assert_eq!(a.log(), vec!["ctrl+u".to_string()]);
+    }
+
+
+    const TMUX_SOCK: &str = "am-agy-rewind-e2e";
+
+    fn tmux(args: &[&str]) -> String {
+        let out = std::process::Command::new("tmux").arg("-L").arg(TMUX_SOCK).args(args).output().expect("tmux");
+        String::from_utf8_lossy(&out.stdout).to_string()
+    }
+
+    /// 把 tmux 的 pane 當成 herdr 的 pane：讀＝帶樣式的可見畫面，按鍵＝send-keys。
+    struct TmuxPane {
+        target: String,
+    }
+
+    impl Pane for TmuxPane {
+        fn read(&self) -> futures::future::BoxFuture<'_, anyhow::Result<String>> {
+            let target = self.target.clone();
+            Box::pin(async move { Ok(tmux(&["capture-pane", "-p", "-e", "-t", &target])) })
+        }
+        fn send_text<'a>(&'a self, text: &'a str) -> futures::future::BoxFuture<'a, anyhow::Result<()>> {
+            Box::pin(async move {
+                tmux(&["send-keys", "-l", "-t", &self.target, text]);
+                Ok(())
+            })
+        }
+        fn send_keys<'a>(&'a self, keys: &'a [&'a str]) -> futures::future::BoxFuture<'a, anyhow::Result<()>> {
+            Box::pin(async move {
+                for k in keys {
+                    let name = match *k {
+                        "ctrl+u" => "C-u",
+                        other => other,
+                    };
+                    assert_ne!(name, "C-c", "agy 倒回絕不送 ctrl+c");
+                    tmux(&["send-keys", "-t", &self.target, name]);
+                }
+                Ok(())
+            })
+        }
+        #[cfg(any(test, feature = "test-hooks"))]
+        fn race_key(&self) -> String {
+            self.target.clone()
+        }
+    }
+
+    /// 找 agy 的對話檔：內容含這個 nonce 的 `transcript.jsonl`（對話 id 就是目錄名）。
+    fn transcript_for(nonce: &str) -> Option<std::path::PathBuf> {
+        let home = std::env::var("HOME").ok()?;
+        let brain = std::path::Path::new(&home).join(".gemini/antigravity-cli/brain");
+        std::fs::read_dir(brain).ok()?.flatten().find_map(|d| {
+            let p = d.path().join(".system_generated/logs/transcript.jsonl");
+            std::fs::read_to_string(&p).ok().filter(|t| t.contains(nonce)).map(|_| p)
+        })
+    }
+
+    /// 等 agy 把這一問答完：對話檔的最後一問是 `prompt`（含 nonce）、最後一段回覆是 `reply`。
+    async fn wait_reply(pane: &dyn Pane, nonce: &str, prompt_part: &str, reply: &str, budget_secs: u64) -> std::path::PathBuf {
+        let deadline = Instant::now() + Duration::from_secs(budget_secs);
+        loop {
+            let screen = read(pane).await.unwrap_or_default();
+            if screen.contains("1. Yes, allow") || screen.to_lowercase().contains("trust") {
+                let _ = keys(pane, &["Enter"]).await;
+            }
+            if let Some(p) = transcript_for(nonce) {
+                let text = std::fs::read_to_string(&p).unwrap_or_default();
+                let ex = crate::agy_support::last_exchange(&text);
+                if ex.user.as_deref().is_some_and(|u| u.contains(prompt_part)) && ex.assistant.as_deref() == Some(reply) {
+                    return p;
+                }
+            }
+            assert!(Instant::now() < deadline, "agy 沒有在 {budget_secs}s 內回 {reply:?}；最後畫面：\n{screen}");
+            tokio::time::sleep(Duration::from_secs(2)).await;
+        }
+    }
+
+    fn start_agy(dir: &std::path::Path, conversation: Option<&str>) {
+        let home = std::env::var("HOME").unwrap_or_default();
+        let bin = std::path::Path::new(&home).join(".local/bin/agy");
+        let mut cmd = format!("cd {} && {} --dangerously-skip-permissions", dir.display(), bin.display());
+        if let Some(c) = conversation {
+            cmd.push_str(&format!(" --conversation={c}"));
+        }
+        tmux(&["kill-session", "-t", "e2e"]);
+        tmux(&["new-session", "-d", "-s", "e2e", "-x", "120", "-y", "40", &cmd]);
+        tmux(&["set-option", "-t", "e2e", "remain-on-exit", "on"]);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    #[ignore = "真機：cargo test -p am-base rewind::agy::tests::agy_real_rewind_end_to_end -- --ignored --exact --nocapture（要裝了 agy 並登入、tmux）"]
+    async fn agy_real_rewind_end_to_end() {
+        let nonce = format!("nonce{}", std::process::id());
+        let dir = crate::test_dirs::scratch_dir("agy-rewind-e2e");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("seed.txt"), "seed\n").unwrap();
+        let m1 = format!("create a file a.txt containing ONE, then reply only: done1 ({nonce})");
+        let m2 = format!("append a line TWO to a.txt, then reply only: done2 ({nonce})");
+        let pane = TmuxPane { target: "e2e".into() };
+
+        start_agy(&dir, None);
+        tokio::time::sleep(Duration::from_secs(6)).await;
+        tmux(&["send-keys", "-t", "e2e", "Enter"]);
+        tokio::time::sleep(Duration::from_secs(4)).await;
+        tmux(&["send-keys", "-l", "-t", "e2e", &m1]);
+        tmux(&["send-keys", "-t", "e2e", "Enter"]);
+        let transcript = wait_reply(&pane, &nonce, "create a file a.txt", "done1", 240).await;
+        let id = transcript.parent().and_then(|p| p.parent()).and_then(|p| p.parent()).and_then(|p| p.file_name()).unwrap().to_string_lossy().to_string();
+        println!("conversation id {id}");
+
+        tmux(&["send-keys", "-l", "-t", "e2e", &m2]);
+        tmux(&["send-keys", "-t", "e2e", "Enter"]);
+        wait_reply(&pane, &nonce, "append a line TWO", "done2", 240).await;
+        assert!(std::fs::read_to_string(dir.join("a.txt")).unwrap().contains("TWO"));
+
+        let menu = open_menu(&pane).await.expect("chat-only 選單");
+        assert_eq!(menu.cursor, Cursor::Current, "開選單時游標在 (current)");
+        assert!(menu.entries.len() >= 2, "{:?}", menu.entries);
+        back_out(&pane).await;
+
+        let result = drive(&pane, &m2, 0, 1).await;
+        println!("drive result: {result:?}");
+        let done = result.expect("倒回到 M2");
+        assert!(done.pane_cleared, "輸入列要清乾淨");
+        assert!(std::fs::read_to_string(dir.join("a.txt")).unwrap().contains("TWO"), "只倒對話，檔案不能被還原");
+        assert!(composer_text(&read(&pane).await.unwrap()).is_none(), "輸入列要空著");
+
+        start_agy(&dir, Some(&id));
+        tokio::time::sleep(Duration::from_secs(8)).await;
+        tmux(&["send-keys", "-t", "e2e", "Enter"]);
+        tokio::time::sleep(Duration::from_secs(4)).await;
+        let menu = open_menu(&pane).await.expect("接回後的選單");
+        println!("entries after resume: {:?}", menu.entries);
+        assert_eq!(menu.entries.len(), 1, "接回後只剩 M1");
+        back_out(&pane).await;
+
+        tmux(&["send-keys", "-l", "-t", "e2e", &m2]);
+        tmux(&["send-keys", "-t", "e2e", "Enter"]);
+        let transcript = wait_reply(&pane, &nonce, "append a line TWO", "done2", 240).await;
+        let text = std::fs::read_to_string(&transcript).unwrap();
+        let steps: Vec<String> = text
+            .lines()
+            .filter(|l| crate::agy_support::user_text(l).is_some())
+            .map(|l| serde_json::from_str::<serde_json::Value>(l).ok().and_then(|v| v.get("step_index").map(ToString::to_string)).unwrap_or_default())
+            .collect();
+        println!("USER_INPUT step_index sequence: {steps:?}");
+        tmux(&["kill-session", "-t", "e2e"]);
+    }
+}

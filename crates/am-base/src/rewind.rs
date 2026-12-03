@@ -309,6 +309,8 @@ pub enum Fail {
     Unconfirmed,
     /// 讀不到／送不出 herdr。
     Pane(String),
+    /// agy：目標是對話的第一則。倒回到第一則等於開新對話，這裡不做（Esc 退出，什麼都沒倒）。
+    FirstMessage,
 }
 
 impl Fail {
@@ -322,18 +324,20 @@ impl Fail {
             Fail::TextMismatch(_) => "text_mismatch",
             Fail::Unconfirmed => "rewind_unconfirmed",
             Fail::Pane(_) => "pane_unavailable",
+            Fail::FirstMessage => "first_message",
         }
     }
     pub fn message(&self) -> String {
         match self {
             Fail::UiBusy => "終端裡的倒回選單已經開著（有人正在操作），沒有動它。".into(),
             Fail::ComposerBusy => "終端的輸入列裡已經有字，沒有動它；清掉再倒回。".into(),
-            Fail::MenuNotShown => "打了 /rewind 選單沒有出來（這版 claude 可能不支援），沒有倒回。".into(),
+            Fail::MenuNotShown => "倒回的選單沒有出來（這版 CLI 可能不支援，或開出來的不是可以安全倒回的那一種），沒有倒回。".into(),
             Fail::NotInMenu => "倒回選單裡找不到這一則（可能在更早的 session，或送出時沒有落地），沒有倒回。".into(),
             Fail::ConfirmNotShown => "選了那一則，確認頁沒有出來，已取消。".into(),
             Fail::TextMismatch(shown) => format!("確認頁上的訊息跟要倒回的那則對不上，已取消、沒有倒回。畫面上是：「{}」", preview(shown, 80)),
             Fail::Unconfirmed => "按下 Restore 之後畫面沒有離開倒回選單，不確定有沒有倒回；請到終端看一下。".into(),
             Fail::Pane(e) => format!("讀不到或打不進終端：{e}"),
+            Fail::FirstMessage => "這是對話的第一則，agy 倒回到這裡等於開新對話；請直接開新對話。".into(),
         }
     }
 }
@@ -546,4 +550,5 @@ fn preview(s: &str, n: usize) -> String {
     }
 }
 
+pub mod agy;
 pub mod anchor;

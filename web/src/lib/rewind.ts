@@ -2,9 +2,11 @@ import { ApiError, type Bot, type Message, type Run } from '../api/types'
 import { t } from './i18n'
 import { humanMessage, plainErrMsg } from './errText'
 
-export function canOfferRewind(msg: Message, bot: Pick<Bot, 'kind' | 'herdr_session'> | null | undefined): boolean {
+export function canOfferRewind(msg: Message, bot: (Pick<Bot, 'kind' | 'herdr_session'> & { inject_hooks?: boolean }) | null | undefined): boolean {
   if (!bot || msg.role !== 'user' || msg.rewound_at) return false
-  return bot.kind === 'claude' && bot.herdr_session !== 'default'
+  if (bot.herdr_session === 'default') return false
+  if (bot.kind === 'agy') return bot.inject_hooks !== false
+  return bot.kind === 'claude'
 }
 
 export function rewindBlocked(run: Pick<Run, 'state' | 'agent_status'> | null | undefined): string | null {

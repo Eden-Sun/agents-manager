@@ -3659,7 +3659,7 @@ max_input_chars={n}
 - **入口**：每則使用者訊息上常駐的「↶ 倒回這裡」，桌機手機都一樣（使用者 2026-09-28 改回綁在訊息上；09-24 的輸入列「⟲ 倒回」已拿掉）→
   確認框（寫明這則之後幾則會拿掉、檔案不還原）→
   `POST /api/bots/{id}/rewind`（`crates/am-base/src/rewind.rs`，HTTP handler 在 `daemon/src/runners/rewind.rs`）。成功後那則的原文接回網頁輸入框**最前面**（原本打到一半的字留著），畫面上那則與之後收成淡色＋「已倒回」。
-- **範圍**：只收 claude；codex／grok 409 `unsupported_kind`。子 agent 也可以（daemon 本來就對子 agent 的 pane 打字）；從使用者自己 default session 匯入的
+- **範圍**：claude 與 AG Man 啟動的 agy（`inject_hooks=1`，見下方 agy 一段）；codex／grok 409 `unsupported_kind`，匯入的 agy 也是。子 agent 也可以（daemon 本來就對子 agent 的 pane 打字）；從使用者自己 default session 匯入的
   不行（§6.5.1：只看不代打）。bot 要在跑而且**閒著**（idle、沒有在飛或排隊的回合）；從檢查到打完字都**持 bot 鎖**，期間 prompt 進不來。
 - **做法：驅動 TUI 自己的 `/rewind`**（使用者 2026-09-23 裁示）。同一個 session、同一個 jsonl 內分支：session id 不變、不多一個檔、**不重啟**，被倒掉的原文 CLI 會自己放回輸入列。
   不用的做法：`--resume-session-at`（2.1.280 只在 print 模式生效，help 原文「Ignored outside print mode」；2.1.289 互動模式實測仍忽略）；daemon 自己截斷 transcript 另存新 session 再 `--resume`
@@ -3696,6 +3696,14 @@ max_input_chars={n}
     子 agent 原地重啟、fork 的來源——長度之後沒有新的 user／assistant 列（非 sidechain）而且最後一個 `last-prompt` 不是錨點，就把錨點補在檔尾；
     有新回合＝CLI 已經從倒回點長出新分支，紀錄刪掉。fork 時來源還開著也照補：來源結束時蓋掉的話，它自己下一次 resume 會再補。寫入前用同一個 fd 重驗長度（變長就重判，最多 3 次，都在長就留著紀錄下次再試）與路徑（不再指向同一個檔就作廢），殘餘窗口只剩 `metadata` 到 `write` 之間。
   - 只做本機 bot（遠端 transcript 在別台，不補）；run 沒記 session／transcript、找不到那一則、讀寫檔失敗都只記 log，倒回本身照樣成功，重啟行為同修之前。
+- **agy（#2274，2026-12-03）**：走同一個端點，驅動的是 agy 自己的「只倒對話」選單，**絕不使用 agy 的 `/rewind`**：那個指令會直接還原使用者的檔案，而且沒有確認頁。
+  流程：輸入列要空 → 按 `Esc` 一次，等提示「press esc again to rewind」→ 再按 `Esc` 開選單；選單標題必須是 `Rewind Conversation (chat only)` 且有「Workspace and artifact files are left untouched.」那行，否則 `Esc` 退出、回 409 `menu_not_shown`，絕不按 Enter。
+  選單的每則是兩列（內文加 `> ` 游標、下一列 `(7m ago) · …`），最下面是 `(current)`。游標那則的內文（去掉 `...`）必須是目標全文的前綴（換行當空白）；沒截斷就要整段相同（不是第一行）。
+  選單裡符合的則數要等於紀錄裡（未倒回、真的送達）符合的則數，不等就 `Esc` 退出、回 `not_in_menu`。目標是選單第一則（對話的第一句）：`Esc` 退出，回 409 `first_message`，因為那等於開新對話。
+  按 Enter 後選單必須關掉、輸入框的字（去空白後）等於目標才算成功，否則 `rewind_unconfirmed`、不標記。清輸入框只用 `ctrl+u`（一行一下），**絕不送 `ctrl+c`**（agy 的 ctrl+c 會出離開提示）；清不掉就 `pane_cleared:false`。
+  agy 沒有 claude 的「被中斷、沒留在對話裡」那條（`rewind_dropped`），也不寫 anchor（`anchor` 靠 claude 的 session 找回）。
+  只收 `inject_hooks=1`：匯入的 agy 回 `unsupported_kind`，因為它靠 transcript 的 `step_index` 認回合，而倒回後同一個 `step_index` 會被新的一則重用（真機 2026-12-03：倒回後重送同一句，新的 USER_INPUT 仍是 step 4）。
+  真機實測（Linux，拋棄式 git 目錄，agy 1.5.23）：改檔 → 倒回到中間那則 → 檔案不變、輸入框空、同一句重送、回覆接在後面；重啟接回後選單只剩倒回點之前的那則。
 - **不做的**：`Summarize from here／up to here`、還原程式碼（`--rewind-files`）、codex／grok。
 
 - **輸入列有字**（2026-10-01 使用者：cf-ox-2 倒回連兩次 `composer_busy`，只叫人去終端清）：409 帶 `draft`（那段字），網頁跳確認框給人看、按「清掉再倒回」重送並帶 `clear_composer`＋`expect_composer`；daemon 在 bot 鎖裡重讀輸入列，只有完整草稿相同才 ctrl+c 清掉（草稿裡的空白列也算草稿，整段讀到框的下緣分隔線為止；只正規化 CRLF/LF 換行，空白與圖片佔位差異都算不同；等提示消失）再照常倒回，對不上回 `composer_changed`、不動。清掉的字不送出、不放回網頁輸入框。daemon log 只記草稿是否存在與字元數，不記草稿內容。
