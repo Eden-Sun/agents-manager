@@ -819,6 +819,9 @@ impl MockHerdr {
                                         "enter" if !p.swallow_enter => submit_composer(p),
                                         _ if send_now && !p.swallow_enter => submit_composer(p),
                                         "ctrl+c" => p.composer.clear(),
+                                        "ctrl+u" => {
+                                            p.composer.pop();
+                                        }
                                         "tab" if !p.swallow_tab && p.composer.is_empty() => {
                                             if let Some(s) = p.suggestion.take() {
                                                 p.composer = vec![s];

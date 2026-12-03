@@ -7,6 +7,7 @@
 //! 所以缺開頭時還要看框滿了沒有——滿框而且看得到的是尾段＝只是框太矮，照常按 Enter。
 
 use super::poller::{is_rule_row, undecorate_row};
+use crate::composer_parse::strip_ansi;
 
 /// 開頭拿來比對的字數與下限：跟 `poller::composer_holds_prompt` 同一套。
 const HEAD: usize = 12;
@@ -18,20 +19,51 @@ pub fn claude_box_max_rows(viewport_rows: usize) -> usize {
     (viewport_rows / 2).saturating_sub(5)
 }
 
-/// 框裡缺了開頭時的樣子：框有幾列、框裡的字是不是送出文字的**連續尾段**。
-pub struct LostHead {
-    rows: usize,
-    tail_of_sent: bool,
+/// 框裡缺了開頭時的樣子。claude：框有幾列、框裡的字是不是送出文字的**連續尾段**；agy：框是不是 `↑ N more lines` 捲動的、
+/// 看得到與隱藏的邏輯列數加起來有沒有送出的行數那麼多。
+pub enum LostHead {
+    Claude { rows: usize, tail_of_sent: bool },
+    Agy { windowed: bool, lines: usize, expected: usize },
 }
 
 impl LostHead {
     /// 缺開頭算不算 #382：框被高度截斷（滿框）而且看得到的是尾段，只是框太矮——交給 Enter 之後的 transcript 證據；
     /// 框沒滿卻缺開頭才是 #382。畫面列數讀不到（`None`）就不能斷定框滿了，照 #382 處理：清框、之後重試，
     /// 寧可晚一輪也不送出半段。
+    /// agy 的框沒有捲動標記、又看不到開頭，就是截斷；有標記時只有列數明顯不夠才算（標記之下的列是完整的，折行會讓列數只多不少）。
     pub fn truncated(&self, viewport_rows: Option<usize>) -> bool {
-        let clipped = viewport_rows.is_some_and(|v| self.rows >= claude_box_max_rows(v));
-        !(self.tail_of_sent && clipped)
+        match *self {
+            LostHead::Claude { rows, tail_of_sent } => {
+                let clipped = viewport_rows.is_some_and(|v| rows >= claude_box_max_rows(v));
+                !(tail_of_sent && clipped)
+            }
+            LostHead::Agy { windowed, lines, expected } => !windowed || lines < expected,
+        }
     }
+}
+
+fn squash(s: &str) -> String {
+    s.chars().filter(|c| !c.is_whitespace()).collect()
+}
+
+/// agy 框裡看得到的字是不是送出文字的一段（整段都在、或是捲動後的尾段）。框裡是別人打的字就不是，不能清。
+pub fn agy_composer_is_ours(screen: &str, sent: &str) -> bool {
+    let Some(c) = crate::rewind::agy::composer(&strip_ansi(screen)) else { return false };
+    let text = squash(&c.text);
+    !text.is_empty() && squash(sent).contains(&text)
+}
+
+fn agy_lost_head(screen: &str, sent: &str) -> Option<LostHead> {
+    let c = crate::rewind::agy::composer(&strip_ansi(screen))?;
+    if c.text.contains("[Pasted text") {
+        return None;
+    }
+    let expected = sent.trim().lines().count();
+    let (in_box, needle) = (squash(&c.text), squash(sent).chars().take(HEAD).collect::<String>());
+    if needle.chars().count() < HEAD_MIN || in_box.contains(&needle) {
+        return None;
+    }
+    Some(LostHead::Agy { windowed: c.windowed, lines: c.lines, expected })
 }
 
 /// 貼完、按 Enter 之前：claude 的框裡**看不到送出文字的開頭**時回 `Some`，由 [`LostHead::truncated`] 配上終端列數下結論。
@@ -40,6 +72,9 @@ impl LostHead {
 /// 框從最下面那個 `❯` 讀到下緣分隔線，**空白列也算**（部署交辦那種 prompt 有空行，`poller::composer_text` 碰到空行就停）；
 /// 往上找 `tail` 列——剛貼的字讓框多高就找多高，不靠「`❯` 落在 24 列外就當空框」的巧合（#403）。
 pub fn lost_head(kind: &str, screen: &str, sent: &str, tail: usize) -> Option<LostHead> {
+    if kind == "agy" {
+        return agy_lost_head(screen, sent);
+    }
     if kind != "claude" {
         return None;
     }
@@ -48,13 +83,12 @@ pub fn lost_head(kind: &str, screen: &str, sent: &str, tail: usize) -> Option<Lo
     if box_text.contains("[Pasted text") {
         return None;
     }
-    let squash = |s: &str| s.chars().filter(|c| !c.is_whitespace()).collect::<String>();
     let (in_box, sent) = (squash(&box_text), squash(sent));
     let needle: String = sent.chars().take(HEAD).collect();
     if needle.chars().count() < HEAD_MIN || in_box.contains(&needle) {
         return None;
     }
-    Some(LostHead { rows: rows.len(), tail_of_sent: !in_box.is_empty() && sent.ends_with(&in_box) })
+    Some(LostHead::Claude { rows: rows.len(), tail_of_sent: !in_box.is_empty() && sent.ends_with(&in_box) })
 }
 
 /// 框裡每一列（去掉 `❯` 與縮排），從 `❯` 那列到下緣分隔線，尾端的空白列不算。
@@ -85,7 +119,7 @@ fn box_rows(kind: &str, screen: &str, tail: usize) -> Option<Vec<String>> {
 #[cfg(test)]
 mod tests {
     use super::super::*;
-    use super::{claude_box_max_rows, lost_head};
+    use super::{agy_composer_is_ours, claude_box_max_rows, lost_head};
     /// 判斷本身（`type_text` 那兩步合起來）：`rows` 是 `pane.get` 回的畫面列數。
     fn truncated(kind: &str, screen: &str, sent: &str, rows: Option<usize>) -> bool {
         lost_head(kind, screen, sent, 400).is_some_and(|l| l.truncated(rows))
@@ -133,5 +167,63 @@ mod tests {
         let (screen, sent) = real!("rows26-box8-46lines");
         let other: String = sent.lines().take(40).collect::<Vec<_>>().join("\n");
         assert!(truncated("claude", screen, &other, Some(26)));
+    }
+
+    /// agy 1.5.23 實測（2026-12-03，inline 畫面，分段貼法）：整段都在框裡、框超過上限就只畫最後幾列並標 `↑ N more lines`，
+    /// N 是隱藏的邏輯列數；這些都是完整的貼上。
+    macro_rules! agy {
+        ($name:literal) => {
+            (
+                include_str!(concat!("fixtures/agy-", $name, ".screen.txt")),
+                include_str!(concat!("fixtures/agy-", $name, ".sent.txt")),
+            )
+        };
+    }
+    fn agy_truncated(screen: &str, sent: &str) -> bool {
+        lost_head("agy", screen, sent, 400).is_some_and(|l| l.truncated(None))
+    }
+    #[test]
+    fn a_windowed_agy_message_that_shows_all_its_lines_is_not_truncated() {
+        let (screen, sent) = agy!("mid");
+        assert!(!agy_truncated(screen, sent), "30 行只隱藏 5 行");
+        let (screen, sent) = agy!("wrap40");
+        assert!(!agy_truncated(screen, sent), "40 行、15 行隱藏");
+        let (screen, sent) = agy!("u6000");
+        assert!(!agy_truncated(screen, sent), "單行折成很多列，隱藏的是列");
+    }
+    #[test]
+    fn an_agy_message_whose_first_line_is_on_screen_is_not_judged() {
+        for (screen, sent) in [agy!("u2000"), agy!("wrap10"), agy!("slash")] {
+            assert!(lost_head("agy", screen, sent, 400).is_none());
+        }
+    }
+    #[test]
+    fn a_folded_agy_paste_is_not_judged() {
+        for (screen, sent) in [agy!("l40ph"), agy!("l120seg")] {
+            assert!(lost_head("agy", screen, sent, 400).is_none(), "[Pasted text …] 佔位");
+        }
+    }
+    #[test]
+    fn an_agy_window_that_shows_fewer_lines_than_were_sent_is_truncated() {
+        let (screen, sent) = agy!("mid");
+        let twice = format!("{sent}\n{sent}");
+        assert!(agy_truncated(screen, &twice), "送了 60 行，框裡只有 30 行");
+    }
+    #[test]
+    fn an_agy_box_without_the_head_or_a_marker_is_truncated() {
+        let (screen, sent) = agy!("wrap10");
+        let lost = screen.replacen("> W01-", "> ", 1);
+        assert!(agy_truncated(&lost, sent), "開頭不見、沒有 ↑ 標記");
+    }
+    #[test]
+    fn agy_text_that_is_not_ours_is_truncated_and_not_ours() {
+        let (_, sent) = agy!("wrap10");
+        let screen = "────────────────────\n> 別人打的字\n────────────────────\n";
+        assert!(agy_truncated(screen, sent));
+        assert!(!agy_composer_is_ours(screen, sent));
+        let (screen, sent) = agy!("wrap10");
+        assert!(agy_composer_is_ours(screen, sent), "整段都在框裡");
+        let (screen, sent) = agy!("mid");
+        assert!(agy_composer_is_ours(screen, sent), "框裡是送出文字的尾段");
     }
 }

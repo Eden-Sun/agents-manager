@@ -1442,8 +1442,12 @@ Codex 派工含 `$`、`@` 或以 `/` 開頭時走 pane 路徑，以便檢查送�
   所有走 `pane.send_text` 的路（打字送出、`POST /bots/:id/text`、主機 shell）一次補齊；claude 收到的與原文逐字相同（3604 B／4 段實測）。
   第 1 段已經進框、後面某一段被拒（#647）不是「一個字都沒進去」：錯誤是 `PartialPaste`，`never_applied` 不成立。插隊送出因此不回可重試 409，改走「沒按送出鍵、字可能還留在框裡」。
   拆段後最後一段若 ≤ 800 字不會被 claude 摺起來，框可以比預設的 24 列高：打字之後看框改用 `box_state_within(…, 24 + 這段字的列數)`，
-  否則框頂的 `❯` 找不到、判成讀不出來而不按 Enter。第二層：按 Enter 之前框裡若**看得出缺了開頭**（`paste_check::lost_head`，只認 claude、
-  框裡有摺起來的佔位或找不到框就不判），改送 `ctrl+c` 清框並回 `NotAttempted{paste_truncated, retry:true}`（409，一個字都沒到 agent）；清不掉才是 `Unproven`。
+  否則框頂的 `❯` 找不到、判成讀不出來而不按 Enter。第二層：按 Enter 之前框裡若**看得出缺了開頭**（`paste_check::lost_head`，claude 與 agy，
+  框裡有摺起來的佔位或找不到框就不判），改清框並回 `NotAttempted{paste_truncated, retry:true}`（409，一個字都沒到 agent）；清不掉才是 `Unproven`。claude 清框用 `ctrl+c`；agy 用 `ctrl+u`（見下）。
+- **agy 的長訊息**（issue #2273 留言，2026-12-03 實測 agy 1.5.23，分段貼上，inline 畫面）：框超過上限就畫 `↑ N more lines`（N 是隱藏的邏輯列；單行折成很多列時 N 數的是列），
+  整段都在框裡時沒有標記、也沒有缺頭。長段貼上 agy 會把較大的一段摺成 `[Pasted text #N +K lines]` 佔位（佔位裡的字不判）。判缺頭：框看不到開頭，且——有標記時「N＋框裡看得到的列」少於送出的行數才算；沒有標記就算。
+  框裡看得到的字不是送出文字的一段（別人打的字）不清、回 `Unproven`。清框用 `ctrl+u`，一下清掉一個邏輯行，清到框空為止（上限依行數）；`ctrl+c` 在 agy 會要求退出，不用。
+  真機的送出（Enter）未能驗：實測帳號 eligibility 失敗，送出後的回應與 transcript 都沒有，只驗到框內的畫面。
 - **看不到開頭不等於缺頭**（issue #403，2026-09-23 獨立 herdr session＋真 claude 2.1.280 實測）：分段貼上 claude 不一定摺起來，
   框最多畫 `floor(畫面列數/2) − 5` 列（20/24/26/30/40/50/55 列 → 5/7/8/10/15/20/22），超過就捲動、只畫最後幾列、游標在尾端，上緣沒有捲動記號。
   所以缺開頭時再看兩件事：框的列數到了上限（畫面列數取 `pane.get` 的 `scroll.viewport_rows`，只在看不到開頭時才多問這一次），

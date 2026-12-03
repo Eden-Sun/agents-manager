@@ -507,6 +507,30 @@ pub(super) async fn read_composer(client: &HerdrClient, pane: &str) -> anyhow::R
     read_styled(client, pane, SCAN_SOURCE, DELIVER_SCAN_LINES).await
 }
 
+/// agy 截斷後清框：`ctrl+u` 一下清掉一個邏輯行（折行不算），清到框是空的為止。`ctrl+c` 在 agy 會要求退出，不用。
+/// 框裡出現不是我們送出的字就停手（不清別人的字）；讀不到框（沒有兩條分隔線）不算清乾淨。
+async fn clear_agy_paste(client: &HerdrClient, pane: &str, text: &str) -> anyhow::Result<bool> {
+    const EXTRA_PRESSES: usize = 4;
+    let lines = text.trim().lines().count().max(1);
+    for _ in 0..lines + EXTRA_PRESSES {
+        let screen = read_composer(client, pane).await?;
+        let plain = crate::composer_parse::strip_ansi(&screen);
+        if plain.lines().filter(|l| l.trim().starts_with('─')).count() < 2 {
+            return Ok(false);
+        }
+        if crate::rewind::agy::composer(&plain).is_none() {
+            return Ok(true);
+        }
+        if !super::paste_check::agy_composer_is_ours(&screen, text) {
+            return Ok(false);
+        }
+        client.pane_send_keys(pane, &["ctrl+u"]).await?;
+        tokio::time::sleep(pane_settle(Duration::from_millis(TYPE_SETTLE_MS))).await;
+    }
+    let plain = crate::composer_parse::strip_ansi(&read_composer(client, pane).await?);
+    Ok(crate::rewind::agy::composer(&plain).is_none())
+}
+
 /// `agent.prompt` on an agent herdr has no session bound to answered ok while the text never
 /// reached the pane (2026-09-14 wits-c1-op-xh).
 async fn agent_prompt_usable(client: &HerdrClient, target: &str) -> bool {
@@ -1055,6 +1079,18 @@ pub async fn type_text(
     match state {
         BoxState::NonEmpty if truncated && inserting => {
             return Ok(Typing::Done(Delivered::Unproven("paste_truncated_inserting")));
+        }
+        BoxState::NonEmpty if truncated && bot.kind == "agy" => {
+            if !super::paste_check::agy_composer_is_ours(&seen, text) {
+                return Ok(Typing::Done(Delivered::Unproven("paste_truncated_foreign")));
+            }
+            tracing::warn!(run = %run.id, bot = %bot.name, "the composer lost the head of the paste; clearing it with ctrl+u instead of sending half");
+            let cleared = clear_agy_paste(client, &pane, text).await?;
+            return Ok(Typing::Done(if cleared {
+                Delivered::NotAttempted { reason: "paste_truncated", retry: true }
+            } else {
+                Delivered::Unproven("paste_truncated_uncleared")
+            }));
         }
         BoxState::NonEmpty if truncated => {
             tracing::warn!(run = %run.id, bot = %bot.name, "the composer lost the head of the paste; clearing it instead of sending half");

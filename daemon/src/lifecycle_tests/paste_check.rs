@@ -157,4 +157,43 @@ mod tests {
         assert!(matches!(out.delivery.as_str(), "ok"), "{out:?}");
         assert_eq!(received(&f), vec![text.to_string()]);
     }
+
+    async fn agy_fixture(drop_head_over: Option<usize>) -> Fixture {
+        let f = fixture().await;
+        sqlx::query("UPDATE bots SET kind='agy' WHERE id=?").bind(&f.bot_id).execute(&f.env.app.db).await.unwrap();
+        f.env.herdr.live_pane(
+            &f.pane,
+            tt::LivePane { agy: true, width: Some(120), transcript_file: Some(f.transcript.clone()), send_text_drops_head_over: drop_head_over, ..Default::default() },
+        );
+        f
+    }
+    /// agy 1.5.23 實測的長訊息（分段貼上，框裡整段都在）：要照常送出，而且只送一次。
+    #[tokio::test]
+    async fn a_long_agy_message_reaches_the_agent_whole_and_once() {
+        let f = agy_fixture(Some(1024)).await;
+        let text = include_str!("../../../crates/am-lifecycle/src/lifecycle/fixtures/agy-mid.sent.txt");
+        assert!(text.len() > 1024, "要超過 herdr 會丟前段的門檻");
+        prompt(&f.env.app, &f.bot_id, text, "crid-agy-long").await.unwrap();
+        assert_eq!(received(&f), vec![text.to_string()]);
+    }
+    /// 框裡開頭掉了、又沒有 `↑ N more lines`：不按 Enter，用 ctrl+u 清框（不按 ctrl+c），回「沒送出」。
+    #[tokio::test]
+    async fn an_agy_box_that_lost_the_head_is_cleared_with_ctrl_u_and_never_submitted() {
+        let f = agy_fixture(Some(100)).await;
+        let text = include_str!("../../../crates/am-lifecycle/src/lifecycle/fixtures/agy-mid.sent.txt");
+        let err = prompt(&f.env.app, &f.bot_id, text, "crid-agy-lost").await.unwrap_err();
+        assert!(matches!(err, LcError::Conflict(_)) && format!("{err:?}").contains("paste_truncated"), "{err:?}");
+        assert!(received(&f).is_empty(), "半段沒有被送出去：{:?}", received(&f));
+        let keys: Vec<String> = f
+            .env
+            .herdr
+            .calls_to("pane.send_keys")
+            .iter()
+            .flat_map(|c| c["keys"].as_array().cloned().unwrap_or_default())
+            .filter_map(|k| k.as_str().map(str::to_string))
+            .collect();
+        assert!(keys.iter().any(|k| k == "ctrl+u"), "{keys:?}");
+        assert!(!keys.iter().any(|k| k == "enter" || k == "ctrl+c"), "{keys:?}");
+        assert!(f.env.herdr.pane(&f.pane).unwrap().composer.is_empty());
+    }
 }
