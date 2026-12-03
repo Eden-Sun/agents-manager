@@ -1367,6 +1367,84 @@ async fn record_limit_hit_only<H: HookHost>(app: &H, body: &HookBody, bot: &db::
     Ok(())
 }
 
+struct TerminalSubmit {
+    turn_id: String,
+    message: Option<db::Message>,
+    created: bool,
+}
+
+async fn open_terminal_submit(
+    app: &impl HookHost,
+    run: &db::Run,
+    conv: &str,
+    body: &HookBody,
+    event_id: Option<&str>,
+) -> Result<Option<TerminalSubmit>> {
+    let command = body.payload.get("prompt").and_then(Value::as_str).map(str::trim);
+    let Some(prompt) = command.filter(|s| !s.is_empty() && !s.starts_with(['/', '!'])) else { return Ok(None) };
+    if run.state != "running" || !matches!(run.agent_status.as_str(), "working" | "idle")
+        || body.truncated || ["agent_id", "agent_type"].into_iter().any(|key| {
+            body.payload.get(key).is_some_and(|id| !id.is_null() && id.as_str() != Some(""))
+        })
+    {
+        return Ok(None);
+    }
+
+    let mut tx = db::begin_write(app.db()).await?;
+    if let Some(event) = event_id {
+        let seen: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM turns WHERE claude_submit_event_id=?)")
+            .bind(event).fetch_one(&mut *tx).await?;
+        if seen {
+            return Ok(None);
+        }
+    }
+    if let Some(at) = body.received_at.as_deref() {
+        let stale: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM turns WHERE run_id=? AND completed_at>?)",
+        ).bind(&run.id).bind(at).fetch_one(&mut *tx).await?;
+        if stale {
+            return Ok(None);
+        }
+    }
+    let active: Option<(String, String)> = sqlx::query_as(
+        "SELECT id,origin FROM turns WHERE run_id=? AND status='in_flight'",
+    ).bind(&run.id).fetch_optional(&mut *tx).await?;
+    let (turn, created) = match active {
+        Some((turn, origin)) => {
+            if origin != "external" {
+                return Ok(None);
+            }
+            if let Some(event) = event_id {
+                sqlx::query("UPDATE turns SET claude_submit_event_id=? WHERE id=? AND claude_submit_event_id IS NULL")
+                    .bind(event).bind(&turn).execute(&mut *tx).await?;
+            }
+            (turn, false)
+        }
+        None => {
+            let applied = sqlx::query(
+                "UPDATE runs SET agent_status='working' WHERE id=? AND state='running' AND ended_at IS NULL
+                 AND agent_status IN ('idle','working') AND native_session_id IS ?",
+            ).bind(&run.id).bind(&run.native_session_id).execute(&mut *tx).await?;
+            if applied.rows_affected() == 0 {
+                return Ok(None);
+            }
+            let turn = db::ulid();
+            lifecycle::poller::insert_external_turn(&mut *tx, &turn, conv, &run.id, event_id).await?;
+            (turn, true)
+        }
+    };
+    let has_prompt: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM messages WHERE turn_id=? AND role='user')",
+    ).bind(&turn).fetch_one(&mut *tx).await?;
+    let msg = if has_prompt {
+        None
+    } else {
+        Some(crate::turn_close::insert_user_echo_tx(&mut tx, Some(run), conv, &turn, prompt, "hook").await?)
+    };
+    tx.commit().await?;
+    Ok(Some(TerminalSubmit { turn_id: turn, message: msg, created }))
+}
+
 pub async fn process_locked_for<H: HookHost>(app: &H, body: &HookBody, event_id: Option<&str>) -> Result<()> {
     let mut accepted_turn_id = None;
     process_locked_for_with_outcome(app, body, event_id, &mut accepted_turn_id).await
@@ -1529,6 +1607,25 @@ async fn process_locked_for_with_outcome<H: HookHost>(
 
     match kind {
         HookKind::Ignore(why) => {
+            if provider == "claude" && why == "UserPromptSubmit" && admitted.is_some() {
+                if let (Some(run), Some(fence)) = (&run, &admitted_fence) {
+                    Box::pin(async {
+                        let submitted = fence.run_current(Box::pin(open_terminal_submit(app, run, &conv, body, event_id)))
+                            .await.transpose()?.flatten();
+                        if let Some(submitted) = submitted {
+                            if let Some(msg) = submitted.message {
+                                app.emit_message_added(&run.bot_id, msg).await;
+                            }
+                            if submitted.created {
+                                app.emit_bot_status(&run.bot_id).await;
+                                app.emit_turn(&submitted.turn_id).await;
+                                app.arm_progress(&run.id, &run.bot_id, &submitted.turn_id).await;
+                            }
+                        }
+                        Ok::<_, anyhow::Error>(())
+                    }).await?;
+                }
+            }
             if provider == "agy" && why == lifecycle::agy_busy::NOT_IDLE_REASON {
                 if let Some(r) = &run {
                     if let Some(t) = db::in_flight_turn(app.db(), &r.id).await? {

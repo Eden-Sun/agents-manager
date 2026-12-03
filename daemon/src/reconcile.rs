@@ -28,6 +28,7 @@ pub trait ReconcileHostEnv:
     + Isolation
     + HerdrRoutes
     + crate::hosts::HostsAccess
+    + crate::background_jobs::JobCounts
     + BotOpsPort
     + HostSidePort
     + TurnCommands
@@ -49,6 +50,7 @@ impl<T> ReconcileHostEnv for T where
         + Isolation
         + HerdrRoutes
         + crate::hosts::HostsAccess
+        + crate::background_jobs::JobCounts
         + BotOpsPort
         + HostSidePort
         + TurnCommands
@@ -720,8 +722,16 @@ pub(crate) async fn reconcile_host_locked(app: &impl ReconcileHostEnv, host: &st
                     }
                 }
                 let status = agent.agent_status.normalized().as_str();
-                let keep_status = status == "working" && run.pane_id.as_deref() == Some(agent.pane_id.as_str())
-                    && crate::lifecycle::poller::ignores_repeated_working(app, &run).await.unwrap_or(false);
+                use crate::lifecycle::poller::{ClaudeWorkingReport::{Idle, NoReceipt, Unknown}, claude_working_report};
+                let observed = if bot.kind == "claude" && status == "working" && run.pane_id.as_deref() == Some(agent.pane_id.as_str()) {
+                    claude_working_report(app, &run).await
+                } else {
+                    NoReceipt
+                };
+                if observed == Unknown {
+                    app.schedule_deferred_pass(host);
+                }
+                let keep_status = matches!(observed, Idle | Unknown);
                 let mut tx = app.db().begin().await?;
                 sqlx::query("UPDATE runs SET pane_id=?, workspace_id=?, tab_id=?, agent_status=COALESCE(?, agent_status), agent_name=COALESCE(?, agent_name), herdr_session=COALESCE(herdr_session, ?), native_session_id=COALESCE(native_session_id, ?), terminal_id=COALESCE(terminal_id, ?), state=CASE WHEN state='starting' OR (state='stopping' AND ?=0) THEN 'running' ELSE state END WHERE id=?")
                     .bind(&agent.pane_id)
@@ -792,10 +802,11 @@ pub(crate) async fn reconcile_host_locked(app: &impl ReconcileHostEnv, host: &st
                 }
                 let run_id = db::ulid();
                 let status = agent.agent_status.normalized().as_str().to_string();
+                let now = db::now();
                 let mut tx = app.db().begin().await?;
                 sqlx::query(
-                    "INSERT INTO runs (id, bot_id, state, agent_status, workspace_id, pane_id, tab_id, adopted, agent_name, herdr_session, native_session_id, started_at)
-                     VALUES (?,?,'running',?,?,?,?,1,?,?,?,?)",
+                    "INSERT INTO runs (id, bot_id, state, agent_status, workspace_id, pane_id, tab_id, adopted, agent_name, herdr_session, native_session_id, started_at, agent_status_since)
+                     VALUES (?,?,'running',?,?,?,?,1,?,?,?,?,?)",
                 )
                 .bind(&run_id)
                 .bind(&bot.id)
@@ -806,7 +817,8 @@ pub(crate) async fn reconcile_host_locked(app: &impl ReconcileHostEnv, host: &st
                 .bind(&found_name)
                 .bind(&session)
                 .bind(crate::lifecycle::dead_panes::herdr_session_id(agent))
-                .bind(db::now())
+                .bind(&now)
+                .bind(&now)
                 .execute(&mut *tx)
                 .await?;
                 sqlx::query("UPDATE projects SET workspace_id=? WHERE id=? AND workspace_id IS NULL")
@@ -1112,8 +1124,8 @@ async fn adopt_child(
     let status = agent.agent_status.normalized().as_str().to_string();
     let mut tx = app.db().begin().await?;
     sqlx::query(
-        "INSERT INTO runs (id, bot_id, state, agent_status, workspace_id, pane_id, tab_id, adopted, agent_name, herdr_session, native_session_id, terminal_id, started_at)
-         VALUES (?,?,'running',?,?,?,?,1,?,?,?,?,?)",
+        "INSERT INTO runs (id, bot_id, state, agent_status, workspace_id, pane_id, tab_id, adopted, agent_name, herdr_session, native_session_id, terminal_id, started_at, agent_status_since)
+         VALUES (?,?,'running',?,?,?,?,1,?,?,?,?,?,?)",
     )
     .bind(&run_id)
     .bind(&bot_id)
@@ -1125,6 +1137,7 @@ async fn adopt_child(
     .bind(session)
     .bind(&native_id)
     .bind(agent.terminal_id.as_deref().filter(|id| !id.trim().is_empty()))
+    .bind(&now)
     .bind(&now)
     .execute(&mut *tx)
     .await?;

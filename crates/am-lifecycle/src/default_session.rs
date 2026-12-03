@@ -33,7 +33,7 @@ pub trait DefaultSessionProjection: Send + Sync {
 ///
 /// This function intentionally does not create/close workspaces or panes. A default-session
 /// agent is adopted as an already-running Run and its pane remains user-owned.
-pub async fn sync(app: &(impl crate::capabilities::BotLocks + crate::capabilities::BotStatusEmit + crate::capabilities::Db + crate::capabilities::Emit + crate::capabilities::Isolation + crate::default_session::DefaultSyncLock + DefaultSessionProjection + crate::events::ports::HostSidePort + crate::events::ports::IngressCommands + crate::events::ports::TurnCommands + crate::herdr::LocalHerdr + crate::capabilities::HerdrRoutes + crate::hosts::HostsAccess)) -> Result<()> {
+pub async fn sync(app: &(impl crate::capabilities::BotLocks + crate::capabilities::BotStatusEmit + crate::capabilities::Db + crate::capabilities::Emit + crate::capabilities::Isolation + crate::default_session::DefaultSyncLock + DefaultSessionProjection + crate::events::ports::HostSidePort + crate::events::ports::IngressCommands + crate::events::ports::TurnCommands + crate::herdr::LocalHerdr + crate::capabilities::HerdrRoutes + crate::hosts::HostsAccess + crate::background_jobs::JobCounts)) -> Result<()> {
     if app.isolated() {
         return Ok(());
     }
@@ -115,8 +115,9 @@ pub async fn sync(app: &(impl crate::capabilities::BotLocks + crate::capabilitie
             {
                 continue;
             }
-            let keep_status = status == "working" && run.pane_id.as_deref() == Some(agent.pane_id.as_str())
-                && crate::lifecycle::poller::ignores_repeated_working(app, &run).await.unwrap_or(false);
+            use crate::lifecycle::poller::{ClaudeWorkingReport::{Idle, Unknown}, claude_working_report};
+            let keep_status = kind == "claude" && status == "working" && run.pane_id.as_deref() == Some(agent.pane_id.as_str())
+                && matches!(claude_working_report(app, &run).await, Idle | Unknown);
             let mut tx = app.db().begin().await?;
             sqlx::query(
                 "UPDATE runs SET pane_id=?, workspace_id=?, tab_id=?, agent_status=COALESCE(?, agent_status), agent_name=?,
@@ -147,10 +148,11 @@ pub async fn sync(app: &(impl crate::capabilities::BotLocks + crate::capabilitie
             }
         } else {
             let run_id = db::ulid();
+            let now = db::now();
             let mut tx = app.db().begin().await?;
             sqlx::query(
                 "INSERT INTO runs (id, bot_id, state, agent_status, workspace_id, pane_id, tab_id, adopted,
-                 agent_name, herdr_session, native_session_id, terminal_id, started_at) VALUES (?,?,'running',?,?,?,?,1,?,?,?,?,?)",
+                 agent_name, herdr_session, native_session_id, terminal_id, started_at, agent_status_since) VALUES (?,?,'running',?,?,?,?,1,?,?,?,?,?,?)",
             )
             .bind(&run_id)
             .bind(&bot.id)
@@ -162,7 +164,8 @@ pub async fn sync(app: &(impl crate::capabilities::BotLocks + crate::capabilitie
             .bind(SESSION)
             .bind(crate::lifecycle::dead_panes::herdr_session_id(&agent))
             .bind(&agent.terminal_id)
-            .bind(db::now())
+            .bind(&now)
+            .bind(&now)
             .execute(&mut *tx)
             .await?;
             db::clear_sleep_for_running_run(&mut tx, &run_id).await?;

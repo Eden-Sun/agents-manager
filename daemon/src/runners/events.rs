@@ -550,9 +550,25 @@ async fn handle_status_try(app: &Arc<App>, host: &str, session: &str, ev: &crate
             return;
         }
     }
-    if status == "working" && crate::lifecycle::poller::ignores_repeated_working(app, &run).await.unwrap_or(false) {
-        clear_status_repair(app, &key);
-        return;
+    if status == "working" && ev.data.get("agent").and_then(serde_json::Value::as_str).is_none_or(|kind| kind == "claude") {
+        use crate::lifecycle::poller::ClaudeWorkingReport;
+        match crate::lifecycle::poller::claude_working_report(app, &run).await {
+            ClaudeWorkingReport::Idle => {
+                clear_status_repair(app, &key);
+                if attempt == 0 {
+                    drop(write_guard);
+                    replay_status_later(app, host, session, ev, key, seq, attempt);
+                }
+                return;
+            }
+            ClaudeWorkingReport::Unknown => {
+                mark_status_repair(app, &key, Some(&run.id));
+                drop(write_guard);
+                replay_status_later(app, host, session, ev, key, seq, attempt);
+                return;
+            }
+            ClaudeWorkingReport::NoReceipt | ClaudeWorkingReport::Working => {}
+        }
     }
     crate::dangerous_rm::on_herdr_status(&run.id);
     let prev = run.agent_status.clone();

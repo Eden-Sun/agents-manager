@@ -120,6 +120,18 @@ CREATE TABLE IF NOT EXISTS bot_sleeps (
   reason TEXT NOT NULL DEFAULT 'idle',
   slept_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS claude_idle_receipts (
+  run_id TEXT PRIMARY KEY REFERENCES runs(id) ON DELETE CASCADE,
+  idle_since TEXT NOT NULL,
+  pane_id TEXT NOT NULL,
+  herdr_session TEXT,
+  native_session_id TEXT,
+  terminal_id TEXT,
+  host TEXT,
+  host_generation INTEGER,
+  last_turn_id TEXT,
+  hook_rowid INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS relay_requests (
   id TEXT PRIMARY KEY,
   from_bot_id TEXT NOT NULL REFERENCES bots(id),
@@ -767,6 +779,7 @@ pub const SCHEMA_HISTORY: &[(i64, &str)] = &[
     (114, "f6bb57281254371e"),
     (115, "c3d576f8dd3b33cc"),
     (116, "7306cb7931167d93"),
+    (117, "a172c038cfcbe20c"),
 ];
 pub const SCHEMA_VERSION: i64 = SCHEMA_HISTORY[SCHEMA_HISTORY.len() - 1].0;
 
@@ -994,6 +1007,7 @@ async fn apply_migrations_inner(pool: &SqlitePool, fail_after_spawn_hints_drop: 
         ("bots", "runtime_override_json", "ALTER TABLE bots ADD COLUMN runtime_override_json TEXT"),
         ("turns", "cache_ttl_secs", "ALTER TABLE turns ADD COLUMN cache_ttl_secs INTEGER NOT NULL DEFAULT 300"),
         ("turns", "stop_reason", "ALTER TABLE turns ADD COLUMN stop_reason TEXT"),
+        ("turns", "claude_submit_event_id", "ALTER TABLE turns ADD COLUMN claude_submit_event_id TEXT"),
         ("projects", "role_policy_json", "ALTER TABLE projects ADD COLUMN role_policy_json TEXT NOT NULL DEFAULT '{}'"),
         ("projects", "deputy_bot_id", "ALTER TABLE projects ADD COLUMN deputy_bot_id TEXT"),
         ("projects", "deputy_after_sec", "ALTER TABLE projects ADD COLUMN deputy_after_sec INTEGER"),
@@ -1073,6 +1087,10 @@ async fn apply_migrations_inner(pool: &SqlitePool, fail_after_spawn_hints_drop: 
         .execute(&mut *tx)
         .await
         .context("index turns.source_event_id")?;
+    sqlx::query("CREATE UNIQUE INDEX IF NOT EXISTS turns_claude_submit_event ON turns(claude_submit_event_id) WHERE claude_submit_event_id IS NOT NULL")
+        .execute(&mut *tx)
+        .await
+        .context("index turns.claude_submit_event_id")?;
     sqlx::query(
         "UPDATE turns SET restamp_pending=1
           WHERE restamp_pending=0 AND delivered_at IS NOT NULL
@@ -1119,6 +1137,18 @@ BEGIN SELECT RAISE(ABORT, 'schedule_retry_deadline'); END;"#).await?;
     )
     .await
     .context("create runs_agent_status_since trigger")?;
+    sync_trigger(
+        &mut tx,
+        "claude_idle_receipt_on_work",
+        "CREATE TRIGGER claude_idle_receipt_on_work AFTER UPDATE OF agent_status, state ON runs
+           WHEN (OLD.agent_status IS NOT NEW.agent_status AND NEW.agent_status <> 'idle')
+             OR (OLD.state = 'running' AND NEW.state <> 'running')
+         BEGIN
+           DELETE FROM claude_idle_receipts WHERE run_id=NEW.id;
+         END",
+    )
+    .await
+    .context("create claude_idle_receipt_on_work trigger")?;
     sync_trigger(
         &mut tx,
         "messages_keep_warm_mark",

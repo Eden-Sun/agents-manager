@@ -210,7 +210,29 @@ async fn flush_queued_inner<C: QueueContext>(app: &C, bot_id: &str) -> anyhow::R
     {
         super::race_point::hit("flush_before_claim", bot_id).await;
     }
-    match super::turn_controller::claim_queued(&mut *app.db().acquire().await?, &turn.id, &run.id).await? {
+    let claim = if bot.kind == "claude" && awaits_idle == 1 {
+        use super::poller::ClaudeWorkingReport::{Idle, NoReceipt, Unknown, Working};
+        match super::poller::claude_working_report(app, &run).await {
+            Unknown | Working => {
+                schedule_flush_retry(app, bot_id, WITHDRAWAL_RECHECK);
+                return Ok(());
+            }
+            Idle => {
+                let mut tx = db::begin_write(app.db()).await?;
+                if super::poller::idle_receipt_activity(&mut *tx, &run).await? != Some(false) {
+                    schedule_flush_retry(app, bot_id, WITHDRAWAL_RECHECK);
+                    return Ok(());
+                }
+                let result = super::turn_controller::claim_queued(&mut tx, &turn.id, &run.id).await?;
+                tx.commit().await?;
+                result
+            }
+            NoReceipt => super::turn_controller::claim_queued(&mut *app.db().acquire().await?, &turn.id, &run.id).await?,
+        }
+    } else {
+        super::turn_controller::claim_queued(&mut *app.db().acquire().await?, &turn.id, &run.id).await?
+    };
+    match claim {
         super::turn_controller::Outcome::Applied => {}
         other => {
             tracing::info!(bot = %bot_id, turn = %turn.id, run = %run.id, ?other, "排隊的 prompt 沒認領到：留在佇列");

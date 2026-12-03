@@ -94,6 +94,12 @@ pub fn since_at(run_id: &str, now: DateTime<Utc>) -> Option<DateTime<Utc>> {
     ((now - mark.since).num_seconds() <= STALE_SECS).then_some(mark.since)
 }
 
+pub fn hook_is_active(run_id: &str, now: DateTime<Utc>) -> bool {
+    locked().get(run_id).is_some_and(|mark| {
+        !mark.from_screen && (now - mark.since).num_seconds() <= STALE_SECS
+    })
+}
+
 /// 放進 run JSON 的 `compacting_since`（ISO 8601，`db::iso_at` 格式）；沒有就是 `null`。
 pub fn json_at(run_id: &str, now: DateTime<Utc>) -> Value {
     since_at(run_id, now).map(crate::db::iso_at).into()

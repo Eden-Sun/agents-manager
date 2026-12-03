@@ -195,6 +195,46 @@ fn composer_top(lines: &[&str]) -> Option<usize> {
     Some(prompt_at)
 }
 
+pub fn composer_status_rows<'a>(lines: &'a [&'a str]) -> Option<(&'a [&'a str], &'a [&'a str])> {
+    let prompt = lines.iter().rposition(|line| line.starts_with('❯') || line.starts_with(" ❯"))?;
+    let top = prompt.checked_sub(1)?;
+    if !is_full_rule(lines[top]) {
+        return None;
+    }
+    let bottom = (prompt + 1..lines.len()).find(|&i| is_full_rule(lines[i]))?;
+    if lines[prompt + 1..bottom].iter().any(|line| !line.trim().is_empty() && !line.starts_with("  ")) {
+        return None;
+    }
+    let footer = &lines[bottom + 1..];
+    if footer.iter().any(|line| {
+        let row = line.trim();
+        !row.is_empty()
+            && !is_status_chrome(row)
+            && !row.starts_with("esc to interrupt")
+            && !row.starts_with('◐')
+            && !row.strip_suffix(" tokens").is_some_and(|n| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit() || c == ','))
+    }) {
+        return None;
+    }
+    let above = &lines[top.saturating_sub(8)..top];
+    let start = status_zone_start_by(above, above.len(), |line| {
+        is_status_chrome(line.trim()) || active_status_row(line)
+    });
+    Some((&above[start..], footer))
+}
+
+pub fn active_status_row(line: &str) -> bool {
+    let row = line.trim_start();
+    if line.len() - row.len() > 3 {
+        return false;
+    }
+    let running_tool = row.strip_prefix('⎿').is_some_and(|tool| {
+        let tool = tool.trim_start();
+        tool.starts_with("Running…") || tool.starts_with("Running...")
+    });
+    is_zone_busy(row) || running_tool || crate::compacting::screen_shows(row)
+}
+
 fn is_full_rule(s: &str) -> bool {
     let s = s.trim();
     s.chars().count() >= 3
@@ -221,6 +261,13 @@ fn suggestion_list_top(lines: &[&str], cut: usize) -> usize {
 
 /// 緊貼輸入框上緣、中間沒有空行的狀態列。空行以上是回覆，不掃。
 fn status_zone_start(lines: &[&str], cut: usize) -> usize {
+    status_zone_start_by(lines, cut, |line| {
+        let row = line.trim();
+        is_status_chrome(row) || is_zone_busy(row)
+    })
+}
+
+fn status_zone_start_by(lines: &[&str], cut: usize, status_row: impl Fn(&str) -> bool) -> usize {
     let mut zone = cut;
     let mut spacer_used = false;
     while zone > 0 {
@@ -233,10 +280,7 @@ fn status_zone_start(lines: &[&str], cut: usize) -> usize {
             while first_blank > 0 && lines[first_blank - 1].trim().is_empty() {
                 first_blank -= 1;
             }
-            let above_is_status = first_blank > 0 && {
-                let a = lines[first_blank - 1].trim();
-                is_status_chrome(a) || is_zone_busy(a)
-            };
+            let above_is_status = first_blank > 0 && status_row(lines[first_blank - 1]);
             if !above_is_status {
                 break;
             }
@@ -244,7 +288,7 @@ fn status_zone_start(lines: &[&str], cut: usize) -> usize {
             zone = first_blank;
             continue;
         }
-        if !(is_status_chrome(s) || is_zone_busy(s)) {
+        if !status_row(lines[zone - 1]) {
             break;
         }
         zone -= 1;

@@ -242,93 +242,140 @@ pub(super) async fn finish(app: &impl LcHost, run: &str, turn: &str) -> anyhow::
 /// 一個 working 超過這麼久、回合早已收掉的 run 才進安全網。
 const STALE_WORKING_AFTER_SECS: i64 = 120;
 
-fn idle_claude_screen(text: &str) -> bool {
-    !menu(text)
-        && !crate::capture::claude::PARSER.still_busy(text)
-        && crate::background_jobs::parse("claude", text) == 0
-        && crate::capture::claude::composer_visible(text)
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ClaudeIdleEvidence {
+    Idle,
+    Working,
+    Unknown,
 }
 
-/// 防呆（2026-10-30 hub-8p5dpe）：`finish` 的收據在 daemon 重啟、poller 被取代或 40 分鐘上限時會遺失，
-/// 或是 herdr 被工具輸出裡引用到的別顆 pane spinner（例如 `herdr pane read`）騙成持續 `working`，
-/// 導致不再有 `-> idle` 邊、DB 的 working 永遠不動。
-/// 條件全部成立才校正：run 在跑、`working` 超過 [`STALE_WORKING_AFTER_SECS`]、沒有背景工作、沒有 in_flight 回合、
-/// 最後一回合已收掉且收掉超過同樣時間、herdr 回報 idle/done/working（非 blocked）、畫面沒有 spinner 或選單且輸入框在。
-/// 用與 `finish` 相同的 CAS（`agent_status_since`）；回傳 true 表示有改。
-pub(super) async fn settle_stale_working(app: &impl LcHost, run: &db::Run) -> anyhow::Result<bool> {
-    if run.state != "running" || run.ended_at.is_some() || run.agent_status != "working" { return Ok(false) }
-    let cutoff = db::iso_in(-STALE_WORKING_AFTER_SECS);
-    let Some(since) = run.agent_status_since.clone().filter(|s| *s < cutoff) else { return Ok(false) };
-    let Some(pane) = run.pane_id.clone().filter(|p| !p.trim().is_empty()) else { return Ok(false) };
-    if !matches!(db::bot(app.db(), &run.bot_id).await?, Some(bot) if bot.kind == "claude") { return Ok(false) }
-    if db::in_flight_turn(app.db(), &run.id).await?.is_some() { return Ok(false) }
-    let latest: Option<(String, String, Option<String>)> = sqlx::query_as(
-        "SELECT id,status,completed_at FROM turns WHERE run_id=? ORDER BY created_at DESC,id DESC LIMIT 1")
-        .bind(&run.id).fetch_optional(app.db()).await?;
-    let latest_turn = match latest {
-        Some((turn, status, completed)) => {
-            if !matches!(status.as_str(), "completed" | "completed_fallback" | "failed")
-                || !completed.as_deref().is_some_and(|at| at < cutoff.as_str()) { return Ok(false) }
-            Some(turn)
+pub fn claude_idle_evidence(run_id: &str, screen: Option<&str>, background_jobs: u32) -> ClaudeIdleEvidence {
+    use crate::capture::claude::{active_status_row, composer_status_rows, is_mode_row};
+    use ClaudeIdleEvidence::{Idle, Unknown, Working};
+
+    let Some(screen) = screen else { return Unknown };
+    if background_jobs > 0 || crate::compacting::hook_is_active(run_id, chrono::Utc::now()) {
+        return Working;
+    }
+    let lines: Vec<_> = screen.lines().collect();
+    let tail = &lines[lines.len().saturating_sub(18)..];
+    if let Some((status, footer)) = composer_status_rows(tail) {
+        let mode = footer.iter().any(|row| is_mode_row(row));
+        let interrupt = footer.iter().any(|row| {
+            (is_mode_row(row) && row.contains("esc to interrupt"))
+                || (mode && row.trim_start().starts_with("esc to interrupt"))
+        });
+        if interrupt || status.iter().chain(footer).any(|line| active_status_row(line))
+            || crate::background_jobs::parse("claude", &footer.join("\n")) > 0
+        {
+            return Working;
         }
-        None => None,
-    };
+        return Idle;
+    }
+    let slash_menu = tail.iter().any(|line| {
+        line.strip_prefix("  ❯ /").is_some_and(|entry| entry.split_once("  ").is_some())
+    });
+    if slash_menu || menu(&tail.join("\n")) {
+        return Working;
+    }
+    Unknown
+}
+
+async fn working_since(db: &sqlx::SqlitePool, run: &db::Run) -> anyhow::Result<Option<String>> {
+    if let Some(since) = &run.agent_status_since {
+        return Ok(Some(since.clone()));
+    }
+    if run.adopted == 0 {
+        return Ok(None);
+    }
+    let Ok(started) = chrono::DateTime::parse_from_rfc3339(&run.started_at) else { return Ok(None) };
+    let since = db::iso_at(started.with_timezone(&chrono::Utc));
+    let updated = sqlx::query(
+        "UPDATE runs SET agent_status_since=? WHERE id=? AND adopted<>0 AND started_at=?
+         AND state='running' AND ended_at IS NULL AND agent_status='working' AND agent_status_since IS NULL
+         AND pane_id IS ? AND herdr_session IS ? AND native_session_id IS ? AND terminal_id IS ?",
+    )
+    .bind(&since).bind(&run.id).bind(&run.started_at).bind(&run.pane_id).bind(&run.herdr_session)
+    .bind(&run.native_session_id).bind(&run.terminal_id)
+    .execute(db).await?;
+    Ok((updated.rows_affected() == 1).then_some(since))
+}
+
+pub(super) async fn settle_stale_working(app: &impl LcHost, run: &db::Run) -> anyhow::Result<bool> {
+    if run.state != "running" || run.ended_at.is_some() || run.agent_status != "working" {
+        return Ok(false);
+    }
+    let Some(pane) = run.pane_id.as_deref().filter(|p| !p.trim().is_empty()) else { return Ok(false) };
+    if !matches!(db::bot(app.db(), &run.bot_id).await?, Some(bot) if bot.kind == "claude") {
+        return Ok(false);
+    }
+    let cutoff = db::iso_in(-STALE_WORKING_AFTER_SECS);
+    let Some(since) = working_since(app.db(), run).await?.filter(|since| since < &cutoff) else { return Ok(false) };
+    type LastTurn = (String, String, Option<String>);
+    let last: Option<LastTurn> = sqlx::query_as(
+        "SELECT id,status,completed_at FROM turns WHERE run_id=? ORDER BY created_at DESC,id DESC LIMIT 1",
+    ).bind(&run.id).fetch_optional(app.db()).await?;
+    if last.as_ref().is_some_and(|(_, status, completed)| {
+        !matches!(status.as_str(), "completed" | "completed_fallback" | "failed")
+            || !completed.as_deref().is_some_and(|at| at < cutoff.as_str())
+    }) {
+        return Ok(false);
+    }
+    if db::in_flight_turn(app.db(), &run.id).await?.is_some() {
+        return Ok(false);
+    }
+    let last_turn = last.as_ref().map(|(id, _, _)| id.as_str());
     let stamp = Stamp::capture(app, run).await?;
     let client = client_for_run(app, run).await.map_err(|e| anyhow::anyhow!("{e:?}"))?;
     use crate::herdr::AgentStatus;
-    let live = client.pane_get(&pane).await?.and_then(|p| p.agent_status).map(|s| s.normalized());
-    if !matches!(live, Some(AgentStatus::Idle | AgentStatus::Working)) { return Ok(false) }
-    let screen = client.pane_read(&pane, "recent_unwrapped", 160).await?;
-    if !idle_claude_screen(&screen.text) { return Ok(false) }
+    let live = client.pane_get(pane).await?.and_then(|p| p.agent_status).map(|s| s.normalized());
+    if !matches!(live, Some(AgentStatus::Idle | AgentStatus::Working)) {
+        return Ok(false);
+    }
+    let screen = client.pane_read(pane, "recent_unwrapped", 160).await.ok();
+    let background = crate::background_jobs::get(app, &run.id);
+    if claude_idle_evidence(&run.id, screen.as_ref().map(|s| s.text.as_str()), background) != ClaudeIdleEvidence::Idle {
+        return Ok(false);
+    }
     let lock = app.bot_lock(&run.bot_id).await;
     let Ok(guard) = lock.try_lock() else { return Ok(false) };
     let changed = client.fence.run_current(Box::pin(async {
-        if db::bot_host(app.db(), &run.bot_id).await? != client.fence.conn().name { return Ok::<_, anyhow::Error>(false) }
-        let Some(fresh) = db::run(app.db(), &run.id).await? else { return Ok(false) };
-        if !stamp.matches(app, &fresh).await? { return Ok(false) }
-        if super::stuck_turns::hook_active_within(app, &run.bot_id, Duration::from_secs(STALE_WORKING_AFTER_SECS as u64)).await? {
-            return Ok(false);
+        let mut tx = db::begin_write(app.db()).await?;
+        let result = sqlx::query(
+            "UPDATE runs SET agent_status='idle' WHERE id=? AND state='running' AND ended_at IS NULL
+             AND agent_status='working' AND agent_status_since=? AND pane_id IS ? AND herdr_session IS ?
+             AND native_session_id IS ? AND terminal_id IS ? AND host IS ? AND host_generation IS ?
+             AND EXISTS(SELECT 1 FROM bots b JOIN projects p ON p.id=b.project_id
+                        WHERE b.id=runs.bot_id AND b.kind='claude' AND b.deleted_at IS NULL AND p.host=?)
+             AND ? IS (SELECT id FROM turns WHERE run_id=runs.id ORDER BY created_at DESC,id DESC LIMIT 1)
+             AND NOT EXISTS(SELECT 1 FROM turns WHERE run_id=runs.id AND
+                 (status='in_flight' OR completed_at>=?))
+             AND NOT EXISTS(SELECT 1 FROM hook_events e WHERE e.bot_id=runs.bot_id AND e.provider='claude'
+                 AND (e.received_at>=? OR e.processed_at>=?)
+                 AND (json_extract(e.body_json,'$.run_id') IS NULL OR json_extract(e.body_json,'$.run_id')=runs.id)
+                 AND COALESCE(json_extract(e.body_json,'$.payload.hook_event_name'),'')
+                     NOT IN ('SessionStart', 'StatusLine', 'Notification'))",
+        ).bind(&run.id).bind(&since).bind(&stamp.run.pane_id).bind(&stamp.run.herdr_session)
+            .bind(&stamp.run.native_session_id).bind(&stamp.run.terminal_id)
+            .bind(&stamp.host).bind(stamp.generation).bind(&client.fence.conn().name)
+            .bind(last_turn).bind(&cutoff).bind(&cutoff).bind(&cutoff)
+            .execute(&mut *tx).await?;
+        if result.rows_affected() == 0 {
+            return Ok::<_, anyhow::Error>(false);
         }
-        let result = match latest_turn.as_deref() {
-            Some(turn) => sqlx::query(
-                "UPDATE runs SET agent_status='idle' WHERE id=? AND state='running' AND ended_at IS NULL
-                 AND agent_status='working' AND agent_status_since IS ? AND pane_id IS ? AND herdr_session IS ?
-                 AND native_session_id IS ? AND terminal_id IS ? AND host IS ? AND host_generation IS ?
-                 AND EXISTS(SELECT 1 FROM bots b JOIN projects p ON p.id=b.project_id
-                            WHERE b.id=runs.bot_id AND b.kind='claude' AND b.deleted_at IS NULL AND p.host=?)
-                 AND ?=(SELECT id FROM turns WHERE run_id=runs.id ORDER BY created_at DESC,id DESC LIMIT 1)
-                 AND NOT EXISTS(SELECT 1 FROM turns WHERE run_id=runs.id AND status='in_flight')")
-                .bind(&run.id).bind(&since).bind(&stamp.run.pane_id).bind(&stamp.run.herdr_session)
-                .bind(&stamp.run.native_session_id).bind(&stamp.run.terminal_id)
-                .bind(&stamp.host).bind(stamp.generation).bind(&client.fence.conn().name).bind(turn)
-                .execute(app.db()).await?,
-            None => sqlx::query(
-                "UPDATE runs SET agent_status='idle' WHERE id=? AND state='running' AND ended_at IS NULL
-                 AND agent_status='working' AND agent_status_since IS ? AND pane_id IS ? AND herdr_session IS ?
-                 AND native_session_id IS ? AND terminal_id IS ? AND host IS ? AND host_generation IS ?
-                 AND EXISTS(SELECT 1 FROM bots b JOIN projects p ON p.id=b.project_id
-                            WHERE b.id=runs.bot_id AND b.kind='claude' AND b.deleted_at IS NULL AND p.host=?)
-                 AND NOT EXISTS(SELECT 1 FROM turns WHERE run_id=runs.id)")
-                .bind(&run.id).bind(&since).bind(&stamp.run.pane_id).bind(&stamp.run.herdr_session)
-                .bind(&stamp.run.native_session_id).bind(&stamp.run.terminal_id)
-                .bind(&stamp.host).bind(stamp.generation).bind(&client.fence.conn().name)
-                .execute(app.db()).await?,
-        };
-        let changed = result.rows_affected() == 1;
-        if changed && live == Some(AgentStatus::Working) {
-            let receipt = Owned {
-                stamp,
-                turn: String::new(),
-                since: None,
-                authority: client.fence.authority_key(),
-            };
-            owned().lock().unwrap_or_else(|e| e.into_inner()).insert(stale_working_key(&run.id), receipt);
-        }
-        Ok(changed)
+        sqlx::query(
+            "INSERT OR REPLACE INTO claude_idle_receipts
+                (run_id,idle_since,pane_id,herdr_session,native_session_id,terminal_id,host,host_generation,last_turn_id,hook_rowid)
+             SELECT r.id,r.agent_status_since,r.pane_id,r.herdr_session,r.native_session_id,r.terminal_id,r.host,r.host_generation,?,
+                COALESCE((SELECT MAX(rowid) FROM hook_events WHERE bot_id=r.bot_id),0)
+             FROM runs r WHERE r.id=?",
+        ).bind(last_turn).bind(&run.id).execute(&mut *tx).await?;
+        tx.commit().await?;
+        Ok(true)
     })).await.transpose()?.unwrap_or(false);
     drop(guard);
     if changed {
-        tracing::warn!(run = %run.id, turn = latest_turn.as_deref().unwrap_or("none"), working_since = %since, "run stuck at working after its turn completed and the pane is idle; settled to idle");
+        tracing::warn!(run = %run.id, turn = last_turn.unwrap_or("none"), working_since = %since, "run stuck at working after its turn completed and the pane is idle; settled to idle");
         owned().lock().unwrap_or_else(|e| e.into_inner()).remove(&run.id);
         app.emit_bot_status(&run.bot_id).await;
         super::super::queue::schedule_flush_queued(app, &run.bot_id);
@@ -336,28 +383,68 @@ pub(super) async fn settle_stale_working(app: &impl LcHost, run: &db::Run) -> an
     Ok(changed)
 }
 
-fn stale_working_key(run: &str) -> String { format!("stale-working:{run}") }
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ClaudeWorkingReport {
+    NoReceipt,
+    Idle,
+    Working,
+    Unknown,
+}
 
-pub(super) async fn ignores_repeated_working(
-    app: &(impl crate::capabilities::Db + crate::capabilities::HerdrRoutes + crate::hosts::HostsAccess),
+pub(in crate::lifecycle) async fn idle_receipt_activity<'e>(db: impl sqlx::Executor<'e, Database=sqlx::Sqlite>, run: &db::Run) -> sqlx::Result<Option<bool>> {
+    sqlx::query_scalar(
+        "SELECT (
+              c.last_turn_id IS NOT (SELECT id FROM turns WHERE run_id=r.id ORDER BY created_at DESC,id DESC LIMIT 1)
+              OR EXISTS(SELECT 1 FROM turns WHERE run_id=r.id AND status='in_flight')
+              OR EXISTS(
+                 SELECT 1 FROM hook_events e WHERE e.bot_id=r.bot_id AND e.provider='claude'
+                 AND (e.rowid>c.hook_rowid OR e.received_at>c.idle_since)
+                 AND (json_extract(e.body_json,'$.run_id')=r.id OR (
+                      json_extract(e.body_json,'$.run_id') IS NULL AND
+                      json_extract(e.body_json,'$.payload.session_id')=r.native_session_id))
+                 AND json_extract(e.body_json,'$.payload.hook_event_name') IN ('UserPromptSubmit', 'PreToolUse', 'PostToolUse', 'SubagentStart')
+                 AND COALESCE(json_extract(e.body_json,'$.payload.agent_id'),'')=''
+                 AND COALESCE(json_extract(e.body_json,'$.payload.agent_type'),'')=''
+                 AND COALESCE(ltrim(json_extract(e.body_json,'$.payload.prompt')),'') NOT GLOB '[/!]*'
+                 AND COALESCE(json_extract(e.body_json,'$.truncated'),0)=0)
+         )
+         FROM claude_idle_receipts c JOIN runs r ON r.id=c.run_id
+         WHERE r.id=? AND r.agent_status_since IS ? AND r.state='running' AND r.agent_status='idle' AND r.ended_at IS NULL
+         AND r.agent_status_since=c.idle_since AND r.pane_id=c.pane_id AND r.herdr_session IS c.herdr_session
+         AND r.native_session_id IS c.native_session_id AND r.terminal_id IS c.terminal_id
+         AND r.host IS c.host AND r.host_generation IS c.host_generation",
+    ).bind(&run.id).bind(&run.agent_status_since).fetch_optional(db).await
+}
+
+pub(super) async fn claude_working_report(
+    app: &(impl crate::capabilities::Db + crate::capabilities::HerdrRoutes + crate::hosts::HostsAccess + crate::background_jobs::JobCounts),
     run: &db::Run,
-) -> anyhow::Result<bool> {
-    if run.state != "running" || run.agent_status != "idle" { return Ok(false) }
-    let Some(prior) = receipt(&stale_working_key(&run.id)) else { return Ok(false) };
-    let Some(pane) = run.pane_id.as_deref() else { return Ok(false) };
-    let client = client_for_run(app, run).await.map_err(|e| anyhow::anyhow!("{e:?}"))?;
-    if !prior.authority.matches(&client.fence) || db::in_flight_turn(app.db(), &run.id).await?.is_some() {
-        return Ok(false);
+) -> anyhow::Result<ClaudeWorkingReport> {
+    use ClaudeWorkingReport::{Idle, NoReceipt, Unknown, Working};
+    if run.state != "running" || run.agent_status != "idle" {
+        return Ok(NoReceipt);
     }
-    let screen = client.pane_read(pane, "recent_unwrapped", 160).await?;
-    if !idle_claude_screen(&screen.text) { return Ok(false) }
-    client.fence.run_current(Box::pin(async {
-        let Some(fresh) = db::run(app.db(), &run.id).await? else { return Ok(false) };
-        Ok(fresh.agent_status == "idle"
-            && fresh.agent_status_since == run.agent_status_since
-            && prior.stamp.matches(app, &fresh).await?
-            && db::in_flight_turn(app.db(), &run.id).await?.is_none())
-    })).await.transpose().map(|v| v.unwrap_or(false))
+    match idle_receipt_activity(app.db(), run).await? {
+        None => return Ok(NoReceipt),
+        Some(true) => return Ok(Working),
+        Some(false) => {}
+    }
+    let Some(pane) = run.pane_id.as_deref() else { return Ok(Unknown) };
+    let Ok(client) = client_for_run(app, run).await else { return Ok(Unknown) };
+    let screen = client.pane_read(pane, "recent_unwrapped", 160).await.ok();
+    let background = crate::background_jobs::get(app, &run.id);
+    let evidence = claude_idle_evidence(&run.id, screen.as_ref().map(|s| s.text.as_str()), background);
+    Ok(client.fence.run_current(Box::pin(async {
+        match idle_receipt_activity(app.db(), run).await? {
+            None => Ok::<_, sqlx::Error>(Unknown),
+            Some(true) => Ok(Working),
+            Some(false) => Ok(match evidence {
+                ClaudeIdleEvidence::Idle => Idle,
+                ClaudeIdleEvidence::Working => Working,
+                ClaudeIdleEvidence::Unknown => Unknown,
+            }),
+        }
+    })).await.transpose()?.unwrap_or(Unknown))
 }
 
 fn menu_key(run: &str) -> String { format!("menu:{run}") }
