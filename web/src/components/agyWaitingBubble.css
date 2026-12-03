@@ -32,3 +32,22 @@
 .agy-waiting-bubble.stuck .agy-waiting-dot {
   background: var(--warn);
 }
+
+.msg.live.agy-waiting .msg-meta-below {
+  height: auto;
+  flex-wrap: wrap;
+  align-items: flex-start;
+}
+
+.msg.live.agy-waiting .msg-meta-below .msg-meta-left {
+  flex: 1 1 0;
+  flex-wrap: wrap;
+  white-space: normal;
+}
+
+.msg.live.agy-waiting .live-activity {
+  overflow: visible;
+  text-overflow: clip;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
