@@ -33,7 +33,7 @@ pub trait DefaultSessionProjection: Send + Sync {
 ///
 /// This function intentionally does not create/close workspaces or panes. A default-session
 /// agent is adopted as an already-running Run and its pane remains user-owned.
-pub async fn sync(app: &(impl crate::capabilities::BotLocks + crate::capabilities::BotStatusEmit + crate::capabilities::Db + crate::capabilities::Emit + crate::capabilities::Isolation + crate::default_session::DefaultSyncLock + DefaultSessionProjection + crate::events::ports::HostSidePort + crate::events::ports::IngressCommands + crate::events::ports::TurnCommands + crate::herdr::LocalHerdr)) -> Result<()> {
+pub async fn sync(app: &(impl crate::capabilities::BotLocks + crate::capabilities::BotStatusEmit + crate::capabilities::Db + crate::capabilities::Emit + crate::capabilities::Isolation + crate::default_session::DefaultSyncLock + DefaultSessionProjection + crate::events::ports::HostSidePort + crate::events::ports::IngressCommands + crate::events::ports::TurnCommands + crate::herdr::LocalHerdr + crate::capabilities::HerdrRoutes + crate::hosts::HostsAccess)) -> Result<()> {
     if app.isolated() {
         return Ok(());
     }
@@ -104,16 +104,18 @@ pub async fn sync(app: &(impl crate::capabilities::BotLocks + crate::capabilitie
             {
                 continue;
             }
+            let keep_status = status == "working" && run.pane_id.as_deref() == Some(agent.pane_id.as_str())
+                && crate::lifecycle::poller::ignores_repeated_working(app, &run).await.unwrap_or(false);
             let mut tx = app.db().begin().await?;
             sqlx::query(
-                "UPDATE runs SET pane_id=?, workspace_id=?, tab_id=?, agent_status=?, agent_name=?,
+                "UPDATE runs SET pane_id=?, workspace_id=?, tab_id=?, agent_status=COALESCE(?, agent_status), agent_name=?,
                  herdr_session=?, native_session_id=COALESCE(native_session_id, ?), adopted=1, state=CASE WHEN state='starting' THEN 'running' ELSE state END,
                  ended_at=NULL WHERE id=?",
             )
             .bind(&agent.pane_id)
             .bind(&agent.workspace_id)
             .bind(&agent.tab_id)
-            .bind(&status)
+            .bind((!keep_status).then_some(status.as_str()))
             .bind(agent_name)
             .bind(SESSION)
             .bind(crate::lifecycle::dead_panes::herdr_session_id(&agent))

@@ -190,7 +190,7 @@ async fn sweep_with(app: &impl StuckTurnContext, host: Option<&str>, now: Instan
         if turn.id != turn_id {
             continue;
         }
-        if hook_active_within(app, &bot_id, threshold).await {
+        if hook_active_within(app, &bot_id, threshold).await.unwrap_or(false) {
             observe_at(&run_id, "working", now);
             continue;
         }
@@ -220,8 +220,8 @@ async fn sweep_with(app: &impl StuckTurnContext, host: Option<&str>, now: Instan
 }
 
 /// 這顆 bot 在門檻內有沒有收到過回合中的 hook（工具、子代理、Stop…；不含 SessionStart 這種開場事件）。以 daemon 處理的時間
-/// （`processed_at`，本機鐘）判斷，遠端主機的鐘不準也不影響。收件匣表不在（舊 DB）或查不到當作沒有。
-async fn hook_active_within(app: &impl StuckTurnContext, bot_id: &str, threshold: Duration) -> bool {
+/// （`processed_at`，本機鐘）判斷，遠端主機的鐘不準也不影響。
+pub(super) async fn hook_active_within(app: &impl crate::capabilities::Db, bot_id: &str, threshold: Duration) -> Result<bool, sqlx::Error> {
     let since = db::iso_in(-(threshold.as_secs() as i64));
     sqlx::query_scalar::<_, bool>(
         "SELECT EXISTS(SELECT 1 FROM hook_events WHERE bot_id = ? AND processed_at >= ?
@@ -231,7 +231,6 @@ async fn hook_active_within(app: &impl StuckTurnContext, bot_id: &str, threshold
     .bind(&since)
     .fetch_one(app.db())
     .await
-    .unwrap_or(false)
 }
 
 /// 為什麼收：閒置太久（一般），或 claude 的 Session paused 選單剛關掉、沒有回覆（不必等滿閒置門檻）。

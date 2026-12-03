@@ -31,6 +31,13 @@ pub async fn settle_stale_working(app: &impl LcHost, run: &db::Run) -> anyhow::R
     observed_status::settle_stale_working(app, run).await
 }
 
+pub fn ignores_repeated_working<'a>(
+    app: &'a (impl crate::capabilities::Db + crate::capabilities::HerdrRoutes + crate::hosts::HostsAccess),
+    run: &'a db::Run,
+) -> impl std::future::Future<Output = anyhow::Result<bool>> + Send + 'a {
+    Box::pin(observed_status::ignores_repeated_working(app, run))
+}
+
 /// herdr 報 blocked、畫面上卻沒有可回答的提示：改掉狀態（`observed_status::settle_false_blocked`）。回 `true`＝這次改了。
 pub async fn settle_false_blocked(app: &impl LcHost, run: &db::Run) -> anyhow::Result<bool> {
     observed_status::settle_false_blocked(app, run).await

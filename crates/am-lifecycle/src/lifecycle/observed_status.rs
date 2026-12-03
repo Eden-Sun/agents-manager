@@ -27,7 +27,7 @@ impl Stamp {
     pub(super) async fn capture(app: &impl LcHost, run: &db::Run) -> anyhow::Result<Self> {
         Self::capture_inner(app, run).await
     }
-    async fn capture_inner(app: &impl LcHost, run: &db::Run) -> anyhow::Result<Self> {
+    async fn capture_inner(app: &impl crate::capabilities::Db, run: &db::Run) -> anyhow::Result<Self> {
         let (host, generation) = sqlx::query_as("SELECT host,host_generation FROM runs WHERE id=?")
             .bind(&run.id)
             .fetch_one(app.db())
@@ -39,8 +39,8 @@ impl Stamp {
         })
     }
 
-    async fn matches(&self, app: &impl LcHost, fresh: &db::Run) -> anyhow::Result<bool> {
-        let now = Self::capture(app, fresh).await?;
+    async fn matches(&self, app: &impl crate::capabilities::Db, fresh: &db::Run) -> anyhow::Result<bool> {
+        let now = Self::capture_inner(app, fresh).await?;
         Ok(fresh.state == "running"
             && fresh.ended_at.is_none()
             && fresh.bot_id == self.run.bot_id
@@ -242,6 +242,13 @@ pub(super) async fn finish(app: &impl LcHost, run: &str, turn: &str) -> anyhow::
 /// 一個 working 超過這麼久、回合早已收掉的 run 才進安全網。
 const STALE_WORKING_AFTER_SECS: i64 = 120;
 
+fn idle_claude_screen(text: &str) -> bool {
+    !menu(text)
+        && !crate::capture::claude::PARSER.still_busy(text)
+        && crate::background_jobs::parse("claude", text) == 0
+        && crate::capture::claude::composer_visible(text)
+}
+
 /// 防呆（2026-10-30 hub-8p5dpe）：`finish` 的收據在 daemon 重啟、poller 被取代或 40 分鐘上限時會遺失，
 /// 或是 herdr 被工具輸出裡引用到的別顆 pane spinner（例如 `herdr pane read`）騙成持續 `working`，
 /// 導致不再有 `-> idle` 邊、DB 的 working 永遠不動。
@@ -268,19 +275,20 @@ pub(super) async fn settle_stale_working(app: &impl LcHost, run: &db::Run) -> an
     };
     let stamp = Stamp::capture(app, run).await?;
     let client = client_for_run(app, run).await.map_err(|e| anyhow::anyhow!("{e:?}"))?;
-    let live = client.pane_get(&pane).await?;
-    if !live.and_then(|p| p.agent_status).is_some_and(|s| matches!(s.normalized(), crate::herdr::AgentStatus::Idle | crate::herdr::AgentStatus::Working)) { return Ok(false) }
+    use crate::herdr::AgentStatus;
+    let live = client.pane_get(&pane).await?.and_then(|p| p.agent_status).map(|s| s.normalized());
+    if !matches!(live, Some(AgentStatus::Idle | AgentStatus::Working)) { return Ok(false) }
     let screen = client.pane_read(&pane, "recent_unwrapped", 160).await?;
-    if menu(&screen.text)
-        || crate::capture::claude::PARSER.still_busy(&screen.text)
-        || crate::background_jobs::parse("claude", &screen.text) > 0
-        || !crate::capture::claude::composer_visible(&screen.text) { return Ok(false) }
+    if !idle_claude_screen(&screen.text) { return Ok(false) }
     let lock = app.bot_lock(&run.bot_id).await;
     let Ok(guard) = lock.try_lock() else { return Ok(false) };
     let changed = client.fence.run_current(Box::pin(async {
         if db::bot_host(app.db(), &run.bot_id).await? != client.fence.conn().name { return Ok::<_, anyhow::Error>(false) }
         let Some(fresh) = db::run(app.db(), &run.id).await? else { return Ok(false) };
         if !stamp.matches(app, &fresh).await? { return Ok(false) }
+        if super::stuck_turns::hook_active_within(app, &run.bot_id, Duration::from_secs(STALE_WORKING_AFTER_SECS as u64)).await? {
+            return Ok(false);
+        }
         let result = match latest_turn.as_deref() {
             Some(turn) => sqlx::query(
                 "UPDATE runs SET agent_status='idle' WHERE id=? AND state='running' AND ended_at IS NULL
@@ -306,7 +314,17 @@ pub(super) async fn settle_stale_working(app: &impl LcHost, run: &db::Run) -> an
                 .bind(&stamp.host).bind(stamp.generation).bind(&client.fence.conn().name)
                 .execute(app.db()).await?,
         };
-        Ok(result.rows_affected() == 1)
+        let changed = result.rows_affected() == 1;
+        if changed && live == Some(AgentStatus::Working) {
+            let receipt = Owned {
+                stamp,
+                turn: String::new(),
+                since: None,
+                authority: client.fence.authority_key(),
+            };
+            owned().lock().unwrap_or_else(|e| e.into_inner()).insert(stale_working_key(&run.id), receipt);
+        }
+        Ok(changed)
     })).await.transpose()?.unwrap_or(false);
     drop(guard);
     if changed {
@@ -316,6 +334,30 @@ pub(super) async fn settle_stale_working(app: &impl LcHost, run: &db::Run) -> an
         super::super::queue::schedule_flush_queued(app, &run.bot_id);
     }
     Ok(changed)
+}
+
+fn stale_working_key(run: &str) -> String { format!("stale-working:{run}") }
+
+pub(super) async fn ignores_repeated_working(
+    app: &(impl crate::capabilities::Db + crate::capabilities::HerdrRoutes + crate::hosts::HostsAccess),
+    run: &db::Run,
+) -> anyhow::Result<bool> {
+    if run.state != "running" || run.agent_status != "idle" { return Ok(false) }
+    let Some(prior) = receipt(&stale_working_key(&run.id)) else { return Ok(false) };
+    let Some(pane) = run.pane_id.as_deref() else { return Ok(false) };
+    let client = client_for_run(app, run).await.map_err(|e| anyhow::anyhow!("{e:?}"))?;
+    if !prior.authority.matches(&client.fence) || db::in_flight_turn(app.db(), &run.id).await?.is_some() {
+        return Ok(false);
+    }
+    let screen = client.pane_read(pane, "recent_unwrapped", 160).await?;
+    if !idle_claude_screen(&screen.text) { return Ok(false) }
+    client.fence.run_current(Box::pin(async {
+        let Some(fresh) = db::run(app.db(), &run.id).await? else { return Ok(false) };
+        Ok(fresh.agent_status == "idle"
+            && fresh.agent_status_since == run.agent_status_since
+            && prior.stamp.matches(app, &fresh).await?
+            && db::in_flight_turn(app.db(), &run.id).await?.is_none())
+    })).await.transpose().map(|v| v.unwrap_or(false))
 }
 
 fn menu_key(run: &str) -> String { format!("menu:{run}") }
@@ -332,7 +374,7 @@ fn reset_menu_clear_count(key: &str) {
 
 pub(super) fn retain_menu_receipts(active: &[String]) {
     owned().lock().unwrap_or_else(|e| e.into_inner()).retain(|key, _| {
-        key.strip_prefix("menu:").or_else(|| key.strip_prefix("fblocked:")).is_none_or(|run| active.iter().any(|id| id == run))
+        key.strip_prefix("menu:").or_else(|| key.strip_prefix("fblocked:")).or_else(|| key.strip_prefix("stale-working:")).is_none_or(|run| active.iter().any(|id| id == run))
     });
     clears().lock().unwrap_or_else(|e| e.into_inner()).retain(|run, _| active.iter().any(|id| id == run));
 }

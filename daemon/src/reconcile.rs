@@ -27,6 +27,7 @@ pub trait ReconcileHostEnv:
     + BotStatusEmit
     + Isolation
     + HerdrRoutes
+    + crate::hosts::HostsAccess
     + BotOpsPort
     + HostSidePort
     + TurnCommands
@@ -47,6 +48,7 @@ impl<T> ReconcileHostEnv for T where
         + BotStatusEmit
         + Isolation
         + HerdrRoutes
+        + crate::hosts::HostsAccess
         + BotOpsPort
         + HostSidePort
         + TurnCommands
@@ -717,13 +719,15 @@ pub(crate) async fn reconcile_host_locked(app: &impl ReconcileHostEnv, host: &st
                         tracing::warn!(host, bot = %bot.id, error = ?e, "reconcile: could not restore display name");
                     }
                 }
-                let status = agent.agent_status.normalized().as_str().to_string();
+                let status = agent.agent_status.normalized().as_str();
+                let keep_status = status == "working" && run.pane_id.as_deref() == Some(agent.pane_id.as_str())
+                    && crate::lifecycle::poller::ignores_repeated_working(app, &run).await.unwrap_or(false);
                 let mut tx = app.db().begin().await?;
-                sqlx::query("UPDATE runs SET pane_id=?, workspace_id=?, tab_id=?, agent_status=?, agent_name=COALESCE(?, agent_name), herdr_session=COALESCE(herdr_session, ?), native_session_id=COALESCE(native_session_id, ?), terminal_id=COALESCE(terminal_id, ?), state=CASE WHEN state='starting' OR (state='stopping' AND ?=0) THEN 'running' ELSE state END WHERE id=?")
+                sqlx::query("UPDATE runs SET pane_id=?, workspace_id=?, tab_id=?, agent_status=COALESCE(?, agent_status), agent_name=COALESCE(?, agent_name), herdr_session=COALESCE(herdr_session, ?), native_session_id=COALESCE(native_session_id, ?), terminal_id=COALESCE(terminal_id, ?), state=CASE WHEN state='starting' OR (state='stopping' AND ?=0) THEN 'running' ELSE state END WHERE id=?")
                     .bind(&agent.pane_id)
                     .bind(&agent.workspace_id)
                     .bind(&agent.tab_id)
-                    .bind(&status)
+                    .bind((!keep_status).then_some(status))
                     .bind(&found_name)
                     .bind(&session)
                     .bind(crate::lifecycle::dead_panes::herdr_session_id(agent))
