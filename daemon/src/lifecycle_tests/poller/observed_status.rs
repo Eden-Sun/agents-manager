@@ -471,30 +471,112 @@ use crate::lifecycle::poller::observed_status::test_seams::*;
         assert_eq!(status(&f).await, "idle");
     }
 
-    #[tokio::test]
-    async fn a_run_whose_herdr_status_is_stuck_at_working_by_quoted_pane_spinner_is_settled_to_idle() {
-        let f = fixture().await;
-        let quoted_pane_screen = "\
-● Bash(herdr pane read w17:pWQ | tail -25)
-  ⎿  * Slithering… (37m 25s · ↓ 6.2k tokens)
+    const QUOTED_PANE_OUTPUT: &str = "\
+● Bash(herdr pane read w2:pChild | tail -25)
+  ⎿  * Drizzling… (2m 10s · ↓ 1.4k tokens)
      ────────────────────────────────────────────────────
      ❯
      ────────────────────────────────────────────────────
        ⏵⏵ bypass permissions on (shift+tab to cycle) · esc to interrupt
 
-● 都修好了，等發布。
+● 已完成資料核對。
 
-✻ Worked for 5s · done 00:42
+✻ Worked for 5s
 
-────────────────────────────────────────────────────────
-❯
-────────────────────────────────────────────────────────
-  ⏵⏵ bypass permissions on (shift+tab to cycle)
 ";
-        f.env.herdr.agents.lock().unwrap()[0]["agent_status"] = serde_json::json!("working");
-        let run = stale_working(&f, 10, quoted_pane_screen).await;
-        assert!(settle_stale_working(&f.env.app, &run).await.unwrap());
+
+    fn quoted_pane() -> tt::LivePane {
+        tt::LivePane {
+            transcript: QUOTED_PANE_OUTPUT.lines().map(str::to_owned).collect(),
+            width: Some(120),
+            no_spinner: true,
+            ..Default::default()
+        }
+    }
+
+    #[tokio::test]
+    async fn quoted_pane_spinner_does_not_reblock_delivery_or_invent_an_external_turn() {
+        let f = fixture().await;
+        let app = &f.env.app;
+        let pane = f.run.pane_id.as_deref().unwrap();
+        f.env.herdr.agents.lock().unwrap()[0] = json!({
+            "name": "agent", "agent": "claude", "agent_status": "working", "pane_id": pane,
+            "workspace_id": "ws-1", "tab_id": "tab-1",
+        });
+        let terminal = quoted_pane();
+        let run = stale_working(&f, 10, &terminal.render()).await;
+        f.env.herdr.live_pane(pane, terminal);
+        db::set_pane_typed(app.db(), &run.id).await.unwrap();
+        let queued = db::ulid();
+        sqlx::query(
+            "INSERT INTO turns(id,conversation_id,origin,status,delivery,created_at,awaits_idle,prompt_text)
+             SELECT ?,conversation_id,'web','queued','pending',?,1,'Please reply with READY' FROM turns WHERE id=?",
+        )
+        .bind(&queued).bind(db::now()).bind(&f.turn).execute(app.db()).await.unwrap();
+
+        {
+            let lock = app.bot_lock(&run.bot_id).await;
+            let _guard = lock.lock().await;
+            crate::lifecycle::queue::flush_queued_locked(app, &run.bot_id).await.unwrap();
+        }
+        assert_eq!(crate::lifecycle::run_state::turn_status(app, &queued).await, "queued");
+
+        assert!(settle_stale_working(app, &run).await.unwrap());
         assert_eq!(status(&f).await, "idle");
+        assert_eq!(crate::lifecycle::queue::take_scheduled_flush_count(&run.bot_id), 1);
+
+        let event = crate::herdr::Event {
+            event: "pane.agent_status_changed".into(),
+            data: json!({"pane_id": pane, "agent": "claude", "agent_status": "working"}),
+        };
+        crate::runners::events::handle_status(app, crate::config::LOCAL_HOST, "test", &event).await;
+        assert_eq!(status(&f).await, "idle");
+        assert!(db::in_flight_turn(app.db(), &run.id).await.unwrap().is_none());
+
+        let reads = f.env.herdr.calls_to("pane.read").len();
+        crate::reconcile::reconcile_host_locked(app, crate::config::LOCAL_HOST).await.unwrap();
+        assert!(f.env.herdr.calls_to("pane.read").len() > reads);
+        assert_eq!(status(&f).await, "idle");
+
+        {
+            let lock = app.bot_lock(&run.bot_id).await;
+            let _guard = lock.lock().await;
+            crate::lifecycle::queue::flush_queued_locked(app, &run.bot_id).await.unwrap();
+        }
+        let delivered = db::in_flight_turn(app.db(), &run.id).await.unwrap().unwrap();
+        assert_eq!((delivered.id.as_str(), delivered.delivery.as_str()), (queued.as_str(), "ok"));
+        let terminal = f.env.herdr.pane(pane).unwrap();
+        assert_eq!(terminal.transcript.iter().filter(|line| line.contains("Please reply with READY")).count(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_real_spinner_after_settling_stale_working_is_still_reported_as_busy() {
+        let f = fixture().await;
+        let pane = f.run.pane_id.as_deref().unwrap();
+        f.env.herdr.agents.lock().unwrap()[0]["agent_status"] = json!("working");
+        let run = stale_working(&f, 10, &quoted_pane().render()).await;
+        assert!(settle_stale_working(&f.env.app, &run).await.unwrap());
+        f.env.herdr.set_screen(pane, BUSY);
+        let event = crate::herdr::Event {
+            event: "pane.agent_status_changed".into(),
+            data: json!({"pane_id": pane, "agent": "claude", "agent_status": "working"}),
+        };
+        crate::runners::events::handle_status(&f.env.app, crate::config::LOCAL_HOST, "test", &event).await;
+        assert_eq!(status(&f).await, "working");
+    }
+
+    #[tokio::test]
+    async fn a_recent_tool_hook_keeps_stale_working_even_when_the_composer_looks_idle() {
+        let f = fixture().await;
+        let db = f.env.app.db();
+        let run = stale_working(&f, 10, IDLE).await;
+        let hook = json!({"run_id": run.id, "payload": {"hook_event_name": "PostToolUse"}});
+        sqlx::query("INSERT INTO hook_events(id,bot_id,provider,source,body_json,received_at,processed_at)
+            VALUES (?,?,'claude','http',?,?,?)")
+            .bind(db::ulid()).bind(&run.bot_id).bind(hook.to_string()).bind(db::now()).bind(db::now())
+            .execute(db).await.unwrap();
+        assert!(!settle_stale_working(&f.env.app, &run).await.unwrap());
+        assert_eq!(status(&f).await, "working");
     }
 
     #[tokio::test]
@@ -504,7 +586,7 @@ use crate::lifecycle::poller::observed_status::test_seams::*;
         sqlx::query("UPDATE runs SET agent_status='working' WHERE id=?").bind(&f.run.id).execute(f.env.app.db()).await.unwrap();
         sqlx::query("UPDATE runs SET agent_status_since=? WHERE id=?").bind(db::iso_in(-600)).bind(&f.run.id).execute(f.env.app.db()).await.unwrap();
         f.env.herdr.agents.lock().unwrap()[0]["agent_status"] = serde_json::json!("working");
-        f.env.herdr.set_screen(f.run.pane_id.as_deref().unwrap(), IDLE);
+        f.env.herdr.set_screen(f.run.pane_id.as_deref().unwrap(), &quoted_pane().render());
         let run = db::run(f.env.app.db(), &f.run.id).await.unwrap().unwrap();
         assert!(settle_stale_working(&f.env.app, &run).await.unwrap());
         assert_eq!(status(&f).await, "idle");

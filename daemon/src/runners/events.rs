@@ -550,6 +550,10 @@ async fn handle_status_try(app: &Arc<App>, host: &str, session: &str, ev: &crate
             return;
         }
     }
+    if status == "working" && crate::lifecycle::poller::ignores_repeated_working(app, &run).await.unwrap_or(false) {
+        clear_status_repair(app, &key);
+        return;
+    }
     crate::dangerous_rm::on_herdr_status(&run.id);
     let prev = run.agent_status.clone();
     app.observe_agent_status(&run.id, &status);
