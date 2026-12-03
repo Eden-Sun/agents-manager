@@ -214,6 +214,7 @@
         let bot = crate::testing::claude_bot(&env.app, &env.project_id, "alfa").await;
         let outbox = ensure(&env.app.data_dir, &bot.id).unwrap();
         std::fs::write(outbox.join("test.pdf"), b"%PDF-1.4").unwrap();
+        std::fs::write(outbox.join("demo.mp4"), b"\x00\x00\x00\x18ftypmp42").unwrap();
         std::fs::write(outbox.join("test.html"), b"<script>alert(1)</script>").unwrap();
         std::fs::write(outbox.join("test.svg"), b"<svg><script>alert(1)</script></svg>").unwrap();
 
@@ -224,6 +225,14 @@
         assert!(resp_pdf.headers().get(header::CONTENT_DISPOSITION).unwrap().to_str().unwrap().starts_with("inline; filename="));
         assert_eq!(resp_pdf.headers().get(header::CONTENT_SECURITY_POLICY).unwrap(), "sandbox; default-src 'none'");
         assert_eq!(resp_pdf.headers().get(header::X_CONTENT_TYPE_OPTIONS).unwrap(), "nosniff");
+
+        let q_mp4: std::collections::HashMap<_, _> = [("path".to_string(), "demo.mp4".to_string()), ("inline".to_string(), "1".to_string())].into();
+        let resp_mp4 = file(State(env.app.clone()), UrlPath(bot.id.clone()), Query(q_mp4)).await.unwrap();
+        assert_eq!(resp_mp4.status(), StatusCode::OK);
+        assert_eq!(resp_mp4.headers().get(header::CONTENT_TYPE).unwrap(), "video/mp4");
+        assert!(resp_mp4.headers().get(header::CONTENT_DISPOSITION).unwrap().to_str().unwrap().starts_with("inline; filename="));
+        assert_eq!(resp_mp4.headers().get(header::CONTENT_SECURITY_POLICY).unwrap(), "sandbox; default-src 'none'");
+        assert_eq!(resp_mp4.headers().get(header::X_CONTENT_TYPE_OPTIONS).unwrap(), "nosniff");
 
         let q_html: std::collections::HashMap<_, _> = [("path".to_string(), "test.html".to_string()), ("inline".to_string(), "1".to_string())].into();
         let resp_html = file(State(env.app.clone()), UrlPath(bot.id.clone()), Query(q_html)).await.unwrap();

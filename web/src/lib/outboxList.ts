@@ -196,6 +196,7 @@ export function isPreviewableImage(name: string): boolean {
 
 export const INLINE_PREVIEW_EXTENSIONS: readonly string[] = [
   'pdf',
+  'mp4',
   'png',
   'jpg',
   'jpeg',

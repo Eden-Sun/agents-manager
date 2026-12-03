@@ -142,7 +142,7 @@ test('子資料夾裡的檔：相對路徑拆成資料夾前綴與檔名（存�
 })
 
 test('isBrowserPreviewable：PDF、點陣圖、純文字與 JSON 可開新分頁預覽，可執行內容（SVG/HTML）不可', () => {
-  for (const n of ['demo.pdf', 'doc.PDF', 'a.png', 'b.jpg', 'c.jpeg', 'd.gif', 'e.webp', 'f.txt', 'g.log', 'h.md', 'i.csv', 'j.tsv', 'k.json']) {
+  for (const n of ['demo.pdf', 'doc.PDF', 'clip.mp4', 'clip.MP4', 'a.png', 'b.jpg', 'c.jpeg', 'd.gif', 'e.webp', 'f.txt', 'g.log', 'h.md', 'i.csv', 'j.tsv', 'k.json']) {
     assert.equal(isBrowserPreviewable(n), true, `${n} 應該可預覽`)
     assert.equal(isBrowserPreviewable(`folder/${n}`), true, `子路徑 ${n} 應該可預覽`)
   }
@@ -153,7 +153,7 @@ test('isBrowserPreviewable：PDF、點陣圖、純文字與 JSON 可開新分頁
 
 test('前端 isBrowserPreviewable 白名單與後端 is_inline_allowed 完全相同（issue #1868）', () => {
   const backendExtensions = [
-    'pdf', 'png', 'jpg', 'jpeg', 'gif', 'webp', 'txt', 'log', 'md', 'csv', 'tsv', 'json',
+    'pdf', 'mp4', 'png', 'jpg', 'jpeg', 'gif', 'webp', 'txt', 'log', 'md', 'csv', 'tsv', 'json',
   ]
   assert.deepEqual(
     [...INLINE_PREVIEW_EXTENSIONS].sort(),
