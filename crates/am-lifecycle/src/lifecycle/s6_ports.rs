@@ -440,7 +440,8 @@ pub trait StopServices: Send + Sync {
     fn lock_bot_for_stop<'a>(&'a self, bot_id: &'a str) -> impl Future<Output = Box<dyn am_ports::BotLockGuard + 'static>> + Send + 'a;
     fn notify_bot_status(&self, bot_id: &str) -> impl Future<Output = ()> + Send;
     fn publish_lifecycle_event(&self, kind: &str, payload: Value) -> impl Future<Output = ()> + Send;
-    fn refresh_background_jobs(&self, run: &db::Run, kind: &str) -> impl Future<Output = ()> + Send;
+    /// 現場讀一次背景工作數；`false`＝這次沒讀到，帳維持原樣。
+    fn refresh_background_jobs(&self, run: &db::Run, kind: &str) -> impl Future<Output = bool> + Send;
     fn background_jobs_count(&self, run_id: &str) -> Option<u32>;
     fn fail_in_flight(&self, run_id: &str, note: &str) -> impl Future<Output = anyhow::Result<()>> + Send;
     fn note_user_interrupt_of(
@@ -529,6 +530,7 @@ pub trait QueueServices: Send + Sync {
         run: &db::Run,
         bot: &db::Bot,
         text: &str,
+        force_pane: bool,
         waited_for_log: bool,
     ) -> impl Future<Output = anyhow::Result<crate::lifecycle::delivery::Delivered>> + Send;
     fn fail_in_flight(&self, run_id: &str, note: &str) -> impl Future<Output = anyhow::Result<()>> + Send;
@@ -546,6 +548,8 @@ pub trait QueueServices: Send + Sync {
 
 pub trait QueueContext:
     crate::capabilities::Db
+    + crate::capabilities::Emit
+    + IdentityAccess
     + crate::capabilities::HerdrRoutes
     + crate::hosts::HostsAccess
     + crate::background_jobs::JobCounts
@@ -690,6 +694,8 @@ pub trait RestartHoldHostServices: Send + Sync {
 
 impl<T> QueueContext for T where
     T: crate::capabilities::Db
+        + crate::capabilities::Emit
+        + IdentityAccess
         + crate::capabilities::HerdrRoutes
         + crate::hosts::HostsAccess
         + crate::background_jobs::JobCounts

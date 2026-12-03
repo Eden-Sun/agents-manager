@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useStore } from '../store/store'
+import { inFlightTurn, useStore } from '../store/store'
 import { useT } from '../lib/i18n'
 import {
   backgroundAge,
@@ -8,18 +8,20 @@ import {
   backgroundLabel,
   backgroundShortLabel,
   backgroundStuck,
+  backgroundStuckDetail,
   backgroundStuckLabel,
   backgroundTaskLines,
   cronLabel,
 } from '../lib/backgroundJobs'
 import './backgroundJobs.css'
 
-function useBackground(botId: string): { n: number; kind: string; age: string | null; stuck: boolean } {
+function useBackground(botId: string): { n: number; kind: string; age: string | null; stuck: boolean; turnOpen: boolean } {
   const n = useStore((s) => backgroundJobs(s.runs[botId]))
   const kind = useStore((s) => s.bots.find((b) => b.id === botId)?.kind ?? 'claude')
   const age = useStore((s) => backgroundAge(s.runs[botId]))
   const stuck = useStore((s) => backgroundStuck(s.runs[botId]))
-  return { n, kind, age, stuck }
+  const turnOpen = useStore((s) => s.runs[botId]?.agy_waiting != null && inFlightTurn(s, botId) !== null)
+  return { n, kind, age, stuck, turnOpen }
 }
 
 export function BackgroundJobsBadge({
@@ -32,10 +34,10 @@ export function BackgroundJobsBadge({
   fallback?: React.ReactNode
 }) {
   const t = useT()
-  const { n, kind, age, stuck } = useBackground(botId)
+  const { n, kind, age, stuck, turnOpen } = useBackground(botId)
   if (n === 0) return <>{fallback}</>
   const ageT = age ? t('已持續 {age}。', { age }) : ''
-  const title = backgroundDetail(kind, n) + ageT
+  const title = stuck && turnOpen ? backgroundStuckDetail(age ?? t('超過 1 小時'), true) : backgroundDetail(kind, n, turnOpen) + ageT
   const label = stuck ? backgroundStuckLabel(n) : backgroundLabel(n)
   if (variant === 'mini') {
     return (
@@ -55,13 +57,13 @@ export function BackgroundJobsBadge({
 
 export function BackgroundJobsBar({ botId }: { botId: string }) {
   const t = useT()
-  const { n, kind, age, stuck } = useBackground(botId)
+  const { n, kind, age, stuck, turnOpen } = useBackground(botId)
   const lines = useStore((s) => backgroundTaskLines(s.runs[botId]).join('\n'))
   const cron = useStore((s) => cronLabel(s.runs[botId]))
   const [open, setOpen] = useState(false)
   if (n === 0) return null
   const ageT = age ? t('已持續 {age}。', { age }) : ''
-  const detail = stuck ? t('已持續 {age}，可能卡住或忘了收；要停就到 pane 裡處理。', { age: age ?? t('超過 1 小時') }) : backgroundDetail(kind, n) + ageT
+  const detail = stuck ? backgroundStuckDetail(age ?? t('超過 1 小時'), turnOpen) : backgroundDetail(kind, n, turnOpen) + ageT
   return (
     <div className={`bg-jobs-bar${stuck ? ' bg-jobs-stuck' : ''}${open ? ' open' : ''}`} role="status">
       <button type="button" className="bg-jobs-summary" aria-expanded={open} title={detail} onClick={() => setOpen((v) => !v)}>

@@ -2,6 +2,7 @@
 mod agent_md;
 mod agy_session;
 mod agy_images;
+mod agy_insert;
 mod agy_tests;
 mod background_jobs;
 mod blocked_reason;

@@ -57,7 +57,7 @@ pub fn forget_memo_for_test(bot_id: &str, client_request_id: &str) {
     memo().lock().unwrap().remove(&(bot_id.to_string(), client_request_id.to_string()));
 }
 
-fn text_hash(text: &str) -> String {
+pub(super) fn text_hash(text: &str) -> String {
     use sha2::{Digest, Sha256};
     format!("{:x}", Sha256::digest(text.as_bytes()))
 }
@@ -73,7 +73,7 @@ fn remember(key: &(String, String), state: &Steered) {
 }
 
 /// DB 裡這個 (bot, crid) 的帳。字不同（hash 對不上）的由呼叫端回 409。
-async fn load(db: &sqlx::SqlitePool, key: &(String, String)) -> Result<Option<(String, String, String, Option<String>)>, sqlx::Error> {
+pub(super) async fn load(db: &sqlx::SqlitePool, key: &(String, String)) -> Result<Option<(String, String, String, Option<String>)>, sqlx::Error> {
     sqlx::query_as("SELECT turn_id, text_hash, delivery, message_id FROM codex_steers WHERE bot_id = ? AND client_request_id = ?")
         .bind(&key.0)
         .bind(&key.1)
@@ -81,7 +81,7 @@ async fn load(db: &sqlx::SqlitePool, key: &(String, String)) -> Result<Option<(S
         .await
 }
 
-fn delivery_of(stored: &str) -> &'static str {
+pub(super) fn delivery_of(stored: &str) -> &'static str {
     match stored {
         "ok" => "ok",
         "unverified" => "unverified",
@@ -129,15 +129,7 @@ pub async fn steer(
         Ok(plan) => plan,
         Err(not) => return Err(super::composer_draft::with_draft(client, run, bot, not_attempted_error(&run.id, not)).await),
     };
-    sqlx::query("INSERT INTO codex_steers (bot_id, client_request_id, turn_id, text_hash, delivery, message_id, created_at) VALUES (?,?,?,?,'pending',NULL,?)")
-        .bind(&key.0)
-        .bind(&key.1)
-        .bind(&turn.id)
-        .bind(text_hash(text))
-        .bind(db::now())
-        .execute(app.db())
-        .await
-        .map_err(up)?;
+    open_pending(app.db(), &key, &turn.id, text).await.map_err(up)?;
     let delivery = match app.execute_delivery(client, run, bot, deliver, plan).await {
         Ok(Delivered::Submitted) => "ok",
         Ok(Delivered::Handed | Delivered::Unverified) => "unverified",
@@ -158,7 +150,7 @@ pub async fn steer(
             "unknown"
         }
     };
-    if let Err(e) = sqlx::query("UPDATE codex_steers SET delivery = ? WHERE bot_id = ? AND client_request_id = ?").bind(delivery).bind(&key.0).bind(&key.1).execute(app.db()).await {
+    if let Err(e) = record_delivery(app.db(), &key, delivery).await {
         tracing::warn!(bot = %bot.name, error = %e, "codex steer 送達結果沒寫進帳，重送時會當成 unknown");
     }
     let state = Steered { text: text.to_string(), turn_id: turn.id.clone(), delivery, message_id: None };
@@ -166,8 +158,25 @@ pub async fn steer(
     finish(app, bot, key, state).await
 }
 
+/// 打字之前先記一筆 `pending`（agy 插話也用這本帳，[`super::agy_insert`]）。
+pub(super) async fn open_pending(db: &sqlx::SqlitePool, key: &(String, String), turn_id: &str, text: &str) -> Result<(), sqlx::Error> {
+    sqlx::query("INSERT INTO codex_steers (bot_id, client_request_id, turn_id, text_hash, delivery, message_id, created_at) VALUES (?,?,?,?,'pending',NULL,?)")
+        .bind(&key.0)
+        .bind(&key.1)
+        .bind(turn_id)
+        .bind(text_hash(text))
+        .bind(db::now())
+        .execute(db)
+        .await
+        .map(|_| ())
+}
+
+pub(super) async fn record_delivery(db: &sqlx::SqlitePool, key: &(String, String), delivery: &str) -> Result<(), sqlx::Error> {
+    sqlx::query("UPDATE codex_steers SET delivery = ? WHERE bot_id = ? AND client_request_id = ?").bind(delivery).bind(&key.0).bind(&key.1).execute(db).await.map(|_| ())
+}
+
 /// 一個字都沒進 pane：把先寫的 pending 帳撤掉，同一個 request id 才能原樣重送。
-async fn forget_pending(app: &impl super::s6_ports::CodexSteerContext, key: &(String, String)) {
+pub(super) async fn forget_pending(app: &impl crate::capabilities::Db, key: &(String, String)) {
     if let Err(e) = sqlx::query("DELETE FROM codex_steers WHERE bot_id = ? AND client_request_id = ? AND delivery = 'pending'").bind(&key.0).bind(&key.1).execute(app.db()).await {
         tracing::warn!(error = %e, "could not drop the pending codex steer record");
     }

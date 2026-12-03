@@ -13,6 +13,8 @@ pub use crate::hook_body::HookBody;
 
 #[path = "hookrecv/codex_tool_blocks.rs"]
 mod codex_tool_blocks;
+#[path = "hookrecv/agy_turns.rs"]
+mod agy_turns;
 
 /// 驗 per-bot token → **寫進耐久收件匣並 commit** → 才回 200（SPEC §3.1、issue #70）。
 ///
@@ -967,7 +969,14 @@ async fn replace_fallback_reply(
             .bind(&turn.id)
             .fetch_all(&mut *tx)
             .await?;
-    let Some((latest, _)) = rows.first().filter(|_| rows.iter().all(|(_, src)| src == "terminal_fallback")) else {
+    let agy: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM conversations c JOIN bots b ON b.id = c.bot_id WHERE c.id = ? AND b.kind = 'agy')")
+        .bind(&turn.conversation_id)
+        .fetch_one(&mut *tx)
+        .await?;
+    if agy && rows.first().is_some_and(|(_, src)| src != "terminal_fallback") {
+        return finish_after_kept_replies(app, tx, turn, body_text, session_id, native_turn_id, event_id).await;
+    }
+    let Some((latest, _)) = rows.first().filter(|_| agy || rows.iter().all(|(_, src)| src == "terminal_fallback")) else {
         stamp_late_hook_keys(&mut tx, &turn.id, session_id, native_turn_id, event_id).await?;
         tx.commit().await?;
         tracing::info!(turn = %turn.id, "late hook dropped; the turn already has a hook reply");
@@ -995,6 +1004,33 @@ async fn replace_fallback_reply(
     tx.commit().await?;
     tracing::info!(turn = %turn.id, msg = %latest, "late hook replaced the terminal-fallback reply with the transcript's");
     if let Some(bot_id) = bot_id {
+        app.emit_message_added(&bot_id, message).await;
+    }
+    app.emit_turn(&turn.id).await;
+    Ok(())
+}
+
+/// agy 的回合已經留著進行中的回覆（#2266），遲到的是最後那一段：接在後面，不蓋掉前面的。
+async fn finish_after_kept_replies(
+    app: &impl crate::events::ports::TurnCommands,
+    mut tx: sqlx::Transaction<'_, sqlx::Sqlite>,
+    turn: &db::Turn,
+    body_text: &str,
+    session_id: &Option<String>,
+    native_turn_id: &Option<String>,
+    event_id: Option<&str>,
+) -> Result<()> {
+    if tx.set_status_on(&turn.id, "completed_fallback", "completed", "遲到的 hook 補上最後一段回覆").await?
+        != lifecycle::turn_controller::Outcome::Applied
+    {
+        tx.commit().await?;
+        return Ok(());
+    }
+    stamp_late_hook_keys(&mut tx, &turn.id, session_id, native_turn_id, event_id).await?;
+    let added = agy_turns::append_reply_tx(&mut tx, turn, body_text, event_id).await?;
+    let bot_id: String = sqlx::query_scalar("SELECT bot_id FROM conversations WHERE id = ?").bind(&turn.conversation_id).fetch_one(&mut *tx).await?;
+    tx.commit().await?;
+    if let Some(message) = added {
         app.emit_message_added(&bot_id, message).await;
     }
     app.emit_turn(&turn.id).await;
@@ -1595,9 +1631,13 @@ async fn process_locked_for_with_outcome<H: HookHost>(
         }
     }
 
-    if provider == "agy" && matches!(&kind, HookKind::TurnComplete { .. }) {
+    let mut agy_older = None;
+    if provider == "agy" && matches!(&kind, HookKind::TurnComplete { .. } | HookKind::TurnFailed { .. }) {
         if let Some(r) = &run {
-            lifecycle::agy_busy::clear(&r.id);
+            agy_older = Box::pin(agy_turns::older_owner(app, r, body)).await?;
+            if agy_older.is_none() && matches!(&kind, HookKind::TurnComplete { .. }) {
+                lifecycle::agy_busy::clear(&r.id);
+            }
         }
     }
     if provider == "claude" && matches!(&kind, HookKind::TurnComplete { .. }) {
@@ -1657,9 +1697,7 @@ async fn process_locked_for_with_outcome<H: HookHost>(
             }
             if provider == "agy" && why == lifecycle::agy_busy::NOT_IDLE_REASON {
                 if let Some(r) = &run {
-                    if let Some(t) = db::in_flight_turn(app.db(), &r.id).await? {
-                        lifecycle::agy_busy::mark_not_idle(&r.id, &t.id);
-                    }
+                    Box::pin(agy_turns::not_idle(app, &bot, r, body, event_id)).await?;
                 }
             }
             tracing::debug!("hook ignored");
@@ -1720,6 +1758,10 @@ async fn process_locked_for_with_outcome<H: HookHost>(
                 tracing::info!(bot = %bot.name, ?reason, "StopFailure 但這顆 bot 沒有活著的 run：沒有回合可收");
                 return Ok(());
             };
+            if let Some(older) = &agy_older {
+                tracing::info!(bot = %bot.name, turn = %older.id, ?reason, "agy 遲到的失敗 Stop 是更早那一回合的：不碰現在這一則");
+                return Ok(());
+            }
             let Some(t) = db::in_flight_turn(app.db(), &r.id).await? else {
                 tracing::info!(bot = %bot.name, ?reason, "StopFailure 但沒有 in-flight turn：後到的訊號，不開新回合");
                 return Ok(());
@@ -1751,6 +1793,16 @@ async fn process_locked_for_with_outcome<H: HookHost>(
             let s = |a: &str, b: &str| body.payload.get(a).or_else(|| body.payload.get(b)).and_then(Value::as_str).map(str::trim).filter(|v| !v.is_empty());
             if let Some(r) = &run {
                 let mut emit = false;
+                let agent_state = s("agent_state", "agentState");
+                let task_count = body.payload.get("task_count").or_else(|| body.payload.get("taskCount")).and_then(Value::as_u64).unwrap_or(0) as u32;
+                let pending_input = body.payload.get("pending_input_count").or_else(|| body.payload.get("pendingInputCount")).and_then(Value::as_u64).unwrap_or(0) as u32;
+                let confirm_pending = body.payload.get("tool_confirmation_pending").or_else(|| body.payload.get("toolConfirmationPending")).and_then(Value::as_bool).unwrap_or(false);
+                let reported_at = body.received_at.as_deref().and_then(|t| chrono::DateTime::parse_from_rfc3339(t).ok()).map(|t| t.with_timezone(&chrono::Utc));
+                lifecycle::agy_busy::hydrate(r);
+                if !lifecycle::agy_busy::note_statusline_at(&r.id, agent_state, task_count, pending_input, confirm_pending, reported_at) {
+                    tracing::debug!(run = %r.id, "agy statusLine older than the one already applied; ignored");
+                    return Ok(());
+                }
                 if let Some(conv) = s("conversationId", "conversation_id") {
                     let result = sqlx::query("UPDATE runs SET native_session_id = ? WHERE id = ? AND native_session_id IS NOT ?")
                         .bind(conv)
@@ -1762,11 +1814,6 @@ async fn process_locked_for_with_outcome<H: HookHost>(
                         emit = true;
                     }
                 }
-                let agent_state = s("agent_state", "agentState");
-                let task_count = body.payload.get("task_count").or_else(|| body.payload.get("taskCount")).and_then(Value::as_u64).unwrap_or(0) as u32;
-                let pending_input = body.payload.get("pending_input_count").or_else(|| body.payload.get("pendingInputCount")).and_then(Value::as_u64).unwrap_or(0) as u32;
-                let confirm_pending = body.payload.get("tool_confirmation_pending").or_else(|| body.payload.get("toolConfirmationPending")).and_then(Value::as_bool).unwrap_or(false);
-                lifecycle::agy_busy::note_statusline(&r.id, agent_state, task_count, pending_input, confirm_pending);
                 if confirm_pending {
                     if r.agent_status != "blocked" {
                         let prev = r.agent_status.clone();
@@ -1800,6 +1847,7 @@ async fn process_locked_for_with_outcome<H: HookHost>(
                     },
                     None => rich,
                 }) {
+                    let rich = lifecycle::agy_busy::stamp_reported_at(&rich, r.status_json.as_deref(), reported_at);
                     if r.status_json.as_deref() != Some(rich.as_str()) {
                         crate::cache_clock::on_statusline(&r.id, r.status_json.as_deref(), Some(&rich), &db::now());
                         sqlx::query("UPDATE runs SET status_json = ? WHERE id = ?")
@@ -1813,6 +1861,9 @@ async fn process_locked_for_with_outcome<H: HookHost>(
                 app.adopt_statusline_model(r, &body.payload).await;
                 if emit {
                     app.emit_bot_status(&bot.id).await;
+                }
+                if agent_state == Some("idle") && !confirm_pending {
+                    app.schedule_flush_queued(&bot.id);
                 }
             }
             Ok(())
@@ -2010,6 +2061,9 @@ async fn process_locked_for_with_outcome<H: HookHost>(
                 if provider == "agy" {
                     let is_local = matches!(db::bot_host(app.db(), &bot.id).await, Ok(h) if h == crate::config::LOCAL_HOST);
                     confirm_agy_pre_invocation_delivery(app, r, body, is_local, admitted.is_some()).await?;
+                    if admitted.is_some() {
+                        Box::pin(agy_turns::confirm_supplement(app, &bot, r, body)).await?;
+                    }
                 }
             }
             Ok(())
@@ -2059,6 +2113,12 @@ async fn process_locked_for_with_outcome<H: HookHost>(
                     *accepted_turn_id = Some(turn);
                     return Ok(());
                 }
+            }
+
+            if let Some(older) = &agy_older {
+                Box::pin(agy_turns::settle_older(app, &bot.id, older, assistant.as_deref().unwrap_or_default(), &session_id, event_id)).await?;
+                *accepted_turn_id = Some(older.id.clone());
+                return Ok(());
             }
 
             let handled = Box::pin(async {
@@ -2203,7 +2263,7 @@ async fn process_locked_for_with_outcome<H: HookHost>(
                             added.extend(store_resent_prompt_tx(&mut tx, &conv, &t, run.as_ref(), &text.0, text.1.as_deref()).await?);
                         }
                     }
-                    if !body_text.is_empty() {
+                    if !body_text.is_empty() && !agy_turns::repeats_last_reply(&mut tx, &provider, &t.id, &body_text).await? {
                         added.push(tx.insert_message_tx(&conv, Some(&t.id), "assistant", &body_text, "hook", false, None).await?);
                     }
                     tx.commit().await?;

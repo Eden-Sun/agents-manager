@@ -168,7 +168,9 @@ fn submit_composer(p: &mut LivePane) {
             return;
         }
     }
-    p.notice = None;
+    if !p.agy {
+        p.notice = None;
+    }
     let rows: Vec<String> = p.composer.drain(..).collect();
     if let (Some(path), false) = (&p.transcript_file, rows.is_empty()) {
         use std::io::Write as _;
@@ -216,6 +218,11 @@ impl LivePane {
             return out;
         }
         for line in &self.transcript {
+            if self.agy {
+                out.push_str(&line.replacen("❯ ", "> ", 1));
+                out.push('\n');
+                continue;
+            }
             out.push_str(line);
             if self.pad_echo && line.starts_with("❯ ") {
                 let cols = self.width.unwrap_or(120) as usize;
@@ -234,6 +241,10 @@ impl LivePane {
                 Some((first, _)) => out.push_str(&format!("> {first}\n")),
             }
             out.push_str(&format!("{rule}\n"));
+            if let Some(footer) = &self.notice {
+                out.push_str(footer);
+                out.push('\n');
+            }
             return out;
         }
         if self.boxed {
@@ -1018,6 +1029,11 @@ impl MockHerdr {
     /// [`MockHerdr::pane`].
     pub fn live_pane(&self, pane_id: &str, pane: LivePane) {
         self.live.lock().unwrap().insert(pane_id.to_string(), pane);
+    }
+
+    /// 這顆 pane 之後改用 [`Self::set_screen`] 的固定畫面。
+    pub fn drop_live_pane(&self, pane_id: &str) {
+        self.live.lock().unwrap().remove(pane_id);
     }
 
     pub fn pane(&self, pane_id: &str) -> Option<LivePane> {

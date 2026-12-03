@@ -143,6 +143,10 @@ interface MockRun {
   cache_compacted?: boolean
   keep_warm_skip?: boolean
   keep_warm_replied_at?: string | null
+  background_jobs?: number
+  background_since?: string | null
+  background_stuck?: boolean
+  agy_waiting?: { tasks: number; reported_at: string; on_screen: boolean } | null
 }
 
 const MOCK_CACHE_AGE_MIN = [3, 48, 57, 30, 50, 75]
@@ -4095,6 +4099,33 @@ export class MockTransport implements Transport {
     this.emitBotStatus(botId)
   }
 
+  agyWaitingScene(botId: string, { tasks = 1, minutes = 2, stale = false, queued = 1, english = false } = {}) {
+    const bot = this.bots.find((b) => b.id === botId)
+    const run = this.activeRun(botId)
+    if (!bot || !run) return
+    Object.assign(bot, { kind: 'agy', model: 'gemini-4-neon-high' })
+    setAgentStatus(run, 'idle')
+    const at = new Date(Date.now() - minutes * 60_000).toISOString()
+    Object.assign(run, {
+      status: null, turn_error: null, runtime_model: 'gemini-4-neon-high', background_jobs: stale ? 0 : tasks, background_since: at, background_stuck: minutes >= 60,
+      agy_waiting: { tasks, reported_at: at, on_screen: !stale },
+    })
+    const conversation_id = this.conv(botId)
+    this.turns = this.turns.filter((t) => t.bot_id !== botId || t.status === 'completed')
+    const turn = (id: string, status: MockTurn['status']) => {
+      this.turns.push({ id, conversation_id, run_id: status === 'queued' ? '' : run.id, bot_id: botId, origin: 'web', status, delivery: 'ok', client_request_id: id, created_at: now(), completed_at: null, awaits_idle: status === 'queued' ? 1 : 0 })
+      return { conversation_id, turn_id: id, bot_id: botId, incomplete: 0 }
+    }
+    const open = turn(`agy_wait_${this.turns.length}`, 'in_flight')
+    const user = { role: 'user', source: 'web' } as const
+    this.addMessage({ ...open, ...user, content: english ? 'Check the release build every 2 minutes and tell me when it is done.' : '每 2 分鐘看一次 release 建置，好了跟我說。' })
+    this.addMessage({ ...open, role: 'assistant', source: 'hook', content: english ? 'Timer set. First check: 41% done.' : '已排定計時器。第一次檢查：完成 41%。' })
+    this.addMessage({ ...open, ...user, sent_via: 'supplement', content: english ? 'Also watch the test job.' : '順便也看測試那一個。' })
+    this.addMessage({ ...open, role: 'assistant', source: 'hook', content: english ? 'OK, watching both now.' : '好，兩個一起看。' })
+    if (queued > 0) this.addMessage({ ...turn(`agy_queue_${this.turns.length}`, 'queued'), ...user, content: english ? 'Cancel the timer, I will check it myself.' : '計時器取消，我自己看。' })
+    this.forceResync()
+  }
+
   setComposerDraft(botId: string, text: string | null) {
     this.composerDrafts.set(botId, text)
     this.emit('composer_draft', { bot_id: botId, run_id: this.activeRun(botId)?.id ?? null, present: Boolean(text) })
@@ -4590,6 +4621,7 @@ function installDevHelpers(mock: MockTransport) {
     herdrUpdate: (opts?: MockHerdrOpts) => mock.herdrUpdate.seed(opts),
     runtime: (botIdOrName: string, patch: { runtime_model?: string | null; runtime_fast?: boolean; agent_status?: MockRun['agent_status'] }) =>
       mock.setRuntime(mock.botIdByName(botIdOrName) ?? botIdOrName, patch),
+    agyWaiting: (botIdOrName: string, opts?: Parameters<MockTransport['agyWaitingScene']>[1]) => mock.agyWaitingScene(mock.botIdByName(botIdOrName) ?? botIdOrName, opts),
     cacheAge: (botIdOrName: string, minutesAgo: number, compacted = false) => mock.setCacheAge(mock.botIdByName(botIdOrName) ?? botIdOrName, minutesAgo, compacted),
     keepWarmReply: (botIdOrName: string) => mock.simulateKeepWarmReply(mock.botIdByName(botIdOrName) ?? botIdOrName),
     patchBot: (botIdOrName: string, body: Rec) =>

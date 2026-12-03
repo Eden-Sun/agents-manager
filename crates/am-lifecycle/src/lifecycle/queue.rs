@@ -57,11 +57,11 @@ pub async fn flush_queued_locked<C: QueueContext>(app: &C, bot_id: &str) -> anyh
 }
 
 async fn flush_queued_inner<C: QueueContext>(app: &C, bot_id: &str) -> anyhow::Result<()> {
-    match db::bot(app.db(), bot_id).await? {
+    let agy = match db::bot(app.db(), bot_id).await? {
         Some(bot) if crate::config::is_api_kind(&bot.kind) => return Ok(()),
-        Some(_) => {},
+        Some(bot) => bot.kind == "agy",
         None => anyhow::bail!("queued bot is unavailable"),
-    }
+    };
     match app.bot_handed_off_to(bot_id).await {
         Ok(None) => {}
         Ok(Some(to)) => {
@@ -83,6 +83,9 @@ async fn flush_queued_inner<C: QueueContext>(app: &C, bot_id: &str) -> anyhow::R
         }
     };
     let Some(turn) = db::queued_turn(app.db(), &conv).await? else { return Ok(()) };
+    if agy && Box::pin(super::agy_insert::recover(app, bot_id, &turn)).await? {
+        return Ok(());
+    }
     if db::bot(app.db(), bot_id).await?.is_some_and(|b| b.deleted_at.is_some()) {
         revoke_queued_turn(app, &turn.id, "bot 已被刪除，排著的 prompt 不再送出").await?;
         return Ok(());
@@ -129,7 +132,8 @@ async fn flush_queued_inner<C: QueueContext>(app: &C, bot_id: &str) -> anyhow::R
     if awaits_idle == 1 && run.agent_status != "idle" {
         return Ok(());
     }
-    if db::in_flight_turn(app.db(), &run.id).await?.is_some() {
+    let current = db::in_flight_turn(app.db(), &run.id).await?;
+    if current.is_some() && !(agy && queued_from_the_user(app, &turn).await) {
         return Ok(());
     }
     let Some(bot) = db::bot(app.db(), bot_id).await? else { return Ok(()) };
@@ -170,7 +174,13 @@ async fn flush_queued_inner<C: QueueContext>(app: &C, bot_id: &str) -> anyhow::R
         schedule_flush_retry(app, bot_id, wait);
         return Ok(());
     }
-    if bot.kind == "agy" && super::agy_busy::holds(&run.id, &turn.id) {
+    if let Some(current) = &current {
+        return super::agy_insert::insert(app, &bot, &run, current, &turn).await;
+    }
+    if bot.kind == "agy" {
+        super::agy_busy::hydrate(&run);
+    }
+    if bot.kind == "agy" && super::agy_busy::holds(&run.id, &turn.id) && !super::agy_wait::release_old_evidence(app, &run).await {
         tracing::info!(bot = %bot_id, turn = %turn.id, "agy 還有背景工作或子 agent 在跑（herdr 仍報 idle）：排隊的 prompt 等它完全閒置再送");
         schedule_flush_retry(app, bot_id, std::time::Duration::from_secs(15));
         return Ok(());
@@ -269,7 +279,7 @@ async fn flush_queued_inner<C: QueueContext>(app: &C, bot_id: &str) -> anyhow::R
         Err(e) => return put_back_or_owe(app, bot_id, &conv, &turn.id, &format!("no herdr client: {e:?}"), &wait_key).await,
     };
     let waited_for_log = turn.rollout_wait_key.as_deref() == Some(wait_key.as_str()) && turn.rollout_waits >= CODEX_LOG_WAIT_RETRIES;
-    let res = app.deliver_queued_prompt(&client, &run, &bot, &text, waited_for_log).await;
+    let res = app.deliver_queued_prompt(&client, &run, &bot, &text, false, waited_for_log).await;
     let mut rec = DeliveryRecord { stored: "unknown", verified: false, auto_resend: true };
     let delivery = match res {
         Ok(d @ (Delivered::Submitted | Delivered::Handed)) => {

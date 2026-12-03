@@ -9,6 +9,8 @@ import { CodexTerminalFooterItems } from './CodexTerminalFooter'
 import { parseCodexModelLine, splitCodexTerminalFooter } from '../lib/codexTerminalFooter'
 import { projectNoFiveHour } from '../lib/quotaNoFiveHour'
 import { memo, useEffect, useLayoutEffect, useRef, useState, useId, useMemo } from 'react'
+import { useAgyWaiting } from '../hooks/useAgyWaiting'
+import { AgyWaitingBubble } from './AgyWaitingBubble'
 import { CompactButton } from './CompactButton'
 import { KeepWarmSkipButton } from './KeepWarmSkipButton'
 import type { ReactNode, RefObject } from 'react'
@@ -424,7 +426,11 @@ export function LiveReplyBubble({
   const alert = useStore((s) => liveReplyOf(s, botId)?.alert ?? null)
   const compacting = useStore((s) => Boolean(s.runs[botId]?.compacting_since))
 
+  const waiting = useAgyWaiting(botId)
+
   if (!active) return null
+  const abandonAction = abandon ? <AbandonTurnAction botId={botId} /> : undefined
+  if (waiting) return <AgyWaitingBubble botId={botId} from={from} action={abandonAction} />
   return (
     <LiveBubble
       text={text}
@@ -782,6 +788,7 @@ function Composer({
   const startBot = useStore((s) => s.startBot)
   const sendText = useStore((s) => s.sendText)
   const notify = useStore((s) => s.notify)
+  const agyIdle = useAgyWaiting(botId) !== null
   const queued = useStore(
     useShallow((s) => {
       const queuedSend = queuedSendFor(s, botId)
@@ -945,7 +952,7 @@ function Composer({
       ) : null}
       {queued ? (
         <div className="composer-queued composer-queued-idle" role="status">
-          <span className="composer-queued-label">{t('已排隊，Bot 這回合結束後會自動送出：')}</span>
+          <span className="composer-queued-label">{agyIdle ? t('已排隊，等 agy 能接收就補充進這一回合：') : t('已排隊，Bot 這回合結束後會自動送出：')}</span>
           <span className="composer-queued-text" title={queued.text}>
             {queued.text
               ? queued.attachmentCount
@@ -1504,7 +1511,7 @@ export function ChatPanel({ onOpenSidebar }: { onOpenSidebar: () => void }) {
         </button>
         <div className="main-title">
           <div className="main-title-row">
-            <StatusLamp lamp={lamp} background={bgJobs} kids={kidsRunning} />
+            <StatusLamp lamp={lamp} background={bgJobs} showBackground={bot.kind === 'agy'} kids={kidsRunning} />
             {}
             {phone ? <BotSwitcher botId={botId} name={bot.name} /> : <BotNameField botId={botId} name={bot.name} />}
             {}

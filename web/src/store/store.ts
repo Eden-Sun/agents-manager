@@ -1,6 +1,7 @@
 import { receiveCodexReset } from './codexReset'
 import { receiveBuildSlots } from './buildSlots'
 import { isApiKind } from '../components/kindMeta'
+import { agyWaiting } from '../lib/agyWaiting'
 import { handleToolInstallDone } from '../lib/toolInstallDone'
 import { autoInstallNotice } from './integrationAutoInstall'
 import type { TerminalFooterView } from '../lib/codexTerminalFooter'
@@ -3695,7 +3696,7 @@ export function composerState(state: StoreState, botId: string | null): Composer
   }
   const inflight = inFlightTurn(state, botId)
   if (inflight) {
-    return { ...base, disabled: false, queued: true, reason: t('這回合還在跑，送出會排到結束後'), inFlightTurnId: inflight.id }
+    return { ...base, disabled: false, queued: true, reason: agyWaiting(run, true) ? t('agy 在等背景工作，送出會補充進這一回合') : t('這回合還在跑，送出會排到結束後'), inFlightTurnId: inflight.id }
   }
   const queued = Object.values(state.turns[botId] ?? {}).find((t) => t.status === 'queued')
   if (queued) return { ...base, disabled: false, queued: true, reason: t('已有訊息排隊中，等它送出後再試') }

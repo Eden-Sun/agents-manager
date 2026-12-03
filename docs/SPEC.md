@@ -4373,7 +4373,7 @@ agy 沒有每次啟動指定 hook 的旗標，設定又是使用者（和 Gemini
 | `SessionStart`／`PreInvocation` | Identity：`conversationId`→`runs.native_session_id`、`transcriptPath`→`runs.transcript_path`（只收 `~/.gemini/antigravity-cli/brain/` 底下的 `.jsonl`，`transcript_read::trusted_roots`）。對話是**第一則 prompt 才建立**，`SessionStart` 沒有文件、不一定來，所以第一個 `PreInvocation` 補身份 |
 | `state`（statusLine） | StatusLine（單槽、最新的贏、不進收件匣，官方 `https://antigravity.google/docs/cli/statusline`）：有 `conversation_id` 時補 `native_session_id`；**不記它的 `transcript_path`**（真機給的是 `~/.gemini/antigravity/brain/<id>/.system_generated/logs/transcript.jsonl` 摘要版、另一個目錄，完整的 `transcript_full.jsonl` 只有 hook 的 `transcriptPath` 帶得出來）；解析 `context_window.{context_window_size,total_input_tokens,total_output_tokens,used_percentage,remaining_percentage,current_usage.{input_tokens,output_tokens,cache_creation_input_tokens,cache_read_input_tokens}}`、`model.{id,display_name,effort}`、`agent_state`、`tool_confirmation_pending`、`task_count`、`pending_input_count`、`quota` 寫進 `runs.status_json`（形狀對齊 claude statusLine／`agy_support::status_json`，標 `_agm_statusline: true`）：有 statusLine 的讀數**優先於** Stop hook／transcript 估算與 `[agy] context_window_tokens`；`model.{id,effort}` 合成合規 slug 校正 `runs.runtime_model`（`agy_live::adopt_statusline_model`，有 statusLine 時優先於 30 秒畫面爬字）；`agent_state`＋`task_count` 連動 `agy_busy`（`task_count > 0` 或 `agent_state` 為工作中狀態時不提早收，回到 `idle` 且 `task_count == 0` 時解除 `fullyIdle:false` 證據）；`tool_confirmation_pending` 連動 blocked 判斷（為 `true` 時補標 `blocked`、`blocked_reason.code = agy_dialog`，為 `false` 時還原並叫醒排隊 flush）；`quota` 只記在 `status_json.quota`，不取代 `/usage` 探測；statusLine 沒來（舊版、沒有 hook 的子 agent）時維持既有 transcript 估算與畫面判讀備援 |
 | `Stop` 有 `error` 文字，或 `terminationReason == "ERROR"` | TurnFailed：`error` 文字進 `classify_failure`（429／quota→額度、auth／API key→帳號、其他→API；`Interrupted` 不算失敗） |
-| `Stop` 且 `fullyIdle == false` | Ignore（背景工作還在跑，回合還沒真的結束） |
+| `Stop` 且 `fullyIdle == false` | 不收回合（背景工作還在跑）；記下忙碌證據，`lastAssistantMessage` 留在所屬回合（§12a.14） |
 | 其他 `Stop` | TurnComplete：`assistant`＝`lastAssistantMessage`、`user`＝`lastUserMessage`；**不給 `turn_id`**（`executionNum` 跨回合是否唯一沒驗過，當去重鑰匙會吃掉之後的回合） |
 | 其他 | Ignore。`terminationReason` 的值域不可假設（官方 `model_stop`／`max_steps_exceeded`／`error`，實測 `ERROR`，第三方 `NO_TOOL_CALL`），只認 `ERROR` |
 
@@ -4473,6 +4473,32 @@ agy 中斷 workflow 後，底層 PTY 的 termios 從 `-echo` 變成 `echo`，之
 - **舊版 DB**：SCHEMA 112 新增 `agy_image_marks`、`agy_images`（純新增表）。
 - **outbox 清單**（MVP 第 2 條）：`GET /api/bots/{id}/outbox` 的 `files` 另外列出這顆 bot 尚未過期的產圖（`source:"agy"`，`name` 為 `agy-images/<sha256>.<ext>`，`expires_at` ＝收進來後 1 小時，與 outbox 相同）。`GET /api/bots/{id}/outbox/file?path=agy-images/…` 從產圖區讀出，路徑必須是 64 位十六進位 + 與內容型別一致的副檔名、且屬於這顆 bot、未過期；其他情況一律 404。不經過 outbox 的目錄與其清理，由產圖自己的 1 小時清理處理。
 - 未涵蓋：跨 bot 交付（第二階段）；實機產圖與 ag0 額度實測（需要真的消耗產圖額度）。
+
+### 12a.14 閒置但還在等背景工作：顯示、使用者插話、證據時效（#2266，2026-12-03）
+
+agy 掛著計時器、cron、背景指令或 workflow 時，主對話已經停在輸入框，但每一則 Stop 都是 `fullyIdle:false`。**回合收尾規則不變**：等主對話 `fullyIdle:true` 的 Stop（#2146），
+備援只有 statusLine 回報 idle＋零工作＋無待確認。不因為等了多久提早釋出回合。真機（agy 1.5.22）確認：等待中打字它照常回覆、能照要求取消排程，之後才來 `fullyIdle:true`；
+statusLine 只在狀態改變時送，值是 0／false 的欄位會省略。
+
+- **資料來源**：`runs.status_json` 的 statusLine 欄位（`agent_state`、`task_count`、`pending_input_count`、`tool_confirmation_pending`）＋`fullyIdle:false` 證據（`lifecycle/agy_busy.rs`）。
+  畫面底部的 `N task(s) · /tasks` 只能讓判斷更保守（不收回合、補數字），不能拿來當閒置或解鎖的依據。
+- **投影**：`run.agy_waiting`（API.md），網頁的側欄燈、標題燈、泡泡共用同一個數字；超過一小時照 §6.14 標「可能卡住」。
+- **使用者插話**（`lifecycle/agy_insert.rs`，從佇列 flush 進來）：回合 `in_flight` 且 `delivery=ok`、最後一筆 statusLine 是 idle 且無待確認、確實還有背景工作、herdr 報 idle，
+  而且在 bot 鎖內這一刻重讀的畫面是空的輸入框、沒有選單／對話框／前景 spinner，才打字。遠端相同。任何一項不成立或讀不到就照舊排隊，15 秒後與下一則 statusLine 來時再看，不花送達重試。
+  - 只限使用者自己打的（User lane、沒有 `relay_from`、不是排程到點）。bot 交辦、`--expect-result`、daemon 通知照舊等完全閒置。
+  - 不開新回合、不改原回合的 `prompt_text` 與請求對應：排著的那一則搬進進行中的回合，`sent_via='supplement'`，自己那筆 queued 回合刪掉（同一個交易）。WS 推 `message_added`、原回合的 turn 事件與 `resync`（`reason:"agy_inserted"`）。
+  - 打字前先在 `codex_steers` 記 `pending`（§codex steer 同一本帳，同一個 `client_request_id` 只打一次）。daemon 在打字與收尾之間死掉，下一次 flush 只補記、不重打。
+    證不出送達記 `unknown`、在回合裡加一則說明，不重送；之後 PreInvocation 的 `lastUserInput` 對上就補成 `ok`。
+  - 連送多則依序：插過一則之後，要等比它新的 statusLine 才准下一則（遠端時鐘不準時最多等 60 秒）。
+  - 使用者的補充不算「混入其他輸入」：`--expect-result` 仍在 `fullyIdle:true` 之後通知一次，內容是最後一則回覆。
+- **回覆**：每一則主對話 `fullyIdle:false` Stop 的 `lastAssistantMessage` 都留在同一回合（訊息 id 用收件匣事件 id，重播不會重複）；最後一則跟前一段相同就不再存。
+- **遲到的 Stop**（`hookrecv/agy_turns.rs`）：輸入對不上現在這一回合、對得上同一個 run 更早的回合 → 歸那一回合，不收新回合、不解除新回合的忙碌證據。
+  兩邊文字相同時看時間：Stop 比現在這一回合的送出早 2 秒以上才算舊的。主對話身分（§12a.3 的 #2257）先判，這裡不放寬；判斷回合是否結束時只讀 run 已綁的對話，不改綁。
+- **時效與重啟**：每筆 statusLine 記 agy 那台的回報時間（`status_json.agm_state_at`），比手上舊的不收。daemon 重啟後從 `status_json` 接回；加上畫面計數，兩者任一說還有背景工作，idle 清掃與備援都不收。讀畫面失敗不當成空畫面。
+  - 插話：statusLine 超過 10 分鐘（`STALE_AFTER_SECS`）而且畫面也沒標著背景工作，視為過期，不放行。
+  - 忙碌證據作廢（`lifecycle/agy_wait.rs`）要三件事同時成立：證據超過時限、畫面停在空輸入框而且同樣長的時間沒變過、對話紀錄同樣長的時間沒再寫。時限是 10 分鐘（agy 前景步驟很少十分鐘沒有任何狀態變化），
+    報過背景工作數的要 60 分鐘（跟「可能卡住」同一個門檻；背景真的在跑時畫面會一直標著，走不到這裡）。只憑時間不會收回合。
+- **閒置收起**：agy 停機前重讀一次背景工作數，有就不收；這次讀不到也不收、下一輪再看。一鍵重啟維持 §6.9（讀不到不擋，#767）。
 
 ## 13. 專案設定
 

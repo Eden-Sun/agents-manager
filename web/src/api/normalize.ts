@@ -101,6 +101,12 @@ function toBackgroundTasks(v: unknown): BackgroundTask[] | null {
   )
 }
 
+function toAgyWaiting(v: unknown): Run['agy_waiting'] {
+  if (!isRec(v)) return null
+  const tasks = Math.max(0, Math.floor(num(v.tasks)))
+  return tasks > 0 ? { tasks, reported_at: optStr(v.reported_at), on_screen: v.on_screen === true } : null
+}
+
 function toSessionCrons(v: unknown): SessionCron[] | null {
   return (
     asRecords(v)?.map((c) => ({
@@ -531,6 +537,7 @@ export function toRun(v: unknown, botId?: string): Run | null {
     background_since: optStr(pick(v, 'background_since')),
     background_stuck: bool(pick(v, 'background_stuck')),
     composer_unreadable: bool(pick(v, 'composer_unreadable')),
+    agy_waiting: toAgyWaiting(v.agy_waiting),
     blocked_reason: toBlockedReason(v.blocked_reason),
     prompt_suggestion: optStr(v.prompt_suggestion),
     compacting_since: optStr(pick(v, 'compacting_since')),

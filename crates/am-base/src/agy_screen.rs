@@ -299,13 +299,22 @@ pub fn is_busy(screen: &str) -> bool {
     let rules: Vec<usize> = lines.iter().enumerate().filter(|(_, l)| is_rule(l)).map(|(i, _)| i).collect();
     let [.., top, bottom] = rules[..] else { return false };
     let below = &lines[bottom + 1..];
+    below.iter().any(|l| is_task_running_row(l)) || foreground_indicator(&lines, top, below)
+}
+
+/// 主對話這一刻有沒有在跑（spinner、`○ Running (`、`esc to cancel`）。背景工作列與 `N task(s)` 不算：插話要看的是前景（#2266）。
+pub fn foreground_busy(screen: &str) -> bool {
+    let lines: Vec<&str> = screen.lines().collect();
+    let Some(composer) = lines.iter().rposition(|line| is_composer_row(line)) else { return false };
+    let Some(top) = lines[..composer].iter().rposition(|line| is_rule(line)) else { return false };
+    foreground_indicator(&lines, top, &lines[composer + 1..])
+}
+
+fn foreground_indicator(lines: &[&str], top: usize, below: &[&str]) -> bool {
     if below.iter().any(|l| crate::composer_parse::strip_ansi(l).to_lowercase().contains("esc to cancel")) {
         return true;
     }
-    if below.iter().any(|l| is_task_running_row(l)) {
-        return true;
-    }
-    let Some(start) = status_block_start(&lines, top) else { return false };
+    let Some(start) = status_block_start(lines, top) else { return false };
     !lines[start..top].iter().chain(below).any(|l| crate::composer_parse::strip_ansi(l).to_lowercase().contains("interrupted"))
 }
 

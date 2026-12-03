@@ -8,6 +8,7 @@ import {
   backgroundLabel,
   backgroundShortLabel,
   backgroundStuck,
+  backgroundStuckDetail,
   backgroundStuckLabel,
   backgroundTaskLines,
   cronLabel,
@@ -66,4 +67,13 @@ test('#774：背景跑了多久與「可能卡住」', () => {
   assert.equal(backgroundStuck(run({ background_stuck: true, agent_status: 'working' })), false, '回合中不標')
   assert.equal(backgroundStuck(run({ background_stuck: true, background_jobs: 0 })), false)
   assert.equal(backgroundStuckLabel(2), '背景工作可能卡住（2）')
+})
+
+test('agy 等背景工作時數字取 statusLine 與畫面較大者；回合還開著就不說回合已結束', () => {
+  const waiting = { tasks: 2, reported_at: null, on_screen: false }
+  assert.equal(backgroundJobs(run({ background_jobs: null, agy_waiting: waiting })), 2)
+  assert.equal(backgroundJobs(run({ background_jobs: 3, agy_waiting: waiting })), 3)
+  assert.doesNotMatch(backgroundDetail('agy', 2, true), /回合已經結束/)
+  assert.match(backgroundDetail('agy', 2), /回合已經結束/)
+  assert.match(backgroundStuckDetail('61 分鐘', true), /傳訊息請 agy 取消/)
 })

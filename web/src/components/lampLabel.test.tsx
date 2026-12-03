@@ -34,6 +34,13 @@ test('StatusLamp：只有背景工作不轉圈（字寫背景執行中）；閒�
   assert.match(renderToStaticMarkup(<StatusLamp lamp="idle" background={3} title="a：背景執行中（3）" />), /title="a：背景執行中（3）"/)
 })
 
+test('agy 背景工作在閒置燈上轉圈並優先顯示背景數', () => {
+  const html = renderToStaticMarkup(<StatusLamp lamp="idle" background={1} showBackground kids={2} />)
+  assert.match(html, /lamp-idle lamp-bg/)
+  assert.ok(html.includes(`aria-label="${backgroundLabel(1)}"`), html)
+  assert.doesNotMatch(renderToStaticMarkup(<StatusLamp lamp="blocked" background={1} showBackground />), /lamp-bg/)
+})
+
 test('壓縮中：執行中或閒置時文案是「壓縮中…」，燈號與其他狀態不被蓋掉', () => {
   const compacting = run({ agent_status: 'working', compacting_since: '2026-10-14T18:00:00.000Z' })
   assert.equal(botStateLabel('working', compacting), COMPACTING_LABEL)

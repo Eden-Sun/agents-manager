@@ -3,7 +3,7 @@ import { t } from './i18n'
 
 export function backgroundJobs(run: Run | null | undefined): number {
   if (!run || run.state !== 'running' || run.agent_status !== 'idle') return 0
-  return Math.max(0, run.background_jobs ?? 0)
+  return Math.max(0, run.background_jobs ?? 0, run.agy_waiting?.tasks ?? 0)
 }
 
 export function backgroundLabel(n: number): string {
@@ -35,7 +35,14 @@ export function backgroundStuckLabel(n: number): string {
   return t('背景工作可能卡住（{n}）', { n })
 }
 
-export function backgroundDetail(kind: string, n: number): string {
+export function backgroundStuckDetail(age: string, turnOpen: boolean): string {
+  return turnOpen
+    ? t('已持續 {age}，可能卡住或忘了收；可以直接傳訊息請 agy 取消，或到終端處理。', { age })
+    : t('已持續 {age}，可能卡住或忘了收；要停就到 pane 裡處理。', { age })
+}
+
+export function backgroundDetail(kind: string, n: number, turnOpen = false): string {
+  if (turnOpen) return t('agy 在等背景 {n} 個工作，做完會接著回報，這一回合才結束。現在傳的訊息會直接補充進這一回合。', { n })
   if (kind === 'codex') return t('回合已經結束，背景還有 {n} 個終端在跑。跑完它會自己接著回報；現在也可以照常送訊息。', { n })
   if (kind === 'agy') return t('回合已經結束，背景還有 {n} 個工作在跑。跑完它會自己接著回報；現在也可以照常送訊息。', { n })
   return t('回合已經結束，背景還有 {n} 個 shell 在跑。跑完它會自己接著回報；現在也可以照常送訊息。', { n })

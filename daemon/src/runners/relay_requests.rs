@@ -425,7 +425,7 @@ async fn reconcile(app: &Arc<App>, id: &str) -> anyhow::Result<()> {
         if !answered { return Ok(()) }
     }
     let mixed: bool = if let Some(turn_id) = &turn {
-        sqlx::query_scalar("SELECT COUNT(*)>1 FROM messages WHERE turn_id=? AND role='user'")
+        sqlx::query_scalar("SELECT COUNT(*)>1 FROM messages m JOIN conversations c ON c.id=m.conversation_id JOIN bots b ON b.id=c.bot_id WHERE m.turn_id=? AND m.role='user' AND NOT (b.kind='agy' AND COALESCE(m.sent_via,'')='supplement')")
             .bind(turn_id).fetch_one(&app.db).await?
     } else { false };
     let (status, reply) = if state == "failed" { ("denied".to_string(), None) } else if let Some(turn_id) = turn {

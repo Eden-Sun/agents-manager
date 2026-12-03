@@ -91,9 +91,11 @@
 
 .bg-jobs-summary {
   display: flex;
+  flex: none;
   align-items: center;
   gap: 8px;
   min-width: 0;
+  max-width: 60%;
   padding: 0;
   border: 0;
   background: none;
@@ -131,6 +133,7 @@
 
   .bg-jobs-summary {
     flex: 1 1 100%;
+    max-width: none;
     white-space: nowrap;
   }
 

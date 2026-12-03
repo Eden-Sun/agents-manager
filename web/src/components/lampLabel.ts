@@ -1,5 +1,5 @@
 import type { Lamp, Run } from '../api/types'
-import { backgroundJobs, backgroundLabel } from '../lib/backgroundJobs'
+import { backgroundJobs, backgroundLabel, backgroundStuck, backgroundStuckLabel } from '../lib/backgroundJobs'
 import { blockedReasonOf } from '../lib/blockedReason'
 import { t, tr } from '../lib/i18n'
 
@@ -25,7 +25,7 @@ export function isCompacting(lamp: Lamp, run: Run | null | undefined): boolean {
 export function botStateLabel(lamp: Lamp, run: Run | null | undefined): string {
   if (isCompacting(lamp, run)) return tr(COMPACTING_LABEL)
   const n = lamp === 'idle' ? backgroundJobs(run) : 0
-  if (n > 0) return backgroundLabel(n)
+  if (n > 0) return run?.agy_waiting && backgroundStuck(run) ? backgroundStuckLabel(n) : backgroundLabel(n)
   const why = lamp === 'blocked' ? blockedReasonOf(run) : ''
   return why ? t('等待回應：{reason}', { reason: why }) : tr(LAMP_LABEL[lamp])
 }

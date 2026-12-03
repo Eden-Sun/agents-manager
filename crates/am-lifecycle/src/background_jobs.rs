@@ -100,7 +100,12 @@ pub fn parse(kind: &str, screen: &str) -> u32 {
     match kind {
         "claude" => bottom.iter().rev().find_map(|l| claude_shells(l)).unwrap_or(0),
         "codex" => bottom.iter().rev().find_map(|l| codex_terminals(l)).unwrap_or(0),
-        "agy" => bottom.iter().rev().find_map(|l| claude_shells(l)).unwrap_or(0),
+        "agy" => bottom
+            .iter()
+            .rev()
+            .filter(|line| line.split('·').any(|segment| segment.trim() == "/tasks"))
+            .find_map(|line| claude_shells(line))
+            .unwrap_or(0),
         _ => 0,
     }
 }
@@ -270,6 +275,26 @@ pub fn identity_recovery_reason(adopted: i64, native: Option<&str>, terminal: Op
     (adopted == 1 && !has_identity).then_some("missing_instance_identity")
 }
 
+/// agy 主對話閒置、背景工作還在（#2266）：`{tasks, reported_at, on_screen}`；不是就 `null`。
+/// 數字以 statusLine 為準、畫面只補；`on_screen`＝這一刻終端底部也標著，statusLine 再舊都不算過期。
+fn agy_waiting(status_json: Option<&str>, run_id: &str, on_screen: u32) -> Value {
+    use crate::lifecycle::agy_busy;
+    let Some(state) = agy_busy::live_state(run_id).or_else(|| agy_busy::LiveState::from_status_json(status_json)) else { return Value::Null };
+    if !state.is_waiting_for_input() {
+        return Value::Null;
+    }
+    let tasks = state.task_count.max(on_screen);
+    if tasks == 0 && agy_busy::busy_evidence(run_id).is_none() {
+        return Value::Null;
+    }
+    let at = Some(state.reported_at).filter(|t| *t > 0).and_then(chrono::DateTime::from_timestamp_millis);
+    serde_json::json!({
+        "tasks": tasks,
+        "reported_at": at.map(|t| t.to_rfc3339_opts(chrono::SecondsFormat::Millis, true)),
+        "on_screen": on_screen > 0,
+    })
+}
+
 /// API 的 run 物件加上 `background_jobs`（`GET /api/state` 與 `bot_status` 共用）。
 pub fn run_json<T: serde::Serialize>(app: &(impl crate::background_hook::HookSnapshots + crate::background_jobs::JobCounts), run: &Option<T>, run_id: Option<&str>) -> Value {
     let mut v = serde_json::to_value(run).unwrap_or(Value::Null);
@@ -287,6 +312,7 @@ pub fn run_json<T: serde::Serialize>(app: &(impl crate::background_hook::HookSna
         o.insert("background_since".into(), since.map(|t| t.to_rfc3339_opts(chrono::SecondsFormat::Millis, true)).into());
         o.insert("background_secs".into(), d.map(|(_, s, _)| s).into());
         o.insert("background_stuck".into(), d.is_some_and(|(_, _, s)| s).into());
+        o.insert("agy_waiting".into(), agy_waiting(o.get("status_json").and_then(Value::as_str), id, known(app, id).unwrap_or(0)));
         let (tasks, crons) = crate::background_hook::details(app, id);
         o.insert("background_source".into(), if tasks.is_null() { Value::Null } else { "hook".into() });
         o.insert("background_tasks".into(), tasks);

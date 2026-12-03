@@ -2263,12 +2263,13 @@ pub async fn turn_user_messages(pool: &SqlitePool, turn_id: &str) -> Result<Vec<
 /// 回合中「補充」打進 pane 的每一句（`sent_via = 'supplement'`）：CLI 把它們當成同一回合裡的使用者訊息，
 /// hook 認領時要算成這一回合送出去的字。
 pub async fn turn_supplements(pool: &SqlitePool, turn_id: &str) -> Result<Vec<String>> {
-    Ok(sqlx::query_scalar(
-        "SELECT content FROM messages WHERE turn_id = ? AND role = 'user' AND sent_via = 'supplement' ORDER BY created_at, rowid",
+    let rows: Vec<(String, Option<String>)> = sqlx::query_as(
+        "SELECT content, attachments_json FROM messages WHERE turn_id = ? AND role = 'user' AND sent_via = 'supplement' ORDER BY created_at, rowid",
     )
     .bind(turn_id)
     .fetch_all(pool)
-    .await?)
+    .await?;
+    Ok(rows.into_iter().flat_map(|(content, files)| crate::attach::delivered_texts(&content, files.as_deref())).collect())
 }
 
 /// Only the text with attachment paths (`attach::deliver_text`) matches the pane echo,

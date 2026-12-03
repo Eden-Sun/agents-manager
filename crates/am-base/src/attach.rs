@@ -554,6 +554,18 @@ pub fn deliver_text(text: &str, items: &[Attachment]) -> String {
     s.trim_end().to_string()
 }
 
+/// 一則使用者訊息實際可能打給 agent 的字：帶附件路徑的在前（長的先），再來是原文。
+pub fn delivered_texts(content: &str, attachments_json: Option<&str>) -> Vec<String> {
+    let mut out: Vec<String> = attachments_json
+        .and_then(|json| serde_json::from_str::<Vec<Attachment>>(json).ok())
+        .map(|items| deliver_text(content, &items))
+        .filter(|sent| sent != content)
+        .into_iter()
+        .collect();
+    out.push(content.to_string());
+    out
+}
+
 /// `GET /api/attachments/:id`
 ///
 /// 本機 bot 的附件放在專案目錄裡（agent 寫得到的地方），所以讀取跟 [`crate::outbox`]／[`crate::local_image`] 一樣走

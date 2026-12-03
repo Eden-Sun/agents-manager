@@ -1072,7 +1072,7 @@ mod arc_port_68_stopservices {
         fn lock_bot_for_stop<'a>(&'a self, bot_id: &'a str) -> impl Future<Output = Box<dyn am_ports::BotLockGuard + 'static>> + Send + 'a { <T as crate::lifecycle::s6_ports::StopServices>::lock_bot_for_stop(self.as_ref(), bot_id) }
         fn notify_bot_status(&self, bot_id: &str) -> impl Future<Output = ()> + Send { <T as crate::lifecycle::s6_ports::StopServices>::notify_bot_status(self.as_ref(), bot_id) }
         fn publish_lifecycle_event(&self, kind: &str, payload: Value) -> impl Future<Output = ()> + Send { <T as crate::lifecycle::s6_ports::StopServices>::publish_lifecycle_event(self.as_ref(), kind, payload) }
-        fn refresh_background_jobs(&self, run: &db::Run, kind: &str) -> impl Future<Output = ()> + Send { <T as crate::lifecycle::s6_ports::StopServices>::refresh_background_jobs(self.as_ref(), run, kind) }
+        fn refresh_background_jobs(&self, run: &db::Run, kind: &str) -> impl Future<Output = bool> + Send { <T as crate::lifecycle::s6_ports::StopServices>::refresh_background_jobs(self.as_ref(), run, kind) }
         fn background_jobs_count(&self, run_id: &str) -> Option<u32> { <T as crate::lifecycle::s6_ports::StopServices>::background_jobs_count(self.as_ref(), run_id) }
         fn fail_in_flight(&self, run_id: &str, note: &str) -> impl Future<Output = anyhow::Result<()>> + Send { <T as crate::lifecycle::s6_ports::StopServices>::fail_in_flight(self.as_ref(), run_id, note) }
         fn note_user_interrupt_of(
@@ -1120,8 +1120,9 @@ mod arc_port_69_queueservices {
             run: &db::Run,
             bot: &db::Bot,
             text: &str,
+            force_pane: bool,
             waited_for_log: bool,
-        ) -> impl Future<Output = anyhow::Result<crate::lifecycle::delivery::Delivered>> + Send { <T as crate::lifecycle::s6_ports::QueueServices>::deliver_queued_prompt(self.as_ref(), client, run, bot, text, waited_for_log) }
+        ) -> impl Future<Output = anyhow::Result<crate::lifecycle::delivery::Delivered>> + Send { <T as crate::lifecycle::s6_ports::QueueServices>::deliver_queued_prompt(self.as_ref(), client, run, bot, text, force_pane, waited_for_log) }
         fn fail_in_flight(&self, run_id: &str, note: &str) -> impl Future<Output = anyhow::Result<()>> + Send { <T as crate::lifecycle::s6_ports::QueueServices>::fail_in_flight(self.as_ref(), run_id, note) }
         fn fail_in_flight_or_owe(&self, run_id: &str, note: &str) -> impl Future<Output = anyhow::Result<()>> + Send { <T as crate::lifecycle::s6_ports::QueueServices>::fail_in_flight_or_owe(self.as_ref(), run_id, note) }
         fn close_owed(&self, bot_id: &str, turn_id: &str, delivery: &'static str, note: &str) -> impl Future<Output = anyhow::Result<bool>> + Send { <T as crate::lifecycle::s6_ports::QueueServices>::close_owed(self.as_ref(), bot_id, turn_id, delivery, note) }

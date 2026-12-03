@@ -606,8 +606,8 @@ impl s6_ports::StopServices for App {
         crate::lifecycle::start::ports::emit_object(&crate::app_ports_p4::AppEventSink::new(self), kind, None, payload).await;
     }
 
-    async fn refresh_background_jobs(&self, run: &crate::db::Run, kind: &str) {
-        crate::runners::background_jobs::refresh(&self.shared(), run, kind).await;
+    async fn refresh_background_jobs(&self, run: &crate::db::Run, kind: &str) -> bool {
+        crate::runners::background_jobs::refresh(&self.shared(), run, kind).await
     }
 
     fn background_jobs_count(&self, run_id: &str) -> Option<u32> {
@@ -723,9 +723,10 @@ impl s6_ports::QueueServices for App {
         run: &crate::db::Run,
         bot: &crate::db::Bot,
         text: &str,
+        force_pane: bool,
         waited_for_log: bool,
     ) -> anyhow::Result<crate::lifecycle::delivery::Delivered> {
-        crate::lifecycle::deliver_prompt(&self.shared(), client, run, bot, text, false, waited_for_log).await
+        crate::lifecycle::deliver_prompt(&self.shared(), client, run, bot, text, force_pane, waited_for_log).await
     }
 
     async fn fail_in_flight(&self, run_id: &str, note: &str) -> anyhow::Result<()> {

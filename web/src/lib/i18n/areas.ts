@@ -3,6 +3,7 @@ export type AreaId = (typeof AREA_IDS)[number]
 
 export const AREA_FILES: Readonly<Record<AreaId, readonly string[]>> = {
   chat: [
+    'components/AgyWaitingBubble.tsx',
     'components/AskAnswersCard.tsx',
     'components/AttachButton.tsx',
     'components/Attachments.tsx',
@@ -43,6 +44,7 @@ export const AREA_FILES: Readonly<Record<AreaId, readonly string[]>> = {
     'lib/agoLabel.ts',
     'lib/askAnswers.ts',
     'lib/attachmentLoad.ts',
+    'lib/agyWaiting.ts',
     'lib/backgroundJobs.ts',
     'lib/childNotice.ts',
     'lib/choiceDraft.ts',

@@ -1133,6 +1133,9 @@ async fn prompt_gate_body(
         check_same_text(app, &t, text).await?;
         return answer_for_turn(app, &t).await.map(Gated::Done);
     }
+    if let Some(out) = super::agy_insert::already_inserted(app, &bot, client_request_id, text).await? {
+        return Ok(Gated::Done(out));
+    }
     app.note_keep_warm_prompt(bot_id, client_request_id).await;
 
     if queue_awaits_idle {
@@ -1169,7 +1172,11 @@ async fn prompt_gate_body(
     if queue_awaits_idle {
         let in_flight = db::in_flight_turn(app.db(), &run.id).await.map_err(up)?;
         if in_flight.is_some() || run.agent_status != "idle" {
-            return queued_with_snapshot(app, bot_id, &conv, super::busy_send::queue_awaiting_idle(app, &conv, bot_id, text, &deliver, client_request_id, relay, &files).await).await.map(Gated::Done);
+            let out = queued_with_snapshot(app, bot_id, &conv, super::busy_send::queue_awaiting_idle(app, &conv, bot_id, text, &deliver, client_request_id, relay, &files).await).await;
+            if bot.kind == "agy" && out.is_ok() {
+                schedule_flush_queued(app, bot_id);
+            }
+            return out.map(Gated::Done);
         }
     }
     if run.agent_status == "blocked" {

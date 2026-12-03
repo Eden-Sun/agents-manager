@@ -1,0 +1,34 @@
+.msg.live .agy-waiting-bubble {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.agy-waiting-dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+.agy-waiting-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.agy-waiting-stale {
+  color: var(--text-faint);
+  font-size: 12px;
+}
+
+.agy-waiting-bubble .mini-btn {
+  flex: none;
+}
+
+.agy-waiting-bubble.stuck .agy-waiting-dot {
+  background: var(--warn);
+}

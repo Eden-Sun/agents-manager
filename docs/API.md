@@ -2954,6 +2954,7 @@ row（`local_path`／`agent_path`／`host` 都已經定案），再真的寫檔�
 | `terminal_id` | 認領 child 時保存的 herdr terminal 實例 ID；舊列為 `null`，不可用目前 pane 身份回填未知舊列（#1892） |
 | `identity_recovery_reason` | `/api/state` 與 WS `bot_status` 的 run 唯讀投影：`adopted=1` 且 native session ID 與 terminal ID 均空時為 `missing_instance_identity`，表示缺少重啟接回的實例證據；其他情況為 `null`。只做診斷，不改狀態、燈號或 API 錯誤碼（#1892） |
 | `background_jobs` | 回合結束後畫面底部還標著的背景工作數（claude 模式列的 `N shell(s)`、codex 的 `N background terminal(s) running`），`0`＝巡邏看過、沒有；`null`＝巡邏還沒看過這個 run（daemon 剛重啟、新 run、畫面讀不到），沒有證據（SPEC §6.14，issue #714／#767）。只在 `GET /api/state` 與 WS `bot_status` 的 run 物件裡；記憶體裡的數字、不在 DB，daemon 重啟後最多晚一輪（30 秒）補上。不影響送 prompt |
+| `agy_waiting` | agy 主對話閒置、背景工作還在跑時 `{"tasks": 數量, "reported_at": 最後一筆 statusLine 的時間（ISO 8601）或 null, "on_screen": 終端底部這一刻也標著}`，其餘 `null`（SPEC §12a.14）。回合還在 `in_flight` 時，使用者送出的訊息會記成同一回合的補充（`sent_via=supplement`）；排隊時拿到的 `turn_id` 會消失，WS 推 `resync`（`reason:"agy_inserted"`、`turn_id` 是消失的那一筆），同一個 `client_request_id` 重送回原回合的 `turn_id` 與 `send_now:"steered"` |
 | `background_since` | 這一段背景從什麼時候開始（ISO 8601，數字第一次 > 0 的那一刻；N 變 M 不重算、歸零清掉）；`background_jobs` 是 0 或 `null` 時為 `null`。記憶體裡的，daemon 重啟後從重啟後第一次看到算起（下限）。SPEC §6.14，issue #774 |
 | `background_secs` | 到這次投影為止持續的秒數；沒有開始時間時 `null` |
 | `background_stuck` | 持續超過 1 小時（`background_jobs::STUCK_AFTER_SECS`）＝可能卡住或忘了收（claude 2.1.288 起終端 session 的背景指令沒有時間上限）；網頁改標「背景工作可能卡住（N）」。只是標示，daemon 不殺行程。沒有背景工作時 `false`。跨過門檻那一輪的巡邏會推一次 `bot_status` |

@@ -1,0 +1,231 @@
+//! agy 回合還在等背景工作時，把使用者自己排著的那一則插進去（#2266，SPEC §12a.14）。
+//!
+//! 計時器、cron 或背景指令掛著時 agy 的 Stop 一直是 `fullyIdle:false`，回合不收、排隊也不放，使用者等於被鎖在門外。
+//! agy 這時其實在空的輸入框等著，真機（1.5.22）驗過：打字進去它照常回，也能照要求取消排程，回合到最後那則 `fullyIdle:true` 才結束。
+//!
+//! - **不收原回合、不開新回合**：排著的那一則改記成原回合的補充（`sent_via = 'supplement'`），自己那筆 queued 回合拿掉。
+//! - **只有使用者自己送的**（呼叫端 `queue::queued_from_the_user`）；交辦、`--expect-result`、daemon 通知照舊等完全閒置。
+//! - **先記帳再打字**：沿用 codex steer 的 `codex_steers`（同一個 (bot, client_request_id) 只打一次）。打完才記不進去、或 daemon 在中間
+//!   死掉，下一次 flush 由 [`recover`] 接手，只補記、不重打；證不出送達就寫一則說明，不重送。
+//!
+//! 呼叫端持有 bot 鎖。
+
+use super::s6_ports::QueueContext;
+use super::*;
+
+const RECHECK: Duration = Duration::from_secs(15);
+const UNKNOWN_NOTE: &str = "剛才那則補充可能已經打進 agy 的終端，但證不出它有沒有收到；不會自動重送，請到終端確認。";
+const CONFIRMED_NOTE: &str = "剛才那則補充確認送達：agy 已經收到。";
+
+/// 現在為什麼不能插話；`Ok` 帶回要用的 client。讀不到一律不准，照舊排隊。
+async fn admit<C: QueueContext>(app: &C, run: &db::Run, current: &db::Turn) -> Result<RunClient, &'static str> {
+    if current.delivery != "ok" {
+        return Err("turn_not_delivered");
+    }
+    let state = super::agy_busy::waiting_on_background(&run.id, &current.id).ok_or("statusline_not_waiting")?;
+    let pane = run.pane_id.as_deref().map(str::trim).filter(|p| !p.is_empty()).ok_or("no_pane")?;
+    let client = client_for_run(app, run).await.map_err(|_| "host_unreachable")?;
+    let screen = super::delivery::read_composer(&client, pane).await.map_err(|_| "pane_unreadable")?;
+    if state.is_stale(chrono::Utc::now().timestamp_millis()) && super::agy_busy::tasks_on_screen(&screen) == 0 {
+        return Err("statusline_stale");
+    }
+    if super::delivery::box_state("agy", &screen) != super::delivery::BoxState::Empty || crate::tui_prompts::awaits_menu_choice(&screen) {
+        return Err("composer_not_empty");
+    }
+    if am_base::agy_screen::foreground_busy(&screen) {
+        return Err("foreground_busy");
+    }
+    #[cfg(feature = "test-hooks")]
+    super::race_point::hit("agy_insert_after_screen", &run.bot_id).await;
+    let now = db::run(app.db(), &run.id).await.ok().flatten().ok_or("run_unreadable")?;
+    if now.state != "running" || now.agent_status != "idle" || now.pane_id != run.pane_id || now.native_session_id != run.native_session_id {
+        return Err("run_changed");
+    }
+    let turn = db::in_flight_turn(app.db(), &run.id).await.ok().flatten().ok_or("turn_unreadable")?;
+    if turn.id != current.id || turn.delivery != "ok" {
+        return Err("turn_changed");
+    }
+    Ok(client)
+}
+
+/// 使用者這一刻打的那一則：別的 bot 以使用者名義轉來的、排程到點送的都不算（排程還要靠自己那筆回合記結果）。
+async fn typed_by_the_user(app: &impl crate::capabilities::Db, turn_id: &str) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT NOT EXISTS(SELECT 1 FROM messages WHERE turn_id = ? AND role = 'user' AND relay_from IS NOT NULL)
+            AND NOT EXISTS(SELECT 1 FROM schedule_occurrences WHERE turn_id = ?)",
+    )
+    .bind(turn_id)
+    .bind(turn_id)
+    .fetch_one(app.db())
+    .await
+}
+
+/// 試著把 `queued`（使用者自己排的）插進 `current`。條件不齊就留在佇列、稍後再看，不花送達重試。
+pub(super) fn insert<'a, C: QueueContext>(
+    app: &'a C,
+    bot: &'a db::Bot,
+    run: &'a db::Run,
+    current: &'a db::Turn,
+    queued: &'a db::Turn,
+) -> impl std::future::Future<Output = anyhow::Result<()>> + 'a {
+    Box::pin(insert_body(app, bot, run, current, queued))
+}
+
+async fn insert_body<C: QueueContext>(app: &C, bot: &db::Bot, run: &db::Run, current: &db::Turn, queued: &db::Turn) -> anyhow::Result<()> {
+    if !typed_by_the_user(app, &queued.id).await? {
+        return Ok(());
+    }
+    super::agy_busy::hydrate(run);
+    let ready = match app.pane_ready_for_prompt(bot, run, &queued.conversation_id).await {
+        Ok(()) => admit(app, run, current).await,
+        Err(_) => Err("pane_not_ready"),
+    };
+    let client = match ready {
+        Ok(client) => client,
+        Err(why) => {
+            tracing::debug!(bot = %bot.id, turn = %queued.id, why, "agy 還不能插話：留在佇列");
+            schedule_flush_retry(app, &bot.id, RECHECK);
+            return Ok(());
+        }
+    };
+    let Some(request_id) = queued.client_request_id.as_deref() else { return Ok(()) };
+    let key = (bot.id.clone(), request_id.to_string());
+    let shown: String = sqlx::query_scalar("SELECT content FROM messages WHERE turn_id = ? AND role = 'user' ORDER BY created_at, rowid LIMIT 1")
+        .bind(&queued.id)
+        .fetch_one(app.db())
+        .await?;
+    super::codex_steer::open_pending(app.db(), &key, &current.id, &shown).await?;
+    #[cfg(feature = "test-hooks")]
+    super::race_point::hit("agy_insert_before_typing", &bot.id).await;
+    let text = queued.prompt_text.clone().unwrap_or_default();
+    let not_sent = |reason: &'static str| tracing::info!(bot = %bot.id, turn = %queued.id, reason, "插話一個字都沒打進去：留在佇列，稍後再試");
+    let delivery = match app.deliver_queued_prompt(&client, run, bot, &text, true, false).await {
+        Ok(Delivered::Submitted) => "ok",
+        Ok(Delivered::Handed | Delivered::Unverified) => "unverified",
+        Ok(Delivered::Unproven(why)) => {
+            tracing::warn!(bot = %bot.id, turn = %queued.id, why, "插話送出了，但證不出來");
+            "unknown"
+        }
+        Ok(Delivered::NotAttempted { reason, .. }) => {
+            not_sent(reason);
+            super::codex_steer::forget_pending(app, &key).await;
+            schedule_flush_retry(app, &bot.id, RECHECK);
+            return Ok(());
+        }
+        Err(e) if crate::herdr::never_applied(&e) => {
+            not_sent("pane_send_refused");
+            super::codex_steer::forget_pending(app, &key).await;
+            schedule_flush_retry(app, &bot.id, RECHECK);
+            return Ok(());
+        }
+        Err(error) => {
+            tracing::warn!(bot = %bot.id, turn = %queued.id, %error, "插話打字沒有回應，不知道送出了沒有");
+            "unknown"
+        }
+    };
+    super::agy_busy::note_inserted(&run.id);
+    if let Err(error) = super::codex_steer::record_delivery(app.db(), &key, delivery).await {
+        tracing::warn!(bot = %bot.id, %error, "插話的送達結果沒寫進帳，補記時會當成 unknown");
+    }
+    absorb(app, &bot.id, &key, queued, &current.id, delivery).await
+}
+
+/// 排著的這一則其實已經打進 pane（上次記帳之後沒能收尾）：只補記成補充，不重打。`true`＝處理掉了。
+pub(super) async fn recover<C: QueueContext>(app: &C, bot_id: &str, queued: &db::Turn) -> anyhow::Result<bool> {
+    let Some(request_id) = queued.client_request_id.as_deref() else { return Ok(false) };
+    let key = (bot_id.to_string(), request_id.to_string());
+    let Some((turn_id, _, delivery, _)) = super::codex_steer::load(app.db(), &key).await? else { return Ok(false) };
+    tracing::warn!(bot = %bot_id, turn = %queued.id, into = %turn_id, delivery, "這一則上次已經打進 agy，只補記成補充，不重送");
+    absorb(app, bot_id, &key, queued, &turn_id, super::codex_steer::delivery_of(&delivery)).await?;
+    Ok(true)
+}
+
+/// 把 `queued` 那筆回合的訊息搬進 `into`、記成補充，拿掉 queued 回合。同一個交易。
+async fn absorb<C: QueueContext>(app: &C, bot_id: &str, key: &(String, String), queued: &db::Turn, into: &str, delivery: &str) -> anyhow::Result<()> {
+    #[cfg(feature = "test-hooks")]
+    super::race_point::hit("agy_insert_before_absorb", bot_id).await;
+    let now = db::now();
+    let mut tx = db::begin_write(app.db()).await?;
+    let message_id: String = sqlx::query_scalar("SELECT id FROM messages WHERE turn_id = ? AND role = 'user' ORDER BY created_at, rowid LIMIT 1")
+        .bind(&queued.id)
+        .fetch_one(&mut *tx)
+        .await?;
+    sqlx::query("UPDATE messages SET sent_via = 'supplement', created_at = ? WHERE id = ?").bind(&now).bind(&message_id).execute(&mut *tx).await?;
+    sqlx::query("UPDATE messages SET turn_id = ? WHERE turn_id = ?").bind(into).bind(&queued.id).execute(&mut *tx).await?;
+    sqlx::query("UPDATE ledger_items SET source_turn_id = ? WHERE source_turn_id = ?").bind(into).bind(&queued.id).execute(&mut *tx).await?;
+    sqlx::query("DELETE FROM agy_image_marks WHERE turn_id = ?").bind(&queued.id).execute(&mut *tx).await?;
+    let note = match delivery {
+        "unknown" => Some(insert_message_tx(&mut tx, &queued.conversation_id, Some(into), "system", UNKNOWN_NOTE, "system", false, None).await?),
+        _ => None,
+    };
+    let gone = sqlx::query("DELETE FROM turns WHERE id = ? AND status = 'queued'").bind(&queued.id).execute(&mut *tx).await?;
+    anyhow::ensure!(gone.rows_affected() == 1, "queued turn {} is no longer queued", queued.id);
+    sqlx::query("UPDATE codex_steers SET message_id = ? WHERE bot_id = ? AND client_request_id = ?")
+        .bind(&message_id)
+        .bind(&key.0)
+        .bind(&key.1)
+        .execute(&mut *tx)
+        .await?;
+    let message: db::Message = sqlx::query_as("SELECT *, rowid AS seq FROM messages WHERE id = ?").bind(&message_id).fetch_one(&mut *tx).await?;
+    tx.commit().await?;
+    tracing::info!(bot = %bot_id, turn = %queued.id, into, delivery, "使用者的訊息插進等待背景工作的 agy 回合");
+    app.message_added(bot_id, message).await;
+    if let Some(note) = note {
+        app.message_added(bot_id, note).await;
+    }
+    app.turn_changed(into).await;
+    app.emit("resync", json!({"reason": "agy_inserted", "turn_id": queued.id})).await;
+    Ok(())
+}
+
+/// 同一個 `client_request_id` 重送、那一則已經插進去了：回它所屬的回合，不再排一次。
+pub(super) fn already_inserted<'a>(
+    app: &'a impl crate::capabilities::Db,
+    bot: &'a db::Bot,
+    client_request_id: &'a str,
+    text: &'a str,
+) -> impl std::future::Future<Output = LcResult<Option<PromptOut>>> + 'a {
+    Box::pin(async move {
+        if bot.kind != "agy" {
+            return Ok(None);
+        }
+        let key = (bot.id.clone(), client_request_id.to_string());
+        let Some((turn_id, hash, delivery, Some(message_id))) = super::codex_steer::load(app.db(), &key).await.map_err(up)? else { return Ok(None) };
+        if hash != super::codex_steer::text_hash(text) {
+            return Err(LcError::conflict("client_request_id already used with different text", json!({"reason": "text_mismatch", "turn_id": turn_id})));
+        }
+        Ok(Some(PromptOut { turn_id, message_id, delivery: super::codex_steer::delivery_of(&delivery).into(), send_now: Some("steered") }))
+    })
+}
+
+/// PreInvocation 的 `lastUserInput` 就是證不出送達的那則補充：補上證據並在回合裡說一聲。回要推播的訊息。
+pub async fn confirm_by_input(pool: &sqlx::SqlitePool, bot_id: &str, run_id: &str, input: &str) -> anyhow::Result<Option<db::Message>> {
+    let rows: Vec<(String, String, String, Option<String>)> = sqlx::query_as(
+        "SELECT s.client_request_id, t.id, m.content, m.attachments_json FROM codex_steers s
+           JOIN turns t ON t.id = s.turn_id JOIN messages m ON m.id = s.message_id
+          WHERE s.bot_id = ? AND t.run_id = ? AND t.status = 'in_flight' AND s.delivery NOT IN ('ok','unverified')",
+    )
+    .bind(bot_id)
+    .bind(run_id)
+    .fetch_all(pool)
+    .await?;
+    let same = |a: &str, b: &str| a.trim().replace("\r\n", "\n") == b.trim().replace("\r\n", "\n");
+    let Some((request_id, turn_id, ..)) =
+        rows.into_iter().find(|(_, _, content, files)| crate::attach::delivered_texts(content, files.as_deref()).iter().any(|t| same(t, input)))
+    else {
+        return Ok(None);
+    };
+    let mut tx = db::begin_write(pool).await?;
+    let changed = sqlx::query("UPDATE codex_steers SET delivery = 'ok' WHERE bot_id = ? AND client_request_id = ? AND delivery NOT IN ('ok','unverified')")
+        .bind(bot_id)
+        .bind(&request_id)
+        .execute(&mut *tx)
+        .await?;
+    if changed.rows_affected() == 0 {
+        return Ok(None);
+    }
+    let conv: String = sqlx::query_scalar("SELECT conversation_id FROM turns WHERE id = ?").bind(&turn_id).fetch_one(&mut *tx).await?;
+    let note = insert_message_tx(&mut tx, &conv, Some(&turn_id), "system", CONFIRMED_NOTE, "system", false, None).await?;
+    tx.commit().await?;
+    Ok(Some(note))
+}

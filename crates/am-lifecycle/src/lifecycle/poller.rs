@@ -281,15 +281,20 @@ pub async fn arm_progress(app: &impl LcHost, run_id: &str, bot_id: &str, turn_id
             quiet += 1;
             let said_something = !(last.0.is_empty() && last.1.is_empty() && last.2.is_empty());
             if quiet >= idle_threshold(said_something, &agent_status) {
-                tracing::info!(turn = %turn_id, "pane idle at an empty prompt; completing via fallback");
                 let done = {
                     let lock = app2.bot_lock(&bot_id).await;
                     let _g = lock.lock().await;
                     try_fallback(&app2, &run_id, Some(&turn_id)).await
                 };
                 match done {
-                    Ok(true) => break,
-                    Ok(false) => quiet = 0,
+                    Ok(true) => {
+                        tracing::info!(turn = %turn_id, "pane idle at an empty prompt; completed via fallback");
+                        break;
+                    }
+                    Ok(false) => {
+                        tracing::debug!(turn = %turn_id, "idle-prompt fallback left the turn in flight");
+                        quiet = 0;
+                    }
                     Err(e) => {
                         tracing::debug!(turn = %turn_id, error = ?e, "idle-prompt fallback failed; keeping the poller");
                         quiet = 0;
@@ -485,16 +490,10 @@ pub async fn turn_echo_texts(app: &impl crate::capabilities::Db, turn_id: &str) 
         out.push(p);
     }
     for (content, attachments) in rows {
-        if let Some(json) = attachments.as_deref() {
-            if let Ok(items) = serde_json::from_str::<Vec<crate::attach::Attachment>>(json) {
-                let delivered = crate::attach::deliver_text(&content, &items);
-                if delivered != content && !out.contains(&delivered) {
-                    out.push(delivered);
-                }
+        for text in crate::attach::delivered_texts(&content, attachments.as_deref()) {
+            if !out.contains(&text) {
+                out.push(text);
             }
-        }
-        if !out.contains(&content) {
-            out.push(content);
         }
     }
     Ok(out)
@@ -1708,7 +1707,7 @@ pub fn agy_native_from_transcript(jsonl: &str, sent: &[String], now: chrono::Dat
 
 async fn agy_transcript_outcome(app: &impl LcHost, run: &db::Run, turn: &db::Turn) -> AgyNative {
     let Ok(host) = db::bot_host(app.db(), &run.bot_id).await else { return AgyNative::Unknown };
-    let Ok(Some((_, text))) = super::agy_session::load(app, run, &host).await else { return AgyNative::Unknown };
+    let Ok(Some((_, text))) = super::agy_session::read_bound(app, run, &host).await else { return AgyNative::Unknown };
     let Ok(sent) = turn_echo_texts(app, &turn.id).await else { return AgyNative::Unknown };
     agy_native_from_transcript(&text, &sent, chrono::Utc::now())
 }
@@ -1749,7 +1748,7 @@ pub(super) async fn try_fallback(app: &impl LcHost, run_id: &str, expected_turn:
         tracing::debug!(run_id, "pane still shows a spinner; not completing the turn from it");
         return Ok(false);
     }
-    if agy_hit.is_none() && bot.kind == "agy" && super::agy_busy::should_hold(&run.id, &turn.id, &read.text) {
+    if agy_hit.is_none() && bot.kind == "agy" && super::agy_busy::should_hold(&run, &turn.id, &read.text) {
         tracing::debug!(run_id, "agy is not fully idle; not completing the turn from the pane");
         return Ok(false);
     }
