@@ -45,11 +45,6 @@ pub fn agy_pid(procs: &[ProcessInfo]) -> Option<i64> {
     first.pid.filter(|p| *p > 0)
 }
 
-/// `stty -a` 的輸出裡有獨立的 `echo` 字（不是 `-echo`、`echoe`、`echoctl`）。
-pub fn echo_on(stty_a: &str) -> bool {
-    stty_a.split_whitespace().any(|t| t == "echo")
-}
-
 const DISCOVER_SCRIPT: &str = "ps -o tty=,args= -p @PID@ 2>/dev/null";
 
 const RESTORE_SCRIPT: &str = r#"set -f
@@ -178,14 +173,6 @@ mod tests {
     }
 
     #[test]
-    fn echo_is_a_standalone_word_in_stty_output() {
-        assert!(echo_on("speed 38400 baud; rows 50; echo echoe echoctl"));
-        assert!(!echo_on("-echo echoe echoctl"));
-        assert!(!echo_on("echoe echoctl -echo"));
-        assert!(!echo_on(""));
-    }
-
-    #[test]
     fn restore_script_only_touches_the_one_tty_it_was_given() {
         let s = restore_script(4242, "pts/12");
         assert!(s.contains("pid=4242\n"));
@@ -193,7 +180,8 @@ mod tests {
         assert!(!s.contains("@PID@") && !s.contains("@TTY@"));
     }
 
-    /// 用假的 `ps`／`stty` 驗腳本：echo 開著才改、只碰那一個 tty、WINCH 只送給 pid。
+    /// 用假的 `ps`／`stty` 驗腳本：tty 用 `/dev/null`（每台機器都有），pid 是測試自己 spawn 的 `sleep`。
+    /// echo 只有獨立的 `echo` 字才算開：`-echo echoe echoctl` 不算，`echo echoe echoctl` 才關。
     #[cfg(unix)]
     #[test]
     fn restore_script_turns_echo_off_only_when_it_is_on() {
@@ -207,8 +195,15 @@ mod tests {
             std::fs::write(&p, body).unwrap();
             std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
         };
-        stub("ps", format!("#!/bin/sh\ncase \"$*\" in *tty=*) echo {tty} ;; *args=*) echo agy ;; esac\n", tty = "pts/12"));
-        stub("stty", format!("#!/bin/sh\necho \"$*\" >> {log}\ncase \"$*\" in *-a*) if [ -e {on} ]; then echo 'echo echoe'; else echo '-echo echoe'; fi ;; esac\n", log = log.display(), on = stty_on.display()));
+        stub("ps", "#!/bin/sh\ncase \"$*\" in *tty=*) echo null ;; *args=*) echo agy ;; esac\n".to_string());
+        stub(
+            "stty",
+            format!(
+                "#!/bin/sh\necho \"$*\" >> {log}\ncase \"$*\" in *-a*) if [ -e {on} ]; then echo 'echo echoe echoctl'; else echo '-echo echoe echoctl'; fi ;; esac\n",
+                log = log.display(),
+                on = stty_on.display()
+            ),
+        );
         let run = |script: &str| {
             let out = std::process::Command::new("sh")
                 .arg("-c")
@@ -218,12 +213,15 @@ mod tests {
                 .unwrap();
             String::from_utf8_lossy(&out.stdout).trim().to_string()
         };
-        let _ = std::fs::remove_file(&log);
-        assert_eq!(run(&restore_script(4242, "pts/12")), "ok", "echo 關著：不改");
+        let mut sleeper = std::process::Command::new("sleep").arg("60").spawn().unwrap();
+        let pid = i64::from(sleeper.id());
+        assert_eq!(run(&restore_script(pid, "null")), "ok", "echo 關著（-echo echoe echoctl）：不改");
         assert!(!log.exists() || !std::fs::read_to_string(&log).unwrap().contains("-echo"));
         std::fs::write(&stty_on, "").unwrap();
-        assert_eq!(run(&restore_script(4242, "pts/12")), "restored", "echo 開著：關掉");
+        assert_eq!(run(&restore_script(pid, "null")), "restored", "echo 開著：關掉");
         assert!(std::fs::read_to_string(&log).unwrap().contains("-echo"));
+        let _ = sleeper.kill();
+        let _ = sleeper.wait();
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

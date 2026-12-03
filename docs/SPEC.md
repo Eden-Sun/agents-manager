@@ -4453,7 +4453,7 @@ hook 與 statusLine 只有 AG Man 自己啟動的 agy bot 才有（dispatcher �
 - **沒裝 agy**：`kind_probe::verdict` 對 agy 的訊息改成指路——「<主機> 尚未安裝 agy。請在額度欄的 agy 格（或新增 bot 的 kind 選單）按『安裝 agy』…」（400，同時寫進該 bot 的對話），不是通用的「請先安裝」。安裝入口見 §12a.11。
 - **不做**：遠端的 `lastAssistantMessage` 以外的 transcript 讀取（daemon 端不開遠端檔）。
 
-### 12a.14 中斷後 echo 殘影還原（`lifecycle/agy_tty.rs`，報告 `reports/task-agy-tty-echo.md`）
+### 12a.14 中斷後 echo 殘影還原（`lifecycle/agy_tty.rs`）
 agy 中斷 workflow 後，底層 PTY 的 termios 從 `-echo` 變成 `echo`，之後送進去的按鍵被核心直接回顯，輸入框出現 `^[[27u`。實測：只 `stty -echo` 殘影不消失；**`stty -echo` 之後對 agy 送 SIGWINCH 就清掉**，草稿保留，**不送任何按鍵**（ctrl+l 在有草稿時清不掉，不用）。
 流程（在 pane 所在主機，經 `git_sh::sh`）：`pane.process_info` 取唯一的 agy 前景行程 → `ps -o tty=,args=` 驗 tty 與命令列 → 腳本內重驗後讀 `stty -a`，有獨立的 `echo` 才 `stty -echo` 並 `kill -WINCH`。回 `restored`／`ok`／`skip`；失敗只記 debug。
 掛接點：`stop.rs` 的 `clear_restored_prompt` 開頭（中斷與 `abort_turns_of` 都經過，只對 agy，先等 350 ms）；`daemon/src/runners/recheck_status.rs` 的重新偵測（report 之前，只對 agy）。
