@@ -27,6 +27,8 @@ Mac 同樣預設要求 Blaze；缺工具時失敗，須明確設 `AGM_RUST_ENGIN
 
 Blaze 把分析資料與機器碼留在每個使用者共用的背景服務；首次建置、依賴／manifest／建置輸入變動仍可能走 Cargo，局部函式修改才適合快路徑。本專案 daemon 的 `build.rs` 會輸出 commit SHA 與髒樹標記；切換 commit 或 clean→dirty 改變這些輸出時，Blaze 會要求 Cargo 重建再重新載入，所以不能把小型 xtask 的加速倍數套到每一輪 daemon 建置。每個 target dir 照舊獨立，既有 sccache wrapper 照舊處理 rustc 呼叫。背景 worker 可吃數 GiB，且命令結束後仍存在。
 
+- **已知：Blaze（`ra-jit`）debug 建置的 `agents-managerd serve` 啟動後立刻 `Illegal instruction`（rc 132，2026-12-03 實測）**；同一棵樹 `AGM_RUST_ENGINE=cargo` 的 debug 建置正常運行。排查 debug serve 的啟動問題時先用 `AGM_RUST_ENGINE=cargo` 重建再判斷（#2268）。
+
 ### 首次 warm build 的正確性 guard
 
 固定 c8 引擎保存的 dep-info 只有 crate 根檔案，可能漏掉模組修改，讓新載入的 worker 把舊 rustc 產物當作目前來源。入口強制 `RA_JIT_RUSTC_BASE=0` 與 `BLAZE_RUSTC_BASE=0`，由 Blaze 先編自己的完整基底，再對後續修改做增量 patch。`[ra-jit]` 或退出碼 0 不足以證明內容更新，驗證須核對程式輸出。這不改 build/run 的 Blaze 預設，也不改 test／release 的 Cargo 路徑或 SHA／dirty 身分。
