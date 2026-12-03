@@ -1977,6 +1977,7 @@ async fn process_locked_for_with_outcome<H: HookHost>(
                     }
                 }
                 let transcript_path = vetted_transcript(app, &bot, transcript_path.as_deref()).await;
+                let mut tx = app.db().begin().await?;
                 sqlx::query(
                     "UPDATE runs SET native_session_id = COALESCE(?, native_session_id),
                      transcript_path = COALESCE(?, transcript_path) WHERE id = ?",
@@ -1984,8 +1985,18 @@ async fn process_locked_for_with_outcome<H: HookHost>(
                 .bind(&session_id)
                 .bind(&transcript_path)
                 .bind(&r.id)
-                .execute(app.db())
+                .execute(&mut *tx)
                 .await?;
+                if provider == "claude" && !body.truncated && admitted.is_some()
+                    && body.run_id.as_deref() == Some(r.id.as_str())
+                    && session_id.as_deref().is_some_and(|id| !id.trim().is_empty())
+                    && body.payload.get("hook_event_name").and_then(Value::as_str) == Some("SessionStart")
+                    && ["agent_id", "agent_type"].into_iter().all(|key| body.payload.get(key).is_none_or(Value::is_null))
+                {
+                    sqlx::query("DELETE FROM bot_sleeps WHERE bot_id=? AND julianday(slept_at)<julianday(?)")
+                        .bind(&bot.id).bind(&r.started_at).execute(&mut *tx).await?;
+                }
+                tx.commit().await?;
                 if provider == "claude" {
                     lifecycle::resume_context::on_identity(app.db(), r, session_id.as_deref(),
                         body.payload.get("source").and_then(Value::as_str) == Some("compact")).await?;

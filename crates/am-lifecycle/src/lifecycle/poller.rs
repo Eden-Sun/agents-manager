@@ -31,7 +31,7 @@ pub async fn settle_stale_working(app: &impl LcHost, run: &db::Run) -> anyhow::R
     observed_status::settle_stale_working(app, run).await
 }
 
-pub(super) use observed_status::idle_receipt_activity;
+pub(super) use observed_status::idle_receipt_state;
 pub use observed_status::{ClaudeIdleEvidence, ClaudeWorkingReport, claude_idle_evidence};
 
 pub fn claude_working_report<'a>(

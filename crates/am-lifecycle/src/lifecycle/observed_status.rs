@@ -260,10 +260,9 @@ pub fn claude_idle_evidence(run_id: &str, screen: Option<&str>, background_jobs:
     let lines: Vec<_> = screen.lines().collect();
     let tail = &lines[lines.len().saturating_sub(18)..];
     if let Some((status, footer)) = composer_status_rows(tail) {
-        let mode = footer.iter().any(|row| is_mode_row(row));
         let interrupt = footer.iter().any(|row| {
             (is_mode_row(row) && row.contains("esc to interrupt"))
-                || (mode && row.trim_start().starts_with("esc to interrupt"))
+                || row.trim_start().starts_with("esc to interrupt")
         });
         if interrupt || status.iter().chain(footer).any(|line| active_status_row(line))
             || crate::background_jobs::parse("claude", &footer.join("\n")) > 0
@@ -341,6 +340,9 @@ pub(super) async fn settle_stale_working(app: &impl LcHost, run: &db::Run) -> an
     let Ok(guard) = lock.try_lock() else { return Ok(false) };
     let changed = client.fence.run_current(Box::pin(async {
         let mut tx = db::begin_write(app.db()).await?;
+        if recent_main_precompact(&mut tx, run).await? {
+            return Ok::<_, anyhow::Error>(false);
+        }
         let result = sqlx::query(
             "UPDATE runs SET agent_status='idle' WHERE id=? AND state='running' AND ended_at IS NULL
              AND agent_status='working' AND agent_status_since=? AND pane_id IS ? AND herdr_session IS ?
@@ -391,8 +393,35 @@ pub enum ClaudeWorkingReport {
     Unknown,
 }
 
-pub(in crate::lifecycle) async fn idle_receipt_activity<'e>(db: impl sqlx::Executor<'e, Database=sqlx::Sqlite>, run: &db::Run) -> sqlx::Result<Option<bool>> {
+async fn recent_main_precompact(conn: &mut sqlx::SqliteConnection, run: &db::Run) -> sqlx::Result<bool> {
     sqlx::query_scalar(
+        "SELECT COALESCE((
+             SELECT json_extract(e.body_json,'$.payload.hook_event_name')='PreCompact' AS precompact
+             FROM hook_events e WHERE e.bot_id=?1 AND e.provider='claude'
+             AND julianday(e.received_at) BETWEEN julianday('now','-15 minutes') AND julianday('now')
+             AND (json_extract(e.body_json,'$.run_id')=?2 OR (
+                  NULLIF(json_extract(e.body_json,'$.run_id'),'') IS NULL
+                  AND json_extract(e.body_json,'$.payload.session_id')=?3
+                  AND julianday(e.received_at)>=julianday(?4)))
+             AND (?3 IS NULL OR COALESCE(json_extract(e.body_json,'$.payload.session_id'),?3)=?3)
+             AND COALESCE(json_extract(e.body_json,'$.payload.agent_id'),'')=''
+             AND COALESCE(json_extract(e.body_json,'$.payload.agent_type'),'')=''
+             AND COALESCE(json_extract(e.body_json,'$.truncated'),0)=0
+             AND json_extract(e.body_json,'$.payload.hook_event_name') IN
+                 ('PreCompact','PostCompact','SessionStart','SessionEnd','UserPromptSubmit',
+                  'PreToolUse','PostToolUse','Stop','StopFailure')
+             AND COALESCE(json_extract(e.body_json,'$.payload.stop_hook_active'),0)=0
+             ORDER BY julianday(e.received_at) DESC, precompact LIMIT 1
+         ),0)",
+    ).bind(&run.bot_id).bind(&run.id).bind(&run.native_session_id).bind(&run.started_at)
+        .fetch_one(conn).await
+}
+
+pub(in crate::lifecycle) async fn idle_receipt_state(
+    conn: &mut sqlx::SqliteConnection, run: &db::Run,
+) -> sqlx::Result<ClaudeWorkingReport> {
+    use ClaudeWorkingReport::{Idle, NoReceipt, Unknown, Working};
+    let activity = sqlx::query_scalar(
         "SELECT (
               c.last_turn_id IS NOT (SELECT id FROM turns WHERE run_id=r.id ORDER BY created_at DESC,id DESC LIMIT 1)
               OR EXISTS(SELECT 1 FROM turns WHERE run_id=r.id AND status='in_flight')
@@ -413,7 +442,13 @@ pub(in crate::lifecycle) async fn idle_receipt_activity<'e>(db: impl sqlx::Execu
          AND r.agent_status_since=c.idle_since AND r.pane_id=c.pane_id AND r.herdr_session IS c.herdr_session
          AND r.native_session_id IS c.native_session_id AND r.terminal_id IS c.terminal_id
          AND r.host IS c.host AND r.host_generation IS c.host_generation",
-    ).bind(&run.id).bind(&run.agent_status_since).fetch_optional(db).await
+    ).bind(&run.id).bind(&run.agent_status_since).fetch_optional(&mut *conn).await?;
+    Ok(match activity {
+        None => NoReceipt,
+        Some(true) => Working,
+        Some(false) if recent_main_precompact(conn, run).await? => Unknown,
+        Some(false) => Idle,
+    })
 }
 
 pub(super) async fn claude_working_report(
@@ -424,10 +459,9 @@ pub(super) async fn claude_working_report(
     if run.state != "running" || run.agent_status != "idle" {
         return Ok(NoReceipt);
     }
-    match idle_receipt_activity(app.db(), run).await? {
-        None => return Ok(NoReceipt),
-        Some(true) => return Ok(Working),
-        Some(false) => {}
+    let receipt = idle_receipt_state(&mut *app.db().acquire().await?, run).await?;
+    if receipt != Idle {
+        return Ok(receipt);
     }
     let Some(pane) = run.pane_id.as_deref() else { return Ok(Unknown) };
     let Ok(client) = client_for_run(app, run).await else { return Ok(Unknown) };
@@ -435,15 +469,15 @@ pub(super) async fn claude_working_report(
     let background = crate::background_jobs::known(app, &run.id);
     let evidence = claude_idle_evidence(&run.id, screen.as_ref().map(|s| s.text.as_str()), background);
     Ok(client.fence.run_current(Box::pin(async {
-        match idle_receipt_activity(app.db(), run).await? {
-            None => Ok::<_, sqlx::Error>(Unknown),
-            Some(true) => Ok(Working),
-            Some(false) => Ok(match evidence {
+        Ok::<_, sqlx::Error>(match idle_receipt_state(&mut *app.db().acquire().await?, run).await? {
+            NoReceipt => Unknown,
+            Idle => match evidence {
                 ClaudeIdleEvidence::Idle => Idle,
                 ClaudeIdleEvidence::Working => Working,
                 ClaudeIdleEvidence::Unknown => Unknown,
-            }),
-        }
+            },
+            receipt => receipt,
+        })
     })).await.transpose()?.unwrap_or(Unknown))
 }
 

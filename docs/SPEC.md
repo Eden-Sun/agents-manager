@@ -96,8 +96,8 @@ blocked、選單、舊快照、未知送達及讀取失敗不補標。回合結�
 僅以自身補標的狀態時間戳與世代做 CAS 還原 idle；接續 poller 可承接補標所有權，舊 poller 不得清掉新回合的標記。
 
 Claude 卡在 `working` 時，survey 每輪檢查超過 120 秒且沒有 in-flight 回合的 run（#2265）。最後一個回合若存在，必須已收掉超過 120 秒，且門檻內沒有回合中的 hook。收編時即記入狀態時間。既有直接收編的 working run 缺時間時，以收編時間補記，並仍檢查最後回合與 hook。
-同一份判讀供初次校正與後續 working 重報使用。只看 Claude 輸入框緊鄰的結構區與目前的選單。可辨識的輸入框或草稿、且沒有工作證據才證實 idle。模式列的 interrupt、前景工具、spinner、compact 畫面或有效的 PreCompact、背景工作與選單都算工作證據。背景工作帳在記憶體，daemon 重啟後、重播 Stop 或第一輪畫面巡邏記帳之前是「還不知道」，不當成沒有背景工作：只有畫面證實工作中才算數，其餘先不判 idle。畫面讀不到或框架不完整時，先保留目前狀態與佇列，下一輪重讀。
-校正用世代 CAS 與同一交易內的收據，記下 idle 時戳、pane 身分與當時的回合及 hook 基準。重啟後重讀畫面，只有同一段 idle 且沒有新活動才壓制 working 重報。新回合、使用者輸入或離開該 idle 都會讓收據失效。即使 working 事件先於重畫，該 run 的使用者輸入 hook 也能建立外部回合，與終端事件或重播共用同一個在飛回合。遲到的送出不寫進別的回合：比在飛的外部回合早超過 10 秒，或同一個 run 已有更晚的送出或 Stop 時，那一句不掛上去，由該回合自己的送出或 Stop 補記。
+同一份判讀供初次校正與後續 working 重報使用。只看 Claude 輸入框緊鄰的結構區與目前的選單。可辨識的輸入框或草稿、且沒有工作證據才證實 idle。框底獨立一行或模式列裡的 interrupt、前景工具、spinner、compact 畫面或有效的 PreCompact、背景工作與選單都算工作證據。背景工作帳在記憶體，daemon 重啟後、重播 Stop 或第一輪畫面巡邏記帳之前是「還不知道」，不當成沒有背景工作：只有畫面證實工作中才算數，其餘先不判 idle。畫面讀不到或框架不完整時，先保留目前狀態與佇列，下一輪重讀。
+校正用世代 CAS 與同一交易內的收據，記下 idle 時戳、pane 身分與當時的回合及 hook 基準。重啟後重讀畫面，只有同一段 idle 且沒有新活動才壓制 working 重報。新回合、使用者輸入或離開該 idle 都會讓收據失效。主 PreCompact 跨重啟保留 15 分鐘的投遞限制，較新的主對話事件會解除。即使 working 事件先於重畫，該 run 的使用者輸入 hook 也能建立外部回合，與終端事件或重播共用同一個在飛回合。遲到的送出不寫進別的回合：比在飛的外部回合早超過 10 秒，或同一個 run 已有更晚的送出或 Stop 時，那一句不掛上去，由該回合自己的送出或 Stop 補記。
 
 Claude 的 live pane 有一般編號選單時，herdr cache 可能停在 done／idle，不論回合仍在進行或已結束（#2017）。沿用同一份補標所有權與 fence：只有最近 30 分鐘結束的最後一回合、最後一回合為 completed_fallback，或最後一回合仍在 in_flight 且 delivery 為 ok，才可將 idle／unknown 補成 blocked；完整輸入框與已有專責處理的對話框排除。每 60 秒輪轉掃描，單輪最多八次讀取，遠端序列讀且每次最多五秒，不保留畫面；失敗不加速。選單消失須連續兩次新鮮有效讀取，才以原狀態時間戳與世代 CAS 將自己的 blocked 改回 unknown，不叫醒 queue；讀取失敗或證據不足不還原。這是修正快取脫節，不是另一套 activity 權威，也不按鍵。
 
@@ -3496,7 +3496,7 @@ max_input_chars={n}
 - **怎麼叫醒**（`idle_sleep::wake`／`wake_locked`）：用 `StartOpts { resume_native: true, resume_required: true }`
   起回來。睡眠標記若記有 session ID，就接回收起當時的對話。每次收起都以被停掉的 run 覆寫標記，不沿用先前留下的 session。沒有記錄 ID 的舊標記沿用最近一次可續接的 session。
   狀態投影、收起與叫醒共用睡眠標記的有效性判斷。已有較新的成功 run 或可證實交付過回合的退出 run 時，舊標記失效；
-  只失敗的 starting 不會讓標記失效。default-session 在 bot 鎖內用同一個 herdr session 重讀 pane 與原生身分，
+  啟動失敗時，標記仍可用於叫醒原本的 session。主 Claude SessionStart 和 run 身分更新在同一交易清除較舊標記。daemon 開啟資料庫後，在收件匣清理之前，會用仍保留的同 run 與 session 的主 SessionStart 一次清除舊版標記。default-session 在 bot 鎖內用同一個 herdr session 重讀 pane 與原生身分，
   確認 agent 仍活著才登記 running 並清標記。
   Claude 會用 `--resume <session>`，和 §6.9 的批次重啟共用啟動流程。`resume_required`
   是重點：接不回原本那段對話時**不默默開新的**——「只留下 resume」是這個功能的全部前提，悄悄換成

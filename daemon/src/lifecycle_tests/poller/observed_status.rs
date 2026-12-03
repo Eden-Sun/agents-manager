@@ -676,6 +676,53 @@ use crate::lifecycle::poller::observed_status::test_seams::*;
     }
 
     #[tokio::test]
+    async fn macos_local_a_standalone_interrupt_footer_is_working() {
+        let screen = format!("{FRAME}\n❯\n{FRAME}\n  esc to interrupt\n");
+        assert_eq!(claude_idle_evidence("interrupt-footer", Some(&screen), Some(0)), ClaudeIdleEvidence::Working);
+    }
+
+    #[tokio::test]
+    async fn macos_local_restarted_receipts_hold_for_recent_main_precompact_only() {
+        use crate::lifecycle::poller::{claude_working_report, ClaudeWorkingReport::{Idle, Unknown}};
+        for end in [Some(("PostCompact", None)), Some(("SessionStart", Some("compact"))), None] {
+            let f = fixture().await;
+            let app = &f.env.app;
+            sqlx::query("UPDATE runs SET native_session_id='fixture-native' WHERE id=?")
+                .bind(&f.run.id).execute(&app.db).await.unwrap();
+            let run = stale_working(&f, 10, IDLE).await;
+            assert!(settle_stale_working(app, &run).await.unwrap());
+            let mut hook = submit(&run, "", 2);
+            hook.payload = json!({"hook_event_name": "PreCompact", "session_id": "fixture-native"});
+            deliver(app, &hook).await;
+
+            let app = tt::restart_app(&f.env).await;
+            am_base::compacting::end(&run.id);
+            no_background_jobs(&app, &run.id);
+            let fresh = db::run(&app.db, &run.id).await.unwrap().unwrap();
+            let conv = db::conversation_id(&app.db, &run.bot_id).await.unwrap();
+            let queued = db::ulid();
+            sqlx::query("INSERT INTO turns(id,conversation_id,origin,status,delivery,created_at,awaits_idle,prompt_text)
+                         VALUES(?,?,'web','queued','pending',?,1,'Queued after restart')")
+                .bind(&queued).bind(&conv).bind(db::now()).execute(&app.db).await.unwrap();
+            crate::lifecycle::queue::flush_queued_locked(&app, &run.bot_id).await.unwrap();
+            assert_eq!(crate::lifecycle::run_state::turn_status(&app, &queued).await, "queued");
+            assert!(!f.env.herdr.methods().iter().any(|m| m == "pane.send_text" || m == "agent.prompt"));
+            assert_eq!(claude_working_report(&app, &fresh).await, Unknown);
+
+            if let Some((event, source)) = end {
+                hook.received_at = Some(db::now());
+                hook.payload = json!({"hook_event_name": event, "session_id": "fixture-native", "source": source});
+                deliver(&app, &hook).await;
+            } else {
+                sqlx::query("UPDATE hook_events SET received_at=? WHERE bot_id=?")
+                    .bind(db::iso_in(-901)).bind(&run.bot_id).execute(&app.db).await.unwrap();
+            }
+            let fresh = db::run(&app.db, &run.id).await.unwrap().unwrap();
+            assert_eq!(claude_working_report(&app, &fresh).await, Idle);
+        }
+    }
+
+    #[tokio::test]
     async fn reconcile_before_the_spool_replay_does_not_call_a_run_with_background_work_idle() {
         use crate::lifecycle::poller::{claude_working_report, ClaudeWorkingReport};
         let f = fixture().await;

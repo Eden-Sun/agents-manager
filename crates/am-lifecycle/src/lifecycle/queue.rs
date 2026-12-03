@@ -219,7 +219,7 @@ async fn flush_queued_inner<C: QueueContext>(app: &C, bot_id: &str) -> anyhow::R
             }
             Idle => {
                 let mut tx = db::begin_write(app.db()).await?;
-                if super::poller::idle_receipt_activity(&mut *tx, &run).await? != Some(false) {
+                if super::poller::idle_receipt_state(&mut tx, &run).await? != Idle {
                     schedule_flush_retry(app, bot_id, WITHDRAWAL_RECHECK);
                     return Ok(());
                 }

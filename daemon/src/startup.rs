@@ -178,8 +178,26 @@ pub async fn open_instance(
     let desired_external =
         crate::external_access::initialize_config(&store, prepared.existing_install, cfg!(windows), &exe).await?;
     let pool = crate::db::open_with(&prepared.dir.join("agents-manager.sqlite3"), crate::app_ports_p1::FEATURE_MIGRATIONS).await?;
+    retire_legacy_sleep_markers(&pool).await?;
     let Prepared { cfg_path, dir, lock, .. } = prepared;
     Ok(Instance { dir, cfg_path, store, pool, lock, slug, exe, desired_external })
+}
+
+pub(crate) async fn retire_legacy_sleep_markers(pool: &sqlx::SqlitePool) -> sqlx::Result<()> {
+    sqlx::query(
+        "DELETE FROM bot_sleeps AS s WHERE EXISTS (
+             SELECT 1 FROM runs r JOIN hook_events e ON e.bot_id=r.bot_id
+             WHERE r.bot_id=s.bot_id AND julianday(r.started_at)>julianday(s.slept_at)
+             AND e.provider='claude' AND CASE WHEN json_valid(e.body_json) THEN
+             json_extract(e.body_json,'$.run_id')=r.id
+             AND json_extract(e.body_json,'$.payload.hook_event_name')='SessionStart'
+             AND json_extract(e.body_json,'$.payload.session_id')=r.native_session_id
+             AND NULLIF(trim(r.native_session_id),'') IS NOT NULL
+             AND COALESCE(json_extract(e.body_json,'$.payload.agent_id'),'')=''
+             AND COALESCE(json_extract(e.body_json,'$.payload.agent_type'),'')=''
+             AND COALESCE(json_extract(e.body_json,'$.truncated'),0)=0 END)",
+    ).execute(pool).await?;
+    Ok(())
 }
 
 /// 拿鎖之後載入的設定，`data_dir` 必須跟當初唯讀看到的同一個——不同就是有人在這中間改了檔案，

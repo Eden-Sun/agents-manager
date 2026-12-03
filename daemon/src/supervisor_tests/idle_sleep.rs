@@ -943,6 +943,48 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn macos_local_an_exited_run_with_session_start_invalidates_the_old_sleep_marker() {
+        let env = crate::testing::env().await;
+        let app = &env.app;
+        let (bot, _) = idle_bot(&env, "exited-after-start").await;
+        sleep_one(app, &stale_cand(app, &bot).await, 90).await;
+        sqlx::query("UPDATE bot_sleeps SET slept_at=? WHERE bot_id=?")
+            .bind(db::iso_in(-30)).bind(&bot).execute(&app.db).await.unwrap();
+
+        let id = crate::testing::fake_run(app, &bot).await;
+        sqlx::query("UPDATE runs SET state='starting', native_session_id='sid-2' WHERE id=?")
+            .bind(&id).execute(&app.db).await.unwrap();
+        let hook = crate::hookrecv::HookBody {
+            bot_id: bot.clone(),
+            provider: "claude".into(),
+            run_id: Some(id.clone()),
+            received_at: Some(db::now()),
+            truncated: false,
+            payload: json!({
+                "hook_event_name": "SessionStart", "source": "startup", "session_id": "sid-2",
+            }),
+        };
+        crate::hook_inbox::accept(&app.db, &hook, crate::hook_inbox::Source::Http).await.unwrap();
+        assert_eq!(crate::runners::hook_inbox::drain_once(app).await.unwrap(), 1);
+        let physically_present: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM bot_sleeps WHERE bot_id=?)")
+            .bind(&bot).fetch_one(&app.db).await.unwrap();
+        assert!(!physically_present);
+
+        sqlx::query("INSERT INTO bot_sleeps (bot_id,native_session_id,idle_minutes,slept_at) VALUES (?,'sid-1',90,?)")
+            .bind(&bot).bind(db::iso_in(-30)).execute(&app.db).await.unwrap();
+        crate::lifecycle::mark_run_exited(app, &id, "agent not found during reconcile").await;
+        assert_eq!(db::run(&app.db, &id).await.unwrap().unwrap().state, "exited");
+        sqlx::query("UPDATE hook_events SET processed_at=? WHERE bot_id=?")
+            .bind(db::iso_in(-172800)).bind(&bot).execute(&app.db).await.unwrap();
+        crate::startup::retire_legacy_sleep_markers(&app.db).await.unwrap();
+        crate::startup::retire_legacy_sleep_markers(&app.db).await.unwrap();
+        crate::hook_inbox::prune(&app.db).await.unwrap();
+        let app = crate::testing::restart_app(&env).await;
+        assert!(!all_asleep(&app).await.contains_key(&bot));
+        assert!(!wake(&app, &bot, "測試").await.unwrap());
+    }
+
+    #[tokio::test]
     async fn sleeping_a_live_run_replaces_the_session_left_by_an_older_marker() {
         let env = crate::testing::env().await;
         let app = &env.app;
