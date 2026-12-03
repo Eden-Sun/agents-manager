@@ -195,3 +195,51 @@ async fn the_first_message_of_the_session_is_refused_as_first_message_without_en
     assert!(!agy.log().iter().any(|k| k == "Enter"));
     assert!(!rewound(&app, &first).await);
 }
+
+#[tokio::test]
+async fn an_attachment_message_is_counted_by_its_body_next_to_a_plain_one_and_rewound_with_its_path() {
+    let env = tt::env().await;
+    let app = env.app.clone();
+    let bot = agy_bot(&app, &env.project_id, 1).await;
+    let conv = db::conversation_id(&app.db, &bot.id).await.unwrap();
+    let run = run_with_session(&app, &bot.id, Some("S1")).await;
+    let body = "look at this, then reply only: done";
+    let plain = say(&app, &conv, &run, None, body).await;
+    let delivered = format!("{body}\n\n附加圖片（請讀取這個檔案來查看）：\n/tmp/proof.png");
+    let attached = {
+        let turn_id = db::ulid();
+        let msg_id = db::ulid();
+        sqlx::query(
+            "INSERT INTO turns (id, conversation_id, run_id, origin, status, delivery, prompt_text, native_session_id, created_at)
+             VALUES (?,?,?,'web','completed','ok',?,?,?)",
+        )
+        .bind(&turn_id)
+        .bind(&conv)
+        .bind(&run)
+        .bind(&delivered)
+        .bind(Some("S1"))
+        .bind(db::now())
+        .execute(&app.db)
+        .await
+        .unwrap();
+        sqlx::query("INSERT INTO messages (id, conversation_id, turn_id, role, content, source, created_at) VALUES (?,?,?,'user',?,'web',?)")
+            .bind(&msg_id)
+            .bind(&conv)
+            .bind(&turn_id)
+            .bind(body)
+            .bind(db::now())
+            .execute(&app.db)
+            .await
+            .unwrap();
+        msg_id
+    };
+    let agy = FakeAgy::new(&[body, delivered.as_str()], "");
+
+    let out = rewind_with(&app, &bot.id, &attached, Some(pane_of(&agy)), None).await.unwrap();
+
+    assert_eq!(out["rewound"], true);
+    assert_eq!(out["hidden"], 1);
+    assert!(!rewound(&app, &plain).await, "純文字那則在前面，不能被倒掉");
+    assert!(rewound(&app, &attached).await);
+    assert_eq!(agy.composer(), "", "倒回後輸入列清乾淨");
+}

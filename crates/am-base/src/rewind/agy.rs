@@ -167,6 +167,9 @@ fn squash(s: &str) -> String {
 
 /// 選單上的一則是不是目標：顯示的文字尾巴是 `...`（被截）就只比前綴；沒有截斷就要整段相同。換行已經是空白，整段比。
 pub fn entry_matches(display: &str, target: &str) -> bool {
+    if let Some((text, header, paths)) = super::attachment_tail(target) {
+        return attachment_entry_matches(display, text, header, paths);
+    }
     let want = squash(target);
     if want.is_empty() {
         return false;
@@ -179,6 +182,65 @@ pub fn entry_matches(display: &str, target: &str) -> bool {
         }
         None => squash(shown) == want,
     }
+}
+
+/// 附圖訊息的選單列拆開：完整的列回傳（正文之後提示標題之後看得到的字），被截（`...`）的列只看得到的前綴要對得上正文、提示標題的一部分，路徑看不到就回傳空字串。
+fn attachment_row(display: &str, text: &str, header: &str) -> Option<(bool, String)> {
+    let shown = display.trim();
+    let (shown, cut) = match shown.strip_suffix("...") {
+        Some(head) => (head, true),
+        None => (shown, false),
+    };
+    let shown = squash(shown);
+    let want = squash(text);
+    let head = squash(header);
+    if !cut {
+        let (body, tail) = shown.rsplit_once(&head)?;
+        return (body == want).then(|| (true, tail.to_string()));
+    }
+    let rest = shown.strip_prefix(&want)?;
+    (!rest.is_empty() && head.starts_with(rest)).then(|| (false, String::new()))
+}
+
+/// 附圖訊息的選單列：正文相同，路徑看得到就必須相同；路徑看不到（列被截、或只有提示標題）就只看正文，同正文的則數由呼叫端數。
+/// 正文是空的（只有提示）就只認路徑看得到且相同的。
+fn attachment_entry_matches(display: &str, text: &str, header: &str, paths: &str) -> bool {
+    if squash(text).is_empty() {
+        let shown = squash(display.trim());
+        return shown.rsplit_once(&squash(header)).is_some_and(|(body, tail)| body.is_empty() && !tail.is_empty() && tail == squash(paths));
+    }
+    match attachment_row(display, text, header) {
+        Some((true, tail)) => tail.is_empty() || tail == squash(paths),
+        Some((false, _)) => true,
+        None => false,
+    }
+}
+
+/// 數「同一句」用的比對：不看附件，正文相同就算（附件不同的也算）；沒有提示標題的完整列要整段相同。
+/// 與 [`sent_matches`] 是同一套規則，daemon 的紀錄數與選單數才會對得上。
+pub fn body_hit(display: &str, target: &str) -> bool {
+    let Some((text, header, _)) = super::attachment_tail(target) else { return entry_matches(display, target) };
+    if squash(text).is_empty() {
+        return entry_matches(display, target);
+    }
+    if attachment_row(display, text, header).is_some() {
+        return true;
+    }
+    let shown = display.trim();
+    !shown.ends_with("...") && squash(shown) == squash(text)
+}
+
+/// 紀錄裡一則送出的字（`prompt_text`，沒有就是內容）是不是目標那句；與 [`body_hit`] 同一套規則。
+pub fn sent_matches(delivered: &str, target: &str) -> bool {
+    match super::attachment_tail(target) {
+        Some((text, _, _)) if !squash(text).is_empty() => squash(body_of(delivered)) == squash(text),
+        _ => !squash(target).is_empty() && squash(delivered) == squash(target),
+    }
+}
+
+/// 目標的正文（去掉附件提示與路徑）；沒有附件就是原文。
+pub fn body_of(target: &str) -> &str {
+    super::attachment_tail(target).map_or(target, |(text, _, _)| text)
 }
 
 /// 整段相同（跳過較新的同文字訊息用；agy 會把各行接起來，不能只比第一行）。
@@ -288,7 +350,7 @@ pub async fn drive(pane: &dyn Pane, target: &str, skip: usize, expected: usize) 
     }
     let mut menu = open_menu(pane).await?;
 
-    if expected == 1 {
+    if expected == 1 && super::attachment_tail(target).is_none() {
         let mut found = false;
         for _ in 0..MAX_STEPS {
             if cursor_text(&menu).is_some_and(|d| entry_matches(d, target)) {
@@ -329,7 +391,7 @@ pub async fn drive(pane: &dyn Pane, target: &str, skip: usize, expected: usize) 
             };
             steps += 1;
             menu = next;
-            if cursor_text(&menu).is_some_and(|d| entry_matches(d, target)) {
+            if cursor_text(&menu).is_some_and(|d| body_hit(d, target)) {
                 if seen == skip && found_at.is_none() {
                     found_at = Some(steps);
                 }
@@ -544,6 +606,71 @@ mod tests {
         assert!(!refill_matches(&whole, "row 1"), "沒截斷就要整段相同");
     }
 
+    const ATT_TEXT: &str = "Look at the attached image, then reply only: done4";
+    const ATT_HEADER: &str = "附加圖片（請讀取這個檔案來查看）：";
+    const ATT_PATH: &str = "/home/u/scratch/proof.png";
+    const TEXT_PLAIN_CUT: &str = "Look at the attached image, then reply only: done4 and more...";
+
+    fn delivered_attachment() -> String {
+        format!("{ATT_TEXT}\n\n{ATT_HEADER}\n{ATT_PATH}")
+    }
+
+    #[test]
+    fn a_menu_row_with_the_header_but_no_path_matches_its_body_only() {
+        let row = format!("{ATT_TEXT}  {ATT_HEADER}");
+        assert!(entry_matches(&row, &delivered_attachment()));
+        assert!(body_hit(&row, &delivered_attachment()));
+        assert!(!entry_matches(&format!("{ATT_TEXT} more  {ATT_HEADER}"), &delivered_attachment()), "正文不同不算");
+    }
+
+    #[test]
+    fn a_truncated_menu_row_matches_when_its_visible_part_agrees_with_the_body_and_header() {
+        let cut_in_header = format!("{ATT_TEXT}  附加圖片（請讀取...");
+        assert!(entry_matches(&cut_in_header, &delivered_attachment()));
+        assert!(body_hit(&cut_in_header, &delivered_attachment()));
+        assert!(!entry_matches(&format!("{ATT_TEXT} x  附加圖片（請讀取..."), &delivered_attachment()), "正文不同不算");
+        assert!(!entry_matches("Look at the attached im...", &delivered_attachment()), "正文沒看全，驗不了");
+        assert!(!body_hit(TEXT_PLAIN_CUT, &delivered_attachment()), "純文字被截的列不是附圖那則");
+    }
+
+    #[test]
+    fn a_menu_row_that_shows_a_path_must_show_the_same_one() {
+        assert!(entry_matches(&format!("{ATT_TEXT}  {ATT_HEADER} {ATT_PATH}"), &delivered_attachment()));
+        let other = format!("{ATT_TEXT}  {ATT_HEADER} /home/u/scratch/other.png");
+        assert!(!entry_matches(&other, &delivered_attachment()));
+        assert!(body_hit(&other, &delivered_attachment()), "同正文不同附件：數得到，但不是這一則");
+    }
+
+    #[test]
+    fn a_header_only_target_is_accepted_only_with_the_same_path() {
+        let only = format!("{ATT_HEADER}\n{ATT_PATH}");
+        assert!(entry_matches(&format!("{ATT_HEADER} {ATT_PATH}"), &only));
+        assert!(!entry_matches(ATT_HEADER, &only), "沒有正文也沒有路徑：拒絕");
+        assert!(!body_hit(ATT_HEADER, &only));
+    }
+
+    #[test]
+    fn a_plain_message_with_the_same_body_is_counted_but_is_not_the_attachment() {
+        assert!(body_hit(ATT_TEXT, &delivered_attachment()));
+        assert!(!entry_matches(ATT_TEXT, &delivered_attachment()));
+        assert!(sent_matches(ATT_TEXT, &delivered_attachment()));
+        assert!(sent_matches(&delivered_attachment(), &delivered_attachment()));
+        assert!(!sent_matches(&delivered_attachment(), ATT_TEXT), "附件訊息不算成純文字的那句");
+        assert!(entry_matches(ATT_TEXT, ATT_TEXT));
+    }
+
+    #[test]
+    fn the_real_attachment_fixtures_match_the_driver_rules() {
+        let m = parse_menu(include_str!("agy_1.5.23_rewind_attachment_menu.txt")).expect("選單 fixture 解得出來");
+        let row = cursor_text(&m).expect("游標在附圖那則");
+        assert!(entry_matches(row, &delivered_attachment()), "真機列：{row:?}");
+        assert!(body_hit(row, &delivered_attachment()));
+        let c = composer(include_str!("agy_1.5.23_rewind_attachment_composer.txt")).expect("輸入框 fixture");
+        let path = c.text.lines().last().expect("路徑那行").to_string();
+        assert_eq!(c.text, format!("{ATT_TEXT}\n\n{ATT_HEADER}\n{path}"), "真機：Enter 後輸入框是整段原文（正文＋提示＋路徑）");
+        assert!(refill_matches(&c, &format!("{ATT_TEXT}\n\n{ATT_HEADER}\n{path}")));
+    }
+
     #[test]
     fn same_whole_compares_every_line_not_just_the_first() {
         assert!(same_whole("a\nb", "a b"));
@@ -734,6 +861,29 @@ mod tests {
         }
     }
 
+    /// 等最後一問含 `nonce`、回覆以 `reply_prefix` 開頭的對話檔（倒回後新的一問可能在另一個對話檔裡，所以每個對話檔都看）。
+    async fn wait_last_with_nonce(pane: &dyn Pane, nonce: &str, reply_prefix: &str, budget_secs: u64) -> std::path::PathBuf {
+        let deadline = Instant::now() + Duration::from_secs(budget_secs);
+        loop {
+            let screen = read(pane).await.unwrap_or_default();
+            if screen.contains("1. Yes, allow") || screen.to_lowercase().contains("trust") {
+                let _ = keys(pane, &["Enter"]).await;
+            }
+            let home = std::env::var("HOME").unwrap_or_default();
+            let brain = std::path::Path::new(&home).join(".gemini/antigravity-cli/brain");
+            for d in std::fs::read_dir(brain).into_iter().flatten().flatten() {
+                let p = d.path().join(".system_generated/logs/transcript.jsonl");
+                let Ok(text) = std::fs::read_to_string(&p) else { continue };
+                let ex = crate::agy_support::last_exchange(&text);
+                if ex.user.as_deref().is_some_and(|u| u.contains(nonce)) && ex.assistant.as_deref().is_some_and(|a| a.starts_with(reply_prefix)) {
+                    return p;
+                }
+            }
+            assert!(Instant::now() < deadline, "agy 沒有在 {budget_secs}s 內回 {reply_prefix:?}；最後畫面：\n{screen}");
+            tokio::time::sleep(Duration::from_secs(2)).await;
+        }
+    }
+
     fn start_agy(dir: &std::path::Path, conversation: Option<&str>) {
         let home = std::env::var("HOME").unwrap_or_default();
         let bin = std::path::Path::new(&home).join(".local/bin/agy");
@@ -744,6 +894,110 @@ mod tests {
         tmux(&["kill-session", "-t", "e2e"]);
         tmux(&["new-session", "-d", "-s", "e2e", "-x", "120", "-y", "40", &cmd]);
         tmux(&["set-option", "-t", "e2e", "remain-on-exit", "on"]);
+    }
+
+    const PROOF_PNG: [u8; 70] = [137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 1, 0, 0, 0, 1, 8, 6, 0, 0, 0, 31, 21, 196, 137, 0, 0, 0, 13, 73, 68, 65, 84, 120, 218, 99, 100, 96, 248, 95, 15, 0, 2, 135, 1, 128, 235, 71, 186, 146, 0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130];
+
+    /// 附圖的送法同 daemon：`attach::deliver_text`，用 bracketed paste 貼進 agy（多行不會被當成逐行 Enter）。
+    fn send_attachment_prompt(dir: &std::path::Path, nonce: &str) -> (String, String) {
+        let png = dir.join("proof.png");
+        std::fs::write(&png, PROOF_PNG).unwrap();
+        let items = [crate::attach::Attachment { id: "att".into(), name: "proof.png".into(), mime: "image/png".into(), size: 70, path: png.to_string_lossy().to_string() }];
+        let text = "Look at the attached image, then reply only: done4".to_string();
+        let delivered = crate::attach::deliver_text(&text, &items);
+        paste_and_send(dir, &delivered);
+        (delivered, text)
+    }
+
+    fn paste_and_send(dir: &std::path::Path, text: &str) {
+        let f = dir.join("paste.txt");
+        std::fs::write(&f, text).unwrap();
+        tmux(&["load-buffer", &f.to_string_lossy()]);
+        tmux(&["paste-buffer", "-p", "-t", "e2e"]);
+        std::thread::sleep(Duration::from_millis(800));
+        tmux(&["send-keys", "-t", "e2e", "Enter"]);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    #[ignore = "真機：cargo test -p am-base rewind::agy::tests::agy_real_attachment_menu_and_composer -- --ignored --exact --nocapture（要裝了 agy 並登入、tmux）"]
+    async fn agy_real_attachment_menu_and_composer() {
+        let nonce = format!("attmeasure{}", std::process::id());
+        let dir = crate::test_dirs::scratch_dir(&format!("agy-rewind-attachment-{nonce}"));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("seed.txt"), "seed\n").unwrap();
+        let pane = TmuxPane { target: "e2e".into() };
+
+        start_agy(&dir, None);
+        tokio::time::sleep(Duration::from_secs(6)).await;
+        tmux(&["send-keys", "-t", "e2e", "Enter"]);
+        tokio::time::sleep(Duration::from_secs(4)).await;
+        let (delivered, _) = send_attachment_prompt(&dir, &nonce);
+        wait_last_with_nonce(&pane, &nonce, "done4", 240).await;
+
+        let mut menu = open_menu(&pane).await.expect("chat-only 選單");
+        let up = step(&pane, &menu, "Up").await.expect("Up").expect("游標上移一則");
+        menu = up;
+        let menu_screen = read(&pane).await.unwrap();
+        std::fs::write(dir.join("menu-fixture.txt"), &menu_screen).unwrap();
+        println!("MENU SCREEN:\n{menu_screen}");
+        println!("cursor entry: {:?}", cursor_text(&menu));
+        assert!(cursor_text(&menu).is_some_and(|d| entry_matches(d, &delivered)), "選單上的那則要對得上");
+
+        keys(&pane, &["Enter"]).await.unwrap();
+        tokio::time::sleep(Duration::from_secs(4)).await;
+        let refill_screen = read(&pane).await.unwrap();
+        std::fs::write(dir.join("composer-fixture.txt"), &refill_screen).unwrap();
+        println!("COMPOSER SCREEN AFTER ENTER:\n{refill_screen}");
+        println!("composer_text: {:?}", composer_text(&refill_screen));
+        println!("refill_matches: {:?}", composer(&refill_screen).map(|c| refill_matches(&c, &delivered)));
+
+        let lines = delivered.lines().count();
+        let cleared = clear_all(&pane, lines).await.expect("clear");
+        let after = read(&pane).await.unwrap();
+        println!("clear_all={cleared} composer_after_clear={:?}", composer_text(&after));
+        std::fs::write(dir.join("composer-after-clear.txt"), &after).unwrap();
+        assert!(composer_text(&after).is_none(), "清完輸入框還有東西（圖片或路徑仍掛著）：{:?}", composer_text(&after));
+
+        let again = format!("Reply only: done6 ({nonce})");
+        paste_and_send(&dir, &again);
+        let transcript = wait_last_with_nonce(&pane, &nonce, "done6", 240).await;
+        let ex = crate::agy_support::last_exchange(&std::fs::read_to_string(&transcript).unwrap());
+        println!("sent after clear: {:?}", ex.user);
+        assert!(ex.user.as_deref().is_some_and(|u| !u.contains("proof.png") && !u.contains("附加")), "清掉後送純文字，舊圖不能跟著送出：{:?}", ex.user);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    #[ignore = "真機：cargo test -p am-base rewind::agy::tests::agy_real_attachment_drive -- --ignored --exact --nocapture（要裝了 agy 並登入、tmux）"]
+    async fn agy_real_attachment_drive() {
+        let nonce = format!("attdrive{}", std::process::id());
+        let dir = crate::test_dirs::scratch_dir(&format!("agy-rewind-attachment-drive-{nonce}"));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("seed.txt"), "seed\n").unwrap();
+        let pane = TmuxPane { target: "e2e".into() };
+
+        start_agy(&dir, None);
+        tokio::time::sleep(Duration::from_secs(6)).await;
+        tmux(&["send-keys", "-t", "e2e", "Enter"]);
+        tokio::time::sleep(Duration::from_secs(4)).await;
+        paste_and_send(&dir, &format!("Reply only: done3 ({nonce})"));
+        wait_last_with_nonce(&pane, &nonce, "done3", 240).await;
+        let (delivered, _) = send_attachment_prompt(&dir, &nonce);
+        wait_last_with_nonce(&pane, &nonce, "done4", 240).await;
+        let plain = format!("Reply only: done5 ({nonce})");
+        paste_and_send(&dir, &plain);
+        wait_last_with_nonce(&pane, &nonce, "done5", 240).await;
+
+        let result = drive(&pane, &delivered, 0, 1).await;
+        println!("drive result: {result:?}");
+        let done = result.expect("倒回到附圖那則");
+        assert!(done.pane_cleared, "輸入列要清乾淨");
+        assert!(composer_text(&read(&pane).await.unwrap()).is_none(), "輸入列要空著");
+
+        let again = format!("Reply only: done7 ({nonce})");
+        paste_and_send(&dir, &again);
+        let transcript = wait_last_with_nonce(&pane, &nonce, "done7", 240).await;
+        let ex = crate::agy_support::last_exchange(&std::fs::read_to_string(&transcript).unwrap());
+        assert!(ex.user.as_deref().is_some_and(|u| !u.contains("proof.png") && !u.contains("附加")), "{:?}", ex.user);
     }
 
     #[tokio::test(flavor = "multi_thread")]

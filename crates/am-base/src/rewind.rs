@@ -233,7 +233,7 @@ fn confirm_matches_with_identity(quoted: &[String], target: &str, unique_target:
 
 /// Recognize only the terminal suffix produced by `attach::deliver_text`, with
 /// at least one absolute path. A heading in ordinary prose is not an attachment.
-fn attachment_tail(target: &str) -> Option<(&str, &str, &str)> {
+pub(super) fn attachment_tail(target: &str) -> Option<(&str, &str, &str)> {
     for header in [
         "附加圖片（請讀取這個檔案來查看）：",
         "附加圖片（請讀取這些檔案來查看）：",

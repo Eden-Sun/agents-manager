@@ -1,0 +1,31 @@
+
+      ▄▀▀▄        Antigravity CLI 1.5.23
+     ▀▀▀▀▀▀       <account> (Google AI Pro)
+    ▀▀▀▀▀▀▀▀      Gemini 4 Neon (High)
+   ▄▀▀    ▀▀▄     /tmp/agy-rewind-attachment-attmeasure2043647-YE3FZMP56A
+  ▄▀▀      ▀▀▄
+
+────────────────────────────────────────────────────────────
+> Look at the attached image, then reply only: done4
+  
+  附加圖片（請讀取這個檔案來查看）：
+  /tmp/agy-rewind-attachment-attmeasure2043647-YE3FZMP56A/proof.png
+
+● Explored 1 file (proof.png) (ctrl+o to expand)
+
+  done4
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+>
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+Rewind Conversation (chat only)
+Workspace and artifact files are left untouched.
+
+> Look at the attached image, then reply only: done4  附加圖片（請讀取...
+    (just now)
+
+  (current)
+
+Keyboard: ↑/↓ Navigate  enter Select  esc Cancel
+
+                                                                                                    Gemini 4 Neon · high

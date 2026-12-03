@@ -124,8 +124,8 @@ pub async fn rewind_with(app: &Arc<App>, bot_id: &str, message_id: &str, pane: O
     };
     let target = prompt_text.filter(|t| !t.trim().is_empty()).unwrap_or_else(|| msg.content.clone());
     let current_session: Option<String> = db::active_run(&app.db, bot_id).await.map_err(up)?.and_then(|r| r.native_session_id);
-    let later: Vec<(String, Option<String>, Option<String>)> = sqlx::query_as(&format!(
-        "SELECT m.content, m.turn_id, {SESSION_OF} FROM messages m LEFT JOIN turns t ON t.id = m.turn_id
+    let later: Vec<(String, Option<String>, Option<String>, Option<String>)> = sqlx::query_as(&format!(
+        "SELECT m.content, m.turn_id, {SESSION_OF}, t.prompt_text FROM messages m LEFT JOIN turns t ON t.id = m.turn_id
            LEFT JOIN runs r ON r.id = t.run_id
           WHERE m.conversation_id = ? AND m.role = 'user' AND m.rewound_at IS NULL
             AND m.rowid > (SELECT rowid FROM messages WHERE id = ?) ORDER BY m.rowid",
@@ -136,8 +136,12 @@ pub async fn rewind_with(app: &Arc<App>, bot_id: &str, message_id: &str, pane: O
     .await
     .map_err(up)?;
     let mut skip = 0;
-    for (c, t, session) in &later {
-        let same = if agy_bot { agy::same_whole(c, &target) } else { same_first_line(c, &target) };
+    for (c, t, session, prompt) in &later {
+        let same = if agy_bot {
+            agy::sent_matches(prompt.as_deref().filter(|p| !p.trim().is_empty()).unwrap_or(c.as_str()), &target)
+        } else {
+            same_first_line(c, &target)
+        };
         if !same || (agy_bot && !same_session(session.as_deref(), current_session.as_deref())) {
             continue;
         }
@@ -332,7 +336,7 @@ async fn agy_expected_matches(app: &impl crate::capabilities::Db, conv: &str, ta
         if !same_session(row_session.as_deref(), Some(session)) {
             continue;
         }
-        let hit = agy::same_whole(content, target) || prompt.as_deref().is_some_and(|p| agy::same_whole(p, target));
+        let hit = agy::sent_matches(prompt.as_deref().filter(|p| !p.trim().is_empty()).unwrap_or(content.as_str()), target);
         if !hit {
             continue;
         }
