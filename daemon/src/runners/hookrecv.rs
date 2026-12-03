@@ -21,6 +21,10 @@ impl HookHost for App {
         crate::lifecycle::poller::observe_claude_permission_notification(&self.shared(), run, at).await
     }
 
+    async fn terminal_interrupted(&self, bot: &db::Bot, run: &db::Run, turn: &db::Turn, from_user: bool) -> Result<()> {
+        crate::lifecycle::interrupt_grace::terminal_interrupted(&self.shared(), bot, run, turn, from_user).await
+    }
+
     fn check_claim_collision<'a>(
         &'a self,
         ask: crate::judge::collision::ClaimAsk,

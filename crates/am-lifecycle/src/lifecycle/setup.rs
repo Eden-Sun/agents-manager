@@ -722,12 +722,27 @@ pub async fn remote_bot_dir_for(conn: &HostConn, bot_id: &str, instance: Option<
 /// SPEC §11.4 — push `hook.sh` (+ `claude-settings.json`) to the remote before `agent.start`.
 /// 遠端 claude bot 的 settings：hook 指令指向遠端的 `hook.sh`。受限 bot 再由 `cage_settings` 蓋一次（見 `injected_args`）。
 /// PreToolUse（Bash）只交給遠端的 `kill-guard.sh`，不進 `hook.sh` 的 spool。
-fn remote_claude_settings(p: &RemoteHookPaths, bot: &db::Bot, time_zone: &str) -> Value {
+fn remote_claude_settings(p: &RemoteHookPaths, bot: &db::Bot, time_zone: &str, interrupt: bool) -> Value {
     let cmd = shell_join(&[p.hook_sh.clone(), "claude".into(), bot.id.clone(), REMOTE_TOKEN_SLOT.into()]);
     let statusline = shell_join(&[p.hook_sh.clone(), "statusline".into(), bot.id.clone(), REMOTE_TOKEN_SLOT.into()]);
     let mut settings = claude_settings(&cmd, &statusline, bot.args().iter().any(|a| a == "--remote-control"), bot.auto_approve != 0, time_zone);
     with_kill_guard(&mut settings, &remote_kill_guard_cmd(&p.kill_guard, "claude"));
+    if interrupt {
+        with_interrupt_hook(&mut settings, &cmd);
+    }
     settings
+}
+
+/// 使用者在終端按 Esc 的中斷（claude 2.1.335 起的 `Interrupt` hook）。只在主機上的 claude 版本已知且達標時才掛，
+/// 舊版不認得這個事件，會多印一行提示。
+fn with_interrupt_hook(settings: &mut Value, hook_cmd: &str) {
+    if let Some(hooks) = settings.get_mut("hooks").and_then(Value::as_object_mut) {
+        hooks.insert("Interrupt".into(), json!([{"hooks": [{"type": "command", "command": hook_cmd, "timeout": 5}]}]));
+    }
+}
+
+async fn claude_interrupt_hook(app: &impl crate::upstream_update::UpstreamWatch, host: &str) -> bool {
+    crate::upstream_update::claude_has_interrupt_hook(crate::upstream_update::installed_claude_version(app, host).await.as_deref())
 }
 
 /// 遠端 PreToolUse 的指令：`'<遠端根>/kill-guard.sh' <provider>`。
@@ -735,9 +750,9 @@ pub fn remote_kill_guard_cmd(path: &str, provider: &str) -> String {
     format!("{} {provider}", sh_quote(path))
 }
 
-async fn install_remote_hook(conn: &HostConn, bot: &db::Bot, instance: Option<&str>, time_zone: &str) -> anyhow::Result<RemoteHookPaths> {
+async fn install_remote_hook(conn: &HostConn, bot: &db::Bot, instance: Option<&str>, time_zone: &str, interrupt: bool) -> anyhow::Result<RemoteHookPaths> {
     let p = remote_bot_dir_for(conn, &bot.id, instance).await?;
-    let settings = remote_claude_settings(&p, bot, time_zone);
+    let settings = remote_claude_settings(&p, bot, time_zone, interrupt);
     let settings_text = serde_json::to_string_pretty(&settings)?;
     let sig = if bot.kind == "claude" { guard_refresh::guard_sig_for("claude", &p, bot, time_zone, instance) } else { None };
     let sig_line = sig.map(|s| format!("printf '%s' {} > \"$D/{}\"\n", sh_quote(&s), guard_refresh::GUARD_SIG_FILE)).unwrap_or_default();
@@ -833,7 +848,7 @@ pub fn permission_args(kind: &str, auto_approve: bool) -> Vec<String> {
 }
 
 /// Daemon-injected CLI args that go *before* the bot's own; remote projects also upload the hook (§11.4).
-pub async fn injected_args(app: &(impl crate::capabilities::Cfg + crate::capabilities::DataDir + crate::capabilities::Db + crate::capabilities::ExePath + crate::capabilities::ListenPort + crate::hosts::HostInstance + crate::hosts::HostsAccess + ShareSessionRepo + SetupShareServices), bot: &db::Bot, project: &db::Project, env: &Value) -> anyhow::Result<Vec<String>> {
+pub async fn injected_args(app: &(impl crate::capabilities::Cfg + crate::capabilities::DataDir + crate::capabilities::Db + crate::capabilities::ExePath + crate::capabilities::ListenPort + crate::hosts::HostInstance + crate::hosts::HostsAccess + crate::upstream_update::UpstreamWatch + ShareSessionRepo + SetupShareServices), bot: &db::Bot, project: &db::Project, env: &Value) -> anyhow::Result<Vec<String>> {
     if !matches!(bot.kind.as_str(), "claude" | "codex" | "grok" | "agy") {
         anyhow::bail!("unknown bot kind {}", bot.kind);
     }
@@ -855,10 +870,11 @@ pub async fn injected_args(app: &(impl crate::capabilities::Cfg + crate::capabil
             .await
             .ok_or_else(|| anyhow::anyhow!("unknown host `{}`", project.host))?;
         let time_zone = app.cfg().agents_fresh().await.time_zone().to_string();
-        let paths = install_remote_hook(&conn, bot, app.instance().as_deref(), &time_zone).await?;
+        let interrupt = bot.kind == "claude" && claude_interrupt_hook(app, &project.host).await;
+        let paths = install_remote_hook(&conn, bot, app.instance().as_deref(), &time_zone, interrupt).await?;
         if let Some(ws) = &restricted {
             let fence = app.hosts().fence(&project.host).await.ok_or_else(|| anyhow::anyhow!("unknown host `{}`", project.host))?;
-            let mut settings = remote_claude_settings(&paths, bot, &time_zone);
+            let mut settings = remote_claude_settings(&paths, bot, &time_zone, interrupt);
             app.cage_settings(&mut settings, ws, env);
             let bytes = serde_json::to_vec_pretty(&settings)?;
             app.write_remote_private_file(&fence, &paths.dir, "claude-settings.json", &bytes).await?;
@@ -925,6 +941,9 @@ pub async fn injected_args(app: &(impl crate::capabilities::Cfg + crate::capabil
             let time_zone = app.cfg().agents_fresh().await.time_zone().to_string();
             let mut settings = claude_settings(&cmd, &statusline, wants_remote, bot.auto_approve != 0, &time_zone);
             with_kill_guard(&mut settings, &cmd);
+            if claude_interrupt_hook(app, LOCAL_HOST).await {
+                with_interrupt_hook(&mut settings, &cmd);
+            }
             if cfg!(windows) {
                 settings.as_object_mut().map(|s| s.remove("statusLine"));
             }
@@ -1765,6 +1784,24 @@ mod remote_kill_guard_tests {
 
     /// 2026-11-27 m4p `pkill -P 1` 事故：遠端 claude bot 的 Bash 也要先過守門，指向遠端根目錄的 `kill-guard.sh`，不經 `hook.sh` 的 spool。
     #[test]
+    fn the_interrupt_hook_is_added_only_when_asked_and_leaves_the_other_hooks_alone() {
+        let p = RemoteHookPaths {
+            dir: "/h/.config/agents-manager/bots/b".into(),
+            hook_sh: "/h/.config/agents-manager/bots/b/hook.sh".into(),
+            settings: "/h/.config/agents-manager/bots/b/claude-settings.json".into(),
+            kill_guard: "/h/.config/agents-manager/kill-guard.sh".into(),
+        };
+        let b = super::model_args_tests::bot("claude", None, None, false);
+        let off = remote_claude_settings(&p, &b, "Asia/Taipei", false);
+        assert!(off["hooks"].get("Interrupt").is_none());
+        let on = remote_claude_settings(&p, &b, "Asia/Taipei", true);
+        let cmd = on["hooks"]["Interrupt"][0]["hooks"][0]["command"].as_str().unwrap();
+        assert!(cmd.contains("hook.sh"), "{cmd}");
+        assert_eq!(on["hooks"]["Stop"], off["hooks"]["Stop"]);
+        assert_eq!(on["hooks"]["PreToolUse"], off["hooks"]["PreToolUse"]);
+    }
+
+    #[test]
     fn a_remote_claude_bot_gets_a_bash_pre_tool_use_kill_guard_that_fails_closed() {
         let p = RemoteHookPaths {
             dir: "/h/.config/agents-manager/bots/b".into(),
@@ -1772,7 +1809,7 @@ mod remote_kill_guard_tests {
             settings: "/h/.config/agents-manager/bots/b/claude-settings.json".into(),
             kill_guard: "/no/such/.config/agents-manager/kill-guard.sh".into(),
         };
-        let v = remote_claude_settings(&p, &super::model_args_tests::bot("claude", None, None, false), "Asia/Taipei");
+        let v = remote_claude_settings(&p, &super::model_args_tests::bot("claude", None, None, false), "Asia/Taipei", false);
         let groups = v["hooks"]["PreToolUse"].as_array().expect("PreToolUse");
         assert_eq!(groups.len(), 1);
         assert_eq!(groups[0]["matcher"], "Bash");
@@ -3465,5 +3502,5 @@ pub mod test_seams {
     pub fn claude_settings(hook_cmd: &str, statusline: &str, wants_remote: bool, auto_approve: bool, time_zone: &str) -> Value { super::claude_settings(hook_cmd, statusline, wants_remote, auto_approve, time_zone) }
     pub fn hook_cmd_parts_for(exe: &str, port: u16, bot_id: &str, provider: &str, data_dir: &str) -> Vec<String> { super::hook_cmd_parts_for(exe, port, bot_id, provider, data_dir) }
     pub fn statusline_parts(mut hook: Vec<String>) -> Vec<String> { super::statusline_parts(hook) }
-    pub async fn install_remote_hook(conn: &HostConn, bot: &db::Bot, instance: Option<&str>, time_zone: &str) -> anyhow::Result<RemoteHookPaths> { super::install_remote_hook(conn, bot, instance, time_zone).await }
+    pub async fn install_remote_hook(conn: &HostConn, bot: &db::Bot, instance: Option<&str>, time_zone: &str) -> anyhow::Result<RemoteHookPaths> { super::install_remote_hook(conn, bot, instance, time_zone, false).await }
 }

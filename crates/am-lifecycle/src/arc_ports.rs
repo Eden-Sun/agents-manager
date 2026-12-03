@@ -42,6 +42,9 @@ mod arc_port_2_hookhost {
         fn observe_permission_notification<'a>(&'a self, run: &'a db::Run, at: chrono::DateTime<chrono::Utc>) -> impl std::future::Future<Output = Result<()>> + Send + 'a {
             <T as crate::hookrecv::HookHost>::observe_permission_notification(self.as_ref(), run, at)
         }
+        fn terminal_interrupted<'a>(&'a self, bot: &'a db::Bot, run: &'a db::Run, turn: &'a db::Turn, from_user: bool) -> impl std::future::Future<Output = Result<()>> + Send + 'a {
+            <T as crate::hookrecv::HookHost>::terminal_interrupted(self.as_ref(), bot, run, turn, from_user)
+        }
         fn check_claim_collision<'a>(
             &'a self,
             ask: crate::judge::collision::ClaimAsk,

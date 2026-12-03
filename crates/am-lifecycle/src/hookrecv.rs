@@ -142,6 +142,9 @@ pub enum HookKind {
     SpawnClaim { pane_id: String, parent_run_id: String },
     /// 遠端 agm 認領票後交給 daemon 的撞題檢查（issue #1468）；耐久 hook worker 等檢查完成才 ACK。
     ClaimCollisionCheck { issue: Option<u64>, title: String, child: String, child_bot_id: Option<String>, claim_id: Option<String>, branch: Option<String> },
+    /// claude 的 `Interrupt`（2.1.335 起）：使用者在終端按 Esc（`source` 為 `user`），或別的來源打斷。Esc 已經生效，
+    /// 收掉在飛的那一筆；它不會再跟著 `Stop`／`StopFailure`。帶 `agent_id` 的是子 agent 的，不在這裡收（見分類）。
+    UserInterrupt { session_id: Option<String>, prompt_id: Option<String>, source: Option<String> },
     Ignore(String),
 }
 
@@ -151,6 +154,7 @@ impl std::fmt::Debug for HookKind {
             HookKind::Identity { .. } => "Identity",
             HookKind::TurnComplete { .. } => "TurnComplete",
             HookKind::TurnFailed { .. } => "TurnFailed",
+            HookKind::UserInterrupt { .. } => "UserInterrupt",
             HookKind::StatusLine => "StatusLine",
             HookKind::CompactStarting { .. } => "CompactStarting",
             HookKind::CompactEnding { .. } => "CompactEnding",
@@ -342,6 +346,10 @@ pub fn classify(provider: &str, p: &Value) -> HookKind {
                     transcript_path: s("transcript_path"),
                     agent_id: s("agent_id"),
                     agent_type: s("agent_type"),
+                },
+                "Interrupt" => match s("agent_id").filter(|a| !a.trim().is_empty()) {
+                    Some(_) => HookKind::Ignore("Interrupt from a sub-agent".into()),
+                    None => HookKind::UserInterrupt { session_id: s("session_id"), prompt_id: s("prompt_id"), source: s("source") },
                 },
                 "StopFailure" => {
                     let detail = failure_detail(p);
@@ -1358,12 +1366,12 @@ pub async fn process_locked<H: HookHost>(app: &H, body: &HookBody) -> Result<()>
     process_locked_for(app, body, None).await
 }
 
-/// 同一筆送兩次（重試、spool 重播）：已經收過的那一回合。
+/// 同一筆送兩次（重試、spool 重播）：已經收過的那一回合。在飛的不算：它的 prompt id 是 UserPromptSubmit 記下的，那一則正是要它收尾的 Stop。
 async fn seen_turn<H: HookHost>(app: &H, bot: &db::Bot, session_id: Option<&str>, turn_id: Option<&str>) -> Result<Option<String>> {
     let (Some(sid), Some(tid)) = (session_id, turn_id) else { return Ok(None) };
     Ok(sqlx::query_scalar::<_, String>(
         "SELECT t.id FROM turns t JOIN conversations c ON c.id = t.conversation_id
-          WHERE c.bot_id=? AND t.native_session_id=? AND t.native_turn_id=?",
+          WHERE c.bot_id=? AND t.native_session_id=? AND t.native_turn_id=? AND t.status<>'in_flight'",
     )
     .bind(&bot.id)
     .bind(sid)
@@ -1498,6 +1506,14 @@ async fn open_terminal_submit(
             (turn, true)
         }
     };
+    if let Some(prompt_id) = body.payload.get("prompt_id").and_then(Value::as_str).map(str::trim).filter(|p| !p.is_empty()) {
+        sqlx::query("UPDATE turns SET native_session_id=COALESCE(native_session_id, ?), native_turn_id=COALESCE(native_turn_id, ?) WHERE id=? AND status='in_flight'")
+            .bind(body.payload.get("session_id").and_then(Value::as_str))
+            .bind(prompt_id)
+            .bind(&turn)
+            .execute(&mut *tx)
+            .await?;
+    }
     let has_prompt: bool = sqlx::query_scalar(
         "SELECT EXISTS(SELECT 1 FROM messages WHERE turn_id=? AND role='user')",
     ).bind(&turn).fetch_one(&mut *tx).await?;
@@ -1508,6 +1524,17 @@ async fn open_terminal_submit(
     };
     tx.commit().await?;
     Ok(Some(TerminalSubmit { turn_id: turn, message: msg, created }))
+}
+
+/// 這一則 `Interrupt` 是不是在飛的這一筆：回合已經記下 claude 的 prompt id 就比它；沒記就比時間——hook 收到的時候不能早於回合開出來。
+pub fn interrupt_targets_turn(turn: &db::Turn, prompt_id: Option<&str>, received_at: Option<&str>) -> bool {
+    match turn.native_turn_id.as_deref().filter(|s| !s.trim().is_empty()) {
+        Some(native) => prompt_id.is_some_and(|p| p == native),
+        None => {
+            let Some(opened) = db::parse_ts(&turn.created_at) else { return false };
+            received_at.and_then(|t| chrono::DateTime::parse_from_rfc3339(t).ok()).is_some_and(|t| t.with_timezone(&chrono::Utc) >= opened)
+        }
+    }
 }
 
 pub async fn process_locked_for<H: HookHost>(app: &H, body: &HookBody, event_id: Option<&str>) -> Result<()> {
@@ -1711,6 +1738,32 @@ async fn process_locked_for_with_outcome<H: HookHost>(
             tracing::debug!("hook ignored");
             Ok(())
         }
+        HookKind::UserInterrupt { session_id, prompt_id, source } => Box::pin(async move {
+            let Some(r) = &run else {
+                tracing::info!(bot = %bot.name, "Interrupt 但這顆 bot 沒有活著的 run：不動");
+                return Ok(());
+            };
+            if let (Some(run_session), Some(hook_session)) = (r.native_session_id.as_deref(), session_id.as_deref()) {
+                if run_session != hook_session {
+                    tracing::info!(bot = %bot.name, "Interrupt 的 session 不是這一段：不動");
+                    return Ok(());
+                }
+            }
+            let Some(t) = db::in_flight_turn(app.db(), &r.id).await? else {
+                tracing::info!(bot = %bot.name, "Interrupt 但沒有在飛的回合（已收掉，或下一回合還沒開）：不動");
+                return Ok(());
+            };
+            if !interrupt_targets_turn(&t, prompt_id.as_deref(), body.received_at.as_deref()) {
+                tracing::info!(bot = %bot.name, turn = %t.id, "Interrupt 不是在飛那一則的：不動");
+                return Ok(());
+            }
+            let from_user = source.as_deref() == Some("user");
+            app.terminal_interrupted(&bot, r, &t, from_user).await?;
+            *accepted_turn_id = Some(t.id.clone());
+            app.emit_turn(&t.id).await;
+            tracing::info!(bot = %bot.name, turn = %t.id, from_user, "Interrupt：收掉在飛的回合");
+            Ok(())
+        }).await,
         HookKind::TurnFailed { session_id, turn_id, transcript_path, reason, detail } => Box::pin(async move {
             if reason == FailureReason::Interrupted {
                 app.settle_interruption(&bot.id, lifecycle::InterruptEvidence::Echo).await?;
@@ -2134,7 +2187,7 @@ async fn process_locked_for_with_outcome<H: HookHost>(
                     let dup: Option<String> =
                         sqlx::query_scalar(
                             "SELECT t.id FROM turns t JOIN conversations c ON c.id = t.conversation_id
-                              WHERE c.bot_id=? AND t.native_session_id=? AND t.native_turn_id=?",
+                              WHERE c.bot_id=? AND t.native_session_id=? AND t.native_turn_id=? AND t.status<>'in_flight'",
                         )
                         .bind(&bot.id)
                             .bind(sid)
@@ -2920,6 +2973,8 @@ pub trait HookHost:
     /// 叫醒 durable hook 收件匣的 worker（commit 之後才叫）。
     fn wake_hook_inbox(&self);
     fn observe_permission_notification<'a>(&'a self, run: &'a db::Run, at: chrono::DateTime<chrono::Utc>) -> impl std::future::Future<Output = Result<()>> + Send + 'a;
+    /// 使用者在終端按的 Esc（hook `Interrupt`）：收掉在飛的那一筆；使用者自己按的才給接管寬限（與網頁中斷同一條）。
+    fn terminal_interrupted<'a>(&'a self, bot: &'a db::Bot, run: &'a db::Run, turn: &'a db::Turn, from_user: bool) -> impl std::future::Future<Output = Result<()>> + Send + 'a;
     /// 處理遠端 issue claim 的撞題查詢；hook inbox 只有在 durable reservation／結果已落帳後才 ACK。
     fn check_claim_collision<'a>(
         &'a self,

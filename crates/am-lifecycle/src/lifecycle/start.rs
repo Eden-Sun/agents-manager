@@ -15,7 +15,7 @@ use crate::hosts::{HostInstance, HostsAccess};
 pub trait StartContext:
     StartServices + Db + Emit + BotLocks + BotStatusEmit + Cfg + DataDir + ExePath + ListenPort + BootId
     + HostsAccess + HostInstance + HerdrRoutes + IdentityAccess + SessionProviderPort
-    + HandoffSessionRepo + RestartIntentRepo + ShareSessionRepo
+    + HandoffSessionRepo + RestartIntentRepo + ShareSessionRepo + crate::upstream_update::UpstreamWatch
     + ShimInstallPort + RemoteCleanupPort + PreviewPort + PaneWatchPort
     + crate::background_jobs::JobCounts + crate::kind_probe::KindProbeState + super::s6_ports::StopContext
     + super::s6_ports::QueueContext + super::s6_ports::ResumeNudgeContext + super::s6_ports::ScreenContext
@@ -25,7 +25,7 @@ pub trait StartContext:
 impl<T> StartContext for T where
     T: StartServices + Db + Emit + BotLocks + BotStatusEmit + Cfg + DataDir + ExePath + ListenPort + BootId
         + HostsAccess + HostInstance + HerdrRoutes + IdentityAccess + SessionProviderPort
-        + HandoffSessionRepo + RestartIntentRepo + ShareSessionRepo
+        + HandoffSessionRepo + RestartIntentRepo + ShareSessionRepo + crate::upstream_update::UpstreamWatch
         + ShimInstallPort + RemoteCleanupPort + PreviewPort + PaneWatchPort
         + crate::background_jobs::JobCounts + crate::kind_probe::KindProbeState + super::s6_ports::StopContext
         + super::s6_ports::QueueContext + super::s6_ports::ResumeNudgeContext + super::s6_ports::ScreenContext

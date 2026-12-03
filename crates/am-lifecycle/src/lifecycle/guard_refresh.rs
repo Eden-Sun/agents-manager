@@ -25,7 +25,7 @@ pub fn guard_sig_for(kind: &str, p: &RemoteHookPaths, bot: &db::Bot, time_zone: 
     let root = p.kill_guard.rsplit_once('/')?.0;
     let guard = remote_kill_guard_cmd(&p.kill_guard, kind);
     let pre = match kind {
-        "claude" => remote_claude_settings(p, bot, time_zone)["hooks"]["PreToolUse"].clone(),
+        "claude" => remote_claude_settings(p, bot, time_zone, false)["hooks"]["PreToolUse"].clone(),
         "grok" => {
             let merged = super::grok_hook::hooks_json_merged_remote(None, &format!("{root}/{GROK_DISPATCH_SH}"), &guard);
             serde_json::from_str::<Value>(&merged).ok()?["hooks"]["PreToolUse"].clone()
@@ -143,7 +143,7 @@ pub struct GuardRefresh {
 }
 
 /// 一台已連線遠端主機的整趟：先換 `kill-guard.sh`，再逐顆處理執行中的 claude／agy／grok bot。
-pub async fn refresh_host(conn: &HostConn, instance: Option<&str>, time_zone: &str, bots: &[GuardBot]) -> anyhow::Result<GuardRefresh> {
+pub async fn refresh_host(conn: &HostConn, instance: Option<&str>, time_zone: &str, bots: &[GuardBot], interrupt: bool) -> anyhow::Result<GuardRefresh> {
     let home = conn.home().await?;
     let kill_guard = format!("{home}/{}/{}", crate::hosts::remote_root_for(instance), am_base::kill_guard::REMOTE_KILL_GUARD_SH);
     let out = conn.ssh_exec(&kill_guard_install_script(&kill_guard)).await?;
@@ -154,7 +154,7 @@ pub async fn refresh_host(conn: &HostConn, instance: Option<&str>, time_zone: &s
         anyhow::bail!("remote kill-guard install did not confirm:\n{}", out.trim());
     }
     for b in bots {
-        match refresh_bot(conn, instance, time_zone, b).await {
+        match refresh_bot(conn, instance, time_zone, b, interrupt).await {
             Ok((changed, pending)) => {
                 if changed {
                     r.configs_updated.push(b.bot.name.clone());
@@ -170,14 +170,14 @@ pub async fn refresh_host(conn: &HostConn, instance: Option<&str>, time_zone: &s
 }
 
 /// 回 `(設定檔有沒有改寫, 是否待重啟)`。
-async fn refresh_bot(conn: &HostConn, instance: Option<&str>, time_zone: &str, b: &GuardBot) -> anyhow::Result<(bool, bool)> {
+async fn refresh_bot(conn: &HostConn, instance: Option<&str>, time_zone: &str, b: &GuardBot, interrupt: bool) -> anyhow::Result<(bool, bool)> {
     let bot = &b.bot;
     let p = remote_bot_dir_for(conn, &bot.id, instance).await?;
     let Some(want) = guard_sig_for(&bot.kind, &p, bot, time_zone, instance) else { return Ok((false, false)) };
     let Some(files) = parse_read(&conn.ssh_exec(&read_script(&p.dir)).await?)? else { return Ok((false, false)) };
     let (changed, baseline) = match bot.kind.as_str() {
         "claude" => {
-            let text = format!("{}\n", serde_json::to_string_pretty(&remote_claude_settings(&p, bot, time_zone))?);
+            let text = format!("{}\n", serde_json::to_string_pretty(&remote_claude_settings(&p, bot, time_zone, interrupt))?);
             let changed = files.settings.as_deref() != Some(text.as_str());
             if changed {
                 let out = conn.ssh_exec(&write_script(&p.dir, Some(&text), None)).await?;

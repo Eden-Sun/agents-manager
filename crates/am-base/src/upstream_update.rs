@@ -345,6 +345,22 @@ impl Watch {
     }
 }
 
+/// claude 從 2.1.335 起認得 `Interrupt` hook；更早的版本會跳過那一條並多印一行提示，所以只在已知版本達標時注入。
+pub const CLAUDE_INTERRUPT_HOOK_MIN: &str = "2.1.335";
+
+pub fn claude_has_interrupt_hook(version: Option<&str>) -> bool {
+    match (version.and_then(parse_version), parse_version(CLAUDE_INTERRUPT_HOOK_MIN)) {
+        (Some(v), Some(min)) => v >= min,
+        _ => false,
+    }
+}
+
+/// 快照裡這台主機目前的 claude 版本（快照還沒有或沒讀到就是 `None`）。
+pub async fn installed_claude_version(app: &impl UpstreamWatch, host: &str) -> Option<String> {
+    let snapshots = app.upstream_watch().snapshot.lock().await;
+    snapshots.get("claude")?.hosts.iter().find(|h| h.host == host)?.installed_version.clone()
+}
+
 /// 有 Claude 安裝需要處理時，回傳這份快照允許安裝的共同目標。
 pub async fn latest_target_for_host(app: &impl crate::upstream_update::UpstreamWatch, kind: &str, host: &str) -> Option<String> {
     let snapshots = app.upstream_watch().snapshot.lock().await;
@@ -490,4 +506,19 @@ pub async fn tick(
 /// 上游更新的觀察狀態。（欄位在 `App`，由 composition 層 `app_ports_p0` 實作這個窄能力。）
 pub trait UpstreamWatch: Send + Sync {
     fn upstream_watch(&self) -> &crate::upstream_update::Watch;
+}
+
+#[cfg(test)]
+mod claude_interrupt_gate_tests {
+    use super::claude_has_interrupt_hook;
+
+    #[test]
+    fn the_interrupt_hook_is_injected_only_for_a_known_version_from_2_1_335_up() {
+        assert!(!claude_has_interrupt_hook(None));
+        assert!(!claude_has_interrupt_hook(Some("")));
+        assert!(!claude_has_interrupt_hook(Some("2.1.334 (Claude Code)")));
+        assert!(claude_has_interrupt_hook(Some("2.1.335 (Claude Code)")));
+        assert!(claude_has_interrupt_hook(Some("2.1.336")));
+        assert!(claude_has_interrupt_hook(Some("3.0.0")));
+    }
 }

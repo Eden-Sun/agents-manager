@@ -114,6 +114,20 @@ pub fn pending_echo(bot_id: &str) -> Option<InterruptedTurn> {
     pending_echoes().lock().unwrap_or_else(|e| e.into_inner()).get(bot_id).cloned()
 }
 
+/// 這一回合的中斷已經由網頁記過（它的回聲還在等）：終端那一則不再記第二次，寬限不延長。
+pub fn already_noted(bot_id: &str, turn_id: &str) -> bool {
+    pending_echoes().lock().unwrap_or_else(|e| e.into_inner()).get(bot_id).is_some_and(|p| p.turn_id.as_deref() == Some(turn_id))
+}
+
+/// 使用者在終端按的 Esc（hook `Interrupt`）：Esc 已經生效，只收掉這一筆在飛的回合（同網頁中斷的收尾與說明）。
+/// 使用者自己按的走跟網頁中斷同一條寬限；其他來源只收，不給接管寬限。網頁先記過的同一回合不重記。
+pub async fn terminal_interrupted<C: LcHost>(app: &C, bot: &db::Bot, run: &db::Run, turn: &db::Turn, from_user: bool) -> anyhow::Result<()> {
+    if from_user && !already_noted(&bot.id, &turn.id) {
+        note_user_interrupt_of(app, bot, run, Some(turn)).await;
+    }
+    super::interruption::close_turn(app, &bot.id, &run.id, &turn.id, super::interruption::INTERRUPT_NOTE).await
+}
+
 /// `interrupt_bot`／`abort_turns` 送完 Esc、收 in-flight **之前**呼叫：記排隊寬限，也記下被中斷的是哪一回合。
 pub async fn note_user_interrupt_of(app: &impl LcHost, bot: &db::Bot, run: &db::Run, in_flight: Option<&db::Turn>) {
     note_user_interrupt(&bot.id);
