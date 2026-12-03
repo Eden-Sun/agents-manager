@@ -5,6 +5,8 @@
 //!
 //! - **不收原回合、不開新回合**：排著的那一則改記成原回合的補充（`sent_via = 'supplement'`），自己那筆 queued 回合拿掉。
 //! - **只有使用者自己送的**（呼叫端 `queue::queued_from_the_user`）；交辦、`--expect-result`、daemon 通知照舊等完全閒置。
+//! - **不看等了多久，只看有沒有相反的證據**：最後一筆 statusLine 是閒置，之後沒有同一段對話又開始工作的 hook（先收一次 spool）、
+//!   對話紀錄沒有再寫、畫面連讀兩次一樣而且是空的輸入框。任何一項不成立或讀不到就排隊，原因給泡泡看（[`held`]）。
 //! - **先記帳再打字**：沿用 codex steer 的 `codex_steers`（同一個 (bot, client_request_id) 只打一次）。打完才記不進去、或 daemon 在中間
 //!   死掉，下一次 flush 由 [`recover`] 接手，只補記、不重打；證不出送達就寫一則說明，不重送。
 //!
@@ -16,6 +18,8 @@ use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
 
 const RECHECK: Duration = Duration::from_secs(15);
+/// 插話前兩次讀畫面隔多久。
+const SCREEN_SETTLE: Duration = Duration::from_millis(800);
 const UNKNOWN_NOTE: &str = "剛才那則補充可能已經打進 agy 的終端，但證不出它有沒有收到；不會自動重送，請到終端確認。";
 const CONFIRMED_NOTE: &str = "剛才那則補充確認送達：agy 已經收到。";
 
@@ -40,19 +44,69 @@ impl Drop for Inserting<'_> {
     }
 }
 
-/// 最新的 statusLine 還說主對話在等背景工作，而且夠新。
-fn still_waiting(run_id: &str, turn_id: &str) -> Result<(), &'static str> {
-    let state = super::agy_busy::waiting_on_background(run_id, turn_id).ok_or("statusline_not_waiting")?;
-    if state.is_stale(chrono::Utc::now().timestamp_millis()) { Err("statusline_stale") } else { Ok(()) }
+/// 每個 run 最近一次不能插話的理由（給泡泡看的代碼）。
+fn held_runs() -> &'static Mutex<HashMap<String, &'static str>> {
+    static S: OnceLock<Mutex<HashMap<String, &'static str>>> = OnceLock::new();
+    S.get_or_init(Default::default)
+}
+
+/// 使用者排著的那一則現在為什麼插不進去；沒有被擋回 `None`。
+pub fn held(run_id: &str) -> Option<&'static str> {
+    held_runs().lock().unwrap_or_else(|e| e.into_inner()).get(run_id).copied()
+}
+
+pub(super) fn retain_runs(active: &[String]) {
+    held_runs().lock().unwrap_or_else(|e| e.into_inner()).retain(|id, _| active.contains(id));
+}
+
+async fn note_held<C: QueueContext>(app: &C, run: &db::Run, why: Option<&'static str>) {
+    let code = why.map(|why| match why {
+        "statusline_not_waiting" | "foreground_busy" | "newer_hook" | "transcript_grew" | "screen_moving" => "working",
+        "composer_not_empty" | "composer_busy" | "pane_not_ready" => "terminal_input",
+        "no_pane" | "host_unreachable" | "pane_unreadable" | "composer_unreadable" => "terminal_unreadable",
+        "hooks_unavailable" | "transcript_unreadable" => why,
+        _ => "checking",
+    });
+    let before = {
+        let mut m = held_runs().lock().unwrap_or_else(|e| e.into_inner());
+        match code {
+            Some(code) => m.insert(run.id.clone(), code),
+            None => m.remove(&run.id),
+        }
+    };
+    if before != code {
+        app.bot_status_changed(&run.bot_id).await;
+    }
 }
 
 /// 正在插話的 run 這一刻不能再打字的理由；不是插話（一般派送）回 `None`。
 pub(super) fn refuses(run_id: &str, screen: &str) -> Option<&'static str> {
     let turn_id = inserting().lock().unwrap_or_else(|e| e.into_inner()).get(run_id).cloned()?;
-    if am_base::agy_screen::foreground_busy(screen) {
-        return Some("foreground_busy");
+    at_rest(screen).err().or_else(|| super::agy_busy::waiting_on_background(run_id, &turn_id).is_none().then_some("statusline_not_waiting"))
+}
+
+/// 畫面停在空的輸入框，沒有選單、沒有前景 spinner。
+fn at_rest(screen: &str) -> Result<(), &'static str> {
+    if super::delivery::box_state("agy", screen) != super::delivery::BoxState::Empty || crate::tui_prompts::awaits_menu_choice(screen) {
+        return Err("composer_not_empty");
     }
-    still_waiting(run_id, &turn_id).err()
+    if am_base::agy_screen::foreground_busy(screen) { Err("foreground_busy") } else { Ok(()) }
+}
+
+/// `since`（最後一筆閒置回報，那台的鐘）之後，同一段主對話有沒有又開始工作的 hook。
+async fn worked_since(db: &sqlx::SqlitePool, run: &db::Run, conversation: &str, since: i64) -> sqlx::Result<bool> {
+    let fired: Vec<Option<String>> = sqlx::query_scalar(
+        "SELECT json_extract(body_json, '$.received_at') FROM hook_events
+          WHERE bot_id = ? AND provider = 'agy'
+            AND COALESCE(json_extract(body_json, '$.payload.hookEventName'), json_extract(body_json, '$.payload.hook_event_name')) IN ('PreInvocation','PreToolUse','PostToolUse')
+            AND COALESCE(json_extract(body_json, '$.payload.conversationId'), json_extract(body_json, '$.payload.conversation_id')) = ?
+          ORDER BY rowid DESC LIMIT 50",
+    )
+    .bind(&run.bot_id)
+    .bind(conversation)
+    .fetch_all(db)
+    .await?;
+    Ok(fired.into_iter().flatten().filter_map(|t| chrono::DateTime::parse_from_rfc3339(&t).ok()).any(|t| t.timestamp_millis() > since))
 }
 
 /// 現在為什麼不能插話；`Ok` 帶回要用的 client。讀不到一律不准，照舊排隊。
@@ -60,15 +114,33 @@ async fn admit<C: QueueContext>(app: &C, run: &db::Run, current: &db::Turn) -> R
     if current.delivery != "ok" {
         return Err("turn_not_delivered");
     }
-    still_waiting(&run.id, &current.id)?;
+    let state = super::agy_busy::waiting_on_background(&run.id, &current.id).ok_or("statusline_not_waiting")?;
+    let conversation = run.native_session_id.as_deref().ok_or("transcript_unreadable")?;
     let pane = run.pane_id.as_deref().map(str::trim).filter(|p| !p.is_empty()).ok_or("no_pane")?;
     let client = client_for_run(app, run).await.map_err(|_| "host_unreachable")?;
-    let screen = super::delivery::read_composer(&client, pane).await.map_err(|_| "pane_unreadable")?;
-    if super::delivery::box_state("agy", &screen) != super::delivery::BoxState::Empty || crate::tui_prompts::awaits_menu_choice(&screen) {
-        return Err("composer_not_empty");
+    let read = || async { super::delivery::read_composer(&client, pane).await.map_err(|_| "pane_unreadable") };
+    let before = read().await?;
+    at_rest(&before)?;
+    match app.collect_hooks(&run.bot_id).await {
+        Ok(true) => {}
+        Ok(false) => return Err("hooks_pending"),
+        Err(error) => {
+            tracing::debug!(run = %run.id, %error, "agy hooks could not be collected before an insert");
+            return Err("hooks_unavailable");
+        }
     }
-    if am_base::agy_screen::foreground_busy(&screen) {
-        return Err("foreground_busy");
+    if worked_since(app.db(), run, conversation, state.reported_at).await.map_err(|_| "hooks_unavailable")? {
+        return Err("newer_hook");
+    }
+    let host = db::bot_host(app.db(), &run.bot_id).await.map_err(|_| "host_unreachable")?;
+    if super::agy_session::last_write(app, run, &host).await.ok_or("transcript_unreadable")? > state.reported_at {
+        return Err("transcript_grew");
+    }
+    tokio::time::sleep(pane_settle(SCREEN_SETTLE)).await;
+    let screen = read().await?;
+    at_rest(&screen)?;
+    if screen != before {
+        return Err("screen_moving");
     }
     #[cfg(feature = "test-hooks")]
     super::race_point::hit("agy_insert_after_screen", &run.bot_id).await;
@@ -119,6 +191,7 @@ async fn insert_body<C: QueueContext>(app: &C, bot: &db::Bot, run: &db::Run, cur
         Ok(client) => client,
         Err(why) => {
             tracing::debug!(bot = %bot.id, turn = %queued.id, why, "agy 還不能插話：留在佇列");
+            note_held(app, run, Some(why)).await;
             schedule_flush_retry(app, &bot.id, RECHECK);
             return Ok(());
         }
@@ -144,6 +217,7 @@ async fn insert_body<C: QueueContext>(app: &C, bot: &db::Bot, run: &db::Run, cur
         }
         Ok(Delivered::NotAttempted { reason, .. }) => {
             not_sent(reason);
+            note_held(app, run, Some(reason)).await;
             super::codex_steer::forget_pending(app, &key).await;
             schedule_flush_retry(app, &bot.id, RECHECK);
             return Ok(());
@@ -161,6 +235,7 @@ async fn insert_body<C: QueueContext>(app: &C, bot: &db::Bot, run: &db::Run, cur
     };
     drop(typing);
     super::agy_busy::note_inserted(&run.id);
+    note_held(app, run, None).await;
     if let Err(error) = super::codex_steer::record_delivery(app.db(), &key, delivery).await {
         tracing::warn!(bot = %bot.id, %error, "插話的送達結果沒寫進帳，補記時會當成 unknown");
     }

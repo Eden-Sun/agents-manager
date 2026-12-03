@@ -146,7 +146,7 @@ interface MockRun {
   background_jobs?: number
   background_since?: string | null
   background_stuck?: boolean
-  agy_waiting?: { tasks: number; reported_at: string } | null
+  agy_waiting?: { tasks: number; reported_at: string; held: string | null } | null
 }
 
 const MOCK_CACHE_AGE_MIN = [3, 48, 57, 30, 50, 75]
@@ -4099,7 +4099,7 @@ export class MockTransport implements Transport {
     this.emitBotStatus(botId)
   }
 
-  agyWaitingScene(botId: string, { tasks = 1, minutes = 2, queued = 1, english = false } = {}) {
+  agyWaitingScene(botId: string, { tasks = 1, minutes = 2, held = null as string | null, queued = 1, english = false } = {}) {
     const bot = this.bots.find((b) => b.id === botId)
     const run = this.activeRun(botId)
     if (!bot || !run) return
@@ -4108,7 +4108,7 @@ export class MockTransport implements Transport {
     const at = new Date(Date.now() - minutes * 60_000).toISOString()
     Object.assign(run, {
       status: null, turn_error: null, runtime_model: 'gemini-4-neon-high', background_jobs: tasks, background_since: at, background_stuck: minutes >= 60,
-      agy_waiting: { tasks, reported_at: at },
+      agy_waiting: { tasks, reported_at: at, held },
     })
     const conversation_id = this.conv(botId)
     this.turns = this.turns.filter((t) => t.bot_id !== botId || t.status === 'completed')

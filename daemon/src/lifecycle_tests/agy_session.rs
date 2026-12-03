@@ -201,4 +201,34 @@ mod tests {
         let scripts = seen.lock().unwrap().clone();
         assert!(scripts.iter().any(|s| s.contains("lsof") && s.contains("-p 901")), "{scripts:?}");
     }
+
+    /// 插話前要先把遠端 spool 收乾淨：那台沒連上、ssh 失敗、spool 卡住都算收不到；收進新事件就等它處理完。
+    #[tokio::test]
+    async fn remote_hooks_that_cannot_be_collected_are_an_error_and_fresh_ones_are_still_pending() {
+        let e = tt::env().await;
+        let sock = tt::track(std::env::temp_dir().join(format!("am-agy-remote-{}", db::ulid())));
+        std::fs::create_dir_all(&sock).unwrap();
+        let host = format!("mac-builder-{}", db::ulid().to_ascii_lowercase());
+        let conn = e
+            .app
+            .hosts
+            .insert_remote_with_client_for_test(
+                crate::config::HostCfg { name: host.clone(), ssh: "unused".into(), herdr_session: "test".into(), ..Default::default() },
+                crate::herdr::HerdrClient::new(sock.join("herdr.sock")),
+            )
+            .await;
+        let c = agy_child_on(e, Some(&host), &format!("c-{}", db::ulid()), "").await;
+        let app = c.env.app.clone();
+        let bot = db::run(&app.db, &c.run_id).await.unwrap().unwrap().bot_id;
+        let collect = || crate::hookrecv::collect_locked(&app, &bot);
+        assert!(collect().await.is_err(), "那台沒連上");
+        conn.connected.store(true, std::sync::atomic::Ordering::SeqCst);
+        crate::hosts::set_ssh_fake(&host, |_| anyhow::bail!("ssh: broken pipe"));
+        assert!(collect().await.is_err(), "ssh 失敗");
+        crate::hosts::set_ssh_fake(&host, |_| Ok(String::new()));
+        assert!(collect().await.unwrap(), "沒有東西要收");
+        let line = serde_json::json!({"bot_id": bot, "provider": "agy", "payload": {"hookEventName": "PreInvocation"}, "received_at": db::now(), "truncated": false}).to_string();
+        crate::hosts::set_ssh_fake(&host, move |_| Ok(format!("{line}\n")));
+        assert!(!collect().await.unwrap(), "剛收進來的還沒處理");
+    }
 }

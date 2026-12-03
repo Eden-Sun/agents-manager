@@ -236,16 +236,31 @@ pub async fn load(app: &(impl crate::capabilities::Db + crate::hosts::HostsAcces
     Ok(Some((sid, text)))
 }
 
-/// 只讀這個 run **已經綁著**的那段對話，不找、不改綁（#2266：判斷回合有沒有結束時順手改綁會把主對話換成別段）。沒綁＝不知道。
-/// 沒有 hook 的子 agent 由 [`super::grok_transcript::settle_in_flight`] 收編，不靠這支。
-pub async fn read_bound(app: &(impl crate::capabilities::Db + crate::hosts::HostsAccess + crate::lifecycle::s6_ports::IdentityAccess), run: &db::Run, host: &str) -> anyhow::Result<Option<String>> {
+async fn bound_site<'a>(
+    app: &(impl crate::capabilities::Db + crate::hosts::HostsAccess + crate::lifecycle::s6_ports::IdentityAccess),
+    run: &'a db::Run,
+    host: &str,
+) -> anyhow::Result<Option<(&'a str, Site)>> {
     let Some(sid) = run.native_session_id.as_deref().filter(|s| valid_session_id(s)) else { return Ok(None) };
     let identity = match run.runtime_identity.clone() {
         Some(i) => Some(i),
         None => db::bot(app.db(), &run.bot_id).await?.and_then(|b| b.identity),
     };
-    let Some(site) = Site::of(app, host, identity.as_deref(), run.transcript_path.as_deref()).await else { return Ok(None) };
+    Ok(Site::of(app, host, identity.as_deref(), run.transcript_path.as_deref()).await.map(|site| (sid, site)))
+}
+
+/// 只讀這個 run **已經綁著**的那段對話，不找、不改綁（#2266：判斷回合有沒有結束時順手改綁會把主對話換成別段）。沒綁＝不知道。
+/// 沒有 hook 的子 agent 由 [`super::grok_transcript::settle_in_flight`] 收編，不靠這支。
+pub async fn read_bound(app: &(impl crate::capabilities::Db + crate::hosts::HostsAccess + crate::lifecycle::s6_ports::IdentityAccess), run: &db::Run, host: &str) -> anyhow::Result<Option<String>> {
+    let Some((sid, site)) = bound_site(app, run, host).await? else { return Ok(None) };
     Ok(site.transcript(sid).await)
+}
+
+/// 綁著的那段對話紀錄最後一次寫入的時間（那台的鐘，unix 毫秒；遠端只到秒）。沒綁、沒有檔、那台問不到都是 `None`。
+pub async fn last_write(app: &(impl crate::capabilities::Db + crate::hosts::HostsAccess + crate::lifecycle::s6_ports::IdentityAccess), run: &db::Run, host: &str) -> Option<i64> {
+    let (sid, site) = bound_site(app, run, host).await.ok()??;
+    let at = site.mtimes(&[sid.to_string()]).await.remove(sid)?;
+    Some(chrono::DateTime::<chrono::Utc>::from(at).timestamp_millis())
 }
 
 /// 排程基準快照的「分岔」（agy 沒有原生 fork，1.5.16 實測）：把對話資料庫 `conversations/<id>.db` 複成新 id、

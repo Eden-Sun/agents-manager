@@ -275,7 +275,7 @@ pub fn identity_recovery_reason(adopted: i64, native: Option<&str>, terminal: Op
     (adopted == 1 && !has_identity).then_some("missing_instance_identity")
 }
 
-/// agy 主對話閒置、背景工作還在（#2266）：`{tasks, reported_at}`；不是就 `null`。數字以 statusLine 為準、畫面只補。
+/// agy 主對話閒置、背景工作還在（#2266）：`{tasks, reported_at, held}`；不是就 `null`。數字以 statusLine 為準、畫面只補；`held` 是使用者排著的那一則插不進去的原因。
 fn agy_waiting(status_json: Option<&str>, run_id: &str, on_screen: u32) -> Value {
     use crate::lifecycle::agy_busy;
     let Some(state) = agy_busy::live_state(run_id).or_else(|| agy_busy::LiveState::from_status_json(status_json)) else { return Value::Null };
@@ -290,6 +290,7 @@ fn agy_waiting(status_json: Option<&str>, run_id: &str, on_screen: u32) -> Value
     serde_json::json!({
         "tasks": tasks,
         "reported_at": at.map(|t| t.to_rfc3339_opts(chrono::SecondsFormat::Millis, true)),
+        "held": crate::lifecycle::agy_insert::held(run_id),
     })
 }
 

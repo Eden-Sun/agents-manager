@@ -2773,6 +2773,21 @@ pub async fn replay_spool<H: HookHost>(app: &H, bot_id: &str) -> Result<usize> {
     replay_spool_locked(app, bot_id).await
 }
 
+/// 把這顆 bot 還躺在 spool 裡的 hook 先收進收件匣；`true`＝收完之後沒有任何一則還在等處理。收取失敗（那台沒連上、收不齊）回錯。
+/// 呼叫端握著 bot 鎖，所以這裡收進來的要等放鎖後才會處理。
+pub async fn collect_locked<H: HookHost>(app: &H, bot_id: &str) -> Result<bool> {
+    let host = db::bot_host(app.db(), bot_id).await?;
+    if host == crate::config::LOCAL_HOST {
+        replay_spool_locked(app, bot_id).await?;
+    } else {
+        anyhow::ensure!(app.hosts().get(&host).await.is_some_and(|conn| conn.is_connected()), "host `{host}` is not connected");
+        drain_remote_locked(app, &host, bot_id).await?;
+        anyhow::ensure!(!app.spool_fold_stuck().lock().await.contains_key(&format!("{host}/{bot_id}")), "the hook spool on `{host}` is stuck");
+    }
+    let pending: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM hook_events WHERE bot_id = ? AND processed_at IS NULL)").bind(bot_id).fetch_one(app.db()).await?;
+    Ok(!pending)
+}
+
 /// 同 [`replay_spool`]，但本機 bot 的鎖被別人握著就回 `Ok(None)`，不排隊等（#1067）：定時掃描是全域共用的一輪，
 /// 一顆 bot 握著鎖（啟動等就緒、批次重啟）不能拖住別顆本機 bot 與遠端主機。spool 還在，下一輪再收。只給本機 bot。
 pub async fn replay_spool_if_idle<H: HookHost>(app: &H, bot_id: &str) -> Result<Option<usize>> {

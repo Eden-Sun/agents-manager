@@ -25,7 +25,16 @@ fn waiting_pane() -> LivePane {
     LivePane { agy: true, no_spinner: true, width: Some(120), notice: Some(FOOTER.into()), ..Default::default() }
 }
 
+fn write_transcript(sid: &str, secs_ago: u64) {
+    let file = crate::agy_support::transcript_path(&crate::home::dir().unwrap(), sid);
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    std::fs::write(&file, "{}\n").unwrap();
+    std::fs::File::options().write(true).open(&file).unwrap().set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(secs_ago)).unwrap();
+}
+
 async fn fixture() -> F {
+    static TRANSCRIPT: std::sync::Once = std::sync::Once::new();
+    TRANSCRIPT.call_once(|| write_transcript(SID, 86_400));
     let env = tt::env().await;
     let bot = tt::claude_bot(&env.app, &env.project_id, "agy-insert").await.id;
     sqlx::query("UPDATE bots SET kind='agy' WHERE id=?").bind(&bot).execute(&env.app.db).await.unwrap();
@@ -219,20 +228,101 @@ async fn an_unreadable_pane_or_an_unproven_first_prompt_keeps_the_message_queued
     assert_eq!(f.typed("hello"), 0);
 }
 
-#[tokio::test]
-async fn an_old_report_is_not_enough_even_when_the_terminal_still_shows_the_job() {
+/// 最後一筆閒置回報是半小時前：計時器一直掛著，agy 沒有狀態變化就不會再報。
+async fn idle_for_half_an_hour() -> F {
     let f = fixture().await;
     sqlx::query("UPDATE runs SET status_json=NULL WHERE id=?").bind(&f.run).execute(&f.app().db).await.unwrap();
     agy_busy::forget_for_test(&f.run);
-    let report = |secs: i64| f.hook(json!({"hookEventName": "state", "conversation_id": SID, "agent_state": "idle", "task_count": 1}), Some(db::iso_in(-secs)));
-    report(agy_busy::STALE_AFTER_SECS + 5).await;
+    f.hook(json!({"hookEventName": "state", "conversation_id": SID, "agent_state": "idle", "task_count": 1}), Some(db::iso_in(-1800))).await;
+    f
+}
+
+#[tokio::test]
+async fn a_message_goes_in_after_half_an_hour_of_waiting_on_a_timer() {
+    let f = idle_for_half_an_hour().await;
+    f.stop(false, "first prompt", "TIMER-SET").await;
+    f.send("Cancel the timer", "k1").await;
+    f.flush().await;
+    assert_eq!(f.typed("Cancel the timer"), 1, "{:?}", crate::lifecycle::agy_insert::held(&f.run));
+    assert_eq!(f.status(&f.turn).await.as_deref(), Some("in_flight"));
+}
+
+async fn inbox_event(f: &F, event: &str, conversation: &str, secs_ago: i64, processed: bool) {
+    let body = HookBody { bot_id: f.bot.clone(), provider: "agy".into(), payload: json!({"hookEventName": event, "conversationId": conversation}), received_at: Some(db::iso_in(-secs_ago)), truncated: false, run_id: Some(f.run.clone()) };
+    crate::hook_inbox::accept(&f.app().db, &body, crate::hook_inbox::Source::Http).await.unwrap();
+    if processed {
+        sqlx::query("UPDATE hook_events SET processed_at=? WHERE bot_id=?").bind(db::now()).bind(&f.bot).execute(&f.app().db).await.unwrap();
+    }
+}
+
+#[tokio::test]
+async fn anything_after_the_last_idle_report_that_says_otherwise_keeps_the_message_queued() {
+    for (why, held) in [
+        ("transcript grew", "working"),
+        ("no transcript", "transcript_unreadable"),
+        ("spool", "hooks_unavailable"),
+        ("pending hook", "checking"),
+        ("newer hook", "working"),
+        ("spinner", "working"),
+        ("draft", "terminal_input"),
+    ] {
+        let f = idle_for_half_an_hour().await;
+        let app = f.app();
+        match why {
+            "transcript grew" | "no transcript" => {
+                let sid = format!("c-{}", db::ulid());
+                if why == "transcript grew" {
+                    write_transcript(&sid, 1700);
+                }
+                sqlx::query("UPDATE runs SET native_session_id=? WHERE id=?").bind(&sid).bind(&f.run).execute(&app.db).await.unwrap();
+            }
+            "spool" => std::fs::create_dir_all(crate::hookrecv::HookHost::hook_bot_dir(app, &f.bot).unwrap().join("hook-spool.jsonl.replaying")).unwrap(),
+            "pending hook" => inbox_event(&f, "PostToolUse", SID, 1700, false).await,
+            "newer hook" => inbox_event(&f, "PreInvocation", SID, 1700, true).await,
+            _ => {
+                let rule = "────────────────────────────────────────";
+                let (above, typed) = if why == "spinner" { ("○ Running (cargo test · 12s)", "") } else { ("done", " half written") };
+                f.env.herdr.drop_live_pane(&f.pane);
+                f.env.herdr.set_screen(&f.pane, &format!("{above}\n{rule}\n>{typed}\n{rule}\n{FOOTER}\n"));
+            }
+        }
+        let queued = f.send("hello", "k1").await;
+        f.flush().await;
+        assert_eq!(f.status(&queued).await.as_deref(), Some("queued"), "{why}");
+        assert!(f.env.herdr.calls_to("pane.send_text").is_empty(), "{why}");
+        assert_eq!(crate::lifecycle::agy_insert::held(&f.run), Some(held), "{why}");
+        let shown = crate::background_jobs::run_json(app, &Some(f.run_row().await), Some(&f.run))["agy_waiting"]["held"].clone();
+        assert_eq!(shown, held, "{why}：泡泡看得到原因");
+    }
+}
+
+#[tokio::test]
+async fn hooks_from_before_the_report_or_from_a_subagent_do_not_hold_the_message() {
+    let f = idle_for_half_an_hour().await;
+    inbox_event(&f, "PreInvocation", SID, 1900, true).await;
+    inbox_event(&f, "PreInvocation", "another-conversation", 60, true).await;
+    f.send("hello", "k1").await;
+    f.flush().await;
+    assert_eq!(f.typed("hello"), 1, "{:?}", crate::lifecycle::agy_insert::held(&f.run));
+    assert_eq!(crate::lifecycle::agy_insert::held(&f.run), None);
+}
+
+#[tokio::test]
+async fn a_screen_that_changes_between_the_two_reads_is_not_typed_into() {
+    let f = idle_for_half_an_hour().await;
     let queued = f.send("hello", "k1").await;
+    let live = f.env.herdr.live.clone();
+    let pane = f.pane.clone();
+    let changing = tokio::spawn(async move {
+        for n in 0.. {
+            live.lock().unwrap().get_mut(&pane).unwrap().transcript.push(format!("line {n}"));
+            tokio::time::sleep(std::time::Duration::from_millis(1)).await;
+        }
+    });
     f.flush().await;
+    changing.abort();
     assert_eq!(f.status(&queued).await.as_deref(), Some("queued"));
-    assert_eq!(f.typed("hello"), 0);
-    report(5).await;
-    f.flush().await;
-    assert_eq!(f.typed("hello"), 1);
+    assert!(f.env.herdr.calls_to("pane.send_text").is_empty());
 }
 
 #[tokio::test]

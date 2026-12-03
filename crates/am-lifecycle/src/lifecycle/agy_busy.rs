@@ -10,7 +10,7 @@
 //!    維持 Stop 證據＋畫面判讀備援。
 //!
 //! **只有較新的正向證據能解除**（#2266）：同 turn 的 `fullyIdle:true` Stop，或比證據新的 statusLine 說 idle＋零工作＋無待確認。
-//! 等多久都不解除；證據太舊只影響顯示與插話（[`LiveState::is_stale`]）。
+//! 等多久都不解除；回報多久以前只影響顯示。
 //!
 //! **重啟**：背景工作的證據存在 `turns.agy_not_idle_at`，statusLine 存在 `runs.status_json`（回報時間是 `agm_state_at`），
 //! 由 [`restore`] 接回來。進行中的回合才接：回合已經結束的舊狀態不該擋住佇列。
@@ -21,9 +21,6 @@ use std::sync::{Mutex, OnceLock};
 
 /// `runs.status_json` 裡記 statusLine 回報時間的欄位（RFC 3339）。
 pub const REPORTED_AT_KEY: &str = "agm_state_at";
-
-/// statusLine 超過這麼久沒更新就不能單獨當證據（#2266）：agy 一個前景步驟很少十分鐘沒有任何狀態變化。
-pub const STALE_AFTER_SECS: i64 = 600;
 
 /// `hookrecv::classify` 對 `fullyIdle:false` 的 Ignore 理由；process 靠它辨認並記證據。
 pub const NOT_IDLE_REASON: &str = "agy stop with background work still running";
@@ -77,10 +74,6 @@ impl LiveState {
             && !self.tool_confirmation_pending
             && self.pending_input_count == 0
             && (self.inserted_at == 0 || self.reported_at > self.inserted_at)
-    }
-
-    pub fn is_stale(&self, now: i64) -> bool {
-        now - self.reported_at >= STALE_AFTER_SECS * 1000
     }
 
     /// statusLine 自己說現在是不是還在忙（前景工作、背景 task 或待確認）。
@@ -360,6 +353,7 @@ fn tasks_on_screen(screen: &str) -> u32 {
 }
 
 pub fn retain_runs(active: &[String]) {
+    super::agy_insert::retain_runs(active);
     lock().retain(|id, _| active.contains(id));
     live_lock().retain(|id, _| active.contains(id));
 }

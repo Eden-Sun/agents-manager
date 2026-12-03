@@ -44,5 +44,5 @@ test('卡住超過一小時與過期資料各有提示', async () => {
   await show(run({ background_stuck: true, agy_waiting: { tasks: 1, reported_at: old } }), [turn('t1', 'in_flight')])
   const text = document.querySelector('.agy-waiting')?.textContent ?? ''
   assert.match(text, /上次回報/)
-  assert.match(text, /可能卡住：到終端處理，或按「解除卡對話」/)
+  assert.match(text, /可能卡住：傳訊息請 agy 取消/)
 })

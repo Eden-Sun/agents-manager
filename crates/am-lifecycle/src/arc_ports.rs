@@ -1114,6 +1114,7 @@ mod arc_port_69_queueservices {
             conversation_id: &str,
         ) -> impl Future<Output = Option<std::time::Duration>> + Send { <T as crate::lifecycle::s6_ports::QueueServices>::interrupt_grace_left(self.as_ref(), bot, run, conversation_id) }
         fn pane_ready_for_prompt(&self, bot: &db::Bot, run: &db::Run, conversation_id: &str) -> impl Future<Output = Result<(), crate::lifecycle::LcError>> + Send { <T as crate::lifecycle::s6_ports::QueueServices>::pane_ready_for_prompt(self.as_ref(), bot, run, conversation_id) }
+        fn collect_hooks(&self, bot_id: &str) -> impl Future<Output = anyhow::Result<bool>> + Send { <T as crate::lifecycle::s6_ports::QueueServices>::collect_hooks(self.as_ref(), bot_id) }
         fn deliver_queued_prompt(
             &self,
             client: &crate::lifecycle::RunClient,

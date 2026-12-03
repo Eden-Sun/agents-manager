@@ -104,7 +104,7 @@ function toBackgroundTasks(v: unknown): BackgroundTask[] | null {
 function toAgyWaiting(v: unknown): Run['agy_waiting'] {
   if (!isRec(v)) return null
   const tasks = Math.max(0, Math.floor(num(v.tasks)))
-  return tasks > 0 ? { tasks, reported_at: optStr(v.reported_at) } : null
+  return tasks > 0 ? { tasks, reported_at: optStr(v.reported_at), held: optStr(v.held) } : null
 }
 
 function toSessionCrons(v: unknown): SessionCron[] | null {

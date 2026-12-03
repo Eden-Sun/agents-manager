@@ -717,6 +717,10 @@ impl s6_ports::QueueServices for App {
         crate::lifecycle::prompt::pane_ready_for_prompt(&self.shared(), bot, run, conversation_id).await
     }
 
+    async fn collect_hooks(&self, bot_id: &str) -> anyhow::Result<bool> {
+        crate::hookrecv::collect_locked(&self.shared(), bot_id).await
+    }
+
     async fn deliver_queued_prompt(
         &self,
         client: &crate::lifecycle::RunClient,

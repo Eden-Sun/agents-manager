@@ -524,6 +524,8 @@ pub trait QueueServices: Send + Sync {
         conversation_id: &str,
     ) -> impl Future<Output = Option<std::time::Duration>> + Send;
     fn pane_ready_for_prompt(&self, bot: &db::Bot, run: &db::Run, conversation_id: &str) -> impl Future<Output = Result<(), crate::lifecycle::LcError>> + Send;
+    /// 見 [`crate::hookrecv::collect_locked`]；呼叫端握著 bot 鎖。
+    fn collect_hooks(&self, bot_id: &str) -> impl Future<Output = anyhow::Result<bool>> + Send;
     fn deliver_queued_prompt(
         &self,
         client: &crate::lifecycle::RunClient,
