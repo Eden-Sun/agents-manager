@@ -780,6 +780,7 @@ pub const SCHEMA_HISTORY: &[(i64, &str)] = &[
     (115, "c3d576f8dd3b33cc"),
     (116, "7306cb7931167d93"),
     (117, "a172c038cfcbe20c"),
+    (118, "adbb72ff777a278e"),
 ];
 pub const SCHEMA_VERSION: i64 = SCHEMA_HISTORY[SCHEMA_HISTORY.len() - 1].0;
 
@@ -1008,6 +1009,7 @@ async fn apply_migrations_inner(pool: &SqlitePool, fail_after_spawn_hints_drop: 
         ("turns", "cache_ttl_secs", "ALTER TABLE turns ADD COLUMN cache_ttl_secs INTEGER NOT NULL DEFAULT 300"),
         ("turns", "stop_reason", "ALTER TABLE turns ADD COLUMN stop_reason TEXT"),
         ("turns", "claude_submit_event_id", "ALTER TABLE turns ADD COLUMN claude_submit_event_id TEXT"),
+        ("turns", "agy_not_idle_at", "ALTER TABLE turns ADD COLUMN agy_not_idle_at INTEGER"),
         ("projects", "role_policy_json", "ALTER TABLE projects ADD COLUMN role_policy_json TEXT NOT NULL DEFAULT '{}'"),
         ("projects", "deputy_bot_id", "ALTER TABLE projects ADD COLUMN deputy_bot_id TEXT"),
         ("projects", "deputy_after_sec", "ALTER TABLE projects ADD COLUMN deputy_after_sec INTEGER"),

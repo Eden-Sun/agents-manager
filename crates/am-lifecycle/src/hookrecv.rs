@@ -1798,8 +1798,7 @@ async fn process_locked_for_with_outcome<H: HookHost>(
                 let pending_input = body.payload.get("pending_input_count").or_else(|| body.payload.get("pendingInputCount")).and_then(Value::as_u64).unwrap_or(0) as u32;
                 let confirm_pending = body.payload.get("tool_confirmation_pending").or_else(|| body.payload.get("toolConfirmationPending")).and_then(Value::as_bool).unwrap_or(false);
                 let reported_at = body.received_at.as_deref().and_then(|t| chrono::DateTime::parse_from_rfc3339(t).ok()).map(|t| t.with_timezone(&chrono::Utc));
-                lifecycle::agy_busy::hydrate(r);
-                if !lifecycle::agy_busy::note_statusline_at(&r.id, agent_state, task_count, pending_input, confirm_pending, reported_at) {
+                if !lifecycle::agy_busy::apply_statusline(app.db(), r, agent_state, task_count, pending_input, confirm_pending, reported_at).await? {
                     tracing::debug!(run = %r.id, "agy statusLine older than the one already applied; ignored");
                     return Ok(());
                 }
@@ -1847,7 +1846,7 @@ async fn process_locked_for_with_outcome<H: HookHost>(
                     },
                     None => rich,
                 }) {
-                    let rich = lifecycle::agy_busy::stamp_reported_at(&rich, r.status_json.as_deref(), reported_at);
+                    let rich = lifecycle::agy_busy::stamp_reported_at(&r.id, &rich, r.status_json.as_deref(), reported_at);
                     if r.status_json.as_deref() != Some(rich.as_str()) {
                         crate::cache_clock::on_statusline(&r.id, r.status_json.as_deref(), Some(&rich), &db::now());
                         sqlx::query("UPDATE runs SET status_json = ? WHERE id = ?")

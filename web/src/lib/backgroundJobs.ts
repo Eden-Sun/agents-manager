@@ -37,7 +37,7 @@ export function backgroundStuckLabel(n: number): string {
 
 export function backgroundStuckDetail(age: string, turnOpen: boolean): string {
   return turnOpen
-    ? t('已持續 {age}，可能卡住或忘了收；可以直接傳訊息請 agy 取消，或到終端處理。', { age })
+    ? t('已持續 {age}，可能卡住或忘了收；可以到終端處理，或按「解除卡對話」。', { age })
     : t('已持續 {age}，可能卡住或忘了收；要停就到 pane 裡處理。', { age })
 }
 

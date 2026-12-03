@@ -129,7 +129,7 @@ pub(super) async fn not_idle<H: HookHost>(app: &H, bot: &db::Bot, run: &db::Run,
         return append_reply(app, &bot.id, &older, text, event_id).await;
     }
     let Some(turn) = db::in_flight_turn(app.db(), &run.id).await? else { return Ok(()) };
-    lifecycle::agy_busy::mark_not_idle(&run.id, &turn.id);
+    lifecycle::agy_busy::record_not_idle(app.db(), run, &turn.id, at(body.received_at.as_deref()).map(|t| t.with_timezone(&chrono::Utc))).await?;
     if turn.delivery == "unknown" && answers_none_of(sent_texts(app, &turn).await?.as_deref(), input(&body.payload)) {
         return Ok(());
     }

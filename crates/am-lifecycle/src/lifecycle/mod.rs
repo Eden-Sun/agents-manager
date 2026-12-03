@@ -68,7 +68,6 @@ pub mod agy_hook;
 pub mod agy_tty;
 pub mod agy_busy;
 pub mod agy_insert;
-pub mod agy_wait;
 pub mod agy_session;
 pub mod agy_workspace;
 pub mod agy_images_collect;

@@ -393,7 +393,7 @@ export interface Run {
   background_since?: string | null
   background_stuck?: boolean
   composer_unreadable?: boolean
-  agy_waiting?: { tasks: number; reported_at: string | null; on_screen: boolean } | null
+  agy_waiting?: { tasks: number; reported_at: string | null } | null
   blocked_reason?: BlockedReason | null
   prompt_suggestion?: string | null
   compacting_since?: string | null

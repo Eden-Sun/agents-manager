@@ -275,8 +275,7 @@ pub fn identity_recovery_reason(adopted: i64, native: Option<&str>, terminal: Op
     (adopted == 1 && !has_identity).then_some("missing_instance_identity")
 }
 
-/// agy 主對話閒置、背景工作還在（#2266）：`{tasks, reported_at, on_screen}`；不是就 `null`。
-/// 數字以 statusLine 為準、畫面只補；`on_screen`＝這一刻終端底部也標著，statusLine 再舊都不算過期。
+/// agy 主對話閒置、背景工作還在（#2266）：`{tasks, reported_at}`；不是就 `null`。數字以 statusLine 為準、畫面只補。
 fn agy_waiting(status_json: Option<&str>, run_id: &str, on_screen: u32) -> Value {
     use crate::lifecycle::agy_busy;
     let Some(state) = agy_busy::live_state(run_id).or_else(|| agy_busy::LiveState::from_status_json(status_json)) else { return Value::Null };
@@ -284,14 +283,13 @@ fn agy_waiting(status_json: Option<&str>, run_id: &str, on_screen: u32) -> Value
         return Value::Null;
     }
     let tasks = state.task_count.max(on_screen);
-    if tasks == 0 && agy_busy::busy_evidence(run_id).is_none() {
+    if tasks == 0 {
         return Value::Null;
     }
     let at = Some(state.reported_at).filter(|t| *t > 0).and_then(chrono::DateTime::from_timestamp_millis);
     serde_json::json!({
         "tasks": tasks,
         "reported_at": at.map(|t| t.to_rfc3339_opts(chrono::SecondsFormat::Millis, true)),
-        "on_screen": on_screen > 0,
     })
 }
 

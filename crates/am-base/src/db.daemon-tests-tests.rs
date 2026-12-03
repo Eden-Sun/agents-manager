@@ -1359,6 +1359,7 @@
             "DROP TABLE claude_idle_receipts",
             "DROP INDEX turns_claude_submit_event",
             "ALTER TABLE turns DROP COLUMN claude_submit_event_id",
+            "ALTER TABLE turns DROP COLUMN agy_not_idle_at",
         ] {
             sqlx::query(sql).execute(&mut *conn).await.unwrap();
         }

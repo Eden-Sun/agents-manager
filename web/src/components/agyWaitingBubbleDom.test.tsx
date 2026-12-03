@@ -15,7 +15,7 @@ after(teardownDom)
 
 const bot = { id: 'b1', name: 'b1', project_id: 'p1', kind: 'agy' } as unknown as Bot
 const run = (over: Partial<Run> = {}) =>
-  ({ id: 'r1', bot_id: 'b1', state: 'running', agent_status: 'idle', background_jobs: 1, agy_waiting: { tasks: 1, reported_at: new Date().toISOString(), on_screen: true }, ...over }) as unknown as Run
+  ({ id: 'r1', bot_id: 'b1', state: 'running', agent_status: 'idle', background_jobs: 1, agy_waiting: { tasks: 1, reported_at: new Date().toISOString() }, ...over }) as unknown as Run
 const turn = (id: string, status: string) => ({ id, run_id: status === 'queued' ? null : 'r1', status, delivery: 'ok', created_at: id }) as unknown as Turn
 const show = async (r: Run, turns: Turn[]) => {
   useStore.setState({ bots: [bot], runs: { b1: r }, turns: { b1: Object.fromEntries(turns.map((t) => [t.id, t])) } })
@@ -41,8 +41,8 @@ test('agy 真的在跑時照舊是等待回覆的泡泡', async () => {
 
 test('卡住超過一小時與過期資料各有提示', async () => {
   const old = new Date(Date.now() - 20 * 60_000).toISOString()
-  await show(run({ background_stuck: true, agy_waiting: { tasks: 1, reported_at: old, on_screen: false } }), [turn('t1', 'in_flight')])
+  await show(run({ background_stuck: true, agy_waiting: { tasks: 1, reported_at: old } }), [turn('t1', 'in_flight')])
   const text = document.querySelector('.agy-waiting')?.textContent ?? ''
   assert.match(text, /上次回報/)
-  assert.match(text, /可能卡住/)
+  assert.match(text, /可能卡住：到終端處理，或按「解除卡對話」/)
 })

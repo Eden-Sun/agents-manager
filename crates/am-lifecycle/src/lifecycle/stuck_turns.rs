@@ -54,7 +54,6 @@ pub fn observe(run_id: &str, agent_status: &str) {
 }
 
 pub fn observe_at(run_id: &str, agent_status: &str, at: Instant) {
-    super::agy_busy::note_status(run_id, agent_status);
     let mut m = idle_since().lock().unwrap_or_else(|e| e.into_inner());
     if agent_status == "idle" {
         m.entry(run_id.to_string()).or_insert(at);
@@ -66,7 +65,6 @@ pub fn observe_at(run_id: &str, agent_status: &str, at: Instant) {
 /// 不在 `active` 裡的 run（結束了）不留計時：run 多半是 idle 時結束，只在「看到非 idle」才清的表會只增不減。
 pub fn retain_runs(active: &[String]) {
     super::agy_busy::retain_runs(active);
-    super::agy_wait::retain_runs(active);
     prune(&mut idle_since().lock().unwrap_or_else(|e| e.into_inner()), active);
 }
 
@@ -203,7 +201,7 @@ async fn sweep_with(app: &impl StuckTurnContext, host: Option<&str>, now: Instan
                     continue;
                 }
             };
-            if super::agy_busy::should_hold(&run, &turn.id, &screen) && !super::agy_wait::release_if_stale(app, &run, &screen).await {
+            if super::agy_busy::should_hold(app.db(), &run, &turn.id, &screen).await {
                 tracing::debug!(turn = %turn.id, "agy is not fully idle; stuck-turn sweep leaves the turn in flight");
                 continue;
             }

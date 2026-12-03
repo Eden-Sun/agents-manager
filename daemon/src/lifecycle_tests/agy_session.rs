@@ -188,6 +188,10 @@ mod tests {
         }
 
         let app = c.env.app.clone();
+        sqlx::query("UPDATE runs SET native_session_id=NULL WHERE id=?").bind(&c.run_id).execute(&app.db).await.unwrap();
+        let unbound = db::run(&app.db, &c.run_id).await.unwrap().unwrap();
+        assert!(read_bound(&app, &unbound, &host).await.unwrap().is_none(), "判斷收尾時沒有綁定就是不知道，不去挑一段來綁");
+        assert_eq!(db::run(&app.db, &c.run_id).await.unwrap().unwrap().native_session_id, None);
         assert_eq!(sync_locked(&app, &c.run_id).await.unwrap(), Synced::Read { imported: 1, pending: None });
         assert_eq!(replies(&c).await, [("PONG".to_string(), "transcript".to_string())]);
         let r = db::run(&app.db, &c.run_id).await.unwrap().unwrap();

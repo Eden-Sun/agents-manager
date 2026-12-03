@@ -75,6 +75,8 @@ struct Context<'a> {
     turn: Option<&'a str>,
     known_jobs: Option<u32>,
     background: u32,
+    /// agy：進行中回合的背景工作證據還在（記憶體或資料庫，唯讀）。
+    agy_held: bool,
 }
 
 fn diagnose(cx: &Context<'_>, first: &Sample, last: &Sample, plain: &str) -> Finding {
@@ -114,7 +116,7 @@ fn diagnose(cx: &Context<'_>, first: &Sample, last: &Sample, plain: &str) -> Fin
     }
     if claude == Some(ClaudeIdleEvidence::Working)
         || (kind == "agy"
-            && (crate::agy_screen::is_busy(plain) || cx.turn.is_some_and(|turn| agy_busy::is_held(cx.run_id, turn))))
+            && (crate::agy_screen::is_busy(plain) || cx.agy_held))
         || (cx.turn.is_some()
             && screen::extract_reply(kind, plain).as_deref().is_some_and(super::is_tool_progress))
     {
@@ -279,12 +281,17 @@ async fn observe_inner(
     let background = crate::background_jobs::parse(&bot.kind, &plain)
         .max(background_count(app, &run.id))
         .max(last.agy_live.as_ref().map_or(0, |live| live.task_count));
+    let agy_held = match turn.as_ref() {
+        Some(t) if bot.kind == "agy" => agy_busy::is_held_stored(app.db(), run, &t.id).await.map_err(up)?,
+        _ => false,
+    };
     let cx = Context {
         run_id: &run.id,
         kind: &bot.kind,
         turn: turn.as_ref().map(|t| t.id.as_str()),
         known_jobs: crate::background_jobs::known(app, &run.id),
         background,
+        agy_held,
     };
     let finding = diagnose(&cx, &first, &last, &plain);
     Ok(Observed {

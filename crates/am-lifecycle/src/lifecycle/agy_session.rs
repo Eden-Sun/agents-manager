@@ -236,43 +236,16 @@ pub async fn load(app: &(impl crate::capabilities::Db + crate::hosts::HostsAcces
     Ok(Some((sid, text)))
 }
 
-async fn run_site(app: &(impl crate::capabilities::Db + crate::hosts::HostsAccess + crate::lifecycle::s6_ports::IdentityAccess), run: &db::Run, host: &str) -> anyhow::Result<Option<Site>> {
+/// 只讀這個 run **已經綁著**的那段對話，不找、不改綁（#2266：判斷回合有沒有結束時順手改綁會把主對話換成別段）。沒綁＝不知道。
+/// 沒有 hook 的子 agent 由 [`super::grok_transcript::settle_in_flight`] 收編，不靠這支。
+pub async fn read_bound(app: &(impl crate::capabilities::Db + crate::hosts::HostsAccess + crate::lifecycle::s6_ports::IdentityAccess), run: &db::Run, host: &str) -> anyhow::Result<Option<String>> {
+    let Some(sid) = run.native_session_id.as_deref().filter(|s| valid_session_id(s)) else { return Ok(None) };
     let identity = match run.runtime_identity.clone() {
         Some(i) => Some(i),
         None => db::bot(app.db(), &run.bot_id).await?.and_then(|b| b.identity),
     };
-    Ok(Site::of(app, host, identity.as_deref(), run.transcript_path.as_deref()).await)
-}
-
-fn bound_session(run: &db::Run) -> Option<&str> {
-    run.native_session_id.as_deref().filter(|s| valid_session_id(s))
-}
-
-/// 只讀這個 run **已經綁著**的那段對話，不找、不改綁（#2266：判斷回合有沒有結束時順手改綁會把主對話換成別段）。
-/// 還沒綁任何對話的 run（沒有 hook 的子 agent）照舊走 [`load`]。
-pub async fn read_bound(app: &(impl crate::capabilities::Db + crate::hosts::HostsAccess + crate::lifecycle::s6_ports::IdentityAccess), run: &db::Run, host: &str) -> anyhow::Result<Option<(String, String)>> {
-    let Some(sid) = bound_session(run) else { return load(app, run, host).await };
-    let Some(site) = run_site(app, run, host).await? else { return Ok(None) };
-    Ok(site.transcript(sid).await.map(|text| (sid.to_string(), text)))
-}
-
-/// 綁著的那段對話紀錄最後一次寫入是什麼時候。沒綁、沒有檔＝`Ok(None)`；那台問不到＝`Err`（不能當成沒有動靜）。
-pub async fn last_write(app: &(impl crate::capabilities::Db + crate::hosts::HostsAccess + crate::lifecycle::s6_ports::IdentityAccess), run: &db::Run, host: &str) -> anyhow::Result<Option<std::time::SystemTime>> {
-    let Some(sid) = bound_session(run) else { return Ok(None) };
-    let site = run_site(app, run, host).await?.ok_or_else(|| anyhow::anyhow!("host `{host}` is not reachable"))?;
-    let path = site.path_of(sid);
-    match &site {
-        Site::Local { .. } => match std::fs::metadata(&path).and_then(|m| m.modified()) {
-            Ok(t) => Ok(Some(t)),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
-            Err(e) => Err(e.into()),
-        },
-        Site::Remote { conn, .. } => {
-            let f = crate::hosts::sh_quote(&path.to_string_lossy());
-            let out = conn.ssh_exec_path(&format!("if [ -f {f} ]; then printf '%s %s\\n' '{sid}' \"$(date -r {f} +%s)\"; fi; :")).await?;
-            Ok(crate::agy_support::parse_mtimes(&out).remove(sid))
-        }
-    }
+    let Some(site) = Site::of(app, host, identity.as_deref(), run.transcript_path.as_deref()).await else { return Ok(None) };
+    Ok(site.transcript(sid).await)
 }
 
 /// 排程基準快照的「分岔」（agy 沒有原生 fork，1.5.16 實測）：把對話資料庫 `conversations/<id>.db` 複成新 id、

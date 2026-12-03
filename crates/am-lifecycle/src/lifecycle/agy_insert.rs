@@ -12,23 +12,58 @@
 
 use super::s6_ports::QueueContext;
 use super::*;
+use std::collections::HashMap;
+use std::sync::{Mutex, OnceLock};
 
 const RECHECK: Duration = Duration::from_secs(15);
 const UNKNOWN_NOTE: &str = "剛才那則補充可能已經打進 agy 的終端，但證不出它有沒有收到；不會自動重送，請到終端確認。";
 const CONFIRMED_NOTE: &str = "剛才那則補充確認送達：agy 已經收到。";
+
+/// 正在插話的 run → 要插進去的回合。打字前最後一次讀畫面（[`super::delivery::composer_ready`]）靠它多驗插話的條件。
+fn inserting() -> &'static Mutex<HashMap<String, String>> {
+    static S: OnceLock<Mutex<HashMap<String, String>>> = OnceLock::new();
+    S.get_or_init(Default::default)
+}
+
+struct Inserting<'a>(&'a str);
+
+impl<'a> Inserting<'a> {
+    fn begin(run_id: &'a str, turn_id: &str) -> Self {
+        inserting().lock().unwrap_or_else(|e| e.into_inner()).insert(run_id.to_string(), turn_id.to_string());
+        Self(run_id)
+    }
+}
+
+impl Drop for Inserting<'_> {
+    fn drop(&mut self) {
+        inserting().lock().unwrap_or_else(|e| e.into_inner()).remove(self.0);
+    }
+}
+
+/// 最新的 statusLine 還說主對話在等背景工作，而且夠新。
+fn still_waiting(run_id: &str, turn_id: &str) -> Result<(), &'static str> {
+    let state = super::agy_busy::waiting_on_background(run_id, turn_id).ok_or("statusline_not_waiting")?;
+    if state.is_stale(chrono::Utc::now().timestamp_millis()) { Err("statusline_stale") } else { Ok(()) }
+}
+
+/// 正在插話的 run 這一刻不能再打字的理由；不是插話（一般派送）回 `None`。
+pub(super) fn refuses(run_id: &str, screen: &str) -> Option<&'static str> {
+    let turn_id = inserting().lock().unwrap_or_else(|e| e.into_inner()).get(run_id).cloned()?;
+    if am_base::agy_screen::foreground_busy(screen) {
+        return Some("foreground_busy");
+    }
+    still_waiting(run_id, &turn_id).err()
+}
 
 /// 現在為什麼不能插話；`Ok` 帶回要用的 client。讀不到一律不准，照舊排隊。
 async fn admit<C: QueueContext>(app: &C, run: &db::Run, current: &db::Turn) -> Result<RunClient, &'static str> {
     if current.delivery != "ok" {
         return Err("turn_not_delivered");
     }
-    let state = super::agy_busy::waiting_on_background(&run.id, &current.id).ok_or("statusline_not_waiting")?;
+    still_waiting(&run.id, &current.id)?;
     let pane = run.pane_id.as_deref().map(str::trim).filter(|p| !p.is_empty()).ok_or("no_pane")?;
     let client = client_for_run(app, run).await.map_err(|_| "host_unreachable")?;
     let screen = super::delivery::read_composer(&client, pane).await.map_err(|_| "pane_unreadable")?;
-    if state.is_stale(chrono::Utc::now().timestamp_millis()) && super::agy_busy::tasks_on_screen(&screen) == 0 {
-        return Err("statusline_stale");
-    }
     if super::delivery::box_state("agy", &screen) != super::delivery::BoxState::Empty || crate::tui_prompts::awaits_menu_choice(&screen) {
         return Err("composer_not_empty");
     }
@@ -75,7 +110,7 @@ async fn insert_body<C: QueueContext>(app: &C, bot: &db::Bot, run: &db::Run, cur
     if !typed_by_the_user(app, &queued.id).await? {
         return Ok(());
     }
-    super::agy_busy::hydrate(run);
+    super::agy_busy::restore(app.db(), run).await?;
     let ready = match app.pane_ready_for_prompt(bot, run, &queued.conversation_id).await {
         Ok(()) => admit(app, run, current).await,
         Err(_) => Err("pane_not_ready"),
@@ -99,6 +134,7 @@ async fn insert_body<C: QueueContext>(app: &C, bot: &db::Bot, run: &db::Run, cur
     super::race_point::hit("agy_insert_before_typing", &bot.id).await;
     let text = queued.prompt_text.clone().unwrap_or_default();
     let not_sent = |reason: &'static str| tracing::info!(bot = %bot.id, turn = %queued.id, reason, "插話一個字都沒打進去：留在佇列，稍後再試");
+    let typing = Inserting::begin(&run.id, &current.id);
     let delivery = match app.deliver_queued_prompt(&client, run, bot, &text, true, false).await {
         Ok(Delivered::Submitted) => "ok",
         Ok(Delivered::Handed | Delivered::Unverified) => "unverified",
@@ -123,6 +159,7 @@ async fn insert_body<C: QueueContext>(app: &C, bot: &db::Bot, run: &db::Run, cur
             "unknown"
         }
     };
+    drop(typing);
     super::agy_busy::note_inserted(&run.id);
     if let Err(error) = super::codex_steer::record_delivery(app.db(), &key, delivery).await {
         tracing::warn!(bot = %bot.id, %error, "插話的送達結果沒寫進帳，補記時會當成 unknown");

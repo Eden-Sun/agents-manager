@@ -554,6 +554,9 @@ pub(super) async fn composer_ready(app: &impl LcHost, run: &db::Run, kind: &str,
         if let Some(dialog) = crate::agy_screen::blocking_dialog(screen) {
             return Err(Delivered::NotAttempted { reason: dialog.reason(), retry: true });
         }
+        if let Some(reason) = super::agy_insert::refuses(&run.id, screen) {
+            return Err(Delivered::NotAttempted { reason, retry: true });
+        }
     }
     match box_state(kind, screen) {
         BoxState::Empty => Ok(()),

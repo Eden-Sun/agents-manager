@@ -4484,22 +4484,23 @@ statusLine 只在狀態改變時送，值是 0／false 的欄位會省略。
 - **資料來源**：`runs.status_json` 的 statusLine 欄位（`agent_state`、`task_count`、`pending_input_count`、`tool_confirmation_pending`）＋`fullyIdle:false` 證據（`lifecycle/agy_busy.rs`）。
   畫面底部的 `N task(s) · /tasks` 只能讓判斷更保守（不收回合、補數字），不能拿來當閒置或解鎖的依據。
 - **投影**：`run.agy_waiting`（API.md），網頁的側欄燈、標題燈、泡泡共用同一個數字；超過一小時照 §6.14 標「可能卡住」。
-- **使用者插話**（`lifecycle/agy_insert.rs`，從佇列 flush 進來）：回合 `in_flight` 且 `delivery=ok`、最後一筆 statusLine 是 idle 且無待確認、確實還有背景工作、herdr 報 idle，
-  而且在 bot 鎖內這一刻重讀的畫面是空的輸入框、沒有選單／對話框／前景 spinner，才打字。遠端相同。任何一項不成立或讀不到就照舊排隊，15 秒後與下一則 statusLine 來時再看，不花送達重試。
+- **使用者插話**（`lifecycle/agy_insert.rs`，從佇列 flush 進來）：回合 `in_flight` 且 `delivery=ok`、最後一筆 statusLine 在 10 分鐘內、是 idle、無待確認、`pending_input_count` 為 0、確實還有背景工作、herdr 報 idle，
+  而且在 bot 鎖內這一刻重讀的畫面是空的輸入框、沒有選單／對話框／前景 spinner，才打字；打第一個字之前最後一次讀畫面時，前景 spinner 與 statusLine 再驗一次。遠端相同。任何一項不成立或讀不到就照舊排隊，15 秒後與下一則 statusLine 來時再看，不花送達重試。
   - 只限使用者自己打的（User lane、沒有 `relay_from`、不是排程到點）。bot 交辦、`--expect-result`、daemon 通知照舊等完全閒置。
   - 不開新回合、不改原回合的 `prompt_text` 與請求對應：排著的那一則搬進進行中的回合，`sent_via='supplement'`，自己那筆 queued 回合刪掉（同一個交易）。WS 推 `message_added`、原回合的 turn 事件與 `resync`（`reason:"agy_inserted"`）。
   - 打字前先在 `codex_steers` 記 `pending`（§codex steer 同一本帳，同一個 `client_request_id` 只打一次）。daemon 在打字與收尾之間死掉，下一次 flush 只補記、不重打。
     證不出送達記 `unknown`、在回合裡加一則說明，不重送；之後 PreInvocation 的 `lastUserInput` 對上就補成 `ok`。
-  - 連送多則依序：插過一則之後，要等比它新的 statusLine 才准下一則（遠端時鐘不準時最多等 60 秒）。
+  - 連送多則依序：插過一則之後，要有比它新的 idle 回報才准下一則，daemon 重啟後也一樣（插話時間從 `codex_steers` 與補充訊息接回），不因等久了放行。
   - 使用者的補充不算「混入其他輸入」：`--expect-result` 仍在 `fullyIdle:true` 之後通知一次。最後一則 Stop 回答的可能只是那句補充，所以開頭註明「中間有使用者補充」，內容依序列出這一回合的每一段回覆；超過通知的長度上限時留第一段與最後一段，中間略過的段數寫明（`relay_requests::join_replies`）。
 - **回覆**：每一則主對話 `fullyIdle:false` Stop 的 `lastAssistantMessage` 都留在同一回合（訊息 id 用收件匣事件 id，重播不會重複）；最後一則跟前一段相同就不再存。
 - **遲到的 Stop**（`hookrecv/agy_turns.rs`）：輸入對不上現在這一回合、對得上同一個 run 更早的回合 → 歸那一回合，不收新回合、不解除新回合的忙碌證據。
-  兩邊文字相同時看時間：Stop 比現在這一回合的送出早 2 秒以上才算舊的。主對話身分（§12a.3 的 #2257）先判，這裡不放寬；判斷回合是否結束時只讀 run 已綁的對話，不改綁。
-- **時效與重啟**：每筆 statusLine 記 agy 那台的回報時間（`status_json.agm_state_at`），比手上舊的不收。daemon 重啟後從 `status_json` 接回；加上畫面計數，兩者任一說還有背景工作，idle 清掃與備援都不收。讀畫面失敗不當成空畫面。
-  - 插話：statusLine 超過 10 分鐘（`STALE_AFTER_SECS`）而且畫面也沒標著背景工作，視為過期，不放行。
-  - 忙碌證據作廢（`lifecycle/agy_wait.rs`）要三件事同時成立：證據超過時限、畫面停在空輸入框而且同樣長的時間沒變過、對話紀錄同樣長的時間沒再寫。只有前景狀態（`working` 這類）的時限是 10 分鐘（agy 前景步驟很少十分鐘沒有任何狀態變化），
-    說過背景還有工作的（報過背景工作數，或 `fullyIdle:false` 的 Stop）要 60 分鐘（跟「可能卡住」同一個門檻；背景真的在跑時畫面會一直標著，走不到這裡）。只憑時間不會收回合。
-  - 回合由 `fullyIdle:true` 收尾、或證據作廢時，`status_json` 裡存的那一份也改成閒置、零工作（`agy_busy::clear_stored`）：不然重啟後會接回結束前的背景工作，擋住下一則排隊訊息。
+  兩邊文字相同時看時間：Stop 比現在這一回合的送出早 2 秒以上才算舊的。主對話身分（§12a.3 的 #2257）先判，這裡不放寬；判斷回合是否結束時只讀 run 已綁的對話，不改綁；還沒綁就當不知道。
+- **只靠較新的正向證據收尾**：這一回合收過 `fullyIdle:false` 的 Stop、或 statusLine 報過背景工作，就記一筆證據（`turns.agy_not_idle_at`，agy 那台報的時間）。解除它只有兩種：同一回合 `fullyIdle:true` 的 Stop，
+  或回報時間**比證據新**、而且 idle＋零工作＋無待確認的 statusLine。等多久、畫面停多久、herdr 報過 working 又 idle 都不解除，idle 清掃、備援與佇列都照舊等。
+  真的卡住由使用者按「解除卡對話」（`POST /api/bots/{id}/abort`，連同證據與存著的 statusLine 一起清）或重啟這顆 bot。
+- **時效**：statusLine 超過 10 分鐘（`STALE_AFTER_SECS`）沒更新只影響兩件事：畫面標「上次回報」、插話不放行（終端底部還標著背景工作也不放行）。背景工作滿 60 分鐘標「可能卡住」（§6.14），只是提示。
+- **重啟**：每筆 statusLine 記 agy 那台的回報時間（`status_json.agm_state_at`），比手上舊的不收。daemon 重啟後第一次用到這個 run 時由 `agy_busy::restore` 接回進行中回合的證據、最後一筆 statusLine 與最後一次插話時間；讀畫面或讀 DB 失敗都不當成閒置。
+  沒有進行中的回合就不接：存著的是已經結束那一回合的狀態，不該擋住下一則排隊訊息。
 - **閒置收起**：agy 停機前重讀一次背景工作數，有就不收；這次讀不到也不收、下一輪再看。一鍵重啟維持 §6.9（讀不到不擋，#767）。
 
 ## 13. 專案設定

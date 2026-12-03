@@ -14,7 +14,13 @@ export function AgyWaitingBubble({ botId, from, action }: { botId: string; from?
   const stuck = useStore((s) => backgroundStuck(s.runs[botId]))
   const setRightTab = useStore((s) => s.setRightTab)
   if (!waiting) return null
-  const hint = stuck ? t('可能卡住：傳訊息請 agy 取消，或到終端處理') : waiting.staleSince !== null ? t('狀態太久沒更新，訊息會先排隊')  : waiting.insertable ? t('可以直接傳訊息補充') : t('等 agy 收下排隊的訊息')
+  const hint = stuck
+    ? waiting.insertable
+      ? t('可能卡住：傳訊息請 agy 取消，或到終端處理')
+      : t('可能卡住：到終端處理，或按「解除卡對話」')
+    : waiting.staleSince !== null
+      ? t('狀態太久沒更新，訊息會先排隊')
+      : waiting.insertable ? t('可以直接傳訊息補充') : t('等 agy 收下排隊的訊息')
   return (
     <article className="msg assistant live agy-waiting">
       <div className={`bubble agy-waiting-bubble${stuck ? ' stuck' : ''}`}>

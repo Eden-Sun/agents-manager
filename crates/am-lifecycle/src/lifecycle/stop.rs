@@ -1240,6 +1240,9 @@ pub async fn abort_turns_of(app: &impl StopContext, bot_id: &str, target: Option
         }
     }
 
+    if let Some(r) = run.as_ref().filter(|_| bot.kind == "agy") {
+        super::agy_busy::clear_stored(app.db(), &r.id).await.map_err(up)?;
+    }
     tracing::info!(bot = %bot.name, keys_sent, aborted = aborted.len(), "turn(s) force-aborted by user");
     Ok(json!({"aborted": aborted, "keys_sent": keys_sent, "key_error": key_error}))
 }

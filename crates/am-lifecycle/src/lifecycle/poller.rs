@@ -1569,6 +1569,9 @@ pub async fn abandon_turn(app: &impl LcHost, turn_id: &str) -> LcResult<()> {
     if res != super::turn_controller::Outcome::Applied {
         return Err(LcError::conflict("turn is neither in-flight nor of unknown delivery", json!({"turn_id": t.id})));
     }
+    if let Some(run_id) = &t.run_id {
+        super::agy_busy::clear_stored(app.db(), run_id).await.map_err(up)?;
+    }
     let _ = insert_message(app, &t.conversation_id, Some(turn_id), "system", "turn abandoned by user", "system", false, None).await;
     emit_turn(app, turn_id).await;
     Ok(())
@@ -1707,7 +1710,7 @@ pub fn agy_native_from_transcript(jsonl: &str, sent: &[String], now: chrono::Dat
 
 async fn agy_transcript_outcome(app: &impl LcHost, run: &db::Run, turn: &db::Turn) -> AgyNative {
     let Ok(host) = db::bot_host(app.db(), &run.bot_id).await else { return AgyNative::Unknown };
-    let Ok(Some((_, text))) = super::agy_session::read_bound(app, run, &host).await else { return AgyNative::Unknown };
+    let Ok(Some(text)) = super::agy_session::read_bound(app, run, &host).await else { return AgyNative::Unknown };
     let Ok(sent) = turn_echo_texts(app, &turn.id).await else { return AgyNative::Unknown };
     agy_native_from_transcript(&text, &sent, chrono::Utc::now())
 }
@@ -1748,7 +1751,7 @@ pub(super) async fn try_fallback(app: &impl LcHost, run_id: &str, expected_turn:
         tracing::debug!(run_id, "pane still shows a spinner; not completing the turn from it");
         return Ok(false);
     }
-    if agy_hit.is_none() && bot.kind == "agy" && super::agy_busy::should_hold(&run, &turn.id, &read.text) {
+    if agy_hit.is_none() && bot.kind == "agy" && super::agy_busy::should_hold(app.db(), &run, &turn.id, &read.text).await {
         tracing::debug!(run_id, "agy is not fully idle; not completing the turn from the pane");
         return Ok(false);
     }

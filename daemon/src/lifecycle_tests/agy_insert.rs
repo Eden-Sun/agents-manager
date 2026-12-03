@@ -196,7 +196,7 @@ async fn nothing_is_typed_unless_agy_is_idle_at_an_empty_prompt() {
         let tries: i64 = sqlx::query_scalar("SELECT flush_retries FROM turns WHERE id=?").bind(&queued).fetch_one(&f.app().db).await.unwrap();
         assert_eq!(tries, 0, "{why}：等條件不花送達重試");
     }
-    for (why, state, tasks, extra) in [("待確認", "idle", 1, json!({"tool_confirmation_pending": true})), ("思考中", "thinking", 1, json!({}))] {
+    for (why, state, tasks, extra) in [("待確認", "idle", 1, json!({"tool_confirmation_pending": true})), ("還有沒處理的輸入", "idle", 1, json!({"pending_input_count": 2})), ("思考中", "thinking", 1, json!({}))] {
         let f = fixture().await;
         let queued = f.send("hello", "k1").await;
         f.statusline(state, tasks, extra).await;
@@ -220,19 +220,70 @@ async fn an_unreadable_pane_or_an_unproven_first_prompt_keeps_the_message_queued
 }
 
 #[tokio::test]
-async fn an_old_report_is_not_enough_unless_the_terminal_still_shows_the_job() {
+async fn an_old_report_is_not_enough_even_when_the_terminal_still_shows_the_job() {
     let f = fixture().await;
-    let old = db::iso_in(-(agy_busy::STALE_AFTER_SECS + 5));
     sqlx::query("UPDATE runs SET status_json=NULL WHERE id=?").bind(&f.run).execute(&f.app().db).await.unwrap();
     agy_busy::forget_for_test(&f.run);
-    f.hook(json!({"hookEventName": "state", "conversation_id": SID, "agent_state": "idle", "task_count": 1}), Some(old)).await;
-    f.env.herdr.live_pane(&f.pane, LivePane { notice: None, ..waiting_pane() });
+    let report = |secs: i64| f.hook(json!({"hookEventName": "state", "conversation_id": SID, "agent_state": "idle", "task_count": 1}), Some(db::iso_in(-secs)));
+    report(agy_busy::STALE_AFTER_SECS + 5).await;
     let queued = f.send("hello", "k1").await;
     f.flush().await;
     assert_eq!(f.status(&queued).await.as_deref(), Some("queued"));
-    f.env.herdr.live_pane(&f.pane, waiting_pane());
+    assert_eq!(f.typed("hello"), 0);
+    report(5).await;
     f.flush().await;
     assert_eq!(f.typed("hello"), 1);
+}
+
+#[tokio::test]
+async fn the_next_message_still_waits_for_a_fresh_report_after_a_restart_however_long_ago_the_last_one_was_typed() {
+    let f = fixture().await;
+    f.send("one", "k1").await;
+    f.flush().await;
+    assert_eq!(f.typed("one"), 1);
+    let restart_with = |inserted: i64, reported: i64| {
+        let f = &f;
+        async move {
+            sqlx::query("UPDATE codex_steers SET created_at=? WHERE bot_id=?").bind(db::iso_in(-inserted)).bind(&f.bot).execute(&f.app().db).await.unwrap();
+            sqlx::query("UPDATE messages SET created_at=? WHERE turn_id=? AND sent_via='supplement'").bind(db::iso_in(-inserted)).bind(&f.turn).execute(&f.app().db).await.unwrap();
+            sqlx::query("UPDATE runs SET status_json=json_set(status_json,'$.agm_state_at',?) WHERE id=?").bind(db::iso_in(-reported)).bind(&f.run).execute(&f.app().db).await.unwrap();
+            agy_busy::forget_for_test(&f.run);
+        }
+    };
+    restart_with(300, 400).await;
+    f.send("two", "k2").await;
+    f.flush().await;
+    assert_eq!(f.typed("two"), 0, "插話之前的 idle 不算");
+    restart_with(5, 10).await;
+    f.statusline("idle", 1, json!({})).await;
+    agy_busy::forget_for_test(&f.run);
+    f.flush().await;
+    assert_eq!(f.typed("two"), 1, "狀態沒變的新回報也要存下新的時間");
+}
+
+#[tokio::test]
+async fn work_that_starts_right_before_typing_stops_the_insert() {
+    let rule = "────────────────────────────────────────";
+    for spinner in [true, false] {
+        let f = fixture().await;
+        let queued = f.send("hello", "k1").await;
+        let (run, pane, set_screen) = (f.run.clone(), f.pane.clone(), f.env.herdr.set_screen_later());
+        let drop_live = f.env.herdr.live.clone();
+        let screen = format!("○ Running (cargo test · 1s)\n{rule}\n>\n{rule}\n{FOOTER}\n");
+        race_point::arm("delivery_before_typing", &f.bot, move || async move {
+            if spinner {
+                drop_live.lock().unwrap().remove(&pane);
+                set_screen(&pane, &screen);
+            } else {
+                agy_busy::note_statusline(&run, Some("working"), 1, 0, false);
+            }
+        });
+        f.flush().await;
+        assert_eq!(f.status(&queued).await.as_deref(), Some("queued"), "spinner={spinner}");
+        assert!(f.env.herdr.calls_to("pane.send_text").is_empty(), "spinner={spinner}");
+        let booked: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM codex_steers WHERE bot_id=?").bind(&f.bot).fetch_one(&f.app().db).await.unwrap();
+        assert_eq!(booked, 0, "一個字都沒打，帳要撤掉");
+    }
 }
 
 #[tokio::test]
@@ -411,59 +462,92 @@ async fn an_unreadable_screen_is_not_an_empty_one() {
 }
 
 #[tokio::test]
-async fn stale_evidence_is_dropped_only_when_the_screen_has_also_stood_still() {
-    let f = fixture().await;
-    let run = f.run_row().await;
-    let at = |secs: i64| chrono::Utc::now() + chrono::Duration::seconds(secs);
-    let rest = LivePane { notice: None, ..waiting_pane() }.render();
-    let busy = waiting_pane().render();
-    let hold = |secs| crate::lifecycle::agy_wait::release_if_stale_at(f.app(), &run, &rest, at(secs));
-    assert!(!hold(0).await);
-    assert!(!hold(3500).await, "報過背景工作的要滿一小時");
-    assert!(!crate::lifecycle::agy_wait::release_if_stale_at(f.app(), &run, &busy, at(3700)).await, "畫面還標著背景工作");
-    assert!(!hold(3710).await, "畫面剛變過，重新算");
-    assert!(agy_busy::holds(&f.run, &f.turn));
-    assert!(hold(3710 + 3610).await);
-    assert!(!agy_busy::holds(&f.run, &f.turn));
+async fn no_amount_of_waiting_ends_a_turn_that_reported_background_work() {
+    for evidence in ["count", "stop"] {
+        let f = fixture().await;
+        if evidence == "stop" {
+            f.statusline("idle", 0, json!({})).await;
+            f.stop(false, "first prompt", "WAITING").await;
+        }
+        f.env.herdr.live_pane(&f.pane, LivePane { notice: None, ..waiting_pane() });
+        let handed = queue_awaiting_idle(f.app(), &f.conv, &f.bot, "next job", "next job", "k1", prompt::RelaySrc::trusted(Some("daemon")), &[]).await.unwrap().turn_id;
+        for minutes in [5, 11, 59, 61, 600] {
+            assert_eq!(idle_sweep(&f, minutes).await, Vec::<String>::new(), "{evidence} {minutes} 分");
+        }
+        assert!(!poller::test_seams::try_fallback(f.app(), &f.run, Some(&f.turn)).await.unwrap());
+        f.flush().await;
+        assert_eq!(f.status(&f.turn).await.as_deref(), Some("in_flight"));
+        assert_eq!(f.status(&handed).await.as_deref(), Some("queued"));
+        assert_eq!(f.typed("next job"), 0);
+        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        f.statusline("idle", 0, json!({})).await;
+        assert!(!agy_busy::holds(&f.run, &f.turn), "比證據新的完全閒置回報才解除");
+    }
 }
 
 #[tokio::test]
-async fn a_not_idle_stop_without_any_count_also_waits_an_hour() {
+async fn the_last_not_idle_stop_survives_a_restart_and_an_older_zero_count_does_not_undo_it() {
+    for minutes in [5, 59] {
+        let f = fixture().await;
+        sqlx::query("UPDATE runs SET status_json=json_set(status_json,'$.task_count',0,'$.agm_state_at',?) WHERE id=?").bind(db::iso_in(-60)).bind(&f.run).execute(&f.app().db).await.unwrap();
+        sqlx::query("UPDATE turns SET agy_not_idle_at=NULL WHERE id=?").bind(&f.turn).execute(&f.app().db).await.unwrap();
+        agy_busy::forget_for_test(&f.run);
+        f.stop(false, "first prompt", "WAITING").await;
+        agy_busy::forget_for_test(&f.run);
+        f.env.herdr.live_pane(&f.pane, LivePane { notice: None, ..waiting_pane() });
+        assert_eq!(idle_sweep(&f, minutes).await, Vec::<String>::new(), "{minutes} 分");
+        assert!(!poller::test_seams::try_fallback(f.app(), &f.run, Some(&f.turn)).await.unwrap());
+        agy_busy::forget_for_test(&f.run);
+        f.hook(json!({"hookEventName": "state", "conversation_id": SID, "agent_state": "idle", "task_count": 0}), Some(db::iso_in(-30))).await;
+        assert!(agy_busy::holds(&f.run, &f.turn), "晚到的舊零計數不算");
+        f.statusline("idle", 0, json!({})).await;
+        agy_busy::forget_for_test(&f.run);
+        agy_busy::restore(&f.app().db, &f.run_row().await).await.unwrap();
+        assert!(!agy_busy::holds(&f.run, &f.turn), "解除也要存下來");
+    }
+}
+
+#[tokio::test]
+async fn a_late_not_idle_stop_does_not_undo_a_newer_idle_report() {
     let f = fixture().await;
     f.statusline("idle", 0, json!({})).await;
-    f.stop(false, "first prompt", "WAITING").await;
-    let run = f.run_row().await;
-    let rest = LivePane { notice: None, ..waiting_pane() }.render();
-    let hold = |secs: i64| crate::lifecycle::agy_wait::release_if_stale_at(f.app(), &run, &rest, chrono::Utc::now() + chrono::Duration::seconds(secs));
-    assert!(!hold(0).await);
-    assert!(!hold(610).await);
-    assert!(!hold(3590).await);
-    assert!(agy_busy::holds(&f.run, &f.turn));
-    assert!(hold(3610).await);
+    f.hook(F::stop_payload(false, "first prompt", "MID"), Some(db::iso_in(-20))).await;
     assert!(!agy_busy::holds(&f.run, &f.turn));
+    assert_eq!(f.replies(&f.turn).await, ["MID"]);
 }
 
 #[tokio::test]
-async fn a_finished_turns_last_statusline_does_not_hold_the_queue_after_a_restart() {
-    for released_by_age in [false, true] {
+async fn a_finished_turns_last_state_does_not_hold_the_queue_after_a_restart() {
+    for how in ["stop", "failed"] {
         let f = fixture().await;
-        if released_by_age {
-            let run = f.run_row().await;
-            let rest = LivePane { notice: None, ..waiting_pane() }.render();
-            for secs in [0, 3610] {
-                let now = chrono::Utc::now() + chrono::Duration::seconds(secs);
-                assert_eq!(crate::lifecycle::agy_wait::release_if_stale_at(f.app(), &run, &rest, now).await, secs > 0);
-            }
-            sqlx::query("UPDATE turns SET status='completed_fallback',completed_at=? WHERE id=?").bind(db::now()).bind(&f.turn).execute(&f.app().db).await.unwrap();
-        } else {
+        if how == "stop" {
             f.stop(true, "first prompt", "DONE").await;
             assert_eq!(f.status(&f.turn).await.as_deref(), Some("completed"));
+        } else {
+            f.stop(false, "first prompt", "WAITING").await;
+            sqlx::query("UPDATE turns SET status='failed',completed_at=? WHERE id=?").bind(db::now()).bind(&f.turn).execute(&f.app().db).await.unwrap();
         }
         agy_busy::forget_for_test(&f.run);
         f.env.herdr.live_pane(&f.pane, LivePane { notice: None, ..waiting_pane() });
         f.send("next job", "k1").await;
         f.flush().await;
-        assert_eq!(f.typed("next job"), 1, "released_by_age={released_by_age}");
+        assert_eq!(f.typed("next job"), 1, "{how}");
+    }
+}
+
+#[tokio::test]
+async fn unlocking_a_stuck_chat_lets_the_next_message_through() {
+    for restart in [false, true] {
+        let f = fixture().await;
+        f.stop(false, "first prompt", "WAITING").await;
+        crate::lifecycle::stop::abort_turns(f.app(), &f.bot).await.unwrap();
+        assert_eq!(f.status(&f.turn).await.as_deref(), Some("failed"));
+        if restart {
+            agy_busy::forget_for_test(&f.run);
+        }
+        f.send("next job", "k1").await;
+        f.flush().await;
+        assert_eq!(f.typed("next job"), 1, "restart={restart}");
     }
 }
 
@@ -480,7 +564,7 @@ async fn the_api_run_says_what_agy_is_waiting_for() {
     let f = fixture().await;
     let project = |run: db::Run| crate::background_jobs::run_json(f.app(), &Some(run), Some(&f.run))["agy_waiting"].clone();
     let shown = project(f.run_row().await);
-    assert_eq!((shown["tasks"].as_u64(), shown["on_screen"].as_bool()), (Some(1), Some(false)));
+    assert_eq!(shown["tasks"], 1);
     assert!(shown["reported_at"].is_string());
     agy_busy::forget_for_test(&f.run);
     assert_eq!(project(f.run_row().await)["tasks"], 1, "重啟後從存下來的 statusLine 接回");

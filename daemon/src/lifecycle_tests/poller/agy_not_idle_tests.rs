@@ -73,15 +73,15 @@ async fn evidence_from_an_old_turn_does_not_affect_a_new_turn() {
 }
 
 #[tokio::test]
-async fn a_new_idle_after_working_releases_the_evidence() {
+async fn working_and_idle_again_is_not_proof_that_the_background_work_is_done() {
     let f = fixture().await;
     let app = f.env.app.clone();
     let a = a_turn(&app, &f.bot_id, Some(&f.run_id), "in_flight").await;
     stop(&f, false).await;
     crate::lifecycle::stuck_turns::observe_at(&f.run_id, "working", std::time::Instant::now());
     crate::lifecycle::stuck_turns::observe_at(&f.run_id, "idle", std::time::Instant::now());
-    assert!(try_fallback(&app, &f.run_id, Some(&a)).await.unwrap());
-    assert_eq!(turn_status(&app, &a).await, "completed_fallback");
+    assert!(!try_fallback(&app, &f.run_id, Some(&a)).await.unwrap());
+    assert_eq!(turn_status(&app, &a).await, "in_flight");
 }
 
 #[tokio::test]
