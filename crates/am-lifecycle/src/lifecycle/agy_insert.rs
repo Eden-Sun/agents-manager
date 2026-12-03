@@ -62,6 +62,9 @@ pub(super) fn retain_runs(active: &[String]) {
 async fn note_held<C: QueueContext>(app: &C, run: &db::Run, why: Option<&'static str>) {
     let code = why.map(|why| match why {
         "statusline_not_waiting" | "foreground_busy" | "newer_hook" | "transcript_grew" | "screen_moving" => "working",
+        "herdr_not_idle" => "working",
+        "shortcuts_help_open" | "feedback_survey_open" => "terminal_input",
+        "herdr_unreadable" => "terminal_unreadable",
         "composer_not_empty" | "composer_busy" | "pane_not_ready" => "terminal_input",
         "no_pane" | "host_unreachable" | "pane_unreadable" | "composer_unreadable" => "terminal_unreadable",
         "hooks_unavailable" | "transcript_unreadable" => why,
@@ -115,27 +118,12 @@ async fn admit<C: QueueContext>(app: &C, run: &db::Run, current: &db::Turn) -> R
         return Err("turn_not_delivered");
     }
     let state = super::agy_busy::waiting_on_background(&run.id, &current.id).ok_or("statusline_not_waiting")?;
-    let conversation = run.native_session_id.as_deref().ok_or("transcript_unreadable")?;
     let pane = run.pane_id.as_deref().map(str::trim).filter(|p| !p.is_empty()).ok_or("no_pane")?;
     let client = client_for_run(app, run).await.map_err(|_| "host_unreachable")?;
     let read = || async { super::delivery::read_composer(&client, pane).await.map_err(|_| "pane_unreadable") };
     let before = read().await?;
     at_rest(&before)?;
-    match app.collect_hooks(&run.bot_id).await {
-        Ok(true) => {}
-        Ok(false) => return Err("hooks_pending"),
-        Err(error) => {
-            tracing::debug!(run = %run.id, %error, "agy hooks could not be collected before an insert");
-            return Err("hooks_unavailable");
-        }
-    }
-    if worked_since(app.db(), run, conversation, state.reported_at).await.map_err(|_| "hooks_unavailable")? {
-        return Err("newer_hook");
-    }
-    let host = db::bot_host(app.db(), &run.bot_id).await.map_err(|_| "host_unreachable")?;
-    if super::agy_session::last_write(app, run, &host).await.ok_or("transcript_unreadable")? > state.reported_at {
-        return Err("transcript_grew");
-    }
+    quiet_since(app, run, state.reported_at).await?;
     tokio::time::sleep(pane_settle(SCREEN_SETTLE)).await;
     let screen = read().await?;
     at_rest(&screen)?;
@@ -144,15 +132,84 @@ async fn admit<C: QueueContext>(app: &C, run: &db::Run, current: &db::Turn) -> R
     }
     #[cfg(feature = "test-hooks")]
     super::race_point::hit("agy_insert_after_screen", &run.bot_id).await;
+    unchanged(app, run, &current.id).await?;
+    Ok(client)
+}
+
+pub(super) fn is_inserting(run_id: &str) -> bool {
+    inserting().lock().unwrap_or_else(|e| e.into_inner()).contains_key(run_id)
+}
+
+/// 插話送任何鍵之前的最後一關（[`super::delivery::type_text`] 讀到打字前的畫面之後呼叫）：survey、快捷鍵說明、對話框一律不按鍵，
+/// herdr 直接說這顆 pane 不是 idle／done 也不打，之後的 hook、對話紀錄、run 與回合再查一次。不是插話回 `None`，一般派送照舊。
+pub(super) fn refuse_before_typing<'a, C: QueueContext>(
+    app: &'a C,
+    client: &'a RunClient,
+    run: &'a db::Run,
+    pane: &'a str,
+    screen: &'a str,
+) -> impl std::future::Future<Output = Option<&'static str>> + 'a {
+    Box::pin(refuse_before_typing_body(app, client, run, pane, screen))
+}
+
+async fn refuse_before_typing_body<C: QueueContext>(app: &C, client: &RunClient, run: &db::Run, pane: &str, screen: &str) -> Option<&'static str> {
+    let turn_id = inserting().lock().unwrap_or_else(|e| e.into_inner()).get(&run.id).cloned()?;
+    if crate::agy_screen::shortcuts_help_open(screen) {
+        return Some("shortcuts_help_open");
+    }
+    if crate::agy_screen::feedback_survey_open(screen) {
+        return Some("feedback_survey_open");
+    }
+    if let Some(dialog) = crate::agy_screen::blocking_dialog(screen) {
+        return Some(dialog.reason());
+    }
+    if let Some(why) = refuses(&run.id, screen) {
+        return Some(why);
+    }
+    match client.pane_get(pane).await {
+        Ok(Some(info)) if matches!(info.agent_status, Some(am_base::herdr::AgentStatus::Idle | am_base::herdr::AgentStatus::Done)) => {}
+        Ok(_) => return Some("herdr_not_idle"),
+        Err(_) => return Some("herdr_unreadable"),
+    }
+    let Some(state) = super::agy_busy::waiting_on_background(&run.id, &turn_id) else { return Some("statusline_not_waiting") };
+    if let Err(why) = quiet_since(app, run, state.reported_at).await {
+        return Some(why);
+    }
+    unchanged(app, run, &turn_id).await.err()
+}
+
+/// 自上一則閒置回報之後，這段主對話沒有新的 hook、對話紀錄沒有增長。
+async fn quiet_since<C: QueueContext>(app: &C, run: &db::Run, reported_at: i64) -> Result<(), &'static str> {
+    let conversation = run.native_session_id.as_deref().ok_or("transcript_unreadable")?;
+    match app.collect_hooks(&run.bot_id).await {
+        Ok(true) => {}
+        Ok(false) => return Err("hooks_pending"),
+        Err(error) => {
+            tracing::debug!(run = %run.id, %error, "agy hooks could not be collected before an insert");
+            return Err("hooks_unavailable");
+        }
+    }
+    if worked_since(app.db(), run, conversation, reported_at).await.map_err(|_| "hooks_unavailable")? {
+        return Err("newer_hook");
+    }
+    let host = db::bot_host(app.db(), &run.bot_id).await.map_err(|_| "host_unreachable")?;
+    if super::agy_session::last_write(app, run, &host).await.ok_or("transcript_unreadable")? > reported_at {
+        return Err("transcript_grew");
+    }
+    Ok(())
+}
+
+/// 送鍵前後 run 與回合都還是同一個：仍在執行、閒置、同一個 pane 與對話，而且插話的回合還是那一筆。
+async fn unchanged<C: QueueContext>(app: &C, run: &db::Run, turn_id: &str) -> Result<(), &'static str> {
     let now = db::run(app.db(), &run.id).await.ok().flatten().ok_or("run_unreadable")?;
     if now.state != "running" || now.agent_status != "idle" || now.pane_id != run.pane_id || now.native_session_id != run.native_session_id {
         return Err("run_changed");
     }
     let turn = db::in_flight_turn(app.db(), &run.id).await.ok().flatten().ok_or("turn_unreadable")?;
-    if turn.id != current.id || turn.delivery != "ok" {
+    if turn.id != turn_id || turn.delivery != "ok" {
         return Err("turn_changed");
     }
-    Ok(client)
+    Ok(())
 }
 
 /// 使用者這一刻打的那一則：別的 bot 以使用者名義轉來的、排程到點送的都不算（排程還要靠自己那筆回合記結果）。

@@ -1040,6 +1040,14 @@ impl MockHerdr {
         self.live.lock().unwrap().get(pane_id).cloned()
     }
 
+    pub fn set_agent_status(&self, pane_id: &str, status: &str) {
+        for agent in self.agents.lock().unwrap().iter_mut() {
+            if agent.get("pane_id").and_then(Value::as_str) == Some(pane_id) {
+                agent["agent_status"] = json!(status);
+            }
+        }
+    }
+
     /// Register an agent for `agent.get` / `agent.list`, with or without herdr's session binding.
     pub fn set_agent(&self, name: &str, pane_id: &str, session_bound: bool) {
         let mut agent = serde_json::Map::new();

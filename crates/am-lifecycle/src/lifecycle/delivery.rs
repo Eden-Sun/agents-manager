@@ -951,6 +951,11 @@ pub async fn type_text(
             return Ok(Typing::Done(Delivered::NotAttempted { reason: "composer_unreadable", retry: true }));
         }
     };
+    if bot.kind == "agy" {
+        if let Some(reason) = super::agy_insert::refuse_before_typing(app, client, run, &pane, &before).await {
+            return Ok(Typing::Done(Delivered::NotAttempted { reason, retry: true }));
+        }
+    }
     if bot.kind == "agy" && crate::agy_screen::shortcuts_help_open(&before) {
         client.pane_send_keys(&pane, &["esc"]).await?;
         return Ok(Typing::Done(Delivered::NotAttempted { reason: "shortcuts_help_open", retry: true }));
@@ -974,7 +979,13 @@ pub async fn type_text(
 
     send_typed(client, &pane, &bot.kind, text).await?;
     await_typed(client, &pane, text).await;
+    #[cfg(feature = "test-hooks")]
+    super::race_point::hit("delivery_after_typing", &run.bot_id).await;
     let mut seen = read().await?;
+    let inserting = bot.kind == "agy" && super::agy_insert::is_inserting(&run.id);
+    if inserting && (crate::agy_screen::shortcuts_help_open(&seen) || crate::agy_screen::feedback_survey_open(&seen)) {
+        return Ok(Typing::Done(Delivered::Unproven("screen_changed_after_typing")));
+    }
     if bot.kind == "agy" && crate::agy_screen::shortcuts_help_open(&seen) {
         client.pane_send_keys(&pane, &["esc"]).await?;
         tokio::time::sleep(pane_settle(Duration::from_millis(TYPE_SETTLE_MS))).await;
@@ -1033,6 +1044,9 @@ pub async fn type_text(
         _ => false,
     };
     match state {
+        BoxState::NonEmpty if truncated && inserting => {
+            return Ok(Typing::Done(Delivered::Unproven("paste_truncated_inserting")));
+        }
         BoxState::NonEmpty if truncated => {
             tracing::warn!(run = %run.id, bot = %bot.name, "the composer lost the head of the paste; clearing it instead of sending half");
             client.pane_send_keys(&pane, &["ctrl+c"]).await?;

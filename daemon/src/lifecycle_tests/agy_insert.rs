@@ -43,6 +43,7 @@ async fn fixture() -> F {
     let conv = db::conversation_id(&env.app.db, &bot).await.unwrap();
     let pane = format!("pane-{bot}");
     env.herdr.live_pane(&pane, waiting_pane());
+    env.herdr.set_agent(&format!("agy-{bot}"), &pane, false);
     let turn = in_flight(&env.app, &conv, &run, "first prompt", 60).await;
     let f = F { env, bot, run, pane, conv, turn };
     f.statusline("idle", 1, json!({})).await;
@@ -680,3 +681,81 @@ async fn idle_sleep_waits_when_the_background_count_cannot_be_read() {
     assert_eq!(busy(crate::lifecycle::stop::stop_bot_locked_if_idle(f.app(), &f.bot).await), "background_jobs");
     assert_eq!(f.run_row().await.state, "running");
 }
+
+const SHORTCUTS: &str = "Keyboard shortcuts\n/ commands\nKeyboard: esc close\n";
+const SURVEY: &str = " How's the CLI experience so far? Help us improve:\n [1] Good  [2] Fine  [3] Bad  [0] Skip\n? for shortcuts      Gemini 4 Neon · high\n";
+
+#[tokio::test]
+async fn an_insert_sends_no_key_when_herdr_says_the_pane_is_busy_though_the_db_says_idle() {
+    let f = fixture().await;
+    let queued = f.send("hello", "k1").await;
+    f.env.herdr.set_agent_status(&f.pane, "working");
+    f.flush().await;
+    assert_eq!(f.status(&queued).await.as_deref(), Some("queued"));
+    assert_eq!(f.typed("hello"), 0);
+    assert!(f.env.herdr.calls_to("pane.send_keys").is_empty());
+}
+
+#[tokio::test]
+async fn an_insert_sends_no_key_when_a_tool_starts_after_the_first_check() {
+    let f = fixture().await;
+    let queued = f.send("hello", "k1").await;
+    let (app, bot) = (f.app().clone(), f.bot.clone());
+    race_point::arm("delivery_before_typing", &f.bot, move || async move {
+        let at = db::iso_in(0);
+        let body = json!({"bot_id": bot, "provider": "agy", "received_at": at, "truncated": false,
+            "payload": {"hookEventName": "PreToolUse", "conversationId": SID}});
+        sqlx::query("INSERT INTO hook_events (id, bot_id, provider, source, dedupe_key, body_json, received_at, attempts) VALUES (?, ?, 'agy', 'remote', ?, ?, ?, 0)")
+            .bind(db::ulid()).bind(&bot).bind(db::ulid()).bind(body.to_string()).bind(&at).execute(&app.db).await.unwrap();
+    });
+    f.flush().await;
+    assert_eq!(f.status(&queued).await.as_deref(), Some("queued"));
+    assert_eq!(f.typed("hello"), 0);
+    assert!(f.env.herdr.calls_to("pane.send_keys").is_empty());
+}
+
+#[tokio::test]
+async fn an_insert_sends_no_key_when_the_transcript_grows_after_the_first_check() {
+    let f = fixture().await;
+    const OWN_SID: &str = "5b1c9a30-2266-4a00-8000-00000000a0f2";
+    sqlx::query("UPDATE runs SET native_session_id=? WHERE id=?").bind(OWN_SID).bind(&f.run).execute(&f.app().db).await.unwrap();
+    write_transcript(OWN_SID, 86_400);
+    let queued = f.send("hello", "k1").await;
+    race_point::arm("delivery_before_typing", &f.bot, move || async move {
+        write_transcript(OWN_SID, 0);
+    });
+    f.flush().await;
+    assert_eq!(f.status(&queued).await.as_deref(), Some("queued"));
+    assert_eq!(f.typed("hello"), 0);
+    assert!(f.env.herdr.calls_to("pane.send_keys").is_empty());
+}
+
+#[tokio::test]
+async fn a_survey_or_shortcuts_screen_is_never_dismissed_with_a_key_while_inserting() {
+    for (why, screen) in [("快捷鍵說明", SHORTCUTS), ("問卷", SURVEY)] {
+        let f = fixture().await;
+        let queued = f.send("hello", "k1").await;
+        f.env.herdr.drop_live_pane(&f.pane);
+        f.env.herdr.set_screen(&f.pane, screen);
+        f.flush().await;
+        assert_eq!(f.status(&queued).await.as_deref(), Some("queued"), "{why}");
+        assert!(f.env.herdr.calls_to("pane.send_keys").is_empty(), "{why}：不替使用者按 esc／0");
+    }
+}
+
+#[tokio::test]
+async fn a_survey_that_appears_only_after_the_paste_gets_no_key_and_no_retype() {
+    let f = fixture().await;
+    let queued = f.send("hello", "k1").await;
+    let set_screen = f.env.herdr.set_screen_later();
+    let drop_live = f.env.herdr.live.clone();
+    let pane = f.pane.clone();
+    race_point::arm("delivery_after_typing", &f.bot, move || async move {
+        drop_live.lock().unwrap().remove(&pane);
+        set_screen(&pane, SURVEY);
+    });
+    f.flush().await;
+    assert!(f.env.herdr.calls_to("pane.send_keys").is_empty(), "打完字才出現的問卷也不按 0／backspace：{:?}", f.env.herdr.calls_to("pane.send_keys"));
+    assert_ne!(f.status(&queued).await.as_deref(), Some("queued"), "已經打進去了，不能又留在佇列");
+}
+
