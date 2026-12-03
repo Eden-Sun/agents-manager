@@ -1,10 +1,11 @@
 import { useEffect, useId, useRef, useState } from 'react'
-import type { OutboxFile } from '../api'
+import type { OutboxRow } from '../lib/outboxList'
+import type { OutboxDeleteFailure } from './useOutboxFiles'
 import { ApiError } from '../api/types'
 import { getLangPref, langFromSearch, useT } from '../lib/i18n'
 import './outboxDeleteAction.css'
 
-function useLabels(file: OutboxFile) {
+function useLabels(file: OutboxRow) {
   const t = useT()
   const { name, ownerName: owner } = file
   const locale = getLangPref() === 'system' && typeof window !== 'undefined' && !langFromSearch(window.location.search)
@@ -14,6 +15,8 @@ function useLabels(file: OutboxFile) {
     return {
       lang: 'ja', open: `${name} を削除`, remove: '削除', cancel: 'キャンセル', pending: '削除中…',
       question: owner ? `${owner} のファイル「${name}」を削除しますか？` : `「${name}」を削除しますか？`,
+      copies: (files: string) => `次のコピーも削除します。 ${files}`,
+      copy: (owner: string, name: string) => `${owner} の「${name}」`,
       shared: '共有ページからも削除されます。',
       failed: (reason: string) => `削除できませんでした。 ${reason}`,
       changed: 'ファイルが変更されました。再読み込みしてからやり直してください。',
@@ -26,6 +29,8 @@ function useLabels(file: OutboxFile) {
     return {
       lang: 'zh-Hans', open: `删除 ${name}`, remove: '删除', cancel: '取消', pending: '正在删除…',
       question: owner ? `删除 ${owner} 的文件「${name}」？` : `删除「${name}」？`,
+      copies: (files: string) => `也会删除这些副本：${files}`,
+      copy: (owner: string, name: string) => `${owner} 的「${name}」`,
       shared: '该文件也会从分享页面移除。',
       failed: (reason: string) => `删除失败：${reason}`,
       changed: '文件已被替换，请刷新后重试。',
@@ -41,6 +46,8 @@ function useLabels(file: OutboxFile) {
     cancel: t('取消'),
     pending: t('刪除中…'),
     question: owner ? t('刪除 {owner} 的檔案「{name}」？', { owner, name }) : t('刪除「{name}」？', { name }),
+    copies: (files: string) => t('也會一併刪除這些副本：{files}', { files }),
+    copy: (owner: string, name: string) => t('{owner} 的「{name}」', { owner, name }),
     shared: t('這個檔案也會從分享頁面移除。'),
     failed: (reason: string) => t('刪除失敗：{reason}', { reason }),
     changed: t('檔案已被替換，請重新讀取後再試。'),
@@ -50,13 +57,15 @@ function useLabels(file: OutboxFile) {
   }
 }
 
-export function OutboxDeleteAction({ file, disabled, remove, onOpen }: {
-  file: OutboxFile
+export function OutboxDeleteAction({ file, botName, disabled, remove, onOpen }: {
+  file: OutboxRow
+  botName: string
   disabled?: boolean
-  remove: (file: OutboxFile) => Promise<void>
+  remove: (file: OutboxRow) => Promise<OutboxDeleteFailure[]>
   onOpen?: () => void
 }) {
   const labels = useLabels(file)
+  const copyLabel = (copy: OutboxRow['copies'][number]) => labels.copy(copy.ownerName ?? copy.owner ?? botName, copy.name)
   const id = useId()
   const [confirming, setConfirming] = useState(false)
   const [pending, setPending] = useState(false)
@@ -82,15 +91,18 @@ export function OutboxDeleteAction({ file, disabled, remove, onOpen }: {
     setPending(true)
     setError(null)
     try {
-      await remove(file)
-    } catch (error) {
-      const reason = error instanceof ApiError ? error.body.reason : undefined
-      const detail = reason === 'outbox_file_changed' ? labels.changed
-        : reason === 'outbox_remote_unreachable' ? labels.offline
-        : reason === 'outbox_untrusted' ? labels.untrusted
-        : reason === 'outbox_remote_delete_unavailable' ? labels.unavailable
-        : error instanceof Error ? error.message : String(error)
-      setError(labels.failed(detail))
+      const failures = await remove(file)
+      if (failures.length === 0) return
+      const details = failures.map(({ file: copy, error }) => {
+        const reason = error instanceof ApiError ? error.body.reason : undefined
+        const detail = reason === 'outbox_file_changed' ? labels.changed
+          : reason === 'outbox_remote_unreachable' ? labels.offline
+          : reason === 'outbox_untrusted' ? labels.untrusted
+          : reason === 'outbox_remote_delete_unavailable' ? labels.unavailable
+          : error instanceof Error ? error.message : String(error)
+        return `${copyLabel(copy)} · ${detail}`
+      })
+      setError(labels.failed(details.join(' / ')))
     } finally {
       setPending(false)
     }
@@ -124,7 +136,8 @@ export function OutboxDeleteAction({ file, disabled, remove, onOpen }: {
           cancel()
         }}
       >
-        <p>{labels.question}{file.kept ? ` ${labels.shared}` : ''}</p>
+        <p>{labels.question}{file.copies.some((copy) => copy.kept) ? ` ${labels.shared}` : ''}</p>
+        {file.copies.length > 1 && <p>{labels.copies(file.copies.slice(1).map(copyLabel).join(' / '))}</p>}
         {error && <p className="outbox-delete-error" role="alert">{error}</p>}
         <div className="outbox-delete-actions">
           <button type="button" className="btn btn-sm" disabled={pending} ref={cancelButton} onClick={cancel}>{labels.cancel}</button>

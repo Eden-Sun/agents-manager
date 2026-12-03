@@ -1978,3 +1978,7 @@ bot 其實還在正常回合（codex 7d 寫 0、codex-sol 還在回）。
 ## 檔案暫存檔名允許最多兩行換行（2026-12-02，使用者拍板）
 
 - 「bot 給你的檔案」（`OutboxFiles` 與手機 `PhoneOutboxTray` 共用的 `.outbox-name`）由單行 `white-space: nowrap` 改為最多兩行自動換行（`-webkit-line-clamp: 2`、`line-clamp: 2`、`overflow-wrap: anywhere`、`line-height: 1.35`）。短檔名仍佔 1 行；前綴相同、結尾不同的長檔名（如日期／版本號）在窄側欄不需 hover 就能直接分辨。
+
+## 轉交的 outbox 副本合併顯示
+
+- 「bot 給你的檔案」將不同 bot 的同基本檔名、同位元組大小副本合併成一列，桌面與手機用同一個數量。優先顯示目前 bot 的檔案，其次取剩餘時間最長的副本。同一個 bot 的不同路徑各保留一列。下載或預覽遇到主檔已清除時會接著試副本。刪除前列出會一併移除的副本，失敗時留下該列並標明未刪除的 bot 和路徑。

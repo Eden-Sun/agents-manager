@@ -46,7 +46,7 @@ for (const phone of [false, true]) {
     useStore.setState({
       bots,
       selectedBotId: 'alpha',
-      messages: { alpha: [{ role: 'assistant', content: `outbox/${ownerId}/report.md` }] },
+      messages: { alpha: phone ? [] : [{ role: 'assistant', content: `outbox/${ownerId}/report.md` }] },
     } as never)
     const relay = !phone
     transport.request = async (method, path) => {
@@ -96,6 +96,80 @@ for (const phone of [false, true]) {
       await until(() => document.querySelector(selector) === null, 'file removed')
       assert.ok(button('刪除 sample.png'))
       assert.equal(paths.length, 2)
+    } finally {
+      await unmountAll()
+    }
+  })
+}
+
+for (const phone of [false, true]) {
+  test(`${phone ? 'phone' : 'desktop'} merges copies into one row and retries only the failed copy`, async () => {
+    const own = { ...target, name: 'final/report.md' }
+    const relay = { ...target, name: 'render/report.md', remaining_secs: 3_500 }
+    const paths: string[] = []
+    let ownExists = true
+    let relayExists = true
+    let relayUnavailable = false
+    const count: number[] = []
+    useStore.setState({
+      bots: [{ id: 'alpha', name: 'Alpha' }, { id: ownerId, name: 'Owner' }],
+      selectedBotId: 'alpha',
+      messages: { alpha: [{ role: 'assistant', content: `outbox/${ownerId}/${relay.name}` }] },
+    } as never)
+    transport.request = async (method, path) => {
+      if (method === 'GET') {
+        if (path === '/bots/alpha/outbox') return { files: ownExists ? [own] : [] }
+        if (path === `/bots/${ownerId}/outbox`) {
+          if (relayUnavailable) return { reason: 'outbox_remote_unreachable', files: [] }
+          return { files: relayExists ? [relay] : [] }
+        }
+      }
+      if (method === 'DELETE') {
+        paths.push(path)
+        if (path.includes('/bots/alpha/')) ownExists = false
+        else if (paths.length === 2) throw new ApiError(409, { reason: 'outbox_remote_unreachable' }, '')
+        else relayExists = false
+        return undefined
+      }
+      return request.call(transport, method, path)
+    }
+
+    try {
+      await mount(phone ? <PhoneOutboxTray /> : <OutboxFiles onCount={(n) => count.push(n)} />)
+      if (phone) {
+        await until(() => document.querySelector('.phone-outbox-bar') !== null, 'tray loaded')
+        assert.match(document.querySelector('.phone-outbox-title')?.textContent ?? '', /（1）/)
+        const bar = document.querySelector<HTMLButtonElement>('.phone-outbox-bar')!
+        if (bar.getAttribute('aria-expanded') === 'false') await click(bar)
+      }
+      const rowSelector = phone ? '.phone-outbox-item' : '.outbox-item'
+      await until(() => document.querySelectorAll(rowSelector).length === 1, 'merged row loaded')
+      const row = document.querySelector(rowSelector)
+      assert.doesNotMatch(row?.textContent ?? '', /來自 Owner/)
+      if (!phone) assert.equal(count.at(-1), 1)
+      await click(button('刪除 final/report.md'))
+      assert.match(document.querySelector('.outbox-delete-confirm')?.textContent ?? '', /一併刪除.*Owner.*render\/report\.md/)
+      await click(button('刪除'))
+      await until(() => document.querySelector('[role=alert]') !== null, 'partial failure shown')
+      assert.equal(document.querySelector(rowSelector), row)
+      assert.match(document.querySelector('[role=alert]')?.textContent ?? '', /Owner.*render\/report\.md.*遠端主機無法連線/)
+      assert.equal(document.querySelectorAll(rowSelector).length, 1)
+      if (!phone) {
+        relayUnavailable = true
+        const refresh = button('重新讀取 bot 給你的檔案')
+        await click(refresh)
+        await until(() => !refresh.disabled, 'refresh finished while relay is unavailable')
+        assert.equal(document.querySelector(rowSelector), row)
+        assert.match(document.querySelector('[role=alert]')?.textContent ?? '', /Owner.*render\/report\.md.*遠端主機無法連線/)
+      }
+      await click(button('刪除'))
+      await until(() => document.querySelector(rowSelector) === null, 'all copies removed')
+      assert.deepEqual(paths, [
+        '/bots/alpha/outbox/file?path=final%2Freport.md',
+        `/bots/${ownerId}/outbox/file?path=render%2Freport.md`,
+        `/bots/${ownerId}/outbox/file?path=render%2Freport.md`,
+      ])
+      if (!phone) assert.equal(count.at(-1), 0)
     } finally {
       await unmountAll()
     }

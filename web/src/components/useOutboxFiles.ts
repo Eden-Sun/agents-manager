@@ -2,27 +2,30 @@ import { useT } from '../lib/i18n'
 import { useEffect, useRef, useState } from 'react'
 import * as api from '../api'
 import type { OutboxFile } from '../api'
-import { downloadFailure, lastSettledTurnKey, orderFiles, readOutbox, relayedOutboxRefs, splitOutboxName } from '../lib/outboxList'
+import { downloadFailure, lastSettledTurnKey, LOAD_FAILED, mergeOutboxFiles, outboxFileKey, readOutbox, relayedOutboxRefs, remainingNow, splitOutboxName, tryOutboxCopies, type OutboxRow } from '../lib/outboxList'
 import { isHtmlFile } from '../lib/htmlPreview'
 import { clearOutboxPreviews, forgetOutboxPreview } from '../lib/outboxPreviewCache'
 import { forgetAttachmentPreview } from '../lib/attachmentLoad'
 import { useStore } from '../store/store'
 
-const outboxRemovals = new Set<(owner: string, name: string) => void>()
+const outboxRemovals = new Set<(keys: ReadonlySet<string>) => void>()
+
+export type OutboxDeleteFailure = { file: OutboxFile; error: unknown }
 
 export function useOutboxFiles() {
   const t = useT()
   const botId = useStore((s) => s.selectedBotId)
+  const botName = useStore((s) => s.bots.find((b) => b.id === botId)?.name ?? botId ?? '')
   const notify = useStore((s) => s.notify)
   const settledTurn = useStore((s) => (botId ? lastSettledTurnKey(s.turns[botId]) : ''))
   const relayKey = useStore((s) => (botId ? JSON.stringify(relayedOutboxRefs(s.messages[botId], botId)) : '{}'))
-  const [files, setFiles] = useState<OutboxFile[]>([])
+  const [listing, setListing] = useState({ files: [] as OutboxRow[], fetchedAt: 0 })
+  const { files, fetchedAt } = listing
   const [reason, setReason] = useState<string | null>(null)
   const [dir, setDir] = useState('')
   const [kept, setKept] = useState(false)
-  const [fetchedAt, setFetchedAt] = useState(0)
   const [loadedFor, setLoadedFor] = useState<string | null>(null)
-  const [busy, setBusy] = useState<{ bot: string; name: string; mode: 'download' | 'preview' | 'delete' } | null>(null)
+  const [busy, setBusy] = useState<{ key: string; mode: 'download' | 'preview' | 'delete' } | null>(null)
   const botRef = useRef(botId)
   useEffect(() => {
     botRef.current = botId
@@ -30,12 +33,12 @@ export function useOutboxFiles() {
   const [now, setNow] = useState(() => Date.now())
 
   const [nonce, setNonce] = useState(0)
-  const listRevision = useRef(0)
+  const removalsDuringLoad = useRef<Set<string> | null>(null)
 
   const [lastBot, setLastBot] = useState(botId)
   if (lastBot !== botId) {
     setLastBot(botId)
-    setFiles([])
+    setListing({ files: [], fetchedAt: 0 })
     setReason(null)
     setDir('')
     setKept(false)
@@ -52,58 +55,83 @@ export function useOutboxFiles() {
   useEffect(() => {
     if (!botId) return
     let alive = true
-    const revision = listRevision.current
+    const removed = new Set<string>()
+    removalsDuringLoad.current = removed
     void (async () => {
       const out = await readOutbox(() => api.fetchOutbox(botId))
-      const relayed = await relayedFiles(botId, JSON.parse(relayKey) as Record<string, string[]>)
-      if (!alive || revision !== listRevision.current) return
-      setFiles(orderFiles([...out.files, ...relayed]))
+      const refs = JSON.parse(relayKey) as Record<string, string[]>
+      const relayed = await relayedFiles(botId, refs)
+      if (!alive) return
+      removalsDuringLoad.current = null
+      const loadedAt = Date.now()
+      setListing((current) => {
+        const keptCopies = current.files.flatMap((row) => row.copies.filter((copy) =>
+          copy.owner && relayed.unavailable.has(copy.owner) && refs[copy.owner]?.includes(copy.name),
+        )).map((copy) => ({ ...copy, remainingSecs: remainingNow(copy, current.fetchedAt, loadedAt) }))
+        const listed = [...out.files, ...relayed.files, ...keptCopies]
+          .filter((file) => !removed.has(outboxFileKey(file.owner ?? botId, file.name)))
+        const next = mergeOutboxFiles(listed, botId)
+        const keys = new Set(next.map((row) => row.key))
+        const previousKeys = new Map(current.files.flatMap((row) => row.copies.map((copy) =>
+          [outboxFileKey(copy.owner ?? botId, copy.name), row.key] as const,
+        )))
+        const files = next.map((row) => {
+          const key = previousKeys.get(row.key)
+          if (!key || keys.has(key)) return row
+          keys.add(key)
+          return { ...row, key }
+        })
+        return { files, fetchedAt: loadedAt }
+      })
       setReason(out.reason)
       setDir(out.dir)
       setKept(out.kept === true)
-      setFetchedAt(Date.now())
-      setNow(Date.now())
+      setNow(loadedAt)
       setLoadedFor(botId)
     })()
     return () => {
       alive = false
+      removalsDuringLoad.current = null
     }
   }, [botId, nonce, settledTurn, relayKey])
 
   useEffect(() => {
     if (!botId) return
-    const update = (owner: string, name: string) => {
-      listRevision.current += 1
-      setFiles((current) => current.filter((file) => (file.owner ?? botId) !== owner || file.name !== name))
-      setNonce((n) => n + 1)
+    const update = (keys: ReadonlySet<string>) => {
+      for (const key of keys) removalsDuringLoad.current?.add(key)
+      setListing((current) => ({
+        ...current,
+        files: current.files.flatMap((row) => {
+          const copies = row.copies.filter((file) => !keys.has(outboxFileKey(file.owner ?? botId, file.name)))
+          if (copies.length === row.copies.length) return [row]
+          return copies.length > 0 ? [{ ...copies[0], copies, key: row.key }] : []
+        }),
+      }))
     }
     outboxRemovals.add(update)
     return () => { outboxRemovals.delete(update) }
   }, [botId])
 
-  const dropFile = (name: string, owner: string | undefined) =>
-    setFiles((fs) => fs.filter((f) => f.name !== name || f.owner !== owner))
-
-  const download = async (name: string, owner?: string) => {
+  const transfer = async (row: OutboxRow, mode: 'download' | 'preview', onUrl: (url: string) => void) => {
     if (!botId) return
-    const from = owner ?? botId
-    const mine = { bot: from, name, mode: 'download' as const }
-    const kept0 = kept
+    const mine = { key: row.key, mode }
+    const missing = new Set<string>()
+    let attempted: OutboxFile = row
+    const markMissing = (file: OutboxFile) => missing.add(outboxFileKey(file.owner ?? botId, file.name))
     setBusy(mine)
     try {
-      const url = await api.outboxFileUrl(from, name)
-      const a = document.createElement('a')
-      a.href = url
-      a.download = splitOutboxName(name).base
-      document.body.appendChild(a)
-      a.click()
-      a.remove()
-      setTimeout(() => URL.revokeObjectURL(url), 10_000)
-    } catch (e) {
-      const { text, gone } = downloadFailure(name, e, kept0)
+      const url = await tryOutboxCopies(row, (file) => {
+        attempted = file
+        const from = file.owner ?? botId
+        if (mode === 'preview' && isHtmlFile(file.name)) return api.outboxHtmlUrl(from, file.name)
+        return api.outboxFileUrl(from, file.name, mode === 'preview')
+      }, markMissing)
+      onUrl(url)
+    } catch (error) {
+      const { text, gone } = downloadFailure(attempted.name, error, attempted.kept ?? (attempted.owner === undefined && kept))
       if (botRef.current === botId) {
         if (gone) {
-          dropFile(name, owner)
+          markMissing(attempted)
           setLoadedFor(null)
           setNonce((n) => n + 1)
         }
@@ -112,14 +140,28 @@ export function useOutboxFiles() {
         const label = useStore.getState().bots.find((b) => b.id === botId)?.name ?? botId
         notify('error', t('{label} 的檔案：{text}', { label, text }))
       }
+      throw error
     } finally {
-      setBusy((cur) => (cur === mine ? null : cur))
+      if (missing.size > 0 && botRef.current === botId) {
+        for (const update of outboxRemovals) update(missing)
+      }
+      setBusy((current) => current === mine ? null : current)
     }
   }
 
-  const openPreview = async (name: string, owner?: string) => {
+  const download = (row: OutboxRow) =>
+    transfer(row, 'download', (url) => {
+      const a = document.createElement('a')
+      a.href = url
+      a.download = splitOutboxName(row.name).base
+      document.body.appendChild(a)
+      a.click()
+      a.remove()
+      setTimeout(() => URL.revokeObjectURL(url), 10_000)
+    }).catch(() => {})
+
+  const openPreview = async (row: OutboxRow) => {
     if (!botId) return
-    const from = owner ?? botId
     const w = window.open('', '_blank')
     if (!w) {
       notify('error', t('瀏覽器擋了彈出視窗'))
@@ -129,59 +171,49 @@ export function useOutboxFiles() {
       w.opener = null
     } catch {}
 
-    const mine = { bot: from, name, mode: 'preview' as const }
-    const kept0 = kept
-    setBusy(mine)
     try {
-      const url = isHtmlFile(name) ? await api.outboxHtmlUrl(from, name) : await api.outboxFileUrl(from, name, true)
-      try {
-        w.location.href = url
-      } catch {
-        w.close()
-        throw new Error(t('無法導向預覽分頁'))
-      }
-      const timer = setInterval(() => {
+      await transfer(row, 'preview', (url) => {
         try {
-          if (w.closed) {
-            clearInterval(timer)
-            URL.revokeObjectURL(url)
-          }
+          w.location.href = url
         } catch {
+          URL.revokeObjectURL(url)
+          throw new Error(t('無法導向預覽分頁'))
+        }
+        const timer = setInterval(() => {
+          try {
+            if (!w.closed) return
+          } catch {}
           clearInterval(timer)
           URL.revokeObjectURL(url)
-        }
-      }, 30_000)
-    } catch (e) {
+        }, 30_000)
+      })
+    } catch {
       try {
         w.close()
       } catch {}
-      const { text, gone } = downloadFailure(name, e, kept0)
-      if (botRef.current === botId) {
-        if (gone) {
-          dropFile(name, owner)
-          setLoadedFor(null)
-          setNonce((n) => n + 1)
-        }
-        notify('error', text)
-      } else {
-        const label = useStore.getState().bots.find((b) => b.id === botId)?.name ?? botId
-        notify('error', t('{label} 的檔案：{text}', { label, text }))
-      }
-    } finally {
-      setBusy((cur) => (cur === mine ? null : cur))
     }
   }
 
-  const remove = async ({ name, owner }: OutboxFile) => {
-    if (!botId) return
-    const from = owner ?? botId
-    const mine = { bot: from, name, mode: 'delete' as const }
+  const remove = async (row: OutboxRow): Promise<OutboxDeleteFailure[]> => {
+    if (!botId) return []
+    const mine = { key: row.key, mode: 'delete' as const }
+    const removed = new Set<string>()
+    const failures: OutboxDeleteFailure[] = []
     setBusy(mine)
     try {
-      const attachment = await api.deleteOutboxFile(from, name)
-      forgetOutboxPreview(from, name)
-      if (attachment) forgetAttachmentPreview(attachment)
-      for (const update of outboxRemovals) update(from, name)
+      for (const file of row.copies) {
+        const from = file.owner ?? botId
+        try {
+          const attachment = await api.deleteOutboxFile(from, file.name)
+          removed.add(outboxFileKey(from, file.name))
+          forgetOutboxPreview(from, file.name)
+          if (attachment) forgetAttachmentPreview(attachment)
+        } catch (error) {
+          failures.push({ file, error })
+        }
+      }
+      if (removed.size > 0) for (const update of outboxRemovals) update(removed)
+      return failures
     } finally {
       setBusy((current) => current === mine ? null : current)
     }
@@ -193,23 +225,24 @@ export function useOutboxFiles() {
     setNonce((n) => n + 1)
   }
 
-  return { botId, files, reason, dir, kept, fetchedAt, now, loadedFor, busy, refresh, download, openPreview, remove }
+  return { botId, botName, files, reason, dir, kept, fetchedAt, now, loadedFor, busy, refresh, download, openPreview, remove }
 }
 
-async function relayedFiles(selfId: string, refs: Record<string, string[]>): Promise<OutboxFile[]> {
+async function relayedFiles(selfId: string, refs: Record<string, string[]>) {
   const bots = useStore.getState().bots
+  const unavailable = new Set<string>()
   const lists = await Promise.all(
     Object.entries(refs).map(async ([owner, names]) => {
       const bot = bots.find((b) => b.id === owner)
       if (!bot || owner === selfId) return []
-      try {
-        const out = await api.fetchOutbox(owner)
-        const want = new Set(names)
-        return out.files.filter((f) => want.has(f.name)).map((f) => ({ ...f, owner, ownerName: bot.name }))
-      } catch {
+      const out = await readOutbox(() => api.fetchOutbox(owner))
+      if (out.reason === LOAD_FAILED || out.reason === 'outbox_remote_unreachable') {
+        unavailable.add(owner)
         return []
       }
+      const want = new Set(names)
+      return out.files.filter((f) => want.has(f.name)).map((f) => ({ ...f, owner, ownerName: bot.name }))
     }),
   )
-  return lists.flat()
+  return { files: lists.flat(), unavailable }
 }

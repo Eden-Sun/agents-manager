@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { downloadFailure, emptyReason, fileSize, INLINE_PREVIEW_EXTENSIONS, isBrowserPreviewable, isPreviewableImage, lastSettledTurnKey, orderFiles, outboxExtTone, previewPlacement, readOutbox, relayedOutboxRefs, remainingLabel, remainingNow, splitOutboxExt, splitOutboxName } from './outboxList'
+import { downloadFailure, emptyReason, fileSize, INLINE_PREVIEW_EXTENSIONS, isBrowserPreviewable, isPreviewableImage, lastSettledTurnKey, mergeOutboxFiles, orderFiles, outboxExtTone, previewPlacement, readOutbox, relayedOutboxRefs, remainingLabel, remainingNow, splitOutboxExt, splitOutboxName } from './outboxList'
 import { ApiError } from '../api/types'
 
 const file = (name: string, modified: number, remainingSecs: number | null = 3600) => ({ name, size: 1, modified, remainingSecs })
@@ -215,4 +215,27 @@ test('splitOutboxExt 與 outboxExtTone：拆出乾淨副檔名、保留無副檔
   assert.equal(outboxExtTone('PNG'), 'image')
   assert.equal(outboxExtTone('pptx'), 'doc')
   assert.equal(outboxExtTone('html'), 'other')
+})
+
+test('outbox 合併選自己的副本，沒有自己的就選剩最久的，大小不同維持分列', () => {
+  const mine = file('result/movie.mp4', 1, 60)
+  const older = { ...file('movie.mp4', 2, 120), owner: 'worker-a' }
+  const longer = { ...file('render/movie.mp4', 3, 240), owner: 'worker-b' }
+  const bigger = { ...older, size: 2 }
+  const kept = { ...file('keep/movie.mp4', 4, null), owner: 'worker-c' }
+  const mineRow = mergeOutboxFiles([mine, older, longer, bigger], 'self').find((row) => row.size === 1)!
+  assert.equal(mineRow.owner, undefined)
+  assert.deepEqual(mineRow.copies, [mine, longer, older])
+  assert.deepEqual(mergeOutboxFiles([older, longer, bigger, kept], 'self').map((row) => row.copies), [[kept, longer, older], [bigger]])
+})
+
+test('同一個 bot 的不同路徑維持分列，每個副本只屬於一列', () => {
+  const a = file('a/movie.mp4', 1)
+  const b = file('b/movie.mp4', 2)
+  const c = { ...file('a/movie.mp4', 3), owner: 'worker' }
+  const d = { ...file('b/movie.mp4', 4), owner: 'worker' }
+  const rows = mergeOutboxFiles([d, b, c, a], 'self')
+  assert.deepEqual(rows.map((row) => row.copies), [[b, d], [a, c]])
+  assert.equal(new Set(rows.map((row) => row.key)).size, 2)
+  assert.deepEqual(mergeOutboxFiles([a, b, d], 'self').map((row) => row.copies), [[b, d], [a]])
 })

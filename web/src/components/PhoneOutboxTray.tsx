@@ -1,9 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
-import type { OutboxFile } from '../api'
 import { PHONE_QUERY, useMediaQuery } from '../hooks/useMediaQuery'
 import { useT } from '../lib/i18n'
-import { fileSize, isPreviewableImage, remainingLabel, remainingNow, splitOutboxName } from '../lib/outboxList'
-import { blobFor } from '../lib/outboxPreviewCache'
+import { fileSize, isPreviewableImage, remainingLabel, remainingNow, splitOutboxName, type OutboxRow } from '../lib/outboxList'
+import { blobForOutboxRow } from '../lib/outboxPreviewCache'
 import { ImageViewer, type Picture } from './ImageViewer'
 import { OutboxDeleteAction } from './OutboxDeleteAction'
 import { useOutboxFiles } from './useOutboxFiles'
@@ -35,14 +34,14 @@ export function PhoneOutboxTray() {
 
 function PhoneOutboxTrayInner() {
   const t = useT()
-  const { botId, files, fetchedAt, now, loadedFor, busy, openPreview, remove } = useOutboxFiles()
+  const { botId, botName, files, fetchedAt, now, loadedFor, busy, openPreview, remove } = useOutboxFiles()
   const [open, setOpen] = useState(readOpen)
-  const [peek, setPeek] = useState<OutboxFile | null>(null)
+  const [peek, setPeek] = useState<OutboxRow | null>(null)
   const [viewer, setViewer] = useState<{ pictures: Picture[]; index: number; bot: string } | null>(null)
   const viewerLease = useRef<(() => void) | null>(null)
   const thumbsRef = useRef<HTMLUListElement>(null)
   const press = useRef<{
-    file: OutboxFile
+    file: OutboxRow
     x: number
     y: number
     peeking: boolean
@@ -85,19 +84,19 @@ function PhoneOutboxTrayInner() {
     writeOpen(next)
   }
 
-  const openViewerFor = (target: OutboxFile) => {
-    const loaded: Picture[] = []
+  const openViewerFor = (target: OutboxRow) => {
+    const loaded: (Picture & { key?: string })[] = []
     for (const img of thumbsRef.current?.querySelectorAll<HTMLImageElement>('img.phone-outbox-thumb-img') ?? []) {
-      if (img.src) loaded.push({ src: img.src, name: img.alt })
+      if (img.src) loaded.push({ src: img.src, name: img.alt, key: img.closest<HTMLElement>('[data-outbox-key]')?.dataset.outboxKey })
     }
-    const hit = loaded.findIndex((p) => p.name === target.name)
+    const hit = loaded.findIndex((p) => p.key === target.key)
     if (hit >= 0) {
       viewerLease.current?.()
       viewerLease.current = null
       setViewer({ pictures: loaded, index: hit, bot: botId })
       return
     }
-    const lease = blobFor(target.owner ?? botId, target.name, target.modified)
+    const lease = blobForOutboxRow(botId, target)
     lease.url.then(
       (url) => {
         viewerLease.current?.()
@@ -134,12 +133,12 @@ function PhoneOutboxTrayInner() {
           {images.length > 0 ? (
             <ul ref={thumbsRef} className={`phone-outbox-thumbs${peek ? ' peeking' : ''}`} role="list">
               {images.map((f) => (
-                <li key={`${f.owner ?? ''}/${f.name}`} className="phone-outbox-image-item">
+                <li key={f.key} className="phone-outbox-image-item">
                   <button
                     type="button"
-                    className={`phone-outbox-thumb${peek?.name === f.name ? ' peeking' : ''}`}
-                    disabled={busy?.bot === (f.owner ?? botId) && busy.name === f.name}
-                    data-outbox-name={f.name}
+                    className={`phone-outbox-thumb${peek?.key === f.key ? ' peeking' : ''}`}
+                    disabled={busy?.key === f.key}
+                    data-outbox-key={f.key}
                     aria-label={t('按住預覽 {name}', { name: f.name })}
                     onPointerDown={(e) => {
                       clearPress()
@@ -166,11 +165,11 @@ function PhoneOutboxTrayInner() {
                     onPointerMove={(e) => {
                       const state = press.current
                       if (!state) return
-                      const hit = document.elementFromPoint(e.clientX, e.clientY)?.closest<HTMLElement>('[data-outbox-name]')
-                      const name = hit?.dataset.outboxName
+                      const hit = document.elementFromPoint(e.clientX, e.clientY)?.closest<HTMLElement>('[data-outbox-key]')
+                      const key = hit?.dataset.outboxKey
                       const moved = Math.abs(e.clientX - state.x) > SCRUB_THRESHOLD_PX || Math.abs(e.clientY - state.y) > SCRUB_THRESHOLD_PX
-                      if (name && name !== state.file.name) {
-                        const next = images.find((x) => x.name === name)
+                      if (key && key !== state.file.key) {
+                        const next = images.find((x) => x.key === key)
                         if (next) {
                           if (state.timer) {
                             clearTimeout(state.timer)
@@ -211,9 +210,9 @@ function PhoneOutboxTrayInner() {
                     }}
                     onContextMenu={(e) => e.preventDefault()}
                   >
-                    <OutboxThumb botId={f.owner ?? botId} file={f} />
+                    <OutboxThumb botId={botId} file={f} />
                   </button>
-                  <OutboxDeleteAction file={f} remove={remove} onOpen={endPeek} />
+                  <OutboxDeleteAction file={f} botName={botName} disabled={busy?.key === f.key} remove={remove} onOpen={endPeek} />
                 </li>
               ))}
             </ul>
@@ -224,15 +223,15 @@ function PhoneOutboxTrayInner() {
             {others.map((f) => {
               const left = remainingNow(f, fetchedAt, now)
               const { dir: folder, base } = splitOutboxName(f.name)
-              const isBusy = busy?.bot === (f.owner ?? botId) && busy.name === f.name
+              const isBusy = busy?.key === f.key
               return (
-                <li key={`${f.owner ?? ''}/${f.name}`} className="phone-outbox-item">
+                <li key={f.key} className="phone-outbox-item">
                   <button
                     type="button"
                     className="outbox-file"
                     disabled={isBusy}
                     title={t('預覽 {name}', { name: f.name })}
-                    onClick={() => void openPreview(f.name, f.owner)}
+                    onClick={() => void openPreview(f)}
                   >
                     <span className="outbox-name">
                       {folder ? <span className="outbox-dir">{folder}</span> : null}
@@ -247,7 +246,7 @@ function PhoneOutboxTrayInner() {
                       {left === null ? null : <span className="outbox-meta-ttl">{remainingLabel(left)}</span>}
                     </span>
                   </button>
-                  <OutboxDeleteAction file={f} disabled={isBusy} remove={remove} />
+                  <OutboxDeleteAction file={f} botName={botName} disabled={isBusy} remove={remove} />
                 </li>
               )
             })}
@@ -257,7 +256,7 @@ function PhoneOutboxTrayInner() {
       ) : null}
       {peek && botId ? (
         <div className="phone-outbox-peek" aria-live="polite">
-          <OutboxThumb botId={peek.owner ?? botId} file={peek} full />
+          <OutboxThumb botId={botId} file={peek} full />
         </div>
       ) : null}
       {viewer && viewer.bot === botId ? (
@@ -269,9 +268,9 @@ function PhoneOutboxTrayInner() {
 
 const RETRY_DELAYS = [1500, 4000]
 
-function OutboxThumb({ botId, file, full = false }: { botId: string; file: OutboxFile; full?: boolean }) {
+function OutboxThumb({ botId, file, full = false }: { botId: string; file: OutboxRow; full?: boolean }) {
   const t = useT()
-  const key = `${botId}/${file.name}/${file.modified}`
+  const key = `${botId}/${file.key}/${file.modified}`
   const [src, setSrc] = useState<{ key: string; url: string | null }>({ key: '', url: null })
   const holder = useRef<HTMLSpanElement>(null)
   const [visible, setVisible] = useState(full || typeof IntersectionObserver === 'undefined')
@@ -293,7 +292,7 @@ function OutboxThumb({ botId, file, full = false }: { botId: string; file: Outbo
     if (!visible) return
     let alive = true
     let retry: ReturnType<typeof setTimeout> | null = null
-    const lease = blobFor(botId, file.name, file.modified)
+    const lease = blobForOutboxRow(botId, file)
     lease.url.then(
       (url) => alive && setSrc({ key, url }),
       () => {
@@ -308,7 +307,7 @@ function OutboxThumb({ botId, file, full = false }: { botId: string; file: Outbo
       if (retry) clearTimeout(retry)
       lease.release()
     }
-  }, [botId, file.name, file.modified, key, visible, attempt])
+  }, [botId, file, key, visible, attempt])
   const cls = full ? 'phone-outbox-full' : 'phone-outbox-thumb-img'
   if (src.key !== key) return <span ref={holder} className={`${cls} note`}>{full ? t('載入預覽…') : '…'}</span>
   if (!src.url)

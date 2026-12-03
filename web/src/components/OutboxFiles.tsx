@@ -1,8 +1,7 @@
 import { useT } from '../lib/i18n'
 import { useEffect, useRef, useState } from 'react'
-import type { OutboxFile } from '../api'
 import { isHtmlFile } from '../lib/htmlPreview'
-import { emptyReason, fileSize, isBrowserPreviewable, isPreviewableImage, LOAD_FAILED, outboxExtTone, remainingLabel, remainingNow, splitOutboxExt, splitOutboxName } from '../lib/outboxList'
+import { emptyReason, fileSize, isBrowserPreviewable, isPreviewableImage, LOAD_FAILED, outboxExtTone, remainingLabel, remainingNow, type OutboxRow, splitOutboxExt, splitOutboxName } from '../lib/outboxList'
 import { OutboxDeleteAction } from './OutboxDeleteAction'
 import { OutboxImagePreview } from './OutboxImagePreview'
 import { useOutboxFiles } from './useOutboxFiles'
@@ -12,20 +11,20 @@ const isHoverPointer = (pointerType: string) => pointerType === 'mouse' || point
 
 export function OutboxFiles({ onCount }: { onCount?: (n: number) => void } = {}) {
   const t = useT()
-  const { botId, files, reason, dir, kept, fetchedAt, now, loadedFor, busy, refresh, download, openPreview, remove } = useOutboxFiles()
+  const { botId, botName, files, reason, dir, kept, fetchedAt, now, loadedFor, busy, refresh, download, openPreview, remove } = useOutboxFiles()
   const settled = !botId || loadedFor === botId
   useEffect(() => {
     if (settled) onCount?.(files.length)
   }, [settled, files.length, onCount])
-  const [peek, setPeek] = useState<{ name: string; owner?: string; modified: number; anchor: DOMRect } | null>(null)
+  const [peek, setPeek] = useState<{ row: OutboxRow; anchor: DOMRect } | null>(null)
   const peekTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const peekKey = useRef<string | null>(null)
-  const keyFor = (f: OutboxFile) => `${f.owner ?? ''}/${f.name}/${f.modified}`
-  const showPeek = (f: OutboxFile, el: HTMLElement) => {
+  const keyFor = (f: OutboxRow) => `${f.owner ?? ''}/${f.name}/${f.modified}`
+  const showPeek = (f: OutboxRow, el: HTMLElement) => {
     if (!isPreviewableImage(f.name)) return
     peekKey.current = keyFor(f)
     if (peekTimer.current) clearTimeout(peekTimer.current)
-    peekTimer.current = setTimeout(() => setPeek({ name: f.name, owner: f.owner, modified: f.modified, anchor: el.getBoundingClientRect() }), 150)
+    peekTimer.current = setTimeout(() => setPeek({ row: f, anchor: el.getBoundingClientRect() }), 150)
   }
   const hidePeek = () => {
     if (peekTimer.current) clearTimeout(peekTimer.current)
@@ -86,17 +85,17 @@ export function OutboxFiles({ onCount }: { onCount?: (n: number) => void } = {})
             const left = remainingNow(f, fetchedAt, now)
             const { dir: folder, base } = splitOutboxName(f.name)
             const { stem, ext } = splitOutboxExt(base)
-            const itemBusy = busy?.bot === (f.owner ?? botId) && busy.name === f.name ? busy.mode : null
+            const itemBusy = busy?.key === f.key ? busy.mode : null
             const isBusy = itemBusy !== null
             const canPreview = isBrowserPreviewable(f.name) || isHtmlFile(f.name)
             return (
-              <li key={`${f.owner ?? ''}/${f.name}`} className="outbox-item">
+              <li key={f.key} className="outbox-item">
                 <button
                   type="button"
                   className="outbox-file"
                   disabled={isBusy}
                   title={t("下載 {name}", { name: f.name })}
-                  onClick={() => void download(f.name, f.owner)}
+                  onClick={() => void download(f)}
                   onPointerEnter={(e) => {
                     if (isHoverPointer(e.pointerType)) showPeek(f, e.currentTarget)
                   }}
@@ -133,19 +132,19 @@ export function OutboxFiles({ onCount }: { onCount?: (n: number) => void } = {})
                     title={t("開新分頁預覽（不下載）")}
                     onClick={(e) => {
                       e.stopPropagation()
-                      void openPreview(f.name, f.owner)
+                      void openPreview(f)
                     }}
                   >
                     ↗
                   </button>
                 ) : null}
-                <OutboxDeleteAction file={f} disabled={isBusy} remove={remove} onOpen={hidePeek} />
+                <OutboxDeleteAction file={f} botName={botName} disabled={isBusy} remove={remove} onOpen={hidePeek} />
               </li>
             )
           })}
         </ul>
       )}
-      {peek && botId ? <OutboxImagePreview botId={peek.owner ?? botId} name={peek.name} modified={peek.modified} anchor={peek.anchor} /> : null}
+      {peek && botId ? <OutboxImagePreview botId={botId} row={peek.row} anchor={peek.anchor} /> : null}
     </section>
   )
 }

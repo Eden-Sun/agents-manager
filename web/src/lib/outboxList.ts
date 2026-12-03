@@ -120,8 +120,65 @@ export function relayedOutboxRefs(messages: ReadonlyArray<{ content: string }> |
   return Object.fromEntries(Object.entries(out).map(([k, v]) => [k, [...v].sort()]))
 }
 
-export function orderFiles(files: OutboxFile[]): OutboxFile[] {
+export function orderFiles<T extends OutboxFile>(files: readonly T[]): T[] {
   return [...files].sort((a, b) => b.modified - a.modified || a.name.localeCompare(b.name))
+}
+
+export type OutboxRow = OutboxFile & { key: string; copies: readonly OutboxFile[] }
+
+export function outboxFileKey(owner: string, name: string): string {
+  return JSON.stringify([owner, name])
+}
+
+export function mergeOutboxFiles(files: readonly OutboxFile[], selfId: string): OutboxRow[] {
+  const groups = new Map<string, Map<string, OutboxFile[]>>()
+  const ownerOf = (file: OutboxFile) => file.owner ?? selfId
+  for (const file of [...files].sort((a, b) => a.name.localeCompare(b.name))) {
+    const key = JSON.stringify([splitOutboxName(file.name).base, file.size])
+    const paths = groups.get(key) ?? new Map<string, OutboxFile[]>()
+    const copies = paths.get(file.name) ?? []
+    if (copies.every((copy) => ownerOf(copy) !== ownerOf(file))) copies.push(file)
+    paths.set(file.name, copies)
+    groups.set(key, paths)
+  }
+
+  const rows: OutboxRow[] = []
+  for (const paths of groups.values()) {
+    const combined: OutboxFile[][] = []
+    for (const copies of paths.values()) {
+      const owners = new Set(copies.map(ownerOf))
+      const match = combined.find((row) => row.every((copy) => !owners.has(ownerOf(copy))))
+      if (match) match.push(...copies)
+      else combined.push([...copies])
+    }
+    for (const copies of combined) {
+      copies.sort((a, b) =>
+        Number(ownerOf(b) === selfId) - Number(ownerOf(a) === selfId) ||
+        (b.remainingSecs ?? Infinity) - (a.remainingSecs ?? Infinity) ||
+        a.name.localeCompare(b.name) ||
+        ownerOf(a).localeCompare(ownerOf(b)),
+      )
+      const primary = copies[0]
+      rows.push({ ...primary, copies, key: outboxFileKey(primary.owner ?? selfId, primary.name) })
+    }
+  }
+  return orderFiles(rows)
+}
+
+export async function tryOutboxCopies<T>(
+  row: OutboxRow,
+  load: (file: OutboxFile) => Promise<T>,
+  onGone?: (file: OutboxFile) => void,
+): Promise<T> {
+  for (const file of row.copies) {
+    try {
+      return await load(file)
+    } catch (error) {
+      if (!(error instanceof ApiError) || error.status !== 404 || file === row.copies.at(-1)) throw error
+      onGone?.(file)
+    }
+  }
+  throw new Error('Empty outbox row')
 }
 
 export function lastSettledTurnKey(turns: Record<string, Pick<Turn, 'id' | 'status' | 'completed_at'>> | undefined): string {

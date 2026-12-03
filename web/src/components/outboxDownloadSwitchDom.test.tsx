@@ -78,6 +78,8 @@ afterEach(async () => {
   listHits.length = 0
   openCalledWith.length = 0
   revokedUrls.length = 0
+  mockWindow?.close()
+  for (const callback of activeIntervals) callback()
   activeIntervals.length = 0
   shouldBlockPopup = false
   mockWindow = null
@@ -316,3 +318,28 @@ test('outboxFiles.css 的 .outbox-name 允許最多兩行換行而非單行截�
   assert.match(block, /overflow-wrap:\s*anywhere/)
   assert.doesNotMatch(block, /white-space:\s*nowrap/)
 })
+
+for (const preview of [false, true]) {
+  test(`主檔已不在時，${preview ? '預覽' : '下載'}自動改用轉交的副本`, async () => {
+    const owner = '01M8VGXE7BDARWAZCKPR9EQE10'
+    useStore.setState({
+      selectedProjectId: null,
+      selectedBotId: 'a',
+      bots: [...bots, { ...bots[1], id: owner, name: 'worker' }],
+      previews: {},
+      messages: { a: [{ content: `outbox/${owner}/report.txt` }] },
+    } as never)
+    await mount(<OutboxFiles />)
+    await until(listLoaded, 'own and relayed copies merged')
+    if (preview) await click(document.querySelector<HTMLButtonElement>('.outbox-preview-btn')!)
+    else await click(fileButton()!)
+    await until(() => pending.length === 1, 'own copy requested')
+    pendingFor('a').respond(json({ error: 'not_found' }, 404))
+    await until(() => pending.length === 2, 'relayed copy requested')
+    pendingFor(owner).respond(new Response('report contents', { headers: { 'content-type': 'text/plain' } }))
+    await until(() => document.querySelector('.outbox-meta')?.textContent?.includes('worker') === true, 'relayed copy remains')
+    assert.equal(fileCount(), 1)
+    assert.equal(useStore.getState().notices.length, 0)
+    if (preview) assert.match(mockWindow?.location.href ?? '', /^blob:/)
+  })
+}

@@ -153,6 +153,8 @@ const dict: Dict = {
   '刪除中…': 'Deleting…',
   '刪除 {owner} 的檔案「{name}」？': 'Delete “{name}” from {owner}?',
   '刪除「{name}」？': 'Delete “{name}”?',
+  '也會一併刪除這些副本：{files}': 'These copies will also be deleted: {files}',
+  '{owner} 的「{name}」': '{owner}’s “{name}”',
   '這個檔案也會從分享頁面移除。': 'This file will also disappear from the share page.',
   '刪除失敗：{reason}': 'Could not delete the file: {reason}',
   '檔案已被替換，請重新讀取後再試。': 'The file was replaced. Reload the list and try again.',

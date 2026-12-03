@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react"
 import { createPortal } from "react-dom"
-import { blobFor } from "../lib/outboxPreviewCache"
-import { previewPlacement } from "../lib/outboxList"
+import { blobForOutboxRow } from "../lib/outboxPreviewCache"
+import { previewPlacement, type OutboxRow } from "../lib/outboxList"
 import { useT } from "../lib/i18n"
 
 function maxBox() {
@@ -10,18 +10,16 @@ function maxBox() {
 
 export function OutboxImagePreview({
   botId,
-  name,
-  modified,
+  row,
   anchor,
 }: {
   botId: string
-  name: string
-  modified: number
+  row: OutboxRow
   anchor: DOMRect
 }) {
   const t = useT()
   const [src, setSrc] = useState<{ key: string; url: string | null }>({ key: "", url: null })
-  const key = `${botId}/${name}/${modified}`
+  const key = `${botId}/${row.key}/${row.modified}`
   const boxRef = useRef<HTMLDivElement>(null)
   const [pos, setPos] = useState(() =>
     previewPlacement(anchor, maxBox(), { width: window.innerWidth, height: window.innerHeight }),
@@ -29,7 +27,7 @@ export function OutboxImagePreview({
 
   useEffect(() => {
     let alive = true
-    const lease = blobFor(botId, name, modified)
+    const lease = blobForOutboxRow(botId, row)
     lease.url.then(
       (url) => alive && setSrc({ key, url }),
       () => alive && setSrc({ key, url: null }),
@@ -38,7 +36,7 @@ export function OutboxImagePreview({
       alive = false
       lease.release()
     }
-  }, [botId, name, modified, key])
+  }, [botId, row, key])
 
   useLayoutEffect(() => {
     const el = boxRef.current
@@ -65,7 +63,7 @@ export function OutboxImagePreview({
       {!ready ? (
         <span className="outbox-preview-note">{t("載入預覽…")}</span>
       ) : src.url ? (
-        <img src={src.url} alt={name} style={{ maxWidth: box.width - 12, maxHeight: box.height - 12 }} onLoad={() => setSrc((s) => ({ ...s }))} />
+        <img src={src.url} alt={row.name} style={{ maxWidth: box.width - 12, maxHeight: box.height - 12 }} onLoad={() => setSrc((s) => ({ ...s }))} />
       ) : (
         <span className="outbox-preview-note">{t("預覽載不出來")}</span>
       )}

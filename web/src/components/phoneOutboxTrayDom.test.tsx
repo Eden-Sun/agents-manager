@@ -15,6 +15,7 @@ let holdVisible = false
 const pending: Array<() => void> = []
 const realIO = (globalThis as { IntersectionObserver?: unknown }).IntersectionObserver
 let fileFetches: string[] = []
+const missingFiles = new Set<string>()
 class FakeIO {
   private cb: (e: Array<{ isIntersecting: boolean }>) => void
   constructor(cb: (e: Array<{ isIntersecting: boolean }>) => void) {
@@ -39,9 +40,12 @@ before(async () => {
   window.matchMedia = ((q: string) => ({ matches: phone && q.includes('max-width: 640px'), media: q, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia
   globalThis.fetch = ((input: string) => {
     const url = String(input)
-    if (url.includes('/outbox/file')) fileFetches.push(url)
-    if (url.includes('/outbox/file')) return Promise.resolve(new Response(new Blob(['png'], { type: 'image/png' }), { status: 200 }))
     const bot = /\/bots\/(\w+)\/outbox/.exec(url)?.[1] ?? ''
+    if (url.includes('/outbox/file')) {
+      fileFetches.push(url)
+      if (missingFiles.has(bot)) return Promise.resolve(new Response('{}', { status: 404 }))
+      return Promise.resolve(new Response(new Blob(['png'], { type: 'image/png' }), { status: 200 }))
+    }
     return Promise.resolve(json({ dir: '/x', reason: null, ttl_secs: 3600, kept: false, files: served[bot] ?? [] }))
   }) as typeof fetch
   URL.createObjectURL = ((b: Blob) => `blob:${b.type || 'x'}`) as typeof URL.createObjectURL
@@ -51,6 +55,7 @@ afterEach(async () => {
   holdVisible = false
   pending.length = 0
   fileFetches = []
+  missingFiles.clear()
   await unmountAll()
   await settle()
   clearOutboxPreviews()
@@ -153,4 +158,26 @@ test('多張圖：沒進可視範圍的縮圖不抓檔，進來才抓', async ()
   await act(() => pending.splice(0, 5).forEach((fire) => fire()))
   await until(() => document.querySelectorAll('img.phone-outbox-thumb-img').length === 5, '進來的 5 張才載入')
   assert.equal(fileFetches.length, 5)
+})
+
+test('合併縮圖遇到主檔 404 時用副本，開啟檢視器沿用已載入的圖', async () => {
+  const owner = '01M8VGXE7BDARWAZCKPR9EQE10'
+  served.a = [file('final/shot.png')]
+  served[owner] = [file('render/shot.png')]
+  missingFiles.add('a')
+  useStore.setState({
+    selectedProjectId: null,
+    selectedBotId: 'a',
+    bots: [...bots, { ...bots[0], id: owner, name: 'worker' }],
+    messages: { a: [{ content: `outbox/${owner}/render/shot.png` }] },
+  } as never)
+  await mount(<PhoneOutboxTray />)
+  await until(() => bar() !== null, 'tray visible')
+  await click(bar()!)
+  await until(() => document.querySelector('img.phone-outbox-thumb-img') !== null, 'backup thumbnail loaded')
+  assert.equal(document.querySelectorAll('.phone-outbox-thumb').length, 1)
+  const thumb = document.querySelector<HTMLButtonElement>('.phone-outbox-thumb')!
+  await act(() => thumb.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true })))
+  assert.ok(document.querySelector('.image-viewer img'))
+  assert.deepEqual(fileFetches.map((url) => url.match(/\/bots\/(\w+)\/outbox/)?.[1]), ['a', owner])
 })
