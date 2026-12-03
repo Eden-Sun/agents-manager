@@ -130,13 +130,12 @@ pub fn parse_auto_target(selector: &str) -> Option<AutoTarget> {
 }
 
 fn context_pct(run: Option<&db::Run>) -> Option<f64> {
-    let status = serde_json::from_str::<Value>(run?.status_json.as_deref()?).ok()?;
-    let context = status.get("context_window")?;
-    let pct = context.get("used_percentage").and_then(Value::as_f64).or_else(|| {
-        let used = context.get("total_input_tokens").and_then(Value::as_f64)?;
-        let size = context.get("context_window_size").and_then(Value::as_f64)?;
-        (size > 0.0).then_some(used * 100.0 / size)
-    })?;
+    context_pct_of(run?.status_json.as_deref())
+}
+
+fn context_pct_of(status_json: Option<&str>) -> Option<f64> {
+    let status = serde_json::from_str::<Value>(status_json?).ok()?;
+    let pct = am_base::primary_keep_warm::claude_context_pct(status.get("context_window")?)?;
     (pct.is_finite() && (0.0..=100.0).contains(&pct)).then_some(pct)
 }
 
@@ -410,6 +409,15 @@ pub async fn claim_target(app: &Arc<App>, request_id: &str, project_bot: &str, c
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn context_pct_reads_the_auto_compact_independent_ratio_for_claude_2_1_336() {
+        let pct = |body: &str| context_pct_of(Some(&format!(r#"{{"context_window":{body}}}"#)));
+        assert!((pct(r#"{"used_percentage":57,"context_window_size":1000000,"total_input_tokens":284905}"#).unwrap() - 28.4905).abs() < 1e-6);
+        assert_eq!(pct(r#"{"used_percentage":70}"#), Some(70.0));
+        assert_eq!(pct(r#"{"used_percentage":150}"#), None, "超出 0..=100 不排序");
+        assert_eq!(context_pct_of(None), None);
+    }
 
     fn m(id: &str, model: &str, effort: &str, identity: &str) -> Member {
         Member { id: id.into(), kind: "claude".into(), model: Some(model.into()), effort: if effort.is_empty() { None } else { Some(effort.into()) },

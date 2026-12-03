@@ -93,6 +93,36 @@
     }
 
     #[test]
+    fn claude_context_pct_is_total_input_over_the_window_on_both_cli_versions() {
+        let sj = |body: &str| format!(r#"{{"context_window":{body}}}"#);
+        let close = |got: Option<f64>, want: f64| got.is_some_and(|g| (g - want).abs() < 1e-6);
+        let v2_1_336 = sj(r#"{"used_percentage":57,"context_window_size":1000000,"total_input_tokens":284905}"#);
+        assert!(close(context_used_pct("claude", "r1", Some(&v2_1_336)), 28.4905), "2.1.336 的 used_percentage 以自動壓縮視窗為分母，不能直接拿");
+        let v2_1_335 = sj(r#"{"used_percentage":37,"context_window_size":1000000,"total_input_tokens":374765}"#);
+        assert!(close(context_used_pct("claude", "r1", Some(&v2_1_335)), 37.4765), "2.1.335 與新算法同義");
+    }
+
+    #[test]
+    fn claude_context_pct_falls_back_to_used_percentage_when_a_number_is_missing() {
+        let sj = |body: &str| format!(r#"{{"context_window":{body}}}"#);
+        assert_eq!(context_used_pct("claude", "r1", Some(&sj(r#"{"used_percentage":57,"context_window_size":1000000}"#))), Some(57.0), "沒有 total");
+        assert_eq!(context_used_pct("claude", "r1", Some(&sj(r#"{"used_percentage":57,"total_input_tokens":284905}"#))), Some(57.0), "沒有視窗大小");
+        assert_eq!(context_used_pct("claude", "r1", Some(&sj(r#"{"used_percentage":57,"context_window_size":0,"total_input_tokens":284905}"#))), Some(57.0), "視窗 0");
+    }
+
+    #[test]
+    fn claude_context_pct_drops_a_cumulative_total_for_the_current_usage_sum() {
+        let sj = |body: &str| format!(r#"{{"context_window":{body}}}"#);
+        let cumulative = sj(r#"{"used_percentage":12,"context_window_size":1000000,"total_input_tokens":9999999,
+            "current_usage":{"input_tokens":1000,"cache_creation_input_tokens":8000,"cache_read_input_tokens":441000}}"#);
+        assert_eq!(context_used_pct("claude", "r1", Some(&cumulative)), Some(45.0), "累計超過 100：改用本次 current_usage 的 input＋cache_creation＋cache_read");
+        let no_usage = sj(r#"{"used_percentage":12,"context_window_size":1000000,"total_input_tokens":9999999}"#);
+        assert_eq!(context_used_pct("claude", "r1", Some(&no_usage)), Some(12.0), "沒有 current_usage 退回 used_percentage");
+        let still_wrong = sj(r#"{"used_percentage":12,"context_window_size":1000000,"total_input_tokens":9999999,"current_usage":{"input_tokens":2000000}}"#);
+        assert_eq!(context_used_pct("claude", "r1", Some(&still_wrong)), Some(12.0), "current_usage 也超過 100 退回 used_percentage");
+    }
+
+    #[test]
     fn only_an_idle_primary_claude_with_nothing_pending_is_touched() {
         assert!(eligible("claude", true, "running", "idle", false, false));
         assert!(!eligible("codex", true, "running", "idle", false, false), "codex 的 cache 不會涼掉，不保溫");

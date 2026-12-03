@@ -241,7 +241,31 @@ pub fn is_warm_compact_echo(anchor: chrono::DateTime<chrono::Utc>, last_compact:
     last_compact.is_some_and(|c| anchor >= c - chrono::Duration::seconds(5) && anchor <= c + chrono::Duration::seconds(WARM_COMPACT_ECHO_SECS))
 }
 
-/// 這顆 run 現在的 context 用量百分比（0–100）。claude 讀 statusLine 的 `context_window.used_percentage`（`runs.status_json`），
+/// claude statusLine `context_window` 的用量百分比（0–100）：`total_input_tokens`÷`context_window_size`。
+/// claude 2.1.336 起 `used_percentage` 以自動壓縮視窗為分母，與 2.1.335 的意義不同，所以不直接用它；缺數字、視窗 ≤ 0，
+/// 或 `total_input_tokens` 是舊版的整段 session 累計（算出超過 100）時，改用 `current_usage` 的 input＋cache_creation＋cache_read；
+/// 仍不合理就退回 `used_percentage`。
+pub fn claude_context_pct(cw: &serde_json::Value) -> Option<f64> {
+    let fallback = || cw.get("used_percentage").and_then(serde_json::Value::as_f64);
+    let size = cw.get("context_window_size").and_then(serde_json::Value::as_f64).filter(|s| *s > 0.0);
+    let total = cw.get("total_input_tokens").and_then(serde_json::Value::as_f64);
+    let (Some(size), Some(total)) = (size, total) else { return fallback() };
+    let in_range = |p: f64| (0.0..=100.0).contains(&p).then_some(p);
+    if let Some(p) = in_range(total * 100.0 / size) {
+        return Some(p);
+    }
+    let usage = cw.get("current_usage").and_then(serde_json::Value::as_object);
+    let this_turn: f64 = ["input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"]
+        .iter()
+        .filter_map(|k| usage.and_then(|u| u.get(*k)).and_then(serde_json::Value::as_f64))
+        .sum();
+    if this_turn <= 0.0 {
+        return fallback();
+    }
+    in_range(this_turn * 100.0 / size).or_else(fallback)
+}
+
+/// 這顆 run 現在的 context 用量百分比（0–100）。claude 用 [`claude_context_pct`] 從 statusLine 的 `context_window` 算（`runs.status_json`），
 /// codex 讀 rollout 最近一筆 `token_count`（[`crate::prompt_cache::codex_context_pct`]）；讀不到回 `None`。
 pub fn context_used_pct(kind: &str, run_id: &str, status_json: Option<&str>) -> Option<f64> {
     match kind {
@@ -250,7 +274,7 @@ pub fn context_used_pct(kind: &str, run_id: &str, status_json: Option<&str>) -> 
             if status.get("_agm_resumed_context").is_some() || status.get("_agm_context_invalidated").is_some() {
                 return None;
             }
-            status.pointer("/context_window/used_percentage")?.as_f64()
+            claude_context_pct(status.get("context_window")?)
         }
         "codex" => crate::prompt_cache::codex_context_pct(run_id),
         _ => None,
