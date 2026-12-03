@@ -759,3 +759,21 @@ async fn a_survey_that_appears_only_after_the_paste_gets_no_key_and_no_retype() 
     assert_ne!(f.status(&queued).await.as_deref(), Some("queued"), "已經打進去了，不能又留在佇列");
 }
 
+
+#[tokio::test]
+async fn a_survey_or_draft_that_appears_while_the_spool_is_collected_gets_no_text_and_no_key() {
+    let rule = "────────────────────────────────────────";
+    for (why, screen) in [("問卷", SURVEY.to_string()), ("草稿", format!("{rule}\n> half written\n{rule}\n{FOOTER}\n"))] {
+        let f = fixture().await;
+        let queued = f.send("hello", "k1").await;
+        let (drop_live, set_screen, pane) = (f.env.herdr.live.clone(), f.env.herdr.set_screen_later(), f.pane.clone());
+        race_point::arm("agy_insert_refuse_waiting", &f.bot, move || async move {
+            drop_live.lock().unwrap().remove(&pane);
+            set_screen(&pane, &screen);
+        });
+        f.flush().await;
+        assert_eq!(f.status(&queued).await.as_deref(), Some("queued"), "{why}");
+        assert!(f.env.herdr.calls_to("pane.send_text").is_empty(), "{why}：一個字都不送");
+        assert!(f.env.herdr.calls_to("pane.send_keys").is_empty(), "{why}：一個鍵都不按");
+    }
+}

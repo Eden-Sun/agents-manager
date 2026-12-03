@@ -152,8 +152,8 @@ pub(super) fn refuse_before_typing<'a, C: QueueContext>(
     Box::pin(refuse_before_typing_body(app, client, run, pane, screen))
 }
 
-async fn refuse_before_typing_body<C: QueueContext>(app: &C, client: &RunClient, run: &db::Run, pane: &str, screen: &str) -> Option<&'static str> {
-    let turn_id = inserting().lock().unwrap_or_else(|e| e.into_inner()).get(&run.id).cloned()?;
+/// 畫面本身不能插話的理由（同步，不等任何東西）；插話前後各看一次。
+pub(super) fn screen_refusal(run_id: &str, screen: &str) -> Option<&'static str> {
     if crate::agy_screen::shortcuts_help_open(screen) {
         return Some("shortcuts_help_open");
     }
@@ -163,7 +163,12 @@ async fn refuse_before_typing_body<C: QueueContext>(app: &C, client: &RunClient,
     if let Some(dialog) = crate::agy_screen::blocking_dialog(screen) {
         return Some(dialog.reason());
     }
-    if let Some(why) = refuses(&run.id, screen) {
+    refuses(run_id, screen)
+}
+
+async fn refuse_before_typing_body<C: QueueContext>(app: &C, client: &RunClient, run: &db::Run, pane: &str, screen: &str) -> Option<&'static str> {
+    let turn_id = inserting().lock().unwrap_or_else(|e| e.into_inner()).get(&run.id).cloned()?;
+    if let Some(why) = screen_refusal(&run.id, screen) {
         return Some(why);
     }
     match client.pane_get(pane).await {
@@ -172,6 +177,8 @@ async fn refuse_before_typing_body<C: QueueContext>(app: &C, client: &RunClient,
         Err(_) => return Some("herdr_unreadable"),
     }
     let Some(state) = super::agy_busy::waiting_on_background(&run.id, &turn_id) else { return Some("statusline_not_waiting") };
+    #[cfg(feature = "test-hooks")]
+    super::race_point::hit("agy_insert_refuse_waiting", &run.bot_id).await;
     if let Err(why) = quiet_since(app, run, state.reported_at).await {
         return Some(why);
     }

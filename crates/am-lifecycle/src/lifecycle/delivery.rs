@@ -955,6 +955,15 @@ pub async fn type_text(
         if let Some(reason) = super::agy_insert::refuse_before_typing(app, client, run, &pane, &before).await {
             return Ok(Typing::Done(Delivered::NotAttempted { reason, retry: true }));
         }
+        if super::agy_insert::is_inserting(&run.id) {
+            before = match read().await {
+                Ok(screen) => screen,
+                Err(_) => return Ok(Typing::Done(Delivered::NotAttempted { reason: "composer_unreadable", retry: true })),
+            };
+            if let Some(reason) = super::agy_insert::screen_refusal(&run.id, &before) {
+                return Ok(Typing::Done(Delivered::NotAttempted { reason, retry: true }));
+            }
+        }
     }
     if bot.kind == "agy" && crate::agy_screen::shortcuts_help_open(&before) {
         client.pane_send_keys(&pane, &["esc"]).await?;
