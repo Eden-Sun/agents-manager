@@ -55,6 +55,10 @@ pub fn observe(run_id: &str, agent_status: &str) {
 
 pub fn observe_at(run_id: &str, agent_status: &str, at: Instant) {
     super::agy_busy::note_status(run_id, agent_status);
+    time_idle(run_id, agent_status, at);
+}
+
+fn time_idle(run_id: &str, agent_status: &str, at: Instant) {
     let mut m = idle_since().lock().unwrap_or_else(|e| e.into_inner());
     if agent_status == "idle" {
         m.entry(run_id.to_string()).or_insert(at);
@@ -147,8 +151,8 @@ pub async fn sweep_at(app: &impl StuckTurnContext, host: Option<&str>, now: Inst
 }
 
 async fn sweep_with(app: &impl StuckTurnContext, host: Option<&str>, now: Instant, threshold: Duration) -> Vec<String> {
-    let rows: Vec<(String, String, String, String)> = match sqlx::query_as(
-        concat!("SELECT t.id, r.id, r.bot_id, r.agent_status
+    let rows: Vec<(String, String, String, String, Option<String>)> = match sqlx::query_as(
+        concat!("SELECT t.id, r.id, r.bot_id, r.agent_status, r.agent_status_since
            FROM turns t
            JOIN runs r ON r.id = t.run_id
            JOIN bots b ON b.id = r.bot_id
@@ -170,8 +174,9 @@ async fn sweep_with(app: &impl StuckTurnContext, host: Option<&str>, now: Instan
         }
     };
     let mut closed = Vec::new();
-    for (turn_id, run_id, bot_id, status) in rows {
-        observe_at(&run_id, &status, now);
+    for (turn_id, run_id, bot_id, status, since) in rows {
+        super::agy_busy::note_status_since(&run_id, &status, since.as_deref());
+        time_idle(&run_id, &status, now);
         if !idle_for(&run_id, now).is_some_and(|d| d >= threshold) {
             continue;
         }
@@ -181,7 +186,8 @@ async fn sweep_with(app: &impl StuckTurnContext, host: Option<&str>, now: Instan
             continue;
         };
         let Ok(Some(run)) = db::run(app.db(), &run_id).await else { continue };
-        observe_at(&run_id, &run.agent_status, now);
+        super::agy_busy::note_status_since(&run_id, &run.agent_status, run.agent_status_since.as_deref());
+        time_idle(&run_id, &run.agent_status, now);
         if run.state != "running" || run.agent_status != "idle" {
             continue;
         }

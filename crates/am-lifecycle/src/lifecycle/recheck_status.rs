@@ -114,7 +114,7 @@ fn diagnose(cx: &Context<'_>, first: &Sample, last: &Sample, plain: &str) -> Fin
     }
     if claude == Some(ClaudeIdleEvidence::Working)
         || (kind == "agy"
-            && (crate::agy_screen::is_busy(plain) || cx.turn.is_some_and(|turn| agy_busy::holds(cx.run_id, turn))))
+            && (crate::agy_screen::is_busy(plain) || cx.turn.is_some_and(|turn| agy_busy::is_held(cx.run_id, turn))))
         || (cx.turn.is_some()
             && screen::extract_reply(kind, plain).as_deref().is_some_and(super::is_tool_progress))
     {

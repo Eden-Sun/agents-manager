@@ -19,6 +19,7 @@ pub const NOT_IDLE_REASON: &str = "agy stop with background work still running";
 
 struct Evidence {
     turn_id: String,
+    at: i64,
     /// 記下之後 agy 是否又動過（working）。動過再回 idle ＝新的 idle，證據解除。
     saw_working: bool,
 }
@@ -70,7 +71,7 @@ fn live_lock() -> std::sync::MutexGuard<'static, HashMap<String, LiveState>> {
 
 /// 收到 `fullyIdle:false`：這個 run 的這個 turn 還沒完全閒置。
 pub fn mark_not_idle(run_id: &str, turn_id: &str) {
-    lock().insert(run_id.to_string(), Evidence { turn_id: turn_id.to_string(), saw_working: false });
+    lock().insert(run_id.to_string(), Evidence { turn_id: turn_id.to_string(), at: chrono::Utc::now().timestamp_millis(), saw_working: false });
 }
 
 /// 同 run 的 `fullyIdle:true` Stop（或回合已收）：同時解除 Stop 的 `fullyIdle:false` 與過時的 statusLine 忙碌狀態，
@@ -120,6 +121,20 @@ pub fn note_status(run_id: &str, agent_status: &str) {
             e.saw_working = true;
         }
     }
+}
+
+/// 掃描讀到的 DB 狀態不是新的事件：這段 working 要在證據記下之後才開始，才算 agy 又動過。
+pub fn note_status_since(run_id: &str, agent_status: &str, since: Option<&str>) {
+    let Some(since) = since.and_then(|t| chrono::DateTime::parse_from_rfc3339(t).ok()) else { return };
+    if lock().get(run_id).is_some_and(|e| since.timestamp_millis() > e.at) {
+        note_status(run_id, agent_status);
+    }
+}
+
+/// [`holds`] 的唯讀版：只回答，不解除任何證據。診斷用。
+pub fn is_held(run_id: &str, turn_id: &str) -> bool {
+    live_lock().get(run_id).is_some_and(LiveState::is_busy)
+        || lock().get(run_id).is_some_and(|e| e.turn_id == turn_id && !e.saw_working)
 }
 
 /// 這個 turn 還有未解除的 `fullyIdle:false` 證據或 statusLine 忙碌證據嗎。看到「working 之後又 idle」（且 statusLine 也沒說還在忙）就順手解除並回 `false`。

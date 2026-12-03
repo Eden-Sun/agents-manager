@@ -65,17 +65,23 @@ for (const reason of ['cannot_resume', 'restart_run_changed']) {
   })
 }
 
-test('回合看不出進度時由使用者解除，換了回合就不代為中止', async () => {
-  const aborted: string[] = []
+test('解除卡對話把受診斷的 run 與回合交給後端，前端還沒更新也不會中止別的回合', async () => {
+  const aborts: string[] = []
   const seen: string[] = []
   let unlock: (() => void) | undefined
-  const turn = (id: string) => ({ [id]: { id, run_id: 'r1', status: 'in_flight', created_at: '2026-12-03T00:00:00Z' } as Turn })
-  rawTransport.request = async () => ({ outcome: 'turn_open', reason: 'turn_unconfirmed', run_id: 'r1', turn_id: 't1' })
+  let backendTurn = 't1'
+  rawTransport.request = async (_method, path) => {
+    if (path.endsWith('/recheck-status')) return { outcome: 'turn_open', reason: 'turn_unconfirmed', run_id: 'r1', turn_id: 't1' }
+    aborts.push(path)
+    if (new URLSearchParams(path.split('?')[1]).get('expected_turn_id') !== backendTurn) {
+      throw new ApiError(409, { reason: 'abort_target_changed' }, 'conflict')
+    }
+    return { aborted: ['t1'], keys_sent: true }
+  }
   useStore.setState({
     runs: { bot: { id: 'r1', bot_id: 'bot', state: 'running', agent_status: 'idle' } as Run },
-    turns: { bot: turn('t1') },
+    turns: { bot: { t1: { id: 't1', run_id: 'r1', status: 'in_flight', created_at: '2026-12-03T00:00:00Z' } as Turn } },
     refreshState: async () => {},
-    abortBot: async (id) => aborted.push(id) > 0,
     notify: (_level, message, action) => {
       seen.push(message)
       if (action) unlock = action.run
@@ -86,12 +92,13 @@ test('回合看不出進度時由使用者解除，換了回合就不代為中�
   await mount(<BotRecheckStatus botId="bot" botName="Test" canRestart statusArea={statusArea} />)
   await click(statusArea.querySelector('button')!)
   await until(() => Boolean(unlock), '提示帶解除卡對話')
-  assert.deepEqual(aborted, [])
+  assert.deepEqual(aborts, [])
+  backendTurn = 't2'
   await act(async () => unlock?.())
-  assert.deepEqual(aborted, ['bot'])
-  await act(async () => useStore.setState({ turns: { bot: turn('t2') } }))
+  await until(() => seen.at(-1) === '這個回合已經變了，請重新偵測狀態。', '後端已換回合')
+  backendTurn = 't1'
   await act(async () => unlock?.())
-  assert.deepEqual(aborted, ['bot'])
-  assert.equal(seen.at(-1), '這個回合已經變了，請重新偵測狀態。')
+  await until(() => seen.at(-1) === '已解除這個回合', '同一回合才解除')
+  assert.deepEqual(aborts, Array(2).fill('/bots/bot/abort?expected_run_id=r1&expected_turn_id=t1'))
   statusArea.remove()
 })

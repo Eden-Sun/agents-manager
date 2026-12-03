@@ -6410,8 +6410,19 @@ async fn interrupt_bot(
 }
 
 /// 送不送得出 `esc` 都解鎖。
-async fn abort_bot(State(app): State<Arc<App>>, Path(id): Path<String>) -> Result<Response, LcError> {
-    let out = lifecycle::abort_turns(&app, &id).await?;
+#[derive(Deserialize, Default)]
+struct AbortQuery {
+    expected_run_id: Option<String>,
+    expected_turn_id: Option<String>,
+}
+
+async fn abort_bot(State(app): State<Arc<App>>, Path(id): Path<String>, Query(q): Query<AbortQuery>) -> Result<Response, LcError> {
+    let target = match (q.expected_run_id, q.expected_turn_id) {
+        (None, None) => None,
+        (Some(run_id), Some(turn_id)) if !run_id.is_empty() && !turn_id.is_empty() => Some(lifecycle::AbortTarget { run_id, turn_id }),
+        _ => return Err(LcError::Bad("expected_run_id and expected_turn_id must be given together".into())),
+    };
+    let out = lifecycle::abort_turns_of(&app, &id, target.as_ref()).await?;
     Ok((StatusCode::OK, Json(out)).into_response())
 }
 

@@ -1431,7 +1431,7 @@ export class MockTransport implements Transport {
         if (action === 'fork') return this.fork(botId, b)
         if (action === 'promote') return this.promote(botId, b)
         if (action === 'interrupt') return this.interrupt(botId, b)
-    if (action === 'abort') return this.abort(botId)
+    if (action === 'abort') return this.abort(botId, q.get('expected_run_id'), q.get('expected_turn_id'))
         if (action === 'login') return this.login(botId)
         if (action === 'prompt') return this.prompt(botId, b)
         if (action === 'suggestion' && seg[3] === 'accept') return this.acceptSuggestion(botId, b)
@@ -3468,9 +3468,13 @@ export class MockTransport implements Transport {
     return { ok: true }
   }
 
-  private abort(botId: string) {
+  private abort(botId: string, runId: string | null, turnId: string | null) {
     const run = this.activeRun(botId)
+    if (turnId && (run?.id !== runId || !this.turns.some((t) => t.id === turnId && t.run_id === runId && t.status === 'in_flight'))) {
+      throw new ApiError(409, { reason: 'abort_target_changed' }, 'conflict')
+    }
     const stuck = this.turns.filter((t) => {
+      if (turnId && t.id !== turnId) return false
       const conv = this.conversations.get(botId)
       if (t.conversation_id !== conv) return false
       return t.status === 'in_flight' || t.delivery === 'unknown'

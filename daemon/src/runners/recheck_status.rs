@@ -1,9 +1,9 @@
-use crate::capabilities::{BotStatusEmit, HerdrRoutes};
+use crate::capabilities::BotStatusEmit;
 use crate::config::LOCAL_HOST;
 use crate::db;
 use crate::events::DRAIN_BUDGET;
 use crate::lifecycle::poller::recheck_status::{self as observe, Finding, Observed, Outcome};
-use crate::lifecycle::{poller, queue, LcError, LcResult};
+use crate::lifecycle::{queue, LcError, LcResult};
 use crate::state::App;
 use serde::Serialize;
 use serde_json::json;
@@ -13,7 +13,6 @@ use std::time::Duration;
 
 const HOOK_WAIT: Duration = if cfg!(test) { Duration::from_secs(1) } else { Duration::from_secs(5) };
 const RECONCILE_WAIT: Duration = Duration::from_secs(10);
-const FALLBACK_WAIT: Duration = Duration::from_secs(8);
 const LOCK_WAIT: Duration = Duration::from_secs(5);
 const TICK: Duration = Duration::from_millis(100);
 
@@ -120,7 +119,7 @@ async fn recheck_claimed(app: &Arc<App>, bot: db::Bot, before: db::Run) -> LcRes
         }
     }
     let observed = if hooks_settled(app, &bot.id).await? {
-        Box::pin(run_usual_flows(app, &host, &before)).await;
+        Box::pin(run_usual_flows(app, &host, &before.id)).await;
         None
     } else {
         Some(Observed::from(Finding { outcome: Outcome::Working, reason: "hook_activity" }))
@@ -140,48 +139,27 @@ async fn hooks_settled(app: &Arc<App>, bot_id: &str) -> LcResult<bool> {
     Ok(true)
 }
 
-async fn run_usual_flows(app: &Arc<App>, host: &str, run: &db::Run) {
-    resync(app, host, &run.id).await;
-    let (app2, host2) = (app.clone(), host.to_string());
-    let pass = tokio::spawn(Box::pin(async move { super::reconcile::reconcile_host_throttled(&app2, &host2).await }));
+async fn run_usual_flows(app: &Arc<App>, host: &str, run_id: &str) {
+    let (app, owned_host, run_id) = (app.clone(), host.to_string(), run_id.to_string());
+    let pass = tokio::spawn(Box::pin(async move {
+        if let Err(e) = super::reconcile::reconcile_host_throttled(&app, &owned_host).await {
+            tracing::warn!(host = %owned_host, error = ?e, "recheck: reconcile pass failed");
+        }
+        rearm_missing_poller(&app, &run_id).await;
+    }));
     match tokio::time::timeout(RECONCILE_WAIT, pass).await {
-        Ok(Ok(Ok(_))) => {}
-        Ok(Ok(Err(e))) => tracing::warn!(host, error = ?e, "recheck: reconcile pass failed"),
+        Ok(Ok(())) => {}
         Ok(Err(e)) => tracing::warn!(host, error = ?e, "recheck: reconcile pass panicked"),
         Err(_) => tracing::info!(host, "recheck: reconcile pass is still running"),
     }
-    resync(app, host, &run.id).await;
-    let Ok(Some(run)) = db::run(&app.db, &run.id).await else { return };
-    if run.state != "running" {
-        return;
-    }
-    let _ = match run.agent_status.as_str() {
-        "working" => poller::settle_stale_working(app, &run).await,
-        "blocked" => poller::settle_false_blocked(app, &run).await,
-        _ => poller::reblock_if_prompt(app, &run).await,
-    };
-    let Ok(Some(turn)) = db::in_flight_turn(&app.db, &run.id).await else { return };
-    if turn.delivery == "ok" && !app.progress_pollers.lock().await.contains_key(&run.id) {
-        crate::lifecycle::arm_progress(app, &run.id, &run.bot_id, &turn.id).await;
-    }
-    let deadline = tokio::time::Instant::now() + FALLBACK_WAIT;
-    while tokio::time::Instant::now() < deadline
-        && app.fallback_timers.lock().await.contains_key(&run.id)
-        && matches!(db::in_flight_turn(&app.db, &run.id).await, Ok(Some(now)) if now.id == turn.id)
-    {
-        tokio::time::sleep(TICK).await;
-    }
 }
 
-async fn resync(app: &Arc<App>, host: &str, run_id: &str) {
+async fn rearm_missing_poller(app: &Arc<App>, run_id: &str) {
     let Ok(Some(run)) = db::run(&app.db, run_id).await else { return };
-    let Some(pane) = run.pane_id.as_deref().filter(|p| !p.is_empty() && run.state == "running") else { return };
-    let session = match run.herdr_session.clone() {
-        Some(session) => session,
-        None => app.session_for_host(host).await.unwrap_or_default(),
-    };
-    let Some(client) = app.herdr_for_session(host, &session).await else { return };
-    super::events::resync_pane_status(app, &client, host, &session, pane).await;
+    let delivered = matches!(db::in_flight_turn(&app.db, run_id).await, Ok(Some(turn)) if turn.delivery == "ok");
+    if run.state == "running" && delivered {
+        crate::reconcile::rearm_run(app, &run).await;
+    }
 }
 
 async fn report(

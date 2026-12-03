@@ -190,8 +190,10 @@ async fn recheck_lets_the_inbox_worker_settle_a_stop_that_is_already_stored() {
     assert_eq!(waiting["reason"], "hook_activity", "{waiting}");
     assert_eq!(f.rows().await, before);
 
-    crate::runners::hook_inbox::spawn_worker(f.env.app.clone());
-    let settled = f.check().await;
+    let (settled, ()) = tokio::join!(f.check(), async {
+        tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+        crate::runners::hook_inbox::spawn_worker(f.env.app.clone());
+    });
     assert_eq!(settled["outcome"], "idle", "{settled}");
     assert_eq!(settled["changed"]["turn"], true);
     assert_eq!(f.turn_status(&flight).await, "completed");
@@ -219,7 +221,7 @@ async fn recheck_leaves_a_stop_that_arrives_while_it_reads_the_screen() {
 }
 
 #[tokio::test]
-async fn recheck_replays_a_missed_idle_edge_through_the_event_handler() {
+async fn recheck_corrects_a_stale_working_lamp_through_reconcile() {
     let f = Fixture::new("codex", "idle", CODEX_IDLE).await;
     sqlx::query("UPDATE runs SET agent_status='working' WHERE id=?").bind(&f.run.id).execute(&f.env.app.db).await.unwrap();
     f.turn("queued", "pending", 0).await;
@@ -282,6 +284,118 @@ async fn recheck_respects_agy_live_state() {
     lifecycle::agy_busy::mark_not_idle(&f.run.id, &flight);
     assert_eq!(f.check().await["outcome"], "working");
     assert!(lifecycle::agy_busy::holds(&f.run.id, &flight));
+}
+
+#[tokio::test]
+async fn recheck_keeps_the_agy_not_idle_evidence_while_the_status_stays_working() {
+    let f = Fixture::new("agy", "working", AGY_IDLE).await;
+    let flight = f.turn("in_flight", "ok", 0).await;
+    f.turn("queued", "pending", 0).await;
+    lifecycle::agy_busy::mark_not_idle(&f.run.id, &flight);
+    let before = f.rows().await;
+    for _ in 0..2 {
+        assert!(lifecycle::agy_busy::is_held(&f.run.id, &flight));
+        let result = f.check().await;
+        assert_eq!(result["outcome"], "working", "{result}");
+        tokio::time::sleep(std::time::Duration::from_millis(60)).await;
+    }
+    assert!(lifecycle::agy_busy::holds(&f.run.id, &flight));
+    assert_eq!(f.rows().await, before);
+    assert_eq!(queue::take_scheduled_flush_count(&f.run.bot_id), 0);
+    f.assert_no_keys();
+
+    lifecycle::agy_busy::note_status_since(&f.run.id, "working", Some(&db::iso_in(5)));
+    assert!(!lifecycle::agy_busy::holds(&f.run.id, &flight));
+}
+
+#[tokio::test]
+async fn recheck_ignores_the_status_of_another_terminal_on_a_reused_pane() {
+    let f = Fixture::new("claude", "idle", CLAUDE_IDLE).await;
+    {
+        let mut agents = f.env.herdr.agents.lock().unwrap();
+        agents[0]["agent"] = json!("grok");
+        agents[0]["terminal_id"] = json!("another-terminal");
+        agents[0]["agent_status"] = json!("working");
+        agents[0]["agent_session"] = json!({"agent": "grok", "kind": "id", "value": "another-session"});
+    }
+    sqlx::query("UPDATE runs SET native_session_id='session-1' WHERE id=?").bind(&f.run.id).execute(&f.env.app.db).await.unwrap();
+    f.turn("queued", "pending", 0).await;
+    let before = f.rows().await;
+    for _ in 0..2 {
+        let result = f.check().await;
+        assert_eq!(result["reason"], "pane_identity_unconfirmed", "{result}");
+        assert_eq!(result["after"]["agent_status"], "idle");
+        tokio::time::sleep(std::time::Duration::from_millis(60)).await;
+    }
+    assert_eq!(f.rows().await, before);
+    assert_eq!(queue::take_scheduled_flush_count(&f.run.bot_id), 0);
+    assert!(f.env.app.fallback_timers.lock().await.is_empty());
+    f.assert_no_keys();
+}
+
+#[tokio::test]
+async fn recheck_does_not_release_an_idle_only_prompt_while_codex_is_unknown() {
+    for (status, launching, after) in [("working", false, "idle"), ("blocked", false, "idle"), ("working", true, "unknown"), ("blocked", true, "unknown")] {
+        let f = Fixture::new("codex", "unknown", CODEX_IDLE).await;
+        f.env.herdr.agents.lock().unwrap()[0]["launch_pending"] = json!(launching);
+        sqlx::query("UPDATE runs SET agent_status=? WHERE id=?").bind(status).bind(&f.run.id).execute(&f.env.app.db).await.unwrap();
+        f.turn("queued", "pending", 0).await;
+        let before = f.rows().await;
+        for _ in 0..2 {
+            let result = f.check().await;
+            assert_eq!(result["reason"], "status_unconfirmed", "{result}");
+            assert_eq!(result["after"]["agent_status"], after, "{status} {launching}");
+            assert_eq!(result["queued_scheduled"], false);
+            tokio::time::sleep(std::time::Duration::from_millis(60)).await;
+        }
+        assert_eq!(queue::take_scheduled_flush_count(&f.run.bot_id), 0);
+        assert!(f.env.app.fallback_timers.lock().await.is_empty());
+        assert_eq!(f.rows().await, before);
+        f.assert_no_keys();
+    }
+}
+
+#[tokio::test]
+async fn recheck_rearms_a_missing_poller_once() {
+    let f = Fixture::new("claude", "working", CLAUDE_BUSY).await;
+    let flight = f.turn("in_flight", "ok", 0).await;
+    let poller = || async { f.env.app.progress_pollers.lock().await.get(&f.run.id).map(|h| h.id()) };
+    f.check().await;
+    let armed = poller().await;
+    assert!(armed.is_some());
+    f.check().await;
+    assert_eq!(poller().await, armed);
+    assert_eq!(f.turn_status(&flight).await, "in_flight");
+}
+
+#[tokio::test]
+async fn unlocking_from_the_notice_only_touches_the_diagnosed_turn() {
+    let f = Fixture::new("claude", "idle", CLAUDE_IDLE).await;
+    let first = f.turn("completed", "ok", 0).await;
+    let second = f.turn("in_flight", "ok", 0).await;
+    let other = f.turn("failed", "unknown", 0).await;
+    let before = f.rows().await;
+    let abort = |run: Option<&str>, turn: Option<&str>| {
+        let q = AbortQuery { expected_run_id: run.map(str::to_string), expected_turn_id: turn.map(str::to_string) };
+        abort_bot(State(f.env.app.clone()), Path(f.run.bot_id.clone()), Query(q))
+    };
+    let run = f.run.id.as_str();
+    for (run, turn) in [(run, first.as_str()), ("another-run", second.as_str())] {
+        let error = abort(Some(run), Some(turn)).await.err().unwrap();
+        assert!(matches!(error, LcError::Conflict(body) if body["reason"] == "abort_target_changed"));
+    }
+    assert!(matches!(abort(Some(run), None).await, Err(LcError::Bad(_))));
+    assert!(matches!(abort(None, Some(&second)).await, Err(LcError::Bad(_))));
+    assert_eq!(f.rows().await, before);
+    assert!(f.env.herdr.methods().is_empty());
+
+    abort(Some(run), Some(&second)).await.unwrap();
+    assert_eq!(f.turn_status(&second).await, "failed");
+    let delivery = || sqlx::query_scalar::<_, String>("SELECT delivery FROM turns WHERE id=?").bind(&other).fetch_one(&f.env.app.db);
+    assert_eq!(delivery().await.unwrap(), "unknown");
+    assert!(f.env.herdr.methods().iter().any(|m| m.contains("send_keys")), "{:?}", f.env.herdr.methods());
+    abort(None, None).await.unwrap();
+    assert_eq!(delivery().await.unwrap(), "failed");
 }
 
 #[tokio::test]

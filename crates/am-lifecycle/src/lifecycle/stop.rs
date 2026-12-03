@@ -1099,12 +1099,42 @@ fn abort_note(count: usize) -> String {
 /// 送 `esc` 只是盡力（`keys_sent`）：in-flight 標 failed、`delivery = unknown` 也一併收（§6.3，
 /// 同樣鎖輸入框）。沒有 active run 不算錯——那正是最需要這支的情況。
 pub async fn abort_turns(app: &impl StopContext, bot_id: &str) -> LcResult<Value> {
+    abort_turns_of(app, bot_id, None).await
+}
+
+/// 指名要中止的那一個回合（重新偵測狀態的提示用）。
+#[derive(Debug, Clone)]
+pub struct AbortTarget {
+    pub run_id: String,
+    pub turn_id: String,
+}
+
+async fn check_abort_target(app: &impl StopContext, bot_id: &str, target: Option<&AbortTarget>) -> LcResult<()> {
+    let Some(target) = target else { return Ok(()) };
+    let run = db::active_run(app.db(), bot_id).await.map_err(up)?;
+    let turn = match run.as_ref().filter(|r| r.id == target.run_id) {
+        Some(r) => db::in_flight_turn(app.db(), &r.id).await.map_err(up)?,
+        None => None,
+    };
+    if turn.is_some_and(|t| t.id == target.turn_id) {
+        return Ok(());
+    }
+    Err(LcError::conflict(
+        "abort_target_changed",
+        json!({"expected_run_id": target.run_id, "expected_turn_id": target.turn_id}),
+    ))
+}
+
+/// [`abort_turns`]，帶 `target` 時在 bot 鎖內、送鍵與任何寫入之前核對 run 與在途回合，不符回 409；符合時只收那一筆。
+pub async fn abort_turns_of(app: &impl StopContext, bot_id: &str, target: Option<&AbortTarget>) -> LcResult<Value> {
     let _g = app.lock_bot_for_stop(bot_id).await;
+    check_abort_target(app, bot_id, target).await?;
     let bot = db::bot(app.db(), bot_id).await.map_err(up)?.ok_or_else(|| LcError::NotFound("bot".into()))?;
     let run = db::active_run(app.db(), bot_id).await.map_err(up)?;
     if let Err(e) = super::interruption::settle_locked(app, bot_id, super::interruption::Evidence::Nothing).await {
         tracing::warn!(bot = %bot.name, error = %e, "上一次打斷欠著的收尾還是寫不進去");
     }
+    check_abort_target(app, bot_id, target).await?;
 
     let in_flight = match run.as_ref() {
         Some(r) => db::in_flight_turn(app.db(), &r.id).await.map_err(up)?,
@@ -1147,6 +1177,7 @@ pub async fn abort_turns(app: &impl StopContext, bot_id: &str) -> LcResult<Value
             .fetch_one(app.db())
             .await
             .map_err(up)?;
+            let more = if target.is_some() { 0 } else { more };
             let note = abort_note(1 + usize::try_from(more).unwrap_or(0));
             if let Err(e) = super::interruption::interrupted(app, bot_id, &r.id, &t.id, &note).await {
                 return Err(LcError::Upstream(format!("回合 {} 沒收成（稍後自動補上）：{e:#}", t.id)));
@@ -1164,7 +1195,7 @@ pub async fn abort_turns(app: &impl StopContext, bot_id: &str) -> LcResult<Value
     .fetch_all(app.db())
     .await
     .map_err(up)?;
-    let turns: Vec<db::Turn> = unknown.into_iter().filter(|t| !(aborted.contains(&t.id) && t.delivery != "unknown")).collect();
+    let turns: Vec<db::Turn> = unknown.into_iter().filter(|t| target.is_none_or(|x| x.turn_id == t.id)).filter(|t| !(aborted.contains(&t.id) && t.delivery != "unknown")).collect();
     if !turns.is_empty() {
         let mut tx = app.db().begin().await.map_err(up)?;
         for t in &turns {

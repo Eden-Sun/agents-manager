@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { ApiError } from '../api/types'
-import { recheckBotStatus, restartBot } from '../api'
+import { abortBot, recheckBotStatus, restartBot } from '../api'
 import { recheckLocale, recheckStatusCopy } from '../i18n/recheckStatus'
 import { getLangPref, useLang } from '../lib/i18n'
 import { interpolate } from '../lib/i18n/translate'
@@ -56,9 +56,11 @@ export function BotRecheckStatus({ botId, botName, canRestart, statusArea }: {
         case 'idle':
           notify('info', result.queuedScheduled ? copy.scheduled : result.changed ? copy.recovered : copy.idle)
           break
-        case 'turn_open':
-          notify('warn', copy.turnOpen, { label: copy.unlock, run: () => unlock(result.turnId) })
+        case 'turn_open': {
+          const { runId, turnId } = result
+          notify('warn', copy.turnOpen, runId && turnId ? { label: copy.unlock, run: () => void unlock(runId, turnId) } : undefined)
           break
+        }
         case 'background':
           notify('info', result.backgroundSecs === null
             ? interpolate(copy.background, { n: result.backgroundJobs })
@@ -92,10 +94,17 @@ export function BotRecheckStatus({ botId, botName, canRestart, statusArea }: {
     }
   }
 
-  const unlock = (turnId: string | null) => {
-    const state = useStore.getState()
-    if (turnId && inFlightTurn(state, botId)?.id === turnId) void state.abortBot(botId)
-    else state.notify('info', copy.turnChanged)
+  const unlock = async (runId: string, turnId: string) => {
+    const { notify, refreshState } = useStore.getState()
+    try {
+      const result = await abortBot(botId, { runId, turnId })
+      notify(result.keys_sent ? 'info' : 'error', result.keys_sent ? copy.unlocked : copy.unlockedNoKeys)
+    } catch (e) {
+      const changed = e instanceof ApiError && e.body.reason === 'abort_target_changed'
+      notify(changed ? 'info' : 'error', changed ? copy.turnChanged : copy.unlockFailed)
+    } finally {
+      void refreshState()
+    }
   }
 
   const recover = async (runId: string) => {

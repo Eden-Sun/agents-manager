@@ -357,7 +357,7 @@ pub async fn watch_pane_on_session(app: &Arc<App>, host: &str, session: &str, pa
 /// 狀態訂閱斷過再接上（herdr 重啟、或 0.9.2+ 讀太慢被回 `events_lost` 收掉）：斷掉那段的狀態邊已經漏了——
 /// 漏掉 `working → idle` 的話燈號就凍在 working 直到下一則事件。訂閱**先**接上再讀 pane 當下的狀態，照一則狀態事件處理
 /// （讀完之後的變化由新訂閱送，不留縫）。讀不到或 pane 已經不在就不補：pane 收掉由全域訂閱重連時的 reconcile 處理。
-pub(super) async fn resync_pane_status(app: &Arc<App>, client: &crate::herdr::HerdrClient, host: &str, session: &str, pane_id: &str) {
+async fn resync_pane_status(app: &Arc<App>, client: &crate::herdr::HerdrClient, host: &str, session: &str, pane_id: &str) {
     let pane = match client.pane_get(pane_id).await {
         Ok(Some(pane)) => pane,
         Ok(None) => return,
