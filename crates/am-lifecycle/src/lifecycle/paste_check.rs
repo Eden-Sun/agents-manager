@@ -55,7 +55,10 @@ pub fn agy_composer_is_ours(screen: &str, sent: &str) -> bool {
 
 fn agy_lost_head(screen: &str, sent: &str) -> Option<LostHead> {
     let c = crate::rewind::agy::composer(&strip_ansi(screen))?;
-    if c.text.contains("[Pasted text") {
+    if c.text.contains("[Pasted text") || c.text.contains("[Image") {
+        return None;
+    }
+    if sent.lines().any(|l| l.chars().filter(|ch| *ch == '─').count() >= 8) {
         return None;
     }
     let expected = sent.trim().lines().count();
@@ -225,5 +228,27 @@ mod tests {
         assert!(agy_composer_is_ours(screen, sent), "整段都在框裡");
         let (screen, sent) = agy!("mid");
         assert!(agy_composer_is_ours(screen, sent), "框裡是送出文字的尾段");
+    }
+
+    #[test]
+    fn a_single_hidden_line_is_a_window_not_a_lost_head() {
+        let (screen, sent) = agy!("m26");
+        assert!(!agy_truncated(screen, sent), "26 行只隱藏 1 行");
+        let singular = screen.replacen("more lines", "more line", 1);
+        assert!(!agy_truncated(&singular, sent), "單數的標記也要認");
+    }
+    #[test]
+    fn a_message_that_contains_a_rule_line_is_not_judged() {
+        let (screen, sent) = agy!("wrap10");
+        let lost = screen.replacen("> W01-", "> ", 1);
+        let with_rule = format!("{sent}\n{}", "─".repeat(12));
+        assert!(lost_head("agy", &lost, &with_rule, 400).is_none(), "送出文字有分隔線，框的上緣可能認錯");
+        assert!(lost_head("agy", &lost, sent, 400).is_some(), "沒有分隔線的同一段仍判");
+    }
+    #[test]
+    fn an_image_placeholder_in_the_box_is_not_judged() {
+        let (screen, sent) = agy!("wrap10");
+        let lost = screen.replacen("> W01-", "> [Image #1] ", 1);
+        assert!(lost_head("agy", &lost, sent, 400).is_none(), "圖片佔位不判");
     }
 }

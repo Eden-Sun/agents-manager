@@ -49,7 +49,7 @@ pub struct Composer {
 
 fn more_lines(row: &str) -> Option<usize> {
     let t = row.trim();
-    if !(t.starts_with('↑') || t.starts_with('↓')) || !t.ends_with("more lines") {
+    if !(t.starts_with('↑') || t.starts_with('↓')) || !(t.ends_with("more lines") || t.ends_with("more line")) {
         return None;
     }
     t.split_whitespace().find_map(|w| w.parse::<usize>().ok())
@@ -606,6 +606,17 @@ mod tests {
         let pane: &dyn Pane = &b;
         assert!(clear_all(pane, 60).await.unwrap());
         assert_eq!(b.composer(), "");
+    }
+
+    #[test]
+    fn a_single_hidden_line_is_a_window_as_well() {
+        let c = composer("────────────────────\n> ↑ 1 more lines\n  row 2\n  row 3\n────────────────────\n").expect("composer");
+        assert!(c.windowed);
+        assert_eq!(c.lines, 3);
+        let c = composer("────────────────────\n> ↑ 1 more line\n  row 2\n  row 3\n────────────────────\n").expect("composer");
+        assert!(c.windowed, "單數的標記也是捲動");
+        assert_eq!(c.lines, 3);
+        assert_eq!(c.text, "row 2\nrow 3");
     }
 
     #[test]
