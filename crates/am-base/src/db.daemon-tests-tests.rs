@@ -1353,6 +1353,17 @@
         sqlx::query("DROP INDEX IF EXISTS messages_system_conv").execute(&mut *conn).await.unwrap();
     }
 
+    async fn drop_claude_idle_receipt_schema(conn: &mut sqlx::SqliteConnection) {
+        for sql in [
+            "DROP TRIGGER claude_idle_receipt_on_work",
+            "DROP TABLE claude_idle_receipts",
+            "DROP INDEX turns_claude_submit_event",
+            "ALTER TABLE turns DROP COLUMN claude_submit_event_id",
+        ] {
+            sqlx::query(sql).execute(&mut *conn).await.unwrap();
+        }
+    }
+
     async fn drop_dry_run_schema(conn: &mut sqlx::SqliteConnection) {
         sqlx::query("DROP TABLE schedule_dry_run_requests").execute(&mut *conn).await.unwrap();
         sqlx::query("DROP TABLE IF EXISTS kind_prefs").execute(&mut *conn).await.unwrap();
@@ -1373,6 +1384,7 @@
         let pool = open(path).await.unwrap();
         let mut tx = begin_write(&pool).await.unwrap();
         restore_legacy_mission_schema(&mut tx).await;
+        drop_claude_idle_receipt_schema(&mut tx).await;
         sqlx::query("CREATE TABLE project_group_reads (project_id TEXT PRIMARY KEY, read_at TEXT NOT NULL, message_id TEXT NOT NULL DEFAULT '')").execute(&mut *tx).await.unwrap();
         for trigger in ["child_credential_run_closed", "child_credential_bot_unlinked", "child_credential_bot_deleted", "child_credential_run_deleted"] {
             sqlx::query(&format!("DROP TRIGGER {trigger}")).execute(&mut *tx).await.unwrap();
@@ -1540,6 +1552,7 @@
         {
             let mut conn = pool.acquire().await.unwrap();
             restore_legacy_mission_schema(&mut conn).await;
+            drop_claude_idle_receipt_schema(&mut conn).await;
         }
         sqlx::query("CREATE TABLE project_group_reads (project_id TEXT PRIMARY KEY, read_at TEXT NOT NULL, message_id TEXT NOT NULL DEFAULT '')").execute(&pool).await.unwrap();
         for trigger in ["child_credential_run_closed", "child_credential_bot_unlinked", "child_credential_bot_deleted", "child_credential_run_deleted"] {
