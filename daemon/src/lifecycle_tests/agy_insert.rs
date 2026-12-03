@@ -317,7 +317,7 @@ async fn a_turn_that_changes_while_the_screen_is_read_is_not_typed_into() {
 }
 
 #[tokio::test]
-async fn an_expected_result_is_returned_once_with_the_final_reply_after_an_insert() {
+async fn an_expected_result_is_returned_once_with_every_reply_after_an_insert() {
     let f = fixture().await;
     let app = f.app();
     let from = tt::claude_bot(app, &f.env.project_id, "asker").await;
@@ -331,19 +331,20 @@ async fn an_expected_result_is_returned_once_with_the_final_reply_after_an_inser
         sqlx::query_scalar::<_, String>("SELECT m.content FROM messages m JOIN turns t ON t.id=m.turn_id WHERE t.conversation_id=? AND t.queue_class='daemon' AND m.role='user'")
             .bind(&fconv).fetch_all(&app.db).await.unwrap()
     };
-    f.stop(false, "first prompt", "PARTIAL").await;
-    f.send("also check B", "k1").await;
+    f.stop(false, "first prompt", "RESULT: benchmark = 42. Timer left running.").await;
+    f.send("thanks, cancel the timer", "k1").await;
     f.flush().await;
-    f.stop(false, "also check B", "PARTIAL B").await;
     crate::runners::relay_requests::sweep(app).await;
     assert!(notices().await.is_empty(), "還沒完全閒置，不提早結案");
-    f.stop(true, "also check B", "ALL DONE").await;
+    f.stop(true, "thanks, cancel the timer", "Timer cancelled.").await;
     crate::runners::relay_requests::sweep(app).await;
     crate::runners::relay_requests::sweep(app).await;
     let got = notices().await;
     assert_eq!(got.len(), 1, "{got:?}");
-    assert!(got[0].contains("ALL DONE") && !got[0].contains("PARTIAL"), "{}", got[0]);
-    assert_eq!(f.typed("also check B"), 1);
+    let at = |s: &str| got[0].find(s).unwrap_or_else(|| panic!("{s}: {}", got[0]));
+    assert!(at("中間有使用者補充") < at("RESULT: benchmark = 42") && at("RESULT: benchmark = 42") < at("Timer cancelled."), "{}", got[0]);
+    assert!(!got[0].contains("混入其他輸入"));
+    assert_eq!(f.typed("thanks, cancel the timer"), 1);
 }
 
 #[tokio::test]
@@ -424,6 +425,46 @@ async fn stale_evidence_is_dropped_only_when_the_screen_has_also_stood_still() {
     assert!(agy_busy::holds(&f.run, &f.turn));
     assert!(hold(3710 + 3610).await);
     assert!(!agy_busy::holds(&f.run, &f.turn));
+}
+
+#[tokio::test]
+async fn a_not_idle_stop_without_any_count_also_waits_an_hour() {
+    let f = fixture().await;
+    f.statusline("idle", 0, json!({})).await;
+    f.stop(false, "first prompt", "WAITING").await;
+    let run = f.run_row().await;
+    let rest = LivePane { notice: None, ..waiting_pane() }.render();
+    let hold = |secs: i64| crate::lifecycle::agy_wait::release_if_stale_at(f.app(), &run, &rest, chrono::Utc::now() + chrono::Duration::seconds(secs));
+    assert!(!hold(0).await);
+    assert!(!hold(610).await);
+    assert!(!hold(3590).await);
+    assert!(agy_busy::holds(&f.run, &f.turn));
+    assert!(hold(3610).await);
+    assert!(!agy_busy::holds(&f.run, &f.turn));
+}
+
+#[tokio::test]
+async fn a_finished_turns_last_statusline_does_not_hold_the_queue_after_a_restart() {
+    for released_by_age in [false, true] {
+        let f = fixture().await;
+        if released_by_age {
+            let run = f.run_row().await;
+            let rest = LivePane { notice: None, ..waiting_pane() }.render();
+            for secs in [0, 3610] {
+                let now = chrono::Utc::now() + chrono::Duration::seconds(secs);
+                assert_eq!(crate::lifecycle::agy_wait::release_if_stale_at(f.app(), &run, &rest, now).await, secs > 0);
+            }
+            sqlx::query("UPDATE turns SET status='completed_fallback',completed_at=? WHERE id=?").bind(db::now()).bind(&f.turn).execute(&f.app().db).await.unwrap();
+        } else {
+            f.stop(true, "first prompt", "DONE").await;
+            assert_eq!(f.status(&f.turn).await.as_deref(), Some("completed"));
+        }
+        agy_busy::forget_for_test(&f.run);
+        f.env.herdr.live_pane(&f.pane, LivePane { notice: None, ..waiting_pane() });
+        f.send("next job", "k1").await;
+        f.flush().await;
+        assert_eq!(f.typed("next job"), 1, "released_by_age={released_by_age}");
+    }
 }
 
 #[tokio::test]

@@ -23,9 +23,9 @@ pub fn retain_runs(active: &[String]) {
     seen().lock().unwrap_or_else(|e| e.into_inner()).retain(|id, _| active.contains(id));
 }
 
-/// 沒有背景計數的忙碌證據（`working`、`fullyIdle:false`）過十分鐘算舊；報過背景工作數的要滿一小時（跟「可能卡住」同一個門檻）。
-pub fn stale_after_secs(had_tasks: bool) -> i64 {
-    if had_tasks { crate::background_jobs::STUCK_AFTER_SECS } else { super::agy_busy::STALE_AFTER_SECS }
+/// 只有前景狀態（`working` 這類）的忙碌證據過十分鐘算舊；說過背景還有工作的（計數或 `fullyIdle:false`）要滿一小時（跟「可能卡住」同一個門檻）。
+pub fn stale_after_secs(had_background: bool) -> i64 {
+    if had_background { crate::background_jobs::STUCK_AFTER_SECS } else { super::agy_busy::STALE_AFTER_SECS }
 }
 
 /// 這份畫面從什麼時候起一直沒變（第一次看到＝現在）。
@@ -62,7 +62,7 @@ pub fn release_if_stale<'a>(
 pub(super) fn release_old_evidence<'a, C: super::s6_ports::QueueContext>(app: &'a C, run: &'a db::Run) -> impl std::future::Future<Output = bool> + 'a {
     Box::pin(async move {
         let now = chrono::Utc::now().timestamp_millis();
-        if !super::agy_busy::busy_evidence(&run.id).is_some_and(|(at, had_tasks)| now - at >= stale_after_secs(had_tasks) * 1000) {
+        if !super::agy_busy::busy_evidence(&run.id).is_some_and(|(at, had_background)| now - at >= stale_after_secs(had_background) * 1000) {
             return false;
         }
         let Some(pane) = run.pane_id.as_deref() else { return false };
@@ -81,8 +81,8 @@ pub async fn release_if_stale_at(
     super::agy_busy::hydrate(run);
     let now_ms = now.timestamp_millis();
     let still_since = unchanged_since(&run.id, screen, now_ms);
-    let Some((at, had_tasks)) = super::agy_busy::busy_evidence(&run.id) else { return false };
-    let limit = stale_after_secs(had_tasks) * 1000;
+    let Some((at, had_background)) = super::agy_busy::busy_evidence(&run.id) else { return false };
+    let limit = stale_after_secs(had_background) * 1000;
     if now_ms - at < limit || now_ms - still_since < limit || !screen_at_rest(screen) {
         return false;
     }
@@ -96,8 +96,10 @@ pub async fn release_if_stale_at(
         }
     };
     if quiet {
-        tracing::info!(run = %run.id, evidence_age_s = (now_ms - at) / 1000, had_tasks, "agy busy evidence is stale and nothing moved since; released");
-        super::agy_busy::expire(&run.id);
+        tracing::info!(run = %run.id, evidence_age_s = (now_ms - at) / 1000, had_background, "agy busy evidence is stale and nothing moved since; released");
+        if let Err(error) = super::agy_busy::clear_stored(app.db(), &run.id).await {
+            tracing::warn!(run = %run.id, %error, "released agy busy evidence is still stored; a daemon restart would pick it up again");
+        }
     }
     quiet
 }

@@ -14,7 +14,7 @@
 //!
 //! **時效與重啟（#2266）**：statusLine 只在狀態改變時才來，所以每一筆都記 agy 那台報的時間，也存進 `runs.status_json` 的
 //! `agm_state_at`；daemon 重啟後由 [`hydrate`] 從那裡接回來。證據太久沒更新不等於背景做完了：只有 [`super::agy_wait::release_if_stale`]
-//! 在畫面與 transcript 都停著時才作廢（[`expire`]）。
+//! 在畫面與 transcript 都停著時才作廢（[`clear_stored`]）。
 
 use serde_json::Value;
 use std::collections::HashMap;
@@ -138,9 +138,19 @@ pub fn clear(run_id: &str) {
     live_lock().insert(run_id.to_string(), LiveState { reported_at: now_ms(), ..Default::default() });
 }
 
-/// 太久沒更新的忙碌證據作廢（[`super::agy_wait::release_if_stale`] 判過了才叫）。
-pub(super) fn expire(run_id: &str) {
+/// [`clear`] 之外把 `runs.status_json` 存著的那一份也改成閒置、零工作：只清記憶體的話，daemon 重啟後 [`hydrate`] 會把回合結束前的
+/// 背景工作接回來擋住佇列。回報時間不動，之後的 statusLine 照樣比得出先後。
+pub async fn clear_stored(db: &sqlx::SqlitePool, run_id: &str) -> sqlx::Result<()> {
     clear(run_id);
+    sqlx::query(
+        "UPDATE runs SET status_json = json_set(status_json, '$.agent_state', 'idle', '$.task_count', 0, '$.pending_input_count', 0,
+                                                '$.tool_confirmation_pending', json('false'))
+          WHERE id = ? AND CASE WHEN json_valid(status_json) THEN json_extract(status_json, '$.agent_state') END IS NOT NULL",
+    )
+    .bind(run_id)
+    .execute(db)
+    .await?;
+    Ok(())
 }
 
 /// daemon 重啟後記憶體是空的：這個 run 還沒有任何 statusLine 記錄時，從 `runs.status_json` 接回最後一筆。
@@ -177,14 +187,14 @@ pub(super) fn note_inserted(run_id: &str) {
     }
 }
 
-/// 這個 run 最近一次忙碌證據（statusLine 或 `fullyIdle:false`）的時間，與證據是不是背景工作數。沒有忙碌證據回 `None`。
+/// 這個 run 最近一次忙碌證據（statusLine 或 `fullyIdle:false`）的時間，與證據有沒有說背景還有工作（計數或 `fullyIdle:false`）。沒有忙碌證據回 `None`。
 pub fn busy_evidence(run_id: &str) -> Option<(i64, bool)> {
     let stop = lock().get(run_id).map(|e| e.at);
     let live = live_lock().get(run_id).filter(|s| s.is_busy()).map(|s| (s.reported_at, s.task_count > 0));
     match (live, stop) {
-        (Some((at, tasks)), stop) => Some((at.max(stop.unwrap_or(0)), tasks)),
-        (None, Some(at)) => Some((at, false)),
-        (None, None) => None,
+        (Some((at, _)), Some(stop)) => Some((at.max(stop), true)),
+        (None, Some(stop)) => Some((stop, true)),
+        (live, None) => live,
     }
 }
 

@@ -1636,7 +1636,7 @@ async fn process_locked_for_with_outcome<H: HookHost>(
         if let Some(r) = &run {
             agy_older = Box::pin(agy_turns::older_owner(app, r, body)).await?;
             if agy_older.is_none() && matches!(&kind, HookKind::TurnComplete { .. }) {
-                lifecycle::agy_busy::clear(&r.id);
+                lifecycle::agy_busy::clear_stored(app.db(), &r.id).await?;
             }
         }
     }
