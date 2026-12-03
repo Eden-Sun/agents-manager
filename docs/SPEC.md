@@ -95,7 +95,9 @@ hookrecv 不直接寫入這一欄），另開一條
 blocked、選單、舊快照、未知送達及讀取失敗不補標。回合結束後，確認 pane 已閒置且沒有新回合，
 僅以自身補標的狀態時間戳與世代做 CAS 還原 idle；接續 poller 可承接補標所有權，舊 poller 不得清掉新回合的標記。
 
-Claude 卡在 `working` 時，survey 每輪檢查這個狀態已超過 120 秒且沒有 in-flight 回合的 run（#2265）。最後一個回合若存在，必須已收掉超過 120 秒，且門檻內沒有回合中的 hook。herdr 回報 idle／done／working，而畫面有輸入框（也可有未送的草稿）、沒有 spinner、選單或背景工作時，以同一組世代 CAS 改回 idle，寫 warn log 並喚醒 queue。收掉回合的修正涵蓋恢復對話後還沒有回合的 run。若 herdr 當時仍報 working，同一個 run 收到後續的 working 事件或重連對帳時會重讀畫面。畫面仍閒置且沒有新回合才保留 idle，避免從工具輸出裡的舊 spinner 誤開 external 回合。
+Claude 卡在 `working` 時，survey 每輪檢查超過 120 秒且沒有 in-flight 回合的 run（#2265）。最後一個回合若存在，必須已收掉超過 120 秒，且門檻內沒有回合中的 hook。收編時即記入狀態時間。既有直接收編的 working run 缺時間時，以收編時間補記，並仍檢查最後回合與 hook。
+同一份判讀供初次校正與後續 working 重報使用。只看 Claude 輸入框緊鄰的結構區與目前的選單。可辨識的輸入框或草稿、且沒有工作證據才證實 idle。模式列的 interrupt、前景工具、spinner、compact 畫面或有效的 PreCompact、背景工作與選單都算工作證據。畫面讀不到或框架不完整時，先保留目前狀態與佇列，下一輪重讀。
+校正用世代 CAS 與同一交易內的收據，記下 idle 時戳、pane 身分與當時的回合及 hook 基準。重啟後重讀畫面，只有同一段 idle 且沒有新活動才壓制 working 重報。新回合、使用者輸入或離開該 idle 都會讓收據失效。即使 working 事件先於重畫，該 run 的使用者輸入 hook 也能建立外部回合，與終端事件或重播共用同一個在飛回合。
 
 Claude 的 live pane 有一般編號選單時，herdr cache 可能停在 done／idle，不論回合仍在進行或已結束（#2017）。沿用同一份補標所有權與 fence：只有最近 30 分鐘結束的最後一回合、最後一回合為 completed_fallback，或最後一回合仍在 in_flight 且 delivery 為 ok，才可將 idle／unknown 補成 blocked；完整輸入框與已有專責處理的對話框排除。每 60 秒輪轉掃描，單輪最多八次讀取，遠端序列讀且每次最多五秒，不保留畫面；失敗不加速。選單消失須連續兩次新鮮有效讀取，才以原狀態時間戳與世代 CAS 將自己的 blocked 改回 unknown，不叫醒 queue；讀取失敗或證據不足不還原。這是修正快取脫節，不是另一套 activity 權威，也不按鍵。
 

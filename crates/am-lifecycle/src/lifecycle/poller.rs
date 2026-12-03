@@ -31,11 +31,16 @@ pub async fn settle_stale_working(app: &impl LcHost, run: &db::Run) -> anyhow::R
     observed_status::settle_stale_working(app, run).await
 }
 
-pub fn ignores_repeated_working<'a>(
-    app: &'a (impl crate::capabilities::Db + crate::capabilities::HerdrRoutes + crate::hosts::HostsAccess),
+pub(super) use observed_status::idle_receipt_activity;
+pub use observed_status::{ClaudeIdleEvidence, ClaudeWorkingReport, claude_idle_evidence};
+
+pub fn claude_working_report<'a>(
+    app: &'a (impl crate::capabilities::Db + crate::capabilities::HerdrRoutes + crate::hosts::HostsAccess + crate::background_jobs::JobCounts),
     run: &'a db::Run,
-) -> impl std::future::Future<Output = anyhow::Result<bool>> + Send + 'a {
-    Box::pin(observed_status::ignores_repeated_working(app, run))
+) -> impl std::future::Future<Output = ClaudeWorkingReport> + Send + 'a {
+    Box::pin(async move {
+        observed_status::claude_working_report(app, run).await.unwrap_or(ClaudeWorkingReport::Unknown)
+    })
 }
 
 /// herdr 報 blocked、畫面上卻沒有可回答的提示：改掉狀態（`observed_status::settle_false_blocked`）。回 `true`＝這次改了。
@@ -353,16 +358,7 @@ pub async fn begin_external_turn(app: &impl LcHost, run: &db::Run) {
         }
     };
     let tid = db::ulid();
-    if let Err(e) = sqlx::query(
-        "INSERT INTO turns (id, conversation_id, run_id, origin, status, delivery, created_at)
-         VALUES (?,?,?,'external','in_flight','ok',?)",
-    )
-    .bind(&tid)
-    .bind(&conv)
-    .bind(&run.id)
-    .bind(db::now())
-    .execute(app.db())
-    .await
+    if let Err(e) = insert_external_turn(app.db(), &tid, &conv, &run.id, None).await
     {
         tracing::debug!(run = %run.id, error = %e, "external turn not opened");
         return;
@@ -402,6 +398,22 @@ pub async fn begin_external_turn(app: &impl LcHost, run: &db::Run) {
     }
     emit_turn(app, &tid).await;
     arm_progress(app, &run.id, &run.bot_id, &tid).await;
+}
+
+pub(crate) async fn insert_external_turn<'e>(
+    db: impl sqlx::Executor<'e, Database = sqlx::Sqlite>,
+    turn_id: &str,
+    conversation_id: &str,
+    run_id: &str,
+    submit_event_id: Option<&str>,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "INSERT INTO turns (id, conversation_id, run_id, origin, status, delivery, created_at, claude_submit_event_id)
+         VALUES (?,?,?,'external','in_flight','ok',?,?)",
+    )
+    .bind(turn_id).bind(conversation_id).bind(run_id).bind(db::now()).bind(submit_event_id)
+    .execute(db).await?;
+    Ok(())
 }
 
 /// 外部回合的畫面回音存成使用者訊息：別的 bot 打進來的字一樣標 `relay_from`（[`crate::turn_close::insert_user_echo_tx`]）。

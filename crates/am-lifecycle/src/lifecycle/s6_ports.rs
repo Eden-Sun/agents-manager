@@ -548,6 +548,7 @@ pub trait QueueContext:
     crate::capabilities::Db
     + crate::capabilities::HerdrRoutes
     + crate::hosts::HostsAccess
+    + crate::background_jobs::JobCounts
     + crate::capabilities::BotLocks
     + crate::lifecycle::send_now::ports::MaintenancePort
     + crate::lifecycle::send_now::ports::PaneWatchPort
@@ -691,6 +692,7 @@ impl<T> QueueContext for T where
     T: crate::capabilities::Db
         + crate::capabilities::HerdrRoutes
         + crate::hosts::HostsAccess
+        + crate::background_jobs::JobCounts
         + crate::capabilities::BotLocks
         + crate::lifecycle::send_now::ports::MaintenancePort
         + crate::lifecycle::send_now::ports::PaneWatchPort

@@ -471,6 +471,143 @@ use crate::lifecycle::poller::observed_status::test_seams::*;
         assert_eq!(status(&f).await, "idle");
     }
 
+    const FRAME: &str = "────────────────────────────────────────────────────";
+    const MODE_BUSY: &str = "  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt";
+    const MODE_IDLE: &str = "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents";
+
+    #[tokio::test]
+    async fn active_claude_chrome_prevents_the_stale_working_correction() {
+        let f = fixture().await;
+        for (body, footer) in [
+            ("● Bash(openssl speed -seconds 15 sha256)\n  ⎿  Running…", MODE_BUSY),
+            ("● Bash(benchmark fixture)\n  ⎿  Running…", MODE_IDLE),
+            ("✻ Compacting conversation…", MODE_IDLE),
+            ("✶ Infusing… (1s)", MODE_BUSY),
+            ("● Waiting for the API", MODE_BUSY),
+            ("● Done", "  ⏵⏵ auto mode on (shift+tab to cycle) · 1 shell"),
+        ] {
+            let screen = format!("{body}\n\n{FRAME}\n❯\n{FRAME}\n{footer}\n");
+            let run = stale_working(&f, 10, &screen).await;
+            assert!(!settle_stale_working(&f.env.app, &run).await.unwrap(), "{screen}");
+            assert_eq!(status(&f).await, "working");
+            assert_eq!(crate::lifecycle::queue::take_scheduled_flush_count(&run.bot_id), 0);
+        }
+    }
+
+    #[tokio::test]
+    async fn a_valid_precompact_hook_holds_working_even_with_an_empty_composer() {
+        let f = fixture().await;
+        let run = stale_working(&f, 10, IDLE).await;
+        am_base::compacting::begin(&run.id, chrono::Utc::now() - chrono::Duration::minutes(3));
+        let result = settle_stale_working(&f.env.app, &run).await.unwrap();
+        am_base::compacting::end(&run.id);
+        assert!(!result);
+        assert_eq!(status(&f).await, "working");
+    }
+
+    async fn report_working(app: &std::sync::Arc<crate::state::App>, run: &db::Run) {
+        let event = crate::herdr::Event {
+            event: "pane.agent_status_changed".into(),
+            data: json!({"pane_id": run.pane_id, "agent": "claude", "agent_status": "working"}),
+        };
+        crate::runners::events::handle_status(app, crate::config::LOCAL_HOST, "test", &event).await;
+    }
+
+    #[tokio::test]
+    async fn unreadable_claude_working_repeats_do_not_mutate_the_run() {
+        let f = fixture().await;
+        f.env.herdr.agents.lock().unwrap()[0]["agent_status"] = json!("working");
+        let run = stale_working(&f, 10, IDLE).await;
+        assert!(settle_stale_working(&f.env.app, &run).await.unwrap());
+        f.env.herdr.fail_next("pane.read", tt::Fault::Refuse);
+        report_working(&f.env.app, &run).await;
+        assert_eq!(status(&f).await, "idle");
+        assert!(db::in_flight_turn(&f.env.app.db, &run.id).await.unwrap().is_none());
+    }
+
+    #[tokio::test]
+    async fn the_first_working_report_after_restart_still_requires_live_evidence() {
+        for reconcile_first in [false, true] {
+            let f = fixture().await;
+            let run = stale_working(&f, 10, IDLE).await;
+            assert!(settle_stale_working(&f.env.app, &run).await.unwrap());
+            f.env.herdr.agents.lock().unwrap()[0] = json!({
+                "name": "agent", "agent": "claude", "agent_status": "working", "pane_id": run.pane_id,
+                "workspace_id": "ws-1", "tab_id": "tab-1",
+            });
+            let app = tt::restart_app(&f.env).await;
+            if reconcile_first {
+                crate::reconcile::reconcile_host_locked(&app, crate::config::LOCAL_HOST).await.unwrap();
+                report_working(&app, &run).await;
+            } else {
+                report_working(&app, &run).await;
+                crate::reconcile::reconcile_host_locked(&app, crate::config::LOCAL_HOST).await.unwrap();
+            }
+            assert_eq!(status(&f).await, "idle");
+            assert!(db::in_flight_turn(&app.db, &run.id).await.unwrap().is_none());
+        }
+    }
+
+    #[tokio::test]
+    async fn terminal_submit_is_recorded_even_if_working_arrives_before_redraw() {
+        let f = fixture().await;
+        let app = &f.env.app;
+        let pane = f.run.pane_id.as_deref().unwrap();
+        f.env.herdr.agents.lock().unwrap()[0]["agent_status"] = json!("working");
+        sqlx::query("UPDATE runs SET native_session_id='fixture-native' WHERE id=?")
+            .bind(&f.run.id).execute(&app.db).await.unwrap();
+        let run = stale_working(&f, 10, IDLE).await;
+        assert!(settle_stale_working(app, &run).await.unwrap());
+
+        for (idx, screen) in [DRAFT, IDLE].into_iter().enumerate() {
+            f.env.herdr.set_screen(pane, screen);
+            report_working(app, &run).await;
+            let hook = crate::hookrecv::HookBody {
+                provider: "claude".into(),
+                bot_id: run.bot_id.clone(),
+                run_id: Some(run.id.clone()),
+                received_at: Some(db::now()),
+                truncated: false,
+                payload: json!({
+                    "hook_event_name": "UserPromptSubmit", "session_id": "fixture-native",
+                    "prompt_id": format!("prompt-{idx}"), "prompt": format!("Terminal request {idx}"),
+                }),
+            };
+            let event_id = db::ulid();
+            crate::hookrecv::process_for(app, &hook, Some(&event_id)).await.unwrap();
+            report_working(app, &run).await;
+            crate::hookrecv::process_for(app, &hook, Some(&event_id)).await.unwrap();
+            let external = db::in_flight_turn(&app.db, &run.id).await.unwrap().unwrap();
+            assert_eq!(external.origin, "external");
+            let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM turns WHERE run_id=? AND origin='external'")
+                .bind(&run.id).fetch_one(&app.db).await.unwrap();
+            assert_eq!(count, idx as i64 + 1);
+            let mut stop = hook.clone();
+            stop.payload = json!({
+                "hook_event_name": "Stop", "session_id": "fixture-native",
+                "prompt_id": format!("prompt-{idx}"), "last_assistant_message": "Done.",
+            });
+            let stop_event = db::ulid();
+            crate::hookrecv::process_for(app, &stop, Some(&stop_event)).await.unwrap();
+            assert_eq!(crate::lifecycle::run_state::turn_status(app, &external.id).await, "completed");
+            sqlx::query("UPDATE runs SET agent_status='idle' WHERE id=?")
+                .bind(&run.id).execute(&app.db).await.unwrap();
+            crate::hookrecv::process_for(app, &hook, Some(&event_id)).await.unwrap();
+            assert!(db::in_flight_turn(&app.db, &run.id).await.unwrap().is_none());
+        }
+    }
+
+    #[tokio::test]
+    async fn an_adopted_working_run_with_no_status_timestamp_can_settle() {
+        let f = fixture().await;
+        let run = stale_working(&f, 10, IDLE).await;
+        sqlx::query("UPDATE runs SET adopted=1, agent_status_since=NULL, started_at=? WHERE id=?")
+            .bind(db::iso_in(-900)).bind(&run.id).execute(&f.env.app.db).await.unwrap();
+        let run = db::run(&f.env.app.db, &run.id).await.unwrap().unwrap();
+        assert!(settle_stale_working(&f.env.app, &run).await.unwrap());
+        assert_eq!(status(&f).await, "idle");
+    }
+
     const QUOTED_PANE_OUTPUT: &str = "\
 ● Bash(herdr pane read w2:pChild | tail -25)
   ⎿  * Drizzling… (2m 10s · ↓ 1.4k tokens)

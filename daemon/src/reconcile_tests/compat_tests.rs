@@ -873,7 +873,9 @@ async fn a_production_instance_still_adopts_through_reconcile_and_the_default_se
     sqlx::query("INSERT INTO bot_sleeps (bot_id, idle_minutes, slept_at) VALUES (?,90,?)")
         .bind(&bot).bind(db::now()).execute(&app.db).await.unwrap();
     super::reconcile_host(&app, crate::config::LOCAL_HOST).await.unwrap();
-    assert_eq!(run_of(&app, &bot).await.expect("reconcile 照收").adopted, 1);
+    let managed = run_of(&app, &bot).await.expect("reconcile 照收");
+    assert_eq!(managed.adopted, 1);
+    assert_eq!(managed.agent_status_since.as_deref(), Some(managed.started_at.as_str()));
 
     assert_eq!(sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM bot_sleeps WHERE bot_id=?")
         .bind(&bot).fetch_one(&app.db).await.unwrap(), 0);
@@ -974,6 +976,7 @@ async fn an_agent_that_left_while_reconcile_waited_for_the_lock_is_not_adopted()
     );
 }
 
+
 #[tokio::test]
 async fn default_session_does_not_adopt_a_stale_list_entry_after_sleep() {
     for replacement in [None, Some("another-session"), Some("original-session")] {
@@ -1023,6 +1026,7 @@ async fn default_session_does_not_adopt_a_stale_list_entry_after_sleep() {
         crate::default_session::sync(app).await.unwrap();
         assert!(db::active_run(&app.db, &first.bot_id).await.unwrap().is_none());
         assert!(crate::supervisor::idle_sleep::all_asleep(app).await.contains_key(&first.bot_id));
+        assert_eq!(first.agent_status_since.as_deref(), Some(first.started_at.as_str()));
     }
 }
 
