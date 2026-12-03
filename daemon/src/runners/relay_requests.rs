@@ -231,12 +231,33 @@ fn join_replies(parts: &[String], limit: usize) -> String {
     let titled = |i: usize, text: &str| format!("【第 {}／{n} 段】\n{text}", i + 1);
     let all = parts.iter().enumerate().map(|(i, p)| titled(i, p)).collect::<Vec<_>>().join("\n\n");
     if all.chars().count() <= limit { return all }
-    let keep_first = first.chars().count().min(limit - last.chars().count().min(limit / 2));
+    let middle: Vec<String> = parts[1..n - 1]
+        .iter()
+        .enumerate()
+        .map(|(k, p)| {
+            let head: String = p.chars().take(MIDDLE_EXCERPT_CHARS).collect();
+            let more = if p.chars().count() > MIDDLE_EXCERPT_CHARS { "…" } else { "" };
+            titled(k + 1, &format!("{head}{more}"))
+        })
+        .collect();
+    let middle_len: usize = middle.iter().map(|m| m.chars().count() + 2).sum();
+    let pointer = if n > 2 { MIDDLE_POINTER } else { "" };
+    let room = limit.saturating_sub(middle_len + pointer.chars().count() + 2);
+    let keep_last = last.chars().count().min(room / 2);
+    let keep_first = first.chars().count().min(room - keep_last);
     let mut kept = vec![titled(0, &clip_reply(first, keep_first))];
-    if n > 2 { kept.push(format!("（中間 {} 段略，請讀取目標對話）", n - 2)); }
-    kept.push(titled(n - 1, &clip_reply(last, limit - keep_first)));
+    kept.extend(middle);
+    if n > 2 { kept.push(pointer.to_string()); }
+    kept.push(titled(n - 1, &clip_reply(last, keep_last)));
     kept.join("\n\n")
 }
+
+/// 超過上限時，中段每段只留開頭這麼多字當摘錄（完整內容在目標回合）。
+const MIDDLE_EXCERPT_CHARS: usize = 20;
+const MIDDLE_POINTER: &str = "（中段完整內容見目標回合，請讀取目標對話）";
+
+/// 目標還有排著、尚未併進回合的插話（`codex_steers`）時，結果通知先等；超過這個秒數就不再等，照送（插話之後仍會併進去）。
+const INSERT_ABSORB_WAIT_SECS: i64 = 600;
 
 /// 已通知過的請求：目標之後自己接續的回合（不是別人送進來的）完成時，以「請求結果通知（後續）」再通知來源。
 /// 同一個 request 同時只追一批：進行中的自續回合先等；與上一則間隔不足 `merge_sec` 的合併成下一則；每則以最新回合 ID 為冪等鍵。
@@ -459,6 +480,7 @@ async fn reconcile(app: &Arc<App>, id: &str) -> anyhow::Result<()> {
         sqlx::query_scalar("SELECT COUNT(*)>1 FROM messages m JOIN conversations c ON c.id=m.conversation_id JOIN bots b ON b.id=c.bot_id WHERE m.turn_id=? AND m.role='user' AND NOT (b.kind='agy' AND COALESCE(m.sent_via,'')='supplement')")
             .bind(turn_id).fetch_one(&app.db).await?
     } else { false };
+    let target_turn = turn.clone();
     let supplemented: Option<Vec<String>> = match &turn {
         Some(turn_id) => supplemented_replies(app, turn_id).await?,
         None => None,
@@ -508,6 +530,10 @@ async fn reconcile(app: &Arc<App>, id: &str) -> anyhow::Result<()> {
         }
     }
     if !db::active_run(&app.db, &from).await?.is_some_and(|run| run.state == "running") { return Ok(()) }
+    let to_conv = db::conversation_id(&app.db, &to).await?;
+    let insert_unabsorbed: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM turns t JOIN codex_steers s ON s.bot_id=? AND s.client_request_id=t.client_request_id WHERE t.conversation_id=? AND t.status='queued' AND t.created_at>?)")
+        .bind(&to).bind(&to_conv).bind(db::iso_in(-INSERT_ABSORB_WAIT_SECS)).fetch_one(&app.db).await?;
+    if insert_unabsorbed { return Ok(()) }
     let slot_busy: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM turns WHERE conversation_id=? AND status='queued' AND queue_class='daemon' AND client_request_id<>?)")
         .bind(&conv).bind(&notice_key).fetch_one(&app.db).await?;
     if slot_busy { return Ok(()) }
@@ -515,8 +541,8 @@ async fn reconcile(app: &Arc<App>, id: &str) -> anyhow::Result<()> {
     let answer = if status == "denied" { format!("請求未投遞：{}。", failure.as_deref().unwrap_or("目前的授權或參與者狀態不允許")) } else if status == "unavailable" { "目標回合紀錄已不存在，無法確認回覆內容。".to_string() } else if status == "unconfirmed" { "送出未確認；請檢查目標輸入框，勿盲目重送。".to_string() } else if status == "failed" { "目標回合失敗；沒有可確認的完整回覆。".to_string() } else if mixed { "目標回合混入其他輸入，無法可靠歸屬回覆；請查看該回合。".to_string() } else if let Some(reply) = reply.filter(|s| !s.trim().is_empty()) {
         let limit = crate::child_done::notice_reply_limit(&kind);
         let (note, excerpt) = match &supplemented {
-            Some(parts) => ("中間有使用者補充：以下依序是這一回合的每一段回覆，後面的段落可能是在回答補充。\n", join_replies(parts, limit)),
-            None => ("", clip_reply(&reply, limit)),
+            Some(parts) => (format!("中間有使用者補充：以下依序是這一回合的每一段回覆，後面的段落可能是在回答補充。完整內容在目標回合 {}。\n", target_turn.as_deref().unwrap_or("-")), join_replies(parts, limit)),
+            None => (String::new(), clip_reply(&reply, limit)),
         };
         let fence = crate::child_alerts::fence_for(&excerpt);
         let preface = if status == "completed_fallback" { "目標回合以備援方式判定結束，擷取內容可能不完整（不代表整項工作已完成）：" } else { "目標的這一回合已回覆（不代表整項工作已完成）：" };
@@ -552,12 +578,76 @@ mod tests {
         let all = join_replies(&parts(&["A", "B", "C"]), 100);
         assert!(all.find('A') < all.find('B') && all.find('B') < all.find('C') && !all.contains('略'), "{all}");
         let count = |s: &str, c: char| s.chars().filter(|x| *x == c).count();
-        let long = join_replies(&["a".repeat(80), "m".repeat(80), "z".repeat(80)], 100);
-        assert_eq!((count(&long, 'a'), count(&long, 'm'), count(&long, 'z')), (50, 0, 50), "{long}");
-        assert!(long.contains("中間 1 段略"));
+        let middle = format!("{}{}", "x".repeat(20), "m".repeat(80));
+        let long = join_replies(&["a".repeat(80), middle, "z".repeat(80)], 200);
+        assert!(long.contains("【第 2／3 段】"), "{long}");
+        assert_eq!(count(&long, 'm'), 0, "中段只列短摘錄，不整段塞進來：{long}");
+        assert!(long.contains(&"x".repeat(20)), "{long}");
+        assert!(long.contains("完整內容見目標回合"), "{long}");
         let short_end = join_replies(&["a".repeat(120), "zz".into()], 100);
-        assert_eq!((count(&short_end, 'a'), count(&short_end, 'z')), (98, 2), "{short_end}");
-        assert!(!short_end.contains("段略"));
+        assert_eq!(count(&short_end, 'z'), 2, "{short_end}");
+        assert!(count(&short_end, 'a') >= 50, "{short_end}");
+    }
+
+    #[tokio::test]
+    async fn result_waits_while_an_insert_for_the_target_is_still_unabsorbed() {
+        let env = crate::testing::env().await;
+        let a = crate::testing::claude_bot(&env.app, &env.project_id, "absorb-a").await;
+        let b = crate::testing::claude_bot(&env.app, &env.project_id, "absorb-b").await;
+        let arun = crate::testing::fake_run(&env.app, &a.id).await;
+        let brun = crate::testing::fake_run(&env.app, &b.id).await;
+        sqlx::query("UPDATE runs SET agent_status='working' WHERE id=?").bind(&arun).execute(&env.app.db).await.unwrap();
+        let ac = db::conversation_id(&env.app.db, &a.id).await.unwrap();
+        let bc = db::conversation_id(&env.app.db, &b.id).await.unwrap();
+        let target = db::ulid();
+        sqlx::query("INSERT INTO turns(id,conversation_id,run_id,origin,status,delivery,created_at,completed_at) VALUES(?,?,?,'web','completed','ok',?,?)")
+            .bind(&target).bind(&bc).bind(&brun).bind(db::now()).bind(db::now()).execute(&env.app.db).await.unwrap();
+        sqlx::query("INSERT INTO messages(id,conversation_id,turn_id,role,content,source,created_at) VALUES(?,?,?,'user','first request','hook',?)")
+            .bind(db::ulid()).bind(&bc).bind(&target).bind(db::now()).execute(&env.app.db).await.unwrap();
+        sqlx::query("INSERT INTO messages(id,conversation_id,turn_id,role,content,source,created_at) VALUES(?,?,?,'assistant','ALPHA reply','hook',?)")
+            .bind(db::ulid()).bind(&bc).bind(&target).bind(db::now()).execute(&env.app.db).await.unwrap();
+        let queued = db::ulid();
+        sqlx::query("INSERT INTO turns(id,conversation_id,run_id,origin,status,delivery,client_request_id,created_at) VALUES(?,?,?,'web','queued','ok','steer-1',?)")
+            .bind(&queued).bind(&bc).bind(&brun).bind(db::now()).execute(&env.app.db).await.unwrap();
+        sqlx::query("INSERT INTO codex_steers(bot_id,client_request_id,turn_id,text_hash,delivery,message_id,created_at) VALUES(?,'steer-1',?,'h','pending',NULL,?)")
+            .bind(&b.id).bind(&target).bind(db::now()).execute(&env.app.db).await.unwrap();
+        let id = db::ulid();
+        sqlx::query("INSERT INTO relay_requests(id,from_bot_id,to_bot_id,client_request_id,prompt_text,attachments_json,to_turn_id,state,created_at) VALUES(?,?,?,'key','first request','[]',?,'delivered',?)")
+            .bind(&id).bind(&a.id).bind(&b.id).bind(&target).bind(db::now()).execute(&env.app.db).await.unwrap();
+        sweep(&env.app).await;
+        assert_eq!(relay_result_notices(&env.app.db, &ac).await, 0, "插話還沒併進目標回合，結果先不送");
+        sqlx::query("DELETE FROM turns WHERE id=?").bind(&queued).execute(&env.app.db).await.unwrap();
+        sqlx::query("DELETE FROM codex_steers WHERE client_request_id='steer-1'").execute(&env.app.db).await.unwrap();
+        sweep(&env.app).await;
+        assert_eq!(relay_result_notices(&env.app.db, &ac).await, 1, "併完之後送一次");
+        sweep(&env.app).await;
+        assert_eq!(relay_result_notices(&env.app.db, &ac).await, 1, "同一個通知鍵不重送");
+    }
+
+    #[tokio::test]
+    async fn a_stale_unabsorbed_insert_does_not_hold_the_result_forever() {
+        let env = crate::testing::env().await;
+        let a = crate::testing::claude_bot(&env.app, &env.project_id, "stale-a").await;
+        let b = crate::testing::claude_bot(&env.app, &env.project_id, "stale-b").await;
+        let arun = crate::testing::fake_run(&env.app, &a.id).await;
+        let brun = crate::testing::fake_run(&env.app, &b.id).await;
+        sqlx::query("UPDATE runs SET agent_status='working' WHERE id=?").bind(&arun).execute(&env.app.db).await.unwrap();
+        let ac = db::conversation_id(&env.app.db, &a.id).await.unwrap();
+        let bc = db::conversation_id(&env.app.db, &b.id).await.unwrap();
+        let target = db::ulid();
+        sqlx::query("INSERT INTO turns(id,conversation_id,run_id,origin,status,delivery,created_at,completed_at) VALUES(?,?,?,'web','completed','ok',?,?)")
+            .bind(&target).bind(&bc).bind(&brun).bind(db::now()).bind(db::now()).execute(&env.app.db).await.unwrap();
+        sqlx::query("INSERT INTO messages(id,conversation_id,turn_id,role,content,source,created_at) VALUES(?,?,?,'assistant','ALPHA reply','hook',?)")
+            .bind(db::ulid()).bind(&bc).bind(&target).bind(db::now()).execute(&env.app.db).await.unwrap();
+        sqlx::query("INSERT INTO turns(id,conversation_id,run_id,origin,status,delivery,client_request_id,created_at) VALUES(?,?,?,'web','queued','ok','steer-2',?)")
+            .bind(db::ulid()).bind(&bc).bind(&brun).bind(db::iso_in(-3600)).execute(&env.app.db).await.unwrap();
+        sqlx::query("INSERT INTO codex_steers(bot_id,client_request_id,turn_id,text_hash,delivery,message_id,created_at) VALUES(?,'steer-2',?,'h','pending',NULL,?)")
+            .bind(&b.id).bind(&target).bind(db::now()).execute(&env.app.db).await.unwrap();
+        let id = db::ulid();
+        sqlx::query("INSERT INTO relay_requests(id,from_bot_id,to_bot_id,client_request_id,prompt_text,attachments_json,to_turn_id,state,created_at) VALUES(?,?,?,'key','first request','[]',?,'delivered',?)")
+            .bind(&id).bind(&a.id).bind(&b.id).bind(&target).bind(db::now()).execute(&env.app.db).await.unwrap();
+        sweep(&env.app).await;
+        assert_eq!(relay_result_notices(&env.app.db, &ac).await, 1, "排太久的插話不能無限擋住結果");
     }
 
     #[tokio::test]
@@ -779,6 +869,10 @@ mod tests {
         let (state, err_str): (String, Option<String>) = sqlx::query_as("SELECT state, error FROM relay_requests WHERE id=?").bind(&request).fetch_one(&env.app.db).await.unwrap();
         assert_eq!(state, "failed");
         assert_eq!(err_str.as_deref(), Some("start_failed:api_bot_disabled"));
+    }
+
+    async fn relay_result_notices(db: &sqlx::SqlitePool, conv: &str) -> i64 {
+        sqlx::query_scalar("SELECT COUNT(*) FROM turns WHERE conversation_id=? AND client_request_id LIKE 'relay-result:%'").bind(conv).fetch_one(db).await.unwrap()
     }
 
     async fn finish(db: &sqlx::SqlitePool, turn: &str) {
