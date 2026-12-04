@@ -1064,6 +1064,11 @@ gated_types!(,);
 /// `prompt_inner` 分三段、各段被呼叫端裝箱（#1461／#1465 的 1 MiB stack 守門）：整段寫在一個 async fn 裡時，debug 建置下
 /// 它的 poll 框有 500 KiB 以上（每個 await 的暫存都各佔一份），握手那一拍光進來就吃掉預算的大半。分開之後同一時間只有一段的框在棧上。
 #[allow(clippy::too_many_arguments)]
+enum GateStep<T> {
+    Stop(Gated),
+    Next(T),
+}
+
 fn prompt_gate<'a>(
     app: &'a impl LcHost,
     bot_id: &'a str,
@@ -1105,6 +1110,28 @@ async fn prompt_gate_body(
     clear_draft: Option<&str>,
     expected_run: Option<&str>,
 ) -> LcResult<Gated> {
+    let (bot, conv, files, deliver) = match prompt_gate_pre(app, bot_id, text, client_request_id, attachment_ids, relay, admission, queue_awaits_idle).await? {
+        GateStep::Stop(gated) => return Ok(gated),
+        GateStep::Next(pre) => pre,
+    };
+    let run = match prompt_gate_run(app, &bot, bot_id, &conv, text, &deliver, client_request_id, relay, &files, queue_if_busy, queue_awaits_idle, expected_run).await? {
+        GateStep::Stop(gated) => return Ok(gated),
+        GateStep::Next(run) => run,
+    };
+    let (interrupted, send_now, send_now_active, send_now_mode) = match prompt_gate_send(app, &bot, bot_id, &conv, text, &deliver, client_request_id, relay, &files, &run, want_send_now, queue_if_busy, queue_awaits_idle).await? {
+        GateStep::Stop(gated) => return Ok(gated),
+        GateStep::Next(sent) => sent,
+    };
+    prompt_gate_deliver(app, bot, conv, files, deliver, run, text, client_request_id, clear_draft, interrupted, send_now, send_now_mode, send_now_active).await
+}
+
+#[allow(clippy::too_many_arguments)]
+fn prompt_gate_pre<'a>(app: &'a impl LcHost, bot_id: &'a str, text: &'a str, client_request_id: &'a str, attachment_ids: &'a [String], relay: RelaySrc<'a>, admission: Admission, queue_awaits_idle: bool) -> impl std::future::Future<Output = LcResult<GateStep<(db::Bot, String, Vec<crate::attach::Attachment>, String)>>> + 'a {
+    Box::pin(prompt_gate_pre_body(app, bot_id, text, client_request_id, attachment_ids, relay, admission, queue_awaits_idle))
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn prompt_gate_pre_body(app: &impl LcHost, bot_id: &str, text: &str, client_request_id: &str, attachment_ids: &[String], relay: RelaySrc<'_>, admission: Admission, queue_awaits_idle: bool) -> LcResult<GateStep<(db::Bot, String, Vec<crate::attach::Attachment>, String)>> {
     if client_request_id.trim().is_empty() {
         return Err(LcError::Bad("client_request_id must not be empty".into()));
     }
@@ -1131,10 +1158,10 @@ async fn prompt_gate_body(
         .map_err(up)?
     {
         check_same_text(app, &t, text).await?;
-        return answer_for_turn(app, &t).await.map(Gated::Done);
+        return answer_for_turn(app, &t).await.map(|o| GateStep::Stop(Gated::Done(o)));
     }
     if let Some(out) = super::agy_insert::already_inserted(app, &bot, client_request_id, text).await? {
-        return Ok(Gated::Done(out));
+        return Ok(GateStep::Stop(Gated::Done(out)));
     }
     app.note_keep_warm_prompt(bot_id, client_request_id).await;
 
@@ -1145,6 +1172,16 @@ async fn prompt_gate_body(
         return Err(refusal);
     }
 
+    Ok(GateStep::Next((bot, conv, files, deliver)))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn prompt_gate_run<'a>(app: &'a impl LcHost, bot: &'a db::Bot, bot_id: &'a str, conv: &'a str, text: &'a str, deliver: &'a str, client_request_id: &'a str, relay: RelaySrc<'a>, files: &'a [crate::attach::Attachment], queue_if_busy: bool, queue_awaits_idle: bool, expected_run: Option<&'a str>) -> impl std::future::Future<Output = LcResult<GateStep<db::Run>>> + 'a {
+    Box::pin(prompt_gate_run_body(app, bot, bot_id, conv, text, deliver, client_request_id, relay, files, queue_if_busy, queue_awaits_idle, expected_run))
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn prompt_gate_run_body(app: &impl LcHost, bot: &db::Bot, bot_id: &str, conv: &str, text: &str, deliver: &str, client_request_id: &str, relay: RelaySrc<'_>, files: &[crate::attach::Attachment], queue_if_busy: bool, queue_awaits_idle: bool, expected_run: Option<&str>) -> LcResult<GateStep<db::Run>> {
     let mut run = db::active_run(app.db(), bot_id).await.map_err(up)?.ok_or_else(|| {
         LcError::conflict("bot has no active run", json!({}))
     })?;
@@ -1176,12 +1213,22 @@ async fn prompt_gate_body(
             if bot.kind == "agy" && out.is_ok() {
                 schedule_flush_queued(app, bot_id);
             }
-            return out.map(Gated::Done);
+            return out.map(|o| GateStep::Stop(Gated::Done(o)));
         }
     }
     if run.agent_status == "blocked" {
         return Err(LcError::conflict("agent is blocked; answer the prompt first", json!({"run_id": run.id})));
     }
+    Ok(GateStep::Next(run))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn prompt_gate_send<'a>(app: &'a impl LcHost, bot: &'a db::Bot, bot_id: &'a str, conv: &'a str, text: &'a str, deliver: &'a str, client_request_id: &'a str, relay: RelaySrc<'a>, files: &'a [crate::attach::Attachment], run: &'a db::Run, want_send_now: bool, queue_if_busy: bool, queue_awaits_idle: bool) -> impl std::future::Future<Output = LcResult<GateStep<(Option<db::Turn>, Option<&'static str>, bool, Option<send_now::Mode>)>>> + 'a {
+    Box::pin(prompt_gate_send_body(app, bot, bot_id, conv, text, deliver, client_request_id, relay, files, run, want_send_now, queue_if_busy, queue_awaits_idle))
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn prompt_gate_send_body(app: &impl LcHost, bot: &db::Bot, bot_id: &str, conv: &str, text: &str, deliver: &str, client_request_id: &str, relay: RelaySrc<'_>, files: &[crate::attach::Attachment], run: &db::Run, want_send_now: bool, queue_if_busy: bool, queue_awaits_idle: bool) -> LcResult<GateStep<(Option<db::Turn>, Option<&'static str>, bool, Option<send_now::Mode>)>> {
     let codex_on = want_send_now && bot.kind == "codex" && app.cfg().get().await.codex.instant_interrupt;
     let gate = want_send_now.then(|| {
         let codex_running = app.codex_running_version(&run.id, run.cli_version.as_deref());
@@ -1197,7 +1244,7 @@ async fn prompt_gate_body(
         Some(t) if send_now_ok => Some(t),
         Some(t) => {
             if queue_if_busy {
-                return queue_for_next_turn(app, &conv, bot_id, text, &deliver, client_request_id, relay).await.map(Gated::Done);
+                return queue_for_next_turn(app, &conv, bot_id, text, &deliver, client_request_id, relay).await.map(|o| GateStep::Stop(Gated::Done(o)));
             }
             let mut detail = json!({"turn_id": t.id});
             if let Some(r) = refused {
@@ -1219,12 +1266,12 @@ async fn prompt_gate_body(
         if queue_awaits_idle {
             let out = queued_with_snapshot(app, bot_id, &conv, super::busy_send::queue_awaiting_idle(app, &conv, bot_id, text, &deliver, client_request_id, relay, &files).await).await?;
             schedule_flush_retry(app, bot_id, left);
-            return Ok(Gated::Done(out));
+            return Ok(GateStep::Stop(Gated::Done(out)));
         }
         if queue_if_busy {
             let out = queue_for_next_turn(app, &conv, bot_id, text, &deliver, client_request_id, relay).await?;
             schedule_flush_retry(app, bot_id, left);
-            return Ok(Gated::Done(out));
+            return Ok(GateStep::Stop(Gated::Done(out)));
         }
         return Err(LcError::conflict(
             "resume_unverified",
@@ -1237,13 +1284,23 @@ async fn prompt_gate_body(
             if queue_awaits_idle {
                 let out = queued_with_snapshot(app, bot_id, &conv, super::busy_send::queue_awaiting_idle(app, &conv, bot_id, text, &deliver, client_request_id, relay, &files).await).await?;
                 schedule_flush_retry(app, bot_id, wait);
-                return Ok(Gated::Done(out));
+                return Ok(GateStep::Stop(Gated::Done(out)));
             }
             let out = queue_for_next_turn(app, &conv, bot_id, text, &deliver, client_request_id, relay).await?;
             schedule_flush_retry(app, bot_id, wait);
-            return Ok(Gated::Done(out));
+            return Ok(GateStep::Stop(Gated::Done(out)));
         }
     }
+    Ok(GateStep::Next((interrupted, send_now, send_now_active, send_now_mode)))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn prompt_gate_deliver<'a>(app: &'a impl LcHost, bot: db::Bot, conv: String, files: Vec<crate::attach::Attachment>, deliver: String, run: db::Run, text: &'a str, client_request_id: &'a str, clear_draft: Option<&'a str>, interrupted: Option<db::Turn>, send_now: Option<&'static str>, send_now_mode: Option<send_now::Mode>, send_now_active: bool) -> impl std::future::Future<Output = LcResult<Gated>> + 'a {
+    Box::pin(prompt_gate_deliver_body(app, bot, conv, files, deliver, run, text, client_request_id, clear_draft, interrupted, send_now, send_now_mode, send_now_active))
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn prompt_gate_deliver_body(app: &impl LcHost, bot: db::Bot, conv: String, files: Vec<crate::attach::Attachment>, deliver: String, run: db::Run, text: &str, client_request_id: &str, clear_draft: Option<&str>, interrupted: Option<db::Turn>, send_now: Option<&'static str>, send_now_mode: Option<send_now::Mode>, send_now_active: bool) -> LcResult<Gated> {
     pane_ready_for_prompt(app, &bot, &run, &conv).await?;
     if let Some(t) = sqlx::query_as::<_, db::Turn>(
         "SELECT * FROM turns WHERE conversation_id=? AND delivery='unknown' AND status='in_flight' LIMIT 1",
@@ -1270,6 +1327,7 @@ async fn prompt_gate_body(
 
     Ok(Gated::Go(Box::new(Ready { bot, conv, files, deliver, run, client, plan, interrupted, send_now, send_now_active })))
 }
+
 
 fn prompt_commit_and_deliver<'a>(
     app: &'a impl LcHost,
@@ -1512,7 +1570,7 @@ pub async fn check_same_text(app: &impl crate::capabilities::Db, turn: &db::Turn
 }
 
 /// #1461／#1465 守門：`prompt_inner` 拆段之後，段與段之間傳的 `Ready` 要維持小型值（只放資料列與 client，不放中間 future）。
-/// 真正的棧餘裕由 daemon 的 `*_fits_in_a_one_mib_stack` 守：握手那一拍（`prompt_control_plane`）就在 `the_plain_bot_gate_path_…` 裡。
+/// 真正的棧餘裕由 daemon 的 `*_fits_in_a_768_kib_stack` 守：握手那一拍（`prompt_control_plane`）就在 `the_plain_bot_gate_path_…` 裡。
 #[cfg(test)]
 mod stack_shape_tests {
     #[test]
