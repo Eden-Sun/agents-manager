@@ -1494,6 +1494,11 @@ async fn stage_persona(
                 Err(error) => StagedPersona::FailedWithReason(error.to_string()),
             }
         }
+        "agy" => {
+            let full = full_persona();
+            super::agent_md::install_agy_persona(app, bot, project, shim_dir, &full).await;
+            StagedPersona::NotNeeded
+        }
         _ => StagedPersona::NotNeeded,
     }
 }
@@ -1650,7 +1655,7 @@ async fn start_environment_body(app: &impl StartContext, bot: &db::Bot, project:
         }
         None => env,
     };
-    let mut agent_md = if restricted.is_some() { Default::default() } else { super::agent_md::load(app, project).await };
+    let mut agent_md = if restricted.is_some() { Default::default() } else { super::agent_md::load(app, project, bot.kind == "agy").await };
     let child_base_text = agent_md.text.clone();
     if restricted.is_none() && project.mode == "expert" {
         let role = bot.role.as_deref().unwrap_or("未分配");
@@ -1695,6 +1700,11 @@ async fn start_environment_body(app: &impl StartContext, bot: &db::Bot, project:
     }
     let mut env = env;
     record_daemon_url_injected(app.db(), run_id, &env).await?;
+    if bot.kind == "agy" && restricted.is_none() {
+        if let (Some(path), Some(map)) = (super::agent_md::persona_path(shim_dir.as_deref()), env.as_object_mut()) {
+            map.insert("AM_PERSONA_FILE".into(), serde_json::json!(path));
+        }
+    }
     if agent_md.cli_docs_disabled() {
         if let Some(map) = env.as_object_mut() {
             map.insert("CLAUDE_CODE_DISABLE_CLAUDE_MDS".into(), serde_json::json!("1"));

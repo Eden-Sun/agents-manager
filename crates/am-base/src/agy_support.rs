@@ -650,6 +650,11 @@ pub fn parse_mtimes(out: &str) -> std::collections::HashMap<String, std::time::S
 
 /// `SessionStart` 回傳給 agy 的 `injectSteps` JSON：要求在 `git commit` 尾端加上對應的 `Co-Authored-By` trailer。
 pub fn session_start_attribution_reply(model_name: Option<&str>) -> String {
+    json!({"injectSteps": [attribution_step(model_name)]}).to_string()
+}
+
+/// 那一則 `injectSteps` 的 step（`SessionStart` 回覆的第一則，之後可接人設內容）。
+pub fn attribution_step(model_name: Option<&str>) -> Value {
     let model = model_name.map(str::trim).filter(|m| !m.is_empty() && !m.eq_ignore_ascii_case("auto"));
     let trailer = match model {
         Some(m) => format!("Co-Authored-By: Gemini ({m}) <noreply@google.com>"),
@@ -658,7 +663,7 @@ pub fn session_start_attribution_reply(model_name: Option<&str>) -> String {
     let msg = format!(
         "執行 `git commit` 時，**必須**在 commit message 尾端加上獨立一行：`{trailer}`（前面空一行；已經有 `Co-Authored-By:` 就不重複加）。"
     );
-    json!({"injectSteps": [{"systemMessage": {"systemMessage": msg}}]}).to_string()
+    json!({"systemMessage": {"systemMessage": msg}})
 }
 
 #[cfg(test)]

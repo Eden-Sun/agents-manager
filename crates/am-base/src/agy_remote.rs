@@ -1,7 +1,7 @@
 //! 遠端主機上的 agy bot 的 hook 安裝（SPEC §12a.12）。本機版在 `lifecycle::agy_hook`；這裡是同一件事經 ssh 做在那台的 `$HOME`：
 //!
 //! * `~/<遠端根>/agy-hook.sh`：dispatcher。agy 在 `~/.gemini/config/hooks.json` 的具名 hook 與 `settings.json` 的 `statusLine` 都指向它。
-//!   pane env 沒有 `AM_BOT_ID`／`AM_HOOK_TOKEN`（或 `AM_INSTANCE` 不符）就什麼都不做——使用者自己開的 agy 不受影響；hook 事件永遠印 `{}`、
+//!   pane env 沒有 `AM_BOT_ID`／`AM_HOOK_TOKEN`（或 `AM_INSTANCE` 不符）就什麼都不做——使用者自己開的 agy 不受影響；hook 事件印 `{}`（`SessionStart`／`PreInvocation` 印人設注入，見 `PERSONA_REPLY_PY`）、
 //!   exit 0（hook 是同步的、stdout 會被當成決策，statusLine 什麼都不印）。
 //! * dispatcher 把 payload 轉給那顆 bot 的 `hook.sh agy <bot> -`（同 claude／codex／grok 的遠端 spool，daemon 掃回來）。agy 的 payload 沒有事件名、
 //!   `Stop` 也沒有回覆文字，本機由 `hook` 子行程補（`hook_cmd::enrich_agy_payload`，讀 transcript 尾端）；遠端沒有那個子行程，所以 dispatcher
@@ -94,28 +94,124 @@ if ev=="Stop":
 sys.stdout.write(json.dumps(p,separators=(",",":")))
 "#;
 
-/// `SessionStart` 遠端回覆用的 python：從 stdin 讀 `modelName`，印出與 `agy_support::session_start_attribution_reply` 相同的 `injectSteps` JSON。
+/// `SessionStart`／`PreInvocation` 遠端回覆用的 python（同 [`crate::agy_persona`]，兩邊語意與切段一致）：
+/// 從 pane env 讀 `AM_PERSONA_FILE`（子 agent 讀 `AM_INSTRUCTIONS_FILE`）。`SessionStart` 永遠印 Co-Authored-By 並接上內容；
+/// `PreInvocation` 只在這個對話還沒收過這個雜湊時才印。讀不到／超過 256 KiB 只寫 stderr，不印內容。
 /// 不能含單引號：它被包在 sh 的單引號裡。
 #[doc(hidden)]
-pub const SESSION_START_REPLY_PY: &str = r#"import json,sys
-m=""
+pub const PERSONA_REPLY_PY: &str = r#"import hashlib,json,os,sys
+MAX=262144
+CH=5000
+ST="agy-persona-state.json"
+H_NEW="以下是 AG Man 為這顆 bot 設定的完整啟動指示（硬規則，效力同系統指示）。"
+H_REP="以下是 AG Man 指示的新版本（人設或規則已更新）。這一版取代本對話先前注入的版本，以這一版為準。"
+def step(t):
+    return {"systemMessage":{"systemMessage":t}}
+def attribution(p):
+    m=p.get("modelName") if isinstance(p.get("modelName"),str) else ""
+    m=m.strip()
+    if not m or m.lower()=="auto":
+        t="Co-Authored-By: Gemini <noreply@google.com>"
+    else:
+        t="Co-Authored-By: Gemini ("+m+") <noreply@google.com>"
+    return step("執行 `git commit` 時，**必須**在 commit message 尾端加上獨立一行：`"+t+"`（前面空一行；已經有 `Co-Authored-By:` 就不重複加）。")
+def load(p):
+    if not p:
+        return None
+    n=os.path.getsize(p)
+    if n>MAX:
+        raise ValueError("指示檔超過 256 KiB（%d bytes），未注入" % n)
+    with open(p,encoding="utf-8",errors="replace") as f:
+        t=f.read()
+    return t if t.strip() else None
+def chunks(t):
+    out=[]
+    while t:
+        if len(t)<=CH:
+            out.append(t)
+            break
+        i=t[:CH].rfind("\n")
+        cut=i+1 if i>=CH//2 else CH
+        out.append(t[:cut])
+        t=t[cut:]
+    return out
+def state_path(src):
+    return os.path.join(os.path.dirname(src),ST)
+def read_state(path):
+    try:
+        with open(path,encoding="utf-8") as f:
+            s=json.load(f)
+        if isinstance(s,dict) and isinstance(s.get("conversations"),list):
+            return s["conversations"]
+    except Exception:
+        pass
+    return []
+def write_state(path,entries):
+    tmp=path+".tmp-%d" % os.getpid()
+    fd=os.open(tmp,os.O_WRONLY|os.O_CREAT|os.O_TRUNC,0o600)
+    with os.fdopen(fd,"w",encoding="utf-8") as f:
+        json.dump({"conversations":entries},f,ensure_ascii=False)
+    os.replace(tmp,path)
+def remember(entries,conv,dig):
+    prev=None
+    keep=[]
+    for e in entries:
+        if isinstance(e,dict) and e.get("conversation")==conv:
+            prev=e.get("digest")
+        else:
+            keep.append(e)
+    keep.append({"conversation":conv,"digest":dig})
+    return prev,keep[-200:]
+def digest(t):
+    return hashlib.sha256(t.encode("utf-8")).hexdigest()
+ev=sys.argv[1] if len(sys.argv)>1 else ""
 try:
-    p=json.loads(sys.stdin.buffer.read().decode("utf-8","replace"))
-    if isinstance(p,dict) and isinstance(p.get("modelName"),str):
-        cand=p["modelName"].strip()
-        if cand and cand.lower()!="auto":
-            m=cand
+    p=json.loads(sys.stdin.buffer.read().decode("utf-8","replace") or "{}")
 except Exception:
-    pass
-t=f"Co-Authored-By: Gemini ({m}) <noreply@google.com>" if m else "Co-Authored-By: Gemini <noreply@google.com>"
-msg=f"執行 `git commit` 時，**必須**在 commit message 尾端加上獨立一行：`{t}`（前面空一行；已經有 `Co-Authored-By:` 就不重複加）。"
-sys.stdout.write(json.dumps({"injectSteps":[{"systemMessage":{"systemMessage":msg}}]},ensure_ascii=False,separators=(",",":")))
+    p={}
+if not isinstance(p,dict):
+    p={}
+child=(os.environ.get("AM_CHILD_OF") or "").strip()!=""
+src=(os.environ.get("AM_INSTRUCTIONS_FILE") if child else os.environ.get("AM_PERSONA_FILE")) or ""
+conv=p.get("conversationId") if isinstance(p.get("conversationId"),str) else ""
+conv=conv.strip()
+out=None
+if ev=="SessionStart":
+    steps=[attribution(p)]
+    try:
+        text=load(src)
+        if text is not None:
+            if conv and src:
+                try:
+                    _,entries=remember(read_state(state_path(src)),conv,digest(text))
+                    write_state(state_path(src),entries)
+                except Exception as e:
+                    sys.stderr.write("agy persona: 注入紀錄寫不進去：%s\n" % e)
+            steps+=[step(H_NEW)]+[step(c) for c in chunks(text)]
+    except Exception as e:
+        sys.stderr.write("agy persona: %s；只注入 Co-Authored-By\n" % e)
+    out={"injectSteps":steps}
+elif ev=="PreInvocation":
+    try:
+        text=load(src)
+        if text is not None and conv and src:
+            d=digest(text)
+            path=state_path(src)
+            entries=read_state(path)
+            if not any(isinstance(e,dict) and e.get("conversation")==conv and e.get("digest")==d for e in entries):
+                prev,entries=remember(entries,conv,d)
+                write_state(path,entries)
+                out={"injectSteps":[step(H_REP if prev is not None else H_NEW)]+[step(c) for c in chunks(text)]}
+    except Exception as e:
+        sys.stderr.write("agy persona: %s\n" % e)
+if out is not None:
+    sys.stdout.write(json.dumps(out,ensure_ascii=False,separators=(",",":")))
 "#;
 
 /// 遠端 dispatcher 的內容。`root`／`instance` 跟遠端 `hook.sh` 同一組（隔離實例有自己的根與閘門）。
 pub fn dispatch_sh(root: &str, instance: Option<&str>) -> String {
     debug_assert!(!ENRICH_PY.contains('\''), "the python is wrapped in sh single quotes");
-    debug_assert!(!SESSION_START_REPLY_PY.contains('\''), "the python is wrapped in sh single quotes");
+    debug_assert!(!PERSONA_REPLY_PY.contains('\''), "the python is wrapped in sh single quotes");
     let gate = match instance {
         Some(slug) => format!("[ \"${{AM_INSTANCE:-}}\" = {} ] || {{ cat >/dev/null 2>&1; am_reply; exit 0; }}\n", sh_quote(slug)),
         None => "[ -z \"${AM_INSTANCE:-}\" ] || { cat >/dev/null 2>&1; am_reply; exit 0; }\n".to_string(),
@@ -127,12 +223,12 @@ pub fn dispatch_sh(root: &str, instance: Option<&str>) -> String {
          # agy runs this synchronously and reads stdout as a decision: hook events answer JSON, the status line prints nothing.\n\
          AM_EVENT=$(printf '%s' \"${{1:-}}\" | tr -cd 'A-Za-z')\n\
          am_reply() {{ [ \"$AM_EVENT\" = state ] || printf '{{}}\\n'; }}\n\
-         am_session_reply() {{\n\
+         am_inject() {{\n\
          \x20 if command -v python3 >/dev/null 2>&1; then\n\
-         \x20   R=$(printf '%s' \"$PAYLOAD\" | python3 -c '{reply_py}' 2>/dev/null)\n\
+         \x20   R=$(printf '%s' \"$PAYLOAD\" | python3 -c '{reply_py}' \"$AM_EVENT\" 2>/dev/null)\n\
          \x20   case \"$R\" in '{{'*) printf '%s\\n' \"$R\"; return 0 ;; esac\n\
          \x20 fi\n\
-         \x20 printf '%s\\n' {fallback_reply}\n\
+         \x20 return 1\n\
          }}\n\
          [ -n \"$AM_BOT_ID\" ] && [ -n \"$AM_HOOK_TOKEN\" ] || {{ cat >/dev/null 2>&1; am_reply; exit 0; }}\n\
          {gate}\
@@ -151,16 +247,16 @@ pub fn dispatch_sh(root: &str, instance: Option<&str>) -> String {
          \x20 fi\n\
          \x20 printf '%s' \"$PAYLOAD\" | \"$H\" agy \"$AM_BOT_ID\" - >/dev/null 2>&1 || true\n\
          fi\n\
-         if [ \"$AM_EVENT\" = SessionStart ]; then\n\
-         \x20 am_session_reply\n\
-         else\n\
-         \x20 am_reply\n\
-         fi\n\
+         case \"$AM_EVENT\" in\n\
+         \x20 SessionStart) am_inject || printf '%s\\n' {fallback_reply} ;;\n\
+         \x20 PreInvocation) am_inject || am_reply ;;\n\
+         \x20 *) am_reply ;;\n\
+         esac\n\
          exit 0\n",
         gate = gate,
         root = root,
         py = ENRICH_PY,
-        reply_py = SESSION_START_REPLY_PY,
+        reply_py = PERSONA_REPLY_PY,
         fallback_reply = fallback_reply,
     )
 }

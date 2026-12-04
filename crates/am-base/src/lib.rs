@@ -8,6 +8,7 @@ mod arc_app_impls;
 mod quota_conversions;
 
 pub mod agy_images;
+pub mod agy_persona;
 pub mod identity_fence;
 pub mod ledger;
 pub mod codex_async_question;

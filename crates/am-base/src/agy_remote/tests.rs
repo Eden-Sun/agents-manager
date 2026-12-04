@@ -204,7 +204,7 @@ fn macos_local_without_python3_the_dispatcher_still_adds_the_event_name() {
 #[test]
 fn the_dispatcher_text_has_no_single_quote_inside_its_python_and_marks_itself_ours() {
     assert!(!ENRICH_PY.contains('\''));
-    assert!(!SESSION_START_REPLY_PY.contains('\''));
+    assert!(!PERSONA_REPLY_PY.contains('\''));
     let s = dispatch_sh(ROOT, None);
     assert!(s.starts_with("#!/bin/sh\n") && s.contains("python3 -c '"), "{s}");
     assert!(cfg::DISPATCH_SH == "agy-hook.sh", "statusLine 認我們的指令靠檔名");
@@ -384,4 +384,82 @@ async fn an_identity_home_gets_its_own_hooks_while_the_dispatcher_stays_in_the_r
     assert!(shadow.join(".gemini/config/hooks.json").exists());
     assert!(shadow.join(".gemini/antigravity-cli/settings.json").exists());
     assert!(!home.join(".gemini/config/hooks.json").exists());
+}
+
+fn persona_env(persona: &Path, child_of: Option<&str>, instructions: Option<&Path>) -> Vec<(String, String)> {
+    let mut env = vec![("AM_BOT_ID".to_string(), "b-test".to_string()), ("AM_HOOK_TOKEN".to_string(), "tok".to_string()), ("AM_PERSONA_FILE".to_string(), persona.to_string_lossy().into_owned())];
+    if let Some(parent) = child_of {
+        env.push(("AM_CHILD_OF".to_string(), parent.to_string()));
+    }
+    if let Some(path) = instructions {
+        env.push(("AM_INSTRUCTIONS_FILE".to_string(), path.to_string_lossy().into_owned()));
+    }
+    env
+}
+
+fn run_with(sb: &Sandbox, event: &str, stdin: &str, env: &[(String, String)]) -> String {
+    let env: Vec<(&str, &str)> = env.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
+    let (out, ok) = sb.run(event, stdin, &env, SYS_PATH);
+    assert!(ok, "{out}");
+    out
+}
+
+#[test]
+fn remote_pre_invocation_injects_the_persona_once_per_conversation_and_session_start_carries_it() {
+    if !has_python3() {
+        return;
+    }
+    let sb = Sandbox::new();
+    let persona = sb.bot_dir().join("persona.md");
+    std::fs::write(&persona, "人設：回答結尾加 PONG_TAG").unwrap();
+    let env = persona_env(&persona, None, None);
+
+    let start = run_with(&sb, "SessionStart", r#"{"conversationId":"c-r1","modelName":"gemini-4-neon-low"}"#, &env);
+    let reply: Value = serde_json::from_str(start.trim()).expect("SessionStart 合法 JSON");
+    let steps = reply["injectSteps"].as_array().unwrap();
+    assert!(steps[0]["systemMessage"]["systemMessage"].as_str().unwrap().contains("Co-Authored-By: Gemini (gemini-4-neon-low)"));
+    assert!(steps.iter().any(|s| s["systemMessage"]["systemMessage"].as_str().unwrap().contains("PONG_TAG")));
+
+    let first = run_with(&sb, "PreInvocation", r#"{"conversationId":"c-r1"}"#, &env);
+    assert_eq!(first, "{}\n", "SessionStart 已注入的對話，PreInvocation 不重複");
+
+    let resumed = run_with(&sb, "PreInvocation", r#"{"conversationId":"c-r2"}"#, &env);
+    let reply: Value = serde_json::from_str(resumed.trim()).expect("接續的對話合法 JSON");
+    assert!(reply["injectSteps"][1]["systemMessage"]["systemMessage"].as_str().unwrap().contains("PONG_TAG"));
+    assert_eq!(run_with(&sb, "PreInvocation", r#"{"conversationId":"c-r2"}"#, &env), "{}\n");
+
+    std::fs::write(&persona, "人設：改過的版本").unwrap();
+    let changed = run_with(&sb, "PreInvocation", r#"{"conversationId":"c-r2"}"#, &env);
+    let reply: Value = serde_json::from_str(changed.trim()).expect("改版後合法 JSON");
+    assert!(reply["injectSteps"][0]["systemMessage"]["systemMessage"].as_str().unwrap().contains("取代本對話先前注入的版本"));
+}
+
+#[test]
+fn remote_child_pane_gets_its_instructions_file_and_never_the_mothers_persona() {
+    if !has_python3() {
+        return;
+    }
+    let sb = Sandbox::new();
+    let persona = sb.bot_dir().join("persona.md");
+    let instructions = sb.bot_dir().join("instructions.md");
+    std::fs::write(&persona, "母 bot 的人設").unwrap();
+    std::fs::write(&instructions, "子 agent 的規則").unwrap();
+    let env = persona_env(&persona, Some("b-test-parent"), Some(&instructions));
+    let out = run_with(&sb, "PreInvocation", r#"{"conversationId":"c-child"}"#, &env);
+    let reply: Value = serde_json::from_str(out.trim()).expect("合法 JSON");
+    let text = reply["injectSteps"].to_string();
+    assert!(text.contains("子 agent 的規則") && !text.contains("母 bot 的人設"), "{text}");
+}
+
+#[test]
+fn remote_pane_without_a_persona_file_or_outside_our_pane_injects_nothing() {
+    if !has_python3() {
+        return;
+    }
+    let sb = Sandbox::new();
+    let missing = sb.bot_dir().join("gone.md");
+    let env = persona_env(&missing, None, None);
+    assert_eq!(run_with(&sb, "PreInvocation", r#"{"conversationId":"c-x"}"#, &env), "{}\n", "讀不到就不注入");
+    let (outside, ok) = sb.run("PreInvocation", r#"{"conversationId":"c-x"}"#, &[("AM_PERSONA_FILE", missing.to_str().unwrap())], SYS_PATH);
+    assert!(ok && outside == "{}\n", "非 AG Man pane 不注入：{outside}");
 }

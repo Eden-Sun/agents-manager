@@ -3014,6 +3014,13 @@ pt-hub = ["~/project/pt/CLAUDE.md", "~/project/pt/AGENTS.md"]      # 多份照�
 **codex 不倒數（使用者 2026-10-24：「codex 快取不用冷卻」）**：codex 的 cache 視為不會因閒置冷掉，`cache_ttl_secs` 為 `null`（`last_api_at` 照帶），晶片不畫倒數（主力晶片維持淡藍底，以深藍寬度表示該 session 實測 context 已用比例；讀數未知時只畫淡藍並標未知）、
 狀態列一律「快取 熱」、不保溫也不熱壓（§6.5k），`herdr agent list` 的子 agent 清單把閒置的 codex child 當成 cache 熱、排最前。
 
+- **agy 人設注入（#2295，使用者 2026-12-04）**：agy 沒有 argv 的系統提示管道，所以 AG Man 規則、專家角色、時區、`bot.persona`、`[agents]` 指示檔的整份內容由 hook 注入。
+  - **來源**：頂層 bot 讀 pane env `AM_PERSONA_FILE`（`bots/<id>/persona.md`，`start::stage_persona` 寫入，0600，本機與遠端同一路徑）；子 agent 讀 `AM_INSTRUCTIONS_FILE`（`instructions.md`，不含母 bot 的人設）。讀不到或超過 256 KiB：不注入、記 `hook.log`、只給 Co-Authored-By，不擋 agy 啟動。人設改了要重啟 bot 才生效。
+  - **注入時機**：`SessionStart`（只在新對話跑一次）回覆 Co-Authored-By 加內容；`PreInvocation`（每回合都跑）在這個對話還沒收過這份內容的雜湊時注入。狀態檔 `bots/<id>/agy-persona-state.json` 記最近 200 個對話的 SHA-256。`--conversation` 接續的舊對話因此在第一回合補注入一次；內容變了（改人設重啟後）再注入一次，開頭寫明取代先前版本。
+  - **切段**：agy 單則 `injectSteps` 超過約 48 KB 會被截成「was truncated」（真機 2026-12-04：75 KB 單則只留前 49 KB，第三段結尾標記沒了）。所以內容每 5000 字切一則，多則各自都進得了對話（真機 3 則各 ~48 KB 全數看得到）。
+  - **AGENTS.md**：agy 自己會從 cwd 讀 workspace 的 `AGENTS.md`（真機確認），`[agents]` 指向的同一個專案檔不重複注入。
+  - **真機探測（agy 1.5.24，ag2）**：`SessionStart` 不會因 `--conversation` 再觸發；`PreInvocation` 的 `injectSteps` 每回合都進對話（一回合一則）；`SessionStart` 與 `PreInvocation` 的 `injectSteps` 都會持久化在 `transcript_full.jsonl`。
+  - **非 AG Man 的 agy** 沒有 `AM_BOT_ID`，dispatcher 直接 `{}`，不讀任何檔。
 - **daemon**（`cache_clock.rs`）：run JSON 帶 `last_api_at` 與 `cache_ttl_secs`（API.md「run 的附加欄位」）。不加欄位，用現有資料推算、取最晚：
   最近一筆非 queued 回合的 `completed_at`；claude statusLine 的 API 指紋（`cost.total_api_duration_ms`、`context_window` 的用量）真的變了的那一刻
   （閒置重繪不算，記憶體帳，daemon 重啟後退回回合時間）；`blocked` 的 `agent_status_since`。回合進行中＝熱，給投影當下的時間。
@@ -4352,7 +4359,7 @@ Grok 撞限的回合不以 `end_turn` 收尾。`hookrecv` 對通過世代圍籬�
 ## 12a. agy 支援（Google Antigravity CLI，使用者 2026-10-04）
 
 `kind = "agy"`：Antigravity CLI（`~/.local/bin/agy`，Go 單一執行檔；Google 自 2026-06-18 起對個人用戶停了 Gemini CLI，改用它）。herdr 內建 `agy` agent manifest，`agent.start {kind: "agy"}` 可用，但那份偵測規則是舊版（附錄 G.6），所以 daemon 自己認會停下來等人的畫面（§12a.4）。
-**第一階段（MVP）**：建立／啟動／送 prompt／讀回覆／狀態判讀，**本機、單一身份**（用使用者預設 `$HOME` 的 `~/.gemini`，沒有 per-bot HOME、沒有身份切換）。登入是 Google OAuth，**由使用者自己在 agy TUI 裡登入一次**，AG Man 不代按登入、不代答條款頁。resume 已做（§12a.10）；fork／persona 屬第二階段（自動更新已做，見 §12a.11 與 §3.1「上游有新版」）（額度已做，§12a.7；子 agent 已做，§12a.9）（設計：`docs/design/agy-cli-support.md` §3.2），fork 在 agy 上回 `unsupported_kind`（不 panic）。
+**第一階段（MVP）**：建立／啟動／送 prompt／讀回覆／狀態判讀，**本機、單一身份**（用使用者預設 `$HOME` 的 `~/.gemini`，沒有 per-bot HOME、沒有身份切換）。登入是 Google OAuth，**由使用者自己在 agy TUI 裡登入一次**，AG Man 不代按登入、不代答條款頁。resume 已做（§12a.10）；persona 已做（#2295，見下）；fork 屬第二階段（自動更新已做，見 §12a.11 與 §3.1「上游有新版」）（額度已做，§12a.7；子 agent 已做，§12a.9）（設計：`docs/design/agy-cli-support.md` §3.2），fork 在 agy 上回 `unsupported_kind`（不 panic）。
 
 ### 12a.1 啟動
 | 項目 | 注入 |
@@ -4361,7 +4368,7 @@ Grok 撞限的回合不以 `end_turn` 收尾。`hookrecv` 對通過世代圍籬�
 | `model` | `--model <slug>`（slug 含 effort 變體，如 `gemini-3.8-flash-high`；解析失敗互動模式只警告、退回預設）。**模型：只收 Gemini 3.8 含以上**（使用者 2026-10-14：「agy 只收 Gemini，版本 3.8 含以上」；取代 2026-10-05「只限 3.8 Flash 三檔」）。判斷式 `models::agy_model_allowed`（web `agyModelAllowed` 同一條）：slug 以 `gemini-` 開頭、版本 `gemini-<主>[.<次>]-…` ≥ 3.8，例如 `gemini-3.8-flash-*`、Gemini 4 Argon（`gemini-4-…`）、`gemini-3.10-…` 收；3.7 以下、claude-*、gpt-oss-* 不收。模型清單：本機讀 `agy models`（純文字 `slug<TAB>顯示名`，拋棄式 cwd、`AGY_CLI_DISABLE_AUTO_UPDATE=true`、30 秒逾時，`runners::models::agy_model_list`）經規則過濾、預設 `gemini-3.8-flash-medium` 排第一，`source` 為 `agy-cli`；**清單依「主機＋帳號」抓（使用者 2026-11-20）**：agy 每個帳號可用的模型不同（2026-11-20 本機與 m4p 實測：預設帳號 `ag0` 過濾後 14 個，Gemini 4 Neon／Argon／Hydrogen＋3.8 Flash；身份 `ag1` 只有 3.8 Flash 三檔；對 `ag1` 下 `--model gemini-4-neon-medium` 互動模式只警告、靜靜退回 3.8 Flash High），所以不能用統一清單。身份＝換 `HOME`，指令前面帶該身份的 `HOME`（`models::agy_models_script`）；`identity` 為空、`ag0`、舊資料 `agy` 收斂成同一格（`runners::models::list`）。**遠端**：先走 ssh 跑同一個指令（影子家目錄沒有 Keychain，agy 把 token 寫在 `<HOME>/.gemini/antigravity-cli/antigravity-oauth-token`，ssh 讀得到；m4p 的 ag1 實測可行）；ssh 拿不到（macOS 預設帳號的憑證在 login Keychain，非互動 ssh 回「Please sign in」）就在那台 herdr 的 pane 裡跑 `agy models`、從畫面讀回來（`agy_models_via_pane`：跟額度探測 `quota_agy::pane_probe` 同一套 `run_marked_pane`、同一把 `#agy` 探測鎖與 workspace label，45 秒逾時；畫面上 tab 已展開成空白，`models::agy_models_from_screen` 取每行第一個字當 slug；看到 `Please sign in` 提早結束）。讀不到（未登入、逾時、沒偵測到 agy）時 `list` 的回退順序：這台這個身份上次抓到的（`models-last/<host>-agy-<身份>.json`，預設帳號的檔名是 `…-agy-ag0.json`；舊的雜湊檔名 `…-agy-~cbf29ce484222325.json` 在下一次讀寫時改名過來；標 `stale`）→ 別台**同身份**上次抓到的（`source: "other-host"`）→ 寫死的 `agy_static_models`（`source` 為 `static`；web `MODEL_OPTIONS.agy` 同一份）。啟動前設定的模型不在「這台＋這個身份」剛抓到的清單裡，改用該清單的預設並留一則系統訊息（`lifecycle/start.rs::agy_model_guard`）。**Claude／GPT-OSS 模型仍不列**（即使 `agy models` 有：預設帳號有 `claude-opus-5-5-*`／`claude-sonnet-5-5-*`／`gpt-oss-120b-medium`，ag1 有 `claude-sonnet-4-6`／`claude-opus-4-6-thinking`／`gpt-oss-120b-medium`）：2026-10-14 的使用者規則沒有改，而且 AG Man 的 agy 額度只讀 Gemini 那一池，選了那些模型用量看不到、撞限也擋不住。不收的模型（3.7／3.6 Flash、3.1 Pro、claude、gpt-oss 等）已存在的 bot 設了，走 `remap_deprecated_model`／`canonical_model`（寫設定、投影、啟動 `model_args`、adopted 的 argv 共用）一律換成 `gemini-3.8-flash-medium`，**啟動不失敗**；寫設定時回 `remapped_model`，網頁設定面板（`ModelPicker`）對存著的舊值寫「agy 已不提供，啟動時改用 gemini-3.8-flash-medium」並給一鍵改用。收的新 slug（例如 Argon 的 agy 字尾 slug）當使用者自己的選擇原樣帶，**不猜 slug**。 `effort` 沒有獨立旗標（`efforts_for_kind("agy") = []`，帶了 400） |
 | pane env | `AGY_CLI_DISABLE_AUTO_UPDATE=true`（agy 預設背景自我更新；版本由 AG Man 管，每個 agy pane 都關，包括使用者手動在 bot pane 裡開的；bot env 可蓋掉）。`AM_*` 照舊 |
 | hooks／信任 | 無 argv，寫設定檔（§12a.2、§12a.5） |
-| persona／AG Man 指示 | **第一階段沒有**（agy 沒有 argv 的 system prompt 管道；repo 的 `AGENTS.md` 它會自己從 cwd 往上讀）。第二階段見設計 #15 |
+| persona／AG Man 指示 | **已做（#2295）**：不走 argv（agy 沒有 system prompt 旗標），由 `SessionStart`／`PreInvocation` 的 `injectSteps` 注入，內容與 claude 同一份（`full_persona()`，寫進 bot 目錄的 `persona.md`，0600；子 agent 讀 `instructions.md`）。細節見下方「agy 人設注入」 |
 | resume | `--conversation=<id>`（§12a.10） |
 | fork／`--effort` | 第二階段；`fork_args_by_kind` 回 `unsupported_kind` |
 

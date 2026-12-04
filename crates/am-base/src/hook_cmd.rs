@@ -119,10 +119,17 @@ fn inner(args: HookArgs) {
             return;
         }
     }
-    if args.provider == "agy" && args.event == "SessionStart" {
+    if args.provider == "agy" && matches!(args.event.as_str(), "SessionStart" | "PreInvocation") {
         let parsed = parse_payload(&text);
         let model = parsed.get("modelName").and_then(|v| v.as_str());
-        let _ = writeln!(std::io::stdout(), "{}", crate::agy_support::session_start_attribution_reply(model));
+        let source = if child { std::env::var("AM_INSTRUCTIONS_FILE") } else { std::env::var("AM_PERSONA_FILE") }.unwrap_or_default();
+        let out = crate::agy_persona::reply(&args.event, &parsed, &source, model);
+        if let Some(note) = out.note {
+            log_line_in(&data_dir, &args.bot, &format!("agy persona: {note}"));
+        }
+        if let Some(reply) = out.reply {
+            let _ = writeln!(std::io::stdout(), "{reply}");
+        }
     }
     if child {
         return;

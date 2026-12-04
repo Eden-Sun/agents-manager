@@ -6,7 +6,7 @@
 //!   讀不懂就不覆寫（回錯，由呼叫端記 warn、bot 照常啟動——hook 沒裝只是少了回報，畫面判讀與 transcript 還在）。
 //! * **原子寫入、同一把鎖**：和信任清單共用 `trust::update_file`（settings.json 兩邊都寫）。
 //! * **dispatcher 在非 AG Man 的 pane 裡什麼都不做**（沒有 `AM_BOT_ID`／`AM_HOOK_TOKEN`），使用者自己開的 agy 不受影響；而且**永遠 exit 0**，
-//!   stdout 只給決策：hook 事件印 `{}`，PreToolUse 放行印空（1.4.7 的 `{}` 是拒絕，見 SPEC agy）。hook 是同步的、會卡住 agent loop，
+//!   stdout 只給決策：hook 事件印 `{}`，`SessionStart`／`PreInvocation` 印人設注入（`agy_persona`，#2295），PreToolUse 放行印空（1.4.7 的 `{}` 是拒絕，見 SPEC agy）。hook 是同步的、會卡住 agent loop，
 //!   stdout 會被當成決策（`{"decision":"continue"}` 會擋住停止，所以絕不能印別的）。
 //! * 一律走 [`crate::home::dir`]：測試的家目錄是假的，不會碰到真的 `~/.gemini`。
 
@@ -40,8 +40,8 @@ pub(super) fn dispatch_sh(exe: &str, data_dir: &str, instance: Option<&str>) -> 
          case $AM_OUT in '{{'*) printf '%s\\n' \"$AM_OUT\"; exit 0 ;; esac\n\
          am_reply; exit 0\n\
          fi\n\
-         if [ \"$AM_EVENT\" = SessionStart ]; then\n\
-         AM_OUT=$({exe} hook agy --bot \"$AM_BOT_ID\" --port \"${{AM_PORT:-7788}}\" --data-dir {data_dir} --event SessionStart 2>/dev/null) || AM_OUT=\n\
+         if [ \"$AM_EVENT\" = SessionStart ] || [ \"$AM_EVENT\" = PreInvocation ]; then\n\
+         AM_OUT=$({exe} hook agy --bot \"$AM_BOT_ID\" --port \"${{AM_PORT:-7788}}\" --data-dir {data_dir} --event \"$AM_EVENT\" 2>/dev/null) || AM_OUT=\n\
          case $AM_OUT in '{{'*) printf '%s\\n' \"$AM_OUT\"; exit 0 ;; esac\n\
          am_reply; exit 0\n\
          fi\n\

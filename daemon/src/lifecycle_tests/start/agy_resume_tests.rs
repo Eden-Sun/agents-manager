@@ -169,3 +169,29 @@ async fn an_agy_child_with_an_unusable_recorded_id_starts_fresh_and_says_so() {
     assert!(!args.iter().any(|a| a == "-c" || a.starts_with("--conversation")), "{args:?}");
     assert!(system_notes(&e.app, &kid).await.iter().any(|n| n.contains("接不回")), "{:?}", system_notes(&e.app, &kid).await);
 }
+
+#[tokio::test]
+async fn an_agy_start_stages_the_full_persona_beside_the_bot_and_points_the_pane_at_it() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let e = env().await;
+    let bot = claude_bot(&e.app, &e.project_id, "agy-persona").await;
+    let persona = format!("AGY-PERSONA-START {} AGY-PERSONA-END", "回答結尾加 PONG_TAG。".repeat(40));
+    sqlx::query("UPDATE bots SET kind='agy', model='gemini-4-neon-low', auto_approve=1, persona=? WHERE id=?")
+        .bind(&persona)
+        .bind(&bot.id)
+        .execute(e.app.db())
+        .await
+        .unwrap();
+
+    start_bot(&e.app, &bot.id).await.unwrap();
+
+    let args = last_args(&e);
+    assert!(!args.iter().any(|a| a.contains("AGY-PERSONA")), "agy 沒有 argv 的系統提示管道，人設只走檔案：{args:?}");
+    let file = e.app.data_dir.join("bots").join(&bot.id).join("persona.md");
+    let full = std::fs::read_to_string(&file).expect("the full persona is staged beside the bot");
+    assert!(full.contains("需要開子任務或平行工作時"), "AG Man 規則在檔裡");
+    assert!(full.contains(&persona), "人設整份在檔裡");
+    assert_eq!(std::fs::metadata(&file).unwrap().permissions().mode() & 0o777, 0o600);
+    let pane_env = format!("{:?}", e.herdr.calls.lock().unwrap());
+    assert!(pane_env.contains("AM_PERSONA_FILE") && pane_env.contains(&file.to_string_lossy().into_owned()), "pane env 指向那個檔");
+}

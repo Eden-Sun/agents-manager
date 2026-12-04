@@ -15,6 +15,8 @@ pub const GROK_RULES_FILE: &str = "grok-rules.md";
 /// claude 母 bot 的完整啟動指示（AG Man 規則 + agent md + persona）：argv 只帶 `--append-system-prompt-file <這個檔>`，
 /// 因為 herdr 把整條指令壓在 900 bytes 內，整份放進 argv 會被砍成「…（後略）」。
 pub const PERSONA_FILE: &str = "persona.md";
+/// agy 的人設檔（`SessionStart`／`PreInvocation` 注入）：0600，內容跟 claude 的 [`PERSONA_FILE`] 同一份。
+pub const AGY_PERSONA_MODE: u32 = 0o600;
 
 /// 讀出來的 agent md。`problems` 是讀不到或空的檔：bot 照開，但要讓人看得到少了什麼。
 /// `configured`＝`[agents]` 有指定檔：只有這時才關掉 CLI 自己的指示檔——沒設定就維持 CLI 原本的行為，
@@ -38,9 +40,9 @@ impl AgentMd {
 
 /// 依 `[agents]` 讀這個專案的 agent md（全域在前、專案在後）。全域那份在 daemon 這台機器上讀；
 /// 專案那份跟 repo 放在一起，在專案所在的主機上讀（遠端走 ssh）。
-pub async fn load(app: &(impl crate::capabilities::Cfg + crate::hosts::HostsAccess), project: &db::Project) -> AgentMd {
+pub async fn load(app: &(impl crate::capabilities::Cfg + crate::hosts::HostsAccess), project: &db::Project, skip_workspace_agents_md: bool) -> AgentMd {
     let agents = app.cfg().agents_fresh().await;
-    let mut out = load_documents(app, project, &agents).await;
+    let mut out = load_documents(app, project, &agents, skip_workspace_agents_md).await;
     out.text = match out.text.trim() {
         "" => time_zone_section(agents.time_zone()),
         body => format!("{}\n\n{body}", time_zone_section(agents.time_zone())),
@@ -63,13 +65,17 @@ fn time_zone_section(tz: &str) -> String {
     )
 }
 
-async fn load_documents(app: &(impl crate::capabilities::Cfg + crate::hosts::HostsAccess), project: &db::Project, agents: &am_config::AgentsCfg) -> AgentMd {
+async fn load_documents(app: &(impl crate::capabilities::Cfg + crate::hosts::HostsAccess), project: &db::Project, agents: &am_config::AgentsCfg, skip_workspace_agents_md: bool) -> AgentMd {
     let mut reads: Vec<Result<String, String>> = Vec::new();
     if let Some(f) = agents.global_file() {
         reads.push(read_local(f).await.map(|text| source_document(f, LOCAL_HOST, text)));
     }
     let conn = if project.host == LOCAL_HOST { None } else { app.hosts().get(&project.host).await };
+    let workspace_md = format!("{}/AGENTS.md", project.path.trim_end_matches('/'));
     for f in agents.project_files(&project.id, &project.label) {
+        if skip_workspace_agents_md && f.trim_end_matches('/') == workspace_md {
+            continue;
+        }
         reads.push(if project.host == LOCAL_HOST {
             read_local(f).await.map(|text| source_document(f, LOCAL_HOST, text))
         } else {
@@ -163,7 +169,7 @@ pub fn compose(rules: &str, md: &str) -> String {
 /// 把子 agent 讀的那份寫進 bot 目錄（`<shim_dir>/..`），回傳路徑給 pane env 的 `AM_INSTRUCTIONS_FILE`。
 /// 寫不進去只警告：子 agent 少了這份，母 bot 照開。
 pub async fn install(app: &impl crate::hosts::HostsAccess, bot: &db::Bot, project: &db::Project, shim_dir: Option<&str>, text: &str) -> Option<String> {
-    install_named(app, bot, project, shim_dir, CHILD_FILE, text).await
+    install_named(app, bot, project, shim_dir, CHILD_FILE, text, None).await
 }
 
 /// grok has no rules-file flag. Stage the full startup instructions here and pass only this short path through `--rules`.
@@ -174,7 +180,7 @@ pub async fn install_grok_rules(
     shim_dir: Option<&str>,
     text: &str,
 ) -> Option<String> {
-    install_named(app, bot, project, shim_dir, GROK_RULES_FILE, text).await
+    install_named(app, bot, project, shim_dir, GROK_RULES_FILE, text, None).await
 }
 
 /// claude 母 bot 的完整 persona 寫進 bot 目錄（同 [`install_grok_rules`]）；回傳路徑給 `--append-system-prompt-file`。
@@ -185,7 +191,24 @@ pub async fn install_persona(
     shim_dir: Option<&str>,
     text: &str,
 ) -> Option<String> {
-    install_named(app, bot, project, shim_dir, PERSONA_FILE, text).await
+    install_named(app, bot, project, shim_dir, PERSONA_FILE, text, None).await
+}
+
+/// agy 母 bot 的完整 persona（0600）。路徑由 [`persona_path`] 算，跟 pane env 的 `AM_PERSONA_FILE` 同一個。
+pub async fn install_agy_persona(
+    app: &impl crate::hosts::HostsAccess,
+    bot: &db::Bot,
+    project: &db::Project,
+    shim_dir: Option<&str>,
+    text: &str,
+) -> Option<String> {
+    install_named(app, bot, project, shim_dir, PERSONA_FILE, text, Some(AGY_PERSONA_MODE)).await
+}
+
+/// bot 目錄裡 `filename` 的絕對路徑（`<shim_dir>/..`）；`shim_dir` 沒有（受限 bot）就沒有。
+pub fn persona_path(shim_dir: Option<&str>) -> Option<String> {
+    let bot_dir = std::path::Path::new(shim_dir?).parent()?.to_string_lossy().into_owned();
+    Some(format!("{bot_dir}/{PERSONA_FILE}"))
 }
 
 /// 母 bot 的 codex profile 名：`am-bot-` 前綴跟 shim 的 `am-child-` 分開（shim 的 sweep 只清 `am-child-*`）。
@@ -413,14 +436,21 @@ async fn install_named(
     shim_dir: Option<&str>,
     filename: &str,
     text: &str,
+    mode: Option<u32>,
 ) -> Option<String> {
     let bot_dir = std::path::Path::new(shim_dir?).parent()?.to_string_lossy().into_owned();
     let path = format!("{bot_dir}/{filename}");
     let result = if project.host == LOCAL_HOST {
-        crate::shim_refresh::write_atomic(std::path::Path::new(&path), text).map(|_| ()).map_err(anyhow::Error::from)
+        crate::shim_refresh::write_atomic(std::path::Path::new(&path), text).map(|_| ()).map_err(anyhow::Error::from).and_then(|()| match mode {
+            Some(mode) => set_local_mode(std::path::Path::new(&path), mode).map_err(anyhow::Error::from),
+            None => Ok(()),
+        })
     } else {
         match app.hosts().get(&project.host).await {
-            Some(conn) => install_remote(&conn, &path, text).await,
+            Some(conn) => match mode {
+                Some(mode) => install_remote_mode(&conn, &path, text, Some(&format!("{mode:o}"))).await,
+                None => install_remote(&conn, &path, text).await,
+            },
             None => Err(anyhow::anyhow!("unknown host `{}`", project.host)),
         }
     };
@@ -430,6 +460,19 @@ async fn install_named(
             tracing::warn!(bot = %bot.name, host = %project.host, error = ?e, "could not write the child instructions file");
             None
         }
+    }
+}
+
+fn set_local_mode(path: &std::path::Path, mode: u32) -> std::io::Result<()> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode))
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = (path, mode);
+        Ok(())
     }
 }
 
