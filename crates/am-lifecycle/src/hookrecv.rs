@@ -1696,16 +1696,6 @@ async fn process_locked_for_with_outcome<H: HookHost>(
         app.settle_owed_deliveries(&bot.id).await?;
     }
 
-    let late_turn_end = matches!(kind, HookKind::TurnComplete { .. }) || matches!(&kind, HookKind::TurnFailed { reason, .. } if *reason != FailureReason::Interrupted);
-    if provider == "claude" && late_turn_end {
-        if let Some(prompt) = body.payload.get("prompt_id").and_then(Value::as_str) {
-            if lifecycle::was_interrupted_prompt(&bot.id, prompt) {
-                tracing::info!(bot = %bot.name, "Stop 晚到：這一則 prompt 已被 Esc 收掉，不動");
-                return Ok(());
-            }
-        }
-    }
-
     match kind {
         HookKind::Ignore(why) => {
             if provider == "claude" && why == "UserPromptSubmit" && admitted.is_some() {
@@ -1752,9 +1742,6 @@ async fn process_locked_for_with_outcome<H: HookHost>(
                     tracing::info!(bot = %bot.name, "Interrupt 的 session 不是這一段：不動");
                     return Ok(());
                 }
-            }
-            if let Some(p) = prompt_id.as_deref() {
-                lifecycle::note_interrupted_prompt(&bot.id, p);
             }
             let Some(t) = db::in_flight_turn(app.db(), &r.id).await? else {
                 tracing::info!(bot = %bot.name, "Interrupt 但沒有在飛的回合（已收掉，或下一回合還沒開）：不動");

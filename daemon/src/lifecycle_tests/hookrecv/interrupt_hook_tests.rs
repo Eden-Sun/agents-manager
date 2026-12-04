@@ -210,18 +210,24 @@ async fn a_late_interrupt_after_the_turn_closed_changes_nothing() {
 }
 
 #[tokio::test]
-async fn a_stop_after_the_interrupt_does_not_reopen_the_turn() {
+async fn a_late_stop_does_not_revert_the_interrupted_turn_and_keeps_its_reply() {
     let env = tt::env().await;
     let app = env.app.clone();
     let (bot_id, run, turn) = live_turn(&app, &env.project_id, Some("p-1"), &db::now()).await;
     process(&app, &interrupt(&bot_id, "p-1", "user", None, None)).await.unwrap();
     assert_eq!(status(&app, &turn).await, "failed");
-    let before = turn_count(&app, &run).await;
 
     process(&app, &stop(&bot_id, "p-1", "Done.")).await.unwrap();
 
-    assert_eq!(status(&app, &turn).await, "failed", "之後的 Stop 不把它改回去");
-    assert_eq!(turn_count(&app, &run).await, before, "也不開新的");
+    assert_eq!(status(&app, &turn).await, "failed", "被收掉的那筆不會從 failed 變回去");
+    let kept: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM messages m JOIN turns t ON t.id = m.turn_id WHERE t.run_id=? AND m.role='assistant' AND m.content='Done.'",
+    )
+    .bind(&run)
+    .fetch_one(&app.db)
+    .await
+    .unwrap();
+    assert_eq!(kept, 1, "Stop 帶的回覆文字沒有遺失");
 }
 
 #[tokio::test]

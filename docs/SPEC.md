@@ -1081,7 +1081,7 @@ Codex 0.173.0 起，信任時為同步 Bash 守門加上 `"onFailure": "block"`�
 - **安裝**：bot 啟動時 `install_shim` 在 cargo shim 旁 best-effort 裝（本機、遠端；失敗只 warn，不擋啟動）；開機 `refresh_all` 對 `bin/` 已有 `herdr` 的 bot 補上（見 §6.5b），遠端重連補版走同一份 `shims()`。
 - **限制（照實）**：`kill` 是 shell 內建，shim 擋不到 `kill -9 -1`／`kill 0`（留給 PreToolUse）；`/usr/bin/pkill` 這類**絕對路徑會繞過 shim**；`pkill -x node`、`killall node` 會擋（npm 安裝版 claude／codex 的行程名就是 node）——被擋的訊息（hook 與 shim 同一段，`NODE_NOTE`）會說明這個原因並直接給替代寫法 `lsof -ti :PORT | xargs kill`／`kill <PID>`。regex 語法兩邊差異用上面的「可判斷語法」收斂（範圍外都放行），不再有「shim 比 Rust 嚴」的地方。選項順序：`bash -n`／`-o noexec` 照選項順序算最後的狀態（`bash -n +n -c '…'` 會再打開執行，照擋）。
 
-**claude `Interrupt`（#2260）**：主機上的 claude 版本已知且 ≥ 2.1.335 時，設定檔多掛一條 `Interrupt`（遠端 `hook.sh` 照常 spool 轉送）；版本未知或較舊不注入，行為照舊。`Interrupt` 是使用者在終端按 Esc 的收尾訊號：只收主對話（帶 `agent_id` 的子 agent 忽略），用 `prompt_id` 對到在飛的那一則（回合沒記下 prompt id 才退回「不早於回合開出來」的時間判斷）。`source=user` 走與網頁中斷同一條接管寬限（`note_user_interrupt_of`），其他來源只收、不給寬限；網頁或 abort 先記過的同一回合不重記，daemon 自己送的 Esc 因此也不另給寬限。晚到的 `Stop`／`StopFailure` 不把已收掉的回合改回去，也不開新回合。
+**claude `Interrupt`（#2260）**：主機上的 claude 版本已知且 ≥ 2.1.335 時，設定檔多掛一條 `Interrupt`（遠端 `hook.sh` 照常 spool 轉送）；版本未知時保留設定檔現有的樣子（開機快照還沒好不會拿掉已裝的），已知且較舊才不注入。`Interrupt` 是使用者在終端按 Esc 的收尾訊號：只收主對話（帶 `agent_id` 的子 agent 忽略）。`UserPromptSubmit` 的 `prompt_id` 只記在 daemon 記憶體裡（每個 run 一格，保留第一筆；不寫進 `turns`），`Interrupt` 的 `prompt_id` 要與它完全相同才收；對不上或沒記下就不動，照舊由 transcript／`stuck_turns` 收，不用時間判斷（插隊送出的新回合在按鍵前就已寫入，時間判斷會誤收它）。`source=user` 走與網頁中斷同一條接管寬限（`note_user_interrupt_of`），其他來源只收、不給寬限；網頁或 abort 先記過的同一回合不重記，daemon 自己送的 Esc 因此也不另給寬限。晚到的 `Stop`／`StopFailure` 不另設丟棄閘：被收掉的回合不會被改回去，Stop 帶的回覆文字照一般路徑寫入、不丟。記憶體表不落盤，daemon 重啟後那段回合中途的 Esc 照舊由 transcript 收。
 
 ### 4.4a 模型／強度／fast／身份：runtime 與設定
 
