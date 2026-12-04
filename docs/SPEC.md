@@ -3020,7 +3020,8 @@ pt-hub = ["~/project/pt/CLAUDE.md", "~/project/pt/AGENTS.md"]      # 多份照�
   - **切段**：agy 單則 `injectSteps` 超過約 48 KB 會被截成「was truncated」（真機 2026-12-04：75 KB 單則只留前 49 KB，第三段結尾標記沒了）。所以內容每 5000 字切一則，多則各自都進得了對話（真機 3 則各 ~48 KB 全數看得到）。
   - **AGENTS.md**：agy 自己會從 bot 的 cwd 讀 `AGENTS.md`（真機確認）。只有頂層 agy 的 `persona.md` 略過 `[agents]` 指向、且就是 cwd 下那份 `AGENTS.md` 的檔；子 agent 的 `instructions.md` 照舊完整（CLI 自己的指示檔已被關掉，不能漏）。bot 的 cwd 不是專案根目錄時照常注入。
   - **真機探測（agy 1.5.24，ag2）**：`SessionStart` 不會因 `--conversation` 再觸發；`PreInvocation` 的 `injectSteps` 每回合都進對話（一回合一則）；`SessionStart` 與 `PreInvocation` 的 `injectSteps` 都會持久化在 `transcript_full.jsonl`。
-  - **壓縮（真機 2026-12-04，ag2、neon-low、`AGY_CLI_AUTO_COMPACT_OVERRIDE=40K` 拋棄式目錄）**：`/compact` 在 `-p` 模式只回摘要、不壓縮；自動壓縮會寫一則 `CHECKPOINT`（`# Resuming from a compaction`，內含 `<summary>`）。注入的人設與規則進了摘要：兩次壓縮後，模型仍答出 `PONG_TAG`、暗號 `ZEBRA-42`、代號 `Otter`。目前不在壓縮後重注入；若日後某份摘要漏掉規則，再從 `CHECKPOINT` 筆數判斷補注入。
+  - **壓縮（真機 2026-12-04，ag2、neon-low、`AGY_CLI_AUTO_COMPACT_OVERRIDE=40K` 拋棄式目錄）**：`/compact` 在 `-p` 模式只回摘要、不壓縮；自動壓縮會寫一則 `CHECKPOINT`（`# Resuming from a compaction`，內含 `<summary>`）。注入的人設與規則進了摘要：兩次壓縮後，模型仍答出 `PONG_TAG`、暗號 `ZEBRA-42`、代號 `Otter`。
+  - **真實大小重測（2026-12-04，ag2、neon-low、`AGY_CLI_AUTO_COMPACT_OVERRIDE=40K`、拋棄式目錄）**：注入內容＝一顆 bot 的 `instructions.md` 原檔（41 KB）＋兩條埋入的測試規則（中段 `M1`：shell 腳本檔名加 `.zz.sh`；尾段 `T1`：`GLACIER-88`）。第 8 回合第一次壓縮後答 5/5（M1、T1、子 agent 名稱前綴 `$AM_AGENT_NAME-`、rm 的 `"${D:?}"` 寫法、瀏覽器工具 agent-browser）；第 11 回合第二次壓縮後也 5/5。摘要保留了規則，因此目前不做壓縮後重注入（不改程式）。若日後某份摘要漏掉規則，再依 `CHECKPOINT` 筆數補注入。
   - **非 AG Man 的 agy** 沒有 `AM_BOT_ID`，dispatcher 直接 `{}`，不讀任何檔。
 - **daemon**（`cache_clock.rs`）：run JSON 帶 `last_api_at` 與 `cache_ttl_secs`（API.md「run 的附加欄位」）。不加欄位，用現有資料推算、取最晚：
   最近一筆非 queued 回合的 `completed_at`；claude statusLine 的 API 指紋（`cost.total_api_duration_ms`、`context_window` 的用量）真的變了的那一刻
