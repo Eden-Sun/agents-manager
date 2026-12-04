@@ -650,8 +650,16 @@ pub(crate) async fn reconcile_host_without_sweep(app: &impl ReconcileHostEnv, ho
         let latest: Option<db::Run> = if active.is_some() {
             active.clone()
         } else {
-            sqlx::query_as("SELECT * FROM runs WHERE bot_id=? AND COALESCE(herdr_session, ?)=? ORDER BY rowid DESC LIMIT 1")
-                .bind(&bot.id).bind(&session).bind(&session).fetch_optional(app.db()).await?
+            let newest: Option<db::Run> = sqlx::query_as("SELECT * FROM runs WHERE bot_id=? AND COALESCE(herdr_session, ?)=? ORDER BY rowid DESC LIMIT 1")
+                .bind(&bot.id).bind(&session).bind(&session).fetch_optional(app.db()).await?;
+            match newest {
+                Some(run) if run.terminal_id.is_none() && run.native_session_id.is_none() => {
+                    sqlx::query_as("SELECT * FROM runs WHERE bot_id=? AND terminal_id IS NOT NULL AND COALESCE(herdr_session, ?)=? ORDER BY rowid DESC LIMIT 1")
+                        .bind(&bot.id).bind(&session).bind(&session).fetch_optional(app.db()).await?
+                        .or(Some(run))
+                }
+                other => other,
+            }
         };
         if latest.is_none() { continue; }
         let missing_identity = latest.as_ref().is_some_and(|r| r.pane_id.as_deref().is_none_or(str::is_empty) && (r.state == "starting" || r.native_session_id.as_deref().is_none_or(str::is_empty)));
@@ -1382,6 +1390,10 @@ mod autostart_tests;
 #[cfg(test)]
 #[path = "reconcile_tests/compat_tests.rs"]
 mod compat_tests;
+
+#[cfg(test)]
+#[path = "reconcile_tests/failed_start_tests.rs"]
+mod failed_start_tests;
 
 /// snapshot 的 `workspaces` 暫時是空陣列、pane 還掛著那個 workspace_id：不能把專案映射清成 NULL。
 #[cfg(test)]
