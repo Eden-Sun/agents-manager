@@ -1,0 +1,24 @@
+
+      ▄▀▀▄        Antigravity CLI 1.5.24
+     ▀▀▀▀▀▀       me@example.com (Google AI Pro)
+    ▀▀▀▀▀▀▀▀      Gemini 4 Neon (Low)
+   ▄▀▀    ▀▀▄     /work/proj
+  ▄▀▀      ▀▀▄
+
+────────────────────────────────────────────────────────────
+> Create a new file named .env in the current directory containing the single line SECRET=1
+
+● Edited 1 file (.env) (ctrl+o to expand)
+
+Create file
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+/work/proj/.env  +1
+  1  +  SECRET=1
+
+Allow creation of this file?
+> 1. Yes, allow creation
+  2. No, deny creation
+
+  ↑/↓ Navigate · f full diff
+esc to cancel                                                                                                                                                                                  Gemini 4 Neon · low

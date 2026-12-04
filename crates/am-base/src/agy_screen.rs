@@ -22,6 +22,8 @@ pub enum AgyDialog {
     Trust,
     /// 工具權限確認：`Run this command?`／`Allow access to this URL?`／`Allow access to this file?`／`Allow calling this tool?`／`Accept this file edit?`（1.5.24 起的檔案編輯確認，實測）。
     Permission,
+    /// `settings.json` 有錯誤的設定錯誤頁（`⚠ Settings Error`，選項 `Exit and fix manually`／`Continue with defaults this session`／`Overwrite the file with defaults`）。
+    SettingsError,
 }
 
 impl AgyDialog {
@@ -41,6 +43,7 @@ impl AgyDialog {
             AgyDialog::Terms => "agy 首次啟動的「Terms of Service & Data Use」頁：預設已勾選允許 Google 使用 Interactions 資料，請本人到「終端」分頁決定（AG Man 不代按）",
             AgyDialog::Trust => "agy 在問「要不要信任這個專案資料夾」：到「終端」分頁回答（AG Man 沒能預先信任）",
             AgyDialog::Permission => "agy 等待工具權限確認：到「終端」分頁回答",
+            AgyDialog::SettingsError => "agy 的 settings.json 有錯誤（設定錯誤頁）：到「終端」分頁自行修正（AG Man 不代按覆寫或略過）",
         }
     }
 }
@@ -89,6 +92,8 @@ pub fn blocking_dialog(screen: &str) -> Option<AgyDialog> {
         .or_else(|| rows.iter().position(|r| r.starts_with("welcome to the antigravity cli") && r.contains("not signed in")))
     {
         (i, AgyDialog::Login)
+    } else if let Some(i) = title("settings error").filter(|_| has(&|r| r.contains("exit and fix manually"))) {
+        (i, AgyDialog::SettingsError)
     } else if let Some(i) = title("terms of service & data use") {
         (i, AgyDialog::Terms)
     } else if let Some(i) = title("choose your color scheme:") {
@@ -104,6 +109,7 @@ pub fn blocking_dialog(screen: &str) -> Option<AgyDialog> {
             "allow access to this file?",
             "allow calling this tool?",
             "accept this file edit?",
+            "allow creation of this file?",
         ]
         .iter()
         .find_map(|t| title(t))?;
@@ -852,5 +858,22 @@ Queued: please check git status                              Gemini 3.8 Flash ·
         for screen in [REAL_1_5_23_CANCELLED, REAL_1_5_23_ASK_CANCELLED] {
             assert_eq!(blocking_dialog(screen), None);
         }
+    }
+
+    const REAL_1_5_24_NEW_FILE: &str = include_str!("../../../crates/am-lifecycle/src/lifecycle/fixtures/agy-1.5.24-perm-new-file.screen.txt");
+    const REAL_1_5_24_NEW_FILE_ANSWERED: &str = include_str!("../../../crates/am-lifecycle/src/lifecycle/fixtures/agy-1.5.24-perm-new-file-answered.screen.txt");
+    const REAL_1_5_24_SETTINGS_ERROR: &str = include_str!("../../../crates/am-lifecycle/src/lifecycle/fixtures/agy-1.5.24-settings-error.screen.txt");
+
+    #[test]
+    fn the_real_1_5_24_new_file_creation_prompt_is_a_permission_dialog_and_the_answered_one_is_not() {
+        assert_eq!(blocking_dialog(REAL_1_5_24_NEW_FILE), Some(AgyDialog::Permission));
+        assert_eq!(blocking_dialog(REAL_1_5_24_NEW_FILE_ANSWERED), None, "回答後的畫面不是等待");
+    }
+
+    #[test]
+    fn the_real_1_5_24_settings_error_page_is_blocked_and_never_pressed() {
+        assert_eq!(blocking_dialog(REAL_1_5_24_SETTINGS_ERROR), Some(AgyDialog::SettingsError));
+        assert_eq!(AgyDialog::SettingsError.reason(), "dialog_open");
+        assert!(AgyDialog::SettingsError.label().contains("settings.json"));
     }
 }
