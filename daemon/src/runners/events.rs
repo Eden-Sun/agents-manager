@@ -657,6 +657,7 @@ async fn handle_status_try(app: &Arc<App>, host: &str, session: &str, ev: &crate
     }
 
     if status != "idle" {
+        app.fallback_timers.lock().await.remove(&run.id);
         crate::prompt_suggestion::forget(&run.id);
         crate::runners::composer_draft_watch::on_not_idle(&app, &run);
     } else if prev != "idle" {

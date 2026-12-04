@@ -1596,7 +1596,7 @@ async fn arm_fallback_after(app: &impl LcHost, run_id: &str, bot_id: &str, delay
         }
     }
     let armed_for = match db::in_flight_turn(app.db(), run_id).await {
-        Ok(turn) => turn.map(|t| t.id),
+        Ok(turn) => turn.filter(|t| t.delivery == "ok").map(|t| t.id),
         Err(e) => {
             tracing::warn!(run_id, error = ?e, "cannot tell which turn the terminal fallback is for; not arming it");
             return;
@@ -1614,6 +1614,18 @@ async fn arm_fallback_after(app: &impl LcHost, run_id: &str, bot_id: &str, delay
         let lock = app2.bot_lock(&bot_id).await;
         let _g = lock.lock().await;
         if app2.fallback_timers().lock().await.get(&run_id) != Some(&generation) {
+            return;
+        }
+        let still_active = db::run(app2.db(), &run_id)
+            .await
+            .ok()
+            .flatten()
+            .is_some_and(|r| r.agent_status == "working" || r.agent_status == "blocked");
+        if still_active {
+            let mut timers = app2.fallback_timers().lock().await;
+            if timers.get(&run_id) == Some(&generation) {
+                timers.remove(&run_id);
+            }
             return;
         }
         match try_fallback(&app2, &run_id, armed_for.as_deref()).await {

@@ -162,3 +162,35 @@ async fn a_fallback_only_closes_the_turn_it_was_asked_about() {
     assert!(try_fallback(&app, &f.run_id, Some(&b)).await.unwrap(), "問的就是 B：照舊收");
     assert_eq!(turn_status(&app, &b).await, "completed_fallback");
 }
+
+/// 事故（2026-12-04 don-click）：開機過 working-directory 提示的 working -> idle 發生在 prompt 送出前
+/// （delivery 還沒變 ok）。這個 edge 不能綁到尚未送出的回合，否則 prompt 接著送出後會在 5 秒被提早收掉。
+#[tokio::test]
+async fn an_undelivered_in_flight_turn_is_not_bound_to_an_earlier_idle_edge() {
+    let f = fixture().await;
+    let app = f.env.app.clone();
+    let a = a_turn(&app, &f.bot_id, Some(&f.run_id), "in_flight").await;
+    sqlx::query("UPDATE turns SET delivery='pending' WHERE id=?").bind(&a).execute(&app.db).await.unwrap();
+
+    arm_fallback_after(&app, &f.run_id, &f.bot_id, SHORT).await;
+    sqlx::query("UPDATE turns SET delivery='ok' WHERE id=?").bind(&a).execute(&app.db).await.unwrap();
+    wait_for_timer(&f).await;
+
+    assert_eq!(turn_status(&app, &a).await, "in_flight");
+    assert_eq!(assistant_messages(&f).await, vec![]);
+}
+
+/// 計時器等待期間 pane 重新回到 working（或 blocked），到點時絕不搶收正在跑的回合。
+#[tokio::test]
+async fn a_fallback_timer_bails_when_the_run_returns_to_working() {
+    let f = fixture().await;
+    let app = f.env.app.clone();
+    let a = a_turn(&app, &f.bot_id, Some(&f.run_id), "in_flight").await;
+
+    arm_fallback_after(&app, &f.run_id, &f.bot_id, SHORT).await;
+    sqlx::query("UPDATE runs SET agent_status='working' WHERE id=?").bind(&f.run_id).execute(&app.db).await.unwrap();
+    wait_for_timer(&f).await;
+
+    assert_eq!(turn_status(&app, &a).await, "in_flight");
+    assert_eq!(assistant_messages(&f).await, vec![]);
+}
