@@ -384,17 +384,18 @@ pub async fn drive(pane: &dyn Pane, target: &str, skip: usize, expected: usize) 
             back_out(pane).await;
             return Err(Fail::NotInMenu);
         }
-        match step(pane, &menu, "Up").await? {
-            None => {
-                back_out(pane).await;
-                return Err(Fail::FirstMessage);
-            }
-            Some(above) => {
-                let Some(back) = step(pane, &above, "Down").await? else {
+        if matches!(menu.cursor, Cursor::Entry(0)) {
+            match step(pane, &menu, "Up").await? {
+                None => {
                     back_out(pane).await;
-                    return Err(Fail::NotInMenu);
-                };
-                menu = back;
+                    return Err(Fail::FirstMessage);
+                }
+                Some(above) => {
+                    if step(pane, &above, "Down").await?.is_none() {
+                        back_out(pane).await;
+                        return Err(Fail::NotInMenu);
+                    }
+                }
             }
         }
     } else {
@@ -577,14 +578,14 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_single_expected_match_is_found_and_confirmed_with_one_up_and_one_down() {
+    async fn a_single_expected_match_with_visible_older_entry_skips_extra_up_down() {
         let a = FakeAgy::new(&["one", "two", "three"], "");
         let pane: &dyn Pane = &a;
         let done = drive(pane, "two", 0, 1).await.expect("rewind to two");
         assert!(done.pane_cleared);
         let ups = a.log().iter().filter(|k| *k == "Up").count();
         let downs = a.log().iter().filter(|k| *k == "Down").count();
-        assert_eq!((ups, downs), (3, 1), "Up 到 two（1 次 three、1 次 two）、再 Up 確認 one、Down 回 two：{:?}", a.log());
+        assert_eq!((ups, downs), (2, 0), "畫面上已有較舊的 one，不需多按 Up/Down 試探：{:?}", a.log());
         assert_eq!(a.composer(), "");
     }
 

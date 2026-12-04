@@ -25,7 +25,7 @@ mod timing {
     pub const POLL_MS: u64 = 150;
     pub const TYPE_SETTLE_MS: u64 = 600;
     pub const MENU_WAIT_MS: u64 = 5_000;
-    pub const STEP_WAIT_MS: u64 = 1_500;
+    pub const STEP_WAIT_MS: u64 = 3_000;
     pub const CONFIRM_WAIT_MS: u64 = 3_000;
     pub const RESTORE_WAIT_MS: u64 = 6_000;
     pub const CLEAR_WAIT_MS: u64 = 2_000;
