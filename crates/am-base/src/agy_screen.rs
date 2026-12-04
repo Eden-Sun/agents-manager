@@ -821,4 +821,21 @@ Queued: please check git status                              Gemini 3.8 Flash ·
         assert_eq!(blocking_dialog(queued_convo), None);
         assert_eq!(blocking_dialog(queued_footer), None);
     }
+
+    const REAL_1_5_23_DEFAULT: &str = include_str!("../../../crates/am-lifecycle/src/lifecycle/fixtures/agy-1.5.23-perm-default.screen.txt");
+    const REAL_1_5_23_ASK_RULE: &str = include_str!("../../../crates/am-lifecycle/src/lifecycle/fixtures/agy-1.5.23-perm-ask-rule.screen.txt");
+    const REAL_1_5_23_ASK_REPEAT: &str = include_str!("../../../crates/am-lifecycle/src/lifecycle/fixtures/agy-1.5.23-perm-ask-repeat.screen.txt");
+    const REAL_1_5_23_COMPOUND: &str = include_str!("../../../crates/am-lifecycle/src/lifecycle/fixtures/agy-1.5.23-perm-compound.screen.txt");
+    const REAL_1_5_23_CANCELLED: &str = include_str!("../../../crates/am-lifecycle/src/lifecycle/fixtures/agy-1.5.23-perm-cancelled.screen.txt");
+    const REAL_1_5_23_ASK_CANCELLED: &str = include_str!("../../../crates/am-lifecycle/src/lifecycle/fixtures/agy-1.5.23-perm-ask-cancelled.screen.txt");
+
+    #[test]
+    fn the_real_1_5_23_permission_screens_are_dialogs_and_the_answered_ones_are_not() {
+        for screen in [REAL_1_5_23_DEFAULT, REAL_1_5_23_ASK_RULE, REAL_1_5_23_ASK_REPEAT, REAL_1_5_23_COMPOUND] {
+            assert_eq!(blocking_dialog(screen), Some(AgyDialog::Permission));
+        }
+        for screen in [REAL_1_5_23_CANCELLED, REAL_1_5_23_ASK_CANCELLED] {
+            assert_eq!(blocking_dialog(screen), None);
+        }
+    }
 }
