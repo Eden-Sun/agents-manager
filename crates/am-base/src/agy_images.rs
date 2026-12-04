@@ -20,6 +20,7 @@ pub const RETENTION_SECS: i64 = crate::outbox::TTL_SECS as i64;
 pub const BOT_CAP_BYTES: i64 = 200 * 1024 * 1024;
 pub const GIVE_UP_SECS: i64 = 2 * 24 * 3600;
 pub const QUOTA_BANNER: &str = "image generation quota exceeded";
+pub const IMAGE_TOOLS: &[&str] = &["generate_image"];
 
 pub type Snapshot = BTreeSet<PathBuf>;
 
@@ -215,21 +216,48 @@ pub fn select(new: &Snapshot, src: &dyn Source, known: &BTreeSet<String>) -> Col
 }
 
 /// 回合開始之後（`since`，RFC 3339）紀錄檔裡出現的產圖額度橫幅；回傳重置時間的描述（沒有就是空字串）。
+/// 只認產圖工具自己失敗的那一筆：前面最近一則 PLANNER_RESPONSE 呼叫了 [`IMAGE_TOOLS`]，接著的結果是 `ERROR` 且錯誤以橫幅開頭。
+/// 讀到含橫幅字樣的紀錄檔（`status` 是 `DONE`、錯誤不是橫幅本身）不算。
 pub fn image_quota_since(jsonl: &str, since: &str) -> Option<String> {
     let since = chrono::DateTime::parse_from_rfc3339(since).ok()?;
-    jsonl.lines().filter(|l| l.to_ascii_lowercase().contains(QUOTA_BANNER)).find_map(|l| {
-        let v: serde_json::Value = serde_json::from_str(l).ok()?;
-        let at = chrono::DateTime::parse_from_rfc3339(v.get("created_at")?.as_str()?).ok()?;
-        if at < since {
-            return None;
+    let mut image_call = false;
+    for l in jsonl.lines() {
+        let Ok(v) = serde_json::from_str::<serde_json::Value>(l) else { continue };
+        match v.get("type").and_then(|t| t.as_str()) {
+            Some("PLANNER_RESPONSE") => {
+                image_call = v.get("tool_calls").and_then(|c| c.as_array()).is_some_and(|calls| {
+                    calls.iter().any(|c| c.get("name").and_then(|n| n.as_str()).is_some_and(|n| IMAGE_TOOLS.contains(&n)))
+                });
+            }
+            Some("GENERIC") if image_call => {
+                if let Some(hint) = image_failure_hint(&v, &since) {
+                    return Some(hint);
+                }
+            }
+            _ => {}
         }
-        let hint = l.find("reset after ").map(|i| {
-            let tail = &l[i..];
-            let end = tail.find(|c: char| !(c.is_ascii_alphanumeric() || c == ' ')).unwrap_or(tail.len());
-            tail[..end].trim().to_string()
-        });
-        Some(hint.unwrap_or_default())
-    })
+    }
+    None
+}
+
+fn image_failure_hint(v: &serde_json::Value, since: &chrono::DateTime<chrono::FixedOffset>) -> Option<String> {
+    if v.get("status").and_then(|s| s.as_str()) != Some("ERROR") {
+        return None;
+    }
+    let err = v.get("error").and_then(|e| e.as_str())?.trim_start();
+    if !err.to_ascii_lowercase().starts_with(QUOTA_BANNER) {
+        return None;
+    }
+    let at = chrono::DateTime::parse_from_rfc3339(v.get("created_at")?.as_str()?).ok()?;
+    if at < *since {
+        return None;
+    }
+    let hint = err.find("reset after ").map(|i| {
+        let tail = &err[i..];
+        let end = tail.find(|c: char| !(c.is_ascii_alphanumeric() || c == ' ')).unwrap_or(tail.len());
+        tail[..end].trim().to_string()
+    });
+    Some(hint.unwrap_or_default())
 }
 
 pub fn hex(bytes: &[u8]) -> String {
@@ -782,7 +810,37 @@ mod tests {
     fn the_image_banner_is_neither_a_text_quota_nor_an_api_error_pause() {
         let line = "RESOURCE_EXHAUSTED (code 8): image generation quota exceeded, reset after 4h44m";
         assert!(image_quota_banner(line).is_some());
-        assert!(image_quota_since(&format!("{{\"created_at\":\"2026-11-26T02:00:00Z\",\"text\":\"{line}\"}}"), "2026-11-26T01:00:00Z").is_some());
-        assert!(image_quota_since(&format!("{{\"created_at\":\"2026-11-26T00:00:00Z\",\"text\":\"{line}\"}}"), "2026-11-26T01:00:00Z").is_none(), "前一回合的橫幅不算這回合");
+    }
+
+    const REAL_FAILURE: &str = "image generation quota exceeded, try again later: transport error (ResourceExhausted, HTTP 429): You have exhausted your capacity on this model. Your quota will reset after 4h44m29s.: RESOURCE_EXHAUSTED (code 429): You have exhausted your capacity on this model. Your quota will reset after 4h44m29s.";
+
+    fn planner(tool: &str) -> String {
+        serde_json::json!({"type":"PLANNER_RESPONSE","source":"MODEL","status":"DONE","created_at":"2026-11-26T02:30:31Z","tool_calls":[{"name":tool,"args":{}}]}).to_string()
+    }
+
+    fn result(status: &str, error: Option<&str>, content: &str) -> String {
+        let mut v = serde_json::json!({"type":"GENERIC","source":"MODEL","status":status,"created_at":"2026-11-26T02:30:35Z","content":content});
+        if let Some(e) = error {
+            v["error"] = e.into();
+        }
+        v.to_string()
+    }
+
+    #[test]
+    fn only_the_image_tools_own_failure_is_a_quota_banner() {
+        let since = "2026-11-26T01:00:00Z";
+        let real = [planner("generate_image"), result("ERROR", Some(REAL_FAILURE), &format!("Encountered error in step execution: {REAL_FAILURE}"))].join("\n");
+        assert_eq!(image_quota_since(&real, since).as_deref(), Some("reset after 4h44m29s"));
+        let read_back = [planner("view_file"), result("DONE", None, &format!("Showing lines 1-2 of 2\n1: {{\"error\":\"{REAL_FAILURE}\"}}"))].join("\n");
+        assert_eq!(image_quota_since(&read_back, since), None, "讀到含橫幅字樣的紀錄檔不算");
+        let quoted_error = [planner("view_file"), result("ERROR", Some(&format!("read failed: {REAL_FAILURE}")), "")].join("\n");
+        assert_eq!(image_quota_since(&quoted_error, since), None, "非產圖工具的錯誤、或錯誤不是橫幅本身，不算");
+        let other_tool = [planner("send_message"), result("ERROR", Some(REAL_FAILURE), "")].join("\n");
+        assert_eq!(image_quota_since(&other_tool, since), None);
+        let prefixed = [planner("generate_image"), result("ERROR", Some(&format!("read failed: {REAL_FAILURE}")), "")].join("\n");
+        assert_eq!(image_quota_since(&prefixed, since), None, "錯誤要以橫幅開頭");
+        let previous_turn = [planner("generate_image"), result("ERROR", Some(REAL_FAILURE), "")].join("\n");
+        assert_eq!(image_quota_since(&previous_turn, "2026-11-26T03:00:00Z"), None, "前一回合的橫幅不算這回合");
+        assert_eq!(image_quota_since("not json\n", since), None);
     }
 }

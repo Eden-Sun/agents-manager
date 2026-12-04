@@ -7,7 +7,7 @@ use std::collections::BTreeSet;
 use std::path::Path;
 
 pub mod schema_guard;
-pub(crate) mod predicates;
+pub mod predicates;
 pub mod turn_guard;
 pub mod api_bot;
 pub mod update_restart;

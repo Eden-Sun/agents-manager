@@ -801,7 +801,7 @@ async fn on_turn_done(app: &Arc<App>, n: &MainNotifier, bot_id: &str, turn_id: &
     if !user_triggered(app, turn_id).await {
         return;
     }
-    let reply: Option<(String, String)> = sqlx::query_as("SELECT id, content FROM messages WHERE turn_id = ? AND role = 'assistant' ORDER BY rowid DESC LIMIT 1")
+    let reply: Option<(String, String)> = sqlx::query_as(&format!("SELECT m.id, m.content FROM messages m WHERE m.turn_id = ? AND m.role = 'assistant' {}", am_base::db::predicates::TURN_REPLY_ORDER_SQL))
         .bind(turn_id)
         .fetch_optional(&app.db)
         .await

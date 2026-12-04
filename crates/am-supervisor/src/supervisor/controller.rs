@@ -774,11 +774,10 @@ pub async fn resume_quota_blocked(app: &(impl crate::capabilities::Db + crate::c
 /// The worker's last word on the turn, which is what the manager actually has to read before
 /// it may call an assignment done. 讀不到是錯誤，不是「沒有回覆」（#200）。
 async fn last_reply(db: &SqlitePool, turn_id: &str) -> anyhow::Result<Option<String>> {
-    Ok(sqlx::query_scalar::<_, String>(
-        "SELECT content FROM messages WHERE turn_id=? AND role='assistant' ORDER BY created_at DESC LIMIT 1",
-    )
+    let sql = format!("SELECT {}", am_base::db::predicates::turn_reply_content_sql("?"));
+    Ok(sqlx::query_scalar::<_, Option<String>>(&sql)
     .bind(turn_id)
-    .fetch_optional(db)
+    .fetch_one(db)
     .await?)
 }
 

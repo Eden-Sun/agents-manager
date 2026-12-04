@@ -149,8 +149,8 @@ pub(crate) async fn notify_turn(app: &Arc<App>, turn_id: &str) -> anyhow::Result
     if !idle && !child.gone { return Ok(()) }
     cover_delivered_relay(app, &child, background).await?;
     if notice_only && !child.gone { return Ok(()) }
-    let mut turns: Vec<SourceTurn> = sqlx::query_as("SELECT t.rowid, t.id, t.completed_at, t.status, t.delivery,
-        (SELECT m.content FROM messages m WHERE m.turn_id=t.id AND m.role='assistant' ORDER BY m.created_at DESC,m.rowid DESC LIMIT 1) reply
+    let mut turns: Vec<SourceTurn> = sqlx::query_as(&format!("SELECT t.rowid, t.id, t.completed_at, t.status, t.delivery,
+        {} reply
         FROM turns t JOIN conversations c ON c.id=t.conversation_id WHERE c.bot_id=?
         AND t.status IN ('completed','completed_fallback','failed') AND t.completed_at IS NOT NULL
         AND NOT (t.queue_class='daemon' AND COALESCE(t.client_request_id,'') LIKE 'relay-result:%')
@@ -161,7 +161,7 @@ pub(crate) async fn notify_turn(app: &Arc<App>, turn_id: &str) -> anyhow::Result
           OR (julianday(t.completed_at)>=julianday((SELECT initialized_at FROM child_done_state WHERE child_id=c.bot_id),'-7 days') AND NOT EXISTS
               (SELECT 1 FROM runs pr WHERE pr.bot_id=? AND julianday(pr.started_at)<=julianday(t.completed_at)
                  AND (pr.ended_at IS NULL OR julianday(pr.ended_at)>=julianday(t.completed_at)))))
-        ORDER BY t.completed_at,t.rowid")
+        ORDER BY t.completed_at,t.rowid", am_base::db::predicates::turn_reply_content_sql("t.id")))
         .bind(&child.child_id).bind(&child.parent_id).bind(&child.parent_id).fetch_all(&app.db).await?;
     let has_pending: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM child_done_state WHERE child_id=? AND pending_turn_id IS NOT NULL)")
         .bind(&child.child_id).fetch_one(&app.db).await?;

@@ -4494,9 +4494,11 @@ agy 中斷 workflow 後，底層 PTY 的 termios 從 `-echo` 變成 `echo`，之
 - **呈現**：收進來的圖寫到 bot 的附件目錄（`attach::local_copy_dir`，檔名 `agy-<sha>.<ext>`），建 `attachments` 列（`state='ready'`、綁該則說明訊息），沿用既有 `GET /api/attachments/{id}` 與縮圖／Lightbox，不新增路由。
 - **保存**：超過 1 小時（`RETENTION_SECS`，與 outbox 相同，使用者 2026-11-26）或超過每顆 bot 200 MB（`BOT_CAP_BYTES`，最舊先刪）的圖：刪本機檔、刪 `agy_images` 列，`attachments` 列保留，讀取回 404／410，網頁顯示「已過期」（`GONE_LABEL`）。存放位置不在 outbox 目錄，但保存時間與 outbox 同為 1 小時。每 5 分鐘掃一次。
 - **補收**：遠端離線或 daemon 重啟時 mark 留在 `open`，以 30 秒起、倍增（上限約 32 分鐘）重試；拍過快照後超過 2 天仍收不到就 `skipped`。
-- **產圖額度（與文字額度分開）**：紀錄檔裡在回合開始之後出現 `image generation quota exceeded` 橫幅（`image_quota_since`）→ 在回合上寫一則說明（「產圖額度已用盡（reset after …）」）。**不走撞限**：不呼叫 `mark_agy_limit_hit`、不寫 `limit_hit`、不設 `quota_blocked`，bot 的文字回合照常。`is_quota_exhaustion`／`is_quota_limit` 對這行都回 false（測試守門）。
+- **產圖額度（與文字額度分開）**：紀錄檔裡，回合開始之後、前一則 `PLANNER_RESPONSE` 呼叫了產圖工具（`IMAGE_TOOLS`，目前 `generate_image`）且接著的紀錄是 `status:ERROR`、錯誤以 `image generation quota exceeded` 橫幅開頭（`image_quota_since`；真實紀錄的錯誤在 `error` 欄位，`type:GENERIC`）→ 在回合上寫一則說明（「產圖額度已用盡（reset after …）」）。**不走撞限**：不呼叫 `mark_agy_limit_hit`、不寫 `limit_hit`、不設 `quota_blocked`，bot 的文字回合照常。`is_quota_exhaustion`／`is_quota_limit` 對這行都回 false（測試守門）。
 - **舊版 DB**：SCHEMA 112 新增 `agy_image_marks`、`agy_images`（純新增表）。
 - **outbox 清單**（MVP 第 2 條）：`GET /api/bots/{id}/outbox` 的 `files` 另外列出這顆 bot 尚未過期的產圖（`source:"agy"`，`name` 為 `agy-images/<sha256>.<ext>`，`expires_at` ＝收進來後 1 小時，與 outbox 相同）。`GET /api/bots/{id}/outbox/file?path=agy-images/…` 從產圖區讀出，路徑必須是 64 位十六進位 + 與內容型別一致的副檔名、且屬於這顆 bot、未過期；其他情況一律 404。不經過 outbox 的目錄與其清理，由產圖自己的 1 小時清理處理。
+- 讀檔、列紀錄檔時看到的橫幅字樣（`status:DONE` 或非產圖工具的錯誤）不算產圖額度用盡，不寫說明。
+- **回合的最後回覆（派工結果、子 agent 通知、排程結果、推播內容）**：正文（`source` 不是 `system`）優先；只有系統補充（目前只有產圖收集寫的通知）時才退回它。共用 SQL 在 `am_base::db::predicates::turn_reply_content_sql`／`TURN_REPLY_ORDER_SQL`。
 - 未涵蓋：跨 bot 交付（第二階段）；實機產圖與 ag0 額度實測（需要真的消耗產圖額度）。
 
 ### 12a.14 閒置但還在等背景工作：顯示、使用者插話、證據時效（#2266，2026-12-03）

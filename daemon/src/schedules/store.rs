@@ -385,7 +385,7 @@ async fn settle_body(pool: &SqlitePool, now: &str, model: &impl super::outcome::
             _ => continue,
         };
         let limited = matches!(turn.as_ref().map(|t| (t.0.as_str(), t.1.as_str(), t.2.is_some())), Some(("completed" | "completed_fallback", "ok", true)));
-        let reply: Option<(String, String)> = sqlx::query_as("SELECT id, content FROM messages WHERE turn_id = ? AND role = 'assistant' AND rewound_at IS NULL ORDER BY created_at DESC, id DESC LIMIT 1")
+        let reply: Option<(String, String)> = sqlx::query_as(&format!("SELECT m.id, m.content FROM messages m WHERE m.turn_id = ? AND m.role = 'assistant' AND m.rewound_at IS NULL {}", am_base::db::predicates::TURN_REPLY_ORDER_SQL))
             .bind(&occ.turn_id).fetch_optional(pool).await?;
         let outcome = if limited { "failed".into() }
             else if next == "done" || (next == "failed" && reply.is_some()) { super::outcome::classify(model, reply.as_ref().map_or("", |r| r.1.as_str())).await }
@@ -397,7 +397,7 @@ async fn settle_body(pool: &SqlitePool, now: &str, model: &impl super::outcome::
         let Some(sched) = get_schedule_tx(&mut tx, &occ.schedule_id).await? else { continue };
         let current: Option<(String, String, Option<String>)> = sqlx::query_as("SELECT status, delivery, stop_reason FROM turns WHERE id = ?").bind(&occ.turn_id).fetch_optional(&mut *tx).await?;
         if current != turn { continue; }
-        let current_reply: Option<(String, String)> = sqlx::query_as("SELECT id, content FROM messages WHERE turn_id = ? AND role = 'assistant' AND rewound_at IS NULL ORDER BY created_at DESC, id DESC LIMIT 1").bind(&occ.turn_id).fetch_optional(&mut *tx).await?;
+        let current_reply: Option<(String, String)> = sqlx::query_as(&format!("SELECT m.id, m.content FROM messages m WHERE m.turn_id = ? AND m.role = 'assistant' AND m.rewound_at IS NULL {}", am_base::db::predicates::TURN_REPLY_ORDER_SQL)).bind(&occ.turn_id).fetch_optional(&mut *tx).await?;
         if current_reply != reply { continue; }
         let last = reply.as_ref().map(|r| &r.0);
         let retry = retry_at(&sched, &cur, &outcome, now);

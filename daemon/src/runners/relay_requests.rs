@@ -244,7 +244,7 @@ pub(crate) async fn followup(app: &Arc<App>, id: &str, cfg: &FollowCfg) -> anyho
     let mut silent = 0usize;
     let mut chosen: Option<String> = None;
     for t in pending.iter().rev() {
-        let (status, reply): (String, Option<String>) = sqlx::query_as("SELECT status,(SELECT m.content FROM messages m WHERE m.turn_id=t.id AND m.role='assistant' ORDER BY m.created_at DESC,m.rowid DESC LIMIT 1) FROM turns t WHERE t.id=?").bind(&t.id).fetch_one(&app.db).await?;
+        let (status, reply): (String, Option<String>) = sqlx::query_as(&format!("SELECT status,{} FROM turns t WHERE t.id=?", am_base::db::predicates::turn_reply_content_sql("t.id"))).bind(&t.id).fetch_one(&app.db).await?;
         if chosen.is_none() && answer.is_empty() && status == "failed" { answer = "目標自行接續的回合失敗；沒有可確認的完整回覆。".into(); continue }
         let usable = reply.filter(|s| !s.trim().is_empty()).filter(|s| !(status == "completed_fallback" && tool_log_only(s)));
         match usable {
@@ -254,7 +254,7 @@ pub(crate) async fn followup(app: &Arc<App>, id: &str, cfg: &FollowCfg) -> anyho
         }
     }
     if let Some(reply) = chosen {
-        let orig: Option<String> = sqlx::query_scalar("SELECT (SELECT m.content FROM messages m WHERE m.turn_id=? AND m.role='assistant' ORDER BY m.created_at DESC,m.rowid DESC LIMIT 1)").bind(&turn).fetch_one(&app.db).await?;
+        let orig: Option<String> = sqlx::query_scalar(&format!("SELECT {}", am_base::db::predicates::turn_reply_content_sql("?"))).bind(&turn).fetch_one(&app.db).await?;
         let prev_notice: Option<String> = sqlx::query_scalar("SELECT (SELECT m.content FROM messages m WHERE m.turn_id=t.id AND m.role='user' ORDER BY m.created_at DESC,m.rowid DESC LIMIT 1) FROM turns t WHERE t.conversation_id=? AND t.client_request_id LIKE ? ORDER BY t.rowid DESC LIMIT 1").bind(&conv).bind(format!("relay-result:{id}:f:%")).fetch_optional(&app.db).await?.flatten();
         if is_repeat(&reply, &[orig.as_deref(), prev_notice.as_deref()]) { return Ok(()) }
         let limit = crate::child_done::notice_reply_limit(&kind);
@@ -446,7 +446,7 @@ async fn reconcile(app: &Arc<App>, id: &str) -> anyhow::Result<()> {
         None => None,
     };
     let (status, reply) = if state == "failed" { ("denied".to_string(), None) } else if let Some(turn_id) = turn {
-        let result: Option<(String,Option<String>)> = sqlx::query_as("SELECT CASE WHEN t.status='failed' AND t.delivery='unknown' THEN 'unconfirmed' ELSE t.status END,(SELECT m.content FROM messages m WHERE m.turn_id=t.id AND m.role='assistant' ORDER BY m.created_at DESC,m.rowid DESC LIMIT 1) FROM turns t WHERE t.id=?")
+        let result: Option<(String,Option<String>)> = sqlx::query_as(&format!("SELECT CASE WHEN t.status='failed' AND t.delivery='unknown' THEN 'unconfirmed' ELSE t.status END,{} FROM turns t WHERE t.id=?", am_base::db::predicates::turn_reply_content_sql("t.id")))
             .bind(&turn_id).fetch_optional(&app.db).await?;
         let Some(result) = result else { return Ok(()) }; result
     } else if state == "answered" { ("unavailable".to_string(), None) } else { return Ok(()) };

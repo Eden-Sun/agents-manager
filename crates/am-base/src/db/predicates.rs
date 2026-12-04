@@ -35,3 +35,46 @@ pub fn any_compact_note_sql(col: &str) -> String {
 pub fn warm_compact_note_sql(col: &str) -> String {
     format!("({col} LIKE '{WARM_COMPACT_NOTE_PREFIX}%' OR {col} LIKE '{LEGACY_WARM_COMPACT_NOTE_PREFIX}%')")
 }
+
+/// 回合「最後的回覆」的排序（`messages m`）：正文（`source<>'system'`）優先，只有系統補充（目前是 agy 產圖的通知）時才退回它，同類內取最新。
+pub const TURN_REPLY_ORDER_SQL: &str = "ORDER BY m.source='system', m.created_at DESC, m.rowid DESC LIMIT 1";
+
+/// 回合 `turn_ref`（SQL 運算式，例 `t.id` 或 `?`）的最後回覆內容，給子查詢用。
+pub fn turn_reply_content_sql(turn_ref: &str) -> String {
+    format!("(SELECT m.content FROM messages m WHERE m.turn_id={turn_ref} AND m.role='assistant' {TURN_REPLY_ORDER_SQL})")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sqlx::SqlitePool;
+
+    async fn pool() -> SqlitePool {
+        let pool = sqlx::sqlite::SqlitePoolOptions::new().max_connections(1).connect("sqlite::memory:").await.unwrap();
+        sqlx::query("CREATE TABLE messages (id TEXT, turn_id TEXT, role TEXT, content TEXT, source TEXT, created_at TEXT)").execute(&pool).await.unwrap();
+        pool
+    }
+
+    async fn add(pool: &SqlitePool, id: &str, role: &str, content: &str, source: &str, at: &str) {
+        sqlx::query("INSERT INTO messages VALUES (?, 't1', ?, ?, ?, ?)").bind(id).bind(role).bind(content).bind(source).bind(at).execute(pool).await.unwrap();
+    }
+
+    async fn reply(pool: &SqlitePool) -> Option<String> {
+        let sql = format!("SELECT {} AS reply", turn_reply_content_sql("?"));
+        sqlx::query_scalar::<_, Option<String>>(&sql).bind("t1").fetch_one(pool).await.unwrap()
+    }
+
+    #[tokio::test]
+    async fn the_turn_reply_is_the_body_and_a_system_note_only_stands_in_for_it() {
+        let pool = pool().await;
+        assert_eq!(reply(&pool).await, None);
+        add(&pool, "n1", "assistant", "產圖通知", "system", "2026-11-26T02:00:00Z").await;
+        assert_eq!(reply(&pool).await.as_deref(), Some("產圖通知"), "只有系統補充時退回它");
+        add(&pool, "a1", "assistant", "正文", "transcript", "2026-11-26T01:00:00Z").await;
+        assert_eq!(reply(&pool).await.as_deref(), Some("正文"), "正文＋補充 → 正文，即使補充比較新");
+        add(&pool, "a2", "assistant", "更新的正文", "hook", "2026-11-26T01:30:00Z").await;
+        assert_eq!(reply(&pool).await.as_deref(), Some("更新的正文"), "正文之間仍取最新");
+        add(&pool, "u1", "user", "使用者", "web", "2026-11-26T03:00:00Z").await;
+        assert_eq!(reply(&pool).await.as_deref(), Some("更新的正文"), "不取 user 訊息");
+    }
+}

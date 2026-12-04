@@ -136,7 +136,7 @@ async fn redirect(app: &Arc<App>, manager_id: &str, deputy_id: &str, after_sec: 
 /// 管理者閒下來：把副管理者處理完（answered／notified／failed）還沒回報的請求整理成一則通知排給它。
 async fn digest(app: &Arc<App>, manager_id: &str) -> anyhow::Result<()> {
     let rows: Vec<DigestRow> = sqlx::query_as(
-        "SELECT r.id,(SELECT name FROM bots WHERE id=r.from_bot_id),r.prompt_text,r.state,r.error,(SELECT m.content FROM messages m WHERE m.turn_id=r.to_turn_id AND m.role='assistant' ORDER BY m.created_at DESC,m.rowid DESC LIMIT 1) FROM relay_requests r WHERE r.redirected_from=? AND r.digest_at IS NULL AND r.state IN ('answered','notified','failed') ORDER BY r.created_at LIMIT ?")
+        &format!("SELECT r.id,(SELECT name FROM bots WHERE id=r.from_bot_id),r.prompt_text,r.state,r.error,{} FROM relay_requests r WHERE r.redirected_from=? AND r.digest_at IS NULL AND r.state IN ('answered','notified','failed') ORDER BY r.created_at LIMIT ?", am_base::db::predicates::turn_reply_content_sql("r.to_turn_id")))
         .bind(manager_id).bind(DIGEST_MAX as i64).fetch_all(&app.db).await?;
     if rows.is_empty() { return Ok(()) }
     let mut message = compose_digest(&rows);
