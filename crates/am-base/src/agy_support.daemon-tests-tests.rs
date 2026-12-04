@@ -65,7 +65,7 @@
         let out = hooks_merge_guarded("{}", "agents-manager", "/d/agy-hook.sh").unwrap().expect("new entry");
         let v: Value = serde_json::from_str(&out).unwrap();
         let g = &v["agents-manager"]["PreToolUse"][0];
-        assert_eq!(g["matcher"], "*");
+        assert_eq!(g["matcher"], PRE_TOOL_USE_MATCHER);
         assert_eq!(g["hooks"][0]["type"], "command");
         assert_eq!(g["hooks"][0]["command"], "'/d/agy-hook.sh' PreToolUse");
         assert_eq!(g["hooks"][0]["timeout"], 5);
@@ -83,7 +83,7 @@
         let out = hooks_merge_remote("{}", "agents-manager", "/h/.config/agents-manager/agy-hook.sh", guard).unwrap().expect("new entry");
         let v: Value = serde_json::from_str(&out).unwrap();
         let g = &v["agents-manager"]["PreToolUse"][0];
-        assert_eq!(g["matcher"], "*");
+        assert_eq!(g["matcher"], PRE_TOOL_USE_MATCHER);
         assert_eq!(g["hooks"][0]["command"], guard);
         assert_eq!(g["hooks"][0]["timeout"], 5);
         assert_eq!(v["agents-manager"]["Stop"][0]["command"], "'/h/.config/agents-manager/agy-hook.sh' Stop");
@@ -376,4 +376,24 @@
         assert_eq!(stale_held_context(&fresh, Some(&prev), 404_900), None, "a changed reading is written as usual");
         assert_eq!(pre_compact_tokens(run), None);
     }
+}
+
+#[test]
+fn the_pre_tool_use_matcher_names_only_the_tools_that_can_run_a_shell_command() {
+    assert_eq!(PRE_TOOL_USE_MATCHER, "run_command|manage_task|call_mcp_tool|mcp_.*");
+    for shell_tool in ["run_command", "manage_task", "call_mcp_tool", "mcp_github_run"] {
+        assert!(PRE_TOOL_USE_MATCHER.split('|').any(|pat| pat == shell_tool || (pat.ends_with(".*") && shell_tool.starts_with(&pat[..pat.len() - 2]))), "{shell_tool}");
+    }
+    for file_tool in ["read_file", "write_file", "edit_file", "search_web"] {
+        assert!(!PRE_TOOL_USE_MATCHER.split('|').any(|pat| pat == file_tool), "{file_tool}");
+    }
+}
+
+#[test]
+fn a_hook_file_written_with_the_old_wildcard_is_rewritten_with_the_narrow_matcher_on_boot() {
+    let wild = hooks_merge_guarded("{}", "agents-manager", "/d/agy-hook.sh").unwrap().unwrap().replace(PRE_TOOL_USE_MATCHER, "*");
+    let fixed = hooks_merge_guarded(&wild, "agents-manager", "/d/agy-hook.sh").unwrap().expect("rewritten");
+    let v: Value = serde_json::from_str(&fixed).unwrap();
+    assert_eq!(v["agents-manager"]["PreToolUse"][0]["matcher"], PRE_TOOL_USE_MATCHER);
+    assert_eq!(hooks_merge_guarded(&fixed, "agents-manager", "/d/agy-hook.sh").unwrap(), None, "idempotent");
 }

@@ -35,6 +35,9 @@ pub fn hook_name(instance: Option<&str>) -> String {
 /// **形狀**：這三個事件是**扁平**的 handler 陣列；`PreToolUse`／`PostToolUse` 才要包 `{matcher, hooks}`——形狀錯了整個檔會被 agy 丟掉。
 pub const HOOK_EVENTS: [&str; 3] = ["SessionStart", "PreInvocation", "Stop"];
 
+/// 會執行 shell 指令的工具才進守門：`run_command`、背景任務的 `manage_task`（`send_input` 會寫進既有終端，但守門目前不掃它的 `Input`，見 SPEC §4.4c）、MCP 工具（參數裡的 `command` 仍由守門掃）。讀寫檔、搜尋不進來，省每次呼叫的 hook 行程。新增可執行指令的工具要一起列進來。
+pub const PRE_TOOL_USE_MATCHER: &str = "run_command|manage_task|call_mcp_tool|mcp_.*";
+
 fn parse_object(existing: &str, what: &str) -> Result<serde_json::Map<String, Value>> {
     let clean = existing.trim_start_matches('\u{feff}').trim();
     if clean.is_empty() {
@@ -117,7 +120,7 @@ fn hooks_merge_with(existing: &str, name: &str, dispatcher: &str, kill_guard: Op
         entry.insert(event.into(), json!([{"type": "command", "command": format!("{quoted} {event}"), "timeout": 5}]));
     }
     if let Some(command) = kill_guard {
-        entry.insert("PreToolUse".into(), json!([{"matcher": "*", "hooks": [{"type": "command", "command": command, "timeout": 5}]}]));
+        entry.insert("PreToolUse".into(), json!([{"matcher": PRE_TOOL_USE_MATCHER, "hooks": [{"type": "command", "command": command, "timeout": 5}]}]));
     }
     let entry = Value::Object(entry);
     if root.get(name) == Some(&entry) {
