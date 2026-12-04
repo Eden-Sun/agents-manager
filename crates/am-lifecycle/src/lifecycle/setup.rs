@@ -1108,6 +1108,9 @@ fn claude_settings(hook_cmd: &str, statusline: &str, wants_remote: bool, auto_ap
         },
         "statusLine": {"type": "command", "command": statusline},
         "outputStyle": "Concise",
+        "feedbackSurveyRate": 0,
+        "spinnerTipsEnabled": false,
+        "crossSessionInbound": "refuse",
         "skipDangerousModePermissionPrompt": true,
         "timeFormat": "24-hour",
         "timeZone": time_zone,
@@ -1795,6 +1798,11 @@ mod remote_kill_guard_tests {
         let off = remote_claude_settings(&p, &b, "Asia/Taipei", false);
         assert!(off["hooks"].get("Interrupt").is_none());
         let on = remote_claude_settings(&p, &b, "Asia/Taipei", true);
+        for v in [&off, &on] {
+            assert_eq!(v["feedbackSurveyRate"], serde_json::json!(0));
+            assert_eq!(v["spinnerTipsEnabled"], serde_json::json!(false));
+            assert_eq!(v["crossSessionInbound"], serde_json::json!("refuse"));
+        }
         let cmd = on["hooks"]["Interrupt"][0]["hooks"][0]["command"].as_str().unwrap();
         assert!(cmd.contains("hook.sh"), "{cmd}");
         assert_eq!(on["hooks"]["Stop"], off["hooks"]["Stop"]);
@@ -3327,6 +3335,18 @@ mod claude_settings_tests {
         assert!(settings["hooks"].get("PermissionRequest").is_none());
     }
 
+    #[test]
+    fn bot_settings_turn_off_survey_spinner_tips_and_cross_session_inbound() {
+        for remote in [false, true] {
+            let v = claude_settings("hook", "sl", remote, true, "Asia/Taipei");
+            assert_eq!(v["feedbackSurveyRate"], serde_json::json!(0));
+            assert_eq!(v["spinnerTipsEnabled"], serde_json::json!(false));
+            assert_eq!(v["crossSessionInbound"], serde_json::json!("refuse"));
+            assert_eq!(v["syncClaudeAiSkills"], serde_json::json!(false));
+            assert_eq!(v["syncClaudeAiPlugins"], serde_json::json!(false));
+        }
+    }
+
     /// 2026-09-14 review：協調者的 rc off 只靠 `args=[]`，但帳號的全域設定可以把它打開。
     /// 現在每顆 bot 的設定檔都明講，且只有自己 argv 要求過才是 true。
     #[test]
@@ -3364,8 +3384,8 @@ mod claude_settings_tests {
     fn managed_panes_do_not_sync_skills_or_plugins_from_the_claude_ai_account() {
         for wants_remote in [false, true] {
             let v = claude_settings("hook", "sl", wants_remote, true, "Asia/Taipei");
-            assert_eq!(v["syncClaudeAiSkills"], json!(false), "wants_remote={wants_remote}");
-            assert_eq!(v["syncClaudeAiPlugins"], json!(false), "wants_remote={wants_remote}");
+            assert_eq!(v["syncClaudeAiSkills"], serde_json::json!(false), "wants_remote={wants_remote}");
+            assert_eq!(v["syncClaudeAiPlugins"], serde_json::json!(false), "wants_remote={wants_remote}");
         }
     }
 

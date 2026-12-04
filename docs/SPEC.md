@@ -494,6 +494,7 @@ Vite + React + TypeScript + Zustand，只做 daemon 狀態的投影；正式版 
 **Claude Code**：`--settings <abs>`，檔案 `~/.config/agents-manager/bots/<bot_id>/claude-settings.json`，註冊 `SessionStart`、`Stop`、`StopFailure`、
 `SubagentStart`、`SubagentStop` 五個 hook，另有 `PostToolUse` 的 Bash／AskUserQuestion matcher；command 為 `/abs/agents-managerd hook claude --bot <bot_id> --token <t> --port <port>`，每個 command hook 的 timeout 設為 5 秒。
 （五個指向同一支，分類在 daemon 的 `hookrecv::classify` 裡做——`hook_cmd.rs` 是通用轉發，不看事件名字）。
+**bot 的 claude 設定鍵**（#2284）：`claude_settings`（本機、遠端共用，受限分享 bot 由 `cage_settings` 在它之上改寫）另外寫死三個鍵：`feedbackSurveyRate: 0`（關掉品質問卷，官方型別是 0–1 的數字）、`spinnerTipsEnabled: false`（隱藏 spinner 提示，布林）、`crossSessionInbound: "refuse"`（丟掉其他 session 送來的訊息；官方允許 `accept`／`hold`／`refuse`）。`syncClaudeAi*` 不動。舊 session 仍可能出現問卷或扣留框，畫面辨識照舊。設定檔改動不會自動重啟 bot：啟動版本（`launch_rev`）只看 bot 的欄位，守門簽章只看 `PreToolUse`，兩者都不含設定檔內容；執行中的 bot 要重啟才拿到新設定。
 `stop_hook_active = true` 的 Stop 忽略。
 stdin：SessionStart 含 `session_id`、`transcript_path`、`cwd`；Stop 另含 `prompt_id`、`last_assistant_message`、`stop_hook_active`。
 
