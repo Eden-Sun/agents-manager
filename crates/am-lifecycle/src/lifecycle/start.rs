@@ -2113,17 +2113,24 @@ async fn reattach_taken_agent(app: &impl StartContext, bot: &db::Bot, run_id: &s
     if identity(&current) != identity(&old) || current.runtime_model != old.runtime_model || current.runtime_effort != old.runtime_effort || fast(&current) != fast(&old) {
         return refuse();
     }
-    sqlx::query("UPDATE runs SET workspace_id = ?, pane_id = ?, tab_id = ?, terminal_id = ?, native_session_id = ?, agent_name = ? WHERE id = ?")
-        .bind(&occupant.workspace_id)
-        .bind(&occupant.pane_id)
-        .bind(&occupant.tab_id)
-        .bind(terminal)
-        .bind(&old.native_session_id)
-        .bind(agent)
-        .bind(run_id)
-        .execute(app.db())
-        .await
-        .map_err(up)?;
+    let bound = sqlx::query(
+        "UPDATE runs SET workspace_id = ?, pane_id = ?, tab_id = ?, terminal_id = ?, native_session_id = ?, agent_name = ?,
+            adopted = 1, resume_session_id = NULL, resume_outcome = 'verified'
+          WHERE id = ? AND state = 'starting'",
+    )
+    .bind(&occupant.workspace_id)
+    .bind(&occupant.pane_id)
+    .bind(&occupant.tab_id)
+    .bind(terminal)
+    .bind(&old.native_session_id)
+    .bind(agent)
+    .bind(run_id)
+    .execute(app.db())
+    .await
+    .map_err(up)?;
+    if bound.rows_affected() == 0 {
+        return refuse();
+    }
     Ok(Reattach::Attached((occupant.workspace_id, occupant.tab_id, occupant.pane_id)))
 }
 

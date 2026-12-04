@@ -75,3 +75,74 @@ async fn a_changed_setting_is_not_silently_reattached_to_the_old_process() {
     start_bot(&app, &bot.id).await.expect_err("設定有變（effort 不同）：不接回舊行程");
     assert!(env.herdr.calls_to("pane.close").iter().all(|p| p["pane_id"] != "pane-alive"));
 }
+
+/// 撞名接回、排隊訊息送進占用者 pane 為止（不含 hook）。
+async fn reattached_with_a_queued_message(kind: &str, session: &str) -> (tt::Env, Arc<App>, db::Bot, String, String) {
+    let env = tt::env().await;
+    let app = env.app.clone();
+    let bot = tt::claude_bot(&app, &env.project_id, &format!("re-{kind}")).await;
+    sqlx::query("UPDATE bots SET kind=? WHERE id=?").bind(kind).bind(&bot.id).execute(app.db()).await.unwrap();
+    let bot = db::bot(app.db(), &bot.id).await.unwrap().unwrap();
+    let name = db::agent_name_for_bot(app.db(), &bot).await.unwrap();
+    occupy(&env, &name, "pane-alive", "term-1", kind, session);
+    let old = ended_run(&app, &bot, "pane-alive", "term-1", session, &name, None).await;
+    let queued = crate::lifecycle::run_state::a_turn(&app, &bot.id, None, "queued").await;
+    sqlx::query("UPDATE turns SET prompt_text = '排隊的訊息' WHERE id = ?").bind(&queued).execute(app.db()).await.unwrap();
+    env.herdr.fail_next("agent.start", Fault::RefuseWith("agent_name_taken"));
+    if kind == "claude" {
+        env.herdr.set_screen("pane-alive", "▐▛███▛█   Claude Code v2.1.336\n▝▜██████▀  Haiku 5.5 with low effort · Claude Max\n\n────────────────────────────────────────────────────────────\n❯ \n────────────────────────────────────────────────────────────\n  ? for shortcuts\n");
+    }
+
+    start_bot_with(&app, &bot.id, StartOpts { resume_native: true, ..Default::default() }).await.expect("撞名的占用者是自己的舊行程：接回去");
+    if kind == "claude" {
+        let r = db::active_run(app.db(), &bot.id).await.unwrap().expect("接回後有進行中的 run");
+        db::set_pane_typed(app.db(), &r.id).await.unwrap();
+        env.herdr.live_pane("pane-alive", tt::LivePane { width: Some(120), ..Default::default() });
+        sqlx::query("UPDATE runs SET agent_status = 'idle' WHERE id = ?").bind(&r.id).execute(app.db()).await.unwrap();
+    }
+    crate::lifecycle::queue::flush_queued_locked(&app, &bot.id).await.unwrap();
+    (env, app, bot, old, queued)
+}
+
+fn sent_to_pane(env: &tt::Env, pane: &str, text: &str) -> bool {
+    ["pane.send_text", "agent.prompt"]
+        .iter()
+        .flat_map(|m| env.herdr.calls_to(m))
+        .any(|p| p.to_string().contains(pane) && p.to_string().contains(text))
+}
+
+async fn turn_status(app: &Arc<App>, turn: &str) -> String {
+    sqlx::query_scalar("SELECT status FROM turns WHERE id = ?").bind(turn).fetch_one(app.db()).await.unwrap()
+}
+
+#[tokio::test]
+async fn a_reattached_claude_run_sends_the_queued_message_and_its_old_runs_stop_completes_it() {
+    let (env, app, bot, old, queued) = reattached_with_a_queued_message("claude", "old-sess").await;
+    assert!(sent_to_pane(&env, "pane-alive", "排隊的訊息"), "排隊訊息要送進占用者 pane：{:?}", env.herdr.methods());
+    let stop = crate::hookrecv::HookBody {
+        bot_id: bot.id.clone(),
+        provider: "claude".into(),
+        payload: json!({"hook_event_name": "Stop", "session_id": "old-sess", "last_assistant_message": "好"}),
+        received_at: None,
+        truncated: false,
+        run_id: Some(old),
+    };
+    crate::hookrecv::process(&app, &stop).await.unwrap();
+    assert_eq!(turn_status(&app, &queued).await, "completed", "舊 run id 的 Stop 要被接受，回合才會完成");
+}
+
+#[tokio::test]
+async fn a_reattached_agy_run_sends_the_queued_message_and_its_old_runs_stop_completes_it() {
+    let (env, app, bot, old, queued) = reattached_with_a_queued_message("agy", "old-conv").await;
+    assert!(sent_to_pane(&env, "pane-alive", "排隊的訊息"), "排隊訊息要送進占用者 pane：{:?}", env.herdr.methods());
+    let stop = crate::hookrecv::HookBody {
+        bot_id: bot.id.clone(),
+        provider: "agy".into(),
+        payload: json!({"hookEventName": "Stop", "conversationId": "old-conv", "fullyIdle": true, "terminationReason": "NO_TOOL_CALL", "lastAssistantMessage": "好", "lastUserMessage": "排隊的訊息"}),
+        received_at: None,
+        truncated: false,
+        run_id: Some(old),
+    };
+    crate::hookrecv::process(&app, &stop).await.unwrap();
+    assert_eq!(turn_status(&app, &queued).await, "completed", "舊 run id 的 Stop 要被接受，回合才會完成");
+}

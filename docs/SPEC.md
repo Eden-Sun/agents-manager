@@ -2422,7 +2422,7 @@ relay 身份由 daemon 驗證，受管 bot 的 prompt 經 daemon 解析 bot ID �
    缺 pane_id 的 starting run 不能當成啟動成功，重試先由既有 restart 流程收掉孤兒列再啟動。
    pane 上的 native session 與 runs.native_session_id 都知道且不同，才證明地址已換人；缺少 session 證據維持未知，名字改掉、清掉或舊名被其他 pane 使用都不算回收。
    **同一顆 agent（#2289）**：run 記有 `terminal_id` 與 `agent_name`，herdr 回的 agent 兩者都相同，就是同一顆，session id 不同也不算換人（agy 子代理會把 herdr 綁的 session 換成子代理的對話 id）。herdr 在 agent 結束時清掉名字，同一終端裡手動另開的 CLI 不帶這個名字，仍判成換人；少任何一個證據或任何一個不同，照上一段的 session 規則。這個判斷同時用在死 pane 收尾、送出前的地址檢查與對帳（`reconcile::matches_run`）。
-   **啟動撞名（#2289）**：頂層 bot 啟動時 herdr 回 `agent_name_taken`，占用者若是這顆 bot 自己還活著的舊行程、證據全部對得上（同終端、同名字、同 kind、那個 pane 沒有被別的 run 占用、模型／effort／identity 沒變、沒有明確指定 fork／resume session），就把這次的 run 綁到那個 pane 與終端，session 用舊 run 記的，關掉剛開的空 pane，不另開一顆。對不上就失敗，錯誤講清楚是哪個 pane 占著，占用者不動。
+   **啟動撞名（#2289）**：頂層 bot 啟動時 herdr 回 `agent_name_taken`，占用者若是這顆 bot 自己還活著的舊行程、證據全部對得上（同終端、同名字、同 kind、那個 pane 沒有被別的 run 占用、模型／effort／identity 沒變、沒有明確指定 fork／resume session），就把這次的 run 綁到那個 pane 與終端，session 用舊 run 記的，標成收編（`adopted=1`，舊 run 的 AM_RUN_ID 之後的 hook 才不會被判成過期）、清掉 `resume_session_id` 並寫 `resume_outcome='verified'`（接回的是已經在跑的行程，不會再有 SessionStart，續行閘門不能擋住排隊訊息），UPDATE 限定 `state='starting'`、影響 0 列就當失敗，關掉剛開的空 pane，不另開一顆。對不上就失敗，錯誤講清楚是哪個 pane 占著，占用者不動。
    對帳時若最新一筆 run 是失敗的啟動（沒有 terminal_id、沒有 session），改用這顆 bot 最近一筆有 terminal_id 的 run 來比對（只限沒有 active run 的 bot）。
    原 native session 仍在同一 herdr session 的另一 pane 時只拒絕舊地址的操作，不將 run 收成 exited；無法讀 agent list 時也不判定已退出。
    直接 prompt 的建回合 CAS 比對 run_id、bot_id、running、pane_id、herdr_session 與 native_session_id，不比較可改的 agent_name；plan 與送出前都驗證 native session。
