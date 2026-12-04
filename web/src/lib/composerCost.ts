@@ -62,8 +62,11 @@ function pctText(n: number): string {
 
 export function contextTokens(s: CostStatus | null | undefined, pc?: PromptCacheInfo | null): number | null {
   if (pc?.context_used_tokens != null && pc.context_used_tokens > 0) return pc.context_used_tokens
-  const pct = pc?.context_used_pct ?? s?.context_used_pct ?? null
   const size = pc?.context_size ?? s?.context_size ?? null
+  if (s && s.context_used_tokens !== null && s.context_used_tokens > 0 && (size === null || s.context_used_tokens <= size)) {
+    return s.context_used_tokens
+  }
+  const pct = pc?.context_used_pct ?? s?.context_used_pct ?? null
   if (pct !== null && size !== null && size > 0) return (pct / 100) * size
   if (s && s.context_used_tokens !== null && s.context_used_tokens > 0) return s.context_used_tokens
   return null

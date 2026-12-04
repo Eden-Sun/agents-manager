@@ -41,6 +41,11 @@ test('tokensK / contextTokens', () => {
   assert.equal(contextTokens({ context_used_pct: 50, context_used_tokens: null, context_size: null }), null)
   assert.equal(contextTokens(null), null)
   assert.equal(contextTokens({ context_used_pct: 10, context_used_tokens: 999_999, context_size: 200_000 }), 20_000)
+  assert.equal(contextTokens({ context_used_pct: 57, context_used_tokens: 285_000, context_size: 1_000_000 }), 285_000)
+  assert.equal(
+    coldWarning(cacheView({ ...base, status: { context_used_pct: 57, context_used_tokens: 285_000, context_size: 1_000_000 }, lastApiAt: ago(120) })),
+    '快取已過期，送出這則會重寫約 285K',
+  )
 })
 
 test('toStatusInfo：解出 prompt_cache 精簡欄位（ttl "1h" → 3600）；沒有這塊為 undefined', () => {
