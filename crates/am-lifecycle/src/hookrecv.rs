@@ -1236,17 +1236,38 @@ pub async fn consume_resume_session(
     Ok(())
 }
 
+/// 這回合開出來的那則 `UserPromptSubmit` 帶的 prompt id（`turns.claude_submit_event_id` 指到的收件匣事件）；查不到就是 `None`。
+async fn submit_prompt_id(conn: impl sqlx::Executor<'_, Database = sqlx::Sqlite>, turn: &str) -> Result<Option<String>> {
+    let id: Option<Option<String>> = sqlx::query_scalar(
+        "SELECT json_extract(e.body_json,'$.payload.prompt_id') FROM turns t JOIN hook_events e ON e.id=t.claude_submit_event_id WHERE t.id=?",
+    )
+    .bind(turn)
+    .fetch_optional(conn)
+    .await?;
+    Ok(id.flatten().map(|s| s.trim().to_string()).filter(|s| !s.is_empty()))
+}
+
 /// 120 秒內被終端備援關掉、還沒收到過 native id 的最近一筆回合（遲到的 hook 可能是它的真回覆，§4.3）。
-async fn recent_fallback_turn(app: &impl crate::capabilities::Db, run_id: &str) -> Result<Option<db::Turn>> {
+/// Stop 帶的 prompt id 與備援回合送出時的 prompt id 都查得到、而且不同，就不是它的回覆，略過；在飛的回合不經過這裡。
+async fn recent_fallback_turn(app: &impl crate::capabilities::Db, run_id: &str, stop_prompt: Option<&str>) -> Result<Option<db::Turn>> {
     let cutoff = (chrono::Utc::now() - chrono::Duration::seconds(120)).to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
-    Ok(sqlx::query_as::<_, db::Turn>(
+    let candidates = sqlx::query_as::<_, db::Turn>(
         "SELECT * FROM turns WHERE run_id=? AND status='completed_fallback' AND native_turn_id IS NULL
-         AND completed_at > ? ORDER BY created_at DESC, rowid DESC LIMIT 1",
+         AND completed_at > ? ORDER BY created_at DESC, rowid DESC",
     )
     .bind(run_id)
     .bind(&cutoff)
-    .fetch_optional(app.db())
-    .await?)
+    .fetch_all(app.db())
+    .await?;
+    for turn in candidates {
+        if let Some(stop) = stop_prompt {
+            if submit_prompt_id(app.db(), &turn.id).await?.is_some_and(|theirs| theirs != stop) {
+                continue;
+            }
+        }
+        return Ok(Some(turn));
+    }
+    Ok(None)
 }
 
 /// Grok Stop 當成「帳號又能跑了」的證據時，要比對撞限時刻的那一回合的送出時間（`turns.delivered_at`）；不夠格回 `None`（不清）。
@@ -1446,6 +1467,43 @@ async fn submit_predates_turn(
     .fetch_one(conn).await?)
 }
 
+/// 這則送出是不是同一個 run 裡已經收尾的回合的遲到重送。帶 prompt id 時，同一個 prompt 已由 Stop 收掉（`native_turn_id`）就是遲到；
+/// 之後收尾的回合只有在證明不了是別的 prompt 時才拿時間比：有 `native_turn_id` 的是 Stop 的 prompt，不是這一則，不比；
+/// 沒有的看它的送出 prompt id，查得到且不同也不比，查不到才沿用時間比較。沒帶 prompt id 的送出照舊只比時間。
+async fn submit_is_late(conn: &mut sqlx::SqliteConnection, run: &db::Run, received: &str, prompt: Option<&str>) -> Result<bool> {
+    let Some(prompt) = prompt else {
+        return Ok(sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM turns WHERE run_id=? AND completed_at>?)")
+            .bind(&run.id)
+            .bind(received)
+            .fetch_one(&mut *conn)
+            .await?);
+    };
+    let closed: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM turns WHERE run_id=? AND native_turn_id=?)")
+        .bind(&run.id)
+        .bind(prompt)
+        .fetch_one(&mut *conn)
+        .await?;
+    if closed {
+        return Ok(true);
+    }
+    let finished: Vec<(String, Option<String>)> =
+        sqlx::query_as("SELECT id, native_turn_id FROM turns WHERE run_id=? AND completed_at>?")
+            .bind(&run.id)
+            .bind(received)
+            .fetch_all(&mut *conn)
+            .await?;
+    for (turn, native) in finished {
+        if native.is_some() {
+            continue;
+        }
+        if submit_prompt_id(&mut *conn, &turn).await?.is_some_and(|theirs| theirs != prompt) {
+            continue;
+        }
+        return Ok(true);
+    }
+    Ok(false)
+}
+
 async fn open_terminal_submit(
     app: &impl HookHost,
     run: &db::Run,
@@ -1471,11 +1529,9 @@ async fn open_terminal_submit(
             return Ok(None);
         }
     }
+    let prompt_id = body.payload.get("prompt_id").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty());
     if let Some(at) = body.received_at.as_deref() {
-        let stale: bool = sqlx::query_scalar(
-            "SELECT EXISTS(SELECT 1 FROM turns WHERE run_id=? AND completed_at>?)",
-        ).bind(&run.id).bind(at).fetch_one(&mut *tx).await?;
-        if stale {
+        if submit_is_late(&mut tx, run, at, prompt_id).await? {
             return Ok(None);
         }
     }
@@ -2237,7 +2293,7 @@ async fn process_locked_for_with_outcome<H: HookHost>(
                 }
                 Some(t) => {
                     if let Some(r) = &run {
-                        if let Some(late) = recent_fallback_turn(app, &r.id).await? {
+                        if let Some(late) = recent_fallback_turn(app, &r.id, turn_id.as_deref()).await? {
                             let seen = hook_user_text(user.as_deref(), &body.payload, transcript_read_path.as_deref()).await;
                             let ours = with_supplements(app, &t.id, t.prompt_text.as_deref()).await?;
                             let late_prompt = with_supplements(app, &late.id, turn_prompt(app, &late).await?.as_deref()).await?;
@@ -2339,7 +2395,7 @@ async fn process_locked_for_with_outcome<H: HookHost>(
             let mut user = user;
             let handled = Box::pin(async {
                 if let Some(r) = &run {
-                    let late = recent_fallback_turn(app, &r.id).await?;
+                    let late = recent_fallback_turn(app, &r.id, turn_id.as_deref()).await?;
                     if let Some(t) = late {
                         let seen = hook_user_text(user.as_deref(), &body.payload, transcript_read_path.as_deref()).await;
                         let prompt = with_supplements(app, &t.id, turn_prompt(app, &t).await?.as_deref()).await?;

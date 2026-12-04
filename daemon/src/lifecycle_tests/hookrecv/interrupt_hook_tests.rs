@@ -21,7 +21,7 @@ async fn live_turn(app: &Arc<App>, project_id: &str, prompt: Option<&str>, creat
 }
 
 /// 活著、閒著的 run，沒有在飛的回合：終端送出的 `UserPromptSubmit` 才會開回合。
-async fn idle_run(app: &Arc<App>, project_id: &str) -> (String, String) {
+pub(super) async fn idle_run(app: &Arc<App>, project_id: &str) -> (String, String) {
     let bot_id = db::ulid();
     insert_bot(app, project_id, &bot_id).await;
     let run_id = db::ulid();
@@ -115,15 +115,15 @@ fn stop(bot_id: &str, prompt: &str, reply: &str) -> HookBody {
     }
 }
 
-async fn status(app: &Arc<App>, turn_id: &str) -> String {
+pub(super) async fn status(app: &Arc<App>, turn_id: &str) -> String {
     sqlx::query_scalar("SELECT status FROM turns WHERE id=?").bind(turn_id).fetch_one(&app.db).await.unwrap()
 }
 
-async fn turn_count(app: &Arc<App>, run_id: &str) -> i64 {
+pub(super) async fn turn_count(app: &Arc<App>, run_id: &str) -> i64 {
     sqlx::query_scalar("SELECT COUNT(*) FROM turns WHERE run_id=?").bind(run_id).fetch_one(&app.db).await.unwrap()
 }
 
-async fn in_flight(app: &Arc<App>, run_id: &str) -> Option<String> {
+pub(super) async fn in_flight(app: &Arc<App>, run_id: &str) -> Option<String> {
     sqlx::query_scalar("SELECT id FROM turns WHERE run_id=? AND status='in_flight'").bind(run_id).fetch_optional(&app.db).await.unwrap()
 }
 
