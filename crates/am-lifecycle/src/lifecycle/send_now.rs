@@ -272,10 +272,11 @@ pub async fn steer_delivery(app: &impl super::s6_ports::SendNowServices, client:
     };
     match press_until_settled(app, client, run, bot, deliver, &typed).await {
         Pressed::Applied(Some(d)) => d,
-        Pressed::Applied(None) => app
-            .confirm_send_now(client, run, bot, deliver, &typed)
-            .await
-            .unwrap_or(Delivered::Unproven("send_now_unconfirmed")),
+        Pressed::Applied(None) => match app.confirm_send_now(client, run, bot, deliver, &typed).await {
+            Ok(Delivered::Unproven("not_proven_submitted")) => Delivered::Unverified,
+            Ok(d) => d,
+            Err(_) => Delivered::Unproven("send_now_unconfirmed"),
+        },
         Pressed::NotApplied(why) => Delivered::NotAttempted { reason: why, retry: true },
         Pressed::Unknown(why, _) => Delivered::Unproven(why),
     }

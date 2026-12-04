@@ -1929,6 +1929,24 @@ mod send_now_tests {
         assert_eq!(via.as_deref(), Some("supplement"));
     }
     /// #2280 r2：鍵已生效、確認讀畫面時失敗：不回可重試（不會被當成沒送出而重打），字只打一次，重送也不再打。
+    /// #2290：鍵已生效、框已清空，只是沒有任何證據（transcript 被藏起來）→ `unverified`（不是 unknown），不鎖框；字只打一次。
+    #[tokio::test]
+    async fn a_claude_steer_whose_box_emptied_without_proof_is_unverified() {
+        let f = fixture("claude", Some("2.1.336")).await;
+        busy(&f).await;
+        let transcript: String = sqlx::query_scalar("SELECT transcript_path FROM runs WHERE id=?").bind(&f.run_id).fetch_one(&f.env.app.db).await.unwrap();
+        let hidden = format!("{transcript}.hidden");
+        let (from, to) = (transcript.clone(), hidden.clone());
+        crate::race_point::arm("send_now_after_key", &f.bot_id, move || async move {
+            std::fs::rename(&from, &to).unwrap();
+        });
+        let out = prompt_send_now(&f.env.app, &f.bot_id, "改方向", "cl-unverified", &[], None).await.unwrap();
+        assert_eq!(out.send_now, Some("steered"));
+        assert_eq!(out.delivery, "unverified", "{out:?}");
+        assert_eq!(status_of(&f, &out.turn_id).await, "in_flight", "舊回合照跑");
+        assert_eq!(typed(&f), 1, "字只打一次");
+        assert_eq!(send_now_presses(&f), 1, "鍵只按一次");
+    }
     #[tokio::test]
     async fn a_claude_steer_whose_confirm_fails_after_the_key_is_not_retyped() {
         let f = fixture("claude", Some("2.1.336")).await;
@@ -1937,10 +1955,9 @@ mod send_now_tests {
         crate::race_point::arm("send_now_after_key", &f.bot_id, move || async move {
             fail("pane.read", tt::Fault::Refuse);
         });
-        let first = prompt_send_now(&f.env.app, &f.bot_id, "改方向", "cl-confirm-fail", &[], None).await;
-        if let Err(LcError::Conflict(body)) = &first {
-            assert_ne!(body["sent"], false, "鍵已生效，不能說沒送出：{body}");
-        }
+        let first = prompt_send_now(&f.env.app, &f.bot_id, "改方向", "cl-confirm-fail", &[], None).await.expect("鍵已生效，確認失敗也是 steered，不是 409");
+        assert_eq!(first.send_now, Some("steered"));
+        assert_eq!(first.delivery, "unknown", "確認讀不到＝結果不明，不是已證實送出");
         let again = prompt_send_now(&f.env.app, &f.bot_id, "改方向", "cl-confirm-fail", &[], None).await;
         assert!(!matches!(&again, Err(LcError::Conflict(b)) if b["sent"] == false), "重送也不能當成沒送出：{again:?}");
         assert_eq!(typed(&f), 1, "字只打一次");

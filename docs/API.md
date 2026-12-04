@@ -852,7 +852,7 @@ daemon 自己補（定時重試、下一則 prompt、回合 hook）；同一個 
 |---|---|
 | `"interrupted"` | 真的打斷了一個進行中的回合：send-now 鍵確定生效（herdr 收下，或 transcript 證明送出了） |
 | `"idle"` | 當下沒有回合在飛，照一般 Enter 送出（不需要插隊，也不檢查版本） |
-| `"steered"` | claude 2.1.281 以上（#2280）與 codex（issue #748，`[codex] instant_interrupt` 旗標開著才有）把字打進忙碌的 TUI、併進**同一個**進行中的回合：沒有打斷、沒有新回合，`turn_id` 是被 steer 的那一回合、`message_id` 是記在它底下的補充訊息（`sent_via=supplement`，附件與轉送來源也綁在這一則上），`delivery` 照證據是 `ok`／`unverified`／`unknown` |
+| `"steered"` | claude 2.1.281 以上（#2280）與 codex（issue #748，`[codex] instant_interrupt` 旗標開著才有）把字打進忙碌的 TUI、併進**同一個**進行中的回合：沒有打斷、沒有新回合，`turn_id` 是被 steer 的那一回合、`message_id` 是記在它底下的補充訊息（`sent_via=supplement`，附件與轉送來源也綁在這一則上），`delivery` 照證據是 `ok`／`unverified`／`unknown`：`ok`＝證據證明進了框；`unverified`＝送出鍵生效、框已清空，只是沒有證據（claude steer，#2290）；`unknown`＝不確定有沒有送到（鍵沒回應、確認讀不到等）。steered 的 `unverified`／`unknown` 都**不改寫進行中回合的 `delivery`、不鎖輸入框**（`unknown` 只回一句提示）；一般送出的 `unknown` 仍照舊鎖框 |
 | `"not_sent"` | 只限打斷路徑（claude 2.1.275～2.1.280）：send-now 鍵沒有生效（打字沒回應、打完框是空的、herdr 拒收那顆鍵）：進行中的回合照常，這一則 `delivery:"failed"`，字可能還留在終端的輸入框。steer 路徑（2.1.281 以上）的同一種情況不會回 `not_sent`，改回可重試的 409 `sent:false`（見下） |
 | `"unknown"` | 不知道 send-now 鍵有沒有生效：進行中的回合**不收**、等證據，這一則 `delivery:"unknown"`（turn 本身是 failed，不佔 in-flight） |
 

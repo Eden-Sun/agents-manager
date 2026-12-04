@@ -17,7 +17,7 @@ import { createResyncRunner } from './resyncQueue'
 import { quotaLimitChanged } from './quotaLimitChange'
 import { createRequestId, peekRequestId, settleCreateRequest } from '../lib/createRequestId'
 import { queueSlotNotice, slotHolderFrom } from '../lib/queueSlot'
-import { UNKNOWN_SENT_NOTICE, unknownLock } from './deliveryUnknown'
+import { STEER_UNKNOWN_NOTICE, UNKNOWN_SENT_NOTICE, unknownLock } from './deliveryUnknown'
 import { create } from 'zustand'
 import { markUserNav } from './userNav'
 import * as api from '../api'
@@ -1454,8 +1454,9 @@ export const useStore = create<StoreState>((set, get) => {
         const note = sendNowNotice(res.send_now, get().bots.find((b) => b.id === botId)?.kind)
         if (note) get().notify(note.level, note.text)
       }
+      const steered = res.send_now === 'steered'
       if (res.delivery === 'unknown') {
-        get().notify('info', UNKNOWN_SENT_NOTICE)
+        get().notify('info', steered ? STEER_UNKNOWN_NOTICE : UNKNOWN_SENT_NOTICE)
       }
       if (res.delivery === 'failed') {
         get().notify('error', t('訊息未送達（delivery=failed），請確認 agent 狀態後重試。'))
@@ -1469,6 +1470,7 @@ export const useStore = create<StoreState>((set, get) => {
         }
         return true
       }
+      if (steered) return true
       const delivery = res.delivery
       set((s) => noteInFlightTurn(s, botId, res.turn_id, crid, get().runs[botId]?.id ?? null, delivery))
       return true
