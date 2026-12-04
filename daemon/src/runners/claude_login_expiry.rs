@@ -442,6 +442,40 @@ mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::time::SystemTime;
 
+    #[tokio::test]
+    async fn pane_probe_output_fills_the_host_table_and_logout_clears_it_and_no_auth_keeps_it() {
+        let env = crate::testing::env().await;
+        let app = env.app.clone();
+        let fence = app.hosts.fence(LOCAL_HOST).await.unwrap();
+        let mut row = crate::tools::HostTools {
+            tools: BTreeMap::new(),
+            identities: BTreeMap::new(),
+            shell_identities: vec![],
+            utc_offset_secs: None,
+            herdr_cli: None,
+            checked_at: String::new(),
+        };
+        row.identities.insert("cc0".into(), crate::tools::IdentityInfo::unknown("cc0", "claude", crate::tools::SOURCE_CONFIG, None));
+        app.tools.lock().await.insert(LOCAL_HOST.to_string(), row);
+        let at = "{\"loggedIn\": true, \"loginExpiresAt\": \"2026-12-21T04:59:00.454Z\"}";
+        let want = chrono::DateTime::parse_from_rfc3339("2026-12-21T04:59:00.454Z").unwrap().timestamp_millis();
+
+        let probe = |logged_in, auth: &str| crate::quota_claude::ProbeOutcome {
+            logged_in,
+            login_expires_at: crate::quota_claude::login_expiry_decision(logged_in, auth),
+            ..Default::default()
+        };
+        crate::quota_claude::record_probe_identity(&app, LOCAL_HOST, "cc0", &probe(Some(true), at), &fence).await;
+        assert_eq!(detected_expiries(&app, LOCAL_HOST).await, BTreeMap::from([("cc0".to_string(), want)]));
+        assert_eq!(merge_expiries(BTreeMap::new(), detected_expiries(&app, LOCAL_HOST).await).get("cc0"), Some(&want));
+
+        crate::quota_claude::record_probe_identity(&app, LOCAL_HOST, "cc0", &probe(None, ""), &fence).await;
+        assert_eq!(detected_expiries(&app, LOCAL_HOST).await.get("cc0"), Some(&want), "沒有 auth 區段就保留");
+
+        crate::quota_claude::record_probe_identity(&app, LOCAL_HOST, "cc0", &probe(Some(false), "{\"loggedIn\": false}"), &fence).await;
+        assert!(detected_expiries(&app, LOCAL_HOST).await.is_empty(), "明確未登入就清掉");
+    }
+
     #[test]
     fn the_credentials_file_wins_and_the_login_probe_fills_in_only_when_the_file_has_none() {
         let file = BTreeMap::from([("cc0".to_string(), 100), ("cc1".to_string(), 200)]);
@@ -522,7 +556,7 @@ mod tests {
         std::fs::OpenOptions::new().write(true).open(&cred_path).unwrap().set_modified(t1).unwrap();
 
         let mut dirs = BTreeMap::new();
-        dirs.insert("cc0".to_string(), dir.display().to_string());
+        dirs.insert("ccmtime".to_string(), dir.display().to_string());
 
         let reads = Arc::new(AtomicUsize::new(0));
         let mut rx = app.subscribe();
@@ -536,9 +570,9 @@ mod tests {
         apply_host_expiry(&app, LOCAL_HOST, &fence, expiries_from_cache(&cache1)).await;
 
         let ev1 = next_host_changed(&mut rx).await.unwrap();
-        assert_eq!(ev1["claude_login_expires_at"]["cc0"], near_exp);
+        assert_eq!(ev1["claude_login_expires_at"]["ccmtime"], near_exp);
         assert_eq!(
-            app.claude_login_expiry.lock().unwrap().get(LOCAL_HOST).and_then(|m| m.get("cc0")).copied(),
+            app.claude_login_expiry.lock().unwrap().get(LOCAL_HOST).and_then(|m| m.get("ccmtime")).copied(),
             Some(near_exp)
         );
 
@@ -564,9 +598,9 @@ mod tests {
         apply_host_expiry(&app, LOCAL_HOST, &fence, expiries_from_cache(&cache3)).await;
 
         let ev2 = next_host_changed(&mut rx).await.unwrap();
-        assert_eq!(ev2["claude_login_expires_at"]["cc0"], fresh_exp);
+        assert_eq!(ev2["claude_login_expires_at"]["ccmtime"], fresh_exp);
         assert_eq!(
-            app.claude_login_expiry.lock().unwrap().get(LOCAL_HOST).and_then(|m| m.get("cc0")).copied(),
+            app.claude_login_expiry.lock().unwrap().get(LOCAL_HOST).and_then(|m| m.get("ccmtime")).copied(),
             Some(fresh_exp)
         );
     }

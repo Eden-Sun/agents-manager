@@ -61,7 +61,8 @@ pub(crate) async fn refresh_claude_account(
         return Err(anyhow!("host `{host}` was reconnected/reconfigured during the claude probe; stale result discarded"));
     }
     let (logged_in, email, plan) = crate::tools::read_login_answer("claude", &auth);
-    let mut out = ProbeOutcome { logged_in, email, plan: plan.clone(), quota: None };
+    let login_expires_at = crate::quota_claude::login_expiry_decision(logged_in, &auth);
+    let mut out = ProbeOutcome { logged_in, email, plan: plan.clone(), quota: None, login_expires_at };
     if !with_usage {
         return Ok(Some(out));
     }

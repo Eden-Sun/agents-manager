@@ -608,7 +608,7 @@ AM_USAGE_DONE=0
             },
         );
 
-        let stale = ProbeOutcome { logged_in: Some(false), email: Some("a@example.test".into()), plan: Some("A plan".into()), quota: None };
+        let stale = ProbeOutcome { logged_in: Some(false), email: Some("a@example.test".into()), plan: Some("A plan".into()), quota: None, login_expires_at: None };
         assert!(!record_probe_identity(&app, host, "cc1", &stale, &old_fence).await, "舊 probe 不應有任何寫入");
         let tools = app.tools.lock().await;
         let current = &tools[host].identities["cc1"];

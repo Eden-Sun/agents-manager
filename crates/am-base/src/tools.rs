@@ -807,7 +807,6 @@ pub fn identity_probe_sh(items: &[IdentityProbe]) -> String {
     s
 }
 
-/// Anything unrecognised stays `None` ("could not tell"), never `Some(false)`.
 /// claude `auth status --json` 的 `loginExpiresAt`（ISO 8601）→ 毫秒。沒有、讀不懂就是 None，不猜。
 pub fn read_login_expires_at(kind: &str, body: &str) -> Option<i64> {
     if kind != "claude" {
@@ -823,6 +822,7 @@ pub fn read_login_expires_at(kind: &str, body: &str) -> Option<i64> {
     chrono::DateTime::parse_from_rfc3339(raw).ok().map(|dt| dt.timestamp_millis())
 }
 
+/// Anything unrecognised stays `None` ("could not tell"), never `Some(false)`.
 pub fn read_login_answer(kind: &str, body: &str) -> (Option<bool>, Option<String>, Option<String>) {
     let text = body.trim();
     if text.is_empty() {

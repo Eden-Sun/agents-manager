@@ -345,6 +345,16 @@ pub struct ProbeOutcome {
     pub email: Option<String>,
     pub plan: Option<String>,
     pub quota: Option<Quota>,
+    /// 登入到期的寫法：`None`＝這次沒讀到登入答案，保留；`Some(None)`＝清掉；`Some(Some(ms))`＝寫入。
+    pub login_expires_at: Option<Option<i64>>,
+}
+
+/// 這次探測要怎麼寫到期日。`auth` 沒有答案（pane 沒有 AM_AUTH 區段、讀不懂）就保留；未登入或已登入但沒有欄位就清掉。
+pub fn login_expiry_decision(logged_in: Option<bool>, auth: &str) -> Option<Option<i64>> {
+    match logged_in? {
+        false => Some(None),
+        true => Some(crate::tools::read_login_expires_at("claude", auth)),
+    }
 }
 
 pub async fn record_probe_identity(
@@ -354,7 +364,9 @@ pub async fn record_probe_identity(
     outcome: &ProbeOutcome,
     fence: &crate::hosts::HostFence,
 ) -> bool {
-    crate::tools::record_identity_login_fenced(app, host, name, fence, outcome.logged_in, outcome.email.clone(), outcome.plan.clone()).await
+    let login = crate::tools::record_identity_login_fenced(app, host, name, fence, outcome.logged_in, outcome.email.clone(), outcome.plan.clone()).await;
+    let expiry = crate::tools::record_identity_login_expiry_fenced(app, host, name, fence, outcome.login_expires_at).await;
+    login | expiry
 }
 
 /// `env` is spelled out before each call too, so the line is self-contained when read off screen.

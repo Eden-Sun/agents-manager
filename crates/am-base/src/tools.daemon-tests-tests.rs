@@ -321,6 +321,17 @@ AM_ALIAS cc2='CLAUDE_CONFIG_DIR=$HOME/.claude-cc2 claude --dangerously-skip-perm
     }
 
     #[test]
+    fn the_probe_decides_expiry_writes_from_the_auth_answer() {
+        let at = "{\"loggedIn\": true, \"loginExpiresAt\": \"2026-12-21T04:59:00.454Z\"}";
+        let want = chrono::DateTime::parse_from_rfc3339("2026-12-21T04:59:00.454Z").unwrap().timestamp_millis();
+        assert_eq!(crate::quota_claude::login_expiry_decision(Some(true), at), Some(Some(want)));
+        assert_eq!(crate::quota_claude::login_expiry_decision(Some(true), "{\"loggedIn\": true}"), Some(None), "已登入但沒有欄位就清掉");
+        assert_eq!(crate::quota_claude::login_expiry_decision(Some(false), at), Some(None), "明確未登入清掉");
+        assert_eq!(crate::quota_claude::login_expiry_decision(None, ""), None, "沒有 auth 區段就保留");
+        assert_eq!(crate::quota_claude::login_expiry_decision(None, at), None, "判不出來就保留");
+    }
+
+    #[test]
     fn a_failed_probe_keeps_the_last_expiry_and_a_logout_clears_it() {
         let mut prev = IdentityInfo::unknown("cc0", "claude", SOURCE_CONFIG, None);
         prev.logged_in = Some(true);
