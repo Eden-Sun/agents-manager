@@ -843,16 +843,17 @@ prompt 已經送出（或 herdr 已經拒收），或確定一個字都沒送（
 daemon 自己補（定時重試、下一則 prompt、回合 hook）；同一個 `client_request_id` 重問拿到寫好的結果，還沒寫成就再回這個 503（不回 `pending`）。
 補上之前 daemon 重啟的話，那一筆收成 `unknown`。見 SPEC §6「送出之後結果寫不回去」。
 
-**插隊送出 `send_now: true`**（issue #103，SPEC §6.3 第 9 點）：對方回合中時打斷它，而不是回 409。daemon 照舊寫 turn／訊息，
+**插隊送出 `send_now: true`**（issue #103，SPEC §6.3 第 9 點）：對方回合中時插進去，而不是回 409（claude 2.1.281 起併入同一回合、不打斷；2.1.275～2.1.280 才打斷）。daemon 照舊寫 turn／訊息，
 但不等 idle——打字進 pane 之後按 claude 2.1.275 的 send-now 鍵（`ctrl+x ctrl+s`），**那顆鍵確定生效之後**才把被打斷的那一回合收成 `failed`
-（加一則 system 訊息「被插隊送出打斷（claude send-now）」），不留永遠 `in_flight` 的回合，也不在鍵沒生效時假裝打斷了。200 多一個欄位：
+（加一則 system 訊息「被插隊送出打斷（claude send-now）」），不留永遠 `in_flight` 的回合，也不在鍵沒生效時假裝打斷了。
+**版本分界（#2280）**：claude 2.1.281 起這顆鍵不再打斷回合（CLI 把執行中的工具移到背景、句子併入同一回合），daemon 改走 steer：回 `"steered"`、不收舊回合、不建新回合，與 codex 同一條路；2.1.275～2.1.280 仍回 `"interrupted"`。200 多一個欄位：
 
 | `send_now` | 意思 |
 |---|---|
 | `"interrupted"` | 真的打斷了一個進行中的回合：send-now 鍵確定生效（herdr 收下，或 transcript 證明送出了） |
 | `"idle"` | 當下沒有回合在飛，照一般 Enter 送出（不需要插隊，也不檢查版本） |
-| `"steered"` | codex（issue #748，`[codex] instant_interrupt` 旗標開著才有）把字打進忙碌的 TUI、併進**同一個**進行中的回合：沒有打斷、沒有新回合，`turn_id` 是被 steer 的那一回合、`message_id` 是記在它底下的補充訊息（`sent_via=supplement`），`delivery` 照證據是 `ok`／`unverified`／`unknown` |
-| `"not_sent"` | send-now 鍵沒有生效（打字沒回應、打完框是空的、herdr 拒收那顆鍵）：進行中的回合照常，這一則 `delivery:"failed"`，字可能還留在終端的輸入框 |
+| `"steered"` | claude 2.1.281 以上（#2280）與 codex（issue #748，`[codex] instant_interrupt` 旗標開著才有）把字打進忙碌的 TUI、併進**同一個**進行中的回合：沒有打斷、沒有新回合，`turn_id` 是被 steer 的那一回合、`message_id` 是記在它底下的補充訊息（`sent_via=supplement`，附件與轉送來源也綁在這一則上），`delivery` 照證據是 `ok`／`unverified`／`unknown` |
+| `"not_sent"` | 只限打斷路徑（claude 2.1.275～2.1.280）：send-now 鍵沒有生效（打字沒回應、打完框是空的、herdr 拒收那顆鍵）：進行中的回合照常，這一則 `delivery:"failed"`，字可能還留在終端的輸入框。steer 路徑（2.1.281 以上）的同一種情況不會回 `not_sent`，改回可重試的 409 `sent:false`（見下） |
 | `"unknown"` | 不知道 send-now 鍵有沒有生效：進行中的回合**不收**、等證據，這一則 `delivery:"unknown"`（turn 本身是 failed，不佔 in-flight） |
 
 送出鍵之前就被擋下（框裡有字——marker 那一列只有空白不算，那是終端留下的 padding；讀不到、herdr 拒收打字 `pane_send_refused`）→ 可重試的 `409 {"sent":false}`、不留任何列，進行中的回合不動。

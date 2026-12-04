@@ -1441,6 +1441,29 @@ struct TerminalSubmit {
 /// `UserPromptSubmit` 最多比 `-> working` 邊開的外部回合早這麼多秒；更早的屬於前一個回合。
 const SUBMIT_LEADS_TURN_SECS: i64 = 10;
 
+/// claude 2.1.281 起的 steer（#2280）：字已經被 steer 記成補充訊息掛在這個 run **最近結束的那一回合**上，
+/// 但 claude 在那之後才把它當成自己的新 prompt 跑（新的 prompt_id）。這時補充那一則就是這一句，不另開 echo，
+/// 回傳它的 id，呼叫端把它搬到新的外部回合上。條件：補充在 `codex_steers` 帳上（`/text` 的補充不算）、內容相同，
+/// 而且這一則 hook 的時間與那個回合的 `completed_at` 相差 10 秒以內（前後都算）。
+async fn steered_supplement(conn: &mut sqlx::SqliteConnection, run: &db::Run, prompt: &str, received_at: Option<&str>) -> Result<Option<String>> {
+    let Some(at) = received_at else { return Ok(None) };
+    let rows: Vec<(String, String)> = sqlx::query_as(
+        "SELECT m.id, m.content FROM turns t
+           JOIN messages m ON m.turn_id = t.id AND m.role = 'user' AND m.sent_via = 'supplement'
+           JOIN codex_steers s ON s.message_id = m.id AND s.bot_id = ?
+          WHERE t.id = (SELECT id FROM turns WHERE run_id = ? AND completed_at IS NOT NULL ORDER BY completed_at DESC LIMIT 1)
+            AND ABS(julianday(?) - julianday(t.completed_at)) <= ?
+          ORDER BY m.created_at DESC LIMIT 20",
+    )
+    .bind(&run.bot_id)
+    .bind(&run.id)
+    .bind(at)
+    .bind(10.0 / 86400.0)
+    .fetch_all(&mut *conn)
+    .await?;
+    Ok(rows.into_iter().find(|(_, content)| prompt_texts_match(content, prompt)).map(|(id, _)| id))
+}
+
 /// 這一則送出證明不了屬於在飛的外部回合：比回合早太多，或同一個 run 之後已經有別的送出／Stop。
 /// 不寫的那一句由回合自己的送出或 Stop 補上；寫錯回合沒有東西會改回來。
 async fn submit_predates_turn(
@@ -1528,6 +1551,7 @@ async fn open_terminal_submit(
     let active: Option<(String, String, String)> = sqlx::query_as(
         "SELECT id,origin,created_at FROM turns WHERE run_id=? AND status='in_flight'",
     ).bind(&run.id).fetch_optional(&mut *tx).await?;
+    let mut rehomed: Option<db::Message> = None;
     let (turn, created) = match active {
         Some((turn, origin, opened_at)) => {
             if origin != "external" || submit_predates_turn(&mut tx, run, body.received_at.as_deref(), &opened_at).await? {
@@ -1549,13 +1573,19 @@ async fn open_terminal_submit(
             }
             let turn = db::ulid();
             lifecycle::poller::insert_external_turn(&mut *tx, &turn, conv, &run.id, event_id).await?;
+            if let Some(id) = steered_supplement(&mut tx, run, prompt, body.received_at.as_deref()).await? {
+                sqlx::query("UPDATE messages SET turn_id=? WHERE id=?").bind(&turn).bind(&id).execute(&mut *tx).await?;
+                rehomed = sqlx::query_as::<_, db::Message>("SELECT * FROM messages WHERE id=?").bind(&id).fetch_optional(&mut *tx).await?;
+            }
             (turn, true)
         }
     };
     let has_prompt: bool = sqlx::query_scalar(
         "SELECT EXISTS(SELECT 1 FROM messages WHERE turn_id=? AND role='user')",
     ).bind(&turn).fetch_one(&mut *tx).await?;
-    let msg = if has_prompt {
+    let msg = if rehomed.is_some() {
+        rehomed
+    } else if has_prompt {
         None
     } else {
         Some(crate::turn_close::insert_user_echo_tx(&mut tx, Some(run), conv, &turn, prompt, "hook").await?)

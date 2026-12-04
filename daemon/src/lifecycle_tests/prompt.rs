@@ -1864,6 +1864,88 @@ mod send_now_tests {
         assert_eq!(keys_sent(&f), vec![r#"["ctrl+x","ctrl+s"]"#.to_string()], "按的是 send-now 鍵，不是 Enter");
         assert_eq!(sent_via(&f, &out.message_id).await.as_deref(), Some("send_now"), "泡泡標「插隊」（使用者 2026-09-28）");
     }
+    /// #2280：claude 2.1.281 起 send-now 鍵不再打斷回合（工具移到背景、句子併進同一回合），插隊改成 steer：
+    /// 舊回合不收、不建新回合、泡泡掛在被 steer 的回合上，回應 `steered`，按的是同一顆 send-now 鍵。
+    #[tokio::test]
+    async fn a_claude_steer_joins_the_running_turn_without_interrupting_it() {
+        let f = fixture("claude", Some("2.1.336")).await;
+        let running = busy(&f).await;
+        let out = prompt_send_now(&f.env.app, &f.bot_id, "改方向", "cl-steer", &[], None).await.unwrap();
+        assert_eq!(out.send_now, Some("steered"));
+        assert_eq!(out.turn_id, running, "回的是被 steer 的那一回合");
+        assert!(matches!(out.delivery.as_str(), "ok" | "unverified"), "{}", out.delivery);
+        assert_eq!(status_of(&f, &running).await, "in_flight", "舊回合不收");
+        assert_eq!(turn_count(&f).await, 1, "不建新回合");
+        assert_eq!(in_flight_count(&f).await, 1);
+        assert_eq!(sent_via(&f, &out.message_id).await.as_deref(), Some("supplement"));
+        assert!(notes_on(&f, &running).await.is_empty(), "不留「被插隊打斷」的說明");
+        assert_eq!(typed(&f), 1);
+        assert_eq!(keys_sent(&f), vec![r#"["ctrl+x","ctrl+s"]"#.to_string()], "按的是 send-now 鍵");
+    }
+    /// 同一個 request id 重送：字已經在 pane 裡，不再打、不多一則訊息、不再按鍵。
+    #[tokio::test]
+    async fn retrying_a_claude_steer_does_not_type_it_twice() {
+        let f = fixture("claude", Some("2.1.336")).await;
+        busy(&f).await;
+        let first = prompt_send_now(&f.env.app, &f.bot_id, "改方向", "cl-retry", &[], None).await.unwrap();
+        let again = prompt_send_now(&f.env.app, &f.bot_id, "改方向", "cl-retry", &[], None).await.unwrap();
+        assert_eq!((again.message_id.as_str(), again.send_now), (first.message_id.as_str(), Some("steered")));
+        assert_eq!(typed(&f), 1, "只打一次");
+        assert_eq!(send_now_presses(&f), 1, "只按一次鍵");
+        assert_eq!(supplement_count(&f).await, 1);
+    }
+    /// 送出鍵兩次都沒生效（字還在框裡）：回「沒送出」的可重試 409，**不**記成已插入，也不留補充訊息；舊回合照跑。
+    #[tokio::test]
+    async fn a_claude_steer_whose_key_never_landed_is_not_recorded_as_inserted() {
+        let f = fixture("claude", Some("2.1.336")).await;
+        let running = busy(&f).await;
+        f.env.herdr.fail_next("pane.send_keys", tt::Fault::DropBefore);
+        f.env.herdr.fail_next("pane.send_keys", tt::Fault::DropBefore);
+        let err = prompt_send_now(&f.env.app, &f.bot_id, "改方向", "cl-lost", &[], None).await.unwrap_err();
+        let LcError::Conflict(body) = err else { panic!("按了沒生效＝沒送出，是可重試的 409：{err:?}") };
+        assert_eq!(body["sent"], false, "{body}");
+        assert_eq!(body["retryable"], true, "{body}");
+        assert_eq!(status_of(&f, &running).await, "in_flight", "舊回合照跑");
+        assert_eq!(supplement_count(&f).await, 0, "不記成已插入");
+        assert!(notes_on(&f, &running).await.is_empty());
+    }
+    /// #2280 r2：插隊送出帶附件，打進 pane 的字要有附件路徑（不能只打純文字）；附件與轉送來源要綁在那一則上。
+    #[tokio::test]
+    async fn a_claude_steer_types_the_attachment_path_and_keeps_its_attachment_and_relay() {
+        let f = fixture("claude", Some("2.1.336")).await;
+        busy(&f).await;
+        let file_id = db::ulid();
+        sqlx::query("INSERT INTO attachments (id, bot_id, name, mime, size, local_path, agent_path, host, created_at) VALUES (?,?,'image.png','image/png',1,'/tmp/image.png','/tmp/image.png','local',?)")
+            .bind(&file_id).bind(&f.bot_id).bind(db::now()).execute(&f.env.app.db).await.unwrap();
+        let out = prompt_send_now(&f.env.app, &f.bot_id, "看這張圖", "cl-steer-att", std::slice::from_ref(&file_id), Some("peer-bot")).await.unwrap();
+        assert_eq!(out.send_now, Some("steered"));
+        let texts: Vec<String> = f.env.herdr.calls_to("pane.send_text").iter().filter_map(|p| p.get("text").and_then(|t| t.as_str()).map(str::to_string)).collect();
+        assert_eq!(texts.len(), 1, "{texts:?}");
+        assert!(texts[0].contains("/tmp/image.png"), "附件路徑要進 pane：{}", texts[0]);
+        let bound: Option<String> = sqlx::query_scalar("SELECT message_id FROM attachments WHERE id=?").bind(&file_id).fetch_one(&f.env.app.db).await.unwrap();
+        assert_eq!(bound.as_deref(), Some(out.message_id.as_str()), "附件綁在 steer 的那一則上");
+        let (from, via): (Option<String>, Option<String>) = sqlx::query_as("SELECT relay_from, sent_via FROM messages WHERE id=?").bind(&out.message_id).fetch_one(&f.env.app.db).await.unwrap();
+        assert_eq!(from.as_deref(), Some("peer-bot"), "轉送來源留在訊息上");
+        assert_eq!(via.as_deref(), Some("supplement"));
+    }
+    /// #2280 r2：鍵已生效、確認讀畫面時失敗：不回可重試（不會被當成沒送出而重打），字只打一次，重送也不再打。
+    #[tokio::test]
+    async fn a_claude_steer_whose_confirm_fails_after_the_key_is_not_retyped() {
+        let f = fixture("claude", Some("2.1.336")).await;
+        busy(&f).await;
+        let fail = f.env.herdr.fail_later();
+        crate::race_point::arm("send_now_after_key", &f.bot_id, move || async move {
+            fail("pane.read", tt::Fault::Refuse);
+        });
+        let first = prompt_send_now(&f.env.app, &f.bot_id, "改方向", "cl-confirm-fail", &[], None).await;
+        if let Err(LcError::Conflict(body)) = &first {
+            assert_ne!(body["sent"], false, "鍵已生效，不能說沒送出：{body}");
+        }
+        let again = prompt_send_now(&f.env.app, &f.bot_id, "改方向", "cl-confirm-fail", &[], None).await;
+        assert!(!matches!(&again, Err(LcError::Conflict(b)) if b["sent"] == false), "重送也不能當成沒送出：{again:?}");
+        assert_eq!(typed(&f), 1, "字只打一次");
+        assert_eq!(send_now_presses(&f), 1, "鍵只按一次");
+    }
     async fn sent_via(f: &Fixture, message_id: &str) -> Option<String> {
         sqlx::query_scalar("SELECT sent_via FROM messages WHERE id=? AND role='user'").bind(message_id).fetch_one(&f.env.app.db).await.unwrap()
     }

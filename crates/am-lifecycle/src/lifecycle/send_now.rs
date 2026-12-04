@@ -17,6 +17,9 @@ pub mod ports;
 /// 有 send-now 鍵的最低 claude 版本。低於它的 run 照舊排隊／409。
 pub const MIN_VERSION: &str = "2.1.275";
 
+/// claude 2.1.281 起 send-now 鍵不再打斷回合：執行中的工具移到背景、新句併入同一回合（[`Mode::ClaudeSteer`]）。
+pub const STEER_MIN_VERSION: &str = "2.1.281";
+
 /// 有 `instant_interrupt` 的最低 codex 版本（issue #748，codex 0.159.0 release）。
 pub const CODEX_MIN_VERSION: &str = "0.159.0";
 
@@ -68,24 +71,31 @@ pub fn supported(kind: &str, status_json: Option<&str>) -> Result<(), Refusal> {
     if kind != "claude" {
         return Err(Refusal::UnsupportedKind);
     }
-    let Some(running) = crate::update_watch::running_version(status_json) else {
-        return Err(Refusal::VersionUnknown);
-    };
-    let (Some(r), Some(min)) = (crate::changelog::parse_version(&running), crate::changelog::parse_version(MIN_VERSION)) else {
-        return Err(Refusal::VersionUnknown);
-    };
-    if r < min {
+    let running = claude_running(status_json)?;
+    if !at_least(&running, MIN_VERSION) {
         return Err(Refusal::CliTooOld);
     }
     Ok(())
 }
 
 /// 這一次插隊怎麼做。兩條路的 DB 語意不同，不能混用：
-/// claude 是**打斷舊回合再開新回合**（`deliver`）；codex 是 **steer 進同一個進行中的回合**（`codex_steer`，不收舊回合）。
+/// claude 2.1.275～2.1.280 是**打斷舊回合再開新回合**（`deliver`，[`Mode::ClaudeKey`]）；claude 2.1.281 起與 codex 一樣是
+/// **steer 進同一個進行中的回合**（`codex_steer`，不收舊回合，[`Mode::ClaudeSteer`]）；codex 是 [`Mode::CodexSteer`]。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Mode {
     ClaudeKey,
+    ClaudeSteer,
     CodexSteer,
+}
+
+/// 跑著的 claude 版本（statusLine 回報）解析成可比較的數字；讀不到＝不知道，不賭。
+fn claude_running(status_json: Option<&str>) -> Result<Vec<u64>, Refusal> {
+    let running = crate::update_watch::running_version(status_json).ok_or(Refusal::VersionUnknown)?;
+    crate::changelog::parse_version(&running).ok_or(Refusal::VersionUnknown)
+}
+
+fn at_least(running: &[u64], min: &str) -> bool {
+    crate::changelog::parse_version(min).is_some_and(|m| running >= m.as_slice())
 }
 
 /// 這顆 run 用哪一條路插隊，或為什麼不能（issue #748）。`codex_running` 是 `codex_update::running_version_of`，
@@ -100,7 +110,11 @@ pub fn gate(
     codex_launched_with_flag: bool,
 ) -> Result<Mode, Refusal> {
     match kind {
-        "claude" => supported(kind, status_json).map(|()| Mode::ClaudeKey),
+        "claude" => {
+            supported(kind, status_json)?;
+            let running = claude_running(status_json)?;
+            Ok(if at_least(&running, STEER_MIN_VERSION) { Mode::ClaudeSteer } else { Mode::ClaudeKey })
+        }
         "codex" if codex_instant_interrupt => {
             if !codex_launched_with_flag {
                 return Err(Refusal::CodexRestartNeeded);
@@ -135,10 +149,48 @@ pub enum Outcome {
     Uncommitted(anyhow::Error),
 }
 
+/// 按送出鍵之後的結論（[`press_until_settled`]）。
+pub(super) enum Pressed {
+    /// 鍵生效了。`Some` 是證據已經證明的送達結果；`None` 要再問 [`SendNowServices::confirm_send_now`]。
+    Applied(Option<Delivered>),
+    /// 鍵沒生效：字還在框裡。
+    NotApplied(&'static str),
+    /// 不知道生效沒有；`SentProof` 有的話之後 transcript 出現那一則就是證據。
+    Unknown(&'static str, Option<SentProof>),
+}
+
+/// 按送出鍵、看它有沒有生效：沒回就看證據，字還在框裡就再按一次（最多兩次）。插隊送出（[`deliver`]）與 claude steer（[`steer_delivery`]）共用。
+pub(super) async fn press_until_settled(app: &impl super::s6_ports::SendNowServices, client: &super::RunClient, run: &db::Run, bot: &db::Bot, text: &str, typed: &Typed) -> Pressed {
+    use super::interruption::{key_fate, KeyFate};
+    let mut fate = key_fate(&press_submit(client, typed).await);
+    #[cfg(feature = "test-hooks")]
+    super::race_point::hit("send_now_after_key", &bot.id).await;
+    let mut presses = 1;
+    loop {
+        match fate {
+            KeyFate::Applied => return Pressed::Applied(None),
+            KeyFate::NotApplied => return Pressed::NotApplied("herdr_refused_key"),
+            KeyFate::Unknown => match app.send_now_landed(client, run, bot, text, typed).await {
+                Landed::Yes(d) => return Pressed::Applied(Some(d)),
+                Landed::No if presses < 2 => {
+                    if !super::delivery::retry_submit_ready(client, &bot.kind, text, typed).await.unwrap_or(false) {
+                        return Pressed::Unknown("retry_composer_unconfirmed", SentProof::of(typed, text));
+                    }
+                    tracing::warn!(bot = %bot.name, "插隊送出：送出鍵沒有回、字還在框裡——鍵沒生效，再按一次");
+                    fate = key_fate(&press_submit(client, typed).await);
+                    presses += 1;
+                }
+                Landed::No => return Pressed::NotApplied("key_did_not_land"),
+                Landed::Unknown => return Pressed::Unknown("key_unanswered", SentProof::of(typed, text)),
+            },
+        }
+    }
+}
+
 /// 插隊送出（#120）。**會打斷正在跑的那一回合的是送出鍵**，不是打字：claude 忙的時候框裡照樣可以打字，回合照跑。
 /// 所以被插隊的那一筆只在送出鍵**確定生效**之後才收，而且跟新的那一則掛上 run 是同一個交易（`interruption`）：
 /// - 送出鍵之前的任何放棄——準備被擋、herdr 拒收打字、打字沒回、打完框是空的——舊回合原封不動。
-/// - 送出鍵：herdr 回 ok＝生效；回錯誤＝沒生效；沒回＝看證據（transcript 出現這一則＝生效；字還整個在框裡＝沒生效，
+/// - 送出鍵：herdr 回 ok＝生效；回錯誤＝沒生效；沒回＝看證據（transcript 出現這一則＝生效；字整個還在框裡＝沒生效，
 ///   再按一次；都看不出來＝不知道）。
 ///
 /// 準備（`prepare_delivery`）緊接在打字前面，中間沒有任何 DB 寫入：它重看一次框就是對「人在終端裡打字」的圍籬——
@@ -155,7 +207,6 @@ pub async fn deliver(
     interrupted: &db::Turn,
     new_turn: &str,
 ) -> Outcome {
-    use super::interruption::{key_fate, KeyFate};
     let ready = match app.prepare_delivery(client, run, bot, text, plan).await {
         Ok(r) => r,
         Err(not) => return Outcome::NotAttempted(not),
@@ -174,28 +225,10 @@ pub async fn deliver(
             return Outcome::NotSent("typing_unanswered");
         }
     };
-    let mut fate = key_fate(&press_submit(client, &typed).await);
-    #[cfg(feature = "test-hooks")]
-    super::race_point::hit("send_now_after_key", &bot.id).await;
-    let mut presses = 1;
-    let proven = loop {
-        match fate {
-            KeyFate::Applied => break None,
-            KeyFate::NotApplied => return Outcome::NotSent("herdr_refused_key"),
-            KeyFate::Unknown => match app.send_now_landed(client, run, bot, text, &typed).await {
-                Landed::Yes(d) => break Some(d),
-                Landed::No if presses < 2 => {
-                    if !super::delivery::retry_submit_ready(client, &bot.kind, text, &typed).await.unwrap_or(false) {
-                        return unknown(bot, run, interrupted, SentProof::of(&typed, text), "retry_composer_unconfirmed");
-                    }
-                    tracing::warn!(bot = %bot.name, "插隊送出：送出鍵沒有回、字還在框裡——鍵沒生效，再按一次");
-                    fate = key_fate(&press_submit(client, &typed).await);
-                    presses += 1;
-                }
-                Landed::No => return Outcome::NotSent("key_did_not_land"),
-                Landed::Unknown => return unknown(bot, run, interrupted, SentProof::of(&typed, text), "key_unanswered"),
-            },
-        }
+    let proven = match press_until_settled(app, client, run, bot, text, &typed).await {
+        Pressed::Applied(proven) => proven,
+        Pressed::NotApplied(why) => return Outcome::NotSent(why),
+        Pressed::Unknown(why, proof) => return unknown(bot, run, interrupted, proof, why),
     };
     let committed = super::interruption::send_now_interrupted(app, &bot.id, &run.id, &interrupted.id, new_turn).await;
     let delivered = match proven {
@@ -216,6 +249,35 @@ pub async fn deliver(
                 Outcome::Uncommitted(e)
             }
         }
+    }
+}
+
+/// claude 2.1.281 起的 steer（#2280）：字打進正在跑的回合，按的是同一顆送出鍵，但**不收舊回合、不開新回合**——
+/// 由呼叫端（`codex_steer::steer`）把這一句記成進行中回合的補充。送出鍵之前的放棄一律是 `NotAttempted`（沒有任何鍵按下去）；
+/// 按了沒生效是 `NotAttempted`（字還在框裡，不記成已插入）；不知道生效沒有是 `Unproven`（不重打）。
+pub async fn steer_delivery(app: &impl super::s6_ports::SendNowServices, client: &super::RunClient, run: &db::Run, bot: &db::Bot, deliver: &str, plan: Plan) -> Delivered {
+    let ready = match app.prepare_delivery(client, run, bot, deliver, plan.submitting_with(Submit::SendNow)).await {
+        Ok(r) => r,
+        Err(not) => return not,
+    };
+    let typed = match app.type_delivery_text(client, run, bot, deliver, ready).await {
+        Ok(Typing::Ready(t)) => t,
+        Ok(Typing::Done(Delivered::Submitted)) => return Delivered::Unproven("submitted_before_key"),
+        Ok(Typing::Done(d)) => return d,
+        Err(e) if crate::herdr::never_applied(&e) => return Delivered::NotAttempted { reason: "pane_send_refused", retry: true },
+        Err(e) => {
+            tracing::warn!(bot = %bot.name, error = %e, "claude steer：打字沒有回應，不按送出鍵");
+            return Delivered::NotAttempted { reason: "typing_unanswered", retry: true };
+        }
+    };
+    match press_until_settled(app, client, run, bot, deliver, &typed).await {
+        Pressed::Applied(Some(d)) => d,
+        Pressed::Applied(None) => app
+            .confirm_send_now(client, run, bot, deliver, &typed)
+            .await
+            .unwrap_or(Delivered::Unproven("send_now_unconfirmed")),
+        Pressed::NotApplied(why) => Delivered::NotAttempted { reason: why, retry: true },
+        Pressed::Unknown(why, _) => Delivered::Unproven(why),
     }
 }
 
@@ -291,12 +353,26 @@ mod tests {
         }
         assert_eq!(gate("codex", None, Some("0.164.0"), true, true), Ok(Mode::CodexSteer));
     }
+    /// #2280：claude 2.1.281 起 send-now 鍵不再打斷回合，閘門改成 steer；2.1.275～2.1.280 仍是打斷（ClaudeKey）。
+    #[test]
+    fn claude_steers_from_2_1_281_and_keeps_the_interrupt_before_it() {
+        let g = |v: &str| gate("claude", Some(&status(v)), None, false, false);
+        assert_eq!(g("2.1.274"), Err(Refusal::CliTooOld));
+        assert_eq!(g("2.1.275"), Ok(Mode::ClaudeKey));
+        assert_eq!(g("2.1.280"), Ok(Mode::ClaudeKey));
+        assert_eq!(g("2.1.281"), Ok(Mode::ClaudeSteer));
+        assert_eq!(g("2.1.336"), Ok(Mode::ClaudeSteer));
+        assert_eq!(g("2.2.0"), Ok(Mode::ClaudeSteer));
+        assert_eq!(gate("claude", None, None, false, false), Err(Refusal::VersionUnknown));
+        assert_eq!(gate("claude", Some("{}"), None, true, true), Err(Refusal::VersionUnknown));
+    }
     /// 旗標只管 codex：claude 的閘門照舊走 statusLine 版本，旗標開不開都一樣；grok／shell 永遠不行。
     #[test]
     fn the_codex_flag_changes_nothing_for_other_kinds() {
         for on in [false, true] {
             for launched in [false, true] {
                 assert_eq!(gate("claude", Some(&status("2.1.275")), Some("0.159.0"), on, launched), Ok(Mode::ClaudeKey));
+                assert_eq!(gate("claude", Some(&status("2.1.336")), Some("0.159.0"), on, launched), Ok(Mode::ClaudeSteer));
                 assert_eq!(gate("claude", Some(&status("2.1.274")), None, on, launched), Err(Refusal::CliTooOld));
                 for kind in ["grok", "shell"] {
                     assert_eq!(gate(kind, None, Some("0.159.0"), on, launched), Err(Refusal::UnsupportedKind), "{kind}");

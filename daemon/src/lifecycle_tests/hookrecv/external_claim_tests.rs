@@ -3963,3 +3963,61 @@ fn a_prompt_whose_tab_the_tui_swallowed_is_still_the_same_prompt() {
     assert!(!hook_user_is_new(&[sent.to_string()], seen), "同一句不再多一則使用者訊息");
     assert!(answers_another_prompt(Some(sent), Some("另一件事")), "真的是另一句照樣分得出來");
 }
+
+/// #2280 收尾邊界：steer 的補充已經掛在一個結束了的回合上，claude 才在那之後把這句當成自己的新 prompt 跑（新的 prompt_id）。
+/// 這句不能在對話裡出現兩次：不另開 echo，補充那一則搬到新的外部回合上，回覆接在它後面。
+#[tokio::test]
+async fn a_steered_sentence_that_claude_runs_after_its_turn_ended_appears_once() {
+    let (owner, _, done, origin) = steered_then_echoed(5, true).await;
+    assert_ne!(owner, done, "補充那一則搬到新的回合上");
+    assert_eq!(origin, "external");
+}
+
+/// #2280 r2 反例：補充不在 `codex_steers` 帳上（`/text` 之類）→ 不搬，照舊另開 echo。
+#[tokio::test]
+async fn a_supplement_off_the_steer_ledger_is_not_moved() {
+    let (owner, _, done, _) = steered_then_echoed(5, false).await;
+    assert_eq!(owner, done, "不在帳上的補充留在原回合");
+}
+
+/// #2280 r2 反例：回合結束 3 分鐘後才在終端又打同一句（例：先插隊「繼續」、過一陣子再打「繼續」）→ 不搬，那則是新的一句。
+#[tokio::test]
+async fn an_old_steered_sentence_typed_again_minutes_later_is_not_moved() {
+    let (owner, _, done, _) = steered_then_echoed(180, true).await;
+    assert_eq!(owner, done, "離結束 3 分鐘，不是同一次插隊");
+}
+
+/// 建一個已完成的回合（`completed_secs` 秒前結束），補充掛在它上面（`on_ledger` 決定是否登記到 `codex_steers`），
+/// 然後 claude 把同一句當成新 prompt 送來（hook 時間就是現在）。回傳 (補充那一則現在掛的回合, 補充 id, 原回合, 新回合的 origin)。
+async fn steered_then_echoed(completed_secs: i64, on_ledger: bool) -> (String, String, String, String) {
+    let env = tt::env().await;
+    let app = env.app.clone();
+    let bot = tt::claude_bot(&app, &env.project_id, "steer-boundary").await;
+    let run_id = tt::fake_run(&app, &bot.id).await;
+    let conv = db::conversation_id(&app.db, &bot.id).await.unwrap();
+    let done = db::ulid();
+    sqlx::query("INSERT INTO turns (id, conversation_id, run_id, origin, status, delivery, created_at, completed_at) VALUES (?,?,?,'web','completed','ok',?,?)")
+        .bind(&done).bind(&conv).bind(&run_id).bind(db::iso_in(-60)).bind(db::iso_in(-completed_secs))
+        .execute(&app.db).await.unwrap();
+    let steered = db::ulid();
+    sqlx::query("INSERT INTO messages (id, conversation_id, turn_id, role, content, source, sent_via, created_at) VALUES (?,?,?,'user','改方向','web','supplement',?)")
+        .bind(&steered).bind(&conv).bind(&done).bind(db::iso_in(-completed_secs))
+        .execute(&app.db).await.unwrap();
+    if on_ledger {
+        sqlx::query("INSERT INTO codex_steers (bot_id,client_request_id,turn_id,text_hash,delivery,message_id,created_at) VALUES (?,'k-steer',?,'h','ok',?,?)")
+            .bind(&bot.id).bind(&done).bind(&steered).bind(db::iso_in(-completed_secs))
+            .execute(&app.db).await.unwrap();
+    }
+    let body = HookBody {
+        bot_id: bot.id.clone(),
+        provider: "claude".into(),
+        payload: json!({"hook_event_name": "UserPromptSubmit", "prompt": "改方向"}),
+        received_at: Some(db::now()),
+        truncated: false,
+        run_id: None,
+    };
+    process_for(&app, &body, None).await.unwrap();
+    let owner: String = sqlx::query_scalar("SELECT turn_id FROM messages WHERE id=?").bind(&steered).fetch_one(&app.db).await.unwrap();
+    let origin: String = sqlx::query_scalar("SELECT origin FROM turns WHERE id=?").bind(&owner).fetch_one(&app.db).await.unwrap();
+    (owner, steered, done, origin)
+}

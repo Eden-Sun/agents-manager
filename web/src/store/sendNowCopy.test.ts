@@ -71,7 +71,7 @@ test('按鈕與說明依 bot kind 區分：claude 講 send-now 鍵、codex 講 s
   const codex = sendNowButton('codex', '看這句')
   assert.ok(claude && codex)
   assert.equal(claude.label, '插隊')
-  assert.ok(claude.title.includes('2.1.275') && claude.title.includes('打斷'))
+  assert.ok(claude.title.includes('2.1.281') && claude.title.includes('不打斷'))
   assert.ok(codex.title.includes('0.159') && codex.title.includes('instant_interrupt'))
   assert.ok(!codex.title.includes('打斷目前這一輪'), 'codex 不打斷、也不開新回合')
   assert.notEqual(codex.label, claude.label)

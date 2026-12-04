@@ -3140,7 +3140,7 @@ export function handleFrame(set: SetFn, get: GetFn, frame: { seq?: number; type:
         const patch: Partial<StoreState> = {}
         const more: Record<string, boolean> = {}
         const sameShown = (a: Message, b: Message) =>
-          a.content === b.content && a.source === b.source && a.incomplete === b.incomplete && a.relay_from === b.relay_from && a.created_at === b.created_at
+          a.content === b.content && a.source === b.source && a.incomplete === b.incomplete && a.relay_from === b.relay_from && a.created_at === b.created_at && a.turn_id === b.turn_id
         const grown = upsertSorted(s.messages[botId] ?? [], msg, byTime, sameShown)
         if (grown) {
           const cut = capList(grown, capFor(s.messageCapFloors, botId))

@@ -1,7 +1,7 @@
 //! 網頁「送出排隊的補充」（`POST /api/bots/:id/send-queued-now`）。
 //!
 //! 補充打進 pane 時 claude 若正在跑工具，CLI 把它排進佇列（畫面出現 `Press up to edit queued messages`），
-//! 要等工具結束才會送進去。claude 的 send-now 鍵（`ctrl+x ctrl+s`，[`Submit::SendNow`]）會打斷這一輪、立刻送出佇列。
+//! 要等工具結束才會送進去。claude 的 send-now 鍵（`ctrl+x ctrl+s`，[`Submit::SendNow`]）立刻送出佇列：2.1.281 起執行中的工具移到背景、回合不被收（較舊版本會打斷回合）。
 //! 佇列是空的時按它會白白打斷回合，所以**先讀畫面確認有排隊才按**；沒有就 409 `nothing_queued`，一個鍵都不送。
 
 use super::*;

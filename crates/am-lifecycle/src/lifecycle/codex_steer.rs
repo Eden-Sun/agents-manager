@@ -94,10 +94,11 @@ fn memo() -> &'static Mutex<HashMap<(String, String), Steered>> {
     M.get_or_init(Default::default)
 }
 
-/// 同一把 bot 鎖裡呼叫（`prompt_inner` 已持有）。`turn` 是被 steer 的進行中回合。
+/// 同一把 bot 鎖裡呼叫（`prompt_inner` 已持有）。`turn` 是被 steer 的進行中回合。`mode` 決定字怎麼進 pane：
+/// codex 是一般 Enter；claude 2.1.281 起是同一顆 send-now 鍵（[`send_now::steer_delivery`]），回合本身不被收。
 #[allow(clippy::too_many_arguments)]
 pub async fn steer(
-    app: &impl super::s6_ports::CodexSteerContext,
+    app: &(impl super::s6_ports::CodexSteerContext + super::s6_ports::SendNowServices),
     client: &RunClient,
     run: &db::Run,
     bot: &db::Bot,
@@ -105,6 +106,9 @@ pub async fn steer(
     text: &str,
     deliver: &str,
     client_request_id: &str,
+    mode: send_now::Mode,
+    files: &[crate::attach::Attachment],
+    relay: RelaySrc<'_>,
 ) -> LcResult<PromptOut> {
     let key = (bot.id.clone(), client_request_id.to_string());
     if let Err(e) = sqlx::query("DELETE FROM codex_steers WHERE created_at < ?").bind(db::iso_in(-KEEP_STEERS_SECS)).execute(app.db()).await {
@@ -123,14 +127,18 @@ pub async fn steer(
         if prior.text != text {
             return Err(LcError::conflict("client_request_id was already used for a different prompt", json!({"turn_id": prior.turn_id})));
         }
-        return finish(app, bot, key, prior).await;
+        return finish(app, bot, key, prior, files, relay).await;
     }
     let plan = match app.plan_delivery(client, run, bot, deliver, true, false).await.map_err(up)? {
         Ok(plan) => plan,
         Err(not) => return Err(super::composer_draft::with_draft(client, run, bot, not_attempted_error(&run.id, not)).await),
     };
     open_pending(app.db(), &key, &turn.id, text).await.map_err(up)?;
-    let delivery = match app.execute_delivery(client, run, bot, deliver, plan).await {
+    let outcome = match mode {
+        send_now::Mode::ClaudeSteer => Ok(send_now::steer_delivery(app, client, run, bot, deliver, plan).await),
+        _ => app.execute_delivery(client, run, bot, deliver, plan).await,
+    };
+    let delivery = match outcome {
         Ok(Delivered::Submitted) => "ok",
         Ok(Delivered::Handed | Delivered::Unverified) => "unverified",
         Ok(Delivered::Unproven(why)) => {
@@ -155,7 +163,7 @@ pub async fn steer(
     }
     let state = Steered { text: text.to_string(), turn_id: turn.id.clone(), delivery, message_id: None };
     remember(&key, &state);
-    finish(app, bot, key, state).await
+    finish(app, bot, key, state, files, relay).await
 }
 
 /// 打字之前先記一筆 `pending`（agy 插話也用這本帳，[`super::agy_insert`]）。
@@ -183,11 +191,11 @@ pub(super) async fn forget_pending(app: &impl crate::capabilities::Db, key: &(St
 }
 
 /// 字已經打進去了：把它記成進行中回合的補充訊息（補過的不重記）。寫不進去回 503、記憶體帳留著，同一個 request id 重送只重寫訊息。
-async fn finish(app: &impl super::s6_ports::CodexSteerContext, bot: &db::Bot, key: (String, String), mut state: Steered) -> LcResult<PromptOut> {
+async fn finish(app: &impl super::s6_ports::CodexSteerContext, bot: &db::Bot, key: (String, String), mut state: Steered, files: &[crate::attach::Attachment], relay: RelaySrc<'_>) -> LcResult<PromptOut> {
     if state.message_id.is_none() {
         let turn = sqlx::query_as::<_, db::Turn>("SELECT * FROM turns WHERE id = ?").bind(&state.turn_id).fetch_optional(app.db()).await;
         let inserted = match turn {
-            Ok(Some(t)) => super::slash::insert_supplement(app, &bot.id, &t, &state.text).await,
+            Ok(Some(t)) => super::slash::insert_supplement(app, &bot.id, &t, &state.text, relay).await,
             Ok(None) => Err(anyhow::anyhow!("the steered turn is gone")),
             Err(e) => Err(e.into()),
         };
@@ -206,6 +214,15 @@ async fn finish(app: &impl super::s6_ports::CodexSteerContext, bot: &db::Bot, ke
                     "message": "字已經送進 codex 了，但這一句還沒記成訊息；用同一個 client_request_id 重送只會補記、不會再打一次。",
                 })));
             }
+        }
+    }
+    if let Some(id) = state.message_id.as_deref() {
+        if let Err(e) = crate::attach::bind(app, id, files).await {
+            return Err(LcError::Uncommitted(json!({
+                "error": "send_now_state_uncommitted", "turn_id": state.turn_id, "sent": true, "retryable": true,
+                "detail": format!("{e:#}"),
+                "message": "字已經送進 pane 了，但附件還沒綁到這一則；用同一個 client_request_id 重送只會補綁、不會再打一次。",
+            })));
         }
     }
     Ok(PromptOut {

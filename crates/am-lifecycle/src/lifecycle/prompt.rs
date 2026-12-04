@@ -1122,7 +1122,7 @@ async fn prompt_gate_body(
         GateStep::Stop(gated) => return Ok(gated),
         GateStep::Next(sent) => sent,
     };
-    prompt_gate_deliver(app, bot, conv, files, deliver, run, text, client_request_id, clear_draft, interrupted, send_now, send_now_mode, send_now_active).await
+    prompt_gate_deliver(app, bot, conv, files, deliver, run, text, client_request_id, clear_draft, interrupted, send_now, send_now_mode, send_now_active, relay).await
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1295,12 +1295,12 @@ async fn prompt_gate_send_body(app: &impl LcHost, bot: &db::Bot, bot_id: &str, c
 }
 
 #[allow(clippy::too_many_arguments)]
-fn prompt_gate_deliver<'a>(app: &'a impl LcHost, bot: db::Bot, conv: String, files: Vec<crate::attach::Attachment>, deliver: String, run: db::Run, text: &'a str, client_request_id: &'a str, clear_draft: Option<&'a str>, interrupted: Option<db::Turn>, send_now: Option<&'static str>, send_now_mode: Option<send_now::Mode>, send_now_active: bool) -> impl std::future::Future<Output = LcResult<Gated>> + 'a {
-    Box::pin(prompt_gate_deliver_body(app, bot, conv, files, deliver, run, text, client_request_id, clear_draft, interrupted, send_now, send_now_mode, send_now_active))
+fn prompt_gate_deliver<'a>(app: &'a impl LcHost, bot: db::Bot, conv: String, files: Vec<crate::attach::Attachment>, deliver: String, run: db::Run, text: &'a str, client_request_id: &'a str, clear_draft: Option<&'a str>, interrupted: Option<db::Turn>, send_now: Option<&'static str>, send_now_mode: Option<send_now::Mode>, send_now_active: bool, relay: RelaySrc<'a>) -> impl std::future::Future<Output = LcResult<Gated>> + 'a {
+    Box::pin(prompt_gate_deliver_body(app, bot, conv, files, deliver, run, text, client_request_id, clear_draft, interrupted, send_now, send_now_mode, send_now_active, relay))
 }
 
 #[allow(clippy::too_many_arguments)]
-async fn prompt_gate_deliver_body(app: &impl LcHost, bot: db::Bot, conv: String, files: Vec<crate::attach::Attachment>, deliver: String, run: db::Run, text: &str, client_request_id: &str, clear_draft: Option<&str>, interrupted: Option<db::Turn>, send_now: Option<&'static str>, send_now_mode: Option<send_now::Mode>, send_now_active: bool) -> LcResult<Gated> {
+async fn prompt_gate_deliver_body(app: &impl LcHost, bot: db::Bot, conv: String, files: Vec<crate::attach::Attachment>, deliver: String, run: db::Run, text: &str, client_request_id: &str, clear_draft: Option<&str>, interrupted: Option<db::Turn>, send_now: Option<&'static str>, send_now_mode: Option<send_now::Mode>, send_now_active: bool, relay: RelaySrc<'_>) -> LcResult<Gated> {
     pane_ready_for_prompt(app, &bot, &run, &conv).await?;
     if let Some(t) = sqlx::query_as::<_, db::Turn>(
         "SELECT * FROM turns WHERE conversation_id=? AND delivery='unknown' AND status='in_flight' LIMIT 1",
@@ -1316,8 +1316,8 @@ async fn prompt_gate_deliver_body(app: &impl LcHost, bot: db::Bot, conv: String,
     if let Some(expect) = clear_draft {
         super::composer_draft::clear(app, &client, &run, &bot, expect, interrupted.is_some()).await?;
     }
-    if let (Some(send_now::Mode::CodexSteer), Some(turn)) = (send_now_mode, interrupted.as_ref()) {
-        return super::codex_steer::steer(app, &client, &run, &bot, turn, text, &deliver, client_request_id).await.map(Gated::Done);
+    if let (Some(mode @ (send_now::Mode::CodexSteer | send_now::Mode::ClaudeSteer)), Some(turn)) = (send_now_mode, interrupted.as_ref()) {
+        return super::codex_steer::steer(app, &client, &run, &bot, turn, text, &deliver, client_request_id, mode, &files, relay).await.map(Gated::Done);
     }
     let plan = match plan_delivery(app, &client, &run, &bot, &deliver, send_now_active, false).await.map_err(up)? {
         Ok(plan) if send_now_active => plan.submitting_with(Submit::SendNow),

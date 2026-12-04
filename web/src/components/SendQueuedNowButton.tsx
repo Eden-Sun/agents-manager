@@ -14,7 +14,7 @@ export function SendQueuedNowButton({ botId, inFlightTurnId, inputEmpty }: { bot
   const { busy, click } = useSendQueuedNow(botId)
   if (!inFlightTurnId || !isClaude || !hasSupplement || !inputEmpty) return null
   return (
-    <button type="button" className="mini-btn" disabled={busy} title={t('補充還排在終端佇列（CLI 正在跑工具）時，打斷目前這一輪、立刻送進去')} onClick={() => void click()}>
+    <button type="button" className="mini-btn" disabled={busy} title={t('補充還排在終端佇列（CLI 正在跑工具）時，把執行中的指令移到背景、立刻送進去')} onClick={() => void click()}>
       {t('送出排隊的補充')}
     </button>
   )
@@ -57,8 +57,8 @@ export function SupplementSendNow({ msg: m }: { msg: Pick<Message, 'role' | 'sen
       type="button"
       className="queued-jump"
       disabled={busy}
-      aria-label={t('插隊送出：打斷目前這一輪，立刻送出這則排隊中的補充')}
-      title={t('補充還排在終端佇列（CLI 正在跑工具）時，打斷目前這一輪、立刻送進去')}
+      aria-label={t('插隊送出：執行中的指令移到背景，立刻送出這則排隊中的補充')}
+      title={t('補充還排在終端佇列（CLI 正在跑工具）時，把執行中的指令移到背景、立刻送進去')}
       onClick={() => void click()}
     >
       <span className="queued-jump-icon" aria-hidden="true">⤴</span>

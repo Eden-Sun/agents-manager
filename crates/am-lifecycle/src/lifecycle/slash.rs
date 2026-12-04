@@ -175,20 +175,23 @@ pub async fn send_text_recorded(
 
 async fn record_supplement(app: &(impl crate::capabilities::Db + crate::capabilities::Emit), bot_id: &str, run_id: &str, text: &str) -> anyhow::Result<Option<db::Message>> {
     let Some(turn) = db::in_flight_turn(app.db(), run_id).await? else { return Ok(None) };
-    insert_supplement(app, bot_id, &turn, text).await.map(Some)
+    insert_supplement(app, bot_id, &turn, text, RelaySrc::trusted(None)).await.map(Some)
 }
 
 /// 把 `text` 記成 `turn` 的補充（`sent_via = 'supplement'`）並推 `message_added`。codex steer（#748）也用這一支。
-pub(super) async fn insert_supplement(app: &(impl crate::capabilities::Db + crate::capabilities::Emit), bot_id: &str, turn: &db::Turn, text: &str) -> anyhow::Result<db::Message> {
+pub(super) async fn insert_supplement(app: &(impl crate::capabilities::Db + crate::capabilities::Emit), bot_id: &str, turn: &db::Turn, text: &str, relay: RelaySrc<'_>) -> anyhow::Result<db::Message> {
     let id = db::ulid();
     sqlx::query(
-        "INSERT INTO messages (id, conversation_id, turn_id, role, content, source, sent_via, created_at)
-         VALUES (?,?,?,'user',?,'web','supplement',?)",
+        "INSERT INTO messages (id, conversation_id, turn_id, role, content, source, sent_via, relay_from, relay_unverified, relay_auth, created_at)
+         VALUES (?,?,?,'user',?,'web','supplement',?,?,?,?)",
     )
     .bind(&id)
     .bind(&turn.conversation_id)
     .bind(&turn.id)
     .bind(text)
+    .bind(relay.from)
+    .bind(relay.unverified)
+    .bind(relay.auth)
     .bind(db::now())
     .execute(app.db())
     .await?;

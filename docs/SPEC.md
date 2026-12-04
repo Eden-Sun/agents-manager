@@ -1915,8 +1915,10 @@ tab 已被回收視為完成，`tab.list` 失敗不猜。沒有 `tab_id` 的 Run
    送給 managed claude bot——回合正常完成、UI 沒有「送出狀態不明」、`turns.prompt_text` 是清過的字；再在那顆 pane 裡手動貼同一段按 Enter，
    把出現的 review 提示存成 `lifecycle/fixtures/`，對照 `pane_text::invisible_review_notice` 的字樣。換版時對照新執行檔的 `jn()`
    （`strings` 找 `review and press Enter to send`，同一個模組裡）。
-9. **插隊送出**（issue #103，請求帶 `send_now: true`）：對方回合中時**打斷它**，而不是回 409。前提是這一顆 run 認得
-   claude 2.1.275 的 send-now 鍵——CLI 自己決定怎麼收掉當下那一回合，比 daemon 從外面送 `esc` 再貼字準。
+9. **插隊送出**（issue #103，請求帶 `send_now: true`）：對方回合中時**插進去**，而不是回 409。現況：claude 2.1.281 起併入正在跑的那一回合、不打斷它（`steered`）；
+   2.1.275～2.1.280 仍是打斷它（舊行為，下面另述）。前提是這一顆 run 認得 claude 2.1.275 以上的 send-now 鍵——CLI 自己決定怎麼收掉當下那一回合，比 daemon 從外面送 `esc` 再貼字準。
+   - **版本分界（#2280）**：claude 2.1.281 起 send-now 鍵不再打斷回合（CLI 把執行中的工具移到背景、句子併入同一回合，沒有 `Interrupt` hook，transcript 也沒有 `[Request interrupted`），所以 `send_now::gate` 回 `Mode::ClaudeSteer`：走 `codex_steer::steer` 同一條路（`codex_steers` 帳、回 `send_now:"steered"`、不收舊回合、不建新回合），只有送出鍵仍是 `ctrl+x ctrl+s`，送達確認沿用 `confirm_send_now`／`send_now_landed`。2.1.275～2.1.280 維持 `Mode::ClaudeKey`（打斷再開新回合，上面的 `deliver` 語意）。按不生效（字還在框裡）回 `not_sent`、不記成已插入；不知道生效沒有記 `unknown`、不重打。
+   - **steer 的收尾邊界（#2280）**：steer 的句子若在它掛著的回合結束之後才被 claude 當成新 prompt 跑（新的 prompt_id），`hookrecv::open_terminal_submit` 不另開 echo，把那則補充搬到新的外部回合上（`steered_supplement`：只看這個 run **最近結束的那一回合**，hook 時間距它的 `completed_at` 10 秒內（前後都算），且補充登記在 `codex_steers` 帳上；`/text` 的補充不搬），同一句不出現兩次，回覆接在它後面。steer 的補充訊息同樣綁附件、記轉送來源（`relay_from`），重送只補綁、不重打。
    - **按鈕支援投影**（#1672）：state 與 bot_status 的 run 帶 `send_now_supported`，使用 `lifecycle::send_now::gate` 計算（Claude 版本，或 Codex 旗標與執行版本）；前端只在 true 時顯示插隊／插入，版本未知與舊 daemon 隱藏。Claude 補充操作維持原行為。
    - **閘門**（`lifecycle::send_now::supported`）：`kind = claude`，且 `runs.status_json.version`（statusLine 回報的**跑著的**
      版本，不是磁碟上的）≥ `2.1.275`。不合格就**一個鍵都不按**，照第 2 步原本的路（AGM 派工排隊、使用者 409），
@@ -1939,7 +1941,7 @@ tab 已被回收視為完成，`tab.list` 失敗不猜。沒有 `tab_id` 的 Run
    - **送出鍵之前的每一種放棄都不動舊回合**：準備被擋（框裡有字、證據讀不到、`pane_typed` 寫不進去）或 herdr 在第一個字之前拒收打字
      → 撤回新的那一則、回可重試的 409（`sent:false`、不留任何列，同一個 request id 可重送）。分段貼上已經有前段進框（#647）不算這一條。
      打字沒有回應、打完框是空的／讀不到、前段已進框後續段被拒、
-     herdr 拒收送出鍵 → 新的那一則收成 `failed`（送達 `failed`，說明「字可能還留在終端的輸入框」），回 `200 send_now:"not_sent"`。
+     herdr 拒收送出鍵 → 新的那一則收成 `failed`（送達 `failed`，說明「字可能還留在終端的輸入框」）。打斷路徑（2.1.275～2.1.280）回 `200 send_now:"not_sent"`；steer 路徑（2.1.281 以上）同樣的情況回可重試的 `409 {"sent":false}`、不留任何列，因為鍵沒生效就沒有東西進到對話裡。鍵已生效之後的任何錯誤一律是 `Unproven`，不回可重試、不重打字。
    - **準備緊接在打字前面**，中間沒有任何 DB 寫入：重看一次框就是對「人在終端裡打字、CLI 跳出新框」（不受 bot 鎖管）的圍籬——
      框裡有字就不打（409 `composer_busy`），不會把兩段字接在一起送出去。herdr 沒有「框是空的才打字」的原子操作，
      最後一次讀框到打字之間的空檔跟一般送出一樣短。

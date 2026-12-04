@@ -58,7 +58,7 @@ for (const [name, status, sentVia, supported, shown] of [
       assert.equal(btn.previousElementSibling?.classList.contains('bubble'), true)
       assert.equal(btn.textContent, '⤴插隊送出')
       assert.match(btn.getAttribute('aria-label') ?? '', /插隊送出/)
-      assert.match(btn.title, /打斷目前這一輪/)
+      assert.match(btn.title, /把執行中的指令移到背景/)
     }
   })
 }
