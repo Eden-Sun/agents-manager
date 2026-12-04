@@ -590,6 +590,7 @@ AM_USAGE_DONE=0
             reason: None,
             account: Some("b@example.test".into()),
             plan: Some("B plan".into()),
+            login_expires_at: None,
             source: crate::tools::SOURCE_CONFIG,
             config_dir: None,
             checked_at: None,

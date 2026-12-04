@@ -41,6 +41,7 @@ async fn identity_with_recheck_answer(app: &Arc<App>, dir: &std::path::Path, nam
                     reason: None,
                     account: None,
                     plan: None,
+                    login_expires_at: None,
                     source: SOURCE_CONFIG,
                     config_dir: None,
                     checked_at: None,

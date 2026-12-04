@@ -8,6 +8,7 @@ fn identity(name: &str, account: &str) -> crate::tools::IdentityInfo {
         reason: None,
         account: Some(account.to_string()),
         plan: None,
+        login_expires_at: None,
         source: crate::tools::SOURCE_CONFIG,
         config_dir: None,
         checked_at: None,

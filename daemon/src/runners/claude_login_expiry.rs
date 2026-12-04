@@ -1,6 +1,7 @@
 use crate::config::LOCAL_HOST;
 use crate::hosts::HostFence;
 use crate::state::App;
+use crate::tools::ToolsEnv;
 use crate::webpush;
 use serde_json::Value;
 use std::collections::{BTreeMap, HashMap};
@@ -372,8 +373,32 @@ async fn refresh_host_with_policy(app: &Arc<App>, host: &str, force: bool) {
         return;
     }
     store_accounts(host, next_cache.clone());
-    let next = expiries_from_cache(&next_cache);
+    let detected = detected_expiries(app, host).await;
+    let next = merge_expiries(expiries_from_cache(&next_cache), detected);
     apply_host_expiry(app, host, &fence, next).await;
+}
+
+async fn detected_expiries(app: &Arc<App>, host: &str) -> BTreeMap<String, i64> {
+    let cache = app.tools_cache().lock().await;
+    cache
+        .get(host)
+        .map(|ht| {
+            ht.identities
+                .iter()
+                .filter(|(_, i)| i.kind == "claude")
+                .filter_map(|(name, i)| i.login_expires_at.map(|ms| (name.clone(), ms)))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// 到期日以憑證檔為準；檔案沒有值（macOS 的 Keychain）才用登入偵測到的 `loginExpiresAt`。
+fn merge_expiries(from_file: BTreeMap<String, i64>, detected: BTreeMap<String, i64>) -> BTreeMap<String, i64> {
+    let mut out = from_file;
+    for (account, ms) in detected {
+        out.entry(account).or_insert(ms);
+    }
+    out
 }
 
 async fn apply_host_expiry(app: &Arc<App>, host: &str, fence: &HostFence, next: BTreeMap<String, i64>) {
@@ -416,6 +441,18 @@ mod tests {
     use super::*;
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::time::SystemTime;
+
+    #[test]
+    fn the_credentials_file_wins_and_the_login_probe_fills_in_only_when_the_file_has_none() {
+        let file = BTreeMap::from([("cc0".to_string(), 100), ("cc1".to_string(), 200)]);
+        let detected = BTreeMap::from([("cc1".to_string(), 999), ("cc2".to_string(), 300)]);
+        let merged = merge_expiries(file, detected);
+        assert_eq!(merged.get("cc0"), Some(&100));
+        assert_eq!(merged.get("cc1"), Some(&200), "檔案有值就以檔案為準");
+        assert_eq!(merged.get("cc2"), Some(&300), "檔案沒有值（macOS Keychain）才用偵測到的");
+        assert_eq!(merged.len(), 3);
+        assert!(merge_expiries(BTreeMap::new(), BTreeMap::new()).is_empty());
+    }
 
     #[test]
     fn parses_only_refresh_token_expires_at_and_ignores_missing() {

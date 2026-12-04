@@ -255,6 +255,7 @@ AM_ALIAS cc2='CLAUDE_CONFIG_DIR=$HOME/.claude-cc2 claude --dangerously-skip-perm
             reason: Some("pane 探測".into()),
             account: Some("a@example.com".into()),
             plan: Some("team".into()),
+            login_expires_at: None,
             source: SOURCE_SHELL,
             config_dir: Some("/Users/me/.claude-ccompany".into()),
             checked_at: None,
@@ -299,6 +300,39 @@ AM_ALIAS cc2='CLAUDE_CONFIG_DIR=$HOME/.claude-cc2 claude --dangerously-skip-perm
         assert!(login_status_args("claude").is_none());
         let sh = identity_probe_sh(&[probe("cc1", "claude", &[("CLAUDE_CONFIG_DIR", "/Users/me/.claude-ccompany")])]);
         assert_eq!(sh, "");
+    }
+
+    #[test]
+    fn login_expiry_comes_from_claude_status_and_only_while_logged_in() {
+        let body = "{\n  \"loggedIn\": true,\n  \"loginExpiresAt\": \"2026-12-21T04:59:00.454Z\"\n}";
+        let want = chrono::DateTime::parse_from_rfc3339("2026-12-21T04:59:00.454Z").unwrap().timestamp_millis();
+        assert_eq!(read_login_expires_at("claude", body), Some(want));
+        assert_eq!(read_login_expires_at("claude", "{\"loggedIn\": true}"), None, "舊版 claude 沒有欄位");
+        assert_eq!(read_login_expires_at("claude", "{\"loginExpiresAt\": \"不是時間\"}"), None);
+        assert_eq!(read_login_expires_at("claude", "oops"), None);
+        assert_eq!(read_login_expires_at("codex", body), None);
+        let out = format!("AM_IDENT_BEGIN cc0\nAM_IDENT_OUT {}\nAM_IDENT_RC cc0 0\nAM_IDENT_END cc0\n", body.replace('\n', "\nAM_IDENT_OUT "));
+        let m = parse_identity_probe(&out, &kinds(&[("cc0", "claude")]));
+        assert_eq!(m["cc0"].login_expires_at, Some(want));
+        let out_off = out.replace("\"loggedIn\": true", "\"loggedIn\": false");
+        let off = parse_identity_probe(&out_off, &kinds(&[("cc0", "claude")]));
+        assert_eq!(off["cc0"].logged_in, Some(false));
+        assert_eq!(off["cc0"].login_expires_at, None, "未登入就沒有到期日");
+    }
+
+    #[test]
+    fn a_failed_probe_keeps_the_last_expiry_and_a_logout_clears_it() {
+        let mut prev = IdentityInfo::unknown("cc0", "claude", SOURCE_CONFIG, None);
+        prev.logged_in = Some(true);
+        prev.login_expires_at = Some(1_795_000_000_000);
+        let mut failed = IdentityInfo::unknown("cc0", "claude", SOURCE_CONFIG, None);
+        carry_over(&mut failed, Some(&prev));
+        assert_eq!(failed.login_expires_at, Some(1_795_000_000_000), "偵測失敗保留上次的值");
+        let mut relogged = IdentityInfo::unknown("cc0", "claude", SOURCE_CONFIG, None);
+        relogged.logged_in = Some(true);
+        relogged.login_expires_at = Some(1_796_000_000_000);
+        carry_over(&mut relogged, Some(&prev));
+        assert_eq!(relogged.login_expires_at, Some(1_796_000_000_000), "新偵測蓋掉舊的");
     }
 
     #[test]

@@ -564,6 +564,7 @@ pub async fn apply_sync(
                         reason: Some("新建於遠端，尚未登入".into()),
                         account: None,
                         plan: None,
+                        login_expires_at: None,
                         source: if *source == "shell" { crate::tools::SOURCE_SHELL } else { crate::tools::SOURCE_CONFIG },
                         config_dir: config_dir.clone(),
                         checked_at: None,

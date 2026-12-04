@@ -26,6 +26,7 @@ async fn with_identity(app: &Arc<App>, kind: &str, name: &str) {
         reason: None,
         account: Some("fake@example.test".into()),
         plan: None,
+        login_expires_at: None,
         source: crate::tools::SOURCE_CONFIG,
         config_dir: None,
         checked_at: None,

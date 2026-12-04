@@ -64,6 +64,9 @@ pub struct IdentityInfo {
     pub account: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub plan: Option<String>,
+    /// claude 登入到期時間（毫秒，UTC）：`auth status --json` 的 `loginExpiresAt`。只有已登入且 CLI 有給才有值；沒有＝None。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub login_expires_at: Option<i64>,
     /// `config` | `shell` (`ccN` alias); only a config one can be edited or deleted.
     pub source: &'static str,
     /// Display only — the real env goes through [`identities_for_host`].
@@ -87,6 +90,7 @@ impl IdentityInfo {
             reason: None,
             account: None,
             plan: None,
+            login_expires_at: None,
             source,
             config_dir,
             checked_at: None,
@@ -529,6 +533,25 @@ pub async fn record_identity_login_fenced<H: ToolsEnv>(
     changed
 }
 
+/// 重新登入後新的到期時間蓋掉舊的（`expires`＝`None` 清掉）。權威換過就不寫。
+pub async fn record_identity_login_expiry_fenced<H: ToolsEnv>(
+    app: &Arc<H>,
+    host: &str,
+    name: &str,
+    fence: &crate::hosts::HostFence,
+    expires: Option<Option<i64>>,
+) -> bool {
+    let Some(expires) = expires else { return false };
+    let mut all = app.tools_cache().lock().await;
+    if !app.hosts().is_current(fence).await {
+        return false;
+    }
+    let Some(info) = all.get_mut(host).and_then(|ht| ht.identities.get_mut(name)) else { return false };
+    let changed = info.login_expires_at != expires;
+    info.login_expires_at = expires;
+    changed
+}
+
 /// 這次重驗的答案要不要寫回快取。遠端讀到「未登入」只有 **claude** 不可信（ssh 沒有 GUI session、
 /// 讀不到 Keychain）；codex／grok 的 `login status` 在遠端照樣準——一律丟掉的話，在遠端主機按「登出」
 /// 之後列上還是「已登入」、登出鈕也還在，要等手動重新偵測或 daemon 重啟（review3 c5 L3）。
@@ -612,7 +635,10 @@ pub async fn recheck_identity_login_fenced<H: ToolsEnv>(app: &Arc<H>, host: &str
     let (logged_in, account, plan) = read_login_answer(&idn.kind, &out);
     let logged_in = logged_in?;
     let to_cache = login_answer_to_cache(host == LOCAL_HOST, &idn.kind, logged_in)?;
-    if record_identity_login_fenced(app, host, name, fence, Some(to_cache), account, plan).await {
+    let expires = read_login_expires_at(&idn.kind, &out);
+    let mut changed = record_identity_login_fenced(app, host, name, fence, Some(to_cache), account, plan).await;
+    changed |= record_identity_login_expiry_fenced(app, host, name, fence, Some(expires.filter(|_| logged_in))).await;
+    if changed {
         H::host_changed(app, fence).await;
         if logged_in {
             H::identity_logged_in(app, host, name, fence).await;
@@ -782,6 +808,21 @@ pub fn identity_probe_sh(items: &[IdentityProbe]) -> String {
 }
 
 /// Anything unrecognised stays `None` ("could not tell"), never `Some(false)`.
+/// claude `auth status --json` 的 `loginExpiresAt`（ISO 8601）→ 毫秒。沒有、讀不懂就是 None，不猜。
+pub fn read_login_expires_at(kind: &str, body: &str) -> Option<i64> {
+    if kind != "claude" {
+        return None;
+    }
+    let text = body.trim();
+    let (i, j) = (text.find('{')?, text.rfind('}')?);
+    if j < i {
+        return None;
+    }
+    let v: serde_json::Value = serde_json::from_str(&text[i..=j]).ok()?;
+    let raw = v.get("loginExpiresAt")?.as_str()?;
+    chrono::DateTime::parse_from_rfc3339(raw).ok().map(|dt| dt.timestamp_millis())
+}
+
 pub fn read_login_answer(kind: &str, body: &str) -> (Option<bool>, Option<String>, Option<String>) {
     let text = body.trim();
     if text.is_empty() {
@@ -957,6 +998,7 @@ pub fn parse_identity_probe(out: &str, kinds: &BTreeMap<String, String>) -> BTre
             }
             let Some(kind) = kinds.get(&open) else { continue };
             let (logged_in, account, plan) = read_login_answer(kind, &body);
+            let login_expires_at = if logged_in == Some(true) { read_login_expires_at(kind, &body) } else { None };
             let reason = if rc.is_some_and(|code| code != 0) {
                 Some(format!("auth status 指令失敗（exit code {}）", rc.unwrap_or_default()))
             } else if rc.is_none() {
@@ -981,6 +1023,7 @@ pub fn parse_identity_probe(out: &str, kinds: &BTreeMap<String, String>) -> BTre
                     reason,
                     account,
                     plan,
+                    login_expires_at,
                     source: SOURCE_CONFIG,
                     config_dir: None,
                     checked_at: Some(crate::db::now()),
@@ -1124,6 +1167,7 @@ pub fn carry_over(info: &mut IdentityInfo, prev: Option<&IdentityInfo>) {
     if info.logged_in.is_none() && prev.logged_in.is_some() {
         let now_basis = info.reason.clone().unwrap_or_else(|| "本次檢查沒有結果".into());
         info.logged_in = prev.logged_in;
+        info.login_expires_at = prev.login_expires_at;
         info.reason = prev.reason.clone().or_else(|| info.reason.clone());
         let when = prev.checked_at.clone().unwrap_or_else(|| "時間不明".into());
         info.checked_at = prev.checked_at.clone();

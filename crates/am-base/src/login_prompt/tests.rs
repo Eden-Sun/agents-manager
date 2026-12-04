@@ -15,6 +15,7 @@ fn identity(name: &str, logged_in: Option<bool>) -> crate::tools::IdentityInfo {
         reason: None,
         account: Some("fake@example.test".into()),
         plan: None,
+        login_expires_at: None,
         source: crate::tools::SOURCE_CONFIG,
         config_dir: None,
         checked_at: None,
