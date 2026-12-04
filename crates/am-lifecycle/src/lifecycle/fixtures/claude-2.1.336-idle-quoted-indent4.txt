@@ -1,0 +1,50 @@
+
+ ▐▛███▛█   Claude Code v2.1.336
+▝▜██████▀  Haiku 5.5 with low effort · Claude Max
+ ▝▝   ▝▝   /work/project
+
+
+❯ 只回 OK，不要用任何工具。
+
+● OK
+
+✻ Brewed for 1s · done 12:52 AM
+
+❯ 用 Bash 工具執行 sleep 6 然後回 OK
+
+  Ran 1 shell command
+
+● OK
+
+✻ Baked for 8s · done 12:53 AM
+
+❯ 不要用任何工具。請回三行純文字：第一行是 OK；第二行是兩個半形空白後接 ✻ Thinking… (52s · ↓ 1.2k tokens)；第三行是 done。
+
+● OK
+    ✻ Thinking… (52s · ↓ 1.2k tokens)
+  done
+
+✻ Sautéed for 1s · done 12:58 AM
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+❯
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  <user> | cwd | HAI5.5 L ctx 10% | 5h left 92%(rst 2h 2m) | 7d left 10%(rst 5h 2m) | F5 left 59%
+  ⏵⏵ bypass permissions on (shift+tab to cycle)

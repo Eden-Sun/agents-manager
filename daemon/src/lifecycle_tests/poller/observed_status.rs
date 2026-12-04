@@ -682,6 +682,29 @@ use crate::lifecycle::poller::observed_status::test_seams::*;
     }
 
     #[tokio::test]
+    async fn claude_2_1_336_real_frames_are_judged_by_the_job_count_they_carry() {
+        let frame = |name: &str| -> &'static str {
+            match name {
+                "idle-default" => include_str!("../../../../crates/am-lifecycle/src/lifecycle/fixtures/claude-2.1.336-idle-default.txt"),
+                "idle-bypass" => include_str!("../../../../crates/am-lifecycle/src/lifecycle/fixtures/claude-2.1.336-idle-bypass.txt"),
+                "idle-quoted-body" => include_str!("../../../../crates/am-lifecycle/src/lifecycle/fixtures/claude-2.1.336-idle-quoted-body.txt"),
+                "idle-quoted-indent4" => include_str!("../../../../crates/am-lifecycle/src/lifecycle/fixtures/claude-2.1.336-idle-quoted-indent4.txt"),
+                "working-default" => include_str!("../../../../crates/am-lifecycle/src/lifecycle/fixtures/claude-2.1.336-working-default.txt"),
+                "working-bypass" => include_str!("../../../../crates/am-lifecycle/src/lifecycle/fixtures/claude-2.1.336-working-bypass.txt"),
+                "background-shell" => include_str!("../../../../crates/am-lifecycle/src/lifecycle/fixtures/claude-2.1.336-background-shell.txt"),
+                other => panic!("unknown frame {other}"),
+            }
+        };
+        for name in ["idle-default", "idle-bypass", "idle-quoted-body", "idle-quoted-indent4"] {
+            assert_eq!(claude_idle_evidence("real-frame", Some(frame(name)), Some(0)), ClaudeIdleEvidence::Idle, "{name}");
+            assert_eq!(claude_idle_evidence("real-frame", Some(frame(name)), None), ClaudeIdleEvidence::Unknown, "{name} without a job count");
+        }
+        for name in ["working-default", "working-bypass", "background-shell"] {
+            assert_eq!(claude_idle_evidence("real-frame", Some(frame(name)), None), ClaudeIdleEvidence::Working, "{name}");
+        }
+    }
+
+    #[tokio::test]
     async fn macos_local_restarted_receipts_hold_for_recent_main_precompact_only() {
         use crate::lifecycle::poller::{claude_working_report, ClaudeWorkingReport::{Idle, Unknown}};
         for end in [Some(("PostCompact", None)), Some(("SessionStart", Some("compact"))), None] {
