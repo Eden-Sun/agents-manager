@@ -64,14 +64,6 @@ impl Fixture {
     }
 
     async fn check(&self) -> Value {
-        let value = recheck_status(State(self.env.app.clone()), Path(self.run.bot_id.clone()))
-            .await
-            .unwrap()
-            .0;
-        serde_json::to_value(value).unwrap()
-    }
-
-    async fn check_past_a_busy_lock(&self) -> Value {
         for _ in 0..40 {
             match recheck_status(State(self.env.app.clone()), Path(self.run.bot_id.clone())).await {
                 Ok(value) => return serde_json::to_value(value.0).unwrap(),
@@ -411,7 +403,7 @@ async fn recheck_does_not_release_an_idle_only_prompt_while_codex_is_unknown() {
         f.turn("queued", "pending", 0).await;
         let before = f.rows().await;
         for _ in 0..2 {
-            let result = f.check_past_a_busy_lock().await;
+            let result = f.check().await;
             assert_eq!(result["reason"], "status_unconfirmed", "{result}");
             assert_eq!(result["after"]["agent_status"], after, "{status} {launching}");
             assert_eq!(result["queued_scheduled"], false);

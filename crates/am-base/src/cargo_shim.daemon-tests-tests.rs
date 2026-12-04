@@ -2474,7 +2474,9 @@ while time.time() < end:
         s.assert_group_gone(a_group);
 
         let app2 = crate::testing::restart_app(&env).await;
-        let server2 = serve(app2.clone(), bind_on(port));
+        let listener2 = bind();
+        listener2.set_nonblocking(true).unwrap();
+        let server2 = serve(app2.clone(), listener2);
         let st = crate::build_scheduler::status(&app2).await.unwrap();
         assert_eq!(st["active"], 1, "只有 B 一個：{st}");
         server2.abort();
