@@ -1589,8 +1589,9 @@ async fn start_inner_body(
     let (agent, restricted, shim_dir, env, agent_md, child_instructions_ready) = start_environment(app, bot, project, run_id, &host, fence).await?;
     let (identity_args_v, staged_persona) = start_persona(app, bot, project, &restricted, &shim_dir, &env, &agent, &agent_md, child_instructions_ready).await?;
     let args = start_launch_args(app, bot, project, run_id, &host, &restricted, &env, identity_args_v, &agent, &agent_md, &staged_persona).await?;
+    let explicit_session = opts.fork_session.is_some() || opts.resume_session.is_some();
     let (args, opts) = start_fork_and_resume(app, bot, project, run_id, &host, &restricted, args, opts).await?;
-    let (workspace_id, tab_id, pane_id) = start_pane_and_launch(app, bot, project, run_id, session, &host, &client, fence, &agent, &env, &shim_dir, &restricted, args).await?;
+    let (workspace_id, tab_id, pane_id) = start_pane_and_launch(app, bot, project, run_id, session, &host, &client, fence, &agent, &env, &shim_dir, &restricted, args, explicit_session).await?;
     start_finish(app, bot, run_id, session, &host, &client, fence, ready_fence, &opts, workspace_id, tab_id, pane_id).await
 }
 
@@ -1910,11 +1911,11 @@ async fn start_fork_and_resume_body(app: &impl StartContext, bot: &db::Bot, proj
     Ok((args, opts))
 }
 
-fn start_pane_and_launch<'a>(app: &'a impl StartContext, bot: &'a db::Bot, project: &'a db::Project, run_id: &'a str, session: &'a str, host: &'a str, client: &'a crate::herdr::HerdrClient, fence: Option<&'a crate::hosts::HostFence>, agent: &'a str, env: &'a Value, shim_dir: &'a Option<String>, restricted: &'a Option<String>, args: Vec<String>) -> impl std::future::Future<Output = LcResult<(String, String, String)>> + 'a {
-    Box::pin(start_pane_and_launch_body(app, bot, project, run_id, session, host, client, fence, agent, env, shim_dir, restricted, args))
+fn start_pane_and_launch<'a>(app: &'a impl StartContext, bot: &'a db::Bot, project: &'a db::Project, run_id: &'a str, session: &'a str, host: &'a str, client: &'a crate::herdr::HerdrClient, fence: Option<&'a crate::hosts::HostFence>, agent: &'a str, env: &'a Value, shim_dir: &'a Option<String>, restricted: &'a Option<String>, args: Vec<String>, explicit_session: bool) -> impl std::future::Future<Output = LcResult<(String, String, String)>> + 'a {
+    Box::pin(start_pane_and_launch_body(app, bot, project, run_id, session, host, client, fence, agent, env, shim_dir, restricted, args, explicit_session))
 }
 
-async fn start_pane_and_launch_body(app: &impl StartContext, bot: &db::Bot, project: &db::Project, run_id: &str, session: &str, host: &str, client: &crate::herdr::HerdrClient, fence: Option<&crate::hosts::HostFence>, agent: &str, env: &Value, shim_dir: &Option<String>, restricted: &Option<String>, mut args: Vec<String>) -> LcResult<(String, String, String)> {
+async fn start_pane_and_launch_body(app: &impl StartContext, bot: &db::Bot, project: &db::Project, run_id: &str, session: &str, host: &str, client: &crate::herdr::HerdrClient, fence: Option<&crate::hosts::HostFence>, agent: &str, env: &Value, shim_dir: &Option<String>, restricted: &Option<String>, mut args: Vec<String>, explicit_session: bool) -> LcResult<(String, String, String)> {
     args.extend(codex_pane_guard_args(&bot.kind));
     validate_grok_launch_args(&bot.kind, &args)?;
     if bot.kind == "claude" {
@@ -2045,6 +2046,19 @@ async fn start_pane_and_launch_body(app: &impl StartContext, bot: &db::Bot, proj
                 tracing::debug!(bot = %bot.name, attempt, error = %e, "pane is not an available shell yet");
                 tokio::time::sleep(Duration::from_millis(300 + 200 * u64::from(attempt))).await;
             }
+            Err(e) if agent_name_taken(&e) => {
+                let reattached = reattach_taken_agent(app, bot, run_id, client, agent, explicit_session).await;
+                pane_guard.cleanup().await;
+                return match reattached {
+                    Ok(Reattach::Attached(target)) => Ok(target),
+                    Ok(Reattach::Refused(occupant)) => Err(LcError::conflict(
+                        "agent_name_taken",
+                        json!({"bot_id": bot.id, "run_id": run_id, "occupant_pane_id": occupant,
+                            "message": format!("herdr 說名字 `{agent}` 還被 pane {} 占著，證據不足（終端、名字、kind 或設定對不上），不接回、也不關掉它", occupant.as_deref().unwrap_or("?"))}),
+                    )),
+                    Err(e) => Err(e),
+                };
+            }
             Err(e) => {
                 pane_guard.cleanup().await;
                 return Err(up(e));
@@ -2058,6 +2072,59 @@ async fn start_pane_and_launch_body(app: &impl StartContext, bot: &db::Bot, proj
     pane_guard.disarm();
 
     Ok((workspace_id, tab_id, pane_id))
+}
+
+enum Reattach {
+    Attached((String, String, String)),
+    Refused(Option<String>),
+}
+
+/// #2289：啟動撞名（herdr 說名字還被占著）。占用者是這顆 bot 自己還活著的舊行程、證據全部對得上，就把這次的 run 綁到那個 pane、
+/// 終端與舊 run 記的 session；對不上（終端、名字、kind、那個 pane 被別的 run 占用、設定有變、明確指定 session）一律不接，占用者不動。
+async fn reattach_taken_agent(app: &impl StartContext, bot: &db::Bot, run_id: &str, client: &crate::herdr::HerdrClient, agent: &str, explicit_session: bool) -> LcResult<Reattach> {
+    let Some(occupant) = client.agent_get(agent).await.map_err(up)? else { return Ok(Reattach::Refused(None)) };
+    let refuse = || Ok(Reattach::Refused(Some(occupant.pane_id.clone())));
+    if explicit_session || occupant.agent.as_deref() != Some(bot.kind.as_str()) || occupant.name.as_deref() != Some(agent) {
+        return refuse();
+    }
+    let Some(terminal) = occupant.terminal_id.as_deref().map(str::trim).filter(|t| !t.is_empty()) else { return refuse() };
+    let old: Option<db::Run> = sqlx::query_as(
+        "SELECT * FROM runs WHERE bot_id = ? AND terminal_id = ? AND id <> ? AND state NOT IN ('starting','running','stopping') ORDER BY rowid DESC LIMIT 1",
+    )
+    .bind(&bot.id)
+    .bind(terminal)
+    .bind(run_id)
+    .fetch_optional(app.db())
+    .await
+    .map_err(up)?;
+    let Some(old) = old else { return refuse() };
+    let busy: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM runs WHERE pane_id = ? AND id <> ? AND state IN ('starting','running','stopping')")
+        .bind(&occupant.pane_id)
+        .bind(run_id)
+        .fetch_one(app.db())
+        .await
+        .map_err(up)?;
+    if busy > 0 {
+        return refuse();
+    }
+    let current = db::run(app.db(), run_id).await.map_err(up)?.ok_or_else(|| LcError::NotFound("run".into()))?;
+    let identity = |r: &db::Run| r.runtime_identity.clone().unwrap_or_default();
+    let fast = |r: &db::Run| r.runtime_fast.unwrap_or(0);
+    if identity(&current) != identity(&old) || current.runtime_model != old.runtime_model || current.runtime_effort != old.runtime_effort || fast(&current) != fast(&old) {
+        return refuse();
+    }
+    sqlx::query("UPDATE runs SET workspace_id = ?, pane_id = ?, tab_id = ?, terminal_id = ?, native_session_id = ?, agent_name = ? WHERE id = ?")
+        .bind(&occupant.workspace_id)
+        .bind(&occupant.pane_id)
+        .bind(&occupant.tab_id)
+        .bind(terminal)
+        .bind(&old.native_session_id)
+        .bind(agent)
+        .bind(run_id)
+        .execute(app.db())
+        .await
+        .map_err(up)?;
+    Ok(Reattach::Attached((occupant.workspace_id, occupant.tab_id, occupant.pane_id)))
 }
 
 fn start_finish<'a>(app: &'a impl StartContext, bot: &'a db::Bot, run_id: &'a str, session: &'a str, host: &'a str, client: &'a crate::herdr::HerdrClient, fence: Option<&'a crate::hosts::HostFence>, ready_fence: Option<crate::hosts::HostFence>, opts: &'a StartOpts, workspace_id: String, tab_id: String, pane_id: String) -> impl std::future::Future<Output = LcResult<()>> + 'a {
@@ -2417,7 +2484,6 @@ async fn restart_start_body(
 }
 
 /// herdr `agent.start` 回「名字被占」：原 pane 的舊 agent 還在（狀態 Done、名字沒釋放）。
-#[cfg(feature = "test-hooks")]
 fn agent_name_taken(e: &anyhow::Error) -> bool {
     if let Some(h) = e.downcast_ref::<crate::herdr::HerdrError>() {
         return h.code == "agent_name_taken";

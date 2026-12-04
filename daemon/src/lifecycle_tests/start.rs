@@ -14,6 +14,7 @@ mod retire_context_lost_tests;
 mod child_restart_tests;
 #[path = "start/run_state_commit_tests.rs"]
 mod run_state_commit_tests;
+mod name_taken_tests;
 #[path = "start/grok_startup_effort_tests.rs"]
 mod grok_startup_effort_tests;
 #[path = "start/hire_fork_tests.rs"]
