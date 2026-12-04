@@ -469,6 +469,7 @@ fn warn_unverified_run(run_id: &str) -> bool {
 fn matches_run(run: &db::Run, agent: &crate::herdr::AgentInfo, child: bool) -> bool {
     if agent.pane_id.is_empty() { return false; }
     if !matches!(run.state.as_str(), "starting" | "running" | "stopping") && run.native_session_id.is_none() { return false; }
+    if crate::lifecycle::dead_panes::is_run_agent(agent, run) { return true; }
     match (run.native_session_id.as_deref(), crate::lifecycle::dead_panes::herdr_session_id(agent)) {
         (Some(expected), Some(observed)) => !expected.is_empty() && expected == observed,
         (Some(_), None) => run.pane_id.as_deref() == Some(agent.pane_id.as_str()),

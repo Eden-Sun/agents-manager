@@ -23,11 +23,24 @@ pub async fn pane_gone(app: &(impl crate::capabilities::Db + crate::capabilities
 pub async fn pane_id_reused(client: &HerdrClient, run: &db::Run) -> bool {
     let Some(pane) = run.pane_id.as_deref().map(str::trim).filter(|p| !p.is_empty()) else { return false };
     let Ok(Some(other)) = client.agent_get(pane).await else { return false };
+    if is_run_agent(&other, run) {
+        return false;
+    }
     if !other_agent_is_foreign(&other, run.native_session_id.as_deref()) {
         return false;
     }
     let Ok(agents) = client.agent_list().await else { return false };
     !agents.iter().any(|agent| herdr_session_id(agent).as_deref() == run.native_session_id.as_deref().map(str::trim))
+}
+
+/// #2289：run 記有 `terminal_id` 與 `agent_name`，herdr 回的 agent 兩者都相同，就是同一顆 agent。session id 不算：
+/// agy 子代理會把 herdr 綁的 session 換成子代理的對話 id，主對話其實還在同一個終端裡。herdr 在 agent 結束時會清掉名字，
+/// 同一終端裡手動另開的 CLI 不會帶這個名字，所以仍判成換人。少任何一個證據、或任何一個不同，照 session 的規則判。
+pub fn is_run_agent(agent: &crate::herdr::AgentInfo, run: &db::Run) -> bool {
+    let terminal = run.terminal_id.as_deref().map(str::trim).filter(|s| !s.is_empty());
+    let name = run.agent_name.as_deref().map(str::trim).filter(|s| !s.is_empty());
+    let (Some(terminal), Some(name)) = (terminal, name) else { return false };
+    agent.terminal_id.as_deref().map(str::trim) == Some(terminal) && agent.name.as_deref().map(str::trim) == Some(name)
 }
 
 /// Names are mutable display metadata, never evidence that a pane was recycled.
@@ -52,6 +65,7 @@ pub async fn pane_target_stale(client: &HerdrClient, run: &db::Run) -> bool {
     let Some(pane) = run.pane_id.as_deref().map(str::trim).filter(|p| !p.is_empty()) else { return true };
     match client.agent_get(pane).await {
         Ok(Some(other)) => {
+            if is_run_agent(&other, run) { return false; }
             if other_agent_is_foreign(&other, run.native_session_id.as_deref()) { return true; }
             if herdr_session_id(&other).is_some() { return false; }
         }

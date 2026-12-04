@@ -102,4 +102,55 @@ mod nr_target_tests {
         let plan = crate::lifecycle::delivery::plan_delivery(&env.app, &client, &run, &bot, "hello", false, false).await.unwrap();
         assert!(plan.is_err(), "a bound but foreign session must not receive agent.prompt");
     }
+
+    /// #2289：herdr 上這顆 pane 的 agent，名字與終端都和 run 記的相同（session 被子代理換成別的對話 id）＝同一顆。
+    fn bind_run_identity(env: &tt::Env, run: &db::Run, terminal: &str, name: Option<&str>) {
+        for agent in env.herdr.agents.lock().unwrap().iter_mut() {
+            if agent.get("pane_id").and_then(Value::as_str) == run.pane_id.as_deref() {
+                agent["terminal_id"] = json!(terminal);
+                agent["name"] = name.map(|n| json!(n)).unwrap_or(Value::Null);
+            }
+        }
+    }
+
+    async fn run_with_identity(env: &tt::Env, run: &db::Run, terminal: &str, name: &str, session: &str) -> db::Run {
+        sqlx::query("UPDATE runs SET terminal_id=?, agent_name=?, native_session_id=? WHERE id=?")
+            .bind(terminal).bind(name).bind(session).bind(&run.id).execute(&env.app.db).await.unwrap();
+        db::run(&env.app.db, &run.id).await.unwrap().unwrap()
+    }
+
+    #[tokio::test]
+    async fn same_terminal_and_name_with_a_child_session_is_the_same_agent() {
+        let (env, _, run) = fixture().await;
+        let pane = run.pane_id.clone().unwrap();
+        env.herdr.set_agent("agent-name", &pane, true);
+        bind_run_identity(&env, &run, "term-1", Some("agent-name"));
+        let run = run_with_identity(&env, &run, "term-1", "agent-name", "parent-session").await;
+        let client = client_for_run(&env.app, &run).await.unwrap();
+        assert!(!pane_id_reused(&client, &run).await, "子代理把 session 換成別的 id，名字與終端都相同：還是同一顆");
+        assert!(!pane_target_stale(&client, &run).await);
+        assert!(!pane_gone(&env.app, &run).await);
+        assert!(sweep(&env.app).await.is_empty(), "不能把還活著的 run 收成 exited");
+        crate::lifecycle::slash::send_keys(&env.app, &run.bot_id, vec!["esc".into()], None).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn terminal_or_name_that_does_not_match_still_counts_as_a_different_agent() {
+        let (env, _, run) = fixture().await;
+        let pane = run.pane_id.clone().unwrap();
+        let client = client_for_run(&env.app, &run).await.unwrap();
+        for (terminal, name) in [("term-1", None), ("term-1", Some("other-name")), ("term-2", Some("agent-name"))] {
+            env.herdr.set_agent("agent-name", &pane, true);
+            bind_run_identity(&env, &run, terminal, name);
+            let run = run_with_identity(&env, &run, "term-1", "agent-name", "parent-session").await;
+            assert!(pane_id_reused(&client, &run).await, "終端 {terminal}、名字 {name:?} 對不上：照舊判成換人");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_pane_that_is_really_gone_is_still_gone() {
+        let (env, _, run) = fixture().await;
+        let run = run_with_identity(&env, &run, "term-1", "agent-name", "parent-session").await;
+        assert!(pane_gone(&env.app, &run).await);
+    }
 }
