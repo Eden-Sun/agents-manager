@@ -781,6 +781,7 @@ pub const SCHEMA_HISTORY: &[(i64, &str)] = &[
     (116, "7306cb7931167d93"),
     (117, "a172c038cfcbe20c"),
     (118, "adbb72ff777a278e"),
+    (119, "d99c2438b9dfe767"),
 ];
 pub const SCHEMA_VERSION: i64 = SCHEMA_HISTORY[SCHEMA_HISTORY.len() - 1].0;
 

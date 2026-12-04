@@ -510,6 +510,9 @@ async fn project_rows(
     vacate_bot_names(&mut tx, cfg).await?;
     for (p_at, p) in cfg.projects.iter().enumerate() {
         let pid = p.id.clone().unwrap();
+        for b in removed_bots.iter().filter(|b| b.project_id == pid) {
+            retire_bot(&mut tx, at, b, &now).await?;
+        }
         let role_policy_json = serde_json::to_string(&p.role_policy)?;
                 sqlx::query(
             "INSERT INTO projects (id, path, label, host, position, handed_off_to, mode, role_policy_json, deputy_bot_id, deputy_after_sec, specialist_dispatch, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
@@ -533,9 +536,6 @@ async fn project_rows(
         .execute(&mut *tx)
         .await?;
 
-        for b in removed_bots.iter().filter(|b| b.project_id == pid) {
-            retire_bot(&mut tx, at, b, &now).await?;
-        }
         for (b_at, b) in p.bots.iter().enumerate() {
             let bid = b.id.clone().unwrap();
             let args_json = serde_json::to_string(&b.args)?;
@@ -1557,13 +1557,7 @@ mod tests {
         let env = Placement::new(&[("p1", "h1", "a"), ("p2", "h2", "a")]).await;
         let triggers: Vec<String> =
             sqlx::query_scalar("SELECT sql FROM sqlite_master WHERE type='trigger' AND tbl_name='projects'").fetch_all(&env.pool).await.unwrap();
-        assert!(!triggers.is_empty());
-        for sql in triggers {
-            assert!(
-                sql.contains("AFTER UPDATE OF host ON projects") || sql.contains("AFTER UPDATE OF deleted_at ON projects"),
-                "這個 trigger 可能看到讓出路徑時的暫時值：{sql}"
-            );
-        }
+        assert!(triggers.is_empty(), "projects 上沒有 trigger（#2269 之後義務記在 bots 上），就不會有東西看到讓出路徑的暫時值：{triggers:?}");
         for (bot, project) in [("gone1", "p1"), ("gone2", "p2")] {
             insert_deleted_bot(&env.pool, bot, project).await;
         }
@@ -1573,7 +1567,7 @@ mod tests {
     }
 
     async fn insert_deleted_bot(pool: &SqlitePool, id: &str, project: &str) {
-        sqlx::query("INSERT INTO bots (id, project_id, name, kind, hook_token, created_at, deleted_at) VALUES (?, ?, ?, 'claude', ?, 't', '2026-01-01T00:00:00.000Z')")
+        sqlx::query("INSERT INTO bots (id, project_id, name, kind, hook_token, created_at) VALUES (?, ?, ?, 'claude', ?, 't')")
             .bind(id)
             .bind(project)
             .bind(id)
@@ -1581,6 +1575,7 @@ mod tests {
             .execute(pool)
             .await
             .unwrap();
+        sqlx::query("UPDATE bots SET deleted_at = '2026-01-01T00:00:00.000Z' WHERE id = ?").bind(id).execute(pool).await.unwrap();
     }
 
     async fn owed(pool: &SqlitePool) -> Vec<(String, String)> {
@@ -1706,22 +1701,27 @@ mod tests {
         out
     }
 
-    /// 清理的帳與 #2264 之前相同（右欄是當時的結果）：讓出路徑不可以改變 trigger 看到的順序。已知的不足在 #2269。
+    /// 清理的帳：讓出路徑不可以改變記帳的順序（#2264）；欠債記在刪除當下的主機（#2269）。復活的舊列保留在舊主機，本機刪的不欠遠端。
     #[tokio::test]
     async fn freeing_locations_does_not_change_cleanup_records() {
         let (p1, p2): (Located, Located) = (("p1", "h2", "a"), ("p2", "h3", "b"));
         let cases: [(&str, &str, &[WithBots<'_>], &str); 7] = [
             ("搬主機", "h1", &[(p1, &["live"]), (p2, &[])], "marks=back@h1,gone@h1 h1=back,gone h2= h3="),
-            ("搬主機並移除 bot", "h1", &[(p1, &[]), (p2, &[])], "marks=back@h1,gone@h1 h1=back,gone h2=live h3="),
+            ("搬主機並移除 bot", "h1", &[(p1, &[]), (p2, &[])], "marks=back@h1,gone@h1,live@h1 h1=back,gone,live h2= h3="),
             ("復活在後面的專案", "h1", &[(p1, &["live"]), (p2, &["back"])], "marks=back@h1,gone@h1 h1=gone h2= h3="),
-            ("復活在前面的專案", "h1", &[(p2, &["back"]), (p1, &["live"])], "marks=gone@h1 h1=gone h2= h3="),
+            ("復活在前面的專案", "h1", &[(p2, &["back"]), (p1, &["live"])], "marks=back@h1,gone@h1 h1=gone h2= h3="),
             ("刪專案", "h1", &[(p2, &["live"])], "marks=back@h1,gone@h1 h1=back,gone h2= h3="),
-            ("刪專案並復活", "h1", &[(p2, &["back"])], "marks=gone@h1,live@h1 h1=gone,live h2= h3="),
-            ("從本機搬走", "local", &[(p1, &["live"]), (p2, &[])], "marks= h1= h2=back,gone h3="),
+            ("刪專案並復活", "h1", &[(p2, &["back"])], "marks=back@h1,gone@h1,live@h1 h1=gone,live h2= h3="),
+            ("從本機搬走", "local", &[(p1, &["live"]), (p2, &[])], "marks=back@local done,gone@local done h1= h2= h3="),
         ];
+        let mut diffs = Vec::new();
         for (what, start, after, expected) in cases {
-            assert_eq!(cleanup_after(start, None, after).await, expected, "{what}");
+            let actual = cleanup_after(start, None, after).await;
+            if actual != expected {
+                diffs.push(format!("{what}\n  舊: {expected}\n  新: {actual}"));
+            }
         }
+        assert!(diffs.is_empty(), "{}", diffs.join("\n"));
     }
 
     async fn identity(pool: &SqlitePool, project: &str) -> Vec<(String, String, String)> {

@@ -118,7 +118,7 @@ const SOURCES: &[Source] = &[
     Source {
         kind: "remote_bot_dir_purge",
         from: "remote_bot_dir_purges",
-        id: "bot_id",
+        id: "bot_id || '@' || host",
         due: "next_attempt_at",
         attempts: "attempts",
         error: "last_error",

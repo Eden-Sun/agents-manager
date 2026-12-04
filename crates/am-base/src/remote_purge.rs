@@ -2,10 +2,10 @@
 //! 遠端的目錄在別台機器上、開機掃不到，刪除 handler 的一次性 ssh purge 若在送出之前 daemon 就死了，那個目錄
 //! （hook 設定／token、shim、spool）就沒人會再回頭清。
 //!
-//! 「欠的清理」**從 DB 推得出來**：軟刪的 bot ＋ 它專案的 host（專案軟刪後列還在）＋ 沒有「已清掉」的記號。
-//! 所以刪除 commit 與 purge 之間任何時刻死掉都不會忘記；主機連上（含重連）與定期輪詢時掃一次，ssh 失敗就留著下次再試。
+//! 欠的清理在**刪除當下**就記下來（#2269）：`bots.deleted_at` 由 NULL 變非 NULL 時，trigger 以它專案當時的主機寫一列
+//! `(bot_id, host)`。之後搬家、移交、刪專案都不改這列，所以一顆 bot 可以同時欠好幾台（各自一列）。`local` 直接標已清。
 //! `remote_bot_dir_purges` 只記結果：清掉了（`purged_at`）、或欠著的失敗次數／原因（給 `due_actions` 看）。
-//! 原則跟本機一樣 fail closed：DB 讀不到、run 讀不到或還活著就不刪；host 一律取自專案列，**不明就不動，不退回本機**。
+//! 原則跟本機一樣 fail closed：DB 讀不到、run 讀不到或還活著就不刪；不明就不動，不退回本機。
 use anyhow::Result;
 use sqlx::SqlitePool;
 use std::time::Duration;
@@ -25,44 +25,73 @@ fn restore_backoff_for(attempts: i64) -> Duration {
     POLL_EVERY.saturating_mul(1u32 << shift).min(RESTORE_BACKOFF_CAP)
 }
 
-/// 專案搬到別台（`projects.host` 改掉）的當下，把**舊主機上**還欠著清理的已刪 bot 的義務寫進來（#1320）。
-/// 義務只從 `projects.host` 推，搬了家就找不到舊主機上的目錄。寫入 `projects.host` 的地方很多（投影、移交、repoint…），
-/// 用 trigger 蓋住，漏一處就漏清。已經有記號的（欠著或已清）不動：同一顆 bot 只記一次，搬來搬去不重複寫。
-const OWE_ON_HOST_MOVE: &str = "CREATE TRIGGER remote_bot_dir_purge_owed_on_host_move AFTER UPDATE OF host ON projects
-  WHEN OLD.host IS NOT NEW.host AND OLD.host <> 'local'
+/// 已刪 bot 的義務在刪除當下記在它專案當時的主機上（#2269）。同一顆 bot 同一台只一列；之後再刪一次（復活後又刪）
+/// 在同一台就重設為欠著，`local` 永遠是已清。搬家、移交、刪專案不再寫任何東西：義務已經記好，不靠 `projects.host` 推。
+const OWE_ON_BOT_DELETE: &str = "CREATE TRIGGER remote_bot_dir_purge_owed_on_bot_delete AFTER UPDATE OF deleted_at ON bots
+  WHEN OLD.deleted_at IS NULL AND NEW.deleted_at IS NOT NULL
 BEGIN
   INSERT INTO remote_bot_dir_purges (bot_id, host, purged_at, attempts, last_error, next_attempt_at, updated_at)
-  SELECT b.id, OLD.host, NULL, 0, NULL, NULL, strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
-    FROM bots b
-   WHERE b.project_id = NEW.id AND b.deleted_at IS NOT NULL
-     AND NOT EXISTS (SELECT 1 FROM remote_bot_dir_purges r WHERE r.bot_id = b.id);
+  SELECT NEW.id, p.host,
+         CASE WHEN p.host = 'local' THEN strftime('%Y-%m-%dT%H:%M:%fZ', 'now') END,
+         0, NULL, NULL, strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+    FROM projects p
+   WHERE p.id = NEW.project_id
+  ON CONFLICT(bot_id, host) DO UPDATE SET
+    purged_at = CASE WHEN excluded.host = 'local' THEN remote_bot_dir_purges.purged_at ELSE NULL END,
+    attempts = CASE WHEN excluded.host = 'local' THEN remote_bot_dir_purges.attempts ELSE 0 END,
+    last_error = CASE WHEN excluded.host = 'local' THEN remote_bot_dir_purges.last_error ELSE NULL END,
+    next_attempt_at = CASE WHEN excluded.host = 'local' THEN remote_bot_dir_purges.next_attempt_at ELSE NULL END,
+    updated_at = excluded.updated_at;
 END";
 
-/// 專案被軟刪的當下，已刪的 bot 的義務記在它當時的主機上（#1320）。同一顆 bot 只記一次。
-const OWE_ON_PROJECT_DELETE: &str = "CREATE TRIGGER remote_bot_dir_purge_owed_on_project_delete AFTER UPDATE OF deleted_at ON projects
-  WHEN OLD.deleted_at IS NULL AND NEW.deleted_at IS NOT NULL AND NEW.host <> 'local'
-BEGIN
-  INSERT INTO remote_bot_dir_purges (bot_id, host, purged_at, attempts, last_error, next_attempt_at, updated_at)
-  SELECT b.id, NEW.host, NULL, 0, NULL, NULL, strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
-    FROM bots b
-   WHERE b.project_id = NEW.id AND b.deleted_at IS NOT NULL
-     AND NOT EXISTS (SELECT 1 FROM remote_bot_dir_purges r WHERE r.bot_id = b.id);
-END";
+/// #2269 之前的兩個 trigger（搬家、刪專案時補記）：義務改在刪除當下記，這兩個不再需要，升級時一併移除。
+const RETIRED_OWE_TRIGGERS: [&str; 2] = ["remote_bot_dir_purge_owed_on_host_move", "remote_bot_dir_purge_owed_on_project_delete"];
 
-pub async fn migrate(pool: &SqlitePool) -> Result<()> {
-    sqlx::query(
-        "CREATE TABLE IF NOT EXISTS remote_bot_dir_purges (
-           bot_id TEXT PRIMARY KEY,
+/// 升級前的表是 `bot_id` 單一主鍵（一顆 bot 只能記一台），這裡是重建後的樣子。
+const TABLE_V119: &str = "CREATE TABLE remote_bot_dir_purges_v119 (
+           bot_id TEXT NOT NULL,
            host TEXT NOT NULL,
            purged_at TEXT,
            attempts INTEGER NOT NULL DEFAULT 0,
            last_error TEXT,
            next_attempt_at TEXT,
-           updated_at TEXT NOT NULL
-         )",
-    )
-    .execute(pool)
-    .await?;
+           updated_at TEXT NOT NULL,
+           PRIMARY KEY (bot_id, host)
+         )";
+
+/// 升級回填（#2269）：已刪、完全沒有記號的 bot，照舊規則用它專案現在的主機補一列（`local` 標已清）。只在表重建時跑一次。
+const BACKFILL_UNMARKED: &str = "INSERT INTO remote_bot_dir_purges (bot_id, host, purged_at, attempts, last_error, next_attempt_at, updated_at)
+  SELECT b.id, p.host, CASE WHEN p.host = 'local' THEN strftime('%Y-%m-%dT%H:%M:%fZ', 'now') END,
+         0, NULL, NULL, strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+    FROM bots b JOIN projects p ON p.id = b.project_id
+   WHERE b.deleted_at IS NOT NULL
+     AND NOT EXISTS (SELECT 1 FROM remote_bot_dir_purges r WHERE r.bot_id = b.id)";
+
+pub async fn migrate(pool: &SqlitePool) -> Result<()> {
+    let mut tx = crate::db::begin_write(pool).await?;
+    let keyed_by_host: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM pragma_table_info('remote_bot_dir_purges') WHERE pk > 0 AND name = 'host'")
+        .fetch_one(&mut *tx)
+        .await?;
+    if keyed_by_host == 0 {
+        let had_table: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'remote_bot_dir_purges'")
+            .fetch_one(&mut *tx)
+            .await?;
+        for name in RETIRED_OWE_TRIGGERS {
+            sqlx::query(&format!("DROP TRIGGER IF EXISTS {name}")).execute(&mut *tx).await?;
+        }
+        sqlx::query(TABLE_V119).execute(&mut *tx).await?;
+        if had_table != 0 {
+            sqlx::query(
+                "INSERT INTO remote_bot_dir_purges_v119 (bot_id, host, purged_at, attempts, last_error, next_attempt_at, updated_at)
+                 SELECT bot_id, host, purged_at, attempts, last_error, next_attempt_at, updated_at FROM remote_bot_dir_purges",
+            )
+            .execute(&mut *tx)
+            .await?;
+            sqlx::query("DROP TABLE remote_bot_dir_purges").execute(&mut *tx).await?;
+        }
+        sqlx::query("ALTER TABLE remote_bot_dir_purges_v119 RENAME TO remote_bot_dir_purges").execute(&mut *tx).await?;
+        sqlx::query(BACKFILL_UNMARKED).execute(&mut *tx).await?;
+    }
     sqlx::query(
         "CREATE TABLE IF NOT EXISTS remote_restore_backoff (
            host TEXT NOT NULL,
@@ -74,11 +103,10 @@ pub async fn migrate(pool: &SqlitePool) -> Result<()> {
            PRIMARY KEY (host, bot_id)
          )",
     )
-    .execute(pool)
+    .execute(&mut *tx)
     .await?;
-    let mut conn = pool.acquire().await?;
-    crate::db::sync_trigger(&mut conn, "remote_bot_dir_purge_owed_on_host_move", OWE_ON_HOST_MOVE).await?;
-    crate::db::sync_trigger(&mut conn, "remote_bot_dir_purge_owed_on_project_delete", OWE_ON_PROJECT_DELETE).await?;
+    crate::db::sync_trigger(&mut *tx, "remote_bot_dir_purge_owed_on_bot_delete", OWE_ON_BOT_DELETE).await?;
+    tx.commit().await?;
     Ok(())
 }
 
@@ -90,9 +118,8 @@ pub async fn record(app: &impl crate::capabilities::Db, bot_id: &str, host: &str
         sqlx::query(
             "INSERT INTO remote_bot_dir_purges (bot_id, host, purged_at, attempts, last_error, next_attempt_at, updated_at)
              VALUES (?, ?, ?, 0, NULL, NULL, ?)
-             ON CONFLICT(bot_id) DO UPDATE SET purged_at = excluded.purged_at, last_error = NULL,
-               next_attempt_at = NULL, updated_at = excluded.updated_at
-             WHERE remote_bot_dir_purges.host = excluded.host",
+             ON CONFLICT(bot_id, host) DO UPDATE SET purged_at = excluded.purged_at, last_error = NULL,
+               next_attempt_at = NULL, updated_at = excluded.updated_at",
         )
         .bind(bot_id)
         .bind(host)
@@ -104,9 +131,9 @@ pub async fn record(app: &impl crate::capabilities::Db, bot_id: &str, host: &str
         sqlx::query(
             "INSERT INTO remote_bot_dir_purges (bot_id, host, purged_at, attempts, last_error, next_attempt_at, updated_at)
              VALUES (?, ?, NULL, 1, ?, ?, ?)
-             ON CONFLICT(bot_id) DO UPDATE SET attempts = attempts + 1, last_error = excluded.last_error,
+             ON CONFLICT(bot_id, host) DO UPDATE SET attempts = attempts + 1, last_error = excluded.last_error,
                next_attempt_at = excluded.next_attempt_at, updated_at = excluded.updated_at
-             WHERE purged_at IS NULL AND remote_bot_dir_purges.host = excluded.host",
+             WHERE purged_at IS NULL",
         )
         .bind(bot_id)
         .bind(host)
@@ -121,24 +148,23 @@ pub async fn record(app: &impl crate::capabilities::Db, bot_id: &str, host: &str
     }
 }
 
-/// 這台遠端主機欠著清理的 bot（軟刪、沒有已清掉的記號，且歸屬在這台）。讀不到就回錯，呼叫端什麼都不刪。
-/// 移交出去的專案（`handed_off_to`）不列：`purge_bot_dir` 本來就不動它們（#708），列出來只會佔名額（#1407）。收回移交後自然又列出。
-/// 歸屬看記號（#1320）：有記號的只歸記在這台的（搬家後舊主機的仍歸舊主機）；還沒有記號的才看專案現在在哪台。
+/// 這台遠端主機欠著清理的 bot：這台的列裡還沒清掉的，而且 bot 仍是已刪、專案沒移交（§6.5h，#1407）。
+/// 歸屬只看列（#2269）：列的 `host` 是刪除當下的主機，搬家後舊主機的列仍歸舊主機，沒有列的不歸任何一台。
 /// 沒試過的先來；試過失敗的依 `next_attempt_at` 排到後面（#1318）。`due_only` 為真時退避中的不列（定期掃描用）；
 /// 為假就全部列出（主機剛連上時用，連上就是重試的時機）。
 pub async fn pending(pool: &SqlitePool, host: &str, due_only: bool) -> Result<Vec<String>> {
     Ok(sqlx::query_scalar(
-        "SELECT b.id FROM bots b
+        "SELECT r.bot_id FROM remote_bot_dir_purges r
+           JOIN bots b ON b.id = r.bot_id
            JOIN projects p ON p.id = b.project_id
-           LEFT JOIN remote_bot_dir_purges r ON r.bot_id = b.id
-          WHERE b.deleted_at IS NOT NULL
+          WHERE r.host = ?
+            AND r.purged_at IS NULL
+            AND b.deleted_at IS NOT NULL
             AND p.handed_off_to IS NULL
-            AND ((r.bot_id IS NULL AND p.host = ?)
-                 OR (r.host = ? AND r.purged_at IS NULL AND (? = 0 OR r.next_attempt_at IS NULL OR r.next_attempt_at <= ?)))
-          ORDER BY (r.next_attempt_at IS NOT NULL), r.next_attempt_at, b.id
+            AND (? = 0 OR r.next_attempt_at IS NULL OR r.next_attempt_at <= ?)
+          ORDER BY (r.next_attempt_at IS NOT NULL), r.next_attempt_at, r.bot_id
           LIMIT ?",
     )
-    .bind(host)
     .bind(host)
     .bind(due_only as i64)
     .bind(crate::db::now())

@@ -4206,7 +4206,7 @@ async fn live_projects_on_host(app: &Arc<App>, host: &str) -> Result<Vec<db::Pro
 async fn host_bots_requiring_attention(app: &Arc<App>, host: &str) -> Result<Vec<String>, LcError> {
     let require_remote_purge = !crate::shared_host::is_shared(app, host).await;
     Ok(sqlx::query_scalar(
-        "SELECT b.id FROM bots b
+        "SELECT DISTINCT b.id FROM bots b
            JOIN projects p ON p.id = b.project_id
            LEFT JOIN remote_bot_dir_purges rp ON rp.bot_id = b.id
          WHERE (p.host = ?1 OR (?2 = 1 AND rp.host = ?1 AND rp.purged_at IS NULL))

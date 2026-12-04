@@ -178,7 +178,7 @@
         assert_eq!(ids, ["wM:p1", "wX:p1"]);
     }
 
-    /// 遠端 bot 目錄：共用主機上一律不搬（掃描不動、刪除時那一趟也不動、不記成欠著）。
+    /// 遠端 bot 目錄：共用主機上一律不搬（掃描不動、刪除時那一趟也不動）。刪除當下的列由 trigger 寫入（trigger 認不得共用主機，#2269），掃描跳過它。
     #[tokio::test]
     async fn remote_bot_dirs_are_left_alone_on_a_shared_host() {
         let env = tt::env().await;
@@ -190,8 +190,8 @@
 
         assert_eq!(crate::runners::remote_purge::sweep(&app, &host).await, (0, 0));
         assert!(!crate::lifecycle::purge_bot_dir(&app, &bot.id, &host).await);
-        let marks: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM remote_bot_dir_purges").fetch_one(&app.db).await.unwrap();
-        assert_eq!(marks, 0, "沒去碰，也不記成欠著");
+        let marks: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM remote_bot_dir_purges WHERE purged_at IS NULL").fetch_one(&app.db).await.unwrap();
+        assert_eq!(marks, 1, "沒去碰：列還在，但掃描與刪除都不碰它");
     }
 
     /// 移交出去的專案（#708）的 bot 目錄：刪除那一趟與開機清掃都不動（接手的 daemon 可能在用）。

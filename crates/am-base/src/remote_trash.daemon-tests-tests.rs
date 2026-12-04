@@ -734,12 +734,6 @@
         register_host(&env, "trashbox-mark-b").await;
         let bot = tt::claude_bot(&app, &env.project_id, "alfa").await;
         sqlx::query("UPDATE bots SET deleted_at = ? WHERE id = ?").bind(crate::db::now()).bind(&bot.id).execute(&app.db).await.unwrap();
-        sqlx::query("INSERT INTO remote_bot_dir_purges (bot_id, host, purged_at, updated_at) VALUES (?, 'trashbox-mark-a', NULL, ?)")
-            .bind(&bot.id)
-            .bind(crate::db::now())
-            .execute(&app.db)
-            .await
-            .unwrap();
         sqlx::query("UPDATE projects SET host = 'trashbox-mark-b' WHERE id = ?").bind(&env.project_id).execute(&app.db).await.unwrap();
 
         restore_for(&app, &bot.id).await;
@@ -760,12 +754,6 @@
         std::fs::create_dir_all(&backup).unwrap();
         std::fs::write(backup.join("keep.txt"), "x").unwrap();
         sqlx::query("UPDATE bots SET deleted_at = ? WHERE id = ?").bind(crate::db::now()).bind(&bot.id).execute(&app.db).await.unwrap();
-        sqlx::query("INSERT INTO remote_bot_dir_purges (bot_id, host, purged_at, updated_at) VALUES (?, 'trashbox-mark-ok', NULL, ?)")
-            .bind(&bot.id)
-            .bind(crate::db::now())
-            .execute(&app.db)
-            .await
-            .unwrap();
 
         restore_for(&app, &bot.id).await;
 

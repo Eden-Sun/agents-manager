@@ -1378,6 +1378,39 @@
         sqlx::query("PRAGMA writable_schema=OFF").execute(&mut *conn).await.unwrap();
     }
 
+/// #2269 之前的遠端已刪 bot 記號表（`bot_id` 單一主鍵）與它的兩個搬家／刪專案 trigger：v119 以前的 fixture 要的就是這個樣子。
+async fn restore_pre_2269_remote_purge(conn: &mut sqlx::SqliteConnection) {
+    sqlx::query("DROP TRIGGER IF EXISTS remote_bot_dir_purge_owed_on_bot_delete").execute(&mut *conn).await.unwrap();
+    sqlx::query("DROP TABLE IF EXISTS remote_bot_dir_purges").execute(&mut *conn).await.unwrap();
+    sqlx::query("CREATE TABLE IF NOT EXISTS remote_bot_dir_purges (
+           bot_id TEXT PRIMARY KEY,
+           host TEXT NOT NULL,
+           purged_at TEXT,
+           attempts INTEGER NOT NULL DEFAULT 0,
+           last_error TEXT,
+           next_attempt_at TEXT,
+           updated_at TEXT NOT NULL
+         )").execute(&mut *conn).await.unwrap();
+    sqlx::query("CREATE TRIGGER remote_bot_dir_purge_owed_on_host_move AFTER UPDATE OF host ON projects
+  WHEN OLD.host IS NOT NEW.host AND OLD.host <> 'local'
+BEGIN
+  INSERT INTO remote_bot_dir_purges (bot_id, host, purged_at, attempts, last_error, next_attempt_at, updated_at)
+  SELECT b.id, OLD.host, NULL, 0, NULL, NULL, strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+    FROM bots b
+   WHERE b.project_id = NEW.id AND b.deleted_at IS NOT NULL
+     AND NOT EXISTS (SELECT 1 FROM remote_bot_dir_purges r WHERE r.bot_id = b.id);
+END").execute(&mut *conn).await.unwrap();
+    sqlx::query("CREATE TRIGGER remote_bot_dir_purge_owed_on_project_delete AFTER UPDATE OF deleted_at ON projects
+  WHEN OLD.deleted_at IS NULL AND NEW.deleted_at IS NOT NULL AND NEW.host <> 'local'
+BEGIN
+  INSERT INTO remote_bot_dir_purges (bot_id, host, purged_at, attempts, last_error, next_attempt_at, updated_at)
+  SELECT b.id, NEW.host, NULL, 0, NULL, NULL, strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+    FROM bots b
+   WHERE b.project_id = NEW.id AND b.deleted_at IS NOT NULL
+     AND NOT EXISTS (SELECT 1 FROM remote_bot_dir_purges r WHERE r.bot_id = b.id);
+END").execute(&mut *conn).await.unwrap();
+}
+
     async fn nr1944_fixture(path: &Path, version: i64) {
         use std::os::unix::fs::PermissionsExt;
         assert!(version == 67 || version == 68, "fixture 只造 67 或 68");
@@ -1433,6 +1466,7 @@
         sqlx::query(&format!("PRAGMA schema_version={}", schema_version + 1)).execute(&mut *tx).await.unwrap();
         sqlx::query("PRAGMA writable_schema=OFF").execute(&mut *tx).await.unwrap();
         sqlx::query(&format!("PRAGMA user_version={version}")).execute(&mut *tx).await.unwrap();
+        restore_pre_2269_remote_purge(&mut *tx).await;
         tx.commit().await.unwrap();
         pool.close().await;
         let raw = SqlitePoolOptions::new().max_connections(1).connect_with(SqliteConnectOptions::new().filename(path).foreign_keys(true)).await.unwrap();
@@ -1602,6 +1636,7 @@
             sqlx::query(&format!("PRAGMA schema_version={}", schema_version + 1)).execute(&mut *conn).await.unwrap();
             sqlx::query("PRAGMA writable_schema=OFF").execute(&mut *conn).await.unwrap();
         }
+        restore_pre_2269_remote_purge(&mut *pool.acquire().await.unwrap()).await;
         sqlx::query("PRAGMA user_version=69").execute(&pool).await.unwrap();
         assert_eq!(schema_guard::fingerprint(&schema_guard::read_objects(&pool).await.unwrap()),pinned(69));
         let now=now();

@@ -67,8 +67,9 @@
             self.calls.lock().unwrap().iter().filter(|s| s.contains("NAME=") && s.contains(id)).count()
         }
         async fn row(&self, id: &str) -> Option<(Option<String>, i64, Option<String>)> {
-            sqlx::query_as("SELECT purged_at, attempts, last_error FROM remote_bot_dir_purges WHERE bot_id = ?")
+            sqlx::query_as("SELECT purged_at, attempts, last_error FROM remote_bot_dir_purges WHERE bot_id = ? AND host = ?")
                 .bind(id)
+                .bind(&self.host)
                 .fetch_optional(&self.env.app.db)
                 .await
                 .unwrap()
@@ -165,7 +166,7 @@
         let moved_in = r.calls.lock().unwrap().iter().filter(|s| s.contains("AM_TRASHED") && s.contains(&id)).count();
         assert_eq!(moved_in, 0, "沒有任何一次「搬進回收區」下在這顆身上");
         assert!(crate::db::bot(&app.db, &id).await.unwrap().unwrap().deleted_at.is_none(), "它是活的");
-        assert!(r.row(&id).await.is_none(), "沒有補回那列 purged_at：之後真的刪它時 pending 還撈得到");
+        assert!(r.row(&id).await.unwrap().0.is_none(), "刪除當下記的欠債還在、沒有被標成已清：之後真的刪它時 pending 還撈得到");
     }
 
     /// #1462：pending 名單讀完後才移交，bot 鎖內重查專案歸屬，不能 purge 接手方的目錄。
@@ -181,7 +182,7 @@
 
         assert_eq!(sweep(&app, &r.host).await, (0, 1), "移交後保留欠款，不能當成已清理");
         assert_eq!(r.removed(&id), 0, "沒有對移交專案執行遠端刪除");
-        assert!(r.row(&id).await.is_none(), "沒有寫入清理成功標記");
+        assert!(r.row(&id).await.unwrap().0.is_none(), "沒有寫入清理成功標記");
         sqlx::query("UPDATE projects SET handed_off_to=NULL WHERE id=?").bind(&r.env.project_id).execute(&app.db).await.unwrap();
         assert!(crate::remote_purge::pending(&app.db, &r.host, false).await.unwrap().contains(&id), "收回移交後仍會重新列入清理");
     }
@@ -304,50 +305,206 @@ async fn moving_a_project_back_and_forth_neither_duplicates_nor_resets_the_debt(
     assert!(r.row(&owed).await.unwrap().0.is_none(), "新主機的成功不算舊主機的債");
 }
 
-/// #1320：專案被刪除時，已刪的 bot 欠債記在它當下的主機。
+/// #2269：刪專案不改欠債：列在刪 bot 當下的主機上，刪專案前後一樣。
 #[tokio::test]
-async fn deleting_a_project_owes_its_deleted_bots_to_the_host_they_were_on() {
+async fn deleting_a_project_keeps_the_owed_row_on_the_host_its_bot_was_deleted_on() {
     let r = remote("purgehost-del-e").await;
     let app = r.env.app.clone();
     let id = r.deleted_bot("alfa").await;
-    assert!(r.row(&id).await.is_none(), "前提：還沒有記號");
+    let before: (String, Option<String>) = sqlx::query_as("SELECT host, purged_at FROM remote_bot_dir_purges WHERE bot_id = ?").bind(&id).fetch_one(&app.db).await.unwrap();
+    assert_eq!(before, (r.host.clone(), None), "刪 bot 的當下就記了");
     sqlx::query("UPDATE projects SET deleted_at = ? WHERE id = ?").bind(crate::db::now()).bind(&r.env.project_id).execute(&app.db).await.unwrap();
-    let row: (String, Option<String>) = sqlx::query_as("SELECT host, purged_at FROM remote_bot_dir_purges WHERE bot_id = ?").bind(&id).fetch_one(&app.db).await.unwrap();
-    assert_eq!(row, (r.host.clone(), None));
+    let after: (String, Option<String>) = sqlx::query_as("SELECT host, purged_at FROM remote_bot_dir_purges WHERE bot_id = ?").bind(&id).fetch_one(&app.db).await.unwrap();
+    assert_eq!(after, before);
 }
 
-/// #1320：舊資料庫（trigger 還不存在）migrate 之後 trigger 就在；重跑不會重複或壞掉。
+/// #2269：義務在刪除當下記在專案當時的主機；搬家之後刪的歸新主機，舊的仍歸舊主機，兩台各自可清。
 #[tokio::test]
-async fn an_old_database_gets_the_owed_triggers_on_migrate() {
-    let env = tt::env().await;
-    let app = env.app.clone();
-    let names = || async {
-        let v: Vec<String> = sqlx::query_scalar("SELECT name FROM sqlite_master WHERE type = 'trigger' AND name LIKE 'remote_bot_dir_purge_owed%' ORDER BY name")
-            .fetch_all(&app.db)
-            .await
-            .unwrap();
-        v
-    };
-    for t in ["remote_bot_dir_purge_owed_on_host_move", "remote_bot_dir_purge_owed_on_project_delete"] {
-        sqlx::query(&format!("DROP TRIGGER IF EXISTS {t}")).execute(&app.db).await.unwrap();
-    }
-    assert!(names().await.is_empty(), "前提：舊庫沒有這兩個 trigger");
-    crate::remote_purge::migrate(&app.db).await.unwrap();
-    crate::remote_purge::migrate(&app.db).await.unwrap();
-    assert_eq!(names().await, vec!["remote_bot_dir_purge_owed_on_host_move".to_string(), "remote_bot_dir_purge_owed_on_project_delete".to_string()]);
+async fn a_move_splits_the_owed_bots_by_the_host_they_were_deleted_on() {
+    let r = remote("purgehost-split-a").await;
+    let app = r.env.app.clone();
+    let new_host = "zz-purgehost-split-b";
+    let _ = second_remote_project(&r, new_host).await;
+    let alfa = r.deleted_bot("alfa").await;
+    sqlx::query("UPDATE projects SET host = ? WHERE id = ?").bind(new_host).bind(&r.env.project_id).execute(&app.db).await.unwrap();
+    let bravo = r.deleted_bot("bravo").await;
+    let old = crate::remote_purge::pending(&app.db, &r.host, false).await.unwrap();
+    let new = crate::remote_purge::pending(&app.db, new_host, false).await.unwrap();
+    assert!(old.contains(&alfa) && !old.contains(&bravo), "舊主機只歸刪除當時在它上面的：{old:?}");
+    assert!(new.contains(&bravo) && !new.contains(&alfa), "新主機只歸搬過去之後才刪的：{new:?}");
+    assert_eq!(sweep(&app, new_host).await, (1, 0), "新主機清自己的");
+    assert_eq!(r.removed(&bravo), 1);
+    assert_eq!(r.removed(&alfa), 0);
+    assert_eq!(sweep(&app, &r.host).await, (1, 0), "舊主機清自己的");
+    assert_eq!(r.removed(&alfa), 1);
 }
 
+/// #2269：本機刪的 bot 不欠任何遠端；之後專案搬到遠端，它也不歸那台。
+#[tokio::test]
+async fn a_bot_deleted_on_the_local_host_owes_no_remote_after_its_project_moves() {
+    let r = remote("purgehost-local-then-move").await;
+    let app = r.env.app.clone();
+    sqlx::query("UPDATE projects SET host = 'local' WHERE id = ?").bind(&r.env.project_id).execute(&app.db).await.unwrap();
+    let id = r.deleted_bot("alfa").await;
+    let local_row: Option<(Option<String>,)> = sqlx::query_as("SELECT purged_at FROM remote_bot_dir_purges WHERE bot_id = ? AND host = 'local'").bind(&id).fetch_optional(&app.db).await.unwrap();
+    assert!(matches!(local_row, Some((Some(_),))), "本機的刪除直接標已清：{local_row:?}");
+    sqlx::query("UPDATE projects SET host = ? WHERE id = ?").bind(&r.host).bind(&r.env.project_id).execute(&app.db).await.unwrap();
+    assert!(!crate::remote_purge::pending(&app.db, &r.host, false).await.unwrap().contains(&id), "搬到遠端不接手本機的刪除");
+    assert_eq!(sweep(&app, &r.host).await, (0, 0));
+    assert_eq!(r.removed(&id), 0);
+}
+
+/// #2269：已清掉的 bot 在同一台被刪第二次＝重新欠著（記號重設），清得掉。
+#[tokio::test]
+async fn deleting_a_bot_again_on_the_same_host_owes_it_again() {
+    let r = remote("purgehost-again").await;
+    let app = r.env.app.clone();
+    let id = r.deleted_bot("alfa").await;
+    assert_eq!(sweep(&app, &r.host).await, (1, 0));
+    sqlx::query("UPDATE bots SET deleted_at = NULL WHERE id = ?").bind(&id).execute(&app.db).await.unwrap();
+    assert_eq!(sweep(&app, &r.host).await, (0, 0), "活著的不動");
+    sqlx::query("UPDATE bots SET deleted_at = ? WHERE id = ?").bind(crate::db::now()).bind(&id).execute(&app.db).await.unwrap();
+    assert!(r.row(&id).await.unwrap().0.is_none(), "再刪一次＝重新欠著");
+    assert_eq!(sweep(&app, &r.host).await, (1, 0));
+    assert_eq!(r.removed(&id), 2);
+}
+
+/// #2269：已刪的 bot 在別的專案／主機復活，先搬家再復活或先復活再搬家，結果一樣：舊主機的列還在、活著的不被清；
+/// 之後在新主機再刪，兩台各一列、各自可清。
+#[tokio::test]
+async fn a_bot_revived_under_another_host_keeps_the_old_row_in_either_order() {
+    for move_first in [true, false] {
+        let tag = if move_first { "first" } else { "later" };
+        let r = remote(&format!("purgehost-revive-{tag}")).await;
+        let app = r.env.app.clone();
+        let new_host = format!("zz-purgehost-revive-{tag}");
+        let _ = second_remote_project(&r, &new_host).await;
+        let id = r.deleted_bot("alfa").await;
+        let mv = || {
+            let app = app.clone();
+            let pid = r.env.project_id.clone();
+            let host = new_host.clone();
+            async move { sqlx::query("UPDATE projects SET host = ? WHERE id = ?").bind(host).bind(pid).execute(&app.db).await.unwrap() }
+        };
+        let revive = || {
+            let app = app.clone();
+            let id = id.clone();
+            async move { sqlx::query("UPDATE bots SET deleted_at = NULL WHERE id = ?").bind(id).execute(&app.db).await.unwrap() }
+        };
+        if move_first {
+            mv().await;
+            revive().await;
+        } else {
+            revive().await;
+            mv().await;
+        }
+        assert!(r.row(&id).await.unwrap().0.is_none(), "舊主機那列還在、未清");
+        assert!(crate::remote_purge::pending(&app.db, &new_host, false).await.unwrap().is_empty(), "活著的不歸任何主機");
+        assert_eq!(sweep(&app, &new_host).await, (0, 0));
+        assert_eq!(sweep(&app, &r.host).await, (0, 0), "不因為復活去清活著的 bot");
+        assert_eq!(r.removed(&id), 0);
+        sqlx::query("UPDATE bots SET deleted_at = ? WHERE id = ?").bind(crate::db::now()).bind(&id).execute(&app.db).await.unwrap();
+        assert!(crate::remote_purge::pending(&app.db, &new_host, false).await.unwrap().contains(&id), "新主機欠著");
+        assert!(crate::remote_purge::pending(&app.db, &r.host, false).await.unwrap().contains(&id), "舊主機也還欠著");
+        assert_eq!(sweep(&app, &new_host).await, (1, 0));
+        assert_eq!(sweep(&app, &r.host).await, (1, 0));
+        assert_eq!(r.removed(&id), 2, "兩台各清一次");
+    }
+}
+
+/// #2269：舊表（`bot_id` 單一主鍵）升級：列照搬、沒有記號的已刪 bot 照專案現在的主機補一列（`local` 標已清），
+/// 移交與已刪專案的也補；重跑 migrate 不重寫、不重複。
+#[tokio::test]
+async fn an_old_table_is_rebuilt_keeping_its_rows_and_backfilling_unmarked_bots_once() {
+    let r = remote("purgehost-mig").await;
+    let app = r.env.app.clone();
+    let host = r.host.clone();
+    let now = crate::db::now();
+    let local_pid = crate::db::ulid();
+    sqlx::query("INSERT INTO projects (id, path, label, host, created_at) VALUES (?, '/local-mig', 'local-mig', 'local', ?)")
+        .bind(&local_pid)
+        .bind(&now)
+        .execute(&app.db)
+        .await
+        .unwrap();
+    let handed = crate::db::ulid();
+    sqlx::query("INSERT INTO projects (id, path, label, host, created_at, handed_off_to) VALUES (?, '/handed-mig', 'handed-mig', ?, ?, 'mac')")
+        .bind(&handed)
+        .bind(&host)
+        .bind(&now)
+        .execute(&app.db)
+        .await
+        .unwrap();
+    let gone = crate::db::ulid();
+    sqlx::query("INSERT INTO projects (id, path, label, host, created_at, deleted_at) VALUES (?, '/gone-mig', 'gone-mig', ?, ?, ?)")
+        .bind(&gone)
+        .bind(&host)
+        .bind(&now)
+        .bind(&now)
+        .execute(&app.db)
+        .await
+        .unwrap();
+    sqlx::query("DROP TRIGGER remote_bot_dir_purge_owed_on_bot_delete").execute(&app.db).await.unwrap();
+    let marked = r.deleted_bot("marked").await;
+    let owed = r.deleted_bot("owed").await;
+    let unmarked = r.deleted_bot("unmarked").await;
+    let local_bot = tt::claude_bot(&app, &local_pid, "lbot").await;
+    sqlx::query("UPDATE bots SET deleted_at = ? WHERE id = ?").bind(&now).bind(&local_bot.id).execute(&app.db).await.unwrap();
+    let handed_bot = tt::claude_bot(&app, &handed, "hbot").await;
+    sqlx::query("UPDATE bots SET deleted_at = ? WHERE id = ?").bind(&now).bind(&handed_bot.id).execute(&app.db).await.unwrap();
+    let gone_bot = tt::claude_bot(&app, &gone, "gbot").await;
+    sqlx::query("UPDATE bots SET deleted_at = ? WHERE id = ?").bind(&now).bind(&gone_bot.id).execute(&app.db).await.unwrap();
+
+    sqlx::query("DROP TABLE remote_bot_dir_purges").execute(&app.db).await.unwrap();
+    sqlx::query("CREATE TABLE remote_bot_dir_purges (bot_id TEXT PRIMARY KEY, host TEXT NOT NULL, purged_at TEXT, attempts INTEGER NOT NULL DEFAULT 0, last_error TEXT, next_attempt_at TEXT, updated_at TEXT NOT NULL)")
+        .execute(&app.db)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO remote_bot_dir_purges (bot_id, host, purged_at, updated_at) VALUES (?, ?, ?, ?)").bind(&marked).bind(&host).bind(&now).bind(&now).execute(&app.db).await.unwrap();
+    sqlx::query("INSERT INTO remote_bot_dir_purges (bot_id, host, purged_at, attempts, last_error, updated_at) VALUES (?, ?, NULL, 2, 'Permission denied', ?)").bind(&owed).bind(&host).bind(&now).execute(&app.db).await.unwrap();
+
+    let snapshot = || {
+        let app = app.clone();
+        async move {
+            sqlx::query_as::<_, (String, String, Option<String>, i64)>("SELECT bot_id, host, purged_at, attempts FROM remote_bot_dir_purges ORDER BY bot_id")
+                .fetch_all(&app.db)
+                .await
+                .unwrap()
+        }
+    };
+    crate::remote_purge::migrate(&app.db).await.unwrap();
+    let keyed: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM pragma_table_info('remote_bot_dir_purges') WHERE pk > 0").fetch_one(&app.db).await.unwrap();
+    assert_eq!(keyed, 2, "主鍵改成 (bot_id, host)");
+    let first = snapshot().await;
+    let of = |id: &str| first.iter().find(|x| x.0 == id).map(|x| (x.1.clone(), x.2.is_some(), x.3)).unwrap();
+    assert_eq!(of(&marked), (host.clone(), true, 0), "有記號的照搬");
+    assert_eq!(of(&owed), (host.clone(), false, 2), "欠著的次數照搬");
+    assert_eq!(of(&unmarked), (host.clone(), false, 0), "沒有記號的照專案現在的主機補");
+    assert_eq!(of(&local_bot.id), ("local".to_string(), true, 0), "local 補成已清");
+    assert_eq!(of(&handed_bot.id), (host.clone(), false, 0), "移交的也補，pending 排除");
+    assert_eq!(of(&gone_bot.id), (host.clone(), false, 0), "已刪專案的也補");
+    assert_eq!(first.len(), 6);
+    let pending = crate::remote_purge::pending(&app.db, &host, false).await.unwrap();
+    assert!(pending.contains(&owed) && pending.contains(&unmarked) && pending.contains(&gone_bot.id), "{pending:?}");
+    assert!(!pending.contains(&marked) && !pending.contains(&handed_bot.id) && !pending.contains(&local_bot.id), "{pending:?}");
+    crate::remote_purge::migrate(&app.db).await.unwrap();
+    assert_eq!(snapshot().await, first, "重跑 migrate 不重寫、不重複");
+    let triggers: Vec<String> = sqlx::query_scalar("SELECT name FROM sqlite_master WHERE type = 'trigger' AND name LIKE 'remote_bot_dir_purge_owed%' ORDER BY name").fetch_all(&app.db).await.unwrap();
+    assert_eq!(triggers, vec!["remote_bot_dir_purge_owed_on_bot_delete".to_string()]);
+}
+
+/// 直接插一顆已刪 bot（id 由呼叫端給，好讓字典序可以排）。先插活的，再刪，讓刪除 trigger 照常記欠債。
 /// 直接插一顆已刪 bot（id 由呼叫端給，好讓字典序可以排）。
 async fn insert_deleted_bot(app: &std::sync::Arc<crate::state::App>, project_id: &str, id: &str) {
-    sqlx::query("INSERT INTO bots (id, project_id, name, kind, args_json, autostart, inject_hooks, hook_token, managed_by, created_at, deleted_at) VALUES (?,?,?,'claude','[]',0,1,'tok','user',?,?)")
+    sqlx::query("INSERT INTO bots (id, project_id, name, kind, args_json, autostart, inject_hooks, hook_token, managed_by, created_at) VALUES (?,?,?,'claude','[]',0,1,'tok','user',?)")
         .bind(id)
         .bind(project_id)
         .bind(id)
         .bind(crate::db::now())
-        .bind(crate::db::now())
         .execute(&app.db)
         .await
         .unwrap();
+    sqlx::query("UPDATE bots SET deleted_at = ? WHERE id = ?").bind(crate::db::now()).bind(id).execute(&app.db).await.unwrap();
 }
 
 /// #1407：移交出去的專案不清（#708）、也不記欠著，它的已刪 bot 永遠沒有記號。它們不能佔住同一輪的名額，
