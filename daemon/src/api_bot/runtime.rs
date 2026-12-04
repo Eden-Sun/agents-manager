@@ -577,7 +577,7 @@ impl ApiBotRuntime {
         }
 
         let agent_name = run.agent_name.as_deref().unwrap_or(&bot.name);
-        let agent_md = crate::lifecycle::agent_md::load(app, &project, false).await;
+        let agent_md = crate::lifecycle::agent_md::load(app, &project, None).await;
         let fresh_system_text = super::prompt::compose_api_bot_system_prompt(
             &bot,
             agent_name,

@@ -1655,8 +1655,14 @@ async fn start_environment_body(app: &impl StartContext, bot: &db::Bot, project:
         }
         None => env,
     };
-    let mut agent_md = if restricted.is_some() { Default::default() } else { super::agent_md::load(app, project, bot.kind == "agy").await };
-    let child_base_text = agent_md.text.clone();
+    let full_md = if restricted.is_some() { Default::default() } else { super::agent_md::load(app, project, None).await };
+    let child_base_text = full_md.text.clone();
+    let mut agent_md = if restricted.is_none() && bot.kind == "agy" {
+        let own = super::agent_md::load(app, project, Some(bot_cwd(bot, project))).await;
+        super::agent_md::AgentMd { configured: full_md.configured, text: own.text, problems: full_md.problems.clone(), unreadable: full_md.unreadable.clone() }
+    } else {
+        full_md
+    };
     if restricted.is_none() && project.mode == "expert" {
         let role = bot.role.as_deref().unwrap_or("未分配");
         agent_md.text.push_str(&format!("\n\n## 專家模式角色\n你是 bot ID {}，角色：{}。專家模式沒有 child：任何角色都不能開 child。管理者把工作派給同專案的頂層執行者、向顧問請教；執行者與顧問需要人手時向管理者請求；管理者可用 `agm hire <名稱> --kind codex|claude` 增聘執行者、`agm bot start|stop <id>` 啟動或收掉執行者，顧問由使用者建立。用 `agm peers` 查同專案同事；要對方給結果時用 `herdr agent prompt bot:<id> --expect-result \"…\"`；結果會以「請求結果通知」送回；查進度用 `agm requests --open`。查程式碼先用 `codegraph_explore`，再用 grep／Read 補細節。", bot.id, role));

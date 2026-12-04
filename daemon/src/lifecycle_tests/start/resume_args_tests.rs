@@ -2505,3 +2505,43 @@ async fn a_latest_resume_is_a_mismatch_only_when_the_session_belongs_to_another_
         assert_eq!(run.native_session_id.as_deref(), Some(reported));
     }
 }
+
+#[tokio::test]
+async fn an_agy_bot_keeps_the_project_agents_md_for_its_children_and_reads_it_itself_only_from_its_own_cwd() {
+    let e = env().await;
+    let project_path: String = sqlx::query_scalar("SELECT path FROM projects WHERE id=?").bind(&e.project_id).fetch_one(e.app.db()).await.unwrap();
+    let agents_md = std::path::Path::new(&project_path).join("AGENTS.md");
+    std::fs::create_dir_all(&project_path).unwrap();
+    std::fs::write(&agents_md, "PROJECT-RULE-AGENTS-7731").unwrap();
+    let global = e.dir.join("global-agent-md.md");
+    std::fs::write(&global, "GLOBAL-RULE-4410").unwrap();
+    configure_agent_md(&e, &global, &agents_md).await;
+
+    let bot = claude_bot(&e.app, &e.project_id, "agy-agents-md").await;
+    sqlx::query("UPDATE bots SET kind='agy', model='gemini-4-neon-low', auto_approve=1, persona=? WHERE id=?")
+        .bind("P-PERSONA-5512")
+        .bind(&bot.id)
+        .execute(e.app.db())
+        .await
+        .unwrap();
+    start_bot(&e.app, &bot.id).await.unwrap();
+    let dir = e.app.data_dir.join("bots").join(&bot.id);
+    let child = std::fs::read_to_string(dir.join("instructions.md")).expect("子 agent 那份");
+    assert!(child.contains("PROJECT-RULE-AGENTS-7731") && child.contains("GLOBAL-RULE-4410"), "子 agent 仍拿完整 AGENTS.md：{child}");
+    let persona = std::fs::read_to_string(dir.join("persona.md")).expect("頂層 agy 的人設檔");
+    assert!(persona.contains("P-PERSONA-5512") && persona.contains("GLOBAL-RULE-4410"), "{persona}");
+    assert!(!persona.contains("PROJECT-RULE-AGENTS-7731"), "agy 自己會從 cwd 讀 AGENTS.md，這裡不重複：{persona}");
+
+    let elsewhere = e.dir.join("elsewhere");
+    std::fs::create_dir_all(&elsewhere).unwrap();
+    let other = claude_bot(&e.app, &e.project_id, "agy-agents-md-cwd").await;
+    sqlx::query("UPDATE bots SET kind='agy', model='gemini-4-neon-low', auto_approve=1, cwd=? WHERE id=?")
+        .bind(elsewhere.to_string_lossy().into_owned())
+        .bind(&other.id)
+        .execute(e.app.db())
+        .await
+        .unwrap();
+    start_bot(&e.app, &other.id).await.unwrap();
+    let persona = std::fs::read_to_string(e.app.data_dir.join("bots").join(&other.id).join("persona.md")).unwrap();
+    assert!(persona.contains("PROJECT-RULE-AGENTS-7731"), "cwd 不是專案根目錄，agy 不會讀到那份，照常注入：{persona}");
+}

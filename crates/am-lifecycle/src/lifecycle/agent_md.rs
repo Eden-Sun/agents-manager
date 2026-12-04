@@ -40,9 +40,9 @@ impl AgentMd {
 
 /// 依 `[agents]` 讀這個專案的 agent md（全域在前、專案在後）。全域那份在 daemon 這台機器上讀；
 /// 專案那份跟 repo 放在一起，在專案所在的主機上讀（遠端走 ssh）。
-pub async fn load(app: &(impl crate::capabilities::Cfg + crate::hosts::HostsAccess), project: &db::Project, skip_workspace_agents_md: bool) -> AgentMd {
+pub async fn load(app: &(impl crate::capabilities::Cfg + crate::hosts::HostsAccess), project: &db::Project, skip_agents_md_in: Option<&str>) -> AgentMd {
     let agents = app.cfg().agents_fresh().await;
-    let mut out = load_documents(app, project, &agents, skip_workspace_agents_md).await;
+    let mut out = load_documents(app, project, &agents, skip_agents_md_in).await;
     out.text = match out.text.trim() {
         "" => time_zone_section(agents.time_zone()),
         body => format!("{}\n\n{body}", time_zone_section(agents.time_zone())),
@@ -65,15 +65,15 @@ fn time_zone_section(tz: &str) -> String {
     )
 }
 
-async fn load_documents(app: &(impl crate::capabilities::Cfg + crate::hosts::HostsAccess), project: &db::Project, agents: &am_config::AgentsCfg, skip_workspace_agents_md: bool) -> AgentMd {
+async fn load_documents(app: &(impl crate::capabilities::Cfg + crate::hosts::HostsAccess), project: &db::Project, agents: &am_config::AgentsCfg, skip_agents_md_in: Option<&str>) -> AgentMd {
     let mut reads: Vec<Result<String, String>> = Vec::new();
     if let Some(f) = agents.global_file() {
         reads.push(read_local(f).await.map(|text| source_document(f, LOCAL_HOST, text)));
     }
     let conn = if project.host == LOCAL_HOST { None } else { app.hosts().get(&project.host).await };
-    let workspace_md = format!("{}/AGENTS.md", project.path.trim_end_matches('/'));
+    let skipped = skip_agents_md_in.map(|dir| format!("{}/AGENTS.md", dir.trim_end_matches('/')));
     for f in agents.project_files(&project.id, &project.label) {
-        if skip_workspace_agents_md && f.trim_end_matches('/') == workspace_md {
+        if skipped.as_deref().is_some_and(|s| f.trim_end_matches('/') == s) {
             continue;
         }
         reads.push(if project.host == LOCAL_HOST {

@@ -3018,8 +3018,9 @@ pt-hub = ["~/project/pt/CLAUDE.md", "~/project/pt/AGENTS.md"]      # 多份照�
   - **來源**：頂層 bot 讀 pane env `AM_PERSONA_FILE`（`bots/<id>/persona.md`，`start::stage_persona` 寫入，0600，本機與遠端同一路徑）；子 agent 讀 `AM_INSTRUCTIONS_FILE`（`instructions.md`，不含母 bot 的人設）。讀不到或超過 256 KiB：不注入、記 `hook.log`、只給 Co-Authored-By，不擋 agy 啟動。人設改了要重啟 bot 才生效。
   - **注入時機**：`SessionStart`（只在新對話跑一次）回覆 Co-Authored-By 加內容；`PreInvocation`（每回合都跑）在這個對話還沒收過這份內容的雜湊時注入。狀態檔 `bots/<id>/agy-persona-state.json` 記最近 200 個對話的 SHA-256。`--conversation` 接續的舊對話因此在第一回合補注入一次；內容變了（改人設重啟後）再注入一次，開頭寫明取代先前版本。
   - **切段**：agy 單則 `injectSteps` 超過約 48 KB 會被截成「was truncated」（真機 2026-12-04：75 KB 單則只留前 49 KB，第三段結尾標記沒了）。所以內容每 5000 字切一則，多則各自都進得了對話（真機 3 則各 ~48 KB 全數看得到）。
-  - **AGENTS.md**：agy 自己會從 cwd 讀 workspace 的 `AGENTS.md`（真機確認），`[agents]` 指向的同一個專案檔不重複注入。
+  - **AGENTS.md**：agy 自己會從 bot 的 cwd 讀 `AGENTS.md`（真機確認）。只有頂層 agy 的 `persona.md` 略過 `[agents]` 指向、且就是 cwd 下那份 `AGENTS.md` 的檔；子 agent 的 `instructions.md` 照舊完整（CLI 自己的指示檔已被關掉，不能漏）。bot 的 cwd 不是專案根目錄時照常注入。
   - **真機探測（agy 1.5.24，ag2）**：`SessionStart` 不會因 `--conversation` 再觸發；`PreInvocation` 的 `injectSteps` 每回合都進對話（一回合一則）；`SessionStart` 與 `PreInvocation` 的 `injectSteps` 都會持久化在 `transcript_full.jsonl`。
+  - **壓縮（真機 2026-12-04，ag2、neon-low、`AGY_CLI_AUTO_COMPACT_OVERRIDE=40K` 拋棄式目錄）**：`/compact` 在 `-p` 模式只回摘要、不壓縮；自動壓縮會寫一則 `CHECKPOINT`（`# Resuming from a compaction`，內含 `<summary>`）。注入的人設與規則進了摘要：兩次壓縮後，模型仍答出 `PONG_TAG`、暗號 `ZEBRA-42`、代號 `Otter`。目前不在壓縮後重注入；若日後某份摘要漏掉規則，再從 `CHECKPOINT` 筆數判斷補注入。
   - **非 AG Man 的 agy** 沒有 `AM_BOT_ID`，dispatcher 直接 `{}`，不讀任何檔。
 - **daemon**（`cache_clock.rs`）：run JSON 帶 `last_api_at` 與 `cache_ttl_secs`（API.md「run 的附加欄位」）。不加欄位，用現有資料推算、取最晚：
   最近一筆非 queued 回合的 `completed_at`；claude statusLine 的 API 指紋（`cost.total_api_duration_ms`、`context_window` 的用量）真的變了的那一刻
