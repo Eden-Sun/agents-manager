@@ -26,6 +26,7 @@ fn hook_kind_debug_does_not_repeat_payload_values() {
         transcript_path: None,
         reason: FailureReason::Unknown,
         detail: Some(secret.into()),
+        quota_line: None,
     };
     assert!(!format!("{failed:?}").contains(secret));
     assert!(!format!("{:?}", HookKind::Ignore(secret.into())).contains(secret));

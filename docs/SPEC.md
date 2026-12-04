@@ -502,8 +502,12 @@ stdin：SessionStart 含 `session_id`、`transcript_path`、`cwd`；Stop 另含 
 daemon 收到就**當場**把那一筆 in-flight turn 收成 `status='failed'`、把原因寫成一則系統訊息。
 以前沒訂這個 hook，失敗的回合要等 §4.3 備援（`working → idle` 後 5 秒）或 stuck watchdog 才被發現，中間一直掛在 `in_flight`。
 - **`delivery` 不動**：字是送出去了，失敗的是回合。送達與回合成敗是兩件事（§4.4a）。
-- **原因分類**（`hookrecv::classify_failure`）：`rate limit`／`429`／`overloaded` → 額度或速率限制；額度用完的橫幅（行首形狀，見 §4.3a）也歸此類，句中提到 `usage limit` 不算；
+- **原因分類**（`hookrecv::classify_failure`）：官方文件的 `error` 列舉分得出來就只看列舉（`rate_limit` → 額度或速率限制；`authentication_failed`／`oauth_org_not_allowed`／`cloud_credential_error` → 帳號或授權；`account_on_hold`／`billing_error`／`invalid_request`／`model_not_found` → 不會自動重試的錯誤，不進自動續行）；
+  其餘（`server_error`、`max_output_tokens`、`unknown`、沒有 `error` 的舊 payload）照舊用文字分類：`rate limit`／`429`／`overloaded` → 額度或速率限制；額度用完的橫幅（行首形狀，見 §4.3a）也歸此類，句中提到 `usage limit` 不算；
   `auth`／`401`／`403`／`credential`／`login` → 帳號或授權；其他有字的 → API 錯誤；撈不到原因 → 未分類（**照樣收回合**，只是說不出原因）。
+  `max_output_tokens` 維持 API 錯誤：是否續行仍由 §4.3a 的暫時性判斷決定（它不算暫時性，不會補）。
+- **給人看的原因**：`last_assistant_message` 在 `StopFailure` 裡是錯誤字串本身（文件確認），但在 `Stop` 裡是正常回覆，所以只採用像錯誤句的（單行、不超過 300 字、帶錯誤字樣）；不像就退回 `error_details`，再退回上面的文字撈取。顯示前遮掉網址的 query 與 fragment，超過 300 字截斷。
+- **撞限只看文字**：撞限原文取錯誤句、`error_details`、舊撈取值中第一個是額度橫幅的；`rate_limit` 單獨不算撞限（可能只是短暫的 429），`error` 列舉說是額度也不代替文字。
   原因從 `reason`／`failure_reason`／`stop_reason`／`error_type`／`subtype`／`error`（含 `{type,message}` 巢狀）／`message`／`detail` 依序找，
   欄位名還在動，撈不到不等於沒發生。分類只寫進那則系統訊息，**不碰 quota 狀態**——撞限的判定仍由既有的橫幅／statusLine 那條路負責，這條不介入也就不會讓它回歸。
 - **使用者自己按停不是失敗**，兩道防護：payload 的原因看起來是中斷（`interrupt`／`cancel`／`abort`…，分類時排在最前面）就不動；

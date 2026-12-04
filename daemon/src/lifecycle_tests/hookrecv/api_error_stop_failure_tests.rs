@@ -16,7 +16,7 @@ const SCREEN: &str = "\
 ";
 
 /// 有 hook 的 claude bot＋已送達、還在飛的回合；pane 用 bot 自己的名字，畫面互不干擾。回 (bot, run, turn, pane)。
-async fn delivered(app: &Arc<App>, project_id: &str) -> (String, String, String, String) {
+pub(super) async fn delivered(app: &Arc<App>, project_id: &str) -> (String, String, String, String) {
     let bot_id = db::ulid();
     sqlx::query(
         "INSERT INTO bots (id, project_id, name, kind, args_json, autostart, inject_hooks, hook_token, created_at)
@@ -67,7 +67,7 @@ fn stop_failure(bot_id: &str, reason: &str) -> HookBody {
     }
 }
 
-async fn turn_status(app: &Arc<App>, id: &str) -> String {
+pub(super) async fn turn_status(app: &Arc<App>, id: &str) -> String {
     sqlx::query_scalar("SELECT status FROM turns WHERE id=?").bind(id).fetch_one(&app.db).await.unwrap()
 }
 
@@ -75,7 +75,7 @@ async fn settle_idle(app: &Arc<App>, run_id: &str) {
     sqlx::query("UPDATE runs SET agent_status='idle' WHERE id=?").bind(run_id).execute(&app.db).await.unwrap();
 }
 
-async fn nudge_crids(app: &Arc<App>, bot_id: &str) -> Vec<String> {
+pub(super) async fn nudge_crids(app: &Arc<App>, bot_id: &str) -> Vec<String> {
     let conv = db::conversation_id(&app.db, bot_id).await.unwrap();
     sqlx::query_scalar("SELECT client_request_id FROM turns WHERE conversation_id=? AND status='queued'")
         .bind(&conv)

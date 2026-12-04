@@ -101,8 +101,10 @@ pub enum HookKind {
         turn_id: Option<String>,
         transcript_path: Option<String>,
         reason: FailureReason,
-        /// 原文，寫進系統訊息讓人看得出來為什麼失敗。
+        /// 給人看的原因（單行、限長、遮掉網址的 query），寫進系統訊息讓人看得出來為什麼失敗。
         detail: Option<String>,
+        /// 撞額度或額度用完的原文（任一來源命中）；撞限記帳與不補續行的判斷都看這個，不看 `detail`。
+        quota_line: Option<String>,
     },
     /// Claude Code statusLine input — never a Turn.
     StatusLine,
@@ -183,6 +185,8 @@ pub enum FailureReason {
     /// 使用者自己中斷。**不是** provider 失敗，一個字都不動：claude 把 Esc 也走 `StopFailure` 時，
     /// 記成失敗會讓「我自己按停的」看起來像系統壞了，也會蓋掉 `interrupted by user` 那條既有路徑。
     Interrupted,
+    /// 停權、帳單、請求格式或模型不存在：重送救不回來，不進自動續行。
+    Permanent,
     Unknown,
 }
 
@@ -193,9 +197,87 @@ impl FailureReason {
             FailureReason::Auth => "帳號或授權",
             FailureReason::Api => "API 錯誤",
             FailureReason::Interrupted => "使用者中斷",
+            FailureReason::Permanent => "不會自動重試的錯誤",
             FailureReason::Unknown => "未分類",
         }
     }
+}
+
+const ERROR_TEXT_MAX: usize = 300;
+
+const ERROR_WORDS: [&str; 22] = [
+    "error", "limit", "fail", "denied", "unauthori", "forbidden", "overload", "billing", "credit", "on hold", "invalid",
+    "not found", "not allowed", "expired", "exceed", "login", "log in", "auth", "quota", "timeout", "timed out", "connection",
+];
+
+fn text_field(p: &Value, k: &str) -> Option<String> {
+    p.get(k).and_then(Value::as_str).map(str::trim).filter(|v| !v.is_empty()).map(str::to_string)
+}
+
+/// `StopFailure.error` 列舉分得出來的類別。其餘（`server_error`、`unknown`、`max_output_tokens`…）與沒有欄位的舊 payload
+/// 一樣走 [`classify_failure`] 的文字分類，行為不變。
+fn reason_of_error_enum(error: &str) -> Option<FailureReason> {
+    Some(match error {
+        "rate_limit" => FailureReason::RateLimit,
+        "authentication_failed" | "oauth_org_not_allowed" | "cloud_credential_error" => FailureReason::Auth,
+        "account_on_hold" | "billing_error" | "invalid_request" | "model_not_found" => FailureReason::Permanent,
+        _ => return None,
+    })
+}
+
+/// `last_assistant_message` 在 `StopFailure` 裡是錯誤字串本身（官方文件），但在 `Stop` 裡放的是正常回覆。
+/// 所以只採用長得像錯誤句的：單行、不長、帶錯誤字樣；不像就當沒有，退回 `error_details`。
+fn error_sentence(p: &Value) -> Option<String> {
+    let m = text_field(p, "last_assistant_message")?;
+    if m.contains('\n') || m.chars().count() > ERROR_TEXT_MAX {
+        return None;
+    }
+    let l = m.to_ascii_lowercase();
+    ERROR_WORDS.iter().any(|w| l.contains(w)).then_some(m)
+}
+
+/// 遮掉網址的 query 與 fragment（token 常在那裡），網址本身留著。
+fn mask_urls(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(at) = ["https://", "http://"].iter().filter_map(|p| rest.find(p)).min() {
+        out.push_str(&rest[..at]);
+        let tail = &rest[at..];
+        let end = tail.find(|c: char| c.is_whitespace() || matches!(c, '"' | '\'' | '<' | '>' | ')' | ']')).unwrap_or(tail.len());
+        match tail[..end].find(['?', '#']) {
+            Some(q) => {
+                out.push_str(&tail[..q]);
+                out.push_str("?…");
+            }
+            None => out.push_str(&tail[..end]),
+        }
+        rest = &tail[end..];
+    }
+    out.push_str(rest);
+    out
+}
+
+fn tidy_failure_text(t: &str) -> String {
+    let flat = mask_urls(&t.split_whitespace().collect::<Vec<_>>().join(" "));
+    if flat.chars().count() > ERROR_TEXT_MAX {
+        format!("{}…", flat.chars().take(ERROR_TEXT_MAX).collect::<String>())
+    } else {
+        flat
+    }
+}
+
+/// 給人看的原因：錯誤句 → `error_details` → 舊的文字撈取（`failure_detail`）。
+fn failure_text(p: &Value, legacy: Option<&str>) -> Option<String> {
+    error_sentence(p).or_else(|| text_field(p, "error_details")).or_else(|| legacy.map(str::to_string)).map(|t| tidy_failure_text(&t))
+}
+
+/// 撞額度的原文：候選裡第一個是額度橫幅（或 `is_quota_limit` 的月度上限）的。是否真的記成撞限另看 `is_quota_exhaustion`。
+fn quota_line_of(candidates: &[Option<&str>]) -> Option<String> {
+    candidates
+        .iter()
+        .flatten()
+        .find(|t| crate::turn_error::is_quota_limit(t) || crate::turn_error::is_quota_exhaustion(t))
+        .map(|t| t.to_string())
 }
 
 /// 從 `StopFailure` 的 payload 裡撈出講得出口的原因。鍵名故意給一整排：這個 hook 的欄位名還在動，
@@ -352,13 +434,23 @@ pub fn classify(provider: &str, p: &Value) -> HookKind {
                     None => HookKind::UserInterrupt { session_id: s("session_id"), prompt_id: s("prompt_id"), source: s("source") },
                 },
                 "StopFailure" => {
-                    let detail = failure_detail(p);
+                    let legacy = failure_detail(p);
+                    let reason = text_field(p, "error")
+                        .as_deref()
+                        .and_then(reason_of_error_enum)
+                        .unwrap_or_else(|| classify_failure(legacy.as_deref()));
+                    let quota_line = quota_line_of(&[
+                        error_sentence(p).as_deref(),
+                        text_field(p, "error_details").as_deref(),
+                        legacy.as_deref(),
+                    ]);
                     HookKind::TurnFailed {
                         session_id: s("session_id"),
                         turn_id: s("prompt_id"),
                         transcript_path: s("transcript_path"),
-                        reason: classify_failure(detail.as_deref()),
-                        detail,
+                        reason,
+                        detail: failure_text(p, legacy.as_deref()),
+                        quota_line,
                     }
                 }
                 "Stop" => {
@@ -520,6 +612,7 @@ pub fn classify(provider: &str, p: &Value) -> HookKind {
                             turn_id: None,
                             transcript_path: path,
                             reason: classify_failure(detail.as_deref()),
+                            quota_line: quota_line_of(&[detail.as_deref()]),
                             detail,
                         };
                     }
@@ -1404,11 +1497,11 @@ async fn seen_turn<H: HookHost>(app: &H, bot: &db::Bot, session_id: Option<&str>
 /// #1259：移交查詢讀不出來時，這一則唯一會做的寫入：撞額度的記帳（#108）。規則與正常路徑相同：只記這一代 run 送來的、
 /// 主機已換代的不記、同一則已經收過的不再記。讀不到主機或寫不進去就是錯誤，由呼叫端回給收件匣重試。
 async fn record_limit_hit_only<H: HookHost>(app: &H, body: &HookBody, bot: &db::Bot, run: Option<&db::Run>, kind: &HookKind) -> Result<()> {
-    let HookKind::TurnFailed { session_id, turn_id, reason, detail, .. } = kind else { return Ok(()) };
+    let HookKind::TurnFailed { session_id, turn_id, reason, quota_line, .. } = kind else { return Ok(()) };
     if *reason == FailureReason::Interrupted {
         return Ok(());
     }
-    let Some(d) = detail.as_deref().filter(|d| crate::turn_error::is_quota_exhaustion(d)) else { return Ok(()) };
+    let Some(d) = quota_line.as_deref().filter(|d| crate::turn_error::is_quota_exhaustion(d)) else { return Ok(()) };
     let Some(r) = run else { return Ok(()) };
     let host_moved = match db::run_host_generation(app.db(), &r.id).await.ok().flatten() {
         Some(was) => app.admitted_host_fence(bot).await.is_some_and(|f| f.target_epoch().is_some_and(|now| now != was)),
@@ -1835,7 +1928,7 @@ async fn process_locked_for_with_outcome<H: HookHost>(
             tracing::info!(bot = %bot.name, turn = %t.id, from_user, "Interrupt：收掉在飛的回合");
             Ok(())
         }).await,
-        HookKind::TurnFailed { session_id, turn_id, transcript_path, reason, detail } => Box::pin(async move {
+        HookKind::TurnFailed { session_id, turn_id, transcript_path, reason, detail, quota_line } => Box::pin(async move {
             if reason == FailureReason::Interrupted {
                 app.settle_interruption(&bot.id, lifecycle::InterruptEvidence::Echo).await?;
                 tracing::info!(bot = %bot.name, ?reason, "StopFailure 是使用者中斷的回聲：不算失敗");
@@ -1846,7 +1939,7 @@ async fn process_locked_for_with_outcome<H: HookHost>(
             }
             let seen = seen_turn(app, &bot, session_id.as_deref(), turn_id.as_deref()).await?;
             if admitted.is_some() && seen.is_none() {
-                if let Some(d) = detail.as_deref().filter(|d| crate::turn_error::is_quota_exhaustion(d)) {
+                if let Some(d) = quota_line.as_deref().filter(|d| crate::turn_error::is_quota_exhaustion(d)) {
                     match bot.kind.as_str() {
                         "claude" => app.mark_claude_limit_hit(&bot, d).await?,
                         "agy" => app.mark_agy_limit_hit(&bot, d).await?,
@@ -1916,7 +2009,7 @@ async fn process_locked_for_with_outcome<H: HookHost>(
             app.emit_turn(&t.id).await;
             tracing::warn!(bot = %bot.name, turn = %t.id, ?reason, "StopFailure：回合收成失敗");
             if bot.kind == "claude" && matches!(reason, FailureReason::Api | FailureReason::Unknown | FailureReason::RateLimit)
-                && !detail.as_deref().is_some_and(|d| crate::turn_error::is_quota_limit(d) || crate::turn_error::is_quota_exhaustion(d)) {
+                && quota_line.is_none() {
                 app.after_api_stop_failure(&bot.id, &r.id);
             }
             Ok(())

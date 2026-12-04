@@ -24,3 +24,4 @@ mod interrupt_hook_tests;
 mod prompt_pairing_tests;
 mod resume_tests;
 mod spool_claim_window_tests;
+mod stop_failure_reason_tests;
