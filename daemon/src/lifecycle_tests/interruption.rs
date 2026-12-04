@@ -969,4 +969,25 @@ mod tests {
         }
         assert_eq!(status_of(&app, &b.turn).await, "failed", "欠著的收尾在下一則 prompt 之前補上");
     }
+
+    /// #2273 第 11 點：agy 的 Esc 中斷收成 failed 之後，這一回合留下的忙碌 statusLine 不能再擋排隊的訊息；
+    /// 收尾之後又來一筆更新的忙碌 statusLine 仍要擋；收失敗的不是這個 run 目前的回合（已經收掉的舊回合）時不清。
+    #[tokio::test]
+    async fn an_agy_interrupt_that_fails_the_turn_releases_its_stale_busy_statusline() {
+        let b = busy("agy-stale-busy").await;
+        let app = b.env.app.clone();
+        sqlx::query("UPDATE bots SET kind='agy' WHERE id=?").bind(&b.bot.id).execute(app.db()).await.unwrap();
+        crate::lifecycle::agy_busy::note_statusline(&b.run, Some("working"), 1, 0, false);
+        assert!(crate::lifecycle::agy_busy::holds(&b.run, &b.turn));
+
+        close_turn(&app, &b.bot.id, &b.run, &b.turn, "interrupted by user").await.unwrap();
+        assert_eq!(status_of(&app, &b.turn).await, "failed");
+        assert!(!crate::lifecycle::agy_busy::holds(&b.run, &b.turn), "收失敗之後，這一回合的忙碌 statusLine 不能再擋排隊的訊息");
+
+        crate::lifecycle::agy_busy::note_statusline(&b.run, Some("working"), 2, 0, false);
+        assert!(crate::lifecycle::agy_busy::holds(&b.run, &b.turn), "收尾之後又來一筆忙碌的 statusLine 仍要擋");
+
+        close_turn(&app, &b.bot.id, &b.run, &b.turn, "interrupted by user").await.unwrap();
+        assert!(crate::lifecycle::agy_busy::holds(&b.run, &b.turn), "收的不是目前在飛的回合（已經 failed），不清");
+    }
 }

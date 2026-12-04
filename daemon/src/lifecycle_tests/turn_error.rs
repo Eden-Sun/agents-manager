@@ -403,6 +403,39 @@ mod quota_limit_tests {
         assert!(crate::runners::quota::limit_hit_for_bot(&app, &bot).await.is_none(), "滿載不是額度撞限");
     }
 
+    /// #2273 第 11 點：agy 的 API 錯誤把回合收成 failed，這一回合留下的忙碌 statusLine 跟著清，不再擋排隊的訊息。
+    #[tokio::test]
+    async fn an_agy_api_error_that_fails_the_turn_releases_its_busy_statusline() {
+        let env = crate::testing::env().await;
+        let app = env.app.clone();
+        let bot = crate::testing::claude_bot(&app, &env.project_id, "agy-api-error").await;
+        sqlx::query("UPDATE bots SET kind='agy' WHERE id=?").bind(&bot.id).execute(app.db()).await.unwrap();
+        let run = crate::testing::fake_run(&app, &bot.id).await;
+        let conv = db::conversation_id(app.db(), &bot.id).await.unwrap();
+        let turn = db::ulid();
+        sqlx::query("INSERT INTO turns (id, conversation_id, run_id, origin, status, delivery, created_at) VALUES (?,?,?,'web','in_flight','ok',?)")
+            .bind(&turn)
+            .bind(&conv)
+            .bind(&run)
+            .bind(db::now())
+            .execute(app.db())
+            .await
+            .unwrap();
+        env.herdr.know_pane(&format!("pane-{}", bot.id));
+        env.herdr.set_screen(
+            &format!("pane-{}", bot.id),
+            "› skill repo 先pull\n■ Selected model is at capacity. Please try a different model.\n────────────────────\n>\n────────────────────\n? for shortcuts   Gemini 4 Carbon · low\n",
+        );
+        crate::lifecycle::agy_busy::note_statusline(&run, Some("working"), 1, 0, false);
+        assert!(crate::lifecycle::agy_busy::holds(&run, &turn));
+
+        capture(&app, &bot.id, &run).await.unwrap();
+
+        let status: String = sqlx::query_scalar("SELECT status FROM turns WHERE id=?").bind(&turn).fetch_one(app.db()).await.unwrap();
+        assert_eq!(status, "failed");
+        assert!(!crate::lifecycle::agy_busy::holds(&run, &turn), "API 錯誤收掉回合之後，舊的忙碌 statusLine 不能再擋排隊的訊息");
+    }
+
     #[tokio::test]
     async fn a_failed_codex_turn_keeps_its_streamed_reply_as_incomplete() {
         let env = crate::testing::env().await;

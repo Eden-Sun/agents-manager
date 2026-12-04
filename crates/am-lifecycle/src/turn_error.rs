@@ -513,6 +513,11 @@ pub async fn capture(app: &impl TurnErrorContext, bot_id: &str, expected_run_id:
         }
     }
     tx.commit().await?;
+    if let Some(t) = &failed {
+        if let Err(e) = crate::lifecycle::agy_busy::clear_for_failed_turn(db.pool(), t).await {
+            tracing::warn!(bot = %bot_id, turn = %t, error = %e, "could not clear the agy busy evidence of a turn cut short");
+        }
+    }
     tracing::warn!(bot = %bot_id, run = %run.id, error = %line, "turn cut short by an API error");
     for message in messages {
         app.emit("message_added", serde_json::json!({ "bot_id": bot_id, "message": message })).await;

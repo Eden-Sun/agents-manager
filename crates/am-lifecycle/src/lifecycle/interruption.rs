@@ -403,6 +403,11 @@ async fn close<C: InterruptionContext>(app: &C, bot_id: &str, p: &Pending) -> an
         }
     }
     tx.commit().await?;
+    if outcome == super::turn_controller::Outcome::Applied {
+        if let Err(e) = super::agy_busy::clear_for_failed_turn(app.db(), &p.turn_id).await {
+            tracing::warn!(bot = bot_id, turn = %p.turn_id, error = %e, "could not clear the agy busy evidence of an interrupted turn");
+        }
+    }
     for m in notes {
         super::messages::emit_message_added(app, bot_id, m).await;
     }

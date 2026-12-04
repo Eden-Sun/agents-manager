@@ -173,6 +173,22 @@ pub async fn clear_stored(db: &sqlx::SqlitePool, run_id: &str) -> sqlx::Result<(
     Ok(())
 }
 
+/// 回合收成 failed（Esc 中斷、API／額度失敗）之後呼叫：這一回合留下的忙碌證據跟著清，只清這個 run。
+/// 呼叫端只在 `fail_on` 真的收掉 in-flight、交易已提交之後呼叫；只有 agy 的 run 會動。
+pub async fn clear_for_failed_turn(db: &sqlx::SqlitePool, turn_id: &str) -> sqlx::Result<()> {
+    let Some((run_id,)) = sqlx::query_as::<_, (String,)>(
+        "SELECT r.id FROM turns t JOIN runs r ON r.id = t.run_id JOIN bots b ON b.id = r.bot_id
+          WHERE t.id = ? AND t.status = 'failed' AND b.kind = 'agy'",
+    )
+    .bind(turn_id)
+    .fetch_optional(db)
+    .await?
+    else {
+        return Ok(());
+    };
+    clear_stored(db, &run_id).await
+}
+
 /// daemon 重啟後記憶體是空的：這個 run 第一次用到時，把進行中那一回合的背景工作證據、最後一筆 statusLine 與最後一次插話的時間接回來。
 /// 沒有進行中的回合就記一筆空的：存著的是已經結束那一回合的狀態。
 pub async fn restore(db: &sqlx::SqlitePool, run: &am_base::db::Run) -> sqlx::Result<()> {
