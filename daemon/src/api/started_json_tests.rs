@@ -168,3 +168,33 @@ async fn a_later_stopped_run_invalidates_an_old_sleep_marker() {
     assert!(!crate::supervisor::idle_sleep::all_asleep(&e.app).await.contains_key(&bot),
         "a later exited run that processed a turn reached running");
 }
+
+/// #2271 第 8 點：停不下來、run 放回 `running` 時睡眠標記同一個交易清掉；已經 `exited` 的 run 的標記不能被這條路清掉。
+#[tokio::test]
+async fn a_stop_put_back_to_running_clears_the_sleep_marker_but_an_exited_run_keeps_it() {
+    let e = tt::env().await;
+    let (bot, run) = resumed_run(&e.app, &e.project_id, "stop-back-sleep", None).await;
+    sqlx::query("UPDATE runs SET state='stopping' WHERE id=?").bind(&run).execute(&e.app.db).await.unwrap();
+    sqlx::query("INSERT INTO bot_sleeps (bot_id, idle_minutes, slept_at) VALUES (?,90,?)")
+        .bind(&bot)
+        .bind(db::now())
+        .execute(&e.app.db)
+        .await
+        .unwrap();
+    let moved = crate::lifecycle::run_state::transition(&e.app.db, &run, &["stopping"], "running", None).await.unwrap();
+    assert!(matches!(moved, crate::lifecycle::run_state::Moved::Applied));
+    let left: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM bot_sleeps WHERE bot_id=?").bind(&bot).fetch_one(&e.app.db).await.unwrap();
+    assert_eq!(left, 0, "放回 running 之後，舊的睡眠標記不能留著");
+
+    sqlx::query("UPDATE runs SET state='exited' WHERE id=?").bind(&run).execute(&e.app.db).await.unwrap();
+    sqlx::query("INSERT INTO bot_sleeps (bot_id, idle_minutes, slept_at) VALUES (?,90,?)")
+        .bind(&bot)
+        .bind(db::now())
+        .execute(&e.app.db)
+        .await
+        .unwrap();
+    let moved = crate::lifecycle::run_state::transition(&e.app.db, &run, &["stopping"], "running", None).await.unwrap();
+    assert!(matches!(moved, crate::lifecycle::run_state::Moved::Lost));
+    let kept: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM bot_sleeps WHERE bot_id=?").bind(&bot).fetch_one(&e.app.db).await.unwrap();
+    assert_eq!(kept, 1, "真的睡著（run 已 exited）的標記不能被清掉");
+}

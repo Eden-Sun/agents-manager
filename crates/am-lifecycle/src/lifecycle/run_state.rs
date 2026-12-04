@@ -33,7 +33,7 @@ pub async fn transition(
     to: &str,
     agent_status: Option<&str>,
 ) -> Result<Moved, sqlx::Error> {
-    if to != "running" || !from.contains(&"starting") {
+    if to != "running" {
         return cas(&mut *db.acquire().await?, run_id, from, to, agent_status, "").await;
     }
     let mut tx = db.begin().await?;
@@ -51,7 +51,7 @@ pub async fn transition_on(
     agent_status: Option<&str>,
 ) -> Result<Moved, sqlx::Error> {
     let moved = cas(conn, run_id, from, to, agent_status, "").await?;
-    if moved == Moved::Applied && to == "running" && from.contains(&"starting") {
+    if moved == Moved::Applied && to == "running" {
         db::clear_sleep_for_running_run(conn, run_id).await?;
     }
     Ok(moved)
