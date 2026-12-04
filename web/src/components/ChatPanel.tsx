@@ -616,7 +616,7 @@ export function AbandonTurnAction({ botId }: { botId: string }) {
               {t.x('把 {bot} 目前這個回合標記為失敗，立刻解開輸入框。適用於 Bot 已完成回覆，但畫面仍顯示等待的情況。', { bot: <strong>{botName}</strong> })}
             </p>
             <p className="abandon-note">
-              {t('這個操作只更新回合紀錄，Bot 可能仍在執行。如需讓 Bot 停下來，請到「終端」分頁送出 Esc。')}
+              {t('這個操作只更新回合紀錄，Bot 可能仍在執行。如需讓 Bot 停下來，送出一則訊息後在排隊提示旁按「ESC 中斷」。')}
             </p>
             <p className="abandon-note">
               <strong>{t('不可逆')}</strong>{t('：之後 agent 真的回話，daemon 已經配不回這個回合，那則回覆不會出現在對話裡。')}
@@ -781,6 +781,7 @@ function Composer({
   const abortBot = useStore((s) => s.abortBot)
   const isClaude = useStore((s) => s.bots.find((b) => b.id === botId)?.kind === 'claude')
   const botKind = useStore((s) => s.bots.find((b) => b.id === botId)?.kind)
+  const runWorking = useStore((s) => s.runs[botId]?.agent_status === 'working')
   const sendNowSupported = useStore((s) => s.runs[botId]?.send_now_supported === true)
   const aborting = useStore((s) => Boolean(s.busy[`abort:${botId}`]))
   const startBot = useStore((s) => s.startBot)
@@ -795,6 +796,7 @@ function Composer({
         : null
     }),
   )
+  const queuedEscOffered = Boolean(queued) && runWorking && !isApiKind(botKind) && !state.inFlightTurnId
   const queuedAttachments = useStore((s) =>
     queued
       ? (s.messages[botId] ?? []).find((message) => message.turn_id === queued.turnId && message.role === 'user')?.attachments ?? NO_QUEUED_ATTACHMENTS
@@ -950,7 +952,7 @@ function Composer({
       ) : null}
       {queued ? (
         <div className="composer-queued composer-queued-idle" role="status">
-          <span className="composer-queued-label">{agyIdle ? t('已排隊，等 agy 能接收就補充進這一回合：') : t('已排隊，Bot 這回合結束後會自動送出：')}</span>
+          <span className="composer-queued-label">{agyIdle ? t('已排隊，等 agy 能接收就補充進這一回合：') : queuedEscOffered ? t('Bot 還在執行，這則會等它停下來；要它現在停就按 ESC 中斷：') : t('已排隊，Bot 這回合結束後會自動送出：')}</span>
           <span className="composer-queued-text" title={queued.text}>
             {queued.text
               ? queued.attachmentCount
@@ -958,6 +960,16 @@ function Composer({
                 : queued.text
               : t('（{n} 個附件）', { n: queued.attachmentCount })}
           </span>
+          {queuedEscOffered ? (
+            <button
+              type="button"
+              className="mini-btn"
+              title={t('送一個 Esc 請 Bot 中斷目前回覆，Bot 仍保持啟動')}
+              onClick={() => void interruptBot(botId)}
+            >
+              {t('ESC 中斷')}
+            </button>
+          ) : null}
           <button
             type="button"
             className="mini-btn"

@@ -476,6 +476,79 @@ use crate::lifecycle::poller::observed_status::test_seams::*;
         assert_eq!(status(&f).await, "idle");
     }
 
+    async fn explicit_stale(f: &Fixture, secs_ago: i64, screen: &str, turn_status: &str, native: bool, interrupted: bool) -> db::Run {
+        let db = f.env.app.db();
+        sqlx::query("UPDATE runs SET agent_status='working' WHERE id=?").bind(&f.run.id).execute(db).await.unwrap();
+        let old = db::iso_in(-secs_ago);
+        sqlx::query("UPDATE runs SET agent_status_since=? WHERE id=?").bind(&old).bind(&f.run.id).execute(db).await.unwrap();
+        sqlx::query("UPDATE turns SET status=?,completed_at=?,native_turn_id=? WHERE id=?")
+            .bind(turn_status).bind(&old).bind(native.then_some("native-turn")).bind(&f.turn).execute(db).await.unwrap();
+        if interrupted {
+            sqlx::query("INSERT INTO messages(id,conversation_id,turn_id,role,content,source,created_at)
+                SELECT ?,conversation_id,id,'system',?,'system',? FROM turns WHERE id=?")
+                .bind(db::ulid()).bind(crate::lifecycle::interruption::INTERRUPT_NOTE).bind(&old).bind(&f.turn)
+                .execute(db).await.unwrap();
+        }
+        f.env.herdr.set_screen(f.run.pane_id.as_deref().unwrap(), screen);
+        no_background_jobs(&f.env.app, &f.run.id);
+        db::run(db, &f.run.id).await.unwrap().unwrap()
+    }
+
+    const INTERRUPTED_SCREEN: &str = "  ⏵⏵ bypass permissions on · esc to interrupt\n  ⎿  Interrupted · What should Claude do instead?\n──────\n❯\n──────\n  ⏵⏵ bypass permissions on (shift+tab to cycle)\n";
+
+    #[tokio::test]
+    async fn an_interrupted_turn_settles_after_two_idle_reads_within_the_short_window() {
+        let f = fixture().await;
+        let run = explicit_stale(&f, 20, INTERRUPTED_SCREEN, "failed", false, true).await;
+        assert!(!settle_stale_working(&f.env.app, &run).await.unwrap(), "first idle read only records");
+        assert_eq!(status(&f).await, "working");
+        tokio::time::sleep(std::time::Duration::from_millis(2100)).await;
+        assert!(settle_stale_working(&f.env.app, &run).await.unwrap(), "second idle read settles");
+        assert_eq!(status(&f).await, "idle");
+    }
+
+    #[tokio::test]
+    async fn a_stop_received_turn_settles_on_the_short_window_too() {
+        let f = fixture().await;
+        let run = explicit_stale(&f, 20, IDLE, "completed", true, false).await;
+        assert!(!settle_stale_working(&f.env.app, &run).await.unwrap());
+        tokio::time::sleep(std::time::Duration::from_millis(2100)).await;
+        assert!(settle_stale_working(&f.env.app, &run).await.unwrap());
+        assert_eq!(status(&f).await, "idle");
+    }
+
+    #[tokio::test]
+    async fn the_short_window_needs_explicit_end_evidence() {
+        let f = fixture().await;
+        let run = explicit_stale(&f, 20, IDLE, "failed", false, false).await;
+        assert!(!settle_stale_working(&f.env.app, &run).await.unwrap(), "abandoned or aborted turns keep the 120s window");
+        tokio::time::sleep(std::time::Duration::from_millis(2100)).await;
+        assert!(!settle_stale_working(&f.env.app, &run).await.unwrap());
+        assert_eq!(status(&f).await, "working");
+    }
+
+    #[tokio::test]
+    async fn a_busy_footer_of_our_own_blocks_the_short_window() {
+        let f = fixture().await;
+        let busy_footer = "❯ Work\n⏺ Done\n──────\n❯\n──────\n  ⏵⏵ bypass permissions on · esc to interrupt\n";
+        let run = explicit_stale(&f, 20, busy_footer, "failed", false, true).await;
+        assert!(!settle_stale_working(&f.env.app, &run).await.unwrap());
+        tokio::time::sleep(std::time::Duration::from_millis(2100)).await;
+        assert!(!settle_stale_working(&f.env.app, &run).await.unwrap());
+        assert_eq!(status(&f).await, "working");
+    }
+
+    #[tokio::test]
+    async fn background_jobs_block_the_short_window() {
+        let f = fixture().await;
+        let run = explicit_stale(&f, 20, INTERRUPTED_SCREEN, "failed", false, true).await;
+        crate::background_jobs::record(&mut f.env.app.background_jobs.lock().unwrap(), &run.id, 1);
+        assert!(!settle_stale_working(&f.env.app, &run).await.unwrap());
+        tokio::time::sleep(std::time::Duration::from_millis(2100)).await;
+        assert!(!settle_stale_working(&f.env.app, &run).await.unwrap());
+        assert_eq!(status(&f).await, "working");
+    }
+
     const FRAME: &str = "────────────────────────────────────────────────────";
     const MODE_BUSY: &str = "  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt";
     const MODE_IDLE: &str = "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents";

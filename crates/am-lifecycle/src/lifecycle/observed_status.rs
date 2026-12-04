@@ -242,6 +242,38 @@ pub(super) async fn finish(app: &impl LcHost, run: &str, turn: &str) -> anyhow::
 /// 一個 working 超過這麼久、回合早已收掉的 run 才進安全網。
 const STALE_WORKING_AFTER_SECS: i64 = 120;
 
+/// 最後一個回合有明確結束證據（Stop 已收到，或使用者中斷已確認）時的門檻；需連續兩次畫面閒置才放行。
+const STALE_AFTER_EXPLICIT_END_SECS: i64 = 15;
+
+fn idle_seen() -> &'static Mutex<HashMap<String, (String, std::time::Instant)>> {
+    static IDLE_SEEN: OnceLock<Mutex<HashMap<String, (String, std::time::Instant)>>> = OnceLock::new();
+    IDLE_SEEN.get_or_init(Default::default)
+}
+
+fn forget_idle_seen(run: &str) {
+    idle_seen().lock().unwrap_or_else(|e| e.into_inner()).remove(run);
+}
+
+fn idle_seen_before(run: &str, since: &str) -> bool {
+    use std::time::{Duration, Instant};
+    let mut seen = idle_seen().lock().unwrap_or_else(|e| e.into_inner());
+    let now = Instant::now();
+    if let Some((prev_since, at)) = seen.get(run).cloned() {
+        if prev_since == since {
+            let age = now.duration_since(at);
+            if age < Duration::from_secs(2) {
+                return false;
+            }
+            if age <= Duration::from_secs(30) {
+                seen.remove(run);
+                return true;
+            }
+        }
+    }
+    seen.insert(run.to_string(), (since.to_string(), now));
+    false
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ClaudeIdleEvidence {
     Idle,
@@ -302,19 +334,25 @@ async fn working_since(db: &sqlx::SqlitePool, run: &db::Run) -> anyhow::Result<O
 
 pub(super) async fn settle_stale_working(app: &impl LcHost, run: &db::Run) -> anyhow::Result<bool> {
     if run.state != "running" || run.ended_at.is_some() || run.agent_status != "working" {
+        forget_idle_seen(&run.id);
         return Ok(false);
     }
     let Some(pane) = run.pane_id.as_deref().filter(|p| !p.trim().is_empty()) else { return Ok(false) };
     if !matches!(db::bot(app.db(), &run.bot_id).await?, Some(bot) if bot.kind == "claude") {
         return Ok(false);
     }
-    let cutoff = db::iso_in(-STALE_WORKING_AFTER_SECS);
-    let Some(since) = working_since(app.db(), run).await?.filter(|since| since < &cutoff) else { return Ok(false) };
-    type LastTurn = (String, String, Option<String>);
+    type LastTurn = (String, String, Option<String>, Option<String>, bool);
     let last: Option<LastTurn> = sqlx::query_as(
-        "SELECT id,status,completed_at FROM turns WHERE run_id=? ORDER BY created_at DESC,id DESC LIMIT 1",
-    ).bind(&run.id).fetch_optional(app.db()).await?;
-    if last.as_ref().is_some_and(|(_, status, completed)| {
+        "SELECT t.id,t.status,t.completed_at,t.native_turn_id,
+             EXISTS(SELECT 1 FROM messages m WHERE m.turn_id=t.id AND m.role='system' AND m.content=?)
+         FROM turns t WHERE t.run_id=? ORDER BY t.created_at DESC,t.id DESC LIMIT 1",
+    ).bind(super::interruption::INTERRUPT_NOTE).bind(&run.id).fetch_optional(app.db()).await?;
+    let explicit_end = last.as_ref().is_some_and(|(_, status, _, native, interrupted)| {
+        (status.as_str() == "completed" && native.is_some()) || (status.as_str() == "failed" && *interrupted)
+    });
+    let cutoff = db::iso_in(-if explicit_end { STALE_AFTER_EXPLICIT_END_SECS } else { STALE_WORKING_AFTER_SECS });
+    let Some(since) = working_since(app.db(), run).await?.filter(|since| since < &cutoff) else { return Ok(false) };
+    if last.as_ref().is_some_and(|(_, status, completed, _, _)| {
         !matches!(status.as_str(), "completed" | "completed_fallback" | "failed")
             || !completed.as_deref().is_some_and(|at| at < cutoff.as_str())
     }) {
@@ -323,7 +361,7 @@ pub(super) async fn settle_stale_working(app: &impl LcHost, run: &db::Run) -> an
     if db::in_flight_turn(app.db(), &run.id).await?.is_some() {
         return Ok(false);
     }
-    let last_turn = last.as_ref().map(|(id, _, _)| id.as_str());
+    let last_turn = last.as_ref().map(|(id, _, _, _, _)| id.as_str());
     let stamp = Stamp::capture(app, run).await?;
     let client = client_for_run(app, run).await.map_err(|e| anyhow::anyhow!("{e:?}"))?;
     use crate::herdr::AgentStatus;
@@ -334,6 +372,10 @@ pub(super) async fn settle_stale_working(app: &impl LcHost, run: &db::Run) -> an
     let screen = client.pane_read(pane, "recent_unwrapped", 160).await.ok();
     let background = crate::background_jobs::known(app, &run.id);
     if claude_idle_evidence(&run.id, screen.as_ref().map(|s| s.text.as_str()), background) != ClaudeIdleEvidence::Idle {
+        forget_idle_seen(&run.id);
+        return Ok(false);
+    }
+    if explicit_end && !idle_seen_before(&run.id, &since) {
         return Ok(false);
     }
     let lock = app.bot_lock(&run.bot_id).await;
