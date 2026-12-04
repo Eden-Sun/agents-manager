@@ -20,7 +20,7 @@ pub enum AgyDialog {
     Terms,
     /// `Do you trust the contents of this project?`。
     Trust,
-    /// 工具權限確認：`Run this command?`／`Allow access to this URL?`／`Allow access to this file?`／`Allow calling this tool?`。
+    /// 工具權限確認：`Run this command?`／`Allow access to this URL?`／`Allow access to this file?`／`Allow calling this tool?`／`Accept this file edit?`（1.5.24 起的檔案編輯確認，實測）。
     Permission,
 }
 
@@ -103,6 +103,7 @@ pub fn blocking_dialog(screen: &str) -> Option<AgyDialog> {
             "allow access to this url?",
             "allow access to this file?",
             "allow calling this tool?",
+            "accept this file edit?",
         ]
         .iter()
         .find_map(|t| title(t))?;
@@ -828,6 +829,20 @@ Queued: please check git status                              Gemini 3.8 Flash ·
     const REAL_1_5_23_COMPOUND: &str = include_str!("../../../crates/am-lifecycle/src/lifecycle/fixtures/agy-1.5.23-perm-compound.screen.txt");
     const REAL_1_5_23_CANCELLED: &str = include_str!("../../../crates/am-lifecycle/src/lifecycle/fixtures/agy-1.5.23-perm-cancelled.screen.txt");
     const REAL_1_5_23_ASK_CANCELLED: &str = include_str!("../../../crates/am-lifecycle/src/lifecycle/fixtures/agy-1.5.23-perm-ask-cancelled.screen.txt");
+
+    const REAL_1_5_24_ENV_DEFAULT: &str = include_str!("../../../crates/am-lifecycle/src/lifecycle/fixtures/agy-1.5.24-perm-default-env.screen.txt");
+
+    const REAL_1_5_24_ENV_EDIT: &str = include_str!("../../../crates/am-lifecycle/src/lifecycle/fixtures/agy-1.5.24-perm-edit-env.screen.txt");
+
+    #[test]
+    fn the_real_1_5_24_file_edit_accept_prompt_is_a_permission_dialog() {
+        assert_eq!(blocking_dialog(REAL_1_5_24_ENV_EDIT), Some(AgyDialog::Permission));
+    }
+
+    #[test]
+    fn the_real_1_5_24_sensitive_path_prompt_is_a_permission_dialog() {
+        assert_eq!(blocking_dialog(REAL_1_5_24_ENV_DEFAULT), Some(AgyDialog::Permission));
+    }
 
     #[test]
     fn the_real_1_5_23_permission_screens_are_dialogs_and_the_answered_ones_are_not() {
