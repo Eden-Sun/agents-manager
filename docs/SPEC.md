@@ -2004,7 +2004,7 @@ tab 已被回收視為完成，`tab.list` 失敗不猜。沒有 `tab_id` 的 Run
   每一顆都在它自己的 per-bot 鎖（`restore_bot` 拿的那把）裡**重讀一次 `deleted_at`**（issue #511）：撈「誰欠著」到真的 `mv` 之間隔著一次 `active_run` 與一整段 ssh，一輪最多 100 顆可以是好幾分鐘，
   中間使用者按「復原」的話，以前照樣會把剛還原的**活** bot 的遠端目錄（連本機 `attachments/<id>/`）搬進回收區，還補回一列 `purged_at`——那列會讓它之後真的被刪時被「誰欠著」的查詢排除，目錄從此沒人回收。
   鎖裡看到它已經不是軟刪就整顆跳過：不清、不記帳、也不算欠著。
-  `purge_bot_dir` 的遠端分支把結果記進那張表（成功＝`purged_at`；失敗＝次數與原因，`due_actions` 的 `remote_bot_dir_purge` 看得到）；記號寫不進去只是下一輪重推導、再搬一次（冪等：目錄已不在就什麼都不做）。
+  `purge_bot_dir` 的遠端分支把結果記進那張表（成功＝`purged_at`；失敗＝次數與原因；`due_actions` 的 `remote_bot_dir_purge` 只列試過還沒成功的，刪除當下記下、還沒試過的不列，共用主機永遠不掃也因此不會掛著）；記號寫不進去只是下一輪重推導、再搬一次（冪等：目錄已不在就什麼都不做）。
 - `interrupt`：`agent.send_keys [esc]`，Run 狀態不變。
   **按了 interrupt 之後，這顆 bot 排著的 queued 不立刻送**：先讓使用者拿回輸入框，規則見 §4.4a「使用者中斷之後，先讓使用者拿回輸入框」。
   - **Esc 與「把回合收成 failed」是兩半**（issue #147，`lifecycle::interruption`），中間不是同一個交易。鍵的結果分三種：

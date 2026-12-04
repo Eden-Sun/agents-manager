@@ -229,6 +229,30 @@ async fn a_deleted_bot_owed_on_the_old_host_still_blocks_that_host_after_its_pro
     assert!(!host_bots_requiring_attention(&app, new).await.unwrap().contains(&bot.id), "新主機不因為它被擋");
 }
 
+/// #2269：已刪 bot 在別台復活後，舊主機那一列留著（復活不清它）；活著的 bot 不屬於舊主機，不能擋住舊主機的移除。
+#[tokio::test]
+async fn a_bot_revived_on_another_host_does_not_block_the_old_host() {
+    let e = crate::testing::env().await;
+    let app = e.app.clone();
+    let (old, new) = ("zz2269-revived-old", "zz2269-revived-new");
+    app.cfg
+        .update(|f| {
+            for name in [old, new] {
+                f.hosts.push(HostCfg { name: name.into(), ssh: "unused-test-host".into(), herdr_session: "agents-manager".into(), ..Default::default() });
+            }
+            Ok(())
+        })
+        .await
+        .unwrap();
+    sqlx::query("UPDATE projects SET host = ? WHERE id = ?").bind(old).bind(&e.project_id).execute(&app.db).await.unwrap();
+    let bot = crate::testing::claude_bot(&app, &e.project_id, "revived-elsewhere").await;
+    sqlx::query("UPDATE bots SET deleted_at = ? WHERE id = ?").bind(crate::db::now()).bind(&bot.id).execute(&app.db).await.unwrap();
+    sqlx::query("UPDATE projects SET host = ? WHERE id = ?").bind(new).bind(&e.project_id).execute(&app.db).await.unwrap();
+    sqlx::query("UPDATE bots SET deleted_at = NULL WHERE id = ?").bind(&bot.id).execute(&app.db).await.unwrap();
+
+    assert!(!host_bots_requiring_attention(&app, old).await.unwrap().contains(&bot.id), "活著的 bot 不擋舊主機");
+}
+
 #[tokio::test]
 async fn xreview_deleting_a_host_is_refused_for_a_live_orphan_bot_in_a_deleted_project() {
     let e = crate::testing::env().await;

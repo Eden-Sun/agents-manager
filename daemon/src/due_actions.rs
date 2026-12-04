@@ -122,7 +122,7 @@ const SOURCES: &[Source] = &[
         due: "next_attempt_at",
         attempts: "attempts",
         error: "last_error",
-        filter: "purged_at IS NULL",
+        filter: "purged_at IS NULL AND attempts > 0",
     },
     Source {
         kind: "intent",
@@ -472,5 +472,20 @@ mod tests {
         let restarted = tt::restart_app(&e).await;
         let after: Vec<String> = pending(&restarted.db).await.unwrap().into_iter().map(|r| r.entity_id).collect();
         assert_eq!(after, before, "重啟後同一批待辦還在，而且沒有變成兩份");
+    }
+
+    /// #2269：刪除時記下、還沒試過的遠端目錄列不算待辦（共用主機永遠不掃，不能一直掛著）；試過還沒成功的才列。
+    #[tokio::test]
+    async fn an_untried_remote_bot_dir_purge_row_is_not_a_due_action_but_a_failed_one_is() {
+        let e = tt::env().await;
+        sqlx::query("UPDATE projects SET host = 'zz-due-remote' WHERE id = ?").bind(&e.project_id).execute(&e.app.db).await.unwrap();
+        let untried = tt::claude_bot(&e.app, &e.project_id, "untried").await;
+        let failed = tt::claude_bot(&e.app, &e.project_id, "failed").await;
+        sqlx::query("UPDATE bots SET deleted_at = ? WHERE id IN (?, ?)").bind(crate::db::now()).bind(&untried.id).bind(&failed.id).execute(&e.app.db).await.unwrap();
+        sqlx::query("UPDATE remote_bot_dir_purges SET attempts = 2, last_error = 'boom' WHERE bot_id = ?").bind(&failed.id).execute(&e.app.db).await.unwrap();
+
+        let listed: Vec<String> = pending(&e.app.db).await.unwrap().into_iter().map(|r| r.entity_id).collect();
+        assert!(listed.contains(&format!("{}@zz-due-remote", failed.id)), "{listed:?}");
+        assert!(!listed.iter().any(|id| id.starts_with(&untried.id)), "還沒試過的不列：{listed:?}");
     }
 }

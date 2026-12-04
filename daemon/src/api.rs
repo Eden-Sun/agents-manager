@@ -4211,9 +4211,9 @@ async fn host_bots_requiring_attention(app: &Arc<App>, host: &str) -> Result<Vec
            LEFT JOIN remote_bot_dir_purges rp ON rp.bot_id = b.id
          WHERE (p.host = ?1 OR (?2 = 1 AND rp.host = ?1 AND rp.purged_at IS NULL))
            AND (
-             b.deleted_at IS NULL
+             (b.deleted_at IS NULL AND p.host = ?1)
              OR EXISTS (SELECT 1 FROM runs r WHERE r.bot_id = b.id AND r.state IN ('starting','running','stopping'))
-             OR (?2 = 1 AND (rp.bot_id IS NULL OR rp.purged_at IS NULL) AND (rp.bot_id IS NULL OR rp.host = ?1))
+             OR (?2 = 1 AND b.deleted_at IS NOT NULL AND (rp.bot_id IS NULL OR rp.purged_at IS NULL) AND (rp.bot_id IS NULL OR rp.host = ?1))
            )
          ORDER BY b.id",
     )
