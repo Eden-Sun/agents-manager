@@ -265,3 +265,20 @@ async fn a_replayed_stop_of_its_own_submit_adds_nothing() {
     assert_eq!(turn_count(&app, &run).await, 2);
     assert!(assistant_texts(&app, &a).await.is_empty());
 }
+
+#[tokio::test]
+async fn a_queued_message_reusing_a_closed_prompt_id_opens_its_own_turn() {
+    let env = tt::env().await;
+    let app = env.app.clone();
+    let (bot_id, run) = idle_run(&app, &env.project_id).await;
+    submit(&app, &bot_id, "p1", &ago(3000)).await;
+    finish(&app, &bot_id, "Stop", "p1", "P1 reply").await;
+    assert_eq!(turn_count(&app, &run).await, 1);
+
+    let later = db::iso_at(chrono::Utc::now() + ChronoDuration::seconds(1));
+    submit(&app, &bot_id, "p1", &later).await;
+
+    let fresh = in_flight(&app, &run).await.expect("排隊訊息沿用已收掉的 prompt id，仍在收尾之後開出新回合");
+    assert_eq!(user_texts(&app, &fresh).await, ["請跑測試"]);
+    assert_eq!(turn_count(&app, &run).await, 2);
+}

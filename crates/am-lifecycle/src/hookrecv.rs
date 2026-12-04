@@ -1467,39 +1467,29 @@ async fn submit_predates_turn(
     .fetch_one(conn).await?)
 }
 
-/// 這則送出是不是同一個 run 裡已經收尾的回合的遲到重送。帶 prompt id 時，同一個 prompt 已由 Stop 收掉（`native_turn_id`）就是遲到；
-/// 之後收尾的回合只有在證明不了是別的 prompt 時才拿時間比：有 `native_turn_id` 的是 Stop 的 prompt，不是這一則，不比；
-/// 沒有的看它的送出 prompt id，查得到且不同也不比，查不到才沿用時間比較。沒帶 prompt id 的送出照舊只比時間。
+/// 這則送出是不是同一個 run 裡「在它收件時間之後才收尾」的回合的遲到重送。沒帶 prompt id 的舊版只比時間。
+/// 帶 prompt id 時，只看那些晚於收件時間收尾的回合（`completed_at > received`）：`native_turn_id` 等於這則 prompt 就是遲到；
+/// 不同就是別的 prompt 的 Stop，略過；沒有 `native_turn_id` 的看它的送出 prompt id，查得到且不同也略過，查不到才沿用時間比較。
+/// 不另外查「同一個 prompt 是否已收掉」：排隊訊息會沿用上一則的 prompt id，在它收尾之後才送出的新訊息不是遲到。
 async fn submit_is_late(conn: &mut sqlx::SqliteConnection, run: &db::Run, received: &str, prompt: Option<&str>) -> Result<bool> {
-    let Some(prompt) = prompt else {
-        return Ok(sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM turns WHERE run_id=? AND completed_at>?)")
-            .bind(&run.id)
-            .bind(received)
-            .fetch_one(&mut *conn)
-            .await?);
-    };
-    let closed: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM turns WHERE run_id=? AND native_turn_id=?)")
-        .bind(&run.id)
-        .bind(prompt)
-        .fetch_one(&mut *conn)
-        .await?;
-    if closed {
-        return Ok(true);
-    }
     let finished: Vec<(String, Option<String>)> =
         sqlx::query_as("SELECT id, native_turn_id FROM turns WHERE run_id=? AND completed_at>?")
             .bind(&run.id)
             .bind(received)
             .fetch_all(&mut *conn)
             .await?;
+    let Some(prompt) = prompt else { return Ok(!finished.is_empty()) };
     for (turn, native) in finished {
-        if native.is_some() {
-            continue;
+        match native {
+            Some(id) if id == prompt => return Ok(true),
+            Some(_) => continue,
+            None => {
+                if submit_prompt_id(&mut *conn, &turn).await?.is_some_and(|theirs| theirs != prompt) {
+                    continue;
+                }
+                return Ok(true);
+            }
         }
-        if submit_prompt_id(&mut *conn, &turn).await?.is_some_and(|theirs| theirs != prompt) {
-            continue;
-        }
-        return Ok(true);
     }
     Ok(false)
 }
