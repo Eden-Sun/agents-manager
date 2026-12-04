@@ -1366,12 +1366,12 @@ pub async fn process_locked<H: HookHost>(app: &H, body: &HookBody) -> Result<()>
     process_locked_for(app, body, None).await
 }
 
-/// 同一筆送兩次（重試、spool 重播）：已經收過的那一回合。在飛的不算：它的 prompt id 是 UserPromptSubmit 記下的，那一則正是要它收尾的 Stop。
+/// 同一筆送兩次（重試、spool 重播）：已經收過的那一回合。
 async fn seen_turn<H: HookHost>(app: &H, bot: &db::Bot, session_id: Option<&str>, turn_id: Option<&str>) -> Result<Option<String>> {
     let (Some(sid), Some(tid)) = (session_id, turn_id) else { return Ok(None) };
     Ok(sqlx::query_scalar::<_, String>(
         "SELECT t.id FROM turns t JOIN conversations c ON c.id = t.conversation_id
-          WHERE c.bot_id=? AND t.native_session_id=? AND t.native_turn_id=? AND t.status<>'in_flight'",
+          WHERE c.bot_id=? AND t.native_session_id=? AND t.native_turn_id=?",
     )
     .bind(&bot.id)
     .bind(sid)
@@ -1506,14 +1506,6 @@ async fn open_terminal_submit(
             (turn, true)
         }
     };
-    if let Some(prompt_id) = body.payload.get("prompt_id").and_then(Value::as_str).map(str::trim).filter(|p| !p.is_empty()) {
-        sqlx::query("UPDATE turns SET native_session_id=COALESCE(native_session_id, ?), native_turn_id=COALESCE(native_turn_id, ?) WHERE id=? AND status='in_flight'")
-            .bind(body.payload.get("session_id").and_then(Value::as_str))
-            .bind(prompt_id)
-            .bind(&turn)
-            .execute(&mut *tx)
-            .await?;
-    }
     let has_prompt: bool = sqlx::query_scalar(
         "SELECT EXISTS(SELECT 1 FROM messages WHERE turn_id=? AND role='user')",
     ).bind(&turn).fetch_one(&mut *tx).await?;
@@ -1526,15 +1518,10 @@ async fn open_terminal_submit(
     Ok(Some(TerminalSubmit { turn_id: turn, message: msg, created }))
 }
 
-/// 這一則 `Interrupt` 是不是在飛的這一筆：回合已經記下 claude 的 prompt id 就比它；沒記就比時間——hook 收到的時候不能早於回合開出來。
-pub fn interrupt_targets_turn(turn: &db::Turn, prompt_id: Option<&str>, received_at: Option<&str>) -> bool {
-    match turn.native_turn_id.as_deref().filter(|s| !s.trim().is_empty()) {
-        Some(native) => prompt_id.is_some_and(|p| p == native),
-        None => {
-            let Some(opened) = db::parse_ts(&turn.created_at) else { return false };
-            received_at.and_then(|t| chrono::DateTime::parse_from_rfc3339(t).ok()).is_some_and(|t| t.with_timezone(&chrono::Utc) >= opened)
-        }
-    }
+/// 這一則 `Interrupt` 是不是在飛的這一筆：只認 prompt id，而且要等於這筆回合在記憶體裡記下的那一則。
+/// 沒有記下（daemon 重啟後、或 UserPromptSubmit 還沒到）、或對不上，都不動；插隊送出的新訊息不會被舊回合的 Esc 收掉。
+pub fn interrupt_targets_turn(prompt_id: Option<&str>, remembered: Option<&str>) -> bool {
+    matches!((prompt_id, remembered), (Some(hook), Some(mine)) if hook == mine)
 }
 
 pub async fn process_locked_for<H: HookHost>(app: &H, body: &HookBody, event_id: Option<&str>) -> Result<()> {
@@ -1709,6 +1696,16 @@ async fn process_locked_for_with_outcome<H: HookHost>(
         app.settle_owed_deliveries(&bot.id).await?;
     }
 
+    let late_turn_end = matches!(kind, HookKind::TurnComplete { .. }) || matches!(&kind, HookKind::TurnFailed { reason, .. } if *reason != FailureReason::Interrupted);
+    if provider == "claude" && late_turn_end {
+        if let Some(prompt) = body.payload.get("prompt_id").and_then(Value::as_str) {
+            if lifecycle::was_interrupted_prompt(&bot.id, prompt) {
+                tracing::info!(bot = %bot.name, "Stop 晚到：這一則 prompt 已被 Esc 收掉，不動");
+                return Ok(());
+            }
+        }
+    }
+
     match kind {
         HookKind::Ignore(why) => {
             if provider == "claude" && why == "UserPromptSubmit" && admitted.is_some() {
@@ -1730,6 +1727,13 @@ async fn process_locked_for_with_outcome<H: HookHost>(
                     }).await?;
                 }
             }
+            if provider == "claude" && why == "UserPromptSubmit" {
+                if let (Some(r), Some(prompt)) = (&run, body.payload.get("prompt_id").and_then(Value::as_str).map(str::trim).filter(|p| !p.is_empty())) {
+                    if let Some(t) = db::in_flight_turn(app.db(), &r.id).await? {
+                        lifecycle::remember_prompt(&bot.id, &r.id, &t.id, prompt);
+                    }
+                }
+            }
             if provider == "agy" && why == lifecycle::agy_busy::NOT_IDLE_REASON {
                 if let Some(r) = &run {
                     Box::pin(agy_turns::not_idle(app, &bot, r, body, event_id)).await?;
@@ -1749,11 +1753,15 @@ async fn process_locked_for_with_outcome<H: HookHost>(
                     return Ok(());
                 }
             }
+            if let Some(p) = prompt_id.as_deref() {
+                lifecycle::note_interrupted_prompt(&bot.id, p);
+            }
             let Some(t) = db::in_flight_turn(app.db(), &r.id).await? else {
                 tracing::info!(bot = %bot.name, "Interrupt 但沒有在飛的回合（已收掉，或下一回合還沒開）：不動");
                 return Ok(());
             };
-            if !interrupt_targets_turn(&t, prompt_id.as_deref(), body.received_at.as_deref()) {
+            let remembered = lifecycle::prompt_of_turn(&bot.id, &r.id, &t.id);
+            if !interrupt_targets_turn(prompt_id.as_deref(), remembered.as_deref()) {
                 tracing::info!(bot = %bot.name, turn = %t.id, "Interrupt 不是在飛那一則的：不動");
                 return Ok(());
             }
@@ -2187,7 +2195,7 @@ async fn process_locked_for_with_outcome<H: HookHost>(
                     let dup: Option<String> =
                         sqlx::query_scalar(
                             "SELECT t.id FROM turns t JOIN conversations c ON c.id = t.conversation_id
-                              WHERE c.bot_id=? AND t.native_session_id=? AND t.native_turn_id=? AND t.status<>'in_flight'",
+                              WHERE c.bot_id=? AND t.native_session_id=? AND t.native_turn_id=?",
                         )
                         .bind(&bot.id)
                             .bind(sid)

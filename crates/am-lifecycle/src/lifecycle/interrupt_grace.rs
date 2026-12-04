@@ -98,11 +98,62 @@ fn pending_echoes() -> &'static Mutex<HashMap<String, InterruptedTurn>> {
     M.get_or_init(Default::default)
 }
 
+/// 一顆 bot 目前在飛的那一回合，與 claude 替那一則 prompt 編的 id（`UserPromptSubmit` 帶來）。只存在記憶體，不寫進 DB：
+/// 回合的 `native_turn_id` 是「Stop 已經收過」的記號，不能拿來放這個。
+struct PromptOfTurn {
+    run_id: String,
+    turn_id: String,
+    prompt_id: String,
+}
+
+fn prompts_of_turns() -> &'static Mutex<HashMap<String, PromptOfTurn>> {
+    static M: OnceLock<Mutex<HashMap<String, PromptOfTurn>>> = OnceLock::new();
+    M.get_or_init(Default::default)
+}
+
+/// 同一回合只記第一則 prompt：之後在同一回合裡送進來的新訊息不改它，Esc 針對的仍是這回合開頭那一則。
+pub fn remember_prompt(bot_id: &str, run_id: &str, turn_id: &str, prompt_id: &str) {
+    let mut m = prompts_of_turns().lock().unwrap_or_else(|e| e.into_inner());
+    if m.get(bot_id).is_some_and(|p| p.run_id == run_id && p.turn_id == turn_id) {
+        return;
+    }
+    m.insert(bot_id.to_string(), PromptOfTurn { run_id: run_id.to_string(), turn_id: turn_id.to_string(), prompt_id: prompt_id.to_string() });
+}
+
+pub fn prompt_of_turn(bot_id: &str, run_id: &str, turn_id: &str) -> Option<String> {
+    prompts_of_turns().lock().unwrap_or_else(|e| e.into_inner()).get(bot_id).filter(|p| p.run_id == run_id && p.turn_id == turn_id).map(|p| p.prompt_id.clone())
+}
+
+/// 被 Esc 收掉的那些 prompt id（每顆 bot 留最近幾筆）。之後晚到的 Stop／非中斷的 StopFailure 帶著其中一個，就不動：
+/// 收掉的回合不能被改回去，也不開新的。
+fn interrupted_prompts() -> &'static Mutex<HashMap<String, Vec<String>>> {
+    static M: OnceLock<Mutex<HashMap<String, Vec<String>>>> = OnceLock::new();
+    M.get_or_init(Default::default)
+}
+
+const INTERRUPTED_PROMPTS_KEPT: usize = 16;
+
+pub fn note_interrupted_prompt(bot_id: &str, prompt_id: &str) {
+    let mut m = interrupted_prompts().lock().unwrap_or_else(|e| e.into_inner());
+    let list = m.entry(bot_id.to_string()).or_default();
+    if !list.iter().any(|p| p == prompt_id) {
+        list.push(prompt_id.to_string());
+    }
+    let excess = list.len().saturating_sub(INTERRUPTED_PROMPTS_KEPT);
+    list.drain(..excess);
+}
+
+pub fn was_interrupted_prompt(bot_id: &str, prompt_id: &str) -> bool {
+    interrupted_prompts().lock().unwrap_or_else(|e| e.into_inner()).get(bot_id).is_some_and(|l| l.iter().any(|p| p == prompt_id))
+}
+
 /// 不在 `live` 裡的 bot（刪掉、退役的 child）不留中斷標記與等回聲的記錄：兩張表都是一顆 bot 一格、
 /// 回聲沒來（claude 2.1.276 起 Esc 不送 Stop／StopFailure）或寬限沒清就一直留著，bot 沒了也不會有人再來清。
 pub fn retain_bots(live: &[String]) {
     interrupt_holds().lock().unwrap_or_else(|e| e.into_inner()).retain(|id, _| live.contains(id));
     pending_echoes().lock().unwrap_or_else(|e| e.into_inner()).retain(|id, _| live.contains(id));
+    prompts_of_turns().lock().unwrap_or_else(|e| e.into_inner()).retain(|id, _| live.contains(id));
+    interrupted_prompts().lock().unwrap_or_else(|e| e.into_inner()).retain(|id, _| live.contains(id));
 }
 
 pub fn expect_interrupt_echo(bot_id: &str, interrupted: InterruptedTurn) {

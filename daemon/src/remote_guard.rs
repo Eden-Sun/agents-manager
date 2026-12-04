@@ -40,7 +40,7 @@ pub(crate) async fn refresh_once(app: &Arc<App>, host: &str) -> anyhow::Result<(
     }
     let bots = running_bots(app, host).await?;
     let time_zone = app.cfg.agents_fresh().await.time_zone().to_string();
-    let interrupt = am_base::upstream_update::claude_has_interrupt_hook(am_base::upstream_update::installed_claude_version(app.as_ref(), host).await.as_deref());
+    let interrupt = am_base::upstream_update::installed_claude_version(app.as_ref(), host).await.map(|v| am_base::upstream_update::claude_has_interrupt_hook(Some(v.as_str())));
     let r = guard_refresh::refresh_host(&conn, app.instance().as_deref(), &time_zone, &bots, interrupt).await?;
     if r.guard_updated {
         tracing::info!(host, "remote kill-guard.sh updated; running bots pick it up on their next tool call");

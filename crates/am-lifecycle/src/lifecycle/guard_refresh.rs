@@ -20,6 +20,11 @@ pub const GUARD_SIG_FILE: &str = "guard.sig";
 /// 舊 daemon 啟動、又推不出它載入了什麼版本時記的值；跟任何真的簽章都不相等，重啟後才會被蓋掉。
 const UNKNOWN_SIG: &str = "unknown";
 
+/// 重新寫設定檔時要不要有 `Interrupt`。版本已知就照版本；未知（開機快照還沒好）就照檔案現在的樣子，不把執行中 bot 已裝的 hook 拿掉。
+fn interrupt_for_refresh(known: Option<bool>, existing: Option<&str>) -> bool {
+    known.unwrap_or_else(|| existing.is_some_and(|t| serde_json::from_str::<serde_json::Value>(t).is_ok_and(|v| v["hooks"].get("Interrupt").is_some())))
+}
+
 /// 這顆 binary 會給 `kind` 的遠端 bot 裝的 PreToolUse 守門的簽章（`short_hash` 是跨版本穩定的指紋）。
 pub fn guard_sig_for(kind: &str, p: &RemoteHookPaths, bot: &db::Bot, time_zone: &str, instance: Option<&str>) -> Option<String> {
     let root = p.kill_guard.rsplit_once('/')?.0;
@@ -143,7 +148,7 @@ pub struct GuardRefresh {
 }
 
 /// 一台已連線遠端主機的整趟：先換 `kill-guard.sh`，再逐顆處理執行中的 claude／agy／grok bot。
-pub async fn refresh_host(conn: &HostConn, instance: Option<&str>, time_zone: &str, bots: &[GuardBot], interrupt: bool) -> anyhow::Result<GuardRefresh> {
+pub async fn refresh_host(conn: &HostConn, instance: Option<&str>, time_zone: &str, bots: &[GuardBot], interrupt: Option<bool>) -> anyhow::Result<GuardRefresh> {
     let home = conn.home().await?;
     let kill_guard = format!("{home}/{}/{}", crate::hosts::remote_root_for(instance), am_base::kill_guard::REMOTE_KILL_GUARD_SH);
     let out = conn.ssh_exec(&kill_guard_install_script(&kill_guard)).await?;
@@ -170,14 +175,15 @@ pub async fn refresh_host(conn: &HostConn, instance: Option<&str>, time_zone: &s
 }
 
 /// 回 `(設定檔有沒有改寫, 是否待重啟)`。
-async fn refresh_bot(conn: &HostConn, instance: Option<&str>, time_zone: &str, b: &GuardBot, interrupt: bool) -> anyhow::Result<(bool, bool)> {
+async fn refresh_bot(conn: &HostConn, instance: Option<&str>, time_zone: &str, b: &GuardBot, interrupt: Option<bool>) -> anyhow::Result<(bool, bool)> {
     let bot = &b.bot;
     let p = remote_bot_dir_for(conn, &bot.id, instance).await?;
     let Some(want) = guard_sig_for(&bot.kind, &p, bot, time_zone, instance) else { return Ok((false, false)) };
     let Some(files) = parse_read(&conn.ssh_exec(&read_script(&p.dir)).await?)? else { return Ok((false, false)) };
     let (changed, baseline) = match bot.kind.as_str() {
         "claude" => {
-            let text = format!("{}\n", serde_json::to_string_pretty(&remote_claude_settings(&p, bot, time_zone, interrupt))?);
+            let keep = interrupt_for_refresh(interrupt, files.settings.as_deref());
+            let text = format!("{}\n", serde_json::to_string_pretty(&remote_claude_settings(&p, bot, time_zone, keep))?);
             let changed = files.settings.as_deref() != Some(text.as_str());
             if changed {
                 let out = conn.ssh_exec(&write_script(&p.dir, Some(&text), None)).await?;
@@ -225,6 +231,18 @@ mod tests {
     fn mode(p: &std::path::Path) -> u32 {
         use std::os::unix::fs::PermissionsExt as _;
         std::fs::metadata(p).unwrap().permissions().mode() & 0o7777
+    }
+
+    #[test]
+    fn an_unknown_claude_version_keeps_the_interrupt_hook_the_file_already_has() {
+        let with = r#"{"hooks":{"Interrupt":[{}],"Stop":[]}}"#;
+        let without = r#"{"hooks":{"Stop":[]}}"#;
+        assert!(interrupt_for_refresh(None, Some(with)));
+        assert!(!interrupt_for_refresh(None, Some(without)));
+        assert!(!interrupt_for_refresh(None, None));
+        assert!(!interrupt_for_refresh(None, Some("not json")));
+        assert!(!interrupt_for_refresh(Some(false), Some(with)), "版本已知且較舊就移除");
+        assert!(interrupt_for_refresh(Some(true), Some(without)), "版本已知且達標就有");
     }
 
     #[test]

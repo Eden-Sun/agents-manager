@@ -6,49 +6,84 @@ use serde_json::Value;
 
 const SESSION: &str = "sess-1";
 
-/// 有 hook 的 claude bot＋活著的 run＋一筆在飛的回合。`native_turn` 是回合已記下的 claude prompt id（沒有就是 `None`）。
-/// 回 (bot, run, turn)。
-async fn live_turn(app: &Arc<App>, project_id: &str, native_turn: Option<&str>, created_at: &str) -> (String, String, String) {
+/// 有 hook 的 claude bot＋活著的 run＋一筆在飛的 web 回合。`prompt` 是 claude 替那一則 prompt 編的 id（就是 `UserPromptSubmit`
+/// 記下的那個，這裡直接記進記憶體）；沒有就是 `None`。回 (bot, run, turn)。
+async fn live_turn(app: &Arc<App>, project_id: &str, prompt: Option<&str>, created_at: &str) -> (String, String, String) {
     let bot_id = db::ulid();
+    insert_bot(app, project_id, &bot_id).await;
+    let (run_id, turn_id) = (db::ulid(), db::ulid());
+    insert_run(app, &bot_id, &run_id, "working").await;
+    insert_turn(app, &bot_id, &run_id, &turn_id, "in_flight", created_at).await;
+    if let Some(prompt) = prompt {
+        crate::lifecycle::remember_prompt(&bot_id, &run_id, &turn_id, prompt);
+    }
+    (bot_id, run_id, turn_id)
+}
+
+/// 活著、閒著的 run，沒有在飛的回合：終端送出的 `UserPromptSubmit` 才會開回合。
+async fn idle_run(app: &Arc<App>, project_id: &str) -> (String, String) {
+    let bot_id = db::ulid();
+    insert_bot(app, project_id, &bot_id).await;
+    let run_id = db::ulid();
+    insert_run(app, &bot_id, &run_id, "idle").await;
+    (bot_id, run_id)
+}
+
+async fn insert_bot(app: &Arc<App>, project_id: &str, bot_id: &str) {
     sqlx::query(
         "INSERT INTO bots (id, project_id, name, kind, args_json, autostart, inject_hooks, hook_token, created_at)
          VALUES (?,?,?,'claude','[]',0,1,'tok',?)",
     )
-    .bind(&bot_id)
+    .bind(bot_id)
     .bind(project_id)
     .bind(format!("aih-{}", &bot_id[bot_id.len() - 8..]))
     .bind(db::now())
     .execute(&app.db)
     .await
     .unwrap();
-    let conv = db::conversation_id(&app.db, &bot_id).await.unwrap();
-    let (run_id, turn_id) = (db::ulid(), db::ulid());
+}
+
+async fn insert_run(app: &Arc<App>, bot_id: &str, run_id: &str, agent_status: &str) {
     sqlx::query(
         "INSERT INTO runs (id, bot_id, state, agent_status, workspace_id, pane_id, agent_name, herdr_session, started_at, native_session_id)
-         VALUES (?,?,'running','working','ws-1',?,'agent','test',?,?)",
+         VALUES (?,?,'running',?,'ws-1',?,'agent','test',?,?)",
     )
-    .bind(&run_id)
-    .bind(&bot_id)
-    .bind(format!("pane-{bot_id}"))
+    .bind(run_id)
+    .bind(bot_id)
+    .bind(agent_status)
+    .bind(format!("pane-{run_id}"))
     .bind(db::now())
     .bind(SESSION)
     .execute(&app.db)
     .await
     .unwrap();
+}
+
+async fn insert_turn(app: &Arc<App>, bot_id: &str, run_id: &str, turn_id: &str, status: &str, created_at: &str) {
+    let conv = db::conversation_id(&app.db, bot_id).await.unwrap();
     sqlx::query(
-        "INSERT INTO turns (id, conversation_id, run_id, origin, status, delivery, prompt_text, created_at, native_session_id, native_turn_id)
-         VALUES (?,?,?,'web','in_flight','ok','跑一次測試',?,?,?)",
+        "INSERT INTO turns (id, conversation_id, run_id, origin, status, delivery, prompt_text, created_at)
+         VALUES (?,?,?,'web',?,'ok','跑一次測試',?)",
     )
-    .bind(&turn_id)
+    .bind(turn_id)
     .bind(&conv)
-    .bind(&run_id)
+    .bind(run_id)
+    .bind(status)
     .bind(created_at)
-    .bind(native_turn.map(|_| SESSION))
-    .bind(native_turn)
     .execute(&app.db)
     .await
     .unwrap();
-    (bot_id, run_id, turn_id)
+}
+
+fn submit(bot_id: &str, prompt_id: &str) -> HookBody {
+    HookBody {
+        bot_id: bot_id.to_string(),
+        provider: "claude".into(),
+        payload: json!({"hook_event_name": "UserPromptSubmit", "session_id": SESSION, "prompt_id": prompt_id, "prompt": "請跑測試"}),
+        received_at: None,
+        truncated: false,
+        run_id: None,
+    }
 }
 
 fn interrupt(bot_id: &str, prompt: &str, source: &str, agent: Option<&str>, received: Option<&str>) -> HookBody {
@@ -69,11 +104,11 @@ fn interrupt(bot_id: &str, prompt: &str, source: &str, agent: Option<&str>, rece
     }
 }
 
-fn stop(bot_id: &str, prompt: &str) -> HookBody {
+fn stop(bot_id: &str, prompt: &str, reply: &str) -> HookBody {
     HookBody {
         bot_id: bot_id.to_string(),
         provider: "claude".into(),
-        payload: json!({"hook_event_name": "Stop", "session_id": SESSION, "prompt_id": prompt, "stop_hook_active": false}),
+        payload: json!({"hook_event_name": "Stop", "session_id": SESSION, "prompt_id": prompt, "stop_hook_active": false, "last_assistant_message": reply}),
         received_at: None,
         truncated: false,
         run_id: None,
@@ -86,6 +121,10 @@ async fn status(app: &Arc<App>, turn_id: &str) -> String {
 
 async fn turn_count(app: &Arc<App>, run_id: &str) -> i64 {
     sqlx::query_scalar("SELECT COUNT(*) FROM turns WHERE run_id=?").bind(run_id).fetch_one(&app.db).await.unwrap()
+}
+
+async fn in_flight(app: &Arc<App>, run_id: &str) -> Option<String> {
+    sqlx::query_scalar("SELECT id FROM turns WHERE run_id=? AND status='in_flight'").bind(run_id).fetch_optional(&app.db).await.unwrap()
 }
 
 #[tokio::test]
@@ -114,19 +153,33 @@ async fn an_interrupt_for_another_prompt_leaves_the_turn_alone() {
 }
 
 #[tokio::test]
-async fn without_a_recorded_prompt_an_interrupt_matches_only_when_it_came_after_the_turn_opened() {
+async fn without_a_remembered_prompt_an_interrupt_changes_nothing_even_after_the_turn_opened() {
+    let env = tt::env().await;
+    let app = env.app.clone();
+    let (bot_id, _run, turn) = live_turn(&app, &env.project_id, None, &(Utc::now() - ChronoDuration::seconds(60)).to_rfc3339()).await;
+    let after = (Utc::now() + ChronoDuration::seconds(5)).to_rfc3339();
+
+    process(&app, &interrupt(&bot_id, "p-x", "user", None, Some(&after))).await.unwrap();
+
+    assert_eq!(status(&app, &turn).await, "in_flight", "沒記下 prompt id 就不靠時間猜");
+    assert!(pending_echo(&bot_id).is_none());
+}
+
+#[tokio::test]
+async fn an_interrupt_for_the_old_turn_does_not_close_a_newer_turn_that_started_before_it_arrived() {
     let env = tt::env().await;
     let app = env.app.clone();
     let opened = db::now();
-    let (earlier_bot, _, earlier_turn) = live_turn(&app, &env.project_id, None, &opened).await;
-    let before = (Utc::now() - ChronoDuration::seconds(5)).to_rfc3339();
-    process(&app, &interrupt(&earlier_bot, "p-x", "user", None, Some(&before))).await.unwrap();
-    assert_eq!(status(&app, &earlier_turn).await, "in_flight", "早於回合開出來的 Interrupt 不對它");
+    let (bot_id, run, old) = live_turn(&app, &env.project_id, Some("p-1"), &opened).await;
+    sqlx::query("UPDATE turns SET status='failed', completed_at=? WHERE id=?").bind(db::now()).bind(&old).execute(&app.db).await.unwrap();
+    let newer = db::ulid();
+    insert_turn(&app, &bot_id, &run, &newer, "in_flight", &db::now()).await;
+    let arrived = (Utc::now() + ChronoDuration::seconds(5)).to_rfc3339();
 
-    let (later_bot, _, later_turn) = live_turn(&app, &env.project_id, None, &(Utc::now() - ChronoDuration::seconds(60)).to_rfc3339()).await;
-    let after = (Utc::now() + ChronoDuration::seconds(5)).to_rfc3339();
-    process(&app, &interrupt(&later_bot, "p-x", "user", None, Some(&after))).await.unwrap();
-    assert_eq!(status(&app, &later_turn).await, "failed", "沒記 prompt id 時以時間對上");
+    process(&app, &interrupt(&bot_id, "p-1", "user", None, Some(&arrived))).await.unwrap();
+
+    assert_eq!(status(&app, &newer).await, "in_flight", "插隊送出的新訊息不被舊回合的 Esc 收掉");
+    assert!(pending_echo(&bot_id).is_none(), "也不給寬限");
 }
 
 #[tokio::test]
@@ -165,7 +218,7 @@ async fn a_stop_after_the_interrupt_does_not_reopen_the_turn() {
     assert_eq!(status(&app, &turn).await, "failed");
     let before = turn_count(&app, &run).await;
 
-    process(&app, &stop(&bot_id, "p-1")).await.unwrap();
+    process(&app, &stop(&bot_id, "p-1", "Done.")).await.unwrap();
 
     assert_eq!(status(&app, &turn).await, "failed", "之後的 Stop 不把它改回去");
     assert_eq!(turn_count(&app, &run).await, before, "也不開新的");
@@ -208,23 +261,13 @@ async fn a_user_esc_the_web_already_recorded_does_not_extend_the_grace_again() {
 }
 
 #[tokio::test]
-async fn a_terminal_prompt_records_its_prompt_id_so_the_interrupt_finds_its_turn() {
+async fn a_terminal_prompt_remembers_its_prompt_id_so_the_interrupt_finds_its_turn() {
     let env = tt::env().await;
     let app = env.app.clone();
-    let (bot_id, run, _turn) = live_turn(&app, &env.project_id, None, &db::now()).await;
-    sqlx::query("UPDATE turns SET status='completed', completed_at=? WHERE run_id=?").bind(db::now()).bind(&run).execute(&app.db).await.unwrap();
-    sqlx::query("UPDATE runs SET agent_status='idle' WHERE id=?").bind(&run).execute(&app.db).await.unwrap();
+    let (bot_id, run) = idle_run(&app, &env.project_id).await;
 
-    let submit = HookBody {
-        bot_id: bot_id.clone(),
-        provider: "claude".into(),
-        payload: json!({"hook_event_name": "UserPromptSubmit", "session_id": SESSION, "prompt_id": "p-9", "prompt": "請跑測試"}),
-        received_at: None,
-        truncated: false,
-        run_id: None,
-    };
-    process(&app, &submit).await.unwrap();
-    let turn: String = sqlx::query_scalar("SELECT id FROM turns WHERE run_id=? AND status='in_flight'").bind(&run).fetch_one(&app.db).await.unwrap();
+    process(&app, &submit(&bot_id, "p-9")).await.unwrap();
+    let turn = in_flight(&app, &run).await.expect("終端送出開出一筆在飛的回合");
 
     process(&app, &interrupt(&bot_id, "p-9", "user", None, None)).await.unwrap();
 
@@ -232,22 +275,57 @@ async fn a_terminal_prompt_records_its_prompt_id_so_the_interrupt_finds_its_turn
 }
 
 #[tokio::test]
+async fn a_terminal_submit_that_fell_back_takes_the_real_reply_when_its_stop_arrives() {
+    let env = tt::env().await;
+    let app = env.app.clone();
+    let (bot_id, run) = idle_run(&app, &env.project_id).await;
+    process(&app, &submit(&bot_id, "p-5")).await.unwrap();
+    let turn = in_flight(&app, &run).await.expect("終端送出開出一筆在飛的回合");
+    sqlx::query("UPDATE turns SET status='completed_fallback', completed_at=? WHERE id=?").bind(db::now()).bind(&turn).execute(&app.db).await.unwrap();
+
+    process(&app, &stop(&bot_id, "p-5", "Done.")).await.unwrap();
+
+    assert_eq!(status(&app, &turn).await, "completed", "真的 Stop 到了，完整回覆換上去");
+    assert_eq!(turn_count(&app, &run).await, 1, "只有一筆回合");
+    let reply: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM messages WHERE turn_id=? AND role='assistant' AND content='Done.'")
+        .bind(&turn).fetch_one(&app.db).await.unwrap();
+    assert_eq!(reply, 1);
+}
+
+#[tokio::test]
+async fn a_repeated_submit_of_a_closed_prompt_opens_its_turn_without_failing() {
+    let env = tt::env().await;
+    let app = env.app.clone();
+    let (bot_id, run) = idle_run(&app, &env.project_id).await;
+    process(&app, &submit(&bot_id, "p-7")).await.unwrap();
+    let first = in_flight(&app, &run).await.unwrap();
+    sqlx::query("UPDATE turns SET status='completed', completed_at=? WHERE id=?").bind(db::now()).bind(&first).execute(&app.db).await.unwrap();
+
+    process(&app, &submit(&bot_id, "p-7")).await.expect("同一個 prompt_id 的第二則不因唯一鍵失敗而重試");
+
+    let second = in_flight(&app, &run).await.expect("開出第二筆在飛的回合");
+    assert_ne!(second, first);
+}
+
+#[tokio::test]
 async fn a_recorded_claude_2_1_336_esc_closes_the_turn_it_interrupted() {
     let fixture: Value = serde_json::from_str(include_str!("../../../../crates/am-lifecycle/src/lifecycle/fixtures/claude_2.1.336_interrupt_hooks.json")).unwrap();
     let case = fixture["cases"].as_array().unwrap().iter().find(|c| c["name"] == "a_esc_mid_turn_after_skill_tool").unwrap();
     let events = case["events"].as_array().unwrap();
-    let submit = events.iter().find(|e| e["hook"] == "UserPromptSubmit").unwrap()["p"].clone();
-    let interrupt = events.iter().find(|e| e["hook"] == "Interrupt").unwrap()["p"].clone();
-    let session = submit["session_id"].as_str().unwrap().to_string();
-    let prompt = submit["prompt_id"].as_str().unwrap().to_string();
+    let mut submit_payload = events.iter().find(|e| e["hook"] == "UserPromptSubmit").unwrap()["p"].clone();
+    submit_payload["prompt"] = json!("請跑測試");
+    let interrupt_payload = events.iter().find(|e| e["hook"] == "Interrupt").unwrap()["p"].clone();
+    let session = submit_payload["session_id"].as_str().unwrap().to_string();
 
     let env = tt::env().await;
     let app = env.app.clone();
-    let (bot_id, run, turn) = live_turn(&app, &env.project_id, None, &db::now()).await;
+    let (bot_id, run) = idle_run(&app, &env.project_id).await;
     sqlx::query("UPDATE runs SET native_session_id=? WHERE id=?").bind(&session).bind(&run).execute(&app.db).await.unwrap();
-    sqlx::query("UPDATE turns SET native_session_id=?, native_turn_id=? WHERE id=?").bind(&session).bind(&prompt).bind(&turn).execute(&app.db).await.unwrap();
+    let body = HookBody { bot_id: bot_id.clone(), provider: "claude".into(), payload: submit_payload, received_at: None, truncated: false, run_id: None };
+    process(&app, &body).await.unwrap();
+    let turn = in_flight(&app, &run).await.expect("真的 2.1.336 送出的 UserPromptSubmit 開出回合");
 
-    let body = HookBody { bot_id: bot_id.clone(), provider: "claude".into(), payload: interrupt, received_at: None, truncated: false, run_id: None };
+    let body = HookBody { bot_id: bot_id.clone(), provider: "claude".into(), payload: interrupt_payload, received_at: None, truncated: false, run_id: None };
     process(&app, &body).await.unwrap();
 
     assert_eq!(status(&app, &turn).await, "failed", "真的 2.1.336 Esc 的 payload 收掉它的回合");

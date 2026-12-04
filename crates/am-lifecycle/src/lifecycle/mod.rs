@@ -219,6 +219,7 @@ pub use stop::*;
 pub use interrupt_grace::{settle_interrupt_echo, FailureEvidence as InterruptFailureEvidence};
 pub use interruption::{adopt_interrupted_on_restart, adopt_turns_of_ended_runs, adopt_unbound_send_nows, settle_locked as settle_interruption, Evidence as InterruptEvidence};
 pub use owed_delivery::{owed_as_unknown, settle_locked as settle_owed_deliveries};
+pub use interrupt_grace::{note_interrupted_prompt, prompt_of_turn, remember_prompt, was_interrupted_prompt};
 #[cfg(feature = "test-hooks")]
 pub use interrupt_grace::{expect_interrupt_echo, note_user_interrupt, InterruptedTurn};
 pub use stuck_turns::{close_after_session_paused, observe as observe_agent_status, spawn_stuck_turn_sweeper, sweep as sweep_stuck_turns};
