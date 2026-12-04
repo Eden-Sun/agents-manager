@@ -135,7 +135,7 @@ fn context_pct(run: Option<&db::Run>) -> Option<f64> {
 
 fn context_pct_of(status_json: Option<&str>) -> Option<f64> {
     let status = serde_json::from_str::<Value>(status_json?).ok()?;
-    let pct = am_base::primary_keep_warm::claude_context_pct(status.get("context_window")?)?;
+    let pct = am_base::primary_keep_warm::claude_context_pct(&status)?;
     (pct.is_finite() && (0.0..=100.0).contains(&pct)).then_some(pct)
 }
 

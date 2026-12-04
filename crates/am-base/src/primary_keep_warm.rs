@@ -241,12 +241,15 @@ pub fn is_warm_compact_echo(anchor: chrono::DateTime<chrono::Utc>, last_compact:
     last_compact.is_some_and(|c| anchor >= c - chrono::Duration::seconds(5) && anchor <= c + chrono::Duration::seconds(WARM_COMPACT_ECHO_SECS))
 }
 
-/// claude statusLine `context_window` 的用量百分比（0–100）：`total_input_tokens`÷`context_window_size`。
+/// claude statusLine 的用量百分比（0–100）：`total_input_tokens`÷`context_window_size`。
 /// claude 2.1.336 起 `used_percentage` 以自動壓縮視窗為分母，與 2.1.335 的意義不同，所以不直接用它；缺數字、視窗 ≤ 0，
 /// 或 `total_input_tokens` 是舊版的整段 session 累計（算出超過 100）時，改用 `current_usage` 的 input＋cache_creation＋cache_read；
-/// 仍不合理就退回 `used_percentage`。
-pub fn claude_context_pct(cw: &serde_json::Value) -> Option<f64> {
-    let fallback = || cw.get("used_percentage").and_then(serde_json::Value::as_f64);
+/// 仍不合理才退回 `used_percentage`，而且只有舊版（[`crate::prompt_cache::claude_pct_is_legacy`]）才退回。
+pub fn claude_context_pct(status: &serde_json::Value) -> Option<f64> {
+    let cw = status.get("context_window")?;
+    let fallback = || {
+        crate::prompt_cache::claude_pct_is_legacy(status).then(|| cw.get("used_percentage").and_then(serde_json::Value::as_f64)).flatten()
+    };
     let size = cw.get("context_window_size").and_then(serde_json::Value::as_f64).filter(|s| *s > 0.0);
     let total = cw.get("total_input_tokens").and_then(serde_json::Value::as_f64);
     let (Some(size), Some(total)) = (size, total) else { return fallback() };
@@ -274,7 +277,7 @@ pub fn context_used_pct(kind: &str, run_id: &str, status_json: Option<&str>) -> 
             if status.get("_agm_resumed_context").is_some() || status.get("_agm_context_invalidated").is_some() {
                 return None;
             }
-            claude_context_pct(status.get("context_window")?)
+            claude_context_pct(&status)
         }
         "codex" => crate::prompt_cache::codex_context_pct(run_id),
         _ => None,

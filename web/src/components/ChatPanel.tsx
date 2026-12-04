@@ -111,6 +111,7 @@ import { childNotice } from '../lib/childNotice'
 import { interruptSuffix, phoneAskTurn, turnEnds, type TurnEnd } from '../lib/turnEndNote'
 import { msg, t, useT } from '../lib/i18n'
 import './chatPanel.css'
+import { pctOf } from '../lib/claudeContext'
 
 const NO_QUEUED_ATTACHMENTS: Message['attachments'] = []
 
@@ -1253,7 +1254,9 @@ function useContextReading(botId: string, status: StatusInfo | null, text: strin
       ? (solCtx?.pct ?? null)
       : status?.context_unknown
         ? null
-        : (fields?.contextUsedPct ?? status?.context_used_pct ?? (usedTokens !== null && windowSize !== null && windowSize > 0 ? (usedTokens / windowSize) * 100 : null))
+        : kind === 'claude' && usedTokens !== null && windowSize !== null && windowSize > 0
+          ? pctOf(usedTokens, windowSize)
+          : (fields?.contextUsedPct ?? status?.context_used_pct ?? (usedTokens !== null && windowSize !== null && windowSize > 0 ? (usedTokens / windowSize) * 100 : null))
   const ctxDetail = limit !== null
     ? `${compactTokens(usedTokens!)}/${compactTokens(limit)}`
     : solOn

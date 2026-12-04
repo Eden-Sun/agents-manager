@@ -419,20 +419,33 @@ fn ttl_secs_of(v: Option<&Value>) -> Option<i64> {
     }
 }
 
+/// claude 2.1.336 起 statusLine 的 `used_percentage` 以自動壓縮視窗為分母，之前才是 `context_window_size`。
+/// 版本明確是 2.1.336 以後才回 `false`；版本缺或解不開一律當舊版（沿用舊的反推，不改既有讀數）。
+pub fn claude_pct_is_legacy(status: &Value) -> bool {
+    status.get("version").and_then(Value::as_str).and_then(crate::changelog::parse_version).is_none_or(|v| v < vec![2, 1, 336])
+}
+
 /// claude：從 statusLine 原 JSON 挑精簡欄位。沒有 `prompt_cache` 這塊（舊版 claude）回 `Null`。
+/// token 數：`current_usage` 加總，其次 `total_input_tokens`（>0），都沒有且是舊版才由 `used_percentage × size` 反推。
+/// 百分比＝token÷視窗（與明細同分母）；沒有 token 時只有舊版才退回 `used_percentage`。
 pub fn from_statusline(status_json: &str) -> Value {
     let Ok(v) = serde_json::from_str::<Value>(status_json) else { return Value::Null };
     let Some(pc) = v.get("prompt_cache").filter(|p| p.is_object()) else { return Value::Null };
+    let legacy = claude_pct_is_legacy(&v);
     let ctx = v.get("context_window");
     let pct = ctx.and_then(|c| c.get("used_percentage")).and_then(Value::as_f64);
-    let size = ctx.and_then(|c| c.get("context_window_size")).and_then(Value::as_i64);
+    let size = ctx.and_then(|c| c.get("context_window_size")).and_then(Value::as_i64).filter(|s| *s > 0);
     let usage_sum = ctx.and_then(|c| c.get("current_usage")).filter(|u| u.is_object()).map(|u| {
         ["input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"]
             .iter()
             .filter_map(|k| u.get(*k).and_then(Value::as_i64))
             .sum::<i64>()
     });
-    let tokens = usage_sum.filter(|n| *n > 0).or_else(|| pct.zip(size).map(|(p, s)| (p / 100.0 * s as f64).round() as i64));
+    let total = ctx.and_then(|c| c.get("total_input_tokens")).and_then(Value::as_i64).filter(|n| *n > 0);
+    let reversed = legacy.then(|| pct.zip(size).map(|(p, s)| (p / 100.0 * s as f64).round() as i64)).flatten();
+    let tokens = usage_sum.filter(|n| *n > 0).or(total).or(reversed);
+    let by_window = tokens.zip(size).map(|(t, s)| pct1(t as f64 / s as f64 * 100.0)).filter(|p| (0.0..=100.0).contains(p));
+    let context_pct = by_window.or_else(|| legacy.then_some(pct).flatten().map(pct1));
     json!({
         "source": "statusline",
         "warm": pc.get("warm").and_then(Value::as_bool),
@@ -442,7 +455,7 @@ pub fn from_statusline(status_json: &str) -> Value {
         "hit_ratio": pc.get("hit_ratio").and_then(Value::as_f64),
         "last_miss_cause": pc.get("last_miss_cause").filter(|c| c.is_string()),
         "caching_observed": pc.get("caching_observed").and_then(Value::as_bool),
-        "context_used_pct": pct.map(pct1),
+        "context_used_pct": context_pct,
         "context_used_tokens": tokens,
         "context_size": size,
     })

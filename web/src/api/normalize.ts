@@ -68,6 +68,7 @@ import {
 } from './types.ts'
 import { identityRowKey } from '../store/identityRows'
 import { byTime } from '../store/lists'
+import { claudeContextReading } from '../lib/claudeContext'
 
 type Rec = Record<string, unknown>
 
@@ -459,6 +460,7 @@ export function toStatusInfo(v: unknown): StatusInfo | null {
   const cost = isRec(raw.cost) ? raw.cost : {}
   const workspace = isRec(raw.workspace) ? raw.workspace : {}
   const numOrNull = (x: unknown): number | null => (typeof x === 'number' && Number.isFinite(x) ? x : null)
+  const claudeCtx = typeof raw.version === 'string' && raw._agm_statusline !== true ? claudeContextReading(ctx, raw.version) : null
   return {
     account_email: optStr(raw.account_email),
     account_warning: optStr(raw.account_warning),
@@ -467,8 +469,8 @@ export function toStatusInfo(v: unknown): StatusInfo | null {
     effort: optStr(isRec(raw.effort) ? pick(raw.effort, 'level') : undefined),
     thinking: isRec(raw.thinking) ? bool(pick(raw.thinking, 'enabled')) : false,
     fast_mode: typeof raw.fast_mode === 'boolean' ? raw.fast_mode : null,
-    context_used_pct: numOrNull(pick(ctx, 'used_percentage')),
-    context_used_tokens: numOrNull(pick(ctx, 'total_input_tokens')),
+    context_used_pct: claudeCtx ? claudeCtx.pct : numOrNull(pick(ctx, 'used_percentage')),
+    context_used_tokens: claudeCtx ? claudeCtx.tokens : numOrNull(pick(ctx, 'total_input_tokens')),
     context_size: numOrNull(pick(ctx, 'context_window_size')),
     context_unknown: raw._agm_context_unknown === true,
     five_hour_pct: numOrNull(pick(five, 'used_percentage')),

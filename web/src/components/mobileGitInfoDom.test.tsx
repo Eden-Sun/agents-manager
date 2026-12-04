@@ -246,7 +246,7 @@ test('手機：小 popup 只留 context、快取、Git 與 Issues，焦點在面
     const run = useStore.getState().runs[id]!
     await act(() => useStore.setState({ selectedBotId: id, turns: { ...useStore.getState().turns, [id]: {} }, runs: { ...useStore.getState().runs, [id]: {
       ...run, agent_status: 'idle', cache_kept_warm_at: null, prompt_cache: null, last_api_at: new Date().toISOString(), cache_ttl_secs: 3600,
-      status: { ...statusWith(null), context_used_tokens: 67_000, context_size: 1_000_000, context_used_pct: 7,
+      status: { ...statusWith(null), context_used_tokens: 67_000, context_size: 1_000_000, context_used_pct: 6.7,
         account_email: 'long-account@example.com', effort: 'high', five_hour_pct: 15, seven_day_pct: 27, cost_usd: 1.23 },
     } } }))
     await mount(<ChatPanel onOpenSidebar={() => {}} />)
@@ -254,7 +254,7 @@ test('手機：小 popup 只留 context、快取、Git 與 Issues，焦點在面
     const panel = document.querySelector('.mobile-context-panel')!
     assert.equal(panel.querySelector('section, h3, dl'), null, '沒有卡片、區塊標題或帳號額度清單')
     assert.equal(panel.querySelector('.mobile-context-reading')?.textContent, '67k / 1M · 7%')
-    assert.equal(panel.querySelector('progress')?.getAttribute('value'), '7')
+    assert.equal(panel.querySelector('progress')?.getAttribute('value'), '6.7')
     assert.match(panel.querySelector('.mobile-context-cache')?.textContent ?? '', /熱.*分/)
     assert.equal(panel.querySelectorAll('.compact-btn:not(.keep-warm-skip-btn)').length, 1)
     assert.doesNotMatch(panel.textContent ?? '', /long-account@example.com|剩餘|\$1.23|Opus/)

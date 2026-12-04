@@ -1,5 +1,6 @@
 //! Resume exposes a previous measurement provisionally, without reviving cache warmth.
 //! Session/model identity and persistent invalidation boundaries constrain history lookup.
+use am_base::prompt_cache::claude_pct_is_legacy;
 use serde_json::{json, Value};
 use sqlx::SqlitePool;
 
@@ -50,8 +51,12 @@ fn snapshot(previous: &Value, session: &str, model: &str) -> Option<Value> {
     if !session_matches(previous, session) || !has_usage(context) {
         return None;
     }
+    let legacy = claude_pct_is_legacy(previous);
     let mut measured = json!({});
     for key in ["used_percentage", "context_window_size"] {
+        if key == "used_percentage" && !legacy {
+            continue;
+        }
         if let Some(value) = context.get(key).filter(|v| v.is_number()) {
             measured[key] = value.clone();
         }
@@ -186,6 +191,17 @@ mod tests {
                 "total_input_tokens": 9999999, "current_usage": {"input_tokens": 420000}},
             "prompt_cache": {"warm": true}, "cost": {"total_cost_usd": 12},
             "account_email": "old@example.com", "rate_limits": {"five_hour": {"used_percentage": 99}}})
+    }
+
+    #[test]
+    fn a_2_1_336_measurement_keeps_its_tokens_and_never_its_compact_window_percentage() {
+        let mut new = measured("s1");
+        new["version"] = json!("2.1.336");
+        new["context_window"] = json!({"used_percentage": 42, "context_window_size": 1000000, "total_input_tokens": 285000});
+        let restored = snapshot(&new, "s1", "opus").unwrap();
+        assert_eq!(restored["context_window"], json!({"context_window_size": 1000000, "total_input_tokens": 285000}));
+        new["context_window"] = json!({"used_percentage": 42, "context_window_size": 1000000});
+        assert!(snapshot(&new, "s1", "opus").unwrap()["context_window"].get("total_input_tokens").is_none());
     }
 
     #[test]

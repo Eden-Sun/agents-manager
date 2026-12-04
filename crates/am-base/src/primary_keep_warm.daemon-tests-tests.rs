@@ -111,6 +111,14 @@
     }
 
     #[test]
+    fn claude_2_1_336_without_tokens_does_not_fall_back_to_the_compact_window_percentage() {
+        let sj = |cw: &str| format!(r#"{{"version":"2.1.336","context_window":{cw}}}"#);
+        assert_eq!(context_used_pct("claude", "r1", Some(&sj(r#"{"used_percentage":57,"context_window_size":1000000}"#))), None);
+        let by_tokens = context_used_pct("claude", "r1", Some(&sj(r#"{"used_percentage":57,"context_window_size":1000000,"total_input_tokens":284905}"#)));
+        assert!(by_tokens.is_some_and(|p| (p - 28.4905).abs() < 1e-9));
+    }
+
+    #[test]
     fn claude_context_pct_drops_a_cumulative_total_for_the_current_usage_sum() {
         let sj = |body: &str| format!(r#"{{"context_window":{body}}}"#);
         let cumulative = sj(r#"{"used_percentage":12,"context_window_size":1000000,"total_input_tokens":9999999,

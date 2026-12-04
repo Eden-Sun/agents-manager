@@ -98,6 +98,41 @@ fn a_token_count_older_than_the_tail_is_still_found() {
         assert!(!s.contains("/secret/path") && !s.contains("cache_write_tokens") && !s.contains("miss_causes"));
     }
 
+    fn claude_status(version: &str, window: &str) -> String {
+        format!(r#"{{"version":"{version}","prompt_cache":{{"warm":true}},"context_window":{window}}}"#)
+    }
+
+    #[test]
+    fn claude_2_1_336_percentage_is_the_tokens_over_the_window_not_used_percentage() {
+        let v = from_statusline(&claude_status("2.1.336", r#"{"used_percentage":71,"context_window_size":1000000,"total_input_tokens":285000}"#));
+        assert_eq!(v["context_used_tokens"], 285000);
+        assert_eq!(v["context_size"], 1000000);
+        assert_eq!(v["context_used_pct"], 28.5);
+    }
+
+    #[test]
+    fn claude_2_1_336_without_tokens_has_no_percentage_and_no_reversal() {
+        let v = from_statusline(&claude_status("2.1.336", r#"{"used_percentage":71,"context_window_size":1000000}"#));
+        assert!(v["context_used_tokens"].is_null());
+        assert!(v["context_used_pct"].is_null());
+        let compacted = from_statusline(&claude_status("2.1.336", r#"{"used_percentage":null,"context_window_size":1000000,"current_usage":{"input_tokens":0}}"#));
+        assert!(compacted["context_used_tokens"].is_null() && compacted["context_used_pct"].is_null());
+    }
+
+    #[test]
+    fn claude_2_1_335_reverses_tokens_from_its_percentage_when_nothing_else_is_there() {
+        let v = from_statusline(&claude_status("2.1.335", r#"{"used_percentage":37,"context_window_size":1000000}"#));
+        assert_eq!(v["context_used_tokens"], 370000);
+        assert_eq!(v["context_used_pct"], 37.0);
+    }
+
+    #[test]
+    fn current_usage_beats_total_input_tokens_for_the_tokens() {
+        let v = from_statusline(&claude_status("2.1.336", r#"{"used_percentage":14,"context_window_size":1000000,"total_input_tokens":999,"current_usage":{"input_tokens":3415,"cache_creation_input_tokens":0,"cache_read_input_tokens":140185}}"#));
+        assert_eq!(v["context_used_tokens"], 143600);
+        assert_eq!(v["context_used_pct"], 14.4);
+    }
+
     #[test]
     fn claude_without_prompt_cache_has_none() {
         assert!(from_statusline(r#"{"version":"2.1.280","context_window":{"used_percentage":5}}"#).is_null());
