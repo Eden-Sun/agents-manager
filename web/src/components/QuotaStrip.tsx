@@ -27,7 +27,7 @@ import { KIND_LABEL } from './kindMeta'
 import { QuotaLoginShell } from './QuotaLoginShell'
 import { IdentityCliLogin, QuotaLoginSlash } from './QuotaLoginSlash'
 import { UpdateQuotaChip } from './UpdateQuotaChip'
-import { agyQuotaErrorText } from '../lib/agyQuotaError'
+import { agyOwnQuotaError, agyQuotaErrorText, gaugePlaceholderKey } from '../lib/agyQuotaError'
 import { claudeExpiryState, formatExpiryTime } from '../lib/claudeLoginExpiry'
 import { useAgyMissing } from './agyInstallState'
 import { creditRows, creditUrgent, fmtCreditDate, fmtCreditIn, nearestCreditLeft } from '../lib/resetCredits'
@@ -430,7 +430,15 @@ function Gauge({
   const argon = entry.kind === 'agy' ? remaining(q?.argon_weekly) : null
   const noReading = five === null && seven === null && fable === null && argon === null
   const reason = useNoReadingReason(entry, host)
-  const placeholder = reason === 'missing' ? t('未安裝') : loggedOut ? t('未登入') : reason === 'unsupported' ? t('不支援') : t('查詢中…')
+  const agyQuotaError = useStore((s) => agyOwnQuotaError(entry, toolsOfHost(s, host)))
+  const placeholderKey = gaugePlaceholderKey({ missing: reason === 'missing', loggedOut, unsupported: reason === 'unsupported', quotaError: agyQuotaError })
+  const placeholder = placeholderKey === '未安裝' ? t('未安裝')
+    : placeholderKey === '未登入' ? t('未登入')
+    : placeholderKey === '不支援' ? t('不支援')
+    : placeholderKey === '需驗證' ? t('需驗證')
+    : placeholderKey === '查詢失敗' ? t('查詢失敗')
+    : t('查詢中…')
+  const placeholderTitle = agyQuotaError ? agyQuotaErrorText(agyQuotaError) : undefined
   const disabledMap = useDisabledQuota()
   const expiryMap = useStore((s) =>
     host === LOCAL_HOST ? s.localClaudeLoginExpiresAt : (s.hosts.find((h) => h.name === host)?.claude_login_expires_at ?? EMPTY_EXPIRY),
@@ -593,7 +601,7 @@ function Gauge({
         <span className="quota-compact">
           {noReading ? (
             <span className="quota-compact-win nodata">
-              <span className="quota-compact-pct quota-placeholder">{placeholder}</span>
+              <span className="quota-compact-pct quota-placeholder" title={placeholderTitle}>{placeholder}</span>
             </span>
           ) : null}
           {windows.map((w) => {
@@ -626,7 +634,7 @@ function Gauge({
             </span>
           </span>
         ) : null}
-        {noReading ? <span className="quota-placeholder">{placeholder}</span> : null}
+        {noReading ? <span className="quota-placeholder" title={placeholderTitle}>{placeholder}</span> : null}
         {windows.map((w) => winRow(w, countdownRows.some((r) => r.name === w.name)))}
         {resetLine ? (
           <span className={`quota-reset-line ${resetLineLevel}`} title={resetLine.title}>
@@ -848,7 +856,7 @@ function PopRow({ entry, host }: { entry: QuotaEntry; host: string }) {
   const reason = useNoReadingReason(entry, host)
   const windowsLocal = useStore((s) => host === LOCAL_HOST && s.platform === 'windows')
   const agyMissing = useAgyMissing(host) && entry.kind === 'agy' && !entry.identity && !windowsLocal
-  const agyQuotaError = useStore((s) => (entry.kind === 'agy' && !entry.identity ? toolsOfHost(s, host).agy?.quota_error ?? null : null))
+  const agyQuotaError = useStore((s) => agyOwnQuotaError(entry, toolsOfHost(s, host)))
   const five = remaining(q?.five_hour)
   const seven = remaining(q?.seven_day)
   const fable = remaining(q?.fable)

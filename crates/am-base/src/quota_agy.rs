@@ -278,12 +278,38 @@ pub enum ProbeFail {
 
 impl ProbeFail {
     pub fn other(reason: &'static str, message: impl Into<String>) -> Self {
-        Self::Other { reason, message: message.into() }
+        let message: String = message.into();
+        Self::Other { reason, message: redact_urls(&message) }
     }
 }
 
+/// 網址（http／https）換成 `<URL>`：agy 的驗證網址帶一次性參數，不能進 log、API 或網頁。
+pub fn redact_urls(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(i) = ["https://", "http://"].iter().filter_map(|p| rest.find(p)).min() {
+        out.push_str(&rest[..i]);
+        out.push_str("<URL>");
+        let end = rest[i..].find(char::is_whitespace).map_or(rest.len(), |e| i + e);
+        rest = &rest[end..];
+    }
+    out.push_str(rest);
+    out
+}
+
+/// agy 要求先在瀏覽器驗證帳號（`Eligibility check failed`／`verify your account`）：帳號還在，不是登出。
+pub fn verify_required(text: &str) -> bool {
+    let t = text.to_ascii_lowercase();
+    t.contains("eligibility check failed") || t.contains("verify your account")
+}
+
+fn verify_failure(host: &str, text: &str) -> ProbeFail {
+    ProbeFail::other("verify", format!("`agy -p /usage` on {host} needs its Google account verified in a browser: {}", tail(text, 200)))
+}
+
 pub fn tail(text: &str, n: usize) -> String {
-    let t = text.trim();
+    let t = redact_urls(text.trim());
+    let t = t.trim();
     let skip = t.chars().count().saturating_sub(n);
     t.chars().skip(skip).collect()
 }
@@ -295,6 +321,9 @@ pub fn read_usage(host: &str, rc: Option<i32>, text: &str) -> Result<Vec<(&'stat
     }
     if auth_required(text) {
         return Err(ProbeFail::AuthRequired);
+    }
+    if verify_required(text) {
+        return Err(verify_failure(host, text));
     }
     match rc {
         Some(rc) if rc != 0 => Err(ProbeFail::other("exit", format!("`agy -p /usage` on {host} exited with {rc}: {}", tail(text, 200)))),
@@ -313,16 +342,22 @@ pub fn read_local_run(host: &str, timed_out: bool, stdout: &str, stderr: &str, t
         if auth_required(stdout) || auth_required(stderr) {
             return Err(ProbeFail::AuthRequired);
         }
-        let seen = if stdout.trim().is_empty() { stderr } else { stdout };
-        return Err(ProbeFail::other(
-            "timeout",
-            format!("`agy -p /usage` on {host} did not finish within {timeout_secs}s; output: {}", tail(seen, 200)),
-        ));
+        let seen = if !verify_required(stdout) && (verify_required(stderr) || stdout.trim().is_empty()) { stderr } else { stdout };
+        return Err(probe_timeout_failure(host, timeout_secs, seen));
     }
     match read_usage(host, None, stdout) {
         Err(ProbeFail::Other { .. }) if auth_required(stderr) => Err(ProbeFail::AuthRequired),
+        Err(ProbeFail::Other { .. }) if verify_required(stderr) => Err(verify_failure(host, stderr)),
         other => other,
     }
+}
+
+/// 逾時的分類（本機與 pane 共用）：逾時前畫面上已經是驗證要求，就是 `verify`，不是「逾時」。
+pub fn probe_timeout_failure(host: &str, timeout_secs: u64, seen: &str) -> ProbeFail {
+    if verify_required(seen) {
+        return verify_failure(host, seen);
+    }
+    ProbeFail::other("timeout", format!("`agy -p /usage` on {host} did not finish within {timeout_secs}s; output: {}", tail(seen, 200)))
 }
 
 /// 探測這一輪失敗的原因（每台主機一筆，成功或判定為未登入就清掉）：網頁在「已登入、但額度暫時拿不到」那一格講清楚，

@@ -43,10 +43,7 @@ async fn pane_probe(app: &Arc<App>, host: &str, fence: &crate::hosts::HostFence,
     match run {
         MarkedRun::Done((rc, text)) => read_usage(host, Some(rc), &text),
         MarkedRun::Early(_) => Err(ProbeFail::AuthRequired),
-        MarkedRun::TimedOut(screen) => Err(ProbeFail::other(
-            "timeout",
-            format!("`agy -p /usage` on {host} did not finish within {}s; screen: {}", PROBE_TIMEOUT.as_secs(), tail(after_begin(&screen), 200)),
-        )),
+        MarkedRun::TimedOut(screen) => Err(probe_timeout_failure(host, PROBE_TIMEOUT.as_secs(), after_begin(&screen))),
     }
 }
 

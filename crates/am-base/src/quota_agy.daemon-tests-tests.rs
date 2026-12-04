@@ -352,3 +352,61 @@
         assert!(parse_usage(&String::from_utf8_lossy(&out.stdout)).is_some());
         assert_eq!(std::fs::read_to_string(&seen).unwrap().trim(), dir.join("ag1-home").display().to_string());
     }
+
+    const VERIFY_OUT: &str = "error: Eligibility check failed: Your current account is not eligible for Antigravity. Verify your account to continue.\n\nAlternatively, try signing in with another personal Google account.\n\nPlease verify your account in your browser to continue:\nhttps://accounts.example.test/signin?rapt=SECRET123";
+
+    #[test]
+    fn an_account_that_must_verify_is_a_verify_failure_on_every_path_and_never_carries_the_url() {
+        let cases = [
+            read_usage("local", Some(1), VERIFY_OUT),
+            read_usage("local", None, VERIFY_OUT),
+            read_local_run("local", false, VERIFY_OUT, "", 40),
+            read_local_run("local", false, "", VERIFY_OUT, 40),
+            read_local_run("local", true, VERIFY_OUT, "", 40),
+            read_local_run("local", true, "", VERIFY_OUT, 40),
+        ];
+        for got in cases {
+            match got.expect_err("驗證要擋下來，不能當成讀到額度") {
+                ProbeFail::Other { reason, message } => {
+                    assert_eq!(reason, "verify", "{message}");
+                    assert!(!message.contains("http"), "{message}");
+                    assert!(!message.contains("SECRET123"), "{message}");
+                }
+                other => panic!("{other:?}"),
+            }
+        }
+    }
+
+    #[test]
+    fn verifying_is_not_a_logout() {
+        assert!(!matches!(read_usage("local", Some(1), VERIFY_OUT), Err(ProbeFail::AuthRequired)));
+        assert!(!matches!(read_local_run("local", true, VERIFY_OUT, "", 40), Err(ProbeFail::AuthRequired)));
+    }
+
+    #[test]
+    fn a_pane_that_timed_out_on_the_verify_screen_is_a_verify_failure() {
+        match probe_timeout_failure("local", 40, VERIFY_OUT) {
+            ProbeFail::Other { reason, .. } => assert_eq!(reason, "verify"),
+            other => panic!("{other:?}"),
+        }
+        match probe_timeout_failure("local", 40, "still starting up") {
+            ProbeFail::Other { reason, .. } => assert_eq!(reason, "timeout"),
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn every_probe_message_has_its_urls_replaced_before_the_tail_is_taken() {
+        let text = format!("{}https://example.test/x?token=TOKEN123", "padding ".repeat(60));
+        match read_usage("local", Some(3), &text).unwrap_err() {
+            ProbeFail::Other { message, .. } => {
+                assert!(!message.contains("http"), "{message}");
+                assert!(!message.contains("TOKEN123"), "{message}");
+            }
+            other => panic!("{other:?}"),
+        }
+        match ProbeFail::other("pane", "ssh failed: see https://host.example/err?k=KEY") {
+            ProbeFail::Other { message, .. } => assert_eq!(message, "ssh failed: see <URL>"),
+            other => panic!("{other:?}"),
+        }
+    }

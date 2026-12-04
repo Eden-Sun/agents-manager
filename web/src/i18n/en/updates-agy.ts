@@ -24,6 +24,9 @@ const dict: Dict = {
   'integration 更新只給使用者在設定頁按': 'Integration updates can only be triggered by the user in Settings',
 
   '探測逾時（agy 一直沒有回應）': 'Probe timed out (agy did not respond)',
+  'Google 要求先驗證這個帳號；在該主機執行 agy，依畫面在瀏覽器完成驗證，或改登入別的帳號': 'Google requires this account to be verified first: run agy on that host and finish verification in the browser it shows, or sign in with a different account',
+  '需驗證': 'Verification needed',
+  '查詢失敗': 'Query failed',
   'agy /usage 的輸出讀不懂': 'Cannot parse agy /usage output',
   'agy 執行失敗': 'agy execution failed',
   '這台主機的 herdr pane 開不起來': 'Cannot spawn herdr pane on this host',
