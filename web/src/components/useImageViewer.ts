@@ -1,5 +1,6 @@
 import { createElement, useState, type MouseEvent } from 'react'
-import { ImageViewer, type Picture } from './ImageViewer'
+import type { Picture } from './ImageViewer'
+import { ImageViewerDeferred } from './deferred'
 
 export function useImageViewer(scope?: string | null) {
   const [gallery, setGallery] = useState<{ pictures: Picture[]; index: number; scope?: string | null } | null>(null)
@@ -17,5 +18,5 @@ export function useImageViewer(scope?: string | null) {
     setGallery({ scope, pictures: images.map((img) => ({ src: img.src, name: img.alt })), index: images.indexOf(image) })
     return true
   }
-  return { openImage, viewer: gallery && gallery.scope === scope ? createElement(ImageViewer, { ...gallery, onClose: () => setGallery(null) }) : null }
+  return { openImage, viewer: gallery && gallery.scope === scope ? createElement(ImageViewerDeferred, { ...gallery, onClose: () => setGallery(null) }) : null }
 }

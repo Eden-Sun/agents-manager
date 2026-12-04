@@ -1,6 +1,6 @@
 import test, { after, afterEach, before, beforeEach } from 'node:test'
 import assert from 'node:assert/strict'
-import { click, fakeApi, mount, settle, setupDom, teardownDom, unmountAll, type FakeRequest } from '../testing/domHarness'
+import { click, fakeApi, mount, settle, setupDom, teardownDom, unmountAll, until, type FakeRequest } from '../testing/domHarness'
 import { useStore } from '../store/store'
 import type { Project } from '../api/types'
 import { Sidebar } from './Sidebar'
@@ -49,6 +49,7 @@ const openAddBot = async () => {
   const open = [...document.querySelectorAll<HTMLButtonElement>('.sidebar-foot-actions button')].find((b) => b.textContent?.trim() === '新增 Bot')!
   await click(open)
   await settle()
+  await until(() => [...document.querySelectorAll<HTMLElement>('.expert-role-card')].some((c) => c.textContent?.includes('顧問')), '顧問角色卡')
   const advisor = [...document.querySelectorAll<HTMLElement>('.expert-role-card')].find((c) => c.textContent?.includes('顧問'))
   assert.ok(advisor, '專家模式應有顧問角色卡')
   await click(advisor)

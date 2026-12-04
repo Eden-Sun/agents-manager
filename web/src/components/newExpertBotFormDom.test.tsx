@@ -1,6 +1,6 @@
 import test, { after, afterEach, before, beforeEach } from 'node:test'
 import assert from 'node:assert/strict'
-import { act, click, fakeApi, mount, settle, setupDom, teardownDom, unmountAll, type FakeRequest } from '../testing/domHarness'
+import { act, click, fakeApi, mount, settle, setupDom, teardownDom, unmountAll, until, type FakeRequest } from '../testing/domHarness'
 import { useStore } from '../store/store'
 import type { Bot, Project } from '../api/types'
 import { Sidebar } from './Sidebar'
@@ -84,6 +84,7 @@ const openAddBot = async () => {
   const open = [...document.querySelectorAll<HTMLButtonElement>('.sidebar-foot-actions button')].find((b) => b.textContent?.trim() === '新增 Bot')!
   await click(open)
   await settle()
+  await until(() => !document.querySelector('.new-bot-dialog-expert-wrapper') || document.querySelector('.expert-role-picker') !== null, '專家表單載入')
 }
 
 test('一般模式（parent_child）：對話框結構不變，含分享區，不出現專家角色卡片', async () => {

@@ -10,10 +10,9 @@ import { IdentityKindCard } from './IdentityKindCard'
 import { IdentityHostTabs, IDENTITY_HOST_PANEL_ID, type HostTabItem } from './IdentityHostTabs'
 import { AddIdentityDialog } from './AddIdentityDialog'
 import { recheckIdentity } from '../api'
-import { CopyLocalIdentitiesDialog } from './CopyLocalIdentitiesDialog'
+import { CopyLocalIdentitiesDialogDeferred } from './deferred'
 import './identitiesPanel.css'
 
-export { IdentityBadge } from './IdentityRow'
 
 const SWITCHABLE_KINDS: readonly BotKind[] = ['claude', 'codex', 'grok', 'agy']
 const LAST_TAB_KEY = 'agm.identities.host-tab'
@@ -188,8 +187,8 @@ export function IdentitiesPanel() {
           setDialogTarget(null)
         }}
       />
-      {active !== 'local' ? (
-        <CopyLocalIdentitiesDialog open={copying} host={active} onClose={() => setCopying(false)} />
+      {active !== 'local' && copying ? (
+        <CopyLocalIdentitiesDialogDeferred open={copying} host={active} onClose={() => setCopying(false)} />
       ) : null}
     </div>
   )

@@ -1,4 +1,3 @@
-import { MockTransport } from './mock'
 import { toHostBaselinePlan, toHostBaselineApplyResult, toHostBaselineBackups, toHostBaselineRestoreResult, toHostShell, toHostShells, toInstallResult, toIssueDetail, toIssues, toMessagesPage, toMemProcesses, toMemSnapshot, toModelsResponse, toQuota, toState, toTerminal, toToolMap, toIdentityStatusMap, num, str, isRec, optStr, pick, arr, toSubmodules, type ModelsResponse } from './normalize'
 import { HttpTransport } from './transport'
 import { toIdentitySyncPlan, toIdentitySyncResponse } from './identitySync'
@@ -60,11 +59,17 @@ if (MOCK_MODE && typeof location !== 'undefined') {
   if (forced) setLangOverride(forced)
 }
 
-const transport: Transport = MOCK_MODE ? new MockTransport() : new HttpTransport()
+let transport: Transport = new HttpTransport()
 
-export const isMock = transport.mock
+export let isMock = transport.mock
 
-export const rawTransport: Pick<Transport, 'request' | 'mock'> = transport
+export let rawTransport: Pick<Transport, 'request' | 'mock'> = transport
+
+export function installMockTransport(next: Transport): void {
+  transport = next
+  isMock = next.mock
+  rawTransport = next
+}
 
 export function session(): Promise<string> {
   return transport.session()

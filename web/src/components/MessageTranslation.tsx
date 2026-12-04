@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useT } from '../lib/i18n'
 import { useStore } from '../store/store'
 import { SafeMarkdown } from './SafeMarkdown'
-import { MessageTranslateRecordSheet } from './TranslateRetroRecords'
+import { MessageTranslateRecordSheetDeferred } from './deferred'
 import { isLocalTranslation, translationModelName, usd } from './messageTranslationConstants'
 import type { RejectDetail } from '../lib/messageTranslationStore'
 
@@ -29,7 +29,7 @@ function RecordTrigger({ messageId }: { messageId: string }) {
       >
         {t('複盤')}
       </button>
-      {open ? <MessageTranslateRecordSheet messageId={messageId} open onClose={() => setOpen(false)} /> : null}
+      {open ? <MessageTranslateRecordSheetDeferred messageId={messageId} open onClose={() => setOpen(false)} /> : null}
     </>
   )
 }

@@ -1,7 +1,7 @@
 import test, { after, afterEach, before } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { act, mount, setupDom, teardownDom, unmountAll } from '../testing/domHarness'
+import { act, mount, setupDom, teardownDom, unmountAll, until } from '../testing/domHarness'
 import { ViewableImage } from './MarkdownImage'
 before(setupDom)
 afterEach(unmountAll)
@@ -10,6 +10,7 @@ async function open() {
   await mount(<div data-image-gallery><ViewableImage src="data:image/png;base64,AA==" alt="one.png" /><ViewableImage src="data:image/png;base64,AQ==" alt="two.png" /></div>)
   const opener = document.querySelector<HTMLAnchorElement>('.md-image-link')!
   await act(() => opener.click())
+  await until(() => document.querySelector('.image-viewer') !== null, 'image viewer')
   return opener
 }
 const dialog = () => document.querySelector<HTMLElement>('.image-viewer')

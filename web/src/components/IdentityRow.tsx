@@ -1,5 +1,4 @@
 import { useMemo, useRef, useState, type ReactNode } from 'react'
-import { AGY_DEFAULT_IDENTITY, isBuiltinDefaultIdentity } from '../lib/defaultIdentity'
 import { fmtDateTime, userTimeZone } from '../lib/userTime'
 import { utcOffsetLabel } from '../lib/timeZone'
 import type { Bot, BotKind } from '../api/types'
@@ -10,56 +9,9 @@ import { loginKindOnHost } from '../lib/onboardingActions'
 import { quotaForIdentity } from '../store/quotaLookup'
 import { ConfirmDialog } from './ConfirmDialog'
 import { KindTag } from './KindTag'
+import { IdentityBadge } from './IdentityBadge'
 import { emptyEnvKeys, envDisplayText } from './identityEnv'
 import './identitiesPanel.css'
-
-export function IdentityBadge({
-  name,
-  showDefault,
-  kind,
-  unknown,
-}: {
-  name: string | null
-  showDefault?: boolean
-  kind?: BotKind
-  unknown?: boolean
-}) {
-  const t = useT()
-  if (unknown) {
-    return (
-      <span className="identity-badge is-unknown" title={t('身份：未知（這個 Run 沒有記錄啟動身份）')}>
-        {t('未知')}
-      </span>
-    )
-  }
-  if (kind === 'agy' && (name ? isBuiltinDefaultIdentity(kind, name) : showDefault)) {
-    return (
-      <span className="identity-badge" title={t('身份：ag0（agy 預設帳號）')}>
-        {AGY_DEFAULT_IDENTITY}
-      </span>
-    )
-  }
-  if (!name) {
-    if (!showDefault) return null
-    if (kind && kind !== 'claude') {
-      return (
-        <span className="identity-badge is-default" title={t('身份：不指定（本機預設）')}>
-          {t('預設')}
-        </span>
-      )
-    }
-    return (
-      <span className="identity-badge" title={t('身份：不指定（本機預設 cc0）')}>
-        cc0
-      </span>
-    )
-  }
-  return (
-    <span className="identity-badge" title={t('身份：{name}', { name })}>
-      {name}
-    </span>
-  )
-}
 
 export function IdentityQuotaChip({ host, kind, identity }: { host: string; kind: BotKind; identity: string | null }) {
   const t = useT()

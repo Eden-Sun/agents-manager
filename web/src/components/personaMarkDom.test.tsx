@@ -1,7 +1,7 @@
 import test, { after, afterEach, before } from 'node:test'
 import assert from 'node:assert/strict'
 import { mount, setupDom, teardownDom, unmountAll } from '../testing/domHarness'
-import { PersonaMark } from './BotSettingsPanel'
+import { PersonaMark } from './PersonaParts'
 
 afterEach(unmountAll)
 before(setupDom)

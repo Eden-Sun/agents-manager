@@ -2,7 +2,7 @@ import { useId, useState } from 'react'
 import type { BotKind, ShareProfile } from '../api/types'
 import { shareFolderInput, shareProfileBlocked, type ShareFolderDraft } from '../lib/shareProfile'
 import { ConfirmDialog } from './ConfirmDialog'
-import { DirPicker } from './DirPicker'
+import { DirPickerDeferred } from './deferred'
 import { useT } from '../lib/i18n'
 import './botShare.css'
 
@@ -150,7 +150,7 @@ export function ShareProfileField({
           ) : null}
           {folderErr ? <span id={folderErrId} className="hint share-folder-err">{folderErr}</span> : null}
           {browsing ? (
-            <DirPicker
+            <DirPickerDeferred
               initial={folder.path || undefined}
               host={host}
               onPick={(p) => {

@@ -2,7 +2,6 @@
 import { useEffect, useState, useMemo } from 'react'
 import { fetchApiBotUsage, fetchApiTurnTimeline, formatTokensK, type ApiBotUsage } from '../api/apiBotUsage'
 import { useT } from '../lib/i18n'
-import './apiBotCostOverview.css'
 import { useUserTimeZone, userTimeZone, zonedParts } from '../lib/userTime'
 
 export interface OverviewCategory {

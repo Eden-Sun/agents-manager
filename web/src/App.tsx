@@ -21,7 +21,7 @@ import { useOnboarding } from './lib/useOnboarding'
 import { lazy, Suspense } from 'react'
 
 const ProjectSettingsPanel = lazy(() => import('./components/ProjectSettingsPanel').then((m) => ({ default: m.ProjectSettingsPanel })))
-import { HostShellPanel } from './components/HostShellPanel'
+import { HostShellPanelDeferred } from './components/deferred'
 import { ImageShelf } from './components/ImageShelf'
 import { MobilePreview } from './components/MobilePreview'
 import { PreviewColumn } from './components/PreviewColumn'
@@ -361,7 +361,7 @@ export default function App() {
         <OnboardingBanner compact={!setupShown} onOpenSidebar={() => setDrawer(true)} />
         {}
         {setupShown ? null : shellView && (groupProjectId || !botId) ? (
-          <HostShellPanel
+          <HostShellPanelDeferred
             key={`${shellView.host}:${shellView.paneId}`}
             host={shellView.host}
             paneId={shellView.paneId}

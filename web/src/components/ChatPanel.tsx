@@ -4,7 +4,7 @@ import { TrackingBar } from './TrackingBar'
 import { isApiKind } from './kindMeta'
 import { terminalFooterFor } from '../hooks/useCodexTerminalFooter'
 import { ApiTurnCostTag, ApiTurnProgress } from './ApiTurnCost'
-import { ApiBotCostOverview } from './ApiBotCostOverview'
+import { ApiBotCostOverviewDeferred, BotSettingsPanelDeferred, HostShellPanelDeferred } from './deferred'
 import { CodexTerminalFooterItems } from './CodexTerminalFooter'
 import { parseCodexModelLine, splitCodexTerminalFooter } from '../lib/codexTerminalFooter'
 import { projectNoFiveHour } from '../lib/quotaNoFiveHour'
@@ -48,12 +48,12 @@ import { useAttachments, useDropTarget } from './attachmentsHelpers'
 import { BlockedBadge } from './BlockedBadge'
 import { BlockedModal } from './BlockedModal'
 import { BlockedPanel } from './BlockedPanel'
-import { BotSettingsPanel, PersonaMark } from './BotSettingsPanel'
+import { PersonaMark } from './PersonaParts'
 import { BotNameField } from './BotNameField'
 import { BotSwitcher } from './BotSwitcher'
 import { ConfirmDialog } from './ConfirmDialog'
 import { onTabListKeyDown } from './tabKeys'
-import { HostBadge } from './HostsPanel'
+import { HostBadge } from './HostBadge'
 import { HostOfflineChatNotice } from './HostOffline'
 import { UpdateBadge } from './UpdateBadge'
 import { RewindButton, RewoundTag } from './RewindButton'
@@ -65,7 +65,6 @@ import { SuggestionBar } from './SuggestionBar'
 import { isAuthFailure } from '../lib/authFailure'
 import { parseAskAnswers } from '../lib/askAnswers'
 import { AskAnswersCard } from './AskAnswersCard'
-import { HostShellPanel } from './HostShellPanel'
 import { GearIcon, GitIcon } from './Icons'
 import { useShelfSink } from './useShelfSink'
 import { IssuesBar } from './IssuesBar'
@@ -1757,7 +1756,7 @@ export function ChatPanel({ onOpenSidebar }: { onOpenSidebar: () => void }) {
         aria-labelledby={`${panelId}-tab-${shellOpen ? 'shell' : tab === 'terminal' && !settingsOpen ? 'terminal' : tab === 'preview' && !settingsOpen ? 'preview' : 'chat'}`}
       >
       {shellOpen && shellView ? (
-        <HostShellPanel key={`${shellView.host}:${shellView.paneId}`} host={shellView.host} paneId={shellView.paneId} cwd={shellView.cwd} embedded />
+        <HostShellPanelDeferred key={`${shellView.host}:${shellView.paneId}`} host={shellView.host} paneId={shellView.paneId} cwd={shellView.cwd} embedded />
       ) : tab === 'preview' && !settingsOpen ? (
         <PreviewPanel key={botId} botId={botId} />
       ) : tab === 'terminal' && !settingsOpen ? (
@@ -1793,7 +1792,7 @@ export function ChatPanel({ onOpenSidebar }: { onOpenSidebar: () => void }) {
           ) : null}
           <HostOfflineChatNotice botId={botId} />
           {costOverviewOpen && apiBot ? (
-            <ApiBotCostOverview
+            <ApiBotCostOverviewDeferred
               botId={botId}
               onClose={() => setCostOverviewOpen(false)}
               onJumpToTurn={jumpToTurn}
@@ -1821,7 +1820,7 @@ export function ChatPanel({ onOpenSidebar }: { onOpenSidebar: () => void }) {
             {noAttach ? <div className="composer-cost" role="status" data-k="openai-no-attach">{t('OpenAI API bot 不支援附件')}</div> : null}
             <Composer botId={botId} inputRef={composerRef} hideLock={!active} forceFocus={chatEmpty && active} files={files} />
           </div>
-          {settingsOpen ? <BotSettingsPanel key={botId} botId={botId} /> : null}
+          {settingsOpen ? <BotSettingsPanelDeferred key={botId} botId={botId} /> : null}
         </div>
       )}
       </div>

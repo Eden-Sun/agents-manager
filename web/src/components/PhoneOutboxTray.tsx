@@ -3,7 +3,8 @@ import { PHONE_QUERY, useMediaQuery } from '../hooks/useMediaQuery'
 import { useT } from '../lib/i18n'
 import { fileSize, isPreviewableImage, remainingLabel, remainingNow, splitOutboxName, type OutboxRow } from '../lib/outboxList'
 import { blobForOutboxRow } from '../lib/outboxPreviewCache'
-import { ImageViewer, type Picture } from './ImageViewer'
+import type { Picture } from './ImageViewer'
+import { ImageViewerDeferred } from './deferred'
 import { OutboxDeleteAction } from './OutboxDeleteAction'
 import { useOutboxFiles } from './useOutboxFiles'
 import './phoneOutboxTray.css'
@@ -260,7 +261,7 @@ function PhoneOutboxTrayInner() {
         </div>
       ) : null}
       {viewer && viewer.bot === botId ? (
-        <ImageViewer pictures={viewer.pictures} index={viewer.index} onClose={closeViewer} />
+        <ImageViewerDeferred pictures={viewer.pictures} index={viewer.index} onClose={closeViewer} />
       ) : null}
     </section>
   )

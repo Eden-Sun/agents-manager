@@ -17,7 +17,7 @@ import { ServicePaneNote } from './ServicePaneNote'
 const HostShellXterm = lazy(() => import('./HostShellXterm').then((m) => ({ default: m.HostShellXterm })))
 import { ChunkLoadNotice } from './ChunkLoadNotice'
 import { ChunkBoundary } from '../lib/ChunkBoundary'
-import { HostBadge } from './HostsPanel'
+import { HostBadge } from './HostBadge'
 import { linkifyTerm } from './termLinks'
 import { fitRules } from '../lib/termRules'
 import { splitAtCursor } from '../lib/termCursor'

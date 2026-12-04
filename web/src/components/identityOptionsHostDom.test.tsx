@@ -2,7 +2,7 @@ import test, { after, afterEach, before } from 'node:test'
 import assert from 'node:assert/strict'
 import { click, mount, setupDom, teardownDom, unmountAll } from '../testing/domHarness'
 import { resetStoreForTest, useStore } from '../store/store'
-import { IdentityOptions } from './BotSettingsPanel'
+import { IdentityOptions } from './PersonaParts'
 import type { Host, Identity } from '../api/types'
 
 before(setupDom)

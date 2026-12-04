@@ -5,7 +5,8 @@ import { useStore } from '../store/store'
 import type { BotKind } from '../api/types'
 import { hostLabel, shadowedByConfig } from '../store/identityRows'
 import { ConfirmDialog } from './ConfirmDialog'
-import { Cc0Note, DisabledChip, IdentityBadge, IdentityHostLogins } from './IdentityRow'
+import { Cc0Note, DisabledChip, IdentityHostLogins } from './IdentityRow'
+import { IdentityBadge } from './IdentityBadge'
 
 function shellDeleteReasonText(outcome: ShellIdentityDeleteOutcome, t: ReturnType<typeof useT>) {
   switch (outcome.reason) {

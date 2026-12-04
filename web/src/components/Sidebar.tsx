@@ -41,8 +41,8 @@ import { CAPACITY_LABEL, CAPACITY_TITLE, modelAtCapacity } from '../lib/modelCap
 import { PHONE_QUERY, useMediaQuery } from '../hooks/useMediaQuery'
 import { projectDeleteBlockers } from './projectDeleteGuard'
 import { HeadMoreMenu } from './HeadMoreMenu'
-import { DirPicker } from './DirPicker'
-import { IdentityBadge } from './IdentitiesPanel'
+import { DirPickerDeferred, EnvShellDeferred, NewExpertBotFormDeferred } from './deferred'
+import { IdentityBadge } from './IdentityBadge'
 import { Modal } from './Modal'
 import { SidebarPanes, SidebarUnownedPanes } from './SidebarPanes'
 import { ProjectAddMenu } from '../schedules/ProjectAddMenu'
@@ -51,12 +51,12 @@ import { parseScheduleUrl } from '../lib/pushNotify'
 import { ProjectSchedules } from '../schedules/ProjectSchedules'
 import { ScheduleEditorLazy as ScheduleEditor } from '../schedules/LazyScheduleEditor'
 import { RunElapsed } from './RunElapsed'
-import { IdentityOptions, PersonaField, PersonaMark } from './BotSettingsPanel'
+import { PersonaMark } from './PersonaParts'
+import { IdentityOptions, PersonaField } from './PersonaParts'
 import { ShareMark } from './ShareLinkButton'
 import { FrozenBadge } from './FrozenBadge'
 import { NO_WARM_TEXT } from '../lib/cacheClock'
-import { EnvShell } from './EnvSettings'
-import { HostBadge } from './HostsPanel'
+import { HostBadge } from './HostBadge'
 import { ShareProfileField } from './ShareProfileField'
 import { EMPTY_SHARE_FOLDER, shareCreateFields, shareFolderInput, shareProfileBlocked, type ShareFolderDraft } from '../lib/shareProfile'
 import { HostDownState } from './HostOffline'
@@ -89,7 +89,6 @@ import { UpdateBadge } from './UpdateBadge'
 import { ExpertExecutorSection } from './ExpertExecutorSection'
 import { ExpertBadge, UnsetRoleBadge, ExpertDisabledMark, ExpertDeputyTag, ExpertRoleTag, ExpertSectionHeader } from './ExpertBadge'
 import { canReorderInExpertMode, groupExpertSections } from '../lib/expertSections'
-import { NewExpertBotForm } from './NewExpertBotForm'
 import { quotaIdentity, runningFast, runtimeIdentity, runtimeSettingsKnown } from '../lib/runtimeDrift'
 import { syncKidsScroll, wheelKidsScroll } from '../lib/kidsScroll'
 import { createHitSearch } from '../lib/hitSearch'
@@ -515,7 +514,7 @@ function NewProjectForm({ onDone }: { onDone: () => void }) {
 
   if (browsing) {
     return (
-      <DirPicker
+      <DirPickerDeferred
         initial={path}
         host={effectiveHost}
         onCancel={() => setBrowsing(false)}
@@ -748,7 +747,7 @@ export function NewBotForm({ onDone, initialProjectId, onCreated, scheduler, def
             {visibleProjects.length === 0 ? <span className="hint">{t('沒有符合的 Project。')}</span> : null}
           </div>
         )}
-        <NewExpertBotForm
+        <NewExpertBotFormDeferred
           project={selectedProj}
           onDone={onDone}
           onCreated={onCreated}
@@ -1700,7 +1699,7 @@ export function Sidebar() {
       />
 
       <Modal open={open === 'env'} title={t('環境設定')} width={960} onClose={() => setOpen(null)}>
-        <EnvShell />
+        <EnvShellDeferred />
       </Modal>
     </>
   )
