@@ -15,15 +15,18 @@
         let bot = crate::testing::claude_bot(&env.app, &env.project_id, "far").await;
         let dir = format!("/Users/x/.config/agents-manager/outbox/{}", bot.id);
         let png: Vec<u8> = vec![0x89, b'P', b'N', b'G', 0, 0xff, 0x10];
-        let b64 = base64::engine::general_purpose::STANDARD.encode(&png);
         let want_dir = format!("D={}", sh_quote(&dir));
+        let want_io = want_dir.clone();
+        let streamed = png.clone();
         crate::hosts::set_ssh_fake(host, move |script| {
             assert!(script.contains(&want_dir), "{script}");
-            Ok(if script.contains("| base64") {
-                format!("AM_OUTBOX_FILE\n{b64}\n")
-            } else {
-                "AM_OUTBOX_OK\n7 2000\t89504e4700ff10\tshot.png\nAM_OUTBOX_DONE\n".into()
-            })
+            Ok("AM_OUTBOX_OK\n7 2000\t89504e4700ff10\tshot.png\nAM_OUTBOX_DONE\n".into())
+        });
+        crate::hosts::set_ssh_fake_io(host, move |script, _| {
+            assert!(script.contains(&want_io), "{script}");
+            let mut out = format!("AM_OUTBOX_FILE {}\n", streamed.len()).into_bytes();
+            out.extend_from_slice(&streamed);
+            Ok(out)
         });
         let resp = crate::app_ports_p10::list(State(env.app.clone()), UrlPath(bot.id.clone())).await.unwrap();
         let bytes = axum::body::to_bytes(resp.into_body(), usize::MAX).await.unwrap();
@@ -281,23 +284,13 @@
         let s = list_script("/U/m x/outbox/01A");
         assert!(s.contains("D='/U/m x/outbox/01A'") && s.contains("-mmin +60") && s.contains("-cmin +60") && s.contains("printf '%s\\t%s\\t%s\\n'"), "{s}");
         let f = file_script("/U/o", "it's.md");
-        assert!(f.contains(r#"F=./'it'\''s.md'"#) && f.contains("am_enter_dir") && f.contains(&format!("head -c {}", MAX_BYTES + 1)) && f.contains("3< \"$F\""), "{f}");
+        assert!(f.contains(r#"F=./'it'\''s.md'"#) && f.contains("am_enter_dir") && f.contains(&format!("-gt {MAX_BYTES}")) && f.contains("3< \"$F\""), "{f}");
     }
 
     #[test]
-    fn a_fetched_file_is_decoded_byte_for_byte() {
-        let bytes: Vec<u8> = (0u8..=255).collect();
-        let b64 = base64::engine::general_purpose::STANDARD.encode(&bytes);
-        let wrapped: String = b64.as_bytes().chunks(76).map(|c| std::str::from_utf8(c).unwrap().to_string() + "\n").collect();
-        for body in [b64.clone() + "\n", wrapped] {
-            match parse_file(&format!("AM_OUTBOX_FILE\n{body}")) {
-                Some(Fetched::File(d)) => assert_eq!(d, bytes),
-                _ => panic!("decode failed"),
-            }
-        }
-        assert!(matches!(parse_file("AM_OUTBOX_MISSING\n"), Some(Fetched::Missing)));
-        assert!(matches!(parse_file("AM_OUTBOX_TOO_LARGE 99\n"), Some(Fetched::TooLarge(99))));
-        assert!(parse_file("garbage").is_none());
+    fn the_download_script_announces_its_size_then_streams_the_raw_bytes() {
+        let f = file_script("/U/o", "x");
+        assert!(f.contains("AM_OUTBOX_FILE %s") && f.contains("head -c \"$sz\" <&3") && !f.contains("base64"), "{f}");
     }
 
     /// 在本機用 `sh` 跑遠端的下載腳本（`gap` 在檢查與讀檔之間換檔，模擬遠端 bot 的競態），回腳本輸出。
@@ -354,6 +347,7 @@
 if [ "$1" = "-c" ]; then exit 1; fi
 if [ "$1" = "-L" ] && [ "$2" = "-f" ]; then
   case "$3" in
+    '%z') wc -c < "$4" | tr -d ' ' ;;
     '%i %z %m %c')
       case "$4" in /dev/fd/3) printf '{fd_inode} 5 100 100\n' ;; *) printf '{path_inode} 5 100 100\n' ;; esac
       ;;
@@ -493,11 +487,15 @@ exit 1
         (String::from_utf8_lossy(&out.stdout).into_owned(), bin)
     }
 
+    fn served_bytes(out: &[u8]) -> Option<Vec<u8>> {
+        let nl = out.iter().position(|&b| b == b'\n')?;
+        let n: usize = std::str::from_utf8(&out[..nl]).ok()?.strip_prefix("AM_OUTBOX_FILE ")?.parse().ok()?;
+        let body = &out[nl + 1..];
+        (body.len() == n).then(|| body.to_vec())
+    }
+
     fn served(out: &str) -> Option<Vec<u8>> {
-        match parse_file(out) {
-            Some(Fetched::File(d)) => Some(d),
-            _ => None,
-        }
+        served_bytes(out.as_bytes())
     }
 
     fn sandbox(tag: &str) -> std::path::PathBuf {
@@ -1013,4 +1011,143 @@ exit 1
         assert_eq!(out_sym.trim(), "AM_OUTBOX_MISSING");
 
         std::fs::remove_dir_all(&base).unwrap();
+    }
+
+    #[tokio::test]
+    async fn the_opening_line_is_read_strictly_and_the_head_is_sized_by_the_announced_length() {
+        async fn opening(bytes: &[u8]) -> Option<Opening> {
+            read_opening(&mut crate::hosts::SshStream::from_reader(std::io::Cursor::new(bytes.to_vec()))).await
+        }
+        assert!(matches!(opening(b"AM_OUTBOX_MISSING\n").await, Some(Opening::Missing)));
+        assert!(matches!(opening(b"AM_OUTBOX_TOO_LARGE 99\n").await, Some(Opening::TooLarge(99))));
+        for bad in [
+            &b"AM_OUTBOX_TOO_LARGE x\n"[..],
+            b"AM_OUTBOX_FILE -1\n",
+            b"AM_OUTBOX_FILE +5\n",
+            b"AM_OUTBOX_FILE 1e3\n",
+            b"AM_OUTBOX_FILE 99999999999999999999\n",
+            b"garbage\n",
+            b"AM_OUTBOX_FILE 5\nhel",
+            b"AM_OUTBOX_FILE 5\n",
+        ] {
+            assert!(opening(bad).await.is_none(), "{:?}", String::from_utf8_lossy(bad));
+        }
+        assert!(opening(format!("AM_OUTBOX_FILE {}\n", MAX_BYTES + 1).as_bytes()).await.is_none(), "over the cap");
+        assert!(opening(&[b'x'; 80]).await.is_none(), "a header line that never ends is refused");
+        for n in [0usize, 1, 63, 64, 65] {
+            let bytes: Vec<u8> = (0..n).map(|i| (i % 251) as u8).collect();
+            let mut out = format!("AM_OUTBOX_FILE {n}\n").into_bytes();
+            out.extend_from_slice(&bytes);
+            match opening(&out).await {
+                Some(Opening::File { len, head }) => {
+                    assert_eq!(len, n as u64);
+                    assert_eq!(head, bytes[..n.min(64)], "{n}");
+                }
+                _ => panic!("{n} did not open"),
+            }
+        }
+    }
+
+    async fn host_with_reply(tag: &str, reply: Vec<u8>) -> (crate::testing::Env, Target) {
+        let env = crate::testing::env().await;
+        let host = format!("stream-{tag}");
+        let cfg = crate::config::HostCfg { name: host.clone(), ssh: host.clone(), ..Default::default() };
+        let conn = env.app.hosts.insert_remote_for_test(cfg).await;
+        conn.connected.store(true, std::sync::atomic::Ordering::SeqCst);
+        crate::hosts::set_ssh_fake_io(&host, move |_, _| Ok(reply.clone()));
+        (env, target_for_test(conn, "/U/o"))
+    }
+
+    fn reply_for(len: usize, body: &[u8]) -> Vec<u8> {
+        let mut out = format!("AM_OUTBOX_FILE {len}\n").into_bytes();
+        out.extend_from_slice(body);
+        out
+    }
+
+    fn binary(n: usize) -> Vec<u8> {
+        (0..n).map(|i| (i.wrapping_mul(2_654_435_761) >> 11) as u8).collect()
+    }
+
+    fn is_unreachable(e: &LcError) -> bool {
+        matches!(e, LcError::Conflict(v) if v["reason"] == "outbox_remote_unreachable")
+    }
+
+    /// 遠端下載：二進位（含 NUL、0xff、換行）逐字相同，Content-Length 就是宣告的長度。
+    #[tokio::test]
+    async fn a_remote_download_streams_binary_content_byte_for_byte() {
+        let data = binary(300_000);
+        let (_env, t) = host_with_reply("binary", reply_for(data.len(), &data)).await;
+        let resp = file(t, "f.bin", false).await.unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
+        assert_eq!(resp.headers()[header::CONTENT_LENGTH], data.len().to_string());
+        let got = axum::body::to_bytes(resp.into_body(), usize::MAX).await.unwrap();
+        assert!(got.as_ref() == data.as_slice(), "remote body differs from the file");
+    }
+
+    #[tokio::test]
+    async fn remote_sizes_at_the_head_boundary_are_exact_including_empty() {
+        for n in [0usize, 1, 63, 64, 65] {
+            let data = binary(n);
+            let (_env, t) = host_with_reply(&format!("edge{n}"), reply_for(n, &data)).await;
+            let resp = file(t, "f.bin", false).await.unwrap();
+            let got = axum::body::to_bytes(resp.into_body(), usize::MAX).await.unwrap();
+            assert_eq!(got.as_ref(), data.as_slice(), "{n} bytes");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_remote_that_sends_fewer_bytes_than_announced_fails_the_body() {
+        let (_env, t) = host_with_reply("short", reply_for(100, &binary(80))).await;
+        let resp = file(t, "f.bin", false).await.unwrap();
+        assert_eq!(resp.headers()[header::CONTENT_LENGTH], "100");
+        assert!(axum::body::to_bytes(resp.into_body(), usize::MAX).await.is_err(), "a short file must not look complete");
+    }
+
+    #[tokio::test]
+    async fn bad_remote_openings_are_refused_before_any_200() {
+        let (_e, t) = host_with_reply("too-large", b"AM_OUTBOX_TOO_LARGE 70000000\n".to_vec()).await;
+        assert!(matches!(file(t, "f.bin", false).await, Err(LcError::Conflict(v)) if v["reason"] == "file_too_large"));
+        for (tag, reply) in [
+            ("over", format!("AM_OUTBOX_FILE {}\n", MAX_BYTES + 1).into_bytes()),
+            ("nondigit", b"AM_OUTBOX_FILE 1e3\n".to_vec()),
+            ("extra", b"AM_OUTBOX_FILE 5 extra\nhello".to_vec()),
+            ("endless", vec![b'A'; 200]),
+            ("empty", Vec::new()),
+        ] {
+            let (_e, t) = host_with_reply(tag, reply).await;
+            let err = file(t, "f.bin", false).await.unwrap_err();
+            assert!(is_unreachable(&err), "{tag}: {err:?}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_remote_missing_or_withheld_file_is_not_found() {
+        let (_e, t) = host_with_reply("missing", b"AM_OUTBOX_MISSING\n".to_vec()).await;
+        assert!(matches!(file(t, "f.bin", false).await, Err(LcError::NotFound(_))));
+        let mut secret = b"SQLite format 3\0".to_vec();
+        secret.extend_from_slice(&[0u8; 48]);
+        let (_e, t) = host_with_reply("withheld", reply_for(secret.len(), &secret)).await;
+        assert!(matches!(file(t, "f.bin", false).await, Err(LcError::NotFound(_))));
+    }
+
+    /// 回應拿著的時候名額一直被佔住；client 不要了（drop body）名額就還回去。
+    #[tokio::test]
+    async fn the_download_slot_is_held_while_streaming_and_released_when_the_client_goes() {
+        let (_e, t) = host_with_reply("slot", reply_for(10, &binary(10))).await;
+        let host = "stream-slot";
+        let before = file_slot(host).available_permits();
+        let resp = file(t, "f.bin", false).await.unwrap();
+        assert_eq!(file_slot(host).available_permits(), before - 1, "streaming must hold one slot");
+        drop(resp);
+        assert_eq!(file_slot(host).available_permits(), before, "dropping the client must release it");
+    }
+
+    /// 首行與檔頭 30 秒內到不了：回 200 之前就失敗，不會讓 client 一直等。
+    #[tokio::test]
+    async fn a_remote_that_never_opens_is_cut_off_before_any_200() {
+        let (_e, t) = host_with_reply("stalled-head", reply_for(10, &binary(10))).await;
+        crate::hosts::set_ssh_stream_chunk_delay("stream-stalled-head", 1, Duration::from_secs(31));
+        tokio::time::pause();
+        let err = file(t, "f.bin", false).await.unwrap_err();
+        assert!(is_unreachable(&err), "{err:?}");
     }

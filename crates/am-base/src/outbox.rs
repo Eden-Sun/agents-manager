@@ -690,24 +690,129 @@ pub async fn file_for(app: &impl crate::outbox_remote::OutboxRemoteEnv, id: Stri
     .ok()
     .flatten();
     let Some((f, name)) = opened else { return Err(not_found()) };
-    let meta = f.metadata().map_err(|_| not_found())?;
-    if meta.len() > MAX_BYTES {
-        return Err(LcError::conflict("file_too_large", json!({"reason": "file_too_large", "size": meta.len(), "max": MAX_BYTES})));
+    let (f, len) = tokio::task::spawn_blocking(move || check_download_fd(&f).map(|len| (f, len)))
+        .await
+        .map_err(|_| not_found())?
+        .map_err(|e| match e {
+            CheckFail::TooLarge(size) => LcError::conflict("file_too_large", json!({"reason": "file_too_large", "size": size, "max": MAX_BYTES})),
+            CheckFail::NotFound | CheckFail::Unavailable => not_found(),
+        })?;
+    let is_inline = inline_req && is_inline_allowed(Path::new(&name));
+    Ok(streamed_response(&name, len, is_inline, exact_body(Vec::new(), tokio::fs::File::from_std(f), len, None, ())))
+}
+
+/// 大檔下載的檢查（本機 outbox、分享 outbox、遠端 outbox 的本機端共用）：同一個 fd 的大小上限，與檔頭 64 bytes 的內容黑名單。
+/// `read_at` 不動游標，驗完的 fd 仍從頭送。
+#[cfg(unix)]
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum CheckFail {
+    NotFound,
+    TooLarge(u64),
+    Unavailable,
+}
+
+#[cfg(unix)]
+pub(crate) fn check_download_fd(file: &std::fs::File) -> Result<u64, CheckFail> {
+    use std::os::unix::fs::FileExt as _;
+    let len = file.metadata().map_err(|_| CheckFail::Unavailable)?.len();
+    if len > MAX_BYTES {
+        return Err(CheckFail::TooLarge(len));
     }
-    let read = tokio::task::spawn_blocking(move || trusted_open::read_limited(f, MAX_BYTES)).await.map_err(|_| not_found())?;
-    let data = match read {
-        Ok(data) => data,
-        Err(trusted_open::BoundedReadError::TooLarge { observed }) => {
-            return Err(LcError::conflict("file_too_large", json!({"reason": "file_too_large", "size": observed, "max": MAX_BYTES})));
+    let mut head = [0u8; 64];
+    let mut filled = 0;
+    while filled < head.len() {
+        match file.read_at(&mut head[filled..], filled as u64) {
+            Ok(0) => break,
+            Ok(n) => filled += n,
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+            Err(_) => return Err(CheckFail::Unavailable),
         }
-        Err(trusted_open::BoundedReadError::Io) => return Err(not_found()),
-    };
-    if content_is_withheld(&data) {
-        return Err(not_found());
     }
-    let p = Path::new(&name);
-    let is_inline = inline_req && is_inline_allowed(p);
-    Ok(download_response(data, mime_of(p), &name, is_inline))
+    if content_is_withheld(&head[..filled]) {
+        return Err(CheckFail::NotFound);
+    }
+    Ok(len)
+}
+
+/// 送出 `len` bytes 的 body：`head`（已經讀過的開頭）先送，剩下從 `reader` 讀。讀滿 `len` 就結束；提早 EOF、讀取失敗或
+/// `idle` 內沒有任何資料都回 `Err`，讓 hyper 中斷連線——絕不補零，client 才知道檔案不完整。`guard` 跟著 body 一起釋放
+/// （遠端的並行名額、ssh 行程）。
+pub fn exact_body<R, G>(head: Vec<u8>, reader: R, len: u64, idle: Option<std::time::Duration>, guard: G) -> axum::body::Body
+where
+    R: tokio::io::AsyncRead + Unpin + Send + 'static,
+    G: Send + 'static,
+{
+    use tokio::io::AsyncReadExt as _;
+    struct State<R, G> {
+        head: Option<Vec<u8>>,
+        reader: R,
+        remaining: u64,
+        idle: Option<std::time::Duration>,
+        failed: bool,
+        _guard: G,
+    }
+    let remaining = len.saturating_sub(head.len() as u64);
+    let state = State { head: Some(head).filter(|h| !h.is_empty()), reader, remaining, idle, failed: false, _guard: guard };
+    let stream = futures::stream::unfold(state, |mut st| async move {
+        if st.failed {
+            return None;
+        }
+        if let Some(h) = st.head.take() {
+            return Some((Ok(axum::body::Bytes::from(h)), st));
+        }
+        if st.remaining == 0 {
+            return None;
+        }
+        let mut buf = vec![0u8; st.remaining.min(EXACT_CHUNK) as usize];
+        let read = match st.idle {
+            Some(d) => tokio::time::timeout(d, st.reader.read(&mut buf))
+                .await
+                .unwrap_or_else(|_| Err(std::io::Error::new(std::io::ErrorKind::TimedOut, "outbox file went idle"))),
+            None => st.reader.read(&mut buf).await,
+        };
+        match read {
+            Ok(0) => {
+                st.failed = true;
+                Some((Err(std::io::Error::new(std::io::ErrorKind::UnexpectedEof, "outbox file ended before its announced size")), st))
+            }
+            Ok(n) => {
+                buf.truncate(n);
+                st.remaining -= n as u64;
+                Some((Ok(axum::body::Bytes::from(buf)), st))
+            }
+            Err(e) => {
+                st.failed = true;
+                Some((Err(e), st))
+            }
+        }
+    });
+    axum::body::Body::from_stream(stream)
+}
+
+const EXACT_CHUNK: u64 = 64 * 1024;
+
+/// 下載回應：長度是驗證當下量到的 `len`（`Content-Length`），body 由 [`exact_body`] 串出來。
+pub fn streamed_response(name: &str, len: u64, inline: bool, body: axum::body::Body) -> Response {
+    let disposition = if inline { content_disposition_inline(name) } else { content_disposition(name) };
+    let mut resp = (
+        StatusCode::OK,
+        [
+            (header::CONTENT_TYPE, mime_of(Path::new(name)).to_string()),
+            (header::CONTENT_DISPOSITION, disposition),
+            (header::CONTENT_LENGTH, len.to_string()),
+            (header::CACHE_CONTROL, "private, no-store".to_string()),
+            (header::X_CONTENT_TYPE_OPTIONS, "nosniff".to_string()),
+        ],
+        body,
+    )
+        .into_response();
+    if inline {
+        resp.headers_mut().insert(
+            header::CONTENT_SECURITY_POLICY,
+            header::HeaderValue::from_static("sandbox; default-src 'none'"),
+        );
+    }
+    resp
 }
 
 fn download_response(data: Vec<u8>, mime: &str, name: &str, inline: bool) -> Response {
@@ -742,9 +847,7 @@ pub async fn share_file(app: &impl OutboxEnv, bot_id: &str, requested: &str) -> 
 /// 只讀檔頭 64 bytes 做內容黑名單（`read_at`，不動游標），之後把**同一個 fd** 包成串流 body 送出。
 #[cfg(unix)]
 pub async fn share_file_stream(app: &impl OutboxEnv, bot_id: &str, requested: &str) -> Result<Response, ShareFileError> {
-    use std::os::unix::fs::{FileExt as _, MetadataExt as _};
-    use tokio::io::AsyncReadExt as _;
-
+    use std::os::unix::fs::MetadataExt as _;
     let place = app.bot_place(bot_id).await.map_err(|e| match e {
         BotLookup::BotMissing | BotLookup::ProjectMissing => ShareFileError::NotFound,
         BotLookup::BotUnavailable | BotLookup::ProjectUnavailable => ShareFileError::Unavailable,
@@ -759,41 +862,17 @@ pub async fn share_file_stream(app: &impl OutboxEnv, bot_id: &str, requested: &s
     let (file, name, len) = tokio::task::spawn_blocking(move || {
         let owner = std::fs::metadata(&data_dir).map_err(|_| ShareFileError::Unavailable)?.uid();
         let (file, name) = open_share_outbox_entry(&data_dir, &file_bot, &requested, Some(owner))?;
-        let len = file.metadata().map_err(|_| ShareFileError::Unavailable)?.len();
-        if len > MAX_BYTES {
-            return Err(ShareFileError::TooLarge);
-        }
-        let mut head = [0u8; 64];
-        let mut filled = 0;
-        while filled < head.len() {
-            match file.read_at(&mut head[filled..], filled as u64) {
-                Ok(0) => break,
-                Ok(n) => filled += n,
-                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
-                Err(_) => return Err(ShareFileError::Unavailable),
-            }
-        }
-        if content_is_withheld(&head[..filled]) {
-            return Err(ShareFileError::NotFound);
-        }
+        let len = check_download_fd(&file).map_err(|e| match e {
+            CheckFail::NotFound => ShareFileError::NotFound,
+            CheckFail::TooLarge(_) => ShareFileError::TooLarge,
+            CheckFail::Unavailable => ShareFileError::Unavailable,
+        })?;
         Ok((file, name, len))
     })
     .await
     .map_err(|_| ShareFileError::Unavailable)??;
 
-    let stream = tokio_util::io::ReaderStream::new(tokio::fs::File::from_std(file).take(len));
-    Ok((
-        StatusCode::OK,
-        [
-            (header::CONTENT_TYPE, mime_of(Path::new(&name)).to_string()),
-            (header::CONTENT_DISPOSITION, content_disposition(&name)),
-            (header::CONTENT_LENGTH, len.to_string()),
-            (header::CACHE_CONTROL, "private, no-store".to_string()),
-            (header::X_CONTENT_TYPE_OPTIONS, "nosniff".to_string()),
-        ],
-        axum::body::Body::from_stream(stream),
-    )
-        .into_response())
+    Ok(streamed_response(&name, len, false, exact_body(Vec::new(), tokio::fs::File::from_std(file), len, None, ())))
 }
 
 /// 整份讀進記憶體的版本（同一條 fd-bound 鏈、同樣的上限與黑名單），回（檔名, 內容）。`.svg` 檢查用；分享頁下載走 [`share_file_stream`]。

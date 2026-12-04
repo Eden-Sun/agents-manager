@@ -277,7 +277,8 @@ export class HttpTransport implements Transport {
             : { reason: plainReason(parsed) || res.statusText }
         throw new ApiError(res.status, body, `GET ${path} failed (${res.status})`)
       }
-      return URL.createObjectURL(await untilAborted(res.blob(), ctl.signal))
+      timers.clearTimeout(timeoutId)
+      return URL.createObjectURL(await res.blob())
     } catch (e) {
       if (timedOut) throw new Error(t('GET {path} 逾時：{sec} 秒沒有回應', { path, sec: limitMs / 1000 }))
       throw e

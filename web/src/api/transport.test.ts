@@ -228,6 +228,63 @@ test('blobUrl 掛住不回：GET 有期限會逾時丟錯，計時器清掉', as
   assert.equal(timers.pending(), 0)
 })
 
+const settle = () => new Promise((r) => setTimeout(r, 0))
+
+test('blobUrl 收到 header 就解除逾時：body 超過 30 秒仍成功（大檔串流）', async () => {
+  const timers = fakeTimers()
+  const t = new HttpTransport({ timers })
+  let finish: (b: Blob) => void = () => {}
+  globalThis.fetch = (async () => ({
+    ok: true,
+    status: 200,
+    statusText: '200',
+    blob: () => new Promise<Blob>((resolve) => (finish = resolve)),
+  })) as unknown as typeof fetch
+  const realCreate = URL.createObjectURL
+  URL.createObjectURL = () => 'blob:stream-ok'
+  try {
+    const pending = t.blobUrl('/bots/b1/outbox/file?path=a.mp4')
+    await settle()
+    assert.equal(timers.pending(), 0, 'header 到了就不該還留著逾時計時器')
+    timers.fireAll()
+    finish(new Blob(['x']))
+    assert.equal(await pending, 'blob:stream-ok')
+  } finally {
+    URL.createObjectURL = realCreate
+  }
+})
+
+test('blobUrl body 中途失敗：照實丟出錯誤（不是逾時），不會一直轉', async () => {
+  const timers = fakeTimers()
+  const t = new HttpTransport({ timers })
+  globalThis.fetch = (async () => ({
+    ok: true,
+    status: 200,
+    statusText: '200',
+    blob: () => Promise.reject(new TypeError('network error')),
+  })) as unknown as typeof fetch
+  const out = await outcomeAfterTick(t.blobUrl('/bots/b1/outbox/file?path=a.mp4'))
+  assert.ok(out instanceof TypeError && /network error/.test(out.message), String(out))
+  assert.equal(timers.pending(), 0)
+})
+
+test('blobUrl 錯誤回應的 body 掛住：讀取仍有期限，逾時丟錯', async () => {
+  const timers = fakeTimers()
+  const t = new HttpTransport({ timers })
+  globalThis.fetch = (async () => ({
+    ok: false,
+    status: 500,
+    statusText: '500',
+    text: () => new Promise<string>(() => {}),
+  })) as unknown as typeof fetch
+  const pending = t.blobUrl('/bots/b1/outbox/file?path=a.mp4')
+  await settle()
+  timers.fireAll()
+  const out = await outcomeAfterTick(pending)
+  assert.ok(out instanceof Error && /逾時/.test(out.message), String(out))
+  assert.equal(timers.pending(), 0)
+})
+
 test('FormData 原樣送出，不加 JSON Content-Type（讓瀏覽器帶 multipart boundary）', async () => {
   let seen: RequestInit | undefined
   globalThis.fetch = (async (_input: string, init?: RequestInit) => {

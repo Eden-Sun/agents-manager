@@ -573,3 +573,100 @@
         unmark_share_keep(&env.app.data_dir, &bot.id);
         assert!(victim.join(SHARE_KEEP_MARK).exists(), "解除標記刪到了符號連結另一頭");
     }
+
+    fn q(path: &str) -> Query<std::collections::HashMap<String, String>> {
+        Query([("path".to_string(), path.to_string())].into_iter().collect())
+    }
+
+    /// 本機大檔：一段一段送，長度就是驗證當下的 fstat，body 原樣。
+    #[tokio::test]
+    async fn file_for_streams_a_large_local_file_with_its_exact_length() {
+        let env = crate::testing::env().await;
+        let bot = crate::testing::claude_bot(&env.app, &env.project_id, "stream big").await;
+        let outbox = ensure(&env.app.data_dir, &bot.id).unwrap();
+        let data: Vec<u8> = (0..3 * 1024 * 1024u32).map(|i| (i.wrapping_mul(2_654_435_761) >> 13) as u8).collect();
+        std::fs::write(outbox.join("big.bin"), &data).unwrap();
+        let resp = file(State(env.app.clone()), UrlPath(bot.id.clone()), q("big.bin")).await.unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
+        assert_eq!(resp.headers()[header::CONTENT_LENGTH], data.len().to_string());
+        assert!(resp.headers()[header::CONTENT_DISPOSITION].to_str().unwrap().starts_with("attachment;"));
+        let got = axum::body::to_bytes(resp.into_body(), usize::MAX).await.unwrap();
+        assert!(got.as_ref() == data.as_slice(), "local body differs from the file");
+    }
+
+    #[tokio::test]
+    async fn file_for_empty_file_is_an_empty_200() {
+        let env = crate::testing::env().await;
+        let bot = crate::testing::claude_bot(&env.app, &env.project_id, "stream empty").await;
+        let outbox = ensure(&env.app.data_dir, &bot.id).unwrap();
+        std::fs::write(outbox.join("empty.txt"), b"").unwrap();
+        let resp = file(State(env.app.clone()), UrlPath(bot.id.clone()), q("empty.txt")).await.unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
+        assert_eq!(resp.headers()[header::CONTENT_LENGTH], "0");
+        assert!(axum::body::to_bytes(resp.into_body(), 16).await.unwrap().is_empty());
+    }
+
+    /// 送到一半被截短：body 出錯，不能悄悄結束成一個看起來完整的 200。
+    #[tokio::test]
+    async fn a_local_file_cut_short_while_streaming_fails_the_body() {
+        let env = crate::testing::env().await;
+        let bot = crate::testing::claude_bot(&env.app, &env.project_id, "stream cut").await;
+        let outbox = ensure(&env.app.data_dir, &bot.id).unwrap();
+        std::fs::write(outbox.join("cut.bin"), vec![7u8; 200_000]).unwrap();
+        let resp = file(State(env.app.clone()), UrlPath(bot.id.clone()), q("cut.bin")).await.unwrap();
+        let f = std::fs::OpenOptions::new().write(true).open(outbox.join("cut.bin")).unwrap();
+        f.set_len(10).unwrap();
+        drop(f);
+        assert!(axum::body::to_bytes(resp.into_body(), usize::MAX).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn file_for_inline_keeps_its_headers_and_sandbox() {
+        let env = crate::testing::env().await;
+        let bot = crate::testing::claude_bot(&env.app, &env.project_id, "stream inline").await;
+        let outbox = ensure(&env.app.data_dir, &bot.id).unwrap();
+        std::fs::write(outbox.join("pic.png"), b"\x89PNG\r\n\x1a\nrest").unwrap();
+        std::fs::write(outbox.join("blob.bin"), b"raw").unwrap();
+        let inline = |path: &str| {
+            Query([("path".to_string(), path.to_string()), ("inline".to_string(), "1".to_string())].into_iter().collect())
+        };
+        let resp = file(State(env.app.clone()), UrlPath(bot.id.clone()), inline("pic.png")).await.unwrap();
+        assert_eq!(resp.headers()[header::CONTENT_TYPE], "image/png");
+        assert!(resp.headers()[header::CONTENT_DISPOSITION].to_str().unwrap().starts_with("inline;"));
+        assert_eq!(resp.headers()[header::CONTENT_SECURITY_POLICY], "sandbox; default-src 'none'");
+        assert_eq!(resp.headers()[header::X_CONTENT_TYPE_OPTIONS], "nosniff");
+        assert_eq!(resp.headers()[header::CACHE_CONTROL], "private, no-store");
+        let resp = file(State(env.app.clone()), UrlPath(bot.id.clone()), inline("blob.bin")).await.unwrap();
+        assert!(resp.headers()[header::CONTENT_DISPOSITION].to_str().unwrap().starts_with("attachment;"));
+        assert!(resp.headers().get(header::CONTENT_SECURITY_POLICY).is_none());
+    }
+
+    #[tokio::test]
+    async fn file_for_refuses_withheld_or_oversize_files_before_sending() {
+        let env = crate::testing::env().await;
+        let bot = crate::testing::claude_bot(&env.app, &env.project_id, "stream refuse").await;
+        let outbox = ensure(&env.app.data_dir, &bot.id).unwrap();
+        std::fs::write(outbox.join("key.pem"), b"-----BEGIN PRIVATE KEY-----\nabc\n").unwrap();
+        assert!(matches!(file(State(env.app.clone()), UrlPath(bot.id.clone()), q("key.pem")).await, Err(LcError::NotFound(_))));
+        let f = std::fs::File::create(outbox.join("huge.bin")).unwrap();
+        f.set_len(MAX_BYTES + 1).unwrap();
+        drop(f);
+        match file(State(env.app.clone()), UrlPath(bot.id.clone()), q("huge.bin")).await {
+            Err(LcError::Conflict(v)) => assert_eq!(v["reason"], "file_too_large"),
+            _ => panic!("oversize file was not refused"),
+        }
+    }
+
+    /// 沒有任何 byte 超過一分鐘：body 中止（只在等來源時計時，client 慢慢讀不算）。
+    #[tokio::test(start_paused = true)]
+    async fn a_body_with_no_bytes_for_a_minute_is_aborted() {
+        struct Stall;
+        impl tokio::io::AsyncRead for Stall {
+            fn poll_read(self: std::pin::Pin<&mut Self>, _: &mut std::task::Context<'_>, _: &mut tokio::io::ReadBuf<'_>) -> std::task::Poll<std::io::Result<()>> {
+                std::task::Poll::Pending
+            }
+        }
+        let body = exact_body(Vec::new(), Stall, 10, Some(std::time::Duration::from_secs(60)), ());
+        assert!(axum::body::to_bytes(body, usize::MAX).await.is_err());
+    }
+

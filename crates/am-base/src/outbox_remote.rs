@@ -5,7 +5,7 @@
 //!
 //! - 只列 outbox 最上層的一般檔（`find -type f` 的語意：符號連結不算）；outbox 路徑任一元件是符號連結就整個不列。
 //! - 跟本機同一套擋法：`outbox::withheld_name`（私鑰／憑證／DB／隱藏檔）不列也不給，內容開頭像私鑰或 SQLite 的也一樣。
-//! - 下載只收單一層檔名（沒有 `/`、不以 `.` 開頭），大小上限同本機；內容用 base64 傳回來，二進位檔不會被 UTF-8 弄壞。
+//! - 下載只收單一層檔名（沒有 `/`、不以 `.` 開頭），大小上限同本機；內容以 ssh 串流原樣傳回來（不經 base64），二進位檔不會被 UTF-8 弄壞。
 //! - 遠端沒有 AGM 的 `outbox-gc`：每次列表時順手刪掉超過一小時（[`crate::outbox::TTL_SECS`]，mtime 與 ctime 都要過）的檔，跟本機的承諾一致。
 
 use std::sync::Arc;
@@ -13,16 +13,18 @@ use std::time::Duration;
 
 use axum::http::{header, StatusCode};
 use axum::response::{IntoResponse, Response};
-use base64::Engine as _;
 use serde_json::json;
 
 use crate::hosts::{sh_quote, HostConn};
 use crate::lc_error::LcError;
-use crate::outbox::{content_is_withheld, content_disposition, mime_of, withheld_name, MAX_BYTES, MAX_ENTRIES, TTL_SECS};
+use crate::hosts::SshStream;
+use crate::outbox::{content_is_withheld, exact_body, is_inline_allowed, streamed_response, withheld_name, MAX_BYTES, MAX_ENTRIES, TTL_SECS};
 
-/// 下載大檔走 base64 會比較久；列表很快。
 const LIST_TIMEOUT: Duration = Duration::from_secs(30);
-const FILE_TIMEOUT: Duration = Duration::from_secs(180);
+/// 下載：首行與檔頭 64 bytes 要在這段時間內到齊（回 200 之前）。
+const FILE_HEAD_TIMEOUT: Duration = Duration::from_secs(30);
+/// 下載：回 200 之後，兩次讀取之間連續這麼久沒有任何 byte 就中止（body 出錯）。只算等遠端來資料的時間。
+const FILE_IDLE_TIMEOUT: Duration = Duration::from_secs(60);
 
 /// 每台遠端主機同時進行的 outbox 取檔 ssh 數。網頁一次要幾十張縮圖時，不限的話每張各開一條 ssh session，
 /// 超過 sshd／ControlMaster 的 MaxSessions（預設 10）就被拒絕，整批變成 `outbox_remote_unreachable`。超過的排隊等。
@@ -31,7 +33,7 @@ pub const FILE_SLOTS: usize = 4;
 static FILE_SEMS: std::sync::Mutex<Option<std::collections::HashMap<String, Arc<tokio::sync::Semaphore>>>> =
     std::sync::Mutex::new(None);
 
-fn file_slot(host: &str) -> Arc<tokio::sync::Semaphore> {
+pub fn file_slot(host: &str) -> Arc<tokio::sync::Semaphore> {
     let mut g = FILE_SEMS.lock().unwrap_or_else(|e| e.into_inner());
     g.get_or_insert_with(Default::default)
         .entry(host.to_string())
@@ -389,11 +391,13 @@ pub fn file_script(dir: &str, name: &str) -> String {
 }
 
 /// 下載腳本。**先開 fd、再對同一個 fd 驗、只從這個 fd 讀**（#768）：遠端 bot 對自己的 outbox 有寫入權，
-/// 「`-L` 檢查 → `base64 < "$F"`」是兩次路徑操作，中間能把檔案（或整個目錄）換成指到 `~/.codex/auth.json` 的符號連結。
+/// 「`-L` 檢查 → `cat "$F"`」是兩次路徑操作，中間能把檔案（或整個目錄）換成指到 `~/.codex/auth.json` 的符號連結。
 /// 現在 `{{ … }} 3< "$F"` 先把檔案開在 fd 3（開的當下跟著連結走也沒關係），之後再驗：`$D`、`$F` 此刻都不是符號連結、`$F` 是一般檔案，
 /// 而且 `$F` 跟 fd 3 是同一個檔（GNU：`-ef` 比 dev＋inode；BSD/macOS 的 `/dev/fd/N` 經 devfs 顯示 device 不同，改由 `lsof` 比較 fd 3 與重開路徑的 fd 4 之 device＋inode；無法確認就拒絕）。開檔那一刻 `$F` 若是連結，
 /// fd 指到的是連結目標，之後不管 `$F` 被換成什麼，只要 device 或 inode 對不上就拒絕；開完才換成連結則 `-L` 擋下。內容只從 fd 讀，`head -c` 封頂
 /// （超過上限由呼叫端判 `file_too_large`），不再事先 `wc -c "$F"`。開檔失敗（不存在、沒權限）也是 MISSING。
+/// 輸出是串流：首行 `AM_OUTBOX_FILE <sz>`（之後就是 `sz` bytes 原始內容，不經 base64）、`AM_OUTBOX_TOO_LARGE <sz>`、或 `AM_OUTBOX_MISSING`。
+/// `sz` 取自 fd 3 的 `stat`，呼叫端當不可信：只收十進位、不超過上限。
 ///
 /// `gap` 是測試用的插入點（正式永遠是空字串）：在開檔之後、驗證之前跑一段，模擬 bot 在那一瞬間換檔。
 pub fn file_script_gap(dir: &str, name: &str, gap: &str) -> String {
@@ -425,13 +429,21 @@ if stat -c %Y . >/dev/null 2>&1; then G=1; else G=; fi
 if ! am_dir_same || [ -L "$F" ] || [ ! -f "$F" ]; then printf 'AM_OUTBOX_MISSING\n'; exit 0; fi
 {after_path_checks}
 if ! am_same || ! am_singlelink; then printf 'AM_OUTBOX_MISSING\n'; exit 0; fi
-printf 'AM_OUTBOX_FILE\n'
-head -c {cap} <&3 | base64
+if [ -n "$G" ]; then
+  sz=$(stat -L -c '%s' /dev/fd/3 2>/dev/null)
+else
+  sz=$(stat -L -f '%z' /dev/fd/3 2>/dev/null)
+fi
+case "$sz" in ''|*[!0-9]*) printf 'AM_OUTBOX_MISSING\n'; exit 0;; esac
+if [ "$sz" -gt {cap} ]; then printf 'AM_OUTBOX_TOO_LARGE %s\n' "$sz"; exit 0; fi
+printf 'AM_OUTBOX_FILE %s\n' "$sz"
+if [ "$sz" -gt 0 ]; then head -c "$sz" <&3; fi
+exit 0
 }} 2>/dev/null 3< "$F" || printf 'AM_OUTBOX_MISSING\n'
 "#,
         d = sh_quote(dir),
         n = sh_quote(name),
-        cap = MAX_BYTES + 1,
+        cap = MAX_BYTES,
         gap = gap,
         after_path_checks = after_path_checks,
         helpers = file_identity_helpers(lsof_path),
@@ -439,25 +451,45 @@ head -c {cap} <&3 | base64
     )
 }
 
-pub enum Fetched {
+/// 下載開頭：`file()` 回 200 之前先讀完的部分。
+pub enum Opening {
     Missing,
     TooLarge(u64),
-    File(Vec<u8>),
+    File { len: u64, head: Vec<u8> },
 }
 
-pub fn parse_file(out: &str) -> Option<Fetched> {
-    let (head, rest) = out.split_once('\n').unwrap_or((out, ""));
-    if head == "AM_OUTBOX_MISSING" {
-        return Some(Fetched::Missing);
+/// 讀首行（限長，遠端說什麼都不信）與檔頭 64 bytes。協定錯誤或中途斷線回 `None`。
+pub async fn read_opening(stream: &mut SshStream) -> Option<Opening> {
+    use tokio::io::AsyncReadExt as _;
+    let mut line = Vec::new();
+    loop {
+        let b = stream.read_u8().await.ok()?;
+        if b == b'\n' {
+            break;
+        }
+        if line.len() >= 64 {
+            return None;
+        }
+        line.push(b);
     }
-    if let Some(n) = head.strip_prefix("AM_OUTBOX_TOO_LARGE ") {
-        return Some(Fetched::TooLarge(n.trim().parse().unwrap_or(0)));
+    let line = std::str::from_utf8(&line).ok()?.trim_end();
+    if line == "AM_OUTBOX_MISSING" {
+        return Some(Opening::Missing);
     }
-    if head != "AM_OUTBOX_FILE" {
+    if let Some(n) = line.strip_prefix("AM_OUTBOX_TOO_LARGE ") {
+        return digits(n).map(Opening::TooLarge);
+    }
+    let len = digits(line.strip_prefix("AM_OUTBOX_FILE ")?)?;
+    if len > MAX_BYTES {
         return None;
     }
-    let b64: String = rest.chars().filter(|c| !c.is_ascii_whitespace()).collect();
-    base64::engine::general_purpose::STANDARD.decode(b64).ok().map(Fetched::File)
+    let mut head = vec![0u8; len.min(64) as usize];
+    stream.read_exact(&mut head).await.ok()?;
+    Some(Opening::File { len, head })
+}
+
+fn digits(s: &str) -> Option<u64> {
+    (!s.is_empty() && s.len() <= 20 && s.bytes().all(|b| b.is_ascii_digit())).then(|| s.parse().ok()).flatten()
 }
 
 pub async fn file(t: Target, requested: &str, inline: bool) -> Result<Response, LcError> {
@@ -466,51 +498,31 @@ pub async fn file(t: Target, requested: &str, inline: bool) -> Result<Response, 
     }
     let not_found = || LcError::NotFound("file".into());
     let name = safe_name(&t.dir, requested).ok_or_else(not_found)?;
-    let _permit = file_slot(&t.conn.name).acquire_owned().await.ok();
-    let out = t
+    let permit = file_slot(&t.conn.name).acquire_owned().await.ok();
+    let mut stream = t
         .conn
-        .ssh_exec_timeout(&file_script(&t.dir, name), FILE_TIMEOUT)
+        .ssh_stream(&file_script(&t.dir, name), &[])
         .await
-        .map_err(|_| LcError::conflict("outbox_remote_unreachable", json!({"reason": "outbox_remote_unreachable", "host": t.conn.name})))?;
-    let data = match parse_file(&out) {
-        Some(Fetched::File(data)) => data,
-        Some(Fetched::TooLarge(size)) => {
+        .map_err(|_| unreachable(&t.conn.name))?;
+    let opening = tokio::time::timeout(FILE_HEAD_TIMEOUT, read_opening(&mut stream))
+        .await
+        .ok()
+        .flatten()
+        .ok_or_else(|| unreachable(&t.conn.name))?;
+    let (len, head) = match opening {
+        Opening::Missing => return Err(not_found()),
+        Opening::TooLarge(size) => {
             return Err(LcError::conflict("file_too_large", json!({"reason": "file_too_large", "size": size, "max": MAX_BYTES})))
         }
-        Some(Fetched::Missing) | None => return Err(not_found()),
+        Opening::File { len, head } => (len, head),
     };
-    if data.len() as u64 > MAX_BYTES {
-        return Err(LcError::conflict("file_too_large", json!({"reason": "file_too_large", "size": data.len(), "max": MAX_BYTES})));
-    }
-    if content_is_withheld(&data) {
+    if content_is_withheld(&head) {
         return Err(not_found());
     }
     let download_name = std::path::Path::new(name).file_name().and_then(std::ffi::OsStr::to_str).unwrap_or(name);
-    let p = std::path::Path::new(download_name);
-    let is_inline = inline && crate::outbox::is_inline_allowed(p);
-    let disposition = if is_inline {
-        crate::outbox::content_disposition_inline(download_name)
-    } else {
-        content_disposition(download_name)
-    };
-    let mut resp = (
-        StatusCode::OK,
-        [
-            (header::CONTENT_TYPE, mime_of(p).to_string()),
-            (header::CONTENT_DISPOSITION, disposition),
-            (header::CACHE_CONTROL, "private, no-store".to_string()),
-            (header::X_CONTENT_TYPE_OPTIONS, "nosniff".to_string()),
-        ],
-        data,
-    )
-        .into_response();
-    if is_inline {
-        resp.headers_mut().insert(
-            header::CONTENT_SECURITY_POLICY,
-            header::HeaderValue::from_static("sandbox; default-src 'none'"),
-        );
-    }
-    Ok(resp)
+    let is_inline = inline && is_inline_allowed(std::path::Path::new(download_name));
+    let body = exact_body(head, stream, len, Some(FILE_IDLE_TIMEOUT), permit);
+    Ok(streamed_response(download_name, len, is_inline, body))
 }
 
 #[cfg(unix)]
