@@ -2059,3 +2059,10 @@ bot 其實還在正常回合（codex 7d 寫 0、codex-sol 還在回）。
 - **按「壓縮」**：三種都送既有的 `/compact`（`POST /bots/{id}/compact`）。agy 的 `/compact` 已由 agy 1.5.25 的說明文字確認（「`/compact` on its own summarizes the conversation and ends the turn」）。按下後顯示「壓縮中…」直到 `compacting_since` 出現或 30 秒。
 - **✕**：這顆 bot 在本分頁不再出現，直到用量降回 30 萬以下才重新允許（sessionStorage）。
 - 沒做：保溫規則（另票 #2324）、自動壓縮。
+
+## 主力保溫 58＋58、熱壓 20 萬、claude 預設 40 萬（2026-12-05，#2324）
+
+- 使用者裁示：「那我要 58 分鐘做保溫，之後重置，58 後才對 200K 做壓縮」。熱壓改成保溫之後再 58 分（約錨點後第 114–116 分），不再是從錨點算的 110 分；context 門檻改成絕對 20 萬 token，不再是 30%。
+- 取捨：保溫後的熱壓視窗是 cache 年齡 56–58 分（留 2 分 TTL 餘裕，巡邏 30 秒一次）；不是精確的第 58 分，因為剛好 58 分時剩餘已不足 2 分，巡邏接不上。
+- claude 預設 context 40 萬只補 `CLAUDE_CODE_AUTO_COMPACT_WINDOW`，不改模型、不加 `[1m]`；既有 claude bot 的 policy_rev 會變，顯示「待套用（需重啟）」，不會自動重啟。
+- 冰凍（不用保溫）路徑仍是 30%，不動。角色 policy 明確設的 `hot_compact_after_min`（從錨點算）與 `hot_compact_min_pct`（百分比）照舊。

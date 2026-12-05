@@ -77,31 +77,29 @@ pub fn effective_for_kind(kind: &str, bot_override: Option<&RuntimeSettings>, ro
     effective_for_bot(kind, false, bot_override, role)
 }
 
-/// 保溫／熱壓真正用的門檻（秒與百分比），缺的用現有常數。
+/// 保溫／熱壓真正用的門檻。`warm_compact_after_secs`／`min_context_pct` 只在角色 policy 或 bot 覆寫明確設了才有值；
+/// `None`＝預設規則（保溫後熱壓、claude 用 token 門檻，#2324）。
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct KeepWarmTuning {
     /// `Some(true)`／`Some(false)`＝強制開／關；`None`＝跟主力預設。
     pub enabled: Option<bool>,
     pub keep_warm_after_secs: i64,
-    pub warm_compact_after_secs: i64,
+    /// 明確設了 `hot_compact_after_min`（有效）：熱壓照舊從錨點算這麼多秒。
+    pub warm_compact_after_secs: Option<i64>,
+    /// 明確設了 `hot_compact_min_pct`：熱壓要超過的 context 百分比。
     pub min_context_pct: Option<f64>,
 }
 
 impl Effective {
-    /// 換成保溫門檻。`default_min_pct` 是這個 kind 原本的熱壓門檻（claude 30、其他 None）。
-    /// 分鐘值只在 5..=59（保溫）與 > 保溫分鐘（熱壓）時才採用，否則退回預設（驗證已擋，這裡是保險）。
-    pub fn keep_warm_tuning(&self, default_keep_warm_secs: i64, default_compact_secs: i64, default_min_pct: Option<f64>) -> KeepWarmTuning {
+    /// 換成保溫門檻。分鐘值只在 5..=59（保溫）與 > 保溫分鐘（熱壓）時才採用，否則退回預設（驗證已擋，這裡是保險）。
+    pub fn keep_warm_tuning(&self, default_keep_warm_secs: i64) -> KeepWarmTuning {
         let keep = self.keep_warm_after_min.filter(|m| (5..=59).contains(m)).map(|m| m * 60).unwrap_or(default_keep_warm_secs);
-        let compact = self
-            .hot_compact_after_min
-            .filter(|m| *m > keep / 60)
-            .map(|m| m * 60)
-            .unwrap_or(default_compact_secs);
+        let compact = self.hot_compact_after_min.filter(|m| *m > keep / 60).map(|m| m * 60);
         KeepWarmTuning {
             enabled: self.keep_warm,
             keep_warm_after_secs: keep,
             warm_compact_after_secs: compact,
-            min_context_pct: self.hot_compact_min_pct.map(|p| p as f64).or(default_min_pct),
+            min_context_pct: self.hot_compact_min_pct.map(|p| p as f64),
         }
     }
 }
@@ -136,8 +134,8 @@ mod tests {
 
         let none = effective(None, None);
         assert_eq!(none, Effective::default());
-        let t = none.keep_warm_tuning(58 * 60, 110 * 60, Some(30.0));
-        assert_eq!((t.enabled, t.keep_warm_after_secs, t.warm_compact_after_secs, t.min_context_pct), (None, 58 * 60, 110 * 60, Some(30.0)));
+        let t = none.keep_warm_tuning(58 * 60);
+        assert_eq!((t.enabled, t.keep_warm_after_secs, t.warm_compact_after_secs, t.min_context_pct), (None, 58 * 60, None, None));
 
         let r = effective(None, Some(&role));
         assert_eq!((r.context_tokens, r.keep_warm, r.keep_warm_after_min), (Some(200_000), Some(true), Some(30)));
@@ -152,11 +150,11 @@ mod tests {
     #[test]
     fn tuning_uses_effective_values_and_falls_back_when_inconsistent() {
         let e = effective(None, Some(&s(r#"{"keep_warm_after_min": 30, "hot_compact_after_min": 50, "hot_compact_min_pct": 60}"#)));
-        let t = e.keep_warm_tuning(58 * 60, 110 * 60, None);
-        assert_eq!((t.keep_warm_after_secs, t.warm_compact_after_secs, t.min_context_pct), (30 * 60, 50 * 60, Some(60.0)));
+        let t = e.keep_warm_tuning(58 * 60);
+        assert_eq!((t.keep_warm_after_secs, t.warm_compact_after_secs, t.min_context_pct), (30 * 60, Some(50 * 60), Some(60.0)));
 
         let bad = effective(None, Some(&s(r#"{"keep_warm_after_min": 30, "hot_compact_after_min": 20}"#)));
-        assert_eq!(bad.keep_warm_tuning(58 * 60, 110 * 60, None).warm_compact_after_secs, 110 * 60);
+        assert_eq!(bad.keep_warm_tuning(58 * 60).warm_compact_after_secs, None, "熱壓時間不合法：退回預設規則");
     }
 
     #[test]
@@ -166,13 +164,13 @@ mod tests {
         assert_eq!(effective_for_kind("agy", None, None).context_tokens, Some(400_000));
         assert_eq!(effective_for_kind("agy", None, Some(&role)).context_tokens, Some(300_000), "角色 policy 蓋過預設");
         assert_eq!(effective_for_kind("agy", Some(&ov), Some(&role)).context_tokens, Some(500_000), "bot 覆寫最優先");
-        assert_eq!(effective_for_kind("claude", None, None).context_tokens, None);
+        assert_eq!(effective_for_kind("claude", None, None).context_tokens, Some(400_000), "#2324：claude 預設 40 萬");
         assert_eq!(effective_for_kind("codex", None, None).context_tokens, None);
 
         assert_eq!(effective_for_bot("claude", true, None, None).context_tokens, Some(400_000));
         assert_eq!(effective_for_bot("claude", true, None, Some(&role)).context_tokens, Some(300_000));
         assert_eq!(effective_for_bot("claude", true, Some(&ov), Some(&role)).context_tokens, Some(500_000));
-        assert_eq!(effective_for_bot("claude", false, None, None).context_tokens, None);
+        assert_eq!(effective_for_bot("claude", false, None, None).context_tokens, Some(400_000));
         assert_eq!(effective_for_bot("codex", true, None, None).context_tokens, Some(400_000));
     }
 

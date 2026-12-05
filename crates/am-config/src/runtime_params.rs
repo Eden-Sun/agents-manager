@@ -16,15 +16,17 @@ pub fn context_window(kind: &str) -> u32 {
     }
 }
 
-/// bot 覆寫與角色 policy 都沒設時，這個 kind 的預設 context 上限（自動壓縮門檻）。agy 沒有 statusLine 的視窗數字，預設 400k（同 codex）。
-/// claude／codex 不設＝`None`（行為不變）。只影響門檻，不產生啟動參數（`launch_params` 對 agy 本來就不補）。
+/// bot 覆寫與角色 policy 都沒設時，這個 kind 的預設 context 上限（自動壓縮門檻）：claude（#2324）、agy 與分享 bot 都是 40 萬。
+/// codex 不設＝`None`（行為不變）。只影響門檻；claude 預設的啟動參數見 `runtime_overlay::build_overlay`（不帶 `[1m]`）。
 pub fn default_context_tokens(kind: &str) -> Option<u32> {
     default_context_tokens_for(kind, false)
 }
 
+pub const CLAUDE_DEFAULT_CONTEXT_TOKENS: u32 = 400_000;
+
 pub fn default_context_tokens_for(kind: &str, is_share_bot: bool) -> Option<u32> {
-    if is_share_bot || kind == "agy" {
-        Some(400_000)
+    if is_share_bot || kind == "agy" || kind == "claude" {
+        Some(CLAUDE_DEFAULT_CONTEXT_TOKENS)
     } else {
         None
     }
@@ -72,10 +74,10 @@ mod tests {
         assert_eq!(context_window("agy"), 1_048_576);
         assert_eq!(context_window("grok"), 0);
         assert_eq!(default_context_tokens("agy"), Some(400_000));
-        assert_eq!(default_context_tokens("claude"), None);
+        assert_eq!(default_context_tokens("claude"), Some(400_000), "#2324：claude 預設 40 萬");
         assert_eq!(default_context_tokens("codex"), None);
         assert_eq!(default_context_tokens_for("claude", true), Some(400_000));
-        assert_eq!(default_context_tokens_for("claude", false), None);
+        assert_eq!(default_context_tokens_for("claude", false), Some(400_000));
         assert_eq!(default_context_tokens_for("codex", true), Some(400_000));
         assert_eq!(default_context_tokens_for("codex", false), None);
         assert_eq!(default_context_tokens_for("agy", false), Some(400_000));

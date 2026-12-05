@@ -8,6 +8,15 @@ use am_base::runtime_policy::{effective, policy_rev as rev_of, Effective, Runtim
 use am_config::runtime_params::{context_window, launch_params, CONTEXT_MIN};
 use std::collections::BTreeMap;
 
+/// 啟動覆蓋的來源：`Explicit`＝bot 覆寫、角色 policy 或分享 bot 設了，照既有規則補參數；`ClaudeDefault`＝claude 沒設（#2324），
+/// 只補 40 萬的自動壓縮視窗環境變數，不帶 `[1m]`、不動模型；`Off`＝不補（行為與現在相同）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Apply {
+    Off,
+    Explicit,
+    ClaudeDefault,
+}
+
 /// 啟動時要補上的參數（沒有覆寫就是空的，行為與現在完全相同）。
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Overlay {
@@ -18,24 +27,25 @@ pub struct Overlay {
     pub eff: Effective,
 }
 
-/// 純函式：給 bot 與它角色的 policy，算出生效結果與要不要補啟動參數。
+/// 純函式：給 bot 與它角色的 policy，算出生效結果與要補哪一種啟動參數。
 pub fn resolve(
     bot: &db::Bot,
     role_policy: &BTreeMap<String, serde_json::Value>,
     is_share_bot: bool,
-) -> (Effective, bool) {
+) -> (Effective, Apply) {
     let ov: Option<RuntimeSettings> = bot.runtime_override_json.as_deref().and_then(|s| serde_json::from_str(s).ok());
     let role: Option<RuntimeSettings> = bot.role.as_deref().and_then(|r| role_policy.get(r)).and_then(|v| serde_json::from_value(v.clone()).ok());
     let mut eff = effective(ov.as_ref(), role.as_ref());
-    let from_override = ov.as_ref().and_then(|o| o.context_tokens).is_some();
-    let from_role = role.as_ref().and_then(|r| r.context_tokens).is_some();
-    let apply = if from_override || from_role {
-        true
-    } else if is_share_bot {
-        eff.context_tokens = Some(400_000);
-        true
+    let explicit = ov.as_ref().and_then(|o| o.context_tokens).is_some() || role.as_ref().and_then(|r| r.context_tokens).is_some();
+    if !explicit && (is_share_bot || bot.kind == "claude") {
+        eff.context_tokens = am_config::runtime_params::default_context_tokens_for(&bot.kind, is_share_bot);
+    }
+    let apply = if explicit || is_share_bot {
+        Apply::Explicit
+    } else if bot.kind == "claude" && eff.context_tokens.is_some() {
+        Apply::ClaudeDefault
     } else {
-        false
+        Apply::Off
     };
     (eff, apply)
 }
@@ -46,9 +56,13 @@ pub fn policy_rev_of(eff: &Effective) -> String {
 }
 
 /// 把生效的 context 換成啟動參數。不支援或超出範圍的不補（記 log，不擋啟動：role policy 是跨 kind 的，各 bot 自己判斷）。
-pub fn build_overlay(bot: &db::Bot, eff: &Effective, apply: bool) -> Overlay {
+pub fn build_overlay(bot: &db::Bot, eff: &Effective, apply: Apply) -> Overlay {
     let mut out = Overlay { model: None, env: BTreeMap::new(), args: Vec::new(), eff: eff.clone() };
-    let Some(ctx) = eff.context_tokens.filter(|_| apply) else { return out };
+    let Some(ctx) = eff.context_tokens.filter(|_| apply != Apply::Off) else { return out };
+    if apply == Apply::ClaudeDefault {
+        out.env = launch_params("claude", None, Some(ctx)).env;
+        return out;
+    }
     let model = bot.model.clone().unwrap_or_default();
     let window = context_window(&bot.kind);
     if window == 0 || ctx < CONTEXT_MIN {
@@ -136,40 +150,54 @@ mod tests {
     fn bot_override_then_role_policy_then_default() {
         let pol = policy("executor", r#"{"context_tokens": 200000}"#);
         let b = bot("claude", Some("opus"), None, None);
-        assert_eq!(resolve(&b, &pol, false), (Effective::default(), false));
-        assert_eq!(resolve(&b, &pol, true), (Effective { context_tokens: Some(400_000), ..Default::default() }, true));
+        assert_eq!(resolve(&b, &pol, false), (Effective { context_tokens: Some(400_000), ..Default::default() }, Apply::ClaudeDefault), "#2324：claude 沒設就是 40 萬");
+        assert_eq!(resolve(&b, &pol, true), (Effective { context_tokens: Some(400_000), ..Default::default() }, Apply::Explicit));
         let b = bot("claude", Some("opus"), Some("executor"), None);
         let (eff, apply) = resolve(&b, &pol, false);
-        assert_eq!((eff.context_tokens, apply), (Some(200_000), true));
+        assert_eq!((eff.context_tokens, apply), (Some(200_000), Apply::Explicit));
         let (eff_share, apply_share) = resolve(&b, &pol, true);
-        assert_eq!((eff_share.context_tokens, apply_share), (Some(200_000), true));
+        assert_eq!((eff_share.context_tokens, apply_share), (Some(200_000), Apply::Explicit));
         let b = bot("claude", Some("opus"), Some("executor"), Some(r#"{"context_tokens": 512000}"#));
-        assert_eq!(resolve(&b, &pol, false), (Effective { context_tokens: Some(512_000), ..Default::default() }, true));
-        assert_eq!(resolve(&b, &pol, true), (Effective { context_tokens: Some(512_000), ..Default::default() }, true));
+        assert_eq!(resolve(&b, &pol, false), (Effective { context_tokens: Some(512_000), ..Default::default() }, Apply::Explicit));
+        assert_eq!(resolve(&b, &pol, true), (Effective { context_tokens: Some(512_000), ..Default::default() }, Apply::Explicit));
+        let codex = bot("codex", Some("gpt-6"), None, None);
+        assert_eq!(resolve(&codex, &pol, false), (Effective::default(), Apply::Off), "codex 不動");
+        let agy = bot("agy", Some("gemini-4-argon-medium"), None, None);
+        assert_eq!(resolve(&agy, &pol, false), (Effective::default(), Apply::Off), "agy 非分享 bot 的預設不改（policy_rev 不變）");
     }
 
     #[test]
-    fn claude_overlay_uses_the_existing_launch_params() {
-        let b = bot("claude", Some("opus"), Some("manager"), None);
+    fn claude_default_sets_only_the_window_env_and_keeps_the_model() {
+        let (eff, apply) = resolve(&bot("claude", Some("opus"), None, None), &BTreeMap::new(), false);
+        let o = build_overlay(&bot("claude", Some("opus"), None, None), &eff, apply);
+        assert_eq!(o.env.get("CLAUDE_CODE_AUTO_COMPACT_WINDOW").map(String::as_str), Some("400000"));
+        assert_eq!(o.model, None, "預設不改模型，也不加 [1m]");
+        assert!(o.args.is_empty());
+        let no_model = build_overlay(&bot("claude", None, None, None), &eff, apply);
+        assert_eq!(no_model.env.get("CLAUDE_CODE_AUTO_COMPACT_WINDOW").map(String::as_str), Some("400000"), "沒有指定模型也照樣補");
+    }
+
+    #[test]
+    fn explicit_claude_settings_keep_the_existing_rules() {
         let eff = Effective { context_tokens: Some(512_000), ..Default::default() };
-        let o = build_overlay(&b, &eff, true);
+        let o = build_overlay(&bot("claude", Some("opus"), Some("manager"), None), &eff, Apply::Explicit);
         assert_eq!(o.env.get("CLAUDE_CODE_AUTO_COMPACT_WINDOW").map(String::as_str), Some("512000"));
-        assert_eq!(o.model.as_deref(), Some("opus[1m]"), "超過 200k 改用 [1m] 變體");
+        assert_eq!(o.model.as_deref(), Some("opus[1m]"), "明確設定超過 200k 仍改用 [1m] 變體");
+        assert_eq!(build_overlay(&bot("claude", None, Some("manager"), None), &eff, Apply::Explicit), Overlay { eff: eff.clone(), ..Default::default() }, "超過 200k 又沒模型：不補");
         let c = bot("codex", Some("gpt-6-luna"), Some("manager"), None);
-        assert!(build_overlay(&c, &eff, true).args.contains(&"model_auto_compact_token_limit=400000".to_string()));
-        assert_eq!(build_overlay(&bot("claude", None, Some("manager"), None), &eff, true), Overlay { eff: eff.clone(), ..Default::default() });
+        assert!(build_overlay(&c, &eff, Apply::Explicit).args.contains(&"model_auto_compact_token_limit=400000".to_string()));
     }
 
     #[test]
     fn codex_overlay_is_a_compact_limit_argument_and_agy_keeps_effective_policy() {
         let eff = Effective { context_tokens: Some(256_000), ..Default::default() };
-        let o = build_overlay(&bot("codex", Some("gpt-6"), Some("specialist"), None), &eff, true);
+        let o = build_overlay(&bot("codex", Some("gpt-6"), Some("specialist"), None), &eff, Apply::Explicit);
         assert_eq!(o.args, vec!["-c".to_string(), "model_auto_compact_token_limit=256000".to_string()]);
         assert!(o.env.is_empty() && o.model.as_deref() == Some("gpt-6"));
-        let agy = build_overlay(&bot("agy", Some("gemini-4-argon-medium"), Some("executor"), None), &eff, true);
+        let agy = build_overlay(&bot("agy", Some("gemini-4-argon-medium"), Some("executor"), None), &eff, Apply::Explicit);
         assert_eq!(agy.model.as_deref(), Some("gemini-4-argon-medium"));
         assert!(agy.env.is_empty() && agy.args.is_empty());
         assert_eq!(agy.eff.context_tokens, Some(256_000));
-        assert_eq!(build_overlay(&bot("codex", None, None, None), &eff, false), Overlay { eff: eff.clone(), ..Default::default() });
+        assert_eq!(build_overlay(&bot("codex", None, None, None), &eff, Apply::Off), Overlay { eff: eff.clone(), ..Default::default() });
     }
 }

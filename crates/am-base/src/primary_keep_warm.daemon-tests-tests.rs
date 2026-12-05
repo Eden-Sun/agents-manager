@@ -9,8 +9,14 @@
     }
 
     #[test]
-    fn thresholds_are_58_and_110_minutes() {
-        assert_eq!((KEEP_WARM_AFTER_SECS, WARM_COMPACT_AFTER_SECS), (3480, 6600));
+    fn thresholds_are_58_minutes_and_20k_tokens_for_claude() {
+        assert_eq!(KEEP_WARM_AFTER_SECS, 3480);
+        assert_eq!(HOT_COMPACT_MIN_TOKENS_CLAUDE, 200_000.0);
+        assert_eq!(WARM_COMPACT_MIN_CONTEXT_PCT_CLAUDE, 30.0, "冰凍路徑沿用百分比");
+        assert_eq!(warm_compact_min_context_pct("claude"), Some(30.0));
+        assert_eq!(warm_compact_min_context_pct("codex"), None, "codex 的 cache 不會涼掉，沒有熱壓");
+        assert_eq!(warm_compact_min_context_pct("grok"), None);
+        assert_eq!(warm_compact_min_context_pct("agy"), None, "agy 沒有熱壓門檻");
     }
 
     #[test]
@@ -24,48 +30,65 @@
         assert!(!is_warm_compact_echo(at(0), None));
     }
 
-    #[test]
-    fn cold_cache_is_skipped_and_hot_cache_is_warm_compacted_with_margin() {
-        let m = |min: i64| min * 60;
-        let ttl = cache_clock::ttl_secs("claude").unwrap();
-        assert_eq!(ttl, m(60));
-
-        let ctx = Some(45.0);
-        assert_eq!(decide(m(57), m(57), ttl, false, false, ctx, 30.0), Step::Wait);
-        assert_eq!(decide(m(58), m(58), ttl, false, false, ctx, 30.0), Step::KeepWarm);
-        assert_eq!(decide(m(59), m(59), ttl, false, false, ctx, 30.0), Step::KeepWarm, "TTL 到期前仍可保溫");
-        assert_eq!(decide(m(60), m(60), ttl, false, false, ctx, 30.0), Step::Wait, "超過保溫視窗後 cache 已冷，不補送");
-        assert_eq!(decide(m(80), m(80), ttl, false, false, ctx, 30.0), Step::Wait, "冷 cache 不保溫");
-
-        assert_eq!(decide(m(110), m(110), ttl, true, false, ctx, 30.0), Step::Wait, "冷 cache 不壓縮");
-        assert_eq!(decide(m(110), m(52), ttl, true, false, ctx, 30.0), Step::WarmCompact, "58 分保溫後，110 分時 cache 仍熱就壓縮");
-        assert_eq!(decide(m(110), m(58), ttl, true, false, ctx, 30.0), Step::Wait, "壓縮前留兩分鐘 TTL 餘裕");
-        assert_eq!(decide(m(24 * 60), m(24 * 60), ttl, false, false, ctx, 30.0), Step::Wait, "daemon 重啟後發現年齡很大的 cache 不碰");
-        assert_eq!(decide(m(300), m(52), ttl, true, true, ctx, 30.0), Step::Wait, "同一個錨點只壓縮一次");
+    fn inputs(age: i64, cache_age: i64, kept_age: Option<i64>, ctx_over: bool) -> PlanInputs {
+        PlanInputs {
+            age_secs: age * 60,
+            cache_age_secs: cache_age * 60,
+            kept_age_secs: kept_age.map(|k| k * 60),
+            ttl_secs: 3600,
+            compacted_since_anchor: false,
+            context_over: ctx_over,
+            keep_warm_after_secs: KEEP_WARM_AFTER_SECS,
+        }
     }
 
-    /// 2026-10-05：熱壓只在 context 用量超過門檻時才做（claude 30%；codex 不會涼掉、沒有熱壓）；不到或讀不到用量就讓它涼掉（也不再保溫）。
+    /// 預設規則（#2324）：58 分保溫；保溫之後約 58 分（cache 年齡 56–58 分）且 context ≥ 20 萬才熱壓；保溫前不熱壓。
     #[test]
-    fn warm_compact_needs_more_than_the_kinds_context_threshold() {
-        let m = |min: i64| min * 60;
-        let ttl = 3600;
-        assert_eq!(WARM_COMPACT_MIN_CONTEXT_PCT_CLAUDE, 30.0);
-        assert_eq!(warm_compact_min_context_pct("claude"), Some(30.0));
-        assert_eq!(warm_compact_min_context_pct("codex"), None, "codex 的 cache 不會涼掉，沒有熱壓");
-        assert_eq!(warm_compact_min_context_pct("grok"), None);
+    fn hot_compact_comes_58_minutes_after_the_keep_warm() {
+        let r = CompactRule::AfterKeep;
+        assert_eq!(decide_step(inputs(57, 57, None, true), r), Step::Wait, "57 分還沒保溫");
+        assert_eq!(decide_step(inputs(58, 58, None, true), r), Step::KeepWarm, "58 分保溫一次");
+        assert_eq!(decide_step(inputs(116, 58, None, true), r), Step::Wait, "保溫前不熱壓，即使已到 116 分");
+        assert_eq!(decide_step(inputs(116, 58, Some(58), true), r), Step::WarmCompact, "保溫後 58 分、剩 2 分：熱壓");
+        assert_eq!(decide_step(inputs(115, 57, Some(57), true), r), Step::WarmCompact, "保溫後 57 分也在視窗內");
+        assert_eq!(decide_step(inputs(114, 56, Some(56), true), r), Step::WarmCompact, "視窗下限 56 分");
+        assert_eq!(decide_step(inputs(113, 55, Some(55), true), r), Step::Wait, "還沒到視窗");
+        assert_eq!(decide_step(inputs(116, 58, Some(58), false), r), Step::Wait, "context 不到 20 萬不壓，之後也不再保溫");
+        assert_eq!(decide_step(inputs(130, 60, Some(60), true), r), Step::Wait, "cache 已涼就讓它涼");
+        let mut done = inputs(116, 58, Some(58), true);
+        done.compacted_since_anchor = true;
+        assert_eq!(decide_step(done, r), Step::Wait, "同一個錨點只壓縮一次");
+    }
 
-        let at = |pct: Option<f64>| decide(m(110), m(52), ttl, true, false, pct, WARM_COMPACT_MIN_CONTEXT_PCT_CLAUDE);
-        assert_eq!(at(Some(30.1)), Step::WarmCompact, "> 30% 照壓");
-        assert_eq!(at(Some(81.0)), Step::WarmCompact);
-        assert_eq!(at(Some(30.0)), Step::Wait, "剛好 30% 不壓（要超過）");
-        assert_eq!(at(Some(12.5)), Step::Wait, "≤ 30% 不壓縮");
-        assert_eq!(at(None), Step::Wait, "拿不到 context 保守不壓縮");
-        for min in [110, 115, 120, 200] {
-            assert_eq!(decide(m(min), m(min - 58), ttl, true, false, Some(10.0), 30.0), Step::Wait, "{min} 分");
-            assert_eq!(decide(m(min), m(min - 58), ttl, false, false, Some(10.0), 30.0), Step::Wait, "沒保溫過也不補保溫：{min} 分");
-        }
-        assert_eq!(decide(m(58), m(58), ttl, false, false, Some(5.0), 30.0), Step::KeepWarm);
-        assert_eq!(decide(m(58), m(58), ttl, false, false, None, 30.0), Step::KeepWarm);
+    /// 熱壓的兩分鐘餘裕看剩餘時間：cache 年齡超過 TTL 減 2 分就不壓。
+    #[test]
+    fn warm_compact_keeps_the_two_minute_margin() {
+        let r = CompactRule::AfterKeep;
+        assert_eq!(decide_step(inputs(116, 58, Some(58), true), r), Step::WarmCompact, "剩 2 分");
+        assert_eq!(decide_step(inputs(117, 59, Some(59), true), r), Step::Wait, "剩 1 分：讓它涼");
+    }
+
+    /// 角色 policy 明確設了 `hot_compact_after_min` 與 `hot_compact_min_pct`：照舊從錨點算、百分比（相容）。
+    #[test]
+    fn explicit_settings_keep_the_anchored_rule() {
+        let r = CompactRule::Anchored { after_secs: 110 * 60 };
+        assert_eq!(decide_step(inputs(110, 52, Some(52), true), r), Step::WarmCompact);
+        assert_eq!(decide_step(inputs(110, 58, Some(58), true), r), Step::WarmCompact, "剩 2 分正好還算熱");
+        assert_eq!(decide_step(inputs(110, 59, Some(59), true), r), Step::Wait, "剩不到 2 分：讓它涼");
+        assert_eq!(decide_step(inputs(110, 52, Some(52), false), r), Step::Wait);
+        assert_eq!(decide_step(inputs(111, 111, None, true), r), Step::Wait, "沒保溫過、cache 已涼：不壓");
+        assert_eq!(decide_step(inputs(58, 58, None, true), r), Step::KeepWarm, "保溫時間照舊");
+    }
+
+    #[test]
+    fn claude_context_tokens_follow_the_percentage_source() {
+        let sj = |cw: &str| serde_json::from_str::<serde_json::Value>(&format!(r#"{{"context_window":{cw}}}"#)).unwrap();
+        assert_eq!(claude_context_tokens(&sj(r#"{"context_window_size":1000000,"total_input_tokens":285000}"#)), Some(285000.0));
+        assert_eq!(claude_context_tokens(&sj(r#"{"context_window_size":1000000,"total_input_tokens":9999999,"current_usage":{"input_tokens":1000,"cache_read_input_tokens":240000}}"#)), Some(241000.0), "累計超過視窗改用 current_usage");
+        assert_eq!(claude_context_tokens(&sj(r#"{"context_window_size":1000000,"used_percentage":40}"#)), None, "沒有 token 數不反推");
+        assert_eq!(claude_context_tokens(&sj(r#"{"context_window_size":1000000,"total_input_tokens":null,"current_usage":{"input_tokens":5000}}"#)), None, "與百分比同一套：沒有 total 就不看 current_usage");
+        assert_eq!(context_used_tokens_claude("codex", Some(r#"{"context_window":{"context_window_size":1000,"total_input_tokens":500}}"#)), None);
+        assert_eq!(context_used_tokens_claude("claude", Some(r#"{"context_window":{"context_window_size":1000000,"total_input_tokens":200000},"_agm_resumed_context":true}"#)), None);
     }
 
     #[test]
@@ -462,14 +485,15 @@
         assert_eq!(plan(&env.app, &bot, &run, now).await.unwrap(), None, "5 分的 cache 不熱壓，即使還剩 3 分");
     }
 
-    /// 熱壓的兩分鐘餘裕看真實剩餘時間：剩 10 分照壓，只剩 1 分就讓它涼。
+    /// 熱壓的兩分鐘餘裕看真實剩餘時間：保溫後 58 分、剩 10 分照壓，只剩 1 分就讓它涼。
     #[tokio::test]
     async fn warm_compact_margin_is_the_real_remaining_time() {
         for (left, expected) in [(600, Step::WarmCompact), (60, Step::Wait)] {
             let env = tt::env().await;
             let now = chrono::Utc::now();
             let (bot, run) = primary(&env, &format!("kw-sl-margin-{left}"), "idle").await;
-            turn(&env, &bot, "t-real", None, "completed", &at(111, now), Some(&at(110, now))).await;
+            turn(&env, &bot, "t-real", None, "completed", &at(64, now), Some(&at(59, now))).await;
+            turn(&env, &bot, "t-keep", Some(&keep_warm_crid(&at(59, now))), "completed", &at(58, now), Some(&at(58, now))).await;
             let run = report_status(&env, &bot, &run, status_with_cache(left, now, true, "1h", 450_000), now).await;
             assert_eq!(plan(&env.app, &bot, &run, now).await.unwrap().unwrap().step, expected, "剩 {left} 秒");
         }
@@ -492,7 +516,7 @@
         assert_eq!(plan(&env.app, &bot, &run, now).await.unwrap().unwrap().step, Step::KeepWarm, "沒有 prompt_cache：照推算");
     }
 
-    /// statusLine 的 `expires_at` 會被保溫回合刷新，但錨點不動：保溫過就不再續；110 分後照常熱壓，cache 涼了就不動。
+    /// statusLine 的 `expires_at` 會被保溫回合刷新，但錨點不動：保溫過就不再續；保溫後 57 分照常熱壓，cache 涼了就不動。
     #[tokio::test]
     async fn a_keep_warm_refreshing_the_statusline_does_not_move_the_anchor() {
         let env = tt::env().await;
@@ -508,9 +532,9 @@
         let after = plan(&env.app, &bot, &run, now).await.unwrap().unwrap();
         assert_eq!((after.step, after.anchor.as_str()), (Step::Wait, at(59, now).as_str()), "保溫刷新了 expires_at，錨點不前移、不再保溫");
 
-        let later = now + chrono::Duration::minutes(51);
+        let later = now + chrono::Duration::minutes(57);
         let p = plan(&env.app, &bot, &run, later).await.unwrap().unwrap();
-        assert_eq!((p.step, p.anchor.as_str()), (Step::WarmCompact, at(59, now).as_str()), "110 分時 cache 還剩 9 分，照常熱壓");
+        assert_eq!((p.step, p.anchor.as_str()), (Step::WarmCompact, at(59, now).as_str()), "保溫後 57 分、cache 還剩 3 分，照常熱壓");
 
         let colder = now + chrono::Duration::minutes(61);
         assert_eq!(plan(&env.app, &bot, &run, colder).await.unwrap().unwrap().step, Step::Wait, "cache 已涼就讓它涼");
@@ -569,23 +593,23 @@
         assert_eq!(last.completed_at.as_deref(), Some(at(59, now).as_str()));
         assert_eq!(last.kept_warm_at.as_deref(), Some(kept_at.as_str()), "顏色用的「保溫時間」來自保溫回合");
 
-        let later = now + chrono::Duration::minutes(52);
+        let later = now + chrono::Duration::minutes(57);
         let p = plan(&env.app, &bot, &run, later).await.unwrap().unwrap();
-        assert_eq!((p.step, p.age_secs / 60), (Step::Wait, 111), "run 還沒有 context 用量：保守不壓縮");
-        let with_ctx = |pct: &str| format!(r#"{{"context_window":{{"used_percentage":{pct}}}}}"#);
-        let set_ctx = |pct: String| {
+        assert_eq!((p.step, p.age_secs / 60), (Step::Wait, 116), "run 還沒有 context 用量：保守不壓縮");
+        let with_tokens = |tokens: i64| format!(r#"{{"context_window":{{"total_input_tokens":{tokens},"context_window_size":1000000}}}}"#);
+        let set_ctx = |json: String| {
             let (db, run_id) = (env.app.db.clone(), run.id.clone());
-            async move { sqlx::query("UPDATE runs SET status_json = ? WHERE id = ?").bind(pct).bind(run_id).execute(&db).await.unwrap() }
+            async move { sqlx::query("UPDATE runs SET status_json = ? WHERE id = ?").bind(json).bind(run_id).execute(&db).await.unwrap() }
         };
-        set_ctx(with_ctx("30")).await;
+        set_ctx(with_tokens(150_000)).await;
         let low = db::active_run(&env.app.db, &bot.id).await.unwrap().unwrap();
-        assert_eq!(plan(&env.app, &bot, &low, later).await.unwrap().unwrap().step, Step::Wait, "30% 不壓縮，讓它涼掉");
-        set_ctx(with_ctx("45")).await;
+        assert_eq!(plan(&env.app, &bot, &low, later).await.unwrap().unwrap().step, Step::Wait, "不到 20 萬不壓縮，讓它涼掉");
+        set_ctx(with_tokens(250_000)).await;
         let run = db::active_run(&env.app.db, &bot.id).await.unwrap().unwrap();
         let p = plan(&env.app, &bot, &run, later).await.unwrap().unwrap();
-        assert_eq!((p.step, p.age_secs / 60), (Step::WarmCompact, 111), "> 30% 照壓");
+        assert_eq!((p.step, p.age_secs / 60), (Step::WarmCompact, 116), "≥ 20 萬照壓");
         let conv = db::conversation_id(&env.app.db, &bot.id).await.unwrap();
-        let note = format!("{WARM_COMPACT_NOTE_PREFIX}cache 年齡已 111 分鐘，自動送出 /compact");
+        let note = format!("{WARM_COMPACT_NOTE_PREFIX}cache 年齡已 116 分鐘，自動送出 /compact");
         crate::lifecycle::insert_message(&env.app, &conv, None, "system", &note, "system", false, None).await.unwrap();
         let p = plan(&env.app, &bot, &run, later + chrono::Duration::seconds(5)).await.unwrap().unwrap();
         assert_eq!(p.step, Step::Wait, "壓縮記號比錨點晚，同一錨點不再壓縮");
@@ -909,14 +933,14 @@
         sweep_with(&db, turns, notes, &events, &FixedClock(now), &tokio_util::sync::CancellationToken::new()).await;
     }
 
-    /// 該熱壓的主力：錨點 111 分前、53 分前保溫過（cache 仍熱）、context 45%。
+    /// 該熱壓的主力：錨點 111 分前、保溫後 58 分（cache 剛好還剩 2 分），context 45 萬 token（#2324）。
     async fn warm_compact_due(env: &tt::Env, name: &str, now: chrono::DateTime<chrono::Utc>) -> (db::Bot, db::Run) {
         let (bot, run) = primary(env, name, "idle").await;
         turn(env, &bot, &format!("t-real-{name}"), None, "completed", &at(116, now), Some(&at(111, now))).await;
         let anchor = at(111, now);
-        turn(env, &bot, &format!("t-kw-{name}"), Some(&keep_warm_crid(&anchor)), "completed", &at(54, now), Some(&at(53, now))).await;
+        turn(env, &bot, &format!("t-kw-{name}"), Some(&keep_warm_crid(&anchor)), "completed", &at(59, now), Some(&at(58, now))).await;
         sqlx::query("UPDATE runs SET status_json = ? WHERE id = ?")
-            .bind(r#"{"context_window":{"used_percentage":45}}"#)
+            .bind(r#"{"context_window":{"total_input_tokens":450000,"context_window_size":1000000,"used_percentage":45}}"#)
             .bind(&run.id)
             .execute(&env.app.db)
             .await

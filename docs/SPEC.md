@@ -3064,9 +3064,9 @@ pt-hub = ["~/project/pt/CLAUDE.md", "~/project/pt/AGENTS.md"]      # 多份照�
 
 ### 6.5k 主力 bot 的 prompt cache 保溫與熱壓（`primary_keep_warm.rs`，使用者 2026-10-04）
 
-名詞：58 分那則 `any updates` 叫**保溫**（keep-warm），bot 對它的回覆叫**保溫回覆**，110 分的壓縮叫**熱壓**（warm compact），過了 TTL 叫**涼掉**（cold）。
+名詞：58 分那則 `any updates` 叫**保溫**（keep-warm），bot 對它的回覆叫**保溫回覆**，壓縮叫**熱壓**（warm compact；2026-12-05 #2324 改為保溫之後再 58 分，見下），過了 TTL 叫**涼掉**（cold）。
 
-使用者原話：「主力的規則如下：當 cache 至 58 分鐘時，下一個 prompt "any updates"，來讓 cache 延長，且 cache 時間照樣上數，達 110 分鐘時，強制做壓縮」。
+使用者原話：「主力的規則如下：當 cache 至 58 分鐘時，下一個 prompt "any updates"，來讓 cache 延長，且 cache 時間照樣上數，達 110 分鐘時，強制做壓縮」；2026-12-05 #2324 裁示：「那我要 58 分鐘做保溫，之後重置，58 後才對 200K 做壓縮」。
 
 - **對象**：`bots.is_primary = 1`、kind 是 claude（codex 的 cache 不因閒置冷掉，使用者 2026-10-24 起不保溫也不熱壓；grok、agy 不做）、有 `running` 的 run、`agent_status == "idle"`、沒有在飛或排隊的回合。`blocked`（停在問題／權限提示）、`working`、`unknown` 絕不送——
   送字進去會變成回答那個問題。主力本來就不被 idle_sleep 收起來。
@@ -3093,21 +3093,22 @@ pt-hub = ["~/project/pt/CLAUDE.md", "~/project/pt/AGENTS.md"]      # 多份照�
 - **58 分（`KEEP_WARM_AFTER_SECS`）**：年齡 ≥ 58 分且未滿該 kind 的 cache TTL（claude 為 60 分）、這個錨點之後還沒保溫過（有沒有比錨點晚的保溫回合）：
   走一般送 prompt 的路徑（`lifecycle::prompt`，聊天室看得到）送 `any updates`，`client_request_id = keep-warm:<錨點>`（同一錨點冪等）。以 §6.5j 的
   `last_api_at` 與 `cache_kept_warm_at` 判斷 cache 是否仍熱；若 60 分內沒保溫到，cache 涼掉了就不補送。
-- **110 分（`WARM_COMPACT_AFTER_SECS`）**：年齡 ≥ 110 分、這個錨點之後還沒熱壓過、距離 §6.5j 的 `max(last_api_at, cache_kept_warm_at)` 未滿 58 分鐘（statusLine 可用時改看 `prompt_cache` 的真實剩餘，見上）
-  （cache TTL 到期前留 2 分鐘餘裕），**而且 context 用量超過門檻**（claude `WARM_COMPACT_MIN_CONTEXT_PCT_CLAUDE` ＝ 30%，`warm_compact_min_context_pct`；使用者 2026-10-05：用量小的 context 重建 cache 很便宜，不值得壓），才呼叫 `lifecycle::compact`（`/compact`，與 context 旁的壓縮鈕同一支）。
+- **熱壓（`CompactRule`，#2324，2026-12-05）**：預設（`AfterKeep`）是**保溫之後再 58 分**：這個錨點之後已保溫成功（有 `kept_age`），且 cache 年齡落在 **56–58 分**的視窗內（＝保溫後 58 分減 2 分餘裕；巡邏每 30 秒一次，視窗寬 2 分才接得上，所以不是精確的第 58 分，實際約錨點後第 114–116 分），
+  cache 仍熱（剩餘 ≥ 2 分；有 statusLine `prompt_cache` 時用真實剩餘，否則用推算）、**context token 數 ≥ 20 萬**（`HOT_COMPACT_MIN_TOKENS_CLAUDE`，來源同 `claude_context_tokens`；讀不到不壓）、這個錨點之後還沒壓縮過，才呼叫 `lifecycle::compact`（`/compact`，與 context 旁的壓縮鈕同一支）。
+  沒有保溫成功（略過、cache 已涼）就不熱壓，等真的活動重新計時。角色 policy 或 bot 覆寫明確設了 `hot_compact_after_min` 時照舊「從錨點算的 N 分」（`CompactRule::Anchored`）；明確設了 `hot_compact_min_pct` 時門檻照舊用百分比（相容）。冰凍（不用保溫）路徑不變（見下）。
   **保溫與熱壓都綁計畫當時的 run**（#872）：送出時帶 `expected_run_id`，在 bot 鎖內比對 active run id 與 `idle` 狀態（保溫另看有無排隊回合），不同就不送（409 `superseded_run`，一個鍵都不打），下一輪依新 run 重判。
   **「這個錨點熱壓過了」以 `primary_cache_actions` 的收據為準**（#864，bot_id＋錨點＋kind 為主鍵）：先 claim（`claimed`）再送，送出後定案（`done`）；鎖內前置檢查擋下、確定沒打字（Busy／BotNotFound／InvalidRequest／QuotaBlocked，含 `superseded_run`）就撤回 claim，結果不明（Unavailable／Failed，可能已打出 `/compact`）保留 claim、不重壓這個錨點。
   對話裡的系統訊息（「主力熱壓：…」）只是聊天室說明：寫失敗會在之後的巡邏補寫（`note_written`），不會因此重壓；舊資料沒有收據，仍認系統訊息（含改名前的「主力 cache 到點壓縮：…」），兩者取較晚的時間。cache 已涼就不熱壓；等真的活動更新 `last_api_at` 後重新計時。
   **context 用量**（`primary_keep_warm::context_used_pct`）：claude 讀 statusLine 的 `context_window`（`runs.status_json`），由 `claude_context_pct` 算 `total_input_tokens` ÷ `context_window_size`。2.1.336 起 CLI 的 `used_percentage` 改以自動壓縮視窗（50 萬）為分母，2.1.335 仍以 100 萬為分母，同一 session 的兩版數字不同（實例：2.1.336 `total_input_tokens` 284905、視窗 1000000，`used_percentage` 57；2.1.335 `total_input_tokens` 374765，`used_percentage` 37），所以熱壓門檻不用 `used_percentage`（門檻 30% 不變）。缺數字或視窗 ≤ 0 時，只有舊版（或版本解不開）才退回 `used_percentage`，2.1.336 以後留空；`total_input_tokens` 是舊版整段 session 累計（換算超過 100）時改用 `current_usage` 的 input＋cache_creation＋cache_read，仍不合理才同樣依版本決定退不退回。專家群集挑閒置成員的排序（`expert_cluster`）也用同一個 helper；
   **網頁與狀態列的 context 顯示（#2297）**：claude 的百分比一律＝token÷視窗（與明細 `285k/1M` 同分母），不再直接顯示 `used_percentage`；token 數優先 `current_usage` 加總、其次 `total_input_tokens`（>0），都沒有且是舊版才由 `used_percentage × size` 反推（`prompt_cache::from_statusline`、網頁 `normalize` 的 `claudeContextReading`，同一套規則）。版本以 statusLine 根上的 `version` 判斷（`prompt_cache::claude_pct_is_legacy`，2.1.336 以前或缺版本＝舊版）。設了自動壓縮門檻時仍是「對門檻」（`用量 ÷ 門檻`）。codex、grok、agy 不走這套（agy 的 `used_percentage` 由 daemon 自己算，codex 讀模型列的 `Context N%`）。
-  **讀不到（剛開的 session 是 null、視窗大小不明）保守不熱壓**。用量不超過門檻（≤ 30%，剛好等於也不壓）到 110 分時不熱壓，**也不再保溫**（110 分已超過 TTL，保溫只在 58 分到 TTL 之間送），就讓它涼掉，直到真的活動重新計時。
+  **讀不到（剛開的 session 是 null、視窗大小不明）保守不熱壓**。context 不到 20 萬（或保溫後的視窗結束前都沒到）就不熱壓，**也不再保溫**（保溫只在 58 分到 TTL 之間送），就讓它涼掉，直到真的活動重新計時。
   **熱壓之後視為涼掉**：熱壓後不再保溫、不再熱壓，直到真的活動（使用者或 bot 新回合，不含保溫／熱壓本身）才重新計時；`cache_kept_warm_at` 不含熱壓，也不含熱壓之前的保溫（見「顯示」），晶片從熱壓那刻起顯示涼。被拒（agent_busy 等）下一輪再試，但仍須符合熱度條件。
   熱壓本身會讓 statusLine 變、hook 報 working：熱壓後 10 分鐘內（`WARM_COMPACT_ECHO_SECS`）冒出的錨點算熱壓的回音，不重新計時；否則閒置的主力每兩小時就保溫＋熱壓一輪、停不下來。之後要有真的活動才重新開始計時。
 - **不用保溫**（使用者按鈕，`POST /api/bots/{id}/keep-warm/skip`，API.md）：只對主力的 claude；按下後這顆 bot「這一輪閒置」跳過保溫與熱壓，再按一次取消。
   狀態存在 `keep_warm_skip` 表（bot_id、按下的時間；daemon 重啟不忘）。**真的活動**＝使用者或 bot 的新回合（錨點晚於按下的時間；保溫／熱壓自己造成的不算）：
   送 prompt 的入口（`primary_keep_warm::note_prompt`，非保溫的 `client_request_id`）立刻清掉，巡邏（`settle_skip`）再補抓 bot 自己的新回合與 statusLine 活動，清掉時推 `bot_status`。
   `plan` 另外判斷「錨點不晚於按下的時間就不動」，所以即使清除晚一拍也不會在活動前誤送。
-  **冰凍熱壓（使用者 2026-10-14）**：按了「不用保溫」的主力（冰凍）不保溫、不送 `any updates`，但 context 超過熱壓門檻（同上：30%）時，
+  **冰凍熱壓（使用者 2026-10-14）**：按了「不用保溫」的主力（冰凍）不保溫、不送 `any updates`，但 context 超過熱壓門檻（冰凍路徑仍用百分比 30%，#2324 不動它）時，
   在 cache 到期前 6 分鐘（`FROZEN_COMPACT_LEAD_SECS`）內壓一次 `/compact`（`primary_keep_warm::decide_frozen`）：cache 年齡落在 [TTL − 6 分，TTL − 2 分）、這個錨點之後還沒熱壓過、用量超過門檻才壓，
   走同一條熱壓路徑（綁 run、收據 `primary_cache_actions`、系統訊息）。過了 TTL − 2 分就不壓（讓它涼掉），用量不夠同樣讓它涼；TTL 短於 12 分的 kind 不做。
   壓縮自己造成的活動（`is_warm_compact_echo`）不清掉「不用保溫」，所以壓完仍然冰凍，直到真的活動重新計時。
@@ -3145,7 +3146,7 @@ pt-hub = ["~/project/pt/CLAUDE.md", "~/project/pt/AGENTS.md"]      # 多份照�
 
 **分岔增聘（C 期，2026-11，`agm hire --fork-from`）**：manager 增聘 codex 成員時可指定來源 codex bot（同專案、同主機、有 session）。新成員第一次啟動用 `codex fork <來源 session>` 接著同一段脈絡分岔，之後重啟走它自己的 session，不再從來源分岔。來源記在 config（`fork_from`），不進 DB、不升 schema；增聘不設池容量限制。`agm peers --for <track>` 在同 track 有 codex 執行者正忙、而且有 session 時回 `fork_suggestion`，只是提示給 manager，不自動分岔。
 
-**角色 policy 與 bot 覆寫（B 期，2026-11）**：保溫與熱壓的門檻不再只有常數。生效順序 bot 覆寫（`bots.runtime_override_json`）> 角色 policy（`projects.role_policy_json`，依 bot 的角色）> 預設（`58` 分保溫、`110` 分熱壓、`30%`，預設 policy 為空＝行為完全不變，不偷偷幫管理者開保溫）。agy 另有 kind 預設 `context_tokens`＝400000（`am-config::runtime_params::default_context_tokens`，只在 bot 覆寫與角色 policy 都沒設時生效，`am-base::runtime_policy::effective_for_kind`；不產生啟動參數、不進 `policy_rev`）；agy 自動壓縮的錨點是 `agy-ctx:{run}:{最近一個完成、非保溫的回合 id}`，同一錨點只送一次，新回合後才可再送。`keep_warm` 讓非主力的 claude 也保溫（管理者預設建議開，顧問關），`keep_warm: false` 可關掉主力的保溫；codex 永不保溫（現有規則不變）。保溫對象＝`keep_warm` 有值就以它為準，否則是主力。換算與合併在 `am-base::runtime_policy`（[`effective`]／[`KeepWarmTuning`]），保溫判斷 `decide_with`；驗證在 daemon `role_policy.rs`（依 bot kind 的 context 視窗，保溫分鐘 < TTL）。context 的啟動參數重用 `am-config::runtime_params::launch_params`（claude `CLAUDE_CODE_AUTO_COMPACT_WINDOW`＋超過 200k 用 `[1m]`；codex `-c model_auto_compact_token_limit=N`），context 只來自 bot 覆寫或角色 policy；policy 變了 run 標「待套用（需重啟）」，以 `runs.policy_rev`（v79）比對。codex 注入的指示除名稱段外逐字相同（測試鎖住），prompt cache 前綴才共用得到。
+**角色 policy 與 bot 覆寫（B 期，2026-11）**：保溫與熱壓的門檻不再只有常數。生效順序 bot 覆寫（`bots.runtime_override_json`）> 角色 policy（`projects.role_policy_json`，依 bot 的角色）> 預設（`58` 分保溫、熱壓＝保溫後 58 分且 20 萬 token；`hot_compact_after_min`／`hot_compact_min_pct` 明確設了才改從錨點算／百分比，預設 policy 為空＝行為完全不變，不偷偷幫管理者開保溫）。kind 預設 `context_tokens`＝400000（`am-config::runtime_params::default_context_tokens_for`，只在 bot 覆寫與角色 policy 都沒設時生效，`am-base::runtime_policy::effective_for_bot`）：agy 只在分享 bot 或明確設定時套用，不產生啟動參數、不進 `policy_rev`；**claude 預設 40 萬（#2324）**：非分享 claude 沒設時只補 `CLAUDE_CODE_AUTO_COMPACT_WINDOW=400000`，不改模型、不加 `[1m]`（`runtime_overlay::Apply::ClaudeDefault`），因為 40 萬 > 200k 的既有規則只套用在明確設定上；它會讓既有 claude bot 的 `policy_rev` 變，顯示「待套用（需重啟）」，不會自動重啟。agy 自動壓縮的錨點是 `agy-ctx:{run}:{最近一個完成、非保溫的回合 id}`，同一錨點只送一次，新回合後才可再送。`keep_warm` 讓非主力的 claude 也保溫（管理者預設建議開，顧問關），`keep_warm: false` 可關掉主力的保溫；codex 永不保溫（現有規則不變）。保溫對象＝`keep_warm` 有值就以它為準，否則是主力。換算與合併在 `am-base::runtime_policy`（[`effective`]／[`KeepWarmTuning`]），保溫判斷 `decide_with`；驗證在 daemon `role_policy.rs`（依 bot kind 的 context 視窗，保溫分鐘 < TTL）。context 的啟動參數重用 `am-config::runtime_params::launch_params`（claude `CLAUDE_CODE_AUTO_COMPACT_WINDOW`＋超過 200k 用 `[1m]`；codex `-c model_auto_compact_token_limit=N`），context 只來自 bot 覆寫或角色 policy；policy 變了 run 標「待套用（需重啟）」，以 `runs.policy_rev`（v79）比對。codex 注入的指示除名稱段外逐字相同（測試鎖住），prompt cache 前綴才共用得到。
 
 ### 6.5.1 採用使用者的 Herdr `default` session
 

@@ -1,8 +1,8 @@
-//! 主力 bot 的 prompt cache 保溫（58 分）與熱壓（110 分）（SPEC §6.5k，使用者 2026-10-04）。名詞：58 分那則叫**保溫**（keep-warm），
-//! bot 對它的回覆叫**保溫回覆**，110 分的壓縮叫**熱壓**（warm compact），過了 TTL 叫**涼掉**（cold）。
+//! 主力 bot 的 prompt cache 保溫（58 分）與熱壓（SPEC §6.5k，使用者 2026-10-04；2026-12-05 #2324 改為保溫後再 58 分、20 萬 token）。
+//! 名詞：58 分那則叫**保溫**（keep-warm），bot 對它的回覆叫**保溫回覆**，壓縮叫**熱壓**（warm compact），過了 TTL 叫**涼掉**（cold）。
 //!
-//! 使用者原話：「主力的規則如下：當 cache 至 58 分鐘時，下一個 prompt "any updates"，來讓 cache 延長，且 cache 時間照樣上數，
-//! 達 110 分鐘時，強制做壓縮」。
+//! 使用者原話（2026-10-04）：「主力的規則如下：當 cache 至 58 分鐘時，下一個 prompt "any updates"，來讓 cache 延長，且 cache 時間照樣上數，
+//! 達 110 分鐘時，強制做壓縮」；2026-12-05：「那我要 58 分鐘做保溫，之後重置，58 後才對 200K 做壓縮」。
 //!
 //! * **活動年齡**＝距離 [`cache_clock`] 推算的最後一次**真的**活動（`last_api_at`）。保溫回合本身不算活動
 //!   （`turns.client_request_id` 以 [`KEEP_WARM_CRID_PREFIX`] 開頭，`cache_clock` 的最近回合 SQL 排除它；保溫期間的 statusLine 指紋變化
@@ -10,8 +10,10 @@
 //!   cache 熱度先讀 statusLine 的 `prompt_cache`（[`statusline_cache_age`]，#2320），沒有才以 `max(last_api_at, cache_kept_warm_at)` 推算；時間來源沿用 [`cache_clock`]。
 //! * 年齡 ≥ [`KEEP_WARM_AFTER_SECS`]、cache 未過 TTL、這個錨點之後還沒保溫過：透過 `TurnControl` 送
 //!   [`KEEP_WARM_TEXT`]，`client_request_id = keep-warm:<錨點>`（同一錨點冪等）。保溫錯過 TTL 就不補送。
-//! * 年齡 ≥ [`WARM_COMPACT_AFTER_SECS`]、cache 最近一次變熱未滿 TTL 並保留 2 分鐘餘裕、這個錨點之後還沒壓縮過：透過
-//!   `TurnControl` 呼叫 `/compact`，並以 `SystemMessageWriter` 記下聊天室說明。cache 冷了就不壓縮，等真的活動重新計時。
+//! * 熱壓（預設，#2324）：這個錨點之後已保溫成功，**保溫之後**再過約 58 分（cache 年齡落在 [`KEEP_WARM_AFTER_SECS`] 減 2 分到 58 分的視窗內，
+//!   `cache_age ≤ TTL − 2 分` 才算熱），context 達 [`HOT_COMPACT_MIN_TOKENS_CLAUDE`]（20 萬 token），這個錨點之後還沒壓縮過：透過
+//!   `TurnControl` 呼叫 `/compact`，並以 `SystemMessageWriter` 記下聊天室說明。沒保溫成功（略過、cache 已涼）就不熱壓，等真的活動重新計時。
+//!   角色 policy／bot 覆寫明確設了 `hot_compact_after_min`（從錨點算）或 `hot_compact_min_pct`（百分比）時照舊規則（[`CompactRule::Anchored`]）。
 //! * 對象只有主力（`bots.is_primary`）的 claude（codex 的 cache 不因閒置冷掉，不保溫也不熱壓，使用者 2026-10-24），run 在跑、`agent_status == idle`、沒有在飛或排隊的回合。`blocked`（停在問題／
 //!   權限提示）絕不送——打進去的字會變成回答那個問題。
 //! * **不用保溫**（`keep_warm_skip` 表，使用者按鈕；網頁畫冰凍圖示）：這顆主力「這一輪閒置」不保溫；context 超過熱壓門檻時，在 cache
@@ -33,20 +35,19 @@ use std::time::{Duration, Instant};
 
 /// 閒置到這麼久（活動年齡，秒）就考慮保溫。TTL 是 60 分鐘，留 2 分鐘餘裕。
 pub const KEEP_WARM_AFTER_SECS: i64 = 58 * 60;
-/// 年齡到這麼久才考慮壓縮；仍須確認 cache 熱度足夠。
-pub const WARM_COMPACT_AFTER_SECS: i64 = 110 * 60;
-/// 熱壓只在 context 用量**超過**這個百分比時才做（使用者 2026-10-05）：用量小的 context 重新建 cache 很便宜，不值得壓縮；
-/// ≤ 這個值（或讀不到用量）到 110 分就什麼都不做，讓它涼掉。只有 claude 有熱壓。
+/// claude 熱壓的 context 門檻（token，#2324）：達這個數才壓；讀不到 token 數保守不壓。
+pub const HOT_COMPACT_MIN_TOKENS_CLAUDE: f64 = 200_000.0;
+/// claude 的百分比門檻（使用者 2026-10-05）：只給「不用保溫」（冰凍）路徑沿用（#2324 不動它）。
 pub const WARM_COMPACT_MIN_CONTEXT_PCT_CLAUDE: f64 = 30.0;
 
-/// 這個 kind 熱壓要超過的 context 用量百分比；沒有熱壓的 kind（codex 不會涼掉、grok／agy 沒有 TTL）回 `None`。
+/// 冰凍路徑與明確設了 `hot_compact_min_pct` 以外的百分比預設；沒有熱壓的 kind（codex 不會涼掉、grok／agy 沒有 TTL）回 `None`。
 pub fn warm_compact_min_context_pct(kind: &str) -> Option<f64> {
     match kind {
         "claude" => Some(WARM_COMPACT_MIN_CONTEXT_PCT_CLAUDE),
         _ => None,
     }
 }
-/// 壓縮至少要在 cache TTL 到期前留這麼多時間。
+/// 壓縮至少要在 cache TTL 到期前留這麼多時間（剩餘須 ≥ 這個值）。
 const WARM_COMPACT_TTL_MARGIN_SECS: i64 = 2 * 60;
 /// 「不用保溫」的主力（冰凍）在 cache 到期前這麼久就壓縮（使用者 2026-10-14）：比照 claude 原生閒置壓縮約 54 分的時機，
 /// 趁 cache 還熱、讀 context 很便宜時把它壓小，下次回來只要重寫摘要。
@@ -291,6 +292,39 @@ pub fn statusline_cache_age(run: &db::Run, anchor: chrono::DateTime<chrono::Utc>
     Some((ttl, (ttl - remaining).max(0)))
 }
 
+/// claude 的 context token 數，與 [`claude_context_pct`] 同一套來源（`total_input_tokens`，超過視窗時改 `current_usage` 加總）。
+/// 沒有 token 數（舊版、剛開的 session）不反推百分比，回 `None`（保守不壓）。
+pub fn claude_context_tokens(status: &serde_json::Value) -> Option<f64> {
+    let cw = status.get("context_window")?;
+    let size = cw.get("context_window_size").and_then(serde_json::Value::as_f64).filter(|s| *s > 0.0)?;
+    let in_window = |t: f64| (0.0..=size).contains(&t).then_some(t);
+    let total = cw.get("total_input_tokens").and_then(serde_json::Value::as_f64)?;
+    if let Some(t) = in_window(total) {
+        return Some(t);
+    }
+    let usage = cw.get("current_usage").and_then(serde_json::Value::as_object);
+    let this_turn: f64 = ["input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"]
+        .iter()
+        .filter_map(|k| usage.and_then(|u| u.get(*k)).and_then(serde_json::Value::as_f64))
+        .sum();
+    if this_turn <= 0.0 {
+        return None;
+    }
+    in_window(this_turn)
+}
+
+/// 這顆 claude run 現在的 context token 數（熱壓門檻用）；其他 kind 與讀不到的回 `None`。
+pub fn context_used_tokens_claude(kind: &str, status_json: Option<&str>) -> Option<f64> {
+    if kind != "claude" {
+        return None;
+    }
+    let status: serde_json::Value = serde_json::from_str(status_json?).ok()?;
+    if status.get("_agm_resumed_context").is_some() || status.get("_agm_context_invalidated").is_some() {
+        return None;
+    }
+    claude_context_tokens(&status)
+}
+
 /// 這顆 run 現在的 context 用量百分比（0–100）。claude 用 [`claude_context_pct`] 從 statusLine 的 `context_window` 算（`runs.status_json`），
 /// codex 讀 rollout 最近一筆 `token_count`（[`crate::prompt_cache::codex_context_pct`]）；讀不到回 `None`。
 pub fn context_used_pct(kind: &str, run_id: &str, status_json: Option<&str>) -> Option<f64> {
@@ -307,62 +341,62 @@ pub fn context_used_pct(kind: &str, run_id: &str, status_json: Option<&str>) -> 
     }
 }
 
-/// 純規則：活動年齡、cache 實際熱度年齡與「這個錨點之後做過沒」決定下一步。
-/// 保溫只能在 58 分至 TTL 之間送；壓縮要在 cache 到期前保留 [`WARM_COMPACT_TTL_MARGIN_SECS`] 餘裕，
-/// 而且 context 用量要超過 `min_context_pct`（[`warm_compact_min_context_pct`]，依 kind；讀不到用量保守不壓縮）。
-/// 110 分之後不再保溫：已經涼掉（或不值得壓縮）的就讓它涼，直到真的活動重新計時。
-pub fn decide(
-    age_secs: i64,
-    cache_age_secs: i64,
-    ttl_secs: i64,
-    kept_since_anchor: bool,
-    compacted_since_anchor: bool,
-    context_pct: Option<f64>,
-    min_context_pct: f64,
-) -> Step {
-    decide_with(
-        age_secs,
-        cache_age_secs,
-        ttl_secs,
-        kept_since_anchor,
-        compacted_since_anchor,
-        context_pct,
-        min_context_pct,
-        KEEP_WARM_AFTER_SECS,
-        WARM_COMPACT_AFTER_SECS,
-    )
+/// 熱壓的時機規則。`Anchored`＝角色 policy／bot 覆寫明確設了 `hot_compact_after_min`：照舊從錨點算；
+/// `AfterKeep`＝預設（#2324）：保溫之後再過約 58 分。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CompactRule {
+    Anchored { after_secs: i64 },
+    AfterKeep,
 }
 
-/// [`decide`] 的門檻可調版本：保溫與熱壓的分鐘由角色 policy／bot 覆寫換算（[`crate::runtime_policy::KeepWarmTuning`]）。
-#[allow(clippy::too_many_arguments)]
-pub fn decide_with(
-    age_secs: i64,
-    cache_age_secs: i64,
-    ttl_secs: i64,
-    kept_since_anchor: bool,
-    compacted_since_anchor: bool,
-    context_pct: Option<f64>,
-    min_context_pct: f64,
-    keep_warm_after_secs: i64,
-    warm_compact_after_secs: i64,
-) -> Step {
-    if age_secs >= warm_compact_after_secs {
-        if !compacted_since_anchor
-            && cache_age_secs < ttl_secs - WARM_COMPACT_TTL_MARGIN_SECS
-            && context_pct.is_some_and(|p| p > min_context_pct)
-        {
-            Step::WarmCompact
-        } else {
-            Step::Wait
+/// [`decide_step`] 的輸入。`kept_age_secs`＝距離這個錨點之後最近一次保溫的秒數（沒有保溫成功是 `None`）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PlanInputs {
+    pub age_secs: i64,
+    pub cache_age_secs: i64,
+    pub kept_age_secs: Option<i64>,
+    pub ttl_secs: i64,
+    pub compacted_since_anchor: bool,
+    pub context_over: bool,
+    pub keep_warm_after_secs: i64,
+}
+
+/// 純規則：活動年齡、cache 熱度、保溫與熱壓的條件決定下一步。
+/// 保溫只能在 58 分至 TTL 之間送，且這個錨點之後還沒保溫過。熱壓要 cache 剩餘 ≥ [`WARM_COMPACT_TTL_MARGIN_SECS`]、
+/// context 超過門檻、這個錨點之後還沒壓縮過：預設（[`CompactRule::AfterKeep`]）在保溫後約 58 分（cache 年齡視窗＝保溫年齡減 2 分到 58 分，
+/// 巡邏每 30 秒一次，視窗寬 2 分才接得上）；[`CompactRule::Anchored`] 在活動年齡達到設定的分鐘數時（照舊）。
+pub fn decide_step(i: PlanInputs, rule: CompactRule) -> Step {
+    let cache_hot = i.cache_age_secs <= i.ttl_secs - WARM_COMPACT_TTL_MARGIN_SECS;
+    let keep = i.kept_age_secs.is_none()
+        && i.age_secs >= i.keep_warm_after_secs
+        && i.age_secs < i.ttl_secs
+        && i.cache_age_secs < i.ttl_secs;
+    match rule {
+        CompactRule::Anchored { after_secs } if i.age_secs >= after_secs => {
+            if !i.compacted_since_anchor && cache_hot && i.context_over {
+                Step::WarmCompact
+            } else {
+                Step::Wait
+            }
         }
-    } else if age_secs >= keep_warm_after_secs
-        && age_secs < ttl_secs
-        && cache_age_secs < ttl_secs
-        && !kept_since_anchor
-    {
-        Step::KeepWarm
-    } else {
-        Step::Wait
+        CompactRule::Anchored { .. } => {
+            if keep {
+                Step::KeepWarm
+            } else {
+                Step::Wait
+            }
+        }
+        CompactRule::AfterKeep => {
+            let due = i.keep_warm_after_secs.min(i.ttl_secs - WARM_COMPACT_TTL_MARGIN_SECS);
+            let in_window = i.kept_age_secs.is_some_and(|k| k >= due - WARM_COMPACT_TTL_MARGIN_SECS && k <= due);
+            if in_window && cache_hot && !i.compacted_since_anchor && i.context_over {
+                Step::WarmCompact
+            } else if keep {
+                Step::KeepWarm
+            } else {
+                Step::Wait
+            }
+        }
     }
 }
 
@@ -706,7 +740,7 @@ async fn plan_with_db(db: &DbContext<SqlitePool>, bot: &db::Bot, run: &db::Run, 
     if bot.kind == "agy" {
         return plan_agy_context_compact(db, bot, run, &eff, in_flight, queued).await;
     }
-    let tuning = eff.keep_warm_tuning(KEEP_WARM_AFTER_SECS, WARM_COMPACT_AFTER_SECS, warm_compact_min_context_pct(&bot.kind));
+    let tuning = eff.keep_warm_tuning(KEEP_WARM_AFTER_SECS);
     let target = tuning.enabled.unwrap_or(bot.is_primary != 0);
     if !eligible(&bot.kind, target, &run.state, &run.agent_status, in_flight, queued) {
         return Ok(None);
@@ -769,25 +803,29 @@ async fn plan_with_db(db: &DbContext<SqlitePool>, bot: &db::Bot, run: &db::Run, 
     }
     let compacted = last_compact.is_some_and(|t| t > anchor_t);
     let context_pct = context_used_pct(&bot.kind, &run.id, run.status_json.as_deref());
-    let min_context_pct = tuning.min_context_pct.unwrap_or(f64::INFINITY);
     if frozen {
+        let min_context_pct = tuning.min_context_pct.or(warm_compact_min_context_pct(&bot.kind)).unwrap_or(f64::INFINITY);
         return Ok(Some(Plan { step: decide_frozen(cache_age_secs, cache_ttl_secs, compacted, context_pct, min_context_pct), anchor, age_secs }));
     }
-    Ok(Some(Plan {
-        step: decide_with(
-            age_secs,
-            cache_age_secs,
-            cache_ttl_secs,
-            kept,
-            compacted,
-            context_pct,
-            min_context_pct,
-            tuning.keep_warm_after_secs,
-            tuning.warm_compact_after_secs,
-        ),
-        anchor,
+    let context_over = match tuning.min_context_pct {
+        Some(p) => context_pct.is_some_and(|x| x > p),
+        None => context_used_tokens_claude(&bot.kind, run.status_json.as_deref()).is_some_and(|t| t >= HOT_COMPACT_MIN_TOKENS_CLAUDE),
+    };
+    let kept_age_secs = if kept { last_turn.as_ref().and_then(|t| t.kept_warm_at.as_deref()).and_then(db::parse_ts).map(|k| (now - k).num_seconds()) } else { None };
+    let rule = match tuning.warm_compact_after_secs {
+        Some(after_secs) => CompactRule::Anchored { after_secs },
+        None => CompactRule::AfterKeep,
+    };
+    let inputs = PlanInputs {
         age_secs,
-    }))
+        cache_age_secs,
+        kept_age_secs,
+        ttl_secs: cache_ttl_secs,
+        compacted_since_anchor: compacted,
+        context_over,
+        keep_warm_after_secs: tuning.keep_warm_after_secs,
+    };
+    Ok(Some(Plan { step: decide_step(inputs, rule), anchor, age_secs }))
 }
 
 /// 這顆 bot 生效的執行期設定：bot 覆寫（`bots.runtime_override_json`）＞ 它角色在專案的 policy（`projects.role_policy_json`）＞ kind 預設（agy 400k）。
