@@ -1,3 +1,4 @@
+import { mockActiveRelayRequests } from './mockRelayRequests'
 import { mockOpenAiBalance } from './mockOpenAiBalance'
 
 import { withdrawnNote } from '../lib/turnEndNote'
@@ -1229,6 +1230,7 @@ export class MockTransport implements Transport {
     { const r = this.releaseTriage.handle(method, rawPath, q, b); if (r !== undefined) return r }
     { const r = this.serverDrafts.handle(method, rawPath, b, (t, d) => this.emit(t, d)); if (r !== undefined) return r }
     { const r = this.serverSchedules.handle(method, rawPath, b, (t, d) => this.emit(t, d)); if (r !== undefined) return r }
+    if (method === 'GET' && rawPath === '/relay-requests') return mockActiveRelayRequests(q.get('from'), this.bots)
     if (method === 'GET' && rawPath === '/build-slots') return mockBuildSlots(this.buildScene, this.bots.map((x) => x.id))
     { const r = this.remoteCargo.handle(method, rawPath, b); if (r !== undefined) return r }
     { const r = this.integrationUpdates.handle(method, rawPath, seg, b); if (r !== undefined) return r }

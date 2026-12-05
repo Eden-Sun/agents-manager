@@ -1,0 +1,132 @@
+.active-workers {
+  width: 100%;
+  max-width: var(--chat-max);
+  margin: 0 auto;
+  padding: 4px 28px;
+  box-sizing: border-box;
+  border-top: 1px solid var(--border);
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+  font-size: 12.5px;
+}
+
+.aw-summary {
+  display: flex;
+  max-width: 100%;
+  min-width: 0;
+  padding: 2px 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+
+.aw-summary-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.aw-summary.aw-old,
+.aw-time.aw-old {
+  color: var(--warn);
+}
+
+.aw-list {
+  list-style: none;
+  margin: 4px 0 2px;
+  padding: 0;
+  max-height: min(36vh, 220px);
+  overflow-y: auto;
+}
+
+.aw-row + .aw-row {
+  border-top: 1px solid var(--border);
+}
+
+.aw-jump {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  padding: 4px 4px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.aw-jump.aw-static {
+  cursor: default;
+}
+
+.aw-lamp {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--lamp-blue);
+}
+
+.aw-lamp.aw-blocked {
+  background: var(--warn);
+}
+
+.aw-lamp.aw-queued {
+  background: transparent;
+  border: 1px solid var(--accent-ink);
+  box-sizing: border-box;
+}
+
+.aw-phase {
+  flex: none;
+  font-weight: 600;
+}
+
+.aw-name {
+  flex: none;
+  max-width: 40%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.aw-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  opacity: 0.85;
+}
+
+.aw-time {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+@media (max-width: 600px) {
+  .active-workers {
+    padding: 4px 14px;
+  }
+
+  .aw-jump {
+    flex-wrap: wrap;
+    gap: 2px 8px;
+  }
+
+  .aw-title {
+    flex: 1 1 100%;
+    order: 4;
+  }
+}

@@ -1,3 +1,4 @@
+import { activeWorkersTick } from '../lib/activeWorkersTick'
 import { receiveCodexReset } from './codexReset'
 import { receiveBuildSlots } from './buildSlots'
 import { isApiKind } from '../components/kindMeta'
@@ -393,6 +394,7 @@ export interface StoreState {
   quota: QuotaMap
   ledgerRev: Record<string, number>
   ledgerAnyRev: number
+  activeWorkersRev: number
   models: ModelsCache
   modelsMeta: ModelsMetaCache
   modelsFailedAt: Record<string, number>
@@ -815,6 +817,7 @@ export const useStore = create<StoreState>((set, get) => {
   quota: {},
   ledgerRev: {},
   ledgerAnyRev: 0,
+  activeWorkersRev: 0,
   mem: null,
   models: {},
   modelsMeta: {},
@@ -3081,6 +3084,7 @@ export function handleFrame(set: SetFn, get: GetFn, frame: { seq?: number; type:
     case 'bot_status': {
       const botId = frameBotId(data)
       if (!botId) return
+      set(activeWorkersTick(get(), botId))
       const record = isRec(data) ? data : null
       const run = toRun(record ? (record.run ?? null) : null, botId)
       const bot = get().bots.find((b) => b.id === botId)
@@ -3171,6 +3175,7 @@ export function handleFrame(set: SetFn, get: GetFn, frame: { seq?: number; type:
       const botId = frameBotId(data)
       const turn = toTurn(unwrap(data, 'turn'), botId ?? undefined)
       if (!turn || !botId || goneBotIds.has(botId)) return
+      set(activeWorkersTick(get(), botId))
       if (turn.status !== 'in_flight' && turn.status !== 'queued') clearLiveThrottle(botId, turn.id)
       set((s) => ({
         turns: { ...s.turns, [botId]: pruneTurns({ ...(s.turns[botId] ?? {}), [turn.id]: turn }) },

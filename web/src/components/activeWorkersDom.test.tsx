@@ -1,0 +1,210 @@
+import test, { after, afterEach, before } from 'node:test'
+import assert from 'node:assert/strict'
+import { useState } from 'react'
+import { act, click, mockApi, mount, settle, setupDom, teardownDom, unmountAll } from '../testing/domHarness'
+import { resetStoreForTest, useStore } from '../store/store'
+import type { Bot } from '../api/types'
+import { ActiveWorkers } from './ActiveWorkers'
+
+before(setupDom)
+afterEach(() => {
+  localStorage.clear()
+  return unmountAll()
+})
+after(async () => {
+  resetStoreForTest()
+  await teardownDom()
+})
+
+const ago = (min: number) => new Date(Date.now() - min * 60_000).toISOString()
+const bot = (id: string, name: string, role: string | null = null) =>
+  ({ id, name, project_id: 'p1', kind: 'claude', role, parent_bot_id: null, identity: null, model: null, effort: null, fast: false, needs_restart: false }) as unknown as Bot
+const worker = (over: Record<string, unknown>) => ({
+  id: 'r0',
+  from_bot_id: 'm1',
+  to_bot_id: 'w1',
+  to_run_id: 'run1',
+  to_turn_id: 'turn1',
+  state: 'delivered',
+  created_at: ago(60),
+  work_started_at: ago(60),
+  phase: 'running',
+  title: '做事',
+  cluster: null,
+  followup: null,
+  ...over,
+})
+const ITEMS = [
+  worker({ id: 'r1', to_bot_id: 'w1', phase: 'running', title: '#2309 接著做你回報的兩個缺口', created_at: ago(52), work_started_at: ago(52) }),
+  worker({ id: 'r2', to_bot_id: 'w2', phase: 'blocked', title: '確認 Mac 節點連線', created_at: ago(12), work_started_at: ago(12) }),
+  worker({ id: 'r3', to_bot_id: 'w3', phase: 'queued', title: '#2308 驗收', cluster: 'haiku', work_started_at: null, created_at: ago(3) }),
+]
+
+function setup(options: { role?: string | null; items?: unknown[] | (() => Promise<unknown>); bots?: Bot[] } = {}) {
+  const requests: string[] = []
+  const bots = options.bots ?? [bot('m1', 'mgr', options.role === undefined ? 'manager' : options.role), bot('w1', 'hai-H-clau-2'), bot('w2', 'son-clau-1'), bot('w3', 'opu-clau-1')]
+  useStore.setState({ bots, selectedBotId: 'm1', busy: {} } as never)
+  mockApi({
+    request: async (method: string, path: string) => {
+      if (method === 'GET' && path.startsWith('/relay-requests')) {
+        requests.push(path)
+        const items = options.items ?? ITEMS
+        return { requests: typeof items === 'function' ? await items() : items }
+      }
+      return null
+    },
+  } as never)
+  return requests
+}
+
+const summary = (el: ParentNode) => el.querySelector('.aw-summary')?.textContent?.replace(/\s+/g, ' ').trim()
+
+test('非管理者的對話：不發請求、整列不出現', async () => {
+  const requests = setup({ role: 'executor' })
+  const el = await mount(<ActiveWorkers botId="m1" />)
+  await settle(5)
+  assert.equal(el.querySelector('.active-workers'), null)
+  assert.deepEqual(requests, [])
+})
+
+test('沒有工作時整列不顯示，也不佔位', async () => {
+  setup({ items: [] })
+  const el = await mount(<ActiveWorkers botId="m1" />)
+  await settle(5)
+  assert.equal(el.querySelector('.active-workers'), null)
+  assert.equal(el.textContent, '')
+})
+
+test('收合列：使用中 N · 最久那顆的名字與時間；排隊與等回答數字也在收合列', async () => {
+  setup()
+  const el = await mount(<ActiveWorkers botId="m1" />)
+  await settle(5)
+  assert.equal(summary(el), '▸ 使用中 3 · hai-H-clau-2 · 52 分 · 排隊 1 · 等回答 1')
+  assert.equal(el.querySelector('.aw-summary')?.getAttribute('aria-expanded'), 'false')
+  assert.equal(el.querySelector('.aw-list'), null)
+})
+
+test('單顆工作：收合列只寫一顆的名字與時間', async () => {
+  setup({ items: [worker({ id: 'only', to_bot_id: 'w1', phase: 'running', work_started_at: ago(52) })] })
+  const el = await mount(<ActiveWorkers botId="m1" />)
+  await settle(5)
+  assert.equal(summary(el), '▸ 使用中 1 · hai-H-clau-2 · 52 分')
+})
+
+test('展開：等回答 → 執行中（久的在前）→ 排隊中；群集排隊列寫群集名、不可點', async () => {
+  setup({
+    items: [
+      worker({ id: 'a', to_bot_id: 'w1', phase: 'running', created_at: ago(5), work_started_at: ago(5) }),
+      worker({ id: 'b', to_bot_id: 'w2', phase: 'running', created_at: ago(40), work_started_at: ago(40) }),
+      worker({ id: 'c', to_bot_id: 'w3', phase: 'blocked', created_at: ago(8), work_started_at: ago(8) }),
+      worker({ id: 'd', to_bot_id: 'w3', phase: 'queued', cluster: 'haiku', work_started_at: null, created_at: ago(1) }),
+    ],
+  })
+  const el = await mount(<ActiveWorkers botId="m1" />)
+  await settle(5)
+  await click(el.querySelector('.aw-summary')!)
+  const rows = [...el.querySelectorAll<HTMLElement>('.aw-row')]
+  assert.deepEqual(rows.map((r) => r.querySelector('.aw-phase')?.textContent), ['等回答', '執行中', '執行中', '排隊中'])
+  assert.deepEqual(rows.map((r) => r.querySelector('.aw-name')?.textContent), ['opu-clau-1', 'son-clau-1', 'hai-H-clau-2', 'haiku 群集'])
+  assert.equal(rows[3].querySelector('button'), null, '群集排隊列不可點')
+  assert.equal(rows[0].querySelector('button')?.getAttribute('aria-label')?.includes('等回答'), true)
+  assert.equal(el.querySelector('.aw-summary')?.getAttribute('aria-expanded'), 'true')
+  assert.equal(localStorage.getItem('am-active-workers-collapsed'), '0')
+})
+
+test('收合列：最久那顆是群集排隊時寫群集名，不寫暫定的那顆', async () => {
+  setup({ items: [worker({ id: 'q', to_bot_id: 'w3', phase: 'queued', cluster: 'haiku', work_started_at: null, created_at: ago(90) }), ...ITEMS] })
+  const el = await mount(<ActiveWorkers botId="m1" />)
+  await settle(5)
+  assert.match(summary(el) ?? '', /haiku 群集/)
+  assert.doesNotMatch(summary(el) ?? '', /opu-clau-1/)
+})
+
+test('長標題：完整句放在 title，列內截斷；超過 30 分時收合列的 title 也說得出來', async () => {
+  const long = '#2310 管理者對話的使用中 worker 列，收合展開與排序都要照規格做完，另外還要補上長名稱的截斷檢查'
+  setup({ items: [worker({ id: 'old', to_bot_id: 'w1', phase: 'running', title: long, work_started_at: ago(45) })] })
+  const el = await mount(<ActiveWorkers botId="m1" />)
+  await settle(5)
+  assert.match(el.querySelector('.aw-summary')?.getAttribute('title') ?? '', /已超過 30 分鐘/)
+  await click(el.querySelector('.aw-summary')!)
+  assert.equal(el.querySelector('.aw-title')?.getAttribute('title'), long)
+})
+
+test('點列＝跳到那顆 worker 的對話', async () => {
+  setup()
+  const el = await mount(<ActiveWorkers botId="m1" />)
+  await settle(5)
+  await click(el.querySelector('.aw-summary')!)
+  const jump = [...el.querySelectorAll<HTMLButtonElement>('.aw-jump')].find((b) => b.textContent?.includes('son-clau-1'))!
+  await click(jump)
+  assert.equal(useStore.getState().selectedBotId, 'w2')
+})
+
+test('超過 30 分：收合列與時間用警示色，aria 也說得出來', async () => {
+  setup({ items: [worker({ id: 'old', to_bot_id: 'w1', phase: 'running', work_started_at: ago(45) })] })
+  const el = await mount(<ActiveWorkers botId="m1" />)
+  await settle(5)
+  assert.ok(el.querySelector('.aw-summary.aw-old'))
+  await click(el.querySelector('.aw-summary')!)
+  const row = el.querySelector<HTMLButtonElement>('.aw-jump')!
+  assert.match(row.getAttribute('aria-label') ?? '', /已超過 30 分鐘/)
+  assert.ok(el.querySelector('.aw-time.aw-old'))
+})
+
+test('收合狀態記在 localStorage，重新掛載後照記的顯示', async () => {
+  setup()
+  const el = await mount(<ActiveWorkers botId="m1" />)
+  await settle(5)
+  await click(el.querySelector('.aw-summary')!)
+  await unmountAll()
+  const again = await mount(<ActiveWorkers botId="m1" />)
+  await settle(5)
+  assert.equal(again.querySelector('.aw-summary')?.getAttribute('aria-expanded'), 'true')
+})
+
+test('載入失敗：保留上一次的資料；從沒成功過就不顯示', async () => {
+  let fail = false
+  setup({ items: async () => { if (fail) throw new Error('boom'); return ITEMS } })
+  const el = await mount(<ActiveWorkers botId="m1" />)
+  await settle(5)
+  fail = true
+  await act(() => useStore.setState({ activeWorkersRev: 1 } as never))
+  await settle(5)
+  assert.ok(el.querySelector('.aw-summary'), '失敗後仍保留')
+  await unmountAll()
+  setup({ items: async () => { throw new Error('boom') } })
+  const el2 = await mount(<ActiveWorkers botId="m1" />)
+  await settle(5)
+  assert.equal(el2.querySelector('.active-workers'), null)
+})
+
+test('切換對話：舊的回應晚到也不蓋掉新對話的資料', async () => {
+  let release!: (v: unknown) => void
+  const slow = new Promise((resolve) => { release = resolve })
+  const bots = [bot('m1', 'mgr-a', 'manager'), bot('m2', 'mgr-b', 'manager'), bot('w1', 'hai-H-clau-2'), bot('w2', 'son-clau-1')]
+  useStore.setState({ bots, selectedBotId: 'm1', busy: {} } as never)
+  mockApi({
+    request: async (method: string, path: string) => {
+      if (method === 'GET' && path.includes('from=m1')) return { requests: await slow.then(() => [worker({ id: 'old', from_bot_id: 'm1', to_bot_id: 'w1' })]) }
+      if (method === 'GET' && path.includes('from=m2')) return { requests: [worker({ id: 'new', from_bot_id: 'm2', to_bot_id: 'w2', phase: 'blocked' })] }
+      return null
+    },
+  } as never)
+  function Switch() {
+    const [id, setId] = useState('m1')
+    return (
+      <>
+        <button type="button" onClick={() => setId('m2')}>switch</button>
+        <ActiveWorkers botId={id} />
+      </>
+    )
+  }
+  const el = await mount(<Switch />)
+  await settle(5)
+  await click(el.querySelector('button')!)
+  await settle(5)
+  release(null)
+  await settle(5)
+  assert.match(el.textContent ?? '', /son-clau-1/)
+  assert.doesNotMatch(el.textContent ?? '', /hai-H-clau-2/)
+})

@@ -2,6 +2,7 @@
 
 mod child_credentials;
 mod identity_sync;
+mod relay_title;
 mod host_baseline_auto;
 pub mod model_mode;
 pub mod user_settings;

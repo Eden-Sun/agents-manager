@@ -43,6 +43,7 @@ import { anchorOf, composerState, inFlightTurn, liveReplyOf, projectHostName, to
 import { useBotLamp } from '../hooks/useBotLamp'
 import { handedOffTo } from '../lib/handoff'
 import { BackgroundJobsBar } from './BackgroundJobs'
+import { ActiveWorkers } from './ActiveWorkers'
 import { AttachPicker, AttachTray, DropVeil, MessageAttachments } from './Attachments'
 import { useAttachments, useDropTarget } from './attachmentsHelpers'
 import { BlockedBadge } from './BlockedBadge'
@@ -1813,6 +1814,7 @@ export function ChatPanel({ onOpenSidebar }: { onOpenSidebar: () => void }) {
               </button>
             </div>
           ) : null}
+          <ActiveWorkers botId={botId} />
           <BackgroundJobsBar botId={botId} action={<AbandonTurnAction botId={botId} />} />
           {}
           <div className="chat-dock" ref={dockRef}>

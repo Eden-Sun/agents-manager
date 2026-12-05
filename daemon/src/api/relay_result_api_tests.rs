@@ -113,7 +113,7 @@ async fn relay_request_query_only_shows_callers_participation() {
         sqlx::query("INSERT INTO relay_requests(id,from_bot_id,to_bot_id,client_request_id,prompt_text,attachments_json,state,created_at) VALUES(?,?,?,'key','text','[]','pending',?)")
             .bind(db::ulid()).bind(from).bind(to).bind(db::now()).execute(&env.app.db).await.unwrap();
     }
-    let Json(result) = list_relay_requests(State(env.app.clone()), Extension(RequestPrincipal::Bot(a.id.clone())), Query(RelayRequestsQuery { from: None, to: None, open: Some("1".into()) })).await.unwrap();
+    let Json(result) = list_relay_requests(State(env.app.clone()), Extension(RequestPrincipal::Bot(a.id.clone())), Query(RelayRequestsQuery { from: None, to: None, open: Some("1".into()), active: None })).await.unwrap();
     let rows = result["requests"].as_array().unwrap();
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0]["from_bot_id"], a.id);
@@ -279,4 +279,90 @@ async fn a_just_started_child_resolves_on_the_first_prompt() {
     assert_eq!(adopted().await, 1);
     let kid = db::bot(&app.db, result["to_bot_id"].as_str().unwrap()).await.unwrap().unwrap();
     assert_eq!(kid.parent_bot_id.as_deref(), Some(parent.id.as_str()));
+}
+
+fn active_query(from: &str) -> RelayRequestsQuery {
+    RelayRequestsQuery { from: Some(from.into()), to: None, open: None, active: Some("1".into()) }
+}
+
+#[test]
+fn active_phase_follows_the_target_lamp_and_turn_queue() {
+    assert_eq!(active_phase("pending", None, None, false), Some("queued"));
+    assert_eq!(active_phase("delivered", Some("queued"), Some("idle"), false), Some("queued"));
+    assert_eq!(active_phase("delivered", Some("queued"), Some("blocked"), false), Some("queued"));
+    assert_eq!(active_phase("delivered", Some("in_flight"), Some("blocked"), false), Some("blocked"));
+    assert_eq!(active_phase("delivered", Some("in_flight"), Some("working"), false), Some("running"));
+    assert_eq!(active_phase("delivered", Some("in_flight"), Some("idle"), false), Some("running"));
+    assert_eq!(active_phase("notified", Some("completed"), Some("working"), true), Some("running"));
+    assert_eq!(active_phase("notified", Some("completed"), Some("idle"), true), None);
+    assert_eq!(active_phase("notified", Some("completed"), Some("working"), false), None);
+    assert_eq!(active_phase("answered", None, None, false), None);
+}
+
+#[tokio::test]
+async fn active_list_needs_from_and_only_shows_the_senders_open_work() {
+    let env = crate::testing::env().await;
+    let a = crate::testing::claude_bot(&env.app, &env.project_id, "active-a").await;
+    let b = crate::testing::claude_bot(&env.app, &env.project_id, "active-b").await;
+    let err = list_relay_requests(State(env.app.clone()), Extension(RequestPrincipal::Bot(a.id.clone())), Query(RelayRequestsQuery { from: None, to: None, open: None, active: Some("1".into()) })).await.unwrap_err();
+    assert_eq!(err.into_response().status(), StatusCode::BAD_REQUEST);
+    let pending = db::ulid();
+    sqlx::query("INSERT INTO relay_requests(id,from_bot_id,to_bot_id,client_request_id,prompt_text,attachments_json,state,created_at) VALUES(?,?,?,'k1','你是 X 的執行者。#2309 接著做 /home/u/wt/task.md','[]','pending',?)")
+        .bind(&pending).bind(&a.id).bind(&b.id).bind(db::now()).execute(&env.app.db).await.unwrap();
+    sqlx::query("INSERT INTO relay_requests(id,from_bot_id,to_bot_id,client_request_id,prompt_text,attachments_json,state,created_at,answered_at) VALUES(?,?,?,'k2','done','[]','answered',?,?)")
+        .bind(db::ulid()).bind(&a.id).bind(&b.id).bind(db::now()).bind(db::now()).execute(&env.app.db).await.unwrap();
+    sqlx::query("INSERT INTO relay_requests(id,from_bot_id,to_bot_id,client_request_id,prompt_text,attachments_json,state,created_at) VALUES(?,?,?,'k3','other','[]','pending',?)")
+        .bind(db::ulid()).bind(&b.id).bind(&a.id).bind(db::now()).execute(&env.app.db).await.unwrap();
+    let Json(result) = list_relay_requests(State(env.app.clone()), Extension(RequestPrincipal::Bot(a.id.clone())), Query(active_query(&a.id))).await.unwrap();
+    let rows = result["requests"].as_array().unwrap();
+    assert_eq!(rows.len(), 1, "{result}");
+    assert_eq!(rows[0]["id"], pending);
+    assert_eq!(rows[0]["phase"], "queued");
+    assert_eq!(rows[0]["title"], "#2309 接著做 task.md");
+    assert!(rows[0].get("prompt_text").is_none());
+    assert!(rows[0]["work_started_at"].is_null());
+}
+
+#[tokio::test]
+async fn active_list_hides_rows_the_caller_is_not_part_of() {
+    let env = crate::testing::env().await;
+    let a = crate::testing::claude_bot(&env.app, &env.project_id, "perm-a").await;
+    let b = crate::testing::claude_bot(&env.app, &env.project_id, "perm-b").await;
+    let c = crate::testing::claude_bot(&env.app, &env.project_id, "perm-c").await;
+    sqlx::query("INSERT INTO relay_requests(id,from_bot_id,to_bot_id,client_request_id,prompt_text,attachments_json,state,created_at) VALUES(?,?,?,'kp','x','[]','pending',?)")
+        .bind(db::ulid()).bind(&a.id).bind(&b.id).bind(db::now()).execute(&env.app.db).await.unwrap();
+    let Json(by_stranger) = list_relay_requests(State(env.app.clone()), Extension(RequestPrincipal::Bot(c.id.clone())), Query(active_query(&a.id))).await.unwrap();
+    assert_eq!(by_stranger["requests"].as_array().unwrap().len(), 0, "{by_stranger}");
+    let Json(by_target) = list_relay_requests(State(env.app.clone()), Extension(RequestPrincipal::Bot(b.id.clone())), Query(active_query(&a.id))).await.unwrap();
+    assert_eq!(by_target["requests"].as_array().unwrap().len(), 1, "{by_target}");
+}
+
+#[tokio::test]
+async fn active_list_lamps_a_delivered_request_by_the_target_run() {
+    let env = crate::testing::env().await;
+    let a = crate::testing::claude_bot(&env.app, &env.project_id, "lamp-a").await;
+    let cases = [("in_flight", "blocked", "2026-12-05T01:00:00.000Z", "blocked"), ("in_flight", "working", "2026-12-05T02:00:00.000Z", "running"), ("queued", "idle", "2026-12-05T03:00:00.000Z", "queued")];
+    let mut expected = Vec::new();
+    for (i, (turn_status, agent, created, phase)) in cases.into_iter().enumerate() {
+        let b = crate::testing::claude_bot(&env.app, &env.project_id, &format!("lamp-b{i}")).await;
+        let conv = db::conversation_id(&env.app.db, &b.id).await.unwrap();
+        let run = db::ulid();
+        sqlx::query("INSERT INTO runs(id,bot_id,state,agent_status,pane_id,agent_name,started_at) VALUES(?,?,'running',?,?,?,?)")
+            .bind(&run).bind(&b.id).bind(agent).bind(format!("pane-{run}")).bind(format!("lamp-{run}")).bind(db::now()).execute(&env.app.db).await.unwrap();
+        let turn = db::ulid();
+        sqlx::query("INSERT INTO turns(id,conversation_id,run_id,origin,status,delivery,created_at) VALUES(?,?,?,'external',?,'pending',?)")
+            .bind(&turn).bind(&conv).bind(&run).bind(turn_status).bind(created).execute(&env.app.db).await.unwrap();
+        let request = db::ulid();
+        sqlx::query("INSERT INTO relay_requests(id,from_bot_id,to_bot_id,client_request_id,prompt_text,attachments_json,to_run_id,to_turn_id,state,created_at) VALUES(?,?,?,?,'x','[]',?,?,'delivered',?)")
+            .bind(&request).bind(&a.id).bind(&b.id).bind(format!("k-{request}")).bind(&run).bind(&turn).bind(db::now()).execute(&env.app.db).await.unwrap();
+        expected.push((request, phase, created));
+    }
+    let Json(result) = list_relay_requests(State(env.app.clone()), Extension(RequestPrincipal::Bot(a.id.clone())), Query(active_query(&a.id))).await.unwrap();
+    let rows = result["requests"].as_array().unwrap();
+    assert_eq!(rows.len(), 3, "{result}");
+    for (id, phase, created) in &expected {
+        let row = rows.iter().find(|r| r["id"] == id.as_str()).unwrap_or_else(|| panic!("{id} missing: {result}"));
+        assert_eq!(row["phase"], *phase, "{row}");
+        assert_eq!(row["work_started_at"], *created);
+    }
 }

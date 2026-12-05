@@ -6545,6 +6545,42 @@ struct RelayRequestsQuery {
     from: Option<String>,
     to: Option<String>,
     open: Option<String>,
+    active: Option<String>,
+}
+
+#[derive(sqlx::FromRow)]
+struct RelayRequestRow {
+    id: String,
+    from_bot_id: String,
+    to_bot_id: String,
+    to_run_id: Option<String>,
+    to_turn_id: Option<String>,
+    state: String,
+    created_at: String,
+    answered_at: Option<String>,
+    notified_at: Option<String>,
+    notice_turn_id: Option<String>,
+    processed_at: Option<String>,
+    attempts: i64,
+    error: Option<String>,
+    redirected_from: Option<String>,
+    cluster: Option<String>,
+    prompt_text: String,
+    turn_created_at: Option<String>,
+    turn_status: Option<String>,
+    run_agent_status: Option<String>,
+}
+
+/// 「使用中的 worker」列的階段：`queued`（排隊中）、`blocked`（等回答）、`running`（執行中）；`None` 不列。
+fn active_phase(state: &str, turn_status: Option<&str>, agent_status: Option<&str>, followup_waiting: bool) -> Option<&'static str> {
+    match state {
+        "pending" => Some("queued"),
+        "delivered" if turn_status == Some("queued") => Some("queued"),
+        "delivered" if agent_status == Some("blocked") => Some("blocked"),
+        "delivered" => Some("running"),
+        "notified" if followup_waiting && agent_status == Some("working") => Some("running"),
+        _ => None,
+    }
 }
 
 #[derive(Deserialize)]
@@ -6713,17 +6749,29 @@ async fn list_relay_requests(
     Query(q): Query<RelayRequestsQuery>,
 ) -> Result<Json<Value>, LcError> {
     let caller = match &principal { RequestPrincipal::Bot(id) | RequestPrincipal::Child { child_id: id, .. } => Some(id.as_str()), _ => None };
-    let rows: Vec<(String, String, String, Option<String>, Option<String>, String, String, Option<String>, Option<String>, Option<String>, Option<String>, i64, Option<String>, Option<String>)> = sqlx::query_as(
-        "SELECT id,from_bot_id,to_bot_id,to_run_id,to_turn_id,state,created_at,answered_at,notified_at,notice_turn_id,processed_at,attempts,error,redirected_from FROM relay_requests WHERE (? IS NULL OR from_bot_id=? OR to_bot_id=?) AND (? IS NULL OR from_bot_id=?) AND (? IS NULL OR to_bot_id=?) AND (?=0 OR state IN ('pending','delivered')) ORDER BY created_at DESC"
+    let active = q.active.as_deref() == Some("1");
+    if active && q.from.as_deref().is_none_or(str::is_empty) {
+        return Err(LcError::BadValue(json!({"error":"bad_request","reason":"active_requires_from"})));
+    }
+    let rows: Vec<RelayRequestRow> = sqlx::query_as(
+        "SELECT r.id,r.from_bot_id,r.to_bot_id,r.to_run_id,r.to_turn_id,r.state,r.created_at,r.answered_at,r.notified_at,r.notice_turn_id,r.processed_at,r.attempts,r.error,r.redirected_from,r.cluster,r.prompt_text,t.created_at AS turn_created_at,t.status AS turn_status,rn.agent_status AS run_agent_status \
+         FROM relay_requests r LEFT JOIN turns t ON t.id=r.to_turn_id LEFT JOIN runs rn ON rn.id=r.to_run_id \
+         WHERE (? IS NULL OR r.from_bot_id=? OR r.to_bot_id=?) AND (? IS NULL OR r.from_bot_id=?) AND (? IS NULL OR r.to_bot_id=?) AND (?=0 OR r.state IN ('pending','delivered')) AND (?=0 OR (r.from_bot_id=? AND r.state IN ('pending','delivered','notified'))) \
+         ORDER BY r.created_at DESC"
     ).bind(caller).bind(caller).bind(caller).bind(&q.from).bind(&q.from).bind(&q.to).bind(&q.to)
-        .bind(i64::from(q.open.as_deref() == Some("1"))).fetch_all(&app.db).await.map_err(any_err)?;
+        .bind(i64::from(q.open.as_deref() == Some("1"))).bind(i64::from(active)).bind(&q.from)
+        .fetch_all(&app.db).await.map_err(any_err)?;
     let cfg = crate::runners::relay_requests::FollowCfg::from_env();
     let mut out = Vec::with_capacity(rows.len());
-    for (id,from,to,run,turn,state,created,answered,notified,notice_turn,processed,attempts,error,redirected_from) in rows {
-        let followup = if state == "notified" { crate::runners::relay_requests::followup_view(&app, &id, &from, &to, turn.as_deref(), notified.as_deref(), &cfg).await } else { None };
+    for row in rows {
+        let followup = if row.state == "notified" { crate::runners::relay_requests::followup_view(&app, &row.id, &row.from_bot_id, &row.to_bot_id, row.to_turn_id.as_deref(), row.notified_at.as_deref(), &cfg).await } else { None };
+        let waiting = followup.as_ref().and_then(|f| f.get("state")).and_then(Value::as_str) == Some("waiting");
+        let phase = active_phase(&row.state, row.turn_status.as_deref(), row.run_agent_status.as_deref(), waiting);
+        if active && phase.is_none() { continue; }
         out.push(json!({
-            "id":id,"from_bot_id":from,"to_bot_id":to,"to_run_id":run,"to_turn_id":turn,"state":state,
-            "created_at":created,"answered_at":answered,"notified_at":notified,"notice_turn_id":notice_turn,"processed_at":processed,"attempts":attempts,"error":error,"redirected_from":redirected_from,
+            "id":row.id,"from_bot_id":row.from_bot_id,"to_bot_id":row.to_bot_id,"to_run_id":row.to_run_id,"to_turn_id":row.to_turn_id,"state":row.state,
+            "created_at":row.created_at,"answered_at":row.answered_at,"notified_at":row.notified_at,"notice_turn_id":row.notice_turn_id,"processed_at":row.processed_at,"attempts":row.attempts,"error":row.error,"redirected_from":row.redirected_from,
+            "title":crate::relay_title::title(&row.prompt_text),"cluster":row.cluster,"work_started_at":row.turn_created_at,"phase":phase,
             "followup":followup
         }));
     }
