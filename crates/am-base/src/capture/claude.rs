@@ -132,6 +132,9 @@ fn dot_marker_as_record(text: &str) -> std::borrow::Cow<'_, str> {
     std::borrow::Cow::Owned(out)
 }
 
+/// 2.1.337 起警告、錯誤與通知多半以這個記號開頭（`∷ API Error: …`、`∷ Interrupted …`），與 `⎿`（工具輸出、slash 結果）分開。
+pub const NOTICE_MARK: char = '∷';
+
 /// `⏺` 開頭的這一行是工具呼叫（`⏺ Bash(herdr agent get …)`），不是助手的文字。認結構不認工具名：
 /// 名字加 `(`、整行收在 `)`（長參數被畫成 `…)`），或下面第一行非空的就是 `⎿` 輸出。
 /// 多行的命令（真畫面 `claude-2.1.281-background-shell.txt`）第一行不收在 `)`、下面也是命令的續行：
@@ -321,6 +324,7 @@ pub fn is_status_chrome(s: &str) -> bool {
         || s.starts_with("queued")
         || s.starts_with("Tip:")
         || s.starts_with("⎿")
+        || s.starts_with(NOTICE_MARK)
         || s.contains("Auto-update failed")
         || is_user_statusline(s)
         || (s.contains(" · ") && s.contains("% left"))
@@ -384,7 +388,15 @@ fn after_last_prompt_echo(lines: &[&str]) -> usize {
 /// 呼叫端從頭看，不會把引用行當起點。內容要有字：`❯ ` 後面空的是輸入框，不是回音。
 /// `lifecycle/screen.rs` 的 claude 分支共用這一支，不各寫一份。
 pub fn prompt_echo_row(lines: &[&str]) -> Option<usize> {
-    lines.iter().rposition(|l| l.strip_prefix("❯ ").is_some_and(|rest| !rest.trim().is_empty()))
+    (0..lines.len()).rev().find(|&i| {
+        lines[i].strip_prefix("❯ ").is_some_and(|rest| !rest.trim().is_empty()) && !menu_footer_below(lines, i)
+    })
+}
+
+/// 2.1.337 的 AskUserQuestion 選單把游標畫在第 0 欄（`❯ 1. Red`），底下有 `Enter to select …` 的頁腳；那是選單，不是回音。
+fn menu_footer_below(lines: &[&str], i: usize) -> bool {
+    const MENU_FOOTER_WINDOW: usize = 12;
+    lines[i + 1..].iter().take(MENU_FOOTER_WINDOW).any(|l| l.trim_start().starts_with("Enter to select"))
 }
 
 fn is_codex_idle_prompt(s: &str) -> bool {

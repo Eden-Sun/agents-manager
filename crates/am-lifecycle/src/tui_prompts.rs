@@ -72,7 +72,7 @@ fn norm_line(line: &str) -> String {
         .map(|c| if c.is_whitespace() || "│┌┐└┘─├┤┬┴┼╭╮╯╰▎▔".contains(c) { ' ' } else { c.to_ascii_lowercase() })
         .collect();
     let joined = spaced.split_whitespace().collect::<Vec<_>>().join(" ");
-    joined.trim_start_matches(|c| "❯›»>*●•⏺⎿✻-— ✘⚠✔".contains(c)).trim().to_string()
+    joined.trim_start_matches(|c| c == crate::capture::claude::NOTICE_MARK || "❯›»>*●•⏺⎿✻-— ✘⚠✔".contains(c)).trim().to_string()
 }
 
 /// 有沒有哪一行（照 [`norm_line`] 正規化後）以這段字開頭。
@@ -355,7 +355,7 @@ const MENU_TAIL_LINES: usize = 40;
 
 /// 對話／工具輸出那幾種行首符號。選單底下不該再有這些——有的話那是正文引文，不是開著的選單。
 fn is_agent_output_line(line: &str) -> bool {
-    matches!(line.trim_start().chars().next(), Some('⏺') | Some('●') | Some('⎿') | Some('✻'))
+    matches!(line.trim_start().chars().next(), Some('⏺') | Some('●') | Some('⎿') | Some('✻') | Some(crate::capture::claude::NOTICE_MARK))
 }
 
 /// 選單是不是畫面**最底下**那個 UI：最後一個 `N.` 選項之後，不能再有對話／工具輸出。
@@ -915,13 +915,18 @@ const DIALOG_TAIL_LINES: usize = 12;
 /// claude 開得起來、但憑證讀不到（`CLAUDE_CONFIG_DIR` 沒登入、Keychain 鎖著）時，每個回合都只回一行
 /// `⎿  Not logged in · Please run /login`（畫面見測試用的 `screens::NOT_LOGGED_IN`）。跟登入選單不同，
 /// 輸入列是空的、herdr 判 idle，所以送交辦的閘擋不到它（issue #420：協調者這樣停了 9 小時）。
-/// 只認最底 [`LATEST_REPLY_TAIL_LINES`] 行裡、以 `⎿` 開頭的那一行：正文或引文裡提到這句不算。
+/// 只認最底 [`LATEST_REPLY_TAIL_LINES`] 行裡、以 `⎿`（2.1.337 之前）或 `∷` 開頭的那一行：正文或引文裡提到這句不算。
 /// 畫面在人從別的終端 `security unlock-keychain` 之後不會變，所以這只拿來**標狀態**，不拿來擋送出。
 pub fn is_not_logged_in_reply(screen: &str) -> bool {
     let raw: Vec<&str> = screen.lines().filter(|l| !l.trim().is_empty()).collect();
     raw[raw.len().saturating_sub(LATEST_REPLY_TAIL_LINES)..]
         .iter()
-        .any(|l| l.trim_start().starts_with('⎿') && norm_line(l).starts_with("not logged in") && flatten(l).contains("/login"))
+        .any(|l| {
+            let t = l.trim_start();
+            (t.starts_with('⎿') || l.starts_with(crate::capture::claude::NOTICE_MARK))
+                && norm_line(l).starts_with("not logged in")
+                && flatten(l).contains("/login")
+        })
 }
 
 /// 「這一行是不是**最近一個**回合印的」的範圍。跟 [`MENU_TAIL_LINES`] 是兩件事：那個問的是
@@ -1548,6 +1553,30 @@ mod tests {
 
     /// issue #420：協調者停在「Not logged in」——輸入列空著、herdr 判 idle，但每個回合都只回這一行。
     /// 要認得出來；正文引用這句、或更早的回合出過這句而後面又答過話，都不算。
+    /// 2.1.337 真畫面（#2302，拋棄式 CLAUDE_CONFIG_DIR＋tmux 120x40，`--permission-mode default`，假 API 驅動）：
+    /// Bash／Edit／Write／Fetch 權限框、危險 rm、AskUserQuestion 單選、未登入（`⎿`）。
+    #[test]
+    fn the_2_1_337_permission_frames_and_notices_are_classified() {
+        for (tool, screen) in [
+            ("Bash", include_str!("lifecycle/fixtures/claude-2.1.337-bash-permission.txt")),
+            ("Edit", include_str!("lifecycle/fixtures/claude-2.1.337-edit-permission.txt")),
+            ("Write", include_str!("lifecycle/fixtures/claude-2.1.337-write-permission.txt")),
+            ("Fetch", include_str!("lifecycle/fixtures/claude-2.1.337-fetch-permission.txt")),
+        ] {
+            assert_eq!(super::permission_prompt(screen).as_deref(), Some(tool), "2.1.337 {tool}");
+        }
+        assert!(super::dangerous_rm_prompt(include_str!("lifecycle/fixtures/claude-2.1.337-dangerous-rm.txt")).is_some());
+        assert!(super::awaits_menu_choice(include_str!("lifecycle/fixtures/claude-2.1.337-ask-user-question.txt")));
+        assert!(super::is_not_logged_in_reply(include_str!("lifecycle/fixtures/claude-2.1.337-not-logged-in.txt")));
+    }
+
+    #[test]
+    fn a_not_logged_in_notice_under_the_2_1_337_marker_is_recognised() {
+        assert!(super::is_not_logged_in_reply("❯ hi\n∷ Not logged in · Please run /login\n\n❯ \n"));
+        assert!(super::is_not_logged_in_reply("❯ hi\n⎿  Not logged in · Please run /login\n\n❯ \n"));
+        assert!(!super::is_not_logged_in_reply("⏺ 範例：\n  ∷ Not logged in · Please run /login\n\n❯ \n"), "縮排的引文不是通知列");
+    }
+
     #[test]
     fn a_not_logged_in_reply_is_recognised_only_as_the_latest_error_line() {
         let stuck = super::screens::NOT_LOGGED_IN;

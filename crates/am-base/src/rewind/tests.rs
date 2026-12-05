@@ -14,6 +14,7 @@ use std::sync::Mutex as StdMutex;
 
 const IDLE: &str = include_str!("claude_2.1.280_rewind_idle.txt");
 const MENU_CURRENT: &str = include_str!("claude_2.1.280_rewind_menu_current.txt");
+const MENU_2337_CURRENT: &str = include_str!("claude_2.1.337_rewind_menu_current.txt");
 const MENU_MULTI: &str = include_str!("claude_2.1.280_rewind_menu_selected_multiline.txt");
 const MENU_LONG: &str = include_str!("claude_2.1.280_rewind_menu_selected_long_24rows.txt");
 const CONFIRM_SHORT: &str = include_str!("claude_2.1.280_rewind_confirm_short_multiline.txt");
@@ -96,6 +97,7 @@ fn history_prompts_and_the_confirm_page_are_not_the_menu() {
     assert!(parse_confirm(MENU_MULTI).is_none());
     assert!(!in_rewind_ui(IDLE) && !in_rewind_ui(REFILLED) && !in_rewind_ui(CLEARED));
     assert!(in_rewind_ui(MENU_CURRENT) && in_rewind_ui(CONFIRM_SHORT));
+    assert!(parse_menu(MENU_2337_CURRENT).is_some(), "2.1.337 的 /rewind 選單（#2302）");
 }
 
 #[test]

@@ -69,7 +69,7 @@ pub fn is_transient(line: &str) -> bool {
 
 /// 原因摘要：去掉前導記號、截到 80 字。
 fn summary(line: &str) -> String {
-    let s = line.trim().trim_start_matches(['⏺', '●', '•', '■']).trim();
+    let s = line.trim().trim_start_matches(['⏺', '●', '•', '■', crate::capture::claude::NOTICE_MARK]).trim();
     let s: String = s.chars().take(80).collect();
     s.trim().to_string()
 }

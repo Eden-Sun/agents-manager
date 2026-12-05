@@ -4436,6 +4436,10 @@ daemon 重啟後 re-arm 的 poller 走同一條路，不需要記憶體裡的 ho
 - herdr 判 `idle` 時（`session_paused` 的巡邏，原本只看 claude）：補標 `blocked`、`blocked_reason.code = agy_dialog`（`text` 說明是哪一種），框關掉就還原；一個鍵都不按。
 - 輸入框判讀（`delivery::box_state("agy")`）：頂部橫幅、一條分隔線、`>` 輸入框、分隔線——跟 claude 現行的框同形狀；樣式讀時 dim 的佔位字算空，純文字讀不放寬。
 
+### 12a.4b claude 2.1.337：`∷` 通知列與數字開頭的訊息（#2302、#2303）
+- 2.1.337 起警告、錯誤與通知多半以 `∷`（U+2237）開頭（`∷ API Error: 400 …`、`∷ Interrupted · …`），工具輸出與 slash 結果仍是 `⎿`。行首記號集中在 `am_base::capture::claude::NOTICE_MARK`；認橫幅（`turn_error::banner_start`）、未登入（`tui_prompts::is_not_logged_in_reply`、`norm_line`）、回覆切割（`is_status_chrome`）、回音續行（`screen::echo_continuation`）、選單底下的輸出（`is_agent_output_line`）、自動續行摘要（`api_error_nudge::summary`）都認它。舊版（`⎿`）照舊通過。
+- 2.1.337 真畫面 fixture：`lifecycle/fixtures/claude-2.1.337-*.txt`（權限框 Bash／Edit／Write／Fetch、危險 rm、AskUserQuestion、未登入、`∷ API Error: 400`）與 `rewind/claude_2.1.337_rewind_menu_current.txt`。權限框與危險 rm 現行判讀不用改；頂層 `Exit plan mode?` 框（實測過，沒存 fixture）不是 `Plan`（`is_plan_approval_dialog` 只認子 agent 的卡片），會落在一般選單 `awaits_menu_choice`。
+
 ### 12a.5 信任：預寫，不代按
 `trust::store_path("agy")` ＝ `~/.gemini/antigravity-cli/settings.json`（只認 `$HOME`），`trustedWorkspaces`（絕對路徑陣列，接受信任框後 agy 自己寫的鍵）merge 進去、已在就不重寫、讀不懂就不覆寫。`pretrust_for_start` 在開 pane 之前寫；沒寫成只記 warn，信任框出現時走 §12a.4（blocked，不代按）。
 

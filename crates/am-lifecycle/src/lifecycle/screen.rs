@@ -406,7 +406,7 @@ fn echo_continuation<'a>(kind: &str, line: &'a str) -> Option<&'a str> {
     if t.is_empty() || is_noise(line) {
         return None;
     }
-    const MARKERS: [&str; 10] = ["⎿", "⏺", "●", "✻", "✳", "│", "└", "├", "╭", "╰"];
+    const MARKERS: [&str; 11] = ["⎿", "⏺", "●", "✻", "✳", "│", "└", "├", "╭", "╰", "∷"];
     if MARKERS.iter().any(|m| t.starts_with(m)) {
         return None;
     }
@@ -2043,6 +2043,13 @@ https://chatgpt.com/codex/settings/usage to purchase more credits or try again a
     fn extract_reply_ignores_the_previous_turn() {
         assert_eq!(extract_reply("claude", TWO_TURNS), None);
         assert_eq!(clean_screen("claude", TWO_TURNS).unwrap(), "Not logged in · Please run /login");
+    }
+
+    /// 2.1.337 的 `∷ Interrupted …` 是 CLI 的通知，不是助手的回覆文字。
+    #[test]
+    fn extract_reply_drops_a_notice_marked_line() {
+        let screen = "❯ 說點什麼\n⏺ 好的，已完成。\n∷ Interrupted · What should Claude do instead?\n\n❯ \n──────\n";
+        assert_eq!(extract_reply("claude", screen).as_deref(), Some("好的，已完成。"));
     }
 
     #[test]

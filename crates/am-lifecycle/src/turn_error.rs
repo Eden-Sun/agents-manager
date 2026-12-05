@@ -77,7 +77,7 @@ fn usage_limit_banner(lower: &str) -> bool {
 
 /// 去掉行首的記號（`⏺`、`■`、`•`、`⎿`、`⚠`、提示符）與 `API Error:`／`ERROR:` 前綴，回傳橫幅本身。
 fn banner_start(line: &str) -> &str {
-    let s = line.trim_start_matches(|c: char| c.is_whitespace() || "⏺■•⎿⚠│┃>›❯".contains(c));
+    let s = line.trim_start_matches(|c: char| c.is_whitespace() || c == crate::capture::claude::NOTICE_MARK || "⏺■•⎿⚠│┃>›❯".contains(c));
     for prefix in ["api error:", "error:"] {
         if s.get(..prefix.len()).is_some_and(|head| head.eq_ignore_ascii_case(prefix)) {
             return s[prefix.len()..].trim_start();
@@ -783,6 +783,20 @@ mod tests {
         assert!(is_quota_limit(line));
         assert!(is_quota_exhaustion(line));
         assert_eq!(agy_reset_until(line, "2026-10-05T10:00:00Z").as_deref(), Some("2026-10-05T11:30:00.000Z"));
+    }
+
+    #[test]
+    fn the_2_1_337_api_error_notice_is_read_from_the_screen() {
+        let screen = include_str!("lifecycle/fixtures/claude-2.1.337-api-error-400-notice.txt");
+        assert_eq!(api_error_line(screen).as_deref(), Some("API Error: 400 fake bad request"));
+    }
+
+    #[test]
+    fn a_limit_banner_under_the_2_1_337_notice_marker_is_exhaustion() {
+        let banner = "You've hit your session limit · resets 8pm (Asia/Taipei)";
+        assert!(is_quota_exhaustion(&format!("∷ {banner}")), "∷ 通知列的撞限橫幅");
+        assert!(is_quota_exhaustion(&format!("⎿ {banner}")));
+        assert_eq!(api_error_line(&format!("∷ {banner}")).as_deref(), Some(banner));
     }
 
     /// 2026-10-24 實際畫面原文：`⚠` 前綴，`Resets in` 折到下一行。
