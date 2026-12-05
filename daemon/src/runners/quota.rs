@@ -21,14 +21,18 @@ use crate::state::App;
 /// 就被放行。撞限記不進正確那把 key 而欠著的那一筆（`turn_error::owed_limit_hit`）先算。
 pub async fn try_limit_hit_for_bot(app: &Arc<App>, bot: &crate::db::Bot) -> Result<Option<LimitHit>> {
     let identity = billing_identity(app, bot).await?;
-    if let Some(hit) = app.owed_limit_hit(bot, identity.as_deref()).await {
-        return Ok(Some(hit));
-    }
-    let host = crate::db::bot_host(&app.db, &bot.id).await?;
-    let keys = keys_for_bot(&**app, &host, bot, identity.as_deref()).await;
-    let model = running_model(app, bot).await;
-    let q = app.quotas.lock().await;
-    Ok(pick_limit_hit(None, &keys, model.as_deref(), &q))
+    let hit = match app.owed_limit_hit(bot, identity.as_deref()).await {
+        Some(hit) => Some(hit),
+        None => {
+            let host = crate::db::bot_host(&app.db, &bot.id).await?;
+            let keys = keys_for_bot(&**app, &host, bot, identity.as_deref()).await;
+            let model = running_model(app, bot).await;
+            let q = app.quotas.lock().await;
+            pick_limit_hit(None, &keys, model.as_deref(), &q)
+        }
+    };
+    let now = crate::db::now();
+    Ok(hit.filter(|h| !am_base::low_priority::lets_through(&bot.id, h.bucket.as_deref(), &now)))
 }
 
 /// 撞限的判斷（純函式，單筆與批次共用）：欠著的撞限（已經過期與模型檢查）優先；否則看 `keys` 上的撞限，

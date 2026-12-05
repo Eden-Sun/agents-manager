@@ -245,6 +245,7 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/bots/{id}/interrupt", post(interrupt_bot))
         .route("/bots/{id}/login", post(login_bot))
         .route("/bots/{id}/compact", post(compact_bot))
+        .route("/bots/{id}/low-priority", post(low_priority_bot))
         .route("/bots/{id}/keep-warm/skip", post(keep_warm_skip_bot))
         .route("/bots/{id}/pane/move-to-tab", post(move_bot_pane_to_tab))
         .route("/bots/{id}/prompt", post(prompt_bot))
@@ -939,6 +940,7 @@ const BOT_ROUTE_POLICIES: &[(&str, &str, BotRoutePolicy)] = &[
     ("POST", "/api/bots/{id}/interrupt", BotRoutePolicy::UserOrAgm),
     ("POST", "/api/bots/{id}/login", BotRoutePolicy::UserOrAgm),
     ("POST", "/api/bots/{id}/compact", BotRoutePolicy::UserOrAgm),
+    ("POST", "/api/bots/{id}/low-priority", BotRoutePolicy::UserOrAgm),
     ("POST", "/api/bots/{id}/keep-warm/skip", BotRoutePolicy::UserOrAgm),
     ("POST", "/api/bots/{id}/abort", BotRoutePolicy::UserOrAgm),
     ("POST", "/api/bots/{id}/pane/move-to-tab", BotRoutePolicy::UserOrAgm),
@@ -1638,6 +1640,8 @@ pub async fn state_json(app: &Arc<App>) -> Result<Value, LcError> {
                 "unread": unread.get(&b.id).copied().unwrap_or(0),
                 "read_mark": read_marks.get(&b.id).map(crate::read_marks::json_value),
             });
+            bot_v["auto_low_priority"] = json!(am_base::low_priority::auto_enabled(crate::low_priority_ops::configured_auto(&cfg.projects, &b.id), b.role.as_deref()));
+            bot_v["low_priority"] = crate::low_priority_ops::state_json(&b.id);
             bot_v["policy_pending"] = json!(policy_pending);
             bot_v["cluster"] = json!(cluster_names.get(&b.id));
             bot_v["scheduled"] = json!(scheduled_bots.contains(&b.id));
@@ -2954,6 +2958,9 @@ struct PatchBot {
     persona: Option<Option<String>>,
     args: Option<Vec<String>>,
     autostart: Option<bool>,
+    /// claude 撞 5 小時上限自動低優先權（#2331）。只限 User。
+    #[serde(default)]
+    auto_low_priority: Option<bool>,
     name: Option<String>,
     inject_hooks: Option<bool>,
     auto_approve: Option<bool>,
@@ -3437,7 +3444,7 @@ async fn patch_bot(
             }
         }
     }
-    if (b.identity.is_some() || b.role.is_some() || b.manager_use.is_some() || b.track.is_some()) && principal != RequestPrincipal::User {
+    if (b.identity.is_some() || b.role.is_some() || b.manager_use.is_some() || b.track.is_some() || b.auto_low_priority.is_some()) && principal != RequestPrincipal::User {
         return Err(LcError::Forbidden(json!({"error": "forbidden", "reason": "user_only"})));
     }
     if let RequestPrincipal::Bot(caller) = &principal {
@@ -3609,7 +3616,7 @@ async fn patch_bot(
         }
     }
     let touches_config =
-        restart_relevant || b.name.is_some() || b.autostart.is_some() || b.manager_use.is_some();
+        restart_relevant || b.name.is_some() || b.autostart.is_some() || b.manager_use.is_some() || b.auto_low_priority.is_some();
     if !touches_config {
         if managed_by != "user" && b.is_primary.is_some() {
             patch_unprojected_bot(&app, &id, &b, &effort).await?;
@@ -3663,6 +3670,9 @@ async fn patch_bot(
         }
         if let Some(mu) = b.manager_use {
             bot.manager_use = mu;
+        }
+        if let Some(v) = b.auto_low_priority {
+            bot.auto_low_priority = Some(v);
         }
         if let Some(t) = &b.track {
             bot.track = t.clone().map(|x| x.trim().to_string()).filter(|x| !x.is_empty());
@@ -6460,6 +6470,14 @@ async fn keep_warm_skip_bot(State(app): State<Arc<App>>, Path(id): Path<String>,
 async fn compact_bot(State(app): State<Arc<App>>, Path(id): Path<String>) -> Result<Response, LcError> {
     let out = lifecycle::compact(&app, &id, None).await?;
     Ok((StatusCode::OK, Json(out)).into_response())
+}
+
+/// claude 撞 5 小時上限後的「以低優先權繼續／停止」（#2331）：送 `/low-priority`，回這次是開始還是停止。
+async fn low_priority_bot(State(app): State<Arc<App>>, Path(id): Path<String>) -> Result<Response, LcError> {
+    let bot = db::bot(&app.db, &id).await.map_err(any_err)?.ok_or_else(|| LcError::NotFound("bot".into()))?;
+    let (action, run_id) = crate::low_priority_ops::press(&app, &bot).await?;
+    let action = if action == am_base::low_priority::Action::Start { "start" } else { "stop" };
+    Ok((StatusCode::OK, Json(json!({"action": action, "run_id": run_id}))).into_response())
 }
 
 /// Retrofit for bots started before one-bot-one-tab; the bot keeps running.

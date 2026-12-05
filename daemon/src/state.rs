@@ -772,7 +772,7 @@ pub async fn limit_hit_json(app: &Arc<App>, bot: &crate::db::Bot) -> Value {
 /// `/api/state`（批次）與 `bot_status`（單顆）都走這裡，子 bot 規則只有這一處。
 pub fn limit_hit_value(bot: &crate::db::Bot, hit: Option<&crate::quota::LimitHit>) -> Value {
     match hit {
-        Some(hit) if bot.parent_bot_id.is_none() => json!({"until": hit.until, "message": hit.message}),
+        Some(hit) if bot.parent_bot_id.is_none() => json!({"until": hit.until, "message": hit.message, "bucket": hit.bucket}),
         _ => Value::Null,
     }
 }

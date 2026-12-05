@@ -11,6 +11,7 @@ pub mod agy_images;
 pub mod agy_persona;
 pub mod identity_fence;
 pub mod ledger;
+pub mod low_priority;
 pub mod codex_async_question;
 pub mod codex_hook;
 pub mod codex_kill_guard;

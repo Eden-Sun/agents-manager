@@ -203,6 +203,9 @@ pub struct BotCfg {
     /// false＝manager 不能派工給它、不能啟動／重啟它、agm peers 列為不可派。使用者自己照常可用。
     #[serde(default = "default_true")]
     pub manager_use: bool,
+    /// claude 撞 5 小時上限時自動送 `/low-priority`（#2331）。`None`＝照角色預設（執行者開，其他關）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub auto_low_priority: Option<bool>,
     /// None = the CLI's own default.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
@@ -263,6 +266,7 @@ impl Default for BotCfg {
             web_search: false,
             web_fetch: false,
             manager_use: true,
+            auto_low_priority: None,
             model: None,
             effort: None,
             fast: false,

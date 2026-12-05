@@ -55,3 +55,17 @@ async fn role_policy_values_are_validated_before_anything_is_written() {
     assert_eq!(p.role_policy()["manager"]["keep_warm_after_min"], 30);
     assert!(p.role_policy()["manager"].get("context_tokens").is_none(), "存正規化後的形狀（沒設的欄位不寫，TOML 也沒有 null）");
 }
+
+#[tokio::test]
+async fn auto_low_priority_is_user_only_and_lands_in_config() {
+    let env = crate::testing::env().await;
+    let bot = project_with_bot(&env, "claude", "opus").await;
+    let patch = |caller: RequestPrincipal, v: Value| patch_bot(State(env.app.clone()), Path(bot.clone()), Extension(caller), Json(serde_json::from_value::<PatchBot>(v).unwrap()));
+    let err = patch(RequestPrincipal::Bot("someone".into()), json!({"auto_low_priority": true})).await.err().unwrap();
+    assert!(matches!(err, LcError::Forbidden(ref v) if v["reason"] == "user_only"), "{err:?}");
+    assert!(crate::low_priority_ops::configured_auto(&env.app.cfg.get().await.projects, &bot).is_none(), "被拒就不寫");
+    patch(RequestPrincipal::User, json!({"auto_low_priority": true})).await.map_err(|e| format!("{e:?}")).unwrap();
+    assert_eq!(crate::low_priority_ops::configured_auto(&env.app.cfg.get().await.projects, &bot), Some(true));
+    patch(RequestPrincipal::User, json!({"auto_low_priority": false})).await.map_err(|e| format!("{e:?}")).unwrap();
+    assert_eq!(crate::low_priority_ops::configured_auto(&env.app.cfg.get().await.projects, &bot), Some(false), "設 false 要蓋掉角色預設");
+}

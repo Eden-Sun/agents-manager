@@ -343,6 +343,7 @@ A 組與 `git/push` 標「待裁示」的原因：這幾支唯一的呼叫端是
 | POST | `/api/bots/{id}/interrupt` | User-only；一般 Bot → 403 `user_only`；已登記 AGM 角色略過共用 fence，仍受既有路由／資源權限限制 |
 | POST | `/api/bots/{id}/keys` | User-only；Bot 與 AGM role 均 → 403 `user_only`；Service 依明列 path scope（本路徑未授權） |
 | POST | `/api/bots/{id}/login` | User-only；一般 Bot → 403 `user_only`；已登記 AGM 角色略過共用 fence，仍受既有路由／資源權限限制 |
+| POST | `/api/bots/{id}/low-priority` | User-only；一般 Bot → 403 `user_only`；已登記 AGM 角色略過共用 fence，仍受既有路由／資源權限 |
 | POST | `/api/bots/{id}/compact` | User-only；一般 Bot → 403 `user_only`；已登記 AGM 角色略過共用 fence，仍受既有路由／資源權限限制 |
 | POST | `/api/bots/{id}/keep-warm/skip` | User-only；一般 Bot → 403 `user_only`；已登記 AGM 角色略過共用 fence，仍受既有路由／資源權限限制 |
 | POST | `/api/bots/{id}/pane/move-to-tab` | User-only；一般 Bot → 403 `user_only`；已登記 AGM 角色略過共用 fence，仍受既有路由／資源權限限制 |
@@ -756,6 +757,9 @@ config.toml 裡沒有的 id（child、已刪）忽略。成功推 `project_chang
 | POST | `/api/turns/{id}/withdraw` | — | `200 {"text","attachments":[<attachment id>,…]}`；撤回一則還沒送出的 `queued`——標 `failed`＋一則 system 說明，不送，並回傳原文與附件 ID 讓前端放回輸入框。只收 bot 啟動前等待（`awaits_start:1`，issue #122）、等待 idle 的 web prompt（`awaits_idle:1`，issue #733），以及可信 daemon lane 的自動通知（issue #562）。其他（已被佇列領走、一般使用者訊息、AGM／bot relay…）一律 `409 {"reason":"turn is not waiting for its bot to start","turn_id","status"}`、原樣不動（已經打進去的不能假裝沒送） |
 | POST | `/api/bots/{id}/login` | — | `200 {"run_id","kind","command":"/login"}`，見 §4.1 |
 | POST | `/api/bots/{id}/compact` | — | 對閒著的 bot 送 `/compact`（claude、codex；grok → 400 `compact_unsupported`）。`200 {"run_id","kind","command":"/compact"}`；沒在跑（`not_running`）、忙著（`agent_busy`）、回合在飛（`turn_in_flight`）、找不到 pane（`no_pane`）→ 409（同 `/login` 的 gate）。不等壓縮完成，新的 context 用量由 statusLine 回報（2026-10-04 使用者：context 旁的「壓縮」鈕） |
+| POST | `/api/bots/{id}/low-priority` | — | claude 撞 5 小時上限後「以低優先權繼續／停止」（#2331，2026-12-05）：送 `/low-priority`（同一個指令，再送一次即停止）。gate 與 `/login` 相同（沒在跑、忙著、回合在飛、找不到 pane 都回 409 說理由）；其他 kind → 400 `low_priority_unsupported`。`200 {"action":"start"|"stop","run_id"}`。 |
+
+**claude 低優先權（#2331，2026-12-05，使用者）**：`PATCH /api/bots/{id}` 的 `auto_low_priority`（bool，User-only；寫進 config.toml 的 bot 欄位，DB 不存；沒寫＝照角色：執行者開、其他關）。bot JSON 多兩欄：`auto_low_priority`（實際值）與 `low_priority`（`{active, until, waiting, exhausted}`，`until` 過了 `active` 就是 false）。`limit_hit` 多一欄 `bucket`（`five_hour`／`seven_day`／`fable`）。低優先權狀態只在記憶體，daemon 重啟清空。自動送：撞限橫幅記下後，開關開著、撞 5 小時、這次撞限還沒送過、沒在低優先權中、本週額度沒用完，就送一次 `/low-priority`（去重用撞限的 `at`）。派送閘：低優先權中的 5 小時撞限放行，七天撞限照擋。
 | POST | `/api/bots/{id}/keep-warm/skip` | `{"skip":true|false}` | 「不用保溫」鈕（context 旁「壓縮」鈕旁邊，SPEC §6.5k）：`skip:true` 讓這顆主力**這一輪閒置**跳過保溫（58 分）與熱壓（110 分），`false` 取消。`200 {"keep_warm_skip":bool}`（回的是請求後的狀態；再按同值是 no-op）。不是主力、或 kind 不是 claude（codex 的 cache 不會冷，不保溫）→ `400 {"error":"not_primary"}`；bot 不存在 404。狀態存在 DB（daemon 重啟不忘）；之後有真的活動（使用者或 bot 新回合，不含保溫／熱壓本身）daemon 自動清掉並推 `bot_status`。User-only（bot 身份 403 `user_only`） |
 
 - `keys` 的鍵名由 herdr 驗證，常用 `enter`、`esc`、`y`、`n`、`up`、`down`、`ctrl+c`。

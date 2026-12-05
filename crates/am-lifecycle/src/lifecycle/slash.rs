@@ -931,6 +931,32 @@ pub async fn login(app: &(impl crate::capabilities::BotLocks + crate::capabiliti
     Ok(LoginOut { run_id: run.id, kind: bot.kind, command: line.to_string() })
 }
 
+/// 撞 5 小時上限後的低優先權（#2331）：送 `/low-priority`。同一個指令，再送一次就停止，由呼叫端依狀態決定要不要送。
+/// gate 與 [`login`] 相同（沒在跑、忙著、回合在飛、找不到 pane 都不送，回 409 說理由）。
+pub async fn low_priority(app: &(impl crate::capabilities::BotLocks + crate::capabilities::Db + crate::capabilities::HerdrRoutes + crate::hosts::HostsAccess), bot_id: &str) -> LcResult<LoginOut> {
+    let lock = app.bot_lock(bot_id).await;
+    let _g = lock.lock().await;
+    let bot = db::bot(app.db(), bot_id).await.map_err(up)?.ok_or_else(|| LcError::NotFound("bot".into()))?;
+    let Some(line) = am_base::low_priority::command_for(&bot.kind) else {
+        return Err(LcError::BadValue(json!({
+            "error": "low_priority_unsupported",
+            "kind": bot.kind,
+            "message": format!("{} has no /low-priority command", bot.kind),
+        })));
+    };
+    let run = db::active_run(app.db(), bot_id).await.map_err(up)?.ok_or_else(|| {
+        LcError::conflict(SlashBlocked::NotRunning.reason(), json!({ "bot_id": bot_id }))
+    })?;
+    let in_flight = db::in_flight_turn(app.db(), &run.id).await.map_err(up)?.is_some();
+    let pane_id = slash_gate(&run, in_flight)
+        .map_err(|b| LcError::conflict(b.reason(), json!({"bot_id": bot_id, "run_id": run.id})))?;
+    let client = client_for_run(app, &run).await?;
+    mark_pane_typed(app, &run.id).await.map_err(LcError::Upstream)?;
+    send_slash_line(&client, &pane_id, line).await?;
+    tracing::info!(bot_id, kind = %bot.kind, line, "sent /low-priority");
+    Ok(LoginOut { run_id: run.id, kind: bot.kind, command: line.to_string() })
+}
+
 /// 手動 compact（2026-10-04 使用者：「可以對某個 bot 下 compact，按鈕做在 context 旁邊」）：claude 與 codex 都有 `/compact`；
 /// grok 沒有同名指令，不猜。
 pub fn compact_slash_command(kind: &str) -> Option<&'static str> {

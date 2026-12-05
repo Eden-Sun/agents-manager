@@ -20,6 +20,7 @@ mod ledger_api;
 pub mod relay_policy;
 mod specialist_dispatch;
 mod pane_authority;
+pub mod low_priority_ops;
 pub mod runners;
 pub mod codex_reset;
 pub mod schedules;
