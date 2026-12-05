@@ -262,11 +262,11 @@ async fn insert_body<C: QueueContext>(app: &C, bot: &db::Bot, run: &db::Run, cur
     };
     let Some(request_id) = queued.client_request_id.as_deref() else { return Ok(()) };
     let key = (bot.id.clone(), request_id.to_string());
-    let shown: String = sqlx::query_scalar("SELECT content FROM messages WHERE turn_id = ? AND role = 'user' ORDER BY created_at, rowid LIMIT 1")
+    let (shown, shown_reply): (String, Option<String>) = sqlx::query_as("SELECT content, reply_quote_json FROM messages WHERE turn_id = ? AND role = 'user' ORDER BY created_at, rowid LIMIT 1")
         .bind(&queued.id)
         .fetch_one(app.db())
         .await?;
-    super::codex_steer::open_pending(app.db(), &key, &current.id, &shown).await?;
+    super::codex_steer::open_pending(app.db(), &key, &current.id, &shown, am_base::reply_quote::parse(shown_reply.as_deref()).as_ref()).await?;
     #[cfg(feature = "test-hooks")]
     super::race_point::hit("agy_insert_before_typing", &bot.id).await;
     let text = queued.prompt_text.clone().unwrap_or_default();
@@ -360,6 +360,7 @@ pub(super) fn already_inserted<'a>(
     bot: &'a db::Bot,
     client_request_id: &'a str,
     text: &'a str,
+    reply: Option<&'a am_base::reply_quote::ReplyQuote>,
 ) -> impl std::future::Future<Output = LcResult<Option<PromptOut>>> + 'a {
     Box::pin(async move {
         if bot.kind != "agy" {
@@ -367,7 +368,7 @@ pub(super) fn already_inserted<'a>(
         }
         let key = (bot.id.clone(), client_request_id.to_string());
         let Some((turn_id, hash, delivery, Some(message_id))) = super::codex_steer::load(app.db(), &key).await.map_err(up)? else { return Ok(None) };
-        if hash != super::codex_steer::text_hash(text) {
+        if hash != super::codex_steer::text_hash(text, reply) {
             return Err(LcError::conflict("client_request_id already used with different text", json!({"reason": "text_mismatch", "turn_id": turn_id})));
         }
         Ok(Some(PromptOut { turn_id, message_id, delivery: super::codex_steer::delivery_of(&delivery).into(), send_now: Some("steered") }))
@@ -376,8 +377,8 @@ pub(super) fn already_inserted<'a>(
 
 /// PreInvocation 的 `lastUserInput` 就是證不出送達的那則補充：補上證據並在回合裡說一聲。回要推播的訊息。
 pub async fn confirm_by_input(pool: &sqlx::SqlitePool, bot_id: &str, run_id: &str, input: &str) -> anyhow::Result<Option<db::Message>> {
-    let rows: Vec<(String, String, String, Option<String>)> = sqlx::query_as(
-        "SELECT s.client_request_id, t.id, m.content, m.attachments_json FROM codex_steers s
+    let rows: Vec<(String, String, String, Option<String>, Option<String>)> = sqlx::query_as(
+        "SELECT s.client_request_id, t.id, m.content, m.attachments_json, m.reply_quote_json FROM codex_steers s
            JOIN turns t ON t.id = s.turn_id JOIN messages m ON m.id = s.message_id
           WHERE s.bot_id = ? AND t.run_id = ? AND t.status = 'in_flight' AND s.delivery NOT IN ('ok','unverified')",
     )
@@ -386,7 +387,7 @@ pub async fn confirm_by_input(pool: &sqlx::SqlitePool, bot_id: &str, run_id: &st
     .fetch_all(pool)
     .await?;
     let same = |a: &str, b: &str| a.trim().replace("\r\n", "\n") == b.trim().replace("\r\n", "\n");
-    let mut matched = rows.into_iter().filter(|(_, _, content, files)| crate::attach::delivered_texts(content, files.as_deref()).iter().any(|t| same(t, input)));
+    let mut matched = rows.into_iter().filter(|(_, _, content, files, reply)| crate::attach::delivered_texts(content, files.as_deref(), reply.as_deref()).iter().any(|t| same(t, input)));
     let (Some((request_id, turn_id, ..)), None) = (matched.next(), matched.next()) else {
         return Ok(None);
     };

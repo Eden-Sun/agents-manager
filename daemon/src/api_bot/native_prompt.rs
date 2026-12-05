@@ -18,16 +18,18 @@ pub(super) fn prompt<'a>(
     crid: &'a str,
     cache_ttl_secs: i64,
     attachments: &'a [String],
+    reply: Option<&'a am_base::reply_quote::ReplyQuote>,
 ) -> impl Future<Output = Result<PromptOut, E>> + Send + 'a {
     let app = app.clone();
     let bot = bot.to_owned();
     let text = text.to_owned();
     let crid = crid.to_owned();
     let attachments = attachments.to_vec();
+    let reply = reply.cloned();
     let tasks = app.background_tasks.clone();
     Box::pin(async move {
         let task = tasks.spawn(Box::pin(async move {
-            prompt_body(&app, &bot, &text, &crid, cache_ttl_secs, &attachments).await
+            prompt_body(&app, &bot, &text, &crid, cache_ttl_secs, &attachments, reply.as_ref()).await
         }));
         task.await.unwrap_or(Err(E::Unconfirmed))
     })
@@ -40,8 +42,9 @@ fn prompt_body<'a>(
     crid: &'a str,
     cache_ttl_secs: i64,
     attachments: &'a [String],
+    reply: Option<&'a am_base::reply_quote::ReplyQuote>,
 ) -> impl Future<Output = Result<PromptOut, E>> + Send + 'a {
-    Box::pin(prompt_body_inner(app, bot, text, crid, cache_ttl_secs, attachments))
+    Box::pin(prompt_body_inner(app, bot, text, crid, cache_ttl_secs, attachments, reply))
 }
 async fn prompt_body_inner(
     app: &Arc<crate::state::App>,
@@ -50,7 +53,9 @@ async fn prompt_body_inner(
     crid: &str,
     cache_ttl_secs: i64,
     attachments: &[String],
+    reply: Option<&am_base::reply_quote::ReplyQuote>,
 ) -> Result<PromptOut, E> {
+    let sent = am_base::reply_quote::compose(text, reply);
     let cache_ttl_secs = if cache_ttl_secs == 3600 { 3600 } else { 300 };
     use crate::lifecycle::send_now::ports::MaintenancePort;
     if !app.api_startup_gate.ready() || app.shutdown.is_cancelled() || text.trim().is_empty() || crid.trim().is_empty() { return Err(E::Unconfirmed); }
@@ -100,7 +105,9 @@ async fn prompt_body_inner(
         let rows: Vec<(String,String,String,Option<String>)> = sqlx::query_as("SELECT id,content,source,attachments_json FROM messages WHERE turn_id=? AND role='user' LIMIT 2").bind(&turn).fetch_all(&mut *tx).await.map_err(|_| E::Unconfirmed)?;
         if rows.len()!=1 { return Err(E::Unconfirmed); }
         if rows[0].1 != text { return Err(E::Unconfirmed); }
-        if prompt_text.as_deref() != Some(text) || rows[0].2 != "web" { return Err(E::Unconfirmed); }
+        if prompt_text.as_deref() != Some(sent.as_str()) || rows[0].2 != "web" { return Err(E::Unconfirmed); }
+        let stored_reply: Option<String> = sqlx::query_scalar("SELECT reply_quote_json FROM messages WHERE id=?").bind(&rows[0].0).fetch_one(&mut *tx).await.map_err(|_| E::Unconfirmed)?;
+        if stored_reply != reply.map(am_base::reply_quote::to_json) { return Err(E::Unconfirmed); }
         let existing_att_ids: Vec<String> = rows[0].3.as_deref()
             .and_then(|s| serde_json::from_str::<Vec<am_base::attach::Attachment>>(s).ok())
             .map(|list| list.into_iter().map(|a| a.id).collect())
@@ -139,11 +146,11 @@ async fn prompt_body_inner(
     let turn = crate::db::ulid();
     let message = crate::db::ulid();
     let changed = sqlx::query(concat!("INSERT INTO turns(id,conversation_id,run_id,origin,status,delivery,client_request_id,created_at,prompt_text,auto_resend,cache_ttl_secs) SELECT ?,?,?,'web','in_flight','pending',?,?,?,0,? WHERE EXISTS(SELECT 1 FROM bots b JOIN projects p ON p.id=b.project_id JOIN runs r ON r.bot_id=b.id JOIN conversations c ON c.bot_id=b.id WHERE b.id=? AND b.kind IN ", crate::config::api_kinds_sql!(), " AND b.deleted_at IS NULL AND p.deleted_at IS NULL AND p.handed_off_to IS NULL AND r.id=? AND r.state='running' AND c.id=?)"))
-        .bind(&turn).bind(&conversation).bind(&run).bind(crid).bind(&now).bind(text).bind(cache_ttl_secs).bind(bot).bind(&run).bind(&conversation)
+        .bind(&turn).bind(&conversation).bind(&run).bind(crid).bind(&now).bind(&sent).bind(cache_ttl_secs).bind(bot).bind(&run).bind(&conversation)
         .execute(&mut *tx).await.map_err(|_| E::Unconfirmed)?;
     if changed.rows_affected()!=1 { return Err(E::Unconfirmed); }
-    sqlx::query("INSERT INTO messages(id,conversation_id,turn_id,role,content,source,created_at) VALUES(?,?,?,'user',?,'web',?)")
-        .bind(&message).bind(&conversation).bind(&turn).bind(text).bind(&now).execute(&mut *tx).await.map_err(|_| E::Unconfirmed)?;
+    sqlx::query("INSERT INTO messages(id,conversation_id,turn_id,role,content,source,reply_quote_json,created_at) VALUES(?,?,?,'user',?,'web',?,?)")
+        .bind(&message).bind(&conversation).bind(&turn).bind(text).bind(reply.map(am_base::reply_quote::to_json)).bind(&now).execute(&mut *tx).await.map_err(|_| E::Unconfirmed)?;
     if !resolved.is_empty() {
         am_base::attach::bind_tx(&mut tx, &message, &resolved).await.map_err(|_| E::Unconfirmed)?;
     }

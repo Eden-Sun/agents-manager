@@ -137,8 +137,8 @@ pub(super) async fn queue_awaiting_idle(
     }
 
     sqlx::query(
-        "INSERT INTO messages (id, conversation_id, turn_id, role, content, source, relay_from, relay_unverified, relay_auth, created_at)
-         VALUES (?, ?, ?, 'user', ?, 'web', ?, ?, ?, ?)",
+        "INSERT INTO messages (id, conversation_id, turn_id, role, content, source, relay_from, relay_unverified, relay_auth, reply_quote_json, created_at)
+         VALUES (?, ?, ?, 'user', ?, 'web', ?, ?, ?, ?, ?)",
     )
     .bind(&message_id)
     .bind(conversation_id)
@@ -147,6 +147,7 @@ pub(super) async fn queue_awaiting_idle(
     .bind(relay.from)
     .bind(relay.unverified)
     .bind(relay.auth)
+    .bind(relay.reply.map(am_base::reply_quote::to_json))
     .bind(&now)
     .execute(&mut *tx)
     .await

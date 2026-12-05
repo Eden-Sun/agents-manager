@@ -489,8 +489,8 @@ pub async fn turn_echo_texts(app: &impl crate::capabilities::Db, turn_id: &str) 
     if let Some(p) = delivered.filter(|p| !p.trim().is_empty()) {
         out.push(p);
     }
-    for (content, attachments) in rows {
-        for text in crate::attach::delivered_texts(&content, attachments.as_deref()) {
+    for (content, attachments, reply) in rows {
+        for text in crate::attach::delivered_texts(&content, attachments.as_deref(), reply.as_deref()) {
             if !out.contains(&text) {
                 out.push(text);
             }

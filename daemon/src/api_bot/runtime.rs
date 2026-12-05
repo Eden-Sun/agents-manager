@@ -1226,11 +1226,12 @@ impl Default for ApiBotRuntime {
 
 impl crate::lifecycle::api_bot_port::ApiBotPort for crate::state::App {
     fn api_native_prompt(&self, bot_id: &str, text: &str, crid: &str) -> impl Future<Output = Result<crate::lifecycle::PromptOut, crate::lifecycle::api_bot_port::ApiNativePromptError>> + Send {
-        async move { super::native_prompt::prompt(&self.shared(), bot_id, text, crid, 300, &[]).await }
+        async move { super::native_prompt::prompt(&self.shared(), bot_id, text, crid, 300, &[], None).await }
     }
-    fn api_native_prompt_ttl(&self, bot_id: &str, text: &str, crid: &str, cache_ttl_secs: i64, attachments: &[String]) -> impl Future<Output = Result<crate::lifecycle::PromptOut, crate::lifecycle::api_bot_port::ApiNativePromptError>> + Send {
+    fn api_native_prompt_ttl(&self, bot_id: &str, text: &str, crid: &str, cache_ttl_secs: i64, attachments: &[String], reply: Option<&am_base::reply_quote::ReplyQuote>) -> impl Future<Output = Result<crate::lifecycle::PromptOut, crate::lifecycle::api_bot_port::ApiNativePromptError>> + Send {
         let attachments = attachments.to_vec();
-        async move { super::native_prompt::prompt(&self.shared(), bot_id, text, crid, cache_ttl_secs, &attachments).await }
+        let reply = reply.cloned();
+        async move { super::native_prompt::prompt(&self.shared(), bot_id, text, crid, cache_ttl_secs, &attachments, reply.as_ref()).await }
     }
     fn api_native_start(&self, bot_id: &str, mode: crate::lifecycle::api_bot_port::ApiNativeStartMode) -> impl Future<Output = Result<crate::lifecycle::api_bot_port::ApiNativeStartResult, crate::lifecycle::api_bot_port::ApiNativeStartError>> + Send {
         async move { super::native_start::start(&self.shared(), bot_id, mode).await }

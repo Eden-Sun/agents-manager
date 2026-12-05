@@ -182,8 +182,8 @@ async fn record_supplement(app: &(impl crate::capabilities::Db + crate::capabili
 pub(super) async fn insert_supplement(app: &(impl crate::capabilities::Db + crate::capabilities::Emit), bot_id: &str, turn: &db::Turn, text: &str, relay: RelaySrc<'_>) -> anyhow::Result<db::Message> {
     let id = db::ulid();
     sqlx::query(
-        "INSERT INTO messages (id, conversation_id, turn_id, role, content, source, sent_via, relay_from, relay_unverified, relay_auth, created_at)
-         VALUES (?,?,?,'user',?,'web','supplement',?,?,?,?)",
+        "INSERT INTO messages (id, conversation_id, turn_id, role, content, source, sent_via, relay_from, relay_unverified, relay_auth, reply_quote_json, created_at)
+         VALUES (?,?,?,'user',?,'web','supplement',?,?,?,?,?)",
     )
     .bind(&id)
     .bind(&turn.conversation_id)
@@ -192,6 +192,7 @@ pub(super) async fn insert_supplement(app: &(impl crate::capabilities::Db + crat
     .bind(relay.from)
     .bind(relay.unverified)
     .bind(relay.auth)
+    .bind(relay.reply.map(am_base::reply_quote::to_json))
     .bind(db::now())
     .execute(app.db())
     .await?;

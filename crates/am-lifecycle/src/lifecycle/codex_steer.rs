@@ -57,9 +57,14 @@ pub fn forget_memo_for_test(bot_id: &str, client_request_id: &str) {
     memo().lock().unwrap().remove(&(bot_id.to_string(), client_request_id.to_string()));
 }
 
-pub(super) fn text_hash(text: &str) -> String {
+pub(super) fn text_hash(text: &str, reply: Option<&am_base::reply_quote::ReplyQuote>) -> String {
     use sha2::{Digest, Sha256};
-    format!("{:x}", Sha256::digest(text.as_bytes()))
+    let mut input = text.as_bytes().to_vec();
+    if let Some(q) = reply {
+        input.extend_from_slice(b"\x1freply\x1f");
+        input.extend_from_slice(am_base::reply_quote::to_json(q).as_bytes());
+    }
+    format!("{:x}", Sha256::digest(&input))
 }
 
 fn remember(key: &(String, String), state: &Steered) {
@@ -117,7 +122,7 @@ pub async fn steer(
     let mut prior = memo().lock().unwrap().get(&key).cloned();
     if prior.is_none() {
         if let Some((turn_id, hash, delivery, message_id)) = load(app.db(), &key).await.map_err(up)? {
-            if hash != text_hash(text) {
+            if hash != text_hash(text, relay.reply) {
                 return Err(LcError::conflict("client_request_id was already used for a different prompt", json!({"turn_id": turn_id})));
             }
             prior = Some(Steered { text: text.to_string(), turn_id, delivery: delivery_of(&delivery), message_id });
@@ -133,7 +138,7 @@ pub async fn steer(
         Ok(plan) => plan,
         Err(not) => return Err(super::composer_draft::with_draft(client, run, bot, not_attempted_error(&run.id, not)).await),
     };
-    open_pending(app.db(), &key, &turn.id, text).await.map_err(up)?;
+    open_pending(app.db(), &key, &turn.id, text, relay.reply).await.map_err(up)?;
     let outcome = match mode {
         send_now::Mode::ClaudeSteer => Ok(send_now::steer_delivery(app, client, run, bot, deliver, plan).await),
         _ => app.execute_delivery(client, run, bot, deliver, plan).await,
@@ -167,12 +172,12 @@ pub async fn steer(
 }
 
 /// 打字之前先記一筆 `pending`（agy 插話也用這本帳，[`super::agy_insert`]）。
-pub(super) async fn open_pending(db: &sqlx::SqlitePool, key: &(String, String), turn_id: &str, text: &str) -> Result<(), sqlx::Error> {
+pub(super) async fn open_pending(db: &sqlx::SqlitePool, key: &(String, String), turn_id: &str, text: &str, reply: Option<&am_base::reply_quote::ReplyQuote>) -> Result<(), sqlx::Error> {
     sqlx::query("INSERT INTO codex_steers (bot_id, client_request_id, turn_id, text_hash, delivery, message_id, created_at) VALUES (?,?,?,?,'pending',NULL,?)")
         .bind(&key.0)
         .bind(&key.1)
         .bind(turn_id)
-        .bind(text_hash(text))
+        .bind(text_hash(text, reply))
         .bind(db::now())
         .execute(db)
         .await

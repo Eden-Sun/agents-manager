@@ -146,7 +146,7 @@ async fn accept_locked(
         .await
         .map_err(up)?
     {
-        super::prompt::check_same_text(app, &t, text).await?;
+        super::prompt::check_same_text(app, &t, text, relay.reply).await?;
         let waiting = t.status == "queued" && t.awaits_start == 1 && run.is_none();
         let mark = if waiting { Starting::begin(bot_id) } else { None };
         return Ok(Accepted::Queued(super::prompt::answer_for_turn(app, &t).await?, mark));
@@ -159,7 +159,7 @@ async fn accept_locked(
         return Err(refusal);
     }
     let files = app.resolve_attachments(bot_id, attachment_ids).await.map_err(|e| LcError::Bad(e.to_string()))?;
-    let deliver = super::pane_text::for_pane(&bot.kind, &crate::attach::deliver_text(text, &files));
+    let deliver = super::pane_text::for_pane(&bot.kind, &am_base::reply_quote::compose(&crate::attach::deliver_text(text, &files), relay.reply));
     if super::pane_text::nothing_left(text, &deliver) {
         return Err(LcError::Bad("the prompt is empty once invisible characters and terminal escapes are removed".into()));
     }
@@ -182,7 +182,7 @@ async fn accept_locked(
         return Err(super::prompt::queue_insert_error(bot_id, &conv, e));
     }
     sqlx::query(
-        "INSERT INTO messages (id, conversation_id, turn_id, role, content, source, relay_from, relay_unverified, relay_auth, created_at) VALUES (?,?,?,'user',?,'web',?,?,?,?)",
+        "INSERT INTO messages (id, conversation_id, turn_id, role, content, source, relay_from, relay_unverified, relay_auth, reply_quote_json, created_at) VALUES (?,?,?,'user',?,'web',?,?,?,?,?)",
     )
     .bind(&msg_id)
     .bind(&conv)
@@ -191,6 +191,7 @@ async fn accept_locked(
     .bind(relay.from)
     .bind(relay.unverified)
     .bind(relay.auth)
+    .bind(relay.reply.map(am_base::reply_quote::to_json))
     .bind(db::now())
     .execute(&mut *tx)
     .await

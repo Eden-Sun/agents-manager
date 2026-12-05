@@ -122,7 +122,8 @@ pub async fn rewind_with(app: &Arc<App>, bot_id: &str, message_id: &str, pane: O
         Some(t) => sqlx::query_scalar("SELECT prompt_text FROM turns WHERE id = ?").bind(t).fetch_optional(&app.db).await.map_err(up)?.flatten(),
         None => None,
     };
-    let target = prompt_text.filter(|t| !t.trim().is_empty()).unwrap_or_else(|| msg.content.clone());
+    let quoted = am_base::reply_quote::parse(msg.reply_quote_json.as_deref());
+    let target = prompt_text.filter(|t| !t.trim().is_empty()).unwrap_or_else(|| am_base::reply_quote::compose(&msg.content, quoted.as_ref()));
     let current_session: Option<String> = db::active_run(&app.db, bot_id).await.map_err(up)?.and_then(|r| r.native_session_id);
     let later: Vec<(String, Option<String>, Option<String>, Option<String>)> = sqlx::query_as(&format!(
         "SELECT m.content, m.turn_id, {SESSION_OF}, t.prompt_text FROM messages m LEFT JOIN turns t ON t.id = m.turn_id

@@ -1,6 +1,7 @@
 //! agents-managerd 的函式庫；`am-base` 模組由此 re-export，`main.rs` 只做 CLI 解析與派發。
 
 mod child_credentials;
+mod reply_quote_route;
 mod identity_sync;
 mod relay_title;
 mod host_baseline_auto;

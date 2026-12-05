@@ -2011,6 +2011,15 @@ tab 已被回收視為完成，`tab.list` 失敗不猜。沒有 `tab_id` 的 Run
     回合照常認領、不開外部回合，也不多存一則重複的使用者訊息。終端備援與 stuck 回合的「送了什麼」（`turn_echo_texts`）本來就讀
     這一回合全部的 user Message，補充也在裡面。對話倒回倒到一則補充時用它自己的原文，不是回合的 `prompt_text`。
 
+### 6.3a 引用回覆（#2317）
+
+- `POST /api/bots/{id}/prompt` 可帶 `reply_quote:{message_id,quote}`（只收 User；`message_id` 必須屬於同一個 bot 的對話；`quote` 去控制字元、上限 1000 字）。daemon 用資料庫的角色與時間補成 `who`（user／assistant）與 `when`，存進 `messages.reply_quote_json`（SCHEMA_VERSION 120）。
+- 對話裡存的 `content` 仍是使用者打的字；送給 agent 的字 = `（回覆你／回覆我 HH:MM 的訊息）` + 每行 `> ` 引文 + 空一行 + 原文（`am_base::reply_quote::compose`，附件路徑照舊接在後面）。`turns.prompt_text` 存的是組好的字，所有比對都拿它（`attach::delivered_texts` 會先認組字再認原文）。
+- 組字與引用進 `client_request_id` 冪等比對：同一個 id 換了引用回 409。`codex_steers` 的 `text_hash` 也把引用算進去。
+- 倒回以 `turns.prompt_text`（缺時用組好的 `content`）為目標，認得前綴。
+- 網頁端：引用存在 localStorage（`am.replyQuotes`，按 bot），送出時帶上、成功才清；`GET` 訊息與 WS 的 `message_added` 帶 `reply_quote`（含 `message_id`，分享頁與匯出的投影不含）。
+- 尚未做：分享頁與匯出顯示引用文字；「忙碌中補充」（`/text` 打進 pane）路徑還沒帶引用；API bot 的文字比對只改了原生 prompt 路徑。
+
 ### 6.4 停止／刪除 Bot（per-bot 鎖內）
 - **遠端已刪 bot 的目錄靠 DB 推導的欠帳收**（issue #349，`crates/am-base/src/remote_purge.rs`，巡邏在 `daemon/src/runners/remote_purge.rs`）：刪除 handler 的一次性 ssh purge 只在 handler 活著時有效；daemon 在「刪除已 commit、purge 還沒跑」之間死掉，
   開機的 `purge_deleted_bot_dirs` 只掃本機 `data_dir/bots`、看不到遠端。所以欠的清理記在 DB：`bots.deleted_at` 由 NULL 變非 NULL 的當下，trigger 以它專案**當時**的主機寫一列 `remote_bot_dir_purges(bot_id, host)`（#2269；之後搬家、移交、刪專案都不改它，同一顆 bot 欠幾台就幾列）。`host = 'local'` 直接標已清（`purged_at`）；已有同 (bot, host) 的列再刪一次就重設為欠著。欠著＝列還沒有 `purged_at`，而且 bot 仍已刪、專案未移交（#708：`purge_bot_dir` 不動移交的專案，所以它們不佔同一輪的名額，#1407）。升級時（表重建成 `(bot_id, host)` 主鍵）既有列照搬，沒有列的已刪 bot 照專案現在的主機補一列，只做一次。復活：在同一台由還原流程忘掉那台的列；在別台復活保留舊主機的列，活著的 bot 不被任何主機清。

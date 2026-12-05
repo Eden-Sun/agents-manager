@@ -782,6 +782,7 @@ pub const SCHEMA_HISTORY: &[(i64, &str)] = &[
     (117, "a172c038cfcbe20c"),
     (118, "adbb72ff777a278e"),
     (119, "d99c2438b9dfe767"),
+    (120, "f805ae37211356f8"),
 ];
 pub const SCHEMA_VERSION: i64 = SCHEMA_HISTORY[SCHEMA_HISTORY.len() - 1].0;
 
@@ -977,6 +978,7 @@ async fn apply_migrations_inner(pool: &SqlitePool, fail_after_spawn_hints_drop: 
         ("runs", "host_generation", "ALTER TABLE runs ADD COLUMN host_generation INTEGER"),
         ("runs", "codex_instant_interrupt", "ALTER TABLE runs ADD COLUMN codex_instant_interrupt INTEGER"),
         ("messages", "keep_warm", "ALTER TABLE messages ADD COLUMN keep_warm INTEGER NOT NULL DEFAULT 0"),
+        ("messages", "reply_quote_json", "ALTER TABLE messages ADD COLUMN reply_quote_json TEXT"),
         ("projects", "handed_off_to", "ALTER TABLE projects ADD COLUMN handed_off_to TEXT"),
         ("projects", "mode", "ALTER TABLE projects ADD COLUMN mode TEXT NOT NULL DEFAULT 'parent_child'"),
         ("bots", "role", "ALTER TABLE bots ADD COLUMN role TEXT"),
@@ -1898,6 +1900,9 @@ pub struct Message {
     /// `send_now`＝插隊送出、`supplement`＝回合中補充的一句（`POST /bots/:id/text` 帶 `record`）；NULL＝一般送出。
     #[sqlx(default)]
     pub sent_via: Option<String>,
+    /// 引用回覆（#2317）：送出時帶的 `{message_id, who, when, quote}`；NULL＝沒有引用。組字見 `reply_quote.rs`。
+    #[sqlx(default)]
+    pub reply_quote_json: Option<String>,
     /// 1＝保溫回合的訊息（使用者那則 `any updates` 與 bot 的保溫回覆）；網頁淡化、未讀不計。trigger 蓋（`messages_keep_warm_mark`）。
     #[sqlx(default)]
     pub keep_warm: i64,
@@ -1927,6 +1932,7 @@ pub struct MessageWire {
     rewound_at: Option<String>,
     sent_via: Option<String>,
     keep_warm: bool,
+    reply_quote: Option<crate::reply_quote::ReplyQuote>,
     seq: i64,
 }
 
@@ -1950,6 +1956,7 @@ impl From<Message> for MessageWire {
             rewound_at: m.rewound_at,
             sent_via: m.sent_via,
             keep_warm: m.keep_warm != 0,
+            reply_quote: crate::reply_quote::parse(m.reply_quote_json.as_deref()),
             seq: m.seq,
         }
     }
@@ -2266,13 +2273,13 @@ pub async fn turn_user_messages(pool: &SqlitePool, turn_id: &str) -> Result<Vec<
 /// 回合中「補充」打進 pane 的每一句（`sent_via = 'supplement'`）：CLI 把它們當成同一回合裡的使用者訊息，
 /// hook 認領時要算成這一回合送出去的字。
 pub async fn turn_supplements(pool: &SqlitePool, turn_id: &str) -> Result<Vec<String>> {
-    let rows: Vec<(String, Option<String>)> = sqlx::query_as(
-        "SELECT content, attachments_json FROM messages WHERE turn_id = ? AND role = 'user' AND sent_via = 'supplement' ORDER BY created_at, rowid",
+    let rows: Vec<(String, Option<String>, Option<String>)> = sqlx::query_as(
+        "SELECT content, attachments_json, reply_quote_json FROM messages WHERE turn_id = ? AND role = 'user' AND sent_via = 'supplement' ORDER BY created_at, rowid",
     )
     .bind(turn_id)
     .fetch_all(pool)
     .await?;
-    Ok(rows.into_iter().flat_map(|(content, files)| crate::attach::delivered_texts(&content, files.as_deref())).collect())
+    Ok(rows.into_iter().flat_map(|(content, files, reply)| crate::attach::delivered_texts(&content, files.as_deref(), reply.as_deref())).collect())
 }
 
 /// Only the text with attachment paths (`attach::deliver_text`) matches the pane echo,
@@ -2280,9 +2287,9 @@ pub async fn turn_supplements(pool: &SqlitePool, turn_id: &str) -> Result<Vec<St
 pub async fn turn_user_messages_with_attachments(
     pool: &SqlitePool,
     turn_id: &str,
-) -> Result<Vec<(String, Option<String>)>> {
-    Ok(sqlx::query_as::<_, (String, Option<String>)>(
-        "SELECT content, attachments_json FROM messages WHERE turn_id = ? AND role = 'user' ORDER BY created_at",
+) -> Result<Vec<(String, Option<String>, Option<String>)>> {
+    Ok(sqlx::query_as::<_, (String, Option<String>, Option<String>)>(
+        "SELECT content, attachments_json, reply_quote_json FROM messages WHERE turn_id = ? AND role = 'user' ORDER BY created_at",
     )
     .bind(turn_id)
     .fetch_all(pool)

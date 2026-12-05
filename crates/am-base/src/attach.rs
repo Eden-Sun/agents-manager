@@ -554,14 +554,17 @@ pub fn deliver_text(text: &str, items: &[Attachment]) -> String {
     s.trim_end().to_string()
 }
 
-/// 一則使用者訊息實際可能打給 agent 的字：帶附件路徑的在前（長的先），再來是原文。
-pub fn delivered_texts(content: &str, attachments_json: Option<&str>) -> Vec<String> {
-    let mut out: Vec<String> = attachments_json
-        .and_then(|json| serde_json::from_str::<Vec<Attachment>>(json).ok())
-        .map(|items| deliver_text(content, &items))
-        .filter(|sent| sent != content)
-        .into_iter()
-        .collect();
+/// 一則使用者訊息實際可能打給 agent 的字：帶引用與附件的組字在前，再來是只帶附件的，最後是原文（#2317 引用回覆）。
+pub fn delivered_texts(content: &str, attachments_json: Option<&str>, reply_quote_json: Option<&str>) -> Vec<String> {
+    let files: Vec<Attachment> = attachments_json.and_then(|json| serde_json::from_str(json).ok()).unwrap_or_default();
+    let with_files = deliver_text(content, &files);
+    let reply = crate::reply_quote::parse(reply_quote_json);
+    let mut out: Vec<String> = Vec::new();
+    for candidate in [crate::reply_quote::compose(&with_files, reply.as_ref()), with_files] {
+        if candidate != content && !out.contains(&candidate) {
+            out.push(candidate);
+        }
+    }
     out.push(content.to_string());
     out
 }
@@ -765,5 +768,37 @@ mod remote_script_tests {
         symlink(&elsewhere, &dir).unwrap();
         run_sh(&remote_attachment_remove_script(dir.join("victim.png").to_str().unwrap()), b"");
         assert_eq!(std::fs::read(&victim).unwrap(), b"not ours", "經由連結的清理不能刪界線外的檔");
+    }
+}
+
+#[cfg(test)]
+mod delivered_texts_tests {
+    use super::delivered_texts;
+    use crate::reply_quote::{self, ReplyQuote};
+
+    fn quote() -> ReplyQuote {
+        ReplyQuote { message_id: "m".into(), who: "assistant".into(), when: "09:54".into(), quote: "先拆 API\n第二行".into() }
+    }
+
+    #[test]
+    fn a_reply_is_recognized_in_its_composed_form_before_the_plain_text() {
+        let reply = reply_quote::to_json(&quote());
+        let texts = delivered_texts("好", None, Some(&reply));
+        assert_eq!(texts[0], "（回覆你 09:54 的訊息）\n> 先拆 API\n> 第二行\n\n好");
+        assert_eq!(texts.last().map(String::as_str), Some("好"));
+    }
+
+    #[test]
+    fn a_reply_with_attachments_composes_the_reply_over_the_attachment_text() {
+        let reply = reply_quote::to_json(&quote());
+        let files = r#"[{"id":"a","name":"x.png","mime":"image/png","size":1,"path":"/p/x.png"}]"#;
+        let texts = delivered_texts("看這張", Some(files), Some(&reply));
+        assert!(texts[0].starts_with("（回覆你 09:54 的訊息）\n> 先拆 API\n> 第二行\n\n看這張"), "{texts:?}");
+        assert!(texts.iter().any(|t| t.starts_with("看這張") && !t.starts_with("（回覆")), "{texts:?}");
+    }
+
+    #[test]
+    fn a_plain_message_keeps_the_old_candidates() {
+        assert_eq!(delivered_texts("hi", None, None), vec!["hi".to_string()]);
     }
 }

@@ -404,24 +404,26 @@ pub struct RelaySrc<'a> {
     pub cache_ttl_secs: Option<i64>,
     /// daemon 自己產生的回合（保溫、控制面握手、提醒…）：不是人打的字，帳本收件一律不收（#1862 修正）。
     pub daemon: bool,
+    /// 引用回覆（#2317）：這一則回覆的是哪一段。組字、寫進 `messages.reply_quote_json` 與各送字路徑都從這裡取。
+    pub reply: Option<&'a am_base::reply_quote::ReplyQuote>,
 }
 
 impl<'a> RelaySrc<'a> {
     pub fn trusted(from: Option<&'a str>) -> Self {
-        Self { from, unverified: false, queue_class: if from.is_some() { QueueClass::Relay } else { QueueClass::User }, auth: None, cache_ttl_secs: None, daemon: false }
+        Self { from, unverified: false, queue_class: if from.is_some() { QueueClass::Relay } else { QueueClass::User }, auth: None, cache_ttl_secs: None, daemon: false, reply: None }
     }
 
     pub fn user(from: Option<&'a str>) -> Self {
-        Self { from, unverified: false, queue_class: QueueClass::User, auth: None, cache_ttl_secs: None, daemon: false }
+        Self { from, unverified: false, queue_class: QueueClass::User, auth: None, cache_ttl_secs: None, daemon: false, reply: None }
     }
 
     pub fn daemon_notice(from: Option<&'a str>) -> Self {
-        Self { from, unverified: false, queue_class: QueueClass::DaemonNotice, auth: None, cache_ttl_secs: None, daemon: true }
+        Self { from, unverified: false, queue_class: QueueClass::DaemonNotice, auth: None, cache_ttl_secs: None, daemon: true, reply: None }
     }
 
     /// daemon 自己排的、走 User lane 的回合（主力保溫送 `/compact` 前的探測、控制面握手）。lane 不變，只標記來源。
     pub fn daemon_system() -> Self {
-        Self { from: None, unverified: false, queue_class: QueueClass::User, auth: None, cache_ttl_secs: None, daemon: true }
+        Self { from: None, unverified: false, queue_class: QueueClass::User, auth: None, cache_ttl_secs: None, daemon: true, reply: None }
     }
 
     /// 帶上 claude-api 這一回合的快取保留秒數（見 [`RelaySrc::cache_ttl_secs`]）。
@@ -433,6 +435,12 @@ impl<'a> RelaySrc<'a> {
     /// 帶上授權依據（見 [`RelaySrc::auth`]）。
     pub fn with_auth(mut self, auth: Option<&'a str>) -> Self {
         self.auth = auth;
+        self
+    }
+
+    /// 帶上引用回覆（見 [`RelaySrc::reply`]）。
+    pub fn with_reply(mut self, reply: Option<&'a am_base::reply_quote::ReplyQuote>) -> Self {
+        self.reply = reply;
         self
     }
 }
@@ -542,7 +550,7 @@ pub async fn prompt_relayed_queueable(
         text,
         client_request_id,
         &[],
-        RelaySrc { from: relay_from, unverified: false, queue_class, auth: None, cache_ttl_secs: None, daemon: false },
+        RelaySrc { from: relay_from, unverified: false, queue_class, auth: None, cache_ttl_secs: None, daemon: false, reply: None },
         true,
         false,
         Admission::Gated,
@@ -600,7 +608,7 @@ pub async fn queue_for_next_turn(
         return Err(queue_insert_error(bot_id, conv, e));
     }
     sqlx::query(
-        "INSERT INTO messages (id, conversation_id, turn_id, role, content, source, relay_from, relay_unverified, relay_auth, created_at) VALUES (?,?,?,'user',?,'web',?,?,?,?)",
+        "INSERT INTO messages (id, conversation_id, turn_id, role, content, source, relay_from, relay_unverified, relay_auth, reply_quote_json, created_at) VALUES (?,?,?,'user',?,'web',?,?,?,?,?)",
     )
     .bind(&msg_id)
     .bind(conv)
@@ -609,6 +617,7 @@ pub async fn queue_for_next_turn(
     .bind(relay.from)
     .bind(relay.unverified)
     .bind(relay.auth)
+    .bind(relay.reply.map(am_base::reply_quote::to_json))
     .bind(db::now())
     .execute(&mut *tx)
     .await
@@ -993,7 +1002,7 @@ async fn prompt_inner(
             return Err(LcError::Bad("api_native_prompt_unsupported".into()));
         }
         if text.trim().is_empty() || client_request_id.trim().is_empty() { return Err(LcError::Bad("api_native_prompt_invalid".into())); }
-        let out = crate::lifecycle::api_bot_port::ApiBotPort::api_native_prompt_ttl(app, bot_id, text, client_request_id, relay.cache_ttl_secs.unwrap_or(300), attachment_ids)
+        let out = crate::lifecycle::api_bot_port::ApiBotPort::api_native_prompt_ttl(app, bot_id, text, client_request_id, relay.cache_ttl_secs.unwrap_or(300), attachment_ids, relay.reply)
             .await.map_err(|error| match error {
                 crate::lifecycle::api_bot_port::ApiNativePromptError::Unconfirmed => LcError::Upstream("api_native_prompt_unconfirmed".into()),
                 crate::lifecycle::api_bot_port::ApiNativePromptError::Refused(reason) => LcError::conflict(reason, json!({"reason": reason})),
@@ -1145,7 +1154,7 @@ async fn prompt_gate_pre_body(app: &impl LcHost, bot_id: &str, text: &str, clien
     let files = app.resolve_attachments(bot_id, attachment_ids)
         .await
         .map_err(|e| LcError::Bad(e.to_string()))?;
-    let deliver = super::pane_text::for_pane(&bot.kind, &crate::attach::deliver_text(text, &files));
+    let deliver = super::pane_text::for_pane(&bot.kind, &am_base::reply_quote::compose(&crate::attach::deliver_text(text, &files), relay.reply));
     if super::pane_text::nothing_left(text, &deliver) {
         return Err(LcError::Bad("the prompt is empty once invisible characters and terminal escapes are removed".into()));
     }
@@ -1157,10 +1166,10 @@ async fn prompt_gate_pre_body(app: &impl LcHost, bot_id: &str, text: &str, clien
         .await
         .map_err(up)?
     {
-        check_same_text(app, &t, text).await?;
+        check_same_text(app, &t, text, relay.reply).await?;
         return answer_for_turn(app, &t).await.map(|o| GateStep::Stop(Gated::Done(o)));
     }
-    if let Some(out) = super::agy_insert::already_inserted(app, &bot, client_request_id, text).await? {
+    if let Some(out) = super::agy_insert::already_inserted(app, &bot, client_request_id, text, relay.reply).await? {
         return Ok(GateStep::Stop(Gated::Done(out)));
     }
     app.note_keep_warm_prompt(bot_id, client_request_id).await;
@@ -1400,7 +1409,7 @@ async fn prompt_commit_and_deliver_body(
     }
     let msg_id = db::ulid();
     sqlx::query(
-        "INSERT INTO messages (id, conversation_id, turn_id, role, content, source, relay_from, relay_unverified, relay_auth, sent_via, created_at) VALUES (?,?,?,'user',?,'web',?,?,?,?,?)",
+        "INSERT INTO messages (id, conversation_id, turn_id, role, content, source, relay_from, relay_unverified, relay_auth, sent_via, reply_quote_json, created_at) VALUES (?,?,?,'user',?,'web',?,?,?,?,?,?)",
     )
     .bind(&msg_id)
     .bind(&conv)
@@ -1410,6 +1419,7 @@ async fn prompt_commit_and_deliver_body(
     .bind(relay.unverified)
     .bind(relay.auth)
     .bind(send_now_active.then_some("send_now"))
+    .bind(relay.reply.map(am_base::reply_quote::to_json))
     .bind(db::now())
     .execute(&mut *tx)
     .await
@@ -1554,14 +1564,15 @@ mod prompt_tests {
 
 /// 同一個 client_request_id 換了內容不能回第一則的結果（#337）：呼叫端會以為新的那則送達了，其實一個字都沒打。
 /// 只有內容完全一樣的重送才是冪等；讀不到原本的內容也不敢說「一樣」，回錯讓呼叫端重試。
-pub async fn check_same_text(app: &impl crate::capabilities::Db, turn: &db::Turn, text: &str) -> LcResult<()> {
-    let stored: Option<String> = sqlx::query_scalar("SELECT content FROM messages WHERE turn_id = ? AND role = 'user' ORDER BY created_at LIMIT 1")
+pub async fn check_same_text(app: &impl crate::capabilities::Db, turn: &db::Turn, text: &str, reply: Option<&am_base::reply_quote::ReplyQuote>) -> LcResult<()> {
+    let stored: Option<(String, Option<String>)> = sqlx::query_as("SELECT content, reply_quote_json FROM messages WHERE turn_id = ? AND role = 'user' ORDER BY created_at LIMIT 1")
         .bind(&turn.id)
         .fetch_optional(app.db())
         .await
         .map_err(up)?;
+    let wanted = reply.map(am_base::reply_quote::to_json);
     match stored {
-        Some(prev) if prev != text => Err(LcError::conflict(
+        Some((prev, prev_reply)) if prev != text || prev_reply != wanted => Err(LcError::conflict(
             "client_request_id already used with different text",
             json!({"reason": "text_mismatch", "turn_id": turn.id}),
         )),

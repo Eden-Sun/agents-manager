@@ -6489,6 +6489,9 @@ pub(crate) struct PromptIn {
     ack: bool,
     #[serde(default)]
     reply_to: Option<String>,
+    /// 引用回覆（#2317）：回覆哪一則的哪一段。只收使用者自己的送出；組字與驗證見 `reply_quote_route.rs`。
+    #[serde(default)]
+    reply_quote: Option<am_base::reply_quote::ReplyQuoteIn>,
     /// 插隊送出（issue #103）：對方回合中時打斷它，而不是回 409。只有 claude ≥ 2.1.275 的 run 認得
     /// 那顆鍵；其他情況照舊排隊／409，body 會帶 `send_now_refused` 說明為什麼沒插隊。
     #[serde(default)]
@@ -6893,6 +6896,7 @@ pub(crate) async fn prompt_bot(
         None => None,
     };
     let crid = given_crid.clone().unwrap_or_else(db::ulid);
+    let reply = crate::reply_quote_route::resolve(&app, &id, principal == RequestPrincipal::User, b.reply_quote.as_ref(), &b.text, b.submit_draft).await?;
     if crid.starts_with("relay-request:") || crid.starts_with("relay-result:") || crid.starts_with(crate::runners::relay_requests::WITHDRAWN_PREFIX) {
         return Err(LcError::Bad("client_request_id uses a reserved daemon prefix".into()));
     }
@@ -7022,7 +7026,7 @@ pub(crate) async fn prompt_bot(
             if has_inflight {
                 return Ok((StatusCode::ACCEPTED, Json(json!({"request_id":request_id,"turn_id":null,"message_id":null,"delivery":"pending"}))).into_response());
             }
-            match ApiBotPort::api_native_prompt_ttl(&app, &id, &b.text, &delivery_key, parse_cache_ttl(&app, &id, b.cache_ttl.as_deref()).await?.unwrap_or(300), &b.attachments).await {
+            match ApiBotPort::api_native_prompt_ttl(&app, &id, &b.text, &delivery_key, parse_cache_ttl(&app, &id, b.cache_ttl.as_deref()).await?.unwrap_or(300), &b.attachments, None).await {
                 Ok(out) => out,
                 Err(e) => {
                     tracing::warn!(request = %request_id, error = ?e, "claude-api relay prompt unconfirmed, keeping pending for reconciliation");
@@ -7061,7 +7065,7 @@ pub(crate) async fn prompt_bot(
         }
     }
     let cache_ttl_secs = parse_cache_ttl(&app, &id, b.cache_ttl.as_deref()).await?;
-    let src = lifecycle::RelaySrc::trusted(relay.as_ref().map(|r| r.from.as_str())).with_auth(relay_auth.as_deref()).with_cache_ttl(cache_ttl_secs);
+    let src = lifecycle::RelaySrc::trusted(relay.as_ref().map(|r| r.from.as_str())).with_auth(relay_auth.as_deref()).with_cache_ttl(cache_ttl_secs).with_reply(reply.as_ref());
     if (b.clear_draft || b.submit_draft) && relay.is_some() {
         return Err(LcError::Bad("clear_draft / submit_draft are for the user's own prompts, not relayed ones".into()));
     }
@@ -7711,6 +7715,8 @@ mod attachment_tests;
 
 #[cfg(test)]
 mod prompt_route_tests;
+#[cfg(test)]
+mod reply_quote_route_tests;
 
 #[cfg(test)]
 mod interrupt_route_tests;

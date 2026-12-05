@@ -806,6 +806,10 @@ API bot 在送入結果確認時的 `delivery: "ok"` 表示受管 harness owner 
 
 `cache_ttl`（`"5m"`／`"1h"`，只對 claude-api）：這一回合的 prompt cache 保留；不帶＝`5m`（舊客戶端相容）。`1h` 的寫入單價是 5 分鐘的 1.6 倍（Opus 5.5 $8 對 $5／百萬 token），適合下一次提問隔 5–60 分鐘；整個回合所有請求用同一個 TTL，存在 `turns.cache_ttl_secs`，快取時鐘（`run.cache_ttl_secs`）取最後一回合的。其他值回 `400 cache_ttl_invalid`，非 claude-api 帶了回 `400 cache_ttl_api_bot_only`。
 
+`reply_quote`（#2317 引用回覆，可省略）：`{"message_id":"<這個 bot 對話裡的一則訊息 id>","quote":"<引用的文字>"}`。只收 User principal（Bot 帶了回 `400`，`reason: reply_quote_user_only`）；`message_id` 必須屬於這個 bot 的對話（否則 `400`，`reply_target_not_found`），且必須是 `user`／`assistant` 而且完成、未倒回（否則 `reply_target_not_quotable`）；`quote` 去控制字元、去頭尾空白，空的或超過 1000 字（字元）回 `400`（`reply_quote_empty`／`reply_quote_too_long`）；以 `/` 開頭的指令、同時帶 `submit_draft` 不能帶引用（`400`）。
+
+daemon 用 `message_id` 查出角色與時間補成 `who`（`user`＝「回覆我」、`assistant`＝「回覆你」）、`when`（使用者時區的 `HH:MM`；不是今天才帶 `YYYY-MM-DD HH:MM`）後存進 `messages.reply_quote_json`，送給 agent 的文字是 `（回覆你 09:54 的訊息）` 加一行一行的 `> ` 引文、空一行、再接使用者打的字（附件路徑照舊接在後面）。對話裡的 `content` 仍是使用者原本打的字。`client_request_id` 的冪等比對同時比引用，同一個 id 換了引用是 `409`。
+
 收件 bot 與所屬 project 都必須存在且未刪除，否則回 `404`；project 狀態會在 bot lock 內重驗，避免刪除中的孤兒 bot 收到 prompt。
 
 `client_request_id` 去頭尾空白後須為 1..=200 個 `[A-Za-z0-9._:-]`（#923，同 fork／交辦的規則），否則 `400`、不建回合；沒帶或空白＝daemon 自己生一個。
