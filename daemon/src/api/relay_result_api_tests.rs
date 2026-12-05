@@ -366,3 +366,49 @@ async fn active_list_lamps_a_delivered_request_by_the_target_run() {
         assert_eq!(row["work_started_at"], *created);
     }
 }
+
+#[tokio::test]
+async fn active_rows_leave_out_notified_past_the_followup_window() {
+    let env = crate::testing::env().await;
+    let a = crate::testing::claude_bot(&env.app, &env.project_id, "window-a").await;
+    let b = crate::testing::claude_bot(&env.app, &env.project_id, "window-b").await;
+    let old = (chrono::Utc::now() - chrono::Duration::hours(3)).to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
+    for i in 0..1000 {
+        sqlx::query("INSERT INTO relay_requests(id,from_bot_id,to_bot_id,client_request_id,prompt_text,attachments_json,state,created_at,notified_at) VALUES(?,?,?,?,'old','[]','notified',?,?)")
+            .bind(db::ulid()).bind(&a.id).bind(&b.id).bind(format!("old-{i}")).bind(&old).bind(&old).execute(&env.app.db).await.unwrap();
+    }
+    let pending = db::ulid();
+    sqlx::query("INSERT INTO relay_requests(id,from_bot_id,to_bot_id,client_request_id,prompt_text,attachments_json,state,created_at) VALUES(?,?,?,'fresh','x','[]','pending',?)")
+        .bind(&pending).bind(&a.id).bind(&b.id).bind(db::now()).execute(&env.app.db).await.unwrap();
+    let cutoff = (chrono::Utc::now() - chrono::Duration::seconds(7200)).to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
+    let rows = relay_request_rows(&env.app, Some(&a.id), &active_query(&a.id), &cutoff).await.unwrap();
+    let ids: Vec<&str> = rows.iter().map(|r| r.id.as_str()).collect();
+    assert_eq!(ids, vec![pending.as_str()]);
+}
+
+#[tokio::test]
+async fn active_list_keeps_a_notified_request_whose_target_is_still_working() {
+    let env = crate::testing::env().await;
+    let a = crate::testing::claude_bot(&env.app, &env.project_id, "keep-a").await;
+    let b = crate::testing::claude_bot(&env.app, &env.project_id, "keep-b").await;
+    let conv = db::conversation_id(&env.app.db, &b.id).await.unwrap();
+    let ago = |secs: i64| (chrono::Utc::now() - chrono::Duration::seconds(secs)).to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
+    let run = db::ulid();
+    sqlx::query("INSERT INTO runs(id,bot_id,state,agent_status,pane_id,agent_name,started_at) VALUES(?,?,'running','working',?,?,?)")
+        .bind(&run).bind(&b.id).bind(format!("pane-{run}")).bind(format!("keep-{run}")).bind(db::now()).execute(&env.app.db).await.unwrap();
+    let turn = db::ulid();
+    sqlx::query("INSERT INTO turns(id,conversation_id,origin,status,delivery,created_at,completed_at) VALUES(?,?,'web','completed','ok',?,?)")
+        .bind(&turn).bind(&conv).bind(ago(700)).bind(ago(700)).execute(&env.app.db).await.unwrap();
+    let continued = db::ulid();
+    sqlx::query("INSERT INTO turns(id,conversation_id,run_id,origin,status,delivery,created_at) VALUES(?,?,?,'external','in_flight','pending',?)")
+        .bind(&continued).bind(&conv).bind(&run).bind(ago(300)).execute(&env.app.db).await.unwrap();
+    let request = db::ulid();
+    sqlx::query("INSERT INTO relay_requests(id,from_bot_id,to_bot_id,client_request_id,prompt_text,attachments_json,to_run_id,to_turn_id,state,created_at,notified_at) VALUES(?,?,?,?,'x','[]',?,?,'notified',?,?)")
+        .bind(&request).bind(&a.id).bind(&b.id).bind(format!("k-{request}")).bind(&run).bind(&turn).bind(ago(900)).bind(ago(600)).execute(&env.app.db).await.unwrap();
+    let Json(result) = list_relay_requests(State(env.app.clone()), Extension(RequestPrincipal::Bot(a.id.clone())), Query(active_query(&a.id))).await.unwrap();
+    let rows = result["requests"].as_array().unwrap();
+    assert_eq!(rows.len(), 1, "{result}");
+    assert_eq!(rows[0]["id"], request);
+    assert_eq!(rows[0]["phase"], "running", "{result}");
+    assert_eq!(rows[0]["followup"]["state"], "waiting", "{result}");
+}

@@ -2945,7 +2945,7 @@ row（`local_path`／`agent_path`／`host` 都已經定案），再真的寫檔�
 
 `POST /api/bots/{id}/prompt` 可由已驗證 bot principal 帶 `expect_result:true`；User principal 不可使用。同一來源、目標及 `client_request_id` 重送同一內容回相同 `request_id`，不同內容拒絕。回應除一般 prompt 欄位外帶 `request_id`；若請求已保存但尚未取得目標 turn，回 202、`delivery:pending`（確認不可投遞時為 `failed`）與空的 turn／message id，稍後對帳。shim 的 `--expect-result` 會輸出 `request_id=<id>`，可用 `--request-id` 指定重試鍵；`--timeout` 的單位是毫秒。目標回合終態的通知帶原 ID，送達與通知回合處理分開；忙碌時排隊，離線保留，不自動啟動。
 
-`GET /api/relay-requests?from=<bot-id>&active=1`（網頁「使用中的 worker」列）只回這顆 bot 派出去、還在進行中的列，`from` 必填（缺了 400 `active_requires_from`）。列為 `pending`、`delivered`，或 `notified` 且 `followup.state=waiting` 且目標 run 正在 `working`；目標回合還是 `queued` 的 `delivered` 也算排隊。每列多 `phase`：`queued`（排隊中）、`blocked`（等回答：目標 run 的 `agent_status=blocked`）、`running`（執行中）。`open=1` 與其他查詢的範圍不變。
+`GET /api/relay-requests?from=<bot-id>&active=1`（網頁「使用中的 worker」列）只回這顆 bot 派出去、還在進行中的列，`from` 必填（缺了 400 `active_requires_from`）。列為 `pending`、`delivered`，或 `notified` 且 `notified_at` 仍在後續追蹤窗口（`AM_RELAY_FOLLOWUP_SEC`，預設 7200 秒）內且 `followup.state=waiting` 且目標 run 正在 `working`；窗口外的 `notified` 不進 SQL 結果，也不算 followup（#2327，之前每列都跑一次 followup 查詢，lead 一顆 1153 筆時要 9.6 秒）；目標回合還是 `queued` 的 `delivered` 也算排隊。每列多 `phase`：`queued`（排隊中）、`blocked`（等回答：目標 run 的 `agent_status=blocked`）、`running`（執行中）。`open=1` 與其他查詢的範圍不變。
 
 `GET /api/relay-requests?from=<bot-id>&to=<bot-id>&open=1` 查詢請求；bot principal 只能讀自己是來源或目標的列，`open=1` 限 `pending`／`delivered`。回應 `requests` 包含 id、來源與目標 bot、目標 run／turn、state、時間、attempts 與 error；`notice_turn_id` 可查通知的回合，`notified_at` 是送達證據，`processed_at` 是通知回合完成時間，兩者各自記錄。
 

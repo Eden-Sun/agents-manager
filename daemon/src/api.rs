@@ -6756,15 +6756,9 @@ async fn list_relay_requests(
     if active && q.from.as_deref().is_none_or(str::is_empty) {
         return Err(LcError::BadValue(json!({"error":"bad_request","reason":"active_requires_from"})));
     }
-    let rows: Vec<RelayRequestRow> = sqlx::query_as(
-        "SELECT r.id,r.from_bot_id,r.to_bot_id,r.to_run_id,r.to_turn_id,r.state,r.created_at,r.answered_at,r.notified_at,r.notice_turn_id,r.processed_at,r.attempts,r.error,r.redirected_from,r.cluster,r.prompt_text,t.created_at AS turn_created_at,t.status AS turn_status,rn.agent_status AS run_agent_status \
-         FROM relay_requests r LEFT JOIN turns t ON t.id=r.to_turn_id LEFT JOIN runs rn ON rn.id=r.to_run_id \
-         WHERE (? IS NULL OR r.from_bot_id=? OR r.to_bot_id=?) AND (? IS NULL OR r.from_bot_id=?) AND (? IS NULL OR r.to_bot_id=?) AND (?=0 OR r.state IN ('pending','delivered')) AND (?=0 OR (r.from_bot_id=? AND r.state IN ('pending','delivered','notified'))) \
-         ORDER BY r.created_at DESC"
-    ).bind(caller).bind(caller).bind(caller).bind(&q.from).bind(&q.from).bind(&q.to).bind(&q.to)
-        .bind(i64::from(q.open.as_deref() == Some("1"))).bind(i64::from(active)).bind(&q.from)
-        .fetch_all(&app.db).await.map_err(any_err)?;
     let cfg = crate::runners::relay_requests::FollowCfg::from_env();
+    let cutoff = (chrono::Utc::now() - chrono::Duration::seconds(cfg.window_sec)).to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
+    let rows = relay_request_rows(&app, caller, &q, &cutoff).await?;
     let mut out = Vec::with_capacity(rows.len());
     for row in rows {
         let followup = if row.state == "notified" { crate::runners::relay_requests::followup_view(&app, &row.id, &row.from_bot_id, &row.to_bot_id, row.to_turn_id.as_deref(), row.notified_at.as_deref(), &cfg).await } else { None };
@@ -6779,6 +6773,19 @@ async fn list_relay_requests(
         }));
     }
     Ok(Json(json!({"requests": out })))
+}
+
+async fn relay_request_rows(app: &Arc<App>, caller: Option<&str>, q: &RelayRequestsQuery, cutoff: &str) -> Result<Vec<RelayRequestRow>, LcError> {
+    let active = q.active.as_deref() == Some("1");
+    sqlx::query_as(&format!(
+        "SELECT r.id,r.from_bot_id,r.to_bot_id,r.to_run_id,r.to_turn_id,r.state,r.created_at,r.answered_at,r.notified_at,r.notice_turn_id,r.processed_at,r.attempts,r.error,r.redirected_from,r.cluster,r.prompt_text,t.created_at AS turn_created_at,t.status AS turn_status,rn.agent_status AS run_agent_status \
+         FROM relay_requests r LEFT JOIN turns t ON t.id=r.to_turn_id LEFT JOIN runs rn ON rn.id=r.to_run_id \
+         WHERE (? IS NULL OR r.from_bot_id=? OR r.to_bot_id=?) AND (? IS NULL OR r.from_bot_id=?) AND (? IS NULL OR r.to_bot_id=?) AND (?=0 OR r.state IN ('pending','delivered')) AND (?=0 OR (r.from_bot_id=? AND (r.state IN ('pending','delivered') OR (r.state='notified' AND {}>=?)))) \
+         ORDER BY r.created_at DESC",
+        db::ts_sql("r.notified_at")
+    )).bind(caller).bind(caller).bind(caller).bind(&q.from).bind(&q.from).bind(&q.to).bind(&q.to)
+        .bind(i64::from(q.open.as_deref() == Some("1"))).bind(i64::from(active)).bind(&q.from).bind(cutoff)
+        .fetch_all(&app.db).await.map_err(any_err)
 }
 
 /// Start a stopped expert member only for an authorized project manager or acting deputy.
