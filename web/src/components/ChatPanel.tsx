@@ -48,6 +48,7 @@ import { useBotLamp } from '../hooks/useBotLamp'
 import { handedOffTo } from '../lib/handoff'
 import { BackgroundJobsBar } from './BackgroundJobs'
 import { ActiveWorkers } from './ActiveWorkers'
+import { CompactHint } from './CompactHint'
 import { AttachPicker, AttachTray, DropVeil, MessageAttachments } from './Attachments'
 import { useAttachments, useDropTarget } from './attachmentsHelpers'
 import { BlockedBadge } from './BlockedBadge'
@@ -1810,6 +1811,7 @@ export function ChatPanel({ onOpenSidebar }: { onOpenSidebar: () => void }) {
           ) : null}
           <ActiveWorkers botId={botId} />
           <BackgroundJobsBar botId={botId} action={<AbandonTurnAction botId={botId} />} />
+          <CompactHint key={botId} botId={botId} />
           {}
           <div className="chat-dock" ref={dockRef}>
             <PhoneOutboxTray />

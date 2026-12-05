@@ -127,6 +127,7 @@ interface MockRun {
   native_session_id: string | null
   transcript_path: string | null
   status: Record<string, unknown> | null
+  status_json?: Record<string, unknown> | null
   status_line: string | null
   update_notice: string | null
   turn_error: string | null
@@ -162,21 +163,29 @@ function setAgentStatus(run: MockRun, status: MockRun['agent_status']) {
   if (status !== 'idle') run.prompt_suggestion = null
 }
 
+function mockClaudeContext(): { context_window: Record<string, unknown>; version: string } {
+  const raw = typeof sessionStorage === 'undefined' ? null : sessionStorage.getItem('mock_claude_ctx')
+  const over = raw ? (JSON.parse(raw) as { total_input_tokens: number; used_percentage: number; version: string }) : null
+  if (!over) return { context_window: { used_percentage: 26, total_input_tokens: 263000, context_window_size: 1000000 }, version: '2.1.263' }
+  return { context_window: { used_percentage: over.used_percentage, total_input_tokens: over.total_input_tokens, context_window_size: 1000000 }, version: over.version }
+}
+
 function claudeStatusJson(cwd: string): Record<string, unknown> {
   const inHours = (h: number) => Math.floor(Date.now() / 1000) + h * 3600
+  const claude = mockClaudeContext()
   return {
     account_email: 'someone@example.com',
     model: { id: 'claude-opus-5', display_name: 'Opus 5' },
     effort: { level: 'high' },
     thinking: { enabled: true },
-    context_window: { used_percentage: 26, total_input_tokens: 263000, context_window_size: 1000000 },
+    context_window: claude.context_window,
     rate_limits: {
       five_hour: { used_percentage: 85, resets_at: inHours(0.17) },
       seven_day: { used_percentage: 27, resets_at: inHours(20) },
     },
     cost: { total_cost_usd: 18.67 },
     workspace: { current_dir: cwd },
-    version: '2.1.263',
+    version: claude.version,
   }
 }
 
@@ -3297,6 +3306,7 @@ export class MockTransport implements Transport {
       }
       if (this.bot(botId).kind === 'claude') {
         run.status = claudeStatusJson(this.projects.find((p) => p.id === this.bot(botId).project_id)?.path ?? '~')
+        run.status_json = run.status
         run.status_line = 'tony… | OP5 | 26% | 5h 85% | 7d 27% | $18.67'
         if (this.bot(botId).name === 'am-claude') run.update_notice = 'Update installed · Restart to update'
         if (this.bot(botId).name === 'am-claude') run.prompt_suggestion = L('跑一次完整測試，確認都綠再收尾', 'Run the full test suite and wrap up once it is green')

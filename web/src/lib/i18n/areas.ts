@@ -18,6 +18,7 @@ export const AREA_FILES: Readonly<Record<AreaId, readonly string[]>> = {
     'components/CodexResetHint.tsx',
     'components/CodexTerminalFooter.tsx',
     'components/CompactButton.tsx',
+    'components/CompactHint.tsx',
     'components/ComposerDraftBar.tsx',
     'components/CopyChip.tsx',
     'components/ImageShelf.tsx',

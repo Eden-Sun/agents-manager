@@ -1,0 +1,51 @@
+.compact-hint {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 12px 6px;
+  padding: 4px 8px;
+  border-radius: 8px;
+  font-size: 12px;
+  color: var(--text-dim);
+  background: var(--bg-panel, #ffffff);
+  border: 1px solid var(--border, rgb(0 0 0 / 0.1));
+  min-width: 0;
+}
+
+.compact-hint-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.compact-hint-go {
+  flex: none;
+  padding: 2px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--border, rgb(0 0 0 / 0.15));
+  background: transparent;
+  color: var(--text, inherit);
+  font: inherit;
+  cursor: pointer;
+}
+
+.compact-hint-go:hover:not(:disabled) {
+  background: var(--btn-bg-hover, rgb(0 0 0 / 0.06));
+}
+
+.compact-hint-go:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.compact-hint-close {
+  flex: none;
+  border: 0;
+  background: transparent;
+  color: var(--text-dim);
+  font: inherit;
+  cursor: pointer;
+  padding: 0 4px;
+}

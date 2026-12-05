@@ -94,7 +94,7 @@ test('手機：Git 彈窗不再放「bot 給你的檔案」（2026-11-03 改到�
     const id = await running('am-claude')
     await act(() => useStore.setState({ selectedBotId: id }))
     await mount(<ChatPanel onOpenSidebar={() => {}} />)
-    assert.equal(gitBtn().getAttribute('aria-label'), 'Context 與專案')
+    assert.match(gitBtn().getAttribute('aria-label') ?? '', /^Context 與專案/)
     await click(gitBtn())
     await until(() => document.querySelector('.mobile-context-panel') !== null, 'popup 打開')
     assert.equal(document.querySelector('.mobile-context-panel .outbox-files'), null, '彈窗裡沒有 outbox')
