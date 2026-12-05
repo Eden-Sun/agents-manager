@@ -3078,17 +3078,21 @@ pt-hub = ["~/project/pt/CLAUDE.md", "~/project/pt/AGENTS.md"]      # 多份照�
   熱壓收據的 `done_at`／`claimed_at` 是 `/compact` **送出**的時間（不等壓縮完成就寫），完成時間不知道，所以保守補回「從送出起視窗開到 15 分上限，再接 15 分回音期」（送出後 30 分內都保護），巡邏看到閒置後照常收。
   這樣熱壓後第 11 分鐘、壓縮跑了數分鐘後第 16 分鐘重啟，指紋變化都仍不算活動（熱壓自己的 `is_warm_compact_echo` 只抑制 10 分）。同一個 run 兩者都有取保護結束較晚的。
   正常執行的收尾時刻是巡邏第一次看到閒置；保溫回覆補回用回合完成時間，兩者最多差一個巡邏週期（回音期只會偏短一點點）；熱壓補回則只會偏長（保守，最壞多保護到送出後 30 分）。
-  **取捨**：回音期內「只有 statusLine 指紋變化、沒有回合紀錄」的真實 API 活動（例如 claude 自己的背景呼叫，確實可能讓 cache 被刷新）不移動錨點，daemon 因此會**高估 cache 年齡**（`plan_with_db` 的 `age_secs` 與 `cache_age_secs` 都用同一個推算）。影響分兩種：
+  **取捨**：回音期內「只有 statusLine 指紋變化、沒有回合紀錄」的真實 API 活動（例如 claude 自己的背景呼叫，確實可能讓 cache 被刷新）不移動錨點，daemon 因此會**高估 cache 年齡**（`plan_with_db` 的 `age_secs` 與備援的 `cache_age_secs` 都用同一個推算；有可用的 statusLine `prompt_cache` 時 cache 年齡改讀它，見下一條，這段只適用備援）。影響分兩種：
   ①**保溫**：不會漏。保溫只看錨點年齡在 58 分至 TTL 之間，錨點沒前移就照常在 58 分送一次 `any updates`；最壞是 cache 其實已被背景呼叫刷新、多保溫一次（一則極短回合）。
   ②**熱壓**：可能漏。熱壓要求 `cache_age_secs`（距離 `max(錨點, 保溫時間)`）＜ TTL − 2 分鐘餘裕，高估年齡時，實際仍熱（背景呼叫在回音期內刷新了 cache）卻因推算年齡超過門檻而跳過這次熱壓；後果是 cache 之後涼掉，下次回來要整份重寫（30–40 萬 token），而不是先壓小。
   另外晶片倒數與 `last_api_at` 也偏保守（顯示比實際涼）。反方向（低估年齡、該保溫沒保溫）不會發生，因為被忽略的只是「把錨點往後挪」的訊號。
   可接受的理由：①這類呼叫正是 #1885 的來源，把它們算活動會讓主力每小時被背景呼叫續命、永遠保溫；②保溫本身極便宜，多一次遠小於重寫整段 context；③熱壓本來就只在 110 分之後、cache 離到期不到 58 分的窄窗內才做，且 context 用量要過門檻，漏掉的是少數情形，後果是「回到沒有熱壓的狀態」（與熱壓上線前相同），不會多花錢；
   ④真的活動（web 送 prompt、pane 打字的外部回合、bot 自己開的回合）一定有回合紀錄，回音期內照樣前移錨點、之後照常保溫（`a_real_turn_inside_the_echo_period_still_moves_the_anchor`）；
   ⑤回音期只有 15 分鐘，過了之後 statusLine 指紋變化又照常算。
+- **cache 熱度：statusLine 優先（#2320，2026-12-05）**：cache 熱不熱、還剩多久，先讀 claude statusLine 的 `prompt_cache`（`prompt_cache::from_statusline` 解析的 `expires_at`、`ttl_secs`、`warm`）：剩餘＝`expires_at − now`，TTL 用它的 `ttl`（取代固定 60 分），cache 已過的秒數＝`TTL − 剩餘`；`warm` 為假或已過期＝涼掉（不保溫、不熱壓）。熱壓的 2 分鐘餘裕因此是真實剩餘時間。
+  **備援**（沿用上面的推算）：沒有 `prompt_cache`（舊版、剛開的 session、壓縮後欄位為 null）、解析不出 TTL 或 `expires_at`、run 有還原／失效標記，或 statusLine 最後送進 daemon 的時間（`cache_clock::on_statusline_received`，不論指紋變不變）比錨點還早（遠端晚到）時，不採信。
+  錨點**不因此改變**：保溫回合會刷新 `expires_at`，但錨點仍只看真的活動；保溫後不再續，110 分後照常判熱壓或涼掉（`a_keep_warm_refreshing_the_statusline_does_not_move_the_anchor`）。
+  TTL 短於 58 分（例如 5 分的 cache）時整顆不保溫、不熱壓，即使 statusLine 還說熱（`a_five_minute_cache_never_gets_keep_warm_or_warm_compact`）。
 - **58 分（`KEEP_WARM_AFTER_SECS`）**：年齡 ≥ 58 分且未滿該 kind 的 cache TTL（claude 為 60 分）、這個錨點之後還沒保溫過（有沒有比錨點晚的保溫回合）：
   走一般送 prompt 的路徑（`lifecycle::prompt`，聊天室看得到）送 `any updates`，`client_request_id = keep-warm:<錨點>`（同一錨點冪等）。以 §6.5j 的
   `last_api_at` 與 `cache_kept_warm_at` 判斷 cache 是否仍熱；若 60 分內沒保溫到，cache 涼掉了就不補送。
-- **110 分（`WARM_COMPACT_AFTER_SECS`）**：年齡 ≥ 110 分、這個錨點之後還沒熱壓過、距離 §6.5j 的 `max(last_api_at, cache_kept_warm_at)` 未滿 58 分鐘
+- **110 分（`WARM_COMPACT_AFTER_SECS`）**：年齡 ≥ 110 分、這個錨點之後還沒熱壓過、距離 §6.5j 的 `max(last_api_at, cache_kept_warm_at)` 未滿 58 分鐘（statusLine 可用時改看 `prompt_cache` 的真實剩餘，見上）
   （cache TTL 到期前留 2 分鐘餘裕），**而且 context 用量超過門檻**（claude `WARM_COMPACT_MIN_CONTEXT_PCT_CLAUDE` ＝ 30%，`warm_compact_min_context_pct`；使用者 2026-10-05：用量小的 context 重建 cache 很便宜，不值得壓），才呼叫 `lifecycle::compact`（`/compact`，與 context 旁的壓縮鈕同一支）。
   **保溫與熱壓都綁計畫當時的 run**（#872）：送出時帶 `expected_run_id`，在 bot 鎖內比對 active run id 與 `idle` 狀態（保溫另看有無排隊回合），不同就不送（409 `superseded_run`，一個鍵都不打），下一輪依新 run 重判。
   **「這個錨點熱壓過了」以 `primary_cache_actions` 的收據為準**（#864，bot_id＋錨點＋kind 為主鍵）：先 claim（`claimed`）再送，送出後定案（`done`）；鎖內前置檢查擋下、確定沒打字（Busy／BotNotFound／InvalidRequest／QuotaBlocked，含 `superseded_run`）就撤回 claim，結果不明（Unavailable／Failed，可能已打出 `/compact`）保留 claim、不重壓這個錨點。

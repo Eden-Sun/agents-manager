@@ -7,7 +7,7 @@
 //! * **活動年齡**＝距離 [`cache_clock`] 推算的最後一次**真的**活動（`last_api_at`）。保溫回合本身不算活動
 //!   （`turns.client_request_id` 以 [`KEEP_WARM_CRID_PREFIX`] 開頭，`cache_clock` 的最近回合 SQL 排除它；保溫期間的 statusLine 指紋變化
 //!   由 [`window_open`] 擋掉），所以送完保溫年齡照樣往上數，直到下一次真的活動才歸零。
-//!   cache 熱度則以 `max(last_api_at, cache_kept_warm_at)` 計算；時間來源沿用 [`cache_clock`]。
+//!   cache 熱度先讀 statusLine 的 `prompt_cache`（[`statusline_cache_age`]，#2320），沒有才以 `max(last_api_at, cache_kept_warm_at)` 推算；時間來源沿用 [`cache_clock`]。
 //! * 年齡 ≥ [`KEEP_WARM_AFTER_SECS`]、cache 未過 TTL、這個錨點之後還沒保溫過：透過 `TurnControl` 送
 //!   [`KEEP_WARM_TEXT`]，`client_request_id = keep-warm:<錨點>`（同一錨點冪等）。保溫錯過 TTL 就不補送。
 //! * 年齡 ≥ [`WARM_COMPACT_AFTER_SECS`]、cache 最近一次變熱未滿 TTL 並保留 2 分鐘餘裕、這個錨點之後還沒壓縮過：透過
@@ -266,6 +266,29 @@ pub fn claude_context_pct(status: &serde_json::Value) -> Option<f64> {
         return fallback();
     }
     in_range(this_turn * 100.0 / size).or_else(fallback)
+}
+
+/// statusLine 的 `prompt_cache` 推得的 cache 狀態：`(TTL 秒, cache 已過的秒數)`。cache 已涼（`warm` 為假或已過期）回 `(TTL, TTL)`。
+/// 沒有 `prompt_cache`、欄位解不開、run 有還原／失效標記，或 statusLine 比最近一次真的活動（`anchor`）還舊（遠端晚到）時回 `None`，沿用推算。
+pub fn statusline_cache_age(run: &db::Run, anchor: chrono::DateTime<chrono::Utc>, now: chrono::DateTime<chrono::Utc>) -> Option<(i64, i64)> {
+    let status = run.status_json.as_deref()?;
+    let raw: serde_json::Value = serde_json::from_str(status).ok()?;
+    if raw.get("_agm_resumed_context").is_some() || raw.get("_agm_context_invalidated").is_some() {
+        return None;
+    }
+    let received = cache_clock::statusline_received_at(&run.id).as_deref().and_then(db::parse_ts)?;
+    if received < anchor {
+        return None;
+    }
+    let pc = crate::prompt_cache::from_statusline(status);
+    let ttl = pc.get("ttl_secs").and_then(serde_json::Value::as_i64).filter(|t| *t > 0)?;
+    let expires_at = pc.get("expires_at").and_then(serde_json::Value::as_i64)?;
+    let warm = pc.get("warm").and_then(serde_json::Value::as_bool)?;
+    let remaining = expires_at - now.timestamp();
+    if !warm || remaining <= 0 {
+        return Some((ttl, ttl));
+    }
+    Some((ttl, (ttl - remaining).max(0)))
 }
 
 /// 這顆 run 現在的 context 用量百分比（0–100）。claude 用 [`claude_context_pct`] 從 statusLine 的 `context_window` 算（`runs.status_json`），
@@ -707,13 +730,18 @@ async fn plan_with_db(db: &DbContext<SqlitePool>, bot: &db::Bot, run: &db::Run, 
     if bot.kind != "claude" {
         return Ok(None);
     }
-    let Some(cache_ttl_secs) = cache_clock::ttl_secs(&bot.kind) else { return Ok(None) };
-    let cache_kept_warm_at = last_turn
-        .as_ref()
-        .and_then(|turn| turn.kept_warm_at.as_deref())
-        .and_then(db::parse_ts);
-    let cache_warm_at = cache_kept_warm_at.map_or(anchor_t, |kept_at| kept_at.max(anchor_t));
-    let cache_age_secs = (now - cache_warm_at).num_seconds();
+    let Some(inferred_ttl_secs) = cache_clock::ttl_secs(&bot.kind) else { return Ok(None) };
+    let (cache_ttl_secs, cache_age_secs) = match statusline_cache_age(run, anchor_t, now) {
+        Some(from_statusline) => from_statusline,
+        None => {
+            let cache_kept_warm_at = last_turn.as_ref().and_then(|turn| turn.kept_warm_at.as_deref()).and_then(db::parse_ts);
+            let cache_warm_at = cache_kept_warm_at.map_or(anchor_t, |kept_at| kept_at.max(anchor_t));
+            (inferred_ttl_secs, (now - cache_warm_at).num_seconds())
+        }
+    };
+    if cache_ttl_secs < KEEP_WARM_AFTER_SECS {
+        return Ok(None);
+    }
     let kept = latest(
         db,
         &format!(

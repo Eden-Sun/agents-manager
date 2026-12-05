@@ -120,10 +120,26 @@ pub fn statusline_at(run_id: &str) -> Option<String> {
     store().lock().unwrap_or_else(|e| e.into_inner()).get(run_id).cloned()
 }
 
+fn received() -> &'static Mutex<HashMap<String, String>> {
+    static R: OnceLock<Mutex<HashMap<String, String>>> = OnceLock::new();
+    R.get_or_init(Default::default)
+}
+
+/// statusLine 最後一次送進 daemon 的時間（不論指紋有沒有變）。statusLine 的 `prompt_cache` 只在它不比最近一次真的活動舊時才採信。
+pub fn on_statusline_received(run_id: &str, at: &str) {
+    received().lock().unwrap_or_else(|e| e.into_inner()).insert(run_id.to_string(), at.to_string());
+}
+
+/// [`on_statusline_received`] 記下的時間；daemon 重啟後歸零（退回推算）。
+pub fn statusline_received_at(run_id: &str) -> Option<String> {
+    received().lock().unwrap_or_else(|e| e.into_inner()).get(run_id).cloned()
+}
+
 /// 不在 `active` 裡的 run（結束了）不留記錄。帳是全域的，測試版的巡邏不呼叫（同 `prompt_suggestion::retain_runs`）。
 #[cfg_attr(test, allow(dead_code))]
 pub fn retain_runs(active: &[String]) {
     store().lock().unwrap_or_else(|e| e.into_inner()).retain(|id, _| active.contains(id));
+    received().lock().unwrap_or_else(|e| e.into_inner()).retain(|id, _| active.contains(id));
     crate::primary_keep_warm::retain_runs(active);
 }
 

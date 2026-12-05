@@ -419,6 +419,103 @@
         assert_eq!(p.step, Step::KeepWarm, "新回合之後照常保溫");
     }
 
+    fn status_with_cache(expires_in_secs: i64, now: chrono::DateTime<chrono::Utc>, warm: bool, ttl: &str, ctx_tokens: i64) -> String {
+        serde_json::json!({
+            "_agm_statusline": true,
+            "prompt_cache": { "warm": warm, "expires_at": now.timestamp() + expires_in_secs, "ttl": ttl },
+            "context_window": { "total_input_tokens": ctx_tokens, "context_window_size": 1_000_000 }
+        })
+        .to_string()
+    }
+
+    async fn report_status(env: &tt::Env, bot: &db::Bot, run: &db::Run, status: String, received: chrono::DateTime<chrono::Utc>) -> db::Run {
+        sqlx::query("UPDATE runs SET status_json = ? WHERE id = ?").bind(status).bind(&run.id).execute(&env.app.db).await.unwrap();
+        cache_clock::on_statusline_received(&run.id, &db::iso_at(received));
+        db::active_run(&env.app.db, &bot.id).await.unwrap().unwrap()
+    }
+
+    /// statusLine 說 cache 已涼：推算（59 分就保溫）讓位給它，不補送保溫。
+    #[tokio::test]
+    async fn a_statusline_that_says_cold_wins_over_the_inferred_age() {
+        let env = tt::env().await;
+        let now = chrono::Utc::now();
+        let (bot, run) = primary(&env, "kw-sl-cold", "idle").await;
+        turn(&env, &bot, "t-real", None, "completed", &at(64, now), Some(&at(59, now))).await;
+        assert_eq!(plan(&env.app, &bot, &run, now).await.unwrap().unwrap().step, Step::KeepWarm, "沒有 statusLine：照推算保溫");
+        let run = report_status(&env, &bot, &run, status_with_cache(-60, now, false, "1h", 450_000), now).await;
+        assert_eq!(plan(&env.app, &bot, &run, now).await.unwrap().unwrap().step, Step::Wait, "statusLine 說涼了就不保溫");
+    }
+
+    /// 5 分的 cache：58 分保溫與 110 分熱壓都不適用，不送（即使 statusLine 還說熱）。
+    #[tokio::test]
+    async fn a_five_minute_cache_never_gets_keep_warm_or_warm_compact() {
+        let env = tt::env().await;
+        let now = chrono::Utc::now();
+        let (bot, run) = primary(&env, "kw-sl-5m-keep", "idle").await;
+        turn(&env, &bot, "t-real", None, "completed", &at(64, now), Some(&at(59, now))).await;
+        let run = report_status(&env, &bot, &run, status_with_cache(180, now, true, "5m", 450_000), now).await;
+        assert_eq!(plan(&env.app, &bot, &run, now).await.unwrap(), None, "5 分的 cache 不保溫");
+
+        let (bot, run) = primary(&env, "kw-sl-5m-compact", "idle").await;
+        turn(&env, &bot, "t-real-2", None, "completed", &at(111, now), Some(&at(110, now))).await;
+        let run = report_status(&env, &bot, &run, status_with_cache(180, now, true, "5m", 450_000), now).await;
+        assert_eq!(plan(&env.app, &bot, &run, now).await.unwrap(), None, "5 分的 cache 不熱壓，即使還剩 3 分");
+    }
+
+    /// 熱壓的兩分鐘餘裕看真實剩餘時間：剩 10 分照壓，只剩 1 分就讓它涼。
+    #[tokio::test]
+    async fn warm_compact_margin_is_the_real_remaining_time() {
+        for (left, expected) in [(600, Step::WarmCompact), (60, Step::Wait)] {
+            let env = tt::env().await;
+            let now = chrono::Utc::now();
+            let (bot, run) = primary(&env, &format!("kw-sl-margin-{left}"), "idle").await;
+            turn(&env, &bot, "t-real", None, "completed", &at(111, now), Some(&at(110, now))).await;
+            let run = report_status(&env, &bot, &run, status_with_cache(left, now, true, "1h", 450_000), now).await;
+            assert_eq!(plan(&env.app, &bot, &run, now).await.unwrap().unwrap().step, expected, "剩 {left} 秒");
+        }
+    }
+
+    /// statusLine 比最近一次真的活動還舊（遠端晚到）或沒有 `prompt_cache`（舊版）：退回推算，行為不變。
+    #[tokio::test]
+    async fn a_stale_or_cacheless_statusline_falls_back_to_the_inferred_age() {
+        let env = tt::env().await;
+        let now = chrono::Utc::now();
+        let (bot, run) = primary(&env, "kw-sl-stale", "idle").await;
+        turn(&env, &bot, "t-real", None, "completed", &at(64, now), Some(&at(59, now))).await;
+        let run = report_status(&env, &bot, &run, status_with_cache(-60, now, false, "1h", 450_000), now - chrono::Duration::minutes(60)).await;
+        assert_eq!(plan(&env.app, &bot, &run, now).await.unwrap().unwrap().step, Step::KeepWarm, "statusLine 早於錨點：不採信");
+
+        let (bot, run) = primary(&env, "kw-sl-nocache", "idle").await;
+        turn(&env, &bot, "t-real-2", None, "completed", &at(64, now), Some(&at(59, now))).await;
+        let no_cache = serde_json::json!({ "context_window": { "total_input_tokens": 450_000, "context_window_size": 1_000_000 } }).to_string();
+        let run = report_status(&env, &bot, &run, no_cache, now).await;
+        assert_eq!(plan(&env.app, &bot, &run, now).await.unwrap().unwrap().step, Step::KeepWarm, "沒有 prompt_cache：照推算");
+    }
+
+    /// statusLine 的 `expires_at` 會被保溫回合刷新，但錨點不動：保溫過就不再續；110 分後照常熱壓，cache 涼了就不動。
+    #[tokio::test]
+    async fn a_keep_warm_refreshing_the_statusline_does_not_move_the_anchor() {
+        let env = tt::env().await;
+        let now = chrono::Utc::now();
+        let (bot, run) = primary(&env, "kw-sl-anchor", "idle").await;
+        turn(&env, &bot, "t-real", None, "completed", &at(64, now), Some(&at(59, now))).await;
+        let run = report_status(&env, &bot, &run, status_with_cache(60, now, true, "1h", 450_000), now).await;
+        let p = plan(&env.app, &bot, &run, now).await.unwrap().unwrap();
+        assert_eq!((p.step, p.anchor.as_str()), (Step::KeepWarm, at(59, now).as_str()));
+
+        turn(&env, &bot, "t-keep", Some(&keep_warm_crid(&p.anchor)), "completed", &db::iso_at(now), Some(&db::iso_at(now))).await;
+        let run = report_status(&env, &bot, &run, status_with_cache(3600, now, true, "1h", 450_000), now).await;
+        let after = plan(&env.app, &bot, &run, now).await.unwrap().unwrap();
+        assert_eq!((after.step, after.anchor.as_str()), (Step::Wait, at(59, now).as_str()), "保溫刷新了 expires_at，錨點不前移、不再保溫");
+
+        let later = now + chrono::Duration::minutes(51);
+        let p = plan(&env.app, &bot, &run, later).await.unwrap().unwrap();
+        assert_eq!((p.step, p.anchor.as_str()), (Step::WarmCompact, at(59, now).as_str()), "110 分時 cache 還剩 9 分，照常熱壓");
+
+        let colder = now + chrono::Duration::minutes(61);
+        assert_eq!(plan(&env.app, &bot, &run, colder).await.unwrap().unwrap().step, Step::Wait, "cache 已涼就讓它涼");
+    }
+
     async fn primary(env: &tt::Env, name: &str, agent_status: &str) -> (db::Bot, db::Run) {
         let bot = tt::claude_bot(&env.app, &env.project_id, name).await;
         sqlx::query("UPDATE bots SET is_primary = 1 WHERE id = ?").bind(&bot.id).execute(&env.app.db).await.unwrap();

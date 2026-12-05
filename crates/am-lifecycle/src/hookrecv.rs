@@ -2116,10 +2116,12 @@ async fn process_locked_for_with_outcome<H: HookHost>(
                 }
                 let rich = serde_json::to_string(&rich).ok();
                 let changed = text != r.status_line.as_deref() || rich != r.status_json;
+                let restored = lifecycle::resume_context::is_restored(r.status_json.as_deref()) || lifecycle::resume_context::is_restored(rich.as_deref());
+                if !restored {
+                    crate::cache_clock::on_statusline_received(&r.id, &db::now());
+                }
                 if changed {
-                    if !lifecycle::resume_context::is_restored(r.status_json.as_deref())
-                        && !lifecycle::resume_context::is_restored(rich.as_deref())
-                    {
+                    if !restored {
                         crate::cache_clock::on_statusline(&r.id, r.status_json.as_deref(), rich.as_deref(), &db::now());
                     }
                     let _ = sqlx::query("UPDATE runs SET status_line = COALESCE(?, status_line), status_json = ? WHERE id = ?")
