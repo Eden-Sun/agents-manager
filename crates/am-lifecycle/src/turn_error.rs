@@ -926,7 +926,28 @@ pub async fn mark_claude_limit_hit(app: &impl TurnErrorContext, bot: &db::Bot, l
     if bot.kind != "claude" {
         return Ok(());
     }
-    mark_limit_hit(app, bot, line, Banner::Claude).await
+    let identity = crate::quota::billing_identity(app, bot).await?;
+    let fresh = claude_hit_is_fresh(app, &bot.id, identity.as_deref(), line).await;
+    let hit = mark_limit_hit(app, bot, line, Banner::Claude).await?;
+    if fresh {
+        app.claude_limit_recorded(bot, &hit).await;
+    }
+    Ok(())
+}
+
+/// 這則橫幅是不是**新的**撞限：持久化的那筆還在、訊息一樣、還沒到期，就是同一次撞限（重讀橫幅、重送 hook、daemon 重啟後都一樣）。
+/// 讀不到就當不是新的，寧可不自動送。
+pub async fn claude_hit_is_fresh(app: &impl TurnErrorContext, bot_id: &str, identity: Option<&str>, line: &str) -> bool {
+    let Ok(host) = db::bot_host(app.db(), bot_id).await else { return false };
+    let Ok(key) = app.resolve_key(&host, "claude", identity).await else { return false };
+    let Ok(snapshot) = app.snapshot(&key).await else { return false };
+    match snapshot.and_then(|q| q.limit_hit) {
+        Some(previous) => {
+            let previous = port_limit_to_daemon(&previous);
+            previous.message != line || crate::quota::limit_hit_expired(Some(&previous))
+        }
+        None => true,
+    }
 }
 
 /// agy TUI 的 `Individual quota reached` 橫幅代表 5h 個人額度用盡，記在 agy 自己的 quota key。
@@ -934,7 +955,7 @@ pub async fn mark_agy_limit_hit(app: &impl TurnErrorContext, bot: &db::Bot, line
     if bot.kind != "agy" {
         return Ok(());
     }
-    mark_limit_hit(app, bot, line, Banner::Agy).await
+    mark_limit_hit(app, bot, line, Banner::Agy).await.map(|_| ())
 }
 
 /// codex 的撞限橫幅（#198），規則同 [`mark_claude_limit_hit`]：讀不到這顆 bot 在哪台主機（以前退回 `local`——撞限寫進
@@ -944,11 +965,11 @@ pub async fn mark_codex_limit_hit(app: &impl TurnErrorContext, bot: &db::Bot, no
     match bot.kind.as_str() {
         "codex" => {
             let until = codex_banner_until(app, bot, notice).await;
-            mark_limit_hit(app, bot, notice, Banner::Codex { until }).await
+            mark_limit_hit(app, bot, notice, Banner::Codex { until }).await.map(|_| ())
         }
         "grok" => {
             let (bucket, hours) = crate::lifecycle::grok_limit_window(notice);
-            mark_limit_hit(app, bot, notice, Banner::Grok { bucket, hours }).await
+            mark_limit_hit(app, bot, notice, Banner::Grok { bucket, hours }).await.map(|_| ())
         }
         _ => Ok(()),
     }
@@ -977,7 +998,7 @@ async fn codex_banner_until(app: &impl TurnErrorContext, bot: &db::Bot, notice: 
     Some(db::iso_at(chrono::Utc::now() + chrono::Duration::hours(5)))
 }
 
-async fn mark_limit_hit(app: &impl TurnErrorContext, bot: &db::Bot, line: &str, banner: Banner) -> Result<()> {
+async fn mark_limit_hit(app: &impl TurnErrorContext, bot: &db::Bot, line: &str, banner: Banner) -> Result<crate::quota::LimitHit> {
     let identity = crate::quota::billing_identity(app, bot).await?;
     let (banner, at) = match owed(app, &bot.id).filter(|m| m.identity == identity && m.line == line) {
         Some(m) => (m.banner, m.at),
@@ -985,9 +1006,9 @@ async fn mark_limit_hit(app: &impl TurnErrorContext, bot: &db::Bot, line: &str, 
     };
     let mark = Mark { banner, identity, line: line.to_string(), at, next_try: None };
     match record(app, &bot.id, &mark).await {
-        Ok(()) => {
+        Ok(hit) => {
             settled(app, &bot.id, &mark);
-            Ok(())
+            Ok(hit)
         }
         Err(e) => {
             tracing::warn!(bot = %bot.id, error = %e, line, "a quota limit hit could not be recorded; it is owed and holds this bot");
@@ -1056,7 +1077,7 @@ impl Mark {
 }
 
 /// 寫進那台主機、那個身份的 key，再蓋到這顆 bot 排著的每一則上。
-async fn record(app: &impl TurnErrorContext, bot_id: &str, m: &Mark) -> Result<()> {
+async fn record(app: &impl TurnErrorContext, bot_id: &str, m: &Mark) -> Result<crate::quota::LimitHit> {
     let db = DbContext::new(app.db().clone());
     let host = db::bot_host(db.pool(), bot_id).await?;
     let hit = match &m.banner {
@@ -1065,7 +1086,8 @@ async fn record(app: &impl TurnErrorContext, bot_id: &str, m: &Mark) -> Result<(
         Banner::Codex { .. } => record_codex(app, &host, m).await?,
         Banner::Grok { .. } => record_grok(app, &host, m).await?,
     };
-    crate::lifecycle::quota_hold::stamp_queued(app, bot_id, m.identity.as_deref(), &hit).await
+    crate::lifecycle::quota_hold::stamp_queued(app, bot_id, m.identity.as_deref(), &hit).await?;
+    Ok(hit)
 }
 
 /// agy 撞 5h 限額：把已讀到的 5h 窗標滿；讀數尚未進來時建立一個 100% 窗。
@@ -1252,7 +1274,7 @@ async fn owed_limit_hit_inner(app: &impl TurnErrorContext, bot: &db::Bot, identi
     }
     if !(throttle && m.next_try.is_some_and(|t| std::time::Instant::now() < t)) {
         match record(app, &bot.id, &m).await {
-            Ok(()) => {
+            Ok(_) => {
                 tracing::info!(bot = %bot.id, "an owed quota limit hit is now recorded");
                 settled(app, &bot.id, &m);
                 return None;

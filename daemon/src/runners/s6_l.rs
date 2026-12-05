@@ -239,6 +239,10 @@ impl s6_ports::TurnErrorServices for App {
         crate::runners::quota::next_reset_for_bot(&self.shared(), bot).await
     }
 
+    async fn claude_limit_recorded(&self, bot: &crate::db::Bot, hit: &am_base::quota::LimitHit) {
+        crate::low_priority_ops::on_claude_limit_hit(&self.shared(), bot, hit).await;
+    }
+
     async fn read_run_pane_recent_unwrapped(
         &self,
         run: &crate::db::Run,

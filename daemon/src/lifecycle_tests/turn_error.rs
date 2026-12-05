@@ -506,3 +506,29 @@ mod quota_limit_tests {
     }
 
 }
+
+    /// 撞限是不是新的只看持久化的那筆（訊息一樣、沒到期就是同一次）：同一則橫幅重讀、從快取重新載入（daemon 重啟）之後都不算新的，
+    /// 所以自動送的 `/low-priority` 不會因為重啟再送一次（#2331）。訊息不同才是新的。
+    #[tokio::test]
+    async fn a_repeat_of_a_recorded_claude_hit_is_not_fresh_even_after_a_restart() {
+        let env = crate::testing::env().await;
+        let app = env.app.clone();
+        let bot = crate::testing::claude_bot(&app, &env.project_id, "fresh-check").await;
+        let line = "You've hit your limit · resets 5pm (Asia/Taipei)";
+        let identity = crate::quota::billing_identity(&app, &bot).await.unwrap();
+        let fresh = |l: &'static str| {
+            let (app, bot_id, identity) = (app.clone(), bot.id.clone(), identity.clone());
+            async move { crate::turn_error::claude_hit_is_fresh(&app, &bot_id, identity.as_deref(), l).await }
+        };
+        assert!(fresh(line).await, "還沒有紀錄：是新的");
+        crate::turn_error::mark_claude_limit_hit(&app, &bot, line).await.unwrap();
+        assert!(!fresh(line).await, "剛記下的同一則：不是新的");
+        crate::turn_error::mark_claude_limit_hit(&app, &bot, line).await.unwrap();
+        assert!(!fresh(line).await, "重讀同一則：還是不是新的");
+
+        app.quotas.lock().await.clear();
+        crate::quota::load_cache(&app).await.unwrap();
+        assert!(app.quotas.lock().await.values().any(|q| q.limit_hit.is_some()), "撞限紀錄有持久化");
+        assert!(!fresh(line).await, "重啟後從快取讀回來：還是同一次撞限");
+        assert!(fresh("You've hit your weekly limit · resets Sep 25").await, "訊息不同：是新的");
+    }

@@ -232,6 +232,9 @@ pub async fn arm_progress(app: &impl LcHost, run_id: &str, bot_id: &str, turn_id
                 observed_status::Stamp::capture(&app2, &run).await.ok()
             } else { None };
             let Ok(read) = client.pane_read(&pane, "recent_unwrapped", 160).await else { continue };
+            if bot.kind == "claude" {
+                am_base::low_priority::observe_screen(&bot_id, &read.text, chrono::Utc::now());
+            }
             if let Some(stamp) = stamp {
                 if let Err(e) = observed_status::observe(&app2, &client, &stamp, &turn_id, &bot.kind, &read.text).await {
                     tracing::debug!(run = %run_id, turn = %turn_id, error = %e, "could not reconcile observed pane status");

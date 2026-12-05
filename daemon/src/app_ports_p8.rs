@@ -197,10 +197,7 @@ impl QuotaCommands for App {
         quota::set(&self.shared(), host, base, q).await
     }
     async fn mark_claude_limit_hit(&self, bot: &db::Bot, line: &str) -> Result<()> {
-        let app = self.shared();
-        crate::turn_error::mark_claude_limit_hit(&app, bot, line).await?;
-        crate::low_priority_ops::on_claude_limit_hit(&app, bot).await;
-        Ok(())
+        crate::turn_error::mark_claude_limit_hit(&self.shared(), bot, line).await
     }
     async fn mark_agy_limit_hit(&self, bot: &db::Bot, line: &str) -> Result<()> {
         crate::turn_error::mark_agy_limit_hit(&self.shared(), bot, line).await

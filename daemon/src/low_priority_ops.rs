@@ -1,7 +1,6 @@
 //! claude 撞 5 小時上限後的低優先權（#2331）：按鈕（`POST /api/bots/{id}/low-priority`）與自動開關。
-//! 判斷與狀態在 `am_base::low_priority`；這裡只負責讀設定、送指令、把結果寫回狀態。
-use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
+//! 判斷與狀態在 `am_base::low_priority`；這裡只負責讀設定、送指令、送完讀一次畫面把結果寫回狀態。
+use std::sync::Arc;
 
 use am_base::low_priority::{self, Action};
 
@@ -9,24 +8,7 @@ use crate::db;
 use crate::lifecycle::{self, LcError};
 use crate::state::App;
 
-static LAST_AUTO: Mutex<Option<HashMap<String, String>>> = Mutex::new(None);
-
-fn last_auto(bot_id: &str) -> Option<String> {
-    LAST_AUTO.lock().unwrap_or_else(|e| e.into_inner()).as_ref().and_then(|m| m.get(bot_id).cloned())
-}
-
-fn remember_auto(bot_id: &str, at: Option<&str>) {
-    let mut g = LAST_AUTO.lock().unwrap_or_else(|e| e.into_inner());
-    let map = g.get_or_insert_with(Default::default);
-    match at {
-        Some(at) => {
-            map.insert(bot_id.to_string(), at.to_string());
-        }
-        None => {
-            map.remove(bot_id);
-        }
-    }
-}
+const OBSERVE_DELAY: std::time::Duration = std::time::Duration::from_secs(2);
 
 /// `[[projects.bots]] auto_low_priority` 有寫就回那個值；沒寫回 `None`（照角色預設）。
 pub fn configured_auto(projects: &[crate::config::ProjectCfg], bot_id: &str) -> Option<bool> {
@@ -46,32 +28,53 @@ pub fn state_json(bot_id: &str) -> serde_json::Value {
 
 /// 按一下：沒在低優先權就送（開始），在低優先權就送（停止）。同一個指令。
 pub async fn press(app: &Arc<App>, bot: &db::Bot) -> Result<(Action, String), LcError> {
-    let now = db::now();
-    let action = low_priority::action_for(&low_priority::state(&bot.id), &now);
     let hit = crate::runners::quota::try_limit_hit_for_bot(app, bot).await.ok().flatten();
+    press_with(app, bot, hit.and_then(|h| h.until)).await
+}
+
+async fn press_with(app: &Arc<App>, bot: &db::Bot, until: Option<String>) -> Result<(Action, String), LcError> {
+    let action = low_priority::action_for(&low_priority::state(&bot.id), &db::now());
     let out = lifecycle::low_priority(app, &bot.id).await?;
     match action {
-        Action::Start => low_priority::mark_started(&bot.id, hit.and_then(|h| h.until)),
+        Action::Start => low_priority::mark_started(&bot.id, until, chrono::Utc::now()),
         Action::Stop => low_priority::mark_stopped(&bot.id),
     }
+    schedule_observe(app, &bot.id);
     tracing::info!(bot = %bot.id, ?action, "claude low-priority toggled");
     Ok((action, out.run_id))
 }
 
-/// 撞限橫幅剛記下（claude）：開關開著、撞 5 小時、這次還沒送過，就在背景送一次。送失敗就忘掉這次撞限，下一次撞限再試。
-pub async fn on_claude_limit_hit(app: &Arc<App>, bot: &db::Bot) {
+/// 新的一則 5 小時撞限（`turn_error` 判定是新的才叫）：開關開著、沒在低優先權中、本週沒用完，就在背景送一次。
+/// 同一次撞限不會再叫到這裡（那份紀錄已持久化），所以不必另外記「送過了」；送失敗就不重試，等下一次撞限。
+pub async fn on_claude_limit_hit(app: &Arc<App>, bot: &db::Bot, hit: &am_base::quota::LimitHit) {
     let enabled = enabled_for(app, bot).await;
-    let Ok(Some(hit)) = crate::runners::quota::try_limit_hit_for_bot(app, bot).await else { return };
-    let now = db::now();
-    if !low_priority::should_auto_send(enabled, &low_priority::state(&bot.id), &now, hit.bucket.as_deref(), &hit.at, last_auto(&bot.id).as_deref()) {
+    if !low_priority::should_auto_send(enabled, &low_priority::state(&bot.id), &db::now(), hit.bucket.as_deref()) {
         return;
     }
-    remember_auto(&bot.id, Some(&hit.at));
-    let (app, bot) = (app.clone(), bot.clone());
-    tokio::spawn(async move {
-        if let Err(e) = press(&app, &bot).await {
-            tracing::warn!(bot = %bot.id, error = ?e, "auto low-priority did not go out; the next limit hit retries");
-            remember_auto(&bot.id, None);
+    let (app, bot, until) = (app.clone(), bot.clone(), hit.until.clone());
+    tokio::spawn(Box::pin(async move {
+        if let Err(e) = press_with(&app, &bot, until).await {
+            tracing::warn!(bot = %bot.id, error = ?e, "auto low-priority did not go out; the next new limit hit tries again");
         }
-    });
+    }));
+}
+
+/// 送完讀一次畫面：CLI 對 `/low-priority` 的回應（`Continuing now…`／`Lower priority until…`／`…mode is back on`）就在那裡。
+fn schedule_observe(app: &Arc<App>, bot_id: &str) {
+    let (app, bot_id) = (app.clone(), bot_id.to_string());
+    tokio::spawn(Box::pin(async move {
+        tokio::time::sleep(OBSERVE_DELAY).await;
+        if let Err(e) = observe_now(&app, &bot_id).await {
+            tracing::debug!(bot = %bot_id, error = ?e, "low-priority screen read did not complete");
+        }
+    }));
+}
+
+async fn observe_now(app: &Arc<App>, bot_id: &str) -> anyhow::Result<()> {
+    let Some(run) = db::active_run(&app.db, bot_id).await.map_err(|e| anyhow::anyhow!("{e:?}"))? else { return Ok(()) };
+    let Some(pane) = run.pane_id.clone() else { return Ok(()) };
+    let client = lifecycle::client_for_run(app.as_ref(), &run).await.map_err(|e| anyhow::anyhow!("{e:?}"))?;
+    let read = client.pane_read(&pane, "recent_unwrapped", 160).await?;
+    low_priority::observe_screen(bot_id, &read.text, chrono::Utc::now());
+    Ok(())
 }

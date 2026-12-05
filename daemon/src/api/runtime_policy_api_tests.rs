@@ -69,3 +69,14 @@ async fn auto_low_priority_is_user_only_and_lands_in_config() {
     patch(RequestPrincipal::User, json!({"auto_low_priority": false})).await.map_err(|e| format!("{e:?}")).unwrap();
     assert_eq!(crate::low_priority_ops::configured_auto(&env.app.cfg.get().await.projects, &bot), Some(false), "設 false 要蓋掉角色預設");
 }
+
+#[tokio::test]
+async fn auto_low_priority_on_an_agm_managed_bot_is_refused_not_dropped() {
+    let env = crate::testing::env().await;
+    let bot = project_with_bot(&env, "claude", "opus").await;
+    sqlx::query("UPDATE bots SET managed_by='child' WHERE id=?").bind(&bot).execute(&env.app.db).await.unwrap();
+    let patch = |v: Value| patch_bot(State(env.app.clone()), Path(bot.clone()), Extension(RequestPrincipal::User), Json(serde_json::from_value::<PatchBot>(v).unwrap()));
+    let err = patch(json!({"auto_low_priority": true})).await.err().unwrap();
+    assert!(matches!(err, LcError::Bad(ref m) if m.contains("config.toml")), "{err:?}");
+    assert!(crate::low_priority_ops::configured_auto(&env.app.cfg.get().await.projects, &bot).is_none(), "被拒就不寫進 config");
+}

@@ -807,6 +807,7 @@ mod arc_port_55_turnerrorservices {
     use std::{future::Future, path::{Path, PathBuf}};
     impl<T: crate::lifecycle::s6_ports::TurnErrorServices + ?Sized> crate::lifecycle::s6_ports::TurnErrorServices for std::sync::Arc<T> {
         fn next_reset_for_bot(&self, bot: &db::Bot) -> impl Future<Output = Option<String>> + Send { <T as crate::lifecycle::s6_ports::TurnErrorServices>::next_reset_for_bot(self.as_ref(), bot) }
+        fn claude_limit_recorded(&self, bot: &db::Bot, hit: &crate::quota::LimitHit) -> impl Future<Output = ()> + Send { <T as crate::lifecycle::s6_ports::TurnErrorServices>::claude_limit_recorded(self.as_ref(), bot, hit) }
         fn read_run_pane_recent_unwrapped(
             &self,
             run: &db::Run,

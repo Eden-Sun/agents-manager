@@ -3607,6 +3607,9 @@ async fn patch_bot(
     }
     let managed_by = db::bot(&app.db, &id).await.map_err(any_err)?.map(|x| x.managed_by).unwrap_or_default();
     if managed_by != "user" && b.role.as_ref().and_then(|r| r.as_deref()) == Some("manager") { return Err(LcError::Bad("child cannot be manager".into())); }
+    if managed_by != "user" && b.auto_low_priority.is_some() {
+        return Err(LcError::Bad("auto_low_priority 只能設在 config.toml 管的 bot；AGM 派出的 bot 不在 config 裡，不會被寫進去".into()));
+    }
     if managed_by == "user" {
         if let Some(pin) = b.is_primary {
             let n = crate::primary_order::set_pinned(&app.db, &id, pin).await.map_err(any_err)?;

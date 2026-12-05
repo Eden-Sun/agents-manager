@@ -139,6 +139,10 @@ pub trait TurnErrorServices: Send + Sync {
     ) -> impl Future<Output = anyhow::Result<Option<String>>> + Send;
     fn host_utc_offset_secs(&self, host: &str) -> impl Future<Output = Option<i32>> + Send;
     fn turn_changed(&self, turn_id: &str) -> impl Future<Output = anyhow::Result<()>> + Send;
+    /// 新的一則 claude 撞限剛記下（不是重讀同一則）：daemon 在這裡看要不要自動送 `/low-priority`。預設什麼都不做。
+    fn claude_limit_recorded(&self, _bot: &db::Bot, _hit: &crate::quota::LimitHit) -> impl Future<Output = ()> + Send {
+        async {}
+    }
 }
 
 pub trait TurnErrorQuotaAccess: Send + Sync {
