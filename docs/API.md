@@ -407,6 +407,7 @@ A 組與 `git/push` 標「待裁示」的原因：這幾支唯一的呼叫端是
 | POST | `/api/hosts/{name}/herdr-update` | User-only；Bot → 403 `ui_only` |
 | POST | `/api/hosts/{name}/agy/logout` | User-only；一般 Bot → 403 `user_only`；已登記 AGM 角色略過共用 fence，仍受既有路由／資源權限限制 |
 | POST | `/api/hosts/{name}/kinds/{kind}/logout` | User-only；一般 Bot → 403 `user_only`；已登記 AGM 角色略過共用 fence，仍受既有路由／資源權限限制 |
+| POST | `/api/hosts/{name}/kinds/{kind}/prelogin-update` | User-only；一般 Bot 與 AGM role Bot 均 → 403 `user_only`（#2316，登入前更新） |
 | POST | `/api/hosts/{name}/agy/install` | User-only；一般 Bot → 403 `user_only`；已登記 AGM 角色略過共用 fence，仍受既有路由／資源權限限制 |
 | POST | `/api/hosts/{name}/identities/{identity}/login` | User-only；一般 Bot → 403 `user_only`；已登記 AGM 角色略過共用 fence，仍受既有路由／資源權限限制 |
 | POST | `/api/hosts/{name}/identities/{identity}/recheck` | 一般 Bot → 403 `user_only`；已登記 AGM 角色（AGM role）略過共用 fence，仍受既有路由／資源權限限制（`UserOrAgm`） |
@@ -2099,6 +2100,16 @@ claude 用 `auth login` 子命令（2.1.281：開瀏覽器、同時印網址並�
 env 前綴跟登入是同一段程式算出來的——少帶 `CLAUDE_CONFIG_DIR` 會登出**別的**帳號。
 清掉的是該身份設定目錄裡的憑證：正在跑的 bot 不受影響，之後重新啟動會停在登入畫面。
 登入／登出重驗改變身份快取時推標準 `host_changed` 主機快照（含 `name` 與更新後的 `identities`）；前端收到只帶 `host` 的舊版通知時重讀 `/api/state`。
+
+### `POST /api/hosts/{name}/kinds/{kind}/prelogin-update`（#2316）
+登入前更新：那台那個 kind 沒在用（見 SPEC §6.9）且落後時，先更新到上游目標版再開登入。`kind` 限 `claude`／`codex`／`grok`／`agy`。只給 User（一般 Bot 與 AGM role Bot 均 → 403 `user_only`；`bot_scope_matrix` 登記為 Forbidden）。
+`200`（任何結果都是 200，登入由呼叫端照常接著開）：
+```json
+{"host":"local","kind":"grok","state":"updated","from":"1.0.92","to":"1.0.104","reason":"已更新到 1.0.104，開始登入"}
+```
+`state`：`updated`（裝好了）、`current`（已是最新或還沒快照）、`in_use`（在用中，不更新）、`skipped`（沒有安裝來源）、`failed`（安裝失敗，`reason` 帶原因）、`timeout`（超過 5 分鐘仍未完成，安裝可能還在背景跑）、`busy`（這台的安裝正被別的程序佔用）。
+同一台同一個 kind 同時只跑一份，重複呼叫等同一份的結果。不回 `409`。
+`GET /api/upstream-updates` 的每台主機多一個 `in_use`（布林；缺欄位視為在用）。`has_update`、`notify`、`text` 與自動更新只看在用的主機；`behind` 仍是真實值。
 
 ### `POST /api/hosts/{name}/agy/logout`
 登出那台主機的 agy 帳號（agy 沒有 `logout` 子命令也沒有身份）：直接刪 `$HOME/.gemini/antigravity-cli/antigravity-oauth-token`（macOS 另刪 Keychain 項目 `gemini`／`antigravity`；本機用 daemon 的家目錄、遠端經 ssh；不跑 agy、不動別的檔），再清掉那台唯一的 Gemini `agy` 額度快照（含重啟快取）並推一則 `quota_updated`（`quota:null`），額度欄那格立刻變沒有讀數。舊版 `agy:claude-gpt` 快照在 daemon 載入 cache 時會刪掉。拿 agy 額度探測的鎖，進行中的探測不會在清掉之後又寫回來。

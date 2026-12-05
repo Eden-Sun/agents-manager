@@ -143,6 +143,13 @@ pub struct HostDisk {
     pub error: Option<String>,
     /// 上游比這台磁碟上的新。
     pub behind: bool,
+    /// 這台這個 kind 在用（見 [`mark_in_use`]）；沒在用的主機落後也不提示、不通知，登入前才更新。
+    #[serde(default = "in_use_default")]
+    pub in_use: bool,
+}
+
+fn in_use_default() -> bool {
+    true
 }
 
 #[derive(Serialize, Clone, Debug, PartialEq)]
@@ -185,6 +192,7 @@ pub fn build_status(kind: &str, upstream: &Result<String, String>, disks: &[(Str
                 installed_version,
                 error,
                 behind: false,
+                in_use: true,
             }
         })
         .collect();
@@ -208,19 +216,9 @@ pub fn build_status(kind: &str, upstream: &Result<String, String>, disks: &[(Str
             (None, _) => false,
         };
     }
-    let claude_versions_differ = kind == "claude"
-        && hosts
-            .iter()
-            .filter_map(|h| h.installed_version.as_deref().and_then(parse_version))
-            .any(|v| {
-                target_version
-                    .as_deref()
-                    .and_then(parse_version)
-                    .is_some_and(|target| v != target)
-            });
-    UpstreamStatus {
+    let mut status = UpstreamStatus {
         kind: kind.to_string(),
-        has_update: hosts.iter().any(|h| h.behind) || claude_versions_differ,
+        has_update: false,
         latest_version,
         target_version,
         source_url: source_url(kind).to_string(),
@@ -229,7 +227,36 @@ pub fn build_status(kind: &str, upstream: &Result<String, String>, disks: &[(Str
         hosts,
         notified_version: None,
         auto_update: false,
+    };
+    recompute_has_update(&mut status);
+    status
+}
+
+/// 只看在用的主機決定要不要提示：沒在用的主機落後，不算有新版（它要到登入前才更新）。
+fn recompute_has_update(status: &mut UpstreamStatus) {
+    let target = status.target_version.as_deref().and_then(parse_version);
+    let claude_versions_differ = status.kind == "claude"
+        && status
+            .hosts
+            .iter()
+            .filter(|h| h.in_use)
+            .filter_map(|h| h.installed_version.as_deref().and_then(parse_version))
+            .any(|v| target.as_ref().is_some_and(|t| v != *t));
+    status.has_update = status.hosts.iter().any(|h| h.behind && h.in_use) || claude_versions_differ;
+}
+
+/// 每台主機這個 kind 在不在用（`true`＝在用）。沒在用＝登出、沒有命名身份在用、也沒有 run；由呼叫端判斷。
+/// 在用的主機決定 `has_update`、通知、推播與晶片；沒在用的仍保留 `behind`，給登入前更新與設定頁顯示用。
+pub fn mark_in_use(status: &mut UpstreamStatus, in_use: &dyn Fn(&str) -> bool) {
+    for h in &mut status.hosts {
+        h.in_use = in_use(&h.host);
     }
+    recompute_has_update(status);
+}
+
+/// 有主機、而且一台都沒在用：這個 kind 整個不提示、不推播。
+pub fn all_idle(status: &UpstreamStatus) -> bool {
+    !status.hosts.is_empty() && status.hosts.iter().all(|h| !h.in_use)
 }
 
 /// 同一個上游版本只通知一次。只在上游比上次通知的**更新**時才推：npm 的 `latest` 被退回舊版再推回來，不重報。
@@ -242,32 +269,32 @@ pub fn should_notify(status: &UpstreamStatus, last_notified: Option<&str>) -> bo
 pub fn notice_text(status: &UpstreamStatus) -> String {
     let latest = status.latest_version.as_deref().unwrap_or("?");
     if status.kind == "herdr" {
-        let behind: Vec<String> = status.hosts.iter().filter(|h| h.behind)
+        let behind: Vec<String> = status.hosts.iter().filter(|h| h.behind && h.in_use)
             .map(|h| format!("{} 是 {}", h.host, h.installed_version.as_deref().unwrap_or("?")))
             .collect();
         return format!("herdr 上游有新版 {latest}（{}）：更新會重啟 herdr server，所有 bot 中斷約 1 分鐘後自動接回", behind.join("、"));
     }
     if status.kind == "grok" {
-        let behind: Vec<String> = status.hosts.iter().filter(|h| h.behind)
+        let behind: Vec<String> = status.hosts.iter().filter(|h| h.behind && h.in_use)
             .map(|h| format!("{} 磁碟上是 {}", h.host, h.installed_version.as_deref().unwrap_or("?")))
             .collect();
         return format!("grok 上游有新版 {latest}（{}）：到那台主機執行 `{GROK_UPDATE_COMMAND}`（官方升級指令，這裡不代裝）；跑著的 grok bot 要重啟才會換版", behind.join("、"));
     }
     if status.kind == "agy" {
-        let behind: Vec<String> = status.hosts.iter().filter(|h| h.behind)
+        let behind: Vec<String> = status.hosts.iter().filter(|h| h.behind && h.in_use)
             .map(|h| format!("{} 磁碟上是 {}", h.host, h.installed_version.as_deref().unwrap_or("?")))
             .collect();
         return format!("agy 上游有新版 {latest}（{}）：到設定頁「更新檢查」按更新（官方 manifest＋sha512 驗證，不跑 install.sh）；跑著的 agy bot 不會被打斷，重啟才會換版", behind.join("、"));
     }
     if status.kind != "claude" {
-        let behind: Vec<String> = status.hosts.iter().filter(|h| h.behind)
+        let behind: Vec<String> = status.hosts.iter().filter(|h| h.behind && h.in_use)
             .map(|h| format!("{} 磁碟上是 {}", h.host, h.installed_version.as_deref().unwrap_or("?")))
             .collect();
         return format!("{} 上游有新版 {latest}（{}）：需先安裝，裝好才會出現「重啟套用」", status.kind, behind.join("、"));
     }
 
     let target = status.target_version.as_deref().unwrap_or(latest);
-    let hosts: Vec<String> = status.hosts.iter().map(|h| {
+    let hosts: Vec<String> = status.hosts.iter().filter(|h| h.in_use).map(|h| {
         let installed = h.installed_version.as_deref().unwrap_or_else(|| h.error.as_deref().unwrap_or("讀取失敗"));
         format!("{}：{} → {target}", h.host, installed)
     }).collect();
@@ -313,6 +340,10 @@ pub trait Sources: Send + Sync {
     /// 這個 kind 裝在哪些主機上（沒裝的主機不列，否則每台都掛一條「讀不到版本」）。
     fn hosts<'a>(&'a self, kind: &'a str) -> BoxFuture<'a, Vec<String>>;
     fn installed<'a>(&'a self, host: &'a str, kind: &'a str) -> BoxFuture<'a, Result<String>>;
+    /// 這台這個 kind 在不在用（見 [`mark_in_use`]）。預設都算在用。
+    fn in_use<'a>(&'a self, _host: &'a str, _kind: &'a str) -> BoxFuture<'a, bool> {
+        Box::pin(async { true })
+    }
 }
 
 #[derive(Default)]
@@ -462,12 +493,19 @@ pub async fn tick(
             let r = src.installed(&host, kind).await.map_err(|e| format!("{e:#}"));
             disks.push((host, r));
         }
+        let mut in_use = HashMap::new();
+        for (host, _) in &disks {
+            in_use.insert(host.clone(), src.in_use(host, kind).await);
+        }
         let mut status = build_status(kind, &upstream, &disks, Some(checked_at));
+        mark_in_use(&mut status, &|h| in_use.get(h).copied().unwrap_or(true));
         let is_auto = auto_kinds.iter().any(|k| k == kind);
         status.auto_update = is_auto;
         let mut last = load_last(last_file);
         let prev = watch.snapshot.lock().await.get(kind).cloned();
-        let notify = if should_notify(&status, last.get(kind).map(String::as_str)) {
+        let notify = if all_idle(&status) {
+            None
+        } else if should_notify(&status, last.get(kind).map(String::as_str)) {
             let v = status.latest_version.clone().unwrap_or_default();
             last.insert(kind.to_string(), v);
             if let Err(e) = save_last(last_file, &last) {

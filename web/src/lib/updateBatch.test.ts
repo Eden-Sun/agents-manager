@@ -301,9 +301,9 @@ test('claudeInstallPlan：有一台落後時一次涵蓋所有已安裝主機，
     target: '2.1.284',
     hasUpdate: true,
     hosts: [
-      { host: 'local', installedVersion: '2.1.284', error: null, behind: false },
-      { host: 'mac_builder', installedVersion: '2.1.281', error: null, behind: true },
-      { host: 'unreadable', installedVersion: null, error: 'timeout', behind: false },
+      { host: 'local', installedVersion: '2.1.284', error: null, behind: false, inUse: true },
+      { host: 'mac_builder', installedVersion: '2.1.281', error: null, behind: true, inUse: true },
+      { host: 'unreadable', installedVersion: null, error: 'timeout', behind: false, inUse: true },
     ],
     notify: null,
     text: null,
@@ -323,8 +323,8 @@ test('codexInstallPlan：沒有 codex 在跑也照上游快照出安裝鈕（本
     target: '0.159.0',
     hasUpdate: true,
     hosts: [
-      { host: 'mac_builder', installedVersion: '0.157.1', error: null, behind: true },
-      { host: 'local', installedVersion: '0.158.0', error: null, behind: true },
+      { host: 'mac_builder', installedVersion: '0.157.1', error: null, behind: true, inUse: true },
+      { host: 'local', installedVersion: '0.158.0', error: null, behind: true, inUse: true },
     ],
     notify: null,
     text: null,
@@ -346,7 +346,7 @@ test('codexInstallPlan 上游快照那條也跳過 default session 的 codex（#
     latest: '0.159.0',
     target: '0.159.0',
     hasUpdate: true,
-    hosts: [{ host: 'local', installedVersion: '0.158.0', error: null, behind: true }],
+    hosts: [{ host: 'local', installedVersion: '0.158.0', error: null, behind: true, inUse: true }],
     notify: null,
     text: null,
   }

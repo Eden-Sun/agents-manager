@@ -1302,6 +1302,7 @@ export class MockTransport implements Transport {
     if (method === 'POST' && seg[0] === 'hosts' && seg[2] === 'agy' && seg[3] === 'logout' && seg.length === 4) return this.logoutAgy(decodeURIComponent(seg[1]))
     if (method === 'POST' && seg[0] === 'hosts' && seg[2] === 'identities' && seg[4] === 'recheck') return { logged_in: null }
     if (method === 'POST' && seg[0] === 'hosts' && seg[2] === 'kinds' && seg[4] === 'logout' && seg.length === 5) return this.logoutKindDefault(decodeURIComponent(seg[1]), decodeURIComponent(seg[3]))
+    if (method === 'POST' && seg[0] === 'hosts' && seg[2] === 'kinds' && seg[4] === 'prelogin-update' && seg.length === 5) return this.preloginUpdate(decodeURIComponent(seg[1]), decodeURIComponent(seg[3]))
     if (method === 'POST' && seg[0] === 'hosts' && seg[2] === 'agy' && seg[3] === 'install' && seg.length === 4) return this.installAgy(decodeURIComponent(seg[1]))
     if (method === 'POST' && seg[0] === 'hosts' && seg[2] === 'identities' && seg[4] === 'logout') return this.logoutIdentity(seg[1], decodeURIComponent(seg[3]))
     if (method === 'DELETE' && seg[0] === 'bots' && seg[2] === 'outbox' && seg[3] === 'file' && seg.length === 4) {
@@ -4566,6 +4567,36 @@ export class MockTransport implements Transport {
     this.emit('upstream_update', item)
   }
 
+  emitIdleGrokBehind() {
+    this.localTools.grok = { ...this.localTools.grok, installed: true, version: '1.0.92', logged_in: false }
+    this.emit('host_changed', { name: 'local', connected: true, tools: this.localTools })
+    const item = {
+      kind: 'grok', latest_version: '1.0.104', target_version: '1.0.104', has_update: false, error: null, notify: null, notified_version: null,
+      hosts: [{ host: 'local', installed_version: '1.0.92', error: null, behind: true, in_use: false }],
+      text: null,
+    }
+    this.upstreamItems = [...this.upstreamItems.filter((old) => old.kind !== 'grok'), item]
+    this.emit('upstream_update', item)
+  }
+
+  async preloginUpdate(host: string, kind: string) {
+    const name = host || 'local'
+    const item = this.upstreamItems.find((entry) => entry.kind === kind)
+    const disk = (item?.hosts as Rec[] | undefined)?.find((h) => h.host === name)
+    if (!item || !disk || disk.in_use !== false || disk.behind !== true) {
+      return { state: 'current', from: null, to: null, reason: '已是最新，直接登入' }
+    }
+    const from = String(disk.installed_version ?? '')
+    const to = String(item.target_version)
+    await new Promise((resolve) => setTimeout(resolve, 1500))
+    const tool = this.localTools[kind as BotKind]
+    if (tool) this.localTools[kind as BotKind] = { ...tool, version: to }
+    const next = { ...item, has_update: false, hosts: [{ host: name, installed_version: to, error: null, behind: false, in_use: true }], text: null }
+    this.upstreamItems = [...this.upstreamItems.filter((old) => old.kind !== kind), next]
+    this.emit('upstream_update', next)
+    return { state: 'updated', from, to, reason: `已更新到 ${to}，開始登入` }
+  }
+
   emitClaudeFleetUpdate(target = '2.1.284', hosts: { host: string; installed_version: string | null; error: string | null; behind: boolean }[] = [
     { host: 'local', installed_version: target, error: null, behind: false },
     { host: 'mac_builder', installed_version: '2.1.281', error: null, behind: true },
@@ -4617,6 +4648,7 @@ function installDevHelpers(mock: MockTransport) {
     remoteDraft: (key: string, text: string) => mock.remoteDraft(key, text),
     updateNotice: (botIdOrName: string, notice: string | null) => mock.setUpdateNotice(mock.botIdByName(botIdOrName) ?? botIdOrName, notice),
     upstreamUpdate: (kind: string, latest: string, disk: string) => mock.emitUpstreamUpdate(kind, latest, disk),
+    idleGrokBehind: () => mock.emitIdleGrokBehind(),
     claudeFleetUpdate: (target?: string, hosts?: { host: string; installed_version: string | null; error: string | null; behind: boolean }[]) => mock.emitClaudeFleetUpdate(target, hosts),
     herdrUpdate: (opts?: MockHerdrOpts) => mock.herdrUpdate.seed(opts),
     runtime: (botIdOrName: string, patch: { runtime_model?: string | null; runtime_fast?: boolean; agent_status?: MockRun['agent_status'] }) =>

@@ -8,7 +8,7 @@ const item = (over: Partial<UpstreamItem> = {}): UpstreamItem => ({
   latest: '1.4.6',
   target: '1.4.6',
   hasUpdate: true,
-  hosts: [{ host: 'local', installedVersion: '1.4.5', error: null, behind: true }],
+  hosts: [{ host: 'local', installedVersion: '1.4.5', error: null, behind: true, inUse: true }],
   notify: 'update',
   text: null,
   ...over,
@@ -18,9 +18,9 @@ test('agy 有新版且有落後主機才出 plan；只列落後的主機（#1921
   const plan = agyUpdatePlan(
     item({
       hosts: [
-        { host: 'local', installedVersion: '1.4.5', error: null, behind: true },
-        { host: 'mac_builder', installedVersion: '1.4.6', error: null, behind: false },
-        { host: 'gpu', installedVersion: null, error: 'ssh 中斷', behind: false },
+        { host: 'local', installedVersion: '1.4.5', error: null, behind: true, inUse: true },
+        { host: 'mac_builder', installedVersion: '1.4.6', error: null, behind: false, inUse: true },
+        { host: 'gpu', installedVersion: null, error: 'ssh 中斷', behind: false, inUse: true },
       ],
     }),
   )
@@ -31,7 +31,7 @@ test('沒有新版、沒有落後主機、或不是 agy 的項目都不出 chip'
   assert.equal(agyUpdatePlan(null), null)
   assert.equal(agyUpdatePlan(item({ hasUpdate: false })), null)
   assert.equal(agyUpdatePlan(item({ target: null })), null)
-  assert.equal(agyUpdatePlan(item({ hosts: [{ host: 'local', installedVersion: '1.4.6', error: null, behind: false }] })), null)
+  assert.equal(agyUpdatePlan(item({ hosts: [{ host: 'local', installedVersion: '1.4.6', error: null, behind: false, inUse: true }] })), null)
   assert.equal(agyUpdatePlan(item({ kind: 'grok' })), null)
   assert.equal(agyUpdatePlan(item({ autoUpdate: true })), null)
 })

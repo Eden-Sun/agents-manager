@@ -3,6 +3,7 @@ import { ApiError } from '../api/types'
 import type { BotKind } from '../api/types'
 import { useStore } from '../store/store'
 import { openFreshShellAndType } from './cliLogin'
+import { runPreloginUpdate } from './preloginUpdate'
 import { cliLoginCommand } from './quotaLogin'
 import { hostLabel } from '../components/toolsHelpers'
 import { t } from './i18n'
@@ -55,6 +56,7 @@ export async function loginKindOnHost(host: string, kind: BotKind, identity: str
   const s = useStore.getState()
   if (identity) return s.loginIdentity(host, identity)
   if (!(await s.confirmCodexLoginReplace(host, kind, null))) return false
+  await runPreloginUpdate(host, kind, s.upstreamUpdates[kind], api.preloginUpdate, s.notify, (h) => void s.refreshTools(h))
   const { opened } = await openFreshShellAndType(host, cliLoginCommand(kind, {}))
   return opened
 }

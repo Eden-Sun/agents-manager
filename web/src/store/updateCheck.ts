@@ -3,7 +3,7 @@ import type { IntegrationHost, IntegrationRow } from '../api/integrationUpdates'
 import type { UpstreamItem } from './upstreamUpdate'
 import { msg, t } from '../lib/i18n'
 
-export type CheckStatus = 'latest' | 'update' | 'missing' | 'unknown'
+export type CheckStatus = 'latest' | 'update' | 'deferred' | 'missing' | 'unknown'
 export type CheckGroup = 'herdr' | 'cli' | 'integration'
 
 export type CheckAction =
@@ -26,6 +26,7 @@ export interface CheckRow {
 export const STATUS_LABEL: Record<CheckStatus, string> = {
   latest: msg('最新'),
   update: msg('可更新'),
+  deferred: msg('未登入，下次登入前更新'),
   missing: msg('未安裝'),
   unknown: msg('查不到'),
 }
@@ -112,18 +113,20 @@ function cliRow(host: string, kind: string, tool: ToolStatus | undefined, item: 
   if (behind === null) return { ...base, current, latest: item.latest, status: 'unknown', note: null, action: null }
   if (!behind) return { ...base, current, latest: item.latest, status: 'latest', note: null, action: null }
   const target = item.target ?? item.latest
+  const deferred = entry?.inUse === false
+  const status: CheckStatus = deferred ? 'deferred' : 'update'
   if (updatable && (kind === 'claude' || kind === 'codex')) {
-    return { ...base, current, latest: target, status: 'update', note: null, action: { kind: 'cli', cliKind: kind, target } }
+    return { ...base, current, latest: target, status, note: deferred ? t('這台沒有在用，不提示；下次登入前會先更新（也可以手動更新）') : null, action: { kind: 'cli', cliKind: kind, target } }
   }
   if (updatable && kind === 'agy') {
-    return { ...base, current, latest: target, status: 'update', note: t('跑著的 agy bot 不會被打斷，重啟才換版'), action: { kind: 'agy', target } }
+    return { ...base, current, latest: target, status, note: deferred ? t('這台沒有在用，不提示；下次登入前會先更新（也可以手動更新）') : t('跑著的 agy bot 不會被打斷，重啟才換版'), action: { kind: 'agy', target } }
   }
   return {
     ...base,
     current,
     latest: target,
-    status: 'update',
-    note: kind === 'grok' ? t('沒有一鍵更新，請在那台跑 grok update') : null,
+    status,
+    note: deferred ? t('這台沒有在用，不提示；下次登入前會先更新') : kind === 'grok' ? t('沒有一鍵更新，請在那台跑 grok update') : null,
     action: null,
   }
 }
@@ -193,12 +196,13 @@ export function updatableCount(rows: CheckRow[]): number {
 export interface StatusCounts {
   latest: number
   update: number
+  deferred: number
   missing: number
   unknown: number
 }
 
 export function statusCounts(rows: CheckRow[]): StatusCounts {
-  const c: StatusCounts = { latest: 0, update: 0, missing: 0, unknown: 0 }
+  const c: StatusCounts = { latest: 0, update: 0, deferred: 0, missing: 0, unknown: 0 }
   for (const r of rows) c[r.status]++
   return c
 }

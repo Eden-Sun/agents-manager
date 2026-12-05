@@ -47,7 +47,7 @@ const run = (botId: string, status = 'idle'): Run =>
   ({ id: `r-${botId}`, bot_id: botId, state: 'running', agent_status: status, update_notice: 'Update installed · Restart to update', background_jobs: 0 }) as unknown as Run
 const claudeUpstream = {
   kind: 'claude', latest: '2.0.0', target: '2.0.0', hasUpdate: true, notify: null, text: null,
-  hosts: [{ host: 'local', installedVersion: '1.9.0', error: null, behind: true }],
+  hosts: [{ host: 'local', installedVersion: '1.9.0', error: null, behind: true, inUse: true }],
 }
 
 const realRefresh = useStore.getState().refreshState

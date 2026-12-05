@@ -3343,6 +3343,18 @@ header 的 herdr 徽章確認後 `POST /api/hosts/{name}/herdr-update`（API §1
 
 每一步附加到 `<data_dir>/herdr-update.log`（`時間 update_id 目標版 phase 訊息`）。daemon 半途重啟時沒有接手：窗口 30 分鐘自己到期，換到一半的話 `.bak` 在旁邊、log 寫著做到哪。
 
+**沒在用的 CLI 不跳更新，下次登入前才更新（#2316，使用者 2026-12-05：「用戶沒有使用的模型 不跳更新 因為沒必要 下次登錄之前更新就好了」）**：
+- **「在用」以 主機＋kind 為單位**，只有一份判斷函式（`daemon/src/runners/upstream_update.rs` 的 `in_use_from`／`kind_in_use`）。三個都成立才是**沒在用**：① 工具探測確定預設帳號未登入（`logged_in == Some(false)`；問不到 `None` 算在用）；② 那台那個 kind 沒有任何命名身份是已登入或狀態不明；③ 那台沒有那個 kind 正在跑的 run（`runs.state` 為 starting／running／stopping，含子 agent）。herdr 與 API kind 不適用，一律在用。已停用的 kind 照現況整個排除。
+- **快照帶 `hosts[].in_use`**（缺欄位視為在用）。`behind` 永遠是真實值（登入前更新要用）；`has_update`、通知文字、推播、自動更新，以及前端的 claude／codex／grok／agy 更新 plan 與安裝待辦，都只看在用的主機。一台在用落後、一台沒在用落後，只提在用那台。
+- **全部主機都沒在用**：不推播、不跳 toast、不畫頁首晶片。沒在用時略過的版本**不記成已通知**，之後那台變成在用（例如登入完成）而仍落後，下一輪巡檢照常提示。
+- **登入前更新**：使用者從 AG Man 按登入（更新檢查、額度列、身份列、bot 設定、快速新增、引導頁、`loginIdentity`）時，若那台那個 kind 沒在用、而且落後，先更新再開登入（`POST /api/hosts/{name}/kinds/{kind}/prelogin-update`，User-only）：
+  - 重用既有安裝路徑：claude／codex 走 `cli_update`、agy 走 `agy_install`、grok 走共用的 `grok_update`（`auto_install_one` 也用它）。不另寫安裝指令。
+  - 同一台同一個 kind 同時只跑一份；重複按等同一份的結果，不會開兩次（daemon 與前端各自去重）。
+  - **上限 5 分鐘**。失敗、逾時、被別的安裝佔用：只提示原因，**照樣開登入**，不擋登入。
+  - 已是最新、查不到上游版本、在用中、這台沒裝：直接登入，不多等。快照是舊的也不為此重抓網路。
+  - 進行中顯示「正在更新 {kind}，完成後開始登入（最多等 5 分鐘）」；完成後顯示結果並重新偵測工具。
+- **設定頁「更新檢查」**：沒在用的那一列仍列出版本，狀態寫「未登入，下次登入前更新」（`deferred`，不用警示色），手動更新鈕保留。
+
 ### 6.9c 設定頁「更新檢查」總覽與 herdr integration（issue #1772）
 
 使用者（2026-10-14）：「herdr integration for claude codex agy grok 也是需要 check upgrade 的 list。把所有要 check upgrade 的 list 放在設定頁裡」。
@@ -3387,6 +3399,7 @@ header 的 herdr 徽章確認後 `POST /api/hosts/{name}/herdr-update`（API §1
 - **不通知與失敗通知**：
   - 開啟自動更新的 kind 不送「上游有新版可裝」的推播／通知，快照 item 帶 `"auto_update": true`，前端 grok／agy／codex／claude 更新 plan 回 null（chip 不顯示）。
   - **失敗要通知**：自動安裝失敗時送系統通知／push（照 upstream 通知的寫法），說明哪台哪個 kind 失敗與原因。
+  - **只裝在用的主機（#2316）**：`behind` 但沒在用（見 §6.9）的主機不自動安裝，等登入前更新再裝。
 
 ### 6.9e 對話訊息翻譯
 

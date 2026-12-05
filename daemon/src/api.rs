@@ -302,6 +302,7 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/hosts/{name}/identities/sync", post(crate::identity_sync::apply_sync))
         .route("/hosts/{name}/agy/logout", post(logout_agy))
         .route("/hosts/{name}/kinds/{kind}/logout", post(logout_kind_default))
+        .route("/hosts/{name}/kinds/{kind}/prelogin-update", post(post_prelogin_update))
         .route("/hosts/{name}/agy/install", post(install_agy))
         .route("/hosts/{name}/gh", get(get_gh_status))
         .route("/hosts/{name}/gh/login", post(login_gh))
@@ -973,6 +974,7 @@ const BOT_ROUTE_POLICIES: &[(&str, &str, BotRoutePolicy)] = &[
     ("POST", "/api/hosts/{name}/identities/sync", BotRoutePolicy::UserOnly),
     ("POST", "/api/hosts/{name}/agy/logout", BotRoutePolicy::UserOrAgm),
     ("POST", "/api/hosts/{name}/kinds/{kind}/logout", BotRoutePolicy::UserOrAgm),
+    ("POST", "/api/hosts/{name}/kinds/{kind}/prelogin-update", BotRoutePolicy::UserOnly),
     ("POST", "/api/hosts/{name}/agy/install", BotRoutePolicy::UserOrAgm),
     ("POST", "/api/hosts/{name}/gh/login", BotRoutePolicy::UserOrAgm),
     ("POST", "/api/hosts/{name}/gh/cancel", BotRoutePolicy::UserOrAgm),
@@ -4687,6 +4689,17 @@ async fn install_tool(
 }
 
 /// Login output is only visible through the returned shell pane — never in logs, events, or the response.
+/// `POST /api/hosts/{name}/kinds/{kind}/prelogin-update`：登入前更新（#2316）。只給 User；結果照常回 200，登入由呼叫端接著開。
+async fn post_prelogin_update(
+    State(app): State<Arc<App>>,
+    Extension(principal): Extension<RequestPrincipal>,
+    Path((name, kind)): Path<(String, String)>,
+) -> Result<Json<Value>, LcError> {
+    require_user(&principal)?;
+    let r = crate::runners::upstream_update::prelogin(&app, &name, &kind).await;
+    Ok(Json(json!({"host": name, "kind": kind, "state": r.state, "from": r.from, "to": r.to, "reason": r.reason})))
+}
+
 async fn login_identity(
     State(app): State<Arc<App>>,
     Path((name, identity)): Path<(String, String)>,

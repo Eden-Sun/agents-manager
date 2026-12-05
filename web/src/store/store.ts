@@ -21,6 +21,7 @@ import { STEER_UNKNOWN_NOTICE, UNKNOWN_SENT_NOTICE, unknownLock } from './delive
 import { create } from 'zustand'
 import { markUserNav } from './userNav'
 import * as api from '../api'
+import { runPreloginUpdate } from '../lib/preloginUpdate'
 import { retireApiSession } from '../api/apiBotSession'
 import { toClaudeLoginExpiresAt } from '../api/normalize'
 import {
@@ -2323,6 +2324,7 @@ export const useStore = create<StoreState>((set, get) => {
   async loginIdentity(host, identity, opts) {
     const kind = (identityStatusOfHost(get(), host)[identity]?.kind ?? 'claude') as BotKind
     if (!(await get().confirmCodexLoginReplace(host, kind, identity))) return false
+    await runPreloginUpdate(host, kind, get().upstreamUpdates[kind], api.preloginUpdate, get().notify, (h) => void get().refreshTools(h))
     return identityAuth(set, get, host, identity, 'login', opts?.background === true)
   },
 

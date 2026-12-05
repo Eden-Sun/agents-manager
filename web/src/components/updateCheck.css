@@ -91,6 +91,13 @@
   border-color: currentColor;
 }
 
+.update-badge.deferred {
+  color: var(--text-dim);
+  white-space: normal;
+  line-height: 1.3;
+  max-width: 100%;
+}
+
 .update-badge.missing,
 .update-badge.unknown {
   color: var(--text-dim);

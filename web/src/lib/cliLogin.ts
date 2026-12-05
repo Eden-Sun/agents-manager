@@ -4,6 +4,7 @@ import { projectHostName, useStore } from '../store/store'
 import { t } from './i18n'
 import { watchLoginShell } from './loginShellWatch'
 import { cliLoginCommand } from './quotaLogin'
+import { runPreloginUpdate } from './preloginUpdate'
 
 export async function openFreshShellAndType(host: string, command: string): Promise<{ opened: boolean; typed: boolean }> {
   const key = `shell:${host}`
@@ -51,6 +52,7 @@ export async function startCliLogin(botId: string): Promise<boolean> {
   const host = projectHostName(s, bot.project_id)
   if (bot.identity) return s.loginIdentity(host, bot.identity)
   if (!(await s.confirmCodexLoginReplace(host, bot.kind, null))) return false
+  await runPreloginUpdate(host, bot.kind, s.upstreamUpdates[bot.kind], api.preloginUpdate, s.notify, (h) => void s.refreshTools(h))
   const { opened } = await openFreshShellAndType(host, cliLoginCommand(bot.kind, {}))
   return opened
 }

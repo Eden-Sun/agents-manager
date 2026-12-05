@@ -166,6 +166,7 @@
         upstream: StdMutex<HashMap<String, Result<String, String>>>,
         disk: StdMutex<HashMap<String, String>>,
         calls: StdMutex<usize>,
+        idle: StdMutex<Vec<String>>,
     }
 
     impl Fake {
@@ -183,7 +184,7 @@
             ]
             .into_iter()
             .collect();
-            Fake { upstream: StdMutex::new(up), disk: StdMutex::new(d), calls: StdMutex::new(0) }
+            Fake { upstream: StdMutex::new(up), disk: StdMutex::new(d), calls: StdMutex::new(0), idle: StdMutex::new(Vec::new()) }
         }
         fn set_disk(&self, kind: &str, v: &str) {
             self.disk.lock().unwrap().insert(kind.into(), v.into());
@@ -205,6 +206,10 @@
         fn installed<'a>(&'a self, _host: &'a str, kind: &'a str) -> BoxFuture<'a, Result<String>> {
             let v = self.disk.lock().unwrap().get(kind).cloned().unwrap();
             Box::pin(async move { Ok(v) })
+        }
+        fn in_use<'a>(&'a self, _host: &'a str, kind: &'a str) -> BoxFuture<'a, bool> {
+            let idle = self.idle.lock().unwrap().iter().any(|k| k == kind);
+            Box::pin(async move { !idle })
         }
     }
 
@@ -438,4 +443,52 @@
         let codex_ev = of(&evs, "codex").expect("codex 沒開自動更新");
         assert_eq!(codex_ev["notify"], "update", "沒開自動更新照舊通知");
         assert_eq!(codex_ev["auto_update"], false);
+    }
+
+    #[test]
+    fn a_behind_host_that_is_not_in_use_is_not_an_update() {
+        let mut s = build_status("grok", &ok("1.0.47"), &[disk("local", "grok 1.0.46"), disk("mac_builder", "grok 1.0.46")], None);
+        assert!(s.hosts.iter().all(|h| h.behind && h.in_use));
+        mark_in_use(&mut s, &|h| h == "local");
+        assert!(s.has_update, "在用的 local 落後就是更新");
+        let t = notice_text(&s);
+        assert!(t.contains("local 磁碟上是 1.0.46") && !t.contains("mac_builder"), "{t}");
+        assert!(s.hosts.iter().find(|h| h.host == "mac_builder").unwrap().behind, "沒在用的仍保留 behind，登入前更新要用");
+        assert!(!all_idle(&s));
+
+        let mut idle = build_status("grok", &ok("1.0.47"), &[disk("mac_builder", "grok 1.0.46")], None);
+        mark_in_use(&mut idle, &|_| false);
+        assert!(!idle.has_update, "只有沒在用的落後：不算有新版");
+        assert!(all_idle(&idle));
+        assert!(!should_notify(&idle, None));
+    }
+
+    #[test]
+    fn claude_versions_differing_only_on_an_idle_host_is_not_an_update() {
+        let mut s = build_status("claude", &ok("2.1.284"), &[disk("local", "2.1.284 (Claude Code)"), disk("mac_builder", "2.1.281 (Claude Code)")], None);
+        mark_in_use(&mut s, &|h| h == "local");
+        assert!(!s.has_update, "在用的主機已是目標版，沒在用的版本不同不提示");
+        mark_in_use(&mut s, &|_| true);
+        assert!(s.has_update, "兩台都在用、版本不同仍是更新");
+    }
+
+    #[tokio::test]
+    async fn an_idle_kind_pushes_nothing_and_does_not_record_the_version_as_notified() {
+        let e = crate::testing::env().await;
+        let w = Watch::default();
+        let last = e.dir.join(LAST_FILE);
+        let src = Fake::new(Ok("0.157.0"), Ok("0.160.0"), "2.1.281 (Claude Code)", "codex-cli 0.157.0");
+        src.idle.lock().unwrap().push("codex".into());
+        let evs = tick(&e.app, &w, &src, &last, &[]).await;
+        let c = of(&evs, "codex").expect("快照仍更新");
+        assert!(c["notify"].is_null(), "沒在用不推：{c}");
+        assert_eq!(c["has_update"], false);
+        assert!(c["hosts"][0]["behind"].as_bool().unwrap(), "behind 照舊是真實值");
+        assert!(!load_last(&last).contains_key("codex"), "略過的版本不記成已通知");
+
+        src.idle.lock().unwrap().clear();
+        let evs = tick(&e.app, &w, &src, &last, &[]).await;
+        let c = of(&evs, "codex").expect("登入後下一輪要恢復提示");
+        assert_eq!(c["notify"], "update");
+        assert_eq!(c["notified_version"], "0.160.0");
     }

@@ -8,7 +8,7 @@ export interface UpstreamItem {
   latest: string | null
   target: string | null
   hasUpdate: boolean
-  hosts: { host: string; installedVersion: string | null; error: string | null; behind: boolean }[]
+  hosts: { host: string; installedVersion: string | null; error: string | null; behind: boolean; inUse?: boolean }[]
   notify: 'update' | 'error' | null
   text: string | null
   autoUpdate?: boolean
@@ -34,6 +34,7 @@ export function parseUpstreamItem(raw: unknown): UpstreamItem | null {
             installedVersion: typeof entry.installed_version === 'string' ? entry.installed_version : null,
             error: typeof entry.error === 'string' ? entry.error : null,
             behind: entry.behind === true,
+            inUse: entry.in_use !== false,
           }]
         })
       : [],

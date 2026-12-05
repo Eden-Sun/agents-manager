@@ -65,8 +65,8 @@ test('計畫：本機落後才可按；遠端、shared 停用並講原因；名�
   const runs = { top: run, kid: run, idle: null, far: run }
   const hostOf = (b: Bot) => (b.project_id === 'p-mac_builder' ? 'mac_builder' : 'local')
   const both = item([
-    { host: 'local', installedVersion: '0.9.1', error: null, behind: true },
-    { host: 'mac_builder', installedVersion: '0.9.1', error: null, behind: true },
+    { host: 'local', installedVersion: '0.9.1', error: null, behind: true, inUse: true },
+    { host: 'mac_builder', installedVersion: '0.9.1', error: null, behind: true, inUse: true },
   ])
   const p = herdrUpdatePlan(both, new Set(['mac_builder']), bots, runs, hostOf)!
   assert.deepEqual([p.host, p.from, p.blockedWhy], ['local', '0.9.1', null])
@@ -76,8 +76,8 @@ test('計畫：本機落後才可按；遠端、shared 停用並講原因；名�
 
   const remoteOnly = herdrUpdatePlan(
     item([
-      { host: 'local', installedVersion: '0.9.3', error: null, behind: false },
-      { host: 'mac_builder', installedVersion: '0.9.1', error: null, behind: true },
+      { host: 'local', installedVersion: '0.9.3', error: null, behind: false, inUse: true },
+      { host: 'mac_builder', installedVersion: '0.9.1', error: null, behind: true, inUse: true },
     ]),
     new Set(),
     bots,
@@ -87,7 +87,7 @@ test('計畫：本機落後才可按；遠端、shared 停用並講原因；名�
   assert.deepEqual([remoteOnly.host, remoteOnly.from, remoteOnly.blockedWhy], ['mac_builder', '0.9.1', null])
   assert.deepEqual(remoteOnly.willResume.map((b) => b.name), ['far'], '名單算那台在跑的頂層 Bot')
   const sharedOnly = herdrUpdatePlan(
-    item([{ host: 'mac_builder', installedVersion: '0.9.1', error: null, behind: true }]),
+    item([{ host: 'mac_builder', installedVersion: '0.9.1', error: null, behind: true, inUse: true }]),
     new Set(['mac_builder']),
     bots,
     runs,
@@ -97,7 +97,7 @@ test('計畫：本機落後才可按；遠端、shared 停用並講原因；名�
   assert.match(sharedOnly.blockedWhy ?? '', /^共用 session.*關掉/)
   assert.deepEqual(sharedOnly.willResume, [])
 
-  assert.equal(herdrUpdatePlan(item([{ host: 'local', installedVersion: '0.9.3', error: null, behind: false }]), new Set(), bots, runs, hostOf), null)
+  assert.equal(herdrUpdatePlan(item([{ host: 'local', installedVersion: '0.9.3', error: null, behind: false, inUse: true }]), new Set(), bots, runs, hostOf), null)
   assert.equal(herdrUpdatePlan({ ...both, kind: 'codex' }, new Set(), bots, runs, hostOf), null)
   assert.equal(herdrUpdatePlan(undefined, new Set(), bots, runs, hostOf), null)
 })

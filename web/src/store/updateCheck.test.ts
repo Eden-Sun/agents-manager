@@ -18,7 +18,7 @@ const item = (kind: string, latest: string | null, hosts: UpstreamItem['hosts'],
   notify: null,
   text: null,
 })
-const up = (installed: string | null, behind: boolean, error: string | null = null) => ({ host: 'local', installedVersion: installed, error, behind })
+const up = (installed: string | null, behind: boolean, error: string | null = null, inUse = true) => ({ host: 'local', installedVersion: installed, error, behind, inUse })
 const integ = (items: IntegrationHost['items'], error: string | null = null): IntegrationHost => ({ host: 'local', checked_at: 't', error, items })
 const irow = (
   name: string,
@@ -244,4 +244,39 @@ test('自動安裝失敗的原因不管這一列現在是什麼狀態都顯示�
   assert.match(missing.note ?? '', /自動安裝失敗：裝完重讀狀態失敗：ssh 逾時.*不重試/)
   const [cur] = rows([irow('grok', 'current', 3, 3, fail('舊的'))])
   assert.equal(cur.note, null)
+})
+
+test('沒在用的落後主機：列狀態是 deferred（未登入，下次登入前更新），仍保留手動更新鈕', () => {
+  const c = buildHostCheck({
+    host: 'local',
+    tools: tools({ codex: tool(true, 'codex-cli 0.157.0', false) }),
+    herdr: herdr('herdr 0.9.4', '0.9.4'),
+    upstream: {
+      herdr: item('herdr', '0.9.4', [up('herdr 0.9.4', false)]),
+      claude: item('claude', '2.1.300', [up('2.1.300', false)]),
+      codex: item('codex', '0.158.0', [up('0.157.0', true, null, false)]),
+    },
+    integration: integ([]),
+    herdrBlocked: null,
+  })
+  const row = c.rows.find((r) => r.id === 'local:cli-codex')
+  assert.equal(row?.status, 'deferred')
+  assert.match(row?.note ?? '', /下次登入前會先更新/)
+  assert.deepEqual(row?.action, { kind: 'cli', cliKind: 'codex', target: '0.158.0' })
+})
+
+test('在用的落後主機仍是 update（可更新）', () => {
+  const c = buildHostCheck({
+    host: 'local',
+    tools: tools({ codex: tool(true, 'codex-cli 0.157.0', true) }),
+    herdr: herdr('herdr 0.9.4', '0.9.4'),
+    upstream: {
+      herdr: item('herdr', '0.9.4', [up('herdr 0.9.4', false)]),
+      claude: item('claude', '2.1.300', [up('2.1.300', false)]),
+      codex: item('codex', '0.158.0', [up('0.157.0', true)]),
+    },
+    integration: integ([]),
+    herdrBlocked: null,
+  })
+  assert.equal(c.rows.find((r) => r.id === 'local:cli-codex')?.status, 'update')
 })

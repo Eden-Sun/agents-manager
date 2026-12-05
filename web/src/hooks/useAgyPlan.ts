@@ -4,7 +4,7 @@ import { agyUpdatePlan, type AgyUpdatePlan } from '../lib/agyUpdate'
 export function useAgyBusy(): boolean {
   return useStore((s) => {
     const hosts = s.upstreamUpdates.agy?.hosts ?? []
-    return hosts.some((h) => h.behind && s.busy[`agy-install:${h.host || 'local'}`] === true)
+    return hosts.some((h) => h.behind && h.inUse !== false && s.busy[`agy-install:${h.host || 'local'}`] === true)
   })
 }
 

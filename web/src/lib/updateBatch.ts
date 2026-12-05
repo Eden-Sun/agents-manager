@@ -95,7 +95,8 @@ export interface ClaudeInstallPlan {
 
 export function claudeInstallPlan(item: UpstreamItem | null | undefined): ClaudeInstallPlan | null {
   if (!item || item.autoUpdate || item.kind !== 'claude' || !item.hasUpdate || !item.target || item.hosts.length === 0) return null
-  const hosts = item.hosts.map((host) => ({ ...host }))
+  const hosts = item.hosts.filter((host) => host.inUse !== false).map((host) => ({ ...host }))
+  if (hosts.length === 0) return null
   return {
     target: item.target,
     hosts,
@@ -139,7 +140,7 @@ function codexUpstreamPlan(
   upstream: UpstreamItem | null | undefined,
 ): CodexInstallPlan | null {
   if (!upstream || upstream.kind !== 'codex' || !upstream.hasUpdate || !upstream.target) return null
-  const behind = upstream.hosts.filter((h) => h.behind)
+  const behind = upstream.hosts.filter((h) => h.behind && h.inUse !== false)
   const disk = behind.find((h) => h.host === 'local') ?? behind[0]
   if (!disk) return null
   const notice = disk.installedVersion

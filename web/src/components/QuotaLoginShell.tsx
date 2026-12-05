@@ -2,6 +2,8 @@ import { useState, type ReactNode } from 'react'
 import type { BotKind } from '../api/types'
 import { useStore } from '../store/store'
 import { openFreshShellAndType } from '../lib/cliLogin'
+import * as api from '../api'
+import { runPreloginUpdate } from '../lib/preloginUpdate'
 import { useT } from '../lib/i18n'
 import { ConfirmDialog } from './ConfirmDialog'
 import { AgyInstallDialog } from './AgyInstall'
@@ -33,6 +35,8 @@ export function QuotaLoginShell({
 
   async function run() {
     if (!(await useStore.getState().confirmCodexLoginReplace(host, kind, null))) return
+    const st = useStore.getState()
+    await runPreloginUpdate(host, kind, st.upstreamUpdates[kind], api.preloginUpdate, st.notify, (h) => void st.refreshTools(h))
     const { opened, typed } = await openFreshShellAndType(host, command)
     if (!opened) return
     setSent(true)

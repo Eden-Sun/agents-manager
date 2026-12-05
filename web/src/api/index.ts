@@ -1055,6 +1055,28 @@ export async function logoutKindDefault(host: string, kind: BotKind): Promise<Ho
   return kind === 'agy' ? null : toHostShell(raw, name)
 }
 
+export type PreloginState = 'updated' | 'current' | 'in_use' | 'skipped' | 'failed' | 'timeout' | 'busy'
+
+export interface PreloginUpdate {
+  state: PreloginState
+  from: string | null
+  to: string | null
+  reason: string
+}
+
+/** 登入前更新（#2316）：沒在用且落後才真的更新；回應一律 200，呼叫端照樣開登入。逾時上限在 daemon（5 分鐘）。 */
+export async function preloginUpdate(host: string, kind: BotKind): Promise<PreloginUpdate> {
+  const name = host || 'local'
+  const raw = await transport.request('POST', `/hosts/${encodeURIComponent(name)}/kinds/${encodeURIComponent(kind)}/prelogin-update`)
+  const o = isRec(raw) ? raw : {}
+  return {
+    state: (typeof o.state === 'string' ? o.state : 'failed') as PreloginState,
+    from: typeof o.from === 'string' ? o.from : null,
+    to: typeof o.to === 'string' ? o.to : null,
+    reason: typeof o.reason === 'string' ? o.reason : '',
+  }
+}
+
 export async function logoutAgy(host: string): Promise<{ removed: boolean }> {
   const raw = await transport.request('POST', `/hosts/${encodeURIComponent(host || 'local')}/agy/logout`)
   return { removed: isRec(raw) && raw.removed === true }
