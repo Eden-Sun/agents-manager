@@ -73,6 +73,16 @@ export function parseBotUrl(url: string): string | null {
   }
 }
 
+export function takeBotFromColdStart(loc: { href: string; pathname: string }, hist: { state: unknown; replaceState: (s: unknown, t: string, u: string) => void }): string | null {
+  const botId = parseBotUrl(loc.href)
+  if (!botId) return null
+  try {
+    hist.replaceState(hist.state, '', '/')
+  } catch {
+  }
+  return botId
+}
+
 export function parseResetOfferUrl(url: string): string | null {
   try {
     return new URL(url, 'http://x').searchParams.get('reset_offer')

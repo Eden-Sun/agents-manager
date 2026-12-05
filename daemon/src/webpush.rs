@@ -245,9 +245,17 @@ pub async fn broadcast(dir: &Path, subject: Option<&str>, payload: &Value) -> (u
     (r.0, r.1, r.2)
 }
 
+/// iOS（Apple 的推播服務）每則推播都必須顯示通知，收到「關閉」指令只會留下空白卡片（#2330），所以關閉指令不送給它。
+fn is_apple_endpoint(endpoint: &str) -> bool {
+    endpoint.starts_with("https://web.push.apple.com/")
+}
+
 /// 同 `broadcast`，另回失敗原因（去重、已截短）。
 pub async fn broadcast_detail(dir: &Path, subject: Option<&str>, payload: &Value) -> (usize, usize, usize, Vec<String>) {
-    let subs = { let _g = FILE_LOCK.lock().await; load_subs(dir) };
+    let mut subs = { let _g = FILE_LOCK.lock().await; load_subs(dir) };
+    if payload.get("close").and_then(Value::as_bool) == Some(true) {
+        subs.retain(|s| !is_apple_endpoint(&s.endpoint));
+    }
     if subs.is_empty() {
         return (0, 0, 0, Vec::new());
     }
@@ -583,13 +591,14 @@ pub(crate) fn first_line(text: &str, max: usize) -> String {
     out
 }
 
-fn main_payload(bot_id: &str, bot_name: &str, kind: MainKind, line: &str) -> Value {
+fn main_payload(bot_id: &str, bot_name: &str, project: &str, kind: MainKind, line: &str) -> Value {
     let body = match kind {
         MainKind::Done => if line.is_empty() { "回覆完成".to_string() } else { line.to_string() },
         MainKind::Blocked => if line.is_empty() { "需要你回應".to_string() } else { format!("需要你回應：{line}") },
     };
     let k = if kind == MainKind::Done { "done" } else { "blocked" };
-    json!({"title": bot_name, "body": body, "tag": format!("bot:{bot_id}:{k}"), "url": format!("/bots/{bot_id}")})
+    let title = if project.is_empty() { bot_name.to_string() } else { format!("{bot_name}（{project}）") };
+    json!({"title": title, "body": body, "tag": format!("bot:{bot_id}:{k}"), "url": format!("/bots/{bot_id}")})
 }
 
 async fn send_main(
@@ -631,7 +640,8 @@ async fn send_main(
             }
         }
     }
-    let payload = main_payload(&bot.id, &bot.name, kind, &line.await);
+    let project = crate::db::project(&app.db, &bot.project_id).await.ok().flatten().map(|p| p.label).unwrap_or_default();
+    let payload = main_payload(&bot.id, &bot.name, &project, kind, &line.await);
     if is_read(app, &bot.id, &read).await || phone_in_foreground() {
         return;
     }
@@ -2185,9 +2195,10 @@ pub(crate) mod tests {
         assert!(n.admit("other", MainKind::Done, "t9", false), "別顆 bot 不受影響");
         assert!(!n.admit("c", MainKind::Done, "t1", true), "正在看就不推");
         assert!(!n.admit("c", MainKind::Done, "t1", false), "被 presence 擋掉的回合不補送");
-        let p = main_payload("b1", "foo", MainKind::Blocked, "要繼續嗎？");
-        assert_eq!((p["title"].as_str(), p["body"].as_str(), p["url"].as_str()), (Some("foo"), Some("需要你回應：要繼續嗎？"), Some("/bots/b1")));
-        assert_eq!(main_payload("b1", "foo", MainKind::Done, "")["body"], "回覆完成");
+        let p = main_payload("b1", "foo", "專案甲", MainKind::Blocked, "要繼續嗎？");
+        assert_eq!((p["title"].as_str(), p["body"].as_str(), p["url"].as_str()), (Some("foo（專案甲）"), Some("需要你回應：要繼續嗎？"), Some("/bots/b1")));
+        assert_eq!(main_payload("b1", "foo", "", MainKind::Done, "")["title"], "foo", "沒有專案名就只放 bot 名");
+        assert_eq!(main_payload("b1", "foo", "專案甲", MainKind::Done, "")["body"], "回覆完成");
     }
 
     #[test]
@@ -2308,7 +2319,7 @@ pub(crate) mod tests {
         assert!(rx.try_recv().is_err(), "還在跑不推");
         handle_event(&app, &n, &turn_ev(&bot_id, "t1", "completed")).await;
         let got = rx.try_recv().expect("主力回合做完要推");
-        assert_eq!((got["title"].as_str(), got["url"].as_str()), (Some("主力一號"), Some(&*format!("/bots/{bot_id}"))));
+        assert_eq!((got["title"].as_str(), got["url"].as_str()), (Some("主力一號（proj）"), Some(&*format!("/bots/{bot_id}"))));
         handle_event(&app, &n, &turn_ev(&bot_id, "t1", "completed")).await;
         handle_event(&app, &n, &turn_ev(&bot_id, "t2", "completed")).await;
         assert!(rx.try_recv().is_err(), "同回合與 30 秒內都不再推");
@@ -2406,7 +2417,7 @@ pub(crate) mod tests {
         handle_event(&app, &n, &ev("blocked")).await;
         handle_event(&app, &n, &ev("blocked")).await;
         let got = tokio::time::timeout(Duration::from_secs(10), rx.recv()).await.expect("blocked 要推").unwrap();
-        assert_eq!(got["title"], "主力一號");
+        assert_eq!(got["title"], "主力一號（proj）");
         assert!(got["body"].as_str().unwrap().starts_with("需要你回應"), "{got}");
         tokio::time::sleep(Duration::from_millis(200)).await;
         assert!(rx.try_recv().is_err(), "同一段 blocked 只推一次");
@@ -2592,7 +2603,7 @@ pub(crate) mod tests {
         let ev = |b: &str, st: &str| crate::state::WsEvent { seq: 1, kind: "bot_status".into(), data: json!({"bot_id": b, "run": {"agent_status": st}}) };
         handle_event(&app, &n, &ev(&bot.id, "blocked")).await;
         let got = tokio::time::timeout(Duration::from_secs(10), rx.recv()).await.expect("其他頂層 bot blocked 要推").unwrap();
-        assert_eq!(got["title"], "頂層一般");
+        assert_eq!(got["title"], "頂層一般（proj）");
         assert!(got["body"].as_str().unwrap().starts_with("需要你回應"), "{got}");
 
         let child = crate::testing::claude_bot(&app, &env.project_id, "子代理").await;
@@ -2944,6 +2955,27 @@ pub(crate) mod tests {
         n.forget_login_expiry("h", "a", "3d");
         assert!(login_expiry_admitted(false, n, "h", "a", "3d"), "送出前才被抑制（broadcast 丟掉）→ 收回後可再送");
         clear_notifier();
+    }
+
+    #[tokio::test]
+    async fn close_pushes_skip_apple_endpoints_because_ios_draws_a_blank_card_for_them() {
+        let _g = SENDER_TESTS.lock().await;
+        clear_presence();
+        let dir = crate::testing::scratch_dir("am-webpush-apple-close");
+        save_subs(&dir, &[fresh_sub("https://web.push.apple.com/abc").0, fresh_sub("https://fcm.googleapis.com/x").0]).unwrap();
+        let seen = Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+        let seen_c = seen.clone();
+        set_test_sender(Some(Arc::new(move |sub, _body| {
+            seen_c.lock().unwrap().push(sub.endpoint.clone());
+            Box::pin(async { SendOutcome::Sent })
+        })));
+        assert_eq!(broadcast(&dir, None, &json!({"tag": "bot:b1:done", "close": true})).await, (1, 0, 0));
+        assert_eq!(*seen.lock().unwrap(), vec!["https://fcm.googleapis.com/x".to_string()], "關閉指令不送 Apple");
+        seen.lock().unwrap().clear();
+        assert_eq!(broadcast(&dir, None, &json!({"title": "t", "body": "b", "tag": "bot:b1:done"})).await, (2, 0, 0));
+        assert_eq!(seen.lock().unwrap().len(), 2, "一般推播 Apple 照送");
+        set_test_sender(None);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[tokio::test]

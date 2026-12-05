@@ -32,7 +32,8 @@ import { useBlockedPrefetch } from './hooks/useBlockedPrefetch'
 import { titleUnread } from './store/unread'
 import './components/relayedMessage.css'
 import { useT } from './lib/i18n'
-import { installPresenceReporter, installPushClickBridge, parseResetOfferUrl } from './lib/pushNotify'
+import { installPresenceReporter, installPushClickBridge, parseResetOfferUrl, takeBotFromColdStart } from './lib/pushNotify'
+import { isStandalone, pageTitle } from './lib/pageTitle'
 import { reopenResetCreditOffer } from './store/resetCreditOffer'
 import { drawerShouldClose } from './lib/drawerNav'
 import { StaleBundleBanner } from './components/StaleBundleBanner'
@@ -44,9 +45,23 @@ const BASE_TITLE = (typeof document === 'undefined' ? 'Agents Manager' : documen
   .split(' · ')
   .slice(-1)[0]
 
+const COLD_START_BOT = typeof window === 'undefined' ? null : takeBotFromColdStart(window.location, window.history)
+
 function usePushClickBridge() {
   useEffect(() => installPushClickBridge(), [])
   useEffect(() => {
+    let unsubReady: (() => void) | null = null
+    if (COLD_START_BOT) {
+      let done = false
+      const pick = () => {
+        if (done || !useStore.getState().ready) return
+        done = true
+        unsubReady?.()
+        useStore.getState().selectBot(COLD_START_BOT)
+      }
+      unsubReady = useStore.subscribe(pick)
+      pick()
+    }
     const onOpen = (ev: Event) => useStore.getState().selectBot((ev as CustomEvent<{ botId: string }>).detail.botId)
     window.addEventListener('agm:open-bot', onOpen)
     const onOffer = (ev: Event) => reopenResetCreditOffer((ev as CustomEvent<{ key: string }>).detail.key)
@@ -61,6 +76,7 @@ function usePushClickBridge() {
     }
     const stop = installPresenceReporter(() => useStore.getState().selectedBotId)
     return () => {
+      unsubReady?.()
       window.removeEventListener('agm:open-bot', onOpen)
       window.removeEventListener('agm:open-reset-offer', onOffer)
       stop()
@@ -73,8 +89,7 @@ function useUnread() {
   const screen = useStore(screenTitle)
   const markCurrentRead = useStore((s) => s.markCurrentRead)
   useEffect(() => {
-    const base = screen ? `${screen} · ${BASE_TITLE}` : BASE_TITLE
-    document.title = total > 0 ? `(${total > 99 ? '99+' : total}) ${base}` : base
+    document.title = pageTitle({ base: BASE_TITLE, total, screen, standalone: isStandalone() })
   }, [total, screen])
   useEffect(() => {
     const seen = () => markCurrentRead()

@@ -1588,6 +1588,7 @@ bot 其實還在正常回合（codex 7d 寫 0、codex-sol 還在回）。
 - 推播細項開關（2026-11-10，使用者）：推播設定提供「遠端主機斷線與 bot 停止推播」勾選框（預設開，存 daemon 端 `push-settings.json` 的 `hosts` 鍵）。掛在 `incidents.rs` 門檻後的 incident，斷線與異常停止各推一則，同 incident 恢復時只補推一則「已恢復」，同 incident ID 去重、同資源 30 秒節流，避免網路或行程短暫抖動洗版。
 - **排程等不到 bot 推播**（2026-11-10，使用者）：排程等不到 bot（`waiting_reason='bot_unavailable'`）超過合理時間（例 5 分鐘，或已過排定時間＋隨機區間）時推播一則「S<n> <名稱>：綁定的 bot 不可用（原因）」，每個 occurrence 只推一次；受排程 `notify` 設定（`none` 不推）與推播設定（`schedules` 開關，預設開）控制。點擊同樣開該排程與 occurrence。
 - **系統警報推播**（2026-11-10，使用者）：新系統事件（換版失敗／回滾、立即部署連續失敗、磁碟不足、herdr 非預期重啟、多顆 agent 同時消失、巡檢停止）寫進 inbox 後推一則，去重沿用 inbox `event_key`；任一分頁正看著就不推（網頁已有提示）。推播設定加「系統異常時推播」勾選（`ops`，預設開）。實作 `webpush::spawn_system_alert`，白名單外的 ops_alert 不推。
+- **點得進、看得出是哪顆 bot**（#2330，2026-12-05，使用者 iPhone 截圖）：推播標題是「<bot 名>（<專案名>）」，內文第一行仍是原文。iOS 的「from …」那行是 PWA 當下的 `document.title`，所以 standalone（主畫面 PWA）模式下 `document.title` 只留未讀數＋「Agents Manager」，不帶目前選的 bot 名（瀏覽器分頁照舊）。關閉指令（`close`）不送 Apple 的訂閱（iOS 每則推播都得顯示，只會留下空白卡）；其他平台照舊。點通知：有視窗就 `navigate` 到 `/bots/<id>`（iOS 凍結頁收不到 `postMessage`，不支援 `navigate` 才退回 `postMessage`）；冷啟動網址是 `/bots/<id>` 時開機選那顆 bot，並把網址換回 `/`（比照 reset_offer），等 bootstrap 完成才選。
 
 ## 排程頁資訊層級（2026-11-10）
 

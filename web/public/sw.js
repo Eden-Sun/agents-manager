@@ -39,6 +39,12 @@ self.addEventListener('notificationclick', (event) => {
       for (const c of all) {
         if ('focus' in c) {
           await c.focus()
+          if (typeof c.navigate === 'function') {
+            try {
+              await c.navigate(url)
+              return
+            } catch {}
+          }
           c.postMessage({ type: 'agm-open-url', url })
           return
         }
