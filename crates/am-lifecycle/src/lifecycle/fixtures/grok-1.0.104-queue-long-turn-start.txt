@@ -1,0 +1,40 @@
+
+  /t/c/s/1/s/grok104/work                                                                    1.5k / 256k │ [Dashboard]
+
+
+     ❯ Line one of the queued long message with several words to wrap around the composer width for the      2:31 AM
+       test
+       Line two continues the queued message and mentions the subagent wait case …
+
+
+     fake reply: <user_query>                                                                                2:31 AM
+     Line one of the queued long message with severa
+
+     Worked for 0.1s
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+  ╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+  │ ❯                                                                                                                │
+  ╰───────────────────────────────────────────────────────────────────────────────────────── grok-4.6 · auto-review ─╯
+
+  Shift+Tab:mode  │  Ctrl+x:shortcuts
+

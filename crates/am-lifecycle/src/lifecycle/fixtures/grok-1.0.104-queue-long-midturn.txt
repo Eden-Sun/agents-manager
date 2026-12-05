@@ -1,0 +1,40 @@
+
+  /t/c/s/1/s/grok104/work                                                                    1.3k / 256k │ [Dashboard]
+
+
+     ❯ SLOW alpha                                                                                            2:33 AM
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+    #1 queued second message
+    #2 Line one of the queued long message with several words to wrap around the composer width for the te… (+2 lines)
+
+    ⠋ Waiting for response… 7.0s                                                                    7.0s ⇣1.34k [stop]
+
+                                                                                           Queued · Enter to send now
+
+  ╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+  │ ❯                                                                                                                │
+  ╰───────────────────────────────────────────────────────────────────────────────────────── grok-4.6 · auto-review ─╯
+
+  Enter:send now  │  Shift+Tab:mode  │  Ctrl+c:cancel  │  Ctrl+;:queue  │  Ctrl+x:shortcuts
+
