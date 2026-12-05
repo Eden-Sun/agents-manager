@@ -61,26 +61,22 @@ export function BackgroundJobsBadge({
 
 export function BackgroundJobsBar({ botId, action }: { botId: string; action?: ReactNode }) {
   const t = useT()
-  const { n, kind, age, stuck, turnOpen } = useBackground(botId)
+  const { age, stuck } = useBackground(botId)
   const lines = useStore((s) => backgroundTaskLines(s.runs[botId]).join('\n'))
   const cron = useStore((s) => cronLabel(s.runs[botId]))
   const waiting = useAgyWaiting(botId)
   const queued = useStore((s) => Object.values(s.turns[botId] ?? {}).filter((turn) => turn.status === 'queued').length)
   const setRightTab = useStore((s) => s.setRightTab)
   const [open, setOpen] = useState(false)
-  if (n === 0 && !waiting) return null
-  const ageT = age ? t('已持續 {age}。', { age }) : ''
-  const detail = waiting
-    ? waiting.held ??
-      (!waiting.insertable
-        ? t('等 agy 收下排隊的訊息')
-        : stuck
-          ? t('可能卡住：傳訊息請 agy 取消，或到終端處理')
-          : t('可以直接傳訊息補充'))
-    : stuck
-      ? backgroundStuckDetail(age ?? t('超過 1 小時'), turnOpen)
-      : backgroundDetail(kind, n, turnOpen) + ageT
-  const title = waiting ? agyWaitingLabel(waiting.tasks, queued) : stuck ? backgroundStuckLabel(n) : backgroundLabel(n)
+  if (!waiting) return null
+  const detail =
+    waiting.held ??
+    (!waiting.insertable
+      ? t('等 agy 收下排隊的訊息')
+      : stuck
+        ? t('可能卡住：傳訊息請 agy 取消，或到終端處理')
+        : t('可以直接傳訊息補充'))
+  const title = agyWaitingLabel(waiting.tasks, queued)
   return (
     <div className={`bg-jobs-bar${stuck ? ' bg-jobs-stuck' : ''}${open ? ' open' : ''}`} role="status">
       <button type="button" className="bg-jobs-summary" aria-expanded={open} title={detail} onClick={() => setOpen((v) => !v)}>

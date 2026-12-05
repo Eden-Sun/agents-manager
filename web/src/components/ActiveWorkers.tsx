@@ -1,5 +1,8 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { fetchActiveWorkers, type ActiveWorker, type ActiveWorkerPhase } from '../api/relayRequests'
+import { useAgyWaiting } from '../hooks/useAgyWaiting'
+import { backgroundDetail, backgroundSinceAge, backgroundStuckDetail, cronLabel } from '../lib/backgroundJobs'
+import { backgroundGroupOf, type BackgroundGroup } from '../lib/activeWorkersBackground'
 import { useT } from '../lib/i18n'
 import { useStore } from '../store/store'
 import './activeWorkers.css'
@@ -9,6 +12,7 @@ const POLL_MS = 30_000
 const MERGE_MS = 1000
 const MINUTE_MS = 60_000
 const OLD_MIN = 30
+const STUCK_MIN = 60
 const RANK: Record<ActiveWorkerPhase, number> = { blocked: 0, running: 1, queued: 2 }
 
 function readCollapsed(): boolean {
@@ -37,9 +41,12 @@ function minutesSince(ms: number, now: number): number {
 export function ActiveWorkers({ botId }: { botId: string }) {
   const t = useT()
   const bots = useStore((s) => s.bots)
+  const runs = useStore((s) => s.runs)
   const manager = bots.find((b) => b.id === botId)?.role === 'manager'
+  const ownKind = bots.find((b) => b.id === botId)?.kind ?? 'claude'
   const selectBot = useStore((s) => s.selectBot)
   const rev = useStore((s) => s.activeWorkersRev)
+  const waiting = useAgyWaiting(botId)
   const [loaded, setLoaded] = useState<{ botId: string; items: ActiveWorker[] } | null>(null)
   const [collapsed, setCollapsed] = useState(readCollapsed)
   const [now, setNow] = useState(() => Date.now())
@@ -88,40 +95,73 @@ export function ActiveWorkers({ botId }: { botId: string }) {
   }, [rev])
 
   useEffect(() => {
-    if (!manager) return
     const id = setInterval(() => setNow(Date.now()), MINUTE_MS)
     return () => clearInterval(id)
-  }, [manager])
+  }, [])
 
-  const items = loaded && loaded.botId === botId ? loaded.items : null
-  if (!manager || !items || items.length === 0) return null
+  const items = loaded && loaded.botId === botId ? loaded.items : []
+  const own: BackgroundGroup | null = waiting ? null : backgroundGroupOf(runs[botId])
+  const workers = items.map((w) => ({ w, bg: backgroundGroupOf(runs[w.to_bot_id]) }))
+  if (workers.length === 0 && !own) return null
 
-  const sorted = [...items].sort((a, b) => RANK[a.phase] - RANK[b.phase] || sinceOf(a) - sinceOf(b))
-  const oldest = items.reduce((a, b) => (sinceOf(b) < sinceOf(a) ? b : a))
+  const sorted = [...workers].sort((a, b) => RANK[a.w.phase] - RANK[b.w.phase] || sinceOf(a.w) - sinceOf(b.w))
+  const oldest = items.length > 0 ? items.reduce((a, b) => (sinceOf(b) < sinceOf(a) ? b : a)) : null
   const queued = items.filter((w) => w.phase === 'queued').length
   const blocked = items.filter((w) => w.phase === 'blocked').length
+  const bgTotal = (own?.n ?? 0) + workers.reduce((sum, x) => sum + (x.bg?.n ?? 0), 0)
   const nameOf = (id: string) => bots.find((b) => b.id === id)?.name ?? id
   const whoOf = (w: ActiveWorker) => (w.phase === 'queued' && w.cluster !== null ? t('{name} 群集', { name: w.cluster }) : nameOf(w.to_bot_id))
   const phaseLabel = (p: ActiveWorkerPhase) => (p === 'queued' ? t('排隊中') : p === 'blocked' ? t('等回答') : t('執行中'))
-  const oldestMin = minutesSince(sinceOf(oldest), now)
-  const summary = [
-    t('使用中 {n}', { n: items.length }),
-    whoOf(oldest),
-    t('{n} 分', { n: oldestMin }),
-    queued > 0 ? t('排隊 {n}', { n: queued }) : null,
-    blocked > 0 ? t('等回答 {n}', { n: blocked }) : null,
-  ]
+  const ownSinceMin = own?.since ? minutesSince(Date.parse(own.since), now) : null
+  const oldestMin = oldest ? minutesSince(sinceOf(oldest), now) : null
+  const summaryOld = (oldestMin !== null && oldestMin >= OLD_MIN) || (ownSinceMin !== null && ownSinceMin >= OLD_MIN)
+  const summary = (oldest
+    ? [
+        t('使用中 {n}', { n: items.length }),
+        whoOf(oldest),
+        t('{n} 分', { n: oldestMin ?? 0 }),
+        queued > 0 ? t('排隊 {n}', { n: queued }) : null,
+        blocked > 0 ? t('等回答 {n}', { n: blocked }) : null,
+        bgTotal > 0 ? t('背景 {n}', { n: bgTotal }) : null,
+      ]
+    : [
+        t('背景 {n} 件', { n: own?.n ?? 0 }),
+        ownSinceMin !== null ? t('{n} 分', { n: ownSinceMin }) : null,
+      ]
+  )
     .filter(Boolean)
     .join(' · ')
+
+  const taskList = (group: BackgroundGroup, withAge: boolean) => {
+    const age = backgroundSinceAge(group.since, now)
+    return group.tasks.length === 0 ? null : (
+      <ul className="aw-bg-list">
+        {withAge && age ? (
+          <li className="aw-bg-meta">
+            <span className="aw-time">{age}</span>
+          </li>
+        ) : null}
+        {group.tasks.map((task, i) => (
+          <li key={i} className="aw-bg-task" title={task}>
+            <span className="aw-bg-desc">{task}</span>
+          </li>
+        ))}
+      </ul>
+    )
+  }
+
+  const ownAge = own ? backgroundSinceAge(own.since, now) : null
+  const ownOld = ownSinceMin !== null && ownSinceMin >= STUCK_MIN
+  const ownCron = cronLabel(runs[botId])
 
   return (
     <div className="active-workers">
       <button
         type="button"
-        className={`aw-summary${oldestMin >= OLD_MIN ? ' aw-old' : ''}`}
+        className={`aw-summary${summaryOld ? ' aw-old' : ''}`}
         aria-expanded={!collapsed}
         aria-controls={listId}
-        title={oldestMin >= OLD_MIN ? `${t('使用中的 worker')} · ${t('已超過 {n} 分鐘', { n: OLD_MIN })}` : t('使用中的 worker')}
+        title={summaryOld ? `${t('使用中的 worker')} · ${t('已超過 {n} 分鐘', { n: OLD_MIN })}` : t('使用中的 worker')}
         onClick={() => {
           const next = !collapsed
           setCollapsed(next)
@@ -132,7 +172,7 @@ export function ActiveWorkers({ botId }: { botId: string }) {
       </button>
       {collapsed ? null : (
         <ul className="aw-list" id={listId}>
-          {sorted.map((w) => {
+          {sorted.map(({ w, bg }) => {
             const since = sinceOf(w)
             const mins = minutesSince(since, now)
             const old = mins >= OLD_MIN
@@ -146,6 +186,7 @@ export function ActiveWorkers({ botId }: { botId: string }) {
                 <span className="aw-phase">{phaseLabel(w.phase)}</span>
                 <span className="aw-name">{who}</span>
                 <span className="aw-title" title={w.title}>{w.title}</span>
+                {bg ? <span className={`aw-bgbadge${bg.stuck ? ' aw-stuck' : ''}`}>{t('背景 {n}', { n: bg.n })}</span> : null}
                 <span className={`aw-time${old ? ' aw-old' : ''}`}>{timeLabel}</span>
               </>
             )
@@ -164,9 +205,26 @@ export function ActiveWorkers({ botId }: { botId: string }) {
                     {inner}
                   </button>
                 )}
+                {bg ? taskList(bg, true) : null}
               </li>
             )
           })}
+          {own ? (
+            <li key="own-background" className={`aw-row aw-bg${own.stuck ? ' aw-stuck' : ''}`}>
+              <div
+                className="aw-jump aw-static"
+                aria-label={[t('背景'), nameOf(botId), t('{n} 件', { n: own.n }), ownAge, own.stuck ? t('可能卡住') : null].filter(Boolean).join(' · ')}
+                title={[own.stuck ? backgroundStuckDetail(ownAge ?? t('超過 1 小時'), false) : backgroundDetail(ownKind, own.n), ownCron].filter(Boolean).join(' ')}
+              >
+                <span className="aw-lamp aw-bg" aria-hidden="true" />
+                <span className="aw-phase">{t('背景')}</span>
+                <span className="aw-name">{nameOf(botId)}</span>
+                <span className="aw-title">{own.stuck ? t('可能卡住') : t('{n} 件', { n: own.n })}</span>
+                {ownAge ? <span className={`aw-time${ownOld ? ' aw-old' : ''}`}>{ownAge}</span> : null}
+              </div>
+              {taskList(own, false)}
+            </li>
+          ) : null}
         </ul>
       )}
     </div>

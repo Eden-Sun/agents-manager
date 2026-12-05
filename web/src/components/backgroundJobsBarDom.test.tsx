@@ -24,21 +24,10 @@ const run = {
   background_tasks: [{ id: 't1', type: 'shell', description: 'Watch luna children' }],
 } as unknown as Run
 
-test('摘要一行：狀態、跑多久、工作名在按鈕裡，說明句在外面；點一下展開', async () => {
+test('非 agy 的背景工作不再由 BackgroundJobsBar 畫：併入輸入框上方的「使用中的 worker」列', async () => {
   useStore.setState({ bots: [bot], runs: { b1: run }, busy: {} })
   await mount(<BackgroundJobsBar botId="b1" />)
-  const bar = document.querySelector<HTMLElement>('.bg-jobs-bar')!
-  const summary = bar.querySelector<HTMLButtonElement>('button.bg-jobs-summary')!
-  assert.ok(summary.textContent?.includes('背景執行中（1）'))
-  assert.ok(summary.textContent?.includes('5 分鐘'))
-  assert.ok(summary.textContent?.includes('shell：Watch luna children'))
-  const detail = bar.querySelector('.bg-jobs-detail')!
-  assert.ok(!summary.contains(detail), '說明不在摘要列裡，手機才藏得掉')
-  assert.ok(detail.textContent?.includes('回合已經結束'))
-  assert.equal(summary.getAttribute('aria-expanded'), 'false')
-  await act(async () => summary.click())
-  assert.ok(bar.classList.contains('open'))
-  assert.equal(summary.getAttribute('aria-expanded'), 'true')
+  assert.equal(document.querySelector('.bg-jobs-bar'), null)
 })
 
 const agyBot = { id: 'b1', name: 'b1', project_id: 'p1', kind: 'agy' } as unknown as Bot

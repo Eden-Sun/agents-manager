@@ -15,9 +15,13 @@ export function backgroundShortLabel(n: number): string {
 }
 
 export function backgroundAge(run: Run | null | undefined, now: number = Date.now()): string | null {
-  const since = run?.background_since ? Date.parse(run.background_since) : NaN
-  if (Number.isNaN(since)) return null
-  const min = Math.max(0, Math.floor((now - since) / 60_000))
+  return backgroundSinceAge(run?.background_since ?? null, now)
+}
+
+export function backgroundSinceAge(since: string | null, now: number = Date.now()): string | null {
+  const started = since ? Date.parse(since) : NaN
+  if (Number.isNaN(started)) return null
+  const min = Math.max(0, Math.floor((now - started) / 60_000))
   if (min < 1) return t('不到 1 分鐘')
   const h = Math.floor(min / 60)
   return h > 0

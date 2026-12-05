@@ -2033,4 +2033,10 @@ bot 其實還在正常回合（codex 7d 寫 0、codex-sol 還在回）。
 - **超過 30 分鐘**：時間用警示色，aria 與 title 也說「已超過 30 分鐘」。
 - **更新**：不加新事件。同專案 bot 的 turn／bot 狀態事件來時合併約 1 秒重抓；頁面可見時每 30 秒補抓；切走的對話與隱藏的分頁不抓。載入失敗保留上一次的資料。
 - **不做**：歷史、用量統計、在這裡中斷 worker、模型產標題、改側欄與晶片列。
+- **背景工作併入同一條列（追加，2026-12-05，使用者）**：`BackgroundJobsBar` 只保留 agy 等待回報（`agy_waiting`）那段；其餘背景工作不再畫第二條，改由「使用中的 worker」列呈現。
+  - 本對話 bot 自己有背景工作時（不限管理者，執行者與 agy 也一樣）列一列「背景」：名稱為 bot 名、件數、已持續多久；每件顯示 `description`（空的才用 `command`）。超過 1 小時或 `background_stuck` 時走警示樣式並寫「可能卡住」。
+  - 使用中 worker 若有背景工作，列後面加「背景 N」，展開看到每件的 description 與時間。
+  - 收合摘要：有 worker 時寫「使用中 N · … · 背景 K」，只有背景時寫「背景 N 件 · M 分」。
+  - 只讀 run 既有欄位（`background_jobs`、`background_since`、`background_tasks`、`background_stuck`），沒有新 API；沒有 tasks 清單時只顯示件數與時間。
+  - agy 等回答的背景仍由 BackgroundJobsBar 顯示，列裡不重複；非管理者只渲染背景列，不發 `/relay-requests`。
 - 測試：`web/src/components/activeWorkersDom.test.tsx`（收合／展開、排序、群集列、30 分門檻、切對話競態、非管理者不發請求、空狀態）；後端 `daemon/src/relay_title.rs` 與 `daemon/src/api/relay_result_api_tests.rs`（phase、權限、title）。

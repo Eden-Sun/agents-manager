@@ -130,3 +130,76 @@
     order: 4;
   }
 }
+
+.aw-lamp.aw-bg {
+  background: var(--text-dim);
+}
+
+.aw-bgbadge {
+  flex: none;
+  padding: 0 5px;
+  border-radius: 5px;
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+  color: var(--text-dim);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 16px;
+  white-space: nowrap;
+}
+
+.aw-bgbadge.aw-stuck,
+.aw-row.aw-stuck .aw-lamp,
+.aw-row.aw-stuck .aw-time,
+.aw-row.aw-stuck .aw-title {
+  color: var(--warn);
+  background-color: var(--warn);
+}
+
+.aw-row.aw-stuck .aw-lamp {
+  background: var(--warn);
+}
+
+.aw-row.aw-stuck .aw-time,
+.aw-row.aw-stuck .aw-title {
+  background: none;
+}
+
+.aw-bgbadge.aw-stuck {
+  background: var(--warn-soft);
+  background-color: var(--warn-soft);
+  border-color: var(--warn);
+}
+
+.aw-bg-list {
+  list-style: none;
+  margin: 0 0 4px 22px;
+  padding: 0;
+}
+
+.aw-bg-task {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+  padding: 1px 4px;
+  font-size: 12px;
+  opacity: 0.9;
+}
+
+.aw-bg-desc {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.aw-row.aw-bg .aw-jump {
+  cursor: default;
+}
+
+.aw-bg-meta {
+  padding: 1px 4px;
+  font-size: 11.5px;
+}

@@ -147,6 +147,7 @@ interface MockRun {
   background_jobs?: number
   background_since?: string | null
   background_stuck?: boolean
+  background_tasks?: { id: string; type: string; status: string; description: string }[]
   agy_waiting?: { tasks: number; reported_at: string; held: string | null } | null
 }
 
@@ -4092,6 +4093,19 @@ export class MockTransport implements Transport {
     this.emitBotStatus(botId)
   }
 
+  backgroundScene(botId: string, { tasks = ['背景試算腳本'], minutes = 24, stuck = false } = {}) {
+    const run = this.activeRun(botId)
+    if (!run) return
+    setAgentStatus(run, 'idle')
+    Object.assign(run, {
+      background_jobs: tasks.length,
+      background_since: new Date(Date.now() - minutes * 60_000).toISOString(),
+      background_stuck: stuck,
+      background_tasks: tasks.map((description, i) => ({ id: `bg_${i}`, type: 'shell', status: 'running', description })),
+    })
+    this.emitBotStatus(botId)
+  }
+
   setCacheAge(botId: string, minutesAgo: number, compacted = false) {
     const run = this.activeRun(botId)
     if (!run?.cache_ttl_secs) return
@@ -4656,6 +4670,8 @@ function installDevHelpers(mock: MockTransport) {
     runtime: (botIdOrName: string, patch: { runtime_model?: string | null; runtime_fast?: boolean; agent_status?: MockRun['agent_status'] }) =>
       mock.setRuntime(mock.botIdByName(botIdOrName) ?? botIdOrName, patch),
     agyWaiting: (botIdOrName: string, opts?: Parameters<MockTransport['agyWaitingScene']>[1]) => mock.agyWaitingScene(mock.botIdByName(botIdOrName) ?? botIdOrName, opts),
+    background: (botIdOrName: string, opts?: Parameters<MockTransport['backgroundScene']>[1]) =>
+      mock.backgroundScene(mock.botIdByName(botIdOrName) ?? botIdOrName, opts),
     cacheAge: (botIdOrName: string, minutesAgo: number, compacted = false) => mock.setCacheAge(mock.botIdByName(botIdOrName) ?? botIdOrName, minutesAgo, compacted),
     keepWarmReply: (botIdOrName: string) => mock.simulateKeepWarmReply(mock.botIdByName(botIdOrName) ?? botIdOrName),
     patchBot: (botIdOrName: string, body: Rec) =>

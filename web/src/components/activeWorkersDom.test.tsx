@@ -208,3 +208,59 @@ test('切換對話：舊的回應晚到也不蓋掉新對話的資料', async ()
   assert.match(el.textContent ?? '', /son-clau-1/)
   assert.doesNotMatch(el.textContent ?? '', /hai-H-clau-2/)
 })
+
+const bgRun = (over: Record<string, unknown> = {}) =>
+  ({ id: 'run-bg', state: 'running', agent_status: 'idle', background_jobs: 1, background_since: ago(24), background_tasks: [{ id: 't1', type: 'shell', description: 'OPU 試算腳本' }], ...over }) as never
+
+test('只有背景沒有 worker：執行者也列「背景」，不發請求，摘要寫件數與時間', async () => {
+  const requests = setup({ role: 'executor' })
+  useStore.setState({ runs: { m1: bgRun() } } as never)
+  const el = await mount(<ActiveWorkers botId="m1" />)
+  await settle(5)
+  assert.match(summary(el) ?? '', /1 件 · 24 分/)
+  await click(el.querySelector('.aw-summary')!)
+  const row = el.querySelector<HTMLElement>('.aw-row.aw-bg')!
+  assert.ok(row, '背景列')
+  assert.match(row.textContent ?? '', /背景/)
+  assert.match(row.textContent ?? '', /OPU 試算腳本/)
+  assert.deepEqual(requests, [])
+})
+
+test('worker 有背景：列後面加「背景 N」，展開看到每件的 description', async () => {
+  setup()
+  useStore.setState({
+    runs: {
+      w1: bgRun({
+        background_jobs: 2,
+        background_since: ago(10),
+        background_tasks: [
+          { id: 'a', type: 'shell', description: '跑 A 腳本' },
+          { id: 'b', type: 'shell', command: 'npm run watch' },
+        ],
+      }),
+    },
+  } as never)
+  const el = await mount(<ActiveWorkers botId="m1" />)
+  await settle(5)
+  assert.match(summary(el) ?? '', /背景 2/)
+  await click(el.querySelector('.aw-summary')!)
+  const row = [...el.querySelectorAll<HTMLElement>('.aw-row')].find((r) => r.querySelector('.aw-name')?.textContent === 'hai-H-clau-2')!
+  assert.equal(row.querySelector('.aw-bgbadge')?.textContent?.replace(/\s+/g, ' ').trim(), '背景 2')
+  const tasks = [...row.querySelectorAll('.aw-bg-task')].map((x) => x.textContent ?? '')
+  assert.ok(tasks.some((x) => x.includes('跑 A 腳本')))
+  assert.ok(tasks.some((x) => x.includes('npm run watch')), '沒有 description 才用 command')
+})
+
+test('背景超過 1 小時：標示可能卡住（警示樣式），收合列也用警示色', async () => {
+  setup({ items: [] })
+  useStore.setState({ runs: { m1: bgRun({ background_since: ago(75), background_stuck: true }) } } as never)
+  const el = await mount(<ActiveWorkers botId="m1" />)
+  await settle(5)
+  assert.ok(el.querySelector('.aw-summary.aw-old'))
+  await click(el.querySelector('.aw-summary')!)
+  const row = el.querySelector<HTMLElement>('.aw-row.aw-bg')!
+  assert.ok(row.classList.contains('aw-stuck'))
+  assert.match(row.textContent ?? '', /可能卡住/)
+  assert.match(row.textContent ?? '', /1 小時 15 分/)
+})
+
