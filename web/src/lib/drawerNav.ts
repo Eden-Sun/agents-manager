@@ -1,6 +1,6 @@
 export const DRAWER_NAV = '.bot-row, .project-head'
 export const DRAWER_STAY =
-  '.bot-kids-toggle, .bot-actions, .bot-name-btn, .bot-name-input, .project-fold, .project-head-actions, .bot-cluster-chip-wrap'
+  '.bot-kids-toggle, .bot-actions, .bot-name-btn, .bot-name-input, .project-fold, .project-head-actions, .bot-cluster-row'
 
 export function drawerShouldClose(target: EventTarget | null): boolean {
   if (!(target instanceof Element)) return false

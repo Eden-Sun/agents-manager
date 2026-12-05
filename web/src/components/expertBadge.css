@@ -77,7 +77,6 @@
   border-left: 3px solid var(--cluster-kind-color);
   border-radius: 8px;
   margin-bottom: 6px;
-  overflow: hidden;
 }
 
 .bot-cluster-card.kind-claude {
@@ -96,16 +95,28 @@
   --cluster-kind-color: var(--kind-agy);
 }
 
-.bot-cluster-card.manager-disabled {
+.bot-cluster-card.manager-disabled > .bot-cluster-row > .bot-cluster-main {
+  opacity: 0.3;
+}
+
+.bot-cluster-card.manager-disabled > .bot-cluster-members > .bot-row > :not(.bot-actions) {
   opacity: 0.6;
 }
 
 .bot-cluster-card .bot-row.bot-cluster-row {
   border: 0;
-  border-radius: 0;
+  border-radius: 7px 7px 0 0;
   background: transparent;
   min-height: 38px;
   padding: 2px 6px;
+}
+
+.bot-cluster-card > .bot-row.bot-cluster-row:last-child {
+  border-radius: 7px;
+}
+
+.bot-cluster-members > .bot-row.expert-member:last-child {
+  border-radius: 0 0 7px 7px;
 }
 
 .bot-cluster-card .bot-row.bot-cluster-row:hover {
@@ -504,24 +515,10 @@
   cursor: progress;
 }
 
-.bot-cluster-chip-menu {
-  left: auto;
-  right: 0;
-}
-
-.bot-cluster-chip-menu button:disabled {
-  opacity: 0.45;
-  cursor: default;
-}
-
-.bot-cluster-chip-menu .bot-cluster-delete {
-  color: var(--danger);
-  border-top: 1px solid var(--border);
-}
-
 .bot-cluster-chip-note {
   padding: 5px 10px;
   max-width: 220px;
+  white-space: normal;
   font-size: 11px;
   color: var(--text-dim);
 }

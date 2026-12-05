@@ -71,6 +71,43 @@ test('群集列的整組選單：不收抽屜', async () => {
   assert.equal(useStore.getState().selectedBotId, 'm')
 })
 
+test('群集標題列（含空白處）與展開鈕：不收抽屜', async () => {
+  await mount(<Shell />)
+  await settle()
+  const row = document.querySelector<HTMLElement>('.bot-cluster-row')!
+  await click(row)
+  await settle()
+  assert.equal(isOpen(), true, '點空白處不收')
+  await click(row.querySelector<HTMLButtonElement>('.bot-cluster-main')!)
+  await settle()
+  assert.equal(isOpen(), true, '點展開鈕不收')
+  assert.equal(document.querySelector('.bot-cluster-main')!.getAttribute('aria-expanded'), 'true')
+  assert.equal(useStore.getState().selectedBotId, 'm')
+})
+
+test('群集展開後點成員列：選取並收抽屜', async () => {
+  await mount(<Shell />)
+  await settle()
+  await click(document.querySelector<HTMLButtonElement>('.bot-cluster-main')!)
+  await settle()
+  await click(rowOf('x1'))
+  await settle()
+  assert.equal(isOpen(), false)
+  assert.equal(useStore.getState().selectedBotId, 'x1')
+})
+
+test('已停派折疊列：不收抽屜', async () => {
+  useStore.setState({
+    bots: [bot('m', { role: 'manager' }), bot('x1', { cluster: 'haiku' }), bot('x2', { cluster: 'haiku' }), bot('y1', { cluster: 'sonnet', manager_use: false }), bot('y2', { cluster: 'sonnet', manager_use: false })],
+  } as never)
+  await mount(<Shell />)
+  await settle()
+  await click(document.querySelector<HTMLButtonElement>('.bot-cluster-paused-fold')!)
+  await settle()
+  assert.equal(isOpen(), true)
+  assert.equal(document.querySelector('.bot-cluster-paused-fold')!.getAttribute('aria-expanded'), 'true')
+})
+
 test('對照：點 bot 列本身仍然收抽屜並選取', async () => {
   await mount(<Shell />)
   await settle()

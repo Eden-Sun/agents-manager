@@ -1907,6 +1907,10 @@ bot 其實還在正常回合（codex 7d 寫 0、codex-sol 還在回）。
 - **標題列單行不折行**：kind icon、粗體模型簡寫／群集名、帳號 chip、effort 縮寫 M／H／L／XH。名稱具有 `overflow: hidden; text-overflow: ellipsis; white-space: nowrap`，右側計數與操作選單（⋯）`flex-shrink: 0; white-space: nowrap`，260px 桌機與 390px 手機側欄皆不折行或重疊。
 - **精簡計數**：預設顯示「可用／總數」（如 `● 2/4`，可用＝閒置＋執行中）；有執行中時顯示藍點＋執行中數、綠點＋閒置數；全部停止時顯示淡灰 `0/4`；`aria-label` 保留完整計數描述。
 - **單顆 bot 聚集下方**：未分群的單顆 bot 排在所有群集卡（含已停派折疊區）下方，上方留 8px，不包框，維持原本樣式。
+- **手機點群集不收抽屜、選單不被裁（#2315，2026-12-05）**：`drawerShouldClose` 把群集標題列（`.bot-cluster-row`，含空白處與展開鈕、整組 `⋯`）列為不收抽屜；點展開後的成員列照舊選取並收抽屜。已停派折疊列不是 `.bot-row`，本來就不收。
+- **群集卡片不再 `overflow: hidden`**：圓角與左側色條改由首尾子元素自己圓角（標題列上緣、單列全圓角、最後一顆成員下緣），選單才不會被裁掉。
+- **群集「⋯」改用 `HeadMoreMenu`**（同一套上下翻轉、左右推移、方向鍵、Esc、點外面關閉），不另維護第二套選單。三個選項、disabled 條件、說明文字與「全部刪除…」確認框不變；`HeadMoreMenu` 新增可選 `disabled`，觸發鈕在 patch／remove 進行中停用。
+- **整組停派只淡化內容**：卡片不再整張 `opacity: 0.6`（那會讓 `⋯` 選單變半透明、被下一張卡蓋住）。標題列與成員內容各自淡化，`⋯` 與停派標記維持不透明；列開著選單時 `.bot-row:has(.head-menu-pop)` 抬到 z-index 40。
 
 - **背景**：手機版（`width <= 640px`）原先將 `.notices` 垂直置中（`top: 0; bottom: 0; justify-content: center`），所有通知（含輕量 info）皆以白底厚邊卡片浮於畫面中央，打斷對話閱讀。核定採用「方案 A：輸入列上方輕量膠囊」。
 - **做法**：

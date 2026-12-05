@@ -10,11 +10,13 @@ export function HeadMoreMenu({
   label,
   trigger,
   triggerClassName,
+  disabled,
 }: {
   children: ReactNode
   label: string
   trigger?: ReactNode
   triggerClassName?: string
+  disabled?: boolean
 }) {
   const [open, setOpen] = useState(false)
   const wrap = useRef<HTMLDivElement>(null)
@@ -50,6 +52,7 @@ export function HeadMoreMenu({
         className={`${triggerClassName ?? 'icon-btn head-menu-btn icon-tip'}${open ? ' on' : ''}`}
         aria-haspopup="menu"
         aria-expanded={open}
+        disabled={disabled}
         aria-label={label}
         data-tip={open ? undefined : label}
         onClick={() => setOpen((v) => !v)}

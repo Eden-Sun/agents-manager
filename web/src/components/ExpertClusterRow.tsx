@@ -1,5 +1,4 @@
-import { useRef, useState, type ReactNode } from 'react'
-import { useDismiss } from '../lib/useDismiss'
+import { useState, type ReactNode } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import { LOCAL_HOST, type Bot, type Lamp } from '../api/types'
 import { identityBadgeVisible } from '../lib/identityBadgeVisible'
@@ -8,6 +7,7 @@ import { runningFast, runtimeIdentity } from '../lib/runtimeDrift'
 import { clusterStatCounts, clusterStatText } from '../lib/expertClusters'
 import { botLamp, identitiesOfHost, projectHostName, useStore } from '../store/store'
 import { ConfirmDialog } from './ConfirmDialog'
+import { HeadMoreMenu } from './HeadMoreMenu'
 import { IdentityBadge } from './IdentityBadge'
 import { MoreIcon, NoDispatchIcon } from './Icons'
 import { KindTag } from './KindTag'
@@ -69,17 +69,12 @@ function renderClusterStat(lamps: readonly Lamp[], total: number) {
 
 function ClusterManagerUseChip({ name, members, on, busy }: { name: string; members: readonly Bot[]; on: number; busy: boolean }) {
   useT()
-  const [open, setOpen] = useState(false)
   const [deleteOpen, setDeleteOpen] = useState(false)
-  const wrapRef = useRef<HTMLSpanElement>(null)
   const total = members.length
   const off = total - on
   const allOn = off === 0
 
-  useDismiss(open, wrapRef, () => setOpen(false))
-
   const setAll = (next: boolean) => {
-    setOpen(false)
     const targets = members.filter((m) => (m.manager_use !== false) !== next)
     if (targets.length === 0) return
     const patch = useStore.getState().patchBot
@@ -97,14 +92,9 @@ function ClusterManagerUseChip({ name, members, on, busy }: { name: string; memb
   const stop = (e: { stopPropagation: () => void }) => e.stopPropagation()
   return (
     <span
-      ref={wrapRef}
       className="bot-cluster-chip-wrap"
       onClick={stop}
       onMouseDown={stop}
-      onKeyDown={(e) => {
-        stop(e)
-        if (e.key === 'Escape') setOpen(false)
-      }}
     >
       {off > 0 ? (
         <span
@@ -115,26 +105,17 @@ function ClusterManagerUseChip({ name, members, on, busy }: { name: string; memb
           <span className="bot-cluster-pause-label">{t('{n} 停派', { n: off })}</span>
         </span>
       ) : null}
-      <button
-        type="button"
-        className="bot-cluster-menu"
-        aria-haspopup="menu"
-        aria-expanded={open}
-        aria-label={t('整組停派或允許派工')}
-        title={t('整組停派或允許派工')}
+      <HeadMoreMenu
+        label={t('整組停派或允許派工')}
+        triggerClassName="bot-cluster-menu"
+        trigger={<MoreIcon />}
         disabled={busy}
-        onClick={() => setOpen((v) => !v)}
       >
-        <MoreIcon />
-      </button>
-      {open ? (
-        <span className="bot-unset-role-menu bot-cluster-chip-menu" role="menu">
-          <button type="button" role="menuitem" disabled={allOn} onClick={() => setAll(true)}>{t('全部允許派工')}</button>
-          <button type="button" role="menuitem" disabled={on === 0} onClick={() => setAll(false)}>{t('全部停派')}</button>
-          <button type="button" className="bot-cluster-delete" role="menuitem" onClick={() => { setOpen(false); setDeleteOpen(true) }}>{t('全部刪除…')}</button>
-          <span className="bot-cluster-chip-note">{t('停派：管理者不能派工、啟動或重啟；Bot 本身不會停。')}</span>
-        </span>
-      ) : null}
+        <button type="button" className="head-menu-item" role="menuitem" disabled={allOn} onClick={() => setAll(true)}>{t('全部允許派工')}</button>
+        <button type="button" className="head-menu-item" role="menuitem" disabled={on === 0} onClick={() => setAll(false)}>{t('全部停派')}</button>
+        <button type="button" className="head-menu-item danger" role="menuitem" onClick={() => setDeleteOpen(true)}>{t('全部刪除…')}</button>
+        <span className="bot-cluster-chip-note">{t('停派：管理者不能派工、啟動或重啟；Bot 本身不會停。')}</span>
+      </HeadMoreMenu>
       <ConfirmDialog
         open={deleteOpen}
         title={t('刪除整組群集')}

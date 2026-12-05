@@ -134,7 +134,7 @@ test('展開：顯示成員，停派的有標記、沒有勾選框，狀態記�
 })
 
 const menuBtn = () => clusterRow()!.querySelector<HTMLButtonElement>('.bot-cluster-menu')!
-const menuItems = () => [...document.querySelectorAll<HTMLButtonElement>('.bot-cluster-chip-menu [role="menuitem"]')]
+const menuItems = () => [...document.querySelectorAll<HTMLButtonElement>('.head-menu-pop [role="menuitem"]')]
 const patchesOf = () => requests.filter((r) => r.method === 'PATCH')
 
 test('群集列沒有勾選框，也沒有對齊用的空欄', async () => {
@@ -186,7 +186,29 @@ test('點整組選單只開選單：不送 PATCH、不展開群集；Esc 關閉'
   assert.equal(clusterRow()!.querySelector('.bot-cluster-main')!.getAttribute('aria-expanded'), 'false')
   menuBtn().dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
   await settle()
+  assert.equal(document.querySelector('.head-menu-pop'), null)
+})
+
+test('群集「⋯」用既有的 HeadMoreMenu：觸發鈕在 .head-menu 裡，三個選項都是 head-menu-item，刪除為 danger', async () => {
+  seed([true, false, true])
+  await mount(<Sidebar />)
+  await settle()
+  assert.ok(menuBtn().closest('.head-menu'), '觸發鈕包在 .head-menu')
+  await click(menuBtn())
+  await settle()
+  const items = menuItems()
+  assert.equal(items.length, 3)
+  assert.ok(items.every((b) => b.classList.contains('head-menu-item')))
+  assert.ok(items[2].classList.contains('danger'))
   assert.equal(document.querySelector('.bot-cluster-chip-menu'), null)
+})
+
+test('群集「⋯」在 patch 或 remove 進行中 disabled', async () => {
+  seed([true, true, true])
+  useStore.setState({ busy: { 'remove:h1': true } } as never)
+  await mount(<Sidebar />)
+  await settle()
+  assert.equal(menuBtn().disabled, true)
 })
 
 test('混合時「全部允許派工」只 PATCH 停派那幾顆（manager_use=true）', async () => {
