@@ -1,7 +1,8 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
-import './boot.ts'
+import { startAppServices } from './boot.ts'
 import { installMockTransport } from './api'
+import { prepareLang } from './lib/i18n'
 import App from './App.tsx'
 import './components/imageViewer.css'
 import './components/translateRetro.css'
@@ -30,6 +31,8 @@ installChunkReload({ page: () => '/index.html', blocked: reloadLosesWork, onStal
 
 async function mount(): Promise<void> {
   if (import.meta.env.VITE_MOCK === '1' || import.meta.env.VITE_MOCK === 'true') installMockTransport(new (await import('./api/mock')).MockTransport())
+  await prepareLang()
+  startAppServices()
   createRoot(document.getElementById('root')!).render(
     <StrictMode>
       <App />

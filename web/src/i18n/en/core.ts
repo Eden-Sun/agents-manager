@@ -1,6 +1,8 @@
 import type { Dict } from '../../lib/i18n/types'
 
 export default {
+  '英文介面載入失敗，先用繁體中文；再按一次「English」會重新整理頁面後載入': 'Could not load the English interface, so Traditional Chinese is shown. Press "English" again to reload the page and try again.',
+  '英文介面要重新整理才載得到；有未送出的內容，先處理後再按一次「English」': 'The English interface needs a page reload. You have unsent content, so deal with it first, then press "English" again.',
   '允許其他裝置連線': 'Allow other devices to connect',
   '同一個網路上的任何人，不用密碼就能完全控制 AG Man，包括叫 bot 執行指令。只在信任的網路開啟。': 'Anyone on the same network can fully control AG Man without a password, including asking bots to run commands. Only enable this on a network you trust.',
   '關閉時只有本機能連線，也會中斷其他裝置的連線（含 Tailscale Serve）。': 'Turning this off limits access to this computer and disconnects other devices, including Tailscale Serve.',
