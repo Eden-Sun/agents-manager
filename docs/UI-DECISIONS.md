@@ -2040,3 +2040,14 @@ bot 其實還在正常回合（codex 7d 寫 0、codex-sol 還在回）。
   - 只讀 run 既有欄位（`background_jobs`、`background_since`、`background_tasks`、`background_stuck`），沒有新 API；沒有 tasks 清單時只顯示件數與時間。
   - agy 等回答的背景仍由 BackgroundJobsBar 顯示，列裡不重複；非管理者只渲染背景列，不發 `/relay-requests`。
 - 測試：`web/src/components/activeWorkersDom.test.tsx`（收合／展開、排序、群集列、30 分門檻、切對話競態、非管理者不發請求、空狀態）；後端 `daemon/src/relay_title.rs` 與 `daemon/src/api/relay_result_api_tests.rs`（phase、權限、title）。
+
+## 訊息動作列與引用回覆（#2317，2026-12-05，使用者裁示）
+
+- **動作列取代 ⋯ 選單**：每則 user／assistant 訊息泡泡下方一列「↩ 回覆」「＋ 追蹤」，直接按、不再有只有一項的選單；原本 user 訊息底下多佔的 36px 列拿掉，不增加對話高度。user 靠右、其餘靠左。
+- **顯示時機**：桌面滑鼠移入或鍵盤聚焦才出現（最後一則 assistant 常駐是尚未做的部分）；觸控常駐淡色，命中範圍 36×36。system、daemon 通知、空訊息、已倒回、還在串流的不顯示。
+- **已在追蹤**：「＋ 追蹤」不再出現，只留原本的追蹤摘要（ledger-panel 不動）。
+- **引用一段**：一次只能一段，新選的取代舊的。桌面在單一則訊息內反白後，旁邊浮出「↩ 回覆」「＋ 追蹤」（反白不會被清掉、不擋 Ctrl+C，捲動或 Esc 收起）；跨兩則不出現。手機與沒反白時按「回覆」：短訊息（一段、200 字內）直接引用整則，其他開段落清單（手機底部面板、桌面小彈窗），第一項「整則」，其餘依段落／清單項／表格列／程式碼塊切。
+- **輸入框引用卡**：輸入框正上方一行「↩ 對象 HH:MM：第一行 ✕」，Esc 或 ✕ 取消；引用跟著 bot 保存（localStorage，切走再回來、重整都在），送出成功才清，失敗保留，撤回時連引用一起放回。只有引用、以 `/` 開頭的指令不能帶引用（前端與後端都擋，兩者都保留）。
+- **送出後**：使用者泡泡頂端顯示引用（最多兩行、淡色、左線），點一下捲到原文並閃一下；原文沒載入就用既有的載入更早訊息，找不到提示。
+- 沒做：多段引用、討論串、跨 bot 引用、模型整理引用、語音輸入與群發（群發不帶引用）。
+- 測試：`web/src/lib/replyQuote.test.ts`（切段、整則 200 字）、`web/src/lib/replyQuoteStore.test.ts`（按 bot 保存、取代、還原）、`web/src/components/messageActionsDom.test.tsx`（各種訊息的動作列有無）。

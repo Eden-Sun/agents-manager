@@ -157,33 +157,33 @@ test('ledger_updated 到達（rev 變動）才重新拉這一則', async () => {
   assert.ok(requests.some((r) => r.method === 'GET' && r.path.includes('source_message_id=msg_3things')), JSON.stringify(requests))
 })
 
-test('使用者訊息的「⋯」→「加入追蹤」：POST 帶 source_message_id、前 80 字標題、status=untriaged', async () => {
+test('使用者訊息的「＋ 追蹤」：一鍵 POST 帶 source_message_id、前 80 字標題、status=untriaged', async () => {
   const requests = setup()
   const el = await mount(<MessageLedgerBar msg={msg(undefined)} />)
-  await click(el.querySelector('.ledger-add-row .ledger-more')!)
-  await click(btn(el, '加入追蹤'))
+  await click(actionBtn(el, '＋ 追蹤')!)
   const post = requests.find((r) => r.method === 'POST')!
   assert.deepEqual(post.body, { source_message_id: 'msg_3things', title: '三件事', status: 'untriaged' })
 })
 
-test('已有追蹤項的訊息：選單顯示「已在追蹤」且不可按', async () => {
+test('已有追蹤項的訊息：不再出現「＋ 追蹤」，只留追蹤摘要', async () => {
   setup()
   const el = await mount(<MessageLedgerBar msg={msg(THREE)} />)
-  await click(el.querySelector('.ledger-add-row .ledger-more')!)
-  const already = btn(el, '已在追蹤')
-  assert.ok(already.disabled)
-  assert.equal(btn(el, '加入追蹤'), undefined)
+  assert.equal(actionBtn(el, '＋ 追蹤'), undefined)
+  assert.ok(el.querySelector('.ledger-bar-summary'))
 })
 
 test('標題：只取第一行、最多 80 字', async () => {
   const requests = setup()
   const long = '一'.repeat(120) + '\n第二行'
   const el = await mount(<MessageLedgerBar msg={{ ...msg(undefined), content: long } as Message} />)
-  await click(el.querySelector('.ledger-add-row .ledger-more')!)
-  await click(btn(el, '加入追蹤'))
+  await click(actionBtn(el, '＋ 追蹤')!)
   const post = requests.find((r) => r.method === 'POST')!
   assert.equal((post.body as { title: string }).title, '一'.repeat(80))
 })
+
+function actionBtn(root: HTMLElement, label: string): HTMLButtonElement | undefined {
+  return [...root.querySelectorAll<HTMLButtonElement>('.msg-action')].find((b) => b.textContent?.trim() === label)
+}
 
 test('待驗收：完成／不知道兩顆按鈕；不知道 PATCH 回到進行中、換成複查指示、清掉等待條件、到期時間設為現在', async () => {
   const requests = setup()
@@ -203,15 +203,3 @@ test('待驗收：完成／不知道兩顆按鈕；不知道 PATCH 回到進行�
   assert.ok(!Number.isNaN(Date.parse(body.due_at)) && Date.parse(body.due_at) <= Date.now() + 1000, 'due_at 是現在')
 })
 
-test('「⋯」選單：靠左的按鈕往右長、不出視窗；上方放得下就往上開；點外面關掉', async () => {
-  setup()
-  const el = await mount(<MessageLedgerBar msg={msg(undefined)} />)
-  const more = el.querySelector<HTMLButtonElement>('.ledger-more')!
-  more.getBoundingClientRect = () => ({ left: 12, right: 40, top: 400, bottom: 428, width: 28, height: 28, x: 12, y: 400, toJSON: () => ({}) }) as DOMRect
-  await click(more)
-  const menu = el.querySelector('.ledger-add-menu')!
-  assert.ok(menu.classList.contains('left'), menu.className)
-  assert.ok(menu.classList.contains('up'), menu.className)
-  await act(() => document.body.dispatchEvent(new window.PointerEvent('pointerdown', { bubbles: true })))
-  assert.equal(el.querySelector('.ledger-add-menu'), null)
-})

@@ -1,5 +1,9 @@
 import { SendQueuedNowButton, SupplementSendNow } from './SendQueuedNowButton'
 import { MessageLedgerBar } from './MessageLedgerBar'
+import { ReplyQuoteBlock } from './ReplyQuoteBlock'
+import { ReplyQuoteCard } from './ReplyQuoteCard'
+import { ReplySelectionPopover } from './ReplySelectionPopover'
+import { replyQuoteFor } from '../lib/replyQuoteStore'
 import { TrackingBar } from './TrackingBar'
 import { isApiKind } from './kindMeta'
 import { terminalFooterFor } from '../hooks/useCodexTerminalFooter'
@@ -297,6 +301,7 @@ const PlainBubble = memo(function PlainBubble({
         className={`bubble bubble-copyable${msg.role === 'assistant' && !fallback ? ' md' : ''}${rail ? ' rail' : ''}${folded ? ' folded' : ''}`}
         {...tapCopy}
       >
+        {msg.role === 'user' && msg.reply_quote ? <ReplyQuoteBlock botId={msg.bot_id ?? ''} quote={msg.reply_quote} /> : null}
         {!msg.content ? (
           <em style={{ opacity: 0.6 }}>{t('（空白訊息）')}</em>
         ) : msg.role === 'assistant' && !fallback ? (
@@ -313,7 +318,7 @@ const PlainBubble = memo(function PlainBubble({
       </div>
       {}
       <SupplementSendNow msg={msg} />
-      {msg.role === 'user' ? <MessageLedgerBar msg={msg} /> : null}
+      <MessageLedgerBar msg={msg} />
       {preview?.truncated && !expandRelay ? (
         <button type="button" className="disclosure sub relay-fold" aria-expanded={expanded} onClick={() => setExpanded((v) => !v)}>
           <span className="chev">{expanded ? '▼' : '▶'}</span> {expanded ? t('收合') : t('展開全文')}
@@ -836,7 +841,7 @@ function Composer({
     const edits = trackDraftEdits(draftKey)
     const editing = useStore.getState().composerDrafts[botId]
     const editRequest = editing?.editing && editing.token && editing.actions.includes('clear') ? ({ action: 'clear', token: editing.token } as const) : undefined
-    void sendPrompt(botId, body, sent, false, editRequest ? false : Boolean(state.autoStart), editRequest, editRequest ? false : true, botKind === 'claude-api' ? (cacheTtl ?? '5m') : undefined).then((ok) => {
+    void sendPrompt(botId, body, sent, false, editRequest ? false : Boolean(state.autoStart), editRequest, editRequest ? false : true, botKind === 'claude-api' ? (cacheTtl ?? '5m') : undefined, editRequest ? undefined : replyQuoteFor(botId)).then((ok) => {
       setSending(false)
       if (ok) {
         if (edits.untouched()) setText('')
@@ -863,7 +868,7 @@ function Composer({
     }
     setSending(true)
     const edits = trackDraftEdits(draftKey)
-    const ok = await sendPrompt(botId, body, ids, true).finally(edits.stop)
+    const ok = await sendPrompt(botId, body, ids, true, false, undefined, false, undefined, replyQuoteFor(botId)).finally(edits.stop)
     setSending(false)
     if (ok) {
       if (edits.untouched()) setText('')
@@ -1034,6 +1039,8 @@ function Composer({
       <AttachTray items={files.items} onRemove={files.remove} onRetry={files.retry} disabled={sending} />
       <DraftTooLargeNote draftKey={draftKey} />
       {voice.bar}
+      <ReplyQuoteCard botId={botId} />
+      <ReplySelectionPopover />
       <div className="composer-box">
         {}
         {botKind === 'openai-api' ? null : <AttachPicker onFiles={files.add} disabled={state.disabled || sending} />}

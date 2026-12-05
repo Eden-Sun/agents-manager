@@ -1,6 +1,7 @@
 
 import type {
   LedgerItem,
+  ReplyQuote,
   LedgerItemStatus,
   RuntimeSettings,
   BackgroundTask,
@@ -643,6 +644,14 @@ export function toLedgerItem(v: unknown): LedgerItem | null {
   }
 }
 
+export function toReplyQuote(v: unknown): ReplyQuote | null {
+  if (!isRec(v)) return null
+  const message_id = str(pick(v, 'message_id'))
+  const quote = str(pick(v, 'quote'))
+  if (!message_id || !quote) return null
+  return { message_id, who: str(pick(v, 'who')) === 'assistant' ? 'assistant' : 'user', when: str(pick(v, 'when')), quote }
+}
+
 export function toMessage(v: unknown, botId?: string): Message | null {
   if (!isRec(v)) return null
   const id = str(pick(v, 'id'))
@@ -673,6 +682,7 @@ export function toMessage(v: unknown, botId?: string): Message | null {
     seq: num(pick(v, 'seq')) || undefined,
     ledger_items: Array.isArray(pick(v, 'ledger_items')) ? (pick(v, 'ledger_items') as unknown[]).map(toLedgerItem).filter((x): x is LedgerItem => x !== null) : undefined,
     ...(pick(v, 'keep_warm') === true ? { keep_warm: true } : {}),
+    ...(toReplyQuote(pick(v, 'reply_quote')) ? { reply_quote: toReplyQuote(pick(v, 'reply_quote')) } : {}),
   }
 }
 

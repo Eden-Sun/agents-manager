@@ -5,6 +5,7 @@ import { ApiError } from './types'
 import { parseTriageRows } from '../lib/releaseTriage'
 import type { SocketHandlers, StreamHandlers, Transport, UploadOptions } from './transport'
 import type {
+  ReplyQuote,
   MemProcesses,
   MemSnapshot,
   MessageHit,
@@ -741,10 +742,12 @@ export async function sendPrompt(
   draft?: { action: 'submit' | 'clear'; token: string },
   queueIfBusy = false,
   cacheTtl?: '5m' | '1h',
+  reply?: ReplyQuote,
 ): Promise<PromptResult> {
   const raw = await transport.request('POST', `/bots/${encodeURIComponent(botId)}/prompt`, {
     ...(draft?.action === 'submit' ? {} : { text }),
     client_request_id: clientRequestId,
+    ...(reply ? { reply_quote: { message_id: reply.message_id, quote: reply.quote } } : {}),
     ...(attachments.length ? { attachments } : {}),
     ...(sendNow ? { send_now: true } : {}),
     ...(startIfStopped ? { start_if_stopped: true } : {}),

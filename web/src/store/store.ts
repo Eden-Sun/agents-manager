@@ -9,6 +9,7 @@ import type { TerminalFooterView } from '../lib/codexTerminalFooter'
 
 import { gatewayErrText, networkErrText } from '../lib/netErr'
 import { DraftSync } from './draftSync'
+import { useReplyQuotes } from '../lib/replyQuoteStore'
 import { resetAttachmentDraftsForTest } from './composerAttachmentDrafts'
 import { useDraftNotice } from './draftNotice'
 import { pruneDeadKeys } from './prune'
@@ -54,7 +55,7 @@ import { getTimeZone } from '../api/timeZone'
 import { DEFAULT_USER_TIME_ZONE } from '../lib/timeZone'
 import { DRAFT_REASON_TEXT, draftBlockFrom, draftBlockFromSnapshot, draftIsGone, draftIsStale, markDraftBusy, pruneStaleDrafts, type ComposerDraftBlock, type DraftRequest } from './composerDraft'
 import { PREVIEW_OFF, toPreviewEvent, type Preview } from '../api/preview'
-import type { Bot, BotKind, RestartBatch, MemSnapshot, Host, HerdrVersion, HostBaseline, HostResult, HostShell, Identity, IdentityStatusMap, Lamp, Message, ModelInfo, NewBotInput, NewHostInput, NewIdentityInput, NewProjectInput, PatchBotInput, PatchProjectInput, Project, QuotaMap, Run, TerminalFormat, TerminalSource, ToolMap, Turn, TurnDelivery, ModelRemap } from '../api/types'
+import type { ReplyQuote, Bot, BotKind, RestartBatch, MemSnapshot, Host, HerdrVersion, HostBaseline, HostResult, HostShell, Identity, IdentityStatusMap, Lamp, Message, ModelInfo, NewBotInput, NewHostInput, NewIdentityInput, NewProjectInput, PatchBotInput, PatchProjectInput, Project, QuotaMap, Run, TerminalFormat, TerminalSource, ToolMap, Turn, TurnDelivery, ModelRemap } from '../api/types'
 import type { ProjectPane } from '../api'
 import { joinRunningBatch, reconcileBatch, restartProgress } from './restartBatch'
 import { cliUpdateDone, cliUpdateDoneMany, cliUpdateProgressMany, reconcileCliUpdates, updateChainDone, type CliUpdate } from './cliUpdate'
@@ -482,6 +483,7 @@ export interface StoreState {
     draft?: DraftRequest,
     queueIfBusy?: boolean,
     cacheTtl?: '5m' | '1h',
+    reply?: ReplyQuote,
   ) => Promise<boolean>
   composerDrafts: Record<string, ComposerDraftBlock>
   dismissComposerDraft: (botId: string) => void
@@ -1403,16 +1405,26 @@ export const useStore = create<StoreState>((set, get) => {
         await Promise.all([get().refreshState(), get().loadMessages(botId)])
         return
       }
+      const withdrawnReply = (get().messages[botId] ?? []).find((m) => m.turn_id === pending.turnId && m.role === 'user')?.reply_quote
       markWithdrawnTurn(set, get, botId, pending.turnId)
       const key = `bot:${botId}` as const
       const text = withdrawn.text || pending.text
       get().setDraft(key, prependDraft(text, get().drafts[key] ?? ''))
       get().setDraftCursor(key, text.length)
+      if (withdrawnReply) useReplyQuotes.getState().setQuote(botId, withdrawnReply)
       await get().loadMessages(botId)
     })
   },
 
-  async sendPrompt(botId, text, attachments = [], sendNow = false, startIfStopped = false, draft, queueIfBusy = false, cacheTtl) {
+  async sendPrompt(botId, text, attachments = [], sendNow = false, startIfStopped = false, draft, queueIfBusy = false, cacheTtl, reply) {
+    if (reply && draft) {
+      get().notify('error', t('這段引用不能跟草稿一起送，請先取消引用'))
+      return false
+    }
+    if (reply && text.trim().startsWith('/')) {
+      get().notify('error', t('指令不能帶引用：請先取消引用，或刪掉開頭的 /'))
+      return false
+    }
     if (isApiKind(get().bots.find((b) => b.id === botId)?.kind)) {
       const r = get().runs[botId]
       if (startIfStopped && !(r && (r.state === 'running' || r.state === 'starting'))) {
@@ -1439,14 +1451,16 @@ export const useStore = create<StoreState>((set, get) => {
       draft = undefined
     }
     const draftKey = draft ? `:${draft.action}:${draft.token}` : ''
-    const reqKey = `send:${botId}:${sendNow ? 1 : 0}:${startIfStopped ? 1 : 0}:${queueIfBusy ? 1 : 0}:${cacheTtl ?? ''}:${text}\u0000${attachments.join(',')}${draftKey}`
+    const replyKey = reply ? `\u0002${reply.message_id}\u0002${reply.quote}` : ''
+    const reqKey = `send:${botId}:${sendNow ? 1 : 0}:${startIfStopped ? 1 : 0}:${queueIfBusy ? 1 : 0}:${cacheTtl ?? ''}:${text}\u0000${attachments.join(',')}${draftKey}${replyKey}`
     const held = peekRequestId(reqKey)
     if (held && sendIdIsSpent(get().turns[botId], held)) settleCreateRequest(reqKey)
     const crid = createRequestId(reqKey, { maxAgeMs: SEND_RETRY_WINDOW_MS })
     if (draft) set((s) => markDraftBusy(s, botId, draft.action))
     try {
-      const res = await api.sendPrompt(botId, text, crid, attachments, sendNow, startIfStopped, draft, queueIfBusy, cacheTtl)
+      const res = await api.sendPrompt(botId, text, crid, attachments, sendNow, startIfStopped, draft, queueIfBusy, cacheTtl, reply)
       settleCreateRequest(reqKey)
+      if (reply) useReplyQuotes.getState().clearQuote(botId, reply)
       set((s) => ({ composerDrafts: withoutKey(s.composerDrafts, botId) }))
       const fell = sendNow ? sendNowFellThrough(res.send_now) : null
       if (fell) {

@@ -363,34 +363,6 @@
   }
 }
 
-.ledger-add-row {
-  position: relative;
-  display: flex;
-  justify-content: flex-end;
-  margin-top: 2px;
-}
-
-.ledger-add-menu {
-  position: absolute;
-  top: 100%;
-  right: 0;
-  z-index: 30;
-  min-width: 150px;
-  background: var(--bg-panel, #ffffff);
-  box-shadow: var(--shadow, 0 4px 14px rgb(0 0 0 / 15%));
-}
-.ledger-add-menu.left {
-  left: 0;
-  right: auto;
-}
-.ledger-add-menu.up {
-  top: auto;
-  bottom: 100%;
-}
-.ledger-add-menu {
-  max-width: calc(100vw - 16px);
-}
-
 .ledger-awaiting {
   margin-top: 6px;
 }

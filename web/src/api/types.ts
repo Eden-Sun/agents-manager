@@ -534,6 +534,14 @@ export interface LedgerItem {
   updated_at: string
 }
 
+/** 引用回覆（#2317）：被引用的那一段。`message_id` 只給後端比對，畫面上不顯示。 */
+export interface ReplyQuote {
+  message_id: string
+  who: 'user' | 'assistant'
+  when: string
+  quote: string
+}
+
 export interface Message {
   id: string
   conversation_id: string
@@ -552,6 +560,7 @@ export interface Message {
   assignee_bot_id?: string | null
   assignee_name?: string | null
   ledger_items?: LedgerItem[]
+  reply_quote?: ReplyQuote | null
   relay_from_deleted?: boolean
   relay_from_project_id?: string | null
   terminal_snapshot: string | null

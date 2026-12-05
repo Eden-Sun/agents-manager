@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { completeLedgerItem, createLedgerItems, fetchProjectLedger, notSureLedgerItem, patchLedgerItem } from '../api/ledger'
 import type { LedgerDeployState, LedgerItem, LedgerItemStatus, Message } from '../api/types'
 import { ApiError } from '../api/types'
@@ -7,7 +7,9 @@ import { useStore } from '../store/store'
 import { AwaitingActions } from './AwaitingActions'
 import { useNotSureNext } from '../lib/ledgerNotSure'
 import './messageLedgerBar.css'
-import { popMenuPlacement, type PopMenuPlacement } from '../lib/popMenuPlacement'
+import { clampQuote, isShortMessage, replyQuoteFromMessage, trackingTitle, wholeMessageQuote } from '../lib/replyQuote'
+import { focusComposer, useReplyQuotes } from '../lib/replyQuoteStore'
+import { ReplySegmentPicker } from './ReplySegmentPicker'
 
 const SUMMARY_ORDER: LedgerItemStatus[] = ['answered', 'clarifying', 'untriaged', 'following', 'done']
 const ACTIONABLE: LedgerItemStatus[] = ['untriaged', 'following', 'clarifying']
@@ -26,27 +28,8 @@ export function MessageLedgerBar({ msg }: { msg: Message }) {
   const [adding, setAdding] = useState(false)
   const [draft, setDraft] = useState('')
   const [busy, setBusy] = useState(false)
-  const [addMenu, setAddMenu] = useState(false)
-  const [addPlace, setAddPlace] = useState<PopMenuPlacement>({ align: 'right', up: true })
-  const addRowRef = useRef<HTMLDivElement>(null)
-
-  useEffect(() => {
-    if (!addMenu) return
-    const close = (e: Event) => {
-      if (e instanceof KeyboardEvent ? e.key === 'Escape' : !addRowRef.current?.contains(e.target as Node)) setAddMenu(false)
-    }
-    document.addEventListener('pointerdown', close)
-    document.addEventListener('keydown', close)
-    return () => {
-      document.removeEventListener('pointerdown', close)
-      document.removeEventListener('keydown', close)
-    }
-  }, [addMenu])
-
-  const toggleAddMenu = (btn: HTMLElement) => {
-    if (!addMenu) setAddPlace(popMenuPlacement(btn.getBoundingClientRect(), { width: window.innerWidth }, { width: 150, height: 52 }))
-    setAddMenu((v) => !v)
-  }
+  const [picking, setPicking] = useState(false)
+  const setQuote = useReplyQuotes((s) => s.setQuote)
 
   useEffect(() => {
     if (msg.ledger_items) setItems(msg.ledger_items)
@@ -63,7 +46,47 @@ export function MessageLedgerBar({ msg }: { msg: Message }) {
     }
   }, [projectId, msg.id, rev])
 
-  if (!projectId) return null
+  const actionable = (msg.role === 'user' || msg.role === 'assistant') && msg.content.trim() !== '' && !msg.rewound_at && !msg.incomplete
+  const trackedCount = (items ?? []).filter((it) => it.status !== 'merged' && it.status !== 'cancelled').length
+
+  const replyTo = () => {
+    if (!msg.bot_id) return
+    if (isShortMessage(msg.content)) {
+      setQuote(msg.bot_id, replyQuoteFromMessage(msg, wholeMessageQuote(msg.content)))
+      focusComposer(msg.bot_id)
+    } else setPicking(true)
+  }
+  const pickSegment = (text: string) => {
+    if (msg.bot_id) {
+      setQuote(msg.bot_id, replyQuoteFromMessage(msg, clampQuote(text)))
+      focusComposer(msg.bot_id)
+    }
+    setPicking(false)
+  }
+
+  const actionRow = actionable ? (
+    <div className={`msg-actions ${msg.role === 'user' ? 'end' : 'start'}`} role="group" aria-label={t('訊息動作')}>
+      <button type="button" className="msg-action" onClick={replyTo}>
+        ↩ {t('回覆')}
+      </button>
+      {projectId && trackedCount === 0 ? (
+        <button type="button" className="msg-action" disabled={busy || !trackingTitle(msg.content)} onClick={() => void addToTracking()}>
+          ＋ {t('追蹤')}
+        </button>
+      ) : null}
+    </div>
+  ) : null
+
+  const picker = picking ? <ReplySegmentPicker content={msg.content} onPick={pickSegment} onClose={() => setPicking(false)} /> : null
+
+  if (!projectId) {
+    return (
+      <>
+        {actionRow}
+        {picker}
+      </>
+    )
+  }
 
   const all = items ?? []
   const live = all.filter((it) => it.status !== 'merged' && it.status !== 'cancelled')
@@ -127,32 +150,9 @@ export function MessageLedgerBar({ msg }: { msg: Message }) {
       if (!title) return null
       const created = await createLedgerItems(projectId, { source_message_id: msg.id, title, status: 'untriaged' })
       setItems((cur) => [...(cur ?? []), ...created])
-      setAddMenu(false)
       notify('info', t('已加入追蹤，交管理者整理'))
       return null
     })
-
-  const addRow =
-    msg.role === 'user' ? (
-      <div className="ledger-add-row" ref={addRowRef}>
-        <button type="button" className="ledger-more" aria-label={t('訊息動作')} aria-haspopup="menu" aria-expanded={addMenu} onClick={(e) => toggleAddMenu(e.currentTarget)}>
-          ⋯
-        </button>
-        {addMenu ? (
-          <div className={`ledger-menu ledger-add-menu ${addPlace.align}${addPlace.up ? ' up' : ''}`} role="menu">
-            {live.length > 0 ? (
-              <button type="button" role="menuitem" disabled>
-                {t('已在追蹤')}
-              </button>
-            ) : (
-              <button type="button" role="menuitem" disabled={busy || !trackingTitle(msg.content)} onClick={() => void addToTracking()}>
-                {t('加入追蹤')}
-              </button>
-            )}
-          </div>
-        ) : null}
-      </div>
-    ) : null
 
   return (
     <>
@@ -253,14 +253,10 @@ export function MessageLedgerBar({ msg }: { msg: Message }) {
       ) : null}
     </div>
     ) : null}
-    {addRow}
+    {actionRow}
+    {picker}
     </>
   )
-}
-
-function trackingTitle(content: string): string {
-  const first = (content.trim().split('\n')[0] ?? '').trim()
-  return Array.from(first).slice(0, 80).join('')
 }
 
 function statusLabel(status: LedgerItemStatus, t: ReturnType<typeof useT>, deploy?: LedgerDeployState | null): string {

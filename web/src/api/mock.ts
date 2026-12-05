@@ -26,6 +26,7 @@ import { L } from './mockText'
 import { readmeAsk, readmeChat, readmeDone } from './mockReadmeScene'
 import { DEFAULT_USER_TIME_ZONE, isValidTimeZone, utcOffsetLabel } from '../lib/timeZone'
 import { hasCodeIn } from '../lib/charCodes'
+import { localClock } from '../lib/replyQuote'
 
 const mockTinyAskScreen = () => [
   '',
@@ -213,6 +214,7 @@ interface MockMessage {
   assignee_name?: string
   sent_via?: 'send_now' | 'supplement' | null
   keep_warm?: boolean
+  reply_quote?: { message_id: string; who: 'user' | 'assistant'; when: string; quote: string } | null
   created_at: string
 }
 
@@ -3556,6 +3558,16 @@ export class MockTransport implements Transport {
     )
   }
 
+  private mockReplyQuote(botId: string, raw: unknown): MockMessage['reply_quote'] {
+    if (!raw || typeof raw !== 'object') return null
+    const r = raw as Rec
+    const target = this.messages.find((m) => m.id === r.message_id && m.bot_id === botId)
+    if (!target) return null
+    const quote = typeof r.quote === 'string' ? r.quote.trim() : ''
+    if (!quote) return null
+    return { message_id: target.id, who: target.role === 'assistant' ? 'assistant' : 'user', when: localClock(target.created_at), quote }
+  }
+
   private prompt(botId: string, b: Rec, groupId: string | null = null, replyOverride: string | null = null) {
     this.refuseHandedOff(botId)
     if (b.cache_ttl !== undefined) {
@@ -3689,6 +3701,7 @@ export class MockTransport implements Transport {
       incomplete: 0,
       group_id: groupId,
       ...(interrupting ? { sent_via: 'send_now' as const } : {}),
+      reply_quote: this.mockReplyQuote(botId, b.reply_quote),
       attachments_json: attachIds.length
         ? JSON.stringify(
             attachIds.map((id) => ({
@@ -3815,6 +3828,7 @@ export class MockTransport implements Transport {
       content: text,
       source: 'web',
       incomplete: 0,
+      reply_quote: this.mockReplyQuote(botId, b.reply_quote),
     })
     this.emit('turn_updated', { bot_id: botId, turn })
     later(() => {
