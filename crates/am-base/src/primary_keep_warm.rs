@@ -40,7 +40,7 @@ pub const HOT_COMPACT_MIN_TOKENS_CLAUDE: f64 = 200_000.0;
 /// claude 的百分比門檻（使用者 2026-10-05）：只給「不用保溫」（冰凍）路徑沿用（#2324 不動它）。
 pub const WARM_COMPACT_MIN_CONTEXT_PCT_CLAUDE: f64 = 30.0;
 
-/// 冰凍路徑與明確設了 `hot_compact_min_pct` 以外的百分比預設；沒有熱壓的 kind（codex 不會涼掉、grok／agy 沒有 TTL）回 `None`。
+/// 冰凍路徑與明確設了 `hot_compact_min_pct` 以外的百分比預設；沒有熱壓的 kind（codex 不會涼掉、grok 沒有 TTL）回 `None`；agy 的熱壓用 token 門檻（[`HOT_COMPACT_MIN_TOKENS_CLAUDE`]），這裡同樣回 `None`。
 pub fn warm_compact_min_context_pct(kind: &str) -> Option<f64> {
     match kind {
         "claude" => Some(WARM_COMPACT_MIN_CONTEXT_PCT_CLAUDE),
@@ -313,9 +313,9 @@ pub fn claude_context_tokens(status: &serde_json::Value) -> Option<f64> {
     in_window(this_turn)
 }
 
-/// 這顆 claude run 現在的 context token 數（熱壓門檻用）；其他 kind 與讀不到的回 `None`。
-pub fn context_used_tokens_claude(kind: &str, status_json: Option<&str>) -> Option<f64> {
-    if kind != "claude" {
+/// 這顆 claude／agy run 現在的 context token 數（熱壓門檻用）；其他 kind 與讀不到的回 `None`。
+pub fn context_used_tokens_hot(kind: &str, status_json: Option<&str>) -> Option<f64> {
+    if !matches!(kind, "claude" | "agy") {
         return None;
     }
     let status: serde_json::Value = serde_json::from_str(status_json?).ok()?;
@@ -335,6 +335,13 @@ pub fn context_used_pct(kind: &str, run_id: &str, status_json: Option<&str>) -> 
                 return None;
             }
             claude_context_pct(&status)
+        }
+        "agy" => {
+            let status: serde_json::Value = serde_json::from_str(status_json?).ok()?;
+            if status.get("_agm_resumed_context").is_some() || status.get("_agm_context_invalidated").is_some() {
+                return None;
+            }
+            status.pointer("/context_window/used_percentage").and_then(serde_json::Value::as_f64).filter(|p| p.is_finite() && *p >= 0.0)
         }
         "codex" => crate::prompt_cache::codex_context_pct(run_id),
         _ => None,
@@ -417,7 +424,7 @@ pub fn decide_frozen(cache_age_secs: i64, ttl_secs: i64, compacted_since_anchor:
 
 /// 純規則：這顆 run 現在能不能被碰。`blocked`／`working`／`unknown` 一律不送。
 pub fn eligible(kind: &str, is_primary: bool, run_state: &str, agent_status: &str, in_flight: bool, queued: bool) -> bool {
-    is_primary && kind == "claude" && run_state == "running" && agent_status == "idle" && !in_flight && !queued
+    is_primary && matches!(kind, "claude" | "agy") && run_state == "running" && agent_status == "idle" && !in_flight && !queued
 }
 
 /// 保溫回合的 `client_request_id`：同一個錨點只有一個。
@@ -738,7 +745,9 @@ async fn plan_with_db(db: &DbContext<SqlitePool>, bot: &db::Bot, run: &db::Run, 
     let queued = db::queued_turn_for_bot(db.pool(), &bot.id).await?.is_some();
     let eff = effective_runtime(db, bot).await?;
     if bot.kind == "agy" {
-        return plan_agy_context_compact(db, bot, run, &eff, in_flight, queued).await;
+        if let Some(overflow) = plan_agy_context_compact(db, bot, run, &eff, in_flight, queued).await? {
+            return Ok(Some(overflow));
+        }
     }
     let tuning = eff.keep_warm_tuning(KEEP_WARM_AFTER_SECS);
     let target = tuning.enabled.unwrap_or(bot.is_primary != 0);
@@ -761,7 +770,7 @@ async fn plan_with_db(db: &DbContext<SqlitePool>, bot: &db::Bot, run: &db::Run, 
     if age_secs < first_look_secs {
         return Ok(None);
     }
-    if bot.kind != "claude" {
+    if !matches!(bot.kind.as_str(), "claude" | "agy") || (frozen && bot.kind == "agy") {
         return Ok(None);
     }
     let Some(inferred_ttl_secs) = cache_clock::ttl_secs(&bot.kind) else { return Ok(None) };
@@ -809,7 +818,7 @@ async fn plan_with_db(db: &DbContext<SqlitePool>, bot: &db::Bot, run: &db::Run, 
     }
     let context_over = match tuning.min_context_pct {
         Some(p) => context_pct.is_some_and(|x| x > p),
-        None => context_used_tokens_claude(&bot.kind, run.status_json.as_deref()).is_some_and(|t| t >= HOT_COMPACT_MIN_TOKENS_CLAUDE),
+        None => context_used_tokens_hot(&bot.kind, run.status_json.as_deref()).is_some_and(|t| t >= HOT_COMPACT_MIN_TOKENS_CLAUDE),
     };
     let kept_age_secs = if kept { last_turn.as_ref().and_then(|t| t.kept_warm_at.as_deref()).and_then(db::parse_ts).map(|k| (now - k).num_seconds()) } else { None };
     let rule = match tuning.warm_compact_after_secs {
@@ -869,7 +878,7 @@ async fn act<T: TurnControl, M: SystemMessageWriter>(db: &DbContext<SqlitePool>,
         }
         Step::WarmCompact => {
             let age_min = plan.age_secs / 60;
-            let write_note = bot.kind == "claude";
+            let write_note = bot.kind == "claude" || (bot.kind == "agy" && !plan.anchor.starts_with("agy-ctx:"));
             match claim_warm_compact(db.pool(), &bot.id, &plan.anchor, &run.id, age_min).await {
                 Ok(true) => {}
                 Ok(false) => return,

@@ -2066,3 +2066,10 @@ bot 其實還在正常回合（codex 7d 寫 0、codex-sol 還在回）。
 - 取捨：保溫後的熱壓視窗是 cache 年齡 56–58 分（留 2 分 TTL 餘裕，巡邏 30 秒一次）；不是精確的第 58 分，因為剛好 58 分時剩餘已不足 2 分，巡邏接不上。
 - claude 預設 context 40 萬只補 `CLAUDE_CODE_AUTO_COMPACT_WINDOW`，不改模型、不加 `[1m]`；既有 claude bot 的 policy_rev 會變，顯示「待套用（需重啟）」，不會自動重啟。
 - 冰凍（不用保溫）路徑仍是 30%，不動。角色 policy 明確設的 `hot_compact_after_min`（從錨點算）與 `hot_compact_min_pct`（百分比）照舊。
+
+## 主力 agy 也套用保溫 58＋58、熱壓 20 萬（2026-12-05，#2326）
+
+- 使用者裁示：「也把 agy codex 這樣做，大家行為一致」。主力 agy 與主力 claude 同一套：閒置 58 分保溫（送 `any updates`），保溫後 58 分且 context ≥ 20 萬 token 就送 `/compact`，不到就讓它涼掉。
+- codex 不做：cache 不因閒置冷掉（既有規則），維持不保溫不熱壓；只有 30 萬提示（#2325）。
+- agy 的 40 萬溢出保護保留：context 達 40 萬閒置時立即壓，不等 58 分。這是既有規則（agy 自動壓縮預設 40 萬），沒有改。非主力 agy 只有這一條。
+- 冰凍的 agy 不做任何事，沒有冰凍熱壓；claude 的冰凍熱壓仍是 30%。

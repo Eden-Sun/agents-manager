@@ -87,8 +87,10 @@
         assert_eq!(claude_context_tokens(&sj(r#"{"context_window_size":1000000,"total_input_tokens":9999999,"current_usage":{"input_tokens":1000,"cache_read_input_tokens":240000}}"#)), Some(241000.0), "累計超過視窗改用 current_usage");
         assert_eq!(claude_context_tokens(&sj(r#"{"context_window_size":1000000,"used_percentage":40}"#)), None, "沒有 token 數不反推");
         assert_eq!(claude_context_tokens(&sj(r#"{"context_window_size":1000000,"total_input_tokens":null,"current_usage":{"input_tokens":5000}}"#)), None, "與百分比同一套：沒有 total 就不看 current_usage");
-        assert_eq!(context_used_tokens_claude("codex", Some(r#"{"context_window":{"context_window_size":1000,"total_input_tokens":500}}"#)), None);
-        assert_eq!(context_used_tokens_claude("claude", Some(r#"{"context_window":{"context_window_size":1000000,"total_input_tokens":200000},"_agm_resumed_context":true}"#)), None);
+        assert_eq!(context_used_tokens_hot("codex", Some(r#"{"context_window":{"context_window_size":1000,"total_input_tokens":500}}"#)), None);
+        assert_eq!(context_used_tokens_hot("claude", Some(r#"{"context_window":{"context_window_size":1000000,"total_input_tokens":200000},"_agm_resumed_context":true}"#)), None);
+        assert_eq!(context_used_tokens_hot("agy", Some(r#"{"context_window":{"context_window_size":1000000,"total_input_tokens":250000}}"#)), Some(250_000.0), "agy 與 claude 同一套 token 來源");
+        assert_eq!(context_used_pct("agy", "r1", Some(r#"{"context_window":{"used_percentage":12}}"#)), Some(12.0));
     }
 
     #[test]
@@ -158,7 +160,8 @@
         assert!(eligible("claude", true, "running", "idle", false, false));
         assert!(!eligible("codex", true, "running", "idle", false, false), "codex 的 cache 不會涼掉，不保溫");
         assert!(!eligible("grok", true, "running", "idle", false, false));
-        assert!(!eligible("agy", true, "running", "idle", false, false));
+        assert!(eligible("agy", true, "running", "idle", false, false), "#2326：主力 agy 也保溫、熱壓");
+        assert!(!eligible("agy", false, "running", "idle", false, false), "非主力 agy 照舊只看 40 萬");
         assert!(cache_clock::ttl_secs("agy").is_some(), "agy 有倒數");
         assert_eq!(warm_compact_min_context_pct("agy"), None, "agy 沒有熱壓門檻");
         assert!(!eligible("claude", false, "running", "idle", false, false), "不是主力");
@@ -933,14 +936,25 @@
         sweep_with(&db, turns, notes, &events, &FixedClock(now), &tokio_util::sync::CancellationToken::new()).await;
     }
 
-    /// 該熱壓的主力：錨點 111 分前、保溫後 58 分（cache 剛好還剩 2 分），context 45 萬 token（#2324）。
     async fn warm_compact_due(env: &tt::Env, name: &str, now: chrono::DateTime<chrono::Utc>) -> (db::Bot, db::Run) {
+        warm_compact_due_as(env, name, now, "claude").await
+    }
+
+    /// 該熱壓的主力（kind 可指定）：錨點 111 分前、保溫後 58 分（cache 剛好還剩 2 分）；claude 45 萬 token、agy 25 萬（#2324／#2326）。
+    async fn warm_compact_due_as(env: &tt::Env, name: &str, now: chrono::DateTime<chrono::Utc>, kind: &str) -> (db::Bot, db::Run) {
         let (bot, run) = primary(env, name, "idle").await;
+        let bot = if kind == "claude" {
+            bot
+        } else {
+            sqlx::query("UPDATE bots SET kind = ? WHERE id = ?").bind(kind).bind(&bot.id).execute(&env.app.db).await.unwrap();
+            db::bot(&env.app.db, &bot.id).await.unwrap().unwrap()
+        };
+        let tokens = if kind == "agy" { 250_000 } else { 450_000 };
         turn(env, &bot, &format!("t-real-{name}"), None, "completed", &at(116, now), Some(&at(111, now))).await;
         let anchor = at(111, now);
         turn(env, &bot, &format!("t-kw-{name}"), Some(&keep_warm_crid(&anchor)), "completed", &at(59, now), Some(&at(58, now))).await;
         sqlx::query("UPDATE runs SET status_json = ? WHERE id = ?")
-            .bind(r#"{"context_window":{"total_input_tokens":450000,"context_window_size":1000000,"used_percentage":45}}"#)
+            .bind(format!(r#"{{"context_window":{{"total_input_tokens":{tokens},"context_window_size":1000000,"used_percentage":45}}}}"#))
             .bind(&run.id)
             .execute(&env.app.db)
             .await
@@ -948,6 +962,100 @@
         let run = db::active_run(&env.app.db, &bot.id).await.unwrap().unwrap();
         assert_eq!(plan(&env.app, &bot, &run, now).await.unwrap().unwrap().step, Step::WarmCompact, "前提：該熱壓");
         (bot, run)
+    }
+
+    /// #2326：主力 agy 也走保溫後 58 分的熱壓（20 萬）；40 萬的溢出保護仍在。
+    #[tokio::test]
+    async fn agy_primary_compacts_58_minutes_after_its_keep_warm_when_over_200k() {
+        let env = tt::env().await;
+        let now = chrono::Utc::now();
+        let (bot, run) = warm_compact_due_as(&env, "agy-hot", now, "agy").await;
+        let turns = FakeTurns::default();
+        let notes = FakeNotes::default();
+        sweep(&env, &turns, &notes, now).await;
+        assert_eq!(turns.compacts.lock().unwrap().len(), 1, "保溫後 58 分、≥ 20 萬：熱壓一次");
+        assert_eq!(receipt(&env, &bot.id).await, Some(("done".to_string(), 1)));
+        assert_eq!(notes.notes.lock().unwrap().len(), 1, "agy 熱壓也寫「主力熱壓」說明");
+        drop_window(&run.id);
+    }
+
+    #[tokio::test]
+    async fn agy_primary_under_200k_is_left_to_go_cold_and_is_not_kept_again() {
+        let env = tt::env().await;
+        let now = chrono::Utc::now();
+        let (bot, run) = warm_compact_due_as(&env, "agy-cold", now, "agy").await;
+        sqlx::query("UPDATE runs SET status_json = ? WHERE id = ?")
+            .bind(r#"{"context_window":{"total_input_tokens":150000,"context_window_size":1000000}}"#)
+            .bind(&run.id)
+            .execute(&env.app.db)
+            .await
+            .unwrap();
+        let run = db::active_run(&env.app.db, &bot.id).await.unwrap().unwrap();
+        let turns = FakeTurns::default();
+        sweep(&env, &turns, &FakeNotes::default(), now).await;
+        assert!(turns.compacts.lock().unwrap().is_empty(), "不到 20 萬：不壓");
+        assert!(turns.prompts.lock().unwrap().is_empty(), "保溫已做過，不再續");
+        assert_eq!(plan(&env.app, &bot, &run, now).await.unwrap().unwrap().step, Step::Wait);
+        drop_window(&run.id);
+    }
+
+    #[tokio::test]
+    async fn agy_primary_without_a_successful_keep_warm_never_compacts() {
+        let env = tt::env().await;
+        let now = chrono::Utc::now();
+        let (bot, run) = primary(&env, "agy-nokeep", "idle").await;
+        sqlx::query("UPDATE bots SET kind = 'agy' WHERE id = ?").bind(&bot.id).execute(&env.app.db).await.unwrap();
+        let bot = db::bot(&env.app.db, &bot.id).await.unwrap().unwrap();
+        sqlx::query("UPDATE runs SET status_json = ? WHERE id = ?")
+            .bind(r#"{"context_window":{"total_input_tokens":250000,"context_window_size":1000000}}"#)
+            .bind(&run.id)
+            .execute(&env.app.db)
+            .await
+            .unwrap();
+        let run = db::active_run(&env.app.db, &bot.id).await.unwrap().unwrap();
+        turn(&env, &bot, "t-real-agy-nokeep", None, "completed", &at(116, now), Some(&at(111, now))).await;
+        let turns = FakeTurns::default();
+        sweep(&env, &turns, &FakeNotes::default(), now).await;
+        assert!(turns.compacts.lock().unwrap().is_empty(), "沒有成功保溫：不熱壓");
+        assert!(turns.prompts.lock().unwrap().is_empty(), "cache 已涼：不再保溫");
+        drop_window(&run.id);
+    }
+
+    #[tokio::test]
+    async fn agy_primary_is_kept_warm_at_58_minutes_idle() {
+        let env = tt::env().await;
+        let now = chrono::Utc::now();
+        let (bot, run) = primary(&env, "agy-keep", "idle").await;
+        sqlx::query("UPDATE bots SET kind = 'agy' WHERE id = ?").bind(&bot.id).execute(&env.app.db).await.unwrap();
+        let bot = db::bot(&env.app.db, &bot.id).await.unwrap().unwrap();
+        turn(&env, &bot, "t-real-agy-keep", None, "completed", &at(64, now), Some(&at(59, now))).await;
+        let turns = FakeTurns::default();
+        sweep(&env, &turns, &FakeNotes::default(), now).await;
+        let prompts = turns.prompts.lock().unwrap();
+        assert_eq!(prompts.len(), 1, "閒置 58 分：送一次保溫");
+        assert_eq!(prompts[0].client_request_id.as_deref(), Some(keep_warm_crid(&at(59, now)).as_str()));
+        drop(prompts);
+        assert!(turns.compacts.lock().unwrap().is_empty());
+        drop_window(&run.id);
+    }
+
+    #[tokio::test]
+    async fn agy_primary_still_hits_the_400k_overflow_guard_right_away() {
+        let env = tt::env().await;
+        let now = chrono::Utc::now();
+        let (bot, run) = primary(&env, "agy-overflow", "idle").await;
+        sqlx::query("UPDATE bots SET kind = 'agy' WHERE id = ?").bind(&bot.id).execute(&env.app.db).await.unwrap();
+        let bot = db::bot(&env.app.db, &bot.id).await.unwrap().unwrap();
+        sqlx::query("UPDATE runs SET status_json = ? WHERE id = ?")
+            .bind(r#"{"context_window":{"total_input_tokens":450000,"context_window_size":1000000}}"#)
+            .bind(&run.id)
+            .execute(&env.app.db)
+            .await
+            .unwrap();
+        let run = db::active_run(&env.app.db, &bot.id).await.unwrap().unwrap();
+        let p = plan(&env.app, &bot, &run, now).await.unwrap().unwrap();
+        assert_eq!(p.step, Step::WarmCompact, "40 萬溢出保護不變");
+        assert!(p.anchor.starts_with("agy-ctx:"));
     }
 
     async fn receipt(env: &tt::Env, bot_id: &str) -> Option<(String, i64)> {
