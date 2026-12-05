@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import * as api from '../api'
 import { ApiError } from '../api/types'
-import { compactHintOf, COMPACT_HINT_TOKENS, readCompactHintDismissed, writeCompactHintDismissed } from '../lib/compactHint'
+import { compactHintOf, COMPACT_HINT_TOKENS, readCompactHintDismissed, usedTokensOf, writeCompactHintDismissed } from '../lib/compactHint'
 import { compactRefusal } from '../lib/compactRefusal'
 import { useT } from '../lib/i18n'
 import { useStore } from '../store/store'
@@ -17,7 +17,7 @@ export function CompactHint({ botId }: { botId: string }) {
   const [dismissed, setDismissed] = useState(() => readCompactHintDismissed(botId))
   const [sentAt, setSentAt] = useState<number | null>(null)
   const [busy, setBusy] = useState(false)
-  const usedTokens = run?.status?.context_used_tokens ?? null
+  const usedTokens = usedTokensOf(run?.prompt_cache, run?.status)
   const compacting = Boolean(run?.compacting_since)
 
   useEffect(() => {
@@ -43,7 +43,7 @@ export function CompactHint({ botId }: { botId: string }) {
     agentStatus: run?.agent_status ?? null,
     compacting,
     usedTokens,
-    limitTokens: run?.status?.context_limit_tokens ?? null,
+    windowTokens: run?.prompt_cache?.context_size ?? null,
     dismissed,
   })
   if (!hint) return null

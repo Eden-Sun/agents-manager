@@ -2052,9 +2052,10 @@ bot 其實還在正常回合（codex 7d 寫 0、codex-sol 還在回）。
 - 沒做：多段引用、討論串、跨 bot 引用、模型整理引用、語音輸入與群發（群發不帶引用）。
 - 測試：`web/src/lib/replyQuote.test.ts`（切段、整則 200 字）、`web/src/lib/replyQuoteStore.test.ts`（按 bot 保存、取代、還原）、`web/src/components/messageActionsDom.test.tsx`（各種訊息的動作列有無）。
 
-## 主力 claude 達 30 萬建議壓縮（#2325，2026-12-05，使用者裁示）
-- **只提示，不自動壓縮**：所有主力 claude 一起適用；達 30 萬（`context_used_tokens`）、不在 working、不在壓縮中才出現，一行淡色字在輸入框上方、ActiveWorkers 與背景列之後。
-- **上限括號**：只在 claude ≥ 2.1.336 顯示（`total_input_tokens ÷ used_percentage`，那個百分比是以自動壓縮視窗為分母）；舊版推不出就不寫括號。
-- **按「壓縮」**：走既有 `/compact` 送出路徑，按下後顯示「壓縮中…」直到 `compacting_since` 出現或 30 秒。
+## 主力 claude／codex／agy 達 30 萬建議壓縮（#2325，2026-12-05，使用者裁示）
+- **只提示，不自動壓縮**：主力 claude、codex、agy 一致適用；達 30 萬、不在 working、不在壓縮中才出現，一行淡色字在輸入框上方、ActiveWorkers 與背景列之後。
+- **用量來源**：`prompt_cache.context_used_tokens`（codex 的 rollout 讀數也在這裡），沒有才退回 `status.context_used_tokens`；agy 讀不到就整個不顯示。
+- **上限括號**：claude、agy 固定 40 萬（使用者指定，取代先前由 statusLine 推出的值）；codex 用它自己的視窗，推不出就不寫括號。
+- **按「壓縮」**：三種都送既有的 `/compact`（`POST /bots/{id}/compact`）。agy 的 `/compact` 已由 agy 1.5.25 的說明文字確認（「`/compact` on its own summarizes the conversation and ends the turn」）。按下後顯示「壓縮中…」直到 `compacting_since` 出現或 30 秒。
 - **✕**：這顆 bot 在本分頁不再出現，直到用量降回 30 萬以下才重新允許（sessionStorage）。
 - 沒做：保溫規則（另票 #2324）、自動壓縮。

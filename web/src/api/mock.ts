@@ -128,6 +128,7 @@ interface MockRun {
   transcript_path: string | null
   status: Record<string, unknown> | null
   status_json?: Record<string, unknown> | null
+  prompt_cache?: Record<string, unknown> | null
   status_line: string | null
   update_notice: string | null
   turn_error: string | null
@@ -168,6 +169,11 @@ function mockClaudeContext(): { context_window: Record<string, unknown>; version
   const over = raw ? (JSON.parse(raw) as { total_input_tokens: number; used_percentage: number; version: string }) : null
   if (!over) return { context_window: { used_percentage: 26, total_input_tokens: 263000, context_window_size: 1000000 }, version: '2.1.263' }
   return { context_window: { used_percentage: over.used_percentage, total_input_tokens: over.total_input_tokens, context_window_size: 1000000 }, version: over.version }
+}
+
+function mockSessionOverride(key: string): { used: number; size: number } | null {
+  const raw = typeof sessionStorage === 'undefined' ? null : sessionStorage.getItem(key)
+  return raw ? (JSON.parse(raw) as { used: number; size: number }) : null
 }
 
 function claudeStatusJson(cwd: string): Record<string, unknown> {
@@ -805,6 +811,26 @@ export class MockTransport implements Transport {
       persona: null,
       args_json: '[]',
       autostart: 0,
+      inject_hooks: 1,
+      auto_approve: 1,
+      identity: null,
+      env_json: '{}',
+      is_primary: 1,
+      managed_by: 'user',
+      cwd: null,
+      created_at: now(),
+    })
+    this.bots.push({
+      id: ulid('bot'),
+      project_id: p.id,
+      name: 'am-agy',
+      kind: 'agy',
+      model: null,
+      effort: null,
+      fast: 0,
+      persona: null,
+      args_json: '[]',
+      autostart: 1,
       inject_hooks: 1,
       auto_approve: 1,
       identity: null,
@@ -3303,6 +3329,15 @@ export class MockTransport implements Transport {
         run.cache_ttl_secs = this.bot(botId).kind === 'claude' ? 3600 : this.bot(botId).kind === 'claude-api' ? 300 : null
         const age = MOCK_CACHE_AGE_MIN[this.runs.indexOf(run) % MOCK_CACHE_AGE_MIN.length]
         run.last_api_at = new Date(Date.now() - age * 60_000).toISOString()
+      }
+      if (this.bot(botId).kind === 'codex') {
+        const cx = mockSessionOverride('mock_codex_ctx')
+        run.prompt_cache = cx ? { source: 'rollout_estimate', warm: true, expires_at: null, ttl_secs: null, context_used_tokens: cx.used, context_size: cx.size, context_used_pct: null } : null
+      }
+      if (this.bot(botId).kind === 'agy') {
+        const ag = mockSessionOverride('mock_agy_ctx')
+        run.status = ag ? { context_window: { total_input_tokens: ag.used } } : null
+        run.status_json = run.status
       }
       if (this.bot(botId).kind === 'claude') {
         run.status = claudeStatusJson(this.projects.find((p) => p.id === this.bot(botId).project_id)?.path ?? '~')

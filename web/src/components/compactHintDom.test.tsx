@@ -20,30 +20,58 @@ const run = (over: Record<string, unknown> = {}) => ({
   state: 'running',
   agent_status: 'idle',
   compacting_since: null,
-  status: { context_used_tokens: 310_000, context_limit_tokens: 500_000 },
+  status: { context_used_tokens: 310_000 },
+  prompt_cache: null,
   ...over,
 })
 const setBot = (b: Record<string, unknown>, r: Record<string, unknown> | null) =>
   useStore.setState({ bots: [b], runs: { 'bot-1': r } } as never)
 const hint = (root: HTMLElement) => root.querySelector('.compact-hint')
+const text = (root: HTMLElement) => hint(root)?.querySelector('.compact-hint-text')?.textContent ?? ''
 const button = (root: HTMLElement, label: string) => [...root.querySelectorAll('button')].find((b) => b.textContent?.trim() === label)
 
-test('a primary claude bot at 300k shows the hint with the used amount and the auto-compact limit', async () => {
+test('a primary claude bot at 300k shows the hint with the used amount and the 40 萬 auto-compact limit', async () => {
   setBot(bot(), run())
   const el = await mount(<CompactHint botId="bot-1" />)
-  const text = hint(el)?.textContent ?? ''
-  assert.match(text, /31 萬/)
-  assert.match(text, /自動壓縮在 50 萬/)
+  assert.match(text(el), /31 萬/)
+  assert.match(text(el), /自動壓縮在 40 萬/)
   assert.ok(button(el, '壓縮'))
 })
 
-test('the hint is hidden when the bot is not primary, not claude, working, compacting, or under 300k', async () => {
+test('a primary codex bot shows the hint from its prompt-cache reading and its own window', async () => {
+  setBot(bot({ kind: 'codex' }), run({ status: null, prompt_cache: { context_used_tokens: 350_000, context_size: 1_000_000 } }))
+  const el = await mount(<CompactHint botId="bot-1" />)
+  assert.match(text(el), /35 萬/)
+  assert.match(text(el), /自動壓縮在 100 萬/)
+  assert.ok(button(el, '壓縮'))
+})
+
+test('a primary codex bot with no known window shows the hint without a bracket', async () => {
+  setBot(bot({ kind: 'codex' }), run({ status: null, prompt_cache: { context_used_tokens: 320_000, context_size: null } }))
+  const el = await mount(<CompactHint botId="bot-1" />)
+  assert.match(text(el), /context 已 32 萬，建議壓縮/)
+})
+
+test('a primary agy bot shows the hint at 300k and offers the compact button', async () => {
+  setBot(bot({ kind: 'agy' }), run({ status: { context_used_tokens: 305_000 } }))
+  const el = await mount(<CompactHint botId="bot-1" />)
+  assert.match(text(el), /自動壓縮在 40 萬/)
+  assert.ok(button(el, '壓縮'))
+})
+
+test('an agy bot with no token reading shows no hint at all', async () => {
+  setBot(bot({ kind: 'agy' }), run({ status: null, prompt_cache: null }))
+  const el = await mount(<CompactHint botId="bot-1" />)
+  assert.equal(hint(el), null)
+})
+
+test('the hint is hidden when the bot is not primary, unsupported, working, compacting, or under 300k', async () => {
   const cases: [Record<string, unknown>, Record<string, unknown> | null][] = [
     [bot({ primary: false }), run()],
-    [bot({ kind: 'codex' }), run()],
+    [bot({ kind: 'claude-api' }), run()],
     [bot(), run({ agent_status: 'working' })],
     [bot(), run({ compacting_since: '2026-12-05T01:00:00Z' })],
-    [bot(), run({ status: { context_used_tokens: 299_000, context_limit_tokens: null } })],
+    [bot(), run({ status: { context_used_tokens: 299_000 } })],
     [bot(), null],
   ]
   for (const [b, r] of cases) {
@@ -55,12 +83,12 @@ test('the hint is hidden when the bot is not primary, not claude, working, compa
 })
 
 test('the compact button sends /compact and shows 壓縮中… until it is clicked again or compaction starts', async () => {
-  setBot(bot(), run())
+  setBot(bot({ kind: 'codex' }), run({ status: null, prompt_cache: { context_used_tokens: 310_000, context_size: 1_000_000 } }))
   const requests: { method: string; path: string }[] = []
   mockApi({
     request: async (method: string, path: string) => {
       requests.push({ method, path })
-      return { command: '/compact', kind: 'claude' }
+      return { command: '/compact', kind: 'codex' }
     },
   } as never)
   const el = await mount(<CompactHint botId="bot-1" />)
@@ -77,7 +105,7 @@ test('✕ hides the hint for this bot until usage drops below 300k, then it can 
   await act(() => click(el.querySelector('.compact-hint-close')!))
   assert.equal(hint(el), null)
   assert.equal(globalThis.sessionStorage?.getItem('am.compactHint.dismissed:bot-1'), '1')
-  await act(() => useStore.setState({ runs: { 'bot-1': run({ status: { context_used_tokens: 290_000, context_limit_tokens: null } }) } } as never))
+  await act(() => useStore.setState({ runs: { 'bot-1': run({ status: { context_used_tokens: 290_000 } }) } } as never))
   assert.equal(globalThis.sessionStorage?.getItem('am.compactHint.dismissed:bot-1'), null)
   await act(() => useStore.setState({ runs: { 'bot-1': run() } } as never))
   assert.ok(hint(el))
