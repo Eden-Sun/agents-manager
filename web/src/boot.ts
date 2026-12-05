@@ -17,7 +17,21 @@ let stopExpiry: (() => void) | undefined
 let stopOffer: (() => void) | undefined
 let onStorage: ((e: StorageEvent) => void) | undefined
 
+function stopAppServices(): void {
+  if (onStorage) {
+    window.removeEventListener('storage', onStorage)
+    onStorage = undefined
+  }
+  stopRouteSync?.()
+  stopShelf?.()
+  stopAttachmentDrafts?.()
+  stopCredits?.()
+  stopExpiry?.()
+  stopOffer?.()
+}
+
 export function startAppServices(): void {
+  stopAppServices()
   onEnLoadFailed(() => useStore.getState().notify('error', t('英文介面載入失敗，先用繁體中文；再按一次「English」會重新整理頁面後載入')))
   onEnRetryByReload(() => {
     if (reloadLosesWork({ dialog: false, typedText: false })) useStore.getState().notify('info', t('英文介面要重新整理才載得到；有未送出的內容，先處理後再按一次「English」'))
@@ -43,17 +57,10 @@ export function startAppServices(): void {
 }
 
 if (import.meta.hot) {
+  if (import.meta.hot.data.started) startAppServices()
   import.meta.hot.accept()
-  import.meta.hot.dispose(() => {
-    if (onStorage) {
-      window.removeEventListener('storage', onStorage)
-      onStorage = undefined
-    }
-    stopRouteSync?.()
-    stopShelf?.()
-    stopAttachmentDrafts?.()
-    stopCredits?.()
-    stopExpiry?.()
-    stopOffer?.()
+  import.meta.hot.dispose((data: { started?: boolean }) => {
+    stopAppServices()
+    data.started = true
   })
 }
