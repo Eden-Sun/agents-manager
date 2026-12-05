@@ -3993,6 +3993,14 @@ export class MockTransport implements Transport {
     setAgentStatus(run, 'working')
     this.emit('turn_updated', { bot_id: id, turn: relayed })
     this.emitBotStatus(id)
+    later(() => {
+      relayed.status = 'completed'
+      relayed.completed_at = now()
+      this.addMessage({ conversation_id, turn_id: relayed.id, bot_id: id, role: 'assistant', content: L('Windows 段落已補上。', 'Windows section added.'), source: 'hook', incomplete: 0 })
+      setAgentStatus(run, 'idle')
+      this.emit('turn_updated', { bot_id: id, turn: relayed })
+      this.emitBotStatus(id)
+    }, 4000)
     return id
   }
 

@@ -16,10 +16,13 @@ const user = (id: string, turn: string) => ({ id, role: 'user', turn_id: turn, c
 const relay = (id: string, turn: string) => ({ id, role: 'user', turn_id: turn, content: id, relay_from: 'bot-x' }) as never
 const reply = (id: string, turn: string) => ({ id, role: 'assistant', turn_id: turn, content: id }) as never
 
-test('phoneAskTurn 略過 relay 來的訊息：最近的使用者提問所屬回合才算', () => {
-  assert.equal(phoneAskTurn([user('u1', 't1'), reply('a1', 't1'), relay('r2', 't2'), reply('a2', 't2')], 't2'), null, '只有 relay 的回合不顯示提問')
-  assert.equal(phoneAskTurn([user('u1', 't1'), reply('a1', 't1'), relay('r2', 't2'), reply('a2', 't2')], 't1'), 't1', '最近的使用者提問是 t1')
-  assert.equal(phoneAskTurn([relay('r1', 't1'), reply('a1', 't1')], 't1'), null, '沒有任何使用者提問')
+test('phoneAskTurn：relay 觸發的最新完成回合照樣回傳，提問由 lastAskOf 退回使用者最近一則', () => {
+  const list = [user('u1', 't1'), reply('a1', 't1'), relay('r2', 't2'), reply('a2', 't2')]
+  assert.equal(phoneAskTurn(list, 't2'), 't2')
+  assert.equal(lastAskOf(list, phoneAskTurn(list, 't2') ?? ''), list[0])
+  assert.equal(phoneAskTurn(list, 't1'), null, '最新的使用者訊息不屬於 t1 就不顯示')
+  assert.equal(phoneAskTurn([relay('r1', 't1'), reply('a1', 't1')], 't1'), 't1')
+  assert.equal(lastAskOf([relay('r1', 't1'), reply('a1', 't1')], 't1'), null, '沒有任何使用者提問')
 })
 
 test('lastAskOf：relay 觸發的回合退回使用者最近的提問', () => {

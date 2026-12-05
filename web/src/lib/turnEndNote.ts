@@ -32,7 +32,7 @@ export function phoneAskTurn(list: readonly Message[], latestCompletedTurnId: st
   if (!latestCompletedTurnId) return null
   for (let i = list.length - 1; i >= 0; i--) {
     const m = list[i]
-    if (m.role !== 'user' || m.relay_from) continue
+    if (m.role !== 'user') continue
     return m.turn_id === latestCompletedTurnId ? latestCompletedTurnId : null
   }
   return null
