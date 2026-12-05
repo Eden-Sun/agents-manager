@@ -1,0 +1,40 @@
+
+  /t/c/s/1/s/grok104/work                                                                    1.3k / 256k │ [Dashboard]
+
+
+     ❯ SLOW alpha                                                                                            2:33 AM
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+    #1 queued second message
+
+    ⠙ Waiting for response… 5.0s                                                                    5.0s ⇣1.34k [stop]
+
+                                                                                           Queued · Enter to send now
+
+  ╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+  │ ❯                                                                                                                │
+  ╰───────────────────────────────────────────────────────────────────────────────────────── grok-4.6 · auto-review ─╯
+
+  Enter:send now  │  Shift+Tab:mode  │  Ctrl+c:cancel  │  Ctrl+;:queue  │  Ctrl+x:shortcuts
+

@@ -296,7 +296,7 @@ pub fn echo_row_hits(kind: &str, screen: &str, text: &str) -> usize {
             let row = lines[i];
             let row = row.trim_end();
             let exact = if kind == "grok" {
-                let plain = crate::lifecycle::screen::strip_grok_decor(row);
+                let plain = crate::lifecycle::screen::strip_grok_decor(row.trim_start());
                 markers.iter().any(|m| plain.strip_prefix(m) == Some(text))
             } else {
                 markers.iter().any(|m| row.strip_prefix(m) == Some(text))

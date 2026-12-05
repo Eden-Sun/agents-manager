@@ -1378,7 +1378,7 @@ user 文字先照 CLI 自己的拆法還原（`lifecycle::pasted_content`，只�
 | codex | 遠端 | 一列回音 | **unverified** |
 | grok | 任何 | 一列回音 | **unverified** |
 
-超過 20 萬字一律 `NotAttempted(prompt_too_long_to_prove)`（422），不打。
+超過 20 萬字一律 `NotAttempted(prompt_too_long_to_prove)`（422），不打。grok 回音列：1.0.92 在欄 0（`❯ …`），1.0.104 縮排 5 欄（`     ❯ …`，issue #2312 真畫面）；比對前先去掉前導空白，兩版都認。多行或被排隊、折行的長訊息沒有單列回音，照表回 unverified。
 
 **codex 結構化歷史**（#749，`codex_history.rs`；`[codex_history] enabled`，**預設關**＝完全是上面的 rollout／回音路線；要開在設定檔明寫 `enabled = true`）：
 **預設關的原因（2026-10-01 審查）**：裝著的 codex 0.159.3 的 app-server 對 `thread/items/list` 回 `-32601 not supported yet`（連 `capabilities.experimentalApi` 都一樣）、`thread/turns/list` 回 `thread not loaded`（短命的 app-server 沒載入那條 thread），所以開著＝每則 codex prompt 白起一個 app-server、永遠拿不到證據；它還會在 `CODEX_HOME` 寫 sqlite／解開 skills，並對外跑一個 `git ls-remote https://github.com/openai/plugins.git`。等 codex 支援（或改用 `thread/resume` 載入再讀，要先評估對正在跑的 codex 的影響）再開。：

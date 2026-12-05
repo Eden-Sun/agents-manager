@@ -74,6 +74,8 @@ pub mod agy_images_collect;
 #[cfg(test)]
 pub mod agy_tests;
 pub mod grok_transcript;
+#[cfg(test)]
+mod grok_screen_tests;
 pub mod claude_child_log;
 #[cfg(test)]
 pub mod suggestion_list_tests;

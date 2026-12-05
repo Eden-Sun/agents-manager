@@ -1,0 +1,40 @@
+
+  /t/c/s/1/s/grok104/work                                                                    1.4k / 256k │ [Dashboard]
+
+
+     ❯ queued second message                                                                                 2:29 AM
+
+
+     fake reply: <user_query>                                                                                2:29 AM
+     queued second message
+     </user_query>
+
+     Worked for 0.0s
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+  ╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+  │ ❯                                                                                                                │
+  ╰───────────────────────────────────────────────────────────────────────────────────────── grok-4.6 · auto-review ─╯
+
+  Shift+Tab:mode  │  Ctrl+x:shortcuts
+
