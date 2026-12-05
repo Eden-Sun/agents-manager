@@ -3394,8 +3394,8 @@ pub(crate) fn fleet_env_forbidden_keys(current: &BTreeMap<String, String>, next:
         .collect()
 }
 
-/// PATCH 的 `env`：使用者，或對這顆 bot 成立 [`fleet_operator_over`] 的 fleet operator（使用者 2026-11-27 授權）。
-async fn patch_env_allowed(app: &Arc<App>, principal: &RequestPrincipal, id: &str) -> Result<bool, LcError> {
+/// PATCH 的 `env` 與 `runtime_override`：使用者，或對這顆 bot 成立 [`fleet_operator_over`] 的 fleet operator（env 使用者 2026-11-27、runtime_override 使用者 2026-12-05 授權）。
+async fn patch_fleet_allowed(app: &Arc<App>, principal: &RequestPrincipal, id: &str) -> Result<bool, LcError> {
     match principal {
         RequestPrincipal::User => Ok(true),
         RequestPrincipal::Bot(caller) => {
@@ -3412,7 +3412,7 @@ async fn patch_bot(
     Extension(principal): Extension<RequestPrincipal>,
     Json(mut b): Json<PatchBot>,
 ) -> Result<Response, LcError> {
-    if (b.env.is_some() || b.env_merge.is_some()) && !patch_env_allowed(&app, &principal, &id).await? {
+    if (b.env.is_some() || b.env_merge.is_some() || b.runtime_override.is_some()) && !patch_fleet_allowed(&app, &principal, &id).await? {
         return Err(LcError::Forbidden(json!({"error": "forbidden", "reason": "user_only"})));
     }
     if let Some(changes) = b.env_merge.take() {
@@ -3437,7 +3437,7 @@ async fn patch_bot(
             }
         }
     }
-    if (b.identity.is_some() || b.role.is_some() || b.manager_use.is_some() || b.track.is_some() || b.runtime_override.is_some()) && principal != RequestPrincipal::User {
+    if (b.identity.is_some() || b.role.is_some() || b.manager_use.is_some() || b.track.is_some()) && principal != RequestPrincipal::User {
         return Err(LcError::Forbidden(json!({"error": "forbidden", "reason": "user_only"})));
     }
     if let RequestPrincipal::Bot(caller) = &principal {

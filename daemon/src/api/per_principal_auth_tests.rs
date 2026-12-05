@@ -3157,6 +3157,31 @@ async fn a_fleet_operator_patches_env_but_not_args_or_persona() {
     assert_eq!(db::bot(&f.e.app.db, t).await.unwrap().unwrap().env().get("CLAUDE_CODE_AUTO_COMPACT_WINDOW").map(String::as_str), Some("9"));
 }
 
+/// fleet operator 可設／清別專案 bot 的 runtime_override（使用者 2026-12-05）；identity 等仍 user_only。
+#[tokio::test]
+async fn a_fleet_operator_sets_and_clears_runtime_override_but_not_identity() {
+    let f = fleet_env().await;
+    set_fleet_operators(&f.e, &[&f.operator.id]).await;
+    let t = &f.target.id;
+    let r = as_bot(&f.e, &f.operator, "PATCH", &format!("/api/bots/{t}"), r#"{"runtime_override":{"context_tokens":200000}}"#).await;
+    assert!(r.starts_with("HTTP/1.1 200"), "{r}");
+    let stored = db::bot(&f.e.app.db, t).await.unwrap().unwrap().runtime_override_json;
+    assert_eq!(stored.as_deref().and_then(|s| serde_json::from_str::<serde_json::Value>(s).ok()).and_then(|v| v["context_tokens"].as_u64()), Some(200000));
+    let r = as_bot(&f.e, &f.operator, "PATCH", &format!("/api/bots/{t}"), r#"{"runtime_override":null}"#).await;
+    assert!(r.starts_with("HTTP/1.1 200"), "{r}");
+    assert!(db::bot(&f.e.app.db, t).await.unwrap().unwrap().runtime_override_json.is_none());
+    let r = as_bot(&f.e, &f.operator, "PATCH", &format!("/api/bots/{t}"), r#"{"runtime_override":{"context_tokens":200000},"identity":"cc2"}"#).await;
+    assert!(forbidden(&r), "identity in the same request stays user_only: {r}");
+    assert!(db::bot(&f.e.app.db, t).await.unwrap().unwrap().runtime_override_json.is_none());
+    let r = as_bot(&f.e, &f.operator, "PATCH", &format!("/api/bots/{t}"), r#"{"role":"advisor"}"#).await;
+    assert!(forbidden(&r), "role stays user_only: {r}");
+    let plain = distinct_bot(&f.e, "fleet-ro-plain").await;
+    fleet_register(&f.e, &f.e.project_id.clone(), &plain).await;
+    let r = as_bot(&f.e, &plain, "PATCH", &format!("/api/bots/{t}"), r#"{"runtime_override":{"context_tokens":200000}}"#).await;
+    assert!(forbidden(&r) && r.contains("user_only"), "a bot that is not a fleet operator stays 403: {r}");
+    assert!(db::bot(&f.e.app.db, t).await.unwrap().unwrap().runtime_override_json.is_none());
+}
+
 /// #2234：身份、端點、代理、行程注入的鍵 fleet operator 一律設不了，錯誤列出鍵名。
 #[tokio::test]
 async fn a_fleet_operator_cannot_set_identity_endpoint_or_injection_env_keys() {

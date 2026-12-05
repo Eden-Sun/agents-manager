@@ -2101,6 +2101,31 @@ print(json.dumps({{'type': 'turn.completed', 'usage': {{'input_tokens': 145000, 
         clash = self.bad("bot", "set", "b7", "--env", "A=1", "--env-unset", "A")
         self.assertEqual(clash["error"], "bad_args")
 
+    def test_bot_set_context_tokens_keeps_other_overrides_and_default_drops_only_it(self):
+        FakeDaemon.routes["GET /api/state"] = (200, {"projects": [{"id": "p1", "bots": [{"id": "b7", "runtime_override": {"context_tokens": 300000, "keep_warm": False}}]}], "bots": []})
+        FakeDaemon.routes["PATCH /api/bots/b7"] = (200, {"ok": True})
+        with patch.dict(os.environ, {"AM_BOT_ID": "bot-a", "AM_BOT_TOKEN": "bot-secret", "AM_DAEMON_URL": f"http://127.0.0.1:{self.port}", "AGM_RUNTIME_DIR": "/nonexistent"}):
+            self.ok("bot", "set", "b7", "--context-tokens", "400000")
+            self.assertEqual(FakeDaemon.seen[-1]["body"], {"runtime_override": {"context_tokens": 400000, "keep_warm": False}})
+            self.ok("bot", "set", "b7", "--context-tokens", "default")
+            self.assertEqual(FakeDaemon.seen[-1]["body"], {"runtime_override": {"keep_warm": False}})
+        FakeDaemon.routes["GET /api/state"] = (200, {"projects": [{"id": "p1", "bots": [{"id": "b7", "runtime_override": {"context_tokens": 300000}}]}], "bots": []})
+        with patch.dict(os.environ, {"AM_BOT_ID": "bot-a", "AM_BOT_TOKEN": "bot-secret", "AM_DAEMON_URL": f"http://127.0.0.1:{self.port}", "AGM_RUNTIME_DIR": "/nonexistent"}):
+            self.ok("bot", "set", "b7", "--context-tokens", "default")
+        self.assertEqual(FakeDaemon.seen[-1]["body"], {"runtime_override": None}, "全空就送 null")
+        for bad_value in ("0", "x", "-5"):
+            with self.subTest(value=bad_value):
+                self.assertEqual(self.bad("bot", "set", "b7", "--context-tokens", bad_value)["error"], "bad_args")
+
+    def test_bot_set_context_tokens_refuses_when_the_bot_is_not_visible(self):
+        FakeDaemon.routes["GET /api/state"] = (200, {"projects": [{"id": "p1", "bots": []}], "bots": []})
+        FakeDaemon.routes["PATCH /api/bots/b9"] = (200, {"ok": True})
+        before = len(FakeDaemon.seen)
+        with patch.dict(os.environ, {"AM_BOT_ID": "bot-a", "AM_BOT_TOKEN": "bot-secret", "AM_DAEMON_URL": f"http://127.0.0.1:{self.port}", "AGM_RUNTIME_DIR": "/nonexistent"}):
+            err = self.bad("bot", "set", "b9", "--context-tokens", "300000")
+        self.assertEqual(err["error"], "bot_not_visible")
+        self.assertFalse(any(req["method"] == "PATCH" for req in FakeDaemon.seen[before:]), "未送出 PATCH")
+
     def test_identity_delete_uses_bot_proof_and_host(self):
         FakeDaemon.routes["DELETE /api/identities/cc3"] = (200, {})
         with patch.dict(os.environ, {"AM_BOT_ID": "bot-a", "AM_BOT_TOKEN": "bot-secret", "AM_DAEMON_URL": f"http://127.0.0.1:{self.port}", "AGM_RUNTIME_DIR": "/nonexistent"}):

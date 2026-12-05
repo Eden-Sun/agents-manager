@@ -3016,6 +3016,41 @@ def cmd_identity(client: Client, cfg: dict, args) -> object:
     query = f"?{urllib.parse.urlencode({'host': args.host})}" if args.host else ""
     return client.delete(f"/api/identities/{path_segment(args.name)}{query}")
 
+def _context_tokens_arg(raw: str):
+    if raw == "default":
+        return raw
+    try:
+        value = int(raw)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"--context-tokens 要是正整數或 default，收到 {raw!r}")
+    if value < 1:
+        raise argparse.ArgumentTypeError(f"--context-tokens 要是正整數或 default，收到 {value}")
+    return value
+
+def _runtime_override_with_context(client: Client, bot_id: str, context) -> dict | None:
+    """PATCH 的 runtime_override 是整份取代：先讀目前的覆寫，只動 context_tokens，其餘欄位（keep_warm 等）保留。
+    讀不到（`/api/state` 看不到這顆 bot，例如跨專案）就拒絕送出，免得把別的覆寫洗掉。"""
+    state = client.get("/api/state")
+    found = False
+    current = None
+    rows = list(state.get("bots") or []) if isinstance(state, dict) else []
+    for project in (state.get("projects") or []) if isinstance(state, dict) else []:
+        if isinstance(project, dict):
+            rows.extend(project.get("bots") or [])
+    for bot in rows:
+        if isinstance(bot, dict) and bot.get("id") == bot_id:
+            found = True
+            current = bot.get("runtime_override")
+            break
+    if not found:
+        raise AgmError("bot_not_visible", f"/api/state 看不到 bot {bot_id}，讀不到目前的 runtime_override，無法保留其他欄位；未送出", 2)
+    override = dict(current) if isinstance(current, dict) else {}
+    if context == "default":
+        override.pop("context_tokens", None)
+    else:
+        override["context_tokens"] = context
+    return override or None
+
 def cmd_bot(client: Client, cfg: dict, args) -> object:
     if args.op == "create":
         if not args.project or not args.name:
@@ -3032,8 +3067,11 @@ def cmd_bot(client: Client, cfg: dict, args) -> object:
         env_merge = env_merge_arg(getattr(args, "env", None) or [], getattr(args, "env_unset", None) or [])
         if env_merge:
             body["env_merge"] = env_merge
+        context = getattr(args, "context_tokens", None)
+        if context is not None:
+            body["runtime_override"] = _runtime_override_with_context(client, args.bot_id, context)
         if not body:
-            raise AgmError("bad_args", "bot set 至少需要 --model、--effort、--name、--identity、--env 或 --env-unset 其中一個", 2)
+            raise AgmError("bad_args", "bot set 至少需要 --model、--effort、--name、--identity、--env、--env-unset 或 --context-tokens 其中一個", 2)
         return client.patch(f"/api/bots/{path_segment(args.bot_id)}", body)
     if args.op == "delete":
         query = "?confirm=supervisor" if getattr(args, "confirm_supervisor", False) else ""
@@ -3557,6 +3595,8 @@ def build_parser() -> argparse.ArgumentParser:
                    help="delete：確定要刪 AGM 的 bot（總管專案裡的、總管的 child）；沒帶會 409 supervisor_owned")
     s.add_argument("--env", action="append", metavar="KEY=VALUE", help="set：設定一個環境變數（可重複；與現有 env 合併）")
     s.add_argument("--env-unset", dest="env_unset", action="append", metavar="KEY", help="set：刪掉一個環境變數（可重複）")
+    s.add_argument("--context-tokens", dest="context_tokens", type=_context_tokens_arg, metavar="N|default",
+                   help="set：runtime_override 的 context_tokens；default＝拿掉這一項、保留其他覆寫（需要 bot 在 /api/state 看得到）")
     s.set_defaults(func=cmd_bot)
 
     s = sub.add_parser("identity", help="管理身份：delete（還有 bot 在用會 409）")
