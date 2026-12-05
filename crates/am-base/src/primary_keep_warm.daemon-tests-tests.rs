@@ -1058,6 +1058,40 @@
         assert!(p.anchor.starts_with("agy-ctx:"));
     }
 
+    /// #2326：agy 的保溫回覆寫在 transcript 裡，不前移 `last_api_at`；熱壓時點仍是保溫後 58 分。真的回覆照常算。
+    #[tokio::test]
+    async fn an_agy_keep_warm_reply_in_the_transcript_is_not_activity() {
+        let env = tt::env().await;
+        let now = chrono::Utc::now();
+        let (bot, run) = primary(&env, "agy-echo", "idle").await;
+        sqlx::query("UPDATE bots SET kind = 'agy' WHERE id = ?").bind(&bot.id).execute(&env.app.db).await.unwrap();
+        let bot = db::bot(&env.app.db, &bot.id).await.unwrap().unwrap();
+        sqlx::query("UPDATE runs SET status_json = ? WHERE id = ?")
+            .bind(r#"{"context_window":{"total_input_tokens":250000,"context_window_size":1000000}}"#)
+            .bind(&run.id)
+            .execute(&env.app.db)
+            .await
+            .unwrap();
+        let run = db::active_run(&env.app.db, &bot.id).await.unwrap().unwrap();
+        turn(&env, &bot, "t-real-agy-echo", None, "completed", &at(64, now), Some(&at(60, now))).await;
+        turn(&env, &bot, "t-kw-agy-echo", Some(&keep_warm_crid(&at(60, now))), "completed", &at(59, now), Some(&at(58, now))).await;
+
+        cache_clock::record_agy_transcript(&env.app.db, &bot.id, &run.id, &at(58, now)).await.unwrap();
+        assert_eq!(cache_clock::statusline_at(&run.id), None, "保溫的回覆不是活動");
+        let last = cache_clock::last_turn_for_bot(&env.app.db, &bot.id).await.unwrap().unwrap();
+        let mut json = serde_json::json!({"id": run.id, "agent_status": "idle"});
+        cache_clock::annotate(&mut json, "agy", Some(&last));
+        assert_eq!(json["last_api_at"], at(60, now), "last_api_at 不前進：仍是真的活動（錨點）");
+        assert_eq!(json["cache_kept_warm_at"], at(58, now), "保溫時間另記");
+
+        let p = plan(&env.app, &bot, &run, now).await.unwrap().unwrap();
+        assert_eq!((p.step, p.age_secs / 60), (Step::WarmCompact, 60), "保溫後 58 分熱壓，錨點仍是 60 分");
+
+        cache_clock::record_agy_transcript(&env.app.db, &bot.id, &run.id, &at(1, now)).await.unwrap();
+        assert_eq!(cache_clock::statusline_at(&run.id).as_deref(), Some(at(1, now).as_str()), "真的回覆照常算活動");
+        drop_window(&run.id);
+    }
+
     async fn receipt(env: &tt::Env, bot_id: &str) -> Option<(String, i64)> {
         sqlx::query_as("SELECT status, note_written FROM primary_cache_actions WHERE bot_id = ?").bind(bot_id).fetch_optional(&env.app.db).await.unwrap()
     }

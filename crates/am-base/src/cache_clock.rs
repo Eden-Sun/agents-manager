@@ -10,9 +10,9 @@
 //! 主力的保溫回合（[`crate::primary_keep_warm`]，`client_request_id` 以 `keep-warm:` 開頭，舊資料是 `keepalive:`）**不算活動**：回合時間、statusLine 指紋、
 //! 「進行中＝現在」都排除，`last_api_at` 照真實年齡往上數；保溫讓 cache 實際變熱的時間另放 `cache_kept_warm_at`，網頁用它算顏色；熱壓之後視為涼掉，`cache_kept_warm_at` 不含熱壓、也不含熱壓之前的保溫。
 //! TTL 依 kind：claude 與 agy 為 3600 秒（1 小時，與 claude 相同）；
-//! agy 的「最後活動」來自 transcript 最後一筆 assistant 的 `created_at`（[`on_agy_transcript`]）。
+//! agy 的「最後活動」來自 transcript 最後一筆 assistant 的 `created_at`（[`on_agy_transcript`]）；落在保溫回合時間窗裡的回覆是保溫自己的，不記（[`record_agy_transcript`]，#2326）。
 //! codex 的 cache 不會因閒置冷掉（使用者 2026-10-24），不帶 TTL（`last_api_at` 照帶、不畫倒數、不保溫）；grok 未知不帶。
-//! agy 不保溫、不熱壓：`primary_keep_warm` 只認 claude（[`crate::primary_keep_warm::eligible`]），不因有 TTL 就被納入。
+//! agy 與 claude 一樣保溫、熱壓（#2326）：主力 agy 的保溫回合同樣不算活動，熱壓時點是保溫後 58 分。
 //! 兩個欄位都掛在 run JSON（`/api/state` 的 `bot.run` 與 `bot_status` 事件的 `run`）；daemon 重啟後記憶體帳歸零，
 //! 退回回合時間。
 
@@ -165,6 +165,40 @@ pub fn derive(
         .filter_map(db::parse_ts)
         .max()
         .map(db::iso_at)
+}
+
+/// agy 的保溫回合在 transcript 留下的回覆不是活動：`bot_id` 的保溫回合（`keep-warm:` 開頭）時間窗內（送出前 [`COMPACT_SKEW_SECS`] 起，
+/// 完成後 [`COMPACT_SKEW_SECS`] 內；還沒完成的最多 15 分鐘）的 assistant 回覆，回 `true`。
+pub async fn is_keep_warm_reply(pool: &SqlitePool, bot_id: &str, at: &str) -> anyhow::Result<bool> {
+    let Some(at) = db::parse_ts(at) else { return Ok(false) };
+    let skew = chrono::Duration::seconds(COMPACT_SKEW_SECS);
+    let spans: Vec<(String, Option<String>)> = sqlx::query_as(&format!(
+        "SELECT t.created_at, t.completed_at FROM turns t JOIN conversations c ON c.id = t.conversation_id
+          WHERE c.bot_id = ? AND {}",
+        keep_warm_crid_sql("t.client_request_id")
+    ))
+    .bind(bot_id)
+    .fetch_all(pool)
+    .await?;
+    Ok(spans.iter().any(|(created, completed)| {
+        let Some(created) = db::parse_ts(created) else { return false };
+        if at < created - skew {
+            return false;
+        }
+        match completed.as_deref().and_then(db::parse_ts) {
+            Some(done) => at <= done + skew,
+            None => at <= created + chrono::Duration::minutes(15),
+        }
+    }))
+}
+
+/// agy 讀到 transcript 的最後一筆 assistant：保溫自己的回覆不記（不前移 `last_api_at`，保溫後的熱壓時點不變），其餘照 [`on_agy_transcript`]。
+pub async fn record_agy_transcript(pool: &SqlitePool, bot_id: &str, run_id: &str, at: &str) -> anyhow::Result<()> {
+    if is_keep_warm_reply(pool, bot_id, at).await? {
+        return Ok(());
+    }
+    on_agy_transcript(run_id, at);
+    Ok(())
 }
 
 /// agy 讀到 transcript 時記下最後一筆 assistant 回覆的時間（`created_at`，UTC ISO）。同一個記憶體帳（[`statusline_at`]）：

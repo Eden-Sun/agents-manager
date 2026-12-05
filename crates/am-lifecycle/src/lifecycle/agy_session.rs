@@ -484,7 +484,9 @@ pub async fn sweep_copies(app: &(impl crate::capabilities::Db + crate::hosts::Ho
 /// 讀到紀錄之後順手補網頁的 `status_json`（模型與 context token 數）。已經收過 statusLine 時以 statusLine 為準，不覆蓋；沒變也不寫。
 pub async fn record_status(app: &(impl crate::capabilities::Db + crate::capabilities::Emit + crate::capabilities::BotStatusEmit + crate::capabilities::Cfg), bot: &db::Bot, run: &db::Run, text: &str) {
     if let Some(at) = crate::agy_support::last_assistant_at(text) {
-        crate::cache_clock::on_agy_transcript(&run.id, &at);
+        if let Err(e) = crate::cache_clock::record_agy_transcript(app.db(), &bot.id, &run.id, &at).await {
+            tracing::warn!(bot = %bot.name, error = %format!("{e:#}"), "agy transcript: could not check the keep-warm reply; not counted as activity");
+        }
     }
     if crate::agy_support::has_statusline(run.status_json.as_deref()) {
         return;

@@ -3105,6 +3105,7 @@ pt-hub = ["~/project/pt/CLAUDE.md", "~/project/pt/AGENTS.md"]      # 多份照�
   **熱壓之後視為涼掉**：熱壓後不再保溫、不再熱壓，直到真的活動（使用者或 bot 新回合，不含保溫／熱壓本身）才重新計時；`cache_kept_warm_at` 不含熱壓，也不含熱壓之前的保溫（見「顯示」），晶片從熱壓那刻起顯示涼。被拒（agent_busy 等）下一輪再試，但仍須符合熱度條件。
   熱壓本身會讓 statusLine 變、hook 報 working：熱壓後 10 分鐘內（`WARM_COMPACT_ECHO_SECS`）冒出的錨點算熱壓的回音，不重新計時；否則閒置的主力每兩小時就保溫＋熱壓一輪、停不下來。之後要有真的活動才重新開始計時。
 - **不用保溫**（使用者按鈕，`POST /api/bots/{id}/keep-warm/skip`，API.md）：只對主力的 claude 與 agy；按下後這顆 bot「這一輪閒置」跳過保溫與熱壓，再按一次取消。冰凍的 agy 不做任何事（沒有冰凍熱壓）。
+- **agy 的保溫回覆不算活動（#2326）**：agy 的「最後活動」來自 transcript 最後一筆 assistant；落在主力保溫回合時間窗內（送出前 30 秒起到完成後 30 秒內，未完成最多 15 分鐘）的回覆不記（`cache_clock::record_agy_transcript`），`last_api_at` 不前進、保溫時間另記在 `cache_kept_warm_at`，熱壓時點仍是保溫後 58 分。
 - **agy 溢出保護（#2326 保留）**：agy 的 context 達 40 萬（`[agy]`／kind 預設 `context_tokens`）且閒置時立即送 `/compact`，錨點 `agy-ctx:{run}:{最近一個非保溫回合}`，同一錨點只送一次、新回合後才可再送，不等 58 分。非主力 agy 只有這一條規則；主力 agy 另外套用上面的保溫後 58 分熱壓（20 萬）。
   狀態存在 `keep_warm_skip` 表（bot_id、按下的時間；daemon 重啟不忘）。**真的活動**＝使用者或 bot 的新回合（錨點晚於按下的時間；保溫／熱壓自己造成的不算）：
   送 prompt 的入口（`primary_keep_warm::note_prompt`，非保溫的 `client_request_id`）立刻清掉，巡邏（`settle_skip`）再補抓 bot 自己的新回合與 statusLine 活動，清掉時推 `bot_status`。
