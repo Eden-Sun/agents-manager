@@ -138,6 +138,12 @@
     justify-self: end;
   }
 
+  .update-row.st-deferred .update-st {
+    grid-column: 1 / -1;
+    grid-row: auto;
+    justify-self: start;
+  }
+
   .update-cur,
   .update-lat {
     grid-column: 1 / -1;
