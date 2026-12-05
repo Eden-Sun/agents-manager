@@ -495,7 +495,25 @@ fn is_plan_approval_dialog_inner(screen: &str) -> bool {
     let tail: Vec<String> = tail_raw.iter().map(|l| norm_line(l)).collect();
     let has_plan_choice = line_starts_with(&tail, "yes, and switch to default (ask each time) for this session");
     let has_no = tail.iter().any(|l| l == "no" || l.starts_with("no, ") || l.starts_with("no "));
-    has_plan_choice && has_no
+    (has_plan_choice && has_no) || exit_plan_mode_dialog(screen, &tail)
+}
+
+/// 主對話的 `Exit plan mode?`：標題行、`1. Yes, and switch to default (ask each time) for this session`、`2. No`，
+/// 而且是畫面最底下那個選單。輸入列空著就不是（引文底下一定會有空的輸入列，見 [`composer_is_idle`]）。
+fn exit_plan_mode_dialog(screen: &str, tail: &[String]) -> bool {
+    let header = tail.iter().any(|l| l.starts_with("exit plan mode?"));
+    let choice = tail.iter().any(|l| strip_option_number(l) == "yes, and switch to default (ask each time) for this session");
+    let no = tail.iter().any(|l| strip_option_number(l) == "no");
+    header && choice && no && awaits_menu_choice(screen)
+}
+
+/// `1. yes, …` 這種已正規化的選項列去掉編號；不是編號列就原樣回傳。
+fn strip_option_number(norm: &str) -> &str {
+    let digits = norm.trim_start_matches(|c: char| c.is_ascii_digit());
+    if digits.len() == norm.len() {
+        return norm;
+    }
+    digits.strip_prefix(". ").unwrap_or(norm)
 }
 
 /// Codex 0.157.0's startup upgrade screen for legacy models (including `gpt-5.6-*`).
@@ -1553,6 +1571,22 @@ mod tests {
 
     /// issue #420：協調者停在「Not logged in」——輸入列空著、herdr 判 idle，但每個回合都只回這一行。
     /// 要認得出來；正文引用這句、或更早的回合出過這句而後面又答過話，都不算。
+    /// 2.1.337 主對話的 `Exit plan mode?` 核准框（#2309）：標籤是 `Plan`，框本身仍是一般的編號選單。
+    #[test]
+    fn the_2_1_337_exit_plan_mode_dialog_is_a_plan_approval() {
+        let screen = include_str!("lifecycle/fixtures/claude-2.1.337-plan-exit-dialog.txt");
+        assert!(super::is_plan_approval_dialog(screen));
+        assert_eq!(super::permission_prompt(screen).as_deref(), Some("Plan"));
+    }
+
+    /// 回覆裡引用這個框：底下那一輪一定會印出空的輸入列，所以不算框。
+    #[test]
+    fn a_reply_quoting_the_exit_plan_mode_dialog_is_not_one() {
+        let quoted = "⏺ 剛才的畫面是這樣：\n  Exit plan mode?\n  Claude wants to exit plan mode\n  ❯ 1. Yes, and switch to default (ask each time) for this session\n    2. No\n\n────────────────────\n❯ \n────────────────────\n  AGM | Opus 5 | 5h:80%\n";
+        assert!(!super::is_plan_approval_dialog(quoted));
+        assert_eq!(super::permission_prompt(quoted), None);
+    }
+
     /// 2.1.337 真畫面（#2302，拋棄式 CLAUDE_CONFIG_DIR＋tmux 120x40，`--permission-mode default`，假 API 驅動）：
     /// Bash／Edit／Write／Fetch 權限框、危險 rm、AskUserQuestion 單選、未登入（`⎿`）。
     #[test]

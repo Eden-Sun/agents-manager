@@ -825,6 +825,9 @@ claude 連線在回應中途掉了時，pane 只多一行 `⏺ API Error: Connec
   `CLAUDE_CODE_RETRY_WATCHDOG_MAX_WAIT_MS=600000`（529／5xx／斷線最多重試 10 分鐘）、`CLAUDE_CODE_RETRY_WATCHDOG_MAX_USAGE_LIMIT_WAIT_MS=60000`
   （額度重置超過 1 分鐘就不等，照舊結束回合交給額度暫停）。互動 TUI 實測生效（2.1.332，mock 回 529：畫面 `529 Overloaded · retrying in Ns · attempt N/300`、
   到上限才印 `API Error` 結束回合）。重試期間畫面是 working（esc to interrupt），卡住偵測只看 idle，不受影響。等滿上限仍失敗才走下面的續行後備。
+- **重試列的警示（#2309）**：spinner 列（第 0 欄）＋ HTTP 4xx／5xx ＋ `retrying in Ns` ＋ `attempt N/M` 三者都在，就是重試中的暫時狀態（真畫面 429 限流／429 額度／529／500，fixture `claude-2.1.337-retry-*.txt`）。
+  只給 `poller::live_alert` → `turn_progress.alert`。`turn_error::api_error_line` **不認**它：那支的呼叫端（`capture` 會寫 `turn_error`、收回合、武裝續行；agy 額度判斷）拿到重試列就會把還在重試的回合收成失敗。
+  重試成功後那一列消失，警示跟著消失（`claude-2.1.337-retry-recovered.txt`）。引文（縮排的 `  ✻ …`、`⎿` 輸出、`⏺` 回覆內文）不算。401 不處理（bot 都用訂閱登入）。
 - **暫時性 API 錯誤自動續行**（`api_error_nudge.rs`，2026-11-04）：kind=claude（本機、遠端皆可，只靠畫面與 DB）的回合被**暫時性**錯誤截斷時，
   `capture` 之後 daemon 在記憶體 arm 一個等待，30 秒後才確認。暫時性＝`Connection lost`／`connection error`／`Overloaded`／529／500／502／503／504／
   `timeout`／`timed out`／`ECONNRESET`；額度撞限、模型滿載、資安過濾、任何 4xx（400／401／403／404／429、`invalid_request`）一律不補。
@@ -4438,7 +4441,8 @@ daemon 重啟後 re-arm 的 poller 走同一條路，不需要記憶體裡的 ho
 
 ### 12a.4b claude 2.1.337：`∷` 通知列與數字開頭的訊息（#2302、#2303）
 - 2.1.337 起警告、錯誤與通知多半以 `∷`（U+2237）開頭（`∷ API Error: 400 …`、`∷ Interrupted · …`），工具輸出與 slash 結果仍是 `⎿`。行首記號集中在 `am_base::capture::claude::NOTICE_MARK`；認橫幅（`turn_error::banner_start`）、未登入（`tui_prompts::is_not_logged_in_reply`、`norm_line`）、回覆切割（`is_status_chrome`）、回音續行（`screen::echo_continuation`）、選單底下的輸出（`is_agent_output_line`）、自動續行摘要（`api_error_nudge::summary`）都認它。舊版（`⎿`）照舊通過。
-- 2.1.337 真畫面 fixture：`lifecycle/fixtures/claude-2.1.337-*.txt`（權限框 Bash／Edit／Write／Fetch、危險 rm、AskUserQuestion、未登入、`∷ API Error: 400`）與 `rewind/claude_2.1.337_rewind_menu_current.txt`。權限框與危險 rm 現行判讀不用改；頂層 `Exit plan mode?` 框（實測過，沒存 fixture）不是 `Plan`（`is_plan_approval_dialog` 只認子 agent 的卡片），會落在一般選單 `awaits_menu_choice`。
+- 2.1.337 真畫面 fixture：`lifecycle/fixtures/claude-2.1.337-*.txt`（權限框 Bash／Edit／Write／Fetch、危險 rm、AskUserQuestion、未登入、`∷ API Error: 400`）與 `rewind/claude_2.1.337_rewind_menu_current.txt`。權限框與危險 rm 現行判讀不用改；主對話的 `Exit plan mode?` 框（`claude-2.1.337-plan-exit-dialog.txt`）現在判成 `Plan`（#2309，`is_plan_approval_dialog` 另認這個框：標題行＋`1. Yes, and switch to default (ask each time) for this session`＋`2. No`＋畫面底部的選單，輸入列空著的引文不算）。只改 blocked 的標籤（`等待權限確認：Plan`）；blocked 判定本來就成立，不送任何按鍵、不自動核准。
+
 - 數字開頭的 claude 訊息（`1. 先做…`）：一般輸入實測原文送達、只一次。2.1.337 的 AskUserQuestion 開著時單獨送 `2` 會直接選第 2 項，所以選單開著時送字照舊不送（`claude_open_choice_menu`）。問卷（`1: Bad 2: Fine 3: Good 0: Dismiss`）開著時，數字會被當成答案：`delivery::claude_survey_takes_digits` 讓這種訊息先等（`NotAttempted feedback_survey_open`），問卷收掉後照常送；問卷本身無法在測試環境叫出，這條只有單元測試（畫面為手寫的 2.1.332 格式）。
 
 ### 12a.5 信任：預寫，不代按

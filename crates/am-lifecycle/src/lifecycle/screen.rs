@@ -2006,6 +2006,33 @@ https://chatgpt.com/codex/settings/usage to purchase more credits or try again a
         assert!(live_alert("claude", two).unwrap().ends_with("attempt 2/10"));
     }
 
+    /// 2.1.337 重試列（#2309）：`✻ <HTTP 碼> <訊息> · retrying in Ns · attempt N/M`，真畫面（429 限流、429 額度、529、500）。
+    #[test]
+    fn live_alert_reads_the_2_1_337_retry_spinner_row() {
+        for (name, screen) in [
+            ("429 rate", include_str!("fixtures/claude-2.1.337-retry-429-rate.txt")),
+            ("429 usage", include_str!("fixtures/claude-2.1.337-retry-429-usage-limit.txt")),
+            ("529", include_str!("fixtures/claude-2.1.337-retry-529.txt")),
+            ("500", include_str!("fixtures/claude-2.1.337-retry-500.txt")),
+        ] {
+            let alert = live_alert("claude", screen).unwrap_or_else(|| panic!("{name}: 重試列要有警示"));
+            assert!(alert.contains("retrying in") && alert.contains("attempt"), "{name}: {alert}");
+        }
+    }
+
+    #[test]
+    fn the_retry_alert_clears_once_the_request_recovers() {
+        assert_eq!(live_alert("claude", include_str!("fixtures/claude-2.1.337-retry-recovered.txt")), None);
+    }
+
+    #[test]
+    fn a_quoted_retry_row_is_not_an_alert() {
+        let reply = "❯ 看一下 log\n⏺ 日誌裡有這行：\n  ✻ 529 Overloaded · retrying in 6s · attempt 5/10\n\n❯ \n";
+        assert_eq!(live_alert("claude", reply), None);
+        let tool = "❯ 看一下 log\n● Running (cat log)\n  ⎿  ✻ 529 Overloaded · retrying in 6s · attempt 5/10\n";
+        assert_eq!(live_alert("claude", tool), None);
+    }
+
     #[test]
     fn live_alert_ignores_identifiers_that_contain_retry_and_error() {
         let screen = "⏺ Bash(cat > tests/test_ctbc.py <<'EOF'\n      def test_otp_rejected_on_retry_still_propagates_stage_error():\n      EOF)\n";

@@ -1,0 +1,17 @@
+ ▐▛███▛█   Claude Code v2.1.337
+▝▜██████▀  Haiku 5.5 · API Usage Billing
+ ▝▝   ▝▝   /home/user/work
+❯ /clear
+❯ say hi TEXT
+● fake reply: <system-reminder>
+  Attribution for git co
+✻ Cooked for 0s · done 12:25 AM
+❯ /compact
+  ⎿  Compacted (ctrl+o to see full summary)
+❯ please run PLAN now
+▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
+  ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+   Exit plan mode?                                                                 ctrl+x r to report unwanted prompt
+   Claude wants to exit plan mode
+   ❯ 1. Yes, and switch to default (ask each time) for this session
+     2. No

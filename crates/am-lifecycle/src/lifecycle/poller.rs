@@ -761,6 +761,10 @@ pub fn live_alert(kind: &str, text: &str) -> Option<String> {
     let start = after_last_prompt_echo(kind, &lines);
     let mut found: Option<String> = None;
     for line in &lines[start..] {
+        if let Some(retry) = crate::turn_error::retry_status_row(line) {
+            found = Some(retry.to_string());
+            continue;
+        }
         let stripped;
         let s = if kind == "grok" {
             stripped = strip_grok_decor(line);

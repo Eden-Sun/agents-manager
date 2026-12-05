@@ -75,6 +75,27 @@ fn usage_limit_banner(lower: &str) -> bool {
     lower.strip_prefix("you've hit your usage limit").or_else(|| lower.strip_prefix("you've reached your usage limit")).is_some_and(banner_tail)
 }
 
+/// 重試中的 spinner 列（2.1.337 起）：行首（第 0 欄）是 spinner 記號，接 HTTP 4xx／5xx 狀態碼、訊息，
+/// 再接 `retrying in Ns` 與 `attempt N/M`。三者都在才算；訊息文字不比對。回傳去掉記號後的整列。
+/// 這是暫時狀態（CLI 還在重試），只給 `turn_progress.alert` 用，不是最終錯誤，所以 [`api_error_line`] 不認它。
+pub fn retry_status_row(line: &str) -> Option<&str> {
+    let mut chars = line.chars();
+    let glyph = chars.next()?;
+    if !crate::capture::claude::is_spinner_glyph(glyph) {
+        return None;
+    }
+    let body = chars.as_str().strip_prefix(' ')?;
+    let (code, _) = body.split_once(' ')?;
+    let status = code.len() == 3 && code.starts_with(['4', '5']) && code.bytes().all(|b| b.is_ascii_digit());
+    let retry_in = body
+        .split_once("retrying in ")
+        .is_some_and(|(_, tail)| tail.starts_with(|c: char| c.is_ascii_digit()));
+    let attempt = body.rsplit_once("attempt ").is_some_and(|(_, tail)| {
+        tail.split_once('/').is_some_and(|(n, m)| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()) && m.starts_with(|c: char| c.is_ascii_digit()))
+    });
+    (status && retry_in && attempt).then_some(body)
+}
+
 /// 去掉行首的記號（`⏺`、`■`、`•`、`⎿`、`⚠`、提示符）與 `API Error:`／`ERROR:` 前綴，回傳橫幅本身。
 fn banner_start(line: &str) -> &str {
     let s = line.trim_start_matches(|c: char| c.is_whitespace() || c == crate::capture::claude::NOTICE_MARK || "⏺■•⎿⚠│┃>›❯".contains(c));
@@ -783,6 +804,16 @@ mod tests {
         assert!(is_quota_limit(line));
         assert!(is_quota_exhaustion(line));
         assert_eq!(agy_reset_until(line, "2026-10-05T10:00:00Z").as_deref(), Some("2026-10-05T11:30:00.000Z"));
+    }
+
+    #[test]
+    fn a_retry_row_is_not_a_final_api_error() {
+        for screen in [
+            include_str!("lifecycle/fixtures/claude-2.1.337-retry-529.txt"),
+            include_str!("lifecycle/fixtures/claude-2.1.337-retry-429-usage-limit.txt"),
+        ] {
+            assert_eq!(api_error_line(screen), None, "重試中的畫面不是最終錯誤，不能收回合");
+        }
     }
 
     #[test]
