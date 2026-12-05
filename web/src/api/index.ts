@@ -720,6 +720,12 @@ export async function loginBot(botId: string): Promise<{ command: string; kind: 
   return { command: str(pick(o, 'command'), '/login'), kind: str(pick(o, 'kind')) }
 }
 
+export async function lowPriorityBot(botId: string): Promise<{ action: 'start' | 'stop'; run_id: string }> {
+  const raw = await transport.request('POST', `/bots/${encodeURIComponent(botId)}/low-priority`)
+  const o = isRec(raw) ? raw : {}
+  return { action: str(pick(o, 'action')) === 'stop' ? 'stop' : 'start', run_id: str(pick(o, 'run_id')) }
+}
+
 export async function compactBot(botId: string): Promise<{ command: string; kind: string }> {
   const raw = await transport.request('POST', `/bots/${encodeURIComponent(botId)}/compact`)
   const o = isRec(raw) ? raw : {}

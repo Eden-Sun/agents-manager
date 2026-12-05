@@ -1,6 +1,21 @@
 import type { Dict } from '../../lib/i18n/types'
 
 export default {
+  '以低優先權繼續': 'Continue at lower priority',
+  '停止低優先權': 'Stop lower priority',
+  '已送出 /low-priority，停止低優先權': 'Sent /low-priority; lower priority stopped',
+  '已送出 /low-priority，以低優先權繼續': 'Sent /low-priority; continuing at lower priority',
+  '再送一次 /low-priority 就停止低優先權': 'Send /low-priority again to stop lower priority',
+  '它正在忙，等這一輪停下來再以低優先權繼續': 'It is busy; wait for this turn to finish before continuing at lower priority',
+  '送出 /low-priority：5 小時額度用完後，以低優先權繼續（用的是週額度）': 'Send /low-priority: continue at lower priority after the 5-hour allowance runs out (uses the weekly allowance)',
+  '低優先權・到 {time}': 'Lower priority · until {time}',
+  '低優先權中': 'Lower priority',
+  '5 小時額度已用完': '5-hour allowance is used up',
+  '等待算力': 'Waiting for capacity',
+  '本週低優先權額度已用完': "This week's lower-priority allowance is used up",
+  '5 小時額度用完時自動送 /low-priority 以低優先權繼續（用的是週額度）': 'When the 5-hour allowance runs out, send /low-priority automatically to continue at lower priority (uses the weekly allowance)',
+  '撞 5 小時上限：自動低優先權（已開）': 'Hit 5-hour limit: auto lower priority (on)',
+  '撞 5 小時上限：自動低優先權（已關）': 'Hit 5-hour limit: auto lower priority (off)',
   '建議': 'Suggested',
   '{name} 群集': '{name} cluster',
   '已停派（{clusters} 群集 · {bots} 顆）': 'Paused ({clusters} clusters · {bots} bots)',

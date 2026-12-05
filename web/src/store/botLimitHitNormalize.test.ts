@@ -36,8 +36,9 @@ test('toBotLimitHit：型別不對整筆給 null，不把任意物件塞進 stor
   assert.equal(toBotLimitHit({ message: 'x', until: 1761737040 }), null)
   assert.equal(toBotLimitHit({ message: 'x', until: { at: 'now' } }), null)
   const parsed = toBotLimitHit({ ...HIT, bucket: 'five_hour', extra: { deep: [1, 2] } })
-  assert.deepEqual(parsed, HIT)
-  assert.ok(parsed && !('extra' in parsed) && !('bucket' in parsed), '只留 message 與 until')
+  assert.deepEqual(parsed, { ...HIT, bucket: 'five_hour' })
+  assert.ok(parsed && !('extra' in parsed), '只留 message、until 與 bucket（低優先權按鈕要看桶）')
+  assert.deepEqual(toBotLimitHit({ ...HIT, bucket: 3 }), HIT, 'bucket 不是字串就不帶')
 })
 
 test('/api/state：頂層主力的 limit_hit 經過正規化後保留；child 的 null 與舊 daemon 沒這欄都是 null', async () => {

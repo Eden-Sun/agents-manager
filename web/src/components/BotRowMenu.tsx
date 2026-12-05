@@ -6,6 +6,7 @@ import { HeadMoreMenu } from './HeadMoreMenu'
 import { handedOffReason, handedOffTo } from '../lib/handoff'
 import { isChildBot } from '../lib/updateBatch'
 import { useT } from '../lib/i18n'
+import { autoLowPriority } from '../lib/lowPriority'
 
 export function BotRowMenu({ botId, compact }: { botId: string; compact?: boolean }) {
   const t = useT()
@@ -109,6 +110,18 @@ export function BotRowMenu({ botId, compact }: { botId: string; compact?: boolea
             onClick={() => setPromoteOpen(true)}
           >
             {t('升級成頂層…')}
+          </button>
+        ) : null}
+        {bot && bot.kind === 'claude' ? (
+          <button
+            type="button"
+            className="head-menu-item"
+            role="menuitem"
+            disabled={busyPatch}
+            title={t('5 小時額度用完時自動送 /low-priority 以低優先權繼續（用的是週額度）')}
+            onClick={() => void useStore.getState().patchBot(botId, { auto_low_priority: !autoLowPriority(bot) })}
+          >
+            {autoLowPriority(bot) ? t('撞 5 小時上限：自動低優先權（已開）') : t('撞 5 小時上限：自動低優先權（已關）')}
           </button>
         ) : null}
         {canPauseDispatch ? (

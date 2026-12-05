@@ -2566,6 +2566,15 @@ export class MockTransport implements Transport {
     this.emit('turn_updated', { bot_id: turn.bot_id, turn })
   }
 
+  private lowPriorityDemo(b: { kind: string; role?: string | null }) {
+    const mode = typeof localStorage === 'undefined' ? '' : (localStorage.getItem('am-mock-lp') ?? '')
+    if (b.kind !== 'claude' || !mode) return {}
+    const until = new Date(Date.now() + 3 * 3600_000).toISOString()
+    const hit = { message: "You've hit your 5-hour limit", until, bucket: 'five_hour' }
+    if (mode === 'offer') return { limit_hit: hit, low_priority: null }
+    return { limit_hit: hit, low_priority: { active: true, until, waiting: false, exhausted: false } }
+  }
+
   private state() {
     return {
       daemon_seq: this.seq,
@@ -2632,6 +2641,7 @@ export class MockTransport implements Transport {
               role_pending: b.role_pending ?? false,
               daemon_url_pending: b.daemon_url_pending ?? false,
               manager_use: b.manager_use ?? true,
+              ...this.lowPriorityDemo(b),
               cluster: this.clusterOf(b),
               model: b.model,
               effort: b.effort,

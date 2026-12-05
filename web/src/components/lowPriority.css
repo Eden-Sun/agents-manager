@@ -1,0 +1,27 @@
+.lp-btn {
+  min-height: 32px;
+}
+
+.lp-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 8px;
+  border-radius: var(--radius);
+  background: var(--accent-soft);
+  color: var(--text);
+  font-size: 12px;
+}
+
+.lp-chip-offer {
+  color: var(--status-warn);
+}
+
+.lp-chip-out {
+  background: var(--bg-sunken);
+  color: var(--text-dim);
+}
+
+.lp-wait {
+  color: var(--text-dim);
+}
