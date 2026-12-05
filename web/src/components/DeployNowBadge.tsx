@@ -2,10 +2,12 @@ import { useCallback, useEffect, useState } from 'react'
 import { usePollWhileVisible } from '../hooks/usePollWhileVisible'
 import { fetchDeployStatus, startDeployNow } from '../api/deploy'
 import { useStore } from '../store/store'
-import { deployNowNotice, deployVisible, lastAttemptWarning, runningText, type DeployStatus } from '../lib/deployNow'
+import { autoDecisionWhy, candidateLabel, candidateStateOf, deployNowNotice, deployVisible, lastAttemptWarning, runningText, type DeployStatus } from '../lib/deployNow'
 import { fmtDateTime } from '../lib/userTime'
 import { useT } from '../lib/i18n'
 import { ConfirmDialog } from './ConfirmDialog'
+import { DeployWhy } from './DeployWhy'
+import { useDeployWait } from '../store/deployWait'
 import './deployNow.css'
 
 const POLL_MS = 60_000
@@ -17,6 +19,8 @@ export function DeployNowBadge() {
   const [open, setOpen] = useState(false)
   const [busy, setBusy] = useState(false)
   const notify = useStore((s) => s.notify)
+  const wait = useDeployWait((s) => s.wait)
+  const waiting = wait !== null && wait.phase === 'waiting' && !wait.dismissed
 
   const refresh = useCallback(async () => {
     const snap = await fetchDeployStatus()
@@ -33,6 +37,8 @@ export function DeployNowBadge() {
   if (!deployVisible(status) || !status) return null
   const running = status.running
   const label = running ? t('部署中') : `${status.behind}`
+  const fmtWhen = (ms: number) => fmtDateTime(ms, { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false })
+  const why = autoDecisionWhy(status, waiting, fmtWhen)
   const title = offline
     ? t('連不上 daemon（可能正在重啟），這是斷線前的狀態。')
     : running
@@ -41,11 +47,9 @@ export function DeployNowBadge() {
           live: status.live_sha,
           behind: status.behind,
           code: status.code_commits,
-        })
+        }) + (why ? ` ${why.text}` : '')
 
-  const lastWarn = lastAttemptWarning(status, (ms) =>
-    fmtDateTime(ms, { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }),
-  )
+  const lastWarn = lastAttemptWarning(status, fmtWhen)
 
   const confirm = () => {
     setOpen(false)
@@ -93,6 +97,7 @@ export function DeployNowBadge() {
         onConfirm={confirm}
         body={
           <div className="deploy-confirm">
+            <DeployWhy status={status} waiting={waiting} fmtWhen={fmtWhen} />
             <p>
               {t.x('線上 {live} → 上線 {target}（origin/main），共 {behind} 個 commit，其中 {code} 個動到程式碼。', {
                 live: <code>{status.live_sha}</code>,
@@ -107,11 +112,15 @@ export function DeployNowBadge() {
               </p>
             ) : null}
             <ul className="deploy-commits">
-              {status.commits.map((c) => (
-                <li key={c.sha}>
-                  <code>{c.sha}</code> <span title={c.subject}>{c.subject}</span>
-                </li>
-              ))}
+              {status.commits.map((c) => {
+                const st = candidateStateOf(status.auto_decision, c.sha)
+                return (
+                  <li key={c.sha}>
+                    <code>{c.sha}</code> <span title={c.subject}>{c.subject}</span>
+                    {st ? <span className={`deploy-ci deploy-ci-${st}`}>{candidateLabel(st)}</span> : null}
+                  </li>
+                )
+              })}
               {status.commits_truncated ? <li className="deploy-more">{t('…還有 {n} 個', { n: status.behind - status.commits.length })}</li> : null}
             </ul>
             <p className={status.working.length ? 'deploy-working' : undefined}>

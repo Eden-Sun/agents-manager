@@ -3250,7 +3250,8 @@ CLI：`agents-managerd release-triage-check --kind <claude|codex|agy|grok> [--si
 - `GET /api/supervisor/build-inputs` → `{paths,embedded:[{path,symbol}],note}`：會編進 binary 的路徑（含 `docs/goals/agm-supervisor-persona.md`、`docs/goals/agm-responder-persona.md`、`scripts/agm.py`）。
 
 ### 立即部署 `/api/deploy/*`（SPEC §18.2，使用者 2026-09-25）
-- `GET /api/deploy/status` → `{live_sha,live_full,target_sha,target_short,behind,code_commits,code_changed,commits:[{sha,subject}],commits_truncated,running,working:[{bot_id,name,is_supervisor}],log_path,kick_ready,last_attempt,error?}`。
+- `GET /api/deploy/status` → `{live_sha,live_full,target_sha,target_short,behind,code_commits,code_changed,commits:[{sha,subject}],commits_truncated,running,working:[{bot_id,name,is_supervisor}],log_path,kick_ready,last_attempt,auto_decision,error?}`。
+  `auto_decision`＝kick 最近一輪的決定（`supervisor/AGM/daemon-update.decision.json`，SPEC §18.2）：`{checked_at,next_check_at,outcome,stage,detail,message,head_sha,live_sha,target_sha,candidates:[{sha,state}],stale?}`，沒有檔或讀不懂或缺 outcome／checked_at＝`null`；候選最多 20 顆；超過 15 分鐘沒更新才帶 `stale: true`。
   `last_attempt`＝上一趟 `daemon-swap.sh` 換版（`supervisor/AGM/daemon-swap.last.json`，沒有或讀不懂＝`null`）：`{sha,live_sha,started_at,finished_at,outcome,stage,reason,detail,supervisor_rule}`，未知欄位不轉出、空值為 `null`。
   `outcome`：`deployed`（成功，`supervisor_rule` 是浸泡後 supervisor 狀態比對套用的規則，`compared`＝照常比對）、`rolled_back`（已回到舊版）、`forward_fixed`（升了 schema，新版仍在服務）、`rollback_failed`（回復失敗，要人工處理）、`rolling_back`（回滾中，`finished_at:null`）。
   `stage` 是觸發回滾的驗證階段（`session`／`health`／`provenance`／`schema`／`soak`／`supervisor`／`bots`），`reason` 是觸發回滾的原因，`detail` 是回復失敗時的原因。立即部署對話框在 `rolled_back`／`rollback_failed` 時於 commit 清單上方顯示這一行；要上的就是同一顆 sha 時另外提醒。

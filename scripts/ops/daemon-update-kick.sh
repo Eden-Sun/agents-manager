@@ -27,6 +27,40 @@ SWAP="${AGM_SWAP_SCRIPT:-$DEPLOY/scripts/ops/daemon-swap.sh}"
 NICE="${NICE_BIN:-nice}"
 
 log() { echo "$(date '+%F %T') $*" >> "$LOG"; }
+DECISION="$DIR/daemon-update.decision.json"
+DECISION_INTERVAL="${AGM_KICK_INTERVAL_SECS:-300}"
+CANDS=""
+decide() {
+  DEC_OUTCOME="$1" DEC_MSG="$2" DEC_STAGE="${3:-}" DEC_DETAIL="${4:-}" DEC_TARGET="${5:-}" \
+  DEC_HEAD="${HEAD_SHA:-}" DEC_LIVE="${BUILT_FULL:-}" DEC_CANDS="$CANDS" DEC_INTERVAL="$DECISION_INTERVAL" \
+  DEC_LOOKBACK="$CI_LOOKBACK" DEC_FILE="$DECISION" python3 -c '
+import json, os, datetime
+now = datetime.datetime.now(datetime.timezone.utc).replace(microsecond=0)
+fmt = "%Y-%m-%dT%H:%M:%SZ"
+d = {"checked_at": now.strftime(fmt), "outcome": os.environ["DEC_OUTCOME"], "message": os.environ["DEC_MSG"]}
+secs = os.environ.get("DEC_INTERVAL", "").strip()
+if secs.isdigit() and int(secs) > 0:
+    d["next_check_at"] = (now + datetime.timedelta(seconds=int(secs))).strftime(fmt)
+for key, env in (("stage", "DEC_STAGE"), ("detail", "DEC_DETAIL"), ("head_sha", "DEC_HEAD"), ("live_sha", "DEC_LIVE"), ("target_sha", "DEC_TARGET")):
+    v = os.environ.get(env, "").strip()
+    if v:
+        d[key] = v
+cands = []
+for line in os.environ.get("DEC_CANDS", "").splitlines():
+    parts = line.split()
+    if len(parts) == 2:
+        cands.append({"sha": parts[0], "state": parts[1]})
+d["candidates"] = cands[: int(os.environ.get("DEC_LOOKBACK") or 30)]
+path = os.environ["DEC_FILE"]
+tmp = path + ".tmp"
+with open(tmp, "w", encoding="utf-8") as f:
+    json.dump(d, f, ensure_ascii=False)
+    f.write("\n")
+os.replace(tmp, path)
+' 2>>"$LOG" || log "自動部署決定檔寫入失敗（不影響部署）"
+}
+note_check() { decide check_failed "$1" "" "$1"; note_fail "$1"; }
+build_fail() { decide build_failed "$2" "$1" "$2"; note_fail "$2"; }
 . "${0%/*}/kick-common.sh" 2>/dev/null || {
   _m="找不到 ${0%/*}/kick-common.sh，${0##*/} 停擺（它要和 kick 一起裝進 bin/）"
   echo "$(date '+%F %T') ALERT kick_common_missing：$_m" >> "$LOG"; echo "$_m" >&2
@@ -268,32 +302,32 @@ if isinstance(at,str) and at.strip():
   fi
 fi
 
-ORIGIN_URL=$("$GIT" -C "$REPO" remote get-url origin 2>/dev/null) || { note_fail "讀不到 ${REPO} 的 origin URL，建不出專用 checkout"; exit 0; }
+ORIGIN_URL=$("$GIT" -C "$REPO" remote get-url origin 2>/dev/null) || { note_check "讀不到 ${REPO} 的 origin URL，建不出專用 checkout"; exit 0; }
 if [ -e "$DEPLOY" ] && [ ! -d "$DEPLOY/.git" ]; then
   alert deploy_checkout_invalid "專用 checkout 路徑 ${DEPLOY} 已存在但不是 git clone，自動部署停住；請確認該路徑內容後移開它"
-  note_fail "專用 checkout 路徑存在但不是 git clone"
+  note_check "專用 checkout 路徑存在但不是 git clone"
   exit 0
 fi
 if [ ! -d "$DEPLOY/.git" ]; then
   mkdir -p "$(dirname "$DEPLOY")" 2>/dev/null
-  CLONE_STAGE=$(mktemp -d "${DEPLOY}.clone.XXXXXX") || { note_fail "無法建立專用 checkout 的暫存 clone 目錄"; exit 0; }
-  "$GIT" clone -q --no-checkout "$ORIGIN_URL" "$CLONE_STAGE/repo" >> "$LOG" 2>&1 || { note_fail "clone 專用 checkout ${DEPLOY} 失敗"; exit 0; }
+  CLONE_STAGE=$(mktemp -d "${DEPLOY}.clone.XXXXXX") || { note_check "無法建立專用 checkout 的暫存 clone 目錄"; exit 0; }
+  "$GIT" clone -q --no-checkout "$ORIGIN_URL" "$CLONE_STAGE/repo" >> "$LOG" 2>&1 || { note_check "clone 專用 checkout ${DEPLOY} 失敗"; exit 0; }
   if [ -e "$DEPLOY" ] || [ -L "$DEPLOY" ]; then
     alert deploy_checkout_invalid "clone 完成時專用 checkout 路徑 ${DEPLOY} 已被建立；保留既有路徑並丟棄暫存 clone"
-    note_fail "clone 完成時專用 checkout 路徑已被建立"
+    note_check "clone 完成時專用 checkout 路徑已被建立"
     exit 0
   fi
-  mv "$CLONE_STAGE/repo" "$DEPLOY" >> "$LOG" 2>&1 || { note_fail "無法將暫存 clone 移到專用 checkout ${DEPLOY}"; exit 0; }
+  mv "$CLONE_STAGE/repo" "$DEPLOY" >> "$LOG" 2>&1 || { note_check "無法將暫存 clone 移到專用 checkout ${DEPLOY}"; exit 0; }
   log "建好專用 checkout ${DEPLOY}"
 fi
 CHECKOUT_ORIGIN_URL=$("$GIT" -C "$DEPLOY" remote get-url origin 2>/dev/null) || CHECKOUT_ORIGIN_URL=""
 if [ -z "$CHECKOUT_ORIGIN_URL" ] || [ "$CHECKOUT_ORIGIN_URL" != "$ORIGIN_URL" ]; then
   alert deploy_checkout_origin_mismatch "專用 checkout ${DEPLOY} 的 origin 與正式 repo 不同；預期「${ORIGIN_URL}」、實際「${CHECKOUT_ORIGIN_URL:-讀取失敗}」，停止 fetch、建置與部署"
-  note_fail "專用 checkout origin 不符合正式 repo，停止部署"
+  note_check "專用 checkout origin 不符合正式 repo，停止部署"
   exit 0
 fi
-"$GIT" -C "$DEPLOY" fetch -q origin main >> "$LOG" 2>&1 || { note_fail "fetch origin/main 失敗，這輪不動"; exit 0; }
-HEAD_SHA=$("$GIT" -C "$DEPLOY" rev-parse origin/main) || { note_fail "無法讀取 origin/main，跳過"; exit 0; }
+"$GIT" -C "$DEPLOY" fetch -q origin main >> "$LOG" 2>&1 || { note_check "fetch origin/main 失敗，這輪不動"; exit 0; }
+HEAD_SHA=$("$GIT" -C "$DEPLOY" rev-parse origin/main) || { note_check "無法讀取 origin/main，跳過"; exit 0; }
 
 PATHS=""
 [ -x "$AGM" ] && PATHS=$("$AGM" --compact build-inputs 2>/dev/null | python3 -c '
@@ -345,6 +379,7 @@ if [ -n "$LIVE_SHA" ]; then
 fi
 if [ -z "$BUILT_SHA" ] || [ -z "$BUILT_FULL" ]; then
   alert built_unknown "讀不到線上是哪一版（${BUILT} 是「${BUILT_SHA}」，執行中的 daemon 也說不出 commit），不知道從哪裡往上換，自動部署停住。請確認線上 binary 的 short sha 後寫進那個檔"
+  decide check_failed "讀不到線上是哪一版，自動部署停住（請確認線上 binary 的 short sha 後寫進 ${BUILT}）" "" "讀不到線上版本"
   exit 0
 fi
 
@@ -353,18 +388,22 @@ if [ "$NOW" = 1 ]; then
   TARGET=$("$GIT" -C "$DEPLOY" rev-parse --verify --quiet "${NOW_SHA}^{commit}") || TARGET=""
   if [ -z "$TARGET" ] || ! "$GIT" -C "$DEPLOY" merge-base --is-ancestor "$TARGET" origin/main 2>/dev/null; then
     alert now_target_invalid "立即部署的 commit ${NOW_SHA} 不在 origin/main 上（或讀不到），這趟不做"
+    decide check_failed "立即部署的 commit ${NOW_SHA} 不在 origin/main 上（或讀不到）" "" "立即部署的 commit 不在 origin/main"
     drop_now "commit 不在 origin/main"; exit 0
   fi
   if ! "$GIT" -C "$DEPLOY" merge-base --is-ancestor "$BUILT_FULL" "$TARGET" 2>/dev/null; then
     alert now_target_older "線上版本 ${BUILT_SHA} 不是立即部署目標 ${NOW_SHA} 的祖先或同一顆，這趟拒絕降版"
+    decide check_failed "立即部署目標 ${NOW_SHA} 比線上 ${BUILT_SHA} 舊，拒絕降版" "" "target older than live"
     drop_now "target older than live"; exit 0
   fi
   if binary_same "$BUILT_FULL" "$TARGET"; then
+    decide no_code_change "${BUILT_SHA} 到 ${NOW_SHA} 只動到不進 binary 的檔，已經是最新" "" "" "$TARGET"
     drop_now "${BUILT_SHA} 到 ${NOW_SHA} 只動到不進 binary 的檔，已經是最新"; exit 0
   fi
 else
   if binary_same "$BUILT_FULL" "$HEAD_SHA"; then
     log "${BUILT_SHA} 之後沒有會進 binary 的差異，跳過（origin/main ${HEAD_SHA}）"
+    decide no_code_change "${BUILT_SHA} 之後沒有會進 binary 的差異，自動部署不動（只有文件或其他不進 binary 的檔）"
     sync_main_tree
     ops_install_step "$HEAD_SHA" 1
     exit 0
@@ -395,14 +434,16 @@ else
       "$GIT" -C "$DEPLOY" merge-base --is-ancestor "$CAND" "$BUILT_FULL" 2>/dev/null && { REACHED=1; break; }
       binary_same "$BUILT_FULL" "$CAND" && { REACHED=1; break; }
       if [ -f "$REJECTED" ] && grep -qx "$CAND" "$REJECTED"; then
-        log "${CAND} 之前換上去被回滾過，不再挑它"; continue
+        log "${CAND} 之前換上去被回滾過，不再挑它"; CANDS="${CANDS}${CAND} rejected"$'\n'; continue
       fi
       GH_RC=0
       GH_OUT=$("$GH" api "repos/${GH_REPO}/commits/${CAND}/status" -q ".statuses[]|select(.context==\"${CI_CONTEXT}\")|.state" 2>>"$LOG") || GH_RC=$?
       STATE=$(printf '%s\n' "$GH_OUT" | head -1)
       if [ "$GH_RC" -ne 0 ]; then
-        note_fail "問不到 ${CAND} 的 ${CI_CONTEXT} 狀態（gh rc=${GH_RC}），這輪不動"; exit 0
+        note_check "問不到 ${CAND} 的 ${CI_CONTEXT} 狀態（gh rc=${GH_RC}），這輪不動"; exit 0
       fi
+      case "$STATE" in success|pending|failure|error) CSTATE=$STATE ;; *) CSTATE=none ;; esac
+      CANDS="${CANDS}${CAND} ${CSTATE}"$'\n'
       if [ "$STATE" = success ]; then
         TARGET=$CAND
         log "挑到 ${TARGET}（${CI_CONTEXT} success；origin/main ${HEAD_SHA}，線上 ${BUILT_SHA}）"
@@ -412,55 +453,74 @@ else
     done
   fi
   if [ -z "$TARGET" ]; then
+    _first=$(printf '%s' "$CANDS" | awk 'NF==2 && $2!="rejected" {print $1" "$2; exit}')
+    _fsha=${_first%% *}; _fst=${_first#* }; _fsha=$(printf '%s' "$_fsha" | cut -c1-8)
     if [ "$REACHED" = 0 ] && [ "$SEEN" -ge "$CI_LOOKBACK" ]; then
       log "回看上限 ${CI_LOOKBACK} 顆用完，還沒走到線上 ${BUILT_SHA}（${CI_CONTEXT} 綠燈的 commit 可能落在更早的地方）；等下一輪"
+      decide lookback_exhausted "往回看了 ${CI_LOOKBACK} 顆都沒有綠燈的可換版 commit，還沒走到線上 ${BUILT_SHA}（綠燈的 commit 可能在更早的地方）"
     else
       log "往回 ${SEEN} 顆沒有比線上 ${BUILT_SHA} 新、又有會進 binary 的差異、${CI_CONTEXT} 綠燈的 commit，等下一輪"
+      case "$_fst" in
+        failure|error)
+          decide ci_failed "最新的候選 ${_fsha} 的 ${CI_CONTEXT} 是「${_fst}」，往回也沒有綠燈的 commit，等後面有通過的 commit" ;;
+        pending|none)
+          decide waiting_ci "最新的候選 ${_fsha} 的 ${CI_CONTEXT} 是「$([ "$_fst" = pending ] && echo 跑中 || echo 沒有狀態)」，等它有結果再換" ;;
+        *)
+          if printf '%s' "$CANDS" | grep -q ' rejected$'; then
+            decide rejected "往回的候選都是換上去被回滾過的版本，已跳過，不再自動挑它們"
+          else
+            decide no_code_change "往回找不到比線上 ${BUILT_SHA} 新、又動到程式碼的 commit"
+          fi ;;
+      esac
     fi
     exit 0
   fi
 fi
 SHORT=$(printf '%s' "$TARGET" | cut -c1-8)
+decide deploying "挑到 ${SHORT}，建置或換版中" "" "" "$TARGET"
 
 BUILD_MARK="$DEPLOY/target/release/.built-for"
 if [ "$(cat "$BUILD_MARK" 2>/dev/null)" = "$TARGET" ] && [ -x "$DEPLOY/target/release/agents-managerd" ]; then
   log "${SHORT} 已經建好，直接換版"
 else
   rm -f "$BUILD_MARK"
-  "$GIT" -C "$DEPLOY" checkout -q --force --detach "$TARGET" >> "$LOG" 2>&1 || { note_fail "checkout ${SHORT} 失敗"; exit 0; }
+  "$GIT" -C "$DEPLOY" checkout -q --force --detach "$TARGET" >> "$LOG" 2>&1 || { build_fail checkout "checkout ${SHORT} 失敗"; exit 0; }
   "$GIT" -C "$DEPLOY" clean -fdq >> "$LOG" 2>&1 || true
   log "建置 ${SHORT}：web"
-  [ -r "$WEB_BUILDER" ] || { note_fail "找不到配對的 web helper：${WEB_BUILDER}；請同時安裝 kick 與 helper"; now_fail "缺少 web helper"; exit 0; }
-  python3 "$WEB_BUILDER" --web "$DEPLOY/web" --bun "$BUN" >> "$LOG" 2>&1 || { note_fail "web 建置失敗（${SHORT}）"; now_fail "web 建置失敗"; exit 0; }
+  [ -r "$WEB_BUILDER" ] || { note_check "找不到配對的 web helper：${WEB_BUILDER}；請同時安裝 kick 與 helper"; now_fail "缺少 web helper"; exit 0; }
+  python3 "$WEB_BUILDER" --web "$DEPLOY/web" --bun "$BUN" >> "$LOG" 2>&1 || { build_fail web "web 建置失敗（${SHORT}）"; now_fail "web 建置失敗"; exit 0; }
   log "建置 ${SHORT}：daemon（cargo build --release）"
   FAST_ENV=(CARGO_INCREMENTAL=0)
   [ "${AGM_DEPLOY_FAST_BUILD:-1}" = 0 ] || FAST_ENV+=(CARGO_PROFILE_RELEASE_LTO=false)
   ( cd "$DEPLOY" && AM_REAL_CARGO="$CARGO" PATH="$(dirname "$CARGO"):$PATH" "$NICE" -n 10 env ${FAST_ENV[@]+"${FAST_ENV[@]}"} "$CARGO" build --release -p agents-managerd ) >> "$LOG" 2>&1 \
-    || { note_fail "cargo build 失敗（${SHORT}）"; now_fail "cargo build 失敗"; exit 0; }
-  [ -x "$DEPLOY/target/release/agents-managerd" ] || { note_fail "cargo build 沒產出 binary（${SHORT}）"; exit 0; }
+    || { build_fail cargo "cargo build 失敗（${SHORT}）"; now_fail "cargo build 失敗"; exit 0; }
+  [ -x "$DEPLOY/target/release/agents-managerd" ] || { build_fail cargo "cargo build 沒產出 binary（${SHORT}）"; exit 0; }
   echo "$TARGET" > "$BUILD_MARK"
   log "建好 ${SHORT}"
 fi
 echo swap > "$LOCK/phase" 2>/dev/null || log "寫不下部署階段標記，ubuntu-ci 會讓路到換版結束"
 
 OLDHASH=$(shasum -a 256 "$LIVE_BIN" 2>/dev/null | cut -c1-16)
-[ -n "$OLDHASH" ] || { note_fail "讀不到正式 binary ${LIVE_BIN}，不換版"; exit 0; }
-[ -f "$SWAP" ] || { note_fail "找不到換版腳本 ${SWAP}"; exit 0; }
+[ -n "$OLDHASH" ] || { note_check "讀不到正式 binary ${LIVE_BIN}，不換版"; exit 0; }
+[ -f "$SWAP" ] || { note_check "找不到換版腳本 ${SWAP}"; exit 0; }
 log "換版 ${BUILT_SHA} → ${SHORT}"
 SWAP_RC=0
 AGM_DIR="$DIR" AGM_REPO="$REPO" bash "$SWAP" --sha "$TARGET" --old "$BUILT_SHA" --old-hash "$OLDHASH" --owner "$OWNER" --checkout "$DEPLOY" >> "$LOG" 2>&1 || SWAP_RC=$?
 case "$SWAP_RC" in
   0)
+    decide deploying "已換上 ${SHORT}，下一輪重新判斷" "" "" "$TARGET"
     log "已換上 ${SHORT}"
     [ "$NOW" = 1 ] && drop_now "已部署 ${SHORT}"
     sync_main_tree
     ops_install_step "$TARGET" 0
     ;;
   4)
+    decide deploying "daemon 忙碌（或複查不安全），這輪沒換版，下一輪再試" "" "" "$TARGET"
     log "還有人在忙（或複查不安全），這輪沒換版（daemon-swap rc=4）；下一輪再試"
     rm -f "$NOW_FAILS"
     ;;
   6)
+    decide deploying "換上 ${SHORT} 後驗證沒過，但已升 schema 不能放回舊版，已往前修" "" "" "$TARGET"
     if write_built_marker "$SHORT"; then
       alert swap_forward_fixed "換上 ${SHORT} 後驗證沒過，但升過 schema 不能放回舊 binary，已往前修：新 binary 服務中。請看 ${DIR}/daemon-swap.log 確認"
     else
@@ -470,6 +530,7 @@ case "$SWAP_RC" in
     [ "$NOW" = 1 ] && drop_now "往前修"
     ;;
   7)
+    decide rejected "換上 ${SHORT} 失敗、已回滾到 ${BUILT_SHA}，之後不再自動挑它" "" "" "$TARGET"
     if record_rejected "$TARGET"; then
       alert swap_rolled_back "換上 ${SHORT} 失敗、已回滾到 ${BUILT_SHA}；之後不再自動挑這顆。請看 ${DIR}/daemon-swap.log"
     else
@@ -479,16 +540,19 @@ case "$SWAP_RC" in
     [ "$NOW" = 1 ] && drop_now "已回滾"
     ;;
   8)
+    decide deploying "換上 ${SHORT} 成功，但 restart 窗口沒交還" "" "" "$TARGET"
     alert swap_lease_not_released "換上 ${SHORT} 成功，但 restart 窗口沒交還成功，下一次換版可能拿不到窗口。請看 ${DIR}/daemon-swap.log"
     [ "$NOW" = 1 ] && drop_now "已部署 ${SHORT}（窗口沒交還）"
     ;;
   10)
+    decide check_failed "要換上 ${SHORT} 的 binary 內嵌的 sha 對不上，換版中止、線上沒動" "" "新 binary 的內嵌 sha 對不上" "$TARGET"
     alert swap_binary_sha_mismatch "要換上 ${SHORT} 的 binary 內嵌的 sha 不是它（或髒樹建的、或舊 binary 沒內嵌 sha），換版中止、窗口沒拿、線上沒動。請看 ${DIR}/daemon-swap.log"
     ROUND_FAIL="${ROUND_FAIL:-新 binary 的內嵌 sha 對不上 ${SHORT}}"
     rm -f "$BUILD_MARK"
     now_fail "rc=10"
     ;;
   11)
+    decide deploying "新 binary ${SHORT} 已驗證並在線，部署 sha 標記寫入失敗（kick 會修復）" "" "" "$TARGET"
     if write_built_marker "$SHORT"; then
       log "daemon-swap 的部署 sha 標記失敗，kick 已修復為 ${SHORT}"
       alert swap_built_marker_repaired "新 binary ${SHORT} 已驗證並在線；daemon-swap 寫入部署 sha 標記失敗，但 kick 已修復 ${BUILT}"
@@ -499,11 +563,13 @@ case "$SWAP_RC" in
     [ "$NOW" = 1 ] && drop_now "已部署但 marker 曾失敗"
     ;;
   9)
+    decide check_failed "線上 daemon 太舊，沒有 restart-window 路由，自動換版做不了" "" "線上 daemon 太舊，沒有 restart-window 路由"
     alert swap_daemon_too_old "線上 daemon 太舊，沒有 restart-window 路由，自動換版做不了。要先手動換過一次含這條路由的 binary（scripts/ops/README.md）"
     ROUND_FAIL="${ROUND_FAIL:-線上 daemon 太舊，沒有 restart-window 路由}"
     [ "$NOW" = 1 ] && drop_now "daemon 太舊，立即部署做不了"
     ;;
   *)
+    decide check_failed "daemon-swap 失敗 rc=${SWAP_RC}（${SHORT}），細節見 ${DIR}/daemon-swap.log" "" "daemon-swap rc=${SWAP_RC}" "$TARGET"
     note_fail "daemon-swap 失敗 rc=${SWAP_RC}（${SHORT}），細節見 ${DIR}/daemon-swap.log"
     now_fail "rc=${SWAP_RC}"
     ;;

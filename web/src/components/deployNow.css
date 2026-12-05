@@ -72,9 +72,22 @@
 }
 
 .deploy-commits li {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+  white-space: nowrap;
+}
+
+.deploy-commits li > span:not(.deploy-ci) {
+  flex: 1;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
-  white-space: nowrap;
+}
+
+.deploy-commits li > code {
+  flex: none;
 }
 
 .deploy-more {
@@ -109,4 +122,72 @@
 
 .head-deploy:empty {
   display: none;
+}
+
+.deploy-why {
+  margin: 0 0 10px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--accent);
+  border-radius: 6px;
+  background: var(--bg-sunken);
+  font-size: 12.5px;
+}
+
+.deploy-why p {
+  margin: 0;
+}
+
+.deploy-why-head {
+  color: var(--text-faint);
+  font-size: 11.5px;
+}
+
+.deploy-why-text {
+  margin-top: 2px !important;
+  color: var(--text);
+}
+
+.deploy-why.stale {
+  border-left-color: var(--lamp-yellow);
+}
+
+.deploy-why-stale {
+  margin-top: 4px !important;
+  color: var(--lamp-yellow);
+}
+
+.deploy-why-none {
+  margin: 0 0 10px !important;
+  color: var(--text-faint);
+  font-size: 12px;
+}
+
+.deploy-ci {
+  flex: none;
+  padding: 0 5px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  color: var(--text-faint);
+  font-size: 11px;
+}
+
+.deploy-ci-success {
+  border-color: var(--lamp-green);
+  color: var(--lamp-green);
+}
+
+.deploy-ci-pending {
+  border-color: var(--accent);
+  color: var(--accent-ink);
+}
+
+.deploy-ci-failure,
+.deploy-ci-error {
+  border-color: var(--lamp-red, var(--accent));
+  color: var(--lamp-red, var(--accent));
+}
+
+.deploy-ci-rejected {
+  border-style: dashed;
 }

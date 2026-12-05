@@ -1,7 +1,7 @@
 import { rawTransport } from './index'
 import { ApiError } from './types'
 import { L } from './mockText'
-import type { DeployCommit, DeployLastAttempt, DeployRunning, DeployStatus } from '../lib/deployNow'
+import type { DeployAutoDecision, DeployCommit, DeployLastAttempt, DeployRunning, DeployStatus } from '../lib/deployNow'
 
 export interface DeploySnapshot {
   status: DeployStatus | null
@@ -10,6 +10,34 @@ export interface DeploySnapshot {
 
 const str = (v: unknown): string => (typeof v === 'string' ? v : '')
 const num = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) ? v : 0)
+
+function toDecision(raw: unknown): DeployAutoDecision | null {
+  if (typeof raw !== 'object' || raw === null) return null
+  const o = raw as Record<string, unknown>
+  const outcome = str(o.outcome)
+  if (!outcome) return null
+  const nul = (v: unknown): string | null => str(v) || null
+  const candidates = Array.isArray(o.candidates)
+    ? o.candidates
+        .map((c) => (typeof c === 'object' && c !== null ? (c as Record<string, unknown>) : null))
+        .filter((c): c is Record<string, unknown> => c !== null)
+        .map((c) => ({ sha: str(c.sha), state: str(c.state) }))
+        .filter((c) => c.sha !== '' && c.state !== '')
+    : []
+  return {
+    checked_at: nul(o.checked_at),
+    next_check_at: nul(o.next_check_at),
+    outcome,
+    stage: nul(o.stage),
+    detail: nul(o.detail),
+    message: nul(o.message),
+    head_sha: nul(o.head_sha),
+    live_sha: nul(o.live_sha),
+    target_sha: nul(o.target_sha),
+    candidates,
+    stale: o.stale === true,
+  }
+}
 
 function toStatus(raw: unknown): DeployStatus | null {
   if (typeof raw !== 'object' || raw === null) return null
@@ -64,7 +92,65 @@ function toStatus(raw: unknown): DeployStatus | null {
     kick_ready: o.kick_ready !== false,
     error: str(o.error) || null,
     last_attempt,
+    auto_decision: toDecision(o.auto_decision),
   }
+}
+
+const MOCK_SHA = {
+  head: '9f3c2a1d0b7e4c5f8a6d2e1f0c9b8a7d6e5f4c3b',
+  mid: '5e8d7c6a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e',
+  old: '2b4a6c8f0e1d2c3b4a5f6e7d8c9b0a1f2e3d4c5b',
+}
+
+const mockKind = (): string | null => {
+  if (typeof location === 'undefined') return null
+  return new URLSearchParams(location.search).get('mock_deploy') ?? sessionStorage.getItem('mock_deploy')
+}
+
+const mockDecision = (): DeployAutoDecision | null => {
+  const kind = mockKind()
+  const now = Date.now()
+  const iso = (ms: number) => new Date(ms).toISOString()
+  const base = { stage: null, detail: null, message: null, head_sha: MOCK_SHA.head, live_sha: null, target_sha: null }
+  if (kind === 'waiting_ci') {
+    return {
+      ...base,
+      checked_at: iso(now - 2 * 60_000),
+      next_check_at: iso(now + 3 * 60_000),
+      outcome: 'waiting_ci',
+      candidates: [
+        { sha: MOCK_SHA.head, state: 'pending' },
+        { sha: MOCK_SHA.mid, state: 'none' },
+        { sha: MOCK_SHA.old, state: 'success' },
+      ],
+      stale: false,
+    }
+  }
+  if (kind === 'ci_failed') {
+    return {
+      ...base,
+      checked_at: iso(now - 2 * 60_000),
+      next_check_at: iso(now + 3 * 60_000),
+      outcome: 'ci_failed',
+      candidates: [
+        { sha: MOCK_SHA.head, state: 'failure' },
+        { sha: MOCK_SHA.mid, state: 'failure' },
+        { sha: MOCK_SHA.old, state: 'error' },
+      ],
+      stale: false,
+    }
+  }
+  if (kind === 'stale') {
+    return {
+      ...base,
+      checked_at: iso(now - 40 * 60_000),
+      next_check_at: null,
+      outcome: 'waiting_ci',
+      candidates: [{ sha: MOCK_SHA.head, state: 'pending' }],
+      stale: true,
+    }
+  }
+  return null
 }
 
 const mock = (): DeployStatus => ({
@@ -95,6 +181,7 @@ const mock = (): DeployStatus => ({
     reason: L('supervisor status 不健康或未知（stopped）', 'supervisor status unhealthy or unknown (stopped)'),
     detail: null,
   },
+  auto_decision: mockDecision(),
 })
 let mockStarted = false
 

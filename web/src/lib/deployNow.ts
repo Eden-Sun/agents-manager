@@ -23,6 +23,25 @@ export interface DeployLastAttempt {
   detail: string | null
 }
 
+export interface DeployCandidate {
+  sha: string
+  state: string
+}
+
+export interface DeployAutoDecision {
+  checked_at: string | null
+  next_check_at: string | null
+  outcome: string
+  stage: string | null
+  detail: string | null
+  message: string | null
+  head_sha: string | null
+  live_sha: string | null
+  target_sha: string | null
+  candidates: DeployCandidate[]
+  stale: boolean
+}
+
 export interface DeployStatus {
   live_sha: string
   target_sha: string
@@ -38,6 +57,7 @@ export interface DeployStatus {
   kick_ready: boolean
   error: string | null
   last_attempt: DeployLastAttempt | null
+  auto_decision: DeployAutoDecision | null
 }
 
 export function deployVisible(s: DeployStatus | null): boolean {
@@ -75,6 +95,78 @@ export function lastAttemptWarning(s: DeployStatus, fmtWhen: (ms: number) => str
   const target = s.target_sha
   const sameTarget = target.length >= 7 && (a.sha.startsWith(target) || target.startsWith(a.sha))
   return { text, sameTarget }
+}
+
+export interface DeployWhy {
+  text: string
+  stale: boolean
+}
+
+const short = (sha: string | null | undefined): string => (sha ?? '').slice(0, 8)
+
+export function autoDecisionWhy(s: DeployStatus, waiting: boolean, fmtWhen: (ms: number) => string): DeployWhy | null {
+  const d = s.auto_decision
+  if (!d) return null
+  const stale = d.stale
+  if (waiting) return { text: t('已建好，等換版時機（bot 正在送訊息）'), stale }
+  const head = d.candidates[0]
+  const target = short(d.target_sha) || short(s.target_sha)
+  const next = d.next_check_at ? Date.parse(d.next_check_at) : NaN
+  const again = Number.isFinite(next) ? t('，{time} 再檢查', { time: fmtWhen(next) }) : ''
+  let text: string
+  switch (d.outcome) {
+    case 'waiting_ci':
+      text =
+        head?.state === 'pending'
+          ? t('最新的 commit {sha} 的 ubuntu-ci 還在跑，等它有結果再換', { sha: short(head.sha) })
+          : t('最新的 commit {sha} 還沒有 ubuntu-ci 結果，等它有結果再換', { sha: short(head?.sha) })
+      break
+    case 'ci_failed':
+      text = t('最新的 commit {sha} 的 ubuntu-ci 失敗，往回也沒有綠燈的 commit，等後面有通過的 commit', { sha: short(head?.sha) })
+      break
+    case 'deploying':
+      text = t('正在建置或換版 {sha}', { sha: target })
+      break
+    case 'build_failed':
+      text = t('建置 {sha} 失敗（{stage}），下一輪會再試', { sha: target, stage: d.stage ?? '' })
+      break
+    case 'rejected':
+      text = t('往回的候選都是換上去被回滾過的版本，已跳過，不再自動挑它們')
+      break
+    case 'lookback_exhausted':
+      text = t('往回看了 {n} 顆都沒有綠燈的 commit，還沒走到線上版本（綠燈的可能在更早的地方）', { n: d.candidates.length })
+      break
+    case 'no_code_change':
+      text = t('線上之後沒有會進 binary 的差異，不用換版')
+      break
+    case 'check_failed':
+      text = t('檢查失敗：{detail}，這輪不動', { detail: d.detail ?? d.message ?? '' })
+      break
+    default:
+      text = t('kick 回報的狀態「{outcome}」：{message}', { outcome: d.outcome, message: d.message ?? '' })
+  }
+  return { text: text + again, stale }
+}
+
+export function candidateStateOf(d: DeployAutoDecision | null, commitSha: string): string | null {
+  if (!d || !commitSha) return null
+  return d.candidates.find((c) => c.sha.startsWith(commitSha))?.state ?? null
+}
+
+export function candidateLabel(state: string): string {
+  switch (state) {
+    case 'success':
+      return t('通過')
+    case 'pending':
+      return t('跑中')
+    case 'failure':
+    case 'error':
+      return t('失敗')
+    case 'rejected':
+      return t('被回滾過')
+    default:
+      return t('沒有狀態')
+  }
 }
 
 export interface DeployNotice {

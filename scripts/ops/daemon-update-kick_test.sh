@@ -946,5 +946,120 @@ STUB_SWAP_RC=3 run >/dev/null
 check_eq "問不到執行中的 daemon：不改讀磁碟 binary，.built 不動" "$(short "$C0")" "$(cat "$AGM_DIR/daemon-update.built")"
 teardown
 
+dec() { jq -r ".$1 // empty" "$AGM_DIR/daemon-update.decision.json" 2>/dev/null; }
+dec_cands() { jq -r '[.candidates[] | "\(.sha[0:8]) \(.state)"] | join(",")' "$AGM_DIR/daemon-update.decision.json" 2>/dev/null; }
+
+setup
+fake_live "$C0"
+ci "$C3" pending
+run >/dev/null
+check_eq "waiting_ci：最新候選還在跑，決定檔寫 waiting_ci" "waiting_ci" "$(dec outcome)"
+check_eq "waiting_ci：候選清單照問的順序帶出狀態" "$(short "$C3") pending,$(short "$C2") none,$(short "$C1") none" "$(dec_cands)"
+check_eq "waiting_ci：target 不寫" "" "$(dec target_sha)"
+check_eq "waiting_ci：live_sha 是線上版本的完整 sha" "$C0" "$(dec live_sha)"
+check_eq "waiting_ci：head_sha 是 origin/main" "$C3" "$(dec head_sha)"
+check_eq "waiting_ci：checked_at 是 UTC ISO 秒數格式" "1" "$(dec checked_at | grep -cE '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$')"
+check_eq "waiting_ci：next_check_at 是 checked_at＋300 秒" "$(date -u -d "$(dec checked_at) +300 sec" +%Y-%m-%dT%H:%M:%SZ)" "$(dec next_check_at)"
+teardown
+
+setup
+fake_live "$C0"
+ci "$C3" failure
+ci "$C2" success
+run >/dev/null
+check_eq "ci_failed 後往前挑到綠燈＝deploying" "deploying" "$(dec outcome)"
+check_eq "ci_failed 後往前挑到綠燈：target 是綠燈那顆" "$C2" "$(dec target_sha)"
+check_eq "ci_failed 後往前挑到綠燈：候選帶出 failure 與 success" "$(short "$C3") failure,$(short "$C2") success" "$(dec_cands | cut -d, -f1-2)"
+teardown
+
+setup
+fake_live "$C0"
+ci "$C3" failure
+ci "$C2" failure
+ci "$C1" error
+run >/dev/null
+check_eq "ci_failed：最新候選失敗、往回沒有綠燈" "ci_failed" "$(dec outcome)"
+check_eq "ci_failed：沒有 target" "" "$(dec target_sha)"
+check "ci_failed：message 點名最新候選" "$(short "$C3")" <(dec message)
+teardown
+
+setup
+fake_live "$C0"
+ci "$C3" success
+export STUB_GH_FAIL=1
+run >/dev/null
+check_eq "gh 失敗＝check_failed" "check_failed" "$(dec outcome)"
+check "gh 失敗：detail 帶 gh rc" "gh rc=1" <(dec detail)
+unset STUB_GH_FAIL
+teardown
+
+setup
+fake_live "$C0"
+printf '%s\n%s\n%s\n' "$C3" "$C2" "$C1" > "$AGM_DIR/daemon-update.rejected"
+run >/dev/null
+check_eq "rejected：候選全被回滾過就跳過，決定檔寫 rejected" "rejected" "$(dec outcome)"
+check_eq "rejected：候選帶出 rejected 狀態" "$(short "$C3") rejected,$(short "$C2") rejected,$(short "$C1") rejected" "$(dec_cands | cut -d, -f1-3)"
+teardown
+
+setup
+fake_live "$C0"
+ci "$C3" pending
+export AGM_CI_LOOKBACK=2
+run >/dev/null
+check_eq "回看上限用完：lookback_exhausted" "lookback_exhausted" "$(dec outcome)"
+check_eq "回看上限用完：候選最多 CI_LOOKBACK 顆" "2" "$(jq '.candidates | length' "$AGM_DIR/daemon-update.decision.json")"
+unset AGM_CI_LOOKBACK
+teardown
+
+setup
+fake_live "$C0"
+ci "$C3" success
+export STUB_BUN_FAIL=1
+run >/dev/null
+check_eq "web 建置失敗：build_failed" "build_failed" "$(dec outcome)"
+check_eq "web 建置失敗：stage 是 web" "web" "$(dec stage)"
+unset STUB_BUN_FAIL
+teardown
+
+setup
+fake_live "$C0"
+ci "$C3" success
+run >/dev/null
+check_eq "換版成功：決定檔寫 deploying 並帶 target" "deploying" "$(dec outcome)"
+check_eq "換版成功：target 是 C3" "$C3" "$(dec target_sha)"
+teardown
+
+setup
+fake_live "$C0"
+ci "$C3" success
+STUB_SWAP_RC=7 run >/dev/null
+check_eq "換版回滾：決定檔寫 rejected 並帶 target" "rejected" "$(dec outcome)"
+check_eq "換版回滾：target 是 C3" "$C3" "$(dec target_sha)"
+teardown
+
+setup
+fake_live "$C0"
+ci "$C3" success
+STUB_SWAP_RC=9 run >/dev/null
+check_eq "換版失敗（daemon 太舊）：check_failed，detail 說明" "線上 daemon 太舊，沒有 restart-window 路由" "$(dec detail)"
+check_eq "換版失敗（daemon 太舊）：outcome check_failed" "check_failed" "$(dec outcome)"
+teardown
+
+setup
+"$GITBIN" -C "$WORK" reset -q --hard "$C0"; "$GITBIN" -C "$WORK" push -q -f origin HEAD:main
+commit docs/y.md "docs only again" >/dev/null
+run >/dev/null
+check_eq "只動不進 binary 的檔：no_code_change" "no_code_change" "$(dec outcome)"
+teardown
+
+setup
+fake_live "$C0"
+ci "$C3" success
+export AGM_KICK_INTERVAL_SECS=abc
+run >/dev/null
+check_eq "間隔讀不到：next_check_at 省略" "" "$(dec next_check_at)"
+unset AGM_KICK_INTERVAL_SECS
+teardown
+
 echo "$PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

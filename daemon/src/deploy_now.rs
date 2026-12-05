@@ -32,6 +32,12 @@ pub const REQUEST_FILE: &str = "daemon-update.now.json";
 pub const LOG_FILE: &str = "daemon-update.log";
 /// `daemon-swap.sh` 每趟換版的最後結果（回滾當下先寫 `rolling_back`，收尾覆寫成最終結果）；獨立於會被清掉的請求檔。
 pub const LAST_ATTEMPT_FILE: &str = "daemon-swap.last.json";
+/// kick 每一輪寫一次：為什麼這輪沒有部署（或正在部署哪一顆）。獨立於請求檔，不會被清掉。
+pub const DECISION_FILE: &str = "daemon-update.decision.json";
+/// 決定檔超過這麼久沒更新就標 `stale`：kick 是每 5 分鐘一輪的排程，過久沒寫代表它可能沒在跑。
+const DECISION_STALE_SECS: i64 = 15 * 60;
+/// 決定檔裡的候選清單最多帶出這麼多顆（kick 端的回看上限可能更大）。
+const DECISION_CANDIDATES_MAX: usize = 20;
 pub const KICK_SCRIPT: &str = "bin/daemon-update-kick.sh";
 pub const LAUNCHD_LABEL: &str = "com.agm.daemon-update";
 /// Linux 上同一個 job 的 systemd user unit（`scripts/ops/systemd/`，issue #677）。
@@ -257,6 +263,36 @@ pub fn last_attempt(agm_dir: &Path) -> Option<Value> {
     Some(Value::Object(out))
 }
 
+/// kick 最近一輪的決定（見 [`DECISION_FILE`]）；檔不在、讀不懂、缺 outcome 或 checked_at 時回 `None`。
+/// 只轉出已知欄位；候選清單丟掉沒有 sha／state 的項目，最多 [`DECISION_CANDIDATES_MAX`] 顆。
+pub fn auto_decision(agm_dir: &Path, now: chrono::DateTime<chrono::Utc>) -> Option<Value> {
+    let v: Value = serde_json::from_str(&std::fs::read_to_string(agm_dir.join(DECISION_FILE)).ok()?).ok()?;
+    let text = |k: &str| v.get(k).and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty());
+    text("outcome")?;
+    let checked = chrono::DateTime::parse_from_rfc3339(text("checked_at")?).ok()?;
+    let mut out = serde_json::Map::new();
+    for k in ["checked_at", "next_check_at", "outcome", "stage", "detail", "message", "head_sha", "live_sha", "target_sha"] {
+        out.insert(k.into(), text(k).map_or(Value::Null, |s| json!(s)));
+    }
+    let candidates: Vec<Value> = v
+        .get("candidates")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|c| {
+            let sha = c.get("sha")?.as_str()?.trim();
+            let state = c.get("state")?.as_str()?.trim();
+            (!sha.is_empty() && !state.is_empty()).then(|| json!({"sha": sha, "state": state}))
+        })
+        .take(DECISION_CANDIDATES_MAX)
+        .collect();
+    out.insert("candidates".into(), json!(candidates));
+    if now.signed_duration_since(checked).num_seconds() > DECISION_STALE_SECS {
+        out.insert("stale".into(), json!(true));
+    }
+    Some(Value::Object(out))
+}
+
 /// 使用者按了「立即部署」＝這次部署不等工作中的 bot（使用者 2026-10-30：「不用等沒有 bot 在工作吧」）：
 /// 請求檔還在、而且這張是 daemon-swap 為**同一顆 sha** 開的自動核准，就跟等滿門檻一樣放寬——working 不擋，
 /// 送達臨界區、別人的租約、讀不到狀態照樣擋（`maintenance::escalation_for`）。例行自動部署不受影響。
@@ -325,6 +361,7 @@ pub async fn status(app: &(impl crate::capabilities::Db + crate::supervisor::por
     out["log_path"] = json!(ctx.agm_dir.join(LOG_FILE));
     out["kick_ready"] = json!(kick_ready(&ctx.agm_dir).is_ok());
     out["last_attempt"] = last_attempt(&ctx.agm_dir).unwrap_or(Value::Null);
+    out["auto_decision"] = auto_decision(&ctx.agm_dir, chrono::Utc::now()).unwrap_or(Value::Null);
     Ok(out)
 }
 
@@ -587,6 +624,78 @@ mod tests {
         assert_eq!(la["reason"], "supervisor status 不健康或未知（stopped）");
         assert_eq!(la["detail"], Value::Null);
         assert!(la.get("extra").is_none(), "只轉出已知欄位");
+    }
+
+    fn decision_at(agm_dir: &Path, body: &str) {
+        std::fs::write(agm_dir.join(DECISION_FILE), body).unwrap();
+    }
+
+    fn now_utc() -> chrono::DateTime<chrono::Utc> {
+        chrono::DateTime::parse_from_rfc3339("2026-12-05T05:00:00Z").unwrap().with_timezone(&chrono::Utc)
+    }
+
+    #[tokio::test]
+    async fn auto_decision_reads_the_kick_record_and_drops_unknown_fields() {
+        let f = fixture().await;
+        decision_at(
+            &f.ctx.agm_dir,
+            r#"{"checked_at":"2026-12-05T04:58:00Z","next_check_at":"2026-12-05T05:03:00Z","outcome":"waiting_ci","message":"最新的候選 ef7a0a16 的 ubuntu-ci 還在跑","head_sha":"aaaa","live_sha":"bbbb","candidates":[{"sha":"ef7a0a16","state":"pending"},{"sha":"","state":"none"},{"sha":"c0ffee","state":"success"}],"extra":1}"#,
+        );
+        let v = auto_decision(&f.ctx.agm_dir, now_utc()).expect("有決定檔就要讀得出來");
+        assert_eq!(v["outcome"], "waiting_ci");
+        assert_eq!(v["checked_at"], "2026-12-05T04:58:00Z");
+        assert_eq!(v["next_check_at"], "2026-12-05T05:03:00Z");
+        assert_eq!(v["message"], "最新的候選 ef7a0a16 的 ubuntu-ci 還在跑");
+        assert_eq!(v["head_sha"], "aaaa");
+        assert_eq!(v["target_sha"], Value::Null);
+        assert_eq!(v["stage"], Value::Null);
+        assert_eq!(v["candidates"], json!([{"sha": "ef7a0a16", "state": "pending"}, {"sha": "c0ffee", "state": "success"}]), "沒有 sha 的候選不列");
+        assert!(v.get("extra").is_none(), "只轉出已知欄位");
+        assert!(v.get("stale").is_none(), "新鮮的決定檔不標 stale");
+    }
+
+    #[tokio::test]
+    async fn auto_decision_is_null_for_missing_broken_or_untimed_records() {
+        let f = fixture().await;
+        assert!(auto_decision(&f.ctx.agm_dir, now_utc()).is_none(), "沒有檔＝沒有決定");
+        decision_at(&f.ctx.agm_dir, "{not json");
+        assert!(auto_decision(&f.ctx.agm_dir, now_utc()).is_none(), "壞掉的檔不算");
+        decision_at(&f.ctx.agm_dir, r#"{"checked_at":"2026-12-05T04:58:00Z","message":"沒有 outcome"}"#);
+        assert!(auto_decision(&f.ctx.agm_dir, now_utc()).is_none(), "沒有 outcome 不算");
+        decision_at(&f.ctx.agm_dir, r#"{"outcome":"waiting_ci","message":"沒有時間"}"#);
+        assert!(auto_decision(&f.ctx.agm_dir, now_utc()).is_none(), "沒有 checked_at 無從判斷新舊");
+        decision_at(&f.ctx.agm_dir, r#"{"checked_at":"不是時間","outcome":"waiting_ci"}"#);
+        assert!(auto_decision(&f.ctx.agm_dir, now_utc()).is_none(), "checked_at 讀不懂不算");
+    }
+
+    #[tokio::test]
+    async fn auto_decision_marks_a_record_older_than_fifteen_minutes_stale() {
+        let f = fixture().await;
+        decision_at(&f.ctx.agm_dir, r#"{"checked_at":"2026-12-05T04:44:59Z","outcome":"deploying"}"#);
+        let v = auto_decision(&f.ctx.agm_dir, now_utc()).unwrap();
+        assert_eq!(v["stale"], true, "15 分鐘零 1 秒沒更新就是 stale");
+        decision_at(&f.ctx.agm_dir, r#"{"checked_at":"2026-12-05T04:45:01Z","outcome":"deploying"}"#);
+        let v = auto_decision(&f.ctx.agm_dir, now_utc()).unwrap();
+        assert!(v.get("stale").is_none(), "15 分鐘內不 stale");
+    }
+
+    #[tokio::test]
+    async fn auto_decision_keeps_at_most_twenty_candidates() {
+        let f = fixture().await;
+        let cands: Vec<Value> = (0..25).map(|i| json!({"sha": format!("{i:08x}"), "state": "none"})).collect();
+        let body = json!({"checked_at": "2026-12-05T04:59:00Z", "outcome": "lookback_exhausted", "candidates": cands});
+        decision_at(&f.ctx.agm_dir, &body.to_string());
+        let v = auto_decision(&f.ctx.agm_dir, now_utc()).unwrap();
+        assert_eq!(v["candidates"].as_array().unwrap().len(), 20);
+    }
+
+    #[tokio::test]
+    async fn status_carries_the_auto_decision_and_null_without_one() {
+        let f = fixture().await;
+        assert_eq!(status(&f.env.app, &f.ctx).await.unwrap()["auto_decision"], Value::Null);
+        decision_at(&f.ctx.agm_dir, r#"{"checked_at":"2026-12-05T04:59:00Z","outcome":"ci_failed","message":"x"}"#);
+        let st = status(&f.env.app, &f.ctx).await.unwrap();
+        assert_eq!(st["auto_decision"]["outcome"], "ci_failed");
     }
 
     #[tokio::test]
