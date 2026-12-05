@@ -32,10 +32,21 @@ export function phoneAskTurn(list: readonly Message[], latestCompletedTurnId: st
   if (!latestCompletedTurnId) return null
   for (let i = list.length - 1; i >= 0; i--) {
     const m = list[i]
-    if (m.role !== 'user') continue
+    if (m.role !== 'user' || m.relay_from) continue
     return m.turn_id === latestCompletedTurnId ? latestCompletedTurnId : null
   }
   return null
+}
+
+export function lastAskOf(list: readonly Message[], turnId: string): Message | null {
+  let newest: Message | null = null
+  for (let i = list.length - 1; i >= 0; i--) {
+    const m = list[i]
+    if (m.role !== 'user' || m.relay_from) continue
+    if (m.turn_id === turnId) return m
+    if (!newest) newest = m
+  }
+  return newest
 }
 
 export function withdrawnNote(text: string, awaitedStart: boolean): string {

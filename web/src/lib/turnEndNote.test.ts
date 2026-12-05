@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { interruptSuffix, phoneAskTurn, turnEndOf, turnEnds, withdrawnNote } from './turnEndNote.ts'
+import { interruptSuffix, lastAskOf, phoneAskTurn, turnEndOf, turnEnds, withdrawnNote } from './turnEndNote.ts'
 
 const m = (id: string, role: string, turn: string, content = '') => ({ id, role, turn_id: turn, content }) as never
 
@@ -10,6 +10,24 @@ test('completed 回合後面有被撤回／中斷的新訊息：不顯示舊題'
   assert.equal(phoneAskTurn(list.slice(0, 2), 'old'), 'old')
   assert.equal(phoneAskTurn([...list.slice(0, 2), m('s9', 'system', 'old', 'x')], 'old'), 'old', '系統訊息不算新提問')
   assert.equal(phoneAskTurn(list, null), null)
+})
+
+const user = (id: string, turn: string) => ({ id, role: 'user', turn_id: turn, content: id, relay_from: null }) as never
+const relay = (id: string, turn: string) => ({ id, role: 'user', turn_id: turn, content: id, relay_from: 'bot-x' }) as never
+const reply = (id: string, turn: string) => ({ id, role: 'assistant', turn_id: turn, content: id }) as never
+
+test('phoneAskTurn 略過 relay 來的訊息：最近的使用者提問所屬回合才算', () => {
+  assert.equal(phoneAskTurn([user('u1', 't1'), reply('a1', 't1'), relay('r2', 't2'), reply('a2', 't2')], 't2'), null, '只有 relay 的回合不顯示提問')
+  assert.equal(phoneAskTurn([user('u1', 't1'), reply('a1', 't1'), relay('r2', 't2'), reply('a2', 't2')], 't1'), 't1', '最近的使用者提問是 t1')
+  assert.equal(phoneAskTurn([relay('r1', 't1'), reply('a1', 't1')], 't1'), null, '沒有任何使用者提問')
+})
+
+test('lastAskOf：relay 觸發的回合退回使用者最近的提問', () => {
+  const list = [user('u1', 't1'), reply('a1', 't1'), relay('r2', 't2'), reply('a2', 't2')]
+  assert.equal(lastAskOf(list, 't2')?.id, 'u1')
+  assert.equal(lastAskOf(list, 't1')?.id, 'u1')
+  assert.equal(lastAskOf([relay('r1', 't1'), reply('a1', 't1')], 't1'), null, '沒有任何使用者提問')
+  assert.equal(lastAskOf([user('u1', 't1'), reply('a1', 't1'), user('u2', 't2')], 't2')?.id, 'u2', '使用者發起的回合照舊')
 })
 
 test('辨認撤回與中斷的系統說明', () => {

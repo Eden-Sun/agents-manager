@@ -3976,6 +3976,26 @@ export class MockTransport implements Transport {
     return id
   }
 
+  enterRelayAsk(botId?: string): string | null {
+    const id = botId && this.activeRun(botId) ? botId : this.bots.find((b) => b.kind === 'claude' && this.activeRun(b.id))?.id
+    const run = id ? this.activeRun(id) : undefined
+    if (!id || !run) return null
+    const self = this.bots.find((b) => b.id === id)
+    const from = this.bots.find((b) => b.id !== id && b.project_id === self?.project_id) ?? this.bots.find((b) => b.id !== id)
+    const conversation_id = this.conv(id)
+    const asked: MockTurn = { id: ulid('turn'), conversation_id, run_id: run.id, bot_id: id, origin: 'web', status: 'completed', delivery: 'ok', client_request_id: null, created_at: now(), completed_at: now() }
+    this.turns.push(asked)
+    this.addMessage({ conversation_id, turn_id: asked.id, bot_id: id, role: 'user', content: L('請把 README 的安裝步驟核對一遍', 'Please double-check the README install steps'), source: 'web', incomplete: 0 })
+    this.addMessage({ conversation_id, turn_id: asked.id, bot_id: id, role: 'assistant', content: Array.from({ length: 14 }, (_, i) => L(`第 ${i + 1} 點：已核對安裝步驟，兩處要修。`, `Point ${i + 1}: install steps checked, two spots need fixing.`)).join('\n\n'), source: 'hook', incomplete: 0 })
+    const relayed: MockTurn = { ...asked, id: ulid('turn'), status: 'in_flight', completed_at: null, created_at: now() }
+    this.turns.push(relayed)
+    this.addMessage({ conversation_id, turn_id: relayed.id, bot_id: id, role: 'user', content: L('請順便把 Windows 的安裝段落也補上，做完回報。', 'Also add the Windows install section, then report back.'), source: 'web', incomplete: 0, relay_from: from?.id ?? null })
+    setAgentStatus(run, 'working')
+    this.emit('turn_updated', { bot_id: id, turn: relayed })
+    this.emitBotStatus(id)
+    return id
+  }
+
   enterSurveyEn(botId?: string): string | null {
     const running =
       botId && this.activeRun(botId) ? botId : this.bots.find((b) => b.kind === 'claude' && this.activeRun(b.id))?.id
@@ -4644,6 +4664,7 @@ function installDevHelpers(mock: MockTransport) {
       mock.enterCodexAsync(botIdOrName ? (mock.botIdByName(botIdOrName) ?? botIdOrName) : undefined),
     surveyEn: (botIdOrName?: string) => mock.enterSurveyEn(botIdOrName ? (mock.botIdByName(botIdOrName) ?? botIdOrName) : undefined),
     readme: () => mock.readmeScene(),
+    relayAsk: (botIdOrName?: string) => mock.enterRelayAsk(botIdOrName ? (mock.botIdByName(botIdOrName) ?? botIdOrName) : undefined),
     twoAsk: (botIdOrName?: string) => mock.enterTwoAsk(botIdOrName ? (mock.botIdByName(botIdOrName) ?? botIdOrName) : undefined),
     bulletAsk: (botIdOrName?: string) =>
       mock.enterBulletAsk(botIdOrName ? (mock.botIdByName(botIdOrName) ?? botIdOrName) : undefined),

@@ -107,8 +107,7 @@ import { compactTokens } from '../lib/composerCost'
 import { COMPACTING_LABEL } from './lampLabel'
 import { GPT_61_SOL_CONTEXT_WINDOW, effectiveModelOf, sol500kContext, solWindowApplies } from '../lib/codexContextWindow'
 import { ChildNoticeMessages } from './ChildNoticeMessages'
-import { childNotice } from '../lib/childNotice'
-import { interruptSuffix, phoneAskTurn, turnEnds, type TurnEnd } from '../lib/turnEndNote'
+import { interruptSuffix, lastAskOf, phoneAskTurn, turnEnds, type TurnEnd } from '../lib/turnEndNote'
 import { msg, t, useT } from '../lib/i18n'
 import './chatPanel.css'
 import { pctOf } from '../lib/claudeContext'
@@ -636,17 +635,6 @@ export function AbandonTurnAction({ botId }: { botId: string }) {
   )
 }
 
-function lastAskOf(list: Message[], turnId: string): Message | null {
-  let newest: Message | null = null
-  for (let i = list.length - 1; i >= 0; i--) {
-    const m = list[i]
-    if (m.role !== 'user') continue
-    if (m.turn_id === turnId) return m
-    if (!newest) newest = m
-  }
-  return newest
-}
-
 const FLASH_MS = 1600
 
 function useMsgVisible(boxRef: RefObject<HTMLDivElement | null>, msgId: string | null, listLen: number): boolean {
@@ -705,8 +693,7 @@ function MessageList({ botId }: { botId: string }) {
     ? (!working && !inFlight && completedAnswered ? phoneAskTurn(list, latestCompletedTurnId) : null)
     : inFlightTurnId
   const recentIds = useMemo(() => new Set((messages ?? []).slice(-AUTO_TRANSLATE_RECENT).map((m) => m.id)), [messages])
-  const ask = turnId ? lastAskOf(list, turnId) : null
-  const lastAsk = ask && !childNotice(ask) ? ask : null
+  const lastAsk = turnId ? lastAskOf(list, turnId) : null
   const askVisible = useMsgVisible(tail.ref, lastAsk?.id ?? null, list.length)
 
   const jumpTo = (id: string): boolean => {
