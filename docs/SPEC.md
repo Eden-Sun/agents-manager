@@ -4439,6 +4439,7 @@ daemon 重啟後 re-arm 的 poller 走同一條路，不需要記憶體裡的 ho
 ### 12a.4b claude 2.1.337：`∷` 通知列與數字開頭的訊息（#2302、#2303）
 - 2.1.337 起警告、錯誤與通知多半以 `∷`（U+2237）開頭（`∷ API Error: 400 …`、`∷ Interrupted · …`），工具輸出與 slash 結果仍是 `⎿`。行首記號集中在 `am_base::capture::claude::NOTICE_MARK`；認橫幅（`turn_error::banner_start`）、未登入（`tui_prompts::is_not_logged_in_reply`、`norm_line`）、回覆切割（`is_status_chrome`）、回音續行（`screen::echo_continuation`）、選單底下的輸出（`is_agent_output_line`）、自動續行摘要（`api_error_nudge::summary`）都認它。舊版（`⎿`）照舊通過。
 - 2.1.337 真畫面 fixture：`lifecycle/fixtures/claude-2.1.337-*.txt`（權限框 Bash／Edit／Write／Fetch、危險 rm、AskUserQuestion、未登入、`∷ API Error: 400`）與 `rewind/claude_2.1.337_rewind_menu_current.txt`。權限框與危險 rm 現行判讀不用改；頂層 `Exit plan mode?` 框（實測過，沒存 fixture）不是 `Plan`（`is_plan_approval_dialog` 只認子 agent 的卡片），會落在一般選單 `awaits_menu_choice`。
+- 數字開頭的 claude 訊息（`1. 先做…`）：一般輸入實測原文送達、只一次。2.1.337 的 AskUserQuestion 開著時單獨送 `2` 會直接選第 2 項，所以選單開著時送字照舊不送（`claude_open_choice_menu`）。問卷（`1: Bad 2: Fine 3: Good 0: Dismiss`）開著時，數字會被當成答案：`delivery::claude_survey_takes_digits` 讓這種訊息先等（`NotAttempted feedback_survey_open`），問卷收掉後照常送；問卷本身無法在測試環境叫出，這條只有單元測試（畫面為手寫的 2.1.332 格式）。
 
 ### 12a.5 信任：預寫，不代按
 `trust::store_path("agy")` ＝ `~/.gemini/antigravity-cli/settings.json`（只認 `$HOME`），`trustedWorkspaces`（絕對路徑陣列，接受信任框後 agy 自己寫的鍵）merge 進去、已在就不重寫、讀不懂就不覆寫。`pretrust_for_start` 在開 pane 之前寫；沒寫成只記 warn，信任框出現時走 §12a.4（blocked，不代按）。

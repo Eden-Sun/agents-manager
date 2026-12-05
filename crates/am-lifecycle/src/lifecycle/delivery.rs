@@ -899,6 +899,12 @@ const BRACKETED_PASTE_CLOSE: &str = "\x1b[201~";
 
 /// agy 空輸入列的第一個 `?`（開快捷鍵說明）、`!`（進 bash 模式並吃掉字元）、`@`（開檔案選單）會被當成快捷鍵而不進輸入列；用 bracketed paste 包住那一個字元，其餘照舊直送，原文一字不改。
 /// Codex 用貼上時的開頭空格略過 slash 指令辨識，送出時會去掉這個空格。
+/// 2.1.337 的問卷（`1: Bad 2: Fine 3: Good 0: Dismiss`）開著時，數字鍵直接作答；開頭是數字的 claude 訊息
+/// 此時送出會被當成問卷答案而吃掉。這種情況先不打字，等問卷被收掉再送（#2303）。
+pub(super) fn claude_survey_takes_digits(kind: &str, text: &str, screen: &str) -> bool {
+    kind == "claude" && text.starts_with(|c: char| c.is_ascii_digit()) && crate::tui_prompts::is_feedback_survey(screen)
+}
+
 pub(super) fn send_pieces(kind: &str, text: &str) -> Vec<String> {
     if kind == "codex" && text.starts_with('/') && text.contains('\n') {
         return vec![format!(" {text}")];
@@ -1005,6 +1011,9 @@ pub async fn type_text(
             tokio::time::sleep(pane_settle(Duration::from_millis(TYPE_SETTLE_MS))).await;
             before = read().await?;
         }
+    }
+    if claude_survey_takes_digits(&bot.kind, text, &before) {
+        return Ok(Typing::Done(Delivered::NotAttempted { reason: "feedback_survey_open", retry: true }));
     }
     if let Err(not) = composer_ready(app, run, &bot.kind, &before).await {
         return Ok(Typing::Done(not));
@@ -1535,6 +1544,16 @@ mod tests {
         assert!(super::may_press_retry_submit("codex", LONG_SCREEN, text, false, false), "第一次 Enter 沒生效：補按一次");
         assert!(!super::may_press_retry_submit("codex", LONG_SCREEN, text, false, true), "已經補按過就不再按");
         assert!(!super::may_press_retry_submit("codex", LONG_SCREEN, text, true, false), "已有送達證據不按");
+    }
+
+    #[test]
+    fn a_digit_led_claude_message_waits_while_the_feedback_survey_is_open() {
+        const SURVEY: &str = "⏺ How is Claude doing this session? (optional)\n  1: Bad    2: Fine   3: Good   0: Dismiss\n\n────────────────────\n❯\n────────────────────\n  user | desk | 5h:87%\n";
+        assert!(super::claude_survey_takes_digits("claude", "1. 先做", SURVEY));
+        assert!(super::claude_survey_takes_digits("claude", "2", SURVEY));
+        assert!(!super::claude_survey_takes_digits("claude", "先做 1. 再說", SURVEY), "開頭不是數字就不擋");
+        assert!(!super::claude_survey_takes_digits("claude", "1. 先做", "❯ \n────\n"), "沒有問卷就照送");
+        assert!(!super::claude_survey_takes_digits("codex", "1. 先做", SURVEY));
     }
 
     #[test]
