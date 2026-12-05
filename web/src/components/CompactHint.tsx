@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react'
 import * as api from '../api'
 import { ApiError } from '../api/types'
-import { compactHintOf, COMPACT_HINT_TOKENS, readCompactHintDismissed, usedTokensOf, writeCompactHintDismissed } from '../lib/compactHint'
+import { compactHintOf, COMPACT_HINT_TOKENS, readCompactHintDismissed, tokenAmountLabel, usedTokensOf, writeCompactHintDismissed } from '../lib/compactHint'
 import { compactRefusal } from '../lib/compactRefusal'
-import { useT } from '../lib/i18n'
+import { useLang, useT } from '../lib/i18n'
 import { useStore } from '../store/store'
 import './compactHint.css'
 
@@ -11,6 +11,7 @@ const SENDING_MAX_MS = 30_000
 
 export function CompactHint({ botId }: { botId: string }) {
   const t = useT()
+  const lang = useLang()
   const bot = useStore((s) => s.bots.find((b) => b.id === botId) ?? null)
   const run = useStore((s) => s.runs[botId] ?? null)
   const notify = useStore((s) => s.notify)
@@ -44,6 +45,7 @@ export function CompactHint({ botId }: { botId: string }) {
     compacting,
     usedTokens,
     windowTokens: run?.prompt_cache?.context_size ?? null,
+    derivedLimitTokens: run?.status?.context_limit_tokens ?? null,
     dismissed,
   })
   if (!hint) return null
@@ -64,11 +66,14 @@ export function CompactHint({ botId }: { botId: string }) {
     writeCompactHintDismissed(botId, true)
     setDismissed(true)
   }
-  const used = Math.floor(hint.usedTokens / 10_000)
+  const used = tokenAmountLabel(hint.usedTokens, lang)
+  const limit = hint.limitTokens !== null ? tokenAmountLabel(hint.limitTokens, lang) : null
   const text =
-    hint.limitTokens !== null
-      ? t('context 已 {n} 萬（自動壓縮在 {limit} 萬），建議壓縮', { n: used, limit: Math.round(hint.limitTokens / 10_000) })
-      : t('context 已 {n} 萬，建議壓縮', { n: used })
+    hint.limitKind === 'window' && limit !== null
+      ? t('context 已 {used}（context 上限 {limit}），建議壓縮', { used, limit })
+      : hint.limitKind === 'auto' && limit !== null
+        ? t('context 已 {used}（自動壓縮在 {limit}），建議壓縮', { used, limit })
+        : t('context 已 {used}，建議壓縮', { used })
 
   return (
     <div className="compact-hint" role="status">

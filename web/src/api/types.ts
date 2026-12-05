@@ -457,6 +457,7 @@ export interface StatusInfo {
   context_used_pct: number | null
   context_used_tokens: number | null
   context_size: number | null
+  context_limit_tokens?: number | null
   context_unknown: boolean
   five_hour_pct: number | null
   five_hour_resets_at: number | null

@@ -70,6 +70,7 @@ import {
 import { identityRowKey } from '../store/identityRows'
 import { byTime } from '../store/lists'
 import { claudeContextReading } from '../lib/claudeContext'
+import { autoCompactLimit } from '../lib/compactHint'
 
 type Rec = Record<string, unknown>
 
@@ -473,6 +474,7 @@ export function toStatusInfo(v: unknown): StatusInfo | null {
     context_used_pct: claudeCtx ? claudeCtx.pct : numOrNull(pick(ctx, 'used_percentage')),
     context_used_tokens: claudeCtx ? claudeCtx.tokens : numOrNull(pick(ctx, 'total_input_tokens')),
     context_size: numOrNull(pick(ctx, 'context_window_size')),
+    context_limit_tokens: typeof raw.version === 'string' && raw._agm_statusline !== true ? autoCompactLimit(numOrNull(pick(ctx, 'total_input_tokens')), numOrNull(pick(ctx, 'used_percentage')), raw.version) : null,
     context_unknown: raw._agm_context_unknown === true,
     five_hour_pct: numOrNull(pick(five, 'used_percentage')),
     five_hour_resets_at: numOrNull(pick(five, 'resets_at')),

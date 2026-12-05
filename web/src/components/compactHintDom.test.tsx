@@ -2,6 +2,7 @@ import test, { after, afterEach, before } from 'node:test'
 import assert from 'node:assert/strict'
 import { act, click, mockApi, mount, setupDom, teardownDom, unmountAll } from '../testing/domHarness'
 import { resetStoreForTest, useStore } from '../store/store'
+import { setLangOverride } from '../lib/i18n'
 import { CompactHint } from './CompactHint'
 
 before(setupDom)
@@ -38,18 +39,26 @@ test('a primary claude bot at 300k shows the hint with the used amount and the 4
   assert.ok(button(el, '壓縮'))
 })
 
-test('a primary codex bot shows the hint from its prompt-cache reading and its own window', async () => {
+test('a claude bot with a statusLine-derived auto-compact point shows that point, not 40 萬', async () => {
+  setBot(bot(), run({ status: { context_used_tokens: 310_000, context_limit_tokens: 512_000 } }))
+  const el = await mount(<CompactHint botId="bot-1" />)
+  assert.match(text(el), /自動壓縮在 51\.2 萬/)
+  assert.doesNotMatch(text(el), /40 萬/)
+})
+
+test('a primary codex bot shows the hint from its prompt-cache reading with a context limit, not an auto-compact point', async () => {
   setBot(bot({ kind: 'codex' }), run({ status: null, prompt_cache: { context_used_tokens: 350_000, context_size: 1_000_000 } }))
   const el = await mount(<CompactHint botId="bot-1" />)
   assert.match(text(el), /35 萬/)
-  assert.match(text(el), /自動壓縮在 100 萬/)
+  assert.match(text(el), /context 上限 100 萬/)
+  assert.doesNotMatch(text(el), /自動壓縮/)
   assert.ok(button(el, '壓縮'))
 })
 
 test('a primary codex bot with no known window shows the hint without a bracket', async () => {
   setBot(bot({ kind: 'codex' }), run({ status: null, prompt_cache: { context_used_tokens: 320_000, context_size: null } }))
   const el = await mount(<CompactHint botId="bot-1" />)
-  assert.match(text(el), /context 已 32 萬，建議壓縮/)
+  assert.equal(text(el), 'context 已 32 萬，建議壓縮')
 })
 
 test('a primary agy bot shows the hint at 300k and offers the compact button', async () => {
@@ -57,6 +66,21 @@ test('a primary agy bot shows the hint at 300k and offers the compact button', a
   const el = await mount(<CompactHint botId="bot-1" />)
   assert.match(text(el), /自動壓縮在 40 萬/)
   assert.ok(button(el, '壓縮'))
+})
+
+test('English shows the same amounts in K with the context limit wording', async () => {
+  setLangOverride('en')
+  try {
+    setBot(bot({ kind: 'codex' }), run({ status: null, prompt_cache: { context_used_tokens: 350_000, context_size: 1_000_000 } }))
+    const el = await mount(<CompactHint botId="bot-1" />)
+    assert.equal(text(el), 'Context at 350K (context limit 1M), consider compacting')
+    await unmountAll()
+    setBot(bot(), run({ status: { context_used_tokens: 310_000, context_limit_tokens: 512_000 } }))
+    const claude = await mount(<CompactHint botId="bot-1" />)
+    assert.equal(text(claude), 'Context at 310K (auto-compact at 512K), consider compacting')
+  } finally {
+    setLangOverride(null)
+  }
 })
 
 test('an agy bot with no token reading shows no hint at all', async () => {

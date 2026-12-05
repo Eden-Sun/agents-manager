@@ -1,10 +1,14 @@
 import type { AgentStatus, PromptCacheInfo, StatusInfo } from '../api/types'
+import type { Lang } from './i18n/types'
+import { claudePctIsLegacy } from './claudeContext'
 
 export const COMPACT_HINT_TOKENS = 300_000
 export const AUTO_COMPACT_LIMIT_TOKENS = 400_000
 
 const DISMISS_PREFIX = 'am.compactHint.dismissed:'
 const HINT_KINDS: readonly string[] = ['claude', 'codex', 'agy']
+
+export type CompactLimitKind = 'auto' | 'window'
 
 export interface CompactHintInput {
   primary: boolean
@@ -13,12 +17,14 @@ export interface CompactHintInput {
   compacting: boolean
   usedTokens: number | null
   windowTokens: number | null
+  derivedLimitTokens: number | null
   dismissed: boolean
 }
 
 export interface CompactHint {
   usedTokens: number
   limitTokens: number | null
+  limitKind: CompactLimitKind | null
 }
 
 export function usedTokensOf(
@@ -31,16 +37,37 @@ export function usedTokensOf(
   return fromStatus !== null && fromStatus > 0 ? fromStatus : null
 }
 
-export function autoCompactLimitOf(kind: string, windowTokens: number | null): number | null {
-  if (kind === 'codex') return windowTokens !== null && windowTokens > 0 ? windowTokens : null
-  return AUTO_COMPACT_LIMIT_TOKENS
+export function autoCompactLimit(totalInputTokens: number | null, usedPct: number | null, version: string | null): number | null {
+  if (totalInputTokens === null || totalInputTokens <= 0) return null
+  if (usedPct === null || usedPct <= 0 || usedPct > 100) return null
+  if (claudePctIsLegacy(version)) return null
+  return Math.round(totalInputTokens / (usedPct / 100))
+}
+
+export function compactLimitOf(
+  kind: string,
+  windowTokens: number | null,
+  derivedLimitTokens: number | null,
+): { limitTokens: number | null; limitKind: CompactLimitKind | null } {
+  if (kind === 'codex') {
+    return windowTokens !== null && windowTokens > 0 ? { limitTokens: windowTokens, limitKind: 'window' } : { limitTokens: null, limitKind: null }
+  }
+  if (kind === 'claude' && derivedLimitTokens !== null && derivedLimitTokens > 0) {
+    return { limitTokens: derivedLimitTokens, limitKind: 'auto' }
+  }
+  return { limitTokens: AUTO_COMPACT_LIMIT_TOKENS, limitKind: 'auto' }
 }
 
 export function compactHintOf(input: CompactHintInput): CompactHint | null {
   if (!input.primary || input.kind === null || !HINT_KINDS.includes(input.kind)) return null
   if (input.agentStatus === 'working' || input.compacting || input.dismissed) return null
   if (input.usedTokens === null || input.usedTokens < COMPACT_HINT_TOKENS) return null
-  return { usedTokens: input.usedTokens, limitTokens: autoCompactLimitOf(input.kind, input.windowTokens) }
+  return { usedTokens: input.usedTokens, ...compactLimitOf(input.kind, input.windowTokens, input.derivedLimitTokens) }
+}
+
+export function tokenAmountLabel(tokens: number, lang: Lang): string {
+  if (lang === 'en') return tokens >= 1_000_000 ? `${tokens / 1_000_000}M` : `${Math.round(tokens / 1000)}K`
+  return `${Math.round(tokens / 1000) / 10} 萬`
 }
 
 export function readCompactHintDismissed(botId: string): boolean {
