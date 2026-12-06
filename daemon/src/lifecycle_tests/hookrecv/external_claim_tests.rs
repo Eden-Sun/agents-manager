@@ -2218,6 +2218,31 @@ async fn pre_compact_marks_the_run_until_the_compaction_session_or_the_turn_ends
     assert!(!marked(chrono::Utc::now()), "回合失敗收尾也收掉標記");
 }
 
+/// issue #2323：`PreCompact` 之後主對話又跑工具，代表壓縮其實沒發生（CLI 放棄了）：過了寬限就收掉「壓縮中」。
+/// 寬限內、子 agent 的工具事件不收；turn 不被碰。
+#[tokio::test]
+async fn main_tool_activity_after_pre_compact_clears_the_mark_once_the_grace_has_passed() {
+    let env = tt::env().await;
+    let app = env.app.clone();
+    let (bot_id, _conv, turn_id) = delivered_turn(&app, &env.project_id).await;
+    let run_id: String = sqlx::query_scalar("SELECT id FROM runs WHERE bot_id = ?").bind(&bot_id).fetch_one(&app.db).await.unwrap();
+    let marked = |now| am_base::compacting::json_at(&run_id, now) != Value::Null;
+
+    process(&app, &stop_failure(&bot_id, json!({"hook_event_name": "PreCompact", "trigger": "auto"}))).await.unwrap();
+    process(&app, &stop_failure(&bot_id, json!({"hook_event_name": "PostToolUse", "tool_name": "Bash"}))).await.unwrap();
+    assert!(marked(chrono::Utc::now()), "寬限內的主對話工具事件不收");
+
+    process(&app, &stop_failure(&bot_id, json!({"hook_event_name": "PostToolUse", "tool_name": "Bash", "agent_id": "sub-1", "agent_type": "general-purpose"}))).await.unwrap();
+    am_base::compacting::end(&run_id);
+    am_base::compacting::begin(&run_id, chrono::Utc::now() - chrono::Duration::seconds(am_base::compacting::HOOK_GRACE_SECS + 1));
+    process(&app, &stop_failure(&bot_id, json!({"hook_event_name": "PostToolUse", "tool_name": "Bash", "agent_id": "sub-1", "agent_type": "general-purpose"}))).await.unwrap();
+    assert!(marked(chrono::Utc::now()), "子 agent 的工具事件不收母 bot 的標記");
+
+    process(&app, &stop_failure(&bot_id, json!({"hook_event_name": "PostToolUse", "tool_name": "Bash"}))).await.unwrap();
+    assert!(!marked(chrono::Utc::now()), "寬限過後主對話的工具事件收掉標記");
+    assert_eq!(turn_row(&app, &turn_id).await.status, "in_flight", "收掉標記不動 turn");
+}
+
 /// 沒有活著的 run（例如 bot 剛好在重啟中間）：安靜丟掉，不報錯、也不憑空造一列。
 #[tokio::test]
 async fn a_subagent_event_with_no_active_run_is_a_quiet_no_op() {

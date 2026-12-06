@@ -1,8 +1,9 @@
 //! claude 壓縮對話時「壓縮中…」（issue #1770）：手動 `/compact`、閒置壓縮、context 快滿的自動壓縮都一樣。
 //!
 //! 兩路訊號：claude 的 `PreCompact` hook（[`begin`]），以及終端備援讀到畫面上的 `Compacting conversation…` spinner
-//! （[`observe_screen`]）。收掉的時機：`SessionStart`（`source: compact`）、`Stop`／`StopFailure`（[`end`]），或超過
-//! [`STALE_SECS`] 還沒收（取消、hook 沒來）。畫面來的標記只由畫面消失收掉，不蓋掉 hook 來的。
+//! （[`observe_screen`]）。收掉的時機：`PostCompact`、`SessionStart`（`source: compact`）、`Stop`／`StopFailure`（[`end`]），
+//! hook 來的標記在 [`HOOK_GRACE_SECS`] 之後主對話又有工具或輸入事件（[`main_activity`]，壓縮中主對話不會跑工具），
+//! 或超過 [`STALE_SECS`] 還沒收（取消、hook 沒來）。畫面來的標記只由畫面消失收掉，不蓋掉 hook 來的。
 //!
 //! 跟 [`crate::prompt_suggestion`] 一樣記在記憶體（run id → 開始時間），不存 DB；投影進 run JSON 的 `compacting_since`，
 //! 網頁在側欄與對話區顯示「壓縮中…」，跟 `working` 分開。
@@ -14,6 +15,9 @@ use std::sync::{Mutex, OnceLock};
 
 /// 超過這段還沒被收掉，就當作壓縮已經不在了（投影不帶）。大 context 的自動壓縮實測約 40 秒。
 pub const STALE_SECS: i64 = 10 * 60;
+
+/// hook 來的標記開始後這段內的主對話事件不收掉（同時到達的亂序），過了才當作壓縮沒發生。
+pub const HOOK_GRACE_SECS: i64 = 3;
 
 #[derive(Clone, Copy)]
 struct Mark {
@@ -53,6 +57,19 @@ pub fn begin(run_id: &str, now: DateTime<Utc>) -> bool {
 /// 收掉（`SessionStart` source=compact、`Stop`、`StopFailure`）。畫面來的與 hook 來的一起收。回傳有沒有真的收掉。
 pub fn end(run_id: &str) -> bool {
     locked().remove(run_id).is_some()
+}
+
+/// 主對話（非子 agent）的 `PreToolUse`／`PostToolUse`／`UserPromptSubmit`／`Notification`：hook 來的標記過了寬限就收掉。
+/// 畫面來的不收。回傳有沒有收掉。
+pub fn main_activity(run_id: &str, now: DateTime<Utc>) -> bool {
+    let mut m = locked();
+    match m.get(run_id) {
+        Some(mark) if !mark.from_screen && (now - mark.since).num_seconds() > HOOK_GRACE_SECS => {
+            m.remove(run_id);
+            true
+        }
+        _ => false,
+    }
 }
 
 /// 終端備援：畫面上有 spinner 就記下來；畫面沒了只收掉自己記的（hook 來的等 hook 收）。回傳有沒有變。
@@ -206,5 +223,27 @@ mod tests {
         begin(id, at(0));
         retain_runs(&["someone-else".to_string()]);
         assert_eq!(json_at(id, at(1)), Value::Null);
+    }
+
+    #[test]
+    fn a_main_conversation_event_clears_a_hook_mark_only_after_the_grace() {
+        let _serial = serial();
+        let id = "compacting-main-activity";
+        begin(id, at(0));
+        assert!(!main_activity(id, at(HOOK_GRACE_SECS)), "寬限內不收");
+        assert!(json_at(id, at(HOOK_GRACE_SECS)).is_string());
+        assert!(main_activity(id, at(HOOK_GRACE_SECS + 1)), "寬限過後主對話的工具或輸入事件收掉");
+        assert_eq!(json_at(id, at(HOOK_GRACE_SECS + 2)), Value::Null);
+        assert!(!main_activity(id, at(HOOK_GRACE_SECS + 3)), "已經收掉就沒有變");
+    }
+
+    #[test]
+    fn a_main_conversation_event_never_clears_a_screen_mark() {
+        let _serial = serial();
+        let id = "compacting-main-activity-screen";
+        observe_screen(id, true, at(0));
+        assert!(!main_activity(id, at(HOOK_GRACE_SECS + 10)), "畫面來的只由畫面消失收掉");
+        assert!(json_at(id, at(HOOK_GRACE_SECS + 10)).is_string());
+        assert!(observe_screen(id, false, at(HOOK_GRACE_SECS + 11)));
     }
 }

@@ -1771,6 +1771,13 @@ async fn process_locked_for_with_outcome<H: HookHost>(
     if let (true, Some(r)) = (compact_ends, &run) {
         crate::turn_close::end_compacting(app, &r.id, &bot.id).await;
     }
+    let main_conversation = ["agent_id", "agent_type"].into_iter().all(|key| body.payload.get(key).is_none_or(|v| v.is_null() || v.as_str() == Some("")));
+    let main_activity = matches!(body.payload.get("hook_event_name").and_then(Value::as_str), Some("PreToolUse" | "PostToolUse" | "UserPromptSubmit" | "Notification"));
+    if let (true, true, Some(r)) = (main_conversation, main_activity, &run) {
+        if am_base::compacting::main_activity(&r.id, chrono::Utc::now()) {
+            app.emit_bot_status(&bot.id).await;
+        }
+    }
 
     let mut admitted = None;
     let mut admitted_fence = None;
