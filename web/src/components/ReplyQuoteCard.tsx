@@ -4,6 +4,7 @@ import { singleLine } from '../lib/replyQuote'
 import { jumpToReplyTarget } from '../lib/replyJump'
 import { useReplyQuotes } from '../lib/replyQuoteStore'
 import { useStore } from '../store/store'
+import { ReplyIcon } from './ReplyIcon'
 import './replyQuote.css'
 
 export function ReplyQuoteCard({ botId }: { botId: string }) {
@@ -38,7 +39,7 @@ export function ReplyQuoteCard({ botId }: { botId: string }) {
   return (
     <div className="reply-quote-card" role="group" aria-label={t('引用的訊息')}>
       <button type="button" className="reply-quote-jump" onClick={jump} title={t('跳到原文')}>
-        <span className="reply-quote-who">↩ {who}{quote.when ? ` ${quote.when}` : ''}</span>
+        <span className="reply-quote-who"><ReplyIcon /> {who}{quote.when ? ` ${quote.when}` : ''}</span>
         <span className="reply-quote-sep">：</span>
         <span className="reply-quote-text">{singleLine(quote.quote, 160)}</span>
       </button>

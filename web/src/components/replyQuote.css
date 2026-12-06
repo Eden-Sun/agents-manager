@@ -28,6 +28,12 @@
   }
 }
 
+.reply-icon {
+  display: inline-block;
+  flex: none;
+  vertical-align: -0.1em;
+}
+
 .msg-action {
   min-width: 36px;
   min-height: 36px;

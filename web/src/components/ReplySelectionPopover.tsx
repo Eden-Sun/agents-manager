@@ -5,6 +5,7 @@ import { useT } from '../lib/i18n'
 import { clampQuote, replyQuoteFromMessage, trackingTitle } from '../lib/replyQuote'
 import { focusComposer, useReplyQuotes } from '../lib/replyQuoteStore'
 import { useStore } from '../store/store'
+import { ReplyIcon } from './ReplyIcon'
 import './replyQuote.css'
 
 interface Selection {
@@ -112,7 +113,7 @@ export function ReplySelectionPopover() {
   return (
     <div className="reply-selection-pop" role="toolbar" aria-label={t('引用反白的文字')} style={{ top: sel.top, left: sel.left }} onMouseDown={(e) => e.preventDefault()}>
       <button type="button" onClick={reply}>
-        ↩ {t('回覆')}
+        <ReplyIcon /> {t('回覆')}
       </button>
       <button type="button" onClick={() => void track()}>
         ＋ {t('追蹤')}

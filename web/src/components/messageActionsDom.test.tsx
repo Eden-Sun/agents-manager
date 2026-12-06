@@ -40,15 +40,17 @@ const labels = (root: HTMLElement) => [...root.querySelectorAll('.msg-action')].
 test('a user or assistant message gets the reply action, and tracking only when it is in a project', async () => {
   useStore.setState({ bots: [{ id: 'bot-1', name: 'agent', project_id: 'p1', kind: 'claude', identity: null, model: null }] as never })
   const user = await mount(<MessageLedgerBar msg={base({})} />)
-  assert.deepEqual(labels(user), ['↩ 回覆', '＋ 追蹤'])
+  assert.deepEqual(labels(user), ['回覆', '＋ 追蹤'])
   const assistant = await mount(<MessageLedgerBar msg={base({ id: 'm2', role: 'assistant' })} />)
-  assert.deepEqual(labels(assistant), ['↩ 回覆', '＋ 追蹤'])
+  assert.deepEqual(labels(assistant), ['回覆', '＋ 追蹤'])
+  assert.equal(user.querySelectorAll('.msg-action svg.reply-icon').length, 1)
 })
 
 test('a bot with no project keeps only the reply action', async () => {
   useStore.setState({ bots: [{ id: 'bot-1', name: 'agent', project_id: null, kind: 'claude', identity: null, model: null }] as never })
   const el = await mount(<MessageLedgerBar msg={base({ role: 'assistant' })} />)
-  assert.deepEqual(labels(el), ['↩ 回覆'])
+  assert.deepEqual(labels(el), ['回覆'])
+  assert.equal(el.querySelectorAll('.msg-action svg.reply-icon').length, 1)
 })
 
 test('system, empty, rewound and still-streaming messages get no action row', async () => {

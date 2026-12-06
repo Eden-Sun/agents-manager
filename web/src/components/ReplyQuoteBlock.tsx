@@ -2,6 +2,7 @@ import { useT } from '../lib/i18n'
 import { jumpToReplyTarget } from '../lib/replyJump'
 import type { ReplyQuote } from '../api/types'
 import { useStore } from '../store/store'
+import { ReplyIcon } from './ReplyIcon'
 import './replyQuote.css'
 
 export function ReplyQuoteBlock({ botId, quote }: { botId: string; quote: ReplyQuote }) {
@@ -25,7 +26,7 @@ export function ReplyQuoteBlock({ botId, quote }: { botId: string; quote: ReplyQ
         })
       }}
     >
-      <span className="reply-quote-who">↩ {who}{quote.when ? ` ${quote.when}` : ''}</span>
+      <span className="reply-quote-who"><ReplyIcon /> {who}{quote.when ? ` ${quote.when}` : ''}</span>
       <span className="reply-quote-text">{quote.quote}</span>
     </button>
   )

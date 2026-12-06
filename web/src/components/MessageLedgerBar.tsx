@@ -9,6 +9,7 @@ import { useNotSureNext } from '../lib/ledgerNotSure'
 import './messageLedgerBar.css'
 import { clampQuote, isShortMessage, replyQuoteFromMessage, trackingTitle, wholeMessageQuote } from '../lib/replyQuote'
 import { focusComposer, useReplyQuotes } from '../lib/replyQuoteStore'
+import { ReplyIcon } from './ReplyIcon'
 import { ReplySegmentPicker } from './ReplySegmentPicker'
 
 const SUMMARY_ORDER: LedgerItemStatus[] = ['answered', 'clarifying', 'untriaged', 'following', 'done']
@@ -69,7 +70,7 @@ export function MessageLedgerBar({ msg, part = 'all' }: { msg: Message; part?: '
   const actionRow = showActions && actionable ? (
     <div className={`msg-actions ${msg.role === 'user' ? 'end' : 'start'}`} role="group" aria-label={t('訊息動作')}>
       <button type="button" className="msg-action" onClick={replyTo}>
-        ↩ {t('回覆')}
+        <ReplyIcon /> {t('回覆')}
       </button>
       {projectId && trackedCount === 0 ? (
         <button type="button" className="msg-action" disabled={busy || !trackingTitle(msg.content)} onClick={() => void addToTracking()}>
