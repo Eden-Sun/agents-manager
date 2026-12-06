@@ -201,6 +201,11 @@ interface BubbleProps {
   ended?: TurnEnd
 }
 
+function isSlashCommand(content: string): boolean {
+  const text = content.trim()
+  return text.startsWith('/') && !text.includes('\n')
+}
+
 export const Bubble = memo(function Bubble(props: BubbleProps) {
   useT()
   const ask = parseAskAnswers(props.msg)
@@ -230,7 +235,9 @@ const PlainBubble = memo(function PlainBubble({
   )
   const preview = msg.role === 'user' && (msg.relay_from || quoted) ? relayPreview(msg.content) : null
   const translation = useMessageTranslation(msg, { recent })
-  const unified = msg.role === 'assistant' && !rail
+  const unified = msg.role === 'assistant'
+  const userFooter = msg.role === 'user'
+  const slash = userFooter && isSlashCommand(msg.content)
   const [expanded, setExpanded] = useState(false)
   const folded = Boolean(preview?.truncated) && !expanded && !expandRelay
   const tapCopy = useTapCopy(system ? systemNoticeText(msg.content) : msg.content, (ok) => {
@@ -291,7 +298,6 @@ const PlainBubble = memo(function PlainBubble({
             <span className="src-tag ended-tag" title={t('你按了停止，這則沒有做完')}>{t('已中斷')}</span>
           ) : null}
         </div>
-        {msg.role === 'user' ? <RewindButton msg={msg} /> : null}
         {unified ? null : translation.button}
         {msg.role === 'assistant' && msg.bot_id ? (
           <ApiTurnCostTag
@@ -300,7 +306,7 @@ const PlainBubble = memo(function PlainBubble({
           />
         ) : null}
         {}
-        {system || unified ? null : timeEl}
+        {system || unified || userFooter ? null : timeEl}
       </div>
       <div
         className={`bubble bubble-copyable${msg.role === 'assistant' && !fallback ? ' md' : ''}${rail ? ' rail' : ''}${folded ? ' folded' : ''}`}
@@ -352,7 +358,16 @@ const PlainBubble = memo(function PlainBubble({
       </div>
       {}
       <SupplementSendNow msg={msg} />
-      <MessageLedgerBar msg={msg} part={unified ? 'bar' : 'all'} />
+      <MessageLedgerBar msg={msg} part={unified || userFooter ? 'bar' : 'all'} />
+      {userFooter ? (
+        <div className="msg-footer msg-footer-user">
+          <div className="msg-footer-end">
+            <RewindButton msg={msg} />
+            {timeEl}
+            {slash ? null : <MessageLedgerBar msg={msg} part="actions" />}
+          </div>
+        </div>
+      ) : null}
       {preview?.truncated && !expandRelay ? (
         <button type="button" className="disclosure sub relay-fold" aria-expanded={expanded} onClick={() => setExpanded((v) => !v)}>
           <span className="chev">{expanded ? '▼' : '▶'}</span> {expanded ? t('收合') : t('展開全文')}

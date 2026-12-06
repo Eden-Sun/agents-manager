@@ -85,3 +85,18 @@
     border-inline-start: 0;
   }
 }
+
+.msg-footer.msg-footer-user {
+  margin-top: 4px;
+  padding-top: 0;
+  border-top: 0;
+  justify-content: flex-end;
+}
+
+.msg-footer-user .msg-footer-end {
+  margin-inline-start: 0;
+}
+
+.msg.user .msg-meta-above:has(> .msg-meta-left:empty) {
+  display: none;
+}
