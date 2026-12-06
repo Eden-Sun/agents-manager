@@ -14,8 +14,10 @@ import { ReplySegmentPicker } from './ReplySegmentPicker'
 const SUMMARY_ORDER: LedgerItemStatus[] = ['answered', 'clarifying', 'untriaged', 'following', 'done']
 const ACTIONABLE: LedgerItemStatus[] = ['untriaged', 'following', 'clarifying']
 
-export function MessageLedgerBar({ msg }: { msg: Message }) {
+export function MessageLedgerBar({ msg, part = 'all' }: { msg: Message; part?: 'all' | 'bar' | 'actions' }) {
   const t = useT()
+  const showBar = part !== 'actions'
+  const showActions = part !== 'bar'
   const notSureNext = useNotSureNext()
   const projectId = useStore((s) => s.bots.find((b) => b.id === msg.bot_id)?.project_id ?? null)
   const bots = useStore((s) => s.bots)
@@ -64,7 +66,7 @@ export function MessageLedgerBar({ msg }: { msg: Message }) {
     setPicking(false)
   }
 
-  const actionRow = actionable ? (
+  const actionRow = showActions && actionable ? (
     <div className={`msg-actions ${msg.role === 'user' ? 'end' : 'start'}`} role="group" aria-label={t('訊息動作')}>
       <button type="button" className="msg-action" onClick={replyTo}>
         ↩ {t('回覆')}
@@ -156,7 +158,7 @@ export function MessageLedgerBar({ msg }: { msg: Message }) {
 
   return (
     <>
-    {live.length > 0 ? (
+    {showBar && live.length > 0 ? (
     <div className="ledger-bar" aria-label={t('承諾帳本進度')}>
       <button type="button" className="ledger-bar-summary" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
         <span aria-hidden="true">{allClosed ? '✓' : '📋'}</span> {summary}

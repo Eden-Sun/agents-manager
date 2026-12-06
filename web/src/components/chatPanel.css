@@ -1054,13 +1054,6 @@
     margin: -12px 0;
   }
 }
-.msg-translation-foot {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 8px;
-  margin-top: 6px;
-}
 .msg-translation-cost {
   font-size: 11px;
   color: var(--text-faint);

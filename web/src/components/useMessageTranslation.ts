@@ -8,7 +8,7 @@ import { useT } from '../lib/i18n'
 import { autoTranslateAllowed, type RejectDetail, claimAutoTranslate, getTranslation, isDeclined, isWanted, noteAutoFailure, noteTranslationSuccess, setDeclined, setTranslation, setWanted, subscribeTranslations } from '../lib/messageTranslationStore'
 import { useStore } from '../store/store'
 import { resetTranslateReady, useTranslateReady } from './useTranslateReady'
-import { MessageTranslationButton, MessageTranslationContent } from './MessageTranslation'
+import { MessageTranslationButton, MessageTranslationContent, MessageTranslationCost, RecordTrigger } from './MessageTranslation'
 import { AUTO_TRANSLATE_RECENT, usd } from './messageTranslationConstants'
 
 export { AUTO_TRANSLATE_RECENT, usd }
@@ -35,6 +35,8 @@ export function useMessageTranslation(
 ): {
   button: React.ReactNode
   content: React.ReactNode
+  cost: React.ReactNode
+  record: React.ReactNode
   flip: 'tr' | 'orig' | null
   animClass?: string
   swapKey?: string
@@ -168,7 +170,7 @@ export function useMessageTranslation(
     if (claimAutoTranslate(msg.id)) run(kind)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [kind, msg.id])
-  if (!eligible) return { button: null, content: null, flip: null }
+  if (!eligible) return { button: null, content: null, cost: null, record: null, flip: null }
 
   const animClass =
     anim === 'forward'
@@ -212,15 +214,15 @@ export function useMessageTranslation(
     content:
       st.status === 'done' && st.show
         ? createElement(MessageTranslationContent, {
-            messageId: msg.id,
             text: st.text,
             botId: msg.bot_id,
-            cost: st.cost,
-            model: st.model,
             lowConfidence: st.lowConfidence,
             jevProb: st.jevProb,
           })
         : null,
+    cost:
+      st.status === 'done' && st.show ? createElement(MessageTranslationCost, { cost: st.cost, model: st.model }) : null,
+    record: st.status === 'done' && st.show ? createElement(RecordTrigger, { messageId: msg.id }) : null,
     flip: st.status !== 'done' ? null : st.show ? 'tr' : 'orig',
     animClass,
     swapKey,

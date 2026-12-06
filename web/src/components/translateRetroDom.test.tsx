@@ -37,11 +37,19 @@ const msg = (over: Partial<Message> = {}): Message => ({
 })
 
 function Probe({ m }: { m: Message }) {
-  const { button, content } = useMessageTranslation(m, { recent: false })
+  const { button, content, cost, record } = useMessageTranslation(m, { recent: false })
   return (
     <div className="row">
-      <div className="meta">{button}</div>
-      <div className="bubble">{content ?? m.content}</div>
+      <div className="bubble">
+        {content ?? m.content}
+        <div className="msg-footer">
+          <div className="msg-footer-tr">
+            {button}
+            {record}
+          </div>
+          <div className="msg-footer-end">{cost}</div>
+        </div>
+      </div>
     </div>
   )
 }
@@ -97,9 +105,9 @@ test('複盤按鈕在譯文底部直接開翻譯紀錄，不送 POST、沒有備
     await mount(<Probe m={msg()} />)
     assert.equal(document.querySelector('[data-k="translate-retro"]'), null)
     await click(document.querySelector('.msg-translate') as HTMLButtonElement)
-    await until(() => document.querySelector('.msg-translation-foot [data-k="translate-retro"]') !== null, '按鈕在譯文底部費用列')
+    await until(() => document.querySelector('.msg-footer-tr [data-k="translate-retro"]') !== null, '按鈕在譯文底部費用列')
     assert.equal(document.querySelector('.meta [data-k="translate-retro"]'), null, '不在 meta 列')
-    await click(document.querySelector('.msg-translation-foot [data-k="translate-retro"]') as HTMLButtonElement)
+    await click(document.querySelector('.msg-footer-tr [data-k="translate-retro"]') as HTMLButtonElement)
     await until(() => document.querySelector('[data-k="retro-item"]') !== null, '直接開單則翻譯紀錄')
     assert.equal(document.querySelector('[data-k="translate-retro-form"]'), null, '無備註表單')
     assert.equal(calls.filter((c) => c.url.includes('/translate-report')).length, 0, '不送 POST')

@@ -2054,6 +2054,14 @@ bot 其實還在正常回合（codex 7d 寫 0、codex-sol 還在回）。
 - 沒做：多段引用、討論串、跨 bot 引用、模型整理引用、語音輸入與群發（群發不帶引用）。
 - 測試：`web/src/lib/replyQuote.test.ts`（切段、整則 200 字）、`web/src/lib/replyQuoteStore.test.ts`（按 bot 保存、取代、還原）、`web/src/components/messageActionsDom.test.tsx`（各種訊息的動作列有無）。
 
+## 對話氣泡統一框內底部列（方案 A，2026-12-06，使用者拍板）
+
+- **拿掉氣泡外的上下控制**：助手訊息不再於氣泡上方放「⇄ 原文／↻ 重新翻譯／時間」，也不在下方放「↩ 回覆／＋ 追蹤」；這些收進氣泡內最下方一條統一 footer（`msg-footer`，1px 上分隔線與正文區隔）。理由：三排分散的控制項佔高度、視線跳來跳去，合成一列後正文與動作各在一處。
+- **footer 排列**：左側「↩ 回覆」「＋ 追蹤」（沿用 `MessageLedgerBar` 的追蹤狀態與彈窗），有翻譯控制時以 `|` 分隔接「⇄ 原文／譯文」「↻ 重新翻譯」「複盤」；右側淡色「Haiku $0.00015 · 09:10」，無翻譯時只剩時間。
+- **不動的**：使用者訊息、系統訊息、rail 類 hook 輸出維持原結構；`LiveReplyBubble` 不動。`ApiTurnCostTag` 仍在上方 meta 列。`MessageLedgerBar` 的追蹤摘要列仍在氣泡下方（彈窗不被框住）。
+- **行動版**：footer 可換行，觸控命中 40px；動作按鈕預設常駐（不再只在 hover 時出現）。
+- 無障礙屬性（`aria-label`、`title`）與 `ReplySelectionPopover` 不變。
+
 ## 主力 claude／codex／agy 達 30 萬建議壓縮（#2325，2026-12-05，使用者裁示）
 - **只提示，不自動壓縮**：主力 claude、codex、agy 一致適用；達 30 萬、不在 working、不在壓縮中才出現，一行淡色字在輸入框上方、ActiveWorkers 與背景列之後。
 - **用量來源**：`prompt_cache.context_used_tokens`（codex 的 rollout 讀數也在這裡），沒有才退回 `status.context_used_tokens`；agy 讀不到就整個不顯示。

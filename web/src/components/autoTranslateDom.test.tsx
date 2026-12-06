@@ -22,13 +22,19 @@ const msg = (content: string, over: Partial<Message> = {}): Message => ({
 })
 
 function Probe({ m, recent = true }: { m: Message; recent?: boolean }) {
-  const { button, content, animClass, swapKey } = useMessageTranslation(m, { recent })
+  const { button, content, cost, record, animClass, swapKey } = useMessageTranslation(m, { recent })
   return (
     <div className={`row-${m.id}`} data-msg-id={m.id}>
-      <div className="meta">{button}</div>
       <div className="bubble">
         <div key={swapKey} className={animClass}>
           {content ?? m.content}
+        </div>
+        <div className="msg-footer">
+          <div className="msg-footer-tr">
+            {button}
+            {record}
+          </div>
+          <div className="msg-footer-end">{cost}</div>
         </div>
       </div>
     </div>
@@ -49,7 +55,7 @@ test('auto 開、最後 N 則內、已完整的英文訊息：不用按就自動
   await until(() => document.querySelector('.msg-translation') !== null, '自動翻出譯文')
   assert.equal(translateCalls(reqs), 1)
   assert.match(document.querySelector('.bubble')!.textContent ?? '', /我修好了解析器的 bug/)
-  assert.equal(document.querySelector('.msg-translation-cost')!.textContent, '(by Haiku $0.00042)')
+  assert.equal(document.querySelector('.msg-translation-cost')!.textContent, 'Haiku $0.00042')
   assert.equal(document.querySelector('.msg-translate')?.textContent, '⇄ 原文')
   await settle(30)
   assert.equal(translateCalls(reqs), 1, '同一則只打一次')

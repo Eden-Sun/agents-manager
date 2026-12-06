@@ -116,6 +116,7 @@ import { ChildNoticeMessages } from './ChildNoticeMessages'
 import { interruptSuffix, lastAskOf, phoneAskTurn, turnEnds, type TurnEnd } from '../lib/turnEndNote'
 import { msg, t, useT } from '../lib/i18n'
 import './chatPanel.css'
+import './messageFooter.css'
 import { pctOf } from '../lib/claudeContext'
 
 const NO_QUEUED_ATTACHMENTS: Message['attachments'] = []
@@ -229,11 +230,21 @@ const PlainBubble = memo(function PlainBubble({
   )
   const preview = msg.role === 'user' && (msg.relay_from || quoted) ? relayPreview(msg.content) : null
   const translation = useMessageTranslation(msg, { recent })
+  const unified = msg.role === 'assistant' && !rail
   const [expanded, setExpanded] = useState(false)
   const folded = Boolean(preview?.truncated) && !expanded && !expandRelay
   const tapCopy = useTapCopy(system ? systemNoticeText(msg.content) : msg.content, (ok) => {
     useStore.getState().notify(ok ? 'info' : 'error', ok ? t('已複製訊息') : t('複製失敗，請長按選取文字複製'))
   })
+  const timeEl = (
+    <time
+      className="msg-time"
+      dateTime={msg.created_at}
+      title={notice === 'hint' ? `${msgTimeTitle(msg.created_at)}\n${t.tr(DELIVERY_HINT_TEXT)}` : msgTimeTitle(msg.created_at)}
+    >
+      {msgTimeLabel(msg.created_at, today)}
+    </time>
+  )
 
   return (
     <article
@@ -281,7 +292,7 @@ const PlainBubble = memo(function PlainBubble({
           ) : null}
         </div>
         {msg.role === 'user' ? <RewindButton msg={msg} /> : null}
-        {translation.button}
+        {unified ? null : translation.button}
         {msg.role === 'assistant' && msg.bot_id ? (
           <ApiTurnCostTag
             botId={msg.bot_id}
@@ -289,15 +300,7 @@ const PlainBubble = memo(function PlainBubble({
           />
         ) : null}
         {}
-        {system ? null : (
-          <time
-            className="msg-time"
-            dateTime={msg.created_at}
-            title={notice === 'hint' ? `${msgTimeTitle(msg.created_at)}\n${t.tr(DELIVERY_HINT_TEXT)}` : msgTimeTitle(msg.created_at)}
-          >
-            {msgTimeLabel(msg.created_at, today)}
-          </time>
-        )}
+        {system || unified ? null : timeEl}
       </div>
       <div
         className={`bubble bubble-copyable${msg.role === 'assistant' && !fallback ? ' md' : ''}${rail ? ' rail' : ''}${folded ? ' folded' : ''}`}
@@ -317,10 +320,32 @@ const PlainBubble = memo(function PlainBubble({
         )}
         {msg.attachments.length && !folded ? <MessageAttachments items={msg.attachments} /> : null}
         <TerminalSnapshot msg={msg} />
+        {unified ? (
+          <div className="msg-footer">
+            <div className="msg-footer-start">
+              <MessageLedgerBar msg={msg} part="actions" />
+              {translation.button ? (
+                <span className="msg-footer-tr">
+                  {translation.button}
+                  {translation.record}
+                </span>
+              ) : null}
+            </div>
+            <div className="msg-footer-end">
+              {translation.cost ? (
+                <>
+                  {translation.cost}
+                  <span className="msg-footer-dot" aria-hidden="true">·</span>
+                </>
+              ) : null}
+              {timeEl}
+            </div>
+          </div>
+        ) : null}
       </div>
       {}
       <SupplementSendNow msg={msg} />
-      <MessageLedgerBar msg={msg} />
+      <MessageLedgerBar msg={msg} part={unified ? 'bar' : 'all'} />
       {preview?.truncated && !expandRelay ? (
         <button type="button" className="disclosure sub relay-fold" aria-expanded={expanded} onClick={() => setExpanded((v) => !v)}>
           <span className="chev">{expanded ? '▼' : '▶'}</span> {expanded ? t('收合') : t('展開全文')}

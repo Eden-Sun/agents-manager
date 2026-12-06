@@ -25,13 +25,19 @@ const msg = (content: string, over: Partial<Message> = {}): Message => ({
 })
 
 function Probe({ m }: { m: Message }) {
-  const { button, content, animClass, swapKey } = useMessageTranslation(m)
+  const { button, content, cost, record, animClass, swapKey } = useMessageTranslation(m)
   return (
     <div>
-      <div className="meta">{button}</div>
       <div className="bubble">
         <div key={swapKey} className={animClass}>
           {content ?? m.content}
+        </div>
+        <div className="msg-footer">
+          <div className="msg-footer-tr">
+            {button}
+            {record}
+          </div>
+          <div className="msg-footer-end">{cost}</div>
         </div>
       </div>
     </div>
@@ -63,7 +69,7 @@ test('點了：打 POST /messages/:id/translate，譯文在同一個泡泡裡翻
   assert.ok(reqs.some((r) => r.method === 'POST' && r.path.includes('/messages/m1/translate')))
   assert.match(bubble().textContent ?? '', /我修好了解析器的 bug/)
   assert.doesNotMatch(bubble().textContent ?? '', /parser/, '原文被譯文取代，不是疊在下面')
-  assert.equal(document.querySelector('.msg-translation-cost')!.textContent, '(by Haiku $0.00042)')
+  assert.equal(document.querySelector('.msg-translation-cost')!.textContent, 'Haiku $0.00042')
   assert.equal(document.querySelector('.msg-translate')?.textContent, '⇄ 原文')
   await click(document.querySelector('.msg-translate')!)
   assert.equal(document.querySelector('.msg-translation'), null)
@@ -202,17 +208,17 @@ test('localStorage 有記錄時 mount 自動翻（載入中顯示原文＋翻譯
   await mount(<Probe m={msg(EN)} />)
   await until(() => document.querySelector('.msg-translation') !== null, '自動翻出譯文')
   assert.equal(translateCalls(reqs), 1)
-  assert.equal(document.querySelector('.msg-translation-cost')!.textContent, '(by Haiku $0.00042)')
+  assert.equal(document.querySelector('.msg-translation-cost')!.textContent, 'Haiku $0.00042')
   assert.doesNotMatch(document.querySelector('.msg-translation')!.textContent ?? '', /未扣費|快取/)
 })
 
-test('簡體轉繁（opencc-s2twp）標示 (by OpenCC)，不帶金額', async () => {
+test('簡體轉繁（opencc-s2twp）標示 OpenCC，不帶金額', async () => {
   localStorage.setItem('am.msgTranslate.want', JSON.stringify(['m1']))
   resetTranslationStore()
   fakeApi((r) => (r.path.endsWith('/messages/m1/translate') ? { translation: '我修好了解析器的 bug。', model: 'opencc-s2twp', cached: false, cost_usd: 0 } : r.path.endsWith('/claude-api/settings') ? SETTINGS_ON : {}))
   await mount(<Probe m={msg(EN)} />)
   await until(() => document.querySelector('.msg-translation') !== null, '自動翻出譯文')
-  assert.equal(document.querySelector('.msg-translation-cost')!.textContent, '(by OpenCC)')
+  assert.equal(document.querySelector('.msg-translation-cost')!.textContent, 'OpenCC')
 })
 
 test('自動翻失敗：不跳錯誤、同一頁面生命週期不重試，按鈕回「翻譯」', async () => {

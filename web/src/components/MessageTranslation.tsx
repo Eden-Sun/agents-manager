@@ -6,13 +6,14 @@ import { MessageTranslateRecordSheetDeferred } from './deferred'
 import { isLocalTranslation, translationModelName, usd } from './messageTranslationConstants'
 import type { RejectDetail } from '../lib/messageTranslationStore'
 
-function costLine(t: ReturnType<typeof useT>, st: { cost: number | null; model: string }): string {
-  const model = translationModelName(st.model)
-  if (isLocalTranslation(st.model) || st.cost === null) return t('(by {model})', { model })
-  return t('(by {model} {cost})', { model, cost: usd(st.cost) })
+export function MessageTranslationCost({ cost, model }: { cost: number | null; model: string }) {
+  const t = useT()
+  const name = translationModelName(model)
+  const text = isLocalTranslation(model) || cost === null ? t('{model}', { model: name }) : t('{model} {cost}', { model: name, cost: usd(cost) })
+  return <span className="msg-translation-cost">{text}</span>
 }
 
-function RecordTrigger({ messageId }: { messageId: string }) {
+export function RecordTrigger({ messageId }: { messageId: string }) {
   const t = useT()
   const [open, setOpen] = useState(false)
   return (
@@ -196,19 +197,13 @@ function RejectReasonDetails({ t, d }: { t: ReturnType<typeof useT>; d: RejectDe
 }
 
 export function MessageTranslationContent({
-  messageId,
   text,
   botId,
-  cost,
-  model,
   lowConfidence,
   jevProb,
 }: {
-  messageId?: string
   text: string
   botId?: string | null
-  cost: number | null
-  model: string
   lowConfidence?: boolean
   jevProb?: number | null
 }) {
@@ -216,10 +211,6 @@ export function MessageTranslationContent({
   return (
     <div className="msg-translation" lang="zh-Hant">
       <SafeMarkdown text={text} botId={botId} />
-      <div className="msg-translation-foot">
-        <div className="msg-translation-cost">{costLine(t, { cost, model })}</div>
-        {messageId ? <RecordTrigger messageId={messageId} /> : null}
-      </div>
       {lowConfidence && jevProb != null ? (
         <div className="msg-translation-lowconf">{t('品質分數偏低（Jev {score}）', { score: jevProb.toFixed(2) })}</div>
       ) : null}
