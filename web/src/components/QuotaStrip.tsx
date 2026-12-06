@@ -147,7 +147,9 @@ function label(entry: QuotaEntry, q: KindQuota | null, loggedOut: boolean, now: 
   const seven = remaining(q?.seven_day)
   const fable = remaining(q?.fable)
   const argon = entry.kind === 'agy' ? remaining(q?.argon_weekly) : null
-  if (five === null && seven === null && fable === null && argon === null) parts.push(loggedOut ? t('這台主機偵測不到登入，額度尚未取得') : t('額度尚未取得'))
+  const cgFive = entry.kind === 'agy' ? remaining(q?.claude_gpt_five_hour) : null
+  const cgWeek = entry.kind === 'agy' ? remaining(q?.claude_gpt_weekly) : null
+  if (five === null && seven === null && fable === null && argon === null && cgFive === null && cgWeek === null) parts.push(loggedOut ? t('這台主機偵測不到登入，額度尚未取得') : t('額度尚未取得'))
   const hit = Boolean(q?.limit_hit)
   if (five !== null) parts.push(t('5 小時剩餘 {pct}%', { pct: fmtPct(five, hit) }))
   if (seven !== null) {
@@ -158,6 +160,8 @@ function label(entry: QuotaEntry, q: KindQuota | null, loggedOut: boolean, now: 
     parts.push(t('Argon 每週剩餘 {pct}%', { pct: fmtPct(argon, hit) }))
     parts.push(t('Gemini 4 Argon 獨立週額度，不扣 Gemini 額度，沒有 5 小時限制'))
   }
+  if (cgFive !== null) parts.push(t('Claude·GPT 5 小時剩餘 {pct}%', { pct: fmtPct(cgFive, Boolean(q?.limit_hit)) }))
+  if (cgWeek !== null) parts.push(t('Claude·GPT 每週剩餘 {pct}%', { pct: fmtPct(cgWeek, Boolean(q?.limit_hit)) }))
   if (q?.five_hour?.resets_at) parts.push(t('5 小時 {time} 重置', { time: fmtTime(q.five_hour.resets_at) }))
   if (noFiveHourCap(entry.kind, q)) parts.push(t('5 小時無上限'))
   if (q?.seven_day?.resets_at) {
@@ -169,7 +173,9 @@ function label(entry: QuotaEntry, q: KindQuota | null, loggedOut: boolean, now: 
   }
   if (q?.fable?.resets_at) parts.push(t('Fable {time} 重置', { time: fmtTime(q.fable.resets_at) }))
   if (q?.argon_weekly?.resets_at) parts.push(t('Argon {time} 重置', { time: fmtTime(q.argon_weekly.resets_at) }))
-  for (const [name, w] of [[t('5 小時'), q?.five_hour], [weekLabel(entry.kind) === '週' ? t('每週') : t('7 天'), q?.seven_day], ['Fable', q?.fable], ['Argon', q?.argon_weekly]] as const) {
+  if (q?.claude_gpt_five_hour?.resets_at) parts.push(t('Claude·GPT 5 小時 {time} 重置', { time: fmtTime(q.claude_gpt_five_hour.resets_at) }))
+  if (q?.claude_gpt_weekly?.resets_at) parts.push(t('Claude·GPT 每週 {time} 重置', { time: fmtTime(q.claude_gpt_weekly.resets_at) }))
+  for (const [name, w] of [[t('5 小時'), q?.five_hour], [weekLabel(entry.kind) === '週' ? t('每週') : t('7 天'), q?.seven_day], ['Fable', q?.fable], ['Argon', q?.argon_weekly], [t('Claude·GPT 5 小時'), q?.claude_gpt_five_hour], [t('Claude·GPT 每週'), q?.claude_gpt_weekly]] as const) {
     const at = carriedOverAt(w, q?.updated_at)
     if (!at) continue
     const age = staleAge(at, now, t)
@@ -250,7 +256,7 @@ function RiskDot({ level }: { level: Level }) {
   return <span className={`quota-risk ${level}`} aria-hidden="true" />
 }
 
-type WindowName = '5h' | '7d' | '週' | 'F' | 'Ar'
+type WindowName = '5h' | '7d' | '週' | 'F' | 'Ar' | 'C5' | 'CW'
 
 const WINDOW_MS: Record<WindowName, number> = {
   '5h': 5 * 3_600_000,
@@ -258,6 +264,8 @@ const WINDOW_MS: Record<WindowName, number> = {
   '週': 7 * 86_400_000,
   F: 7 * 86_400_000,
   Ar: 7 * 86_400_000,
+  C5: 5 * 3_600_000,
+  CW: 7 * 86_400_000,
 }
 
 function resetMark(resetsAt: string | null | undefined, span: number, now: number): number | null {
@@ -270,11 +278,11 @@ function resetMark(resetsAt: string | null | undefined, span: number, now: numbe
 }
 
 function resetRule(name: WindowName) {
-  return name === '5h' ? RULE_5H : RULE_WEEKLY
+  return name === '5h' || name === 'C5' ? RULE_5H : RULE_WEEKLY
 }
 
 function soonLabel(name: WindowName, resetsAt: string | null, now: number): string | null {
-  if (name !== '5h' || !resetsAt) return null
+  if ((name !== '5h' && name !== 'C5') || !resetsAt) return null
   const left = new Date(resetsAt).getTime() - now
   if (Number.isNaN(left) || left >= 60 * 60_000) return null
   return left <= 0 ? '0m' : `${Math.max(1, Math.ceil(left / 60_000))}m`
@@ -428,7 +436,9 @@ function Gauge({
   ].filter((w) => w.pct !== null && Number.isFinite(w.pct)) : []
   const fable = remaining(q?.fable)
   const argon = entry.kind === 'agy' ? remaining(q?.argon_weekly) : null
-  const noReading = five === null && seven === null && fable === null && argon === null
+  const cgFive = entry.kind === 'agy' ? remaining(q?.claude_gpt_five_hour) : null
+  const cgWeek = entry.kind === 'agy' ? remaining(q?.claude_gpt_weekly) : null
+  const noReading = five === null && seven === null && fable === null && argon === null && cgFive === null && cgWeek === null
   const reason = useNoReadingReason(entry, host)
   const agyQuotaError = useStore((s) => agyOwnQuotaError(entry, toolsOfHost(s, host)))
   const placeholderKey = gaugePlaceholderKey({ missing: reason === 'missing', loggedOut, unsupported: reason === 'unsupported', quotaError: agyQuotaError })
@@ -458,12 +468,20 @@ function Gauge({
     if (argon !== null && (q?.argon_weekly?.low || q?.argon_weekly?.critical)) {
       rivals.push(windowBar('Ar', argon, q?.argon_weekly, q?.updated_at))
     }
+    if (cgFive !== null && (q?.claude_gpt_five_hour?.low || q?.claude_gpt_five_hour?.critical)) {
+      rivals.push(windowBar('C5', cgFive, q?.claude_gpt_five_hour, q?.updated_at))
+    }
+    if (cgWeek !== null && (q?.claude_gpt_weekly?.low || q?.claude_gpt_weekly?.critical)) {
+      rivals.push(windowBar('CW', cgWeek, q?.claude_gpt_weekly, q?.updated_at))
+    }
     windows = [rivals.reduce((best, w) => (moreUrgent(w, best) ? w : best), shown)]
-  } else if (compact && seven === null && (five !== null || fable !== null || argon !== null)) {
+  } else if (compact && seven === null && (five !== null || fable !== null || argon !== null || cgFive !== null || cgWeek !== null)) {
     const cands: WindowBar[] = []
     if (five !== null) cands.push(windowBar('5h', five, q?.five_hour, q?.updated_at))
     if (fable !== null) cands.push(windowBar('F', fable, q?.fable, q?.updated_at))
     if (argon !== null) cands.push(windowBar('Ar', argon, q?.argon_weekly, q?.updated_at))
+    if (cgFive !== null) cands.push(windowBar('C5', cgFive, q?.claude_gpt_five_hour, q?.updated_at))
+    if (cgWeek !== null) cands.push(windowBar('CW', cgWeek, q?.claude_gpt_weekly, q?.updated_at))
     windows = [cands.reduce((best, w) => (moreUrgent(w, best) ? w : best))]
   } else if (noReading) {
     windows = []
@@ -480,6 +498,12 @@ function Gauge({
     }
     if (argon !== null) {
       windows.push(windowBar('Ar', argon, q?.argon_weekly, q?.updated_at))
+    }
+    if (cgFive !== null) {
+      windows.push(windowBar('C5', cgFive, q?.claude_gpt_five_hour, q?.updated_at))
+    }
+    if (cgWeek !== null) {
+      windows.push(windowBar('CW', cgWeek, q?.claude_gpt_weekly, q?.updated_at))
     }
   }
   const hit = Boolean(q?.limit_hit)
@@ -837,7 +861,7 @@ function PopWindow({
         <span className="quota-ico" aria-hidden="true">
           ↻
         </span>
-        {left === null ? '—' : fmtLeftLong(left)}
+        {left === null ? (win === 'C5' || win === 'CW' ? t('尚未開始') : '—') : fmtLeftLong(left)}
       </span>
     </div>
   )
@@ -891,7 +915,7 @@ function PopRow({ entry, host }: { entry: QuotaEntry; host: string }) {
           <p className="quota-pop-note warn">{t('{host} 尚未安裝 agy，要自動安裝嗎？', { host: hostLabel(host, t) })}</p>
           <QuotaLoginSlash kind="agy" host={host} hostLabel={hostLabel(host, t)} identity={null} />
         </>
-      ) : !known || (five === null && seven === null && fable === null && (entry.kind !== 'agy' || remaining(q?.argon_weekly) === null)) ? (
+      ) : !known || (five === null && seven === null && fable === null && (entry.kind !== 'agy' || (remaining(q?.argon_weekly) === null && remaining(q?.claude_gpt_five_hour) === null && remaining(q?.claude_gpt_weekly) === null))) ? (
         <>
           <p className={`quota-pop-note${reason !== 'missing' && (loggedOut || (agyQuotaError && reason === null)) ? ' warn' : ''}`}>
             {reason === 'missing'
@@ -920,6 +944,13 @@ function PopRow({ entry, host }: { entry: QuotaEntry; host: string }) {
               <>
                 <PopWindow icon="✦" name="Ar" win="Ar" w={q.argon_weekly} now={now} hit={Boolean(q?.limit_hit)} />
                 <p className="quota-pop-note">{t('Gemini 4 Argon 獨立週額度，不扣 Gemini 額度，沒有 5 小時限制')}</p>
+              </>
+            ) : null}
+            {q?.claude_gpt_five_hour || q?.claude_gpt_weekly ? (
+              <>
+                <PopWindow icon="⏱" name="C·5h" win="C5" w={q.claude_gpt_five_hour} now={now} hit={Boolean(q?.limit_hit)} />
+                <PopWindow icon="📅" name="C·7d" win="CW" w={q.claude_gpt_weekly} now={now} hit={Boolean(q?.limit_hit)} />
+                <p className="quota-pop-note">{t('C＝Claude 與 GPT 模型的獨立額度池，不扣 Gemini 額度')}</p>
               </>
             ) : null}
             <PopLimitHit hit={q?.limit_hit} />

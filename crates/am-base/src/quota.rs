@@ -176,11 +176,39 @@ fn model_of_bucket(bucket: &str) -> Option<&'static str> {
 /// Fable 週窗重置（review3 c3 H2）。不知道 bot 在跑什麼模型時保守地照舊擋。
 /// `limit_hit_for_bot`（派工、回合結束、重送）與協調者的 `quota_state` 都走這一條。
 pub fn bucket_blocks_model(bucket: Option<&str>, model: Option<&str>) -> bool {
+    match bucket {
+        Some(AGY_CLAUDE_GPT_BUCKET) => return model.is_none_or(is_claude_gpt_model),
+        Some(AGY_GEMINI_BUCKET) => return model.is_none_or(|m| !is_claude_gpt_model(m)),
+        _ => {}
+    }
     let Some(only) = bucket.and_then(model_of_bucket) else { return true };
     match model.and_then(model_family) {
         Some(family) => family == only,
         None => true,
     }
+}
+
+/// agy 撞了 Gemini 那一池（5 小時）：只擋跑 Gemini 模型的 bot，Claude／GPT 模型照常。
+pub const AGY_GEMINI_BUCKET: &str = "gemini";
+/// agy 撞了 Claude／GPT 那一池（5 小時）：只擋跑 `claude-*`／`gpt-*` 模型的 bot。
+pub const AGY_CLAUDE_GPT_BUCKET: &str = "claude_gpt";
+
+/// agy 的模型 slug 是不是 Claude／GPT 池的（`claude-opus-5-5-high`、`gpt-*`）。
+pub fn is_claude_gpt_model(model: &str) -> bool {
+    let m = model.trim().to_ascii_lowercase();
+    m.starts_with("claude-") || m.starts_with("gpt-")
+}
+
+/// agy 的額度讀數照模型換成那一池的視窗：跑 Claude／GPT 模型時 5h／7d 用 `claude_gpt_*`，其餘照舊用 Gemini 的。
+/// 只有 agy 的 bot 才該呼叫（`kind` 看 bot.kind，不看 slug）；其他 kind 原樣借用。
+pub fn pool_view<'a>(kind: &str, model: Option<&str>, q: &'a Quota) -> std::borrow::Cow<'a, Quota> {
+    if kind != "agy" || !model.is_some_and(is_claude_gpt_model) {
+        return std::borrow::Cow::Borrowed(q);
+    }
+    let mut view = q.clone();
+    view.five_hour = q.claude_gpt_five_hour.as_deref().cloned();
+    view.seven_day = q.claude_gpt_weekly.as_deref().cloned();
+    std::borrow::Cow::Owned(view)
 }
 
 /// [`bucket_blocks_model`]，吃整筆撞限。
@@ -382,6 +410,10 @@ fn ser_argon<S: Serializer>(w: &Option<Box<Window>>, s: S) -> Result<S::Ok, S::E
     ser_bucket(&w.as_deref().cloned(), SEVEN_DAY_LEN, s)
 }
 
+fn ser_claude_gpt_five_hour<S: Serializer>(w: &Option<Box<Window>>, s: S) -> Result<S::Ok, S::Error> {
+    ser_bucket(&w.as_deref().cloned(), FIVE_HOUR_LEN, s)
+}
+
 fn ser_five_hour<S: Serializer>(w: &Option<Window>, s: S) -> Result<S::Ok, S::Error> {
     ser_bucket(w, FIVE_HOUR_LEN, s)
 }
@@ -454,6 +486,12 @@ pub struct Quota {
     /// agy 的 Gemini 4 Argon 獨立週額度（不扣 Gemini 額度、沒有 5 小時限制）；只有那個帳號有 Argon 組才有值，沒有就不序列化。
     #[serde(serialize_with = "ser_argon", default, skip_serializing_if = "Option::is_none")]
     pub argon_weekly: Option<Box<Window>>,
+    /// agy 的 Claude／GPT 獨立額度池（5 小時）；只有那個帳號有 Claude and GPT 組才有值，沒有就不序列化。
+    #[serde(serialize_with = "ser_claude_gpt_five_hour", default, skip_serializing_if = "Option::is_none")]
+    pub claude_gpt_five_hour: Option<Box<Window>>,
+    /// agy 的 Claude／GPT 獨立額度池（週）。
+    #[serde(serialize_with = "ser_argon", default, skip_serializing_if = "Option::is_none")]
+    pub claude_gpt_weekly: Option<Box<Window>>,
     pub reset_credits: Option<ResetCredits>,
     pub limit_hit: Option<LimitHit>,
     pub plan: Option<String>,
@@ -722,6 +760,8 @@ pub fn quota_from_codex(result: &Value) -> Option<Quota> {
         seven_day: seven,
         fable: None,
         argon_weekly: None,
+        claude_gpt_five_hour: None,
+        claude_gpt_weekly: None,
         reset_credits: reset_credits(result),
         limit_hit: None,
         plan: rl.get("planType").and_then(|x| x.as_str()).map(String::from),
@@ -753,6 +793,8 @@ pub fn quota_from_statusline(payload: &Value, account: Option<&str>) -> Option<Q
         seven_day: seven,
         fable,
         argon_weekly: None,
+        claude_gpt_five_hour: None,
+        claude_gpt_weekly: None,
         reset_credits: None,
         limit_hit: None,
         plan: None,
@@ -810,8 +852,11 @@ fn drop_unparseable_resets(q: &mut Quota, key: &str) {
     if parse_utc(&q.updated_at).is_none() {
         tracing::warn!(key, updated_at = %q.updated_at, "快取列的 updated_at 解不開，這筆讀數的年齡無從判斷");
     }
-    for (bucket, w) in [("five_hour", &mut q.five_hour), ("seven_day", &mut q.seven_day), ("fable", &mut q.fable)] {
-        let Some(w) = w.as_mut() else { continue };
+    let plain = [("five_hour", &mut q.five_hour), ("seven_day", &mut q.seven_day), ("fable", &mut q.fable)];
+    let boxed = [("claude_gpt_five_hour", q.claude_gpt_five_hour.as_deref_mut()), ("claude_gpt_weekly", q.claude_gpt_weekly.as_deref_mut())];
+    let windows = plain.into_iter().map(|(b, w)| (b, w.as_mut())).chain(boxed);
+    for (bucket, w) in windows {
+        let Some(w) = w else { continue };
         if let Some(raw) = w.resets_at.as_deref() {
             if parse_utc(raw).is_none() {
                 tracing::warn!(key, bucket, resets_at = %raw, "快取裡的重置時間解不開，載回來時丟掉");
@@ -953,8 +998,10 @@ async fn set_inner(
             w.observed_at = Some(if q.updated_at.trim().is_empty() { crate::db::now() } else { q.updated_at.clone() });
         }
     }
-    if let Some(w) = q.argon_weekly.as_deref_mut().filter(|w| w.observed_at.is_none()) {
-        w.observed_at = Some(if q.updated_at.trim().is_empty() { crate::db::now() } else { q.updated_at.clone() });
+    for w in [q.argon_weekly.as_deref_mut(), q.claude_gpt_five_hour.as_deref_mut(), q.claude_gpt_weekly.as_deref_mut()].into_iter().flatten() {
+        if w.observed_at.is_none() {
+            w.observed_at = Some(if q.updated_at.trim().is_empty() { crate::db::now() } else { q.updated_at.clone() });
+        }
     }
     if q.fable.is_none() {
         if let Some(prev) = quotas.get(&key) {
@@ -964,6 +1011,16 @@ async fn set_inner(
     if q.argon_weekly.is_none() && q.source != "agy-usage" {
         if let Some(prev) = quotas.get(&key) {
             q.argon_weekly = prev.argon_weekly.clone();
+        }
+    }
+    if q.source != "agy-usage" {
+        if let Some(prev) = quotas.get(&key) {
+            if q.claude_gpt_five_hour.is_none() {
+                q.claude_gpt_five_hour = prev.claude_gpt_five_hour.clone();
+            }
+            if q.claude_gpt_weekly.is_none() {
+                q.claude_gpt_weekly = prev.claude_gpt_weekly.clone();
+            }
         }
     }
     if q.source != "codex-app-server" && (q.five_hour.is_none() || q.seven_day.is_none()) {
@@ -1009,9 +1066,11 @@ async fn set_inner(
                 }
             }
         }
-        if let (Some(w), Some(p)) = (q.argon_weekly.as_deref_mut(), prev.argon_weekly.as_deref()) {
-            if w.resets_at.is_none() && !already_past(p.resets_at.as_deref()) {
-                w.resets_at = p.resets_at.clone();
+        for (now, old) in [(q.argon_weekly.as_deref_mut(), prev.argon_weekly.as_deref()), (q.claude_gpt_five_hour.as_deref_mut(), prev.claude_gpt_five_hour.as_deref()), (q.claude_gpt_weekly.as_deref_mut(), prev.claude_gpt_weekly.as_deref())] {
+            if let (Some(w), Some(p)) = (now, old) {
+                if w.resets_at.is_none() && !already_past(p.resets_at.as_deref()) {
+                    w.resets_at = p.resets_at.clone();
+                }
             }
         }
     }
@@ -1204,7 +1263,8 @@ fn recalibrate_limit_hit_at(mut hit: LimitHit, fresh: &Quota, now: chrono::DateT
         return if both_windows_opened_after(&hit, fresh) { None } else { Some(hit) };
     }
     let (window, len) = match hit.bucket.as_deref() {
-        Some("five_hour") => (fresh.five_hour.as_ref(), chrono::Duration::hours(5)),
+        Some("five_hour") | Some(AGY_GEMINI_BUCKET) => (fresh.five_hour.as_ref(), chrono::Duration::hours(5)),
+        Some(AGY_CLAUDE_GPT_BUCKET) => (fresh.claude_gpt_five_hour.as_deref(), chrono::Duration::hours(5)),
         Some("seven_day") => (fresh.seven_day.as_ref(), chrono::Duration::days(7)),
         Some("fable") => (fresh.fable.as_ref(), chrono::Duration::days(7)),
         Some("opus") | Some("sonnet") => (fresh.seven_day.as_ref(), chrono::Duration::days(7)),
@@ -1458,6 +1518,8 @@ pub async fn seed_limit_hit(app: &(impl crate::capabilities::Db + crate::capabil
         seven_day: None,
         fable: None,
         argon_weekly: None,
+        claude_gpt_five_hour: None,
+        claude_gpt_weekly: None,
         reset_credits: None,
         limit_hit: None,
         plan: None,
@@ -1519,6 +1581,8 @@ pub async fn restore_limit_hit(app: &(impl crate::capabilities::DataDir + crate:
         seven_day: None,
         fable: None,
         argon_weekly: None,
+        claude_gpt_five_hour: None,
+        claude_gpt_weekly: None,
         reset_credits: None,
         limit_hit: None,
         plan: None,
@@ -1574,6 +1638,8 @@ pub fn quota_from_codex_status(q: &crate::codex_status::CodexStatusQuota, accoun
         seven_day: seven,
         fable: None,
         argon_weekly: None,
+        claude_gpt_five_hour: None,
+        claude_gpt_weekly: None,
         reset_credits: None,
         limit_hit: None,
         plan: None,
@@ -1738,6 +1804,8 @@ mod cache_write_lock_tests {
             seven_day: None,
             fable: None,
             argon_weekly: None,
+            claude_gpt_five_hour: None,
+            claude_gpt_weekly: None,
             reset_credits: None,
             limit_hit: Some(LimitHit {
                 message: "You've hit your usage limit".into(),
@@ -1878,6 +1946,8 @@ mod clear_if_older_tests {
             seven_day: Some(Window { observed_at: None, used_pct: 100.0, resets_at: Some("2026-10-26T23:42:00Z".into()) }),
             fable: None,
             argon_weekly: None,
+            claude_gpt_five_hour: None,
+            claude_gpt_weekly: None,
             reset_credits: None,
             limit_hit: Some(LimitHit {
                 message: "You hit your weekly limit.".into(),

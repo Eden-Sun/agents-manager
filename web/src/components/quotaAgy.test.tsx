@@ -112,6 +112,19 @@ test('agy 有 Gemini 4 Argon 週額度時晶片出現第三條血條（標籤 Ar
   assert.match(arWindow.querySelector('.quota-window-name')?.getAttribute('title') ?? '', /Gemini 4 Argon 獨立週額度，不扣 Gemini 額度，沒有 5 小時限制/)
 })
 
+test('agy 有 Claude·GPT 池時晶片多 C5／CW 兩列（5h／週各一），尚未開窗的週窗照常顯示', { timeout: 30_000 }, async () => {
+  await mountAgyWith({
+    claude_gpt_five_hour: quotaWindow(60, 4),
+    claude_gpt_weekly: { used_pct: 0, resets_at: null, low: false, critical: false, observed_at: null },
+  })
+  const cell = document.querySelector<HTMLElement>('.quota-hp.agy')!
+  const windows = [...cell.querySelectorAll('.quota-window')]
+  const names = windows.map((w) => w.querySelector('.quota-window-name')?.textContent)
+  assert.deepEqual(names, ['5h', '7d', 'C5', 'CW'])
+  assert.equal(windows[2].querySelector('.quota-bar-pct')?.textContent, '60', '剩餘方向')
+  assert.equal(windows[3].querySelector('.quota-bar-pct')?.textContent, '100', '沒用就是 100%')
+})
+
 test('agy 沒有 Argon 組（ag1）時晶片不出現 Argon 段（只有 5h／7d 兩列）', { timeout: 30_000 }, async () => {
   await mountAgyWith({})
   const cell = document.querySelector<HTMLElement>('.quota-hp.agy')!

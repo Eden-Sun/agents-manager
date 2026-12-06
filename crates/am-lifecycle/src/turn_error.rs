@@ -955,7 +955,26 @@ pub async fn mark_agy_limit_hit(app: &impl TurnErrorContext, bot: &db::Bot, line
     if bot.kind != "agy" {
         return Ok(());
     }
-    mark_limit_hit(app, bot, line, Banner::Agy).await.map(|_| ())
+    let pool = agy_pool(app, bot, line).await;
+    mark_limit_hit(app, bot, line, Banner::Agy { pool }).await.map(|_| ())
+}
+
+/// agy 撞的是哪一池：跑的模型認得出來就照模型（Claude／GPT 模型撞 Claude 池、Gemini 模型撞 Gemini 池）；
+/// 認不出來才看橫幅字樣。
+async fn agy_pool(app: &impl TurnErrorContext, bot: &db::Bot, line: &str) -> AgyPool {
+    let db = DbContext::new(app.db().clone());
+    let running = match db::active_run(db.pool(), &bot.id).await {
+        Ok(run) => run.and_then(|r| r.runtime_model),
+        Err(_) => None,
+    };
+    match running.or_else(|| bot.model.clone()) {
+        Some(m) if crate::quota::is_claude_gpt_model(&m) => AgyPool::ClaudeGpt,
+        Some(_) => AgyPool::Gemini,
+        None => {
+            let lower = line.to_ascii_lowercase();
+            if lower.contains("claude") || lower.contains("gpt") { AgyPool::ClaudeGpt } else { AgyPool::Gemini }
+        }
+    }
 }
 
 /// codex 的撞限橫幅（#198），規則同 [`mark_claude_limit_hit`]：讀不到這顆 bot 在哪台主機（以前退回 `local`——撞限寫進
@@ -1034,8 +1053,8 @@ struct Mark {
 enum Banner {
     /// claude（`StopFailure`、畫面橫幅）：到期看那一桶的讀數，沒有就保底（[`fallback_until`]）。
     Claude,
-    /// agy 的個人額度橫幅：five-hour 窗，通常直接讀 `Resets in …`。
-    Agy,
+    /// agy 的個人額度橫幅：five-hour 窗（哪一池看 [`AgyPool`]），通常直接讀 `Resets in …`。
+    Agy { pool: AgyPool },
     /// codex 的撞限橫幅：到期是橫幅上寫的時間，撞的當下解析（晚點補寫時裸鐘點可能已經過了）；沒寫就沒有
     /// （credits 用完，等下一個成功回合清）。
     Codex { until: Option<String> },
@@ -1057,11 +1076,11 @@ impl Mark {
                     bucket: bucket_name(&lower),
                 }
             }
-            Banner::Agy => crate::quota::LimitHit {
+            Banner::Agy { pool } => crate::quota::LimitHit {
                 message: self.line.clone(),
                 until: agy_reset_until(&self.line, &self.at).or_else(|| fallback_until("individual quota reached", &self.at)),
                 at: self.at.clone(),
-                bucket: Some("five_hour".into()),
+                bucket: Some(pool.bucket().into()),
             },
             Banner::Codex { until } => {
                 crate::quota::LimitHit { message: self.line.clone(), until: until.clone(), at: self.at.clone(), bucket: None }
@@ -1082,7 +1101,7 @@ async fn record(app: &impl TurnErrorContext, bot_id: &str, m: &Mark) -> Result<c
     let host = db::bot_host(db.pool(), bot_id).await?;
     let hit = match &m.banner {
         Banner::Claude => record_claude(app, &host, m).await?,
-        Banner::Agy => record_agy(app, &host, m).await?,
+        Banner::Agy { pool } => record_agy(app, &host, m, *pool).await?,
         Banner::Codex { .. } => record_codex(app, &host, m).await?,
         Banner::Grok { .. } => record_grok(app, &host, m).await?,
     };
@@ -1090,8 +1109,8 @@ async fn record(app: &impl TurnErrorContext, bot_id: &str, m: &Mark) -> Result<c
     Ok(hit)
 }
 
-/// agy 撞 5h 限額：把已讀到的 5h 窗標滿；讀數尚未進來時建立一個 100% 窗。
-async fn record_agy<A: TurnErrorQuotaAccess>(access: &A, host: &str, m: &Mark) -> Result<crate::quota::LimitHit> {
+/// agy 撞 5h 限額：把撞的那一池（[`AgyPool`]）已讀到的 5h 窗標滿；讀數尚未進來時建立一個 100% 窗。
+async fn record_agy<A: TurnErrorQuotaAccess>(access: &A, host: &str, m: &Mark, pool: AgyPool) -> Result<crate::quota::LimitHit> {
     let key = access.resolve_key(host, "agy", m.identity.as_deref()).await?;
     let previous = access.snapshot(&key).await?;
     let hit = m.hit();
@@ -1099,25 +1118,56 @@ async fn record_agy<A: TurnErrorQuotaAccess>(access: &A, host: &str, m: &Mark) -
         let old = port_limit_to_daemon(old);
         if !crate::quota::limit_hit_expired(Some(&old)) && old.message == hit.message { return Ok(old); }
     }
-    let reading_reset = previous.as_ref().and_then(|q| q.five_hour.as_ref()).and_then(|w| w.resets_at.as_deref()).filter(|reset| {
+    let pool_five_hour = previous.as_ref().and_then(|q| match pool {
+        AgyPool::Gemini => q.five_hour.clone(),
+        AgyPool::ClaudeGpt => q.claude_gpt_five_hour.as_deref().cloned(),
+    });
+    let reading_reset = pool_five_hour.and_then(|w| w.resets_at).filter(|reset| {
         chrono::DateTime::parse_from_rfc3339(reset).ok().is_some_and(|reset| chrono::DateTime::parse_from_rfc3339(&m.at).ok().is_some_and(|at| reset > at))
-    }).map(str::to_string);
+    });
     let has_reading_reset = reading_reset.is_some();
     let mut hit = hit;
     hit.until = reading_reset.or(hit.until.clone());
     let mut quota = previous.unwrap_or_else(|| new_quota_snapshot(host, "agy-limit-hit", m.identity.clone()));
-    match quota.five_hour.as_mut() {
-        Some(window) => {
-            window.used_pct = 100.0;
-            window.observed_at = Some(m.at.clone());
-            if !has_reading_reset { window.resets_at = hit.until.clone(); }
+    match pool {
+        AgyPool::Gemini => saturate_pool_window(&mut quota.five_hour, &m.at, hit.until.clone(), has_reading_reset),
+        AgyPool::ClaudeGpt => {
+            let mut window = quota.claude_gpt_five_hour.take().map(|w| *w);
+            saturate_pool_window(&mut window, &m.at, hit.until.clone(), has_reading_reset);
+            quota.claude_gpt_five_hour = window.map(Box::new);
         }
-        None => quota.five_hour = Some(PortWindow { observed_at: None, used_pct: 100.0, resets_at: hit.until.clone() }),
     }
     quota.limit_hit = Some(daemon_limit_to_port(&hit));
     quota.updated_at = db::now();
     access.store_snapshot(&key, quota).await?;
     Ok(hit)
+}
+
+fn saturate_pool_window(window: &mut Option<PortWindow>, at: &str, until: Option<String>, keep_reading_reset: bool) {
+    match window {
+        Some(w) => {
+            w.used_pct = 100.0;
+            w.observed_at = Some(at.to_string());
+            if !keep_reading_reset { w.resets_at = until; }
+        }
+        None => *window = Some(PortWindow { observed_at: None, used_pct: 100.0, resets_at: until }),
+    }
+}
+
+/// agy 的額度池（撞限與讀數都按池分開）：Gemini 的 5h／週窗，或 Claude／GPT 的 5h／週窗。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AgyPool {
+    Gemini,
+    ClaudeGpt,
+}
+
+impl AgyPool {
+    fn bucket(self) -> &'static str {
+        match self {
+            Self::Gemini => crate::quota::AGY_GEMINI_BUCKET,
+            Self::ClaudeGpt => crate::quota::AGY_CLAUDE_GPT_BUCKET,
+        }
+    }
 }
 
 async fn record_claude<A: TurnErrorQuotaAccess>(access: &A, host: &str, m: &Mark) -> Result<crate::quota::LimitHit> {
@@ -1192,6 +1242,8 @@ fn new_quota_snapshot(host: &str, source: &str, account: Option<String>) -> Quot
         seven_day: None,
         fable: None,
         argon_weekly: None,
+        claude_gpt_five_hour: None,
+        claude_gpt_weekly: None,
         reset_credits: None,
         limit_hit: None,
         plan: None,
@@ -1394,6 +1446,8 @@ mod quota_limit_tests {
             seven_day: window(60.0, "7d-reset"),
             fable: window(10.0, "fable-reset"),
             argon_weekly: None,
+            claude_gpt_five_hour: None,
+            claude_gpt_weekly: None,
             reset_credits: None,
             limit_hit: None,
             plan: None,
@@ -1421,7 +1475,7 @@ mod quota_limit_tests {
 
         let mut q = QuotaSnapshot {
             five_hour: Some(PortWindow { observed_at: None, used_pct: 10.0, resets_at: Some("2026-09-16T12:00:00Z".into()) }),
-            seven_day: None, fable: None, argon_weekly: None, reset_credits: None, limit_hit: None, plan: None,
+            seven_day: None, fable: None, argon_weekly: None, claude_gpt_five_hour: None, claude_gpt_weekly: None, reset_credits: None, limit_hit: None, plan: None,
             updated_at: at.into(), source: "test".into(), account: None, host: "local".into(),
         };
         let lower = "you've hit your session limit".to_string();

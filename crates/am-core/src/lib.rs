@@ -72,6 +72,8 @@ pub struct Quota {
     pub seven_day: Option<Window>,
     pub fable: Option<Window>,
     pub argon_weekly: Option<Box<Window>>,
+    pub claude_gpt_five_hour: Option<Box<Window>>,
+    pub claude_gpt_weekly: Option<Box<Window>>,
     pub reset_credits: Option<ResetCredits>,
     pub limit_hit: Option<LimitHit>,
     pub plan: Option<String>,

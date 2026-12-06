@@ -45,7 +45,7 @@ mod quota_limit_tests {
         assert_eq!(q.five_hour.as_ref().map(|w| w.used_pct), Some(100.0));
         assert!(q.seven_day.is_none());
         let hit = q.limit_hit.expect("saved limit hit");
-        assert_eq!(hit.bucket.as_deref(), Some("five_hour"));
+        assert_eq!(hit.bucket.as_deref(), Some("gemini"));
         let at = chrono::DateTime::parse_from_rfc3339(&hit.at).unwrap();
         let until = chrono::DateTime::parse_from_rfc3339(hit.until.as_deref().expect("relative reset captured")).unwrap();
         assert_eq!((until - at).num_seconds(), 90 * 60);
@@ -168,6 +168,8 @@ mod quota_limit_tests {
             seven_day: Some(crate::quota::Window { observed_at: None, used_pct: 97.0, resets_at: Some(week_reset.clone()) }),
             fable: None,
             argon_weekly: None,
+            claude_gpt_five_hour: None,
+            claude_gpt_weekly: None,
             reset_credits: None,
             limit_hit: None,
             plan: None,

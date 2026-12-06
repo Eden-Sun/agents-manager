@@ -15,6 +15,8 @@ fn hit(secs_ago: i64) -> Quota {
         seven_day: None,
         fable: None,
         argon_weekly: None,
+        claude_gpt_five_hour: None,
+        claude_gpt_weekly: None,
         reset_credits: None,
         limit_hit: Some(LimitHit { message: "You hit your weekly limit.".into(), until: None, at: at(secs_ago), bucket: None }),
         plan: None,

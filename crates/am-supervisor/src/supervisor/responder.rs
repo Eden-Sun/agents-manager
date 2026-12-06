@@ -580,7 +580,9 @@ pub async fn quota_state(app: &(impl crate::capabilities::Db + crate::quota::Quo
     let model = app.running_model(bot).await;
     let now = chrono::Utc::now();
     let q = app.quotas().lock().await;
-    let Some(quota) = q.get(&key) else { return QuotaState::Unknown };
+    let Some(raw) = q.get(&key) else { return QuotaState::Unknown };
+    let view = crate::quota::pool_view(&bot.kind, model.as_deref(), raw);
+    let quota: &crate::quota::Quota = &view;
     if let Some(hit) = quota
         .limit_hit
         .clone()

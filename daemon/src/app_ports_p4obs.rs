@@ -61,6 +61,8 @@ pub async fn apply_codex_limit_hit_quota(
             seven_day: None,
             fable: None,
             argon_weekly: None,
+            claude_gpt_five_hour: None,
+            claude_gpt_weekly: None,
             reset_credits: None,
             limit_hit: None,
             plan: None,

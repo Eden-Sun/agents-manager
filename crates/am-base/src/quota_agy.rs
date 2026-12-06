@@ -43,24 +43,15 @@ pub fn env_assignments(env: &BTreeMap<String, String>) -> String {
         .collect()
 }
 
-fn bucket_key(name: &str) -> Option<&'static str> {
-    let n = name.to_ascii_lowercase();
-    if n.contains("gemini") {
-        Some("agy")
-    } else {
-        None
-    }
-}
-
 fn parse_remaining(field: &str) -> Option<f64> {
     let t = field.trim().strip_suffix('%')?.trim();
     t.parse::<f64>().ok().filter(|v| v.is_finite())
 }
 
+/// agy 尚未開窗的桶回 `1970-01-01T00:00:00Z`：那不是重置時刻，回 `None`（不當成已過期，也不顯示）。
 fn reset_time(value: &Value) -> Option<String> {
-    chrono::DateTime::parse_from_rfc3339(value.as_str()?)
-        .ok()
-        .map(|d| d.with_timezone(&chrono::Utc).to_rfc3339_opts(chrono::SecondsFormat::Millis, true))
+    let at = chrono::DateTime::parse_from_rfc3339(value.as_str()?).ok()?.with_timezone(&chrono::Utc);
+    (at.timestamp() > 0).then(|| at.to_rfc3339_opts(chrono::SecondsFormat::Millis, true))
 }
 
 pub fn quota_row(key: &'static str, now: &str) -> (&'static str, Quota) {
@@ -71,6 +62,8 @@ pub fn quota_row(key: &'static str, now: &str) -> (&'static str, Quota) {
             seven_day: None,
             fable: None,
             argon_weekly: None,
+            claude_gpt_five_hour: None,
+            claude_gpt_weekly: None,
             reset_credits: None,
             limit_hit: None,
             plan: None,
@@ -119,8 +112,17 @@ fn is_argon(group_name: &str, bucket_name: &str) -> bool {
     group_name.to_ascii_lowercase().contains("argon") || bucket_name.to_ascii_lowercase().contains("argon")
 }
 
+/// Claude／GPT 組（組名 `Claude and GPT models`，或桶 id 帶 claude／gpt）：agy 的第三池，5h 與週窗各自獨立。
+fn is_claude_gpt(group_name: &str, bucket_name: &str) -> bool {
+    let hit = |s: &str| {
+        let l = s.to_ascii_lowercase();
+        l.contains("claude") || l.contains("gpt")
+    };
+    hit(group_name) || hit(bucket_name)
+}
+
 /// `command.data.groups[].buckets[]`：Gemini 組（bucket id 精確為 `gemini-weekly`／`gemini-5h`）填 `agy` 的
-/// five_hour／seven_day；Argon 組另存 `argon_weekly`（只有週窗）。Claude/GPT 組照舊略過。
+/// five_hour／seven_day；Argon 組另存 `argon_weekly`（只有週窗）；Claude/GPT 組存 `claude_gpt_five_hour`／`claude_gpt_weekly`。
 fn parse_group_usage(v: &Value, now: &str) -> Option<Vec<(&'static str, Quota)>> {
     let groups = v.get("command")?.get("data")?.get("groups")?.as_array()?;
     let mut out: Vec<(&'static str, Quota)> = Vec::new();
@@ -130,9 +132,11 @@ fn parse_group_usage(v: &Value, now: &str) -> Option<Vec<(&'static str, Quota)>>
         for bucket in buckets {
             let bucket_name = text_field(bucket, &["id", "name", "label", "title", "model"]).unwrap_or_default();
             let argon = is_argon(group_name, bucket_name);
-            let slot: Option<&str> = match (argon, bucket_name.to_ascii_lowercase().as_str()) {
-                (true, _) => (window_is_weekly(bucket)).then_some("argon"),
-                (false, "gemini-weekly" | "gemini-5h") => Some("gemini"),
+            let claude_gpt = !argon && is_claude_gpt(group_name, bucket_name);
+            let slot: Option<&str> = match (argon, claude_gpt, bucket_name.to_ascii_lowercase().as_str()) {
+                (true, _, _) => (window_is_weekly(bucket)).then_some("argon"),
+                (false, true, _) => Some("claude_gpt"),
+                (false, false, "gemini-weekly" | "gemini-5h") => Some("gemini"),
                 _ => None,
             };
             let Some(slot) = slot else { continue };
@@ -149,6 +153,8 @@ fn parse_group_usage(v: &Value, now: &str) -> Option<Vec<(&'static str, Quota)>>
             };
             match (slot, window) {
                 ("argon", _) => row.1.argon_weekly = Some(Box::new(w)),
+                ("claude_gpt", UsageWindow::FiveHour) => row.1.claude_gpt_five_hour = Some(Box::new(w)),
+                ("claude_gpt", UsageWindow::SevenDay) => row.1.claude_gpt_weekly = Some(Box::new(w)),
                 ("gemini", UsageWindow::FiveHour) => row.1.five_hour = Some(w),
                 ("gemini", UsageWindow::SevenDay) => row.1.seven_day = Some(w),
                 _ => {}
@@ -158,33 +164,40 @@ fn parse_group_usage(v: &Value, now: &str) -> Option<Vec<(&'static str, Quota)>>
     (!out.is_empty()).then_some(out)
 }
 
-/// 舊版 `response` 是 tab 分隔列；只保留 Gemini weekly 百分比，沒有 5h 資料。
+/// 舊版 `response` 是 tab 分隔列；只保留週百分比（Gemini 與 Claude/GPT 各一格），沒有 5h 資料。
 fn parse_legacy_usage(v: &Value, now: &str) -> Option<Vec<(&'static str, Quota)>> {
     let response = v.get("response")?.as_str()?;
-    let mut out: Vec<(&'static str, Quota)> = Vec::new();
+    let mut row = quota_row("agy", now);
+    let mut any = false;
     for line in response.lines() {
         let f: Vec<&str> = line.split('\t').map(str::trim).collect();
         if f.len() < 3 {
             continue;
         }
-        let Some(key) = bucket_key(f[0]) else { continue };
+        let claude_gpt = is_claude_gpt(f[0], "");
+        if !claude_gpt && !f[0].to_ascii_lowercase().contains("gemini") {
+            continue;
+        }
         if !f[1].to_ascii_lowercase().contains("week") {
             continue;
         }
         let Some(left) = f[2..].iter().find_map(|x| parse_remaining(x)) else { continue };
-        if out.iter().any(|(k, _)| *k == key) {
-            continue;
-        }
-        let mut row = quota_row(key, now);
-        row.1.seven_day = Some(Window {
+        let w = Window {
             observed_at: None,
             used_pct: (100.0 - left).clamp(0.0, 100.0),
-            resets_at: f[2..].iter().find_map(|x| chrono::DateTime::parse_from_rfc3339(x).ok())
-                .map(|d| d.with_timezone(&chrono::Utc).to_rfc3339_opts(chrono::SecondsFormat::Millis, true)),
-        });
-        out.push(row);
+            resets_at: f[2..].iter().find_map(|x| reset_time(&Value::from(*x))),
+        };
+        if claude_gpt {
+            if row.1.claude_gpt_weekly.is_none() {
+                row.1.claude_gpt_weekly = Some(Box::new(w));
+                any = true;
+            }
+        } else if row.1.seven_day.is_none() {
+            row.1.seven_day = Some(w);
+            any = true;
+        }
     }
-    (!out.is_empty()).then_some(out)
+    any.then(|| vec![row])
 }
 
 /// `[(key, Quota)]`，窗口或模型名認不得就略過；完全讀不到回 `None`。

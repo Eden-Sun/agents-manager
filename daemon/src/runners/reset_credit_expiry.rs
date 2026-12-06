@@ -146,6 +146,8 @@ mod tests {
             seven_day: None,
             fable: None,
             argon_weekly: None,
+            claude_gpt_five_hour: None,
+            claude_gpt_weekly: None,
             reset_credits: Some(ResetCredits { available: credits.len() as i64, title: None, expires_at: None, credits }),
             limit_hit: None,
             plan: None,

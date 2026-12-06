@@ -221,6 +221,8 @@ async fn the_limit_ends_when_a_fresh_usage_reading_says_the_window_reset() {
         seven_day: Some(crate::quota::Window { observed_at: None, used_pct: 10.0, resets_at: Some(db::iso_at(chrono::Utc::now() + chrono::Duration::days(8))) }),
         fable: None,
         argon_weekly: None,
+        claude_gpt_five_hour: None,
+        claude_gpt_weekly: None,
         reset_credits: None,
         limit_hit: None,
         plan: Some("SuperGrok".into()),

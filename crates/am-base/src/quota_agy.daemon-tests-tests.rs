@@ -56,7 +56,7 @@
     }
 
     #[test]
-    fn the_real_output_keeps_both_gemini_windows_and_ignores_claude_gpt() {
+    fn the_real_output_keeps_both_gemini_windows_and_the_claude_gpt_pool_apart() {
         let got = parse_usage(&real()).expect("parsed");
         assert_eq!(got.iter().map(|(k, _)| *k).collect::<Vec<_>>(), ["agy"]);
         let (_, gemini) = &got[0];
@@ -68,6 +68,42 @@
         assert_eq!(five.resets_at.as_deref(), Some("2026-10-05T15:00:00.000Z"));
         assert!(gemini.fable.is_none());
         assert_eq!(gemini.source, "agy-usage");
+        let c5 = gemini.claude_gpt_five_hour.as_ref().expect("Claude/GPT 5h 另存");
+        assert!((c5.used_pct - 33.0).abs() < 1e-9, "remaining .67 = 33% used");
+        assert_eq!(c5.resets_at.as_deref(), Some("2026-10-05T15:30:00.000Z"));
+        let cw = gemini.claude_gpt_weekly.as_ref().expect("Claude/GPT 週另存");
+        assert!(cw.used_pct.abs() < 1e-9, "remaining 1.0 = 0% used");
+        assert_eq!(cw.resets_at.as_deref(), Some("2026-10-11T15:56:55.000Z"));
+        assert!(gemini.five_hour.as_ref().unwrap().used_pct > 76.0, "Claude/GPT 組不蓋 Gemini 的 5h");
+    }
+
+    /// agy 尚未開窗的 Claude/GPT 桶回 `1970-01-01T00:00:00Z`：不是重置時刻，`resets_at` 為 `None`（不是過去、也不顯示 1970）。
+    #[test]
+    fn an_unopened_claude_gpt_window_has_no_reset_time() {
+        let v = json!({"command": {"data": {"groups": [
+            {"name": "Claude and GPT models", "buckets": [
+                {"id": "claude-gpt-5h", "name": "Five Hour Limit Remaining", "window": "five_hour", "remaining_fraction": 1.0, "reset_time": "1970-01-01T00:00:00Z"},
+                {"id": "claude-gpt-weekly", "window": "weekly", "remaining_fraction": 1.0, "reset_time": "2026-12-10T17:17:58Z"}
+            ]}
+        ]}}}).to_string();
+        let got = parse_usage(&v).expect("parsed");
+        let g = &got[0].1;
+        let c5 = g.claude_gpt_five_hour.as_ref().expect("5h 桶在");
+        assert_eq!(c5.resets_at, None);
+        assert!(c5.used_pct.abs() < 1e-9);
+        assert_eq!(g.claude_gpt_weekly.as_ref().unwrap().resets_at.as_deref(), Some("2026-12-10T17:17:58.000Z"));
+        let v = serde_json::to_value(g).unwrap();
+        assert!(v.get("claude_gpt_five_hour").is_some() && v.get("argon_weekly").is_none());
+    }
+
+    #[test]
+    fn legacy_tab_rows_fill_the_gemini_week_and_the_claude_gpt_week() {
+        let v = json!({"response": "Gemini Models\tWeekly Limit Remaining\t97%\t2026-12-12T23:43:15Z\nClaude and GPT models\tWeekly Limit Remaining\t100%\t2026-12-10T17:17:58Z\n"}).to_string();
+        let got = parse_usage(&v).expect("legacy parsed");
+        let g = &got[0].1;
+        assert!((g.seven_day.as_ref().unwrap().used_pct - 3.0).abs() < 1e-9);
+        assert!(g.claude_gpt_weekly.as_ref().unwrap().used_pct.abs() < 1e-9);
+        assert!(g.claude_gpt_five_hour.is_none());
     }
 
     /// 三組真實結構（預設帳號 ag0）：Gemini 組、Claude/GPT 組、Gemini 4 Argon 組（只有週桶）。數值自編。
@@ -141,7 +177,7 @@
             r#"{"response": "Gemini Models\tWeekly Limit Remaining\tunknown\t2026-10-11T15:39:29Z"}"#,
             r#"{"response": "Gemini Models\tDaily Limit Remaining\t90%\t2026-10-11T15:39:29Z"}"#,
             r#"{"command":{"data":{"groups":[{"name":"Gemini Models","buckets":[{"id":"gemini-5h","window":"five_hour","remaining_fraction":1.4}]}]}}}"#,
-            r#"{"command":{"data":{"groups":[{"name":"Claude and GPT models","buckets":[{"id":"claude-gpt-5h","window":"five_hour","remaining_fraction":0.5}]}]}}}"#,
+            r#"{"command":{"data":{"groups":[{"name":"Claude and GPT models","buckets":[{"id":"claude-gpt-monthly","window":"monthly","remaining_fraction":0.5}]}]}}}"#,
             r#"{"response": "Some Other Models\tWeekly Limit Remaining\t90%\t2026-10-11T15:39:29Z"}"#,
         ] {
             assert!(parse_usage(bad).is_none(), "{bad:?}");

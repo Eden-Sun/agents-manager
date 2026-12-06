@@ -292,7 +292,8 @@ pub async fn project_executors(app: &Arc<App>, project_id: &str) -> anyhow::Resu
         let key = crate::quota::quota_key(&project.host, &base);
         let quota = app.quotas.lock().await.get(&key).cloned();
         member.quota_blocked = quota.is_some_and(|q| {
-            q.exhausted(crate::quota::Bucket::FiveHour, now) || q.exhausted(crate::quota::Bucket::SevenDay, now)
+            let view = crate::quota::pool_view(&bot.kind, member.model.as_deref(), &q);
+            view.exhausted(crate::quota::Bucket::FiveHour, now) || view.exhausted(crate::quota::Bucket::SevenDay, now)
         });
         if member.idle {
             let busy: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM turns t JOIN conversations c ON c.id=t.conversation_id WHERE c.bot_id=? AND t.status IN ('queued','in_flight'))")
@@ -632,7 +633,7 @@ mod tests {
         let b = expert_member(&env, "quota-cluster-b", "executor", "working").await;
         let critical = crate::quota::Quota {
             five_hour: Some(crate::quota::Window { used_pct: 97.0, resets_at: Some("2999-01-01T00:00:00Z".into()), observed_at: Some(db::now()) }),
-            seven_day: None, fable: None, argon_weekly: None, reset_credits: None, limit_hit: None, plan: None,
+            seven_day: None, fable: None, argon_weekly: None, claude_gpt_five_hour: None, claude_gpt_weekly: None, reset_credits: None, limit_hit: None, plan: None,
             updated_at: db::now(), source: "test".into(), account: None, host: "local".into(),
         };
         env.app.quotas.lock().await.insert(crate::quota::quota_key("local", "claude"), critical);
@@ -660,7 +661,7 @@ mod tests {
 
         let critical = crate::quota::Quota {
             five_hour: Some(crate::quota::Window { used_pct: 97.0, resets_at: Some("2999-01-01T00:00:00Z".into()), observed_at: Some(db::now()) }),
-            seven_day: None, fable: None, argon_weekly: None, reset_credits: None, limit_hit: None, plan: None,
+            seven_day: None, fable: None, argon_weekly: None, claude_gpt_five_hour: None, claude_gpt_weekly: None, reset_credits: None, limit_hit: None, plan: None,
             updated_at: db::now(), source: "test".into(), account: None, host: "local".into(),
         };
         assert!(critical.exhausted(crate::quota::Bucket::FiveHour, chrono::Utc::now()), "fixture must be critical");

@@ -948,6 +948,8 @@ export interface KindQuota {
   seven_day: QuotaWindow | null
   fable: QuotaWindow | null
   argon_weekly?: QuotaWindow | null
+  claude_gpt_five_hour?: QuotaWindow | null
+  claude_gpt_weekly?: QuotaWindow | null
   reset_credits: QuotaResetCredits | null
   limit_hit: QuotaLimitHit | null
   plan: string | null

@@ -164,6 +164,8 @@ mod tests {
             seven_day: seven,
             fable,
             argon_weekly: None,
+            claude_gpt_five_hour: None,
+            claude_gpt_weekly: None,
             reset_credits: None,
             limit_hit: None,
             plan: None,

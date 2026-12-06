@@ -167,6 +167,8 @@ pub fn parse_grok_usage<Tz: TimeZone>(screen: &str, now: DateTime<Tz>) -> Option
         seven_day: seven,
         fable: None,
         argon_weekly: None,
+        claude_gpt_five_hour: None,
+        claude_gpt_weekly: None,
         reset_credits: None,
         limit_hit: None,
         plan,
