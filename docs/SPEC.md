@@ -1043,7 +1043,7 @@ Jev 不負責回合收尾、額度記帳或競態判斷；這些依 run、turn�
 
 被擋時的訊息都寫明正確做法：啟動時把 PID 記下來（`cmd & echo $!`），收尾時 `kill $!` 或 `kill <PID>`；dev server 用 port：`lsof -ti :PORT | xargs kill`。
 
-**守門本身失效時一律擋下**（issue #2228）：PreToolUse 的 command hook 帶 `"onFailure": "block"`（Claude Code 2.1.295 起），hook 起不來（daemon 換版瞬間）、逾時或退出碼不對都會擋下 Bash；指令外層另包 `|| { echo <提示> >&2; exit 2; }`，舊版忽略 `onFailure` 時仍會擋並印出「暫時無法執行、稍後重試」。本機 claude 與遠端 claude 都這樣包；agy 本機的 PreToolUse 守門未改（dispatcher 失敗時放行），遠端 agy／grok 由 `kill-guard.sh` 自己在判斷失敗時印 deny（見下「遠端」）。
+**守門本身失效時一律擋下**（issue #2228）：PreToolUse 的 command hook 帶 `"onFailure": "block"`（Claude Code 2.1.295 起），hook 起不來（daemon 換版瞬間）、逾時或退出碼不對都會擋下 Bash；指令外層另包 `|| { echo <提示> >&2; exit 2; }`，舊版忽略 `onFailure` 時仍會擋並印出「暫時無法執行、稍後重試」。本機 claude 與遠端 claude 都這樣包；agy（1.5.25 起 PreToolUse 失敗一律放行）同樣 fail closed：本機 dispatcher 的守門呼叫以 `timeout 4`（沒有 `timeout`／`gtimeout` 時不限時）跑，守門行程起不來、非 0 退出或逾時就印 `{"decision":"deny",…}`（exit 0）；遠端 agy 的 `hooks.json` 指令是 `kill-guard.sh agy || printf <deny>`，腳本不見或 sh 失敗也印 deny。grok 與遠端 claude／codex 的判斷失敗見下「遠端」。
 
 受保護名單（`PROTECTED_NAMES`，不加 `-f` 時比對行程名）：`claude codex grok herdr agents-managerd agy antigravity node sh bash zsh sshd`（`node`：claude／codex 的 npm 安裝版行程名就是 node；shell：herdr pane 的 shell）。
 `-f` 時比對整條命令列，拿 `PROTECTED_CMDLINES` 的樣本試（claude 帶 bot 的 `--settings …/bots/<id>/…`、npm 版 `node …/claude-code/cli.js`、codex、grok、`herdr server`、`agents-managerd serve`、agy）。

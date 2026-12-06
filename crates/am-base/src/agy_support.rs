@@ -101,8 +101,10 @@ pub fn hooks_merge(existing: &str, name: &str, dispatcher: &str) -> Result<Optio
 
 /// 遠端版：`PreToolUse` 直接指向遠端根目錄的 `kill-guard.sh agy`（`guard` 是完整指令）。不經 dispatcher：
 /// 遠端 dispatcher 每個事件都回 `{}`，1.4.7 會把 PreToolUse 的 `{}` 當成拒絕，而且會多 spool 一筆。
+/// 守門腳本不見或 sh 起不來（exit 非 0）時改印 deny 決策（fail closed，agy 1.5.25 起失敗就放行）。
 pub fn hooks_merge_remote(existing: &str, name: &str, dispatcher: &str, guard: &str) -> Result<Option<String>> {
-    hooks_merge_with(existing, name, dispatcher, Some(guard.to_string()))
+    let deny = crate::hosts::sh_quote(&crate::kill_guard::agy_unavailable_decision());
+    hooks_merge_with(existing, name, dispatcher, Some(format!("{guard} || printf '%s\\n' {deny}")))
 }
 
 /// 本機版：另外訂 `PreToolUse`（廣域 kill 守門，#1884）。**包 `{matcher, hooks}`**，不是扁平陣列。遠端用 [`hooks_merge_remote`]。

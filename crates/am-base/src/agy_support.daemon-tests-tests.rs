@@ -84,10 +84,29 @@
         let v: Value = serde_json::from_str(&out).unwrap();
         let g = &v["agents-manager"]["PreToolUse"][0];
         assert_eq!(g["matcher"], PRE_TOOL_USE_MATCHER);
-        assert_eq!(g["hooks"][0]["command"], guard);
+        let command = g["hooks"][0]["command"].as_str().expect("command");
+        assert!(command.starts_with(&format!("{guard} || printf ")), "{command}");
         assert_eq!(g["hooks"][0]["timeout"], 5);
         assert_eq!(v["agents-manager"]["Stop"][0]["command"], "'/h/.config/agents-manager/agy-hook.sh' Stop");
         assert_eq!(hooks_merge_remote(&out, "agents-manager", "/h/.config/agents-manager/agy-hook.sh", guard).unwrap(), None, "idempotent");
+    }
+
+    #[test]
+    fn the_remote_pre_tool_use_answers_deny_when_the_guard_is_missing_and_stays_silent_when_it_allows() {
+        let run = |guard: &str| {
+            let out = hooks_merge_remote("{}", "agents-manager", "/h/agy-hook.sh", guard).unwrap().expect("new entry");
+            let v: Value = serde_json::from_str(&out).unwrap();
+            let command = v["agents-manager"]["PreToolUse"][0]["hooks"][0]["command"].as_str().expect("command").to_string();
+            std::process::Command::new("sh").arg("-c").arg(command).output().expect("sh")
+        };
+        let missing = run("'/no/such/kill-guard.sh' agy");
+        assert_eq!(missing.status.code(), Some(0));
+        let deny: Value = serde_json::from_slice(&missing.stdout).expect("deny JSON");
+        assert_eq!(deny["decision"], "deny");
+        assert_eq!(deny["reason"], crate::kill_guard::KILL_GUARD_UNAVAILABLE_MSG);
+        let allowed = run("true");
+        assert_eq!(allowed.status.code(), Some(0));
+        assert!(allowed.stdout.is_empty(), "{}", String::from_utf8_lossy(&allowed.stdout));
     }
 
     #[test]

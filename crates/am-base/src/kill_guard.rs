@@ -33,6 +33,11 @@ pub const HOW_TO: &str = "只殺自己記下的 PID 或 port：`lsof -ti :PORT |
 /// 守門自己跑不起來（hook 起不來、逾時、awk 失敗）時擋下的訊息：告訴 agent 這是暫時狀態、稍後重試，不要改寫成別的殺法。
 pub const KILL_GUARD_UNAVAILABLE_MSG: &str = "擋下 Bash：廣域 kill 守門暫時無法執行（daemon 換版或 hook 逾時），為安全起見先不放行。請稍後重試同一條指令。";
 
+/// agy 1.5.25 起 PreToolUse 執行失敗就放行，守門本身失效時要印這個決策（exit 0）才會擋。
+pub fn agy_unavailable_decision() -> String {
+    json!({"decision": "deny", "reason": KILL_GUARD_UNAVAILABLE_MSG}).to_string()
+}
+
 /// 遠端主機的守門腳本檔名，裝在遠端根目錄（`~/<遠端根>/kill-guard.sh`），claude／grok／agy 的 PreToolUse 都指向它。
 pub const REMOTE_KILL_GUARD_SH: &str = "kill-guard.sh";
 

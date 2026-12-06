@@ -36,7 +36,10 @@ pub(super) fn dispatch_sh(exe: &str, data_dir: &str, instance: Option<&str>) -> 
          {gate}\
          if [ \"$AM_EVENT\" = PreToolUse ]; then\n\
          # 廣域 kill 守門（#1884）：只有「要擋」時 hook 才印決策 JSON（以 `{{` 開頭），原樣交給 agy；其餘一律 `{{}}`。\n\
-         AM_OUT=$({exe} hook agy --bot \"$AM_BOT_ID\" --port \"${{AM_PORT:-7788}}\" --data-dir {data_dir} --event PreToolUse 2>/dev/null) || AM_OUT=\n\
+         AM_TO=$(command -v timeout 2>/dev/null || command -v gtimeout 2>/dev/null)\n\
+         am_guard() {{ if [ -n \"$AM_TO\" ]; then \"$AM_TO\" 4 {exe} hook agy --bot \"$AM_BOT_ID\" --port \"${{AM_PORT:-7788}}\" --data-dir {data_dir} --event PreToolUse; else {exe} hook agy --bot \"$AM_BOT_ID\" --port \"${{AM_PORT:-7788}}\" --data-dir {data_dir} --event PreToolUse; fi 2>/dev/null; }}\n\
+         AM_OUT=$(am_guard); AM_RC=$?\n\
+         [ \"$AM_RC\" -eq 0 ] || {{ printf '%s\\n' {deny}; exit 0; }}\n\
          case $AM_OUT in '{{'*) printf '%s\\n' \"$AM_OUT\"; exit 0 ;; esac\n\
          am_reply; exit 0\n\
          fi\n\
@@ -50,6 +53,7 @@ pub(super) fn dispatch_sh(exe: &str, data_dir: &str, instance: Option<&str>) -> 
          exit 0\n",
         exe = sh_quote(exe),
         data_dir = sh_quote(data_dir),
+        deny = sh_quote(&am_base::kill_guard::agy_unavailable_decision()),
     )
 }
 
@@ -124,4 +128,78 @@ pub mod test_seams {
     use super::*;
     pub fn heal_at(app: &(impl crate::capabilities::DataDir + crate::capabilities::ExePath + crate::hosts::HostInstance), home: &Path) -> anyhow::Result<bool> { super::heal_at(app, home) }
     pub fn dispatch_sh(exe: &str, data_dir: &str, instance: Option<&str>) -> String { super::dispatch_sh(exe, data_dir, instance) }
+}
+
+#[cfg(test)]
+mod dispatch_guard_tests {
+    use super::dispatch_sh;
+    use am_base::kill_guard::{agy_unavailable_decision, KILL_GUARD_UNAVAILABLE_MSG};
+    use serde_json::Value;
+    use std::os::unix::fs::PermissionsExt;
+    use std::path::PathBuf;
+    use std::process::{Command, Output, Stdio};
+
+    fn run_pre_tool_use(exe: &str) -> Output {
+        let script = dispatch_sh(exe, "/no/such/data-dir", None);
+        Command::new("sh")
+            .arg("-c")
+            .arg(script)
+            .arg("agy-hook")
+            .arg("PreToolUse")
+            .env("AM_BOT_ID", "b1")
+            .env("AM_HOOK_TOKEN", "t")
+            .env_remove("AM_INSTANCE")
+            .stdin(Stdio::null())
+            .output()
+            .expect("sh")
+    }
+
+    fn fake_guard(body: &str) -> PathBuf {
+        let path = std::env::temp_dir().join(format!("am-fake-guard-{}", ulid::Ulid::new())); // scratch-guard: allow fixture is removed by the test
+        std::fs::write(&path, format!("#!/bin/sh\n{body}\n")).expect("write fake guard");
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+        path
+    }
+
+    #[test]
+    fn a_missing_guard_binary_answers_deny_with_the_retry_message() {
+        let out = run_pre_tool_use("/no/such/agents-managerd");
+        assert_eq!(out.status.code(), Some(0), "hook 要 exit 0，決策才會被 agy 讀");
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        let v: Value = serde_json::from_str(stdout.trim()).unwrap_or_else(|e| panic!("stdout 不是 JSON（{e}）：{stdout}"));
+        assert_eq!(v["decision"], "deny");
+        assert_eq!(v["reason"], KILL_GUARD_UNAVAILABLE_MSG);
+        assert_eq!(stdout.trim(), agy_unavailable_decision());
+    }
+
+    #[test]
+    fn an_allowing_guard_keeps_stdout_empty() {
+        let out = run_pre_tool_use("true");
+        assert_eq!(out.status.code(), Some(0));
+        assert!(out.stdout.is_empty(), "放行要空輸出：{}", String::from_utf8_lossy(&out.stdout));
+    }
+
+    #[test]
+    fn a_deny_from_the_guard_is_passed_through_unchanged() {
+        let guard = fake_guard(r#"printf '%s\n' '{"decision":"deny","reason":"擋下"}'"#);
+        let out = run_pre_tool_use(&guard.to_string_lossy());
+        let _ = std::fs::remove_file(&guard);
+        assert_eq!(out.status.code(), Some(0));
+        assert_eq!(String::from_utf8_lossy(&out.stdout), "{\"decision\":\"deny\",\"reason\":\"擋下\"}\n");
+    }
+
+    #[test]
+    fn a_guard_that_hangs_is_cut_off_and_denied() {
+        let has_timeout = Command::new("sh").arg("-c").arg("command -v timeout || command -v gtimeout").output().expect("sh").status.success();
+        if !has_timeout {
+            return;
+        }
+        let guard = fake_guard("sleep 30");
+        let started = std::time::Instant::now();
+        let out = run_pre_tool_use(&guard.to_string_lossy());
+        let _ = std::fs::remove_file(&guard);
+        assert!(started.elapsed() < std::time::Duration::from_secs(20), "守門要在內部時限內結束");
+        assert_eq!(out.status.code(), Some(0));
+        assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), agy_unavailable_decision());
+    }
 }
