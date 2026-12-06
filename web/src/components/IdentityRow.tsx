@@ -451,14 +451,17 @@ export function DefaultAccountRow({ host, kind }: { host: string; kind: BotKind 
                 </button>
                 <IdentityMoreMenu
                   general={
-                    <button
-                      type="button"
-                      className={`mini-btn identity-login-btn${hidden ? ' is-off' : ''}`}
-                      onClick={() => (hidden ? void setIdentityDisabled(host, kind, DEFAULT_ACCOUNT, false) : setConfirmHide(true))}
-                      title={hidden ? t('顯示回額度列：額度列會再列出{host}的預設帳號', { host: where }) : t('從額度列隱藏：額度列不再列{host}的預設帳號（登入沒動，隨時可復原）', { host: where })}
-                    >
-                      {hidden ? t('顯示回額度列') : t('從額度列隱藏')}
-                    </button>
+                    <>
+                      {kind === 'agy' ? <AgyKickstartButton host={host} name={DEFAULT_ACCOUNT} /> : null}
+                      <button
+                        type="button"
+                        className={`mini-btn identity-login-btn${hidden ? ' is-off' : ''}`}
+                        onClick={() => (hidden ? void setIdentityDisabled(host, kind, DEFAULT_ACCOUNT, false) : setConfirmHide(true))}
+                        title={hidden ? t('顯示回額度列：額度列會再列出{host}的預設帳號', { host: where }) : t('從額度列隱藏：額度列不再列{host}的預設帳號（登入沒動，隨時可復原）', { host: where })}
+                      >
+                        {hidden ? t('顯示回額度列') : t('從額度列隱藏')}
+                      </button>
+                    </>
                   }
                   danger={
                     state === true ? (
