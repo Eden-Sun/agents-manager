@@ -130,6 +130,17 @@ pub(crate) async fn withdraw_turn(app: &Arc<App>, turn_id: &str, d: &Denial) -> 
     Ok(true)
 }
 
+/// 派工者此刻正在處理的回合，若是某筆 relay request 的 `to_turn_id`，回傳那筆的 id（轉達鏈的上一層）；否則 `None`。
+pub async fn origin_request_for(pool: &sqlx::SqlitePool, from_bot: &str) -> Result<Option<String>, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT r.id FROM relay_requests r JOIN turns t ON t.id=r.to_turn_id JOIN conversations c ON c.id=t.conversation_id \
+         WHERE c.bot_id=? AND t.status='in_flight' ORDER BY t.created_at DESC LIMIT 1",
+    )
+    .bind(from_bot)
+    .fetch_optional(pool)
+    .await
+}
+
 pub async fn sweep(app: &Arc<App>) {
     if let Err(e) = sqlx::query("UPDATE relay_requests SET processed_at=(SELECT COALESCE(t.completed_at,?) FROM turns t WHERE t.id=relay_requests.notice_turn_id AND t.status IN ('completed','completed_fallback')) WHERE notified_at IS NOT NULL AND processed_at IS NULL AND notice_turn_id IS NOT NULL")
         .bind(db::now()).execute(&app.db).await { tracing::warn!(error = ?e, "relay notification processing reconciliation failed"); }

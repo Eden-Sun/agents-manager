@@ -6593,6 +6593,7 @@ struct RelayRequestRow {
     turn_created_at: Option<String>,
     turn_status: Option<String>,
     run_agent_status: Option<String>,
+    origin_from_bot_id: Option<String>,
 }
 
 /// 「使用中的 worker」列的階段：`queued`（排隊中）、`blocked`（等回答）、`running`（執行中）；`None` 不列。
@@ -6788,7 +6789,7 @@ async fn list_relay_requests(
         if active && phase.is_none() { continue; }
         out.push(json!({
             "id":row.id,"from_bot_id":row.from_bot_id,"to_bot_id":row.to_bot_id,"to_run_id":row.to_run_id,"to_turn_id":row.to_turn_id,"state":row.state,
-            "created_at":row.created_at,"answered_at":row.answered_at,"notified_at":row.notified_at,"notice_turn_id":row.notice_turn_id,"processed_at":row.processed_at,"attempts":row.attempts,"error":row.error,"redirected_from":row.redirected_from,
+            "created_at":row.created_at,"answered_at":row.answered_at,"notified_at":row.notified_at,"notice_turn_id":row.notice_turn_id,"processed_at":row.processed_at,"attempts":row.attempts,"error":row.error,"redirected_from":row.redirected_from,"origin_from_bot_id":row.origin_from_bot_id,
             "title":crate::relay_title::title(&row.prompt_text),"cluster":row.cluster,"work_started_at":row.turn_created_at,"phase":phase,
             "followup":followup
         }));
@@ -6798,14 +6799,20 @@ async fn list_relay_requests(
 
 async fn relay_request_rows(app: &Arc<App>, caller: Option<&str>, q: &RelayRequestsQuery, cutoff: &str) -> Result<Vec<RelayRequestRow>, LcError> {
     let active = q.active.as_deref() == Some("1");
+    let via_chain = "EXISTS(SELECT 1 FROM chain c JOIN relay_requests p ON p.id=c.anc_id WHERE c.child_id=r.id AND p.from_bot_id=?)";
     sqlx::query_as(&format!(
-        "SELECT r.id,r.from_bot_id,r.to_bot_id,r.to_run_id,r.to_turn_id,r.state,r.created_at,r.answered_at,r.notified_at,r.notice_turn_id,r.processed_at,r.attempts,r.error,r.redirected_from,r.cluster,r.prompt_text,t.created_at AS turn_created_at,t.status AS turn_status,rn.agent_status AS run_agent_status \
+        "WITH RECURSIVE chain(child_id,anc_id,depth) AS (SELECT id,origin_request_id,1 FROM relay_requests WHERE origin_request_id IS NOT NULL \
+           UNION ALL SELECT c.child_id,p.origin_request_id,c.depth+1 FROM chain c JOIN relay_requests p ON p.id=c.anc_id WHERE p.origin_request_id IS NOT NULL AND c.depth<3) \
+         SELECT r.id,r.from_bot_id,r.to_bot_id,r.to_run_id,r.to_turn_id,r.state,r.created_at,r.answered_at,r.notified_at,r.notice_turn_id,r.processed_at,r.attempts,r.error,r.redirected_from,r.cluster,r.prompt_text,t.created_at AS turn_created_at,t.status AS turn_status,rn.agent_status AS run_agent_status,\
+         (SELECT p.from_bot_id FROM relay_requests p WHERE p.id=r.origin_request_id) AS origin_from_bot_id \
          FROM relay_requests r LEFT JOIN turns t ON t.id=r.to_turn_id LEFT JOIN runs rn ON rn.id=r.to_run_id \
-         WHERE (? IS NULL OR r.from_bot_id=? OR r.to_bot_id=?) AND (? IS NULL OR r.from_bot_id=?) AND (? IS NULL OR r.to_bot_id=?) AND (?=0 OR r.state IN ('pending','delivered')) AND (?=0 OR (r.from_bot_id=? AND (r.state IN ('pending','delivered') OR (r.state='notified' AND {}>=?)))) \
+         WHERE (? IS NULL OR r.from_bot_id=? OR r.to_bot_id=? OR (?=1 AND {via_chain})) AND (? IS NULL OR r.from_bot_id=? OR (?=1 AND {via_chain})) AND (? IS NULL OR r.to_bot_id=?) AND (?=0 OR r.state IN ('pending','delivered')) AND (?=0 OR (r.state IN ('pending','delivered') OR (r.state='notified' AND {}>=?))) \
          ORDER BY r.created_at DESC",
         db::ts_sql("r.notified_at")
-    )).bind(caller).bind(caller).bind(caller).bind(&q.from).bind(&q.from).bind(&q.to).bind(&q.to)
-        .bind(i64::from(q.open.as_deref() == Some("1"))).bind(i64::from(active)).bind(&q.from).bind(cutoff)
+    )).bind(caller).bind(caller).bind(caller).bind(i64::from(active)).bind(caller)
+        .bind(&q.from).bind(&q.from).bind(i64::from(active)).bind(&q.from)
+        .bind(&q.to).bind(&q.to)
+        .bind(i64::from(q.open.as_deref() == Some("1"))).bind(i64::from(active)).bind(cutoff)
         .fetch_all(&app.db).await.map_err(any_err)
 }
 
@@ -6991,8 +6998,9 @@ pub(crate) async fn prompt_bot(
         let request_id = db::ulid();
         let lock = crate::runners::child_done::parent_lock(&format!("relay-request:{request_id}"));
         let _guard = lock.lock().await;
-        let inserted = sqlx::query("INSERT OR IGNORE INTO relay_requests(id,from_bot_id,to_bot_id,client_request_id,prompt_text,attachments_json,state,created_at,track,cluster,cluster_key) SELECT ?,?,?,?,?,?,'pending',?,?,?,? WHERE ? IS NULL OR NOT EXISTS(SELECT 1 FROM relay_requests WHERE from_bot_id=? AND client_request_id=? AND cluster=?)")
-            .bind(&request_id).bind(sender).bind(&id).bind(&crid).bind(&b.text).bind(&files).bind(db::now()).bind(&b.track).bind(&cluster).bind(&cluster_key)
+        let origin_request_id = crate::runners::relay_requests::origin_request_for(&app.db, sender).await.map_err(any_err)?;
+        let inserted = sqlx::query("INSERT OR IGNORE INTO relay_requests(id,from_bot_id,to_bot_id,client_request_id,prompt_text,attachments_json,state,created_at,track,cluster,cluster_key,origin_request_id) SELECT ?,?,?,?,?,?,'pending',?,?,?,?,? WHERE ? IS NULL OR NOT EXISTS(SELECT 1 FROM relay_requests WHERE from_bot_id=? AND client_request_id=? AND cluster=?)")
+            .bind(&request_id).bind(sender).bind(&id).bind(&crid).bind(&b.text).bind(&files).bind(db::now()).bind(&b.track).bind(&cluster).bind(&cluster_key).bind(&origin_request_id)
             .bind(&cluster).bind(sender).bind(&crid).bind(&cluster).execute(&app.db).await.map_err(any_err)?.rows_affected() == 1;
         #[cfg(test)]
         crate::race_point::hit("relay_request_after_insert", &crid).await;

@@ -106,6 +106,16 @@
   white-space: nowrap;
 }
 
+.aw-via {
+  flex: none;
+  max-width: 30%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-dim);
+  font-size: 11px;
+}
+
 .aw-title {
   flex: 1 1 auto;
   min-width: 0;

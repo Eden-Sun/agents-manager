@@ -677,6 +677,7 @@ export default {
   '等回答': 'Waiting for answer',
   '{name} 群集': '{name} cluster',
   '跳到 {name} 的對話': 'Go to the conversation with {name}',
+  '經 {name} 轉派': 'Relayed via {name}',
   '已超過 {n} 分鐘': 'Over {n} minutes',
   '背景': 'Background',
   '背景 {n} 件': { one: 'Background · {n} task', other: 'Background · {n} tasks' },

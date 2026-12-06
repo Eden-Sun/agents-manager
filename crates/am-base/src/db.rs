@@ -783,6 +783,7 @@ pub const SCHEMA_HISTORY: &[(i64, &str)] = &[
     (118, "adbb72ff777a278e"),
     (119, "d99c2438b9dfe767"),
     (120, "f805ae37211356f8"),
+    (121, "d548c9808d7531ed"),
 ];
 pub const SCHEMA_VERSION: i64 = SCHEMA_HISTORY[SCHEMA_HISTORY.len() - 1].0;
 
@@ -1021,6 +1022,7 @@ async fn apply_migrations_inner(pool: &SqlitePool, fail_after_spawn_hints_drop: 
         ("relay_requests", "digest_at", "ALTER TABLE relay_requests ADD COLUMN digest_at TEXT"),
         ("relay_requests", "cluster", "ALTER TABLE relay_requests ADD COLUMN cluster TEXT"),
         ("relay_requests", "cluster_key", "ALTER TABLE relay_requests ADD COLUMN cluster_key TEXT"),
+        ("relay_requests", "origin_request_id", "ALTER TABLE relay_requests ADD COLUMN origin_request_id TEXT"),
         ("projects", "executor_grants_json", "ALTER TABLE projects ADD COLUMN executor_grants_json TEXT NOT NULL DEFAULT '[]'"),
         ("messages", "relay_auth", "ALTER TABLE messages ADD COLUMN relay_auth TEXT"),
         ("projects", "specialist_dispatch", "ALTER TABLE projects ADD COLUMN specialist_dispatch INTEGER NOT NULL DEFAULT 1"),

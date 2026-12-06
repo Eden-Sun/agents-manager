@@ -4,7 +4,9 @@ export type ActiveWorkerPhase = 'queued' | 'blocked' | 'running'
 
 export interface ActiveWorker {
   id: string
+  from_bot_id: string
   to_bot_id: string
+  origin_from_bot_id: string | null
   to_run_id: string | null
   state: string
   phase: ActiveWorkerPhase
@@ -19,10 +21,12 @@ const PHASES: readonly string[] = ['queued', 'blocked', 'running']
 function toActiveWorker(raw: unknown): ActiveWorker | null {
   if (!raw || typeof raw !== 'object') return null
   const r = raw as Record<string, unknown>
-  if (typeof r.id !== 'string' || typeof r.to_bot_id !== 'string' || typeof r.phase !== 'string' || !PHASES.includes(r.phase)) return null
+  if (typeof r.id !== 'string' || typeof r.from_bot_id !== 'string' || typeof r.to_bot_id !== 'string' || typeof r.phase !== 'string' || !PHASES.includes(r.phase)) return null
   return {
     id: r.id,
+    from_bot_id: r.from_bot_id,
     to_bot_id: r.to_bot_id,
+    origin_from_bot_id: typeof r.origin_from_bot_id === 'string' && r.origin_from_bot_id ? r.origin_from_bot_id : null,
     to_run_id: typeof r.to_run_id === 'string' ? r.to_run_id : null,
     state: typeof r.state === 'string' ? r.state : '',
     phase: r.phase as ActiveWorkerPhase,

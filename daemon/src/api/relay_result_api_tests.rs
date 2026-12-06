@@ -412,3 +412,100 @@ async fn active_list_keeps_a_notified_request_whose_target_is_still_working() {
     assert_eq!(rows[0]["phase"], "running", "{result}");
     assert_eq!(rows[0]["followup"]["state"], "waiting", "{result}");
 }
+
+#[tokio::test]
+async fn origin_is_the_relay_request_whose_turn_the_sender_is_running() {
+    let env = crate::testing::env().await;
+    let a = crate::testing::claude_bot(&env.app, &env.project_id, "origin-a").await;
+    let b = crate::testing::claude_bot(&env.app, &env.project_id, "origin-b").await;
+    let c = crate::testing::claude_bot(&env.app, &env.project_id, "origin-c").await;
+    let conv = db::conversation_id(&env.app.db, &b.id).await.unwrap();
+    let turn = db::ulid();
+    sqlx::query("INSERT INTO turns(id,conversation_id,origin,status,delivery,created_at) VALUES(?,?,'web','in_flight','ok',?)")
+        .bind(&turn).bind(&conv).bind(db::now()).execute(&env.app.db).await.unwrap();
+    let relay = db::ulid();
+    sqlx::query("INSERT INTO relay_requests(id,from_bot_id,to_bot_id,client_request_id,prompt_text,attachments_json,to_turn_id,state,created_at) VALUES(?,?,?,'o1','x','[]',?,'delivered',?)")
+        .bind(&relay).bind(&a.id).bind(&b.id).bind(&turn).bind(db::now()).execute(&env.app.db).await.unwrap();
+    use crate::runners::relay_requests::origin_request_for;
+    assert_eq!(origin_request_for(&env.app.db, &b.id).await.unwrap(), Some(relay.clone()));
+    assert_eq!(origin_request_for(&env.app.db, &a.id).await.unwrap(), None);
+    assert_eq!(origin_request_for(&env.app.db, &c.id).await.unwrap(), None);
+    sqlx::query("UPDATE turns SET status='completed' WHERE id=?").bind(&turn).execute(&env.app.db).await.unwrap();
+    assert_eq!(origin_request_for(&env.app.db, &b.id).await.unwrap(), None, "turn 已完成，不是處理轉達的回合");
+}
+
+#[tokio::test]
+async fn relay_made_during_a_relayed_turn_records_its_origin_and_shows_for_the_first_sender() {
+    let env = crate::testing::env().await;
+    let a = crate::testing::claude_bot(&env.app, &env.project_id, "chain-a").await;
+    let b = crate::testing::claude_bot(&env.app, &env.project_id, "chain-b").await;
+    let c = crate::testing::claude_bot(&env.app, &env.project_id, "chain-c").await;
+    let conv = db::conversation_id(&env.app.db, &b.id).await.unwrap();
+    let turn = db::ulid();
+    sqlx::query("INSERT INTO turns(id,conversation_id,origin,status,delivery,created_at) VALUES(?,?,'web','in_flight','ok',?)")
+        .bind(&turn).bind(&conv).bind(db::now()).execute(&env.app.db).await.unwrap();
+    let first = db::ulid();
+    sqlx::query("INSERT INTO relay_requests(id,from_bot_id,to_bot_id,client_request_id,prompt_text,attachments_json,to_turn_id,state,created_at) VALUES(?,?,?,'o1','第一棒','[]',?,'delivered',?)")
+        .bind(&first).bind(&a.id).bind(&b.id).bind(&turn).bind(db::now()).execute(&env.app.db).await.unwrap();
+    let run = crate::testing::fake_run(&env.app, &c.id).await;
+    sqlx::query("UPDATE runs SET agent_status='working' WHERE id=?").bind(&run).execute(&env.app.db).await.unwrap();
+    let mut h = HeaderMap::new();
+    h.insert("X-AM-Bot-Id", b.id.parse().unwrap());
+    h.insert("X-AM-Bot-Token", "tok".parse().unwrap());
+    let body = json!({"text":"轉給 C","client_request_id":"hop-c","expect_result":true,"queue_if_busy":true});
+    let response = prompt_bot(State(env.app.clone()), Path(c.id.clone()), h, Extension(RequestPrincipal::Bot(b.id.clone())), Json(serde_json::from_value(body).unwrap())).await.unwrap();
+    let bytes = axum::body::to_bytes(response.into_body(), 1024 * 1024).await.unwrap();
+    let value: Value = serde_json::from_slice(&bytes).unwrap();
+    let second = value["request_id"].as_str().unwrap().to_string();
+    let origin: Option<String> = sqlx::query_scalar("SELECT origin_request_id FROM relay_requests WHERE id=?").bind(&second).fetch_one(&env.app.db).await.unwrap();
+    assert_eq!(origin.as_deref(), Some(first.as_str()));
+    let Json(listed) = list_relay_requests(State(env.app.clone()), Extension(RequestPrincipal::Bot(a.id.clone())), Query(active_query(&a.id))).await.unwrap();
+    let rows = listed["requests"].as_array().unwrap();
+    let hop = rows.iter().find(|r| r["id"] == second).expect("A 要看得到 B 轉給 C 的那筆");
+    assert_eq!(hop["from_bot_id"], b.id);
+    assert_eq!(hop["origin_from_bot_id"], a.id);
+    let own = rows.iter().find(|r| r["id"] == first).expect("A 自己的那筆照舊");
+    assert!(own["origin_from_bot_id"].is_null());
+
+    sqlx::query("UPDATE turns SET status='completed' WHERE id=?").bind(&turn).execute(&env.app.db).await.unwrap();
+    let other = crate::testing::claude_bot(&env.app, &env.project_id, "chain-other").await;
+    let other_run = crate::testing::fake_run(&env.app, &other.id).await;
+    sqlx::query("UPDATE runs SET agent_status='working' WHERE id=?").bind(&other_run).execute(&env.app.db).await.unwrap();
+    let body = json!({"text":"B 自己的事","client_request_id":"own-d","expect_result":true,"queue_if_busy":true});
+    let mut h = HeaderMap::new();
+    h.insert("X-AM-Bot-Id", b.id.parse().unwrap());
+    h.insert("X-AM-Bot-Token", "tok".parse().unwrap());
+    prompt_bot(State(env.app.clone()), Path(other.id.clone()), h, Extension(RequestPrincipal::Bot(b.id.clone())), Json(serde_json::from_value(body).unwrap())).await.unwrap();
+    let none: Option<String> = sqlx::query_scalar("SELECT origin_request_id FROM relay_requests WHERE from_bot_id=? AND to_bot_id=? AND client_request_id='own-d'").bind(&b.id).bind(&other.id).fetch_one(&env.app.db).await.unwrap();
+    assert_eq!(none, None, "B 不在處理轉達的回合時派工，不記來源");
+}
+
+#[tokio::test]
+async fn active_chain_reaches_the_original_sender_within_three_hops() {
+    let env = crate::testing::env().await;
+    let mut ids = Vec::new();
+    for name in ["hop-a", "hop-b", "hop-c", "hop-d", "hop-e", "hop-f"] {
+        ids.push(crate::testing::claude_bot(&env.app, &env.project_id, name).await.id);
+    }
+    let mut requests: Vec<String> = Vec::new();
+    let mut origin: Option<String> = None;
+    for i in 0..5 {
+        let id = db::ulid();
+        sqlx::query("INSERT INTO relay_requests(id,from_bot_id,to_bot_id,client_request_id,prompt_text,attachments_json,state,created_at,origin_request_id) VALUES(?,?,?,?,'x','[]','pending',?,?)")
+            .bind(&id).bind(&ids[i]).bind(&ids[i + 1]).bind(format!("chain-{i}")).bind(db::now()).bind(&origin).execute(&env.app.db).await.unwrap();
+        requests.push(id.clone());
+        origin = Some(id);
+    }
+    let Json(listed) = list_relay_requests(State(env.app.clone()), Extension(RequestPrincipal::Bot(ids[0].clone())), Query(active_query(&ids[0]))).await.unwrap();
+    let rows = listed["requests"].as_array().unwrap();
+    let mut got: Vec<&str> = rows.iter().map(|r| r["id"].as_str().unwrap()).collect();
+    got.sort();
+    let mut want: Vec<&str> = requests[..4].iter().map(String::as_str).collect();
+    want.sort();
+    assert_eq!(got, want, "A 看得到自己與往下 3 層以內的轉達，第 4 層以後不看");
+    let origin_of = |id: &str| rows.iter().find(|r| r["id"] == id).unwrap()["origin_from_bot_id"].clone();
+    assert!(origin_of(&requests[0]).is_null());
+    assert_eq!(origin_of(&requests[1]), ids[0].as_str());
+    assert_eq!(origin_of(&requests[2]), ids[1].as_str());
+    assert_eq!(origin_of(&requests[3]), ids[2].as_str());
+}

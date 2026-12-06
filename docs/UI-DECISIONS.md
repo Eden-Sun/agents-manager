@@ -2028,7 +2028,7 @@ bot 其實還在正常回合（codex 7d 寫 0、codex-sol 還在回）。
 - **不自動裝沒在用的主機**，也不把被略過的版本記成已通知，所以登入後的下一輪巡檢會恢復提示。
 
 ## 輸入框上方的「使用中的 worker」列（#2310，2026-12-05，使用者同意）
-- **位置與版面**：只在 `role=manager` 的對話出現，放在輸入框上方，與 BackgroundJobsBar 同一疊（不在 TrackingBar 旁），寬度與間距沿用同一組樣式。展開後清單高度有上限（`min(36vh, 220px)`）內部捲動，手機鍵盤彈出時不把輸入框推出畫面。
+- **位置與版面**：任何角色的對話都出現（#2333，2026-12-06：專家、執行者也列自己派出去的工作；沒有派出工作、也沒有背景工作時整列不出現，不佔位），放在輸入框上方，與 BackgroundJobsBar 同一疊（不在 TrackingBar 旁），寬度與間距沿用同一組樣式。展開後清單高度有上限（`min(36vh, 220px)`）內部捲動，手機鍵盤彈出時不把輸入框推出畫面。
 - **收合列**：預設收合，只佔一行：`▸ 使用中 N · 最久那顆的名字 · M 分`；有排隊或等回答時在後面加「排隊 N」「等回答 N」。收合狀態記在 `am-active-workers-collapsed`。
 - **狀態**：等回答（目標 run blocked）→ 執行中（久的在前）→ 排隊中（pending，或目標回合還是 queued）。群集排隊列寫「<群集名> 群集」且不可點；其餘點列＝跳到那顆 worker 的對話。
 - **超過 30 分鐘**：時間用警示色，aria 與 title 也說「已超過 30 分鐘」。
@@ -2039,8 +2039,9 @@ bot 其實還在正常回合（codex 7d 寫 0、codex-sol 還在回）。
   - 使用中 worker 若有背景工作，列後面加「背景 N」，展開看到每件的 description 與時間。
   - 收合摘要：有 worker 時寫「使用中 N · … · 背景 K」，只有背景時寫「背景 N 件 · M 分」。
   - 只讀 run 既有欄位（`background_jobs`、`background_since`、`background_tasks`、`background_stuck`），沒有新 API；沒有 tasks 清單時只顯示件數與時間。
-  - agy 等回答的背景仍由 BackgroundJobsBar 顯示，列裡不重複；非管理者只渲染背景列，不發 `/relay-requests`。
-- 測試：`web/src/components/activeWorkersDom.test.tsx`（收合／展開、排序、群集列、30 分門檻、切對話競態、非管理者不發請求、空狀態）；後端 `daemon/src/relay_title.rs` 與 `daemon/src/api/relay_result_api_tests.rs`（phase、權限、title）。
+  - agy 等回答的背景仍由 BackgroundJobsBar 顯示，列裡不重複。
+- **轉達鏈（#2333，2026-12-06）**：專家派工給執行者時，派工者若正在處理某筆 relay request 的回合（它的 `to_turn_id`，即它被交辦的那一棒），新請求記下那筆的 id（`origin_request_id`）。列表照 `from_bot_id` 篩，另外把「`origin_request_id` 往上最多 3 層，其中有一層的 `from_bot_id` 是本對話 bot」的列也列出來；這種列標「經 <派工者名> 轉派」（派工者＝該列的 `from_bot_id`；自己派出、只是原本轉達來源另有其人的列不標）。
+- 測試：`web/src/components/activeWorkersDom.test.tsx`（收合／展開、排序、群集列、30 分門檻、切對話競態、非管理者也列自己派出的工作、沒有時不出現、轉達標示、空狀態）；後端 `daemon/src/api/relay_result_api_tests.rs`（phase、權限、轉達鏈來源與 3 層上限、無來源時不記）。
 
 ## 訊息動作列與引用回覆（#2317，2026-12-05，使用者裁示）
 

@@ -42,7 +42,6 @@ export function ActiveWorkers({ botId }: { botId: string }) {
   const t = useT()
   const bots = useStore((s) => s.bots)
   const runs = useStore((s) => s.runs)
-  const manager = bots.find((b) => b.id === botId)?.role === 'manager'
   const ownKind = bots.find((b) => b.id === botId)?.kind ?? 'claude'
   const selectBot = useStore((s) => s.selectBot)
   const rev = useStore((s) => s.activeWorkersRev)
@@ -54,7 +53,6 @@ export function ActiveWorkers({ botId }: { botId: string }) {
   const listId = useId()
 
   useEffect(() => {
-    if (!manager) return
     let alive = true
     let applied = 0
     let issued = 0
@@ -88,7 +86,7 @@ export function ActiveWorkers({ botId }: { botId: string }) {
       document.removeEventListener('visibilitychange', onVisible)
       refresh.current = () => {}
     }
-  }, [botId, manager])
+  }, [botId])
 
   useEffect(() => {
     if (rev > 0) refresh.current()
@@ -179,12 +177,14 @@ export function ActiveWorkers({ botId }: { botId: string }) {
             const queuedCluster = w.phase === 'queued' && w.cluster !== null
             const who = whoOf(w)
             const timeLabel = t('{n} 分', { n: mins })
-            const label = [phaseLabel(w.phase), who, w.title, timeLabel, old ? t('已超過 {n} 分鐘', { n: OLD_MIN }) : null].filter(Boolean).join(' · ')
+            const via = w.origin_from_bot_id !== null && w.from_bot_id !== botId ? t('經 {name} 轉派', { name: nameOf(w.from_bot_id) }) : null
+            const label = [phaseLabel(w.phase), who, via, w.title, timeLabel, old ? t('已超過 {n} 分鐘', { n: OLD_MIN }) : null].filter(Boolean).join(' · ')
             const inner = (
               <>
                 <span className={`aw-lamp aw-${w.phase}`} aria-hidden="true" />
                 <span className="aw-phase">{phaseLabel(w.phase)}</span>
                 <span className="aw-name">{who}</span>
+                {via ? <span className="aw-via">{via}</span> : null}
                 <span className="aw-title" title={w.title}>{w.title}</span>
                 {bg ? <span className={`aw-bgbadge${bg.stuck ? ' aw-stuck' : ''}`}>{t('背景 {n}', { n: bg.n })}</span> : null}
                 <span className={`aw-time${old ? ' aw-old' : ''}`}>{timeLabel}</span>

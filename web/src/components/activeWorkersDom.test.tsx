@@ -31,6 +31,7 @@ const worker = (over: Record<string, unknown>) => ({
   phase: 'running',
   title: '做事',
   cluster: null,
+  origin_from_bot_id: null,
   followup: null,
   ...over,
 })
@@ -59,12 +60,37 @@ function setup(options: { role?: string | null; items?: unknown[] | (() => Promi
 
 const summary = (el: ParentNode) => el.querySelector('.aw-summary')?.textContent?.replace(/\s+/g, ' ').trim()
 
-test('非管理者的對話：不發請求、整列不出現', async () => {
-  const requests = setup({ role: 'executor' })
+test('非管理者（專家、執行者）也列自己派出的工作', async () => {
+  const requests = setup({ role: 'specialist' })
+  const el = await mount(<ActiveWorkers botId="m1" />)
+  await settle(5)
+  assert.ok(el.querySelector('.active-workers'))
+  assert.equal(requests.length, 1)
+  assert.equal(requests[0], '/relay-requests?from=m1&active=1')
+})
+
+test('非管理者沒有派出的工作時整列不出現', async () => {
+  const requests = setup({ role: 'executor', items: [] })
   const el = await mount(<ActiveWorkers botId="m1" />)
   await settle(5)
   assert.equal(el.querySelector('.active-workers'), null)
-  assert.deepEqual(requests, [])
+  assert.equal(requests.length, 1)
+})
+
+test('轉達鏈：別人轉派給我們派出的工作標「經 X 轉派」；自己派出、再往上轉的列不標', async () => {
+  setup({
+    role: 'specialist',
+    items: [
+      worker({ id: 'h1', from_bot_id: 'w2', origin_from_bot_id: 'm1', to_bot_id: 'w1', phase: 'running', title: '轉給 hai' }),
+      worker({ id: 'h2', from_bot_id: 'm1', origin_from_bot_id: 'w2', to_bot_id: 'w3', phase: 'queued', cluster: null, work_started_at: null, title: '自己派的' }),
+    ],
+  })
+  const el = await mount(<ActiveWorkers botId="m1" />)
+  await settle(5)
+  await click(el.querySelector('.aw-summary')!)
+  const rows = [...el.querySelectorAll<HTMLElement>('.aw-row')]
+  assert.equal(rows[0].querySelector('.aw-via')?.textContent, '經 son-clau-1 轉派')
+  assert.equal(rows[1].querySelector('.aw-via'), null)
 })
 
 test('沒有工作時整列不顯示，也不佔位', async () => {
@@ -212,8 +238,8 @@ test('切換對話：舊的回應晚到也不蓋掉新對話的資料', async ()
 const bgRun = (over: Record<string, unknown> = {}) =>
   ({ id: 'run-bg', state: 'running', agent_status: 'idle', background_jobs: 1, background_since: ago(24), background_tasks: [{ id: 't1', type: 'shell', description: 'OPU 試算腳本' }], ...over }) as never
 
-test('只有背景沒有 worker：執行者也列「背景」，不發請求，摘要寫件數與時間', async () => {
-  const requests = setup({ role: 'executor' })
+test('只有背景沒有 worker：執行者也列「背景」，摘要寫件數與時間', async () => {
+  const requests = setup({ role: 'executor', items: [] })
   useStore.setState({ runs: { m1: bgRun() } } as never)
   const el = await mount(<ActiveWorkers botId="m1" />)
   await settle(5)
@@ -223,7 +249,7 @@ test('只有背景沒有 worker：執行者也列「背景」，不發請求，�
   assert.ok(row, '背景列')
   assert.match(row.textContent ?? '', /背景/)
   assert.match(row.textContent ?? '', /OPU 試算腳本/)
-  assert.deepEqual(requests, [])
+  assert.equal(requests.length, 1, '執行者也查自己派出的工作')
 })
 
 test('worker 有背景：列後面加「背景 N」，展開看到每件的 description', async () => {
