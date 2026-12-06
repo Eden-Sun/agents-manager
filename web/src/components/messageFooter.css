@@ -23,8 +23,17 @@
 
 .msg-footer-end {
   margin-inline-start: auto;
+  justify-content: flex-end;
   font-variant-numeric: tabular-nums;
+}
+
+.msg-footer-end .msg-time {
   white-space: nowrap;
+}
+
+.msg-footer .msg-translation-lowconf {
+  margin-top: 0;
+  color: var(--text-faint);
 }
 
 .msg-footer-tr {

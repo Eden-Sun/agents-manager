@@ -196,24 +196,15 @@ function RejectReasonDetails({ t, d }: { t: ReturnType<typeof useT>; d: RejectDe
   )
 }
 
-export function MessageTranslationContent({
-  text,
-  botId,
-  lowConfidence,
-  jevProb,
-}: {
-  text: string
-  botId?: string | null
-  lowConfidence?: boolean
-  jevProb?: number | null
-}) {
+export function MessageTranslationLowConf({ jevProb }: { jevProb: number }) {
   const t = useT()
+  return <div className="msg-translation-lowconf">{t('品質分數偏低（Jev {score}）', { score: jevProb.toFixed(2) })}</div>
+}
+
+export function MessageTranslationContent({ text, botId }: { text: string; botId?: string | null }) {
   return (
     <div className="msg-translation" lang="zh-Hant">
       <SafeMarkdown text={text} botId={botId} />
-      {lowConfidence && jevProb != null ? (
-        <div className="msg-translation-lowconf">{t('品質分數偏低（Jev {score}）', { score: jevProb.toFixed(2) })}</div>
-      ) : null}
     </div>
   )
 }

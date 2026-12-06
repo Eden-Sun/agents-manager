@@ -312,6 +312,7 @@ const PlainBubble = memo(function PlainBubble({
         ) : msg.role === 'assistant' && !fallback ? (
           <div key={translation.swapKey ?? (translation.flip ?? 'orig')} className={translation.animClass}>
             {translation.content ?? <SafeMarkdown text={msg.content} botId={msg.bot_id} />}
+            {unified ? null : translation.lowConf}
           </div>
         ) : folded && preview ? (
           preview.text
@@ -332,6 +333,12 @@ const PlainBubble = memo(function PlainBubble({
               ) : null}
             </div>
             <div className="msg-footer-end">
+              {translation.lowConf ? (
+                <>
+                  {translation.lowConf}
+                  <span className="msg-footer-dot" aria-hidden="true">·</span>
+                </>
+              ) : null}
               {translation.cost ? (
                 <>
                   {translation.cost}

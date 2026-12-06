@@ -25,7 +25,7 @@ const msg = (content: string, over: Partial<Message> = {}): Message => ({
 })
 
 function Probe({ m }: { m: Message }) {
-  const { button, content, cost, record, animClass, swapKey } = useMessageTranslation(m)
+  const { button, content, cost, lowConf, record, animClass, swapKey } = useMessageTranslation(m)
   return (
     <div>
       <div className="bubble">
@@ -37,7 +37,10 @@ function Probe({ m }: { m: Message }) {
             {button}
             {record}
           </div>
-          <div className="msg-footer-end">{cost}</div>
+          <div className="msg-footer-end">
+            {lowConf}
+            {cost}
+          </div>
         </div>
       </div>
     </div>
@@ -88,6 +91,8 @@ test('低分譯文（low_confidence）照顯示譯文，旁邊標「品質分數
   await until(() => document.querySelector('.msg-translation') !== null, '譯文顯示')
   assert.match(document.querySelector('.bubble')?.textContent ?? '', /我修好了解析器的 bug/, '低分仍顯示譯文')
   assert.equal(document.querySelector('.msg-translation-lowconf')?.textContent, '品質分數偏低（Jev 0.42）')
+  assert.ok(document.querySelector('.msg-footer .msg-translation-lowconf'), '低分標示在 footer 內')
+  assert.equal(document.querySelector('.msg-translation .msg-translation-lowconf'), null, '正文區不含低分標示')
 })
 
 test('一般譯文沒有低分標籤', async () => {
