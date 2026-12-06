@@ -391,6 +391,7 @@
 }
 
 .quota-bar {
+  position: relative;
   display: block;
   flex: none;
   width: 38px;
@@ -401,11 +402,89 @@
 }
 
 .quota-bar-fill {
+  position: relative;
+  z-index: 1;
   display: block;
   height: 100%;
   border-radius: 2px;
   background: var(--lamp-green);
   transition: width 240ms ease;
+}
+
+.quota-bar-overlay {
+  position: absolute;
+  z-index: 0;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--lamp-green) 28%, transparent);
+  transition: width 240ms ease;
+}
+
+.quota-bar-overlay::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  right: 0;
+  width: 1px;
+  background: var(--lamp-green);
+}
+
+.quota-bar-overlay.warn {
+  background: color-mix(in srgb, var(--warn) 28%, transparent);
+}
+
+.quota-bar-overlay.warn::after {
+  background: var(--warn);
+}
+
+.quota-bar-overlay.crit {
+  background: color-mix(in srgb, var(--danger) 28%, transparent);
+}
+
+.quota-bar-overlay.crit::after {
+  background: var(--danger);
+}
+
+.quota-pool-tag {
+  flex: none;
+  padding: 0 4px;
+  margin-left: 4px;
+  border-radius: 3px;
+  border: 1px solid var(--border);
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 14px;
+  white-space: nowrap;
+  font-family: var(--font-mono);
+  color: var(--text-dim, var(--text));
+}
+
+.quota-pool-tag.warn {
+  color: var(--warn);
+  border-color: var(--warn);
+}
+
+.quota-pool-tag.crit {
+  color: var(--danger);
+  border-color: var(--danger);
+}
+
+.quota-pop .quota-pop-line.quota-pool-line {
+  white-space: nowrap;
+  gap: 6px;
+}
+
+.quota-pool-line .quota-bar-row {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.quota-pop .quota-pool-line .quota-reset {
+  width: auto;
+  min-width: 5.6em;
 }
 
 .quota-bar-mark {
