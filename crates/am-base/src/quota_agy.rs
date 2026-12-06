@@ -295,7 +295,7 @@ pub fn kick_script_with_env(exe: Option<&str>, env: &BTreeMap<String, String>, m
     let model = kick_model_args(model);
     format!(
         "d=$(mktemp -d 2>/dev/null) || exit 1; cd \"$d\" || exit 1; \
-         AGY_CLI_DISABLE_AUTO_UPDATE=true {assign}{exe} -p --disable-slash-commands --print-timeout 60s --effort low {model}hi </dev/null 2>&1; rc=$?; \
+         AGY_CLI_DISABLE_AUTO_UPDATE=true {assign}{exe} --disable-slash-commands --print-timeout 60s --effort low {model}-p hi </dev/null 2>&1; rc=$?; \
          cd / ; rm -rf \"$d\"; exit $rc"
     )
 }
@@ -307,7 +307,7 @@ pub fn pane_kick_command(exe: Option<&str>, env: &BTreeMap<String, String>, mode
     let model = kick_model_args(model);
     format!(
         "d=$(mktemp -d 2>/dev/null) && cd \"$d\" && {{ printf '\\nAM_AGY_%s\\n' BEGIN; \
-         AGY_CLI_DISABLE_AUTO_UPDATE=true {assign}{exe} -p --disable-slash-commands --print-timeout 60s --effort low {model}hi </dev/null 2>&1; rc=$?; cd /; rm -rf \"$d\"; \
+         AGY_CLI_DISABLE_AUTO_UPDATE=true {assign}{exe} --disable-slash-commands --print-timeout 60s --effort low {model}-p hi </dev/null 2>&1; rc=$?; cd /; rm -rf \"$d\"; \
          printf '\\nAM_AGY_%s=%s\\n' DONE \"$rc\"; }} || printf '\\nAM_AGY_%s=%s\\n' DONE 1"
     )
 }
@@ -653,5 +653,17 @@ mod tests {
     fn agy_poll_matches_codex_pane_poll() {
         assert_eq!(AGY_POLL, std::time::Duration::from_secs(60));
         assert_eq!(AGY_POLL, crate::quota::CODEX_PANE_POLL);
+    }
+
+    #[test]
+    fn kick_flags_all_come_before_the_prompt_flag() {
+        let env = BTreeMap::new();
+        for cmd in [kick_script_with_env(None, &env, Some("gemini-3.8-flash-low")), pane_kick_command(None, &env, Some("gemini-3.8-flash-low"))] {
+            let tail = cmd.split(" </dev/null").next().unwrap();
+            assert!(tail.ends_with("--disable-slash-commands --print-timeout 60s --effort low --model 'gemini-3.8-flash-low' -p hi"), "{tail}");
+            assert_eq!(tail.matches(" -p ").count(), 1, "-p 只出現一次：{tail}");
+        }
+        let no_model = kick_script_with_env(None, &env, None);
+        assert!(no_model.contains("--effort low -p hi </dev/null"), "{no_model}");
     }
 }
