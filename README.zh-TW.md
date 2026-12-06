@@ -40,25 +40,31 @@ CLI bot 可執行指令與編輯檔案；API bot 專責問答與第二意見，�
 - 每個 CLI 工作階段都變成按專案分組的聊天室，狀態一目瞭然（執行中、完成、等你回應）。
 - 回合執行中可直接排隊下一則訊息；確認與多選題自動轉成可點擊卡片。
 - 隨時中斷、倒回（rewind）、fork 接續脈絡，或一鍵切回原始終端分頁。
+- 可把回覆中的一段引用到下一則訊息；倒回（rewind）也支援 AG Man 啟動的 Antigravity（agy）bot，只倒對話、不動檔案。
 
 **任何裝置都掌握進度**
 - 支援桌機、iPad（直／橫向，支援 Apple Pencil 懸停預覽）與手機，區網或 Tailscale 皆可連。
 - 網頁推播（Web Push）通知回合完成、等待回答、排程結果與額度重置；你正在看畫面時自動靜音。
+- 網頁推播會標示是哪一顆 bot 與哪個專案，點了直接開啟該 bot。
 
 **讓多顆 bot 組隊協作**
 - **團隊角色（專家模式）**：為專案指派管理者 bot，由它派工給執行者並諮詢顧問。
 - **群集派工**：將同規格執行者組成群集，自動分配給閒置成員。
 - **子 agent 與總管**：透過 herdr 開出的子 agent 會縮排掛在父 bot 下，完成或卡住時自動回報；另可選配總管 bot 巡檢並收起閒置 bot。
+- 管理者可在輸入框上方看到自己派出、進行中的工作；專家也看得到自己派給執行者的工作。
 
 **帳號、額度與遠端主機**
 - 頂部單一額度列即時顯示各帳號、各主機的訂閱額度、重置倒數與 Anthropic／OpenAI API 餘額。
 - 在「身份（Identities）」頁新增與登入隔離帳號，並支援跨已連線主機同步身份。
 - 專案可放在遠端 SSH 主機，享有相同的 bot、shell、登入與額度檢視。
+- Antigravity 的 Claude／GPT 額度獨立成一條；週額度重置後會自動確認並開新窗口（可在身份頁按身份關閉）。
+- Claude bot 撞到 5 小時上限，可手動或自動切到低優先權繼續。
 
 **自動化與主機健康**
 - 專案排程（單次、間隔、每日、每週、多時段）並保留執行紀錄。
 - 單鍵更新每台主機上的 herdr、各 agent CLI 與 hook。
 - 閒置 bot 自動休眠並保留恢復脈絡；側欄即時顯示各主機記憶體與 CPU 使用率。
+- 主力 Claude 與 Antigravity bot 閒置時會保溫，context 變大時自動壓縮；達 30 萬 token 會提示建議壓縮。
 - 內建防護攔截廣域 `pkill`/`killall`，避免誤殺其他 agent。
 
 **工作區加值工具**
@@ -97,7 +103,7 @@ brew services start agents-manager    # 停止：brew services stop agents-manag
 **方式二：預編譯執行檔**（已內嵌網頁介面；release 封存檔僅含 `agents-managerd`、不含 `herdr`，請先從 [herdr.dev](https://herdr.dev) 安裝 `herdr` 並確認在 `PATH` 中）。從 [Releases](https://github.com/Eden-Sun/agents-manager/releases/latest) 下載最新版：
 
 ```bash
-VERSION=v0.3.2          # 請改為 Releases 頁最新版號
+VERSION=v0.3.3          # 請改為 Releases 頁最新版號
 ASSET=linux-x86_64      # 或 linux-arm64 / macos-arm64
 curl -fLO "https://github.com/Eden-Sun/agents-manager/releases/download/$VERSION/agents-managerd-$VERSION-$ASSET.tar.gz"
 tar -xzf "agents-managerd-$VERSION-$ASSET.tar.gz"

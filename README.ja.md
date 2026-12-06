@@ -40,25 +40,31 @@ CLI bot はコマンド実行やファイル編集を行い、API bot は質問�
 - 各 CLI セッションをプロジェクト別のチャットとして一覧表示（実行中／完了／入力待ちが一目で分かります）。
 - ターン実行中でも次のメッセージをキュー投入可能。確認や選択式の質問はクリックできるカードになります。
 - 中断、巻き戻し（rewind）、文脈を引き継ぐ fork、生の端末タブへの切り替えがいつでも行えます。
+- 返信の一部を引用して次のメッセージに添付できます。巻き戻し（rewind）は AG Man が起動した Antigravity（agy）bot でも使え、会話のみを戻しファイルには触れません。
 
 **どのデバイスからでも状況を把握**
 - デスクトップ、iPad（縦／横、Apple Pencil ホバープレビュー対応）、スマートフォンに対応。LAN や Tailscale 経由で接続できます。
 - ターン完了、応答待ち、スケジュール結果、クォータリセットを Web Push で通知。すでに閲覧中のときは自動で抑止します。
+- Web Push 通知に bot 名とプロジェクト名が表示され、タップするとその bot が開きます。
 
 **複数の bot をチームで動かす**
 - **チーム役割（エキスパートモード）**：プロジェクトに管理者 bot を置き、ワーカーへの作業割り当てやアドバイザーへの相談を任せられます。
 - **クラスタ**：同一構成のワーカーをまとめ、空いているメンバーに自動で振り分けます。
 - **子 agent とスーパーバイザー**：herdr 経由で起動された子 agent は親の下に表示され、完了やスタックを親へ通知。任意のスーパーバイザー bot が全体を巡回しアイドル bot をスリープさせます。
+- マネージャーは入力欄の上に、自分が割り振って進行中の作業を表示できます。エキスパートは実行者に割り振った作業を確認できます。
 
 **アカウント、クォータ、リモートホスト**
 - 全アカウント・全ホストのサブスク残量、リセット時刻、Anthropic／OpenAI API 残高を上部の 1 本のバーに集約表示。
 - Identities ページから分離アカウントの追加・ログイン、接続済みホスト間での同期が可能。
 - SSH 先のリモートホスト上のプロジェクトでも、ローカルと同じく bot・shell・ログイン・クォータを扱えます。
+- Antigravity の Claude／GPT クォータは独立したバーで表示されます。週次クォータのリセットは自動で確認され、新しいウィンドウが開きます（ID ごとに無効化可能）。
+- 5 時間上限に達した Claude bot は、手動または自動で低優先度に切り替えて作業を続けられます。
 
 **自動化とマシン管理**
 - プロジェクトスケジュール（単発、一定間隔、毎日、毎週、複数時間帯）と実行履歴。
 - 各ホストの herdr、agent CLI、hook をワンクリック更新。
 - アイドル bot の自動スリープ＆文脈保持復帰、サイドバーでのメモリ・CPU 使用率表示。
+- 主力の Claude と Antigravity bot は、アイドル時に文脈を保温し、文脈が大きくなると自動で圧縮します。30 万トークンで圧縮を提案します。
 - 他の agent を巻き込む広範囲な `pkill`/`killall` を内蔵ガードで遮断。
 
 **ワークスペース補助機能**
@@ -97,7 +103,7 @@ brew services start agents-manager    # 停止：brew services stop agents-manag
 **方法 2：事前ビルドバイナリ**（Web UI 内蔵。リリースアーカイブには `agents-managerd` のみ含まれ `herdr` は同梱されないため、先に [herdr.dev](https://herdr.dev) から `herdr` を導入し `PATH` に通してください）。[Releases](https://github.com/Eden-Sun/agents-manager/releases/latest) から最新版を取得：
 
 ```bash
-VERSION=v0.3.2          # Releases ページの最新タグに置き換えてください
+VERSION=v0.3.3          # Releases ページの最新タグに置き換えてください
 ASSET=linux-x86_64      # または linux-arm64 / macos-arm64
 curl -fLO "https://github.com/Eden-Sun/agents-manager/releases/download/$VERSION/agents-managerd-$VERSION-$ASSET.tar.gz"
 tar -xzf "agents-managerd-$VERSION-$ASSET.tar.gz"

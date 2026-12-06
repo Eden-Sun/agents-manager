@@ -40,25 +40,31 @@ CLI bots run commands and edit files. API bots answer questions and give second 
 - Every CLI session becomes a chat grouped by project, with clear status (working, done, or waiting on you).
 - Queue follow-up messages while a turn is running; confirmations and multiple-choice questions turn into clickable cards.
 - Interrupt, rewind, fork a bot to continue its context, or switch to the raw terminal tab anytime.
+- Quote a passage from any reply into your next message. Rewind also works on AG Man–launched Antigravity (agy) bots, restoring the chat only and leaving files untouched.
 
 **Stay in the loop from anywhere**
 - Responsive UI for desktop, iPad (portrait/landscape, with Apple Pencil hover preview), and phones over LAN or Tailscale.
 - Web Push notifications for finished turns, prompts waiting on you, schedule results, and quota resets — automatically silenced when you are already looking.
+- Push notifications name the bot and project, and tapping one opens that bot.
 
 **Let bots work as a team**
 - **Team roles (Expert mode)**: put a manager bot in charge of a project to dispatch tasks to workers and consult advisors.
 - **Clusters**: group identical workers so tasks automatically go to whichever one is free.
 - **Child agents & supervisor**: child agents spawned via herdr appear nested under their parent with completion alerts; an optional supervisor bot patrols the fleet and sleeps idle bots.
+- Managers see their active workers above the composer; experts see the work they dispatched to executors.
 
 **Accounts, quota, and remote hosts**
 - Live subscription quota, reset timers, and Anthropic / OpenAI API balances in one top strip across every account and host.
 - Add and log in to isolated accounts from the Identities page, and sync identities across connected hosts.
 - Run projects on remote SSH hosts with the same bots, shells, logins, and quota views.
+- Antigravity's Claude/GPT quota shows as its own bar. A weekly quota reset is confirmed and reopened automatically (switch it off per identity).
+- Claude bots that hit the 5-hour limit can continue in low-priority mode, by hand or automatically.
 
 **Automate and keep machines healthy**
 - Project schedules (one-off, interval, daily, weekly, multi-slot) with a run history.
 - One-click updates for herdr, each agent CLI, and their hooks on every host.
 - Idle bots sleep automatically and resume with context; host memory and CPU usage are always visible in the sidebar.
+- Primary Claude and Antigravity bots are kept warm and compacted when their context grows large, with a hint at 300K tokens.
 - A built-in guard blocks broad `pkill`/`killall` commands that could take down other agents.
 
 **Workspace extras**
@@ -97,7 +103,7 @@ The service starts at login. It only sees Homebrew's `bin` and `~/.local/bin`; i
 **Option 2: Prebuilt binary** (web UI embedded; the release archive contains only `agents-managerd`, not `herdr` — install [herdr](https://herdr.dev) first and make sure it is in `PATH`). Download the latest archive from [Releases](https://github.com/Eden-Sun/agents-manager/releases/latest):
 
 ```bash
-VERSION=v0.3.2          # replace with the latest tag on Releases
+VERSION=v0.3.3          # replace with the latest tag on Releases
 ASSET=linux-x86_64      # or linux-arm64 / macos-arm64
 curl -fLO "https://github.com/Eden-Sun/agents-manager/releases/download/$VERSION/agents-managerd-$VERSION-$ASSET.tar.gz"
 tar -xzf "agents-managerd-$VERSION-$ASSET.tar.gz"
