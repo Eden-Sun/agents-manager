@@ -1699,7 +1699,7 @@ pub fn model_args(bot: &db::Bot) -> Vec<String> {
         match bot.kind.as_str() {
             "claude" => out.extend(["--model".to_string(), m.to_string()]),
             "codex" | "grok" => out.extend(["-m".to_string(), m.to_string()]),
-            "agy" => out.extend(["--model".to_string(), m.to_string()]),
+            "agy" => out.extend(["--model".to_string(), crate::models::agy_model_with_effort(m, bot.effort.as_deref())]),
             _ => {}
         }
     }
@@ -1927,6 +1927,11 @@ mod model_args_tests {
         assert!(super::permission_args("agy", false).is_empty(), "沒開 auto_approve 就不帶，agy 自己的 toolPermission 照預設");
         assert_eq!(model_args(&bot("agy", Some("gemini-3.8-flash-high"), None, true)), vec!["--model", "gemini-3.8-flash-high"]);
         assert_eq!(model_args(&bot("agy", Some("claude-opus-5-5-high"), None, true)), vec!["--model", "claude-opus-5-5-high"]);
+        assert_eq!(model_args(&bot("agy", Some("claude-opus-5-5"), Some("high"), true)), vec!["--model", "claude-opus-5-5-high"], "摺疊後模型與強度分開存，啟動組回");
+        assert_eq!(model_args(&bot("agy", Some("claude-sonnet-5-5"), Some("XHigh"), true)), vec!["--model", "claude-sonnet-5-5-xhigh"]);
+        assert_eq!(model_args(&bot("agy", Some("claude-opus-5-5-low"), Some("high"), true)), vec!["--model", "claude-opus-5-5-low"], "slug 已帶強度就以它為準");
+        assert_eq!(model_args(&bot("agy", Some("claude-opus-5-5"), None, true)), vec!["--model", "claude-opus-5-5"]);
+        assert_eq!(model_args(&bot("agy", Some("gemini-4-argon"), Some("high"), true)), vec!["--model", "gemini-4-argon"], "只對 Claude 組");
         for retired in ["gemini-3.1-pro-high", "gemini-3.7-flash-low", "gpt-oss-120b-medium"] {
             assert_eq!(model_args(&bot("agy", Some(retired), None, true)), vec!["--model", "gemini-3.8-flash-medium"], "{retired}");
         }

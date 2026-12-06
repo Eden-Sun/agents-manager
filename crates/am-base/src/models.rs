@@ -146,6 +146,19 @@ fn agy_claude_slug_ok(slug: &str) -> bool {
 
 /// Orchestrator（付費 Google AI Pro，planner 為 Neon／Argon；2026-11-21 實機 `agy models`）：slug 為 `gemini-pro-orchestrator-<家族>`，
 /// 2026-12-06 起無後綴的 `gemini-pro-orchestrator` 也收（實測存在）。只認這個前綴（`claude-*`、`gpt-oss-*` 不會符合）。
+/// agy 的 Claude 模型摺疊成「模型＋強度」存放時，啟動前組回 `claude-<家族>-<版本>-<強度>`。slug 已帶強度後綴就以它為準，
+/// 強度不是 low／medium／high／xhigh 就原樣，不編造。
+pub fn agy_model_with_effort(model: &str, effort: Option<&str>) -> String {
+    let has_effort = |s: &str| matches!(s, "low" | "medium" | "high" | "xhigh");
+    if !model.starts_with("claude-") || model.rsplit('-').next().is_some_and(has_effort) {
+        return model.to_string();
+    }
+    match effort.map(|e| e.trim().to_ascii_lowercase()) {
+        Some(e) if has_effort(&e) => format!("{model}-{e}"),
+        _ => model.to_string(),
+    }
+}
+
 pub fn agy_is_orchestrator(slug: &str) -> bool {
     slug == "gemini-pro-orchestrator"
         || slug.strip_prefix("gemini-pro-orchestrator-")
