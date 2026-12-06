@@ -99,8 +99,8 @@ fn the_dispatcher_always_answers_empty_json_for_hooks_nothing_for_the_status_lin
     assert_eq!((out.as_str(), code), ("{}\n", 0));
     assert!(!log.exists(), "沒有 AM_BOT_ID／AM_HOOK_TOKEN：不呼叫 daemon");
 }
-/// #1884：PreToolUse 是 agy 唯一會讀 hook stdout 當決策的事件之一——hook 要擋時印的決策 JSON 原樣交出去，其餘（沒印、印了別的、失敗）一律**空**。
-/// 1.4.7 的 `{}` 是拒絕（實測），所以放行不能印 `{}`。
+/// #1884、#2321：PreToolUse 是 agy 唯一會讀 hook stdout 當決策的事件之一——hook 印出的決策 JSON 原樣交出去；沒印、印了別的一律**空**（放行）。
+/// 守門本身失敗（exit 非 0）則印 deny 決策（fail closed，agy 1.5.25 起失敗就放行）。1.4.7 的 `{}` 是拒絕（實測），所以放行不能印 `{}`。
 #[test]
 fn a_pre_tool_use_denial_reaches_agy_but_nothing_else_does() {
     let deny = r#"{"hookSpecificOutput":{"permissionDecision":"deny"},"decision":"deny"}"#;
@@ -114,10 +114,16 @@ fn a_pre_tool_use_denial_reaches_agy_but_nothing_else_does() {
     assert!(std::fs::read_to_string(&log).unwrap().contains("--event PreToolUse"));
     let (out, code) = run_dispatcher(&script, &["Stop"], &env);
     assert_eq!((out.as_str(), code), ("{}\n", 0));
-    let quiet = stub.with_file_name("quiet");
-    tt::write_exec(&quiet, "#!/bin/sh\nexit 7\n");
-    let (out, code) = run_dispatcher(&dispatch_sh(quiet.to_str().unwrap(), "/d", None), &["PreToolUse"], &env);
-    assert_eq!((out.as_str(), code), ("", 0), "放行是空 stdout，不是 `{{}}`（1.4.7 把 `{{}}` 判成拒絕）");
+    let failing = stub.with_file_name("failing");
+    tt::write_exec(&failing, "#!/bin/sh\nexit 7\n");
+    let (out, code) = run_dispatcher(&dispatch_sh(failing.to_str().unwrap(), "/d", None), &["PreToolUse"], &env);
+    let v: serde_json::Value = serde_json::from_str(out.trim()).unwrap_or_else(|e| panic!("守門失敗要印 deny 決策（{e}）：{out}"));
+    assert_eq!((v["decision"].as_str(), code), (Some("deny"), 0), "守門非 0 結束：fail closed，印 deny 並 exit 0");
+    assert_eq!(out.trim(), am_base::kill_guard::agy_unavailable_decision());
+    let silent = stub.with_file_name("silent");
+    tt::write_exec(&silent, "#!/bin/sh\nexit 0\n");
+    let (out, code) = run_dispatcher(&dispatch_sh(silent.to_str().unwrap(), "/d", None), &["PreToolUse"], &env);
+    assert_eq!((out.as_str(), code), ("", 0), "守門判定放行（exit 0、沒印）：空 stdout，不是 `{{}}`（1.4.7 把 `{{}}` 判成拒絕）");
     std::fs::remove_file(&log).unwrap();
     let (out, code) = run_dispatcher(&script, &["PreToolUse"], &[("AM_TEST_LOG", log.to_str().unwrap())]);
     assert_eq!((out.as_str(), code), ("", 0), "沒有 AM_BOT_ID：拋棄式目錄裡的 agy 不能被擋");
