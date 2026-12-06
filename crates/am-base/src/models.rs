@@ -104,12 +104,16 @@ pub fn codex_models_from_rpc(result: &Value) -> Vec<Value> {
 /// agy 的預設模型（清單第一個）；不收的 agy 模型一律換成它。
 pub const AGY_DEFAULT_MODEL: &str = "gemini-3.8-flash-medium";
 
-/// agy 收的模型（2026-10-14 使用者：「agy 只收 Gemini，版本 3.8 含以上」）：slug 以 `gemini-` 開頭，版本號 `gemini-<主>[.<次>]-…` ≥ 3.8。
-/// 例：`gemini-3.8-flash-high`、`gemini-4-argon`、`gemini-3.10-…` 收；`gemini-3.7-…`、`gemini-3-…`、`claude-*`、`gpt-oss-*` 不收。
+/// agy 收的模型：Gemini 3.8 含以上（2026-10-14 使用者：「agy 只收 Gemini，版本 3.8 含以上」）與 Claude（2026-12-06 #2334）。
+/// Gemini：slug 以 `gemini-` 開頭，版本號 `gemini-<主>[.<次>]-…` ≥ 3.8；例：`gemini-3.8-flash-high`、`gemini-4-argon`、`gemini-3.10-…` 收，`gemini-3.7-…`、`gemini-3-…` 不收。
+/// Claude：`claude-<家族>-<主>-<次>[-<強度>]`，例：`claude-opus-5-5-high`、`claude-sonnet-5-5-low` 收。`gpt-oss-*` 與 `gpt-*` 仍不收（2026-12-06 清單沒有）。
 /// 權威在這裡，web 的 `agyModelAllowed`（`web/src/api/types.ts`）是同一條判斷式，兩邊要一起改。
 pub fn agy_model_allowed(slug: &str) -> bool {
     if agy_is_orchestrator(slug) {
         return true;
+    }
+    if slug.starts_with("claude-") {
+        return agy_claude_slug_ok(slug);
     }
     let Some(ver) = slug.strip_prefix("gemini-").and_then(|rest| rest.split('-').next()) else { return false };
     let mut parts = ver.split('.').map(|p| p.parse::<u32>());
@@ -122,11 +126,30 @@ pub fn agy_model_allowed(slug: &str) -> bool {
     parts.next().is_none() && (major, minor) >= (3, 8)
 }
 
-/// Orchestrator（付費 Google AI Pro，planner 為 Neon／Argon；2026-11-21 實機 `agy models`）：slug 為 `gemini-pro-orchestrator-<家族>`，不帶版號。
-/// 只認這個前綴（`claude-*`、`gpt-oss-*` 不會符合）。
+/// Claude 模型 slug 的形狀：`claude-<家族>-<主>[-<次>…][-<強度>]`，家族全小寫英文、版號全數字、強度只認 low／medium／high／xhigh。
+fn agy_claude_slug_ok(slug: &str) -> bool {
+    let Some(rest) = slug.strip_prefix("claude-") else { return false };
+    let mut parts: Vec<&str> = rest.split('-').collect();
+    if matches!(parts.last(), Some(&("low" | "medium" | "high" | "xhigh"))) {
+        parts.pop();
+    }
+    match parts.split_first() {
+        Some((family, versions)) => {
+            !family.is_empty()
+                && family.chars().all(|c| c.is_ascii_lowercase())
+                && !versions.is_empty()
+                && versions.iter().all(|v| !v.is_empty() && v.chars().all(|c| c.is_ascii_digit()))
+        }
+        None => false,
+    }
+}
+
+/// Orchestrator（付費 Google AI Pro，planner 為 Neon／Argon；2026-11-21 實機 `agy models`）：slug 為 `gemini-pro-orchestrator-<家族>`，
+/// 2026-12-06 起無後綴的 `gemini-pro-orchestrator` 也收（實測存在）。只認這個前綴（`claude-*`、`gpt-oss-*` 不會符合）。
 pub fn agy_is_orchestrator(slug: &str) -> bool {
-    slug.strip_prefix("gemini-pro-orchestrator-")
-        .is_some_and(|f| !f.is_empty() && f.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-'))
+    slug == "gemini-pro-orchestrator"
+        || slug.strip_prefix("gemini-pro-orchestrator-")
+            .is_some_and(|f| !f.is_empty() && f.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-'))
 }
 
 const AGY_FOOTER_LINES: usize = 3;
@@ -180,7 +203,14 @@ pub fn agy_display_name_to_slug(display: &str) -> Option<String> {
         let slug = format!("gemini-pro-orchestrator-{family}");
         return agy_is_orchestrator(&slug).then_some(slug);
     }
-    if !head.to_ascii_lowercase().starts_with("gemini ") || paren.is_empty() || !paren.chars().all(|c| c.is_ascii_alphanumeric()) {
+    if paren.is_empty() || !paren.chars().all(|c| c.is_ascii_alphanumeric()) {
+        return None;
+    }
+    if head.to_ascii_lowercase().starts_with("claude ") {
+        let slug = format!("{}-{paren}", head.split_whitespace().collect::<Vec<_>>().join("-").replace('.', "-")).to_ascii_lowercase();
+        return agy_model_allowed(&slug).then_some(slug);
+    }
+    if !head.to_ascii_lowercase().starts_with("gemini ") {
         return None;
     }
     let slug = format!("{}-{paren}", head.split_whitespace().collect::<Vec<_>>().join("-")).to_ascii_lowercase();

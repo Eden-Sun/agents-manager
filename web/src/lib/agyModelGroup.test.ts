@@ -94,3 +94,13 @@ test('ag1 只有 3.8 Flash 三檔：一組、三個強度', () => {
   assert.equal(groups.length, 1)
   assert.deepEqual(groups[0].efforts, ['low', 'medium', 'high'])
 })
+
+test('agy 的 Claude 模型摺成一組（Claude Opus 5.5，強度 Low／Medium／High），與 Gemini 不混', () => {
+  const ids = ['claude-opus-5-5-low', 'claude-opus-5-5-medium', 'claude-opus-5-5-high', 'claude-sonnet-5-5-low', 'claude-sonnet-5-5-medium', 'claude-sonnet-5-5-high', 'gemini-3.8-flash-medium']
+  const groups = groupAgyModels(ids.map((id) => m(id)))
+  const byLabel = Object.fromEntries(groups.map((g) => [g.label, g]))
+  assert.deepEqual(Object.keys(byLabel).sort(), ['Claude Opus 5.5', 'Claude Sonnet 5.5', '3.8-Flash'].sort())
+  assert.deepEqual(byLabel['Claude Opus 5.5'].efforts, ['low', 'medium', 'high'])
+  assert.equal(pickAgyVariant(byLabel['Claude Opus 5.5'], 'high')?.id, 'claude-opus-5-5-high')
+  assert.equal(agyGroupOf(groups, 'claude-sonnet-5-5-low')?.label, 'Claude Sonnet 5.5')
+})

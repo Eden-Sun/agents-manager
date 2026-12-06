@@ -132,7 +132,11 @@ test('parseAgyModel：解析 gemini-<版號>-<家族>[-<強度>]', () => {
   assert.equal(pUnknownFam?.familyRank, 99)
 
   assert.equal(parseAgyModel('unknown-model'), null)
-  assert.equal(parseAgyModel('claude-opus-5-5'), null)
+  const pClaude = parseAgyModel('claude-opus-5-5-high')
+  assert.equal(pClaude?.kind, 'claude')
+  assert.equal(pClaude?.family, 'opus')
+  assert.equal(pClaude?.version, '5.5')
+  assert.equal(pClaude?.effort, 'high')
   assert.equal(parseAgyModel('gemini-flash'), null)
 })
 
@@ -272,7 +276,10 @@ test('sortAgyModelIds：Orchestrator 排在 Gemini 4 之後、認不得的之前
 test('agyModelAllowed：Orchestrator slug 放行；第三方與 3.7 以下仍擋', () => {
   assert.equal(agyModelAllowed('gemini-pro-orchestrator-neon'), true)
   assert.equal(agyModelAllowed('gemini-pro-orchestrator-g1-pro'), true)
-  for (const no of ['gemini-pro-orchestrator-', 'gemini-pro-orchestrator', 'gemini-pro-orchestrator-Neon', 'claude-opus-5-5-high', 'claude-sonnet-5-5-medium', 'gpt-oss-120b-medium', 'gemini-3.7-flash-high']) {
+  assert.equal(agyModelAllowed('claude-opus-5-5-high'), true)
+  assert.equal(agyModelAllowed('claude-sonnet-5-5-medium'), true)
+  assert.equal(agyModelAllowed('gemini-pro-orchestrator'), true, '無後綴的 Orchestrator 也收')
+  for (const no of ['gemini-pro-orchestrator-', 'gemini-pro-orchestrator-Neon', 'claude-', 'claude-opus', 'gpt-oss-120b-medium', 'gemini-3.7-flash-high']) {
     assert.equal(agyModelAllowed(no), false, no)
   }
 })

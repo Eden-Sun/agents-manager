@@ -818,7 +818,8 @@ export const DEPRECATED_MODELS: Readonly<Record<string, string>> = {
 }
 
 export function agyModelAllowed(id: string): boolean {
-  if (/^gemini-pro-orchestrator-[a-z0-9-]+$/.test(id)) return true
+  if (/^gemini-pro-orchestrator(-[a-z0-9-]+)?$/.test(id)) return true
+  if (/^claude-[a-z]+-\d+(?:-\d+)*(?:-(?:low|medium|high|xhigh))?$/.test(id)) return true
   const m = /^gemini-(\d+)(?:\.(\d+))?(?=-|$)/.exec(id)
   if (!m) return false
   const major = Number(m[1])

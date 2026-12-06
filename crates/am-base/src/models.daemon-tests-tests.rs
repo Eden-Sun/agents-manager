@@ -301,8 +301,11 @@
             "gemini-",
             "gemini-argon",
             "gemini3.8-flash",
-            "claude-sonnet-4-6",
             "claude-opus-4-6-thinking",
+            "claude-",
+            "claude-opus",
+            "claude-opus-5-5-ultra",
+            "claude-Opus-5-5",
             "gpt-oss-120b-medium",
             "",
         ] {
@@ -310,20 +313,36 @@
         }
     }
 
+    /// 2026-12-06（#2334，使用者）：agy 也收 Claude 模型（`claude-<家族>-<主>-<次>[-<強度>]`），gpt-oss 與 gpt-* 仍擋。
+    #[test]
+    fn agy_claude_slugs_are_allowed_with_their_effort_variants() {
+        for ok in ["claude-opus-5-5-low", "claude-opus-5-5-medium", "claude-opus-5-5-high", "claude-sonnet-5-5-high", "claude-sonnet-4-6"] {
+            assert!(agy_model_allowed(ok), "{ok} 該收");
+            assert!(!agy_is_orchestrator(ok), "{ok} 不是 orchestrator");
+        }
+        for no in ["gpt-5.6-sol", "gpt-oss-120b-medium"] {
+            assert!(!agy_model_allowed(no), "{no} 不該收");
+        }
+    }
+
+    #[test]
+    fn agy_claude_display_names_map_back_to_their_slugs() {
+        assert_eq!(agy_display_name_to_slug("Claude Opus 5.5 (High)").as_deref(), Some("claude-opus-5-5-high"));
+        assert_eq!(agy_display_name_to_slug("Claude Sonnet 5.5 (Low)").as_deref(), Some("claude-sonnet-5-5-low"));
+        assert_eq!(agy_display_name_to_slug("Claude Haiku 9 (Max)"), None, "強度不在清單就不收");
+    }
+
     /// 2026-11-21：Orchestrator（實機 slug `gemini-pro-orchestrator-neon`、`gemini-pro-orchestrator-g1-pro`）放行；其他第三方與前綴不完整的仍擋。
     #[test]
     fn agy_orchestrator_slugs_are_allowed_but_third_party_stays_blocked() {
-        for ok in ["gemini-pro-orchestrator-neon", "gemini-pro-orchestrator-g1-pro"] {
+        for ok in ["gemini-pro-orchestrator-neon", "gemini-pro-orchestrator-g1-pro", "gemini-pro-orchestrator"] {
             assert!(agy_model_allowed(ok), "{ok} 該收");
             assert!(agy_is_orchestrator(ok), "{ok} 該認成 orchestrator");
         }
         for no in [
             "gemini-pro-orchestrator-",
-            "gemini-pro-orchestrator",
             "gemini-pro-orchestrator-Neon",
             "gemini-pro-orchestrator-neon/x",
-            "claude-opus-5-5-high",
-            "claude-sonnet-5-5-medium",
             "gpt-oss-120b-medium",
             "gemini-pro-3.1-neon",
         ] {
@@ -344,7 +363,6 @@
             "gemini-3.6-flash-low",
             "gemini-3.1-pro-high",
             "gemini-3.1-pro-low",
-            "claude-sonnet-4-6",
             "claude-opus-4-6-thinking",
             "gpt-oss-120b-medium",
         ] {
@@ -363,7 +381,7 @@
     /// `agy models` 的輸出：`slug<TAB>顯示名` 一行一個，只留規則內的，預設排第一、其餘保持 CLI 順序。
     #[test]
     fn agy_models_output_is_filtered_and_default_first() {
-        let text = "claude-sonnet-4-6\tClaude Sonnet 4.6\n\
+        let text = "claude-opus-4-6-thinking\tClaude Opus 4.6 Thinking\n\
 gemini-3.8-flash-low\tGemini 3.8 Flash (Low)\n\
 gemini-3.7-flash-high\tGemini 3.7 Flash (High)\n\
 gemini-3.8-flash-medium\tGemini 3.8 Flash (Medium)\n\
@@ -386,7 +404,7 @@ gemini-4-argon\n";
     fn agy_models_output_without_a_usable_line_is_empty() {
         assert!(agy_models_from_text("").is_empty());
         assert!(agy_models_from_text("Please sign in to Antigravity to continue.\n").is_empty());
-        assert!(agy_models_from_text("claude-sonnet-4-6\tClaude\ngpt-oss-120b-medium\tGPT-OSS\n").is_empty());
+        assert!(agy_models_from_text("gpt-oss-120b-medium\tGPT-OSS\n").is_empty());
     }
 
     /// 本機沒有偵測到 agy 就不猜 PATH，直接是寫死的 14 個（測試環境不會去起真的 agy）。

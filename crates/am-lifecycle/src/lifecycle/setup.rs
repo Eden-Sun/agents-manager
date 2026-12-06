@@ -1926,7 +1926,8 @@ mod model_args_tests {
         assert_eq!(super::permission_args("agy", true), vec!["--dangerously-skip-permissions"]);
         assert!(super::permission_args("agy", false).is_empty(), "沒開 auto_approve 就不帶，agy 自己的 toolPermission 照預設");
         assert_eq!(model_args(&bot("agy", Some("gemini-3.8-flash-high"), None, true)), vec!["--model", "gemini-3.8-flash-high"]);
-        for retired in ["gemini-3.1-pro-high", "gemini-3.7-flash-low", "claude-sonnet-4-6", "gpt-oss-120b-medium"] {
+        assert_eq!(model_args(&bot("agy", Some("claude-opus-5-5-high"), None, true)), vec!["--model", "claude-opus-5-5-high"]);
+        for retired in ["gemini-3.1-pro-high", "gemini-3.7-flash-low", "gpt-oss-120b-medium"] {
             assert_eq!(model_args(&bot("agy", Some(retired), None, true)), vec!["--model", "gemini-3.8-flash-medium"], "{retired}");
         }
         assert!(model_args(&bot("agy", None, None, false)).is_empty());

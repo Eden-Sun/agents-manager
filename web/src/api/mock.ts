@@ -468,6 +468,12 @@ const models = (): Record<BotKind, Rec[]> => ({
     { id: 'gemini-4-hydrogen-xhigh', display_name: 'gemini-4-hydrogen-xhigh', description: '', is_default: false, default_effort: null, efforts: [], service_tiers: [] },
     { id: 'gemini-4-neon-medium', display_name: 'gemini-4-neon-medium', description: '', is_default: false, default_effort: null, efforts: [], service_tiers: [] },
     { id: 'gemini-4-hydrogen-medium', display_name: 'gemini-4-hydrogen-medium', description: '', is_default: false, default_effort: null, efforts: [], service_tiers: [] },
+    { id: 'claude-opus-5-5-low', display_name: 'claude-opus-5-5-low', description: '', is_default: false, default_effort: null, efforts: [], service_tiers: [] },
+    { id: 'claude-opus-5-5-medium', display_name: 'claude-opus-5-5-medium', description: '', is_default: false, default_effort: null, efforts: [], service_tiers: [] },
+    { id: 'claude-opus-5-5-high', display_name: 'claude-opus-5-5-high', description: '', is_default: false, default_effort: null, efforts: [], service_tiers: [] },
+    { id: 'claude-sonnet-5-5-low', display_name: 'claude-sonnet-5-5-low', description: '', is_default: false, default_effort: null, efforts: [], service_tiers: [] },
+    { id: 'claude-sonnet-5-5-medium', display_name: 'claude-sonnet-5-5-medium', description: '', is_default: false, default_effort: null, efforts: [], service_tiers: [] },
+    { id: 'claude-sonnet-5-5-high', display_name: 'claude-sonnet-5-5-high', description: '', is_default: false, default_effort: null, efforts: [], service_tiers: [] },
   ],
   'openai-api': [
     { id: 'gpt-6.2-astra', display_name: 'GPT-6.2 Astra', description: '', is_default: true, default_effort: 'medium', efforts: ['low', 'medium', 'high', 'xhigh', 'max'], service_tiers: [] },
@@ -629,7 +635,15 @@ export class MockTransport implements Transport {
       host: 'local',
     },
     grok: null,
-    agy: { five_hour: { used_pct: 43, resets_at: inHours(3) }, seven_day: { used_pct: 22, resets_at: inHours(120) }, plan: 'Pro', updated_at: now(), host: 'local' },
+    agy: {
+      five_hour: { used_pct: 43, resets_at: inHours(3) },
+      seven_day: { used_pct: 22, resets_at: inHours(120) },
+      claude_gpt_five_hour: { used_pct: 12, resets_at: inHours(4) },
+      claude_gpt_weekly: { used_pct: 0, resets_at: null },
+      plan: 'Pro',
+      updated_at: now(),
+      host: 'local',
+    },
   }
   private identities: MockIdentity[] = [
     { name: 'cc0', kind: 'claude', env: {}, args: [] },

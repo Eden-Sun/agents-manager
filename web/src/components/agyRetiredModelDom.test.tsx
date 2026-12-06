@@ -13,7 +13,7 @@ after(async () => {
   await teardownDom()
 })
 
-const RETIRED = ['gemini-3.7-flash-high', 'gemini-3.6-flash-low', 'gemini-3.1-pro-high', 'claude-sonnet-4-6', 'claude-opus-4-6-thinking', 'gpt-oss-120b-medium']
+const RETIRED = ['gemini-3.7-flash-high', 'gemini-3.6-flash-low', 'gemini-3.1-pro-high', 'claude-opus-4-6-thinking', 'gpt-oss-120b-medium']
 
 async function picker(model: string | null, onModel: (v: string | null) => void = () => {}) {
   await act(() => useStore.setState({ models: { 'agy@local@': null }, modelsFailedAt: { 'agy@local@': Date.now() } } as never))
@@ -37,10 +37,9 @@ function info(id: string, is_default = false): ModelInfo {
   return { id, display_name: id, description: '', is_default, default_effort: null, efforts: [], service_tiers: [] }
 }
 
-test('API 給的清單照規則過濾：3.8 含以上留下、3.7／3.6／3.1 Pro／claude／gpt-oss 不出現；3.8 組的強度列只列 Medium／High', async () => {
+test('API 給的清單照規則過濾：3.8 含以上留下、3.7／3.6／3.1 Pro／gpt-oss 不出現；3.8 組的強度列只列 Medium／High', async () => {
   const api = [
     info('gemini-3.7-flash-high'),
-    info('claude-sonnet-4-6'),
     info('gemini-3.8-flash-high'),
     info('gpt-oss-120b-medium'),
     info('gemini-3.8-flash-medium', true),

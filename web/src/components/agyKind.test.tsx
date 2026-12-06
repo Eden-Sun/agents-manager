@@ -6,9 +6,9 @@ import { KindIcon } from './KindTag.tsx'
 import { KIND_DESC, KIND_LABEL } from './kindMeta.ts'
 import { contextLabel } from '../lib/contextLabel.ts'
 
-test('agy 收 Gemini 3.8 含以上（2026-10-14）：3.7 以下、非 Gemini 不收，4／4-argon／3.10 收', () => {
-  for (const ok of ['gemini-3.8-flash-medium', 'gemini-3.8-flash-high', 'gemini-4-argon', 'gemini-4.1-argon-high', 'gemini-3.10-flash-low']) assert.equal(agyModelAllowed(ok), true, ok)
-  for (const no of ['gemini-3.7-flash-high', 'gemini-3.6-flash-low', 'gemini-3.1-pro-high', 'gemini-3-flash', 'gemini-argon', 'claude-sonnet-4-6', 'claude-opus-4-6-thinking', 'gpt-oss-120b-medium']) {
+test('agy 收 Gemini 3.8 含以上（2026-10-14）與 Claude（2026-12-06）：3.7 以下、gpt-oss 不收，4／4-argon／3.10 收', () => {
+  for (const ok of ['gemini-3.8-flash-medium', 'gemini-3.8-flash-high', 'gemini-4-argon', 'gemini-4.1-argon-high', 'gemini-3.10-flash-low', 'claude-opus-5-5-high', 'claude-sonnet-4-6']) assert.equal(agyModelAllowed(ok), true, ok)
+  for (const no of ['gemini-3.7-flash-high', 'gemini-3.6-flash-low', 'gemini-3.1-pro-high', 'gemini-3-flash', 'gemini-argon', 'claude-opus-4-6-thinking', 'gpt-oss-120b-medium']) {
     assert.equal(agyModelAllowed(no), false, no)
     assert.equal(canonicalModel('agy', no), 'gemini-3.8-flash-medium', no)
   }

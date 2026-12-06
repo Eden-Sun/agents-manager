@@ -14,6 +14,7 @@ export const AGY_EFFORT_ORDER: Record<string, number> = {
 }
 
 export interface ParsedAgyModel {
+  kind: 'gemini' | 'claude'
   version: string
   versionNumbers: number[]
   family: string
@@ -30,12 +31,16 @@ export function isAgyOrchestrator(id: string): boolean {
   return /^gemini-pro-orchestrator-[a-z0-9-]+$/.test(id)
 }
 
+const CLAUDE_AGY_RE = /^claude-([a-z]+)-(\d+(?:-\d+)*)(?:-(low|medium|high|xhigh))?$/
+
 export function parseAgyModel(id: string): ParsedAgyModel | null {
-  const m = /^gemini-(\d+(?:\.\d+)*)-([a-z0-9]+)(?:-([a-z0-9]+))?$/i.exec(id)
-  if (!m) return null
-  const version = m[1]
-  const family = m[2].toLowerCase()
-  const effort = m[3]?.toLowerCase()
+  const c = CLAUDE_AGY_RE.exec(id)
+  const m = c ? null : /^gemini-(\d+(?:\.\d+)*)-([a-z0-9]+)(?:-([a-z0-9]+))?$/i.exec(id)
+  if (!c && !m) return null
+  const kind = c ? 'claude' : 'gemini'
+  const version = c ? c[2].replace(/-/g, '.') : m![1]
+  const family = (c ? c[1] : m![2]).toLowerCase()
+  const effort = c ? c[3] : m![3]?.toLowerCase()
   const versionNumbers = (version.match(/\d+/g) ?? []).map(Number)
   const familyRank = Object.prototype.hasOwnProperty.call(AGY_FAMILY_ORDER, family)
     ? AGY_FAMILY_ORDER[family]
@@ -46,6 +51,7 @@ export function parseAgyModel(id: string): ParsedAgyModel | null {
         : 99)
     : -1
   return {
+    kind,
     version,
     versionNumbers,
     family,
@@ -70,6 +76,7 @@ export function formatAgyModelLabel(id: string): string {
   if (!parsed) return id
   const capitalizedFamily = parsed.family.charAt(0).toUpperCase() + parsed.family.slice(1)
   const effortPart = parsed.effort ? ` ${formatAgyEffortLabel(parsed.effort)}` : ''
+  if (parsed.kind === 'claude') return `Claude ${capitalizedFamily} ${parsed.version}${effortPart}`
   return `${parsed.version}-${capitalizedFamily}${effortPart}`
 }
 
