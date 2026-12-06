@@ -45,10 +45,10 @@ fn parts_text(content: &Value) -> Option<String> {
     }
 }
 
-/// slash 指令的回音、本機指令的輸出、系統提醒：CLI 寫進 user 行，卻不是人打的一問。
-fn is_cli_echo(text: &str) -> bool {
+/// slash 指令的回音、本機指令的輸出、系統提醒、背景工作完成的 `<task-notification>`：CLI 寫進 user 行，卻不是人打的一問。
+pub(crate) fn is_cli_echo(text: &str) -> bool {
     let t = text.trim_start();
-    ["<command-name>", "<command-message>", "<command-args>", "<local-command-", "<system-reminder>", "Caveat: The messages below"]
+    ["<command-name>", "<command-message>", "<command-args>", "<local-command-", "<system-reminder>", "<task-notification>", "Caveat: The messages below"]
         .iter()
         .any(|p| t.starts_with(p))
 }

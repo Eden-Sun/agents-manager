@@ -282,3 +282,52 @@ async fn a_queued_message_reusing_a_closed_prompt_id_opens_its_own_turn() {
     assert_eq!(user_texts(&app, &fresh).await, ["請跑測試"]);
     assert_eq!(turn_count(&app, &run).await, 2);
 }
+
+async fn submit_text(app: &Arc<App>, bot_id: &str, prompt_id: &str, received: &str, prompt: &str) -> String {
+    let body = HookBody {
+        bot_id: bot_id.to_string(),
+        provider: "claude".into(),
+        payload: json!({"hook_event_name": "UserPromptSubmit", "session_id": SESSION, "prompt_id": prompt_id, "prompt": prompt}),
+        received_at: Some(received.to_string()),
+        truncated: false,
+        run_id: None,
+    };
+    let event = store(app, &body).await;
+    crate::hookrecv::process_for(app, &body, Some(&event)).await.unwrap();
+    event
+}
+
+async fn run_user_message_count(app: &Arc<App>, run: &str) -> i64 {
+    sqlx::query_scalar("SELECT COUNT(*) FROM messages m JOIN turns t ON t.id=m.turn_id WHERE t.run_id=? AND m.role='user'")
+        .bind(run)
+        .fetch_one(&app.db)
+        .await
+        .unwrap()
+}
+
+#[tokio::test]
+async fn a_task_notification_submit_writes_no_user_message_and_opens_no_turn() {
+    let env = tt::env().await;
+    let app = env.app.clone();
+    let (bot_id, run) = idle_run(&app, &env.project_id).await;
+    submit_text(&app, &bot_id, "bg-1", &ago(3000), "<task-notification>\n<task-id>bq0k6ohty</task-id>\n<status>completed</status>\n</task-notification>").await;
+    assert_eq!(turn_count(&app, &run).await, 0, "背景工作完成的通知不是使用者的一句話，不開回合");
+    assert_eq!(run_user_message_count(&app, &run).await, 0);
+
+    submit(&app, &bot_id, "human-1", &ago(1000)).await;
+    let turn = in_flight(&app, &run).await.expect("人打的字照常開回合");
+    assert_eq!(user_texts(&app, &turn).await, ["請跑測試"]);
+}
+
+#[tokio::test]
+async fn a_task_notification_submit_during_a_turn_leaves_that_turns_prompt_alone() {
+    let env = tt::env().await;
+    let app = env.app.clone();
+    let (bot_id, run) = idle_run(&app, &env.project_id).await;
+    submit(&app, &bot_id, "pa-1", &ago(3000)).await;
+    let turn = in_flight(&app, &run).await.expect("人的送出開出回合");
+    submit_text(&app, &bot_id, "bg-2", &ago(1000), "<task-notification>\n<task-id>bq0k6ohty</task-id>\n</task-notification>").await;
+    assert_eq!(in_flight(&app, &run).await.as_deref(), Some(turn.as_str()));
+    assert_eq!(user_texts(&app, &turn).await, ["請跑測試"]);
+    assert_eq!(turn_count(&app, &run).await, 1);
+}

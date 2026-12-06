@@ -3172,6 +3172,7 @@ default Bot 的 prompt／keys／terminal 讀取依 Run 的 session 回到 defaul
   `lifecycle/fixtures/claude_2.1.278_task_notification.jsonl`）：回合起頭的 `type = "user"` entry 帶 `origin.kind`，使用者打的（含 daemon 經 herdr 送的）是 `human`，背景 shell 完成是
   `task-notification`（另有 `promptSource: "system"`、`turnOrigin: "task_notification"`，前面有 `queue-operation`）；回合中間的工具結果也是 `type = "user"` 但沒有 `origin`，不算起點。
   最新的起點不是 `human` 就不存回音（回合照開，回覆有地方掛，只是沒有 user 訊息）；讀不到 transcript、舊版沒有 `origin`、不是 claude 一律照舊存。
+  `UserPromptSubmit` 的 `prompt` 若是 Claude Code 系統內部注入（`<task-notification>`、`<system-reminder>`、`<command-*>`、`<local-command-*>`、`Caveat: The messages below`，同 `claude_child_log::is_cli_echo`）：不存 user 訊息、也不由這則開回合（背景工作完成的通知不是使用者的一句話）；`prompt_id` 的記錄照舊。
   遠端 bot 的 transcript 在 agm-host 讀不到，開回合那一刻判不出起點，所以回音跟「上一則已答完回合的使用者訊息」一樣就先不存（`repeats_answered_prompt`；#754 之前的 bb80cdd9）。
   **使用者真的在 pane 裡重送同一句時由 Stop 補回來**（issue #754）：外部回合收尾的 Stop（含備援先收、Stop 遲到的路徑）若證明起點是 `human`、而這回合還沒有任何 user 訊息，就存下 transcript 最後一則人打的訊息
   （`hookrecv::human_started_prompt`）。起點不是 `human`（背景工作喚醒）、或讀不到起點（舊 CLI、舊版 hook.sh、codex／grok）＝沒有證據，不存。遠端的起點由 `hook.sh` 帶來（`agm_origin_kind`，§11.4.2），本機直接讀 transcript；

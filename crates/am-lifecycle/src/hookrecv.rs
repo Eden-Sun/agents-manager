@@ -1618,7 +1618,7 @@ async fn open_terminal_submit(
     event_id: Option<&str>,
 ) -> Result<Option<TerminalSubmit>> {
     let command = body.payload.get("prompt").and_then(Value::as_str).map(str::trim);
-    let Some(prompt) = command.filter(|s| !s.is_empty() && !s.starts_with(['/', '!'])) else { return Ok(None) };
+    let Some(prompt) = command.filter(|s| !s.is_empty() && !s.starts_with(['/', '!']) && !lifecycle::claude_child_log::is_cli_echo(s)) else { return Ok(None) };
     if run.state != "running" || !matches!(run.agent_status.as_str(), "working" | "idle")
         || body.truncated || ["agent_id", "agent_type"].into_iter().any(|key| {
             body.payload.get(key).is_some_and(|id| !id.is_null() && id.as_str() != Some(""))
