@@ -48,10 +48,21 @@ fn parse_remaining(field: &str) -> Option<f64> {
     t.parse::<f64>().ok().filter(|v| v.is_finite())
 }
 
-/// agy 尚未開窗的桶回 `1970-01-01T00:00:00Z`：那不是重置時刻，回 `None`（不當成已過期，也不顯示）。
-fn reset_time(value: &Value) -> Option<String> {
-    let at = chrono::DateTime::parse_from_rfc3339(value.as_str()?).ok()?.with_timezone(&chrono::Utc);
+/// 重置時刻：RFC3339（JSON 與舊版 tab 列）或文字版的 `YYYY-MM-DD HH:MM UTC`（可帶秒）。
+/// agy 尚未開窗的桶回 epoch 0（`1970-01-01T00:00:00Z` 或 `1970-01-01 00:00 UTC`）：那不是重置時刻，回 `None`（不當成已過期，也不顯示）。
+fn parse_reset(text: &str) -> Option<String> {
+    let t = text.trim();
+    let at = chrono::DateTime::parse_from_rfc3339(t).map(|d| d.with_timezone(&chrono::Utc)).ok().or_else(|| {
+        ["%Y-%m-%d %H:%M UTC", "%Y-%m-%d %H:%M:%S UTC"]
+            .into_iter()
+            .find_map(|f| chrono::NaiveDateTime::parse_from_str(t, f).ok())
+            .map(|n| n.and_utc())
+    })?;
     (at.timestamp() > 0).then(|| at.to_rfc3339_opts(chrono::SecondsFormat::Millis, true))
+}
+
+fn reset_time(value: &Value) -> Option<String> {
+    value.as_str().and_then(parse_reset)
 }
 
 pub fn quota_row(key: &'static str, now: &str) -> (&'static str, Quota) {
@@ -92,14 +103,14 @@ fn window_is_weekly(bucket: &Value) -> bool {
 fn bucket_window(bucket: &Value) -> Option<UsageWindow> {
     let window = text_field(bucket, &["window", "type"]).unwrap_or_default().to_ascii_lowercase();
     let id = text_field(bucket, &["id", "name", "label", "title"]).unwrap_or_default().to_ascii_lowercase();
-    let description = format!("{window} {id}");
-    if description.contains("weekly") || description.contains("week") {
+    window_of_text(&format!("{window} {id}"))
+}
+
+fn window_of_text(description: &str) -> Option<UsageWindow> {
+    let d = description.to_ascii_lowercase();
+    if d.contains("weekly") || d.contains("week") {
         Some(UsageWindow::SevenDay)
-    } else if description.contains("five_hour")
-        || description.contains("five-hour")
-        || description.contains("five hour")
-        || description.contains("5h")
-    {
+    } else if d.contains("five_hour") || d.contains("five-hour") || d.contains("five hour") || d.contains("5h") {
         Some(UsageWindow::FiveHour)
     } else {
         None
@@ -164,47 +175,73 @@ fn parse_group_usage(v: &Value, now: &str) -> Option<Vec<(&'static str, Quota)>>
     (!out.is_empty()).then_some(out)
 }
 
-/// 舊版 `response` 是 tab 分隔列；只保留週百分比（Gemini 與 Claude/GPT 各一格），沒有 5h 資料。
-fn parse_legacy_usage(v: &Value, now: &str) -> Option<Vec<(&'static str, Quota)>> {
-    let response = v.get("response")?.as_str()?;
+/// 文字表格的一列：`組名  窗口名  NN%  重置時刻`（tab 或兩格以上空白分隔；窗口名與百分比之間只有一格空白也認）。
+/// 回傳 `(組名, 窗口名, 剩餘%, 重置時刻)`；重置時刻是 epoch 0 或讀不懂就是 `None`。
+fn text_row(line: &str) -> Option<(String, String, f64, Option<String>)> {
+    let cols: Vec<&str> = if line.contains('\t') {
+        line.split('\t').map(str::trim).collect()
+    } else {
+        line.split("  ").map(str::trim).filter(|s| !s.is_empty()).collect()
+    };
+    let (group, rest) = cols.split_first()?;
+    let joined = rest.join(" ");
+    let words: Vec<&str> = joined.split_whitespace().collect();
+    let at = words.iter().position(|w| parse_remaining(w).is_some())?;
+    let left = parse_remaining(words[at])?;
+    let resets_at = (at + 1..words.len()).find_map(|j| {
+        parse_reset(words[j]).or_else(|| parse_reset(&words[j..(j + 3).min(words.len())].join(" ")))
+    });
+    Some((group.to_string(), words[..at].join(" "), left, resets_at))
+}
+
+/// 文字列表（舊版 `response`，或沒有 JSON 時的純文字）：只留 Gemini 與 Claude/GPT 的 5 小時與週窗，各自第一筆為準。
+/// 組名認不得、窗口名認不得、百分比讀不懂的列略過；一列都沒有就 `None`。
+fn parse_rows(text: &str, now: &str) -> Option<Vec<(&'static str, Quota)>> {
     let mut row = quota_row("agy", now);
     let mut any = false;
-    for line in response.lines() {
-        let f: Vec<&str> = line.split('\t').map(str::trim).collect();
-        if f.len() < 3 {
+    for line in text.lines() {
+        let Some((group, label, left, resets_at)) = text_row(line) else { continue };
+        let claude_gpt = is_claude_gpt(&group, "");
+        if !claude_gpt && !group.to_ascii_lowercase().contains("gemini") {
             continue;
         }
-        let claude_gpt = is_claude_gpt(f[0], "");
-        if !claude_gpt && !f[0].to_ascii_lowercase().contains("gemini") {
-            continue;
-        }
-        if !f[1].to_ascii_lowercase().contains("week") {
-            continue;
-        }
-        let Some(left) = f[2..].iter().find_map(|x| parse_remaining(x)) else { continue };
-        let w = Window {
-            observed_at: None,
-            used_pct: (100.0 - left).clamp(0.0, 100.0),
-            resets_at: f[2..].iter().find_map(|x| reset_time(&Value::from(*x))),
-        };
-        if claude_gpt {
-            if row.1.claude_gpt_weekly.is_none() {
-                row.1.claude_gpt_weekly = Some(Box::new(w));
-                any = true;
+        let Some(window) = window_of_text(&label) else { continue };
+        let w = Window { observed_at: None, used_pct: (100.0 - left).clamp(0.0, 100.0), resets_at };
+        any |= match (claude_gpt, window) {
+            (true, UsageWindow::FiveHour) if row.1.claude_gpt_five_hour.is_none() => {
+                row.1.claude_gpt_five_hour = Some(Box::new(w));
+                true
             }
-        } else if row.1.seven_day.is_none() {
-            row.1.seven_day = Some(w);
-            any = true;
-        }
+            (true, UsageWindow::SevenDay) if row.1.claude_gpt_weekly.is_none() => {
+                row.1.claude_gpt_weekly = Some(Box::new(w));
+                true
+            }
+            (false, UsageWindow::FiveHour) if row.1.five_hour.is_none() => {
+                row.1.five_hour = Some(w);
+                true
+            }
+            (false, UsageWindow::SevenDay) if row.1.seven_day.is_none() => {
+                row.1.seven_day = Some(w);
+                true
+            }
+            _ => false,
+        };
     }
     any.then(|| vec![row])
 }
 
-/// `[(key, Quota)]`，窗口或模型名認不得就略過；完全讀不到回 `None`。
+fn parse_legacy_usage(v: &Value, now: &str) -> Option<Vec<(&'static str, Quota)>> {
+    parse_rows(v.get("response")?.as_str()?, now)
+}
+
+/// `[(key, Quota)]`，窗口或模型名認不得就略過；完全讀不到回 `None`。JSON（`command.data.groups`、舊版 `response`）優先；
+/// 不是 JSON 就當文字表格讀（`agy usage` 的文字輸出，重置時刻可能是 `1970-01-01 00:00 UTC`）。
 pub fn parse_usage(stdout: &str) -> Option<Vec<(&'static str, Quota)>> {
-    let v: Value = serde_json::from_str(stdout.trim()).ok()?;
     let now = crate::db::now();
-    parse_group_usage(&v, &now).or_else(|| parse_legacy_usage(&v, &now))
+    match serde_json::from_str::<Value>(stdout.trim()) {
+        Ok(v) => parse_group_usage(&v, &now).or_else(|| parse_legacy_usage(&v, &now)),
+        Err(_) => parse_rows(stdout, &now),
+    }
 }
 
 /// 遠端探測的 pane：macOS 的 agy 憑證在 login Keychain，純 ssh 讀不到（`security` 回 `User interaction is not allowed`，

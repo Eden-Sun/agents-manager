@@ -158,6 +158,45 @@
     }
 
     #[test]
+    fn the_plain_text_table_reads_all_four_rows_and_epoch_zero_is_none_in_its_utc_form() {
+        let text = "Gemini Models          Weekly Limit Remaining     97%   2026-12-12 23:43 UTC\n\
+Gemini Models          Five Hour Limit Remaining  94%   2026-12-06 04:43 UTC\n\
+Claude and GPT models  Weekly Limit Remaining    100%   2026-12-10 17:17 UTC\n\
+Claude and GPT models  Five Hour Limit Remaining 100%   1970-01-01 00:00 UTC\n";
+        let got = parse_usage(text).expect("plain text table parsed");
+        assert_eq!(got.iter().map(|(k, _)| *k).collect::<Vec<_>>(), ["agy"]);
+        let g = &got[0].1;
+        assert!((g.seven_day.as_ref().unwrap().used_pct - 3.0).abs() < 1e-9);
+        assert_eq!(g.seven_day.as_ref().unwrap().resets_at.as_deref(), Some("2026-12-12T23:43:00.000Z"));
+        assert!((g.five_hour.as_ref().unwrap().used_pct - 6.0).abs() < 1e-9);
+        assert_eq!(g.five_hour.as_ref().unwrap().resets_at.as_deref(), Some("2026-12-06T04:43:00.000Z"));
+        let cw = g.claude_gpt_weekly.as_ref().unwrap();
+        assert!(cw.used_pct.abs() < 1e-9);
+        assert_eq!(cw.resets_at.as_deref(), Some("2026-12-10T17:17:00.000Z"));
+        let c5 = g.claude_gpt_five_hour.as_ref().unwrap();
+        assert!(c5.used_pct.abs() < 1e-9);
+        assert_eq!(c5.resets_at, None, "1970-01-01 00:00 UTC 是尚未開窗，不是重置時刻");
+        let v = serde_json::to_value(g).unwrap();
+        assert!(v.get("claude_gpt_five_hour").is_some(), "尚未開窗的 5h 仍序列化成一格，網頁顯示「尚未開始」");
+    }
+
+    #[test]
+    fn epoch_zero_in_every_text_spelling_is_none_and_a_seconds_form_is_read() {
+        let seconds = "Claude and GPT models  Weekly Limit Remaining 40%   2026-12-10 17:17:58 UTC\n\
+Claude and GPT models  Five Hour Limit Remaining 60%   1970-01-01 00:00:00 UTC\n";
+        let g = &parse_usage(seconds).expect("seconds form parsed")[0].1;
+        assert_eq!(g.claude_gpt_weekly.as_ref().unwrap().resets_at.as_deref(), Some("2026-12-10T17:17:58.000Z"));
+        assert_eq!(g.claude_gpt_five_hour.as_ref().unwrap().resets_at, None);
+        let tab = json!({"response": "Gemini Models\tFive Hour Limit Remaining\t50%\t1970-01-01T00:00:00Z\n"}).to_string();
+        assert_eq!(parse_usage(&tab).unwrap()[0].1.five_hour.as_ref().unwrap().resets_at, None);
+        let json_text = json!({"command":{"data":{"groups":[{"name":"Claude and GPT models","buckets":[{"id":"claude-gpt-5h","window":"five_hour","remaining_fraction":1.0,"reset_time":"1970-01-01 00:00 UTC"}]}]}}}).to_string();
+        assert_eq!(parse_usage(&json_text).unwrap()[0].1.claude_gpt_five_hour.as_ref().unwrap().resets_at, None);
+        let bad = &parse_usage("Claude and GPT models  Weekly Limit Remaining 40%   2026-13-45 99:99 UTC\n").expect("百分比還讀得到")[0].1;
+        assert_eq!(bad.claude_gpt_weekly.as_ref().unwrap().resets_at, None, "讀不懂的時間不編一個");
+        assert!((bad.claude_gpt_weekly.as_ref().unwrap().used_pct - 60.0).abs() < 1e-9);
+    }
+
+    #[test]
     fn the_legacy_response_format_still_populates_its_weekly_window() {
         let legacy = json!({"response": "Gemini Models\tWeekly Limit Remaining\t98%\t2026-10-11T15:39:29Z\nClaude and GPT models\tWeekly Limit Remaining\t100%\t2026-10-11T15:56:55Z\n"}).to_string();
         let got = parse_usage(&legacy).expect("legacy output remains readable");
