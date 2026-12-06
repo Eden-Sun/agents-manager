@@ -959,7 +959,7 @@ check_eq "waiting_ci：target 不寫" "" "$(dec target_sha)"
 check_eq "waiting_ci：live_sha 是線上版本的完整 sha" "$C0" "$(dec live_sha)"
 check_eq "waiting_ci：head_sha 是 origin/main" "$C3" "$(dec head_sha)"
 check_eq "waiting_ci：checked_at 是 UTC ISO 秒數格式" "1" "$(dec checked_at | grep -cE '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$')"
-check_eq "waiting_ci：next_check_at 是 checked_at＋300 秒" "$(date -u -d "$(dec checked_at) +300 sec" +%Y-%m-%dT%H:%M:%SZ)" "$(dec next_check_at)"
+check_eq "waiting_ci：next_check_at 是 checked_at＋300 秒" "$(python3 -c 'import datetime,sys; t=datetime.datetime.strptime(sys.argv[1],"%Y-%m-%dT%H:%M:%SZ")+datetime.timedelta(seconds=300); print(t.strftime("%Y-%m-%dT%H:%M:%SZ"))' "$(dec checked_at)")" "$(dec next_check_at)"
 teardown
 
 setup

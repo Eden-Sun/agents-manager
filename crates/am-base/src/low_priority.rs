@@ -318,11 +318,11 @@ mod tests {
 
     #[test]
     fn parse_until_reads_clock_times_as_the_next_local_occurrence() {
-        let now = utc("2026-12-05T10:00:00Z");
+        let now = Local.with_ymd_and_hms(2026, 12, 5, 10, 0, 0).unwrap().with_timezone(&Utc);
         let local_3_40_pm = Local.with_ymd_and_hms(2026, 12, 5, 15, 40, 0).unwrap().with_timezone(&Utc);
         assert_eq!(parse_until("3:40 PM", now).as_deref(), Some(crate::db::iso_at(local_3_40_pm).as_str()));
         assert_eq!(parse_until("3:40 pm", now), parse_until("3:40 PM", now));
-        let past = utc("2026-12-05T20:00:00Z");
+        let past = Local.with_ymd_and_hms(2026, 12, 5, 20, 0, 0).unwrap().with_timezone(&Utc);
         let next_day = Local.with_ymd_and_hms(2026, 12, 5, 15, 40, 0).unwrap().with_timezone(&Utc) + Duration::days(1);
         assert_eq!(parse_until("3:40 PM", past).as_deref(), Some(crate::db::iso_at(next_day).as_str()), "已經過了就是明天");
         assert_eq!(parse_until("12:05 AM", now).is_some(), true);
