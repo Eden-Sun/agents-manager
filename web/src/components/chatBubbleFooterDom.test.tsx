@@ -1,5 +1,6 @@
 import test, { after, afterEach, before } from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { mount, setupDom, teardownDom, unmountAll } from '../testing/domHarness'
 import { resetStoreForTest, useStore } from '../store/store'
 import type { Message } from '../api/types'
@@ -84,4 +85,40 @@ test('多行且以 / 開頭的訊息不是 slash 指令，照常顯示回覆與�
   const el = await mount(<Bubble msg={base({ id: 'u3', content: '/compact 之前\n先看這段' })} />)
   const below = el.querySelector<HTMLElement>('article > .msg-footer-user')!
   assert.deepEqual(actionLabels(below), ['回覆', '＋ 追蹤'])
+})
+
+test('助手氣泡的 footer-end 浮動在氣泡右下角：仍在 .msg-footer 內、單行，氣泡是定位基準', async () => {
+  setup()
+  const el = await mount(<Bubble msg={base({ id: 'a3', role: 'assistant', source: 'hook', content: '好' })} />)
+  const bubble = el.querySelector<HTMLElement>('.bubble')!
+  const end = bubble.querySelector<HTMLElement>('.msg-footer .msg-footer-end')
+  assert.ok(end, '助手的 footer-end 仍在 .msg-footer 內')
+  assert.ok(end.querySelector('.msg-time'), '時間在浮動角標裡')
+  const css = readFileSync(new URL('./messageFooter.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
+  const rule = (sel: string) => {
+    const m = css.match(new RegExp(`(^|\\n)${sel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*\\{([^}]*)\\}`))
+    return m ? m[2] : ''
+  }
+  const corner = rule('.msg.assistant .msg-footer-end')
+  assert.match(corner, /position:\s*absolute/)
+  assert.match(corner, /right:\s*10px/)
+  assert.match(corner, /bottom:\s*-8px/)
+  assert.match(corner, /white-space:\s*nowrap/)
+  assert.match(corner, /border-radius:\s*999px/)
+  assert.match(corner, /font-size:\s*10px/)
+  assert.match(corner, /line-height:\s*15px/)
+  assert.match(corner, /color:\s*var\(--text-faint\)/)
+  assert.match(rule('.msg.assistant .bubble'), /position:\s*relative/, '氣泡是定位基準')
+  assert.doesNotMatch(rule('.msg-footer'), /position:/, '.msg-footer 不另設定位')
+  assert.doesNotMatch(rule('.msg.assistant .msg-footer-end'), /flex-wrap:\s*wrap/, '不折行')
+  assert.doesNotMatch(rule('.msg-footer-user .msg-footer-end'), /position:/, '使用者的 footer-end 維持單列')
+})
+
+test('使用者的 footer-end 仍在藍色氣泡下方靠右，不套浮動角標', async () => {
+  setup()
+  const el = await mount(<Bubble msg={base({ id: 'u9', content: '好' })} />)
+  const below = el.querySelector<HTMLElement>('article > .msg-footer-user .msg-footer-end')
+  assert.ok(below, '使用者 footer-end 在氣泡外的下方')
+  assert.equal(below.closest('.bubble'), null)
+  assert.ok(el.querySelector('article > .msg-footer-user'))
 })
