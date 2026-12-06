@@ -179,6 +179,10 @@
   box-sizing: border-box;
 }
 
+.msg.system .msg-meta-above {
+  justify-content: center;
+}
+
 .msg-meta-below {
   width: 100%;
   height: 20px;

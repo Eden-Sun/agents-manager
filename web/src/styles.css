@@ -1628,8 +1628,7 @@ button.pane-toggle:hover:not(:disabled) {
   animation: blink 1s steps(2, start) infinite;
 }
 
-.msg.rail .bubble.rail,
-.bubble.rail {
+.msg.assistant .bubble.rail {
   border-left: 3px solid var(--border-strong);
   border-bottom-left-radius: 4px;
 }
