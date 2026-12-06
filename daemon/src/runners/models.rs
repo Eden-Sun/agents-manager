@@ -551,7 +551,7 @@ gpt-oss-120b-medium         GPT-OSS 120B (Medium)\n\nAM_AGY_DONE=0\nm4p@mac ~ % 
         assert_eq!(rc, 0);
         let models = agy_models_from_screen(&body);
         let ids: Vec<&str> = models.iter().map(|m| m["id"].as_str().unwrap()).collect();
-        assert_eq!(ids, vec!["gemini-3.8-flash-medium", "gemini-4-neon-high", "gemini-3.8-flash-low"], "預設排第一，claude／gpt-oss 不收");
+        assert_eq!(ids, vec!["gemini-3.8-flash-medium", "gemini-4-neon-high", "gemini-3.8-flash-low", "claude-opus-5-5-low"], "預設排第一，claude 收、gpt-oss 不收");
         assert_eq!(models[1]["display_name"], json!("Gemini 4 Neon (High)"));
         assert_eq!(models[0]["is_default"], json!(true));
 

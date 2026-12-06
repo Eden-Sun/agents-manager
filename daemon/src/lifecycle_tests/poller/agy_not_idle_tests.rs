@@ -144,7 +144,7 @@ async fn an_agy_quota_banner_closes_the_turn_as_a_limit_hit_even_while_hooks_are
     let hit = app.quotas.lock().await.values().filter_map(|q| q.limit_hit.clone()).next();
     let hit = hit.expect("記了 quota limit_hit");
     assert!(hit.message.contains("Individual quota reached") && hit.until.is_some(), "{hit:?}");
-    assert_eq!(hit.bucket.as_deref(), Some("five_hour"));
+    assert_eq!(hit.bucket.as_deref(), Some(am_base::quota::AGY_GEMINI_BUCKET));
 }
 
 #[tokio::test]
