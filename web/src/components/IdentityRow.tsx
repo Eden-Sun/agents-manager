@@ -3,8 +3,9 @@ import { fmtDateTime, userTimeZone } from '../lib/userTime'
 import { utcOffsetLabel } from '../lib/timeZone'
 import type { Bot, BotKind } from '../api/types'
 import { useT } from '../lib/i18n'
-import { identityDisabled, useStore } from '../store/store'
+import { agyKickstartOn, identityDisabled, useStore } from '../store/store'
 import { DEFAULT_ACCOUNT, defaultAccountBots, effectiveIdentity, hostLabel, identityBots } from '../store/identityRows'
+const AGY_DEFAULT_IDENTITY = 'ag0'
 import { loginKindOnHost } from '../lib/onboardingActions'
 import { quotaForIdentity } from '../store/quotaLookup'
 import { ConfirmDialog } from './ConfirmDialog'
@@ -118,7 +119,14 @@ export function IdentityHostLogins({ name, kind, only, danger }: { name: string;
               : t('{label}：無法確認（{reason}）', { label: r.label, reason: r.reason ?? t('尚未偵測過') })
         const menu = r.connected ? (
           <IdentityMoreMenu
-            general={kind ? <IdentityDisableButton host={r.host} kind={kind} name={name} /> : undefined}
+            general={
+              kind ? (
+                <>
+                  {kind === 'agy' ? <AgyKickstartButton host={r.host} name={name} /> : null}
+                  <IdentityDisableButton host={r.host} kind={kind} name={name} />
+                </>
+              ) : undefined
+            }
             danger={
               <>
                 {r.state === true ? <IdentityLogoutButton host={r.host} identity={name} kind={kind ?? 'claude'} /> : null}
@@ -260,6 +268,27 @@ export function IdentityDisableButton({ host, kind, name }: { host: string; kind
       onClick={() => void setIdentityDisabled(host, kind, name, !disabled)}
     >
       {disabled ? t('重新提供給新 Bot') : t('不再提供給新 Bot')}
+    </button>
+  )
+}
+
+export function AgyKickstartButton({ host, name: rowName }: { host: string; name: string }) {
+  const t = useT()
+  const name = rowName === DEFAULT_ACCOUNT ? AGY_DEFAULT_IDENTITY : rowName
+  const on = useStore((s) => agyKickstartOn(s, host, name))
+  const setAgyKickstart = useStore((s) => s.setAgyKickstart)
+  return (
+    <button
+      type="button"
+      className={`mini-btn identity-login-btn${on ? '' : ' is-off'}`}
+      title={
+        on
+          ? t('{name} 的 7d 額度重置後會自動開窗（送一次最輕的請求），排隊中的工作會被叫醒', { name })
+          : t('{name} 的 7d 額度重置後不再自動開窗', { name })
+      }
+      onClick={() => void setAgyKickstart(host, name, !on)}
+    >
+      {on ? t('7d 重置後自動開始使用：開') : t('7d 重置後自動開始使用：關')}
     </button>
   )
 }

@@ -5,6 +5,7 @@ import { isApiKind } from '../components/kindMeta'
 import { agyWaiting } from '../lib/agyWaiting'
 import { handleToolInstallDone } from '../lib/toolInstallDone'
 import { autoInstallNotice } from './integrationAutoInstall'
+import { agyKickstartNotice } from './agyKickstart'
 import type { TerminalFooterView } from '../lib/codexTerminalFooter'
 
 import { gatewayErrText, networkErrText } from '../lib/netErr'
@@ -389,6 +390,7 @@ export interface StoreState {
   localClaudeLoginExpiresAt: Record<string, number>
   dismissedLoginExpiry: Record<string, string>
   disabledIdentities: string[]
+  agyKickstartOff: string[]
   disabledKinds: string[]
   setKindDisabled: (host: string, kind: string, disabled: boolean) => Promise<void>
   mem: MemSnapshot | null
@@ -571,6 +573,7 @@ export interface StoreState {
   installAgy: (host: string) => Promise<boolean>
   loadIdentityPrefs: () => Promise<void>
   setIdentityDisabled: (host: string, kind: string, name: string, disabled: boolean) => Promise<void>
+  setAgyKickstart: (host: string, name: string, enabled: boolean) => Promise<void>
   refreshTools: (host: string) => Promise<boolean>
   setKindDisplay: (mode: KindDisplay) => void
   dismissToolHint: () => void
@@ -815,6 +818,7 @@ export const useStore = create<StoreState>((set, get) => {
   localClaudeLoginExpiresAt: {},
   dismissedLoginExpiry: {},
   disabledIdentities: [],
+  agyKickstartOff: [],
   disabledKinds: [],
   quota: {},
   ledgerRev: {},
@@ -2453,10 +2457,10 @@ export const useStore = create<StoreState>((set, get) => {
     for (;;) {
       const epoch = identityPrefsEpoch
       try {
-        const list = await api.fetchDisabledIdentities()
+        const prefs = await api.fetchIdentityPrefs()
         if (seq !== identityPrefsLoadSeq) return
         if (epoch !== identityPrefsEpoch) continue
-        set({ disabledIdentities: list })
+        set({ disabledIdentities: prefs.disabled, agyKickstartOff: prefs.agyKickstartOff })
         api.fetchDisabledKinds().then((kinds) => set({ disabledKinds: kinds })).catch(() => {})
       } catch {
         if (seq === identityPrefsLoadSeq) identityPrefsAsked = false
@@ -2487,6 +2491,14 @@ export const useStore = create<StoreState>((set, get) => {
             : [...s.disabledIdentities, key]
           : s.disabledIdentities.filter((k) => k !== key),
       }))
+    })
+  },
+
+  async setAgyKickstart(host, name, enabled) {
+    const key = api.identityPrefKey(host, 'agy', name)
+    await guarded(set, get, `agy-kickstart:${key}`, async () => {
+      await api.setAgyKickstart(host, name, enabled)
+      set((s) => ({ agyKickstartOff: withKey(s.agyKickstartOff, key, !enabled) }))
     })
   },
 
@@ -3041,6 +3053,18 @@ export function handleFrame(set: SetFn, get: GetFn, frame: { seq?: number; type:
       set((s) => ({
         disabledKinds: on ? (s.disabledKinds.includes(key) ? s.disabledKinds : [...s.disabledKinds, key]) : s.disabledKinds.filter((k) => k !== key),
       }))
+      return
+    }
+    case 'agy_kickstart': {
+      const n = agyKickstartNotice(data)
+      if (n) get().notify(n.kind, n.text)
+      return
+    }
+    case 'agy_kickstart_prefs_changed': {
+      if (!isRec(data)) return
+      const key = api.identityPrefKey(str(pick(data, 'host')), 'agy', str(pick(data, 'identity')))
+      const on = bool(pick(data, 'enabled'), true)
+      set((s) => ({ agyKickstartOff: withKey(s.agyKickstartOff, key, !on) }))
       return
     }
     case 'identity_prefs_changed': {
@@ -3782,6 +3806,15 @@ export function kindDisabled(state: StoreState, host: string, kind: string): boo
 
 export function identityDisabled(state: StoreState, host: string, kind: string, name: string): boolean {
   return state.disabledIdentities.includes(api.identityPrefKey(host, kind, name))
+}
+
+export function agyKickstartOn(state: StoreState, host: string, name: string): boolean {
+  return !state.agyKickstartOff.includes(api.identityPrefKey(host, 'agy', name))
+}
+
+function withKey(list: string[], key: string, on: boolean): string[] {
+  if (on) return list.includes(key) ? list : [...list, key]
+  return list.filter((k) => k !== key)
 }
 
 export function identityStatusOfHost(state: StoreState, host: string): IdentityStatusMap {

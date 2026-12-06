@@ -189,6 +189,14 @@ const dict: Dict = {
   '所有{title}': 'All {title}',
   '看全部（{count}）': 'View all ({count})',
   '更新於 {time} · ↻ 是距離重置還有多久': 'Updated at {time} · ↻ is time until reset',
+  'AGY（{who}）7d 額度已重置，自動開窗失敗：{error}': 'AGY ({who}) 7d quota reset; automatic kick-start failed: {error}',
+  '（下次重置 {time}）': '(next reset {time})',
+  'AGY（{who}）7d 額度已重置，已叫醒排隊中的工作{when}': 'AGY ({who}) 7d quota reset; woke the queued work{when}',
+  'AGY（{who}）7d 額度已重置，已自動開始使用{when}': 'AGY ({who}) 7d quota reset; automatically started using it{when}',
+  '{name} 的 7d 額度重置後會自動開窗（送一次最輕的請求），排隊中的工作會被叫醒': 'After the 7d quota of {name} resets, it is kick-started automatically (one lightest request) and queued work is woken',
+  '{name} 的 7d 額度重置後不再自動開窗': 'After the 7d quota of {name} resets, it is no longer kick-started automatically',
+  '7d 重置後自動開始使用：開': '7d reset auto-start: on',
+  '7d 重置後自動開始使用：關': '7d reset auto-start: off',
 } satisfies Dict
 
 export default dict

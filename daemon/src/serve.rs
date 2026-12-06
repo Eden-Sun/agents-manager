@@ -282,6 +282,7 @@ pub async fn serve(config_path: Option<PathBuf>, dev_watch_all_panes: bool) -> R
     runners::quota_agy::spawn_agy_poller(app.clone());
     runners::quota_agy::spawn_agy_login_watcher(app.clone());
     runners::quota_agy::spawn_agy_identity_poller(app.clone());
+    runners::agy_kickstart::spawn_agy_kickstart(app.clone());
     runners::github::spawn_detect_all(app.clone());
     if let Err(e) = supervisor::responder::merge_into_manager_project(&app).await {
         tracing::warn!(error = ?e, "AGM 協調者併回巡檢的專案失敗，這一輪維持原樣");

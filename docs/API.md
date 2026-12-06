@@ -196,7 +196,7 @@ A 組與 `git/push` 標「待裁示」的原因：這幾支唯一的呼叫端是
 | GET | `/api/hosts/{name}/shells` | User-only；Bot 與 AGM role 均 → 403 `user_only`；Service 依明列 path scope（本路徑未授權） |
 | GET | `/api/hosts/{name}/shells/{pane_id}/terminal` | User-only；Bot 與 AGM role 均 → 403 `user_only`；Service 依明列 path scope（本路徑未授權） |
 | GET | `/api/hosts/{name}/shells/{pane_id}/stream` | User-only（UI token 經 query `token` 驗證；bot／service／child 憑證 401）；見「畫面推送」 |
-| GET | `/api/identity-prefs` | User 或 Bot principal；只回 disabled host/kind/identity 名稱，不含 credential；Service 僅可走其明列 method/path scope |
+| GET | `/api/identity-prefs` | User 或 Bot principal；只回 disabled host/kind/identity 名稱（另有 `agy_kickstart_disabled: [{host,identity}]`，#2332），不含 credential；Service 僅可走其明列 method/path scope |
 | GET | `/api/intents` | User-only；Bot 與 AGM role 均 → 403 `user_only`；Service 依明列 path scope（本路徑未授權） |
 | GET | `/api/judge/settings` | User-only；一般 Bot → 403 `user_only`；已登記 AGM 角色略過共用 fence，仍受既有路由／資源權限限制 |
 | GET | `/api/claude-api/ledger` | User-only；一般 Bot → 403 `user_only`；已登記 AGM 角色略過共用 fence，仍受既有路由／資源權限限制 |
@@ -502,6 +502,7 @@ A 組與 `git/push` 標「待裁示」的原因：這幾支唯一的呼叫端是
 | GET | `/api/schedules/{id}/history` | 同專案 Bot 唯讀可讀（child 依 parent 鏈頂端的專案，使用者 2026-11-30）；已登記 AGM role 與 fleet operator 跨專案可讀；其他專案的 Bot、分享用 Bot → 403 `user_only`；Service 依明列 path scope（本路徑未授權）。`agm schedules`／`agm schedules show|history <S編號或id>` 走這裡 |
 | HEAD | `/api/schedules/{id}/history` | 同專案 Bot 唯讀可讀（child 依 parent 鏈頂端的專案，使用者 2026-11-30）；已登記 AGM role 與 fleet operator 跨專案可讀；其他專案的 Bot、分享用 Bot → 403 `user_only`；Service 依明列 path scope（本路徑未授權）。`agm schedules`／`agm schedules show|history <S編號或id>` 走這裡 |
 | PUT | `/api/identities/{name}/disabled` | User-only；Bot 與 AGM role 均 → 403 `user_only`；Service 依明列 path scope（本路徑未授權） |
+| PUT | `/api/identities/{name}/agy-kickstart` | User-only（#2332）；body `{host?, enabled}`：agy 身份的「7d 重置後自動開始使用」開關（預設開；`name` 為 `@default` 時寫到 `ag0`）；回 `{host,identity,enabled}`，推 WS `agy_kickstart_prefs_changed`；Bot 與 AGM role 均 → 403 `user_only` |
 | GET | `/api/kind-prefs` | User 或 Bot principal；回 `{disabled:[{host,kind}]}`，kind 停用（kind × host）。 |
 | HEAD | `/api/kind-prefs` | User 或 Bot principal；同 GET |
 | PUT | `/api/kinds/{kind}/disabled` | User-only；Bot 與 AGM role 均 → 403 `user_only`。body `{host?, disabled}`，kind 只收 claude／codex／grok／agy（`claude-api` 不在此）。停用後：`POST /api/projects/{id}/bots` 回 409 `kind_disabled`；`start`（含重啟、resume、派工觸發的啟動）回 409 `kind_disabled`，已在跑的 Run 不殺；grok 額度不再探測。回 `{host,kind,disabled}` 並推 `kind_prefs_changed`。 |
@@ -1197,6 +1198,8 @@ UI 標籤：`hook` 不標；`terminal_fallback` 或 `incomplete = 1` 標「終�
 | `upstream_update` | 上游有新版的快照有變或要通知：上游一筆 item ＋ `notify`；見「上游有新版可裝」 |
 | `identities_changed` | `{}`：帳號身份（identities）有變，重拉 state（「身份 identities」一節） |
 | `identity_prefs_changed` | `{"host","kind","identity","disabled"}`：某個身份被停用／恢復（`PUT /api/identities/{name}/disabled`） |
+| `agy_kickstart` | `{"host","identity","quota_key","mode":"kicked"｜"released"｜"failed","next_reset"?,"error"?}`：agy 身份的 7d 週池重置後自動開窗（#2332）。`kicked`＝跑了一次最輕的 flash 請求開窗，`released`＝有排隊的撞限工作，只叫醒、沒送請求；`next_reset` 是開窗後的下次重置（RFC3339）；`failed`＝自動開窗失敗（認證失敗或第 3 次），`error` 是原因。網頁跳 toast |
+| `agy_kickstart_prefs_changed` | `{"host","identity","enabled"}`：agy 身份的「7d 重置後自動開始使用」開關被改（`PUT /api/identities/{name}/agy-kickstart`，#2332） |
 | `kind_prefs_changed` | `{"host","kind","disabled"}`：某個 CLI 種類在某台主機被停用／啟用（`PUT /api/kinds/{kind}/disabled`） |
 | `hook_fenced` | `{"bot_id","provider","run_id","prior_run_id","session_id","why"}`：上一代 run 的 hook 被世代圍籬丟棄（不改任何狀態，SPEC §4.1）；純診斷，前端可忽略 |
 | `resync` | 見上面：補不齊或 seq 倒退時送，收到就重拉 state 與訊息 |

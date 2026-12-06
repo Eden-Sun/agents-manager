@@ -1428,6 +1428,8 @@ END").execute(&mut *conn).await.unwrap();
         sqlx::query("DROP TABLE pane_aliases").execute(&mut *tx).await.unwrap();
         sqlx::query("DROP TABLE bot_base_snapshots").execute(&mut *tx).await.unwrap();
         sqlx::query("DROP TABLE IF EXISTS agy_conversation_copies").execute(&mut *tx).await.unwrap();
+        sqlx::query("DROP TABLE IF EXISTS agy_kickstarts").execute(&mut *tx).await.unwrap();
+        sqlx::query("ALTER TABLE identity_prefs DROP COLUMN agy_kickstart_disabled").execute(&mut *tx).await.unwrap();
         sqlx::query("DROP TABLE voice_transcription_requests").execute(&mut *tx).await.unwrap();
         for (table, col) in [("projects", "mode"), ("projects", "executor_pool_json"), ("projects", "role_policy_json"), ("projects", "deputy_bot_id"), ("projects", "deputy_after_sec"), ("projects", "executor_grants_json"), ("projects", "specialist_dispatch"), ("messages", "relay_auth"), ("bots", "role"), ("bots", "manager_use"), ("bots", "track"), ("bots", "runtime_override_json"), ("bots", "deleted_cfg_json"), ("turns", "cache_ttl_secs"), ("runs", "cli_version"), ("runs", "policy_rev"), ("runs", "runtime_role_policy"), ("runs", "daemon_url_injected")] {
             sqlx::query(&format!("ALTER TABLE {table} DROP COLUMN {col}")).execute(&mut *tx).await.unwrap();
@@ -1599,6 +1601,8 @@ END").execute(&mut *conn).await.unwrap();
         sqlx::query("DROP TABLE pane_aliases").execute(&pool).await.unwrap();
         sqlx::query("DROP TABLE bot_base_snapshots").execute(&pool).await.unwrap();
         sqlx::query("DROP TABLE IF EXISTS agy_conversation_copies").execute(&pool).await.unwrap();
+        sqlx::query("DROP TABLE IF EXISTS agy_kickstarts").execute(&pool).await.unwrap();
+        sqlx::query("ALTER TABLE identity_prefs DROP COLUMN agy_kickstart_disabled").execute(&pool).await.unwrap();
         sqlx::query("DROP TABLE voice_transcription_requests").execute(&pool).await.unwrap();
         for (table, col) in [("projects", "mode"), ("projects", "executor_pool_json"), ("projects", "role_policy_json"), ("projects", "deputy_bot_id"), ("projects", "deputy_after_sec"), ("projects", "executor_grants_json"), ("projects", "specialist_dispatch"), ("messages", "relay_auth"), ("bots", "role"), ("bots", "manager_use"), ("bots", "track"), ("bots", "runtime_override_json"), ("bots", "deleted_cfg_json"), ("turns", "cache_ttl_secs"), ("runs", "cli_version"), ("runs", "policy_rev"), ("runs", "runtime_role_policy"), ("runs", "daemon_url_injected")] {
             sqlx::query(&format!("ALTER TABLE {table} DROP COLUMN {col}")).execute(&pool).await.unwrap();

@@ -238,6 +238,51 @@ pub fn pane_models_command(exe: Option<&str>, env: &BTreeMap<String, String>) ->
     )
 }
 
+/// 7d 開窗用的一次輕量請求（#2332）：空的拋棄式目錄、不讀 stdin、最低強度；`model` 有就帶 `--model`。本機用，結束碼就是 agy 的。
+pub fn kick_script_with_env(exe: Option<&str>, env: &BTreeMap<String, String>, model: Option<&str>) -> String {
+    let exe = crate::hosts::sh_quote(exe.unwrap_or("agy"));
+    let assign = env_assignments(env);
+    let model = kick_model_args(model);
+    format!(
+        "d=$(mktemp -d 2>/dev/null) || exit 1; cd \"$d\" || exit 1; \
+         AGY_CLI_DISABLE_AUTO_UPDATE=true {assign}{exe} -p --disable-slash-commands --print-timeout 60s --effort low {model}hi </dev/null 2>&1; rc=$?; \
+         cd / ; rm -rf \"$d\"; exit $rc"
+    )
+}
+
+/// 同 [`kick_script_with_env`]，遠端在 herdr pane 裡跑（同 [`pane_models_command`] 的包法與標記，讀得到 Keychain）。
+pub fn pane_kick_command(exe: Option<&str>, env: &BTreeMap<String, String>, model: Option<&str>) -> String {
+    let exe = crate::hosts::sh_quote(exe.unwrap_or("agy"));
+    let assign = env_assignments(env);
+    let model = kick_model_args(model);
+    format!(
+        "d=$(mktemp -d 2>/dev/null) && cd \"$d\" && {{ printf '\\nAM_AGY_%s\\n' BEGIN; \
+         AGY_CLI_DISABLE_AUTO_UPDATE=true {assign}{exe} -p --disable-slash-commands --print-timeout 60s --effort low {model}hi </dev/null 2>&1; rc=$?; cd /; rm -rf \"$d\"; \
+         printf '\\nAM_AGY_%s=%s\\n' DONE \"$rc\"; }} || printf '\\nAM_AGY_%s=%s\\n' DONE 1"
+    )
+}
+
+fn kick_model_args(model: Option<&str>) -> String {
+    match model {
+        Some(m) => format!("--model {} ", crate::hosts::sh_quote(m)),
+        None => String::new(),
+    }
+}
+
+/// 開窗請求的結果：認證失敗（含 `Please sign in`）優先；逾時；結束碼不是 0。
+pub fn kick_outcome(timed_out: bool, ok: bool, text: &str) -> Result<(), ProbeFail> {
+    if auth_required(text) || models_sign_in_required(text) {
+        return Err(ProbeFail::AuthRequired);
+    }
+    if timed_out {
+        return Err(ProbeFail::other("timeout", "agy 7d 開窗請求逾時"));
+    }
+    if !ok {
+        return Err(ProbeFail::other("kick", format!("agy 7d 開窗請求失敗：{}", tail(text, 3))));
+    }
+    Ok(())
+}
+
 /// 沒登入時 `agy models` 印的字（2026-11-20 m4p 實測：`Error: Please sign in to view available models.`）；它會自己結束，不必等逾時。
 pub fn models_sign_in_required(text: &str) -> bool {
     text.to_ascii_lowercase().contains("please sign in")

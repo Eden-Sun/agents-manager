@@ -4,6 +4,7 @@
 //! 下層模組只保留核心邏輯。
 
 pub mod agy_auth;
+pub mod agy_kickstart;
 pub mod ask_answers;
 pub(crate) mod app_ports_p11;
 pub(crate) mod app_ports_p2;

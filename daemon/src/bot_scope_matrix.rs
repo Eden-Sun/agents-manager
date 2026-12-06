@@ -475,6 +475,7 @@ fn rules() -> Vec<Rule> {
         deny_rule("GET", "/ws", Expect::Unauthorized, "The WebSocket carries global UI events and accepts the UI token; Bot credentials do not authorize a subscription."),
         rule("POST", "/api/hosts/{name}/gh/login", Expect::Forbidden, None),
         rule("PUT", "/api/identities/{name}/disabled", Expect::UserOnly, None),
+        rule("PUT", "/api/identities/{name}/agy-kickstart", Expect::UserOnly, None),
         rule("PUT", "/api/kinds/{kind}/disabled", Expect::UserOnly, None),
         rule("POST", "/api/bots/restart-idle", Expect::UserOnly, None),
         rule("GET", "/api/search/messages", Expect::RoleRequired, None),

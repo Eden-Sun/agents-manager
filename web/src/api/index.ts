@@ -304,13 +304,18 @@ export function identityPrefKey(host: string, kind: string, name: string): strin
   return `${host || 'local'}|${kind}|${name}`
 }
 
-export async function fetchDisabledIdentities(): Promise<string[]> {
+export async function fetchIdentityPrefs(): Promise<{ disabled: string[]; agyKickstartOff: string[] }> {
   const raw = await transport.request('GET', '/identity-prefs')
-  const rows = isRec(raw) ? pick(raw, 'disabled') : null
-  if (!Array.isArray(rows)) return []
-  return rows
-    .filter(isRec)
-    .map((r) => identityPrefKey(str(pick(r, 'host')), str(pick(r, 'kind')), str(pick(r, 'identity'))))
+  const disabled = isRec(raw) ? pick(raw, 'disabled') : null
+  const kick = isRec(raw) ? pick(raw, 'agy_kickstart_disabled') : null
+  return {
+    disabled: Array.isArray(disabled)
+      ? disabled.filter(isRec).map((r) => identityPrefKey(str(pick(r, 'host')), str(pick(r, 'kind')), str(pick(r, 'identity'))))
+      : [],
+    agyKickstartOff: Array.isArray(kick)
+      ? kick.filter(isRec).map((r) => identityPrefKey(str(pick(r, 'host')), 'agy', str(pick(r, 'identity'))))
+      : [],
+  }
 }
 
 export async function fetchDisabledKinds(): Promise<string[]> {
@@ -333,6 +338,13 @@ export async function setIdentityDisabled(host: string, kind: string, name: stri
     kind,
     disabled,
     host: host || 'local',
+  })
+}
+
+export async function setAgyKickstart(host: string, name: string, enabled: boolean): Promise<void> {
+  await transport.request('PUT', `/identities/${encodeURIComponent(name)}/agy-kickstart`, {
+    host: host || 'local',
+    enabled,
   })
 }
 

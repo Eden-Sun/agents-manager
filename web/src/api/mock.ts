@@ -1359,9 +1359,12 @@ export class MockTransport implements Transport {
     if (method === 'GET' && seg[0] === 'bots' && seg[2] === 'outbox' && seg.length === 3) {
       return this.outbox(decodeURIComponent(seg[1]))
     }
-    if (method === 'GET' && seg[0] === 'identity-prefs') return { disabled: this.disabledIdentities }
+    if (method === 'GET' && seg[0] === 'identity-prefs') return { disabled: this.disabledIdentities, agy_kickstart_disabled: [] }
     if (method === 'PUT' && seg[0] === 'identities' && seg[2] === 'disabled') {
       return this.setIdentityDisabled(decodeURIComponent(seg[1]), String(b.kind ?? ''), Boolean(b.disabled), String(b.host ?? 'local'))
+    }
+    if (method === 'PUT' && seg[0] === 'identities' && seg[2] === 'agy-kickstart') {
+      return { host: String(b.host ?? 'local'), identity: decodeURIComponent(seg[1]), enabled: Boolean(b.enabled) }
     }
     if (seg[0] === 'hosts' && seg[2] === 'gh' && method === 'GET' && seg.length === 3) return this.ghStatus(seg[1])
     if (seg[0] === 'hosts' && seg[2] === 'gh' && seg[3] === 'login' && method === 'POST') return this.ghLogin(seg[1], b)

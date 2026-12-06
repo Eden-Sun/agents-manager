@@ -1312,6 +1312,21 @@ pub(crate) fn spawn_login_expiry_push(app: &Arc<App>, host: &str, account: &str,
     });
 }
 
+pub(crate) fn spawn_agy_kickstart_push(app: &Arc<App>, title: &str, body: &str, tag: &str) {
+    if !auth_enabled(&app.data_dir) {
+        return;
+    }
+    let (app, title, body, tag) = (app.clone(), title.to_string(), body.to_string(), tag.to_string());
+    tokio::spawn(async move {
+        if load_subs(&app.data_dir).is_empty() || phone_in_foreground() {
+            return;
+        }
+        let payload = plain_payload(&title, &body, &tag, "/");
+        let subject = app.cfg.get().await.server.push_subject.clone();
+        let _ = tokio::time::timeout(Duration::from_secs(60), broadcast(&app.data_dir, subject.as_deref(), &payload)).await;
+    });
+}
+
 fn model_of_bucket(bucket: &str) -> Option<&'static str> {
     match bucket {
         "fable" => Some("fable"),

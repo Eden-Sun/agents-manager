@@ -35,6 +35,11 @@ pub async fn migrate(pool: &SqlitePool) -> anyhow::Result<()> {
     )
     .execute(&mut *tx)
     .await?;
+    if !crate::db::has_column(&mut *tx, "identity_prefs", "agy_kickstart_disabled").await? {
+        sqlx::query("ALTER TABLE identity_prefs ADD COLUMN agy_kickstart_disabled INTEGER NOT NULL DEFAULT 0")
+            .execute(&mut *tx)
+            .await?;
+    }
     sqlx::query("DROP TABLE IF EXISTS mission_events")
         .execute(&mut *tx)
         .await?;
@@ -118,9 +123,65 @@ pub async fn get_identity_prefs(State(app): State<Arc<App>>) -> Result<Json<Valu
             .fetch_all(&app.db)
             .await
             .map_err(up)?;
-    Ok(Json(
-        json!({"disabled": rows.iter().map(|(h, k, i)| json!({"host": h, "kind": k, "identity": i})).collect::<Vec<_>>()}),
-    ))
+    let kick: Vec<(String, String)> = sqlx::query_as(
+        "SELECT host, identity FROM identity_prefs WHERE kind = 'agy' AND agy_kickstart_disabled = 1 ORDER BY host, identity",
+    )
+    .fetch_all(&app.db)
+    .await
+    .map_err(up)?;
+    Ok(Json(json!({
+        "disabled": rows.iter().map(|(h, k, i)| json!({"host": h, "kind": k, "identity": i})).collect::<Vec<_>>(),
+        "agy_kickstart_disabled": kick.iter().map(|(h, i)| json!({"host": h, "identity": i})).collect::<Vec<_>>(),
+    })))
+}
+
+/// 這台主機上關掉「7d 重置自動開始使用」的 agy 身份名（#2332）。讀失敗當作沒有關（呼叫端照常觸發，去重由 `agy_kickstarts` 擋）。
+pub async fn agy_kickstart_disabled_identities(pool: &SqlitePool, host: &str) -> Vec<String> {
+    sqlx::query_scalar::<_, String>("SELECT identity FROM identity_prefs WHERE host = ? AND kind = 'agy' AND agy_kickstart_disabled = 1")
+        .bind(host)
+        .fetch_all(pool)
+        .await
+        .unwrap_or_default()
+}
+
+#[derive(Deserialize)]
+pub struct AgyKickstartIn {
+    #[serde(default)]
+    host: Option<String>,
+    enabled: bool,
+}
+
+/// `PUT /api/identities/{name}/agy-kickstart {host?, enabled}`：agy 身份的 7d 重置自動開始使用開關（#2332，預設開）。User only。
+pub async fn put_agy_kickstart(
+    State(app): State<Arc<App>>,
+    Path(name): Path<String>,
+    Json(b): Json<AgyKickstartIn>,
+) -> Result<Json<Value>, LcError> {
+    let name = name.trim();
+    let identity = if name == DEFAULT_ACCOUNT { crate::tools::AGY_DEFAULT_IDENTITY } else { name };
+    if identity.is_empty() {
+        return Err(LcError::Bad("identity is empty".into()));
+    }
+    let host = b
+        .host
+        .as_deref()
+        .map(str::trim)
+        .filter(|h| !h.is_empty())
+        .unwrap_or(crate::config::LOCAL_HOST)
+        .to_string();
+    sqlx::query(
+        "INSERT INTO identity_prefs (host, kind, identity, disabled, agy_kickstart_disabled, updated_at) VALUES (?, 'agy', ?, 0, ?, ?)
+         ON CONFLICT(host, kind, identity) DO UPDATE SET agy_kickstart_disabled = excluded.agy_kickstart_disabled, updated_at = excluded.updated_at",
+    )
+    .bind(&host)
+    .bind(identity)
+    .bind((!b.enabled) as i64)
+    .bind(crate::db::now())
+    .execute(&app.db)
+    .await
+    .map_err(up)?;
+    app.emit("agy_kickstart_prefs_changed", json!({"host": host, "identity": identity, "enabled": b.enabled})).await;
+    Ok(Json(json!({"host": host, "identity": identity, "enabled": b.enabled})))
 }
 
 /// `kind` 在 `host` 上是否被停用（沒有列＝啟用）。讀失敗當作啟用，由呼叫端自己決定要不要擋。

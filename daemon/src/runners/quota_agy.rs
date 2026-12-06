@@ -227,22 +227,28 @@ pub(crate) fn identity_fail_plan(fail: &ProbeFail) -> IdentityFailPlan {
 
 /// 探測單一身份並記結果。回 `false` ＝主機已換代，呼叫端應停止這一輪。
 #[allow(clippy::too_many_arguments)]
-async fn probe_identity(app: &Arc<App>, host: &str, fence: &crate::hosts::HostFence, exe: &str, home: &str, idn: &crate::config::IdentityCfg, base: &str, backoff_key: &str) -> bool {
-    let env: BTreeMap<String, String> = idn
-        .env
+pub(crate) fn identity_env(idn: &crate::config::IdentityCfg, home: &str) -> BTreeMap<String, String> {
+    idn.env
         .iter()
         .filter(|(k, _)| crate::tools::valid_env_name(k))
         .map(|(k, v)| (k.clone(), crate::config::expand_home(v, home)))
-        .collect();
-    let parsed = if fence.conn().is_local() {
+        .collect()
+}
+
+pub(crate) async fn identity_probe(app: &Arc<App>, host: &str, fence: &crate::hosts::HostFence, exe: &str, home: &str, idn: &crate::config::IdentityCfg) -> Result<Vec<(&'static str, Quota)>, ProbeFail> {
+    let env = identity_env(idn, home);
+    if fence.conn().is_local() {
         match crate::hosts::sh_local_capture(&probe_script_with_env(Some(exe), &env), PROBE_TIMEOUT).await {
             Ok(run) => read_local_run(host, run.timed_out, &String::from_utf8_lossy(&run.stdout), &String::from_utf8_lossy(&run.stderr), PROBE_TIMEOUT.as_secs()),
             Err(e) => Err(ProbeFail::other("timeout", format!("{e:#}"))),
         }
     } else {
         pane_probe(app, host, fence, exe, &env).await
-    };
-    match parsed {
+    }
+}
+
+async fn probe_identity(app: &Arc<App>, host: &str, fence: &crate::hosts::HostFence, exe: &str, home: &str, idn: &crate::config::IdentityCfg, base: &str, backoff_key: &str) -> bool {
+    match identity_probe(app, host, fence, exe, home, idn).await {
         Ok(rows) => {
             if let Some((_, q)) = rows.into_iter().next() {
                 if crate::quota::set_fenced(app, host, base, q, fence).await.is_err() {

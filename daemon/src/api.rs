@@ -211,6 +211,7 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/panes", get(crate::runners::panes::list_all))
         .route("/identity-prefs", get(crate::identity_prefs::get_identity_prefs))
         .route("/identities/{name}/disabled", axum::routing::put(crate::identity_prefs::put_identity_disabled))
+        .route("/identities/{name}/agy-kickstart", axum::routing::put(crate::identity_prefs::put_agy_kickstart))
         .route("/kind-prefs", get(crate::identity_prefs::get_kind_prefs))
         .route("/kinds/{kind}/disabled", axum::routing::put(crate::identity_prefs::put_kind_disabled))
         .route("/projects/{id}/github/refresh", post(refresh_github))
@@ -983,6 +984,7 @@ const BOT_ROUTE_POLICIES: &[(&str, &str, BotRoutePolicy)] = &[
     ("POST", "/api/identities", BotRoutePolicy::UserOrAgm),
     ("DELETE", "/api/identities/{name}", BotRoutePolicy::UserOrAgm),
     ("PUT", "/api/identities/{name}/disabled", BotRoutePolicy::UserOnly),
+    ("PUT", "/api/identities/{name}/agy-kickstart", BotRoutePolicy::UserOnly),
     ("PUT", "/api/kinds/{kind}/disabled", BotRoutePolicy::UserOnly),
     ("POST", "/api/mem/processes/kill", BotRoutePolicy::UserOrAgm),
     ("POST", "/api/quota/reset-credit/use", BotRoutePolicy::UserOnly),
