@@ -111,7 +111,17 @@ fn banner_start(line: &str) -> &str {
 /// 輸入的記號，橫幅前面不會有。
 fn agy_line(lower: &str) -> bool {
     let s = strip_warning(lower);
-    (s.starts_with("individual quota reached") && s.contains("resets in")) || agy_prepaid_line(s)
+    (s.starts_with("individual quota reached") && s.contains("resets in")) || agy_prepaid_line(s) || agy_five_hour_line(s)
+}
+
+/// agy 1.5.25：撞滾動 5 小時上限時不再重試，直接顯示 `5-hour usage limit reached`（沒有重置時間，交保底）。
+/// 只認整行的橫幅形狀（可包在 `RESOURCE_EXHAUSTED (code N): ` 後面）；一般句子提到這串字不算。
+fn agy_five_hour_line(s: &str) -> bool {
+    let s = after_resource_exhausted(s).map_or(s, strip_warning);
+    s.strip_prefix("5-hour usage limit reached").is_some_and(|tail| {
+        let tail = tail.trim_end();
+        tail.is_empty() || [".", " ·", " -", " select another model"].iter().any(|p| tail.starts_with(p))
+    })
 }
 
 /// agy 1.5.17：企業帳號預付餘額為空，CLI 直接停、不再重試；照額度用盡處理（沒有重置時間，到期交保底）。
@@ -1602,5 +1612,32 @@ mod quota_limit_tests {
             assert!(!is_quota_exhaustion(mention), "{mention}");
         }
     }
-}
 
+    #[test]
+    fn an_agy_five_hour_banner_is_a_quota_limit() {
+        for line in [
+            "5-hour usage limit reached",
+            "⚠ 5-hour usage limit reached.",
+            "RESOURCE_EXHAUSTED (code 8): 5-hour usage limit reached",
+            "5-hour usage limit reached · Select another model",
+        ] {
+            assert!(is_quota_limit(line), "{line}");
+            assert_eq!(kind_of(line), "quota_limit", "{line}");
+            assert!(is_quota_exhaustion(line), "{line}");
+        }
+    }
+
+    #[test]
+    fn an_agy_five_hour_banner_is_picked_from_the_screen() {
+        let screen = "❯ prompt\n⚠ 5-hour usage limit reached.\n─────\n❯\n";
+        assert_eq!(api_error_line(screen).as_deref(), Some("5-hour usage limit reached."));
+    }
+
+    #[test]
+    fn a_prose_mention_of_the_five_hour_limit_is_not_a_banner() {
+        let line = "I think the 5-hour usage limit reached its cap yesterday, so…";
+        assert!(!is_quota_limit(line));
+        assert!(!is_quota_exhaustion(line));
+        assert_eq!(kind_of(line), "api_error");
+    }
+}
