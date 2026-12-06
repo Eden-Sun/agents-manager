@@ -2,30 +2,36 @@ import type { QuotaWindow } from '../api/types'
 import { leftPct } from './quotaLeft'
 
 export type PoolTag = '5h' | '7d'
-export type PoolOverlay = { pct: number; low: boolean; critical: boolean }
+export type PoolWindow = { pct: number; window: QuotaWindow; low: boolean; critical: boolean }
 export type ClaudeGptPool = {
   notStarted: boolean
   pct: number
   tag: PoolTag | null
   window: QuotaWindow | null
-  overlay: PoolOverlay | null
+  five: PoolWindow | null
+  week: PoolWindow | null
+}
+
+function poolWindow(w: QuotaWindow | null | undefined): PoolWindow | null {
+  if (!w) return null
+  return { pct: leftPct(w.used_pct), window: w, low: w.low, critical: w.critical }
 }
 
 export function claudeGptPool(five: QuotaWindow | null | undefined, week: QuotaWindow | null | undefined): ClaudeGptPool | null {
+  const f = poolWindow(five)
+  const k = poolWindow(week)
   const present = [
-    { tag: '5h' as const, w: five ?? null },
-    { tag: '7d' as const, w: week ?? null },
-  ].flatMap(({ tag, w }) => (w ? [{ tag, w, pct: leftPct(w.used_pct) }] : []))
+    ...(f ? [{ tag: '5h' as const, p: f }] : []),
+    ...(k ? [{ tag: '7d' as const, p: k }] : []),
+  ]
   if (present.length === 0) return null
-  if (present.every(({ w, pct }) => !w.resets_at && pct === 100)) {
-    return { notStarted: true, pct: 100, tag: null, window: null, overlay: null }
+  if (present.every(({ p }) => !p.window.resets_at && p.pct === 100)) {
+    return { notStarted: true, pct: 100, tag: null, window: null, five: f, week: k }
   }
   const bottleneck = present.reduce((best, cur) => {
-    if (cur.pct !== best.pct) return cur.pct < best.pct ? cur : best
-    if (Boolean(cur.w.resets_at) !== Boolean(best.w.resets_at)) return cur.w.resets_at ? cur : best
+    if (cur.p.pct !== best.p.pct) return cur.p.pct < best.p.pct ? cur : best
+    if (Boolean(cur.p.window.resets_at) !== Boolean(best.p.window.resets_at)) return cur.p.window.resets_at ? cur : best
     return best
   })
-  const other = present.find((p) => p !== bottleneck)
-  const overlay = other && other.pct > bottleneck.pct ? { pct: other.pct, low: other.w.low, critical: other.w.critical } : null
-  return { notStarted: false, pct: bottleneck.pct, tag: bottleneck.tag, window: bottleneck.w, overlay }
+  return { notStarted: false, pct: bottleneck.p.pct, tag: bottleneck.tag, window: bottleneck.p.window, five: f, week: k }
 }

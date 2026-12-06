@@ -113,82 +113,74 @@ test('agy 有 Gemini 4 Argon 週額度時晶片出現第三條血條（標籤 Ar
 })
 
 const notStartedWindow = { used_pct: 0, resets_at: null, low: false, critical: false, observed_at: null }
-
-test('agy 有 Claude·GPT 池時晶片合併成單列 C（瓶頸 5h，7d 較高時畫外層）', { timeout: 30_000 }, async () => {
-  await mountAgyWith({
-    claude_gpt_five_hour: quotaWindow(60, 4),
-    claude_gpt_weekly: quotaWindow(100, 100),
-  })
-  const cell = document.querySelector<HTMLElement>('.quota-hp.agy')!
-  const windows = [...cell.querySelectorAll('.quota-window')]
-  const names = windows.map((w) => w.querySelector('.quota-window-name')?.textContent)
-  assert.deepEqual(names, ['5h', '7d', 'C'])
-  assert.equal(windows[2].querySelector('.quota-bar-pct')?.textContent, '60', '瓶頸剩餘')
-  assert.equal(windows[2].querySelector<HTMLElement>('.quota-bar-overlay')?.style.width, '100%', '7d 較高畫外層')
-})
-
-test('agy C 兩窗都未開始：實色滿格、無外層、不標瓶頸', { timeout: 30_000 }, async () => {
-  await mountAgyWith({ claude_gpt_five_hour: notStartedWindow, claude_gpt_weekly: notStartedWindow })
-  const cell = document.querySelector<HTMLElement>('.quota-hp.agy')!
-  const c = [...cell.querySelectorAll('.quota-window')][2]
-  assert.equal(c.querySelector('.quota-window-name')?.textContent, 'C')
-  assert.equal(c.querySelector('.quota-bar-pct')?.textContent, '100')
-  assert.equal(c.querySelector('.quota-bar-overlay'), null, '不畫淡層')
-  await click(cell.querySelector('.quota-bars-open')!)
+const poolSidebar = () => [...document.querySelector<HTMLElement>('.quota-hp.agy')!.querySelectorAll('.quota-window')][2]
+async function openPoolRow() {
+  await click(document.querySelector<HTMLElement>('.quota-hp.agy')!.querySelector('.quota-bars-open')!)
   await until(() => document.querySelector('.quota-pop') !== null, 'popover 開啟')
-  const row = document.querySelector<HTMLElement>('.quota-pool-line')!
-  assert.match(row.textContent ?? '', /尚未開始/)
-  assert.equal(row.querySelector('.quota-pool-tag'), null, '尚未開始不標 5h／7d')
+  return document.querySelector<HTMLElement>('.quota-pool-line')!
+}
+
+test('agy C 5h < 7d：側欄 C 列是上下貼合雙軌、數字 34/82，兩窗各一黑點、方向各自', { timeout: 30_000 }, async () => {
+  await mountAgyWith({ claude_gpt_five_hour: quotaWindow(34, 4), claude_gpt_weekly: quotaWindow(82, 100) })
+  const c = poolSidebar()
+  assert.equal(c.querySelector('.quota-window-name')?.textContent, 'C')
+  assert.equal(c.querySelector('.quota-pool-nums')?.textContent, '34/82')
+  assert.equal(c.querySelector<HTMLElement>('.quota-pool-half.five .quota-pool-fill')?.style.width, '34%')
+  assert.equal(c.querySelector<HTMLElement>('.quota-pool-half.week .quota-pool-fill')?.style.width, '82%')
+  assert.ok(c.querySelector('.quota-pool-half.five.marked .quota-pool-stem'), '5h 有進度線')
+  assert.ok(c.querySelector('.quota-pool-half.week.marked .quota-pool-stem'), '7d 有進度線')
+  assert.equal(c.querySelectorAll('.quota-pool-half.marked').length, 2, '兩窗都有黑點')
+  assert.equal(c.querySelectorAll('.quota-bar-overlay').length, 0, '不再畫淡色外層')
 })
 
-test('agy C 瓶頸為 5h（5h 較低）：標 5h，7d 較高畫外層', { timeout: 30_000 }, async () => {
-  await mountAgyWith({ claude_gpt_five_hour: quotaWindow(20, 4), claude_gpt_weekly: quotaWindow(70, 100) })
-  const c = [...document.querySelector<HTMLElement>('.quota-hp.agy')!.querySelectorAll('.quota-window')][2]
-  assert.equal(c.querySelector('.quota-bar-pct')?.textContent, '20')
-  assert.equal(c.querySelector<HTMLElement>('.quota-bar-overlay')?.style.width, '70%')
-})
-
-test('agy C 瓶頸為 7d（7d 較低）：標 7d，5h 較高畫外層並帶 crit 色', { timeout: 30_000 }, async () => {
+test('agy C 7d < 5h：7d 較低標 warn，側欄數字 90/15 各自上色', { timeout: 30_000 }, async () => {
   await mountAgyWith({ claude_gpt_five_hour: quotaWindow(90, 4), claude_gpt_weekly: quotaWindow(15, 100) })
-  const cell = document.querySelector<HTMLElement>('.quota-hp.agy')!
-  const c = [...cell.querySelectorAll('.quota-window')][2]
-  assert.equal(c.querySelector('.quota-bar-pct')?.textContent, '15')
-  assert.equal(c.querySelector<HTMLElement>('.quota-bar-overlay')?.style.width, '90%')
-  await click(cell.querySelector('.quota-bars-open')!)
-  await until(() => document.querySelector('.quota-pop') !== null, 'popover 開啟')
-  assert.equal(document.querySelector('.quota-pool-line .quota-pool-tag')?.textContent, '7d')
+  const c = poolSidebar()
+  assert.equal(c.querySelector('.quota-pool-nums')?.textContent, '90/15')
+  assert.ok(c.querySelector('.quota-pool-half.week.warn'), '7d 是 warn')
+  assert.ok(c.querySelector('.quota-pool-half.five.ok'), '5h 是 ok')
+  assert.equal(c.querySelector('.quota-pool-num.warn')?.textContent, '15')
+  assert.equal(c.querySelector('.quota-pool-num.ok')?.textContent, '90')
 })
 
-test('agy C 5h 與 7d 剩餘相等：瓶頸選 5h，不畫外層', { timeout: 30_000 }, async () => {
-  await mountAgyWith({ claude_gpt_five_hour: quotaWindow(50, 4), claude_gpt_weekly: quotaWindow(50, 100) })
-  const cell = document.querySelector<HTMLElement>('.quota-hp.agy')!
-  const c = [...cell.querySelectorAll('.quota-window')][2]
-  assert.equal(c.querySelector('.quota-bar-overlay'), null)
-  await click(cell.querySelector('.quota-bars-open')!)
-  await until(() => document.querySelector('.quota-pop') !== null, 'popover 開啟')
-  assert.equal(document.querySelector('.quota-pool-line .quota-pool-tag')?.textContent, '5h')
+test('agy C 兩窗都未開始：雙軌實綠滿格、無黑點、側欄數字 100', { timeout: 30_000 }, async () => {
+  await mountAgyWith({ claude_gpt_five_hour: notStartedWindow, claude_gpt_weekly: notStartedWindow })
+  const c = poolSidebar()
+  assert.equal(c.querySelector('.quota-pool-nums')?.textContent, '100')
+  assert.deepEqual([...c.querySelectorAll<HTMLElement>('.quota-pool-fill')].map((f) => f.style.width), ['100%', '100%'])
+  assert.equal(c.querySelectorAll('.quota-pool-half.marked').length, 0, '尚未開始不畫黑點')
+  const row = await openPoolRow()
+  assert.equal(row.querySelector('.quota-pool-full')?.textContent, '100%')
+  assert.equal(row.querySelectorAll('.quota-pool-chip').length, 0, '尚未開始不顯示晶片')
+  assert.match(row.textContent ?? '', /尚未開始/)
+  assert.equal(row.querySelectorAll('.quota-pool-stem').length, 0)
 })
 
-test('agy C 單窗撞限 0%：只有那窗、剩餘 0、無外層', { timeout: 30_000 }, async () => {
-  await mountAgyWith({ claude_gpt_five_hour: quotaWindow(0, 4), claude_gpt_weekly: null })
-  const c = [...document.querySelector<HTMLElement>('.quota-hp.agy')!.querySelectorAll('.quota-window')][2]
-  assert.equal(c.querySelector('.quota-window-name')?.textContent, 'C')
-  assert.equal(c.querySelector('.quota-bar-pct')?.textContent, '<1', '0% 顯示 <1')
-  assert.equal(c.querySelector('.quota-bar-overlay'), null)
-})
-
-test('agy C popover 列的 title 含池說明與兩窗各自剩餘與重置，底註不再渲染', { timeout: 30_000 }, async () => {
+test('agy C popover：5h 與 7d 兩顆晶片同時呈現，最右是瓶頸窗的倒數，無底註', { timeout: 30_000 }, async () => {
   await mountAgyWith({ claude_gpt_five_hour: quotaWindow(60, 4), claude_gpt_weekly: quotaWindow(40, 100) })
-  const cell = document.querySelector<HTMLElement>('.quota-hp.agy')!
-  await click(cell.querySelector('.quota-bars-open')!)
-  await until(() => document.querySelector('.quota-pop') !== null, 'popover 開啟')
-  const row = document.querySelector<HTMLElement>('.quota-pool-line')!
+  const row = await openPoolRow()
+  assert.deepEqual([...row.querySelectorAll('.quota-pool-chip')].map((x) => x.textContent), ['5h 60%', '7d 40%'])
+  assert.equal(row.querySelectorAll('.quota-pool-half').length, 2)
+  assert.ok(row.querySelector('.quota-pool-half.five.marked') && row.querySelector('.quota-pool-half.week.marked'), '兩窗各一黑點')
   const title = row.getAttribute('title') ?? ''
   assert.match(title, /C＝Claude 與 GPT 模型的獨立額度池，不扣 Gemini 額度/)
   assert.match(title, /Claude·GPT 5 小時 剩餘 60%，.* 重置/)
   assert.match(title, /Claude·GPT 每週 剩餘 40%，.* 重置/)
   const notes = [...document.querySelectorAll('.quota-pop-note')].map((n) => n.textContent ?? '')
   assert.ok(!notes.some((n) => n.includes('C＝Claude')), notes.join(' | '))
+  assert.match(row.querySelector('.quota-reset')?.textContent ?? '', /\d/, '最右是倒數')
+})
+
+test('agy C 5h 與 7d 剩餘相等：兩窗皆 50，側欄 50/50', { timeout: 30_000 }, async () => {
+  await mountAgyWith({ claude_gpt_five_hour: quotaWindow(50, 4), claude_gpt_weekly: quotaWindow(50, 100) })
+  assert.equal(poolSidebar().querySelector('.quota-pool-nums')?.textContent, '50/50')
+})
+
+test('agy C 單窗撞限 0%：另一窗為空、剩餘 <1，空的那半用斜線底', { timeout: 30_000 }, async () => {
+  await mountAgyWith({ claude_gpt_five_hour: quotaWindow(0, 4), claude_gpt_weekly: null })
+  const c = poolSidebar()
+  assert.equal(c.querySelector('.quota-pool-nums')?.textContent, '<1/—')
+  assert.ok(c.querySelector('.quota-pool-half.week.nodata'), '缺的那窗是 nodata')
 })
 
 test('agy 沒有 Argon 組（ag1）時晶片不出現 Argon 段（只有 5h／7d 兩列）', { timeout: 30_000 }, async () => {

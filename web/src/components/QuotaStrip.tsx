@@ -3,11 +3,11 @@ import { AGY_DEFAULT_IDENTITY, quotaIdentityLabel } from '../lib/defaultIdentity
 import { fmtDateTime } from '../lib/userTime'
 import { CodexResetHint } from './CodexResetHint'
 import { leftPct } from '../lib/quotaLeft'
-import { claudeGptPool, type ClaudeGptPool, type PoolOverlay, type PoolTag } from '../lib/claudeGptPool'
+import { claudeGptPool, type ClaudeGptPool, type PoolTag, type PoolWindow } from '../lib/claudeGptPool'
 import { QUOTA_FIT_START, nextQuotaFit, withFreshNeed } from '../lib/quotaLayout'
 import type { QuotaFitState } from '../lib/quotaLayout'
 import { measureQuotaAvail, measureQuotaRow } from '../lib/quotaMeasure'
-import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import type { BotKind, Identity, KindQuota, QuotaLimitHit, QuotaMap, QuotaResetCredits, QuotaWindow } from '../api/types'
 import { LOCAL_HOST, quotaKey } from '../api/types'
 import { identityPrefKey, kindPrefKey } from '../api'
@@ -326,7 +326,6 @@ function Bar({
   markTitle,
   unit,
   hit = false,
-  overlay = null,
 }: {
   pct: number | null
   low: boolean
@@ -335,25 +334,19 @@ function Bar({
   markTitle?: string
   hit?: boolean
   unit?: boolean
-  overlay?: PoolOverlay | null
 }) {
   const t = useT()
   const lv = levelOf({ low, critical })
   const zoom = pct !== null && pct < 10 && (mark === null || mark < 10)
-  const band = overlay ? (
-    <span className={`quota-bar-overlay ${levelOf(overlay)}`} style={{ width: `${Math.min(100, zoom ? overlay.pct * 10 : overlay.pct)}%` }} />
-  ) : null
   const bar = zoom ? (
     <span className="quota-bar-wrap zoomed" title={t('剩 {pct}%（條的刻度是 0–10%）', { pct: fmtPct(pct, hit) })}>
       <span className={`quota-bar ${lv}`}>
-        {band}
         <span className="quota-bar-fill" style={{ width: `${Math.min(100, pct * 10)}%` }} />
       </span>
     </span>
   ) : (
     <span className="quota-bar-wrap">
       <span className={`quota-bar ${lv}${pct === null ? ' nodata' : ''}`}>
-        {band}
         <span className="quota-bar-fill" style={{ width: pct === null ? '0%' : `${pct}%` }} />
       </span>
       {mark !== null ? <span className="quota-bar-mark" style={{ left: `${mark}%` }} title={markTitle} /> : null}
@@ -366,6 +359,50 @@ function Bar({
       <span className={`quota-bar-pct ${lv}${pct === null ? ' nodata' : ''}${unit || zoom ? ' has-unit' : ''}`} aria-hidden="true">
         {pct === null ? '—' : unit || zoom ? `${fmtPct(pct, hit)}%` : fmtPct(pct, hit)}
       </span>
+    </span>
+  )
+}
+
+function poolHalf(p: PoolWindow | null, edge: 'five' | 'week', now: number) {
+  const mark = p ? resetMark(p.window.resets_at, WINDOW_MS[edge === 'five' ? '5h' : '7d'], now) : null
+  return (
+    <span
+      className={`quota-pool-half ${edge} ${p ? levelOf(p) : 'nodata'}${mark !== null ? ' marked' : ''}`}
+      style={mark !== null ? ({ '--mark': `${mark}%` } as CSSProperties) : undefined}
+    >
+      <span className="quota-pool-fill" style={{ width: `${p ? p.pct : 0}%` }} />
+      {mark !== null ? <span className="quota-pool-stem" /> : null}
+    </span>
+  )
+}
+
+function PoolRail({ pool, now, sm = false }: { pool: ClaudeGptPool; now: number; sm?: boolean }) {
+  return (
+    <span className={`quota-pool-rail${sm ? ' sm' : ''}`} aria-hidden="true">
+      {poolHalf(pool.five, 'five', now)}
+      {poolHalf(pool.week, 'week', now)}
+    </span>
+  )
+}
+
+function PoolNums({ pool, hit }: { pool: ClaudeGptPool; hit: boolean }) {
+  if (pool.notStarted) return <span className="quota-pool-nums"><span className="quota-pool-num ok">{fmtPct(pool.pct, hit)}</span></span>
+  const part = (p: PoolWindow | null) =>
+    p ? <span className={`quota-pool-num ${levelOf(p)}`}>{fmtPct(p.pct, hit)}</span> : <span className="quota-pool-num nodata">—</span>
+  return (
+    <span className="quota-pool-nums">
+      {part(pool.five)}
+      <span className="quota-pool-sep">/</span>
+      {part(pool.week)}
+    </span>
+  )
+}
+
+function PoolBar({ pool, now, hit, sm = false }: { pool: ClaudeGptPool; now: number; hit: boolean; sm?: boolean }) {
+  return (
+    <span className="quota-bar-row quota-pool-bar">
+      <PoolRail pool={pool} now={now} sm={sm} />
+      <PoolNums pool={pool} hit={hit} />
     </span>
   )
 }
@@ -383,7 +420,7 @@ function resetLineOf(rows: { name: WindowName; back: string; resetsAt: string }[
   return { text: `└${groups.map((g) => `${g.name}\u00a0${g.back}`).join('·')}`, title }
 }
 
-type WindowBar = { name: WindowName; pct: number | null; resetsAt: string | null; low: boolean; critical: boolean; staleAt: string | null; tag?: PoolTag; overlay?: PoolOverlay | null }
+type WindowBar = { name: WindowName; pct: number | null; resetsAt: string | null; low: boolean; critical: boolean; staleAt: string | null; tag?: PoolTag; pool?: ClaudeGptPool | null }
 
 function windowBar(name: WindowName, pct: number | null, w: QuotaWindow | null | undefined, updatedAt: string | undefined): WindowBar {
   return {
@@ -406,7 +443,7 @@ function poolBar(pool: ClaudeGptPool, updatedAt: string | undefined): WindowBar 
     critical: w?.critical ?? false,
     staleAt: carriedOverAt(w, updatedAt),
     tag: pool.tag ?? undefined,
-    overlay: pool.overlay,
+    pool,
   }
 }
 
@@ -542,16 +579,19 @@ function Gauge({
           {soon ?? windowText(w.name, t)}
           {w.staleAt ? <StaleWindowMark at={w.staleAt} name={w.name} now={now} /> : null}
         </span>
-        <Bar
-          pct={w.pct}
-          low={w.low}
-          critical={w.critical}
-          mark={mark}
-          markTitle={left === null ? undefined : t('{name} 還有 {back} 重置', { name: w.name, back: fmtLeft(left) })}
-          unit={countdown}
-          hit={hit}
-          overlay={w.overlay ?? null}
-        />
+        {w.pool ? (
+          <PoolBar pool={w.pool} now={now} hit={hit} sm />
+        ) : (
+          <Bar
+            pct={w.pct}
+            low={w.low}
+            critical={w.critical}
+            mark={mark}
+            markTitle={left === null ? undefined : t('{name} 還有 {back} 重置', { name: w.name, back: fmtLeft(left) })}
+            unit={countdown}
+            hit={hit}
+          />
+        )}
       </span>
     )
   }
@@ -655,7 +695,9 @@ function Gauge({
                 {soon ?? windowText(w.name, t)}
                 {w.staleAt ? <StaleWindowMark at={w.staleAt} name={w.name} now={now} /> : null}
               </span>
-              {back ? (
+              {w.pool ? (
+                <PoolBar pool={w.pool} now={now} hit={hit} sm />
+              ) : back ? (
                 <span className="quota-reset-at" title={w.pct !== null && (w.pct > 0 || !hit) ? t('剩 {pct}%，還有 {back} 重置', { pct: fmtPct(w.pct, hit), back }) : t('用完了，還有 {back} 重置', { back })}>
                   {back}
                 </span>
@@ -856,6 +898,9 @@ function PopPool({ pool, now, hit, q }: { pool: ClaudeGptPool; now: number; hit:
     line(poolName('5h'), q?.claude_gpt_five_hour),
     line(poolName('7d'), q?.claude_gpt_weekly),
   ].filter((x): x is string => x !== null).join('\n')
+  const chip = (tag: PoolTag, p: PoolWindow | null) => (
+    <span className={`quota-pool-chip ${p ? levelOf(p) : 'nodata'}`}>{`${tag} ${p ? `${fmtPct(p.pct, hit)}%` : '—'}`}</span>
+  )
   return (
     <div className="quota-pop-line quota-pool-line" title={title}>
       <span className="quota-win">
@@ -864,16 +909,15 @@ function PopPool({ pool, now, hit, q }: { pool: ClaudeGptPool; now: number; hit:
         </span>
         C
       </span>
-      <Bar
-        pct={pool.pct}
-        low={w?.low ?? false}
-        critical={w?.critical ?? false}
-        mark={w ? resetMark(w.resets_at, WINDOW_MS[pool.tag ?? '5h'], now) : null}
-        markTitle={left === null || !pool.tag ? undefined : t('{name} 還有 {back} 重置', { name: pool.tag, back: fmtLeft(left) })}
-        hit={hit}
-        overlay={pool.overlay}
-      />
-      {pool.tag ? <span className={`quota-pool-tag ${levelOf(w)}`}>{pool.tag}</span> : null}
+      <PoolRail pool={pool} now={now} />
+      {pool.notStarted ? (
+        <span className="quota-pool-full">{fmtPct(pool.pct, hit)}%</span>
+      ) : (
+        <span className="quota-pool-chips">
+          {chip('5h', pool.five)}
+          {chip('7d', pool.week)}
+        </span>
+      )}
       <span className="quota-reset" title={w?.resets_at ? t('重置時刻 {time}', { time: fmtTime(w.resets_at) }) : undefined}>
         <span className="quota-ico" aria-hidden="true">
           ↻
