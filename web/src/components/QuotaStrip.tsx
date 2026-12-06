@@ -390,9 +390,8 @@ function PoolNums({ pool, hit }: { pool: ClaudeGptPool; hit: boolean }) {
   const part = (p: PoolWindow | null) =>
     p ? <span className={`quota-pool-num ${levelOf(p)}`}>{fmtPct(p.pct, hit)}</span> : <span className="quota-pool-num nodata">—</span>
   return (
-    <span className="quota-pool-nums">
+    <span className="quota-pool-nums stacked">
       {part(pool.five)}
-      <span className="quota-pool-sep">/</span>
       {part(pool.week)}
     </span>
   )

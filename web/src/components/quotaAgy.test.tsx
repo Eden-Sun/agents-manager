@@ -114,17 +114,20 @@ test('agy 有 Gemini 4 Argon 週額度時晶片出現第三條血條（標籤 Ar
 
 const notStartedWindow = { used_pct: 0, resets_at: null, low: false, critical: false, observed_at: null }
 const poolSidebar = () => [...document.querySelector<HTMLElement>('.quota-hp.agy')!.querySelectorAll('.quota-window')][2]
+const poolNums = (c: Element) => [...c.querySelectorAll('.quota-pool-num')].map((n) => n.textContent)
 async function openPoolRow() {
   await click(document.querySelector<HTMLElement>('.quota-hp.agy')!.querySelector('.quota-bars-open')!)
   await until(() => document.querySelector('.quota-pop') !== null, 'popover 開啟')
   return document.querySelector<HTMLElement>('.quota-pool-line')!
 }
 
-test('agy C 5h < 7d：側欄 C 列是上下貼合雙軌、數字 34/82，兩窗各一黑點、方向各自', { timeout: 30_000 }, async () => {
+test('agy C 5h < 7d：側欄 C 列是上下貼合雙軌、數字上 34 下 82（堆疊、無 /），兩窗各一黑點、方向各自', { timeout: 30_000 }, async () => {
   await mountAgyWith({ claude_gpt_five_hour: quotaWindow(34, 4), claude_gpt_weekly: quotaWindow(82, 100) })
   const c = poolSidebar()
   assert.equal(c.querySelector('.quota-window-name')?.textContent, 'C')
-  assert.equal(c.querySelector('.quota-pool-nums')?.textContent, '34/82')
+  assert.ok(c.querySelector('.quota-pool-nums.stacked'), '數字堆疊')
+  assert.deepEqual(poolNums(c), ['34', '82'])
+  assert.ok(!c.querySelector('.quota-pool-nums')?.textContent?.includes('/'), '無 / 分隔')
   assert.equal(c.querySelector<HTMLElement>('.quota-pool-half.five .quota-pool-fill')?.style.width, '34%')
   assert.equal(c.querySelector<HTMLElement>('.quota-pool-half.week .quota-pool-fill')?.style.width, '82%')
   assert.ok(c.querySelector('.quota-pool-half.five.marked .quota-pool-stem'), '5h 有進度線')
@@ -136,7 +139,7 @@ test('agy C 5h < 7d：側欄 C 列是上下貼合雙軌、數字 34/82，兩窗�
 test('agy C 7d < 5h：7d 較低標 warn，側欄數字 90/15 各自上色', { timeout: 30_000 }, async () => {
   await mountAgyWith({ claude_gpt_five_hour: quotaWindow(90, 4), claude_gpt_weekly: quotaWindow(15, 100) })
   const c = poolSidebar()
-  assert.equal(c.querySelector('.quota-pool-nums')?.textContent, '90/15')
+  assert.deepEqual(poolNums(c), ['90', '15'])
   assert.ok(c.querySelector('.quota-pool-half.week.warn'), '7d 是 warn')
   assert.ok(c.querySelector('.quota-pool-half.five.ok'), '5h 是 ok')
   assert.equal(c.querySelector('.quota-pool-num.warn')?.textContent, '15')
@@ -173,13 +176,13 @@ test('agy C popover：5h 與 7d 兩顆晶片同時呈現，最右是瓶頸窗的
 
 test('agy C 5h 與 7d 剩餘相等：兩窗皆 50，側欄 50/50', { timeout: 30_000 }, async () => {
   await mountAgyWith({ claude_gpt_five_hour: quotaWindow(50, 4), claude_gpt_weekly: quotaWindow(50, 100) })
-  assert.equal(poolSidebar().querySelector('.quota-pool-nums')?.textContent, '50/50')
+  assert.deepEqual(poolNums(poolSidebar()), ['50', '50'])
 })
 
 test('agy C 單窗撞限 0%：另一窗為空、剩餘 <1，空的那半用斜線底', { timeout: 30_000 }, async () => {
   await mountAgyWith({ claude_gpt_five_hour: quotaWindow(0, 4), claude_gpt_weekly: null })
   const c = poolSidebar()
-  assert.equal(c.querySelector('.quota-pool-nums')?.textContent, '<1/—')
+  assert.deepEqual(poolNums(c), ['<1', '—'])
   assert.ok(c.querySelector('.quota-pool-half.week.nodata'), '缺的那窗是 nodata')
 })
 
