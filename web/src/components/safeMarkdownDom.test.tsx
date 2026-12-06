@@ -143,3 +143,17 @@ test('Markdown 表格包在可水平捲動的容器裡', async () => {
   assert.equal(wrap.firstElementChild?.tagName, 'TABLE')
   assert.equal(wrap.querySelectorAll('th').length, 4)
 })
+
+test('單波浪線不是刪除線：約略數字照原樣，粗體不被弄斷', async () => {
+  const root = await render('約 ~2.8M → ~**$1.4**，合計 **~$13/day (~$390/month)**')
+  assert.equal(root.querySelectorAll('del').length, 0, root.innerHTML)
+  assert.ok(root.textContent?.includes('約 ~2.8M → ~$1.4，合計 ~$13/day (~$390/month)'), root.textContent ?? '')
+  const strongs = [...root.querySelectorAll('strong')].map((s) => s.textContent)
+  assert.deepEqual(strongs, ['$1.4', '~$13/day (~$390/month)'], JSON.stringify(strongs))
+})
+
+test('雙波浪線仍是刪除線', async () => {
+  const root = await render('舊價格 ~~$2.0~~ 新價格 $1.4')
+  const dels = [...root.querySelectorAll('del')].map((d) => d.textContent)
+  assert.deepEqual(dels, ['$2.0'])
+})

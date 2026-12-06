@@ -20,7 +20,7 @@ function MarkdownBody({ text }: { text: string }) {
   if (text === '__share_md_boom__') throw new Error('share markdown boom')
   return (
     <Markdown
-      remarkPlugins={[remarkGfm, remarkTrimAutolinkPunct]}
+      remarkPlugins={[[remarkGfm, { singleTilde: false }], remarkTrimAutolinkPunct]}
       skipHtml
       disallowedElements={['img']}
       unwrapDisallowed

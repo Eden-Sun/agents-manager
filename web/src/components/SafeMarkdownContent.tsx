@@ -8,7 +8,7 @@ import { markdownUrlTransform } from '../lib/markdownUrl'
 export default function SafeMarkdownContent({ text, botId, cache }: { text: string; botId?: string | null; cache: boolean }) {
   if (!cache)
     return (
-      <Markdown remarkPlugins={[remarkGfm, remarkTrimAutolinkPunct]} components={markdownComponents(botId)} urlTransform={markdownUrlTransform}>
+      <Markdown remarkPlugins={[[remarkGfm, { singleTilde: false }], remarkTrimAutolinkPunct]} components={markdownComponents(botId)} urlTransform={markdownUrlTransform}>
         {text}
       </Markdown>
     )

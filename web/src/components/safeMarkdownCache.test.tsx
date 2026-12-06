@@ -90,3 +90,9 @@ test('同一文字與 bot 的元件或 URL transform 換代後會重新 parse，
   assert.equal(transformChanged.querySelector('a')?.className, 'link-b')
   assert.equal(transformChanged.querySelector('a')?.getAttribute('href'), 'https://b.example.test', 'URL policy 替換不可回傳舊 href')
 })
+
+test('快取路徑同樣不把單波浪線當刪除線', async () => {
+  const root = await mount(<>{renderMarkdown('b1', '約 ~2.8M → ~**$1.4**，合計 **~$13/day (~$390/month)**')}</>)
+  assert.equal(root.querySelectorAll('del').length, 0, root.innerHTML)
+  assert.deepEqual([...root.querySelectorAll('strong')].map((s) => s.textContent), ['$1.4', '~$13/day (~$390/month)'])
+})

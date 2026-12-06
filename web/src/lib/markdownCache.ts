@@ -53,7 +53,7 @@ export function renderMarkdown(
     chars -= content.length
   }
   parses++
-  const node = Markdown({ remarkPlugins: [remarkGfm, remarkTrimAutolinkPunct], components, urlTransform, children: content })
+  const node = Markdown({ remarkPlugins: [[remarkGfm, { singleTilde: false }], remarkTrimAutolinkPunct], components, urlTransform, children: content })
   if (content.length <= MARKDOWN_CACHE_MAX_ONE) {
     cache.set(content, { botId: bot, components, linkComponent: components.a, imageComponent: components.img, urlTransform, node })
     chars += content.length
