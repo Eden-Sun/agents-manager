@@ -1596,7 +1596,7 @@ pub async fn state_json(app: &Arc<App>) -> Result<Value, LcError> {
             let mut run_v = crate::background_jobs::run_json(app, &run, run.as_ref().map(|r| r.id.as_str()));
             t_run += t0.elapsed();
             crate::cache_clock::annotate(&mut run_v, &b.kind, last_turns.get(&b.id));
-            crate::send_now_capability::annotate(&mut run_v, &b.kind, run.as_ref(), cfg.codex.instant_interrupt);
+            crate::send_now_capability::annotate(&mut run_v, &b.kind, run.as_ref(), cfg.codex.instant_interrupt, cfg.agy.send_now_steer);
             let limit_hit = crate::state::limit_hit_value(b, limit_hits.get(&b.id));
             let policy_pending = policy_drift || run.as_ref().is_some_and(|r| role_policy_drifted(r.runtime_role_policy.as_deref(), &p.id, &p.host, &p.mode, b.role.as_deref()));
             let mut bot_v = json!({

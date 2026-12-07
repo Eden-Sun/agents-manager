@@ -1456,6 +1456,7 @@ END").execute(&mut *conn).await.unwrap();
         }
         sqlx::query("ALTER TABLE turns DROP COLUMN stop_reason").execute(&mut *tx).await.unwrap();
         sqlx::query("ALTER TABLE messages DROP COLUMN reply_quote_json").execute(&mut *tx).await.unwrap();
+        sqlx::query("ALTER TABLE runs DROP COLUMN agy_send_now").execute(&mut *tx).await.unwrap();
         drop_dry_run_schema(&mut *tx).await;
         if version == 67 {
             sqlx::query("ALTER TABLE runs DROP COLUMN codex_instant_interrupt").execute(&mut *tx).await.unwrap();
@@ -1629,6 +1630,7 @@ END").execute(&mut *conn).await.unwrap();
         }
         sqlx::query("ALTER TABLE turns DROP COLUMN stop_reason").execute(&pool).await.unwrap();
         sqlx::query("ALTER TABLE messages DROP COLUMN reply_quote_json").execute(&pool).await.unwrap();
+        sqlx::query("ALTER TABLE runs DROP COLUMN agy_send_now").execute(&pool).await.unwrap();
         drop_turn_lane_indexes(&mut *pool.acquire().await.unwrap()).await;
         drop_dry_run_schema(&mut *pool.acquire().await.unwrap()).await;
         {

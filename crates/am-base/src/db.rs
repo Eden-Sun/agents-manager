@@ -785,6 +785,8 @@ pub const SCHEMA_HISTORY: &[(i64, &str)] = &[
     (120, "f805ae37211356f8"),
     (121, "d548c9808d7531ed"),
     (122, "36796fca992a8709"),
+    // agy 插隊送出（issue #2341，2026-12-07）：`runs.agy_send_now`，啟動時帶了 send-immediately 的 run 記 1。
+    (123, "f99c843d890fa4fa"),
 ];
 pub const SCHEMA_VERSION: i64 = SCHEMA_HISTORY[SCHEMA_HISTORY.len() - 1].0;
 
@@ -979,6 +981,7 @@ async fn apply_migrations_inner(pool: &SqlitePool, fail_after_spawn_hints_drop: 
         ("runs", "host", "ALTER TABLE runs ADD COLUMN host TEXT"),
         ("runs", "host_generation", "ALTER TABLE runs ADD COLUMN host_generation INTEGER"),
         ("runs", "codex_instant_interrupt", "ALTER TABLE runs ADD COLUMN codex_instant_interrupt INTEGER"),
+        ("runs", "agy_send_now", "ALTER TABLE runs ADD COLUMN agy_send_now INTEGER"),
         ("messages", "keep_warm", "ALTER TABLE messages ADD COLUMN keep_warm INTEGER NOT NULL DEFAULT 0"),
         ("messages", "reply_quote_json", "ALTER TABLE messages ADD COLUMN reply_quote_json TEXT"),
         ("projects", "handed_off_to", "ALTER TABLE projects ADD COLUMN handed_off_to TEXT"),
@@ -1800,6 +1803,10 @@ pub struct Run {
     /// `[codex] instant_interrupt` 開著時，不是 1 的 run 不放行 codex steer（`send_now_codex_restart_needed`）。
     #[sqlx(default)]
     pub codex_instant_interrupt: Option<i64>,
+    /// issue #2341：啟動 agy 時帶了 `--settings {"queuedMessages":"send-immediately"}`＝1、沒帶＝0；NULL＝沒記（升版前的舊列、adopt 來的）。
+    /// `[agy] send_now_steer` 開著時，不是 1 的 run 不放行 agy steer（`send_now_agy_restart_needed`）。
+    #[sqlx(default)]
+    pub agy_send_now: Option<i64>,
     /// issue #748：啟動時在執行主機上 `codex --version` 探到的版本（開機畫面讀到的會覆寫）；NULL＝沒探到、升版前的舊列。
     /// 插隊閘門在記憶體沒有（daemon 重啟後）時退回這一欄（`codex_update::running_version_or`）。
     #[sqlx(default)]

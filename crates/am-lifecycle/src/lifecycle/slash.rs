@@ -1216,6 +1216,7 @@ mod login_slash_tests {
             launch_rev: None,
             live_rev: None,
             codex_instant_interrupt: None,
+            agy_send_now: None,
             cli_version: None,
         }
     }

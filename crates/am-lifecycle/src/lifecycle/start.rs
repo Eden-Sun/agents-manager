@@ -1529,7 +1529,25 @@ pub(crate) fn claude_fresh_session_id(args: &[String]) -> Option<String> {
 /// 版本寫進 `runs.cli_version` 並記進記憶體：`--resume` 起的 run 畫面沒有 banner、daemon 重啟後記憶體是空的，兩者都靠這一筆。
 /// 探不到就略過、不擋啟動（閘門照舊回版本未知）；開機畫面讀到的版本之後會覆寫它。
 async fn record_codex_cli_version(app: &impl StartContext, host: &str, run_id: &str) {
-    let script = crate::codex_live::version_probe_command();
+    let Some(version) = probe_cli_version(app, host, &crate::codex_live::version_probe_command(), "codex").await else { return };
+    crate::codex_update::remember_cli_version(run_id, &version);
+    store_cli_version(app, run_id, &version).await;
+}
+
+/// issue #2341：agy 啟動時記下 `agy --version`，插隊閘門用它判斷版本（[`super::send_now::AGY_MIN_VERSION`]）。
+async fn record_agy_cli_version(app: &impl StartContext, host: &str, run_id: &str) {
+    let script = format!("{}; \"$p\" --version", crate::tools::login_abs_sh("agy"));
+    let Some(version) = probe_cli_version(app, host, &script, "agy").await else { return };
+    store_cli_version(app, run_id, &version).await;
+}
+
+async fn store_cli_version(app: &impl StartContext, run_id: &str, version: &str) {
+    if let Err(e) = sqlx::query("UPDATE runs SET cli_version = ? WHERE id = ?").bind(version).bind(run_id).execute(app.db()).await {
+        tracing::warn!(run = run_id, error = %e, "could not record the cli version");
+    }
+}
+
+async fn probe_cli_version(app: &impl StartContext, host: &str, script: &str, what: &str) -> Option<String> {
     let out = if host == LOCAL_HOST {
         #[cfg(windows)]
         let version = match am_base::windows_env::find("codex") {
@@ -1537,22 +1555,45 @@ async fn record_codex_cli_version(app: &impl StartContext, host: &str, run_id: &
             None => None,
         };
         #[cfg(unix)]
-        let version = crate::hosts::sh_local_stdout(&script, Duration::from_secs(5), "codex --version").await.ok();
+        let version = crate::hosts::sh_local_stdout(script, Duration::from_secs(5), &format!("{what} --version")).await.ok();
         version
     } else {
         match app.hosts().get(host).await {
-            Some(conn) => conn.ssh_exec_path_timeout(&script, Duration::from_secs(5)).await.ok(),
+            Some(conn) => conn.ssh_exec_path_timeout(script, Duration::from_secs(5)).await.ok(),
             None => None,
         }
     };
-    let Some(version) = out.as_deref().and_then(am_base::changelog::cli_version_string) else {
-        tracing::debug!(run = run_id, host, "codex --version gave no version; leaving it unknown");
-        return;
-    };
-    crate::codex_update::remember_cli_version(run_id, &version);
-    if let Err(e) = sqlx::query("UPDATE runs SET cli_version = ? WHERE id = ?").bind(&version).bind(run_id).execute(app.db()).await {
-        tracing::warn!(run = run_id, error = %e, "could not record the codex cli version");
+    let version = out.as_deref().and_then(am_base::changelog::cli_version_string);
+    if version.is_none() {
+        tracing::debug!(host, what, "--version gave no version; leaving it unknown");
     }
+    version
+}
+
+/// issue #2341：agy 的 `--settings` 讓回合進行中的 send_now 併進同一回合（`queuedMessages: send-immediately`）。
+/// 已經有 `--settings`（bot 自己的參數）就合併成同一份 JSON；合併不了（不是 JSON 物件）回 `false`，這個 run 記成沒帶。
+pub(crate) fn apply_agy_send_now(args: &mut Vec<String>) -> bool {
+    let Some(i) = args.iter().position(|a| a == "--settings" || a.starts_with("--settings=")) else {
+        args.push("--settings".into());
+        args.push(r#"{"queuedMessages":"send-immediately"}"#.into());
+        return true;
+    };
+    let (slot, raw) = match args[i].strip_prefix("--settings=") {
+        Some(inline) => (i, inline.to_string()),
+        None => match args.get(i + 1) {
+            Some(next) => (i + 1, next.clone()),
+            None => return false,
+        },
+    };
+    let Ok(serde_json::Value::Object(mut map)) = serde_json::from_str::<serde_json::Value>(&raw) else { return false };
+    map.insert("queuedMessages".into(), serde_json::json!("send-immediately"));
+    let merged = serde_json::Value::Object(map).to_string();
+    if slot == i {
+        args[i] = format!("--settings={merged}");
+    } else {
+        args[slot] = merged;
+    }
+    true
 }
 
 pub(crate) fn codex_instant_interrupt_args(flag_on: bool, restricted: bool) -> Vec<String> {
@@ -1825,6 +1866,16 @@ async fn start_launch_args_body(app: &impl StartContext, bot: &db::Bot, project:
         }
         args.extend(ii);
         record_codex_cli_version(app, &host, run_id).await;
+    }
+    if bot.kind == "agy" {
+        let on = restricted.is_none() && app.cfg().get().await.agy.send_now_steer;
+        let launched = on && apply_agy_send_now(&mut args);
+        if let Err(e) = sqlx::query("UPDATE runs SET agy_send_now = ? WHERE id = ?").bind(i64::from(launched)).bind(run_id).execute(app.db()).await {
+            tracing::warn!(bot = %bot.name, error = %e, "could not record whether agy was launched with send-immediately");
+        }
+        if on {
+            record_agy_cli_version(app, &host, run_id).await;
+        }
     }
 
     Ok(args)
@@ -2816,6 +2867,10 @@ mod account_file_tests;
 #[cfg(test)]
 #[path = "start_tests/specialist_section_tests.rs"]
 mod specialist_section_tests;
+
+#[cfg(test)]
+#[path = "start_tests/agy_send_now_tests.rs"]
+mod agy_send_now_tests;
 
 /// argv 裡每個 `--add-dir <dir>`／`--add-dir=<dir>` 的目錄（claude 2.1.326 起每個都要信任，見 `start_inner`）。
 fn add_dir_args(args: &[String]) -> Vec<&str> {

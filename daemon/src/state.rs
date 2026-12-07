@@ -735,7 +735,8 @@ impl App {
         let mut run_v = crate::background_jobs::run_json(self, &run, run.as_ref().map(|r| r.id.as_str()));
         let last_turn = crate::cache_clock::last_turn_for_bot(&self.db, bot_id).await.ok().flatten();
         crate::cache_clock::annotate(&mut run_v, &bot.kind, last_turn.as_ref());
-        crate::send_now_capability::annotate(&mut run_v, &bot.kind, run.as_ref(), self.cfg.get().await.codex.instant_interrupt);
+        let cfg = self.cfg.get().await;
+        crate::send_now_capability::annotate(&mut run_v, &bot.kind, run.as_ref(), cfg.codex.instant_interrupt, cfg.agy.send_now_steer);
         let limit_hit = limit_hit_json(&self.shared(), &bot).await;
         self.emit(
             "bot_status",

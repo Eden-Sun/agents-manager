@@ -256,6 +256,31 @@ async fn codex_start_carries_instant_interrupt_only_with_the_canary_on_and_recor
     stop_bot(&e.app, &claude.id).await.unwrap();
 }
 
+/// issue #2341：`[agy] send_now_steer` 開著才在 argv 帶 `--settings {"queuedMessages":"send-immediately"}`，
+/// `runs.agy_send_now` 照同一個判斷記 1／0；旗標關＝不帶、記 0；claude 不記（NULL）。
+#[tokio::test]
+async fn agy_start_carries_send_immediately_only_with_the_flag_on_and_records_it() {
+    use crate::capabilities::Cfg;
+    let settings = |a: &Vec<String>| a.windows(2).any(|w| w[0] == "--settings" && w[1].contains(r#""queuedMessages":"send-immediately""#));
+    let e = env().await;
+    let bot = claude_bot(&e.app, &e.project_id, "agy-sn").await;
+    sqlx::query("UPDATE bots SET kind='agy', identity=NULL WHERE id=?").bind(&bot.id).execute(e.app.db()).await.unwrap();
+    for on in [false, true] {
+        e.app.cfg().update(move |c| { c.agy.send_now_steer = on; Ok(()) }).await.unwrap();
+        start_bot(&e.app, &bot.id).await.unwrap();
+        let args = started_args(&e).pop().unwrap();
+        let run = db::active_run(e.app.db(), &bot.id).await.unwrap().unwrap();
+        assert_eq!(settings(&args), on, "旗標 {on}：{args:?}");
+        assert_eq!(run.agy_send_now, Some(i64::from(on)), "DB 跟 argv 同一個判斷");
+        stop_bot(&e.app, &bot.id).await.unwrap();
+    }
+    let claude = claude_bot(&e.app, &e.project_id, "claude-sn").await;
+    start_bot(&e.app, &claude.id).await.unwrap();
+    assert!(!settings(&started_args(&e).pop().unwrap()), "只有 agy 帶");
+    assert_eq!(db::active_run(e.app.db(), &claude.id).await.unwrap().unwrap().agy_send_now, None);
+    stop_bot(&e.app, &claude.id).await.unwrap();
+}
+
 /// 受限的分享 bot 不帶這個參數（參數由籠子決定），記 0；旗標關也是空。
 #[test]
 fn the_instant_interrupt_args_follow_the_flag_and_skip_restricted_bots() {

@@ -805,6 +805,9 @@ impl ClaudeCfg {
 pub struct AgyCfg {
     #[serde(default = "default_agy_context_window_tokens", deserialize_with = "de_agy_context_window_tokens")]
     pub context_window_tokens: u64,
+    /// issue #2341：agy 啟動時帶 `--settings {"queuedMessages":"send-immediately"}`，回合進行中的 send_now 併進同一回合（預設開）。
+    #[serde(default = "default_true")]
+    pub send_now_steer: bool,
 }
 
 /// `[ledger]`：承諾帳本。`auto_ingest = true` 時，每則人打的使用者訊息自動建一筆待整理項目（舊行為）；預設 false。
@@ -839,7 +842,7 @@ fn de_agy_context_window_tokens<'de, D: serde::Deserializer<'de>>(d: D) -> Resul
 
 impl Default for AgyCfg {
     fn default() -> Self {
-        Self { context_window_tokens: AGY_CONTEXT_WINDOW_DEFAULT }
+        Self { context_window_tokens: AGY_CONTEXT_WINDOW_DEFAULT, send_now_steer: true }
     }
 }
 
@@ -3596,7 +3599,11 @@ mod supervisor_cfg_tests {
     fn agy_context_window_defaults_to_1m_and_clamps_to_the_max() {
         let none: ConfigFile = toml::from_str("").unwrap();
         assert_eq!(none.agy.context_window_tokens, 1_048_576);
+        assert!(none.agy.send_now_steer, "插隊送出預設開");
         assert!(!toml::to_string_pretty(&none).unwrap().contains("[agy]"), "沒寫就不出現在序列化結果裡");
+        let off: ConfigFile = toml::from_str("[agy]\nsend_now_steer = false\n").unwrap();
+        assert!(!off.agy.send_now_steer);
+        assert!(toml::to_string_pretty(&off).unwrap().contains("send_now_steer = false"));
         let one_m: ConfigFile = toml::from_str("[agy]\ncontext_window_tokens = 1000000\n").unwrap();
         assert_eq!(one_m.agy.context_window_tokens, 1_000_000);
         let official: ConfigFile = toml::from_str("[agy]\ncontext_window_tokens = 1048576\n").unwrap();

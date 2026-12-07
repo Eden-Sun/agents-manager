@@ -23,6 +23,9 @@ pub const STEER_MIN_VERSION: &str = "2.1.281";
 /// 有 `instant_interrupt` 的最低 codex 版本（issue #748，codex 0.159.0 release）。
 pub const CODEX_MIN_VERSION: &str = "0.159.0";
 
+/// agy 的 `queuedMessages: send-immediately`（issue #2341）：實測 1.5.25 起回合中送出的字在下一個 step 邊界併入同一回合。
+pub const AGY_MIN_VERSION: &str = "1.5.25";
+
 /// 不能插隊的原因；回進 409 的 body（`send_now_refused`），讓呼叫端知道為什麼沒插隊。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Refusal {
@@ -39,6 +42,12 @@ pub enum Refusal {
     /// 旗標開著，但這個 run 啟動時沒帶 `-c features.instant_interrupt=true`（旗標打開前就起的、adopt 來的、升版前的舊列）：
     /// 不知道 codex 那一側開了沒有，不賭（#748）。重啟這顆 bot 就會帶上。
     CodexRestartNeeded,
+    /// agy 的插隊送出開著，但這個 run 啟動時沒帶 `--settings {"queuedMessages":"send-immediately"}`（打開之前就起的、升版前的舊列）。
+    AgyRestartNeeded,
+    /// agy 版本取不到（啟動時 `agy --version` 沒探到）。不賭。
+    AgyVersionUnknown,
+    /// 這個 run 跑的 agy 比 [`AGY_MIN_VERSION`] 舊：沒有 send-immediately。
+    AgyTooOld,
 }
 
 impl Refusal {
@@ -50,6 +59,9 @@ impl Refusal {
             Refusal::CodexTooOld => "send_now_codex_too_old",
             Refusal::CodexVersionUnknown => "send_now_codex_version_unknown",
             Refusal::CodexRestartNeeded => "send_now_codex_restart_needed",
+            Refusal::AgyRestartNeeded => "send_now_agy_restart_needed",
+            Refusal::AgyVersionUnknown => "send_now_agy_version_unknown",
+            Refusal::AgyTooOld => "send_now_agy_too_old",
         }
     }
 
@@ -61,6 +73,9 @@ impl Refusal {
             Refusal::CodexTooOld => format!("這個 run 跑的 codex 比 {CODEX_MIN_VERSION} 舊，沒有 instant_interrupt；重啟套用新版後才能插隊。"),
             Refusal::CodexVersionUnknown => "還不知道這個 run 跑的 codex 版本（畫面上的版本行尚未讀到），不賭 instant_interrupt。".into(),
             Refusal::CodexRestartNeeded => "這個 run 啟動時沒帶 instant_interrupt 參數（在打開 [codex] instant_interrupt 之前就起的）；重啟這顆 bot 後才能插隊。".into(),
+            Refusal::AgyRestartNeeded => "這個 run 啟動時沒帶 queuedMessages: send-immediately（在打開 [agy] send_now_steer 之前就起的）；重啟這顆 bot 後才能插隊。".into(),
+            Refusal::AgyVersionUnknown => "還不知道這個 run 跑的 agy 版本（啟動時沒探到），不賭 send-immediately。".into(),
+            Refusal::AgyTooOld => format!("這個 run 跑的 agy 比 {AGY_MIN_VERSION} 舊，沒有 send-immediately；重啟套用新版後才能插隊。"),
         }
     }
 }
@@ -86,6 +101,7 @@ pub enum Mode {
     ClaudeKey,
     ClaudeSteer,
     CodexSteer,
+    AgySteer,
 }
 
 /// 跑著的 claude 版本（statusLine 回報）解析成可比較的數字；讀不到＝不知道，不賭。
@@ -98,16 +114,25 @@ fn at_least(running: &[u64], min: &str) -> bool {
     crate::changelog::parse_version(min).is_some_and(|m| running >= m.as_slice())
 }
 
-/// 這顆 run 用哪一條路插隊，或為什麼不能（issue #748）。`codex_running` 是 `codex_update::running_version_of`，
-/// `codex_instant_interrupt` 是 `[codex] instant_interrupt` 旗標，`codex_launched_with_flag` 是這個 run 啟動時
-/// 有沒有帶 `-c features.instant_interrupt=true`（`runs.codex_instant_interrupt = 1`）。旗標關的時候 codex 一律回
+/// [`gate`] 的輸入從 run 與 kind 取出來：codex 的版本用呼叫端給的（記憶體優先），agy 用啟動時記的 `runs.cli_version`。
+pub fn gate_for_run(kind: &str, run: &db::Run, codex_running: Option<String>, codex_on: bool, agy_on: bool) -> Result<Mode, Refusal> {
+    match kind {
+        "agy" => gate(kind, run.status_json.as_deref(), run.cli_version.as_deref(), agy_on, run.agy_send_now == Some(1)),
+        _ => gate(kind, run.status_json.as_deref(), codex_running.as_deref(), codex_on, run.codex_instant_interrupt == Some(1)),
+    }
+}
+
+/// 這顆 run 用哪一條路插隊，或為什麼不能（issue #748、#2341）。`cli_running` 是這顆 run 跑的那個 CLI 的版本
+/// （codex 是 `codex_update::running_version_of`，agy 是啟動時探到的 `runs.cli_version`）；`flag_on` 是那個 kind 的
+/// 設定旗標（`[codex] instant_interrupt`、`[agy] send_now_steer`）；`launched_with_flag` 是這個 run 啟動時有沒有帶對應的
+/// 參數（codex 的 `-c features.instant_interrupt=true`、agy 的 `--settings` send-immediately）。旗標關的時候一律回
 /// [`Refusal::UnsupportedKind`]，跟這個功能出現以前一模一樣（不看 run 記了什麼）。
 pub fn gate(
     kind: &str,
     status_json: Option<&str>,
-    codex_running: Option<&str>,
-    codex_instant_interrupt: bool,
-    codex_launched_with_flag: bool,
+    cli_running: Option<&str>,
+    flag_on: bool,
+    launched_with_flag: bool,
 ) -> Result<Mode, Refusal> {
     match kind {
         "claude" => {
@@ -115,11 +140,11 @@ pub fn gate(
             let running = claude_running(status_json)?;
             Ok(if at_least(&running, STEER_MIN_VERSION) { Mode::ClaudeSteer } else { Mode::ClaudeKey })
         }
-        "codex" if codex_instant_interrupt => {
-            if !codex_launched_with_flag {
+        "codex" if flag_on => {
+            if !launched_with_flag {
                 return Err(Refusal::CodexRestartNeeded);
             }
-            let Some(running) = codex_running.and_then(crate::changelog::version_string) else {
+            let Some(running) = cli_running.and_then(crate::changelog::version_string) else {
                 return Err(Refusal::CodexVersionUnknown);
             };
             let (Some(r), Some(min)) = (crate::changelog::parse_version(&running), crate::changelog::parse_version(CODEX_MIN_VERSION)) else {
@@ -129,6 +154,21 @@ pub fn gate(
                 return Err(Refusal::CodexTooOld);
             }
             Ok(Mode::CodexSteer)
+        }
+        "agy" if flag_on => {
+            if !launched_with_flag {
+                return Err(Refusal::AgyRestartNeeded);
+            }
+            let Some(running) = cli_running.and_then(crate::changelog::version_string) else {
+                return Err(Refusal::AgyVersionUnknown);
+            };
+            let Some(r) = crate::changelog::parse_version(&running) else {
+                return Err(Refusal::AgyVersionUnknown);
+            };
+            if !at_least(&r, AGY_MIN_VERSION) {
+                return Err(Refusal::AgyTooOld);
+            }
+            Ok(Mode::AgySteer)
         }
         _ => Err(Refusal::UnsupportedKind),
     }
@@ -320,7 +360,7 @@ mod tests {
     /// 每個拒絕原因都有自己的機器可讀代碼與一句中文說明（回進 409 的 body）。
     #[test]
     fn every_refusal_says_why_in_both_forms() {
-        for r in [Refusal::UnsupportedKind, Refusal::CliTooOld, Refusal::VersionUnknown, Refusal::CodexTooOld, Refusal::CodexVersionUnknown, Refusal::CodexRestartNeeded] {
+        for r in [Refusal::UnsupportedKind, Refusal::CliTooOld, Refusal::VersionUnknown, Refusal::CodexTooOld, Refusal::CodexVersionUnknown, Refusal::CodexRestartNeeded, Refusal::AgyRestartNeeded, Refusal::AgyVersionUnknown, Refusal::AgyTooOld] {
             assert!(r.code().starts_with("send_now_"), "{r:?}");
             assert!(!r.message().is_empty(), "{r:?}");
         }
@@ -353,6 +393,22 @@ mod tests {
             assert_eq!(gate("codex", None, v, false, true), Err(Refusal::UnsupportedKind), "旗標關：{v:?}");
         }
         assert_eq!(gate("codex", None, Some("0.164.0"), true, true), Ok(Mode::CodexSteer));
+    }
+    /// #2341：agy 的閘門。旗標關＝只有 claude（與以前一樣）；旗標開要 run 啟動時帶了 send-immediately、版本 >= 1.5.25，版本不明不賭。
+    #[test]
+    fn agy_steers_only_with_the_flag_on_a_launched_run_and_a_new_enough_version() {
+        let g = |on, launched, v: Option<&str>| gate("agy", None, v, on, launched);
+        assert_eq!(g(false, true, Some("1.5.25")), Err(Refusal::UnsupportedKind), "旗標關：不看 run 記了什麼");
+        assert_eq!(g(false, false, None), Err(Refusal::UnsupportedKind));
+        assert_eq!(g(true, false, Some("1.5.25")), Err(Refusal::AgyRestartNeeded), "啟動沒帶參數：重啟");
+        assert_eq!(g(true, true, Some("1.5.25")), Ok(Mode::AgySteer));
+        assert_eq!(g(true, true, Some("1.5.25.1")), Ok(Mode::AgySteer));
+        assert_eq!(g(true, true, Some("1.5.26")), Ok(Mode::AgySteer));
+        assert_eq!(g(true, true, Some("1.5.24")), Err(Refusal::AgyTooOld));
+        assert_eq!(g(true, true, Some("1.4.7")), Err(Refusal::AgyTooOld));
+        assert_eq!(g(true, true, None), Err(Refusal::AgyVersionUnknown));
+        assert_eq!(g(true, true, Some("garbage")), Err(Refusal::AgyVersionUnknown));
+        assert!(Refusal::AgyTooOld.message().contains(AGY_MIN_VERSION));
     }
     /// #2280：claude 2.1.281 起 send-now 鍵不再打斷回合，閘門改成 steer；2.1.275～2.1.280 仍是打斷（ClaudeKey）。
     #[test]

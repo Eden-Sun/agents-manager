@@ -40,7 +40,7 @@ export function sendNowNotice(sendNow: string | null | undefined, kind: string |
         level: 'info',
         text: isCodex
           ? t('沒有插隊：codex 的插入還沒開（daemon 設定 [codex] instant_interrupt 預設關），訊息照一般方式送出。')
-          : t('沒有插隊：這種 bot 沒有插隊功能（只有 claude 與開了 instant_interrupt 的 codex），訊息照一般方式送出。'),
+          : t('沒有插隊：這種 bot 沒有插隊功能（只有 claude，以及開了 instant_interrupt 的 codex、開了 send_now_steer 的 agy），訊息照一般方式送出。'),
       }
     case 'send_now_cli_too_old':
       return { level: 'info', text: t('沒有插隊：這顆 bot 跑的 claude 比 2.1.275 舊，還沒有 send-now 鍵（重啟套用新版後才能插隊），訊息照一般方式送出。') }

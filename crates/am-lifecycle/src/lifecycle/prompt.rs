@@ -1238,10 +1238,12 @@ fn prompt_gate_send<'a>(app: &'a impl LcHost, bot: &'a db::Bot, bot_id: &'a str,
 
 #[allow(clippy::too_many_arguments)]
 async fn prompt_gate_send_body(app: &impl LcHost, bot: &db::Bot, bot_id: &str, conv: &str, text: &str, deliver: &str, client_request_id: &str, relay: RelaySrc<'_>, files: &[crate::attach::Attachment], run: &db::Run, want_send_now: bool, queue_if_busy: bool, queue_awaits_idle: bool) -> LcResult<GateStep<(Option<db::Turn>, Option<&'static str>, bool, Option<send_now::Mode>)>> {
-    let codex_on = want_send_now && bot.kind == "codex" && app.cfg().get().await.codex.instant_interrupt;
+    let cfg = app.cfg().get().await;
+    let codex_on = want_send_now && bot.kind == "codex" && cfg.codex.instant_interrupt;
+    let agy_on = want_send_now && bot.kind == "agy" && cfg.agy.send_now_steer;
     let gate = want_send_now.then(|| {
         let codex_running = app.codex_running_version(&run.id, run.cli_version.as_deref());
-        send_now::gate(&bot.kind, run.status_json.as_deref(), codex_running.as_deref(), codex_on, run.codex_instant_interrupt == Some(1))
+        send_now::gate_for_run(&bot.kind, run, codex_running, codex_on, agy_on)
     });
     let (refused, send_now_mode) = match gate {
         Some(Err(r)) => (Some(r), None),
@@ -1325,7 +1327,7 @@ async fn prompt_gate_deliver_body(app: &impl LcHost, bot: db::Bot, conv: String,
     if let Some(expect) = clear_draft {
         super::composer_draft::clear(app, &client, &run, &bot, expect, interrupted.is_some()).await?;
     }
-    if let (Some(mode @ (send_now::Mode::CodexSteer | send_now::Mode::ClaudeSteer)), Some(turn)) = (send_now_mode, interrupted.as_ref()) {
+    if let (Some(mode @ (send_now::Mode::CodexSteer | send_now::Mode::ClaudeSteer | send_now::Mode::AgySteer)), Some(turn)) = (send_now_mode, interrupted.as_ref()) {
         return super::codex_steer::steer(app, &client, &run, &bot, turn, text, &deliver, client_request_id, mode, &files, relay).await.map(Gated::Done);
     }
     let plan = match plan_delivery(app, &client, &run, &bot, &deliver, send_now_active, false).await.map_err(up)? {
