@@ -3,6 +3,7 @@ package remotecargo
 import (
 	"errors"
 	"io"
+	"os"
 	"os/exec"
 	"syscall"
 )
@@ -22,25 +23,56 @@ func (osStarter) Start(c command) (process, error) {
 	if err != nil {
 		return nil, err
 	}
-	stdout, err := cmd.StdoutPipe()
+	stdout, outW, err := outputPipe()
 	if err != nil {
 		return nil, err
 	}
-	stderr, err := cmd.StderrPipe()
+	stderr, errW, err := outputPipe()
 	if err != nil {
 		return nil, err
 	}
-	if err := cmd.Start(); err != nil {
+	cmd.Stdout = outW
+	cmd.Stderr = errW
+	err = cmd.Start()
+	_ = outW.Close()
+	_ = errW.Close()
+	if err != nil {
+		_ = stdout.Close()
+		_ = stderr.Close()
 		return nil, err
 	}
 	return &osProcess{cmd: cmd, stdin: stdin, stdout: stdout, stderr: stderr}, nil
 }
 
+func outputPipe() (*eofCloser, *os.File, error) {
+	r, w, err := os.Pipe()
+	if err != nil {
+		return nil, nil, err
+	}
+	return &eofCloser{f: r}, w, nil
+}
+
+type eofCloser struct {
+	f *os.File
+}
+
+func (c *eofCloser) Read(b []byte) (int, error) {
+	n, err := c.f.Read(b)
+	if errors.Is(err, io.EOF) {
+		_ = c.f.Close()
+	}
+	return n, err
+}
+
+func (c *eofCloser) Close() error {
+	return c.f.Close()
+}
+
 type osProcess struct {
 	cmd    *exec.Cmd
 	stdin  io.WriteCloser
-	stdout io.ReadCloser
-	stderr io.ReadCloser
+	stdout *eofCloser
+	stderr *eofCloser
 }
 
 func (p *osProcess) Stdin() io.WriteCloser { return p.stdin }

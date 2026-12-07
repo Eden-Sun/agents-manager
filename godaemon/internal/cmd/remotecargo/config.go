@@ -27,6 +27,7 @@ type remoteCfg struct {
 	MaxConcurrent   int       `toml:"max_concurrent"`
 	IdentityFile    string    `toml:"identity_file"`
 	MaxLoad         float64   `toml:"max_load"`
+	PasswordID      *string   `toml:"password_id"`
 	Hosts           []hostCfg `toml:"hosts"`
 }
 

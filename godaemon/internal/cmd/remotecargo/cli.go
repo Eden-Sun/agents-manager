@@ -5,7 +5,10 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
+
+	"github.com/BurntSushi/toml"
 )
 
 const (
@@ -14,13 +17,17 @@ const (
 )
 
 type options struct {
-	config    string
-	hasConfig bool
-	host      string
-	hasHost   bool
-	listHosts bool
-	engine    Engine
-	cargoArgs []string
+	config     string
+	hasConfig  bool
+	dataDir    string
+	hasDataDir bool
+	cwd        string
+	hasCwd     bool
+	host       string
+	hasHost    bool
+	listHosts  bool
+	engine     Engine
+	cargoArgs  []string
 }
 
 func parseArgs(args []string) (options, error) {
@@ -60,6 +67,10 @@ func parseArgs(args []string) (options, error) {
 		switch name {
 		case "--config":
 			opts.config, opts.hasConfig = value, true
+		case "--data-dir":
+			opts.dataDir, opts.hasDataDir = value, true
+		case "--cwd":
+			opts.cwd, opts.hasCwd = value, true
 		case "--host":
 			opts.host, opts.hasHost = value, true
 		case "--engine":
@@ -83,10 +94,10 @@ func Run(args []string, _ io.Reader, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "error: %v\n", err)
 		return 2
 	}
-	return runCommand(opts, os.Environ(), stdout, stderr)
+	return runCommand(opts, stdout, stderr)
 }
 
-func runCommand(opts options, env []string, stdout, stderr io.Writer) int {
+func runCommand(opts options, stdout, stderr io.Writer) int {
 	argv := opts.cargoArgs
 	if opts.listHosts {
 		argv = nil
@@ -98,21 +109,91 @@ func runCommand(opts options, env []string, stdout, stderr io.Writer) int {
 	if opts.listHosts {
 		return listHosts(opts.config, stdout, stderr)
 	}
-	return runCLI(opts, env, stderr)
+	return runCLI(opts, stdout, stderr)
 }
 
-func runCLI(opts options, env []string, stderr io.Writer) int {
-	d := decide(opts.config, opts.cargoArgs, env, opts.engine, stderr)
+func resolveDataDir(configPath, given string, hasGiven bool) (string, error) {
+	if hasGiven && given != "" {
+		return filepath.Abs(given)
+	}
+	beside := filepath.Dir(configPath)
+	if raw, err := os.ReadFile(configPath); err == nil {
+		var doc map[string]any
+		if _, derr := toml.Decode(string(raw), &doc); derr == nil {
+			if v, ok := navigate(doc, "server", "data_dir"); ok {
+				if d, ok := v.(string); ok && strings.TrimSpace(d) != "" {
+					d = strings.TrimSpace(d)
+					if rest, ok := strings.CutPrefix(d, "~/"); ok {
+						d = filepath.Join(os.Getenv("HOME"), rest)
+					}
+					if !filepath.IsAbs(d) {
+						d = filepath.Join(beside, d)
+					}
+					return filepath.Abs(d)
+				}
+			}
+		}
+	}
+	return filepath.Abs(beside)
+}
+
+func newCallID() string {
+	return newLeaseToken()[:26]
+}
+
+func runCLI(opts options, stdout, stderr io.Writer) int {
+	d := decide(opts.config, opts.cargoArgs, os.Environ(), opts.engine, stderr)
 	if d.Local {
 		if d.Reason != "" {
 			fmt.Fprintf(stderr, "agents-manager: 這次 cargo 不轉外部編譯，改在本機跑：%s\n", d.Reason)
 		}
 		return exitRunLocally
 	}
-	if _, ok := onlyHost(d.Hosts, opts.host, opts.hasHost); !ok {
+	hosts, ok := onlyHost(d.Hosts, opts.host, opts.hasHost)
+	if !ok {
 		fmt.Fprintf(stderr, "agents-manager: 這次 cargo 不轉外部編譯：設定裡沒有建置主機 %s\n", opts.host)
 		return exitRunLocally
 	}
-	fmt.Fprintln(stderr, "agents-manager: 這次 cargo 不轉外部編譯，改在本機跑：Go 版尚未移植遠端執行（go-p1 B3 未完成，請用 Rust 版）")
-	return exitRunLocally
+	dataDir, err := resolveDataDir(opts.config, opts.dataDir, opts.hasDataDir)
+	if err != nil {
+		fmt.Fprintf(stderr, "agents-manager: 這次 cargo 不轉外部編譯，改在本機跑：從設定檔 %s 推不出資料目錄（%v）\n", opts.config, err)
+		return exitRunLocally
+	}
+	cwd := opts.cwd
+	if !opts.hasCwd {
+		cwd, err = os.Getwd()
+		if err != nil {
+			fmt.Fprintf(stderr, "agents-manager: 這次 cargo 不轉外部編譯，改在本機跑：讀不到目前目錄（%v）\n", err)
+			return exitRunLocally
+		}
+	}
+	labels := make([]string, len(hosts))
+	for i, h := range hosts {
+		labels[i] = h.targetLabel()
+	}
+	first := ""
+	if len(opts.cargoArgs) > 0 {
+		first = opts.cargoArgs[0]
+	}
+	fmt.Fprintf(stderr, "agents-manager: remote Cargo → %s (%s)\n", strings.Join(labels, " / "), first)
+	installSignalHandlers()
+	starter := osStarter{}
+	e := offloadEnv{
+		host: hostEnv{
+			starter:      starter,
+			dataDir:      dataDir,
+			stderr:       stderr,
+			auth:         func(r remoteCfg) (sshAuth, error) { return authFor(starter, r, dataDir) },
+			describe:     func(r remoteCfg) string { return describeAuth(r, dataDir) },
+			checkMaxLoad: os.Getenv("CHECK_MAX_LOAD"),
+		},
+		rsync:          "rsync",
+		pause:          syncRetryPause,
+		stdout:         stdout,
+		stderr:         stderr,
+		testThreadsEnv: os.Getenv("RUST_TEST_THREADS"),
+		bot:            os.Getenv("AM_BOT_ID"),
+	}
+	ctl := newDeadline(uint64(hosts[0].TimeoutSecs)).watchingSignals()
+	return runOffload(e, hosts, cwd, opts.cargoArgs, ctl, newCallID(), opts.engine)
 }

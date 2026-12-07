@@ -64,14 +64,42 @@ func TestRunDisabledConfigDeclinesLocally(t *testing.T) {
 	}
 }
 
-func TestRunEnabledConfigDeclinesUntilExecutionIsPorted(t *testing.T) {
-	cfg := writeConfig(t, "[build.remote]\nenabled = true\nhost = \"build-host\"\nuser = \"builder\"\n")
+func TestRunEnabledWithoutHostDeclinesWithReason(t *testing.T) {
+	cfg := writeConfig(t, "[build.remote]\nenabled = true\n")
 	var stderr bytes.Buffer
 	if code := Run([]string{"--config", cfg, "--", "test"}, nil, &bytes.Buffer{}, &stderr); code != exitRunLocally {
 		t.Fatalf("exit = %d, want 125", code)
 	}
-	if !strings.Contains(stderr.String(), "尚未移植遠端執行") {
+	if !strings.Contains(stderr.String(), "host／user 是空的") {
 		t.Fatalf("stderr = %q", stderr.String())
+	}
+}
+
+func TestRunUnknownHostPinDeclinesBeforeAnyConnection(t *testing.T) {
+	cfg := writeConfig(t, "[build.remote]\nenabled = true\nhost = \"build-host\"\nuser = \"builder\"\n")
+	var stderr bytes.Buffer
+	if code := Run([]string{"--config", cfg, "--host", "other@nowhere:22", "--", "test"}, nil, &bytes.Buffer{}, &stderr); code != exitRunLocally {
+		t.Fatalf("exit = %d, want 125", code)
+	}
+	if !strings.Contains(stderr.String(), "沒有建置主機 other@nowhere:22") {
+		t.Fatalf("stderr = %q", stderr.String())
+	}
+}
+
+func TestResolveDataDirPrefersFlagThenServerSettingThenConfigDir(t *testing.T) {
+	cfgDir := t.TempDir()
+	cfg := filepath.Join(cfgDir, "config.toml")
+	if got, err := resolveDataDir(cfg, "/explicit", true); err != nil || got != "/explicit" {
+		t.Fatalf("flag = %q, %v", got, err)
+	}
+	if got, err := resolveDataDir(cfg, "", false); err != nil || got != cfgDir {
+		t.Fatalf("config dir = %q, %v", got, err)
+	}
+	if err := os.WriteFile(cfg, []byte("[server]\ndata_dir = \"state\"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := resolveDataDir(cfg, "", false); err != nil || got != filepath.Join(cfgDir, "state") {
+		t.Fatalf("server setting = %q, %v", got, err)
 	}
 }
 

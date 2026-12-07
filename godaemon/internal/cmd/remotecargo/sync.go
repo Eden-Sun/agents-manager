@@ -10,7 +10,10 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 )
+
+const syncRetryPause = 1500 * time.Millisecond
 
 const (
 	syncAttempts     = 3
