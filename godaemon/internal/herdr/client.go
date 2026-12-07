@@ -158,6 +158,11 @@ type Client struct {
 
 	mu       sync.Mutex
 	lastPong *Pong
+
+	cfgMu         sync.Mutex
+	relay         *Relay
+	observeBin    string
+	observeRemote *RemoteObserve
 }
 
 func NewClient(socket string) *Client {
@@ -189,7 +194,7 @@ func (c *Client) CallTimeout(method string, params any, timeout time.Duration) (
 	if err != nil {
 		return nil, err
 	}
-	buf, err := c.exchange(append(line, '\n'), method, timeout)
+	buf, err := c.exchangeRouted(append(line, '\n'), id, method, params, timeout)
 	if err != nil {
 		return nil, err
 	}
@@ -204,6 +209,18 @@ func (c *Client) CallTimeout(method string, params any, timeout time.Duration) (
 		return nil, &HerdrError{Code: resp.Error.Code, Message: resp.Error.Message}
 	}
 	return resp.Result, nil
+}
+
+func (c *Client) exchangeRouted(line []byte, id, method string, params any, timeout time.Duration) (string, error) {
+	c.cfgMu.Lock()
+	relay := c.relay
+	c.cfgMu.Unlock()
+	if relay != nil && IsShortCall(method, params) {
+		if got := relay.Exchange(string(line), id, timeout); got.Sent {
+			return got.Line, got.Err
+		}
+	}
+	return c.exchange(line, method, timeout)
 }
 
 func (c *Client) exchange(line []byte, method string, timeout time.Duration) (string, error) {
@@ -300,4 +317,43 @@ func (c *Client) LastPong() (Pong, bool) {
 		return Pong{}, false
 	}
 	return *c.lastPong, true
+}
+
+type RemoteObserve struct {
+	SSHOpts    []string
+	Target     string
+	RemoteSock string
+	PathPrefix string
+}
+
+func (c *Client) SetRelay(r *Relay) {
+	c.cfgMu.Lock()
+	defer c.cfgMu.Unlock()
+	c.relay = r
+}
+
+func (c *Client) SetObserveProgram(program string) {
+	c.cfgMu.Lock()
+	defer c.cfgMu.Unlock()
+	c.observeBin = program
+}
+
+func (c *Client) SetObserveRemote(r *RemoteObserve) {
+	c.cfgMu.Lock()
+	defer c.cfgMu.Unlock()
+	c.observeRemote = r
+}
+
+func (c *Client) ObserveCmd(pane string, cols, rows uint32) ObserveCmd {
+	c.cfgMu.Lock()
+	remote, program := c.observeRemote, c.observeBin
+	c.cfgMu.Unlock()
+	if remote != nil {
+		script := RemoteScript(remote.PathPrefix, remote.RemoteSock, pane, cols, rows)
+		return RemoteObserveCmd(remote.SSHOpts, remote.Target, script)
+	}
+	if program == "" {
+		program = "herdr"
+	}
+	return LocalObserveCmd(program, c.socket, pane, cols, rows)
 }
