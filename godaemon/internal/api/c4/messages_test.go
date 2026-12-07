@@ -10,8 +10,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/env"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/routes"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/schemaguard"
 )
 
@@ -97,9 +98,9 @@ func (s *stubUpstream) ServeHTTP(w http.ResponseWriter, _ *http.Request) {
 func messagesChain(t *testing.T, d *sql.DB) (http.Handler, *stubUpstream) {
 	t.Helper()
 	up := &stubUpstream{}
-	env.Init(env.State{Upstream: up})
-	t.Cleanup(func() { env.Init(env.State{}) })
-	return chain(t, d), up
+	deps.Configure(deps.Deps{DB: d, UIToken: uiToken, Upstream: up})
+	t.Cleanup(deps.Reset)
+	return routes.Handler(http.NotFoundHandler()), up
 }
 
 func msgIDs(t *testing.T, body string) []string {
@@ -168,6 +169,9 @@ func TestLimitPagesFromTheNewestEndAndClampsToTheRange(t *testing.T) {
 	}
 	if got := msgIDs(t, do(h, "/api/bots/b1/messages?limit=99999", asUser()).Body.String()); len(got) != 8 {
 		t.Fatalf("limit=99999 should clamp to 500, got %v", got)
+	}
+	if got := msgIDs(t, do(h, "/api/bots/b1/messages?limit=2&limit=3", asUser()).Body.String()); len(got) != 3 {
+		t.Fatalf("repeated limit should use the last value, got %v", got)
 	}
 }
 
@@ -366,15 +370,15 @@ func TestUnknownBotIsNotFoundAndADeletedBotStillReadsItsHistory(t *testing.T) {
 
 func TestMessagesUnboundFailsClosed(t *testing.T) {
 	h, _ := messagesChain(t, messagesDB(t, ""))
-	Bind(nil)
+	deps.Reset()
 	if rec := do(h, "/api/bots/b1/messages", asUser()); rec.Code != http.StatusServiceUnavailable {
 		t.Fatalf("unbound = %d", rec.Code)
 	}
 }
 
-func TestAnonymousIsRejectedByTheMiddleware(t *testing.T) {
+func TestAnonymousIsForwardedToRustForItsOwnAnswer(t *testing.T) {
 	h, up := messagesChain(t, messagesDB(t, ""))
-	if rec := do(h, "/api/bots/b1/messages", nil); rec.Code != http.StatusUnauthorized || up.hits != 0 {
+	if rec := do(h, "/api/bots/b1/messages", nil); rec.Code != http.StatusTeapot || up.hits != 1 {
 		t.Fatalf("anonymous = %d hits=%d", rec.Code, up.hits)
 	}
 }

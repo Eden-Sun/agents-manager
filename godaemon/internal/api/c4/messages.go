@@ -13,9 +13,8 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/env"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/routes"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 )
 
 const (
@@ -29,7 +28,7 @@ const (
 )
 
 func init() {
-	routes.Register(http.MethodGet, "/api/bots/{id}/messages", http.HandlerFunc(messages))
+	deps.Route("/api/bots/{id}/messages", deps.UserAndProxiedBot, http.HandlerFunc(messages))
 }
 
 type message struct {
@@ -200,7 +199,7 @@ func messages(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	vals := r.URL.Query()
-	limit := messagesLimit(vals.Get("limit"))
+	limit := messagesLimit(lastValue(vals, "limit"))
 	before, err := beforeRowid(ctx, d, conv, lastValue(vals, "before"))
 	if err != nil {
 		if e, ok := err.(cursorError); ok {
@@ -262,7 +261,7 @@ func queryRows[T any](ctx context.Context, d *sql.DB, query string, args []any, 
 }
 
 func forwardMessages(w http.ResponseWriter, r *http.Request) {
-	env.Proxy(w, r)
+	deps.Proxy(w, r)
 }
 
 func conversationOf(ctx context.Context, d *sql.DB, botID string) (string, error) {
