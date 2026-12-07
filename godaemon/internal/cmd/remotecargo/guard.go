@@ -9,12 +9,13 @@ import (
 //go:embed guard.sh
 var guardTemplate string
 
+var defaultLoadavg = "/proc/loadavg"
+
 const (
 	exitQueueFull   = 75
 	sshFailed       = 255
 	autoReserveKB   = 8 * 1024 * 1024
 	autoPerJobKB    = 14 * 1024 * 1024
-	defaultLoadavg  = "/proc/loadavg"
 	lowDiskDefault  = 25
 	sharedWaitSecs  = 15 * 60
 	queueWaitSecs   = 3
