@@ -4,6 +4,10 @@ import (
 	"encoding/json"
 	"io/fs"
 	"net/http"
+	"path"
+	"strings"
+
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/routes"
 )
 
 const indexFile = "index.html"
@@ -13,11 +17,30 @@ type health struct {
 	Impl string `json:"impl"`
 }
 
-func New(web fs.FS) http.Handler {
-	mux := http.NewServeMux()
-	mux.HandleFunc("GET /healthz", healthz)
-	mux.Handle("GET /", webHandler(web))
-	return mux
+func New(web fs.FS, upstream http.Handler) http.Handler {
+	return routes.Handler(webOrUpstream(web, upstream))
+}
+
+func webOrUpstream(web fs.FS, upstream http.Handler) http.Handler {
+	root := webHandler(web)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet && r.Method != http.MethodHead {
+			upstream.ServeHTTP(w, r)
+			return
+		}
+		name := strings.TrimPrefix(path.Clean("/"+r.URL.Path), "/")
+		if name == "" {
+			root.ServeHTTP(w, r)
+			return
+		}
+		if fs.ValidPath(name) {
+			if info, err := fs.Stat(web, name); err == nil && !info.IsDir() {
+				root.ServeHTTP(w, r)
+				return
+			}
+		}
+		upstream.ServeHTTP(w, r)
+	})
 }
 
 func healthz(w http.ResponseWriter, _ *http.Request) {

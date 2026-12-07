@@ -5,6 +5,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"os"
@@ -14,27 +15,45 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/cli"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/proxy"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/server"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/webui"
 )
 
 const (
-	defaultPort = 7791
-	rustPort    = 7788
+	defaultPort     = 7791
+	rustPort        = 7788
+	defaultUpstream = "http://127.0.0.1:7788"
 )
 
 func main() {
+	if code, ok := dispatch(os.Args[1:], os.Stdin, os.Stdout, os.Stderr); ok {
+		os.Exit(code)
+	}
 	if err := run(os.Args[1:]); err != nil {
 		fmt.Fprintln(os.Stderr, "agents-managerd-go:", err)
 		os.Exit(1)
 	}
 }
 
+func dispatch(args []string, stdin io.Reader, stdout, stderr io.Writer) (int, bool) {
+	if len(args) == 0 {
+		return 0, false
+	}
+	sub, ok := cli.Lookup(args[0])
+	if !ok {
+		return 0, false
+	}
+	return sub(args[1:], stdin, stdout, stderr), true
+}
+
 func run(args []string) error {
 	flags := flag.NewFlagSet("agents-managerd-go", flag.ContinueOnError)
 	port := flags.Int("port", defaultPort, "listen port on 127.0.0.1 (7788 is reserved for the Rust daemon)")
 	dataDir := flags.String("data-dir", defaultDataDir(), "directory holding config.toml")
+	upstream := flags.String("upstream", defaultUpstream, "Rust daemon base URL that receives every unregistered route")
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
@@ -51,10 +70,14 @@ func run(args []string) error {
 	if err != nil {
 		return err
 	}
+	up, err := proxy.New(*upstream)
+	if err != nil {
+		return err
+	}
 
 	srv := &http.Server{
 		Addr:              net.JoinHostPort("127.0.0.1", strconv.Itoa(*port)),
-		Handler:           server.New(web),
+		Handler:           server.New(web, up),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)

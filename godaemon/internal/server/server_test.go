@@ -8,6 +8,11 @@ import (
 	"testing/fstest"
 )
 
+var upstream = http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	w.WriteHeader(http.StatusTeapot)
+	_, _ = w.Write([]byte("rust"))
+})
+
 func get(t *testing.T, h http.Handler, path string) *httptest.ResponseRecorder {
 	t.Helper()
 	rec := httptest.NewRecorder()
@@ -16,7 +21,7 @@ func get(t *testing.T, h http.Handler, path string) *httptest.ResponseRecorder {
 }
 
 func TestHealthz(t *testing.T) {
-	rec := get(t, New(fstest.MapFS{}), "/healthz")
+	rec := get(t, New(fstest.MapFS{}, upstream), "/healthz")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200", rec.Code)
 	}
@@ -27,7 +32,7 @@ func TestHealthz(t *testing.T) {
 
 func TestRootServesIndexWhenBuilt(t *testing.T) {
 	web := fstest.MapFS{"index.html": {Data: []byte("<!doctype html>agm")}}
-	rec := get(t, New(web), "/")
+	rec := get(t, New(web, upstream), "/")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200", rec.Code)
 	}
@@ -38,8 +43,22 @@ func TestRootServesIndexWhenBuilt(t *testing.T) {
 }
 
 func TestRootIs503WithoutDist(t *testing.T) {
-	rec := get(t, New(fstest.MapFS{".gitkeep": {}}), "/")
+	rec := get(t, New(fstest.MapFS{".gitkeep": {}}, upstream), "/")
 	if rec.Code != http.StatusServiceUnavailable {
 		t.Fatalf("status = %d, want 503", rec.Code)
+	}
+}
+
+func TestUnregisteredRoutesGoUpstream(t *testing.T) {
+	web := fstest.MapFS{"index.html": {Data: []byte("agm")}, "assets/app.js": {Data: []byte("js")}}
+	h := New(web, upstream)
+	if rec := get(t, h, "/api/state"); rec.Code != http.StatusTeapot || rec.Body.String() != "rust" {
+		t.Fatalf("/api/state = %d %q, want upstream", rec.Code, rec.Body.String())
+	}
+	if rec := get(t, h, "/assets/app.js"); rec.Body.String() != "js" {
+		t.Fatalf("embedded asset = %q, want js", rec.Body.String())
+	}
+	if rec := get(t, h, "/assets/missing.js"); rec.Code != http.StatusTeapot {
+		t.Fatalf("missing asset = %d, want upstream", rec.Code)
 	}
 }

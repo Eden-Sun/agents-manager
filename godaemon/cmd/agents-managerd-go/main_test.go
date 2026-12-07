@@ -1,10 +1,14 @@
 package main
 
 import (
+	"bytes"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/cli"
 )
 
 func TestRunRefusesRustPort(t *testing.T) {
@@ -35,5 +39,31 @@ func TestRunRejectsInvalidConfig(t *testing.T) {
 	}
 	if err := run([]string{"--port", "7791", "--data-dir", dir}); err == nil {
 		t.Fatal("invalid config.toml must abort startup")
+	}
+}
+
+func TestDispatchRunsRegisteredSubcommand(t *testing.T) {
+	cli.Register("main-test-sub", func(args []string, _ io.Reader, stdout, _ io.Writer) int {
+		_, _ = io.WriteString(stdout, strings.Join(args, ","))
+		return 3
+	})
+	var out bytes.Buffer
+	code, ok := dispatch([]string{"main-test-sub", "a", "b"}, nil, &out, io.Discard)
+	if !ok || code != 3 || out.String() != "a,b" {
+		t.Fatalf("dispatch = (%d, %v) out=%q", code, ok, out.String())
+	}
+}
+
+func TestDispatchLeavesServeArgsAlone(t *testing.T) {
+	for _, args := range [][]string{nil, {"--port", "7791"}, {"no-such-sub"}} {
+		if _, ok := dispatch(args, nil, io.Discard, io.Discard); ok {
+			t.Fatalf("dispatch(%v) must fall through to serve", args)
+		}
+	}
+}
+
+func TestRunRejectsBadUpstream(t *testing.T) {
+	if err := run([]string{"--upstream", "not-a-url", "--data-dir", t.TempDir()}); err == nil {
+		t.Fatal("a bad --upstream must abort startup")
 	}
 }
