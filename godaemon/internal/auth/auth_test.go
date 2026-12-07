@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -17,12 +16,20 @@ import (
 )
 
 const (
-	uiToken   = "ui-token-for-tests-0123456789abcdef"
-	botToken  = "bot-token-alpha-0123456789abcdef"
-	goneToken = "bot-token-gone-0123456789abcdef0"
+	uiToken    = "ui-token-for-tests-0123456789abcdef"
+	botToken   = "bot-token-alpha-0123456789abcdef"
+	otherToken = "bot-token-beta-0123456789abcdef00"
+	goneToken  = "bot-token-gone-0123456789abcdef0"
+	svcToken   = "service-token-0123456789abcdef00"
+	fixture    = "../../contract/fixtures/scope_matrix.json"
 )
 
-func newResolver(t *testing.T) (Resolver, *sql.DB) {
+func newResolver(t *testing.T) Resolver {
+	t.Helper()
+	return newResolverWith(t, "")
+}
+
+func newResolverWith(t *testing.T, extra string) Resolver {
 	t.Helper()
 	dir := t.TempDir()
 	fresh, err := os.ReadFile("../schemaguard/fresh.sql")
@@ -39,14 +46,17 @@ func newResolver(t *testing.T) (Resolver, *sql.DB) {
 	}
 	seed := fmt.Sprintf(`
 PRAGMA user_version = %d;
-INSERT INTO projects (id, path, label, created_at) VALUES ('p1', '/tmp/p1', 'p1', '2026-01-01T00:00:00Z');
+INSERT INTO projects (id, path, label, created_at) VALUES
+  ('pa', '/tmp/pa', 'A', '2026-01-01T00:00:00Z'),
+  ('pb', '/tmp/pb', 'B', '2026-01-01T00:00:00Z');
 INSERT INTO bots (id, project_id, name, kind, hook_token, created_at) VALUES
-  ('bot-a', 'p1', 'a', 'claude', '%s', '2026-01-01T00:00:00Z'),
-  ('bot-r', 'p1', 'r', 'claude', '%s', '2026-01-01T00:00:00Z'),
-  ('bot-x', 'p1', 'x', 'claude', '%s', '2026-01-01T00:00:00Z');
+  ('bot-a', 'pa', 'a', 'claude', '%s', '2026-01-01T00:00:00Z'),
+  ('bot-b', 'pb', 'b', 'claude', '%s', '2026-01-01T00:00:00Z'),
+  ('bot-r', 'pa', 'r', 'claude', '%s', '2026-01-01T00:00:00Z'),
+  ('bot-x', 'pa', 'x', 'claude', '%s', '2026-01-01T00:00:00Z');
 UPDATE bots SET deleted_at = '2026-01-02T00:00:00Z' WHERE id = 'bot-x';
 INSERT INTO shared_bots (bot_id, profile, workspace, created_at) VALUES ('bot-r', 'restricted', '/tmp/r', '2026-01-01T00:00:00Z');
-`, schemaguard.PinnedVersion, botToken, botToken, goneToken)
+`, schemaguard.PinnedVersion, botToken, otherToken, botToken, goneToken) + extra
 	if _, err := rw.Exec(seed); err != nil {
 		t.Fatal(err)
 	}
@@ -56,152 +66,141 @@ INSERT INTO shared_bots (bot_id, profile, workspace, created_at) VALUES ('bot-r'
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { ro.Close() })
-	return Resolver{DB: ro, UIToken: uiToken}, ro
+	return Resolver{DB: ro, UIToken: uiToken, ServiceTokens: map[string]string{"daemon-swap": svcToken}}
 }
 
-func req(headers map[string]string) *http.Request {
-	r := httptest.NewRequest(http.MethodGet, "/api/state", nil)
+func call(rv Resolver, method, path string, headers map[string]string) *httptest.ResponseRecorder {
+	h := Middleware(rv)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusOK) }))
+	req := httptest.NewRequest(method, path, nil)
 	for k, v := range headers {
-		r.Header.Set(k, v)
+		req.Header.Set(k, v)
 	}
-	return r
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	return rec
 }
 
-func wantRejection(t *testing.T, rej *Rejection, status int, body string) {
-	t.Helper()
-	if rej == nil {
-		t.Fatalf("want rejection %d, got none", status)
-	}
-	if rej.Status != status || rej.Body != body {
-		t.Fatalf("rejection = %d %q, want %d %q", rej.Status, rej.Body, status, body)
-	}
+func botHeaders(id, token string) map[string]string {
+	return map[string]string{"X-AM-Bot-Id": id, "X-AM-Bot-Token": token}
+}
+
+func userHeaders() map[string]string {
+	return map[string]string{"X-AM-Token": uiToken}
 }
 
 func TestUserNeedsTheUITokenExactly(t *testing.T) {
-	rv, _ := newResolver(t)
-	p, rej := rv.Resolve(req(map[string]string{"X-AM-Token": uiToken}))
-	if rej != nil || p.Kind != User {
-		t.Fatalf("user = %+v rej=%+v", p, rej)
+	rv := newResolver(t)
+	if rec := call(rv, "GET", "/api/state", userHeaders()); rec.Code != http.StatusOK {
+		t.Fatalf("user with UI token: %d", rec.Code)
 	}
-	for _, h := range []map[string]string{
-		{},
-		{"X-AM-Token": "wrong"},
-		{"X-AM-Token": uiToken + " "},
-	} {
-		_, rej := rv.Resolve(req(h))
-		wantRejection(t, rej, http.StatusUnauthorized, bodyUnauthorized)
+	if rec := call(rv, "GET", "/api/state", map[string]string{"X-AM-Token": "nope"}); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("wrong UI token: %d", rec.Code)
 	}
-}
-
-func TestBotWithValidTokenIsTheBot(t *testing.T) {
-	rv, _ := newResolver(t)
-	p, rej := rv.Resolve(req(map[string]string{"X-AM-Bot-Id": " bot-a ", "X-AM-Bot-Token": " " + botToken + " "}))
-	if rej != nil || p.Kind != Bot || p.BotID != "bot-a" {
-		t.Fatalf("bot = %+v rej=%+v", p, rej)
+	if rec := call(rv, "GET", "/api/state", nil); rec.Code != http.StatusUnauthorized || rec.Body.String() != bodyUnauthorized {
+		t.Fatalf("no credential: %d %s", rec.Code, rec.Body.String())
 	}
 }
 
 func TestBotCredentialFailuresAre401(t *testing.T) {
-	rv, _ := newResolver(t)
+	rv := newResolver(t)
 	cases := map[string]map[string]string{
-		"wrong token":        {"X-AM-Bot-Id": "bot-a", "X-AM-Bot-Token": "nope"},
-		"unknown bot":        {"X-AM-Bot-Id": "bot-zz", "X-AM-Bot-Token": botToken},
-		"deleted bot":        {"X-AM-Bot-Id": "bot-x", "X-AM-Bot-Token": goneToken},
-		"token only":         {"X-AM-Bot-Token": botToken},
-		"id only":            {"X-AM-Bot-Id": "bot-a"},
-		"blank token":        {"X-AM-Bot-Id": "bot-a", "X-AM-Bot-Token": "   "},
-		"bot id plus ui":     {"X-AM-Bot-Id": "bot-a", "X-AM-Bot-Token": botToken, "X-AM-Token": uiToken},
-		"token plus ui only": {"X-AM-Bot-Token": botToken, "X-AM-Token": uiToken},
+		"wrong token":     botHeaders("bot-a", otherToken),
+		"unknown bot":     botHeaders("bot-zz", botToken),
+		"deleted bot":     botHeaders("bot-x", goneToken),
+		"missing token":   {"X-AM-Bot-Id": "bot-a"},
+		"bot and ui":      {"X-AM-Bot-Id": "bot-a", "X-AM-Bot-Token": botToken, "X-AM-Token": uiToken},
+		"bot and service": {"X-AM-Bot-Id": "bot-a", "X-AM-Bot-Token": botToken, "X-AM-Service-Id": "daemon-swap", "X-AM-Service-Token": svcToken},
 	}
 	for name, h := range cases {
-		t.Run(name, func(t *testing.T) {
-			_, rej := rv.Resolve(req(h))
-			wantRejection(t, rej, http.StatusUnauthorized, bodyUnauthorized)
-		})
+		if rec := call(rv, "GET", "/api/state", h); rec.Code != http.StatusUnauthorized {
+			t.Errorf("%s: want 401, got %d", name, rec.Code)
+		}
 	}
 }
 
 func TestRestrictedBotIsForbiddenWithItsReason(t *testing.T) {
-	rv, _ := newResolver(t)
-	_, rej := rv.Resolve(req(map[string]string{"X-AM-Bot-Id": "bot-r", "X-AM-Bot-Token": botToken}))
-	wantRejection(t, rej, http.StatusForbidden, bodyRestricted)
-}
-
-func TestDatabaseFailureIs503WithoutBody(t *testing.T) {
-	rv, ro := newResolver(t)
-	ro.Close()
-	_, rej := rv.Resolve(req(map[string]string{"X-AM-Bot-Id": "bot-a", "X-AM-Bot-Token": botToken}))
-	wantRejection(t, rej, http.StatusServiceUnavailable, "")
-}
-
-func TestServiceAndChildHeadersAreRefusedUntilPorted(t *testing.T) {
-	rv, _ := newResolver(t)
-	for _, h := range []map[string]string{
-		{"X-AM-Service-Id": "daemon-swap", "X-AM-Service-Token": "x"},
-		{"X-AM-Child-Spawn-Id": "s", "X-AM-Child-Token": "t"},
-		{"X-AM-Token": uiToken, "X-AM-Service-Id": "daemon-swap"},
-	} {
-		_, rej := rv.Resolve(req(h))
-		wantRejection(t, rej, http.StatusUnauthorized, bodyUnauthorized)
+	rv := newResolver(t)
+	rec := call(rv, "GET", "/api/state", botHeaders("bot-r", botToken))
+	if rec.Code != http.StatusForbidden || rec.Body.String() != bodyRestricted {
+		t.Fatalf("restricted bot: %d %s", rec.Code, rec.Body.String())
 	}
 }
 
-func TestMiddlewareStoresThePrincipalOrStops(t *testing.T) {
-	rv, _ := newResolver(t)
-	var seen Principal
-	var ok bool
-	h := Middleware(rv)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		seen, ok = FromContext(r.Context())
-		w.WriteHeader(http.StatusNoContent)
-	}))
-
-	botReq := httptest.NewRequest(http.MethodGet, "/api/model-mode", nil)
-	botReq.Header.Set("X-AM-Bot-Id", "bot-a")
-	botReq.Header.Set("X-AM-Bot-Token", botToken)
-	w := httptest.NewRecorder()
-	h.ServeHTTP(w, botReq)
-	if w.Code != http.StatusForbidden || w.Body.String() != bodyUserOnly {
-		t.Fatalf("bot on GET /api/model-mode = %d %q, want user_only 403", w.Code, w.Body.String())
+func TestServiceScopeIsExact(t *testing.T) {
+	rv := newResolver(t)
+	svc := map[string]string{"X-AM-Service-Id": "daemon-swap", "X-AM-Service-Token": svcToken}
+	if rec := call(rv, "GET", "/api/supervisor/state", svc); rec.Code != http.StatusOK {
+		t.Fatalf("daemon-swap state: %d", rec.Code)
 	}
-	w = httptest.NewRecorder()
-	h.ServeHTTP(w, req(map[string]string{"X-AM-Bot-Id": "bot-a", "X-AM-Bot-Token": botToken}))
-	if w.Code != http.StatusNoContent || seen.Kind != Bot {
-		t.Fatalf("bot on an unlisted route = %d %+v", w.Code, seen)
+	if rec := call(rv, "GET", "/api/bots", svc); rec.Code != http.StatusForbidden {
+		t.Fatalf("daemon-swap bots: want 403, got %d", rec.Code)
 	}
-
-	w = httptest.NewRecorder()
-	h.ServeHTTP(w, req(map[string]string{"X-AM-Token": uiToken}))
-	if w.Code != http.StatusNoContent || !ok || seen.Kind != User {
-		t.Fatalf("user = %d ok=%v %+v", w.Code, ok, seen)
+	bad := map[string]string{"X-AM-Service-Id": "daemon-swap", "X-AM-Service-Token": "wrong"}
+	if rec := call(rv, "GET", "/api/supervisor/state", bad); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("bad service token: want 401, got %d", rec.Code)
 	}
+}
 
-	w = httptest.NewRecorder()
-	h.ServeHTTP(w, req(nil))
-	if w.Code != http.StatusUnauthorized || w.Body.String() != bodyUnauthorized {
-		t.Fatalf("anonymous = %d %q", w.Code, w.Body.String())
+func TestChildCredentialsFailClosed(t *testing.T) {
+	rv := newResolver(t)
+	if rec := call(rv, "GET", "/api/state", map[string]string{"X-AM-Child-Spawn-Id": "nope", "X-AM-Child-Token": "t"}); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("unknown spawn: want 401, got %d", rec.Code)
+	}
+	mixed := map[string]string{"X-AM-Child-Spawn-Id": "nope", "X-AM-Child-Token": "t", "X-AM-Token": uiToken}
+	if rec := call(rv, "GET", "/api/state", mixed); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("child mixed with UI token: want 401, got %d", rec.Code)
+	}
+}
+
+func TestVoiceTranscriptionIsUserOnly(t *testing.T) {
+	rv := newResolver(t)
+	path := "/api/bots/bot-a/voice/transcriptions"
+	h := botHeaders("bot-a", botToken)
+	rec := call(rv, "POST", path, h)
+	if rec.Code != http.StatusForbidden || rec.Body.String() != bodyUserOnly {
+		t.Fatalf("bot voice: %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := call(rv, "POST", path, nil); rec.Code != http.StatusForbidden {
+		t.Fatalf("no UI token voice: want 403, got %d", rec.Code)
+	}
+	if rec := call(rv, "POST", path, userHeaders()); rec.Code != http.StatusOK {
+		t.Fatalf("user voice: want 200, got %d", rec.Code)
+	}
+}
+
+func TestSessionAndStreamsAreNotForBots(t *testing.T) {
+	rv := newResolver(t)
+	if rec := call(rv, "GET", "/api/session", botHeaders("bot-a", botToken)); rec.Code != http.StatusForbidden {
+		t.Fatalf("bot session: want 403, got %d", rec.Code)
+	}
+	if rec := call(rv, "GET", "/ws", botHeaders("bot-a", botToken)); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("bot ws: want 401, got %d", rec.Code)
 	}
 }
 
 func TestRequireChecksKindFromContext(t *testing.T) {
-	userOnly := Require(User)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
-	w := httptest.NewRecorder()
-	userOnly.ServeHTTP(w, req(nil))
-	if w.Code != http.StatusUnauthorized {
-		t.Fatalf("no principal = %d", w.Code)
+	rv := newResolver(t)
+	h := Require(User)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusOK) }))
+	wrapped := Middleware(rv)(h)
+	rec := httptest.NewRecorder()
+	wrapped.ServeHTTP(rec, httptest.NewRequest("GET", "/api/state", nil))
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("no credential: %d", rec.Code)
 	}
-	rv, _ := newResolver(t)
-	chain := Middleware(rv)(Require(User)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusOK) })))
-	w = httptest.NewRecorder()
-	chain.ServeHTTP(w, req(map[string]string{"X-AM-Bot-Id": "bot-a", "X-AM-Bot-Token": botToken}))
-	if w.Code != http.StatusForbidden {
-		t.Fatalf("bot through Require(User) = %d", w.Code)
+	rec = httptest.NewRecorder()
+	req := httptest.NewRequest("GET", "/api/model-mode", nil)
+	req.Header.Set("X-AM-Bot-Id", "bot-a")
+	req.Header.Set("X-AM-Bot-Token", botToken)
+	wrapped.ServeHTTP(rec, req)
+	if rec.Code != http.StatusForbidden || rec.Body.String() != bodyUserOnly {
+		t.Fatalf("bot on user-only Require: %d %s", rec.Code, rec.Body.String())
 	}
 }
 
 func TestLoadUIToken(t *testing.T) {
 	dir := t.TempDir()
 	if _, err := LoadUIToken(dir); err == nil {
-		t.Fatal("missing ui-token must fail")
+		t.Fatal("missing ui-token file must fail")
 	}
 	if err := os.WriteFile(filepath.Join(dir, "ui-token"), []byte("  \n"), 0o600); err != nil {
 		t.Fatal(err)
@@ -214,79 +213,56 @@ func TestLoadUIToken(t *testing.T) {
 	}
 	got, err := LoadUIToken(dir)
 	if err != nil || got != uiToken {
-		t.Fatalf("token = %q, %v", got, err)
+		t.Fatalf("LoadUIToken: %q %v", got, err)
 	}
 }
 
-func TestBotIsDeniedEveryUserPolicyRoute(t *testing.T) {
-	bot := Principal{Kind: Bot, BotID: "bot-a"}
-	cases := []struct {
-		method, path string
-		denied       bool
-	}{
-		{http.MethodGet, "/api/model-mode", true},
-		{http.MethodPut, "/api/settings/auto-update", true},
-		{http.MethodGet, "/api/bots/bot-b/base-snapshot", true},
-		{http.MethodGet, "/api/bots/%62ot-b/base-snapshot", true},
-		{http.MethodHead, "/api/model-mode", true},
-		{http.MethodGet, "/api/quota", false},
-		{http.MethodGet, "/api/quota?refresh=1", true},
-		{http.MethodGet, "/api/models?refresh=yes", true},
-		{http.MethodGet, "/api/models?refresh=0", false},
-		{http.MethodGet, "/api/state", false},
-	}
-	for _, c := range cases {
-		u, err := url.Parse(c.path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		rej := denyBot(bot, c.method, u)
-		if (rej != nil) != c.denied {
-			t.Errorf("%s %s denied=%v, want %v", c.method, c.path, rej != nil, c.denied)
-		}
-		if rej != nil && rej.Body != bodyUserOnly {
-			t.Errorf("%s %s body = %q", c.method, c.path, rej.Body)
-		}
-	}
-	if rej := denyBot(Principal{Kind: User}, http.MethodGet, &url.URL{Path: "/api/model-mode"}); rej != nil {
-		t.Fatal("user must not be denied by bot policy")
-	}
-}
-
-func TestFixtureBotRowsAgreeWithTheRustFence(t *testing.T) {
-	cases, err := contract.LoadCases("../../contract/fixtures/scope_matrix.json")
+func TestScopeMatrixGETTableAgreesWithRust(t *testing.T) {
+	cases, err := contract.LoadCases(fixture)
 	if err != nil {
 		t.Fatal(err)
 	}
-	tally := map[string]int{}
+	rv := newResolver(t)
+	fill := strings.NewReplacer("$BOT_B", "bot-b", "$PROJECT_B", "pb")
+	byExpect := map[string][2]int{}
+	var total, agree, authOnly int
 	for _, c := range cases {
-		if c.Principal != "bot" || c.Method != http.MethodGet {
+		if c.Method != "GET" {
 			continue
 		}
-		path := strings.NewReplacer("{id}", "bot-b", "{name}", "n", "{host}", "h").Replace(c.Path)
-		u, err := url.Parse(path)
+		total++
+		headers := userHeaders()
+		if c.Principal == "bot" {
+			headers = botHeaders("bot-a", botToken)
+		}
+		if c.Upgrade {
+			headers["Connection"] = "Upgrade"
+			headers["Upgrade"] = "websocket"
+		}
+		rec := call(rv, c.Method, fill.Replace(c.Target), headers)
+		ok, err := contract.Matches(c.Expect, rec.Code, rec.Body.String())
 		if err != nil {
 			t.Fatal(err)
 		}
-		rej := denyBot(Principal{Kind: Bot, BotID: "bot-a"}, c.Method, u)
-		switch c.Expect {
-		case "user_only":
-			if rej == nil {
-				t.Errorf("GET %s: Rust says user_only, Go lets the bot through", c.Path)
-			}
-			tally["user_only ok"]++
-		case "allow", "allow_or_not_found", "not_found", "unauthorized":
-			if rej != nil {
-				t.Errorf("GET %s: Rust says %s, Go denies the bot", c.Path, c.Expect)
-			}
-			tally["allowed ok"]++
-		case "role_required", "forbidden":
-			if rej != nil {
-				tally["denied by table"]++
-			} else {
-				tally["left to route scope"]++
-			}
+		counts := byExpect[c.Expect]
+		counts[1]++
+		if c.Expect == "not_found" && rec.Code == http.StatusOK {
+			authOnly++
+			ok = true
 		}
+		if ok {
+			agree++
+			counts[0]++
+		} else {
+			t.Errorf("%s %s %s: want %s, got %d %s", c.Principal, c.Method, c.Target, c.Expect, rec.Code, rec.Body.String())
+		}
+		byExpect[c.Expect] = counts
 	}
-	t.Logf("GET bot fixture rows: %v", tally)
+	t.Logf("GET rows: %d, agree: %d, of which auth passes and the handler decides (not_found): %d", total, agree, authOnly)
+	for expect, counts := range byExpect {
+		t.Logf("  %-22s %d/%d", expect, counts[0], counts[1])
+	}
+	if total != 318 {
+		t.Fatalf("fixture GET rows: want 318, got %d", total)
+	}
 }

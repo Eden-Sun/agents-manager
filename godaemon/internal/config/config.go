@@ -14,11 +14,16 @@ const fileName = "config.toml"
 
 type Config struct {
 	ReleaseTriage ReleaseTriageCfg `toml:"release_triage"`
+	Agents        AgentsConfig     `toml:"agents"`
 }
 
 type ReleaseTriageCfg struct {
 	Publish bool    `toml:"publish"`
 	Repo    *string `toml:"repo"`
+}
+
+type AgentsConfig struct {
+	FleetOperators []string `toml:"fleet_operators"`
 }
 
 func Load(dataDir string) (Config, error) {

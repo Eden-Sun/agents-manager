@@ -10,10 +10,7 @@ type principalKey struct{}
 func Middleware(rv Resolver) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			p, rej := rv.Resolve(r)
-			if rej == nil {
-				rej = denyBot(p, r.Method, r.URL)
-			}
+			p, rej := rv.Authorize(r)
 			if rej != nil {
 				writeRejection(w, rej)
 				return

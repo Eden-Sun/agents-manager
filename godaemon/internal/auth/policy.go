@@ -20,8 +20,6 @@ type routePolicy struct {
 	policy  policy
 }
 
-const bodyUserOnly = `{"error":"forbidden","reason":"user_only"}`
-
 func policyFor(method string, u *url.URL) (policy, bool) {
 	if method == http.MethodGet || method == http.MethodHead {
 		if queryRequiresUser(u) {
@@ -58,8 +56,8 @@ func patternMatches(pattern, escaped string) bool {
 		return false
 	}
 	for i := range want {
-		seg, err := url.PathUnescape(got[i])
-		if err != nil {
+		seg, ok := decodeSegment(got[i])
+		if !ok {
 			return false
 		}
 		isParam := strings.HasPrefix(want[i], "{") && strings.HasSuffix(want[i], "}")
@@ -71,14 +69,4 @@ func patternMatches(pattern, escaped string) bool {
 		}
 	}
 	return true
-}
-
-func denyBot(p Principal, method string, u *url.URL) *Rejection {
-	if p.Kind != Bot {
-		return nil
-	}
-	if _, ok := policyFor(method, u); ok {
-		return &Rejection{Status: http.StatusForbidden, Body: bodyUserOnly}
-	}
-	return nil
 }

@@ -1,0 +1,81 @@
+package auth
+
+import (
+	"net/http"
+	"strings"
+	"testing"
+)
+
+const exceptionSeed = `
+INSERT INTO projects (id, path, label, created_at, mode) VALUES ('pe', '/tmp/pe', 'E', '2026-01-01T00:00:00Z', 'expert');
+INSERT INTO bots (id, project_id, name, kind, hook_token, created_at, role) VALUES
+  ('bot-m', 'pe', 'm', 'claude', 'tok-m-0123456789abcdef0123456789', '2026-01-01T00:00:00Z', 'manager'),
+  ('bot-e', 'pe', 'e', 'claude', 'tok-e-0123456789abcdef0123456789', '2026-01-01T00:00:00Z', 'executor'),
+  ('bot-f', 'pa', 'f', 'claude', 'tok-f-0123456789abcdef0123456789', '2026-01-01T00:00:00Z', NULL),
+  ('bot-p', 'pa', 'p', 'claude', 'tok-p-0123456789abcdef0123456789', '2026-01-01T00:00:00Z', NULL);
+INSERT INTO supervisors (id, bot_id, project_id, created_at, updated_at) VALUES ('AGM', 'bot-p', 'pa', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z');
+INSERT INTO conversations (id, bot_id, created_at) VALUES ('conv-a', 'bot-a', '2026-01-01T00:00:00Z');
+INSERT INTO turns (id, conversation_id, origin, status, created_at) VALUES ('t-q', 'conv-a', 'external', 'queued', '2026-01-01T00:00:00Z');
+INSERT INTO messages (id, conversation_id, turn_id, role, content, source, incomplete, created_at, relay_unverified, keep_warm, relay_from)
+  VALUES ('m-1', 'conv-a', 't-q', 'user', 'hi', 'web', 0, '2026-01-01T00:00:00Z', 0, 0, 'bot-b');
+`
+
+func withFleet(rv Resolver, ids ...string) Resolver {
+	rv.FleetOperators = ids
+	return rv
+}
+
+func TestFleetOperatorReachesOtherProjectsOnlyWhenListed(t *testing.T) {
+	rv := withFleet(newResolverWith(t, exceptionSeed), "bot-f")
+	if rec := call(rv, "PATCH", "/api/projects/pb", botHeaders("bot-f", "tok-f-0123456789abcdef0123456789")); rec.Code != http.StatusOK {
+		t.Fatalf("listed fleet operator PATCH project: want 200, got %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := call(rv, "POST", "/api/bots/bot-b/start", botHeaders("bot-f", "tok-f-0123456789abcdef0123456789")); rec.Code != http.StatusOK {
+		t.Fatalf("listed fleet operator start bot-b: want 200, got %d %s", rec.Code, rec.Body.String())
+	}
+	unlisted := newResolverWith(t, exceptionSeed)
+	if rec := call(unlisted, "PATCH", "/api/projects/pb", botHeaders("bot-f", "tok-f-0123456789abcdef0123456789")); rec.Code != http.StatusForbidden {
+		t.Fatalf("unlisted fleet operator PATCH project: want 403, got %d", rec.Code)
+	}
+}
+
+func TestExpertManagerReachesItsMembersBaseSnapshot(t *testing.T) {
+	rv := newResolverWith(t, exceptionSeed)
+	mgr := botHeaders("bot-m", "tok-m-0123456789abcdef0123456789")
+	if rec := call(rv, "GET", "/api/bots/bot-e/base-snapshot", mgr); rec.Code != http.StatusOK {
+		t.Fatalf("manager reads member base-snapshot: want 200, got %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := call(rv, "GET", "/api/bots/bot-b/base-snapshot", mgr); rec.Code != http.StatusForbidden {
+		t.Fatalf("manager reads foreign base-snapshot: want 403, got %d", rec.Code)
+	}
+}
+
+func TestAGMRoleBotPassesTheGate(t *testing.T) {
+	rv := newResolverWith(t, exceptionSeed)
+	if rec := call(rv, "GET", "/api/supervisor/state", botHeaders("bot-p", "tok-p-0123456789abcdef0123456789")); rec.Code != http.StatusOK {
+		t.Fatalf("AGM role bot on gated route: want 200, got %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := call(rv, "GET", "/api/supervisor/state", botHeaders("bot-a", botToken)); rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "role_required") {
+		t.Fatalf("plain bot on gated route: want role_required, got %d %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestSenderMayWithdrawItsOwnQueuedRelay(t *testing.T) {
+	rv := newResolverWith(t, exceptionSeed)
+	if rec := call(rv, "POST", "/api/turns/t-q/withdraw", botHeaders("bot-b", otherToken)); rec.Code != http.StatusOK {
+		t.Fatalf("sender withdraws its queued relay: want 200, got %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := call(rv, "POST", "/api/turns/t-q/withdraw", botHeaders("bot-f", "tok-f-0123456789abcdef0123456789")); rec.Code != http.StatusForbidden {
+		t.Fatalf("non-sender withdraws: want 403, got %d", rec.Code)
+	}
+}
+
+func TestScheduleReadIsLimitedToTheHomeProject(t *testing.T) {
+	rv := newResolverWith(t, exceptionSeed)
+	if rec := call(rv, "GET", "/api/projects/pa/schedules", botHeaders("bot-a", botToken)); rec.Code != http.StatusOK {
+		t.Fatalf("own project schedules: want 200, got %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := call(rv, "GET", "/api/projects/pb/schedules", botHeaders("bot-a", botToken)); rec.Code != http.StatusForbidden {
+		t.Fatalf("foreign project schedules: want 403, got %d", rec.Code)
+	}
+}
