@@ -165,6 +165,7 @@
 
 ## 額度
 
+- **AGY 2 列，5h／7d 合併成雙膠囊；Claude 與 Codex 維持原樣（2026-12-07 使用者）**：AGY 格子與 popover 都是兩列：上列 `G`（Gemini 5h／7d 雙膠囊，上 5h、下 7d，各帶 pace 黑點），下列 `C`（Claude／GPT 5h／7d 雙膠囊）。popover 的兩列都帶 `5h XX%`、`7d YY%` 晶片與較早的重置時刻，完整重置時刻在 title。Argon `Ar` 仍是獨立一條、只在有讀數時出現。Claude 維持三條獨立單條 `5h`／`7d`／`F`（有 Fable 才顯示），Codex 維持 `5h`／`7d` 兩條，皆不合併。雙膠囊的兩半與填色各自是完整膠囊（`border-radius: 999px`），中間留縫：popover 1.5px、側欄緊湊 1px、手機 popover 1px、手機側欄 0.75px，避免同色時黏成一塊階梯。手機 header 仍是緊湊卡片，沿用既有規則。
 - **codex 重置券顯示每張的到期日，並在到期前一天提示（2026-11-07 使用者）**：額度彈窗的「重置券」下面每張券一列（標題、`MM/DD HH:mm`〔瀏覽器時區〕＋「N 天後／N 小時後」），依到期由早到晚；不到 48 小時整列用警示色。額度晶片（codex 才有，桌面與手機都畫）在 logo 左邊畫直排徽章：票券圖示在上、數字在正下方置中（inline SVG 7px＋8px 小字，跟 logo 同色降透明度、無底色、不用膠囊，避免像未讀訊息數；2026-11-07 使用者：右下會擋住下面文字所以改左邊，再改成券在上、數字在下）＝可用張數（>0 才畫；排在 logo 左邊、頂端對齊而不是絕對定位疊上去——手機額度列是捲動容器，疊在上緣會被裁掉；整組 15px 高、上下各吃 2px 邊距不撐高晶片，logo 與 7d 文字跟其他晶片同一條水平線，手機量測徽章底到 7d 文字頂差 1px、不重疊；最近一張不到 48 小時只把文字換警示色；tooltip 寫最近到期日），細節留給彈窗，不搶量表與百分比。舊 daemon 沒有 `credits` 時彈窗照舊只寫張數，徽章照寫張數。每張券（以 id 去重）進入到期前 24 小時內提示一次：網頁開著跳 info 通知，記在 localStorage（`agm.resetCreditExpiry.v1`，7 天後清掉）；不依賴網頁的那一份由 daemon 推 AGM inbox（SPEC §16）。實作 `lib/resetCredits.ts`、`store/resetCreditsNotice.ts`。
 
 - **重置券提示可以「不再提醒」（2026-11-19 使用者）**：對話框在「不用／使用一張」之外有「不再提醒 ▾」，選 1 小時、1 天或 3 天，暫停這個額度 key 的提示（打 User-only `PUT /api/quota/reset-credit/snooze`，存 daemon，網頁與推播共用）。暫停中不跳、不推；暫停那次不算已問過，過期後同一次耗盡、仍有券就再問一次。只控制提醒，不兌換券。實作 `store/resetCreditOffer.ts` 的 `snoozeResetCreditOffer`、`components/ResetCreditOffer.tsx` 的 `SnoozeMenu`、`daemon/src/reset_offer_snooze.rs`。

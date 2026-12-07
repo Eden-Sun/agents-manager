@@ -415,12 +415,14 @@
   --half: 4px;
   --stem: 2px;
   --dot: 3.5px;
+  --pool-gap: 1.5px;
   position: relative;
   display: flex;
   flex-direction: column;
+  gap: var(--pool-gap);
   flex: none;
   width: 38px;
-  height: calc(var(--half) * 2);
+  height: calc(var(--half) * 2 + var(--pool-gap));
   vertical-align: middle;
 }
 
@@ -428,25 +430,29 @@
   --half: 3px;
   --stem: 1.5px;
   --dot: 3px;
+  --pool-gap: 1px;
 }
 
 .quota-compact .quota-pool-rail.sm {
   width: 30px;
 }
 
+@media (width <= 640px) {
+  .quota-pop .quota-pool-rail {
+    --pool-gap: 1px;
+  }
+
+  .quota-pool-rail.sm {
+    --pool-gap: 0.75px;
+  }
+}
+
 .quota-pool-half {
   position: relative;
   display: block;
   height: var(--half);
+  border-radius: 999px;
   background: var(--border);
-}
-
-.quota-pool-half.five {
-  border-radius: var(--half) var(--half) 0 0;
-}
-
-.quota-pool-half.week {
-  border-radius: 0 0 var(--half) var(--half);
 }
 
 .quota-pool-half.nodata {
@@ -470,16 +476,9 @@
   top: 0;
   bottom: 0;
   left: 0;
+  border-radius: 999px;
   background: var(--pool-color, var(--lamp-green));
   transition: width 240ms ease;
-}
-
-.quota-pool-half.five .quota-pool-fill {
-  border-radius: var(--half) var(--half) 0 0;
-}
-
-.quota-pool-half.week .quota-pool-fill {
-  border-radius: 0 0 var(--half) var(--half);
 }
 
 .quota-pool-stem {
@@ -503,7 +502,6 @@
 
 .quota-pool-half.marked::before,
 .quota-pool-half.marked::after {
-  content: '';
   position: absolute;
   left: var(--mark);
   width: var(--dot);
@@ -515,10 +513,12 @@
 }
 
 .quota-pool-half.five.marked::before {
+  content: '';
   top: calc(-1 * var(--stem));
 }
 
 .quota-pool-half.week.marked::after {
+  content: '';
   top: calc(var(--half) + var(--stem) - var(--dot));
 }
 

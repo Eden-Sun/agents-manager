@@ -130,6 +130,7 @@ const dict: Dict = {
   'Claude·GPT 5 小時': 'Claude·GPT 5-hour',
   'Claude·GPT 每週': 'Claude·GPT weekly',
   'C＝Claude 與 GPT 模型的獨立額度池，不扣 Gemini 額度': 'C = separate quota pool for Claude and GPT models; does not draw on Gemini quota',
+  'G＝Gemini 的 5 小時與 7 天額度': 'G = Gemini 5-hour and 7-day quota',
   '尚未開始': 'Not started',
   '{name} 剩餘 {pct}%，{time} 重置': '{name} remaining {pct}%, resets {time}',
   '{name} 剩餘 {pct}%，尚未開始': '{name} remaining {pct}%, not started',

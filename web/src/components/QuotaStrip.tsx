@@ -257,7 +257,7 @@ function RiskDot({ level }: { level: Level }) {
   return <span className={`quota-risk ${level}`} aria-hidden="true" />
 }
 
-type WindowName = '5h' | '7d' | '週' | 'F' | 'Ar' | 'C'
+type WindowName = '5h' | '7d' | '週' | 'F' | 'Ar' | 'C' | 'G'
 
 const WINDOW_MS: Record<WindowName, number> = {
   '5h': 5 * 3_600_000,
@@ -266,10 +266,11 @@ const WINDOW_MS: Record<WindowName, number> = {
   F: 7 * 86_400_000,
   Ar: 7 * 86_400_000,
   C: 7 * 86_400_000,
+  G: 7 * 86_400_000,
 }
 
 function spanKey(w: WindowBar): WindowName {
-  return w.name === 'C' ? (w.tag ?? '5h') : w.name
+  return w.pool ? (w.tag ?? '5h') : w.name
 }
 
 function resetMark(resetsAt: string | null | undefined, span: number, now: number): number | null {
@@ -419,7 +420,7 @@ function resetLineOf(rows: { name: WindowName; back: string; resetsAt: string }[
   return { text: `└${groups.map((g) => `${g.name}\u00a0${g.back}`).join('·')}`, title }
 }
 
-type WindowBar = { name: WindowName; pct: number | null; resetsAt: string | null; low: boolean; critical: boolean; staleAt: string | null; tag?: PoolTag; pool?: ClaudeGptPool | null }
+type WindowBar = { name: WindowName; pct: number | null; resetsAt: string | null; low: boolean; critical: boolean; staleAt: string | null; tag?: PoolTag; pool?: ClaudeGptPool | null; halves?: WindowBar[] }
 
 function windowBar(name: WindowName, pct: number | null, w: QuotaWindow | null | undefined, updatedAt: string | undefined): WindowBar {
   return {
@@ -432,18 +433,35 @@ function windowBar(name: WindowName, pct: number | null, w: QuotaWindow | null |
   }
 }
 
-function poolBar(pool: ClaudeGptPool, updatedAt: string | undefined): WindowBar {
+function poolBar(name: WindowName, pool: ClaudeGptPool, updatedAt: string | undefined): WindowBar {
   const w = pool.window
+  const staleAt = [pool.five?.window, pool.week?.window]
+    .map((x) => carriedOverAt(x, updatedAt))
+    .filter((x): x is string => x !== null)
+    .sort()[0] ?? null
   return {
-    name: 'C',
+    name,
     pct: pool.pct,
     resetsAt: w?.resets_at ?? null,
     low: w?.low ?? false,
     critical: w?.critical ?? false,
-    staleAt: carriedOverAt(w, updatedAt),
+    staleAt,
     tag: pool.tag ?? undefined,
     pool,
   }
+}
+
+function geminiPool(kind: BotKind, q: KindQuota | null): ClaudeGptPool | null {
+  if (kind !== 'agy') return null
+  if (remaining(q?.five_hour) === null || remaining(q?.seven_day) === null) return null
+  return claudeGptPool(q?.five_hour, q?.seven_day)
+}
+
+function earlierWindow(...ws: (QuotaWindow | null | undefined)[]): QuotaWindow | null {
+  return ws.reduce<QuotaWindow | null>((best, w) => {
+    if (!w?.resets_at) return best
+    return best?.resets_at && Date.parse(best.resets_at) <= Date.parse(w.resets_at) ? best : w
+  }, null)
 }
 
 function moreUrgent(w: WindowBar, best: WindowBar): boolean {
@@ -498,6 +516,7 @@ function Gauge({
   const fable = remaining(q?.fable)
   const argon = entry.kind === 'agy' ? remaining(q?.argon_weekly) : null
   const pool = entry.kind === 'agy' ? claudeGptPool(q?.claude_gpt_five_hour, q?.claude_gpt_weekly) : null
+  const pairPool = geminiPool(entry.kind, q)
   const noReading = five === null && seven === null && fable === null && argon === null && pool === null
   const reason = useNoReadingReason(entry, host)
   const agyQuotaError = useStore((s) => agyOwnQuotaError(entry, toolsOfHost(s, host)))
@@ -529,7 +548,7 @@ function Gauge({
       rivals.push(windowBar('Ar', argon, q?.argon_weekly, q?.updated_at))
     }
     if (pool && !pool.notStarted && (pool.window?.low || pool.window?.critical)) {
-      rivals.push(poolBar(pool, q?.updated_at))
+      rivals.push(poolBar('C', pool, q?.updated_at))
     }
     windows = [rivals.reduce((best, w) => (moreUrgent(w, best) ? w : best), shown)]
   } else if (compact && seven === null && (five !== null || fable !== null || argon !== null || pool !== null)) {
@@ -537,17 +556,24 @@ function Gauge({
     if (five !== null) cands.push(windowBar('5h', five, q?.five_hour, q?.updated_at))
     if (fable !== null) cands.push(windowBar('F', fable, q?.fable, q?.updated_at))
     if (argon !== null) cands.push(windowBar('Ar', argon, q?.argon_weekly, q?.updated_at))
-    if (pool) cands.push(poolBar(pool, q?.updated_at))
+    if (pool) cands.push(poolBar('C', pool, q?.updated_at))
     windows = [cands.reduce((best, w) => (moreUrgent(w, best) ? w : best))]
   } else if (noReading) {
     windows = []
   } else {
     windows = []
-    if (five !== null) {
-      windows.push(windowBar('5h', five, q?.five_hour, q?.updated_at))
-    }
-    if (seven !== null) {
-      windows.push(windowBar(weekLabel(entry.kind), seven, q?.seven_day, q?.updated_at))
+    if (pairPool) {
+      windows.push({
+        ...poolBar('G', pairPool, q?.updated_at),
+        halves: [windowBar('5h', five, q?.five_hour, q?.updated_at), windowBar('7d', seven, q?.seven_day, q?.updated_at)],
+      })
+    } else {
+      if (five !== null) {
+        windows.push(windowBar('5h', five, q?.five_hour, q?.updated_at))
+      }
+      if (seven !== null) {
+        windows.push(windowBar(weekLabel(entry.kind), seven, q?.seven_day, q?.updated_at))
+      }
     }
     if (fable !== null) {
       windows.push(windowBar('F', fable, q?.fable, q?.updated_at))
@@ -556,7 +582,7 @@ function Gauge({
       windows.push(windowBar('Ar', argon, q?.argon_weekly, q?.updated_at))
     }
     if (pool) {
-      windows.push(poolBar(pool, q?.updated_at))
+      windows.push(poolBar('C', pool, q?.updated_at))
     }
   }
   const hit = Boolean(q?.limit_hit)
@@ -594,10 +620,12 @@ function Gauge({
       </span>
     )
   }
-  const countdownRows = windows.flatMap((w) => {
-    const back = resetBadge(w.pct, w.resetsAt, now, resetRule(spanKey(w)))
-    return back && w.resetsAt ? [{ name: w.name, back, resetsAt: w.resetsAt, win: w }] : []
-  })
+  const countdownRows = windows.flatMap((owner) =>
+    (owner.halves ?? [owner]).flatMap((w) => {
+      const back = resetBadge(w.pct, w.resetsAt, now, resetRule(spanKey(w)))
+      return back && w.resetsAt ? [{ name: w.name, back, resetsAt: w.resetsAt, win: w, owner }] : []
+    }),
+  )
   const headPct = compact ? headPctOf(windows[0], now, hit, t) : null
   const resetLine = compact ? null : resetLineOf(countdownRows, t)
   const resetLineLevel = countdownRows.some((r) => r.win.critical) ? 'crit' : countdownRows.some((r) => r.win.low) ? 'warn' : ''
@@ -718,7 +746,7 @@ function Gauge({
           </span>
         ) : null}
         {noReading ? <span className="quota-placeholder" title={placeholderTitle}>{placeholder}</span> : null}
-        {windows.map((w) => winRow(w, countdownRows.some((r) => r.name === w.name)))}
+        {windows.map((w) => winRow(w, countdownRows.some((r) => r.owner === w)))}
         {resetLine ? (
           <span className={`quota-reset-line ${resetLineLevel}`} title={resetLine.title}>
             {resetLine.text}
@@ -880,23 +908,38 @@ function PopResetCredits({ credits, now }: { credits: QuotaResetCredits | null |
   )
 }
 
-function PopPool({ pool, now, hit, q }: { pool: ClaudeGptPool; now: number; hit: boolean; q: KindQuota | null }) {
+function poolLine(name: string, win: QuotaWindow | null | undefined, hit: boolean, t: ReturnType<typeof useT>): string | null {
+  const pct = remaining(win)
+  if (pct === null || !win) return null
+  return win.resets_at
+    ? t('{name} 剩餘 {pct}%，{time} 重置', { name, pct: fmtPct(pct, hit), time: fmtTime(win.resets_at) })
+    : t('{name} 剩餘 {pct}%，尚未開始', { name, pct: fmtPct(pct, hit) })
+}
+
+function pairTitle(five: QuotaWindow | null | undefined, seven: QuotaWindow | null | undefined, hit: boolean, t: ReturnType<typeof useT>): string {
+  const head = t('G＝Gemini 的 5 小時與 7 天額度')
+  return [head, poolLine('5h', five, hit, t), poolLine('7d', seven, hit, t)].filter((x): x is string => x !== null).join('\n')
+}
+
+function PopPool({
+  icon,
+  label,
+  pool,
+  now,
+  hit,
+  reset,
+  title,
+}: {
+  icon: string
+  label: string
+  pool: ClaudeGptPool
+  now: number
+  hit: boolean
+  reset: QuotaWindow | null
+  title: string
+}) {
   const t = useT()
-  const w = pool.window
-  const left = msUntil(w?.resets_at, now)
-  const poolName = (tag: '5h' | '7d') => (tag === '5h' ? t('Claude·GPT 5 小時') : t('Claude·GPT 每週'))
-  const line = (name: string, win: QuotaWindow | null | undefined): string | null => {
-    const pct = remaining(win)
-    if (pct === null || !win) return null
-    return win.resets_at
-      ? t('{name} 剩餘 {pct}%，{time} 重置', { name, pct: fmtPct(pct, hit), time: fmtTime(win.resets_at) })
-      : t('{name} 剩餘 {pct}%，尚未開始', { name, pct: fmtPct(pct, hit) })
-  }
-  const title = [
-    t('C＝Claude 與 GPT 模型的獨立額度池，不扣 Gemini 額度'),
-    line(poolName('5h'), q?.claude_gpt_five_hour),
-    line(poolName('7d'), q?.claude_gpt_weekly),
-  ].filter((x): x is string => x !== null).join('\n')
+  const left = msUntil(reset?.resets_at, now)
   const chip = (tag: PoolTag, p: PoolWindow | null) => (
     <span className={`quota-pool-chip ${p ? levelOf(p) : 'nodata'}`}>{`${tag} ${p ? `${fmtPct(p.pct, hit)}%` : '—'}`}</span>
   )
@@ -904,9 +947,9 @@ function PopPool({ pool, now, hit, q }: { pool: ClaudeGptPool; now: number; hit:
     <div className="quota-pop-line quota-pool-line" title={title}>
       <span className="quota-win">
         <span className="quota-ico" aria-hidden="true">
-          ◆
+          {icon}
         </span>
-        C
+        {label}
       </span>
       <PoolRail pool={pool} now={now} />
       {pool.notStarted ? (
@@ -917,7 +960,7 @@ function PopPool({ pool, now, hit, q }: { pool: ClaudeGptPool; now: number; hit:
           {chip('7d', pool.week)}
         </span>
       )}
-      <span className="quota-reset" title={w?.resets_at ? t('重置時刻 {time}', { time: fmtTime(w.resets_at) }) : undefined}>
+      <span className="quota-reset" title={reset?.resets_at ? t('重置時刻 {time}', { time: fmtTime(reset.resets_at) }) : undefined}>
         <span className="quota-ico" aria-hidden="true">
           ↻
         </span>
@@ -991,6 +1034,7 @@ function PopRow({ entry, host }: { entry: QuotaEntry; host: string }) {
   const seven = remaining(q?.seven_day)
   const fable = remaining(q?.fable)
   const pool = entry.kind === 'agy' ? claudeGptPool(q?.claude_gpt_five_hour, q?.claude_gpt_weekly) : null
+  const pairPool = geminiPool(entry.kind, q)
   const disabledMap = useDisabledQuota()
   const key = quotaDisableKey(host, entry.kind, entry.identity)
   const off = isQuotaDisabled(disabledMap, key)
@@ -1045,15 +1089,43 @@ function PopRow({ entry, host }: { entry: QuotaEntry; host: string }) {
       ) : (
         entry.kind === 'agy' ? (
           <>
-            <PopWindow icon="⏱" name="5h" win="5h" w={q?.five_hour} now={now} hit={Boolean(q?.limit_hit)} />
-            <PopWindow icon="📅" name="7d" win="7d" w={q?.seven_day} now={now} hit={Boolean(q?.limit_hit)} />
+            {pairPool ? (
+              <PopPool
+                icon="⏱"
+                label="G"
+                pool={pairPool}
+                now={now}
+                hit={Boolean(q?.limit_hit)}
+                reset={earlierWindow(q?.five_hour, q?.seven_day)}
+                title={pairTitle(q?.five_hour, q?.seven_day, Boolean(q?.limit_hit), t)}
+              />
+            ) : (
+              <>
+                <PopWindow icon="⏱" name="5h" win="5h" w={q?.five_hour} now={now} hit={Boolean(q?.limit_hit)} />
+                <PopWindow icon="📅" name="7d" win="7d" w={q?.seven_day} now={now} hit={Boolean(q?.limit_hit)} />
+              </>
+            )}
             {q?.argon_weekly ? (
               <>
                 <PopWindow icon="✦" name="Ar" win="Ar" w={q.argon_weekly} now={now} hit={Boolean(q?.limit_hit)} />
                 <p className="quota-pop-note">{t('Gemini 4 Argon 獨立週額度，不扣 Gemini 額度，沒有 5 小時限制')}</p>
               </>
             ) : null}
-            {pool ? <PopPool pool={pool} now={now} hit={Boolean(q?.limit_hit)} q={q} /> : null}
+            {pool ? (
+              <PopPool
+                icon="◆"
+                label="C"
+                pool={pool}
+                now={now}
+                hit={Boolean(q?.limit_hit)}
+                reset={pool.window}
+                title={[
+                  t('C＝Claude 與 GPT 模型的獨立額度池，不扣 Gemini 額度'),
+                  poolLine(t('Claude·GPT 5 小時'), q?.claude_gpt_five_hour, Boolean(q?.limit_hit), t),
+                  poolLine(t('Claude·GPT 每週'), q?.claude_gpt_weekly, Boolean(q?.limit_hit), t),
+                ].filter((x): x is string => x !== null).join('\n')}
+              />
+            ) : null}
             <PopLimitHit hit={q?.limit_hit} />
           </>
         ) : (

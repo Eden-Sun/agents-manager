@@ -73,16 +73,17 @@ test('agy 顯示 Gemini 的 5h／7d，忽略舊 Claude/GPT key，popover 保留�
   assert.doesNotMatch(title, /Claude\+GPT|C\+G/)
   assert.match(title, /Individual quota reached for Gemini Pro/)
   assert.ok(cell.classList.contains('quota-blocked'), 'agy 撞限需要可見的被擋提示')
-  const collapsed = document.querySelector('.quota-open')?.classList.contains('collapsed')
   const names = [...cell.querySelectorAll('.quota-window-name')].map((n) => n.textContent)
-  assert.deepEqual(names, collapsed ? ['5h'] : ['5h', '7d'], cell.innerHTML)
+  assert.deepEqual(names, ['G'], cell.innerHTML)
+  assert.equal(cell.querySelector('.quota-window .quota-pool-rail.sm')?.querySelectorAll('.quota-pool-half').length, 2, 'G 是 5h／7d 合併雙膠囊')
   assert.ok(cell.querySelector('.quota-cell-toggle'), '整格照 kind 可以停用')
 
   await click(cell.querySelector('.quota-bars-open')!)
   await until(() => document.querySelector('.quota-pop') !== null, 'popover 開啟')
   const detail = [...document.querySelectorAll('.quota-pop-row')].find((r) => r.querySelector('.quota-kind.agy'))!
   const text = detail.textContent ?? ''
-  assert.deepEqual([...detail.querySelectorAll('.quota-pop-line:not(.limit-hit) > .quota-win')].map((n) => n.textContent?.replace(/[⏱📅]/gu, '').trim()), ['5h', '7d'])
+  assert.deepEqual([...detail.querySelectorAll('.quota-pop-line:not(.limit-hit) > .quota-win')].map((n) => n.textContent?.replace(/[⏱📅]/gu, '').trim()), ['G'])
+  assert.match(detail.querySelector('.quota-pool-line')?.textContent ?? '', /5h 12%.*7d 98%/s, 'G 的晶片照 5h、7d 順序')
   assert.doesNotMatch(text, /Claude\+GPT|C\+G/)
   assert.match(text, /CLI 回報額度上限/)
 })
@@ -99,26 +100,26 @@ async function mountAgyWith(extra: Record<string, unknown>) {
   await until(() => document.querySelector('.quota-hp.agy') !== null, '一格 agy')
 }
 
-test('agy 有 Gemini 4 Argon 週額度時晶片出現第三條血條（標籤 Ar，剩餘）', { timeout: 30_000 }, async () => {
+test('agy 有 Gemini 4 Argon 週額度時晶片多一條血條（標籤 Ar，剩餘）', { timeout: 30_000 }, async () => {
   await mountAgyWith({ argon_weekly: quotaWindow(88, 100) })
   const cell = document.querySelector<HTMLElement>('.quota-hp.agy')!
   const windows = [...cell.querySelectorAll('.quota-window')]
-  assert.equal(windows.length, 3, '有 5h、7d、Ar 三條血條')
+  assert.equal(windows.length, 2, '有 G（5h／7d 合併）、Ar 兩條血條')
   const names = windows.map((w) => w.querySelector('.quota-window-name')?.textContent)
-  assert.deepEqual(names, ['5h', '7d', 'Ar'])
-  const arWindow = windows[2]
+  assert.deepEqual(names, ['G', 'Ar'])
+  const arWindow = windows[1]
   assert.equal(arWindow.querySelector('.quota-bar-pct')?.textContent, '88', '剩餘方向，照狀態列慣例')
   assert.match(arWindow.getAttribute('title') ?? '', /Gemini 4 Argon 獨立週額度，不扣 Gemini 額度，沒有 5 小時限制/)
   assert.match(arWindow.querySelector('.quota-window-name')?.getAttribute('title') ?? '', /Gemini 4 Argon 獨立週額度，不扣 Gemini 額度，沒有 5 小時限制/)
 })
 
 const notStartedWindow = { used_pct: 0, resets_at: null, low: false, critical: false, observed_at: null }
-const poolSidebar = () => [...document.querySelector<HTMLElement>('.quota-hp.agy')!.querySelectorAll('.quota-window')][2]
+const poolSidebar = () => [...document.querySelector<HTMLElement>('.quota-hp.agy')!.querySelectorAll('.quota-window')].find((w) => w.querySelector('.quota-window-name')?.textContent === 'C')!
 const poolNums = (c: Element) => [...c.querySelectorAll('.quota-pool-num')].map((n) => n.textContent)
 async function openPoolRow() {
   await click(document.querySelector<HTMLElement>('.quota-hp.agy')!.querySelector('.quota-bars-open')!)
   await until(() => document.querySelector('.quota-pop') !== null, 'popover 開啟')
-  return document.querySelector<HTMLElement>('.quota-pool-line')!
+  return [...document.querySelectorAll<HTMLElement>('.quota-pool-line')].find((r) => (r.querySelector('.quota-win')?.textContent ?? '').endsWith('C'))!
 }
 
 test('agy C 5h < 7d：側欄 C 列是上下貼合雙軌、數字上 34 下 82（堆疊、無 /），兩窗各一黑點、方向各自', { timeout: 30_000 }, async () => {
@@ -186,13 +187,13 @@ test('agy C 單窗撞限 0%：另一窗為空、剩餘 <1，空的那半用斜�
   assert.ok(c.querySelector('.quota-pool-half.week.nodata'), '缺的那窗是 nodata')
 })
 
-test('agy 沒有 Argon 組（ag1）時晶片不出現 Argon 段（只有 5h／7d 兩列）', { timeout: 30_000 }, async () => {
+test('agy 沒有 Argon 組（ag1）時晶片不出現 Argon 段（只有 G 一列）', { timeout: 30_000 }, async () => {
   await mountAgyWith({})
   const cell = document.querySelector<HTMLElement>('.quota-hp.agy')!
   const windows = [...cell.querySelectorAll('.quota-window')]
-  assert.equal(windows.length, 2, '只有兩列血條')
+  assert.equal(windows.length, 1, '只有 G 一列血條')
   const names = windows.map((w) => w.querySelector('.quota-window-name')?.textContent)
-  assert.deepEqual(names, ['5h', '7d'])
+  assert.deepEqual(names, ['G'])
   assert.equal(cell.querySelector('.quota-argon'), null)
 })
 
@@ -251,7 +252,7 @@ test('agy 的 Argon 列在 tooltip 與點開的面板都有，並帶「獨立週
   const cell = document.querySelector<HTMLElement>('.quota-hp.agy')!
   assert.match(cell.getAttribute('title') ?? '', /Argon 每週剩餘 88%/)
   assert.match(cell.getAttribute('title') ?? '', /Gemini 4 Argon 獨立週額度，不扣 Gemini 額度，沒有 5 小時限制/)
-  assert.deepEqual([...cell.querySelectorAll('.quota-window-name')].map((n) => n.textContent), ['5h', '7d', 'Ar'], '桌機三條')
+  assert.deepEqual([...cell.querySelectorAll('.quota-window-name')].map((n) => n.textContent), ['G', 'Ar'], '桌機 G 與 Ar 兩條')
   await click(cell.querySelector('.quota-bars-open')!)
   await until(() => document.querySelector('.quota-pop') !== null, 'popover 開啟')
   const pop = document.querySelector<HTMLElement>('.quota-pop')!
