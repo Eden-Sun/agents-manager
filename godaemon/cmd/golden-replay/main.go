@@ -23,6 +23,9 @@ func (m *multiFlag) Set(v string) error {
 func main() {
 	var inputPath string
 	var baseURL string
+	var compareURL string
+	var ulidMapPath string
+	var floatULP uint64
 	var jsonOut string
 	var methodsCSV string
 	var redactContent bool
@@ -31,6 +34,9 @@ func main() {
 
 	flag.StringVar(&inputPath, "input", "", "path to W4 http.jsonl recording")
 	flag.StringVar(&baseURL, "base-url", "", "target daemon base URL")
+	flag.StringVar(&compareURL, "compare-url", "", "optional reference daemon base URL for live side-by-side comparison")
+	flag.StringVar(&ulidMapPath, "ulid-map", "", "optional JSON file mapping <ULID_n> placeholders to real IDs")
+	flag.Uint64Var(&floatULP, "float-ulp", 1, "float comparison tolerance in ULPs")
 	flag.StringVar(&jsonOut, "json-out", "", "optional file path for JSON report")
 	flag.StringVar(&methodsCSV, "methods", "", "optional comma-separated HTTP methods filter (e.g. GET)")
 	flag.BoolVar(&redactContent, "redact-content", true, "apply content redaction matching W4")
@@ -39,8 +45,21 @@ func main() {
 	flag.Parse()
 
 	if inputPath == "" || baseURL == "" {
-		fmt.Fprintln(os.Stderr, "usage: golden-replay --input <http.jsonl> --base-url <url> [--ignore field] [--header 'K: V'] [--methods GET] [--json-out file]")
+		fmt.Fprintln(os.Stderr, "usage: golden-replay --input <http.jsonl> --base-url <url> [--compare-url <url>] [--ulid-map <json>] [--float-ulp 1] [--ignore field] [--header 'K: V'] [--methods GET] [--json-out file]")
 		os.Exit(2)
+	}
+
+	var ulidMap map[string]string
+	if ulidMapPath != "" {
+		raw, err := os.ReadFile(ulidMapPath)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "read --ulid-map: %v\n", err)
+			os.Exit(2)
+		}
+		if err := json.Unmarshal(raw, &ulidMap); err != nil {
+			fmt.Fprintf(os.Stderr, "parse --ulid-map: %v\n", err)
+			os.Exit(2)
+		}
 	}
 
 	hdr := make(http.Header)
@@ -74,9 +93,12 @@ func main() {
 	rep, err := golden.Replay(context.Background(), golden.Options{
 		InputPath:     inputPath,
 		BaseURL:       baseURL,
+		CompareURL:    compareURL,
 		Headers:       hdr,
 		IgnoreFields:  ignoreList,
 		Methods:       methods,
+		ULIDMap:       ulidMap,
+		FloatULP:      floatULP,
 		RedactContent: redactContent,
 	})
 	if err != nil {

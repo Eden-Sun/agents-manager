@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"os"
 	"sort"
@@ -17,9 +18,12 @@ import (
 type Options struct {
 	InputPath     string
 	BaseURL       string
+	CompareURL    string
 	Headers       http.Header
 	IgnoreFields  []string
 	Methods       []string
+	ULIDMap       map[string]string
+	FloatULP      uint64
 	RedactContent bool
 	Client        *http.Client
 }
@@ -34,6 +38,7 @@ type EntryResult struct {
 	Seq            uint64 `json:"seq"`
 	Method         string `json:"method"`
 	Path           string `json:"path"`
+	ResolvedPath   string `json:"resolved_path,omitempty"`
 	ExpectedStatus int    `json:"expected_status"`
 	ActualStatus   int    `json:"actual_status"`
 	Passed         bool   `json:"passed"`
@@ -44,14 +49,15 @@ type EntryResult struct {
 }
 
 type Report struct {
-	Input    string        `json:"input"`
-	BaseURL  string        `json:"base_url"`
-	Total    int           `json:"total"`
-	Passed   int           `json:"passed"`
-	Failed   int           `json:"failed"`
-	Skipped  int           `json:"skipped"`
-	DiffRate float64       `json:"diff_rate"`
-	Entries  []EntryResult `json:"entries"`
+	Input      string        `json:"input"`
+	BaseURL    string        `json:"base_url"`
+	CompareURL string        `json:"compare_url,omitempty"`
+	Total      int           `json:"total"`
+	Passed     int           `json:"passed"`
+	Failed     int           `json:"failed"`
+	Skipped    int           `json:"skipped"`
+	DiffRate   float64       `json:"diff_rate"`
+	Entries    []EntryResult `json:"entries"`
 }
 
 func ReadRecords(path string) ([]Record, error) {
@@ -95,6 +101,7 @@ func Replay(ctx context.Context, opts Options) (*Report, error) {
 		client = &http.Client{Timeout: 15 * time.Second}
 	}
 	base := strings.TrimRight(opts.BaseURL, "/")
+	compareBase := strings.TrimRight(opts.CompareURL, "/")
 	methodAllow := make(map[string]bool, len(opts.Methods))
 	for _, m := range opts.Methods {
 		m = strings.ToUpper(strings.TrimSpace(m))
@@ -103,11 +110,13 @@ func Replay(ctx context.Context, opts Options) (*Report, error) {
 		}
 	}
 	ignore := makeIgnoreSet(opts.IgnoreFields)
+	replacer := makeULIDReplacer(opts.ULIDMap)
 
 	rep := &Report{
-		Input:   opts.InputPath,
-		BaseURL: base,
-		Entries: make([]EntryResult, 0, len(records)),
+		Input:      opts.InputPath,
+		BaseURL:    base,
+		CompareURL: compareBase,
+		Entries:    make([]EntryResult, 0, len(records)),
 	}
 
 	for _, rec := range records {
@@ -140,7 +149,7 @@ func Replay(ctx context.Context, opts Options) (*Report, error) {
 		}
 
 		rep.Total++
-		res := replayOne(ctx, client, base, rec, opts.Headers, ignore, opts.RedactContent)
+		res := replayOne(ctx, client, base, compareBase, rec, opts.Headers, ignore, replacer, opts.FloatULP, opts.RedactContent)
 		if res.Passed {
 			rep.Passed++
 		} else {
@@ -155,6 +164,27 @@ func Replay(ctx context.Context, opts Options) (*Report, error) {
 	return rep, nil
 }
 
+func makeULIDReplacer(m map[string]string) *strings.Replacer {
+	if len(m) == 0 {
+		return nil
+	}
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	sort.Slice(keys, func(i, j int) bool {
+		if len(keys[i]) != len(keys[j]) {
+			return len(keys[i]) > len(keys[j])
+		}
+		return keys[i] < keys[j]
+	})
+	pairs := make([]string, 0, len(keys)*2)
+	for _, k := range keys {
+		pairs = append(pairs, k, m[k])
+	}
+	return strings.NewReplacer(pairs...)
+}
+
 func isOmittedBody(v any) bool {
 	m, ok := v.(map[string]any)
 	if !ok {
@@ -164,48 +194,34 @@ func isOmittedBody(v any) bool {
 	return ok && om
 }
 
-func replayOne(
+func doRequest(
 	ctx context.Context,
 	client *http.Client,
-	base string,
-	rec Record,
+	target string,
+	method string,
+	reqBody any,
+	reqHeaders map[string]string,
 	extraHeaders http.Header,
-	ignore map[string]bool,
-	redactContent bool,
-) EntryResult {
-	entry := EntryResult{
-		Seq:            rec.Seq,
-		Method:         rec.Method,
-		Path:           rec.Path,
-		ExpectedStatus: rec.Status,
-	}
-
-	target := base + rec.Path
-	if rec.Query != nil && *rec.Query != "" {
-		target += "?" + *rec.Query
-	}
-
+) (int, []byte, error) {
 	var bodyReader io.Reader
-	if rec.ReqBody != nil {
-		switch x := rec.ReqBody.(type) {
+	if reqBody != nil {
+		switch x := reqBody.(type) {
 		case string:
 			bodyReader = strings.NewReader(x)
 		default:
 			raw, err := json.Marshal(x)
 			if err != nil {
-				entry.Error = fmt.Sprintf("marshal req_body: %v", err)
-				return entry
+				return 0, nil, fmt.Errorf("marshal req_body: %w", err)
 			}
 			bodyReader = bytes.NewReader(raw)
 		}
 	}
 
-	req, err := http.NewRequestWithContext(ctx, rec.Method, target, bodyReader)
+	req, err := http.NewRequestWithContext(ctx, method, target, bodyReader)
 	if err != nil {
-		entry.Error = fmt.Sprintf("new request: %v", err)
-		return entry
+		return 0, nil, fmt.Errorf("new request: %w", err)
 	}
-	if ct, ok := rec.ReqHeaders["content-type"]; ok && ct != "" && ct != Redacted {
+	if ct, ok := reqHeaders["content-type"]; ok && ct != "" && ct != Redacted {
 		req.Header.Set("Content-Type", ct)
 	}
 	for k, vals := range extraHeaders {
@@ -216,16 +232,72 @@ func replayOne(
 
 	resp, err := client.Do(req)
 	if err != nil {
-		entry.Error = fmt.Sprintf("do request: %v", err)
-		return entry
+		return 0, nil, fmt.Errorf("do request: %w", err)
 	}
 	defer resp.Body.Close()
 
-	entry.ActualStatus = resp.StatusCode
-	actualBytes, err := io.ReadAll(resp.Body)
+	body, err := io.ReadAll(resp.Body)
 	if err != nil {
-		entry.Error = fmt.Sprintf("read body: %v", err)
+		return resp.StatusCode, nil, fmt.Errorf("read body: %w", err)
+	}
+	return resp.StatusCode, body, nil
+}
+
+func replayOne(
+	ctx context.Context,
+	client *http.Client,
+	base string,
+	compareBase string,
+	rec Record,
+	extraHeaders http.Header,
+	ignore map[string]bool,
+	replacer *strings.Replacer,
+	floatULP uint64,
+	redactContent bool,
+) EntryResult {
+	entry := EntryResult{
+		Seq:            rec.Seq,
+		Method:         rec.Method,
+		Path:           rec.Path,
+		ExpectedStatus: rec.Status,
+	}
+
+	resolvedPath := rec.Path
+	resolvedQuery := ""
+	if rec.Query != nil {
+		resolvedQuery = *rec.Query
+	}
+	if replacer != nil {
+		resolvedPath = replacer.Replace(resolvedPath)
+		resolvedQuery = replacer.Replace(resolvedQuery)
+	}
+	if resolvedPath != rec.Path {
+		entry.ResolvedPath = resolvedPath
+	}
+
+	suffix := resolvedPath
+	if resolvedQuery != "" {
+		suffix += "?" + resolvedQuery
+	}
+
+	actualStatus, actualBytes, err := doRequest(ctx, client, base+suffix, rec.Method, rec.ReqBody, rec.ReqHeaders, extraHeaders)
+	if err != nil {
+		entry.Error = err.Error()
 		return entry
+	}
+	entry.ActualStatus = actualStatus
+
+	var expNorm any
+	if compareBase != "" {
+		expStatus, expBytes, err := doRequest(ctx, client, compareBase+suffix, rec.Method, rec.ReqBody, rec.ReqHeaders, extraHeaders)
+		if err != nil {
+			entry.Error = fmt.Sprintf("compare %v", err)
+			return entry
+		}
+		entry.ExpectedStatus = expStatus
+		expNorm = NewNormalizer(redactContent).RedactBody(expBytes)
+	} else {
+		expNorm = NewNormalizer(redactContent).RedactValue(rec.ResBody)
 	}
 
 	if entry.ActualStatus != entry.ExpectedStatus {
@@ -236,9 +308,8 @@ func replayOne(
 		})
 	}
 
-	expNorm := NewNormalizer(redactContent).RedactValue(rec.ResBody)
 	actNorm := NewNormalizer(redactContent).RedactBody(actualBytes)
-	diffValues("$", expNorm, actNorm, ignore, &entry.Diffs)
+	diffValues("$", expNorm, actNorm, ignore, floatULP, &entry.Diffs)
 
 	entry.Passed = len(entry.Diffs) == 0 && entry.Error == ""
 	return entry
@@ -266,7 +337,7 @@ func shouldIgnore(path, key string, ignore map[string]bool) bool {
 	return ignore[trimmed]
 }
 
-func diffValues(path string, expected, actual any, ignore map[string]bool, out *[]Diff) {
+func diffValues(path string, expected, actual any, ignore map[string]bool, floatULP uint64, out *[]Diff) {
 	if expMap, ok := expected.(map[string]any); ok {
 		actMap, ok := actual.(map[string]any)
 		if !ok {
@@ -300,7 +371,7 @@ func diffValues(path string, expected, actual any, ignore map[string]bool, out *
 				*out = append(*out, Diff{Path: child, Expected: ev, Actual: nil})
 				continue
 			}
-			diffValues(child, ev, av, ignore, out)
+			diffValues(child, ev, av, ignore, floatULP, out)
 		}
 		return
 	}
@@ -325,30 +396,59 @@ func diffValues(path string, expected, actual any, ignore map[string]bool, out *
 				*out = append(*out, Diff{Path: child, Expected: expArr[i], Actual: nil})
 				continue
 			}
-			diffValues(child, expArr[i], actArr[i], ignore, out)
+			diffValues(child, expArr[i], actArr[i], ignore, floatULP, out)
 		}
 		return
 	}
 
-	if !equalScalar(expected, actual) {
+	if !equalScalar(expected, actual, floatULP) {
 		*out = append(*out, Diff{Path: path, Expected: expected, Actual: actual})
 	}
 }
 
-func equalScalar(a, b any) bool {
+func equalScalar(a, b any, floatULP uint64) bool {
 	if a == nil && b == nil {
 		return true
 	}
 	if a == nil || b == nil {
 		return false
 	}
+	if ai, aok := asInt64(a); aok {
+		if bi, bok := asInt64(b); bok {
+			return ai == bi
+		}
+	}
 	if an, aok := asFloat(a); aok {
 		if bn, bok := asFloat(b); bok {
-			return an == bn
+			return floatsWithinULP(an, bn, floatULP)
 		}
 		return false
 	}
 	return a == b
+}
+
+func floatsWithinULP(a, b float64, maxULP uint64) bool {
+	if a == b {
+		return true
+	}
+	if math.IsNaN(a) || math.IsNaN(b) || math.IsInf(a, 0) || math.IsInf(b, 0) {
+		return false
+	}
+	if maxULP == 0 {
+		return false
+	}
+	if math.Signbit(a) != math.Signbit(b) {
+		return false
+	}
+	ab := math.Float64bits(a)
+	bb := math.Float64bits(b)
+	var diff uint64
+	if ab > bb {
+		diff = ab - bb
+	} else {
+		diff = bb - ab
+	}
+	return diff <= maxULP
 }
 
 func asFloat(v any) (float64, bool) {
