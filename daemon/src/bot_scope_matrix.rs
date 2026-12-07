@@ -846,8 +846,36 @@ fn request_body(method: &str, template: &str, bot_a: &str, bot_b: &str) -> Strin
     serde_json::to_string(&body).unwrap()
 }
 
-#[tokio::test]
-async fn bot_a_against_bot_b_matches_the_allow_table() {
+struct Target {
+    env: crate::testing::Env,
+    bot_a: db::Bot,
+    bot_b: db::Bot,
+    release_submission: String,
+    discovered: Vec<(String, String)>,
+    port: u16,
+}
+
+fn release_entries() -> Vec<crate::release_triage::Entry> {
+    let sections = crate::release_triage::source_sections("claude", include_str!("../../crates/am-base/src/release_triage/fixtures/claude_2.1.276-278.md"));
+    let section = sections.iter().find(|section| section.version == "2.1.277").unwrap();
+    crate::release_triage::build_entries("claude", section).unwrap()
+}
+
+fn release_verdicts(entries: &[crate::release_triage::Entry]) -> String {
+    json!({
+        "kind":"claude",
+        "version":"2.1.277",
+        "verdicts":entries.iter().filter(|entry| entry.bucket != crate::release_triage::Bucket::Dropped).map(|entry| json!({
+            "entry_id":entry.id,
+            "verdict":"none",
+            "reason":"scope matrix",
+            "module":"none"
+        })).collect::<Vec<_>>(),
+        "issues":[]
+    }).to_string()
+}
+
+async fn matrix_target() -> Target {
     let env = crate::testing::env().await;
     env.app.set_startup_ready(true);
     let now = db::now();
@@ -874,28 +902,14 @@ async fn bot_a_against_bot_b_matches_the_allow_table() {
         (std::time::Instant::now(), json!({"kind":"codex", "host":"local", "models":[{"id":"cached-model"}]})),
     );
 
-    let sections = crate::release_triage::source_sections("claude", include_str!("../../crates/am-base/src/release_triage/fixtures/claude_2.1.276-278.md"));
-    let section = sections.iter().find(|section| section.version == "2.1.277").unwrap();
-    let entries = crate::release_triage::build_entries("claude", section).unwrap();
+    let entries = release_entries();
     crate::release_triage::ledger::insert_version(&env.app.db, "claude", "2.1.277", &entries)
         .await
         .unwrap();
-    let release_submission = json!({
-        "kind":"claude",
-        "version":"2.1.277",
-        "verdicts":entries.iter().filter(|entry| entry.bucket != crate::release_triage::Bucket::Dropped).map(|entry| json!({
-            "entry_id":entry.id,
-            "verdict":"none",
-            "reason":"scope matrix",
-            "module":"none"
-        })).collect::<Vec<_>>(),
-        "issues":[]
-    }).to_string();
+    let release_submission = release_verdicts(&entries);
 
     let router = router(env.app.clone());
     let discovered = router_paths_and_methods(&format!("{router:?}"));
-    assert!(discovered.iter().all(|(_, path)| !path.starts_with("/api/missions/") && path != "/api/projects/{id}/missions"));
-    assert!(discovered.iter().any(|(_, path)| path == "/api/identity-prefs"));
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
     tokio::spawn(async move {
@@ -905,6 +919,14 @@ async fn bot_a_against_bot_b_matches_the_allow_table() {
         )
         .await;
     });
+    Target { env, bot_a, bot_b, release_submission, discovered, port }
+}
+
+#[tokio::test]
+async fn bot_a_against_bot_b_matches_the_allow_table() {
+    let Target { env: _env, bot_a, bot_b, release_submission, discovered, port } = matrix_target().await;
+    assert!(discovered.iter().all(|(_, path)| !path.starts_with("/api/missions/") && path != "/api/projects/{id}/missions"));
+    assert!(discovered.iter().any(|(_, path)| path == "/api/identity-prefs"));
     let client = reqwest::Client::new();
     let mut misses = Vec::new();
     let table = rules();
@@ -1209,4 +1231,97 @@ async fn an_agm_role_bot_cannot_change_user_identity_preferences() {
         .unwrap();
     assert_eq!(rows, 0, "a rejected Bot request must leave the preference unchanged");
     server.abort();
+}
+
+const BOT_ONLY: &[&str] = &["/api/spawn-authority"];
+const FIXTURE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../godaemon/contract/fixtures/scope_matrix.json");
+
+fn expect_name(rule: &Rule) -> &'static str {
+    if rule.path == "/" {
+        return "allow_or_not_found";
+    }
+    if rule.open_leak.is_some() {
+        return "allow";
+    }
+    match rule.expect {
+        Expect::Allow => "allow",
+        Expect::Forbidden => "forbidden",
+        Expect::UserOnly => "user_only",
+        Expect::RoleRequired => "role_required",
+        Expect::Unauthorized => "unauthorized",
+        Expect::NotFound => "not_found",
+    }
+}
+
+fn upgrades(path: &str) -> bool {
+    path == "/ws" || path.ends_with("/shells/{pane_id}/stream")
+}
+
+fn row(rule: &Rule, principal: &str, expect: &str) -> Value {
+    let mut target = fill(rule.path, "$BOT_B", "$PROJECT_B");
+    if rule.path == "/api/models" {
+        target.push_str("?kind=codex");
+    }
+    let body = if rule.method == "POST" && rule.path == "/api/release-triage/verdicts" {
+        release_verdicts(&release_entries())
+    } else {
+        request_body(rule.method, rule.path, "$BOT_A", "$BOT_B")
+    };
+    json!({
+        "method": rule.method,
+        "path": rule.path,
+        "principal": principal,
+        "expect": expect,
+        "target": target,
+        "body": body,
+        "upgrade": upgrades(rule.path),
+    })
+}
+
+fn render() -> String {
+    let table = rules();
+    let bot = table.iter().map(|rule| row(rule, "bot", expect_name(rule)));
+    let user = table
+        .iter()
+        .filter(|rule| rule.method == "GET" && !upgrades(rule.path))
+        .map(|rule| row(rule, "user", if BOT_ONLY.contains(&rule.path) { "forbidden" } else { "not_forbidden" }));
+    let lines: Vec<String> = bot.chain(user).map(|row| row.to_string()).collect();
+    format!("[\n{}\n]\n", lines.join(",\n"))
+}
+
+#[test]
+fn the_committed_contract_fixture_matches_the_allow_table() {
+    let rendered = render();
+    if std::env::var_os("AM_UPDATE_CONTRACT_FIXTURE").is_some() {
+        std::fs::create_dir_all(std::path::Path::new(FIXTURE).parent().unwrap()).unwrap();
+        std::fs::write(FIXTURE, &rendered).unwrap();
+    }
+    let committed = std::fs::read_to_string(FIXTURE).unwrap_or_default();
+    assert!(
+        committed == rendered,
+        "godaemon/contract/fixtures/scope_matrix.json is stale; rerun with AM_UPDATE_CONTRACT_FIXTURE=1 cargo test -p agents-managerd -- the_committed_contract_fixture"
+    );
+}
+
+#[tokio::test]
+#[ignore = "serves an isolated daemon for godaemon/contract/run-against-rust.sh"]
+async fn serve_a_contract_target() {
+    let path = std::path::PathBuf::from(std::env::var("AM_CONTRACT_TARGET").expect("AM_CONTRACT_TARGET"));
+    let target = matrix_target().await;
+    let described = json!({
+        "base_url": format!("http://127.0.0.1:{}", target.port),
+        "bot_a": target.bot_a.id,
+        "bot_a_token": "token-a",
+        "bot_b": target.bot_b.id,
+        "project_b": "pb",
+        "ui_token": target.env.app.ui_token,
+    });
+    let partial = path.with_extension("partial");
+    std::fs::write(&partial, described.to_string()).unwrap();
+    std::fs::rename(&partial, &path).unwrap();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(600);
+    while path.exists() {
+        assert!(std::time::Instant::now() < deadline, "the contract runner never removed {}", path.display());
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
 }
