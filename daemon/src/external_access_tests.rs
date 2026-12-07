@@ -561,3 +561,18 @@ async fn macos_local_existing_installation_keeps_direct_and_proxied_access_at_st
     app.shutdown.cancel();
     server.await.unwrap().unwrap();
 }
+
+#[test]
+fn a_forwarded_client_address_is_trusted_only_with_the_gateway_secret() {
+    let connect: SocketAddr = "127.0.0.1:5555".parse().unwrap();
+    let forwarded: SocketAddr = "100.80.47.75:40000".parse().unwrap();
+    let mut headers = HeaderMap::new();
+    headers.insert(GATEWAY_ADDR_HEADER, forwarded.to_string().parse().unwrap());
+    assert_eq!(client_peer(&headers, connect, None), connect);
+    headers.insert(GATEWAY_SECRET_HEADER, "wrong".parse().unwrap());
+    assert_eq!(client_peer(&headers, connect, Some("s3cret")), connect);
+    headers.insert(GATEWAY_SECRET_HEADER, "s3cret".parse().unwrap());
+    assert_eq!(client_peer(&headers, connect, Some("s3cret")), forwarded);
+    headers.insert(GATEWAY_ADDR_HEADER, "not-an-address".parse().unwrap());
+    assert_eq!(client_peer(&headers, connect, Some("s3cret")), connect);
+}

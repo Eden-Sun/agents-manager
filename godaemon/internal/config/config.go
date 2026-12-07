@@ -15,6 +15,11 @@ const fileName = "config.toml"
 type Config struct {
 	ReleaseTriage ReleaseTriageCfg `toml:"release_triage"`
 	Agents        AgentsConfig     `toml:"agents"`
+	Server        ServerCfg        `toml:"server"`
+}
+
+type ServerCfg struct {
+	ExternalAccess *bool `toml:"external_access"`
 }
 
 type ReleaseTriageCfg struct {

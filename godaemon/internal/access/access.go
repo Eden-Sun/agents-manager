@@ -1,0 +1,181 @@
+package access
+
+import (
+	"net/http"
+	"net/netip"
+	"os"
+	"slices"
+	"strings"
+
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
+)
+
+const (
+	ClientAddrHeader    = "X-AM-Client-Addr"
+	GatewaySecretHeader = "X-AM-Gateway-Secret"
+)
+
+type Options struct {
+	ExternalEnabled func() bool
+	GatewaySecret   string
+	ExtraHosts      []string
+}
+
+func FromEnv(dataDir string) Options {
+	return Options{
+		ExternalEnabled: config.NewExternalAccessFlag(dataDir).Enabled,
+		GatewaySecret:   os.Getenv("AM_GATEWAY_SECRET"),
+		ExtraHosts:      ParseHosts(os.Getenv("AM_ALLOWED_HOSTS")),
+	}
+}
+
+func ParseHosts(raw string) []string {
+	var out []string
+	for _, h := range strings.Split(raw, ",") {
+		if h = asciiLower(strings.TrimSpace(h)); h != "" {
+			out = append(out, h)
+		}
+	}
+	return out
+}
+
+func Guard(o Options) func(http.Handler) http.Handler {
+	extra := make([]string, 0, len(o.ExtraHosts))
+	for _, h := range o.ExtraHosts {
+		extra = append(extra, asciiLower(h))
+	}
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			enabled := o.ExternalEnabled()
+			if !originOK(r.Host, r.Header.Values("Origin"), enabled, extra) {
+				writeDenied(w, `{"error":"bad origin"}`)
+				return
+			}
+			if !enabled && external(r) {
+				writeDenied(w, `{"error":"external_access_disabled"}`)
+				return
+			}
+			r.Header.Del(ClientAddrHeader)
+			r.Header.Del(GatewaySecretHeader)
+			if o.GatewaySecret != "" {
+				r.Header.Set(GatewaySecretHeader, o.GatewaySecret)
+				r.Header.Set(ClientAddrHeader, r.RemoteAddr)
+			}
+			next.ServeHTTP(w, r)
+		})
+	}
+}
+
+func writeDenied(w http.ResponseWriter, body string) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusForbidden)
+	_, _ = w.Write([]byte(body))
+}
+
+func external(r *http.Request) bool {
+	ap, err := netip.ParseAddrPort(r.RemoteAddr)
+	if err != nil || !ap.Addr().Unmap().IsLoopback() {
+		return true
+	}
+	return r.Host != "" && !isLoopbackHost(r.Host)
+}
+
+func originOK(host string, origins []string, allowLAN bool, extra []string) bool {
+	nameOK := func(authority string) bool {
+		if allowLAN {
+			return lanHostOK(authority, extra)
+		}
+		return isLoopbackHost(authority)
+	}
+	if host != "" && !nameOK(host) {
+		return false
+	}
+	if len(origins) == 0 {
+		return true
+	}
+	rest, ok := strings.CutPrefix(origins[0], "http://")
+	if !ok {
+		rest, ok = strings.CutPrefix(origins[0], "https://")
+	}
+	if !ok || strings.ContainsAny(rest, "/@") {
+		return false
+	}
+	return nameOK(rest)
+}
+
+func isLoopbackHost(authority string) bool {
+	switch asciiLower(hostPart(strings.TrimSpace(authority))) {
+	case "127.0.0.1", "localhost", "[::1]":
+		return true
+	}
+	return false
+}
+
+func lanHostOK(authority string, extra []string) bool {
+	host := asciiLower(hostPart(strings.TrimSpace(authority)))
+	if host == "" {
+		return false
+	}
+	if inner, ok := strings.CutPrefix(host, "["); ok {
+		if inner, ok := strings.CutSuffix(inner, "]"); ok {
+			a, err := netip.ParseAddr(inner)
+			return err == nil && a.Is6() && a.Zone() == ""
+		}
+	}
+	if a, err := netip.ParseAddr(host); err == nil && a.Is4() {
+		return true
+	}
+	if host == "localhost" || slices.Contains(extra, host) {
+		return true
+	}
+	if !strings.Contains(host, ".") {
+		return allLabelBytes(host)
+	}
+	for _, suffix := range []string{".local", ".ts.net", ".home.arpa", ".lan", ".internal", ".localdomain"} {
+		if strings.HasSuffix(host, suffix) && len(host) > len(suffix) {
+			return true
+		}
+	}
+	return false
+}
+
+func hostPart(a string) string {
+	i := strings.LastIndexByte(a, ':')
+	if i < 0 {
+		return a
+	}
+	tail := a[i+1:]
+	if tail == "" || !allDigits(tail) {
+		return a
+	}
+	return a[:i]
+}
+
+func allDigits(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if s[i] < '0' || s[i] > '9' {
+			return false
+		}
+	}
+	return true
+}
+
+func allLabelBytes(s string) bool {
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '-' || c == '_') {
+			return false
+		}
+	}
+	return true
+}
+
+func asciiLower(s string) string {
+	b := []byte(s)
+	for i, c := range b {
+		if c >= 'A' && c <= 'Z' {
+			b[i] = c + 'a' - 'A'
+		}
+	}
+	return string(b)
+}

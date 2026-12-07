@@ -1442,6 +1442,7 @@ async fn get_session(
     {
         return (StatusCode::FORBIDDEN, Json(json!({"error": "forbidden", "reason": "user_only"}))).into_response();
     }
+    let peer = crate::external_access::client_peer(&headers, peer, crate::external_access::gateway_secret());
     if !peer_is_local(&peer, app.allow_lan()) || !origin_is_local(&headers, app.port, app.allow_lan()) {
         return (StatusCode::FORBIDDEN, Json(json!({"error": "non-local request"}))).into_response();
     }

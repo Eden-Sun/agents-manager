@@ -162,6 +162,29 @@ async fn settings(app: &App, listeners: &BTreeMap<SocketAddr, BoundListener>) ->
     }
 }
 
+pub(crate) const GATEWAY_ADDR_HEADER: &str = "x-am-client-addr";
+pub(crate) const GATEWAY_SECRET_HEADER: &str = "x-am-gateway-secret";
+
+pub(crate) fn gateway_secret() -> Option<&'static str> {
+    static SECRET: OnceLock<Option<String>> = OnceLock::new();
+    SECRET.get_or_init(|| std::env::var("AM_GATEWAY_SECRET").ok().filter(|s| !s.is_empty())).as_deref()
+}
+
+pub(crate) fn client_peer(headers: &HeaderMap, connect: SocketAddr, secret: Option<&str>) -> SocketAddr {
+    let trusted = secret.is_some_and(|secret| {
+        headers
+            .get(GATEWAY_SECRET_HEADER)
+            .and_then(|value| value.to_str().ok())
+            .is_some_and(|given| crate::api::ct_eq(given, secret))
+    });
+    if trusted {
+        if let Some(addr) = headers.get(GATEWAY_ADDR_HEADER).and_then(|value| value.to_str().ok()).and_then(|value| value.parse().ok()) {
+            return addr;
+        }
+    }
+    connect
+}
+
 fn is_local(peer: Option<SocketAddr>, headers: &HeaderMap) -> bool {
     peer.is_some_and(|peer| peer.ip().to_canonical().is_loopback())
         && headers
@@ -186,7 +209,7 @@ pub(crate) async fn guard(
     let peer = request
         .extensions()
         .get::<ConnectInfo<SocketAddr>>()
-        .map(|info| info.0);
+        .map(|info| client_peer(request.headers(), info.0, gateway_secret()));
     let external = peer.is_some_and(|peer| !peer.ip().to_canonical().is_loopback())
         || request
             .headers()
@@ -252,7 +275,7 @@ pub(crate) async fn put(
     let result = if change.enabled {
         if app.allow_lan() {
             Ok(())
-        } else if !is_local(connect.ok().map(|info| info.0), &headers) {
+        } else if !is_local(connect.ok().map(|info| client_peer(&headers, info.0, gateway_secret())), &headers) {
             return StatusCode::FORBIDDEN.into_response();
         } else {
             enable(
