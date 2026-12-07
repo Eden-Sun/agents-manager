@@ -103,3 +103,9 @@ func TestRedactKeepsOrdinaryLinesAndDropsTrailingNewline(t *testing.T) {
 		t.Fatalf("got %q", got)
 	}
 }
+
+func TestVarsListsEveryTemplateVariable(t *testing.T) {
+	if strings.Join(Vars, ",") != "time,date,weekday,name,slot" {
+		t.Fatalf("Vars %v", Vars)
+	}
+}

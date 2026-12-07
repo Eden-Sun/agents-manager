@@ -63,16 +63,23 @@ func randomPick(lo, hi int64) int64 {
 }
 
 var (
-	reTOD   = regexp.MustCompile(`^\s*(\d{1,2})\s*:\s*(\d{1,2})(?:\s*:\s*(\d{1,2}))?\s*$`)
-	reLocal = regexp.MustCompile(`^(\d{4})-(\d{1,2})-(\d{1,2})T(\d{1,2}):(\d{1,2})(?::(\d{1,2}))?$`)
+	reTOD   = regexp.MustCompile(`^\s*(\d{1,2})\s*:\s*(\d{1,2})(?:\s*:\s*(\d{1,2})(?:\.(\d+))?)?\s*$`)
+	reLocal = regexp.MustCompile(`^\s*(\d{4})\s*-\s*(\d{1,2})\s*-\s*(\d{1,2})\s*T\s*(\d{1,2})\s*:\s*(\d{1,2})\s*:\s*(\d{1,2})(?:\.(\d+))?\s*$`)
 )
 
-func parseTOD(s string) (int, error) {
-	full := s
-	if len(s) == 5 {
-		full = s + ":00"
+func fracNanos(frac string) int {
+	if len(frac) > 9 {
+		frac = frac[:9]
 	}
-	m := reTOD.FindStringSubmatch(full)
+	for len(frac) < 9 {
+		frac += "0"
+	}
+	n, _ := strconv.Atoi(frac)
+	return n
+}
+
+func parseTOD(s string) (time.Duration, error) {
+	m := reTOD.FindStringSubmatch(s)
 	if m == nil {
 		return 0, fmt.Errorf("時間格式不對：%s", s)
 	}
@@ -85,7 +92,7 @@ func parseTOD(s string) (int, error) {
 	if h > 23 || mi > 59 || sec > 59 {
 		return 0, fmt.Errorf("時間格式不對：%s", s)
 	}
-	return h*3600 + mi*60 + sec, nil
+	return time.Duration(h*3600+mi*60+sec)*time.Second + time.Duration(fracNanos(m[4])), nil
 }
 
 func parseLocal(s string) (time.Time, error) {
@@ -99,11 +106,9 @@ func parseLocal(s string) (time.Time, error) {
 	}
 	n := make([]int, 6)
 	for i := range n {
-		if m[i+1] != "" {
-			n[i], _ = strconv.Atoi(m[i+1])
-		}
+		n[i], _ = strconv.Atoi(m[i+1])
 	}
-	t := time.Date(n[0], time.Month(n[1]), n[2], n[3], n[4], n[5], 0, time.UTC)
+	t := time.Date(n[0], time.Month(n[1]), n[2], n[3], n[4], n[5], fracNanos(m[7]), time.UTC)
 	if t.Year() != n[0] || int(t.Month()) != n[1] || t.Day() != n[2] || t.Hour() != n[3] || t.Minute() != n[4] || t.Second() != n[5] {
 		return time.Time{}, fmt.Errorf("日期時間格式不對：%s", s)
 	}
@@ -154,8 +159,8 @@ func localDate(when time.Time, loc *time.Location) time.Time {
 	return time.Date(y, m, d, 0, 0, 0, 0, time.UTC)
 }
 
-func wallAt(date time.Time, tod int) time.Time {
-	return date.Add(time.Duration(tod) * time.Second)
+func wallAt(date time.Time, tod time.Duration) time.Time {
+	return date.Add(tod)
 }
 
 func mondayIndex(t time.Time) int {
@@ -180,7 +185,7 @@ func checkSlots(slots []Slot) error {
 	if len(slots) > MaxSlots {
 		return fmt.Errorf("時段最多 %d 個", MaxSlots)
 	}
-	seen := map[int]bool{}
+	seen := map[time.Duration]bool{}
 	for _, slot := range slots {
 		t, err := parseTOD(slot.Time)
 		if err != nil {
@@ -194,7 +199,7 @@ func checkSlots(slots []Slot) error {
 			if end <= t {
 				return &RangeError{Code: "slot_range_not_after_start", Message: fmt.Sprintf("隨機區間的結束時間 %s 必須晚於開始時間 %s（不可跨午夜）", *slot.Until, slot.Time)}
 			}
-			if end-t > MaxRangeSecs {
+			if end-t > MaxRangeSecs*time.Second {
 				return &RangeError{Code: "slot_range_too_long", Message: fmt.Sprintf("隨機區間最長 12 小時：%s–%s", slot.Time, *slot.Until)}
 			}
 		}
@@ -391,7 +396,7 @@ func earliestSlot(loc *time.Location, slots []Slot, days *[7]bool, after time.Ti
 	return Hit{When: when, Label: best.label}, true, nil
 }
 
-func windowLike(loc *time.Location, start, end int, days *[7]bool, after time.Time) (time.Time, time.Time, bool) {
+func windowLike(loc *time.Location, start, end time.Duration, days *[7]bool, after time.Time) (time.Time, time.Time, bool) {
 	first := localDate(after, loc)
 	floor := time.Unix(after.Unix()+1, 0).UTC()
 	for off := 0; off < 400; off++ {
@@ -445,17 +450,17 @@ func nextPlain(spec Spec, loc *time.Location, after time.Time) (time.Time, bool,
 		if k > maxUnixSecs/spec.EverySecs {
 			return time.Time{}, false, fmt.Errorf("固定間隔的下一次時間超出可表示的範圍")
 		}
-		next := anchor.Unix() + k*spec.EverySecs
-		if next > maxUnixSecs || next < minUnixSecs {
+		offset := k * spec.EverySecs
+		if offset > maxUnixSecs-anchor.Unix() {
 			return time.Time{}, false, fmt.Errorf("固定間隔的下一次時間超出可表示的範圍")
 		}
-		return time.Unix(next, 0).UTC(), true, nil
+		return time.Unix(anchor.Unix()+offset, int64(anchor.Nanosecond())).UTC(), true, nil
 	default:
 		return time.Time{}, false, fmt.Errorf("不認得的排程模式：%s", spec.Mode)
 	}
 }
 
-func dailyLike(loc *time.Location, tod int, days *[7]bool, after time.Time) (time.Time, bool) {
+func dailyLike(loc *time.Location, tod time.Duration, days *[7]bool, after time.Time) (time.Time, bool) {
 	start := localDate(after, loc)
 	for off := 0; off < 400; off++ {
 		date := start.AddDate(0, 0, off)

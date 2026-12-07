@@ -5,6 +5,8 @@ import (
 	"time"
 )
 
+var Vars = []string{"time", "date", "weekday", "name", "slot"}
+
 var zhWeekdays = [7]string{"一", "二", "三", "四", "五", "六", "日"}
 
 type Ctx struct {

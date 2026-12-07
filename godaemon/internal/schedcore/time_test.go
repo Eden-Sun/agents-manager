@@ -143,16 +143,88 @@ func TestUnknownZoneAndModeAreRejected(t *testing.T) {
 }
 
 func TestTimeFormatsAcceptShortForms(t *testing.T) {
-	for in, want := range map[string]int{"9:00": 9 * 3600, "08:30": 8*3600 + 30*60, "18:05:07": 18*3600 + 5*60 + 7} {
+	for in, want := range map[string]time.Duration{"9:00": 9 * time.Hour, "08:30": 8*time.Hour + 30*time.Minute, "18:05:07": 18*time.Hour + 5*time.Minute + 7*time.Second} {
 		got, err := parseTOD(in)
 		if err != nil || got != want {
-			t.Fatalf("%s: got %d %v", in, got, err)
+			t.Fatalf("%s: got %s %v", in, got, err)
 		}
 	}
-	for _, bad := range []string{"24:00", "09:60", "xx", "9:00:xx"} {
+	for _, bad := range []string{"24:00", "09:60", "xx", "9:00:xx", "09:00:", "09:00:00."} {
 		if _, err := parseTOD(bad); err == nil {
 			t.Fatalf("%s must fail", bad)
 		}
+	}
+}
+
+func TestTimeFormatsMatchChronoWhitespaceAndFraction(t *testing.T) {
+	for in, want := range map[string]time.Duration{
+		"09 : 00":             9 * time.Hour,
+		" 09:00 ":             9 * time.Hour,
+		"09:00:00.5":          9*time.Hour + 500*time.Millisecond,
+		"09:00:00.123456789":  9*time.Hour + 123456789,
+		"09:00:00.1234567891": 9*time.Hour + 123456789,
+	} {
+		got, err := parseTOD(in)
+		if err != nil || got != want {
+			t.Fatalf("%q: got %s %v want %s", in, got, err, want)
+		}
+	}
+}
+
+func TestLocalDateTimeRequiresSecondsAndAcceptsFraction(t *testing.T) {
+	when, err := parseLocal("2026-10-20T09:00:00.5")
+	if err != nil || when.Nanosecond() != 500000000 || when.Second() != 0 {
+		t.Fatalf("fraction: %v %v", when, err)
+	}
+	when, err = parseLocal("2026-10-20T09:00")
+	if err != nil || !when.Equal(utc(2026, 10, 20, 9, 0)) {
+		t.Fatalf("16-char form gets :00: %v %v", when, err)
+	}
+	for _, bad := range []string{"2026-1-1T9:00", "2026-10-20 09:00:00", "2026-10-20T09:00:00.", " 2026-10-20T09:00"} {
+		if _, err := parseLocal(bad); err == nil {
+			t.Fatalf("%q must fail", bad)
+		}
+	}
+}
+
+func TestIntervalKeepsAnchorSubSecond(t *testing.T) {
+	anchor := time.Date(2026, 10, 13, 0, 0, 0, 500000000, time.UTC)
+	spec := Spec{Mode: "interval", EverySecs: 3600, Anchor: &anchor}
+	got := mustNext(t, spec, "UTC", anchor.Add(100*time.Millisecond))
+	want := time.Date(2026, 10, 13, 1, 0, 0, 500000000, time.UTC)
+	if !got.Equal(want) {
+		t.Fatalf("got %s want %s", got.Format(time.RFC3339Nano), want.Format(time.RFC3339Nano))
+	}
+}
+
+func TestDailyFractionalTimeKeepsNanoseconds(t *testing.T) {
+	got := mustNext(t, Spec{Mode: "daily", Time: "09:00:00.5"}, "Asia/Taipei", utc(2026, 10, 13, 0, 0))
+	if !got.Equal(time.Date(2026, 10, 13, 1, 0, 0, 500000000, time.UTC)) {
+		t.Fatalf("got %s", got.Format(time.RFC3339Nano))
+	}
+}
+
+func TestOneSecondRangeHitsBothEndpoints(t *testing.T) {
+	spec := rangeSpec("08:59:59", "09:00:00")
+	after := utc(2026, 11, 9, 0, 0)
+	lo := utc(2026, 11, 9, 0, 59).Add(59 * time.Second)
+	hi := utc(2026, 11, 9, 1, 0)
+	atLo, _, _ := NextSlotAfterWith(spec, "Asia/Taipei", after, pickFunc(func(l, _ int64) int64 { return l }))
+	atHi, _, _ := NextSlotAfterWith(spec, "Asia/Taipei", after, pickFunc(func(_, h int64) int64 { return h }))
+	if !atLo.When.Equal(lo) || !atHi.When.Equal(hi) {
+		t.Fatalf("lo %s hi %s", atLo.When, atHi.When)
+	}
+	sawLo, sawHi := false, false
+	for range 200 {
+		hit, _, err := NextSlotAfter(spec, "Asia/Taipei", after)
+		if err != nil {
+			t.Fatal(err)
+		}
+		sawLo = sawLo || hit.When.Equal(lo)
+		sawHi = sawHi || hit.When.Equal(hi)
+	}
+	if !sawLo || !sawHi {
+		t.Fatalf("random draws must reach both ends: lo=%v hi=%v", sawLo, sawHi)
 	}
 }
 
