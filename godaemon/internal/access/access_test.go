@@ -13,14 +13,17 @@ const (
 )
 
 type seen struct {
-	hit    bool
-	header http.Header
+	hit     bool
+	header  http.Header
+	gateway Gateway
+	has     bool
 }
 
 func passthrough(s *seen) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		s.hit = true
 		s.header = r.Header.Clone()
+		s.gateway, s.has = GatewayFrom(r.Context())
 		w.WriteHeader(http.StatusOK)
 	})
 }
@@ -190,11 +193,14 @@ func TestParseHostsSplitsTrimsLowersAndDropsEmpties(t *testing.T) {
 func TestGatewayHeadersCarryTheRealPeerOnlyWithASecret(t *testing.T) {
 	spoof := map[string]string{ClientAddrHeader: "127.0.0.1:1", GatewaySecretHeader: "forged"}
 	_, _, s := run(t, req{host: "localhost:7791", peer: tailscale + ":40000", enabled: true, secret: secret, header: spoof})
-	if s.header.Get(ClientAddrHeader) != tailscale+":40000" || s.header.Get(GatewaySecretHeader) != secret {
-		t.Fatalf("headers = %v", s.header)
+	if !s.has || s.gateway != (Gateway{Addr: tailscale + ":40000", Secret: secret}) {
+		t.Fatalf("gateway = %+v has=%v", s.gateway, s.has)
+	}
+	if s.header.Get(ClientAddrHeader) != "" || s.header.Get(GatewaySecretHeader) != "" {
+		t.Fatalf("spoofed headers reached the handler: %v", s.header)
 	}
 	_, _, s = run(t, req{host: "localhost:7791", peer: "127.0.0.1:5555", header: spoof})
-	if s.header.Get(ClientAddrHeader) != "" || s.header.Get(GatewaySecretHeader) != "" {
+	if s.has || s.header.Get(ClientAddrHeader) != "" || s.header.Get(GatewaySecretHeader) != "" {
 		t.Fatalf("spoofed headers survived without a secret: %v", s.header)
 	}
 }

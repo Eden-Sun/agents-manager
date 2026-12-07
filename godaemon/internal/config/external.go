@@ -31,6 +31,7 @@ func (f *ExternalAccessFlag) Enabled() bool {
 	defer f.mu.Unlock()
 	info, err := os.Stat(f.path)
 	if errors.Is(err, fs.ErrNotExist) {
+		f.known = false
 		return false
 	}
 	if err != nil {

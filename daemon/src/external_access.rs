@@ -170,19 +170,26 @@ pub(crate) fn gateway_secret() -> Option<&'static str> {
     SECRET.get_or_init(|| std::env::var("AM_GATEWAY_SECRET").ok().filter(|s| !s.is_empty())).as_deref()
 }
 
+fn unroutable_peer() -> SocketAddr {
+    SocketAddr::from(([0, 0, 0, 0], 0))
+}
+
 pub(crate) fn client_peer(headers: &HeaderMap, connect: SocketAddr, secret: Option<&str>) -> SocketAddr {
-    let trusted = secret.is_some_and(|secret| {
-        headers
-            .get(GATEWAY_SECRET_HEADER)
-            .and_then(|value| value.to_str().ok())
-            .is_some_and(|given| crate::api::ct_eq(given, secret))
-    });
-    if trusted {
-        if let Some(addr) = headers.get(GATEWAY_ADDR_HEADER).and_then(|value| value.to_str().ok()).and_then(|value| value.parse().ok()) {
-            return addr;
-        }
+    if !connect.ip().to_canonical().is_loopback() {
+        return connect;
     }
-    connect
+    let Some(secret) = secret else {
+        return connect;
+    };
+    let presented = headers.get(GATEWAY_SECRET_HEADER).and_then(|value| value.to_str().ok());
+    if !presented.is_some_and(|given| crate::api::ct_eq(given, secret)) {
+        return connect;
+    }
+    headers
+        .get(GATEWAY_ADDR_HEADER)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.parse().ok())
+        .unwrap_or_else(unroutable_peer)
 }
 
 fn is_local(peer: Option<SocketAddr>, headers: &HeaderMap) -> bool {

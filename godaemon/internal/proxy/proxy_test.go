@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/access"
 )
 
 func TestNewRejectsBadUpstream(t *testing.T) {
@@ -133,5 +135,56 @@ func TestWebSocketUpgradePassesThrough(t *testing.T) {
 	}
 	if got != "pong:ping\n" {
 		t.Fatalf("echo = %q", got)
+	}
+}
+
+func TestGatewayAddressSurvivesAConnectionHeaderThatNamesIt(t *testing.T) {
+	var gotAddr, gotSecret, gotHost string
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotAddr = r.Header.Get(access.ClientAddrHeader)
+		gotSecret = r.Header.Get(access.GatewaySecretHeader)
+		gotHost = r.Host
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer up.Close()
+	p, err := New(up.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const secret = "gateway-secret-0123456789abcdef"
+	h := access.Guard(access.Options{ExternalEnabled: func() bool { return true }, GatewaySecret: secret})(p)
+	r := httptest.NewRequest(http.MethodGet, "/api/state", nil)
+	r.Host = "device.tail123.ts.net"
+	r.RemoteAddr = "100.80.47.75:40000"
+	r.Header.Set("Connection", "X-AM-Client-Addr, X-AM-Gateway-Secret")
+	r.Header.Set(access.ClientAddrHeader, "127.0.0.1:1")
+	h.ServeHTTP(httptest.NewRecorder(), r)
+	if gotAddr != "100.80.47.75:40000" || gotSecret != secret {
+		t.Fatalf("upstream got addr=%q secret=%q", gotAddr, gotSecret)
+	}
+	if gotHost != "device.tail123.ts.net" {
+		t.Fatalf("Host rewritten to %q", gotHost)
+	}
+}
+
+func TestNoGatewaySecretMeansNoGatewayHeaders(t *testing.T) {
+	var gotAddr, gotSecret string
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotAddr = r.Header.Get(access.ClientAddrHeader)
+		gotSecret = r.Header.Get(access.GatewaySecretHeader)
+	}))
+	defer up.Close()
+	p, err := New(up.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := access.Guard(access.Options{ExternalEnabled: func() bool { return true }})(p)
+	r := httptest.NewRequest(http.MethodGet, "/api/state", nil)
+	r.Host = "localhost:7791"
+	r.RemoteAddr = "100.80.47.75:40000"
+	r.Header.Set(access.ClientAddrHeader, "127.0.0.1:1")
+	h.ServeHTTP(httptest.NewRecorder(), r)
+	if gotAddr != "" || gotSecret != "" {
+		t.Fatalf("upstream got addr=%q secret=%q", gotAddr, gotSecret)
 	}
 }

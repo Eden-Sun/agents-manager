@@ -574,5 +574,23 @@ fn a_forwarded_client_address_is_trusted_only_with_the_gateway_secret() {
     headers.insert(GATEWAY_SECRET_HEADER, "s3cret".parse().unwrap());
     assert_eq!(client_peer(&headers, connect, Some("s3cret")), forwarded);
     headers.insert(GATEWAY_ADDR_HEADER, "not-an-address".parse().unwrap());
-    assert_eq!(client_peer(&headers, connect, Some("s3cret")), connect);
+    assert_eq!(client_peer(&headers, connect, Some("s3cret")), unroutable_peer());
+    headers.remove(GATEWAY_ADDR_HEADER);
+    assert_eq!(client_peer(&headers, connect, Some("s3cret")), unroutable_peer());
+    let external: SocketAddr = "100.80.47.75:40000".parse().unwrap();
+    headers.insert(GATEWAY_ADDR_HEADER, forwarded.to_string().parse().unwrap());
+    assert_eq!(client_peer(&headers, external, Some("s3cret")), external);
+    assert!(!unroutable_peer().ip().is_loopback());
+}
+
+#[test]
+fn a_gateway_address_is_ignored_unless_the_connection_itself_is_loopback() {
+    let external: SocketAddr = "100.80.47.75:40000".parse().unwrap();
+    let mut headers = HeaderMap::new();
+    headers.insert(GATEWAY_SECRET_HEADER, "s3cret".parse().unwrap());
+    headers.insert(GATEWAY_ADDR_HEADER, "127.0.0.1:1".parse().unwrap());
+    assert_eq!(client_peer(&headers, external, Some("s3cret")), external);
+    let mapped: SocketAddr = "[::ffff:127.0.0.1]:5555".parse().unwrap();
+    let expected: SocketAddr = "127.0.0.1:1".parse().unwrap();
+    assert_eq!(client_peer(&headers, mapped, Some("s3cret")), expected);
 }

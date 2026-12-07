@@ -1,6 +1,7 @@
 package access
 
 import (
+	"context"
 	"net/http"
 	"net/netip"
 	"os"
@@ -14,6 +15,18 @@ const (
 	ClientAddrHeader    = "X-AM-Client-Addr"
 	GatewaySecretHeader = "X-AM-Gateway-Secret"
 )
+
+type Gateway struct {
+	Addr   string
+	Secret string
+}
+
+type gatewayKey struct{}
+
+func GatewayFrom(ctx context.Context) (Gateway, bool) {
+	g, ok := ctx.Value(gatewayKey{}).(Gateway)
+	return g, ok
+}
 
 type Options struct {
 	ExternalEnabled func() bool
@@ -58,8 +71,7 @@ func Guard(o Options) func(http.Handler) http.Handler {
 			r.Header.Del(ClientAddrHeader)
 			r.Header.Del(GatewaySecretHeader)
 			if o.GatewaySecret != "" {
-				r.Header.Set(GatewaySecretHeader, o.GatewaySecret)
-				r.Header.Set(ClientAddrHeader, r.RemoteAddr)
+				r = r.WithContext(context.WithValue(r.Context(), gatewayKey{}, Gateway{Addr: r.RemoteAddr, Secret: o.GatewaySecret}))
 			}
 			next.ServeHTTP(w, r)
 		})
