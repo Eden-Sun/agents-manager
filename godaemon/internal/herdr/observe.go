@@ -87,7 +87,8 @@ func rawBool(raw json.RawMessage) (bool, bool) {
 		return false, false
 	}
 	var v bool
-	return v, json.Unmarshal(raw, &v) == nil
+	err := json.Unmarshal(raw, &v)
+	return v, err == nil
 }
 
 func rawUint(raw json.RawMessage) (uint64, bool) {

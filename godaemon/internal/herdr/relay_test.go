@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -147,6 +148,86 @@ func TestABusyRelayIsSkippedNotQueued(t *testing.T) {
 	}
 	if !strings.Contains(string(v), `"pane.get"`) {
 		t.Fatalf("result = %s", v)
+	}
+}
+
+func countingEcho(hits *atomic.Int32) func(conn net.Conn, req fakeReq) {
+	return func(conn net.Conn, req fakeReq) {
+		hits.Add(1)
+		replyOK(conn, req.ID, map[string]any{"echo": req.Method})
+	}
+}
+
+func TestARelayTimeoutNeverFallsBackToTheSocket(t *testing.T) {
+	var hits atomic.Int32
+	client := NewClient(fakeServer(t, countingEcho(&hits)))
+	client.SetRelay(NewRelay([]string{"sh", "-c", "cat > /dev/null"}))
+	defer client.relayClose()
+	start := time.Now()
+	_, err := client.CallTimeout("pane.send_text", map[string]any{"pane_id": "w1:p1", "text": "hi"}, 300*time.Millisecond)
+	if err == nil || !strings.Contains(err.Error(), "timed out") {
+		t.Fatalf("a relay timeout must return a timeout error, got %v", err)
+	}
+	if hits.Load() != 0 {
+		t.Fatalf("the socket got %d request(s) after the relay timed out; the input may already be in the pane", hits.Load())
+	}
+	if elapsed := time.Since(start); elapsed > 2*time.Second {
+		t.Fatalf("one timeout budget, not two: took %s for a 300ms call", elapsed)
+	}
+}
+
+func TestAFailureAfterTheRelayWorkedIsSentWithAnErrorAndNeverFallsBack(t *testing.T) {
+	var hits atomic.Int32
+	sock := fakeServer(t, countingEcho(&hits))
+	relay := localRelay(sock)
+	client := NewClient(sock)
+	client.SetRelay(relay)
+	defer client.relayClose()
+	if _, err := client.Call("pane.read", map[string]any{}); err != nil {
+		t.Fatalf("first call through the relay: %v", err)
+	}
+	old := relay.proc
+	if old == nil || hits.Load() != 1 {
+		t.Fatalf("the relay must have carried the first call (hits=%d)", hits.Load())
+	}
+	_ = old.cmd.Process.Kill()
+	_ = old.cmd.Wait()
+	if _, err := client.Call("pane.read", map[string]any{}); err == nil {
+		t.Fatal("a relay that died after working must report an error")
+	}
+	if hits.Load() != 1 {
+		t.Fatalf("the socket got a fallback request after the relay had worked (hits=%d)", hits.Load())
+	}
+	if time.Now().Before(relay.disabledUntil) {
+		t.Fatal("a relay that has worked must not be paused")
+	}
+	if _, err := client.Call("pane.read", map[string]any{}); err != nil {
+		t.Fatalf("the next call must start a new relay: %v", err)
+	}
+	if relay.proc == nil || relay.proc == old {
+		t.Fatal("the next call must start a new relay process")
+	}
+	if hits.Load() != 2 {
+		t.Fatalf("the new relay must carry the next call (hits=%d)", hits.Load())
+	}
+}
+
+func TestAProvenRelayThatGoesSilentIsSentWithAnErrorAndNeverFallsBack(t *testing.T) {
+	var hits atomic.Int32
+	sock := fakeServer(t, countingEcho(&hits))
+	script := "import json,sys,time\nfirst=True\nfor line in sys.stdin:\n    if not first:\n        time.sleep(60)\n    first=False\n    print(json.dumps({'id': json.loads(line)['id'], 'result': {'ok': True}}), flush=True)\n"
+	client := NewClient(sock)
+	client.SetRelay(NewRelay([]string{"python3", "-u", "-c", script}))
+	defer client.relayClose()
+	if _, err := client.Call("pane.read", map[string]any{}); err != nil {
+		t.Fatalf("first call through the relay: %v", err)
+	}
+	_, err := client.CallTimeout("pane.send_text", map[string]any{"pane_id": "w1:p1", "text": "hi"}, 300*time.Millisecond)
+	if err == nil || !strings.Contains(err.Error(), "timed out") {
+		t.Fatalf("a silent relay must time out, got %v", err)
+	}
+	if hits.Load() != 0 {
+		t.Fatalf("the socket got %d request(s) after the proven relay went silent", hits.Load())
 	}
 }
 

@@ -194,7 +194,8 @@ func (c *Client) CallTimeout(method string, params any, timeout time.Duration) (
 	if err != nil {
 		return nil, err
 	}
-	buf, err := c.exchangeRouted(append(line, '\n'), id, method, params, timeout)
+	deadline := time.Now().Add(timeout)
+	buf, err := c.exchangeRouted(append(line, '\n'), id, method, params, timeout, deadline)
 	if err != nil {
 		return nil, err
 	}
@@ -211,20 +212,32 @@ func (c *Client) CallTimeout(method string, params any, timeout time.Duration) (
 	return resp.Result, nil
 }
 
-func (c *Client) exchangeRouted(line []byte, id, method string, params any, timeout time.Duration) (string, error) {
+func (c *Client) exchangeRouted(line []byte, id, method string, params any, timeout time.Duration, deadline time.Time) (string, error) {
 	c.cfgMu.Lock()
 	relay := c.relay
 	c.cfgMu.Unlock()
 	if relay != nil && IsShortCall(method, params) {
-		if got := relay.Exchange(string(line), id, timeout); got.Sent {
+		remaining := time.Until(deadline)
+		if remaining <= 0 {
+			return "", timedOut(method, timeout)
+		}
+		got := relay.Exchange(string(line), id, remaining)
+		if got.TimedOut {
+			return "", timedOut(method, timeout)
+		}
+		if got.Sent {
 			return got.Line, got.Err
 		}
 	}
-	return c.exchange(line, method, timeout)
+	return c.exchange(line, method, timeout, deadline)
 }
 
-func (c *Client) exchange(line []byte, method string, timeout time.Duration) (string, error) {
-	conn, err := (&net.Dialer{Timeout: timeout}).Dial("unix", c.socket)
+func (c *Client) exchange(line []byte, method string, timeout time.Duration, deadline time.Time) (string, error) {
+	remaining := time.Until(deadline)
+	if remaining <= 0 {
+		return "", timedOut(method, timeout)
+	}
+	conn, err := (&net.Dialer{Timeout: remaining}).Dial("unix", c.socket)
 	if err != nil {
 		if isTimeout(err) {
 			return "", timedOut(method, timeout)
@@ -232,7 +245,7 @@ func (c *Client) exchange(line []byte, method string, timeout time.Duration) (st
 		return "", &HerdrUnreachable{Socket: c.socket, Err: err}
 	}
 	defer conn.Close()
-	if err := conn.SetDeadline(time.Now().Add(timeout)); err != nil {
+	if err := conn.SetDeadline(deadline); err != nil {
 		return "", err
 	}
 	if _, err := conn.Write(line); err != nil {

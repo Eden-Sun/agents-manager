@@ -15,9 +15,10 @@ import (
 const relayRetryAfter = 30 * time.Second
 
 type RelayExchange struct {
-	Sent bool
-	Line string
-	Err  error
+	Sent     bool
+	TimedOut bool
+	Line     string
+	Err      error
 }
 
 type relayLine struct {
@@ -48,6 +49,14 @@ func notSent(err error) RelayExchange {
 	return RelayExchange{Err: err}
 }
 
+func (r *Relay) failed(err error) RelayExchange {
+	if r.proven {
+		return RelayExchange{Sent: true, Err: err}
+	}
+	r.disabledUntil = time.Now().Add(relayRetryAfter)
+	return notSent(err)
+}
+
 func (r *Relay) Exchange(line, expectID string, timeout time.Duration) RelayExchange {
 	select {
 	case r.busy <- struct{}{}:
@@ -69,14 +78,11 @@ func (r *Relay) Exchange(line, expectID string, timeout time.Duration) RelayExch
 	p := r.proc
 	if _, err := io.WriteString(p.stdin, line); err != nil {
 		r.drop()
-		if !r.proven {
-			r.disabledUntil = time.Now().Add(relayRetryAfter)
-		}
-		return notSent(fmt.Errorf("write to herdr relay: %w", err))
+		return r.failed(fmt.Errorf("write to herdr relay: %w", err))
 	}
-	var answer string
-	var err error
 	timer := time.NewTimer(timeout)
+	defer timer.Stop()
+	var err error
 	select {
 	case got := <-p.lines:
 		switch {
@@ -85,24 +91,20 @@ func (r *Relay) Exchange(line, expectID string, timeout time.Duration) RelayExch
 		case got.text == "":
 			err = errors.New("herdr relay closed without a response")
 		case responseID(got.text) == expectID:
-			answer = got.text
+			r.proven = true
+			return RelayExchange{Sent: true, Line: got.text}
 		default:
 			err = fmt.Errorf("herdr relay answered out of order (expected id %s)", expectID)
 		}
 	case <-timer.C:
-		err = fmt.Errorf("herdr relay timed out after %s", timeout)
-	}
-	timer.Stop()
-	if err == nil {
-		r.proven = true
-		return RelayExchange{Sent: true, Line: answer}
+		r.drop()
+		if !r.proven {
+			r.disabledUntil = time.Now().Add(relayRetryAfter)
+		}
+		return RelayExchange{Sent: true, TimedOut: true, Err: fmt.Errorf("herdr relay timed out after %s", timeout)}
 	}
 	r.drop()
-	if !r.proven {
-		r.disabledUntil = time.Now().Add(relayRetryAfter)
-		return notSent(err)
-	}
-	return RelayExchange{Sent: true, Err: err}
+	return r.failed(err)
 }
 
 func (r *Relay) drop() {
