@@ -6,9 +6,11 @@ import (
 )
 
 type command struct {
-	Name string
-	Args []string
-	Env  []string
+	Name     string
+	Args     []string
+	Env      []string
+	Dir      string
+	NewGroup bool
 }
 
 type process interface {

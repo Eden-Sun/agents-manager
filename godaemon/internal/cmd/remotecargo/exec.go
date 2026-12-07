@@ -34,7 +34,7 @@ func (e execEnv) errw() io.Writer {
 
 func hostShell(r remoteCfg, a sshAuth, script string) (command, error) {
 	if r.isLocal() {
-		return command{Name: "sh", Args: []string{"-c", script}}, nil
+		return localShell(script)
 	}
 	return hostShellCommand(r, a, script)
 }

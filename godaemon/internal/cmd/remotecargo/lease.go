@@ -11,7 +11,8 @@ import (
 )
 
 type queueFullError struct {
-	Obs waitObs
+	Obs  waitObs
+	Host string
 }
 
 func (queueFullError) Error() string { return "remote Cargo queue wait exceeded its limit" }

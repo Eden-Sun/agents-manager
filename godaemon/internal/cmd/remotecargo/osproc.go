@@ -4,6 +4,7 @@ import (
 	"errors"
 	"io"
 	"os/exec"
+	"syscall"
 )
 
 type osStarter struct{}
@@ -12,6 +13,10 @@ func (osStarter) Start(c command) (process, error) {
 	cmd := exec.Command(c.Name, c.Args...)
 	if c.Env != nil {
 		cmd.Env = c.Env
+	}
+	cmd.Dir = c.Dir
+	if c.NewGroup {
+		cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	}
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
