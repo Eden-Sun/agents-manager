@@ -12,7 +12,12 @@ for t in go staticcheck exhaustive; do
     printf '#!/bin/sh\necho "%s $*" >> "%s/calls.log"\n' "$t" "$tmp" >"$tmp/fake/$t"
     chmod +x "$tmp/fake/$t"
 done
-env PATH="$tmp/fake:${AM_CANARY_DIR:+$AM_CANARY_DIR:}$sysbin" HOME="$tmp/home" /bin/bash "$ROOT/scripts/check.sh" go >"$tmp/out.log" 2>&1
+run_check() {
+    rc=0
+    env PATH="$tmp/fake:${AM_CANARY_DIR:+$AM_CANARY_DIR:}$sysbin" HOME="$tmp/home" /bin/bash "$ROOT/scripts/check.sh" "$@" >"$tmp/out.log" 2>&1 || rc=$?
+}
+
+run_check go
 want=$'go vet ./...\nstaticcheck ./...\nexhaustive ./...\ngo test -race -count=1 ./...'
 got="$(cat "$tmp/calls.log")"
 if [ "$got" != "$want" ]; then
@@ -20,12 +25,26 @@ if [ "$got" != "$want" ]; then
     fail=1
 fi
 
-rm -f "$tmp/fake/staticcheck"
-rc=0
-env PATH="$tmp/fake:${AM_CANARY_DIR:+$AM_CANARY_DIR:}$sysbin" HOME="$tmp/home" /bin/bash "$ROOT/scripts/check.sh" go >"$tmp/out2.log" 2>&1 || rc=$?
-if [ "$rc" != 2 ] || ! grep -q '缺 staticcheck' "$tmp/out2.log"; then
-    printf 'FAIL: 缺 staticcheck 時應該明確失敗（rc=2 並印出缺哪個工具），實際 rc=%s：\n' "$rc" >&2
-    cat "$tmp/out2.log" >&2
+rm -f "$tmp/fake/staticcheck" "$tmp/calls.log"
+run_check go
+if [ "$rc" != 2 ] || ! grep -q '^go: 缺 staticcheck' "$tmp/out.log"; then
+    printf 'FAIL: strict（check.sh go）缺 staticcheck 應 rc=2 並印出缺哪個，實際 rc=%s：\n' "$rc" >&2
+    cat "$tmp/out.log" >&2
+    fail=1
+fi
+if [ -e "$tmp/calls.log" ]; then
+    echo "FAIL: strict 缺工具時不應跑任何 go 指令" >&2
+    fail=1
+fi
+
+run_check go lenient
+if [ "$rc" != 0 ] || ! grep -qx 'go: 略過（缺 staticcheck）' "$tmp/out.log"; then
+    printf 'FAIL: lenient（full／default 模式）缺 staticcheck 應印「go: 略過（缺 staticcheck）」並 rc=0，實際 rc=%s：\n' "$rc" >&2
+    cat "$tmp/out.log" >&2
+    fail=1
+fi
+if [ -e "$tmp/calls.log" ]; then
+    echo "FAIL: lenient 缺工具時不應跑任何 go 指令" >&2
     fail=1
 fi
 

@@ -373,12 +373,16 @@ check_ops() {
 }
 
 check_go() {
-    local t d
+    local mode="${1:-strict}" t d
     for d in "$HOME/.local/go/bin" "$HOME/go/bin"; do
         [ -d "$d" ] && PATH="$d:$PATH"
     done
     for t in go staticcheck exhaustive; do
         if ! command -v "$t" >/dev/null 2>&1; then
+            if [ "$mode" = lenient ]; then
+                echo "go: 略過（缺 ${t}）" >&2
+                return 0
+            fi
             echo "go: 缺 ${t}（安裝與釘住版本見 docs/BUILD-CACHE.md「Go（遷移中）」）" >&2
             return 2
         fi
@@ -451,7 +455,7 @@ check_changed() {
         echo "!! CHECK_TESTS=${CHECK_TESTS} 沒有用到：這次改動沒有 daemon 部分，不會跑任何 daemon 測試" >&2
     fi
     if grep -qx full <<<"$parts"; then
-        check_ob; check_ops; check_web; check_go; check_daemon
+        check_ob; check_ops; check_web; check_go lenient; check_daemon
         check_windows_gnu_for_changes "$files"
         return
     fi
@@ -595,18 +599,18 @@ case "${1:-default}" in
             check_ops
         fi
         ;;
-    go) check_go ;;
+    go) check_go "${2:-strict}" ;;
     fmt) check_fmt ;;
     clippy) check_clippy ;;
-    default) check_ob; check_ops; check_web; check_go; check_daemon ;;
+    default) check_ob; check_ops; check_web; check_go lenient; check_daemon ;;
     all)
         check_ob
         check_ops
         check_web
-        check_go
+        check_go lenient
         check_daemon
         check_fmt || echo "!! fmt 不乾淨（不擋）"
         check_clippy || echo "!! clippy 不乾淨（不擋）"
         ;;
-    *) echo "用法：scripts/check.sh [changed [base]|web|daemon|windows-gnu|macos-local|ob|ops|go|fmt|clippy|all]" >&2; exit 2 ;;
+    *) echo "用法：scripts/check.sh [changed [base]|web|daemon|windows-gnu|macos-local|ob|ops|go [lenient]|fmt|clippy|all]" >&2; exit 2 ;;
 esac
