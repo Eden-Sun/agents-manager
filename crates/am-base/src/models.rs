@@ -307,6 +307,30 @@ pub fn canonical_model<'a>(kind: &str, model: &'a str) -> &'a str {
 }
 
 /// Lines: `Default model: grok-4.5`, then `  - grok-4.6` or `  * grok-4.5 (default)`.
+pub fn opencode_models_from_config(text: &str) -> Vec<Value> {
+    let Ok(cfg) = serde_json::from_str::<Value>(text) else { return Vec::new() };
+    let default = cfg.get("model").and_then(Value::as_str).unwrap_or("");
+    let Some(providers) = cfg.get("provider").and_then(Value::as_object) else { return Vec::new() };
+    let mut out = Vec::new();
+    for (pid, p) in providers {
+        let Some(models) = p.get("models").and_then(Value::as_object) else { continue };
+        for (mid, m) in models {
+            let id = format!("{pid}/{mid}");
+            let name = m.get("name").and_then(Value::as_str).filter(|n| !n.trim().is_empty()).unwrap_or(&id).to_string();
+            out.push(json!({
+                "id": id,
+                "display_name": name,
+                "description": "",
+                "is_default": id == default,
+                "default_effort": Value::Null,
+                "efforts": [],
+                "service_tiers": [],
+            }));
+        }
+    }
+    out
+}
+
 pub fn grok_models_from_text(text: &str) -> Vec<Value> {
     let mut default: Option<String> = None;
     let mut ids: Vec<(String, bool)> = Vec::new();

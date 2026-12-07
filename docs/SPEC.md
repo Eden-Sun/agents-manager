@@ -4601,6 +4601,40 @@ statusLine 只在狀態改變時送，值是 0／false 的欄位會省略。
   沒有進行中的回合就不接：存著的是已經結束那一回合的狀態，不該擋住下一則排隊訊息。
 - **閒置收起**：agy 停機前重讀一次背景工作數，有就不收；這次讀不到也不收、下一輪再看。一鍵重啟維持 §6.9（讀不到不擋，#767）。
 
+## 12c. opencode 支援（sst/opencode，#2384）
+
+`kind = "opencode"`：sst/opencode 的終端機 CLI（`opencode`，本機已測 1.19.6）。第一個用途是接自架的 OpenAI 相容端點（Strata）；provider 與 key 全部寫在使用者的 `~/.config/opencode/opencode.json`，AG Man 不複製 key。O1 只做本機；遠端主機、畫面判斷（`screen.rs`）、composer／slash、模型清單 UI 不在本節範圍。
+
+### 12c.1 啟動
+- `herdr agent start <name> --kind opencode --pane <p> -- [--session <id>] [-m <provider/model>]`。
+- 身分隔離：每顆 bot 的 `XDG_CONFIG_HOME`、`XDG_DATA_HOME`、`XDG_STATE_HOME`、`XDG_CACHE_HOME` 指到 `<bot 目錄>/opencode/{config,data,state,cache}`（DB、log、快取都在 bot 自己的目錄）。
+- `OPENCODE_CONFIG` 指向使用者的 `~/.config/opencode/opencode.json`（只引用路徑，不複製）。
+- `OPENCODE_DISABLE_PROJECT_CONFIG=1`：repo 內的 `opencode.json` 不得覆蓋設定（實測：cwd 內的設定會生效）。
+- `OPENCODE_PERMISSION={"*":"allow","doom_loop":"allow","external_directory":"allow","read":"allow"}`：AG Man 的 bot 不停下來問權限，與其他 kind 一致。
+- `OPENCODE_DISABLE_AUTOUPDATE=1`、`OPENCODE_CONFIG_CONTENT`（`plugin`、`share: disabled`、`autoupdate: false`）。
+- 沒有 persona、沒有 argv 形式的權限旗標；`inject_hooks = false` 時不注入 plugin，也不給 hook argv。
+- 遠端主機：回錯誤 `opencode bots run on the local host only for now`，不啟動。
+
+### 12c.2 hook plugin（事件來源）
+- 檔案：`crates/am-lifecycle/assets/opencode-plugin.js`，以 `include_str!` 內嵌，啟動時寫進 bot 目錄（權限 0600），由 `OPENCODE_CONFIG_CONTENT` 的 `plugin` 載入。
+- 事件（實測 opencode 1.19.6）：
+  - `session.status` 且 `type=busy`：該 session 第一次看到時送 `session_start`（Identity，記 sessionId，供 resume）；本回合開啟。
+  - `session.error`：本回合記下錯誤文字（不立刻送）。
+  - `session.idle`：只在本回合開啟中處理，處理後關閉（同一回合的第二次 idle 被忽略）。有錯誤 → `turn_failed`（`error`）；否則用 `client.session.messages` 取最後一則 assistant 的 text parts → `turn_complete`（`lastAssistantMessage`）。
+- 送出：`Bun.spawn(AM_OPENCODE_HOOK 的 argv, stdin = JSON)`；argv＝`agents-managerd hook opencode --bot <id> --port <p> --data-dir <d>`（與其他 kind 相同的 hook 子命令，§4.4）。hook 失敗不影響 opencode。
+- 收件（`hookrecv::classify("opencode")`）：`session_start` → Identity；`turn_complete` → TurnComplete（`assistant` 為最後文字）；`turn_failed` → TurnFailed（`reason` 由 `classify_failure` 判）；其他事件 Ignore。`provider` 必須等於 bot kind（既有檢查）。
+
+### 12c.3 resume
+- `runs.resume_session_id`（Identity 記下的 `ses_…`）→ `--session <id>`；不符合 `ses_` 格式（字母、數字、底線，≤96 字）回 `no_session_id`。
+- fork：未支援（`unsupported_kind`）。實測 `opencode` 的 fork 不記 `parentID`，AG Man 不依賴它。
+
+### 12c.4 模型
+- `bots.model` 為 `provider/model`（例 `strata/qwen4-35b-a3b-compact`），啟動時以 `-m` 傳入。
+- 清單 `GET /api/models?kind=opencode`：讀該主機使用者設定檔的 `provider.<id>.models` 與頂層 `model`（預設），id ＝ `<provider>/<model>`；沒有任何模型時回錯誤，不靜默回空。`efforts` 為空（opencode 沒有強度參數）。
+
+### 12c.5 未支援（回 `unsupported_kind`，不 panic）
+額度（`quota` 回 null）、身分帳號（`identity` 不隔離）、登入／登出（`identity_login_command` 為 None）、升級（`upstream_update` 不列入）、子 agent 的 hook 收件、screen 判斷與 composer 送字的畫面確認（送字走 `herdr agent prompt`；網頁送字的 composer 判斷屬下一單）。
+
 ## 13. 專案設定
 
 點選側欄專案標題開啟專案設定；專案群組聊天與群組任務畫面已移除。既有 `messages.group_id` 欄位留在 SQLite 以相容舊資料，daemon 不再讀寫或輸出此欄位。

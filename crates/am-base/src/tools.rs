@@ -139,7 +139,7 @@ am_abs() {
   case "$_p" in /*) ;; *) _p="" ;; esac
   printf '%s' "$_p"
 }
-for k in claude codex grok agy; do
+for k in claude codex grok agy opencode; do
   p=$(am_abs "$k")
   printf 'AM_PATH %s %s\n' "$k" "$p"
   if [ -n "$p" ]; then
@@ -1374,6 +1374,7 @@ elif command -v brew >/dev/null 2>&1; then brew install codex; \
 else echo \"codex needs npm or Homebrew: install Node.js (https://nodejs.org) or Homebrew (https://brew.sh) first\" >&2; exit 1; fi'",
         ),
         "grok" => Some("curl -fsSL https://x.ai/cli/install.sh | bash"),
+        "opencode" => Some("curl -fsSL https://opencode.ai/install | bash"),
         _ => None,
     }
 }
@@ -1388,6 +1389,7 @@ pub fn install_prompt(kind: &str) -> Option<String> {
             "codex login --device-auth",
         ),
         "grok" => ("xAI Grok CLI", "官方安裝腳本", "grok login"),
+        "opencode" => ("opencode", "官方安裝腳本；不需要登入，provider 與 key 寫在 ~/.config/opencode/opencode.json", "opencode providers list"),
         _ => return None,
     };
     Some(format!(

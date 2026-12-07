@@ -626,6 +626,32 @@ pub fn classify(provider: &str, p: &Value) -> HookKind {
                 other => HookKind::Ignore(format!("agy event `{other}`")),
             }
         }
+        "opencode" => {
+            let either = |camel: &str, snake: &str| s(camel).or_else(|| s(snake)).map(|v| v.trim().to_string()).filter(|v| !v.is_empty());
+            let sid = either("sessionId", "session_id");
+            match s("hookEventName").unwrap_or_default().as_str() {
+                "session_start" => HookKind::Identity { session_id: sid, transcript_path: None, agent_id: None, agent_type: None },
+                "turn_complete" => HookKind::TurnComplete {
+                    session_id: sid,
+                    turn_id: None,
+                    transcript_path: None,
+                    assistant: s("lastAssistantMessage").filter(|v| !v.trim().is_empty()),
+                    user: None,
+                },
+                "turn_failed" => {
+                    let detail = either("error", "error_message");
+                    HookKind::TurnFailed {
+                        session_id: sid,
+                        turn_id: None,
+                        transcript_path: None,
+                        reason: classify_failure(detail.as_deref()),
+                        quota_line: quota_line_of(&[detail.as_deref()]),
+                        detail,
+                    }
+                }
+                other => HookKind::Ignore(format!("opencode event `{other}`")),
+            }
+        }
         other => HookKind::Ignore(format!("unknown provider {other}")),
     }
 }

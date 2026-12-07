@@ -1,6 +1,6 @@
 import { msg, t, tr } from '../lib/i18n'
 
-export type BotKind = 'claude' | 'codex' | 'grok' | 'agy' | 'claude-api' | 'openai-api'
+export type BotKind = 'claude' | 'codex' | 'grok' | 'agy' | 'opencode' | 'claude-api' | 'openai-api'
 export const BOT_KINDS: readonly BotKind[] = ['claude', 'codex', 'grok', 'agy']
 export const API_BOT_KINDS: readonly BotKind[] = ['claude-api', 'openai-api']
 export const CREATABLE_KINDS: readonly BotKind[] = [...BOT_KINDS, ...API_BOT_KINDS]
@@ -801,6 +801,7 @@ export const MODEL_OPTIONS: Record<BotKind, readonly string[]> = {
   'openai-api': ['gpt-6-luna', 'gpt-6.2-sol', 'gpt-6.2-astra'],
   codex: ['gpt-6-luna', 'gpt-6-sol', 'gpt-6-astra'],
   grok: ['grok-4.7', 'grok-4.7-build-fast', 'grok-4.6', 'grok-4.5'],
+  opencode: ['strata/qwen4-35b-a3b-compact'],
   agy: [
     'gemini-3.8-flash-medium',
     'gemini-3.8-flash-high',

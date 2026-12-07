@@ -249,6 +249,14 @@ pub async fn fetch(app: &Arc<App>, host: &str, kind: &str, identity: Option<&str
             ("static", claude_static_models(global.as_deref(), &per_model, default_model.as_deref()))
         }
         "agy" => agy_model_list(app, host, identity).await?,
+        "opencode" => {
+            let cfg_text = read_optional_text(app.as_ref(), host, &home_file_expr(None, ".config/opencode", "opencode.json")).await?;
+            let m = am_base::models::opencode_models_from_config(&cfg_text);
+            if m.is_empty() {
+                bail!("no opencode provider models in ~/.config/opencode/opencode.json on host `{host}`");
+            }
+            ("opencode-config", m)
+        }
         other => bail!("unknown kind `{other}`"),
     };
     Ok(json!({

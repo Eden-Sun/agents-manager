@@ -202,3 +202,39 @@ fn codex_0_169_stop_and_legacy_notify_share_session_and_turn() {
     assert_eq!((s1, t1), (s2, t2));
     assert!(legacy.get("input-messages").is_some() && stop.get("input-messages").is_none(), "Stop payload is bounded: no accumulated input-messages");
 }
+
+#[test]
+fn opencode_session_start_is_identity() {
+    let p = json!({"hookEventName": "session_start", "sessionId": "ses_abc123"});
+    assert!(matches!(classify("opencode", &p), HookKind::Identity { session_id: Some(ref s), .. } if s == "ses_abc123"));
+}
+
+#[test]
+fn opencode_turn_complete_carries_the_last_assistant_text() {
+    let p = json!({"hookEventName": "turn_complete", "sessionId": "ses_abc123", "lastAssistantMessage": "PONG"});
+    match classify("opencode", &p) {
+        HookKind::TurnComplete { session_id, assistant, turn_id, .. } => {
+            assert_eq!(session_id.as_deref(), Some("ses_abc123"));
+            assert_eq!(assistant.as_deref(), Some("PONG"));
+            assert!(turn_id.is_none());
+        }
+        other => panic!("expected TurnComplete, got {other:?}"),
+    }
+}
+
+#[test]
+fn opencode_turn_failed_keeps_the_error_as_detail() {
+    let p = json!({"hookEventName": "turn_failed", "sessionId": "ses_abc123", "error": "Cannot connect to API: ECONNREFUSED"});
+    match classify("opencode", &p) {
+        HookKind::TurnFailed { session_id, detail, .. } => {
+            assert_eq!(session_id.as_deref(), Some("ses_abc123"));
+            assert_eq!(detail.as_deref(), Some("Cannot connect to API: ECONNREFUSED"));
+        }
+        other => panic!("expected TurnFailed, got {other:?}"),
+    }
+}
+
+#[test]
+fn opencode_unknown_event_is_ignored() {
+    assert!(matches!(classify("opencode", &json!({"hookEventName": "busy"})), HookKind::Ignore(_)));
+}

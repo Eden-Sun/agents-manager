@@ -849,8 +849,11 @@ pub fn permission_args(kind: &str, auto_approve: bool) -> Vec<String> {
 
 /// Daemon-injected CLI args that go *before* the bot's own; remote projects also upload the hook (§11.4).
 pub async fn injected_args(app: &(impl crate::capabilities::Cfg + crate::capabilities::DataDir + crate::capabilities::Db + crate::capabilities::ExePath + crate::capabilities::ListenPort + crate::hosts::HostInstance + crate::hosts::HostsAccess + crate::upstream_update::UpstreamWatch + ShareSessionRepo + SetupShareServices), bot: &db::Bot, project: &db::Project, env: &Value) -> anyhow::Result<Vec<String>> {
-    if !matches!(bot.kind.as_str(), "claude" | "codex" | "grok" | "agy") {
+    if !matches!(bot.kind.as_str(), "claude" | "codex" | "grok" | "agy" | "opencode") {
         anyhow::bail!("unknown bot kind {}", bot.kind);
+    }
+    if bot.kind == "opencode" && project.host != LOCAL_HOST {
+        anyhow::bail!("opencode bots run on the local host only for now");
     }
     let restricted = app.caged_workspace(&bot.id).await?;
     let mut out = if restricted.is_some() { Vec::new() } else { permission_args(&bot.kind, bot.auto_approve != 0) };
@@ -1004,6 +1007,12 @@ pub async fn injected_args(app: &(impl crate::capabilities::Cfg + crate::capabil
         "agy" => {
             if let Err(e) = super::agy_hook::install_local(app) {
                 tracing::warn!(bot = %bot.name, error = %format!("{e:#}"), "could not install the agy hooks; the bot starts without them");
+            }
+            vec![]
+        }
+        "opencode" => {
+            if let Err(e) = super::opencode_hook::install_plugin(&dir) {
+                tracing::warn!(bot = %bot.name, error = %format!("{e:#}"), "could not write the opencode hook plugin; the bot starts without hooks");
             }
             vec![]
         }
@@ -1271,6 +1280,16 @@ pub async fn pane_env_for_fence(
         if expert_exists { anyhow::bail!("主機 {host} 有 expert 專案，SSH_CONNECTION 缺失或格式無效，無法推得 daemon 位址；請檢查 SSH 連線或設定 daemon_url 覆寫"); }
     }
     if let Some(url) = daemon_url { env.insert("AM_DAEMON_URL".into(), json!(url)); }
+    if bot.kind == "opencode" && host == LOCAL_HOST {
+        let bot_dir = app.bot_dir(&bot.id)?;
+        let hooks = bot.inject_hooks != 0;
+        let plugin = hooks.then(|| bot_dir.join(super::opencode_hook::PLUGIN_FILE));
+        let argv = if hooks { hook_cmd_parts(app.as_ref(), bot, "opencode") } else { Vec::new() };
+        let user_config = format!("{home}/.config/opencode/opencode.json");
+        for (k, v) in super::opencode_hook::env(&bot_dir, &user_config, &argv, plugin.as_deref()) {
+            env.insert(k, v);
+        }
+    }
     reserve_bot_auth_env(&mut env, bot, bot.inject_hooks != 0);
     let local_data_dir = (host == LOCAL_HOST).then(|| app.data_dir().to_string_lossy().into_owned());
     reserve_instance_env(&mut env, app.instance().as_deref(), local_data_dir.as_deref());
@@ -1700,6 +1719,7 @@ pub fn model_args(bot: &db::Bot) -> Vec<String> {
             "claude" => out.extend(["--model".to_string(), m.to_string()]),
             "codex" | "grok" => out.extend(["-m".to_string(), m.to_string()]),
             "agy" => out.extend(["--model".to_string(), crate::models::agy_model_with_effort(m, bot.effort.as_deref())]),
+            "opencode" => out.extend(["-m".to_string(), m.to_string()]),
             _ => {}
         }
     }

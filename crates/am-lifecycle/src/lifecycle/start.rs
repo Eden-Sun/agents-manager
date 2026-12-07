@@ -432,6 +432,8 @@ fn resume_args_by_kind(kind: &str, session_id: &str) -> Result<Vec<String>, &'st
         "codex" => Ok(vec!["resume".into(), session_id.into()]),
         "agy" if super::agy_session::valid_session_id(session_id.trim()) => Ok(vec![format!("--conversation={}", session_id.trim())]),
         "agy" => Err("no_session_id"),
+        "opencode" if super::opencode_hook::valid_session_id(session_id.trim()) => Ok(vec!["--session".into(), session_id.trim().into()]),
+        "opencode" => Err("no_session_id"),
         _ => Err("unsupported_kind"),
     }
 }

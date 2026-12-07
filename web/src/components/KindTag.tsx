@@ -86,6 +86,12 @@ export function KindIcon({ kind }: { kind: BotKind }) {
           <path d="M9 15.1 2.8 21.5" />
         </svg>
       )
+    case 'opencode':
+      return (
+        <svg viewBox="0 0 16 16" width="1em" height="1em" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M5.5 3.5 1.5 8l4 4.5M10.5 3.5l4 4.5-4 4.5M9 2.5 7 13.5" />
+        </svg>
+      )
     case 'agy':
       return (
         <svg viewBox="11 12 90 90" width="1em" height="1em" aria-hidden="true">

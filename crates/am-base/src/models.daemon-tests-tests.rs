@@ -614,6 +614,22 @@ gemini-4-argon\n";
     }
 
     #[test]
+    fn opencode_config_lists_provider_models_with_default() {
+        let t = r#"{"model":"strata/qwen4-35b-a3b-compact","provider":{"strata":{"options":{"apiKey":"x"},"models":{"qwen4-35b-a3b-compact":{"name":"Qwen4-35B-A3B (Strata)"},"other":{}}}}}"#;
+        let m = opencode_models_from_config(t);
+        assert_eq!(m.len(), 2);
+        let q = m.iter().find(|x| x["id"] == "strata/qwen4-35b-a3b-compact").unwrap();
+        assert_eq!(q["display_name"], "Qwen4-35B-A3B (Strata)");
+        assert_eq!(q["is_default"], true);
+        assert!(q["efforts"].as_array().unwrap().is_empty());
+        let o = m.iter().find(|x| x["id"] == "strata/other").unwrap();
+        assert_eq!(o["display_name"], "strata/other");
+        assert_eq!(o["is_default"], false);
+        assert!(opencode_models_from_config("not json").is_empty());
+        assert!(opencode_models_from_config(r#"{"model":"x"}"#).is_empty());
+    }
+
+    #[test]
     fn grok_text_parses() {
         let t = "You are logged in with grok.com.\n\nDefault model: grok-4.5\n\nAvailable models:\n  - grok-4.6\n  * grok-4.5 (default)\n";
         let m = grok_models_from_text(t);

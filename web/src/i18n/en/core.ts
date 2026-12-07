@@ -33,6 +33,7 @@ export default {
   'codex · OpenAI 的 CLI（GPT 模型，標誌是 OpenAI 的）': 'codex · OpenAI\'s CLI (GPT models; the logo is OpenAI\'s)',
   'grok · xAI 的 CLI（Grok 模型）': 'grok · xAI\'s CLI (Grok models)',
   'agy · Google Antigravity CLI（Gemini 模型）': 'agy · Google Antigravity CLI (Gemini models)',
+  'opencode · sst/opencode 的終端機 CLI（provider 與模型由 ~/.config/opencode/opencode.json 決定）': 'opencode · sst/opencode terminal CLI (providers and models come from ~/.config/opencode/opencode.json)',
   '{name} {n} 分頁 {bytes}': { one: '{name} {n} tab {bytes}', other: '{name} {n} tabs {bytes}' },
   '在 {label} 新增': 'Add in {label}',
   '新增 Bot': 'Add Bot',

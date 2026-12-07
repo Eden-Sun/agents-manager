@@ -399,6 +399,7 @@ const TOOLS_ALL_OK: Record<BotKind, MockTool> = {
   codex: { installed: true, path: '/opt/homebrew/bin/codex', version: '0.68.0', logged_in: true },
   grok: { installed: true, path: '/Users/me/.local/bin/grok', version: '1.0.13', logged_in: null },
   agy: { installed: true, path: '/Users/me/.local/bin/agy', version: '1.2.16', logged_in: null },
+  opencode: { installed: true, path: '/Users/me/.bun/bin/opencode', version: '1.19.6', logged_in: null },
   'claude-api': { installed: true, path: null, version: null, logged_in: null },
   'openai-api': { installed: true, path: null, version: null, logged_in: null },
 }
@@ -452,6 +453,9 @@ const models = (): Record<BotKind, Rec[]> => ({
     { id: 'grok-4.7-build-fast', display_name: 'Grok 4.7 Fast', description: L('較快變體', 'Faster variant'), is_default: false, default_effort: 'high', efforts: ['low', 'medium', 'high', 'xhigh'], service_tiers: [] },
     { id: 'grok-4.6', display_name: 'Grok 4.6', description: L('上一代', 'Previous generation'), is_default: false, default_effort: 'high', efforts: ['low', 'medium', 'high', 'xhigh'], service_tiers: [] },
     { id: 'grok-4.5', display_name: 'Grok 4.5', description: L('上一代', 'Previous generation'), is_default: false, default_effort: 'high', efforts: ['low', 'medium', 'high'], service_tiers: [] },
+  ],
+  opencode: [
+    { id: 'strata/qwen4-35b-a3b-compact', display_name: 'Qwen4-35B-A3B (Strata)', description: '', is_default: true, default_effort: null, efforts: [], service_tiers: [] },
   ],
   agy: [
     { id: 'gemini-4-argon-high', display_name: 'gemini-4-argon-high', description: '', is_default: false, default_effort: null, efforts: [], service_tiers: [] },
@@ -581,6 +585,7 @@ export class MockTransport implements Transport {
     codex: { ...TOOLS_ALL_OK.codex, logged_in: false },
     grok: { installed: false, path: null, version: null, logged_in: null },
     agy: { ...TOOLS_ALL_OK.agy, logged_in: true },
+    opencode: { ...TOOLS_ALL_OK.opencode },
     'claude-api': { ...TOOLS_ALL_OK['claude-api'] },
     'openai-api': { ...TOOLS_ALL_OK['openai-api'] },
   }
@@ -2362,7 +2367,7 @@ export class MockTransport implements Transport {
       connected: false,
       error: null,
       disconnected_since: now(),
-      tools: { claude: { ...TOOLS_ALL_OK.claude }, codex: { ...TOOLS_ALL_OK.codex }, grok: { installed: false, path: null, version: null, logged_in: null }, agy: { installed: false, path: null, version: null, logged_in: null }, 'claude-api': { ...TOOLS_ALL_OK['claude-api'] }, 'openai-api': { ...TOOLS_ALL_OK['openai-api'] } },
+      tools: { claude: { ...TOOLS_ALL_OK.claude }, codex: { ...TOOLS_ALL_OK.codex }, grok: { installed: false, path: null, version: null, logged_in: null }, agy: { installed: false, path: null, version: null, logged_in: null }, opencode: { installed: false, path: null, version: null, logged_in: null }, 'claude-api': { ...TOOLS_ALL_OK['claude-api'] }, 'openai-api': { ...TOOLS_ALL_OK['openai-api'] } },
       identities: {
         ...Object.fromEntries(
           this.identities.map((i) => [
