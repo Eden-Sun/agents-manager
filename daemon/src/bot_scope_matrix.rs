@@ -470,6 +470,7 @@ fn rules() -> Vec<Rule> {
         deny_rule("GET", "/api/changelog/translation", Expect::UserOnly, "Paid changelog translation status is user-only; a Bot must not poll or read it."),
         deny_rule("POST", "/api/changelog/translation", Expect::UserOnly, "Paid changelog translation is user-only; a Bot must not start a spend."),
         rule("POST", "/relay/announce", Expect::Allow, None),
+        rule("POST", "/internal/emit", Expect::NotFound, None),
         rule("POST", "/api/build/remote/install-toolchain", Expect::UserOnly, None),
         deny_rule("GET", "/api/hosts/{name}/shells/{pane_id}/stream", Expect::Unauthorized, "Host shell push stream: outside the /api auth layer like /ws, accepts only the UI token in the query; bot credentials are refused as mixed/invalid."),
         deny_rule("GET", "/ws", Expect::Unauthorized, "The WebSocket carries global UI events and accepts the UI token; Bot credentials do not authorize a subscription."),

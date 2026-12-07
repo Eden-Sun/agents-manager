@@ -428,6 +428,7 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/api/hosts/{name}/shells/{pane_id}/stream", get(crate::shell_stream::stream))
         .route("/hook/{provider}", post(crate::runners::hookrecv::receive))
         .route("/relay/announce", post(relay_announce))
+        .route("/internal/emit", post(crate::internal_emit::post))
         .route("/relay/spawn/begin", post(crate::runners::credential_spawn::begin))
         .route("/relay/spawn/finish", post(crate::runners::credential_spawn::finish))
         .route("/relay/spawn/abort", post(crate::runners::credential_spawn::abort))

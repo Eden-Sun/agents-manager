@@ -396,6 +396,7 @@
 {"body":"{}","expect":"user_only","method":"GET","path":"/api/changelog/translation","principal":"bot","target":"/api/changelog/translation","upgrade":false},
 {"body":"{}","expect":"user_only","method":"POST","path":"/api/changelog/translation","principal":"bot","target":"/api/changelog/translation","upgrade":false},
 {"body":"{}","expect":"allow","method":"POST","path":"/relay/announce","principal":"bot","target":"/relay/announce","upgrade":false},
+{"body":"{}","expect":"not_found","method":"POST","path":"/internal/emit","principal":"bot","target":"/internal/emit","upgrade":false},
 {"body":"{}","expect":"user_only","method":"POST","path":"/api/build/remote/install-toolchain","principal":"bot","target":"/api/build/remote/install-toolchain","upgrade":false},
 {"body":"{}","expect":"unauthorized","method":"GET","path":"/api/hosts/{name}/shells/{pane_id}/stream","principal":"bot","target":"/api/hosts/local/shells/pane-b/stream","upgrade":true},
 {"body":"{}","expect":"unauthorized","method":"GET","path":"/ws","principal":"bot","target":"/ws","upgrade":true},

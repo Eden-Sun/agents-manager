@@ -255,6 +255,7 @@ mod state;
 mod state_timing;
 mod supervisor_evidence;
 mod external_access;
+mod internal_emit;
 mod startup;
 mod service_auth;
 #[cfg(test)]
