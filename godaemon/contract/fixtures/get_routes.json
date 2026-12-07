@@ -1,0 +1,1122 @@
+[
+  {
+    "path": "/",
+    "source": "memory",
+    "rust_handler": "assets::serve",
+    "group": "proxy",
+    "notes": "embedded SPA static assets (already served by Go webui or proxied)"
+  },
+  {
+    "path": "/api",
+    "source": "memory",
+    "rust_handler": "api::api_route_not_found",
+    "group": "proxy",
+    "notes": "fallback 404 route for unmatched /api paths"
+  },
+  {
+    "path": "/api/attachments/{id}",
+    "source": "db",
+    "rust_handler": "api::get_attachment",
+    "group": "C5",
+    "notes": "reads attachments SQLite metadata + local data_dir attachment file"
+  },
+  {
+    "path": "/api/bots/update-restart",
+    "source": "db",
+    "rust_handler": "update_restart::get",
+    "group": "C5",
+    "notes": "reads update_restart state from SQLite (user_only)"
+  },
+  {
+    "path": "/api/bots/{id}",
+    "source": "memory",
+    "rust_handler": "",
+    "group": "proxy",
+    "notes": "no GET handler in Rust (write-only route probed by scope_matrix for auth; 405 on GET)"
+  },
+  {
+    "path": "/api/bots/{id}/abort",
+    "source": "memory",
+    "rust_handler": "",
+    "group": "proxy",
+    "notes": "no GET handler in Rust (write-only route probed by scope_matrix for auth; 405 on GET)"
+  },
+  {
+    "path": "/api/bots/{id}/api-session/retire",
+    "source": "memory",
+    "rust_handler": "",
+    "group": "proxy",
+    "notes": "no GET handler in Rust (write-only route probed by scope_matrix for auth; 405 on GET)"
+  },
+  {
+    "path": "/api/bots/{id}/api-usage",
+    "source": "db",
+    "rust_handler": "api::api_bot_usage",
+    "group": "C4",
+    "notes": "reads api_bot_attempts SQLite + cfg"
+  },
+  {
+    "path": "/api/bots/{id}/api_fresh_target",
+    "source": "mixed",
+    "rust_handler": "api::api_fresh_target",
+    "group": "proxy",
+    "notes": "in-memory app.api_bot_runtime + DB session check"
+  },
+  {
+    "path": "/api/bots/{id}/attachments",
+    "source": "memory",
+    "rust_handler": "",
+    "group": "proxy",
+    "notes": "no GET handler in Rust (write-only route probed by scope_matrix for auth; 405 on GET)"
+  },
+  {
+    "path": "/api/bots/{id}/base-snapshot",
+    "source": "db",
+    "rust_handler": "schedules::base::get_snapshot",
+    "group": "C4",
+    "notes": "reads bot base snapshot state from SQLite"
+  },
+  {
+    "path": "/api/bots/{id}/base-snapshot/build",
+    "source": "memory",
+    "rust_handler": "",
+    "group": "proxy",
+    "notes": "no GET handler in Rust (write-only route probed by scope_matrix for auth; 405 on GET)"
+  },
+  {
+    "path": "/api/bots/{id}/compact",
+    "source": "memory",
+    "rust_handler": "",
+    "group": "proxy",
+    "notes": "no GET handler in Rust (write-only route probed by scope_matrix for auth; 405 on GET)"
+  },
+  {
+    "path": "/api/bots/{id}/composer-draft",
+    "source": "mixed",
+    "rust_handler": "api::get_composer_draft",
+    "group": "proxy",
+    "notes": "DB active_run + live herdr pane composer snapshot"
+  },
+  {
+    "path": "/api/bots/{id}/credential/rotate",
+    "source": "memory",
+    "rust_handler": "",
+    "group": "proxy",
+    "notes": "no GET handler in Rust (write-only route probed by scope_matrix for auth; 405 on GET)"
+  },
+  {
+    "path": "/api/bots/{id}/fork",
+    "source": "memory",
+    "rust_handler": "",
+    "group": "proxy",
+    "notes": "no GET handler in Rust (write-only route probed by scope_matrix for auth; 405 on GET)"
+  },
+  {
+    "path": "/api/bots/{id}/interrupt",
+    "source": "memory",
+    "rust_handler": "",
+    "group": "proxy",
+    "notes": "no GET handler in Rust (write-only route probed by scope_matrix for auth; 405 on GET)"
+  },
+  {
+    "path": "/api/bots/{id}/keep-warm/skip",
+    "source": "memory",
+    "rust_handler": "",
+    "group": "proxy",
+    "notes": "no GET handler in Rust (write-only route probed by scope_matrix for auth; 405 on GET)"
+  },
+  {
+    "path": "/api/bots/{id}/keys",
+    "source": "memory",
+    "rust_handler": "",
+    "group": "proxy",
+    "notes": "no GET handler in Rust (write-only route probed by scope_matrix for auth; 405 on GET)"
+  },
+  {
+    "path": "/api/bots/{id}/local-image",
+    "source": "mixed",
+    "rust_handler": "app_ports_p10::get",
+    "group": "proxy",
+    "notes": "DB bot_place + local FS or remote SSH/herdr file read"
+  },
+  {
+    "path": "/api/bots/{id}/login",
+    "source": "memory",
+    "rust_handler": "",
+    "group": "proxy",
+    "notes": "no GET handler in Rust (write-only route probed by scope_matrix for auth; 405 on GET)"
+  },
+  {
+    "path": "/api/bots/{id}/low-priority",
+    "source": "memory",
+    "rust_handler": "",
+    "group": "proxy",
+    "notes": "no GET handler in Rust (write-only route probed by scope_matrix for auth; 405 on GET)"
+  },
+  {
+    "path": "/api/bots/{id}/member",
+    "source": "memory",
+    "rust_handler": "",
+    "group": "proxy",
+    "notes": "no GET handler in Rust (write-only route probed by scope_matrix for auth; 405 on GET)"
+  },
+  {
+    "path": "/api/bots/{id}/messages",
+    "source": "db",
+    "rust_handler": "api::get_messages_with_relay_names",
+    "group": "C4",
+    "notes": "reads messages/turns/runs/bots/ledger_items SQLite"
+  },
+  {
+    "path": "/api/bots/{id}/outbox",
+    "source": "mixed",
+    "rust_handler": "app_ports_p10::list",
+    "group": "proxy",
+    "notes": "DB + local FS or remote SSH/herdr outbox listing"
+  },
+  {
+    "path": "/api/bots/{id}/outbox/file",
+    "source": "mixed",
+    "rust_handler": "app_ports_p10::file",
+    "group": "proxy",
+    "notes": "DB + local FS or remote SSH/herdr outbox file read"
+  },
+  {
+    "path": "/api/bots/{id}/pane/move-to-tab",
+    "source": "memory",
+    "rust_handler": "",
+    "group": "proxy",
+    "notes": "no GET handler in Rust (write-only route probed by scope_matrix for auth; 405 on GET)"
+  },
+  {
+    "path": "/api/bots/{id}/pending-question",
+    "source": "mixed",
+    "rust_handler": "runners::pending_question::get_pending_question",
+    "group": "proxy",
+    "notes": "DB + local/remote transcript file + judge ask_option hint"
+  },
+  {
+    "path": "/api/bots/{id}/preview",
+    "source": "db",
+    "rust_handler": "api::preview_get",
+    "group": "C5",
+    "notes": "reads bot_previews SQLite table"
+  },
+  {
+    "path": "/api/bots/{id}/preview/ticket",
+    "source": "memory",
+    "rust_handler": "",
+    "group": "proxy",
+    "notes": "no GET handler in Rust (write-only route probed by scope_matrix for auth; 405 on GET)"
+  },
+  {
+    "path": "/api/bots/{id}/promote",
+    "source": "memory",
+    "rust_handler": "",
+    "group": "proxy",
+    "notes": "no GET handler in Rust (write-only route probed by scope_matrix for auth; 405 on GET)"
+  },
+  {
+    "path": "/api/bots/{id}/prompt",
+    "source": "memory",
+    "rust_handler": "",
+    "group": "proxy",
+    "notes": "no GET handler in Rust (write-only route probed by scope_matrix for auth; 405 on GET)"
+  },
+  {
+    "path": "/api/bots/{id}/read",
+    "source": "memory",
+    "rust_handler": "",
+    "group": "proxy",
+    "notes": "no GET handler in Rust (write-only route probed by scope_matrix for auth; 405 on GET)"
+  },
+  {
+    "path": "/api/bots/{id}/recheck-status",
+    "source": "memory",
+    "rust_handler": "",
+    "group": "proxy",
+    "notes": "no GET handler in Rust (write-only route probed by scope_matrix for auth; 405 on GET)"
+  },
+  {
+    "path": "/api/bots/{id}/restart",
+    "source": "memory",
+    "rust_handler": "",
+    "group": "proxy",
+    "notes": "no GET handler in Rust (write-only route probed by scope_matrix for auth; 405 on GET)"
+  },
+  {
+    "path": "/api/bots/{id}/restore",
+    "source": "memory",
+    "rust_handler": "",
+    "group": "proxy",
+    "notes": "no GET handler in Rust (write-only route probed by scope_matrix for auth; 405 on GET)"
+  },
+  {
+    "path": "/api/bots/{id}/rewind",
+    "source": "memory",
+    "rust_handler": "",
+    "group": "proxy",
+    "notes": "no GET handler in Rust (write-only route probed by scope_matrix for auth; 405 on GET)"
+  },
+  {
+    "path": "/api/bots/{id}/role",
+    "source": "memory",
+    "rust_handler": "",
+    "group": "proxy",
+    "notes": "no GET handler in Rust (write-only route probed by scope_matrix for auth; 405 on GET)"
+  },
+  {
+    "path": "/api/bots/{id}/scratchpad",
+    "source": "db",
+    "rust_handler": "outbox::scratchpad_gone",
+    "group": "C5",
+    "notes": "static 404 gone response"
+  },
+  {
+    "path": "/api/bots/{id}/scratchpad/file",
+    "source": "db",
+    "rust_handler": "outbox::scratchpad_gone",
+    "group": "C5",
+    "notes": "static 404 gone response"
+  },
+  {
+    "path": "/api/bots/{id}/send-queued-now",
+    "source": "memory",
+    "rust_handler": "",
+    "group": "proxy",
+    "notes": "no GET handler in Rust (write-only route probed by scope_matrix for auth; 405 on GET)"
+  },
+  {
+    "path": "/api/bots/{id}/share",
+    "source": "db",
+    "rust_handler": "runners::share_admin::get_share",
+    "group": "C5",
+    "notes": "reads shared_bots SQLite + cfg"
+  },
+  {
+    "path": "/api/bots/{id}/share/rotate",
+    "source": "memory",
+    "rust_handler": "",
+    "group": "proxy",
+    "notes": "no GET handler in Rust (write-only route probed by scope_matrix for auth; 405 on GET)"
+  },
+  {
+    "path": "/api/bots/{id}/start",
+    "source": "memory",
+    "rust_handler": "",
+    "group": "proxy",
+    "notes": "no GET handler in Rust (write-only route probed by scope_matrix for auth; 405 on GET)"
+  },
+  {
+    "path": "/api/bots/{id}/stop",
+    "source": "memory",
+    "rust_handler": "",
+    "group": "proxy",
+    "notes": "no GET handler in Rust (write-only route probed by scope_matrix for auth; 405 on GET)"
+  },
+  {
+    "path": "/api/bots/{id}/suggestion/accept",
+    "source": "memory",
+    "rust_handler": "",
+    "group": "proxy",
+    "notes": "no GET handler in Rust (write-only route probed by scope_matrix for auth; 405 on GET)"
+  },
+  {
+    "path": "/api/bots/{id}/terminal",
+    "source": "mixed",
+    "rust_handler": "api::get_terminal",
+    "group": "proxy",
+    "notes": "DB active_run + live herdr pane terminal read"
+  },
+  {
+    "path": "/api/bots/{id}/text",
+    "source": "memory",
+    "rust_handler": "",
+    "group": "proxy",
+    "notes": "no GET handler in Rust (write-only route probed by scope_matrix for auth; 405 on GET)"
+  },
+  {
+    "path": "/api/bots/{id}/turns/{turn_id}/api-timeline",
+    "source": "db",
+    "rust_handler": "api::api_bot_turn_timeline",
+    "group": "C4",
+    "notes": "reads api_bot_attempts timeline from SQLite"
+  },
+  {
+    "path": "/api/bots/{id}/voice/transcriptions",
+    "source": "memory",
+    "rust_handler": "",
+    "group": "proxy",
+    "notes": "no GET handler in Rust (write-only route probed by scope_matrix for auth; 405 on GET)"
+  },
+  {
+    "path": "/api/build-slots",
+    "source": "external",
+    "rust_handler": "runners::build_scheduler::get_status",
+    "group": "proxy",
+    "notes": "probes local & remote build host slot counts (5s static cache)"
+  },
+  {
+    "path": "/api/build/remote",
+    "source": "db",
+    "rust_handler": "remote_cargo::get_settings",
+    "group": "C2",
+    "notes": "reads config.toml build.remote + data_dir"
+  },
+  {
+    "path": "/api/capabilities",
+    "source": "db",
+    "rust_handler": "api::get_capabilities",
+    "group": "C2",
+    "notes": "static capabilities JSON list"
+  },
+  {
+    "path": "/api/changelog",
+    "source": "external",
+    "rust_handler": "api::get_changelog",
+    "group": "proxy",
+    "notes": "fetches GitHub/npm changelog with 10m in-memory app.changelog cache"
+  },
+  {
+    "path": "/api/changelog/translation",
+    "source": "db",
+    "rust_handler": "changelog_translate::get_translation",
+    "group": "C1",
+    "notes": "reads data_dir translation cache + config.toml"
+  },
+  {
+    "path": "/api/claude-api/balance",
+    "source": "mixed",
+    "rust_handler": "claude_api::get_balance",
+    "group": "proxy",
+    "notes": "DB + spend.jsonl + in-memory balance_cache + Anthropic cost_report HTTP API"
+  },
+  {
+    "path": "/api/claude-api/cap",
+    "source": "db",
+    "rust_handler": "claude_api::get_cap",
+    "group": "C2",
+    "notes": "reads api_bot_attempts SQLite + data_dir spend.jsonl + cfg"
+  },
+  {
+    "path": "/api/claude-api/ledger",
+    "source": "memory",
+    "rust_handler": "claude_api::get_ledger",
+    "group": "proxy",
+    "notes": "reads in-memory app.claude_api.ledger ring buffer"
+  },
+  {
+    "path": "/api/claude-api/settings",
+    "source": "db",
+    "rust_handler": "claude_api::get_settings",
+    "group": "C2",
+    "notes": "reads config.toml claude_api settings"
+  },
+  {
+    "path": "/api/claude-update/review",
+    "source": "mixed",
+    "rust_handler": "claude_review::get_review",
+    "group": "proxy",
+    "notes": "DB release_triage + app.upstream_watch + changelog HTTP/cache + data_dir"
+  },
+  {
+    "path": "/api/codex/stop-hook",
+    "source": "external",
+    "rust_handler": "codex_stop_hook_api::get",
+    "group": "proxy",
+    "notes": "probes local/remote codex_home files & kill_guard policy"
+  },
+  {
+    "path": "/api/deploy/status",
+    "source": "external",
+    "rust_handler": "deploy_now::get_status",
+    "group": "proxy",
+    "notes": "runs git fetch/status and checks daemon build/deploy state"
+  },
+  {
+    "path": "/api/drafts",
+    "source": "db",
+    "rust_handler": "drafts::get_http",
+    "group": "C7",
+    "notes": "reads drafts SQLite table"
+  },
+  {
+    "path": "/api/fs/dirs",
+    "source": "external",
+    "rust_handler": "api::list_dirs",
+    "group": "proxy",
+    "notes": "local filesystem or remote host directory listing"
+  },
+  {
+    "path": "/api/healthz",
+    "source": "db",
+    "rust_handler": "api::healthz",
+    "group": "C2",
+    "notes": "SQLite SELECT 1 liveness probe (verify parity with Go server.New)"
+  },
+  {
+    "path": "/api/hosts/{name}/baseline/backups",
+    "source": "external",
+    "rust_handler": "api::baseline_backups",
+    "group": "proxy",
+    "notes": "lists baseline backup files on local/remote host"
+  },
+  {
+    "path": "/api/hosts/{name}/baseline/plan",
+    "source": "external",
+    "rust_handler": "api::baseline_plan",
+    "group": "proxy",
+    "notes": "reads host_baseline cache / probes host CLI baseline"
+  },
+  {
+    "path": "/api/hosts/{name}/gh",
+    "source": "external",
+    "rust_handler": "api::get_gh_status",
+    "group": "proxy",
+    "notes": "runs gh auth status on local/remote host"
+  },
+  {
+    "path": "/api/hosts/{name}/identities/sync-plan",
+    "source": "mixed",
+    "rust_handler": "identity_sync::sync_plan",
+    "group": "proxy",
+    "notes": "config.toml + local/remote host shell identity probe"
+  },
+  {
+    "path": "/api/hosts/{name}/shells",
+    "source": "external",
+    "rust_handler": "api::list_host_shells",
+    "group": "proxy",
+    "notes": "lists herdr shell panes on local/remote host"
+  },
+  {
+    "path": "/api/hosts/{name}/shells/{pane_id}/login",
+    "source": "external",
+    "rust_handler": "api::host_shell_login_status",
+    "group": "proxy",
+    "notes": "reads login_assist status on herdr shell pane"
+  },
+  {
+    "path": "/api/hosts/{name}/shells/{pane_id}/stream",
+    "source": "external",
+    "rust_handler": "shell_stream::stream",
+    "group": "proxy",
+    "notes": "WebSocket terminal stream via herdr"
+  },
+  {
+    "path": "/api/hosts/{name}/shells/{pane_id}/terminal",
+    "source": "external",
+    "rust_handler": "api::get_host_shell_terminal",
+    "group": "proxy",
+    "notes": "reads herdr shell pane terminal output"
+  },
+  {
+    "path": "/api/identity-prefs",
+    "source": "db",
+    "rust_handler": "identity_prefs::get_identity_prefs",
+    "group": "C2",
+    "notes": "reads identity_prefs SQLite table"
+  },
+  {
+    "path": "/api/integration-updates",
+    "source": "memory",
+    "rust_handler": "herdr_integration::get_status",
+    "group": "proxy",
+    "notes": "reads in-memory herdr_integration watch snapshot"
+  },
+  {
+    "path": "/api/intents",
+    "source": "db",
+    "rust_handler": "api::list_intents",
+    "group": "C7",
+    "notes": "reads intents SQLite table"
+  },
+  {
+    "path": "/api/judge/settings",
+    "source": "db",
+    "rust_handler": "runners::judge::get_settings",
+    "group": "C2",
+    "notes": "reads config.toml judge settings"
+  },
+  {
+    "path": "/api/judge/shadow",
+    "source": "db",
+    "rust_handler": "runners::judge::get_shadow",
+    "group": "C2",
+    "notes": "reads judge_shadow SQLite table + cfg.judge"
+  },
+  {
+    "path": "/api/kind-prefs",
+    "source": "db",
+    "rust_handler": "identity_prefs::get_kind_prefs",
+    "group": "C2",
+    "notes": "reads kind_prefs SQLite table"
+  },
+  {
+    "path": "/api/mem",
+    "source": "external",
+    "rust_handler": "api::get_mem",
+    "group": "proxy",
+    "notes": "samples OS/host memory stats"
+  },
+  {
+    "path": "/api/mem/processes",
+    "source": "external",
+    "rust_handler": "api::get_mem_processes",
+    "group": "proxy",
+    "notes": "queries OS process list on local/remote host"
+  },
+  {
+    "path": "/api/mem/processes/pane",
+    "source": "external",
+    "rust_handler": "api::get_mem_pane",
+    "group": "proxy",
+    "notes": "reads pane preview via herdr on local/remote host"
+  },
+  {
+    "path": "/api/messages/{id}/translate-record",
+    "source": "db",
+    "rust_handler": "message_translate::get_message_translate_record",
+    "group": "C1",
+    "notes": "reads messages SQLite + data_dir translation cache"
+  },
+  {
+    "path": "/api/model-mode",
+    "source": "db",
+    "rust_handler": "model_mode::get",
+    "group": "C2",
+    "notes": "static deprecated JSON response (user_only)"
+  },
+  {
+    "path": "/api/models",
+    "source": "mixed",
+    "rust_handler": "api::get_models",
+    "group": "proxy",
+    "notes": "DB + app.hosts + app.models_cache + herdr/CLI probe"
+  },
+  {
+    "path": "/api/openai-api/balance",
+    "source": "mixed",
+    "rust_handler": "openai_api_balance::get_balance",
+    "group": "proxy",
+    "notes": "DB + spend.jsonl + in-memory openai_console_balance cache"
+  },
+  {
+    "path": "/api/openai-api/settings",
+    "source": "db",
+    "rust_handler": "openai_api_settings::get_settings",
+    "group": "C2",
+    "notes": "reads config.toml openai_api settings"
+  },
+  {
+    "path": "/api/panes",
+    "source": "db",
+    "rust_handler": "runners::panes::list_all",
+    "group": "C7",
+    "notes": "reads panes + pane_aliases SQLite tables"
+  },
+  {
+    "path": "/api/projects/{id}",
+    "source": "memory",
+    "rust_handler": "",
+    "group": "proxy",
+    "notes": "no GET handler in Rust (write-only route probed by scope_matrix for auth; 405 on GET)"
+  },
+  {
+    "path": "/api/projects/{id}/bots",
+    "source": "memory",
+    "rust_handler": "",
+    "group": "proxy",
+    "notes": "no GET handler in Rust (write-only route probed by scope_matrix for auth; 405 on GET)"
+  },
+  {
+    "path": "/api/projects/{id}/deleted-bots",
+    "source": "db",
+    "rust_handler": "api::bot_restore_cfg::list_deleted",
+    "group": "C3",
+    "notes": "reads soft-deleted bots from SQLite"
+  },
+  {
+    "path": "/api/projects/{id}/git",
+    "source": "external",
+    "rust_handler": "api::get_git",
+    "group": "proxy",
+    "notes": "runs git status/branch summary on local/remote host"
+  },
+  {
+    "path": "/api/projects/{id}/git/commit",
+    "source": "memory",
+    "rust_handler": "",
+    "group": "proxy",
+    "notes": "no GET handler in Rust (write-only route probed by scope_matrix for auth; 405 on GET)"
+  },
+  {
+    "path": "/api/projects/{id}/git/pull",
+    "source": "memory",
+    "rust_handler": "",
+    "group": "proxy",
+    "notes": "no GET handler in Rust (write-only route probed by scope_matrix for auth; 405 on GET)"
+  },
+  {
+    "path": "/api/projects/{id}/git/push",
+    "source": "memory",
+    "rust_handler": "",
+    "group": "proxy",
+    "notes": "no GET handler in Rust (write-only route probed by scope_matrix for auth; 405 on GET)"
+  },
+  {
+    "path": "/api/projects/{id}/github/refresh",
+    "source": "memory",
+    "rust_handler": "",
+    "group": "proxy",
+    "notes": "no GET handler in Rust (write-only route probed by scope_matrix for auth; 405 on GET)"
+  },
+  {
+    "path": "/api/projects/{id}/issues",
+    "source": "external",
+    "rust_handler": "api::get_issues",
+    "group": "proxy",
+    "notes": "queries GitHub issues via gh CLI / GitHub API"
+  },
+  {
+    "path": "/api/projects/{id}/issues/{number}",
+    "source": "external",
+    "rust_handler": "api::get_issue",
+    "group": "proxy",
+    "notes": "queries single GitHub issue via gh CLI / GitHub API"
+  },
+  {
+    "path": "/api/projects/{id}/ledger",
+    "source": "db",
+    "rust_handler": "ledger_api::list",
+    "group": "C3",
+    "notes": "reads ledger_items SQLite table"
+  },
+  {
+    "path": "/api/projects/{id}/ledger/{item_id}",
+    "source": "memory",
+    "rust_handler": "",
+    "group": "proxy",
+    "notes": "no GET handler in Rust (write-only route probed by scope_matrix for auth; 405 on GET)"
+  },
+  {
+    "path": "/api/projects/{id}/lineage",
+    "source": "db",
+    "rust_handler": "session_lineage::list",
+    "group": "C3",
+    "notes": "reads session_lineage SQLite tables"
+  },
+  {
+    "path": "/api/projects/{id}/lineage/advance",
+    "source": "memory",
+    "rust_handler": "",
+    "group": "proxy",
+    "notes": "no GET handler in Rust (write-only route probed by scope_matrix for auth; 405 on GET)"
+  },
+  {
+    "path": "/api/projects/{id}/lineage/claim",
+    "source": "memory",
+    "rust_handler": "",
+    "group": "proxy",
+    "notes": "no GET handler in Rust (write-only route probed by scope_matrix for auth; 405 on GET)"
+  },
+  {
+    "path": "/api/projects/{id}/lineage/claim/{claim_id}",
+    "source": "memory",
+    "rust_handler": "",
+    "group": "proxy",
+    "notes": "no GET handler in Rust (write-only route probed by scope_matrix for auth; 405 on GET)"
+  },
+  {
+    "path": "/api/projects/{id}/lineage/claim/{claim_id}/abandon",
+    "source": "memory",
+    "rust_handler": "",
+    "group": "proxy",
+    "notes": "no GET handler in Rust (write-only route probed by scope_matrix for auth; 405 on GET)"
+  },
+  {
+    "path": "/api/projects/{id}/lineage/retire",
+    "source": "memory",
+    "rust_handler": "",
+    "group": "proxy",
+    "notes": "no GET handler in Rust (write-only route probed by scope_matrix for auth; 405 on GET)"
+  },
+  {
+    "path": "/api/projects/{id}/lineage/stats",
+    "source": "db",
+    "rust_handler": "session_lineage::stats",
+    "group": "C3",
+    "notes": "reads session_lineage aggregate stats from SQLite"
+  },
+  {
+    "path": "/api/projects/{id}/members",
+    "source": "memory",
+    "rust_handler": "",
+    "group": "proxy",
+    "notes": "no GET handler in Rust (write-only route probed by scope_matrix for auth; 405 on GET)"
+  },
+  {
+    "path": "/api/projects/{id}/panes",
+    "source": "db",
+    "rust_handler": "runners::panes::list_for_project",
+    "group": "C3",
+    "notes": "reads panes + pane_aliases SQLite tables"
+  },
+  {
+    "path": "/api/projects/{id}/peers",
+    "source": "mixed",
+    "rust_handler": "expert_peers::list",
+    "group": "proxy",
+    "notes": "DB + app.hosts + app.quotas + herdr_for_host_fence + relay_deputy"
+  },
+  {
+    "path": "/api/projects/{id}/schedules",
+    "source": "db",
+    "rust_handler": "schedules::api::list_for_project",
+    "group": "C3",
+    "notes": "reads schedules + open occurrences from SQLite"
+  },
+  {
+    "path": "/api/projects/{id}/schedules/rebind",
+    "source": "memory",
+    "rust_handler": "",
+    "group": "proxy",
+    "notes": "no GET handler in Rust (write-only route probed by scope_matrix for auth; 405 on GET)"
+  },
+  {
+    "path": "/api/projects/{id}/submodules",
+    "source": "external",
+    "rust_handler": "api::get_submodules",
+    "group": "proxy",
+    "notes": "reads git submodules / GitHub metadata"
+  },
+  {
+    "path": "/api/push/settings",
+    "source": "db",
+    "rust_handler": "webpush::get_settings",
+    "group": "C2",
+    "notes": "reads data_dir webpush settings file (user_only)"
+  },
+  {
+    "path": "/api/push/subscriptions",
+    "source": "db",
+    "rust_handler": "webpush::list",
+    "group": "C2",
+    "notes": "reads data_dir webpush subscriptions file (user_only)"
+  },
+  {
+    "path": "/api/push/vapid-key",
+    "source": "mixed",
+    "rust_handler": "webpush::get_vapid_key",
+    "group": "proxy",
+    "notes": "reads or lazily creates VAPID key file in data_dir (side-effecting write)"
+  },
+  {
+    "path": "/api/quota",
+    "source": "mixed",
+    "rust_handler": "api::get_quota",
+    "group": "proxy",
+    "notes": "handled by Wave B5 (not Wave C); reads app.quotas/DB and refresh=1 probes hosts/HTTP"
+  },
+  {
+    "path": "/api/relay-requests",
+    "source": "db",
+    "rust_handler": "api::list_relay_requests",
+    "group": "C7",
+    "notes": "reads relay_requests + followup_view from SQLite"
+  },
+  {
+    "path": "/api/relay/resolve",
+    "source": "mixed",
+    "rust_handler": "api::resolve_relay_target",
+    "group": "proxy",
+    "notes": "DB + in-memory quota/cluster availability selection"
+  },
+  {
+    "path": "/api/release-triage",
+    "source": "db",
+    "rust_handler": "runners::release_triage::get_ledger",
+    "group": "C1",
+    "notes": "reads release_triage_ledger SQLite + cfg.release_triage"
+  },
+  {
+    "path": "/api/schedules/{id}",
+    "source": "db",
+    "rust_handler": "schedules::api::get_one",
+    "group": "C7",
+    "notes": "reads schedule + recent history from SQLite"
+  },
+  {
+    "path": "/api/schedules/{id}/history",
+    "source": "db",
+    "rust_handler": "schedules::api::history",
+    "group": "C7",
+    "notes": "reads schedule occurrences history from SQLite"
+  },
+  {
+    "path": "/api/search/messages",
+    "source": "db",
+    "rust_handler": "api::search_messages",
+    "group": "C7",
+    "notes": "LIKE search across messages/conversations/bots SQLite"
+  },
+  {
+    "path": "/api/session",
+    "source": "memory",
+    "rust_handler": "api::get_session",
+    "group": "proxy",
+    "notes": "returns in-memory app.ui_token and app.port"
+  },
+  {
+    "path": "/api/settings/auto-update",
+    "source": "db",
+    "rust_handler": "auto_update_settings::get",
+    "group": "C2",
+    "notes": "reads config.toml updates auto flags"
+  },
+  {
+    "path": "/api/settings/external-access",
+    "source": "mixed",
+    "rust_handler": "external_access::get",
+    "group": "proxy",
+    "notes": "config.toml + in-memory app.external_access.listeners"
+  },
+  {
+    "path": "/api/settings/time-zone",
+    "source": "db",
+    "rust_handler": "user_settings::get",
+    "group": "C2",
+    "notes": "reads config.toml agents.time_zone"
+  },
+  {
+    "path": "/api/spawn-authority",
+    "source": "db",
+    "rust_handler": "expert_peers::spawn_authority",
+    "group": "C5",
+    "notes": "reads bots + projects SQLite for bot principal"
+  },
+  {
+    "path": "/api/state",
+    "source": "mixed",
+    "rust_handler": "api::get_state",
+    "group": "proxy",
+    "notes": "DB + live app.hosts/tools/quotas/connected/lamps/runtime state"
+  },
+  {
+    "path": "/api/supervisor",
+    "source": "mixed",
+    "rust_handler": "runners::supervisor::api::get_supervisor",
+    "group": "proxy",
+    "notes": "DB + in-memory app.role_faults (via responder::status_json)"
+  },
+  {
+    "path": "/api/supervisor/approvals",
+    "source": "db",
+    "rust_handler": "runners::supervisor::api::get_approvals",
+    "group": "C6",
+    "notes": "reads supervisor_approvals + decisions SQLite"
+  },
+  {
+    "path": "/api/supervisor/approvals/{id}/decide",
+    "source": "memory",
+    "rust_handler": "",
+    "group": "proxy",
+    "notes": "no GET handler in Rust (write-only route probed by scope_matrix for auth; 405 on GET)"
+  },
+  {
+    "path": "/api/supervisor/assignments",
+    "source": "db",
+    "rust_handler": "runners::supervisor::api::get_assignments",
+    "group": "C6",
+    "notes": "reads supervisor_assignments paginated from SQLite"
+  },
+  {
+    "path": "/api/supervisor/assignments/{id}",
+    "source": "db",
+    "rust_handler": "runners::supervisor::api::get_assignment",
+    "group": "C6",
+    "notes": "reads supervisor_assignments + reviews SQLite"
+  },
+  {
+    "path": "/api/supervisor/assignments/{id}/review",
+    "source": "memory",
+    "rust_handler": "",
+    "group": "proxy",
+    "notes": "no GET handler in Rust (write-only route probed by scope_matrix for auth; 405 on GET)"
+  },
+  {
+    "path": "/api/supervisor/build-inputs",
+    "source": "db",
+    "rust_handler": "runners::supervisor::api::get_build_inputs",
+    "group": "C6",
+    "notes": "static embedded persona build inputs JSON"
+  },
+  {
+    "path": "/api/supervisor/cli",
+    "source": "external",
+    "rust_handler": "runners::supervisor::cli::get_cli",
+    "group": "proxy",
+    "notes": "probes installed supervisor CLI binary / refresh state"
+  },
+  {
+    "path": "/api/supervisor/evidence",
+    "source": "db",
+    "rust_handler": "supervisor_evidence::search",
+    "group": "C6",
+    "notes": "reads supervisor evidence from SQLite"
+  },
+  {
+    "path": "/api/supervisor/fallback",
+    "source": "memory",
+    "rust_handler": "",
+    "group": "proxy",
+    "notes": "no GET handler in Rust (write-only route probed by scope_matrix for auth; 405 on GET)"
+  },
+  {
+    "path": "/api/supervisor/handoff",
+    "source": "db",
+    "rust_handler": "runners::supervisor::api::get_handoff",
+    "group": "C6",
+    "notes": "reads supervisors/assignments/requests/inbox SQLite; Go RO skips INSERT OR IGNORE"
+  },
+  {
+    "path": "/api/supervisor/health",
+    "source": "mixed",
+    "rust_handler": "runners::supervisor::api::get_health",
+    "group": "proxy",
+    "notes": "DB + app.connected + app.hosts + app.quotas + due_actions + codex_kill_guard"
+  },
+  {
+    "path": "/api/supervisor/herdr-maintenance",
+    "source": "mixed",
+    "rust_handler": "runners::herdr_maintenance::get",
+    "group": "proxy",
+    "notes": "DB + auto-closes expired window with DB write & child retirement via herdr"
+  },
+  {
+    "path": "/api/supervisor/inbox",
+    "source": "db",
+    "rust_handler": "runners::supervisor::api::get_inbox",
+    "group": "C6",
+    "notes": "reads supervisor_inbox SQLite; Rust best-effort calls roles::classify (write), Go RO skips write"
+  },
+  {
+    "path": "/api/supervisor/incidents",
+    "source": "db",
+    "rust_handler": "runners::supervisor::api::get_incidents",
+    "group": "C6",
+    "notes": "reads supervisor_incidents SQLite"
+  },
+  {
+    "path": "/api/supervisor/leases",
+    "source": "db",
+    "rust_handler": "runners::supervisor::api::get_leases",
+    "group": "C6",
+    "notes": "reads supervisor_leases SQLite"
+  },
+  {
+    "path": "/api/supervisor/maintenance/safety",
+    "source": "db",
+    "rust_handler": "runners::supervisor::api::get_maintenance_safety",
+    "group": "C6",
+    "notes": "reads runs/turns/approvals/leases SQLite"
+  },
+  {
+    "path": "/api/supervisor/ops-alerts",
+    "source": "memory",
+    "rust_handler": "",
+    "group": "proxy",
+    "notes": "no GET handler in Rust (write-only route probed by scope_matrix for auth; 405 on GET)"
+  },
+  {
+    "path": "/api/supervisor/persona",
+    "source": "db",
+    "rust_handler": "runners::supervisor::api::get_persona",
+    "group": "C6",
+    "notes": "reads supervisors/runs SQLite + embedded persona; Go RO must skip INSERT OR IGNORE in get_or_init"
+  },
+  {
+    "path": "/api/supervisor/responder",
+    "source": "mixed",
+    "rust_handler": "runners::supervisor::responder_api::get_responder",
+    "group": "proxy",
+    "notes": "DB + in-memory app.role_faults"
+  },
+  {
+    "path": "/api/supervisor/responder/persona",
+    "source": "db",
+    "rust_handler": "runners::supervisor::responder_api::get_persona",
+    "group": "C6",
+    "notes": "reads supervisor_roles/runs SQLite + embedded persona; Go RO must skip INSERT OR IGNORE"
+  },
+  {
+    "path": "/api/supervisor/responder/setup",
+    "source": "memory",
+    "rust_handler": "",
+    "group": "proxy",
+    "notes": "no GET handler in Rust (write-only route probed by scope_matrix for auth; 405 on GET)"
+  },
+  {
+    "path": "/api/supervisor/responder/start",
+    "source": "memory",
+    "rust_handler": "",
+    "group": "proxy",
+    "notes": "no GET handler in Rust (write-only route probed by scope_matrix for auth; 405 on GET)"
+  },
+  {
+    "path": "/api/supervisor/responder/stop",
+    "source": "memory",
+    "rust_handler": "",
+    "group": "proxy",
+    "notes": "no GET handler in Rust (write-only route probed by scope_matrix for auth; 405 on GET)"
+  },
+  {
+    "path": "/api/supervisor/setup",
+    "source": "memory",
+    "rust_handler": "",
+    "group": "proxy",
+    "notes": "no GET handler in Rust (write-only route probed by scope_matrix for auth; 405 on GET)"
+  },
+  {
+    "path": "/api/supervisor/start",
+    "source": "memory",
+    "rust_handler": "",
+    "group": "proxy",
+    "notes": "no GET handler in Rust (write-only route probed by scope_matrix for auth; 405 on GET)"
+  },
+  {
+    "path": "/api/supervisor/state",
+    "source": "mixed",
+    "rust_handler": "runners::supervisor::api::get_sanitized_state",
+    "group": "proxy",
+    "notes": "DB + in-memory bot_lamp + host_connected"
+  },
+  {
+    "path": "/api/supervisor/stop",
+    "source": "memory",
+    "rust_handler": "",
+    "group": "proxy",
+    "notes": "no GET handler in Rust (write-only route probed by scope_matrix for auth; 405 on GET)"
+  },
+  {
+    "path": "/api/translate-records",
+    "source": "db",
+    "rust_handler": "message_translate::list_translate_records",
+    "group": "C1",
+    "notes": "reads data_dir translation cache files"
+  },
+  {
+    "path": "/api/upstream-updates",
+    "source": "memory",
+    "rust_handler": "runners::upstream_update::get_status",
+    "group": "proxy",
+    "notes": "reads in-memory app.upstream_watch snapshot"
+  },
+  {
+    "path": "/ws",
+    "source": "memory",
+    "rust_handler": "api::ws_handler",
+    "group": "proxy",
+    "notes": "WebSocket event bus (app.bus + app.ring + app.ui_token)"
+  }
+]
