@@ -7,13 +7,13 @@ import { useStore } from '../store/store'
 import { AwaitingActions } from './AwaitingActions'
 import { useNotSureNext } from '../lib/ledgerNotSure'
 import './messageLedgerBar.css'
-import { clampQuote, isShortMessage, replyQuoteFromMessage, trackingTitle, wholeMessageQuote } from '../lib/replyQuote'
+import { replyQuoteFromMessage, singleLine, trackingTitle } from '../lib/replyQuote'
 import { focusComposer, useReplyQuotes } from '../lib/replyQuoteStore'
 import { ReplyIcon } from './ReplyIcon'
-import { ReplySegmentPicker } from './ReplySegmentPicker'
 
 const SUMMARY_ORDER: LedgerItemStatus[] = ['answered', 'clarifying', 'untriaged', 'following', 'done']
 const ACTIONABLE: LedgerItemStatus[] = ['untriaged', 'following', 'clarifying']
+const REPLY_POINTER_MAX_CHARS = 80
 
 export function MessageLedgerBar({ msg, part = 'all' }: { msg: Message; part?: 'all' | 'bar' | 'actions' }) {
   const t = useT()
@@ -31,7 +31,6 @@ export function MessageLedgerBar({ msg, part = 'all' }: { msg: Message; part?: '
   const [adding, setAdding] = useState(false)
   const [draft, setDraft] = useState('')
   const [busy, setBusy] = useState(false)
-  const [picking, setPicking] = useState(false)
   const setQuote = useReplyQuotes((s) => s.setQuote)
 
   useEffect(() => {
@@ -54,17 +53,8 @@ export function MessageLedgerBar({ msg, part = 'all' }: { msg: Message; part?: '
 
   const replyTo = () => {
     if (!msg.bot_id) return
-    if (isShortMessage(msg.content)) {
-      setQuote(msg.bot_id, replyQuoteFromMessage(msg, wholeMessageQuote(msg.content)))
-      focusComposer(msg.bot_id)
-    } else setPicking(true)
-  }
-  const pickSegment = (text: string) => {
-    if (msg.bot_id) {
-      setQuote(msg.bot_id, replyQuoteFromMessage(msg, clampQuote(text)))
-      focusComposer(msg.bot_id)
-    }
-    setPicking(false)
+    setQuote(msg.bot_id, replyQuoteFromMessage(msg, singleLine(msg.content, REPLY_POINTER_MAX_CHARS)))
+    focusComposer(msg.bot_id)
   }
 
   const actionRow = showActions && actionable ? (
@@ -80,16 +70,7 @@ export function MessageLedgerBar({ msg, part = 'all' }: { msg: Message; part?: '
     </div>
   ) : null
 
-  const picker = picking ? <ReplySegmentPicker content={msg.content} onPick={pickSegment} onClose={() => setPicking(false)} /> : null
-
-  if (!projectId) {
-    return (
-      <>
-        {actionRow}
-        {picker}
-      </>
-    )
-  }
+  if (!projectId) return <>{actionRow}</>
 
   const all = items ?? []
   const live = all.filter((it) => it.status !== 'merged' && it.status !== 'cancelled')
@@ -257,7 +238,6 @@ export function MessageLedgerBar({ msg, part = 'all' }: { msg: Message; part?: '
     </div>
     ) : null}
     {actionRow}
-    {picker}
     </>
   )
 }
