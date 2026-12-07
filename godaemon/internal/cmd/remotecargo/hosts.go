@@ -63,7 +63,22 @@ func queueOrder(busy []busyWait) []int {
 	return out
 }
 
+type waitLimits struct {
+	shared uint64
+	queue  uint64
+}
+
+func (h hostEnv) admission(r remoteCfg) admission {
+	a := defaultAdmission(r)
+	if h.waits != nil {
+		a.SharedWaitSecs = h.waits.shared
+		a.QueueWaitSecs = h.waits.queue
+	}
+	return a
+}
+
 type hostEnv struct {
+	waits        *waitLimits
 	starter      starter
 	dataDir      string
 	stderr       io.Writer
@@ -181,7 +196,7 @@ func acquire(h hostEnv, hosts []remoteCfg, root string, ctl *deadline) (int, *le
 		lastUnreachable = err
 	}
 	if len(hosts) == 1 {
-		l, err := openLease(h, hosts[0], root, defaultAdmission(hosts[0]), ctl)
+		l, err := openLease(h, hosts[0], root, h.admission(hosts[0]), ctl)
 		if err == nil {
 			return 0, l, nil
 		}
@@ -219,7 +234,7 @@ func acquire(h hostEnv, hosts []remoteCfg, root string, ctl *deadline) (int, *le
 			}
 		}
 		h.say("agents-manager: 建置主機都滿了，排 %s（前面約 %d 個在等）", r.targetLabel(), waiters)
-		l, err := openLease(h, r, root, defaultAdmission(r), ctl)
+		l, err := openLease(h, r, root, h.admission(r), ctl)
 		if err == nil {
 			return i, l, nil
 		}
