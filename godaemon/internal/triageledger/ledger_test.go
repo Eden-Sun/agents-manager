@@ -2,9 +2,11 @@ package triageledger
 
 import (
 	"context"
+	"database/sql"
 	"reflect"
 	"testing"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/testdb"
 )
 
@@ -130,5 +132,58 @@ func TestBotWithinWalksParentsOnly(t *testing.T) {
 		if err != nil || got != want {
 			t.Fatalf("BotWithin(%s,%s) = %v %v, want %v", pair[0], pair[1], got, err, want)
 		}
+	}
+}
+
+const seedRows = `
+INSERT INTO release_triage (kind, version, status, entries_json, issue_numbers_json, created_at, updated_at)
+VALUES ('claude', '2.1.1', 'judged', '[]', '[]', '2026-12-01T00:00:00Z', '2026-12-01T00:00:00Z');
+INSERT INTO release_triage (kind, version, status, entries_json, issue_numbers_json, created_at, updated_at)
+VALUES ('codex', '2.1.2', 'judged', 'not json', '[]', '2026-12-01T00:00:00Z', '2026-12-01T00:00:00Z');
+`
+
+func writer(t *testing.T, dir string) *sql.DB {
+	t.Helper()
+	rw, err := sql.Open("sqlite", "file:"+db.Path(dir)+"?_pragma=busy_timeout(10000)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { rw.Close() })
+	return rw
+}
+
+func TestListFiltersBeforeValidatingLikeTheSQLDid(t *testing.T) {
+	_, ro := testdb.Fresh(t, seedRows)
+	ctx := context.Background()
+	claude := "claude"
+	if _, err := List(ctx, ro, &claude, nil); err != nil {
+		t.Fatalf("filtered list must not validate the corrupt codex row: %v", err)
+	}
+	if _, err := List(ctx, ro, nil, nil); err == nil {
+		t.Fatal("unfiltered list must fail on the corrupt row")
+	}
+}
+
+func TestListSeesCommittedChangesAndDoesNotCacheFailures(t *testing.T) {
+	dir, ro := testdb.Fresh(t, seedRows)
+	ctx := context.Background()
+	codex := "codex"
+	if _, err := List(ctx, ro, nil, nil); err == nil {
+		t.Fatal("corrupt row must fail the unfiltered list")
+	}
+	rw := writer(t, dir)
+	if _, err := rw.Exec(`UPDATE release_triage SET entries_json = '[]' WHERE kind = 'codex'`); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := List(ctx, ro, &codex, nil)
+	if err != nil || len(rows) != 1 {
+		t.Fatalf("repaired row must validate after the write: rows=%d err=%v", len(rows), err)
+	}
+	if _, err := rw.Exec(`UPDATE release_triage SET status = 'published' WHERE kind = 'codex'`); err != nil {
+		t.Fatal(err)
+	}
+	rows, err = List(ctx, ro, &codex, nil)
+	if err != nil || len(rows) != 1 || rows[0].Status != "published" {
+		t.Fatalf("status change must be visible: rows=%v err=%v", rows, err)
 	}
 }

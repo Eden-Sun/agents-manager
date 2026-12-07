@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"sort"
+	"sync"
 	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/strictjson"
@@ -65,45 +66,45 @@ func statusOK(s string) bool {
 	return false
 }
 
+type rawRow struct {
+	kind, version, status          string
+	entries, issues                string
+	verdicts                       sql.NullString
+	dispatchedAt, assigned, pubErr sql.NullString
+	dispatchGen, attempts          int64
+	createdAt, updatedAt           string
+}
+
+type cachedRow struct {
+	raw rawRow
+	row Row
+}
+
+var (
+	cacheMu sync.Mutex
+	cacheDB *sql.DB
+	cache   = map[string]cachedRow{}
+)
+
 func List(ctx context.Context, db *sql.DB, kind, version *string) ([]Row, error) {
 	rows, err := db.QueryContext(ctx, "SELECT "+columns+" FROM release_triage WHERE (?1 IS NULL OR kind = ?1) AND (?2 IS NULL OR version = ?2)", nullable(kind), nullable(version))
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	out := []Row{}
+	var raws []rawRow
 	for rows.Next() {
-		var (
-			r                              Row
-			entriesJSON, issuesJSON        string
-			verdictsJSON                   sql.NullString
-			dispatchedAt, assigned, pubErr sql.NullString
-		)
-		if err := rows.Scan(&r.Kind, &r.Version, &r.Status, &entriesJSON, &verdictsJSON, &issuesJSON, &dispatchedAt, &assigned, &r.DispatchGen, &r.Attempts, &pubErr, &r.CreatedAt, &r.UpdatedAt); err != nil {
+		var rr rawRow
+		if err := rows.Scan(&rr.kind, &rr.version, &rr.status, &rr.entries, &rr.verdicts, &rr.issues, &rr.dispatchedAt, &rr.assigned, &rr.dispatchGen, &rr.attempts, &rr.pubErr, &rr.createdAt, &rr.updatedAt); err != nil {
 			return nil, err
 		}
-		if !statusOK(r.Status) {
-			return nil, fmt.Errorf("%s %s 的 status 不認得：%s", r.Kind, r.Version, r.Status)
-		}
-		var err error
-		if r.Entries, err = decodeEntries(entriesJSON); err != nil {
-			return nil, fmt.Errorf("%s %s 的 entries_json 壞了：%w", r.Kind, r.Version, err)
-		}
-		if r.Issues, err = decodeArray[IssueRef](issuesJSON, "marker", "entry_ids", "number", "created_at"); err != nil {
-			return nil, fmt.Errorf("%s %s 的 issue_numbers_json 壞了：%w", r.Kind, r.Version, err)
-		}
-		if verdictsJSON.Valid {
-			if !json.Valid([]byte(verdictsJSON.String)) {
-				return nil, fmt.Errorf("%s %s 的 verdicts_json 壞了", r.Kind, r.Version)
-			}
-			r.Verdicts = json.RawMessage(verdictsJSON.String)
-		}
-		r.DispatchedAt = nullStr(dispatchedAt)
-		r.AssignedBotID = nullStr(assigned)
-		r.PublishError = nullStr(pubErr)
-		out = append(out, r)
+		raws = append(raws, rr)
 	}
 	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	out, err := decodeRows(db, raws, kind == nil && version == nil)
+	if err != nil {
 		return nil, err
 	}
 	sort.SliceStable(out, func(i, j int) bool {
@@ -115,6 +116,63 @@ func List(ctx context.Context, db *sql.DB, kind, version *string) ([]Row, error)
 		return out[i].Kind < out[j].Kind
 	})
 	return out, nil
+}
+
+func decodeRows(db *sql.DB, raws []rawRow, whole bool) ([]Row, error) {
+	cacheMu.Lock()
+	defer cacheMu.Unlock()
+	if cacheDB != db {
+		cacheDB = db
+		cache = map[string]cachedRow{}
+	}
+	next := make(map[string]cachedRow, len(raws))
+	out := make([]Row, 0, len(raws))
+	for _, raw := range raws {
+		key := raw.kind + "\x00" + raw.version
+		if c, ok := cache[key]; ok && c.raw == raw {
+			next[key] = c
+			out = append(out, c.row)
+			continue
+		}
+		r, err := decodeRaw(raw)
+		if err != nil {
+			return nil, err
+		}
+		next[key] = cachedRow{raw: raw, row: r}
+		out = append(out, r)
+	}
+	if whole {
+		cache = next
+	} else {
+		for k, c := range next {
+			cache[k] = c
+		}
+	}
+	return out, nil
+}
+
+func decodeRaw(raw rawRow) (Row, error) {
+	r := Row{Kind: raw.kind, Version: raw.version, Status: raw.status, DispatchGen: raw.dispatchGen, Attempts: raw.attempts, CreatedAt: raw.createdAt, UpdatedAt: raw.updatedAt}
+	if !statusOK(r.Status) {
+		return Row{}, fmt.Errorf("%s %s 的 status 不認得：%s", r.Kind, r.Version, r.Status)
+	}
+	var err error
+	if r.Entries, err = decodeEntries(raw.entries); err != nil {
+		return Row{}, fmt.Errorf("%s %s 的 entries_json 壞了：%w", r.Kind, r.Version, err)
+	}
+	if r.Issues, err = decodeArray[IssueRef](raw.issues, "marker", "entry_ids", "number", "created_at"); err != nil {
+		return Row{}, fmt.Errorf("%s %s 的 issue_numbers_json 壞了：%w", r.Kind, r.Version, err)
+	}
+	if raw.verdicts.Valid {
+		if !json.Valid([]byte(raw.verdicts.String)) {
+			return Row{}, fmt.Errorf("%s %s 的 verdicts_json 壞了", r.Kind, r.Version)
+		}
+		r.Verdicts = json.RawMessage(raw.verdicts.String)
+	}
+	r.DispatchedAt = nullStr(raw.dispatchedAt)
+	r.AssignedBotID = nullStr(raw.assigned)
+	r.PublishError = nullStr(raw.pubErr)
+	return r, nil
 }
 
 func SeesAll(ctx context.Context, db *sql.DB, bot string) (all bool, decided bool, err error) {
