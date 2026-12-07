@@ -28,7 +28,7 @@ func TestFirstRunRecordsTheInstalledBaselineAndReturnsNothingPending(t *testing.
 	}
 }
 
-func TestReplay2115To2118GivesARowPerVersionAnd2116IsEmpty(t *testing.T) {
+func TestReplay2_1_275To278GivesARowPerVersionAnd276IsEmpty(t *testing.T) {
 	l := newFakeLedger()
 	all := claudeSections(t)
 	r, err := checkFromFeed(l, "claude", all, nil, strPtr("2.1.275"))

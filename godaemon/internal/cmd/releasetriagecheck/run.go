@@ -15,13 +15,16 @@ import (
 
 const Name = "release-triage-check"
 
-var errLedgerNotWired = errors.New("帳本寫入後端尚未接上（Go 端 P1 只開唯讀，寫入留在 Rust daemon）")
+var errLedgerNotWired = errors.New("帳本寫入後端尚未接上：P3 前不支援寫入（Go 端目前只開唯讀，寫入留在 Rust daemon）")
 
 type Deps struct {
-	DBPath         func() (string, error)
-	OpenLedger     func(path string) (Ledger, error)
-	LocalInstalled func(kind string) (string, error)
-	Now            func() time.Time
+	DBPath     func() (string, error)
+	OpenLedger func(path string) (Ledger, error)
+	HTTP       HTTPClient
+	Source     FeedSource
+	Shell      Runner
+	Delays     []time.Duration
+	Now        func() time.Time
 }
 
 func DefaultDeps() Deps {
@@ -34,15 +37,25 @@ func DefaultDeps() Deps {
 			return filepath.Join(dir, "agents-manager.sqlite3"), nil
 		},
 		OpenLedger: func(string) (Ledger, error) { return nil, errLedgerNotWired },
-		LocalInstalled: func(kind string) (string, error) {
-			return "", fmt.Errorf("帳本是空的，需要磁碟上的 %s 版本當基準，但讀不到（可用 --installed 指定）", kind)
-		},
-		Now: time.Now,
+		HTTP:       newNetHTTP(),
+		Source:     officialFeedSource(),
+		Shell:      osRunner{},
+		Delays:     defaultDelays,
+		Now:        time.Now,
 	}
 }
 
 func Run(args []string, _ io.Reader, stdout, stderr io.Writer) int {
 	return runWith(DefaultDeps(), args, stdout, stderr)
+}
+
+type checkArgs struct {
+	kind      string
+	since     *string
+	target    *string
+	installed *string
+	db        *string
+	feedFile  string
 }
 
 func runWith(d Deps, args []string, stdout, stderr io.Writer) int {
@@ -79,9 +92,16 @@ func runWith(d Deps, args []string, stdout, stderr io.Writer) int {
 		}
 		return &v
 	}
-	report, err := execute(d, kind, opt("since", since), opt("to", to), opt("installed", installed), opt("db", db), feedFile, func(msg string) {
-		fmt.Fprintf(stderr, "%s: warning: %s\n", Name, msg)
-	})
+	a := checkArgs{
+		kind:      kind,
+		since:     opt("since", since),
+		target:    opt("to", to),
+		installed: opt("installed", installed),
+		db:        opt("db", db),
+		feedFile:  feedFile,
+	}
+	warn := func(msg string) { fmt.Fprintf(stderr, "%s: warning: %s\n", Name, msg) }
+	report, err := execute(d, a, warn)
 	if err != nil {
 		writeJSON(stdout, map[string]string{"error": err.Error()})
 		fmt.Fprintf(stderr, "%s: %v\n", Name, err)
@@ -91,44 +111,69 @@ func runWith(d Deps, args []string, stdout, stderr io.Writer) int {
 	return 0
 }
 
-func execute(d Deps, kind string, since, to, installed, db *string, feedFile string, warn func(string)) (CheckReport, error) {
-	if to == nil && feedFile == "" {
+func execute(d Deps, a checkArgs, warn func(string)) (CheckReport, error) {
+	if a.target == nil && a.feedFile == "" {
+		latest, err := fetchLatest(d.HTTP, a.kind, d.Delays)
+		if err != nil {
+			return CheckReport{}, err
+		}
+		a.target = &latest
+	}
+	return runCheck(d, a, warn)
+}
+
+func runCheck(d Deps, a checkArgs, warn func(string)) (CheckReport, error) {
+	if a.target == nil && a.feedFile == "" {
 		return CheckReport{}, errors.New("線上分診必須先提供上游已偵測的目標版本")
 	}
-	if feedFile == "" {
-		return CheckReport{}, errors.New("線上抓取尚未接上（Go 端 P1 只支援 --feed-file）")
+	var primary string
+	var primaryErr error
+	if a.feedFile != "" {
+		raw, err := os.ReadFile(a.feedFile)
+		if err != nil {
+			primaryErr = fmt.Errorf("讀不了 %s：%v", a.feedFile, err)
+		}
+		primary = string(raw)
+	} else {
+		primary, primaryErr = fetchFeed(d.HTTP, a.kind, d.Source, d.Delays)
 	}
 	var all []Section
 	var target string
-	if to != nil {
-		t, ok := versionString(*to)
+	if a.target != nil {
+		t, ok := versionString(*a.target)
 		if !ok {
-			return CheckReport{}, fmt.Errorf("目標版本 `%s` 看不出版本", *to)
+			return CheckReport{}, fmt.Errorf("目標版本 `%s` 看不出版本", *a.target)
 		}
 		target = t
-		raw, err := os.ReadFile(feedFile)
-		if err != nil {
-			return CheckReport{}, fmt.Errorf("讀不了 %s：%v", feedFile, err)
-		}
-		all = sourceSections(kind, string(raw))
-		if len(pickSections(all, nil, target)) == 0 {
-			return CheckReport{}, fmt.Errorf("離線 feed 缺少目標版本 %s", target)
+		if a.feedFile != "" {
+			if primaryErr != nil {
+				return CheckReport{}, primaryErr
+			}
+			all = sourceSections(a.kind, primary)
+			if len(pickSections(all, nil, target)) == 0 {
+				return CheckReport{}, fmt.Errorf("離線 feed 缺少目標版本 %s", target)
+			}
+		} else {
+			sections, err := targetSections(d.HTTP, a.kind, primary, primaryErr, d.Source, target, d.Delays)
+			if err != nil {
+				return CheckReport{}, err
+			}
+			all = sections
 		}
 	} else {
-		raw, err := os.ReadFile(feedFile)
-		if err != nil {
-			return CheckReport{}, fmt.Errorf("讀不了 %s：%v", feedFile, err)
+		if primaryErr != nil {
+			return CheckReport{}, primaryErr
 		}
-		all = sourceSections(kind, string(raw))
+		all = sourceSections(a.kind, primary)
 		latest, ok := latestVersion(all)
 		if !ok {
-			return CheckReport{}, fmt.Errorf("%s 的 feed 裡沒有任何版本段落", kind)
+			return CheckReport{}, fmt.Errorf("%s 的 feed 裡沒有任何版本段落", a.kind)
 		}
 		target = latest
 	}
 	path := ""
-	if db != nil {
-		path = *db
+	if a.db != nil {
+		path = *a.db
 	} else {
 		p, err := d.DBPath()
 		if err != nil {
@@ -141,23 +186,23 @@ func execute(d Deps, kind string, since, to, installed, db *string, feedFile str
 		return CheckReport{}, fmt.Errorf("開不了 %s：%w", path, err)
 	}
 	defer func() { _ = l.Close() }()
-	_, hasMax, err := l.MaxVersion(kind)
+	_, hasMax, err := l.MaxVersion(a.kind)
 	if err != nil {
 		return CheckReport{}, err
 	}
 	var inst *string
 	switch {
-	case installed != nil:
-		v := *installed
+	case a.installed != nil:
+		v := *a.installed
 		inst = &v
-	case !hasMax && since == nil:
-		v, err := d.LocalInstalled(kind)
+	case !hasMax && a.since == nil:
+		v, err := installedVersion(d.Shell, a.kind)
 		if err != nil {
 			return CheckReport{}, err
 		}
 		inst = &v
 	}
-	return check(l, kind, all, inst, since, target, d.Now(), warn)
+	return check(l, a.kind, all, inst, a.since, target, d.Now(), warn)
 }
 
 func writeJSON(w io.Writer, v any) {
