@@ -5,8 +5,11 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/schemaguard"
 
@@ -40,9 +43,18 @@ var readOnlyPragmaWithArg = map[string]bool{
 	"quick_check":       true,
 }
 
-const SQLiteBusy = 5
+const (
+	SQLiteBusy       = 5
+	SQLiteConstraint = 19
+)
 
 const SQLiteBusySnapshot = 517
+
+const writeTxBudget = 2 * time.Second
+
+var writeYield = 5 * time.Millisecond
+
+var ErrWriteTxBudget = errors.New("寫入交易超過時間上限")
 
 var rwDriver = &sqlite.Driver{}
 
@@ -120,22 +132,80 @@ func OpenRW(dataDir string) (*sql.DB, error) {
 	return db, nil
 }
 
-func WithWriteTx(ctx context.Context, db *sql.DB, fn func(*sql.Tx) error) error {
-	tx, err := db.BeginTx(ctx, nil)
-	if err != nil {
+type writeLane struct {
+	sem    chan struct{}
+	nextAt time.Time
+}
+
+var lanes sync.Map
+
+func laneFor(db *sql.DB) *writeLane {
+	v, _ := lanes.LoadOrStore(db, &writeLane{sem: make(chan struct{}, 1)})
+	return v.(*writeLane)
+}
+
+func WithWriteTx(ctx context.Context, db *sql.DB, fn func(*sql.Tx) error, afterCommit ...func(context.Context) error) error {
+	if err := commitWrite(ctx, db, fn); err != nil {
 		return err
+	}
+	for _, act := range afterCommit {
+		if err := act(ctx); err != nil {
+			slog.Warn("寫入交易 commit 後的通知失敗（資料已提交）", "error", err)
+		}
+	}
+	return nil
+}
+
+func commitWrite(ctx context.Context, db *sql.DB, fn func(*sql.Tx) error) error {
+	lane := laneFor(db)
+	select {
+	case lane.sem <- struct{}{}:
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	defer func() { <-lane.sem }()
+	if wait := time.Until(lane.nextAt); wait > 0 {
+		t := time.NewTimer(wait)
+		select {
+		case <-t.C:
+		case <-ctx.Done():
+			t.Stop()
+			return ctx.Err()
+		}
+	}
+	defer func() { lane.nextAt = time.Now().Add(writeYield) }()
+
+	txctx, cancel := context.WithTimeout(ctx, writeTxBudget)
+	defer cancel()
+	tx, err := db.BeginTx(txctx, nil)
+	if err != nil {
+		return budgetErr(ctx, txctx, err)
 	}
 	defer func() { _ = tx.Rollback() }()
 	if err := fn(tx); err != nil {
-		return err
+		return budgetErr(ctx, txctx, err)
 	}
-	return tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return budgetErr(ctx, txctx, err)
+	}
+	return nil
 }
 
-func SQLiteCode(err error) int {
+func budgetErr(ctx, txctx context.Context, err error) error {
+	if ctx.Err() == nil && errors.Is(txctx.Err(), context.DeadlineExceeded) {
+		return fmt.Errorf("%w: %w", ErrWriteTxBudget, err)
+	}
+	return err
+}
+
+func SQLiteExtendedCode(err error) int {
 	var serr *sqlite.Error
 	if errors.As(err, &serr) {
 		return serr.Code()
 	}
 	return 0
+}
+
+func SQLiteCode(err error) int {
+	return SQLiteExtendedCode(err) & 0xff
 }

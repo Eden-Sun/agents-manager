@@ -1,13 +1,17 @@
 package db
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -20,6 +24,10 @@ import (
 const rustWriterEnv = "AM_P2_RUST_WRITER"
 
 const stressSecsEnv = "AM_P2_STRESS_SECS"
+
+const stressYieldEnv = "AM_P2_YIELD_MS"
+
+const stressMaxWait = 2 * time.Second
 
 func stressSeconds(t *testing.T, fallback int) time.Duration {
 	t.Helper()
@@ -222,18 +230,23 @@ func TestWriterCommitsAreVisibleToTheReadOnlyPool(t *testing.T) {
 }
 
 type writerResult struct {
-	ok, busy517, busy5, other int
-	firstErr                  error
+	ok, busy, snapshot, budget, other int
+	firstErr                          error
+	latencies                         []time.Duration
 }
 
-func (r *writerResult) add(err error) {
+func (r *writerResult) add(err error, d time.Duration) {
+	r.latencies = append(r.latencies, d)
 	switch code := SQLiteCode(err); {
 	case err == nil:
 		r.ok++
-	case code == SQLiteBusySnapshot:
-		r.busy517++
+	case errors.Is(err, ErrWriteTxBudget):
+		r.budget++
 	case code == SQLiteBusy:
-		r.busy5++
+		r.busy++
+		if SQLiteExtendedCode(err) == SQLiteBusySnapshot {
+			r.snapshot++
+		}
 	default:
 		r.other++
 	}
@@ -247,16 +260,233 @@ func runGoWriter(rw *sql.DB, id int, until time.Time) writerResult {
 	ctx := context.Background()
 	for i := 0; time.Now().Before(until); i++ {
 		key := fmt.Sprintf("go-%d-%d", id, i)
-		r.add(WithWriteTx(ctx, rw, func(tx *sql.Tx) error {
+		began := time.Now()
+		err := WithWriteTx(ctx, rw, func(tx *sql.Tx) error {
 			var n int
 			if err := tx.QueryRowContext(ctx, "SELECT count(*) FROM quota_cache").Scan(&n); err != nil {
 				return err
 			}
 			_, err := tx.ExecContext(ctx, "INSERT INTO quota_cache (key, quota_json, updated_at) VALUES (?, '{}', ?)", key, strconv.Itoa(i))
 			return err
-		}))
+		})
+		r.add(err, time.Since(began))
 	}
 	return r
+}
+
+func runGoWriters(rw *sql.DB, until time.Time, writers int) writerResult {
+	results := make([]writerResult, writers)
+	var wg sync.WaitGroup
+	for w := 0; w < writers; w++ {
+		wg.Add(1)
+		go func(id int) {
+			defer wg.Done()
+			results[id] = runGoWriter(rw, id, until)
+		}(w)
+	}
+	wg.Wait()
+	var total writerResult
+	for _, r := range results {
+		total.ok += r.ok
+		total.busy += r.busy
+		total.snapshot += r.snapshot
+		total.budget += r.budget
+		total.other += r.other
+		total.latencies = append(total.latencies, r.latencies...)
+		if total.firstErr == nil {
+			total.firstErr = r.firstErr
+		}
+	}
+	return total
+}
+
+type latencyStats struct {
+	P50, P95, Max time.Duration
+}
+
+func statsOf(ds []time.Duration) latencyStats {
+	if len(ds) == 0 {
+		return latencyStats{}
+	}
+	sorted := append([]time.Duration(nil), ds...)
+	sort.Slice(sorted, func(i, j int) bool { return sorted[i] < sorted[j] })
+	rank := func(p float64) time.Duration {
+		k := int(float64(len(sorted))*p + 0.999999)
+		return sorted[min(max(k, 1), len(sorted))-1]
+	}
+	return latencyStats{P50: rank(0.50), P95: rank(0.95), Max: sorted[len(sorted)-1]}
+}
+
+func (s latencyStats) String() string {
+	return fmt.Sprintf("p50=%.2fms p95=%.2fms max=%.2fms", ms(s.P50), ms(s.P95), ms(s.Max))
+}
+
+func ms(d time.Duration) float64 {
+	return float64(d) / float64(time.Millisecond)
+}
+
+func stressYield(t *testing.T) {
+	t.Helper()
+	raw := os.Getenv(stressYieldEnv)
+	if raw == "" {
+		return
+	}
+	n, err := strconv.Atoi(raw)
+	if err != nil || n < 0 {
+		t.Fatalf("%s must be a non-negative integer (ms), got %q", stressYieldEnv, raw)
+	}
+	prev := writeYield
+	writeYield = time.Duration(n) * time.Millisecond
+	t.Cleanup(func() { writeYield = prev })
+}
+
+func TestConcurrentGoWritersKeepEveryCommit(t *testing.T) {
+	dir := makeDataDir(t, schemaguard.PinnedVersion)
+	rw, err := OpenRW(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	total := runGoWriters(rw, time.Now().Add(stressSeconds(t, 3)), 4)
+	rw.Close()
+	if total.busy != 0 || total.other != 0 {
+		t.Fatalf("go writers: busy=%d other=%d first=%v", total.busy, total.other, total.firstErr)
+	}
+	if total.ok == 0 {
+		t.Fatal("no writes committed")
+	}
+	if got := countPrefix(t, dir, "go-"); got != total.ok {
+		t.Fatalf("committed %d, rows on disk %d", total.ok, got)
+	}
+	assertDatabaseIntact(t, dir)
+	t.Logf("go-only: committed=%d %s", total.ok, statsOf(total.latencies))
+}
+
+type rustWriterReport struct {
+	Tag   string  `json:"tag"`
+	OK    int     `json:"ok"`
+	Busy  int     `json:"busy"`
+	Other int     `json:"other"`
+	P50MS float64 `json:"p50_ms"`
+	P95MS float64 `json:"p95_ms"`
+	MaxMS float64 `json:"max_ms"`
+}
+
+type rustRun struct {
+	cmd    *exec.Cmd
+	stdout *bufio.Reader
+	stderr *strings.Builder
+	pipe   io.ReadCloser
+}
+
+func startRust(t *testing.T, bin, dir string, secs time.Duration, intervalMS int) *rustRun {
+	t.Helper()
+	cmd := exec.Command(bin, Path(dir), strconv.Itoa(int(secs/time.Second)), "rust", strconv.Itoa(intervalMS))
+	pipe, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var stderr strings.Builder
+	cmd.Stderr = &stderr
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("rust writer pid %d (interval %dms)", cmd.Process.Pid, intervalMS)
+	r := &rustRun{cmd: cmd, stdout: bufio.NewReader(pipe), stderr: &stderr, pipe: pipe}
+	ready := make(chan string, 1)
+	go func() {
+		line, _ := r.stdout.ReadString('\n')
+		ready <- strings.TrimSpace(line)
+	}()
+	select {
+	case line := <-ready:
+		if line != "ready" {
+			_ = cmd.Process.Kill()
+			_ = cmd.Wait()
+			t.Fatalf("rust writer did not report ready, got %q; stderr: %s", line, stderr.String())
+		}
+	case <-time.After(30 * time.Second):
+		_ = cmd.Process.Kill()
+		_ = cmd.Wait()
+		t.Fatal("rust writer did not start within 30s")
+	}
+	return r
+}
+
+func (r *rustRun) finish(t *testing.T) rustWriterReport {
+	t.Helper()
+	rest, err := io.ReadAll(r.stdout)
+	if err != nil {
+		_ = r.cmd.Process.Kill()
+		t.Fatal(err)
+	}
+	if err := r.cmd.Wait(); err != nil {
+		t.Fatalf("rust writer: %v\nstderr: %s", err, r.stderr.String())
+	}
+	var rep rustWriterReport
+	if err := json.Unmarshal(bytes.TrimSpace(rest), &rep); err != nil {
+		t.Fatalf("rust writer report: %v\nstdout: %s\nstderr: %s", err, rest, r.stderr.String())
+	}
+	return rep
+}
+
+func runDualWriters(t *testing.T, intervalMS int, defaultSecs int) (writerResult, rustWriterReport, string) {
+	t.Helper()
+	bin := os.Getenv(rustWriterEnv)
+	if bin == "" {
+		t.Skipf("設 %s=<p2_write_stress 執行檔> 才跑雙行程壓測", rustWriterEnv)
+	}
+	stressYield(t)
+	secs := stressSeconds(t, defaultSecs)
+	dir := makeDataDir(t, schemaguard.PinnedVersion)
+	rw, err := OpenRW(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rw.Close()
+	rust := startRust(t, bin, dir, secs, intervalMS)
+	goTotal := runGoWriters(rw, time.Now().Add(secs), 4)
+	report := rust.finish(t)
+	if got := countPrefix(t, dir, "go-"); got != goTotal.ok {
+		t.Fatalf("go committed %d, rows on disk %d", goTotal.ok, got)
+	}
+	if got := countPrefix(t, dir, "rust-"); got != report.OK {
+		t.Fatalf("rust committed %d, rows on disk %d", report.OK, got)
+	}
+	assertDatabaseIntact(t, dir)
+	return goTotal, report, dir
+}
+
+func TestConcurrentGoAndRustProcessesWriteTheSameDatabase(t *testing.T) {
+	goTotal, rust, _ := runDualWriters(t, 0, 10)
+	goStats := statsOf(goTotal.latencies)
+	t.Logf("go:   ok=%d budget=%d busy=%d other=%d %s", goTotal.ok, goTotal.budget, goTotal.busy, goTotal.other, goStats)
+	t.Logf("rust: ok=%d busy=%d other=%d p50=%.2fms p95=%.2fms max=%.2fms", rust.OK, rust.Busy, rust.Other, rust.P50MS, rust.P95MS, rust.MaxMS)
+	if goTotal.busy != 0 || goTotal.other != 0 || rust.Busy != 0 || rust.Other != 0 {
+		t.Fatalf("SQLITE_BUSY／其他錯誤：go busy=%d other=%d first=%v；rust busy=%d other=%d",
+			goTotal.busy, goTotal.other, goTotal.firstErr, rust.Busy, rust.Other)
+	}
+	if goTotal.ok == 0 || rust.OK == 0 {
+		t.Fatalf("both sides must commit: go=%d rust=%d", goTotal.ok, rust.OK)
+	}
+	if time.Duration(rust.MaxMS*float64(time.Millisecond)) > stressMaxWait {
+		t.Fatalf("rust max write latency %.2fms exceeds %v", rust.MaxMS, stressMaxWait)
+	}
+}
+
+func TestRustWriterEvery5msSurvivesAGoBurst(t *testing.T) {
+	goTotal, rust, _ := runDualWriters(t, 5, 10)
+	t.Logf("go:   ok=%d budget=%d busy=%d other=%d %s", goTotal.ok, goTotal.budget, goTotal.busy, goTotal.other, statsOf(goTotal.latencies))
+	t.Logf("rust: ok=%d busy=%d other=%d p50=%.2fms p95=%.2fms max=%.2fms", rust.OK, rust.Busy, rust.Other, rust.P50MS, rust.P95MS, rust.MaxMS)
+	if goTotal.busy != 0 || goTotal.other != 0 || goTotal.budget != 0 || rust.Busy != 0 || rust.Other != 0 {
+		t.Fatalf("contention errors: go busy=%d other=%d budget=%d first=%v; rust busy=%d other=%d",
+			goTotal.busy, goTotal.other, goTotal.budget, goTotal.firstErr, rust.Busy, rust.Other)
+	}
+	if goStats := statsOf(goTotal.latencies); goStats.Max > stressMaxWait+writeYield {
+		t.Fatalf("go max write latency %v exceeds %v", goStats.Max, stressMaxWait)
+	}
+	if time.Duration(rust.MaxMS*float64(time.Millisecond)) > stressMaxWait {
+		t.Fatalf("rust max wait %.2fms exceeds %v", rust.MaxMS, stressMaxWait)
+	}
 }
 
 func countPrefix(t *testing.T, dir, prefix string) int {
@@ -295,114 +525,4 @@ func assertDatabaseIntact(t *testing.T, dir string) {
 	if rows.Next() {
 		t.Fatal("foreign_key_check reported violations")
 	}
-}
-
-func runGoWriters(rw *sql.DB, until time.Time, writers int) writerResult {
-	results := make([]writerResult, writers)
-	var wg sync.WaitGroup
-	for w := 0; w < writers; w++ {
-		wg.Add(1)
-		go func(id int) {
-			defer wg.Done()
-			results[id] = runGoWriter(rw, id, until)
-		}(w)
-	}
-	wg.Wait()
-	var total writerResult
-	for _, r := range results {
-		total.ok += r.ok
-		total.busy517 += r.busy517
-		total.busy5 += r.busy5
-		total.other += r.other
-		if total.firstErr == nil {
-			total.firstErr = r.firstErr
-		}
-	}
-	return total
-}
-
-func TestConcurrentGoWritersKeepEveryCommit(t *testing.T) {
-	dir := makeDataDir(t, schemaguard.PinnedVersion)
-	rw, err := OpenRW(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	total := runGoWriters(rw, time.Now().Add(stressSeconds(t, 3)), 4)
-	rw.Close()
-	if total.busy517 != 0 || total.busy5 != 0 || total.other != 0 {
-		t.Fatalf("go writers: 517=%d busy=%d other=%d first=%v", total.busy517, total.busy5, total.other, total.firstErr)
-	}
-	if total.ok == 0 {
-		t.Fatal("no writes committed")
-	}
-	if got := countPrefix(t, dir, "go-"); got != total.ok {
-		t.Fatalf("committed %d, rows on disk %d", total.ok, got)
-	}
-	assertDatabaseIntact(t, dir)
-	t.Logf("go-only: committed=%d", total.ok)
-}
-
-type rustWriterReport struct {
-	Tag   string `json:"tag"`
-	OK    int    `json:"ok"`
-	Busy  int    `json:"busy"`
-	Other int    `json:"other"`
-}
-
-func TestConcurrentGoAndRustProcessesWriteTheSameDatabase(t *testing.T) {
-	bin := os.Getenv(rustWriterEnv)
-	if bin == "" {
-		t.Skipf("設 %s=<p2_write_stress 執行檔> 才跑雙行程壓測", rustWriterEnv)
-	}
-	secs := stressSeconds(t, 10)
-	dir := makeDataDir(t, schemaguard.PinnedVersion)
-	rw, err := OpenRW(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	var rustOut, rustErr bytes.Buffer
-	cmd := exec.Command(bin, Path(dir), strconv.Itoa(int(secs/time.Second)), "rust")
-	cmd.Stdout = &rustOut
-	cmd.Stderr = &rustErr
-	if err := cmd.Start(); err != nil {
-		rw.Close()
-		t.Fatal(err)
-	}
-	t.Logf("rust writer pid %d", cmd.Process.Pid)
-	waited := false
-	defer func() {
-		if !waited {
-			_ = cmd.Process.Kill()
-			_ = cmd.Wait()
-		}
-	}()
-
-	goTotal := runGoWriters(rw, time.Now().Add(secs), 4)
-	rw.Close()
-
-	waited = true
-	if err := cmd.Wait(); err != nil {
-		t.Fatalf("rust writer: %v\nstderr: %s", err, rustErr.String())
-	}
-	var rust rustWriterReport
-	if err := json.Unmarshal(bytes.TrimSpace(rustOut.Bytes()), &rust); err != nil {
-		t.Fatalf("rust writer report: %v\nstdout: %s\nstderr: %s", err, rustOut.String(), rustErr.String())
-	}
-	t.Logf("go: ok=%d 517=%d busy=%d other=%d", goTotal.ok, goTotal.busy517, goTotal.busy5, goTotal.other)
-	t.Logf("rust: ok=%d busy=%d other=%d", rust.OK, rust.Busy, rust.Other)
-	if goTotal.busy517 != 0 || goTotal.busy5 != 0 || goTotal.other != 0 || rust.Busy != 0 || rust.Other != 0 {
-		t.Fatalf("contention errors: go 517=%d busy=%d other=%d first=%v; rust busy=%d other=%d",
-			goTotal.busy517, goTotal.busy5, goTotal.other, goTotal.firstErr, rust.Busy, rust.Other)
-	}
-	if goTotal.ok == 0 || rust.OK == 0 {
-		t.Fatalf("both sides must commit: go=%d rust=%d", goTotal.ok, rust.OK)
-	}
-	if got := countPrefix(t, dir, "go-"); got != goTotal.ok {
-		t.Fatalf("go committed %d, rows on disk %d", goTotal.ok, got)
-	}
-	if got := countPrefix(t, dir, "rust-"); got != rust.OK {
-		t.Fatalf("rust committed %d, rows on disk %d", rust.OK, got)
-	}
-	assertDatabaseIntact(t, dir)
 }

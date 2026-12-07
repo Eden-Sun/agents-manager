@@ -121,28 +121,88 @@ mutex profile 的等待幾乎都在 `pcache1FetchWithMutex`。modernc 以 `SQLIT
 
 寫池是 `internal/db` 的 `OpenRW`：`MaxOpenConns(1)`、DSN 帶 `mode=rw`（檔案不存在不建立）與 `_txlock=immediate`，交易一開就是 `BEGIN IMMEDIATE`。寫入交易一律走 `db.WithWriteTx`。
 
+### 寫池守門
+
 寫池的連線掛了 modernc authorizer，這是程式守門，不靠審查：
 
 - 禁區表（`runs`、`turns`、`messages`、`bots`、`projects`、`conversations`、`relay_requests`）的 INSERT／UPDATE／DELETE 一律拒絕。
 - 所有 DDL、以及帶值的 PRAGMA（`PRAGMA user_version = …`）一律拒絕；讀取不受限。
 - 拒絕的錯誤訊息含 `not authorized`。
 
-已知缺口：SQLite 的外鍵 CASCADE／SET NULL 不經過 authorizer，從允許的父表刪除時會連帶改到禁區表的子列。P2 各路由不得依賴這種刪除，並在寫入路由的單測裡驗證。
+測試（`rw_guard_test.go`）用一張暫時加進禁區表的測試表驗證：
 
-壓測（`TestConcurrentGoAndRustProcessesWriteTheSameDatabase`，設 `AM_P2_RUST_WRITER` 才跑，`AM_P2_STRESS_SECS` 預設 10 秒）：臨時 DB 複本，Go 4 個 goroutine 各自 `WithWriteTx`，同時 Rust 行程（`crates/am-base/examples/p2_write_stress.rs`，`open_with`＋`begin_write`）寫同一個 `quota_cache`。三次量測都是 517 與 SQLITE_BUSY 皆 0 筆、0 筆其他錯誤、兩邊列數與磁碟上的列數相符、`integrity_check` 為 ok。
+- UPSERT（`ON CONFLICT … DO UPDATE`）與 `INSERT OR REPLACE` 寫進禁區表：拒絕，原列不變。
+- 允許表上的 trigger 寫禁區表：拒絕，外層的允許寫入一併回滾。
+- 外鍵 `ON DELETE CASCADE`／`SET NULL` 從允許的父表刪除、連帶改到禁區子表：拒絕，父列與子列都不變。對照組（子表不在禁區）同一句 DELETE 會正常 CASCADE／SET NULL，證明上面的拒絕不是因為語句本來就失敗。
 
-| 次 | Go 提交 | Rust 提交 | 備註 |
-|---|---:|---:|---|
-| 1 | 24025 | 1367 | 10 秒 |
-| 2 | 14835 | 2235 | 10 秒 |
-| 3 | 18992 | 8484 | 整次耗時 20.6 秒，超出設定的 10 秒（未查明原因，推測是 Rust 某筆寫入等鎖接近 busy_timeout） |
+所以 CASCADE／SET NULL 也會經過 authorizer，不是缺口。先前寫的「已知缺口」是錯的，已刪。
 
-Go 寫入太密時 Rust 會被餓住（寫鎖由 Go 連續搶到）。沒有錯誤，但單筆寫入最多會等 `busy_timeout`（10 秒）。P2 路由的寫入量遠低於這個壓測，這裡只記成風險。
+schema 掃描（`TestSchemaHasNoWriteFromAnAllowedTableIntoAForbiddenOne`）：從所有非禁區表出發，沿 `ON UPDATE／DELETE CASCADE／SET NULL／SET DEFAULT` 外鍵與 trigger 本文裡的 `INSERT／UPDATE／DELETE／REPLACE` 目標走遍可達的表，只要碰到禁區表就失敗。現行 `schemaguard/fresh.sql` 掃描結果是零條路徑。測試另外植入一條 CASCADE 外鍵與一支 trigger，確認掃描會抓到。新增表或 trigger 時，這個測試會在 `go test` 裡失敗，不必靠人工審查。
+
+### 交易內不准做非 SQLite I/O
+
+- `WithWriteTx(ctx, db, fn, afterCommit...)`：`fn` 是交易內的唯一工作；`afterCommit` 在 commit 成功、寫鎖已放掉之後才依序執行。`afterCommit` 失敗只記 `slog.Warn`，不影響已提交的寫入（對應守則 4：`/internal/emit` 失敗不回滾）。
+- 靜態檢查（`io_guard_test.go`，`TestWithWriteTxCallbacksDoNoOutsideIO`）：用 `go/parser` 掃整個 `godaemon`，任何 `WithWriteTx` 的 `fn` 內呼叫 `net/http`、`os/exec`、`internal/herdr`，或 `os` 的寫檔函式（`Create`、`WriteFile`、`OpenFile`、`Rename`、`Remove`、`Mkdir`… 等），一律列出。`fn` 不是函式字面值時也列出（無法檢查）。
+- 已知限制：只看 `fn` 字面值本身，不追同一套件內的具名輔助函式。之後若有人把 I/O 包進輔助函式，靜態檢查抓不到，要靠 review。
+
+### 交易時間上限與寫入讓步
+
+- 每筆寫入交易的上限是 **2 秒**（`writeTxBudget`），從 BEGIN 到 commit 為止，超過就回 `ErrWriteTxBudget`（`errors.Is` 可判）、整筆回滾。進交易前等寫入通道（見下）的時間不算在內。
+- 寫入通道（`writeLane`）：同一個 `*sql.DB` 的交易以 channel 信號量一次一筆進入；每筆 commit 後，下一筆 BEGIN 前至少留 **5 ms**（`writeYield`）的空檔，讓等鎖的 Rust 有機會拿到鎖。空檔期間連線已還給池，沒有握著鎖。
+- 為什麼是 5 ms：SQLite 的 busy handler 是固定間隔的 sleep 重試（約 1→100 ms），不會在鎖釋放的瞬間被喚醒。Go 沒有空檔就會立刻重新搶鎖，Rust 的 `busy_timeout` 會被吃光；空檔太小（1–2 ms）在實測中仍有偶發的 1 秒尾巴。下面的掃描說明為什麼 5 ms 是實測的甜蜜點。
+- `SQLiteCode` 回傳主代碼（`code & 0xff`），所以 `SQLITE_BUSY`（5，含 517 BUSY_SNAPSHOT）與 `SQLITE_CONSTRAINT`（19，含外鍵、唯一鍵）都能直接比對；`SQLiteExtendedCode` 保留原始擴充代碼。
+
+### 雙行程壓測
+
+測試：`TestRustWriterEvery5msSurvivesAGoBurst`（Rust 每 5 ms 寫一筆，Go 4 個 goroutine 全速寫）與 `TestConcurrentGoAndRustProcessesWriteTheSameDatabase`（Rust 不停頓）。兩者都要設 `AM_P2_RUST_WRITER=<p2_write_stress>`，`AM_P2_STRESS_SECS` 預設 10 秒，`AM_P2_YIELD_MS` 可覆寫讓步值（只用於量測）。
+
+同起點：Rust 印出 `ready`（`open_with` 與 migration 完成後）才開始計時，Go 讀到 `ready` 才啟動寫入。`open_with` 的 write 交易不再與 Go 的寫鎖競爭（先前 20.6 秒的超時就是這段等待）。兩邊各跑 10 秒，Go 比 Rust 晚 `ready` 的訊息延遲（約 ms 級）才開始。每次寫入的延遲是單次 attempt 的時間（含等寫鎖、BEGIN 到 commit、以及 Go 端在通道上的排隊）。
+
+測試環境：Rust 為 `--release` 的 `p2_write_stress`；Go 不加 `-race`（量測用）；臨時 DB 複本，量完即刪；Rust 行程以 PID 記錄，測試結束前 kill（若失敗）。
+
+**每 5 ms 寫入（實際負載）**，三次，yield 5 ms：
+
+| 次 | Go commit | Go p50／p95／max | Rust commit | Rust p50／p95／**max** | 517／BUSY／其他 | Go budget 失敗 |
+|---:|---:|---|---:|---|---|---:|
+| 1 | 1579 | 24.78／28.38／49.05 ms | 1420 | 0.78／1.88／**8.15 ms** | 0／0／0 | 0 |
+| 2 | 1568 | 25.10／28.41／31.12 ms | 1413 | 0.82／1.91／**6.10 ms** | 0／0／0 | 0 |
+| 3 | 1544 | 25.43／28.34／146.21 ms | 1415 | 0.79／1.85／**23.86 ms** | 0／0／0 | 0 |
+
+**不停頓的 Rust（最壞情況）**，三次，yield 5 ms：
+
+| 次 | Go commit | Go p50／p95／max | Go budget 失敗 | Rust commit | Rust p50／p95／**max** | BUSY／其他 |
+|---:|---:|---|---:|---:|---|---|
+| 1 | 47 | 389.68／3008.91／3270.39 ms | 1 | 16167 | 0.63／0.86／**22.96 ms** | 0／0 |
+| 2 | 59 | 489.14／2121.12／2398.25 ms | 0 | 15650 | 0.65／0.88／**130.17 ms** | 0／0 |
+| 3 | 21 | 1347.33／4395.13／4412.81 ms | 1 | 15250 | 0.66／0.91／**26.76 ms** | 0／0 |
+
+讀法：Rust 的最大等待在兩種負載下都遠低於門檻 2 秒。**代價在 Go 端**：Rust 不停頓時，Go 只拿到約 20–60 筆寫入，其中 0–1 筆撞上 2 秒上限、以錯誤回傳，而不是拖慢 Rust。這是 Go 寫入在被 Rust 占滿時的實際吞吐，不是只有尾巴的問題。
+
+**讓步值掃描**（同一套測試，每種設定各跑一次，yield 0 的數字是先前同一套 harness 的結果）：
+
+| yield | 每 5 ms：Rust max | 每 5 ms：Go commit | 不停頓：Rust max | 不停頓：Go commit ／ budget 失敗 |
+|---:|---:|---:|---:|---|
+| 0 | **5454 ms（超過 2 秒門檻）** | 19916 | 1934 ms | 12815 ／ 0 |
+| 1 | 79 ms | 4861 | 21 ms | 35 ／ 1 |
+| 2 | 1047 ms | 1263 | 27 ms | 35–60 ／ 0–1 |
+| 5（採用） | 6–24 ms | ~1550 | 17–130 ms | 21–59 ／ 0–1 |
+| 10 | 12 ms | 893 | 17 ms | 47 ／ 0 |
+
+yield 0 就是原始的問題：Rust 的寫入等了 5.4 秒（每 5 ms 的情境），Go 幾乎獨占寫鎖。yield 1–2 ms 在 Rust 每 5 ms 的情境下仍有偶發的 1 秒尾巴；yield 5 ms 與 10 ms 的 Rust 尾巴都很短，5 ms 的 Go 吞吐高一倍，所以採用 5 ms。
+
+**沒有解決的部分**：Rust 不停頓時 Go 幾乎拿不到鎖。SQLite 的 busy handler 是輪詢，Rust 的寫入之間沒有空檔，Go 無論怎樣讓步都很難拿到鎖。要根治只能改 Rust 端（例如寫入之間加一點空檔，或把 Rust 的熱路徑批次化）。P2 的寫入路由（turns／messages 以外的表）量遠低於這個情境，但這個限制要在 Wave 2 開工前記在風險清單裡，並決定 Go 寫入在 2 秒上限失敗時要回 503 還是 409。
+
+門檻（由測試強制）：
+
+- SQLITE_BUSY（5）與其他錯誤：0 筆（兩種情境都是）。
+- Rust 單次寫入最大等待 ≤ 2 秒（兩種情境都是）。
+- Go 單次寫入最大等待 ≤ 2 秒加 yield（每 5 ms 的情境）；不停頓的情境只要求 Go 的失敗只能是 budget 失敗。
+- 兩邊列數與磁碟上的列數相符，`integrity_check` 為 ok，`foreign_key_check` 為空。
 
 ## 沒量到的
 
-- Rust 同負載的對照（壓測的 Rust 行程是 debug 建置）。
+- Rust 的 `sqlx` 在同一份資料上對讀取的延遲（本文只比兩個 Go 驅動與寫入通道，不能說比 Rust 快或慢）。
 - 讀寫混合的併發（W8 引入後要補）。
-- Rust `sqlx` 在同一份資料上的延遲，因此以上只能比兩個 Go 驅動，不能說比 Rust 快或慢。
+- Go 端 `-race` 下的壓測數字（`-race` 會改變時序，本次不量）。
 - macOS 與 Windows 上的延遲（沒有把正式資料複製出本機）。
 - `mattn` 在 `relay_requests` 單緒慢約 2.8 倍的原因（查詢計畫相同）。
