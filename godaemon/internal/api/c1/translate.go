@@ -8,13 +8,13 @@ import (
 	"sort"
 	"strconv"
 
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/env"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/msgtranslate"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/triageledger"
 )
 
 func getTranslateRecord(w http.ResponseWriter, r *http.Request) {
-	st := env.Current()
+	st := deps.Current()
 	id := r.PathValue("id")
 	var content, botID, projectID string
 	err := st.DB.QueryRowContext(r.Context(),
@@ -26,7 +26,7 @@ func getTranslateRecord(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
-		env.Proxy(w, r)
+		deps.Proxy(w, r)
 		return
 	}
 	path := msgtranslate.CachePath(st.DataDir, msgtranslate.CacheKey(id, content))
@@ -40,14 +40,14 @@ func getTranslateRecord(w http.ResponseWriter, r *http.Request) {
 }
 
 func listTranslateRecords(w http.ResponseWriter, r *http.Request) {
-	st := env.Current()
+	st := deps.Current()
 	q := r.URL.Query()
 
 	limit := uint64(50)
 	if q.Has("limit") {
 		n, err := strconv.ParseUint(q.Get("limit"), 10, 64)
 		if err != nil {
-			env.Proxy(w, r)
+			deps.Proxy(w, r)
 			return
 		}
 		limit = n

@@ -8,18 +8,10 @@ import (
 	"errors"
 	"net/http"
 	"strconv"
-	"sync/atomic"
 
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/dbview"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/routes"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 )
-
-var store atomic.Pointer[sql.DB]
-
-func Bind(d *sql.DB) {
-	store.Store(d)
-}
 
 const maxHistoryLimit = 100
 
@@ -52,11 +44,11 @@ type scheduleDetail struct {
 }
 
 func init() {
-	routes.Register(http.MethodGet, "/api/drafts", auth.Require(auth.User)(http.HandlerFunc(drafts)))
-	routes.Register(http.MethodGet, "/api/intents", auth.Require(auth.User)(http.HandlerFunc(intents)))
-	routes.Register(http.MethodGet, "/api/panes", auth.Require(auth.User)(http.HandlerFunc(panes)))
-	routes.Register(http.MethodGet, "/api/schedules/{id}", auth.Require(auth.User, auth.Bot)(http.HandlerFunc(scheduleGet)))
-	routes.Register(http.MethodGet, "/api/schedules/{id}/history", auth.Require(auth.User, auth.Bot)(http.HandlerFunc(scheduleHistory)))
+	deps.Route("/api/drafts", deps.UserOnly, http.HandlerFunc(drafts))
+	deps.Route("/api/intents", deps.UserOnly, http.HandlerFunc(intents))
+	deps.Route("/api/panes", deps.UserOnly, http.HandlerFunc(panes))
+	deps.Route("/api/schedules/{id}", deps.UserAndProxiedBot, http.HandlerFunc(scheduleGet))
+	deps.Route("/api/schedules/{id}/history", deps.UserAndProxiedBot, http.HandlerFunc(scheduleHistory))
 }
 
 func drafts(w http.ResponseWriter, r *http.Request) {
@@ -223,7 +215,7 @@ func historyParams(w http.ResponseWriter, r *http.Request) (int64, int64, bool) 
 }
 
 func bound(w http.ResponseWriter) (*sql.DB, bool) {
-	d := store.Load()
+	d := deps.DB()
 	if d == nil {
 		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "unavailable", "message": "唯讀資料庫尚未綁定"})
 		return nil, false

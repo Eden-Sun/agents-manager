@@ -3,14 +3,14 @@ package c1
 import (
 	"net/http"
 
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/env"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/triageledger"
 )
 
 func getReleaseTriage(w http.ResponseWriter, r *http.Request) {
-	st := env.Current()
+	st := deps.Current()
 	p, _ := auth.FromContext(r.Context())
 	q := r.URL.Query()
 	ctx := r.Context()
@@ -32,14 +32,14 @@ func getReleaseTriage(w http.ResponseWriter, r *http.Request) {
 
 	rows, err := triageledger.List(ctx, st.DB, kind, version)
 	if err != nil {
-		env.Proxy(w, r)
+		deps.Proxy(w, r)
 		return
 	}
 
 	if p.Kind == auth.Bot {
 		all, decided, err := triageledger.SeesAll(ctx, st.DB, p.BotID)
 		if err != nil || !decided {
-			env.Proxy(w, r)
+			deps.Proxy(w, r)
 			return
 		}
 		if !all {
@@ -50,7 +50,7 @@ func getReleaseTriage(w http.ResponseWriter, r *http.Request) {
 				}
 				ours, err := triageledger.BotWithin(ctx, st.DB, p.BotID, *row.AssignedBotID)
 				if err != nil {
-					env.Proxy(w, r)
+					deps.Proxy(w, r)
 					return
 				}
 				if ours {
@@ -63,7 +63,7 @@ func getReleaseTriage(w http.ResponseWriter, r *http.Request) {
 
 	cfg, err := config.Load(st.DataDir)
 	if err != nil {
-		env.Proxy(w, r)
+		deps.Proxy(w, r)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{

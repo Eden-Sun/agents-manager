@@ -3,13 +3,13 @@ package c2
 import (
 	"database/sql"
 	"fmt"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"strings"
 	"testing"
 
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/routes"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/schemaguard"
@@ -63,13 +63,14 @@ INSERT INTO bots (id, project_id, name, kind, hook_token, created_at) VALUES ('b
 
 func chain(t *testing.T, d *sql.DB) http.Handler {
 	t.Helper()
-	Bind(d)
-	t.Cleanup(func() { Bind(nil) })
-	return auth.Middleware(auth.Resolver{DB: d, UIToken: uiToken})(routes.Handler(http.NotFoundHandler()))
+	deps.Configure(deps.Deps{DB: d, UIToken: uiToken, Upstream: http.NotFoundHandler()})
+	t.Cleanup(deps.Reset)
+	return routes.Handler(http.NotFoundHandler())
 }
 
 func do(h http.Handler, path string, headers map[string]string) *httptest.ResponseRecorder {
 	req := httptest.NewRequest(http.MethodGet, path, nil)
+	req.Host = "127.0.0.1"
 	for k, v := range headers {
 		req.Header.Set(k, v)
 	}
@@ -146,7 +147,7 @@ func TestUnauthenticatedIsRejectedBeforeAnyQuery(t *testing.T) {
 
 func TestUnboundDatabaseFailsClosedWithServiceUnavailable(t *testing.T) {
 	h := chain(t, openSeeded(t, defaultRows))
-	Bind(nil)
+	deps.Reset()
 	rec := do(h, "/api/kind-prefs", asUser)
 	if rec.Code != http.StatusServiceUnavailable || !strings.Contains(rec.Body.String(), `"unavailable"`) {
 		t.Fatalf("status = %d body = %s", rec.Code, rec.Body.String())

@@ -2,6 +2,8 @@ package projects
 
 import (
 	"database/sql"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/dbview"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 	"net/http"
 )
 
@@ -13,7 +15,7 @@ type deletedBot struct {
 	DeletedAt string  `json:"deleted_at"`
 }
 
-func deletedBots(d Deps, w http.ResponseWriter, r *http.Request) *apiError {
+func deletedBots(d deps.Deps, w http.ResponseWriter, r *http.Request) *apiError {
 	id := r.PathValue("id")
 	_, ok, err := findProject(r.Context(), d.DB, id)
 	if err != nil {
@@ -36,7 +38,7 @@ func deletedBots(d Deps, w http.ResponseWriter, r *http.Request) *apiError {
 		if err := rows.Scan(&b.ID, &b.Name, &b.Kind, &model, &b.DeletedAt); err != nil {
 			return dbError(err)
 		}
-		b.Model = nullStr(model)
+		b.Model = dbview.NullStr(model)
 		bots = append(bots, b)
 	}
 	if err := rows.Err(); err != nil {

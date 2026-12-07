@@ -141,14 +141,16 @@ func TestServiceScopeIsExact(t *testing.T) {
 	}
 }
 
-func TestChildCredentialsFailClosed(t *testing.T) {
+func TestChildCredentialsAreNeverVerifiedHere(t *testing.T) {
 	rv := newResolver(t)
-	if rec := call(rv, "GET", "/api/state", map[string]string{"X-AM-Child-Spawn-Id": "nope", "X-AM-Child-Token": "t"}); rec.Code != http.StatusUnauthorized {
-		t.Fatalf("unknown spawn: want 401, got %d", rec.Code)
+	if rec := call(rv, "GET", "/api/state", map[string]string{"X-AM-Child-Spawn-Id": "nope", "X-AM-Child-Token": "t"}); rec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("child credentials: want 503 (forwarded by deps), got %d", rec.Code)
 	}
-	mixed := map[string]string{"X-AM-Child-Spawn-Id": "nope", "X-AM-Child-Token": "t", "X-AM-Token": uiToken}
-	if rec := call(rv, "GET", "/api/state", mixed); rec.Code != http.StatusUnauthorized {
-		t.Fatalf("child mixed with UI token: want 401, got %d", rec.Code)
+	if CarriesChildCredentials(http.Header{"X-Am-Child-Token": {"t"}}) != true {
+		t.Fatal("child token header not detected")
+	}
+	if IsUserRequest(map[string][]string{"X-Am-Token": {uiToken}, "X-Am-Child-Token": {"t"}}, uiToken) {
+		t.Fatal("user request carrying child credentials must not count as a user request")
 	}
 }
 

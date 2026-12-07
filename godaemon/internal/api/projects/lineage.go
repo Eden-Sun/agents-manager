@@ -3,6 +3,8 @@ package projects
 import (
 	"context"
 	"database/sql"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/dbview"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 	"net/http"
 	"strings"
 )
@@ -86,12 +88,12 @@ func scanSession(s rowScanner) (lineageSession, error) {
 	if err != nil {
 		return lineageSession{}, err
 	}
-	v.ParentSessionID = nullStr(parent)
-	v.ContextTokens = nullInt(ctxTokens)
+	v.ParentSessionID = dbview.NullStr(parent)
+	v.ContextTokens = dbview.NullInt(ctxTokens)
 	v.TokensIncludeParent = includeParent != 0
-	v.LastAPIAt = nullStr(lastAPI)
-	v.HeadSHA = nullStr(head)
-	v.Summary = nullStr(summary)
+	v.LastAPIAt = dbview.NullStr(lastAPI)
+	v.HeadSHA = dbview.NullStr(head)
+	v.Summary = dbview.NullStr(summary)
 	return v, nil
 }
 
@@ -103,10 +105,10 @@ func scanClaim(s rowScanner) (lineageClaim, error) {
 	if err != nil {
 		return lineageClaim{}, err
 	}
-	v.HolderBotID = nullStr(holder)
-	v.BaseHeadSHA = nullStr(baseHead)
-	v.BackupSessionID = nullStr(backup)
-	v.WorkSessionID = nullStr(work)
+	v.HolderBotID = dbview.NullStr(holder)
+	v.BaseHeadSHA = dbview.NullStr(baseHead)
+	v.BackupSessionID = dbview.NullStr(backup)
+	v.WorkSessionID = dbview.NullStr(work)
 	return v, nil
 }
 
@@ -143,7 +145,7 @@ func invalidLineage(field, message string) *apiError {
 	return &apiError{status: http.StatusBadRequest, body: map[string]any{"error": "bad_request", "reason": "invalid_lineage_field", "field": field, "message": message}}
 }
 
-func lineageList(d Deps, w http.ResponseWriter, r *http.Request) *apiError {
+func lineageList(d deps.Deps, w http.ResponseWriter, r *http.Request) *apiError {
 	id := r.PathValue("id")
 	if _, apiErr := liveProject(r.Context(), d.DB, id); apiErr != nil {
 		return apiErr
@@ -180,7 +182,7 @@ func lineageList(d Deps, w http.ResponseWriter, r *http.Request) *apiError {
 	return nil
 }
 
-func lineageStats(d Deps, w http.ResponseWriter, r *http.Request) *apiError {
+func lineageStats(d deps.Deps, w http.ResponseWriter, r *http.Request) *apiError {
 	id := r.PathValue("id")
 	if _, apiErr := liveProject(r.Context(), d.DB, id); apiErr != nil {
 		return apiErr
@@ -193,7 +195,7 @@ func lineageStats(d Deps, w http.ResponseWriter, r *http.Request) *apiError {
 	return nil
 }
 
-func lineStats(r *http.Request, d Deps, projectID string) ([]lineStat, error) {
+func lineStats(r *http.Request, d deps.Deps, projectID string) ([]lineStat, error) {
 	ctx := r.Context()
 	names, err := queryStrings(ctx, d, `SELECT DISTINCT line FROM (
 		SELECT line FROM lineage_sessions WHERE project_id = ?
@@ -259,7 +261,7 @@ func lineStats(r *http.Request, d Deps, projectID string) ([]lineStat, error) {
 	return out, nil
 }
 
-func queryStrings(ctx context.Context, d Deps, query string, args ...any) ([]string, error) {
+func queryStrings(ctx context.Context, d deps.Deps, query string, args ...any) ([]string, error) {
 	rows, err := d.DB.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err

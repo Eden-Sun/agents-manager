@@ -11,21 +11,13 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/routes"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 )
 
 const supervisorID = "AGM"
-
-var store atomic.Pointer[sql.DB]
-
-func Bind(d *sql.DB) {
-	store.Store(d)
-}
 
 var openStates = []string{"queued", "delivered", "unknown", "awaiting_review", "blocked", "quota_blocked"}
 
@@ -34,12 +26,12 @@ var assignmentStates = []string{"queued", "delivered", "unknown", "awaiting_revi
 const evidenceContentLimit = 16000
 
 func init() {
-	routes.Register(http.MethodGet, "/api/supervisor/approvals", auth.Require(auth.User)(http.HandlerFunc(approvals)))
-	routes.Register(http.MethodGet, "/api/supervisor/leases", auth.Require(auth.User)(http.HandlerFunc(leases)))
-	routes.Register(http.MethodGet, "/api/supervisor/incidents", auth.Require(auth.User)(http.HandlerFunc(incidents)))
-	routes.Register(http.MethodGet, "/api/supervisor/evidence", auth.Require(auth.User)(http.HandlerFunc(evidence)))
-	routes.Register(http.MethodGet, "/api/supervisor/assignments", auth.Require(auth.User)(http.HandlerFunc(assignmentList)))
-	routes.Register(http.MethodGet, "/api/supervisor/assignments/{id}", auth.Require(auth.User)(http.HandlerFunc(assignmentDetail)))
+	deps.Route("/api/supervisor/approvals", deps.UserAndProxiedBot, http.HandlerFunc(approvals))
+	deps.Route("/api/supervisor/leases", deps.UserAndProxiedBot, http.HandlerFunc(leases))
+	deps.Route("/api/supervisor/incidents", deps.UserAndProxiedBot, http.HandlerFunc(incidents))
+	deps.Route("/api/supervisor/evidence", deps.UserAndProxiedBot, http.HandlerFunc(evidence))
+	deps.Route("/api/supervisor/assignments", deps.UserAndProxiedBot, http.HandlerFunc(assignmentList))
+	deps.Route("/api/supervisor/assignments/{id}", deps.UserAndProxiedBot, http.HandlerFunc(assignmentDetail))
 }
 
 type approval struct {
@@ -624,7 +616,7 @@ func assignmentDetail(w http.ResponseWriter, r *http.Request) {
 }
 
 func bound(w http.ResponseWriter) (*sql.DB, bool) {
-	d := store.Load()
+	d := deps.DB()
 	if d == nil {
 		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "unavailable", "message": "唯讀資料庫尚未綁定"})
 		return nil, false

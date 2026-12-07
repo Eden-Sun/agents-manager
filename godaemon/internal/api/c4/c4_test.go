@@ -3,13 +3,13 @@ package c4
 import (
 	"database/sql"
 	"fmt"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"strings"
 	"testing"
 
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/routes"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/schemaguard"
@@ -69,13 +69,14 @@ func openSeeded(t *testing.T, rows string) *sql.DB {
 
 func chain(t *testing.T, d *sql.DB) http.Handler {
 	t.Helper()
-	Bind(d)
-	t.Cleanup(func() { Bind(nil) })
-	return auth.Middleware(auth.Resolver{DB: d, UIToken: uiToken})(routes.Handler(http.NotFoundHandler()))
+	deps.Configure(deps.Deps{DB: d, UIToken: uiToken, Upstream: http.NotFoundHandler()})
+	t.Cleanup(deps.Reset)
+	return routes.Handler(http.NotFoundHandler())
 }
 
 func do(h http.Handler, path string, headers map[string]string) *httptest.ResponseRecorder {
 	req := httptest.NewRequest(http.MethodGet, path, nil)
+	req.Host = "127.0.0.1"
 	for k, v := range headers {
 		req.Header.Set(k, v)
 	}
@@ -142,7 +143,7 @@ func TestSpawnAuthorityIsNotForUsers(t *testing.T) {
 	}
 }
 
-func TestScratchpadRoutesAreGoneForUsersAndUserOnly(t *testing.T) {
+func TestScratchpadRoutesAreGoneForUsersAndOwnBotScopedForBots(t *testing.T) {
 	h := chain(t, openSeeded(t, ""))
 	for _, path := range []string{"/api/bots/bot-a/scratchpad", "/api/bots/bot-a/scratchpad/file"} {
 		rec := do(h, path, asUser())
@@ -150,9 +151,13 @@ func TestScratchpadRoutesAreGoneForUsersAndUserOnly(t *testing.T) {
 			t.Errorf("%s user = %d body = %s", path, rec.Code, rec.Body.String())
 		}
 		rec = do(h, path, asBot("bot-a", tokenA))
-		if rec.Code != http.StatusForbidden || rec.Body.String() != `{"error":"forbidden","reason":"user_only"}` {
-			t.Errorf("%s bot = %d body = %s", path, rec.Code, rec.Body.String())
+		if rec.Code != http.StatusNotFound || rec.Body.String() != `{"error":"not_found","what":"scratchpad"}` {
+			t.Errorf("%s own bot = %d body = %s", path, rec.Code, rec.Body.String())
 		}
+	}
+	rec := do(h, "/api/bots/bot-exp/scratchpad", asBot("bot-a", tokenA))
+	if rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), `"reason":"bot_resource_scope"`) {
+		t.Errorf("other bot scratchpad = %d body = %s", rec.Code, rec.Body.String())
 	}
 }
 
@@ -167,7 +172,7 @@ func TestUnauthenticatedIsRejected(t *testing.T) {
 
 func TestUnboundDatabaseFailsClosed(t *testing.T) {
 	h := chain(t, openSeeded(t, ""))
-	Bind(nil)
+	deps.Reset()
 	rec := do(h, "/api/bots/update-restart", asUser())
 	if rec.Code != http.StatusServiceUnavailable || !strings.Contains(rec.Body.String(), `"unavailable"`) {
 		t.Fatalf("status = %d body = %s", rec.Code, rec.Body.String())

@@ -16,7 +16,6 @@ import (
 	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/cli"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/proxy"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/server"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/webui"
@@ -62,9 +61,6 @@ func run(args []string) error {
 	}
 	if *port < 1 || *port > 65535 {
 		return fmt.Errorf("invalid port %d", *port)
-	}
-	if _, err := config.Load(*dataDir); err != nil {
-		return err
 	}
 	web, err := webui.FS()
 	if err != nil {

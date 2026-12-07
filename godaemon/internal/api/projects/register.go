@@ -4,6 +4,8 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 )
 
 type projectRow struct {
@@ -35,9 +37,9 @@ func liveProject(ctx context.Context, db *sql.DB, id string) (projectRow, *apiEr
 }
 
 func init() {
-	register("/api/projects/{id}/deleted-bots", userOnly, deletedBots)
-	register("/api/projects/{id}/panes", userOnly, panesForProject)
-	register("/api/projects/{id}/lineage", userOrProxiedBot, lineageList)
-	register("/api/projects/{id}/lineage/stats", userOrProxiedBot, lineageStats)
-	register("/api/projects/{id}/schedules", userOrProxiedBot, schedulesForProject)
+	register("/api/projects/{id}/deleted-bots", deps.UserOnly, deletedBots)
+	register("/api/projects/{id}/panes", deps.UserOnly, panesForProject)
+	register("/api/projects/{id}/lineage", deps.UserAndProxiedBot, lineageList)
+	register("/api/projects/{id}/lineage/stats", deps.UserAndProxiedBot, lineageStats)
+	register("/api/projects/{id}/schedules", deps.UserAndProxiedBot, schedulesForProject)
 }

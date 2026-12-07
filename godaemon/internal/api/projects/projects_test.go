@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -87,14 +88,15 @@ func setup(t *testing.T) fixture {
 		hits = append(hits, r.URL.Path)
 		_, _ = w.Write([]byte("upstream"))
 	})
-	Configure(Deps{DB: ro, UIToken: uiToken, Upstream: upstream})
-	t.Cleanup(func() { deps.Store(nil) })
+	deps.Configure(deps.Deps{DB: ro, UIToken: uiToken, Upstream: upstream})
+	t.Cleanup(func() { deps.Reset() })
 	return fixture{mux: routes.Handler(http.NotFoundHandler()), upstream: &hits}
 }
 
 func (f fixture) get(t *testing.T, path string, headers map[string]string) (int, map[string]any) {
 	t.Helper()
 	req := httptest.NewRequest(http.MethodGet, path, nil)
+	req.Host = "127.0.0.1"
 	for k, v := range headers {
 		req.Header.Set(k, v)
 	}
@@ -272,15 +274,19 @@ func TestBotOnScopedRoutesIsProxiedToRust(t *testing.T) {
 	}
 }
 
-func TestUnauthenticatedIsRejectedBeforeAnyHandler(t *testing.T) {
+func TestUnauthenticatedUserOnlyIsRejectedAndProxiedRoutesGoToRust(t *testing.T) {
 	f := setup(t)
-	for _, path := range []string{"/api/projects/p1/deleted-bots", "/api/projects/p1/lineage", "/api/projects/p1/schedules"} {
-		if code, _ := f.get(t, path, nil); code != http.StatusUnauthorized {
-			t.Fatalf("%s: status = %d", path, code)
-		}
+	if code, _ := f.get(t, "/api/projects/p1/deleted-bots", nil); code != http.StatusUnauthorized {
+		t.Fatalf("deleted-bots anonymous: status = %d", code)
 	}
 	if len(*f.upstream) != 0 {
-		t.Fatalf("unauthenticated request reached upstream: %v", *f.upstream)
+		t.Fatalf("user-only route reached Rust: %#v", *f.upstream)
+	}
+	for _, path := range []string{"/api/projects/p1/lineage", "/api/projects/p1/schedules"} {
+		f.get(t, path, nil)
+	}
+	if len(*f.upstream) != 2 {
+		t.Fatalf("anonymous proxied routes must go to Rust, got %#v", *f.upstream)
 	}
 }
 
@@ -326,9 +332,9 @@ func TestSchedulesUserViewCarriesOpenLastAndFlags(t *testing.T) {
 
 func TestNotConfiguredIsUnavailable(t *testing.T) {
 	f := setup(t)
-	deps.Store(nil)
+	deps.Reset()
 	code, body := f.get(t, "/api/projects/p1/panes", asUser())
-	if code != http.StatusServiceUnavailable || body["reason"] != "projects_not_configured" {
+	if code != http.StatusServiceUnavailable || body["reason"] != "not_configured" {
 		t.Fatalf("unconfigured: %d %#v", code, body)
 	}
 }

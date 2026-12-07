@@ -6,17 +6,9 @@ import (
 	"database/sql"
 	"encoding/json"
 	"net/http"
-	"sync/atomic"
 
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/routes"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 )
-
-var store atomic.Pointer[sql.DB]
-
-func Bind(d *sql.DB) {
-	store.Store(d)
-}
 
 var capabilityList = []string{"resume_native_start", "herdr_maintenance", "service_principals", "swap_restart_window"}
 
@@ -48,10 +40,10 @@ type kindPrefsBody struct {
 }
 
 func init() {
-	routes.Register(http.MethodGet, "/api/capabilities", auth.Require(auth.User, auth.Bot)(http.HandlerFunc(capabilities)))
-	routes.Register(http.MethodGet, "/api/model-mode", auth.Require(auth.User)(http.HandlerFunc(modelMode)))
-	routes.Register(http.MethodGet, "/api/identity-prefs", auth.Require(auth.User, auth.Bot)(http.HandlerFunc(identityPrefs)))
-	routes.Register(http.MethodGet, "/api/kind-prefs", auth.Require(auth.User, auth.Bot)(http.HandlerFunc(kindPrefs)))
+	deps.Route("/api/capabilities", deps.UserAndBot, http.HandlerFunc(capabilities))
+	deps.Route("/api/model-mode", deps.UserOnly, http.HandlerFunc(modelMode))
+	deps.Route("/api/identity-prefs", deps.UserAndBot, http.HandlerFunc(identityPrefs))
+	deps.Route("/api/kind-prefs", deps.UserAndBot, http.HandlerFunc(kindPrefs))
 }
 
 func capabilities(w http.ResponseWriter, _ *http.Request) {
@@ -112,7 +104,7 @@ func kindPrefs(w http.ResponseWriter, r *http.Request) {
 }
 
 func bound(w http.ResponseWriter) (*sql.DB, bool) {
-	d := store.Load()
+	d := deps.DB()
 	if d == nil {
 		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "unavailable", "message": "唯讀資料庫尚未綁定"})
 		return nil, false

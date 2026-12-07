@@ -3,6 +3,7 @@ package c7
 import (
 	"database/sql"
 	"errors"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 	"net/http"
 	"os"
 	"testing"
@@ -26,8 +27,8 @@ func TestLiveSmoke(t *testing.T) {
 		t.Fatal(err)
 	}
 	h := auth.Middleware(auth.Resolver{DB: conn, UIToken: token})(routesHandler())
-	Bind(conn)
-	t.Cleanup(func() { Bind(nil) })
+	deps.Configure(deps.Deps{DB: conn, UIToken: uiToken, Upstream: http.NotFoundHandler()})
+	t.Cleanup(deps.Reset)
 
 	var sid string
 	err = conn.QueryRow("SELECT id FROM schedules WHERE deleted_at IS NULL ORDER BY created_at LIMIT 1").Scan(&sid)

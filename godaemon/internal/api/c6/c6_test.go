@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -11,7 +12,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/routes"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/schemaguard"
@@ -82,13 +82,14 @@ func openSeeded(t *testing.T, rows string) *sql.DB {
 
 func chain(t *testing.T, d *sql.DB) http.Handler {
 	t.Helper()
-	Bind(d)
-	t.Cleanup(func() { Bind(nil) })
-	return auth.Middleware(auth.Resolver{DB: d, UIToken: uiToken})(routes.Handler(http.NotFoundHandler()))
+	deps.Configure(deps.Deps{DB: d, UIToken: uiToken, Upstream: http.NotFoundHandler()})
+	t.Cleanup(deps.Reset)
+	return routes.Handler(http.NotFoundHandler())
 }
 
 func do(h http.Handler, path string, headers map[string]string) *httptest.ResponseRecorder {
 	req := httptest.NewRequest(http.MethodGet, path, nil)
+	req.Host = "127.0.0.1"
 	for k, v := range headers {
 		req.Header.Set(k, v)
 	}
@@ -272,21 +273,26 @@ func TestAssignmentDetailCarriesItsReviewsAndUnknownIsNotFound(t *testing.T) {
 	}
 }
 
-func TestEveryC6RouteRefusesPlainBotsWithRoleRequired(t *testing.T) {
-	h := chain(t, openSeeded(t, ""))
+func TestEveryC6RouteForwardsBotsAndAnonymousToRust(t *testing.T) {
+	_ = chain(t, openSeeded(t, ""))
+	deps.Configure(deps.Deps{DB: deps.DB(), UIToken: uiToken, Upstream: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(299) })})
+	h := routes.Handler(http.NotFoundHandler())
 	for _, path := range []string{"/api/supervisor/approvals", "/api/supervisor/leases", "/api/supervisor/incidents", "/api/supervisor/evidence?q=x", "/api/supervisor/assignments", "/api/supervisor/assignments/s1"} {
-		if rec := do(h, path, asBot); rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), `"reason":"role_required"`) {
-			t.Errorf("%s bot = %d %s", path, rec.Code, rec.Body.String())
+		if rec := do(h, path, asBot); rec.Code != 299 {
+			t.Errorf("%s bot = %d, want forwarded to Rust", path, rec.Code)
 		}
-		if rec := do(h, path, nil); rec.Code != http.StatusUnauthorized {
-			t.Errorf("%s anonymous = %d", path, rec.Code)
+		if rec := do(h, path, nil); rec.Code != 299 {
+			t.Errorf("%s anonymous = %d, want forwarded to Rust", path, rec.Code)
+		}
+		if rec := do(h, path, asUser); rec.Code == 299 {
+			t.Errorf("%s user must be served by Go", path)
 		}
 	}
 }
 
 func TestUnboundDatabaseFailsClosed(t *testing.T) {
 	h := chain(t, openSeeded(t, ""))
-	Bind(nil)
+	deps.Reset()
 	if rec := do(h, "/api/supervisor/leases", asUser); rec.Code != http.StatusServiceUnavailable {
 		t.Fatalf("status = %d", rec.Code)
 	}

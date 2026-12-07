@@ -52,15 +52,6 @@ func (rv Resolver) project(id string) (projectRow, bool, error) {
 	return p, true, nil
 }
 
-func (rv Resolver) botHost(id string) (string, error) {
-	var host string
-	err := rv.DB.QueryRow(`SELECT p.host FROM bots b JOIN projects p ON p.id = b.project_id WHERE b.id = ?`, id).Scan(&host)
-	if errors.Is(err, sql.ErrNoRows) {
-		return "", nil
-	}
-	return host, err
-}
-
 func (rv Resolver) isShareBot(id string) (bool, error) {
 	var n int
 	err := rv.DB.QueryRow(`SELECT 1 FROM shared_bots WHERE bot_id = ?`, id).Scan(&n)

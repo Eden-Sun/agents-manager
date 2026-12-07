@@ -1,0 +1,108 @@
+package deps
+
+import (
+	"database/sql"
+	"net"
+	"net/http"
+	"sync/atomic"
+
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/routes"
+)
+
+type Deps struct {
+	DB             *sql.DB
+	DataDir        string
+	UIToken        string
+	ServiceTokens  map[string]string
+	FleetOperators []string
+	Upstream       http.Handler
+}
+
+type Access int
+
+const (
+	UserOnly Access = iota
+	UserAndBot
+	UserAndProxiedBot
+)
+
+var current atomic.Pointer[Deps]
+
+func Configure(d Deps) {
+	current.Store(&d)
+}
+
+func Reset() {
+	current.Store(nil)
+}
+
+func Current() *Deps {
+	return current.Load()
+}
+
+func DB() *sql.DB {
+	if d := current.Load(); d != nil {
+		return d.DB
+	}
+	return nil
+}
+
+func Proxy(w http.ResponseWriter, r *http.Request) {
+	d := current.Load()
+	if d == nil || d.Upstream == nil {
+		http.Error(w, `{"error":"go daemon not initialized"}`, http.StatusServiceUnavailable)
+		return
+	}
+	d.Upstream.ServeHTTP(w, r)
+}
+
+func Route(pattern string, a Access, h http.Handler) {
+	routes.Register(http.MethodGet, pattern, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		d := current.Load()
+		if d == nil || d.Upstream == nil {
+			http.Error(w, `{"error":"unavailable","reason":"not_configured"}`, http.StatusServiceUnavailable)
+			return
+		}
+		if d.DB == nil || forwardToRust(*d, a, r) {
+			d.Upstream.ServeHTTP(w, r)
+			return
+		}
+		auth.Middleware(auth.Resolver{DB: d.DB, UIToken: d.UIToken, ServiceTokens: d.ServiceTokens, FleetOperators: d.FleetOperators})(gate(a, h)).ServeHTTP(w, r)
+	}))
+}
+
+func gate(a Access, h http.Handler) http.Handler {
+	switch a {
+	case UserAndBot:
+		return auth.Require(auth.User, auth.Bot)(h)
+	case UserOnly, UserAndProxiedBot:
+		return auth.Require(auth.User)(h)
+	}
+	return auth.Require(auth.User)(h)
+}
+
+func forwardToRust(d Deps, a Access, r *http.Request) bool {
+	if r.Header.Get("Origin") != "" || !loopbackHost(r.Host) {
+		return true
+	}
+	if auth.CarriesChildCredentials(r.Header) {
+		return true
+	}
+	return a == UserAndProxiedBot && !auth.IsUserRequest(r.Header, d.UIToken)
+}
+
+func loopbackHost(host string) bool {
+	if host == "" {
+		return true
+	}
+	h, _, err := net.SplitHostPort(host)
+	if err != nil {
+		h = host
+	}
+	switch h {
+	case "localhost", "127.0.0.1", "::1":
+		return true
+	}
+	return false
+}

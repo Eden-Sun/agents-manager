@@ -3,13 +3,11 @@ package c1
 import (
 	"net/http"
 
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/env"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/routes"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 )
 
 func init() {
-	routes.Register(http.MethodGet, "/api/release-triage", env.Secure(auth.User, auth.Bot)(http.HandlerFunc(getReleaseTriage)))
-	routes.Register(http.MethodGet, "/api/messages/{id}/translate-record", env.Secure(auth.User)(http.HandlerFunc(getTranslateRecord)))
-	routes.Register(http.MethodGet, "/api/translate-records", env.Secure(auth.User)(http.HandlerFunc(listTranslateRecords)))
+	deps.Route("/api/release-triage", deps.UserAndBot, http.HandlerFunc(getReleaseTriage))
+	deps.Route("/api/messages/{id}/translate-record", deps.UserOnly, http.HandlerFunc(getTranslateRecord))
+	deps.Route("/api/translate-records", deps.UserOnly, http.HandlerFunc(listTranslateRecords))
 }

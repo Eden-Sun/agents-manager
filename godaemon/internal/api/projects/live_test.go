@@ -1,6 +1,7 @@
 package projects
 
 import (
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -25,8 +26,8 @@ func TestLiveSmoke(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	Configure(Deps{DB: conn, UIToken: token, Upstream: http.NotFoundHandler()})
-	t.Cleanup(func() { deps.Store(nil) })
+	deps.Configure(deps.Deps{DB: conn, UIToken: token, Upstream: http.NotFoundHandler()})
+	t.Cleanup(func() { deps.Reset() })
 
 	rows, err := conn.Query("SELECT id FROM projects WHERE deleted_at IS NULL")
 	if err != nil {
@@ -49,6 +50,7 @@ func TestLiveSmoke(t *testing.T) {
 	for _, id := range ids {
 		for _, suffix := range []string{"deleted-bots", "panes", "lineage", "lineage/stats", "schedules"} {
 			req := httptest.NewRequest(http.MethodGet, "/api/projects/"+id+"/"+suffix, nil)
+			req.Host = "127.0.0.1"
 			req.Header.Set("X-AM-Token", token)
 			rec := httptest.NewRecorder()
 			mux.ServeHTTP(rec, req)

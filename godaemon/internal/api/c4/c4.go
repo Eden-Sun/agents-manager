@@ -7,25 +7,18 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
-	"sync/atomic"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/routes"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 )
-
-var store atomic.Pointer[sql.DB]
-
-func Bind(d *sql.DB) {
-	store.Store(d)
-}
 
 const expertNoChildMessage = "專家模式沒有 child：用 agm peers 找同專案的頂層執行者／顧問，以 herdr agent prompt bot:<id> --expect-result 派工；管理者缺人手用 agm hire 增聘執行者。"
 
 func init() {
-	routes.Register(http.MethodGet, "/api/bots/update-restart", auth.Require(auth.User)(http.HandlerFunc(updateRestart)))
-	routes.Register(http.MethodGet, "/api/spawn-authority", auth.Require(auth.User, auth.Bot)(http.HandlerFunc(spawnAuthority)))
-	routes.Register(http.MethodGet, "/api/bots/{id}/scratchpad", auth.Require(auth.User)(http.HandlerFunc(scratchpadGone)))
-	routes.Register(http.MethodGet, "/api/bots/{id}/scratchpad/file", auth.Require(auth.User)(http.HandlerFunc(scratchpadGone)))
+	deps.Route("/api/bots/update-restart", deps.UserOnly, http.HandlerFunc(updateRestart))
+	deps.Route("/api/spawn-authority", deps.UserAndBot, http.HandlerFunc(spawnAuthority))
+	deps.Route("/api/bots/{id}/scratchpad", deps.UserAndBot, http.HandlerFunc(scratchpadGone))
+	deps.Route("/api/bots/{id}/scratchpad/file", deps.UserAndBot, http.HandlerFunc(scratchpadGone))
 }
 
 func updateRestart(w http.ResponseWriter, r *http.Request) {
@@ -102,7 +95,7 @@ func scratchpadGone(w http.ResponseWriter, _ *http.Request) {
 }
 
 func bound(w http.ResponseWriter) (*sql.DB, bool) {
-	d := store.Load()
+	d := deps.DB()
 	if d == nil {
 		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "unavailable", "message": "唯讀資料庫尚未綁定"})
 		return nil, false

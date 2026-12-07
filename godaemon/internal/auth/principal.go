@@ -1,16 +1,13 @@
 package auth
 
 import (
-	"crypto/sha256"
 	"crypto/subtle"
 	"database/sql"
-	"encoding/hex"
 	"errors"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
-	"time"
 )
 
 type Kind int
@@ -91,10 +88,7 @@ func (rv Resolver) Resolve(r *http.Request) (Principal, *Rejection) {
 	hasChild := present(h, headerChildSpawn) || present(h, headerChildToken)
 	hasUI := present(h, headerUIToken)
 	if hasChild {
-		if hasBot || hasService || hasUI {
-			return Principal{}, unauthorized()
-		}
-		return Principal{}, rv.resolveChild(h)
+		return Principal{}, unavailable()
 	}
 	if hasBot || hasService {
 		if hasBot == hasService || hasUI {
@@ -144,65 +138,6 @@ func (rv Resolver) resolveBot(h http.Header) (Principal, *Rejection) {
 	return Principal{Kind: Bot, BotID: id}, nil
 }
 
-func (rv Resolver) resolveChild(h http.Header) *Rejection {
-	spawn := h.Get(headerChildSpawn)
-	token := h.Get(headerChildToken)
-	var hash, parent, state, expires, host, childID, runID sql.NullString
-	err := rv.DB.QueryRow(
-		"SELECT token_hash, parent_bot_id, state, expires_at, host, child_bot_id, run_id FROM child_credentials WHERE spawn_id = ?",
-		spawn,
-	).Scan(&hash, &parent, &state, &expires, &host, &childID, &runID)
-	if errors.Is(err, sql.ErrNoRows) {
-		return unauthorized()
-	}
-	if err != nil {
-		return unavailable()
-	}
-	if token == "" || !constantEqual(hashToken(token), hash.String) {
-		return unauthorized()
-	}
-	if state.String == "pending" {
-		exp, perr := time.Parse(time.RFC3339Nano, expires.String)
-		if perr != nil {
-			return unavailable()
-		}
-		if exp.After(time.Now().UTC()) {
-			return &Rejection{Status: http.StatusConflict, Body: `{"error":"child_not_registered"}`}
-		}
-		return unauthorized()
-	}
-	if state.String != "active" || !childID.Valid || !runID.Valid {
-		return unauthorized()
-	}
-	pb, found, err := rv.bot(parent.String)
-	if err != nil {
-		return unavailable()
-	}
-	if !found || pb.deleted.Valid {
-		return unauthorized()
-	}
-	cb, found, err := rv.bot(childID.String)
-	if err != nil {
-		return unavailable()
-	}
-	if !found || cb.deleted.Valid || cb.managedBy != "child" || !cb.parent.Valid || cb.parent.String != parent.String {
-		return unauthorized()
-	}
-	currentHost, err := rv.botHost(childID.String)
-	if err != nil {
-		return unavailable()
-	}
-	if currentHost != host.String {
-		return unauthorized()
-	}
-	return unavailable()
-}
-
-func hashToken(token string) string {
-	sum := sha256.Sum256([]byte(token))
-	return hex.EncodeToString(sum[:])
-}
-
 func (rv Resolver) isRestricted(botID string) (bool, error) {
 	var found int
 	err := rv.DB.QueryRow("SELECT 1 FROM shared_bots WHERE bot_id = ? AND profile = 'restricted'", botID).Scan(&found)
@@ -213,6 +148,18 @@ func (rv Resolver) isRestricted(botID string) (bool, error) {
 		return false, err
 	}
 	return true, nil
+}
+
+func CarriesChildCredentials(h http.Header) bool {
+	return present(h, headerChildSpawn) || present(h, headerChildToken)
+}
+
+func IsUserRequest(h http.Header, uiToken string) bool {
+	if uiToken == "" || present(h, headerBotID) || present(h, headerBotToken) || present(h, headerServiceID) ||
+		present(h, headerServiceTok) || CarriesChildCredentials(h) {
+		return false
+	}
+	return present(h, headerUIToken) && constantEqual(h.Get(headerUIToken), uiToken)
 }
 
 func present(h http.Header, name string) bool {

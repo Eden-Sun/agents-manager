@@ -11,8 +11,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/env"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/msgtranslate"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/routes"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/testdb"
@@ -56,13 +56,14 @@ func serve(t *testing.T, responder string) (string, *spy, http.Handler) {
 	t.Helper()
 	dir, ro := testdb.Fresh(t, seed(responder))
 	sp := &spy{}
-	env.Init(env.State{DB: ro, DataDir: dir, UIToken: uiTok, Upstream: sp})
+	deps.Configure(deps.Deps{DB: ro, DataDir: dir, UIToken: uiTok, Upstream: sp})
 	return dir, sp, routes.Handler(sp)
 }
 
 func get(h http.Handler, path string, hdr map[string]string) *httptest.ResponseRecorder {
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodGet, path, nil)
+	req.Host = "127.0.0.1"
 	for k, v := range hdr {
 		req.Header.Set(k, v)
 	}
@@ -175,7 +176,7 @@ func TestReleaseTriageNeedsACredential(t *testing.T) {
 
 func TestSecureWithoutStateProxiesToRust(t *testing.T) {
 	sp := &spy{}
-	env.Init(env.State{Upstream: sp})
+	deps.Configure(deps.Deps{Upstream: sp})
 	rec := get(routes.Handler(sp), "/api/release-triage", user)
 	if rec.Code != http.StatusTeapot || sp.hits != 1 {
 		t.Fatalf("status %d hits %d", rec.Code, sp.hits)
@@ -320,13 +321,13 @@ func TestLiveReadOnlySmoke(t *testing.T) {
 		t.Fatal(err)
 	}
 	sp := &spy{}
-	st := env.State{DataDir: dir, UIToken: token, Upstream: sp}
+	st := deps.Deps{DataDir: dir, UIToken: token, Upstream: sp}
 	ro, err := openRO(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
 	st.DB = ro
-	env.Init(st)
+	deps.Configure(st)
 	rec := get(routes.Handler(sp), "/api/release-triage", map[string]string{"X-AM-Token": token})
 	if rec.Code != http.StatusOK || sp.hits != 0 {
 		t.Fatalf("status %d hits %d", rec.Code, sp.hits)

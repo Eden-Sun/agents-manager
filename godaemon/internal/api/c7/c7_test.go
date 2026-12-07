@@ -4,13 +4,13 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"reflect"
 	"testing"
 
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/routes"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/schemaguard"
@@ -73,13 +73,14 @@ func openSeeded(t *testing.T, extra string) *sql.DB {
 
 func chain(t *testing.T, d *sql.DB) http.Handler {
 	t.Helper()
-	Bind(d)
-	t.Cleanup(func() { Bind(nil) })
-	return auth.Middleware(auth.Resolver{DB: d, UIToken: uiToken})(routes.Handler(http.NotFoundHandler()))
+	deps.Configure(deps.Deps{DB: d, UIToken: uiToken, Upstream: http.NotFoundHandler()})
+	t.Cleanup(deps.Reset)
+	return routes.Handler(http.NotFoundHandler())
 }
 
 func do(h http.Handler, path string, headers map[string]string) *httptest.ResponseRecorder {
 	req := httptest.NewRequest(http.MethodGet, path, nil)
+	req.Host = "127.0.0.1"
 	for k, v := range headers {
 		req.Header.Set(k, v)
 	}
@@ -214,7 +215,7 @@ func TestScheduleHistoryPagesAndValidates(t *testing.T) {
 
 func TestUnboundIsUnavailable(t *testing.T) {
 	h := chain(t, openSeeded(t, ""))
-	Bind(nil)
+	deps.Reset()
 	if rec := do(h, "/api/drafts", asUser()); rec.Code != http.StatusServiceUnavailable {
 		t.Fatalf("status = %d", rec.Code)
 	}
