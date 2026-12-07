@@ -117,9 +117,32 @@ mutex profile 的等待幾乎都在 `pcache1FetchWithMutex`。modernc 以 `SQLIT
 
 目前原始碼沒有用 FTS5 或 virtual table。
 
+## 雙行程寫入（P2-0a）
+
+寫池是 `internal/db` 的 `OpenRW`：`MaxOpenConns(1)`、DSN 帶 `mode=rw`（檔案不存在不建立）與 `_txlock=immediate`，交易一開就是 `BEGIN IMMEDIATE`。寫入交易一律走 `db.WithWriteTx`。
+
+寫池的連線掛了 modernc authorizer，這是程式守門，不靠審查：
+
+- 禁區表（`runs`、`turns`、`messages`、`bots`、`projects`、`conversations`、`relay_requests`）的 INSERT／UPDATE／DELETE 一律拒絕。
+- 所有 DDL、以及帶值的 PRAGMA（`PRAGMA user_version = …`）一律拒絕；讀取不受限。
+- 拒絕的錯誤訊息含 `not authorized`。
+
+已知缺口：SQLite 的外鍵 CASCADE／SET NULL 不經過 authorizer，從允許的父表刪除時會連帶改到禁區表的子列。P2 各路由不得依賴這種刪除，並在寫入路由的單測裡驗證。
+
+壓測（`TestConcurrentGoAndRustProcessesWriteTheSameDatabase`，設 `AM_P2_RUST_WRITER` 才跑，`AM_P2_STRESS_SECS` 預設 10 秒）：臨時 DB 複本，Go 4 個 goroutine 各自 `WithWriteTx`，同時 Rust 行程（`crates/am-base/examples/p2_write_stress.rs`，`open_with`＋`begin_write`）寫同一個 `quota_cache`。三次量測都是 517 與 SQLITE_BUSY 皆 0 筆、0 筆其他錯誤、兩邊列數與磁碟上的列數相符、`integrity_check` 為 ok。
+
+| 次 | Go 提交 | Rust 提交 | 備註 |
+|---|---:|---:|---|
+| 1 | 24025 | 1367 | 10 秒 |
+| 2 | 14835 | 2235 | 10 秒 |
+| 3 | 18992 | 8484 | 整次耗時 20.6 秒，超出設定的 10 秒（未查明原因，推測是 Rust 某筆寫入等鎖接近 busy_timeout） |
+
+Go 寫入太密時 Rust 會被餓住（寫鎖由 Go 連續搶到）。沒有錯誤，但單筆寫入最多會等 `busy_timeout`（10 秒）。P2 路由的寫入量遠低於這個壓測，這裡只記成風險。
+
 ## 沒量到的
 
-- 寫入吞吐與讀寫混合的併發（W8 引入後要補）。
+- Rust 同負載的對照（壓測的 Rust 行程是 debug 建置）。
+- 讀寫混合的併發（W8 引入後要補）。
 - Rust `sqlx` 在同一份資料上的延遲，因此以上只能比兩個 Go 驅動，不能說比 Rust 快或慢。
 - macOS 與 Windows 上的延遲（沒有把正式資料複製出本機）。
 - `mattn` 在 `relay_requests` 單緒慢約 2.8 倍的原因（查詢計畫相同）。
