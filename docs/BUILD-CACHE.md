@@ -101,7 +101,7 @@ export PATH="$HOME/.local/go/bin:$PATH"; go version
 cd godaemon && go build ./... && go vet ./... && go test ./...
 ```
 
-前端 `/` 由 `embed` 內嵌 `godaemon/internal/webui/dist`（Go 的 embed 不能跨模組外的路徑，所以要先複製）。`bun run build` 後執行 `rm -rf godaemon/internal/webui/dist/* && cp -r web/dist/. godaemon/internal/webui/dist/`；未複製時 `/` 回 503。執行：`go run ./cmd/agents-managerd-go --port 7790`（`--port` 不得為 7788；預設 `--data-dir` 為 `~/.config/agents-manager`）。`GET /healthz` 回 `{"ok":true,"impl":"go"}`。
+前端 `/` 由 `embed` 內嵌 `godaemon/internal/webui/dist`（Go 的 embed 不能跨模組外的路徑，所以要先複製）。`bun run build` 後執行 `rm -rf godaemon/internal/webui/dist/* && cp -r web/dist/. godaemon/internal/webui/dist/`；未複製時 `/` 回 503。執行：`go run ./cmd/agents-managerd-go --port 7791`（`--port` 不得為 7788；預設 7791（7790 是 Rust daemon 內部在用），`--data-dir` 為 `~/.config/agents-manager`）。`GET /healthz` 回 `{"ok":true,"impl":"go"}`。
 
 ### 靜態檢查工具（`scripts/check.sh go` 與 ubuntu-ci 的 go 段）
 
@@ -113,3 +113,11 @@ GOBIN="$HOME/go/bin" go install github.com/nishanths/exhaustive/cmd/exhaustive@v
 ```
 
 升級時改這裡的版本號並重跑 `scripts/check.sh go`。`check.sh go` 會先把 `~/.local/go/bin`、`~/go/bin` 加進 PATH，依序跑 `go vet ./...`、`staticcheck ./...`、`exhaustive ./...`、`go test -race -count=1 ./...`（在 `godaemon/`）；明確跑 `scripts/check.sh go`，或改動含 `godaemon/` 時，缺任一工具直接 exit 2 並印出缺哪個。full／default／all 模式傳 `scripts/check.sh go lenient`，缺工具只印 `go: 略過（缺 X）` 並繼續，避免沒裝 Go 的主機整個失敗。`-race` 需要 gcc。`godaemon/` 有改動時 `scripts/check.sh changed` 與 ubuntu-ci 只跑 go 段。
+
+### schema 守門（Go 版）
+
+`godaemon/internal/schemaguard` 移植 Rust `schema_guard` 的正規化、約束子句、`dump`、FNV-1a 指紋與漂移核對。釘住的版本與指紋不手抄：`cd godaemon/internal/schemaguard && go generate` 從 `crates/am-base/src/db.rs` 的 `SCHEMA_HISTORY` 最後一行產生 `pinned_gen.go`；`TestPinnedMatchesDbRs` 會逐字核對，過期就重跑 generate。
+
+標準答案是 `internal/schemaguard/fresh.sql`，即全新 DB 的 `sqlite_master`（依 `sqlite3 -readonly <db> "SELECT sql || ';' FROM sqlite_master WHERE sql IS NOT NULL AND name NOT LIKE 'sqlite_%' ORDER BY CASE type WHEN 'table' THEN 0 WHEN 'index' THEN 1 ELSE 2 END, name;"` 匯出）。`TestFreshDBFingerprintMatchesPinned` 要求它的指紋等於釘住的值；schema 升版時必須重新匯出，否則測試會紅。
+
+`schemaguard.Check(ctx, db)`：`PRAGMA user_version` 不等於釘住版本就拒絕啟動（Go 版不跑 migrate）；與標準答案有漂移就拒絕並印出差異。SQLite 驅動暫用 `modernc.org/sqlite`（純 Go）；W2 結論若採 mattn，只換 blank import。

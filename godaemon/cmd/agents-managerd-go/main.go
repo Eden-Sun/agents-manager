@@ -20,7 +20,7 @@ import (
 )
 
 const (
-	defaultPort = 7790
+	defaultPort = 7791
 	rustPort    = 7788
 )
 

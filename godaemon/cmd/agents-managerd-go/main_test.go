@@ -14,6 +14,12 @@ func TestRunRefusesRustPort(t *testing.T) {
 	}
 }
 
+func TestDefaultPortAvoidsRustDaemon(t *testing.T) {
+	if defaultPort != 7791 {
+		t.Fatalf("defaultPort = %d, want 7791", defaultPort)
+	}
+}
+
 func TestRunRejectsOutOfRangePort(t *testing.T) {
 	for _, p := range []string{"0", "65536"} {
 		if err := run([]string{"--port", p, "--data-dir", t.TempDir()}); err == nil {
@@ -27,7 +33,7 @@ func TestRunRejectsInvalidConfig(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "config.toml"), []byte("[broken\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := run([]string{"--port", "7790", "--data-dir", dir}); err == nil {
+	if err := run([]string{"--port", "7791", "--data-dir", dir}); err == nil {
 		t.Fatal("invalid config.toml must abort startup")
 	}
 }
