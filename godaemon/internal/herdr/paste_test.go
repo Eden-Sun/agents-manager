@@ -101,3 +101,36 @@ func TestFitCommandLineGivesUpWhenTooLittleToKeep(t *testing.T) {
 		}
 	}
 }
+
+func TestCommandThatOnlyJustOvershootsStillConverges(t *testing.T) {
+	flag := "--append-system-prompt"
+	for _, overshoot := range []int{1, 2, 3, 4, 15, 16, 40} {
+		valueLen := MaxCommandBytes + overshoot - (len(flag) + 3) - 3
+		args := FitCommandLine([]string{flag, strings.Repeat("x", valueLen)})
+		total := 0
+		for _, a := range args {
+			total += len(a) + 3
+		}
+		if total > MaxCommandBytes {
+			t.Fatalf("overshoot %d: still %d bytes", overshoot, total)
+		}
+		if args[0] != flag || len(args[1]) >= valueLen {
+			t.Fatalf("overshoot %d: value did not shrink or flag changed", overshoot)
+		}
+	}
+}
+
+func TestSplitPasteCutsAfterFittingLineBeforeLongLine(t *testing.T) {
+	pieces := SplitPaste("short\n"+strings.Repeat("x", 250), 100)
+	if len(pieces) < 2 || pieces[0] != "short\n" {
+		t.Fatalf("fitting line must be cut after its newline, got %q", pieces)
+	}
+	for _, p := range pieces {
+		if len(p) > 100 || p == "" {
+			t.Fatalf("bad piece %d bytes", len(p))
+		}
+	}
+	if strings.Join(pieces, "") != "short\n"+strings.Repeat("x", 250) {
+		t.Fatal("pieces must rejoin to the original")
+	}
+}

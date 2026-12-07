@@ -2,6 +2,7 @@ package herdr
 
 import (
 	"encoding/json"
+	"fmt"
 	"strings"
 )
 
@@ -23,6 +24,9 @@ var knownStatuses = map[AgentStatus]bool{
 }
 
 func (s *AgentStatus) UnmarshalJSON(b []byte) error {
+	if string(b) == "null" {
+		return fmt.Errorf("herdr agent_status 是 null")
+	}
 	var raw string
 	if err := json.Unmarshal(b, &raw); err != nil {
 		return err
@@ -83,6 +87,45 @@ type AgentInfo struct {
 	Revision              uint64          `json:"revision"`
 }
 
+func requireFields(raw []byte, what string, fields ...string) error {
+	var m map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &m); err != nil {
+		return err
+	}
+	for _, f := range fields {
+		if v, ok := m[f]; !ok || string(v) == "null" {
+			return fmt.Errorf("herdr %s 缺少必要欄位 %s", what, f)
+		}
+	}
+	return nil
+}
+
+func (p *PaneInfo) UnmarshalJSON(b []byte) error {
+	if err := requireFields(b, "pane", "pane_id", "workspace_id", "tab_id"); err != nil {
+		return err
+	}
+	type plain PaneInfo
+	var v plain
+	if err := json.Unmarshal(b, &v); err != nil {
+		return err
+	}
+	*p = PaneInfo(v)
+	return nil
+}
+
+func (a *AgentInfo) UnmarshalJSON(b []byte) error {
+	if err := requireFields(b, "agent", "agent_status", "workspace_id", "tab_id", "pane_id"); err != nil {
+		return err
+	}
+	type plain AgentInfo
+	var v plain
+	if err := json.Unmarshal(b, &v); err != nil {
+		return err
+	}
+	*a = AgentInfo(v)
+	return nil
+}
+
 func (a AgentInfo) folded() AgentInfo {
 	agent := ""
 	if a.Agent != nil {
@@ -99,6 +142,19 @@ type PaneRead struct {
 	Text      string `json:"text"`
 	Revision  uint64 `json:"revision"`
 	Truncated bool   `json:"truncated"`
+}
+
+func (r *PaneRead) UnmarshalJSON(b []byte) error {
+	if err := requireFields(b, "pane read", "pane_id", "source", "format", "text", "revision", "truncated"); err != nil {
+		return err
+	}
+	type plain PaneRead
+	var v plain
+	if err := json.Unmarshal(b, &v); err != nil {
+		return err
+	}
+	*r = PaneRead(v)
+	return nil
 }
 
 func NbspToSpace(r PaneRead) PaneRead {

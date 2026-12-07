@@ -36,6 +36,19 @@ type Pong struct {
 	Protocol uint32 `json:"protocol"`
 }
 
+func (p *Pong) UnmarshalJSON(b []byte) error {
+	if err := requireFields(b, "pong", "version", "protocol"); err != nil {
+		return err
+	}
+	type plain Pong
+	var v plain
+	if err := json.Unmarshal(b, &v); err != nil {
+		return err
+	}
+	*p = Pong(v)
+	return nil
+}
+
 type HerdrError struct {
 	Code    string
 	Message string

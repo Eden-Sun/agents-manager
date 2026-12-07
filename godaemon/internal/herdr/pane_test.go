@@ -31,8 +31,12 @@ func TestPaneViewportRowsFromScroll(t *testing.T) {
 
 func TestPaneReadFoldsNbspAndKeepsFormat(t *testing.T) {
 	sock := fakeServer(t, func(conn net.Conn, req fakeReq) {
+		format, _ := req.Params["format"].(string)
+		if format == "" {
+			format = "plain"
+		}
 		replyOK(conn, req.ID, map[string]any{"read": map[string]any{
-			"pane_id": "p1", "source": "visible", "format": req.Params["format"], "text": "a b", "revision": 3, "truncated": false,
+			"pane_id": "p1", "source": "visible", "format": format, "text": "a b", "revision": 3, "truncated": false,
 		}})
 	})
 	c := NewClient(sock)
