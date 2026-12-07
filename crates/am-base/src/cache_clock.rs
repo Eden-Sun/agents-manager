@@ -63,8 +63,11 @@ pub struct LastTurn {
     pub keep_warm_skip: bool,
     /// 最近一次保溫回覆完成的時間；比它晚的非保溫回合（使用者送了新 prompt）一出現就是 `None`。
     pub keep_warm_replied_at: Option<String>,
-    /// 最近一次壓縮（任何一種）的系統訊息時間，而且之後沒有新的非保溫回合；沒壓過、或壓縮後使用者又送了 prompt 是 `None`。
+    /// 最近一次手動 `/compact` 或熱壓的說明時間，而且之後沒有新的非保溫回合；沒壓過、或壓縮後使用者又送了 prompt 是 `None`。
+    /// 這兩種會讓快取作廢、停掉倒數；系統自己的壓縮看 [`LastTurn::system_compacted_at`]。
     pub compacted_at: Option<String>,
+    /// 最近一次系統壓縮（閒置、自動、不明）的說明時間，且晚於最近一筆回合的建立時間。它把快取的計時起點移到壓縮完成，不停倒數。
+    pub system_compacted_at: Option<String>,
     /// 這一回合送出時選的快取保留秒數（`turns.cache_ttl_secs`，300／3600）；只有 claude-api 用，其他 kind 忽略。
     pub cache_ttl_secs: Option<i64>,
 }
@@ -159,7 +162,7 @@ pub fn derive(
         return Some(now.to_string());
     }
     let blocked_since = status_since.filter(|_| agent_status == Some("blocked"));
-    [last_turn.and_then(|t| t.completed_at.as_deref()), statusline, blocked_since]
+    [last_turn.and_then(|t| t.completed_at.as_deref()), last_turn.and_then(|t| t.system_compacted_at.as_deref()), statusline, blocked_since]
         .into_iter()
         .flatten()
         .filter_map(db::parse_ts)
@@ -241,8 +244,8 @@ pub fn annotate(run_json: &mut Value, kind: &str, last_turn: Option<&LastTurn>) 
 
 #[allow(unused_imports)]
 pub use crate::db::predicates::{
-    any_compact_note_sql, is_keep_warm_crid, COMPACT_NOTE_PREFIXES, keep_warm_crid_sql, warm_compact_note_sql, KEEP_WARM_CRID_PREFIX, LEGACY_KEEP_WARM_CRID_PREFIX,
-    LEGACY_WARM_COMPACT_NOTE_PREFIX, WARM_COMPACT_NOTE_PREFIX,
+    any_compact_note_sql, is_keep_warm_crid, manual_or_warm_compact_note_sql, system_compact_note_sql, COMPACT_NOTE_PREFIXES, keep_warm_crid_sql, warm_compact_note_sql,
+    KEEP_WARM_CRID_PREFIX, LEGACY_KEEP_WARM_CRID_PREFIX, LEGACY_WARM_COMPACT_NOTE_PREFIX, WARM_COMPACT_NOTE_PREFIX,
 };
 
 /// 最近一筆**不是保溫**的回合，加上最近一次讓 cache 變熱的保溫（成功的保溫回合，完成時間，在飛中用建立時間）、
@@ -256,7 +259,8 @@ static LAST_TURN_SQL: LazyLock<String> = LazyLock::new(|| {
     let kw_u = keep_warm_crid_sql("u.client_request_id");
     let kw_t = keep_warm_crid_sql("client_request_id");
     let note = warm_compact_note_sql("m.content");
-    let any_note = any_compact_note_sql("m.content");
+    let manual_note = manual_or_warm_compact_note_sql("m.content");
+    let system_note = system_compact_note_sql("m.content");
     format!(
         "SELECT c.bot_id, t.status, t.completed_at,
        NULLIF((SELECT CASE WHEN mk > COALESCE(w, '') THEN mk END FROM (
@@ -265,8 +269,10 @@ static LAST_TURN_SQL: LazyLock<String> = LazyLock::new(|| {
                             AND k.status IN ('in_flight','completed','completed_fallback')) AS mk,
                         (SELECT MAX(m.created_at) FROM messages m
                           WHERE m.conversation_id = c.id AND m.role = 'system' AND {note}) AS w)), '') AS kept_warm_at,
-       (SELECT NULLIF(MAX(m.created_at), '') FROM messages m WHERE m.conversation_id = c.id AND m.role = 'system' AND {any_note}
+       (SELECT NULLIF(MAX(m.created_at), '') FROM messages m WHERE m.conversation_id = c.id AND m.role = 'system' AND {manual_note}
           AND m.created_at > t.created_at) AS compacted_at,
+       (SELECT NULLIF(MAX(m.created_at), '') FROM messages m WHERE m.conversation_id = c.id AND m.role = 'system' AND {system_note}
+          AND m.created_at > t.created_at) AS system_compacted_at,
        t.cache_ttl_secs AS cache_ttl_secs,
        EXISTS(SELECT 1 FROM keep_warm_skip s WHERE s.bot_id = c.bot_id) AS keep_warm_skip,
        (SELECT CASE WHEN kr > COALESCE(ur, 0) THEN ka END FROM (
@@ -283,11 +289,11 @@ static LAST_TURN_SQL: LazyLock<String> = LazyLock::new(|| {
     )
 });
 
-type LastTurnRow = (String, String, Option<String>, Option<String>, Option<String>, Option<i64>, i64, Option<String>);
+type LastTurnRow = (String, String, Option<String>, Option<String>, Option<String>, Option<String>, Option<i64>, i64, Option<String>);
 
 fn last_turn_of(row: LastTurnRow) -> (String, LastTurn) {
-    let (bot, status, completed_at, kept_warm_at, compacted_at, cache_ttl_secs, skip, replied_at) = row;
-    (bot, LastTurn { status, completed_at, kept_warm_at, keep_warm_skip: skip != 0, keep_warm_replied_at: replied_at, compacted_at, cache_ttl_secs })
+    let (bot, status, completed_at, kept_warm_at, compacted_at, system_compacted_at, cache_ttl_secs, skip, replied_at) = row;
+    (bot, LastTurn { status, completed_at, kept_warm_at, keep_warm_skip: skip != 0, keep_warm_replied_at: replied_at, compacted_at, system_compacted_at, cache_ttl_secs })
 }
 
 /// 每顆 bot 最近一筆送出去的回合，一次讀完（`/api/state` 用，免得逐顆查）。
@@ -496,7 +502,7 @@ mod tests {
         assert_eq!((last.status.as_str(), last.completed_at.as_deref()), ("failed", Some("2026-10-04T11:02:00.000Z")));
     }
 
-    /// 壓縮後 cache 作廢：壓縮晚於最後一次活動 → 倒數停（`cache_compacted`）；壓縮後有新回合 → 恢復；codex 不帶。
+    /// 手動 `/compact` 與熱壓：壓縮晚於最後一次活動 → 倒數停（`cache_compacted`）；壓縮後有新回合 → 恢復；codex 不帶。
     #[tokio::test]
     async fn compaction_stops_the_countdown_until_a_new_turn() {
         let pool = bare_pool().await;
@@ -504,7 +510,7 @@ mod tests {
             "INSERT INTO turns (id, conversation_id, status, created_at, completed_at, client_request_id) VALUES
                ('t0','c','completed','2026-10-04T10:00:00.000Z','2026-10-04T10:05:00.000Z',NULL),
                ('k','c','completed','2026-10-04T11:30:00.000Z','2026-10-04T11:31:00.000Z','keep-warm:a');
-             INSERT INTO messages VALUES ('m1','c','system','Claude 閒置壓縮：200K tokens → 摘要 10K tokens','2026-10-04T11:00:00.000Z');",
+             INSERT INTO messages VALUES ('m1','c','system','手動 /compact：200K tokens → 摘要 10K tokens','2026-10-04T11:00:00.000Z');",
         )
         .execute(&pool)
         .await
@@ -513,7 +519,7 @@ mod tests {
         assert_eq!(last.compacted_at.as_deref(), Some("2026-10-04T11:00:00.000Z"));
         let mut run = serde_json::json!({"id": "r-compact", "agent_status": "idle"});
         annotate(&mut run, "claude", Some(&last));
-        assert_eq!(run["cache_compacted"], true, "壓縮（11:00）晚於最後活動（10:05），保溫回合不算");
+        assert_eq!(run["cache_compacted"], true, "手動壓縮（11:00）晚於最後活動（10:05），保溫回合不算");
         let mut codex = serde_json::json!({"id": "r-compact-codex", "agent_status": "idle"});
         annotate(&mut codex, "codex", Some(&last));
         assert_eq!(codex["cache_compacted"], false, "codex 沒有倒數");
@@ -531,6 +537,68 @@ mod tests {
         let mut busy = serde_json::json!({"id": "r-compact-busy", "agent_status": "working"});
         annotate(&mut busy, "claude", Some(&working));
         assert_eq!(busy["cache_compacted"], false);
+    }
+
+    /// 熱壓（`主力熱壓：`）也會停倒數，跟手動 `/compact` 一樣。
+    #[tokio::test]
+    async fn a_warm_compaction_note_stops_the_countdown_too() {
+        let pool = bare_pool().await;
+        sqlx::query(
+            "INSERT INTO turns (id, conversation_id, status, created_at, completed_at, client_request_id) VALUES
+               ('t0','c','completed','2026-10-04T10:00:00.000Z','2026-10-04T10:05:00.000Z',NULL);
+             INSERT INTO messages VALUES ('m1','c','system','主力熱壓：cache 年齡已 58 分鐘，自動送出 /compact（熱壓）','2026-10-04T11:00:00.000Z');",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        let last = last_turn_for_bot(&pool, "b").await.unwrap().unwrap();
+        assert_eq!(last.compacted_at.as_deref(), Some("2026-10-04T11:00:00.000Z"));
+        let mut run = serde_json::json!({"id": "r-warm", "agent_status": "idle"});
+        annotate(&mut run, "claude", Some(&last));
+        assert_eq!(run["cache_compacted"], true);
+    }
+
+    /// 系統壓縮（閒置、自動、不明）不停倒數：快取計時起點移到壓縮完成。
+    #[tokio::test]
+    async fn system_compaction_moves_the_clock_without_stopping_the_countdown() {
+        let pool = bare_pool().await;
+        sqlx::query(
+            "INSERT INTO turns (id, conversation_id, status, created_at, completed_at, client_request_id) VALUES
+               ('t0','c','completed','2026-10-04T10:00:00.000Z','2026-10-04T10:05:00.000Z',NULL);
+             INSERT INTO messages VALUES ('m1','c','system','Claude 閒置壓縮：200K tokens → 摘要 10K tokens','2026-10-04T11:00:00.000Z');",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        let last = last_turn_for_bot(&pool, "b").await.unwrap().unwrap();
+        assert_eq!(last.compacted_at, None, "系統壓縮不是 compacted");
+        assert_eq!(last.system_compacted_at.as_deref(), Some("2026-10-04T11:00:00.000Z"));
+        let mut idle = serde_json::json!({"id": "r-sys-idle", "agent_status": "idle"});
+        annotate(&mut idle, "claude", Some(&last));
+        assert_eq!(idle["cache_compacted"], false, "閒置系統壓縮：倒數照常");
+        assert_eq!(idle["last_api_at"], "2026-10-04T11:00:00.000Z", "計時從壓縮完成起算");
+    }
+
+    /// 回合中自動壓縮（`wCCA:pNT`）：壓縮說明在回合裡，壓縮後 22ms 回合完成，倒數從完成時間起算、不停。
+    #[tokio::test]
+    async fn an_in_turn_auto_compaction_counts_from_the_turn_end() {
+        for note in ["Claude 自動壓縮（context 快滿）：180K tokens → 摘要 12K tokens", "Claude 壓縮了對話。", "Claude 閒置壓縮：200K tokens"] {
+            let pool = bare_pool().await;
+            sqlx::query(&format!(
+                "INSERT INTO turns (id, conversation_id, status, created_at, completed_at, client_request_id) VALUES
+                   ('t1','c','completed','2026-10-04T11:00:00.000Z','2026-10-04T11:00:10.022Z',NULL);
+                 INSERT INTO messages VALUES ('m1','c','system','{note}','2026-10-04T11:00:10.000Z');"
+            ))
+            .execute(&pool)
+            .await
+            .unwrap();
+            let last = last_turn_for_bot(&pool, "b").await.unwrap().unwrap();
+            assert_eq!(last.compacted_at, None, "{note}");
+            let mut run = serde_json::json!({"id": "r-auto", "agent_status": "idle"});
+            annotate(&mut run, "claude", Some(&last));
+            assert_eq!(run["cache_compacted"], false, "{note}");
+            assert_eq!(run["last_api_at"], "2026-10-04T11:00:10.022Z", "{note}：回合完成時間起算");
+        }
     }
 
     #[tokio::test]

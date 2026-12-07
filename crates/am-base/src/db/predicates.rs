@@ -36,6 +36,18 @@ pub fn warm_compact_note_sql(col: &str) -> String {
     format!("({col} LIKE '{WARM_COMPACT_NOTE_PREFIX}%' OR {col} LIKE '{LEGACY_WARM_COMPACT_NOTE_PREFIX}%')")
 }
 
+/// SQL 條件：`col` 是會讓快取作廢的壓縮說明（手動 `/compact` 或熱壓）。系統壓縮（閒置、自動、不明）不算，見 [`system_compact_note_sql`]。
+pub fn manual_or_warm_compact_note_sql(col: &str) -> String {
+    format!("({} OR {col} LIKE '{}%')", warm_compact_note_sql(col), COMPACT_NOTE_PREFIXES[2])
+}
+
+/// SQL 條件：`col` 是系統自己壓縮留下的說明（閒置、自動、不明）。它只是把快取的計時起點移到壓縮完成，不讓倒數停掉。
+pub fn system_compact_note_sql(col: &str) -> String {
+    let prefixes = [COMPACT_NOTE_PREFIXES[0], COMPACT_NOTE_PREFIXES[1], COMPACT_NOTE_PREFIXES[3]];
+    let parts: Vec<String> = prefixes.iter().map(|p| format!("{col} LIKE '{p}%'")).collect();
+    format!("({})", parts.join(" OR "))
+}
+
 /// 回合「最後的回覆」的排序（`messages m`）：正文（`source<>'system'`）優先，只有系統補充（目前是 agy 產圖的通知）時才退回它，同類內取最新。
 pub const TURN_REPLY_ORDER_SQL: &str = "ORDER BY m.source='system', m.created_at DESC, m.rowid DESC LIMIT 1";
 
