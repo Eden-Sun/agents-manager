@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"bytes"
 	"encoding/json"
 	"net/http"
 	"net/url"
@@ -318,11 +319,13 @@ func hexVal(c byte) (byte, bool) {
 }
 
 func forbiddenJSON(v map[string]string) *Rejection {
-	raw, err := json.Marshal(v)
-	if err != nil {
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(v); err != nil {
 		return unavailable()
 	}
-	return &Rejection{Status: http.StatusForbidden, Body: string(raw)}
+	return &Rejection{Status: http.StatusForbidden, Body: strings.TrimSuffix(buf.String(), "\n")}
 }
 
 func botScopeDenied(caller, resource string) *Rejection {

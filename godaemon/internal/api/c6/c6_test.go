@@ -272,10 +272,10 @@ func TestAssignmentDetailCarriesItsReviewsAndUnknownIsNotFound(t *testing.T) {
 	}
 }
 
-func TestEveryC6RouteIsUserOnlyWhileRoleScopeIsPending(t *testing.T) {
+func TestEveryC6RouteRefusesPlainBotsWithRoleRequired(t *testing.T) {
 	h := chain(t, openSeeded(t, ""))
 	for _, path := range []string{"/api/supervisor/approvals", "/api/supervisor/leases", "/api/supervisor/incidents", "/api/supervisor/evidence?q=x", "/api/supervisor/assignments", "/api/supervisor/assignments/s1"} {
-		if rec := do(h, path, asBot); rec.Code != http.StatusForbidden || rec.Body.String() != `{"error":"forbidden","reason":"user_only"}` {
+		if rec := do(h, path, asBot); rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), `"reason":"role_required"`) {
 			t.Errorf("%s bot = %d %s", path, rec.Code, rec.Body.String())
 		}
 		if rec := do(h, path, nil); rec.Code != http.StatusUnauthorized {
