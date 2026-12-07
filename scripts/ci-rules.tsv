@@ -17,7 +17,8 @@
 # 列的順序有意義：特例要先於一般規則（例如 scripts/*.md 先於 *.md，daemon/* 先於 docs）。
 .claude/skills/*|ops|-|@default
 crates/am-lifecycle/src/lifecycle/fixtures/*|web,daemon|@rust|@default
-crates/am-base/src/db.rs|daemon,ops|@rust|scripts/ops/daemon-swap_test.sh,scripts/ops/project-transfer_test.sh
+crates/am-base/src/db.rs|daemon,ops,go|@rust|scripts/ops/daemon-swap_test.sh,scripts/ops/project-transfer_test.sh
+crates/am-base/src/db/*|daemon,go|@rust|@default
 crates/am-supervisor/src/supervisor/store.rs|daemon,ops|@rust|__all__
 crates/am-supervisor/src/supervisor/roles.rs|daemon,ops|@rust|__all__
 crates/am-supervisor/src/mission/store.rs|daemon,ops|@rust|__all__
@@ -38,6 +39,7 @@ docs/goals/agm-supervisor-persona.md|daemon|supervisor_tests::responder::,superv
 docs/goals/agm-responder-persona.md|daemon|supervisor_tests::responder::,supervisor_tests::setup::|@default
 docs/API.md|daemon|api_route_methods_match_documented_inventory,ws_event_docs_tests::|@default
 daemon/tests/fixtures/api_bot/*|daemon|api_bot::|@default
+daemon/src/bot_scope_matrix.rs|daemon,go|@rust|@default
 daemon/*|daemon|@rust|@default
 AGENTS.md|ops|-|scripts/lint_scope_test.sh
 crates/*.md|daemon|@rust|@default
@@ -92,5 +94,6 @@ scripts/*|ops|-|@default
 bin/*|ops|-|@default
 ops/*|ops|-|@default
 .github/workflows/*|ops|-|@default
+godaemon/contract/fixtures/*|daemon,go|api::bot_scope_matrix::|@default
 godaemon/*|go|-|@default
 *|FULL|-|@default

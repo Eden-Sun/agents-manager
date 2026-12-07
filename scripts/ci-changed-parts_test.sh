@@ -16,6 +16,11 @@ check() {
 check "" "docs/FRONTEND.md" "README.md"
 check "daemon" "docs/API.md"
 check "go" "godaemon/go.mod"
+check "daemon ops go" "crates/am-base/src/db.rs"
+check "daemon go" "crates/am-base/src/db/schema_guard.rs"
+check "daemon go" "daemon/src/bot_scope_matrix.rs"
+check "daemon go" "godaemon/contract/fixtures/scope_matrix.json"
+check "daemon" "crates/am-base/src/quota.rs"
 check "go" "godaemon/cmd/agents-managerd-go/main.go"
 check "go" "godaemon/internal/webui/dist/.gitkeep"
 check "" "godaemon/README.md"
@@ -49,7 +54,7 @@ check "ops" "scripts/ops/README.md"
 check "ops" "scripts/ops/browser-gc-task.md"
 check "web daemon" "crates/am-lifecycle/src/lifecycle/fixtures/codex-0.155-draft.ansi"
 check "daemon" "daemon/src/release_triage/fixtures/claude_2.1.276-278.md"
-for f in crates/am-base/src/db.rs crates/am-supervisor/src/supervisor/store.rs crates/am-supervisor/src/supervisor/roles.rs crates/am-supervisor/src/mission/store.rs; do
+for f in crates/am-supervisor/src/supervisor/store.rs crates/am-supervisor/src/supervisor/roles.rs crates/am-supervisor/src/mission/store.rs; do
     check "daemon ops" "$f"
 done
 check "daemon" "daemon/src/api.rs"

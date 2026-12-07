@@ -73,6 +73,7 @@ check "runners::supervisor:: testing::scratch_leak_guard:: timestamp_compat_test
 check "cli:: testing::scratch_leak_guard:: timestamp_compat_tests::" "daemon/src/cli.rs"
 check "api::shell:: testing::scratch_leak_guard:: timestamp_compat_tests::" "daemon/src/shell.rs"
 check "api::bot_scope_matrix:: testing::scratch_leak_guard:: timestamp_compat_tests::" "daemon/src/bot_scope_matrix.rs"
+check "api::bot_scope_matrix::" "godaemon/contract/fixtures/scope_matrix.json"
 check "api::shell_identity_delete:: testing::scratch_leak_guard:: timestamp_compat_tests::" "daemon/src/shell_identity_delete.rs"
 check "runners::s6_l::app_ports_p4sess:: testing::scratch_leak_guard:: timestamp_compat_tests::" "daemon/src/app_ports_p4sess.rs"
 check "reconcile::compat_tests:: testing::scratch_leak_guard::" "daemon/src/reconcile_tests/compat_tests.rs"
