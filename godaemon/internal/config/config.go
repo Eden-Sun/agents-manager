@@ -1,0 +1,35 @@
+package config
+
+import (
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+
+	"github.com/BurntSushi/toml"
+)
+
+const fileName = "config.toml"
+
+type Config struct{}
+
+func Load(dataDir string) (Config, error) {
+	path := filepath.Join(dataDir, fileName)
+	raw, err := os.ReadFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return Config{}, nil
+	}
+	if err != nil {
+		return Config{}, fmt.Errorf("read %s: %w", path, err)
+	}
+	return Parse(raw)
+}
+
+func Parse(raw []byte) (Config, error) {
+	var cfg Config
+	if _, err := toml.Decode(string(raw), &cfg); err != nil {
+		return Config{}, fmt.Errorf("parse %s: %w", fileName, err)
+	}
+	return cfg, nil
+}

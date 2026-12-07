@@ -81,3 +81,24 @@ Ubuntu 16 vCPU、約 63 GiB RAM，Rust 1.99.0、上游固定 source `c8e5f6a88ae
 ```
 
 `bash scripts/project-cargo_test.sh` 驗證入口選擇、參數與錯誤傳遞；`bash scripts/sccache-wrapper_test.sh` 驗證相依快取的退回與增量行為。Cargo shim 的原生測試另外驗證 Blaze 只租用一個名額，以及測試執行緒不能超過名額上限；Mac 收尾入口見 [AGENT-VERIFY.md](AGENT-VERIFY.md)。
+
+## Go（遷移中）
+
+Go 版 daemon 在 `godaemon/`（module `github.com/Eden-Sun/agents-manager/godaemon`），P0 只有骨架，尚未接正式流量。工具鏈裝在 `~/.local/go`，不用 sudo、不改系統套件：
+
+```sh
+V=go1.27.4
+curl -fsSLO "https://go.dev/dl/$V.linux-amd64.tar.gz"
+EXP=$(curl -fsSL "https://go.dev/dl/?mode=json&include=all" | jq -r --arg f "$V.linux-amd64.tar.gz" '.[] | select(.version=="'$V'") | .files[] | select(.filename==$f) | .sha256')
+echo "$EXP  $V.linux-amd64.tar.gz" | sha256sum -c -
+mkdir -p ~/.local && tar -C ~/.local -xzf "$V.linux-amd64.tar.gz"
+export PATH="$HOME/.local/go/bin:$PATH"; go version
+```
+
+`godaemon/go.mod` 的 `go` 指令與安裝版本相同；升級時兩者一起改。驗證：
+
+```sh
+cd godaemon && go build ./... && go vet ./... && go test ./...
+```
+
+前端 `/` 由 `embed` 內嵌 `godaemon/internal/webui/dist`（Go 的 embed 不能跨模組外的路徑，所以要先複製）。`bun run build` 後執行 `rm -rf godaemon/internal/webui/dist/* && cp -r web/dist/. godaemon/internal/webui/dist/`；未複製時 `/` 回 503。執行：`go run ./cmd/agents-managerd-go --port 7790`（`--port` 不得為 7788；預設 `--data-dir` 為 `~/.config/agents-manager`）。`GET /healthz` 回 `{"ok":true,"impl":"go"}`。

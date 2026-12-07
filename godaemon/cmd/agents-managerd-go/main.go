@@ -1,0 +1,84 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"net"
+	"net/http"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"strconv"
+	"syscall"
+	"time"
+
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/server"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/webui"
+)
+
+const (
+	defaultPort = 7790
+	rustPort    = 7788
+)
+
+func main() {
+	if err := run(os.Args[1:]); err != nil {
+		fmt.Fprintln(os.Stderr, "agents-managerd-go:", err)
+		os.Exit(1)
+	}
+}
+
+func run(args []string) error {
+	flags := flag.NewFlagSet("agents-managerd-go", flag.ContinueOnError)
+	port := flags.Int("port", defaultPort, "listen port on 127.0.0.1 (7788 is reserved for the Rust daemon)")
+	dataDir := flags.String("data-dir", defaultDataDir(), "directory holding config.toml")
+	if err := flags.Parse(args); err != nil {
+		return err
+	}
+	if *port == rustPort {
+		return fmt.Errorf("port %d is reserved for the Rust daemon", rustPort)
+	}
+	if *port < 1 || *port > 65535 {
+		return fmt.Errorf("invalid port %d", *port)
+	}
+	if _, err := config.Load(*dataDir); err != nil {
+		return err
+	}
+	web, err := webui.FS()
+	if err != nil {
+		return err
+	}
+
+	srv := &http.Server{
+		Addr:              net.JoinHostPort("127.0.0.1", strconv.Itoa(*port)),
+		Handler:           server.New(web),
+		ReadHeaderTimeout: 10 * time.Second,
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	errCh := make(chan error, 1)
+	go func() { errCh <- srv.ListenAndServe() }()
+	select {
+	case err := <-errCh:
+		if errors.Is(err, http.ErrServerClosed) {
+			return nil
+		}
+		return err
+	case <-ctx.Done():
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		return srv.Shutdown(shutdownCtx)
+	}
+}
+
+func defaultDataDir() string {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "."
+	}
+	return filepath.Join(home, ".config", "agents-manager")
+}
