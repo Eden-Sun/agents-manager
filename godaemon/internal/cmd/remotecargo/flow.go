@@ -76,14 +76,12 @@ func limitText(secs uint64) string {
 	return fmt.Sprintf("%d 秒", secs)
 }
 
-var errBlazePending = errors.New("remote Blaze 尚未移植（go-p1 B3b 第 5 段）")
-
 func runRemote(e offloadEnv, r remoteCfg, l *lease, sub string, args []string, engine Engine, stop stopFunc) (int, error) {
-	if engine == EngineBlaze {
-		return 0, errBlazePending
-	}
 	threads := pickTestThreads(e.testThreadsEnv, r.TestThreads)
-	script := cargoRunScript(l.hs.Dir, sub, l.token, r.CargoJobs, threads, args)
+	script, err := engineRunScript(engine, l.hs.Dir, sub, l.token, r.CargoJobs, threads, args)
+	if err != nil {
+		return 0, err
+	}
 	auth, err := e.host.sshAuth(r)
 	if err != nil {
 		return 0, err
