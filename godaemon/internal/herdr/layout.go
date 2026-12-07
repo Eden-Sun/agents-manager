@@ -2,7 +2,7 @@ package herdr
 
 import (
 	"encoding/json"
-	"fmt"
+	"strconv"
 )
 
 type LayoutPane struct {
@@ -14,8 +14,8 @@ type LayoutPane struct {
 type rawLayoutPane struct {
 	PaneID *string `json:"pane_id"`
 	Rect   *struct {
-		Width  *uint32 `json:"width"`
-		Height *uint32 `json:"height"`
+		Width  json.RawMessage `json:"width"`
+		Height json.RawMessage `json:"height"`
 	} `json:"rect"`
 }
 
@@ -24,27 +24,44 @@ func (c *Client) PaneLayout(params map[string]any) ([]LayoutPane, error) {
 	if err != nil {
 		return nil, err
 	}
-	inner, err := objectField(v, "layout", "pane.layout")
-	if err != nil {
-		return nil, err
+	return layoutPanes(v), nil
+}
+
+func layoutPanes(v json.RawMessage) []LayoutPane {
+	out := []LayoutPane{}
+	var env struct {
+		Layout struct {
+			Panes json.RawMessage `json:"panes"`
+		} `json:"layout"`
 	}
-	var l struct {
-		Panes *[]rawLayoutPane `json:"panes"`
+	if json.Unmarshal(v, &env) != nil {
+		return out
 	}
-	if err := json.Unmarshal(inner, &l); err != nil {
-		return nil, err
+	var entries []json.RawMessage
+	if json.Unmarshal(env.Layout.Panes, &entries) != nil {
+		return out
 	}
-	if l.Panes == nil {
-		return nil, fmt.Errorf("herdr pane.layout 的 layout 沒有 panes")
-	}
-	out := make([]LayoutPane, 0, len(*l.Panes))
-	for _, p := range *l.Panes {
-		if p.PaneID == nil || p.Rect == nil || p.Rect.Width == nil || p.Rect.Height == nil {
-			return nil, fmt.Errorf("herdr pane.layout 的 pane 缺少 pane_id 或 rect.width/height")
+	for _, raw := range entries {
+		var p rawLayoutPane
+		if json.Unmarshal(raw, &p) != nil || p.PaneID == nil || p.Rect == nil {
+			continue
 		}
-		out = append(out, LayoutPane{PaneID: *p.PaneID, Width: *p.Rect.Width, Height: *p.Rect.Height})
+		w, okW := layoutDimension(p.Rect.Width)
+		h, okH := layoutDimension(p.Rect.Height)
+		if !okW || !okH {
+			continue
+		}
+		out = append(out, LayoutPane{PaneID: *p.PaneID, Width: w, Height: h})
 	}
-	return out, nil
+	return out
+}
+
+func layoutDimension(raw json.RawMessage) (uint32, bool) {
+	n, err := strconv.ParseUint(string(raw), 10, 64)
+	if err != nil {
+		return 0, false
+	}
+	return uint32(n), true
 }
 
 func (c *Client) PaneSize(paneID string) (LayoutPane, bool, error) {
