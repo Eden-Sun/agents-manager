@@ -19,7 +19,7 @@ case "${FULL_INTERVAL}" in
         FULL_INTERVAL=86400 ;;
 esac
 WEB_BUNDLE_CMD="${AGM_CI_WEB_BUNDLE_CMD:-cd web && bun install --frozen-lockfile && bunx vite build}"
-PARTS="ob ops web daemon"
+PARTS="ob ops web daemon go"
 
 DEPLOY_DIR="${AGM_CI_DEPLOY_DIR:-${AGM_DIR:-${HOME}/.config/agents-manager/supervisor/AGM}}"
 DEPLOY_WAIT="${AGM_CI_DEPLOY_WAIT:-1800}"
@@ -379,6 +379,7 @@ ob_secs=null
 ops_secs=null
 web_secs=null
 daemon_secs=null
+go_secs=null
 : > "${log}"
 real_herdr=""
 for candidate in "${AM_REAL_HERDR:-}" "$(type -P herdr 2>/dev/null || true)"; do
@@ -449,6 +450,7 @@ for part in ${PARTS}; do
         ops) ops_secs=${part_secs} ;;
         web) web_secs=${part_secs} ;;
         daemon) daemon_secs=${part_secs} ;;
+        go) go_secs=${part_secs} ;;
     esac
     if [ "${prc}" = 0 ]; then
         if write_sha_file "${CI_ROOT}/part-success/${part}" "${sha}"; then
@@ -478,8 +480,8 @@ else
 fi
 
 finished="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-parts_json="$(printf '"parts":{"ob":%s,"ops":%s,"web":%s,"daemon":%s},"mode":"%s","select_reason":"%s","full_baseline":"%s","part_state":{%s},"part_base":{%s}' \
-    "${ob_secs}" "${ops_secs}" "${web_secs}" "${daemon_secs}" "${mode}" "$(json_str "${select_reason}")" "$(json_str "${full_success}")" "${part_state_json}" "${part_base_json}")"
+parts_json="$(printf '"parts":{"ob":%s,"ops":%s,"web":%s,"daemon":%s,"go":%s},"mode":"%s","select_reason":"%s","full_baseline":"%s","part_state":{%s},"part_base":{%s}' \
+    "${ob_secs}" "${ops_secs}" "${web_secs}" "${daemon_secs}" "${go_secs}" "${mode}" "$(json_str "${select_reason}")" "$(json_str "${full_success}")" "${part_state_json}" "${part_base_json}")"
 irc_file="${CI_ROOT}/interrupted-${sha}"
 fail_prefix=""
 for old_irc in "${CI_ROOT}"/interrupted-*; do
@@ -531,7 +533,7 @@ if [ "${rc}" = 0 ]; then
         scoped)
             desc="scoped ${run_parts// /+}（沿用完整成功基準 ${full_success:0:8}）" ;;
         *)
-            desc="ob+ops+web+daemon 全綠"
+            desc="ob+ops+web+daemon+go 全綠"
             echo "${sha}" > "${CI_ROOT}/full-success-sha"
             date +%s > "${CI_ROOT}/full-success-at" 2>/dev/null || true ;;
     esac

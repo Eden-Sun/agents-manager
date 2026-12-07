@@ -9,7 +9,7 @@ crates/am-base/src/db.rs|daemon,ops|@rust
 crates/am-supervisor/src/supervisor/store.rs|daemon,ops|@rust
 crates/am-supervisor/src/supervisor/roles.rs|daemon,ops|@rust
 crates/am-supervisor/src/mission/store.rs|daemon,ops|@rust
-scripts/check.sh|web,daemon,ops,ob|cargo_shim::
+scripts/check.sh|web,daemon,ops,ob,go|cargo_shim::
 scripts/ops/lint-shell-vars.sh|daemon,ops|herdr_shim::
 scripts/ops/fixtures/x|daemon,ops|supervisor_tests::setup::
 scripts/ops/claude-release-task.md|daemon,ops|claude_review::

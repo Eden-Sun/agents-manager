@@ -102,3 +102,14 @@ cd godaemon && go build ./... && go vet ./... && go test ./...
 ```
 
 前端 `/` 由 `embed` 內嵌 `godaemon/internal/webui/dist`（Go 的 embed 不能跨模組外的路徑，所以要先複製）。`bun run build` 後執行 `rm -rf godaemon/internal/webui/dist/* && cp -r web/dist/. godaemon/internal/webui/dist/`；未複製時 `/` 回 503。執行：`go run ./cmd/agents-managerd-go --port 7790`（`--port` 不得為 7788；預設 `--data-dir` 為 `~/.config/agents-manager`）。`GET /healthz` 回 `{"ok":true,"impl":"go"}`。
+
+### 靜態檢查工具（`scripts/check.sh go` 與 ubuntu-ci 的 go 段）
+
+版本釘住如下，工具裝到 `~/go/bin`，不用 sudo：
+
+```sh
+GOBIN="$HOME/go/bin" go install honnef.co/go/tools/cmd/staticcheck@v0.8.2
+GOBIN="$HOME/go/bin" go install github.com/nishanths/exhaustive/cmd/exhaustive@v0.18.0
+```
+
+升級時改這裡的版本號並重跑 `scripts/check.sh go`。`check.sh go` 會先把 `~/.local/go/bin`、`~/go/bin` 加進 PATH，依序跑 `go vet ./...`、`staticcheck ./...`、`exhaustive ./...`、`go test -race -count=1 ./...`（在 `godaemon/`）；缺任一工具直接 exit 2 並印出缺哪個，不會略過。`-race` 需要 gcc。`godaemon/` 有改動時 `scripts/check.sh changed` 與 ubuntu-ci 只跑 go 段。

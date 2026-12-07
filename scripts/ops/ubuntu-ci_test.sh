@@ -542,7 +542,7 @@ teardown
 
 parts_ok() { python3 -c 'import json,sys
 p = json.load(open(sys.argv[1])).get("parts")
-ok = isinstance(p, dict) and set(p) == {"ob", "ops", "web", "daemon"} and all(type(v) is int and v >= 0 for v in p.values())
+ok = isinstance(p, dict) and set(p) == {"ob", "ops", "web", "daemon", "go"} and all(type(v) is int and v >= 0 for v in p.values())
 print("ok" if ok else "bad")' "$1" 2>/dev/null; }
 setup
 equals "全綠 exit 0" "$(run)" "0"
@@ -705,13 +705,13 @@ push_file scripts/check.sh '#!/bin/bash'"
 "'part="$1"; echo "==> fake $part"; exit 0'
 : > "$FIX/gh.log"
 run >/dev/null
-equals "check.sh 改動跑四段" "$(ran web)$(ran ob)$(ran ops)$(ran daemon)" "1111"
-check "description 是完整成功" "ob+ops+web+daemon 全綠" "$FIX/gh.log"
+equals "check.sh 改動跑五段（含 go）" "$(ran web)$(ran ob)$(ran ops)$(ran daemon)$(ran go)" "11111"
+check "description 是完整成功" "ob+ops+web+daemon+go 全綠" "$FIX/gh.log"
 push_file opaque-unknown x
 run >/dev/null
 equals "未知路徑四段全跑" "$(ran web)$(ran ob)$(ran ops)$(ran daemon)" "1111"
 equals "全跑成功才前進完整基準" "$(cat "$CI/full-success-sha")" "$(cur)"
-check "full 成功 description 不變" "ob+ops+web+daemon 全綠" "$FIX/gh.log"
+check "full 成功 description 不變" "ob+ops+web+daemon+go 全綠" "$FIX/gh.log"
 teardown
 
 new_baseline
@@ -820,7 +820,7 @@ run >/dev/null
 equals "沒到期的同 sha 不重跑" "$(wc -l < "$FIX/gh.log" | tr -d ' ')" "0"
 echo 1 > "$CI/full-success-at"; rm -f "$CI/full-attempt-at"
 equals "到期的同 sha exit 0" "$(run)" "0"
-check "到期補跑完整四段並送 success" "state=success.*ob+ops+web+daemon 全綠" "$FIX/gh.log"
+check "到期補跑完整四段並送 success" "state=success.*ob+ops+web+daemon+go 全綠" "$FIX/gh.log"
 equals "補跑重新計時" "$(( $(date +%s) - $(cat "$CI/full-success-at") < 100 ))" "1"
 echo 1 > "$CI/full-success-at"; rm -f "$CI/full-attempt-at"
 echo 1 > "$FIX/rc.web"

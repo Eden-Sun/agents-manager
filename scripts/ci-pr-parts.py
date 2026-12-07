@@ -16,7 +16,7 @@ def choose(event: str, base: str, head: str, baseline: dict, scope: dict | None 
         return set(PARTS)
     statuses = baseline.get("statuses", [])
     latest = next((s for s in statuses if s.get("context") == "ubuntu-ci"), {})
-    if latest.get("state") != "success" or latest.get("description") != "ob+ops+web+daemon 全綠":
+    if latest.get("state") != "success" or latest.get("description") != "ob+ops+web+daemon+go 全綠":
         return set(PARTS)
     if not all(len(s) == 40 and all(c in "0123456789abcdef" for c in s) for s in (base, head, baseline.get("sha", ""))):
         return set(PARTS)
@@ -44,11 +44,11 @@ if __name__ == "__main__":
             latest = next((s for s in status.get("statuses", []) if s.get("context") == "ubuntu-ci"), {})
             desc = latest.get("description", "")
             if latest.get("state") == "success":
-                if desc == "ob+ops+web+daemon 全綠":
+                if desc == "ob+ops+web+daemon+go 全綠":
                     print(status["sha"])
                 elif match := re.fullmatch(r"docs-only skip（沿用完整成功基準 ([0-9a-f]{8})）", desc):
                     print(match[1])
-                elif match := re.fullmatch(r"scoped (?:none|(?:ob|ops|web|daemon)(?:\+(?:ob|ops|web|daemon))*)（沿用完整成功基準 ([0-9a-f]{8})）", desc):
+                elif match := re.fullmatch(r"scoped (?:none|(?:ob|ops|web|daemon|go)(?:\+(?:ob|ops|web|daemon|go))*)（沿用完整成功基準 ([0-9a-f]{8})）", desc):
                     print(match[1])
         except (OSError, ValueError, KeyError, TypeError, AttributeError):
             pass

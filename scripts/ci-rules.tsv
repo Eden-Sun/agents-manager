@@ -2,7 +2,7 @@
 # 三支讀它：ci-changed-parts.sh（第 2 欄）、ci-daemon-filters.sh（第 3 欄）、ci-ops-tests.py（第 4 欄）；
 # 對拍測試 scripts/ci-rules_test.sh。要加規則只改這裡，三邊一起生效。欄位以 `|` 分隔，不可留空：
 #   1 樣式
-#   2 parts：`web,daemon,ops,ob` 任選（逗號分隔）；`-` 只有文件、不跑任何部分；`FULL` 認不得、跑全部（印 `full`）。
+#   2 parts：`web,daemon,ops,ob,go` 任選（逗號分隔）；`-` 只有文件、不跑任何部分；`FULL` 認不得、跑全部（印 `full`）。
 #   3 daemon 測試過濾字串（逗號分隔；`-` 沒有；`@rust` 照 ci-daemon-filters.sh 內的 Rust 模組推導）。
 #   4 ops 測試：`<suite>` 指定測試檔；`__all__` 全跑；`@default` 照 ci-ops-tests.py 的預設推導（`_test.sh`／同名 sibling／其餘全跑）。
 # 跨界讀取的緣由（2026-10-02 閘門審查）：不在自己那一塊的檔案，另一塊的測試會在執行期讀它，改了兩邊都要跑。
@@ -21,7 +21,7 @@ crates/am-base/src/db.rs|daemon,ops|@rust|scripts/ops/daemon-swap_test.sh,script
 crates/am-supervisor/src/supervisor/store.rs|daemon,ops|@rust|__all__
 crates/am-supervisor/src/supervisor/roles.rs|daemon,ops|@rust|__all__
 crates/am-supervisor/src/mission/store.rs|daemon,ops|@rust|__all__
-scripts/check.sh|web,daemon,ops,ob|cargo_shim::|__all__
+scripts/check.sh|web,daemon,ops,ob,go|cargo_shim::|__all__
 scripts/ops/lint-shell-vars.sh|daemon,ops|herdr_shim::|@default
 scripts/ops/fixtures/*|daemon,ops|supervisor_tests::setup::|@default
 scripts/ops/claude-release-task.md|daemon,ops|claude_review::|@default
@@ -92,4 +92,5 @@ scripts/*|ops|-|@default
 bin/*|ops|-|@default
 ops/*|ops|-|@default
 .github/workflows/*|ops|-|@default
+godaemon/*|go|-|@default
 *|FULL|-|@default

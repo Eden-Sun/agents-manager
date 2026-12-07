@@ -9,7 +9,7 @@ last=
 while IFS='|' read -r pat parts daemon ops extra; do
     case "$pat" in '' | '#'*) continue ;; esac
     [ -z "${extra:-}" ] && [ -n "$parts" ] && [ -n "$daemon" ] && [ -n "$ops" ] || fail "規則列欄位不對：$pat|$parts|$daemon|$ops${extra:+|$extra}"
-    [[ "$parts" == - || "$parts" == FULL || "$parts" =~ ^(web|daemon|ops|ob)(,(web|daemon|ops|ob))*$ ]] || fail "parts 值不合法：$pat → $parts"
+    [[ "$parts" == - || "$parts" == FULL || "$parts" =~ ^(web|daemon|ops|ob|go)(,(web|daemon|ops|ob|go))*$ ]] || fail "parts 值不合法：$pat → $parts"
     case "$ops" in
         @default | __all__) ;;
         *)
