@@ -1,12 +1,16 @@
 import { useEffect, useRef, useState } from 'react'
 import { PHONE_QUERY, useMediaQuery } from '../hooks/useMediaQuery'
 import { useT } from '../lib/i18n'
-import { fileSize, isPreviewableImage, remainingLabel, remainingNow, splitOutboxName, type OutboxRow } from '../lib/outboxList'
+import { downloadFailure, fileSize, isPreviewableImage, isPreviewableVideo, remainingLabel, remainingNow, splitOutboxName, type OutboxRow } from '../lib/outboxList'
+import { loadOutboxBlob } from '../lib/outboxFileBlob'
 import { blobForOutboxRow } from '../lib/outboxPreviewCache'
+import { shareOrSave } from '../share/shareImage'
+import { useStore } from '../store/store'
 import type { Picture } from './ImageViewer'
 import { ImageViewerDeferred } from './deferred'
 import { OutboxDeleteAction } from './OutboxDeleteAction'
 import { useOutboxFiles } from './useOutboxFiles'
+import { VideoViewer } from './VideoViewer'
 import './phoneOutboxTray.css'
 
 const OPEN_KEY = 'am.phoneOutboxTray.open'
@@ -39,6 +43,9 @@ function PhoneOutboxTrayInner() {
   const [open, setOpen] = useState(readOpen)
   const [peek, setPeek] = useState<OutboxRow | null>(null)
   const [viewer, setViewer] = useState<{ pictures: Picture[]; index: number; bot: string } | null>(null)
+  const [video, setVideo] = useState<{ row: OutboxRow; bot: string } | null>(null)
+  const [sharing, setSharing] = useState<string | null>(null)
+  const notify = useStore((s) => s.notify)
   const viewerLease = useRef<(() => void) | null>(null)
   const thumbsRef = useRef<HTMLUListElement>(null)
   const press = useRef<{
@@ -111,6 +118,14 @@ function PhoneOutboxTrayInner() {
   const endPeek = () => {
     clearPress()
     setPeek(null)
+  }
+
+  const shareFile = (f: OutboxRow) => {
+    setSharing(f.key)
+    loadOutboxBlob(botId, f)
+      .then(({ blob, name }) => shareOrSave(blob, name, blob.type))
+      .catch((e) => notify('error', downloadFailure(f.name, e).text))
+      .finally(() => setSharing(null))
   }
 
   return (
@@ -232,7 +247,7 @@ function PhoneOutboxTrayInner() {
                     className="outbox-file"
                     disabled={isBusy}
                     title={t('預覽 {name}', { name: f.name })}
-                    onClick={() => void openPreview(f)}
+                    onClick={() => (isPreviewableVideo(f.name) ? setVideo({ row: f, bot: botId }) : void openPreview(f))}
                   >
                     <span className="outbox-name">
                       {folder ? <span className="outbox-dir">{folder}</span> : null}
@@ -246,6 +261,16 @@ function PhoneOutboxTrayInner() {
                       </span>
                       {left === null ? null : <span className="outbox-meta-ttl">{remainingLabel(left)}</span>}
                     </span>
+                  </button>
+                  <button
+                    type="button"
+                    className="icon-btn outbox-share-btn"
+                    disabled={isBusy || sharing === f.key}
+                    aria-label={t('分享 {name}', { name: f.name })}
+                    title={t('分享 {name}', { name: f.name })}
+                    onClick={() => shareFile(f)}
+                  >
+                    ⇪
                   </button>
                   <OutboxDeleteAction file={f} botName={botName} disabled={isBusy} remove={remove} />
                 </li>
@@ -263,6 +288,7 @@ function PhoneOutboxTrayInner() {
       {viewer && viewer.bot === botId ? (
         <ImageViewerDeferred pictures={viewer.pictures} index={viewer.index} onClose={closeViewer} />
       ) : null}
+      {video && video.bot === botId ? <VideoViewer botId={botId} row={video.row} onClose={() => setVideo(null)} /> : null}
     </section>
   )
 }

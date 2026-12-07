@@ -1,0 +1,17 @@
+import * as api from '../api'
+import type { OutboxFile } from '../api'
+import { splitOutboxName, tryOutboxCopies, type OutboxRow } from './outboxList'
+
+export async function loadOutboxBlob(botId: string, row: OutboxRow): Promise<{ blob: Blob; name: string }> {
+  let used: OutboxFile = row
+  const raw = await tryOutboxCopies(row, (file) => {
+    used = file
+    return api.outboxFileUrl(file.owner ?? botId, file.name, true)
+  })
+  try {
+    const blob = await (await fetch(raw)).blob()
+    return { blob, name: splitOutboxName(used.name).base }
+  } finally {
+    URL.revokeObjectURL(raw)
+  }
+}

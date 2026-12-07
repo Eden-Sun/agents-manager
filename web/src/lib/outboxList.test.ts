@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { downloadFailure, emptyReason, fileSize, INLINE_PREVIEW_EXTENSIONS, isBrowserPreviewable, isPreviewableImage, lastSettledTurnKey, mergeOutboxFiles, orderFiles, outboxExtTone, previewPlacement, readOutbox, relayedOutboxRefs, remainingLabel, remainingNow, splitOutboxExt, splitOutboxName } from './outboxList'
+import { downloadFailure, emptyReason, fileSize, INLINE_PREVIEW_EXTENSIONS, isBrowserPreviewable, isPreviewableImage, isPreviewableVideo, lastSettledTurnKey, mergeOutboxFiles, orderFiles, outboxExtTone, previewPlacement, readOutbox, relayedOutboxRefs, remainingLabel, remainingNow, splitOutboxExt, splitOutboxName, videoMimeType } from './outboxList'
 import { ApiError } from '../api/types'
 
 const file = (name: string, modified: number, remainingSecs: number | null = 3600) => ({ name, size: 1, modified, remainingSecs })
@@ -149,6 +149,15 @@ test('isBrowserPreviewable：PDF、點陣圖、純文字與 JSON 可開新分頁
   for (const n of ['evil.svg', 'x.html', 'y.htm', 'z.xml', 'a.exe', 'b.sh', 'c.py', 'd.zip']) {
     assert.equal(isBrowserPreviewable(n), false, `${n} 絕不可預覽`)
   }
+})
+
+test('isPreviewableVideo：mp4／mov／webm／m4v 不分大小寫都是影片，其他不是', () => {
+  for (const n of ['clip.mp4', 'clip.MOV', 'a/b.webm', 'x.M4V']) assert.equal(isPreviewableVideo(n), true, n)
+  for (const n of ['clip.mkv', 'a.png', 'mp4.txt', 'mp4']) assert.equal(isPreviewableVideo(n), false, n)
+  assert.equal(videoMimeType('clip.mov'), 'video/quicktime')
+  assert.equal(videoMimeType('clip.WEBM'), 'video/webm')
+  assert.equal(videoMimeType('clip.m4v'), 'video/mp4')
+  assert.equal(videoMimeType('clip.mp4'), 'video/mp4')
 })
 
 test('前端 isBrowserPreviewable 白名單與後端 is_inline_allowed 完全相同（issue #1868）', () => {

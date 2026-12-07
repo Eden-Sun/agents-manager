@@ -1,0 +1,73 @@
+.video-viewer {
+  position: fixed;
+  inset: 0;
+  z-index: 2100;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: max(12px, env(safe-area-inset-top)) 16px max(12px, env(safe-area-inset-bottom));
+  background: rgba(0, 0, 0, 0.88);
+  color: #eee;
+}
+
+.video-viewer-panel {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: 960px;
+  height: 100%;
+  max-height: 100%;
+  min-height: 0;
+}
+
+.video-viewer-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-bottom: 8px;
+}
+
+.video-viewer-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 14px;
+}
+
+.video-viewer-bar button {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: var(--radius, 8px);
+  background: rgba(255, 255, 255, 0.14);
+  color: #fff;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.video-viewer-bar button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.video-viewer-stage {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.video-viewer-stage video {
+  max-width: 100%;
+  max-height: 100%;
+  background: #000;
+}
+
+.video-viewer-stage p {
+  margin: 0;
+  opacity: 0.8;
+}

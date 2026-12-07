@@ -1,9 +1,10 @@
 import { useT } from '../lib/i18n'
 import { useEffect, useRef, useState } from 'react'
 import { isHtmlFile } from '../lib/htmlPreview'
-import { emptyReason, fileSize, isBrowserPreviewable, isPreviewableImage, LOAD_FAILED, outboxExtTone, remainingLabel, remainingNow, type OutboxRow, splitOutboxExt, splitOutboxName } from '../lib/outboxList'
+import { emptyReason, fileSize, isBrowserPreviewable, isPreviewableImage, isPreviewableVideo, LOAD_FAILED, outboxExtTone, remainingLabel, remainingNow, type OutboxRow, splitOutboxExt, splitOutboxName } from '../lib/outboxList'
 import { OutboxDeleteAction } from './OutboxDeleteAction'
 import { OutboxImagePreview } from './OutboxImagePreview'
+import { VideoViewer } from './VideoViewer'
 import { useOutboxFiles } from './useOutboxFiles'
 import './outboxFiles.css'
 
@@ -17,6 +18,7 @@ export function OutboxFiles({ onCount }: { onCount?: (n: number) => void } = {})
     if (settled) onCount?.(files.length)
   }, [settled, files.length, onCount])
   const [peek, setPeek] = useState<{ row: OutboxRow; anchor: DOMRect } | null>(null)
+  const [video, setVideo] = useState<{ row: OutboxRow; bot: string } | null>(null)
   const peekTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const peekKey = useRef<string | null>(null)
   const keyFor = (f: OutboxRow) => `${f.owner ?? ''}/${f.name}/${f.modified}`
@@ -87,7 +89,8 @@ export function OutboxFiles({ onCount }: { onCount?: (n: number) => void } = {})
             const { stem, ext } = splitOutboxExt(base)
             const itemBusy = busy?.key === f.key ? busy.mode : null
             const isBusy = itemBusy !== null
-            const canPreview = isBrowserPreviewable(f.name) || isHtmlFile(f.name)
+            const isVideo = isPreviewableVideo(f.name)
+            const canPreview = isBrowserPreviewable(f.name) || isHtmlFile(f.name) || isVideo
             return (
               <li key={f.key} className="outbox-item">
                 <button
@@ -128,11 +131,15 @@ export function OutboxFiles({ onCount }: { onCount?: (n: number) => void } = {})
                     type="button"
                     className="icon-btn outbox-preview-btn"
                     disabled={isBusy}
-                    aria-label={t("開新分頁預覽 {name}", { name: f.name })}
-                    title={t("開新分頁預覽（不下載）")}
+                    aria-label={isVideo ? t('站內播放 {name}', { name: f.name }) : t("開新分頁預覽 {name}", { name: f.name })}
+                    title={isVideo ? t('站內播放（不下載）') : t("開新分頁預覽（不下載）")}
                     onClick={(e) => {
                       e.stopPropagation()
-                      void openPreview(f)
+                      if (!isVideo) {
+                        void openPreview(f)
+                      } else if (botId) {
+                        setVideo({ row: f, bot: botId })
+                      }
                     }}
                   >
                     ↗
@@ -145,6 +152,7 @@ export function OutboxFiles({ onCount }: { onCount?: (n: number) => void } = {})
         </ul>
       )}
       {peek && botId ? <OutboxImagePreview botId={botId} row={peek.row} anchor={peek.anchor} /> : null}
+      {video && botId && video.bot === botId ? <VideoViewer botId={botId} row={video.row} onClose={() => setVideo(null)} /> : null}
     </section>
   )
 }
