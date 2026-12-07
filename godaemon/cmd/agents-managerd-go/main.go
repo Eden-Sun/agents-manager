@@ -74,6 +74,9 @@ func run(args []string) error {
 	if err != nil {
 		return err
 	}
+	if err := initAPI(*dataDir, up); err != nil {
+		return err
+	}
 
 	srv := &http.Server{
 		Addr:              net.JoinHostPort("127.0.0.1", strconv.Itoa(*port)),

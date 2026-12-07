@@ -12,7 +12,14 @@ import (
 
 const fileName = "config.toml"
 
-type Config struct{}
+type Config struct {
+	ReleaseTriage ReleaseTriageCfg `toml:"release_triage"`
+}
+
+type ReleaseTriageCfg struct {
+	Publish bool    `toml:"publish"`
+	Repo    *string `toml:"repo"`
+}
 
 func Load(dataDir string) (Config, error) {
 	path := filepath.Join(dataDir, fileName)
