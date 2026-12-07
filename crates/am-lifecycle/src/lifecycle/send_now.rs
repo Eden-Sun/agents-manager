@@ -48,6 +48,8 @@ pub enum Refusal {
     AgyVersionUnknown,
     /// 這個 run 跑的 agy 比 [`AGY_MIN_VERSION`] 舊：沒有 send-immediately。
     AgyTooOld,
+    /// agy 主對話閒置、還有背景工作（#2266 的 agy_insert 條件）：不插進進行中回合，照排隊走 agy_insert 的守門。
+    AgyWaitingOnBackground,
 }
 
 impl Refusal {
@@ -62,6 +64,7 @@ impl Refusal {
             Refusal::AgyRestartNeeded => "send_now_agy_restart_needed",
             Refusal::AgyVersionUnknown => "send_now_agy_version_unknown",
             Refusal::AgyTooOld => "send_now_agy_too_old",
+            Refusal::AgyWaitingOnBackground => "send_now_agy_waiting_background",
         }
     }
 
@@ -73,7 +76,8 @@ impl Refusal {
             Refusal::CodexTooOld => format!("這個 run 跑的 codex 比 {CODEX_MIN_VERSION} 舊，沒有 instant_interrupt；重啟套用新版後才能插隊。"),
             Refusal::CodexVersionUnknown => "還不知道這個 run 跑的 codex 版本（畫面上的版本行尚未讀到），不賭 instant_interrupt。".into(),
             Refusal::CodexRestartNeeded => "這個 run 啟動時沒帶 instant_interrupt 參數（在打開 [codex] instant_interrupt 之前就起的）；重啟這顆 bot 後才能插隊。".into(),
-            Refusal::AgyRestartNeeded => "這個 run 啟動時沒帶 queuedMessages: send-immediately（在打開 [agy] send_now_steer 之前就起的）；重啟這顆 bot 後才能插隊。".into(),
+            Refusal::AgyRestartNeeded => "這個 run 啟動時沒帶 queuedMessages: send-immediately（在打開 [agy] send_now_steer 之前就起的）；重啟這顆 bot 後才能插隊。若 bot 的啟動參數帶的是 --settings 檔案（無法合併），重啟也不會帶上，這顆 bot 不能插隊送出。".into(),
+            Refusal::AgyWaitingOnBackground => "agy 還在等背景工作：這一句不插進進行中的回合，照一般方式排隊，等它閒置後依 agy 的插話規則送進去。".into(),
             Refusal::AgyVersionUnknown => "還不知道這個 run 跑的 agy 版本（啟動時沒探到），不賭 send-immediately。".into(),
             Refusal::AgyTooOld => format!("這個 run 跑的 agy 比 {AGY_MIN_VERSION} 舊，沒有 send-immediately；重啟套用新版後才能插隊。"),
         }
@@ -360,7 +364,7 @@ mod tests {
     /// 每個拒絕原因都有自己的機器可讀代碼與一句中文說明（回進 409 的 body）。
     #[test]
     fn every_refusal_says_why_in_both_forms() {
-        for r in [Refusal::UnsupportedKind, Refusal::CliTooOld, Refusal::VersionUnknown, Refusal::CodexTooOld, Refusal::CodexVersionUnknown, Refusal::CodexRestartNeeded, Refusal::AgyRestartNeeded, Refusal::AgyVersionUnknown, Refusal::AgyTooOld] {
+        for r in [Refusal::UnsupportedKind, Refusal::CliTooOld, Refusal::VersionUnknown, Refusal::CodexTooOld, Refusal::CodexVersionUnknown, Refusal::CodexRestartNeeded, Refusal::AgyRestartNeeded, Refusal::AgyVersionUnknown, Refusal::AgyTooOld, Refusal::AgyWaitingOnBackground] {
             assert!(r.code().starts_with("send_now_"), "{r:?}");
             assert!(!r.message().is_empty(), "{r:?}");
         }
@@ -409,6 +413,7 @@ mod tests {
         assert_eq!(g(true, true, None), Err(Refusal::AgyVersionUnknown));
         assert_eq!(g(true, true, Some("garbage")), Err(Refusal::AgyVersionUnknown));
         assert!(Refusal::AgyTooOld.message().contains(AGY_MIN_VERSION));
+        assert!(Refusal::AgyRestartNeeded.message().contains("--settings"), "講清楚 --settings 檔案無法合併");
     }
     /// #2280：claude 2.1.281 起 send-now 鍵不再打斷回合，閘門改成 steer；2.1.275～2.1.280 仍是打斷（ClaudeKey）。
     #[test]

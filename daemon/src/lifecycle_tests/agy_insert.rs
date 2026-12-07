@@ -793,3 +793,32 @@ async fn two_unproven_inserts_with_the_same_text_are_not_confirmed_by_one_pre_in
     assert_eq!(deliveries, ["unknown", "unknown"]);
     assert!(!f.messages(&f.turn).await.iter().any(|(r, c, _)| r == "system" && c.contains("確認送達")));
 }
+
+async fn steerable(f: &F) {
+    sqlx::query("UPDATE runs SET agy_send_now = 1, cli_version = '1.5.25' WHERE id = ?").bind(&f.run).execute(&f.app().db).await.unwrap();
+}
+
+/// #2341：agy 主對話閒置、還有背景工作（agy_insert 的條件）時，插隊送出不走 steer：回 409 `send_now_agy_waiting_background`，
+/// 一個字都不打、回合照跑；字走排隊、由 agy_insert 的守門插話。
+#[tokio::test]
+async fn a_send_now_while_agy_waits_on_background_is_refused_not_steered() {
+    let f = fixture().await;
+    steerable(&f).await;
+    let err = prompt::prompt_send_now(f.app(), &f.bot, "改方向", "agy-sn-wait", &[], None).await.unwrap_err();
+    let LcError::Conflict(body) = err else { panic!("{err:?}") };
+    assert_eq!(body["send_now_refused"], "send_now_agy_waiting_background", "{body}");
+    assert_eq!(f.typed("改方向"), 0, "沒插隊就一個字都不打");
+    assert_eq!(f.status(&f.turn).await.as_deref(), Some("in_flight"));
+}
+
+/// #2341：回合還在忙（不是閒置等背景）時才走 steer：字打進 pane，併進同一回合，不開新回合。
+#[tokio::test]
+async fn a_send_now_during_a_busy_agy_turn_is_steered_into_it() {
+    let f = fixture().await;
+    f.statusline("working", 0, json!({})).await;
+    steerable(&f).await;
+    let out = prompt::prompt_send_now(f.app(), &f.bot, "改方向", "agy-sn-busy", &[], None).await.unwrap();
+    assert_eq!(out.send_now, Some("steered"));
+    assert_eq!(out.turn_id, f.turn);
+    assert_eq!(f.typed("改方向"), 1);
+}

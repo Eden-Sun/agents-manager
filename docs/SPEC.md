@@ -1999,7 +1999,8 @@ tab 已被回收視為完成，`tab.list` 失敗不猜。沒有 `tab_id` 的 Run
    - **agy steer**（issue #2341，`[agy] send_now_steer`，預設開）：agy 啟動一律帶 `--settings {"queuedMessages":"send-immediately"}`（bot 已有 `--settings` JSON 就合併成同一份；`--settings <檔案>` 合併不了＝這個 run 記沒帶），`runs.agy_send_now` 記 1／0；`runs.cli_version` 記啟動時 `agy --version`，跑著的版本 ≥ `1.5.25` 才放行。受限的分享 bot 不帶（記 0）。
      實測（agy 1.5.25，拋棄式目錄）：回合中跑工具時插進去的字，同一回合接著處理，不打斷；純輸出長文時等這一步生成完，在下一個 step 邊界處理。
      送字與記帳跟 codex steer 同一條（`codex_steers`、同一個 request id 不重打、回 `steered`、記成被 steer 回合的補充）。回合交界：程式碼裡 agy 沒有「新回合開始」的 hook（PreInvocation 只拿 `lastUserInput` 證明送達，`confirm_by_input`），mid-turn 的 `Stop` 是 `fullyIdle:false` 不收回合，所以這一版不另開回合；**真機沒有觀察到回合交界，這是推得的，不是驗過的**。
-     拒絕碼：`send_now_agy_restart_needed`（旗標開著、run 沒帶參數）、`send_now_agy_version_unknown`、`send_now_agy_too_old`。回合**進行中**的插隊一律走這條（不套 §12a.14 的 `agy_insert` 空框／證據守門）；`agy_insert` 仍只給排隊的 prompt 用。
+     拒絕碼：`send_now_agy_restart_needed`（旗標開著、run 沒帶參數；bot 的啟動參數若是 `--settings <檔案>` 無法合併，重啟也不會帶上）、`send_now_agy_version_unknown`、`send_now_agy_too_old`。
+     回合**進行中**、agy 主對話閒置還有背景工作（`agy_busy::waiting_on_background`，§12a.14 `agy_insert` 的條件）時**不走 steer**：回 `send_now_agy_waiting_background`（409，沒插隊，照一般排隊；`queue_if_busy` 時直接排隊），由 `agy_insert` 的空框／證據／依序守門插話。其餘回合中的插隊走 steer（`AgySteer`）。
      冪等：steer 沒有自己的 turn 列，同一個 `client_request_id` 重送靠 `codex_steers` 表（`PRIMARY KEY (bot_id, client_request_id)`，記 `turn_id`、
      文字的 SHA-256、`delivery`、`message_id`；#916）認出字已在 pane、**不再打**，跨 daemon 重啟；同一個 request id 帶不同文字回 409。打字**之前**先寫一列
      `delivery='pending'`（寫不進去就不打），打完改成送達結果；一個字都沒進 pane 的（`NotAttempted`）撤掉那一列、可原樣重送；`pending` 的列重送時當 `unknown`、不重打。

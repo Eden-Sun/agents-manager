@@ -1245,13 +1245,21 @@ async fn prompt_gate_send_body(app: &impl LcHost, bot: &db::Bot, bot_id: &str, c
         let codex_running = app.codex_running_version(&run.id, run.cli_version.as_deref());
         send_now::gate_for_run(&bot.kind, run, codex_running, codex_on, agy_on)
     });
-    let (refused, send_now_mode) = match gate {
+    let (mut refused, mut send_now_mode) = match gate {
         Some(Err(r)) => (Some(r), None),
         Some(Ok(m)) => (None, Some(m)),
         None => (None, None),
     };
+    let in_flight = db::in_flight_turn(app.db(), &run.id).await.map_err(up)?;
+    if let (Some(t), Some(send_now::Mode::AgySteer)) = (in_flight.as_ref(), send_now_mode) {
+        super::agy_busy::restore(app.db(), run).await.map_err(up)?;
+        if super::agy_busy::waiting_on_background(&run.id, &t.id).is_some() {
+            refused = Some(send_now::Refusal::AgyWaitingOnBackground);
+            send_now_mode = None;
+        }
+    }
     let send_now_ok = want_send_now && refused.is_none();
-    let interrupted = match db::in_flight_turn(app.db(), &run.id).await.map_err(up)? {
+    let interrupted = match in_flight {
         Some(t) if send_now_ok => Some(t),
         Some(t) => {
             if queue_if_busy {

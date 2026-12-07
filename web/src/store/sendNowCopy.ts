@@ -17,6 +17,12 @@ export function sendNowButton(kind: string | null | undefined, pending: string):
       title: t('把這一句插進正在跑的這一輪：不打斷、不開新回合，codex 邊做邊看到（需要 codex 0.159 以上，且 daemon 設定 [codex] instant_interrupt 與 codex 自己的 instant_interrupt 都開；不合資格時會告訴你原因）：{preview}', { preview }),
     }
   }
+  if (kind === 'agy') {
+    return {
+      label: t('插入'),
+      title: t('把這一句插進正在跑的這一輪：不打斷、不開新回合，agy 邊做邊看到（需要 agy 1.5.25 以上，且 daemon 設定 [agy] send_now_steer 開著）；agy 還在等背景工作時不插，照一般排隊、等它閒置後依它的插話規則送進去：{preview}', { preview }),
+    }
+  }
   return null
 }
 
@@ -48,6 +54,14 @@ export function sendNowNotice(sendNow: string | null | undefined, kind: string |
       return { level: 'info', text: t('沒有插隊：還不知道這顆 bot 跑的 claude 版本（statusLine 尚未回報），不賭那顆鍵，訊息照一般方式送出。') }
     case 'send_now_codex_too_old':
       return { level: 'info', text: t('沒有插入：這顆 bot 跑的 codex 比 0.159.0 舊，沒有 instant_interrupt（重啟套用新版後才能插入），訊息照一般方式送出。') }
+    case 'send_now_agy_waiting_background':
+      return { level: 'info', text: t('沒有插入：agy 還在等背景工作，這一句照一般方式排隊，等它閒置後依 agy 的插話規則送進去。') }
+    case 'send_now_agy_too_old':
+      return { level: 'info', text: t('沒有插入：這顆 bot 跑的 agy 比 1.5.25 舊，沒有 send-immediately（重啟套用新版後才能插入），訊息照一般方式送出。') }
+    case 'send_now_agy_version_unknown':
+      return { level: 'info', text: t('沒有插入：還不知道這顆 bot 跑的 agy 版本（啟動時沒探到），不賭 send-immediately，訊息照一般方式送出。') }
+    case 'send_now_agy_restart_needed':
+      return { level: 'info', text: t('沒有插入：這個 run 啟動時沒帶 agy 的 send-immediately 參數（在打開 [agy] send_now_steer 之前就起的）；重啟這顆 bot 後才能插入。若 bot 的啟動參數帶的是 --settings 檔案，無法合併，這顆 bot 不能插入。訊息照一般方式送出。') }
     case 'send_now_codex_version_unknown':
       return { level: 'info', text: t('沒有插入：還不知道這顆 bot 跑的 codex 版本（畫面上的版本行尚未讀到），不賭 instant_interrupt，訊息照一般方式送出。') }
     default:

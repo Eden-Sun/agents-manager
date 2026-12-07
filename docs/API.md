@@ -880,7 +880,8 @@ daemon 自己補，用同一個 `client_request_id` 重送拿到的是這一則�
 | `send_now_version_unknown` | statusLine 還沒回報版本，不賭那顆鍵 |
 | `send_now_codex_too_old` | 旗標開著，但這個 run 跑的 codex 比 0.159.0 舊 |
 | `send_now_codex_version_unknown` | 旗標開著，但這個 run 的 codex 版本還沒知道（啟動時 `codex --version` 與開機畫面都沒讀到，DB `runs.cli_version` 也沒有），不賭 |
-| `send_now_agy_restart_needed` | `[agy] send_now_steer` 開著，但這個 run 啟動時沒帶 `--settings {"queuedMessages":"send-immediately"}`（`runs.agy_send_now` 不是 1），重啟這顆 bot 後才能插隊 |
+| `send_now_agy_restart_needed` | `[agy] send_now_steer` 開著，但這個 run 啟動時沒帶 `--settings {"queuedMessages":"send-immediately"}`（`runs.agy_send_now` 不是 1），重啟這顆 bot 後才能插隊；bot 的啟動參數若是 `--settings <檔案>`（無法合併），重啟也不會帶上 |
+| `send_now_agy_waiting_background` | agy 閒置、還有背景工作（回合還在等它）：不插進進行中的回合，照一般排隊，等它閒置後由 agy 插話守門送進去 |
 | `send_now_agy_version_unknown` | `[agy] send_now_steer` 開著，但這個 run 的 agy 版本沒探到（啟動時 `agy --version` 失敗，`runs.cli_version` 沒有），不賭 |
 | `send_now_agy_too_old` | `[agy] send_now_steer` 開著，但這個 run 跑的 agy 比 1.5.25 舊 |
 | `send_now_codex_restart_needed` | 旗標開著，但這個 run 啟動時沒帶 `-c features.instant_interrupt=true`（`runs.codex_instant_interrupt` 不是 1：旗標打開前就起的、adopt 來的、升版前的舊 run），不知道 codex 那一側開了沒有，不賭。**解法：重啟這顆 bot**（`send_now_message` 也這樣講），重啟後就會帶上參數。旗標關著時不會出現這個代碼 |
