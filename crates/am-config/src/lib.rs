@@ -495,6 +495,30 @@ pub struct ConfigFile {
     /// 遠端預覽代理（`[preview]`，SPEC §6.12）：單一 listener 的 port 與對外網址。沒寫＝預設 port、沒有對外網址。
     #[serde(default, skip_serializing_if = "PreviewCfg::is_default")]
     pub preview: PreviewCfg,
+    /// 黃金錄製（`[golden]`，issue #2348）：預設關；設 `record_dir`（或環境變數 `AM_GOLDEN_RECORD_DIR`）才啟用。
+    #[serde(default, skip_serializing_if = "GoldenCfg::is_default")]
+    pub golden: GoldenCfg,
+}
+
+/// `[golden]`：HTTP 與 hook 黃金錄製設定（預設關）。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GoldenCfg {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub record_dir: Option<String>,
+    #[serde(default = "default_true", skip_serializing_if = "is_true")]
+    pub redact_content: bool,
+}
+
+impl Default for GoldenCfg {
+    fn default() -> Self {
+        Self { record_dir: None, redact_content: true }
+    }
+}
+
+impl GoldenCfg {
+    pub fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
 }
 
 /// 遠端預覽代理的預設 port。

@@ -152,6 +152,10 @@ pub async fn serve(config_path: Option<PathBuf>, dev_watch_all_panes: bool) -> R
     }).await?;
 
     app.set_startup_ready(false);
+    if let Some(rec) = am_base::golden_record::GoldenRecorder::from_cfg(&cfg.golden) {
+        tracing::info!(dir = %rec.dir().display(), "golden recording enabled");
+        *app.golden.write().expect("golden lock") = Some(rec);
+    }
     let router = api::router(app.clone());
     let shutdown_app = app.clone();
     let (enable_shutdown, wait_to_enable_shutdown) = tokio::sync::oneshot::channel::<()>();

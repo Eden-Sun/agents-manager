@@ -421,7 +421,8 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/healthz", get(healthz))
         .fallback(api_route_not_found);
 
-    Router::new()
+    let golden = app.golden.read().unwrap_or_else(|e| e.into_inner()).clone();
+    let router = Router::new()
         .nest("/api", api)
         .route("/ws", get(ws_handler))
         .route("/api/hosts/{name}/shells/{pane_id}/stream", get(crate::shell_stream::stream))
@@ -440,7 +441,11 @@ pub fn router(app: Arc<App>) -> Router {
         .with_state(app.clone())
         .layer(axum::middleware::from_fn_with_state(app.clone(), startup_readiness))
         .layer(axum::middleware::from_fn_with_state(app.clone(), crate::external_access::guard))
-        .layer(axum::middleware::from_fn_with_state(app, reject_rebound_host))
+        .layer(axum::middleware::from_fn_with_state(app, reject_rebound_host));
+    match golden {
+        Some(rec) => router.layer(axum::middleware::from_fn_with_state(rec, am_base::golden_record::http_middleware)),
+        None => router,
+    }
 }
 
 async fn reject_rebound_host(State(app): State<Arc<App>>, req: axum::extract::Request, next: Next) -> Response {

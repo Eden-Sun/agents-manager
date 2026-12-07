@@ -83,6 +83,31 @@ pub fn is_child_pane(child_of: Option<std::ffi::OsString>) -> bool {
     child_of.is_some_and(|v| !v.to_string_lossy().trim().is_empty())
 }
 
+struct HookGoldenGuard {
+    rec: std::sync::Arc<crate::golden_record::GoldenRecorder>,
+    provider: String,
+    event: String,
+    bot: String,
+    stdin: String,
+    stdout: String,
+}
+
+impl Drop for HookGoldenGuard {
+    fn drop(&mut self) {
+        self.rec.record_hook(&self.provider, &self.event, &self.bot, &self.stdin, &self.stdout, 0);
+    }
+}
+
+fn emit_stdout(line: &str, golden: &mut Option<HookGoldenGuard>) {
+    let _ = writeln!(std::io::stdout(), "{line}");
+    if let Some(g) = golden.as_mut() {
+        if !g.stdout.is_empty() {
+            g.stdout.push('\n');
+        }
+        g.stdout.push_str(line);
+    }
+}
+
 fn inner(args: HookArgs) {
     let child = is_child_pane(std::env::var_os("AM_CHILD_OF"));
     let deadline = Instant::now() + TOTAL_BUDGET;
@@ -99,6 +124,15 @@ fn inner(args: HookArgs) {
         None => read_stdin_capped(STDIN_BUDGET),
     };
 
+    let mut golden = crate::golden_record::GoldenRecorder::from_env().map(|rec| HookGoldenGuard {
+        rec,
+        provider: args.provider.clone(),
+        event: args.event.clone(),
+        bot: args.bot.clone(),
+        stdin: text.clone(),
+        stdout: String::new(),
+    });
+
     let mut guard_log = |m: &str| {
         let _ = writeln!(std::io::stderr(), "agents-managerd hook: kill_guard: {m}");
         log_line_in(&data_dir, &args.bot, &format!("kill_guard: {m}"));
@@ -108,13 +142,13 @@ fn inner(args: HookArgs) {
         crate::kill_guard::Guard::Pass => {
             if args.provider == "agy" && crate::kill_guard::event_is_pre_tool_use(&args.event, &text) {
                 if let Some(decision) = crate::agy_rtk::pre_tool_use_decision(&data_dir, &text) {
-                    let _ = writeln!(std::io::stdout(), "{decision}");
+                    emit_stdout(&decision, &mut golden);
                 }
             }
             return;
         }
         crate::kill_guard::Guard::Deny(decision) => {
-            let _ = writeln!(std::io::stdout(), "{decision}");
+            emit_stdout(&decision, &mut golden);
             let _ = writeln!(std::io::stderr(), "agents-managerd hook: PreToolUse denied a broad kill");
             return;
         }
@@ -128,7 +162,7 @@ fn inner(args: HookArgs) {
             log_line_in(&data_dir, &args.bot, &format!("agy persona: {note}"));
         }
         if let Some(reply) = out.reply {
-            let _ = writeln!(std::io::stdout(), "{reply}");
+            emit_stdout(&reply, &mut golden);
         }
     }
     if child {

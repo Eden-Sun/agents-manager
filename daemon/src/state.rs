@@ -139,6 +139,8 @@ pub struct App {
     pub(crate) upload_slots: Arc<tokio::sync::Semaphore>,
     /// Fixed-scope credentials for launchd maintenance clients (keyed by service id).
     pub service_tokens: std::sync::RwLock<HashMap<String, String>>,
+    /// 黃金錄製器（預設 `None`；僅在 `[golden] record_dir` 或 `AM_GOLDEN_RECORD_DIR` 啟用時設值）。
+    pub golden: std::sync::RwLock<Option<Arc<am_base::golden_record::GoldenRecorder>>>,
     pub herdr_session: String,
     pub(crate) external_access: crate::external_access::ExternalAccess,
     /// #472：`roles::classify` 連續失敗幾拍了（成功就歸零）。
@@ -379,6 +381,7 @@ impl App {
             ui_token,
             upload_slots: Arc::new(tokio::sync::Semaphore::new(crate::api::UPLOAD_CONCURRENCY)),
             service_tokens: std::sync::RwLock::new(HashMap::new()),
+            golden: std::sync::RwLock::new(None),
             herdr_session,
             external_access: crate::external_access::ExternalAccess::new(allow_lan),
             judge_fuse: Mutex::new(()),
