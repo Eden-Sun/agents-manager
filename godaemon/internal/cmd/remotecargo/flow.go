@@ -22,16 +22,7 @@ type offloadEnv struct {
 	stdout         io.Writer
 	stderr         io.Writer
 	testThreadsEnv string
-	event          func(ev offloadEvent)
-}
-
-type offloadEvent struct {
-	call    string
-	host    string
-	phase   string
-	outcome string
-	shared  *uint64
-	slot    *uint64
+	bot            string
 }
 
 func sourceRoot(cwd string) (string, string) {
@@ -119,10 +110,18 @@ func (e offloadEnv) syncEnv(r remoteCfg) (execEnv, error) {
 	return execEnv{starter: e.host.starter, auth: auth, rsync: e.rsync, stdout: e.stdout, stderr: e.stderr, stop: nil, pause: e.pause}, nil
 }
 
-func (e offloadEnv) emit(ev offloadEvent) {
-	if e.event != nil {
-		e.event(ev)
+func (e offloadEnv) emit(call, host, outcome string, shared, slot *uint64) {
+	if e.host.dataDir == "" {
+		return
 	}
+	var bot *string
+	if e.bot != "" {
+		bot = &e.bot
+	}
+	recordEvent(e.stderr, e.host.dataDir, remoteEvent{
+		Ts: nowTimestamp(), CallID: call, BotID: bot, Host: host, Phase: "final", Outcome: outcome,
+		SharedWait: shared, SlotWait: slot,
+	})
 }
 
 func outcomeOf(l *lease) string {
@@ -136,20 +135,21 @@ func outcomeOf(l *lease) string {
 	return "isolated"
 }
 
-func offloadOnce(e offloadEnv, hosts []remoteCfg, cwd string, args []string, ctl *deadline, call string, engine Engine) (int, int, error) {
+func offloadOnce(e offloadEnv, run *runGuard, hosts []remoteCfg, cwd string, args []string, ctl *deadline, call string, engine Engine) (int, int, error) {
 	root, sub := sourceRoot(cwd)
 	i, l, err := acquire(e.host, hosts, root, ctl)
 	if err != nil {
 		return i, 0, err
 	}
 	remote := hosts[i]
+	run.runningOn(remote.targetLabel())
 	finished := false
 	defer func() {
 		if !finished {
 			_, _ = l.finish()
 		}
 	}()
-	e.emit(offloadEvent{call: call, host: remote.Host, phase: "final", outcome: outcomeOf(l), shared: l.obs.SharedWaitSec, slot: l.obs.SlotWaitSec})
+	e.emit(call, remote.Host, outcomeOf(l), l.obs.SharedWaitSec, l.obs.SlotWaitSec)
 	ctl.arm()
 	l.collect(selectGC(l.hs, gcPolicyFromCfg(remote)))
 	se, err := e.syncEnv(remote)
@@ -174,7 +174,9 @@ func runOffload(e offloadEnv, hosts []remoteCfg, cwd string, args []string, ctl 
 		fmt.Fprintf(e.stderr, "agents-manager: %s\n", msg)
 		return exitEngineNotEnabled
 	}
-	used, code, err := offloadOnce(e, hosts, cwd, args, ctl, call, engine)
+	run := startRun(e.stderr, e.host.dataDir, call, args)
+	defer run.close()
+	used, code, err := offloadOnce(e, run, hosts, cwd, args, ctl, call, engine)
 	if sig, ok := ctl.interrupted(); ok {
 		fmt.Fprintf(e.stderr, "agents-manager: 收到訊號 %d，已中止遠端編譯（遠端那一整組行程已收掉、目錄與鎖已還回）\n", sig)
 		return 128 + sig
@@ -190,7 +192,7 @@ func runOffload(e offloadEnv, hosts []remoteCfg, cwd string, args []string, ctl 
 	}
 	var qf queueFullError
 	if errors.As(err, &qf) {
-		e.emit(offloadEvent{call: call, host: qf.Host, phase: "final", outcome: "local_fallback", shared: qf.Obs.SharedWaitSec, slot: qf.Obs.SlotWaitSec})
+		e.emit(call, qf.Host, "local_fallback", qf.Obs.SharedWaitSec, qf.Obs.SlotWaitSec)
 		return exitRunLocally
 	}
 	var st stopped

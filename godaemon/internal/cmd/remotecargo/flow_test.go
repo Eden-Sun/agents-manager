@@ -80,23 +80,18 @@ func TestOffloadWithUnreachableHostFallsBackToLocalAndNotesHealth(t *testing.T) 
 		others: osStarter{},
 	}
 	var out, errw bytes.Buffer
-	var notes []string
 	e := flowEnvFor(ssh, &out, &errw)
-	e.host.health = func(_ remoteCfg, reachable bool, reason string) {
-		notes = append(notes, reason)
-		if reachable {
-			t.Fatalf("unreachable host must be recorded as unreachable")
-		}
-	}
-	code := runOffload(e, []remoteCfg{r}, cwd, []string{"check"}, newDeadline(0), "call-2", EngineCargo)
+	e.host.dataDir = t.TempDir()
+	code := runOffload(e, []remoteCfg{r}, cwd, []string{"check"}, newDeadline(0), "call2", EngineCargo)
 	if code != exitRunLocally {
 		t.Fatalf("exit = %d, want %d; stderr:\n%s", code, exitRunLocally, errw.String())
 	}
 	if !strings.Contains(errw.String(), "連不上外部編譯主機 bot@builder.invalid:22") {
 		t.Fatalf("stderr must name the host:\n%s", errw.String())
 	}
-	if len(notes) != 1 || !strings.Contains(notes[0], "Connection refused") {
-		t.Fatalf("health notes = %q", notes)
+	h, ok := readHealth(e.host.dataDir, "bot@builder.invalid:22")
+	if !ok || h.Reachable || h.Reason == nil || !strings.Contains(*h.Reason, "Connection refused") {
+		t.Fatalf("health = %+v, ok=%v", h, ok)
 	}
 }
 
@@ -105,15 +100,24 @@ func TestOffloadQueueFullRecordsLocalFallbackAndRunsLocally(t *testing.T) {
 	r.Host, r.User = "builder.invalid", "bot"
 	ssh := &sshRouter{ssh: fakeStarter{code: exitQueueFull}, others: osStarter{}}
 	var out, errw bytes.Buffer
-	var events []offloadEvent
 	e := flowEnvFor(ssh, &out, &errw)
-	e.event = func(ev offloadEvent) { events = append(events, ev) }
-	code := runOffload(e, []remoteCfg{r}, cwd, []string{"check"}, newDeadline(0), "call-3", EngineCargo)
+	e.host.dataDir = t.TempDir()
+	code := runOffload(e, []remoteCfg{r}, cwd, []string{"check"}, newDeadline(0), "call3", EngineCargo)
 	if code != exitRunLocally {
 		t.Fatalf("exit = %d", code)
 	}
-	if len(events) != 1 || events[0].outcome != "local_fallback" || events[0].host != "builder.invalid" {
-		t.Fatalf("events = %+v", events)
+	raw, err := os.ReadFile(filepath.Join(e.host.dataDir, eventFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(raw), `"outcome":"local_fallback"`) || !strings.Contains(string(raw), `"host":"builder.invalid"`) {
+		t.Fatalf("events = %s", raw)
+	}
+	if _, err := os.Stat(filepath.Join(e.host.dataDir, runsDir)); err != nil {
+		t.Fatalf("run registry dir missing: %v", err)
+	}
+	if left := listRuns(e.host.dataDir); len(left) != 0 {
+		t.Fatalf("finished call must leave no run record: %+v", left)
 	}
 }
 

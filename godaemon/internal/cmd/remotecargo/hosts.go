@@ -65,10 +65,10 @@ func queueOrder(busy []busyWait) []int {
 
 type hostEnv struct {
 	starter      starter
+	dataDir      string
 	stderr       io.Writer
 	auth         func(remoteCfg) (sshAuth, error)
 	describe     func(remoteCfg) string
-	health       func(r remoteCfg, reachable bool, reason string)
 	checkMaxLoad string
 }
 
@@ -87,8 +87,15 @@ func (h hostEnv) describeAuth(r remoteCfg) string {
 }
 
 func (h hostEnv) note(r remoteCfg, reachable bool, reason string) {
-	if h.health != nil {
-		h.health(r, reachable, reason)
+	if h.dataDir == "" {
+		return
+	}
+	rec := health{Reachable: reachable, CheckedAt: nowTimestamp(), Target: r.targetLabel()}
+	if reason != "" {
+		rec.Reason = &reason
+	}
+	if err := recordHealth(h.dataDir, rec); err != nil {
+		h.say("agents-manager: 記不下外部編譯主機的連線結論（%v）", err)
 	}
 }
 
