@@ -211,7 +211,7 @@ func isExcludedSourcePath(rel string, exclusions []string) bool {
 	if rel == "target" || strings.HasPrefix(rel, "target/") {
 		return true
 	}
-	for _, entry := range exclusions[len(baseRsyncExcludes):] {
+	for _, entry := range exclusions {
 		prefix := strings.TrimLeft(entry, "/")
 		if rel == prefix || strings.HasPrefix(rel, prefix+"/") {
 			return true
