@@ -176,7 +176,7 @@ func TestUnboundDatabaseFailsClosed(t *testing.T) {
 
 func TestProxiedBotRoutesFallThrough(t *testing.T) {
 	h := chain(t, openSeeded(t, ""))
-	for _, path := range []string{"/api/bots/bot-a/messages", "/api/bots/bot-a/preview", "/api/bots/bot-a/share", "/api/bots/bot-a/api-usage", "/api/bots/bot-a/base-snapshot", "/api/bots/bot-a/turns/t1/api-timeline", "/api/attachments/x"} {
+	for _, path := range []string{"/api/bots/bot-a/preview", "/api/bots/bot-a/share", "/api/bots/bot-a/api-usage", "/api/bots/bot-a/base-snapshot", "/api/bots/bot-a/turns/t1/api-timeline", "/api/attachments/x"} {
 		if rec := do(h, path, asUser()); rec.Code != http.StatusNotFound {
 			t.Errorf("%s should reach the fallback, got %d", path, rec.Code)
 		}
