@@ -100,6 +100,19 @@ func requireFields(raw []byte, what string, fields ...string) error {
 	return nil
 }
 
+func rejectNull(raw []byte, what string, fields ...string) error {
+	var m map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &m); err != nil {
+		return err
+	}
+	for _, f := range fields {
+		if v, ok := m[f]; ok && string(v) == "null" {
+			return fmt.Errorf("herdr %s 的 %s 是 null", what, f)
+		}
+	}
+	return nil
+}
+
 func (p *PaneInfo) UnmarshalJSON(b []byte) error {
 	if err := requireFields(b, "pane", "pane_id", "workspace_id", "tab_id"); err != nil {
 		return err

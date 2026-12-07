@@ -117,3 +117,15 @@ func TestPaneSendKeysAndPaneListFilter(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestPaneListUnknownStatusIsUnknownNotError(t *testing.T) {
+	sock := fakeServer(t, func(conn net.Conn, req fakeReq) {
+		replyOK(conn, req.ID, map[string]any{"panes": []map[string]any{
+			{"pane_id": "p1", "workspace_id": "w", "tab_id": "t", "agent_status": "waiting"},
+		}})
+	})
+	panes, err := NewClient(sock).PaneList("")
+	if err != nil || len(panes) != 1 || panes[0].AgentStatus == nil || *panes[0].AgentStatus != StatusUnknown {
+		t.Fatalf("list %+v %v", panes, err)
+	}
+}

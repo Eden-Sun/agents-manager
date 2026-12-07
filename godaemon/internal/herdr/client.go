@@ -153,8 +153,9 @@ func timedOut(method string, timeout time.Duration) error {
 }
 
 type Client struct {
-	socket string
-	seq    atomic.Uint64
+	socket    string
+	handshake time.Duration
+	seq       atomic.Uint64
 
 	mu       sync.Mutex
 	lastPong *Pong
@@ -166,7 +167,7 @@ type Client struct {
 }
 
 func NewClient(socket string) *Client {
-	return &Client{socket: socket}
+	return &Client{socket: socket, handshake: SubscribeHandshakeTimeout}
 }
 
 func SessionSocket(home, session string) string {

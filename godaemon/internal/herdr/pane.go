@@ -3,6 +3,7 @@ package herdr
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"time"
 )
 
@@ -12,7 +13,8 @@ func (c *Client) PaneList(workspaceID string) ([]PaneInfo, error) {
 		params["workspace_id"] = workspaceID
 	}
 	var panes []PaneInfo
-	return panes, c.callAs("pane.list", params, "panes", &panes)
+	err := c.callAs("pane.list", params, "panes", &panes)
+	return panes, err
 }
 
 func (c *Client) PaneGet(paneID string) (*PaneInfo, error) {
@@ -109,4 +111,35 @@ func (c *Client) PaneFocus(paneID string) error {
 func (c *Client) PaneRename(paneID, label string) error {
 	_, err := c.Call("pane.rename", map[string]any{"pane_id": paneID, "label": label})
 	return err
+}
+
+func (c *Client) PaneSplit(targetPaneID, direction, cwd string, env any) (PaneInfo, error) {
+	var p PaneInfo
+	err := c.callAs("pane.split", map[string]any{"target_pane_id": targetPaneID, "direction": direction, "cwd": cwd, "focus": false, "env": env}, "pane", &p)
+	return p, err
+}
+
+func (c *Client) PaneMoveToNewTab(paneID, label string) (string, string, error) {
+	v, err := c.Call("pane.move", map[string]any{"pane_id": paneID, "destination": map[string]any{"type": "new_tab", "label": label}, "focus": false})
+	if err != nil {
+		return "", "", err
+	}
+	r := fieldOr(v, "move_result")
+	var m struct {
+		Pane *struct {
+			TabID *string `json:"tab_id"`
+		} `json:"pane"`
+		PreviousTabID *string `json:"previous_tab_id"`
+	}
+	if err := json.Unmarshal(r, &m); err != nil {
+		return "", "", err
+	}
+	if m.Pane == nil || m.Pane.TabID == nil {
+		return "", "", fmt.Errorf("pane.move result had no pane.tab_id: %s", r)
+	}
+	previous := ""
+	if m.PreviousTabID != nil {
+		previous = *m.PreviousTabID
+	}
+	return *m.Pane.TabID, previous, nil
 }
