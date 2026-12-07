@@ -1,0 +1,290 @@
+package herdr
+
+import (
+	"bufio"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+)
+
+const (
+	defaultCallTimeout = 15 * time.Second
+	snippetChars       = 200
+)
+
+var supportedProtocols = []uint32{20, 22}
+
+func ProtocolSupported(protocol uint32) bool {
+	for _, p := range supportedProtocols {
+		if p == protocol {
+			return true
+		}
+	}
+	return false
+}
+
+type Pong struct {
+	Version  string `json:"version"`
+	Protocol uint32 `json:"protocol"`
+}
+
+type HerdrError struct {
+	Code    string
+	Message string
+}
+
+func (e *HerdrError) Error() string {
+	return fmt.Sprintf("herdr error %s: %s", e.Code, e.Message)
+}
+
+type HerdrUnreachable struct {
+	Socket string
+	Err    error
+}
+
+func (e *HerdrUnreachable) Error() string {
+	return "connect herdr socket " + e.Socket
+}
+
+func (e *HerdrUnreachable) Unwrap() error {
+	return e.Err
+}
+
+type PartialPaste struct {
+	SentBytes int
+	Err       error
+}
+
+func (e *PartialPaste) Error() string {
+	return fmt.Sprintf("partial paste: %d bytes already reached the pane", e.SentBytes)
+}
+
+func (e *PartialPaste) Unwrap() error {
+	return e.Err
+}
+
+func NeverApplied(err error) bool {
+	var paste *PartialPaste
+	if errors.As(err, &paste) {
+		return false
+	}
+	var herdrErr *HerdrError
+	var unreachable *HerdrUnreachable
+	return errors.As(err, &herdrErr) || errors.As(err, &unreachable)
+}
+
+type rawError struct {
+	Code    string `json:"code"`
+	Message string `json:"message"`
+}
+
+type rawResponse struct {
+	ID     *string         `json:"id"`
+	Result json.RawMessage `json:"result"`
+	Error  *rawError       `json:"error"`
+}
+
+func present(raw json.RawMessage) bool {
+	return len(raw) > 0 && string(raw) != "null"
+}
+
+func checkResponse(resp rawResponse, expected, method string) error {
+	if resp.ID == nil || *resp.ID != expected {
+		got := "<missing>"
+		if resp.ID != nil {
+			got = *resp.ID
+		}
+		return fmt.Errorf("herdr %s response id mismatch: expected %s, got %s", method, expected, got)
+	}
+	if present(resp.Result) == (resp.Error != nil) {
+		return fmt.Errorf("herdr %s response has invalid response envelope: expected exactly one of result/error", method)
+	}
+	return nil
+}
+
+func Snippet(method, body string) string {
+	body = strings.TrimSpace(body)
+	if method == "pane.read" || method == "agent.read" {
+		return fmt.Sprintf("<%d 位元組的畫面內容，不記錄>", len(body))
+	}
+	runes := []rune(body)
+	if len(runes) > snippetChars {
+		return string(runes[:snippetChars]) + "…"
+	}
+	return body
+}
+
+func isTimeout(err error) bool {
+	var ne net.Error
+	return errors.Is(err, os.ErrDeadlineExceeded) || (errors.As(err, &ne) && ne.Timeout())
+}
+
+func isNotFound(err error) bool {
+	var herdrErr *HerdrError
+	if !errors.As(err, &herdrErr) {
+		return false
+	}
+	return strings.Contains(herdrErr.Code, "not_found") || herdrErr.Code == "unknown_target" || herdrErr.Code == "invalid_target"
+}
+
+func timedOut(method string, timeout time.Duration) error {
+	return fmt.Errorf("herdr rpc %s timed out after %s", method, timeout)
+}
+
+type Client struct {
+	socket string
+	seq    atomic.Uint64
+
+	mu       sync.Mutex
+	lastPong *Pong
+}
+
+func NewClient(socket string) *Client {
+	return &Client{socket: socket}
+}
+
+func SessionSocket(home, session string) string {
+	if session == "default" {
+		return filepath.Join(home, ".config", "herdr", "herdr.sock")
+	}
+	return filepath.Join(home, ".config", "herdr", "sessions", session, "herdr.sock")
+}
+
+func (c *Client) Socket() string {
+	return c.socket
+}
+
+func (c *Client) nextID() string {
+	return fmt.Sprintf("am-%d", c.seq.Add(1)-1)
+}
+
+func (c *Client) Call(method string, params any) (json.RawMessage, error) {
+	return c.CallTimeout(method, params, defaultCallTimeout)
+}
+
+func (c *Client) CallTimeout(method string, params any, timeout time.Duration) (json.RawMessage, error) {
+	id := c.nextID()
+	line, err := json.Marshal(map[string]any{"id": id, "method": method, "params": params})
+	if err != nil {
+		return nil, err
+	}
+	buf, err := c.exchange(append(line, '\n'), method, timeout)
+	if err != nil {
+		return nil, err
+	}
+	var resp rawResponse
+	if err := json.Unmarshal([]byte(strings.TrimSpace(buf)), &resp); err != nil {
+		return nil, fmt.Errorf("parse herdr response for %s: %s: %w", method, Snippet(method, buf), err)
+	}
+	if err := checkResponse(resp, id, method); err != nil {
+		return nil, err
+	}
+	if resp.Error != nil {
+		return nil, &HerdrError{Code: resp.Error.Code, Message: resp.Error.Message}
+	}
+	return resp.Result, nil
+}
+
+func (c *Client) exchange(line []byte, method string, timeout time.Duration) (string, error) {
+	conn, err := (&net.Dialer{Timeout: timeout}).Dial("unix", c.socket)
+	if err != nil {
+		if isTimeout(err) {
+			return "", timedOut(method, timeout)
+		}
+		return "", &HerdrUnreachable{Socket: c.socket, Err: err}
+	}
+	defer conn.Close()
+	if err := conn.SetDeadline(time.Now().Add(timeout)); err != nil {
+		return "", err
+	}
+	if _, err := conn.Write(line); err != nil {
+		return "", mapTimeout(err, method, timeout)
+	}
+	buf, err := bufio.NewReader(conn).ReadString('\n')
+	if err != nil && !(errors.Is(err, io.EOF) && buf != "") {
+		if errors.Is(err, io.EOF) {
+			return "", fmt.Errorf("herdr closed connection without a response (%s)", method)
+		}
+		return "", mapTimeout(err, method, timeout)
+	}
+	return buf, nil
+}
+
+func mapTimeout(err error, method string, timeout time.Duration) error {
+	if isTimeout(err) {
+		return timedOut(method, timeout)
+	}
+	return err
+}
+
+func (c *Client) callAs(method string, params any, field string, out any) error {
+	v, err := c.Call(method, params)
+	if err != nil {
+		return err
+	}
+	return decodeField(v, field, method, out)
+}
+
+func decodeField(v json.RawMessage, field, method string, out any) error {
+	inner, err := objectField(v, field, method)
+	if err != nil {
+		return err
+	}
+	return json.Unmarshal(inner, out)
+}
+
+func objectField(v json.RawMessage, field, method string) (json.RawMessage, error) {
+	var m map[string]json.RawMessage
+	if err := json.Unmarshal(v, &m); err != nil {
+		return nil, err
+	}
+	inner, ok := m[field]
+	if !ok || !present(inner) {
+		return nil, fmt.Errorf("missing `%s` in %s result: %s", field, method, v)
+	}
+	return inner, nil
+}
+
+func fieldOr(v json.RawMessage, field string) json.RawMessage {
+	var m map[string]json.RawMessage
+	if json.Unmarshal(v, &m) != nil {
+		return v
+	}
+	if inner, ok := m[field]; ok {
+		return inner
+	}
+	return v
+}
+
+func (c *Client) Ping() (Pong, error) {
+	var p Pong
+	v, err := c.Call("ping", map[string]any{})
+	if err == nil {
+		err = json.Unmarshal(v, &p)
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if err != nil {
+		c.lastPong = nil
+		return Pong{}, err
+	}
+	c.lastPong = &p
+	return p, nil
+}
+
+func (c *Client) LastPong() (Pong, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.lastPong == nil {
+		return Pong{}, false
+	}
+	return *c.lastPong, true
+}
