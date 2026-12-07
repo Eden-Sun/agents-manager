@@ -153,7 +153,8 @@ for (const kind of ['claude', 'codex'] as const) {
     useStore.setState({ bots: [{ id: 'b1', kind } as Bot], runs: { b1: { id: 'r1', bot_id: 'b1', state: 'running', agent_status: 'idle' } as Run } })
     await mount(<StatusLineBar botId="b1" status={{ ...status, context_used_pct: 13, context_used_tokens: 132000, context_size: 1000000 }} text={null} />)
     const context = document.querySelector('[data-k="context"]')!
-    assert.equal((context.textContent ?? '').match(/132k\/1M/g)?.length, 1)
+    const denom = kind === 'claude' ? '400k' : '1M'
+    assert.equal((context.textContent ?? '').match(new RegExp(`132k/${denom}`, 'g'))?.length, 1)
     assert.equal(context.querySelectorAll('.compact-btn').length, 1)
     assert.equal(context.querySelector<HTMLButtonElement>('.compact-btn')!.disabled, false)
     assert.equal(document.querySelector('.context-card-trigger'), null)

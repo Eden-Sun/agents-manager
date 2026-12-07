@@ -10,7 +10,7 @@ test('門檻順序：Bot 覆寫 → 角色 policy；沒設＝null', () => {
   assert.equal(compactThreshold(bot(), project), 400000)
   assert.equal(compactThreshold(bot({ runtime_override: { context_tokens: 600000 } }), project), 600000)
   assert.equal(compactThreshold(bot({ role: 'executor' }), project), 300000)
-  assert.equal(compactThreshold(bot({ role: 'advisor' }), project), null)
+  assert.equal(compactThreshold(bot({ role: 'advisor' }), project), 400000, '非分享 claude 無覆寫無 policy：預設 400k')
 })
 
 test('還沒重啟（policy 改了）或 kind 不支援：不換分母', () => {
@@ -20,7 +20,7 @@ test('還沒重啟（policy 改了）或 kind 不支援：不換分母', () => {
   assert.equal(compactThreshold(bot({ kind: 'agy' }), project), 400000)
   assert.equal(compactThreshold(bot({ kind: 'agy', role: null }), undefined), 400000, 'agy 沒覆寫、沒 policy：預設 400k')
   assert.equal(compactThreshold(bot({ kind: 'agy', role: null, runtime_override: { context_tokens: 300000 } }), undefined), 300000, '覆寫優先')
-  assert.equal(compactThreshold(bot({ kind: 'claude', role: null }), undefined), null, 'claude 不設預設')
+  assert.equal(compactThreshold(bot({ kind: 'claude', role: null }), undefined), 400000, 'claude 未設預設 400k（#2324）')
   assert.equal(compactThreshold(bot({ kind: 'agy', role: null, policy_pending: true }), undefined), null, 'policy 待套用不換分母')
   assert.equal(compactThreshold(undefined, project), null)
 })
@@ -37,4 +37,13 @@ test('shim 過期（role_pending）但 policy 沒變：[1m] 模型＋context_tok
   const p: Pick<Project, 'role_policy'> = { role_policy: { manager: { context_tokens: 500000 } } }
   assert.equal(compactThreshold(bot({ role_pending: true, policy_pending: false }), p), 500000)
   assert.equal(compactThreshold(bot({ role_pending: true, policy_pending: true }), p), null, 'policy 真的改了還沒重啟才不套')
+})
+
+test('非分享 claude 預設 400k（#2342）：覆寫 > 角色 policy > 預設；待套用回 null；codex 不變', () => {
+  assert.equal(compactThreshold(bot({ kind: 'claude', role: null }), undefined), 400000, '無覆寫無 policy')
+  assert.equal(compactThreshold(bot({ kind: 'claude', role: null, runtime_override: { context_tokens: 500000 } }), undefined), 500000, '覆寫 500000')
+  assert.equal(compactThreshold(bot({ kind: 'claude', role: 'executor' }), project), 300000, '角色 policy 優先於預設')
+  assert.equal(compactThreshold(bot({ kind: 'claude', role: null, policy_pending: true }), undefined), null, 'policy 待套用回 null')
+  assert.equal(compactThreshold(bot({ kind: 'codex', role: null }), undefined), null, 'codex 無覆寫仍 null')
+  assert.equal(compactThreshold(bot({ kind: 'agy', role: null }), undefined), 400000, 'agy 照舊')
 })

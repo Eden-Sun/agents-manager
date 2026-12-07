@@ -169,9 +169,9 @@ test('手機：有 token 時 Git 鈕上排已用、下排百分比', async () =>
       }),
     )
     await mount(<ChatPanel onOpenSidebar={() => {}} />)
-    assert.equal(gitBtn().getAttribute('aria-label'), 'Context 與專案 · context 91k · 18%')
+    assert.equal(gitBtn().getAttribute('aria-label'), 'Context 與專案 · context 91k · 23%')
     assert.equal(gitBtn().querySelector('.mobile-ctx-k')?.textContent, '91k')
-    assert.equal(gitBtn().querySelector('.mobile-ctx-pct')?.textContent, '18%')
+    assert.equal(gitBtn().querySelector('.mobile-ctx-pct')?.textContent, '23%')
     assert.equal(gitBtn().querySelector('svg'), null, '兩行數字不再加 Git 圖示')
     assert.ok(gitBtn().classList.contains('has-both'))
   } finally {
@@ -179,7 +179,7 @@ test('手機：有 token 時 Git 鈕上排已用、下排百分比', async () =>
   }
 })
 
-test('手機：claude 沒有 statusLine 讀數時，退回 daemon 的 prompt_cache（297k · 30%）', async () => {
+test('手機：claude 沒有 statusLine 讀數時，退回 daemon 的 prompt_cache（297k / 400k · 74%）', async () => {
   const restore = asPhone()
   try {
     const id = await running('am-claude')
@@ -195,7 +195,7 @@ test('手機：claude 沒有 statusLine 讀數時，退回 daemon 的 prompt_cac
     )
     await mount(<ChatPanel onOpenSidebar={() => {}} />)
     assert.equal(gitBtn().querySelector('.mobile-ctx-k')?.textContent, '297k')
-    assert.equal(gitBtn().querySelector('.mobile-ctx-pct')?.textContent, '30%')
+    assert.equal(gitBtn().querySelector('.mobile-ctx-pct')?.textContent, '74%')
   } finally {
     restore()
   }
@@ -253,8 +253,8 @@ test('手機：小 popup 只留 context、快取、Git 與 Issues，焦點在面
     await click(gitBtn())
     const panel = document.querySelector('.mobile-context-panel')!
     assert.equal(panel.querySelector('section, h3, dl'), null, '沒有卡片、區塊標題或帳號額度清單')
-    assert.equal(panel.querySelector('.mobile-context-reading')?.textContent, '67k / 1M · 7%')
-    assert.equal(panel.querySelector('progress')?.getAttribute('value'), '6.7')
+    assert.equal(panel.querySelector('.mobile-context-reading')?.textContent, '67k / 400k · 17%')
+    assert.equal(panel.querySelector('progress')?.getAttribute('value'), '16.75')
     assert.match(panel.querySelector('.mobile-context-cache')?.textContent ?? '', /熱.*分/)
     assert.equal(panel.querySelectorAll('.compact-btn:not(.keep-warm-skip-btn)').length, 1)
     assert.doesNotMatch(panel.textContent ?? '', /long-account@example.com|剩餘|\$1.23|Opus/)
