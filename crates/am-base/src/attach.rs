@@ -784,7 +784,7 @@ mod delivered_texts_tests {
     fn a_reply_is_recognized_in_its_composed_form_before_the_plain_text() {
         let reply = reply_quote::to_json(&quote());
         let texts = delivered_texts("好", None, Some(&reply));
-        assert_eq!(texts[0], "（回覆你 09:54 的訊息）\n> 先拆 API\n> 第二行\n\n好");
+        assert_eq!(texts[0], "Re your 09:54 msg:\n> 先拆 API\n> 第二行\n\n好");
         assert_eq!(texts.last().map(String::as_str), Some("好"));
     }
 
@@ -793,8 +793,8 @@ mod delivered_texts_tests {
         let reply = reply_quote::to_json(&quote());
         let files = r#"[{"id":"a","name":"x.png","mime":"image/png","size":1,"path":"/p/x.png"}]"#;
         let texts = delivered_texts("看這張", Some(files), Some(&reply));
-        assert!(texts[0].starts_with("（回覆你 09:54 的訊息）\n> 先拆 API\n> 第二行\n\n看這張"), "{texts:?}");
-        assert!(texts.iter().any(|t| t.starts_with("看這張") && !t.starts_with("（回覆")), "{texts:?}");
+        assert!(texts[0].starts_with("Re your 09:54 msg:\n> 先拆 API\n> 第二行\n\n看這張"), "{texts:?}");
+        assert!(texts.iter().any(|t| t.starts_with("看這張") && !t.starts_with("Re ")), "{texts:?}");
     }
 
     #[test]

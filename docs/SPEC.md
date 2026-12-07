@@ -2020,7 +2020,7 @@ tab 已被回收視為完成，`tab.list` 失敗不猜。沒有 `tab_id` 的 Run
 ### 6.3a 引用回覆（#2317）
 
 - `POST /api/bots/{id}/prompt` 可帶 `reply_quote:{message_id,quote}`（只收 User；`message_id` 必須屬於同一個 bot 的對話；`quote` 去控制字元、上限 1000 字）。daemon 用資料庫的角色與時間補成 `who`（user／assistant）與 `when`，存進 `messages.reply_quote_json`（SCHEMA_VERSION 120）。
-- 對話裡存的 `content` 仍是使用者打的字；送給 agent 的字 = `（回覆你／回覆我 HH:MM 的訊息）` + 每行 `> ` 引文 + 空一行 + 原文（`am_base::reply_quote::compose`，附件路徑照舊接在後面）。`turns.prompt_text` 存的是組好的字，所有比對都拿它（`attach::delivered_texts` 會先認組字再認原文）。
+- 對話裡存的 `content` 仍是使用者打的字；送給 agent 的字 = `Re your／Re my HH:MM msg:`（#2344 改英文省 token）+ 每行 `> ` 引文 + 空一行 + 原文（`am_base::reply_quote::compose`，附件路徑照舊接在後面）。`turns.prompt_text` 存的是組好的字，所有比對都拿它（`attach::delivered_texts` 會先認組字再認原文）。
 - 組字與引用進 `client_request_id` 冪等比對：同一個 id 換了引用回 409。`codex_steers` 的 `text_hash` 也把引用算進去。
 - 倒回以 `turns.prompt_text`（缺時用組好的 `content`）為目標，認得前綴。
 - 網頁端：引用存在 localStorage（`am.replyQuotes`，按 bot），送出時帶上、成功才清；`GET` 訊息與 WS 的 `message_added` 帶 `reply_quote`（含 `message_id`，分享頁與匯出的投影不含）。

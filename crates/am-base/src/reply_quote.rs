@@ -1,4 +1,4 @@
-//! 引用回覆（#2317）：使用者選一段訊息的文字回覆，交給 agent 的字在前面加上「（回覆你 09:54 的訊息）」與 `> ` 引文。
+//! 引用回覆（#2317）：使用者選一段訊息的文字回覆，交給 agent 的字在前面加上「Re your 09:54 msg:」（英文省 token，#2344）與 `> ` 引文。
 //!
 //! 對話裡存的仍是使用者原本打的字；引用存成 `messages.reply_quote_json`，組字只在送出時做一次，之後所有比對
 //! （送達確認、殘字、回音去重、倒回）都靠 [`crate::attach::delivered_texts`] 認得這段前綴。
@@ -13,7 +13,7 @@ pub const MAX_QUOTE_CHARS: usize = 1000;
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ReplyQuote {
     pub message_id: String,
-    /// `user`（引用使用者的訊息：「回覆我」）或 `assistant`（引用 bot 的回覆：「回覆你」）。
+    /// `user`（引用使用者的訊息：`Re my … msg:`）或 `assistant`（引用 bot 的回覆：`Re your … msg:`）。
     pub who: String,
     /// 被引用那則的時間（使用者時區）；不是今天才帶日期。
     pub when: String,
@@ -69,8 +69,8 @@ pub fn when_label(at: DateTime<Utc>, now: DateTime<Utc>, tz: Tz) -> String {
 }
 
 pub fn prefix_line(q: &ReplyQuote) -> String {
-    let who = if q.who == "user" { "回覆我" } else { "回覆你" };
-    format!("（{who} {} 的訊息）", q.when)
+    let who = if q.who == "user" { "my" } else { "your" };
+    format!("Re {who} {} msg:", q.when)
 }
 
 /// 交給 agent 的組字：前綴、每行加 `> ` 的引文、空一行、再接原文（附件路徑已經在 `text` 裡）。
@@ -135,13 +135,13 @@ mod tests {
     #[test]
     fn compose_single_line_matches_the_spec_shape() {
         let text = compose("好，照這樣改", Some(&q("assistant", "09:54", "先把 API 拆開")));
-        assert_eq!(text, "（回覆你 09:54 的訊息）\n> 先把 API 拆開\n\n好，照這樣改");
+        assert_eq!(text, "Re your 09:54 msg:\n> 先把 API 拆開\n\n好，照這樣改");
     }
 
     #[test]
     fn compose_multi_line_quotes_every_line_and_keeps_blank_lines_quoted() {
         let text = compose("hi", Some(&q("user", "2026-12-04 23:10", "第一行\n\n第三行")));
-        assert_eq!(text, "（回覆我 2026-12-04 23:10 的訊息）\n> 第一行\n>\n> 第三行\n\nhi");
+        assert_eq!(text, "Re my 2026-12-04 23:10 msg:\n> 第一行\n>\n> 第三行\n\nhi");
     }
 
     #[test]

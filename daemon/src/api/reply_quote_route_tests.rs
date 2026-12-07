@@ -54,7 +54,7 @@ async fn a_user_reply_quote_is_composed_for_the_agent_and_stored_on_the_message(
     let quote = am_base::reply_quote::parse(stored.as_deref()).expect("reply_quote_json");
     assert_eq!((quote.who.as_str(), quote.quote.as_str()), ("assistant", "先把 API 拆開\n第二行"));
     let prompt_text: String = sqlx::query_scalar("SELECT prompt_text FROM turns WHERE id = ?").bind(body["turn_id"].as_str().unwrap()).fetch_one(&e.app.db).await.unwrap();
-    assert!(prompt_text.starts_with("（回覆你 "), "送給 agent 的字要帶前綴：{prompt_text}");
+    assert!(prompt_text.starts_with("Re your "), "送給 agent 的字要帶前綴：{prompt_text}");
     assert!(prompt_text.ends_with("\n\n好，照這樣改"), "{prompt_text}");
 }
 
