@@ -217,3 +217,37 @@ func TestSourceManifestHandlesNewlineNamesWithoutForgingTouchPaths(t *testing.T)
 		t.Fatal("manifest must record the exact newline-containing name")
 	}
 }
+
+func TestRemoteCargoExclusionsAreOptInAndPruneOldRemoteInputs(t *testing.T) {
+	f, dir, cwd := realSyncFixture(t)
+	if err := os.WriteFile(filepath.Join(cwd, "Cargo.toml"), []byte("[workspace]\n[workspace.metadata.agents-manager.remote-cargo]\nexclude = [\"/web/node_modules\"]\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(cwd, "web", "node_modules"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(cwd, "web", "node_modules", "package.json"), []byte("current\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(dir, "web", "node_modules"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "web", "node_modules", "stale.json"), []byte("old\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.syncOnce(t, cwd, dir); err != nil {
+		t.Fatalf("explicit node_modules exclusion should sync: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "web", "node_modules")); !os.IsNotExist(err) {
+		t.Fatal("excluded paths must not leave old remote inputs behind")
+	}
+	if err := os.WriteFile(filepath.Join(cwd, "Cargo.toml"), []byte("[workspace]\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.syncOnce(t, cwd, dir); err != nil {
+		t.Fatalf("default policy should sync: %v", err)
+	}
+	if got, _ := os.ReadFile(filepath.Join(dir, "web", "node_modules", "package.json")); string(got) != "current\n" {
+		t.Fatalf("default policy must keep node_modules as an input: %q", got)
+	}
+}

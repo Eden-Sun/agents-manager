@@ -289,3 +289,47 @@ func TestDirectoryAndExternalSymlinksForceWorkspaceInvalidation(t *testing.T) {
 		t.Fatalf("content changes below an in-workspace directory symlink must invalidate the full workspace: %+v", r)
 	}
 }
+
+func TestTheRemoteTouchSkipsALeftoverRootClaudeTree(t *testing.T) {
+	f := newFakeRemote(t, 60, "exit 0\n")
+	dir := filepath.Join(f.base, "shared")
+	old := time.Unix(1_000_000, 0)
+	stale := filepath.Join(dir, ".claude", "worktrees", "x", "target", "big")
+	staleDist := filepath.Join(dir, "web", "dist", "index.html")
+	live := filepath.Join(dir, "src", "lib.rs")
+	for _, p := range []string{stale, staleDist, live} {
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		setMtimeAt(t, p, old)
+	}
+	if err := touchRemoteWorkspace(touchEnv(), f.cfg, dir); err != nil {
+		t.Fatalf("touch succeeds: %v", err)
+	}
+	if !mtimeOf(t, stale).Equal(old) {
+		t.Fatal("a leftover root .claude must not be touched")
+	}
+	if !mtimeOf(t, staleDist).After(old) {
+		t.Fatal("workspace touch includes frontend build inputs")
+	}
+	if !mtimeOf(t, live).After(old) {
+		t.Fatal("ordinary source is still touched")
+	}
+	setMtimeAt(t, live, old)
+	setMtimeAt(t, staleDist, old)
+	if err := touchRemoteFiles(touchEnv(), f.cfg, dir, []string{".claude/worktrees/x/target/big", "web/dist/index.html", "src/lib.rs"}); err != nil {
+		t.Fatalf("file touch succeeds: %v", err)
+	}
+	if !mtimeOf(t, stale).Equal(old) {
+		t.Fatal("the individual touch must skip the excluded root .claude tree")
+	}
+	if !mtimeOf(t, staleDist).After(old) {
+		t.Fatal("individual touch includes frontend build inputs")
+	}
+	if !mtimeOf(t, live).After(old) {
+		t.Fatal("the changed file must be touched")
+	}
+}
