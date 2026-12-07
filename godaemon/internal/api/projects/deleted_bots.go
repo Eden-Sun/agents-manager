@@ -1,0 +1,47 @@
+package projects
+
+import (
+	"database/sql"
+	"net/http"
+)
+
+type deletedBot struct {
+	ID        string  `json:"id"`
+	Name      string  `json:"name"`
+	Kind      string  `json:"kind"`
+	Model     *string `json:"model"`
+	DeletedAt string  `json:"deleted_at"`
+}
+
+func deletedBots(d Deps, w http.ResponseWriter, r *http.Request) *apiError {
+	id := r.PathValue("id")
+	_, ok, err := findProject(r.Context(), d.DB, id)
+	if err != nil {
+		return dbError(err)
+	}
+	if !ok {
+		return notFound("project")
+	}
+	rows, err := d.DB.QueryContext(r.Context(), `SELECT id, name, kind, model, deleted_at FROM bots
+		WHERE project_id = ? AND deleted_at IS NOT NULL AND managed_by = 'user' AND parent_bot_id IS NULL
+		ORDER BY deleted_at DESC, id`, id)
+	if err != nil {
+		return dbError(err)
+	}
+	defer rows.Close()
+	bots := []deletedBot{}
+	for rows.Next() {
+		var b deletedBot
+		var model sql.NullString
+		if err := rows.Scan(&b.ID, &b.Name, &b.Kind, &model, &b.DeletedAt); err != nil {
+			return dbError(err)
+		}
+		b.Model = nullStr(model)
+		bots = append(bots, b)
+	}
+	if err := rows.Err(); err != nil {
+		return dbError(err)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"bots": bots})
+	return nil
+}
