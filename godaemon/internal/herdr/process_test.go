@@ -54,9 +54,9 @@ func TestPaneProcessInfoNullsAreErrors(t *testing.T) {
 	}
 }
 
-func TestPaneShellKeepsShellPIDAndAllowsNullList(t *testing.T) {
+func TestPaneShellKeepsShellPIDAndAcceptsAbsentList(t *testing.T) {
 	sock := fakeServer(t, func(conn net.Conn, req fakeReq) {
-		replyOK(conn, req.ID, map[string]any{"process_info": map[string]any{"shell_pid": 7, "foreground_processes": nil}})
+		replyOK(conn, req.ID, map[string]any{"process_info": map[string]any{"shell_pid": 7}})
 	})
 	s, err := NewClient(sock).PaneShell("p1")
 	if err != nil || s.ShellPID == nil || *s.ShellPID != 7 || s.ForegroundProcesses != nil {
@@ -68,6 +68,15 @@ func TestPaneShellKeepsShellPIDAndAllowsNullList(t *testing.T) {
 	s, err = NewClient(bare).PaneShell("p1")
 	if err != nil || s.ShellPID != nil {
 		t.Fatalf("bare shell %+v %v", s, err)
+	}
+}
+
+func TestPaneShellNullForegroundProcessesIsError(t *testing.T) {
+	sock := fakeServer(t, func(conn net.Conn, req fakeReq) {
+		replyOK(conn, req.ID, map[string]any{"process_info": map[string]any{"shell_pid": 7, "foreground_processes": nil}})
+	})
+	if _, err := NewClient(sock).PaneShell("p1"); err == nil || !strings.Contains(err.Error(), "foreground_processes") {
+		t.Fatalf("null foreground_processes must fail naming the field, got %v", err)
 	}
 }
 
