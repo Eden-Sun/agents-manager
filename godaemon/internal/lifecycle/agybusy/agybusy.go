@@ -123,17 +123,22 @@ type evidence struct {
 	at   int64
 }
 
+type RunRetainer interface {
+	RetainRuns(active []ports.RunID)
+}
+
 type Tracker struct {
 	db    *db.CoreStore
 	clock ports.Clock
+	held  RunRetainer
 
 	mu       sync.Mutex
 	evidence map[ports.RunID]evidence
 	live     map[ports.RunID]LiveState
 }
 
-func New(store *db.CoreStore, clock ports.Clock) *Tracker {
-	return &Tracker{db: store, clock: clock, evidence: map[ports.RunID]evidence{}, live: map[ports.RunID]LiveState{}}
+func New(store *db.CoreStore, clock ports.Clock, held RunRetainer) *Tracker {
+	return &Tracker{db: store, clock: clock, held: held, evidence: map[ports.RunID]evidence{}, live: map[ports.RunID]LiveState{}}
 }
 
 func (t *Tracker) nowMS() int64 { return t.clock.Now().UnixMilli() }
@@ -499,6 +504,7 @@ func tasksOnScreen(screen string) uint32 {
 }
 
 func (t *Tracker) RetainRuns(active []ports.RunID) {
+	t.held.RetainRuns(active)
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	for id := range t.evidence {

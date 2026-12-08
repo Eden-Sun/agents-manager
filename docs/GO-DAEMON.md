@@ -208,7 +208,7 @@ Go 入口（`server.New`）對 Rust 的 URI 解析器不收的 request target �
 | `internal/herdr` 實戰操作＋`events.subscribe` | `HerdrPort`、`HerdrSubscription`（pane/agent/workspace/tab/subscribe） | `FakeHerdrPort`、`FakeHerdrSubscription` | 支援畫面佇列（busy→idle）、錯誤佇列與鎖內有序 `CallLog` |
 | `am_ports::{RunPaneReader, StyledRunPaneReader}` | `RunPaneReader`、`StyledRunPaneReader` | `FakeRunPaneReader` | 支援佇列回傳純文字／ANSI 畫面 |
 | 遠端 SSH／本機 shell 執行與私有檔讀寫 | `HostExecPort`（`Exec`/`WritePrivateFile`/`ReadFile`） | `FakeHostExecPort` | 對應 `hosts` SSH 與 `SetupShareServices` 寫檔；正式實作見下節（P3-0j）|
-| Rust `am_base::atomic_file`、`platform::unix` 本機寫檔、`linux_proc.rs` 的 `/proc` 讀取、`pane_probe` 的檔案讀取 | `LocalFS`（`ReadFile`/`ReadDir`/`Stat`/`Lstat`/`OpenRegular`/`OpenFollow`/`StatIdentity`/`Readlink`/`Chmod`/`Rename`/`WriteFileAtomic`/`Remove`） | `FakeLocalFS`（記憶體檔案系統，`Seed`/`Symlink`/`Mkdir`/`Fail`/`SetErr`/`SetData`/`SetIdentity`/`SetLinks`/`AfterRead`） | 正式實作 `internal/localfs`（直接 os）；錯誤保留 os 語意（`errors.Is(err, fs.ErrNotExist)`） |
+| Rust `am_base::atomic_file`、`platform::unix` 本機寫檔、`linux_proc.rs` 的 `/proc` 讀取、`pane_probe` 的檔案讀取 | `LocalFS`（`ReadFile`/`ReadDir`/`Stat`/`Lstat`/`OpenRegular`/`OpenFollow`/`StatIdentity`/`Readlink`/`Chmod`/`Rename`/`WriteFileAtomic`/`Remove`/`OpenAppendPrivate`/`LockExclusive`） | `FakeLocalFS`（記憶體檔案系統，`Seed`/`Symlink`/`Mkdir`/`Fail`/`SetErr`/`SetData`/`SetIdentity`/`SetLinks`/`AfterRead`） | 正式實作 `internal/localfs`（直接 os）；錯誤保留 os 語意（`errors.Is(err, fs.ErrNotExist)`） |
 | `am_ports::CodexRolloutAccess`＋grok/claude/agy transcript | `TranscriptAccess` | `FakeTranscriptAccess` | 涵蓋 codex rollout 與各 CLI session transcript |
 | `daemon::pane_probe::PaneProbe` | `PaneProbe`（`Dump`/`ShellTree`/`ListenPorts`） | `FakePaneProbe` | 區分讀不到（`ok=false`）與空清單 |
 | `runners::pane_identity::ProcEnvHook` | `ProcEnv`（`ReadEnv`） | `FakeProcEnv` | 行程環境變數讀取 |
@@ -768,7 +768,7 @@ svg_check 以同樣方式對拍：Rust `check_bytes` 的原檔（編譯成獨立
 | `spawn_hints::extract_pane_ids` | `internal/spawnhints.ExtractPaneIDs` | 寫入端見下表 |
 | `lifecycle::screen::grok_limit_hit_line` | `internal/lifecycle/screen.GrokLimitHitLine` | |
 
-狀態機部分需要先移植（Go 尚無）：`turn_controller` 完整版與 `fence`（P3-0o）、`agy_support` 的 statusLine、`agy_insert::confirm_by_input`（`agy_insert` 的記憶體帳清理同單）。`remember_prompt`／`prompt_of_turn`、`terminal_interrupted`、`settle_interrupt_echo` 已在 `lifecycle/stop`（P3-2n）。本機 spool 重放另需 `ports.LocalFS` 的追加寫入與 `hook_cmd::lock_spool_dir` 的目錄鎖。
+狀態機部分需要先移植（Go 尚無）：`turn_controller` 完整版與 `fence`（P3-0o）。`remember_prompt`／`prompt_of_turn`、`terminal_interrupted`、`settle_interrupt_echo` 已在 `lifecycle/stop`（P3-2n）。
 
 ### 狀態機相依模組（P3-2o 第二批）
 
@@ -794,6 +794,15 @@ svg_check 以同樣方式對拍：Rust `check_bytes` 的原檔（編譯成獨立
 | `compaction::record`、`codex_screen_note` | `internal/lifecycle/compaction.Recorder` | 純解析仍在 `lifecycle/classify` |
 | `delivery::transcript_user_text`、`claude_child_log::is_cli_echo`、`transcript_origin`、`delivery::codex_session_log` | `internal/transcriptread` | `lifecycle/stop` 改用同一支 `UserText` |
 | `login_prompt::is_auth_failure_line`、`agy_screen::is_busy` | `internal/loginline`、`agyscreen.IsBusy` | |
+
+### 狀態機相依模組（P3-2o 第四批）
+
+| Rust | Go | 說明 |
+|---|---|---|
+| `private_files::append_private`、`hook_cmd::lock_spool_dir` | `ports.LocalFS.OpenAppendPrivate`／`LockExclusive`（`internal/localfs`） | 0600、不跟隨 symlink、只收一般檔；鎖是 `flock(LOCK_EX)`，與 hook 子行程互斥，等待可由 context 取消。Windows 回 `unsupported_on_windows` |
+| `agy_support` 的 `status_json`、`has_statusline`、`model_slug_from_statusline`、`status_json_from_statusline`、壓縮列解析與 `PRE_COMPACT` 帳 | `internal/agy/statusline`（`Compactions` 由組裝端建一份） | 獨立套件：hook 子行程用的 `internal/agy` 不因此多帶相依 |
+| `attach::deliver_text`／`delivered_texts`、`reply_quote::compose` | `internal/delivertext.Candidates` | |
+| `agy_insert::confirm_by_input`、`held`／`note_held` 的代碼帳、`retain_runs` | `internal/lifecycle/agyinsert` | `agybusy.New` 收 `RunRetainer`，`RetainRuns` 一併清插話帳；插話本體（打字、畫面檢查）未移植 |
 
 ## P3 額度 runner 純邏輯（P3-4k，`internal/runners/quota`）
 
