@@ -229,3 +229,15 @@ Go 回寫 rollout token 時不更新 Rust 的記憶體讀數（`prompt_cache::re
 Go 接手的寫入路由一律用 `deps.RouteWrite(method, pattern, group, access, handler)` 登記：群組未開或非使用者請求原樣轉 Rust；接手前先經反代探 Rust 的 `GET /api/healthz`，非 200 就把那個回應（狀態碼、body、`Retry-After`、`Content-Type`）原樣回給呼叫端，不進 handler。Rust 啟動中因此回與 `startup_readiness` 相同的 503，Rust 沒起來回反代的 502。
 
 每次寫入都探一次、不快取：寫入是使用者操作等級的低頻，換到 Rust 重啟後沒有過期狀態。探測與寫入之間 Rust 剛好重啟的窗口沒有處理。讀取路由不經這道閘。
+
+## drafts 寫入路由（P2-2a）
+
+`internal/api/drafts` 在 `AM_GO_P2_GROUPS` 含 `drafts` 時接 `PUT /api/drafts/{key}`（以 `deps.RouteWrite` 登記），否則轉 Rust。Go 寫入後以 `/internal/emit` 推 `draft_updated`。以下請求即使開著也原樣轉 Rust：
+
+- 非 UI token 使用者。
+- axum `Json` 擷取器可能拒絕的 body，以及帶未知欄位的 body。
+- Go 行程沒有 emitter（`AM_GATEWAY_SECRET` 未設，或 `--upstream` 不是 loopback）：寫了卻推不出事件，其他瀏覽器就不會同步。
+
+bot／專案／shell pane 刪除時清草稿仍由 Rust 做。寫入路由共用同一個寫池（`db.SharedRW`），body 解析共用 `internal/api/axumjson`。
+
+`/internal/emit` 的請求帶 gateway secret 但不帶 `X-AM-Client-Addr`，Rust 的 `external_access::guard` 對這條路徑沿用真實連線位址；其他路徑仍把這種請求當外部連線。
