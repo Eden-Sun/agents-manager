@@ -474,3 +474,108 @@ func TestAFailedReceiptUpdateAfterTheNoteLeavesOneNote(t *testing.T) {
 		t.Fatal(e.notes.notes, e.turns.compacts, e.receipt(bot))
 	}
 }
+
+func TestAgyContextOverflowWaitsWhileATurnIsQueuedOrInFlight(t *testing.T) {
+	for _, status := range []string{"queued", "in_flight"} {
+		e := newEnv(t)
+		bot, run := e.bot("b", "agy", "idle")
+		e.exec("UPDATE bots SET is_primary = 0 WHERE id = ?", bot.ID)
+		e.status(run, tokens(400_000))
+		e.turn(bot, "t-busy", "", status, minAgo(1), "")
+		e.s.Sweep(e.ctx)
+		if len(e.turns.compacts) != 0 {
+			t.Fatal(status, e.turns.compacts)
+		}
+		e.exec("DELETE FROM turns WHERE id = 't-busy'")
+		e.s.Sweep(e.ctx)
+		if len(e.turns.compacts) != 1 {
+			t.Fatal(status, "not compacted once free", e.turns.compacts)
+		}
+	}
+}
+
+func TestASweepKeepsTheWindowOpenWhileTheKeepWarmIsStillRunning(t *testing.T) {
+	for name, c := range map[string]struct {
+		agentStatus string
+		inFlight    bool
+		stillOpen   bool
+	}{
+		"working":   {"working", false, true},
+		"in flight": {"idle", true, true},
+		"done":      {"idle", false, false},
+	} {
+		e := newEnv(t)
+		bot, run := e.bot("b", "claude", c.agentStatus)
+		if c.inFlight {
+			e.turn(bot, "t-kw", KeepWarmCrid("a"), "in_flight", minAgo(0), "")
+		}
+		e.windows.Open(run.ID)
+		e.clock.Advance(WindowMin + time.Second)
+		e.s.Sweep(e.ctx)
+		e.clock.Advance(WindowGrace)
+		if got := e.windows.WindowOpen(run.ID); got != c.stillOpen {
+			t.Fatal(name, got)
+		}
+	}
+}
+
+func TestAStatuslineSayingColdBeatsAnExpiryStillAhead(t *testing.T) {
+	e := newEnv(t)
+	bot, run := e.idleSince59("b", "claude")
+	e.wantStep(bot, e.report(run, 600, true, "1h", epoch), epoch, StepKeepWarm)
+	e.wantStep(bot, e.report(run, 600, false, "1h", epoch), epoch, StepWait)
+}
+
+func TestActivityAfterASkipLeavesTheFrozenPath(t *testing.T) {
+	e := newEnv(t)
+	bot, run := e.idleSince59("b", "claude")
+	run = e.status(run, tokens(250_000))
+	if _, err := e.s.SetSkip(e.ctx, bot.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	e.turn(bot, "t-user", "", "completed", isoAt(plus(1)), isoAt(plus(1)))
+	e.wantNone(bot, run, plus(56))
+	e.wantStep(bot, run, plus(59), StepKeepWarm)
+}
+
+func TestAReceiptWithoutItsNoteStillCountsAsCompacted(t *testing.T) {
+	e := newEnv(t)
+	bot, run := e.due("b", "claude")
+	e.exec(`INSERT INTO primary_cache_actions (bot_id, anchor, kind, run_id, status, age_min, claimed_at, done_at, note_written)
+VALUES (?, 'earlier', 'warm_compact', ?, 'done', 80, ?, ?, 0)`, bot.ID, run.ID, minAgo(30), minAgo(30))
+	e.wantStep(bot, run, epoch, StepWait)
+}
+
+func TestAnAgyKeepWarmReplyInTheTranscriptIsNotActivity(t *testing.T) {
+	e := newEnv(t)
+	bot, run := e.bot("b", "agy", "idle")
+	run = e.status(run, tokens(250_000))
+	e.turn(bot, "t-real", "", "completed", minAgo(64), minAgo(60))
+	e.turn(bot, "t-kw", KeepWarmCrid(minAgo(60)), "completed", minAgo(59), minAgo(58))
+	record := func(at string) {
+		t.Helper()
+		if err := e.ledger.RecordAgyTranscript(e.ctx, e.conn, bot.ID, run.ID, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	record(minAgo(58))
+	if at := e.ledger.StatuslineAt(run.ID); at != nil {
+		t.Fatal("keep-warm reply counted", *at)
+	}
+	last, err := cacheclock.LastTurnForBot(e.ctx, e.conn, bot.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	projected := map[string]any{"id": run.ID, "agent_status": "idle"}
+	e.ledger.Annotate(projected, "agy", last, epoch)
+	if projected["last_api_at"] != minAgo(60) || projected["cache_kept_warm_at"] != minAgo(58) {
+		t.Fatal(projected)
+	}
+	if p := e.wantStep(bot, run, epoch, StepWarmCompact); p.AgeSecs/60 != 60 {
+		t.Fatal(p.AgeSecs)
+	}
+	record(minAgo(1))
+	if at := e.ledger.StatuslineAt(run.ID); at == nil || *at != minAgo(1) {
+		t.Fatal("real reply ignored", at)
+	}
+}
