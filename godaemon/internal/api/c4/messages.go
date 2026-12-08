@@ -15,6 +15,7 @@ import (
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/ledger"
 )
 
 const (
@@ -85,44 +86,6 @@ func scanTurn(rows *sql.Rows) (turn, error) {
 	var t turn
 	err := rows.Scan(&t.ID, &t.ConversationID, &t.RunID, &t.Origin, &t.Status, &t.Delivery, &t.ClientRequestID, &t.NativeSessionID, &t.NativeTurnID, &t.CreatedAt, &t.CompletedAt, &t.DeliveryVerified, &t.AutoResend, &t.AwaitsStart, &t.AwaitsIdle, &t.StartError)
 	return t, err
-}
-
-type ledgerItem struct {
-	ID                string  `json:"id"`
-	ProjectID         string  `json:"project_id"`
-	CodeNo            int64   `json:"code_no"`
-	SourceMessageID   *string `json:"source_message_id"`
-	SourceTurnID      *string `json:"source_turn_id"`
-	Ordinal           int64   `json:"ordinal"`
-	Title             string  `json:"title"`
-	Status            string  `json:"status"`
-	AccountableRole   string  `json:"accountable_role"`
-	OwnerBotID        *string `json:"owner_bot_id"`
-	PromisedByBotID   *string `json:"promised_by_bot_id"`
-	RelayRequestID    *string `json:"relay_request_id"`
-	AssignmentID      *string `json:"assignment_id"`
-	Deliverable       string  `json:"deliverable"`
-	NextStep          string  `json:"next_step"`
-	WaitFor           *string `json:"wait_for"`
-	DueAt             *string `json:"due_at"`
-	MergedIntoID      *string `json:"merged_into_id"`
-	CloseReason       *string `json:"close_reason"`
-	DeploySHA         *string `json:"deploy_sha"`
-	Version           int64   `json:"version"`
-	LastRemindedVer   *int64  `json:"last_reminded_version"`
-	LastRemindedStage *string `json:"last_reminded_stage"`
-	LastRemindedAt    *string `json:"last_reminded_at"`
-	LastRemindedCount int64   `json:"last_reminded_count"`
-	CreatedAt         string  `json:"created_at"`
-	UpdatedAt         string  `json:"updated_at"`
-}
-
-const ledgerCols = `id, project_id, code_no, source_message_id, source_turn_id, ordinal, title, status, accountable_role, owner_bot_id, promised_by_bot_id, relay_request_id, assignment_id, deliverable, next_step, wait_for, due_at, merged_into_id, close_reason, deploy_sha, version, last_reminded_version, last_reminded_stage, last_reminded_at, last_reminded_count, created_at, updated_at`
-
-func scanLedger(rows *sql.Rows) (ledgerItem, error) {
-	var l ledgerItem
-	err := rows.Scan(&l.ID, &l.ProjectID, &l.CodeNo, &l.SourceMessageID, &l.SourceTurnID, &l.Ordinal, &l.Title, &l.Status, &l.AccountableRole, &l.OwnerBotID, &l.PromisedByBotID, &l.RelayRequestID, &l.AssignmentID, &l.Deliverable, &l.NextStep, &l.WaitFor, &l.DueAt, &l.MergedIntoID, &l.CloseReason, &l.DeploySHA, &l.Version, &l.LastRemindedVer, &l.LastRemindedStage, &l.LastRemindedAt, &l.LastRemindedCount, &l.CreatedAt, &l.UpdatedAt)
-	return l, err
 }
 
 type replyQuote struct {
@@ -654,25 +617,16 @@ func attachLedger(ctx context.Context, d *sql.DB, msgs []map[string]any) error {
 	if len(ids) == 0 {
 		return nil
 	}
-	rows, err := queryRows(ctx, d, `SELECT `+ledgerCols+` FROM ledger_items WHERE source_message_id IN (`+placeholders(len(ids))+`) ORDER BY ordinal`, ids, scanLedger)
+	rows, err := queryRows(ctx, d, `SELECT `+ledger.Columns+` FROM ledger_items WHERE source_message_id IN (`+placeholders(len(ids))+`) ORDER BY ordinal`, ids,
+		func(rows *sql.Rows) (ledger.Item, error) { return ledger.Scan(rows) })
 	if err != nil {
 		return err
 	}
-	by := map[string][]map[string]any{}
+	by := map[string][]ledger.View{}
 	for _, l := range rows {
-		if l.SourceMessageID == nil {
-			continue
+		if l.SourceMessageID != nil {
+			by[*l.SourceMessageID] = append(by[*l.SourceMessageID], l.View())
 		}
-		raw, err := json.Marshal(l)
-		if err != nil {
-			return err
-		}
-		var v map[string]any
-		if err := json.Unmarshal(raw, &v); err != nil {
-			return err
-		}
-		v["code"] = fmt.Sprintf("L%d", l.CodeNo)
-		by[*l.SourceMessageID] = append(by[*l.SourceMessageID], v)
 	}
 	for _, m := range msgs {
 		id, _ := strOf(m["id"])

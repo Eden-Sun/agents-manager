@@ -245,3 +245,17 @@ Go 接手的寫入路由一律用 `deps.RouteWrite(method, pattern, group, acces
 bot／專案／shell pane 刪除時清草稿仍由 Rust 做。寫入路由共用同一個寫池（`db.SharedRW`），body 解析共用 `internal/api/axumjson`。
 
 `/internal/emit` 的請求帶 gateway secret 但不帶 `X-AM-Client-Addr`，Rust 的 `external_access::guard` 對這條路徑沿用真實連線位址；其他路徑仍把這種請求當外部連線。
+
+## ledger 路由（P2-2d）
+
+`internal/api/ledger` 在 `AM_GO_P2_GROUPS` 含 `ledger` 時接 `GET`／`POST /api/projects/{id}/ledger` 與 `PATCH …/ledger/{item_id}`（資料層在 `internal/ledger`），否則轉 Rust。Go 只處理 UI token 使用者，bot 的讀寫權限判斷仍在 Rust；承辦人必須是專案管理入口的檢查在寫入交易內做。寫入後逐項以 `/internal/emit` 推 `ledger_updated`。
+
+以下請求即使開著也原樣轉 Rust：
+
+- 非 UI token 使用者。
+- axum `Json`／`Query` 擷取器可能拒絕或解讀不同的 body 與 query。
+- 回應可能需要 `deploy_state` 的情形（要看 Rust 的建置 sha 與 repo）：列出的項目裡有 `answered` 且帶 `deploy_sha` 或交付文字含 sha 的；`PATCH` 的結果會成為這種項目時，在交易內放棄、什麼都不寫再轉。
+- 未知狀態的錯誤訊息含 Go 無法照 Rust `Debug` 格式引號化的字元。
+- 寫入時 Go 行程沒有 emitter。
+
+收件、孤兒回收、代班改派、提醒仍由 Rust 寫同兩張表；Go 的寫入交易是 `BEGIN IMMEDIATE`，更新帶 `version` 條件。

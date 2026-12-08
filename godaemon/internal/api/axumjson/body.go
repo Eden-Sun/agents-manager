@@ -41,10 +41,10 @@ func Decode(r *http.Request, fields map[string]Field) bool {
 		return false
 	}
 	raw, ok := bufferBody(r)
-	return ok && decodeObject(raw, fields)
+	return ok && DecodeObject(raw, fields)
 }
 
-func decodeObject(raw []byte, fields map[string]Field) bool {
+func DecodeObject(raw []byte, fields map[string]Field) bool {
 	if !utf8.Valid(raw) || !json.Valid(raw) {
 		return false
 	}
@@ -96,6 +96,9 @@ func decodeValue(raw []byte, dst any) bool {
 		s, ok := decodeString(raw)
 		*d = &s
 		return ok
+	case *json.RawMessage:
+		*d = raw
+		return true
 	case **int64:
 		if null {
 			return true
