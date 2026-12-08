@@ -230,8 +230,9 @@ func TestValidateTOML10OutputRejectsRedefinitions(t *testing.T) {
 		}
 	}
 	good := map[string]string{
-		"ancestor_dotted_subtable": "hooks.other = 1\n\n[hooks.state.k]\ntrusted_hash = \"sha256:a\"\n",
-		"array_of_tables":          "[[mcp_servers]]\nname = \"a\"\n\n[[mcp_servers]]\nname = \"b\"\n",
+		"ancestor_dotted_subtable":  "hooks.other = 1\n\n[hooks.state.k]\ntrusted_hash = \"sha256:a\"\n",
+		"array_of_tables":           "[[mcp_servers]]\nname = \"a\"\n\n[[mcp_servers]]\nname = \"b\"\n",
+		"array_of_tables_subtables": "[[a]]\n[a.b]\nx = 1\n[[a]]\n[a.b]\nx = 2\n",
 	}
 	for name, doc := range good {
 		if err := validateTOML10Output(doc); err != nil {

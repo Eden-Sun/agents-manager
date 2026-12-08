@@ -893,6 +893,168 @@
       "key": "/home/u/.codex/hooks.json:stop:0:0",
       "name": "l2_subtable_ordering",
       "output": "[z]\na = 1\n\n[a]\nb = 2\n\n[hooks.state.\"/home/u/.codex/hooks.json:stop:0:0\"]\ntrusted_hash = \"sha256:2222222222222222222222222222222222222222222222222222222222222222\"\n"
+    },
+    {
+      "changed": true,
+      "error": "",
+      "hash": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+      "input": "[[a]]\n[a.b]\nx = 1\n[[a]]\n[a.b]\nx = 2\n",
+      "key": "/home/u/.codex/hooks.json:stop:0:0",
+      "name": "l2r2_array_table_with_subtables",
+      "output": "[[a]]\n[a.b]\nx = 1\n[[a]]\n[a.b]\nx = 2\n\n[hooks.state.\"/home/u/.codex/hooks.json:stop:0:0\"]\ntrusted_hash = \"sha256:2222222222222222222222222222222222222222222222222222222222222222\"\n"
+    },
+    {
+      "changed": true,
+      "error": "",
+      "hash": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+      "input": "[[a]]\n[a.b]\nx = 1\n[[a]]\n[a.b]\nx = 2\n\n[hooks]\nfoo = 1\n",
+      "key": "/home/u/.codex/hooks.json:stop:0:0",
+      "name": "l2r2_array_table_with_subtables_and_hooks",
+      "output": "[[a]]\n[a.b]\nx = 1\n[[a]]\n[a.b]\nx = 2\n\n[hooks]\nfoo = 1\n\n[hooks.state.\"/home/u/.codex/hooks.json:stop:0:0\"]\ntrusted_hash = \"sha256:2222222222222222222222222222222222222222222222222222222222222222\"\n"
+    },
+    {
+      "changed": true,
+      "error": "",
+      "hash": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+      "input": "[hooks]\nstate.\"/home/u/.codex/hooks.json:stop:0:0\".other = 1\n[hooks.state.\"/home/u/.codex/hooks.json:stop:0:0\".sub]\nq = 1\n",
+      "key": "/home/u/.codex/hooks.json:stop:0:0",
+      "name": "l2r2_dotted_entry_followed_by_subtable",
+      "output": "[hooks]\nstate.\"/home/u/.codex/hooks.json:stop:0:0\".other = 1\nstate.\"/home/u/.codex/hooks.json:stop:0:0\".trusted_hash = \"sha256:2222222222222222222222222222222222222222222222222222222222222222\"\n[hooks.state.\"/home/u/.codex/hooks.json:stop:0:0\".sub]\nq = 1\n"
+    },
+    {
+      "changed": true,
+      "error": "",
+      "hash": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+      "input": "hooks . state . \"/home/u/.codex/hooks.json:stop:0:0\" . other = 1\n",
+      "key": "/home/u/.codex/hooks.json:stop:0:0",
+      "name": "l2r2_spaced_dotted_key_root",
+      "output": "hooks . state . \"/home/u/.codex/hooks.json:stop:0:0\" . other = 1\nhooks . state . \"/home/u/.codex/hooks.json:stop:0:0\" .trusted_hash = \"sha256:2222222222222222222222222222222222222222222222222222222222222222\"\n"
+    },
+    {
+      "changed": true,
+      "error": "",
+      "hash": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+      "input": "[hooks]\nstate . \"/home/u/.codex/hooks.json:stop:0:0\" . other = 1\n",
+      "key": "/home/u/.codex/hooks.json:stop:0:0",
+      "name": "l2r2_spaced_dotted_key_hooks",
+      "output": "[hooks]\nstate . \"/home/u/.codex/hooks.json:stop:0:0\" . other = 1\nstate . \"/home/u/.codex/hooks.json:stop:0:0\" .trusted_hash = \"sha256:2222222222222222222222222222222222222222222222222222222222222222\"\n"
+    },
+    {
+      "changed": false,
+      "error": "`hooks` in config.toml is not a table",
+      "hash": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+      "input": "[[hooks]]\na = 1\n",
+      "key": "/home/u/.codex/hooks.json:stop:0:0",
+      "name": "l2r2_array_hooks_err",
+      "output": ""
+    },
+    {
+      "changed": false,
+      "error": "`state` in config.toml is not a table",
+      "hash": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+      "input": "[[hooks.state]]\na = 1\n",
+      "key": "/home/u/.codex/hooks.json:stop:0:0",
+      "name": "l2r2_array_state_err",
+      "output": ""
+    },
+    {
+      "changed": false,
+      "error": "`/home/u/.codex/hooks.json:stop:0:0` in config.toml is not a table",
+      "hash": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+      "input": "[[hooks.state.\"/home/u/.codex/hooks.json:stop:0:0\"]]\na = 1\n",
+      "key": "/home/u/.codex/hooks.json:stop:0:0",
+      "name": "l2r2_array_entry_err",
+      "output": ""
+    },
+    {
+      "changed": false,
+      "error": "`hooks` in config.toml is not a table",
+      "hash": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+      "input": "hooks = [{ state = {} }]\n",
+      "key": "/home/u/.codex/hooks.json:stop:0:0",
+      "name": "l2r2_inline_array_hooks_err",
+      "output": ""
+    },
+    {
+      "changed": true,
+      "error": "",
+      "hash": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+      "input": "fruit.apple.color = \"red\"\n[fruit.apple.texture]\nsmooth = true\n",
+      "key": "/home/u/.codex/hooks.json:stop:0:0",
+      "name": "l2r2_fruit_dotted_then_subtable",
+      "output": "fruit.apple.color = \"red\"\n[fruit.apple.texture]\nsmooth = true\n\n[hooks.state.\"/home/u/.codex/hooks.json:stop:0:0\"]\ntrusted_hash = \"sha256:2222222222222222222222222222222222222222222222222222222222222222\"\n"
+    },
+    {
+      "changed": true,
+      "error": "",
+      "hash": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+      "input": "[hooks]\nstate.a.x = 1\n[hooks.state.\"/home/u/.codex/hooks.json:stop:0:0\"]\ntrusted_hash = \"sha256:1111111111111111111111111111111111111111111111111111111111111111\"\n",
+      "key": "/home/u/.codex/hooks.json:stop:0:0",
+      "name": "l2r2_dotted_state_sibling_then_entry",
+      "output": "[hooks]\nstate.a.x = 1\n[hooks.state.\"/home/u/.codex/hooks.json:stop:0:0\"]\ntrusted_hash = \"sha256:2222222222222222222222222222222222222222222222222222222222222222\"\n"
+    },
+    {
+      "changed": true,
+      "error": "",
+      "hash": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+      "input": "[other]\na = 1\n",
+      "key": "a.b.c:stop:0:0",
+      "name": "l2r2_quoted_key_with_dots",
+      "output": "[other]\na = 1\n\n[hooks.state.\"a.b.c:stop:0:0\"]\ntrusted_hash = \"sha256:2222222222222222222222222222222222222222222222222222222222222222\"\n"
+    },
+    {
+      "changed": true,
+      "error": "",
+      "hash": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+      "input": "[other]\na = 1\n",
+      "key": "/home/中文/hooks.json:stop:0:0",
+      "name": "l2r2_unicode_quoted_key_new",
+      "output": "[other]\na = 1\n\n[hooks.state.\"/home/中文/hooks.json:stop:0:0\"]\ntrusted_hash = \"sha256:2222222222222222222222222222222222222222222222222222222222222222\"\n"
+    },
+    {
+      "changed": true,
+      "error": "",
+      "hash": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+      "input": "[hooks.state.\"/home/中文/hooks.json:stop:0:0\"]\ntrusted_hash = \"sha256:old\"\n",
+      "key": "/home/中文/hooks.json:stop:0:0",
+      "name": "l2r2_unicode_quoted_key_update",
+      "output": "[hooks.state.\"/home/中文/hooks.json:stop:0:0\"]\ntrusted_hash = \"sha256:2222222222222222222222222222222222222222222222222222222222222222\"\n"
+    },
+    {
+      "changed": true,
+      "error": "",
+      "hash": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+      "input": "[hooks.state.\"other\"]\ntrusted_hash = \"sha256:a\"\n\n[hooks.state]\nfoo = 1\n",
+      "key": "/home/u/.codex/hooks.json:stop:0:0",
+      "name": "l2r2_subtable_before_parent_state",
+      "output": "[hooks.state.\"other\"]\ntrusted_hash = \"sha256:a\"\n\n[hooks.state.\"/home/u/.codex/hooks.json:stop:0:0\"]\ntrusted_hash = \"sha256:2222222222222222222222222222222222222222222222222222222222222222\"\n\n[hooks.state]\nfoo = 1\n"
+    },
+    {
+      "changed": true,
+      "error": "",
+      "hash": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+      "input": "[other]\na = 1\n",
+      "key": "a\tb:stop:0:0",
+      "name": "l2r2_key_with_tab",
+      "output": "[other]\na = 1\n\n[hooks.state.\"a\\tb:stop:0:0\"]\ntrusted_hash = \"sha256:2222222222222222222222222222222222222222222222222222222222222222\"\n"
+    },
+    {
+      "changed": true,
+      "error": "",
+      "hash": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+      "input": "[other]\na = 1\n",
+      "key": "",
+      "name": "l2r2_empty_key",
+      "output": "[other]\na = 1\n\n[hooks.state.\"\"]\ntrusted_hash = \"sha256:2222222222222222222222222222222222222222222222222222222222222222\"\n"
+    },
+    {
+      "changed": true,
+      "error": "",
+      "hash": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+      "input": "arr = [\n  1, # ] [ not real\n  2,\n]\n",
+      "key": "/home/u/.codex/hooks.json:stop:0:0",
+      "name": "l2r2_multiline_array_brackets_in_comment",
+      "output": "arr = [\n  1, # ] [ not real\n  2,\n]\n\n[hooks.state.\"/home/u/.codex/hooks.json:stop:0:0\"]\ntrusted_hash = \"sha256:2222222222222222222222222222222222222222222222222222222222222222\"\n"
     }
   ],
   "trust_hash": [
@@ -1197,6 +1359,30 @@
       "key": "/home/u/.codex/hooks.json:stop:0:0",
       "name": "l2_rm_no_tail_nl",
       "output": "[other]\na = 1\n"
+    },
+    {
+      "changed": true,
+      "error": "",
+      "input": "[[hooks.state.\"/home/u/.codex/hooks.json:stop:0:0\"]]\ntrusted_hash = \"sha256:1111111111111111111111111111111111111111111111111111111111111111\"\n",
+      "key": "/home/u/.codex/hooks.json:stop:0:0",
+      "name": "l2r2_rm_array_entry",
+      "output": ""
+    },
+    {
+      "changed": true,
+      "error": "",
+      "input": "[hooks]\nstate.\"/home/u/.codex/hooks.json:stop:0:0\".other = 1\n[hooks.state.\"/home/u/.codex/hooks.json:stop:0:0\".sub]\nq = 1\n",
+      "key": "/home/u/.codex/hooks.json:stop:0:0",
+      "name": "l2r2_rm_dotted_with_subtable",
+      "output": "[hooks]\n"
+    },
+    {
+      "changed": true,
+      "error": "",
+      "input": "[hooks.state.\"a.b.c:stop:0:0\"]\ntrusted_hash = \"sha256:a\"\n[after]\nx = 1\n",
+      "key": "a.b.c:stop:0:0",
+      "name": "l2r2_rm_key_with_dots",
+      "output": "[after]\nx = 1\n"
     }
   ]
 }
