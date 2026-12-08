@@ -4,6 +4,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	qm "github.com/Eden-Sun/agents-manager/godaemon/internal/quota"
 )
 
 func tm(t *testing.T, s string) time.Time {
@@ -168,5 +170,43 @@ func TestAnAuthFailureIsTerminalOnTheFirstAttempt(t *testing.T) {
 	}
 	if auth, _ := (Miss{Kind: MissFailed, Message: "timeout"}).Describe(); auth {
 		t.Fatal("a plain failure must not be auth")
+	}
+}
+
+func TestMarkOfReadsOnlyAUsableSevenDayReset(t *testing.T) {
+	if _, ok := MarkOf(nil); ok {
+		t.Fatal("no window is no mark")
+	}
+	if _, ok := MarkOf(&qm.Window{}); ok {
+		t.Fatal("a window without a reset is no mark")
+	}
+	bad := "not-a-time"
+	if _, ok := MarkOf(&qm.Window{ResetsAt: &bad}); ok {
+		t.Fatal("an unparseable reset is no mark")
+	}
+	good := kickReset
+	m, ok := MarkOf(&qm.Window{ResetsAt: &good})
+	if !ok || m.Raw != kickReset {
+		t.Fatalf("got %+v %v", m, ok)
+	}
+}
+
+func TestFirstMarkUsesOnlyTheFirstRow(t *testing.T) {
+	if _, ok := FirstMark(nil); ok {
+		t.Fatal("no rows is no mark")
+	}
+	good := "2026-12-12T10:00:00.000Z"
+	later := kickReset
+	rows := []KeyedQuota{
+		{Key: "a", Quota: qm.Quota{}},
+		{Key: "b", Quota: qm.Quota{SevenDay: &qm.Window{ResetsAt: &good}}},
+	}
+	if _, ok := FirstMark(rows); ok {
+		t.Fatal("the first row without a reset decides; the second row must not be used")
+	}
+	rows[0].Quota.SevenDay = &qm.Window{ResetsAt: &later}
+	m, ok := FirstMark(rows)
+	if !ok || m.Raw != kickReset {
+		t.Fatalf("got %+v %v", m, ok)
 	}
 }

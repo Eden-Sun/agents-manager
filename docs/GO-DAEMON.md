@@ -696,7 +696,8 @@ OOXML 與 multipart 各以 Rust 原函式（直接編譯 `portal_ooxml.rs`、`mu
 | `reset_credit_expiry::tick` | `TickCreditExpiry` | 告警出口為消費端介面 `CreditExpiryAlerts`；去重由出口的 `INSERT OR IGNORE` 語意承擔 |
 | `reset_credit_expiry::spawn_ticker` | `RunCreditExpiryTicker` | 注入 `ports.Clock`；先跑一輪再等 `every`（Rust `interval` 以上一輪開始計時，差距可忽略） |
 | `agy_kickstart::{Mark, step, confirmed, after_confirm, lightest_flash, Miss, taipei, place, push_tag}` | `Mark`、`StepKickstart`、`ConfirmedReset`、`AfterConfirm`、`LightestFlash`、`Miss`、`KickTaipei`、`KickPlace`、`KickPushTag` | 常數 `KickTick`／`KickTimeout`／`KickGrace`／`KickRetry`／`KickMaxTry`／`KickKeep` |
-| `claude_login_expiry::{parse_refresh_token_expires_at, expiry_stage, merge_expiries, expiries_from_cache, collect_local_accounts, build_remote_batch_script, parse_remote_batch_output}` | `ParseRefreshTokenExpiresAt`、`ExpiryStageOf`、`MergeExpiries`、`ExpiriesFromCache`、`CollectLocalAccounts`、`BuildRemoteBatchScript`、`ParseRemoteBatchOutput` | 遠端腳本逐位元組對齊 Rust（見「已知差異」第 1 點）；JSON 解碼走 `serdejson` |
+| `agy_kickstart::{mark_of, first_mark}` | `MarkOf`、`FirstMark` | 只看第一列的 7d 重置；無法解析即無標記 |
+| `claude_login_expiry::{parse_refresh_token_expires_at, expiry_stage, merge_expiries, expiries_from_cache, collect_local_accounts, build_remote_batch_script, parse_remote_batch_output}` | `ParseRefreshTokenExpiresAt`、`ExpiryStageOf`、`MergeExpiries`、`ExpiriesFromCache`、`CollectLocalAccounts`、`BuildRemoteBatchScript`、`ParseRemoteBatchOutput` | 遠端腳本逐位元組對齊 Rust（見「已知差異」第 1 點；位元組比對見下）；shell 引號用 `internal/hosts.SHQuote`，與 Rust `am_base::hosts::sh_quote` 一致（永遠單引號）；JSON 解碼走 `serdejson` |
 | `quota_grok::{should_probe_grok, is_login_screen}` | `ShouldProbeGrok`、`IsGrokLoginScreen` | 登入畫面比對為 ASCII 小寫後子字串 |
 | `quota_agy::{superseded_next, identity_fail_plan, starts_backoff, agy_identity_names}`、常數 | `SupersededNextStep`、`IdentityFailPlanOf`、`AgyStartsBackoff`、`AgyIdentityNames`、`Agy*` 常數 | |
 
@@ -706,6 +707,8 @@ OOXML 與 multipart 各以 Rust 原函式（直接編譯 `portal_ooxml.rs`、`mu
 1. **Rust 遠端腳本的 python 分支會失效（Rust 既有缺陷，Go 逐位元組保留）**：`build_remote_batch_script` 以 `\` 續行寫 Python 原始碼，Rust 續行會吃掉下一行的前導空白，於是 `for` 迴圈本體不再縮排，`python3` 直接 `IndentationError`，之後的 `exit 0` 讓遠端回空輸出，`parse_remote_batch_output` 回 `None`。有 `python3` 的遠端主機讀不到到期日；只有沒有 python3 而有 jq 的主機會走 shell 分支。已用 `/bin/sh -c` 跑產出的腳本實機驗證：python3 段報 `IndentationError`（一次性探針，未留在測試中）。修正須另開 Rust 單（改用 raw string 或 `concat!`），Go 在那一單同步改。
 2. 登入畫面與 Grok 的 `to_ascii_lowercase` 一致，只轉 ASCII 大寫。
 3. 閏秒、西元萬年等現實不會出現的時間輸入不特別處理（`parseUTC` 取 `rstime` 的瞬時值）。
+
+遠端批次腳本的位元組比對：`testdata/remote_batch_{mixed,force,quoting,empty}.sh` 由 Rust oracle 產生。oracle 是 `claude_login_expiry.rs` 的 `build_remote_batch_script` 原文（僅把 `crate::hosts::sh_quote` 換成同內容的本地 `sh_quote`，即 `am_base::hosts::sh_quote` 的 `'…'` 與 `'\''` 規則），存於 `testdata/remote_batch_oracle.rs.txt`。重產方式：複製為 `.rs`，`rustc -O` 編譯後以 `./oracle <no|force> <帳號> <目錄> <上次mtime> …` 印出（`mtime` 留空表示無）。
 
 未移植（後續單）：`quota.rs`（撞限判定 `try_limit_hit_for_bot`、`limit_hits_for_bots`、`refresh_codex*`、`spawn_codex_poller`；需 App、DB、hosts、herdr）、`quota_claude.rs`（`refresh_claude`、`force_probe`、probe 工作區，需 herdr probe 地基）、`quota_grok.rs` 的 `refresh_grok*` 與 `spawn_grok_poller`、`quota_agy.rs` 的 refresh／登出／backoff map／identity 探測（需 tools 偵測與 hosts fence）、`reset_credit::redeem`（需 `codex_rpc_in` 與 quota 刷新）、`reset_credit::held_codex_bots`（DB）、`claude_login_expiry::read_local_expiry` 與 `refresh_host*`（LocalFS／HostExec 與 fence）、`agy_kickstart` 的 DB（`claim`、`settle`、`prune`、`migrate`）與 `tick_host`／`run_one`、`login_assist`（需 lcaux 與 pane 讀取）、`identity_env`（待 `config.expand_home` 與 `tools.valid_env_name` 的共用版）。
 

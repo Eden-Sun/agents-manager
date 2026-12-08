@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/hosts"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
 )
 
@@ -187,26 +188,6 @@ func optEqual(a *string, bHas bool, b string) bool {
 	return bHas && *a == b
 }
 
-func shQuote(s string) string {
-	if s != "" && allSafeShellBytes(s) {
-		return s
-	}
-	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
-}
-
-func allSafeShellBytes(s string) bool {
-	for i := 0; i < len(s); i++ {
-		c := s[i]
-		switch {
-		case c >= 'a' && c <= 'z', c >= 'A' && c <= 'Z', c >= '0' && c <= '9':
-		case strings.IndexByte("-_./:=@+", c) >= 0:
-		default:
-			return false
-		}
-	}
-	return true
-}
-
 func BuildRemoteBatchScript(dirs map[string]string, prev map[string]AccountCredCache, force bool) string {
 	var b strings.Builder
 	b.WriteString("set --")
@@ -217,7 +198,7 @@ func BuildRemoteBatchScript(dirs map[string]string, prev map[string]AccountCredC
 				prevMt = *c.Mtime
 			}
 		}
-		b.WriteString(" " + shQuote(account) + " " + shQuote(dirs[account]) + " " + shQuote(prevMt))
+		b.WriteString(" " + hosts.SHQuote(account) + " " + hosts.SHQuote(dirs[account]) + " " + hosts.SHQuote(prevMt))
 	}
 	b.WriteString("\n")
 	b.WriteString(remoteBatchBody)
