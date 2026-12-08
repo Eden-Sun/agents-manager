@@ -161,20 +161,3 @@ func TestValidEnvName(t *testing.T) {
 		}
 	}
 }
-
-func TestExpandHome(t *testing.T) {
-	cases := map[string]string{
-		"~":                "/h",
-		"~/.x":             "/h/.x",
-		"${HOME}/a":        "/h/a",
-		"$HOME/.codex-cx2": "/h/.codex-cx2",
-		"$HOMEX/a":         "$HOMEX/a",
-		"/abs/$HOME_LIKE":  "/abs/$HOME_LIKE",
-		"plain":            "plain",
-	}
-	for in, want := range cases {
-		if got := expandHome(in, "/h"); got != want {
-			t.Fatalf("expandHome(%q) = %q, want %q", in, got, want)
-		}
-	}
-}

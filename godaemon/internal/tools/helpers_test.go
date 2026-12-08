@@ -69,9 +69,15 @@ type fakeAuth struct {
 	homeCalled int
 }
 
-func (a *fakeAuth) IsCurrent(_ context.Context, _ ports.HostFence) bool { return a.current }
+func (a *fakeAuth) PortMode() ports.Mode { return ports.ModeReplay }
 
-func (a *fakeAuth) ClaimPublish(_ ports.HostFence) bool { return a.claimable }
+func (a *fakeAuth) IsCurrent(_ context.Context, _ ports.HostFence) (bool, error) {
+	return a.current, nil
+}
+
+func (a *fakeAuth) ClaimPublish(_ context.Context, _ ports.HostFence) (bool, error) {
+	return a.claimable, nil
+}
 
 func (a *fakeAuth) Home(_ context.Context, _ ports.HostFence) (string, error) {
 	a.homeCalled++

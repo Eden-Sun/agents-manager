@@ -47,7 +47,7 @@ func identOutBlock(name, body string) string {
 	return "AM_IDENT_BEGIN " + name + "\nAM_IDENT_OUT " + strings.ReplaceAll(body, "\n", "\nAM_IDENT_OUT ") + "\nAM_IDENT_RC " + name + " 0\nAM_IDENT_END " + name + "\n"
 }
 
-func localDeps(exec ports.HostExecPort, auth Authority, cfg []Identity) Deps {
+func localDeps(exec ports.HostExecPort, auth ports.HostAuthority, cfg []Identity) Deps {
 	return Deps{
 		Exec:   exec,
 		Auth:   auth,

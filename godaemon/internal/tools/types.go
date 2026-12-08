@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 )
 
@@ -64,34 +65,32 @@ type HostTools struct {
 	CheckedAt       string                  `json:"checked_at"`
 }
 
-type Identity struct {
-	Name string
-	Kind string
-	Host string
-	Env  map[string]string
-	Args []string
-}
+type Identity = config.IdentityCfg
 
-func (i Identity) Hostless() bool {
+func Hostless(i Identity) bool {
 	return trimSpace(i.Host) == ""
 }
 
-func (i Identity) HostOrLocal() string {
+func HostOrLocal(i Identity) string {
 	if h := trimSpace(i.Host); h != "" {
 		return h
 	}
 	return LocalHost
 }
 
-type Authority interface {
-	IsCurrent(ctx context.Context, fence ports.HostFence) bool
-	ClaimPublish(fence ports.HostFence) bool
-	Home(ctx context.Context, fence ports.HostFence) (string, error)
+func authCurrent(ctx context.Context, auth ports.HostAuthority, fence ports.HostFence) bool {
+	ok, err := auth.IsCurrent(ctx, fence)
+	return err == nil && ok
+}
+
+func authClaim(ctx context.Context, auth ports.HostAuthority, fence ports.HostFence) bool {
+	ok, err := auth.ClaimPublish(ctx, fence)
+	return err == nil && ok
 }
 
 type Deps struct {
 	Exec   ports.HostExecPort
-	Auth   Authority
+	Auth   ports.HostAuthority
 	Config func(ctx context.Context) []Identity
 	Cache  *Cache
 	Now    func() string

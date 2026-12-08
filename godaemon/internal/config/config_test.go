@@ -72,6 +72,8 @@ func TestExpandHome(t *testing.T) {
 		"~user/a":         "~user/a",
 		"/abs/$HOME/b":    "/abs//home/u/b",
 		"$HOME/a:$HOME/b": "/home/u/a:/home/u/b",
+		"/abs/$HOME_LIKE": "/abs/$HOME_LIKE",
+		"plain":           "plain",
 		"":                "",
 	}
 	for in, want := range cases {

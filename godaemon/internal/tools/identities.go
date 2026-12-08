@@ -115,13 +115,13 @@ func MergeIdentities(config []Identity, host string, shell []Identity, shellKnow
 		out = append(out, SourcedIdentity{Identity: i, Source: src})
 	}
 	for _, i := range config {
-		if !i.Hostless() && i.HostOrLocal() == host {
+		if !Hostless(i) && HostOrLocal(i) == host {
 			push(i, SourceConfig)
 		}
 	}
 	if host == LocalHost {
 		for _, i := range config {
-			if i.Hostless() {
+			if Hostless(i) {
 				push(i, SourceConfig)
 			}
 		}
@@ -133,7 +133,7 @@ func MergeIdentities(config []Identity, host string, shell []Identity, shellKnow
 	}
 	if host != LocalHost {
 		for _, i := range config {
-			if !i.Hostless() {
+			if !Hostless(i) {
 				continue
 			}
 			if !shellKnown && contains(ShellIdentityNames, i.Name) {
@@ -204,39 +204,6 @@ func ValidEnvName(k string) bool {
 		}
 	}
 	return true
-}
-
-func expandHome(value, home string) string {
-	var out string
-	switch {
-	case value == "~":
-		out = home
-	case strings.HasPrefix(value, "~/"):
-		out = home + "/" + value[2:]
-	default:
-		out = value
-	}
-	out = strings.ReplaceAll(out, "${HOME}", home)
-	var b strings.Builder
-	const word = "HOME"
-	for i := 0; i < len(out); {
-		if out[i] == '$' && strings.HasPrefix(out[i+1:], word) {
-			end := i + 1 + len(word)
-			boundary := end >= len(out) || !isIdentByte(out[end])
-			if boundary {
-				b.WriteString(home)
-				i = end
-				continue
-			}
-		}
-		b.WriteByte(out[i])
-		i++
-	}
-	return b.String()
-}
-
-func isIdentByte(c byte) bool {
-	return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '_'
 }
 
 func sortedKeys(m map[string]string) []string {

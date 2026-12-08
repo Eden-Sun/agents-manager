@@ -205,7 +205,7 @@ Go 入口（`server.New`）對 Rust 的 URI 解析器不收的 request target �
 | `am_ports::TurnEvents` | `TurnEvents` | `FakeTurnEvents` | 內部回合完成／投遞事件 |
 | `am_ports::HostRuntime`、`capabilities::HerdrRoutes` | `HostRuntime` | `FakeHostRuntime` | `HostFence` 與 bot/run session 路由 |
 | `am_base::hosts::HostFence` 的權威查詢（`is_current`、`claim_publish`、`home_for_fence`） | `HostAuthority`（`IsCurrent`/`ClaimPublish`/`Home`）；`HostFence` 新增 `Ticket`（對照 Rust 的 ticket，只升不降） | `FakeHostAuthority` | `ClaimPublish` 須在持有被發布狀態的鎖內呼叫；`Home` 遠端讀不到就回錯，不借用本機 HOME（P3-0i） |
-| `am_config::expand_home` | `config.ExpandHome`（`internal/config`，非 ports） | 純函式，表格測試 | `internal/api/lineage` 的私有副本已改用此函式（P3-0i）；`internal/tools` 隨 go/2423 合併時一併換 |
+| `am_config::expand_home` | `config.ExpandHome`（`internal/config`，非 ports） | 純函式，表格測試 | `internal/api/lineage` 與 `internal/tools` 的私有副本已改用此函式（P3-0i）；`internal/tools` 的 `Identity` 改為 `config.IdentityCfg` 的別名，`Authority` 改用 `ports.HostAuthority`（錯誤視為非權威，fail closed） |
 | `internal/herdr` 實戰操作＋`events.subscribe` | `HerdrPort`、`HerdrSubscription`（pane/agent/workspace/tab/subscribe） | `FakeHerdrPort`、`FakeHerdrSubscription` | 支援畫面佇列（busy→idle）、錯誤佇列與鎖內有序 `CallLog` |
 | `am_ports::{RunPaneReader, StyledRunPaneReader}` | `RunPaneReader`、`StyledRunPaneReader` | `FakeRunPaneReader` | 支援佇列回傳純文字／ANSI 畫面 |
 | 遠端 SSH／本機 shell 執行與私有檔讀寫 | `HostExecPort`（`Exec`/`WritePrivateFile`/`ReadFile`） | `FakeHostExecPort` | 對應 `hosts` SSH 與 `SetupShareServices` 寫檔；正式實作見下節（P3-0j）|

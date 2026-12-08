@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hosts"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 )
@@ -39,20 +40,20 @@ func (c *Cache) snapshot(host string) (HostTools, bool) {
 	return out, true
 }
 
-func (c *Cache) Publish(ctx context.Context, auth Authority, host string, ht HostTools, fence ports.HostFence) bool {
+func (c *Cache) Publish(ctx context.Context, auth ports.HostAuthority, host string, ht HostTools, fence ports.HostFence) bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if !auth.IsCurrent(ctx, fence) || !auth.ClaimPublish(fence) {
+	if !authCurrent(ctx, auth, fence) || !authClaim(ctx, auth, fence) {
 		return false
 	}
 	c.hosts[host] = &ht
 	return true
 }
 
-func (c *Cache) write(ctx context.Context, auth Authority, host string, fence ports.HostFence, fn func(ht *HostTools) bool) bool {
+func (c *Cache) write(ctx context.Context, auth ports.HostAuthority, host string, fence ports.HostFence, fn func(ht *HostTools) bool) bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if !auth.IsCurrent(ctx, fence) {
+	if !authCurrent(ctx, auth, fence) {
 		return false
 	}
 	ht, ok := c.hosts[host]
@@ -121,7 +122,7 @@ func detectIdentities(ctx context.Context, d Deps, host string, fence ports.Host
 		}
 		return out
 	}
-	if !d.Auth.IsCurrent(ctx, fence) {
+	if !authCurrent(ctx, d.Auth, fence) {
 		return map[string]IdentityInfo{}
 	}
 	dirOf := func(i Identity) *string {
@@ -129,7 +130,7 @@ func detectIdentities(ctx context.Context, d Deps, host string, fence ports.Host
 		if !ok {
 			return nil
 		}
-		s := expandHome(v, home)
+		s := config.ExpandHome(v, home)
 		return &s
 	}
 	out := make(map[string]IdentityInfo, len(all))
@@ -162,7 +163,7 @@ func detectIdentities(ctx context.Context, d Deps, host string, fence ports.Host
 		env := make(map[string]string)
 		for k, v := range i.Env {
 			if ValidEnvName(k) {
-				env[k] = expandHome(v, home)
+				env[k] = config.ExpandHome(v, home)
 			}
 		}
 		items = append(items, IdentityProbe{Name: i.Name, Kind: i.Kind, Bin: *bin, Env: env, Args: args})
@@ -229,7 +230,7 @@ func EnsureAgyShadowHome(ctx context.Context, exec ports.HostExecPort, fence por
 	if !ok {
 		return nil
 	}
-	dir := expandHome(raw, realHome)
+	dir := config.ExpandHome(raw, realHome)
 	if dir == realHome {
 		return nil
 	}
@@ -254,11 +255,11 @@ type RecheckOutcome struct {
 
 func RecheckIdentityLogin(ctx context.Context, d Deps, host, name string, fence ports.HostFence) RecheckOutcome {
 	var out RecheckOutcome
-	if !d.Auth.IsCurrent(ctx, fence) {
+	if !authCurrent(ctx, d.Auth, fence) {
 		return out
 	}
 	idn, ok := d.identityForHostCached(ctx, host, name)
-	if !ok || !d.Auth.IsCurrent(ctx, fence) {
+	if !ok || !authCurrent(ctx, d.Auth, fence) {
 		return out
 	}
 	args := ClaudeLoginArgs
@@ -277,13 +278,13 @@ func RecheckIdentityLogin(ctx context.Context, d Deps, host, name string, fence 
 		slog.Warn("skipping identity login recheck because the host HOME is unreadable", "host", host, "identity", name, "error", err)
 		return out
 	}
-	if !d.Auth.IsCurrent(ctx, fence) {
+	if !authCurrent(ctx, d.Auth, fence) {
 		return out
 	}
 	script := ""
 	for _, k := range sortedKeys(idn.Env) {
 		if ValidEnvName(k) {
-			script += "export " + k + "=" + hosts.SHQuote(expandHome(idn.Env[k], home)) + "\n"
+			script += "export " + k + "=" + hosts.SHQuote(config.ExpandHome(idn.Env[k], home)) + "\n"
 		}
 	}
 	quoted := make([]string, 0, len(args))
@@ -324,7 +325,7 @@ func RecheckIdentityLogin(ctx context.Context, d Deps, host, name string, fence 
 	if out.Changed {
 		out.NotifyLoggedIn = *loggedIn
 	}
-	if !d.Auth.IsCurrent(ctx, fence) {
+	if !authCurrent(ctx, d.Auth, fence) {
 		return out
 	}
 	if *loggedIn && idn.Kind == claudeKind {
