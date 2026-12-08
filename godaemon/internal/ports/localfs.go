@@ -39,6 +39,7 @@ type LocalFS interface {
 	OpenFollow(ctx context.Context, path string) (FileHandle, error)
 	StatIdentity(ctx context.Context, path string) (FileStat, error)
 	Readlink(ctx context.Context, path string) (string, error)
+	Canonicalize(ctx context.Context, path string) (string, error)
 	Chmod(ctx context.Context, path string, mode fs.FileMode) error
 	MkdirAll(ctx context.Context, path string, perm fs.FileMode) error
 	Rename(ctx context.Context, oldPath, newPath string) error

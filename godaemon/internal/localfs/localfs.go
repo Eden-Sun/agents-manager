@@ -76,6 +76,16 @@ func (*FS) Lstat(ctx context.Context, path string) (fs.FileInfo, error) {
 	return os.Lstat(path)
 }
 
+func (*FS) Canonicalize(ctx context.Context, path string) (string, error) {
+	if err := ctxErr(ctx); err != nil {
+		return "", err
+	}
+	if !filepath.IsAbs(path) {
+		return "", &fs.PathError{Op: "canonicalize", Path: path, Err: fs.ErrInvalid}
+	}
+	return filepath.EvalSymlinks(path)
+}
+
 func (*FS) Readlink(ctx context.Context, path string) (string, error) {
 	if err := ctxErr(ctx); err != nil {
 		return "", err
