@@ -324,7 +324,7 @@ Go 入口（`server.New`）對 Rust 的 URI 解析器不收的 request target �
 | `am_supervisor::relay_auth::RelayTokenVerify` | **P3-3e**（`supervisor/responder`） | relay token 驗證介面 |
 | `am_lifecycle::lifecycle::api_bot_port::ApiBotPort`（含五組錯誤 enum 與 `ApiNativeStartMode`/`ApiBeginStopResult`/`ApiRunStopProof`） | **P3-4f**（`apibot/runtime`） | 型別緊耦合 `api_bot` 狀態機，避免在 P3-0a 提前失真 |
 | `am_lifecycle::ingress_ports::{TurnCommands, TurnConnOps, MessageTxOps, TurnFenceOps, QuotaCommands, SupervisorSignals, SupervisorRepo, BotOpsRepo, HandoffRepo, HandoffConnRepo, BotOpsPort, HostSidePort, ProviderPort, ApiPort, ReconcileCommands, IngressCommands}` | **P3-4n**（`internal/api/core`） | 屬 HTTP ingress 門面命令介面 |
-| `login_prompt::LoginNeeded`、`models::ModelsCache` | **P3-4k**–**P3-4l**（`runners/quota`、`runners/aux`） | 屬記憶體登入／模型快取，隨對應 runner 補入 |
+| `login_prompt::LoginNeeded` | **P3-4k**（`runners/quota`） | 屬記憶體登入狀態，隨 quota runner 補入；`models::ModelsCache` 已於 P3-4l-0 移入 `runners/runaux` |
 
 ## 核心表查詢與寫入層（P3-1i，`internal/db`）
 
@@ -696,3 +696,39 @@ OOXML 與 multipart 各以 Rust 原函式（直接編譯 `portal_ooxml.rs`、`mu
 | `lifecycle::screen::grok_limit_hit_line` | `internal/lifecycle/screen.GrokLimitHitLine` | |
 
 狀態機部分需要先移植（Go 尚無）：`turn_controller`（收尾 CAS；切單表排在 P3-2p，而 2p 相依本單）、`fence`、`hook_inbox::accept`、`turn_close`、`agy_busy`、`resume_context`、`spawn_hints` 的寫入、`agent_relay`、`compacting`、`session_paused`、`agy_support` 的 statusLine、`agy_insert::confirm_by_input`、`compaction::record`、`transcript_read`／`transcript_user_text`／`starter_origin_at`、`claude_child_log::is_cli_echo`、`relay_watch::sender_turn_at`、`poller::insert_external_turn`、`codex_session_log`。`remember_prompt`／`prompt_of_turn`、`terminal_interrupted`、`settle_interrupt_echo` 已在 `lifecycle/stop`（P3-2n）。本機 spool 重放另需 `ports.LocalFS` 的追加寫入與 `hook_cmd::lock_spool_dir` 的目錄鎖。
+
+
+## P3 模型清單 runner（P3-4l，`internal/runners/runaux`）
+
+套件名用 `runaux`（`aux` 是 Windows 保留字）。App 狀態不進 appstate：以消費端小介面表達（`HostTable`、`ToolLookup`、`KindPrefs`、`ModelFiles`、`AgyPanePort`、`ClaudeModelsAPI`、`ClaudeKeySource`、`PushSink`），由接線單組裝。外部 I/O 一律走 `ports`（`HostExecPort`、`StdioSpawner`、`LocalFS`、`Clock`、`BgTasks`）。JSON 走 `serdejson`，TOML 走 BurntSushi/toml，時間戳走 `db.Now`。
+
+### 已移植（P3-4l-0、P3-4l-a）
+
+| Rust 來源 | Go | 備註 |
+|---|---|---|
+| `am-base/src/models.rs`：`rpc_lines`、`find_response`、`codex_models_from_rpc`、`agy_model_allowed`、`agy_is_orchestrator`、`agy_models_from_text`／`_from_screen`、`agy_models_script`、`agy_static_models`、`remap_deprecated_model`、`canonical_model` | `models_parse.go` | 行為 1:1；`agy_models_from_text` 的預設排序與 Rust `sort_by_key` 穩定排序一致 |
+| 同上：`grok_models_from_text`、`enrich_grok_models`、`grok_default_effort_from_config`、`codex_apply_identity_config` | `models_config.go` | `pointer` 只走物件鍵（清單的 `reasoning_efforts` 路徑沒有陣列索引） |
+| 同上：`parse_claude_effort_settings`、`parse_claude_default_model`、`claude_*`（builtin、global、current id、override、account、alias）、`claude_static_models` | `claude_models.go` | `claude_effort_override` 依鍵排序走訪，大小寫不同的重複鍵結果固定 |
+| 同上：`home_env_prefix`、`home_file_expr`、`optional_cat_script`、`CACHE_TTL`、`ModelsCache` | `shell.go`、`cache.go` | 快取時間走 `ports.Clock.Since` |
+| `runners/models.rs`：`fetch`、`list`、identity home、codex RPC（本機 `StdioSpawner`、遠端 `HostExec`）、agy／grok／claude 分支、最後抓到檔（含 `ag0` 檔名遷移、他台借用） | `models.go`、`models_files.go` | agy pane 探測走 `AgyPanePort`；未接線時退回寫死清單 |
+| `runners/models_refresh.rs`：退避、single-flight、限流、併發上限、逾時、卡住重排、`OnCacheMiss` | `models_refresh.go` | 排程用 `BgTasks`；時間用 `ports.Clock`（Mono） |
+| `runners/new_models.rs`：`scan`、`absorb`、`notice`、codex 聯集、claude 分頁、`parse_page`、seen 檔、推播 | `new_models.go` | Anthropic HTTP 由 `ClaudeModelsAPI` 承接（適配器待接線）；金鑰讀取經 `ClaudeKeySource` |
+
+### 尚未移植（小型純函式，待地基）
+
+- `model_effort_from_argv`、`fast_from_argv`、`grok_title_model_effort`、`grok_composer_fragment`、`grok_effort_from_screen`：依賴 `config::normalize_effort`（config 地基未有 Go 版）。
+- `agy_model_with_effort`、`agy_footer_*`、`agy_display_name_to_slug`、`agy_model_fallback`：屬 quota_agy 與 agy 畫面判讀，隨對應單補入。
+- 測試 `a_hung_login_shell_probe_times_out_and_is_reaped`：需要真實 login shell 與行程樹，屬整合測試，等接線後在整合環境補。
+
+### 已知差異與地基缺口
+
+- `ports.LocalFS` 沒有 `MkdirAll`：`ModelFiles` 在本套件內自行擴充，真實實作（`localfs.FS` 加上目錄建立）由接線單補；屬地基缺口，待 lead 開補單。
+- `tools` 內的 `expandHome` 未匯出，本套件另有同義的 `expandHome`（`models.go`）；待地基單匯出後改用共用版。
+- Rust 的 `tracing` 記錄（退避失敗、agy 探測失敗、金鑰缺漏）未移植：目前沒有 Go 的記錄埠。
+- Windows 專用分支（`save_last_known` 的 `write_atomic`、本機讀檔、`windows_env`）未移植；`ports` 在 Windows 上本來就拒絕原子私有寫入（P3-0j）。
+- claude 強度清單暫為套件內常數（`claudeEfforts`），之後改讀 config 地基。
+
+### 測試對照
+
+Rust 測試（`am-base` 的 `models.daemon-tests-tests.rs` 與 `runners/models.rs`、`models_refresh.rs`、`new_models.rs` 的 `#[cfg(test)]`）逐一轉譯到 `models_parse_test.go`、`models_test.go`、`models_refresh_test.go`、`new_models_test.go`。依賴 `testing::env` 或真實行程的 Rust 測試以 `fakes_test.go` 替代，行為斷言不變。Go 測試不讀 repo 內的 Rust 原始碼，因此 `scripts/ci-rules.tsv` 不需新增列。
+
