@@ -6,7 +6,6 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
-	"os"
 	"strings"
 	"sync"
 	"unicode/utf8"
@@ -14,11 +13,6 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/apierr"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
-)
-
-const (
-	groupsEnv = "AM_GO_P2_GROUPS"
-	group     = "lineage"
 )
 
 type call struct {
@@ -52,20 +46,11 @@ func writePool(dataDir string) (*sql.DB, error) {
 	return w, nil
 }
 
-func enabled() bool {
-	for _, g := range strings.Split(os.Getenv(groupsEnv), ",") {
-		if strings.TrimSpace(g) == group {
-			return true
-		}
-	}
-	return false
-}
-
 func serve(ep endpoint) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		d := *deps.Current()
 		id := r.PathValue("id")
-		if !enabled() || !utf8.ValidString(id) || !utf8.ValidString(r.PathValue("claim_id")) {
+		if !deps.P2GroupEnabled("lineage") || !utf8.ValidString(id) || !utf8.ValidString(r.PathValue("claim_id")) {
 			deps.Proxy(w, r)
 			return
 		}
