@@ -5,9 +5,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"strings"
 	"time"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hosts"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
@@ -179,7 +181,7 @@ func (m *Models) identityHome(ctx context.Context, host string, identity *string
 	if err != nil {
 		return nil, err
 	}
-	expanded := expandHome(dir, home)
+	expanded := config.ExpandHome(dir, home)
 	return &expanded, nil
 }
 
@@ -211,7 +213,15 @@ func (m *Models) agyModelList(ctx context.Context, host string, identity *string
 		return "static", AgyStaticModels(), nil
 	}
 	models, err := m.Pane.AgyModelsOnPane(ctx, host, exe, home)
-	if err != nil || len(models) == 0 {
+	if err != nil {
+		name := ""
+		if identity != nil {
+			name = *identity
+		}
+		slog.Debug("agy models pane probe failed; falling back to the last known list", "host", host, "identity", name, "error", err.Error())
+		return "static", AgyStaticModels(), nil
+	}
+	if len(models) == 0 {
 		return "static", AgyStaticModels(), nil
 	}
 	return "agy-cli", models, nil
@@ -358,35 +368,4 @@ func (m *Models) List(ctx context.Context, host, kind string, identity *string, 
 	m.Cache.Evict()
 	m.Cache.Put(key, v)
 	return v, nil
-}
-
-func expandHome(value, home string) string {
-	var out string
-	switch {
-	case value == "~":
-		out = home
-	case strings.HasPrefix(value, "~/"):
-		out = home + "/" + value[2:]
-	default:
-		out = value
-	}
-	out = strings.ReplaceAll(out, "${HOME}", home)
-	var b strings.Builder
-	for i := 0; i < len(out); {
-		if out[i] == '$' && strings.HasPrefix(out[i+1:], "HOME") {
-			end := i + 1 + len("HOME")
-			if end >= len(out) || !isIdentByte(out[end]) {
-				b.WriteString(home)
-				i = end
-				continue
-			}
-		}
-		b.WriteByte(out[i])
-		i++
-	}
-	return b.String()
-}
-
-func isIdentByte(c byte) bool {
-	return c == '_' || c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z'
 }
