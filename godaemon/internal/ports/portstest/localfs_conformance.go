@@ -451,6 +451,31 @@ func RunLocalFSConformance(t *testing.T, newFixture func(t *testing.T) LocalFSFi
 		}
 	})
 
+	t.Run("CanonicalizeResolvesLinksAndRefusesMissingOrRelativePaths", func(t *testing.T) {
+		fsys, root, _ := newCase(t)
+		dir := filepath.Join(root, "canon", "real")
+		if err := fsys.MkdirAll(ctx, dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		file := filepath.Join(dir, "f")
+		if err := fsys.WriteFileAtomic(ctx, file, []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		base, err := fsys.Canonicalize(ctx, root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, err := fsys.Canonicalize(ctx, file); err != nil || got != filepath.Join(base, "canon", "real", "f") {
+			t.Fatalf("canonicalize = %q, %v", got, err)
+		}
+		if _, err := fsys.Canonicalize(ctx, filepath.Join(dir, "missing")); !errors.Is(err, fs.ErrNotExist) {
+			t.Fatalf("missing err = %v", err)
+		}
+		if _, err := fsys.Canonicalize(ctx, "relative"); err == nil {
+			t.Fatal("relative path must be refused")
+		}
+	})
+
 	t.Run("CanceledContextFailsBeforeTouchingDisk", func(t *testing.T) {
 		fsys, root, _ := newCase(t)
 		cctx, cancel := context.WithCancel(ctx)
