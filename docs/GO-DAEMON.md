@@ -104,6 +104,30 @@ Go 只處理本機專案的 bot。遠端主機、分享 bot 與有 agy 圖片的
 
 Go 入口（`server.New`）對 Rust 的 URI 解析器不收的 request target 先回 400：未編碼的 `<` `>`、DEL、非 UTF-8、path 裡的反引號、query 裡的 `"`；未編碼的 `#` 也回 400（Rust 會截掉後段，Go 取較嚴格的一邊）。
 
+## P3 事件匯流排與 `/ws`（P3-0d，`internal/eventbus`、`internal/ws`）
+
+本單只有元件，**沒有接任何路由**：`GET /ws` 仍反代到 Rust。
+
+| Rust 來源 | Go | 語意 |
+|---|---|---|
+| `am_base::ws_event::WsEvent`（`kind` 是字串，沒有 enum variant） | `eventbus.WsEvent`、`eventbus.Kinds` | 幀是 `{"seq","type","data"}`；`message_added` 重新序列化成 `data,seq,type`；物件鍵排序、不做 HTML 跳脫（對齊 `serde_json`） |
+| `App::emit`／`backlog`／`current_seq`、`WS_RING`、`broadcast(1024)` | `Bus.Emit`／`Backlog`／`CurrentSeq`、`RingSize`、`Capacity` | seq、ring、廣播在同一把葉節點鎖內；`turn_progress`、`build_slots_updated` 不進 ring |
+| `broadcast::Receiver` | `Receiver.Poll`／`Recv` | 落後超過 1024 回一次 `LaggedError`，接著從最舊的保留事件讀 |
+| `scrub_credentials` | `Bus` 發送前清洗 | 呼叫端的 payload 不會被改到 |
+| `AppEventSink`、`AppTurnEvents`、`turn_bus` | `Sink`、`Turns`、`TurnBus` | `Sink.BotStatus`（`emit_bot_status`）與 `Turns.Changed`（`lifecycle::emit_turn`）由後續單注入；未注入回 `PortUnavailable` |
+| `ws_handler`、`ws_loop` | `ws.Handler` | ping 20s、送出逾時 30s、上限 64 條、client 訊息 64 KiB、拒絕順序與本文相同 |
+
+- 共用 fixture `godaemon/internal/eventbus/testdata/ws_frames.json` 由 Go 測試與 `daemon/src/api/ws_fixture_tests.rs` 各自斷言；`TestKindsMatchRustEmitSites` 掃 Rust 原始碼，Rust 新增事件種類時 `eventbus.Kinds` 要跟著加。
+- Go 端 payload 的浮點欄位若要與 Rust 逐位元組相同（`12.0`），產生端要給帶小數點的 JSON；`float64(12)` 經 `encoding/json` 會變 `12`。
+- 與 Rust 的差異：UI token 是空字串時一律拒絕；廣播緩衝裡的事件在最後一個訂閱者離開前不釋放（最多 1024 筆）。
+
+### 接線與切換點（尚未切）
+
+- `/ws` 掛 `GET /ws` 時放在 `access.Guard` 後面，**不要**包 `auth.Middleware`（瀏覽器只能用 `?token=`，handler 自己驗）。
+- 組裝時要給：`Background`、`AllowLAN`／`ExtraHosts`、`Revoked`（對外存取關閉時斷線，對照 `ExternalLease`）、`Decorate`（`message_added` 的 `relay_from_name` 與群集派工標示，對照 `ws_frame_text`；查詢尚未移植）。
+- P2 的 `deps.EmitAfterCommit` → `/internal/emit`：`*eventbus.Bus` 的 `Emit(ctx, kind, payload) error` 與 `*deps.Emitter` 同簽名。切換時把 `deps.configuredEmitter` 改成這個方法的介面、`SetEmitter` 傳 `Bus`。要一併搬的 Rust 副作用：`bot_read_seen` 不是 WS 事件（呼叫 `webpush::on_bot_read`）、`kind_prefs_changed` 之後呼叫 `upstream_update::refresh_now`。
+- 只能在 `/ws` 與所有事件來源都在 Go 時切：兩個行程各有自己的 seq 與 ring，分開發會漏事件。
+
 ## P3 核心窄介面（`internal/ports` 與 `internal/ports/portstest`）
 
 `godaemon/internal/ports` 是 P3 狀態機的共用契約層（只依賴 Go 標準庫，零循環依賴）。所有測試與回放替身置於子套件 `godaemon/internal/ports/portstest`，避免 fake 進正式 binary 或被正式組裝誤引。取消錯誤一律透過 `PortError.Cause`／`TurnError.Cause`／`LcError.Cause` 與 `Unwrap()` 保留原始 `context.Canceled`／`context.DeadlineExceeded`。

@@ -213,3 +213,7 @@ func asciiLower(s string) string {
 	}
 	return string(b)
 }
+
+func OriginOK(host string, origins []string, allowLAN bool, extra []string) bool {
+	return originOK(host, origins, allowLAN, extra)
+}

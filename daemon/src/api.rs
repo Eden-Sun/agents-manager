@@ -7728,6 +7728,9 @@ async fn ws_loop(app: Arc<App>, mut socket: WebSocket, since: Option<u64>) {
 }
 
 #[cfg(test)]
+mod ws_fixture_tests;
+
+#[cfg(test)]
 mod ws_shutdown_tests;
 
 /// WebSocket 伺服端的資源上限（對抗式審查）：client→server 的訊息大小、同時連線數、一直不讀的 client、事件裡不能出現憑證欄位。

@@ -1,0 +1,48 @@
+{
+ "cases": [
+  {
+   "name": "struct field order and sorted data keys",
+   "kind": "bot_changed",
+   "payload": "{\"z\":1,\"a\":{\"y\":true,\"b\":null},\"list\":[3,1,2]}",
+   "frame": "{\"seq\":1,\"type\":\"bot_changed\",\"data\":{\"a\":{\"b\":null,\"y\":true},\"list\":[3,1,2],\"z\":1}}"
+  },
+  {
+   "name": "credentials removed, counters and name keys kept",
+   "kind": "bot_changed",
+   "payload": "{\"bot\":{\"id\":\"b1\",\"hook_token\":\"S\",\"AM_BOT_TOKEN\":\"S\",\"nested\":[{\"input_tokens\":21,\"client_secret\":\"S\",\"recache_tokens_if_cold\":5,\"turn_output_tokens\":2}]},\"hosts\":{\"secret-lab\":{\"connected\":true,\"access_token\":\"S\"}},\"service_tokens\":{\"x\":\"S\"},\"other\":{\"secret-lab\":1}}",
+   "frame": "{\"seq\":2,\"type\":\"bot_changed\",\"data\":{\"bot\":{\"id\":\"b1\",\"nested\":[{\"input_tokens\":21,\"recache_tokens_if_cold\":5,\"turn_output_tokens\":2}]},\"hosts\":{\"secret-lab\":{\"connected\":true}},\"other\":{}}}"
+  },
+  {
+   "name": "string escapes",
+   "kind": "supervisor_changed",
+   "payload": "{\"s\": \"<a href=\\\"x\\\">&\\\\\\u2028\\u2029\\u007f\\b\\f\\n\\r\\t\\u0001\\u001f \\u4e2d\\u6587 \\ud83d\\ude80 / \\\\u2028\"}",
+   "frame": "{\"seq\":3,\"type\":\"supervisor_changed\",\"data\":{\"s\":\"<a href=\\\"x\\\">&\\\\\u2028\u2029\u007f\\b\\f\\n\\r\\t\\u0001\\u001f \u4e2d\u6587 \ud83d\ude80 / \\\\u2028\"}}"
+  },
+  {
+   "name": "numbers",
+   "kind": "quota_updated",
+   "payload": "{\"a\":12.0,\"b\":12.5,\"c\":1e2,\"d\":1e30,\"e\":1e-7,\"f\":0.00001,\"g\":-0.0,\"h\":18446744073709551615,\"i\":-9223372036854775808,\"j\":1e16,\"k\":1234567890123456.0,\"l\":0,\"m\":-0,\"n\":0.000001,\"o\":1.5e-6,\"p\":1.2345e22,\"q\":9999999999999998.0,\"r\":-2.5e300,\"s\":5e-324}",
+   "frame": "{\"seq\":4,\"type\":\"quota_updated\",\"data\":{\"a\":12.0,\"b\":12.5,\"c\":100.0,\"d\":1e+30,\"e\":1e-7,\"f\":0.00001,\"g\":-0.0,\"h\":18446744073709551615,\"i\":-9223372036854775808,\"j\":1e+16,\"k\":1234567890123456.0,\"l\":0,\"m\":-0.0,\"n\":1e-6,\"o\":1.5e-6,\"p\":1.2345e+22,\"q\":9999999999999998.0,\"r\":-2.5e+300,\"s\":5e-324}}"
+  },
+  {
+   "name": "duplicate keys keep the last",
+   "kind": "project_changed",
+   "payload": "{\"id\":\"a\",\"id\":\"b\"}",
+   "frame": "{\"seq\":5,\"type\":\"project_changed\",\"data\":{\"id\":\"b\"}}"
+  },
+  {
+   "name": "ephemeral frame",
+   "kind": "turn_progress",
+   "payload": "{\"run_id\":\"r1\",\"bot_id\":\"b1\",\"text\":\"\"}",
+   "frame": "{\"seq\":6,\"type\":\"turn_progress\",\"data\":{\"bot_id\":\"b1\",\"run_id\":\"r1\",\"text\":\"\"}}"
+  },
+  {
+   "name": "message_added is reserialised with sorted envelope keys",
+   "kind": "message_added",
+   "payload": "{\"bot_id\":\"b1\",\"message\":{\"id\":\"m1\",\"relay_from\":null,\"turn_id\":\"t1\",\"content\":\"hi\"}}",
+   "frame": "{\"data\":{\"bot_id\":\"b1\",\"message\":{\"content\":\"hi\",\"id\":\"m1\",\"relay_from\":null,\"turn_id\":\"t1\"}},\"seq\":7,\"type\":\"message_added\"}"
+  }
+ ],
+ "ping": "{\"type\":\"ping\"}",
+ "resync": "{\"seq\":7,\"type\":\"resync\"}"
+}
