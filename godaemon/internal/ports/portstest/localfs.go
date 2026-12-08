@@ -505,6 +505,29 @@ func (f *FakeLocalFS) Stat(ctx context.Context, path string) (fs.FileInfo, error
 	return f.info(ctx, "stat", path, true)
 }
 
+func (f *FakeLocalFS) Canonicalize(ctx context.Context, path string) (string, error) {
+	if err := ctxErr(ctx); err != nil {
+		return "", err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.record("canonicalize", path)
+	if err := f.check("canonicalize", path); err != nil {
+		return "", err
+	}
+	if !filepath.IsAbs(path) {
+		return "", &fs.PathError{Op: "canonicalize", Path: path, Err: fs.ErrInvalid}
+	}
+	real, n, err := f.resolve("canonicalize", filepath.Clean(path), true)
+	if err != nil {
+		return "", err
+	}
+	if n == nil {
+		return "", &fs.PathError{Op: "canonicalize", Path: path, Err: fs.ErrNotExist}
+	}
+	return real, nil
+}
+
 func (f *FakeLocalFS) Lstat(ctx context.Context, path string) (fs.FileInfo, error) {
 	return f.info(ctx, "lstat", path, false)
 }
