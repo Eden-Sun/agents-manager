@@ -708,3 +708,26 @@ OOXML 與 multipart 各以 Rust 原函式（直接編譯 `portal_ooxml.rs`、`mu
 3. 閏秒、西元萬年等現實不會出現的時間輸入不特別處理（`parseUTC` 取 `rstime` 的瞬時值）。
 
 未移植（後續單）：`quota.rs`（撞限判定 `try_limit_hit_for_bot`、`limit_hits_for_bots`、`refresh_codex*`、`spawn_codex_poller`；需 App、DB、hosts、herdr）、`quota_claude.rs`（`refresh_claude`、`force_probe`、probe 工作區，需 herdr probe 地基）、`quota_grok.rs` 的 `refresh_grok*` 與 `spawn_grok_poller`、`quota_agy.rs` 的 refresh／登出／backoff map／identity 探測（需 tools 偵測與 hosts fence）、`reset_credit::redeem`（需 `codex_rpc_in` 與 quota 刷新）、`reset_credit::held_codex_bots`（DB）、`claude_login_expiry::read_local_expiry` 與 `refresh_host*`（LocalFS／HostExec 與 fence）、`agy_kickstart` 的 DB（`claim`、`settle`、`prune`、`migrate`）與 `tick_host`／`run_one`、`login_assist`（需 lcaux 與 pane 讀取）、`identity_env`（待 `config.expand_home` 與 `tools.valid_env_name` 的共用版）。
+
+### P3-4k 第二段：DB 與純判定（同套件）
+
+| Rust | Go（`internal/runners/quota`） | 說明 |
+|---|---|---|
+| `agy_kickstart::load_row`、`claim`、`settle`、`prune` | `LoadKickRow`、`ClaimKickstart`、`SettleKickstart`、`PruneKickstarts`（`agykickstart_db.go`） | 經 `db.CoreStore` 的 `CoreConn` 寫讀；表 `agy_kickstarts` 已在 `fresh.sql`，不另 migrate；時間字串沿用 Rust 的毫秒 Z 格式（`rstime`） |
+| `quota::bot_hosts` | `BotHosts`（`limits.go`） | 全部 bot 的主機，同 Rust 查詢（不過濾刪除） |
+| `db::active_runs_by_bot` | `ActiveRunsByBot` | 基於 `db.AllActiveRuns`，每顆 bot 取第一筆（同 `or_insert`） |
+| `quota::model_of_run` | `ModelOfRun` | 與 Rust 一致：run 的模型（即使是空白）優先，不回退到 bot 設定；空白結果為無 |
+| `quota::pick_limit_hit` | `PickLimitHit` | 欠著的撞限優先；否則依 keys 順序取未過期且撞的桶管得到模型的撞限 |
+| `quota::base_from_identities` | `BaseFromIdentities` | 身份表由呼叫端給（同主機讀一次） |
+
+測試：`agykickstart_db_test.go` 轉譯 `the_claim_is_taken_once_and_a_terminal_row_cannot_be_claimed_again`（同名 Go 測試）；另補 prune（30 天界線）與 settle 寫入錯誤、缺列回 nil。`limits_test.go` 的 `ModelOfRun`、`PickLimitHit`、`BaseFromIdentities` 為 Go 新增單測（Rust 對應測試皆掛在 App 上，見下）。`limits_db_test.go` 驗 `BotHosts`。DB 測試用 `testdb.ShadowStore`。
+
+第二段未做（留待後續，依賴項寫明）：
+
+- `quota::limit_hits_for_bots`、`try_limit_hit_for_bot`、`next_reset_for_bot`、`clear_limit_hit_for_bot*`、`limit_cleared_since`：需要 **tools 偵測**（`identities_for_host_ref`、`billing_identity` 之 keys）與 `owed_limit_hit`（App 的 turn_error 欠單）。quota 模組的 Store 已可直接用（`Get`、`ClearLimitHit*`），缺的是身份來源與欠單來源。`quota.rs` 的 Rust 測試（`state_limit_hit_tests`、`a_model_bucket_hit_holds…` 等）都掛在 App 上，待這些地基補齊再轉。
+- `quota::refresh_codex_from_panes`、`refresh_codex`、`refresh_codex_identities`、`spawn_codex_poller`：`refresh_codex_from_panes` 依賴 **hosts fence**（P3-0i 審查中）與 herdr `pane_read`（`ports.Herdr` 已有）；`refresh_codex` 依賴 tools 偵測與 `codex_rpc`／`codex_rpc_in`。Go 的 `quota.SetFenced`、`PaneWindowUsed`、`QuotaFromCodexStatus`、`SightingMap` 已在，待 fence 落地再接。
+- `reset_credit_expiry::tick` 的 DB 版去重：寫入 `supervisor_inbox`（`INSERT OR IGNORE` 語意，`ops_alert` payload 組裝）依賴 **supervisor_inbox 寫入層**（P3-0m 進行中）。目前 Go 只有 `CreditExpiryAlerts` 介面與假出口測試。
+- `reset_credit::redeem`、`held_codex_bots`、`annotate_held_bots`：`redeem` 依賴 `codex_rpc_in` 與 `refresh_codex`；`held_codex_bots` 是 DB 讀取，但接著的 `resume_held_bots` 依賴 lifecycle 的佇列喚醒，本段未接。
+- `agy_kickstart::tick_host`、`run_one`、`attempt_once`、`store_reading`、`pane_kick`、`local_kick`、`announce_*`、`ARMED` 行程內 map：依賴 hosts fence、tools、`codex` 之外的 agy 探測與 webpush。
+- `claude_login_expiry::read_local_expiry`、`refresh_host*`、`apply_host_expiry`：依賴 LocalFS／HostExec 與 fence。
+- `login_assist`、`identity_env`：同第一段。
