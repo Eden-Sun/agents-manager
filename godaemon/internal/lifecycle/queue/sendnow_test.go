@@ -9,6 +9,7 @@ import (
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/herdr"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/stop"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 )
 
@@ -225,7 +226,12 @@ func (s *sendFake) SendNowLanded(context.Context, RunClient, db.Run, db.Bot, str
 func (s *sendFake) ConfirmSendNow(context.Context, RunClient, db.Run, db.Bot, string, Typed) (Delivered, error) {
 	return s.confirm, s.confirmed
 }
-func (s *sendFake) SentProofOf(Typed, string) SentProof { return "proof" }
+
+type shown struct{}
+
+func (shown) Shows(context.Context) bool { return true }
+
+func (s *sendFake) SentProofOf(Typed, string) SentProof { return shown{} }
 func (s *sendFake) UnconfirmedSendNow(ports.BotID, ports.RunID, ports.TurnID, SentProof) {
 	s.log = append(s.log, "unconfirmed")
 }
@@ -236,8 +242,13 @@ func (s *sendFake) SendNowInterrupted(context.Context, ports.BotID, ports.RunID,
 func (s *sendFake) OweDelivery(ports.BotID, ports.TurnID, *DeliveryRecord, string) {
 	s.log = append(s.log, "owe")
 }
-func (s *sendFake) SettleLocked(context.Context, ports.BotID) error { return s.settled }
-func (s *sendFake) Owes(ports.BotID, ports.TurnID) bool             { return s.owes }
+func (s *sendFake) SettleLocked(_ context.Context, _ ports.BotID, evidence stop.Evidence) error {
+	if evidence != stop.EvidenceNothing {
+		return errBoom
+	}
+	return s.settled
+}
+func (s *sendFake) Owes(ports.BotID, ports.TurnID) bool { return s.owes }
 
 func TestTheInterruptedTurnIsOnlyClosedOnceTheKeyIsKnownToWork(t *testing.T) {
 	typed := Typing{Typed: "typed"}

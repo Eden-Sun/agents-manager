@@ -25,15 +25,20 @@ type Events interface {
 	EmitMessageAdded(ctx context.Context, bot ports.BotID, m db.Message)
 }
 
+type Revoked struct {
+	BotID   ports.BotID
+	Message db.Message
+}
+
 type Withdrawn struct {
 	TurnID  ports.TurnID
-	Revoked ports.Revoked
+	Revoked Revoked
 }
 
 type Queue interface {
 	WithdrawWaitingTx(ctx context.Context, q db.CoreConn, bot ports.BotID) ([]Withdrawn, error)
-	AnnounceRevoked(ctx context.Context, w Withdrawn)
-	RevokeOrphaned(ctx context.Context, bot ports.BotID, why string)
+	AnnounceRevoked(ctx context.Context, turn ports.TurnID, revoked Revoked)
+	RevokeOrphanedQueuedTurns(ctx context.Context, bot ports.BotID, why string) []ports.TurnID
 }
 
 type Hosts interface {

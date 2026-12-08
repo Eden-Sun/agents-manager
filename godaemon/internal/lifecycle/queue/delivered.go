@@ -1,5 +1,7 @@
 package queue
 
+import "github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/stop"
+
 type DeliveredKind int
 
 const (
@@ -16,11 +18,7 @@ type Delivered struct {
 	Retry  bool
 }
 
-type DeliveryRecord struct {
-	Stored     string
-	Verified   bool
-	AutoResend bool
-}
+type DeliveryRecord = stop.DeliveryRecord
 
 func (d Delivered) Record() (DeliveryRecord, bool) {
 	switch d.Kind {

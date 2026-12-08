@@ -7,6 +7,7 @@ import (
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/herdr"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/stop"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 )
 
@@ -14,7 +15,7 @@ type (
 	Plan      any
 	Ready     any
 	Typed     any
-	SentProof any
+	SentProof = stop.SentProof
 )
 
 type Typing struct {
@@ -49,9 +50,11 @@ type Interruption interface {
 	UnconfirmedSendNow(bot ports.BotID, run ports.RunID, interrupted ports.TurnID, proof SentProof)
 	SendNowInterrupted(ctx context.Context, bot ports.BotID, run ports.RunID, interrupted, newTurn ports.TurnID) error
 	OweDelivery(bot ports.BotID, turn ports.TurnID, record *DeliveryRecord, deliveredAt string)
-	SettleLocked(ctx context.Context, bot ports.BotID) error
+	SettleLocked(ctx context.Context, bot ports.BotID, evidence stop.Evidence) error
 	Owes(bot ports.BotID, turn ports.TurnID) bool
 }
+
+var _ Interruption = (*stop.Service)(nil)
 
 type SendNowKind int
 
@@ -179,7 +182,7 @@ func (s SendNow) Deliver(ctx context.Context, guard ports.BotLockGuard, client R
 		record = &r
 	}
 	s.Interruption.OweDelivery(bot.ID, newTurn, record, db.Now())
-	settled := s.Interruption.SettleLocked(ctx, bot.ID)
+	settled := s.Interruption.SettleLocked(ctx, bot.ID, stop.EvidenceNothing)
 	if settled == nil && !s.Interruption.Owes(bot.ID, interrupted.ID) {
 		return out, nil
 	}

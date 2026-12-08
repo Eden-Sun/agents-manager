@@ -9,13 +9,34 @@ import (
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/messages"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/stop"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/turnctl"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 )
 
-type Revoked struct {
-	BotID   ports.BotID
-	Message db.Message
+type Revoked = stop.Revoked
+
+const stopWhy = "bot 已被停止：這一則是 bot 沒在跑時送的，還在等它起來，沒有送出，一併撤銷，不會再送。"
+
+var _ stop.Queue = (*Service)(nil)
+
+func (s *Service) WithdrawWaitingTx(ctx context.Context, q db.CoreConn, bot ports.BotID) ([]stop.Withdrawn, error) {
+	rows, err := queryStrings(ctx, q, 1, "SELECT t.id FROM turns t JOIN conversations c ON c.id = t.conversation_id\n"+
+		"          WHERE c.bot_id = ? AND t.status = 'queued' AND t.awaits_start = 1", bot)
+	if err != nil {
+		return nil, err
+	}
+	var withdrawn []stop.Withdrawn
+	for _, row := range rows {
+		revoked, err := RevokeQueuedTurnTx(ctx, q, row[0].String, stopWhy)
+		if err != nil {
+			return nil, err
+		}
+		if revoked != nil {
+			withdrawn = append(withdrawn, stop.Withdrawn{TurnID: row[0].String, Revoked: *revoked})
+		}
+	}
+	return withdrawn, nil
 }
 
 func queryStrings(ctx context.Context, q db.CoreConn, columns int, query string, args ...any) ([][]sql.NullString, error) {

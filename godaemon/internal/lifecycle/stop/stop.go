@@ -154,7 +154,7 @@ func (s *Service) refuseBackgroundJobs(bot ports.BotID, run ports.RunID) error {
 
 func (s *Service) afterBegin(ctx context.Context, bot ports.BotID, run ports.RunID, onlyIfIdle bool, moved runstate.Moved, withdrawn []Withdrawn) (bool, bool, error) {
 	for _, w := range withdrawn {
-		s.d.Queue.AnnounceRevoked(ctx, w)
+		s.d.Queue.AnnounceRevoked(ctx, w.TurnID, w.Revoked)
 	}
 	s.notify(ctx, bot)
 	if moved == runstate.Applied {
@@ -309,7 +309,7 @@ func (s *Service) commitStopped(ctx context.Context, run ports.RunID, forRestart
 }
 
 func (s *Service) afterStop(ctx context.Context, bot ports.BotID, run db.Run, host string) {
-	s.d.Queue.RevokeOrphaned(ctx, bot, "bot 已被停止")
+	s.d.Queue.RevokeOrphanedQueuedTurns(ctx, bot, "bot 已被停止")
 	if run.PaneID == nil {
 		return
 	}

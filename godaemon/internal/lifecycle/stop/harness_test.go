@@ -252,9 +252,12 @@ func (w *world) WithdrawWaitingTx(ctx context.Context, q db.CoreConn, _ ports.Bo
 	}
 	return []Withdrawn{{TurnID: "waiting"}}, nil
 }
-func (w *world) AnnounceRevoked(_ context.Context, x Withdrawn) { w.add(&w.announced, x.TurnID) }
-func (w *world) RevokeOrphaned(_ context.Context, bot ports.BotID, _ string) {
+func (w *world) AnnounceRevoked(_ context.Context, turn ports.TurnID, _ Revoked) {
+	w.add(&w.announced, turn)
+}
+func (w *world) RevokeOrphanedQueuedTurns(_ context.Context, bot ports.BotID, _ string) []ports.TurnID {
 	w.add(&w.revoked, bot)
+	return nil
 }
 func (w *world) RefuseHandedOff(context.Context, ports.BotID) error { return nil }
 func (w *world) RefreshBackgroundJobs(context.Context, db.Run, string) bool {

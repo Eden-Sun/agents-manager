@@ -605,7 +605,7 @@ Go 入口（`server.New`）對 Rust 的 URI 解析器不收的 request target �
 | `interruption.rs` | `Interrupted`、`SendNowInterrupted`、`UnconfirmedSendNow`、`SettleLocked`、`CloseTurn`、`FailInFlight`、`FailInFlightOrOwe`、`Adopt*` | 行程內的帳是 `Service` 欄位（葉鎖），`RetainBots` 清掉已刪的 bot |
 | `interrupt_grace.rs` | `NoteUserInterruptOf`、`TerminalInterruptedLocked`、`SettleInterruptEchoLocked`、`EchoVerdict`、`Hold`、`GraceRemaining`、`RememberPrompt` | |
 
-組裝端要提供（`stop.Deps`）：`Queue`（P3-2j）、`Runtime`（交接拒絕、背景工作數、preview、重啟中、nudge、reconcile）、`TurnSupport`（agy 忙碌與回音、codex 部分回覆、送達紀錄、閒置時間、transcript 路徑信任）、`APIBots`、`Hosts.RunIfCurrent`、`Trash`。正式的 `HerdrPort` 尚未實作，本套件還沒接線。
+組裝端要提供（`stop.Deps`）：`Queue`（直接給 `*queue.Service`，含 `start_send::withdraw_waiting_tx` 的 `WithdrawWaitingTx`）、`Runtime`（交接拒絕、背景工作數、preview、重啟中、nudge、reconcile）、`TurnSupport`（agy 忙碌與回音、codex 部分回覆、送達紀錄、閒置時間、transcript 路徑信任）、`APIBots`、`Hosts.RunIfCurrent`、`Trash`。正式的 `HerdrPort` 尚未實作，本套件還沒接線。
 
 `RunIfCurrent` 的實作在 `internal/hostauth`（P3-0i），語意照 `HostManager::run_if_current`——整段回呼期間持有該連線 authority gate 的讀側，重設定／重連取寫側。回呼裡會呼叫 `CurrentFence`、`IsConnected`、`HerdrPort`（送 ctrl+c、收在飛回合時讀畫面），這些呼叫**不可以再取同一把 gate**：Go 的 `sync.RWMutex` 在有 writer 等待時巢狀 `RLock` 會死鎖。接線單的 `IsConnected` 與 `HerdrPort` 同樣不得取 gate；回呼裡也不得再呼叫 `RunIfCurrent`、`Apply`、`Remove`、`Reconnect`。
 
@@ -718,7 +718,7 @@ svg_check 以同樣方式對拍：Rust `check_bytes` 的原檔（編譯成獨立
 | `send_now::{supported, gate, deliver, steer_delivery}` | `Supported`、`Gate`、`GateForRun`、`SendNow.{Deliver, SteerDelivery}` | |
 | `queued_send_now` | `Service.SendQueuedNow`、`ScreenHasQueued`、`ScreenOffersSendNow` | 自己取 bot 鎖 |
 
-- 後續單注入（`queue.Deps` 與 `SendNow`）：`Delivery`（P3-2k）、resume 選單（P3-2l）、`NoteRunGone`（P3-2m）、interruption 與 interrupt grace（`internal/lifecycle/stop`，接線單注入）、claude working report（P3-2p）；`Owed`、`ResumeGate`、`RelayQueueDenial`、agy busy、composer warning、`RestartInProgress` 尚未指定單號。
+- 後續單注入（`queue.Deps` 與 `SendNow`）：`Delivery`（P3-2k）、resume 選單（P3-2l）、`NoteRunGone`（P3-2m）、interruption（`SendNow.Interruption` 直接給 `*stop.Service`）與 interrupt grace（`internal/lifecycle/stop`，接線單注入）、claude working report（P3-2p）；`Owed`、`ResumeGate`、`RelayQueueDenial`、agy busy、composer warning、`RestartInProgress` 尚未指定單號。
 - 接線時：啟動呼叫 `RearmRetries`（回錯要重試）、各主機工具偵測完呼叫 `BackfillOnce`、`messages.Hooks.ScheduleFlushQueued` 接 `Service.ScheduleFlushQueued`、全行程只建一個 `Service`。
 - 鎖序：bot 鎖在外；`Service.mu` 是葉節點。`CoreStore.Write` 的 callback 裡不呼叫 `Read`、`EmitTurn` 或任何注入介面（`Gates.IdleReceiptState` 例外，它拿同一個連線讀）。
 - 已知差異：timer、讀取失敗次數與回填狀態掛在 `Service` 上（Rust 是以 boot id 分的 static）；`PendingRetries` 明確檢查 `conversations.bot_id` 型別為 TEXT（Go driver 會靜默轉型，sqlx 會報錯）。

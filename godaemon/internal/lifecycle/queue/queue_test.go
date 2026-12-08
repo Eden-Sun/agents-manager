@@ -9,7 +9,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/herdr"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/stop"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/turnctl"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 )
@@ -816,4 +818,54 @@ func TestAHandedOffProjectKeepsItsQueue(t *testing.T) {
 	if exit, proof := e.s.MarkRunExited(context.Background(), "r", "pane exited"); exit != ExitAlreadyEnded || proof != nil {
 		t.Fatal(exit)
 	}
+}
+
+func TestAUsersPromptWaitingForIdleIsNotHeldByTheInterruptGrace(t *testing.T) {
+	for _, c := range []struct {
+		awaitsIdle int
+		class      string
+		held       bool
+	}{
+		{1, ports.QueueClassUser.String(), false},
+		{0, ports.QueueClassUser.String(), true},
+		{1, ports.QueueClassRelay.String(), true},
+	} {
+		e := newEnv(t)
+		e.exec("UPDATE turns SET awaits_idle=?, queue_class=?", c.awaitsIdle, c.class)
+		e.f.grace = 40 * time.Second
+		e.flush()
+		if held := e.f.typedCount() == 0; held != c.held {
+			t.Fatalf("%+v: held=%v", c, held)
+		}
+		if c.held {
+			e.expect("q", "queued/pending/-")
+			if left := e.expectTimer(); left != 40*time.Second {
+				t.Fatal(left)
+			}
+		}
+	}
+}
+
+func TestAUserStopWithdrawsOnlyThePromptsWaitingForTheBotToStart(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	withdraw := func() (withdrawn []stop.Withdrawn) {
+		if err := e.s.d.Store.Write(ctx, func(q db.CoreConn) (err error) {
+			withdrawn, err = e.s.WithdrawWaitingTx(ctx, q, "b")
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return withdrawn
+	}
+	if got := withdraw(); len(got) != 0 {
+		t.Fatal(got)
+	}
+	e.expect("q", "queued/pending/-")
+	e.exec("UPDATE turns SET awaits_start=1")
+	withdrawn := withdraw()
+	if len(withdrawn) != 1 || withdrawn[0].TurnID != "q" || withdrawn[0].Revoked.BotID != "b" || withdrawn[0].Revoked.Message.Content != stopWhy {
+		t.Fatal(withdrawn)
+	}
+	e.expect("q", "failed/failed/-")
 }

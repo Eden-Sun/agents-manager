@@ -228,7 +228,7 @@ func (s *Service) stopAPIBot(ctx context.Context, bot db.Bot, o options) (bool, 
 		return false, unconfirmedStop("stop_commit")
 	}
 	if committed == stopApplied {
-		s.d.Queue.RevokeOrphaned(ctx, bot.ID, "bot 已被停止")
+		s.d.Queue.RevokeOrphanedQueuedTurns(ctx, bot.ID, "bot 已被停止")
 	}
 	s.notify(ctx, bot.ID)
 	return true, nil
