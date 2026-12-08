@@ -69,6 +69,12 @@ async fn deliver(app: &Arc<App>, connect: SocketAddr, headers: &HeaderMap, body:
         return (StatusCode::BAD_REQUEST, Json(json!({"error": "bad_body"}))).into_response();
     }
     app.emit(&input.kind, input.payload).await;
+    if input.kind == "kind_prefs_changed" {
+        let app_bg = app.clone();
+        tokio::spawn(Box::pin(async move {
+            crate::runners::upstream_update::refresh_now(&app_bg).await;
+        }));
+    }
     StatusCode::NO_CONTENT.into_response()
 }
 
@@ -180,5 +186,15 @@ mod tests {
         let res = deliver(&app, loopback(), &headers(Some(SECRET)), missing, Some(SECRET)).await;
         assert_eq!(res.status(), StatusCode::BAD_REQUEST);
         assert!(rx.try_recv().is_err());
+    }
+
+    #[tokio::test]
+    async fn kind_prefs_changed_answers_without_waiting_for_the_upstream_refresh() {
+        let app = app().await;
+        let guard = crate::runners::upstream_update::tick_mutex().lock().await;
+        let body = br#"{"kind":"kind_prefs_changed","payload":{"host":"local","kind":"grok","disabled":true}}"#;
+        let res = deliver(&app, loopback(), &headers(Some(SECRET)), body, Some(SECRET)).await;
+        assert_eq!(res.status(), StatusCode::NO_CONTENT);
+        drop(guard);
     }
 }

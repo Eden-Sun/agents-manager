@@ -476,7 +476,7 @@ A 組與 `git/push` 標「待裁示」的原因：這幾支唯一的呼叫端是
 | POST | `/build-slots/release` | User 或 Bot token；Bot holder 必須是自己 |
 | POST | `/build-slots/renew` | User 或 Bot token；Bot holder 必須是自己 |
 | POST | `/hook/{provider}` | Bot per-bot `X-AM-Bot-Token`；provider 必須等於該 Bot kind |
-| POST | `/internal/emit` | 非 `/api`；Go 入口對 `/internal/*` 一律 404、不轉發；僅 Go daemon 直連 loopback，需 `X-AM-Gateway-Secret`（未設 secret 回 404；帶 `X-AM-Client-Addr` 的請求一律 403）；body `{kind, payload}`，kind 限白名單、payload 須為 object。另有不推 WS 的 `bot_read_seen`（`{"bot_id"}`）：Go 寫完已讀標記後通知 Rust 檢查並關掉已讀的 Web Push |
+| POST | `/internal/emit` | 非 `/api`；Go 入口對 `/internal/*` 一律 404、不轉發；僅 Go daemon 直連 loopback，需 `X-AM-Gateway-Secret`（未設 secret 回 404；帶 `X-AM-Client-Addr` 的請求一律 403）；body `{kind, payload}`，kind 限白名單、payload 須為 object。另有不推 WS 的 `bot_read_seen`（`{"bot_id"}`）：Go 寫完已讀標記後通知 Rust 檢查並關掉已讀的 Web Push；`kind_prefs_changed` 另在背景重算上游版本快照（同 `PUT /api/kinds/{kind}/disabled`） |
 | POST | `/relay/announce` | Bot per-bot `X-AM-Bot-Token`；body 身份／permit 需和驗證憑證一致 |
 | POST | `/relay/kids` | Bot per-bot `X-AM-Bot-Token`；只回 body `bot_id` 自己底下的子 agent |
 | POST | `/relay/pane` | Bot per-bot `X-AM-Bot-Token`；body 身份／permit 需和驗證憑證一致 |
