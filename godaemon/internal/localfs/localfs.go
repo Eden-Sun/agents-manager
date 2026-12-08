@@ -90,6 +90,16 @@ func (*FS) Chmod(ctx context.Context, path string, mode fs.FileMode) error {
 	return os.Chmod(path, mode.Perm())
 }
 
+func (*FS) MkdirAll(ctx context.Context, path string, perm fs.FileMode) error {
+	if err := ctxErr(ctx); err != nil {
+		return err
+	}
+	if currentGOOS == "windows" {
+		return ports.NewPortError(ports.PortUnavailable, "unsupported_on_windows: directory creation for atomic private writes needs an owner-only DACL")
+	}
+	return os.MkdirAll(path, perm.Perm())
+}
+
 func (*FS) Rename(ctx context.Context, oldPath, newPath string) error {
 	if err := ctxErr(ctx); err != nil {
 		return err

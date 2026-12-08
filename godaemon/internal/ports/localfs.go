@@ -40,6 +40,7 @@ type LocalFS interface {
 	StatIdentity(ctx context.Context, path string) (FileStat, error)
 	Readlink(ctx context.Context, path string) (string, error)
 	Chmod(ctx context.Context, path string, mode fs.FileMode) error
+	MkdirAll(ctx context.Context, path string, perm fs.FileMode) error
 	Rename(ctx context.Context, oldPath, newPath string) error
 	WriteFileAtomic(ctx context.Context, path string, data []byte, mode fs.FileMode) error
 	Remove(ctx context.Context, path string) error

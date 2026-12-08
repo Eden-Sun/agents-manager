@@ -430,6 +430,27 @@ func RunLocalFSConformance(t *testing.T, newFixture func(t *testing.T) LocalFSFi
 		}
 	})
 
+	t.Run("MkdirAllCreatesMissingParentsAndRejectsFileInPath", func(t *testing.T) {
+		fsys, root, _ := newCase(t)
+		deep := filepath.Join(root, "bots", "b1", "bin")
+		if err := fsys.MkdirAll(ctx, deep, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := fsys.MkdirAll(ctx, deep, 0o755); err != nil {
+			t.Fatalf("second MkdirAll on an existing dir: %v", err)
+		}
+		if info, err := fsys.Stat(ctx, deep); err != nil || !info.IsDir() {
+			t.Fatalf("stat after MkdirAll = %v, %v; want a directory", info, err)
+		}
+		file := filepath.Join(root, "bots", "b1", "f")
+		if err := fsys.WriteFileAtomic(ctx, file, []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := fsys.MkdirAll(ctx, filepath.Join(file, "sub"), 0o755); err == nil {
+			t.Fatal("MkdirAll through a regular file must fail")
+		}
+	})
+
 	t.Run("CanceledContextFailsBeforeTouchingDisk", func(t *testing.T) {
 		fsys, root, _ := newCase(t)
 		cctx, cancel := context.WithCancel(ctx)

@@ -65,13 +65,28 @@ func (f *FakeLocalFS) Fail(op, path string, err error) {
 func (f *FakeLocalFS) Mkdir(path string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	_, _ = f.mkdirAll(path)
+	_, _ = f.mkdirAll(path, 0o755)
+}
+
+func (f *FakeLocalFS) MkdirAll(ctx context.Context, path string, perm fs.FileMode) error {
+	if err := ctxErr(ctx); err != nil {
+		return err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	p := filepath.Clean(path)
+	f.record("mkdir_all", p)
+	if err := f.check("mkdir_all", p); err != nil {
+		return err
+	}
+	_, err := f.mkdirAll(p, perm.Perm())
+	return err
 }
 
 func (f *FakeLocalFS) Seed(path string, data []byte, mode fs.FileMode) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	dir, err := f.mkdirAll(filepath.Dir(path))
+	dir, err := f.mkdirAll(filepath.Dir(path), 0o755)
 	if err != nil {
 		panic(err)
 	}
@@ -312,7 +327,7 @@ func (h *fakeHandle) Close() error {
 }
 
 func (f *FakeLocalFS) create(path string, n *fsNode) error {
-	parent, err := f.mkdirAll(filepath.Dir(path))
+	parent, err := f.mkdirAll(filepath.Dir(path), 0o755)
 	if err != nil {
 		return err
 	}
@@ -401,7 +416,7 @@ func (f *FakeLocalFS) resolve(op, p string, followFinal bool) (string, *fsNode, 
 	return cur, f.nodes[cur], nil
 }
 
-func (f *FakeLocalFS) mkdirAll(p string) (string, error) {
+func (f *FakeLocalFS) mkdirAll(p string, perm fs.FileMode) (string, error) {
 	root, parts := splitFSPath(p)
 	cur := root
 	for _, part := range parts {
@@ -411,7 +426,7 @@ func (f *FakeLocalFS) mkdirAll(p string) (string, error) {
 			return "", err
 		}
 		if n == nil {
-			f.nodes[key] = &fsNode{dir: true, mode: fs.ModeDir | 0o755}
+			f.nodes[key] = &fsNode{dir: true, mode: fs.ModeDir | perm}
 			cur = key
 			continue
 		}
