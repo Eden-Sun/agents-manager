@@ -25,8 +25,8 @@ func Path(dataDir string) string {
 }
 
 func DSN(path string) (string, error) {
-	if strings.ContainsAny(path, "?#") {
-		return "", fmt.Errorf("資料庫路徑含 ? 或 #，無法組成 file: DSN：%s", path)
+	if strings.ContainsAny(path, "?#%") {
+		return "", fmt.Errorf("資料庫路徑含 ?、# 或 %%（file: URI 會解碼），無法組成 DSN：%s", path)
 	}
 	return "file:" + path +
 		"?mode=ro" +

@@ -5,10 +5,12 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
+	"syscall"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/schemaguard"
 
@@ -70,12 +72,30 @@ func IsShadow(conn *sql.DB) bool {
 }
 
 func resolveShadowPath(shadowPath, liveDataDir string) (string, error) {
-	if !filepath.IsAbs(shadowPath) {
-		return "", fmt.Errorf("shadow 資料庫路徑必須是絕對路徑：%s", shadowPath)
+	if shadowPath == "" || !filepath.IsAbs(shadowPath) {
+		return "", fmt.Errorf("shadow 資料庫路徑必須是非空絕對路徑：%q", shadowPath)
+	}
+	if liveDataDir == "" || !filepath.IsAbs(liveDataDir) {
+		return "", fmt.Errorf("正式資料目錄必須是非空絕對路徑：%q", liveDataDir)
+	}
+	tmp, err := shadowTempRoot()
+	if err != nil {
+		return "", err
+	}
+	liveDir, err := filepath.EvalSymlinks(filepath.Clean(liveDataDir))
+	if err != nil {
+		return "", fmt.Errorf("解析正式資料目錄 %s：%w", liveDataDir, err)
+	}
+	liveInfo, err := os.Stat(Path(liveDir))
+	if err != nil {
+		return "", fmt.Errorf("正式資料庫 stat 失敗，拒絕開 shadow：%w", err)
 	}
 	resolved, err := filepath.EvalSymlinks(shadowPath)
 	if err != nil {
 		return "", fmt.Errorf("shadow 資料庫不存在或無法解析：%w", err)
+	}
+	if strings.ContainsAny(resolved, "?#%") {
+		return "", fmt.Errorf("shadow 路徑含 ?、# 或 %%（file: URI 會解碼），拒絕：%s", resolved)
 	}
 	info, err := os.Stat(resolved)
 	if err != nil {
@@ -84,27 +104,75 @@ func resolveShadowPath(shadowPath, liveDataDir string) (string, error) {
 	if !info.Mode().IsRegular() {
 		return "", fmt.Errorf("shadow 資料庫必須是一般檔案：%s", resolved)
 	}
-	tmp, err := filepath.EvalSymlinks(os.TempDir())
-	if err != nil {
-		return "", fmt.Errorf("解析暫存目錄：%w", err)
+	if nlinkOf(info) != 1 {
+		return "", fmt.Errorf("shadow 資料庫有多個硬連結（Nlink≠1），拒絕：%s", resolved)
 	}
 	if !pathWithin(resolved, tmp) {
 		return "", fmt.Errorf("shadow 資料庫必須位於暫存目錄 %s 之下，拒絕：%s", tmp, resolved)
 	}
-	live, err := filepath.Abs(liveDataDir)
-	if err != nil {
-		return "", fmt.Errorf("解析正式資料目錄：%w", err)
+	if pathWithin(resolved, liveDir) {
+		return "", fmt.Errorf("shadow 資料庫不得位於正式資料目錄 %s 之內：%s", liveDir, resolved)
 	}
-	if resolvedLive, err := filepath.EvalSymlinks(live); err == nil {
-		live = resolvedLive
+	if dd := defaultDataDir(); dd != "" && pathWithin(resolved, dd) {
+		return "", fmt.Errorf("shadow 資料庫不得位於 daemon 預設資料目錄 %s 之內：%s", dd, resolved)
 	}
-	if pathWithin(resolved, live) {
-		return "", fmt.Errorf("shadow 資料庫不得位於正式資料目錄 %s 之內：%s", live, resolved)
+	if os.SameFile(liveInfo, info) {
+		return "", fmt.Errorf("shadow 資料庫與正式資料庫是同一個檔案：%s", resolved)
 	}
-	if liveInfo, err := os.Stat(Path(live)); err == nil && os.SameFile(liveInfo, info) {
-		return "", fmt.Errorf("shadow 資料庫與正式資料庫是同一個檔案（硬連結）：%s", resolved)
+	for _, suffix := range []string{"-wal", "-shm", "-journal"} {
+		side := resolved + suffix
+		fi, err := os.Lstat(side)
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return "", fmt.Errorf("讀 shadow 旁檔 %s：%w", side, err)
+		}
+		if fi.Mode()&fs.ModeSymlink != 0 || nlinkOf(fi) != 1 {
+			return "", fmt.Errorf("shadow 旁檔是符號連結或有多個硬連結，拒絕：%s", side)
+		}
 	}
 	return resolved, nil
+}
+
+func shadowTempRoot() (string, error) {
+	tmp, err := filepath.EvalSymlinks(os.TempDir())
+	if err != nil {
+		return "", fmt.Errorf("解析暫存目錄：%w", err)
+	}
+	if tmp == string(filepath.Separator) {
+		return "", errors.New("暫存根是 /，拒絕開 shadow")
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", fmt.Errorf("讀不到 $HOME，無法確認暫存根不含家目錄：%w", err)
+	}
+	if h, err := filepath.EvalSymlinks(home); err == nil {
+		home = h
+	}
+	if pathWithin(home, tmp) {
+		return "", fmt.Errorf("暫存根 %s 涵蓋 $HOME（%s），拒絕開 shadow", tmp, home)
+	}
+	return tmp, nil
+}
+
+func defaultDataDir() string {
+	if d := os.Getenv("AM_DATA_DIR"); d != "" {
+		return d
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return ""
+	}
+	return filepath.Join(home, ".config", "agents-manager")
+}
+
+func nlinkOf(fi os.FileInfo) uint64 {
+	st, ok := fi.Sys().(*syscall.Stat_t)
+	if !ok {
+		return 0
+	}
+	return uint64(st.Nlink)
 }
 
 func pathWithin(p, root string) bool {

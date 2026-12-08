@@ -117,9 +117,11 @@ Go 入口（`server.New`）對 Rust 的 URI 解析器不收的 request target �
 
 ### 隔離影子寫池（`db.OpenShadowRW`，P3-0b）
 
-- 只開已存在的一般檔案（不建檔），路徑須是絕對路徑，解析符號連結後必須位於 `os.TempDir()` 之下，且不得位於正式資料目錄內、也不得與正式 DB 是同一個檔案（硬連結）。任何一項不符即拒絕開啟。
-- 只在這個 shadow 驅動上解除 `forbiddenWriteTables` 禁區表；DDL、`ATTACH`/`DETACH`、帶參數的寫入型 PRAGMA 照樣拒絕。正式 `db.OpenRW` 的驅動與禁區表守門不變，`TestForbiddenTablesRejectEveryWrite` 與 `rw_guard_test.go` 仍守著正式路徑。
-- `db.CoreStore`（`NewCoreStore` 只接受 shadow 寫池）提供 `bots`／`runs`／`turns`／`messages`／`conversations` 的 Insert／Get／Update／Delete。列以 `db.Row`（欄名→值）傳遞，不做型別映射：欄位集合永遠是 DDL 的實際欄位，Update 只寫給定欄位，不會把沒映射的欄位洗成預設值。寫入走 `WithWriteTx`，錯誤以 `%w` 包好，`SQLiteCode` 的分類與正式路徑一致。
+- `OpenShadowRW(shadowPath, liveDataDir)` 拒絕開啟的情況：`shadowPath` 不是非空絕對路徑、`liveDataDir` 不是非空絕對路徑、正式 DB stat 不到、解析符號連結後路徑含 `%`／`?`／`#`（SQLite `file:` URI 會解碼，字面路徑與實際開啟的檔案會不同）、shadow 不是一般檔案或 Nlink≠1、不在 `os.TempDir()` 之下、在正式資料目錄或 daemon 預設資料目錄（`$AM_DATA_DIR` 或 `~/.config/agents-manager`）之內、與正式 DB 是同一個檔案、旁檔 `-wal`／`-shm`／`-journal` 存在且是符號連結或 Nlink≠1。暫存根是 `/`，或涵蓋 `$HOME`（即 `$HOME` 在暫存根之下）也拒絕。只開已存在的檔案，不建檔。
+- `RWDSN` 與 `DSN` 本身也拒絕 `%`，正式路徑同樣受保護。
+- 只在這個 shadow 驅動上解除 `forbiddenWriteTables` 禁區表；DDL、`ATTACH`/`DETACH`、帶參數的寫入型 PRAGMA 照樣拒絕。正式 `db.OpenRW` 的驅動與禁區表守門不變。
+- `db.CoreStore`（`NewCoreStore` 只接受 shadow 寫池）用 `Read(fn)` 與 `Write(ctx, fn)` 取得 `CoreConn`；`Write` 在交易內執行，`fn` 內的讀寫都要經由傳入的 `q`（不可再呼叫 `Read`，寫池只有一條連線，會卡住）。
+- 核心表是帶型別的 struct（`Bot`／`Run`／`Turn`／`Message`／`Conversation`，欄位照 DDL，nullable 欄位用指標，INTEGER 用 `int64`）。`Insert` 寫入全部欄位，NOT NULL 且有預設值的欄位呼叫端要自己填；`Fetch`／`Replace`／`Remove` 以 `id` 操作；`Patch` 以 `db.Row`（欄名→值）部分更新，欄名不在 struct tag 裡就拒絕。`Message` 的 `Seq` 是 `rowid`，只讀。`TestCoreRecordStructsMatchTheDDL` 逐欄比對 struct 與 DDL 的名稱、可空性與型別。
 - `RuntimeSet.Validate()` 逐欄檢查：(1) 非 nil 且非 typed-nil（`reflect` 檢查）；(2) 每個實作的 `PortMode()` 必須與 `RuntimeSet.Mode` 一致（擋住 Live 混進 Fake、Replay 混進真 herdr/DB）；(3) `ModeLive` 強制 `DB() != nil && !IsShadow()`，`ModeReplay` 強制 `IsShadow()`。
 - `portstest.NewFakeHost(...).RuntimeSet()` 提供單測用全套 `ModeReplay` 替身與跨 port 全域有序 `CallLog`；多步驟錄製回放的 `ReplayHerdr`/`ReplayLLM` 實作歸 P3-0f（實作同一組 `ports` 介面並回報 `ModeReplay`）。
 - 下游單擴充新領域介面時，於 `internal/ports` 新增窄介面並加進 `RuntimeSet` 與 `Validate()` 清單，同時在 `portstest` 補對應 fake。

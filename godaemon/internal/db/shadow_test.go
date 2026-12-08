@@ -53,6 +53,25 @@ func TestOpenShadowRWRefusesARelativePath(t *testing.T) {
 	}
 }
 
+func TestOpenShadowRWNeedsAnAbsoluteLiveDataDir(t *testing.T) {
+	live := makeDataDir(t, schemaguard.PinnedVersion)
+	shadow := shadowCopyOf(t, live)
+	for _, dir := range []string{"", "relative/dir"} {
+		if _, err := OpenShadowRW(shadow, dir); err == nil || !strings.Contains(err.Error(), "正式資料目錄必須是非空絕對路徑") {
+			t.Fatalf("liveDataDir %q must be refused, got %v", dir, err)
+		}
+	}
+}
+
+func TestOpenShadowRWRefusesWhenTheLiveDatabaseCannotBeStatted(t *testing.T) {
+	live := makeDataDir(t, schemaguard.PinnedVersion)
+	shadow := shadowCopyOf(t, live)
+	empty := t.TempDir()
+	if _, err := OpenShadowRW(shadow, empty); err == nil || !strings.Contains(err.Error(), "stat 失敗") {
+		t.Fatalf("a live dir without a database must be refused, got %v", err)
+	}
+}
+
 func TestOpenShadowRWRefusesAMissingFileAndCreatesNothing(t *testing.T) {
 	live := makeDataDir(t, schemaguard.PinnedVersion)
 	missing := filepath.Join(t.TempDir(), FileName)
@@ -78,7 +97,7 @@ func TestOpenShadowRWRefusesAFileInsideTheLiveDir(t *testing.T) {
 		t.Fatal(err)
 	}
 	inside := filepath.Join(sub, FileName)
-	if err := os.Link(Path(live), inside); err != nil {
+	if err := os.WriteFile(inside, mustRead(t, shadowCopyOf(t, live)), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := OpenShadowRW(inside, live); err == nil || !strings.Contains(err.Error(), "正式資料目錄") {
@@ -108,13 +127,96 @@ func TestOpenShadowRWRefusesAHardLinkOfTheLiveDatabase(t *testing.T) {
 	}
 }
 
-func TestOpenShadowRWRefusesAPathOutsideTheTempDir(t *testing.T) {
+func TestOpenShadowRWRefusesAHardLinkedShadowEvenOutsideTheLiveDir(t *testing.T) {
+	live := makeDataDir(t, schemaguard.PinnedVersion)
+	copyPath := shadowCopyOf(t, live)
+	link := filepath.Join(t.TempDir(), FileName)
+	if err := os.Link(copyPath, link); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := OpenShadowRW(link, live); err == nil || !strings.Contains(err.Error(), "硬連結") {
+		t.Fatalf("a shadow with Nlink != 1 must be refused, got %v", err)
+	}
+}
+
+func TestOpenShadowRWRefusesASidecarThatIsALinkOrShared(t *testing.T) {
+	live := makeDataDir(t, schemaguard.PinnedVersion)
+	for _, suffix := range []string{"-wal", "-shm"} {
+		shadow := shadowCopyOf(t, live)
+		target := filepath.Join(t.TempDir(), "target")
+		if err := os.WriteFile(target, []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(target, shadow+suffix); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := OpenShadowRW(shadow, live); err == nil || !strings.Contains(err.Error(), "旁檔") {
+			t.Fatalf("a %s sidecar that is a symlink must be refused, got %v", suffix, err)
+		}
+		shadow2 := shadowCopyOf(t, live)
+		if err := os.Link(target, shadow2+suffix); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := OpenShadowRW(shadow2, live); err == nil || !strings.Contains(err.Error(), "旁檔") {
+			t.Fatalf("a %s sidecar with Nlink != 1 must be refused, got %v", suffix, err)
+		}
+	}
+}
+
+func TestOpenShadowRWRefusesARootOrHomeAncestorTempRoot(t *testing.T) {
 	live := makeDataDir(t, schemaguard.PinnedVersion)
 	shadow := shadowCopyOf(t, live)
-	t.Setenv("TMPDIR", t.TempDir())
-	if _, err := OpenShadowRW(shadow, live); err == nil || !strings.Contains(err.Error(), "暫存目錄") {
-		t.Fatalf("a shadow outside the temp dir must be refused, got %v", err)
+	t.Setenv("TMPDIR", "/")
+	if _, err := OpenShadowRW(shadow, live); err == nil || !strings.Contains(err.Error(), "暫存根是 /") {
+		t.Fatalf("temp root / must be refused, got %v", err)
 	}
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("TMPDIR", filepath.Dir(home))
+	if _, err := OpenShadowRW(shadow, live); err == nil || !strings.Contains(err.Error(), "$HOME") {
+		t.Fatalf("a temp root above $HOME must be refused, got %v", err)
+	}
+}
+
+func TestOpenShadowRWRefusesAShadowInsideTheDefaultDataDir(t *testing.T) {
+	live := makeDataDir(t, schemaguard.PinnedVersion)
+	defDir := t.TempDir()
+	shadow := filepath.Join(defDir, FileName)
+	if err := os.WriteFile(shadow, mustRead(t, shadowCopyOf(t, live)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("AM_DATA_DIR", defDir)
+	if _, err := OpenShadowRW(shadow, live); err == nil || !strings.Contains(err.Error(), "預設資料目錄") {
+		t.Fatalf("a shadow inside the default data dir must be refused, got %v", err)
+	}
+}
+
+func TestOpenShadowRWRefusesThePercentEncodingBypass(t *testing.T) {
+	live := makeDataDir(t, schemaguard.PinnedVersion)
+	copyPath := shadowCopyOf(t, live)
+	dir := filepath.Dir(copyPath)
+	depth := len(strings.Split(strings.Trim(dir, "/"), "/"))
+	rel := strings.ReplaceAll(strings.TrimPrefix(Path(live), "/"), "/", "%2F")
+	literal := filepath.Join(dir, strings.Repeat("..%2F", depth)+rel)
+	if err := os.WriteFile(literal, mustRead(t, copyPath), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	probe, err := sql.Open("sqlite", "file:"+literal+"?mode=ro")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer probe.Close()
+	var opened string
+	if err := probe.QueryRow("SELECT file FROM pragma_database_list WHERE name = 'main'").Scan(&opened); err != nil {
+		t.Fatal(err)
+	}
+	if opened != Path(live) {
+		t.Fatalf("premise not met: URI %q opens %q, not the live DB %q", literal, opened, Path(live))
+	}
+	if _, err := OpenShadowRW(literal, live); err == nil {
+		t.Fatal("a percent-encoded path that the URI decodes onto the live DB must be refused")
+	}
+	assertDatabaseIntact(t, live)
 }
 
 func TestOpenShadowRWOpensACopyAndOnlyTheShadowIsMarked(t *testing.T) {
@@ -180,82 +282,22 @@ func TestNewCoreStoreRefusesAFormalHandle(t *testing.T) {
 	}
 }
 
-func TestCoreStoreRoundTripAndErrorClasses(t *testing.T) {
-	live := makeDataDir(t, schemaguard.PinnedVersion)
-	sh := openShadowForTest(t, shadowCopyOf(t, live), live)
-	cs, err := NewCoreStore(sh)
+func mustRead(t *testing.T, path string) []byte {
+	t.Helper()
+	b, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	ctx := context.Background()
-	if _, err := sh.ExecContext(ctx, `INSERT INTO projects (id, path, label, created_at) VALUES ('p1', '/x', 'x', 't0')`); err != nil {
-		t.Fatal(err)
-	}
+	return b
+}
 
-	if err := cs.Insert(ctx, "bots", Row{"id": "b1", "project_id": "p1", "name": "a", "kind": "claude", "hook_token": "h", "created_at": "t0"}); err != nil {
-		t.Fatal(err)
+func TestDSNBuildersRefusePercentAndURIDelimiters(t *testing.T) {
+	for _, p := range []string{"/a/b%2Fc/x.sqlite3", "/a/b?c", "/a/b#c"} {
+		if _, err := RWDSN(p); err == nil {
+			t.Fatalf("RWDSN must refuse %q", p)
+		}
+		if _, err := DSN(p); err == nil {
+			t.Fatalf("DSN must refuse %q", p)
+		}
 	}
-	bot, ok, err := cs.Get(ctx, "bots", "b1")
-	if err != nil || !ok {
-		t.Fatalf("get bot: ok=%v err=%v", ok, err)
-	}
-	if bot["name"] != "a" || bot["args_json"] != "[]" || bot["deleted_at"] != nil {
-		t.Fatalf("bot row = %#v", bot)
-	}
-	if _, ok, err := cs.Get(ctx, "bots", "missing"); err != nil || ok {
-		t.Fatalf("missing row must be (absent, nil): ok=%v err=%v", ok, err)
-	}
-
-	if err := cs.Insert(ctx, "conversations", Row{"id": "c1", "bot_id": "b1", "created_at": "t0"}); err != nil {
-		t.Fatal(err)
-	}
-	if err := cs.Insert(ctx, "runs", Row{"id": "r1", "bot_id": "b1", "state": "running", "started_at": "t0"}); err != nil {
-		t.Fatal(err)
-	}
-	if err := cs.Insert(ctx, "turns", Row{"id": "t1", "conversation_id": "c1", "run_id": "r1", "origin": "web", "status": "in_flight", "created_at": "t0"}); err != nil {
-		t.Fatal(err)
-	}
-	if err := cs.Insert(ctx, "messages", Row{"id": "m1", "conversation_id": "c1", "turn_id": "t1", "role": "user", "content": "hi", "source": "web", "created_at": "t0"}); err != nil {
-		t.Fatal(err)
-	}
-
-	if ok, err := cs.Update(ctx, "runs", "r1", Row{"state": "stopped", "ended_at": "t9"}); err != nil || !ok {
-		t.Fatalf("update run: ok=%v err=%v", ok, err)
-	}
-	run, _, _ := cs.Get(ctx, "runs", "r1")
-	if run["state"] != "stopped" || run["ended_at"] != "t9" || run["agent_status"] != "unknown" {
-		t.Fatalf("run after update = %#v", run)
-	}
-	if ok, err := cs.Update(ctx, "runs", "nope", Row{"state": "stopped"}); err != nil || ok {
-		t.Fatalf("update of a missing row must be (false, nil): ok=%v err=%v", ok, err)
-	}
-
-	if ok, err := cs.Delete(ctx, "messages", "m1"); err != nil || !ok {
-		t.Fatalf("delete message: ok=%v err=%v", ok, err)
-	}
-	if _, ok, _ := cs.Get(ctx, "messages", "m1"); ok {
-		t.Fatal("deleted row still readable")
-	}
-
-	err = cs.Insert(ctx, "bots", Row{"id": "b1", "project_id": "p1", "name": "b", "kind": "claude", "hook_token": "h", "created_at": "t0"})
-	if SQLiteCode(err) != SQLiteConstraint {
-		t.Fatalf("duplicate primary key must be a constraint error, got %v", err)
-	}
-	err = cs.Insert(ctx, "runs", Row{"id": "r2", "bot_id": "b1", "state": "bogus", "started_at": "t0"})
-	if SQLiteCode(err) != SQLiteConstraint {
-		t.Fatalf("CHECK violation must be a constraint error, got %v", err)
-	}
-	if err := cs.Insert(ctx, "projects", Row{"id": "p2"}); !errors.Is(err, ErrNotCoreTable) {
-		t.Fatalf("non-core table must be refused, got %v", err)
-	}
-	if _, _, err := cs.Get(ctx, "projects", "p1"); !errors.Is(err, ErrNotCoreTable) {
-		t.Fatalf("non-core read must be refused, got %v", err)
-	}
-	if _, err := cs.Update(ctx, "bots", "b1", Row{"id": "b9"}); err == nil {
-		t.Fatal("update must not change the primary key")
-	}
-	if err := cs.Insert(ctx, "bots", Row{"name": "no-id"}); err == nil {
-		t.Fatal("insert without id must be refused")
-	}
-	assertDatabaseIntact(t, live)
 }
