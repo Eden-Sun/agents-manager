@@ -81,9 +81,6 @@ func (c *Client) PaneShell(paneID string) (PaneShell, error) {
 	if err != nil {
 		return s, err
 	}
-	if err := rejectNull(info, "pane.process_info", "foreground_processes"); err != nil {
-		return s, err
-	}
 	err = json.Unmarshal(info, &s)
 	return s, err
 }
