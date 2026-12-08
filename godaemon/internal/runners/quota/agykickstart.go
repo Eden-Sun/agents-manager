@@ -3,6 +3,8 @@ package quota
 import (
 	"strings"
 	"time"
+
+	qm "github.com/Eden-Sun/agents-manager/godaemon/internal/quota"
 )
 
 const (
@@ -25,6 +27,25 @@ func ParseMark(raw string) (Mark, bool) {
 		return Mark{}, false
 	}
 	return Mark{Raw: raw, At: at}, true
+}
+
+func MarkOf(seven *qm.Window) (Mark, bool) {
+	if seven == nil || seven.ResetsAt == nil {
+		return Mark{}, false
+	}
+	return ParseMark(*seven.ResetsAt)
+}
+
+type KeyedQuota struct {
+	Key   string
+	Quota qm.Quota
+}
+
+func FirstMark(rows []KeyedQuota) (Mark, bool) {
+	if len(rows) == 0 {
+		return Mark{}, false
+	}
+	return MarkOf(rows[0].Quota.SevenDay)
 }
 
 type KickRow struct {
