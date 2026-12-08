@@ -284,3 +284,18 @@ Go 入口（`server.New`）對 Rust 的 URI 解析器不收的 request target �
 | `am_lifecycle::lifecycle::api_bot_port::ApiBotPort`（含五組錯誤 enum 與 `ApiNativeStartMode`/`ApiBeginStopResult`/`ApiRunStopProof`） | **P3-4f**（`apibot/runtime`） | 型別緊耦合 `api_bot` 狀態機，避免在 P3-0a 提前失真 |
 | `am_lifecycle::ingress_ports::{TurnCommands, TurnConnOps, MessageTxOps, TurnFenceOps, QuotaCommands, SupervisorSignals, SupervisorRepo, BotOpsRepo, HandoffRepo, HandoffConnRepo, BotOpsPort, HostSidePort, ProviderPort, ApiPort, ReconcileCommands, IngressCommands}` | **P3-4n**（`internal/api/core`） | 屬 HTTP ingress 門面命令介面 |
 | `login_prompt::LoginNeeded`、`models::ModelsCache` | **P3-4k**–**P3-4l**（`runners/quota`、`runners/aux`） | 屬記憶體登入／模型快取，隨對應 runner 補入 |
+
+## 核心表查詢與寫入層（P3-1i，`internal/db`）
+
+全部寫入走 `CoreStore.Write`（一筆一交易，`BEGIN IMMEDIATE` 等價的單寫道），讀取走 `CoreStore.Read`；正式寫池禁區表守門不變。
+
+| Rust 來源 | Go | 備註 |
+|---|---|---|
+| `db/api_bot.rs`（圍籬、checkpoint、預留／收據、帳本範圍、保留與清除、拒絕回應、卡住偵測） | `apibot.go` | `Checkpoint` 不匯出原文，`String`／`GoString` 都是 `<private>`；usage 與 checkpoint 一律先正規化（`UseNumber`）再驗 |
+| `db/turn_guard.rs` | `turnguard.go` | 合法邊表與 trigger DDL；`turnguard_test.go` 逐對比對 DB trigger 行為 |
+| `db/predicates.rs` | `predicates.go` | SQL 條件字串，前綴常數照 Rust |
+| `db/update_restart.rs` | `updaterestart.go` | 寫入各自一交易（Rust 為單句 autocommit） |
+
+- 與 Rust 的刻意差異：`StuckClaudeAPIBotsInDB` 的查詢錯誤直接回傳（Rust 以 `unwrap_or` 吞成「不卡住」）。
+- 未移植：`upgrade_assigns_every_old_row_to_anthropic`（屬 `migrate`，Go 不做遷移）、`install_guard`（trigger 已在 `fresh.sql`）。
+- `isoIn` 與 API kind 清單（`claude-api`、`openai-api`）目前是 `apibot.go` 的私有定義；地基沒有對應函式，之後由地基統一時改指過去。
