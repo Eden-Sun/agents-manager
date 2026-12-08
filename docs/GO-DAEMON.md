@@ -603,6 +603,7 @@ Go 入口（`server.New`）對 Rust 的 URI 解析器不收的 request target �
 | `folder.rs::instructions`、`folder.rs::ensure_inbox`、`folder.rs::read_md` | `Instructions`、`EnsureInbox`（`folder_bound_unix.go`） | 全部檔案操作走 `internal/fsbound`：`OpenBoundDir`／`OpenBoundFile`／`OpenEntry`（每一層 `O_NOFOLLOW`，非一般檔不讀）、`ReadDirBound`、`MakeNewDir`（`mkdirat` 0700；已存在改走 `OpenDirEntry`，對齊 Rust `create_bound_child` 的 EEXIST 分支）。記憶檔排序（`MEMORY.md` 先、其餘字典序）、上限（每檔 32 KiB、總計 96 KiB、記憶最多 64 個）、截斷停在完整 UTF-8 字元、非 UTF-8 或空白檔略過，全部照 Rust。`EnsureInbox` 資料夾不存在就失敗（`fs.ErrNotExist`），不重建。非 unix：`EnsureInbox` 回 `unsupported_on_windows`，`Instructions` 回空字串（不載入指示，fail closed） |
 | `svg_check.rs`（well-formed 檢核，SPEC §20） | `CheckSVG`、`CheckSVGBytes`、`SvgReminder`、`SvgRequestID`、`SvgVersionFingerprint`、`SvgTracker`（`Claim`／`MarkBroken`／`MarkHealthy`／`Forget`／`PlanCheck`） | 不是 script／事件屬性／外部參照／foreignObject 的安全過濾（Rust 沒有那些規則，Go 也不加）。quick-xml 0.41 的 reader 子集自寫在 `svgxml.go`：文字與 `&` 參照、標籤與屬性迭代器（`AttrError` 各種位置與訊息）、結束標籤名稱比對、PI／註解／CDATA、DOCTYPE 內部子集狀態機、BOM（位置不計 BOM，與 Rust 一致）。錯誤位置與訊息以 golden 表逐位元組對齊 |
 | `store.rs`（表操作） | `RestrictedWorkspace`、`Profiles`、`SharedIDs`、`InsertShareBot`、`DeleteRestricted`、`QueueKeep`、`PendingKeeps`、`SettleKeep`、`ForgetKeep`、`NoteKeepFailure`、`HostOfBot`、`IsActiveShare`、`Share`、`IsTrusted`、`SetAllowEmbed`、`EmbedAllowed`、`NewToken`、`TokenHash`、`TokenShapeOK`、`SetShareEnabled`、`EnableShare`、`RotateShare`、`DisableShare`、`ResolveShare`、`TouchShare`、`RevokeBot`、`ProjectShareIDs`、`RevokeProject` | 讀走 `CoreStore.Read`，寫走 `CoreStore.Write`（交易內只用傳入的 `q`）。`SetShareEnabled` 的交易語意照 Rust（初次開啟失敗整段回滾，不留公開 token）。`RacePoint` 是測試接縫（對應 `race_point::hit`），正式路徑為 nil |
+| `budget.rs`（本機部分） | `Measured`、`Place`（本機變體）、`MeasureLocal`（`budget_unix.go`）、`Refresh`、`IsFull`、`Sweep`、`Cached`、`SandboxMaxBytes`、`RefreshEvery` | 量測走 `internal/outbox` 的 `TreeUsage`／`OpenTrustedDir`（新增，對齊 am-base 的 `tree_usage`／`open_trusted_dir`：fd-bound、不跟符號連結、深度 0 跳過 `.am-share-keep`、200000 項與 32 層上限）。位置用一條 SQL 讀 `shared_bots`＋`projects.host`；讀不到，或主機不是 `local`，回 `ErrUnavailable`（fail closed）。快取「同位置才重用」與巡邏「只有巡邏量到的值才成為下一輪的上一次」照 Rust。|
 
 ### 與 Rust 的已知差異
 
@@ -614,6 +615,14 @@ Go 入口（`server.New`）對 Rust 的 URI 解析器不收的 request target �
 - `TouchShare` 照 Rust 的 `let _ =`：錯誤不回傳。
 - 大小寫：`UnsafeFolderReason` 在 `runtime.GOOS == "darwin"` 時，家目錄、資料目錄、系統目錄與帳號目錄（`.ssh`、`.claude*`、`Library`…）的元件比對改為不分大小寫（寧可多擋），其他平台維持區分大小寫。Rust 沒有這條分支：`EvalSymlinks` 保留輸入大小寫，預設不分大小寫的 APFS 上 `~/.SSH`、`~/library`、`/users/<名>` 會繞過比對。`legacyDataDirWorkspace` 的 `shared-bots` 路徑比對仍是精確比對（失敗即拒絕，不放寬）。
 - `FilePart` 回的是**未清理**的檔名（照 Rust `file_part` 的輸出）。清理成上傳檔名（`portal::clean_upload_name`）必須由 portal 單接上，不可在 multipart 層替它清理，也不可讓 portal 之外的呼叫端直接把 `FilePart.Name` 當成儲存名。
+
+### budget 的已知差異
+
+- 遠端：`remote_fs.rs` 的 `measure`、`parse_measure`、`prune_outbox` 與 `site::resolve` 屬遠端 site 單。Go 端遇到非 `local` 主機的受限 bot 回 `ErrUnavailable`（分享頁 503，不當作沒滿）；`Sweep` 略過遠端列（不通知、不做保留政策）。`budget_remote_tests.rs` 整檔（全部經 SSH 腳本或 `RemoteSite`）歸遠端 site 單。
+- `Place` 只有本機變體；遠端變體（主機名、連線弱指標、工作目錄）在遠端 site 單加入。
+- `Sweep` 的列表查詢失敗回 `error`（Rust 記 warning 後回空清單），由呼叫端決定記錄方式；逐顆量測失敗照 Rust 跳過。Go core 目前沒有 tracing，量測失敗只是「不擋、不通知」。
+- 非 unix：`MeasureLocal` 回錯誤，`IsFull` 因此視為沒滿，與 Rust 的 Windows stub 同行為（量不到不擋）。
+- Rust 的 `set_cached_for_test`／`clear_cached_for_test`（test-hooks）未匯出，Go 測試用套件內的 `clearCached`。
 
 ### 測試對照（Rust → Go）
 
@@ -644,6 +653,15 @@ Go 入口（`server.New`）對 Rust 的 URI 解析器不收的 request target �
 | `svg_check::tests::the_same_error_on_the_same_file_has_one_request_id` | `TestSvgTheSameErrorOnTheSameFileHasOneRequestID` |
 | `svg_check::tests::version_fingerprint_tracks_file_metadata_episode_and_contents` | `TestSvgVersionFingerprintTracksFileMetadataEpisodeAndContents` |
 | （新增，Rust 無對應）episode 世代與 claim／PlanCheck 語意 | `TestSvgEpisodeGenerationAdvancesOnlyAfterARepair`、`TestSvgClaimSkipsTheSameVersionAndPlanCheckFiltersSVGs`、`TestSvgCheckGoldenTable` |
+| `budget::tests::the_sandbox_counts_workspace_inbox_and_outbox_but_not_symlink_targets` | `TestSandboxCountsWorkspaceInboxAndOutboxButNotSymlinkTargets`（另加 `.am-share-keep` 不計） |
+| `budget::tests::a_missing_workspace_is_zero_and_the_budget_is_full_at_one_gib` | `TestMissingWorkspaceIsZeroAndTheBudgetIsFullAtOneGiB` |
+| `budget::tests::a_tree_deeper_than_the_walk_is_truncated_and_counts_as_full` | `TestTreeDeeperThanTheWalkIsTruncatedAndCountsAsFull` |
+| `budget::tests::a_truncated_count_is_full_even_when_the_bytes_are_small` | `TestTruncatedCountIsFullEvenWhenTheBytesAreSmall` |
+| `budget::tests::a_symlinked_outbox_is_refused_not_measured` | `TestSymlinkedOutboxIsRefusedNotMeasured` |
+| `budget_remote_tests::a_broken_lookup_fails_closed_and_keeps_the_last_measurement`（本機版） | `TestAnUnreadablePlaceFailsClosedAndKeepsTheLastMeasurement` |
+| `budget_remote_tests::a_measurement_from_the_old_place_is_never_reused`（工作目錄換了的本機版） | `TestAMovedWorkspaceIsRemeasured` |
+| `share_tests` 的 `is_full`、`sweep`（同一段滿只報一次）本機部分 | `TestIsFullMeasuresTheRestrictedBotAndReusesAFreshValue`、`TestIsFullIsFalseForTrustedAndUnknownBots`、`TestSweepAnnouncesANewlyFullBotOnce` |
+| （新增，Rust 無對應）非 `local` 主機 fail closed；`addSaturating` 不回繞 | `TestANonLocalHostFailsClosed`、`TestAddSaturatingNeverWraps` |
 
 `store.rs` 沒有自己的 Rust 測試（行為由 portal／share 測試間接釘住）；Go 的 `store_test.go` 依 Rust 文件註解釘住下列行為：token 形狀與雜湊、重複開啟不重發 token、重產使舊連結失效、關閉後不可解析、`allow_embed` 只對信任分享生效、已刪 bot／專案不可解析、專案刪除回傳並撤銷連結、保留佇列的 seq 只結清同一版。
 
@@ -662,7 +680,7 @@ svg_check 以同樣方式對拍：Rust `check_bytes` 的原檔（編譯成獨立
 
 ### 未移植（停下回報）
 
-- `budget.rs`：本機量測與快取可獨立，但 `sweep`、`refresh`、`place_of` 依賴遠端 site 與 `remote_fs`（P3-5 後段）與 outbox `tree_usage`，整單停下。
+- `budget.rs` 遠端部分：`sweep` 的遠端列、`refresh`／`measure_at` 的遠端分支、`place_of` 的遠端 `Place`，與 `remote_fs` 的 `measure`／`prune_outbox`，歸遠端 site 單（本機部分已於 P3-5c3 移植，見上）。
 - `portal_upload_tests` 的 classify 部分與 `portal.rs` 其餘：屬 portal 單。
 - `portal::clean_upload_name`：`FilePart` 回的檔名尚未清理，必須由 portal 單接上（上傳檔名的清理與儲存名決定在 portal 層完成）；本單不實作。
 ## P3 設定唯讀層（P3-0l，`internal/ports.ConfigReader`、`internal/config.Reader`）
