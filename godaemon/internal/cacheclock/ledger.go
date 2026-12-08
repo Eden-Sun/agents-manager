@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"encoding/json"
 	"sync"
+
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/promptcache"
 )
 
 type KeepWarmWindows interface {
@@ -16,13 +18,14 @@ type Clock struct {
 	mu         sync.Mutex
 	statusline map[string]string
 	received   map[string]string
+	pc         *promptcache.Store
 }
 
 func New(kw KeepWarmWindows) *Clock {
 	if kw == nil {
 		panic("cacheclock: KeepWarmWindows 不能是 nil")
 	}
-	return &Clock{kw: kw, statusline: map[string]string{}, received: map[string]string{}}
+	return &Clock{kw: kw, statusline: map[string]string{}, received: map[string]string{}, pc: promptcache.New()}
 }
 
 func (c *Clock) OnStatusline(runID string, old, next *string, at string) bool {

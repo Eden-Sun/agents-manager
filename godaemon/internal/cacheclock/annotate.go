@@ -39,6 +39,15 @@ func (c *Clock) Annotate(run map[string]any, kind string, last *LastTurn, now ti
 		run["keep_warm_skip"] = last.KeepWarmSkip
 		run["keep_warm_replied_at"] = anyString(last.KeepWarmRepliedAt)
 	}
+	c.pc.Annotate(run, kind, now, codexTTL())
+}
+
+func codexTTL() *int64 {
+	v, ok := TTLSecs("codex")
+	if !ok {
+		return nil
+	}
+	return &v
 }
 
 func stringField(m map[string]any, k string) *string {

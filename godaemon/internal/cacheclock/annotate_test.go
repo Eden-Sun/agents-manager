@@ -1,6 +1,8 @@
 package cacheclock
 
 import (
+	"context"
+	"os"
 	"testing"
 )
 
@@ -144,5 +146,25 @@ func TestAnnotateReplacesAStaleFieldWhenNoTurnIsKnown(t *testing.T) {
 	c.Annotate(run, "claude", nil, testNowTime)
 	if run["last_api_at"] != nil || run["cache_ttl_secs"] != int64(3600) || run["keep_warm_skip"] != false {
 		t.Fatalf("無回合：last_api_at 應為 nil、TTL 仍由 kind 決定：%v %v", run["last_api_at"], run["cache_ttl_secs"])
+	}
+}
+
+func TestAnnotateEndsWithThePromptCacheReadingOfACodexRun(t *testing.T) {
+	c := New(fakeWindows{})
+	path := t.TempDir() + "/rollout-codex-annotate.jsonl"
+	line := `{"timestamp":"2026-10-04T11:00:00.000Z","type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":9000,"cached_input_tokens":8000,"output_tokens":100},"last_token_usage":{"input_tokens":4000,"cached_input_tokens":3000,"output_tokens":50},"model_context_window":200000}}}` + "\n"
+	if err := os.WriteFile(path, []byte(line), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	c.PromptCache().RefreshLocal(ctx, "r-codex-annotate-cc", "s-cc", func(context.Context) (string, bool) { return path, true })
+	run := annotateRun("r-codex-annotate-cc", "idle")
+	c.Annotate(run, "codex", nil, testNowTime)
+	pc, ok := run["prompt_cache"].(map[string]any)
+	if !ok || pc["source"] != "rollout_estimate" || pc["context_used_tokens"] != int64(4000) {
+		t.Fatalf("prompt_cache = %v", run["prompt_cache"])
+	}
+	if pc["warm"] != true || run["keep_warm_skip"] != false {
+		t.Fatalf("codex 不因閒置冷掉：%v", pc)
 	}
 }

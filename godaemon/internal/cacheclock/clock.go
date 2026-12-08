@@ -4,6 +4,7 @@ import (
 	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/promptcache"
 )
 
 const (
@@ -112,4 +113,8 @@ func parseTS(s string) (time.Time, bool) {
 
 func isoAt(t time.Time) string {
 	return t.UTC().Format("2006-01-02T15:04:05.000Z")
+}
+
+func (c *Clock) PromptCache() *promptcache.Store {
+	return c.pc
 }

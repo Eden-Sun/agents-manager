@@ -1,0 +1,278 @@
+package promptcache
+
+import (
+	"bytes"
+	"encoding/json"
+	"io"
+	"os"
+	"strings"
+	"time"
+)
+
+const (
+	TailBytes     = 256 * 1024
+	BackwardBytes = 32 * 1024 * 1024
+)
+
+type CodexUsage struct {
+	AtMs   int64
+	Input  int64
+	Cached int64
+	Window int64
+}
+
+type CodexTotalUsage struct {
+	Input  int64
+	Cached int64
+	Output int64
+}
+
+func decodeObject(raw string) (map[string]any, bool) {
+	dec := json.NewDecoder(strings.NewReader(raw))
+	dec.UseNumber()
+	var v any
+	if err := dec.Decode(&v); err != nil {
+		return nil, false
+	}
+	if _, err := dec.Token(); err != io.EOF {
+		return nil, false
+	}
+	m, ok := v.(map[string]any)
+	return m, ok
+}
+
+func at(v any, keys ...string) (any, bool) {
+	cur := v
+	for _, k := range keys {
+		m, isMap := cur.(map[string]any)
+		if !isMap {
+			return nil, false
+		}
+		next, found := m[k]
+		if !found {
+			return nil, false
+		}
+		cur = next
+	}
+	return cur, true
+}
+
+func i64Of(v any, keys ...string) (int64, bool) {
+	x, ok := at(v, keys...)
+	if !ok {
+		return 0, false
+	}
+	n, isNum := x.(json.Number)
+	if !isNum {
+		return 0, false
+	}
+	i, err := n.Int64()
+	return i, err == nil
+}
+
+func f64Of(v any, keys ...string) (float64, bool) {
+	x, ok := at(v, keys...)
+	if !ok {
+		return 0, false
+	}
+	n, isNum := x.(json.Number)
+	if !isNum {
+		return 0, false
+	}
+	f, err := n.Float64()
+	return f, err == nil
+}
+
+func boolOf(v any, keys ...string) (bool, bool) {
+	x, ok := at(v, keys...)
+	if !ok {
+		return false, false
+	}
+	b, isBool := x.(bool)
+	return b, isBool
+}
+
+func strOf(v any, keys ...string) (string, bool) {
+	x, ok := at(v, keys...)
+	if !ok {
+		return "", false
+	}
+	s, isStr := x.(string)
+	return s, isStr
+}
+
+func i64Or0(v any, key string) int64 {
+	n, _ := i64Of(v, key)
+	return n
+}
+
+func parseTS(s string) (time.Time, bool) {
+	t, err := time.Parse(time.RFC3339Nano, s)
+	return t, err == nil
+}
+
+func validText(b []byte) string {
+	return strings.ToValidUTF8(string(b), "�")
+}
+
+func ParseTokenCountWithTotal(line string) (CodexUsage, *CodexTotalUsage, bool) {
+	if !strings.Contains(line, `"token_count"`) {
+		return CodexUsage{}, nil, false
+	}
+	v, ok := decodeObject(line)
+	if !ok {
+		return CodexUsage{}, nil, false
+	}
+	if typ, ok := strOf(v, "type"); !ok || typ != "event_msg" {
+		return CodexUsage{}, nil, false
+	}
+	if pt, ok := strOf(v, "payload", "type"); !ok || pt != "token_count" {
+		return CodexUsage{}, nil, false
+	}
+	info, ok := at(v, "payload", "info")
+	if !ok {
+		return CodexUsage{}, nil, false
+	}
+	last, ok := at(info, "last_token_usage")
+	if !ok {
+		return CodexUsage{}, nil, false
+	}
+	input, ok := i64Of(last, "input_tokens")
+	if !ok {
+		return CodexUsage{}, nil, false
+	}
+	cached := i64Or0(last, "cached_input_tokens")
+	window, ok := i64Of(info, "model_context_window")
+	if !ok {
+		return CodexUsage{}, nil, false
+	}
+	ts, ok := strOf(v, "timestamp")
+	if !ok {
+		return CodexUsage{}, nil, false
+	}
+	t, ok := parseTS(ts)
+	if !ok {
+		return CodexUsage{}, nil, false
+	}
+	usage := CodexUsage{AtMs: t.UnixMilli(), Input: input, Cached: cached, Window: window}
+	var total *CodexTotalUsage
+	if tu, ok := at(info, "total_token_usage"); ok {
+		if ti, ok := i64Of(tu, "input_tokens"); ok {
+			total = &CodexTotalUsage{Input: ti, Cached: i64Or0(tu, "cached_input_tokens"), Output: i64Or0(tu, "output_tokens")}
+		}
+	}
+	return usage, total, true
+}
+
+func ParseTokenCount(line string) (CodexUsage, bool) {
+	u, _, ok := ParseTokenCountWithTotal(line)
+	return u, ok
+}
+
+func LastTokenCount(text string) (CodexUsage, bool) {
+	u, _, ok := LastTokenCountWithTotal(text)
+	return u, ok
+}
+
+func LastTokenCountWithTotal(text string) (CodexUsage, *CodexTotalUsage, bool) {
+	lines := strings.Split(text, "\n")
+	for i := len(lines) - 1; i >= 0; i-- {
+		if u, t, ok := ParseTokenCountWithTotal(strings.TrimSuffix(lines[i], "\r")); ok {
+			return u, t, true
+		}
+	}
+	return CodexUsage{}, nil, false
+}
+
+func ReadNew(path string, offset uint64) (string, uint64, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return "", offset, err
+	}
+	defer f.Close()
+	st, err := f.Stat()
+	if err != nil {
+		return "", offset, err
+	}
+	length := uint64(st.Size())
+	if length < offset {
+		offset = 0
+	}
+	if length == offset {
+		return "", offset, nil
+	}
+	start, midLine := offset, false
+	if length-offset > TailBytes {
+		start, midLine = length-TailBytes, true
+	}
+	if _, err := f.Seek(int64(start), io.SeekStart); err != nil {
+		return "", offset, err
+	}
+	buf, err := io.ReadAll(io.LimitReader(f, int64(length-start)))
+	if err != nil {
+		return "", offset, err
+	}
+	lastNL := bytes.LastIndexByte(buf, '\n')
+	if lastNL < 0 {
+		return "", offset, nil
+	}
+	end := lastNL + 1
+	from := 0
+	if midLine {
+		from = end
+		if i := bytes.IndexByte(buf, '\n'); i >= 0 {
+			from = i + 1
+		}
+	}
+	if from > end {
+		from = end
+	}
+	return validText(buf[from:end]), start + uint64(end), nil
+}
+
+func LastTokenCountWithTotalBefore(path string, end uint64) (CodexUsage, *CodexTotalUsage, bool) {
+	f, err := os.Open(path)
+	if err != nil {
+		return CodexUsage{}, nil, false
+	}
+	defer f.Close()
+	var start uint64
+	if end > BackwardBytes {
+		start = end - BackwardBytes
+	}
+	if _, err := f.Seek(int64(start), io.SeekStart); err != nil {
+		return CodexUsage{}, nil, false
+	}
+	buf, err := io.ReadAll(io.LimitReader(f, int64(end-start)))
+	if err != nil {
+		return CodexUsage{}, nil, false
+	}
+	from := 0
+	if start > 0 {
+		from = len(buf)
+		if i := bytes.IndexByte(buf, '\n'); i >= 0 {
+			from = i + 1
+		}
+	}
+	return LastTokenCountWithTotal(validText(buf[from:]))
+}
+
+func LastTokenCountBefore(path string, end uint64) (CodexUsage, bool) {
+	u, _, ok := LastTokenCountWithTotalBefore(path, end)
+	return u, ok
+}
+
+func ReadRolloutTokens(path string) (CodexTotalUsage, int64, bool) {
+	text, newOffset, err := ReadNew(path, 0)
+	if err != nil {
+		return CodexTotalUsage{}, 0, false
+	}
+	u, t, ok := LastTokenCountWithTotal(text)
+	if !ok {
+		u, t, ok = LastTokenCountWithTotalBefore(path, newOffset)
+	}
+	if !ok || t == nil {
+		return CodexTotalUsage{}, 0, false
+	}
+	return *t, u.Input, true
+}
