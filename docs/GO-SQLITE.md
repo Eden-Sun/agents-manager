@@ -263,3 +263,7 @@ bot／專案／shell pane 刪除時清草稿仍由 Rust 做。寫入路由共用
 - 寫入時 Go 行程沒有 emitter。
 
 收件、孤兒回收、代班改派、提醒仍由 Rust 寫同兩張表；Go 的寫入交易是 `BEGIN IMMEDIATE`，更新帶 `version` 條件。
+
+## prefs 寫入（P2-2b）
+
+`internal/api/prefs` 以 `deps.RouteWrite` 登記（群組 `prefs`）接 `PUT /api/identities/{name}/disabled`、`PUT /api/identities/{name}/agy-kickstart`、`PUT /api/kinds/{kind}/disabled`。以下原樣轉 Rust：沒有 emitter（未設 `AM_GATEWAY_SECRET` 或 upstream 不是 loopback）、非使用者憑證、`axumjson` 不收的 body（含不認得的欄位、重複欄位、陣列形式、超過 2 MiB）。

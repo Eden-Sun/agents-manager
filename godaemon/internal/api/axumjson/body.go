@@ -85,6 +85,9 @@ func decodeString(raw []byte) (string, bool) {
 func decodeValue(raw []byte, dst any) bool {
 	null := string(raw) == "null"
 	switch d := dst.(type) {
+	case *bool:
+		*d = string(raw) == "true"
+		return *d || string(raw) == "false"
 	case *string:
 		s, ok := decodeString(raw)
 		*d = s
