@@ -1,0 +1,34 @@
+rust_file	rust_test	status	go_test
+daemon/src/api_bot/tools/remote.rs	resolve_path_keeps_edits_inside_the_project	ported	TestResolvePathKeepsEditsInsideTheProject	
+daemon/src/api_bot/tools/remote.rs	root_must_be_absolute_and_trailing_slash_is_dropped	ported	TestRootMustBeAbsoluteAndTrailingSlashIsDropped	
+daemon/src/api_bot/tools/remote.rs	shell_path_quotes_data_and_expands_only_a_leading_tilde	ported	TestShellPathQuotesDataAndExpandsOnlyALeadingTilde	
+daemon/src/api_bot/tools/remote.rs	bash_reply_parses_exit_code_and_ignores_spoofed_markers	ported	TestBashReplyParsesExitCodeAndIgnoresSpoofedMarkers	i32 解析另加超界拒絕案例
+daemon/src/api_bot/tools/remote.rs	bash_reply_truncates_on_a_char_boundary	ported	TestBashReplyTruncatesOnACharBoundary	
+daemon/src/api_bot/tools/remote.rs	bash_script_runs_in_the_project_dir_and_reports_exit_code	ported	TestBashScriptRunsInTheProjectDirAndReportsExitCode	本機 /bin/sh 真跑
+daemon/src/api_bot/tools/remote.rs	read_and_write_scripts_round_trip_through_sh	ported	TestReadAndWriteScriptsRoundTripThroughSh	本機 /bin/sh 真跑
+daemon/src/api_bot/tools/remote.rs	read_reply_rejects_unexpected_shapes	ported	TestReadReplyRejectsUnexpectedShapes	
+daemon/src/api_bot/tools/remote.rs	view_matches_the_local_editor_format	ported	TestViewMatchesTheLocalEditorFormat	view_range 型別錯誤另加案例
+daemon/src/api_bot/tools/remote.rs	str_replace_and_insert_follow_the_local_rules	ported	TestStrReplaceAndInsertFollowTheLocalRules	
+daemon/src/api_bot/tools/bash.rs	real_bwrap_isolation [ignored]	not_ported	-	LocalTools bwrap 沙箱（下一段）
+daemon/src/api_bot/tools/bash.rs	editor_fd_pins_identity_across_workspace_replacement	not_ported	-	本機 editor 的 fd 釘住（下一段）
+daemon/src/api_bot/tools/bash.rs	real_bwrap_pinned_workspace_survives_rename_and_replacement [ignored]	not_ported	-	bwrap（下一段）
+daemon/src/api_bot/tools/bash.rs	real_bwrap_timeout_cancellation_descendants_and_output [ignored]	not_ported	-	bwrap（下一段）
+daemon/src/api_bot/tools/bash.rs	kill_guard_runs_before_isolation_or_spawn	not_ported	-	本機版；遠端的 kill guard 由 TestRefusedBeforeAnySSHCall/kill_guard 涵蓋
+daemon/src/api_bot/tools/bash.rs	macos_local_command_has_only_whitelisted_environment_and_returns_success	not_ported	-	本機 supervise 的環境過濾（下一段）
+daemon/src/api_bot/tools/bash.rs	macos_local_command_caps_output_and_times_out_then_reaps_its_pid	not_ported	-	本機 supervise（下一段）
+daemon/src/api_bot/tools/bash.rs	macos_local_command_cancellation_reaps_recorded_pid	not_ported	-	本機 supervise（下一段）
+daemon/src/api_bot/tests.rs	macos_local_editor_create_view_replace_insert_and_refuse_ambiguous_edits	not_ported	-	LocalTools editor（下一段）
+daemon/src/api_bot/tests.rs	macos_local_editor_denies_traversal_symlinks_hardlinks_and_oversize_without_writes	not_ported	-	LocalTools editor；symlink／hardlink 拒絕依賴 fsbound 可寫開檔（下一段）
+daemon/src/api_bot/tests.rs	macos_local_bash_rejects_unavailable_isolation_and_never_runs_host_shell	not_ported	-	LocalTools bash（下一段）
+-	-	go_only	TestBashCommandRunsThroughTheRemoteShell	
+-	-	go_only	TestBashExitStatusAndOutputCapReachTheCaller	
+-	-	go_only	TestBashTimeoutKillsTheCommandAndReportsTimedOut	
+-	-	go_only	TestBashCancellationIsReported	
+-	-	go_only	TestRefusedBeforeAnySSHCall	拒絕路徑（kill guard、大小、未連線、restart、路徑逃逸、editor 欄位）
+-	-	go_only	TestEditorRefusalsAfterReadingTheTarget	讀取後才拒絕的 editor 路徑
+-	-	go_only	TestEditorOperationsRunOverTheRemoteShell	view／str_replace／insert／create 端到端
+-	-	go_only	TestRemotePathPrefixIsPrependedToBashOnly	
+-	-	go_only	TestTransportFailuresAreReportedPerTool	
+-	-	go_only	TestNewRemoteRejectsBadLimitsAndWiring	
+-	-	go_only	TestLossyUTF8MatchesRustReplacement	from_utf8_lossy 同規則
+-	-	go_only	TestRustLinesSplitsLikeStrLines	str::lines 同規則

@@ -1653,3 +1653,27 @@ SQL 守門：`TestTransitionSQLMatchesTheRustStoreVerbatim` 逐字比對 Rust �
 - 逾時下限：Rust `Limits::validate` 只拒絕 0（允許亞秒），Go 同樣只拒絕 `≤ 0`；4d 的 `tools.Limits` 也只拒絕 0，兩者一致。
 - Go 的 sandbox 測試需要 `/usr/bin/bwrap` 能跑；不能跑時該測試 `Skip`，不視為通過。
 - `ExecSandboxed` 目前沒接進 `ports.RuntimeSet`；`portstest.FakeSandboxExecPort` 提供 Replay 假實作，正式接線由 4d 決定。
+
+
+## P3 API bot 遠端工具（P3-4d 第一段，`internal/apibot/tools`）
+
+對照 Rust `daemon/src/api_bot/tools/remote.rs`（遠端主機專案的 `bash` 與 `str_replace_based_edit_tool`）。執行一律走 `ports.HostExecPort.Exec`（本機／SSH 由 `hostexec` 正式實作），SSH 引號用 `hosts.SHQuote`，`PATH` 前綴用 `hosts.RemotePathPrefix`（同 Rust `ssh_exec_path_timeout`）。`bash` 先過 `killguard.CheckCommand`，指令超過 64 KiB 拒絕。
+
+| Rust 來源 | Go | 備註 |
+|---|---|---|
+| `remote.rs::RemoteTools::{new,execute,bash,read,write,editor}` | `Remote`（`NewRemote`、`Execute`） | 連線狀態由組裝端以 `Connected` 注入；錯誤字串逐字對齊 Rust（模型會看到） |
+| `remote.rs::{normalize_root,resolve_path,shell_path,join_root,components}` | `path.go` | 純字串檢查，`..` 一律拒絕，`/workspace` 別名，`~` 只展開開頭 |
+| `remote.rs::{bash_script,parse_bash_reply}` | `script.go` | marker 隨機產生（16 bytes）；輸出截斷在 UTF-8 字元邊界 |
+| `remote.rs::{read_script,parse_read_reply,create_script,replace_script,parse_write_reply}` | `script.go` | 腳本位元組與 Rust 相同；`AM_BINARY`、`AM_BIG`、非 UTF-8 拒絕 |
+| `remote.rs::{render_dir,render_view,apply_str_replace,apply_insert}` | `text.go` | view 格式 `行號\t內容`，與本機 editor 相同 |
+| `bash.rs::Limits` | `tools.go::Limits` | timeout 大於 0 到 300 s、輸出 1 B–1 MiB，否則 `invalid command limits` |
+| `str_replace_based_edit_tool` 的 `input` 解析 | `jsonInt`／`jsonUint` | 呼叫端必須用 `json.Decoder.UseNumber()` 解碼 tool input；`2.0`、`1e2` 與 Rust `as_u64`／`as_i64` 一樣視為非整數 |
+
+已知差異（皆為 Go 較嚴或同等，不改變放行範圍）：
+- 逾時：Rust 的 ssh 內層逾時是 `limits.timeout + 5s`、外層 `limits.timeout`。Go 的 `bash` 外層仍是 `limits.timeout`（tool 的 context），`read`／`write`／`bash` 的內層預算以 `ports.WithExecBudget` 傳入 `limits.timeout + 5s`，`hostexec.Port` 不再受 `DefaultTimeout`（預設 30 s）截短。
+- 非零 exit：ssh 執行結果 exit 非 0（不論是否為 shell 腳本的 marker 回報）一律回錯 `ssh <host> failed (exit N): <stderr>`，同 Rust `ssh_exec_timeout` 的 `bail!`；錯誤字串格式近似，不逐字（Rust 的 exit status 顯示為 `exit status: N`）。
+- 測試以本機 `/bin/sh` 與 `/bin/bash` 驗 shell 語意，檔案為 `//go:build unix`；正式程式碼本身不含平台限制。
+
+未移植（停下回報，屬下一段）：
+- `bash.rs` 與 `editor.rs` 的本機工具（`LocalTools`）組裝：底層能力已由 P3-0p 提供（`ports.SandboxExecPort.ExecSandboxed` 為 bwrap 沙箱、`fsbound.OpenEditTarget` 為可寫開檔）；`LocalTools` 本身與 `set_len` 等編輯路徑留下一段。兩者缺一就不能 fail-open，`LocalTools` 組裝前不得接線。
+- `daemon/src/api_bot/tests.rs` 中 `LocalTools` 的三個 `macos_local_*` 測試隨 `LocalTools` 一併轉譯。
