@@ -25,16 +25,18 @@ type Trash interface {
 	ValidateWorkspace(ctx context.Context, workspace string) (string, bool)
 	GC(ctx context.Context)
 	IsSharedHost(ctx context.Context, host ports.HostID) bool
-	KnownHost(ctx context.Context, host ports.HostID) bool
-	MoveRemoteBotDir(ctx context.Context, host ports.HostID, bot ports.BotID) error
 	RecordRemotePurge(ctx context.Context, bot ports.BotID, host ports.HostID, ok bool, reason string)
 }
 
 type Purger struct {
-	Store   *db.CoreStore
-	FS      ports.LocalFS
-	Trash   Trash
-	DataDir string
+	Store    *db.CoreStore
+	FS       ports.LocalFS
+	Trash    Trash
+	DataDir  string
+	Remote   RemoteHosts
+	Exec     ports.HostExecPort
+	Clock    ports.Clock
+	Instance string
 }
 
 func (p *Purger) idle(ctx context.Context, bot ports.BotID) bool {
@@ -158,12 +160,13 @@ func (p *Purger) PurgeBotDir(ctx context.Context, bot ports.BotID, host ports.Ho
 		slog.Info("shared-session host; remote bot dir left in place", "host", host, "bot", bot)
 		return false
 	}
-	if !p.Trash.KnownHost(ctx, host) {
+	fence, err := p.Remote.CurrentFence(ctx, host)
+	if err != nil || fence == nil {
 		slog.Warn("unknown host; remote bot dir left in place", "host", host, "bot", bot)
 		p.Trash.RecordRemotePurge(ctx, bot, host, false, "unknown host")
 		return false
 	}
-	if err := p.Trash.MoveRemoteBotDir(ctx, host, bot); err != nil {
+	if err := p.moveRemoteBotDir(ctx, *fence, bot); err != nil {
 		slog.Warn("could not move remote bot config dir to bots-trash", "host", host, "bot", bot, "error", err)
 		p.Trash.RecordRemotePurge(ctx, bot, host, false, err.Error())
 		return false

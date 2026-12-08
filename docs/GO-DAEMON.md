@@ -572,7 +572,11 @@ Go 入口（`server.New`）對 Rust 的 URI 解析器不收的 request target �
 | `interruption.rs` | `Interrupted`、`SendNowInterrupted`、`UnconfirmedSendNow`、`SettleLocked`、`CloseTurn`、`FailInFlight`、`FailInFlightOrOwe`、`Adopt*` | 行程內的帳是 `Service` 欄位（葉鎖），`RetainBots` 清掉已刪的 bot |
 | `interrupt_grace.rs` | `NoteUserInterruptOf`、`TerminalInterruptedLocked`、`SettleInterruptEchoLocked`、`EchoVerdict`、`Hold`、`GraceRemaining`、`RememberPrompt` | |
 
-組裝端要提供（`stop.Deps`）：`Queue`（P3-2j）、`Runtime`（交接拒絕、背景工作數、preview、重啟中、nudge、reconcile）、`TurnSupport`（agy 忙碌與回音、codex 部分回覆、送達紀錄、閒置時間、transcript 路徑信任）、`APIBots`、`Hosts.RunIfCurrent`、`Trash`。`RunIfCurrent` 的實作要允許回呼內再讀 `CurrentFence`／`IsConnected`（收在飛回合時會讀畫面）。正式的 `HerdrPort` 尚未實作，本套件還沒接線。
+組裝端要提供（`stop.Deps`）：`Queue`（P3-2j）、`Runtime`（交接拒絕、背景工作數、preview、重啟中、nudge、reconcile）、`TurnSupport`（agy 忙碌與回音、codex 部分回覆、送達紀錄、閒置時間、transcript 路徑信任）、`APIBots`、`Hosts.RunIfCurrent`、`Trash`。正式的 `HerdrPort` 尚未實作，本套件還沒接線。
+
+接線單必須遵守（main 上還沒有 `RunIfCurrent` 的實作）：語意照 `HostManager::run_if_current`——整段回呼期間持有該連線 authority gate 的讀側，重設定／重連取寫側。回呼裡會呼叫 `CurrentFence`、`IsConnected`、`HerdrPort`（送 ctrl+c、收在飛回合時讀畫面），這些呼叫**不可以再取同一把 gate**：Go 的 `sync.RWMutex` 在有 writer 等待時巢狀 `RLock` 會死鎖。實作時附一條「回呼內讀 `CurrentFence`／`IsConnected`，同時有重設定在等寫側」的測試。
+
+遠端 bot 目錄的回收（`am-base/remote_trash.rs::move_in`）在 `stop/remote_trash.go`：路徑只由遠端家目錄、實例根與通過 `ValidID` 的 bot id 組出，不收呼叫端給的路徑。`restore`／`gc` 尚未移植。
 
 持鎖：公開入口先取 bot 鎖，取到後以 `context.WithoutCancel` 做完「外部動作＋DB」兩半；背景重試取鎖後查 `ctx.Err()` 才寫。`AdoptInterruptedOnRestart`、`SettleLocked`、`TerminalInterruptedLocked`、`SettleInterruptEchoLocked`、`NoteUserInterruptOf` 由呼叫端持鎖。
 
