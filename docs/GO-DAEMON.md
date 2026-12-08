@@ -113,7 +113,13 @@ Go 入口（`server.New`）對 Rust 的 URI 解析器不收的 request target �
 切換點統一收斂在 `ports.RuntimeSet`（不另設重複的 `LifecycleHost`/`SupervisorHost` 聚合介面）：
 
 - 每個實作都必須實作 `ModeMarker`（`PortMode() Mode`），宣告自己是 `ModeLive` 或 `ModeReplay`。
-- `DBContext` 另提供 `IsShadow() bool`（與 P3-0b `db.OpenShadowRW` 銜接）。
+- `DBContext` 另提供 `IsShadow() bool`，由 `db.IsShadow(*sql.DB)` 回答：只有 `db.OpenShadowRW` 開出的寫池為真。
+
+### 隔離影子寫池（`db.OpenShadowRW`，P3-0b）
+
+- 只開已存在的一般檔案（不建檔），路徑須是絕對路徑，解析符號連結後必須位於 `os.TempDir()` 之下，且不得位於正式資料目錄內、也不得與正式 DB 是同一個檔案（硬連結）。任何一項不符即拒絕開啟。
+- 只在這個 shadow 驅動上解除 `forbiddenWriteTables` 禁區表；DDL、`ATTACH`/`DETACH`、帶參數的寫入型 PRAGMA 照樣拒絕。正式 `db.OpenRW` 的驅動與禁區表守門不變，`TestForbiddenTablesRejectEveryWrite` 與 `rw_guard_test.go` 仍守著正式路徑。
+- `db.CoreStore`（`NewCoreStore` 只接受 shadow 寫池）提供 `bots`／`runs`／`turns`／`messages`／`conversations` 的 Insert／Get／Update／Delete。列以 `db.Row`（欄名→值）傳遞，不做型別映射：欄位集合永遠是 DDL 的實際欄位，Update 只寫給定欄位，不會把沒映射的欄位洗成預設值。寫入走 `WithWriteTx`，錯誤以 `%w` 包好，`SQLiteCode` 的分類與正式路徑一致。
 - `RuntimeSet.Validate()` 逐欄檢查：(1) 非 nil 且非 typed-nil（`reflect` 檢查）；(2) 每個實作的 `PortMode()` 必須與 `RuntimeSet.Mode` 一致（擋住 Live 混進 Fake、Replay 混進真 herdr/DB）；(3) `ModeLive` 強制 `DB() != nil && !IsShadow()`，`ModeReplay` 強制 `IsShadow()`。
 - `portstest.NewFakeHost(...).RuntimeSet()` 提供單測用全套 `ModeReplay` 替身與跨 port 全域有序 `CallLog`；多步驟錄製回放的 `ReplayHerdr`/`ReplayLLM` 實作歸 P3-0f（實作同一組 `ports` 介面並回報 `ModeReplay`）。
 - 下游單擴充新領域介面時，於 `internal/ports` 新增窄介面並加進 `RuntimeSet` 與 `Validate()` 清單，同時在 `portstest` 補對應 fake。

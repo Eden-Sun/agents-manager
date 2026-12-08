@@ -70,9 +70,13 @@ func init() {
 }
 
 func authorizeWrite(action sqlite.AuthorizerActionCode, arg1, arg2, _, _ string) sqlite.AuthorizerReturnCode {
+	return authorizeWith(forbiddenWriteTables, action, arg1, arg2)
+}
+
+func authorizeWith(forbidden map[string]bool, action sqlite.AuthorizerActionCode, arg1, arg2 string) sqlite.AuthorizerReturnCode {
 	switch action {
 	case sqlite.AuthInsert, sqlite.AuthUpdate, sqlite.AuthDelete:
-		if forbiddenWriteTables[arg1] {
+		if forbidden[arg1] {
 			return sqlite.AuthorizerDeny
 		}
 	case sqlite.AuthCreateIndex, sqlite.AuthCreateTable, sqlite.AuthCreateTempIndex, sqlite.AuthCreateTempTable,
