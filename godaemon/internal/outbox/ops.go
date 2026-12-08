@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/fsbound"
 	"golang.org/x/sys/unix"
 )
 
@@ -22,9 +23,9 @@ func ListLocal(dataDir, botID string, now int64) (Listing, bool) {
 	if err != nil {
 		return Listing{}, false
 	}
-	d, err := openBoundDir(dataDir, []string{"outbox", botID}, &owner)
+	d, err := fsbound.OpenBoundDir(dataDir, []string{"outbox", botID}, &owner)
 	if err != nil {
-		if isNotExist(err) {
+		if fsbound.IsNotExist(err) {
 			return Listing{Dir: dir, Files: []map[string]any{}}, true
 		}
 		return Listing{}, false
@@ -58,7 +59,7 @@ func OpenDownload(dataDir, botID, requested string) (*os.File, string, bool) {
 	if !ok {
 		return nil, "", false
 	}
-	f, err := openBoundFile(dataDir, append([]string{"outbox", botID}, parts...), &owner)
+	f, err := fsbound.OpenBoundFile(dataDir, append([]string{"outbox", botID}, parts...), &owner)
 	if err != nil {
 		return nil, "", false
 	}
@@ -106,7 +107,7 @@ func deleteWith(dataDir, botID, requested string, beforeCapture func()) bool {
 		return false
 	}
 	chain := []*os.File{}
-	root2, err := openBoundDir(dataDir, []string{"outbox", botID}, &owner)
+	root2, err := fsbound.OpenBoundDir(dataDir, []string{"outbox", botID}, &owner)
 	if err != nil {
 		return false
 	}
@@ -117,11 +118,11 @@ func deleteWith(dataDir, botID, requested string, beforeCapture func()) bool {
 		}
 	}()
 	for _, part := range parts[:len(parts)-1] {
-		next, err := openDirEntry(chain[len(chain)-1], part)
+		next, err := fsbound.OpenDirEntry(chain[len(chain)-1], part)
 		if err != nil {
 			return false
 		}
-		uid, err := uidOf(next)
+		uid, err := fsbound.UIDOf(next)
 		if err != nil || uid != owner {
 			next.Close()
 			return false
@@ -130,7 +131,7 @@ func deleteWith(dataDir, botID, requested string, beforeCapture func()) bool {
 	}
 	parent := chain[len(chain)-1]
 	name := parts[len(parts)-1]
-	file, err := openEntry(parent, name)
+	file, err := fsbound.OpenEntry(parent, name)
 	if err != nil {
 		return false
 	}
@@ -147,7 +148,7 @@ func deleteWith(dataDir, botID, requested string, beforeCapture func()) bool {
 		return false
 	}
 	for i := len(parts) - 2; i >= 0; i-- {
-		if removeEmptyDir(chain[i], parts[i], chain[i+1]) != nil {
+		if fsbound.RemoveEmptyDir(chain[i], parts[i], chain[i+1]) != nil {
 			break
 		}
 	}
@@ -168,16 +169,16 @@ func strictRelative(requested string) bool {
 
 func captureRemove(parent *os.File, name string, file *os.File, beforeCapture func()) bool {
 	var expected unix.Stat_t
-	if unix.Fstat(fdOf(file), &expected) != nil {
+	if unix.Fstat(fsbound.FdOf(file), &expected) != nil {
 		return false
 	}
 	tmp := ".am-outbox-delete-" + db.NewULID()
-	quarantine, err := makeNewDir(parent, tmp, 0o700)
+	quarantine, err := fsbound.MakeNewDir(parent, tmp, 0o700)
 	if err != nil {
 		return false
 	}
 	defer func() {
-		_ = removeEmptyDir(parent, tmp, quarantine)
+		_ = fsbound.RemoveEmptyDir(parent, tmp, quarantine)
 		quarantine.Close()
 	}()
 	const captured = "file"
@@ -186,14 +187,14 @@ func captureRemove(parent *os.File, name string, file *os.File, beforeCapture fu
 		return false
 	}
 	matched := false
-	if q, err := openEntry(quarantine, captured); err == nil {
+	if q, err := fsbound.OpenEntry(quarantine, captured); err == nil {
 		var got unix.Stat_t
-		if unix.Fstat(fdOf(q), &got) == nil && got.Dev == expected.Dev && got.Ino == expected.Ino {
+		if unix.Fstat(fsbound.FdOf(q), &got) == nil && got.Dev == expected.Dev && got.Ino == expected.Ino {
 			matched = true
 		}
 		q.Close()
 	}
-	if matched && unlinkIn(quarantine, captured) == nil {
+	if matched && fsbound.UnlinkIn(quarantine, captured) == nil {
 		return true
 	}
 	_ = renameNoReplace(quarantine, captured, parent, name)
@@ -226,7 +227,7 @@ func ResolveImage(projectPath, cwd, requested string) (*os.File, string, bool) {
 			if !ok {
 				continue
 			}
-			f, err := openBoundFile(root, chain, nil)
+			f, err := fsbound.OpenBoundFile(root, chain, nil)
 			if err != nil {
 				continue
 			}

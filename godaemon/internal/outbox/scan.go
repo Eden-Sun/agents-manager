@@ -8,6 +8,8 @@ import (
 	"os"
 	"sort"
 	"unicode/utf8"
+
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/fsbound"
 )
 
 type scanned struct {
@@ -29,29 +31,29 @@ func (w *walker) walk(dir *os.File, prefix string, depth int) {
 		prefix string
 	}
 	var subs []sub
-	_, _ = readDirBound(dir, func(e boundEntry) bool {
+	_, _ = fsbound.ReadDirBound(dir, func(e fsbound.BoundEntry) bool {
 		w.seen++
 		if w.seen > walkMaxEntries {
 			return false
 		}
-		if withheldName(asciiLower(e.name)) {
+		if withheldName(asciiLower(e.Name)) {
 			return true
 		}
-		if e.isFile {
-			if !utf8.ValidString(e.name) || fileWithheld(dir, e.name) {
+		if e.IsFile {
+			if !utf8.ValidString(e.Name) || fileWithheld(dir, e.Name) {
 				return true
 			}
-			modified := e.modified.Unix()
+			modified := e.Modified.Unix()
 			landed := modified
-			if c := e.changed.Unix(); c > landed {
+			if c := e.Changed.Unix(); c > landed {
 				landed = c
 			}
-			w.files = append(w.files, scanned{name: prefix + e.name, size: e.size, modified: modified, landed: landed})
-		} else if e.isDir && depth < walkMaxDepth && utf8.ValidString(e.name) {
-			if depth == 0 && e.name == "agy-images" {
+			w.files = append(w.files, scanned{name: prefix + e.Name, size: e.Size, modified: modified, landed: landed})
+		} else if e.IsDir && depth < walkMaxDepth && utf8.ValidString(e.Name) {
+			if depth == 0 && e.Name == "agy-images" {
 				w.agy = true
 			}
-			subs = append(subs, sub{name: e.name, prefix: prefix + e.name + "/"})
+			subs = append(subs, sub{name: e.Name, prefix: prefix + e.Name + "/"})
 		}
 		return true
 	})
@@ -62,7 +64,7 @@ func (w *walker) walk(dir *os.File, prefix string, depth int) {
 		if w.seen > walkMaxEntries {
 			break
 		}
-		child, err := openDirEntry(dir, s.name)
+		child, err := fsbound.OpenDirEntry(dir, s.name)
 		if err != nil {
 			continue
 		}
@@ -72,7 +74,7 @@ func (w *walker) walk(dir *os.File, prefix string, depth int) {
 }
 
 func fileWithheld(dir *os.File, name string) bool {
-	f, err := openEntry(dir, name)
+	f, err := fsbound.OpenEntry(dir, name)
 	if err != nil {
 		return true
 	}

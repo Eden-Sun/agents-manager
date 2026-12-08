@@ -1,6 +1,6 @@
 //go:build unix
 
-package outbox
+package fsbound
 
 import (
 	"errors"
@@ -25,13 +25,13 @@ var (
 	errEntryName     = errors.New("not a single directory entry name")
 )
 
-type boundEntry struct {
-	name     string
-	isFile   bool
-	isDir    bool
-	size     int64
-	modified time.Time
-	changed  time.Time
+type BoundEntry struct {
+	Name     string
+	IsFile   bool
+	IsDir    bool
+	Size     int64
+	Modified time.Time
+	Changed  time.Time
 }
 
 func entryName(name string) error {
@@ -41,11 +41,11 @@ func entryName(name string) error {
 	return nil
 }
 
-func fdOf(f *os.File) int {
+func FdOf(f *os.File) int {
 	return int(f.Fd())
 }
 
-func uidOf(f *os.File) (uint32, error) {
+func UIDOf(f *os.File) (uint32, error) {
 	fi, err := f.Stat()
 	if err != nil {
 		return 0, err
@@ -57,32 +57,32 @@ func uidOf(f *os.File) (uint32, error) {
 	return st.Uid, nil
 }
 
-func openDirEntry(dir *os.File, name string) (*os.File, error) {
+func OpenDirEntry(dir *os.File, name string) (*os.File, error) {
 	if err := entryName(name); err != nil {
 		return nil, err
 	}
-	fd, err := unix.Openat(fdOf(dir), name, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
+	fd, err := unix.Openat(FdOf(dir), name, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
 	if err != nil {
 		return nil, err
 	}
 	return os.NewFile(uintptr(fd), name), nil
 }
 
-func openBoundDir(base string, components []string, owner *uint32) (*os.File, error) {
+func OpenBoundDir(base string, components []string, owner *uint32) (*os.File, error) {
 	fd, err := unix.Open(base, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
 	if err != nil {
 		return nil, err
 	}
 	dir := os.NewFile(uintptr(fd), base)
 	for _, part := range components {
-		next, err := openDirEntry(dir, part)
+		next, err := OpenDirEntry(dir, part)
 		dir.Close()
 		if err != nil {
 			return nil, err
 		}
 		dir = next
 		if owner != nil {
-			uid, err := uidOf(dir)
+			uid, err := UIDOf(dir)
 			if err != nil {
 				dir.Close()
 				return nil, err
@@ -96,30 +96,30 @@ func openBoundDir(base string, components []string, owner *uint32) (*os.File, er
 	return dir, nil
 }
 
-func openBoundFile(base string, components []string, owner *uint32) (*os.File, error) {
+func OpenBoundFile(base string, components []string, owner *uint32) (*os.File, error) {
 	if len(components) == 0 {
 		return nil, errEntryName
 	}
-	dir, err := openBoundDir(base, components[:len(components)-1], owner)
+	dir, err := OpenBoundDir(base, components[:len(components)-1], owner)
 	if err != nil {
 		return nil, err
 	}
 	defer dir.Close()
-	return openEntry(dir, components[len(components)-1])
+	return OpenEntry(dir, components[len(components)-1])
 }
 
-func openEntry(dir *os.File, name string) (*os.File, error) {
+func OpenEntry(dir *os.File, name string) (*os.File, error) {
 	if err := entryName(name); err != nil {
 		return nil, err
 	}
 	var before unix.Stat_t
-	if err := unix.Fstatat(fdOf(dir), name, &before, unix.AT_SYMLINK_NOFOLLOW); err != nil {
+	if err := unix.Fstatat(FdOf(dir), name, &before, unix.AT_SYMLINK_NOFOLLOW); err != nil {
 		return nil, err
 	}
 	if before.Mode&unix.S_IFMT != unix.S_IFREG {
 		return nil, errNotRegular
 	}
-	fd, err := unix.Openat(fdOf(dir), name, unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK|unix.O_CLOEXEC, 0)
+	fd, err := unix.Openat(FdOf(dir), name, unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK|unix.O_CLOEXEC, 0)
 	if err != nil {
 		return nil, err
 	}
@@ -151,8 +151,8 @@ func openEntry(dir *os.File, name string) (*os.File, error) {
 	return f, nil
 }
 
-func readDirBound(dir *os.File, visit func(boundEntry) bool) (bool, error) {
-	fd, err := unix.Openat(fdOf(dir), ".", unix.O_RDONLY|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
+func ReadDirBound(dir *os.File, visit func(BoundEntry) bool) (bool, error) {
+	fd, err := unix.Openat(FdOf(dir), ".", unix.O_RDONLY|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
 	if err != nil {
 		return false, err
 	}
@@ -162,17 +162,17 @@ func readDirBound(dir *os.File, visit func(boundEntry) bool) (bool, error) {
 		batch, err := rd.ReadDir(256)
 		for _, de := range batch {
 			var st unix.Stat_t
-			if unix.Fstatat(fdOf(dir), de.Name(), &st, unix.AT_SYMLINK_NOFOLLOW) != nil {
+			if unix.Fstatat(FdOf(dir), de.Name(), &st, unix.AT_SYMLINK_NOFOLLOW) != nil {
 				continue
 			}
 			kind := st.Mode & unix.S_IFMT
-			e := boundEntry{
-				name:     de.Name(),
-				isFile:   kind == unix.S_IFREG,
-				isDir:    kind == unix.S_IFDIR,
-				size:     st.Size,
-				modified: statMtime(&st),
-				changed:  statCtime(&st),
+			e := BoundEntry{
+				Name:     de.Name(),
+				IsFile:   kind == unix.S_IFREG,
+				IsDir:    kind == unix.S_IFDIR,
+				Size:     st.Size,
+				Modified: statMtime(&st),
+				Changed:  statCtime(&st),
 			}
 			if !visit(e) {
 				return false, nil
@@ -187,36 +187,36 @@ func readDirBound(dir *os.File, visit func(boundEntry) bool) (bool, error) {
 	}
 }
 
-func makeNewDir(dir *os.File, name string, mode uint32) (*os.File, error) {
+func MakeNewDir(dir *os.File, name string, mode uint32) (*os.File, error) {
 	if err := entryName(name); err != nil {
 		return nil, err
 	}
-	if err := unix.Mkdirat(fdOf(dir), name, mode); err != nil {
+	if err := unix.Mkdirat(FdOf(dir), name, mode); err != nil {
 		return nil, err
 	}
-	return openDirEntry(dir, name)
+	return OpenDirEntry(dir, name)
 }
 
-func removeEmptyDir(dir *os.File, name string, child *os.File) error {
+func RemoveEmptyDir(dir *os.File, name string, child *os.File) error {
 	if err := entryName(name); err != nil {
 		return err
 	}
 	var meta unix.Stat_t
-	if err := unix.Fstat(fdOf(child), &meta); err != nil {
+	if err := unix.Fstat(FdOf(child), &meta); err != nil {
 		return err
 	}
 	var cur unix.Stat_t
-	if err := unix.Fstatat(fdOf(dir), name, &cur, unix.AT_SYMLINK_NOFOLLOW); err != nil {
+	if err := unix.Fstatat(FdOf(dir), name, &cur, unix.AT_SYMLINK_NOFOLLOW); err != nil {
 		return err
 	}
 	if cur.Dev != meta.Dev || cur.Ino != meta.Ino {
 		return errors.New("directory was replaced")
 	}
-	return unix.Unlinkat(fdOf(dir), name, unix.AT_REMOVEDIR)
+	return unix.Unlinkat(FdOf(dir), name, unix.AT_REMOVEDIR)
 }
 
-func unlinkIn(dir *os.File, name string) error {
-	return unix.Unlinkat(fdOf(dir), name, 0)
+func UnlinkIn(dir *os.File, name string) error {
+	return unix.Unlinkat(FdOf(dir), name, 0)
 }
 
 func statMtime(st *unix.Stat_t) time.Time {
@@ -227,6 +227,6 @@ func statCtime(st *unix.Stat_t) time.Time {
 	return time.Unix(st.Ctim.Unix())
 }
 
-func isNotExist(err error) bool {
+func IsNotExist(err error) bool {
 	return errors.Is(err, fs.ErrNotExist) || errors.Is(err, unix.ENOENT)
 }
