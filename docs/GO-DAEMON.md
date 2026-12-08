@@ -590,3 +590,49 @@ Go 入口（`server.New`）對 Rust 的 URI 解析器不收的 request target �
 - 消費端介面：`HostSource`（主機清單與連線狀態）、`BotDirectory`（bot 名稱與專案，已刪除的 bot 不計入專案合計）。`Emit` 對應 Rust 的 `mem_updated`。
 - Daemon 自身判定：`DaemonExes` 由呼叫端傳入（Rust 的 `agents-managerd` 與 Go 執行檔名都要列），不寫死在套件內。
 - 待辦（未做）：`kids_cache` 的 DB 讀取（`live_bots`、`active_runs_by_bot`、`last_turns_by_bot`）等 P3-1i 與 P3-1a2 的 SQL 層合併後補；Linux 原生 `/proc` 子樹與 socket 掃描（Rust `linux_subtree_dump`、`listen_fpn`）未移植，目前以 `ps`＋`lsof` 經 port 取得同一組事實（較慢，結果相同）。
+
+## 分享頁的安全檢核（`internal/share/core`，P3-5c 部分移植）
+
+對照 `crates/am-share/src/share/`。本單只移植不碰 DB 以外 I/O 的部分與 store 層；其餘項目見「未移植」。
+
+| Rust 來源 | Go | 語意與轉譯範圍 |
+|---|---|---|
+| `multipart.rs::file_part` | `FilePart` | 只取 `file` 欄位；boundary、Content-Disposition、引號與 `%22` 規則照 Rust；頭部非 UTF-8 拒絕。錯誤以 `ErrBadMultipart`／`ErrNoFile` 表示（對應 `bad_multipart`／`no_file`） |
+| `portal_ooxml.rs::valid_for` | `ValidFor` | 只讀 ZIP central directory，逐欄位對應 Rust（旗標白名單、ZIP64 extra 拒絕、重疊本地項目拒絕、4096 項與 1 MiB central 上限、512 MiB 未壓縮上限）。`MaxUpload`（25 MiB）與 `portal::MAX_UPLOAD` 同值，portal 移植時共用這個常數 |
+| `folder.rs`（政策與路徑） | `FolderRoot`、`RemoteFolderRoot`、`CheckNewFolderName`、`UnsafeFolderReason`、`CheckExistingFolder`、`ValidateWorkspacePath`、`DaemonOwnedWorkspace` | 路徑比對一律以元件（component）為單位，對齊 Rust `Path::starts_with`／`parent`／`file_name`；`CreateNewFolder`（`folder_unix.go`）0700、同名 409 `folder_exists`；非 unix 回 `unsupported_on_windows`（fail closed）。`expandHome` 與 `tools`／`lifecycle/setup` 各一份複本，待 P3-0i 合併 |
+| `store.rs`（表操作） | `RestrictedWorkspace`、`Profiles`、`SharedIDs`、`InsertShareBot`、`DeleteRestricted`、`QueueKeep`、`PendingKeeps`、`SettleKeep`、`ForgetKeep`、`NoteKeepFailure`、`HostOfBot`、`IsActiveShare`、`Share`、`IsTrusted`、`SetAllowEmbed`、`EmbedAllowed`、`NewToken`、`TokenHash`、`TokenShapeOK`、`SetShareEnabled`、`EnableShare`、`RotateShare`、`DisableShare`、`ResolveShare`、`TouchShare`、`RevokeBot`、`ProjectShareIDs`、`RevokeProject` | 讀走 `CoreStore.Read`，寫走 `CoreStore.Write`（交易內只用傳入的 `q`）。`SetShareEnabled` 的交易語意照 Rust（初次開啟失敗整段回滾，不留公開 token）。`RacePoint` 是測試接縫（對應 `race_point::hit`），正式路徑為 nil |
+
+### 與 Rust 的已知差異
+
+- `store::migrate` 未移植：`shared_bots`／`bot_shares`／`share_reply_visible`／`share_keep_pending` 的建表與舊表遷移由 Rust 的 `SCHEMA_VERSION` 與 `fresh.sql` 負責，Go 只讀寫。
+- `store` 的寫入每句包在 `BEGIN IMMEDIATE` 交易內（Rust 為 autocommit）；最終資料相同，鎖的粒度不同。
+- `ShareFolderIn` 只有型別，`kind` 的 internally-tagged 解碼留到路由接線（serdejson 嚴格解碼）。
+- `TouchShare` 照 Rust 的 `let _ =`：錯誤不回傳。
+
+### 測試對照（Rust → Go）
+
+| Rust 測試 | Go 測試 |
+|---|---|
+| `multipart::tests::the_file_field_comes_out_byte_for_byte` | `TestFilePartTheFileFieldComesOutByteForByte` |
+| `multipart::tests::anything_off_shape_is_refused` | `TestFilePartAnythingOffShapeIsRefused` |
+| `multipart::tests::a_boundary_prefix_inside_the_content_is_not_a_delimiter` | `TestFilePartABoundaryPrefixInsideTheContentIsNotADelimiter` |
+| `multipart::tests::a_filename_with_a_semicolon_or_an_equals_sign_survives` | `TestFilePartAFilenameWithASemicolonOrAnEqualsSignSurvives` |
+| `portal_upload_tests::issue_826_…`（ooxml 結構部分；classify 與 MIME 對應屬 portal） | `TestOOXMLValidForRequiresTheThreePartsAndTheRootIsPerFormat`、`TestOOXMLOverlappingLocalEntriesAreRefused`、`TestOOXMLEntryCountLimitIsEnforced`、`TestOOXMLCentralDirectorySizeLimitIsEnforced` |
+| `folder::tests::dangerous_folders_are_refused` | `TestDangerousFoldersAreRefused` |
+| `folder::tests::remote_root_follows_the_remote_home_only_for_tilde_paths` | `TestRemoteRootFollowsTheRemoteHomeOnlyForTildePaths` |
+| `folder::tests::new_folder_names_are_plain` | `TestNewFolderNamesArePlain` |
+| `folder::tests::a_new_folder_never_reuses_an_existing_one_and_existing_ones_resolve_symlinks` | `TestNewFolderNeverReusesAnExistingOneAndExistingOnesResolveSymlinks` |
+| `folder::tests::only_daemon_created_workspaces_are_trashable` | `TestOnlyDaemonCreatedWorkspacesAreTrashable` |
+
+`store.rs` 沒有自己的 Rust 測試（行為由 portal／share 測試間接釘住）；Go 的 `store_test.go` 依 Rust 文件註解釘住下列行為：token 形狀與雜湊、重複開啟不重發 token、重產使舊連結失效、關閉後不可解析、`allow_embed` 只對信任分享生效、已刪 bot／專案不可解析、專案刪除回傳並撤銷連結、保留佇列的 seq 只結清同一版。
+
+### 差分驗證（未提交）
+
+OOXML 與 multipart 各以 Rust 原函式（直接編譯 `portal_ooxml.rs`、`multipart.rs` 原檔）對拍：隨機變異 ZIP（改欄位、截斷、插入、重複）10 萬例、multipart 4 萬例，判定與輸出位元組全部一致。對拍程式不入庫（需要 Rust 工具鏈），以備後續單重跑。
+
+### 未移植（停下回報）
+
+- `svg_check.rs`（分享頁 SVG 檢核）：`check` 依賴 quick-xml 0.41 的 reader 狀態機（錯誤位置、GeneralRef、DOCTYPE 內部子集）。要逐位元組對齊需要移植 reader，獨立成單；`version_fingerprint`、`request_id`、`reminder`、單檔 episode 追蹤也一併歸那一單。
+- `folder::instructions`、`folder::ensure_inbox`：需要 Rust `platform::bound_fs_unix` 的 fd 錨定讀寫（`open_bound_dir`、`open_bound_file`、`open_entry_in`、`read_dir_bound`、`create_private_bound_dirs`）。`internal/outbox/fsbound.go` 已有非匯出的一份，應先抽成 `internal/fsbound` 地基單再接。
+- `budget.rs`：本機量測與快取可獨立，但 `sweep`、`refresh`、`place_of` 依賴遠端 site 與 `remote_fs`（P3-5 後段）與 outbox `tree_usage`，整單停下。
+- `portal_upload_tests` 的 classify 部分與 `portal.rs` 其餘：屬 portal 單。
