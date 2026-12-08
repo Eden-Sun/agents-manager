@@ -163,7 +163,26 @@ Go 入口（`server.New`）對 Rust 的 URI 解析器不收的 request target �
 
 - **`BotLock`（每顆 bot 一把互斥鎖）**：`SupervisorTurnOps.StartBotLockedWith(ctx, guard, opts)` 與 `SupervisorTurnOps.StopBotLockedIfIdle(ctx, guard)` 要求呼叫端**先向同一顆 `BotLock` 取得該 bot 的 `BotLockGuard`** 並傳入；方法內部絕不再對同一 `guard.BotID()` 重新呼叫 `LockBot`（否則死鎖）。`FakeSupervisorTurnOps` 與正式實作皆在入口驗證 `guard != nil && guard.Held()`，未持鎖一律回 `PortInvalidInput`。
 - **`StartBot` / `StopBot` / `Prompt*`**：由被呼叫端自行取得並釋放 `BotLock`；呼叫端不得在已持該 bot 鎖的狀態下呼叫非 `*Locked*` 方法。
-- **跨鎖順序**：由 P3-0c（`internal/appstate`）定案（原則：`BotLock` → DB `BEGIN IMMEDIATE` 短交易 → 放鎖後再做 `EventSink.Emit` 或外部 I/O）。
+- **跨鎖順序（P3-0c 定案）**：`BotLock`（每 bot）→ DB `BEGIN IMMEDIATE` 短交易 → 放掉 bot 鎖後才做 `EventSink.Emit`、`TurnEvents.Publish`、HTTP／SSH 等外部 I/O。
+  - 同一 goroutine 持有 bot 鎖時，不得等另一顆 bot 的鎖；確需同時持兩顆（目前沒有此路徑）時依 `BotID` 字典序由小到大取鎖。
+  - `appstate` 內部的 `BotLocks` 表鎖、`TimerGens` 與 `Startup` 的內部鎖都是葉節點：持有期間不取任何其他鎖、不做 I/O、不等 `Unlock`。
+  - `LockBot` 等待期間 `ctx.Done()` 取消，回 `PortUnavailable`，不留下佔位。
+  - `Retain` 只清除「不在 live 清單、且沒人持有或等待」的格，與 Rust `App::retain_bot_locks` 一致。
+
+### 行程內狀態容器（P3-0c，`internal/appstate`）
+
+| Rust 來源 | Go `internal/appstate` | 語意 |
+|---|---|---|
+| `App::bot_lock`＋`retain_bot_locks`（`daemon/src/state.rs`） | `BotLocks`（實作 `ports.BotLock`）、`botLockGuard`（實作 `ports.BotLockGuard`）、`Retain` | 每 bot 一格 1-slot 信號量；`Unlock` 冪等；格的參考數＝持有＋等待 |
+| `App::background_tasks`（`TaskTracker`）＋`App::shutdown`（`CancellationToken`） | `Background`（`errgroup` 包裝）：`Go`／`Wait`／`Stop`／`Shutdown` | `Go` 的 ctx 同時由關機與呼叫端 ctx 取消；`Wait` 是 join 屏障 |
+| `App::boot_id`（`db::ulid()`） | `State.BootID()`（空字串時 `db.NewULID()`） | 行程啟動一次，測試可注入固定值 |
+| `App::startup_ready`＋`startup_ready_watch` | `Startup`：`IsReady`／`SetReady`／`WaitReady(ctx)` | 預設就緒（與 Rust `AtomicBool::new(true)` 相同）；未就緒時 `WaitReady` 阻塞到 `SetReady(true)` |
+| `App::fallback_timers`、`App::stall_timers`（`run_id -> generation`） | `TimerGens`：`Arm`／`IsCurrent`／`Current`／`Cancel`／`Finish` | `Arm` 覆蓋舊世代；`Finish` 只在世代仍相符時刪除，舊 timer 收尾不會刪掉新 timer |
+
+- `State` 聚合上述元件，實作 `ports.BgTasks` 與 `ports.ModeMarker`（`ModeLive`）。
+- 各 timer 表的世代計數器是每張表自己的（Rust 是各呼叫點的 `static AtomicU64`）；世代只在同一張表內比較，語意不變。
+- 清冊中其餘行程內表（`progress_pollers`、`progress_emitted`、`survey_fingerprints`、`role_faults` 等）歸 P3-0c，但本單未接入；接入時加到同一個 `State` 上，沿用這裡的鎖序。
+- 尚未對齊：Rust 的 `tokio::spawn` 任務 panic 只會終止該任務；Go 版 `Background.Go` 未加 `recover`，任務 panic 會終止行程。接入會 panic 的任務前需補。
 
 ### 刻意延後之領域介面清冊（完整盤點 `am-lifecycle` 與 `am-supervisor` 全部 `pub trait`）
 
