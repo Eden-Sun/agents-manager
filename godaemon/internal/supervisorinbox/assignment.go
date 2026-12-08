@@ -59,13 +59,13 @@ type Assignment struct {
 	BusyRounds           int64
 }
 
-const assignmentColumns = "id, supervisor_id, request_id, target_bot_id, client_request_id, turn_id, text, status, delivery, result, error, attempts, next_attempt_at, created_at, updated_at, completed_at, turn_status, evidence_complete, reviewed_at, reviewed_by, review_decision, review_reason, followup_assignment_id, follow_up_of, legacy_closed, ownership_json, expects_review, resume_at, quota_retries, turn_error, review_role, conflict_since, busy_rounds"
+const AssignmentColumns = "id, supervisor_id, request_id, target_bot_id, client_request_id, turn_id, text, status, delivery, result, error, attempts, next_attempt_at, created_at, updated_at, completed_at, turn_status, evidence_complete, reviewed_at, reviewed_by, review_decision, review_reason, followup_assignment_id, follow_up_of, legacy_closed, ownership_json, expects_review, resume_at, quota_retries, turn_error, review_role, conflict_since, busy_rounds"
 
 type scanner interface {
 	Scan(dest ...any) error
 }
 
-func scanAssignment(s scanner) (Assignment, error) {
+func ScanAssignment(s scanner) (Assignment, error) {
 	var a Assignment
 	err := s.Scan(
 		&a.ID, &a.SupervisorID, &a.RequestID, &a.TargetBotID, &a.ClientRequestID, &a.TurnID, &a.Text, &a.Status,

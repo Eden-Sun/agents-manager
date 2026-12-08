@@ -35,19 +35,19 @@ func observeNew(eventKey, kind string, payload map[string]any) {
 }
 
 func AssignmentByID(ctx context.Context, q db.CoreConn, id string) (*Assignment, error) {
-	return firstAssignment(ctx, q, "SELECT "+assignmentColumns+" FROM supervisor_assignments WHERE id=?", id)
+	return firstAssignment(ctx, q, "SELECT "+AssignmentColumns+" FROM supervisor_assignments WHERE id=?", id)
 }
 
 func AssignmentByCRID(ctx context.Context, q db.CoreConn, crid string) (*Assignment, error) {
-	return firstAssignment(ctx, q, "SELECT "+assignmentColumns+" FROM supervisor_assignments WHERE supervisor_id=? AND client_request_id=?", SupervisorID, crid)
+	return firstAssignment(ctx, q, "SELECT "+AssignmentColumns+" FROM supervisor_assignments WHERE supervisor_id=? AND client_request_id=?", SupervisorID, crid)
 }
 
 func AssignmentByTurn(ctx context.Context, q db.CoreConn, turnID string) (*Assignment, error) {
-	return firstAssignment(ctx, q, "SELECT "+assignmentColumns+" FROM supervisor_assignments WHERE turn_id=? LIMIT 1", turnID)
+	return firstAssignment(ctx, q, "SELECT "+AssignmentColumns+" FROM supervisor_assignments WHERE turn_id=? LIMIT 1", turnID)
 }
 
 func UnsettledAssignments(ctx context.Context, q db.CoreConn) ([]Assignment, error) {
-	return queryAssignments(ctx, q, "SELECT "+assignmentColumns+" FROM supervisor_assignments WHERE supervisor_id=? AND status IN ("+SQLList(OpenStates)+") ORDER BY created_at ASC, rowid ASC", SupervisorID)
+	return queryAssignments(ctx, q, "SELECT "+AssignmentColumns+" FROM supervisor_assignments WHERE supervisor_id=? AND status IN ("+SQLList(OpenStates)+") ORDER BY created_at ASC, rowid ASC", SupervisorID)
 }
 
 func firstAssignment(ctx context.Context, q db.CoreConn, stmt string, args ...any) (*Assignment, error) {
@@ -66,7 +66,7 @@ func queryAssignments(ctx context.Context, q db.CoreConn, stmt string, args ...a
 	defer rows.Close()
 	var out []Assignment
 	for rows.Next() {
-		a, err := scanAssignment(rows)
+		a, err := ScanAssignment(rows)
 		if err != nil {
 			return nil, fmt.Errorf("query supervisor_assignments：%w", err)
 		}

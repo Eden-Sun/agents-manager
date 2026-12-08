@@ -55,3 +55,28 @@ const (
 	pruneHandoffNotes = `DELETE FROM supervisor_notes WHERE supervisor_id=? AND kind='handoff' AND rowid NOT IN
            (SELECT rowid FROM supervisor_notes WHERE supervisor_id=? AND kind='handoff' ORDER BY version DESC, rowid DESC LIMIT ?)`
 )
+
+const (
+	selectRequestByKey = `SELECT id FROM supervisor_requests WHERE supervisor_id=? AND source_key=?`
+
+	insertRequest = `INSERT INTO supervisor_requests (id, supervisor_id, source, source_key, text, status, created_at)
+         VALUES (?,?,?,?,?,'open',?)`
+
+	listRequests = `SELECT id, source, source_key, text, status, created_at FROM supervisor_requests
+          WHERE supervisor_id=? ORDER BY created_at DESC LIMIT ?`
+
+	insertAssignmentLinked = `INSERT INTO supervisor_assignments
+           (id, supervisor_id, request_id, target_bot_id, client_request_id, text, status, attempts,
+            ownership_json, follow_up_of, expects_review, review_role, created_at, updated_at)
+         VALUES (?,?,?,?,?,?, 'queued', 0, ?, ?, ?, ?, ?, ?)`
+
+	setTurnError = `UPDATE supervisor_assignments SET turn_error = ? WHERE id = ?`
+
+	listAssignmentsPage = `SELECT * FROM supervisor_assignments
+          WHERE supervisor_id=?1 {}
+            AND (?2 IS NULL OR created_at < ?2 OR (created_at=?2 AND id < ?3))
+          ORDER BY created_at DESC, id DESC LIMIT ?4`
+
+	openAssignments = `SELECT * FROM supervisor_assignments WHERE supervisor_id=? AND status IN ('queued','delivered','unknown')
+          ORDER BY created_at ASC, rowid ASC`
+)

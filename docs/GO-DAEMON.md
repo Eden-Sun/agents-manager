@@ -1496,3 +1496,19 @@ SQL 字串逐字與 `store.rs` 一致，由 `TestSQLMatchesTheRustStoreVerbatim`
 | `guard_ddl`、`install_guard`、`set_status`（tests-only） | 不移植 | trigger 屬 schema，歸 P4 schema 接手；`set_status` 只是測試用包裝 |
 
 shortcut: 轉移表與 `set_status_on` 只在 Go 內提供；既有 `settle`、`park_quota_blocked` 等整句 UPDATE 仍待 P3-3a-3 的後續單移植。
+
+## P3 supervisor 請求與交辦的建立與列表（P3-3a-3，`internal/supervisor/store`）
+
+| Rust（`am-supervisor/src/supervisor/store.rs`） | Go | 語意與轉譯範圍 |
+|---|---|---|
+| `upsert_request` | `UpsertRequest` | 同一 `source_key` 回同一筆；空白 key 視為沒有 key（與 Rust `filter(!trim().is_empty())` 同） |
+| `requests` | `Requests`（`Request`） | 最新在前、有上限 |
+| `insert_assignment_linked`（`insert_assignment` 測試夾具同） | `InsertAssignmentLinked`（`NewAssignment`） | 寫入後以 `supervisorinbox.AssignmentByCRID` 讀回；重複 `client_request_id` 由唯一索引擋下 |
+| `set_turn_error` | `SetTurnError` | 單句 UPDATE |
+| `list_assignments_page`、`StatusFilter`（`parse`） | `ListAssignmentsPage`、`StatusFilter`、`ParseStatusFilter` | 游標 `(created_at, id)`；`open`／單一狀態在 SQL 篩；不認得的狀態回 `false`（不靜靜回空清單） |
+| `list_assignments`、`list_assignments_with_open` | `ListAssignments`、`ListAssignmentsWithOpen` | 一頁加上頁外未結案，依 `(created_at, id)` 排序 |
+| `open_assignments` | `OpenAssignments` | 寫入順序（`rowid`） |
+
+`SELECT *` 在 Go 端展開成 `supervisorinbox.AssignmentColumns`（與 P3-0m 同一欄位序，`ScanAssignment` 已由同一套件導出）；SQL 模板仍逐字守門，展開只替換 `SELECT *` 這一處。
+
+shortcut: settle、park、resume、review、followup 等整句 UPDATE 與 CAS 轉移尚未移植（3a-3 下一段）；`supervisor.SupervisorID` 改為 `supervisorinbox.SupervisorID`。
