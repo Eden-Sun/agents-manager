@@ -195,3 +195,37 @@ func TestOnlyDaemonCreatedWorkspacesAreTrashable(t *testing.T) {
 		t.Fatal("/etc is not daemon-owned")
 	}
 }
+
+func TestCaseFoldingFollowsThePlatformForSensitiveFolders(t *testing.T) {
+	for _, c := range []struct {
+		path string
+		home string
+		data string
+		goos string
+		bad  bool
+	}{
+		{"/Users/u/.SSH", "/Users/u", "/Users/u/.config/agents-manager", "darwin", true},
+		{"/Users/u/.Config", "/Users/u", "/Users/u/.config/agents-manager", "darwin", true},
+		{"/Users/u/library", "/Users/u", "/Users/u/.config/agents-manager", "darwin", true},
+		{"/Users/u/LIBRARY/Mail", "/Users/u", "/Users/u/.config/agents-manager", "darwin", true},
+		{"/Users/u/.CLAUDE-cc1/projects", "/Users/u", "/Users/u/.config/agents-manager", "darwin", true},
+		{"/users/u", "/Users/u", "/Users/u/.config/agents-manager", "darwin", true},
+		{"/users", "/Users/u", "/Users/u/.config/agents-manager", "darwin", true},
+		{"/library", "/Users/u", "/Users/u/.config/agents-manager", "darwin", true},
+		{"/ETC/nginx", "/Users/u", "/Users/u/.config/agents-manager", "darwin", true},
+		{"/SRV/AGM-DATA/outbox", "/Users/u", "/srv/agm-data", "darwin", true},
+		{"/Users/u/project/library", "/Users/u", "/Users/u/.config/agents-manager", "darwin", false},
+		{"/Users/u/.SSH-notes", "/Users/u", "/Users/u/.config/agents-manager", "darwin", false},
+		{"/Users/u/project/site", "/Users/u", "/Users/u/.config/agents-manager", "darwin", false},
+		{"/Users/u/.SSH", "/Users/u", "/Users/u/.config/agents-manager", "linux", false},
+		{"/users/u", "/Users/u", "/Users/u/.config/agents-manager", "linux", false},
+		{"/library", "/home/u", "/home/u/.config/agents-manager", "linux", false},
+		{"/home/u/.SSH", "/home/u", "/home/u/.config/agents-manager", "linux", false},
+		{"/home/u/.ssh", "/home/u", "/home/u/.config/agents-manager", "linux", true},
+	} {
+		_, bad := unsafeFolderReason(c.path, c.home, c.data, c.goos)
+		if bad != c.bad {
+			t.Errorf("%s on %s under %s: refused=%v, want %v", c.path, c.goos, c.home, bad, c.bad)
+		}
+	}
+}

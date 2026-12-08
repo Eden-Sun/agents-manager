@@ -3,6 +3,7 @@ package core
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 
@@ -72,24 +73,33 @@ var systemFolders = []string{"/etc", "/proc", "/sys", "/dev", "/boot", "/root", 
 
 var accountFolders = []string{".ssh", ".gnupg", ".aws", ".config", ".codex", ".grok", ".docker", ".kube", ".local", ".cargo", ".npm", ".gemini", "Library", ".azure", ".password-store", ".mozilla"}
 
+func foldsCase(goos string) bool {
+	return goos == "darwin"
+}
+
 func UnsafeFolderReason(folder, home, dataDir string) (string, bool) {
+	return unsafeFolderReason(folder, home, dataDir, runtime.GOOS)
+}
+
+func unsafeFolderReason(folder, home, dataDir, goos string) (string, bool) {
+	fold := foldsCase(goos)
 	if _, ok := parentOf(folder); !ok {
 		return "不能分享整個根目錄", true
 	}
-	if pathHasPrefix(home, folder) {
+	if pathHasPrefix(home, folder, fold) {
 		return "不能分享家目錄本身或它的上層", true
 	}
-	if pathHasPrefix(dataDir, folder) || pathHasPrefix(folder, dataDir) {
+	if pathHasPrefix(dataDir, folder, fold) || pathHasPrefix(folder, dataDir, fold) {
 		return "不能分享 AG Man 的資料目錄（ui-token、config、DB 都在那裡）", true
 	}
-	if rest, ok := stripPathPrefix(folder, home); ok && len(rest) > 0 && rest[0] != ".." {
+	if rest, ok := stripPathPrefix(folder, home, fold); ok && len(rest) > 0 && rest[0] != ".." {
 		first := rest[0]
-		if strings.HasPrefix(first, ".claude") || slices.Contains(accountFolders, first) {
+		if hasPrefixComponent(first, ".claude", fold) || containsComponent(accountFolders, first, fold) {
 			return "不能分享帳號、金鑰或設定目錄（~/.ssh、~/.claude*、~/.config…）", true
 		}
 	}
 	for _, s := range systemFolders {
-		if pathHasPrefix(folder, s) {
+		if pathHasPrefix(folder, s, fold) {
 			return "不能分享系統目錄", true
 		}
 	}
@@ -235,16 +245,41 @@ func pathEqual(a, b string) bool {
 	return aa == ba && slices.Equal(ac, bc)
 }
 
-func pathHasPrefix(p, prefix string) bool {
-	_, ok := stripPathPrefix(p, prefix)
+func componentEqual(a, b string, fold bool) bool {
+	if fold {
+		return strings.EqualFold(a, b)
+	}
+	return a == b
+}
+
+func hasPrefixComponent(s, prefix string, fold bool) bool {
+	return len(s) >= len(prefix) && componentEqual(s[:len(prefix)], prefix, fold)
+}
+
+func containsComponent(list []string, s string, fold bool) bool {
+	for _, v := range list {
+		if componentEqual(v, s, fold) {
+			return true
+		}
+	}
+	return false
+}
+
+func pathHasPrefix(p, prefix string, fold bool) bool {
+	_, ok := stripPathPrefix(p, prefix, fold)
 	return ok
 }
 
-func stripPathPrefix(p, prefix string) ([]string, bool) {
+func stripPathPrefix(p, prefix string, fold bool) ([]string, bool) {
 	pa, pc := pathComponents(p)
 	xa, xc := pathComponents(prefix)
-	if pa != xa || len(xc) > len(pc) || !slices.Equal(pc[:len(xc)], xc) {
+	if pa != xa || len(xc) > len(pc) {
 		return nil, false
+	}
+	for i := range xc {
+		if !componentEqual(pc[i], xc[i], fold) {
+			return nil, false
+		}
 	}
 	return pc[len(xc):], true
 }
