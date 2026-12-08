@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/rstime"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
 )
 
 const (
@@ -139,7 +140,7 @@ func f64Of(v any, keys ...string) (float64, bool) {
 	if !isNum {
 		return 0, false
 	}
-	f, err := n.Float64()
+	f, err := serdejson.ParseFloat(n.String())
 	return f, err == nil
 }
 

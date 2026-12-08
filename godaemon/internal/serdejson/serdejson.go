@@ -510,6 +510,10 @@ func i32Mul10AddOverflow(a, digit int32) bool {
 	return a >= maxDiv10 && (a > maxDiv10 || digit > maxMod10)
 }
 
+func ParseFloat(s string) (float64, error) {
+	return parseSerdeFloat(s)
+}
+
 func parseSerdeFloat(s string) (float64, error) {
 	if s == "" {
 		return 0, errors.New("serdejson: empty float")

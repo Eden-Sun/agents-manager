@@ -19,6 +19,8 @@ func (f fakeWindows) WindowOpen(runID string) bool { return f.window[runID] }
 
 func (f fakeWindows) EchoOpen(runID string) bool { return f.echo[runID] }
 
+func (f fakeWindows) RetainRuns([]string) {}
+
 func eq(t *testing.T, what string, got *string, want string) {
 	t.Helper()
 	if got == nil || *got != want {

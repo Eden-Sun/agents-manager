@@ -526,5 +526,22 @@
     "group": "mask",
     "in": "{\"_agm_context_invalidated\":\"s\",\"x\":1,\"x\":2,\"context_window\":{}}",
     "want": "{\"_agm_context_invalidated\":\"s\",\"_agm_context_unknown\":true,\"context_window\":{\"total_input_tokens\":null,\"used_percentage\":null},\"x\":2}"
+  },
+  {
+    "group": "statusline",
+    "in": "{\"version\":\"2.1.336\",\"prompt_cache\":{\"warm\":true,\"hit_ratio\":1.4000000000000001},\"context_window\":{\"used_percentage\":1.4000000000000001}}",
+    "want": {
+      "caching_observed": null,
+      "context_size": null,
+      "context_used_pct": null,
+      "context_used_tokens": null,
+      "expires_at": null,
+      "hit_ratio": 1.4,
+      "last_miss_cause": null,
+      "recache_tokens_if_cold": null,
+      "source": "statusline",
+      "ttl_secs": null,
+      "warm": true
+    }
   }
 ]

@@ -354,3 +354,12 @@ Go 入口（`server.New`）對 Rust 的 URI 解析器不收的 request target �
   - `omitempty` 只用來對應 Rust 的 `#[serde(skip_serializing_if = "...")]`；沒有該屬性的欄位誤加 `omitempty` 會吃掉 `0`、`false`、`""`。`Option<T>` 搭配 `skip_serializing_if = "Option::is_none"` 時用指標加 `omitempty`。
   - 不要使用 `,string` tag 模擬 Rust 字串化；`time.Time` 格式與 Rust 不同，序列化前一律先格式化成目標字串（如 `db.IsoIn`／RFC3339）。
 
+## P3 主力保溫（P3-1c，`internal/keepwarm`）
+
+本單只有元件，**沒有接任何路由或巡邏**。對照 `am_base::primary_keep_warm` 與 `daemon/src/runners/primary_keep_warm.rs`（`Runner`）。
+
+- `Windows` 實作 `cacheclock.KeepWarmWindows`；`cacheclock.Clock.RetainRuns` 連帶清視窗。視窗計時用 `ports.Clock` 的單調時間，DB 時間戳用 `Clock.Now`。
+- `Windows` 的鎖是葉節點。`Sweep` 只在 bot 與 bot 之間看關機，已開始的送字與收據寫入不中斷。
+- 讀取走 `db`（active run、回合）、`cacheclock.LastTurnForBot`、`runtimepolicy.EffectiveRuntime`；prompt cache 讀數取自 `Deps.Ledger.PromptCache()`。組裝端只需給 port、`Windows` 與同一個 `cacheclock.Clock`。
+- 啟動時呼叫 `Service.RearmWindows`；送 prompt 入口呼叫 `Service.NotePrompt`；`POST /api/bots/{id}/keep-warm/skip` 接 `Service.SkipRoute`。
+- 已知差異：時間戳的閏秒按展平後的時刻計算（daemon 寫的時間戳不會有閏秒）。

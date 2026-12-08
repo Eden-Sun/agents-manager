@@ -13,6 +13,7 @@ import (
 type KeepWarmWindows interface {
 	WindowOpen(runID string) bool
 	EchoOpen(runID string) bool
+	RetainRuns(active []string)
 }
 
 type Clock struct {
@@ -83,6 +84,7 @@ func (c *Clock) OnAgyTranscript(runID, at string) {
 
 func (c *Clock) RetainRuns(active []string) {
 	c.pc.RetainRuns(active)
+	c.kw.RetainRuns(active)
 	keep := make(map[string]struct{}, len(active))
 	for _, id := range active {
 		keep[id] = struct{}{}
