@@ -307,7 +307,7 @@ Go 入口（`server.New`）對 Rust 的 URI 解析器不收的 request target �
 | `lifecycle::poller::{ProgressPollers, ProgressEmitted}` | **P3-2p**（`lifecycle/poller`） | 進度輪詢與每 run 的節流時間戳，與 `StallTimers`／`FallbackTimers` 同屬 poller 狀態機，由 poller 單一起接入；鎖為葉節點 |
 | `default_session::DefaultSessionProjection`、`background_jobs::JobCounts` | **P3-2g**（`default_session`、`background_jobs`） | 投影與計數型別依賴 `default_session` 與 `background_jobs` 的領域結構；`DefaultSyncLock` 已於 P3-0c 實作（`State.DefaultSync`） |
 | `tui_prompts::SurveyFingerprints` | **P3-2a**（`tui_prompts`） | 問卷指紋的值型別與比對規則屬 `tui_prompts`，與選單指紋辨識一起移植 |
-| `events::PaneWatchers`、`hookrecv::{SpoolFoldStuck, ClassifyFailures}` | **P3-4h**（`runners/events`、`hookrecv`） | 訂閱 handle 與 hook 收件匣計數依附 events／hookrecv 的 worker 生命週期，需與它們同單定案 |
+| `hookrecv::{SpoolFoldStuck, ClassifyFailures}` | **P3-4h**（`runners/events`、`hookrecv`） | hook 收件匣計數依附 hookrecv 的 worker 生命週期，需同單定案；`events::PaneWatchers` 已於 P3-2i 實作（`messages.PaneWatches`） |
 | `supervisor::role_faults::RoleFaultTable` | **P3-3b**（`supervisor/policy`） | 角色故障的值型別（`RoleFault`）屬 policy 規則層，故障表的讀寫規則隨它一起定案 |
 | `supervisor::watchdog::WatchdogDeadlines` | **P3-3c**（`supervisor/health`） | 單調截止時間與 watchdog 判定同屬健康探針，截止時間的計算由 health 單定案 |
 | `lifecycle::s6_ports::ScreenServices` | **P3-2c**（`screen`） | 畫面清理與回音剝離輔助介面 |
@@ -373,3 +373,25 @@ Go 入口（`server.New`）對 Rust 的 URI 解析器不收的 request target �
 - 讀取走 `db`（active run、回合）、`cacheclock.LastTurnForBot`、`runtimepolicy.EffectiveRuntime`；prompt cache 讀數取自 `Deps.Ledger.PromptCache()`。組裝端只需給 port、`Windows` 與同一個 `cacheclock.Clock`。
 - 啟動時呼叫 `Service.RearmWindows`；送 prompt 入口呼叫 `Service.NotePrompt`；`POST /api/bots/{id}/keep-warm/skip` 接 `Service.SkipRoute`。
 - 已知差異：時間戳的閏秒按展平後的時刻計算（daemon 寫的時間戳不會有閏秒）。
+
+## P3 訊息落地與 turn 事件（P3-2i，`internal/lifecycle/messages`）
+
+本單只有元件，**沒有接任何路由或 herdr worker**。
+
+| Rust 來源 | Go | 語意 |
+|---|---|---|
+| `lifecycle::messages::{insert_message, insert_message_full}` | `Service.Insert(ctx, NewMessage)` | 同一個 `BEGIN IMMEDIATE` 交易讀 owner 與寫入，commit 後推 `message_added` |
+| `insert_message_tx`、`insert_message_relayed_tx` | `InsertTx(ctx, q, NewMessage)` | 不推事件，呼叫端 commit 後呼叫 `Service.EmitMessageAdded` |
+| `mark_relay_turn`、`insert_message_idempotent` | `MarkRelayTurn`、`Service.InsertIdempotent` | 重複的 id 回既有那一列、不推事件 |
+| `emit_turn`＋`schedule_turn_event_retry`／`clear_turn_event_retry` | `Service.EmitTurn`（`Service.TurnChanged` 接 `eventbus.Turns.Changed`） | 讀 owner 失敗按 2、5、15、30、60 秒重試（`ports.Clock`），每個 turn 只掛一個 timer；呼叫端的 ctx 取消不影響 |
+| `db::{Turn, MessageWire}` 的序列化 | `WireTurn`、`WireMessage` | `TestWireShapesMatchTheRustStructs` 比對 `db.rs` 的欄位 |
+| `events::{herdr_subscribe_retry_delay, norm, close_retry_delays, status_replay_delays, DRAIN_BUDGET}` | `HerdrSubscribeRetryDelay`、`NormalizeEventName`、`CloseRetryDelays`、`StatusReplayDelays`、`DrainBudget` | 測試用 `FakeClock` 推進，沒有 Rust 的測試版短延遲 |
+| `events::{PaneWatchers, watcher_gens, forget_watcher, unwatch_pane_on_session}` | `PaneWatches.{Register, Watching, Forget, Unwatch}` | 訂閱 handle 是 `cancel func()`；一把葉節點鎖，`cancel` 在鎖外呼叫 |
+| `events::{status_seq, pane_status_lock, forget_pane_status_state}` | `PaneWatches.{NextStatusSeq, IsLatestStatus, StatusLock, ForgetStatusState}` | 序號跨 pane 全域遞增；`StatusLock` 不是葉節點（持有期間做 DB I/O） |
+| `events::{detection_wants_reconcile, reconcile_and_autostart}` | `DetectionWantsReconcile`、`ReconcileAndAutostart` | `ProbeWorkspaces`、`Reconciler` 由後續單注入 |
+| `events::{clean_title, poll_titles, apply_agent_title}` | `CleanTitle`、`Service.PollTitles` | 以 host＋session＋pane_id 找 run |
+
+- 組裝端注入 `Deps.Hooks`（child done、排隊送出、deferred live）：`EmitTurn` 常在持有 bot 鎖時被呼叫，三個方法只能排程後立即返回，不得在呼叫端的 goroutine 取 bot 鎖。
+- `EmitTurn` 與 `Insert` 不得在 `CoreStore.Write` 的 callback 裡呼叫。
+- 重試表是每個 `Service` 一份；整個行程只建一個 `Service`。
+
