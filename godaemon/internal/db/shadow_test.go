@@ -301,3 +301,58 @@ func TestDSNBuildersRefusePercentAndURIDelimiters(t *testing.T) {
 		}
 	}
 }
+
+func TestOpenShadowRWRefusesAShadowInsideEitherDefaultDataDirResolvedThroughSymlinks(t *testing.T) {
+	live := makeDataDir(t, schemaguard.PinnedVersion)
+	base := t.TempDir()
+	real := filepath.Join(base, "real")
+	if err := os.Mkdir(real, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	shadow := filepath.Join(real, FileName)
+	if err := os.WriteFile(shadow, mustRead(t, shadowCopyOf(t, live)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(real, link); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("TMPDIR", base)
+
+	t.Setenv("AM_DATA_DIR", link)
+	if _, err := OpenShadowRW(shadow, live); err == nil || !strings.Contains(err.Error(), "預設資料目錄") {
+		t.Fatalf("AM_DATA_DIR given as a symlink must be resolved and refused, got %v", err)
+	}
+
+	t.Setenv("AM_DATA_DIR", t.TempDir())
+	homeDefault := filepath.Join(os.Getenv("HOME"), ".config")
+	if err := os.MkdirAll(homeDefault, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(real, filepath.Join(homeDefault, "agents-manager")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := OpenShadowRW(shadow, live); err == nil || !strings.Contains(err.Error(), "預設資料目錄") {
+		t.Fatalf("~/.config/agents-manager given as a symlink must be resolved and refused, got %v", err)
+	}
+}
+
+func TestOpenShadowRWRefusesAShadowInsideTheHomeDefaultDataDir(t *testing.T) {
+	live := makeDataDir(t, schemaguard.PinnedVersion)
+	home := t.TempDir()
+	tmpRoot := filepath.Join(home, ".config")
+	if err := os.MkdirAll(filepath.Join(tmpRoot, "agents-manager"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	shadow := filepath.Join(tmpRoot, "agents-manager", FileName)
+	if err := os.WriteFile(shadow, mustRead(t, shadowCopyOf(t, live)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", home)
+	t.Setenv("TMPDIR", tmpRoot)
+	t.Setenv("AM_DATA_DIR", t.TempDir())
+	if _, err := OpenShadowRW(shadow, live); err == nil || !strings.Contains(err.Error(), "預設資料目錄") {
+		t.Fatalf("a shadow inside ~/.config/agents-manager must be refused, got %v", err)
+	}
+}

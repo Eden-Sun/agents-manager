@@ -113,8 +113,10 @@ func resolveShadowPath(shadowPath, liveDataDir string) (string, error) {
 	if pathWithin(resolved, liveDir) {
 		return "", fmt.Errorf("shadow 資料庫不得位於正式資料目錄 %s 之內：%s", liveDir, resolved)
 	}
-	if dd := defaultDataDir(); dd != "" && pathWithin(resolved, dd) {
-		return "", fmt.Errorf("shadow 資料庫不得位於 daemon 預設資料目錄 %s 之內：%s", dd, resolved)
+	for _, dd := range defaultDataDirs() {
+		if pathWithin(resolved, dd) {
+			return "", fmt.Errorf("shadow 資料庫不得位於 daemon 預設資料目錄 %s 之內：%s", dd, resolved)
+		}
 	}
 	if os.SameFile(liveInfo, info) {
 		return "", fmt.Errorf("shadow 資料庫與正式資料庫是同一個檔案：%s", resolved)
@@ -156,15 +158,26 @@ func shadowTempRoot() (string, error) {
 	return tmp, nil
 }
 
-func defaultDataDir() string {
+func defaultDataDirs() []string {
+	var raw []string
 	if d := os.Getenv("AM_DATA_DIR"); d != "" {
-		return d
+		raw = append(raw, d)
 	}
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return ""
+	if home, err := os.UserHomeDir(); err == nil {
+		raw = append(raw, filepath.Join(home, ".config", "agents-manager"))
 	}
-	return filepath.Join(home, ".config", "agents-manager")
+	out := make([]string, 0, len(raw))
+	for _, d := range raw {
+		abs, err := filepath.Abs(d)
+		if err != nil {
+			continue
+		}
+		if r, err := filepath.EvalSymlinks(abs); err == nil {
+			abs = r
+		}
+		out = append(out, abs)
+	}
+	return out
 }
 
 func nlinkOf(fi os.FileInfo) uint64 {
