@@ -72,6 +72,19 @@ func New(localHome string, hooks Hooks) *Manager {
 
 func (m *Manager) PortMode() ports.Mode { return ports.ModeLive }
 
+func (m *Manager) Names() []string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := make([]string, 0, len(m.conns))
+	for name, c := range m.conns {
+		if !c.retiring {
+			out = append(out, name)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
 func (m *Manager) SetExec(exec ports.HostExecPort) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
