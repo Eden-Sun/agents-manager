@@ -14,6 +14,8 @@ import (
 	"time"
 
 	"github.com/BurntSushi/toml"
+
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/hosts/baseline"
 )
 
 func TestTimeZoneSectionLeadsWithTheConfiguredZoneAndItsOffset(t *testing.T) {
@@ -137,7 +139,7 @@ func TestUnreadableAlertIsQueuedOncePerHourAndEmitted(t *testing.T) {
 		t.Fatalf("%d %d", len(h.inbox.payloads), len(h.events.EventsSnapshot()))
 	}
 	equal(t, h.inbox.payloads[0]["detail"], "bot `n`（b）啟動時有 agent md 讀不到：a；b")
-	if shortHash(nil) != "cbf29ce484222325" || shortHash([]byte("a")) != "af63dc4c8601ec8c" {
+	if baseline.ShortHash(nil) != "cbf29ce48422" || baseline.ShortHash([]byte("a")) != "af63dc4c8601" {
 		t.Error("fnv-1a")
 	}
 }

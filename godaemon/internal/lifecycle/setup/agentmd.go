@@ -18,6 +18,7 @@ import (
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hosts"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/hosts/baseline"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/rustio"
 )
@@ -217,18 +218,9 @@ func (d Deps) loadDocuments(ctx context.Context, project db.Project, agents Agen
 	return collect(reads)
 }
 
-func shortHash(content []byte) string {
-	h := uint64(0xcbf29ce484222325)
-	for _, b := range content {
-		h ^= uint64(b)
-		h *= 0x100000001b3
-	}
-	return fmt.Sprintf("%016x", h)
-}
-
 func (d Deps) PushUnreadableAlert(ctx context.Context, bot db.Bot, unreadable []string) {
 	detail := strings.Join(unreadable, "；")
-	key := "ops_alert:daemon:agent_md_unreadable:" + bot.ID + ":" + shortHash([]byte(detail)) + ":" + d.Clock.Now().UTC().Format("2006010215")
+	key := "ops_alert:daemon:agent_md_unreadable:" + bot.ID + ":" + baseline.ShortHash([]byte(detail)) + ":" + d.Clock.Now().UTC().Format("2006010215")
 	payload := map[string]any{
 		"source":   "daemon",
 		"reason":   "agent_md_unreadable",
