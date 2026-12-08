@@ -154,12 +154,20 @@ func TestParseSSHConnection(t *testing.T) {
 	if !good || ok != netip.MustParseAddr("100.64.0.9") {
 		t.Fatalf("got %v %v", ok, good)
 	}
+	v6, good := ParseSSHConnection("2001:db8::1 54321 2001:db8::2 22")
+	if !good || v6 != netip.MustParseAddr("2001:db8::1") {
+		t.Fatalf("got %v %v", v6, good)
+	}
 	for _, bad := range []string{
 		"",
 		"100.64.0.9 51234 100.64.0.2",
 		"100.64.0.9 0 100.64.0.2 22",
 		"0.0.0.0 51234 100.64.0.2 22",
 		"fe80::1%en0 51234 100.64.0.2 22",
+		"fe80::1%eth0 51234 100.64.0.2 22",
+		"100.64.0.9 51234 fe80::2%eth0 22",
+		"100.64.0.9 51234 fe80::2%en0 22",
+		"1.2.3.4%eth0 51234 100.64.0.2 22",
 		"100.64.0.9 51234 100.64.0.2 22 extra",
 		"not-ip 1 2.2.2.2 2",
 	} {

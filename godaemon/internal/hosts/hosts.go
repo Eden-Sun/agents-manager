@@ -83,7 +83,8 @@ func ParseSSHConnection(value string) (netip.Addr, bool) {
 	if err != nil || sourcePort == 0 {
 		return netip.Addr{}, false
 	}
-	if _, err := netip.ParseAddr(fields[2]); err != nil {
+	dest, err := netip.ParseAddr(fields[2])
+	if err != nil || dest.Zone() != "" {
 		return netip.Addr{}, false
 	}
 	destPort, err := strconv.ParseUint(fields[3], 10, 16)
