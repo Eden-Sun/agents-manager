@@ -264,3 +264,20 @@ func TestRunIfCurrentHoldsTheGateWhileTheCallbackReadsTheManager(t *testing.T) {
 		t.Fatalf("superseded: %v %v", ran, err)
 	}
 }
+
+func TestNamesListsTheLocalHostAndTheLiveConfiguredHostsSorted(t *testing.T) {
+	m := New(t.TempDir(), Hooks{})
+	m.Apply([]hosts.HostCfg{{Name: "m4p", SSH: "m4p"}, {Name: "bx", SSH: "bx"}})
+	got := m.Names()
+	want := []string{hosts.LocalHost, "bx", "m4p"}
+	slices.Sort(want)
+	if !slices.Equal(got, want) {
+		t.Fatalf("got %v want %v", got, want)
+	}
+	m.Remove("bx")
+	for _, n := range m.Names() {
+		if n == "bx" {
+			t.Fatal("a removed host must not be listed")
+		}
+	}
+}
