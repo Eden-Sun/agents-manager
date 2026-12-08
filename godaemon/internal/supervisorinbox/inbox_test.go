@@ -334,6 +334,8 @@ type errString string
 func (e errString) Error() string { return string(e) }
 
 func TestObserverFiresOnlyOnNewRows(t *testing.T) {
+	inboxObserver.Store(nil)
+	t.Cleanup(func() { inboxObserver.Store(nil) })
 	var seen []string
 	SetInboxObserver(func(eventKey, kind string, _ map[string]any) {
 		seen = append(seen, eventKey+"|"+kind)
