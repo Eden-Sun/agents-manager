@@ -46,6 +46,15 @@ func i64(v any) (int64, bool) {
 	return x, err == nil
 }
 
+func u64(v any) (uint64, bool) {
+	n, ok := v.(json.Number)
+	if !ok {
+		return 0, false
+	}
+	x, err := strconv.ParseUint(n.String(), 10, 64)
+	return x, err == nil
+}
+
 func optI64(v any) *int64 {
 	x, ok := i64(v)
 	if !ok {

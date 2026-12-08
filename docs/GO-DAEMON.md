@@ -436,32 +436,44 @@ Go 入口（`server.New`）對 Rust 的 URI 解析器不收的 request target �
 
 ## P3 錯誤分類與純判定（P3-2b，`internal/lifecycle/classify`）
 
-本單只有純函式，沒有 I/O、沒有行程內狀態。對照 `am_lifecycle::turn_error`（額度撞限文字判定、橫幅桶、重置時長、量表飽和）、`compaction`（壓縮橫幅解析、Codex 等回覆判定）、`handoff::Footprint`（足跡覆蓋判定）。
+本單只有純函式，沒有 I/O、沒有行程內狀態。對照 `am_lifecycle::turn_error`（畫面掃描 `api_error_line`、額度撞限與橫幅桶、重置時長、量表飽和、`is_quota_exhaustion`）、`compaction`（壓縮橫幅解析、Codex 等回覆判定）、`handoff::Footprint`（足跡覆蓋判定）。
 
 | Rust | Go |
 |---|---|
+| `turn_error::api_error_line` | `classify.APIErrorLine` |
+| `turn_error::is_quota_exhaustion` | `classify.IsQuotaExhaustion` |
 | `turn_error::is_quota_limit` | `classify.IsQuotaLimit` |
 | `turn_error::kind_of` | `classify.KindOf`（`model_at_capacity`／`quota_limit`／`api_error`） |
 | `turn_error::banner_bucket` | `classify.BannerBucket` |
+| `turn_error::retry_status_row` | `classify.RetryStatusRow` |
 | `turn_error::agy_reset_until` | `classify.AgyResetUntil` |
-| `turn_error::{is_api_error, agy_line, agy_five_hour_line, agy_prepaid_line, reset_seconds, limit_bucket, bucket_name, fallback_until, saturate_bucket, is_token_count, …}` | 同一套邏輯，小寫未匯出 |
+| `turn_error::{is_api_error, is_chrome, codex_json_error, is_model_at_capacity, is_content_blocked(_detail), agy_banner_at, banner_start, banner_shape, usage_limit_banner, exhaustion_line, reset_seconds, limit_bucket, bucket_name, fallback_until, saturate_bucket, is_token_count, …}` | 同一套邏輯，小寫未匯出 |
 | `compaction::{carried, from_transcript_tail, note_text, is_screen_notice, codex_waiting_for_reply}` | `classify.Carried`／`FromTranscriptTail`／`NoteText`／`IsScreenNotice`／`CodexWaitingForReply` |
 | `handoff::Footprint::{covers_agent, covers_pane}` | `classify.Footprint.CoversAgent`／`CoversPane` |
 
+畫面判斷地基（P3-2b 補齊，供上列使用）：
+
+| Rust | Go |
+|---|---|
+| `capture::is_activity_shape`（`capture/mod.rs`） | `internal/capture.IsActivityShape` |
+| `capture::claude::{is_spinner_glyph, is_noise}`（含 `codex_usage_notice_line`、`is_update_banner`、`is_user_statusline`、`is_agents_md_notice`） | `internal/capture/claude.{IsSpinnerGlyph, IsNoise, CodexUsageNoticeLine}` |
+| `lifecycle::screen::{is_noise, is_codex_idle_prompt}` | `internal/lifecycle/screen.{IsNoise, IsCodexIdlePrompt}`（P3-2c `screen` 單在此套件擴充其餘函式） |
+| `agy_screen::feedback_survey_span` | `internal/agyscreen.FeedbackSurveySpan` |
+
 - ASCII 小寫一律用 `asciiLower`（對齊 Rust `to_ascii_lowercase`，非 ASCII 原樣保留）；`strings.ToLower` 只在 Rust 用 `to_lowercase` 的地方用。
 - JSON 讀取走 `serdejson.DecodeAny`，數字是 `json.Number`，`as_i64`／`as_u64` 只在整數字串時成立（對齊 serde 的 `Value::as_i64`）。
-- 時間走 `rstime.ParseRFC3339`／`Time.Compare`／`Time.Add`／`Time.ISOMillis`（對齊 `db::iso_at`）。壓縮橫幅前綴取自 `db.CompactNotePrefixes`。
+- 時間走 `rstime.ParseRFC3339`／`Time.Compare`／`Time.Add`／`Time.ISOMillis`（對齊 `db::iso_at`）。壓縮橫幅前綴取自 `db.CompactNotePrefixes`；`NOTICE_MARK` 取自 `internal/capture/claude`。
+- 畫面測試 fixture 複製到 `classify/testdata/`（與 `crates/am-lifecycle/src/lifecycle/fixtures/` 的同名檔逐字相同）；Go 測試不讀 Rust 原始碼或 repo 其他路徑。
 - 已知差異：`AgyResetUntil` 的時長超過約 292 年會在 `time.Duration` 溢位（重置時間實際只有時到天）。
 
-已轉譯的 Rust 測試（`classify/*_test.go`）：`turn_error` 的 `agy_reset_durations_in_every_shape_are_read`、`an_unreadable_agy_reset_is_none_not_zero_or_now`、`quota_limit_tests` 的 `fable_limit_banner…`、`spend_and_fast_limits…`、`each_banner_saturates…`、`a_model_limit_is_its_own_bucket…`、`a_banner_with_no_window_reading_still_expires`、`an_agy_five_hour_banner_is_a_quota_limit`（部分）、`a_prose_mention_of_the_five_hour_limit…`（部分）、`an_ordinary_reply_that_starts_like_a_banner…`（部分）、`the_token_count_trailer…`（部分，只留 `is_token_count` 斷言）、`turn_error_kind_tells…`（部分，只留 `kind_of` 斷言）；`compaction` 的 5 個測試全數轉譯。新增 `TestFootprintCoversAgentByPaneTabOrWorkspace`（Rust 無對應測試）。
+已轉譯的 Rust 測試：`turn_error` 的 mod tests 全數（含畫面 fixture 測試）、`quota_limit_tests` 全數，`compaction` 5 個全數；`capture/claude.daemon-tests-loose_noise_tests.rs` 中只斷言 `is_noise`、`is_mode_row` 的部分（需 `extract_reply`／`activity` 的斷言待 P3-2c 的畫面解析地基）。唯一未轉譯的斷言：`real_limit_banners_are_exhaustions_in_grok_replies_and_hook_details` 內的 `hookrecv::classify_failure`（hookrecv 未移植，P3-2o）。新增 `TestFootprintCoversAgentByPaneTabOrWorkspace`（Rust 無對應測試）。
 
-延後（缺地基或屬 I/O，不在本單）：
+延後（I/O 或依賴未移植模組，不在本單）：
 
 | 項目 | 歸屬 | 原因 |
 |---|---|---|
-| `turn_error::{is_quota_exhaustion, exhaustion_line, banner_shape, usage_limit_banner, banner_start, retry_status_row, is_chrome, api_error_line, codex_json_error, is_model_at_capacity, is_content_blocked(_detail), agy_banner_at, body_of, undecorated}` 與其測試（依賴畫面掃描或 `is_quota_exhaustion` 的斷言，未轉譯） | **待 am-base `capture`／`agy_screen` 地基** | 需要 `capture::claude::{NOTICE_MARK, is_spinner_glyph, is_noise}`、`capture::is_activity_shape`、`lifecycle::screen::is_codex_idle_prompt`、`agy_screen::feedback_survey_span`，Go 尚未移植 |
-| `turn_error::{capture, clear, mark_*, record*, owed*}`、`TurnErrorServices`、`TurnErrorQuotaAccess` | **P3-2b 後段／P3-2i** | 寫 DB、quota、行程內欠單，屬 I/O 與狀態 |
+| `turn_error::{capture, clear, mark_*, record*, owed*}`、`TurnErrorServices`、`TurnErrorQuotaAccess` | **P3-2i** | 寫 DB、quota、行程內欠單，屬 I/O 與狀態 |
 | `blocked_reason::{Reason, of, json, observe}` | **P3-2i／P3-2j** | `of` 組合 `codex_model_migration`、`session_paused`、`agy_busy`、`agy_screen::AgyDialog`、`dangerous_rm` 的 episode，皆未移植；`observe` 讀畫面 |
-| `dangerous_rm::{notice, notify_once, observe_screen, …}` | **P3-2b 待 P3-2a**（`notice`）；**P3-2i**（其餘） | `notice` 的輸入型別 `tui_prompts::DangerousRm` 與 `dangerous_rm_prompt` 歸 **P3-2a**（`tui_prompts`），P3-2b 不移植 `dangerous_rm_prompt`；`notice` 另需 `child_alerts::fence_for`（未移植）。其餘有行程內狀態與 I/O |
+| `dangerous_rm::{notice, notify_once, observe_screen, …}` | `notice` 待 **P3-2a**（`DangerousRm` 型別與 `dangerous_rm_prompt`）；其餘 **P3-2i** | `notice` 另需 `child_alerts::fence_for`（未移植）；其餘有行程內狀態與 I/O |
 | `compaction::{record, codex_screen_note, is_note, is_compact_command}` | **P3-2i** | `record` 與 `codex_screen_note` 寫 DB／經 hook；`is_note`、`is_compact_command` 只給 `record` 用 |
 | `handoff::{bot_handed_off_to, project_handed_off_to, refuse, footprint}` | **P3-2i／P3-2f** | 讀寫 DB（`live_projects`、`handed_off_to`） |

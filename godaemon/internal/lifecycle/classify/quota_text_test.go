@@ -164,22 +164,6 @@ func TestABannerWithNoWindowReadingStillExpires(t *testing.T) {
 	}
 }
 
-func TestTheTokenCountTrailerDoesNotHideTheLimitBanner(t *testing.T) {
-	for _, c := range []struct {
-		in   string
-		want bool
-	}{
-		{"0 tokens", true},
-		{"1,234 tokens", true},
-		{"tokens", false},
-		{"API error handling tokens", false},
-	} {
-		if got := isTokenCount(c.in); got != c.want {
-			t.Errorf("isTokenCount(%q) = %v, want %v", c.in, got, c.want)
-		}
-	}
-}
-
 func TestAnOrdinaryReplyThatStartsLikeABannerIsNotAQuotaLimit(t *testing.T) {
 	for _, reply := range []string{
 		"You've used 80% of your weekly limit so far.",
@@ -222,17 +206,5 @@ func TestAProseMentionOfTheFiveHourLimitIsNotABanner(t *testing.T) {
 	}
 	if got := KindOf(line); got != "api_error" {
 		t.Errorf("KindOf(%q) = %q", line, got)
-	}
-}
-
-func TestTurnErrorKindTellsCapacityFromQuotaAndPlainAPIErrors(t *testing.T) {
-	if got := KindOf(modelAtCapacity); got != "model_at_capacity" {
-		t.Errorf("capacity kind = %q", got)
-	}
-	if got := KindOf("You've reached your 5-hour limit"); got != "quota_limit" {
-		t.Errorf("quota kind = %q", got)
-	}
-	if got := KindOf("API Error: Connection lost mid-response."); got != "api_error" {
-		t.Errorf("plain kind = %q", got)
 	}
 }

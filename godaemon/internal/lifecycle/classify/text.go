@@ -19,6 +19,10 @@ func isASCIIDigit(r rune) bool {
 	return '0' <= r && r <= '9'
 }
 
+func isASCIIAlnum(r rune) bool {
+	return isASCIIDigit(r) || isASCIIAlpha(r)
+}
+
 func isASCIIAlpha(r rune) bool {
 	return ('a' <= r && r <= 'z') || ('A' <= r && r <= 'Z')
 }
