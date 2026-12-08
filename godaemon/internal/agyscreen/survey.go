@@ -1,0 +1,81 @@
+package agyscreen
+
+import (
+	"strings"
+
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/composer"
+)
+
+const (
+	feedbackQuestion   = "how's the cli experience so far?"
+	feedbackOptionRows = 3
+	feedbackFooter     = "? for shortcuts"
+)
+
+func feedbackNorm(line string) string {
+	cleaned := composer.StripANSI(line)
+	t := strings.Map(func(r rune) rune {
+		if strings.ContainsRune("│┃╭╮╰╯─━", r) {
+			return -1
+		}
+		return r
+	}, cleaned)
+	return strings.ToLower(strings.TrimSpace(t))
+}
+
+func feedbackWords(line string) string {
+	return strings.Join(strings.Fields(strings.ReplaceAll(feedbackNorm(line), "’", "'")), " ")
+}
+
+type feedbackRow struct {
+	n int
+	w string
+}
+
+func FeedbackSurveySpan(screen string) (top, bottom int, ok bool) {
+	var rows []feedbackRow
+	for n, l := range strings.Split(screen, "\n") {
+		if w := feedbackWords(l); w != "" {
+			rows = append(rows, feedbackRow{n: n, w: w})
+		}
+	}
+	for k := range rows {
+		if !strings.Contains(rows[k].w, feedbackQuestion) {
+			continue
+		}
+		var options strings.Builder
+		last := -1
+		for j := k + 1; j < min(len(rows), k+1+feedbackOptionRows); j++ {
+			w := rows[j].w
+			if strings.Contains(w, "[0]") || strings.Contains(w, "[1]") || strings.Contains(w, "[2]") || strings.Contains(w, "[3]") {
+				options.WriteString(w)
+				options.WriteByte(' ')
+				last = j
+			}
+		}
+		if last < 0 {
+			continue
+		}
+		opts := options.String()
+		others := 0
+		for _, label := range []string{"[1] good", "[2] fine", "[3] bad"} {
+			if strings.Contains(opts, label) {
+				others++
+			}
+		}
+		if !strings.Contains(opts, "[0] skip") || others < 2 {
+			continue
+		}
+		footerOnly := true
+		for _, r := range rows[last+1:] {
+			if !strings.Contains(r.w, feedbackFooter) {
+				footerOnly = false
+				break
+			}
+		}
+		if footerOnly {
+			return rows[k].n, rows[last].n, true
+		}
+	}
+	return 0, 0, false
+}
