@@ -857,3 +857,14 @@ svg_check 以同樣方式對拍：Rust `check_bytes` 的原檔（編譯成獨立
 
 Rust 測試（`am-base` 的 `models.daemon-tests-tests.rs` 與 `runners/models.rs`、`models_refresh.rs`、`new_models.rs` 的 `#[cfg(test)]`）逐一轉譯到 `models_parse_test.go`、`models_test.go`、`models_refresh_test.go`、`new_models_test.go`。依賴 `testing::env` 或真實行程的 Rust 測試以 `fakes_test.go` 替代，行為斷言不變。Go 測試不讀 repo 內的 Rust 原始碼，因此 `scripts/ci-rules.tsv` 不需新增列。
 
+
+## P3 排程帳本（`internal/schedules`，P3-5f 第一段）
+
+對照 Rust `daemon/src/schedules/store.rs`，對照表見 `reports/go-p3-2459-test-mapping.tsv`。純排程計算（下一次觸發、時區、錯過補跑、時段與範圍）沿用 `internal/schedcore`（P2-1g）。
+
+- 本段只有 store 層：排程與 occurrence 的 CRUD、`Settle`（queued 依綁定 turn 收斂為終態、unknown 同交易暫停排程）、`RetryAt`、`OccurrenceView`、手動執行冪等 key、`S<code_no>` 代號解析。
+- 寫入一律經 `db.CoreStore.Write`（只接受影子寫池，禁區表守門不變）；讀取經 `Read`。Go 不做 schema migrate。
+- 時間字串用 `rstime.ParseRFC3339`，重試截止以毫秒比較（對齊 chrono `timestamp_millis`）；JSON 快照用 `serdejson.MarshalSorted`。
+- `Settle` 的模型分類是同步的 `schedcore.Model`（Rust 為 async）；行為不變，正式模型切換留段三。
+- 未移植（段二 runner）：`tick`、`enqueue`（綁定 turn、等待原因、Bot 合格判定、到期合併）、通知轉移、`clear_after` 的開新對話、`should_clear_after`。
+- 未移植（段三）：API 路由（只掛 shadow router，不切 7788）、`base-snapshot`（agy 基準、`lock`、建置冷卻、sweep）。
