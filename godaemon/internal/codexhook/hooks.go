@@ -7,11 +7,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"reflect"
 	"strings"
 
 	"github.com/BurntSushi/toml"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
 )
 
 const (
@@ -61,16 +61,7 @@ func canonicalGroup(command string) map[string]any {
 }
 
 func parseDoc(text string) (any, error) {
-	dec := json.NewDecoder(strings.NewReader(text))
-	dec.UseNumber()
-	var v any
-	if err := dec.Decode(&v); err != nil {
-		return nil, err
-	}
-	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
-		return nil, errors.New("trailing data after JSON value")
-	}
-	return v, nil
+	return serdejson.DecodeAny(text)
 }
 
 func encodeJSON(v any, indent bool) (string, error) {
@@ -178,11 +169,11 @@ func TrustHash(eventName, command string) string {
 			},
 		},
 	}
-	text, err := encodeJSON(identity, false)
+	raw, err := serdejson.Marshal(identity)
 	if err != nil {
-		text = ""
+		raw = nil
 	}
-	sum := sha256.Sum256([]byte(text))
+	sum := sha256.Sum256(raw)
 	return "sha256:" + hex.EncodeToString(sum[:])
 }
 

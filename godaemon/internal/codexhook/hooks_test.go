@@ -35,10 +35,10 @@ func TestTrustHashMatchesCodex0169CurrentHash(t *testing.T) {
 }
 
 func TestTrustHashIsCompactSerdeStyleDigest(t *testing.T) {
-	const compact = `{"event_name":"stop","hooks":[{"async":false,"command":"a&b<c>","timeout":5,"type":"command"}]}`
+	const compact = "{\"event_name\":\"stop\",\"hooks\":[{\"async\":false,\"command\":\"a&b<c>\u2028\u2029\",\"timeout\":5,\"type\":\"command\"}]}"
 	sum := sha256.Sum256([]byte(compact))
 	want := "sha256:" + hex.EncodeToString(sum[:])
-	if got := TrustHash(stopTrustEvent, "a&b<c>"); got != want {
+	if got := TrustHash(stopTrustEvent, "a&b<c>\u2028\u2029"); got != want {
 		t.Fatalf("got %s want %s", got, want)
 	}
 }

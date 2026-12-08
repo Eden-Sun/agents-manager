@@ -1,0 +1,264 @@
+{
+  "canonical": [
+    {
+      "expected": "null",
+      "input": "null",
+      "name": "null"
+    },
+    {
+      "expected": "true",
+      "input": "true",
+      "name": "bool_true"
+    },
+    {
+      "expected": "false",
+      "input": "false",
+      "name": "bool_false"
+    },
+    {
+      "expected": "0",
+      "input": "0",
+      "name": "int_zero"
+    },
+    {
+      "expected": "-0.0",
+      "input": "-0",
+      "name": "int_neg_zero"
+    },
+    {
+      "expected": "42",
+      "input": "42",
+      "name": "int_pos"
+    },
+    {
+      "expected": "-42",
+      "input": "-42",
+      "name": "int_neg"
+    },
+    {
+      "expected": "9007199254740993",
+      "input": "9007199254740993",
+      "name": "int_js_unsafe"
+    },
+    {
+      "expected": "9223372036854775807",
+      "input": "9223372036854775807",
+      "name": "int_i64_max"
+    },
+    {
+      "expected": "-9223372036854775808",
+      "input": "-9223372036854775808",
+      "name": "int_i64_min"
+    },
+    {
+      "expected": "18446744073709551615",
+      "input": "18446744073709551615",
+      "name": "int_u64_max"
+    },
+    {
+      "expected": "0.0",
+      "input": "0.0",
+      "name": "float_zero"
+    },
+    {
+      "expected": "-0.0",
+      "input": "-0.0",
+      "name": "float_neg_zero"
+    },
+    {
+      "expected": "1.0",
+      "input": "1.0",
+      "name": "float_one"
+    },
+    {
+      "expected": "-1.0",
+      "input": "-1.0",
+      "name": "float_neg_one"
+    },
+    {
+      "expected": "1.5",
+      "input": "1.500",
+      "name": "float_trailing_zeros"
+    },
+    {
+      "expected": "1.0",
+      "input": "1e0",
+      "name": "float_exp_zero"
+    },
+    {
+      "expected": "100000.0",
+      "input": "1e5",
+      "name": "float_exp_5"
+    },
+    {
+      "expected": "1000000000000000.0",
+      "input": "1e15",
+      "name": "float_exp_15"
+    },
+    {
+      "expected": "1e+16",
+      "input": "1e16",
+      "name": "float_exp_16"
+    },
+    {
+      "expected": "1500000000000000.0",
+      "input": "1.5e15",
+      "name": "float_1_5e15"
+    },
+    {
+      "expected": "1.5e+16",
+      "input": "1.5e16",
+      "name": "float_1_5e16"
+    },
+    {
+      "expected": "1e+20",
+      "input": "1e20",
+      "name": "float_exp_20"
+    },
+    {
+      "expected": "1e+21",
+      "input": "1e21",
+      "name": "float_exp_21"
+    },
+    {
+      "expected": "0.0001",
+      "input": "1e-4",
+      "name": "float_exp_neg4"
+    },
+    {
+      "expected": "0.00001",
+      "input": "1e-5",
+      "name": "float_exp_neg5"
+    },
+    {
+      "expected": "1e-6",
+      "input": "1e-6",
+      "name": "float_exp_neg6"
+    },
+    {
+      "expected": "0.0000123",
+      "input": "1.23e-5",
+      "name": "float_1_23e_neg5"
+    },
+    {
+      "expected": "1.23e-6",
+      "input": "1.23e-6",
+      "name": "float_1_23e_neg6"
+    },
+    {
+      "expected": "1e-10",
+      "input": "1e-10",
+      "name": "float_exp_neg10"
+    },
+    {
+      "expected": "0.1",
+      "input": "0.1",
+      "name": "float_0_1"
+    },
+    {
+      "expected": "1.2345678901234567",
+      "input": "1.2345678901234567",
+      "name": "float_precision"
+    },
+    {
+      "expected": "1234567890123456.0",
+      "input": "1234567890123456.0",
+      "name": "float_large_fixed"
+    },
+    {
+      "expected": "1.2345678901234568e+16",
+      "input": "12345678901234568.0",
+      "name": "float_large_sci"
+    },
+    {
+      "expected": "1e+100",
+      "input": "1e100",
+      "name": "float_huge"
+    },
+    {
+      "expected": "1e-100",
+      "input": "1e-100",
+      "name": "float_tiny"
+    },
+    {
+      "expected": "\"hello world !\"",
+      "input": "\"hello\\u2028world\\u2029!\"",
+      "name": "str_u2028_u2029"
+    },
+    {
+      "expected": "\"<script>&\\\"'\\\\</script>\"",
+      "input": "\"<script>&\\\"'\\\\</script>\"",
+      "name": "str_html_chars"
+    },
+    {
+      "expected": "\"\\u0000\\b\\f\\n\\r\\t\\u001f\"",
+      "input": "\"\\u0000\\b\\f\\n\\r\\t\\u001f\\u007f\"",
+      "name": "str_controls"
+    },
+    {
+      "expected": "\"繁體中文🚀αβγ\"",
+      "input": "\"繁體中文🚀αβγ\"",
+      "name": "str_unicode_emoji"
+    },
+    {
+      "expected": "{}",
+      "input": "{}",
+      "name": "obj_empty"
+    },
+    {
+      "expected": "[]",
+      "input": "[]",
+      "name": "arr_empty"
+    },
+    {
+      "expected": "{\"A\":4,\"_\":5,\"a\":2,\"m\":3,\"z\":1}",
+      "input": "{\"z\":1,\"a\":2,\"m\":3,\"A\":4,\"_\":5}",
+      "name": "obj_key_sort"
+    },
+    {
+      "expected": "{\"a\":true,\"z\":{\"a\":[{\"x\":100000.0,\"y\":\"a b\"}],\"b\":1.5}}",
+      "input": "{\"z\":{\"b\":1.50,\"a\":[{\"y\":\"a\\u2028b\",\"x\":1e5}]},\"a\":true}",
+      "name": "obj_nested_sort"
+    },
+    {
+      "expected": "{\"B\":4,\"a\":2,\" \":3,\"中文\":1}",
+      "input": "{\"中文\":1,\"a\":2,\"\\u2028\":3,\"B\":4}",
+      "name": "obj_unicode_keys"
+    },
+    {
+      "expected": "{\"api_pending\":false,\"messages\":[{\"content\":\"line1 line2 \",\"role\":\"user\"}],\"usage\":{\"cost\":0.00001,\"input_tokens\":100}}",
+      "input": "{\"api_pending\":false,\"messages\":[{\"content\":\"line1\\u2028line2\\u2029\",\"role\":\"user\"}],\"usage\":{\"cost\":0.00001,\"input_tokens\":100}}",
+      "name": "checkpoint_like"
+    }
+  ],
+  "invalid_unmarshal": [
+    {
+      "input": "{\"a\":1} garbage",
+      "name": "trailing_word"
+    },
+    {
+      "input": "{\"a\":1} {\"b\":2}",
+      "name": "trailing_json"
+    },
+    {
+      "input": "1 2",
+      "name": "trailing_number"
+    },
+    {
+      "input": "{\"a\":1,}",
+      "name": "trailing_comma"
+    },
+    {
+      "input": "",
+      "name": "empty"
+    },
+    {
+      "input": "   \n\t ",
+      "name": "whitespace_only"
+    },
+    {
+      "input": "{\"a\":",
+      "name": "truncated"
+    }
+  ]
+}
