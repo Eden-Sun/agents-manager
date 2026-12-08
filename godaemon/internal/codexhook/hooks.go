@@ -183,7 +183,7 @@ func StateKey(hooksPath, event string, index int) string {
 
 func RecordedTrustedHash(configText, key string) (string, bool) {
 	var doc map[string]any
-	if _, err := toml.Decode(configText, &doc); err != nil {
+	if _, err := toml.Decode(strings.TrimPrefix(configText, utf8BOM), &doc); err != nil {
 		return "", false
 	}
 	hooks, ok := doc["hooks"].(map[string]any)

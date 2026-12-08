@@ -10,9 +10,12 @@ import (
 	"github.com/BurntSushi/toml"
 )
 
+const utf8BOM = "\xef\xbb\xbf"
+
 type tomlEntry struct {
 	prefix        string
 	keys          []string
+	rawKeys       []string
 	fullKeys      []string
 	beforeEq      string
 	afterEq       string
@@ -24,6 +27,7 @@ type tomlSection struct {
 	prefix     string
 	headerLine string
 	path       []string
+	rawPath    []string
 	isArray    bool
 	entries    []tomlEntry
 }
@@ -35,8 +39,9 @@ type tomlDoc struct {
 }
 
 func TrustEdit(configText, key, hash string) (string, bool, error) {
+	trimmed := strings.TrimPrefix(configText, utf8BOM)
 	var decoded map[string]any
-	if _, err := toml.Decode(configText, &decoded); err != nil {
+	if _, err := toml.Decode(trimmed, &decoded); err != nil {
 		return "", false, errors.New("config.toml is not valid TOML")
 	}
 	if hooksVal, ok := decoded["hooks"]; ok {
@@ -57,7 +62,7 @@ func TrustEdit(configText, key, hash string) (string, bool, error) {
 		}
 	}
 
-	doc := parseTOMLDoc(configText)
+	doc := parseTOMLDoc(trimmed)
 	if doc.isNonStandardTable([]string{"hooks"}) {
 		return "", false, errors.New("`hooks` in config.toml is not a table")
 	}
@@ -75,7 +80,7 @@ func TrustEdit(configText, key, hash string) (string, bool, error) {
 	targetHashPath := []string{"hooks", "state", key, "trusted_hash"}
 	formattedVal := " " + formatTOMLString(hash)
 	if doc.replaceEntryValue(targetHashPath, formattedVal) {
-		return doc.render(), true, nil
+		return finalizeTOMLEdit(doc.render())
 	}
 
 	targetSectionPath := []string{"hooks", "state", key}
@@ -91,13 +96,18 @@ func TrustEdit(configText, key, hash string) (string, bool, error) {
 			}
 			sec.entries = append(sec.entries, tomlEntry{
 				keys:     []string{"trusted_hash"},
+				rawKeys:  []string{"trusted_hash"},
 				fullKeys: targetHashPath,
 				beforeEq: "trusted_hash =",
 				afterEq:  formattedVal,
 				newline:  "\n",
 			})
-			return doc.render(), true, nil
+			return finalizeTOMLEdit(doc.render())
 		}
+	}
+
+	if doc.insertDottedTrustedHash(targetSectionPath, formattedVal) {
+		return finalizeTOMLEdit(doc.render())
 	}
 
 	insertIdx := -1
@@ -128,13 +138,19 @@ func TrustEdit(configText, key, hash string) (string, bool, error) {
 		prefix = "\n"
 	}
 
+	hooksRaw := doc.rawSegmentFor([]string{"hooks"}, "hooks")
+	stateRaw := doc.rawSegmentFor([]string{"hooks", "state"}, "state")
+	keyRaw := formatTOMLKey(key)
+
 	newSec := tomlSection{
 		prefix:     prefix,
-		headerLine: "[hooks.state." + formatTOMLKey(key) + "]\n",
+		headerLine: "[" + hooksRaw + "." + stateRaw + "." + keyRaw + "]\n",
 		path:       targetSectionPath,
+		rawPath:    []string{hooksRaw, stateRaw, keyRaw},
 		entries: []tomlEntry{
 			{
 				keys:     []string{"trusted_hash"},
+				rawKeys:  []string{"trusted_hash"},
 				fullKeys: targetHashPath,
 				beforeEq: "trusted_hash =",
 				afterEq:  formattedVal,
@@ -145,12 +161,13 @@ func TrustEdit(configText, key, hash string) (string, bool, error) {
 	doc.sections = append(doc.sections, tomlSection{})
 	copy(doc.sections[insertIdx+1:], doc.sections[insertIdx:])
 	doc.sections[insertIdx] = newSec
-	return doc.render(), true, nil
+	return finalizeTOMLEdit(doc.render())
 }
 
 func TrustRemoveEdit(configText, key string) (string, bool, error) {
+	trimmed := strings.TrimPrefix(configText, utf8BOM)
 	var decoded map[string]any
-	if _, err := toml.Decode(configText, &decoded); err != nil {
+	if _, err := toml.Decode(trimmed, &decoded); err != nil {
 		return "", false, errors.New("config.toml is not valid TOML")
 	}
 	hooksMap, ok := decoded["hooks"].(map[string]any)
@@ -165,7 +182,7 @@ func TrustRemoveEdit(configText, key string) (string, bool, error) {
 		return "", false, nil
 	}
 
-	doc := parseTOMLDoc(configText)
+	doc := parseTOMLDoc(trimmed)
 	if doc.isNonStandardTable([]string{"hooks"}) || doc.isNonStandardTable([]string{"hooks", "state"}) {
 		return "", false, nil
 	}
@@ -205,7 +222,7 @@ func TrustRemoveEdit(configText, key string) (string, bool, error) {
 	if !removed {
 		return "", false, nil
 	}
-	return doc.render(), true, nil
+	return finalizeTOMLEdit(doc.render())
 }
 
 func ObservationTrust(existing, hooksPath, command string, positions []int, force bool) (string, bool, error) {
@@ -306,6 +323,196 @@ func (d *tomlDoc) replaceEntryValue(fullPath []string, afterEq string) bool {
 		}
 	}
 	return false
+}
+
+func (d *tomlDoc) insertDottedTrustedHash(targetPath []string, formattedVal string) bool {
+	lastRoot := -1
+	for i, e := range d.rootEntries {
+		if hasPathPrefix(e.fullKeys, targetPath) && len(e.fullKeys) > len(targetPath) {
+			lastRoot = i
+		}
+	}
+	lastSec, lastEntry := -1, -1
+	for i, sec := range d.sections {
+		if sec.isArray {
+			continue
+		}
+		for j, e := range sec.entries {
+			if hasPathPrefix(e.fullKeys, targetPath) && len(e.fullKeys) > len(targetPath) {
+				lastSec = i
+				lastEntry = j
+			}
+		}
+	}
+	if lastSec >= 0 {
+		sec := &d.sections[lastSec]
+		ref := &sec.entries[lastEntry]
+		prefixCount := len(targetPath) - len(sec.path)
+		if prefixCount <= 0 || prefixCount > len(ref.rawKeys) {
+			return false
+		}
+		if ref.newline == "" {
+			ref.newline = "\n"
+		}
+		rawPrefix := append([]string(nil), ref.rawKeys[:prefixCount]...)
+		keyPrefix := append([]string(nil), ref.keys[:prefixCount]...)
+		full := append(append([]string(nil), targetPath...), "trusted_hash")
+		newEntry := tomlEntry{
+			keys:     append(keyPrefix, "trusted_hash"),
+			rawKeys:  append(rawPrefix, "trusted_hash"),
+			fullKeys: full,
+			beforeEq: strings.Join(rawPrefix, ".") + ".trusted_hash =",
+			afterEq:  formattedVal,
+			newline:  "\n",
+		}
+		idx := lastEntry + 1
+		sec.entries = append(sec.entries, tomlEntry{})
+		copy(sec.entries[idx+1:], sec.entries[idx:])
+		sec.entries[idx] = newEntry
+		return true
+	}
+	if lastRoot >= 0 {
+		ref := &d.rootEntries[lastRoot]
+		prefixCount := len(targetPath)
+		if prefixCount > len(ref.rawKeys) {
+			return false
+		}
+		if ref.newline == "" {
+			ref.newline = "\n"
+		}
+		rawPrefix := append([]string(nil), ref.rawKeys[:prefixCount]...)
+		keyPrefix := append([]string(nil), ref.keys[:prefixCount]...)
+		full := append(append([]string(nil), targetPath...), "trusted_hash")
+		newEntry := tomlEntry{
+			keys:     append(keyPrefix, "trusted_hash"),
+			rawKeys:  append(rawPrefix, "trusted_hash"),
+			fullKeys: full,
+			beforeEq: strings.Join(rawPrefix, ".") + ".trusted_hash =",
+			afterEq:  formattedVal,
+			newline:  "\n",
+		}
+		idx := lastRoot + 1
+		d.rootEntries = append(d.rootEntries, tomlEntry{})
+		copy(d.rootEntries[idx+1:], d.rootEntries[idx:])
+		d.rootEntries[idx] = newEntry
+		return true
+	}
+	return false
+}
+
+func (d *tomlDoc) rawSegmentFor(path []string, fallback string) string {
+	idx := len(path) - 1
+	for _, e := range d.rootEntries {
+		if hasPathPrefix(e.fullKeys, path) && idx < len(e.rawKeys) {
+			return e.rawKeys[idx]
+		}
+	}
+	for _, sec := range d.sections {
+		if hasPathPrefix(sec.path, path) && idx < len(sec.rawPath) {
+			return sec.rawPath[idx]
+		}
+		for _, e := range sec.entries {
+			if hasPathPrefix(e.fullKeys, path) {
+				if idx < len(sec.rawPath) {
+					return sec.rawPath[idx]
+				}
+				localIdx := idx - len(sec.path)
+				if localIdx >= 0 && localIdx < len(e.rawKeys) {
+					return e.rawKeys[localIdx]
+				}
+			}
+		}
+	}
+	return fallback
+}
+
+func finalizeTOMLEdit(out string) (string, bool, error) {
+	if err := validateTOML10Output(out); err != nil {
+		return "", false, err
+	}
+	return out, true, nil
+}
+
+func pathMapKey(path []string) string {
+	var b strings.Builder
+	for i, p := range path {
+		if i > 0 {
+			b.WriteByte(0)
+		}
+		b.WriteString(strconv.Itoa(len(p)))
+		b.WriteByte(':')
+		b.WriteString(p)
+	}
+	return b.String()
+}
+
+func validateTOML10Output(out string) error {
+	var check map[string]any
+	if _, err := toml.Decode(out, &check); err != nil {
+		return fmt.Errorf("edited config.toml is not valid TOML: %w", err)
+	}
+	doc := parseTOMLDoc(out)
+	explicitTables := map[string]bool{}
+	dottedTables := map[string]bool{}
+	arrayTables := map[string]bool{}
+	leafKeys := map[string]bool{}
+
+	recordEntry := func(secPath []string, e tomlEntry) error {
+		if len(e.fullKeys) == 0 {
+			return errors.New("edited config.toml has empty key")
+		}
+		fullKey := pathMapKey(e.fullKeys)
+		if leafKeys[fullKey] {
+			return fmt.Errorf("edited config.toml has duplicate key %q", strings.Join(e.fullKeys, "."))
+		}
+		for k := len(secPath) + 1; k < len(e.fullKeys); k++ {
+			prefix := e.fullKeys[:k]
+			pk := pathMapKey(prefix)
+			if leafKeys[pk] {
+				return fmt.Errorf("edited config.toml redefines non-table key %q", strings.Join(prefix, "."))
+			}
+			if !explicitTables[pk] {
+				dottedTables[pk] = true
+			}
+		}
+		leafKeys[fullKey] = true
+		return nil
+	}
+
+	for _, e := range doc.rootEntries {
+		if err := recordEntry(nil, e); err != nil {
+			return err
+		}
+	}
+	for _, sec := range doc.sections {
+		if len(sec.path) == 0 {
+			return errors.New("edited config.toml has empty table header")
+		}
+		pk := pathMapKey(sec.path)
+		if sec.isArray {
+			if explicitTables[pk] || leafKeys[pk] || dottedTables[pk] {
+				return fmt.Errorf("edited config.toml redefines table %q as array of tables", strings.Join(sec.path, "."))
+			}
+			arrayTables[pk] = true
+			continue
+		}
+		if explicitTables[pk] {
+			return fmt.Errorf("edited config.toml has duplicate table [%s]", strings.Join(sec.path, "."))
+		}
+		if dottedTables[pk] {
+			return fmt.Errorf("edited config.toml redefines dotted table [%s]", strings.Join(sec.path, "."))
+		}
+		if leafKeys[pk] || arrayTables[pk] {
+			return fmt.Errorf("edited config.toml redefines key [%s] as table", strings.Join(sec.path, "."))
+		}
+		explicitTables[pk] = true
+		for _, e := range sec.entries {
+			if err := recordEntry(sec.path, e); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 func (d *tomlDoc) render() string {
@@ -469,7 +676,7 @@ func parseTOMLDoc(src string) tomlDoc {
 			if isArr {
 				p++
 			}
-			path, next := parseDottedKey(src, p)
+			path, rawPath, next := parseDottedKey(src, p)
 			_ = next
 			end, nlLen := scanToLineEnd(src, j)
 			hdr := src[lineStart:end]
@@ -480,6 +687,7 @@ func parseTOMLDoc(src string) tomlDoc {
 				prefix:     pending.String(),
 				headerLine: hdr,
 				path:       path,
+				rawPath:    rawPath,
 				isArray:    isArr,
 			})
 			pending.Reset()
@@ -487,7 +695,7 @@ func parseTOMLDoc(src string) tomlDoc {
 			continue
 		}
 
-		keys, eqPos := parseDottedKey(src, j)
+		keys, rawKeys, eqPos := parseDottedKey(src, j)
 		eqPos = skipHorizWS(src, eqPos)
 		if eqPos < n && src[eqPos] == '=' {
 			eqPos++
@@ -508,6 +716,7 @@ func parseTOMLDoc(src string) tomlDoc {
 		entry := tomlEntry{
 			prefix:        pending.String(),
 			keys:          keys,
+			rawKeys:       rawKeys,
 			fullKeys:      full,
 			beforeEq:      beforeEq,
 			afterEq:       afterEq,
@@ -547,13 +756,15 @@ func scanToLineEnd(s string, i int) (int, int) {
 	return i, 0
 }
 
-func parseDottedKey(s string, i int) ([]string, int) {
+func parseDottedKey(s string, i int) ([]string, []string, int) {
 	var parts []string
+	var rawParts []string
 	for i < len(s) {
 		i = skipHorizWS(s, i)
 		if i >= len(s) {
 			break
 		}
+		segStart := i
 		var part string
 		switch s[i] {
 		case '"':
@@ -568,6 +779,7 @@ func parseDottedKey(s string, i int) ([]string, int) {
 			part = s[start:i]
 		}
 		parts = append(parts, part)
+		rawParts = append(rawParts, s[segStart:i])
 		i = skipHorizWS(s, i)
 		if i < len(s) && s[i] == '.' {
 			i++
@@ -575,7 +787,7 @@ func parseDottedKey(s string, i int) ([]string, int) {
 		}
 		break
 	}
-	return parts, i
+	return parts, rawParts, i
 }
 
 func isBareKeyByte(c byte) bool {

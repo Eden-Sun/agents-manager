@@ -216,3 +216,26 @@ func TestTrustHashMatchesRustFixturesIncludingU2028AndU2029(t *testing.T) {
 		t.Fatalf("U+2028/U+2029 must not be escaped: got %s want %s", got, want)
 	}
 }
+
+func TestValidateTOML10OutputRejectsRedefinitions(t *testing.T) {
+	bad := map[string]string{
+		"redefine_dotted_root":  "hooks.state.k.other = 1\n\n[hooks.state.k]\ntrusted_hash = \"sha256:a\"\n",
+		"redefine_dotted_hooks": "[hooks]\nstate.k.other = 1\n\n[hooks.state.k]\ntrusted_hash = \"sha256:a\"\n",
+		"redefine_dotted_state": "[hooks.state]\nk.other = 1\n\n[hooks.state.k]\ntrusted_hash = \"sha256:a\"\n",
+		"duplicate_table":       "[hooks.state.k]\ntrusted_hash = \"sha256:a\"\n\n[hooks.state.k]\nother = 1\n",
+	}
+	for name, doc := range bad {
+		if err := validateTOML10Output(doc); err == nil {
+			t.Fatalf("%s: expected TOML 1.0 validator error", name)
+		}
+	}
+	good := map[string]string{
+		"ancestor_dotted_subtable": "hooks.other = 1\n\n[hooks.state.k]\ntrusted_hash = \"sha256:a\"\n",
+		"array_of_tables":          "[[mcp_servers]]\nname = \"a\"\n\n[[mcp_servers]]\nname = \"b\"\n",
+	}
+	for name, doc := range good {
+		if err := validateTOML10Output(doc); err != nil {
+			t.Fatalf("%s: unexpected error: %v", name, err)
+		}
+	}
+}
