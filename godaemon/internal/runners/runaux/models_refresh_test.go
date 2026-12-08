@@ -183,3 +183,29 @@ func TestRefreshErrorTextIsTruncatedToRunes(t *testing.T) {
 }
 
 var _ ports.BgTasks = fakeBg{}
+
+func TestAFetchThatIgnoresItsContextStillFailsAndFreesThePermit(t *testing.T) {
+	l, _ := newTestLedger(0, 50*time.Millisecond)
+	release := make(chan struct{})
+	defer close(release)
+	hung := func(context.Context) error {
+		<-release
+		return nil
+	}
+	keys := []string{
+		CacheKey("local", "codex", nil),
+		CacheKey("local", "grok", nil),
+	}
+	for _, k := range keys {
+		l.Schedule(k, hung)
+	}
+	for _, k := range keys {
+		eventually(t, "timed out "+k, func() bool { return l.Status(k).State == RefreshFailed })
+		if got := l.Status(k); !strings.Contains(got.Error, "timed out") {
+			t.Fatalf("%+v", got)
+		}
+	}
+	third := CacheKey("local", "claude", nil)
+	l.Schedule(third, func(context.Context) error { return nil })
+	eventually(t, "third cell runs after both permits are freed", func() bool { return l.Status(third).State == RefreshNone })
+}

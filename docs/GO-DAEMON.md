@@ -818,7 +818,7 @@ svg_check 以同樣方式對拍：Rust `check_bytes` 的原檔（編譯成獨立
 | 同上：`home_env_prefix`、`home_file_expr`、`optional_cat_script`、`CACHE_TTL`、`ModelsCache` | `shell.go`、`cache.go` | 快取時間走 `ports.Clock.Since` |
 | `runners/models.rs`：`fetch`、`list`、identity home、codex RPC（本機 `StdioSpawner`、遠端 `HostExec`）、agy／grok／claude 分支、最後抓到檔（含 `ag0` 檔名遷移、他台借用） | `models.go`、`models_files.go` | agy pane 探測走 `AgyPanePort`；未接線時退回寫死清單 |
 | `runners/models_refresh.rs`：退避、single-flight、限流、併發上限、逾時、卡住重排、`OnCacheMiss` | `models_refresh.go` | 排程用 `BgTasks`；時間用 `ports.Clock`（Mono） |
-| `runners/new_models.rs`：`scan`、`absorb`、`notice`、codex 聯集、claude 分頁、`parse_page`、seen 檔、推播 | `new_models.go` | Anthropic HTTP 由 `ClaudeModelsAPI` 承接（適配器待接線）；金鑰讀取經 `ClaudeKeySource` |
+| `runners/new_models.rs`：`scan`、`absorb`、`notice`、codex 聯集、claude 分頁、`parse_page`、seen 檔、推播 | `new_models.go` | claude 分頁（`collectClaudePages`、`parseModelsPage`）只有純邏輯，已測；實際 HTTP 呼叫由 `ClaudeModelsAPI` 承接（適配器待接線）；金鑰讀取經 `ClaudeKeySource` |
 
 ### 尚未移植（小型純函式，待地基）
 

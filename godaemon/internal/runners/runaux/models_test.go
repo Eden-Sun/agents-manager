@@ -319,3 +319,16 @@ func mustEncode(t *testing.T, v any) string {
 	}
 	return string(b)
 }
+
+func TestLocalGrokReadsStdoutEvenOnNonzeroExit(t *testing.T) {
+	r := newRig(t)
+	r.tools.cached["local/grok"] = "grok"
+	r.exec.routes = []execRoute{{contains: "models 2>/dev/null", out: "Default model: grok-4.5\n  * grok-4.5 (default)\n", exit: 1}}
+	v, err := r.models.List(context.Background(), "local", "grok", nil, true)
+	if err != nil {
+		t.Fatalf("a nonzero exit with stdout must still parse: %v", err)
+	}
+	if v["source"] != "grok-cli" {
+		t.Fatalf("source %v", v["source"])
+	}
+}

@@ -231,17 +231,19 @@ func (l *Ledger) run(ctx context.Context, key string, fetch func(context.Context
 	defer func() { <-l.permits }()
 	l.setPhase(key, phaseRunning)
 	fctx, cancel := context.WithTimeout(ctx, l.fetchTimeout)
-	err := fetch(fctx)
-	timedOut := err != nil && errors.Is(fctx.Err(), context.DeadlineExceeded)
-	cancel()
-	switch {
-	case err == nil:
-		l.finish(key, nil)
-	case timedOut:
-		l.finish(key, fmt.Errorf("refresh timed out after %ds", int64(l.fetchTimeout.Seconds())))
-	default:
-		l.finish(key, err)
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- fetch(fctx) }()
+	var err error
+	select {
+	case err = <-done:
+	case <-fctx.Done():
+		err = fmt.Errorf("refresh timed out after %ds", int64(l.fetchTimeout.Seconds()))
+		if !errors.Is(fctx.Err(), context.DeadlineExceeded) {
+			err = fctx.Err()
+		}
 	}
+	l.finish(key, err)
 }
 
 func (l *Ledger) setPhase(key string, phase refreshPhase) {
