@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
 )
 
@@ -59,7 +60,7 @@ type HostNamer interface {
 }
 
 type NewModelsScanner struct {
-	Files     ModelFiles
+	Files     ports.LocalFS
 	DataDir   string
 	Hosts     HostNamer
 	Models    ModelListSource
@@ -85,7 +86,7 @@ func sortedIDs(s IDSet) []string {
 	return out
 }
 
-func loadSeen(ctx context.Context, files ModelFiles, dir string) Seen {
+func loadSeen(ctx context.Context, files ports.LocalFS, dir string) Seen {
 	data, err := files.ReadFile(ctx, filepath.Join(dir, newModelsSeenFile), maxLastKnownBytes)
 	if err != nil {
 		return Seen{}
@@ -101,7 +102,7 @@ func loadSeen(ctx context.Context, files ModelFiles, dir string) Seen {
 	return out
 }
 
-func saveSeen(ctx context.Context, files ModelFiles, dir string, seen Seen) {
+func saveSeen(ctx context.Context, files ports.LocalFS, dir string, seen Seen) {
 	raw := make(map[string][]string, len(seen))
 	for kind, ids := range seen {
 		raw[kind] = sortedIDs(ids)

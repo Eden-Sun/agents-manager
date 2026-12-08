@@ -25,7 +25,7 @@ const (
 
 type ModelsDeps struct {
 	Cache   *ModelsCache
-	Files   ModelFiles
+	Files   ports.LocalFS
 	Exec    ports.HostExecPort
 	Spawn   ports.StdioSpawner
 	Hosts   HostTable

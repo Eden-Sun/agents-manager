@@ -806,7 +806,7 @@ svg_check 以同樣方式對拍：Rust `check_bytes` 的原檔（編譯成獨立
 
 ## P3 模型清單 runner（P3-4l，`internal/runners/runaux`）
 
-套件名用 `runaux`（`aux` 是 Windows 保留字）。App 狀態不進 appstate：以消費端小介面表達（`HostTable`、`ToolLookup`、`KindPrefs`、`ModelFiles`、`AgyPanePort`、`ClaudeModelsAPI`、`ClaudeKeySource`、`PushSink`），由接線單組裝。外部 I/O 一律走 `ports`（`HostExecPort`、`StdioSpawner`、`LocalFS`、`Clock`、`BgTasks`）。JSON 走 `serdejson`，TOML 走 BurntSushi/toml，時間戳走 `db.Now`。
+套件名用 `runaux`（`aux` 是 Windows 保留字）。App 狀態不進 appstate：以消費端小介面表達（`HostTable`、`ToolLookup`、`KindPrefs`、`AgyPanePort`、`ClaudeModelsAPI`、`ClaudeKeySource`、`PushSink`），由接線單組裝。外部 I/O 一律走 `ports`（`HostExecPort`、`StdioSpawner`、`LocalFS`、`Clock`、`BgTasks`）。JSON 走 `serdejson`，TOML 走 BurntSushi/toml，時間戳走 `db.Now`。
 
 ### 已移植（P3-4l-0、P3-4l-a）
 
@@ -828,7 +828,6 @@ svg_check 以同樣方式對拍：Rust `check_bytes` 的原檔（編譯成獨立
 
 ### 已知差異與地基缺口
 
-- `ports.LocalFS` 沒有 `MkdirAll`：`ModelFiles` 在本套件內自行擴充，真實實作（`localfs.FS` 加上目錄建立）由接線單補；屬地基缺口，待 lead 開補單。
 - `tools` 內的 `expandHome` 未匯出，本套件另有同義的 `expandHome`（`models.go`）；待地基單匯出後改用共用版。
 - Rust 的 `tracing` 記錄（退避失敗、agy 探測失敗、金鑰缺漏）未移植：目前沒有 Go 的記錄埠。
 - Windows 專用分支（`save_last_known` 的 `write_atomic`、本機讀檔、`windows_env`）未移植；`ports` 在 Windows 上本來就拒絕原子私有寫入（P3-0j）。

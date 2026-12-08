@@ -4,7 +4,6 @@ import (
 	"context"
 	"io"
 	"io/fs"
-	"os"
 	"strings"
 	"sync"
 	"testing"
@@ -13,14 +12,6 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports/portstest"
 )
-
-type testFiles struct {
-	*localfs.FS
-}
-
-func (f testFiles) MkdirAll(_ context.Context, path string) error {
-	return os.MkdirAll(path, 0o755)
-}
 
 type fakeHosts struct {
 	names []string
@@ -162,7 +153,7 @@ func newRig(t *testing.T) *testRig {
 	}
 	r.models = NewModels(ModelsDeps{
 		Cache:   r.cache,
-		Files:   testFiles{localfs.New()},
+		Files:   localfs.New(),
 		Exec:    r.exec,
 		Spawn:   r.stdio,
 		Hosts:   r.hosts,
