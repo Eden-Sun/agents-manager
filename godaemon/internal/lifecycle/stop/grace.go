@@ -16,6 +16,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/rstime"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/transcriptread"
 )
 
 const (
@@ -317,43 +318,6 @@ func lineTime(v map[string]any) (time.Time, bool) {
 	return t.Instant, ok
 }
 
-func claudeUserText(line string) (string, bool) {
-	v, ok := jsonLine(line)
-	if !ok || text(v, "type") != "user" {
-		return "", false
-	}
-	for _, flag := range []string{"isMeta", "isSidechain", "isCompactSummary", "isVisibleInTranscriptOnly"} {
-		if v[flag] == true {
-			return "", false
-		}
-	}
-	var raw string
-	switch content := field(v, "message", "content").(type) {
-	case string:
-		raw = content
-	case []any:
-		var parts []string
-		for _, p := range content {
-			if text(p, "type") != "text" {
-				return "", false
-			}
-			if t, ok := field(p, "text").(string); ok {
-				parts = append(parts, t)
-			}
-		}
-		raw = strings.Join(parts, "\n")
-	default:
-		return "", false
-	}
-	head := strings.TrimLeftFunc(raw, unicode.IsSpace)
-	for _, echo := range []string{"<command-name>", "<command-message>", "<command-args>", "<local-command-", "<system-reminder>", "<task-notification>", "Caveat: The messages below"} {
-		if strings.HasPrefix(head, echo) {
-			return "", false
-		}
-	}
-	return raw, true
-}
-
 func codexUserText(line string) (string, bool) {
 	v, ok := jsonLine(line)
 	if !ok || text(v, "type") != "response_item" || text(v, "payload", "type") != "message" || text(v, "payload", "role") != "user" {
@@ -399,7 +363,7 @@ func claudeInterruptedAt(log string) (time.Time, bool) {
 		case text(v, "type") == "user" && claudeInterruptMarker(v):
 			last, found = lineTime(v)
 		case text(v, "type") == "user":
-			if _, typed := claudeUserText(line); typed {
+			if _, typed := transcriptread.UserText(line); typed {
 				found = false
 			}
 		case endedTurn(v):
@@ -479,7 +443,7 @@ func lastIndex(lines []string, pred func(string) bool) int {
 func claudeInterruptedAfter(log string, sent []string) bool {
 	lines := logLines(log)
 	start := lastIndex(lines, func(l string) bool {
-		t, ok := claudeUserText(l)
+		t, ok := transcriptread.UserText(l)
 		return ok && slices.ContainsFunc(sent, func(s string) bool { return pastedcontent.IsSent(t, s) })
 	})
 	if start < 0 {
@@ -604,7 +568,7 @@ func (s *Service) logShowsPromptSince(ctx context.Context, bot db.Bot, run db.Ru
 			return false
 		}
 		if bot.Kind == "claude" {
-			t, ok := claudeUserText(line)
+			t, ok := transcriptread.UserText(line)
 			return ok && pastedcontent.IsSent(t, prompt)
 		}
 		t, ok := codexUserText(line)
