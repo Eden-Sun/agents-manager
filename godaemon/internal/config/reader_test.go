@@ -353,7 +353,7 @@ func TestReaderMissingFileReturnsDefaultsWithoutCreatingFile(t *testing.T) {
 func TestReaderAgentsFreshOnlyHotReloadsAgentsSection(t *testing.T) {
 	ctx := context.Background()
 	r, p := openTestReader(t, "[agents]\ninstructions_file = \"~/a.md\"\n[codex]\nstop_hook = false\n[judge]\nenabled = false\n")
-	if err := os.WriteFile(p, []byte("[agents]\ninstructions_file = \"~/b.md\"\n[codex]\nstop_hook = true\n[judge]\nenabled = true\n"), 0o600); err != nil {
+	if err := os.WriteFile(p, []byte("[agents]\ninstructions_file = \"~/b.md\"\n[updates]\nauto = [\"codex\"]\n[codex]\nstop_hook = true\n[judge]\nenabled = true\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	a, err := r.AgentsFresh(ctx)
@@ -364,8 +364,8 @@ func TestReaderAgentsFreshOnlyHotReloadsAgentsSection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if snap.Agents.InstructionsFile != "~/b.md" {
-		t.Fatalf("snapshot agents not updated: %+v", snap.Agents)
+	if snap.Agents.InstructionsFile != "~/b.md" || !snap.AutoUpdate {
+		t.Fatalf("snapshot hot sections not updated: agents=%+v auto_update=%v", snap.Agents, snap.AutoUpdate)
 	}
 	if snap.Codex.StopHook || snap.Judge.Enabled {
 		t.Fatalf("non-hot sections must stay at boot values: codex=%+v judge=%+v", snap.Codex, snap.Judge)
@@ -384,6 +384,13 @@ CLAUDE_CONFIG_DIR = "~/.claude-shared"
 [[identities]]
 name = "shared"
 kind = "claude"
+host = "local"
+[identities.env]
+CLAUDE_CONFIG_DIR = "~/.claude-local"
+
+[[identities]]
+name = "shared"
+kind = "claude"
 host = "box"
 [identities.env]
 CLAUDE_CONFIG_DIR = "~/.claude-box"
@@ -398,12 +405,12 @@ shared_session = true
 		t.Fatalf("PortMode=%q, want live", r.PortMode())
 	}
 	localID, err := r.Identity(ctx, "local", "shared")
-	if err != nil || localID == nil || localID.Env["CLAUDE_CONFIG_DIR"] != "~/.claude-shared" {
-		t.Fatalf("local identity=%+v err=%v", localID, err)
+	if err != nil || localID == nil || localID.Env["CLAUDE_CONFIG_DIR"] != "~/.claude-local" {
+		t.Fatalf("explicit local must win over hostless: local identity=%+v err=%v", localID, err)
 	}
 	localID.Env["CLAUDE_CONFIG_DIR"] = "mutated"
 	localID2, _ := r.Identity(ctx, "local", "shared")
-	if localID2.Env["CLAUDE_CONFIG_DIR"] != "~/.claude-shared" {
+	if localID2.Env["CLAUDE_CONFIG_DIR"] != "~/.claude-local" {
 		t.Fatal("identity env must be deep-copied")
 	}
 

@@ -115,11 +115,11 @@ func (r *Reader) Identity(ctx context.Context, host ports.HostID, name string) (
 		if id.Name != name {
 			continue
 		}
-		if id.HostOrLocal() == string(host) {
+		if strings.TrimSpace(id.Host) == string(host) {
 			info := identityToPort(id)
 			return &info, nil
 		}
-		if host != localHost && id.IsHostless() && fallback == nil {
+		if id.IsHostless() && fallback == nil {
 			info := identityToPort(id)
 			fallback = &info
 		}
@@ -177,6 +177,7 @@ func (r *Reader) refreshHotSectionsLocked(ctx context.Context) {
 		return
 	}
 	r.cfg.Agents = parsed.Agents
+	r.cfg.Updates = parsed.Updates
 }
 
 func configToSnapshot(cfg Config) ports.ConfigSnapshot {

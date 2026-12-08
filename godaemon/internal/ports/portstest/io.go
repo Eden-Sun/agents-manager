@@ -249,11 +249,11 @@ func (c *FakeConfigReader) Identity(ctx context.Context, host ports.HostID, name
 		if id.Name != name {
 			continue
 		}
-		if id.Host == host || (host == "local" && id.Host == "") {
+		if id.Host == host {
 			cp := cloneIdentityInfo(id)
 			return &cp, nil
 		}
-		if host != "local" && id.Host == "" && fallback == nil {
+		if id.Host == "" && fallback == nil {
 			cp := cloneIdentityInfo(id)
 			fallback = &cp
 		}
