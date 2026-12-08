@@ -1,7 +1,6 @@
 package codexrollout
 
 import (
-	"bufio"
 	"context"
 	"errors"
 	"fmt"
@@ -15,6 +14,7 @@ import (
 	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
 )
 
@@ -629,18 +629,8 @@ func InterruptedAfter(ctx context.Context, hostEnv CodexHistoryHost, bot db.Bot,
 	return false
 }
 
-type StdioProcess interface {
-	Stdin() io.WriteCloser
-	Stdout() io.Reader
-	Kill() error
-}
-
-type StdioLauncher interface {
-	Start(ctx context.Context, program string, args []string, env map[string]string) (StdioProcess, error)
-}
-
 type AppServerSource struct {
-	Launcher      StdioLauncher
+	Spawner       ports.StdioSpawner
 	ClientVersion string
 	CallTimeout   time.Duration
 }
@@ -657,18 +647,16 @@ func (s *AppServerSource) timeout() time.Duration {
 }
 
 func (s *AppServerSource) Open(ctx context.Context, binding Binding, program string) (HistoryConn, error) {
-	if s == nil || s.Launcher == nil {
-		return nil, newHistoryErr(HistoryErrUnavailable, "no stdio launcher")
+	if s == nil || s.Spawner == nil {
+		return nil, newHistoryErr(HistoryErrUnavailable, "no stdio spawner")
 	}
 	tctx, cancel := context.WithTimeout(ctx, s.timeout())
 	defer cancel()
-	return startAppServerConn(tctx, s.Launcher, program, binding, s.ClientVersion, s.timeout())
+	return startAppServerConn(tctx, s.Spawner, program, binding, s.ClientVersion, s.timeout())
 }
 
 type appServerConn struct {
-	proc        StdioProcess
-	stdin       io.WriteCloser
-	reader      *bufio.Reader
+	proc        ports.StdioProcess
 	threadID    string
 	nextID      uint64
 	callTimeout time.Duration
@@ -678,7 +666,7 @@ type appServerConn struct {
 
 func startAppServerConn(
 	ctx context.Context,
-	launcher StdioLauncher,
+	spawner ports.StdioSpawner,
 	program string,
 	binding Binding,
 	clientVersion string,
@@ -688,7 +676,11 @@ func startAppServerConn(
 	if binding.CodexHome != nil {
 		env = map[string]string{"CODEX_HOME": *binding.CodexHome}
 	}
-	proc, err := launcher.Start(ctx, program, []string{"app-server"}, env)
+	proc, err := spawner.Spawn(ctx, ports.StdioSpec{
+		Program: program,
+		Args:    []string{"app-server"},
+		Env:     env,
+	})
 	if err != nil {
 		var he *HistoryError
 		if errors.As(err, &he) {
@@ -696,20 +688,8 @@ func startAppServerConn(
 		}
 		return nil, newHistoryErr(HistoryErrUnavailable, fmt.Sprintf("spawn %s: %s", program, err))
 	}
-	stdin := proc.Stdin()
-	stdout := proc.Stdout()
-	if stdin == nil {
-		_ = proc.Kill()
-		return nil, newHistoryErr(HistoryErrUnavailable, "no stdin")
-	}
-	if stdout == nil {
-		_ = proc.Kill()
-		return nil, newHistoryErr(HistoryErrUnavailable, "no stdout")
-	}
 	conn := &appServerConn{
 		proc:        proc,
-		stdin:       stdin,
-		reader:      bufio.NewReader(stdout),
 		threadID:    binding.ThreadID,
 		nextID:      1,
 		callTimeout: callTimeout,
@@ -725,7 +705,7 @@ func startAppServerConn(
 		_ = conn.Close()
 		return nil, err
 	}
-	if err := conn.notify("initialized"); err != nil {
+	if err := conn.notify(ctx, "initialized"); err != nil {
 		_ = conn.Close()
 		return nil, err
 	}
@@ -740,65 +720,58 @@ func (c *appServerConn) Close() error {
 	}
 	c.closed = true
 	c.mu.Unlock()
-	if c.stdin != nil {
-		_ = c.stdin.Close()
-	}
 	if c.proc != nil {
-		return c.proc.Kill()
+		return c.proc.Close()
 	}
 	return nil
 }
 
-func (c *appServerConn) send(v any) error {
+func (c *appServerConn) send(ctx context.Context, v any) error {
 	raw, err := serdejson.MarshalString(v)
 	if err != nil {
 		return newHistoryErr(HistoryErrRPC, "encode: "+err.Error())
 	}
-	if _, err := io.WriteString(c.stdin, raw+"\n"); err != nil {
+	if err := c.proc.WriteLine(ctx, []byte(raw)); err != nil {
 		return newHistoryErr(HistoryErrRPC, "write: "+err.Error())
 	}
 	return nil
 }
 
-func (c *appServerConn) notify(method string) error {
-	return c.send(map[string]any{"method": method})
+func (c *appServerConn) notify(ctx context.Context, method string) error {
+	return c.send(ctx, map[string]any{"method": method})
 }
 
 func (c *appServerConn) request(ctx context.Context, method string, params any) (any, error) {
 	id := c.nextID
 	c.nextID++
-	if err := c.send(map[string]any{
+	tctx, cancel := context.WithTimeout(ctx, c.callTimeout)
+	defer cancel()
+
+	if err := c.send(tctx, map[string]any{
 		"id":     id,
 		"method": method,
 		"params": params,
 	}); err != nil {
-		return nil, err
-	}
-	tctx, cancel := context.WithTimeout(ctx, c.callTimeout)
-	defer cancel()
-
-	done := make(chan struct{})
-	defer close(done)
-	go func() {
-		select {
-		case <-tctx.Done():
-			_ = c.Close()
-		case <-done:
-		}
-	}()
-
-	for {
-		line, err := c.reader.ReadString('\n')
 		if tctx.Err() != nil {
+			_ = c.Close()
 			return nil, newHistoryErr(HistoryErrRPC, method+" timed out")
 		}
-		if err != nil && !(err == io.EOF && len(line) > 0) {
+		return nil, err
+	}
+
+	for {
+		raw, err := c.proc.ReadLine(tctx)
+		if tctx.Err() != nil {
+			_ = c.Close()
+			return nil, newHistoryErr(HistoryErrRPC, method+" timed out")
+		}
+		if err != nil && !(err == io.EOF && len(raw) > 0) {
 			if err == io.EOF {
 				return nil, newHistoryErr(HistoryErrRPC, "app-server closed")
 			}
 			return nil, newHistoryErr(HistoryErrRPC, "read: "+err.Error())
 		}
-		trimmed := strings.TrimSpace(line)
+		trimmed := strings.TrimSpace(string(raw))
 		if trimmed == "" {
 			if err == io.EOF {
 				return nil, newHistoryErr(HistoryErrRPC, "app-server closed")

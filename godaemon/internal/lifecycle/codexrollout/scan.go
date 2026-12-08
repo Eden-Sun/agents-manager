@@ -7,6 +7,8 @@ import (
 	"encoding/binary"
 	"errors"
 	"io"
+	"io/fs"
+	"math"
 	"slices"
 	"sort"
 	"strings"
@@ -27,61 +29,12 @@ const (
 	negativeCacheTTL                    = 24 * 60 * 60 * time.Second
 )
 
-type FileTime struct {
-	Seconds     int64
-	Nanoseconds int64
+func sameFileInstance(a, b ports.FileInstance) bool {
+	return a.Known && b.Known && a == b
 }
 
-type FileInstance struct {
-	Device uint64
-	Inode  uint64
-}
-
-type FileSnapshot struct {
-	Len      uint64
-	Instance *FileInstance
-	Modified *FileTime
-	Changed  *FileTime
-}
-
-func (s FileSnapshot) sameInstance(other FileSnapshot) bool {
-	return s.Instance != nil && other.Instance != nil && *s.Instance == *other.Instance
-}
-
-func equalFileTime(a, b *FileTime) bool {
-	if a == nil || b == nil {
-		return a == b
-	}
-	return *a == *b
-}
-
-func equalFileInstance(a, b *FileInstance) bool {
-	if a == nil || b == nil {
-		return a == b
-	}
-	return *a == *b
-}
-
-func (s FileSnapshot) equal(other FileSnapshot) bool {
-	return s.Len == other.Len &&
-		equalFileInstance(s.Instance, other.Instance) &&
-		equalFileTime(s.Modified, other.Modified) &&
-		equalFileTime(s.Changed, other.Changed)
-}
-
-func (s FileSnapshot) sameVersion(other FileSnapshot) bool {
-	return s.sameInstance(other) && s.equal(other)
-}
-
-type RegularFile interface {
-	io.ReaderAt
-	io.Closer
-	Snapshot() (FileSnapshot, error)
-}
-
-type RolloutFS interface {
-	OpenRegular(ctx context.Context, path string) (RegularFile, error)
-	StatSnapshot(ctx context.Context, path string) (FileSnapshot, error)
+func sameFileVersion(a, b ports.FileStat) bool {
+	return sameFileInstance(a.Instance, b.Instance) && a == b
 }
 
 type ScanLimits struct {
@@ -161,7 +114,7 @@ const (
 
 type negativeEntry struct {
 	Identity  CacheIdentity
-	Snapshot  FileSnapshot
+	Snapshot  ports.FileStat
 	Prefix    prefixProof
 	Observed  observedEof
 	State     EntryState
@@ -193,13 +146,13 @@ type cachePlan struct {
 	Previous *negativeEntry
 }
 
-func (c *NegativeCache) plan(identity CacheIdentity, snapshot FileSnapshot, now ports.MonoTime, limits ScanLimits) cachePlan {
+func (c *NegativeCache) plan(identity CacheIdentity, snapshot ports.FileStat, now ports.MonoTime, limits ScanLimits) cachePlan {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.planLocked(identity, snapshot, now, limits)
 }
 
-func (c *NegativeCache) planLocked(identity CacheIdentity, snapshot FileSnapshot, now ports.MonoTime, limits ScanLimits) cachePlan {
+func (c *NegativeCache) planLocked(identity CacheIdentity, snapshot ports.FileStat, now ports.MonoTime, limits ScanLimits) cachePlan {
 	c.expireLocked(now, limits.CacheTTL)
 	hasOtherRun := false
 	for _, e := range c.entries {
@@ -217,7 +170,7 @@ func (c *NegativeCache) planLocked(identity CacheIdentity, snapshot FileSnapshot
 		}
 		c.entries = kept
 	}
-	if snapshot.Instance == nil {
+	if !snapshot.Instance.Known {
 		c.forgetLocked(identity)
 		return cachePlan{Kind: planScanFrom}
 	}
@@ -232,8 +185,8 @@ func (c *NegativeCache) planLocked(identity CacheIdentity, snapshot FileSnapshot
 	if previous == nil {
 		return cachePlan{Kind: planScanFrom}
 	}
-	if equalFileInstance(previous.Snapshot.Instance, snapshot.Instance) && snapshot.Len == previous.Snapshot.Len {
-		if !previous.Snapshot.sameVersion(snapshot) {
+	if sameFileInstance(previous.Snapshot.Instance, snapshot.Instance) && snapshot.Len == previous.Snapshot.Len {
+		if !sameFileVersion(previous.Snapshot, snapshot) {
 			c.forgetLocked(identity)
 			return cachePlan{Kind: planScanFrom}
 		}
@@ -248,7 +201,7 @@ func (c *NegativeCache) planLocked(identity CacheIdentity, snapshot FileSnapshot
 			return cachePlan{Kind: planScanFrom}
 		}
 	}
-	if equalFileInstance(previous.Snapshot.Instance, snapshot.Instance) && snapshot.Len > previous.Snapshot.Len {
+	if sameFileInstance(previous.Snapshot.Instance, snapshot.Instance) && snapshot.Len > previous.Snapshot.Len {
 		return cachePlan{
 			Kind:     planScanFrom,
 			Floor:    saturatingSub(previous.Observed.End, limits.CacheOverlapBytes),
@@ -264,7 +217,7 @@ func (c *NegativeCache) store(entry negativeEntry, now ports.MonoTime, limits Sc
 	defer c.mu.Unlock()
 	c.expireLocked(now, limits.CacheTTL)
 	c.forgetLocked(entry.Identity)
-	if limits.CacheCap == 0 || entry.Snapshot.Instance == nil {
+	if limits.CacheCap == 0 || !entry.Snapshot.Instance.Known {
 		return
 	}
 	if len(c.entries) >= limits.CacheCap {
@@ -283,7 +236,7 @@ func (c *NegativeCache) store(entry negativeEntry, now ports.MonoTime, limits Sc
 
 func (c *NegativeCache) storeObservation(
 	identity CacheIdentity,
-	snapshot FileSnapshot,
+	snapshot ports.FileStat,
 	prefix prefixProof,
 	observed observedEof,
 	state EntryState,
@@ -355,27 +308,30 @@ type chunk struct {
 }
 
 type countingReader struct {
-	r         io.ReaderAt
+	file      ports.FileHandle
 	bytesRead uint64
 }
 
-func newCountingReader(r io.ReaderAt) *countingReader {
-	return &countingReader{r: r}
+func newCountingReader(file ports.FileHandle) *countingReader {
+	return &countingReader{file: file}
 }
 
-func (c *countingReader) readExactAt(offset uint64, buf []byte) error {
-	if len(buf) == 0 {
-		return nil
+func (c *countingReader) readExactAt(ctx context.Context, offset uint64, want int) ([]byte, error) {
+	if want <= 0 {
+		return nil, nil
 	}
-	n, err := c.r.ReadAt(buf, int64(offset))
-	c.bytesRead += uint64(n)
-	if n < len(buf) {
-		if err == nil {
-			return io.ErrUnexpectedEOF
-		}
-		return err
+	if offset > uint64(math.MaxInt64) {
+		return nil, fs.ErrInvalid
 	}
-	return nil
+	b, err := c.file.ReadAt(ctx, int64(offset), want)
+	c.bytesRead += uint64(len(b))
+	if err != nil {
+		return nil, err
+	}
+	if len(b) != want {
+		return nil, io.ErrUnexpectedEOF
+	}
+	return b, nil
 }
 
 type readSetErrorKind string
@@ -408,7 +364,7 @@ func readSetFromScan(scan *scanResult, limits ScanLimits) *readSet {
 	return rs
 }
 
-func (rs *readSet) readRange(reader *countingReader, start, end uint64) readSetErrorKind {
+func (rs *readSet) readRange(ctx context.Context, reader *countingReader, start, end uint64) readSetErrorKind {
 	cursor := start
 	for cursor < end {
 		var coveredEnd uint64
@@ -439,9 +395,8 @@ func (rs *readSet) readRange(reader *countingReader, start, end uint64) readSetE
 		if saturatingAdd(rs.bytesRead, readLen) > rs.limits.MaxScanBytes {
 			return rsErrBudget
 		}
-		buf := make([]byte, int(readLen))
 		before := reader.bytesRead
-		err := reader.readExactAt(cursor, buf)
+		buf, err := reader.readExactAt(ctx, cursor, int(readLen))
 		rs.bytesRead = saturatingAdd(rs.bytesRead, saturatingSub(reader.bytesRead, before))
 		if err != nil {
 			return rsErrIO
@@ -594,6 +549,7 @@ type recordSummary struct {
 }
 
 func summarizeRange(
+	ctx context.Context,
 	reader *countingReader,
 	rs *readSet,
 	start, end uint64,
@@ -602,7 +558,7 @@ func summarizeRange(
 	seedLatestStarted *uint64,
 	isCandidate func(string) bool,
 ) (recordSummary, readSetErrorKind) {
-	if errKind := rs.readRange(reader, start, end); errKind != rsErrNone {
+	if errKind := rs.readRange(ctx, reader, start, end); errKind != rsErrNone {
 		return recordSummary{}, errKind
 	}
 	data, err := rs.bytes(start, end)
@@ -702,6 +658,7 @@ func outcomeNoCandidate(bytesRead uint64) ReadOutcome {
 }
 
 func scanFromTail(
+	ctx context.Context,
 	reader *countingReader,
 	fileLen, floor uint64,
 	limits ScanLimits,
@@ -725,8 +682,8 @@ func scanFromTail(
 		}
 		chunkLen := min(limits.ChunkBytes, min(cursor-floor, remaining))
 		start := cursor - chunkLen
-		buf := make([]byte, int(chunkLen))
-		if err := reader.readExactAt(start, buf); err != nil {
+		buf, err := reader.readExactAt(ctx, start, int(chunkLen))
+		if err != nil {
 			return scanResult{}, err
 		}
 		bytesScanned += chunkLen
@@ -808,28 +765,31 @@ func scanFromTail(
 	}, nil
 }
 
-func currentSnapshot(ctx context.Context, fs RolloutFS, path string, file RegularFile) (FileSnapshot, error) {
-	opened, err := file.Snapshot()
+func currentSnapshot(ctx context.Context, files ports.LocalFS, path string, file ports.FileHandle) (ports.FileStat, error) {
+	opened, err := file.Stat(ctx)
 	if err != nil {
-		return FileSnapshot{}, err
+		return ports.FileStat{}, err
 	}
-	named, err := fs.StatSnapshot(ctx, path)
+	if opened.Len < 0 {
+		return ports.FileStat{}, errors.New("negative rollout file length")
+	}
+	named, err := files.StatIdentity(ctx, path)
 	if err != nil {
-		return FileSnapshot{}, err
+		return ports.FileStat{}, err
 	}
-	if !opened.equal(named) {
-		return FileSnapshot{}, errors.New("rollout path changed during scan")
+	if opened != named {
+		return ports.FileStat{}, errors.New("rollout path changed during scan")
 	}
 	return opened, nil
 }
 
 func scanOpenFile(
 	ctx context.Context,
-	fs RolloutFS,
+	fs ports.LocalFS,
 	path string,
-	file RegularFile,
+	file ports.FileHandle,
 	reader *countingReader,
-	before FileSnapshot,
+	before ports.FileStat,
 	plan cachePlan,
 	limits ScanLimits,
 	isCandidate func(string) bool,
@@ -841,7 +801,7 @@ func scanOpenFile(
 		if err != nil {
 			return scanResult{}, err
 		}
-		if !before.sameVersion(after) {
+		if !sameFileVersion(before, after) {
 			return scanResult{}, errors.New("rollout changed during cache check")
 		}
 		return scanResult{
@@ -858,7 +818,7 @@ func scanOpenFile(
 		floor = plan.Floor
 	}
 
-	result, err := scanFromTail(reader, before.Len, floor, limits, isCandidate)
+	result, err := scanFromTail(ctx, reader, uint64(before.Len), floor, limits, isCandidate)
 	if err != nil {
 		return scanResult{}, err
 	}
@@ -866,7 +826,7 @@ func scanOpenFile(
 	if err != nil {
 		return scanResult{}, err
 	}
-	if !before.equal(after) {
+	if before != after {
 		return scanResult{}, errors.New("rollout changed during scan")
 	}
 	return result, nil
@@ -908,13 +868,13 @@ func boundaryPurpose(identity CacheIdentity) ScanPurpose {
 }
 
 type Scanner struct {
-	FS     RolloutFS
+	FS     ports.LocalFS
 	Cache  *NegativeCache
 	Clock  ports.Clock
 	Limits ScanLimits
 }
 
-func NewScanner(fs RolloutFS, clock ports.Clock) *Scanner {
+func NewScanner(fs ports.LocalFS, clock ports.Clock) *Scanner {
 	return &Scanner{
 		FS:     fs,
 		Cache:  NewNegativeCache(),
@@ -1027,7 +987,7 @@ func (s *Scanner) ReadSuffixWith(
 	case ScanPurposeInFlightPrompt:
 		return s.fullObservation(ctx, cache, path, file, reader, before, identity, purpose, rs, now, limits, isCandidate)
 	case ScanPurposeHooklessComplete:
-		start, errKind := nearestStartedBefore(reader, rs, candidateOffset, limits)
+		start, errKind := nearestStartedBefore(ctx, reader, rs, candidateOffset, limits)
 		if errKind != rsErrNone {
 			return failedClosed(cache, identity, reader)
 		}
@@ -1035,7 +995,8 @@ func (s *Scanner) ReadSuffixWith(
 		if start != nil {
 			suffixStart = *start
 		}
-		suffix, err := rs.suffix(suffixStart, before.Len)
+		beforeLen := uint64(before.Len)
+		suffix, err := rs.suffix(suffixStart, beforeLen)
 		if err != nil {
 			return failedClosed(cache, identity, reader)
 		}
@@ -1076,14 +1037,14 @@ func (s *Scanner) stableCacheReturn(
 	ctx context.Context,
 	cache *NegativeCache,
 	path string,
-	file RegularFile,
+	file ports.FileHandle,
 	reader *countingReader,
-	before FileSnapshot,
+	before ports.FileStat,
 	identity CacheIdentity,
 	disposition ScanDisposition,
 ) ReadOutcome {
 	after, err := currentSnapshot(ctx, s.FS, path, file)
-	if err != nil || !before.sameVersion(after) {
+	if err != nil || !sameFileVersion(before, after) {
 		return failedClosed(cache, identity, reader)
 	}
 	switch disposition {
@@ -1102,9 +1063,9 @@ func (s *Scanner) materializeReady(
 	ctx context.Context,
 	cache *NegativeCache,
 	path string,
-	file RegularFile,
+	file ports.FileHandle,
 	reader *countingReader,
-	before FileSnapshot,
+	before ports.FileStat,
 	entry negativeEntry,
 	limits ScanLimits,
 ) ReadOutcome {
@@ -1112,15 +1073,16 @@ func (s *Scanner) materializeReady(
 		return failedClosed(cache, entry.Identity, reader)
 	}
 	start := *entry.Candidate.SuffixStart
+	beforeLen := uint64(before.Len)
 	rs := newReadSet(limits)
-	if rs.readRange(reader, start, before.Len) != rsErrNone {
+	if rs.readRange(ctx, reader, start, beforeLen) != rsErrNone {
 		return failedClosed(cache, entry.Identity, reader)
 	}
 	after, err := currentSnapshot(ctx, s.FS, path, file)
-	if err != nil || !before.sameVersion(after) {
+	if err != nil || !sameFileVersion(before, after) {
 		return failedClosed(cache, entry.Identity, reader)
 	}
-	suffix, err := rs.suffix(start, before.Len)
+	suffix, err := rs.suffix(start, beforeLen)
 	if err != nil {
 		return failedClosed(cache, entry.Identity, reader)
 	}
@@ -1137,9 +1099,9 @@ func (s *Scanner) commitReadSetEntry(
 	ctx context.Context,
 	cache *NegativeCache,
 	path string,
-	file RegularFile,
+	file ports.FileHandle,
 	reader *countingReader,
-	before FileSnapshot,
+	before ports.FileStat,
 	identity CacheIdentity,
 	rs *readSet,
 	x uint64,
@@ -1148,21 +1110,22 @@ func (s *Scanner) commitReadSetEntry(
 	now ports.MonoTime,
 	limits ScanLimits,
 ) bool {
-	if rs.readRange(reader, saturatingSub(x, prefixAnchorBytes), x) != rsErrNone {
+	beforeLen := uint64(before.Len)
+	if rs.readRange(ctx, reader, saturatingSub(x, prefixAnchorBytes), x) != rsErrNone {
 		return false
 	}
-	if rs.readRange(reader, saturatingSub(before.Len, prefixAnchorBytes), before.Len) != rsErrNone {
+	if rs.readRange(ctx, reader, saturatingSub(beforeLen, prefixAnchorBytes), beforeLen) != rsErrNone {
 		return false
 	}
 	after, err := currentSnapshot(ctx, s.FS, path, file)
-	if err != nil || !before.equal(after) {
+	if err != nil || before != after {
 		return false
 	}
 	prefixAnchor, err := rs.anchor(x)
 	if err != nil {
 		return false
 	}
-	eofAnchor, err := rs.anchor(before.Len)
+	eofAnchor, err := rs.anchor(beforeLen)
 	if err != nil {
 		return false
 	}
@@ -1170,7 +1133,7 @@ func (s *Scanner) commitReadSetEntry(
 		identity,
 		before,
 		prefixProof{NoMatchEnd: x, Anchor: prefixAnchor},
-		observedEof{End: before.Len, Anchor: eofAnchor},
+		observedEof{End: beforeLen, Anchor: eofAnchor},
 		state,
 		candidate,
 		now,
@@ -1183,9 +1146,9 @@ func (s *Scanner) finishFullObservation(
 	ctx context.Context,
 	cache *NegativeCache,
 	path string,
-	file RegularFile,
+	file ports.FileHandle,
 	reader *countingReader,
-	before FileSnapshot,
+	before ports.FileStat,
 	identity CacheIdentity,
 	purpose ScanPurpose,
 	summary recordSummary,
@@ -1193,12 +1156,13 @@ func (s *Scanner) finishFullObservation(
 	now ports.MonoTime,
 	limits ScanLimits,
 ) ReadOutcome {
+	beforeLen := uint64(before.Len)
 	if summary.latestMatch == nil {
 		cand := candidateOffsets{
 			LatestStarted: cloneU64Ptr(summary.latestStarted),
 		}
 		state := EntryNegativePartialEof
-		if summary.sealedPrefixEnd == before.Len {
+		if summary.sealedPrefixEnd == beforeLen {
 			state = EntryNegativeNoCandidate
 		}
 		if !s.commitReadSetEntry(ctx, cache, path, file, reader, before, identity, rs, summary.sealedPrefixEnd, state, cand, now, limits) {
@@ -1271,7 +1235,7 @@ func (s *Scanner) finishFullObservation(
 	default:
 		suffixStart = latestMatch
 	}
-	suffix, err := rs.suffix(suffixStart, before.Len)
+	suffix, err := rs.suffix(suffixStart, beforeLen)
 	if err != nil {
 		return failedClosed(cache, identity, reader)
 	}
@@ -1305,6 +1269,7 @@ func (s *Scanner) finishFullObservation(
 }
 
 func nearestStartedBefore(
+	ctx context.Context,
 	reader *countingReader,
 	rs *readSet,
 	cursor uint64,
@@ -1313,7 +1278,7 @@ func nearestStartedBefore(
 	var reversed []byte
 	for cursor > 0 {
 		start := saturatingSub(cursor, limits.ChunkBytes)
-		if errKind := rs.readRange(reader, start, cursor); errKind != rsErrNone {
+		if errKind := rs.readRange(ctx, reader, start, cursor); errKind != rsErrNone {
 			return nil, errKind
 		}
 		data, err := rs.bytes(start, cursor)
@@ -1356,9 +1321,9 @@ func (s *Scanner) fullObservation(
 	ctx context.Context,
 	cache *NegativeCache,
 	path string,
-	file RegularFile,
+	file ports.FileHandle,
 	reader *countingReader,
-	before FileSnapshot,
+	before ports.FileStat,
 	identity CacheIdentity,
 	purpose ScanPurpose,
 	rs *readSet,
@@ -1366,7 +1331,7 @@ func (s *Scanner) fullObservation(
 	limits ScanLimits,
 	isCandidate func(string) bool,
 ) ReadOutcome {
-	summary, errKind := summarizeRange(reader, rs, 0, before.Len, limits, purpose, nil, isCandidate)
+	summary, errKind := summarizeRange(ctx, reader, rs, 0, uint64(before.Len), limits, purpose, nil, isCandidate)
 	if errKind != rsErrNone {
 		return failedClosed(cache, identity, reader)
 	}
@@ -1377,9 +1342,9 @@ func (s *Scanner) appendObservation(
 	ctx context.Context,
 	cache *NegativeCache,
 	path string,
-	file RegularFile,
+	file ports.FileHandle,
 	reader *countingReader,
-	before FileSnapshot,
+	before ports.FileStat,
 	identity CacheIdentity,
 	previous negativeEntry,
 	purpose ScanPurpose,
@@ -1387,20 +1352,21 @@ func (s *Scanner) appendObservation(
 	limits ScanLimits,
 	isCandidate func(string) bool,
 ) ReadOutcome {
+	beforeLen := uint64(before.Len)
 	rs := newReadSet(limits)
 	deltaStart := saturatingSub(previous.Observed.End, limits.CacheOverlapBytes)
-	if rs.readRange(reader, deltaStart, before.Len) != rsErrNone {
+	if rs.readRange(ctx, reader, deltaStart, beforeLen) != rsErrNone {
 		return failedClosed(cache, identity, reader)
 	}
-	if rs.readRange(reader, previous.Prefix.Anchor.Start, previous.Prefix.Anchor.End) != rsErrNone ||
-		rs.readRange(reader, previous.Observed.Anchor.Start, previous.Observed.Anchor.End) != rsErrNone {
+	if rs.readRange(ctx, reader, previous.Prefix.Anchor.Start, previous.Prefix.Anchor.End) != rsErrNone ||
+		rs.readRange(ctx, reader, previous.Observed.Anchor.Start, previous.Observed.Anchor.End) != rsErrNone {
 		return failedClosed(cache, identity, reader)
 	}
 	prefixAnchor, err1 := rs.anchor(previous.Prefix.NoMatchEnd)
 	eofAnchor, err2 := rs.anchor(previous.Observed.End)
 	anchorsMatch := err1 == nil && err2 == nil && prefixAnchor == previous.Prefix.Anchor && eofAnchor == previous.Observed.Anchor
 	after, err := currentSnapshot(ctx, s.FS, path, file)
-	if err != nil || !before.equal(after) {
+	if err != nil || before != after {
 		return failedClosed(cache, identity, reader)
 	}
 	if !anchorsMatch {
@@ -1408,7 +1374,7 @@ func (s *Scanner) appendObservation(
 		return s.fullObservation(ctx, cache, path, file, reader, before, identity, purpose, rs, now, limits, isCandidate)
 	}
 
-	summary, errKind := summarizeRange(reader, rs, deltaStart, before.Len, limits, purpose, previous.Candidate.LatestStarted, isCandidate)
+	summary, errKind := summarizeRange(ctx, reader, rs, deltaStart, beforeLen, limits, purpose, previous.Candidate.LatestStarted, isCandidate)
 	if errKind != rsErrNone {
 		return failedClosed(cache, identity, reader)
 	}
@@ -1434,14 +1400,14 @@ func (s *Scanner) appendObservation(
 	case ScanPurposeHooklessComplete:
 		if latestMatch != nil {
 			state = EntryReadyCandidate
-		} else if summary.sealedPrefixEnd == before.Len {
+		} else if summary.sealedPrefixEnd == beforeLen {
 			state = EntryNegativeNoCandidate
 		} else {
 			state = EntryNegativePartialEof
 		}
 	case ScanPurposeInFlightPrompt:
 		switch {
-		case latestMatch == nil && summary.sealedPrefixEnd == before.Len:
+		case latestMatch == nil && summary.sealedPrefixEnd == beforeLen:
 			state = EntryNegativeNoCandidate
 		case latestMatch == nil:
 			state = EntryNegativePartialEof
@@ -1487,7 +1453,7 @@ func (s *Scanner) appendObservation(
 		var start *uint64
 		if purpose == ScanPurposeHooklessComplete {
 			if cand.LatestMatch != nil {
-				sOff, errKind := nearestStartedBefore(reader, rs, *cand.LatestMatch, limits)
+				sOff, errKind := nearestStartedBefore(ctx, reader, rs, *cand.LatestMatch, limits)
 				if errKind != rsErrNone {
 					return failedClosed(cache, identity, reader)
 				}
@@ -1512,7 +1478,7 @@ func (s *Scanner) appendObservation(
 	var x uint64
 	switch state {
 	case EntryNegativeNoCandidate, EntryNegativePartialEof:
-		x = min(max(oldX, summary.sealedPrefixEnd), before.Len)
+		x = min(max(oldX, summary.sealedPrefixEnd), beforeLen)
 	case EntryPendingWaitingCompletion, EntryReadyCandidate:
 		x = oldX
 		if cand.FirstSeenMatch != nil && *cand.FirstSeenMatch < x {
@@ -1526,10 +1492,10 @@ func (s *Scanner) appendObservation(
 		if cand.SuffixStart == nil {
 			return failedClosed(cache, identity, reader)
 		}
-		if rs.readRange(reader, *cand.SuffixStart, before.Len) != rsErrNone {
+		if rs.readRange(ctx, reader, *cand.SuffixStart, beforeLen) != rsErrNone {
 			return failedClosed(cache, identity, reader)
 		}
-		sVal, err := rs.suffix(*cand.SuffixStart, before.Len)
+		sVal, err := rs.suffix(*cand.SuffixStart, beforeLen)
 		if err != nil {
 			return failedClosed(cache, identity, reader)
 		}

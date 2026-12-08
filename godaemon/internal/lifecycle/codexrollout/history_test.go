@@ -1,12 +1,10 @@
 package codexrollout
 
 import (
-	"bufio"
 	"context"
 	"database/sql"
 	"errors"
 	"fmt"
-	"io"
 	"slices"
 	"strings"
 	"sync"
@@ -14,6 +12,7 @@ import (
 	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports/portstest"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/testdb"
 )
@@ -175,66 +174,26 @@ func TestTheReplyIsTheFinalAnswerOfOurOwnTurn(t *testing.T) {
 	}
 }
 
-type fakePipeProc struct {
-	stdinW  *io.PipeWriter
-	stdoutR *io.PipeReader
-	killFn  func()
-}
-
-func (p *fakePipeProc) Stdin() io.WriteCloser { return p.stdinW }
-func (p *fakePipeProc) Stdout() io.Reader     { return p.stdoutR }
-func (p *fakePipeProc) Kill() error {
-	if p.killFn != nil {
-		p.killFn()
-	}
-	return nil
-}
-
-type fakeStdioLauncher struct{}
-
-func (l *fakeStdioLauncher) Start(ctx context.Context, program string, args []string, env map[string]string) (StdioProcess, error) {
-	if program == "/nonexistent/codex" {
-		return nil, newHistoryErr(HistoryErrUnavailable, "not found")
-	}
-	inR, inW := io.Pipe()
-	outR, outW := io.Pipe()
-	proc := &fakePipeProc{
-		stdinW:  inW,
-		stdoutR: outR,
-		killFn: func() {
-			_ = inW.Close()
-			_ = inR.Close()
-			_ = outW.Close()
-		},
-	}
-	go func() {
-		defer outW.Close()
-		defer inR.Close()
-		scanner := bufio.NewScanner(inR)
-		for scanner.Scan() {
-			line := scanner.Text()
-			switch {
-			case strings.Contains(line, `"method":"initialize"`):
-				_, _ = io.WriteString(outW, `{"method":"configWarning","params":{}}`+"\n")
-				_, _ = io.WriteString(outW, `{"id":1,"result":{"codexHome":"x"}}`+"\n")
-			case strings.Contains(line, `"method":"initialized"`):
-			case strings.Contains(line, "thread/items/list"):
-				home := env["CODEX_HOME"]
-				_, _ = io.WriteString(outW, fmt.Sprintf(`{"id":2,"result":{"data":[{"turnId":"t","item":{"type":"userMessage","id":%q,"content":[{"type":"text","text":"hi"}]}}],"nextCursor":null}}`+"\n", home))
-			case strings.Contains(line, "thread/turns/list"):
-				_, _ = io.WriteString(outW, `{"id":3,"error":{"code":-32601,"message":"nope"}}`+"\n")
-			}
-		}
-	}()
-	return proc, nil
-}
-
 func TestTheAppServerConnSpeaksJSONRPCOverStdio(t *testing.T) {
 	ctx := context.Background()
-	launcher := &fakeStdioLauncher{}
 	home := "/tmp/agm-home-a"
+	spawner := portstest.NewFakeStdioSpawner(portstest.NewCallLog())
+	spawner.Script(portstest.StdioScript{
+		Replies: [][]string{
+			{`{"method":"configWarning","params":{}}`, `{"id":1,"result":{"codexHome":"x"}}`},
+			nil,
+			{fmt.Sprintf(`{"id":2,"result":{"data":[{"turnId":"t","item":{"type":"userMessage","id":%q,"content":[{"type":"text","text":"hi"}]}}],"nextCursor":null}}`, home)},
+			{`{"id":3,"error":{"code":-32601,"message":"nope"}}`},
+		},
+		Exit: true,
+	})
+	spawner.Script(portstest.StdioScript{
+		SpawnErr: newHistoryErr(HistoryErrUnavailable, "not found"),
+	})
+
+	source := &AppServerSource{Spawner: spawner, ClientVersion: "0.1.0", CallTimeout: 5 * time.Second}
 	b := bind("local", &home, "th1")
-	c, err := startAppServerConn(ctx, launcher, "codex", b, "0.1.0", 5*time.Second)
+	c, err := source.Open(ctx, b, "codex")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -252,7 +211,12 @@ func TestTheAppServerConnSpeaksJSONRPCOverStdio(t *testing.T) {
 	}
 	_ = c.Close()
 
-	_, err = startAppServerConn(ctx, launcher, "/nonexistent/codex", b, "0.1.0", 5*time.Second)
+	procs := spawner.Processes()
+	if len(procs) != 1 || procs[0].Spec.Env["CODEX_HOME"] != home || !procs[0].Closed() {
+		t.Fatalf("procs=%+v", procs)
+	}
+
+	_, err = source.Open(ctx, b, "/nonexistent/codex")
 	if !errors.As(err, &he) || he.Kind != HistoryErrUnavailable {
 		t.Fatalf("err=%v want unavailable", err)
 	}

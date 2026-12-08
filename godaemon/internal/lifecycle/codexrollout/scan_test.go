@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"slices"
 	"sort"
 	"strings"
@@ -20,202 +19,101 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
 )
 
-type memNode struct {
-	mu      sync.Mutex
-	ino     uint64
-	data    []byte
-	mtime   FileTime
-	ctime   FileTime
-	regular bool
+type testRolloutFS struct {
+	*portstest.FakeLocalFS
 }
 
-func (n *memNode) snapshot() FileSnapshot {
-	n.mu.Lock()
-	defer n.mu.Unlock()
-	m := n.mtime
-	c := n.ctime
-	return FileSnapshot{
-		Len:      uint64(len(n.data)),
-		Instance: &FileInstance{Device: 1, Inode: n.ino},
-		Modified: &m,
-		Changed:  &c,
-	}
+func newMemRolloutFS() *testRolloutFS {
+	f := portstest.NewFakeLocalFS(portstest.NewCallLog())
+	f.Mkdir("/tmp")
+	return &testRolloutFS{FakeLocalFS: f}
 }
 
-type memRegFile struct {
-	node *memNode
-}
-
-func (f *memRegFile) ReadAt(p []byte, off int64) (int, error) {
-	f.node.mu.Lock()
-	defer f.node.mu.Unlock()
-	if off < 0 || int(off) >= len(f.node.data) {
-		return 0, io.EOF
-	}
-	n := copy(p, f.node.data[off:])
-	if n < len(p) {
-		return n, io.EOF
-	}
-	return n, nil
-}
-
-func (f *memRegFile) Snapshot() (FileSnapshot, error) {
-	return f.node.snapshot(), nil
-}
-
-func (f *memRegFile) Close() error { return nil }
-
-type memRolloutFS struct {
-	mu      sync.Mutex
-	nextIno uint64
-	seqTime int64
-	files   map[string]*memNode
-}
-
-func newMemRolloutFS() *memRolloutFS {
-	return &memRolloutFS{
-		nextIno: 100,
-		seqTime: 1_700_000_000,
-		files:   make(map[string]*memNode),
-	}
-}
-
-func (m *memRolloutFS) nextTimeLocked() FileTime {
-	m.seqTime++
-	return FileTime{Seconds: m.seqTime, Nanoseconds: 0}
-}
-
-func (m *memRolloutFS) writeFile(path string, data []byte) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	t := m.nextTimeLocked()
-	if node, ok := m.files[path]; ok {
-		node.mu.Lock()
-		node.data = append([]byte(nil), data...)
-		node.mtime = t
-		node.ctime = t
-		node.mu.Unlock()
+func (m *testRolloutFS) writeFile(path string, data []byte) {
+	ctx := context.Background()
+	if _, err := m.StatIdentity(ctx, path); err == nil {
+		m.SetData(path, data)
 		return
 	}
-	m.nextIno++
-	m.files[path] = &memNode{
-		ino:     m.nextIno,
-		data:    append([]byte(nil), data...),
-		mtime:   t,
-		ctime:   t,
-		regular: true,
+	m.Seed(path, data, 0o600)
+}
+
+func (m *testRolloutFS) setMtime(path string, ft ports.FileTime) {
+	ctx := context.Background()
+	st, err := m.StatIdentity(ctx, path)
+	if err != nil {
+		panic(err)
 	}
+	m.SetIdentity(path, st.Instance, ft, st.Ctime)
 }
 
-func (m *memRolloutFS) setMtime(path string, ft FileTime) {
-	m.mu.Lock()
-	node := m.files[path]
-	m.mu.Unlock()
-	node.mu.Lock()
-	node.mtime = ft
-	node.mu.Unlock()
-}
-
-func (m *memRolloutFS) overwriteAt(path string, offset int64, data []byte) {
-	m.mu.Lock()
-	t := m.nextTimeLocked()
-	node := m.files[path]
-	m.mu.Unlock()
-	node.mu.Lock()
+func (m *testRolloutFS) overwriteAt(path string, offset int64, data []byte) {
+	ctx := context.Background()
+	raw, err := m.ReadFile(ctx, path, 0)
+	if err != nil {
+		panic(err)
+	}
 	end := int(offset) + len(data)
-	if end > len(node.data) {
+	if end > len(raw) {
 		grown := make([]byte, end)
-		copy(grown, node.data)
-		node.data = grown
+		copy(grown, raw)
+		raw = grown
 	}
-	copy(node.data[offset:], data)
-	node.mtime = t
-	node.ctime = t
-	node.mu.Unlock()
+	copy(raw[offset:], data)
+	m.SetData(path, raw)
 }
 
-func (m *memRolloutFS) appendBytes(path string, data []byte) {
-	m.mu.Lock()
-	t := m.nextTimeLocked()
-	node := m.files[path]
-	m.mu.Unlock()
-	node.mu.Lock()
-	node.data = append(node.data, data...)
-	node.mtime = t
-	node.ctime = t
-	node.mu.Unlock()
-}
-
-func (m *memRolloutFS) truncate(path string, size int) {
-	m.mu.Lock()
-	t := m.nextTimeLocked()
-	node := m.files[path]
-	m.mu.Unlock()
-	node.mu.Lock()
-	if size < len(node.data) {
-		node.data = append([]byte(nil), node.data[:size]...)
+func (m *testRolloutFS) appendBytes(path string, data []byte) {
+	ctx := context.Background()
+	raw, err := m.ReadFile(ctx, path, 0)
+	if err != nil {
+		panic(err)
 	}
-	node.mtime = t
-	node.ctime = t
-	node.mu.Unlock()
+	m.SetData(path, append(raw, data...))
 }
 
-func (m *memRolloutFS) atomicReplace(path string, data []byte) uint64 {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	t := m.nextTimeLocked()
-	m.nextIno++
-	ino := m.nextIno
-	m.files[path] = &memNode{
-		ino:     ino,
-		data:    append([]byte(nil), data...),
-		mtime:   t,
-		ctime:   t,
-		regular: true,
+func (m *testRolloutFS) truncate(path string, size int) {
+	ctx := context.Background()
+	raw, err := m.ReadFile(ctx, path, 0)
+	if err != nil {
+		panic(err)
 	}
-	return ino
+	if size < len(raw) {
+		raw = raw[:size]
+	}
+	m.SetData(path, raw)
 }
 
-func (m *memRolloutFS) lenOf(path string) uint64 {
-	m.mu.Lock()
-	node := m.files[path]
-	m.mu.Unlock()
-	node.mu.Lock()
-	defer node.mu.Unlock()
-	return uint64(len(node.data))
+func (m *testRolloutFS) atomicReplace(path string, data []byte) uint64 {
+	ctx := context.Background()
+	if err := m.WriteFileAtomic(ctx, path, data, 0o600); err != nil {
+		panic(err)
+	}
+	st, err := m.StatIdentity(ctx, path)
+	if err != nil {
+		panic(err)
+	}
+	return st.Instance.Ino
 }
 
-func (m *memRolloutFS) readTail(path string, maxBytes uint64) string {
-	m.mu.Lock()
-	node := m.files[path]
-	m.mu.Unlock()
-	node.mu.Lock()
-	defer node.mu.Unlock()
+func (m *testRolloutFS) lenOf(path string) uint64 {
+	st, err := m.StatIdentity(context.Background(), path)
+	if err != nil {
+		panic(err)
+	}
+	return uint64(st.Len)
+}
+
+func (m *testRolloutFS) readTail(path string, maxBytes uint64) string {
+	raw, err := m.ReadFile(context.Background(), path, 0)
+	if err != nil {
+		panic(err)
+	}
 	start := 0
-	if uint64(len(node.data)) > maxBytes {
-		start = len(node.data) - int(maxBytes)
+	if uint64(len(raw)) > maxBytes {
+		start = len(raw) - int(maxBytes)
 	}
-	return lossyUTF8(node.data[start:])
-}
-
-func (m *memRolloutFS) OpenRegular(_ context.Context, path string) (RegularFile, error) {
-	m.mu.Lock()
-	node, ok := m.files[path]
-	m.mu.Unlock()
-	if !ok {
-		return nil, fs.ErrNotExist
-	}
-	return &memRegFile{node: node}, nil
-}
-
-func (m *memRolloutFS) StatSnapshot(_ context.Context, path string) (FileSnapshot, error) {
-	m.mu.Lock()
-	node, ok := m.files[path]
-	m.mu.Unlock()
-	if !ok {
-		return FileSnapshot{}, fs.ErrNotExist
-	}
-	return node.snapshot(), nil
+	return lossyUTF8(raw[start:])
 }
 
 var testIDSeq atomic.Uint64
@@ -371,7 +269,7 @@ func recoveredCachedReply(suffix string) (string, bool) {
 
 func scanFileDirect(
 	ctx context.Context,
-	mfs RolloutFS,
+	mfs ports.LocalFS,
 	path string,
 	identity CacheIdentity,
 	cache *NegativeCache,
@@ -396,8 +294,9 @@ func scanFileDirect(
 		panic(err)
 	}
 	if !cacheHit && result.stop == StopCompleteNoCandidate {
+		beforeLen := uint64(before.Len)
 		rs := readSetFromScan(&result, limits)
-		allBytes, err := rs.bytes(0, before.Len)
+		allBytes, err := rs.bytes(0, beforeLen)
 		if err != nil {
 			panic(err)
 		}
@@ -409,19 +308,19 @@ func scanFileDirect(
 		if err != nil {
 			panic(err)
 		}
-		eofA, err := rs.anchor(before.Len)
+		eofA, err := rs.anchor(beforeLen)
 		if err != nil {
 			panic(err)
 		}
 		state := EntryNegativePartialEof
-		if x == before.Len {
+		if x == beforeLen {
 			state = EntryNegativeNoCandidate
 		}
 		cache.storeObservation(
 			identity,
 			before,
 			prefixProof{NoMatchEnd: x, Anchor: prefixA},
-			observedEof{End: before.Len, Anchor: eofA},
+			observedEof{End: beforeLen, Anchor: eofA},
 			state,
 			candidateOffsets{},
 			now,
@@ -748,7 +647,7 @@ func TestMacosLocalCodexRolloutSameLengthInPlaceOverwriteInvalidatesCache(t *tes
 	path := "/tmp/rollout.jsonl"
 	fileLen := 512
 	mfs.writeFile(path, bytes.Repeat([]byte{'n'}, fileLen))
-	mfs.setMtime(path, FileTime{Seconds: 1, Nanoseconds: 0})
+	mfs.setMtime(path, ports.FileTime{Sec: 1, Nsec: 0})
 
 	id := uniqueScanTestIdentity()
 	cfg := scanTestLimits(64, 4096, 1024, 1025)
@@ -761,10 +660,10 @@ func TestMacosLocalCodexRolloutSameLengthInPlaceOverwriteInvalidatesCache(t *tes
 		t.Fatalf("unchanged.BytesRead = %d", unchanged.BytesRead)
 	}
 
-	before, _ := mfs.StatSnapshot(ctx, path)
+	before, _ := mfs.StatIdentity(ctx, path)
 	mfs.overwriteAt(path, 0, cachedPromptLog(fileLen))
-	after, _ := mfs.StatSnapshot(ctx, path)
-	if before.Len != after.Len || !equalFileInstance(before.Instance, after.Instance) || equalFileTime(before.Modified, after.Modified) {
+	after, _ := mfs.StatIdentity(ctx, path)
+	if before.Len != after.Len || !sameFileInstance(before.Instance, after.Instance) || before.Mtime == after.Mtime {
 		t.Fatalf("metadata invariant violated")
 	}
 
@@ -785,7 +684,7 @@ func TestMacosLocalCodexRolloutSameLengthAtomicReplacementInvalidatesCache(t *te
 	path := "/tmp/rollout.jsonl"
 	fileLen := 512
 	mfs.writeFile(path, bytes.Repeat([]byte{'n'}, fileLen))
-	mfs.setMtime(path, FileTime{Seconds: 1, Nanoseconds: 0})
+	mfs.setMtime(path, ports.FileTime{Sec: 1, Nsec: 0})
 
 	id := uniqueScanTestIdentity()
 	cfg := scanTestLimits(64, 4096, 1024, 1025)
@@ -798,9 +697,9 @@ func TestMacosLocalCodexRolloutSameLengthAtomicReplacementInvalidatesCache(t *te
 		t.Fatalf("unchanged.BytesRead = %d", unchanged.BytesRead)
 	}
 
-	oldSnap, _ := mfs.StatSnapshot(ctx, path)
+	oldSnap, _ := mfs.StatIdentity(ctx, path)
 	newIno := mfs.atomicReplace(path, cachedPromptLog(fileLen))
-	if oldSnap.Instance.Inode == newIno {
+	if oldSnap.Instance.Ino == newIno {
 		t.Fatal("expected distinct inode")
 	}
 
@@ -813,35 +712,41 @@ func TestMacosLocalCodexRolloutSameLengthAtomicReplacementInvalidatesCache(t *te
 	}
 }
 
-type failAfterReader struct {
+type failAfterHandle struct {
 	data      []byte
 	failAfter uint64
 	bytesRead uint64
 }
 
-func (r *failAfterReader) ReadAt(p []byte, off int64) (int, error) {
+func (r *failAfterHandle) ReadAt(_ context.Context, off int64, n int) ([]byte, error) {
 	if r.bytesRead >= r.failAfter {
-		return 0, errors.New("injected read failure")
+		return nil, errors.New("injected read failure")
 	}
-	allowed := min(len(p), int(r.failAfter-r.bytesRead))
+	allowed := min(n, int(r.failAfter-r.bytesRead))
 	if off < 0 || int(off) >= len(r.data) {
-		return 0, io.EOF
+		return nil, io.EOF
 	}
 	avail := len(r.data) - int(off)
 	toRead := min(allowed, avail)
-	n := copy(p[:toRead], r.data[off:int(off)+toRead])
-	r.bytesRead += uint64(n)
-	if n < len(p) {
-		return n, errors.New("injected read failure")
+	out := append([]byte(nil), r.data[off:int(off)+toRead]...)
+	r.bytesRead += uint64(len(out))
+	if len(out) < n {
+		return out, errors.New("injected read failure")
 	}
-	return n, nil
+	return out, nil
 }
+
+func (r *failAfterHandle) Stat(_ context.Context) (ports.FileStat, error) {
+	return ports.FileStat{Len: int64(len(r.data))}, nil
+}
+
+func (r *failAfterHandle) Close() error { return nil }
 
 func TestMacosLocalCodexRolloutPartialIOFailureFailsClosedWithActualBytes(t *testing.T) {
 	failAfter := uint64(7)
-	far := &failAfterReader{data: bytes.Repeat([]byte{'n'}, 64), failAfter: failAfter}
+	far := &failAfterHandle{data: bytes.Repeat([]byte{'n'}, 64), failAfter: failAfter}
 	reader := newCountingReader(far)
-	res, err := scanFromTail(reader, 64, 0, scanTestLimits(16, 64, 32, 33), func(string) bool { return false })
+	res, err := scanFromTail(context.Background(), reader, 64, 0, scanTestLimits(16, 64, 32, 33), func(string) bool { return false })
 	var hasSuffix bool
 	reportedBytes := reader.bytesRead
 	if err == nil {
@@ -1438,7 +1343,7 @@ func TestMacosLocalCodexRolloutEachEntryStateHandlesEachMutationWithExactReads(t
 				}
 			case mutSameLengthVersion:
 				mfs.overwriteAt(path, 0, []byte("X"))
-				mfs.setMtime(path, FileTime{Seconds: 1, Nanoseconds: 0})
+				mfs.setMtime(path, ports.FileTime{Sec: 1, Nsec: 0})
 				expectedState = state
 			case mutTruncate:
 				mfs.truncate(path, len(prefix))
@@ -1477,4 +1382,216 @@ func TestMacosLocalCodexRolloutEachEntryStateHandlesEachMutationWithExactReads(t
 			scanner.Cache.forget(id)
 		}
 	}
+}
+
+type shortEOFHandle struct {
+	data []byte
+}
+
+func (h *shortEOFHandle) ReadAt(_ context.Context, offset int64, n int) ([]byte, error) {
+	if offset < 0 || int(offset) >= len(h.data) {
+		return nil, nil
+	}
+	end := min(int(offset)+n, len(h.data))
+	return append([]byte(nil), h.data[offset:end]...), nil
+}
+
+func (h *shortEOFHandle) Stat(_ context.Context) (ports.FileStat, error) {
+	return ports.FileStat{Len: int64(len(h.data))}, nil
+}
+
+func (h *shortEOFHandle) Close() error { return nil }
+
+func TestReadExactAtRejectsShortReadAtEOF(t *testing.T) {
+	ctx := context.Background()
+	h := &shortEOFHandle{data: []byte("abc")}
+	reader := newCountingReader(h)
+	_, err := reader.readExactAt(ctx, 0, 10)
+	if !errors.Is(err, io.ErrUnexpectedEOF) {
+		t.Fatalf("err=%v want %v", err, io.ErrUnexpectedEOF)
+	}
+	if reader.bytesRead != 3 {
+		t.Fatalf("bytesRead=%d want 3", reader.bytesRead)
+	}
+
+	mfs := newMemRolloutFS()
+	clk := portstest.NewFakeClock(1000)
+	scanner := NewScanner(mfs, clk)
+	path := "/tmp/rollout.jsonl"
+	mfs.writeFile(path, bytes.Repeat([]byte("n"), 128))
+	id := uniqueScanTestIdentity()
+	cfg := scanTestLimits(64, 4096, 1024, 1025)
+	var once sync.Once
+	mfs.AfterRead(path, func() {
+		once.Do(func() {
+			mfs.truncate(path, 32)
+		})
+	})
+	outcome := readCachedPrompt(ctx, scanner, path, id, cfg)
+	if outcome.HasSuffix || outcome.Disposition != DispositionIncomplete {
+		t.Fatalf("outcome=%+v want incomplete", outcome)
+	}
+	if scanner.Cache.Len() != 0 {
+		t.Fatalf("cache len=%d want 0", scanner.Cache.Len())
+	}
+}
+
+type unknownInstanceHandle struct {
+	ports.FileHandle
+}
+
+func (h unknownInstanceHandle) Stat(ctx context.Context) (ports.FileStat, error) {
+	st, err := h.FileHandle.Stat(ctx)
+	st.Instance = ports.FileInstance{}
+	return st, err
+}
+
+type unknownInstanceFS struct {
+	ports.LocalFS
+}
+
+func (f unknownInstanceFS) OpenRegular(ctx context.Context, path string) (ports.FileHandle, error) {
+	h, err := f.LocalFS.OpenRegular(ctx, path)
+	if err != nil {
+		return nil, err
+	}
+	return unknownInstanceHandle{FileHandle: h}, nil
+}
+
+func (f unknownInstanceFS) StatIdentity(ctx context.Context, path string) (ports.FileStat, error) {
+	st, err := f.LocalFS.StatIdentity(ctx, path)
+	st.Instance = ports.FileInstance{}
+	return st, err
+}
+
+func TestUnknownFileInstanceNeverCaches(t *testing.T) {
+	ctx := context.Background()
+	mfs := newMemRolloutFS()
+	clk := portstest.NewFakeClock(1000)
+	scanner := NewScanner(unknownInstanceFS{LocalFS: mfs}, clk)
+	path := "/tmp/rollout.jsonl"
+	noise := bytes.Repeat([]byte("noise\n"), 20)
+	mfs.writeFile(path, noise)
+
+	id := uniqueScanTestIdentity()
+	cfg := scanTestLimits(64, 4096, 1024, 1025)
+	first := readCachedPrompt(ctx, scanner, path, id, cfg)
+	if first.HasSuffix || first.Disposition != DispositionNoCandidate {
+		t.Fatalf("first=%+v", first)
+	}
+	if scanner.Cache.Len() != 0 {
+		t.Fatalf("cache len=%d want 0 when Known=false", scanner.Cache.Len())
+	}
+	second := readCachedPrompt(ctx, scanner, path, id, cfg)
+	if second.BytesRead != uint64(len(noise)) {
+		t.Fatalf("second.BytesRead=%d want %d (must not hit cache)", second.BytesRead, len(noise))
+	}
+	if scanner.Cache.Len() != 0 {
+		t.Fatalf("cache len=%d want 0", scanner.Cache.Len())
+	}
+
+	readyData := cachedPromptLog(512)
+	mfs.SetData(path, readyData)
+	firstReady := readCachedPrompt(ctx, scanner, path, id, cfg)
+	if !firstReady.HasSuffix || firstReady.Disposition != DispositionCandidateReady {
+		t.Fatalf("firstReady=%+v", firstReady)
+	}
+	if scanner.Cache.Len() != 0 {
+		t.Fatalf("cache len=%d want 0 when Known=false", scanner.Cache.Len())
+	}
+	secondReady := readCachedPrompt(ctx, scanner, path, id, cfg)
+	if !secondReady.HasSuffix || secondReady.BytesRead == 0 {
+		t.Fatalf("secondReady=%+v want full rescan without cache", secondReady)
+	}
+}
+
+func TestScanRejectsFileReplacedMidScanViaWriteFileAtomicAndRename(t *testing.T) {
+	ctx := context.Background()
+	fileLen := 512
+	cfg := scanTestLimits(64, 4096, 1024, 1025)
+
+	t.Run("write_file_atomic", func(t *testing.T) {
+		mfs := newMemRolloutFS()
+		clk := portstest.NewFakeClock(1000)
+		scanner := NewScanner(mfs, clk)
+		path := "/tmp/rollout.jsonl"
+		mfs.writeFile(path, bytes.Repeat([]byte("n"), fileLen))
+		id := uniqueScanTestIdentity()
+
+		var once sync.Once
+		mfs.AfterRead(path, func() {
+			once.Do(func() {
+				if err := mfs.WriteFileAtomic(ctx, path, cachedPromptLog(fileLen), 0o600); err != nil {
+					panic(err)
+				}
+			})
+		})
+
+		raced := readCachedPrompt(ctx, scanner, path, id, cfg)
+		if raced.HasSuffix || raced.Disposition != DispositionIncomplete {
+			t.Fatalf("raced=%+v want incomplete", raced)
+		}
+		if scanner.Cache.Len() != 0 {
+			t.Fatalf("cache len=%d want 0", scanner.Cache.Len())
+		}
+
+		mfs.AfterRead(path, nil)
+		recovered := readCachedPrompt(ctx, scanner, path, id, cfg)
+		if !recovered.HasSuffix || recovered.Disposition != DispositionCandidateReady {
+			t.Fatalf("recovered=%+v", recovered)
+		}
+		if got, ok := recoveredCachedReply(recovered.Suffix); !ok || got != "recovered synthetic reply" {
+			t.Fatalf("got %q,%v", got, ok)
+		}
+	})
+
+	t.Run("rename_during_cached_materialize", func(t *testing.T) {
+		mfs := newMemRolloutFS()
+		clk := portstest.NewFakeClock(1000)
+		scanner := NewScanner(mfs, clk)
+		path := "/tmp/rollout.jsonl"
+		tmpPath := "/tmp/rollout-new.jsonl"
+		mfs.writeFile(path, cachedPromptLog(fileLen))
+		id := uniqueScanTestIdentity()
+
+		initial := readCachedPrompt(ctx, scanner, path, id, cfg)
+		if !initial.HasSuffix {
+			t.Fatalf("initial=%+v", initial)
+		}
+		if st, ok := cachedEntryState(scanner.Cache, id); !ok || st != EntryReadyCandidate {
+			t.Fatalf("cached state=%s,%v", st, ok)
+		}
+
+		newSent := []string{"replacement prompt"}
+		newRows := rolloutUserMsg("2026-10-25T01:00:00Z", newSent[0]) + "\n" +
+			rolloutTaskComplete("2026-10-25T01:00:05Z", "new renamed reply") + "\n"
+		mfs.Seed(tmpPath, []byte(newRows), 0o600)
+
+		var once sync.Once
+		mfs.AfterRead(path, func() {
+			once.Do(func() {
+				if err := mfs.Rename(ctx, tmpPath, path); err != nil {
+					panic(err)
+				}
+			})
+		})
+
+		raced := readCachedPrompt(ctx, scanner, path, id, cfg)
+		if raced.HasSuffix || raced.Disposition != DispositionIncomplete {
+			t.Fatalf("raced=%+v want incomplete", raced)
+		}
+		if scanner.Cache.Len() != 0 {
+			t.Fatalf("cache len=%d want 0 after rename race", scanner.Cache.Len())
+		}
+
+		mfs.AfterRead(path, nil)
+		sinceISO := "2026-10-25T00:59:00Z"
+		got, ok := scanner.ReadInFlightSuffix(ctx, path, "bot-after", "run-after", newSent, sinceISO)
+		if !ok {
+			t.Fatal("expected suffix from renamed replacement file")
+		}
+		if reply, ok := CodexReplyForTurn(got, newSent, sinceISO); !ok || reply != "new renamed reply" {
+			t.Fatalf("reply=%q,%v", reply, ok)
+		}
+	})
 }
