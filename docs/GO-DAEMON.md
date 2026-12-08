@@ -680,3 +680,19 @@ OOXML 與 multipart 各以 Rust 原函式（直接編譯 `portal_ooxml.rs`、`mu
 | `codex_rollout_turn::{Proof, NativeOutcome, for_prompt, for_latest}` | `Proof`、`NativeOutcome`、`ForPrompt`、`ForLatest`（`turn.go`） | 1:1 保留 native turn boundary／時間單調／`completed_at` 檢查 |
 | `codex_rollout_scan::{NegativeCache, ReadSet, ScanLimits, read_in_flight_suffix, read_hookless_suffix, read_suffix_with}` | `NegativeCache`、`Scanner`（`ReadInFlightSuffix`、`ReadHooklessSuffix`、`ReadSuffixWith`）（`scan.go`） | 走 `ports.LocalFS`（`OpenRegular`、`StatIdentity`、`FileHandle.ReadAt`/`Stat` 含 `read_exact` 長度檢查、`Instance.Known` 判斷）；單調時間走 `ports.Clock` |
 | `codex_history::{Binding, ItemKind, Item, TurnInfo, Page, HistoryError, HistoryConn, HistorySource, CodexHistoryHost, CodexHistoryState, HistoryHook, Evidence, Counts, Mark, parse_items_page, parse_turns_page, is_user_text, reply_after, eligible, mark, prompt_landed, exact_reply, interrupted_after, AppServerSource, StubSource}` | 同名型別與函式（`MarkBaseline` 對應 `mark`、`CurrentCounts` 對應 `counts`、`NewLocalOnlyStubSource` 對應 `local_only`）（`history.go`） | `AppServerSource` 透過 `ports.StdioSpawner`/`ports.StdioProcess` 溝通 JSON-RPC；`HistoryHook`/`StubSource` 直接可用 |
+## P3 hook 接收的純邏輯（P3-2o 第一段，`internal/lifecycle/hookrecv`）
+
+本段只有不碰 DB、不做 I/O 的部分，**沒有接任何路由**；`process*`、`replay_spool`、`drain_remote` 尚未移植。
+
+| Rust 來源 | Go | 語意 |
+|---|---|---|
+| `hook_body::HookBody` | `HookBody`、`DecodeHookBody` | serde 的預設值與嚴格解碼 |
+| `hookrecv::{classify, HookKind, FailureReason, classify_failure, provider_matches_kind, is_claim_collision, hook_session_id, interrupt_targets_turn}` 與失敗原因文字處理 | `Classify`、`HookKind`、`FailureReason`、`ClassifyFailure` 等 | `HookKind` 的格式化、slog 與 JSON 只輸出事件種類名 |
+| `claude_account_from_tools` | `ClaudeAccountFromTools` | |
+| prompt 身份比對、`is_stale_resend`、`grok_reply_is_failure` | `prompt.go`（未匯出） | |
+| `parse_drain_output`、`claim_script`、`ack_script`、`scan_script`、`status_body`、`read_spool_line`、`DrainGate` | `spool.go` | 三支腳本由測試直接讀 Rust 原始碼逐位元組比對；閘門時間用 `ports.MonoTime` |
+| `hookrecv/codex_tool_blocks.rs::{scan, block_reason}` | `toolblocks.go` | rollout 路徑解析與讀檔未移植 |
+| `spawn_hints::extract_pane_ids` | `internal/spawnhints.ExtractPaneIDs` | `record`／`claim_for_run` 未移植 |
+| `lifecycle::screen::grok_limit_hit_line` | `internal/lifecycle/screen.GrokLimitHitLine` | |
+
+狀態機部分需要先移植（Go 尚無）：`turn_controller`（收尾 CAS；切單表排在 P3-2p，而 2p 相依本單）、`fence`、`hook_inbox::accept`、`turn_close`、`agy_busy`、`resume_context`、`spawn_hints` 的寫入、`agent_relay`、`compacting`、`session_paused`、`agy_support` 的 statusLine、`agy_insert::confirm_by_input`、`compaction::record`、`transcript_read`／`transcript_user_text`／`starter_origin_at`、`claude_child_log::is_cli_echo`、`relay_watch::sender_turn_at`、`poller::insert_external_turn`、`codex_session_log`。`remember_prompt`／`prompt_of_turn`、`terminal_interrupted`、`settle_interrupt_echo` 已在 `lifecycle/stop`（P3-2n）。本機 spool 重放另需 `ports.LocalFS` 的追加寫入與 `hook_cmd::lock_spool_dir` 的目錄鎖。
