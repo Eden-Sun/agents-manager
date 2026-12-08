@@ -342,12 +342,14 @@ Go 入口（`server.New`）對 Rust 的 URI 解析器不收的 request target �
 凡需與 Rust `serde_json`（預設未開 `preserve_order` 與 `float_roundtrip`）保持位元組一致的持久化 JSON、雜湊輸入或結構反序列化，一律使用 `internal/serdejson`（不直接呼叫標準庫 `encoding/json`）：
 
 - **序列化入口分工**：
-  - `Marshal`／`MarshalString`：struct 保留**欄位宣告順序**（對應 Rust `serde_json::to_string(&s)`），map 依 UTF-8 字典序排序（對應 `BTreeMap`／`serde_json::Map`）。
-  - `MarshalSorted`／`MarshalSortedString`／`Normalize`：包含 struct 在內所有物件鍵一律排序（對應 Rust `serde_json::to_value(&s)` 再 `to_string`），適用於 DB canonical 比較（如 `db/apibot.go` 的 `encodeCanonical`）。
+  - `Marshal`／`MarshalString`／`MarshalPretty`／`MarshalPrettyString`：struct 保留**欄位宣告順序**（對應 Rust `serde_json::to_string(&s)`／`to_string_pretty(&s)`），map 依 UTF-8 字典序排序（對應 `BTreeMap`／`serde_json::Map`）。
+  - `MarshalSorted`／`MarshalSortedString`／`MarshalPrettySorted`／`MarshalPrettySortedString`／`Normalize`：包含 struct 在內所有物件鍵一律排序（對應 Rust `serde_json::to_value(&s)` 再 `to_string`／`to_string_pretty`），適用於 DB canonical 比較（如 `db/apibot.go` 的 `encodeCanonical`）。
 - **解碼入口與嚴格規則**：
-  - `Unmarshal`／`UnmarshalString`／`DecodeAny` 與 `UnmarshalWithOptions`／`UnmarshalStringWithOptions`（`UnmarshalOptions{DenyUnknownFields}` 對應 `#[serde(deny_unknown_fields)]`）。
-  - 拒絕尾端垃圾、孤立 UTF-16 surrogate、超過 127 層（第 128 層起）巢狀結構；解碼到 struct 時鍵名**大小寫精確比對**，且已知欄位重複一律報錯。
+  - `Unmarshal`／`UnmarshalString`／`DecodeAny` 與 `UnmarshalWithOptions`／`UnmarshalStringWithOptions`（`UnmarshalOptions{DenyUnknownFields, DefaultMissingFields}` 分別對應 `#[serde(deny_unknown_fields)]` 與 struct 層級 `#[serde(default)]`；單欄位預設值寫 `serde:"default"` tag）。
+  - 拒絕尾端垃圾、非法 UTF-8、孤立 UTF-16 surrogate、超過 127 層（第 128 層起）巢狀結構、溢位數字（如 `1e400`）；解碼到 struct 時鍵名**大小寫精確比對**、已知欄位重複報錯、無 `serde:"default"` 且非指標的必填欄位缺席報錯。
+  - 型別化解碼對 `null` 嚴格對齊 `serde`：非指標純量、`struct`、`array`、`slice`、`map` 遇 `null` 一律報錯（僅指標 `*T`、`any`、`json.RawMessage` 接受 `null`）；固定長度陣列 `[N]T` 元素個數不符報錯；`-0` 解到整數報錯。
   - 浮點解析對齊 `serde_json` 預設的 `u64` 尾數乘除 10 冪演算法；輸出時 `f32` 在指數 `-6..=12`、`f64` 在 `-5..=15` 使用固定小數點記法；`[]byte` 輸出／解碼為數字陣列 `[1,2]`（對應 `Vec<u8>`）。
+  - 已知反方向差異：Rust `serde` 允許用 JSON 陣列（tuple 形式）反序列化 struct，Go 端拒絕（實務上不使用）。
 - **struct 撰寫守則**：
   - 每個序列化欄位都必須寫明確的 `json:"..."` tag，否則鍵名會成為 Go 的 `PascalCase`。
   - nil slice／map 會輸出 `null`（Rust 的 `Vec`／`HashMap` 是 `[]`／`{}`）；非 `Option` 集合在序列化前須初始化為空切片／空 map，對應 Rust `Option<T>` 才使用指標。

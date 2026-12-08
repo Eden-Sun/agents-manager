@@ -21,8 +21,10 @@ type f32Fixture struct {
 }
 
 type structMarshalFixture struct {
-	Ordered string `json:"ordered"`
-	Sorted  string `json:"sorted"`
+	Ordered       string `json:"ordered"`
+	Sorted        string `json:"sorted"`
+	PrettyOrdered string `json:"pretty_ordered"`
+	PrettySorted  string `json:"pretty_sorted"`
 }
 
 type invalidFixture struct {
@@ -31,16 +33,16 @@ type invalidFixture struct {
 }
 
 type structFixtureInner struct {
-	Count int64  `json:"count"`
-	Label string `json:"label"`
+	Count int64  `json:"count" serde:"default"`
+	Label string `json:"label" serde:"default"`
 }
 
 type structFixtureCfg struct {
-	KeepWarm bool                 `json:"keep_warm"`
-	Name     string               `json:"name"`
-	Inner    structFixtureInner   `json:"inner"`
-	Items    []structFixtureInner `json:"items"`
-	RawBytes []byte               `json:"raw_bytes"`
+	KeepWarm bool                 `json:"keep_warm" serde:"default"`
+	Name     string               `json:"name" serde:"default"`
+	Inner    structFixtureInner   `json:"inner" serde:"default"`
+	Items    []structFixtureInner `json:"items" serde:"default"`
+	RawBytes []byte               `json:"raw_bytes" serde:"default"`
 }
 
 type structUnmarshalFixture struct {
@@ -52,12 +54,19 @@ type structUnmarshalFixture struct {
 	DenyValue  *structFixtureCfg `json:"deny_value"`
 }
 
+type strictTypedFixture struct {
+	Name  string `json:"name"`
+	Input string `json:"input"`
+	OK    bool   `json:"ok"`
+}
+
 type serdeFixtureBundle struct {
 	Canonical        []canonicalFixture       `json:"canonical"`
 	F32Format        []f32Fixture             `json:"f32_format"`
 	StructMarshal    structMarshalFixture     `json:"struct_marshal"`
 	InvalidUnmarshal []invalidFixture         `json:"invalid_unmarshal"`
 	StructUnmarshal  []structUnmarshalFixture `json:"struct_unmarshal"`
+	StrictTyped      []strictTypedFixture     `json:"strict_typed"`
 }
 
 func loadFixtures(t *testing.T) serdeFixtureBundle {
@@ -156,6 +165,22 @@ func TestStructMarshalDeclarationOrderVsSorted(t *testing.T) {
 	}
 	if gotSorted != bundle.StructMarshal.Sorted {
 		t.Fatalf("sorted mismatch\n got: %s\nwant: %s", gotSorted, bundle.StructMarshal.Sorted)
+	}
+
+	gotPretty, err := MarshalPrettyString(sample)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gotPretty != bundle.StructMarshal.PrettyOrdered {
+		t.Fatalf("pretty ordered mismatch\n got:\n%s\nwant:\n%s", gotPretty, bundle.StructMarshal.PrettyOrdered)
+	}
+
+	gotPrettySorted, err := MarshalPrettySortedString(sample)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gotPrettySorted != bundle.StructMarshal.PrettySorted {
+		t.Fatalf("pretty sorted mismatch\n got:\n%s\nwant:\n%s", gotPrettySorted, bundle.StructMarshal.PrettySorted)
 	}
 }
 
@@ -281,5 +306,42 @@ func TestStructUnmarshalMapValueEnforcesCaseAndDuplicates(t *testing.T) {
 	}
 	if err := UnmarshalString(`{"k":{"count":1,"count":2}}`, &m); err == nil {
 		t.Fatal("expected duplicate field error in map value struct")
+	}
+}
+
+func TestStrictTypedUnmarshalMatchesRustFixtures(t *testing.T) {
+	bundle := loadFixtures(t)
+	if len(bundle.StrictTyped) == 0 {
+		t.Fatal("no strict_typed fixtures loaded")
+	}
+	type strictModel struct {
+		N     int64              `json:"n"`
+		S     string             `json:"s"`
+		B     bool               `json:"b"`
+		Inner structFixtureInner `json:"inner"`
+		Pair  [2]int64           `json:"pair"`
+		List  []int64            `json:"list"`
+		DefN  int64              `json:"def_n" serde:"default"`
+		OptN  *int64             `json:"opt_n"`
+	}
+	for _, tc := range bundle.StrictTyped {
+		t.Run(tc.Name, func(t *testing.T) {
+			var got strictModel
+			err := UnmarshalString(tc.Input, &got)
+			if tc.OK && err != nil {
+				t.Fatalf("expected ok, got error: %v", err)
+			}
+			if !tc.OK && err == nil {
+				t.Fatalf("expected error, got %+v", got)
+			}
+		})
+	}
+
+	var defTarget strictModel
+	if err := UnmarshalStringWithOptions(`{"n":1}`, &defTarget, UnmarshalOptions{DefaultMissingFields: true}); err != nil {
+		t.Fatalf("DefaultMissingFields must allow missing non-pointer fields: %v", err)
+	}
+	if err := Unmarshal([]byte{'"', 0xff, '"'}, new(any)); err == nil {
+		t.Fatal("invalid UTF-8 bytes must be rejected")
 	}
 }

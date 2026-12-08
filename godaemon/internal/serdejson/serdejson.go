@@ -57,9 +57,21 @@ func WriteString(buf *bytes.Buffer, s string) {
 	buf.WriteByte('"')
 }
 
+type encodeOptions struct {
+	sortStruct bool
+	pretty     bool
+	depth      int
+}
+
+func writeIndent(buf *bytes.Buffer, depth int) {
+	for i := 0; i < depth; i++ {
+		buf.WriteString("  ")
+	}
+}
+
 func Marshal(v any) ([]byte, error) {
 	var buf bytes.Buffer
-	if err := encodeValue(&buf, reflect.ValueOf(v), false); err != nil {
+	if err := encodeValue(&buf, reflect.ValueOf(v), encodeOptions{}); err != nil {
 		return nil, err
 	}
 	return buf.Bytes(), nil
@@ -75,7 +87,7 @@ func MarshalString(v any) (string, error) {
 
 func MarshalSorted(v any) ([]byte, error) {
 	var buf bytes.Buffer
-	if err := encodeValue(&buf, reflect.ValueOf(v), true); err != nil {
+	if err := encodeValue(&buf, reflect.ValueOf(v), encodeOptions{sortStruct: true}); err != nil {
 		return nil, err
 	}
 	return buf.Bytes(), nil
@@ -83,6 +95,38 @@ func MarshalSorted(v any) ([]byte, error) {
 
 func MarshalSortedString(v any) (string, error) {
 	b, err := MarshalSorted(v)
+	if err != nil {
+		return "", err
+	}
+	return string(b), nil
+}
+
+func MarshalPretty(v any) ([]byte, error) {
+	var buf bytes.Buffer
+	if err := encodeValue(&buf, reflect.ValueOf(v), encodeOptions{pretty: true}); err != nil {
+		return nil, err
+	}
+	return buf.Bytes(), nil
+}
+
+func MarshalPrettyString(v any) (string, error) {
+	b, err := MarshalPretty(v)
+	if err != nil {
+		return "", err
+	}
+	return string(b), nil
+}
+
+func MarshalPrettySorted(v any) ([]byte, error) {
+	var buf bytes.Buffer
+	if err := encodeValue(&buf, reflect.ValueOf(v), encodeOptions{sortStruct: true, pretty: true}); err != nil {
+		return nil, err
+	}
+	return buf.Bytes(), nil
+}
+
+func MarshalPrettySortedString(v any) (string, error) {
+	b, err := MarshalPrettySorted(v)
 	if err != nil {
 		return "", err
 	}
@@ -97,7 +141,7 @@ func Normalize(raw []byte) ([]byte, error) {
 	return MarshalSorted(parsed)
 }
 
-func encodeValue(buf *bytes.Buffer, rv reflect.Value, sortStruct bool) error {
+func encodeValue(buf *bytes.Buffer, rv reflect.Value, opts encodeOptions) error {
 	if !rv.IsValid() {
 		buf.WriteString("null")
 		return nil
@@ -108,7 +152,7 @@ func encodeValue(buf *bytes.Buffer, rv reflect.Value, sortStruct bool) error {
 			return nil
 		}
 		if rv.Kind() == reflect.Pointer && rv.Type() != rawMessageType {
-			if handled, err := tryCustomMarshaler(buf, rv, sortStruct); handled || err != nil {
+			if handled, err := tryCustomMarshaler(buf, rv, opts); handled || err != nil {
 				return err
 			}
 		}
@@ -125,14 +169,14 @@ func encodeValue(buf *bytes.Buffer, rv reflect.Value, sortStruct bool) error {
 		if err := Unmarshal(raw, &parsed); err != nil {
 			return err
 		}
-		return encodeValue(buf, reflect.ValueOf(parsed), sortStruct)
+		return encodeValue(buf, reflect.ValueOf(parsed), opts)
 	}
 
 	if rv.Type() == jsonNumberType {
 		return encodeJSONNumber(buf, rv.String())
 	}
 
-	if handled, err := tryCustomMarshaler(buf, rv, sortStruct); handled || err != nil {
+	if handled, err := tryCustomMarshaler(buf, rv, opts); handled || err != nil {
 		return err
 	}
 
@@ -152,7 +196,7 @@ func encodeValue(buf *bytes.Buffer, rv reflect.Value, sortStruct bool) error {
 		return nil
 	case reflect.Float32:
 		bits := 32
-		if sortStruct {
+		if opts.sortStruct {
 			bits = 64
 		}
 		writeSerdeFloat(buf, float64(float32(rv.Float())), bits)
@@ -168,17 +212,17 @@ func encodeValue(buf *bytes.Buffer, rv reflect.Value, sortStruct bool) error {
 			buf.WriteString("null")
 			return nil
 		}
-		return encodeSequence(buf, rv, sortStruct)
+		return encodeSequence(buf, rv, opts)
 	case reflect.Array:
-		return encodeSequence(buf, rv, sortStruct)
+		return encodeSequence(buf, rv, opts)
 	case reflect.Map:
 		if rv.IsNil() {
 			buf.WriteString("null")
 			return nil
 		}
-		return encodeMap(buf, rv, sortStruct)
+		return encodeMap(buf, rv, opts)
 	case reflect.Struct:
-		return encodeStruct(buf, rv, sortStruct)
+		return encodeStruct(buf, rv, opts)
 	case reflect.Invalid, reflect.Complex64, reflect.Complex128, reflect.Chan, reflect.Func, reflect.Interface, reflect.Pointer, reflect.UnsafePointer:
 		return fmt.Errorf("serdejson: unsupported type %s", rv.Type())
 	default:
@@ -186,7 +230,7 @@ func encodeValue(buf *bytes.Buffer, rv reflect.Value, sortStruct bool) error {
 	}
 }
 
-func tryCustomMarshaler(buf *bytes.Buffer, rv reflect.Value, sortStruct bool) (bool, error) {
+func tryCustomMarshaler(buf *bytes.Buffer, rv reflect.Value, opts encodeOptions) (bool, error) {
 	if rv.Type() == rawMessageType {
 		return false, nil
 	}
@@ -203,7 +247,7 @@ func tryCustomMarshaler(buf *bytes.Buffer, rv reflect.Value, sortStruct bool) (b
 		if err := Unmarshal(raw, &parsed); err != nil {
 			return true, err
 		}
-		return true, encodeValue(buf, reflect.ValueOf(parsed), sortStruct)
+		return true, encodeValue(buf, reflect.ValueOf(parsed), opts)
 	}
 	if rv.CanAddr() && reflect.PointerTo(rv.Type()).Implements(jsonMarshalerType) {
 		raw, err := rv.Addr().Interface().(json.Marshaler).MarshalJSON()
@@ -214,7 +258,7 @@ func tryCustomMarshaler(buf *bytes.Buffer, rv reflect.Value, sortStruct bool) (b
 		if err := Unmarshal(raw, &parsed); err != nil {
 			return true, err
 		}
-		return true, encodeValue(buf, reflect.ValueOf(parsed), sortStruct)
+		return true, encodeValue(buf, reflect.ValueOf(parsed), opts)
 	}
 	if rv.Type().Implements(textMarshalerType) {
 		if rv.Kind() == reflect.Pointer && rv.IsNil() {
@@ -239,16 +283,30 @@ func tryCustomMarshaler(buf *bytes.Buffer, rv reflect.Value, sortStruct bool) (b
 	return false, nil
 }
 
-func encodeSequence(buf *bytes.Buffer, rv reflect.Value, sortStruct bool) error {
-	buf.WriteByte('[')
+func encodeSequence(buf *bytes.Buffer, rv reflect.Value, opts encodeOptions) error {
 	n := rv.Len()
+	if n == 0 {
+		buf.WriteString("[]")
+		return nil
+	}
+	buf.WriteByte('[')
+	child := opts
+	child.depth++
 	for i := 0; i < n; i++ {
 		if i > 0 {
 			buf.WriteByte(',')
 		}
-		if err := encodeValue(buf, rv.Index(i), sortStruct); err != nil {
+		if opts.pretty {
+			buf.WriteByte('\n')
+			writeIndent(buf, child.depth)
+		}
+		if err := encodeValue(buf, rv.Index(i), child); err != nil {
 			return err
 		}
+	}
+	if opts.pretty {
+		buf.WriteByte('\n')
+		writeIndent(buf, opts.depth)
 	}
 	buf.WriteByte(']')
 	return nil
@@ -259,7 +317,7 @@ type mapEntry struct {
 	val reflect.Value
 }
 
-func encodeMap(buf *bytes.Buffer, rv reflect.Value, sortStruct bool) error {
+func encodeMap(buf *bytes.Buffer, rv reflect.Value, opts encodeOptions) error {
 	entries := make([]mapEntry, 0, rv.Len())
 	iter := rv.MapRange()
 	for iter.Next() {
@@ -269,19 +327,37 @@ func encodeMap(buf *bytes.Buffer, rv reflect.Value, sortStruct bool) error {
 		}
 		entries = append(entries, mapEntry{key: k, val: iter.Value()})
 	}
+	if len(entries) == 0 {
+		buf.WriteString("{}")
+		return nil
+	}
 	sort.Slice(entries, func(i, j int) bool {
 		return entries[i].key < entries[j].key
 	})
 	buf.WriteByte('{')
+	child := opts
+	child.depth++
 	for i, e := range entries {
 		if i > 0 {
 			buf.WriteByte(',')
 		}
+		if opts.pretty {
+			buf.WriteByte('\n')
+			writeIndent(buf, child.depth)
+		}
 		WriteString(buf, e.key)
-		buf.WriteByte(':')
-		if err := encodeValue(buf, e.val, sortStruct); err != nil {
+		if opts.pretty {
+			buf.WriteString(": ")
+		} else {
+			buf.WriteByte(':')
+		}
+		if err := encodeValue(buf, e.val, child); err != nil {
 			return err
 		}
+	}
+	if opts.pretty {
+		buf.WriteByte('\n')
+		writeIndent(buf, opts.depth)
 	}
 	buf.WriteByte('}')
 	return nil
@@ -322,9 +398,9 @@ type structFieldEntry struct {
 	order     int
 }
 
-func encodeStruct(buf *bytes.Buffer, rv reflect.Value, sortStruct bool) error {
+func encodeStruct(buf *bytes.Buffer, rv reflect.Value, opts encodeOptions) error {
 	fields := collectStructFields(rv)
-	if sortStruct {
+	if opts.sortStruct {
 		sort.Slice(fields, func(i, j int) bool {
 			return fields[i].name < fields[j].name
 		})
@@ -333,29 +409,49 @@ func encodeStruct(buf *bytes.Buffer, rv reflect.Value, sortStruct bool) error {
 			return fields[i].order < fields[j].order
 		})
 	}
-	buf.WriteByte('{')
-	written := 0
+	visible := make([]structFieldEntry, 0, len(fields))
 	for _, f := range fields {
 		if f.omitempty && isEmptyValue(f.val) {
 			continue
 		}
-		if written > 0 {
+		visible = append(visible, f)
+	}
+	if len(visible) == 0 {
+		buf.WriteString("{}")
+		return nil
+	}
+	buf.WriteByte('{')
+	child := opts
+	child.depth++
+	for i, f := range visible {
+		if i > 0 {
 			buf.WriteByte(',')
 		}
+		if opts.pretty {
+			buf.WriteByte('\n')
+			writeIndent(buf, child.depth)
+		}
 		WriteString(buf, f.name)
-		buf.WriteByte(':')
+		if opts.pretty {
+			buf.WriteString(": ")
+		} else {
+			buf.WriteByte(':')
+		}
 		if f.asString {
 			var sub bytes.Buffer
-			if err := encodeValue(&sub, f.val, sortStruct); err != nil {
+			if err := encodeValue(&sub, f.val, encodeOptions{sortStruct: opts.sortStruct}); err != nil {
 				return err
 			}
 			WriteString(buf, sub.String())
 		} else {
-			if err := encodeValue(buf, f.val, sortStruct); err != nil {
+			if err := encodeValue(buf, f.val, child); err != nil {
 				return err
 			}
 		}
-		written++
+	}
+	if opts.pretty {
+		buf.WriteByte('\n')
+		writeIndent(buf, opts.depth)
 	}
 	buf.WriteByte('}')
 	return nil

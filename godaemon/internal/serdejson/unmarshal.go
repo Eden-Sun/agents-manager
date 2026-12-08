@@ -9,6 +9,8 @@ import (
 	"io"
 	"reflect"
 	"strconv"
+	"strings"
+	"unicode/utf8"
 )
 
 const maxRecursionDepth = 127
@@ -19,7 +21,8 @@ var (
 )
 
 type UnmarshalOptions struct {
-	DenyUnknownFields bool
+	DenyUnknownFields    bool
+	DefaultMissingFields bool
 }
 
 func Unmarshal(data []byte, v any) error {
@@ -95,6 +98,9 @@ func parseHex4(b []byte) (uint16, bool) {
 }
 
 func validateJSONStrict(data []byte) error {
+	if !utf8.Valid(data) {
+		return errors.New("serdejson: invalid UTF-8")
+	}
 	depth := 0
 	inStr := false
 	n := len(data)
@@ -162,14 +168,14 @@ func unmarshalValue(raw []byte, rv reflect.Value, opts UnmarshalOptions) error {
 
 	if isNull {
 		switch rv.Kind() {
-		case reflect.Interface, reflect.Pointer, reflect.Map, reflect.Slice:
+		case reflect.Interface, reflect.Pointer:
 			rv.Set(reflect.Zero(rv.Type()))
 			return nil
 		case reflect.Invalid, reflect.Bool, reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64,
 			reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr,
 			reflect.Float32, reflect.Float64, reflect.Complex64, reflect.Complex128,
-			reflect.Array, reflect.Chan, reflect.Func, reflect.String, reflect.Struct, reflect.UnsafePointer:
-			return nil
+			reflect.Array, reflect.Chan, reflect.Func, reflect.Map, reflect.Slice, reflect.String, reflect.Struct, reflect.UnsafePointer:
+			return fmt.Errorf("serdejson: cannot unmarshal null into %s", rv.Type())
 		}
 	}
 
@@ -207,6 +213,9 @@ func unmarshalValue(raw []byte, rv reflect.Value, opts UnmarshalOptions) error {
 			if err := dec.Decode(&out); err != nil {
 				return err
 			}
+			if err := validateAnyNumbers(out); err != nil {
+				return err
+			}
 			if out == nil {
 				rv.Set(reflect.Zero(rv.Type()))
 			} else {
@@ -237,9 +246,13 @@ func unmarshalValue(raw []byte, rv reflect.Value, opts UnmarshalOptions) error {
 		}
 		rv.SetFloat(f)
 		return nil
-	case reflect.Bool, reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64,
-		reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr,
-		reflect.String:
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64,
+		reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr:
+		if bytes.Equal(trimmed, []byte("-0")) {
+			return fmt.Errorf("serdejson: cannot unmarshal -0 into integer %s", rv.Type())
+		}
+		return json.Unmarshal(trimmed, rv.Addr().Interface())
+	case reflect.Bool, reflect.String:
 		return json.Unmarshal(trimmed, rv.Addr().Interface())
 	case reflect.Invalid, reflect.Complex64, reflect.Complex128, reflect.Chan, reflect.Func, reflect.UnsafePointer:
 		return fmt.Errorf("serdejson: unsupported unmarshal type %s", rv.Type())
@@ -248,11 +261,46 @@ func unmarshalValue(raw []byte, rv reflect.Value, opts UnmarshalOptions) error {
 	}
 }
 
+func validateAnyNumbers(v any) error {
+	switch x := v.(type) {
+	case json.Number:
+		var buf bytes.Buffer
+		return encodeJSONNumber(&buf, x.String())
+	case []any:
+		for _, elem := range x {
+			if err := validateAnyNumbers(elem); err != nil {
+				return err
+			}
+		}
+	case map[string]any:
+		for _, val := range x {
+			if err := validateAnyNumbers(val); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
 type decodeFieldSpec struct {
-	index    []int
-	asString bool
-	tagged   bool
-	depth    int
+	index      []int
+	asString   bool
+	hasDefault bool
+	isPointer  bool
+	tagged     bool
+	depth      int
+}
+
+func hasSerdeDefaultTag(tag string) bool {
+	if tag == "" {
+		return false
+	}
+	for _, part := range strings.Split(tag, ",") {
+		if strings.TrimSpace(part) == "default" {
+			return true
+		}
+	}
+	return false
 }
 
 func collectDecodeFields(t reflect.Type) map[string]decodeFieldSpec {
@@ -294,10 +342,12 @@ func collectDecodeFields(t reflect.Type) map[string]decodeFieldSpec {
 				name = sf.Name
 			}
 			cand := decodeFieldSpec{
-				index:    idx,
-				asString: opts.asString,
-				tagged:   tagged,
-				depth:    depth,
+				index:      idx,
+				asString:   opts.asString,
+				hasDefault: hasSerdeDefaultTag(sf.Tag.Get("serde")),
+				isPointer:  sf.Type.Kind() == reflect.Pointer,
+				tagged:     tagged,
+				depth:      depth,
 			}
 			if prev, exists := byName[name]; exists {
 				if cand.depth < prev.depth || (cand.depth == prev.depth && cand.tagged && !prev.tagged) {
@@ -387,6 +437,13 @@ func unmarshalStruct(raw []byte, rv reflect.Value, opts UnmarshalOptions) error 
 	if delim, ok := endTok.(json.Delim); !ok || delim != '}' {
 		return errors.New("serdejson: expected closing brace")
 	}
+	if !opts.DefaultMissingFields {
+		for name, spec := range fields {
+			if !seen[name] && !spec.hasDefault && !spec.isPointer {
+				return fmt.Errorf("serdejson: missing field %q", name)
+			}
+		}
+	}
 	return nil
 }
 
@@ -441,12 +498,13 @@ func unmarshalArray(raw []byte, rv reflect.Value, opts UnmarshalOptions) error {
 		}
 		idx++
 	}
-	for idx < n {
-		rv.Index(idx).Set(reflect.Zero(rv.Type().Elem()))
-		idx++
+	if _, err := dec.Token(); err != nil {
+		return err
 	}
-	_, err = dec.Token()
-	return err
+	if idx != n {
+		return fmt.Errorf("serdejson: invalid array length %d, expected %d", idx, n)
+	}
+	return nil
 }
 
 func unmarshalMap(raw []byte, rv reflect.Value, opts UnmarshalOptions) error {

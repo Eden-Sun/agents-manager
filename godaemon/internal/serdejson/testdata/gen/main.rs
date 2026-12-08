@@ -194,6 +194,8 @@ fn main() {
     let struct_marshal = json!({
         "ordered": serde_json::to_string(&sample).unwrap(),
         "sorted": serde_json::to_string(&serde_json::to_value(&sample).unwrap()).unwrap(),
+        "pretty_ordered": serde_json::to_string_pretty(&sample).unwrap(),
+        "pretty_sorted": serde_json::to_string_pretty(&serde_json::to_value(&sample).unwrap()).unwrap(),
     });
 
     let invalid_inputs: Vec<(&str, String)> = vec![
@@ -204,6 +206,9 @@ fn main() {
         ("empty", "".into()),
         ("whitespace_only", "   \n\t ".into()),
         ("truncated", "{\"a\":".into()),
+        ("float_overflow_pos", "1e400".into()),
+        ("float_overflow_neg", "-1e400".into()),
+        ("float_overflow_nested", "{\"x\":1e400}".into()),
         ("lone_high_surrogate", "\"\\ud800\"".into()),
         ("lone_low_surrogate", "\"\\udc00\"".into()),
         ("high_surrogate_then_ascii", "\"\\ud800a\"".into()),
@@ -269,21 +274,59 @@ fn main() {
         }));
     }
 
+    #[allow(dead_code)]
+    #[derive(Debug, Deserialize)]
+    struct StrictModel {
+        n: i64,
+        s: String,
+        b: bool,
+        inner: Inner,
+        pair: [i64; 2],
+        list: Vec<i64>,
+        #[serde(default)]
+        def_n: i64,
+        opt_n: Option<i64>,
+    }
+
+    let strict_typed_inputs = vec![
+        ("valid_all", r#"{"n":1,"s":"ok","b":true,"inner":{"count":2,"label":"x"},"pair":[1,2],"list":[3],"opt_n":null}"#),
+        ("null_root", "null"),
+        ("null_int", r#"{"n":null,"s":"ok","b":true,"inner":{"count":2,"label":"x"},"pair":[1,2],"list":[]}"#),
+        ("null_string", r#"{"n":1,"s":null,"b":true,"inner":{"count":2,"label":"x"},"pair":[1,2],"list":[]}"#),
+        ("null_bool", r#"{"n":1,"s":"ok","b":null,"inner":{"count":2,"label":"x"},"pair":[1,2],"list":[]}"#),
+        ("null_struct", r#"{"n":1,"s":"ok","b":true,"inner":null,"pair":[1,2],"list":[]}"#),
+        ("null_array", r#"{"n":1,"s":"ok","b":true,"inner":{"count":2,"label":"x"},"pair":null,"list":[]}"#),
+        ("null_slice", r#"{"n":1,"s":"ok","b":true,"inner":{"count":2,"label":"x"},"pair":[1,2],"list":null}"#),
+        ("missing_required_n", r#"{"s":"ok","b":true,"inner":{"count":2,"label":"x"},"pair":[1,2],"list":[]}"#),
+        ("array_too_short", r#"{"n":1,"s":"ok","b":true,"inner":{"count":2,"label":"x"},"pair":[1],"list":[]}"#),
+        ("array_too_long", r#"{"n":1,"s":"ok","b":true,"inner":{"count":2,"label":"x"},"pair":[1,2,3],"list":[]}"#),
+        ("neg_zero_int", r#"{"n":-0,"s":"ok","b":true,"inner":{"count":2,"label":"x"},"pair":[1,2],"list":[]}"#),
+    ];
+    let strict_typed_cases: Vec<Value> = strict_typed_inputs
+        .into_iter()
+        .map(|(name, raw)| {
+            let ok = serde_json::from_str::<StrictModel>(raw).is_ok();
+            json!({"name": name, "input": raw, "ok": ok})
+        })
+        .collect();
+
     let bundle = json!({
         "canonical": canonical_cases,
         "f32_format": f32_cases,
         "struct_marshal": struct_marshal,
         "invalid_unmarshal": invalid_cases,
         "struct_unmarshal": struct_unmarshal_cases,
+        "strict_typed": strict_typed_cases,
     });
     let out = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap().join("serde_fixtures.json");
     std::fs::write(&out, serde_json::to_string_pretty(&bundle).unwrap() + "\n").unwrap();
     println!(
-        "Wrote {} fixtures (canonical={}, f32={}, struct_marshal=2, invalid={}, struct_unmarshal={})",
-        canonical_cases.len() + f32_cases.len() + 2 + invalid_cases.len() + struct_unmarshal_cases.len(),
+        "Wrote {} fixtures (canonical={}, f32={}, struct_marshal=4, invalid={}, struct_unmarshal={}, strict_typed={})",
+        canonical_cases.len() + f32_cases.len() + 4 + invalid_cases.len() + struct_unmarshal_cases.len() + strict_typed_cases.len(),
         canonical_cases.len(),
         f32_cases.len(),
         invalid_cases.len(),
         struct_unmarshal_cases.len(),
+        strict_typed_cases.len(),
     );
 }

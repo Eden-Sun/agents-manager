@@ -470,6 +470,18 @@
       "name": "truncated"
     },
     {
+      "input": "1e400",
+      "name": "float_overflow_pos"
+    },
+    {
+      "input": "-1e400",
+      "name": "float_overflow_neg"
+    },
+    {
+      "input": "{\"x\":1e400}",
+      "name": "float_overflow_nested"
+    },
+    {
       "input": "\"\\ud800\"",
       "name": "lone_high_surrogate"
     },
@@ -510,8 +522,72 @@
       "name": "depth_129_objects_err"
     }
   ],
+  "strict_typed": [
+    {
+      "input": "{\"n\":1,\"s\":\"ok\",\"b\":true,\"inner\":{\"count\":2,\"label\":\"x\"},\"pair\":[1,2],\"list\":[3],\"opt_n\":null}",
+      "name": "valid_all",
+      "ok": true
+    },
+    {
+      "input": "null",
+      "name": "null_root",
+      "ok": false
+    },
+    {
+      "input": "{\"n\":null,\"s\":\"ok\",\"b\":true,\"inner\":{\"count\":2,\"label\":\"x\"},\"pair\":[1,2],\"list\":[]}",
+      "name": "null_int",
+      "ok": false
+    },
+    {
+      "input": "{\"n\":1,\"s\":null,\"b\":true,\"inner\":{\"count\":2,\"label\":\"x\"},\"pair\":[1,2],\"list\":[]}",
+      "name": "null_string",
+      "ok": false
+    },
+    {
+      "input": "{\"n\":1,\"s\":\"ok\",\"b\":null,\"inner\":{\"count\":2,\"label\":\"x\"},\"pair\":[1,2],\"list\":[]}",
+      "name": "null_bool",
+      "ok": false
+    },
+    {
+      "input": "{\"n\":1,\"s\":\"ok\",\"b\":true,\"inner\":null,\"pair\":[1,2],\"list\":[]}",
+      "name": "null_struct",
+      "ok": false
+    },
+    {
+      "input": "{\"n\":1,\"s\":\"ok\",\"b\":true,\"inner\":{\"count\":2,\"label\":\"x\"},\"pair\":null,\"list\":[]}",
+      "name": "null_array",
+      "ok": false
+    },
+    {
+      "input": "{\"n\":1,\"s\":\"ok\",\"b\":true,\"inner\":{\"count\":2,\"label\":\"x\"},\"pair\":[1,2],\"list\":null}",
+      "name": "null_slice",
+      "ok": false
+    },
+    {
+      "input": "{\"s\":\"ok\",\"b\":true,\"inner\":{\"count\":2,\"label\":\"x\"},\"pair\":[1,2],\"list\":[]}",
+      "name": "missing_required_n",
+      "ok": false
+    },
+    {
+      "input": "{\"n\":1,\"s\":\"ok\",\"b\":true,\"inner\":{\"count\":2,\"label\":\"x\"},\"pair\":[1],\"list\":[]}",
+      "name": "array_too_short",
+      "ok": false
+    },
+    {
+      "input": "{\"n\":1,\"s\":\"ok\",\"b\":true,\"inner\":{\"count\":2,\"label\":\"x\"},\"pair\":[1,2,3],\"list\":[]}",
+      "name": "array_too_long",
+      "ok": false
+    },
+    {
+      "input": "{\"n\":-0,\"s\":\"ok\",\"b\":true,\"inner\":{\"count\":2,\"label\":\"x\"},\"pair\":[1,2],\"list\":[]}",
+      "name": "neg_zero_int",
+      "ok": false
+    }
+  ],
   "struct_marshal": {
     "ordered": "{\"z_first\":7,\"a_bytes\":[0,1,2,255],\"m_f32\":1000000000000.0,\"b_f64\":1.0,\"c_text\":\"x y z&<>\",\"opt_some\":\"present\",\"empty_bytes\":[],\"nested\":{\"count\":3,\"label\":\"hi\"}}",
+    "pretty_ordered": "{\n  \"z_first\": 7,\n  \"a_bytes\": [\n    0,\n    1,\n    2,\n    255\n  ],\n  \"m_f32\": 1000000000000.0,\n  \"b_f64\": 1.0,\n  \"c_text\": \"x y z&<>\",\n  \"opt_some\": \"present\",\n  \"empty_bytes\": [],\n  \"nested\": {\n    \"count\": 3,\n    \"label\": \"hi\"\n  }\n}",
+    "pretty_sorted": "{\n  \"a_bytes\": [\n    0,\n    1,\n    2,\n    255\n  ],\n  \"b_f64\": 1.0,\n  \"c_text\": \"x y z&<>\",\n  \"empty_bytes\": [],\n  \"m_f32\": 999999995904.0,\n  \"nested\": {\n    \"count\": 3,\n    \"label\": \"hi\"\n  },\n  \"opt_some\": \"present\",\n  \"z_first\": 7\n}",
     "sorted": "{\"a_bytes\":[0,1,2,255],\"b_f64\":1.0,\"c_text\":\"x y z&<>\",\"empty_bytes\":[],\"m_f32\":999999995904.0,\"nested\":{\"count\":3,\"label\":\"hi\"},\"opt_some\":\"present\",\"z_first\":7}"
   },
   "struct_unmarshal": [

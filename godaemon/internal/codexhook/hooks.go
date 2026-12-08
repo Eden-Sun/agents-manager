@@ -1,7 +1,6 @@
 package codexhook
 
 import (
-	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -65,16 +64,10 @@ func parseDoc(text string) (any, error) {
 }
 
 func encodeJSON(v any, indent bool) (string, error) {
-	var buf bytes.Buffer
-	enc := json.NewEncoder(&buf)
-	enc.SetEscapeHTML(false)
 	if indent {
-		enc.SetIndent("", "  ")
+		return serdejson.MarshalPrettyString(v)
 	}
-	if err := enc.Encode(v); err != nil {
-		return "", err
-	}
-	return strings.TrimSuffix(buf.String(), "\n"), nil
+	return serdejson.MarshalString(v)
 }
 
 func groupHasCommand(group any, command string) bool {

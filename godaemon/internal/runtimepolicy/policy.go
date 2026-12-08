@@ -4,26 +4,15 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
-	"io"
 	"strings"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
 )
 
 const claudeDefaultContextTokens uint32 = 400_000
 
 var ErrNotAnObject = errors.New("執行期設定必須是 JSON 物件")
-
-var runtimeSettingsKeys = map[string]bool{
-	"context_tokens":        true,
-	"keep_warm":             true,
-	"keep_warm_after_min":   true,
-	"hot_compact_after_min": true,
-	"hot_compact_min_pct":   true,
-	"web_search":            true,
-	"web_fetch":             true,
-}
 
 type RuntimeSettings struct {
 	ContextTokens      *uint32 `json:"context_tokens,omitempty"`
@@ -45,52 +34,14 @@ type Effective struct {
 	WebFetch           *bool
 }
 
-func checkExactKeys(raw string) error {
-	dec := json.NewDecoder(strings.NewReader(raw))
-	if _, err := dec.Token(); err != nil {
-		return err
-	}
-	seen := map[string]bool{}
-	for dec.More() {
-		tok, err := dec.Token()
-		if err != nil {
-			return err
-		}
-		key, ok := tok.(string)
-		if !ok {
-			return errors.New("執行期設定的鍵必須是字串")
-		}
-		if !runtimeSettingsKeys[key] {
-			return fmt.Errorf("執行期設定的未知欄位 %q（鍵名要完全一致）", key)
-		}
-		if seen[key] {
-			return fmt.Errorf("執行期設定的欄位 %q 重複", key)
-		}
-		seen[key] = true
-		var v json.RawMessage
-		if err := dec.Decode(&v); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
 func Parse(raw string) (RuntimeSettings, error) {
 	var s RuntimeSettings
 	trimmed := strings.TrimSpace(raw)
 	if !strings.HasPrefix(trimmed, "{") {
 		return s, ErrNotAnObject
 	}
-	if err := checkExactKeys(trimmed); err != nil {
+	if err := serdejson.UnmarshalStringWithOptions(trimmed, &s, serdejson.UnmarshalOptions{DenyUnknownFields: true}); err != nil {
 		return RuntimeSettings{}, err
-	}
-	dec := json.NewDecoder(strings.NewReader(trimmed))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(&s); err != nil {
-		return RuntimeSettings{}, err
-	}
-	if _, err := dec.Token(); err != io.EOF {
-		return RuntimeSettings{}, errors.New("執行期設定的 JSON 後面多了內容")
 	}
 	return s, nil
 }
@@ -185,7 +136,7 @@ func roleSettings(p *db.Project, role *string) *RuntimeSettings {
 		return nil
 	}
 	var policy map[string]json.RawMessage
-	if err := json.Unmarshal([]byte(p.RolePolicyJSON), &policy); err != nil {
+	if err := serdejson.UnmarshalString(p.RolePolicyJSON, &policy); err != nil {
 		return nil
 	}
 	raw, ok := policy[*role]
