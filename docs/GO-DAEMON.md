@@ -103,3 +103,66 @@ Go 只處理本機專案的 bot。遠端主機、分享 bot 與有 agy 圖片的
 路徑含字面 `.`、`..` 或空段（`ServeMux` 會回 307 的那些）不進 Go 的路由與靜態檔，整個請求原樣轉 Rust（#2405），順序在 request target 檢查與 `/internal/*` 404 之後。反代遇到 Go 認為需要編碼的位元組只編那幾個，不重編整條路徑（`%2F` 保持原樣）。
 
 Go 入口（`server.New`）對 Rust 的 URI 解析器不收的 request target 先回 400：未編碼的 `<` `>`、DEL、非 UTF-8、path 裡的反引號、query 裡的 `"`；未編碼的 `#` 也回 400（Rust 會截掉後段，Go 取較嚴格的一邊）。
+
+## P3 核心窄介面（`internal/ports` 與 `internal/ports/portstest`）
+
+`godaemon/internal/ports` 是 P3 狀態機的共用契約層（只依賴 Go 標準庫，零循環依賴）。所有測試與回放替身置於子套件 `godaemon/internal/ports/portstest`，避免 fake 進正式 binary 或被正式組裝誤引。取消錯誤一律透過 `PortError.Cause`／`TurnError.Cause`／`LcError.Cause` 與 `Unwrap()` 保留原始 `context.Canceled`／`context.DeadlineExceeded`。
+
+### 正式實作與 Replay 實作的切換點（`RuntimeSet`）
+
+切換點統一收斂在 `ports.RuntimeSet`（不另設重複的 `LifecycleHost`/`SupervisorHost` 聚合介面）：
+
+- 每個實作都必須實作 `ModeMarker`（`PortMode() Mode`），宣告自己是 `ModeLive` 或 `ModeReplay`。
+- `DBContext` 另提供 `IsShadow() bool`（與 P3-0b `db.OpenShadowRW` 銜接）。
+- `RuntimeSet.Validate()` 逐欄檢查：(1) 非 nil 且非 typed-nil（`reflect` 檢查）；(2) 每個實作的 `PortMode()` 必須與 `RuntimeSet.Mode` 一致（擋住 Live 混進 Fake、Replay 混進真 herdr/DB）；(3) `ModeLive` 強制 `DB() != nil && !IsShadow()`，`ModeReplay` 強制 `IsShadow()`。
+- `portstest.NewFakeHost(...).RuntimeSet()` 提供單測用全套 `ModeReplay` 替身與跨 port 全域有序 `CallLog`；多步驟錄製回放的 `ReplayHerdr`/`ReplayLLM` 實作歸 P3-0f（實作同一組 `ports` 介面並回報 `ModeReplay`）。
+- 下游單擴充新領域介面時，於 `internal/ports` 新增窄介面並加進 `RuntimeSet` 與 `Validate()` 清單，同時在 `portstest` 補對應 fake。
+
+### 已於 P3-0a 實作之對照表（Rust → Go `internal/ports`）
+
+| Rust 來源 | Go `internal/ports` | `portstest` 替身 | 備註 |
+|---|---|---|---|
+| `am_core` 值型別、`PortError`、`TurnError` | `types.go` 同名型別／錯誤 | — | 錯誤均含 `Cause` 與 `Unwrap()` |
+| `am_base::lc_error::{LcError, PromptOut, StartOpts, QueueClass, Revoked, RunExit}` | `LcError`（10 種 `LcErrorKind`＋`HTTPStatus()`＋`IsRetryable()`）與同名型別 | — | 完整保留 409/422/403/503 JSON body 分類 |
+| `am_ports::Clock`＋`tokio::time::{sleep, Instant, timeout, interval}` | `Clock`（`Now`/`NowUnixMS`/`MonoNow`/`Since`/`Sleep`/`After`/`NewTimer`） | `FakeClock` | `Advance()` 觸發到期 timer／`Sleep` 支援 ctx 取消 |
+| `am_ports::DbContext`、`capabilities::Db` | `DBContext`（含 `IsShadow()`） | `FakeDBContext` | 區分 live 與 P3-0b `OpenShadowRW` |
+| `am_ports::BotLock`、`capabilities::BotLocks` | `BotLock`、`BotLockGuard` | `FakeBotLock` | 等鎖期間支援 `ctx.Done()` 取消 |
+| `am_ports::EventSink`、`capabilities::{Emit, BotStatusEmit}` | `EventSink` | `FakeEventSink` | unexported 欄位＋`EventsSnapshot()` |
+| `am_ports::TurnEvents` | `TurnEvents` | `FakeTurnEvents` | 內部回合完成／投遞事件 |
+| `am_ports::HostRuntime`、`capabilities::HerdrRoutes` | `HostRuntime` | `FakeHostRuntime` | `HostFence` 與 bot/run session 路由 |
+| `internal/herdr` 全操作＋`events.subscribe`＋`agent.prompt` | `HerdrPort`、`HerdrSubscription`（pane/agent/workspace/tab/session/subscribe） | `FakeHerdrPort`、`FakeHerdrSubscription` | 支援畫面佇列（busy→idle）、錯誤佇列與 `CallLog` |
+| `am_ports::{RunPaneReader, StyledRunPaneReader}` | `RunPaneReader`、`StyledRunPaneReader` | `FakeRunPaneReader` | 支援佇列回傳純文字／ANSI 畫面 |
+| 遠端 SSH／本機 shell 執行與私有檔讀寫 | `HostExecPort`（`Exec`/`WritePrivateFile`/`ReadFile`） | `FakeHostExecPort` | 對應 `hosts` SSH 與 `SetupShareServices` 寫檔 |
+| `am_ports::CodexRolloutAccess`＋grok/claude/agy transcript | `TranscriptAccess` | `FakeTranscriptAccess` | 涵蓋 codex rollout 與各 CLI session transcript |
+| `daemon::pane_probe::PaneProbe` | `PaneProbe`（`Dump`/`ShellTree`/`ListenPorts`） | `FakePaneProbe` | 區分讀不到（`ok=false`）與空清單 |
+| `runners::pane_identity::ProcEnvHook` | `ProcEnv`（`ReadEnv`） | `FakeProcEnv` | 行程環境變數讀取 |
+| `am_base::kind_probe::KindProbeHook` | `KindProbe`（`ProbeKind`） | `FakeKindProbe` | CLI 執行檔預檢 |
+| `am_ports::CaptureParser` | `CaptureParser` | `FakeCaptureParser` | 加鎖防 race |
+| `am_ports::QuotaAccess` | `QuotaAccess` | `FakeQuotaAccess` | 深拷貝防底層共用，寫入記錄進 `CallLog` |
+| `am_ports::SystemMessageWriter` | `SystemMessageWriter` | `FakeSystemMessageWriter` | 零值安全＋`idempotencyKey` 冪等 |
+| `capabilities::BgTasks` | `BgTasks`（`Go`/`Wait`） | `FakeBgTasks` | 背景 goroutine 生命週期追蹤 |
+| `capabilities::{DataDir, ExePath, ListenPort, BootId, Isolation, Shutdown}` | `RuntimeMeta` | `FakeRuntimeMeta` | `BotDir` 強制 `ValidID` 驗證 |
+| `am_lifecycle::api_bot_port::ApiBotPort` | `ApiBotPort`（13 個方法＋同名型別） | `FakeApiBotPort` | API bot 啟停／回合／中斷／stop proof |
+| `am_lifecycle::judge` 上游 LLM | `JudgeLLM` | `FakeJudgeLLM` | 決定性佇列回應 |
+| `send_ports::MaintenancePort`（`WindowHeld`/`WindowUnreadable`） | `MaintenancePort` | `FakeMaintenancePort` | 明確區分無窗口／持有（409）／讀不到（503） |
+| `am_lifecycle::turn_close::TurnCloseServices` | `TurnCloseServices` | `FakeTurnCloseServices` | 回合結算 auth 失敗／成功／清限額 |
+| `am_ports::TurnControl` | `TurnControl` | `FakeTurnControl` | 供 `primary_keep_warm` 等呼叫端使用 |
+| `am_supervisor::ports::TurnOps` | `SupervisorTurnOps` | `FakeSupervisorTurnOps` | 含 `StartBotLockedWith`/`StopBotLockedIfIdle` 持鎖契約與 `PromptOut`/`LcError` |
+| `am_supervisor::ports::QuotaOps` | `SupervisorQuotaOps` | `FakeSupervisorQuotaOps` | 含 `QuotaReading` 與具名 `QuotaSnapshot` |
+| `am_supervisor::ports::{JudgeOps, HostProbes, LocalAccountView, IncidentState, BotLamp, ControllerRuntime, CandidateSwitch, DaemonConnection, ConfigProjection}` | 同名 9 個介面 | 同名 `Fake*` | `DeployBehind` 採具名 `DeployBehindInfo` |
+
+### 刻意延後之領域介面清冊（歸屬單號）
+
+下列 Rust 細部領域介面刻意不在 P3-0a 預先定義空殼，待對應單實作時依上述規則補入 `internal/ports` 與 `RuntimeSet`：
+
+| Rust 來源 trait | 延後歸屬單 | 理由 |
+|---|---|---|
+| `am_base::capabilities::Cfg`（完整 `ConfigStore` 讀寫與 mtime 409） | **P3-5a**（`internal/config/store`） | P3-0a 先以 `ConfigProjection` 涵蓋 supervisor 寫入；完整 `ConfigStore` 隨 C 類設定寫入單定案 |
+| `lifecycle::poller::{ProgressPollers, StallTimers, ProgressEmitted, FallbackTimers}` | **P3-0c**（`internal/appstate`）＋ **P3-2p**（`poller`） | 屬行程內記憶體狀態容器，由 P3-0c 統一管理鎖序 |
+| `lifecycle::s6_ports::{QuotaHoldServices, QuotaHoldContext}`（`restore_limit_hit`/`host_target`/`schedule_queue_flush`/`host_utc_offset_secs`） | **P3-2j**（`queue`＋`quota_hold`） | 緊耦合 `quota_hold` 佇列重試機制 |
+| `lifecycle::s6_ports::{GrokTranscriptServices, GrokTranscriptContext, TranscriptOriginServices}` | **P3-2e**（`transcript`） | 底層讀取已由 `TranscriptAccess` 覆蓋，匯入語意歸 `transcript` 單 |
+| `lifecycle::s6_ports::{StartServices, SetupShareServices, IdentityAccess}`、`session_ports::{RestartIntentRepo, PreviewPort, RemoteCleanupPort, SessionProviderPort, ShimInstallPort, HandoffSessionRepo, ShareSessionRepo}` | **P3-2f**（`setup`）＋ **P3-2m**（`start`） | 啟動與受限環境組裝細節隨 `start`/`setup` 定案 |
+| `lifecycle::s6_ports::{StuckTurnServices, TurnErrorServices, TurnErrorQuotaAccess, RunStateServices, LiveApplyDebtContext, DeferredLiveContext, CodexSteerServices, BusySendServices, SendNowServices, SuggestionServices, ResumeNudgeServices, TurnEventHostServices, InterruptGraceHostServices, RestartHoldHostServices}` | **P3-2i**–**P3-2p**（`lifecycle` Wave 2B 各對應單） | 基礎 I/O 已齊全，內部子模組編排介面依各單實作最小化定義 |
+| `am_lifecycle::send_ports::{IdleSleepPort, SupervisorSendRepo, HandoffSendRepo, ShareSendRepo, AttachSendPort, AttachTxPort, AttachConnPort, PaneWatchPort, CodexSendPort, SendEnvPort}` | **P3-2k**–**P3-2l**（`delivery`/`prompt`）＋ **P3-4h**（`events`） | `MaintenancePort` 已於 P3-0a 完成，其餘送字子介面隨 `delivery`/`prompt` 補齊 |
+| `am_lifecycle::ingress_ports::*`（16 個 HTTP ingress 命令 trait） | **P3-4n**（`internal/api/core`） | 屬核心 API 路由層對狀態機的門面 |
+| `login_prompt::LoginNeeded`、`models::ModelsCache` | **P3-4k**–**P3-4l**（`runners/quota`、`runners/aux`） | 屬記憶體登入／模型快取，隨對應 runner 補入 |
