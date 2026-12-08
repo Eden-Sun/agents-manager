@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
-	"path/filepath"
 	"reflect"
 	"regexp"
 	"slices"
@@ -70,30 +69,12 @@ type env struct {
 
 func newEnv(t *testing.T) *env {
 	t.Helper()
-	live, _ := testdb.Fresh(t, seed)
-	shadowPath := filepath.Join(t.TempDir(), db.FileName)
-	src, err := sql.Open("sqlite", "file:"+db.Path(live)+"?mode=ro")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer src.Close()
-	if _, err := src.Exec("VACUUM INTO '" + shadowPath + "'"); err != nil {
-		t.Fatal(err)
-	}
-	shadow, err := db.OpenShadowRW(shadowPath, live)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { shadow.Close() })
+	store, shadowPath := testdb.ShadowStore(t, seed)
 	raw, err := sql.Open("sqlite", "file:"+shadowPath+"?_pragma=busy_timeout(0)&_pragma=journal_mode(WAL)")
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { raw.Close() })
-	store, err := db.NewCoreStore(shadow)
-	if err != nil {
-		t.Fatal(err)
-	}
 	e := &env{store: store, raw: raw, rec: &recorder{}, clock: portstest.NewFakeClock(0), tasks: appstate.NewBackground()}
 	t.Cleanup(func() {
 		e.tasks.Stop()

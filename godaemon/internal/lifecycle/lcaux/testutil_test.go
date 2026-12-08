@@ -2,7 +2,6 @@ package lcaux
 
 import (
 	"context"
-	"io"
 	"os"
 	"path/filepath"
 	"testing"
@@ -13,41 +12,8 @@ import (
 
 func openTestCoreStore(t *testing.T, seed string) *db.CoreStore {
 	t.Helper()
-	liveDir, ro := testdb.Fresh(t, seed)
-	_ = ro.Close()
-	shadowDir := t.TempDir()
-	shadowPath := filepath.Join(shadowDir, "shadow.sqlite3")
-	copyFile(t, db.Path(liveDir), shadowPath)
-	rw, err := db.OpenShadowRW(shadowPath, liveDir)
-	if err != nil {
-		t.Fatalf("OpenShadowRW: %v", err)
-	}
-	t.Cleanup(func() { _ = rw.Close() })
-	store, err := db.NewCoreStore(rw)
-	if err != nil {
-		t.Fatalf("NewCoreStore: %v", err)
-	}
+	store, _ := testdb.ShadowStore(t, seed)
 	return store
-}
-
-func copyFile(t *testing.T, src, dst string) {
-	t.Helper()
-	in, err := os.Open(src)
-	if err != nil {
-		t.Fatalf("open %s: %v", src, err)
-	}
-	defer in.Close()
-	out, err := os.Create(dst)
-	if err != nil {
-		t.Fatalf("create %s: %v", dst, err)
-	}
-	if _, err := io.Copy(out, in); err != nil {
-		_ = out.Close()
-		t.Fatalf("copy %s -> %s: %v", src, dst, err)
-	}
-	if err := out.Close(); err != nil {
-		t.Fatalf("close %s: %v", dst, err)
-	}
 }
 
 func readLifecycleFixture(t *testing.T, name string) string {
