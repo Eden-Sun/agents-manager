@@ -814,7 +814,7 @@ svg_check 以同樣方式對拍：Rust `check_bytes` 的原檔（編譯成獨立
 
 測試：`agykickstart_db_test.go` 轉譯 `the_claim_is_taken_once_and_a_terminal_row_cannot_be_claimed_again`（同名 Go 測試）；另補 prune（30 天界線）與 settle 寫入錯誤、缺列回 nil。`limits_test.go` 的 `ModelOfRun`、`PickLimitHit`、`BaseFromIdentities` 為 Go 新增單測（Rust 對應測試皆掛在 App 上，見下）。`limits_db_test.go` 驗 `BotHosts`。DB 測試用 `testdb.ShadowStore`。
 
-第二段未做（留待後續，依賴項寫明）：
+第二段未做（下列依賴項為寫第二段時的狀態；已解鎖的部分見第三段）：
 
 - `quota::limit_hits_for_bots`、`try_limit_hit_for_bot`、`next_reset_for_bot`、`clear_limit_hit_for_bot*`、`limit_cleared_since`：需要 **tools 偵測**（`identities_for_host_ref`、`billing_identity` 之 keys）與 `owed_limit_hit`（App 的 turn_error 欠單）。quota 模組的 Store 已可直接用（`Get`、`ClearLimitHit*`），缺的是身份來源與欠單來源。`quota.rs` 的 Rust 測試（`state_limit_hit_tests`、`a_model_bucket_hit_holds…` 等）都掛在 App 上，待這些地基補齊再轉。
 - `quota::refresh_codex_from_panes`、`refresh_codex`、`refresh_codex_identities`、`spawn_codex_poller`：`refresh_codex_from_panes` 依賴 **hosts fence**（P3-0i 審查中）與 herdr `pane_read`（`ports.Herdr` 已有）；`refresh_codex` 依賴 tools 偵測與 `codex_rpc`／`codex_rpc_in`。Go 的 `quota.SetFenced`、`PaneWindowUsed`、`QuotaFromCodexStatus`、`SightingMap` 已在，待 fence 落地再接。
@@ -887,3 +887,27 @@ Rust 測試（`am-base` 的 `models.daemon-tests-tests.rs` 與 `runners/models.r
 - **接線要求**：(1) 事件迴圈分派 `turn_updated` 給 `Service.HandleEvent` 時，每則 `turn_updated` 必須各自開 goroutine（走 `BgTasks.Go`），不可在事件迴圈內同步阻塞（`sendMain` 內含 `ReadDelay` 等待與上游推送）；(2) 注入的 `ports.Clock.Now()` 必須回傳**本機時區**（`time.Now()` 而非 `time.Now().UTC()`），對齊 Rust `chrono::Local::now()`（供 `formatResetWindow`／reset 通知日期判斷）。
 - **已知差異（比 Rust 嚴）**：上游推送連線錯誤若為 `*url.Error`，只取 `ue.Err` 寫入 log 與 `TestPush` 的 `reasons`，不將訂閱 endpoint URL（含推送服務密鑰路徑）寫入 log 或回應。
 - Rust 測試逐條對照見 `reports/go-p3-5g-test-mapping.tsv`。
+### P3-4k 第三段：依賴已解鎖的部分（同套件，#2450）
+
+依賴已合入 main：`supervisorinbox`（P3-0m）、`hostauth`（P3-0i）、`tools` 偵測快取。
+
+| Rust | Go | 說明 |
+|---|---|---|
+| `reset_credit_expiry::tick` 的 `push_ops_alert` | `InboxCreditAlerts`（`resetcredit_expiry_db.go`） | 經 `supervisorinbox.PushOpsAlert` 寫 `supervisor_inbox`，以 event key 的 `INSERT OR IGNORE` 去重：跨 tick、跨重啟每張券只推一次。`TestEachCreditIsQueuedOnceInTheSupervisorInbox` 用真實 DB |
+| `quota::identities_for_host_ref`（額度身份來源） | `tools.QuotaIdentities`（`internal/tools/quota_identities.go`） | 實作 `quota.Identities`：config 身份＋快取的 shell 身份（同 `identityForHostCached`）；`HostToolsDetected` 讀快取是否有該主機 |
+| `quota::identity_for_run`（am-base） | `IdentityForRun` | run 的 `runtime_identity` 有列就以它為準（空白即無身份，不回退 bot）；否則 `bot.identity`；兩者都修剪空白 |
+| `quota::billing_identity` | `BillingIdentity` | 讀 bot 的 active run 後套 `IdentityForRun` |
+| `quota::keys_for_bot`（am-base） | `KeyForBot` | 單一 key：`QuotaBaseForHost` ＋ `QuotaKey` |
+| `quota::next_reset_for_bot` 的純部分 | `NextResetForBot` | 經 `QuotaReader.Get` 取 five_hour／seven_day 中**未來**的最早重置；時間格式同 `iso_at`（毫秒 Z） |
+| `quota::limit_cleared_since` | `LimitClearedSince`（runners，依 bot 取 key）＋ `quota.Store.LimitClearedSince` | 讀 store 的清除紀錄，`since` 嚴格晚於才算 |
+| `Store::clear_limit_hit`（清除紀錄寫入） | 既有 `ClearLimitHit`、`ClearLimitHitIfOlderThan` | 已在，本段未改 |
+
+測試：`resetcredit_expiry_db_test.go`、`limits_bot_test.go`（真實 DB 種子）、`tools/quota_identities_test.go`、`quota/store_cleared_test.go`。
+
+第三段仍未做（擋在哪寫明）：
+
+- `quota::try_limit_hit_for_bot`、`limit_hits_for_bots`、`limit_hit_for_bot`：擋在 **owed 撞限**（`app_ports_r2a9::owed_limit_hit`，turn_error 欠單）尚未移植。`PickLimitHit` 已在，缺欠單來源就不能判定（不得以 `None` 代替）。
+- `quota::clear_limit_hit_for_bot`、`clear_limit_hit_for_bot_if_older_than`：擋在 **webpush**（`clear_quota_push`）尚未移植。Store 清除與 `judge.NoteCleared` 已在，補 webpush 後才能照 Rust 的副作用順序接上。
+- `quota::refresh_codex_from_panes`：擋在 **codex 狀態列解析**（`codex_live::parse_status_quota`、`record_footer_from_screen`）尚未移植；herdr `pane_read` 的 session 來源（run 欄位）也待接。hosts fence（`hostauth`）已在。
+- `quota::refresh_codex`、`refresh_codex_identities`、`spawn_codex_poller`：擋在 **codex RPC**（`runners::models::codex_rpc`／`codex_rpc_in`，`account/rateLimits/read`）Go 尚無。依指示應只做到介面，本段未加：沒有實作的介面只會是死碼，留待 RPC 單一起設計。
+- `reset_credit_expiry::spawn_ticker` 的正式接線（以 `InboxCreditAlerts` 與 DB 快照啟動）：本段只提供元件，daemon 啟動路徑未接。
