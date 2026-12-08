@@ -581,3 +581,20 @@ Go 入口（`server.New`）對 Rust 的 URI 解析器不收的 request target �
 持鎖：公開入口先取 bot 鎖，取到後以 `context.WithoutCancel` 做完「外部動作＋DB」兩半；背景重試取鎖後查 `ctx.Err()` 才寫。`AdoptInterruptedOnRestart`、`SettleLocked`、`TerminalInterruptedLocked`、`SettleInterruptEchoLocked`、`NoteUserInterruptOf` 由呼叫端持鎖。
 
 延後的 Rust 測試（需要尚未移植的模組）：經 `hookrecv::process` 的端到端路徑（P3-2o；本單以 `SettleInterruptEchoLocked` 驗同一判斷）、額度記錄斷言（P3-2o）、`prompt` 路徑（`a_direct_prompt_at_its_insert_state_can_be_interrupted`、`a_lost_interrupt_write_does_not_wedge_the_next_prompt`、`a_tall_draft_is_a_busy_box_with_actions_not_an_unreadable_one`，P3-2l）、child 重啟六條（P3-2m）、`a_stop_left_in_stopping_is_settled_by_the_reconcile_after_a_restart` 與重啟後 `rearm_progress` 的串接（P3-2p）。
+
+## P3 hook 接收的純邏輯（P3-2o 第一段，`internal/lifecycle/hookrecv`）
+
+本段只有不碰 DB、不做 I/O 的部分，**沒有接任何路由**；`process*`、`replay_spool`、`drain_remote` 尚未移植。
+
+| Rust 來源 | Go | 語意 |
+|---|---|---|
+| `hook_body::HookBody` | `HookBody`、`DecodeHookBody` | serde 的預設值與嚴格解碼 |
+| `hookrecv::{classify, HookKind, FailureReason, classify_failure, provider_matches_kind, is_claim_collision, hook_session_id, interrupt_targets_turn}` 與失敗原因文字處理 | `Classify`、`HookKind`、`FailureReason`、`ClassifyFailure` 等 | `HookKind` 的格式化、slog 與 JSON 只輸出事件種類名 |
+| `claude_account_from_tools` | `ClaudeAccountFromTools` | |
+| prompt 身份比對、`is_stale_resend`、`grok_reply_is_failure` | `prompt.go`（未匯出） | |
+| `parse_drain_output`、`claim_script`、`ack_script`、`scan_script`、`status_body`、`read_spool_line`、`DrainGate` | `spool.go` | 三支腳本由測試直接讀 Rust 原始碼逐位元組比對；閘門時間用 `ports.MonoTime` |
+| `hookrecv/codex_tool_blocks.rs::{scan, block_reason}` | `toolblocks.go` | rollout 路徑解析與讀檔未移植 |
+| `spawn_hints::extract_pane_ids` | `internal/spawnhints.ExtractPaneIDs` | `record`／`claim_for_run` 未移植 |
+| `lifecycle::screen::grok_limit_hit_line` | `internal/lifecycle/screen.GrokLimitHitLine` | |
+
+狀態機部分需要先移植（Go 尚無）：`turn_controller`（收尾 CAS；切單表排在 P3-2p，而 2p 相依本單）、`fence`、`hook_inbox::accept`、`turn_close`、`agy_busy`、`resume_context`、`spawn_hints` 的寫入、`agent_relay`、`compacting`、`session_paused`、`agy_support` 的 statusLine、`agy_insert::confirm_by_input`、`compaction::record`、`transcript_read`／`transcript_user_text`／`starter_origin_at`、`claude_child_log::is_cli_echo`、`relay_watch::sender_turn_at`、`poller::insert_external_turn`、`codex_session_log`。`remember_prompt`／`prompt_of_turn`、`terminal_interrupted`、`settle_interrupt_echo` 已在 `lifecycle/stop`（P3-2n）。本機 spool 重放另需 `ports.LocalFS` 的追加寫入與 `hook_cmd::lock_spool_dir` 的目錄鎖。
