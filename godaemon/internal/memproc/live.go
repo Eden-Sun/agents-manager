@@ -2,10 +2,12 @@ package memproc
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 )
@@ -14,9 +16,19 @@ const localHost = "local"
 
 const lsofListenCmd = "lsof -nP -a -iTCP -sTCP:LISTEN -Fpn -p "
 
+var listenBoundary = 10 * time.Second
+
+var errUnreadable = errors.New("listen 讀不到")
+
+type NativeProbe interface {
+	ShellTree(ctx context.Context, shellPID int32) (string, bool, error)
+	Listen(ctx context.Context, pids []int32) (string, error)
+}
+
 type LivePaneProbe struct {
 	Runtime ports.HostRuntime
 	Exec    ports.HostExecPort
+	Native  NativeProbe
 }
 
 func (p *LivePaneProbe) PortMode() ports.Mode { return ports.ModeLive }
@@ -36,17 +48,52 @@ func (p *LivePaneProbe) Dump(ctx context.Context, host ports.HostID) (string, er
 	return res.Stdout, nil
 }
 
-func (p *LivePaneProbe) ShellTree(ctx context.Context, host ports.HostID, _ int32) (string, error) {
-	return p.Dump(ctx, host)
+func (p *LivePaneProbe) ShellTree(ctx context.Context, host ports.HostID, shellPID int32) (string, error) {
+	if host != localHost || p.Native == nil {
+		return p.Dump(ctx, host)
+	}
+	out, ok, err := p.Native.ShellTree(ctx, shellPID)
+	if err != nil {
+		return "", err
+	}
+	if !ok {
+		return "", fmt.Errorf("pid %d 不在行程表裡", shellPID)
+	}
+	return out, nil
 }
 
 func (p *LivePaneProbe) ListenPorts(ctx context.Context, host ports.HostID, pids []int32) ([]uint16, bool, error) {
 	if host != localHost || len(pids) == 0 {
 		return nil, true, nil
 	}
-	fence, err := fenceOf(ctx, p.Runtime, host)
+	bctx, cancel := context.WithTimeout(ctx, listenBoundary)
+	defer cancel()
+	out, err := p.listen(bctx, pids)
 	if err != nil {
+		if ctx.Err() != nil {
+			return nil, false, ctx.Err()
+		}
+		if errors.Is(err, errUnreadable) || errors.Is(bctx.Err(), context.DeadlineExceeded) {
+			return nil, false, nil
+		}
 		return nil, false, err
+	}
+	byPID := parseLsof(out)
+	var ports []uint16
+	for _, pid := range pids {
+		ports = append(ports, byPID[pid]...)
+	}
+	sort.Slice(ports, func(i, j int) bool { return ports[i] < ports[j] })
+	return dedupeU16(ports), true, nil
+}
+
+func (p *LivePaneProbe) listen(ctx context.Context, pids []int32) (string, error) {
+	if p.Native != nil {
+		return nativeListen(ctx, p.Native, pids)
+	}
+	fence, err := fenceOf(ctx, p.Runtime, localHost)
+	if err != nil {
+		return "", err
 	}
 	args := make([]string, len(pids))
 	for i, pid := range pids {
@@ -54,19 +101,33 @@ func (p *LivePaneProbe) ListenPorts(ctx context.Context, host ports.HostID, pids
 	}
 	res, err := p.Exec.Exec(ctx, fence, lsofListenCmd+strings.Join(args, ","), nil)
 	if err != nil {
-		return nil, false, err
+		return "", err
 	}
 	if res.ExitCode != 0 && !(res.ExitCode == 1 && res.Stdout == "") {
-		return nil, false, nil
+		return "", errUnreadable
 	}
-	byPID := parseLsof(res.Stdout)
-	var out []uint16
-	for _, pid := range pids {
-		out = append(out, byPID[pid]...)
+	return res.Stdout, nil
+}
+
+func nativeListen(ctx context.Context, native NativeProbe, pids []int32) (string, error) {
+	type result struct {
+		out string
+		err error
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i] < out[j] })
-	out = dedupeU16(out)
-	return out, true, nil
+	done := make(chan result, 1)
+	go func() {
+		out, err := native.Listen(ctx, pids)
+		done <- result{out, err}
+	}()
+	select {
+	case r := <-done:
+		if r.err != nil {
+			return "", errUnreadable
+		}
+		return r.out, nil
+	case <-ctx.Done():
+		return "", errUnreadable
+	}
 }
 
 func parseLsof(out string) map[int32][]uint16 {
