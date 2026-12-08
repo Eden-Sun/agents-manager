@@ -19,11 +19,15 @@ var (
 	rawSQLAllowedDirs   = []string{"internal/db", "internal/testdb", "internal/schemaguard", "internal/shadow"}
 	shadowPoolAllowed   = []string{"internal/shadow", "internal/testdb"}
 	shadowImportAllowed = []string{"internal/shadow", "cmd/shadow-replay"}
+	testdbImportAllowed = []string{"internal/testdb"}
 )
 
-const shadowPkgImport = "github.com/Eden-Sun/agents-manager/godaemon/internal/shadow"
+const (
+	shadowPkgImport = "github.com/Eden-Sun/agents-manager/godaemon/internal/shadow"
+	testdbPkgImport = "github.com/Eden-Sun/agents-manager/godaemon/internal/testdb"
+)
 
-func violations(file string, src []byte, rawSQLAllowed, shadowAllowed, shadowImportOK bool) ([]string, error) {
+func violations(file string, src []byte, rawSQLAllowed, shadowAllowed, shadowImportOK, testdbImportOK bool) ([]string, error) {
 	fset := token.NewFileSet()
 	f, err := parser.ParseFile(fset, file, src, 0)
 	if err != nil {
@@ -41,6 +45,10 @@ func violations(file string, src []byte, rawSQLAllowed, shadowAllowed, shadowImp
 		}
 		if !shadowImportOK && (path == shadowPkgImport || strings.HasPrefix(path, shadowPkgImport+"/")) {
 			out = append(out, at(imp.Pos(), "imports internal/shadow (formal code must never link the shadow replay engine)"))
+			continue
+		}
+		if !testdbImportOK && (path == testdbPkgImport || strings.HasPrefix(path, testdbPkgImport+"/")) {
+			out = append(out, at(imp.Pos(), "imports internal/testdb (test fixtures may only be linked from _test.go files)"))
 			continue
 		}
 		if path != "database/sql" {
@@ -119,7 +127,7 @@ func scanModule(t *testing.T) (found []string, scanned int) {
 		}
 		rel = filepath.ToSlash(rel)
 		dir := filepath.ToSlash(filepath.Dir(rel))
-		vs, err := violations(rel, src, underAny(dir, rawSQLAllowedDirs), underAny(dir, shadowPoolAllowed), underAny(dir, shadowImportAllowed))
+		vs, err := violations(rel, src, underAny(dir, rawSQLAllowedDirs), underAny(dir, shadowPoolAllowed), underAny(dir, shadowImportAllowed), underAny(dir, testdbImportAllowed))
 		if err != nil {
 			return err
 		}
@@ -150,28 +158,32 @@ func TestTheGuardCatchesEveryAliasAndReferenceForm(t *testing.T) {
 		rawSQLAllowed  bool
 		shadowAllowed  bool
 		shadowImportOK bool
+		testdbImportOK bool
 		want           int
 	}{
-		{"direct call", `package p; func f() { db.OpenShadowRW("a", "b") }`, false, false, false, 1},
-		{"value reference", `package p; func f() { g := db.OpenShadowRW; _ = g }`, false, false, false, 1},
-		{"unqualified call inside db", `package db; func f() { OpenShadowRW("a", "b") }`, true, false, false, 1},
-		{"aliased Open call", `package p; import dbsql "database/sql"; func f() { dbsql.Open("sqlite", "x") }`, false, false, false, 1},
-		{"aliased OpenDB call", `package p; import dbsql "database/sql"; func f() { dbsql.OpenDB(c) }`, false, false, false, 1},
-		{"aliased Open as a value", `package p; import dbsql "database/sql"; func f() { g := dbsql.Open; _ = g }`, false, false, false, 1},
-		{"default name Open", `package p; import "database/sql"; func f() { sql.Open("sqlite", "x") }`, false, false, false, 1},
-		{"dot import", `package p; import . "database/sql"; func f() {}`, false, false, false, 1},
-		{"raw handle inside a guarded package", `package db; import "database/sql"; func f() { sql.Open("sqlite", "x") }`, true, false, false, 0},
-		{"shadow declaration itself", `package db; func OpenShadowRW(a, b string) {}`, true, false, false, 0},
-		{"OpenRW and read-only Open", `package p; func f() { db.OpenRW("d"); db.Open("d") }`, false, false, false, 0},
-		{"sql name without the import", `package p; func f() { sql.Open("sqlite", "x") }`, false, false, false, 0},
-		{"formal code imports internal/shadow", `package p; import "` + shadowPkgImport + `"`, false, false, false, 1},
-		{"shadow replay cmd may import internal/shadow", `package main; import "` + shadowPkgImport + `"`, false, false, true, 0},
-		{"internal/shadow may call OpenShadowRW", `package shadow; func f() { db.OpenShadowRW("a", "b") }`, true, true, true, 0},
-		{"formal code calls SetNowFunc", `package p; func f() { db.SetNowFunc(nil) }`, false, false, false, 1},
-		{"internal/shadow may call SetNowFunc", `package shadow; func f() { db.SetNowFunc(nil) }`, true, true, true, 0},
+		{"direct call", `package p; func f() { db.OpenShadowRW("a", "b") }`, false, false, false, false, 1},
+		{"value reference", `package p; func f() { g := db.OpenShadowRW; _ = g }`, false, false, false, false, 1},
+		{"unqualified call inside db", `package db; func f() { OpenShadowRW("a", "b") }`, true, false, false, false, 1},
+		{"aliased Open call", `package p; import dbsql "database/sql"; func f() { dbsql.Open("sqlite", "x") }`, false, false, false, false, 1},
+		{"aliased OpenDB call", `package p; import dbsql "database/sql"; func f() { dbsql.OpenDB(c) }`, false, false, false, false, 1},
+		{"aliased Open as a value", `package p; import dbsql "database/sql"; func f() { g := dbsql.Open; _ = g }`, false, false, false, false, 1},
+		{"default name Open", `package p; import "database/sql"; func f() { sql.Open("sqlite", "x") }`, false, false, false, false, 1},
+		{"dot import", `package p; import . "database/sql"; func f() {}`, false, false, false, false, 1},
+		{"raw handle inside a guarded package", `package db; import "database/sql"; func f() { sql.Open("sqlite", "x") }`, true, false, false, false, 0},
+		{"shadow declaration itself", `package db; func OpenShadowRW(a, b string) {}`, true, false, false, false, 0},
+		{"OpenRW and read-only Open", `package p; func f() { db.OpenRW("d"); db.Open("d") }`, false, false, false, false, 0},
+		{"sql name without the import", `package p; func f() { sql.Open("sqlite", "x") }`, false, false, false, false, 0},
+		{"formal code imports internal/shadow", `package p; import "` + shadowPkgImport + `"`, false, false, false, false, 1},
+		{"shadow replay cmd may import internal/shadow", `package main; import "` + shadowPkgImport + `"`, false, false, true, false, 0},
+		{"internal/shadow may call OpenShadowRW", `package shadow; func f() { db.OpenShadowRW("a", "b") }`, true, true, true, false, 0},
+		{"formal code calls SetNowFunc", `package p; func f() { db.SetNowFunc(nil) }`, false, false, false, false, 1},
+		{"internal/shadow may call SetNowFunc", `package shadow; func f() { db.SetNowFunc(nil) }`, true, true, true, false, 0},
+		{"non-test code imports internal/testdb", `package p; import "` + testdbPkgImport + `"`, false, false, false, false, 1},
+		{"non-test code imports a testdb subpackage", `package p; import "` + testdbPkgImport + `/extra"`, false, false, false, false, 1},
+		{"internal/testdb may be linked from its own directory", `package p; import "` + testdbPkgImport + `"`, false, false, false, true, 0},
 	}
 	for _, c := range cases {
-		vs, err := violations("planted.go", []byte(c.src), c.rawSQLAllowed, c.shadowAllowed, c.shadowImportOK)
+		vs, err := violations("planted.go", []byte(c.src), c.rawSQLAllowed, c.shadowAllowed, c.shadowImportOK, c.testdbImportOK)
 		if err != nil {
 			t.Fatalf("%s: %v", c.name, err)
 		}

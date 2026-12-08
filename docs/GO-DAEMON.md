@@ -549,7 +549,7 @@ Go 入口（`server.New`）對 Rust 的 URI 解析器不收的 request target �
 | `ask_noul` 的回應判讀 | `parseAnswer` | 原始 bytes 以 `serdejson.DecodeAny` 解開；錯誤字串與 Rust 相同（`no noul in the answer`、`response was not json: …`） |
 | `judge_shadow` 表 | `ShadowRow`（`db` tag） | 表由 `schemaguard/fresh.sql` 提供，不在 Go 建表 |
 
-測試夾具：`testdb.ShadowStore(t, seed)`（新匯出，`lcaux`／`messages` 測試已改用）。
+測試夾具：`testdb.ShadowStore(t, seed)`（新匯出，`lcaux`／`messages` 測試已改用）。守門（`formal_path_guard_test.go`）規定：非 `_test.go` 檔不得 import `internal/testdb`，白名單只有 `internal/testdb` 自身。
 
 已轉譯測試（`service_test.go`，對應 `daemon/src/lifecycle_tests/judge.rs`）：
 
