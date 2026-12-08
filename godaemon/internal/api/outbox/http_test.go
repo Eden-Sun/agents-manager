@@ -171,3 +171,26 @@ func TestLocalImageServedByGo(t *testing.T) {
 		t.Fatalf("escape not forwarded: %d", w.Code)
 	}
 }
+
+func TestDeleteShapesRustRejectsAreForwardedNotDeleted(t *testing.T) {
+	f := setup(t, "outbox")
+	d := f.outbox("b1")
+	for _, name := range []string{"a.txt", "sub/dbl.txt", "sub/dot.txt"} {
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(d, name)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(d, name), []byte("keep"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, q := range []string{"/api/bots/b1/outbox/file?path=" + filepath.Join(d, "a.txt"), "/api/bots/b1/outbox/file?path=sub//dbl.txt", "/api/bots/b1/outbox/file?path=sub/./dot.txt"} {
+		if w := f.do(http.MethodDelete, q); w.Code != http.StatusTeapot {
+			t.Fatalf("%s handled locally: %d", q, w.Code)
+		}
+	}
+	for _, name := range []string{"a.txt", "sub/dbl.txt", "sub/dot.txt"} {
+		if _, err := os.Stat(filepath.Join(d, name)); err != nil {
+			t.Fatalf("%s removed: %v", name, err)
+		}
+	}
+}

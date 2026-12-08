@@ -439,3 +439,81 @@ func TestDeleteRefusesTraversal(t *testing.T) {
 	}
 	_ = outboxDir
 }
+
+func TestDeleteRefusesShapesRustRejects(t *testing.T) {
+	dataDir, outboxDir := setup(t)
+	write(t, filepath.Join(outboxDir, "a.txt"), "keep")
+	write(t, filepath.Join(outboxDir, "sub", "dbl.txt"), "keep")
+	write(t, filepath.Join(outboxDir, "sub", "dot.txt"), "keep")
+	for _, bad := range []string{
+		filepath.Join(outboxDir, "a.txt"),
+		"sub//dbl.txt",
+		"sub/./dot.txt",
+		"a.txt/",
+		"/a.txt",
+	} {
+		if DeleteLocal(dataDir, "bot1", bad) {
+			t.Fatalf("delete accepted %q", bad)
+		}
+	}
+	for _, keep := range []string{"a.txt", "sub/dbl.txt", "sub/dot.txt"} {
+		if _, err := os.Stat(filepath.Join(outboxDir, keep)); err != nil {
+			t.Fatalf("%s removed: %v", keep, err)
+		}
+	}
+}
+
+func TestDownloadAndDeleteRequireAsciiAlnumBotID(t *testing.T) {
+	dataDir := t.TempDir()
+	dir := filepath.Join(dataDir, "outbox", "bot-with-dash")
+	write(t, filepath.Join(dir, "a.txt"), "keep")
+	if f, _, ok := OpenDownload(dataDir, "bot-with-dash", "a.txt"); ok {
+		f.Close()
+		t.Fatal("non-alnum bot id downloaded")
+	}
+	if DeleteLocal(dataDir, "bot-with-dash", "a.txt") {
+		t.Fatal("non-alnum bot id deleted")
+	}
+	if _, err := os.Stat(filepath.Join(dir, "a.txt")); err != nil {
+		t.Fatalf("file removed: %v", err)
+	}
+}
+
+func TestReadImageCapsOversizeAndGrowth(t *testing.T) {
+	if _, ok := readCapped(strings.NewReader(strings.Repeat("x", 11)), 10); ok {
+		t.Fatal("reader that grows past the limit was accepted")
+	}
+	if data, ok := readCapped(strings.NewReader(strings.Repeat("x", 10)), 10); !ok || len(data) != 10 {
+		t.Fatalf("exact-limit read = %d, %v", len(data), ok)
+	}
+	dataDir, outboxDir := setup(t)
+	big := filepath.Join(outboxDir, "big.png")
+	f, err := os.Create(big)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Truncate(MaxImageBytes + 1); err != nil {
+		t.Fatal(err)
+	}
+	f.Close()
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "x.png"), []byte("png"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	img, _, ok := ResolveImage(root, "", "x.png")
+	if !ok {
+		t.Fatal("small image did not resolve")
+	}
+	if _, ok := ReadImage(img); !ok {
+		t.Fatal("small image refused")
+	}
+	img.Close()
+	g, _, ok := OpenDownload(dataDir, "bot1", "big.png")
+	if !ok {
+		t.Fatal("open big.png")
+	}
+	if _, ok := ReadImage(g); ok {
+		t.Fatal("oversize image read")
+	}
+	g.Close()
+}

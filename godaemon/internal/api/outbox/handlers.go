@@ -140,16 +140,17 @@ func image(w http.ResponseWriter, r *http.Request) bool {
 	if !ok {
 		return false
 	}
-	if !outbox.CheckFits(f) {
-		f.Close()
+	data, ok := outbox.ReadImage(f)
+	f.Close()
+	if !ok {
 		return false
 	}
 	h := w.Header()
 	h.Set("Content-Type", mime)
+	h.Set("Content-Length", strconv.Itoa(len(data)))
 	h.Set("Cache-Control", "private, no-cache")
 	w.WriteHeader(http.StatusOK)
-	_, _ = io.Copy(w, f)
-	f.Close()
+	_, _ = w.Write(data)
 	return true
 }
 

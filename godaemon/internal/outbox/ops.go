@@ -49,11 +49,14 @@ func statUID(path string) (uint32, error) {
 }
 
 func OpenDownload(dataDir, botID, requested string) (*os.File, string, bool) {
+	root, ok := DirFor(dataDir, botID)
+	if !ok {
+		return nil, "", false
+	}
 	owner, err := statUID(dataDir)
 	if err != nil {
 		return nil, "", false
 	}
-	root := filepath.Join(dataDir, "outbox", botID)
 	parts, ok := safeOutboxPath(root, requested)
 	if !ok {
 		return nil, "", false
@@ -90,10 +93,13 @@ func DeleteLocal(dataDir, botID, requested string) bool {
 }
 
 func deleteWith(dataDir, botID, requested string, beforeCapture func()) bool {
-	if !deleteSupported {
+	if !deleteSupported || !strictRelative(requested) {
 		return false
 	}
-	root := filepath.Join(dataDir, "outbox", botID)
+	root, ok := DirFor(dataDir, botID)
+	if !ok {
+		return false
+	}
 	parts, ok := safeOutboxPath(root, requested)
 	if !ok {
 		return false
@@ -146,6 +152,18 @@ func deleteWith(dataDir, botID, requested string, beforeCapture func()) bool {
 	for i := len(parts) - 2; i >= 0; i-- {
 		if removeEmptyDir(chain[i], parts[i], chain[i+1]) != nil {
 			break
+		}
+	}
+	return true
+}
+
+func strictRelative(requested string) bool {
+	if strings.HasPrefix(requested, "/") {
+		return false
+	}
+	for _, part := range strings.Split(requested, "/") {
+		if part == "" || part == "." || part == ".." {
+			return false
 		}
 	}
 	return true
@@ -245,7 +263,14 @@ func imageChains(root, cwd, spelled string) [][]string {
 	return append(chains, own)
 }
 
-func CheckFits(f *os.File) bool {
-	fi, err := f.Stat()
-	return err == nil && fi.Size() <= MaxImageBytes
+func ReadImage(f *os.File) ([]byte, bool) {
+	return readCapped(f, MaxImageBytes)
+}
+
+func readCapped(r io.Reader, limit int64) ([]byte, bool) {
+	data, err := io.ReadAll(io.LimitReader(r, limit+1))
+	if err != nil || int64(len(data)) > limit {
+		return nil, false
+	}
+	return data, true
 }
