@@ -636,6 +636,7 @@ impl App {
         {
             let mut ring = self.ring.lock().await;
             let ev = WsEvent { seq: self.seq.fetch_add(1, Ordering::SeqCst) + 1, kind: kind.to_string(), data };
+            am_base::golden_record::trace("ws_out", || json!({"ws_seq": ev.seq, "event_kind": ev.kind, "data": ev.data}));
             if !is_ephemeral(kind) {
                 ring.push_back(ev.clone());
                 while ring.len() > WS_RING {

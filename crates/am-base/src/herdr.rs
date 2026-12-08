@@ -396,6 +396,7 @@ impl HerdrClient {
     }
 
     pub async fn call_timeout(&self, method: &str, params: Value, timeout: Duration) -> Result<Value> {
+        crate::golden_record::trace_herdr_write(method, &params);
         let id = self.next_id();
         let req = json!({"id": id.clone(), "method": method, "params": params});
         let mut line = serde_json::to_vec(&req)?;
@@ -409,7 +410,9 @@ impl HerdrClient {
             if let Some(e) = resp.error {
                 return Err(HerdrError { code: e.code, message: e.message }.into());
             }
-            resp.result.ok_or_else(|| anyhow!("herdr response for {method} had neither result nor error"))
+            let result = resp.result.ok_or_else(|| anyhow!("herdr response for {method} had neither result nor error"))?;
+            crate::golden_record::trace_herdr_read(method, &params, &result);
+            Ok(result)
         };
         tokio::time::timeout(timeout, fut)
             .await
@@ -800,6 +803,7 @@ impl HerdrClient {
                         }
                         match serde_json::from_str::<Event>(t) {
                             Ok(ev) => {
+                                crate::golden_record::trace("herdr_event", || json!({"event": ev.event, "data": ev.data}));
                                 if tx.send(ev).await.is_err() {
                                     break;
                                 }

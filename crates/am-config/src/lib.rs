@@ -375,6 +375,8 @@ fn default_deputy_after_sec() -> u32 { DEPUTY_DEFAULT_AFTER_SEC }
 
 fn is_true(v: &bool) -> bool { *v }
 
+fn is_false(v: &bool) -> bool { !*v }
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ProjectCfg {
     /// Missing on hand-written files; filled in (ULID) and written back on first load.
@@ -507,11 +509,13 @@ pub struct GoldenCfg {
     pub record_dir: Option<String>,
     #[serde(default = "default_true", skip_serializing_if = "is_true")]
     pub redact_content: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub trace: bool,
 }
 
 impl Default for GoldenCfg {
     fn default() -> Self {
-        Self { record_dir: None, redact_content: true }
+        Self { record_dir: None, redact_content: true, trace: false }
     }
 }
 

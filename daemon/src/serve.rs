@@ -153,7 +153,12 @@ pub async fn serve(config_path: Option<PathBuf>, dev_watch_all_panes: bool) -> R
 
     app.set_startup_ready(false);
     if let Some(rec) = am_base::golden_record::GoldenRecorder::from_cfg(&cfg.golden) {
-        tracing::info!(dir = %rec.dir().display(), "golden recording enabled");
+        tracing::info!(dir = %rec.dir().display(), trace = rec.trace_enabled(), "golden recording enabled");
+        if am_base::golden_record::install_trace(&rec) {
+            if let Err(e) = rec.snapshot_db(&app.db, am_base::golden_record::INIT_DB_FILE).await {
+                tracing::warn!(error = ?e, "golden trace bundle: init snapshot failed");
+            }
+        }
         *app.golden.write().expect("golden lock") = Some(rec);
     }
     let router = api::router(app.clone());
@@ -395,6 +400,11 @@ async fn finish_serve<E>(app: &Arc<state::App>, serve_result: Result<(), E>) -> 
         tracing::warn!(?left, "shutdown: background tasks still running after the wait limit; giving up on them and continuing");
     }
     app.hosts.shutdown().await;
+    if let Some(rec) = am_base::golden_record::trace_recorder() {
+        if let Err(e) = rec.snapshot_db(&app.db, am_base::golden_record::FINAL_DB_FILE).await {
+            tracing::warn!(error = ?e, "golden trace bundle: final snapshot failed");
+        }
+    }
     serve_result
 }
 
