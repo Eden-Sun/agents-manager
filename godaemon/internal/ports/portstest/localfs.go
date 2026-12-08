@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -42,10 +43,11 @@ type FakeLocalFS struct {
 	fault []fsFault
 	seq   uint64
 	hooks map[string]func()
+	locks map[string]chan struct{}
 }
 
 func NewFakeLocalFS(log *CallLog) *FakeLocalFS {
-	return &FakeLocalFS{log: log, nodes: make(map[string]*fsNode), hooks: make(map[string]func())}
+	return &FakeLocalFS{log: log, nodes: make(map[string]*fsNode), hooks: make(map[string]func()), locks: make(map[string]chan struct{})}
 }
 
 func (f *FakeLocalFS) PortMode() ports.Mode { return ports.ModeReplay }
@@ -324,6 +326,96 @@ func (h *fakeHandle) Close() error {
 	defer h.fs.mu.Unlock()
 	h.closed = true
 	return nil
+}
+
+func (f *FakeLocalFS) openAppend(op, path string) (*fakeHandle, error) {
+	p := filepath.Clean(path)
+	f.record(op, p)
+	if err := f.check(op, p); err != nil {
+		return nil, err
+	}
+	parent, pn, err := f.resolve("open", filepath.Dir(p), true)
+	if err != nil {
+		return nil, err
+	}
+	if pn == nil || !pn.dir {
+		return nil, &fs.PathError{Op: "open", Path: p, Err: fs.ErrNotExist}
+	}
+	key := filepath.Join(parent, filepath.Base(p))
+	n := f.nodes[key]
+	if n == nil {
+		n = &fsNode{mode: 0o600}
+		f.nodes[key] = n
+	}
+	if n.dir || n.fifo || n.isLink {
+		return nil, &fs.PathError{Op: "open", Path: p, Err: fmt.Errorf("not a regular file: %w", fs.ErrInvalid)}
+	}
+	return &fakeHandle{fs: f, node: n, path: p}, nil
+}
+
+func (f *FakeLocalFS) OpenAppendPrivate(ctx context.Context, path string) (ports.AppendHandle, error) {
+	if err := ctxErr(ctx); err != nil {
+		return nil, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	h, err := f.openAppend("open_append", path)
+	if err != nil {
+		return nil, err
+	}
+	return h, nil
+}
+
+type fakeLock struct {
+	ch   chan struct{}
+	once sync.Once
+}
+
+func (l *fakeLock) Close() error {
+	l.once.Do(func() { <-l.ch })
+	return nil
+}
+
+func (f *FakeLocalFS) LockExclusive(ctx context.Context, path string) (io.Closer, error) {
+	if err := ctxErr(ctx); err != nil {
+		return nil, err
+	}
+	f.mu.Lock()
+	h, err := f.openAppend("lock_exclusive", path)
+	var ch chan struct{}
+	if err == nil {
+		if ch = f.locks[h.path]; ch == nil {
+			ch = make(chan struct{}, 1)
+			f.locks[h.path] = ch
+		}
+	}
+	f.mu.Unlock()
+	if err != nil {
+		return nil, err
+	}
+	select {
+	case ch <- struct{}{}:
+		return &fakeLock{ch: ch}, nil
+	case <-ctx.Done():
+		return nil, ctxErr(ctx)
+	}
+}
+
+func (h *fakeHandle) Append(ctx context.Context, data []byte) error {
+	h.fs.mu.Lock()
+	defer h.fs.mu.Unlock()
+	if err := h.begin(ctx, "handle_append"); err != nil {
+		return err
+	}
+	h.node.data = append(h.node.data[:len(h.node.data):len(h.node.data)], data...)
+	h.fs.changed(h.node, true)
+	return nil
+}
+
+func (h *fakeHandle) Sync(ctx context.Context) error {
+	h.fs.mu.Lock()
+	defer h.fs.mu.Unlock()
+	return h.begin(ctx, "handle_sync")
 }
 
 func (f *FakeLocalFS) create(path string, n *fsNode) error {
