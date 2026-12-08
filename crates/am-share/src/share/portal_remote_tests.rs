@@ -246,8 +246,9 @@ async fn the_remote_listing_hides_what_the_local_one_hides() {
     std::fs::write(r.outbox.join("renamed.txt"), b"SQLite format 3\0 and more").unwrap();
     std::fs::create_dir_all(r.outbox.join("subdir")).unwrap();
     let v: Value = client().get(r.url("files")).send().await.unwrap().json().await.unwrap();
-    let names: Vec<&str> = v["files"].as_array().unwrap().iter().map(|f| f["name"].as_str().unwrap()).collect();
-    assert_eq!(names, vec!["ok.txt"], "{v}");
+    let mut names: Vec<&str> = v["files"].as_array().unwrap().iter().map(|f| f["name"].as_str().unwrap()).collect();
+    names.sort_unstable();
+    assert_eq!(names, vec!["ok.txt", "renamed.txt", "server.pem"], "{v}");
 }
 
 #[tokio::test]
@@ -265,15 +266,15 @@ async fn a_remote_download_streams_the_whole_file_with_a_content_length() {
 }
 
 #[tokio::test]
-async fn a_file_over_the_cap_is_413_and_a_blacklisted_head_is_404() {
+async fn a_file_over_the_cap_is_413_and_hidden_or_traversal_is_404() {
     let e = tt::env().await;
     let r = setup(&e, "dl-rules").await;
     std::fs::File::create(r.outbox.join("huge.bin")).unwrap().set_len(crate::outbox::MAX_BYTES + 1).unwrap();
     assert_eq!(client().get(r.url("files/huge.bin")).send().await.unwrap().status(), 413);
     std::fs::write(r.outbox.join("looks-fine.txt"), b"SQLite format 3\0 pretend db").unwrap();
-    assert_eq!(client().get(r.url("files/looks-fine.txt")).send().await.unwrap().status(), 404, "檔頭是 SQLite 的擋下");
+    assert_eq!(client().get(r.url("files/looks-fine.txt")).send().await.unwrap().status(), 200);
     std::fs::write(r.outbox.join("server.pem"), b"x").unwrap();
-    assert_eq!(client().get(r.url("files/server.pem")).send().await.unwrap().status(), 404);
+    assert_eq!(client().get(r.url("files/server.pem")).send().await.unwrap().status(), 200);
     assert_eq!(client().get(r.url("files/missing.txt")).send().await.unwrap().status(), 404);
     for bad in ["..%2Fsecret", ".hidden"] {
         assert_eq!(client().get(r.url(&format!("files/{bad}"))).send().await.unwrap().status(), 404, "{bad}");

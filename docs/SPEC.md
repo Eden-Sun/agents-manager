@@ -2395,7 +2395,7 @@ pane 打 `cargo` 就 permission denied）時，只 chmod 回 0755，不重寫內
    不要 `git stash`/`--autostash`、子 agent 會掛在自己底下、帳號與 hook 自動帶進子 pane；瀏覽器一律用 agent-browser（2026-10-13 起，取代 ego lite）、一個 bot 最多一個 session、結束就關；
    輸出檔案規則（§6.5f：scratchpad 只放中間產物、給使用者的放 `$AM_OUTBOX`、私鑰／憑證／DB 禁放）；
    CLI 登入／OAuth 一律不開瀏覽器（使用者 2026-10-03）：`gcloud … --no-browser`、`--use-device-code`、`firebase login --no-localhost`、`GH_BROWSER=echo gh auth login --web`；
-   互動式指令放進 shell pane（`pane split`／`run`／`wait-output`），網址／碼／`--remote-bootstrap` 指令原樣交給使用者後結束回合，使用者貼回再 `send-text` 送進去、關 pane；禁止用瀏覽器代登；使用者在自己的環境用 agent-browser 登入後，可以把登入態（`--state` 檔／cookie／session）交給 bot 的 agent-browser session 接著執行（使用者 2026-10-15），登入態檔算憑證、不放 scratchpad／outbox／repo；
+   互動式指令放進 shell pane（`pane split`／`run`／`wait-output`），網址／碼／`--remote-bootstrap` 指令原樣交給使用者後結束回合，使用者貼回再 `send-text` 送進去、關 pane；禁止用瀏覽器代登；使用者在自己的環境用 agent-browser 登入後，可以把登入態（`--state` 檔／cookie／session）交給 bot 的 agent-browser session 接著執行（使用者 2026-10-15），登入態檔算憑證、不放 scratchpad／repo；
    派工只准走 herdr pane（禁止 CLI 內建子代理：Claude 的 `Agent`／`Task`／`Workflow`、codex／grok 的同類功能，也禁止在自己 pane 另起 agent CLI——AG Man 追不到；開子 agent 一律 `herdr agent start <名稱> --kind … --pane <新 pane>`，禁止 `herdr pane run <pane> "claude …"`／`"codex …"` 直接起 CLI，那樣 agent 在 herdr 沒有名稱、認領不到，#1472）；
    派工 prompt 必須寫明「你是 `<parent>` 的子 agent、禁止再開子 agent、要人手由 parent 決定」；有 `$AM_CHILD_OF` 的子 agent 不開子 agent，要人手在回報裡講、由 parent 決定是否另派兄弟（§6.5b）。
 
@@ -2692,19 +2692,18 @@ pid 不拿去對 listen port。agy 的登入 TUI 會在 127.0.0.1 自己開兩�
   檔案保留 **14 天**（mtime 與 ctime 都超過才刪，`outbox::SHARE_KEEP_DAYS`）；每顆 **500 MiB／1000 檔**（`SHARE_OUTBOX_MAX_BYTES`／`SHARE_OUTBOX_MAX_FILES`），超過從最舊的 mtime 開始刪；標記檔不算量也不刪，符號連結不跟、不算。
   清單回 `ttl_secs:null`、`kept:true`、`keep_days:14`、每個檔 `expires_at`／`remaining_secs` 為 null（網頁不畫 1 小時倒數），另回 `share_usage {bytes, files, truncated, cap:{bytes,files}, keep_days}`
   （擁有者看用量；fd-bound 遞迴量整棵 outbox，不跟符號連結）。受限分享 bot 的**沙箱總預算**另見 §20.5「沙箱總預算」。
-- **禁放清單**：私鑰、憑證、DB 一律不得放 scratchpad 或 outbox——`.pem` `.key` `.p12` `.pfx` `.jks` `.keystore` `.ppk` `.kdbx` `.env`、
-  `id_rsa*`／`id_ed25519*`、`*.sqlite*`、`*.db`（含 `-wal`／`-shm`／`.bak`）、DB 複本、瀏覽器 profile。要長期保留的東西進 repo 或 `reports/`。
+- **隱藏檔規則**（2026-12-08 使用者裁示移除原本的金鑰／憑證／DB 禁放清單）：outbox 只過濾點開頭的隱藏檔（含 `.am-share-keep` 等內部標記），不再以檔名或檔頭封鎖金鑰、憑證或 DB；私鑰／憑證／DB 複本與瀏覽器 profile 仍禁止放進 scratchpad。要長期保留的東西進 repo 或 `reports/`。
 - **規則三條**（寫進 `lifecycle::child_agent_rules`，claude skill 與三種 kind 的 persona 共用，所以不在本 repo 的 bot 也讀得到；
   本 repo 的 AGENTS.md 另有同一節）：
   1. scratchpad 只放中間產物，不給使用者，不可放私鑰／憑證／DB 複本。
   2. 要給使用者的檔案放 `$AM_OUTBOX`，1 小時後由 AGM 清掉；長期保留的進 repo 或 `reports/`。
-  3. 私鑰／憑證／DB 一律不得進 scratchpad 或 outbox。
+  3. 私鑰／憑證／DB 複本一律不得進 scratchpad；DB 複本驗證完當下刪掉。
 
 #### API 與 UI
 - `GET /api/bots/{id}/outbox`、`GET /api/bots/{id}/outbox/file?path=`（API.md）：**只讀 outbox，完全不讀 scratchpad**。
   檔案 API（含 `local-image`、outbox、附件上傳／下載）只接受 User principal；bot principal 回 `403 user_only`。附件上傳在讀 body 與取得上傳名額前拒絕 bot principal。
-  列一般檔案，**含子資料夾裡的**（bot 常把一份產出放在 `$AM_OUTBOX/<資料夾>/` 底下；`name` 為相對路徑，fd-bound 往下走、不跟符號連結、深度上限 32 層，被擋的名字與內容逐檔照套），每個帶 `expires_at`／`remaining_secs`；下載收同一個相對路徑（逐段驗證、逐層 `openat(O_NOFOLLOW)`），
-  指到 scratchpad 的絕對路徑、`..` 或符號連結一律 404。**分享入口（§20）維持單層**：portal 的 `/api/files` 只列 outbox 最上層、`/api/files/{name}` 只認單一檔名，外部使用者的清單與下載面不隨子資料夾擴大。禁放清單在 daemon 端再擋一次（檔名＋檔頭：`SQLite format 3`、PEM 私鑰），不列、下載 404。
+  列一般檔案，**含子資料夾裡的**（bot 常把一份產出放在 `$AM_OUTBOX/<資料夾>/` 底下；`name` 為相對路徑，fd-bound 往下走、不跟符號連結、深度上限 32 層，點開頭的隱藏項目略過），每個帶 `expires_at`／`remaining_secs`；下載收同一個相對路徑（逐段驗證、逐層 `openat(O_NOFOLLOW)`），
+  指到 scratchpad 的絕對路徑、`..` 或符號連結一律 404。**分享入口（§20）維持單層**：portal 的 `/api/files` 只列 outbox 最上層、`/api/files/{name}` 只認單一檔名，外部使用者的清單與下載面不隨子資料夾擴大。daemon 端只擋點開頭隱藏檔（不列、下載 404）。
 - 舊的 `/api/bots/{id}/scratchpad*` 明確 404。
 - 網頁「檔案暫存」下半段「bot 給你的檔案」：每列標剩餘時間（剩不到 10 分鐘用警告色），附件下載（UI-DECISIONS）。下載中切到別的 bot 時，舊那趟回來的結果只交付檔案或通知（會寫明是哪顆 bot 的），不改目前 bot 的清單、重讀或下載中狀態（#1805）。
   .html／.htm 的 ↗ 直接在新分頁打開完整頁面（使用者 2026-11-18：「.html 預覽不需要沙箱化」，取代同日稍早的 sandbox iframe 版）：後端不變（仍 octet-stream、`inline` 模式絕不回 text/html）；前端用帶 token 的下載取回檔案，重包成 `text/html;charset=utf-8` 的 blob URL，`window.open` 先開空白頁（`opener = null`）再導過去，分頁關閉後回收——跟其他預覽同一條流程，不包 iframe、不加 CSP，所以頁面裡的外部 script／樣式／圖片（CDN 的 Chart.js 等）可載入。**接受的風險**：blob URL 與主應用同源，bot 產的 html 以同源身分執行（讀得到 storage／token、打得到 API）。`INLINE_PREVIEW_EXTENSIONS` 語意不變，svg 不在範圍。
@@ -6076,11 +6075,11 @@ daemon 要能在 Linux（目標：Ubuntu，外部編譯主機 192.168.1.46，#67
 - 上傳：先驗 token、先占這個分享的名額（進行中＋排隊合計最多 4 個，滿了 429 `upload_per_share`，一個連結佔不滿全站的名額與 64 個排隊位子）、再占全站 2 個名額之一（同時讀取的 body 每個最多 25 MiB；滿了排隊），占到了才扣每個分享每分鐘 40 次的額度，之後才讀取有大小上限的 body；名額持有到 body 讀取、驗證與儲存結束。無效內容也會扣額，避免分類工作可無限重試。
   **名額滿了排隊等**（客訴 2026-10-04：長輩一次選好幾張照片，第三張起就「傳得太快了」）：最多等 60 秒，等的時候 body 還沒讀、不扣額度；全站最多 64 個在排隊，再多的或等不到才 429＋`Retry-After: 5`。
   每分鐘 40 次與每則 20 個附件（原本 20／10）是為了「一次選 10 張照片」再加一輪重傳也不撞上限；`inbox/` 的 200 MiB／300 個不變（分享頁會先把照片縮小）。`multipart/form-data` 的 `file` 欄位（分享頁的 `FormData`；自己寫的嚴格解析，不合形狀一律拒絕，沒有拉 form 相依），或原始位元組＋`?name=`。單檔 ≤ 25 MiB；每顆 bot 的 `inbox/` 配額檢查與檔案建立由同一把 bot 鎖序列化，總量 ≤ 200 MiB／300 個，不接受兩個並發上傳共用過期的配額快照。
-  檔名只取最後一段、清掉控制字元與符號、不收隱藏檔與金鑰／DB 類檔名（同 outbox 的黑名單）；種類以副檔名白名單決定（文字、圖片、PDF、Office），
+  檔名只取最後一段、清掉控制字元與符號、不收點開頭隱藏檔；種類以副檔名白名單決定（文字、圖片、PDF、Office），
   內容要對得上（檔頭；文字檔要是 UTF-8、沒有 NUL；Office 要有 `[Content_Types].xml`、`_rels/.rels` 與對應的 Word／Excel／PowerPoint 主文件項目）。ZIP central directory 限 4096 項與 1 MiB，不解壓檔案，拒絕重疊、異常路徑與超過 512 MiB 的展開總量；回傳 Office 專屬 MIME。呼叫端的 Content-Type 不採信。存成 `<ulid>-<檔名>`（0600），`inbox/` 逐層 `O_NOFOLLOW` 打開，被換成符號連結就不寫。
   送訊息時帶的附件 id 必須真的在 `inbox/`，路徑以固定的標記行附在給 bot 的文字後面（對話列表再拆回檔名）。
 - 清單排隊（#1163／#1183）：同一顆 bot 的 `GET …/api/files` 一次只讀一趟（遠端是一條 ssh），進行中＋排隊合計最多 4 趟，超過立刻 429（`Retry-After: 5`）；排隊等超過 60 秒也 429；排完隊才驗 token，排隊期間被撤銷的回 404。
-- 下載：只有這顆 bot 的 outbox 第一層，沿用 outbox 的擋法（金鑰／DB／隱藏檔不列不給、fd-bound 開檔）與下載標頭（attachment、白名單外 octet-stream、nosniff）；不給目錄路徑。列表只有 outbox 尚未建立時回空清單；可信目錄、列舉、檔案讀取或背景工作失敗回一般 503，不把不完整結果當空清單。真正不存在或遭黑名單擋下的單檔下載仍回 404。**下載是串流**（issue #848）：驗證（fd-bound 開檔、fstat 大小 ≤ 64 MiB、檔頭 64 bytes 黑名單）與送出用同一個 fd，不整份讀進記憶體（`Content-Length` 為驗證當下的大小）；名額每個分享同時 2 個、全站 8 個，不排隊，滿了 429 `what=download`，名額活到 body 送完（慢速 client、斷線都 RAII 放掉）。SVG 嵌圖例外：要先整份讀完才能組出結果，仍占名額。
+- 下載：只有這顆 bot 的 outbox 第一層，沿用 outbox 的擋法（隱藏檔不列不給、fd-bound 開檔）與下載標頭（attachment、白名單外 octet-stream、nosniff）；不給目錄路徑。列表只有 outbox 尚未建立時回空清單；可信目錄、列舉、檔案讀取或背景工作失敗回一般 503，不把不完整結果當空清單。真正不存在或隱藏檔的單檔下載仍回 404。**下載是串流**（issue #848）：驗證（fd-bound 開檔、fstat 大小 ≤ 64 MiB）與送出用同一個 fd，不整份讀進記憶體（`Content-Length` 為驗證當下的大小）；名額每個分享同時 2 個、全站 8 個，不排隊，滿了 429 `what=download`，名額活到 body 送完（慢速 client、斷線都 RAII 放掉）。SVG 嵌圖例外：要先整份讀完才能組出結果，仍占名額。
   `?inline=1` 只對圖片類（svg／png／jpg／jpeg／gif／webp）回 inline＋正確 MIME＋`nosniff`＋`sandbox` CSP（不帶 `allow-scripts`），給分享頁 `<img>` 預覽；其他種類一律照舊 attachment（測試 `inline_only_serves_images_inline_and_sandboxed` 釘住）。入口的頁面 CSP 只對這份 sandbox CSP 讓路，其餘回應一律覆蓋成頁面的。
 - **SVG 裡的照片**（使用者 2026-10-04：長輩上傳的照片要能合成進 bot 做的海報）：受限 bot 沒有 shell，只能寫 SVG，所以用相對路徑引用資料夾裡的照片（`<image href="inbox/<檔名>" …>`，也收 `xlink:href` 與資料夾內其他子路徑），
   **由入口在送出 SVG 時嵌成 data URI**（`share/compose.rs`；下載與 `?inline=1` 都是，分享頁的縮圖、對話內嵌圖與轉點陣圖分享因此都是含照片的完整一張）。原始 SVG 檔不改；主 API 的 outbox 下載不嵌。

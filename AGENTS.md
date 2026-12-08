@@ -90,7 +90,7 @@ XDG_RUNTIME_DIR="/run/user/$(id -u)" systemd-run --user --collect -p Type=forkin
 ## 給使用者的檔案：outbox，不是 scratchpad（使用者 2026-09-16）
 - scratchpad 只放中間產物，不再當成給使用者的輸出目錄。
 - 要交給使用者的檔案放 outbox：`$AM_OUTBOX`＝`~/.config/agents-manager/outbox/<AM_BOT_ID>/`（本機 bot 啟動時 daemon 注入並建好，子 pane 繼承；沒有這個變數的舊 pane 自己拼同一個路徑）。空目錄會被清理收掉，**寫之前一律 `mkdir -p "$AM_OUTBOX"`**。只保留 1 小時（從檔案**搬進** outbox 起算，`mv`／`cp -p` 進來的舊檔不會立刻被清），AGM 的 `com.agm.outbox-gc` 每 10 分鐘清掉超過 1 小時的檔；要長期保留的放 repo 或 `reports/`。網頁「檔案暫存」只列 outbox 的檔案，scratchpad 一律看不到（SPEC §6.5f）。
-- 私鑰、憑證、DB（含 DB 複本、瀏覽器 profile 這類會帶 cookie／token 的目錄）一律不得放 scratchpad 或 outbox；瀏覽器一律走 agent-browser，不另起別的 headless、不留 profile 目錄。登入態（使用者 2026-10-15；2026-10-18 拿掉「bot 不替使用者登入」）：使用者要 bot 登入時可以照做；使用者也可以在自己的環境用 ab 登入，再把登入態（`--state` 檔、cookie、session）交給 bot 的 ab session 接著執行。登入態檔算憑證，一樣不放 scratchpad、outbox 或 repo，用完就刪。複本 migrate 之類要用 DB 複本的驗證，做完當下刪掉複本。
+- 私鑰、憑證、DB（含 DB 複本、瀏覽器 profile 這類會帶 cookie／token 的目錄）一律不得放 scratchpad；瀏覽器一律走 agent-browser，不另起別的 headless、不留 profile 目錄。登入態（使用者 2026-10-15；2026-10-18 拿掉「bot 不替使用者登入」）：使用者要 bot 登入時可以照做；使用者也可以在自己的環境用 ab 登入，再把登入態（`--state` 檔、cookie、session）交給 bot 的 ab session 接著執行。登入態檔算憑證，不放 scratchpad 或 repo，用完就刪。複本 migrate 之類要用 DB 複本的驗證，做完當下刪掉複本。outbox 不再禁止放金鑰、憑證或 DB（使用者 2026-12-08 裁示，僅保留隱藏檔不列／不給）。
 
 ## CodeGraph（程式碼圖譜，使用者 2026-10-31）
 - **推行中（使用者 2026-11-04）**：要看懂一塊功能、追呼叫鏈（誰呼叫、會影響誰）、改函式前看影響範圍，**一律先用 CodeGraph**：MCP 工具 `codegraph_explore`（claude 由 `.mcp.json` 常駐載入，不用先 ToolSearch；codex 由 `.codex/config.toml` 載入），或 shell `codegraph explore "<符號或問題>"`、`codegraph callers <符號>`、`codegraph impact <符號>`。一次就拿到原始碼＋呼叫關係，不要再 grep＋sed 一段段讀。

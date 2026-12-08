@@ -1312,14 +1312,14 @@ bot 或 active Run 不存在 404。
  "files":[{"name":"tracking.tsv","size":18432,"modified":1789600000,"expires_at":1789603600,"remaining_secs":2520}]}
 ```
 
-- 列**一般檔案，含子資料夾裡的**（bot 常把產出放在 `$AM_OUTBOX/<資料夾>/<檔>`）：`name` 是相對路徑（`報價_Q-1/報價單.pdf`，以 `/` 分段）。fd-bound 往下走（逐層 `openat(O_NOFOLLOW)`，不跟符號連結，符號連結目錄與符號連結檔都不列、硬連結不列），深度上限 32 層、總項目數上限 200,000；隱藏項目、被擋的名字（資料夾名也算）整個略過，內容擋逐檔照套，每個檔各自算自己的 `expires_at`。新的排前面，最多 300 筆。
+- 列**一般檔案，含子資料夾裡的**（bot 常把產出放在 `$AM_OUTBOX/<資料夾>/<檔>`）：`name` 是相對路徑（`報價_Q-1/報價單.pdf`，以 `/` 分段）。fd-bound 往下走（逐層 `openat(O_NOFOLLOW)`，不跟符號連結，符號連結目錄與符號連結檔都不列、硬連結不列），深度上限 32 層、總項目數上限 200,000；點開頭的隱藏項目（資料夾名也算）整個略過，每個檔各自算自己的 `expires_at`。新的排前面，最多 300 筆。
 - agy 產圖（SPEC §12a.13，#2215）：這顆 bot 尚未過期的產圖也列在 `files` 裡，`source:"agy"`，`name` 為 `agy-images/<sha256>.<ext>`，`expires_at`＝收進來後 1 小時（與 outbox 相同）。下載用 `GET /api/bots/{id}/outbox/file?path=agy-images/<sha256>.<ext>`；不在產圖區、已過期、或副檔名與內容型別不符一律 404。
 - 分享用 bot（SPEC §20.5）：outbox 走分享保留政策（14 天、500 MiB／1000 檔，超過從最舊刪），回 `ttl_secs:null`、`kept:true`、`keep_days:14`，每個檔 `expires_at`／`remaining_secs` 為 `null`，另回
   `share_usage:{bytes, files, truncated, cap:{bytes:524288000, files:1000}, keep_days:14}`（整棵 outbox 的用量，不受上面 300 筆列表上限影響；`truncated:true` 表示樹太大、數字是下限）。
 - `expires_at` = mtime 與 ctime（檔案搬進 outbox 的時間）較晚的那個 + `ttl_secs`（`modified` 仍是 mtime）；`remaining_secs` 是回應當下還剩幾秒，到期是 0（AGM 的 `com.agm.outbox-gc` 每 10 分鐘才清一次，0 的檔案還會出現一下）。前端從回應那一刻往下扣，不拿瀏覽器時鐘比 `expires_at`。
-- **一律不列**：隱藏檔、資料庫與旁檔（檔名含 `.sqlite`，或 `.db` 結尾／`.db-`／`.db.`）、金鑰與憑證（`.pem` `.key` `.p12` `.pfx` `.jks` `.keystore` `.ppk` `.kdbx` `.env` `.token` `.keychain`、`id_rsa*` 等，以及 `auth.json`、`credentials.json`、`application_default_credentials.json`、`hosts.yml`、`ui-token`），以及檔頭是 `SQLite format 3` 或 PEM 私鑰的檔案。規則本來就禁止放這些，這是第二道。
+- **一律不列**：點開頭的隱藏檔（含 `.am-share-keep` 等內部標記）。金鑰／憑證／DB 的檔名與檔頭黑名單已於 2026-12-08 依使用者指示移除。
 - 目錄不存在（還沒寫過、被清理收掉）→ `200` 空清單。bot 不存在 404。
-- **遠端主機的 bot**：outbox 在那台機器上（`~/<remote root>/outbox/<bot_id>/`），daemon 走 ssh 列，回應多一個 `host`；列一般檔（含子資料夾裡的：`name` 為相對路徑，深度上限同本機，不進符號連結目錄），symlink／hardlink 與私鑰／憑證／DB 一樣不列；列表與下載都從已驗證的 fd 讀，硬連結要求 link count 為 1；macOS 的 `lsof` 驗證使用實際開啟 fd 的 shell PID（含管線子 shell）；列表時順手刪掉超過 `ttl_secs` 的檔（遠端沒有 AGM 的 gc）。outbox 是符號連結 → `reason:"outbox_untrusted"`；連不上那台 → `200 {"files":[],"ttl_secs":3600,"reason":"outbox_remote_unreachable","host":…}`。舊版 daemon 回的 `reason:"outbox_remote"` 已不再出現。
+- **遠端主機的 bot**：outbox 在那台機器上（`~/<remote root>/outbox/<bot_id>/`），daemon 走 ssh 列，回應多一個 `host`；列一般檔（含子資料夾裡的：`name` 為相對路徑，深度上限同本機，不進符號連結目錄），symlink／hardlink 與隱藏檔不列；列表與下載都從已驗證的 fd 讀，硬連結要求 link count 為 1；macOS 的 `lsof` 驗證使用實際開啟 fd 的 shell PID（含管線子 shell）；列表時順手刪掉超過 `ttl_secs` 的檔（遠端沒有 AGM 的 gc）。outbox 是符號連結 → `reason:"outbox_untrusted"`；連不上那台 → `200 {"files":[],"ttl_secs":3600,"reason":"outbox_remote_unreachable","host":…}`。舊版 daemon 回的 `reason:"outbox_remote"` 已不再出現。
 - 本機的 `outbox` 或 `<bot_id>` 是符號連結、擁有者跟資料目錄不同，或遠端 outbox 路徑任一元件是符號連結、無法列舉或清單回應缺少完整協定標記 → `200 {"files":[],"ttl_secs":3600,"reason":"outbox_untrusted"}`，下載 404：界線不能跟著連結搬到別處（例如 `~/.codex`），也不把遠端讀取失敗或截斷輸出當成空清單。
 
 ### `GET /api/bots/{id}/outbox/file?path=<相對路徑>`

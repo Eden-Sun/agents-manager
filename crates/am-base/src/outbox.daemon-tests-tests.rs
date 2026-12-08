@@ -1,15 +1,17 @@
 
-    /// 串流下載：黑名單檔頭與超大檔在送出前就擋下（只看檔頭／fstat，不整份讀進記憶體）。
+    /// 串流下載：隱藏檔與超大檔在送出前就擋下，金鑰檔名與 PEM 檔頭照常放行。
     #[tokio::test]
-    async fn share_file_stream_rejects_withheld_head_and_oversize_without_buffering() {
+    async fn share_file_stream_rejects_hidden_and_oversize_without_buffering() {
         let env = crate::testing::env().await;
         let bot = crate::testing::claude_bot(&env.app, &env.project_id, "alfa").await;
         let outbox = ensure(&env.app.data_dir, &bot.id).unwrap();
 
+        std::fs::write(outbox.join(".hidden"), b"secret").unwrap();
+        assert!(matches!(share_file_stream(&env.app, &bot.id, ".hidden").await, Err(ShareFileError::NotFound)));
         std::fs::write(outbox.join("notes.txt"), b"-----BEGIN RSA PRIVATE KEY-----\nabc\n-----END RSA PRIVATE KEY-----\n").unwrap();
-        assert!(matches!(share_file_stream(&env.app, &bot.id, "notes.txt").await, Err(ShareFileError::NotFound)));
+        assert_eq!(share_file_stream(&env.app, &bot.id, "notes.txt").await.unwrap().status(), StatusCode::OK);
         std::fs::write(outbox.join("key.pem"), b"-----BEGIN PRIVATE KEY-----\nabc\n").unwrap();
-        assert!(matches!(share_file_stream(&env.app, &bot.id, "key.pem").await, Err(ShareFileError::NotFound)));
+        assert_eq!(share_file_stream(&env.app, &bot.id, "key.pem").await.unwrap().status(), StatusCode::OK);
 
         let f = std::fs::File::create(outbox.join("huge.bin")).unwrap();
         f.set_len(MAX_BYTES + 1).unwrap();
@@ -97,9 +99,9 @@
         std::fs::remove_dir_all(&base).unwrap();
     }
 
-    /// 資料庫、金鑰、隱藏檔不管名字怎麼取都不列、不給下載；一般檔案照常。
+    /// 僅點開頭隱藏檔不列、不給下載；資料庫、金鑰、憑證與一般檔案照常放行。
     #[test]
-    fn databases_and_keys_are_never_listed_or_served() {
+    fn only_hidden_files_are_withheld_and_keys_or_dbs_are_served() {
         let base = scratch("withheld");
         let root = base.join("outbox");
         std::fs::create_dir_all(root.join(".secret")).unwrap();
@@ -124,10 +126,13 @@
 
         let fd = trusted_open::open_bound_dir(&root, &[], None).unwrap();
         let listed: Vec<String> = scan(&fd, 0).iter().map(|f| f["name"].as_str().unwrap().to_string()).collect();
-        assert_eq!(listed, vec!["report.md".to_string()], "只剩一般檔案");
-        assert!(servable(&root, "report.md").is_some());
-        for p in ["migrate-check.sqlite3", "bak1644.db", "bak1644.db-wal", "agents-manager.sqlite3.bak-20260916", "innocent.bin", "server.pem", "notes.txt", "id_ed25519", "prod.env", ".env", ".secret/plain.txt", "auth.json", "application_default_credentials.json", "hosts.yml", "ui-token", "gh.token"] {
-            assert!(servable(&root, p).is_none(), "{p} 不能下載");
+        for hidden in [".env", ".secret/plain.txt"] {
+            assert!(!listed.contains(&hidden.to_string()), "{hidden} 不該列出");
+            assert!(servable(&root, hidden).is_none(), "{hidden} 不能下載");
+        }
+        for allowed in ["report.md", "migrate-check.sqlite3", "bak1644.db", "bak1644.db-wal", "agents-manager.sqlite3.bak-20260916", "innocent.bin", "server.pem", "notes.txt", "id_ed25519", "prod.env", "auth.json", "application_default_credentials.json", "hosts.yml", "ui-token", "gh.token"] {
+            assert!(listed.contains(&allowed.to_string()), "{allowed} 應列出");
+            assert!(servable(&root, allowed).is_some(), "{allowed} 應可下載");
         }
         std::fs::remove_dir_all(&base).unwrap();
     }
@@ -327,14 +332,16 @@
         let (status, bytes) = body(list(State(env.app.clone()), UrlPath(bot.id.clone())).await.unwrap()).await;
         assert_eq!(status, StatusCode::OK);
         let v: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
-        let names: Vec<&str> = v["files"].as_array().unwrap().iter().map(|f| f["name"].as_str().unwrap()).collect();
-        assert_eq!(names, vec!["report.md"], "符號連結與 DB 都不列：{v}");
+        let mut names: Vec<&str> = v["files"].as_array().unwrap().iter().map(|f| f["name"].as_str().unwrap()).collect();
+        names.sort_unstable();
+        assert_eq!(names, vec!["dump.sqlite3", "report.md"], "符號連結不列，DB 照常列出：{v}");
         assert_eq!(v["ttl_secs"], json!(TTL_SECS));
         assert!(v["files"][0]["remaining_secs"].as_u64().unwrap() > TTL_SECS - 60);
 
         let (status, bytes) = get_file(&env.app, &bot.id, "report.md").await;
         assert_eq!((status, bytes.as_slice()), (StatusCode::OK, &b"# for you"[..]));
-        for p in ["w1.py", scratchpad.join("w1.py").to_str().unwrap(), "../../../claude-501", "dump.sqlite3"] {
+        assert_eq!(get_file(&env.app, &bot.id, "dump.sqlite3").await.0, StatusCode::OK);
+        for p in ["w1.py", scratchpad.join("w1.py").to_str().unwrap(), "../../../claude-501"] {
             assert_eq!(get_file(&env.app, &bot.id, p).await.0, StatusCode::NOT_FOUND, "{p}");
         }
         assert_eq!(scratchpad_gone().await.into_response().status(), StatusCode::NOT_FOUND);
@@ -539,9 +546,13 @@
         let deep_rel = deep_path.strip_prefix(&root).unwrap().join("too_deep.txt");
         assert!(servable(&root, deep_rel.to_str().unwrap()).is_none(), "超過深度上限不可下載");
 
-        for withheld in ["sub/id_rsa", "sub/auth.json", "sub/data.sqlite3", "sub/disguised.bin", "sub/.hidden", ".hidden_dir/file.txt", "id_rsa/file.txt"] {
-            assert!(!names.contains(&withheld.to_string()), "{withheld} 不該列出: {names:?}");
-            assert!(servable(&root, withheld).is_none(), "{withheld} 不可下載");
+        for hidden in ["sub/.hidden", ".hidden_dir/file.txt"] {
+            assert!(!names.contains(&hidden.to_string()), "{hidden} 不該列出: {names:?}");
+            assert!(servable(&root, hidden).is_none(), "{hidden} 不可下載");
+        }
+        for allowed in ["sub/id_rsa", "sub/auth.json", "sub/data.sqlite3", "sub/disguised.bin", "id_rsa/file.txt"] {
+            assert!(names.contains(&allowed.to_string()), "{allowed} 應列出: {names:?}");
+            assert!(servable(&root, allowed).is_some(), "{allowed} 應可下載");
         }
 
         assert_eq!(servable(&root, "sub/report.pdf"), Some(b"%PDF-1.4".to_vec()));
@@ -642,12 +653,14 @@
     }
 
     #[tokio::test]
-    async fn file_for_refuses_withheld_or_oversize_files_before_sending() {
+    async fn file_for_refuses_hidden_or_oversize_files_before_sending() {
         let env = crate::testing::env().await;
         let bot = crate::testing::claude_bot(&env.app, &env.project_id, "stream refuse").await;
         let outbox = ensure(&env.app.data_dir, &bot.id).unwrap();
+        std::fs::write(outbox.join(".hidden"), b"no").unwrap();
+        assert!(matches!(file(State(env.app.clone()), UrlPath(bot.id.clone()), q(".hidden")).await, Err(LcError::NotFound(_))));
         std::fs::write(outbox.join("key.pem"), b"-----BEGIN PRIVATE KEY-----\nabc\n").unwrap();
-        assert!(matches!(file(State(env.app.clone()), UrlPath(bot.id.clone()), q("key.pem")).await, Err(LcError::NotFound(_))));
+        assert_eq!(file(State(env.app.clone()), UrlPath(bot.id.clone()), q("key.pem")).await.unwrap().status(), StatusCode::OK);
         let f = std::fs::File::create(outbox.join("huge.bin")).unwrap();
         f.set_len(MAX_BYTES + 1).unwrap();
         drop(f);

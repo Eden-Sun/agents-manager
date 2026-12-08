@@ -1,7 +1,6 @@
 package outbox
 
 import (
-	"bytes"
 	"path/filepath"
 	"strings"
 	"unicode/utf8"
@@ -39,37 +38,11 @@ func asciiLower(s string) string {
 }
 
 func withheldName(name string) bool {
-	if strings.HasPrefix(name, ".") {
-		return true
-	}
-	if strings.Contains(name, ".sqlite") || strings.HasSuffix(name, ".db") || strings.Contains(name, ".db-") || strings.Contains(name, ".db.") {
-		return true
-	}
-	for _, ext := range []string{".pem", ".key", ".p12", ".pfx", ".jks", ".keystore", ".ppk", ".kdbx", ".env", ".token", ".keychain", ".keychain-db"} {
-		if strings.HasSuffix(name, ext) {
-			return true
-		}
-	}
-	switch name {
-	case "auth.json", "credentials.json", "application_default_credentials.json", "hosts.yml", "ui-token":
-		return true
-	}
-	for _, k := range []string{"id_rsa", "id_ed25519", "id_ecdsa", "id_dsa"} {
-		if strings.HasPrefix(name, k) {
-			return true
-		}
-	}
-	return false
+	return strings.HasPrefix(name, ".")
 }
 
-func contentIsWithheld(head []byte) bool {
-	if len(head) > 64 {
-		head = head[:64]
-	}
-	if bytes.HasPrefix(head, []byte("SQLite format 3\x00")) {
-		return true
-	}
-	return bytes.HasPrefix(head, []byte("-----BEGIN")) && bytes.Contains(head, []byte("PRIVATE KEY"))
+func contentIsWithheld(_ []byte) bool {
+	return false
 }
 
 func safeComponents(rel string) ([]string, bool) {

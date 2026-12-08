@@ -581,8 +581,9 @@ fn outbox_frames(lines: &[&str]) -> Vec<u8> {
 }
 
 #[test]
-fn remote_outbox_withholds_uppercase_secret_names() {
+fn remote_outbox_withholds_only_hidden_names() {
     let out = outbox_frames(&[
+        "10 1 1\t00\t.hidden",
         "10 1 1\t00\tID_RSA",
         "10 1 1\t00\tKey.PEM",
         "10 1 1\t00\tAUTH.JSON",
@@ -590,17 +591,20 @@ fn remote_outbox_withholds_uppercase_secret_names() {
     ]);
     let listed = parse_outbox_list(&out, 0).unwrap();
     let names: Vec<&str> = listed.iter().map(|f| f["name"].as_str().unwrap()).collect();
-    assert_eq!(names, vec!["ok.txt"]);
+    assert_eq!(names, vec!["AUTH.JSON", "ID_RSA", "Key.PEM", "ok.txt"]);
 }
 
 #[tokio::test]
-async fn remote_outbox_download_refuses_uppercase_secret_names() {
+async fn remote_outbox_download_allows_keys_and_refuses_hidden() {
     let scratch = test_dirs::scratch_dir("rfs-upper-secret");
     let site = make_test_remote_site(&scratch, "host-upper-secret-1");
     fs::write(Path::new(&site.outbox).join("SECRET.PEM"), b"hi").unwrap();
+    fs::write(Path::new(&site.outbox).join(".hidden"), b"no").unwrap();
 
-    assert!(matches!(site.outbox_stream("SECRET.PEM", 100).await, Err(ShareFileError::NotFound)));
-    assert!(matches!(site.outbox_read("SECRET.PEM", 100).await, Err(ShareFileError::NotFound)));
+    assert!(site.outbox_stream("SECRET.PEM", 100).await.is_ok());
+    assert!(site.outbox_read("SECRET.PEM", 100).await.is_ok());
+    assert!(matches!(site.outbox_stream(".hidden", 100).await, Err(ShareFileError::NotFound)));
+    assert!(matches!(site.outbox_read(".hidden", 100).await, Err(ShareFileError::NotFound)));
 }
 
 #[tokio::test]

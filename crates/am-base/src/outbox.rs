@@ -247,32 +247,14 @@ pub fn open_trusted_dir(data_dir: &Path, dir: &Path) -> Result<Option<std::fs::F
     }
 }
 
-/// 不列、不給下載的檔案（2a96096 的黑名單，在 outbox 上保留當第二道：規則本來就禁止放這些，放了也拿不走）。
-/// 先看名字（隱藏檔、資料庫與它的旁檔、金鑰與憑證），名字看不出來的再看開頭幾個位元組（改過副檔名的 SQLite、PEM 私鑰，
-/// 見 [`content_is_withheld`]，[`scan`] 與 [`file`] 都是讀已經開好的 fd，不重新用路徑名字 open）。
+/// 不列、不給下載的檔名（只擋點開頭的隱藏檔／內部標記檔如 `.am-share-keep`）。
 pub fn withheld_name(name: &str) -> bool {
-    if name.starts_with('.') {
-        return true;
-    }
-    if name.contains(".sqlite") || name.ends_with(".db") || name.contains(".db-") || name.contains(".db.") {
-        return true;
-    }
-    const KEYS: [&str; 12] =
-        [".pem", ".key", ".p12", ".pfx", ".jks", ".keystore", ".ppk", ".kdbx", ".env", ".token", ".keychain", ".keychain-db"];
-    const CREDENTIAL_FILES: [&str; 5] = ["auth.json", "credentials.json", "application_default_credentials.json", "hosts.yml", "ui-token"];
-    KEYS.iter().any(|ext| name.ends_with(ext))
-        || CREDENTIAL_FILES.contains(&name)
-        || ["id_rsa", "id_ed25519", "id_ecdsa", "id_dsa"].iter().any(|k| name.starts_with(k))
+    name.starts_with('.')
 }
 
-/// 內容判斷本體，吃已經讀進來的位元組：[`scan`]（列表，開 [`trusted_open::open_entry_in`] 讀檔頭）與
-/// [`file`]（下載，見 [`open_outbox_entry`] 的呼叫端）都用同一個 fd 讀出來的內容餵這裡，不重新用路徑名字 open。
-pub fn content_is_withheld(head: &[u8]) -> bool {
-    let head = &head[..head.len().min(64)];
-    if head.starts_with(b"SQLite format 3\0") {
-        return true;
-    }
-    head.starts_with(b"-----BEGIN") && head.windows(11).any(|w| w == b"PRIVATE KEY")
+/// 保留介面相容；outbox 不再依檔頭內容封鎖檔案（使用者 2026-12-08 裁示移除金鑰／憑證／DB 禁放清單）。
+pub fn content_is_withheld(_head: &[u8]) -> bool {
+    false
 }
 
 /// `requested` 解成安全的相對 component 鏈：絕對路徑必須落在 `root` 底下（字串比對，不 canonicalize——

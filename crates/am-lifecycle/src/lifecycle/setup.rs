@@ -1410,7 +1410,7 @@ PATH 上的 herdr 會補 `-p`、`--no-daemon`、`-c project_doc_max_bytes=0`：*
 - **結束就關**：工作做完、或收掉子 agent 之前，**必須先** `agent-browser --session $AM_AGENT_NAME close`。\
 瀏覽器留著不關，RAM 就是這樣被吃光的。\n\
 - **登入態**（使用者 2026-10-15）：使用者要你登入時可以照做；使用者也可以在自己的環境用 agent-browser 登入，\
-再把登入態（`--state` 檔、cookie、session）交給你的 session 接著執行。登入態檔算憑證：**禁止**放 scratchpad、`$AM_OUTBOX` 或 repo，用完就刪。\n\
+再把登入態（`--state` 檔、cookie、session）交給你的 session 接著執行。登入態檔算憑證：**禁止**放 scratchpad 或 repo，用完就刪。\n\
 \n\
 背景工作（同樣是硬規則，使用者 2026-10-31，issue #2048 #2050）：\n\
 \n\
@@ -1425,7 +1425,7 @@ PATH 上的 herdr 會補 `-p`、`--no-daemon`、`-c project_doc_max_bytes=0`：*
 - **要交給使用者的檔案一律放 `$AM_OUTBOX`**（`~/.config/agents-manager/outbox/<AM_BOT_ID>/`）。寫之前**必須先** `mkdir -p \"$AM_OUTBOX\"`（空目錄會被清掉）。\
 放進去 **1 小時後自動刪除**；要長期保留的放 repo 或 `reports/`。遠端主機的 bot 也有 `$AM_OUTBOX`（在那台機器上，網頁一樣列得到）。\
 `$AM_OUTBOX` 沒有值時**禁止**改放 scratchpad，直接在對話裡講清楚檔案在哪台機器的哪個路徑。\n\
-- **私鑰、憑證、DB 一律禁止放進 scratchpad 或 `$AM_OUTBOX`**（`.pem`、`.key`、`.p12`、`.env`、`*.sqlite*`、`*.db`、DB 複本、瀏覽器 profile）。\
+- **私鑰、憑證、DB 一律禁止放進 scratchpad**（瀏覽器 profile 亦同）。\
 驗證要用 DB 複本時，做完**必須當下刪掉**。\n\
 \n\
 CLI 登入／OAuth（同樣是硬規則，使用者 2026-10-03 裁示）：\n\

@@ -168,9 +168,10 @@ func TestHardLinkedFileRefused(t *testing.T) {
 	}
 }
 
-func TestWithheldNamesAndContentNeverListedOrServed(t *testing.T) {
+func TestOnlyHiddenFilesAreWithheldKeysAndDBAllowed(t *testing.T) {
 	dataDir, outboxDir := setup(t)
-	for _, n := range []string{"auth.json", "x.sqlite", "y.db", "k.pem", ".env", "id_rsa.txt"} {
+	allowed := []string{"auth.json", "id_rsa.txt", "k.pem", "key.txt", "ok.txt", "renamed.txt", "x.sqlite", "y.db"}
+	for _, n := range []string{"auth.json", "x.sqlite", "y.db", "k.pem", ".env", ".hidden", "id_rsa.txt"} {
 		write(t, filepath.Join(outboxDir, n), "body")
 	}
 	write(t, filepath.Join(outboxDir, "renamed.txt"), "SQLite format 3\x00rest")
@@ -180,25 +181,29 @@ func TestWithheldNamesAndContentNeverListedOrServed(t *testing.T) {
 	if !ok {
 		t.Fatal("list failed")
 	}
-	if got := names(l.Files); len(got) != 1 || got[0] != "ok.txt" {
-		t.Fatalf("listed %v", got)
+	got := names(l.Files)
+	if len(got) != len(allowed) {
+		t.Fatalf("listed %v, want %v", got, allowed)
 	}
-	for _, n := range []string{"auth.json", "x.db", "k.pem"} {
-		if f, _, ok := OpenDownload(dataDir, "bot1", n); ok {
-			f.Close()
-			t.Fatalf("%s served", n)
+	for _, n := range allowed {
+		if !contains(got, n) {
+			t.Fatalf("missing %s in %v", n, got)
 		}
-	}
-	for _, n := range []string{"renamed.txt", "key.txt"} {
 		f, _, ok := OpenDownload(dataDir, "bot1", n)
 		if !ok {
-			continue
+			t.Fatalf("%s not served", n)
 		}
-		if _, ok := DownloadSize(f); ok {
+		if _, ok := DownloadSize(f); !ok {
 			f.Close()
-			t.Fatalf("%s content served", n)
+			t.Fatalf("%s content rejected", n)
 		}
 		f.Close()
+	}
+	for _, hidden := range []string{".env", ".hidden"} {
+		if f, _, ok := OpenDownload(dataDir, "bot1", hidden); ok {
+			f.Close()
+			t.Fatalf("hidden %s served", hidden)
+		}
 	}
 }
 
@@ -411,11 +416,15 @@ func TestDeleteRejectsLinksAndNeverUnlinksAReplacement(t *testing.T) {
 	}
 }
 
-func TestDeleteRefusesWithheldAndHardLinked(t *testing.T) {
+func TestDeleteAllowsFormerWithheldAndRefusesHiddenOrHardLinked(t *testing.T) {
 	dataDir, outboxDir := setup(t)
 	write(t, filepath.Join(outboxDir, "renamed.txt"), "SQLite format 3\x00x")
-	if DeleteLocal(dataDir, "bot1", "renamed.txt") {
-		t.Fatal("withheld file deleted")
+	if !DeleteLocal(dataDir, "bot1", "renamed.txt") {
+		t.Fatal("former withheld file not deleted")
+	}
+	write(t, filepath.Join(outboxDir, ".secret"), "hidden")
+	if DeleteLocal(dataDir, "bot1", ".secret") {
+		t.Fatal("hidden file deleted")
 	}
 	write(t, filepath.Join(outboxDir, "h.txt"), "ok")
 	if err := os.Link(filepath.Join(outboxDir, "h.txt"), filepath.Join(dataDir, "h2.txt")); err != nil {

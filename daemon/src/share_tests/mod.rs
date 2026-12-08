@@ -1118,8 +1118,8 @@ async fn uploads_are_checked_by_name_size_and_content() {
     let up = |name: &str, data: Vec<u8>| c.post(format!("{base}/s/{token}/api/upload")).query(&[("name", name)]).header("Content-Type", "image/png").body(data).send();
     for (name, data, status) in [
         (".env", b"A=1".to_vec(), 400),
-        ("id_rsa", b"x".to_vec(), 400),
-        ("db.sqlite3", b"x".to_vec(), 400),
+        ("id_rsa", b"x".to_vec(), 415),
+        ("db.sqlite3", b"x".to_vec(), 415),
         ("...", b"x".to_vec(), 400),
         ("run.exe", b"MZ\x90\0".to_vec(), 415),
         ("photo.png", b"<script>alert(1)</script>".to_vec(), 415),
@@ -1206,8 +1206,9 @@ async fn downloads_come_only_from_the_bots_outbox_as_attachments() {
     let base = serve(portal::router(e.app.clone())).await;
     let c = client();
     let list: Value = c.get(format!("{base}/s/{token}/api/files")).send().await.unwrap().json().await.unwrap();
-    let names: Vec<&str> = list["files"].as_array().unwrap().iter().filter_map(|f| f["name"].as_str()).collect();
-    assert_eq!(names, vec!["report.html"], "金鑰類不列：{list}");
+    let mut names: Vec<&str> = list["files"].as_array().unwrap().iter().filter_map(|f| f["name"].as_str()).collect();
+    names.sort_unstable();
+    assert_eq!(names, vec!["report.html", "server.pem", "x.txt"], "{list}");
     assert!(!list.to_string().contains(&*e.app.data_dir.to_string_lossy()), "不給目錄路徑");
     assert!(list["files"][0]["modified_at"].as_str().is_some_and(|t| t.ends_with('Z')), "{list}");
     let r = c.get(format!("{base}/s/{token}/api/files/report.html")).send().await.unwrap();
@@ -1215,9 +1216,13 @@ async fn downloads_come_only_from_the_bots_outbox_as_attachments() {
     assert!(r.headers()["content-disposition"].to_str().unwrap().starts_with("attachment"));
     assert_eq!(r.headers()["content-type"], "application/octet-stream");
     assert_eq!(r.headers()["x-content-type-options"], "nosniff");
+    for allowed in ["server.pem", "x.txt"] {
+        let r = c.get(format!("{base}/s/{token}/api/files/{allowed}")).send().await.unwrap();
+        assert_eq!(r.status(), 200, "{allowed}");
+    }
     let r = c.get(format!("{base}/s/{token}/api/files/missing.txt")).send().await.unwrap();
     assert_eq!(r.status(), 404, "真正不存在的檔案仍是 not_found");
-    for bad in ["server.pem", "x.txt", "..%2Fui-token", "%2E%2E%2F%2E%2E%2Fui-token", ".hidden"] {
+    for bad in ["..%2Fui-token", "%2E%2E%2F%2E%2E%2Fui-token", ".hidden"] {
         let r = c.get(format!("{base}/s/{token}/api/files/{bad}")).send().await.unwrap();
         assert_eq!(r.status(), 404, "{bad}");
     }
@@ -1760,7 +1765,7 @@ fn upload_names_are_cleaned_and_attachments_split_back_out() {
     assert_eq!(portal::clean_upload_name("C:\\Users\\me\\a b.txt").as_deref(), Some("a b.txt"));
     assert_eq!(portal::clean_upload_name("x;rm -rf $HOME.md").as_deref(), Some("x_rm -rf _HOME.md"));
     assert_eq!(portal::clean_upload_name("evil\u{202e}gnp.txt").as_deref(), Some("evil_gnp.txt"));
-    for bad in ["", ".bashrc", "..", "a/", "key.pem", "prod.db", "secrets.env", &"a".repeat(121)] {
+    for bad in ["", ".bashrc", "..", "a/", &"a".repeat(121)] {
         assert_eq!(portal::clean_upload_name(bad), None, "{bad}");
     }
     assert!(!portal::stored_name_ok("notes.txt"), "一定是 <ulid>-<名字>");

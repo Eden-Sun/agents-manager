@@ -88,9 +88,6 @@ def delete(root, relative):
             info = os.fstat(fd)
             if not regular(info) or identity(info) != identity(before):
                 return "changed"
-            head = os.read(fd, 64)
-            if head.startswith(b"SQLite format 3\0") or (head.startswith(b"-----BEGIN") and b"PRIVATE KEY" in head):
-                return "untrusted"
             result = capture(parent, name, info)
         finally:
             os.close(fd)

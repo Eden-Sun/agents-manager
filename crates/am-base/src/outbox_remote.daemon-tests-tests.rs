@@ -168,17 +168,17 @@
     }
 
     #[test]
-    fn the_listing_drops_secrets_and_sorts_newest_first() {
+    fn the_listing_drops_hidden_and_sorts_newest_first() {
         let pem = "-----BEGIN PRIVATE KEY-----".bytes().map(|b| format!("{b:02x}")).collect::<String>();
         let sqlite = "SQLite format 3\0".bytes().map(|b| format!("{b:02x}")).collect::<String>();
         let out = format!(
-            "AM_OUTBOX_OK\n10 1000\t68656c6c6f\treport.md\n20 2000\t00\tshot.png\n5 3000\t{pem}\tlooks-innocent.txt\n5 3000\t{sqlite}\tdata.bin\n7 3000\t00\tid_rsa\n9 3000\t00\tprod.sqlite3\nbroken line\nAM_OUTBOX_DONE\n"
+            "AM_OUTBOX_OK\n10 1000\t68656c6c6f\treport.md\n20 2000\t00\tshot.png\n5 3000\t{pem}\tlooks-innocent.txt\n5 3000\t{sqlite}\tdata.bin\n7 3000\t00\tid_rsa\n9 3000\t00\tprod.sqlite3\n4 3000\t00\t.hidden\nbroken line\nAM_OUTBOX_DONE\n"
         );
         let files = parse_list(&out, 2500).unwrap();
         let names: Vec<&str> = files.iter().map(|f| f["name"].as_str().unwrap()).collect();
-        assert_eq!(names, ["shot.png", "report.md"]);
-        assert_eq!(files[0]["remaining_secs"], json!(2000 + TTL_SECS - 2500));
-        assert_eq!(files[1]["expires_at"], json!(1000 + TTL_SECS));
+        assert_eq!(names, ["data.bin", "id_rsa", "looks-innocent.txt", "prod.sqlite3", "shot.png", "report.md"]);
+        assert_eq!(files[4]["remaining_secs"], json!(2000 + TTL_SECS - 2500));
+        assert_eq!(files[5]["expires_at"], json!(1000 + TTL_SECS));
         assert!(parse_list("AM_OUTBOX_UNTRUSTED\n", 0).is_none());
         assert!(parse_list("", 0).is_none(), "沒有確認字就不當成成功");
         assert_eq!(parse_list("AM_OUTBOX_OK\nAM_OUTBOX_DONE\n", 0).unwrap().len(), 0);
@@ -237,7 +237,7 @@
         assert_eq!(files.len(), 1, "a nested relative path is a legitimate outbox entry: {files:?}");
         assert_eq!(files[0]["name"], "private/report.md");
         let too_deep = vec!["d"; crate::outbox::WALK_MAX_DEPTH + 1].join("/") + "/f.txt";
-        for bad in ["../report.md", "a/../report.md", "/etc/passwd", "a//b.md", "a/.hidden/b.md", ".env", "a/id_rsa", "a/key.pem", "a/", too_deep.as_str()] {
+        for bad in ["../report.md", "a/../report.md", "/etc/passwd", "a//b.md", "a/.hidden/b.md", ".env", "a/", too_deep.as_str()] {
             let files = parse_list(&rec(bad), 1_000).unwrap();
             assert!(files.is_empty(), "{bad:?} must not be accepted as an outbox entry: {files:?}");
         }
@@ -274,7 +274,10 @@
         assert_eq!(safe_name(d, &format!("{d}/report.md")), Some("report.md"));
         assert_eq!(safe_name(d, "sub/x.txt"), Some("sub/x.txt"));
         assert_eq!(safe_name(d, &format!("{d}/sub/x.txt")), Some("sub/x.txt"));
-        for bad in ["../x", "sub/../x", "sub/.hidden", ".env", "", "/etc/passwd", "key.pem", "a\nb", "prod.sqlite3", "sub/id_rsa"] {
+        assert_eq!(safe_name(d, "key.pem"), Some("key.pem"));
+        assert_eq!(safe_name(d, "prod.sqlite3"), Some("prod.sqlite3"));
+        assert_eq!(safe_name(d, "sub/id_rsa"), Some("sub/id_rsa"));
+        for bad in ["../x", "sub/../x", "sub/.hidden", ".env", "", "/etc/passwd", "a\nb"] {
             assert_eq!(safe_name(d, bad), None, "{bad:?}");
         }
     }
@@ -1000,7 +1003,7 @@ exit 1
         assert!(names.contains(&"sub/report.pdf".to_string()), "sub/report.pdf listed: {names:?}");
         assert!(names.contains(&"sub/nested/data.csv".to_string()), "sub/nested/data.csv listed: {names:?}");
         assert!(!names.iter().any(|n| n.starts_with("sym_dir")), "symlink dir not listed: {names:?}");
-        assert!(!names.contains(&"sub/id_rsa".to_string()), "withheld sub/id_rsa not listed: {names:?}");
+        assert!(names.contains(&"sub/id_rsa".to_string()), "sub/id_rsa listed: {names:?}");
 
         let out = run_download(&d, "sub/report.pdf", "");
         assert_eq!(served(&out), Some(b"%PDF-1.4".to_vec()));
@@ -1121,13 +1124,13 @@ exit 1
     }
 
     #[tokio::test]
-    async fn a_remote_missing_or_withheld_file_is_not_found() {
+    async fn a_remote_missing_file_is_not_found_and_sqlite_head_is_served() {
         let (_e, t) = host_with_reply("missing", b"AM_OUTBOX_MISSING\n".to_vec()).await;
         assert!(matches!(file(t, "f.bin", false).await, Err(LcError::NotFound(_))));
         let mut secret = b"SQLite format 3\0".to_vec();
         secret.extend_from_slice(&[0u8; 48]);
         let (_e, t) = host_with_reply("withheld", reply_for(secret.len(), &secret)).await;
-        assert!(matches!(file(t, "f.bin", false).await, Err(LcError::NotFound(_))));
+        assert_eq!(file(t, "f.bin", false).await.unwrap().status(), StatusCode::OK);
     }
 
     /// 回應拿著的時候名額一直被佔住；client 不要了（drop body）名額就還回去。

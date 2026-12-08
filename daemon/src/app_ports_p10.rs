@@ -239,7 +239,7 @@ mod tests {
         std::fs::write(root.join("private.txt"), b"SQLite format 3\0").unwrap();
         std::os::unix::fs::symlink(root.join("keep.txt"), root.join("link.txt")).unwrap();
         std::os::unix::fs::symlink(&nested, root.join("linked-dir")).unwrap();
-        for path in ["../keep.txt", "/keep.txt", "reports/../keep.txt", "link.txt", "linked-dir/summary.txt ", "private.txt", ".am-share-keep", "reports"] {
+        for path in ["../keep.txt", "/keep.txt", "reports/../keep.txt", "link.txt", "linked-dir/summary.txt ", ".am-share-keep", "reports"] {
             let result = delete_outbox(&e.app, &bot.id, path).await;
             assert!(result.status().is_client_error(), "{path}: {}", result.status());
         }
@@ -249,7 +249,8 @@ mod tests {
         );
         assert!(!root.join("reports").exists());
         assert!(root.join("keep.txt").exists());
-        assert!(root.join("private.txt").exists());
+        assert_eq!(delete_outbox(&e.app, &bot.id, "private.txt").await.status(), StatusCode::NO_CONTENT);
+        assert!(!root.join("private.txt").exists());
         assert_eq!(delete_outbox(&e.app, &bot.id, "keep.txt").await.status(), StatusCode::NO_CONTENT);
         let result = delete_outbox(&e.app, &bot.id, "keep.txt").await;
         assert_eq!(result.status(), StatusCode::NOT_FOUND);
