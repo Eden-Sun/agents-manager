@@ -1,0 +1,146 @@
+package ports
+
+import (
+	"context"
+	"encoding/json"
+	"time"
+)
+
+type HerdrPong struct {
+	OK      bool   `json:"ok"`
+	Version string `json:"version"`
+}
+
+type HerdrPaneInfo struct {
+	ID          string  `json:"id"`
+	WorkspaceID string  `json:"workspace_id"`
+	TabID       string  `json:"tab_id"`
+	Label       string  `json:"label"`
+	Cwd         string  `json:"cwd"`
+	Dead        bool    `json:"dead"`
+	PID         *int64  `json:"pid,omitempty"`
+	ExitCode    *int32  `json:"exit_code,omitempty"`
+	Agent       *string `json:"agent,omitempty"`
+}
+
+type HerdrAgentInfo struct {
+	Name        string `json:"name"`
+	Kind        string `json:"kind"`
+	PaneID      string `json:"pane_id"`
+	WorkspaceID string `json:"workspace_id"`
+	TabID       string `json:"tab_id"`
+	Status      string `json:"status"`
+}
+
+type HerdrPaneRead struct {
+	Text     string `json:"text"`
+	TailHash string `json:"tail_hash,omitempty"`
+}
+
+type HerdrLayoutPane struct {
+	PaneID string `json:"pane_id"`
+	X      uint32 `json:"x"`
+	Y      uint32 `json:"y"`
+	Cols   uint32 `json:"cols"`
+	Rows   uint32 `json:"rows"`
+}
+
+type HerdrProcessInfo struct {
+	PID     int64   `json:"pid"`
+	PPID    int64   `json:"ppid"`
+	Command string  `json:"command"`
+	State   *string `json:"state,omitempty"`
+}
+
+type HerdrPaneShell struct {
+	ShellPID            *int64             `json:"shell_pid,omitempty"`
+	ForegroundProcesses []HerdrProcessInfo `json:"foreground_processes,omitempty"`
+}
+
+type HerdrWorkspaceInfo struct {
+	ID    string `json:"id"`
+	Label string `json:"label"`
+}
+
+type HerdrTabInfo struct {
+	ID          string `json:"id"`
+	WorkspaceID string `json:"workspace_id"`
+	Label       string `json:"label"`
+}
+
+type HerdrEvent struct {
+	Event       string          `json:"event"`
+	PaneID      string          `json:"pane_id,omitempty"`
+	WorkspaceID string          `json:"workspace_id,omitempty"`
+	TabID       string          `json:"tab_id,omitempty"`
+	Agent       string          `json:"agent,omitempty"`
+	Status      string          `json:"status,omitempty"`
+	Raw         json.RawMessage `json:"raw,omitempty"`
+}
+
+type HerdrSubscription interface {
+	Events() <-chan HerdrEvent
+	Close() error
+}
+
+type HostRuntime interface {
+	ModeMarker
+	CurrentFence(ctx context.Context, host HostID) (*HostFence, error)
+	SessionForBot(ctx context.Context, bot BotID, host HostID) (*SessionID, error)
+	SessionForRun(ctx context.Context, run RunID) (*SessionID, error)
+	IsConnected(ctx context.Context, fence HostFence, session SessionID) (bool, error)
+}
+
+type HerdrPort interface {
+	ModeMarker
+	Ping(ctx context.Context, fence HostFence) (HerdrPong, error)
+	SessionSnapshot(ctx context.Context, fence HostFence, session SessionID) (json.RawMessage, error)
+	Subscribe(ctx context.Context, fence HostFence, session SessionID, subscriptions []map[string]any) (HerdrSubscription, error)
+
+	PaneList(ctx context.Context, fence HostFence, session SessionID, workspaceID string) ([]HerdrPaneInfo, error)
+	PaneGet(ctx context.Context, fence HostFence, session SessionID, paneID string) (*HerdrPaneInfo, error)
+	PaneRead(ctx context.Context, fence HostFence, session SessionID, paneID string, source PaneReadSource, lines uint32) (HerdrPaneRead, error)
+	PaneReadANSI(ctx context.Context, fence HostFence, session SessionID, paneID string, source PaneReadSource, lines uint32) (HerdrPaneRead, error)
+	PaneViewportRows(ctx context.Context, fence HostFence, session SessionID, paneID string) (*uint32, error)
+	PaneSize(ctx context.Context, fence HostFence, session SessionID, paneID string) (HerdrLayoutPane, bool, error)
+	PaneLayout(ctx context.Context, fence HostFence, session SessionID, params map[string]any) ([]HerdrLayoutPane, error)
+	PaneProcessInfo(ctx context.Context, fence HostFence, session SessionID, paneID string) ([]HerdrProcessInfo, error)
+	PaneShell(ctx context.Context, fence HostFence, session SessionID, paneID string) (HerdrPaneShell, error)
+	PaneWaitForOutput(ctx context.Context, fence HostFence, session SessionID, paneID string, source PaneReadSource, lines uint32, needle string, timeout time.Duration) (bool, error)
+	PaneSendText(ctx context.Context, fence HostFence, session SessionID, paneID, text string) error
+	PaneSendKeys(ctx context.Context, fence HostFence, session SessionID, paneID string, keys []string) error
+	PaneClose(ctx context.Context, fence HostFence, session SessionID, paneID string) error
+	PaneFocus(ctx context.Context, fence HostFence, session SessionID, paneID string) error
+	PaneRename(ctx context.Context, fence HostFence, session SessionID, paneID, label string) error
+	PaneSplit(ctx context.Context, fence HostFence, session SessionID, targetPaneID, direction, cwd string, env map[string]string) (HerdrPaneInfo, error)
+	PaneMoveToNewTab(ctx context.Context, fence HostFence, session SessionID, paneID, label string) (string, string, error)
+
+	AgentList(ctx context.Context, fence HostFence, session SessionID) ([]HerdrAgentInfo, error)
+	AgentGet(ctx context.Context, fence HostFence, session SessionID, target string) (*HerdrAgentInfo, error)
+	AgentStart(ctx context.Context, fence HostFence, session SessionID, name, kind, paneID string, args []string, timeoutMS uint64) (HerdrAgentInfo, error)
+	AgentRename(ctx context.Context, fence HostFence, session SessionID, target, name string) (HerdrAgentInfo, error)
+	AgentWait(ctx context.Context, fence HostFence, session SessionID, target string, until []string, timeoutMS uint64) (HerdrAgentInfo, error)
+	AgentWaitReady(ctx context.Context, fence HostFence, session SessionID, kind, target string, until []string, timeoutMS uint64) (HerdrAgentInfo, error)
+	AgentSendKeys(ctx context.Context, fence HostFence, session SessionID, target string, keys []string) error
+	AgentPrompt(ctx context.Context, fence HostFence, session SessionID, target, text string) error
+
+	WorkspaceList(ctx context.Context, fence HostFence, session SessionID) ([]HerdrWorkspaceInfo, error)
+	WorkspaceGet(ctx context.Context, fence HostFence, session SessionID, workspaceID string) (*HerdrWorkspaceInfo, error)
+	WorkspaceCreate(ctx context.Context, fence HostFence, session SessionID, cwd, label string, env map[string]string) (HerdrWorkspaceInfo, HerdrPaneInfo, error)
+	WorkspaceClose(ctx context.Context, fence HostFence, session SessionID, workspaceID string) error
+
+	TabList(ctx context.Context, fence HostFence, session SessionID, workspaceID string) ([]HerdrTabInfo, error)
+	TabCreate(ctx context.Context, fence HostFence, session SessionID, workspaceID, cwd, label string, env map[string]string) (HerdrPaneInfo, error)
+	TabRename(ctx context.Context, fence HostFence, session SessionID, tabID, label string) error
+	TabClose(ctx context.Context, fence HostFence, session SessionID, tabID string) (bool, error)
+}
+
+type RunPaneReader interface {
+	ModeMarker
+	ReadRunPane(ctx context.Context, bot BotID, runSession *SessionID, paneID string, source PaneReadSource, lines uint32) (*string, error)
+}
+
+type StyledRunPaneReader interface {
+	ModeMarker
+	ReadStyledRunPane(ctx context.Context, bot BotID, runSession *SessionID, paneID string, source PaneReadSource, lines uint32) (*string, error)
+}

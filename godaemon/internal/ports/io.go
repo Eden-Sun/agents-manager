@@ -1,0 +1,129 @@
+package ports
+
+import (
+	"context"
+	"database/sql"
+	"io/fs"
+	"path/filepath"
+)
+
+type DBContext interface {
+	ModeMarker
+	DB() *sql.DB
+	IsShadow() bool
+}
+
+type BotLockGuard interface {
+	Unlock()
+}
+
+type BotLock interface {
+	ModeMarker
+	LockBot(ctx context.Context, bot BotID) (BotLockGuard, error)
+}
+
+type EventSink interface {
+	ModeMarker
+	Emit(ctx context.Context, event EventEnvelope) (EventSeq, error)
+	BotStatusChanged(ctx context.Context, bot BotID) error
+	CurrentSeq() EventSeq
+}
+
+type TurnEvents interface {
+	ModeMarker
+	Publish(ctx context.Context, event TurnEvent) error
+	TurnChanged(ctx context.Context, turn TurnID) error
+}
+
+type HostExecPort interface {
+	ModeMarker
+	Exec(ctx context.Context, fence HostFence, cmd string, stdin []byte) (ExecResult, error)
+	WritePrivateFile(ctx context.Context, fence HostFence, path string, data []byte, mode fs.FileMode) error
+	ReadFile(ctx context.Context, fence HostFence, path string, maxBytes int64) ([]byte, error)
+}
+
+type TranscriptAccess interface {
+	ModeMarker
+	LocalCodexRolloutPath(ctx context.Context, bot BotID, session SessionID) (string, bool, error)
+	RemoteCodexRolloutRead(ctx context.Context, run RunID, bot BotID, session SessionID, offset *uint64, capBytes uint64) (*RemoteRollout, bool, error)
+	ReadSessionTranscript(ctx context.Context, bot BotID, kind string, session SessionID, offset *uint64, capBytes uint64) (*TranscriptChunk, bool, error)
+}
+
+type PaneProbe interface {
+	ModeMarker
+	Dump(ctx context.Context, host HostID) (string, error)
+	ShellTree(ctx context.Context, host HostID, shellPID int32) (string, error)
+	ListenPorts(ctx context.Context, host HostID, pids []int32) ([]uint16, bool, error)
+}
+
+type ProcEnv interface {
+	ModeMarker
+	ReadEnv(ctx context.Context, host HostID, pid int32) (map[string]string, bool, error)
+}
+
+type KindProbe interface {
+	ModeMarker
+	ProbeKind(ctx context.Context, host HostID, kind string) (*string, error)
+}
+
+type CaptureParser interface {
+	ModeMarker
+	StillBusy(screen string) bool
+	AwaitsInput(screen string) bool
+	ExtractReply(screen string) (string, bool)
+	NoiseLine(line string) bool
+	Activity(screen string) (string, bool)
+}
+
+type QuotaAccess interface {
+	ModeMarker
+	ResolveKey(ctx context.Context, host, provider string, identity *string) (QuotaKey, error)
+	Snapshot(ctx context.Context, key QuotaKey) (*QuotaSnapshot, error)
+	StoreSnapshot(ctx context.Context, key QuotaKey, snapshot QuotaSnapshot) error
+	RecordLimitHit(ctx context.Context, key QuotaKey, hit LimitHit) error
+	ClearLimit(ctx context.Context, key QuotaKey) error
+}
+
+type SystemMessageWriter interface {
+	ModeMarker
+	AppendSystemMessage(ctx context.Context, bot BotID, content string) error
+	AppendSystemMessageIdempotent(ctx context.Context, bot BotID, content string, idempotencyKey *string) error
+}
+
+type BgTasks interface {
+	ModeMarker
+	Go(ctx context.Context, name string, fn func(context.Context))
+	Wait()
+}
+
+type RuntimeMeta interface {
+	ModeMarker
+	DataDir() string
+	BotDir(botID BotID) (string, error)
+	ExePath() string
+	ListenPort() uint16
+	BootID() string
+	Isolated() bool
+	Shutdown() <-chan struct{}
+}
+
+func ValidID(id string) bool {
+	if len(id) == 0 || len(id) > 64 {
+		return false
+	}
+	for i := 0; i < len(id); i++ {
+		c := id[i]
+		ok := (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '-'
+		if !ok {
+			return false
+		}
+	}
+	return true
+}
+
+func BotDirUnder(dataDir string, botID BotID) (string, error) {
+	if !ValidID(botID) {
+		return "", NewPortError(PortInvalidInput, "invalid bot id: "+botID)
+	}
+	return filepath.Join(dataDir, "bots", botID), nil
+}
