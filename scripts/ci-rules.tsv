@@ -54,6 +54,8 @@ crates/am-base/src/herdr_shim.rs|daemon,go|@rust|@default
 crates/am-base/src/shim_refresh.rs|daemon,go|@rust|@default
 crates/am-lifecycle/src/lifecycle/setup.rs|daemon,go|@rust|@default
 crates/am-lifecycle/src/lifecycle/agent_md.rs|daemon,go|@rust|@default
+crates/am-base/src/cargo_shim.rs|daemon,go|@rust|@default
+crates/am-base/src/kill_shim.rs|daemon,go|@rust|@default
 crates/am-base/src/kill_guard.rs|daemon,go|@rust|@default
 crates/am-base/src/release_triage/rules.toml|daemon,go|@rust|@default
 crates/am-lifecycle/src/lifecycle/relay_grant.rs|daemon,go|@rust|@default

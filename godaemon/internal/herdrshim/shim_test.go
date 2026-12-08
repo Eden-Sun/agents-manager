@@ -60,17 +60,21 @@ func TestEveryShimEndsWithNewline(t *testing.T) {
 }
 
 func TestShimTableOrderAndNames(t *testing.T) {
+	want := []string{NameHerdr, NameCargo, NamePkill, NameKillall, NameAgm}
 	got := Shims()
-	if len(got) != 2 || got[0].Name != NameHerdr || got[1].Name != NameAgm {
-		t.Fatalf("shim table = %+v, want herdr then agm", got)
+	if len(got) != len(want) {
+		t.Fatalf("shim table = %+v, want %v", got, want)
+	}
+	for i, n := range want {
+		if got[i].Name != n {
+			t.Fatalf("shim table = %+v, want %v", got, want)
+		}
 	}
 }
 
 func TestRemoteSyncScriptRejectsUnknownShimName(t *testing.T) {
-	for _, name := range []string{"cargo", "pkill", "killall"} {
-		if _, err := RemoteSyncScript([]string{"/D/b"}, []string{name}, false); err == nil {
-			t.Fatalf("%s is not in the Go table yet: the sync must fail instead of reporting success without doing anything", name)
-		}
+	if _, err := RemoteSyncScript([]string{"/D/b"}, []string{"nope"}, false); err == nil {
+		t.Fatal("an unknown shim name must fail instead of reporting success without doing anything")
 	}
 }
 
