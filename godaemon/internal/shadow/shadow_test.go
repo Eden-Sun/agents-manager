@@ -213,19 +213,19 @@ func TestReplayHerdrReadsWritesAndEvents(t *testing.T) {
 
 func TestReplayLLMQueueAndRecording(t *testing.T) {
 	llm := shadow.NewReplayLLM(
-		shadow.ReplayLLMEntry{Kind: "judge", Response: ports.JudgeResponse{Text: "DONE", Model: "haiku"}},
-		shadow.ReplayLLMEntry{Response: ports.JudgeResponse{Text: "FALLBACK"}},
+		shadow.ReplayLLMEntry{Kind: "judge", Response: ports.JudgeResponse{Body: []byte("DONE")}},
+		shadow.ReplayLLMEntry{Response: ports.JudgeResponse{Body: []byte("FALLBACK")}},
 	)
 	if llm.PortMode() != ports.ModeReplay {
 		t.Fatalf("got mode %v, want replay", llm.PortMode())
 	}
 	ctx := context.Background()
-	r1, err := llm.Evaluate(ctx, ports.JudgeRequest{Kind: "judge", UserPrompt: "check"})
-	if err != nil || r1.Text != "DONE" {
+	r1, err := llm.Evaluate(ctx, ports.JudgeRequest{Kind: "judge", Body: []byte("check")})
+	if err != nil || string(r1.Body) != "DONE" {
 		t.Fatalf("unexpected r1: %+v err=%v", r1, err)
 	}
-	r2, err := llm.Evaluate(ctx, ports.JudgeRequest{Kind: "other", UserPrompt: "check2"})
-	if err != nil || r2.Text != "FALLBACK" {
+	r2, err := llm.Evaluate(ctx, ports.JudgeRequest{Kind: "other", Body: []byte("check2")})
+	if err != nil || string(r2.Body) != "FALLBACK" {
 		t.Fatalf("unexpected r2: %+v err=%v", r2, err)
 	}
 	if _, err := llm.Evaluate(ctx, ports.JudgeRequest{Kind: "other"}); err == nil {
