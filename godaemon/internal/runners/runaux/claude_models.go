@@ -3,9 +3,11 @@ package runaux
 import (
 	"sort"
 	"strings"
+
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
 )
 
-var claudeEfforts = []string{"low", "medium", "high", "xhigh", "max"}
+var claudeEfforts = config.EffortsForKind("claude")
 
 const claudeBuiltinDefaultEffort = "medium"
 
