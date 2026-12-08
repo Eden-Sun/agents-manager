@@ -581,3 +581,12 @@ Go 入口（`server.New`）對 Rust 的 URI 解析器不收的 request target �
 持鎖：公開入口先取 bot 鎖，取到後以 `context.WithoutCancel` 做完「外部動作＋DB」兩半；背景重試取鎖後查 `ctx.Err()` 才寫。`AdoptInterruptedOnRestart`、`SettleLocked`、`TerminalInterruptedLocked`、`SettleInterruptEchoLocked`、`NoteUserInterruptOf` 由呼叫端持鎖。
 
 延後的 Rust 測試（需要尚未移植的模組）：經 `hookrecv::process` 的端到端路徑（P3-2o；本單以 `SettleInterruptEchoLocked` 驗同一判斷）、額度記錄斷言（P3-2o）、`prompt` 路徑（`a_direct_prompt_at_its_insert_state_can_be_interrupted`、`a_lost_interrupt_write_does_not_wedge_the_next_prompt`、`a_tall_draft_is_a_busy_box_with_actions_not_an_unreadable_one`，P3-2l）、child 重啟六條（P3-2m）、`a_stop_left_in_stopping_is_settled_by_the_reconcile_after_a_restart` 與重啟後 `rearm_progress` 的串接（P3-2p）。
+
+## 行程樹與記憶體探測（`internal/memproc`，P3-1f）
+
+- 主機行程探測一律經 `ports.HostRuntime`（取 fence）與 `ports.HostExecPort`（執行）；套件本身不 `exec`，平台無關，三平台都能編。
+- `LivePaneProbe` 實作 `ports.PaneProbe`：`Dump`／`ShellTree` 執行 `psTreeEnv`（行程表＋環境段＋起始時間段，格式同 Rust `memproc::PS_TREE_ENV`），`ListenPorts` 在本機執行 `lsof -Fpn` 並解析；遠端回空、不為它多開一趟。`ProcEnv` 本套件不用（環境已在 dump 內）。
+- `Service` 提供 `Processes`（`GET /mem/processes`）、`Kill`（先篩選、再以「確認身分＋送訊號」同一趟腳本送出，見 `killScript`）、`Sample`（機器記憶體／CPU／瀏覽器分頁／各專案合計）、`Poll`（只在變動 ≥1 MiB 或信號改變時推送）。
+- 消費端介面：`HostSource`（主機清單與連線狀態）、`BotDirectory`（bot 名稱與專案，已刪除的 bot 不計入專案合計）。`Emit` 對應 Rust 的 `mem_updated`。
+- Daemon 自身判定：`DaemonExes` 由呼叫端傳入（Rust 的 `agents-managerd` 與 Go 執行檔名都要列），不寫死在套件內。
+- 待辦（未做）：`kids_cache` 的 DB 讀取（`live_bots`、`active_runs_by_bot`、`last_turns_by_bot`）等 P3-1i 與 P3-1a2 的 SQL 層合併後補；Linux 原生 `/proc` 子樹與 socket 掃描（Rust `linux_subtree_dump`、`listen_fpn`）未移植，目前以 `ps`＋`lsof` 經 port 取得同一組事實（較慢，結果相同）。
