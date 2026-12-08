@@ -62,11 +62,9 @@ func (g *fakeBotLockGuard) Unlock() {
 	})
 }
 
-func (l *FakeBotLock) LockBot(ctx context.Context, bot ports.BotID) (ports.BotLockGuard, error) {
-	if err := ctxErr(ctx); err != nil {
-		return nil, err
-	}
+func (l *FakeBotLock) channel(bot ports.BotID) chan struct{} {
 	l.mu.Lock()
+	defer l.mu.Unlock()
 	if l.locks == nil {
 		l.locks = make(map[ports.BotID]chan struct{})
 		l.counts = make(map[ports.BotID]int)
@@ -76,19 +74,43 @@ func (l *FakeBotLock) LockBot(ctx context.Context, bot ports.BotID) (ports.BotLo
 		ch = make(chan struct{}, 1)
 		l.locks[bot] = ch
 	}
-	l.mu.Unlock()
+	return ch
+}
 
+func (l *FakeBotLock) granted(bot ports.BotID, ch chan struct{}) ports.BotLockGuard {
+	l.mu.Lock()
+	l.counts[bot]++
+	l.mu.Unlock()
+	g := &fakeBotLockGuard{bot: bot, ch: ch}
+	g.held.Store(true)
+	return g
+}
+
+func (l *FakeBotLock) LockBot(ctx context.Context, bot ports.BotID) (ports.BotLockGuard, error) {
+	if err := ctxErr(ctx); err != nil {
+		return nil, err
+	}
+	ch := l.channel(bot)
 	select {
 	case ch <- struct{}{}:
-		l.mu.Lock()
-		l.counts[bot]++
-		l.mu.Unlock()
-		g := &fakeBotLockGuard{bot: bot, ch: ch}
-		g.held.Store(true)
-		return g, nil
+		return l.granted(bot, ch), nil
 	case <-ctx.Done():
 		return nil, ctxErr(ctx)
 	}
+}
+
+func (l *FakeBotLock) TryLockBot(bot ports.BotID) (ports.BotLockGuard, bool) {
+	ch := l.channel(bot)
+	select {
+	case ch <- struct{}{}:
+		return l.granted(bot, ch), true
+	default:
+		return nil, false
+	}
+}
+
+func (l *FakeBotLock) LockBotsInOrder(ctx context.Context, ids []ports.BotID) (ports.BotLockSet, error) {
+	return ports.AcquireBotLocksInOrder(ctx, l, ids)
 }
 
 type FakeConfigReader struct {

@@ -2,8 +2,6 @@ package appstate
 
 import (
 	"context"
-	"slices"
-	"sort"
 	"sync"
 	"sync/atomic"
 
@@ -44,20 +42,8 @@ func (l *BotLocks) TryLockBot(bot ports.BotID) (ports.BotLockGuard, bool) {
 	return l.guard(bot, s), true
 }
 
-func (l *BotLocks) LockBotsInOrder(ctx context.Context, ids []ports.BotID) (*BotLockSet, error) {
-	sorted := slices.Clone(ids)
-	sort.Strings(sorted)
-	sorted = slices.Compact(sorted)
-	set := &BotLockSet{ids: sorted}
-	for _, id := range sorted {
-		g, err := l.LockBot(ctx, id)
-		if err != nil {
-			set.Unlock()
-			return nil, err
-		}
-		set.guards = append(set.guards, g)
-	}
-	return set, nil
+func (l *BotLocks) LockBotsInOrder(ctx context.Context, ids []ports.BotID) (ports.BotLockSet, error) {
+	return ports.AcquireBotLocksInOrder(ctx, l, ids)
 }
 
 func (l *BotLocks) Retain(live []ports.BotID) {
@@ -115,21 +101,5 @@ func (g *botLockGuard) Unlock() {
 		g.held.Store(false)
 		g.slot.lock.Unlock()
 		g.locks.leave(g.slot)
-	})
-}
-
-type BotLockSet struct {
-	ids    []ports.BotID
-	guards []ports.BotLockGuard
-	once   sync.Once
-}
-
-func (s *BotLockSet) BotIDs() []ports.BotID { return s.ids }
-
-func (s *BotLockSet) Unlock() {
-	s.once.Do(func() {
-		for _, g := range s.guards {
-			g.Unlock()
-		}
 	})
 }

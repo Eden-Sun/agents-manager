@@ -134,7 +134,7 @@ Go 入口（`server.New`）對 Rust 的 URI 解析器不收的 request target �
 | `am_base::lc_error::{LcError, PromptOut, StartOpts, QueueClass, Revoked}` | `LcError`（10 種 `LcErrorKind`＋`HTTPStatus()`＋`IsRetryable()`）與同名型別 | — | 完整保留 409/422/403/503 JSON body 分類 |
 | `am_ports::Clock`＋`tokio::time::{sleep, Instant}` | `Clock`（`Now`/`NowUnixMS`/`MonoNow`/`Since`/`Sleep`/`After`/`NewTimer`） | `FakeClock` | `BlockUntilWaiters(n)`、`Advance`/`AdvanceWithWaiters` 依 deadline 逐一推進；`Stop`/`Reset` 清空通道舊值對齊 Go 1.27 |
 | `am_ports::DbContext`、`capabilities::Db` | `DBContext`（含 `IsShadow()`） | `FakeDBContext` | 區分 live 與 P3-0b `OpenShadowRW` |
-| `am_ports::BotLock`、`capabilities::BotLocks` | `BotLock`、`BotLockGuard`（`BotID()`/`Held()`/`Unlock()`） | `FakeBotLock` | 等鎖期間支援 `ctx.Done()` 取消；持鎖證明可型別傳遞 |
+| `am_ports::BotLock`、`capabilities::BotLocks` | `BotLock`（`LockBot`、`TryLockBot`、`LockBotsInOrder`）、`BotLockGuard`（`BotID()`/`Held()`/`Unlock()`）、`BotLockSet`（`BotIDs()`/`Guard(bot)`/`Unlock()`） | `FakeBotLock` | 等鎖期間支援 `ctx.Done()` 取消；持鎖證明可型別傳遞 |
 | `capabilities::Cfg`（唯讀快照段） | `ConfigReader`（`Snapshot`/`Identity`/`Host`，帶型別 `ConfigSnapshot`） | `FakeConfigReader` | 供 Wave 2 `lifecycle` 28 處 `.cfg()` 唯讀使用；寫入層延至 P3-5a |
 | `am_ports::EventSink`、`capabilities::{Emit, BotStatusEmit}` | `EventSink` | `FakeEventSink` | unexported 欄位＋`EventsSnapshot()` |
 | `am_ports::TurnEvents` | `TurnEvents` | `FakeTurnEvents` | 內部回合完成／投遞事件 |
@@ -166,7 +166,7 @@ Go 入口（`server.New`）對 Rust 的 URI 解析器不收的 request target �
 
 #### 鎖的層級（由外到內，只能往內取）
 
-1. `FORK_LOCK`（`daemon/src/fork.rs:71`）→ `State` 尚無對應欄位，fork 單接入時加。
+1. `FORK_LOCK`（`daemon/src/fork.rs:71`，Go：`State.ForkLock`）：fork 序列化，最外層。
 2. `default_sync_lock`（`crates/am-lifecycle/src/default_session.rs:40`，Go：`State.DefaultSync`）：預設 session 同步，內部會取 bot 鎖（`default_session.rs:94`）。
 3. bot 鎖（`BotLocks`，每 bot 一把；多顆時一律走 `LockBotsInOrder`）。
 4. config 投影鎖 `PROJECTION`（`daemon/src/projection.rs:30`）。
@@ -176,6 +176,8 @@ Go 入口（`server.New`）對 Rust 的 URI 解析器不收的 request target �
 - fork：`fork.rs:89` 取 `FORK_LOCK` → `fork.rs:174` 取目標 bot 鎖 → `fork.rs:181` `update_and_project`（`PROJECTION`）→ DB。
 - `recheck_status`（`daemon/src/api.rs:6080`）：bot 鎖（阻塞取）→ `begin_write`。
 - `FORK_LOCK` 與 `default_sync_lock` 之間目前沒有互相取用的路徑（已查 `fork.rs`、`default_session.rs`），兩者都在 bot 鎖之外。
+
+同一份行為規格由 `portstest.RunBotLockConformance` 驗證，`FakeBotLock` 與 `appstate.BotLocks` 都跑同一組測試（排序去重、失敗放鎖、ctx 取消、TryLock）。排序與去重在 `ports.AcquireBotLocksInOrder` 實作一次，兩邊共用。
 
 #### 葉節點鎖
 
@@ -221,6 +223,7 @@ Go 入口（`server.New`）對 Rust 的 URI 解析器不收的 request target �
 | `App::boot_id`（`db::ulid()`） | `State.BootID()`（空字串時 `db.NewULID()`） | 行程啟動一次，測試可注入固定值 |
 | `App::startup_ready`＋`startup_ready_watch` | `Startup`：`IsReady`、`SetReady`、`WaitReady(ctx)` | 預設就緒（與 `AtomicBool::new(true)` 相同）；未就緒時 `WaitReady` 阻塞到 `SetReady(true)` |
 | `App::fallback_timers`、`App::stall_timers`（`run_id -> generation`） | `TimerGens`：`Arm`、`IsCurrent`、`Current`、`Cancel`、`Finish`、`Set`（測試用） | `Arm` 覆蓋舊世代；`Finish` 只在世代仍相符時刪除，舊 timer 收尾不會刪掉新 timer |
+| `static FORK_LOCK`（`daemon/src/fork.rs:71`） | `State.ForkLock`（`*Mutex`，`New` 內初始化） | 外層鎖，見上方鎖層級第 1 層 |
 | `App::default_sync_lock` | `State.DefaultSync`（`Mutex`：`Lock(ctx)`、`TryLock`、`Unlock`） | 外層鎖，見上方鎖層級第 2 層 |
 
 - `State` 聚合上述元件，實作 `ports.BgTasks` 與 `ports.ModeMarker`（`ModeLive`）。
@@ -234,12 +237,12 @@ Go 入口（`server.New`）對 Rust 的 URI 解析器不收的 request target �
 | Rust 來源 trait | 延後歸屬單 | 理由 |
 |---|---|---|
 | `am_base::capabilities::Cfg`（寫入層 `ConfigStore` mtime 409） | **P3-5a**（`internal/config/store`） | 唯讀已由 `ConfigReader` 覆蓋，寫入層隨設定儲存單定案 |
-| `lifecycle::poller::{ProgressPollers, ProgressEmitted}` | **P3-2p**（`lifecycle/poller`）；鎖層級為葉節點，見上 |
-| `default_session::DefaultSessionProjection`、`background_jobs::JobCounts` | **P3-2g**（`default_session`、`background_jobs`）；`DefaultSyncLock` 已於 P3-0c 實作（`State.DefaultSync`） |
-| `tui_prompts::SurveyFingerprints` | **P3-2a**（`tui_prompts`） |
-| `events::PaneWatchers`、`hookrecv::{SpoolFoldStuck, ClassifyFailures}` | **P3-4h**（`runners/events`、`hookrecv`） |
-| `supervisor::role_faults::RoleFaultTable` | **P3-3b**（`supervisor/policy`） |
-| `supervisor::watchdog::WatchdogDeadlines` | **P3-3c**（`supervisor/health`） |
+| `lifecycle::poller::{ProgressPollers, ProgressEmitted}` | **P3-2p**（`lifecycle/poller`） | 進度輪詢與每 run 的節流時間戳，與 `StallTimers`／`FallbackTimers` 同屬 poller 狀態機，由 poller 單一起接入；鎖為葉節點 |
+| `default_session::DefaultSessionProjection`、`background_jobs::JobCounts` | **P3-2g**（`default_session`、`background_jobs`） | 投影與計數型別依賴 `default_session` 與 `background_jobs` 的領域結構；`DefaultSyncLock` 已於 P3-0c 實作（`State.DefaultSync`） |
+| `tui_prompts::SurveyFingerprints` | **P3-2a**（`tui_prompts`） | 問卷指紋的值型別與比對規則屬 `tui_prompts`，與選單指紋辨識一起移植 |
+| `events::PaneWatchers`、`hookrecv::{SpoolFoldStuck, ClassifyFailures}` | **P3-4h**（`runners/events`、`hookrecv`） | 訂閱 handle 與 hook 收件匣計數依附 events／hookrecv 的 worker 生命週期，需與它們同單定案 |
+| `supervisor::role_faults::RoleFaultTable` | **P3-3b**（`supervisor/policy`） | 角色故障的值型別（`RoleFault`）屬 policy 規則層，故障表的讀寫規則隨它一起定案 |
+| `supervisor::watchdog::WatchdogDeadlines` | **P3-3c**（`supervisor/health`） | 單調截止時間與 watchdog 判定同屬健康探針，截止時間的計算由 health 單定案 |
 | `lifecycle::s6_ports::ScreenServices` | **P3-2c**（`screen`） | 畫面清理與回音剝離輔助介面 |
 | `codex_history::{HistoryConn, HistorySource, CodexHistoryHost, CodexHistoryState}` | **P3-2d**（`codexrollout`） | Codex 結構化歷史證據讀取 |
 | `lifecycle::s6_ports::{GrokTranscriptServices, TranscriptOriginServices}` | **P3-2e**（`transcript`） | 底層讀取已由 `TranscriptAccess` 覆蓋，匯入語意歸 `transcript` 單 |

@@ -19,9 +19,17 @@ type BotLockGuard interface {
 	Unlock()
 }
 
+type BotLockSet interface {
+	BotIDs() []BotID
+	Guard(bot BotID) (BotLockGuard, bool)
+	Unlock()
+}
+
 type BotLock interface {
 	ModeMarker
 	LockBot(ctx context.Context, bot BotID) (BotLockGuard, error)
+	TryLockBot(bot BotID) (BotLockGuard, bool)
+	LockBotsInOrder(ctx context.Context, ids []BotID) (BotLockSet, error)
 }
 
 type HostCfgInfo struct {

@@ -240,3 +240,7 @@ func TestLcErrorClassificationAndZeroValueFakes(t *testing.T) {
 		t.Fatalf("expected 1 message, got %d", len(zeroSM.MessagesSnapshot()))
 	}
 }
+
+func TestFakeBotLockConformance(t *testing.T) {
+	RunBotLockConformance(t, func() ports.BotLock { return NewFakeBotLock() })
+}
