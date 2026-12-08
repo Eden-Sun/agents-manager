@@ -17,6 +17,7 @@
 # 列的順序有意義：特例要先於一般規則（例如 scripts/*.md 先於 *.md，daemon/* 先於 docs）。
 .claude/skills/*|ops|-|@default
 crates/am-lifecycle/src/lifecycle/fixtures/*|web,daemon,go|@rust|@default
+crates/am-lifecycle/src/lifecycle/answerable_fixtures/*|web,daemon,go|@rust|@default
 crates/am-base/src/db.rs|daemon,ops,go|@rust|scripts/ops/daemon-swap_test.sh,scripts/ops/project-transfer_test.sh
 crates/am-base/src/db/*|daemon,go|@rust|@default
 crates/am-base/src/release_triage/fixtures/*|daemon,go|@rust|@default
@@ -68,6 +69,7 @@ crates/am-lifecycle/src/lifecycle/queue.rs|daemon,go|@rust|@default
 crates/am-base/src/hosts.rs|daemon,go|@rust|@default
 crates/am-lifecycle/src/lifecycle/turn_controller.rs|daemon,go|@rust|@default
 crates/am-lifecycle/src/lifecycle/fence.rs|daemon,go|@rust|@default
+crates/am-lifecycle/src/tui_prompts.rs|daemon,go|@rust|@default
 crates/*|daemon|@rust|@default
 Cargo.toml|daemon|@rust|@default
 Cargo.lock|daemon|@rust|@default

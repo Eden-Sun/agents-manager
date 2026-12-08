@@ -1,0 +1,156 @@
+package tuiprompts
+
+import (
+	"strings"
+	"unicode"
+)
+
+const (
+	rmDialogTailLines = 16
+	rmCommandLookback = 200
+)
+
+type DangerousRm struct {
+	Warning          string
+	Target           string
+	Command          string
+	CommandTruncated bool
+}
+
+func DangerousRmPrompt(screen string) (DangerousRm, bool) {
+	return dangerousRmPromptInner(DialogView(screen))
+}
+
+func dangerousRmPromptInner(screen string) (DangerousRm, bool) {
+	raw := nonBlankLines(screen)
+	start := max(len(raw)-rmDialogTailLines, 0)
+	tailRaw := raw[start:]
+	if ComposerIsIdle(tailRaw) {
+		return DangerousRm{}, false
+	}
+	norm := normAll(tailRaw)
+	question := -1
+	for i, l := range norm {
+		if strings.HasPrefix(l, "do you want to proceed") {
+			question = i
+		}
+	}
+	if question < 0 {
+		return DangerousRm{}, false
+	}
+	if after := norm[question+1:]; !(lineStartsWith(after, "1. yes") && lineStartsWith(after, "2. no")) {
+		return DangerousRm{}, false
+	}
+	warn := -1
+	for i := question - 1; i >= 0; i-- {
+		if strings.HasPrefix(norm[i], "dangerous rm operation") {
+			warn = i
+			break
+		}
+	}
+	if warn < 0 {
+		return DangerousRm{}, false
+	}
+	warning := stripBox(tailRaw[warn])
+	for i := warn + 1; i < question; i++ {
+		if strings.HasPrefix(norm[i], "⚠") || strings.Contains(norm[i], "will automatically deny") {
+			break
+		}
+		warning += " " + stripBox(tailRaw[i])
+	}
+	target := ""
+	if _, t, found := strings.Cut(warning, ": "); found {
+		target = strings.TrimSpace(t)
+	}
+
+	absWarn := start + warn
+	above := raw[max(absWarn-rmCommandLookback, 0):absWarn]
+	gutterOrFirst := func(block []string) string {
+		var gutter []string
+		for _, l := range block {
+			if strings.HasPrefix(strings.TrimLeftFunc(l, unicode.IsSpace), "│") {
+				gutter = append(gutter, stripGutter(l))
+			}
+		}
+		if len(gutter) == 0 {
+			if len(block) == 0 {
+				return ""
+			}
+			return stripBox(block[0])
+		}
+		return strings.Join(gutter, "\n")
+	}
+
+	command := ""
+	commandTruncated := false
+	found := false
+	for h := len(above) - 1; h >= 0; h-- {
+		if normLine(above[h]) != "bash command" {
+			continue
+		}
+		block := above[h+1:]
+		if rules := dashRules(block); len(rules) >= 2 {
+			block = block[rules[0]+1 : rules[1]]
+		}
+		command = gutterOrFirst(block)
+		found = true
+		break
+	}
+	if !found {
+		if rules := dashRules(above); len(rules) > 0 {
+			closeAt := rules[len(rules)-1]
+			openAt := -1
+			if len(rules) >= 2 {
+				openAt = rules[len(rules)-2] + 1
+			}
+			commandTruncated = openAt < 0
+			lo := max(openAt, 0)
+			var gutter []string
+			for _, l := range above[lo:closeAt] {
+				if strings.HasPrefix(strings.TrimLeftFunc(l, unicode.IsSpace), "│") {
+					gutter = append(gutter, stripGutter(l))
+				}
+			}
+			if len(gutter) > 0 {
+				command = strings.Join(gutter, "\n")
+			}
+		}
+	}
+	return DangerousRm{
+		Warning:          warning,
+		Target:           target,
+		Command:          command,
+		CommandTruncated: commandTruncated && command != "",
+	}, true
+}
+
+func dashRules(lines []string) []int {
+	var out []int
+	for i, l := range lines {
+		if isDashRule(l) {
+			out = append(out, i)
+		}
+	}
+	return out
+}
+
+func isDashRule(line string) bool {
+	t := strings.TrimSpace(line)
+	return t != "" && strings.Trim(t, "╌") == ""
+}
+
+func stripBox(line string) string {
+	t := strings.TrimSpace(line)
+	t = strings.TrimLeft(t, "│┃▎")
+	t = strings.TrimSpace(t)
+	t = strings.TrimRight(t, "│┃")
+	return strings.TrimSpace(t)
+}
+
+func stripGutter(line string) string {
+	t := strings.TrimLeft(strings.TrimLeftFunc(line, unicode.IsSpace), "│┃▎")
+	if rest, ok := strings.CutPrefix(t, " "); ok {
+		t = rest
+	}
+	return strings.TrimRightFunc(t, unicode.IsSpace)
+}

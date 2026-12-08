@@ -1201,3 +1201,27 @@ SQL 字串逐字與 `store.rs` 一致，由 `TestSQLMatchesTheRustStoreVerbatim`
 - Rust 測試全部列在 `reports/go-p3-2461-test-mapping.tsv`（112 筆）：已轉譯 107、改寫 2（`race_point`、`native_resume_plan` 的部分）、真機 3（`#[ignore]` 同義，Go 端 `t.Skip`）。
 - 寫入型測試用 `testdb.ShadowStore`；日誌以 `slog` 文字輸出比對，草稿內容不得出現在 log（`composer_present`／`composer_chars` 只記存在與長度）。
 - 測試用的假 TUI（`fake_tui_test.go`、`fake_agy_test.go`）在 `internal/runners/rewind` 與 `internal/rewind` 各有一份，因為 `internal/rewind` 的內部測試不能被其他套件引入；之後若要合併，須先把假 TUI 抽成不依賴 `rewind` 的獨立套件。
+## P3 TUI 提示判斷（P3-2a，`internal/lifecycle/tuiprompts`）
+
+對照來源 `crates/am-lifecycle/src/tui_prompts.rs`；逐測試對照見 `reports/go-p3-2a-test-mapping.tsv`。
+
+| Rust 來源 | Go | 語意與轉譯範圍 |
+|---|---|---|
+| 行文字工具（`flatten`、`norm_line`、`menu_row`、`line_starts_with`、`is_solid_rule`、`is_agent_output_line`、`lines`） | `text.go`（私有） | 與 Rust `lines()`、`trim()`、`to_ascii_lowercase` 對齊；`composer.Lines` 承接換行切分 |
+| `composer_is_idle`、`composer_region`、`dialog_view`、`composer_row_below`、`sits_on_empty_composer` | `composer.go`：`ComposerIsIdle`、`ComposerRegion`、`DialogView` | 游標與輸入框判斷；`ComposerRegion` 回傳 `[lo,hi)`，與 Rust `Range` 一致 |
+| `feedback_survey_span`、`is_feedback_survey`、`stray_zero_under_survey`、`survey_span_where`、`survey_composer_is_idle` | `survey.go`：`FeedbackSurveySpan`、`IsFeedbackSurvey`、`StrayZeroUnderSurvey` | 問卷指紋的純判斷。問句、選項與輸入列的常數與 Rust 同值 |
+| `survey_fingerprint`、`SurveyFingerprintState`、`daemon_dismisses_survey` | `survey.go`：`SurveyFingerprint`、`SurveyFingerprintState`、`DaemonDismissesSurvey` | 指紋只做純函式。`SurveyFingerprints` 狀態 trait 不在此單 |
+| `dangerous_rm_prompt`（含 `DangerousRm` 結構） | `dangerous_rm.go`：`DangerousRmPrompt`、`DangerousRm` | 防誤刪框；`Command==""` 表示 Rust 的 `None`。2b 不再做 |
+| `is_login_menu`、`screen_has_answerable_prompt`、`update_notice`、`is_switch_model_dialog`、`is_plan_approval_dialog`、`is_codex_model_migration_prompt`、`is_auto_mode_offer`、`auto_mode_offer_keys`、`awaits_menu_choice`、`cold resume`（`ColdResumeChoice`）、`is_held_message_prompt`、`held_message_prompt_start`、`is_session_paused_menu`、`permission_prompt`、`is_onboarding_theme`、`is_grok_trust_dialog`、`is_not_logged_in_reply`、`stuck_at_login` | `menus.go`（同名 Go 導出） | 選單、確認框、信任框、登入與未登入判斷。`login_problem_on_screen` 的純部分為 `LoginProblemOnScreen` |
+| `screens` 模組常數（56 項） | `rustscreens_test.go` | 測試專用，以 `mustRustFixture` 讀 `crates/am-lifecycle/src/lifecycle/fixtures/*`；內嵌字串照 Rust 原樣。UPPER_SNAKE 改 lowerCamel，撞名加 `Dup` |
+
+Go 測試讀的 Rust 檔（fixtures、`tui_prompts.rs` 本身）都在 `scripts/ci-rules.tsv` 的 `go` 觸發列內，`crates/am-lifecycle/src/tui_prompts.rs` 另列一行以 `daemon,go` 觸發。
+
+延後（不在 P3-2a）：
+
+- 問卷動作路徑（`current_survey_target`、`dismiss_agy_survey`、`warn_survey_give_up` 與 `SurveyFingerprints` 狀態 trait）：依裁示 B 歸 prompt／aux 單。
+- `shows_login_problem_with_reader`（async，`RunPaneReader` 讀取）：純判斷已移植，包裝歸持有 `RunPaneReader` 的單。
+- `safety_recourse_picker_open`、`picker_open`：不在此檔，歸 codex live 判斷單。
+- `child_alerts` 相依的三段測試（`quote_lines`、`message_for`、`alertable_question`）：等 child_alerts 移植後補。
+- `claude_2_1_326_screens_classification_snapshots` 內的 `still_busy`、`awaits_input`、`box_state`（capture parser）：歸 capture 單。
+- `Cow::Borrowed` 斷言改為畫面未變的字串比對；Go 沒有等價的借用區分。
