@@ -5,10 +5,64 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"sort"
 	"strings"
+	"time"
 )
 
 const redactedMarker = "[REDACTED]"
+
+type MaskTracker struct {
+	MaskedDBColumns map[string]int
+	MaskedJSONKeys  map[string]int
+}
+
+func NewMaskTracker() *MaskTracker {
+	return &MaskTracker{
+		MaskedDBColumns: make(map[string]int),
+		MaskedJSONKeys:  make(map[string]int),
+	}
+}
+
+func (m *MaskTracker) recordDBCol(table, col string) {
+	if m == nil {
+		return
+	}
+	m.MaskedDBColumns[table+"."+col]++
+}
+
+func (m *MaskTracker) recordJSONKey(key string) {
+	if m == nil {
+		return
+	}
+	m.MaskedJSONKeys[key]++
+}
+
+func (m *MaskTracker) sortedDBCols() []string {
+	if m == nil {
+		return nil
+	}
+	return sortedMapKeys(m.MaskedDBColumns)
+}
+
+func (m *MaskTracker) sortedJSONKeys() []string {
+	if m == nil {
+		return nil
+	}
+	return sortedMapKeys(m.MaskedJSONKeys)
+}
+
+func sortedMapKeys(m map[string]int) []string {
+	if len(m) == 0 {
+		return nil
+	}
+	out := make([]string, 0, len(m))
+	for k := range m {
+		out = append(out, k)
+	}
+	sort.Strings(out)
+	return out
+}
 
 func sha256Hex(b []byte) string {
 	sum := sha256.Sum256(b)
@@ -91,17 +145,52 @@ func isContentKey(key string) bool {
 	}
 }
 
-func maskDBColumnValue(column, value string, redactContent bool) string {
+func isRFC3339Timestamp(s string) bool {
+	if len(s) < 20 || len(s) > 35 {
+		return false
+	}
+	if _, err := time.Parse(time.RFC3339Nano, s); err == nil {
+		return true
+	}
+	return false
+}
+
+func isULIDString(s string) bool {
+	if len(s) != 26 {
+		return false
+	}
+	if s[0] < '0' || s[0] > '7' {
+		return false
+	}
+	hasAlpha := false
+	hasDigit := false
+	for i := 0; i < 26; i++ {
+		c := s[i]
+		if c >= '0' && c <= '9' {
+			hasDigit = true
+			continue
+		}
+		if (c >= 'A' && c <= 'H') || (c >= 'J' && c <= 'K') || (c >= 'M' && c <= 'N') || (c >= 'P' && c <= 'T') || (c >= 'V' && c <= 'Z') {
+			hasAlpha = true
+			continue
+		}
+		return false
+	}
+	return hasAlpha && hasDigit
+}
+
+func maskDBColumnValue(table, column, value string, redactContent bool, tracker *MaskTracker) string {
 	if strings.HasSuffix(column, "_json") {
 		var parsed any
 		if err := json.Unmarshal([]byte(value), &parsed); err == nil {
-			masked := maskJSONValue(parsed, redactContent)
+			masked := maskJSONValueTracked(parsed, redactContent, tracker)
 			if encoded, err := json.Marshal(masked); err == nil {
 				return string(encoded)
 			}
 			return value
 		}
 		if redactContent {
+			tracker.recordDBCol(table, column)
 			if encoded, err := json.Marshal(contentDigest(value)); err == nil {
 				return string(encoded)
 			}
@@ -109,32 +198,36 @@ func maskDBColumnValue(column, value string, redactContent bool) string {
 		return value
 	}
 	if isDBSecretColumn(column) {
+		tracker.recordDBCol(table, column)
 		return secretDigest(value)
 	}
 	if redactContent && isContentKey(column) {
+		tracker.recordDBCol(table, column)
 		return contentDigest(value)
 	}
 	return value
 }
 
-func maskJSONValue(v any, redactContent bool) any {
+func maskJSONValueTracked(v any, redactContent bool, tracker *MaskTracker) any {
 	switch x := v.(type) {
 	case map[string]any:
 		out := make(map[string]any, len(x))
 		for k, val := range x {
 			if isSensitiveKey(k) {
+				tracker.recordJSONKey(k)
 				out[k] = redactedMarker
 			} else if redactContent && isContentKey(k) {
+				tracker.recordJSONKey(k)
 				out[k] = digestAnyValue(val)
 			} else {
-				out[k] = maskJSONValue(val, redactContent)
+				out[k] = maskJSONValueTracked(val, redactContent, tracker)
 			}
 		}
 		return out
 	case []any:
 		out := make([]any, len(x))
 		for i, item := range x {
-			out[i] = maskJSONValue(item, redactContent)
+			out[i] = maskJSONValueTracked(item, redactContent, tracker)
 		}
 		return out
 	default:

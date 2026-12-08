@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -17,7 +18,7 @@ import (
 
 func TestShadowReplayCLIMissingBundleExits2(t *testing.T) {
 	var out, errBuf bytes.Buffer
-	if code := run(nil, &out, &errBuf); code != 2 {
+	if code := run(context.Background(), nil, &out, &errBuf); code != 2 {
 		t.Fatalf("got exit %d, want 2", code)
 	}
 }
@@ -65,6 +66,7 @@ VALUES ('` + botID + `', '` + projID + `', 'b2', 'claude', '[]', '{}', '<sha256:
 			"req_headers": map[string]any{"x-am-token": "[REDACTED]", "content-type": "application/json"},
 			"req_body":    map[string]any{"text": draftText, "client_id": "cli"},
 			"status":      200,
+			"res_body":    map[string]any{"key": "[REDACTED]", "rev": 1, "updated_at": "2026-12-08T00:00:05Z"},
 		},
 		{
 			"seq":        2,
@@ -94,7 +96,7 @@ VALUES ('` + botID + `', '` + projID + `', 'b2', 'claude', '[]', '{}', '<sha256:
 
 	jsonOut := filepath.Join(t.TempDir(), "report.json")
 	var stdout, stderr bytes.Buffer
-	code := run([]string{
+	code := run(context.Background(), []string{
 		"--bundle", bundleDir,
 		"--p2-groups", "drafts",
 		"--ignore-db", "composer_drafts.updated_at",

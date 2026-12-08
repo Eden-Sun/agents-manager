@@ -3,6 +3,7 @@ package deps
 import (
 	"database/sql"
 	"net/http"
+	"sync"
 	"sync/atomic"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
@@ -74,7 +75,50 @@ func RouteWrite(method, pattern, group string, a Access, h http.Handler) {
 	register(method, pattern, group, true, a, h)
 }
 
+type registeredRoute struct {
+	method  string
+	pattern string
+	group   string
+}
+
+var (
+	routeMetaMu sync.RWMutex
+	routeMeta   []registeredRoute
+	routeMux    *http.ServeMux
+	routeGroups map[string]string
+)
+
+func IsGoOwnedRoute(r *http.Request) (bool, string) {
+	routeMetaMu.RLock()
+	mux := routeMux
+	groups := routeGroups
+	routeMetaMu.RUnlock()
+	if mux == nil {
+		return false, ""
+	}
+	_, pat := mux.Handler(r)
+	if pat == "" || pat == "/" {
+		return false, ""
+	}
+	group := groups[pat]
+	if group != "" && !P2GroupEnabled(group) {
+		return false, group
+	}
+	return true, group
+}
+
 func register(method, pattern, group string, write bool, a Access, h http.Handler) {
+	routeMetaMu.Lock()
+	full := method + " " + pattern
+	routeMeta = append(routeMeta, registeredRoute{method: method, pattern: pattern, group: group})
+	if routeMux == nil {
+		routeMux = http.NewServeMux()
+		routeGroups = make(map[string]string)
+	}
+	routeMux.HandleFunc(full, func(http.ResponseWriter, *http.Request) {})
+	routeGroups[full] = group
+	routeMetaMu.Unlock()
+
 	routes.Register(method, pattern, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		d := current.Load()
 		if d == nil || d.Upstream == nil {

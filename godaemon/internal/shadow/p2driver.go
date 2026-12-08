@@ -13,6 +13,7 @@ import (
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/access"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/routes"
 )
@@ -31,12 +32,14 @@ type P2HTTPDriver struct {
 	opts       P2HTTPDriverOptions
 	mu         sync.Mutex
 	ready      bool
+	workDir    string
 	handler    http.Handler
 	emitSrv    *httptest.Server
 	uiToken    string
 	prevDeps   *deps.Deps
 	prevGroups string
 	hadGroups  bool
+	restoreNow func()
 	skipped    bool
 }
 
@@ -56,9 +59,11 @@ func (d *P2HTTPDriver) ensureInit(env *Env) error {
 	if d.ready {
 		return nil
 	}
+	d.workDir = env.WorkDir
 	d.prevDeps = deps.Current()
 	d.prevGroups, d.hadGroups = os.LookupEnv(deps.P2GroupsEnv)
 	_ = os.Setenv(deps.P2GroupsEnv, d.opts.P2Groups)
+	d.restoreNow = db.SetNowFunc(env.Clock.Now)
 
 	const secret = "shadow-replay-gateway-secret"
 	d.emitSrv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -90,6 +95,7 @@ func (d *P2HTTPDriver) ensureInit(env *Env) error {
 	emitter, err := deps.NewEmitter(d.emitSrv.URL, secret)
 	if err != nil {
 		d.emitSrv.Close()
+		d.restoreNow()
 		return err
 	}
 	deps.SetEmitter(emitter)
@@ -127,6 +133,13 @@ func (d *P2HTTPDriver) Close() error {
 	if !d.ready {
 		return nil
 	}
+	if d.restoreNow != nil {
+		d.restoreNow()
+		d.restoreNow = nil
+	}
+	if d.workDir != "" {
+		db.CloseSharedRW(d.workDir)
+	}
 	deps.SetEmitter(nil)
 	if d.prevDeps != nil {
 		deps.Configure(*d.prevDeps)
@@ -145,12 +158,33 @@ func (d *P2HTTPDriver) Close() error {
 	return nil
 }
 
+var p2GroupWSKinds = map[string][]string{
+	"drafts":    {"draft_updated"},
+	"ledger":    {"ledger_updated"},
+	"prefs":     {"kind_prefs_changed", "identity_prefs_changed", "agy_kickstart_prefs_changed"},
+	"readmarks": {"bot_read", "bot_read_seen"},
+}
+
+func (d *P2HTTPDriver) OwnedWSKinds() []string {
+	if d.opts.StateMachine != nil {
+		return nil
+	}
+	var out []string
+	for _, g := range strings.Split(d.opts.P2Groups, ",") {
+		g = strings.TrimSpace(g)
+		if kinds, ok := p2GroupWSKinds[g]; ok {
+			out = append(out, kinds...)
+		}
+	}
+	return out
+}
+
 func (d *P2HTTPDriver) Handle(ctx context.Context, env *Env, entry TraceEntry) (bool, error) {
 	if err := d.ensureInit(env); err != nil {
 		return false, err
 	}
 	if entry.Kind == "http" {
-		return d.handleHTTP(ctx, entry)
+		return d.handleHTTP(ctx, env, entry)
 	}
 	if d.opts.StateMachine != nil {
 		return d.opts.StateMachine.Handle(ctx, env, entry)
@@ -158,26 +192,30 @@ func (d *P2HTTPDriver) Handle(ctx context.Context, env *Env, entry TraceEntry) (
 	return false, nil
 }
 
-func (d *P2HTTPDriver) handleHTTP(ctx context.Context, entry TraceEntry) (bool, error) {
+func (d *P2HTTPDriver) handleHTTP(ctx context.Context, env *Env, entry TraceEntry) (bool, error) {
 	h, err := entry.AsHTTP()
 	if err != nil {
 		return false, err
 	}
+	query := ""
 	target := h.Path
 	if h.Query != nil && *h.Query != "" {
-		target += "?" + *h.Query
+		query = *h.Query
+		target += "?" + query
 	}
+
 	var bodyReader io.Reader
+	omittedReq := false
 	if len(h.ReqBody) > 0 && string(h.ReqBody) != "null" {
-		var omitted struct {
-			Omitted bool `json:"omitted"`
+		if isOmittedBody(h.ReqBody) {
+			omittedReq = true
+		} else {
+			bodyReader = bytes.NewReader(h.ReqBody)
 		}
-		if json.Unmarshal(h.ReqBody, &omitted) == nil && omitted.Omitted {
-			return false, nil
-		}
-		bodyReader = bytes.NewReader(h.ReqBody)
 	}
+
 	req := httptest.NewRequest(h.Method, target, bodyReader).WithContext(ctx)
+	redactedBotCred := false
 	for k, v := range h.ReqHeaders {
 		lower := strings.ToLower(k)
 		if lower == "host" || lower == "content-length" {
@@ -186,6 +224,9 @@ func (d *P2HTTPDriver) handleHTTP(ctx context.Context, entry TraceEntry) (bool, 
 		if lower == "x-am-token" && v == redactedMarker {
 			req.Header.Set("X-AM-Token", d.uiToken)
 			continue
+		}
+		if lower == "x-am-bot-token" && v == redactedMarker {
+			redactedBotCred = true
 		}
 		req.Header.Set(k, v)
 	}
@@ -196,11 +237,48 @@ func (d *P2HTTPDriver) handleHTTP(ctx context.Context, entry TraceEntry) (bool, 
 		req.Header.Set("Content-Type", "application/json")
 	}
 
+	owned, group := deps.IsGoOwnedRoute(req)
+	captured := CapturedHTTP{
+		Seq:            entry.Seq,
+		Method:         h.Method,
+		Path:           h.Path,
+		Query:          query,
+		RouteOwnedByGo: owned,
+		RouteGroup:     group,
+		ExpectedStatus: h.Status,
+		ExpectedBody:   h.ResBody,
+	}
+
+	if omittedReq {
+		captured.Skipped = true
+		captured.SkipReason = "omitted_request_body"
+		env.RecordHTTP(captured)
+		return false, nil
+	}
+	if redactedBotCred {
+		captured.Skipped = true
+		captured.SkipReason = "redacted_bot_token"
+		captured.RouteOwnedByGo = false
+		env.RecordHTTP(captured)
+		return false, nil
+	}
+
 	d.skipped = false
 	rec := httptest.NewRecorder()
 	d.handler.ServeHTTP(rec, req)
 	if d.skipped {
+		captured.Skipped = true
+		if owned {
+			captured.SkipReason = "fallback_to_upstream_on_go_owned_route"
+		} else {
+			captured.SkipReason = "route_not_in_go"
+		}
+		env.RecordHTTP(captured)
 		return false, nil
 	}
+
+	captured.ActualStatus = rec.Code
+	captured.ActualBody = append([]byte(nil), rec.Body.Bytes()...)
+	env.RecordHTTP(captured)
 	return true, nil
 }

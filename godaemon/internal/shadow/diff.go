@@ -12,6 +12,69 @@ import (
 
 const DefaultGate1Threshold = 0.05
 
+var DefaultBackgroundWSEvents = []string{
+	"mem_updated",
+	"upstream_update",
+	"codex_reset_updated",
+	"build_slots_updated",
+	"quota_updated",
+	"daemon_status",
+	"deploy_wait",
+	"host_changed",
+	"herdr_recovery_done",
+	"panes_changed",
+	"capability_probe",
+	"base_snapshot_progress",
+	"cli_update_progress",
+	"cli_update_done",
+	"herdr_update_progress",
+	"herdr_update_done",
+	"herdr_integration_auto_install",
+	"bots_restart_progress",
+	"bots_restart_done",
+}
+
+type CapturedHTTP struct {
+	Seq            uint64          `json:"seq"`
+	Method         string          `json:"method"`
+	Path           string          `json:"path"`
+	Query          string          `json:"query,omitempty"`
+	RouteOwnedByGo bool            `json:"route_owned_by_go"`
+	RouteGroup     string          `json:"route_group,omitempty"`
+	Skipped        bool            `json:"skipped"`
+	SkipReason     string          `json:"skip_reason,omitempty"`
+	ExpectedStatus int             `json:"expected_status"`
+	ActualStatus   int             `json:"actual_status"`
+	ExpectedBody   json.RawMessage `json:"expected_body,omitempty"`
+	ActualBody     []byte          `json:"-"`
+}
+
+type HTTPDiffEntry struct {
+	Seq            uint64 `json:"seq"`
+	Method         string `json:"method"`
+	Path           string `json:"path"`
+	Kind           string `json:"kind"`
+	RouteGroup     string `json:"route_group,omitempty"`
+	SkipReason     string `json:"skip_reason,omitempty"`
+	ExpectedStatus int    `json:"expected_status,omitempty"`
+	ActualStatus   int    `json:"actual_status,omitempty"`
+	ExpectedBody   string `json:"expected_body,omitempty"`
+	ActualBody     string `json:"actual_body,omitempty"`
+}
+
+type HTTPDiffReport struct {
+	TotalRequests     int             `json:"total_requests"`
+	GoOwned           int             `json:"go_owned"`
+	Handled           int             `json:"handled"`
+	UnexpectedSkipped int             `json:"unexpected_skipped"`
+	NonGoSkipped      int             `json:"non_go_skipped"`
+	CoverageRate      float64         `json:"coverage_rate"`
+	TotalCompared     int             `json:"total_compared"`
+	Matched           int             `json:"matched"`
+	Diff              int             `json:"diff"`
+	Diffs             []HTTPDiffEntry `json:"diffs,omitempty"`
+}
+
 type DBDiffEntry struct {
 	Table    string `json:"table"`
 	RowKey   string `json:"row_key"`
@@ -22,13 +85,16 @@ type DBDiffEntry struct {
 }
 
 type DBDiffReport struct {
-	TablesCompared int            `json:"tables_compared"`
-	RowsCompared   int            `json:"rows_compared"`
-	RowsMatched    int            `json:"rows_matched"`
-	RowsDiff       int            `json:"rows_diff"`
-	IgnoredColumns []string       `json:"ignored_columns,omitempty"`
-	IgnoredCells   int            `json:"ignored_cells"`
-	Diffs          []DBDiffEntry  `json:"diffs,omitempty"`
+	TablesCompared   int            `json:"tables_compared"`
+	RowsUntouched    int            `json:"rows_untouched"`
+	RowsCompared     int            `json:"rows_compared"`
+	RowsMatched      int            `json:"rows_matched"`
+	RowsDiff         int            `json:"rows_diff"`
+	IgnoredColumns   []string       `json:"ignored_columns,omitempty"`
+	IgnoredCells     int            `json:"ignored_cells"`
+	IgnoredTables    []string       `json:"ignored_tables,omitempty"`
+	IgnoredTableRows int            `json:"ignored_table_rows"`
+	Diffs            []DBDiffEntry  `json:"diffs,omitempty"`
 }
 
 type WSDiffEntry struct {
@@ -41,13 +107,17 @@ type WSDiffEntry struct {
 }
 
 type WSDiffReport struct {
-	Expected      int           `json:"expected"`
-	Actual        int           `json:"actual"`
-	TotalCompared int           `json:"total_compared"`
-	Matched       int           `json:"matched"`
-	Diff          int           `json:"diff"`
-	IgnoredFields []string      `json:"ignored_fields,omitempty"`
-	Diffs         []WSDiffEntry `json:"diffs,omitempty"`
+	Expected             int            `json:"expected"`
+	Actual               int            `json:"actual"`
+	BackgroundFiltered   int            `json:"background_filtered"`
+	BackgroundKinds      map[string]int `json:"background_kinds,omitempty"`
+	UnattributedFiltered int            `json:"unattributed_filtered"`
+	UnattributedKinds    map[string]int `json:"unattributed_kinds,omitempty"`
+	TotalCompared        int            `json:"total_compared"`
+	Matched              int            `json:"matched"`
+	Diff                 int            `json:"diff"`
+	IgnoredFields        []string       `json:"ignored_fields,omitempty"`
+	Diffs                []WSDiffEntry  `json:"diffs,omitempty"`
 }
 
 type HerdrDiffEntry struct {
@@ -68,28 +138,50 @@ type HerdrDiffReport struct {
 	Diffs         []HerdrDiffEntry `json:"diffs,omitempty"`
 }
 
+type TransparencyReport struct {
+	RedactContent        bool           `json:"redact_content"`
+	NormalizeTimestamps  bool           `json:"normalize_timestamps"`
+	NormalizeNewULIDs    bool           `json:"normalize_new_ulids"`
+	MaskedDBColumns      []string       `json:"masked_db_columns,omitempty"`
+	MaskedJSONKeys       []string       `json:"masked_json_keys,omitempty"`
+	NormalizedTimestamps map[string]int `json:"normalized_timestamps,omitempty"`
+	NormalizedNewULIDs   map[string]int `json:"normalized_new_ulids,omitempty"`
+	Notes                []string       `json:"notes,omitempty"`
+}
+
 type Report struct {
-	BundleDir      string          `json:"bundle_dir"`
-	BootName       string          `json:"boot_name"`
-	TraceTotal     int             `json:"trace_total"`
-	TraceHandled   int             `json:"trace_handled"`
-	TraceSkipped   int             `json:"trace_skipped"`
-	DB             DBDiffReport    `json:"db"`
-	WS             WSDiffReport    `json:"ws"`
-	Herdr          HerdrDiffReport `json:"herdr"`
-	TotalUnits     int             `json:"total_units"`
-	DiffUnits      int             `json:"diff_units"`
-	DiffRate       float64         `json:"diff_rate"`
-	Gate1Threshold float64         `json:"gate1_threshold"`
-	Gate1Passed    bool            `json:"gate1_passed"`
-	ZeroDiff       bool            `json:"zero_diff"`
+	BundleDir      string             `json:"bundle_dir"`
+	BootName       string             `json:"boot_name"`
+	TraceTotal     int                `json:"trace_total"`
+	TraceHandled   int                `json:"trace_handled"`
+	TraceSkipped   int                `json:"trace_skipped"`
+	HTTP           HTTPDiffReport     `json:"http"`
+	DB             DBDiffReport       `json:"db"`
+	WS             WSDiffReport       `json:"ws"`
+	Herdr          HerdrDiffReport    `json:"herdr"`
+	Transparency   TransparencyReport `json:"transparency"`
+	TotalUnits     int                `json:"total_units"`
+	DiffUnits      int                `json:"diff_units"`
+	DiffRate       float64            `json:"diff_rate"`
+	Gate1Threshold float64            `json:"gate1_threshold"`
+	Gate1Passed    bool               `json:"gate1_passed"`
+	Gate1Reasons   []string           `json:"gate1_reasons,omitempty"`
+	ZeroDiff       bool               `json:"zero_diff"`
 }
 
 type DiffOptions struct {
-	IgnoreDBColumns []string
-	IgnoreWSFields  []string
-	RedactContent   bool
-	MaskActualDB    bool
+	IgnoreDBColumns     []string
+	IgnoreDBTables      []string
+	IgnoreWSFields      []string
+	BackgroundWSEvents  []string
+	OwnedWSKinds        []string
+	RedactContent       bool
+	MaskActualDB        bool
+	NormalizeTimestamps bool
+	NormalizeNewULIDs   bool
+	Tracker             *MaskTracker
+	NormalizedTS        map[string]int
+	NormalizedULIDs     map[string]int
 }
 
 type dbColumn struct {
@@ -97,11 +189,96 @@ type dbColumn struct {
 	PK   int
 }
 
-func DiffDB(ctx context.Context, expectedDB, actualDB *sql.DB, opts DiffOptions) (DBDiffReport, error) {
+func DiffHTTP(records []CapturedHTTP, opts DiffOptions) HTTPDiffReport {
+	rep := HTTPDiffReport{TotalRequests: len(records)}
+	ignoreMap := toStringSet(normalizeList(opts.IgnoreWSFields))
+	for _, r := range records {
+		if !r.RouteOwnedByGo {
+			if r.Skipped {
+				rep.NonGoSkipped++
+				continue
+			}
+		} else {
+			rep.GoOwned++
+		}
+		if r.Skipped {
+			rep.UnexpectedSkipped++
+			rep.TotalCompared++
+			rep.Diff++
+			rep.Diffs = append(rep.Diffs, HTTPDiffEntry{
+				Seq:            r.Seq,
+				Method:         r.Method,
+				Path:           r.Path,
+				Kind:           "unexpected_skip",
+				RouteGroup:     r.RouteGroup,
+				SkipReason:     r.SkipReason,
+				ExpectedStatus: r.ExpectedStatus,
+			})
+			continue
+		}
+		rep.Handled++
+		rep.TotalCompared++
+		if r.ExpectedStatus != r.ActualStatus {
+			rep.Diff++
+			rep.Diffs = append(rep.Diffs, HTTPDiffEntry{
+				Seq:            r.Seq,
+				Method:         r.Method,
+				Path:           r.Path,
+				Kind:           "status_mismatch",
+				RouteGroup:     r.RouteGroup,
+				ExpectedStatus: r.ExpectedStatus,
+				ActualStatus:   r.ActualStatus,
+				ExpectedBody:   string(r.ExpectedBody),
+				ActualBody:     string(r.ActualBody),
+			})
+			continue
+		}
+		if isOmittedBody(r.ExpectedBody) {
+			rep.Matched++
+			continue
+		}
+		expNorm, expStr := normalizeJSONValue(r.ExpectedBody, false, opts.RedactContent, opts.NormalizeTimestamps, ignoreMap, nil, opts.NormalizedTS, "http."+r.Path)
+		actNorm, actStr := normalizeJSONValue(r.ActualBody, true, opts.RedactContent, opts.NormalizeTimestamps, ignoreMap, opts.Tracker, opts.NormalizedTS, "http."+r.Path)
+		if !reflect.DeepEqual(expNorm, actNorm) {
+			rep.Diff++
+			rep.Diffs = append(rep.Diffs, HTTPDiffEntry{
+				Seq:            r.Seq,
+				Method:         r.Method,
+				Path:           r.Path,
+				Kind:           "body_mismatch",
+				RouteGroup:     r.RouteGroup,
+				ExpectedStatus: r.ExpectedStatus,
+				ActualStatus:   r.ActualStatus,
+				ExpectedBody:   expStr,
+				ActualBody:     actStr,
+			})
+			continue
+		}
+		rep.Matched++
+	}
+	if rep.GoOwned > 0 {
+		rep.CoverageRate = float64(rep.Handled) / float64(rep.GoOwned)
+	}
+	return rep
+}
+
+func isOmittedBody(raw json.RawMessage) bool {
+	if len(raw) == 0 {
+		return false
+	}
+	var obj struct {
+		Omitted bool `json:"omitted"`
+	}
+	return json.Unmarshal(raw, &obj) == nil && obj.Omitted
+}
+
+func DiffDB(ctx context.Context, initDB, expectedDB, actualDB *sql.DB, opts DiffOptions) (DBDiffReport, error) {
 	rep := DBDiffReport{
 		IgnoredColumns: normalizeList(opts.IgnoreDBColumns),
+		IgnoredTables:  normalizeList(opts.IgnoreDBTables),
 	}
-	ignoreSet := buildIgnoreSet(rep.IgnoredColumns)
+	ignoreColSet := buildIgnoreSet(rep.IgnoredColumns)
+	ignoreTblSet := buildIgnoreSet(rep.IgnoredTables)
 
 	expTables, err := listTables(ctx, expectedDB)
 	if err != nil {
@@ -111,11 +288,27 @@ func DiffDB(ctx context.Context, expectedDB, actualDB *sql.DB, opts DiffOptions)
 	if err != nil {
 		return rep, fmt.Errorf("list actual tables: %w", err)
 	}
+	var initTables []string
+	if initDB != nil {
+		initTables, err = listTables(ctx, initDB)
+		if err != nil {
+			return rep, fmt.Errorf("list init tables: %w", err)
+		}
+	}
 	allTables := mergeSortedStrings(expTables, actTables)
 	expSet := toStringSet(expTables)
 	actSet := toStringSet(actTables)
+	initSet := toStringSet(initTables)
 
 	for _, table := range allTables {
+		if ignoreTblSet[strings.ToLower(table)] {
+			if expSet[table] {
+				if cnt, cErr := countTableRows(ctx, expectedDB, table); cErr == nil {
+					rep.IgnoredTableRows += cnt
+				}
+			}
+			continue
+		}
 		rep.TablesCompared++
 		if !expSet[table] {
 			rep.RowsCompared++
@@ -129,23 +322,58 @@ func DiffDB(ctx context.Context, expectedDB, actualDB *sql.DB, opts DiffOptions)
 			rep.Diffs = append(rep.Diffs, DBDiffEntry{Table: table, Kind: "missing_table"})
 			continue
 		}
-		cols, err := tableColumns(ctx, expectedDB, table)
+		expCols, err := tableColumns(ctx, expectedDB, table)
 		if err != nil {
-			return rep, fmt.Errorf("table %s columns: %w", table, err)
+			return rep, fmt.Errorf("expected table %s columns: %w", table, err)
 		}
-		expRows, err := readTableRows(ctx, expectedDB, table, cols, false, opts.RedactContent)
+		actCols, err := tableColumns(ctx, actualDB, table)
+		if err != nil {
+			return rep, fmt.Errorf("actual table %s columns: %w", table, err)
+		}
+		commonCols, schemaDiffs := alignColumns(table, expCols, actCols)
+		if len(schemaDiffs) > 0 {
+			rep.RowsCompared += len(schemaDiffs)
+			rep.RowsDiff += len(schemaDiffs)
+			rep.Diffs = append(rep.Diffs, schemaDiffs...)
+		}
+		if len(commonCols) == 0 {
+			continue
+		}
+
+		expRows, err := readTableRows(ctx, expectedDB, table, commonCols, false, opts.RedactContent, nil)
 		if err != nil {
 			return rep, fmt.Errorf("read expected %s: %w", table, err)
 		}
-		actRows, err := readTableRows(ctx, actualDB, table, cols, opts.MaskActualDB, opts.RedactContent)
+		actRows, err := readTableRows(ctx, actualDB, table, commonCols, opts.MaskActualDB, opts.RedactContent, opts.Tracker)
 		if err != nil {
 			return rep, fmt.Errorf("read actual %s: %w", table, err)
 		}
+		var initRows map[string]map[string]sql.NullString
+		if initDB != nil && initSet[table] {
+			initRows, err = readTableRows(ctx, initDB, table, commonCols, false, opts.RedactContent, nil)
+			if err != nil {
+				return rep, fmt.Errorf("read init %s: %w", table, err)
+			}
+		}
+
+		if opts.NormalizeNewULIDs && initRows != nil {
+			expRows, actRows = remapNewULIDRows(table, commonCols, initRows, expRows, actRows, ignoreColSet, opts.NormalizeTimestamps, opts.NormalizedULIDs)
+		}
+
 		keys := mergeSortedStrings(mapKeys(expRows), mapKeys(actRows))
 		for _, rk := range keys {
-			rep.RowsCompared++
 			er, hasExp := expRows[rk]
 			ar, hasAct := actRows[rk]
+			if initRows != nil {
+				ir, hasInit := initRows[rk]
+				expUnchanged := hasInit == hasExp && (!hasInit || rowsEquivalent(table, commonCols, ir, er, ignoreColSet, opts.NormalizeTimestamps, nil))
+				actUnchanged := hasInit == hasAct && (!hasInit || rowsEquivalent(table, commonCols, ir, ar, ignoreColSet, opts.NormalizeTimestamps, nil))
+				if expUnchanged && actUnchanged {
+					rep.RowsUntouched++
+					continue
+				}
+			}
+			rep.RowsCompared++
 			if !hasAct {
 				rep.RowsDiff++
 				rep.Diffs = append(rep.Diffs, DBDiffEntry{Table: table, RowKey: rk, Kind: "missing_row"})
@@ -157,14 +385,14 @@ func DiffDB(ctx context.Context, expectedDB, actualDB *sql.DB, opts DiffOptions)
 				continue
 			}
 			rowDiff := false
-			for _, col := range cols {
-				if isColumnIgnored(ignoreSet, table, col.Name) {
+			for _, col := range commonCols {
+				if isColumnIgnored(ignoreColSet, table, col.Name) {
 					rep.IgnoredCells++
 					continue
 				}
 				ev := er[col.Name]
 				av := ar[col.Name]
-				if !cellValuesEqual(col.Name, ev, av) {
+				if !cellValuesEqual(table, col.Name, ev, av, opts.NormalizeTimestamps, opts.NormalizedTS) {
 					rowDiff = true
 					rep.Diffs = append(rep.Diffs, DBDiffEntry{
 						Table:    table,
@@ -186,72 +414,282 @@ func DiffDB(ctx context.Context, expectedDB, actualDB *sql.DB, opts DiffOptions)
 	return rep, nil
 }
 
+func alignColumns(table string, expCols, actCols []dbColumn) ([]dbColumn, []DBDiffEntry) {
+	expMap := make(map[string]dbColumn, len(expCols))
+	for _, c := range expCols {
+		expMap[c.Name] = c
+	}
+	actMap := make(map[string]dbColumn, len(actCols))
+	for _, c := range actCols {
+		actMap[c.Name] = c
+	}
+	var common []dbColumn
+	var diffs []DBDiffEntry
+	for _, c := range expCols {
+		if _, ok := actMap[c.Name]; ok {
+			common = append(common, c)
+		} else {
+			diffs = append(diffs, DBDiffEntry{Table: table, Column: c.Name, Kind: "column_schema_mismatch", Expected: "present", Actual: "missing"})
+		}
+	}
+	for _, c := range actCols {
+		if _, ok := expMap[c.Name]; !ok {
+			diffs = append(diffs, DBDiffEntry{Table: table, Column: c.Name, Kind: "column_schema_mismatch", Expected: "missing", Actual: "present"})
+		}
+	}
+	return common, diffs
+}
+
+func remapNewULIDRows(
+	table string,
+	cols []dbColumn,
+	initRows, expRows, actRows map[string]map[string]sql.NullString,
+	ignoreColSet map[string]bool,
+	normalizeTS bool,
+	ulidCounts map[string]int,
+) (map[string]map[string]sql.NullString, map[string]map[string]sql.NullString) {
+	var pkCols []dbColumn
+	for _, c := range cols {
+		if c.PK > 0 {
+			pkCols = append(pkCols, c)
+		}
+	}
+	if len(pkCols) != 1 {
+		return expRows, actRows
+	}
+	pkName := pkCols[0].Name
+
+	isNewULIDRow := func(rk string, row map[string]sql.NullString) bool {
+		if _, existed := initRows[rk]; existed {
+			return false
+		}
+		v := row[pkName]
+		return v.Valid && isULIDString(v.String)
+	}
+
+	type keyedRow struct {
+		origKey string
+		sig     string
+		row     map[string]sql.NullString
+	}
+	rowSig := func(row map[string]sql.NullString) string {
+		parts := make([]string, 0, len(cols))
+		for _, c := range cols {
+			if c.Name == pkName || isColumnIgnored(ignoreColSet, table, c.Name) {
+				continue
+			}
+			v := row[c.Name]
+			val := formatCell(v)
+			if normalizeTS && v.Valid && isRFC3339Timestamp(v.String) {
+				val = "<TS>"
+			}
+			parts = append(parts, c.Name+"="+val)
+		}
+		return strings.Join(parts, "|")
+	}
+
+	var newExp, newAct []keyedRow
+	for rk, r := range expRows {
+		if isNewULIDRow(rk, r) {
+			newExp = append(newExp, keyedRow{origKey: rk, sig: rowSig(r), row: r})
+		}
+	}
+	for rk, r := range actRows {
+		if isNewULIDRow(rk, r) {
+			newAct = append(newAct, keyedRow{origKey: rk, sig: rowSig(r), row: r})
+		}
+	}
+	if len(newExp) == 0 || len(newAct) == 0 {
+		return expRows, actRows
+	}
+
+	sort.Slice(newExp, func(i, j int) bool {
+		if newExp[i].sig != newExp[j].sig {
+			return newExp[i].sig < newExp[j].sig
+		}
+		return newExp[i].origKey < newExp[j].origKey
+	})
+	sort.Slice(newAct, func(i, j int) bool {
+		if newAct[i].sig != newAct[j].sig {
+			return newAct[i].sig < newAct[j].sig
+		}
+		return newAct[i].origKey < newAct[j].origKey
+	})
+
+	nextExp := make(map[string]map[string]sql.NullString, len(expRows))
+	for k, v := range expRows {
+		nextExp[k] = v
+	}
+	nextAct := make(map[string]map[string]sql.NullString, len(actRows))
+	for k, v := range actRows {
+		nextAct[k] = v
+	}
+
+	n := len(newExp)
+	if len(newAct) < n {
+		n = len(newAct)
+	}
+	for i := 0; i < n; i++ {
+		if newExp[i].origKey == newAct[i].origKey {
+			continue
+		}
+		placeholder := fmt.Sprintf("<NEW_ULID_%d>", i+1)
+		newKey := pkName + "=" + placeholder
+		delete(nextExp, newExp[i].origKey)
+		delete(nextAct, newAct[i].origKey)
+		ec := cloneRow(newExp[i].row)
+		ec[pkName] = sql.NullString{String: placeholder, Valid: true}
+		ac := cloneRow(newAct[i].row)
+		ac[pkName] = sql.NullString{String: placeholder, Valid: true}
+		nextExp[newKey] = ec
+		nextAct[newKey] = ac
+		if ulidCounts != nil {
+			ulidCounts[table]++
+		}
+	}
+	return nextExp, nextAct
+}
+
+func cloneRow(r map[string]sql.NullString) map[string]sql.NullString {
+	out := make(map[string]sql.NullString, len(r))
+	for k, v := range r {
+		out[k] = v
+	}
+	return out
+}
+
+func rowsEquivalent(table string, cols []dbColumn, a, b map[string]sql.NullString, ignoreSet map[string]bool, normalizeTS bool, tsCounts map[string]int) bool {
+	for _, c := range cols {
+		if isColumnIgnored(ignoreSet, table, c.Name) {
+			continue
+		}
+		if !cellValuesEqual(table, c.Name, a[c.Name], b[c.Name], normalizeTS, tsCounts) {
+			return false
+		}
+	}
+	return true
+}
+
 func DiffWSEvents(expected []WSOutEntry, actual []CapturedWSEvent, opts DiffOptions) WSDiffReport {
 	ignored := normalizeList(opts.IgnoreWSFields)
 	ignoreMap := toStringSet(ignored)
-	total := len(expected)
-	if len(actual) > total {
-		total = len(actual)
+	bgList := opts.BackgroundWSEvents
+	if len(bgList) == 0 {
+		bgList = DefaultBackgroundWSEvents
 	}
+	bgSet := toStringSet(bgList)
+	ownedSet := toStringSet(normalizeList(opts.OwnedWSKinds))
+
 	rep := WSDiffReport{
-		Expected:      len(expected),
 		Actual:        len(actual),
-		TotalCompared: total,
 		IgnoredFields: ignored,
 	}
-	for i := 0; i < total; i++ {
-		if i >= len(actual) {
+
+	var filteredExp []WSOutEntry
+	for _, ev := range expected {
+		lowerKind := strings.ToLower(ev.EventKind)
+		if bgSet[lowerKind] {
+			rep.BackgroundFiltered++
+			if rep.BackgroundKinds == nil {
+				rep.BackgroundKinds = make(map[string]int)
+			}
+			rep.BackgroundKinds[ev.EventKind]++
+			continue
+		}
+		if len(ownedSet) > 0 && !ownedSet[lowerKind] {
+			rep.UnattributedFiltered++
+			if rep.UnattributedKinds == nil {
+				rep.UnattributedKinds = make(map[string]int)
+			}
+			rep.UnattributedKinds[ev.EventKind]++
+			continue
+		}
+		filteredExp = append(filteredExp, ev)
+	}
+	rep.Expected = len(filteredExp)
+
+	type normWS struct {
+		kind string
+		norm any
+		str  string
+	}
+	expNorms := make([]normWS, len(filteredExp))
+	for i, e := range filteredExp {
+		n, s := normalizeJSONValue(e.Data, false, opts.RedactContent, opts.NormalizeTimestamps, ignoreMap, nil, opts.NormalizedTS, "ws."+e.EventKind)
+		expNorms[i] = normWS{kind: e.EventKind, norm: n, str: s}
+	}
+	actNorms := make([]normWS, len(actual))
+	for i, a := range actual {
+		n, s := normalizeJSONValue(a.Data, true, opts.RedactContent, opts.NormalizeTimestamps, ignoreMap, opts.Tracker, opts.NormalizedTS, "ws."+a.EventKind)
+		actNorms[i] = normWS{kind: a.EventKind, norm: n, str: s}
+	}
+
+	m, n := len(expNorms), len(actNorms)
+	dp := make([][]int, m+1)
+	for i := range dp {
+		dp[i] = make([]int, n+1)
+	}
+	for i := m - 1; i >= 0; i-- {
+		for j := n - 1; j >= 0; j-- {
+			if expNorms[i].kind == actNorms[j].kind && reflect.DeepEqual(expNorms[i].norm, actNorms[j].norm) {
+				dp[i][j] = dp[i+1][j+1] + 1
+			} else if dp[i+1][j] >= dp[i][j+1] {
+				dp[i][j] = dp[i+1][j]
+			} else {
+				dp[i][j] = dp[i][j+1]
+			}
+		}
+	}
+
+	i, j := 0, 0
+	for i < m && j < n {
+		if expNorms[i].kind == actNorms[j].kind && reflect.DeepEqual(expNorms[i].norm, actNorms[j].norm) {
+			rep.Matched++
+			i++
+			j++
+		} else if dp[i+1][j] >= dp[i][j+1] {
 			rep.Diff++
 			rep.Diffs = append(rep.Diffs, WSDiffEntry{
 				Index:        i,
 				Kind:         "missing_event",
-				ExpectedKind: expected[i].EventKind,
-				ExpectedData: string(expected[i].Data),
+				ExpectedKind: expNorms[i].kind,
+				ExpectedData: expNorms[i].str,
 			})
-			continue
-		}
-		if i >= len(expected) {
+			i++
+		} else {
 			rep.Diff++
 			rep.Diffs = append(rep.Diffs, WSDiffEntry{
-				Index:      i,
+				Index:      j,
 				Kind:       "extra_event",
-				ActualKind: actual[i].EventKind,
-				ActualData: string(actual[i].Data),
+				ActualKind: actNorms[j].kind,
+				ActualData: actNorms[j].str,
 			})
-			continue
+			j++
 		}
-		exp := expected[i]
-		act := actual[i]
-		if exp.EventKind != act.EventKind {
-			rep.Diff++
-			rep.Diffs = append(rep.Diffs, WSDiffEntry{
-				Index:        i,
-				Kind:         "kind_mismatch",
-				ExpectedKind: exp.EventKind,
-				ActualKind:   act.EventKind,
-			})
-			continue
-		}
-		expNorm, expStr := normalizeJSONForCompare(exp.Data, false, opts.RedactContent, ignoreMap)
-		actNorm, actStr := normalizeJSONForCompare(act.Data, true, opts.RedactContent, ignoreMap)
-		if !reflect.DeepEqual(expNorm, actNorm) {
-			rep.Diff++
-			rep.Diffs = append(rep.Diffs, WSDiffEntry{
-				Index:        i,
-				Kind:         "payload_mismatch",
-				ExpectedKind: exp.EventKind,
-				ActualKind:   act.EventKind,
-				ExpectedData: expStr,
-				ActualData:   actStr,
-			})
-			continue
-		}
-		rep.Matched++
 	}
+	for ; i < m; i++ {
+		rep.Diff++
+		rep.Diffs = append(rep.Diffs, WSDiffEntry{
+			Index:        i,
+			Kind:         "missing_event",
+			ExpectedKind: expNorms[i].kind,
+			ExpectedData: expNorms[i].str,
+		})
+	}
+	for ; j < n; j++ {
+		rep.Diff++
+		rep.Diffs = append(rep.Diffs, WSDiffEntry{
+			Index:      j,
+			Kind:       "extra_event",
+			ActualKind: actNorms[j].kind,
+			ActualData: actNorms[j].str,
+		})
+	}
+	rep.TotalCompared = rep.Matched + rep.Diff
 	return rep
 }
 
-func DiffHerdrWrites(expected []HerdrRPCEntry, actual []RecordedHerdrWrite, redactContent bool) HerdrDiffReport {
+func DiffHerdrWrites(expected []HerdrRPCEntry, actual []RecordedHerdrWrite, redactContent bool, tracker *MaskTracker) HerdrDiffReport {
 	total := len(expected)
 	if len(actual) > total {
 		total = len(actual)
@@ -294,8 +732,8 @@ func DiffHerdrWrites(expected []HerdrRPCEntry, actual []RecordedHerdrWrite, reda
 			})
 			continue
 		}
-		expNorm, expStr := normalizeJSONForCompare(exp.Params, false, redactContent, nil)
-		actNorm, actStr := normalizeJSONForCompare(act.Params, true, redactContent, nil)
+		expNorm, expStr := normalizeJSONValue(exp.Params, false, redactContent, false, nil, nil, nil, "")
+		actNorm, actStr := normalizeJSONValue(act.Params, true, redactContent, false, nil, tracker, nil, "")
 		if !reflect.DeepEqual(expNorm, actNorm) {
 			rep.Diff++
 			rep.Diffs = append(rep.Diffs, HerdrDiffEntry{
@@ -318,15 +756,26 @@ func FinalizeReport(rep *Report, gate1Threshold float64) {
 		gate1Threshold = DefaultGate1Threshold
 	}
 	rep.Gate1Threshold = gate1Threshold
-	rep.TotalUnits = rep.DB.RowsCompared + rep.WS.TotalCompared + rep.Herdr.TotalCompared
-	rep.DiffUnits = rep.DB.RowsDiff + rep.WS.Diff + rep.Herdr.Diff
+	rep.TotalUnits = rep.HTTP.TotalCompared + rep.DB.RowsCompared + rep.WS.TotalCompared + rep.Herdr.TotalCompared
+	rep.DiffUnits = rep.HTTP.Diff + rep.DB.RowsDiff + rep.WS.Diff + rep.Herdr.Diff
 	if rep.TotalUnits > 0 {
 		rep.DiffRate = float64(rep.DiffUnits) / float64(rep.TotalUnits)
 	} else {
 		rep.DiffRate = 0
 	}
-	rep.ZeroDiff = rep.DiffUnits == 0
-	rep.Gate1Passed = rep.DiffRate <= rep.Gate1Threshold
+	rep.ZeroDiff = rep.DiffUnits == 0 && rep.TotalUnits > 0
+
+	rep.Gate1Reasons = nil
+	if rep.TotalUnits == 0 {
+		rep.Gate1Reasons = append(rep.Gate1Reasons, "zero compared units (no effective replay coverage)")
+	}
+	if rep.HTTP.UnexpectedSkipped > 0 {
+		rep.Gate1Reasons = append(rep.Gate1Reasons, fmt.Sprintf("%d Go-owned HTTP request(s) unexpectedly skipped", rep.HTTP.UnexpectedSkipped))
+	}
+	if rep.DiffRate > rep.Gate1Threshold {
+		rep.Gate1Reasons = append(rep.Gate1Reasons, fmt.Sprintf("diff_rate %.4f%% exceeds gate1 threshold %.2f%%", rep.DiffRate*100, rep.Gate1Threshold*100))
+	}
+	rep.Gate1Passed = len(rep.Gate1Reasons) == 0
 }
 
 func FormatSummary(rep Report) string {
@@ -337,20 +786,60 @@ func FormatSummary(rep Report) string {
 	}
 	fmt.Fprintf(&b, "shadow-replay [%s] boot=%s diff_rate=%.4f%% (%d/%d, gate1<=%.2f%%)\n",
 		status, rep.BootName, rep.DiffRate*100, rep.DiffUnits, rep.TotalUnits, rep.Gate1Threshold*100)
+	for _, r := range rep.Gate1Reasons {
+		fmt.Fprintf(&b, "  gate1_fail: %s\n", r)
+	}
 	fmt.Fprintf(&b, "  trace: total=%d handled=%d skipped=%d\n", rep.TraceTotal, rep.TraceHandled, rep.TraceSkipped)
-	fmt.Fprintf(&b, "  db:    tables=%d rows=%d matched=%d diff=%d ignored_cells=%d\n",
-		rep.DB.TablesCompared, rep.DB.RowsCompared, rep.DB.RowsMatched, rep.DB.RowsDiff, rep.DB.IgnoredCells)
+	fmt.Fprintf(&b, "  http:  total=%d go_owned=%d handled=%d unexpected_skipped=%d non_go_skipped=%d coverage=%.1f%% matched=%d diff=%d\n",
+		rep.HTTP.TotalRequests, rep.HTTP.GoOwned, rep.HTTP.Handled, rep.HTTP.UnexpectedSkipped, rep.HTTP.NonGoSkipped,
+		rep.HTTP.CoverageRate*100, rep.HTTP.Matched, rep.HTTP.Diff)
+	fmt.Fprintf(&b, "  db:    tables=%d changed_rows=%d matched=%d diff=%d untouched=%d ignored_cells=%d ignored_table_rows=%d\n",
+		rep.DB.TablesCompared, rep.DB.RowsCompared, rep.DB.RowsMatched, rep.DB.RowsDiff, rep.DB.RowsUntouched,
+		rep.DB.IgnoredCells, rep.DB.IgnoredTableRows)
 	if len(rep.DB.IgnoredColumns) > 0 {
 		fmt.Fprintf(&b, "  db_ignored_columns: %s\n", strings.Join(rep.DB.IgnoredColumns, ", "))
 	}
-	fmt.Fprintf(&b, "  ws:    expected=%d actual=%d matched=%d diff=%d\n",
-		rep.WS.Expected, rep.WS.Actual, rep.WS.Matched, rep.WS.Diff)
+	if len(rep.DB.IgnoredTables) > 0 {
+		fmt.Fprintf(&b, "  db_ignored_tables: %s\n", strings.Join(rep.DB.IgnoredTables, ", "))
+	}
+	fmt.Fprintf(&b, "  ws:    expected=%d actual=%d matched=%d diff=%d background_filtered=%d unattributed_filtered=%d\n",
+		rep.WS.Expected, rep.WS.Actual, rep.WS.Matched, rep.WS.Diff, rep.WS.BackgroundFiltered, rep.WS.UnattributedFiltered)
+	if len(rep.WS.BackgroundKinds) > 0 {
+		fmt.Fprintf(&b, "  ws_background_kinds: %s\n", formatCountMap(rep.WS.BackgroundKinds))
+	}
+	if len(rep.WS.UnattributedKinds) > 0 {
+		fmt.Fprintf(&b, "  ws_unattributed_kinds: %s\n", formatCountMap(rep.WS.UnattributedKinds))
+	}
 	if len(rep.WS.IgnoredFields) > 0 {
 		fmt.Fprintf(&b, "  ws_ignored_fields: %s\n", strings.Join(rep.WS.IgnoredFields, ", "))
 	}
 	fmt.Fprintf(&b, "  herdr: expected=%d actual=%d matched=%d diff=%d\n",
 		rep.Herdr.Expected, rep.Herdr.Actual, rep.Herdr.Matched, rep.Herdr.Diff)
+	if len(rep.Transparency.MaskedDBColumns) > 0 {
+		fmt.Fprintf(&b, "  masked_db_columns: %s\n", strings.Join(rep.Transparency.MaskedDBColumns, ", "))
+	}
+	if len(rep.Transparency.MaskedJSONKeys) > 0 {
+		fmt.Fprintf(&b, "  masked_json_keys: %s\n", strings.Join(rep.Transparency.MaskedJSONKeys, ", "))
+	}
+	if len(rep.Transparency.NormalizedTimestamps) > 0 {
+		fmt.Fprintf(&b, "  normalized_timestamps: %s\n", formatCountMap(rep.Transparency.NormalizedTimestamps))
+	}
+	if len(rep.Transparency.NormalizedNewULIDs) > 0 {
+		fmt.Fprintf(&b, "  normalized_new_ulids: %s\n", formatCountMap(rep.Transparency.NormalizedNewULIDs))
+	}
+	for _, note := range rep.Transparency.Notes {
+		fmt.Fprintf(&b, "  note: %s\n", note)
+	}
 	return b.String()
+}
+
+func formatCountMap(m map[string]int) string {
+	keys := sortedMapKeys(m)
+	parts := make([]string, len(keys))
+	for i, k := range keys {
+		parts[i] = fmt.Sprintf("%s=%d", k, m[k])
+	}
+	return strings.Join(parts, ", ")
 }
 
 func listTables(ctx context.Context, conn *sql.DB) ([]string, error) {
@@ -368,6 +857,12 @@ func listTables(ctx context.Context, conn *sql.DB) ([]string, error) {
 		out = append(out, name)
 	}
 	return out, rows.Err()
+}
+
+func countTableRows(ctx context.Context, conn *sql.DB, table string) (int, error) {
+	var n int
+	err := conn.QueryRowContext(ctx, fmt.Sprintf("SELECT COUNT(*) FROM %s", quoteIdent(table))).Scan(&n)
+	return n, err
 }
 
 func tableColumns(ctx context.Context, conn *sql.DB, table string) ([]dbColumn, error) {
@@ -389,7 +884,7 @@ func tableColumns(ctx context.Context, conn *sql.DB, table string) ([]dbColumn, 
 	return out, rows.Err()
 }
 
-func readTableRows(ctx context.Context, conn *sql.DB, table string, cols []dbColumn, applyMask, redactContent bool) (map[string]map[string]sql.NullString, error) {
+func readTableRows(ctx context.Context, conn *sql.DB, table string, cols []dbColumn, applyMask, redactContent bool, tracker *MaskTracker) (map[string]map[string]sql.NullString, error) {
 	selectCols := make([]string, len(cols))
 	for i, c := range cols {
 		selectCols[i] = fmt.Sprintf("CAST(%s AS TEXT)", quoteIdent(c.Name))
@@ -424,7 +919,7 @@ func readTableRows(ctx context.Context, conn *sql.DB, table string, cols []dbCol
 		for i, c := range cols {
 			v := vals[i]
 			if applyMask && v.Valid {
-				v.String = maskDBColumnValue(c.Name, v.String, redactContent)
+				v.String = maskDBColumnValue(table, c.Name, v.String, redactContent, tracker)
 			}
 			rowMap[c.Name] = v
 		}
@@ -459,7 +954,7 @@ func buildRowKey(row map[string]sql.NullString, pkCols, allCols []dbColumn) stri
 	return strings.Join(parts, "|")
 }
 
-func cellValuesEqual(column string, exp, act sql.NullString) bool {
+func cellValuesEqual(table, column string, exp, act sql.NullString, normalizeTS bool, tsCounts map[string]int) bool {
 	if exp.Valid != act.Valid {
 		return false
 	}
@@ -467,6 +962,12 @@ func cellValuesEqual(column string, exp, act sql.NullString) bool {
 		return true
 	}
 	if exp.String == act.String {
+		return true
+	}
+	if normalizeTS && isRFC3339Timestamp(exp.String) && isRFC3339Timestamp(act.String) {
+		if tsCounts != nil {
+			tsCounts[table+"."+column]++
+		}
 		return true
 	}
 	if strings.HasSuffix(column, "_json") {
@@ -485,7 +986,14 @@ func formatCell(v sql.NullString) string {
 	return v.String
 }
 
-func normalizeJSONForCompare(raw json.RawMessage, applyMask, redactContent bool, ignoreFields map[string]bool) (any, string) {
+func normalizeJSONValue(
+	raw []byte,
+	applyMask, redactContent, normalizeTS bool,
+	ignoreFields map[string]bool,
+	tracker *MaskTracker,
+	tsCounts map[string]int,
+	scope string,
+) (any, string) {
 	if len(raw) == 0 {
 		return nil, "null"
 	}
@@ -494,16 +1002,45 @@ func normalizeJSONForCompare(raw json.RawMessage, applyMask, redactContent bool,
 		return string(raw), string(raw)
 	}
 	if applyMask {
-		parsed = maskJSONValue(parsed, redactContent)
+		parsed = maskJSONValueTracked(parsed, redactContent, tracker)
 	}
 	if len(ignoreFields) > 0 {
 		parsed = stripIgnoredFields(parsed, "", ignoreFields)
+	}
+	if normalizeTS {
+		parsed = normalizeTimestampsInJSON(parsed, scope, tsCounts)
 	}
 	encoded, err := json.Marshal(parsed)
 	if err != nil {
 		return parsed, string(raw)
 	}
 	return parsed, string(encoded)
+}
+
+func normalizeTimestampsInJSON(v any, scope string, tsCounts map[string]int) any {
+	switch x := v.(type) {
+	case map[string]any:
+		out := make(map[string]any, len(x))
+		for k, val := range x {
+			if s, ok := val.(string); ok && isRFC3339Timestamp(s) {
+				if tsCounts != nil && scope != "" {
+					tsCounts[scope+"."+k]++
+				}
+				out[k] = "<TS>"
+				continue
+			}
+			out[k] = normalizeTimestampsInJSON(val, scope, tsCounts)
+		}
+		return out
+	case []any:
+		out := make([]any, len(x))
+		for i, item := range x {
+			out[i] = normalizeTimestampsInJSON(item, scope, tsCounts)
+		}
+		return out
+	default:
+		return v
+	}
 }
 
 func stripIgnoredFields(v any, prefix string, ignore map[string]bool) any {

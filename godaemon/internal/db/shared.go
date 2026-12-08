@@ -26,3 +26,13 @@ func SharedRW(dataDir string) (*sql.DB, error) {
 	sharedRW.byDir[dataDir] = w
 	return w, nil
 }
+
+func CloseSharedRW(dataDir string) {
+	sharedRW.Lock()
+	w := sharedRW.byDir[dataDir]
+	delete(sharedRW.byDir, dataDir)
+	sharedRW.Unlock()
+	if w != nil {
+		_ = w.Close()
+	}
+}

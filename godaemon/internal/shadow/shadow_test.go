@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/c7"
 	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/drafts"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
@@ -275,13 +276,43 @@ INSERT INTO composer_drafts (key, text, rev, updated_at) VALUES ('bot:` + botID 
 			"req_headers": map[string]any{"x-am-token": "[REDACTED]", "content-type": "application/json"},
 			"req_body":    map[string]any{"text": draftText, "client_id": "c1"},
 			"status":      200,
+			"res_body":    map[string]any{"key": "[REDACTED]", "rev": 1, "updated_at": "2026-12-08T00:00:05Z"},
 		},
 		map[string]any{
-			"seq":        2,
+			"seq":         2,
+			"kind":        "http",
+			"ts_ms":       1796723701050,
+			"pid":         99,
+			"method":      "GET",
+			"path":        "/api/drafts",
+			"req_headers": map[string]any{"x-am-token": "[REDACTED]"},
+			"status":      200,
+			"res_body": map[string]any{
+				"drafts": []map[string]any{
+					{
+						"key":        "[REDACTED]",
+						"text":       expectedDigest,
+						"rev":        1,
+						"updated_at": "2026-12-08T00:00:05Z",
+					},
+				},
+			},
+		},
+		map[string]any{
+			"seq":        3,
+			"kind":       "ws_out",
+			"ts_ms":      1796723701080,
+			"pid":        99,
+			"ws_seq":     1,
+			"event_kind": "mem_updated",
+			"data":       map[string]any{"rss_mb": 120},
+		},
+		map[string]any{
+			"seq":        4,
 			"kind":       "ws_out",
 			"ts_ms":      1796723701100,
 			"pid":        99,
-			"ws_seq":     1,
+			"ws_seq":     2,
 			"event_kind": "draft_updated",
 			"data": map[string]any{
 				"key":        "[REDACTED]",
@@ -292,7 +323,7 @@ INSERT INTO composer_drafts (key, text, rev, updated_at) VALUES ('bot:` + botID 
 			},
 		},
 		map[string]any{
-			"seq":       3,
+			"seq":       5,
 			"kind":      "hook",
 			"ts_ms":     1796723702000,
 			"pid":       99,
@@ -304,7 +335,7 @@ INSERT INTO composer_drafts (key, text, rev, updated_at) VALUES ('bot:` + botID 
 			"exit_code": 0,
 		},
 		map[string]any{
-			"seq":      4,
+			"seq":      6,
 			"kind":     "herdr_write_intent",
 			"ts_ms":    1796723702100,
 			"pid":      99,
@@ -348,17 +379,23 @@ INSERT INTO composer_drafts (key, text, rev, updated_at) VALUES ('bot:` + botID 
 		t.Fatalf("shadow.Run zero-diff failed: %v", err)
 	}
 	if !rep.ZeroDiff || rep.DiffRate != 0 || !rep.Gate1Passed {
-		t.Fatalf("expected 0-diff pass, got report:\n%s\ndiffs: db=%+v ws=%+v herdr=%+v",
-			shadow.FormatSummary(rep), rep.DB.Diffs, rep.WS.Diffs, rep.Herdr.Diffs)
+		t.Fatalf("expected 0-diff pass, got report:\n%s\ndiffs: http=%+v db=%+v ws=%+v herdr=%+v",
+			shadow.FormatSummary(rep), rep.HTTP.Diffs, rep.DB.Diffs, rep.WS.Diffs, rep.Herdr.Diffs)
+	}
+	if rep.HTTP.GoOwned != 2 || rep.HTTP.Handled != 2 || rep.HTTP.Matched != 2 || rep.HTTP.CoverageRate != 1.0 {
+		t.Fatalf("expected 2/2 Go-owned HTTP matched, got %+v", rep.HTTP)
+	}
+	if rep.DB.RowsCompared != 2 || rep.DB.RowsUntouched == 0 {
+		t.Fatalf("expected only changed DB rows counted (2) and untouched separated, got %+v", rep.DB)
 	}
 	if rep.DB.IgnoredCells == 0 || len(rep.DB.IgnoredColumns) != 1 || rep.DB.IgnoredColumns[0] != "composer_drafts.updated_at" {
 		t.Fatalf("expected ignored column reported, got %+v", rep.DB)
 	}
-	if rep.WS.Matched != 1 || rep.Herdr.Matched != 1 {
-		t.Fatalf("expected ws=1 herdr=1 matched, got ws=%+v herdr=%+v", rep.WS, rep.Herdr)
+	if rep.WS.Matched != 1 || rep.WS.BackgroundFiltered != 1 || rep.Herdr.Matched != 1 {
+		t.Fatalf("expected ws=1 bg=1 herdr=1, got ws=%+v herdr=%+v", rep.WS, rep.Herdr)
 	}
 	summary := shadow.FormatSummary(rep)
-	if !strings.Contains(summary, "[PASS]") || !strings.Contains(summary, "composer_drafts.updated_at") {
+	if !strings.Contains(summary, "[PASS]") || !strings.Contains(summary, "composer_drafts.updated_at") || !strings.Contains(summary, "mem_updated=1") {
 		t.Fatalf("unexpected summary: %s", summary)
 	}
 
@@ -433,7 +470,7 @@ VALUES ('b3', 'p1', 'bot3', 'claude', '[]', '{}', '<sha256:222222222222222222222
 	_, expDB := testdb.Fresh(t, expSeed)
 	_, actDB := testdb.Fresh(t, actSeed)
 
-	rep, err := shadow.DiffDB(context.Background(), expDB, actDB, shadow.DiffOptions{
+	rep, err := shadow.DiffDB(context.Background(), nil, expDB, actDB, shadow.DiffOptions{
 		RedactContent: true,
 		MaskActualDB:  true,
 	})
@@ -454,5 +491,50 @@ VALUES ('b3', 'p1', 'bot3', 'claude', '[]', '{}', '<sha256:222222222222222222222
 	}
 	if !sawMissing || !sawExtra {
 		t.Fatalf("expected both missing_row(b2) and extra_row(b3), got %+v", rep.Diffs)
+	}
+}
+
+func TestDiffDBRemapsNewULIDsAndDetectsUnexpectedSkipInGate(t *testing.T) {
+	initSeed := `INSERT INTO projects (id, path, label, created_at) VALUES ('01M9AH6YTQB8PAERQ0Y7WVK300', '/tmp/p', 'p', '2026-12-08T00:00:00Z');`
+	expSeed := initSeed + `INSERT INTO bots (id, project_id, name, kind, args_json, env_json, hook_token, created_at) VALUES ('01M9AH6YTQB8PAERQ0Y7WVK3AA', '01M9AH6YTQB8PAERQ0Y7WVK300', 'newbot', 'claude', '[]', '{}', '<sha256:0000000000000000000000000000000000000000000000000000000000000000>', '2026-12-08T00:00:01Z');`
+	actSeed := initSeed + `INSERT INTO bots (id, project_id, name, kind, args_json, env_json, hook_token, created_at) VALUES ('01M9AH6YTQB8PAERQ0Y7WVK3BB', '01M9AH6YTQB8PAERQ0Y7WVK300', 'newbot', 'claude', '[]', '{}', '<sha256:0000000000000000000000000000000000000000000000000000000000000000>', '2026-12-08T00:00:02Z');`
+
+	_, initDB := testdb.Fresh(t, initSeed)
+	_, expDB := testdb.Fresh(t, expSeed)
+	_, actDB := testdb.Fresh(t, actSeed)
+
+	ulidCounts := make(map[string]int)
+	tsCounts := make(map[string]int)
+	dbRep, err := shadow.DiffDB(context.Background(), initDB, expDB, actDB, shadow.DiffOptions{
+		RedactContent:       true,
+		MaskActualDB:        true,
+		NormalizeTimestamps: true,
+		NormalizeNewULIDs:   true,
+		NormalizedTS:        tsCounts,
+		NormalizedULIDs:     ulidCounts,
+	})
+	if err != nil {
+		t.Fatalf("DiffDB failed: %v", err)
+	}
+	if dbRep.RowsCompared != 1 || dbRep.RowsMatched != 1 || dbRep.RowsDiff != 0 || dbRep.RowsUntouched != 1 {
+		t.Fatalf("expected 1 remapped matched row and 1 untouched row, got %+v", dbRep)
+	}
+	if ulidCounts["bots"] != 1 || tsCounts["bots.created_at"] != 1 {
+		t.Fatalf("expected transparency counts recorded, got ulids=%+v ts=%+v", ulidCounts, tsCounts)
+	}
+
+	httpRep := shadow.DiffHTTP([]shadow.CapturedHTTP{
+		{Seq: 1, Method: "PUT", Path: "/api/drafts/bot:x", RouteOwnedByGo: true, RouteGroup: "drafts", Skipped: true, SkipReason: "fallback_to_upstream_on_go_owned_route", ExpectedStatus: 200},
+		{Seq: 2, Method: "GET", Path: "/api/drafts", RouteOwnedByGo: true, ExpectedStatus: 200, ActualStatus: 200, ExpectedBody: json.RawMessage(`{"drafts":{}}`), ActualBody: []byte(`{"drafts":{"k":{"text":"x"}}}`)},
+	}, shadow.DiffOptions{RedactContent: true})
+	if httpRep.UnexpectedSkipped != 1 || httpRep.Diff != 2 || httpRep.CoverageRate != 0.5 {
+		t.Fatalf("expected 1 unexpected skip + 1 body mismatch, got %+v", httpRep)
+	}
+
+	var rep shadow.Report
+	rep.HTTP = httpRep
+	shadow.FinalizeReport(&rep, 0.05)
+	if rep.Gate1Passed || len(rep.Gate1Reasons) == 0 {
+		t.Fatalf("expected Gate 1 to fail on unexpected skip + body mismatch, got %+v", rep)
 	}
 }

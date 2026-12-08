@@ -100,25 +100,44 @@ func (s *ReplayEventSink) Captured() []CapturedWSEvent {
 }
 
 type Env struct {
-	Bundle   *Bundle
-	WorkDir  string
-	DBPath   string
-	DB       *sql.DB
-	Core     *db.CoreStore
-	State    *appstate.State
-	Bus      *eventbus.Bus
-	Events   *ReplayEventSink
-	Clock    *ReplayClock
-	Herdr    *ReplayHerdr
-	LLM      *ReplayLLM
-	Runtime  ports.RuntimeSet
-	cleanup  func()
+	Bundle      *Bundle
+	WorkDir     string
+	DBPath      string
+	DB          *sql.DB
+	Core        *db.CoreStore
+	State       *appstate.State
+	Bus         *eventbus.Bus
+	Events      *ReplayEventSink
+	Clock       *ReplayClock
+	Herdr       *ReplayHerdr
+	LLM         *ReplayLLM
+	Runtime     ports.RuntimeSet
+	httpMu      sync.Mutex
+	httpRecords []CapturedHTTP
+	cleanup     func()
+}
+
+func (e *Env) RecordHTTP(rec CapturedHTTP) {
+	e.httpMu.Lock()
+	e.httpRecords = append(e.httpRecords, rec)
+	e.httpMu.Unlock()
+}
+
+func (e *Env) CapturedHTTPs() []CapturedHTTP {
+	e.httpMu.Lock()
+	defer e.httpMu.Unlock()
+	out := make([]CapturedHTTP, len(e.httpRecords))
+	copy(out, e.httpRecords)
+	return out
 }
 
 func (e *Env) Close() {
 	if e.State != nil {
 		e.State.Stop()
 		e.State.Wait()
+	}
+	if e.WorkDir != "" {
+		db.CloseSharedRW(e.WorkDir)
 	}
 	if e.DB != nil {
 		_ = e.DB.Close()
@@ -132,6 +151,10 @@ type Driver interface {
 	Handle(ctx context.Context, env *Env, entry TraceEntry) (bool, error)
 }
 
+type WSOwnershipProvider interface {
+	OwnedWSKinds() []string
+}
+
 type DriverFunc func(ctx context.Context, env *Env, entry TraceEntry) (bool, error)
 
 func (f DriverFunc) Handle(ctx context.Context, env *Env, entry TraceEntry) (bool, error) {
@@ -139,16 +162,20 @@ func (f DriverFunc) Handle(ctx context.Context, env *Env, entry TraceEntry) (boo
 }
 
 type RunOptions struct {
-	BundleDir       string
-	LiveDataDir     string
-	Driver          Driver
-	LLMEntries      []ReplayLLMEntry
-	IgnoreDBColumns []string
-	IgnoreWSFields  []string
-	RedactContent   bool
-	MaskActualDB    *bool
-	Gate1Threshold  float64
-	StartTime       time.Time
+	BundleDir           string
+	LiveDataDir         string
+	Driver              Driver
+	LLMEntries          []ReplayLLMEntry
+	IgnoreDBColumns     []string
+	IgnoreDBTables      []string
+	IgnoreWSFields      []string
+	BackgroundWSEvents  []string
+	RedactContent       bool
+	MaskActualDB        *bool
+	NormalizeTimestamps *bool
+	NormalizeNewULIDs   *bool
+	Gate1Threshold      float64
+	StartTime           time.Time
 }
 
 func OpenEnv(bundle *Bundle, liveDataDir string, startTime time.Time, llmEntries []ReplayLLMEntry) (*Env, error) {
@@ -296,6 +323,12 @@ func Run(ctx context.Context, opts RunOptions) (Report, error) {
 		}
 	}
 
+	initDB, err := sql.Open("sqlite", "file:"+bundle.InitDBPath+"?mode=ro")
+	if err != nil {
+		return rep, fmt.Errorf("open init.sqlite3: %w", err)
+	}
+	defer initDB.Close()
+
 	expectedDB, err := sql.Open("sqlite", "file:"+bundle.ExpectedFinalDB+"?mode=ro")
 	if err != nil {
 		return rep, fmt.Errorf("open expected_final.sqlite3: %w", err)
@@ -306,14 +339,42 @@ func Run(ctx context.Context, opts RunOptions) (Report, error) {
 	if opts.MaskActualDB != nil {
 		maskActual = *opts.MaskActualDB
 	}
-	diffOpts := DiffOptions{
-		IgnoreDBColumns: opts.IgnoreDBColumns,
-		IgnoreWSFields:  opts.IgnoreWSFields,
-		RedactContent:   opts.RedactContent,
-		MaskActualDB:    maskActual,
+	normTS := true
+	if opts.NormalizeTimestamps != nil {
+		normTS = *opts.NormalizeTimestamps
+	}
+	normULIDs := true
+	if opts.NormalizeNewULIDs != nil {
+		normULIDs = *opts.NormalizeNewULIDs
 	}
 
-	dbRep, err := DiffDB(ctx, expectedDB, env.DB, diffOpts)
+	tracker := NewMaskTracker()
+	normTSCounts := make(map[string]int)
+	normULIDCounts := make(map[string]int)
+
+	var ownedWS []string
+	if p, ok := opts.Driver.(WSOwnershipProvider); ok {
+		ownedWS = p.OwnedWSKinds()
+	}
+
+	diffOpts := DiffOptions{
+		IgnoreDBColumns:     opts.IgnoreDBColumns,
+		IgnoreDBTables:      opts.IgnoreDBTables,
+		IgnoreWSFields:      opts.IgnoreWSFields,
+		BackgroundWSEvents:  opts.BackgroundWSEvents,
+		OwnedWSKinds:        ownedWS,
+		RedactContent:       opts.RedactContent,
+		MaskActualDB:        maskActual,
+		NormalizeTimestamps: normTS,
+		NormalizeNewULIDs:   normULIDs,
+		Tracker:             tracker,
+		NormalizedTS:        normTSCounts,
+		NormalizedULIDs:     normULIDCounts,
+	}
+
+	rep.HTTP = DiffHTTP(env.CapturedHTTPs(), diffOpts)
+
+	dbRep, err := DiffDB(ctx, initDB, expectedDB, env.DB, diffOpts)
 	if err != nil {
 		return rep, fmt.Errorf("diff db: %w", err)
 	}
@@ -328,7 +389,28 @@ func Run(ctx context.Context, opts RunOptions) (Report, error) {
 
 	rep.DB = dbRep
 	rep.WS = DiffWSEvents(expWS, env.Events.Captured(), diffOpts)
-	rep.Herdr = DiffHerdrWrites(expWrites, env.Herdr.Intents(), opts.RedactContent)
+	rep.Herdr = DiffHerdrWrites(expWrites, env.Herdr.Intents(), opts.RedactContent, tracker)
+
+	rep.Transparency = TransparencyReport{
+		RedactContent:       opts.RedactContent,
+		NormalizeTimestamps: normTS,
+		NormalizeNewULIDs:   normULIDs,
+		MaskedDBColumns:     tracker.sortedDBCols(),
+		MaskedJSONKeys:      tracker.sortedJSONKeys(),
+	}
+	if len(normTSCounts) > 0 {
+		rep.Transparency.NormalizedTimestamps = normTSCounts
+	}
+	if len(normULIDCounts) > 0 {
+		rep.Transparency.NormalizedNewULIDs = normULIDCounts
+	}
+	if opts.RedactContent {
+		rep.Transparency.Notes = append(rep.Transparency.Notes, "redact-content enabled: recorded request content fields are already digests, so content columns match by construction")
+	}
+	if len(rep.Transparency.MaskedJSONKeys) > 0 {
+		rep.Transparency.Notes = append(rep.Transparency.Notes, "sensitive/content JSON keys (including key/*_key) are masked before comparison and cannot reveal raw value diffs")
+	}
+
 	FinalizeReport(&rep, opts.Gate1Threshold)
 	return rep, nil
 }

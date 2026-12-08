@@ -8,20 +8,47 @@ import (
 
 const crockford = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
 
-var ulidState struct {
-	sync.Mutex
-	ms      uint64
-	entropy [10]byte
+var (
+	ulidState struct {
+		sync.Mutex
+		ms      uint64
+		entropy [10]byte
+	}
+	clockMu sync.RWMutex
+	nowFunc = time.Now
+)
+
+func SetNowFunc(fn func() time.Time) func() {
+	clockMu.Lock()
+	prev := nowFunc
+	if fn == nil {
+		nowFunc = time.Now
+	} else {
+		nowFunc = fn
+	}
+	clockMu.Unlock()
+	return func() {
+		clockMu.Lock()
+		nowFunc = prev
+		clockMu.Unlock()
+	}
+}
+
+func currentNow() time.Time {
+	clockMu.RLock()
+	fn := nowFunc
+	clockMu.RUnlock()
+	return fn()
 }
 
 func Now() string {
-	return time.Now().UTC().Format("2006-01-02T15:04:05.000Z")
+	return currentNow().UTC().Format("2006-01-02T15:04:05.000Z")
 }
 
 func NewULID() string {
 	ulidState.Lock()
 	defer ulidState.Unlock()
-	ms := uint64(time.Now().UnixMilli())
+	ms := uint64(currentNow().UnixMilli())
 	if ms > ulidState.ms || !incrementEntropy(&ulidState.entropy) {
 		ulidState.ms = ms
 		_, _ = rand.Read(ulidState.entropy[:])
