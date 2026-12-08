@@ -271,16 +271,18 @@ func TestClaude21329AndAgyFooterBackgrounds(t *testing.T) {
 }
 
 type stubOverlay struct {
-	turnErrKind *string
+	turnErrKind   *string
+	blockedReason any
+	agyWaiting    any
 }
 
-func (stubOverlay) ComposerWarning(string) bool            { return true }
-func (stubOverlay) AgyWaiting(*string, string, uint32) any { return nil }
-func (stubOverlay) HookDetails(string) (any, any)          { return nil, nil }
-func (stubOverlay) BlockedReason(string) any               { return nil }
-func (stubOverlay) PromptSuggestion(string, *string) any   { return nil }
-func (stubOverlay) CompactingSince(string, time.Time) any  { return nil }
-func (o stubOverlay) TurnErrorKind(string) *string         { return o.turnErrKind }
+func (stubOverlay) ComposerWarning(string) bool              { return true }
+func (o stubOverlay) AgyWaiting(*string, string, uint32) any { return o.agyWaiting }
+func (stubOverlay) HookDetails(string) (any, any)            { return nil, nil }
+func (o stubOverlay) BlockedReason(string) any               { return o.blockedReason }
+func (stubOverlay) PromptSuggestion(string, *string) any     { return nil }
+func (stubOverlay) CompactingSince(string, time.Time) any    { return nil }
+func (o stubOverlay) TurnErrorKind(string) *string           { return o.turnErrKind }
 
 type shellHerdrWrapper struct {
 	*portstest.FakeHerdrPort
@@ -301,24 +303,37 @@ func TestRunJSONAndRetainRunsAndServices(t *testing.T) {
 		t.Fatal("run-old should be dropped")
 	}
 
-	runObj := map[string]any{
-		"id":                "run-1",
-		"adopted":           int64(1),
-		"native_session_id": nil,
-		"terminal_id":       nil,
-		"agent_status":      "idle",
-		"turn_error":        "quota exceeded",
-	}
+	realRun := db.NewRun("run-1", "b1", "running", "2026-10-02T11:00:00.000Z")
+	realRun.Adopted = 1
+	realRun.AgentStatus = "blocked"
+	realRun.StatusJSON = strPtr(`{"waiting":true}`)
+	realRun.TurnError = strPtr("quota exceeded")
 	id := "run-1"
-	got, err := RunJSON(counts, clock, stubOverlay{turnErrKind: strPtr("quota")}, runObj, &id)
+	got, err := RunJSON(counts, clock, stubOverlay{
+		turnErrKind:   strPtr("quota"),
+		blockedReason: "permission",
+		agyWaiting:    map[string]any{"tasks": 2},
+	}, realRun, &id)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if _, hasPascal := got["AgentStatus"]; hasPascal {
+		t.Fatalf("db.Run must serialize as snake_case, got PascalCase keys: %+v", got)
+	}
+	if got["agent_status"] != "blocked" || got["bot_id"] != "b1" {
+		t.Fatalf("unexpected snake_case fields: agent_status=%v bot_id=%v", got["agent_status"], got["bot_id"])
 	}
 	if reason, ok := got["identity_recovery_reason"].(*string); !ok || reason == nil || *reason != "missing_instance_identity" {
 		t.Fatalf("identity_recovery_reason=%v", got["identity_recovery_reason"])
 	}
 	if got["composer_unreadable"] != true || got["background_stuck"] != true {
 		t.Fatalf("unexpected flags: %+v", got)
+	}
+	if got["blocked_reason"] != "permission" {
+		t.Fatalf("blocked_reason=%v, want permission", got["blocked_reason"])
+	}
+	if aw, ok := got["agy_waiting"].(map[string]any); !ok || aw["tasks"] != 2 {
+		t.Fatalf("agy_waiting=%v", got["agy_waiting"])
 	}
 	if kind, ok := got["turn_error_kind"].(*string); !ok || kind == nil || *kind != "quota" {
 		t.Fatalf("turn_error_kind=%v", got["turn_error_kind"])

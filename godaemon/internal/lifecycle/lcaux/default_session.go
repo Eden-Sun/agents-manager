@@ -32,13 +32,6 @@ const (
 	ClaudeWorkingUnknown
 )
 
-type DefaultSessionBotDraft struct {
-	ID           string
-	Name         string
-	Kind         string
-	HerdrSession string
-}
-
 type DefaultSessionProjection interface {
 	CreateImportedBot(ctx context.Context, projectID, botID, agentName, kind string, pickName func(used map[string]struct{}) string) (string, error)
 }

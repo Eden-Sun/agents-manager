@@ -230,3 +230,186 @@ func TestSyncDefaultSessionImportUpdateAndExit(t *testing.T) {
 		t.Fatalf("confirmed gone must mark run exited once, got %v", host.exited)
 	}
 }
+
+type workingReportHost struct {
+	stubDefaultHost
+	report ClaudeWorkingState
+}
+
+func (h *workingReportHost) ClaudeWorkingReport(context.Context, db.Run) ClaudeWorkingState {
+	return h.report
+}
+
+func TestSyncDefaultSessionEdgeCases(t *testing.T) {
+	ctx := context.Background()
+	store := openTestCoreStore(t, "")
+	projDir := t.TempDir()
+	now := "2026-10-02T08:00:00.000Z"
+	err := store.Write(ctx, func(q db.CoreConn) error {
+		_, err := q.ExecContext(ctx, `INSERT INTO projects (id, path, label, host, created_at) VALUES ('p1', ?, 'proj1', 'local', ?)`, projDir, now)
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	orig := herdr.AgentInfo{
+		Name:         strPtr("alpha"),
+		Agent:        strPtr("claude"),
+		AgentSession: json.RawMessage(`{"kind":"id","value":"sess-alpha"}`),
+		AgentStatus:  herdr.AgentStatus("idle"),
+		WorkspaceID:  "w1",
+		TabID:        "t1",
+		PaneID:       "pane-old",
+		Cwd:          strPtr(projDir),
+	}
+	hStub := &stubDefaultHerdr{
+		agents: []herdr.AgentInfo{orig},
+		byPane: map[string]*herdr.AgentInfo{"pane-old": &orig},
+	}
+	proj := &stubDefaultProjection{store: store, used: map[string]struct{}{}}
+	host := &workingReportHost{report: ClaudeWorkingIdle}
+	sink := portstest.NewFakeEventSink(nil)
+	clock := portstest.NewFakeClock(time.Date(2026, 10, 2, 9, 0, 0, 0, time.UTC).UnixMilli())
+	deps := DefaultSessionDeps{
+		DefaultSync: appstate.NewMutex(),
+		BotLock:     appstate.NewBotLocks(),
+		Store:       store,
+		Clock:       clock,
+		Herdr:       hStub,
+		Projection:  proj,
+		Host:        host,
+		Sink:        sink,
+	}
+
+	if err := SyncDefaultSession(ctx, deps); err != nil {
+		t.Fatal(err)
+	}
+	bots, err := liveDefaultSessionBots(ctx, store)
+	if err != nil || len(bots) != 1 {
+		t.Fatalf("bots=%+v err=%v", bots, err)
+	}
+	alphaBotID := bots[0].ID
+
+	moved := orig
+	moved.Name = strPtr("renamed-alpha")
+	moved.PaneID = "pane-new"
+	moved.AgentStatus = herdr.AgentStatus("working")
+	reusedName := herdr.AgentInfo{
+		Name:         strPtr("alpha"),
+		Agent:        strPtr("claude"),
+		AgentSession: json.RawMessage(`{"kind":"id","value":"sess-other"}`),
+		AgentStatus:  herdr.AgentStatus("idle"),
+		WorkspaceID:  "w1",
+		TabID:        "t1",
+		PaneID:       "pane-reused",
+		Cwd:          strPtr(projDir),
+	}
+	dup1 := herdr.AgentInfo{
+		Name:         strPtr("dup1"),
+		Agent:        strPtr("claude"),
+		AgentSession: json.RawMessage(`{"kind":"id","value":"sess-dup"}`),
+		AgentStatus:  herdr.AgentStatus("idle"),
+		WorkspaceID:  "w1",
+		TabID:        "t1",
+		PaneID:       "pane-dup1",
+		Cwd:          strPtr(projDir),
+	}
+	dup2 := dup1
+	dup2.Name = strPtr("dup2")
+	dup2.PaneID = "pane-dup2"
+
+	hStub.agents = []herdr.AgentInfo{moved, reusedName, dup1, dup2}
+	hStub.byPane = map[string]*herdr.AgentInfo{
+		"pane-new":    &moved,
+		"pane-reused": &reusedName,
+		"pane-dup1":   &dup1,
+		"pane-dup2":   &dup2,
+	}
+	if err := SyncDefaultSession(ctx, deps); err != nil {
+		t.Fatal(err)
+	}
+	bots, err = liveDefaultSessionBots(ctx, store)
+	if err != nil || len(bots) != 2 {
+		t.Fatalf("expected 2 bots (renamed alpha kept + reused-name new bot, ambiguous dup skipped), got %d", len(bots))
+	}
+	if len(host.unwatched) != 1 || host.unwatched[0] != "pane-old" {
+		t.Fatalf("expected unwatch pane-old on pane move, got %v", host.unwatched)
+	}
+
+	stayWorking := moved
+	stayWorking.AgentStatus = herdr.AgentStatus("working")
+	hStub.agents = []herdr.AgentInfo{stayWorking}
+	hStub.byPane = map[string]*herdr.AgentInfo{"pane-new": &stayWorking}
+	err = store.Write(ctx, func(q db.CoreConn) error {
+		_, err := q.ExecContext(ctx, `UPDATE runs SET agent_status='idle' WHERE bot_id=?`, alphaBotID)
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := SyncDefaultSession(ctx, deps); err != nil {
+		t.Fatal(err)
+	}
+	var statusAfter string
+	err = store.Read(func(q db.CoreConn) error {
+		r, rerr := activeRunForBot(ctx, q, alphaBotID)
+		if rerr != nil || r == nil {
+			return rerr
+		}
+		statusAfter = r.AgentStatus
+		return nil
+	})
+	if err != nil || statusAfter != "idle" {
+		t.Fatalf("claude working with Idle report must keep idle status, got %q err=%v", statusAfter, err)
+	}
+
+	occupiedAlien := herdr.AgentInfo{
+		Name:         strPtr("alien"),
+		Agent:        strPtr("claude"),
+		AgentSession: json.RawMessage(`{"kind":"id","value":"sess-alien"}`),
+		AgentStatus:  herdr.AgentStatus("idle"),
+		WorkspaceID:  "w1",
+		TabID:        "t1",
+		PaneID:       "pane-new",
+		Cwd:          strPtr(projDir),
+	}
+	hStub.agents = []herdr.AgentInfo{occupiedAlien}
+	hStub.byPane = map[string]*herdr.AgentInfo{"pane-new": &occupiedAlien}
+	if err := SyncDefaultSession(ctx, deps); err != nil {
+		t.Fatal(err)
+	}
+	bots, _ = liveDefaultSessionBots(ctx, store)
+	if len(bots) != 2 {
+		t.Fatalf("pane occupied by another native session must be skipped, bots=%d", len(bots))
+	}
+
+	host.exited = nil
+	err = store.Write(ctx, func(q db.CoreConn) error {
+		if _, err := q.ExecContext(ctx, `UPDATE runs SET pane_id=NULL WHERE bot_id=?`, alphaBotID); err != nil {
+			return err
+		}
+		_, err := q.ExecContext(ctx, `INSERT INTO bot_sleeps (bot_id, slept_at, reason) VALUES (?, ?, 'idle')`, bots[1].ID, now)
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	noIDAgent := herdr.AgentInfo{
+		Name:        strPtr("no-id"),
+		Agent:       strPtr("claude"),
+		AgentStatus: herdr.AgentStatus("idle"),
+		WorkspaceID: "w1",
+		TabID:       "t1",
+		PaneID:      "pane-reused",
+		Cwd:         strPtr(projDir),
+	}
+	hStub.agents = []herdr.AgentInfo{noIDAgent}
+	hStub.byPane = map[string]*herdr.AgentInfo{"pane-reused": &noIDAgent}
+	if err := SyncDefaultSession(ctx, deps); err != nil {
+		t.Fatal(err)
+	}
+	if len(host.exited) != 0 {
+		t.Fatalf("run without pane_id must stay unknown and not exit, exited=%v", host.exited)
+	}
+}

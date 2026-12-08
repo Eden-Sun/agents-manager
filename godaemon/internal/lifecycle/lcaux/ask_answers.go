@@ -7,6 +7,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/messages"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/rstime"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
@@ -322,8 +323,22 @@ func AskFromLocalTranscript(ctx context.Context, fs ports.LocalFS, path string) 
 	if fs == nil || path == "" {
 		return nil
 	}
-	raw, err := fs.ReadFile(ctx, path, 0)
+	fh, err := fs.OpenFollow(ctx, path)
 	if err != nil {
+		return nil
+	}
+	defer func() { _ = fh.Close() }()
+	st, err := fh.Stat(ctx)
+	if err != nil || st.Len <= 0 {
+		return nil
+	}
+	var offset int64
+	if st.Len > askTailBytes {
+		offset = st.Len - askTailBytes
+	}
+	readLen := int(st.Len - offset)
+	raw, err := fh.ReadAt(ctx, offset, readLen)
+	if err != nil || len(raw) == 0 {
 		return nil
 	}
 	recs := AsksFromTranscript(trimUTF8Tail(raw, askTailBytes))
@@ -421,7 +436,7 @@ func recordAskOnTurn(
 		if sink != nil {
 			payload, err := serdejson.MarshalSortedString(map[string]any{
 				"bot_id":  botID,
-				"message": messageToJSONMap(msg),
+				"message": messages.WireMessage(msg),
 			})
 			if err == nil {
 				bid := botID
@@ -434,32 +449,6 @@ func recordAskOnTurn(
 		}
 	}
 	return added, nil
-}
-
-func messageToJSONMap(m db.Message) map[string]any {
-	return map[string]any{
-		"seq":               m.Seq,
-		"id":                m.ID,
-		"conversation_id":   m.ConversationID,
-		"turn_id":           m.TurnID,
-		"role":              m.Role,
-		"content":           m.Content,
-		"source":            m.Source,
-		"incomplete":        m.Incomplete,
-		"terminal_snapshot": m.TerminalSnapshot,
-		"group_id":          m.GroupID,
-		"attachments_json":  m.AttachmentsJSON,
-		"relay_from":        m.RelayFrom,
-		"created_at":        m.CreatedAt,
-		"updated_at":        m.UpdatedAt,
-		"rewound_at":        m.RewoundAt,
-		"relay_unverified":  m.RelayUnverified,
-		"relay_turn_id":     m.RelayTurnID,
-		"sent_via":          m.SentVia,
-		"keep_warm":         m.KeepWarm,
-		"reply_quote_json":  m.ReplyQuoteJSON,
-		"relay_auth":        m.RelayAuth,
-	}
 }
 
 func RecordAskForTurn(

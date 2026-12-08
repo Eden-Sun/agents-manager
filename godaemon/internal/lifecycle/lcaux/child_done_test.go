@@ -53,6 +53,16 @@ func TestChildDoneNearlySameReplyAndFormatting(t *testing.T) {
 	if !ok || quote != "已完成 commit abc123" {
 		t.Fatalf("QuotedReply=(%q,%v)", quote, ok)
 	}
+	legacyNotice := AlertMark + "子 agent kid-1 已完成一個回合。\n\n" + LegacyNoticeIntro + "```text\n舊版回覆內容\n```\n不需要回覆這則通知。"
+	legacyQuote, ok := QuotedReply(legacyNotice)
+	if !ok || legacyQuote != "舊版回覆內容" {
+		t.Fatalf("legacy QuotedReply=(%q,%v)", legacyQuote, ok)
+	}
+	longBase := strings.Repeat("abcdefghij", 45)
+	longNear := longBase[:440] + "XXXXXXXXXX"
+	if !NearlySameReply(longBase, longNear) {
+		t.Fatal("500-char near duplicate within 20% distance should match")
+	}
 
 	longReply := strings.Repeat("甲", 600)
 	codexMsg := ChildDoneMessageForChild("cid-1", "kid-1", longReply, NoticeReplyLimit("codex"))

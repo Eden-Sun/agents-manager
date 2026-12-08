@@ -574,9 +574,9 @@ func tellParent(ctx context.Context, deps AlertDeps, run db.Run) (toldOutcome, e
 	if err != nil || fresh == nil || fresh.PaneID == nil || strings.TrimSpace(*fresh.PaneID) == "" {
 		return toldOutcome{settled: true}, err
 	}
-	host := "local"
-	if fresh.Host != nil && strings.TrimSpace(*fresh.Host) != "" {
-		host = *fresh.Host
+	host, ok := botHost(ctx, deps.Store, fresh.BotID)
+	if !ok {
+		return toldOutcome{settled: true}, nil
 	}
 	fence, err := deps.HostRun.CurrentFence(ctx, host)
 	if err != nil || fence == nil {

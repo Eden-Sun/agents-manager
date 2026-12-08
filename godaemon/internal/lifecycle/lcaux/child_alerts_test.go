@@ -338,3 +338,109 @@ func TestKeepTellingRetriesUntilDelivered(t *testing.T) {
 		t.Fatal("expected IsWorking=false after release")
 	}
 }
+
+func TestAlertRemoteAdoptedChildUsesProjectHostAndSkipsHandedOffAndDeadParent(t *testing.T) {
+	ctx := context.Background()
+	store := openTestCoreStore(t, "")
+	now := "2026-10-02T09:00:00.000Z"
+	err := store.Write(ctx, func(q db.CoreConn) error {
+		if _, err := q.ExecContext(ctx, `INSERT INTO projects (id, path, label, host, created_at) VALUES ('p-rem', '/srv/rem', 'rem', 'm4p', ?)`, now); err != nil {
+			return err
+		}
+		if _, err := q.ExecContext(ctx, `INSERT INTO projects (id, path, label, host, handed_off_to, created_at) VALUES ('p-ho', '/srv/ho', 'ho', 'm4p', 'other', ?)`, now); err != nil {
+			return err
+		}
+		for _, spec := range []struct {
+			proj, id, name, managedBy string
+			parent                    *string
+		}{
+			{"p-rem", "parent-rem", "parent-rem", "user", nil},
+			{"p-rem", "child-rem", "parent-rem-c1", "child", strPtr("parent-rem")},
+			{"p-rem", "parent-dead", "parent-dead", "user", nil},
+			{"p-rem", "child-orphan", "parent-dead-c1", "child", strPtr("parent-dead")},
+			{"p-ho", "parent-ho", "parent-ho", "user", nil},
+			{"p-ho", "child-ho", "parent-ho-c1", "child", strPtr("parent-ho")},
+		} {
+			b := db.NewBot(spec.id, spec.proj, spec.name, "claude", "tok-"+spec.id, now)
+			b.ManagedBy = spec.managedBy
+			b.ParentBotID = spec.parent
+			if err := db.Insert(ctx, q, &b); err != nil {
+				return err
+			}
+			c := db.NewConversation("conv-"+spec.id, spec.id, now)
+			if err := db.Insert(ctx, q, &c); err != nil {
+				return err
+			}
+		}
+		for _, rspec := range []struct {
+			id, bot, status, pane string
+			adopted               int64
+		}{
+			{"r-p-rem", "parent-rem", "idle", "pane-p-rem", 0},
+			{"r-c-rem", "child-rem", "blocked", "pane-c-rem", 1},
+			{"r-c-orphan", "child-orphan", "blocked", "pane-c-orphan", 0},
+			{"r-p-ho", "parent-ho", "idle", "pane-p-ho", 0},
+			{"r-c-ho", "child-ho", "blocked", "pane-c-ho", 1},
+		} {
+			r := db.NewRun(rspec.id, rspec.bot, "running", now)
+			r.AgentStatus = rspec.status
+			r.PaneID = strPtr(rspec.pane)
+			r.Adopted = rspec.adopted
+			if err := db.Insert(ctx, q, &r); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, _, ok, err := ParentToTell(ctx, store, "child-orphan"); err != nil || ok {
+		t.Fatalf("child with dead parent must not alert: ok=%v err=%v", ok, err)
+	}
+
+	clock := portstest.NewFakeClock(time.Date(2026, 10, 2, 10, 0, 0, 0, time.UTC).UnixMilli())
+	herdrPort := portstest.NewFakeHerdrPort(nil)
+	herdrPort.EnqueueScreen("pane-c-rem", ports.HerdrPaneRead{Text: "Bash command\n  ls -la\nDo you want to proceed?\n1. Yes"})
+	herdrPort.EnqueueScreen("pane-c-ho", ports.HerdrPaneRead{Text: "Do you want to proceed?\n1. Yes"})
+	hostRun := portstest.NewFakeHostRuntime(nil)
+	hostRun.SetFence("m4p", ports.HostFence{HostID: "m4p", Generation: 7})
+	hostRun.SetRunSession("r-c-rem", "am-m4p")
+	hostRun.SetRunSession("r-c-ho", "am-m4p")
+	delivery := &stubDelivery{}
+	deps := AlertDeps{
+		Store:    store,
+		State:    NewAlertState(),
+		Clock:    clock,
+		Herdr:    herdrPort,
+		HostRun:  hostRun,
+		Delivery: delivery,
+	}
+
+	KeepTelling(ctx, deps, db.Run{ID: "r-c-rem", BotID: "child-rem"}, nil)
+	if len(delivery.calls) != 1 || delivery.calls[0].botID != "parent-rem" {
+		t.Fatalf("expected remote adopted child to alert via m4p fence, calls=%+v", delivery.calls)
+	}
+	calls := herdrPort.CallsSnapshot()
+	if len(calls) != 1 || calls[0].Fence.HostID != "m4p" {
+		t.Fatalf("expected PaneRead on m4p fence, got %+v", calls)
+	}
+
+	KeepTelling(ctx, deps, db.Run{ID: "r-c-ho", BotID: "child-ho"}, nil)
+	if len(delivery.calls) != 1 {
+		t.Fatalf("handed-off project child must be skipped, calls=%+v", delivery.calls)
+	}
+
+	heldScreen := strings.Join([]string{
+		"Message held",
+		"older duplicated title",
+		"Message held",
+		"actual held prompt body",
+		"1. Send now",
+	}, "\n")
+	cropped, ok := QuestionFromScreen(heldScreen, stubClassifier{heldStart: 2, hasHeldStart: true})
+	if !ok || strings.Contains(cropped, "older duplicated title") || !strings.Contains(cropped, "actual held prompt body") {
+		t.Fatalf("held crop failed: %q (ok=%v)", cropped, ok)
+	}
+}

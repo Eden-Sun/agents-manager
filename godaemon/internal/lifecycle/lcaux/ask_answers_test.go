@@ -378,13 +378,45 @@ func TestAskFromLocalTranscriptAndRecordOnTurn(t *testing.T) {
 	if err != nil || addedAgain != 0 {
 		t.Fatalf("idempotent RecordAskForTurn added=%d err=%v", addedAgain, err)
 	}
-	if len(sink.EventsSnapshot()) != 1 {
-		t.Fatalf("emitted events=%d, want 1", len(sink.EventsSnapshot()))
+	events := sink.EventsSnapshot()
+	if len(events) != 1 {
+		t.Fatalf("emitted events=%d, want 1", len(events))
+	}
+	var emitted map[string]any
+	if err := serdejson.UnmarshalString(events[0].PayloadJSON, &emitted); err != nil {
+		t.Fatalf("unmarshal message_added: %v", err)
+	}
+	wireMsg, ok := emitted["message"].(map[string]any)
+	if !ok {
+		t.Fatalf("message payload missing: %+v", emitted)
+	}
+	if _, isBool := wireMsg["keep_warm"].(bool); !isBool {
+		t.Fatalf("keep_warm must be bool (WireMessage), got %T (%v)", wireMsg["keep_warm"], wireMsg["keep_warm"])
+	}
+	for _, forbidden := range []string{"group_id", "relay_turn_id", "relay_auth", "reply_quote_json"} {
+		if _, exists := wireMsg[forbidden]; exists {
+			t.Fatalf("unexpected non-wire field %q in message_added payload", forbidden)
+		}
 	}
 
 	stale := []AskRecord{{ID: "t-old", At: strPtr("2026-10-02T08:00:00.000Z"), Items: recs[0].Items}}
 	addedStale, err := RecordAskForTurn(ctx, store, sink, clock, "b1", convID, &runID, turnID, stale)
 	if err != nil || addedStale != 0 {
 		t.Fatalf("stale ask should be filtered, added=%d err=%v", addedStale, err)
+	}
+
+	oldAsk := strings.Join([]string{
+		askLine(t, "t-far", testQuestions()),
+		answeredLine(t, "t-far", "2026-10-02T08:30:00.000Z", map[string]any{"拋單怎麼處理？": "保留拋單"}),
+	}, "\n")
+	padding := strings.Repeat("{\"type\":\"progress\",\"pad\":\"xxxxxxxxxx\"}\n", (askTailBytes/32)+200)
+	tailAsk := strings.Join([]string{
+		askLine(t, "t-tail", testQuestions()),
+		answeredLine(t, "t-tail", "2026-10-02T08:34:54.635Z", map[string]any{"拋單怎麼處理？": "拿掉拋單"}),
+	}, "\n")
+	fs.Seed("/tmp/large.jsonl", []byte(oldAsk+"\n"+padding+tailAsk+"\n"), 0o600)
+	tailRecs := AskFromLocalTranscript(ctx, fs, "/tmp/large.jsonl")
+	if len(tailRecs) != 1 || tailRecs[0].ID != "t-tail" {
+		t.Fatalf("expected only tail record within 512 KiB, got %+v", tailRecs)
 	}
 }
