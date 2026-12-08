@@ -53,7 +53,7 @@ type ModelListSource interface {
 }
 
 type PushSink interface {
-	Enabled(ctx context.Context, key string) bool
+	SettingEnabled(ctx context.Context, key string) bool
 	SendPlain(ctx context.Context, payload map[string]any)
 }
 
@@ -285,7 +285,7 @@ func (s *NewModelsScanner) fetchCodex(ctx context.Context) IDSet {
 
 func (s *NewModelsScanner) Run(ctx context.Context) {
 	fetched := Fetched{Codex: s.fetchCodex(ctx), Claude: s.fetchClaude(ctx)}
-	enabled := s.Push.Enabled(ctx, newModelsSwitchKey)
+	enabled := s.Push.SettingEnabled(ctx, newModelsSwitchKey)
 	seen := loadSeen(ctx, s.Files, s.DataDir)
 	payloads := scanNewModels(seen, fetched, enabled)
 	if fetched.Codex != nil || fetched.Claude != nil {

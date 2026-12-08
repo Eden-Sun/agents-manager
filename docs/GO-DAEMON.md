@@ -857,6 +857,7 @@ svg_check 以同樣方式對拍：Rust `check_bytes` 的原檔（編譯成獨立
 | `am-config::expand_home`（Rust 的 `models.rs` 所用） | `config.ExpandHome`（共用版） | P3-4l-d。移除 `runaux` 內的同義副本；共用版也展開裸 `$HOME`，與 Rust 一致 |
 | `hosts` 表（`HostTable` 所需的 fence、目前性、主機名） | `host_table.go` `AuthorityHostTable`，底層 `ports.HostAuthority`；`hostauth.Manager.Names()` | P3-4l-d。Fence 取不到或出錯視為沒有 fence；IsCurrent 出錯視為不是現行；Names 在 ctx 已取消時回空 |
 | `tracing` 記錄（agy 探測失敗、模型清單刷新失敗、codex 單台跳過、Anthropic 金鑰缺漏、claude 抓取失敗） | `models.go`、`models_refresh.go`、`new_models.go`（`slog`） | P3-4l-d。等級與欄位照 Rust；金鑰缺漏只記一次（`sync.Once`） |
+| `PushSink`（Rust `webpush::setting_enabled` 與 `send_plain`） | 直接由 `webpush.Service` 滿足（`SettingEnabled`、`SendPlain`），以測試內的編譯期斷言守住 | P3-4l-d。介面方法改名為 `SettingEnabled` 對齊；webpush 已於 #2453 合入 main |
 | `setup/args.go` 的 `agyModelWithEffort`、`canonicalModel` 與 agy 模型規則副本 | 改呼叫 `runaux.AgyModelWithEffort`、`runaux.CanonicalModel` | P3-4l-d。setup 的副本已刪；`agyDefaultModel` 改用 `runaux.AgyDefaultModel` |
 
 ### 尚未移植（小型純函式，待地基）
@@ -866,8 +867,7 @@ svg_check 以同樣方式對拍：Rust `check_bytes` 的原檔（編譯成獨立
   - Windows 分支（`windows_env::find`、`CREATE_NO_WINDOW` 旗標、`USERPROFILE`／`GROK_HOME`、Windows 本機讀檔、`save_last_known` 的 `cfg(windows)` 版）：擋在 P3-0j（Go 在 Windows 的本機原子寫入與私有寫入仍一律拒絕）與 `windows_env` 尚未有 Go 版。
   - `ClaudeModelsAPI` 的實際 HTTP 實作（Rust `get_claude_page`）：擋在 `ports` 尚無 Anthropic／HTTP 出口介面。
   - `ClaudeKeySource` 的實際實作（Rust `key_file::read_key` 與 `claude_api.key_file`）：擋在 Go 尚無 `key_file` 地基，`config` 也沒有 `claude_api` 段。
-  - `PushSink` 的實際實作（Rust `webpush::setting_enabled` 與送出）：擋在 webpush 未移植到 Go。
-  - 組裝與接線（建立 `Models`、`NewModelsScanner`，把 `AuthorityHostTable` 接進 app）：屬接線單，依賴上面的 HTTP、金鑰與 webpush 出口。
+  - 組裝與接線（建立 `Models`、`NewModelsScanner`，把 `AuthorityHostTable` 與 `webpush.Service` 接進 app）：屬接線單，依賴上面的 HTTP 與金鑰出口。
 
 ### 已知差異與地基缺口
 
