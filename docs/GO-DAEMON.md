@@ -1138,3 +1138,17 @@ SQL 字串逐字與 `store.rs` 一致，由 `TestSQLMatchesTheRustStoreVerbatim`
 
 - `store_tests/persona_migration_tests.rs::first_upgrade_preserves_custom_bot_persona_and_embedded_baseline` → `TestFirstUpgradePreservesCustomBotPersonaAndEmbeddedBaseline`（`SeedPersonaFrom` 的 `legacy_bot` 來源、seed hash、已有自訂文字時拒絕覆寫）。Rust 原測試先呼叫 `migrate`，Go 端 schema 由 fresh 快照給定，不移植 migrate。
 - `InboxEvent::to_json`（`store.rs:487`；審查寫成 `Supervisor::to_json`，但 `Supervisor` 沒有這支）：依賴 `supervisor_inbox` 的列與 `payload_json` 解碼，延後到 3a-4（inbox 讀取段），由 `supervisorinbox` 套件的列型別一併移植。測試的影子庫 helper `shadowStore` 放在套件內的 `_test.go`（守門禁止非測試的 `internal/testdb` 直接開 `OpenShadowRW`）。SQL 守門讀 `crates/am-supervisor/src/supervisor/store.rs` 的字面路徑（守門只認字面路徑）。
+
+SQL 字串逐字與 `store.rs` 一致，由 `TestSQLMatchesTheRustStoreVerbatim` 讀 Rust 原始碼比對（`scripts/ci-rules.tsv` 該列已加 `go`）。Rust 的 8 個 supervisors 單測轉譯（`store_tests/tests_crate_only.rs`：`the_row_is_created_once…`、`an_intent_write…`、`the_watchdog_reports…`、`switching_bumps…`、`the_last_wake_up…`、`a_stored_persona…`、`every_summary_is_kept…`、`a_failed_handoff_note…`），另加 2 個 Go 測試（備註修剪、SQL 守門）。測試的影子庫 helper `shadowStore` 放在套件內的 `_test.go`（守門禁止非測試的 `internal/testdb` 直接開 `OpenShadowRW`）。SQL 守門讀 `crates/am-supervisor/src/supervisor/store.rs` 的字面路徑（守門只認字面路徑）。
+
+## P3 交辦狀態機（P3-3a-3 地基，`internal/supervisor/assignmentstate`）
+
+| Rust（`am-supervisor/src/supervisor/assignment_state.rs`） | Go | 語意與轉譯範圍 |
+|---|---|---|
+| `TERMINAL`、`IN_FLIGHT`、`ALL`、`is_terminal`、`allowed`、`sources_for` | `Terminal`、`InFlight`、`All`、`IsTerminal`、`Allowed`、`SourcesFor` | 合法轉移表一字不差，守衛來源從表算出 |
+| `AssignmentState`（`as_str`、`parse`、`Display`、`is_terminal`） | `State`、`Parse`、`String`、`IsTerminal` | 線上格式字串一致，不認得的字串回 false |
+| `Outcome`（Applied／Raced／Missing） | `Outcome`＋`Result`（`Now`） | 轉移沒發生時講得出原因 |
+| `set_status_on` | `SetStatusOn` | 非法邊回錯誤、CAS 失敗回 Raced、不存在回 Missing；SQL 逐字守門 |
+| `guard_ddl`、`install_guard`、`set_status`（tests-only） | 不移植 | trigger 屬 schema，歸 P4 schema 接手；`set_status` 只是測試用包裝 |
+
+shortcut: 轉移表與 `set_status_on` 只在 Go 內提供；既有 `settle`、`park_quota_blocked` 等整句 UPDATE 仍待 P3-3a-3 的後續單移植。
