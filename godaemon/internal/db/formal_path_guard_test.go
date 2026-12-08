@@ -17,7 +17,7 @@ import (
 
 var (
 	rawSQLAllowedDirs   = []string{"internal/db", "internal/testdb", "internal/schemaguard", "internal/shadow"}
-	shadowPoolAllowed   = []string{"internal/shadow"}
+	shadowPoolAllowed   = []string{"internal/shadow", "internal/testdb"}
 	shadowImportAllowed = []string{"internal/shadow", "cmd/shadow-replay"}
 )
 
@@ -68,7 +68,7 @@ func violations(file string, src []byte, rawSQLAllowed, shadowAllowed, shadowImp
 			}
 		case *ast.Ident:
 			if x.Name == "OpenShadowRW" && !shadowAllowed {
-				out = append(out, at(x.Pos(), "refers to OpenShadowRW (the shadow pool is for tests, CoreStore and internal/shadow only)"))
+				out = append(out, at(x.Pos(), "refers to OpenShadowRW (the shadow pool is for tests, CoreStore, internal/testdb and internal/shadow only)"))
 			}
 			if x.Name == "SetNowFunc" && !shadowAllowed {
 				out = append(out, at(x.Pos(), "refers to SetNowFunc (global clock override is for tests and internal/shadow only)"))
