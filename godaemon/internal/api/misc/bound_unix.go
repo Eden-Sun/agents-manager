@@ -179,3 +179,7 @@ func makeNewDirIn(dir *os.File, name string) error {
 func isAlreadyExists(err error) bool {
 	return errors.Is(err, unix.EEXIST) || os.IsExist(err)
 }
+
+func symlinkLoopErr() error {
+	return unix.ELOOP
+}

@@ -63,10 +63,13 @@ func expandDirPath(raw *string, home string) (string, *apierr.Error) {
 
 func canonicalize(path string) (string, error) {
 	if strings.ContainsRune(path, '\x00') {
-		return "", errors.New("path has an embedded NUL")
+		return "", errors.New("file name contained an unexpected NUL byte")
 	}
 	real, err := filepath.EvalSymlinks(path)
 	if err != nil {
+		if err.Error() == "EvalSymlinks: too many links" {
+			return "", symlinkLoopErr()
+		}
 		var pe *os.PathError
 		if errors.As(err, &pe) && pe.Err != nil {
 			return "", pe.Err

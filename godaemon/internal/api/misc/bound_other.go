@@ -66,3 +66,7 @@ func makeNewDirIn(dir *os.File, name string) error {
 func isAlreadyExists(err error) bool {
 	return os.IsExist(err)
 }
+
+func symlinkLoopErr() error {
+	return errors.New("too many levels of symbolic links")
+}

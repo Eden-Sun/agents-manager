@@ -10,11 +10,14 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/routes"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/rustio"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/testdb"
 )
 
@@ -479,6 +482,79 @@ func TestMkdirDenylistAndNeedsExistingDirAsParent(t *testing.T) {
 	code, out, _ = f.doJSON(http.MethodPost, "/api/fs/dirs", string(body))
 	if code != 200 || out["path"] != filepath.Join(realDir, "via-link") {
 		t.Fatalf("symlink parent: code=%d out=%v", code, out)
+	}
+}
+
+func TestFsDirsErrorMessagesMatchRust(t *testing.T) {
+	f := setup(t, "")
+	base, err := canonicalize(f.home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	filePath := filepath.Join(base, "file")
+	if err := os.WriteFile(filePath, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	missingPath := filepath.Join(base, "missing")
+	notDirSubPath := filepath.Join(filePath, "sub")
+
+	wantMissing := rustio.Format(syscall.ENOENT)
+	wantNotDir := rustio.Format(syscall.ENOTDIR)
+	wantPerm := rustio.Format(syscall.EACCES)
+	if runtime.GOOS == "linux" {
+		wantMissing = "No such file or directory (os error 2)"
+		wantNotDir = "Not a directory (os error 20)"
+		wantPerm = "Permission denied (os error 13)"
+	}
+
+	assertBadMsg := func(method, reqPath, body, want string) {
+		t.Helper()
+		code, out, _ := f.doJSON(method, reqPath, body)
+		if code != 400 || out["error"] != "bad_request" || out["message"] != want {
+			t.Fatalf("%s %s: code=%d err=%v msg=%q, want %q", method, reqPath, code, out["error"], out["message"], want)
+		}
+	}
+
+	assertBadMsg(http.MethodGet, "/api/fs/dirs?path="+url.QueryEscape(missingPath), "", missingPath+": "+wantMissing)
+	assertBadMsg(http.MethodPost, "/api/fs/dirs", fmt.Sprintf(`{"parent":%q,"name":"child"}`, missingPath), missingPath+": "+wantMissing)
+
+	assertBadMsg(http.MethodGet, "/api/fs/dirs?path="+url.QueryEscape(filePath), "", filePath+" is not a directory")
+	assertBadMsg(http.MethodPost, "/api/fs/dirs", fmt.Sprintf(`{"parent":%q,"name":"child"}`, filePath), filePath+" is not a directory")
+
+	assertBadMsg(http.MethodGet, "/api/fs/dirs?path="+url.QueryEscape(notDirSubPath), "", notDirSubPath+": "+wantNotDir)
+	assertBadMsg(http.MethodPost, "/api/fs/dirs", fmt.Sprintf(`{"parent":%q,"name":"child"}`, notDirSubPath), notDirSubPath+": "+wantNotDir)
+
+	loopPath := filepath.Join(base, "loop")
+	if err := os.Symlink(loopPath, loopPath); err != nil {
+		t.Fatal(err)
+	}
+	wantLoop := rustio.Format(symlinkLoopErr())
+	if runtime.GOOS == "linux" {
+		wantLoop = "Too many levels of symbolic links (os error 40)"
+	}
+	assertBadMsg(http.MethodGet, "/api/fs/dirs?path="+url.QueryEscape(loopPath), "", loopPath+": "+wantLoop)
+
+	if os.Geteuid() != 0 {
+		noperm := filepath.Join(base, "noperm")
+		if err := os.MkdirAll(filepath.Join(noperm, "sub"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chmod(noperm, 0); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.Chmod(noperm, 0o755) })
+
+		ro := filepath.Join(base, "ro")
+		if err := os.Mkdir(ro, 0o555); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.Chmod(ro, 0o755) })
+
+		assertBadMsg(http.MethodGet, "/api/fs/dirs?path="+url.QueryEscape(noperm), "", noperm+": "+wantPerm)
+		nopermSub := filepath.Join(noperm, "sub")
+		assertBadMsg(http.MethodGet, "/api/fs/dirs?path="+url.QueryEscape(nopermSub), "", nopermSub+": "+wantPerm)
+		roChild := filepath.Join(ro, "child")
+		assertBadMsg(http.MethodPost, "/api/fs/dirs", fmt.Sprintf(`{"parent":%q,"name":"child"}`, ro), "cannot create "+roChild+": "+wantPerm)
 	}
 }
 

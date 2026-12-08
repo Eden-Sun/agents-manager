@@ -16,6 +16,7 @@ import (
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/apierr"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/rustio"
 )
 
 const (
@@ -239,7 +240,7 @@ func listDirs(w http.ResponseWriter, r *http.Request, d deps.Deps) {
 	}
 	path, err := canonicalize(raw)
 	if err != nil {
-		badRequest(raw + ": " + err.Error()).Write(w)
+		badRequest(raw + ": " + rustio.Format(err)).Write(w)
 		return
 	}
 	info, err := os.Stat(path)
@@ -264,7 +265,7 @@ func listDirs(w http.ResponseWriter, r *http.Request, d deps.Deps) {
 	}
 	entries, truncated, err := localDirEntries(path, hidden)
 	if err != nil {
-		badRequest(raw + ": " + err.Error()).Write(w)
+		badRequest(raw + ": " + rustio.Format(err)).Write(w)
 		return
 	}
 	var parent *string
@@ -305,7 +306,7 @@ func makeDir(w http.ResponseWriter, r *http.Request, d deps.Deps) {
 	}
 	parent, err := canonicalize(raw)
 	if err != nil {
-		badRequest(raw + ": " + err.Error()).Write(w)
+		badRequest(raw + ": " + rustio.Format(err)).Write(w)
 		return
 	}
 	info, err := os.Stat(parent)
@@ -348,7 +349,7 @@ func makeDir(w http.ResponseWriter, r *http.Request, d deps.Deps) {
 		})
 		return
 	}
-	badRequest("cannot create " + target + ": " + err.Error()).Write(w)
+	badRequest("cannot create " + target + ": " + rustio.Format(err)).Write(w)
 }
 
 func getAttachment(w http.ResponseWriter, r *http.Request, d deps.Deps) {
