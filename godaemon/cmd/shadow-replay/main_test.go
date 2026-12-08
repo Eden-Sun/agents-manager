@@ -1,0 +1,119 @@
+package main
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/shadow"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/testdb"
+)
+
+func TestShadowReplayCLIMissingBundleExits2(t *testing.T) {
+	var out, errBuf bytes.Buffer
+	if code := run(nil, &out, &errBuf); code != 2 {
+		t.Fatalf("got exit %d, want 2", code)
+	}
+}
+
+func TestShadowReplayCLIEndToEnd(t *testing.T) {
+	const botID = "01M9AH6YTQB8PAERQ0Y7WVK3A9"
+	const projID = "01M9AH6YTQB8PAERQ0Y7WVK3A8"
+	const draftText = "cli draft text"
+	sum := sha256.Sum256([]byte(draftText))
+	digest := "<redacted:len=14:sha256=" + hex.EncodeToString(sum[:])[:16] + ">"
+
+	seedInit := `
+INSERT INTO projects (id, path, label, created_at) VALUES ('` + projID + `', '/tmp/p2', 'p2', '2026-12-08T00:00:00Z');
+INSERT INTO bots (id, project_id, name, kind, args_json, env_json, hook_token, created_at)
+VALUES ('` + botID + `', '` + projID + `', 'b2', 'claude', '[]', '{}', '<sha256:0000000000000000000000000000000000000000000000000000000000000000>', '2026-12-08T00:00:00Z');
+`
+	initDir, _ := testdb.Fresh(t, seedInit)
+	finalDir, _ := testdb.Fresh(t, seedInit+`INSERT INTO composer_drafts (key, text, rev, updated_at) VALUES ('bot:`+botID+`', '`+digest+`', 1, '2026-12-08T00:00:05Z');`)
+
+	bundleDir := filepath.Join(t.TempDir(), "boot-1796723800000-10-0")
+	if err := os.MkdirAll(bundleDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, pair := range [][2]string{
+		{db.Path(initDir), filepath.Join(bundleDir, shadow.InitDBFile)},
+		{db.Path(finalDir), filepath.Join(bundleDir, shadow.FinalDBFile)},
+	} {
+		raw, err := os.ReadFile(pair[0])
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(pair[1], raw, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	traceLines := []map[string]any{
+		{
+			"seq":         1,
+			"kind":        "http",
+			"ts_ms":       1796723801000,
+			"pid":         10,
+			"method":      "PUT",
+			"path":        "/api/drafts/bot:" + botID,
+			"req_headers": map[string]any{"x-am-token": "[REDACTED]", "content-type": "application/json"},
+			"req_body":    map[string]any{"text": draftText, "client_id": "cli"},
+			"status":      200,
+		},
+		{
+			"seq":        2,
+			"kind":       "ws_out",
+			"ts_ms":      1796723801100,
+			"pid":        10,
+			"ws_seq":     1,
+			"event_kind": "draft_updated",
+			"data": map[string]any{
+				"key":        "[REDACTED]",
+				"text":       digest,
+				"rev":        1,
+				"client_id":  "cli",
+				"updated_at": "2026-12-08T00:00:05Z",
+			},
+		},
+	}
+	var sb strings.Builder
+	for _, l := range traceLines {
+		raw, _ := json.Marshal(l)
+		sb.Write(raw)
+		sb.WriteByte('\n')
+	}
+	if err := os.WriteFile(filepath.Join(bundleDir, shadow.TraceFile), []byte(sb.String()), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	jsonOut := filepath.Join(t.TempDir(), "report.json")
+	var stdout, stderr bytes.Buffer
+	code := run([]string{
+		"--bundle", bundleDir,
+		"--p2-groups", "drafts",
+		"--ignore-db", "composer_drafts.updated_at",
+		"--ignore-ws", "updated_at",
+		"--strict",
+		"--json-out", jsonOut,
+	}, &stdout, &stderr)
+	if code != 0 {
+		t.Fatalf("got exit %d, want 0; stderr=%s", code, stderr.String())
+	}
+	rawRep, err := os.ReadFile(jsonOut)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rep shadow.Report
+	if err := json.Unmarshal(rawRep, &rep); err != nil {
+		t.Fatal(err)
+	}
+	if !rep.ZeroDiff || !rep.Gate1Passed || rep.DiffRate != 0 {
+		t.Fatalf("unexpected CLI report: %+v", rep)
+	}
+}
