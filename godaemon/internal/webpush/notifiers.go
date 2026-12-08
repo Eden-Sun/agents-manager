@@ -45,8 +45,8 @@ func NewMainNotifier(clock ports.Clock) *MainNotifier {
 
 func (n *MainNotifier) SetSettle(d time.Duration) {
 	n.mu.Lock()
+	defer n.mu.Unlock()
 	n.settle = &d
-	n.mu.Unlock()
 }
 
 func (n *MainNotifier) settleDuration() time.Duration {
@@ -79,8 +79,34 @@ func (n *MainNotifier) Admit(botID string, kind MainKind, key string, watching b
 
 func (n *MainNotifier) ReleaseThrottle(botID string, kind MainKind) {
 	n.mu.Lock()
+	defer n.mu.Unlock()
 	delete(n.lastSent, sentKey{botID: botID, kind: kind})
-	n.mu.Unlock()
+}
+
+func (n *MainNotifier) markBlockedOpen(botID string) bool {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if n.blockedOpen[botID] {
+		return false
+	}
+	n.blockedOpen[botID] = true
+	return true
+}
+
+func (n *MainNotifier) clearBlockedOpen(botID string) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	delete(n.blockedOpen, botID)
+}
+
+func (n *MainNotifier) markUpdateSeen(key string) bool {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if n.updatesSeen[key] {
+		return false
+	}
+	n.updatesSeen[key] = true
+	return true
 }
 
 func (s *Service) pushLine(ctx context.Context, id, raw string) string {
@@ -166,9 +192,7 @@ func (s *Service) sendMain(ctx context.Context, n *MainNotifier, bot db.Bot, kin
 	}
 	seq := s.sentSeq.Add(1)
 	tag, _ := payload["tag"].(string)
-	s.sentMu.Lock()
-	s.sent[sentKey{botID: bot.ID, kind: kind}] = sentPush{seq: seq, tag: tag, read: read}
-	s.sentMu.Unlock()
+	s.recordSent(bot.ID, kind, seq, tag, read)
 
 	subject := s.configuredSubject(ctx)
 	bctx, cancel := context.WithTimeout(ctx, BroadcastTimeout)
@@ -251,22 +275,14 @@ func (s *Service) builtinCommandTurn(ctx context.Context, turnID string) bool {
 	}
 	var isCompact bool
 	_ = s.d.Store.Read(func(q db.CoreConn) error {
-		rows, err := q.QueryContext(ctx, "SELECT content FROM messages WHERE turn_id = ? AND role = 'system'", turnID)
+		query := "SELECT EXISTS(SELECT 1 FROM messages WHERE turn_id = ? AND role = 'system' AND " + db.AnyCompactNoteSQL("content") + ")"
+		rows, err := q.QueryContext(ctx, query, turnID)
 		if err != nil {
 			return err
 		}
 		defer rows.Close()
-		for rows.Next() {
-			var content string
-			if err := rows.Scan(&content); err != nil {
-				return err
-			}
-			for _, p := range db.CompactNotePrefixes {
-				if strings.HasPrefix(content, p) {
-					isCompact = true
-					return nil
-				}
-			}
+		if rows.Next() {
+			return rows.Scan(&isCompact)
 		}
 		return rows.Err()
 	})
@@ -413,13 +429,7 @@ func (s *Service) HandleEvent(ctx context.Context, n *MainNotifier, ev WsEvent) 
 		run, _ := ev.Data["run"].(map[string]any)
 		agentStatus, _ := run["agent_status"].(string)
 		if agentStatus == "blocked" {
-			n.mu.Lock()
-			first := !n.blockedOpen[botID]
-			if first {
-				n.blockedOpen[botID] = true
-			}
-			n.mu.Unlock()
-			if first {
+			if n.markBlockedOpen(botID) {
 				ep := n.episode.Add(1)
 				opened := s.d.Clock.MonoNow()
 				fn := func(runCtx context.Context) { s.onBlocked(runCtx, n, botID, ep, opened) }
@@ -430,9 +440,7 @@ func (s *Service) HandleEvent(ctx context.Context, n *MainNotifier, ev WsEvent) 
 				}
 			}
 		} else {
-			n.mu.Lock()
-			delete(n.blockedOpen, botID)
-			n.mu.Unlock()
+			n.clearBlockedOpen(botID)
 		}
 	case "upstream_update", "cli_update_done":
 		if !s.SettingEnabled(ctx, "updates") {
@@ -442,13 +450,7 @@ func (s *Service) HandleEvent(ctx context.Context, n *MainNotifier, ev WsEvent) 
 		if !ok {
 			return
 		}
-		n.mu.Lock()
-		first := !n.updatesSeen[key]
-		if first {
-			n.updatesSeen[key] = true
-		}
-		n.mu.Unlock()
-		if first {
+		if n.markUpdateSeen(key) {
 			s.SendPlain(ctx, payload)
 		}
 	}
@@ -520,7 +522,7 @@ func (s *Service) liveBotsOnHostCount(ctx context.Context, host string) int {
 	}
 	var count int
 	_ = s.d.Store.Read(func(q db.CoreConn) error {
-		rows, err := q.QueryContext(ctx, "SELECT COUNT(*) FROM runs r JOIN bots b ON b.id = r.bot_id JOIN projects p ON p.id = b.project_id WHERE p.host = ? AND b.deleted_at IS NULL AND r.state IN ('starting','running','stopping')", host)
+		rows, err := q.QueryContext(ctx, "SELECT COUNT(*) FROM bots b JOIN projects p ON p.id = b.project_id WHERE b.deleted_at IS NULL AND p.deleted_at IS NULL AND p.host = ?", host)
 		if err != nil {
 			return err
 		}
@@ -664,10 +666,10 @@ func NewAuthQuotaNotifier(clock ports.Clock) *AuthQuotaNotifier {
 
 func (n *AuthQuotaNotifier) Clear() {
 	n.mu.Lock()
+	defer n.mu.Unlock()
 	clear(n.authSent)
 	clear(n.quotaSent)
 	clear(n.loginExpirySent)
-	n.mu.Unlock()
 }
 
 func (n *AuthQuotaNotifier) AdmitAuth(host, kind, identity string) bool {
@@ -684,18 +686,18 @@ func (n *AuthQuotaNotifier) AdmitAuth(host, kind, identity string) bool {
 
 func (n *AuthQuotaNotifier) ClearAuth(host, kind, identity string) {
 	n.mu.Lock()
+	defer n.mu.Unlock()
 	delete(n.authSent, authKey{host: host, kind: kind, identity: identity})
-	n.mu.Unlock()
 }
 
 func (n *AuthQuotaNotifier) ClearAuthAllKinds(host, identity string) {
 	n.mu.Lock()
+	defer n.mu.Unlock()
 	for k := range n.authSent {
 		if k.host == host && k.identity == identity {
 			delete(n.authSent, k)
 		}
 	}
-	n.mu.Unlock()
 }
 
 func (n *AuthQuotaNotifier) AdmitQuota(quotaKey string, bucket, until *string) bool {
@@ -727,12 +729,12 @@ func (n *AuthQuotaNotifier) AdmitQuota(quotaKey string, bucket, until *string) b
 
 func (n *AuthQuotaNotifier) ClearQuota(quotaKey string) {
 	n.mu.Lock()
+	defer n.mu.Unlock()
 	for k := range n.quotaSent {
 		if k.quotaKey == quotaKey {
 			delete(n.quotaSent, k)
 		}
 	}
-	n.mu.Unlock()
 }
 
 func (n *AuthQuotaNotifier) AdmitLoginExpiry(host, account, stage string) bool {
@@ -748,17 +750,17 @@ func (n *AuthQuotaNotifier) AdmitLoginExpiry(host, account, stage string) bool {
 
 func (n *AuthQuotaNotifier) ClearLoginExpiry(host, account string) {
 	n.mu.Lock()
+	defer n.mu.Unlock()
 	delete(n.loginExpirySent, expiryKey{host: host, account: account})
-	n.mu.Unlock()
 }
 
 func (n *AuthQuotaNotifier) ForgetLoginExpiry(host, account, stage string) {
 	key := expiryKey{host: host, account: account}
 	n.mu.Lock()
+	defer n.mu.Unlock()
 	if n.loginExpirySent[key] == stage {
 		delete(n.loginExpirySent, key)
 	}
-	n.mu.Unlock()
 }
 
 func LoginExpiryAdmitted(foreground bool, n *AuthQuotaNotifier, host, account, stage string) bool {
@@ -1050,18 +1052,24 @@ func (s *Service) SpawnSystemAlert(ctx context.Context, kind string, payload map
 
 func (s *Service) ClearSchedWaitNotified() {
 	s.schedWaitMu.Lock()
+	defer s.schedWaitMu.Unlock()
 	clear(s.schedWaitNotified)
-	s.schedWaitMu.Unlock()
+}
+
+func (s *Service) claimSchedWaitNotified(occurrenceID string) bool {
+	s.schedWaitMu.Lock()
+	defer s.schedWaitMu.Unlock()
+	if s.schedWaitNotified[occurrenceID] {
+		return false
+	}
+	s.schedWaitNotified[occurrenceID] = true
+	return true
 }
 
 func (s *Service) SpawnScheduleBotUnavailablePush(ctx context.Context, code, name, reason, projectID, scheduleID, occurrenceID string) {
-	s.schedWaitMu.Lock()
-	if s.schedWaitNotified[occurrenceID] {
-		s.schedWaitMu.Unlock()
+	if !s.claimSchedWaitNotified(occurrenceID) {
 		return
 	}
-	s.schedWaitNotified[occurrenceID] = true
-	s.schedWaitMu.Unlock()
 
 	if !s.SettingEnabled(ctx, "schedules") {
 		return

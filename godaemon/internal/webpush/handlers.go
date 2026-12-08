@@ -49,9 +49,7 @@ func (s *Service) GetVAPIDKey(ctx context.Context, p Principal) (map[string]any,
 	if err := userOnly(p); err != nil {
 		return nil, err
 	}
-	s.fileMu.Lock()
-	sk, err := loadOrCreateKey(ctx, s.d.FS, s.d.DataDir)
-	s.fileMu.Unlock()
+	sk, err := s.loadOrCreateKeyLocked(ctx)
 	if err != nil {
 		return nil, upstreamErr(err)
 	}
@@ -66,9 +64,7 @@ func (s *Service) ListSubscriptions(ctx context.Context, p Principal) (map[strin
 	if err := userOnly(p); err != nil {
 		return nil, err
 	}
-	s.fileMu.Lock()
-	subs := loadSubs(ctx, s.d.FS, s.d.DataDir)
-	s.fileMu.Unlock()
+	subs := s.loadSubsLocked(ctx)
 	out := make([]map[string]any, 0, len(subs))
 	for _, sub := range subs {
 		out = append(out, map[string]any{

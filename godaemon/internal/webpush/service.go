@@ -2,6 +2,7 @@ package webpush
 
 import (
 	"context"
+	"crypto/ecdsa"
 	"errors"
 	"log/slog"
 	"slices"
@@ -204,8 +205,8 @@ func (s *Service) RecordPresence(clientID string, p Presence) {
 
 func (s *Service) ClearPresence() {
 	s.presenceMu.Lock()
+	defer s.presenceMu.Unlock()
 	clear(s.presence)
-	s.presenceMu.Unlock()
 }
 
 func (s *Service) UserIsWatching(botID string) bool {
@@ -293,10 +294,32 @@ func (s *Service) Broadcast(ctx context.Context, subject string, payload map[str
 	return r.Sent, r.Removed, r.Failed
 }
 
-func (s *Service) BroadcastDetail(ctx context.Context, subject string, payload map[string]any) BroadcastResult {
+func (s *Service) loadSubsLocked(ctx context.Context) []Subscription {
 	s.fileMu.Lock()
-	subs := loadSubs(ctx, s.d.FS, s.d.DataDir)
-	s.fileMu.Unlock()
+	defer s.fileMu.Unlock()
+	return loadSubs(ctx, s.d.FS, s.d.DataDir)
+}
+
+func (s *Service) loadOrCreateKeyLocked(ctx context.Context) (*ecdsa.PrivateKey, error) {
+	s.fileMu.Lock()
+	defer s.fileMu.Unlock()
+	return loadOrCreateKey(ctx, s.d.FS, s.d.DataDir)
+}
+
+func (s *Service) pruneGoneSubsLocked(ctx context.Context, gone []string) {
+	s.fileMu.Lock()
+	defer s.fileMu.Unlock()
+	cur := loadSubs(ctx, s.d.FS, s.d.DataDir)
+	cur = slices.DeleteFunc(cur, func(sub Subscription) bool {
+		return slices.Contains(gone, sub.Endpoint)
+	})
+	if err := saveSubs(ctx, s.d.FS, s.d.DataDir, cur); err != nil {
+		slog.Warn("web push: could not prune subscriptions", "error", err)
+	}
+}
+
+func (s *Service) BroadcastDetail(ctx context.Context, subject string, payload map[string]any) BroadcastResult {
+	subs := s.loadSubsLocked(ctx)
 
 	if isClose, _ := payload["close"].(bool); isClose {
 		subs = slices.DeleteFunc(subs, func(sub Subscription) bool {
@@ -307,9 +330,7 @@ func (s *Service) BroadcastDetail(ctx context.Context, subject string, payload m
 		return BroadcastResult{Reasons: []string{}}
 	}
 
-	s.fileMu.Lock()
-	sk, err := loadOrCreateKey(ctx, s.d.FS, s.d.DataDir)
-	s.fileMu.Unlock()
+	sk, err := s.loadOrCreateKeyLocked(ctx)
 	if err != nil {
 		slog.Warn("web push: vapid key unavailable", "error", err)
 		return BroadcastResult{Failed: len(subs), Reasons: []string{"vapid key unavailable"}}
@@ -351,15 +372,7 @@ func (s *Service) BroadcastDetail(ctx context.Context, subject string, payload m
 	}
 
 	if len(gone) > 0 {
-		s.fileMu.Lock()
-		cur := loadSubs(ctx, s.d.FS, s.d.DataDir)
-		cur = slices.DeleteFunc(cur, func(sub Subscription) bool {
-			return slices.Contains(gone, sub.Endpoint)
-		})
-		if err := saveSubs(ctx, s.d.FS, s.d.DataDir, cur); err != nil {
-			slog.Warn("web push: could not prune subscriptions", "error", err)
-		}
-		s.fileMu.Unlock()
+		s.pruneGoneSubsLocked(ctx, gone)
 	}
 
 	return BroadcastResult{
@@ -371,13 +384,62 @@ func (s *Service) BroadcastDetail(ctx context.Context, subject string, payload m
 }
 
 func (s *Service) SendPlain(ctx context.Context, payload map[string]any) {
-	if len(loadSubs(ctx, s.d.FS, s.d.DataDir)) == 0 {
+	if !s.hasSubs(ctx) {
 		return
 	}
 	subject := s.configuredSubject(ctx)
 	bctx, cancel := context.WithTimeout(ctx, BroadcastTimeout)
 	defer cancel()
 	s.Broadcast(bctx, subject, payload)
+}
+
+func (s *Service) lastReadAt(botID string) (ports.MonoTime, bool) {
+	s.lastReadMu.Lock()
+	defer s.lastReadMu.Unlock()
+	at, ok := s.lastRead[botID]
+	return at, ok
+}
+
+func (s *Service) recordBotRead(botID string) {
+	s.lastReadMu.Lock()
+	defer s.lastReadMu.Unlock()
+	s.lastRead[botID] = s.d.Clock.MonoNow()
+}
+
+func (s *Service) recordSent(botID string, kind MainKind, seq uint64, tag string, read ReadTarget) {
+	s.sentMu.Lock()
+	defer s.sentMu.Unlock()
+	s.sent[sentKey{botID: botID, kind: kind}] = sentPush{seq: seq, tag: tag, read: read}
+}
+
+func (s *Service) takeSentTag(botID string, kind MainKind, seq uint64) (string, bool) {
+	s.sentMu.Lock()
+	defer s.sentMu.Unlock()
+	key := sentKey{botID: botID, kind: kind}
+	entry, ok := s.sent[key]
+	if !ok || entry.seq != seq {
+		return "", false
+	}
+	delete(s.sent, key)
+	return entry.tag, true
+}
+
+type pendingSentItem struct {
+	kind MainKind
+	seq  uint64
+	read ReadTarget
+}
+
+func (s *Service) snapshotSentForBot(botID string) []pendingSentItem {
+	s.sentMu.Lock()
+	defer s.sentMu.Unlock()
+	var pending []pendingSentItem
+	for k, v := range s.sent {
+		if k.botID == botID {
+			pending = append(pending, pendingSentItem{kind: k.kind, seq: v.seq, read: v.read})
+		}
+	}
+	return pending
 }
 
 func (s *Service) IsRead(ctx context.Context, botID string, read ReadTarget) bool {
@@ -389,9 +451,7 @@ func (s *Service) IsRead(ctx context.Context, botID string, read ReadTarget) boo
 		ok, err := s.d.ReadMarks.Covers(ctx, botID, *read.MessageID)
 		return err == nil && ok
 	case ReadTargetSince:
-		s.lastReadMu.Lock()
-		at, ok := s.lastRead[botID]
-		s.lastReadMu.Unlock()
+		at, ok := s.lastReadAt(botID)
 		return ok && at >= read.Since
 	default:
 		return false
@@ -399,16 +459,10 @@ func (s *Service) IsRead(ctx context.Context, botID string, read ReadTarget) boo
 }
 
 func (s *Service) closeSent(ctx context.Context, botID string, kind MainKind, seq uint64) {
-	s.sentMu.Lock()
-	key := sentKey{botID: botID, kind: kind}
-	entry, ok := s.sent[key]
-	if !ok || entry.seq != seq {
-		s.sentMu.Unlock()
+	tag, ok := s.takeSentTag(botID, kind, seq)
+	if !ok {
 		return
 	}
-	tag := entry.tag
-	delete(s.sent, key)
-	s.sentMu.Unlock()
 
 	subject := s.configuredSubject(ctx)
 	bctx, cancel := context.WithTimeout(ctx, BroadcastTimeout)
@@ -417,23 +471,9 @@ func (s *Service) closeSent(ctx context.Context, botID string, kind MainKind, se
 }
 
 func (s *Service) OnBotRead(ctx context.Context, botID string) {
-	s.lastReadMu.Lock()
-	s.lastRead[botID] = s.d.Clock.MonoNow()
-	s.lastReadMu.Unlock()
+	s.recordBotRead(botID)
 
-	type item struct {
-		kind MainKind
-		seq  uint64
-		read ReadTarget
-	}
-	var pending []item
-	s.sentMu.Lock()
-	for k, v := range s.sent {
-		if k.botID == botID {
-			pending = append(pending, item{kind: k.kind, seq: v.seq, read: v.read})
-		}
-	}
-	s.sentMu.Unlock()
+	pending := s.snapshotSentForBot(botID)
 	if len(pending) == 0 {
 		return
 	}
@@ -452,8 +492,5 @@ func (s *Service) OnBotRead(ctx context.Context, botID string) {
 }
 
 func (s *Service) hasSubs(ctx context.Context) bool {
-	s.fileMu.Lock()
-	n := len(loadSubs(ctx, s.d.FS, s.d.DataDir))
-	s.fileMu.Unlock()
-	return n > 0
+	return len(s.loadSubsLocked(ctx)) > 0
 }

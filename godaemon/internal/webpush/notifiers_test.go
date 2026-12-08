@@ -368,6 +368,21 @@ func TestPrimaryTurnDoneSystemTurnsAndBuiltinSlashAndCompaction(t *testing.T) {
 		t.Fatal("compaction turn must not push")
 	}
 
+	for _, tc := range []struct {
+		id     string
+		prefix string
+	}{
+		{"warm", db.WarmCompactNotePrefix + "保留快取"},
+		{"legacy-warm", db.LegacyWarmCompactNotePrefix + "保留快取"},
+	} {
+		h.exec(t, "INSERT INTO turns(id,conversation_id,run_id,origin,status,delivery,created_at) VALUES(?,'conv-primary','run-primary','external','failed','ok','2026-11-10T00:00:00Z')", tc.id)
+		h.exec(t, "INSERT INTO messages(id,conversation_id,turn_id,role,content,source,created_at) VALUES(?,'conv-primary',?,'system',?,'system','2026-11-10T00:00:00Z')", "n-"+tc.id, tc.id, tc.prefix)
+		h.s.HandleEvent(ctx, NewMainNotifier(h.clock), turnEv("b-primary", tc.id, "failed"))
+		if len(h.http.Requests()) != 0 {
+			t.Fatalf("warm compaction turn %s must not push", tc.id)
+		}
+	}
+
 	h.addTurn(t, "b-primary", "conv-primary", "run-primary", "w2", "review 好了", "user", nil)
 	h.exec(t, "UPDATE messages SET content='/review 這個 PR' WHERE id='u-w2'")
 	h.s.HandleEvent(ctx, NewMainNotifier(h.clock), turnEv("b-primary", "w2", "completed"))
@@ -487,6 +502,16 @@ func TestIncidentsSystemAlertsUpdatesResetCreditsAndAuthQuota(t *testing.T) {
 	ghost := map[string]any{"id": "ghost", "kind": "host_disconnected", "resource": "h2", "status": "resolved"}
 	if h.s.HandleIncident(ctx, incN, ghost) {
 		t.Fatal("resolved without open must not push")
+	}
+
+	h.exec(t, "INSERT INTO projects (id, path, label, host, created_at) VALUES ('p-h3','/tmp/h3','h3p','h3','t0')")
+	h.exec(t, "INSERT INTO projects (id, path, label, host, created_at, deleted_at) VALUES ('p-h3-del','/tmp/h3d','h3d','h3','t0','t1')")
+	h.exec(t, "INSERT INTO bots (id, project_id, name, kind, is_primary, managed_by, hook_token, created_at) VALUES ('b-h3-norun','p-h3','無run','claude',0,'user','tok-h3-1','t0')")
+	h.exec(t, "INSERT INTO bots (id, project_id, name, kind, is_primary, managed_by, hook_token, created_at, deleted_at) VALUES ('b-h3-del','p-h3','已刪bot','claude',0,'user','tok-h3-2','t0','t1')")
+	h.exec(t, "INSERT INTO bots (id, project_id, name, kind, is_primary, managed_by, hook_token, created_at) VALUES ('b-h3-pdel','p-h3-del','已刪proj','claude',0,'user','tok-h3-3','t0')")
+	hostH3 := map[string]any{"id": "inc_h3", "kind": "host_disconnected", "resource": "h3", "status": "open"}
+	if !h.s.HandleIncident(ctx, incN, hostH3) || h.lastPayload(t)["body"] != "h3 已斷線（1 顆 bot 受影響）" {
+		t.Fatalf("host h3 open body=%v", h.lastPayload(t)["body"])
 	}
 
 	swap, ok := SystemAlertNotice("ops_alert", map[string]any{"reason": "swap_rolled_back"})
