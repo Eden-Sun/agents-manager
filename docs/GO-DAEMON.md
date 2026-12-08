@@ -981,3 +981,35 @@ Rust 測試（`am-base` 的 `models.daemon-tests-tests.rs` 與 `runners/models.r
 | `web_tools_included_when_enabled` | `TestWebToolsIncludedWhenEnabled` |
 
 另加 `protocol_shape_test.go`：Debug 形狀、`Response` 的 Debug 遮蔽、`Tools` 驗證拒絕案例（Rust 無對應測試）。
+
+## API bot 收據（P3-4a，`internal/apibot/core` ＋ `internal/db/receipt.go`）
+
+SQL 在 `internal/db/receipt.go`（逐字對齊 Rust 的 `owner_on` 與各查詢，只吃原始參數），型別、分支與驗證在 `internal/apibot/core/receipt.go`。寫入一律走 `CoreStore.Write`。測試 fixture 在 `shadowstore_test.go`（`VACUUM INTO` 出影子檔再 `db.OpenShadowRW`）；守門規定 formal 套件（含 `internal/testdb`）不得連結 `internal/shadow`，所以不另立共用 helper。尚未接任何 runtime 或路由。
+
+| Rust 來源（`daemon/src/api_bot/receipt.rs`） | Go | 語意與轉譯範圍 |
+|---|---|---|
+| `MAX_TEXT_BYTES`、`MAX_BATCH`、`JoinOutcome` | `MaxTextBytes`、`MaxBatch`、`JoinOutcome` | 相同 |
+| `Payload`（`visible`／`ended`／`text`／`outcome`）與 redacted `Debug` | `VisiblePayload`、`EndedPayload`、`Payload.String` | `Debug` 印 `text: "[redacted]"` |
+| `Error`（Bounds／Invalid／Conflict／Storage） | `ReceiptError` 四個常數 | Storage 不帶資料庫錯誤字串 |
+| `Saved`、`Disposition`、`State`、`Pending`、`Stored` | `Saved`、`Disposition`、`ReceiptState`、`Pending`、`Stored` | `Pending.String` 為 `<private>` |
+| `save` | `Save` ＋ `db.ReceiptSave` | 先驗 generation／revision，再於同一寫入交易內 owner 守門、比對既有收據（相同→Existing，不同→Conflict）、插入 |
+| `owner_on` | `db.receiptOwnerOn`（私有） | SQL 逐字相同；`ts_sql` 無 Go 對應，改用 `expires_at>?` 與其他 Go 查詢一致 |
+| `mark_on` | `MarkOn` ＋ `db.ReceiptMark` | 只在 `state='pending'` 且欄位全符時改寫 |
+| `matches_on` | `MatchesOn` ＋ `db.ReceiptMatches` | — |
+| `fence_stale` | `FenceStale` ＋ `db.ReceiptFenceStale` | 交易內重查 pending 與 owner，不符才 Fenced |
+| `load` | `Load` ＋ `db.ReceiptLoad` | 找不到回 `nil`；解碼失敗回 Invalid |
+| `startup_page`／`StartupCursor` | `StartupPageOf`、`StartupCursor` ＋ `db.ReceiptStartupPage` | keyset 分頁；`limit` 超出 1..=64 回 Bounds |
+
+對照測試（`receipt_test.go`，Rust `receipt_tests.rs` 的 `#[tokio::test]` 逐一轉譯）：
+
+| Rust 測試 | Go 測試 |
+|---|---|
+| `receipt_visible_only_redacted_idempotent_and_conflict` | `TestReceiptVisibleOnlyRedactedIdempotentAndConflict` |
+| `receipt_bounds_and_terminal_payload_contract` | `TestReceiptBoundsAndTerminalPayloadContract` |
+| `receipt_owner_fences_reject_each_changed_dimension` | `TestReceiptOwnerFencesRejectEachChangedDimension` |
+| `receipt_mark_cas_and_retention_preserve_ledger_and_owner` | `TestReceiptMarkCASAndRetentionPreserveLedgerAndOwner` |
+| `receipt_stop_after_save_cannot_overwrite_or_revalidate_old_receipt` | `TestReceiptStopAfterSaveCannotOverwriteOrRevalidateOldReceipt` |
+| `receipt_exact_load_and_pending_match_do_not_expose_or_confuse_owner` | `TestReceiptExactLoadAndPendingMatchDoNotExposeOrConfuseOwner` |
+
+- 未轉譯的斷言：`receipt_visible_only…` 內「收據文字不出現在 `api::state_json`」。`state_json` 是 API 投影，尚未移植，待 P3-4n（`internal/api/core`）補上。
+- `Rust` 的 `runner::final_text` 尚未移植；Go 測試直接用 `VisiblePayload` 傳入文字，不經過 `final_text`。
