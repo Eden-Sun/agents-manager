@@ -218,6 +218,7 @@ func TestCargoTargetSymlinksFailClosedForFileAndWorkspaceInvalidation(t *testing
 }
 
 func TestDirectoryAndExternalSymlinksForceWorkspaceInvalidation(t *testing.T) {
+	t.Parallel()
 	for _, targetIsDir := range []bool{false, true} {
 		base := t.TempDir()
 		root := filepath.Join(base, "source")

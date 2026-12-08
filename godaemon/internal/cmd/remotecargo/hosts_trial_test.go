@@ -162,7 +162,7 @@ func TestTrialGuardCleansStaleUnlockedTmpTicketsButPreservesLockedOnes(t *testin
 
 func TestWithSeveralHostsABusyFirstHostHandsTheCallToAFreeSecond(t *testing.T) {
 	a, cwd, _ := localGuardHost(t)
-	h := hostEnv{starter: osStarter{}}
+	h := hostEnv{starter: osStarter{}, waits: &waitLimits{shared: 1, queue: 1}}
 	_, held, err := acquire(h, []remoteCfg{a}, cwd, newDeadline(0))
 	if err != nil {
 		t.Fatalf("hold first host: %v", err)
@@ -186,11 +186,7 @@ func TestWithSeveralHostsABusyFirstHostHandsTheCallToAFreeSecond(t *testing.T) {
 func TestAnOverloadedLocalHostHasNoFreeSlotOnTrial(t *testing.T) {
 	r, cwd, _ := localGuardHost(t)
 	h := hostEnv{starter: osStarter{}}
-	file := filepath.Join(t.TempDir(), "loadavg")
-	old := defaultLoadavg
-	defaultLoadavg = file
-	t.Cleanup(func() { defaultLoadavg = old })
-
+	file := quietLoadavg(t)
 	if err := os.WriteFile(file, []byte("999.00 999.00 999.00 1/1 1\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -260,6 +256,7 @@ func TestAQueueFullFallbackMarksTheQueuedHostNotTheFirstOne(t *testing.T) {
 }
 
 func TestATrialOnAFullHostDoesNotSeedANewPoolCopyFirst(t *testing.T) {
+	t.Parallel()
 	base := t.TempDir()
 	adm := admission{Max: 1, Jobs: 1, SharedWaitSecs: 0, QueueWaitSecs: 30, Pool: 2}
 	held := guardLeaseWith(t, base, guardTestHash, "job-1-1", adm)

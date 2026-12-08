@@ -106,6 +106,7 @@ func guardWaitRun(t *testing.T, cmd *exec.Cmd) error {
 }
 
 func TestGuardFinishedCallRemovesPrivateDirAndKeepsSharedTarget(t *testing.T) {
+	t.Parallel()
 	base := t.TempDir()
 	a := guardLease(t, base, guardTestHash, "job-1-1")
 	if !strings.HasSuffix(a.hs.Dir, "/"+guardTestHash+"/shared") {
@@ -149,6 +150,7 @@ func TestGuardFinishedCallRemovesPrivateDirAndKeepsSharedTarget(t *testing.T) {
 }
 
 func TestGuardInterruptedCallStopsTheRemoteCargoAndRemovesItsDir(t *testing.T) {
+	t.Parallel()
 	base := t.TempDir()
 	home := guardFakeHome(t, base)
 	holder := guardLease(t, base, guardTestHash, "job-1-1")
@@ -178,6 +180,7 @@ func TestGuardInterruptedCallStopsTheRemoteCargoAndRemovesItsDir(t *testing.T) {
 }
 
 func TestGuardLateRunAfterLeaseEndedDoesNotStartCargo(t *testing.T) {
+	t.Parallel()
 	base := t.TempDir()
 	home := guardFakeHome(t, base)
 	lease := guardLease(t, base, guardTestHash, "job-1-1")
@@ -197,6 +200,7 @@ func TestGuardLateRunAfterLeaseEndedDoesNotStartCargo(t *testing.T) {
 }
 
 func TestGuardRunStartsInTheSameSubdirectoryAsTheLocalCall(t *testing.T) {
+	t.Parallel()
 	base := t.TempDir()
 	home := guardFakeHome(t, base)
 	writeExecFile(t, filepath.Join(home, ".cargo", "bin", "cargo"), "pwd > \"$AM_TEST_PWD\"\n")
@@ -228,6 +232,7 @@ func TestGuardRunStartsInTheSameSubdirectoryAsTheLocalCall(t *testing.T) {
 }
 
 func TestGuardStaleRunIsRefusedAfterTheNextLeaseTakesOverTheSameDir(t *testing.T) {
+	t.Parallel()
 	base := t.TempDir()
 	home := guardFakeHome(t, base)
 	a := guardLease(t, base, guardTestHash, "job-1-1")
@@ -256,6 +261,7 @@ func TestGuardStaleRunIsRefusedAfterTheNextLeaseTakesOverTheSameDir(t *testing.T
 }
 
 func TestGuardLeaseIdentityIsTheCallersTokenAndCleanupReapsOnlyItsGeneration(t *testing.T) {
+	t.Parallel()
 	base := t.TempDir()
 	home := guardFakeHome(t, base)
 	a := guardLease(t, base, guardTestHash, "job-1-1")
@@ -305,6 +311,7 @@ func TestGuardLeaseIdentityIsTheCallersTokenAndCleanupReapsOnlyItsGeneration(t *
 }
 
 func TestGuardGCRemovesOrphansButNeverDirInUseOrOutsideLayout(t *testing.T) {
+	t.Parallel()
 	base := t.TempDir()
 	rc := filepath.Join(base, "rc")
 	h, h2 := "00000000000000aa", "00000000000000bb"

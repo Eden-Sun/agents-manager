@@ -95,6 +95,7 @@ func autoMaxConcurrent(ncpu, memKB uint64, jobs int) int {
 }
 
 func TestGuardDifferentWorktreesShareOneRemoteCap(t *testing.T) {
+	t.Parallel()
 	base := t.TempDir()
 	adm := admission{Max: 2, Jobs: 1, QueueWaitSecs: 60, Pool: 1}
 	a := guardLeaseWith(t, base, "00000000000000a1", "job-1-1", adm)
@@ -120,6 +121,7 @@ func TestGuardDifferentWorktreesShareOneRemoteCap(t *testing.T) {
 }
 
 func TestGuardQueueThatNeverMovesGivesUpWithExit75(t *testing.T) {
+	t.Parallel()
 	base := t.TempDir()
 	holder := guardLeaseWith(t, base, "00000000000000a1", "job-1-1", admission{Max: 1, Jobs: 1, QueueWaitSecs: 30, Pool: 1})
 	token := newLeaseToken()
@@ -138,6 +140,7 @@ func TestGuardQueueThatNeverMovesGivesUpWithExit75(t *testing.T) {
 }
 
 func TestGuardQueuedGuardWhoseHelperWentAwayLeavesTheQueue(t *testing.T) {
+	t.Parallel()
 	base := t.TempDir()
 	lock := filepath.Join(base, "rc", guardTestHash, "shared.lock")
 	slotHolder := guardLeaseWith(t, base, "00000000000000a1", "job-1-1", admission{Max: 1, Jobs: 1, QueueWaitSecs: 30, Pool: 1})
@@ -153,6 +156,7 @@ func TestGuardQueuedGuardWhoseHelperWentAwayLeavesTheQueue(t *testing.T) {
 }
 
 func TestGuardQueuedJobThatGivesUpLeavesNoLockFileBehind(t *testing.T) {
+	t.Parallel()
 	base := t.TempDir()
 	holder := guardLeaseWith(t, base, guardTestHash, "job-1-1", admission{Max: 1, Jobs: 1, QueueWaitSecs: 30, Pool: 1})
 	hangUpWhileQueued(t, base, guardTestHash, admission{Max: 1, Jobs: 1, QueueWaitSecs: 120, Pool: 1})
@@ -164,6 +168,7 @@ func TestGuardQueuedJobThatGivesUpLeavesNoLockFileBehind(t *testing.T) {
 }
 
 func TestGuardAutomaticCapMatchesTheDocumentedFormula(t *testing.T) {
+	t.Parallel()
 	base := t.TempDir()
 	out, err := exec.Command("getconf", "_NPROCESSORS_ONLN").Output()
 	if err != nil {
@@ -194,6 +199,7 @@ func TestGuardAutomaticCapMatchesTheDocumentedFormula(t *testing.T) {
 }
 
 func TestGuardBusySharedTargetIsWaitedForAndOnlyGivenUpAfterALimit(t *testing.T) {
+	t.Parallel()
 	base := t.TempDir()
 	a := guardLease(t, base, guardTestHash, "job-1-1")
 	adir := a.hs.Dir
@@ -223,6 +229,7 @@ func TestGuardBusySharedTargetIsWaitedForAndOnlyGivenUpAfterALimit(t *testing.T)
 }
 
 func TestGuardPoolHandsOutASeededCopyInsteadOfAColdDir(t *testing.T) {
+	t.Parallel()
 	base := t.TempDir()
 	pool := admission{Max: 3, Jobs: 1, QueueWaitSecs: 30, Pool: 0}
 	a := guardLeaseWith(t, base, guardTestHash, "job-1-1", pool)
@@ -293,6 +300,7 @@ func TestGuardPoolHandsOutASeededCopyInsteadOfAColdDir(t *testing.T) {
 }
 
 func TestGuardFullPoolHandsOutWhicheverCopyFreesUpFirst(t *testing.T) {
+	t.Parallel()
 	base := t.TempDir()
 	pool := admission{Max: 2, Jobs: 1, QueueWaitSecs: 30, Pool: 0}
 	a := guardLeaseWith(t, base, guardTestHash, "job-1-1", pool)
@@ -313,6 +321,7 @@ func TestGuardFullPoolHandsOutWhicheverCopyFreesUpFirst(t *testing.T) {
 }
 
 func TestGuardPoolCopiesAreSharedTargetsForGC(t *testing.T) {
+	t.Parallel()
 	root := "/r"
 	if k, ok := leafOf(root, "/r/0123456789abcdef/shared-2"); !ok || k != leafShared {
 		t.Fatalf("shared-2 = %v %v", k, ok)

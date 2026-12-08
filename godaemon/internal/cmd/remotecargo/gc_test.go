@@ -32,6 +32,7 @@ func sortedStrings(xs []string) []string {
 }
 
 func TestGCPicksIdleOrphansAndNeverTouchesDirectoryInUse(t *testing.T) {
+	t.Parallel()
 	old := uint64(orphanIdleSecs + 1)
 	h := gcHandshake([]remoteDir{
 		gcDir("00000000000000aa/111", false, false, old),
@@ -48,6 +49,7 @@ func TestGCPicksIdleOrphansAndNeverTouchesDirectoryInUse(t *testing.T) {
 }
 
 func TestGCSharedTargetIsCacheUnlessDiskIsRunningOut(t *testing.T) {
+	t.Parallel()
 	dirs := []remoteDir{
 		gcDir("00000000000000aa/shared", false, false, orphanIdleSecs+1),
 		gcDir("00000000000000bb/shared", false, false, sharedIdleSecs+1),
@@ -65,6 +67,7 @@ func TestGCSharedTargetIsCacheUnlessDiskIsRunningOut(t *testing.T) {
 }
 
 func TestGCSharedTargetsReclaimedByAgeAndCountCapOldestFirst(t *testing.T) {
+	t.Parallel()
 	dirs := []remoteDir{
 		gcDir("00000000000000a1/shared", false, false, 7*3600),
 		gcDir("00000000000000a2/shared", false, false, 5*3600),
@@ -104,6 +107,7 @@ func TestGCSharedTargetsReclaimedByAgeAndCountCapOldestFirst(t *testing.T) {
 }
 
 func TestGCPolicyComesFromRemoteSettings(t *testing.T) {
+	t.Parallel()
 	if got := defaultGCPolicy(); got != (gcPolicy{SharedIdleSecs: 3 * 3600, MaxShared: 12}) {
 		t.Fatalf("default = %+v", got)
 	}
@@ -122,6 +126,7 @@ func TestGCPolicyComesFromRemoteSettings(t *testing.T) {
 }
 
 func TestGCOnlyNamesDirectoriesInItsOwnLayout(t *testing.T) {
+	t.Parallel()
 	old := uint64(sharedIdleSecs * 10)
 	foreign := []string{
 		"/etc/00000000000000aa/111",

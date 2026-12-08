@@ -7,6 +7,7 @@ import (
 )
 
 func TestReadHandshakeParsesAFixtureWithOutcomeTheSameWayTheLegacyParserDid(t *testing.T) {
+	t.Parallel()
 	out := "Welcome!\nROOT\t/r\nDIR\t/r/0123456789abcdef/shared\tfeedfacefeedfacefeedfacefeedface\nSLOT\t2\t3\nD\t/r/00000000000000aa/111\t0\t1\t-3\nD\t/r/00000000000000aa/222\t1\t0\t900\nF\t500\t1000\nOUTCOME\tshared\t153\t0\nEND\n"
 	hs, obs, err := readHandshake(bufio.NewReader(strings.NewReader(out)))
 	if err != nil {
@@ -30,6 +31,7 @@ func TestReadHandshakeParsesAFixtureWithOutcomeTheSameWayTheLegacyParserDid(t *t
 }
 
 func TestReadHandshakeWithoutOutcomeLineLeavesTheObservationEmpty(t *testing.T) {
+	t.Parallel()
 	out := "Welcome!\nROOT\t/r\nDIR\t/r/0123456789abcdef/shared\tfeedfacefeedfacefeedfacefeedface\nSLOT\t1\t3\nEND\n"
 	hs, obs, err := readHandshake(bufio.NewReader(strings.NewReader(out)))
 	if err != nil {
@@ -44,6 +46,7 @@ func TestReadHandshakeWithoutOutcomeLineLeavesTheObservationEmpty(t *testing.T) 
 }
 
 func TestReadHandshakeWithOutcomeControlLineRecordsBothWaits(t *testing.T) {
+	t.Parallel()
 	out := "ROOT\t/r\nDIR\t/r/0123456789abcdef/shared\tfeedfacefeedfacefeedfacefeedface\nSLOT\t2\t3\nOUTCOME\tshared\t153\t0\nEND\n"
 	hs, obs, err := readHandshake(bufio.NewReader(strings.NewReader(out)))
 	if err != nil {
@@ -58,6 +61,7 @@ func TestReadHandshakeWithOutcomeControlLineRecordsBothWaits(t *testing.T) {
 }
 
 func TestReadHandshakeObservedCapturesQueueFullOutcomeBeforeEOF(t *testing.T) {
+	t.Parallel()
 	out := "OUTCOME\tqueue_full\t900\t4\n"
 	_, obs, err := readHandshake(bufio.NewReader(strings.NewReader(out)))
 	if err == nil {
@@ -69,6 +73,7 @@ func TestReadHandshakeObservedCapturesQueueFullOutcomeBeforeEOF(t *testing.T) {
 }
 
 func TestReadHandshakeSkipsLoginNoiseAndFailsIfTheGuardDiesFirst(t *testing.T) {
+	t.Parallel()
 	out := "Welcome!\nQ\nQ\nROOT\t/r\nDIR\t/r/0123456789abcdef/shared\tfeedfacefeedfacefeedfacefeedface\nSLOT\t3\t6\n" +
 		"D\t/r/00000000000000aa/111\t0\t1\t-3\nD\t/r/00000000000000aa/222\t1\t0\t900\n" +
 		"F\t500\t1000\nEND\nD\t/late\t0\t0\t9\n"
@@ -91,6 +96,7 @@ func TestReadHandshakeSkipsLoginNoiseAndFailsIfTheGuardDiesFirst(t *testing.T) {
 }
 
 func TestCargoEngineUsesTheLegacyRemoteScriptUnchanged(t *testing.T) {
+	t.Parallel()
 	argv := []string{"test", "-p", "xtask"}
 	expected := `d=/r/job; g=$(ps -o pgid= -p $$ | tr -d ' ') && printf '%s\n' "$g" > "$d.pgid-feedfacefeedfacefeedfacefeedface" && [ "$(cat "$d.owner" 2>/dev/null)" = feedfacefeedfacefeedfacefeedface ] || { echo 'agents-manager: 遠端工作目錄已經還回去了（helper 中途被砍？），不跑 cargo' >&2; exit 126; }; cd "$d"/'' && PATH="$HOME/.cargo/bin:$PATH" CARGO_BUILD_JOBS=2 RUST_TEST_THREADS=4 env -u CARGO_TARGET_DIR -u CARGO_BUILD_TARGET_DIR -u CARGO_BUILD_BUILD_DIR cargo --config 'build.target-dir="/r/job/target"' --config 'build.build-dir="/r/job/target"' test -p xtask`
 	if got := cargoRunScript("/r/job", "", "feedfacefeedfacefeedfacefeedface", 2, 4, argv); got != expected {

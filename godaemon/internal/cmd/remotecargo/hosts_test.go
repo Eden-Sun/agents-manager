@@ -11,6 +11,7 @@ import (
 )
 
 func TestQueueOrderPrefersShortestQueueAndKeepsConfigOrderOnTies(t *testing.T) {
+	t.Parallel()
 	got := queueOrder([]busyWait{{0, 2}, {1, 0}, {2, 0}})
 	if !slices.Equal(got, []int{1, 2, 0}) {
 		t.Fatalf("queueOrder = %v", got)
@@ -21,6 +22,7 @@ func TestQueueOrderPrefersShortestQueueAndKeepsConfigOrderOnTies(t *testing.T) {
 }
 
 func TestLocalMaxLoadPrefersConfigThenCheckMaxLoadThenCores(t *testing.T) {
+	t.Parallel()
 	if got := localMaxLoad(remoteCfg{MaxLoad: 3}, "9"); got != 3 {
 		t.Fatalf("config must win: %v", got)
 	}
@@ -54,10 +56,23 @@ func TestLocalShellRunsInHomeWithACleanEnvironment(t *testing.T) {
 	}
 }
 
+func quietLoadavg(t *testing.T) string {
+	t.Helper()
+	file := filepath.Join(t.TempDir(), "loadavg")
+	if err := os.WriteFile(file, []byte("0.10 0.10 0.10 1/1 1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	old := defaultLoadavg
+	defaultLoadavg = file
+	t.Cleanup(func() { defaultLoadavg = old })
+	return file
+}
+
 func localGuardHost(t *testing.T) (remoteCfg, string, string) {
 	t.Helper()
 	home := t.TempDir()
 	t.Setenv("HOME", home)
+	quietLoadavg(t)
 	cwd := filepath.Join(home, "ws")
 	if err := os.MkdirAll(cwd, 0o755); err != nil {
 		t.Fatal(err)

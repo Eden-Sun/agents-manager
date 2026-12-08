@@ -43,6 +43,7 @@ func fillTargetTree(t *testing.T, tree string) {
 }
 
 func TestAnOversizedSharedTargetDropsIncrementalFirstThenTheWholeTarget(t *testing.T) {
+	t.Parallel()
 	base := t.TempDir()
 	target := filepath.Join(base, "rc", guardTestHash, "shared", "target")
 	putKB(t, filepath.Join(target, "debug/deps/a"), 300)
@@ -90,6 +91,7 @@ func TestAnOversizedSharedTargetDropsIncrementalFirstThenTheWholeTarget(t *testi
 }
 
 func TestLowDiskTrimsEveryIdleSharedTargetButNeverALockedOne(t *testing.T) {
+	t.Parallel()
 	base := t.TempDir()
 	hashDir := filepath.Join(base, "rc", guardTestHash)
 	other := filepath.Join(base, "rc", "00000000000000cc")

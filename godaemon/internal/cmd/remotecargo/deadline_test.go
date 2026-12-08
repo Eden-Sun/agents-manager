@@ -8,6 +8,7 @@ import (
 )
 
 func TestDeadlineZeroLimitNeverTimesOut(t *testing.T) {
+	t.Parallel()
 	d := newDeadline(0)
 	d.arm()
 	if err := d.stop(); err != nil {
@@ -16,6 +17,7 @@ func TestDeadlineZeroLimitNeverTimesOut(t *testing.T) {
 }
 
 func TestDeadlineClockStartsAtArmNotAtCreation(t *testing.T) {
+	t.Parallel()
 	d := newDeadline(60)
 	time.Sleep(5 * time.Millisecond)
 	if err := d.stop(); err != nil {
@@ -30,12 +32,14 @@ func TestDeadlineClockStartsAtArmNotAtCreation(t *testing.T) {
 }
 
 func TestDeadlineCapsTheLimitAtTwentyFourHours(t *testing.T) {
+	t.Parallel()
 	if got := newDeadline(1 << 40).limit; got != maxTimeoutSecs*time.Second {
 		t.Fatalf("limit = %v", got)
 	}
 }
 
 func TestDeadlineAbortIsAnInterruptNotATimeout(t *testing.T) {
+	t.Parallel()
 	d := newDeadline(0)
 	d.abort()
 	var st stopped
@@ -48,6 +52,7 @@ func TestDeadlineAbortIsAnInterruptNotATimeout(t *testing.T) {
 }
 
 func TestDeadlineParentChangeCountsAsTermination(t *testing.T) {
+	t.Parallel()
 	d := newDeadline(0)
 	d.parentPID = 42
 	d.parentNow = func() int { return 1 }
@@ -58,6 +63,7 @@ func TestDeadlineParentChangeCountsAsTermination(t *testing.T) {
 }
 
 func TestDeadlineReceivedSignalIsReportedOnlyWhenWatching(t *testing.T) {
+	t.Parallel()
 	receivedSignal.Store(int32(syscall.SIGHUP))
 	defer receivedSignal.Store(0)
 	if err := newDeadline(0).stop(); err != nil {

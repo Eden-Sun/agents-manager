@@ -10,6 +10,7 @@ import (
 )
 
 func TestParseArgsSplitsCargoArgs(t *testing.T) {
+	t.Parallel()
 	opts, err := parseArgs([]string{"--config", "c.toml", "--", "test"})
 	if err != nil || !opts.hasConfig || !reflect.DeepEqual(opts.cargoArgs, []string{"test"}) {
 		t.Fatalf("opts=%+v err=%v", opts, err)
@@ -21,6 +22,7 @@ func TestParseArgsSplitsCargoArgs(t *testing.T) {
 }
 
 func TestParseArgsRejectsBadInput(t *testing.T) {
+	t.Parallel()
 	for _, args := range [][]string{
 		{"test"},
 		{"--config", "c.toml", "--bogus", "x"},
@@ -35,6 +37,7 @@ func TestParseArgsRejectsBadInput(t *testing.T) {
 }
 
 func TestRunListHostsPrintsConfiguredTargets(t *testing.T) {
+	t.Parallel()
 	cfg := writeConfig(t, "[build.remote]\nenabled = true\nhost = \"build-host\"\nuser = \"builder\"\n")
 	var stdout, stderr bytes.Buffer
 	if code := Run([]string{"--config", cfg, "--list-hosts"}, nil, &stdout, &stderr); code != 0 {
@@ -46,6 +49,7 @@ func TestRunListHostsPrintsConfiguredTargets(t *testing.T) {
 }
 
 func TestRunBlazeUnsafeArgsFailClosed(t *testing.T) {
+	t.Parallel()
 	var stdout, stderr bytes.Buffer
 	code := Run([]string{"--config", "/missing.toml", "--engine", "blaze", "--", "clippy"}, nil, &stdout, &stderr)
 	if code != exitEngineNotEnabled || !strings.Contains(stderr.String(), blazeArgsUnsupportedMessage) {
@@ -54,6 +58,7 @@ func TestRunBlazeUnsafeArgsFailClosed(t *testing.T) {
 }
 
 func TestRunDisabledConfigDeclinesLocally(t *testing.T) {
+	t.Parallel()
 	cfg := writeConfig(t, "[build.remote]\nenabled = false\n")
 	var stderr bytes.Buffer
 	if code := Run([]string{"--config", cfg, "--", "test"}, nil, &bytes.Buffer{}, &stderr); code != exitRunLocally {
@@ -65,6 +70,7 @@ func TestRunDisabledConfigDeclinesLocally(t *testing.T) {
 }
 
 func TestRunEnabledWithoutHostDeclinesWithReason(t *testing.T) {
+	t.Parallel()
 	cfg := writeConfig(t, "[build.remote]\nenabled = true\n")
 	var stderr bytes.Buffer
 	if code := Run([]string{"--config", cfg, "--", "test"}, nil, &bytes.Buffer{}, &stderr); code != exitRunLocally {
@@ -76,6 +82,7 @@ func TestRunEnabledWithoutHostDeclinesWithReason(t *testing.T) {
 }
 
 func TestRunUnknownHostPinDeclinesBeforeAnyConnection(t *testing.T) {
+	t.Parallel()
 	cfg := writeConfig(t, "[build.remote]\nenabled = true\nhost = \"build-host\"\nuser = \"builder\"\n")
 	var stderr bytes.Buffer
 	if code := Run([]string{"--config", cfg, "--host", "other@nowhere:22", "--", "test"}, nil, &bytes.Buffer{}, &stderr); code != exitRunLocally {
@@ -87,6 +94,7 @@ func TestRunUnknownHostPinDeclinesBeforeAnyConnection(t *testing.T) {
 }
 
 func TestResolveDataDirPrefersFlagThenServerSettingThenConfigDir(t *testing.T) {
+	t.Parallel()
 	cfgDir := t.TempDir()
 	cfg := filepath.Join(cfgDir, "config.toml")
 	if got, err := resolveDataDir(cfg, "/explicit", true); err != nil || got != "/explicit" {

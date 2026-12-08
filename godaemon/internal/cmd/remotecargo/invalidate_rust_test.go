@@ -9,6 +9,7 @@ import (
 )
 
 func TestInvalidationOnlyNarrowsSafeRegularFileChanges(t *testing.T) {
+	t.Parallel()
 	root := "/workspace"
 	prev := mkManifest(map[string]sourceEntry{"Cargo.toml": fileEntry("manifest"), "src/lib.rs": fileEntry("old"), "src/other.rs": fileEntry("same")})
 	cur := mkManifest(map[string]sourceEntry{"Cargo.toml": fileEntry("manifest"), "src/lib.rs": fileEntry("new"), "src/other.rs": fileEntry("same")})
@@ -93,6 +94,7 @@ func TestInvalidationOnlyNarrowsSafeRegularFileChanges(t *testing.T) {
 func ptr[T any](v T) *T { return &v }
 
 func TestWorkspaceRootPermissionChangesAreManifestInputs(t *testing.T) {
+	t.Parallel()
 	root := filepath.Join(t.TempDir(), "source")
 	if err := os.MkdirAll(root, 0o755); err != nil {
 		t.Fatal(err)
@@ -117,6 +119,7 @@ func TestWorkspaceRootPermissionChangesAreManifestInputs(t *testing.T) {
 }
 
 func TestSourceManifestReportContainsOnlyCategoriesAndCounts(t *testing.T) {
+	t.Parallel()
 	root := "/workspace"
 	before := mkManifest(map[string]sourceEntry{"src": dirEntry(), "src/lib.rs": fileEntry("old"), "src/removed-dir": dirEntry(), "Cargo.toml": fileEntry("old")})
 	after := mkManifest(map[string]sourceEntry{"src": dirEntry(), "src/added-dir": dirEntry(), "src/lib.rs": fileEntry("new"), "Cargo.toml": fileEntry("new")})
@@ -151,6 +154,7 @@ func TestSourceManifestReportContainsOnlyCategoriesAndCounts(t *testing.T) {
 }
 
 func TestWebDistStructuralChangesUseVerifiedEmbedAnchorAndUnionSafeFiles(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	installEmbedAnchor(t, root, testEmbedSource)
 	anchor := map[string]sourceEntry{webDistEmbedAnchor: fileEntry(testEmbedSource)}
@@ -190,6 +194,7 @@ func merge(a, b map[string]sourceEntry) map[string]sourceEntry {
 }
 
 func TestWebDistStructuralChangesRequireARegularVerifiedAnchor(t *testing.T) {
+	t.Parallel()
 	base := t.TempDir()
 	root := filepath.Join(base, "source")
 	before := mkManifest(map[string]sourceEntry{"web": dirEntry(), "web/dist": dirEntry()})
@@ -234,6 +239,7 @@ func TestWebDistStructuralChangesRequireARegularVerifiedAnchor(t *testing.T) {
 }
 
 func TestWebDistFakeCommentAndRawStringAnchorBlocksFallBack(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	before := mkManifest(map[string]sourceEntry{"web": dirEntry()})
 	after := mkManifest(map[string]sourceEntry{"web": dirEntry(), "web/dist": dirEntry(), "web/dist/index.html": fileEntry("stub")})
@@ -249,6 +255,7 @@ func TestWebDistFakeCommentAndRawStringAnchorBlocksFallBack(t *testing.T) {
 }
 
 func TestWebDistStructureMixedWithNonWebRegularFileRemovalIsWorkspace(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	installEmbedAnchor(t, root, testEmbedSource)
 	common := func(extra map[string]sourceEntry) map[string]sourceEntry {
@@ -274,6 +281,7 @@ func TestWebDistStructureMixedWithNonWebRegularFileRemovalIsWorkspace(t *testing
 }
 
 func TestWebDistChangesDoNotMaskOtherStructuralControlSymlinkOrUnsafeChanges(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	installEmbedAnchor(t, root, testEmbedSource)
 	common := merge(map[string]sourceEntry{

@@ -16,6 +16,7 @@ func pidAlive(pid int) bool {
 }
 
 func TestGuardDeadHelperLeavesNoRunningRemoteProcessAndReleasesSharedLock(t *testing.T) {
+	t.Parallel()
 	base := t.TempDir()
 	home := guardFakeHome(t, base)
 	lease := guardLease(t, base, guardTestHash, "job-1-1")
@@ -46,6 +47,7 @@ func TestGuardDeadHelperLeavesNoRunningRemoteProcessAndReleasesSharedLock(t *tes
 }
 
 func TestGuardProcessThatLeftTheGroupIsReapedWhenTheLeaseEnds(t *testing.T) {
+	t.Parallel()
 	base := t.TempDir()
 	home := guardFakeHome(t, base)
 	writeExecFile(t, filepath.Join(home, ".cargo", "bin", "cargo"), "touch \"$PWD/../cargo-started-$$\"\nsetsid sleep 45 >/dev/null 2>&1 &\necho $! > \"$PWD/../escaped.pid\"\nexec sleep 45\n")

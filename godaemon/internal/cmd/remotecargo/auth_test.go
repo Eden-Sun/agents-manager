@@ -15,6 +15,7 @@ func envHas(c command, kv string) bool {
 }
 
 func TestPasswordSSHKeepsSecretInEnvironmentNotArgv(t *testing.T) {
+	t.Parallel()
 	r := defaultRemote()
 	r.Host, r.User = "h", "u"
 	c := sshCommand(r, sshAuth{Mode: passwordAskpass, Password: "hunter2", AskpassHelper: "/d/remote-cargo-askpass.sh"})
@@ -35,6 +36,7 @@ func TestPasswordSSHKeepsSecretInEnvironmentNotArgv(t *testing.T) {
 }
 
 func TestBlankPasswordUsesKeyAuthAndIdentityFileReachesSSHAndRsync(t *testing.T) {
+	t.Parallel()
 	r := defaultRemote()
 	r.Host, r.User, r.IdentityFile = "h", "u", "/keys/my key"
 	c := sshCommand(r, sshAuth{})
@@ -61,6 +63,7 @@ func TestBlankPasswordUsesKeyAuthAndIdentityFileReachesSSHAndRsync(t *testing.T)
 }
 
 func TestEverySSHOfTheOffloadGivesUpOnASilentPeer(t *testing.T) {
+	t.Parallel()
 	r := defaultRemote()
 	r.Host, r.User, r.SSHPort = "h", "u", 2222
 	has := func(args []string, opt string) bool {
@@ -97,6 +100,7 @@ func TestEverySSHOfTheOffloadGivesUpOnASilentPeer(t *testing.T) {
 }
 
 func TestOpenSSHVersionGateComparesNumbers(t *testing.T) {
+	t.Parallel()
 	for _, v := range []string{"10.3p1, LibreSSL 3.3.6", "9.0p1", "8.4p1"} {
 		if !openSSHAtLeast84(v) {
 			t.Fatalf("%q must pass the gate", v)
@@ -110,6 +114,7 @@ func TestOpenSSHVersionGateComparesNumbers(t *testing.T) {
 }
 
 func TestAskpassHelperIsWrittenOnceAndNotWorldReadable(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	path, err := askpassHelper(dir)
 	if err != nil {
@@ -137,6 +142,7 @@ func TestAskpassHelperIsWrittenOnceAndNotWorldReadable(t *testing.T) {
 }
 
 func TestNoteNamesTheHostAndWhichCredentialsWereUsed(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	r := defaultRemote()
 	r.Host, r.User = "build.example", "bot"
@@ -156,6 +162,7 @@ func TestNoteNamesTheHostAndWhichCredentialsWereUsed(t *testing.T) {
 }
 
 func TestGrandchildHoldingStderrDoesNotStallAFinishedChild(t *testing.T) {
+	t.Parallel()
 	type result struct {
 		code int
 		err  error
@@ -180,6 +187,7 @@ func TestGrandchildHoldingStderrDoesNotStallAFinishedChild(t *testing.T) {
 }
 
 func TestOverallLimitDefaultsTo12MinutesAndIsConfigurable(t *testing.T) {
+	t.Parallel()
 	if defaultRemote().TimeoutSecs != 720 {
 		t.Fatalf("default = %d", defaultRemote().TimeoutSecs)
 	}
@@ -210,6 +218,7 @@ func TestOverallLimitDefaultsTo12MinutesAndIsConfigurable(t *testing.T) {
 }
 
 func TestHugeTimeoutDoesNotPanicAndHungSSHIsBounded(t *testing.T) {
+	t.Parallel()
 	d := newDeadline(^uint64(0))
 	d.arm()
 	if d.stop() != nil {
@@ -223,6 +232,7 @@ func TestHugeTimeoutDoesNotPanicAndHungSSHIsBounded(t *testing.T) {
 }
 
 func TestEmptyArgumentSurvivesQuoting(t *testing.T) {
+	t.Parallel()
 	if shQuote("") != "''" {
 		t.Fatalf("shQuote empty = %q", shQuote(""))
 	}
@@ -233,6 +243,7 @@ func TestEmptyArgumentSurvivesQuoting(t *testing.T) {
 }
 
 func TestShellQuotingDoesNotAllowArgumentInjection(t *testing.T) {
+	t.Parallel()
 	cases := map[string]string{
 		"abc/def":           "abc/def",
 		"x; touch /tmp/pwn": "'x; touch /tmp/pwn'",
@@ -246,6 +257,7 @@ func TestShellQuotingDoesNotAllowArgumentInjection(t *testing.T) {
 }
 
 func TestHandEditedConfigWithMetacharactersNeverReachesSSH(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	args := []string{"test"}
 	write := func(host, user, root string, port int) string {

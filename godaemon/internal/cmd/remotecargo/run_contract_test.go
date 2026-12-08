@@ -13,6 +13,7 @@ import (
 )
 
 func TestTheRemoteRunRecordsItsGroupBeforeCheckingTheLease(t *testing.T) {
+	t.Parallel()
 	tok := "0123456789abcdef0123456789abcdef"
 	s := cargoRunScript("/r/0123456789abcdef/shared", "", tok, 4, 8, []string{"test", "-p", "x; rm -rf ~"})
 	pgid := strings.Index(s, `> "$d.pgid-`+tok+`"`)
@@ -41,6 +42,7 @@ func TestTheRemoteRunRecordsItsGroupBeforeCheckingTheLease(t *testing.T) {
 }
 
 func TestTheRemoteTestThreadCapDefaultsToEightAndYieldsToTheCaller(t *testing.T) {
+	t.Parallel()
 	if got := defaultRemote().TestThreads; got != 8 {
 		t.Fatalf("default test threads = %d", got)
 	}
@@ -66,6 +68,7 @@ func TestTheRemoteTestThreadCapDefaultsToEightAndYieldsToTheCaller(t *testing.T)
 }
 
 func TestLeaseTokenIsFixedFormatRandomAndNeverRepeats(t *testing.T) {
+	t.Parallel()
 	a := newLeaseToken()
 	if len(a) != 32 {
 		t.Fatalf("token length = %d", len(a))
@@ -92,6 +95,7 @@ func TestLeaseTokenIsFixedFormatRandomAndNeverRepeats(t *testing.T) {
 }
 
 func TestTheProductionGuardScriptIsByteIdenticalToTheRecordedDigests(t *testing.T) {
+	t.Parallel()
 	tok := "0123456789abcdef0123456789abcdef"
 	trial := admission{Max: 3, Jobs: 5, SharedWaitSecs: 900, QueueWaitSecs: 3, Pool: 0, Try: true, MaxLoad: 12.5}
 	queued := admission{Max: 0, Jobs: 12, SharedWaitSecs: 900, QueueWaitSecs: 3, Pool: 0}
@@ -118,6 +122,7 @@ func TestTheProductionGuardScriptIsByteIdenticalToTheRecordedDigests(t *testing.
 }
 
 func TestTheRemoteCapDefaultsToWhatTheHostsCoresAndRamCanTake(t *testing.T) {
+	t.Parallel()
 	if got := defaultRemote().MaxConcurrent; got != 0 {
 		t.Fatalf("default = %d, want auto (0)", got)
 	}
@@ -160,6 +165,7 @@ func TestTheRemoteCapDefaultsToWhatTheHostsCoresAndRamCanTake(t *testing.T) {
 }
 
 func TestAnOrphanedHelperStopsWhenItsParentShimIsGone(t *testing.T) {
+	t.Parallel()
 	ctl := newDeadline(0)
 	ctl.parentPID = 4242
 	ctl.parentNow = func() int { return 1 }
@@ -183,6 +189,7 @@ func TestAnOrphanedHelperStopsWhenItsParentShimIsGone(t *testing.T) {
 }
 
 func TestASubdirectoryCallSyncsTheWorkspaceRootAndRunsInTheSameSubdirectory(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	mk := func(rel, manifest string) string {
 		d := filepath.Join(root, rel)

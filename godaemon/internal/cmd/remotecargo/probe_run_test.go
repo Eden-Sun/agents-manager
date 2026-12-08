@@ -32,6 +32,7 @@ func fakeRemoteHome(t *testing.T, cargoScript string, pathDirs ...string) (sshAs
 }
 
 func TestRunProbeAndInstallReachTheRemoteShellThroughSSH(t *testing.T) {
+	t.Parallel()
 	cargo := "#!/bin/sh\ncase \"$1\" in --version) echo 'cargo 1.90.0' ;; clippy) echo 'clippy 0.1.90' ;; esac\n"
 	s, _ := fakeRemoteHome(t, cargo, "/usr/bin", "/bin")
 	r := defaultRemote()
@@ -54,6 +55,7 @@ func TestRunProbeAndInstallReachTheRemoteShellThroughSSH(t *testing.T) {
 }
 
 func TestInstallWithoutCurlReportsTheMissingPrerequisite(t *testing.T) {
+	t.Parallel()
 	s, _ := fakeRemoteHome(t, "")
 	s.env = append(s.env, "PATH="+t.TempDir())
 	r := defaultRemote()
@@ -65,6 +67,7 @@ func TestInstallWithoutCurlReportsTheMissingPrerequisite(t *testing.T) {
 }
 
 func TestParseInstallSeparatesAlreadyInstalledFromFreshInstall(t *testing.T) {
+	t.Parallel()
 	fresh := parseInstall("INSTALLED=cargo 1.91.0\nCLIPPY_MISSING=1\n")
 	if fresh.AlreadyInstalled || fresh.CargoVersion != "cargo 1.91.0" || !fresh.ClippyMissing {
 		t.Fatalf("fresh = %+v", fresh)

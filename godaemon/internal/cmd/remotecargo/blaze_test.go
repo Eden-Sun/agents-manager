@@ -19,6 +19,7 @@ func writeExec(t *testing.T, path, body string) {
 }
 
 func TestBlazeRunScriptUsesHostLocalGuardedToolsAndPropagatesExit(t *testing.T) {
+	t.Parallel()
 	base := t.TempDir()
 	home := filepath.Join(base, "remote home")
 	remote := filepath.Join(base, "remote source with spaces")
@@ -98,6 +99,7 @@ exit "${FAKE_EXIT:-0}"
 }
 
 func TestBlazeRejectsUnsafeArgsBeforeAnyRemoteWork(t *testing.T) {
+	t.Parallel()
 	if _, err := engineRunScript(EngineBlaze, "/d", "", "t", 1, 0, []string{"build"}); err == nil {
 		t.Fatal("blaze build must be refused")
 	}

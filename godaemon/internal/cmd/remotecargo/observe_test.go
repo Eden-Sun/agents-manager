@@ -10,6 +10,7 @@ import (
 )
 
 func TestLiveRunIsListedAndGoneAfterClose(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	var w bytes.Buffer
 	g := startRun(&w, dir, "abc123", []string{"check", "--workspace"})
@@ -28,6 +29,7 @@ func TestLiveRunIsListedAndGoneAfterClose(t *testing.T) {
 }
 
 func TestUnlockedLeftoverIsRemovedAndNotListed(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	runsPath := filepath.Join(dir, runsDir)
 	if err := os.MkdirAll(runsPath, 0o755); err != nil {
@@ -46,6 +48,7 @@ func TestUnlockedLeftoverIsRemovedAndNotListed(t *testing.T) {
 }
 
 func TestBadCallIDDoesNotRegister(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	var w bytes.Buffer
 	for _, id := range []string{"", "../x", "a b"} {
@@ -59,6 +62,7 @@ func TestBadCallIDDoesNotRegister(t *testing.T) {
 }
 
 func TestEventLineRecordsAndRotates(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	var w bytes.Buffer
 	ev := remoteEvent{Ts: "2026-12-07T00:00:00.000Z", CallID: "c1", Host: "h", Phase: "final", Outcome: "shared"}
@@ -89,6 +93,7 @@ func TestEventLineRecordsAndRotates(t *testing.T) {
 }
 
 func TestEventLockContentionIsSkippedWithoutFailing(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	lock, err := os.OpenFile(filepath.Join(dir, eventLockFile), os.O_RDWR|os.O_CREATE, 0o600)
 	if err != nil {
@@ -108,6 +113,7 @@ func TestEventLockContentionIsSkippedWithoutFailing(t *testing.T) {
 }
 
 func TestHealthRecordsReadBackPerTarget(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	reason := "ssh 回 255"
 	if err := recordHealth(dir, health{Reachable: false, CheckedAt: nowTimestamp(), Target: "u@h:22", Reason: &reason}); err != nil {

@@ -3,6 +3,7 @@ package remotecargo
 import "testing"
 
 func TestCargoOnlyVerificationCommandsAreOffloaded(t *testing.T) {
+	t.Parallel()
 	for _, cmd := range []string{"c", "check", "t", "test", "clippy"} {
 		if !eligibleCargo([]string{cmd}) {
 			t.Fatalf("%s must be offloaded", cmd)
@@ -42,6 +43,7 @@ func TestCargoOnlyVerificationCommandsAreOffloaded(t *testing.T) {
 }
 
 func TestBlazeAcceptsOnlySafeTestCheck(t *testing.T) {
+	t.Parallel()
 	for _, ok := range [][]string{
 		{"test"}, {"check"}, {"t"}, {"c"}, {"--color", "always", "test", "-p", "crate", "a filter"},
 		{"-q", "check", "--workspace", "--all-targets"}, {"test", "--", "--test-threads=2", "filter with spaces"},
@@ -72,6 +74,7 @@ func TestBlazeAcceptsOnlySafeTestCheck(t *testing.T) {
 }
 
 func TestEnvBlockingOffload(t *testing.T) {
+	t.Parallel()
 	cases := map[string]string{
 		"RUSTFLAGS=-D":                  "RUSTFLAGS",
 		"CARGO_PROFILE_DEV_OPT_LEVEL=1": "CARGO_PROFILE_DEV_OPT_LEVEL",

@@ -21,6 +21,7 @@ func dirEntry() sourceEntry {
 }
 
 func TestSourceManifestRoundTripAndRejectsForgedPaths(t *testing.T) {
+	t.Parallel()
 	m := mkManifest(map[string]sourceEntry{
 		".":            dirEntry(),
 		"src":          dirEntry(),
@@ -51,6 +52,7 @@ func TestSourceManifestRoundTripAndRejectsForgedPaths(t *testing.T) {
 }
 
 func TestRsyncExclusionsBaseImplicitAndConfigured(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	write := func(body string) {
 		t.Helper()
@@ -80,6 +82,7 @@ func TestRsyncExclusionsBaseImplicitAndConfigured(t *testing.T) {
 }
 
 func TestExcludedSourcePathKeepsSourceDirsNamedTarget(t *testing.T) {
+	t.Parallel()
 	ex := []string{".git", "/target", "/gen/out", "/.claude"}
 	for rel, want := range map[string]bool{
 		"target":          true,
@@ -100,6 +103,7 @@ func TestExcludedSourcePathKeepsSourceDirsNamedTarget(t *testing.T) {
 }
 
 func TestRsyncDestinationBracketsIPv6Hosts(t *testing.T) {
+	t.Parallel()
 	r := remoteCfg{Host: "fe80::1", User: "bot", SSHPort: 22}
 	if got := rsyncDestination(r, "/srv/cache/"); got != "bot@[fe80::1]:/srv/cache/" {
 		t.Fatalf("destination = %q", got)
@@ -110,6 +114,7 @@ func TestRsyncDestinationBracketsIPv6Hosts(t *testing.T) {
 }
 
 func TestSourceChangedDuringSyncRetriesOnlyVanishedFiles(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		code   int
 		stderr string
@@ -135,6 +140,7 @@ func inv(t *testing.T, root string, prev *sourceManifest, cur sourceManifest) in
 }
 
 func TestInvalidationMissingBaselineIsWorkspace(t *testing.T) {
+	t.Parallel()
 	r := inv(t, t.TempDir(), nil, mkManifest(map[string]sourceEntry{".": dirEntry()}))
 	if r.action != invalidationWorkspace || r.fallback["missing successful baseline"] != 1 {
 		t.Fatalf("report = %+v", r)
@@ -142,6 +148,7 @@ func TestInvalidationMissingBaselineIsWorkspace(t *testing.T) {
 }
 
 func TestInvalidationRegularFileChangeTouchesOnlyThatFile(t *testing.T) {
+	t.Parallel()
 	prev := mkManifest(map[string]sourceEntry{".": dirEntry(), "src": dirEntry(), "src/a.txt": fileEntry("1")})
 	cur := mkManifest(map[string]sourceEntry{".": dirEntry(), "src": dirEntry(), "src/a.txt": fileEntry("2")})
 	r := inv(t, t.TempDir(), &prev, cur)
@@ -154,6 +161,7 @@ func TestInvalidationRegularFileChangeTouchesOnlyThatFile(t *testing.T) {
 }
 
 func TestInvalidationCargoControlChangeIsWorkspace(t *testing.T) {
+	t.Parallel()
 	prev := mkManifest(map[string]sourceEntry{".": dirEntry(), "Cargo.lock": fileEntry("1")})
 	cur := mkManifest(map[string]sourceEntry{".": dirEntry(), "Cargo.lock": fileEntry("2")})
 	r := inv(t, t.TempDir(), &prev, cur)
@@ -163,6 +171,7 @@ func TestInvalidationCargoControlChangeIsWorkspace(t *testing.T) {
 }
 
 func TestInvalidationAddedRustSourceTouchesCrateRoots(t *testing.T) {
+	t.Parallel()
 	prev := mkManifest(map[string]sourceEntry{".": dirEntry(), "app": dirEntry(), "app/Cargo.toml": fileEntry("c"), "app/src": dirEntry(), "app/src/lib.rs": fileEntry("l")})
 	cur := mkManifest(map[string]sourceEntry{
 		".": dirEntry(), "app": dirEntry(), "app/Cargo.toml": fileEntry("c"), "app/src": dirEntry(), "app/src/lib.rs": fileEntry("l"),
@@ -175,6 +184,7 @@ func TestInvalidationAddedRustSourceTouchesCrateRoots(t *testing.T) {
 }
 
 func TestInvalidationAddedFileOutsideCrateLayoutFallsBack(t *testing.T) {
+	t.Parallel()
 	prev := mkManifest(map[string]sourceEntry{".": dirEntry()})
 	cur := mkManifest(map[string]sourceEntry{".": dirEntry(), "notes.txt": fileEntry("n")})
 	r := inv(t, t.TempDir(), &prev, cur)
@@ -184,6 +194,7 @@ func TestInvalidationAddedFileOutsideCrateLayoutFallsBack(t *testing.T) {
 }
 
 func TestInvalidationDirectorySymlinkAndTypeChangeFallBack(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(root, "real"), 0o755); err != nil {
 		t.Fatal(err)
@@ -218,6 +229,7 @@ func installEmbedAnchor(t *testing.T, root, body string) {
 }
 
 func TestInvalidationWebDistStructureUsesVerifiedAnchor(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	installEmbedAnchor(t, root, "use axum::http::{header, StatusCode, Uri};\n\n"+testEmbedSource)
 	prev := mkManifest(map[string]sourceEntry{".": dirEntry(), "web": dirEntry(), "web/dist": dirEntry(), "web/dist/old.js": fileEntry("1")})
@@ -232,6 +244,7 @@ func TestInvalidationWebDistStructureUsesVerifiedAnchor(t *testing.T) {
 }
 
 func TestInvalidationWebDistWithoutVerifiedAnchorFallsBack(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	installEmbedAnchor(t, root, "// "+testEmbedSource)
 	prev := mkManifest(map[string]sourceEntry{".": dirEntry()})
@@ -246,6 +259,7 @@ func TestInvalidationWebDistWithoutVerifiedAnchorFallsBack(t *testing.T) {
 }
 
 func TestInvalidationRemovedWebDistFileWithNonWebRemovalIsWorkspace(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	installEmbedAnchor(t, root, testEmbedSource)
 	prev := mkManifest(map[string]sourceEntry{
@@ -259,6 +273,7 @@ func TestInvalidationRemovedWebDistFileWithNonWebRemovalIsWorkspace(t *testing.T
 }
 
 func TestEmbedAnchorMustBeRegularAndExact(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	if _, ok := verifiedWebDistEmbedAnchor(root); ok {
 		t.Fatal("missing anchor must not verify")
@@ -274,6 +289,7 @@ func TestEmbedAnchorMustBeRegularAndExact(t *testing.T) {
 }
 
 func TestSafeSourcePathRejectsEscapes(t *testing.T) {
+	t.Parallel()
 	for _, bad := range []string{"", "/abs", "../x", "a/../b", "bad\x00name"} {
 		if safeSourcePath(bad) {
 			t.Fatalf("%q must be unsafe", bad)

@@ -136,6 +136,7 @@ func (f *syncFixture) sync() error {
 const plainCargo = "[workspace]\nmembers = []\n"
 
 func TestSyncFirstRunWritesManifestAndTouchesWorkspace(t *testing.T) {
+	t.Parallel()
 	f := newSyncFixture(t, plainCargo, rsyncOK())
 	if err := f.sync(); err != nil {
 		t.Fatalf("sync: %v\n%s", err, f.buf)
@@ -163,6 +164,7 @@ func TestSyncFirstRunWritesManifestAndTouchesWorkspace(t *testing.T) {
 }
 
 func TestSyncUnchangedSourceNeedsNoTouch(t *testing.T) {
+	t.Parallel()
 	f := newSyncFixture(t, plainCargo, rsyncOK(), rsyncOK())
 	if err := f.sync(); err != nil {
 		t.Fatal(err)
@@ -177,6 +179,7 @@ func TestSyncUnchangedSourceNeedsNoTouch(t *testing.T) {
 }
 
 func TestSyncTouchesOnlyChangedRegularFile(t *testing.T) {
+	t.Parallel()
 	f := newSyncFixture(t, plainCargo, rsyncOK(), rsyncOK())
 	if err := f.sync(); err != nil {
 		t.Fatal(err)
@@ -199,6 +202,7 @@ func TestSyncTouchesOnlyChangedRegularFile(t *testing.T) {
 }
 
 func TestSyncRetriesWhenSourceVanishesUnderRsync(t *testing.T) {
+	t.Parallel()
 	f := newSyncFixture(t, plainCargo, rsyncFail(24, ""), rsyncOK())
 	if err := f.sync(); err != nil {
 		t.Fatalf("sync: %v\n%s", err, f.buf)
@@ -212,6 +216,7 @@ func TestSyncRetriesWhenSourceVanishesUnderRsync(t *testing.T) {
 }
 
 func TestSyncGivesUpAfterThreeChangingAttempts(t *testing.T) {
+	t.Parallel()
 	f := newSyncFixture(t, plainCargo,
 		rsyncFail(23, "rsync: No such file or directory"),
 		rsyncFail(24, ""),
@@ -224,6 +229,7 @@ func TestSyncGivesUpAfterThreeChangingAttempts(t *testing.T) {
 }
 
 func TestSyncPermissionErrorIsNotRetried(t *testing.T) {
+	t.Parallel()
 	f := newSyncFixture(t, plainCargo, rsyncFail(23, "rsync: send_files: permission denied"))
 	err := f.sync()
 	if err == nil || !strings.Contains(err.Error(), "rsync failed with exit 23") {
@@ -235,6 +241,7 @@ func TestSyncPermissionErrorIsNotRetried(t *testing.T) {
 }
 
 func TestSyncPrunesExplicitlyExcludedRemoteInputs(t *testing.T) {
+	t.Parallel()
 	cargo := "[workspace]\nmembers = []\n[workspace.metadata.agents-manager.remote-cargo]\nexclude = [\"/gen/out\"]\n"
 	f := newSyncFixture(t, cargo, rsyncOK())
 	stale := filepath.Join(f.lease, "gen", "out")
@@ -261,6 +268,7 @@ func TestSyncPrunesExplicitlyExcludedRemoteInputs(t *testing.T) {
 }
 
 func TestSyncRefusesSymlinkAncestorInPrune(t *testing.T) {
+	t.Parallel()
 	cargo := "[workspace]\nmembers = []\n[workspace.metadata.agents-manager.remote-cargo]\nexclude = [\"/gen/out\"]\n"
 	f := newSyncFixture(t, cargo, rsyncOK())
 	real := filepath.Join(f.lease, "real")
@@ -279,6 +287,7 @@ func TestSyncRefusesSymlinkAncestorInPrune(t *testing.T) {
 }
 
 func TestSyncMissingRsyncIsAnError(t *testing.T) {
+	t.Parallel()
 	f := newSyncFixture(t, plainCargo)
 	f.env.rsync = ""
 	if err := f.sync(); err == nil || err.Error() != errNoRsync.Error() {
@@ -287,6 +296,7 @@ func TestSyncMissingRsyncIsAnError(t *testing.T) {
 }
 
 func TestSyncPasswordModesKeepSecretsOutOfArgv(t *testing.T) {
+	t.Parallel()
 	r := remoteCfg{Host: "10.0.0.9", User: "bot", SSHPort: 22}
 	e := execEnv{rsync: "rsync", auth: sshAuth{Mode: passwordSshpass, Password: "hunter2"}}
 	c := rsyncCommand(e, r, []string{".git", "/target"}, "/src/", "bot@10.0.0.9:/lease/")
@@ -333,6 +343,7 @@ func mirrorTree(src, dst string) error {
 }
 
 func TestWaitSyncRetryHonoursStop(t *testing.T) {
+	t.Parallel()
 	buf := &bytes.Buffer{}
 	e := execEnv{stderr: buf, pause: time.Hour, stop: func() error { return stoppedError{reason: "stop"} }}
 	if err := waitSyncRetry(e, 1); err == nil || err.Error() != "stop" {

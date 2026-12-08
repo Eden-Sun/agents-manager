@@ -8,6 +8,7 @@ import (
 )
 
 func TestCountsParseFromTheScriptLine(t *testing.T) {
+	t.Parallel()
 	if a, w, ok := parseCounts("noise\nSLOTS\t2\t1\n"); !ok || a != 2 || w != 1 {
 		t.Fatalf("parse = %d %d %v", a, w, ok)
 	}
@@ -36,6 +37,7 @@ func lockedFile(t *testing.T, path string) *os.File {
 }
 
 func TestCountScriptCountsOnlyHeldLocks(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	lockedFile(t, filepath.Join(root, ".slots", "1"))
 	if err := os.WriteFile(filepath.Join(root, ".slots", "2"), nil, 0o644); err != nil {

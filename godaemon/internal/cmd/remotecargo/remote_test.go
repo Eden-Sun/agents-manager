@@ -19,6 +19,7 @@ func testRemote() remoteCfg {
 }
 
 func TestShQuote(t *testing.T) {
+	t.Parallel()
 	cases := map[string]string{
 		"":             "''",
 		"plain/path-1": "plain/path-1",
@@ -34,6 +35,7 @@ func TestShQuote(t *testing.T) {
 }
 
 func TestGuardScriptFillsEveryPlaceholder(t *testing.T) {
+	t.Parallel()
 	a := defaultAdmission(testRemote())
 	a.Max = 3
 	a.Pool = 3
@@ -53,6 +55,7 @@ func TestGuardScriptFillsEveryPlaceholder(t *testing.T) {
 }
 
 func TestReadHandshakeParsesDirsDiskAndSlot(t *testing.T) {
+	t.Parallel()
 	in := "Welcome to the login banner\n" +
 		"ROOT\t/home/ci/.cache/rc\n" +
 		"DIR\t/home/ci/.cache/rc/0123456789abcdef/shared\t" + testToken + "\n" +
@@ -83,6 +86,7 @@ func TestReadHandshakeParsesDirsDiskAndSlot(t *testing.T) {
 }
 
 func TestReadHandshakeBusyAndEOFAreErrors(t *testing.T) {
+	t.Parallel()
 	_, _, err := readHandshake(bufio.NewReader(strings.NewReader("BUSY\t3\n")))
 	var busy busyError
 	if !errors.As(err, &busy) || busy.Waiters != 3 {
@@ -95,6 +99,7 @@ func TestReadHandshakeBusyAndEOFAreErrors(t *testing.T) {
 }
 
 func TestStartLeaseHandsOutDirAndFinishClosesStdin(t *testing.T) {
+	t.Parallel()
 	fs := &fakeStarter{
 		stdout:  "ROOT\t/r\nDIR\t/r/h/job\t" + testToken + "\nEND\n",
 		stdinOK: true,
@@ -118,6 +123,7 @@ func TestStartLeaseHandsOutDirAndFinishClosesStdin(t *testing.T) {
 }
 
 func TestStartLeaseQueueFullMapsExit75(t *testing.T) {
+	t.Parallel()
 	fs := &fakeStarter{stdout: "Q\nQ\n", code: exitQueueFull, stdinOK: true}
 	var errOut bytes.Buffer
 	_, err := startLease(fs, command{Name: "ssh"}, testToken, nil, &errOut)
@@ -128,6 +134,7 @@ func TestStartLeaseQueueFullMapsExit75(t *testing.T) {
 }
 
 func TestStartLeaseSSHFailureIsUnreachableWithWhatSSHSaid(t *testing.T) {
+	t.Parallel()
 	fs := &fakeStarter{stdout: "", stderr: "Permission denied (publickey).\n", code: sshFailed, stdinOK: true}
 	var errOut bytes.Buffer
 	_, err := startLease(fs, command{Name: "ssh"}, testToken, nil, &errOut)
@@ -141,6 +148,7 @@ func TestStartLeaseSSHFailureIsUnreachableWithWhatSSHSaid(t *testing.T) {
 }
 
 func TestStartLeaseRejectsForeignTokenAndReleasesIt(t *testing.T) {
+	t.Parallel()
 	fs := &fakeStarter{stdout: "ROOT\t/r\nDIR\t/r/h/job\tdeadbeefdeadbeefdeadbeefdeadbeef\nEND\n", stdinOK: true}
 	var errOut bytes.Buffer
 	_, err := startLease(fs, command{Name: "ssh"}, testToken, nil, &errOut)
@@ -153,6 +161,7 @@ func TestStartLeaseRejectsForeignTokenAndReleasesIt(t *testing.T) {
 }
 
 func TestStartLeaseBusyIsReturnedAsBusy(t *testing.T) {
+	t.Parallel()
 	fs := &fakeStarter{stdout: "BUSY\t2\n", stdinOK: true}
 	var errOut bytes.Buffer
 	_, err := startLease(fs, command{Name: "ssh"}, testToken, nil, &errOut)
@@ -163,6 +172,7 @@ func TestStartLeaseBusyIsReturnedAsBusy(t *testing.T) {
 }
 
 func TestStartLeaseStopWhileQueuedKillsTheProcess(t *testing.T) {
+	t.Parallel()
 	fs := &fakeStarter{hang: true, stdinOK: true}
 	var errOut bytes.Buffer
 	stop := timeoutStop(30 * time.Millisecond)
@@ -177,6 +187,7 @@ func TestStartLeaseStopWhileQueuedKillsTheProcess(t *testing.T) {
 }
 
 func TestStartLeaseCannotStartReportsUnreachable(t *testing.T) {
+	t.Parallel()
 	fs := &fakeStarter{fail: errors.New("no such file")}
 	var errOut bytes.Buffer
 	_, err := startLease(fs, command{Name: "ssh"}, testToken, nil, &errOut)
@@ -187,6 +198,7 @@ func TestStartLeaseCannotStartReportsUnreachable(t *testing.T) {
 }
 
 func TestSSHCommandKeepsPasswordOutOfArgv(t *testing.T) {
+	t.Parallel()
 	r := testRemote()
 	r.IdentityFile = "/keys/id"
 	c := sshCommand(r, sshAuth{Mode: passwordAskpass, Password: "s3cret", AskpassHelper: "/d/askpass"})
@@ -211,6 +223,7 @@ func TestSSHCommandKeepsPasswordOutOfArgv(t *testing.T) {
 }
 
 func TestSSHCommandWithSshpassAndKeyAuth(t *testing.T) {
+	t.Parallel()
 	c := sshCommand(testRemote(), sshAuth{Mode: passwordSshpass, Password: "pw"})
 	if c.Name != "sshpass" || c.Args[0] != "-e" || c.Args[1] != "ssh" {
 		t.Fatalf("sshpass argv = %s %v", c.Name, c.Args)
@@ -226,6 +239,7 @@ func TestSSHCommandWithSshpassAndKeyAuth(t *testing.T) {
 }
 
 func TestHostShellWrapsScriptAsOneArgument(t *testing.T) {
+	t.Parallel()
 	c, err := hostShellCommand(testRemote(), sshAuth{}, "echo 'hi there'")
 	if err != nil {
 		t.Fatal(err)
@@ -241,6 +255,7 @@ func TestHostShellWrapsScriptAsOneArgument(t *testing.T) {
 }
 
 func TestCargoRunScriptCarriesTokenDirAndArgs(t *testing.T) {
+	t.Parallel()
 	out := cargoRunScript("/r/h/job-1", "daemon", testToken, 4, 8, []string{"test", "-p", "x y"})
 	for _, want := range []string{
 		"d=/r/h/job-1;",
@@ -261,6 +276,7 @@ func TestCargoRunScriptCarriesTokenDirAndArgs(t *testing.T) {
 }
 
 func TestRunStreamingReturnsExitCodeAndOutput(t *testing.T) {
+	t.Parallel()
 	fs := &fakeStarter{stdout: "ok line\n", stderr: "warn\n", code: 0}
 	var out, errOut bytes.Buffer
 	code, err := runStreaming(fs, command{Name: "ssh"}, &out, &errOut, nil)
@@ -273,6 +289,7 @@ func TestRunStreamingReturnsExitCodeAndOutput(t *testing.T) {
 }
 
 func TestRunStreamingStopsAtTheTimeLimit(t *testing.T) {
+	t.Parallel()
 	fs := &fakeStarter{hang: true, stdinOK: true}
 	var out, errOut bytes.Buffer
 	_, err := runStreaming(fs, command{Name: "ssh"}, &out, &errOut, timeoutStop(30*time.Millisecond))

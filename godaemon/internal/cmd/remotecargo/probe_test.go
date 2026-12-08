@@ -27,6 +27,7 @@ func runShScript(t *testing.T, script string, env ...string) (int, string, strin
 }
 
 func TestProbeWithoutCargoIsReportedAsMissingToolchain(t *testing.T) {
+	t.Parallel()
 	p := parseProbe("OS=Linux\nARCH=x86_64\nCARGO=\n")
 	if p.OS != "Linux" || p.Arch != "x86_64" || !p.CargoMissing() || p.CargoVersion != "" {
 		t.Fatalf("probe = %+v", p)
@@ -38,6 +39,7 @@ func TestProbeWithoutCargoIsReportedAsMissingToolchain(t *testing.T) {
 }
 
 func TestProbeTellsMissingClippyApartFromMissingCargo(t *testing.T) {
+	t.Parallel()
 	_, none, _ := runShScript(t, probeSh)
 	if !strings.Contains(none, "\nCARGO=\n") {
 		t.Fatalf("no-cargo output:\n%s", none)
@@ -61,6 +63,7 @@ func TestProbeTellsMissingClippyApartFromMissingCargo(t *testing.T) {
 }
 
 func TestInstallOnHostWithCargoAddsClippyWhenRustupCanProvideIt(t *testing.T) {
+	t.Parallel()
 	sandbox := t.TempDir()
 	cargo := "cargo() { case \"$1\" in --version) echo 'cargo 1.90.0' ;; clippy) [ -e \"$AM_TEST_SANDBOX/clippy\" ] && echo 'clippy 0.1.90' ;; esac; }\n"
 	rustup := "rustup() { [ \"$*\" = 'component add clippy' ] && : > \"$AM_TEST_SANDBOX/clippy\"; }\n"
@@ -79,6 +82,7 @@ func TestInstallOnHostWithCargoAddsClippyWhenRustupCanProvideIt(t *testing.T) {
 }
 
 func TestInstallAndProbeReachCargoBinOnThePath(t *testing.T) {
+	t.Parallel()
 	if !strings.Contains(probeSh, "$HOME/.cargo/bin:$PATH") || !strings.Contains(installSh, "$HOME/.cargo/bin:$PATH") {
 		t.Fatal("probe and install must put ~/.cargo/bin first on PATH")
 	}
@@ -90,6 +94,7 @@ func TestInstallAndProbeReachCargoBinOnThePath(t *testing.T) {
 }
 
 func TestLoginShellWrapperSurvivesAFishLikeLoginShell(t *testing.T) {
+	t.Parallel()
 	bin := t.TempDir()
 	fakeCargo := "#!/bin/sh\ncase \"$1\" in --version) echo 'cargo 1.90.0' ;; clippy) echo 'clippy 0.1.90' ;; esac\n"
 	if err := os.WriteFile(filepath.Join(bin, "cargo"), []byte(fakeCargo), 0o755); err != nil {
