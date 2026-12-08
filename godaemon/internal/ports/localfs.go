@@ -2,6 +2,7 @@ package ports
 
 import (
 	"context"
+	"io"
 	"io/fs"
 )
 
@@ -29,6 +30,12 @@ type FileHandle interface {
 	Close() error
 }
 
+type AppendHandle interface {
+	FileHandle
+	Append(ctx context.Context, data []byte) error
+	Sync(ctx context.Context) error
+}
+
 type LocalFS interface {
 	ModeMarker
 	ReadFile(ctx context.Context, path string, maxBytes int64) ([]byte, error)
@@ -45,4 +52,6 @@ type LocalFS interface {
 	Rename(ctx context.Context, oldPath, newPath string) error
 	WriteFileAtomic(ctx context.Context, path string, data []byte, mode fs.FileMode) error
 	Remove(ctx context.Context, path string) error
+	OpenAppendPrivate(ctx context.Context, path string) (AppendHandle, error)
+	LockExclusive(ctx context.Context, path string) (io.Closer, error)
 }

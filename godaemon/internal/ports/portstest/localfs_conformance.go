@@ -476,6 +476,88 @@ func RunLocalFSConformance(t *testing.T, newFixture func(t *testing.T) LocalFSFi
 		}
 	})
 
+	t.Run("OpenAppendPrivateAppendsAtTheEndAndRefusesLinks", func(t *testing.T) {
+		fsys, root, symlink := newCase(t)
+		p := filepath.Join(root, "spool")
+		for _, chunk := range []string{"a\n", "b"} {
+			h, err := fsys.OpenAppendPrivate(ctx, p)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := h.Append(ctx, []byte(chunk)); err != nil {
+				t.Fatal(err)
+			}
+			if err := h.Sync(ctx); err != nil {
+				t.Fatal(err)
+			}
+			if err := h.Close(); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if got, err := fsys.ReadFile(ctx, p, 0); err != nil || string(got) != "a\nb" {
+			t.Fatalf("content = %q, %v", got, err)
+		}
+		h, err := fsys.OpenAppendPrivate(ctx, p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer h.Close()
+		if last, err := h.ReadAt(ctx, 2, 1); err != nil || string(last) != "b" {
+			t.Fatalf("last byte = %q, %v", last, err)
+		}
+		if st, err := fsys.Stat(ctx, p); err != nil || st.Mode().Perm() != 0o600 {
+			t.Fatalf("mode = %v, %v", st, err)
+		}
+		link := filepath.Join(root, "link")
+		if err := symlink(p, link); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := fsys.OpenAppendPrivate(ctx, link); err == nil {
+			t.Fatal("appending through a symlink must be refused")
+		}
+		if _, err := fsys.OpenAppendPrivate(ctx, filepath.Join(root, "no", "dir")); !errors.Is(err, fs.ErrNotExist) {
+			t.Fatalf("missing parent err = %v", err)
+		}
+	})
+
+	t.Run("LockExclusiveBlocksUntilReleasedOrCanceled", func(t *testing.T) {
+		fsys, root, _ := newCase(t)
+		p := filepath.Join(root, "hook-spool.lock")
+		first, err := fsys.LockExclusive(ctx, p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cctx, cancel := context.WithTimeout(ctx, 50*time.Millisecond)
+		defer cancel()
+		if _, err := fsys.LockExclusive(cctx, p); !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("second lock err = %v", err)
+		}
+		got := make(chan error, 1)
+		go func() {
+			second, err := fsys.LockExclusive(ctx, p)
+			if err == nil {
+				err = second.Close()
+			}
+			got <- err
+		}()
+		select {
+		case err := <-got:
+			t.Fatalf("lock was not exclusive: %v", err)
+		case <-time.After(50 * time.Millisecond):
+		}
+		if err := first.Close(); err != nil {
+			t.Fatal(err)
+		}
+		select {
+		case err := <-got:
+			if err != nil {
+				t.Fatal(err)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("waiter never got the lock")
+		}
+	})
+
 	t.Run("CanceledContextFailsBeforeTouchingDisk", func(t *testing.T) {
 		fsys, root, _ := newCase(t)
 		cctx, cancel := context.WithCancel(ctx)
