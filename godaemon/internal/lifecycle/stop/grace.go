@@ -2,7 +2,6 @@ package stop
 
 import (
 	"context"
-	"encoding/json"
 	"log/slog"
 	"math"
 	"os"
@@ -16,6 +15,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/pastedcontent"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/rstime"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
 )
 
 const (
@@ -246,8 +246,8 @@ func (s *Service) SettleInterruptEchoLocked(ctx context.Context, bot ports.BotID
 }
 
 func jsonLine(line string) (map[string]any, bool) {
-	var v any
-	if json.Unmarshal([]byte(line), &v) != nil {
+	v, err := serdejson.DecodeAny(line)
+	if err != nil {
 		return nil, false
 	}
 	m, _ := v.(map[string]any)
