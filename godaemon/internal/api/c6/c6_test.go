@@ -164,7 +164,10 @@ func TestIncidentsDefaultToOpenAndAllIncludesResolvedNewestFirst(t *testing.T) {
 
 func TestEvidenceNeedsAQueryAndEscapesLikeWildcards(t *testing.T) {
 	h := chain(t, openSeeded(t, ""))
-	if rec := do(h, "/api/supervisor/evidence", asUser); rec.Code != http.StatusBadRequest || rec.Body.String() != `{"error":"bad_request","message":"q must contain 1–500 characters"}` {
+	if rec := do(h, "/api/supervisor/evidence", asUser); rec.Code != http.StatusBadRequest || rec.Body.String() != "{\"error\":\"bad_request\",\"message\":\"Failed to deserialize query string: missing field `q`\"}" {
+		t.Fatalf("missing q: %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := do(h, "/api/supervisor/evidence?q=", asUser); rec.Code != http.StatusBadRequest || rec.Body.String() != `{"error":"bad_request","message":"q must contain 1–500 characters"}` {
 		t.Fatalf("empty q = %d %s", rec.Code, rec.Body.String())
 	}
 	rec := do(h, "/api/supervisor/evidence?q=100%25", asUser)

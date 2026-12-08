@@ -216,10 +216,16 @@ yield 0 就是原始的問題：Rust 的寫入等了 5.4 秒（每 5 ms 的情�
 
 ## lineage 寫入路由（P2-1a）
 
-`internal/api/lineage` 在 `AM_GO_P2_GROUPS` 含 `lineage` 時接六條 session 血統寫入路由，否則轉 Rust。以下請求即使開著也原樣轉 Rust：
+`internal/api/lineage` 在 `AM_GO_P2_GROUPS` 含 `lineage` 時接六條 session 血統寫入路由（以 `deps.RouteWrite` 登記），否則轉 Rust。以下請求即使開著也原樣轉 Rust：
 
-- 非 UI token 使用者（bot、child、service），或帶 `Origin`、非 loopback `Host`（瀏覽器的寫入因此仍由 Rust 處理）。
+- 非 UI token 使用者（bot、child、service）。`Origin`／`Host` 由入口的 `access.Guard` 檢查，瀏覽器請求由 Go 處理。
 - 任何 axum `Json` 擷取器可能拒絕的 body，以及 Go 無法確定 chrono 是否接受的 `last_api_at`。
 - `create`／`advance` 的 session 屬於某顆 bot、其身份不在 `config.toml`（shell alias 身份只有 Rust 的偵測快取知道）。
 
 Go 回寫 rollout token 時不更新 Rust 的記憶體讀數（`prompt_cache::record_session_total`），由 Rust 的週期讀取補上。
+
+## 寫入路由登記與啟動就緒閘（P2-0c）
+
+Go 接手的寫入路由一律用 `deps.RouteWrite(method, pattern, group, access, handler)` 登記：群組未開或非使用者請求原樣轉 Rust；接手前先經反代探 Rust 的 `GET /api/healthz`，非 200 就把那個回應（狀態碼、body、`Retry-After`、`Content-Type`）原樣回給呼叫端，不進 handler。Rust 啟動中因此回與 `startup_readiness` 相同的 503，Rust 沒起來回反代的 502。
+
+每次寫入都探一次、不快取：寫入是使用者操作等級的低頻，換到 Rust 重啟後沒有過期狀態。探測與寫入之間 Rust 剛好重啟的窗口沒有處理。讀取路由不經這道閘。

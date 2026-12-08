@@ -320,6 +320,10 @@ func evidence(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	vals := r.URL.Query()
+	if !vals.Has("q") {
+		writeBad(w, "Failed to deserialize query string: missing field `q`")
+		return
+	}
 	needle := strings.TrimSpace(vals.Get("q"))
 	if needle == "" || utf8.RuneCountInString(needle) > 500 {
 		writeBad(w, "q must contain 1–500 characters")

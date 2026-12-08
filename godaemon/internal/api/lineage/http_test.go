@@ -47,6 +47,10 @@ func setup(t *testing.T) fx {
 	t.Setenv("CODEX_HOME", "")
 	var forwarded []string
 	deps.Configure(deps.Deps{DB: ro, DataDir: dir, UIToken: token, Upstream: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/healthz" {
+			w.WriteHeader(http.StatusOK)
+			return
+		}
 		body, _ := io.ReadAll(r.Body)
 		forwarded = append(forwarded, r.Method+" "+r.URL.Path+" "+string(body))
 		w.WriteHeader(http.StatusTeapot)
@@ -227,7 +231,6 @@ func TestWhatGoCannotReproduceGoesToRustUntouched(t *testing.T) {
 		{"p1/lineage/advance", good, []string{"X-AM-Token", "", "X-AM-Child-Spawn-Id", "x", "X-AM-Child-Token", "y"}},
 		{"p1/lineage/retire", good, []string{"X-AM-Token", "", "X-AM-Service-Id", "daemon-swap", "X-AM-Service-Token", "y"}},
 		{"p1/lineage", good, []string{"X-AM-Token", "wrong"}},
-		{"p1/lineage", good, []string{"Origin", "http://127.0.0.1:7788"}},
 		{"p1/lineage", good, []string{"Content-Type", "text/plain"}},
 		{"p1/lineage", `{"line":"web","session_id":"s","state":"checkpoint"}`, nil},
 		{"p1/lineage", `{"Line":"web","session_id":"s"}`, nil},
@@ -267,6 +270,14 @@ func TestGroupSwitchOffForwardsAllSixRoutes(t *testing.T) {
 		if f.count() != 0 {
 			t.Fatal("wrote with the group off")
 		}
+	}
+}
+
+func TestBrowserWriteWithOriginIsServedByGo(t *testing.T) {
+	f := setup(t)
+	code, out, _ := f.do("POST", "p1/lineage", `{"line":"web","session_id":"s"}`, "Origin", "http://127.0.0.1:7788")
+	if code != 200 || len(*f.forwarded) != 0 {
+		t.Fatal(code, out, *f.forwarded)
 	}
 }
 

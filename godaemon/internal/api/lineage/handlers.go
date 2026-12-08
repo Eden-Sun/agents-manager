@@ -50,7 +50,7 @@ func serve(ep endpoint) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		d := *deps.Current()
 		id := r.PathValue("id")
-		if !deps.P2GroupEnabled("lineage") || !utf8.ValidString(id) || !utf8.ValidString(r.PathValue("claim_id")) {
+		if !utf8.ValidString(id) || !utf8.ValidString(r.PathValue("claim_id")) {
 			deps.Proxy(w, r)
 			return
 		}
@@ -317,6 +317,6 @@ func init() {
 		{http.MethodPatch, base + "/claim/{claim_id}", setWorkSession},
 		{http.MethodPost, base + "/claim/{claim_id}/abandon", abandon},
 	} {
-		deps.RouteMethod(rt.method, rt.path, deps.UserAndProxiedBot, serve(rt.ep))
+		deps.RouteWrite(rt.method, rt.path, "lineage", deps.UserAndProxiedBot, serve(rt.ep))
 	}
 }

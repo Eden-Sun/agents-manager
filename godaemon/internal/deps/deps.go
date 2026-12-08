@@ -2,7 +2,6 @@ package deps
 
 import (
 	"database/sql"
-	"net"
 	"net/http"
 	"sync/atomic"
 
@@ -58,18 +57,29 @@ func Proxy(w http.ResponseWriter, r *http.Request) {
 }
 
 func Route(pattern string, a Access, h http.Handler) {
-	RouteMethod(http.MethodGet, pattern, a, h)
+	register(http.MethodGet, pattern, "", a, h)
 }
 
-func RouteMethod(method, pattern string, a Access, h http.Handler) {
+func RouteWrite(method, pattern, group string, a Access, h http.Handler) {
+	if group == "" {
+		panic("deps: write route " + pattern + " needs a P2 group")
+	}
+	register(method, pattern, group, a, h)
+}
+
+func register(method, pattern, group string, a Access, h http.Handler) {
 	routes.Register(method, pattern, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		d := current.Load()
 		if d == nil || d.Upstream == nil {
 			http.Error(w, `{"error":"unavailable","reason":"not_configured"}`, http.StatusServiceUnavailable)
 			return
 		}
-		if d.DB == nil || forwardToRust(*d, a, r) {
+		write := group != ""
+		if d.DB == nil || (write && !P2GroupEnabled(group)) || forwardToRust(*d, a, r) {
 			d.Upstream.ServeHTTP(w, r)
+			return
+		}
+		if write && !rustReady(d.Upstream, w, r) {
 			return
 		}
 		auth.Middleware(auth.Resolver{DB: d.DB, UIToken: d.UIToken, ServiceTokens: d.ServiceTokens, FleetOperators: d.FleetOperators})(gate(a, h)).ServeHTTP(w, r)
@@ -87,26 +97,8 @@ func gate(a Access, h http.Handler) http.Handler {
 }
 
 func forwardToRust(d Deps, a Access, r *http.Request) bool {
-	if r.Header.Get("Origin") != "" || !loopbackHost(r.Host) {
-		return true
-	}
 	if auth.CarriesChildCredentials(r.Header) {
 		return true
 	}
 	return a == UserAndProxiedBot && !auth.IsUserRequest(r.Header, d.UIToken)
-}
-
-func loopbackHost(host string) bool {
-	if host == "" {
-		return true
-	}
-	h, _, err := net.SplitHostPort(host)
-	if err != nil {
-		h = host
-	}
-	switch h {
-	case "localhost", "127.0.0.1", "::1":
-		return true
-	}
-	return false
 }
