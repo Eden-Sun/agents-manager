@@ -262,9 +262,11 @@ type TranscriptChunk struct {
 }
 
 type ExecResult struct {
-	Stdout   string
-	Stderr   string
-	ExitCode int
+	Stdout          string
+	Stderr          string
+	ExitCode        int
+	StdoutTruncated bool
+	StderrTruncated bool
 }
 
 type BackgroundJobsDuration struct {

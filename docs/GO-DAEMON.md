@@ -167,7 +167,8 @@ Go 入口（`server.New`）對 Rust 的 URI 解析器不收的 request target �
 | `am_ports::HostRuntime`、`capabilities::HerdrRoutes` | `HostRuntime` | `FakeHostRuntime` | `HostFence` 與 bot/run session 路由 |
 | `internal/herdr` 實戰操作＋`events.subscribe` | `HerdrPort`、`HerdrSubscription`（pane/agent/workspace/tab/subscribe） | `FakeHerdrPort`、`FakeHerdrSubscription` | 支援畫面佇列（busy→idle）、錯誤佇列與鎖內有序 `CallLog` |
 | `am_ports::{RunPaneReader, StyledRunPaneReader}` | `RunPaneReader`、`StyledRunPaneReader` | `FakeRunPaneReader` | 支援佇列回傳純文字／ANSI 畫面 |
-| 遠端 SSH／本機 shell 執行與私有檔讀寫 | `HostExecPort`（`Exec`/`WritePrivateFile`/`ReadFile`） | `FakeHostExecPort` | 對應 `hosts` SSH 與 `SetupShareServices` 寫檔 |
+| 遠端 SSH／本機 shell 執行與私有檔讀寫 | `HostExecPort`（`Exec`/`WritePrivateFile`/`ReadFile`） | `FakeHostExecPort` | 對應 `hosts` SSH 與 `SetupShareServices` 寫檔；正式實作見下節（P3-0j）|
+| Rust `am_base::atomic_file`、`platform::unix` 本機寫檔、`linux_proc.rs` 的 `/proc` 讀取、`pane_probe` 的檔案讀取 | `LocalFS`（`ReadFile`/`ReadDir`/`Stat`/`Lstat`/`Readlink`/`Chmod`/`Rename`/`WriteFileAtomic`/`Remove`） | `FakeLocalFS`（記憶體檔案系統，`Seed`/`Symlink`/`Mkdir`/`Fail`/`SetErr`） | 正式實作 `internal/localfs`（直接 os）；錯誤保留 os 語意（`errors.Is(err, fs.ErrNotExist)`） |
 | `am_ports::CodexRolloutAccess`＋grok/claude/agy transcript | `TranscriptAccess` | `FakeTranscriptAccess` | 涵蓋 codex rollout 與各 CLI session transcript |
 | `daemon::pane_probe::PaneProbe` | `PaneProbe`（`Dump`/`ShellTree`/`ListenPorts`） | `FakePaneProbe` | 區分讀不到（`ok=false`）與空清單 |
 | `runners::pane_identity::ProcEnvHook` | `ProcEnv`（`ReadEnv`） | `FakeProcEnv` | 行程環境變數讀取 |
@@ -184,6 +185,15 @@ Go 入口（`server.New`）對 Rust 的 URI 解析器不收的 request target �
 | `am_supervisor::ports::TurnOps` | `SupervisorTurnOps` | `FakeSupervisorTurnOps` | `StartBotLockedWith`/`StopBotLockedIfIdle` 強制傳入已持鎖之 `BotLockGuard` |
 | `am_supervisor::ports::QuotaOps` | `SupervisorQuotaOps` | `FakeSupervisorQuotaOps` | 含 `QuotaReading` 與具名 `QuotaSnapshot` |
 | `am_supervisor::ports::{JudgeOps, HostProbes, LocalAccountView, IncidentState, BotLamp, ControllerRuntime, CandidateSwitch, DaemonConnection, ConfigProjection}` | 同名 9 個介面 | 同名 `Fake*` | `DeployBehind` 採具名 `DeployBehindInfo` |
+
+### 本機 I/O 與 HostExec 正式實作（P3-0j）
+
+- `ports.LocalFS` 的正式實作在 `internal/localfs`，只有它與 `internal/hostexec` 直接呼叫 os。`portstest.RunLocalFSConformance` 同時跑 fake 與 os 實作，行為不一致即失敗。
+- `WriteFileAtomic`：同目錄暫存檔 `.<name>.am-tmp.<pid>.<seq>`（`O_EXCL` 先以 0600 建立）→ 寫入 → 設權限 → fsync → rename → 目錄 fsync；失敗刪暫存檔。`maxBytes>0` 的 `ReadFile` 截斷而非報錯。
+- `internal/hostexec` 實作 `ports.HostExecPort`（`ModeLive`）：`local` 走 `/bin/sh -c`，以 `setsid` 隔離，逾時或取消時 SIGKILL 整個行程群組；其他主機走 `ssh`（`BatchMode=yes`、`ServerAlive*`、`-p`、`SSHOpts`、`ConnectTimeout=15`），指令以 argv 經 `/bin/sh -c` 送出、stdin 為資料（同 Rust `ssh_exec_stdin`）。`WritePrivateFile` 遠端以 `umask 077` 加 `hosts.SSHPutScript` 寫入後 `chmod`。
+- 錯誤分類：逾時／取消 → `PortUnavailable`（`Cause` 保留 `context.DeadlineExceeded`／`Canceled`）；ssh 退出 255 → `PortUnavailable`；未知主機或檔案不存在 → `PortNotFound`；啟動失敗 → `PortFailed`；遠端指令非零退出不是錯誤，由 `ExecResult.ExitCode` 回傳。
+- 輸出上限 `MaxOutput`（預設 8 MiB／串流），超過即丟棄並設 `StdoutTruncated`／`StderrTruncated`，子行程不會因管線關閉而 SIGPIPE。
+- 已知捷徑：Windows 上 `hostexec` 回 `unsupported_on_windows`（與 Rust 的 `local_shell_output` 相同）；`localfs` 在 Windows 的 0600 只設唯讀位元，尚無 Rust `am_config::windows_fs` 的 owner-only DACL；ssh ControlMaster 不在此層，由 hosts 監督者負責。
 
 ### 持鎖契約與鎖序（P3-0c 定案，依 Rust 實際路徑）
 

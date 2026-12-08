@@ -169,6 +169,7 @@ type RuntimeSet struct {
 	RunPaneReader      RunPaneReader
 	StyledPaneReader   StyledRunPaneReader
 	HostExec           HostExecPort
+	LocalFS            LocalFS
 	Transcripts        TranscriptAccess
 	PaneProbe          PaneProbe
 	ProcEnv            ProcEnv
@@ -229,6 +230,7 @@ func (r *RuntimeSet) Validate() error {
 		{"RunPaneReader", r.RunPaneReader},
 		{"StyledPaneReader", r.StyledPaneReader},
 		{"HostExec", r.HostExec},
+		{"LocalFS", r.LocalFS},
 		{"Transcripts", r.Transcripts},
 		{"PaneProbe", r.PaneProbe},
 		{"ProcEnv", r.ProcEnv},

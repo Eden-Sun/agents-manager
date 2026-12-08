@@ -979,6 +979,7 @@ type FakeHost struct {
 	Herdr             *FakeHerdrPort
 	RunPaneReader     *FakeRunPaneReader
 	HostExec          *FakeHostExecPort
+	LocalFS           *FakeLocalFS
 	Transcripts       *FakeTranscriptAccess
 	PaneProbe         *FakePaneProbe
 	ProcEnv           *FakeProcEnv
@@ -1019,6 +1020,7 @@ func NewFakeHost(conn *sql.DB, dataDir string, initialMS ports.UnixMillis) *Fake
 		Herdr:             NewFakeHerdrPort(log),
 		RunPaneReader:     NewFakeRunPaneReader(),
 		HostExec:          NewFakeHostExecPort(log),
+		LocalFS:           NewFakeLocalFS(log),
 		Transcripts:       NewFakeTranscriptAccess(),
 		PaneProbe:         NewFakePaneProbe(),
 		ProcEnv:           NewFakeProcEnv(),
@@ -1060,6 +1062,7 @@ func (h *FakeHost) RuntimeSet() *ports.RuntimeSet {
 		RunPaneReader:      h.RunPaneReader,
 		StyledPaneReader:   h.RunPaneReader,
 		HostExec:           h.HostExec,
+		LocalFS:            h.LocalFS,
 		Transcripts:        h.Transcripts,
 		PaneProbe:          h.PaneProbe,
 		ProcEnv:            h.ProcEnv,
