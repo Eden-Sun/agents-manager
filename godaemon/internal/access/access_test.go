@@ -1,9 +1,12 @@
 package access
 
 import (
+	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -202,5 +205,39 @@ func TestGatewayHeadersCarryTheRealPeerOnlyWithASecret(t *testing.T) {
 	_, _, s = run(t, req{host: "localhost:7791", peer: "127.0.0.1:5555", header: spoof})
 	if s.has || s.header.Get(ClientAddrHeader) != "" || s.header.Get(GatewaySecretHeader) != "" {
 		t.Fatalf("spoofed headers survived without a secret: %v", s.header)
+	}
+}
+
+func TestAnEmptyHostIsBadOriginAndCountsAsExternal(t *testing.T) {
+	for _, enabled := range []bool{false, true} {
+		code, body, s := run(t, req{host: "", peer: "127.0.0.1:5555", enabled: enabled})
+		if code != http.StatusForbidden || body != `{"error":"bad origin"}` || s.hit {
+			t.Fatalf("enabled=%v = %d %q hit=%v", enabled, code, body, s.hit)
+		}
+	}
+	r := httptest.NewRequest(http.MethodGet, "/healthz", nil)
+	r.Host, r.RemoteAddr = "", "127.0.0.1:5555"
+	if !external(r) {
+		t.Fatal("an empty Host must count as external")
+	}
+}
+
+func TestAnEmptyHostHeaderOnTheWireIsRefused(t *testing.T) {
+	srv := httptest.NewServer(Guard(Options{ExternalEnabled: func() bool { return false }})(passthrough(&seen{})))
+	defer srv.Close()
+	conn, err := net.Dial("tcp", srv.Listener.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	if _, err := io.WriteString(conn, "GET /healthz HTTP/1.1\r\nHost:\r\nConnection: close\r\n\r\n"); err != nil {
+		t.Fatal(err)
+	}
+	reply, err := io.ReadAll(conn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(string(reply), "HTTP/1.1 403") || !strings.HasSuffix(string(reply), `{"error":"bad origin"}`) {
+		t.Fatalf("%s", reply)
 	}
 }

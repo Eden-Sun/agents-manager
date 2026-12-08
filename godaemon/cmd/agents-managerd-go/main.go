@@ -17,6 +17,7 @@ import (
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/access"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/cli"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/proxy"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/server"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/webui"
@@ -78,7 +79,7 @@ func run(args []string) error {
 
 	srv := &http.Server{
 		Addr:              net.JoinHostPort("127.0.0.1", strconv.Itoa(*port)),
-		Handler:           access.Guard(access.FromEnv(*dataDir))(server.New(web, up)),
+		Handler:           access.Guard(access.FromEnv(access.RustState(*upstream, deps.Current().UIToken)))(server.New(web, up)),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)

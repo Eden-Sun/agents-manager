@@ -214,6 +214,10 @@ yield 0 就是原始的問題：Rust 的寫入等了 5.4 秒（每 5 ms 的情�
 - macOS 與 Windows 上的延遲（沒有把正式資料複製出本機）。
 - `mattn` 在 `relay_requests` 單緒慢約 2.8 倍的原因（查詢計畫相同）。
 
+## 入口的外部存取判斷（`access.Guard`）
+
+對外存取是否開著，以 Rust 實際狀態為準：非純 loopback 的請求才向 `--upstream`（限 loopback）查 `GET /api/settings/external-access` 的 `available`，不讀 `config.toml`；查不到就當關閉。空的 `Host` 回 `bad origin`（Go 分不出「沒帶」與「帶空值」，HTTP/1.0 沒帶 `Host` 也一併拒絕）。
+
 ## lineage 寫入路由（P2-1a）
 
 `internal/api/lineage` 在 `AM_GO_P2_GROUPS` 含 `lineage` 時接六條 session 血統寫入路由（以 `deps.RouteWrite` 登記），否則轉 Rust。以下請求即使開著也原樣轉 Rust：

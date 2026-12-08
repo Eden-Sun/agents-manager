@@ -7,8 +7,6 @@ import (
 	"os"
 	"slices"
 	"strings"
-
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
 )
 
 const (
@@ -34,9 +32,9 @@ type Options struct {
 	ExtraHosts      []string
 }
 
-func FromEnv(dataDir string) Options {
+func FromEnv(externalEnabled func() bool) Options {
 	return Options{
-		ExternalEnabled: config.NewExternalAccessFlag(dataDir).Enabled,
+		ExternalEnabled: externalEnabled,
 		GatewaySecret:   os.Getenv("AM_GATEWAY_SECRET"),
 		ExtraHosts:      ParseHosts(os.Getenv("AM_ALLOWED_HOSTS")),
 	}
@@ -59,12 +57,14 @@ func Guard(o Options) func(http.Handler) http.Handler {
 	}
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			enabled := o.ExternalEnabled()
-			if !originOK(r.Host, r.Header.Values("Origin"), enabled, extra) {
+			origins := r.Header.Values("Origin")
+			outside := external(r)
+			enabled := (outside || !originOK(r.Host, origins, false, extra)) && o.ExternalEnabled()
+			if !originOK(r.Host, origins, enabled, extra) {
 				writeDenied(w, `{"error":"bad origin"}`)
 				return
 			}
-			if !enabled && external(r) {
+			if !enabled && outside {
 				writeDenied(w, `{"error":"external_access_disabled"}`)
 				return
 			}
@@ -89,7 +89,7 @@ func external(r *http.Request) bool {
 	if err != nil || !ap.Addr().Unmap().IsLoopback() {
 		return true
 	}
-	return r.Host != "" && !isLoopbackHost(r.Host)
+	return !isLoopbackHost(r.Host)
 }
 
 func originOK(host string, origins []string, allowLAN bool, extra []string) bool {
@@ -99,7 +99,7 @@ func originOK(host string, origins []string, allowLAN bool, extra []string) bool
 		}
 		return isLoopbackHost(authority)
 	}
-	if host != "" && !nameOK(host) {
+	if !nameOK(host) {
 		return false
 	}
 	if len(origins) == 0 {
