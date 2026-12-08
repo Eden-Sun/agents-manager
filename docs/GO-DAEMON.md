@@ -652,6 +652,7 @@ Go 入口（`server.New`）對 Rust 的 URI 解析器不收的 request target �
 - `mtime`／`ctime` 以 `int64` 奈秒傳入（Rust 為 `i128`）：可表示 1678–2262 年；之外的時間戳在 Go 端會截斷。檔案系統實際不會有這個範圍的時間戳。
 - `check_file`、`spawn_check` 未移植：需要 outbox 讀檔（`remote_site`、`share_file_read_with_limit`）、`turns` 去重查詢與 `remind_bot`（以 daemon 名義送後台訊息）。Go 端目前只有純函式與 `SvgTracker`；接線留給 portal／outbox 單。
 - `PlanCheck` 的大小以 `*int64` 表示（nil＝Rust 的 `size` 缺欄位，即 -1）。
+- 接線時必須保留 4 MiB 上限：`CheckSVG` 本身不限大小，超過 `SvgMaxCheckBytes` 的檔呼叫端要跳過（Rust `check_file` 同此規則；`PlanCheck` 只負責不重複排隊）。查不完不如不查。
 
 ### 差分驗證（未提交）
 
