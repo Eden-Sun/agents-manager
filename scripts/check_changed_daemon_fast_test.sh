@@ -118,11 +118,15 @@ fi
 SH
 
 printf '#!/usr/bin/env bash\nexit 99\n' >"$fixture/bin/x86_64-w64-mingw32-gcc"
-chmod +x "$fixture/bin/git" "$fixture/bin/bun" "$fixture/bin/bunx" "$fixture/bin/cargo" "$fixture/bin/x86_64-w64-mingw32-gcc"
+mkdir -p "$fixture/godaemon"
+for tool in go staticcheck exhaustive; do
+    printf '#!/usr/bin/env bash\nexit 0\n' >"$fixture/bin/$tool"
+done
+chmod +x "$fixture/bin/git" "$fixture/bin/bun" "$fixture/bin/bunx" "$fixture/bin/cargo" "$fixture/bin/x86_64-w64-mingw32-gcc" "$fixture/bin/go" "$fixture/bin/staticcheck" "$fixture/bin/exhaustive"
 export AM_TEST_BUN_LOG="$tmp/bun.log"
 export AM_TEST_CARGO_LOG="$tmp/cargo.log"
 
-changed() { (cd "$fixture" && PATH="$fixture/bin:$PATH" bash scripts/check.sh changed origin/main 2>&1); }
+changed() { mkdir -p "$tmp/home"; (cd "$fixture" && HOME="$tmp/home" PATH="$fixture/bin:$PATH" bash scripts/check.sh changed origin/main 2>&1); }
 if ! output="$(changed)"; then
     printf 'changed daemon fast path failed:\n%s\n' "$output" >&2
     exit 1

@@ -27,7 +27,7 @@ scripts/ops/lint-shell-vars.sh|daemon,ops|herdr_shim::|@default
 scripts/ops/fixtures/*|daemon,ops|supervisor_tests::setup::|@default
 scripts/ops/claude-release-task.md|daemon,ops|claude_review::|@default
 scripts/ops/codex-release-task.md|daemon,ops|claude_review::|@default
-scripts/ops/release-triage-task.md|daemon,ops|__daemon_release_triage_submission__|@default
+scripts/ops/release-triage-task.md|daemon,ops,go|__daemon_release_triage_submission__|@default
 ops/host-baseline/baseline.toml|daemon,ops|__am_base_crate__|@default
 ops/host-baseline/templates/*|daemon,ops|__am_base_crate__|@default
 scripts/project-cargo.sh|daemon,ops|runners::am_base_tests::cargo_shim::|@default
@@ -49,12 +49,15 @@ LICENSE|-|-|@default
 .gitignore|-|-|@default
 .github/ISSUE_TEMPLATE/*|-|-|@default
 web/*|web|-|@default
+crates/am-base/src/herdr_shim.rs|daemon,go|@rust|@default
+crates/am-base/src/shim_refresh.rs|daemon,go|@rust|@default
+crates/am-base/src/release_triage/rules.toml|daemon,go|@rust|@default
 crates/*|daemon|@rust|@default
 Cargo.toml|daemon|@rust|@default
 Cargo.lock|daemon|@rust|@default
 rust-toolchain*|daemon|@rust|@default
 .cargo/*|daemon|@rust|@default
-scripts/agm.py|daemon,ops|supervisor_tests::setup::|scripts/agm_test.py
+scripts/agm.py|daemon,ops,go|supervisor_tests::setup::|scripts/agm_test.py
 scripts/agm_test.py|daemon,ops|-|@default
 scripts/chatgpt-consult*.sh|ob,ops|-|@default
 scripts/ob*|ob|-|@default

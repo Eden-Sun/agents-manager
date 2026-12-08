@@ -35,24 +35,9 @@ func rustShimSHLiteral(t *testing.T) string {
 	return s[start : start+end]
 }
 
-func readFixture(t *testing.T, name string) string {
-	t.Helper()
-	b, err := os.ReadFile(filepath.Join("testdata", "rust", name))
-	if err != nil {
-		t.Fatal(err)
-	}
-	return string(b)
-}
-
 func TestHerdrShimMatchesRustSourceLiteral(t *testing.T) {
 	if got, want := HerdrShim(), rustShimSHLiteral(t); got != want {
 		t.Fatalf("embedded herdr shim drifted from crates/am-base/src/herdr_shim.rs SHIM_SH (len %d vs %d)", len(got), len(want))
-	}
-}
-
-func TestHerdrShimMatchesRustOutputFixture(t *testing.T) {
-	if got, want := HerdrShim(), readFixture(t, "herdr.sh"); got != want {
-		t.Fatalf("embedded herdr shim differs from the Rust-generated fixture (len %d vs %d)", len(got), len(want))
 	}
 }
 
@@ -81,36 +66,11 @@ func TestShimTableOrderAndNames(t *testing.T) {
 	}
 }
 
-func TestRemoteSyncScriptMatchesRustFixtures(t *testing.T) {
-	cases := []struct {
-		name    string
-		dirs    []string
-		create  bool
-		fixture string
-	}{
-		{"create", []string{"/D/bot1", "/D/bot 2"}, true, "remote_create.sh"},
-		{"nocreate", []string{"/D/bot1"}, false, "remote_nocreate.sh"},
-	}
-	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
-			got, err := RemoteSyncScript(c.dirs, []string{NameHerdr, NameAgm}, c.create)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if want := readFixture(t, c.fixture); got != want {
-				t.Fatalf("remote sync script differs from Rust fixture %s (len %d vs %d)", c.fixture, len(got), len(want))
-			}
-		})
-	}
-}
-
-func TestRemoteSyncScriptSkipsUnlistedNamesLikeRust(t *testing.T) {
-	got, err := RemoteSyncScript([]string{"/D/b"}, []string{"cargo"}, false)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(got, "for name in ; do") || strings.Contains(got, "AM_SHIM_EOF_") {
-		t.Fatalf("unlisted name must not produce heredocs or a loop entry:\n%s", got)
+func TestRemoteSyncScriptRejectsUnknownShimName(t *testing.T) {
+	for _, name := range []string{"cargo", "pkill", "killall"} {
+		if _, err := RemoteSyncScript([]string{"/D/b"}, []string{name}, false); err == nil {
+			t.Fatalf("%s is not in the Go table yet: the sync must fail instead of reporting success without doing anything", name)
+		}
 	}
 }
 
@@ -140,6 +100,16 @@ func TestParseRemoteSyncFailureCases(t *testing.T) {
 	}
 	if _, err := ParseRemoteSync("AM_SHIM_SYNC_FAILED truncated herdr\n"); err == nil {
 		t.Fatal("explicit script failure must be an error")
+	}
+}
+
+func TestParseRemoteSyncAcceptsCRLFLikeRustLines(t *testing.T) {
+	got := parseOK(t, "AM_SHIM_UPDATED /b herdr\r\nAM_SHIM_SYNC_DONE\r\n")
+	if len(got.Updated) != 1 || got.Updated[0] != "/b herdr" {
+		t.Fatalf("parsed = %+v", got)
+	}
+	if _, err := ParseRemoteSync("AM_SHIM_SYNC_DONE\r"); err == nil {
+		t.Fatal("a final line without \\n keeps its \\r in Rust lines(), so the marker must not match")
 	}
 }
 

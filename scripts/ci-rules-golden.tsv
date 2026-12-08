@@ -17,7 +17,7 @@ scripts/ops/lint-shell-vars.sh|daemon,ops|herdr_shim::
 scripts/ops/fixtures/x|daemon,ops|supervisor_tests::setup::
 scripts/ops/claude-release-task.md|daemon,ops|claude_review::
 scripts/ops/codex-release-task.md|daemon,ops|claude_review::
-scripts/ops/release-triage-task.md|daemon,ops|__daemon_release_triage_submission__
+scripts/ops/release-triage-task.md|daemon,ops,go|__daemon_release_triage_submission__
 ops/host-baseline/baseline.toml|daemon,ops|__am_base_crate__
 ops/host-baseline/templates/RTK.md|daemon,ops|__am_base_crate__
 scripts/project-cargo.sh|daemon,ops|runners::am_base_tests::cargo_shim::
@@ -55,7 +55,7 @@ Cargo.toml|daemon|@rust
 Cargo.lock|daemon|@rust
 rust-toolchainx|daemon|@rust
 .cargo/x|daemon|@rust
-scripts/agm.py|daemon,ops|supervisor_tests::setup::
+scripts/agm.py|daemon,ops,go|supervisor_tests::setup::
 scripts/agm_test.py|daemon,ops|-
 scripts/chatgpt-consultx.sh|ops,ob|-
 scripts/ob_browser_test.mjs|ob|-

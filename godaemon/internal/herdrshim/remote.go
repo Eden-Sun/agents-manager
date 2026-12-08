@@ -55,7 +55,20 @@ func RemoteSyncScript(botDirs []string, names []string, createMissing bool) (str
 	return remoteSyncScript(Shims(), botDirs, names, createMissing)
 }
 
+func shimHeredoc(sh Shim) (string, error) {
+	if !strings.HasSuffix(sh.Content, "\n") {
+		return "", fmt.Errorf("shim %s must end with a newline for the heredoc", sh.Name)
+	}
+	return fmt.Sprintf("cat > \"$T/%[1]s\" <<'AM_SHIM_EOF_%[1]s'\n%[2]sAM_SHIM_EOF_%[1]s\n", sh.Name, sh.Content) +
+		fmt.Sprintf("[ \"$(wc -c < \"$T/%[1]s\" | tr -d ' ')\" = %[2]d ] || { echo AM_SHIM_SYNC_FAILED truncated %[1]s; exit 1; }\n", sh.Name, len(sh.Content)), nil
+}
+
 func remoteSyncScript(table []Shim, botDirs []string, names []string, createMissing bool) (string, error) {
+	for _, n := range names {
+		if !hasShim(table, n) {
+			return "", fmt.Errorf("unknown shim %q: the Go shim table does not carry it yet", n)
+		}
+	}
 	var b strings.Builder
 	b.WriteString(remoteSyncPrologue)
 	wanted := make([]Shim, 0, len(table))
@@ -65,11 +78,11 @@ func remoteSyncScript(table []Shim, botDirs []string, names []string, createMiss
 		}
 	}
 	for _, sh := range wanted {
-		if !strings.HasSuffix(sh.Content, "\n") {
-			return "", fmt.Errorf("shim %s must end with a newline for the heredoc", sh.Name)
+		block, err := shimHeredoc(sh)
+		if err != nil {
+			return "", err
 		}
-		fmt.Fprintf(&b, "cat > \"$T/%s\" <<'AM_SHIM_EOF_%s'\n%sAM_SHIM_EOF_%s\n", sh.Name, sh.Name, sh.Content, sh.Name)
-		fmt.Fprintf(&b, "[ \"$(wc -c < \"$T/%s\" | tr -d ' ')\" = %d ] || { echo AM_SHIM_SYNC_FAILED truncated %s; exit 1; }\n", sh.Name, len(sh.Content), sh.Name)
+		b.WriteString(block)
 	}
 	quoted := make([]string, 0, len(botDirs))
 	for _, d := range botDirs {
@@ -93,7 +106,7 @@ func remoteSyncScript(table []Shim, botDirs []string, names []string, createMiss
 }
 
 func ParseRemoteSync(out string) (RemoteSync, error) {
-	lines := strings.Split(out, "\n")
+	lines := rustLines(out)
 	for _, l := range lines {
 		if strings.HasPrefix(l, "AM_SHIM_SYNC_FAILED") {
 			return RemoteSync{}, fmt.Errorf("remote shim sync gave up: %s", l)
@@ -139,6 +152,28 @@ func SyncRemote(ctx context.Context, exec ports.HostExecPort, fence ports.HostFe
 		return RemoteSync{}, fmt.Errorf("ssh %s failed (exit %d): %s", fence.HostID, res.ExitCode, msg)
 	}
 	return ParseRemoteSync(res.Stdout)
+}
+
+func rustLines(s string) []string {
+	var out []string
+	for s != "" {
+		i := strings.IndexByte(s, '\n')
+		if i < 0 {
+			return append(out, s)
+		}
+		out = append(out, strings.TrimSuffix(s[:i], "\r"))
+		s = s[i+1:]
+	}
+	return out
+}
+
+func hasShim(table []Shim, name string) bool {
+	for _, sh := range table {
+		if sh.Name == name {
+			return true
+		}
+	}
+	return false
 }
 
 func contains(list []string, s string) bool {
