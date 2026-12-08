@@ -14,12 +14,40 @@ type DBContext interface {
 }
 
 type BotLockGuard interface {
+	BotID() BotID
+	Held() bool
 	Unlock()
 }
 
 type BotLock interface {
 	ModeMarker
 	LockBot(ctx context.Context, bot BotID) (BotLockGuard, error)
+}
+
+type HostCfgInfo struct {
+	Name          string
+	SSH           string
+	SharedSession bool
+	Env           map[string]string
+}
+
+type ConfigSnapshot struct {
+	Listen               string
+	ExternalAccess       bool
+	TimeZone             string
+	AutoUpdate           bool
+	ExcludeDynamicPrompt bool
+	FleetOperators       []string
+	Identities           []IdentityInfo
+	Hosts                []HostCfgInfo
+	ProjectRules         map[string]string
+}
+
+type ConfigReader interface {
+	ModeMarker
+	Snapshot(ctx context.Context) (ConfigSnapshot, error)
+	Identity(ctx context.Context, host HostID, name string) (*IdentityInfo, error)
+	Host(ctx context.Context, name HostID) (*HostCfgInfo, error)
 }
 
 type EventSink interface {

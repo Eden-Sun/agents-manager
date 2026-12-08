@@ -2,7 +2,6 @@ package portstest
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"sync"
 	"time"
@@ -173,11 +172,10 @@ type RecordedHerdrCall struct {
 }
 
 type FakeHerdrPort struct {
-	mu           sync.Mutex
-	log          *CallLog
-	pong         ports.HerdrPong
-	snapshot     json.RawMessage
-	screens      map[string]string
+	mu          sync.Mutex
+	log         *CallLog
+	pong        ports.HerdrPong
+	screens     map[string]string
 	screenQueue  map[string][]ports.HerdrPaneRead
 	ansiScreens  map[string]string
 	panes        map[string]ports.HerdrPaneInfo
@@ -199,7 +197,6 @@ func NewFakeHerdrPort(log *CallLog) *FakeHerdrPort {
 	return &FakeHerdrPort{
 		log:         log,
 		pong:        ports.HerdrPong{OK: true, Version: "fake"},
-		snapshot:    json.RawMessage(`{}`),
 		screens:     make(map[string]string),
 		screenQueue: make(map[string][]ports.HerdrPaneRead),
 		ansiScreens: make(map[string]string),
@@ -325,19 +322,6 @@ func (h *FakeHerdrPort) Ping(ctx context.Context, fence ports.HostFence) (ports.
 	return h.pong, nil
 }
 
-func (h *FakeHerdrPort) SessionSnapshot(ctx context.Context, fence ports.HostFence, session ports.SessionID) (json.RawMessage, error) {
-	if err := ctxErr(ctx); err != nil {
-		return nil, err
-	}
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	h.recordLocked(RecordedHerdrCall{Method: "session.snapshot", Fence: fence, Session: session})
-	if err := h.popErrLocked("session.snapshot"); err != nil {
-		return nil, err
-	}
-	return append(json.RawMessage(nil), h.snapshot...), nil
-}
-
 func (h *FakeHerdrPort) Subscribe(ctx context.Context, fence ports.HostFence, session ports.SessionID, _ []map[string]any) (ports.HerdrSubscription, error) {
 	if err := ctxErr(ctx); err != nil {
 		return nil, err
@@ -451,23 +435,6 @@ func (h *FakeHerdrPort) PaneSize(ctx context.Context, fence ports.HostFence, ses
 	}
 	lp, ok := h.layouts[paneID]
 	return lp, ok, nil
-}
-
-func (h *FakeHerdrPort) PaneLayout(ctx context.Context, fence ports.HostFence, session ports.SessionID, _ map[string]any) ([]ports.HerdrLayoutPane, error) {
-	if err := ctxErr(ctx); err != nil {
-		return nil, err
-	}
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	h.recordLocked(RecordedHerdrCall{Method: "pane.layout", Fence: fence, Session: session})
-	if err := h.popErrLocked("pane.layout"); err != nil {
-		return nil, err
-	}
-	out := make([]ports.HerdrLayoutPane, 0, len(h.layouts))
-	for _, lp := range h.layouts {
-		out = append(out, lp)
-	}
-	return out, nil
 }
 
 func (h *FakeHerdrPort) PaneProcessInfo(ctx context.Context, fence ports.HostFence, session ports.SessionID, paneID string) ([]ports.HerdrProcessInfo, error) {
@@ -714,16 +681,6 @@ func (h *FakeHerdrPort) AgentSendKeys(ctx context.Context, fence ports.HostFence
 	return h.popErrLocked("agent.send_keys")
 }
 
-func (h *FakeHerdrPort) AgentPrompt(ctx context.Context, fence ports.HostFence, session ports.SessionID, target, text string) error {
-	if err := ctxErr(ctx); err != nil {
-		return err
-	}
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	h.recordLocked(RecordedHerdrCall{Method: "agent.prompt", Fence: fence, Session: session, Target: target, Text: text})
-	return h.popErrLocked("agent.prompt")
-}
-
 func (h *FakeHerdrPort) WorkspaceList(ctx context.Context, fence ports.HostFence, session ports.SessionID) ([]ports.HerdrWorkspaceInfo, error) {
 	if err := ctxErr(ctx); err != nil {
 		return nil, err
@@ -780,20 +737,6 @@ func (h *FakeHerdrPort) WorkspaceCreate(ctx context.Context, fence ports.HostFen
 	h.workspaces[w.ID] = w
 	h.panes[p.ID] = p
 	return w, p, nil
-}
-
-func (h *FakeHerdrPort) WorkspaceClose(ctx context.Context, fence ports.HostFence, session ports.SessionID, workspaceID string) error {
-	if err := ctxErr(ctx); err != nil {
-		return err
-	}
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	h.recordLocked(RecordedHerdrCall{Method: "workspace.close", Fence: fence, Session: session, Target: workspaceID})
-	if err := h.popErrLocked("workspace.close"); err != nil {
-		return err
-	}
-	delete(h.workspaces, workspaceID)
-	return nil
 }
 
 func (h *FakeHerdrPort) TabList(ctx context.Context, fence ports.HostFence, session ports.SessionID, workspaceID string) ([]ports.HerdrTabInfo, error) {

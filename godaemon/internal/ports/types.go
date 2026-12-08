@@ -216,27 +216,18 @@ func (q QueueClass) String() string {
 	return string(q)
 }
 
-type RunExit string
-
-const (
-	RunExitRecorded     RunExit = "recorded"
-	RunExitAlreadyEnded RunExit = "already_ended"
-	RunExitNotRecorded  RunExit = "not_recorded"
-	RunExitTurnOwed     RunExit = "turn_owed"
-)
-
 type WindowHeld struct {
-	Resource   string
-	HeldBy     string
-	HeldAt     string
-	ExpiresAt  string
-	Reason     string
-	RetryAfter int64
+	Resource  string `json:"resource"`
+	Owner     string `json:"held_by"`
+	Fence     int64  `json:"fence"`
+	ExpiresAt string `json:"expires_at"`
 }
 
+const UnreadableRetrySecs int64 = 10
+
 type WindowUnreadable struct {
-	Detail     string
-	RetryAfter int64
+	Resource string `json:"resource"`
+	Error    string `json:"error"`
 }
 
 type TurnEventKind string

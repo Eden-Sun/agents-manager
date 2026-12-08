@@ -7,83 +7,6 @@ import (
 	"time"
 )
 
-type ApiTurnKey struct {
-	BotID  BotID
-	RunID  RunID
-	TurnID TurnID
-}
-
-type ApiRunKey struct {
-	BotID BotID
-	RunID RunID
-}
-
-type ApiNativeStartMode string
-
-const (
-	ApiNativeStartFresh  ApiNativeStartMode = "fresh"
-	ApiNativeStartResume ApiNativeStartMode = "resume"
-)
-
-type ApiBeginStopMode struct {
-	Kind     string
-	Withdraw bool
-}
-
-type ApiRunCompletion string
-
-const (
-	ApiRunCompleted ApiRunCompletion = "completed"
-	ApiRunFailed    ApiRunCompletion = "failed"
-	ApiRunCancelled ApiRunCompletion = "cancelled"
-)
-
-type ApiRunStopProof struct {
-	Confirmed bool
-	Outcome   ApiRunCompletion
-}
-
-type ApiFreshTarget struct {
-	SessionID  SessionID
-	Generation uint64
-}
-
-type ApiFreshAvailability struct {
-	Available bool
-	Target    *ApiFreshTarget
-}
-
-type ApiFreshResult string
-
-const (
-	ApiFreshCleared ApiFreshResult = "cleared"
-	ApiFreshSkipped ApiFreshResult = "skipped"
-)
-
-type ApiBeginStopResult string
-
-const (
-	ApiBeginStopStarted  ApiBeginStopResult = "started"
-	ApiBeginStopNoActive ApiBeginStopResult = "no_active"
-)
-
-type ApiBotPort interface {
-	ModeMarker
-	NativeStart(ctx context.Context, botID BotID, mode ApiNativeStartMode) (RunID, error)
-	NativePrompt(ctx context.Context, botID BotID, text, clientRequestID string) (PromptOut, error)
-	NativePromptTTL(ctx context.Context, botID BotID, text, clientRequestID string, cacheTTLSecs *int64) (PromptOut, error)
-	FreshTarget(ctx context.Context, botID BotID) (ApiFreshAvailability, error)
-	RecoveryReady() bool
-	ExplicitRetire(ctx context.Context, botID BotID, target ApiFreshTarget) (ApiFreshResult, error)
-	RunBeginStop(ctx context.Context, key ApiRunKey, mode ApiBeginStopMode) (ApiBeginStopResult, error)
-	TurnSpawnPending(ctx context.Context, key ApiTurnKey) error
-	TurnSpawn(ctx context.Context, key ApiTurnKey) error
-	RunCancelAndJoin(ctx context.Context, key ApiTurnKey) (ApiRunCompletion, error)
-	TurnInterrupt(ctx context.Context, key ApiTurnKey) (ApiRunCompletion, error)
-	RunStopProof(ctx context.Context, key ApiRunKey) (ApiRunStopProof, error)
-	RunLive(ctx context.Context, key ApiTurnKey) (bool, error)
-}
-
 type JudgeRequest struct {
 	Kind         string
 	SystemPrompt string
@@ -129,9 +52,9 @@ type TurnControl interface {
 type SupervisorTurnOps interface {
 	ModeMarker
 	StartBot(ctx context.Context, botID BotID) (RunID, error)
-	StartBotLockedWith(ctx context.Context, botID BotID, opts StartOpts) (RunID, error)
+	StartBotLockedWith(ctx context.Context, guard BotLockGuard, opts StartOpts) (RunID, error)
 	StopBot(ctx context.Context, botID BotID) (bool, error)
-	StopBotLockedIfIdle(ctx context.Context, botID BotID) (bool, error)
+	StopBotLockedIfIdle(ctx context.Context, guard BotLockGuard) (bool, error)
 	PromptControlPlane(ctx context.Context, botID BotID, text, clientRequestID string, relayFrom *string) (PromptOut, error)
 	PromptRelayed(ctx context.Context, botID BotID, text, clientRequestID string, attachmentIDs []string, relayFrom *string) (PromptOut, error)
 	PromptRelayedQueueable(ctx context.Context, botID BotID, text, clientRequestID string, relayFrom *string, queueClass QueueClass) (PromptOut, error)
@@ -166,8 +89,10 @@ type JudgeOps interface {
 
 type IdentityInfo struct {
 	Name   string
+	Host   HostID
 	Kind   string
 	Home   *string
+	Env    map[string]string
 	Config map[string]string
 }
 
@@ -236,6 +161,7 @@ type RuntimeSet struct {
 	DBContext          DBContext
 	Clock              Clock
 	BotLock            BotLock
+	ConfigReader       ConfigReader
 	EventSink          EventSink
 	TurnEvents         TurnEvents
 	HostRuntime        HostRuntime
@@ -252,7 +178,6 @@ type RuntimeSet struct {
 	SystemMessages     SystemMessageWriter
 	BgTasks            BgTasks
 	RuntimeMeta        RuntimeMeta
-	ApiBot             ApiBotPort
 	JudgeLLM           JudgeLLM
 	Maintenance        MaintenancePort
 	TurnClose          TurnCloseServices
@@ -296,6 +221,7 @@ func (r *RuntimeSet) Validate() error {
 		{"DBContext", r.DBContext},
 		{"Clock", r.Clock},
 		{"BotLock", r.BotLock},
+		{"ConfigReader", r.ConfigReader},
 		{"EventSink", r.EventSink},
 		{"TurnEvents", r.TurnEvents},
 		{"HostRuntime", r.HostRuntime},
@@ -312,7 +238,6 @@ func (r *RuntimeSet) Validate() error {
 		{"SystemMessages", r.SystemMessages},
 		{"BgTasks", r.BgTasks},
 		{"RuntimeMeta", r.RuntimeMeta},
-		{"ApiBot", r.ApiBot},
 		{"JudgeLLM", r.JudgeLLM},
 		{"Maintenance", r.Maintenance},
 		{"TurnClose", r.TurnClose},

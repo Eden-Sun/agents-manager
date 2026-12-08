@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"sync"
 	"testing"
 	"time"
 
@@ -14,6 +15,7 @@ var (
 	_ ports.Clock               = (*FakeClock)(nil)
 	_ ports.DBContext           = (*FakeDBContext)(nil)
 	_ ports.BotLock             = (*FakeBotLock)(nil)
+	_ ports.ConfigReader        = (*FakeConfigReader)(nil)
 	_ ports.EventSink           = (*FakeEventSink)(nil)
 	_ ports.TurnEvents          = (*FakeTurnEvents)(nil)
 	_ ports.HostRuntime         = (*FakeHostRuntime)(nil)
@@ -32,49 +34,97 @@ var (
 	_ ports.RuntimeMeta         = (*FakeRuntimeMeta)(nil)
 )
 
-func TestClockAdvanceFiresTimersAndSleepHonorsCancel(t *testing.T) {
+func TestClockDeterministicDeadlinesResetDrainAndPeriodicLoop(t *testing.T) {
 	clk := NewFakeClock(10_000)
 	start := clk.MonoNow()
-	tm := clk.NewTimer(500 * time.Millisecond)
-	afterCh := clk.After(1 * time.Second)
+	t2 := clk.NewTimer(2 * time.Second)
+	t1 := clk.NewTimer(1 * time.Second)
+
+	clk.Advance(5 * time.Second)
+	got1 := <-t1.C()
+	got2 := <-t2.C()
+	if got1.UnixMilli() != 11_000 || got2.UnixMilli() != 12_000 {
+		t.Fatalf("deadlines mismatch: got1=%d got2=%d", got1.UnixMilli(), got2.UnixMilli())
+	}
+	if clk.Since(start) != 5*time.Second {
+		t.Fatalf("Since=%v want 5s", clk.Since(start))
+	}
+
+	stale := clk.NewTimer(1 * time.Second)
+	clk.Advance(1 * time.Second)
+	stale.Reset(3 * time.Second)
+	select {
+	case v := <-stale.C():
+		t.Fatalf("Reset must drain stale value, got %v", v)
+	default:
+	}
+	clk.Advance(2 * time.Second)
+	select {
+	case v := <-stale.C():
+		t.Fatalf("reset timer fired too early: %v", v)
+	default:
+	}
+	clk.Advance(1 * time.Second)
+	select {
+	case v := <-stale.C():
+		if v.UnixMilli() != 19_000 {
+			t.Fatalf("reset timer fired at %d, want 19000", v.UnixMilli())
+		}
+	default:
+		t.Fatal("reset timer did not fire")
+	}
+
+	clk2 := NewFakeClock(0)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	var ticks []int64
+	var mu sync.Mutex
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		tm := clk2.NewTimer(1 * time.Second)
+		defer tm.Stop()
+		for {
+			select {
+			case ts := <-tm.C():
+				mu.Lock()
+				ticks = append(ticks, ts.UnixMilli())
+				mu.Unlock()
+				tm.Reset(1 * time.Second)
+			case <-ctx.Done():
+				return
+			}
+		}
+	}()
+	clk2.BlockUntilWaiters(1)
+	clk2.AdvanceWithWaiters(10*time.Second, 1)
+	cancel()
+	<-done
+	mu.Lock()
+	if len(ticks) != 10 {
+		t.Fatalf("expected 10 periodic ticks, got %d: %v", len(ticks), ticks)
+	}
+	for i, ts := range ticks {
+		want := int64((i + 1) * 1000)
+		if ts != want {
+			t.Fatalf("tick[%d]=%d want %d", i, ts, want)
+		}
+	}
+	mu.Unlock()
 
 	sleepDone := make(chan error, 1)
 	go func() {
-		sleepDone <- clk.Sleep(context.Background(), 500*time.Millisecond)
+		sleepDone <- clk2.Sleep(context.Background(), 2*time.Second)
 	}()
-	time.Sleep(10 * time.Millisecond)
-
-	clk.Advance(499 * time.Millisecond)
-	select {
-	case <-tm.C():
-		t.Fatal("timer fired too early")
-	default:
-	}
-
-	clk.Advance(1 * time.Millisecond)
-	select {
-	case <-tm.C():
-	default:
-		t.Fatal("timer should have fired at 500ms")
-	}
+	clk2.BlockUntilWaiters(1)
+	clk2.Advance(2 * time.Second)
 	if err := <-sleepDone; err != nil {
 		t.Fatalf("Sleep failed: %v", err)
 	}
-	if got := clk.Since(start); got != 500*time.Millisecond {
-		t.Fatalf("Since=%v want 500ms", got)
-	}
 
-	clk.Advance(500 * time.Millisecond)
-	select {
-	case <-afterCh:
-	default:
-		t.Fatal("After should have fired at 1s")
-	}
-
-	ctx, cancel := context.WithCancel(context.Background())
-	cancel()
-	err := clk.Sleep(ctx, 10*time.Second)
-	if !errors.Is(err, context.Canceled) {
+	cCtx, cCancel := context.WithCancel(context.Background())
+	cCancel()
+	if err := clk2.Sleep(cCtx, 10*time.Second); !errors.Is(err, context.Canceled) {
 		t.Fatalf("expected context.Canceled, got %v", err)
 	}
 }
@@ -85,20 +135,26 @@ func TestBotLockHonorsContextCancel(t *testing.T) {
 	if err != nil {
 		t.Fatalf("first lock: %v", err)
 	}
-	defer g.Unlock()
+	if !g.Held() || g.BotID() != "bot-1" {
+		t.Fatalf("unexpected guard state: held=%v bot=%q", g.Held(), g.BotID())
+	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
-	defer cancel()
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
 	_, err = lock.LockBot(ctx, "bot-1")
-	if !errors.Is(err, context.DeadlineExceeded) {
-		t.Fatalf("expected context.DeadlineExceeded, got %v", err)
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("expected context.Canceled, got %v", err)
 	}
 	if !errors.Is(err, &ports.PortError{Kind: ports.PortUnavailable}) {
 		t.Fatalf("expected PortUnavailable, got %v", err)
 	}
+	g.Unlock()
+	if g.Held() {
+		t.Fatal("guard should not be held after Unlock")
+	}
 }
 
-func TestHerdrQueueSubscribeAndCallLogOrdering(t *testing.T) {
+func TestHerdrQueueSubscribeAndConcurrentCallLogOrdering(t *testing.T) {
 	log := NewCallLog()
 	herdr := NewFakeHerdrPort(log)
 	sink := NewFakeEventSink(log)
@@ -114,8 +170,8 @@ func TestHerdrQueueSubscribeAndCallLogOrdering(t *testing.T) {
 	if err != nil || r2.Text != "idle" {
 		t.Fatalf("r2=%+v err=%v", r2, err)
 	}
-	if err := herdr.AgentPrompt(ctx, fence, "s1", "bot-a", "hi"); err != nil {
-		t.Fatalf("AgentPrompt: %v", err)
+	if err := herdr.PaneSendKeys(ctx, fence, "s1", "p1", []string{"Enter"}); err != nil {
+		t.Fatalf("PaneSendKeys: %v", err)
 	}
 	if _, err := sink.Emit(ctx, ports.EventEnvelope{Kind: "turn_updated", PayloadJSON: `{}`}); err != nil {
 		t.Fatalf("Emit: %v", err)
@@ -134,12 +190,23 @@ func TestHerdrQueueSubscribeAndCallLogOrdering(t *testing.T) {
 	}
 	_ = gotSub.Close()
 
-	entries := log.Snapshot()
-	if len(entries) != 5 {
-		t.Fatalf("expected 5 ordered calls, got %d", len(entries))
+	var wg sync.WaitGroup
+	for i := 0; i < 8; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for j := 0; j < 20; j++ {
+				log.Record("concurrent", "op", nil)
+			}
+		}()
 	}
-	if entries[2].Method != "agent.prompt" || entries[3].Port != "event_sink" || entries[3].Seq <= entries[2].Seq {
-		t.Fatalf("unexpected call ordering: %+v", entries)
+	wg.Wait()
+
+	entries := log.Snapshot()
+	for i := 1; i < len(entries); i++ {
+		if entries[i].Seq != entries[i-1].Seq+1 {
+			t.Fatalf("CallLog out of order at %d: %d vs %d", i, entries[i-1].Seq, entries[i].Seq)
+		}
 	}
 }
 

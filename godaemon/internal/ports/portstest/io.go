@@ -46,12 +46,20 @@ func NewFakeBotLock() *FakeBotLock {
 func (l *FakeBotLock) PortMode() ports.Mode { return ports.ModeReplay }
 
 type fakeBotLockGuard struct {
+	bot  ports.BotID
 	ch   chan struct{}
+	held atomic.Bool
 	once sync.Once
 }
 
+func (g *fakeBotLockGuard) BotID() ports.BotID { return g.bot }
+func (g *fakeBotLockGuard) Held() bool         { return g.held.Load() }
+
 func (g *fakeBotLockGuard) Unlock() {
-	g.once.Do(func() { <-g.ch })
+	g.once.Do(func() {
+		g.held.Store(false)
+		<-g.ch
+	})
 }
 
 func (l *FakeBotLock) LockBot(ctx context.Context, bot ports.BotID) (ports.BotLockGuard, error) {
@@ -75,10 +83,88 @@ func (l *FakeBotLock) LockBot(ctx context.Context, bot ports.BotID) (ports.BotLo
 		l.mu.Lock()
 		l.counts[bot]++
 		l.mu.Unlock()
-		return &fakeBotLockGuard{ch: ch}, nil
+		g := &fakeBotLockGuard{bot: bot, ch: ch}
+		g.held.Store(true)
+		return g, nil
 	case <-ctx.Done():
 		return nil, ctxErr(ctx)
 	}
+}
+
+type FakeConfigReader struct {
+	mu       sync.Mutex
+	snapshot ports.ConfigSnapshot
+	err      error
+}
+
+func NewFakeConfigReader(snap ports.ConfigSnapshot) *FakeConfigReader {
+	return &FakeConfigReader{snapshot: snap}
+}
+
+func (c *FakeConfigReader) PortMode() ports.Mode { return ports.ModeReplay }
+
+func (c *FakeConfigReader) SetSnapshot(snap ports.ConfigSnapshot) {
+	c.mu.Lock()
+	c.snapshot = snap
+	c.mu.Unlock()
+}
+
+func (c *FakeConfigReader) Snapshot(ctx context.Context) (ports.ConfigSnapshot, error) {
+	if err := ctxErr(ctx); err != nil {
+		return ports.ConfigSnapshot{}, err
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.err != nil {
+		return ports.ConfigSnapshot{}, c.err
+	}
+	cp := c.snapshot
+	cp.FleetOperators = append([]string(nil), c.snapshot.FleetOperators...)
+	cp.Identities = append([]ports.IdentityInfo(nil), c.snapshot.Identities...)
+	cp.Hosts = append([]ports.HostCfgInfo(nil), c.snapshot.Hosts...)
+	if len(c.snapshot.ProjectRules) > 0 {
+		cp.ProjectRules = make(map[string]string, len(c.snapshot.ProjectRules))
+		for k, v := range c.snapshot.ProjectRules {
+			cp.ProjectRules[k] = v
+		}
+	}
+	return cp, nil
+}
+
+func (c *FakeConfigReader) Identity(ctx context.Context, host ports.HostID, name string) (*ports.IdentityInfo, error) {
+	if err := ctxErr(ctx); err != nil {
+		return nil, err
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.err != nil {
+		return nil, c.err
+	}
+	for _, id := range c.snapshot.Identities {
+		if id.Name == name && (id.Host == host || (host == "local" && id.Host == "")) {
+			cp := id
+			return &cp, nil
+		}
+	}
+	return nil, nil
+}
+
+func (c *FakeConfigReader) Host(ctx context.Context, name ports.HostID) (*ports.HostCfgInfo, error) {
+	if err := ctxErr(ctx); err != nil {
+		return nil, err
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.err != nil {
+		return nil, c.err
+	}
+	for _, h := range c.snapshot.Hosts {
+		if h.Name == name {
+			cp := h
+			return &cp, nil
+		}
+	}
+	return nil, nil
 }
 
 func (l *FakeBotLock) Count(bot ports.BotID) int {

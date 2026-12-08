@@ -94,7 +94,6 @@ type HostRuntime interface {
 type HerdrPort interface {
 	ModeMarker
 	Ping(ctx context.Context, fence HostFence) (HerdrPong, error)
-	SessionSnapshot(ctx context.Context, fence HostFence, session SessionID) (json.RawMessage, error)
 	Subscribe(ctx context.Context, fence HostFence, session SessionID, subscriptions []map[string]any) (HerdrSubscription, error)
 
 	PaneList(ctx context.Context, fence HostFence, session SessionID, workspaceID string) ([]HerdrPaneInfo, error)
@@ -103,7 +102,6 @@ type HerdrPort interface {
 	PaneReadANSI(ctx context.Context, fence HostFence, session SessionID, paneID string, source PaneReadSource, lines uint32) (HerdrPaneRead, error)
 	PaneViewportRows(ctx context.Context, fence HostFence, session SessionID, paneID string) (*uint32, error)
 	PaneSize(ctx context.Context, fence HostFence, session SessionID, paneID string) (HerdrLayoutPane, bool, error)
-	PaneLayout(ctx context.Context, fence HostFence, session SessionID, params map[string]any) ([]HerdrLayoutPane, error)
 	PaneProcessInfo(ctx context.Context, fence HostFence, session SessionID, paneID string) ([]HerdrProcessInfo, error)
 	PaneShell(ctx context.Context, fence HostFence, session SessionID, paneID string) (HerdrPaneShell, error)
 	PaneWaitForOutput(ctx context.Context, fence HostFence, session SessionID, paneID string, source PaneReadSource, lines uint32, needle string, timeout time.Duration) (bool, error)
@@ -122,12 +120,10 @@ type HerdrPort interface {
 	AgentWait(ctx context.Context, fence HostFence, session SessionID, target string, until []string, timeoutMS uint64) (HerdrAgentInfo, error)
 	AgentWaitReady(ctx context.Context, fence HostFence, session SessionID, kind, target string, until []string, timeoutMS uint64) (HerdrAgentInfo, error)
 	AgentSendKeys(ctx context.Context, fence HostFence, session SessionID, target string, keys []string) error
-	AgentPrompt(ctx context.Context, fence HostFence, session SessionID, target, text string) error
 
 	WorkspaceList(ctx context.Context, fence HostFence, session SessionID) ([]HerdrWorkspaceInfo, error)
 	WorkspaceGet(ctx context.Context, fence HostFence, session SessionID, workspaceID string) (*HerdrWorkspaceInfo, error)
 	WorkspaceCreate(ctx context.Context, fence HostFence, session SessionID, cwd, label string, env map[string]string) (HerdrWorkspaceInfo, HerdrPaneInfo, error)
-	WorkspaceClose(ctx context.Context, fence HostFence, session SessionID, workspaceID string) error
 
 	TabList(ctx context.Context, fence HostFence, session SessionID, workspaceID string) ([]HerdrTabInfo, error)
 	TabCreate(ctx context.Context, fence HostFence, session SessionID, workspaceID, cwd, label string, env map[string]string) (HerdrPaneInfo, error)

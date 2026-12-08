@@ -12,188 +12,6 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 )
 
-type FakeApiBotPort struct {
-	mu            sync.Mutex
-	log           *CallLog
-	seq           int
-	recoveryReady bool
-	live          map[ports.ApiTurnKey]bool
-	fresh         map[ports.BotID]ports.ApiFreshAvailability
-	completion    ports.ApiRunCompletion
-	err           error
-}
-
-func NewFakeApiBotPort(log *CallLog) *FakeApiBotPort {
-	return &FakeApiBotPort{
-		log:           log,
-		recoveryReady: true,
-		live:          make(map[ports.ApiTurnKey]bool),
-		fresh:         make(map[ports.BotID]ports.ApiFreshAvailability),
-		completion:    ports.ApiRunCompleted,
-	}
-}
-
-func (a *FakeApiBotPort) PortMode() ports.Mode { return ports.ModeReplay }
-
-func (a *FakeApiBotPort) NativeStart(ctx context.Context, botID ports.BotID, mode ports.ApiNativeStartMode) (ports.RunID, error) {
-	if err := ctxErr(ctx); err != nil {
-		return "", err
-	}
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	a.log.Record("api_bot", "native_start", map[string]any{"bot_id": botID, "mode": string(mode)})
-	if a.err != nil {
-		return "", a.err
-	}
-	a.seq++
-	return fmt.Sprintf("api-run-%d", a.seq), nil
-}
-
-func (a *FakeApiBotPort) NativePrompt(ctx context.Context, botID ports.BotID, text, clientRequestID string) (ports.PromptOut, error) {
-	return a.NativePromptTTL(ctx, botID, text, clientRequestID, nil)
-}
-
-func (a *FakeApiBotPort) NativePromptTTL(ctx context.Context, botID ports.BotID, text, clientRequestID string, _ *int64) (ports.PromptOut, error) {
-	if err := ctxErr(ctx); err != nil {
-		return ports.PromptOut{}, err
-	}
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	a.log.Record("api_bot", "native_prompt", map[string]any{"bot_id": botID, "crid": clientRequestID, "text": text})
-	if a.err != nil {
-		return ports.PromptOut{}, a.err
-	}
-	a.seq++
-	return ports.PromptOut{
-		TurnID:    fmt.Sprintf("api-turn-%d", a.seq),
-		MessageID: fmt.Sprintf("api-msg-%d", a.seq),
-		Delivery:  "delivered",
-	}, nil
-}
-
-func (a *FakeApiBotPort) FreshTarget(ctx context.Context, botID ports.BotID) (ports.ApiFreshAvailability, error) {
-	if err := ctxErr(ctx); err != nil {
-		return ports.ApiFreshAvailability{}, err
-	}
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	if a.err != nil {
-		return ports.ApiFreshAvailability{}, a.err
-	}
-	return a.fresh[botID], nil
-}
-
-func (a *FakeApiBotPort) RecoveryReady() bool {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	return a.recoveryReady
-}
-
-func (a *FakeApiBotPort) ExplicitRetire(ctx context.Context, botID ports.BotID, target ports.ApiFreshTarget) (ports.ApiFreshResult, error) {
-	if err := ctxErr(ctx); err != nil {
-		return "", err
-	}
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	a.log.Record("api_bot", "explicit_retire", map[string]any{"bot_id": botID, "session": target.SessionID})
-	if a.err != nil {
-		return "", a.err
-	}
-	return ports.ApiFreshCleared, nil
-}
-
-func (a *FakeApiBotPort) RunBeginStop(ctx context.Context, key ports.ApiRunKey, mode ports.ApiBeginStopMode) (ports.ApiBeginStopResult, error) {
-	if err := ctxErr(ctx); err != nil {
-		return "", err
-	}
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	a.log.Record("api_bot", "run_begin_stop", map[string]any{"bot_id": key.BotID, "run_id": key.RunID, "kind": mode.Kind})
-	if a.err != nil {
-		return "", a.err
-	}
-	return ports.ApiBeginStopStarted, nil
-}
-
-func (a *FakeApiBotPort) TurnSpawnPending(ctx context.Context, key ports.ApiTurnKey) error {
-	if err := ctxErr(ctx); err != nil {
-		return err
-	}
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	a.log.Record("api_bot", "turn_spawn_pending", map[string]any{"turn_id": key.TurnID})
-	return a.err
-}
-
-func (a *FakeApiBotPort) TurnSpawn(ctx context.Context, key ports.ApiTurnKey) error {
-	if err := ctxErr(ctx); err != nil {
-		return err
-	}
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	a.log.Record("api_bot", "turn_spawn", map[string]any{"turn_id": key.TurnID})
-	if a.err != nil {
-		return a.err
-	}
-	if a.live == nil {
-		a.live = make(map[ports.ApiTurnKey]bool)
-	}
-	a.live[key] = true
-	return nil
-}
-
-func (a *FakeApiBotPort) RunCancelAndJoin(ctx context.Context, key ports.ApiTurnKey) (ports.ApiRunCompletion, error) {
-	if err := ctxErr(ctx); err != nil {
-		return "", err
-	}
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	a.log.Record("api_bot", "run_cancel_and_join", map[string]any{"turn_id": key.TurnID})
-	if a.err != nil {
-		return "", a.err
-	}
-	delete(a.live, key)
-	return a.completion, nil
-}
-
-func (a *FakeApiBotPort) TurnInterrupt(ctx context.Context, key ports.ApiTurnKey) (ports.ApiRunCompletion, error) {
-	if err := ctxErr(ctx); err != nil {
-		return "", err
-	}
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	a.log.Record("api_bot", "turn_interrupt", map[string]any{"turn_id": key.TurnID})
-	if a.err != nil {
-		return "", a.err
-	}
-	return a.completion, nil
-}
-
-func (a *FakeApiBotPort) RunStopProof(ctx context.Context, key ports.ApiRunKey) (ports.ApiRunStopProof, error) {
-	if err := ctxErr(ctx); err != nil {
-		return ports.ApiRunStopProof{}, err
-	}
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	a.log.Record("api_bot", "run_stop_proof", map[string]any{"run_id": key.RunID})
-	if a.err != nil {
-		return ports.ApiRunStopProof{}, a.err
-	}
-	return ports.ApiRunStopProof{Confirmed: true, Outcome: a.completion}, nil
-}
-
-func (a *FakeApiBotPort) RunLive(ctx context.Context, key ports.ApiTurnKey) (bool, error) {
-	if err := ctxErr(ctx); err != nil {
-		return false, err
-	}
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	if a.err != nil {
-		return false, a.err
-	}
-	return a.live[key], nil
-}
-
 type FakeJudgeLLM struct {
 	mu        sync.Mutex
 	log       *CallLog
@@ -447,16 +265,29 @@ func (s *FakeSupervisorTurnOps) SetErr(err error) {
 }
 
 func (s *FakeSupervisorTurnOps) StartBot(ctx context.Context, botID ports.BotID) (ports.RunID, error) {
-	return s.StartBotLockedWith(ctx, botID, ports.StartOpts{})
-}
-
-func (s *FakeSupervisorTurnOps) StartBotLockedWith(ctx context.Context, botID ports.BotID, opts ports.StartOpts) (ports.RunID, error) {
 	if err := ctxErr(ctx); err != nil {
 		return "", err
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.log.Record("supervisor_turn_ops", "start_bot_locked_with", map[string]any{"bot_id": botID, "resume_native": opts.ResumeNative})
+	s.log.Record("supervisor_turn_ops", "start_bot", map[string]any{"bot_id": botID})
+	if s.err != nil {
+		return "", s.err
+	}
+	s.seq++
+	return fmt.Sprintf("sup-run-%d", s.seq), nil
+}
+
+func (s *FakeSupervisorTurnOps) StartBotLockedWith(ctx context.Context, guard ports.BotLockGuard, opts ports.StartOpts) (ports.RunID, error) {
+	if err := ctxErr(ctx); err != nil {
+		return "", err
+	}
+	if guard == nil || !guard.Held() {
+		return "", ports.NewPortError(ports.PortInvalidInput, "bot lock guard must be held")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.log.Record("supervisor_turn_ops", "start_bot_locked_with", map[string]any{"bot_id": guard.BotID(), "resume_native": opts.ResumeNative})
 	if s.err != nil {
 		return "", s.err
 	}
@@ -477,13 +308,16 @@ func (s *FakeSupervisorTurnOps) StopBot(ctx context.Context, botID ports.BotID) 
 	return true, nil
 }
 
-func (s *FakeSupervisorTurnOps) StopBotLockedIfIdle(ctx context.Context, botID ports.BotID) (bool, error) {
+func (s *FakeSupervisorTurnOps) StopBotLockedIfIdle(ctx context.Context, guard ports.BotLockGuard) (bool, error) {
 	if err := ctxErr(ctx); err != nil {
 		return false, err
 	}
+	if guard == nil || !guard.Held() {
+		return false, ports.NewPortError(ports.PortInvalidInput, "bot lock guard must be held")
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.log.Record("supervisor_turn_ops", "stop_bot_locked_if_idle", map[string]any{"bot_id": botID})
+	s.log.Record("supervisor_turn_ops", "stop_bot_locked_if_idle", map[string]any{"bot_id": guard.BotID()})
 	if s.err != nil {
 		return false, s.err
 	}
@@ -1138,6 +972,7 @@ type FakeHost struct {
 	DB                *FakeDBContext
 	Clock             *FakeClock
 	BotLock           *FakeBotLock
+	ConfigReader      *FakeConfigReader
 	EventSink         *FakeEventSink
 	TurnEvents        *FakeTurnEvents
 	HostRuntime       *FakeHostRuntime
@@ -1153,7 +988,6 @@ type FakeHost struct {
 	SystemMessages    *FakeSystemMessageWriter
 	BgTasks           *FakeBgTasks
 	RuntimeMeta       *FakeRuntimeMeta
-	ApiBot            *FakeApiBotPort
 	JudgeLLM          *FakeJudgeLLM
 	Maintenance       *FakeMaintenancePort
 	TurnClose         *FakeTurnCloseServices
@@ -1178,6 +1012,7 @@ func NewFakeHost(conn *sql.DB, dataDir string, initialMS ports.UnixMillis) *Fake
 		DB:                NewFakeDBContext(conn),
 		Clock:             NewFakeClock(initialMS),
 		BotLock:           NewFakeBotLock(),
+		ConfigReader:      NewFakeConfigReader(ports.ConfigSnapshot{}),
 		EventSink:         NewFakeEventSink(log),
 		TurnEvents:        NewFakeTurnEvents(log),
 		HostRuntime:       NewFakeHostRuntime(log),
@@ -1193,7 +1028,6 @@ func NewFakeHost(conn *sql.DB, dataDir string, initialMS ports.UnixMillis) *Fake
 		SystemMessages:    NewFakeSystemMessageWriter(log),
 		BgTasks:           &FakeBgTasks{},
 		RuntimeMeta:       NewFakeRuntimeMeta(dataDir),
-		ApiBot:            NewFakeApiBotPort(log),
 		JudgeLLM:          NewFakeJudgeLLM(log),
 		Maintenance:       &FakeMaintenancePort{},
 		TurnClose:         NewFakeTurnCloseServices(log),
@@ -1218,6 +1052,7 @@ func (h *FakeHost) RuntimeSet() *ports.RuntimeSet {
 		DBContext:          h.DB,
 		Clock:              h.Clock,
 		BotLock:            h.BotLock,
+		ConfigReader:       h.ConfigReader,
 		EventSink:          h.EventSink,
 		TurnEvents:         h.TurnEvents,
 		HostRuntime:        h.HostRuntime,
@@ -1234,7 +1069,6 @@ func (h *FakeHost) RuntimeSet() *ports.RuntimeSet {
 		SystemMessages:     h.SystemMessages,
 		BgTasks:            h.BgTasks,
 		RuntimeMeta:        h.RuntimeMeta,
-		ApiBot:             h.ApiBot,
 		JudgeLLM:           h.JudgeLLM,
 		Maintenance:        h.Maintenance,
 		TurnClose:          h.TurnClose,

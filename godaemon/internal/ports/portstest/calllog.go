@@ -3,7 +3,6 @@ package portstest
 import (
 	"context"
 	"sync"
-	"sync/atomic"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 )
@@ -17,7 +16,7 @@ type CallEntry struct {
 
 type CallLog struct {
 	mu      sync.Mutex
-	seq     atomic.Uint64
+	seq     uint64
 	entries []CallEntry
 }
 
@@ -29,7 +28,6 @@ func (l *CallLog) Record(port, method string, detail map[string]any) uint64 {
 	if l == nil {
 		return 0
 	}
-	n := l.seq.Add(1)
 	var cp map[string]any
 	if len(detail) > 0 {
 		cp = make(map[string]any, len(detail))
@@ -38,6 +36,8 @@ func (l *CallLog) Record(port, method string, detail map[string]any) uint64 {
 		}
 	}
 	l.mu.Lock()
+	l.seq++
+	n := l.seq
 	l.entries = append(l.entries, CallEntry{
 		Seq:    n,
 		Port:   port,
