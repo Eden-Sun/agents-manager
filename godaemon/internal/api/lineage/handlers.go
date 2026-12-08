@@ -13,6 +13,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumjson"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/promptcache"
 )
 
 type call struct {
@@ -83,9 +84,10 @@ func (c call) syncTokens(homes []string, session *Session) {
 		if path == "" {
 			continue
 		}
-		if total, contextTokens, ok := readRolloutTokens(path); ok {
+		if total, contextTokens, ok := promptcache.ReadRolloutTokens(path); ok {
+			recordSessionTotal(session.SessionID, total)
 			if _, e := write(c, func(ctx context.Context, tx *sql.Tx) (bool, error) {
-				return recordRolloutInTx(ctx, tx, c.projectID, session.SessionID, total, contextTokens)
+				return recordRolloutInTx(ctx, tx, c.projectID, session.SessionID, usage{total.Input, total.Cached, total.Output}, contextTokens)
 			}); e != nil {
 				slog.Warn("lineage rollout token 回寫失敗", "error", e)
 			}

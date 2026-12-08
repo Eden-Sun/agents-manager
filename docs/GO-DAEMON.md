@@ -130,6 +130,19 @@ Go 入口（`server.New`）對 Rust 的 URI 解析器不收的 request target �
 - P2 的 `deps.EmitAfterCommit` → `/internal/emit`：`*eventbus.Bus` 的 `Emit(ctx, kind, payload) error` 與 `*deps.Emitter` 同簽名。切換時把 `deps.configuredEmitter` 改成這個方法的介面、`SetEmitter` 傳 `Bus`。要一併搬的 Rust 副作用：`bot_read_seen` 不是 WS 事件（呼叫 `webpush::on_bot_read`）、`kind_prefs_changed` 之後呼叫 `upstream_update::refresh_now`。
 - 只能在 `/ws` 與所有事件來源都在 Go 時切：兩個行程各有自己的 seq 與 ring，分開發會漏事件。
 
+## P3 時間／版本解析與 codex 讀數（`internal/rstime`、`internal/promptcache`，P3-1b）
+
+- Rust 會解析的時間字串一律用 `rstime.ParseRFC3339`（對齊 chrono `parse_from_rfc3339`：接受小寫 `t`／`z`、空格分隔、`:60` 閏秒、`U+2212`；拒絕單位數欄位、逗號小數、24 小時以上的偏移）。版本字串一律用 `rstime.ParseVersion`（對齊 `changelog::parse_version`，各段可帶 `+`）。
+- 對照 fixture `godaemon/internal/{rstime,promptcache}/testdata/rust.json` 由 Go 測試與 `crates/am-base/src/go_fixtures.rs` 各自斷言；加案例時只寫 `group`／`in`，Rust 測試的失敗訊息會印出重產的整份檔案。
+- 遮罩後的 `status_json` 用 `serdejson.Marshal` 輸出，fixture 逐位元組比對。
+
+組裝端契約：
+
+- 每個 daemon 只有一個 `promptcache.Store`，就是 `cacheclock.Clock.PromptCache()`；refresh、投影、lineage 回填與 keep-warm 共用它，掃除走 `cacheclock.Clock.RetainRuns`。
+- 巡邏呼叫 `promptcache.Refresher.RefreshCodex`：先把累計寫回 lineage（`lineage.TokenWriter`），再依 `changed` 發 `bot_status`。非本機的呼叫端用 `Store.SpawnRemoteOnce` 包起來。
+- 啟動時 `lineage.SetSessionTotals(store)`，lineage create／advance 讀到 rollout 後回填同一個 Store。
+- 遠端讀取節流用注入的 `ports.Clock`。
+
 ## P3 核心窄介面（`internal/ports` 與 `internal/ports/portstest`）
 
 `godaemon/internal/ports` 是 P3 狀態機的共用契約層（只依賴 Go 標準庫，零循環依賴）。所有測試與回放替身置於子套件 `godaemon/internal/ports/portstest`，避免 fake 進正式 binary 或被正式組裝誤引。取消錯誤一律透過 `PortError.Cause`／`TurnError.Cause`／`LcError.Cause` 與 `Unwrap()` 保留原始 `context.Canceled`／`context.DeadlineExceeded`。

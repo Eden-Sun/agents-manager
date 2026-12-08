@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports/portstest"
 )
 
 func offsetOf(p *uint64) int64 {
@@ -21,12 +22,9 @@ func remoteChunk(text string, next uint64) (ports.RemoteRollout, bool) {
 	return ports.RemoteRollout{Text: text, Next: next}, true
 }
 
-func (s *Store) ageRemote(runID string) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if e := s.entries[runID]; e != nil {
-		e.remoteAt = e.remoteAt.Add(-RemoteEvery)
-	}
+func newStore() (*Store, *portstest.FakeClock) {
+	clock := portstest.NewFakeClock(0)
+	return New(clock), clock
 }
 
 func (s *Store) readingState(runID string) (uint64, int64, bool) {
@@ -54,7 +52,7 @@ func (g *goSpawner) Go(ctx context.Context, _ string, fn func(context.Context)) 
 }
 
 func TestCodexContextPctIsTheLastRequestOverTheWindow(t *testing.T) {
-	s := New()
+	s, _ := newStore()
 	run := "r-codex-ctx-pct"
 	if _, ok := s.CodexContextPct(run); ok {
 		t.Fatal("還沒讀到 rollout")
@@ -74,7 +72,7 @@ func TestCodexContextPctIsTheLastRequestOverTheWindow(t *testing.T) {
 }
 
 func TestRetainRunsForgetsFinishedRuns(t *testing.T) {
-	s := New()
+	s, _ := newStore()
 	s.entries["r-retain-pc"] = &entry{}
 	s.entries["other"] = &entry{}
 	s.RetainRuns([]string{"other"})
@@ -87,7 +85,7 @@ func TestRetainRunsForgetsFinishedRuns(t *testing.T) {
 }
 
 func TestRecordSessionTotalUpdatesEveryRunOfThatSession(t *testing.T) {
-	s := New()
+	s, _ := newStore()
 	s.entries["a"] = &entry{sessionID: "s1"}
 	s.entries["b"] = &entry{sessionID: "s1"}
 	s.entries["c"] = &entry{sessionID: "s2"}
@@ -101,7 +99,7 @@ func TestRecordSessionTotalUpdatesEveryRunOfThatSession(t *testing.T) {
 }
 
 func TestRemoteCodexReadsOnATimerAndResumesFromTheOffset(t *testing.T) {
-	s := New()
+	s, clock := newStore()
 	run := "r-remote-timer"
 	lines := strings.Split(rollout, "\n")
 	two := lines[2] + "\n"
@@ -129,7 +127,7 @@ func TestRemoteCodexReadsOnATimerAndResumesFromTheOffset(t *testing.T) {
 		t.Fatalf("節流間隔內不讀：changed=%v calls=%d", changed, len(calls))
 	}
 
-	s.ageRemote(run)
+	clock.Advance(RemoteEvery)
 	n := uint64(len(two))
 	changed, _ = s.RefreshRemote(ctx, run, "s1", func(_ context.Context, off *uint64, _ uint64) (ports.RemoteRollout, bool) {
 		record(off)
@@ -142,7 +140,7 @@ func TestRemoteCodexReadsOnATimerAndResumesFromTheOffset(t *testing.T) {
 		t.Fatalf("state = %d %d", off, ctxTok)
 	}
 
-	s.ageRemote(run)
+	clock.Advance(RemoteEvery)
 	s.RefreshRemote(ctx, run, "s1", func(_ context.Context, off *uint64, _ uint64) (ports.RemoteRollout, bool) {
 		record(off)
 		return ports.RemoteRollout{}, false
@@ -158,7 +156,7 @@ func TestRemoteCodexReadsOnATimerAndResumesFromTheOffset(t *testing.T) {
 		t.Fatalf("失敗後退避中不再讀：calls=%d", len(calls))
 	}
 
-	s.ageRemote(run)
+	clock.Advance(RemoteEvery)
 	total := n + uint64(len(three))
 	changed, _ = s.RefreshRemote(ctx, run, "s1", func(_ context.Context, off *uint64, _ uint64) (ports.RemoteRollout, bool) {
 		record(off)
@@ -181,7 +179,7 @@ func TestRemoteCodexReadsOnATimerAndResumesFromTheOffset(t *testing.T) {
 }
 
 func TestRemoteCodexFollowsTheOffsetTheReaderReturnsAfterARotation(t *testing.T) {
-	s := New()
+	s, clock := newStore()
 	run := "r-remote-rotate"
 	lines := strings.Split(rollout, "\n")
 	big := lines[2] + "\n" + lines[3] + "\n"
@@ -189,7 +187,7 @@ func TestRemoteCodexFollowsTheOffsetTheReaderReturnsAfterARotation(t *testing.T)
 	s.RefreshRemote(ctx, run, "s1", func(_ context.Context, _ *uint64, _ uint64) (ports.RemoteRollout, bool) {
 		return remoteChunk(big, uint64(len(big)))
 	})
-	s.ageRemote(run)
+	clock.Advance(RemoteEvery)
 	short := lines[2] + "\n"
 	s.RefreshRemote(ctx, run, "s1", func(_ context.Context, _ *uint64, _ uint64) (ports.RemoteRollout, bool) {
 		return remoteChunk(short, uint64(len(short)))
@@ -200,7 +198,7 @@ func TestRemoteCodexFollowsTheOffsetTheReaderReturnsAfterARotation(t *testing.T)
 }
 
 func TestASlowRemoteReadNeverHoldsThePatrolAndIsNeverDoubled(t *testing.T) {
-	s := New()
+	s, _ := newStore()
 	sp := &goSpawner{}
 	run := "r-remote-inflight"
 	gate := make(chan struct{})
@@ -223,7 +221,7 @@ func TestASlowRemoteReadNeverHoldsThePatrolAndIsNeverDoubled(t *testing.T) {
 }
 
 func TestTheFirstRemoteReadIsTheContextCapAndAMissingTokenCountLooksBackOnce(t *testing.T) {
-	s := New()
+	s, clock := newStore()
 	run := "r-remote-wide"
 	lines := strings.Split(rollout, "\n")
 	two := lines[2] + "\n"
@@ -251,7 +249,7 @@ func TestTheFirstRemoteReadIsTheContextCapAndAMissingTokenCountLooksBackOnce(t *
 	if off, ctxTok, _ := s.readingState(run); off != uint64(len(two)) || ctxTok != 13547 {
 		t.Fatalf("state = %d %d", off, ctxTok)
 	}
-	s.ageRemote(run)
+	clock.Advance(RemoteEvery)
 	s.RefreshRemote(ctx, run, "s1", func(_ context.Context, off *uint64, capBytes uint64) (ports.RemoteRollout, bool) {
 		calls = append(calls, call{offsetOf(off), capBytes})
 		return remoteChunk(filler, uint64(len(two)+len(filler)))
@@ -265,7 +263,7 @@ func TestTheFirstRemoteReadIsTheContextCapAndAMissingTokenCountLooksBackOnce(t *
 }
 
 func TestATimedOutRemoteReadNeverEscalatesToTheWideRead(t *testing.T) {
-	s := New()
+	s, clock := newStore()
 	run := "r-remote-timeout"
 	ctx := context.Background()
 	var calls []uint64
@@ -274,7 +272,7 @@ func TestATimedOutRemoteReadNeverEscalatesToTheWideRead(t *testing.T) {
 			calls = append(calls, capBytes)
 			return ports.RemoteRollout{}, false
 		})
-		s.ageRemote(run)
+		clock.Advance(RemoteEvery)
 	}
 	if len(calls) != 3 {
 		t.Fatalf("calls = %v", calls)
@@ -287,7 +285,7 @@ func TestATimedOutRemoteReadNeverEscalatesToTheWideRead(t *testing.T) {
 }
 
 func TestALocalCodexRunReadsItsOwnRolloutAndTheTotalsSyncOnce(t *testing.T) {
-	s := New()
+	s, _ := newStore()
 	ctx := context.Background()
 	path := t.TempDir() + "/rollout-local-sess.jsonl"
 	writeFile(t, path, rollout)

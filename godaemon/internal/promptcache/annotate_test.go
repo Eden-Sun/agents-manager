@@ -2,6 +2,7 @@ package promptcache
 
 import (
 	"encoding/json"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports/portstest"
 	"testing"
 	"time"
 )
@@ -9,7 +10,7 @@ import (
 var annotateNow = time.Date(2026, 9, 28, 15, 0, 0, 0, time.UTC)
 
 func TestClaudeWithoutPromptCacheHasNoneAndWithItHasTheSlimReading(t *testing.T) {
-	s := New()
+	s := New(portstest.NewFakeClock(0))
 	old := map[string]any{"id": "r-old", "status_json": `{"context_window":{"used_percentage":5}}`}
 	s.Annotate(old, "claude", annotateNow, nil)
 	if old["prompt_cache"] != nil {
@@ -24,7 +25,7 @@ func TestClaudeWithoutPromptCacheHasNoneAndWithItHasTheSlimReading(t *testing.T)
 }
 
 func TestGrokAndNoRunCarryNothing(t *testing.T) {
-	s := New()
+	s := New(portstest.NewFakeClock(0))
 	run := map[string]any{"id": "r-grok", "status_json": statusSample}
 	s.Annotate(run, "grok", annotateNow, nil)
 	if run["prompt_cache"] != nil {
@@ -34,7 +35,7 @@ func TestGrokAndNoRunCarryNothing(t *testing.T) {
 }
 
 func TestResumedOrCompactedZeroRedrawIsUnknownNotZeroPercent(t *testing.T) {
-	s := New()
+	s := New(portstest.NewFakeClock(0))
 	raw := `{"session_id":"s1","_agm_context_invalidated":"s1","context_window":{"used_percentage":0,"total_input_tokens":0,"context_window_size":1000000,"current_usage":{"input_tokens":0}},"prompt_cache":{"warm":true,"ttl":"1h"}}`
 	run := map[string]any{"id": "r-lead", "status_json": raw}
 	s.Annotate(run, "claude", annotateNow, nil)
@@ -65,7 +66,7 @@ func TestResumedOrCompactedZeroRedrawIsUnknownNotZeroPercent(t *testing.T) {
 }
 
 func TestARealReadingAfterTheBoundaryIsShownAsIs(t *testing.T) {
-	s := New()
+	s := New(portstest.NewFakeClock(0))
 	real := `{"session_id":"s1","_agm_context_invalidated":"s1","context_window":{"used_percentage":15,"total_input_tokens":150000,"context_window_size":1000000},"prompt_cache":{"warm":true,"ttl":"1h"}}`
 	run := map[string]any{"id": "r-real", "status_json": real}
 	s.Annotate(run, "claude", annotateNow, nil)
@@ -78,7 +79,7 @@ func TestARealReadingAfterTheBoundaryIsShownAsIs(t *testing.T) {
 }
 
 func TestCodexAnnotateUsesTheRememberedRolloutReading(t *testing.T) {
-	s := New()
+	s := New(portstest.NewFakeClock(0))
 	u, _ := LastTokenCount(rollout)
 	s.entries["r-codex-annotate"] = &entry{sessionID: "s", usage: &u}
 	run := map[string]any{"id": "r-codex-annotate"}

@@ -1,14 +1,15 @@
 package promptcache
 
 import (
-	"bytes"
 	"encoding/json"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
 
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/triageledger"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/rstime"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
 )
 
 const ContextUnknownKey = "_agm_context_unknown"
@@ -17,6 +18,18 @@ var claudePctLegacyBelow = []uint64{2, 1, 336}
 
 func pct1(n float64) float64 {
 	return math.Round(n*10) / 10
+}
+
+func saturatingInt64(f float64) int64 {
+	switch {
+	case math.IsNaN(f):
+		return 0
+	case f >= math.MaxInt64:
+		return math.MaxInt64
+	case f <= math.MinInt64:
+		return math.MinInt64
+	}
+	return int64(f)
 }
 
 func optional[T any](v T, ok bool) any {
@@ -33,34 +46,16 @@ func ptrAny[T any](p *T) any {
 	return *p
 }
 
-func compareVersions(a, b []uint64) int {
-	for i := 0; i < len(a) && i < len(b); i++ {
-		if a[i] != b[i] {
-			if a[i] < b[i] {
-				return -1
-			}
-			return 1
-		}
-	}
-	switch {
-	case len(a) < len(b):
-		return -1
-	case len(a) > len(b):
-		return 1
-	}
-	return 0
-}
-
 func ClaudePctIsLegacy(status map[string]any) bool {
 	version, ok := status["version"].(string)
 	if !ok {
 		return true
 	}
-	parts, ok := triageledger.ParseVersion(version)
+	parts, ok := rstime.ParseVersion(version)
 	if !ok {
 		return true
 	}
-	return compareVersions(parts, claudePctLegacyBelow) < 0
+	return slices.Compare(parts, claudePctLegacyBelow) < 0
 }
 
 func ttlSecsOf(v any) *int64 {
@@ -142,7 +137,7 @@ func FromStatusline(statusJSON string) map[string]any {
 	}
 	var reversed *int64
 	if legacy && hasPct && size != nil {
-		r := int64(math.Round(pct / 100.0 * float64(*size)))
+		r := saturatingInt64(math.Round(pct / 100.0 * float64(*size)))
 		reversed = &r
 	}
 	var tokens *int64
@@ -162,8 +157,9 @@ func FromStatusline(statusJSON string) map[string]any {
 		}
 	}
 	if contextPct == nil && legacy && hasPct {
-		p := pct1(pct)
-		contextPct = &p
+		if p := pct1(pct); !math.IsInf(p, 0) {
+			contextPct = &p
+		}
 	}
 	var lastMiss any
 	if s, ok := pc["last_miss_cause"].(string); ok {
@@ -255,11 +251,6 @@ func MaskInvalidatedContext(raw string) (string, bool) {
 	ctx["total_input_tokens"] = nil
 	delete(ctx, "current_usage")
 	v[ContextUnknownKey] = true
-	var b bytes.Buffer
-	enc := json.NewEncoder(&b)
-	enc.SetEscapeHTML(false)
-	if err := enc.Encode(v); err != nil {
-		return "", false
-	}
-	return strings.TrimSuffix(b.String(), "\n"), true
+	out, err := serdejson.MarshalString(v)
+	return out, err == nil
 }

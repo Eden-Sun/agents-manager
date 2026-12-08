@@ -11,7 +11,7 @@ func annotateRun(id, status string) map[string]any {
 }
 
 func TestAnnotateAddsBothFieldsForClaude(t *testing.T) {
-	c := New(fakeWindows{})
+	c := New(fakeWindows{}, testClock())
 	run := annotateRun("r-annotate", "idle")
 	c.Annotate(run, "claude", done("2026-10-04T11:00:00Z"), testNowTime)
 	if run["last_api_at"] != "2026-10-04T11:00:00.000Z" {
@@ -32,7 +32,7 @@ func TestAnnotateAddsBothFieldsForClaude(t *testing.T) {
 }
 
 func TestAnnotateNeverCarriesACountdownForGrok(t *testing.T) {
-	c := New(fakeWindows{})
+	c := New(fakeWindows{}, testClock())
 	run := annotateRun("r-grok", "idle")
 	c.Annotate(run, "grok", done(testNow), testNowTime)
 	if run["last_api_at"] != nil || run["cache_ttl_secs"] != nil {
@@ -42,7 +42,7 @@ func TestAnnotateNeverCarriesACountdownForGrok(t *testing.T) {
 }
 
 func TestAnnotateCodexHasActivityButNoTTL(t *testing.T) {
-	c := New(fakeWindows{})
+	c := New(fakeWindows{}, testClock())
 	run := annotateRun("r-codex", "idle")
 	c.Annotate(run, "codex", &LastTurn{Status: "completed", CompletedAt: sp("2026-10-04T11:00:00.000Z"), CompactedAt: sp("2026-10-04T11:30:00.000Z")}, testNowTime)
 	if run["last_api_at"] != "2026-10-04T11:00:00.000Z" {
@@ -54,7 +54,7 @@ func TestAnnotateCodexHasActivityButNoTTL(t *testing.T) {
 }
 
 func TestManualAndWarmCompactionStopTheCountdown(t *testing.T) {
-	c := New(fakeWindows{})
+	c := New(fakeWindows{}, testClock())
 	last := &LastTurn{Status: "completed", CompletedAt: sp("2026-10-04T10:05:00.000Z"), CompactedAt: sp("2026-10-04T11:00:00.000Z")}
 	run := annotateRun("r-compact", "idle")
 	c.Annotate(run, "claude", last, testNowTime)
@@ -80,7 +80,7 @@ func TestManualAndWarmCompactionStopTheCountdown(t *testing.T) {
 }
 
 func TestSystemCompactionMovesTheClockWithoutStoppingTheCountdown(t *testing.T) {
-	c := New(fakeWindows{})
+	c := New(fakeWindows{}, testClock())
 	last := &LastTurn{Status: "completed", CompletedAt: sp("2026-10-04T10:05:00.000Z"), SystemCompactedAt: sp("2026-10-04T11:00:00.000Z")}
 	idle := annotateRun("r-sys-idle", "idle")
 	c.Annotate(idle, "claude", last, testNowTime)
@@ -93,7 +93,7 @@ func TestSystemCompactionMovesTheClockWithoutStoppingTheCountdown(t *testing.T) 
 }
 
 func TestInTurnAutoCompactionCountsFromTheTurnEnd(t *testing.T) {
-	c := New(fakeWindows{})
+	c := New(fakeWindows{}, testClock())
 	last := &LastTurn{Status: "completed", CompletedAt: sp("2026-10-04T11:00:10.022Z"), SystemCompactedAt: sp("2026-10-04T11:00:10.000Z")}
 	run := annotateRun("r-auto", "idle")
 	c.Annotate(run, "claude", last, testNowTime)
@@ -108,14 +108,14 @@ func TestInTurnAutoCompactionCountsFromTheTurnEnd(t *testing.T) {
 func TestWorkingRunIsHotUnlessAKeepWarmWindowIsOpen(t *testing.T) {
 	last := done("2026-10-04T10:00:00.000Z")
 
-	cold := New(fakeWindows{})
+	cold := New(fakeWindows{}, testClock())
 	hot := annotateRun("r-hot", "working")
 	cold.Annotate(hot, "claude", last, testNowTime)
 	if hot["last_api_at"] != testNow {
 		t.Fatalf("working 且沒有保溫窗口：應為現在，got %v", hot["last_api_at"])
 	}
 
-	warm := New(fakeWindows{window: map[string]bool{"r-warm": true}})
+	warm := New(fakeWindows{window: map[string]bool{"r-warm": true}}, testClock())
 	run := annotateRun("r-warm", "working")
 	warm.Annotate(run, "claude", last, testNowTime)
 	if run["last_api_at"] != "2026-10-04T10:00:00.000Z" {
@@ -127,7 +127,7 @@ func TestWorkingRunIsHotUnlessAKeepWarmWindowIsOpen(t *testing.T) {
 }
 
 func TestAnnotateReadsTheStatuslineLedger(t *testing.T) {
-	c := New(fakeWindows{})
+	c := New(fakeWindows{}, testClock())
 	c.OnAgyTranscript("r-agy", "2026-10-04T11:45:00.000Z")
 	run := annotateRun("r-agy", "idle")
 	c.Annotate(run, "agy", done("2026-10-04T11:00:00.000Z"), testNowTime)
@@ -140,7 +140,7 @@ func TestAnnotateReadsTheStatuslineLedger(t *testing.T) {
 }
 
 func TestAnnotateReplacesAStaleFieldWhenNoTurnIsKnown(t *testing.T) {
-	c := New(fakeWindows{})
+	c := New(fakeWindows{}, testClock())
 	run := annotateRun("r-none", "idle")
 	run["last_api_at"] = "stale"
 	c.Annotate(run, "claude", nil, testNowTime)
@@ -150,7 +150,7 @@ func TestAnnotateReplacesAStaleFieldWhenNoTurnIsKnown(t *testing.T) {
 }
 
 func TestAnnotateEndsWithThePromptCacheReadingOfACodexRun(t *testing.T) {
-	c := New(fakeWindows{})
+	c := New(fakeWindows{}, testClock())
 	path := t.TempDir() + "/rollout-codex-annotate.jsonl"
 	line := `{"timestamp":"2026-10-04T11:00:00.000Z","type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":9000,"cached_input_tokens":8000,"output_tokens":100},"last_token_usage":{"input_tokens":4000,"cached_input_tokens":3000,"output_tokens":50},"model_context_window":200000}}}` + "\n"
 	if err := os.WriteFile(path, []byte(line), 0o600); err != nil {

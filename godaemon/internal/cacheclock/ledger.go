@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"sync"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/promptcache"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/rstime"
 )
 
 type KeepWarmWindows interface {
@@ -21,11 +23,11 @@ type Clock struct {
 	pc         *promptcache.Store
 }
 
-func New(kw KeepWarmWindows) *Clock {
+func New(kw KeepWarmWindows, clock ports.Clock) *Clock {
 	if kw == nil {
 		panic("cacheclock: KeepWarmWindows 不能是 nil")
 	}
-	return &Clock{kw: kw, statusline: map[string]string{}, received: map[string]string{}, pc: promptcache.New()}
+	return &Clock{kw: kw, statusline: map[string]string{}, received: map[string]string{}, pc: promptcache.New(clock)}
 }
 
 func (c *Clock) OnStatusline(runID string, old, next *string, at string) bool {
@@ -65,21 +67,22 @@ func (c *Clock) StatuslineReceivedAt(runID string) *string {
 }
 
 func (c *Clock) OnAgyTranscript(runID, at string) {
-	n, ok := parseTS(at)
+	n, ok := rstime.ParseRFC3339(at)
 	if !ok {
 		return
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if old, has := c.statusline[runID]; has {
-		if o, ok := parseTS(old); ok && !n.After(o) {
+		if o, ok := rstime.ParseRFC3339(old); ok && n.Compare(o) <= 0 {
 			return
 		}
 	}
-	c.statusline[runID] = isoAt(n)
+	c.statusline[runID] = n.ISOMillis()
 }
 
 func (c *Clock) RetainRuns(active []string) {
+	c.pc.RetainRuns(active)
 	keep := make(map[string]struct{}, len(active))
 	for _, id := range active {
 		keep[id] = struct{}{}

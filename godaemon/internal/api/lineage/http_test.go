@@ -15,9 +15,11 @@ import (
 	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/apierr"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/lineage"
 	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/projects"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/promptcache"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/routes"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/testdb"
 )
@@ -298,7 +300,20 @@ func TestCreateReadsRolloutTokensFromTheIdentityHome(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(day, "rollout-x-roll-1.jsonl"), []byte(line+filler+`{"type":"half"`), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	totals := &spyTotals{}
+	lineage.SetSessionTotals(totals)
+	t.Cleanup(func() { lineage.SetSessionTotals(nil) })
 	out := f.ok("POST", "p1/lineage", `{"line":"web","session_id":"roll-1"}`)
+	totals.expect(t, "roll-1", 50000)
+	next := filepath.Join(home, ".codex", "sessions", "2026", "11", "21", "rollout-x-roll-3.jsonl")
+	if err := os.MkdirAll(filepath.Dir(next), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(next, []byte(line), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	f.ok("POST", "p1/lineage/advance", `{"line":"web","session_id":"roll-3"}`)
+	totals.expect(t, "roll-3", 50000)
 	want(t, out, "session.input_tokens", float64(50000), "session.cached_input_tokens", float64(40000), "session.output_tokens", float64(1500), "session.context_tokens", float64(12000))
 }
 
@@ -321,5 +336,21 @@ func TestWriteErrorsMapToRetryable503(t *testing.T) {
 	}
 	if e := apierr.FromWrite(db.ErrWriteTxBudget); e.Status != 503 || e.RetryAfter != "1" {
 		t.Fatal(e)
+	}
+}
+
+type spyTotals struct {
+	session string
+	total   promptcache.CodexTotalUsage
+}
+
+func (s *spyTotals) RecordSessionTotal(session string, total promptcache.CodexTotalUsage) {
+	s.session, s.total = session, total
+}
+
+func (s *spyTotals) expect(t *testing.T, session string, input int64) {
+	t.Helper()
+	if s.session != session || s.total.Input != input {
+		t.Fatal(s.session, s.total)
 	}
 }

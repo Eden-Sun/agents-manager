@@ -31,19 +31,23 @@ type entry struct {
 	offset          uint64
 	usage           *CodexUsage
 	total           *CodexTotalUsage
-	remoteAt        time.Time
+	remoteAt        ports.MonoTime
 	hasRemoteAt     bool
 	remoteWideTried bool
 }
 
 type Store struct {
+	clock    ports.Clock
 	mu       sync.Mutex
 	entries  map[string]*entry
 	inflight map[string]struct{}
 }
 
-func New() *Store {
-	return &Store{entries: map[string]*entry{}, inflight: map[string]struct{}{}}
+func New(clock ports.Clock) *Store {
+	if clock == nil {
+		panic("promptcache: clock 不能是 nil")
+	}
+	return &Store{clock: clock, entries: map[string]*entry{}, inflight: map[string]struct{}{}}
 }
 
 func (s *Store) entryLocked(runID string) *entry {
@@ -162,11 +166,11 @@ func (s *Store) RefreshRemote(ctx context.Context, runID, sessionID string, read
 	if e.sessionID != sessionID {
 		*e = entry{sessionID: sessionID}
 	}
-	if e.hasRemoteAt && time.Since(e.remoteAt) < RemoteEvery {
+	if e.hasRemoteAt && s.clock.Since(e.remoteAt) < RemoteEvery {
 		s.mu.Unlock()
 		return false, nil
 	}
-	e.remoteAt = time.Now()
+	e.remoteAt = s.clock.MonoNow()
 	e.hasRemoteAt = true
 	var offset *uint64
 	if e.offset > 0 {

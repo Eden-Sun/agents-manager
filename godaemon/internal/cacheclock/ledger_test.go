@@ -1,6 +1,14 @@
 package cacheclock
 
-import "testing"
+import (
+	"context"
+	"os"
+	"testing"
+
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports/portstest"
+)
+
+func testClock() *portstest.FakeClock { return portstest.NewFakeClock(0) }
 
 type fakeWindows struct {
 	window map[string]bool
@@ -19,7 +27,7 @@ func eq(t *testing.T, what string, got *string, want string) {
 }
 
 func TestAgyTranscriptTimeOnlyMovesForward(t *testing.T) {
-	c := New(fakeWindows{})
+	c := New(fakeWindows{}, testClock())
 	c.OnAgyTranscript("agy-run-1", "2026-10-04T10:00:00.000Z")
 	c.OnAgyTranscript("agy-run-1", "2026-10-04T09:00:00.000Z")
 	eq(t, "舊紀錄不倒退", c.StatuslineAt("agy-run-1"), "2026-10-04T10:00:00.000Z")
@@ -33,7 +41,7 @@ func TestStatuslineCountsOnlyWhenTheAPIFingerprintMoves(t *testing.T) {
 	a := `{"cost":{"total_api_duration_ms":100},"context_window":{"total_output_tokens":5},"status_line":"x"}`
 	redraw := `{"cost":{"total_api_duration_ms":100},"context_window":{"total_output_tokens":5},"session_name":"改名"}`
 	b := `{"cost":{"total_api_duration_ms":180},"context_window":{"total_output_tokens":9}}`
-	c := New(fakeWindows{})
+	c := New(fakeWindows{}, testClock())
 	run := "r-statusline-fp"
 	if c.OnStatusline(run, nil, sp(a), "2026-10-04T11:00:00.000Z") {
 		t.Fatal("沒有舊值不算")
@@ -63,7 +71,7 @@ func TestStatuslineIgnoresWhenAKeepWarmWindowIsOpen(t *testing.T) {
 		"window": {window: map[string]bool{"r": true}},
 		"echo":   {echo: map[string]bool{"r": true}},
 	} {
-		c := New(w)
+		c := New(w, testClock())
 		if c.OnStatusline("r", sp(a), sp(b), testNow) {
 			t.Fatalf("%s 開著時不記帳", name)
 		}
@@ -74,7 +82,7 @@ func TestStatuslineIgnoresWhenAKeepWarmWindowIsOpen(t *testing.T) {
 }
 
 func TestStatuslineReceivedIsRecordedAndRetained(t *testing.T) {
-	c := New(fakeWindows{})
+	c := New(fakeWindows{}, testClock())
 	c.OnStatuslineReceived("r1", "2026-10-04T11:00:00.000Z")
 	c.OnStatuslineReceived("r2", "2026-10-04T11:00:00.000Z")
 	c.OnAgyTranscript("r1", "2026-10-04T11:00:00.000Z")
@@ -94,5 +102,22 @@ func TestNewRejectsNilWindows(t *testing.T) {
 			t.Fatal("KeepWarmWindows 是 nil 時應 panic")
 		}
 	}()
-	New(nil)
+	New(nil, testClock())
+}
+
+func TestRetainRunsAlsoSweepsTheSharedPromptCacheStore(t *testing.T) {
+	c := New(fakeWindows{}, testClock())
+	path := t.TempDir() + "/rollout.jsonl"
+	line := `{"timestamp":"2026-11-21T10:00:00Z","type":"event_msg","payload":{"type":"token_count","info":{"last_token_usage":{"input_tokens":3},"model_context_window":100}}}` + "\n"
+	if err := os.WriteFile(path, []byte(line), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	c.PromptCache().RefreshLocal(context.Background(), "gone", "s", func(context.Context) (string, bool) { return path, true })
+	if _, ok := c.PromptCache().CodexContextPct("gone"); !ok {
+		t.Fatal("讀數沒進 store")
+	}
+	c.RetainRuns(nil)
+	if _, ok := c.PromptCache().CodexContextPct("gone"); ok {
+		t.Fatal("結束的 run 沒清掉")
+	}
 }

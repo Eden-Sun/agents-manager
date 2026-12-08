@@ -92,6 +92,8 @@ pub mod runtime_policy;
 pub mod private_files;
 pub mod probe_ws;
 pub mod prompt_cache;
+#[cfg(test)]
+mod go_fixtures;
 pub mod prompt_suggestion;
 pub mod quota;
 pub mod quota_agy;

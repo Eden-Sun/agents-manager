@@ -1,12 +1,10 @@
 package lineage
 
 import (
-	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -17,9 +15,7 @@ import (
 )
 
 const (
-	tailBytes     = 256 * 1024
-	backwardBytes = 32 * 1024 * 1024
-	localHost     = "local"
+	localHost = "local"
 )
 
 type usage struct {
@@ -162,101 +158,4 @@ func sessionLog(codexHome, sessionID string) string {
 		}
 	}
 	return ""
-}
-
-func parseTokenCount(line []byte) (total *usage, contextTokens int64, ok bool) {
-	if !bytes.Contains(line, []byte(`"token_count"`)) {
-		return nil, 0, false
-	}
-	var v struct {
-		Type      string  `json:"type"`
-		Timestamp *string `json:"timestamp"`
-		Payload   struct {
-			Type string `json:"type"`
-			Info *struct {
-				Last   map[string]json.RawMessage `json:"last_token_usage"`
-				Total  map[string]json.RawMessage `json:"total_token_usage"`
-				Window json.RawMessage            `json:"model_context_window"`
-			} `json:"info"`
-		} `json:"payload"`
-	}
-	if json.Unmarshal(line, &v) != nil || v.Type != "event_msg" || v.Payload.Type != "token_count" || v.Payload.Info == nil || v.Timestamp == nil {
-		return nil, 0, false
-	}
-	if _, err := time.Parse(time.RFC3339Nano, *v.Timestamp); err != nil {
-		return nil, 0, false
-	}
-	input, hasInput := integer(v.Payload.Info.Last["input_tokens"])
-	if _, hasWindow := integer(v.Payload.Info.Window); !hasInput || !hasWindow {
-		return nil, 0, false
-	}
-	if in, has := integer(v.Payload.Info.Total["input_tokens"]); has {
-		cached, _ := integer(v.Payload.Info.Total["cached_input_tokens"])
-		out, _ := integer(v.Payload.Info.Total["output_tokens"])
-		total = &usage{in, cached, out}
-	}
-	return total, input, true
-}
-
-func integer(raw json.RawMessage) (int64, bool) {
-	var n *int64
-	if len(raw) == 0 || json.Unmarshal(raw, &n) != nil || n == nil {
-		return 0, false
-	}
-	return *n, true
-}
-
-func lastTokenCount(text []byte) (*usage, int64, bool) {
-	lines := bytes.Split(text, []byte("\n"))
-	for i := len(lines) - 1; i >= 0; i-- {
-		if total, ctx, ok := parseTokenCount(lines[i]); ok {
-			return total, ctx, true
-		}
-	}
-	return nil, 0, false
-}
-
-func readRolloutTokens(path string) (usage, int64, bool) {
-	f, err := os.Open(path)
-	if err != nil {
-		return usage{}, 0, false
-	}
-	defer f.Close()
-	st, err := f.Stat()
-	if err != nil {
-		return usage{}, 0, false
-	}
-	var end int64
-	for _, window := range []int64{tailBytes, backwardBytes} {
-		upto := st.Size()
-		if window == backwardBytes {
-			upto = end
-		}
-		start := max(upto-window, 0)
-		buf, err := io.ReadAll(io.NewSectionReader(f, start, upto-start))
-		if err != nil {
-			return usage{}, 0, false
-		}
-		if window == tailBytes {
-			last := bytes.LastIndexByte(buf, '\n')
-			buf = buf[:last+1]
-			if last >= 0 {
-				end = start + int64(last) + 1
-			}
-		}
-		if start > 0 {
-			if first := bytes.IndexByte(buf, '\n'); first >= 0 {
-				buf = buf[first+1:]
-			} else {
-				buf = nil
-			}
-		}
-		if total, ctx, ok := lastTokenCount(buf); ok {
-			if total == nil {
-				return usage{}, 0, false
-			}
-			return *total, ctx, true
-		}
-	}
-	return usage{}, 0, false
 }

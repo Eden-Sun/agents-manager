@@ -5,8 +5,12 @@ import (
 	"encoding/json"
 	"io"
 	"os"
+	"strconv"
 	"strings"
-	"time"
+	"unicode/utf16"
+	"unicode/utf8"
+
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/rstime"
 )
 
 const (
@@ -27,6 +31,8 @@ type CodexTotalUsage struct {
 	Output int64
 }
 
+const serdeDepthLimit = 127
+
 func decodeObject(raw string) (map[string]any, bool) {
 	dec := json.NewDecoder(strings.NewReader(raw))
 	dec.UseNumber()
@@ -37,8 +43,61 @@ func decodeObject(raw string) (map[string]any, bool) {
 	if _, err := dec.Token(); err != io.EOF {
 		return nil, false
 	}
+	if !serdeAccepts(v, 0) || hasLoneSurrogate(raw) {
+		return nil, false
+	}
 	m, ok := v.(map[string]any)
 	return m, ok
+}
+
+func serdeAccepts(v any, depth int) bool {
+	switch x := v.(type) {
+	case json.Number:
+		_, err := x.Float64()
+		return err == nil
+	case map[string]any:
+		for _, child := range x {
+			if !serdeAccepts(child, depth+1) {
+				return false
+			}
+		}
+		return depth < serdeDepthLimit
+	case []any:
+		for _, child := range x {
+			if !serdeAccepts(child, depth+1) {
+				return false
+			}
+		}
+		return depth < serdeDepthLimit
+	}
+	return true
+}
+
+func escapedUnit(s string, at int) (rune, bool) {
+	if at+6 > len(s) || s[at] != '\\' || s[at+1] != 'u' {
+		return 0, false
+	}
+	n, err := strconv.ParseUint(s[at+2:at+6], 16, 32)
+	return rune(n), err == nil
+}
+
+func hasLoneSurrogate(raw string) bool {
+	for i := 0; i < len(raw); i++ {
+		if raw[i] != '\\' {
+			continue
+		}
+		unit, ok := escapedUnit(raw, i)
+		if !ok || !utf16.IsSurrogate(unit) {
+			i++
+			continue
+		}
+		low, ok := escapedUnit(raw, i+6)
+		if !ok || utf16.DecodeRune(unit, low) == utf8.RuneError {
+			return true
+		}
+		i += 11
+	}
+	return false
 }
 
 func at(v any, keys ...string) (any, bool) {
@@ -63,7 +122,7 @@ func i64Of(v any, keys ...string) (int64, bool) {
 		return 0, false
 	}
 	n, isNum := x.(json.Number)
-	if !isNum {
+	if !isNum || n == "-0" {
 		return 0, false
 	}
 	i, err := n.Int64()
@@ -106,11 +165,6 @@ func i64Or0(v any, key string) int64 {
 	return n
 }
 
-func parseTS(s string) (time.Time, bool) {
-	t, err := time.Parse(time.RFC3339Nano, s)
-	return t, err == nil
-}
-
 func validText(b []byte) string {
 	return strings.ToValidUTF8(string(b), "�")
 }
@@ -150,11 +204,11 @@ func ParseTokenCountWithTotal(line string) (CodexUsage, *CodexTotalUsage, bool) 
 	if !ok {
 		return CodexUsage{}, nil, false
 	}
-	t, ok := parseTS(ts)
+	t, ok := rstime.ParseRFC3339(ts)
 	if !ok {
 		return CodexUsage{}, nil, false
 	}
-	usage := CodexUsage{AtMs: t.UnixMilli(), Input: input, Cached: cached, Window: window}
+	usage := CodexUsage{AtMs: t.Instant.UnixMilli(), Input: input, Cached: cached, Window: window}
 	var total *CodexTotalUsage
 	if tu, ok := at(info, "total_token_usage"); ok {
 		if ti, ok := i64Of(tu, "input_tokens"); ok {
