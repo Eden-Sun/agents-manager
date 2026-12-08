@@ -66,7 +66,7 @@ INSERT INTO shared_bots (bot_id, profile, workspace, created_at) VALUES ('bot-r'
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { ro.Close() })
-	return Resolver{DB: ro, UIToken: uiToken, ServiceTokens: map[string]string{"daemon-swap": svcToken}}
+	return Resolver{DB: ro, UIToken: Fixed(uiToken), ServiceTokens: map[string]Token{"daemon-swap": Fixed(svcToken)}}
 }
 
 func call(rv Resolver, method, path string, headers map[string]string) *httptest.ResponseRecorder {
@@ -149,7 +149,7 @@ func TestChildCredentialsAreNeverVerifiedHere(t *testing.T) {
 	if CarriesChildCredentials(http.Header{"X-Am-Child-Token": {"t"}}) != true {
 		t.Fatal("child token header not detected")
 	}
-	if IsUserRequest(map[string][]string{"X-Am-Token": {uiToken}, "X-Am-Child-Token": {"t"}}, uiToken) {
+	if IsUserRequest(map[string][]string{"X-Am-Token": {uiToken}, "X-Am-Child-Token": {"t"}}, Fixed(uiToken)) {
 		t.Fatal("user request carrying child credentials must not count as a user request")
 	}
 }

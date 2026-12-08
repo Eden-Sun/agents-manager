@@ -3,6 +3,7 @@ package c4
 import (
 	"database/sql"
 	"fmt"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 	"net/http"
 	"net/http/httptest"
@@ -69,7 +70,7 @@ func openSeeded(t *testing.T, rows string) *sql.DB {
 
 func chain(t *testing.T, d *sql.DB) http.Handler {
 	t.Helper()
-	deps.Configure(deps.Deps{DB: d, UIToken: uiToken, Upstream: http.NotFoundHandler()})
+	deps.Configure(deps.Deps{DB: d, UIToken: auth.Fixed(uiToken), Upstream: http.NotFoundHandler()})
 	t.Cleanup(deps.Reset)
 	return routes.Handler(http.NotFoundHandler())
 }

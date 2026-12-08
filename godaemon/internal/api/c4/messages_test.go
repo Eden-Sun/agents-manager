@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"net/http"
 	"os"
 	"reflect"
@@ -98,7 +99,7 @@ func (s *stubUpstream) ServeHTTP(w http.ResponseWriter, _ *http.Request) {
 func messagesChain(t *testing.T, d *sql.DB) (http.Handler, *stubUpstream) {
 	t.Helper()
 	up := &stubUpstream{}
-	deps.Configure(deps.Deps{DB: d, UIToken: uiToken, Upstream: up})
+	deps.Configure(deps.Deps{DB: d, UIToken: auth.Fixed(uiToken), Upstream: up})
 	t.Cleanup(deps.Reset)
 	return routes.Handler(http.NotFoundHandler()), up
 }

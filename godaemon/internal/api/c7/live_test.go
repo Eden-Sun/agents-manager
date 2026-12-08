@@ -26,8 +26,8 @@ func TestLiveSmoke(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h := auth.Middleware(auth.Resolver{DB: conn, UIToken: token})(routesHandler())
-	deps.Configure(deps.Deps{DB: conn, UIToken: uiToken, Upstream: http.NotFoundHandler()})
+	h := auth.Middleware(auth.Resolver{DB: conn, UIToken: auth.Fixed(token)})(routesHandler())
+	deps.Configure(deps.Deps{DB: conn, UIToken: auth.Fixed(uiToken), Upstream: http.NotFoundHandler()})
 	t.Cleanup(deps.Reset)
 
 	var sid string

@@ -80,7 +80,7 @@ func run(args []string) error {
 
 	srv := &http.Server{
 		Addr:              net.JoinHostPort("127.0.0.1", strconv.Itoa(*port)),
-		Handler:           buildHandler(web, up, access.RustState(*upstream, deps.Current().UIToken)),
+		Handler:           buildHandler(web, up, access.RustState(*upstream, deps.Current().UIToken.Current)),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)

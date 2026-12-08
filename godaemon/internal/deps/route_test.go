@@ -1,6 +1,7 @@
 package deps_test
 
 import (
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -52,7 +53,7 @@ func (u *rust) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 func configure(t *testing.T, upstream http.Handler) {
 	t.Helper()
 	_, ro := testdb.Fresh(t, "")
-	deps.Configure(deps.Deps{DB: ro, UIToken: routeToken, Upstream: upstream})
+	deps.Configure(deps.Deps{DB: ro, UIToken: auth.Fixed(routeToken), Upstream: upstream})
 	t.Cleanup(deps.Reset)
 }
 

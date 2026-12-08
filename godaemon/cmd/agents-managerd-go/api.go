@@ -3,6 +3,7 @@ package main
 import (
 	"log/slog"
 	"net/http"
+	"path/filepath"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
@@ -11,7 +12,7 @@ import (
 )
 
 func initAPI(dataDir string, upstream http.Handler) error {
-	token, err := auth.LoadUIToken(dataDir)
+	token, err := auth.NewFileToken(filepath.Join(dataDir, "ui-token"))
 	if err != nil {
 		return err
 	}
@@ -27,7 +28,7 @@ func initAPI(dataDir string, upstream http.Handler) error {
 		DB:             ro,
 		DataDir:        dataDir,
 		UIToken:        token,
-		ServiceTokens:  auth.LoadServiceTokens(dataDir, "daemon-swap", "herdr-upgrade"),
+		ServiceTokens:  auth.ServiceTokenSources(dataDir, "daemon-swap", "herdr-upgrade"),
 		FleetOperators: cfg.Agents.FleetOperators,
 		Upstream:       upstream,
 	})

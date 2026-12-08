@@ -3,6 +3,7 @@ package drafts
 import (
 	"database/sql"
 	"encoding/json"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -55,7 +56,7 @@ func setup(t *testing.T) fx {
 	}
 	deps.SetEmitter(emitter)
 	t.Cleanup(func() { deps.SetEmitter(nil) })
-	deps.Configure(deps.Deps{DB: ro, DataDir: dir, UIToken: token, Upstream: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	deps.Configure(deps.Deps{DB: ro, DataDir: dir, UIToken: auth.Fixed(token), Upstream: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/api/healthz" {
 			w.WriteHeader(http.StatusOK)
 			return

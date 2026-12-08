@@ -16,11 +16,11 @@ const (
 	stateTTL     = time.Second
 )
 
-func RustState(upstream, uiToken string) func() State {
+func RustState(upstream string, uiToken func() (string, error)) func() State {
 	return (&stateCache{fetch: rustProbe(upstream, uiToken), ttl: stateTTL, now: time.Now}).get
 }
 
-func rustProbe(upstream, uiToken string) func() State {
+func rustProbe(upstream string, uiToken func() (string, error)) func() State {
 	u, err := url.Parse(upstream)
 	if err != nil || !isLoopbackHost(u.Host) {
 		return func() State { return Disabled }
@@ -36,7 +36,11 @@ func rustProbe(upstream, uiToken string) func() State {
 		if err != nil {
 			return Disabled
 		}
-		req.Header.Set("X-AM-Token", uiToken)
+		tok, err := uiToken()
+		if err != nil {
+			return Disabled
+		}
+		req.Header.Set("X-AM-Token", tok)
 		resp, err := client.Do(req)
 		if err != nil {
 			return Disabled

@@ -12,8 +12,8 @@ import (
 type Deps struct {
 	DB             *sql.DB
 	DataDir        string
-	UIToken        string
-	ServiceTokens  map[string]string
+	UIToken        auth.Token
+	ServiceTokens  map[string]auth.Token
 	FleetOperators []string
 	Upstream       http.Handler
 }

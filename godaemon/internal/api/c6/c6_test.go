@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 	"net/http"
 	"net/http/httptest"
@@ -82,7 +83,7 @@ func openSeeded(t *testing.T, rows string) *sql.DB {
 
 func chain(t *testing.T, d *sql.DB) http.Handler {
 	t.Helper()
-	deps.Configure(deps.Deps{DB: d, UIToken: uiToken, Upstream: http.NotFoundHandler()})
+	deps.Configure(deps.Deps{DB: d, UIToken: auth.Fixed(uiToken), Upstream: http.NotFoundHandler()})
 	t.Cleanup(deps.Reset)
 	return routes.Handler(http.NotFoundHandler())
 }
@@ -278,7 +279,7 @@ func TestAssignmentDetailCarriesItsReviewsAndUnknownIsNotFound(t *testing.T) {
 
 func TestEveryC6RouteForwardsBotsAndAnonymousToRust(t *testing.T) {
 	_ = chain(t, openSeeded(t, ""))
-	deps.Configure(deps.Deps{DB: deps.DB(), UIToken: uiToken, Upstream: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(299) })})
+	deps.Configure(deps.Deps{DB: deps.DB(), UIToken: auth.Fixed(uiToken), Upstream: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(299) })})
 	h := routes.Handler(http.NotFoundHandler())
 	for _, path := range []string{"/api/supervisor/approvals", "/api/supervisor/leases", "/api/supervisor/incidents", "/api/supervisor/evidence?q=x", "/api/supervisor/assignments", "/api/supervisor/assignments/s1"} {
 		if rec := do(h, path, asBot); rec.Code != 299 {

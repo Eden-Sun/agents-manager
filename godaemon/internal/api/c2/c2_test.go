@@ -3,6 +3,7 @@ package c2
 import (
 	"database/sql"
 	"fmt"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 	"net/http"
 	"net/http/httptest"
@@ -63,7 +64,7 @@ INSERT INTO bots (id, project_id, name, kind, hook_token, created_at) VALUES ('b
 
 func chain(t *testing.T, d *sql.DB) http.Handler {
 	t.Helper()
-	deps.Configure(deps.Deps{DB: d, UIToken: uiToken, Upstream: http.NotFoundHandler()})
+	deps.Configure(deps.Deps{DB: d, UIToken: auth.Fixed(uiToken), Upstream: http.NotFoundHandler()})
 	t.Cleanup(deps.Reset)
 	return routes.Handler(http.NotFoundHandler())
 }

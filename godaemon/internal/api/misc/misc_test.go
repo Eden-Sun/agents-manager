@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -41,7 +42,7 @@ func setup(t *testing.T, seed string) fx {
 	deps.Configure(deps.Deps{
 		DB:      ro,
 		DataDir: dir,
-		UIToken: uiToken,
+		UIToken: auth.Fixed(uiToken),
 		Upstream: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if r.URL.Path == "/api/healthz" {
 				w.WriteHeader(http.StatusOK)
@@ -713,7 +714,7 @@ INSERT INTO attachments(id,bot_id,name,mime,size,local_path,agent_path,host,stat
 	deps.Configure(deps.Deps{
 		DB:      ro2,
 		DataDir: dir,
-		UIToken: uiToken,
+		UIToken: auth.Fixed(uiToken),
 		Upstream: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 			w.WriteHeader(http.StatusTeapot)
 		}),

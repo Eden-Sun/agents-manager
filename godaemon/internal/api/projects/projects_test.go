@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 	"net/http"
 	"net/http/httptest"
@@ -88,7 +89,7 @@ func setup(t *testing.T) fixture {
 		hits = append(hits, r.URL.Path)
 		_, _ = w.Write([]byte("upstream"))
 	})
-	deps.Configure(deps.Deps{DB: ro, UIToken: uiToken, Upstream: upstream})
+	deps.Configure(deps.Deps{DB: ro, UIToken: auth.Fixed(uiToken), Upstream: upstream})
 	t.Cleanup(func() { deps.Reset() })
 	return fixture{mux: routes.Handler(http.NotFoundHandler()), upstream: &hits}
 }

@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"errors"
 	"net/http"
-	"os"
 	"path/filepath"
 	"strings"
 )
@@ -50,33 +49,23 @@ const (
 
 type Resolver struct {
 	DB             *sql.DB
-	UIToken        string
-	ServiceTokens  map[string]string
+	UIToken        Token
+	ServiceTokens  map[string]Token
 	FleetOperators []string
 }
 
 func LoadUIToken(dataDir string) (string, error) {
-	raw, err := os.ReadFile(filepath.Join(dataDir, uiTokenFile))
+	t, err := NewFileToken(filepath.Join(dataDir, uiTokenFile))
 	if err != nil {
 		return "", err
 	}
-	tok := strings.TrimSpace(string(raw))
-	if tok == "" {
-		return "", errors.New("ui-token 是空的")
-	}
-	return tok, nil
+	return t.Current()
 }
 
-func LoadServiceTokens(dataDir string, ids ...string) map[string]string {
-	out := map[string]string{}
+func ServiceTokenSources(dataDir string, ids ...string) map[string]Token {
+	out := map[string]Token{}
 	for _, id := range ids {
-		raw, err := os.ReadFile(filepath.Join(dataDir, serviceTokenDir, id+".token"))
-		if err != nil {
-			continue
-		}
-		if tok := strings.TrimSpace(string(raw)); tok != "" {
-			out[id] = tok
-		}
+		out[id] = &FileToken{path: filepath.Join(dataDir, serviceTokenDir, id+".token")}
 	}
 	return out
 }
@@ -99,7 +88,7 @@ func (rv Resolver) Resolve(r *http.Request) (Principal, *Rejection) {
 		}
 		return rv.resolveBot(h)
 	}
-	if !hasUI || !constantEqual(h.Get(headerUIToken), rv.UIToken) {
+	if !hasUI || !tokenMatches(rv.UIToken, h.Get(headerUIToken)) {
 		return Principal{}, unauthorized()
 	}
 	return Principal{Kind: User}, nil
@@ -111,8 +100,8 @@ func (rv Resolver) resolveService(h http.Header) (Principal, *Rejection) {
 	if id == "" || token == "" {
 		return Principal{}, unauthorized()
 	}
-	expected, ok := rv.ServiceTokens[id]
-	if !ok || !constantEqual(token, expected) {
+	src, ok := rv.ServiceTokens[id]
+	if !ok || !tokenMatches(src, token) {
 		return Principal{}, unauthorized()
 	}
 	return Principal{Kind: Service, ServiceID: id}, nil
@@ -154,12 +143,12 @@ func CarriesChildCredentials(h http.Header) bool {
 	return present(h, headerChildSpawn) || present(h, headerChildToken)
 }
 
-func IsUserRequest(h http.Header, uiToken string) bool {
-	if uiToken == "" || present(h, headerBotID) || present(h, headerBotToken) || present(h, headerServiceID) ||
+func IsUserRequest(h http.Header, uiToken Token) bool {
+	if present(h, headerBotID) || present(h, headerBotToken) || present(h, headerServiceID) ||
 		present(h, headerServiceTok) || CarriesChildCredentials(h) {
 		return false
 	}
-	return present(h, headerUIToken) && constantEqual(h.Get(headerUIToken), uiToken)
+	return present(h, headerUIToken) && tokenMatches(uiToken, h.Get(headerUIToken))
 }
 
 func present(h http.Header, name string) bool {

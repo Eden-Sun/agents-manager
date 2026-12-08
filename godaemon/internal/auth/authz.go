@@ -36,7 +36,7 @@ func (rv Resolver) bodyRejectsVoice(h http.Header) bool {
 		present(h, headerServiceTok) || present(h, headerChildSpawn) || present(h, headerChildToken) {
 		return true
 	}
-	return !present(h, headerUIToken) || !constantEqual(h.Get(headerUIToken), rv.UIToken)
+	return !present(h, headerUIToken) || !tokenMatches(rv.UIToken, h.Get(headerUIToken))
 }
 
 func voiceTranscriptionPath(escaped string) bool {

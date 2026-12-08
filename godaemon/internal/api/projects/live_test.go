@@ -26,7 +26,7 @@ func TestLiveSmoke(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	deps.Configure(deps.Deps{DB: conn, UIToken: token, Upstream: http.NotFoundHandler()})
+	deps.Configure(deps.Deps{DB: conn, UIToken: auth.Fixed(token), Upstream: http.NotFoundHandler()})
 	t.Cleanup(func() { deps.Reset() })
 
 	rows, err := conn.Query("SELECT id FROM projects WHERE deleted_at IS NULL")

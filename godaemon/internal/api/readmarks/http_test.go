@@ -3,6 +3,7 @@ package readmarks_test
 import (
 	"database/sql"
 	"encoding/json"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -61,7 +62,7 @@ func setup(t *testing.T) fx {
 		t.Fatal(err)
 	}
 	deps.SetEmitter(emitter)
-	deps.Configure(deps.Deps{DB: ro, DataDir: dir, UIToken: token, Upstream: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	deps.Configure(deps.Deps{DB: ro, DataDir: dir, UIToken: auth.Fixed(token), Upstream: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodGet && r.URL.Path == "/api/healthz" {
 			w.WriteHeader(http.StatusOK)
 			return

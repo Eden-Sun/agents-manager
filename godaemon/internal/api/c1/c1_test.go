@@ -56,7 +56,7 @@ func serve(t *testing.T, responder string) (string, *spy, http.Handler) {
 	t.Helper()
 	dir, ro := testdb.Fresh(t, seed(responder))
 	sp := &spy{}
-	deps.Configure(deps.Deps{DB: ro, DataDir: dir, UIToken: uiTok, Upstream: sp})
+	deps.Configure(deps.Deps{DB: ro, DataDir: dir, UIToken: auth.Fixed(uiTok), Upstream: sp})
 	return dir, sp, routes.Handler(sp)
 }
 
@@ -321,7 +321,7 @@ func TestLiveReadOnlySmoke(t *testing.T) {
 		t.Fatal(err)
 	}
 	sp := &spy{}
-	st := deps.Deps{DataDir: dir, UIToken: token, Upstream: sp}
+	st := deps.Deps{DataDir: dir, UIToken: auth.Fixed(token), Upstream: sp}
 	ro, err := openRO(dir)
 	if err != nil {
 		t.Fatal(err)

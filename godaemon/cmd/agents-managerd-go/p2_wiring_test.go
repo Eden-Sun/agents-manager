@@ -1,6 +1,7 @@
 package main
 
 import (
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -79,7 +80,7 @@ INSERT INTO attachments(id,bot_id,name,mime,size,local_path,agent_path,host,stat
 		}
 	}
 	var seen []string
-	deps.Configure(deps.Deps{DB: ro, DataDir: dir, UIToken: p2Token, Upstream: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	deps.Configure(deps.Deps{DB: ro, DataDir: dir, UIToken: auth.Fixed(p2Token), Upstream: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		seen = append(seen, r.Method+" "+r.URL.Path)
 		if r.URL.Path == "/api/healthz" {
 			w.WriteHeader(http.StatusServiceUnavailable)

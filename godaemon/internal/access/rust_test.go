@@ -24,7 +24,7 @@ func fakeRust(t *testing.T, status *int, body *string, calls *int) string {
 
 func TestRustStateFollowsWhatRustIsServingNotWhatTheConfigSays(t *testing.T) {
 	status, body, calls := 200, "", 0
-	state := rustProbe(fakeRust(t, &status, &body, &calls), "ui")
+	state := rustProbe(fakeRust(t, &status, &body, &calls), func() (string, error) { return "ui", nil })
 	for _, c := range []struct {
 		status int
 		body   string
@@ -49,7 +49,7 @@ func TestRustStateFollowsWhatRustIsServingNotWhatTheConfigSays(t *testing.T) {
 
 func TestRustStateFailsClosedWithoutALoopbackUpstreamThatAnswers(t *testing.T) {
 	for _, upstream := range []string{"http://127.0.0.1:1", "http://" + tailscale + ":7788", "://bad"} {
-		if RustState(upstream, "ui")() != Disabled {
+		if RustState(upstream, func() (string, error) { return "ui", nil })() != Disabled {
 			t.Fatal(upstream)
 		}
 	}
@@ -57,7 +57,7 @@ func TestRustStateFailsClosedWithoutALoopbackUpstreamThatAnswers(t *testing.T) {
 
 func TestOnlyRequestsThatNeedExternalAccessAskRust(t *testing.T) {
 	status, body, calls := 200, `{"available":true}`, 0
-	h := Guard(Options{ExternalState: rustProbe(fakeRust(t, &status, &body, &calls), "ui")})(passthrough(&seen{}))
+	h := Guard(Options{ExternalState: rustProbe(fakeRust(t, &status, &body, &calls), func() (string, error) { return "ui", nil })})(passthrough(&seen{}))
 	serve := func(host, peer string) int {
 		r := httptest.NewRequest(http.MethodGet, "/healthz", nil)
 		r.Host, r.RemoteAddr = host, peer
