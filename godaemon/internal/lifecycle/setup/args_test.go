@@ -12,6 +12,7 @@ import (
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/herdr"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/runaux"
 )
 
 func modelBot(kind, model, effort string, fast bool) db.Bot {
@@ -70,9 +71,9 @@ func TestAgyTakesItsPermissionFlagAndAModelSlugButNoEffortOrFast(t *testing.T) {
 		{"claude-opus-5-5-low", "high", "claude-opus-5-5-low"},
 		{"claude-opus-5-5", "", "claude-opus-5-5"},
 		{"gemini-4-argon", "high", "gemini-4-argon"},
-		{"gemini-3.1-pro-high", "", agyDefaultModel},
-		{"gemini-3.7-flash-low", "", agyDefaultModel},
-		{"gpt-oss-120b-medium", "", agyDefaultModel},
+		{"gemini-3.1-pro-high", "", runaux.AgyDefaultModel},
+		{"gemini-3.7-flash-low", "", runaux.AgyDefaultModel},
+		{"gpt-oss-120b-medium", "", runaux.AgyDefaultModel},
 	} {
 		argsAre(t, ModelArgs(modelBot("agy", c[0], c[1], true)), "--model", c[2])
 	}
