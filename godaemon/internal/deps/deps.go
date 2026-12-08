@@ -58,7 +58,11 @@ func Proxy(w http.ResponseWriter, r *http.Request) {
 }
 
 func Route(pattern string, a Access, h http.Handler) {
-	routes.Register(http.MethodGet, pattern, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	RouteMethod(http.MethodGet, pattern, a, h)
+}
+
+func RouteMethod(method, pattern string, a Access, h http.Handler) {
+	routes.Register(method, pattern, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		d := current.Load()
 		if d == nil || d.Upstream == nil {
 			http.Error(w, `{"error":"unavailable","reason":"not_configured"}`, http.StatusServiceUnavailable)

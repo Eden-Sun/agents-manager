@@ -16,6 +16,13 @@ type Config struct {
 	ReleaseTriage ReleaseTriageCfg `toml:"release_triage"`
 	Agents        AgentsConfig     `toml:"agents"`
 	Server        ServerCfg        `toml:"server"`
+	Identities    []IdentityCfg    `toml:"identities"`
+}
+
+type IdentityCfg struct {
+	Name string            `toml:"name"`
+	Host string            `toml:"host"`
+	Env  map[string]string `toml:"env"`
 }
 
 type ServerCfg struct {

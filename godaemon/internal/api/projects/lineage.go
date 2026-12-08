@@ -3,51 +3,13 @@ package projects
 import (
 	"context"
 	"database/sql"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/dbview"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/lineage"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 	"net/http"
 	"strings"
 )
 
-const maxLineLen = 64
-
 var lineageStates = []string{"checkpoint", "active", "retired"}
-
-type lineageSession struct {
-	ID                  string  `json:"id"`
-	ProjectID           string  `json:"project_id"`
-	Line                string  `json:"line"`
-	Role                string  `json:"role"`
-	Kind                string  `json:"kind"`
-	SessionID           string  `json:"session_id"`
-	ParentSessionID     *string `json:"parent_session_id"`
-	ContextTokens       *int64  `json:"context_tokens"`
-	InputTokens         int64   `json:"input_tokens"`
-	CachedInputTokens   int64   `json:"cached_input_tokens"`
-	OutputTokens        int64   `json:"output_tokens"`
-	TokensIncludeParent bool    `json:"tokens_include_parent"`
-	LastAPIAt           *string `json:"last_api_at"`
-	HeadSHA             *string `json:"head_sha"`
-	State               string  `json:"state"`
-	Summary             *string `json:"summary"`
-	CreatedAt           string  `json:"created_at"`
-	UpdatedAt           string  `json:"updated_at"`
-}
-
-type lineageClaim struct {
-	ID              string  `json:"id"`
-	ProjectID       string  `json:"project_id"`
-	Line            string  `json:"line"`
-	Mode            string  `json:"mode"`
-	HolderBotID     *string `json:"holder_bot_id"`
-	BaseSessionID   string  `json:"base_session_id"`
-	BaseHeadSHA     *string `json:"base_head_sha"`
-	BackupSessionID *string `json:"backup_session_id"`
-	WorkSessionID   *string `json:"work_session_id"`
-	State           string  `json:"state"`
-	CreatedAt       string  `json:"created_at"`
-	UpdatedAt       string  `json:"updated_at"`
-}
 
 type lineTokens struct {
 	InputTokens       int64   `json:"input_tokens"`
@@ -59,78 +21,11 @@ type lineTokens struct {
 }
 
 type lineStat struct {
-	Line            string          `json:"line"`
-	Checkpoint      *lineageSession `json:"checkpoint"`
-	OpenClaimsCount int64           `json:"open_claims_count"`
-	RecentClaims    []lineageClaim  `json:"recent_claims"`
-	Tokens          lineTokens      `json:"tokens"`
-}
-
-const sessionCols = `id, project_id, line, role, kind, session_id, parent_session_id, context_tokens,
-	input_tokens, cached_input_tokens, output_tokens, tokens_include_parent, last_api_at, head_sha,
-	state, summary, created_at, updated_at`
-
-const claimCols = `id, project_id, line, mode, holder_bot_id, base_session_id, base_head_sha,
-	backup_session_id, work_session_id, state, created_at, updated_at`
-
-type rowScanner interface {
-	Scan(dest ...any) error
-}
-
-func scanSession(s rowScanner) (lineageSession, error) {
-	var v lineageSession
-	var parent, lastAPI, head, summary sql.NullString
-	var ctxTokens sql.NullInt64
-	var includeParent int64
-	err := s.Scan(&v.ID, &v.ProjectID, &v.Line, &v.Role, &v.Kind, &v.SessionID, &parent, &ctxTokens,
-		&v.InputTokens, &v.CachedInputTokens, &v.OutputTokens, &includeParent, &lastAPI, &head,
-		&v.State, &summary, &v.CreatedAt, &v.UpdatedAt)
-	if err != nil {
-		return lineageSession{}, err
-	}
-	v.ParentSessionID = dbview.NullStr(parent)
-	v.ContextTokens = dbview.NullInt(ctxTokens)
-	v.TokensIncludeParent = includeParent != 0
-	v.LastAPIAt = dbview.NullStr(lastAPI)
-	v.HeadSHA = dbview.NullStr(head)
-	v.Summary = dbview.NullStr(summary)
-	return v, nil
-}
-
-func scanClaim(s rowScanner) (lineageClaim, error) {
-	var v lineageClaim
-	var holder, baseHead, backup, work sql.NullString
-	err := s.Scan(&v.ID, &v.ProjectID, &v.Line, &v.Mode, &holder, &v.BaseSessionID, &baseHead,
-		&backup, &work, &v.State, &v.CreatedAt, &v.UpdatedAt)
-	if err != nil {
-		return lineageClaim{}, err
-	}
-	v.HolderBotID = dbview.NullStr(holder)
-	v.BaseHeadSHA = dbview.NullStr(baseHead)
-	v.BackupSessionID = dbview.NullStr(backup)
-	v.WorkSessionID = dbview.NullStr(work)
-	return v, nil
-}
-
-func validLine(line string) bool {
-	if line == "" || len(line) > maxLineLen {
-		return false
-	}
-	first := line[0]
-	if !isASCIIAlnum(first) {
-		return false
-	}
-	for i := 0; i < len(line); i++ {
-		c := line[i]
-		if !isASCIIAlnum(c) && c != '.' && c != '_' && c != '-' {
-			return false
-		}
-	}
-	return true
-}
-
-func isASCIIAlnum(c byte) bool {
-	return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+	Line            string           `json:"line"`
+	Checkpoint      *lineage.Session `json:"checkpoint"`
+	OpenClaimsCount int64            `json:"open_claims_count"`
+	RecentClaims    []lineage.Claim  `json:"recent_claims"`
+	Tokens          lineTokens       `json:"tokens"`
 }
 
 func optTrim(v string) *string {
@@ -152,14 +47,14 @@ func lineageList(d deps.Deps, w http.ResponseWriter, r *http.Request) *apiError 
 	}
 	q := r.URL.Query()
 	line := optTrim(q.Get("line"))
-	if line != nil && !validLine(*line) {
+	if line != nil && !lineage.ValidLine(*line) {
 		return invalidLineage("line", "1–64 chars of [A-Za-z0-9._-], starting with a letter or digit")
 	}
 	state := optTrim(q.Get("state"))
 	if state != nil && !contains(lineageStates, *state) {
 		return invalidLineage("state", "checkpoint, active or retired")
 	}
-	rows, err := d.DB.QueryContext(r.Context(), `SELECT `+sessionCols+` FROM lineage_sessions
+	rows, err := d.DB.QueryContext(r.Context(), `SELECT `+lineage.SessionCols+` FROM lineage_sessions
 		WHERE project_id = ? AND (? IS NULL OR line = ?) AND (? IS NULL OR state = ?)
 		ORDER BY line, CASE state WHEN 'checkpoint' THEN 0 WHEN 'active' THEN 1 ELSE 2 END, updated_at DESC, id DESC`,
 		id, line, line, state, state)
@@ -167,9 +62,9 @@ func lineageList(d deps.Deps, w http.ResponseWriter, r *http.Request) *apiError 
 		return dbError(err)
 	}
 	defer rows.Close()
-	sessions := []lineageSession{}
+	sessions := []lineage.Session{}
 	for rows.Next() {
-		s, err := scanSession(rows)
+		s, err := lineage.ScanSession(rows)
 		if err != nil {
 			return dbError(err)
 		}
@@ -207,11 +102,11 @@ func lineStats(r *http.Request, d deps.Deps, projectID string) ([]lineStat, erro
 	}
 	out := []lineStat{}
 	for _, line := range names {
-		st := lineStat{Line: line, RecentClaims: []lineageClaim{}}
+		st := lineStat{Line: line, RecentClaims: []lineage.Claim{}}
 
-		cpRow := d.DB.QueryRowContext(ctx, `SELECT `+sessionCols+` FROM lineage_sessions
+		cpRow := d.DB.QueryRowContext(ctx, `SELECT `+lineage.SessionCols+` FROM lineage_sessions
 			WHERE project_id = ? AND line = ? AND state = 'checkpoint' LIMIT 1`, projectID, line)
-		cp, err := scanSession(cpRow)
+		cp, err := lineage.ScanSession(cpRow)
 		switch {
 		case err == nil:
 			st.Checkpoint = &cp
@@ -224,13 +119,13 @@ func lineStats(r *http.Request, d deps.Deps, projectID string) ([]lineStat, erro
 			return nil, err
 		}
 
-		claimRows, err := d.DB.QueryContext(ctx, `SELECT `+claimCols+` FROM lineage_claims
+		claimRows, err := d.DB.QueryContext(ctx, `SELECT `+lineage.ClaimCols+` FROM lineage_claims
 			WHERE project_id = ? AND line = ? ORDER BY created_at DESC, id DESC LIMIT 5`, projectID, line)
 		if err != nil {
 			return nil, err
 		}
 		for claimRows.Next() {
-			c, err := scanClaim(claimRows)
+			c, err := lineage.ScanClaim(claimRows)
 			if err != nil {
 				claimRows.Close()
 				return nil, err

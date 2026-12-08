@@ -197,7 +197,7 @@ yield 0 就是原始的問題：Rust 的寫入等了 5.4 秒（每 5 ms 的情�
 
 **沒有解決的部分**：Rust 不停頓時 Go 幾乎拿不到鎖。SQLite 的 busy handler 是輪詢，Rust 的寫入之間沒有空檔，Go 無論怎樣讓步都很難拿到鎖。要根治只能改 Rust 端（例如寫入之間加一點空檔，或把 Rust 的熱路徑批次化）。P2 的寫入路由（turns／messages 以外的表）量遠低於這個情境，但這個限制要在 Wave 2 開工前記在風險清單裡。
 
-**決定**：2 秒上限用盡時，Go 寫入回 **503**，附 `Retry-After: 1`（不回 409，因為那不是衝突，請求本身沒有錯）。這個對應與 after-commit 的 emit 後置 helper 要放在同一個共用函式裡，之後 Wave 2 的路由不各自實作。該共用函式尚未實作，留給 Wave 2 的路由單。
+**決定**：2 秒上限用盡時，Go 寫入回 **503**，附 `Retry-After: 1`（不回 409，因為那不是衝突，請求本身沒有錯）。寫入路由一律用 `internal/api/apierr` 的 `FromWrite(err, onConstraint...)`：`ErrWriteTxBudget` 與 `SQLITE_BUSY` 回 503；`SQLITE_CONSTRAINT` 回呼叫端給的 Rust 對應錯誤，沒給就是 502 `upstream`。after-commit 的 emit 走 `WithWriteTx` 的 `afterCommit`。
 
 門檻（由測試強制）：
 
@@ -213,3 +213,13 @@ yield 0 就是原始的問題：Rust 的寫入等了 5.4 秒（每 5 ms 的情�
 - Go 端 `-race` 下的壓測數字（`-race` 會改變時序，本次不量）。
 - macOS 與 Windows 上的延遲（沒有把正式資料複製出本機）。
 - `mattn` 在 `relay_requests` 單緒慢約 2.8 倍的原因（查詢計畫相同）。
+
+## lineage 寫入路由（P2-1a）
+
+`internal/api/lineage` 在 `AM_GO_P2_GROUPS` 含 `lineage` 時接六條 session 血統寫入路由，否則轉 Rust。以下請求即使開著也原樣轉 Rust：
+
+- 非 UI token 使用者（bot、child、service），或帶 `Origin`、非 loopback `Host`（瀏覽器的寫入因此仍由 Rust 處理）。
+- 任何 axum `Json` 擷取器可能拒絕的 body，以及 Go 無法確定 chrono 是否接受的 `last_api_at`。
+- `create`／`advance` 的 session 屬於某顆 bot、其身份不在 `config.toml`（shell alias 身份只有 Rust 的偵測快取知道）。
+
+Go 回寫 rollout token 時不更新 Rust 的記憶體讀數（`prompt_cache::record_session_total`），由 Rust 的週期讀取補上。
