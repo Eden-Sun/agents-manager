@@ -17,6 +17,7 @@ import (
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/access"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/appstate"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/eventbus"
 )
 
@@ -34,7 +35,7 @@ var machineCredentialHeaders = []string{
 type Options struct {
 	Bus            *eventbus.Bus
 	Background     *appstate.Background
-	UIToken        string
+	UIToken        auth.Token
 	AllowLAN       func() bool
 	ExtraHosts     []string
 	Revoked        func(*http.Request) <-chan struct{}
@@ -50,7 +51,10 @@ type Handler struct {
 	subscribed  func()
 }
 
-func New(o Options) *Handler {
+func New(o Options) (*Handler, error) {
+	if o.AllowLAN != nil && o.Revoked == nil {
+		return nil, errors.New("ws: AllowLAN needs Revoked, or external connections outlive disabled access")
+	}
 	if o.PingEvery <= 0 {
 		o.PingEvery = PingEvery
 	}
@@ -60,7 +64,7 @@ func New(o Options) *Handler {
 	if o.MaxConnections <= 0 {
 		o.MaxConnections = MaxConnections
 	}
-	return &Handler{o: o}
+	return &Handler{o: o}, nil
 }
 
 func (h *Handler) Connections() int { return int(h.connections.Load()) }
@@ -82,7 +86,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	query := parseQuery(r.URL.RawQuery)
-	if h.o.UIToken == "" || subtle.ConstantTimeCompare([]byte(query["token"]), []byte(h.o.UIToken)) != 1 {
+	if !h.tokenOK(query["token"]) {
 		reject(w, http.StatusUnauthorized, "bad token")
 		return
 	}
@@ -102,6 +106,14 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	defer func() { _ = conn.CloseNow() }()
 	conn.SetReadLimit(MaxInboundBytes)
 	h.serve(context.WithoutCancel(r.Context()), conn, parseSince(query), revoked)
+}
+
+func (h *Handler) tokenOK(presented string) bool {
+	if h.o.UIToken == nil {
+		return false
+	}
+	want, err := h.o.UIToken.Current()
+	return err == nil && want != "" && subtle.ConstantTimeCompare([]byte(presented), []byte(want)) == 1
 }
 
 func (h *Handler) takeSlot() bool {

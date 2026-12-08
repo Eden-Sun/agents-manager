@@ -20,23 +20,28 @@ func (e *LaggedError) Error() string {
 	return fmt.Sprintf("eventbus: receiver lagged, %d events dropped", e.Missed)
 }
 
+type slot[T any] struct {
+	v      T
+	unread int
+}
+
 type broadcast[T any] struct {
 	mu   *sync.Mutex
-	buf  []T
+	buf  []slot[T]
 	next uint64
 	subs int
 	wake chan struct{}
 }
 
 func newBroadcast[T any](mu *sync.Mutex) broadcast[T] {
-	return broadcast[T]{mu: mu, buf: make([]T, Capacity)}
+	return broadcast[T]{mu: mu, buf: make([]slot[T], Capacity)}
 }
 
 func (b *broadcast[T]) sendLocked(v T) {
 	if b.subs == 0 {
 		return
 	}
-	b.buf[b.next%Capacity] = v
+	b.buf[b.next%Capacity] = slot[T]{v: v, unread: b.subs}
 	b.next++
 	if b.wake != nil {
 		close(b.wake)
@@ -55,6 +60,17 @@ func (b *broadcast[T]) receivers() int {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	return b.subs
+}
+
+func (b *broadcast[T]) takeLocked(pos uint64) T {
+	s := &b.buf[pos%Capacity]
+	v := s.v
+	s.unread--
+	if s.unread == 0 {
+		var zero T
+		s.v = zero
+	}
+	return v
 }
 
 type Receiver[T any] struct {
@@ -80,7 +96,7 @@ func (r *Receiver[T]) Poll() (T, <-chan struct{}, error) {
 		}
 		return zero, r.b.wake, ErrEmpty
 	}
-	v := r.b.buf[r.cursor%Capacity]
+	v := r.b.takeLocked(r.cursor)
 	r.cursor++
 	return v, nil, nil
 }
@@ -107,7 +123,8 @@ func (r *Receiver[T]) Close() {
 	}
 	r.closed = true
 	r.b.subs--
-	if r.b.subs == 0 {
-		clear(r.b.buf)
+	oldest := r.b.next - min(r.b.next, Capacity)
+	for pos := max(r.cursor, oldest); pos < r.b.next; pos++ {
+		r.b.takeLocked(pos)
 	}
 }

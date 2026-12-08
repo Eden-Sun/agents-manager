@@ -6,6 +6,8 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -13,6 +15,7 @@ import (
 	"github.com/coder/websocket"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/appstate"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/eventbus"
 )
 
@@ -27,8 +30,13 @@ func newRig(t *testing.T, o Options) *rig {
 	t.Helper()
 	o.Bus = eventbus.NewBus()
 	o.Background = appstate.NewBackground()
-	o.UIToken = "test-token"
-	h := New(o)
+	if o.UIToken == nil {
+		o.UIToken = auth.Fixed("test-token")
+	}
+	h, err := New(o)
+	if err != nil {
+		t.Fatal(err)
+	}
 	srv := httptest.NewServer(h)
 	t.Cleanup(func() {
 		o.Background.Stop()
@@ -330,5 +338,41 @@ func TestOnlyMessageAddedIsDecorated(t *testing.T) {
 	want := `{"data":{"message":{"id":"m","relay_from_name":"amy"}},"seq":1,"type":"message_added"}`
 	if err != nil || string(raw) != want {
 		t.Fatalf("%s %v", raw, err)
+	}
+}
+
+func TestLANWithoutRevocationRefusesToAssemble(t *testing.T) {
+	revoked := func(*http.Request) <-chan struct{} { return nil }
+	for _, lan := range []bool{true, false} {
+		allow := func() bool { return lan }
+		if h, err := New(Options{AllowLAN: allow}); err == nil || h != nil {
+			t.Fatalf("lan=%v assembled without revocation", lan)
+		}
+		if _, err := New(Options{AllowLAN: allow, Revoked: revoked}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := New(Options{}); err != nil {
+		t.Fatal("loopback only needs no revocation:", err)
+	}
+}
+
+func TestARotatedUITokenStopsOpeningConnections(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "ui-token")
+	if err := os.WriteFile(path, []byte("test-token\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	token, err := auth.NewFileToken(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := newRig(t, Options{UIToken: token})
+	r.dial(t, "")
+	if err := os.WriteFile(path, []byte("rotated-token-value\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, resp, err := websocket.Dial(ctxT(t), r.url+"/ws?token=test-token", nil)
+	if err == nil || resp == nil || resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("old token still opens a connection: %v", err)
 	}
 }

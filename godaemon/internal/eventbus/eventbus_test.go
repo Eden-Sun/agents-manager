@@ -301,3 +301,68 @@ func TestTurnsPublishReadsTheRow(t *testing.T) {
 		t.Fatal("delivery change without a turn id")
 	}
 }
+
+func retained(b *Bus) int {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	n := 0
+	for _, s := range b.live.buf {
+		if s.v.data != nil {
+			n++
+		}
+	}
+	return n
+}
+
+func TestBroadcastSlotsAreFreedOnceEveryReceiverIsDone(t *testing.T) {
+	bus := NewBus()
+	emit := func(n int) {
+		for range n {
+			_ = bus.Emit(context.Background(), KindBotChanged, nil)
+		}
+	}
+	read := func(r *Receiver[WsEvent], n int) {
+		for range n {
+			if _, _, err := r.Poll(); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	want := func(n int) {
+		t.Helper()
+		if got := retained(bus); got != n {
+			t.Fatalf("retained %d slots, want %d", got, n)
+		}
+	}
+	fast, slow := bus.Subscribe(), bus.Subscribe()
+	emit(3)
+	late := bus.Subscribe()
+	read(fast, 3)
+	want(3)
+	read(slow, 2)
+	want(1)
+	read(slow, 1)
+	want(0)
+	emit(2)
+	read(fast, 2)
+	read(slow, 2)
+	want(2)
+	late.Close()
+	late.Close()
+	want(0)
+
+	emit(Capacity + 7)
+	for _, r := range []*Receiver[WsEvent]{fast, slow} {
+		var lagged *LaggedError
+		if _, _, err := r.Poll(); !errors.As(err, &lagged) {
+			t.Fatal(err)
+		}
+	}
+	read(fast, Capacity)
+	want(Capacity)
+	slow.Close()
+	want(0)
+	emit(Capacity + 1)
+	fast.Close()
+	want(0)
+}
