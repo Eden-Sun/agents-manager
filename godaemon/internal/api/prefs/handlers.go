@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"slices"
 	"strings"
-	"time"
 	"unicode/utf8"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/apierr"
@@ -20,7 +19,6 @@ const (
 	localHost          = "local"
 	defaultAccount     = "@default"
 	agyDefaultIdentity = "ag0"
-	timestampLayout    = "2006-01-02T15:04:05.000Z"
 )
 
 var cliKinds = []string{"claude", "codex", "grok", "agy"}
@@ -82,7 +80,7 @@ func (ep endpoint) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			host = h
 		}
 	}
-	c, e := ep.plan(value, in, host, time.Now().UTC().Format(timestampLayout))
+	c, e := ep.plan(value, in, host, db.Now())
 	if e != nil {
 		e.Write(w)
 		return

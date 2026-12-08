@@ -88,7 +88,15 @@ func (d *P2HTTPDriver) ensureInit(env *Env) error {
 			w.WriteHeader(http.StatusBadRequest)
 			return
 		}
+		if msg.Kind == "bot_read_seen" {
+			env.RecordSideEffect(msg.Kind, msg.Payload)
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
 		_, _ = env.Events.EmitPayload(r.Context(), msg.Kind, msg.Payload)
+		if msg.Kind == "kind_prefs_changed" {
+			env.RecordSideEffect("upstream_update_refresh", msg.Payload)
+		}
 		w.WriteHeader(http.StatusNoContent)
 	}))
 
@@ -158,25 +166,8 @@ func (d *P2HTTPDriver) Close() error {
 	return nil
 }
 
-var p2GroupWSKinds = map[string][]string{
-	"drafts":    {"draft_updated"},
-	"ledger":    {"ledger_updated"},
-	"prefs":     {"kind_prefs_changed", "identity_prefs_changed", "agy_kickstart_prefs_changed"},
-	"readmarks": {"bot_read", "bot_read_seen"},
-}
-
-func (d *P2HTTPDriver) OwnedWSKinds() []string {
-	if d.opts.StateMachine != nil {
-		return nil
-	}
-	var out []string
-	for _, g := range strings.Split(d.opts.P2Groups, ",") {
-		g = strings.TrimSpace(g)
-		if kinds, ok := p2GroupWSKinds[g]; ok {
-			out = append(out, kinds...)
-		}
-	}
-	return out
+func (d *P2HTTPDriver) FilterUnattributedWS() bool {
+	return d.opts.StateMachine == nil
 }
 
 func (d *P2HTTPDriver) Handle(ctx context.Context, env *Env, entry TraceEntry) (bool, error) {
@@ -240,6 +231,7 @@ func (d *P2HTTPDriver) handleHTTP(ctx context.Context, env *Env, entry TraceEntr
 	owned, group := deps.IsGoOwnedRoute(req)
 	captured := CapturedHTTP{
 		Seq:            entry.Seq,
+		TSMs:           entry.TSMs,
 		Method:         h.Method,
 		Path:           h.Path,
 		Query:          query,

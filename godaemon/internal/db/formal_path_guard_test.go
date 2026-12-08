@@ -63,12 +63,15 @@ func violations(file string, src []byte, rawSQLAllowed, shadowAllowed, shadowImp
 	ast.Inspect(f, func(n ast.Node) bool {
 		switch x := n.(type) {
 		case *ast.FuncDecl:
-			if x.Recv == nil && x.Name.Name == "OpenShadowRW" {
+			if x.Recv == nil && (x.Name.Name == "OpenShadowRW" || x.Name.Name == "SetNowFunc") {
 				return false
 			}
 		case *ast.Ident:
 			if x.Name == "OpenShadowRW" && !shadowAllowed {
 				out = append(out, at(x.Pos(), "refers to OpenShadowRW (the shadow pool is for tests, CoreStore and internal/shadow only)"))
+			}
+			if x.Name == "SetNowFunc" && !shadowAllowed {
+				out = append(out, at(x.Pos(), "refers to SetNowFunc (global clock override is for tests and internal/shadow only)"))
 			}
 		case *ast.SelectorExpr:
 			id, ok := x.X.(*ast.Ident)
@@ -164,6 +167,8 @@ func TestTheGuardCatchesEveryAliasAndReferenceForm(t *testing.T) {
 		{"formal code imports internal/shadow", `package p; import "` + shadowPkgImport + `"`, false, false, false, 1},
 		{"shadow replay cmd may import internal/shadow", `package main; import "` + shadowPkgImport + `"`, false, false, true, 0},
 		{"internal/shadow may call OpenShadowRW", `package shadow; func f() { db.OpenShadowRW("a", "b") }`, true, true, true, 0},
+		{"formal code calls SetNowFunc", `package p; func f() { db.SetNowFunc(nil) }`, false, false, false, 1},
+		{"internal/shadow may call SetNowFunc", `package shadow; func f() { db.SetNowFunc(nil) }`, true, true, true, 0},
 	}
 	for _, c := range cases {
 		vs, err := violations("planted.go", []byte(c.src), c.rawSQLAllowed, c.shadowAllowed, c.shadowImportOK)

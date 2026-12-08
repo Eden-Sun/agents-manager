@@ -76,6 +76,8 @@ type HerdrEventEntry struct {
 }
 
 type WSOutEntry struct {
+	TraceSeq  uint64          `json:"-"`
+	TSMs      int64           `json:"-"`
 	WSSeq     uint64          `json:"ws_seq"`
 	EventKind string          `json:"event_kind"`
 	Data      json.RawMessage `json:"data,omitempty"`
@@ -197,6 +199,8 @@ func (e TraceEntry) AsWSOut() (WSOutEntry, error) {
 	if err := json.Unmarshal(e.Raw, &out); err != nil {
 		return out, fmt.Errorf("trace seq %d ws_out: %w", e.Seq, err)
 	}
+	out.TraceSeq = e.Seq
+	out.TSMs = e.TSMs
 	return out, nil
 }
 

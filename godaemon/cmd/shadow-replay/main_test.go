@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/shadow"
@@ -36,7 +37,8 @@ INSERT INTO bots (id, project_id, name, kind, args_json, env_json, hook_token, c
 VALUES ('` + botID + `', '` + projID + `', 'b2', 'claude', '[]', '{}', '<sha256:0000000000000000000000000000000000000000000000000000000000000000>', '2026-12-08T00:00:00Z');
 `
 	initDir, _ := testdb.Fresh(t, seedInit)
-	finalDir, _ := testdb.Fresh(t, seedInit+`INSERT INTO composer_drafts (key, text, rev, updated_at) VALUES ('bot:`+botID+`', '`+digest+`', 1, '2026-12-08T00:00:05Z');`)
+	draftTS := time.UnixMilli(1796723801000).UTC().Format("2006-01-02T15:04:05.000Z")
+	finalDir, _ := testdb.Fresh(t, seedInit+`INSERT INTO composer_drafts (key, text, rev, updated_at) VALUES ('bot:`+botID+`', '`+digest+`', 1, '`+draftTS+`');`)
 
 	bundleDir := filepath.Join(t.TempDir(), "boot-1796723800000-10-0")
 	if err := os.MkdirAll(bundleDir, 0o700); err != nil {
@@ -57,21 +59,9 @@ VALUES ('` + botID + `', '` + projID + `', 'b2', 'claude', '[]', '{}', '<sha256:
 
 	traceLines := []map[string]any{
 		{
-			"seq":         1,
-			"kind":        "http",
-			"ts_ms":       1796723801000,
-			"pid":         10,
-			"method":      "PUT",
-			"path":        "/api/drafts/bot:" + botID,
-			"req_headers": map[string]any{"x-am-token": "[REDACTED]", "content-type": "application/json"},
-			"req_body":    map[string]any{"text": draftText, "client_id": "cli"},
-			"status":      200,
-			"res_body":    map[string]any{"key": "[REDACTED]", "rev": 1, "updated_at": "2026-12-08T00:00:05Z"},
-		},
-		{
-			"seq":        2,
+			"seq":        1,
 			"kind":       "ws_out",
-			"ts_ms":      1796723801100,
+			"ts_ms":      1796723800990,
 			"pid":        10,
 			"ws_seq":     1,
 			"event_kind": "draft_updated",
@@ -80,8 +70,20 @@ VALUES ('` + botID + `', '` + projID + `', 'b2', 'claude', '[]', '{}', '<sha256:
 				"text":       digest,
 				"rev":        1,
 				"client_id":  "cli",
-				"updated_at": "2026-12-08T00:00:05Z",
+				"updated_at": draftTS,
 			},
+		},
+		{
+			"seq":         2,
+			"kind":        "http",
+			"ts_ms":       1796723801000,
+			"pid":         10,
+			"method":      "PUT",
+			"path":        "/api/drafts/bot:" + botID,
+			"req_headers": map[string]any{"x-am-token": "[REDACTED]", "content-type": "application/json"},
+			"req_body":    map[string]any{"text": draftText, "client_id": "cli"},
+			"status":      200,
+			"res_body":    map[string]any{"key": "[REDACTED]", "rev": 1, "updated_at": draftTS},
 		},
 	}
 	var sb strings.Builder

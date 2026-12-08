@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -13,6 +14,7 @@ import (
 
 	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/c7"
 	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/drafts"
+	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/readmarks"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/shadow"
@@ -252,9 +254,11 @@ VALUES ('` + botID + `', '` + projID + `', 'b1', 'claude', '[]', '{}', '` + mask
 	expectedDigest := "<redacted:len=18:sha256=" + draftHash + ">"
 	_ = draftDigest
 
+	draftTS := time.UnixMilli(1796723701000).UTC().Format("2006-01-02T15:04:05.000Z")
+
 	seedFinal := seedInit + `
 UPDATE bots SET model = 'opus' WHERE id = '` + botID + `';
-INSERT INTO composer_drafts (key, text, rev, updated_at) VALUES ('bot:` + botID + `', '` + expectedDigest + `', 1, '2026-12-08T00:00:05Z');
+INSERT INTO composer_drafts (key, text, rev, updated_at) VALUES ('bot:` + botID + `', '` + expectedDigest + `', 1, '` + draftTS + `');
 `
 	finalDir, _ := testdb.Fresh(t, seedFinal)
 
@@ -276,7 +280,7 @@ INSERT INTO composer_drafts (key, text, rev, updated_at) VALUES ('bot:` + botID 
 			"req_headers": map[string]any{"x-am-token": "[REDACTED]", "content-type": "application/json"},
 			"req_body":    map[string]any{"text": draftText, "client_id": "c1"},
 			"status":      200,
-			"res_body":    map[string]any{"key": "[REDACTED]", "rev": 1, "updated_at": "2026-12-08T00:00:05Z"},
+			"res_body":    map[string]any{"key": "[REDACTED]", "rev": 1, "updated_at": draftTS},
 		},
 		map[string]any{
 			"seq":         2,
@@ -293,7 +297,7 @@ INSERT INTO composer_drafts (key, text, rev, updated_at) VALUES ('bot:` + botID 
 						"key":        "[REDACTED]",
 						"text":       expectedDigest,
 						"rev":        1,
-						"updated_at": "2026-12-08T00:00:05Z",
+						"updated_at": draftTS,
 					},
 				},
 			},
@@ -319,7 +323,7 @@ INSERT INTO composer_drafts (key, text, rev, updated_at) VALUES ('bot:` + botID 
 				"text":       expectedDigest,
 				"rev":        1,
 				"client_id":  "c1",
-				"updated_at": "2026-12-08T00:00:05Z",
+				"updated_at": draftTS,
 			},
 		},
 		map[string]any{
@@ -506,12 +510,13 @@ func TestDiffDBRemapsNewULIDsAndDetectsUnexpectedSkipInGate(t *testing.T) {
 	ulidCounts := make(map[string]int)
 	tsCounts := make(map[string]int)
 	dbRep, err := shadow.DiffDB(context.Background(), initDB, expDB, actDB, shadow.DiffOptions{
-		RedactContent:       true,
-		MaskActualDB:        true,
-		NormalizeTimestamps: true,
-		NormalizeNewULIDs:   true,
-		NormalizedTS:        tsCounts,
-		NormalizedULIDs:     ulidCounts,
+		RedactContent:            true,
+		MaskActualDB:             true,
+		TimestampToleranceFields: []string{"bots.created_at"},
+		TimestampTolerance:       2 * time.Second,
+		NormalizeNewULIDs:        true,
+		NormalizedTS:             tsCounts,
+		NormalizedULIDs:          ulidCounts,
 	})
 	if err != nil {
 		t.Fatalf("DiffDB failed: %v", err)
@@ -536,5 +541,122 @@ func TestDiffDBRemapsNewULIDsAndDetectsUnexpectedSkipInGate(t *testing.T) {
 	shadow.FinalizeReport(&rep, 0.05)
 	if rep.Gate1Passed || len(rep.Gate1Reasons) == 0 {
 		t.Fatalf("expected Gate 1 to fail on unexpected skip + body mismatch, got %+v", rep)
+	}
+}
+
+func TestReadmarksWrongAtTimestampFailsGateAndSideEffectExcludedFromWS(t *testing.T) {
+	const projID = "01M9AH6YTQB8PAERQ0Y7WVK400"
+	const botID = "01M9AH6YTQB8PAERQ0Y7WVK401"
+	const oldAt = "2026-11-01T00:00:00.000Z"
+	const reqAt = "2026-12-01T00:00:00.000Z"
+	const nowMS = int64(1796728800000)
+
+	seedInit := `
+INSERT INTO projects (id, path, label, created_at) VALUES ('` + projID + `', '/tmp/p', 'p', '2026-11-01T00:00:00.000Z');
+INSERT INTO bots (id, project_id, name, kind, args_json, env_json, hook_token, created_at)
+VALUES ('` + botID + `', '` + projID + `', 'b1', 'claude', '[]', '{}', '<sha256:0000000000000000000000000000000000000000000000000000000000000000>', '2026-11-01T00:00:00.000Z');
+INSERT INTO bot_reads (bot_id, read_at, message_id) VALUES ('` + botID + `', '` + oldAt + `', '');
+`
+	seedFinal := `
+INSERT INTO projects (id, path, label, created_at) VALUES ('` + projID + `', '/tmp/p', 'p', '2026-11-01T00:00:00.000Z');
+INSERT INTO bots (id, project_id, name, kind, args_json, env_json, hook_token, created_at)
+VALUES ('` + botID + `', '` + projID + `', 'b1', 'claude', '[]', '{}', '<sha256:0000000000000000000000000000000000000000000000000000000000000000>', '2026-11-01T00:00:00.000Z');
+INSERT INTO bot_reads (bot_id, read_at, message_id) VALUES ('` + botID + `', '` + reqAt + `', '');
+`
+	initDir, _ := testdb.Fresh(t, seedInit)
+	finalDir, _ := testdb.Fresh(t, seedFinal)
+
+	bundleDir := filepath.Join(t.TempDir(), "boot-1796728800000-55-0")
+	if err := os.MkdirAll(bundleDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	copySQLiteFile(t, db.Path(initDir), filepath.Join(bundleDir, shadow.InitDBFile))
+	copySQLiteFile(t, db.Path(finalDir), filepath.Join(bundleDir, shadow.FinalDBFile))
+
+	writeJSONL(t, filepath.Join(bundleDir, shadow.TraceFile), []any{
+		map[string]any{
+			"seq":        1,
+			"kind":       "ws_out",
+			"ts_ms":      nowMS - 10,
+			"pid":        55,
+			"ws_seq":     1,
+			"event_kind": "bot_read",
+			"data":       map[string]any{"bot_id": botID, "read_mark": map[string]any{"at": reqAt, "id": ""}, "unread": 0},
+		},
+		map[string]any{
+			"seq":         2,
+			"kind":        "http",
+			"ts_ms":       nowMS,
+			"pid":         55,
+			"method":      "POST",
+			"path":        "/api/bots/" + botID + "/read",
+			"req_headers": map[string]any{"x-am-token": "[REDACTED]", "content-type": "application/json"},
+			"req_body":    map[string]any{"at": reqAt},
+			"status":      200,
+			"res_body":    map[string]any{"bot_id": botID, "read_mark": map[string]any{"at": reqAt, "id": ""}, "unread": 0},
+		},
+	})
+
+	goodDriver := shadow.NewP2HTTPDriver(shadow.P2HTTPDriverOptions{P2Groups: "readmarks"})
+	goodRep, err := shadow.Run(context.Background(), shadow.RunOptions{
+		BundleDir:     bundleDir,
+		Driver:        goodDriver,
+		RedactContent: true,
+	})
+	if err != nil {
+		t.Fatalf("readmarks good run failed: %v", err)
+	}
+	if !goodRep.ZeroDiff || !goodRep.Gate1Passed {
+		t.Fatalf("expected 0-diff PASS for real readmarks handler, got:\n%s\ndiffs: http=%+v db=%+v ws=%+v",
+			shadow.FormatSummary(goodRep), goodRep.HTTP.Diffs, goodRep.DB.Diffs, goodRep.WS.Diffs)
+	}
+	if goodRep.SideEffects["bot_read_seen"] != 1 {
+		t.Fatalf("expected bot_read_seen recorded as side effect (not WS), got %+v", goodRep.SideEffects)
+	}
+
+	badDriver := shadow.DriverFunc(func(ctx context.Context, env *shadow.Env, entry shadow.TraceEntry) (bool, error) {
+		if entry.Kind != "http" {
+			return false, nil
+		}
+		now := env.Clock.Now().UTC().Format("2006-01-02T15:04:05.000Z")
+		if _, err := env.DB.ExecContext(ctx, "UPDATE bot_reads SET read_at = ? WHERE bot_id = ?", now, botID); err != nil {
+			return false, err
+		}
+		_, _ = env.Events.EmitPayload(ctx, "bot_read", map[string]any{"bot_id": botID, "read_mark": map[string]any{"at": now, "id": ""}, "unread": 0})
+		body, _ := json.Marshal(map[string]any{"bot_id": botID, "read_mark": map[string]any{"at": now, "id": ""}, "unread": 0})
+		h, _ := entry.AsHTTP()
+		env.RecordHTTP(shadow.CapturedHTTP{
+			Seq:            entry.Seq,
+			TSMs:           entry.TSMs,
+			Method:         h.Method,
+			Path:           h.Path,
+			RouteOwnedByGo: true,
+			RouteGroup:     "readmarks",
+			ExpectedStatus: h.Status,
+			ActualStatus:   http.StatusOK,
+			ExpectedBody:   h.ResBody,
+			ActualBody:     body,
+		})
+		return true, nil
+	})
+
+	badRep, err := shadow.Run(context.Background(), shadow.RunOptions{
+		BundleDir:                bundleDir,
+		Driver:                   badDriver,
+		RedactContent:            true,
+		TimestampToleranceFields: []string{"updated_at"},
+		TimestampTolerance:       2 * time.Second,
+	})
+	if err != nil {
+		t.Fatalf("readmarks bad run failed: %v", err)
+	}
+	if badRep.Gate1Passed || badRep.ZeroDiff {
+		t.Fatalf("expected Gate 1 FAIL when readmarks returns now instead of req.at, got:\n%s", shadow.FormatSummary(badRep))
+	}
+	if badRep.DB.RowsCompared != 1 || badRep.DB.RowsDiff != 1 {
+		t.Fatalf("bot_reads row must be counted as changed & mismatched (not untouched), got %+v", badRep.DB)
+	}
+	if badRep.HTTP.Diff != 1 || badRep.WS.Diff == 0 {
+		t.Fatalf("expected HTTP & WS diffs on wrong read_at, got http=%+v ws=%+v", badRep.HTTP, badRep.WS)
 	}
 }

@@ -10,6 +10,7 @@ import (
 	"os/signal"
 	"strings"
 	"syscall"
+	"time"
 
 	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/c1"
 	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/c2"
@@ -50,47 +51,50 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	var p2Groups string
 	var jsonOut string
 	var redactContent bool
-	var normalizeTS bool
+	var tsTolerance time.Duration
 	var normalizeULIDs bool
 	var gate1MaxDiff float64
 	var strict bool
 	var ignoreDB multiFlag
 	var ignoreDBTables multiFlag
 	var ignoreWS multiFlag
+	var tsToleranceFields multiFlag
 
 	fs.StringVar(&bundleDir, "bundle", "", "path to Trace Bundle v2 boot directory or record_dir with current pointer")
 	fs.StringVar(&liveDataDir, "live-data-dir", "", "optional live data directory path enforced by db.OpenShadowRW")
 	fs.StringVar(&p2Groups, "p2-groups", shadow.DefaultP2Groups, "comma-separated P2 route groups enabled for HTTP replay")
 	fs.StringVar(&jsonOut, "json-out", "", "optional file path for JSON diff report")
 	fs.BoolVar(&redactContent, "redact-content", true, "apply content redaction rules matching golden_record")
-	fs.BoolVar(&normalizeTS, "normalize-timestamps", true, "normalize RFC3339 timestamps during diff and list them in transparency report")
+	fs.DurationVar(&tsTolerance, "ts-tolerance", shadow.DefaultTimestampTolerance, "maximum timestamp skew allowed for --ts-tolerance-field entries")
 	fs.BoolVar(&normalizeULIDs, "normalize-new-ulids", true, "align newly created ULID primary keys 1:1 and list them in transparency report")
 	fs.Float64Var(&gate1MaxDiff, "gate1-max-diff", shadow.DefaultGate1Threshold, "maximum allowed diff_rate for Gate 1")
 	fs.BoolVar(&strict, "strict", false, "exit non-zero on any diff instead of only Gate 1 failure")
 	fs.Var(&ignoreDB, "ignore-db", "DB column to ignore ('table.column' or 'column', repeatable or comma-separated)")
 	fs.Var(&ignoreDBTables, "ignore-db-table", "DB table to ignore (repeatable or comma-separated)")
 	fs.Var(&ignoreWS, "ignore-ws", "WS payload field to ignore (repeatable or comma-separated)")
+	fs.Var(&tsToleranceFields, "ts-tolerance-field", "write-time column/field allowed within --ts-tolerance (e.g. composer_drafts.updated_at; default none)")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
 
 	if strings.TrimSpace(bundleDir) == "" {
-		fmt.Fprintln(stderr, "usage: shadow-replay --bundle <boot-dir|record-dir> [--live-data-dir <dir>] [--p2-groups csv] [--ignore-db table.col] [--ignore-db-table tbl] [--ignore-ws field] [--redact-content=true] [--normalize-timestamps=true] [--normalize-new-ulids=true] [--gate1-max-diff 0.05] [--strict] [--json-out file]")
+		fmt.Fprintln(stderr, "usage: shadow-replay --bundle <boot-dir|record-dir> [--live-data-dir <dir>] [--p2-groups csv] [--ignore-db table.col] [--ignore-db-table tbl] [--ignore-ws field] [--ts-tolerance-field table.col] [--ts-tolerance 2s] [--redact-content=true] [--normalize-new-ulids=true] [--gate1-max-diff 0.05] [--strict] [--json-out file]")
 		return 2
 	}
 
 	driver := shadow.NewP2HTTPDriver(shadow.P2HTTPDriverOptions{P2Groups: p2Groups})
 	rep, err := shadow.Run(ctx, shadow.RunOptions{
-		BundleDir:           bundleDir,
-		LiveDataDir:         liveDataDir,
-		Driver:              driver,
-		IgnoreDBColumns:     ignoreDB,
-		IgnoreDBTables:      ignoreDBTables,
-		IgnoreWSFields:      ignoreWS,
-		RedactContent:       redactContent,
-		NormalizeTimestamps: &normalizeTS,
-		NormalizeNewULIDs:   &normalizeULIDs,
-		Gate1Threshold:      gate1MaxDiff,
+		BundleDir:                bundleDir,
+		LiveDataDir:              liveDataDir,
+		Driver:                   driver,
+		IgnoreDBColumns:          ignoreDB,
+		IgnoreDBTables:           ignoreDBTables,
+		IgnoreWSFields:           ignoreWS,
+		RedactContent:            redactContent,
+		TimestampToleranceFields: tsToleranceFields,
+		TimestampTolerance:       tsTolerance,
+		NormalizeNewULIDs:        &normalizeULIDs,
+		Gate1Threshold:           gate1MaxDiff,
 	})
 	if err != nil {
 		fmt.Fprintf(stderr, "shadow-replay error: %v\n", err)

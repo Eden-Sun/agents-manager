@@ -114,6 +114,8 @@ type Env struct {
 	Runtime     ports.RuntimeSet
 	httpMu      sync.Mutex
 	httpRecords []CapturedHTTP
+	sideMu      sync.Mutex
+	sideEffects []CapturedSideEffect
 	cleanup     func()
 }
 
@@ -128,6 +130,21 @@ func (e *Env) CapturedHTTPs() []CapturedHTTP {
 	defer e.httpMu.Unlock()
 	out := make([]CapturedHTTP, len(e.httpRecords))
 	copy(out, e.httpRecords)
+	return out
+}
+
+func (e *Env) RecordSideEffect(kind string, payload any) {
+	raw, _ := json.Marshal(payload)
+	e.sideMu.Lock()
+	e.sideEffects = append(e.sideEffects, CapturedSideEffect{Kind: kind, Payload: raw})
+	e.sideMu.Unlock()
+}
+
+func (e *Env) CapturedSideEffects() []CapturedSideEffect {
+	e.sideMu.Lock()
+	defer e.sideMu.Unlock()
+	out := make([]CapturedSideEffect, len(e.sideEffects))
+	copy(out, e.sideEffects)
 	return out
 }
 
@@ -151,8 +168,8 @@ type Driver interface {
 	Handle(ctx context.Context, env *Env, entry TraceEntry) (bool, error)
 }
 
-type WSOwnershipProvider interface {
-	OwnedWSKinds() []string
+type UnattributedWSFilter interface {
+	FilterUnattributedWS() bool
 }
 
 type DriverFunc func(ctx context.Context, env *Env, entry TraceEntry) (bool, error)
@@ -162,20 +179,21 @@ func (f DriverFunc) Handle(ctx context.Context, env *Env, entry TraceEntry) (boo
 }
 
 type RunOptions struct {
-	BundleDir           string
-	LiveDataDir         string
-	Driver              Driver
-	LLMEntries          []ReplayLLMEntry
-	IgnoreDBColumns     []string
-	IgnoreDBTables      []string
-	IgnoreWSFields      []string
-	BackgroundWSEvents  []string
-	RedactContent       bool
-	MaskActualDB        *bool
-	NormalizeTimestamps *bool
-	NormalizeNewULIDs   *bool
-	Gate1Threshold      float64
-	StartTime           time.Time
+	BundleDir                string
+	LiveDataDir              string
+	Driver                   Driver
+	LLMEntries               []ReplayLLMEntry
+	IgnoreDBColumns          []string
+	IgnoreDBTables           []string
+	IgnoreWSFields           []string
+	BackgroundWSEvents       []string
+	RedactContent            bool
+	MaskActualDB             *bool
+	TimestampToleranceFields []string
+	TimestampTolerance       time.Duration
+	NormalizeNewULIDs        *bool
+	Gate1Threshold           float64
+	StartTime                time.Time
 }
 
 func OpenEnv(bundle *Bundle, liveDataDir string, startTime time.Time, llmEntries []ReplayLLMEntry) (*Env, error) {
@@ -339,10 +357,6 @@ func Run(ctx context.Context, opts RunOptions) (Report, error) {
 	if opts.MaskActualDB != nil {
 		maskActual = *opts.MaskActualDB
 	}
-	normTS := true
-	if opts.NormalizeTimestamps != nil {
-		normTS = *opts.NormalizeTimestamps
-	}
 	normULIDs := true
 	if opts.NormalizeNewULIDs != nil {
 		normULIDs = *opts.NormalizeNewULIDs
@@ -352,27 +366,36 @@ func Run(ctx context.Context, opts RunOptions) (Report, error) {
 	normTSCounts := make(map[string]int)
 	normULIDCounts := make(map[string]int)
 
-	var ownedWS []string
-	if p, ok := opts.Driver.(WSOwnershipProvider); ok {
-		ownedWS = p.OwnedWSKinds()
+	filterUnattributed := false
+	if p, ok := opts.Driver.(UnattributedWSFilter); ok {
+		filterUnattributed = p.FilterUnattributedWS()
+	}
+
+	httpRecords := env.CapturedHTTPs()
+	tsFields := normalizeList(opts.TimestampToleranceFields)
+	tsTol := opts.TimestampTolerance
+	if len(tsFields) > 0 && tsTol <= 0 {
+		tsTol = DefaultTimestampTolerance
 	}
 
 	diffOpts := DiffOptions{
-		IgnoreDBColumns:     opts.IgnoreDBColumns,
-		IgnoreDBTables:      opts.IgnoreDBTables,
-		IgnoreWSFields:      opts.IgnoreWSFields,
-		BackgroundWSEvents:  opts.BackgroundWSEvents,
-		OwnedWSKinds:        ownedWS,
-		RedactContent:       opts.RedactContent,
-		MaskActualDB:        maskActual,
-		NormalizeTimestamps: normTS,
-		NormalizeNewULIDs:   normULIDs,
-		Tracker:             tracker,
-		NormalizedTS:        normTSCounts,
-		NormalizedULIDs:     normULIDCounts,
+		IgnoreDBColumns:          opts.IgnoreDBColumns,
+		IgnoreDBTables:           opts.IgnoreDBTables,
+		IgnoreWSFields:           opts.IgnoreWSFields,
+		BackgroundWSEvents:       opts.BackgroundWSEvents,
+		FilterUnattributedWS:     filterUnattributed,
+		HTTPRecords:              httpRecords,
+		RedactContent:            opts.RedactContent,
+		MaskActualDB:             maskActual,
+		TimestampToleranceFields: tsFields,
+		TimestampTolerance:       tsTol,
+		NormalizeNewULIDs:        normULIDs,
+		Tracker:                  tracker,
+		NormalizedTS:             normTSCounts,
+		NormalizedULIDs:          normULIDCounts,
 	}
 
-	rep.HTTP = DiffHTTP(env.CapturedHTTPs(), diffOpts)
+	rep.HTTP = DiffHTTP(httpRecords, diffOpts)
 
 	dbRep, err := DiffDB(ctx, initDB, expectedDB, env.DB, diffOpts)
 	if err != nil {
@@ -391,12 +414,22 @@ func Run(ctx context.Context, opts RunOptions) (Report, error) {
 	rep.WS = DiffWSEvents(expWS, env.Events.Captured(), diffOpts)
 	rep.Herdr = DiffHerdrWrites(expWrites, env.Herdr.Intents(), opts.RedactContent, tracker)
 
+	if ses := env.CapturedSideEffects(); len(ses) > 0 {
+		rep.SideEffects = make(map[string]int)
+		for _, se := range ses {
+			rep.SideEffects[se.Kind]++
+		}
+	}
+
 	rep.Transparency = TransparencyReport{
-		RedactContent:       opts.RedactContent,
-		NormalizeTimestamps: normTS,
-		NormalizeNewULIDs:   normULIDs,
-		MaskedDBColumns:     tracker.sortedDBCols(),
-		MaskedJSONKeys:      tracker.sortedJSONKeys(),
+		RedactContent:            opts.RedactContent,
+		TimestampToleranceFields: tsFields,
+		NormalizeNewULIDs:        normULIDs,
+		MaskedDBColumns:          tracker.sortedDBCols(),
+		MaskedJSONKeys:           tracker.sortedJSONKeys(),
+	}
+	if len(tsFields) > 0 {
+		rep.Transparency.TimestampToleranceMS = tsTol.Milliseconds()
 	}
 	if len(normTSCounts) > 0 {
 		rep.Transparency.NormalizedTimestamps = normTSCounts
