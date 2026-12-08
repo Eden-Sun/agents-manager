@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/testdb"
 )
 
 const receiptSeed = `
@@ -18,7 +19,7 @@ INSERT INTO turns(id,conversation_id,run_id,origin,status,delivery,created_at) V
 
 func receiptFixture(t *testing.T) (*db.CoreStore, AdapterIdentity) {
 	t.Helper()
-	cs := shadowStore(t, receiptSeed)
+	cs, _ := testdb.ShadowStore(t, receiptSeed)
 	cp, err := db.NewCheckpoint(map[string]any{
 		"messages":           []any{},
 		"responses":          []any{},
@@ -294,5 +295,22 @@ func TestReceiptExactLoadAndPendingMatchDoNotExposeOrConfuseOwner(t *testing.T) 
 	}
 	if _, err := VisiblePayload(strings.Repeat("x", MaxTextBytes+1)); err != ErrReceiptBounds {
 		t.Fatalf("over bound = %v", err)
+	}
+}
+
+func TestReceiptExpiryComparesCanonicalTimestamps(t *testing.T) {
+	for _, tc := range []struct {
+		expires string
+		want    Saved
+	}{
+		{"2000-01-01T00:00:00+08:00", SavedFenced},
+		{"2999-01-01T00:00:00+08:00", SavedInserted},
+	} {
+		cs, id := receiptFixture(t)
+		execRaw(t, cs, "UPDATE api_bot_sessions SET expires_at='"+tc.expires+"'")
+		got, err := Save(context.Background(), cs, id, 0, mustEnded(t, JoinFailed))
+		if err != nil || got != tc.want {
+			t.Errorf("expires %s: save = %v, %v; want %v", tc.expires, got, err, tc.want)
+		}
 	}
 }

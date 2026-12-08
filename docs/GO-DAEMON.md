@@ -984,7 +984,7 @@ Rust 測試（`am-base` 的 `models.daemon-tests-tests.rs` 與 `runners/models.r
 
 ## API bot 收據（P3-4a，`internal/apibot/core` ＋ `internal/db/receipt.go`）
 
-SQL 在 `internal/db/receipt.go`（逐字對齊 Rust 的 `owner_on` 與各查詢，只吃原始參數），型別、分支與驗證在 `internal/apibot/core/receipt.go`。寫入一律走 `CoreStore.Write`。測試 fixture 在 `shadowstore_test.go`（`VACUUM INTO` 出影子檔再 `db.OpenShadowRW`）；守門規定 formal 套件（含 `internal/testdb`）不得連結 `internal/shadow`，所以不另立共用 helper。尚未接任何 runtime 或路由。
+SQL 在 `internal/db/receipt.go`（逐字對齊 Rust 的 `owner_on` 與各查詢，只吃原始參數），型別、分支與驗證在 `internal/apibot/core/receipt.go`。寫入一律走 `CoreStore.Write`。測試 fixture 用 `testdb.ShadowStore`（`VACUUM INTO` 出影子檔再 `db.OpenShadowRW`）。尚未接任何 runtime 或路由。
 
 | Rust 來源（`daemon/src/api_bot/receipt.rs`） | Go | 語意與轉譯範圍 |
 |---|---|---|

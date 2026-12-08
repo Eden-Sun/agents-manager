@@ -271,7 +271,7 @@ func FenceStale(ctx context.Context, s *db.CoreStore, item Pending) error {
 }
 
 func StartupPageOf(ctx context.Context, s *db.CoreStore, after *StartupCursor, limit int) (StartupPage, error) {
-	if limit == 0 || limit > MaxBatch {
+	if limit <= 0 || limit > MaxBatch {
 		return StartupPage{}, ErrReceiptBounds
 	}
 	var dbAfter *db.ReceiptCursor

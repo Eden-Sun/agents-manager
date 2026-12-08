@@ -3,7 +3,6 @@ package db
 import (
 	"context"
 	"database/sql"
-	"fmt"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
 )
@@ -41,9 +40,10 @@ const (
 )
 
 func receiptOwnerOn(ctx context.Context, q CoreConn, k ReceiptKey, revision int64, status, at string) (bool, error) {
-	return scanExists(ctx, q, fmt.Sprintf(
-		"SELECT EXISTS(SELECT 1 FROM api_bot_sessions s JOIN bots b ON b.id=s.bot_id JOIN runs r ON r.id=s.owner_run_id AND r.bot_id=b.id JOIN turns t ON t.id=s.owner_turn_id AND t.run_id=r.id JOIN conversations c ON c.id=t.conversation_id AND c.bot_id=b.id WHERE s.id=? AND b.id=? AND r.id=? AND t.id=? AND s.generation=? AND s.revision=? AND s.retired_at IS NULL AND s.expires_at>? AND b.kind IN %s AND b.deleted_at IS NULL AND r.state='running' AND t.status=? AND t.delivery='ok' AND NOT EXISTS(SELECT 1 FROM runs successor WHERE successor.bot_id=b.id AND successor.id!=r.id AND successor.state IN ('running','starting','stopping')))",
-		kinds.APISQLList),
+	query := "SELECT EXISTS(SELECT 1 FROM api_bot_sessions s JOIN bots b ON b.id=s.bot_id JOIN runs r ON r.id=s.owner_run_id AND r.bot_id=b.id JOIN turns t ON t.id=s.owner_turn_id AND t.run_id=r.id JOIN conversations c ON c.id=t.conversation_id AND c.bot_id=b.id WHERE s.id=? AND b.id=? AND r.id=? AND t.id=? AND s.generation=? AND s.revision=? AND s.retired_at IS NULL AND COALESCE(strftime('%Y-%m-%dT%H:%M:%fZ', s.expires_at), s.expires_at)>? AND b.kind IN " +
+		kinds.APISQLList +
+		" AND b.deleted_at IS NULL AND r.state='running' AND t.status=? AND t.delivery='ok' AND NOT EXISTS(SELECT 1 FROM runs successor WHERE successor.bot_id=b.id AND successor.id!=r.id AND successor.state IN ('running','starting','stopping')))"
+	return scanExists(ctx, q, query,
 		k.Session, k.Bot, k.Run, k.Turn, k.Generation, revision, at, status)
 }
 
