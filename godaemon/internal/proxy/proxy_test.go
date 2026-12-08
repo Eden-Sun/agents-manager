@@ -152,7 +152,7 @@ func TestGatewayAddressSurvivesAConnectionHeaderThatNamesIt(t *testing.T) {
 		t.Fatal(err)
 	}
 	const secret = "gateway-secret-0123456789abcdef"
-	h := access.Guard(access.Options{ExternalEnabled: func() bool { return true }, GatewaySecret: secret})(p)
+	h := access.Guard(access.Options{ExternalState: func() access.State { return access.Enabled }, GatewaySecret: secret})(p)
 	r := httptest.NewRequest(http.MethodGet, "/api/state", nil)
 	r.Host = "device.tail123.ts.net"
 	r.RemoteAddr = "100.80.47.75:40000"
@@ -178,7 +178,7 @@ func TestNoGatewaySecretMeansNoGatewayHeaders(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h := access.Guard(access.Options{ExternalEnabled: func() bool { return true }})(p)
+	h := access.Guard(access.Options{ExternalState: func() access.State { return access.Enabled }})(p)
 	r := httptest.NewRequest(http.MethodGet, "/api/state", nil)
 	r.Host = "localhost:7791"
 	r.RemoteAddr = "100.80.47.75:40000"

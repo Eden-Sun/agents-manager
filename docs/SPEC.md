@@ -3819,7 +3819,7 @@ child 把長工作（遠端 cargo）丟到背景就結束回合：agent 真的 i
 
 ### 7.1 存取控制
 - Vite 開發代理在 `/api`、`/hook` 與 `/ws` 保留原始 Host 與 Origin，包含 WebSocket upgrade。開發代理先檢查 Host allowlist，且只有 TCP loopback 對端可以使用 loopback Host。區網與 Tailscale Serve 的請求由 daemon 依外部連線設定處理。
-- 新安裝只聽 `127.0.0.1`，管理埠取自 `[server] listen`。在「環境設定 → 主機」啟用 `[server] external_access` 後，daemon 另綁可用的非 loopback 介面位址，顯示可複製的區網／Tailscale 網址。本機 listener 持續運作。關閉時立即收掉外部 listener 並中斷外部 HTTP／WebSocket，包含經 loopback 轉入但使用 `.ts.net` Host 的 Tailscale Serve。7800 預覽代理與受管 dev server 同步收斂，7790 分享入口維持獨立。Go 入口（`agents-managerd-go`）對外部請求的判斷以 Rust 為準（快取 1 秒）；Rust 啟動中時原樣轉給 Rust，回應與直連 Rust 一致（見 `docs/API.md`）。
+- 新安裝只聽 `127.0.0.1`，管理埠取自 `[server] listen`。在「環境設定 → 主機」啟用 `[server] external_access` 後，daemon 另綁可用的非 loopback 介面位址，顯示可複製的區網／Tailscale 網址。本機 listener 持續運作。關閉時立即收掉外部 listener 並中斷外部 HTTP／WebSocket，包含經 loopback 轉入但使用 `.ts.net` Host 的 Tailscale Serve。7800 預覽代理與受管 dev server 同步收斂，7790 分享入口維持獨立。Go 入口（`agents-managerd-go`）對外部請求的判斷以 Rust 為準（快取 1 秒，分啟用／關閉／交給 Rust 三態）；Rust 啟動中時整個請求原樣轉給 Rust，Go 自有路由與靜態檔都不執行（見 `docs/API.md`）。
 - 只有 User principal 可改，關閉時只能從 loopback 對端與 loopback Host 啟用。啟用先綁埠，再寫設定，失敗回原狀。新安裝在建立資料庫或 UI token 前先落盤 `external_access = false`。既有設定及資料且未設定欄位時，Linux／macOS 直接執行的安裝寫入 `true`，打包版 macOS app 與 Windows 寫入 `false`。啟動前已存在的資料庫或 UI token 用於辨識舊安裝。
 - 設定已開啟、啟動時列舉介面失敗，外部連線維持關閉並每 5 秒重試。設定頁的開關反映已保存的意圖，開著的設定頁持續刷新可連狀態，等待期間也可直接關閉並停止重試。預覽代理的 loopback 埠未就緒時由同一個刷新循環重試，綁定成功後再加入已啟用的外部位址。
 - 關閉外部連線後，若受管預覽仍綁在外部位址，daemon 先嘗試關閉自己的 pane 三次。面板會列出待確認的連接埠並顯示警告。背景每輪再次核對 pane 歸屬與收尾狀態，直到自有 pane 已關閉或確認已移交給其他人，且所有偵測到的外部預覽埠均已釋放。

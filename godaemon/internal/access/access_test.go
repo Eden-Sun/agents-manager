@@ -40,10 +40,17 @@ type req struct {
 	header     map[string]string
 }
 
+func (c req) state() State {
+	if c.enabled {
+		return Enabled
+	}
+	return Disabled
+}
+
 func run(t *testing.T, c req) (int, string, *seen) {
 	t.Helper()
 	s := &seen{}
-	o := Options{ExternalEnabled: func() bool { return c.enabled }, GatewaySecret: c.secret, ExtraHosts: c.extra}
+	o := Options{ExternalState: func() State { return c.state() }, GatewaySecret: c.secret, ExtraHosts: c.extra}
 	h := Guard(o)(passthrough(s))
 	r := httptest.NewRequest(http.MethodGet, "/healthz", nil)
 	r.Host = c.host
@@ -223,7 +230,7 @@ func TestAnEmptyHostIsBadOriginAndCountsAsExternal(t *testing.T) {
 }
 
 func TestAnEmptyHostHeaderOnTheWireIsRefused(t *testing.T) {
-	srv := httptest.NewServer(Guard(Options{ExternalEnabled: func() bool { return false }})(passthrough(&seen{})))
+	srv := httptest.NewServer(Guard(Options{ExternalState: func() State { return Disabled }})(passthrough(&seen{})))
 	defer srv.Close()
 	conn, err := net.Dial("tcp", srv.Listener.Addr().String())
 	if err != nil {

@@ -16,14 +16,14 @@ const (
 	stateTTL     = time.Second
 )
 
-func RustState(upstream, uiToken string) func() bool {
+func RustState(upstream, uiToken string) func() State {
 	return (&stateCache{fetch: rustProbe(upstream, uiToken), ttl: stateTTL, now: time.Now}).get
 }
 
-func rustProbe(upstream, uiToken string) func() bool {
+func rustProbe(upstream, uiToken string) func() State {
 	u, err := url.Parse(upstream)
 	if err != nil || !isLoopbackHost(u.Host) {
-		return func() bool { return false }
+		return func() State { return Disabled }
 	}
 	target := strings.TrimSuffix(upstream, "/") + settingsPath
 	client := &http.Client{
@@ -31,15 +31,15 @@ func rustProbe(upstream, uiToken string) func() bool {
 		Transport:     &http.Transport{Proxy: nil},
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
-	fetch := func() bool {
+	return func() State {
 		req, err := http.NewRequest(http.MethodGet, target, nil)
 		if err != nil {
-			return false
+			return Disabled
 		}
 		req.Header.Set("X-AM-Token", uiToken)
 		resp, err := client.Do(req)
 		if err != nil {
-			return false
+			return Disabled
 		}
 		defer resp.Body.Close()
 		body := io.LimitReader(resp.Body, 1<<16)
@@ -47,28 +47,32 @@ func rustProbe(upstream, uiToken string) func() bool {
 			var starting struct {
 				Error string `json:"error"`
 			}
-			return json.NewDecoder(body).Decode(&starting) == nil && starting.Error == "starting"
+			if json.NewDecoder(body).Decode(&starting) == nil && starting.Error == "starting" {
+				return Deferred
+			}
+			return Disabled
 		}
 		var state struct {
 			Available bool `json:"available"`
 		}
-		err = json.NewDecoder(body).Decode(&state)
-		return err == nil && resp.StatusCode == http.StatusOK && state.Available
+		if json.NewDecoder(body).Decode(&state) == nil && resp.StatusCode == http.StatusOK && state.Available {
+			return Enabled
+		}
+		return Disabled
 	}
-	return fetch
 }
 
 type stateCache struct {
-	fetch func() bool
+	fetch func() State
 	ttl   time.Duration
 	now   func() time.Time
 	mu    sync.Mutex
 	valid bool
 	at    time.Time
-	value bool
+	value State
 }
 
-func (c *stateCache) get() bool {
+func (c *stateCache) get() State {
 	c.mu.Lock()
 	if c.valid && c.now().Sub(c.at) < c.ttl {
 		v := c.value

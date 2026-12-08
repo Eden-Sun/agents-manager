@@ -28,17 +28,17 @@ func TestRustStateFollowsWhatRustIsServingNotWhatTheConfigSays(t *testing.T) {
 	for _, c := range []struct {
 		status int
 		body   string
-		want   bool
+		want   State
 	}{
-		{200, `{"enabled":true,"available":false,"urls":[]}`, false},
-		{200, `{"enabled":true,"available":true,"urls":[]}`, true},
-		{200, `{"enabled":false,"available":true,"urls":[]}`, true},
-		{200, `{"enabled":false,"available":false,"urls":[]}`, false},
-		{503, `{"available":true}`, false},
-		{503, `{"error":"starting","message":"daemon startup is still in progress"}`, true},
-		{503, `{"error":"db_unavailable"}`, false},
-		{200, `not json`, false},
-		{200, `{}`, false},
+		{200, `{"enabled":true,"available":false,"urls":[]}`, Disabled},
+		{200, `{"enabled":true,"available":true,"urls":[]}`, Enabled},
+		{200, `{"enabled":false,"available":true,"urls":[]}`, Enabled},
+		{200, `{"enabled":false,"available":false,"urls":[]}`, Disabled},
+		{503, `{"available":true}`, Disabled},
+		{503, `{"error":"starting","message":"daemon startup is still in progress"}`, Deferred},
+		{503, `{"error":"db_unavailable"}`, Disabled},
+		{200, `not json`, Disabled},
+		{200, `{}`, Disabled},
 	} {
 		status, body = c.status, c.body
 		if got := state(); got != c.want {
@@ -49,7 +49,7 @@ func TestRustStateFollowsWhatRustIsServingNotWhatTheConfigSays(t *testing.T) {
 
 func TestRustStateFailsClosedWithoutALoopbackUpstreamThatAnswers(t *testing.T) {
 	for _, upstream := range []string{"http://127.0.0.1:1", "http://" + tailscale + ":7788", "://bad"} {
-		if RustState(upstream, "ui")() {
+		if RustState(upstream, "ui")() != Disabled {
 			t.Fatal(upstream)
 		}
 	}
@@ -57,7 +57,7 @@ func TestRustStateFailsClosedWithoutALoopbackUpstreamThatAnswers(t *testing.T) {
 
 func TestOnlyRequestsThatNeedExternalAccessAskRust(t *testing.T) {
 	status, body, calls := 200, `{"available":true}`, 0
-	h := Guard(Options{ExternalEnabled: rustProbe(fakeRust(t, &status, &body, &calls), "ui")})(passthrough(&seen{}))
+	h := Guard(Options{ExternalState: rustProbe(fakeRust(t, &status, &body, &calls), "ui")})(passthrough(&seen{}))
 	serve := func(host, peer string) int {
 		r := httptest.NewRequest(http.MethodGet, "/healthz", nil)
 		r.Host, r.RemoteAddr = host, peer

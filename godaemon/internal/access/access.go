@@ -26,17 +26,27 @@ func GatewayFrom(ctx context.Context) (Gateway, bool) {
 	return g, ok
 }
 
+type State int
+
+const (
+	Disabled State = iota
+	Enabled
+	Deferred
+)
+
 type Options struct {
-	ExternalEnabled func() bool
-	GatewaySecret   string
-	ExtraHosts      []string
+	ExternalState func() State
+	GatewaySecret string
+	ExtraHosts    []string
+	Upstream      http.Handler
 }
 
-func FromEnv(externalEnabled func() bool) Options {
+func FromEnv(externalState func() State, upstream http.Handler) Options {
 	return Options{
-		ExternalEnabled: externalEnabled,
-		GatewaySecret:   os.Getenv("AM_GATEWAY_SECRET"),
-		ExtraHosts:      ParseHosts(os.Getenv("AM_ALLOWED_HOSTS")),
+		ExternalState: externalState,
+		GatewaySecret: os.Getenv("AM_GATEWAY_SECRET"),
+		ExtraHosts:    ParseHosts(os.Getenv("AM_ALLOWED_HOSTS")),
+		Upstream:      upstream,
 	}
 }
 
@@ -59,12 +69,16 @@ func Guard(o Options) func(http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			origins := r.Header.Values("Origin")
 			outside := external(r)
-			enabled := (outside || !originOK(r.Host, origins, false, extra)) && o.ExternalEnabled()
-			if !originOK(r.Host, origins, enabled, extra) {
+			state := Disabled
+			if outside || !originOK(r.Host, origins, false, extra) {
+				state = o.ExternalState()
+			}
+			lan := state != Disabled
+			if !originOK(r.Host, origins, lan, extra) {
 				writeDenied(w, `{"error":"bad origin"}`)
 				return
 			}
-			if !enabled && outside {
+			if outside && !lan {
 				writeDenied(w, `{"error":"external_access_disabled"}`)
 				return
 			}
@@ -72,6 +86,14 @@ func Guard(o Options) func(http.Handler) http.Handler {
 			r.Header.Del(GatewaySecretHeader)
 			if o.GatewaySecret != "" {
 				r = r.WithContext(context.WithValue(r.Context(), gatewayKey{}, Gateway{Addr: r.RemoteAddr, Secret: o.GatewaySecret}))
+			}
+			if state == Deferred {
+				if o.Upstream == nil {
+					writeDenied(w, `{"error":"external_access_disabled"}`)
+					return
+				}
+				o.Upstream.ServeHTTP(w, r)
+				return
 			}
 			next.ServeHTTP(w, r)
 		})

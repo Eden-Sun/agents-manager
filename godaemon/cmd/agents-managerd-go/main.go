@@ -6,6 +6,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"io/fs"
 	"net"
 	"net/http"
 	"os"
@@ -79,7 +80,7 @@ func run(args []string) error {
 
 	srv := &http.Server{
 		Addr:              net.JoinHostPort("127.0.0.1", strconv.Itoa(*port)),
-		Handler:           access.Guard(access.FromEnv(access.RustState(*upstream, deps.Current().UIToken)))(server.New(web, up)),
+		Handler:           buildHandler(web, up, access.RustState(*upstream, deps.Current().UIToken)),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -98,6 +99,10 @@ func run(args []string) error {
 		defer cancel()
 		return srv.Shutdown(shutdownCtx)
 	}
+}
+
+func buildHandler(web fs.FS, up http.Handler, external func() access.State) http.Handler {
+	return access.Guard(access.FromEnv(external, up))(server.New(web, up))
 }
 
 func defaultDataDir() string {

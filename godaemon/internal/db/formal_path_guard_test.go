@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -14,30 +15,52 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/testdb"
 )
 
-type callSite struct {
-	file string
-	name string
-}
+var rawSQLAllowedDirs = []string{"internal/db", "internal/testdb", "internal/schemaguard"}
 
-func callees(file string, src []byte) ([]string, error) {
-	f, err := parser.ParseFile(token.NewFileSet(), file, src, 0)
+func violations(file string, src []byte, rawSQLAllowed bool) ([]string, error) {
+	fset := token.NewFileSet()
+	f, err := parser.ParseFile(fset, file, src, 0)
 	if err != nil {
 		return nil, err
 	}
+	at := func(pos token.Pos, what string) string {
+		return fset.Position(pos).String() + ": " + what
+	}
+	sqlNames := map[string]bool{}
 	var out []string
-	ast.Inspect(f, func(n ast.Node) bool {
-		c, ok := n.(*ast.CallExpr)
-		if !ok {
-			return true
+	for _, imp := range f.Imports {
+		path, err := strconv.Unquote(imp.Path.Value)
+		if err != nil || path != "database/sql" {
+			continue
 		}
-		switch fn := c.Fun.(type) {
+		name := "sql"
+		if imp.Name != nil {
+			name = imp.Name.Name
+		}
+		switch name {
+		case "_":
+		case ".":
+			if !rawSQLAllowed {
+				out = append(out, at(imp.Pos(), "dot-imports database/sql, so Open and OpenDB cannot be checked"))
+			}
+		default:
+			sqlNames[name] = true
+		}
+	}
+	ast.Inspect(f, func(n ast.Node) bool {
+		switch x := n.(type) {
+		case *ast.FuncDecl:
+			if x.Recv == nil && x.Name.Name == "OpenShadowRW" {
+				return false
+			}
 		case *ast.Ident:
-			out = append(out, fn.Name)
+			if x.Name == "OpenShadowRW" {
+				out = append(out, at(x.Pos(), "refers to OpenShadowRW (the shadow pool is for tests and CoreStore only)"))
+			}
 		case *ast.SelectorExpr:
-			if x, ok := fn.X.(*ast.Ident); ok {
-				out = append(out, x.Name+"."+fn.Sel.Name)
-			} else {
-				out = append(out, fn.Sel.Name)
+			id, ok := x.X.(*ast.Ident)
+			if ok && sqlNames[id.Name] && !rawSQLAllowed && (x.Sel.Name == "Open" || x.Sel.Name == "OpenDB") {
+				out = append(out, at(x.Pos(), "refers to "+id.Name+"."+x.Sel.Name+" (open SQLite through db.Open, db.OpenRW or db.SharedRW)"))
 			}
 		}
 		return true
@@ -45,18 +68,18 @@ func callees(file string, src []byte) ([]string, error) {
 	return out, nil
 }
 
-func isShadowOpen(name string) bool {
-	return name == "OpenShadowRW" || strings.HasSuffix(name, ".OpenShadowRW")
+func underAny(dir string, dirs []string) bool {
+	for _, d := range dirs {
+		if dir == d || strings.HasPrefix(dir, d+"/") {
+			return true
+		}
+	}
+	return false
 }
 
-func isRawSQLOpen(name string) bool {
-	return name == "sql.Open"
-}
-
-var rawOpenAllowedDirs = []string{"internal/db", "internal/testdb", "internal/schemaguard"}
-
-func moduleCallSites(t *testing.T, root string, skipDir func(rel string) bool) (sites []callSite, scanned int) {
+func scanModule(t *testing.T) (found []string, scanned int) {
 	t.Helper()
+	root := filepath.Join("..", "..")
 	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -74,90 +97,63 @@ func moduleCallSites(t *testing.T, root string, skipDir func(rel string) bool) (
 		if !strings.HasSuffix(rel, ".go") || strings.HasSuffix(rel, "_test.go") {
 			return nil
 		}
-		if skipDir != nil && skipDir(filepath.ToSlash(filepath.Dir(rel))) {
-			return nil
-		}
 		src, err := os.ReadFile(path)
 		if err != nil {
 			return err
 		}
-		names, err := callees(rel, src)
+		rel = filepath.ToSlash(rel)
+		vs, err := violations(rel, src, underAny(filepath.ToSlash(filepath.Dir(rel)), rawSQLAllowedDirs))
 		if err != nil {
 			return err
 		}
 		scanned++
-		for _, n := range names {
-			sites = append(sites, callSite{file: filepath.ToSlash(rel), name: n})
-		}
+		found = append(found, vs...)
 		return nil
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	return sites, scanned
+	return found, scanned
 }
 
-func underAny(rel string, dirs []string) bool {
-	for _, d := range dirs {
-		if rel == d || strings.HasPrefix(rel, d+"/") {
-			return true
-		}
-	}
-	return false
-}
-
-func TestNoFormalCodeCallsOpenShadowRW(t *testing.T) {
-	sites, scanned := moduleCallSites(t, filepath.Join("..", ".."), nil)
+func TestFormalCodeReferencesNeitherTheShadowPoolNorARawSQLHandle(t *testing.T) {
+	found, scanned := scanModule(t)
 	if scanned < 100 {
 		t.Fatalf("scanned %d files; the module root is wrong", scanned)
 	}
-	for _, s := range sites {
-		if isShadowOpen(s.name) {
-			t.Errorf("%s calls %s: the shadow pool is for tests and CoreStore only", s.file, s.name)
-		}
+	for _, v := range found {
+		t.Error(v)
 	}
 }
 
-func TestRawSQLOpenStaysInsideTheGuardedPackages(t *testing.T) {
-	sites, _ := moduleCallSites(t, filepath.Join("..", ".."), func(rel string) bool {
-		return underAny(rel, rawOpenAllowedDirs)
-	})
-	for _, s := range sites {
-		if isRawSQLOpen(s.name) {
-			t.Errorf("%s calls sql.Open directly: open SQLite through db.Open, db.OpenRW or db.SharedRW", s.file)
+func TestTheGuardCatchesEveryAliasAndReferenceForm(t *testing.T) {
+	cases := []struct {
+		name          string
+		src           string
+		rawSQLAllowed bool
+		want          int
+	}{
+		{"direct call", `package p; func f() { db.OpenShadowRW("a", "b") }`, false, 1},
+		{"value reference", `package p; func f() { g := db.OpenShadowRW; _ = g }`, false, 1},
+		{"unqualified call inside db", `package db; func f() { OpenShadowRW("a", "b") }`, true, 1},
+		{"aliased Open call", `package p; import dbsql "database/sql"; func f() { dbsql.Open("sqlite", "x") }`, false, 1},
+		{"aliased OpenDB call", `package p; import dbsql "database/sql"; func f() { dbsql.OpenDB(c) }`, false, 1},
+		{"aliased Open as a value", `package p; import dbsql "database/sql"; func f() { g := dbsql.Open; _ = g }`, false, 1},
+		{"default name Open", `package p; import "database/sql"; func f() { sql.Open("sqlite", "x") }`, false, 1},
+		{"dot import", `package p; import . "database/sql"; func f() {}`, false, 1},
+		{"raw handle inside a guarded package", `package db; import "database/sql"; func f() { sql.Open("sqlite", "x") }`, true, 0},
+		{"shadow declaration itself", `package db; func OpenShadowRW(a, b string) {}`, true, 0},
+		{"OpenRW and read-only Open", `package p; func f() { db.OpenRW("d"); db.Open("d") }`, false, 0},
+		{"sql name without the import", `package p; func f() { sql.Open("sqlite", "x") }`, false, 0},
+	}
+	for _, c := range cases {
+		vs, err := violations("planted.go", []byte(c.src), c.rawSQLAllowed)
+		if err != nil {
+			t.Fatalf("%s: %v", c.name, err)
 		}
-	}
-}
-
-func TestTheGuardScansCatchEveryPlantedCall(t *testing.T) {
-	src := []byte(`package p
-import "database/sql"
-func f() {
-	OpenShadowRW("a", "b")
-	db.OpenShadowRW("a", "b")
-	alias.OpenShadowRW("a", "b")
-	sql.Open("sqlite", "x")
-	db.OpenRW("d")
-}
-`)
-	names, err := callees("planted.go", src)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var shadow, raw int
-	for _, n := range names {
-		if isShadowOpen(n) {
-			shadow++
+		if len(vs) != c.want {
+			t.Errorf("%s: %d findings %v, want %d", c.name, len(vs), vs, c.want)
 		}
-		if isRawSQLOpen(n) {
-			raw++
-		}
-	}
-	if shadow != 3 || raw != 1 {
-		t.Fatalf("shadow=%d raw=%d from %v, want 3 and 1", shadow, raw, names)
-	}
-	if isShadowOpen("db.OpenRW") || isRawSQLOpen("db.Open") {
-		t.Fatal("the guard must not flag OpenRW or the read-only db.Open")
 	}
 }
 

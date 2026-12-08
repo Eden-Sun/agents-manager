@@ -8,9 +8,9 @@ import (
 func TestStateCacheAnswersFromOneFetchInsideTheTTL(t *testing.T) {
 	now := time.Unix(1000, 0)
 	fetches := 0
-	c := &stateCache{fetch: func() bool { fetches++; return true }, ttl: time.Second, now: func() time.Time { return now }}
+	c := &stateCache{fetch: func() State { fetches++; return Enabled }, ttl: time.Second, now: func() time.Time { return now }}
 	for range 5 {
-		if !c.get() {
+		if c.get() != Enabled {
 			t.Fatal("cached value lost")
 		}
 	}
@@ -21,19 +21,19 @@ func TestStateCacheAnswersFromOneFetchInsideTheTTL(t *testing.T) {
 
 func TestStateCacheLetsADisableLandWithinOneTTL(t *testing.T) {
 	now := time.Unix(1000, 0)
-	on := true
+	on := Enabled
 	fetches := 0
-	c := &stateCache{fetch: func() bool { fetches++; return on }, ttl: time.Second, now: func() time.Time { return now }}
-	if !c.get() {
+	c := &stateCache{fetch: func() State { fetches++; return on }, ttl: time.Second, now: func() time.Time { return now }}
+	if c.get() != Enabled {
 		t.Fatal("first read should be on")
 	}
-	on = false
+	on = Disabled
 	now = now.Add(999 * time.Millisecond)
-	if !c.get() {
+	if c.get() != Enabled {
 		t.Fatal("inside the TTL the old answer may still stand")
 	}
 	now = now.Add(time.Millisecond)
-	if c.get() {
+	if c.get() != Disabled {
 		t.Fatal("at the TTL boundary the disable must be visible")
 	}
 	if fetches != 2 {
@@ -43,11 +43,11 @@ func TestStateCacheLetsADisableLandWithinOneTTL(t *testing.T) {
 
 func TestStateCacheMeasuresAgeFromTheStartOfTheFetch(t *testing.T) {
 	now := time.Unix(1000, 0)
-	slow := func() bool { now = now.Add(900 * time.Millisecond); return true }
+	slow := func() State { now = now.Add(900 * time.Millisecond); return Enabled }
 	c := &stateCache{fetch: slow, ttl: time.Second, now: func() time.Time { return now }}
 	c.get()
 	fetches := 0
-	c.fetch = func() bool { fetches++; return true }
+	c.fetch = func() State { fetches++; return Enabled }
 	now = now.Add(200 * time.Millisecond)
 	c.get()
 	if fetches != 1 {
