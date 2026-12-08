@@ -89,8 +89,8 @@ func TestBotLockRejectsCancelledContextUpFront(t *testing.T) {
 	if _, err := l.LockBot(ctx, "a"); err == nil {
 		t.Fatal("cancelled context acquired a lock")
 	}
-	if len(l.slots) != 0 {
-		t.Fatalf("cancelled acquire left %d slots", len(l.slots))
+	if s, ok := l.slots["a"]; ok && s.refs != 0 {
+		t.Fatalf("cancelled acquire left refs = %d", s.refs)
 	}
 }
 

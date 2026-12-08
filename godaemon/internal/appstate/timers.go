@@ -47,3 +47,12 @@ func (t *TimerGens) Finish(key string, gen uint64) {
 		delete(t.gens, key)
 	}
 }
+
+func (t *TimerGens) Set(key string, gen uint64) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.gens[key] = gen
+	if gen > t.next {
+		t.next = gen
+	}
+}

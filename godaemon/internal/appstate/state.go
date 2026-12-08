@@ -11,6 +11,7 @@ type State struct {
 	BotLocks       *BotLocks
 	Background     *Background
 	Startup        *Startup
+	DefaultSync    *Mutex
 	FallbackTimers *TimerGens
 	StallTimers    *TimerGens
 	bootID         string
@@ -24,6 +25,7 @@ func New(bootID string) *State {
 		BotLocks:       NewBotLocks(),
 		Background:     NewBackground(),
 		Startup:        NewStartup(),
+		DefaultSync:    NewMutex(),
 		FallbackTimers: NewTimerGens(),
 		StallTimers:    NewTimerGens(),
 		bootID:         bootID,

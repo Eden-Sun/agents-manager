@@ -159,30 +159,73 @@ Go 入口（`server.New`）對 Rust 的 URI 解析器不收的 request target �
 | `am_supervisor::ports::QuotaOps` | `SupervisorQuotaOps` | `FakeSupervisorQuotaOps` | 含 `QuotaReading` 與具名 `QuotaSnapshot` |
 | `am_supervisor::ports::{JudgeOps, HostProbes, LocalAccountView, IncidentState, BotLamp, ControllerRuntime, CandidateSwitch, DaemonConnection, ConfigProjection}` | 同名 9 個介面 | 同名 `Fake*` | `DeployBehind` 採具名 `DeployBehindInfo` |
 
-### 持鎖契約（誰持哪把鎖）
+### 持鎖契約與鎖序（P3-0c 定案，依 Rust 實際路徑）
 
-- **`BotLock`（每顆 bot 一把互斥鎖）**：`SupervisorTurnOps.StartBotLockedWith(ctx, guard, opts)` 與 `SupervisorTurnOps.StopBotLockedIfIdle(ctx, guard)` 要求呼叫端**先向同一顆 `BotLock` 取得該 bot 的 `BotLockGuard`** 並傳入；方法內部絕不再對同一 `guard.BotID()` 重新呼叫 `LockBot`（否則死鎖）。`FakeSupervisorTurnOps` 與正式實作皆在入口驗證 `guard != nil && guard.Held()`，未持鎖一律回 `PortInvalidInput`。
-- **`StartBot` / `StopBot` / `Prompt*`**：由被呼叫端自行取得並釋放 `BotLock`；呼叫端不得在已持該 bot 鎖的狀態下呼叫非 `*Locked*` 方法。
-- **跨鎖順序（P3-0c 定案）**：`BotLock`（每 bot）→ DB `BEGIN IMMEDIATE` 短交易 → 放掉 bot 鎖後才做 `EventSink.Emit`、`TurnEvents.Publish`、HTTP／SSH 等外部 I/O。
-  - 同一 goroutine 持有 bot 鎖時，不得等另一顆 bot 的鎖；確需同時持兩顆（目前沒有此路徑）時依 `BotID` 字典序由小到大取鎖。
-  - `appstate` 內部的 `BotLocks` 表鎖、`TimerGens` 與 `Startup` 的內部鎖都是葉節點：持有期間不取任何其他鎖、不做 I/O、不等 `Unlock`。
-  - `LockBot` 等待期間 `ctx.Done()` 取消，回 `PortUnavailable`，不留下佔位。
-  - `Retain` 只清除「不在 live 清單、且沒人持有或等待」的格，與 Rust `App::retain_bot_locks` 一致。
+- **`SupervisorTurnOps.StartBotLockedWith(ctx, guard, opts)` 與 `StopBotLockedIfIdle(ctx, guard)`** 要求呼叫端先向同一顆 `BotLock` 取得 `BotLockGuard` 並傳入；方法內部絕不再對同一 `guard.BotID()` 呼叫 `LockBot`（否則死鎖）。入口驗證 `guard != nil && guard.Held()`，未持鎖回 `PortInvalidInput`。
+- **`StartBot` / `StopBot` / `Prompt*`**：由被呼叫端自行取得並釋放 bot 鎖；呼叫端不得在已持該 bot 鎖時呼叫非 `*Locked*` 方法。
+
+#### 鎖的層級（由外到內，只能往內取）
+
+1. `FORK_LOCK`（`daemon/src/fork.rs:71`）→ `State` 尚無對應欄位，fork 單接入時加。
+2. `default_sync_lock`（`crates/am-lifecycle/src/default_session.rs:40`，Go：`State.DefaultSync`）：預設 session 同步，內部會取 bot 鎖（`default_session.rs:94`）。
+3. bot 鎖（`BotLocks`，每 bot 一把；多顆時一律走 `LockBotsInOrder`）。
+4. config 投影鎖 `PROJECTION`（`daemon/src/projection.rs:30`）。
+5. DB 寫入交易（`db::begin_write`，即 `BEGIN IMMEDIATE`）。
+
+已查的實際路徑都符合上述順序：
+- fork：`fork.rs:89` 取 `FORK_LOCK` → `fork.rs:174` 取目標 bot 鎖 → `fork.rs:181` `update_and_project`（`PROJECTION`）→ DB。
+- `recheck_status`（`daemon/src/api.rs:6080`）：bot 鎖（阻塞取）→ `begin_write`。
+- `FORK_LOCK` 與 `default_sync_lock` 之間目前沒有互相取用的路徑（已查 `fork.rs`、`default_session.rs`），兩者都在 bot 鎖之外。
+
+#### 葉節點鎖
+
+`BotLocks` 的表鎖、`TimerGens`、`Startup`、`Background` 的表鎖，以及之後接入的 `Mutex<HashMap>` 類行程內表，都是葉節點：持有期間不取任何其他鎖、不做 I/O、不 await。
+
+#### 規則
+
+- **允許**：bot 鎖期間做 herdr／主機 I/O 與 `EventSink.Emit`、`TurnEvents.Publish`。Rust 靠這把鎖把同一 bot 的送字排成一列（`start_bot_locked_with` 在鎖內 `agent_start`；`try_fallback` 與 `capture_hookless_turn_locked` 在鎖內讀畫面；`slash`、`prompt`、`composer_draft` 的 `_locked` 路徑在鎖內送字）。Go 移植時不得把這些 I/O 移到鎖外，否則同一 bot 的操作會交錯。
+- **禁止 1**：`BEGIN IMMEDIATE` 交易內做任何 I/O，或在交易內等 bot 鎖。
+- **禁止 2**：持有葉節點鎖時做 I/O，或取其他鎖。
+- **禁止 3**：持 bot 鎖時呼叫非 `*Locked*` 入口（會再取同一把鎖）。
+- **禁止 4**：反向取鎖（內層持有時取外層）。
+- **所有 `Unlock` 與 tx rollback 一律 `defer`**：Rust 的 guard 在 panic 時會自動釋放；Go 的 `recover` 之後，沒有 defer 的鎖會永遠卡住。
+- **多顆 bot 鎖只能經 `LockBotsInOrder(ctx, ids)`**：依 `BotID` 排序去重後逐顆取，中途取消（ctx）會放掉已取得的鎖。持有 bot 鎖時不得另外呼叫 `LockBot` 取其他 bot。
+- **`TryLockBot`**：忙就跳過，不等。Rust 對應：`daemon/src/runners/remote_trash.rs:93`（`try_lock_owned`，跳過該顆）、`:212`（每顆先 try、鎖內重讀、鎖握到清完）、`runners/remote_purge.rs:37`。
+
+#### 多顆 bot 鎖的 Rust 路徑（Go 移植時照這些路徑用 `LockBotsInOrder`）
+
+- `api.rs:3983` `lock_bots_in_order`（排序去重後依序 `bot_lock().lock_owned()`）。呼叫端：`delete_project`（`api.rs:2395`）、`delete_bot`（`api.rs:3859`）、`restore_bot`（`api.rs:4074`）、`delete_intents.rs:170,214`（經 `runners/app_ports_p11.rs` 包裝）、`project_relocate.rs:158`。
+- `schedules/api.rs:225–237`：`BTreeSet` 排序後依序取鎖，之後開 `begin_write` 交易（鎖序正確，交易在鎖內）。
+
+#### 父子兩顆 bot 鎖的 Rust 路徑（不會在持鎖時取第二顆）
+
+- `reconcile.rs:1044`：認領子 agent 時持有 **parent** 的鎖；從該處起到函式結束，沒有再取其他 bot 鎖。
+- `promote_intents.rs:164`：持有 **child** 的鎖；同一檔案內沒有再取其他 bot 鎖。
+
+### 背景任務（`Background`，對照 `TaskTracker`＋`background_loop.rs`）
+
+- **`Go(ctx, name, fn)`**：任務的 ctx 由「關機」與呼叫端的 `ctx` 共同取消。HTTP handler 要讓任務脫離請求存活時，傳 `context.WithoutCancel(ctx)`（對應 Rust `detach`）。
+- **任務 panic**：`recover` 後以 `name` 與 `debug.Stack()` 記 log，不重新 panic；行程存活、其他任務照跑、`Wait` 照常返回。
+- **常駐迴圈用 `SpawnRestartable(name, factory)`**：panic 後依 1、2、5、15、30 秒退避重啟（之後固定 30 秒）；factory 正常返回即結束；關機即停；關機後呼叫不啟動（對應 `spawn_restartable`）。
+- **任務內另開的 goroutine 一律走 `Background.Go`**，禁止裸 `go`（`recover` 管不到裸 goroutine）。
+- **`Stop()` 之後仍可 `Go`**：任務的 ctx 已取消，應自行結束；`Wait` 會等它們。
+- **關機**：`Stop()` 後以 `WaitFor(30s)` 等待，逾時回傳仍未結束的任務名（對應 `SHUTDOWN_GRACE` 與 #1463）。Go 無法強制中止 goroutine，逾時只記名單，不 abort。
+- **shortcut**：Rust 逾時會 abort 任務；Go 不強制中止，超時後的等待 goroutine 要等任務自行結束才會退出。
 
 ### 行程內狀態容器（P3-0c，`internal/appstate`）
 
 | Rust 來源 | Go `internal/appstate` | 語意 |
 |---|---|---|
-| `App::bot_lock`＋`retain_bot_locks`（`daemon/src/state.rs`） | `BotLocks`（實作 `ports.BotLock`）、`botLockGuard`（實作 `ports.BotLockGuard`）、`Retain` | 每 bot 一格 1-slot 信號量；`Unlock` 冪等；格的參考數＝持有＋等待 |
-| `App::background_tasks`（`TaskTracker`）＋`App::shutdown`（`CancellationToken`） | `Background`（`errgroup` 包裝）：`Go`／`Wait`／`Stop`／`Shutdown` | `Go` 的 ctx 同時由關機與呼叫端 ctx 取消；`Wait` 是 join 屏障 |
+| `App::bot_lock`＋`retain_bot_locks`（`daemon/src/state.rs`） | `BotLocks`（實作 `ports.BotLock`）：`LockBot`、`TryLockBot`、`LockBotsInOrder`、`Retain` | 每 bot 一格 1-slot 信號量；格的參考數＝持有＋等待；`Unlock` 冪等 |
+| `App::background_tasks`（`TaskTracker`）＋`App::shutdown`（`CancellationToken`） | `Background`：`Go`、`SpawnRestartable`、`Wait`、`WaitFor`、`Unfinished`、`Stop`、`Shutdown` | 以 mutex＋名字表計數，`Go` 與 `Wait` 並行安全；`Stop` 後仍計數 |
 | `App::boot_id`（`db::ulid()`） | `State.BootID()`（空字串時 `db.NewULID()`） | 行程啟動一次，測試可注入固定值 |
-| `App::startup_ready`＋`startup_ready_watch` | `Startup`：`IsReady`／`SetReady`／`WaitReady(ctx)` | 預設就緒（與 Rust `AtomicBool::new(true)` 相同）；未就緒時 `WaitReady` 阻塞到 `SetReady(true)` |
-| `App::fallback_timers`、`App::stall_timers`（`run_id -> generation`） | `TimerGens`：`Arm`／`IsCurrent`／`Current`／`Cancel`／`Finish` | `Arm` 覆蓋舊世代；`Finish` 只在世代仍相符時刪除，舊 timer 收尾不會刪掉新 timer |
+| `App::startup_ready`＋`startup_ready_watch` | `Startup`：`IsReady`、`SetReady`、`WaitReady(ctx)` | 預設就緒（與 `AtomicBool::new(true)` 相同）；未就緒時 `WaitReady` 阻塞到 `SetReady(true)` |
+| `App::fallback_timers`、`App::stall_timers`（`run_id -> generation`） | `TimerGens`：`Arm`、`IsCurrent`、`Current`、`Cancel`、`Finish`、`Set`（測試用） | `Arm` 覆蓋舊世代；`Finish` 只在世代仍相符時刪除，舊 timer 收尾不會刪掉新 timer |
+| `App::default_sync_lock` | `State.DefaultSync`（`Mutex`：`Lock(ctx)`、`TryLock`、`Unlock`） | 外層鎖，見上方鎖層級第 2 層 |
 
 - `State` 聚合上述元件，實作 `ports.BgTasks` 與 `ports.ModeMarker`（`ModeLive`）。
 - 各 timer 表的世代計數器是每張表自己的（Rust 是各呼叫點的 `static AtomicU64`）；世代只在同一張表內比較，語意不變。
-- 清冊中其餘行程內表（`progress_pollers`、`progress_emitted`、`survey_fingerprints`、`role_faults` 等）歸 P3-0c，但本單未接入；接入時加到同一個 `State` 上，沿用這裡的鎖序。
-- 尚未對齊：Rust 的 `tokio::spawn` 任務 panic 只會終止該任務；Go 版 `Background.Go` 未加 `recover`，任務 panic 會終止行程。接入會 panic 的任務前需補。
+- 清冊中屬於行程內表的項目，本單只實作上表所列；其餘依下方清冊各自標到使用它的單號。
 
 ### 刻意延後之領域介面清冊（完整盤點 `am-lifecycle` 與 `am-supervisor` 全部 `pub trait`）
 
@@ -191,7 +234,12 @@ Go 入口（`server.New`）對 Rust 的 URI 解析器不收的 request target �
 | Rust 來源 trait | 延後歸屬單 | 理由 |
 |---|---|---|
 | `am_base::capabilities::Cfg`（寫入層 `ConfigStore` mtime 409） | **P3-5a**（`internal/config/store`） | 唯讀已由 `ConfigReader` 覆蓋，寫入層隨設定儲存單定案 |
-| `lifecycle::poller::{ProgressPollers, StallTimers, ProgressEmitted, FallbackTimers}`、`events::PaneWatchers`、`default_session::{DefaultSyncLock, DefaultSessionProjection}`、`tui_prompts::SurveyFingerprints`、`background_jobs::JobCounts`、`hookrecv::{SpoolFoldStuck, ClassifyFailures}`、`supervisor::role_faults::RoleFaultTable`、`supervisor::watchdog::WatchdogDeadlines` | **P3-0c**（`internal/appstate`） | 屬行程內記憶體狀態表與鎖，統一由 P3-0c 容器與鎖序管理 |
+| `lifecycle::poller::{ProgressPollers, ProgressEmitted}` | **P3-2p**（`lifecycle/poller`）；鎖層級為葉節點，見上 |
+| `default_session::DefaultSessionProjection`、`background_jobs::JobCounts` | **P3-2g**（`default_session`、`background_jobs`）；`DefaultSyncLock` 已於 P3-0c 實作（`State.DefaultSync`） |
+| `tui_prompts::SurveyFingerprints` | **P3-2a**（`tui_prompts`） |
+| `events::PaneWatchers`、`hookrecv::{SpoolFoldStuck, ClassifyFailures}` | **P3-4h**（`runners/events`、`hookrecv`） |
+| `supervisor::role_faults::RoleFaultTable` | **P3-3b**（`supervisor/policy`） |
+| `supervisor::watchdog::WatchdogDeadlines` | **P3-3c**（`supervisor/health`） |
 | `lifecycle::s6_ports::ScreenServices` | **P3-2c**（`screen`） | 畫面清理與回音剝離輔助介面 |
 | `codex_history::{HistoryConn, HistorySource, CodexHistoryHost, CodexHistoryState}` | **P3-2d**（`codexrollout`） | Codex 結構化歷史證據讀取 |
 | `lifecycle::s6_ports::{GrokTranscriptServices, TranscriptOriginServices}` | **P3-2e**（`transcript`） | 底層讀取已由 `TranscriptAccess` 覆蓋，匯入語意歸 `transcript` 單 |
