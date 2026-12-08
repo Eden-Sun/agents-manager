@@ -261,7 +261,11 @@ func (m *Models) fetch(ctx context.Context, host, kind string, identity *string)
 		var text string
 		if host == localHost {
 			script := env + `( "${SHELL:-/bin/sh}" -lic ` + hosts.SHQuote(exe+" models") + ` 2>/dev/null || ` + hosts.SHQuote(exe) + ` models 2>/dev/null )`
-			text, err = m.execOK(ctx, host, script, grokModelsTimeout)
+			res, execErr := m.execRaw(ctx, host, script, grokModelsTimeout)
+			if execErr != nil {
+				return nil, execErr
+			}
+			text = res.Stdout
 		} else {
 			text, err = m.execOK(ctx, host, env+hosts.SHQuote(exe)+" models 2>/dev/null </dev/null\n", 0)
 		}
