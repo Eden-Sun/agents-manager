@@ -49,6 +49,30 @@ func TestRootIs503WithoutDist(t *testing.T) {
 	}
 }
 
+func TestInternalPathsNeverReachUpstream(t *testing.T) {
+	var hits int
+	counting := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits++
+		upstream.ServeHTTP(w, r)
+	})
+	h := New(fstest.MapFS{}, counting)
+	for _, p := range []string{"/internal", "/internal/", "/internal/emit", "//internal/emit", "/internal/../internal/emit", "/%69nternal/emit"} {
+		for _, m := range []string{http.MethodGet, http.MethodPost} {
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, httptest.NewRequest(m, p, nil))
+			if rec.Code != http.StatusNotFound {
+				t.Fatalf("%s %s = %d, want 404", m, p, rec.Code)
+			}
+		}
+	}
+	if hits != 0 {
+		t.Fatalf("upstream saw %d internal requests, want 0", hits)
+	}
+	if rec := get(t, h, "/internalx/emit"); rec.Code != http.StatusTeapot {
+		t.Fatalf("/internalx/emit = %d, want upstream", rec.Code)
+	}
+}
+
 func TestUnregisteredRoutesGoUpstream(t *testing.T) {
 	web := fstest.MapFS{"index.html": {Data: []byte("agm")}, "assets/app.js": {Data: []byte("js")}}
 	h := New(web, upstream)

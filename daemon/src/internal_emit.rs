@@ -52,6 +52,9 @@ async fn deliver(app: &App, connect: SocketAddr, headers: &HeaderMap, body: &[u8
     if !KINDS.contains(&input.kind.as_str()) {
         return (StatusCode::BAD_REQUEST, Json(json!({"error": "unknown_kind", "kind": input.kind}))).into_response();
     }
+    if !input.payload.is_object() {
+        return (StatusCode::BAD_REQUEST, Json(json!({"error": "bad_body"}))).into_response();
+    }
     app.emit(&input.kind, input.payload).await;
     StatusCode::NO_CONTENT.into_response()
 }
@@ -134,6 +137,11 @@ mod tests {
         let garbage = b"not json";
         let res = deliver(&app, loopback(), &headers(Some(SECRET)), garbage, Some(SECRET)).await;
         assert_eq!(res.status(), StatusCode::BAD_REQUEST);
+        let bodies: [&[u8]; 4] = [br#"{"kind":"bot_read"}"#, br#"{"kind":"bot_read","payload":null}"#, br#"{"kind":"bot_read","payload":"x"}"#, br#"{"kind":"bot_read","payload":[1]}"#];
+        for body in bodies {
+            let res = deliver(&app, loopback(), &headers(Some(SECRET)), body, Some(SECRET)).await;
+            assert_eq!(res.status(), StatusCode::BAD_REQUEST, "non-object payload must be refused");
+        }
         assert!(rx.try_recv().is_err());
     }
 

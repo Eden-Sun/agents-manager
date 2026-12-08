@@ -18,7 +18,19 @@ type health struct {
 }
 
 func New(web fs.FS, upstream http.Handler) http.Handler {
-	return routes.Handler(webOrUpstream(web, upstream))
+	h := routes.Handler(webOrUpstream(web, upstream))
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if internalPath(r.URL.Path) {
+			http.NotFound(w, r)
+			return
+		}
+		h.ServeHTTP(w, r)
+	})
+}
+
+func internalPath(p string) bool {
+	c := path.Clean("/" + p)
+	return c == "/internal" || strings.HasPrefix(c, "/internal/")
 }
 
 func webOrUpstream(web fs.FS, upstream http.Handler) http.Handler {

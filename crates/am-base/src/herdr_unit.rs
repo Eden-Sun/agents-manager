@@ -90,6 +90,7 @@ pub fn start_server(session: &str, log_dir: &std::path::Path, unit: Option<&Unit
     let errlog = log.try_clone()?;
     let mut cmd = std::process::Command::new(herdr);
     cmd.args(["--session", session, "server"])
+        .env_remove("AM_GATEWAY_SECRET")
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::from(log))
         .stderr(std::process::Stdio::from(errlog));
