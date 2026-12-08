@@ -608,6 +608,8 @@ Go 入口（`server.New`）對 Rust 的 URI 解析器不收的 request target �
 - `store` 的寫入每句包在 `BEGIN IMMEDIATE` 交易內（Rust 為 autocommit）；最終資料相同，鎖的粒度不同。
 - `ShareFolderIn` 只有型別，`kind` 的 internally-tagged 解碼留到路由接線（serdejson 嚴格解碼）。
 - `TouchShare` 照 Rust 的 `let _ =`：錯誤不回傳。
+- 大小寫：`UnsafeFolderReason` 在 `runtime.GOOS == "darwin"` 時，家目錄、資料目錄、系統目錄與帳號目錄（`.ssh`、`.claude*`、`Library`…）的元件比對改為不分大小寫（寧可多擋），其他平台維持區分大小寫。Rust 沒有這條分支：`EvalSymlinks` 保留輸入大小寫，預設不分大小寫的 APFS 上 `~/.SSH`、`~/library`、`/users/<名>` 會繞過比對。`legacyDataDirWorkspace` 的 `shared-bots` 路徑比對仍是精確比對（失敗即拒絕，不放寬）。
+- `FilePart` 回的是**未清理**的檔名（照 Rust `file_part` 的輸出）。清理成上傳檔名（`portal::clean_upload_name`）必須由 portal 單接上，不可在 multipart 層替它清理，也不可讓 portal 之外的呼叫端直接把 `FilePart.Name` 當成儲存名。
 
 ### 測試對照（Rust → Go）
 
@@ -636,3 +638,4 @@ OOXML 與 multipart 各以 Rust 原函式（直接編譯 `portal_ooxml.rs`、`mu
 - `folder::instructions`、`folder::ensure_inbox`：需要 Rust `platform::bound_fs_unix` 的 fd 錨定讀寫（`open_bound_dir`、`open_bound_file`、`open_entry_in`、`read_dir_bound`、`create_private_bound_dirs`）。`internal/outbox/fsbound.go` 已有非匯出的一份，應先抽成 `internal/fsbound` 地基單再接。
 - `budget.rs`：本機量測與快取可獨立，但 `sweep`、`refresh`、`place_of` 依賴遠端 site 與 `remote_fs`（P3-5 後段）與 outbox `tree_usage`，整單停下。
 - `portal_upload_tests` 的 classify 部分與 `portal.rs` 其餘：屬 portal 單。
+- `portal::clean_upload_name`：`FilePart` 回的檔名尚未清理，必須由 portal 單接上（上傳檔名的清理與儲存名決定在 portal 層完成）；本單不實作。
