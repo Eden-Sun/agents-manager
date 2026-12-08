@@ -150,6 +150,10 @@ schema 掃描（`TestSchemaHasNoWriteFromAnAllowedTableIntoAForbiddenOne`）：�
 - 已知限制：介面方法呼叫（例如 `io.Writer`、`context.Context` 的方法）與函式值（變數裡的函式）無法靜態解析，不列出。第三方套件（非標準庫、非模組內）不做型別解析，其內部的 I/O 不會被追到。`afterCommit` 的參數不在 `fn` 內，不檢查。
 - 植入案例（`TestWriteTxIOScanCatchesEveryPlantedCall`）：`s.em.Emit(…)`（方法內呼叫 `http`）、`s.hc.Get(…)`（`*http.Client`）、`s.h.PaneSendText(…)`（herdr client）、`s.helper()`（輔助函式內呼叫 `http.Get`）、直接 `http.Get`，共 5 筆；放在 `afterCommit` 裡的 `http.Get` 不列出。另有 `*os.File` 寫入、`os.Remove`、`net.Dial`、`os/exec.Command` 與無法解析的 callback 的測試。
 
+### 已讀標記（`readmarks` 群組）
+
+`POST /api/bots/{id}/read` 在 `AM_GO_P2_GROUPS` 含 `readmarks` 且 Go 有 emitter（`AM_GATEWAY_SECRET`＋loopback `--upstream`）時由 Go 寫 `bot_reads`，否則整條轉給 Rust。commit 後依序送 `bot_read_seen`（Rust 的 Web Push 已讀處理，標記沒前進也送）與 `bot_read`（只在標記前進時）。`at` 只接受大寫 `T`／`Z`、秒數 00–59 的 RFC 3339；其他寫法（含無法解析的值）轉給 Rust 判斷。
+
 ### 交易時間上限與寫入讓步
 
 - 每筆寫入交易的上限是 **2 秒**（`writeTxBudget`），從 BEGIN 到 commit 為止，超過就回 `ErrWriteTxBudget`（`errors.Is` 可判）、整筆回滾。進交易前等寫入通道（見下）的時間不算在內。
