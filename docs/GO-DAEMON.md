@@ -174,7 +174,7 @@ Go 入口（`server.New`）對 Rust 的 URI 解析器不收的 request target �
 | `am_ports::Clock`＋`tokio::time::{sleep, Instant}` | `Clock`（`Now`/`NowUnixMS`/`MonoNow`/`Since`/`Sleep`/`After`/`NewTimer`） | `FakeClock` | `BlockUntilWaiters(n)`、`Advance`/`AdvanceWithWaiters` 依 deadline 逐一推進；`Stop`/`Reset` 清空通道舊值對齊 Go 1.27 |
 | `am_ports::DbContext`、`capabilities::Db` | `DBContext`（含 `IsShadow()`） | `FakeDBContext` | 區分 live 與 P3-0b `OpenShadowRW` |
 | `am_ports::BotLock`、`capabilities::BotLocks` | `BotLock`（`LockBot`、`TryLockBot`、`LockBotsInOrder`）、`BotLockGuard`（`BotID()`/`Held()`/`Unlock()`）、`BotLockSet`（`BotIDs()`/`Guard(bot)`/`Unlock()`） | `FakeBotLock` | 等鎖期間支援 `ctx.Done()` 取消；持鎖證明可型別傳遞 |
-| `capabilities::Cfg`（唯讀快照段） | `ConfigReader`（`Snapshot`/`Identity`/`Host`，帶型別 `ConfigSnapshot`） | `FakeConfigReader` | 供 Wave 2 `lifecycle` 28 處 `.cfg()` 唯讀使用；寫入層延至 P3-5a |
+| `capabilities::Cfg`（唯讀快照＋`[agents]` 熱重載） | `ConfigReader`（`Path`/`Snapshot`/`AgentsFresh`/`Identity`/`Host`，含 `AgentsConfig`/`CodexConfig`/`JudgeConfig`） | `FakeConfigReader` | 正式實作 `internal/config.Reader`（P3-0l，走 `ports.LocalFS` 只讀不寫檔）；寫入層延至 P3-5a |
 | `am_ports::EventSink`、`capabilities::{Emit, BotStatusEmit}` | `EventSink` | `FakeEventSink` | unexported 欄位＋`EventsSnapshot()` |
 | `am_ports::TurnEvents` | `TurnEvents` | `FakeTurnEvents` | 內部回合完成／投遞事件 |
 | `am_ports::HostRuntime`、`capabilities::HerdrRoutes` | `HostRuntime` | `FakeHostRuntime` | `HostFence` 與 bot/run session 路由 |
@@ -425,7 +425,7 @@ Go 入口（`server.New`）對 Rust 的 URI 解析器不收的 request target �
 ### 組裝端要提供的介面（`setup.Deps`）
 
 - `FS`＝`ports.LocalFS` 加 `MkdirAll`；`InstallLocalShim` 是函式欄位（兩者的正式實作在 #2434）。遠端 shim 走 `herdrshim.SyncRemote`；`cargo`／`pkill`／`killall` shim 在 #2434 併入前只會記 warn。
-- `Hosts`（#2427 的 host authority）、`Config`（`ports.ConfigReader` 尚無 `[agents]`、`codex.stop_hook`、設定檔路徑）。
+- `Hosts`（#2427 的 host authority）、`Config`（已於 P3-0l 改接 `ports.ConfigReader`，讀 `AgentsFresh`、`Snapshot.Codex.StopHook` 與 `Path`）。
 - 尚未移植的協作者：`CodexHooks`、`CLIHooks`（grok／agy hook 安裝與合併）、`RemoteGuard`、`Share`、`Inbox`、`RoleOverlayEnv`、`InterruptHook`、`ModelLister`。
 - 暫時各自複製的小函式（有共用套件後搬走）：模型正規化、`expandHome`、shim PATH 前置、`AM_IDENTITIES`、遠端 outbox 路徑、時區偏移標籤。
 
@@ -639,3 +639,8 @@ OOXML 與 multipart 各以 Rust 原函式（直接編譯 `portal_ooxml.rs`、`mu
 - `budget.rs`：本機量測與快取可獨立，但 `sweep`、`refresh`、`place_of` 依賴遠端 site 與 `remote_fs`（P3-5 後段）與 outbox `tree_usage`，整單停下。
 - `portal_upload_tests` 的 classify 部分與 `portal.rs` 其餘：屬 portal 單。
 - `portal::clean_upload_name`：`FilePart` 回的檔名尚未清理，必須由 portal 單接上（上傳檔名的清理與儲存名決定在 portal 層完成）；本單不實作。
+## P3 設定唯讀層（P3-0l，`internal/ports.ConfigReader`、`internal/config.Reader`）
+
+- 正式實作 `config.Reader`（`config.OpenReader`／`config.OpenReaderFromDataDir`，`ModeLive`）透過 `ports.LocalFS` 只讀 `config.toml`，**絕不建立或重新編碼使用者的 `config.toml`**；檔案不存在回傳與 `am-config::ConfigFile::default()` 一致的預設值，dangling symlink 拒絕開啟。
+- `AgentsFresh(ctx)` 對齊 Rust `ConfigStore::agents_fresh`：比對檔案 SHA-256 內容指紋（同 mtime 原子替換也能偵測），只熱重載 `[agents]`（`instructions_file`、`projects` 支援單字串或字串陣列、`user_time_zone` 預設 `Asia/Taipei`、`model_mode` 預設 `claude`、`fleet_operators`）；空檔、讀取失敗或壞 TOML 保留記憶體舊值，修好後同 mtime 仍重新載入。`Codex`（`instant_interrupt`、`stop_hook`）與 `Judge`（`enabled`、`projects`、`key_file`、`endpoint`、`model`、`timeout_ms`、`max_per_hour`、`translate_min_probability`）維持啟動時快照。
+- 接線：P3-2f `internal/lifecycle/setup` 已改用 `ports.ConfigReader`（移除重複的 `setup.Config`／`setup.AgentsConfig`）；P3-2h `judge` 尚未合入 `main`，合併後其 `judge.Config` 可直接改接 `ports.ConfigReader` 並讀 `(await Snapshot(ctx)).Judge`（型別為 `ports.JudgeConfig`，預設值見 `ports.DefaultJudgeConfig()`）。

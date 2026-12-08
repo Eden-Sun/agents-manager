@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"io/fs"
 	"path/filepath"
+	"strings"
 )
 
 type DBContext interface {
@@ -32,6 +33,84 @@ type BotLock interface {
 	LockBotsInOrder(ctx context.Context, ids []BotID) (BotLockSet, error)
 }
 
+const (
+	DefaultUserTimeZone                 = "Asia/Taipei"
+	DefaultModelMode                    = "claude"
+	DefaultJudgeKeyFile                 = "~/.config/typesafe/api-key"
+	DefaultJudgeEndpoint                = "https://api.typesafe.ai/v1/systemone"
+	DefaultJudgeModel                   = "jev-1.13.0"
+	DefaultJudgeTimeoutMS        uint64 = 3000
+	DefaultJudgeMaxPerHour       uint32 = 60
+	DefaultJudgeTranslateMinProb        = 0.5
+)
+
+type AgentsConfig struct {
+	ModelMode        string
+	InstructionsFile string
+	Projects         map[string][]string
+	UserTimeZone     string
+	FleetOperators   []string
+}
+
+func (a AgentsConfig) TimeZone() string {
+	if t := strings.TrimSpace(a.UserTimeZone); t != "" {
+		return t
+	}
+	return DefaultUserTimeZone
+}
+
+func (a AgentsConfig) GlobalFile() (string, bool) {
+	return a.InstructionsFile, strings.TrimSpace(a.InstructionsFile) != ""
+}
+
+func (a AgentsConfig) ProjectFiles(projectID, projectLabel string) []string {
+	all, ok := a.Projects[projectID]
+	if !ok {
+		all = a.Projects[projectLabel]
+	}
+	var out []string
+	for _, p := range all {
+		if strings.TrimSpace(p) != "" {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+func (a AgentsConfig) ModelModeOrDefault() string {
+	if a.ModelMode != "" {
+		return a.ModelMode
+	}
+	return DefaultModelMode
+}
+
+type CodexConfig struct {
+	InstantInterrupt bool
+	StopHook         bool
+}
+
+type JudgeConfig struct {
+	Enabled                 bool
+	Projects                []string
+	KeyFile                 string
+	Endpoint                string
+	Model                   string
+	TimeoutMS               uint64
+	MaxPerHour              uint32
+	TranslateMinProbability float64
+}
+
+func DefaultJudgeConfig() JudgeConfig {
+	return JudgeConfig{
+		KeyFile:                 DefaultJudgeKeyFile,
+		Endpoint:                DefaultJudgeEndpoint,
+		Model:                   DefaultJudgeModel,
+		TimeoutMS:               DefaultJudgeTimeoutMS,
+		MaxPerHour:              DefaultJudgeMaxPerHour,
+		TranslateMinProbability: DefaultJudgeTranslateMinProb,
+	}
+}
+
 type HostCfgInfo struct {
 	Name          string
 	SSH           string
@@ -49,11 +128,16 @@ type ConfigSnapshot struct {
 	Identities           []IdentityInfo
 	Hosts                []HostCfgInfo
 	ProjectRules         map[string]string
+	Agents               AgentsConfig
+	Codex                CodexConfig
+	Judge                JudgeConfig
 }
 
 type ConfigReader interface {
 	ModeMarker
+	Path() string
 	Snapshot(ctx context.Context) (ConfigSnapshot, error)
+	AgentsFresh(ctx context.Context) (AgentsConfig, error)
 	Identity(ctx context.Context, host HostID, name string) (*IdentityInfo, error)
 	Host(ctx context.Context, name HostID) (*HostCfgInfo, error)
 }

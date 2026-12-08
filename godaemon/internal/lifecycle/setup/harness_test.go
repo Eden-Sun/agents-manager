@@ -95,15 +95,6 @@ func shellRun(env ...string) func(string, string, []byte) (ports.ExecResult, err
 	}
 }
 
-type fakeConfig struct {
-	agents   AgentsConfig
-	stopHook bool
-}
-
-func (c *fakeConfig) Agents(context.Context) AgentsConfig { return c.agents }
-func (c *fakeConfig) CodexStopHook(context.Context) bool  { return c.stopHook }
-func (c *fakeConfig) Path() string                        { return "/cfg/config.toml" }
-
 type fakeCodex struct {
 	log          []string
 	trusted      bool
@@ -201,7 +192,7 @@ type harness struct {
 	home   string
 	hosts  *fakeHosts
 	exec   *scriptExec
-	cfg    *fakeConfig
+	cfg    *portstest.FakeConfigReader
 	codex  *fakeCodex
 	cli    *fakeCLIHooks
 	guard  *fakeGuard
@@ -223,11 +214,13 @@ func newHarness(t *testing.T, seed string) *harness {
 	if err := os.MkdirAll(home, 0o755); err != nil {
 		t.Fatal(err)
 	}
+	cfg := portstest.NewFakeConfigReader(ports.ConfigSnapshot{})
+	cfg.SetPath("/cfg/config.toml")
 	h := &harness{
 		dir: dir, home: home,
 		hosts:  &fakeHosts{homes: map[string]string{localHost: home, "box": "/home/remote", "strict": "/home/remote"}, paths: map[string]string{}, urls: map[string]string{}},
 		exec:   &scriptExec{FakeHostExecPort: portstest.NewFakeHostExecPort(nil), handler: replies(func(string) (string, error) { return "", errors.New("unexpected exec") })},
-		cfg:    &fakeConfig{},
+		cfg:    cfg,
 		codex:  &fakeCodex{},
 		cli:    &fakeCLIHooks{},
 		guard:  &fakeGuard{},

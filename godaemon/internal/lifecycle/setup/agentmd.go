@@ -73,7 +73,7 @@ func timeZoneSection(tz string, now time.Time) string {
 	if ok {
 		tz = strings.TrimSpace(tz)
 	} else {
-		tz = defaultUserTimeZone
+		tz = ports.DefaultUserTimeZone
 		offset, ok = utcOffsetLabel(tz, now)
 		if !ok {
 			offset = "+8"
@@ -171,7 +171,7 @@ func collect(reads []mdRead) AgentMD {
 }
 
 func (d Deps) LoadAgentMD(ctx context.Context, project db.Project, skipAgentsMDIn *string) AgentMD {
-	agents := d.Config.Agents(ctx)
+	agents := d.agentsConfig(ctx)
 	out := d.loadDocuments(ctx, project, agents, skipAgentsMDIn)
 	section := timeZoneSection(agents.TimeZone(), d.Clock.Now())
 	if body := strings.TrimSpace(out.Text); body != "" {
@@ -182,7 +182,7 @@ func (d Deps) LoadAgentMD(ctx context.Context, project db.Project, skipAgentsMDI
 	return out
 }
 
-func (d Deps) loadDocuments(ctx context.Context, project db.Project, agents AgentsConfig, skipAgentsMDIn *string) AgentMD {
+func (d Deps) loadDocuments(ctx context.Context, project db.Project, agents ports.AgentsConfig, skipAgentsMDIn *string) AgentMD {
 	var reads []mdRead
 	annotate := func(file, host string, r mdRead) {
 		if r.err == nil {

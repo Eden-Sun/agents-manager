@@ -97,18 +97,54 @@ func TestMaintenanceWindowLockContractAndConfigReader(t *testing.T) {
 		t.Fatalf("expected unlocked guard rejection, got %v", err)
 	}
 
+	host.ConfigReader.SetPath("/etc/am/config.toml")
+	if got := host.ConfigReader.Path(); got != "/etc/am/config.toml" {
+		t.Fatalf("ConfigReader.Path=%q", got)
+	}
 	host.ConfigReader.SetSnapshot(ports.ConfigSnapshot{
-		Listen:     "127.0.0.1:7788",
-		Identities: []ports.IdentityInfo{{Name: "work", Host: "local", Kind: "claude"}},
-		Hosts:      []ports.HostCfgInfo{{Name: "mac", SSH: "mac.local"}},
+		Listen: "127.0.0.1:7788",
+		Identities: []ports.IdentityInfo{
+			{Name: "work", Host: "local", Kind: "claude", Env: map[string]string{"K": "v"}},
+			{Name: "shared", Kind: "claude"},
+		},
+		Hosts: []ports.HostCfgInfo{{Name: "mac", SSH: "mac.local"}},
+		Agents: ports.AgentsConfig{
+			InstructionsFile: "~/g.md",
+			Projects:         map[string][]string{"p1": {"/a.md"}},
+			UserTimeZone:     "Asia/Tokyo",
+		},
+		Codex: ports.CodexConfig{StopHook: true},
+		Judge: ports.JudgeConfig{Enabled: true, Projects: []string{"*"}, TimeoutMS: 4000},
 	})
 	id, err := host.ConfigReader.Identity(ctx, "local", "work")
 	if err != nil || id == nil || id.Kind != "claude" {
 		t.Fatalf("ConfigReader.Identity: id=%+v err=%v", id, err)
 	}
+	id.Env["K"] = "mutated"
+	idAgain, _ := host.ConfigReader.Identity(ctx, "local", "work")
+	if idAgain.Env["K"] != "v" {
+		t.Fatalf("ConfigReader.Identity must deep-copy env")
+	}
+	fallback, err := host.ConfigReader.Identity(ctx, "remote", "shared")
+	if err != nil || fallback == nil || fallback.Name != "shared" {
+		t.Fatalf("ConfigReader.Identity hostless fallback: id=%+v err=%v", fallback, err)
+	}
 	hcfg, err := host.ConfigReader.Host(ctx, "mac")
 	if err != nil || hcfg == nil || hcfg.SSH != "mac.local" {
 		t.Fatalf("ConfigReader.Host: host=%+v err=%v", hcfg, err)
+	}
+	agents, err := host.ConfigReader.AgentsFresh(ctx)
+	if err != nil || agents.InstructionsFile != "~/g.md" || agents.TimeZone() != "Asia/Tokyo" {
+		t.Fatalf("ConfigReader.AgentsFresh: agents=%+v err=%v", agents, err)
+	}
+	agents.Projects["p1"][0] = "/mutated.md"
+	agents2, _ := host.ConfigReader.AgentsFresh(ctx)
+	if agents2.Projects["p1"][0] != "/a.md" {
+		t.Fatalf("ConfigReader.AgentsFresh must deep-copy projects")
+	}
+	snap, err := host.ConfigReader.Snapshot(ctx)
+	if err != nil || !snap.Codex.StopHook || !snap.Judge.Enabled || snap.Judge.TimeoutMS != 4000 {
+		t.Fatalf("ConfigReader.Snapshot: snap=%+v err=%v", snap, err)
 	}
 
 	canceledCtx, cancel := context.WithCancel(ctx)

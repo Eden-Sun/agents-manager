@@ -37,45 +37,6 @@ type Hosts interface {
 	DaemonURL(ctx context.Context, fence ports.HostFence, port uint16) (string, bool)
 }
 
-type AgentsConfig struct {
-	InstructionsFile string
-	Projects         map[string][]string
-	UserTimeZone     string
-}
-
-const defaultUserTimeZone = "Asia/Taipei"
-
-func (a AgentsConfig) TimeZone() string {
-	if t := strings.TrimSpace(a.UserTimeZone); t != "" {
-		return t
-	}
-	return defaultUserTimeZone
-}
-
-func (a AgentsConfig) GlobalFile() (string, bool) {
-	return a.InstructionsFile, strings.TrimSpace(a.InstructionsFile) != ""
-}
-
-func (a AgentsConfig) ProjectFiles(id, label string) []string {
-	all, ok := a.Projects[id]
-	if !ok {
-		all = a.Projects[label]
-	}
-	var out []string
-	for _, p := range all {
-		if strings.TrimSpace(p) != "" {
-			out = append(out, p)
-		}
-	}
-	return out
-}
-
-type Config interface {
-	Agents(ctx context.Context) AgentsConfig
-	CodexStopHook(ctx context.Context) bool
-	Path() string
-}
-
 type CodexHooks interface {
 	LockHome(ctx context.Context, host, codexHome string) (unlock func(), err error)
 	ObserveLocal(ctx context.Context, codexHome string)
@@ -112,7 +73,7 @@ type Deps struct {
 	FS               FS
 	Exec             ports.HostExecPort
 	Hosts            Hosts
-	Config           Config
+	Config           ports.ConfigReader
 	DB               *sql.DB
 	Clock            ports.Clock
 	Events           ports.EventSink
@@ -131,6 +92,28 @@ type Deps struct {
 }
 
 func (d Deps) remoteRoot() string { return hosts.RemoteRootFor(d.Instance, d.Instance != "") }
+
+func (d Deps) agentsConfig(ctx context.Context) ports.AgentsConfig {
+	if d.Config == nil {
+		return ports.AgentsConfig{}
+	}
+	agents, err := d.Config.AgentsFresh(ctx)
+	if err != nil {
+		return ports.AgentsConfig{}
+	}
+	return agents
+}
+
+func (d Deps) codexStopHook(ctx context.Context) bool {
+	if d.Config == nil {
+		return false
+	}
+	snap, err := d.Config.Snapshot(ctx)
+	if err != nil {
+		return false
+	}
+	return snap.Codex.StopHook
+}
 
 func (d Deps) localFence(ctx context.Context) (ports.HostFence, error) {
 	h, ok := d.Hosts.Lookup(ctx, localHost)

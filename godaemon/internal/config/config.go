@@ -6,27 +6,69 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/BurntSushi/toml"
+
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 )
 
-const fileName = "config.toml"
+const (
+	fileName            = "config.toml"
+	defaultListen       = "127.0.0.1:7788"
+	defaultHerdrSession = "am"
+	defaultSSHPort      = 22
+	localHost           = "local"
+)
 
 type Config struct {
-	ReleaseTriage ReleaseTriageCfg `toml:"release_triage"`
-	Agents        AgentsConfig     `toml:"agents"`
 	Server        ServerCfg        `toml:"server"`
 	Identities    []IdentityCfg    `toml:"identities"`
+	Hosts         []HostCfg        `toml:"hosts"`
+	ReleaseTriage ReleaseTriageCfg `toml:"release_triage"`
+	Judge         JudgeCfg         `toml:"judge"`
+	Agents        AgentsConfig     `toml:"agents"`
+	Codex         CodexCfg         `toml:"codex"`
+	Claude        ClaudeCfg        `toml:"claude"`
+	Updates       UpdatesCfg       `toml:"updates"`
 }
 
 type IdentityCfg struct {
 	Name string            `toml:"name"`
+	Kind string            `toml:"kind"`
 	Host string            `toml:"host"`
 	Env  map[string]string `toml:"env"`
+	Args []string          `toml:"args"`
+}
+
+func (id IdentityCfg) HostOrLocal() string {
+	if h := strings.TrimSpace(id.Host); h != "" {
+		return h
+	}
+	return localHost
+}
+
+func (id IdentityCfg) IsHostless() bool {
+	return strings.TrimSpace(id.Host) == ""
+}
+
+type HostCfg struct {
+	DaemonURL     *string  `toml:"daemon_url"`
+	Name          string   `toml:"name"`
+	SSH           string   `toml:"ssh"`
+	SSHPort       uint16   `toml:"ssh_port"`
+	SSHOpts       []string `toml:"ssh_opts"`
+	HerdrSession  string   `toml:"herdr_session"`
+	RemotePath    string   `toml:"remote_path"`
+	SharedSession bool     `toml:"shared_session"`
 }
 
 type ServerCfg struct {
-	ExternalAccess *bool `toml:"external_access"`
+	Listen         string  `toml:"listen"`
+	ExternalAccess *bool   `toml:"external_access"`
+	HerdrSession   string  `toml:"herdr_session"`
+	DataDir        *string `toml:"data_dir"`
+	PushSubject    *string `toml:"push_subject"`
 }
 
 type ReleaseTriageCfg struct {
@@ -34,15 +76,164 @@ type ReleaseTriageCfg struct {
 	Repo    *string `toml:"repo"`
 }
 
+type CodexCfg struct {
+	InstantInterrupt bool `toml:"instant_interrupt"`
+	StopHook         bool `toml:"stop_hook"`
+}
+
+type ClaudeCfg struct {
+	ExcludeDynamicSystemPrompt bool `toml:"exclude_dynamic_system_prompt"`
+}
+
+type UpdatesCfg struct {
+	Auto []string `toml:"auto"`
+}
+
+type JudgeCfg struct {
+	Enabled                 bool     `toml:"enabled"`
+	Projects                []string `toml:"projects"`
+	KeyFile                 string   `toml:"key_file"`
+	Endpoint                string   `toml:"endpoint"`
+	Model                   string   `toml:"model"`
+	TimeoutMS               uint64   `toml:"timeout_ms"`
+	MaxPerHour              uint32   `toml:"max_per_hour"`
+	TranslateMinProbability float64  `toml:"translate_min_probability"`
+}
+
+type AgentMdFiles []string
+
+func (f *AgentMdFiles) UnmarshalTOML(v any) error {
+	switch x := v.(type) {
+	case string:
+		*f = AgentMdFiles{x}
+		return nil
+	case []any:
+		out := make(AgentMdFiles, 0, len(x))
+		for _, elem := range x {
+			s, ok := elem.(string)
+			if !ok {
+				return fmt.Errorf("agents.projects entry must be string or string array")
+			}
+			out = append(out, s)
+		}
+		*f = out
+		return nil
+	default:
+		return fmt.Errorf("agents.projects entry must be string or string array")
+	}
+}
+
+func (f AgentMdFiles) Paths() []string {
+	var out []string
+	for _, p := range f {
+		if strings.TrimSpace(p) != "" {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
 type AgentsConfig struct {
-	FleetOperators []string `toml:"fleet_operators"`
+	ModelMode        string                  `toml:"model_mode"`
+	InstructionsFile *string                 `toml:"instructions_file"`
+	Projects         map[string]AgentMdFiles `toml:"projects"`
+	UserTimeZone     *string                 `toml:"user_time_zone"`
+	FleetOperators   []string                `toml:"fleet_operators"`
+}
+
+func (a AgentsConfig) TimeZone() string {
+	if a.UserTimeZone != nil {
+		if t := strings.TrimSpace(*a.UserTimeZone); t != "" {
+			return t
+		}
+	}
+	return ports.DefaultUserTimeZone
+}
+
+func (a AgentsConfig) GlobalFile() (string, bool) {
+	if a.InstructionsFile == nil || strings.TrimSpace(*a.InstructionsFile) == "" {
+		return "", false
+	}
+	return *a.InstructionsFile, true
+}
+
+func (a AgentsConfig) ProjectFiles(projectID, projectLabel string) []string {
+	all, ok := a.Projects[projectID]
+	if !ok {
+		all = a.Projects[projectLabel]
+	}
+	return all.Paths()
+}
+
+func (a AgentsConfig) ToPort() ports.AgentsConfig {
+	out := ports.AgentsConfig{
+		ModelMode: a.ModelMode,
+	}
+	if out.ModelMode == "" {
+		out.ModelMode = ports.DefaultModelMode
+	}
+	if a.InstructionsFile != nil {
+		out.InstructionsFile = *a.InstructionsFile
+	}
+	if a.UserTimeZone != nil {
+		out.UserTimeZone = *a.UserTimeZone
+	}
+	if len(a.FleetOperators) > 0 {
+		out.FleetOperators = append([]string(nil), a.FleetOperators...)
+	}
+	if len(a.Projects) > 0 {
+		out.Projects = make(map[string][]string, len(a.Projects))
+		for k, v := range a.Projects {
+			out.Projects[k] = append([]string(nil), v...)
+		}
+	}
+	return out
+}
+
+func (j JudgeCfg) ToPort() ports.JudgeConfig {
+	out := ports.JudgeConfig{
+		Enabled:                 j.Enabled,
+		KeyFile:                 j.KeyFile,
+		Endpoint:                j.Endpoint,
+		Model:                   j.Model,
+		TimeoutMS:               j.TimeoutMS,
+		MaxPerHour:              j.MaxPerHour,
+		TranslateMinProbability: j.TranslateMinProbability,
+	}
+	if len(j.Projects) > 0 {
+		out.Projects = append([]string(nil), j.Projects...)
+	}
+	return out
+}
+
+func DefaultConfig() Config {
+	return Config{
+		Server: ServerCfg{
+			Listen:       defaultListen,
+			HerdrSession: defaultHerdrSession,
+		},
+		Agents: AgentsConfig{
+			ModelMode: ports.DefaultModelMode,
+		},
+		Claude: ClaudeCfg{
+			ExcludeDynamicSystemPrompt: true,
+		},
+		Judge: JudgeCfg{
+			KeyFile:                 ports.DefaultJudgeKeyFile,
+			Endpoint:                ports.DefaultJudgeEndpoint,
+			Model:                   ports.DefaultJudgeModel,
+			TimeoutMS:               ports.DefaultJudgeTimeoutMS,
+			MaxPerHour:              ports.DefaultJudgeMaxPerHour,
+			TranslateMinProbability: ports.DefaultJudgeTranslateMinProb,
+		},
+	}
 }
 
 func Load(dataDir string) (Config, error) {
 	path := filepath.Join(dataDir, fileName)
 	raw, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
-		return Config{}, nil
+		return DefaultConfig(), nil
 	}
 	if err != nil {
 		return Config{}, fmt.Errorf("read %s: %w", path, err)
@@ -51,9 +242,24 @@ func Load(dataDir string) (Config, error) {
 }
 
 func Parse(raw []byte) (Config, error) {
-	var cfg Config
+	cfg := DefaultConfig()
 	if _, err := toml.Decode(string(raw), &cfg); err != nil {
 		return Config{}, fmt.Errorf("parse %s: %w", fileName, err)
+	}
+	switch cfg.Agents.ModelMode {
+	case "":
+		cfg.Agents.ModelMode = ports.DefaultModelMode
+	case "claude", "claude_codex":
+	default:
+		return Config{}, fmt.Errorf("parse %s: invalid agents.model_mode %q", fileName, cfg.Agents.ModelMode)
+	}
+	for i := range cfg.Hosts {
+		if cfg.Hosts[i].SSHPort == 0 {
+			cfg.Hosts[i].SSHPort = defaultSSHPort
+		}
+		if cfg.Hosts[i].HerdrSession == "" {
+			cfg.Hosts[i].HerdrSession = defaultHerdrSession
+		}
 	}
 	return cfg, nil
 }

@@ -174,7 +174,7 @@ func (d Deps) InjectedArgs(ctx context.Context, bot db.Bot, project db.Project, 
 	if restricted != nil && bot.Kind != "claude" {
 		return nil, errors.New("restricted share bot must be a claude bot")
 	}
-	stopHook := bot.Kind == "codex" && d.Config.CodexStopHook(ctx)
+	stopHook := bot.Kind == "codex" && d.codexStopHook(ctx)
 	var extra []string
 	if project.Host != localHost {
 		extra, err = d.remoteHookArgs(ctx, bot, project, env, restricted, stopHook)
@@ -192,7 +192,7 @@ func (d Deps) remoteHookArgs(ctx context.Context, bot db.Bot, project db.Project
 	if err != nil {
 		return nil, err
 	}
-	timeZone := d.Config.Agents(ctx).TimeZone()
+	timeZone := d.agentsConfig(ctx).TimeZone()
 	interrupt := bot.Kind == "claude" && d.InterruptHook(ctx, project.Host)
 	paths, err := d.installRemoteHook(ctx, h, bot, timeZone, interrupt)
 	if err != nil {
@@ -288,7 +288,7 @@ func (d Deps) localHookArgs(ctx context.Context, bot db.Bot, env map[string]stri
 	case "claude":
 		cmd := shellJoin(parts("claude"))
 		statusline := shellJoin(StatuslineParts(parts("claude")))
-		timeZone := d.Config.Agents(ctx).TimeZone()
+		timeZone := d.agentsConfig(ctx).TimeZone()
 		settings := ClaudeSettings(cmd, statusline, wantsRemoteControl(bot), bot.AutoApprove != 0, timeZone)
 		withKillGuard(settings, cmd)
 		if d.InterruptHook(ctx, localHost) {

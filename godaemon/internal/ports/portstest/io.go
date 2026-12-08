@@ -115,6 +115,7 @@ func (l *FakeBotLock) LockBotsInOrder(ctx context.Context, ids []ports.BotID) (p
 
 type FakeConfigReader struct {
 	mu       sync.Mutex
+	path     string
 	snapshot ports.ConfigSnapshot
 	err      error
 }
@@ -125,10 +126,70 @@ func NewFakeConfigReader(snap ports.ConfigSnapshot) *FakeConfigReader {
 
 func (c *FakeConfigReader) PortMode() ports.Mode { return ports.ModeReplay }
 
+func (c *FakeConfigReader) Path() string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.path
+}
+
+func (c *FakeConfigReader) SetPath(path string) {
+	c.mu.Lock()
+	c.path = path
+	c.mu.Unlock()
+}
+
 func (c *FakeConfigReader) SetSnapshot(snap ports.ConfigSnapshot) {
 	c.mu.Lock()
 	c.snapshot = snap
 	c.mu.Unlock()
+}
+
+func (c *FakeConfigReader) SetError(err error) {
+	c.mu.Lock()
+	c.err = err
+	c.mu.Unlock()
+}
+
+func cloneStringMap(m map[string]string) map[string]string {
+	if len(m) == 0 {
+		return nil
+	}
+	out := make(map[string]string, len(m))
+	for k, v := range m {
+		out[k] = v
+	}
+	return out
+}
+
+func cloneAgentsConfig(a ports.AgentsConfig) ports.AgentsConfig {
+	cp := a
+	if len(a.FleetOperators) > 0 {
+		cp.FleetOperators = append([]string(nil), a.FleetOperators...)
+	}
+	if len(a.Projects) > 0 {
+		cp.Projects = make(map[string][]string, len(a.Projects))
+		for k, v := range a.Projects {
+			cp.Projects[k] = append([]string(nil), v...)
+		}
+	}
+	return cp
+}
+
+func cloneIdentityInfo(id ports.IdentityInfo) ports.IdentityInfo {
+	cp := id
+	if id.Home != nil {
+		h := *id.Home
+		cp.Home = &h
+	}
+	cp.Env = cloneStringMap(id.Env)
+	cp.Config = cloneStringMap(id.Config)
+	return cp
+}
+
+func cloneHostCfgInfo(h ports.HostCfgInfo) ports.HostCfgInfo {
+	cp := h
+	cp.Env = cloneStringMap(h.Env)
+	return cp
 }
 
 func (c *FakeConfigReader) Snapshot(ctx context.Context) (ports.ConfigSnapshot, error) {
@@ -142,15 +203,36 @@ func (c *FakeConfigReader) Snapshot(ctx context.Context) (ports.ConfigSnapshot, 
 	}
 	cp := c.snapshot
 	cp.FleetOperators = append([]string(nil), c.snapshot.FleetOperators...)
-	cp.Identities = append([]ports.IdentityInfo(nil), c.snapshot.Identities...)
-	cp.Hosts = append([]ports.HostCfgInfo(nil), c.snapshot.Hosts...)
-	if len(c.snapshot.ProjectRules) > 0 {
-		cp.ProjectRules = make(map[string]string, len(c.snapshot.ProjectRules))
-		for k, v := range c.snapshot.ProjectRules {
-			cp.ProjectRules[k] = v
+	if len(c.snapshot.Identities) > 0 {
+		cp.Identities = make([]ports.IdentityInfo, len(c.snapshot.Identities))
+		for i, id := range c.snapshot.Identities {
+			cp.Identities[i] = cloneIdentityInfo(id)
 		}
 	}
+	if len(c.snapshot.Hosts) > 0 {
+		cp.Hosts = make([]ports.HostCfgInfo, len(c.snapshot.Hosts))
+		for i, h := range c.snapshot.Hosts {
+			cp.Hosts[i] = cloneHostCfgInfo(h)
+		}
+	}
+	cp.ProjectRules = cloneStringMap(c.snapshot.ProjectRules)
+	cp.Agents = cloneAgentsConfig(c.snapshot.Agents)
+	if len(c.snapshot.Judge.Projects) > 0 {
+		cp.Judge.Projects = append([]string(nil), c.snapshot.Judge.Projects...)
+	}
 	return cp, nil
+}
+
+func (c *FakeConfigReader) AgentsFresh(ctx context.Context) (ports.AgentsConfig, error) {
+	if err := ctxErr(ctx); err != nil {
+		return ports.AgentsConfig{}, err
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.err != nil {
+		return ports.AgentsConfig{}, c.err
+	}
+	return cloneAgentsConfig(c.snapshot.Agents), nil
 }
 
 func (c *FakeConfigReader) Identity(ctx context.Context, host ports.HostID, name string) (*ports.IdentityInfo, error) {
@@ -162,13 +244,21 @@ func (c *FakeConfigReader) Identity(ctx context.Context, host ports.HostID, name
 	if c.err != nil {
 		return nil, c.err
 	}
+	var fallback *ports.IdentityInfo
 	for _, id := range c.snapshot.Identities {
-		if id.Name == name && (id.Host == host || (host == "local" && id.Host == "")) {
-			cp := id
+		if id.Name != name {
+			continue
+		}
+		if id.Host == host || (host == "local" && id.Host == "") {
+			cp := cloneIdentityInfo(id)
 			return &cp, nil
 		}
+		if host != "local" && id.Host == "" && fallback == nil {
+			cp := cloneIdentityInfo(id)
+			fallback = &cp
+		}
 	}
-	return nil, nil
+	return fallback, nil
 }
 
 func (c *FakeConfigReader) Host(ctx context.Context, name ports.HostID) (*ports.HostCfgInfo, error) {
@@ -182,7 +272,7 @@ func (c *FakeConfigReader) Host(ctx context.Context, name ports.HostID) (*ports.
 	}
 	for _, h := range c.snapshot.Hosts {
 		if h.Name == name {
-			cp := h
+			cp := cloneHostCfgInfo(h)
 			return &cp, nil
 		}
 	}

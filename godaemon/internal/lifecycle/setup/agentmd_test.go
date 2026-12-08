@@ -16,6 +16,7 @@ import (
 	"github.com/BurntSushi/toml"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hosts/baseline"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 )
 
 func TestTimeZoneSectionLeadsWithTheConfiguredZoneAndItsOffset(t *testing.T) {
@@ -49,14 +50,14 @@ func TestSourceAnnotationsDoNotHideEmptyOrMissingFiles(t *testing.T) {
 }
 
 func TestTheProjectFileIsFoundByIDBeforeLabel(t *testing.T) {
-	cfg := AgentsConfig{InstructionsFile: "~/g.md", Projects: map[string][]string{"proj": {"/by-label.md"}}}
+	cfg := ports.AgentsConfig{InstructionsFile: "~/g.md", Projects: map[string][]string{"proj": {"/by-label.md"}}}
 	if f, ok := cfg.GlobalFile(); !ok || f != "~/g.md" {
 		t.Fatal(f)
 	}
 	argsAre(t, cfg.ProjectFiles("01P", "proj"), "/by-label.md")
 	cfg.Projects["01P"] = []string{"/a.md", " ", "/b.md"}
 	argsAre(t, cfg.ProjectFiles("01P", "proj"), "/a.md", "/b.md")
-	if _, ok := (AgentsConfig{}).GlobalFile(); ok || len((AgentsConfig{}).ProjectFiles("01P", "proj")) != 0 {
+	if _, ok := (ports.AgentsConfig{}).GlobalFile(); ok || len((ports.AgentsConfig{}).ProjectFiles("01P", "proj")) != 0 {
 		t.Fatal("unset")
 	}
 }
@@ -97,7 +98,7 @@ func TestLoadAgentMDOrdersGlobalThenProjectAndSkipsTheRepoAgentsMD(t *testing.T)
 	repo := filepath.Join(h.dir, "repo")
 	write(t, filepath.Join(repo, "AGENTS.md"), "AGENTS", 0o644)
 	write(t, filepath.Join(repo, "extra.md"), "EXTRA", 0o644)
-	h.cfg.agents = AgentsConfig{InstructionsFile: "~/g.md", Projects: map[string][]string{"proj": {repo + "/AGENTS.md", repo + "/extra.md"}}}
+	h.cfg.SetSnapshot(ports.ConfigSnapshot{Agents: ports.AgentsConfig{InstructionsFile: "~/g.md", Projects: map[string][]string{"proj": {repo + "/AGENTS.md", repo + "/extra.md"}}}})
 	md := h.LoadAgentMD(t.Context(), localProject(), nil)
 	if !strings.HasPrefix(md.Text, "## 使用者時區\n") || !(strings.Index(md.Text, "GLOBAL") < strings.Index(md.Text, "AGENTS\n")) {
 		t.Fatal(md.Text)

@@ -93,7 +93,8 @@ func TestInjectedArgsLocalCodexStopHook(t *testing.T) {
 	legacy := `notify=["/fake/agents-managerd-go","hook","codex","--bot","b","--port","7791","--data-dir",` + mustJSON(t, h.Meta.DataDir()) + `]`
 	argsAre(t, inject(t, h, "codex", false, nil)[1:], "-c", legacy)
 	equal(t, h.codex.log, []string{"lock local " + home, "observe " + home, "reconcile drop", "unlock local"})
-	h.cfg.stopHook, h.codex.log = true, nil
+	h.cfg.SetSnapshot(ports.ConfigSnapshot{Codex: ports.CodexConfig{StopHook: true}})
+	h.codex.log = nil
 	argsAre(t, inject(t, h, "codex", false, nil)[1:], "-c", legacy)
 	equal(t, h.codex.log, []string{"lock local " + home, "observe " + home, "install " + home, "reconcile keep", "unlock local"})
 	h.codex.trusted, h.codex.log = true, nil
@@ -116,7 +117,8 @@ func TestInjectedArgsRemoteCodexStopHook(t *testing.T) {
 	command := "'/home/remote/.config/agents-manager/codex-hook.sh'"
 	argsAre(t, inject(t, h, "codex", true, nil)[1:], "-c", legacy)
 	equal(t, h.codex.log, []string{"observe-remote /home/remote/.codex .config/agents-manager", "lock box /home/remote/.codex", "reconcile-remote /home/remote/.codex " + command + " drop", "unlock box"})
-	h.cfg.stopHook, h.codex.log = true, nil
+	h.cfg.SetSnapshot(ports.ConfigSnapshot{Codex: ports.CodexConfig{StopHook: true}})
+	h.codex.log = nil
 	argsAre(t, inject(t, h, "codex", true, nil)[1:], "-c", legacy)
 	contains(t, strings.Join(h.codex.log, "\n"), "install-remote /home/remote/.codex", command+" keep")
 	h.codex.trusted, h.codex.log = true, nil
