@@ -44,13 +44,24 @@ fn admit(connect: SocketAddr, headers: &HeaderMap, secret: Option<&str>) -> Resu
     }
 }
 
-async fn deliver(app: &App, connect: SocketAddr, headers: &HeaderMap, body: &[u8], secret: Option<&str>) -> Response {
+fn read_seen(app: &Arc<App>, payload: &Value) -> Response {
+    let Some(bot_id) = payload.get("bot_id").and_then(Value::as_str) else {
+        return (StatusCode::BAD_REQUEST, Json(json!({"error": "bad_body"}))).into_response();
+    };
+    crate::webpush::on_bot_read(app, bot_id);
+    StatusCode::NO_CONTENT.into_response()
+}
+
+async fn deliver(app: &Arc<App>, connect: SocketAddr, headers: &HeaderMap, body: &[u8], secret: Option<&str>) -> Response {
     if let Err(status) = admit(connect, headers, secret) {
         return status.into_response();
     }
     let Ok(input) = serde_json::from_slice::<EmitIn>(body) else {
         return (StatusCode::BAD_REQUEST, Json(json!({"error": "bad_body"}))).into_response();
     };
+    if input.kind == "bot_read_seen" {
+        return read_seen(app, &input.payload);
+    }
     if !KINDS.contains(&input.kind.as_str()) {
         return (StatusCode::BAD_REQUEST, Json(json!({"error": "unknown_kind", "kind": input.kind}))).into_response();
     }
@@ -158,4 +169,16 @@ mod tests {
         assert!(rx.try_recv().is_err());
     }
 
+    #[tokio::test]
+    async fn a_read_seen_signal_reaches_web_push_without_a_ws_event() {
+        let app = app().await;
+        let mut rx = app.subscribe();
+        let ok = br#"{"kind":"bot_read_seen","payload":{"bot_id":"b1"}}"#;
+        let res = deliver(&app, loopback(), &headers(Some(SECRET)), ok, Some(SECRET)).await;
+        assert_eq!(res.status(), StatusCode::NO_CONTENT);
+        let missing = br#"{"kind":"bot_read_seen","payload":{}}"#;
+        let res = deliver(&app, loopback(), &headers(Some(SECRET)), missing, Some(SECRET)).await;
+        assert_eq!(res.status(), StatusCode::BAD_REQUEST);
+        assert!(rx.try_recv().is_err());
+    }
 }
