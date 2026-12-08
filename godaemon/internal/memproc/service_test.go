@@ -2,6 +2,8 @@ package memproc
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"reflect"
 	"strings"
 	"testing"
@@ -51,6 +53,7 @@ func (r rig) service(bots fakeBots, hosts fakeHosts) *Service {
 		Probe:      r.probe,
 		Bots:       bots,
 		DaemonExes: testDaemonExes,
+		Emit:       func(context.Context, MemSnapshot) {},
 	}
 }
 
@@ -256,5 +259,86 @@ func TestSnapshotChangeDetectionIgnoresKiBJitter(t *testing.T) {
 	moved.TotalBytes += 2 << 20
 	if !snapshotChanged(base, moved) {
 		t.Fatal("a MiB-scale move must be pushed")
+	}
+}
+
+type failingBots struct{}
+
+func (failingBots) BotRef(context.Context, string) (BotRef, bool, error) {
+	return BotRef{}, false, errors.New("db down")
+}
+
+func TestBotLookupFailureStillReturnsTheRows(t *testing.T) {
+	r := newRig(t)
+	r.probe.SetDump(testHost, dumpFixture)
+	svc := r.service(nil, nil)
+	svc.Bots = failingBots{}
+	got, err := svc.Processes(context.Background(), testHost)
+	if err != nil {
+		t.Fatalf("a failed bot lookup must not fail the request: %v", err)
+	}
+	row := rowByPID(t, got.Processes, 402)
+	if row.BotName != nil || row.ProjectID != nil || row.BotID == nil || *row.BotID != "b1" {
+		t.Fatalf("row 402: %+v", row)
+	}
+}
+
+func TestKillRefusesBeforeAnySignalWhenEmitIsNotWired(t *testing.T) {
+	r := newRig(t)
+	r.probe.SetDump(testHost, killTreeFixture)
+	svc := r.service(nil, nil)
+	svc.Emit = nil
+	res, denied, err := svc.Kill(context.Background(), testHost, 404, "TERM")
+	if err == nil || res != nil || denied != nil {
+		t.Fatalf("res=%+v denied=%+v err=%v", res, denied, err)
+	}
+	if hostExecCalls(r.log) != 0 {
+		t.Fatal("no signal may be sent when mem_updated cannot be emitted")
+	}
+}
+
+func TestBaseProtectionKeepsTheRustDaemonRefusedWithoutExtraNames(t *testing.T) {
+	dump := "  400     1  48000 /opt/homebrew/bin/herdr --session a\n" +
+		"  800   400 180000 ./target/release/agents-managerd serve\n" +
+		"  801   800  12000 ssh -N host\n" +
+		"---AM-START---\n" +
+		"  400 Wed Sep 24 10:00:00 2026\n  800 Wed Sep 24 10:00:01 2026\n  801 Wed Sep 24 10:00:02 2026\n" +
+		"---AM-ENV---\n" +
+		"  800 agents-managerd serve HERDR_PANE_ID=w1:p1\n" +
+		"  801 ssh -N host HERDR_PANE_ID=w1:p1\n"
+	r := newRig(t)
+	r.probe.SetDump(testHost, dump)
+	svc := r.service(nil, nil)
+	svc.DaemonExes = nil
+	_, denied, err := svc.Kill(context.Background(), testHost, 801, "TERM")
+	if err != nil || denied == nil || denied.Kind != DenyDaemon {
+		t.Fatalf("denied=%+v err=%v", denied, err)
+	}
+}
+
+func TestKillSignalIsASCIIOnlyLikeRust(t *testing.T) {
+	r := newRig(t)
+	r.probe.SetDump(testHost, dumpFixture)
+	target, _, _ := screenKill(dumpFixture, 404, testDaemonExes)
+	r.exec.SetExecResult(killScript(target, "TERM"), ports.ExecResult{Stdout: "AM_KILLED 404 405\n"})
+	svc := r.service(nil, nil)
+	res, denied, err := svc.Kill(context.Background(), testHost, 404, "K\u212aILL")
+	if err != nil || denied != nil || res.Signal != "TERM" {
+		t.Fatalf("res=%+v denied=%+v err=%v", res, denied, err)
+	}
+}
+
+func TestBase64PaddingBitsMustBeCanonicalLikeRust(t *testing.T) {
+	_, _, err := screenKill(linuxEnvDump("  402 NUL:QR=="), 402, testDaemonExes)
+	if err == nil || !strings.Contains(err.Error(), "環境") {
+		t.Fatalf("non-canonical padding must leave the env unreadable: %v", err)
+	}
+}
+
+func TestCPUPercentProjectsThroughF32AsRust(t *testing.T) {
+	v := float32(33.33)
+	b, err := json.Marshal(projectCPU(&v))
+	if err != nil || string(b) != "33.33000183105469" {
+		t.Fatalf("got %s err=%v", b, err)
 	}
 }

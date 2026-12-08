@@ -13,6 +13,10 @@ import (
 
 var errNotConnected = errors.New("未連線")
 
+var errEmitNotWired = errors.New("mem: Emit 未接上，拒絕送出訊號（不發 mem_updated 就不回成功）")
+
+const rustDaemonExe = "agents-managerd"
+
 type HostEntry struct {
 	Name      string
 	Connected bool
@@ -48,6 +52,29 @@ type Service struct {
 	Emit       func(context.Context, MemSnapshot)
 }
 
+func (s *Service) daemonExes() []string {
+	return append([]string{rustDaemonExe}, s.DaemonExes...)
+}
+
+func asciiEqualFold(a, b string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := 0; i < len(a); i++ {
+		x, y := a[i], b[i]
+		if x >= 'a' && x <= 'z' {
+			x -= 'a' - 'A'
+		}
+		if y >= 'a' && y <= 'z' {
+			y -= 'a' - 'A'
+		}
+		if x != y {
+			return false
+		}
+	}
+	return true
+}
+
 func fenceOf(ctx context.Context, rt ports.HostRuntime, host string) (ports.HostFence, error) {
 	f, err := rt.CurrentFence(ctx, host)
 	if err != nil {
@@ -68,16 +95,13 @@ func (s *Service) Processes(ctx context.Context, host string) (MemProcesses, err
 	if err != nil {
 		return MemProcesses{}, err
 	}
-	rows := ProcessesFromDump(out, s.DaemonExes)
+	rows := ProcessesFromDump(out, s.daemonExes())
 	for i := range rows {
 		if rows[i].BotID == nil {
 			continue
 		}
 		ref, ok, err := s.Bots.BotRef(ctx, *rows[i].BotID)
-		if err != nil {
-			return MemProcesses{}, err
-		}
-		if ok {
+		if err == nil && ok {
 			name, project := ref.Name, ref.ProjectID
 			rows[i].BotName = &name
 			rows[i].ProjectID = &project
@@ -87,16 +111,19 @@ func (s *Service) Processes(ctx context.Context, host string) (MemProcesses, err
 }
 
 func (s *Service) Kill(ctx context.Context, host string, pid int32, signal string) (*KillResult, *KillDenial, error) {
+	if s.Emit == nil {
+		return nil, nil, errEmitNotWired
+	}
 	out, err := s.Probe.Dump(ctx, host)
 	if err != nil {
 		return nil, nil, err
 	}
-	target, denied, err := screenKill(out, pid, s.DaemonExes)
+	target, denied, err := screenKill(out, pid, s.daemonExes())
 	if err != nil || denied != nil {
 		return nil, denied, err
 	}
 	sig := "TERM"
-	if strings.EqualFold(signal, "KILL") {
+	if asciiEqualFold(signal, "KILL") {
 		sig = "KILL"
 	}
 	fence, err := fenceOf(ctx, s.Runtime, host)
@@ -120,9 +147,7 @@ func (s *Service) Kill(ctx context.Context, host string, pid int32, signal strin
 	if result.Skipped == nil {
 		result.Skipped = []int32{}
 	}
-	if s.Emit != nil {
-		s.Emit(ctx, s.Sample(ctx))
-	}
+	s.Emit(ctx, s.Sample(ctx))
 	return result, nil, nil
 }
 
@@ -178,7 +203,7 @@ func (s *Service) projectTotals(ctx context.Context, hosts []HostMem) []ProjectM
 		if err != nil {
 			continue
 		}
-		totals := BotTotalsFromDump(out, s.DaemonExes)
+		totals := BotTotalsFromDump(out, s.daemonExes())
 		botIDs := make([]string, 0, len(totals))
 		for id := range totals {
 			botIDs = append(botIDs, id)

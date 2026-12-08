@@ -46,7 +46,7 @@ func parseLinuxEnviron(encoded string) (procEnv, bool) {
 	if encoded == "" {
 		return procEnv{}, false
 	}
-	raw, err := base64.StdEncoding.DecodeString(encoded)
+	raw, err := base64.StdEncoding.Strict().DecodeString(encoded)
 	if err != nil || len(raw) == 0 || raw[len(raw)-1] != 0 {
 		return procEnv{}, false
 	}

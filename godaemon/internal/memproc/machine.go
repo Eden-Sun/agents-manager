@@ -21,7 +21,7 @@ func sampleCmd() string {
 type MachineMem struct {
 	TotalBytes     uint64   `json:"total_bytes"`
 	AvailableBytes uint64   `json:"available_bytes"`
-	CPUPct         *float32 `json:"cpu_pct"`
+	CPUPct         *float64 `json:"cpu_pct"`
 }
 
 type BrowserMem struct {
@@ -136,6 +136,14 @@ func parseCPUPct(out string) *float32 {
 	return nil
 }
 
+func projectCPU(v *float32) *float64 {
+	if v == nil {
+		return nil
+	}
+	p := float64(*v)
+	return &p
+}
+
 func satSub(a, b uint64) uint64 {
 	if a < b {
 		return 0
@@ -144,7 +152,7 @@ func satSub(a, b uint64) uint64 {
 }
 
 func parseMachine(out string) *MachineMem {
-	cpu := parseCPUPct(out)
+	cpu := projectCPU(parseCPUPct(out))
 	kib := func(key string) (uint64, bool) {
 		for _, l := range lines(out) {
 			if !strings.HasPrefix(strings.TrimLeft(l, " \t"), key) {
