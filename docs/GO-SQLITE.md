@@ -142,8 +142,13 @@ schema 掃描（`TestSchemaHasNoWriteFromAnAllowedTableIntoAForbiddenOne`）：�
 ### 交易內不准做非 SQLite I/O
 
 - `WithWriteTx(ctx, db, fn, afterCommit...)`：`fn` 是交易內的唯一工作；`afterCommit` 在 commit 成功、寫鎖已放掉之後才依序執行。`afterCommit` 失敗只記 `slog.Warn`，不影響已提交的寫入（對應守則 4：`/internal/emit` 失敗不回滾）。
-- 靜態檢查（`io_guard_test.go`，`TestWithWriteTxCallbacksDoNoOutsideIO`）：用 `go/parser` 掃整個 `godaemon`，任何 `WithWriteTx` 的 `fn` 內呼叫 `net/http`、`os/exec`、`internal/herdr`，或 `os` 的寫檔函式（`Create`、`WriteFile`、`OpenFile`、`Rename`、`Remove`、`Mkdir`… 等），一律列出。`fn` 不是函式字面值時也列出（無法檢查）。
-- 已知限制：只看 `fn` 字面值本身，不追同一套件內的具名輔助函式。之後若有人把 I/O 包進輔助函式，靜態檢查抓不到，要靠 review。
+- 靜態檢查（`io_guard_test.go`，`TestWithWriteTxCallbacksDoNoOutsideIO`）：用 `go/types` 解析 `WithWriteTx` 的 `fn` 內每一個呼叫實際指向的函式（用 `importer.ForCompiler(…, "source", …)` 解析標準庫，模組內套件從原始碼遞迴型別檢查），不靠套件名字串比對。以下一律列出：
+  - 任何 `net/http`、`net`、`os/exec`、`internal/herdr`、`internal/deps` 的函式或方法（含 `*http.Client`、herdr client 上的方法）；
+  - `os` 的寫檔函式（`Create`、`WriteFile`、`OpenFile`、`Rename`、`Remove`、`Mkdir`… 等）與 `*os.File` 的所有方法；
+  - 模組內的同套件或跨套件函式與方法：遞迴追進去，套用同一組規則；
+  - `fn` 不是函式字面值、也無法解析成具名函式時列出（無法檢查）。
+- 已知限制：介面方法呼叫（例如 `io.Writer`、`context.Context` 的方法）與函式值（變數裡的函式）無法靜態解析，不列出。第三方套件（非標準庫、非模組內）不做型別解析，其內部的 I/O 不會被追到。`afterCommit` 的參數不在 `fn` 內，不檢查。
+- 植入案例（`TestWriteTxIOScanCatchesEveryPlantedCall`）：`s.em.Emit(…)`（方法內呼叫 `http`）、`s.hc.Get(…)`（`*http.Client`）、`s.h.PaneSendText(…)`（herdr client）、`s.helper()`（輔助函式內呼叫 `http.Get`）、直接 `http.Get`，共 5 筆；放在 `afterCommit` 裡的 `http.Get` 不列出。另有 `*os.File` 寫入、`os.Remove`、`net.Dial`、`os/exec.Command` 與無法解析的 callback 的測試。
 
 ### 交易時間上限與寫入讓步
 
@@ -190,7 +195,9 @@ schema 掃描（`TestSchemaHasNoWriteFromAnAllowedTableIntoAForbiddenOne`）：�
 
 yield 0 就是原始的問題：Rust 的寫入等了 5.4 秒（每 5 ms 的情境），Go 幾乎獨占寫鎖。yield 1–2 ms 在 Rust 每 5 ms 的情境下仍有偶發的 1 秒尾巴；yield 5 ms 與 10 ms 的 Rust 尾巴都很短，5 ms 的 Go 吞吐高一倍，所以採用 5 ms。
 
-**沒有解決的部分**：Rust 不停頓時 Go 幾乎拿不到鎖。SQLite 的 busy handler 是輪詢，Rust 的寫入之間沒有空檔，Go 無論怎樣讓步都很難拿到鎖。要根治只能改 Rust 端（例如寫入之間加一點空檔，或把 Rust 的熱路徑批次化）。P2 的寫入路由（turns／messages 以外的表）量遠低於這個情境，但這個限制要在 Wave 2 開工前記在風險清單裡，並決定 Go 寫入在 2 秒上限失敗時要回 503 還是 409。
+**沒有解決的部分**：Rust 不停頓時 Go 幾乎拿不到鎖。SQLite 的 busy handler 是輪詢，Rust 的寫入之間沒有空檔，Go 無論怎樣讓步都很難拿到鎖。要根治只能改 Rust 端（例如寫入之間加一點空檔，或把 Rust 的熱路徑批次化）。P2 的寫入路由（turns／messages 以外的表）量遠低於這個情境，但這個限制要在 Wave 2 開工前記在風險清單裡。
+
+**決定**：2 秒上限用盡時，Go 寫入回 **503**，附 `Retry-After: 1`（不回 409，因為那不是衝突，請求本身沒有錯）。這個對應與 after-commit 的 emit 後置 helper 要放在同一個共用函式裡，之後 Wave 2 的路由不各自實作。該共用函式尚未實作，留給 Wave 2 的路由單。
 
 門檻（由測試強制）：
 
