@@ -491,3 +491,48 @@ Go 入口（`server.New`）對 Rust 的 URI 解析器不收的 request target �
 | `am_lifecycle::default_session` | `lcaux/default_session.go` | `HerdrSessionID`、`SessionAbsent`、`SameWorkdir`、`ValidBotName`、`ImportedName`、`RefuseDefaultSession`、`SyncDefaultSession`（鎖序：`DefaultSync` → `BotLock` → `DefaultSessionProjection` → `CoreStore.Write`） |
 
 - 已知差異：未移植之 `tui_prompts`（P3-2a）、`supervisor_inbox`、`background_hook`／`agy_waiting`／`blocked_reason`／`prompt_suggestion`／`compacting`／`turn_error` 皆以消費端小介面預留接點，待對應單合入後在組裝層接線。
+
+## P3 judge 純判定（P3-2h，`internal/lifecycle/judge`，部分）
+
+本單先落地不碰 I/O 的部分：撞限與卡住畫面的遮罩、畫面尾段、閘門、來源標記，以及 `composer_is_idle`（`internal/lifecycle/screen`，獨立 commit）。持久化、HTTP、stuck／report／ask_option／collision／push_worth 延後（見下表）。
+
+### Rust → Go 對照（已移植）
+
+| Rust（`am-lifecycle::judge`） | Go | 說明 |
+|---|---|---|
+| `SUGGESTED_BY`／`SOURCE_LABEL`／`SUGGESTION_ONLY` | `SuggestedBy`／`SourceLabel`／`SuggestionOnly` | 常數 1:1 |
+| `badge`、`pct` | `Badge`、`Pct` | 機率四捨五入、0–1 夾回，`math.Round` 與 Rust `round` 同為遠離零 |
+| `mark` | `Mark(map[string]any, *float64)` | `Value` 改 `map[string]any`；nil payload 原樣回傳 |
+| `Skip`、`gate` | `Skip`（`SkipNone` 為 0）、`Gate(Config, …)` | `Option<Skip>` 改 `SkipNone`；`JudgeCfg` 改地基型別 `judge.Config`（見延後） |
+| `request_body` | `RequestBody` | 欄位與題目文字逐字相同；送出時以 `serdejson.MarshalSorted` 排序鍵（serde_json 預設 BTreeMap） |
+| `tail` | `Tail` | `str::lines` 改 `lines()`：只剝 `\r\n` 的 `\r`，末行無換行時保留 |
+| `mask`、`mask_line`、`split_keep_ws`、`mask_word`、`mask_query`、`query_secret`、`looks_jwt`、`looks_random`、`home_prefix`、`bare`、`wrapping` | 同名（小寫）私有函式 | `to_ascii_lowercase`／`uppercase` 一律 `asciiUpper`，非 ASCII 原樣保留 |
+| `KEY_PREFIXES`、`SECRET_NAMES`、`WRAPPERS`、`REDACTED`、`TAIL_LINES`、`TAIL_CHARS` | `keyPrefixes`、`secretNames`、`wrappers`、`Redacted`、`tailLines`、`tailChars` | 常數 1:1 |
+
+### 已轉譯測試（`judge_test.go`，10 個）
+
+| Rust（`daemon/src/lifecycle_tests/judge.rs`） | Go |
+|---|---|
+| `source_mark_tests::the_badge_names_jev_…` | `TestTheBadgeNamesJevTheProbabilityAndThatItOnlySuggests` |
+| `source_mark_tests::mark_adds_the_source_fields_…` | `TestMarkAddsTheSourceFieldsAndKeepsTheRest` |
+| `both_switches_must_be_on_and_the_fuse_holds` | `TestBothSwitchesMustBeOnAndTheFuseHolds`（表格，同斷言） |
+| `wildcard_projects_include_unlisted_…` | `TestWildcardProjectsIncludeUnlistedProjectsButStillRequireEnabled` |
+| `secrets_are_masked_and_layout_is_kept` | `TestSecretsAreMaskedAndLayoutIsKept` |
+| `json_shaped_bearer_and_bare_jwts_are_masked` | `TestJSONShapedBearerAndBareJWTsAreMasked` |
+| `bare_schemes_query_strings_userinfo_and_jwe_are_masked_too` | `TestBareSchemesQueryStringsUserinfoAndJWEAreMaskedToo` |
+| `dotted_words_that_are_not_jwts_survive` | `TestDottedWordsThatAreNotJWTsSurvive` |
+| `only_the_tail_of_the_screen_leaves_the_machine` | `TestOnlyTheTailOfTheScreenLeavesTheMachine` |
+| `the_request_carries_no_bot_or_project_identity` | `TestTheRequestCarriesNoBotOrProjectIdentity` |
+
+`composer_is_idle` 在 Rust 無獨立單元測試（只在 `delivery.rs` 等處當斷言用），Go 的 `TestComposerIsIdleOnlyWhenTheCursorIsTheWholeInputRow` 是依其定義自寫的案例，不是逐條轉譯。
+
+### 延後（本單不做）
+
+| 項目 | 歸屬 | 原因 |
+|---|---|---|
+| `reserve_slot`、`reserve_same_work_slot`、`settle_slot`、`settle_interrupted`、`observe`、`note_cleared`、`weekly_limit_line` 與 `judge_shadow` 寫入 | 同單後續 | 需寫 `judge_shadow`（表由 Rust `judge::migrate` 建立，Go 目前無此 `db.Record`）。Go 測試要一個 pinned 的 `OpenShadowRW` 夾具，目前 `makeDataDir` 只在 `internal/db` 的 `_test` 內；需要匯出測試夾具或 seam，停下回報 |
+| 上游 HTTP 與金鑰讀取（`ask`、`ask_noul`、`post_systemone`、`read_key`、`key_status`、`stage_key`、`write_key`） | 同單後續 | `ports.JudgeLLM.Evaluate` 已存在可用；但 `JudgeRequest` 只有 Kind／SystemPrompt／UserPrompt／Model，完整 System One body 需以 `UserPrompt` 承載、回應 JSON 放 `JudgeResponse.Text`。這個對應與金鑰檔（權限 600 檢查）由真正的 adapter 負責，尚未決定 |
+| `judge::stuck`（`candidates`、`inspect`、`fingerprint`） | 同單後續 | 需要 `push_inbox`（Go 無 `supervisor_inbox`）、`active_run`、`herdr_for_run`，皆未移植 |
+| `judge::report`、`judge::ask_option`、`judge::collision`、`judge::push_worth` | 另單 | 依賴 assignments、inbox、hints、App 狀態，體量大（合計約 2,300 行 Rust），應停下回報另切 |
+| `[judge]` 設定（`JudgeCfg`，`crates/am-config`） | 另單 | `internal/config` 目前沒有 judge 段；本單的 `judge.Config` 是呼叫端需要的最小欄位（`Enabled`、`Projects`、`MaxPerHour`、`Model`），TOML 接線待定 |
+| 設定頁貼金鑰 API 的測試（`a_pasted_key…`、`the_settings_page…`、`a_failed_config_update…`、`a_staged_key…`） | 另單 | 屬 API 與設定寫入層 |
