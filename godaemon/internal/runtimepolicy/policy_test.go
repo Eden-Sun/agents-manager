@@ -3,6 +3,7 @@ package runtimepolicy
 import (
 	"context"
 	"database/sql"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -75,6 +76,53 @@ func TestKindDefaultContextAppliesOnlyWhenNoLayerSetsIt(t *testing.T) {
 func TestUnknownFieldsAreRefused(t *testing.T) {
 	if _, err := Parse(`{"keep_warm": true, "bogus": 1}`); err == nil {
 		t.Fatal("an unknown field must be refused")
+	}
+}
+
+func TestTuningUsesEffectiveValuesAndFallsBackWhenInconsistent(t *testing.T) {
+	const def = 58 * 60
+	none := Effective{}
+	if got := none.KeepWarmTuning(def); got.Enabled != nil || got.KeepWarmAfterSecs != def || got.CompactAfterSecs != nil || got.MinContextPct != nil {
+		t.Fatalf("no settings must give the defaults, got %+v", got)
+	}
+
+	e := Merge(nil, settings(t, `{"keep_warm_after_min": 30, "hot_compact_after_min": 50, "hot_compact_min_pct": 60}`))
+	got := e.KeepWarmTuning(def)
+	if got.KeepWarmAfterSecs != 30*60 || got.CompactAfterSecs == nil || *got.CompactAfterSecs != 50*60 || got.MinContextPct == nil || *got.MinContextPct != 60.0 {
+		t.Fatalf("effective values not used: %+v", got)
+	}
+
+	bad := Merge(nil, settings(t, `{"keep_warm_after_min": 30, "hot_compact_after_min": 20}`))
+	if got := bad.KeepWarmTuning(def); got.CompactAfterSecs != nil {
+		t.Fatalf("hot compact at or below keep-warm must fall back to default, got %+v", got)
+	}
+
+	for _, m := range []int64{4, 60} {
+		out := Merge(nil, settings(t, fmt.Sprintf(`{"keep_warm_after_min": %d}`, m)))
+		if got := out.KeepWarmTuning(def); got.KeepWarmAfterSecs != def {
+			t.Fatalf("keep_warm_after_min %d is outside 5..=59 and must fall back, got %d", m, got.KeepWarmAfterSecs)
+		}
+	}
+}
+
+func TestKeyNamesMustMatchExactlyAndNotRepeat(t *testing.T) {
+	for _, raw := range []string{
+		`{"KEEP_WARM":true}`,
+		`{"Context_Tokens":1}`,
+		`{"keep_warm":true,"keep_warm":false}`,
+		`{"keep_warm":true,"KEEP_WARM":true}`,
+		`{"keep_warm":{"x":1}}`,
+	} {
+		if _, err := Parse(raw); err == nil {
+			t.Fatalf("%s must be refused like Rust deny_unknown_fields, not accepted", raw)
+		}
+		if p := parseOptional(&raw); p != nil {
+			t.Fatalf("%s must count as unset", raw)
+		}
+	}
+	ok := settings(t, `{"keep_warm":true,"context_tokens":1}`)
+	if ok.KeepWarm == nil || !*ok.KeepWarm || ok.ContextTokens == nil || *ok.ContextTokens != 1 {
+		t.Fatalf("exact keys must still parse: %+v", ok)
 	}
 }
 

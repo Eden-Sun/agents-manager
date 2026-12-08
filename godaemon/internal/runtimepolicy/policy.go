@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"strings"
 
@@ -13,6 +14,16 @@ import (
 const claudeDefaultContextTokens uint32 = 400_000
 
 var ErrNotAnObject = errors.New("執行期設定必須是 JSON 物件")
+
+var runtimeSettingsKeys = map[string]bool{
+	"context_tokens":        true,
+	"keep_warm":             true,
+	"keep_warm_after_min":   true,
+	"hot_compact_after_min": true,
+	"hot_compact_min_pct":   true,
+	"web_search":            true,
+	"web_fetch":             true,
+}
 
 type RuntimeSettings struct {
 	ContextTokens      *uint32 `json:"context_tokens,omitempty"`
@@ -34,11 +45,44 @@ type Effective struct {
 	WebFetch           *bool
 }
 
+func checkExactKeys(raw string) error {
+	dec := json.NewDecoder(strings.NewReader(raw))
+	if _, err := dec.Token(); err != nil {
+		return err
+	}
+	seen := map[string]bool{}
+	for dec.More() {
+		tok, err := dec.Token()
+		if err != nil {
+			return err
+		}
+		key, ok := tok.(string)
+		if !ok {
+			return errors.New("執行期設定的鍵必須是字串")
+		}
+		if !runtimeSettingsKeys[key] {
+			return fmt.Errorf("執行期設定的未知欄位 %q（鍵名要完全一致）", key)
+		}
+		if seen[key] {
+			return fmt.Errorf("執行期設定的欄位 %q 重複", key)
+		}
+		seen[key] = true
+		var v json.RawMessage
+		if err := dec.Decode(&v); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func Parse(raw string) (RuntimeSettings, error) {
 	var s RuntimeSettings
 	trimmed := strings.TrimSpace(raw)
 	if !strings.HasPrefix(trimmed, "{") {
 		return s, ErrNotAnObject
+	}
+	if err := checkExactKeys(trimmed); err != nil {
+		return RuntimeSettings{}, err
 	}
 	dec := json.NewDecoder(strings.NewReader(trimmed))
 	dec.DisallowUnknownFields()
@@ -49,6 +93,36 @@ func Parse(raw string) (RuntimeSettings, error) {
 		return RuntimeSettings{}, errors.New("執行期設定的 JSON 後面多了內容")
 	}
 	return s, nil
+}
+
+type KeepWarmTuning struct {
+	Enabled           *bool
+	KeepWarmAfterSecs int64
+	CompactAfterSecs  *int64
+	MinContextPct     *float64
+}
+
+func (e Effective) KeepWarmTuning(defaultKeepWarmSecs int64) KeepWarmTuning {
+	keep := defaultKeepWarmSecs
+	if m := e.KeepWarmAfterMin; m != nil && *m >= 5 && *m <= 59 {
+		keep = *m * 60
+	}
+	var compact *int64
+	if m := e.HotCompactAfterMin; m != nil && *m > keep/60 {
+		v := *m * 60
+		compact = &v
+	}
+	var minPct *float64
+	if p := e.HotCompactMinPct; p != nil {
+		v := float64(*p)
+		minPct = &v
+	}
+	return KeepWarmTuning{
+		Enabled:           e.KeepWarm,
+		KeepWarmAfterSecs: keep,
+		CompactAfterSecs:  compact,
+		MinContextPct:     minPct,
+	}
 }
 
 func pick[T any](f func(*RuntimeSettings) *T, botOverride, role *RuntimeSettings) *T {

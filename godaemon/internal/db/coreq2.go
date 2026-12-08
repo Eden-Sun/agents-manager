@@ -62,6 +62,11 @@ func CagedWorkspace(ctx context.Context, q CoreConn, botID string) (*string, err
 	return scalarString(ctx, q, "SELECT workspace FROM shared_bots WHERE bot_id = ? AND profile = 'restricted'", botID)
 }
 
+func IsCaged(ctx context.Context, q CoreConn, botID string) (bool, error) {
+	ws, err := CagedWorkspace(ctx, q, botID)
+	return ws != nil, err
+}
+
 func columnsOf[T Record](alias string) string {
 	fields := fieldsOf[T]()
 	parts := make([]string, len(fields))

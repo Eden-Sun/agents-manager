@@ -182,6 +182,12 @@ func TestShareQueriesReadSharedBots(t *testing.T) {
 		if ws, err := CagedWorkspace(ctx, q, "b2"); err != nil || ws != nil {
 			t.Fatalf("a trusted share bot must not be caged: %v err=%v", ws, err)
 		}
+		for bot, want := range map[string]bool{"b1": true, "b2": false, "b3": false} {
+			got, err := IsCaged(ctx, q, bot)
+			if err != nil || got != want {
+				t.Fatalf("IsCaged(%s) = %v err=%v, want %v", bot, got, err, want)
+			}
+		}
 		return nil
 	})
 	if err != nil {
