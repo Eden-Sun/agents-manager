@@ -749,3 +749,31 @@ svg_check 以同樣方式對拍：Rust `check_bytes` 的原檔（編譯成獨立
 | `lifecycle::screen::grok_limit_hit_line` | `internal/lifecycle/screen.GrokLimitHitLine` | |
 
 狀態機部分需要先移植（Go 尚無）：`turn_controller`（收尾 CAS；切單表排在 P3-2p，而 2p 相依本單）、`fence`、`hook_inbox::accept`、`turn_close`、`agy_busy`、`resume_context`、`spawn_hints` 的寫入、`agent_relay`、`compacting`、`session_paused`、`agy_support` 的 statusLine、`agy_insert::confirm_by_input`、`compaction::record`、`transcript_read`／`transcript_user_text`／`starter_origin_at`、`claude_child_log::is_cli_echo`、`relay_watch::sender_turn_at`、`poller::insert_external_turn`、`codex_session_log`。`remember_prompt`／`prompt_of_turn`、`terminal_interrupted`、`settle_interrupt_echo` 已在 `lifecycle/stop`（P3-2n）。本機 spool 重放另需 `ports.LocalFS` 的追加寫入與 `hook_cmd::lock_spool_dir` 的目錄鎖。
+
+## P3 額度 runner 純邏輯（P3-4k，`internal/runners/quota`）
+
+本單只移植**不碰 App、DB、herdr、主機 fence** 的純邏輯；狀態與 I/O 的 runner 迴圈留待後續單（見「未移植」）。
+
+| Rust（`daemon/src/runners/…`） | Go（`internal/runners/quota`） | 說明 |
+|---|---|---|
+| `reset_credit::Outcome`、`parse_outcome` | `Outcome`、`ParseOutcome` | 輸入為解碼後的 `map[string]any`，缺鍵或非字串一律錯誤 |
+| `reset_credit::pick_credit` | `PickCredit` | 同分取第一個（對齊 Rust `min_by_key`）；無到期日、無法解析者排最後 |
+| `reset_credit::new_idempotency_key` | `NewIdempotencyKey` | `crypto/rand` 16 位元組，32 個小寫 hex |
+| `reset_credit::CONSUME_METHOD`、`RESUME_TEXT` | `CreditConsumeMethod`、`ResumeText` | |
+| `reset_credit_expiry::due_credits` | `DueCredits` | 依 key 字典序走訪（對齊 `BTreeMap`），同一券 id 只回第一筆 |
+| `reset_credit_expiry::label`、`message`、`event_key` | `creditLabel`、`CreditExpiryMessage`、`CreditExpiryEventKey` | 固定 UTC+8 |
+| `reset_credit_expiry::tick` | `TickCreditExpiry` | 告警出口為消費端介面 `CreditExpiryAlerts`；去重由出口的 `INSERT OR IGNORE` 語意承擔 |
+| `reset_credit_expiry::spawn_ticker` | `RunCreditExpiryTicker` | 注入 `ports.Clock`；先跑一輪再等 `every`（Rust `interval` 以上一輪開始計時，差距可忽略） |
+| `agy_kickstart::{Mark, step, confirmed, after_confirm, lightest_flash, Miss, taipei, place, push_tag}` | `Mark`、`StepKickstart`、`ConfirmedReset`、`AfterConfirm`、`LightestFlash`、`Miss`、`KickTaipei`、`KickPlace`、`KickPushTag` | 常數 `KickTick`／`KickTimeout`／`KickGrace`／`KickRetry`／`KickMaxTry`／`KickKeep` |
+| `claude_login_expiry::{parse_refresh_token_expires_at, expiry_stage, merge_expiries, expiries_from_cache, collect_local_accounts, build_remote_batch_script, parse_remote_batch_output}` | `ParseRefreshTokenExpiresAt`、`ExpiryStageOf`、`MergeExpiries`、`ExpiriesFromCache`、`CollectLocalAccounts`、`BuildRemoteBatchScript`、`ParseRemoteBatchOutput` | 遠端腳本逐位元組對齊 Rust（見「已知差異」第 1 點）；JSON 解碼走 `serdejson` |
+| `quota_grok::{should_probe_grok, is_login_screen}` | `ShouldProbeGrok`、`IsGrokLoginScreen` | 登入畫面比對為 ASCII 小寫後子字串 |
+| `quota_agy::{superseded_next, identity_fail_plan, starts_backoff, agy_identity_names}`、常數 | `SupersededNextStep`、`IdentityFailPlanOf`、`AgyStartsBackoff`、`AgyIdentityNames`、`Agy*` 常數 | |
+
+測試對照（Rust → Go）：`reset_credit` 的 `outcomes_are_read_by_name_and_unknown_ones_are_errors`、`no_id_picks_the_soonest_available_credit_and_never_a_spent_one`、`idempotency_keys_differ_between_attempts` → `resetcredit_test.go` 同名；`reset_credit_expiry` 的 `only_credits_expiring_within_24h_are_due`、`stale_and_non_codex_readings_are_ignored_and_an_id_is_listed_once`、`message_names_the_credit_identity_and_how_to_use_it` → `resetcredit_expiry_test.go` 同名；`each_credit_is_pushed_once_even_across_ticks` 以假出口驗 tick 的去重契約（DB 版待 supervisor_inbox 地基）。`agy_kickstart` 的 `nothing_happens_before…` 至 `an_auth_failure_is_terminal…` 共 14 個純函式測試 → `agykickstart_test.go`（同名轉成 Go 命名）。`claude_login_expiry` 的 `parses_only_refresh_token…`、`stages_match…`、`remote_batch_output_handles_keep_set_and_none` → `claudeexpiry_test.go`；`mtime_unchanged_skips_reread…` 的純函式部分 → `TestCollectLocalAccountsRereadsOnlyWhenTheMtimeMoves`。`quota_agy` 的 `a_superseded_detection_*`、`a_real_failure_still_backs_off…`、`only_agy_identities_are_rechecked…` → `grok_agy_test.go`；`quota_grok_probe_tests` 的 `a_logged_out_grok…` 為 pane／DB 測試，未轉。
+
+已知差異：
+1. **Rust 遠端腳本的 python 分支會失效（Rust 既有缺陷，Go 逐位元組保留）**：`build_remote_batch_script` 以 `\` 續行寫 Python 原始碼，Rust 續行會吃掉下一行的前導空白，於是 `for` 迴圈本體不再縮排，`python3` 直接 `IndentationError`，之後的 `exit 0` 讓遠端回空輸出，`parse_remote_batch_output` 回 `None`。有 `python3` 的遠端主機讀不到到期日；只有沒有 python3 而有 jq 的主機會走 shell 分支。已用 `/bin/sh -c` 跑產出的腳本實機驗證：python3 段報 `IndentationError`（一次性探針，未留在測試中）。修正須另開 Rust 單（改用 raw string 或 `concat!`），Go 在那一單同步改。
+2. 登入畫面與 Grok 的 `to_ascii_lowercase` 一致，只轉 ASCII 大寫。
+3. 閏秒、西元萬年等現實不會出現的時間輸入不特別處理（`parseUTC` 取 `rstime` 的瞬時值）。
+
+未移植（後續單）：`quota.rs`（撞限判定 `try_limit_hit_for_bot`、`limit_hits_for_bots`、`refresh_codex*`、`spawn_codex_poller`；需 App、DB、hosts、herdr）、`quota_claude.rs`（`refresh_claude`、`force_probe`、probe 工作區，需 herdr probe 地基）、`quota_grok.rs` 的 `refresh_grok*` 與 `spawn_grok_poller`、`quota_agy.rs` 的 refresh／登出／backoff map／identity 探測（需 tools 偵測與 hosts fence）、`reset_credit::redeem`（需 `codex_rpc_in` 與 quota 刷新）、`reset_credit::held_codex_bots`（DB）、`claude_login_expiry::read_local_expiry` 與 `refresh_host*`（LocalFS／HostExec 與 fence）、`agy_kickstart` 的 DB（`claim`、`settle`、`prune`、`migrate`）與 `tick_host`／`run_one`、`login_assist`（需 lcaux 與 pane 讀取）、`identity_env`（待 `config.expand_home` 與 `tools.valid_env_name` 的共用版）。
