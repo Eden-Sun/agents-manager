@@ -9,7 +9,10 @@ import (
 	"testing"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/localfs"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/webpush"
 )
+
+var _ PushSink = (*webpush.Service)(nil)
 
 func setOf(ids ...string) IDSet {
 	return idSetOf(ids...)
@@ -241,7 +244,7 @@ type recordingPush struct {
 	payloads []map[string]any
 }
 
-func (p *recordingPush) Enabled(context.Context, string) bool { return p.enabled }
+func (p *recordingPush) SettingEnabled(context.Context, string) bool { return p.enabled }
 
 func (p *recordingPush) SendPlain(_ context.Context, payload map[string]any) {
 	p.payloads = append(p.payloads, payload)
