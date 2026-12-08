@@ -164,8 +164,8 @@ func serve(h func(http.ResponseWriter, *http.Request) bool) http.Handler {
 
 func init() {
 	const base = "/api/bots/{id}/outbox"
-	deps.RouteMethod(http.MethodGet, base, deps.UserOnly, serve(list))
-	deps.RouteMethod(http.MethodGet, base+"/file", deps.UserOnly, serve(file))
-	deps.RouteMethod(http.MethodDelete, base+"/file", deps.UserOnly, serve(remove))
-	deps.RouteMethod(http.MethodGet, "/api/bots/{id}/local-image", deps.UserOnly, serve(image))
+	deps.Route(base, deps.UserOnly, serve(list))
+	deps.Route(base+"/file", deps.UserOnly, serve(file))
+	deps.RouteWrite(http.MethodDelete, base+"/file", "outbox", deps.UserOnly, serve(remove))
+	deps.Route("/api/bots/{id}/local-image", deps.UserOnly, serve(image))
 }

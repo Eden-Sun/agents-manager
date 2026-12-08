@@ -40,6 +40,10 @@ func setup(t *testing.T, flag string) fx {
 	t.Setenv("HOME", t.TempDir())
 	var forwarded int
 	deps.Configure(deps.Deps{DB: ro, DataDir: dir, UIToken: token, Upstream: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/healthz" {
+			w.WriteHeader(http.StatusOK)
+			return
+		}
 		forwarded++
 		w.WriteHeader(http.StatusTeapot)
 	})})
