@@ -28,7 +28,7 @@ func plainScreen(t *testing.T, f *fakeTUI) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return composer.PlainWithoutHints(raw)
+	return composer.PlainWithoutHints("claude", raw)
 }
 
 func kindOf(f *Fail) FailKind {
@@ -60,7 +60,7 @@ func TestTheFakeTUIRendersWhatTheRealParsersRead(t *testing.T) {
 	if InRewindUI(screen) {
 		t.Fatal("閒著的畫面不在 rewind UI")
 	}
-	if _, ok := composer.ComposerText(screen); ok {
+	if _, ok := composer.ComposerText("claude", screen); ok {
 		t.Fatal("閒著的輸入列是空的")
 	}
 	if err := f.SendText("/rewind"); err != nil {
@@ -294,7 +294,7 @@ func TestTheRealPaneIsReadWithStyles(t *testing.T) {
 	if read["format"] != "ansi" {
 		t.Errorf("要帶樣式讀：%v", read)
 	}
-	if _, ok := composer.ComposerText(composer.PlainWithoutHints(raw)); ok {
+	if _, ok := composer.ComposerText("claude", composer.PlainWithoutHints("claude", raw)); ok {
 		t.Error("讀回來的建議句判成空的輸入列")
 	}
 }

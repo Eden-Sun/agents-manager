@@ -120,7 +120,7 @@ func (d *Driver) read() (string, *Fail) {
 	if err != nil {
 		return "", failf(PaneUnavailable, err.Error())
 	}
-	return composer.PlainWithoutHints(raw), nil
+	return composer.PlainWithoutHints("claude", raw), nil
 }
 
 func (d *Driver) keys(keys ...string) *Fail {
@@ -186,7 +186,7 @@ func (d *Driver) DriveWithIdentity(target string, skip int, uniqueTarget bool) (
 	if InRewindUI(s) {
 		return Done{}, failf(UiBusy, "")
 	}
-	if _, ok := composer.ComposerTextWhole(s); ok {
+	if _, ok := composer.ComposerTextWhole("claude", s); ok {
 		return Done{}, failf(ComposerBusy, "")
 	}
 	if err := d.Pane.SendText("/rewind"); err != nil {
@@ -207,7 +207,7 @@ func (d *Driver) DriveWithIdentity(target string, skip int, uniqueTarget bool) (
 		}
 		if InRewindUI(s) {
 			d.backOut()
-		} else if _, ok := composer.ComposerTextWhole(s); ok {
+		} else if _, ok := composer.ComposerTextWhole("claude", s); ok {
 			_ = d.Pane.SendKeys([]string{"ctrl+c"})
 		}
 		return Done{}, failf(MenuNotShown, "")
@@ -304,7 +304,7 @@ func (d *Driver) DriveWithIdentity(target string, skip int, uniqueTarget bool) (
 		if InRewindUI(s) {
 			return refill{}, false
 		}
-		t, has := composer.ComposerTextWhole(s)
+		t, has := composer.ComposerTextWhole("claude", s)
 		return refill{text: t, has: has}, true
 	})
 	if fail != nil {
@@ -337,7 +337,7 @@ func (d *Driver) clearRefill(text string, has bool, target string) (bool, *Fail)
 		return false, fail
 	}
 	_, cleared, fail := waitFor(d, d.Timing.ClearWait, func(s string) (struct{}, bool) {
-		_, has := composer.ComposerTextWhole(s)
+		_, has := composer.ComposerTextWhole("claude", s)
 		return struct{}{}, !has
 	})
 	if fail != nil {
@@ -369,7 +369,7 @@ func (d *Driver) RewindDropped(target string, next *Next) (Done, *Fail) {
 	if InRewindUI(s) {
 		return Done{}, failf(UiBusy, "")
 	}
-	t, has := composer.ComposerTextWhole(s)
+	t, has := composer.ComposerTextWhole("claude", s)
 	cleared, fail := d.clearRefill(t, has, target)
 	if fail != nil {
 		return Done{}, fail

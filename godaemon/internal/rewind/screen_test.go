@@ -337,14 +337,14 @@ func TestAConfirmPageWhoseOptionsAreCutOffIsStillRead(t *testing.T) {
 }
 
 func TestTheRefilledComposerIsSeenAndCleared(t *testing.T) {
-	text, ok := composer.ComposerText(fx(t, "claude_2.1.280_rewind_restored_composer_refilled.txt"))
+	text, ok := composer.ComposerText("claude", fx(t, "claude_2.1.280_rewind_restored_composer_refilled.txt"))
 	if !ok || !strings.Contains(Squash(thirdPrompt), Squash(text)) {
 		t.Errorf("回填的輸入列：ok=%v %q", ok, text)
 	}
-	if _, ok := composer.ComposerText(fx(t, "claude_2.1.280_rewind_restored_composer_cleared.txt")); ok {
+	if _, ok := composer.ComposerText("claude", fx(t, "claude_2.1.280_rewind_restored_composer_cleared.txt")); ok {
 		t.Error("清掉的輸入列是空的")
 	}
-	tail, ok := composer.ComposerText(fx(t, "claude_2.1.280_rewind_restored_composer_tail_14rows.txt"))
+	tail, ok := composer.ComposerText("claude", fx(t, "claude_2.1.280_rewind_restored_composer_tail_14rows.txt"))
 	if !ok || !strings.Contains(Squash(thirtyLines()), Squash(tail)) {
 		t.Errorf("只看得到尾巴：ok=%v %q", ok, tail)
 	}
@@ -358,18 +358,18 @@ func TestADimSuggestionIsAnEmptyComposerButTypedTextIsNot(t *testing.T) {
 	if !strings.Contains(suggestion, "\x1b[2mInitialize git") {
 		t.Fatal("fixture 形狀變了")
 	}
-	if _, ok := composer.ComposerText(composer.PlainWithoutHints(suggestion)); ok {
+	if _, ok := composer.ComposerText("claude", composer.PlainWithoutHints("claude", suggestion)); ok {
 		t.Error("建議句＝空的輸入列")
 	}
 	agm := strings.Replace(suggestion, "Initialize git", "重建 release 並重啟 daemon", 1)
-	if _, ok := composer.ComposerText(composer.PlainWithoutHints(agm)); ok {
+	if _, ok := composer.ComposerText("claude", composer.PlainWithoutHints("claude", agm)); ok {
 		t.Error("中文建議句也是 dim 的，要當成空的")
 	}
 	typed := strings.Replace(suggestion, "\x1b[2mInitialize git", "Initialize git", 1)
-	if _, ok := composer.ComposerText(composer.PlainWithoutHints(typed)); !ok {
+	if _, ok := composer.ComposerText("claude", composer.PlainWithoutHints("claude", typed)); !ok {
 		t.Error("非 dim＝打的字")
 	}
-	if strings.Contains(composer.PlainWithoutHints(suggestion), "\x1b") {
+	if strings.Contains(composer.PlainWithoutHints("claude", suggestion), "\x1b") {
 		t.Error("判讀用的畫面沒有樣式碼")
 	}
 }
