@@ -1,0 +1,28 @@
+package db
+
+import "context"
+
+type FailDelivery string
+
+const (
+	FailKeepDelivery     FailDelivery = "delivery"
+	FailDeliveryFailed   FailDelivery = "'failed'"
+	FailDeliveryIfUnsure FailDelivery = "CASE WHEN delivery='unknown' THEN 'failed' ELSE delivery END"
+)
+
+func FailInFlightTurn(ctx context.Context, q CoreConn, turnID string, delivery FailDelivery) (bool, error) {
+	n, err := execN(ctx, q, "UPDATE turns SET status='failed', delivery="+string(delivery)+", completed_at=COALESCE(completed_at, ?) WHERE id=? AND status='in_flight'", Now(), turnID)
+	return n > 0, err
+}
+
+func ActiveRun(ctx context.Context, q CoreConn, botID string) (*Run, error) {
+	return queryFirst[Run](ctx, q, "SELECT "+columnsOf[Run]("")+" FROM runs WHERE bot_id = ? AND state IN ('starting','running','stopping') LIMIT 1", botID)
+}
+
+func BotHost(ctx context.Context, q CoreConn, botID string) (string, error) {
+	host, err := scalarString(ctx, q, "SELECT p.host FROM bots b JOIN projects p ON p.id = b.project_id WHERE b.id = ?", botID)
+	if err != nil || host == nil {
+		return "local", err
+	}
+	return *host, nil
+}

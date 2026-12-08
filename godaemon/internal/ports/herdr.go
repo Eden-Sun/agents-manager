@@ -31,12 +31,22 @@ type HerdrAgentInfo struct {
 	TabID       string `json:"tab_id"`
 	Status      string `json:"status"`
 
-	TerminalTitleStripped *string `json:"terminal_title_stripped,omitempty"`
+	TerminalTitleStripped *string            `json:"terminal_title_stripped,omitempty"`
+	TerminalID            *string            `json:"terminal_id,omitempty"`
+	AgentSession          *HerdrAgentSession `json:"agent_session,omitempty"`
+}
+
+type HerdrAgentSession struct {
+	Kind  *string `json:"kind,omitempty"`
+	Value string  `json:"value"`
 }
 
 type HerdrPaneRead struct {
 	Text     string `json:"text"`
 	TailHash string `json:"tail_hash,omitempty"`
+	PaneID   string `json:"pane_id,omitempty"`
+	Source   string `json:"source,omitempty"`
+	Format   string `json:"format,omitempty"`
 }
 
 type HerdrLayoutPane struct {
@@ -68,6 +78,7 @@ type HerdrTabInfo struct {
 	ID          string `json:"id"`
 	WorkspaceID string `json:"workspace_id"`
 	Label       string `json:"label"`
+	PaneCount   uint32 `json:"pane_count"`
 }
 
 type HerdrEvent struct {
