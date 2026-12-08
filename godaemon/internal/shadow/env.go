@@ -116,7 +116,21 @@ type Env struct {
 	httpRecords []CapturedHTTP
 	sideMu      sync.Mutex
 	sideEffects []CapturedSideEffect
+	winMu       sync.Mutex
+	curWindow   TimeWindow
 	cleanup     func()
+}
+
+func (e *Env) SetCurrentWindow(w TimeWindow) {
+	e.winMu.Lock()
+	e.curWindow = w
+	e.winMu.Unlock()
+}
+
+func (e *Env) CurrentWindow() TimeWindow {
+	e.winMu.Lock()
+	defer e.winMu.Unlock()
+	return e.curWindow
 }
 
 func (e *Env) RecordHTTP(rec CapturedHTTP) {
@@ -179,21 +193,21 @@ func (f DriverFunc) Handle(ctx context.Context, env *Env, entry TraceEntry) (boo
 }
 
 type RunOptions struct {
-	BundleDir                string
-	LiveDataDir              string
-	Driver                   Driver
-	LLMEntries               []ReplayLLMEntry
-	IgnoreDBColumns          []string
-	IgnoreDBTables           []string
-	IgnoreWSFields           []string
-	BackgroundWSEvents       []string
-	RedactContent            bool
-	MaskActualDB             *bool
-	TimestampToleranceFields []string
-	TimestampTolerance       time.Duration
-	NormalizeNewULIDs        *bool
-	Gate1Threshold           float64
-	StartTime                time.Time
+	BundleDir               string
+	LiveDataDir             string
+	Driver                  Driver
+	LLMEntries              []ReplayLLMEntry
+	IgnoreDBColumns         []string
+	IgnoreDBTables          []string
+	IgnoreWSFields          []string
+	BackgroundWSEvents      []string
+	RedactContent           bool
+	MaskActualDB            *bool
+	WriteTimestampWhitelist []string
+	DisableTimestampWindows bool
+	NormalizeNewULIDs       *bool
+	Gate1Threshold          float64
+	StartTime               time.Time
 }
 
 func OpenEnv(bundle *Bundle, liveDataDir string, startTime time.Time, llmEntries []ReplayLLMEntry) (*Env, error) {
@@ -287,6 +301,16 @@ func OpenEnv(bundle *Bundle, liveDataDir string, startTime time.Time, llmEntries
 	}, nil
 }
 
+func computeEntryWindow(entry TraceEntry, prevAnchorMS int64) TimeWindow {
+	if entry.StartedMS > 0 && entry.TSMs >= entry.StartedMS {
+		return TimeWindow{Seq: entry.Seq, StartMS: entry.StartedMS, EndMS: entry.TSMs, Source: "started_ms"}
+	}
+	if prevAnchorMS > 0 && entry.TSMs >= prevAnchorMS {
+		return TimeWindow{Seq: entry.Seq, StartMS: prevAnchorMS, EndMS: entry.TSMs, Source: "prev_trace"}
+	}
+	return TimeWindow{Seq: entry.Seq, StartMS: entry.TSMs, EndMS: entry.TSMs, Source: "point"}
+}
+
 func Run(ctx context.Context, opts RunOptions) (Report, error) {
 	bundle, err := LoadBundle(opts.BundleDir)
 	if err != nil {
@@ -312,10 +336,15 @@ func Run(ctx context.Context, opts RunOptions) (Report, error) {
 		TraceTotal: len(bundle.Trace),
 	}
 
+	var prevAnchorMS int64
+	var handledWindows []TimeWindow
+
 	for _, entry := range bundle.Trace {
 		if err := ctx.Err(); err != nil {
 			return rep, err
 		}
+		win := computeEntryWindow(entry, prevAnchorMS)
+		env.SetCurrentWindow(win)
 		if entry.TSMs > 0 {
 			env.Clock.AdvanceToTSMs(entry.TSMs)
 		}
@@ -328,16 +357,22 @@ func Run(ctx context.Context, opts RunOptions) (Report, error) {
 		}
 		if opts.Driver == nil {
 			rep.TraceSkipped++
-			continue
-		}
-		handled, err := opts.Driver.Handle(ctx, env, entry)
-		if err != nil {
-			return rep, fmt.Errorf("handle trace seq %d kind=%s: %w", entry.Seq, entry.Kind, err)
-		}
-		if handled {
-			rep.TraceHandled++
 		} else {
-			rep.TraceSkipped++
+			handled, err := opts.Driver.Handle(ctx, env, entry)
+			if err != nil {
+				return rep, fmt.Errorf("handle trace seq %d kind=%s: %w", entry.Seq, entry.Kind, err)
+			}
+			if handled {
+				rep.TraceHandled++
+				if win.EndMS > 0 {
+					handledWindows = append(handledWindows, win)
+				}
+			} else {
+				rep.TraceSkipped++
+			}
+		}
+		if entry.Kind != "ws_out" && entry.TSMs > 0 {
+			prevAnchorMS = entry.TSMs
 		}
 	}
 
@@ -363,7 +398,7 @@ func Run(ctx context.Context, opts RunOptions) (Report, error) {
 	}
 
 	tracker := NewMaskTracker()
-	normTSCounts := make(map[string]int)
+	var appliedTS []AppliedTimestampWindow
 	normULIDCounts := make(map[string]int)
 
 	filterUnattributed := false
@@ -372,27 +407,31 @@ func Run(ctx context.Context, opts RunOptions) (Report, error) {
 	}
 
 	httpRecords := env.CapturedHTTPs()
-	tsFields := normalizeList(opts.TimestampToleranceFields)
-	tsTol := opts.TimestampTolerance
-	if len(tsFields) > 0 && tsTol <= 0 {
-		tsTol = DefaultTimestampTolerance
+	var activeWhitelist []string
+	if !opts.DisableTimestampWindows {
+		if len(opts.WriteTimestampWhitelist) > 0 {
+			activeWhitelist = normalizeList(opts.WriteTimestampWhitelist)
+		} else {
+			activeWhitelist = normalizeList(DefaultWriteTimestampFields)
+		}
 	}
 
 	diffOpts := DiffOptions{
-		IgnoreDBColumns:          opts.IgnoreDBColumns,
-		IgnoreDBTables:           opts.IgnoreDBTables,
-		IgnoreWSFields:           opts.IgnoreWSFields,
-		BackgroundWSEvents:       opts.BackgroundWSEvents,
-		FilterUnattributedWS:     filterUnattributed,
-		HTTPRecords:              httpRecords,
-		RedactContent:            opts.RedactContent,
-		MaskActualDB:             maskActual,
-		TimestampToleranceFields: tsFields,
-		TimestampTolerance:       tsTol,
-		NormalizeNewULIDs:        normULIDs,
-		Tracker:                  tracker,
-		NormalizedTS:             normTSCounts,
-		NormalizedULIDs:          normULIDCounts,
+		IgnoreDBColumns:         opts.IgnoreDBColumns,
+		IgnoreDBTables:          opts.IgnoreDBTables,
+		IgnoreWSFields:          opts.IgnoreWSFields,
+		BackgroundWSEvents:      opts.BackgroundWSEvents,
+		FilterUnattributedWS:    filterUnattributed,
+		HTTPRecords:             httpRecords,
+		HandledWindows:          handledWindows,
+		RedactContent:           opts.RedactContent,
+		MaskActualDB:            maskActual,
+		WriteTimestampWhitelist: activeWhitelist,
+		DisableTimestampWindows: opts.DisableTimestampWindows,
+		NormalizeNewULIDs:       normULIDs,
+		Tracker:                 tracker,
+		AppliedTSWindows:        &appliedTS,
+		NormalizedULIDs:         normULIDCounts,
 	}
 
 	rep.HTTP = DiffHTTP(httpRecords, diffOpts)
@@ -422,17 +461,12 @@ func Run(ctx context.Context, opts RunOptions) (Report, error) {
 	}
 
 	rep.Transparency = TransparencyReport{
-		RedactContent:            opts.RedactContent,
-		TimestampToleranceFields: tsFields,
-		NormalizeNewULIDs:        normULIDs,
-		MaskedDBColumns:          tracker.sortedDBCols(),
-		MaskedJSONKeys:           tracker.sortedJSONKeys(),
-	}
-	if len(tsFields) > 0 {
-		rep.Transparency.TimestampToleranceMS = tsTol.Milliseconds()
-	}
-	if len(normTSCounts) > 0 {
-		rep.Transparency.NormalizedTimestamps = normTSCounts
+		RedactContent:           opts.RedactContent,
+		WriteTimestampWhitelist: activeWhitelist,
+		AppliedTimestampWindows: appliedTS,
+		NormalizeNewULIDs:       normULIDs,
+		MaskedDBColumns:         tracker.sortedDBCols(),
+		MaskedJSONKeys:          tracker.sortedJSONKeys(),
 	}
 	if len(normULIDCounts) > 0 {
 		rep.Transparency.NormalizedNewULIDs = normULIDCounts

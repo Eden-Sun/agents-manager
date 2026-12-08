@@ -228,15 +228,18 @@ func (d *P2HTTPDriver) handleHTTP(ctx context.Context, env *Env, entry TraceEntr
 		req.Header.Set("Content-Type", "application/json")
 	}
 
-	owned, group := deps.IsGoOwnedRoute(req)
+	owned, group, pattern := deps.IsGoOwnedRoute(req)
 	captured := CapturedHTTP{
 		Seq:            entry.Seq,
+		StartedMS:      entry.StartedMS,
 		TSMs:           entry.TSMs,
+		Window:         env.CurrentWindow(),
 		Method:         h.Method,
 		Path:           h.Path,
 		Query:          query,
 		RouteOwnedByGo: owned,
 		RouteGroup:     group,
+		RoutePattern:   pattern,
 		ExpectedStatus: h.Status,
 		ExpectedBody:   h.ResBody,
 	}

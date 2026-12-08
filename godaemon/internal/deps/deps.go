@@ -88,23 +88,23 @@ var (
 	routeGroups map[string]string
 )
 
-func IsGoOwnedRoute(r *http.Request) (bool, string) {
+func IsGoOwnedRoute(r *http.Request) (bool, string, string) {
 	routeMetaMu.RLock()
 	mux := routeMux
 	groups := routeGroups
 	routeMetaMu.RUnlock()
 	if mux == nil {
-		return false, ""
+		return false, "", ""
 	}
 	_, pat := mux.Handler(r)
 	if pat == "" || pat == "/" {
-		return false, ""
+		return false, "", ""
 	}
 	group := groups[pat]
 	if group != "" && !P2GroupEnabled(group) {
-		return false, group
+		return false, group, pat
 	}
-	return true, group
+	return true, group, pat
 }
 
 func register(method, pattern, group string, write bool, a Access, h http.Handler) {

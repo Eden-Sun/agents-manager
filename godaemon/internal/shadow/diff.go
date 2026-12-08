@@ -11,10 +11,31 @@ import (
 	"time"
 )
 
-const (
-	DefaultGate1Threshold     = 0.05
-	DefaultTimestampTolerance = 2 * time.Second
-)
+const DefaultGate1Threshold = 0.05
+
+var DefaultWriteTimestampFields = []string{
+	"bots.created_at",
+	"composer_drafts.updated_at",
+	"http.GET /api/drafts.updated_at",
+	"http.PATCH /api/projects/{id}/ledger/items/{item_id}.updated_at",
+	"http.POST /api/projects/{id}/ledger/items.created_at",
+	"http.POST /api/projects/{id}/ledger/items.updated_at",
+	"http.PUT /api/drafts/{key}.updated_at",
+	"http.PUT /api/identities/{name}/agy-kickstart.updated_at",
+	"http.PUT /api/identities/{name}/disabled.updated_at",
+	"http.PUT /api/kinds/{kind}/disabled.updated_at",
+	"identity_prefs.updated_at",
+	"kind_prefs.updated_at",
+	"ledger_events.created_at",
+	"ledger_items.created_at",
+	"ledger_items.updated_at",
+	"projects.created_at",
+	"ws.agy_kickstart_prefs_changed.updated_at",
+	"ws.draft_updated.updated_at",
+	"ws.identity_prefs_changed.updated_at",
+	"ws.kind_prefs_changed.updated_at",
+	"ws.ledger_updated.updated_at",
+}
 
 var DefaultBackgroundWSEvents = []string{
 	"mem_updated",
@@ -38,14 +59,34 @@ var DefaultBackgroundWSEvents = []string{
 	"bots_restart_done",
 }
 
+type TimeWindow struct {
+	Seq     uint64 `json:"seq"`
+	StartMS int64  `json:"start_ms"`
+	EndMS   int64  `json:"end_ms"`
+	Source  string `json:"source"`
+}
+
+type AppliedTimestampWindow struct {
+	Scope         string `json:"scope"`
+	Field         string `json:"field"`
+	Expected      string `json:"expected"`
+	Actual        string `json:"actual"`
+	WindowStartMS int64  `json:"window_start_ms"`
+	WindowEndMS   int64  `json:"window_end_ms"`
+	WindowSource  string `json:"window_source"`
+}
+
 type CapturedHTTP struct {
 	Seq            uint64          `json:"seq"`
+	StartedMS      int64           `json:"started_ms,omitempty"`
 	TSMs           int64           `json:"ts_ms,omitempty"`
+	Window         TimeWindow      `json:"window"`
 	Method         string          `json:"method"`
 	Path           string          `json:"path"`
 	Query          string          `json:"query,omitempty"`
 	RouteOwnedByGo bool            `json:"route_owned_by_go"`
 	RouteGroup     string          `json:"route_group,omitempty"`
+	RoutePattern   string          `json:"route_pattern,omitempty"`
 	Skipped        bool            `json:"skipped"`
 	SkipReason     string          `json:"skip_reason,omitempty"`
 	ExpectedStatus int             `json:"expected_status"`
@@ -149,15 +190,14 @@ type HerdrDiffReport struct {
 }
 
 type TransparencyReport struct {
-	RedactContent            bool           `json:"redact_content"`
-	TimestampToleranceFields []string       `json:"timestamp_tolerance_fields,omitempty"`
-	TimestampToleranceMS     int64          `json:"timestamp_tolerance_ms,omitempty"`
-	NormalizeNewULIDs        bool           `json:"normalize_new_ulids"`
-	MaskedDBColumns          []string       `json:"masked_db_columns,omitempty"`
-	MaskedJSONKeys           []string       `json:"masked_json_keys,omitempty"`
-	NormalizedTimestamps     map[string]int `json:"normalized_timestamps,omitempty"`
-	NormalizedNewULIDs       map[string]int `json:"normalized_new_ulids,omitempty"`
-	Notes                    []string       `json:"notes,omitempty"`
+	RedactContent           bool                     `json:"redact_content"`
+	WriteTimestampWhitelist []string                 `json:"write_timestamp_whitelist,omitempty"`
+	AppliedTimestampWindows []AppliedTimestampWindow `json:"applied_timestamp_windows,omitempty"`
+	NormalizeNewULIDs       bool                     `json:"normalize_new_ulids"`
+	MaskedDBColumns         []string                 `json:"masked_db_columns,omitempty"`
+	MaskedJSONKeys          []string                 `json:"masked_json_keys,omitempty"`
+	NormalizedNewULIDs      map[string]int           `json:"normalized_new_ulids,omitempty"`
+	Notes                   []string                 `json:"notes,omitempty"`
 }
 
 type Report struct {
@@ -188,13 +228,14 @@ type DiffOptions struct {
 	BackgroundWSEvents       []string
 	FilterUnattributedWS     bool
 	HTTPRecords              []CapturedHTTP
+	HandledWindows           []TimeWindow
 	RedactContent            bool
 	MaskActualDB             bool
-	TimestampToleranceFields []string
-	TimestampTolerance       time.Duration
+	WriteTimestampWhitelist  []string
+	DisableTimestampWindows  bool
 	NormalizeNewULIDs        bool
 	Tracker                  *MaskTracker
-	NormalizedTS             map[string]int
+	AppliedTSWindows         *[]AppliedTimestampWindow
 	NormalizedULIDs          map[string]int
 }
 
@@ -203,22 +244,81 @@ type dbColumn struct {
 	PK   int
 }
 
-func (o DiffOptions) tsConfig() (map[string]bool, time.Duration) {
-	fields := normalizeList(o.TimestampToleranceFields)
-	if len(fields) == 0 {
-		return nil, 0
+func (o DiffOptions) tsWhitelist() map[string]bool {
+	if o.DisableTimestampWindows {
+		return nil
 	}
-	tol := o.TimestampTolerance
-	if tol <= 0 {
-		tol = DefaultTimestampTolerance
+	list := o.WriteTimestampWhitelist
+	if len(list) == 0 {
+		list = DefaultWriteTimestampFields
 	}
-	return buildIgnoreSet(fields), tol
+	return buildExactSet(normalizeList(list))
+}
+
+func buildExactSet(items []string) map[string]bool {
+	out := make(map[string]bool, len(items))
+	for _, item := range items {
+		out[strings.ToLower(item)] = true
+	}
+	return out
+}
+
+func isWriteTSWhitelisted(set map[string]bool, scope, field string) bool {
+	if len(set) == 0 {
+		return false
+	}
+	return set[strings.ToLower(scope+"."+field)]
+}
+
+func matchTimeWindows(expStr, actStr string, windows []TimeWindow) (TimeWindow, bool) {
+	if len(windows) == 0 {
+		return TimeWindow{}, false
+	}
+	tExp, errE := time.Parse(time.RFC3339Nano, expStr)
+	if errE != nil {
+		return TimeWindow{}, false
+	}
+	tAct, errA := time.Parse(time.RFC3339Nano, actStr)
+	if errA != nil {
+		return TimeWindow{}, false
+	}
+	expMS := tExp.UTC().UnixMilli()
+	actMS := tAct.UTC().UnixMilli()
+	for _, w := range windows {
+		if w.EndMS <= 0 {
+			continue
+		}
+		start := w.StartMS
+		if start <= 0 || start > w.EndMS {
+			start = w.EndMS
+		}
+		if expMS >= start && expMS <= w.EndMS && actMS >= start && actMS <= w.EndMS {
+			return TimeWindow{Seq: w.Seq, StartMS: start, EndMS: w.EndMS, Source: w.Source}, true
+		}
+	}
+	return TimeWindow{}, false
+}
+
+func recordAppliedWindow(dst *[]AppliedTimestampWindow, scope, field, exp, act string, w TimeWindow) {
+	if dst == nil {
+		return
+	}
+	*dst = append(*dst, AppliedTimestampWindow{
+		Scope:         scope,
+		Field:         field,
+		Expected:      exp,
+		Actual:        act,
+		WindowStartMS: w.StartMS,
+		WindowEndMS:   w.EndMS,
+		WindowSource:  w.Source,
+	})
 }
 
 func DiffHTTP(records []CapturedHTTP, opts DiffOptions) HTTPDiffReport {
 	rep := HTTPDiffReport{TotalRequests: len(records)}
 	ignoreMap := toStringSet(normalizeList(opts.IgnoreWSFields))
-	tsFields, tsTol := opts.tsConfig()
+	tsSet := opts.tsWhitelist()
+	var seenWindows []TimeWindow
 	for _, r := range records {
 		if !r.RouteOwnedByGo {
 			if r.Skipped {
@@ -243,6 +343,9 @@ func DiffHTTP(records []CapturedHTTP, opts DiffOptions) HTTPDiffReport {
 			})
 			continue
 		}
+		if r.Window.EndMS > 0 {
+			seenWindows = append(seenWindows, r.Window)
+		}
 		rep.Handled++
 		rep.TotalCompared++
 		if r.ExpectedStatus != r.ActualStatus {
@@ -266,7 +369,11 @@ func DiffHTTP(records []CapturedHTTP, opts DiffOptions) HTTPDiffReport {
 		}
 		expNorm, expStr := prepareJSON(r.ExpectedBody, false, opts.RedactContent, ignoreMap, nil)
 		actNorm, actStr := prepareJSON(r.ActualBody, true, opts.RedactContent, ignoreMap, opts.Tracker)
-		if !jsonValuesEqual(expNorm, actNorm, "http."+r.Path, tsFields, tsTol, opts.NormalizedTS) {
+		scope := "http." + r.RoutePattern
+		if r.RoutePattern == "" {
+			scope = "http." + r.Method + " " + r.Path
+		}
+		if !jsonValuesEqual(expNorm, actNorm, scope, tsSet, seenWindows, opts.AppliedTSWindows) {
 			rep.Diff++
 			rep.Diffs = append(rep.Diffs, HTTPDiffEntry{
 				Seq:            r.Seq,
@@ -306,7 +413,7 @@ func DiffDB(ctx context.Context, initDB, expectedDB, actualDB *sql.DB, opts Diff
 	}
 	ignoreColSet := buildIgnoreSet(rep.IgnoredColumns)
 	ignoreTblSet := buildIgnoreSet(rep.IgnoredTables)
-	tsFields, tsTol := opts.tsConfig()
+	tsSet := opts.tsWhitelist()
 
 	expTables, err := listTables(ctx, expectedDB)
 	if err != nil {
@@ -385,7 +492,7 @@ func DiffDB(ctx context.Context, initDB, expectedDB, actualDB *sql.DB, opts Diff
 		}
 
 		if opts.NormalizeNewULIDs && initRows != nil {
-			expRows, actRows = remapNewULIDRows(table, commonCols, initRows, expRows, actRows, ignoreColSet, tsFields, opts.NormalizedULIDs)
+			expRows, actRows = remapNewULIDRows(table, commonCols, initRows, expRows, actRows, ignoreColSet, tsSet, opts.NormalizedULIDs)
 		}
 
 		keys := mergeSortedStrings(mapKeys(expRows), mapKeys(actRows))
@@ -420,7 +527,7 @@ func DiffDB(ctx context.Context, initDB, expectedDB, actualDB *sql.DB, opts Diff
 				}
 				ev := er[col.Name]
 				av := ar[col.Name]
-				if !cellValuesEqual(table, col.Name, ev, av, tsFields, tsTol, opts.NormalizedTS) {
+				if !cellValuesEqual(table, col.Name, ev, av, tsSet, opts.HandledWindows, opts.AppliedTSWindows) {
 					rowDiff = true
 					rep.Diffs = append(rep.Diffs, DBDiffEntry{
 						Table:    table,
@@ -473,7 +580,7 @@ func remapNewULIDRows(
 	cols []dbColumn,
 	initRows, expRows, actRows map[string]map[string]sql.NullString,
 	ignoreColSet map[string]bool,
-	tsFields map[string]bool,
+	tsSet map[string]bool,
 	ulidCounts map[string]int,
 ) (map[string]map[string]sql.NullString, map[string]map[string]sql.NullString) {
 	var pkCols []dbColumn
@@ -508,7 +615,7 @@ func remapNewULIDRows(
 			}
 			v := row[c.Name]
 			val := formatCell(v)
-			if isColumnIgnored(tsFields, table, c.Name) && v.Valid && isRFC3339Timestamp(v.String) {
+			if isWriteTSWhitelisted(tsSet, table, c.Name) && v.Valid && isRFC3339Timestamp(v.String) {
 				val = "<TS>"
 			}
 			parts = append(parts, c.Name+"="+val)
@@ -591,16 +698,16 @@ func rowsStrictlyEqual(table string, cols []dbColumn, a, b map[string]sql.NullSt
 		if isColumnIgnored(ignoreSet, table, c.Name) {
 			continue
 		}
-		if !cellValuesEqual(table, c.Name, a[c.Name], b[c.Name], nil, 0, nil) {
+		if !cellValuesEqual(table, c.Name, a[c.Name], b[c.Name], nil, nil, nil) {
 			return false
 		}
 	}
 	return true
 }
 
-func isAttributedToHandledHTTP(ev WSOutEntry, httpRecords []CapturedHTTP) bool {
+func attributedHTTPWindow(ev WSOutEntry, httpRecords []CapturedHTTP) (TimeWindow, bool) {
 	if len(httpRecords) == 0 || ev.TraceSeq == 0 {
-		return true
+		return TimeWindow{}, true
 	}
 	for i, h := range httpRecords {
 		if h.Seq == 0 {
@@ -612,18 +719,18 @@ func isAttributedToHandledHTTP(ev WSOutEntry, httpRecords []CapturedHTTP) bool {
 		}
 		if ev.TraceSeq > prevSeq && ev.TraceSeq < h.Seq {
 			if h.Skipped {
-				return false
+				return TimeWindow{}, false
 			}
 			if h.TSMs > 0 && ev.TSMs > 0 {
 				delta := h.TSMs - ev.TSMs
 				if delta < -200 || delta > 5000 {
-					return false
+					return TimeWindow{}, false
 				}
 			}
-			return true
+			return h.Window, true
 		}
 	}
-	return false
+	return TimeWindow{}, false
 }
 
 func DiffWSEvents(expected []WSOutEntry, actual []CapturedWSEvent, opts DiffOptions) WSDiffReport {
@@ -634,14 +741,18 @@ func DiffWSEvents(expected []WSOutEntry, actual []CapturedWSEvent, opts DiffOpti
 		bgList = DefaultBackgroundWSEvents
 	}
 	bgSet := toStringSet(bgList)
-	tsFields, tsTol := opts.tsConfig()
+	tsSet := opts.tsWhitelist()
 
 	rep := WSDiffReport{
 		Actual:        len(actual),
 		IgnoredFields: ignored,
 	}
 
-	var filteredExp []WSOutEntry
+	type expWithWin struct {
+		ev  WSOutEntry
+		win TimeWindow
+	}
+	var filteredExp []expWithWin
 	for _, ev := range expected {
 		lowerKind := strings.ToLower(ev.EventKind)
 		if bgSet[lowerKind] {
@@ -652,7 +763,8 @@ func DiffWSEvents(expected []WSOutEntry, actual []CapturedWSEvent, opts DiffOpti
 			rep.BackgroundKinds[ev.EventKind]++
 			continue
 		}
-		if opts.FilterUnattributedWS && !isAttributedToHandledHTTP(ev, opts.HTTPRecords) {
+		win, ok := attributedHTTPWindow(ev, opts.HTTPRecords)
+		if opts.FilterUnattributedWS && !ok {
 			rep.UnattributedFiltered++
 			if rep.UnattributedKinds == nil {
 				rep.UnattributedKinds = make(map[string]int)
@@ -660,7 +772,7 @@ func DiffWSEvents(expected []WSOutEntry, actual []CapturedWSEvent, opts DiffOpti
 			rep.UnattributedKinds[ev.EventKind]++
 			continue
 		}
-		filteredExp = append(filteredExp, ev)
+		filteredExp = append(filteredExp, expWithWin{ev: ev, win: win})
 	}
 	rep.Expected = len(filteredExp)
 
@@ -668,11 +780,12 @@ func DiffWSEvents(expected []WSOutEntry, actual []CapturedWSEvent, opts DiffOpti
 		kind string
 		norm any
 		str  string
+		win  TimeWindow
 	}
 	expNorms := make([]normWS, len(filteredExp))
-	for i, e := range filteredExp {
-		n, s := prepareJSON(e.Data, false, opts.RedactContent, ignoreMap, nil)
-		expNorms[i] = normWS{kind: e.EventKind, norm: n, str: s}
+	for i, item := range filteredExp {
+		n, s := prepareJSON(item.ev.Data, false, opts.RedactContent, ignoreMap, nil)
+		expNorms[i] = normWS{kind: item.ev.EventKind, norm: n, str: s, win: item.win}
 	}
 	actNorms := make([]normWS, len(actual))
 	for i, a := range actual {
@@ -684,11 +797,17 @@ func DiffWSEvents(expected []WSOutEntry, actual []CapturedWSEvent, opts DiffOpti
 		if e.kind != a.kind {
 			return false
 		}
-		var counts map[string]int
-		if recordTS {
-			counts = opts.NormalizedTS
+		var windows []TimeWindow
+		if e.win.EndMS > 0 {
+			windows = []TimeWindow{e.win}
+		} else {
+			windows = opts.HandledWindows
 		}
-		return jsonValuesEqual(e.norm, a.norm, "ws."+e.kind, tsFields, tsTol, counts)
+		var applied *[]AppliedTimestampWindow
+		if recordTS {
+			applied = opts.AppliedTSWindows
+		}
+		return jsonValuesEqual(e.norm, a.norm, "ws."+e.kind, tsSet, windows, applied)
 	}
 
 	m, n := len(expNorms), len(actNorms)
@@ -891,12 +1010,15 @@ func FormatSummary(rep Report) string {
 	if len(rep.Transparency.MaskedJSONKeys) > 0 {
 		fmt.Fprintf(&b, "  masked_json_keys: %s\n", strings.Join(rep.Transparency.MaskedJSONKeys, ", "))
 	}
-	if len(rep.Transparency.TimestampToleranceFields) > 0 {
-		fmt.Fprintf(&b, "  timestamp_tolerance_fields: %s (max=%dms)\n",
-			strings.Join(rep.Transparency.TimestampToleranceFields, ", "), rep.Transparency.TimestampToleranceMS)
+	if len(rep.Transparency.WriteTimestampWhitelist) > 0 {
+		fmt.Fprintf(&b, "  write_timestamp_whitelist: %s\n", strings.Join(rep.Transparency.WriteTimestampWhitelist, ", "))
 	}
-	if len(rep.Transparency.NormalizedTimestamps) > 0 {
-		fmt.Fprintf(&b, "  normalized_timestamps: %s\n", formatCountMap(rep.Transparency.NormalizedTimestamps))
+	if len(rep.Transparency.AppliedTimestampWindows) > 0 {
+		fmt.Fprintf(&b, "  applied_timestamp_windows (%d):\n", len(rep.Transparency.AppliedTimestampWindows))
+		for _, aw := range rep.Transparency.AppliedTimestampWindows {
+			fmt.Fprintf(&b, "    - %s.%s [%d..%d] (%s): exp=%s act=%s\n",
+				aw.Scope, aw.Field, aw.WindowStartMS, aw.WindowEndMS, aw.WindowSource, aw.Expected, aw.Actual)
+		}
 	}
 	if len(rep.Transparency.NormalizedNewULIDs) > 0 {
 		fmt.Fprintf(&b, "  normalized_new_ulids: %s\n", formatCountMap(rep.Transparency.NormalizedNewULIDs))
@@ -1028,26 +1150,7 @@ func buildRowKey(row map[string]sql.NullString, pkCols, allCols []dbColumn) stri
 	return strings.Join(parts, "|")
 }
 
-func timestampsWithinTolerance(a, b string, tol time.Duration) bool {
-	if tol <= 0 {
-		return false
-	}
-	ta, errA := time.Parse(time.RFC3339Nano, a)
-	if errA != nil {
-		return false
-	}
-	tb, errB := time.Parse(time.RFC3339Nano, b)
-	if errB != nil {
-		return false
-	}
-	delta := ta.Sub(tb)
-	if delta < 0 {
-		delta = -delta
-	}
-	return delta <= tol
-}
-
-func cellValuesEqual(table, column string, exp, act sql.NullString, tsFields map[string]bool, tsTol time.Duration, tsCounts map[string]int) bool {
+func cellValuesEqual(table, column string, exp, act sql.NullString, tsSet map[string]bool, windows []TimeWindow, applied *[]AppliedTimestampWindow) bool {
 	if exp.Valid != act.Valid {
 		return false
 	}
@@ -1057,11 +1160,11 @@ func cellValuesEqual(table, column string, exp, act sql.NullString, tsFields map
 	if exp.String == act.String {
 		return true
 	}
-	if isColumnIgnored(tsFields, table, column) && timestampsWithinTolerance(exp.String, act.String, tsTol) {
-		if tsCounts != nil {
-			tsCounts[table+"."+column]++
+	if isWriteTSWhitelisted(tsSet, table, column) {
+		if w, ok := matchTimeWindows(exp.String, act.String, windows); ok {
+			recordAppliedWindow(applied, table, column, exp.String, act.String, w)
+			return true
 		}
-		return true
 	}
 	if strings.HasSuffix(column, "_json") {
 		var ej, aj any
@@ -1100,11 +1203,11 @@ func prepareJSON(raw []byte, applyMask, redactContent bool, ignoreFields map[str
 	return parsed, string(encoded)
 }
 
-func jsonValuesEqual(exp, act any, scope string, tsFields map[string]bool, tsTol time.Duration, tsCounts map[string]int) bool {
+func jsonValuesEqual(exp, act any, scope string, tsSet map[string]bool, windows []TimeWindow, applied *[]AppliedTimestampWindow) bool {
 	if reflect.DeepEqual(exp, act) {
 		return true
 	}
-	if len(tsFields) == 0 || tsTol <= 0 {
+	if len(tsSet) == 0 || len(windows) == 0 {
 		return false
 	}
 	switch e := exp.(type) {
@@ -1120,13 +1223,13 @@ func jsonValuesEqual(exp, act any, scope string, tsFields map[string]bool, tsTol
 			}
 			es, eStr := ev.(string)
 			as, aStr := av.(string)
-			if eStr && aStr && es != as && isColumnIgnored(tsFields, scope, k) && timestampsWithinTolerance(es, as, tsTol) {
-				if tsCounts != nil && scope != "" {
-					tsCounts[scope+"."+k]++
+			if eStr && aStr && es != as && isWriteTSWhitelisted(tsSet, scope, k) {
+				if w, ok := matchTimeWindows(es, as, windows); ok {
+					recordAppliedWindow(applied, scope, k, es, as, w)
+					continue
 				}
-				continue
 			}
-			if !jsonValuesEqual(ev, av, scope, tsFields, tsTol, tsCounts) {
+			if !jsonValuesEqual(ev, av, scope, tsSet, windows, applied) {
 				return false
 			}
 		}
@@ -1137,7 +1240,7 @@ func jsonValuesEqual(exp, act any, scope string, tsFields map[string]bool, tsTol
 			return false
 		}
 		for i := range e {
-			if !jsonValuesEqual(e[i], a[i], scope, tsFields, tsTol, tsCounts) {
+			if !jsonValuesEqual(e[i], a[i], scope, tsSet, windows, applied) {
 				return false
 			}
 		}

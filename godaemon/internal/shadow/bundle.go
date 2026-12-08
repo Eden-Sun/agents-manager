@@ -33,11 +33,12 @@ type Bundle struct {
 }
 
 type TraceEntry struct {
-	Seq  uint64          `json:"seq"`
-	Kind string          `json:"kind"`
-	TSMs int64           `json:"ts_ms,omitempty"`
-	PID  int             `json:"pid,omitempty"`
-	Raw  json.RawMessage `json:"-"`
+	Seq       uint64          `json:"seq"`
+	Kind      string          `json:"kind"`
+	StartedMS int64           `json:"started_ms,omitempty"`
+	TSMs      int64           `json:"ts_ms,omitempty"`
+	PID       int             `json:"pid,omitempty"`
+	Raw       json.RawMessage `json:"-"`
 }
 
 type HTTPEntry struct {
