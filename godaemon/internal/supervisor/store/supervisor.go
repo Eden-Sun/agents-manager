@@ -7,9 +7,10 @@ import (
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/supervisor/persona"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/supervisorinbox"
 )
 
-const SupervisorID = "AGM"
+const SupervisorID = supervisorinbox.SupervisorID
 
 const HandoffNotesKept int64 = 20
 
