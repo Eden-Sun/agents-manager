@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 	"unicode/utf8"
 )
 
@@ -285,4 +286,26 @@ func svgGoldenLine(e *SvgError) string {
 	}
 	msg := strings.NewReplacer("\n", "\\n", "\r", "\\r").Replace(e.Message)
 	return fmt.Sprintf("ERR\t%d\t%d\t%s", e.Line, e.Col, msg)
+}
+
+func TestSvgManyAttributesAreCheckedInLinearTime(t *testing.T) {
+	const count = 50000
+	var b strings.Builder
+	b.WriteString("<svg")
+	for i := 0; i < count; i++ {
+		fmt.Fprintf(&b, " a%d=\"%d\"", i, i)
+	}
+	b.WriteString("/>")
+	start := time.Now()
+	if e := CheckSVG(b.String()); e != nil {
+		t.Fatalf("%+v", e)
+	}
+	dup := b.String()[:len(b.String())-2] + " a7=\"x\"/>"
+	e := CheckSVG(dup)
+	if e == nil || !strings.Contains(e.Message, "previous declaration at position 53") {
+		t.Fatalf("first occurrence of a7 is at position 53: %+v", e)
+	}
+	if d := time.Since(start); d > 5*time.Second {
+		t.Fatalf("%d attributes took %s", count, d)
+	}
 }

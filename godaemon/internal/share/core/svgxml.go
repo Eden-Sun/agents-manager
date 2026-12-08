@@ -472,8 +472,7 @@ func svgIndexNonWS(b []byte, from int) int {
 
 func svgAttrFirstError(buf []byte, pos int) (string, bool) {
 	n := len(buf)
-	var keys [][]byte
-	var starts []int
+	firstAt := map[string]int{}
 	i := pos
 	for {
 		s := svgIndexNonWS(buf, i)
@@ -501,14 +500,11 @@ func svgAttrFirstError(buf []byte, pos int) (string, bool) {
 			}
 			offset = o
 		}
-		key := buf[s:keyEnd]
-		for k, prev := range keys {
-			if bytes.Equal(prev, key) {
-				return fmt.Sprintf("position %d: "+svgMsgDuplicatedAttribute, s, starts[k]), true
-			}
+		key := string(buf[s:keyEnd])
+		if prev, dup := firstAt[key]; dup {
+			return fmt.Sprintf("position %d: "+svgMsgDuplicatedAttribute, s, prev), true
 		}
-		keys = append(keys, key)
-		starts = append(starts, s)
+		firstAt[key] = s
 		v := svgIndexNonWS(buf, offset+1)
 		if v < 0 {
 			return fmt.Sprintf("position %d: %s", n, svgMsgValueAfterEq), true
