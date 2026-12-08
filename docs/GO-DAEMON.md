@@ -669,3 +669,14 @@ OOXML 與 multipart 各以 Rust 原函式（直接編譯 `portal_ooxml.rs`、`mu
 - 接線時：啟動呼叫 `RearmRetries`（回錯要重試）、各主機工具偵測完呼叫 `BackfillOnce`、`messages.Hooks.ScheduleFlushQueued` 接 `Service.ScheduleFlushQueued`、全行程只建一個 `Service`。
 - 鎖序：bot 鎖在外；`Service.mu` 是葉節點。`CoreStore.Write` 的 callback 裡不呼叫 `Read`、`EmitTurn` 或任何注入介面（`Gates.IdleReceiptState` 例外，它拿同一個連線讀）。
 - 已知差異：timer、讀取失敗次數與回填狀態掛在 `Service` 上（Rust 是以 boot id 分的 static）；`PendingRetries` 明確檢查 `conversations.bot_id` 型別為 TEXT（Go driver 會靜默轉型，sqlx 會報錯）。
+## P3 Codex Rollout 掃描與結構化歷史（P3-2d，`internal/lifecycle/codexrollout`）
+
+本單先移植不依賴 P3-0k 實體 I/O 的純邏輯與對照測試；檔案讀取與 `codex app-server` 子行程暫以窄介面（`RolloutFS`、`StdioLauncher`）隔離，待 P3-0k（`LocalFS` 開檔／區段讀取／`fstat` 快照與 stdio port）合併後接線：
+
+| Rust 來源 | Go `internal/lifecycle/codexrollout` | 備註 |
+|---|---|---|
+| `delivery::codex_user_text` | `CodexUserText`（`rollout.go`） | 嚴格比對 `response_item`/`message`/`user` 且所有 `content` 段皆為 `input_text` |
+| `codex_rollout::{is_turn_prompt_candidate, is_task_complete_candidate, codex_reply_for_turn, codex_outcome_for_turn, codex_latest_reply_since, turn_since}` | `IsTurnPromptCandidate`、`IsTaskCompleteCandidate`、`CodexReplyForTurn`、`CodexOutcomeForTurn`、`CodexLatestReplySince`、`TurnSince`（`rollout.go`） | JSON 走 `internal/serdejson`，時間走 `internal/rstime`，`TurnSince` 對齊 `ISOMillis` |
+| `codex_rollout_turn::{Proof, NativeOutcome, for_prompt, for_latest}` | `Proof`、`NativeOutcome`、`ForPrompt`、`ForLatest`（`turn.go`） | 1:1 保留 native turn boundary／時間單調／`completed_at` 檢查 |
+| `codex_rollout_scan::{NegativeCache, ReadSet, ScanLimits, read_in_flight_suffix, read_hookless_suffix, read_suffix_with}` | `NegativeCache`、`Scanner`（`ReadInFlightSuffix`、`ReadHooklessSuffix`、`ReadSuffixWith`、`RolloutFS`、`RegularFile`、`FileSnapshot`）（`scan.go`） | `RolloutFS` 採 `OpenRegular`→`ReadAt`/`Snapshot`（`dev`/`ino`/`mtime`/`ctime`），待 P3-0k 接 `ports.LocalFS`；單調時間走 `ports.Clock` |
+| `codex_history::{Binding, ItemKind, Item, TurnInfo, Page, HistoryError, HistoryConn, HistorySource, CodexHistoryHost, CodexHistoryState, HistoryHook, Evidence, Counts, Mark, parse_items_page, parse_turns_page, is_user_text, reply_after, eligible, mark, prompt_landed, exact_reply, interrupted_after, AppServerSource, StubSource}` | 同名型別與函式（`MarkBaseline` 對應 `mark`、`CurrentCounts` 對應 `counts`、`NewLocalOnlyStubSource` 對應 `local_only`）（`history.go`） | `AppServerSource` 透過 `StdioLauncher`/`StdioProcess` 溝通 JSON-RPC，待 P3-0k 接 stdio port；`HistoryHook`/`StubSource` 直接可用 |
