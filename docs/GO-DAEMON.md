@@ -765,10 +765,22 @@ svg_check 以同樣方式對拍：Rust `check_bytes` 的原檔（編譯成獨立
 | prompt 身份比對、`is_stale_resend`、`grok_reply_is_failure` | `prompt.go`（未匯出） | |
 | `parse_drain_output`、`claim_script`、`ack_script`、`scan_script`、`status_body`、`read_spool_line`、`DrainGate` | `spool.go` | 三支腳本由測試直接讀 Rust 原始碼逐位元組比對；閘門時間用 `ports.MonoTime` |
 | `hookrecv/codex_tool_blocks.rs::{scan, block_reason}` | `toolblocks.go` | rollout 路徑解析與讀檔未移植 |
-| `spawn_hints::extract_pane_ids` | `internal/spawnhints.ExtractPaneIDs` | `record`／`claim_for_run` 未移植 |
+| `spawn_hints::extract_pane_ids` | `internal/spawnhints.ExtractPaneIDs` | 寫入端見下表 |
 | `lifecycle::screen::grok_limit_hit_line` | `internal/lifecycle/screen.GrokLimitHitLine` | |
 
-狀態機部分需要先移植（Go 尚無）：`turn_controller`（收尾 CAS；切單表排在 P3-2p，而 2p 相依本單）、`fence`、`hook_inbox::accept`、`turn_close`、`agy_busy`、`resume_context`、`spawn_hints` 的寫入、`agent_relay`、`compacting`、`session_paused`、`agy_support` 的 statusLine、`agy_insert::confirm_by_input`、`compaction::record`、`transcript_read`／`transcript_user_text`／`starter_origin_at`、`claude_child_log::is_cli_echo`、`relay_watch::sender_turn_at`、`poller::insert_external_turn`、`codex_session_log`。`remember_prompt`／`prompt_of_turn`、`terminal_interrupted`、`settle_interrupt_echo` 已在 `lifecycle/stop`（P3-2n）。本機 spool 重放另需 `ports.LocalFS` 的追加寫入與 `hook_cmd::lock_spool_dir` 的目錄鎖。
+狀態機部分需要先移植（Go 尚無）：`turn_controller`（收尾 CAS；切單表排在 P3-2p，而 2p 相依本單）、`fence`、`hook_inbox::accept`、`turn_close`、`agy_busy`、`resume_context`、`agy_support` 的 statusLine、`agy_insert::confirm_by_input`、`compaction::record`、`transcript_user_text`／`starter_origin_at`、`claude_child_log::is_cli_echo`、`relay_watch::sender_turn_at`、`poller::insert_external_turn`、`codex_session_log`。`remember_prompt`／`prompt_of_turn`、`terminal_interrupted`、`settle_interrupt_echo` 已在 `lifecycle/stop`（P3-2n）。本機 spool 重放另需 `ports.LocalFS` 的追加寫入與 `hook_cmd::lock_spool_dir` 的目錄鎖。
+
+### 狀態機相依模組（P3-2o 第二批）
+
+| Rust（`crates/am-base/src`） | Go | 說明 |
+|---|---|---|
+| `compacting` | `internal/compacting.Tracker` | 全域表改成顯式實例；`json_at` 回 `*string`（`nil`＝`null`） |
+| `session_paused`（補標帳） | `internal/sessionpaused.Tracker` | `get_forced`→`Forced`；`forget_ended` 讀 `db.CoreStore` |
+| `spawn_hints` 的 `record`／`for_host`／`consume`／`prune_stale`／`claim*`／`prune_dead_claims*` | `internal/spawnhints.Store` | 時間走 `ports.Clock`；host session 由 `Sessions` 提供 |
+| `agent_relay` | `internal/agentrelay.Store` | TTL 走 `ports.Clock` 單調時間 |
+| `transcript_read` | `internal/transcriptread`＋`ports.LocalFS.OpenRegular`／`Canonicalize` | `TranscriptRoots` trait→`Roots`；golden trace 不移植 |
+
+三個記憶體帳（`Tracker`／`Store`）在組裝端各只能建一份。`spawn_claims` 的 v65 回填屬 schema migration，仍只在 Rust。
 
 ## P3 額度 runner 純邏輯（P3-4k，`internal/runners/quota`）
 
