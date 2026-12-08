@@ -28,6 +28,8 @@ func rewrite(target *url.URL) func(*httputil.ProxyRequest) {
 		if target.Path != "" {
 			pr.Out.URL.Path = strings.TrimSuffix(target.Path, "/") + "/" + strings.TrimPrefix(pr.In.URL.Path, "/")
 			pr.Out.URL.RawPath = ""
+		} else if raw := pr.In.URL.RawPath; raw != "" {
+			pr.Out.URL.RawPath = escapeStrayBytes(raw)
 		}
 		pr.Out.URL.RawQuery = joinQuery(target.RawQuery, pr.In.URL.RawQuery)
 		if g, ok := access.GatewayFrom(pr.In.Context()); ok {
@@ -35,6 +37,19 @@ func rewrite(target *url.URL) func(*httputil.ProxyRequest) {
 			pr.Out.Header.Set(access.ClientAddrHeader, g.Addr)
 		}
 	}
+}
+
+func escapeStrayBytes(raw string) string {
+	var b strings.Builder
+	for i := range len(raw) {
+		c := raw[i]
+		if 'a' <= c && c <= 'z' || 'A' <= c && c <= 'Z' || '0' <= c && c <= '9' || strings.IndexByte("%/-._~!$&'()*+,;=:@[]", c) >= 0 {
+			b.WriteByte(c)
+		} else {
+			fmt.Fprintf(&b, "%%%02X", c)
+		}
+	}
+	return b.String()
 }
 
 func joinQuery(a, b string) string {

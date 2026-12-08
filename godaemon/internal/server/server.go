@@ -29,8 +29,23 @@ func New(web fs.FS, upstream http.Handler) http.Handler {
 			http.NotFound(w, r)
 			return
 		}
+		if muxWouldRedirect(r.URL.EscapedPath()) {
+			upstream.ServeHTTP(w, r)
+			return
+		}
 		h.ServeHTTP(w, r)
 	})
+}
+
+func muxWouldRedirect(p string) bool {
+	if !strings.HasPrefix(p, "/") {
+		return false
+	}
+	clean := path.Clean(p)
+	if clean != "/" && strings.HasSuffix(p, "/") {
+		clean += "/"
+	}
+	return clean != p
 }
 
 func internalPath(p string) bool {
