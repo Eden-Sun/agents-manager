@@ -1,0 +1,463 @@
+package setup
+
+import (
+	"context"
+	"errors"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/herdrshim"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/hosts"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
+)
+
+const (
+	remoteStopHookBudget          = 8 * time.Second
+	remoteStopHookReconcileBudget = 20 * time.Second
+	herdrSkillTimeout             = 15 * time.Second
+)
+
+func herdrShimNames() []string { return []string{herdrshim.NameHerdr, herdrshim.NameAgm} }
+
+func (d Deps) remoteBotDir(ctx context.Context, h Host, botID string) (RemoteHookPaths, error) {
+	if !ports.ValidID(botID) {
+		return RemoteHookPaths{}, errors.New("invalid bot id `" + botID + "` (must match ^[A-Za-z0-9_-]{1,64}$)")
+	}
+	home, err := d.Hosts.Home(ctx, h.Fence)
+	if err != nil {
+		return RemoteHookPaths{}, err
+	}
+	root := home + "/" + d.remoteRoot()
+	dir := root + "/bots/" + botID
+	return RemoteHookPaths{Dir: dir, HookSH: dir + "/hook.sh", Settings: dir + "/claude-settings.json", KillGuard: root + "/" + remoteKillGuardSH}, nil
+}
+
+func (d Deps) installRemoteHook(ctx context.Context, h Host, bot db.Bot, timeZone string, interrupt bool) (RemoteHookPaths, error) {
+	p, err := d.remoteBotDir(ctx, h, bot.ID)
+	if err != nil {
+		return p, err
+	}
+	settings, err := prettyJSON(remoteClaudeSettings(p, bot, timeZone, interrupt))
+	if err != nil {
+		return p, err
+	}
+	sigLine := ""
+	if bot.Kind == "claude" {
+		if file, sig, ok := d.Guard.Signature(bot, p, timeZone); ok {
+			sigLine = "printf '%s' " + hosts.SHQuote(sig) + " > \"$D/" + file + "\"\n"
+		}
+	}
+	script := "set -e\numask 077\nD=" + hosts.SHQuote(p.Dir) +
+		"\nmkdir -p \"$D\"\nchmod 700 \"$D\"\nchmod go-rwx \"$D\"/* 2>/dev/null || true\ncat > \"$D/hook.sh\" <<'AM_HOOK_EOF'\n" + RemoteHookSH(d.remoteRoot()) +
+		"AM_HOOK_EOF\nchmod 700 \"$D/hook.sh\"\ncat > \"$D/claude-settings.json\" <<'AM_SETTINGS_EOF'\n" + string(settings) +
+		"\nAM_SETTINGS_EOF\nchmod 600 \"$D/claude-settings.json\"\n" + sigLine + "KG=" + hosts.SHQuote(p.KillGuard) +
+		"\nKT=$(mktemp \"$KG.tmp.XXXXXX\")\ncat > \"$KT\" <<'AM_KILL_GUARD_EOF'\n" + d.Guard.Script() +
+		"AM_KILL_GUARD_EOF\nchmod 700 \"$KT\"\nmv -f \"$KT\" \"$KG\"\nprintf 'AM_INSTALLED\\n'\n"
+	out, err := d.sshExec(ctx, h, script)
+	if err != nil {
+		return p, err
+	}
+	if !strings.Contains(out, "AM_INSTALLED") {
+		return p, errors.New("remote hook install did not confirm:\n" + strings.TrimSpace(out))
+	}
+	logger.Info("remote hook installed", "host", h.Name, "bot", bot.Name, "dir", p.Dir)
+	return p, nil
+}
+
+func (d Deps) InstallShim(ctx context.Context, bot db.Bot, project db.Project) (string, bool) {
+	dir, err := d.installShim(ctx, bot, project)
+	if err != nil {
+		logger.Warn("could not install the herdr shim", "bot", bot.Name, "host", project.Host, "error", err)
+		return "", false
+	}
+	return dir, true
+}
+
+func (d Deps) installShim(ctx context.Context, bot db.Bot, project db.Project) (string, error) {
+	optional := []struct {
+		what  string
+		names []string
+	}{
+		{"cargo build-slot shim", []string{"cargo"}},
+		{"pkill/killall guard shim", []string{"pkill", "killall"}},
+	}
+	if project.Host == localHost {
+		botDir, err := d.Meta.BotDir(bot.ID)
+		if err != nil {
+			return "", err
+		}
+		bin, err := d.InstallLocalShim(ctx, botDir, herdrShimNames())
+		if err != nil {
+			return "", err
+		}
+		for _, o := range optional {
+			if _, err := d.InstallLocalShim(ctx, botDir, o.names); err != nil {
+				logger.Warn("could not install the "+o.what, "bot", bot.Name, "error", err)
+			}
+		}
+		return bin, nil
+	}
+	h, err := d.lookup(ctx, project.Host)
+	if err != nil {
+		return "", err
+	}
+	p, err := d.remoteBotDir(ctx, h, bot.ID)
+	if err != nil {
+		return "", err
+	}
+	sync := func(names []string) error {
+		r, err := herdrshim.SyncRemote(ctx, d.Exec, h.Fence, []string{p.Dir}, names, true)
+		if err == nil && len(r.Failed) > 0 {
+			err = errors.New("remote shim install failed: " + strings.Join(r.Failed, ", "))
+		}
+		return err
+	}
+	if err := sync(herdrShimNames()); err != nil {
+		return "", err
+	}
+	for _, o := range optional {
+		if err := sync(o.names); err != nil {
+			logger.Warn("could not install the remote "+o.what, "bot", bot.Name, "host", project.Host, "error", err)
+		}
+	}
+	return p.Dir + "/bin", nil
+}
+
+func (d Deps) remoteCodexPaths(ctx context.Context, env map[string]string, h Host, root string) (codexHome, command string, err error) {
+	hostHome, err := d.Hosts.Home(ctx, h.Fence)
+	if err != nil {
+		return "", "", err
+	}
+	codexHome, err = codexHookHome(env, hostHome)
+	if err != nil {
+		return "", "", err
+	}
+	return codexHome, hosts.SHQuote(strings.TrimRight(hostHome, "/") + "/" + root + "/" + codexHookSH), nil
+}
+
+func (d Deps) reconcileRemoteStopHook(ctx context.Context, h Host, codexHome, command string, keepTrusted bool) bool {
+	unlock, err := d.Codex.LockHome(ctx, h.Name, codexHome)
+	if err != nil {
+		logger.Warn("could not reconcile the remote Codex Stop hook; leaving it as is", "error", err)
+		return false
+	}
+	defer unlock()
+	bounded, cancel := context.WithTimeout(ctx, remoteStopHookReconcileBudget)
+	defer cancel()
+	kept, err := d.Codex.ReconcileRemote(bounded, h.Fence, codexHome, command, keepTrusted)
+	if err != nil {
+		logger.Warn("could not reconcile the remote Codex Stop hook; leaving it as is", "error", err)
+		return false
+	}
+	return kept
+}
+
+func (d Deps) InjectedArgs(ctx context.Context, bot db.Bot, project db.Project, env map[string]string) ([]string, error) {
+	switch bot.Kind {
+	case "claude", "codex", "grok", "agy":
+	default:
+		return nil, errors.New("unknown bot kind " + bot.Kind)
+	}
+	restricted, err := db.CagedWorkspace(ctx, d.DB, bot.ID)
+	if err != nil {
+		return nil, err
+	}
+	out := []string{}
+	if restricted == nil {
+		out = PermissionArgs(bot.Kind, bot.AutoApprove != 0)
+	}
+	if bot.InjectHooks == 0 && restricted == nil {
+		return out, nil
+	}
+	if restricted != nil && bot.Kind != "claude" {
+		return nil, errors.New("restricted share bot must be a claude bot")
+	}
+	stopHook := bot.Kind == "codex" && d.Config.CodexStopHook(ctx)
+	var extra []string
+	if project.Host != localHost {
+		extra, err = d.remoteHookArgs(ctx, bot, project, env, restricted, stopHook)
+	} else {
+		extra, err = d.localHookArgs(ctx, bot, env, restricted, stopHook)
+	}
+	if err != nil {
+		return nil, err
+	}
+	return append(out, extra...), nil
+}
+
+func (d Deps) remoteHookArgs(ctx context.Context, bot db.Bot, project db.Project, env map[string]string, restricted *string, stopHook bool) ([]string, error) {
+	h, err := d.lookup(ctx, project.Host)
+	if err != nil {
+		return nil, err
+	}
+	timeZone := d.Config.Agents(ctx).TimeZone()
+	interrupt := bot.Kind == "claude" && d.InterruptHook(ctx, project.Host)
+	paths, err := d.installRemoteHook(ctx, h, bot, timeZone, interrupt)
+	if err != nil {
+		return nil, err
+	}
+	if restricted != nil {
+		settings := remoteClaudeSettings(paths, bot, timeZone, interrupt)
+		d.Share.CageSettings(settings, *restricted, env)
+		data, err := prettyJSON(settings)
+		if err != nil {
+			return nil, err
+		}
+		if err := d.Share.WriteRemotePrivateFile(ctx, h.Fence, paths.Dir, "claude-settings.json", data); err != nil {
+			return nil, err
+		}
+	}
+	switch bot.Kind {
+	case "claude":
+		return []string{"--settings", paths.Settings, "--verbose"}, nil
+	case "codex":
+		return d.remoteCodexArgs(ctx, bot, h, paths, env, stopHook)
+	case "grok":
+		if _, err := d.installRemoteGrokHook(ctx, h, env); err != nil {
+			return nil, err
+		}
+		d.Guard.NoteStarted(ctx, h.Fence, paths, bot, timeZone)
+	case "agy":
+		var agyHome *string
+		if v, ok := env["HOME"]; ok {
+			agyHome = &v
+		}
+		if err := d.Hooks.InstallRemoteAgy(ctx, h.Fence, agyHome); err != nil {
+			logger.Warn("could not install the remote agy hooks; the bot starts without them", "bot", bot.Name, "host", project.Host, "error", err)
+		} else {
+			d.Guard.NoteStarted(ctx, h.Fence, paths, bot, timeZone)
+		}
+	}
+	return nil, nil
+}
+
+func notifyArgs(parts []string) ([]string, error) {
+	list, err := marshalStrings(parts)
+	if err != nil {
+		return nil, err
+	}
+	return []string{"-c", "notify=" + list}, nil
+}
+
+func (d Deps) remoteCodexArgs(ctx context.Context, bot db.Bot, h Host, paths RemoteHookPaths, env map[string]string, stopHook bool) ([]string, error) {
+	legacy, err := notifyArgs([]string{paths.HookSH, "codex", bot.ID, RemoteTokenSlot})
+	if err != nil {
+		return nil, err
+	}
+	root := d.remoteRoot()
+	lookup, cancel := context.WithTimeout(ctx, remoteStopHookBudget)
+	codexHome, command, pathErr := d.remoteCodexPaths(lookup, env, h, root)
+	cancel()
+	if pathErr == nil {
+		observe, cancel := context.WithTimeout(ctx, remoteStopHookBudget)
+		d.Codex.ObserveRemote(observe, h.Fence, codexHome, root)
+		cancel()
+	}
+	if !stopHook {
+		if pathErr == nil {
+			d.reconcileRemoteStopHook(ctx, h, codexHome, command, false)
+		}
+		return legacy, nil
+	}
+	trusted, readyErr := false, pathErr
+	if pathErr == nil {
+		install, cancel := context.WithTimeout(ctx, remoteStopHookBudget)
+		trusted, readyErr = d.Codex.InstallRemote(install, h.Fence, codexHome, root)
+		cancel()
+	}
+	if (readyErr != nil || !trusted) && pathErr == nil {
+		d.reconcileRemoteStopHook(ctx, h, codexHome, command, true)
+	}
+	return codexNotificationArgs(legacy, trusted, readyErr), nil
+}
+
+func (d Deps) localHookArgs(ctx context.Context, bot db.Bot, env map[string]string, restricted *string, stopHook bool) ([]string, error) {
+	dir, err := d.Meta.BotDir(bot.ID)
+	if err != nil {
+		return nil, err
+	}
+	if err := d.createPrivateDir(ctx, dir); err != nil {
+		return nil, err
+	}
+	parts := func(provider string) []string {
+		return HookCmdParts(d.Meta.ExePath(), d.Meta.ListenPort(), bot.ID, provider, d.Meta.DataDir())
+	}
+	switch bot.Kind {
+	case "claude":
+		cmd := shellJoin(parts("claude"))
+		statusline := shellJoin(StatuslineParts(parts("claude")))
+		timeZone := d.Config.Agents(ctx).TimeZone()
+		settings := ClaudeSettings(cmd, statusline, wantsRemoteControl(bot), bot.AutoApprove != 0, timeZone)
+		withKillGuard(settings, cmd)
+		if d.InterruptHook(ctx, localHost) {
+			withInterruptHook(settings, cmd)
+		}
+		if restricted != nil {
+			if bot.InjectHooks == 0 {
+				settings = map[string]any{}
+			}
+			d.Share.CageSettings(settings, *restricted, env)
+		}
+		data, err := prettyJSON(settings)
+		if err != nil {
+			return nil, err
+		}
+		path := filepath.Join(dir, "claude-settings.json")
+		if err := d.FS.WriteFileAtomic(ctx, path, data, 0o600); err != nil {
+			return nil, err
+		}
+		return []string{"--settings", path, "--verbose"}, nil
+	case "codex":
+		return d.localCodexArgs(ctx, parts("codex"), env, stopHook)
+	case "grok":
+		return nil, d.Hooks.InstallLocalGrok(ctx, env)
+	case "agy":
+		if err := d.Hooks.InstallLocalAgy(ctx); err != nil {
+			logger.Warn("could not install the agy hooks; the bot starts without them", "bot", bot.Name, "error", err)
+		}
+	}
+	return nil, nil
+}
+
+func (d Deps) localCodexArgs(ctx context.Context, parts []string, env map[string]string, stopHook bool) ([]string, error) {
+	legacy, err := notifyArgs(parts)
+	if err != nil {
+		return nil, err
+	}
+	home, homeErr := d.localHome(ctx)
+	codexHome := ""
+	if homeErr == nil {
+		codexHome, homeErr = codexHookHome(env, home)
+	}
+	if homeErr == nil {
+		unlock, err := d.Codex.LockHome(ctx, localHost, codexHome)
+		if err != nil {
+			return nil, err
+		}
+		defer unlock()
+		d.Codex.ObserveLocal(ctx, codexHome)
+	}
+	reconcile := func(keep bool) {
+		if homeErr != nil {
+			return
+		}
+		if err := d.Codex.ReconcileLocal(ctx, codexHome, keep); err != nil {
+			logger.Warn("could not reconcile the local Codex Stop hook; leaving it as is", "error", err)
+		}
+	}
+	if !stopHook {
+		reconcile(false)
+		return legacy, nil
+	}
+	trusted, readyErr := false, homeErr
+	if homeErr == nil {
+		trusted, readyErr = d.Codex.InstallLocal(ctx, codexHome)
+	}
+	if readyErr != nil || !trusted {
+		reconcile(true)
+	}
+	return codexNotificationArgs(legacy, trusted, readyErr), nil
+}
+
+func (d Deps) InstallHerdrSkill(ctx context.Context, bot db.Bot, project db.Project, env map[string]string) {
+	if bot.Kind != "claude" {
+		return
+	}
+	configDir := env["CLAUDE_CONFIG_DIR"]
+	var err error
+	if project.Host == localHost {
+		err = d.installHerdrSkillLocal(ctx, configDir)
+	} else {
+		var h Host
+		if h, err = d.lookup(ctx, project.Host); err == nil {
+			err = d.installHerdrSkillRemote(ctx, h, configDir)
+		}
+	}
+	if err != nil {
+		logger.Warn("could not install the herdr skill", "bot", bot.Name, "host", project.Host, "error", err)
+	}
+}
+
+func (d Deps) herdrSkillOutput(ctx context.Context, timeout time.Duration) (string, error) {
+	fence, err := d.localFence(ctx)
+	if err != nil {
+		return "", err
+	}
+	bounded, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	res, err := d.Exec.Exec(bounded, fence, "herdr --skill </dev/null", nil)
+	if err != nil {
+		if errors.Is(err, context.DeadlineExceeded) {
+			return "", errors.New("`herdr --skill` 逾時（" + formatSeconds(timeout) + "s）")
+		}
+		return "", err
+	}
+	if res.ExitCode != 0 {
+		return "", errors.New("`herdr --skill` failed: " + strings.TrimSpace(res.Stderr))
+	}
+	return strings.ToValidUTF8(res.Stdout, "�"), nil
+}
+
+func (d Deps) installHerdrSkillLocal(ctx context.Context, configDir string) error {
+	raw, err := d.herdrSkillOutput(ctx, herdrSkillTimeout)
+	if err != nil {
+		return err
+	}
+	doc := HerdrSkillDoc(raw)
+	base := configDir
+	if strings.TrimSpace(base) == "" {
+		home, err := d.localHome(ctx)
+		if err != nil {
+			return err
+		}
+		base = filepath.Join(home, ".claude")
+	}
+	dir := filepath.Join(base, "skills", "herdr")
+	path := filepath.Join(dir, "SKILL.md")
+	if data, err := d.FS.ReadFile(ctx, path, 0); err == nil && string(data) == doc {
+		return nil
+	}
+	if err := d.FS.MkdirAll(ctx, dir, 0o755); err != nil {
+		return err
+	}
+	if err := d.FS.WriteFileAtomic(ctx, path, []byte(doc), 0o644); err != nil {
+		return err
+	}
+	logger.Info("herdr skill installed for claude", "path", path)
+	return nil
+}
+
+func remoteSkillScript(dir, doc string) string {
+	return "set -e\nD=" + hosts.SHQuote(dir) + "\nmkdir -p \"$D\"\nN=$(mktemp \"$D/.SKILL.md.XXXXXX\")\ntrap 'rm -f \"$N\"' EXIT\ncat > \"$N\" <<'AM_SKILL_EOF'\n" +
+		trimEnd(doc) + "\nAM_SKILL_EOF\nif cmp -s \"$N\" \"$D/SKILL.md\" 2>/dev/null; then rm -f \"$N\"; else mv \"$N\" \"$D/SKILL.md\"; fi\nprintf 'AM_SKILL_OK\\n'\n"
+}
+
+func (d Deps) installHerdrSkillRemote(ctx context.Context, h Host, configDir string) error {
+	raw, err := d.sshExec(ctx, h, hosts.RemotePathPrefix(h.RemotePath)+"herdr --skill")
+	if err != nil {
+		return err
+	}
+	if !strings.Contains(raw, "name:") {
+		return errors.New("`herdr --skill` on `" + h.Name + "` did not look like a skill file")
+	}
+	base := configDir
+	if strings.TrimSpace(base) == "" {
+		home, err := d.Hosts.Home(ctx, h.Fence)
+		if err != nil {
+			return err
+		}
+		base = home + "/.claude"
+	}
+	dir := base + "/skills/herdr"
+	out, err := d.sshExec(ctx, h, remoteSkillScript(dir, HerdrSkillDoc(raw)))
+	if err != nil {
+		return err
+	}
+	if !strings.Contains(out, "AM_SKILL_OK") {
+		return errors.New("remote herdr skill install did not confirm:\n" + strings.TrimSpace(out))
+	}
+	logger.Info("herdr skill installed for claude", "host", h.Name, "dir", dir)
+	return nil
+}

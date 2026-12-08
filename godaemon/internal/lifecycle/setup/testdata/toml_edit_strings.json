@@ -1,0 +1,82 @@
+[
+  {
+    "input": "",
+    "token": "\"\""
+  },
+  {
+    "input": "plain",
+    "token": "\"plain\""
+  },
+  {
+    "input": "it's",
+    "token": "\"it's\""
+  },
+  {
+    "input": "say \"hi\"",
+    "token": "'say \"hi\"'"
+  },
+  {
+    "input": "back\\slash",
+    "token": "'back\\slash'"
+  },
+  {
+    "input": "a'b\"c\\d",
+    "token": "'''a'b\"c\\d'''"
+  },
+  {
+    "input": "line1\nline2",
+    "token": "\"\"\"\nline1\nline2\"\"\""
+  },
+  {
+    "input": "line\n\"q\"\n",
+    "token": "\"\"\"\nline\n\"q\"\n\"\"\""
+  },
+  {
+    "input": "\"\"\"triple",
+    "token": "'\"\"\"triple'"
+  },
+  {
+    "input": "x\n\"\"\"y",
+    "token": "'''\nx\n\"\"\"y'''"
+  },
+  {
+    "input": "x\n\"\"\"y'''z",
+    "token": "\"\"\"\nx\n\"\"\\\"y'''z\"\"\""
+  },
+  {
+    "input": "tab\there",
+    "token": "\"tab\\there\""
+  },
+  {
+    "input": "cr\r\nlf",
+    "token": "\"\"\"\ncr\\r\nlf\"\"\""
+  },
+  {
+    "input": "ctl\u0001",
+    "token": "\"ctl\\u0001\\u007F\""
+  },
+  {
+    "input": "bs\bff\f",
+    "token": "\"bs\\bff\\f\""
+  },
+  {
+    "input": "中文 規則\n`echo \"$X\"` \\n",
+    "token": "'''\n中文 規則\n`echo \"$X\"` \\n'''"
+  },
+  {
+    "input": "'''\\",
+    "token": "\"'''\\\\\""
+  },
+  {
+    "input": "a''\\b",
+    "token": "'''a''\\b'''"
+  },
+  {
+    "input": "two\"\"quotes\nx",
+    "token": "\"\"\"\ntwo\"\"quotes\nx\"\"\""
+  },
+  {
+    "input": "ends with quote\"",
+    "token": "'ends with quote\"'"
+  }
+]

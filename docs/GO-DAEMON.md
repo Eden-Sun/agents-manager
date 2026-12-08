@@ -406,3 +406,30 @@ Go 入口（`server.New`）對 Rust 的 URI 解析器不收的 request target �
 | `am-lifecycle/src/codex_live.rs::rate_limit_switch_prompt_open`（與私有 `rate_limit_footer_open`） | `internal/lifecycle/live.RateLimitSwitchPromptOpen`（私有：`rateLimitFooterOpen`） | codex 額度切換選單的純畫面判斷，依 P3-2q 的 `live` 套件沿用。轉譯測試：`a_wrapped_rate_limit_footer…`、`codex_0157_rate_limit_switch_prompt…`（含引文反例）；`rateLimitFooterOpen` 另加邊界測試。`safety_recourse_picker_open` 與 `picker_open` 不在此單 |
 
 所有讀 Rust fixtures 的測試都以相對路徑讀 `crates/am-lifecycle/src/lifecycle/fixtures/*`，`scripts/ci-rules.tsv` 該列已加 `go`，改 fixture 會觸發 Go CI。
+## P3 bot 啟動前置（P3-2f，`internal/lifecycle/setup`）
+
+本單只有元件，**沒有接任何啟動路徑**。注入本文與遠端 `hook.sh` 是 `assets/` 下從 Rust 原始碼機械抽出的內嵌檔，測試每次直接讀 Rust 原始碼逐位元組比對（`setup.rs`、`agent_md.rs`、`kill_guard.rs`）；改 Rust 那邊要一併更新 `assets/` 或常數。
+
+| Rust（`am-lifecycle`） | Go |
+|---|---|
+| `setup::child_agent_rules`／`agent_name_note`／`child_agent_name_note`／`codex_commit_attribution` | `ChildAgentRules`／`AgentNameNote`／`ChildAgentNameNote`／`CodexCommitAttribution` |
+| `persona_text`／`persona_args`／`persona_args_cli_docs`／`herdr_skill_doc` | `PersonaText`／`PersonaArgs`／`PersonaArgsCLIDocs`／`HerdrSkillDoc` |
+| `permission_args`／`model_args`／`effort_checked` | `PermissionArgs`／`ModelArgs`／`EffortChecked` |
+| `injected_args`／`claude_settings`／`remote_claude_settings` | `Deps.InjectedArgs`／`ClaudeSettings`／`remoteClaudeSettings` |
+| `install_remote_hook`／`install_remote_grok_hook`／`install_shim`／`install_herdr_skill` | `Deps.installRemoteHook`／`installRemoteGrokHook`／`InstallShim`／`InstallHerdrSkill` |
+| `pane_env`／`pane_env_for_fence`／`pane_identities` | `Deps.PaneEnv`／`PaneEnvForFence`／`identitiesEnv` |
+| `agent_md::load`／`push_unreadable_alert`／`compose`／`child_instructions` | `Deps.LoadAgentMD`／`PushUnreadableAlert`／`Compose`／`ChildInstructions` |
+| `agent_md::install`／`install_grok_rules`／`install_persona`／`install_agy_persona`／`persona_path` | `Deps.InstallChildInstructions`／`InstallGrokRules`／`InstallPersona`／`InstallAgyPersona`／`PersonaPath` |
+| `agent_md::install_codex_profile`（`toml_edit`） | `Deps.InstallCodexProfile`：只改 `developer_instructions` 那個值，字串寫法比對 `testdata/toml_edit_strings.json`（`toml_edit` 0.22.27 產出） |
+
+### 組裝端要提供的介面（`setup.Deps`）
+
+- `FS`＝`ports.LocalFS` 加 `MkdirAll`；`InstallLocalShim` 是函式欄位（兩者的正式實作在 #2434）。遠端 shim 走 `herdrshim.SyncRemote`；`cargo`／`pkill`／`killall` shim 在 #2434 併入前只會記 warn。
+- `Hosts`（#2427 的 host authority）、`Config`（`ports.ConfigReader` 尚無 `[agents]`、`codex.stop_hook`、設定檔路徑）。
+- 尚未移植的協作者：`CodexHooks`、`CLIHooks`（grok／agy hook 安裝與合併）、`RemoteGuard`、`Share`、`Inbox`、`RoleOverlayEnv`、`InterruptHook`、`ModelLister`。
+- 暫時各自複製的小函式（有共用套件後搬走）：模型正規化、`expandHome`、shim PATH 前置、`AM_IDENTITIES`、遠端 outbox 路徑、時區偏移標籤。
+
+### 已知差異
+
+- Windows 專用分支未移植。
+- `herdr --skill` 走 `ports.HostExecPort`（local fence），不直接起子行程。

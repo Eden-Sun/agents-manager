@@ -1,0 +1,288 @@
+package setup
+
+import (
+	"context"
+	"errors"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/hosts"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/outbox"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/tools"
+)
+
+var claudeRetryWatchdogEnv = [][2]string{
+	{"CLAUDE_CODE_RETRY_WATCHDOG", "1"},
+	{"CLAUDE_CODE_RETRY_WATCHDOG_MAX_WAIT_MS", "600000"},
+	{"CLAUDE_CODE_RETRY_WATCHDOG_MAX_USAGE_LIMIT_WAIT_MS", "60000"},
+}
+
+func marshalStrings(v []string) (string, error) { return serdejson.MarshalString(v) }
+
+func formatSeconds(d time.Duration) string { return strconv.FormatFloat(d.Seconds(), 'f', -1, 32) }
+
+var accountKeys = []string{"CLAUDE_CONFIG_DIR", "CODEX_HOME", "GROK_HOME"}
+
+func tokenOK(s, bad string) bool {
+	if s == "" {
+		return false
+	}
+	for _, c := range s {
+		if c < 0x20 || (c >= 0x7f && c <= 0x9f) || strings.ContainsRune(bad, c) {
+			return false
+		}
+	}
+	return true
+}
+
+func identityEntry(i tools.Identity, home string) (string, bool) {
+	const badName, badValue = "/:;,", ";,"
+	if !tokenOK(i.Kind, badName) || !tokenOK(i.Name, badName) {
+		return "", false
+	}
+	keys := accountKeys
+	if i.Kind == "agy" {
+		keys = append(append([]string{}, accountKeys...), "HOME")
+	}
+	var kvs []string
+	for _, key := range keys {
+		raw, ok := i.Env[key]
+		if !ok {
+			continue
+		}
+		value := expandHome(raw, home)
+		if value == "" {
+			continue
+		}
+		if !tokenOK(value, badValue) {
+			return "", false
+		}
+		kvs = append(kvs, key+"="+value)
+	}
+	if i.Kind == "agy" && len(kvs) == 0 && home != "" && tokenOK(home, badValue) {
+		kvs = append(kvs, "HOME="+home)
+	}
+	head := i.Kind + "/" + i.Name
+	if len(kvs) == 0 {
+		return head, true
+	}
+	return head + ":" + strings.Join(kvs, ","), true
+}
+
+func identitiesEnv(identities []tools.Identity, home string) string {
+	var out []string
+	for _, i := range identities {
+		if e, ok := identityEntry(i, home); ok {
+			out = append(out, e)
+		}
+	}
+	return strings.Join(out, ";")
+}
+
+func isBotShimDir(entry string) bool {
+	parts := strings.Split(strings.TrimRight(entry, "/"), "/")
+	n := len(parts)
+	return n >= 3 && parts[n-1] == "bin" && parts[n-2] != "" && parts[n-3] == "bots"
+}
+
+func prependOwnShimDir(path, own string) string {
+	trimmed := strings.TrimRight(own, "/")
+	var kept []string
+	for _, e := range strings.Split(path, ":") {
+		if e != "" && !isBotShimDir(e) && strings.TrimRight(e, "/") != trimmed {
+			kept = append(kept, e)
+		}
+	}
+	if len(kept) == 0 {
+		return own
+	}
+	return own + ":" + strings.Join(kept, ":")
+}
+
+func remoteOutboxDir(home, instance, botID string) (string, bool) {
+	if botID == "" || !allBytes(botID, func(c byte) bool { return isLower(c|0x20) || isDigit(c) }) || !strings.HasPrefix(home, "/") {
+		return "", false
+	}
+	for _, c := range home {
+		if c < 0x20 || (c >= 0x7f && c <= 0x9f) {
+			return "", false
+		}
+	}
+	prefix := ""
+	for _, part := range strings.Split(home, "/") {
+		switch part {
+		case "":
+		case ".", "..":
+			return "", false
+		default:
+			prefix += "/" + part
+		}
+	}
+	return prefix + "/" + hosts.RemoteRootFor(instance, instance != "") + "/outbox/" + botID, true
+}
+
+func reserveBotAuthEnv(env map[string]string, bot db.Bot, hooksEnabled bool) {
+	env["AM_BOT_ID"] = bot.ID
+	env["AM_BOT_TOKEN"] = bot.HookToken
+	if hooksEnabled {
+		env["AM_HOOK_TOKEN"] = bot.HookToken
+	} else {
+		delete(env, "AM_HOOK_TOKEN")
+	}
+}
+
+func reserveInstanceEnv(env map[string]string, instance string, localDataDir *string) {
+	if instance != "" {
+		env["AM_INSTANCE"] = instance
+	} else {
+		delete(env, "AM_INSTANCE")
+	}
+	if localDataDir != nil {
+		env["AM_DATA_DIR"] = *localDataDir
+	} else {
+		delete(env, "AM_DATA_DIR")
+	}
+}
+
+func (d Deps) PaneEnv(ctx context.Context, bot db.Bot, host, runID, agentName string, shimDir *string) (map[string]string, error) {
+	h, err := d.lookup(ctx, host)
+	if err != nil {
+		return nil, err
+	}
+	return d.PaneEnvForFence(ctx, bot, host, runID, agentName, shimDir, h)
+}
+
+func (d Deps) PaneEnvForFence(ctx context.Context, bot db.Bot, host, runID, agentName string, shimDir *string, h Host) (map[string]string, error) {
+	if h.Name != host {
+		return nil, errors.New("host fence `" + h.Name + "` does not match `" + host + "`")
+	}
+	home, err := d.Hosts.Home(ctx, h.Fence)
+	if err != nil {
+		return nil, err
+	}
+	current, err := d.Hosts.IsCurrent(ctx, h.Fence)
+	if err != nil {
+		return nil, err
+	}
+	if !current {
+		return nil, errors.New("host `" + host + "` changed while resolving HOME")
+	}
+	local := host == localHost
+	env := map[string]string{"AM_BOT_ID": bot.ID, "AM_AGENT_NAME": agentName, "AM_KIND": bot.Kind, "AM_PROJECT_ID": bot.ProjectID}
+	if p, err := db.ProjectByID(ctx, d.DB, bot.ProjectID); err == nil && p != nil && trimmedOpt(p.WorkspaceID) != "" {
+		env["AM_WORKSPACE_ID"] = *p.WorkspaceID
+	}
+	if trimmedOpt(bot.Model) != "" {
+		env["AM_MODEL"] = *bot.Model
+	}
+	if trimmedOpt(bot.Effort) != "" {
+		env["AM_EFFORT"] = *bot.Effort
+	}
+	if shimDir != nil {
+		if local && d.DaemonPATH != nil {
+			env["PATH"] = prependOwnShimDir(*d.DaemonPATH, *shimDir)
+		} else {
+			dirs := append([]string{*shimDir}, hosts.RemotePathDirs(h.RemotePath, home)...)
+			env["PATH"] = strings.Join(append(dirs, "/usr/local/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin"), ":")
+		}
+	}
+	env["AM_RUN_ID"] = runID
+	if local {
+		env["AM_PORT"] = strconv.Itoa(int(d.Meta.ListenPort()))
+		env["AM_DAEMON_EXE"] = d.Meta.ExePath()
+		env["AM_CONFIG_PATH"] = d.Config.Path()
+	}
+	env["CLAUDE_CODE_CHILD_SESSION"] = ""
+	env["CLAUDECODE"] = ""
+	if bot.Kind == "agy" {
+		env["AGY_CLI_DISABLE_AUTO_UPDATE"] = "true"
+	}
+	if bot.Kind == "claude" {
+		for _, kv := range claudeRetryWatchdogEnv {
+			env[kv[0]] = kv[1]
+		}
+	}
+	identities := d.Identities(ctx, host)
+	if name := bot.Identity; name != nil && *name != "" {
+		if id, ok := tools.IdentityForHost(identities, *name); ok {
+			for k, v := range id.Env {
+				env[k] = expandHome(v, home)
+			}
+			if bot.Kind == "agy" {
+				if err := tools.EnsureAgyShadowHome(ctx, d.Exec, h.Fence, id.Env, home); err != nil {
+					logger.Warn("agy shadow HOME could not be prepared", "host", host, "identity", *name, "error", err)
+				}
+			}
+		}
+	}
+	env["AM_IDENTITIES"] = identitiesEnv(identities, home)
+	for k, v := range botEnv(bot) {
+		env[k] = expandHome(v, home)
+	}
+	overlay, err := d.RoleOverlayEnv(ctx, bot)
+	if err != nil {
+		return nil, err
+	}
+	for k, v := range overlay {
+		env[k] = v
+	}
+	project, err := db.ProjectByID(ctx, d.DB, bot.ProjectID)
+	if err != nil {
+		return nil, err
+	}
+	if project == nil {
+		return nil, errors.New("project missing while preparing pane environment")
+	}
+	env["AM_PROJECT_MODE"] = project.Mode
+	delete(env, "AM_DAEMON_URL")
+	if err := d.setDaemonURL(ctx, env, host, h.Fence); err != nil {
+		return nil, err
+	}
+	reserveBotAuthEnv(env, bot, bot.InjectHooks != 0)
+	var dataDir *string
+	if local {
+		dir := d.Meta.DataDir()
+		dataDir = &dir
+	}
+	reserveInstanceEnv(env, d.Instance, dataDir)
+	var box string
+	var ok bool
+	if local {
+		if box, ok = outbox.DirFor(d.Meta.DataDir(), bot.ID); ok {
+			if err := d.FS.MkdirAll(ctx, box, 0o755); err != nil {
+				logger.Warn("could not create the bot's outbox", "bot", bot.ID, "dir", box, "error", err)
+			}
+		}
+	} else {
+		box, ok = remoteOutboxDir(home, d.Instance, bot.ID)
+	}
+	if ok {
+		env["AM_OUTBOX"] = box
+	} else {
+		delete(env, "AM_OUTBOX")
+	}
+	return env, nil
+}
+
+func (d Deps) setDaemonURL(ctx context.Context, env map[string]string, host string, fence ports.HostFence) error {
+	if host == localHost {
+		env["AM_DAEMON_URL"] = "http://127.0.0.1:" + strconv.Itoa(int(d.Meta.ListenPort()))
+		return nil
+	}
+	if url, ok := d.Hosts.DaemonURL(ctx, fence, d.Meta.ListenPort()); ok {
+		env["AM_DAEMON_URL"] = url
+		return nil
+	}
+	var expert bool
+	if err := d.DB.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM projects WHERE host=? AND mode='expert' AND deleted_at IS NULL)", host).Scan(&expert); err != nil {
+		return err
+	}
+	if expert {
+		return errors.New("主機 " + host + " 有 expert 專案，SSH_CONNECTION 缺失或格式無效，無法推得 daemon 位址；請檢查 SSH 連線或設定 daemon_url 覆寫")
+	}
+	return nil
+}
