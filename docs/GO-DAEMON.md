@@ -463,7 +463,7 @@ Go 入口（`server.New`）對 Rust 的 URI 解析器不收的 request target �
 - ASCII 小寫一律用 `asciiLower`（對齊 Rust `to_ascii_lowercase`，非 ASCII 原樣保留）；`strings.ToLower` 只在 Rust 用 `to_lowercase` 的地方用。
 - JSON 讀取走 `serdejson.DecodeAny`，數字是 `json.Number`，`as_i64`／`as_u64` 只在整數字串時成立（對齊 serde 的 `Value::as_i64`）。
 - 時間走 `rstime.ParseRFC3339`／`Time.Compare`／`Time.Add`／`Time.ISOMillis`（對齊 `db::iso_at`）。壓縮橫幅前綴取自 `db.CompactNotePrefixes`；`NOTICE_MARK` 取自 `internal/capture/claude`。
-- 畫面測試 fixture 複製到 `classify/testdata/`（與 `crates/am-lifecycle/src/lifecycle/fixtures/` 的同名檔逐字相同）；Go 測試不讀 Rust 原始碼或 repo 其他路徑。
+- 畫面測試直接讀 `crates/am-lifecycle/src/lifecycle/fixtures/`（相對路徑，不複製；ci-rules 已對到 go）。
 - 已知差異：`AgyResetUntil` 的時長超過約 292 年會在 `time.Duration` 溢位（重置時間實際只有時到天）。
 
 已轉譯的 Rust 測試：`turn_error` 的 mod tests 全數（含畫面 fixture 測試）、`quota_limit_tests` 全數，`compaction` 5 個全數；`capture/claude.daemon-tests-loose_noise_tests.rs` 中只斷言 `is_noise`、`is_mode_row` 的部分（需 `extract_reply`／`activity` 的斷言待 P3-2c 的畫面解析地基）。唯一未轉譯的斷言：`real_limit_banners_are_exhaustions_in_grok_replies_and_hook_details` 內的 `hookrecv::classify_failure`（hookrecv 未移植，P3-2o）。新增 `TestFootprintCoversAgentByPaneTabOrWorkspace`（Rust 無對應測試）。
