@@ -143,6 +143,31 @@ Go 入口（`server.New`）對 Rust 的 URI 解析器不收的 request target �
 - 啟動時 `lineage.SetSessionTotals(store)`，lineage create／advance 讀到 rollout 後回填同一個 Store。
 - 遠端讀取節流用注入的 `ports.Clock`。
 
+## P3 supervisor inbox 地基（P3-0m，`internal/supervisorinbox`）
+
+對照 Rust `crates/am-base/src/supervisor_inbox.rs`。供 supervisor store（P3-3a）、judge stuck（P3-2h2）、setup 共用。
+
+- 寫入只走 `db.CoreStore`：`PushInbox`／`PushInboxIfLive`／`PushOpsAlert`／`AddNote` 自己開一次 `Write`，寫成功後才通知觀察者；`PushInboxTx`／`PushInboxIfLiveTx`／`AddNoteTx` 寫在呼叫端交易裡、不通知（對應 Rust 的 `push_inbox_tx`）。
+- 去重 key 與 Rust 一致：`INSERT OR IGNORE` 撞 `event_key` 回 `inserted=false`，不是錯誤。
+- JSON 一律經 `serdejson.MarshalSorted`（鍵排序、與 `serde_json::Value::to_string` 同位元組）；`ToJSON` 的 key 集合與 Rust `Assignment::to_json` 相同。
+- 觀察者 `SetInboxObserver` 只有第一次設定有效（對應 `OnceLock`）。
+- 狀態表 `OpenStates`／`StalledStates`／`ExecutingStates` 與 `SQLList` 與 Rust 同值；`inbox_test.go` 的 `TestStatesMatchRustSource` 會讀 `crates/am-base/src/supervisor_inbox.rs` 比對，改了 Rust 那邊 Go 測試就紅（`scripts/ci-rules.tsv` 已對到 go）。
+
+| Rust | Go | 備註 |
+|---|---|---|
+| `SUPERVISOR_ID`、`EXECUTING_STATES`、`OPEN_STATES`、`STALLED_STATES`、`sql_list` | `SupervisorID`、`ExecutingStates`、`OpenStates`、`StalledStates`、`SQLList` | 同值 |
+| `short_hash` | `hosts/baseline.ShortHash` | 已存在且同為 FNV-1a 64、12 碼，不重複實作 |
+| `Assignment`（`FromRow`）、`to_json`、`is_notice`、`dispatch_crid`、`ownership`、`is_open`、`is_executing` | `Assignment`、`ToJSON`、`IsNotice`、`DispatchCRID`、`Ownership`、`IsOpen`、`IsExecuting` | 欄位與 `SELECT` 清單對齊 `schemaguard/fresh.sql`；`mission_*` 欄位 Rust 也未讀，Go 不讀 |
+| `assignment`、`assignment_by_crid`、`assignment_by_turn`、`unsettled_assignments` | `AssignmentByID`、`AssignmentByCRID`、`AssignmentByTurn`、`UnsettledAssignments` | 排序與 `LIMIT 1` 同 SQL |
+| `push_inbox_tx`、`push_inbox`、`push_inbox_if_live` | `PushInboxTx`、`PushInbox`、`PushInboxIfLive`（＋`…Tx` 變體） | Rust 的 `&Value` payload 改為 `map[string]any`（現有消費端皆為物件）；`Option` 欄位為 `*string` |
+| `bots_live`、`claim_ownership`（`CLAIM_OWNERSHIP` SQL 原文） | `BotsLive`、`ClaimOwnership` | 空清單送 `[]`，不送 `null` |
+| `set_inbox_observer` | `SetInboxObserver` | `atomic.Pointer` 第一次 CAS 成功才生效 |
+| `push_ops_alert`、`ops_alert_payload` | `PushOpsAlert`、`OpsAlertPayload` | 同樣的五個固定欄位，之後才覆寫 `extra` 的同名鍵（與 Rust 順序一致） |
+| `add_note`、`add_note_tx` | `AddNote`、`AddNoteTx` | body 以排序 JSON 寫入 `supervisor_notes` |
+
+- 測試對照：Rust `test_short_hash_stability` → `TestShortHashStability`（另加 FNV 黃金值）；`test_sql_list` → `TestSQLList`；`ops_alert_payload_matches_the_old_hand_written_shapes` → `TestOpsAlertPayloadMatchesHandWrittenShapes`。新增測試覆蓋去重、存活判斷、通知時機、交易回滾、排序與 null 欄位。
+- 未移植：Rust 無對應的 `Assignment` 寫入（建立、狀態轉移）屬 P3-3a supervisor store，本單不含。`ConfigReader` 與 migrate 不在此範圍。
+
 ## P3 核心窄介面（`internal/ports` 與 `internal/ports/portstest`）
 
 `godaemon/internal/ports` 是 P3 狀態機的共用契約層（只依賴 Go 標準庫，零循環依賴）。所有測試與回放替身置於子套件 `godaemon/internal/ports/portstest`，避免 fake 進正式 binary 或被正式組裝誤引。取消錯誤一律透過 `PortError.Cause`／`TurnError.Cause`／`LcError.Cause` 與 `Unwrap()` 保留原始 `context.Canceled`／`context.DeadlineExceeded`。
@@ -490,7 +515,7 @@ Go 入口（`server.New`）對 Rust 的 URI 解析器不收的 request target �
 | `am_lifecycle::background_jobs` | `lcaux/background_jobs.go` | `BackgroundCounts`（實作 `JobCounts`，葉節點鎖＋`ports.Clock`）、`ParseBackgroundJobs`、`ServiceShells`、`ListeningPIDs`、`Services`（走 `ports.HerdrPort`＋`ports.HostExecPort`）、`IdentityRecoveryReason`、`RunJSON`（未移植之 overlay 以 `RunOverlayProvider` 介面注入） |
 | `am_lifecycle::default_session` | `lcaux/default_session.go` | `HerdrSessionID`、`SessionAbsent`、`SameWorkdir`、`ValidBotName`、`ImportedName`、`RefuseDefaultSession`、`SyncDefaultSession`（鎖序：`DefaultSync` → `BotLock` → `DefaultSessionProjection` → `CoreStore.Write`） |
 
-- 已知差異：未移植之 `tui_prompts`（P3-2a）、`supervisor_inbox`、`background_hook`／`agy_waiting`／`blocked_reason`／`prompt_suggestion`／`compacting`／`turn_error` 皆以消費端小介面預留接點，待對應單合入後在組裝層接線。
+- 已知差異：未移植之 `tui_prompts`（P3-2a）、`background_hook`／`agy_waiting`／`blocked_reason`／`prompt_suggestion`／`compacting`／`turn_error` 皆以消費端小介面預留接點，待對應單合入後在組裝層接線。
 
 ## P3 judge 純判定（P3-2h，`internal/lifecycle/judge`，部分）
 
@@ -532,7 +557,7 @@ Go 入口（`server.New`）對 Rust 的 URI 解析器不收的 request target �
 |---|---|---|
 | `reserve_same_work_slot`（collision）、`settle_interrupted`（開機收尾） | P3-2h2／composition | 需寫 `judge_shadow`（表由 Rust `judge::migrate` 建立，Go 目前無此 `db.Record`）。Go 測試要一個 pinned 的 `OpenShadowRW` 夾具，目前 `makeDataDir` 只在 `internal/db` 的 `_test` 內；需要匯出測試夾具或 seam，停下回報 |
 | 金鑰讀取與上游 HTTP（`ask`、`ask_noul`、`post_systemone`、`read_key`、`key_status`、`stage_key`、`write_key`） | adapter（另單） | `ports.JudgeLLM` 已改收原始 `[]byte` body、回原始 `[]byte`（見 `ports` commit）；權限 600 檢查與 HTTP 由 adapter 實作。判讀 `answers.is_live_ui.noul`、`model`、`usage.input_tokens` 已在 judge 內完成 |
-| `judge::stuck`（`candidates`、`inspect`、`fingerprint`） | **P3-2h2** | 需要 `push_inbox`（Go 無 `supervisor_inbox`）、`active_run`、`herdr_for_run`，皆未移植 |
+| `judge::stuck`（`candidates`、`inspect`、`fingerprint`） | **P3-2h2** | `push_inbox` 已由 P3-0m（`internal/supervisorinbox`）提供；仍需 `active_run`、`herdr_for_run` |
 | `judge::report`、`judge::ask_option`、`judge::collision`、`judge::push_worth` | **P3-2h2** | 依賴 assignments、inbox、hints、App 狀態，體量大（合計約 2,300 行 Rust），應停下回報另切 |
 | `[judge]` 設定（`JudgeCfg`，`crates/am-config`） | ConfigReader 地基單 | `internal/config` 目前沒有 judge 段；本單的 `judge.Config` 是呼叫端需要的最小欄位（`Enabled`、`Projects`、`MaxPerHour`、`Model`），TOML 接線待定 |
 | 設定頁貼金鑰 API 的測試（`a_pasted_key…`、`the_settings_page…`、`a_failed_config_update…`、`a_staged_key…`） | 另單 | 屬 API 與設定寫入層 |
