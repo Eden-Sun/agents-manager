@@ -868,3 +868,22 @@ Rust 測試（`am-base` 的 `models.daemon-tests-tests.rs` 與 `runners/models.r
 - `Settle` 的模型分類是同步的 `schedcore.Model`（Rust 為 async）；行為不變，正式模型切換留段三。
 - 未移植（段二 runner）：`tick`、`enqueue`（綁定 turn、等待原因、Bot 合格判定、到期合併）、通知轉移、`clear_after` 的開新對話、`should_clear_after`。
 - 未移植（段三）：API 路由（只掛 shadow router，不切 7788）、`base-snapshot`（agy 基準、`lock`、建置冷卻、sweep）。
+
+
+## P3 supervisor 儲存層：supervisors 表（P3-3a，`internal/supervisor/store`、`internal/supervisor/persona`）
+
+只移植 `supervisors` 表的讀寫與 `handoff` 摘要備註；`migrate`、`supervisor_inbox`、assignments、reviews、approvals、leases、incidents 分別歸 P4 schema 接手單與 P3-3a 後續單。Go 不寫正式庫，DB 寫入只走 `db.OpenShadowRW` 的 `CoreStore`。
+
+| Rust（`am-supervisor/src/supervisor/store.rs`） | Go | 語意與轉譯範圍 |
+|---|---|---|
+| `get_or_init`、`Supervisor`、`wants_running` | `GetOrInit`、`Supervisor`、`WantsRunning` | 讀列用 `SELECT *`，依欄位名（`db` tag）對應，多餘欄位忽略（對應 sqlx `FromRow`） |
+| `set_env`、`set_status`、`set_status_detail`、`set_quota_reset`、`set_last_notify` | `SetEnv`、`SetStatus`、`SetStatusDetail`、`SetQuotaReset`、`SetLastNotify` | 單句 UPDATE |
+| `set_desired_running`、`set_watchdog`、`mark_watchdog_gave_up` | 同名 | 意圖寫不到列回錯誤（issue #84）；看門狗 SQL 逐字 |
+| `set_persona`、`seed_persona_if_empty`、`seed_persona_from` | 同名 | 雜湊走 `persona.Hash`（fnv1a64，與 Rust 位元一致） |
+| `set_active_model`、`bump_generation`、`clear_fallback_budget` | 同名 | 回傳 generation 走 `selectInt` |
+| `set_summary`（含 `HANDOFF_NOTES_KEPT`） | `SetSummary`、`HandoffNotesKept` | 同一寫交易內更新版本、寫備註、修剪舊備註；備註寫失敗整筆回滾 |
+| `supervisor::persona::hash` | `persona.Hash` | FNV-1a 64，位元一致 |
+| `SUPERVISOR_ID`（`supervisor_inbox.rs`） | `store.SupervisorID` | 暫列於此，P3-0m 合併後改用共用常數 |
+| `migrate`、`has_column`、`add_column_with_backfill` | 不移植 | P4 前由 schema 接手單處理（Go 不擁有 schema） |
+
+SQL 字串逐字與 `store.rs` 一致，由 `TestSQLMatchesTheRustStoreVerbatim` 讀 Rust 原始碼比對（`scripts/ci-rules.tsv` 該列已加 `go`）。Rust 的 8 個 supervisors 單測轉譯（`store_tests/tests_crate_only.rs`：`the_row_is_created_once…`、`an_intent_write…`、`the_watchdog_reports…`、`switching_bumps…`、`the_last_wake_up…`、`a_stored_persona…`、`every_summary_is_kept…`、`a_failed_handoff_note…`），另加 2 個 Go 測試（備註修剪、SQL 守門）。測試的影子庫 helper `shadowStore` 放在套件內的 `_test.go`（守門禁止非測試的 `internal/testdb` 直接開 `OpenShadowRW`）。SQL 守門讀 `crates/am-supervisor/src/supervisor/store.rs` 的字面路徑（守門只認字面路徑）。
