@@ -66,6 +66,8 @@ crates/am-base/src/release_triage/rules.toml|daemon,go|@rust|@default
 crates/am-lifecycle/src/lifecycle/relay_grant.rs|daemon,go|@rust|@default
 crates/am-lifecycle/src/lifecycle/queue.rs|daemon,go|@rust|@default
 crates/am-base/src/hosts.rs|daemon,go|@rust|@default
+crates/am-lifecycle/src/lifecycle/turn_controller.rs|daemon,go|@rust|@default
+crates/am-lifecycle/src/lifecycle/fence.rs|daemon,go|@rust|@default
 crates/*|daemon|@rust|@default
 Cargo.toml|daemon|@rust|@default
 Cargo.lock|daemon|@rust|@default

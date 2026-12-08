@@ -12,7 +12,8 @@ import (
 type Kind int
 
 const (
-	Applied Kind = iota
+	NotRun Kind = iota
+	Applied
 	Raced
 	Missing
 	Fenced
@@ -61,8 +62,11 @@ func cas(ctx context.Context, q db.CoreConn, query string, args ...any) (bool, e
 
 func FailOn(ctx context.Context, q db.CoreConn, turnID string, delivery DeliveryOnFail, why string) (Outcome, error) {
 	done, err := cas(ctx, q, "UPDATE turns SET status='failed', delivery="+delivery.sql()+", completed_at=COALESCE(completed_at, ?) WHERE id=? AND status='in_flight'", db.Now(), turnID)
-	if err != nil || done {
-		return Outcome{Kind: Applied}, err
+	if err != nil {
+		return Outcome{}, err
+	}
+	if done {
+		return Outcome{Kind: Applied}, nil
 	}
 	return settled(ctx, q, turnID, "in_flight", "failed", why)
 }
@@ -73,8 +77,11 @@ func SetStatusOn(ctx context.Context, q db.CoreConn, turnID, from, to, why strin
 	}
 	done, err := cas(ctx, q, "UPDATE turns SET status=?, completed_at=CASE WHEN ? THEN COALESCE(completed_at, ?) ELSE completed_at END WHERE id=? AND status=?",
 		to, db.IsTerminalTurnStatus(to), db.Now(), turnID, from)
-	if err != nil || done {
-		return Outcome{Kind: Applied}, err
+	if err != nil {
+		return Outcome{}, err
+	}
+	if done {
+		return Outcome{Kind: Applied}, nil
 	}
 	return settled(ctx, q, turnID, from, to, why)
 }
@@ -89,19 +96,13 @@ func ClaimQueued(ctx context.Context, q db.CoreConn, turnID, runID string) (Outc
 		"            AND NOT EXISTS (SELECT 1 FROM supervisor_assignments a WHERE a.turn_id = turns.id AND a.status IN ("+withdrawn+"))\n"+
 		"            AND "+ScheduledTurnAllowedSQL("turns.id")+" AND "+QueuedTurnGrantsOKSQL("turns.id"),
 		runID, turnID, runID)
-	if err != nil || done {
-		return Outcome{Kind: Applied}, err
-	}
-	const fenced = "要認領到的 run 已經不在跑、掛的交辦已經不要了，或專家派工的依據已失效"
-	now, found, err := statusOf(ctx, q, turnID)
 	if err != nil {
 		return Outcome{}, err
 	}
-	if found && now == "queued" {
-		slog.Info("turn 轉移沒發生：前提不成立", "turn", turnID, "reason", fenced)
-		return Outcome{Kind: Fenced, Reason: fenced}, nil
+	if done {
+		return Outcome{Kind: Applied}, nil
 	}
-	return settled(ctx, q, turnID, "queued", "in_flight", "認領排隊")
+	return settledOrFenced(ctx, q, turnID, "queued", "in_flight", "認領排隊", "要認領到的 run 已經不在跑、掛的交辦已經不要了，或專家派工的依據已失效")
 }
 
 func ReturnToQueue(ctx context.Context, q db.CoreConn, turnID, nextFlushAt string) (Outcome, error) {
@@ -117,8 +118,11 @@ func backToQueue(ctx context.Context, q db.CoreConn, turnID, nextFlushAt, spend,
 		return Outcome{}, err
 	}
 	done, err := cas(ctx, q, "UPDATE turns SET status='queued', run_id=NULL, "+spend+"next_flush_at=? WHERE id=? AND status='in_flight'", nextFlushAt, turnID)
-	if err != nil || done {
-		return Outcome{Kind: Applied}, err
+	if err != nil {
+		return Outcome{}, err
+	}
+	if done {
+		return Outcome{Kind: Applied}, nil
 	}
 	return settled(ctx, q, turnID, "in_flight", "queued", why)
 }
@@ -128,8 +132,11 @@ func RetractQueued(ctx context.Context, q db.CoreConn, turnID string) (Outcome, 
 		return Outcome{}, err
 	}
 	done, err := cas(ctx, q, "UPDATE turns SET status='failed', delivery='failed', completed_at=COALESCE(completed_at, ?), next_flush_at=NULL WHERE id=? AND status='queued'", db.Now(), turnID)
-	if err != nil || done {
-		return Outcome{Kind: Applied}, err
+	if err != nil {
+		return Outcome{}, err
+	}
+	if done {
+		return Outcome{Kind: Applied}, nil
 	}
 	return settled(ctx, q, turnID, "queued", "failed", "撤銷排隊")
 }
@@ -148,6 +155,18 @@ func statusOf(ctx context.Context, q db.CoreConn, turnID string) (string, bool, 
 		return "", false, err
 	}
 	return status, true, nil
+}
+
+func settledOrFenced(ctx context.Context, q db.CoreConn, turnID, from, to, why, fenced string) (Outcome, error) {
+	now, found, err := statusOf(ctx, q, turnID)
+	if err != nil {
+		return Outcome{}, err
+	}
+	if found && now == from {
+		slog.Info("turn 轉移沒發生：前提不成立", "turn", turnID, "from", from, "to", to, "why", why, "fenced", fenced)
+		return Outcome{Kind: Fenced, Reason: fenced}, nil
+	}
+	return settled(ctx, q, turnID, from, to, why)
 }
 
 func settled(ctx context.Context, q db.CoreConn, turnID, from, to, why string) (Outcome, error) {

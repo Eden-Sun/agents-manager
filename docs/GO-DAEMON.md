@@ -936,3 +936,17 @@ Rust 測試（`am-base` 的 `models.daemon-tests-tests.rs` 與 `runners/models.r
 - `quota::refresh_codex_from_panes`：擋在 **codex 狀態列解析**（`codex_live::parse_status_quota`、`record_footer_from_screen`）尚未移植；herdr `pane_read` 的 session 來源（run 欄位）也待接。hosts fence（`hostauth`）已在。
 - `quota::refresh_codex`、`refresh_codex_identities`、`spawn_codex_poller`：擋在 **codex RPC**（`runners::models::codex_rpc`／`codex_rpc_in`，`account/rateLimits/read`）Go 尚無。依指示應只做到介面，本段未加：沒有實作的介面只會是死碼，留待 RPC 單一起設計。
 - `reset_credit_expiry::spawn_ticker` 的正式接線（以 `InboxCreditAlerts` 與 DB 快照啟動）：本段只提供元件，daemon 啟動路徑未接。
+
+## P3 turn 狀態轉移與世代圍籬（P3-0o，`internal/lifecycle/{turnctl,fence}`）
+
+只有元件，**沒有接任何路由**。佇列邊見 P3-2j。
+
+| Rust 來源 | Go | 語意 |
+|---|---|---|
+| `turn_controller::{complete_with_native_evidence, fail_with_native_evidence}` | `turnctl.{CompleteWithNativeEvidence, FailWithNativeEvidence}` | 要 `fence.Admitted`；只動還掛在那一代 run 上的回合；零值 `Admitted` 什麼都打不到 |
+| `turn_controller::{complete_api_bot_on, fail_api_bot_on, abandon_api_run_turns_on}` | `turnctl.{CompleteAPIBotOn, FailAPIBotOn, AbandonAPIRunTurnsOn}` | |
+| `turn_controller::{fail, set_status}`（pool 版） | 不另做 | 呼叫端用 `CoreStore.Write` 包 `FailOn`／`SetStatusOn` |
+| `fence::{decide, classify, Ownership, Admitted}` | `fence.{Decide, Classify, Ownership, Admitted}` | 世代先後看 `rowid`；零值 `Ownership` 是 `Stale`（不放行） |
+
+- 零值 `turnctl.Outcome` 是 `NotRun`，不是 `Applied`；回錯時一律回零值。
+- 新 SQL 與圍籬理由字串由測試對 Rust 原始碼比對（忽略空白）。
