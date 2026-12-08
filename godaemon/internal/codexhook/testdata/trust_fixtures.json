@@ -1,0 +1,859 @@
+{
+  "observation_remove_trust": [
+    {
+      "changed": true,
+      "error": "",
+      "hooks_path": "/x/hooks.json",
+      "input": "[hooks.state.\"/x/hooks.json:session_start:1:0\"]\ntrusted_hash = \"sha256:c42c2090592614519c66c6f42bebdc19a18ec2dcadbb76f76176305d0e62f9a1\"\n\n[hooks.state.\"/x/hooks.json:user_prompt_submit:0:0\"]\ntrusted_hash = \"sha256:fac51573b4def5897f1c73f3e4c676314c1891a9389a87e11e9b06ac6add8f8a\"\n",
+      "name": "obs_rm_both",
+      "output": "",
+      "positions": [
+        {
+          "event": "session_start",
+          "index": 1
+        },
+        {
+          "event": "user_prompt_submit",
+          "index": 0
+        }
+      ]
+    },
+    {
+      "changed": true,
+      "error": "",
+      "hooks_path": "/x/hooks.json",
+      "input": "[projects.\"/p\"]\ntrust_level = \"trusted\"\n\n[hooks.state.\"/x/hooks.json:session_start:1:0\"]\ntrusted_hash = \"sha256:c42c2090592614519c66c6f42bebdc19a18ec2dcadbb76f76176305d0e62f9a1\"\n\n[hooks.state.\"/x/hooks.json:stop:0:0\"]\ntrusted_hash = \"sha256:1111111111111111111111111111111111111111111111111111111111111111\"\n\n[hooks.state.\"/x/hooks.json:user_prompt_submit:0:0\"]\ntrusted_hash = \"sha256:fac51573b4def5897f1c73f3e4c676314c1891a9389a87e11e9b06ac6add8f8a\"\n",
+      "name": "obs_rm_preserves_stop_and_projects",
+      "output": "[projects.\"/p\"]\ntrust_level = \"trusted\"\n\n[hooks.state.\"/x/hooks.json:stop:0:0\"]\ntrusted_hash = \"sha256:1111111111111111111111111111111111111111111111111111111111111111\"\n",
+      "positions": [
+        {
+          "event": "session_start",
+          "index": 1
+        },
+        {
+          "event": "user_prompt_submit",
+          "index": 0
+        }
+      ]
+    },
+    {
+      "changed": false,
+      "error": "",
+      "hooks_path": "/x/hooks.json",
+      "input": "[projects.\"/p\"]\ntrust_level = \"trusted\"\n",
+      "name": "obs_rm_none_present",
+      "output": "",
+      "positions": [
+        {
+          "event": "session_start",
+          "index": 0
+        },
+        {
+          "event": "user_prompt_submit",
+          "index": 0
+        }
+      ]
+    }
+  ],
+  "observation_trust": [
+    {
+      "changed": true,
+      "command": "ours",
+      "error": "",
+      "force": false,
+      "hooks_path": "/x/hooks.json",
+      "input": "",
+      "name": "obs_empty_add_both",
+      "output": "[hooks.state.\"/x/hooks.json:session_start:1:0\"]\ntrusted_hash = \"sha256:c42c2090592614519c66c6f42bebdc19a18ec2dcadbb76f76176305d0e62f9a1\"\n\n[hooks.state.\"/x/hooks.json:user_prompt_submit:0:0\"]\ntrusted_hash = \"sha256:fac51573b4def5897f1c73f3e4c676314c1891a9389a87e11e9b06ac6add8f8a\"\n",
+      "positions": [
+        1,
+        0
+      ]
+    },
+    {
+      "changed": true,
+      "command": "ours",
+      "error": "",
+      "force": false,
+      "hooks_path": "/x/hooks.json",
+      "input": "# user\n[projects.\"/p\"]\ntrust_level = \"trusted\"\n",
+      "name": "obs_after_projects",
+      "output": "# user\n[projects.\"/p\"]\ntrust_level = \"trusted\"\n\n[hooks.state.\"/x/hooks.json:session_start:0:0\"]\ntrusted_hash = \"sha256:c42c2090592614519c66c6f42bebdc19a18ec2dcadbb76f76176305d0e62f9a1\"\n\n[hooks.state.\"/x/hooks.json:user_prompt_submit:0:0\"]\ntrusted_hash = \"sha256:fac51573b4def5897f1c73f3e4c676314c1891a9389a87e11e9b06ac6add8f8a\"\n",
+      "positions": [
+        0,
+        0
+      ]
+    },
+    {
+      "changed": false,
+      "command": "ours",
+      "error": "",
+      "force": false,
+      "hooks_path": "/x/hooks.json",
+      "input": "[hooks.state.\"/x/hooks.json:session_start:1:0\"]\ntrusted_hash = \"sha256:c42c2090592614519c66c6f42bebdc19a18ec2dcadbb76f76176305d0e62f9a1\"\n\n[hooks.state.\"/x/hooks.json:user_prompt_submit:0:0\"]\ntrusted_hash = \"sha256:fac51573b4def5897f1c73f3e4c676314c1891a9389a87e11e9b06ac6add8f8a\"\n",
+      "name": "obs_already_trusted",
+      "output": "",
+      "positions": [
+        1,
+        0
+      ]
+    },
+    {
+      "changed": true,
+      "command": "ours",
+      "error": "",
+      "force": false,
+      "hooks_path": "/x/hooks.json",
+      "input": "[hooks.state.\"/x/hooks.json:session_start:1:0\"]\ntrusted_hash = \"sha256:c42c2090592614519c66c6f42bebdc19a18ec2dcadbb76f76176305d0e62f9a1\"\n",
+      "name": "obs_partial_add_second",
+      "output": "[hooks.state.\"/x/hooks.json:session_start:1:0\"]\ntrusted_hash = \"sha256:c42c2090592614519c66c6f42bebdc19a18ec2dcadbb76f76176305d0e62f9a1\"\n\n[hooks.state.\"/x/hooks.json:user_prompt_submit:0:0\"]\ntrusted_hash = \"sha256:fac51573b4def5897f1c73f3e4c676314c1891a9389a87e11e9b06ac6add8f8a\"\n",
+      "positions": [
+        1,
+        0
+      ]
+    },
+    {
+      "changed": false,
+      "command": "ours",
+      "error": "session_start trust differs",
+      "force": false,
+      "hooks_path": "/x/hooks.json",
+      "input": "[hooks.state.\"/x/hooks.json:session_start:0:0\"]\ntrusted_hash = \"sha256:stale\"\n",
+      "name": "obs_stale_no_force_err",
+      "output": "",
+      "positions": [
+        0,
+        0
+      ]
+    },
+    {
+      "changed": true,
+      "command": "ours",
+      "error": "",
+      "force": true,
+      "hooks_path": "/x/hooks.json",
+      "input": "[hooks.state.\"/x/hooks.json:session_start:0:0\"]\ntrusted_hash = \"sha256:stale\"\n",
+      "name": "obs_stale_force_overwrite",
+      "output": "[hooks.state.\"/x/hooks.json:session_start:0:0\"]\ntrusted_hash = \"sha256:c42c2090592614519c66c6f42bebdc19a18ec2dcadbb76f76176305d0e62f9a1\"\n\n[hooks.state.\"/x/hooks.json:user_prompt_submit:0:0\"]\ntrusted_hash = \"sha256:fac51573b4def5897f1c73f3e4c676314c1891a9389a87e11e9b06ac6add8f8a\"\n",
+      "positions": [
+        0,
+        0
+      ]
+    },
+    {
+      "changed": true,
+      "command": "ours",
+      "error": "",
+      "force": false,
+      "hooks_path": "/x/hooks.json",
+      "input": "# top\r\n[projects.\"/p\"]\r\ntrust_level = \"trusted\"\r\n",
+      "name": "obs_crlf_config",
+      "output": "# top\n[projects.\"/p\"]\ntrust_level = \"trusted\"\n\n[hooks.state.\"/x/hooks.json:session_start:0:0\"]\ntrusted_hash = \"sha256:c42c2090592614519c66c6f42bebdc19a18ec2dcadbb76f76176305d0e62f9a1\"\n\n[hooks.state.\"/x/hooks.json:user_prompt_submit:0:0\"]\ntrusted_hash = \"sha256:fac51573b4def5897f1c73f3e4c676314c1891a9389a87e11e9b06ac6add8f8a\"\n",
+      "positions": [
+        0,
+        0
+      ]
+    }
+  ],
+  "trust_edit": [
+    {
+      "changed": true,
+      "error": "",
+      "hash": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+      "input": "",
+      "key": "/home/u/.codex/hooks.json:stop:0:0",
+      "name": "empty",
+      "output": "[hooks.state.\"/home/u/.codex/hooks.json:stop:0:0\"]\ntrusted_hash = \"sha256:1111111111111111111111111111111111111111111111111111111111111111\"\n"
+    },
+    {
+      "changed": true,
+      "error": "",
+      "hash": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+      "input": "\n",
+      "key": "/home/u/.codex/hooks.json:stop:0:0",
+      "name": "only_newline",
+      "output": "[hooks.state.\"/home/u/.codex/hooks.json:stop:0:0\"]\ntrusted_hash = \"sha256:1111111111111111111111111111111111111111111111111111111111111111\"\n\n"
+    },
+    {
+      "changed": true,
+      "error": "",
+      "hash": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+      "input": "# top comment\n",
+      "key": "/home/u/.codex/hooks.json:stop:0:0",
+      "name": "only_comment_nl",
+      "output": "[hooks.state.\"/home/u/.codex/hooks.json:stop:0:0\"]\ntrusted_hash = \"sha256:1111111111111111111111111111111111111111111111111111111111111111\"\n# top comment\n"
+    },
+    {
+      "changed": true,
+      "error": "",
+      "hash": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+      "input": "# top comment",
+      "key": "/home/u/.codex/hooks.json:stop:0:0",
+      "name": "only_comment_no_nl",
+      "output": "[hooks.state.\"/home/u/.codex/hooks.json:stop:0:0\"]\ntrusted_hash = \"sha256:1111111111111111111111111111111111111111111111111111111111111111\"\n# top comment"
+    },
+    {
+      "changed": true,
+      "error": "",
+      "hash": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+      "input": "model = \"o3\"\n",
+      "key": "/home/u/.codex/hooks.json:stop:0:0",
+      "name": "top_kv_nl",
+      "output": "model = \"o3\"\n\n[hooks.state.\"/home/u/.codex/hooks.json:stop:0:0\"]\ntrusted_hash = \"sha256:1111111111111111111111111111111111111111111111111111111111111111\"\n"
+    },
+    {
+      "changed": true,
+      "error": "",
+      "hash": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+      "input": "model = \"o3\"",
+      "key": "/home/u/.codex/hooks.json:stop:0:0",
+      "name": "top_kv_no_nl",
+      "output": "model = \"o3\"\n\n[hooks.state.\"/home/u/.codex/hooks.json:stop:0:0\"]\ntrusted_hash = \"sha256:1111111111111111111111111111111111111111111111111111111111111111\"\n"
+    },
+    {
+      "changed": true,
+      "error": "",
+      "hash": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+      "input": "# user-owned\n[projects.\"/x\"]\ntrust_level = \"trusted\"\n",
+      "key": "/home/u/.codex/hooks.json:stop:0:0",
+      "name": "other_table_nl",
+      "output": "# user-owned\n[projects.\"/x\"]\ntrust_level = \"trusted\"\n\n[hooks.state.\"/home/u/.codex/hooks.json:stop:0:0\"]\ntrusted_hash = \"sha256:1111111111111111111111111111111111111111111111111111111111111111\"\n"
+    },
+    {
+      "changed": true,
+      "error": "",
+      "hash": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+      "input": "# user-owned\n[projects.\"/x\"]\ntrust_level = \"trusted\"",
+      "key": "/home/u/.codex/hooks.json:stop:0:0",
+      "name": "other_table_no_nl",
+      "output": "# user-owned\n[projects.\"/x\"]\ntrust_level = \"trusted\"\n\n[hooks.state.\"/home/u/.codex/hooks.json:stop:0:0\"]\ntrusted_hash = \"sha256:1111111111111111111111111111111111111111111111111111111111111111\"\n"
+    },
+    {
+      "changed": true,
+      "error": "",
+      "hash": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+      "input": "[projects.\"/x\"]\ntrust_level = \"trusted\"\n\n",
+      "key": "/home/u/.codex/hooks.json:stop:0:0",
+      "name": "other_table_trailing_blank",
+      "output": "[projects.\"/x\"]\ntrust_level = \"trusted\"\n\n[hooks.state.\"/home/u/.codex/hooks.json:stop:0:0\"]\ntrusted_hash = \"sha256:1111111111111111111111111111111111111111111111111111111111111111\"\n\n"
+    },
+    {
+      "changed": true,
+      "error": "",
+      "hash": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+      "input": "[projects]\ny = 2\n\n# trailing comment\n",
+      "key": "/home/u/.codex/hooks.json:stop:0:0",
+      "name": "trailing_comment_after_blank",
+      "output": "[projects]\ny = 2\n\n[hooks.state.\"/home/u/.codex/hooks.json:stop:0:0\"]\ntrusted_hash = \"sha256:1111111111111111111111111111111111111111111111111111111111111111\"\n\n# trailing comment\n"
+    },
+    {
+      "changed": true,
+      "error": "",
+      "hash": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+      "input": "[projects]\ny = 2\n# trailing comment\n",
+      "key": "/home/u/.codex/hooks.json:stop:0:0",
+      "name": "trailing_comment_no_blank",
+      "output": "[projects]\ny = 2\n\n[hooks.state.\"/home/u/.codex/hooks.json:stop:0:0\"]\ntrusted_hash = \"sha256:1111111111111111111111111111111111111111111111111111111111111111\"\n# trailing comment\n"
+    },
+    {
+      "changed": true,
+      "error": "",
+      "hash": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+      "input": "[[mcp_servers]]\nname = \"a\"\n\n[[mcp_servers]]\nname = \"b\"\n",
+      "key": "/home/u/.codex/hooks.json:stop:0:0",
+      "name": "array_of_tables",
+      "output": "[[mcp_servers]]\nname = \"a\"\n\n[[mcp_servers]]\nname = \"b\"\n\n[hooks.state.\"/home/u/.codex/hooks.json:stop:0:0\"]\ntrusted_hash = \"sha256:1111111111111111111111111111111111111111111111111111111111111111\"\n"
+    },
+    {
+      "changed": true,
+      "error": "",
+      "hash": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+      "input": "[hooks]\nfoo = 1\n",
+      "key": "/home/u/.codex/hooks.json:stop:0:0",
+      "name": "hooks_exists_end",
+      "output": "[hooks]\nfoo = 1\n\n[hooks.state.\"/home/u/.codex/hooks.json:stop:0:0\"]\ntrusted_hash = \"sha256:1111111111111111111111111111111111111111111111111111111111111111\"\n"
+    },
+    {
+      "changed": true,
+      "error": "",
+      "hash": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+      "input": "[hooks]\nfoo = 1\n\n[projects.\"/x\"]\ntrust_level = \"trusted\"\n",
+      "key": "/home/u/.codex/hooks.json:stop:0:0",
+      "name": "hooks_exists_middle",
+      "output": "[hooks]\nfoo = 1\n\n[hooks.state.\"/home/u/.codex/hooks.json:stop:0:0\"]\ntrusted_hash = \"sha256:1111111111111111111111111111111111111111111111111111111111111111\"\n\n[projects.\"/x\"]\ntrust_level = \"trusted\"\n"
+    },
+    {
+      "changed": true,
+      "error": "",
+      "hash": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+      "input": "[hooks.other]\nx = 1\n\n[projects]\ny = 2\n",
+      "key": "/home/u/.codex/hooks.json:stop:0:0",
+      "name": "hooks_other_only",
+      "output": "[hooks.other]\nx = 1\n\n[hooks.state.\"/home/u/.codex/hooks.json:stop:0:0\"]\ntrusted_hash = \"sha256:1111111111111111111111111111111111111111111111111111111111111111\"\n\n[projects]\ny = 2\n"
+    },
+    {
+      "changed": true,
+      "error": "",
+      "hash": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+      "input": "[hooks]\nfoo = 1\n\n[hooks.other]\nx = 1\n\n[projects]\ny = 2\n",
+      "key": "/home/u/.codex/hooks.json:stop:0:0",
+      "name": "hooks_and_hooks_other",
+      "output": "[hooks]\nfoo = 1\n\n[hooks.other]\nx = 1\n\n[hooks.state.\"/home/u/.codex/hooks.json:stop:0:0\"]\ntrusted_hash = \"sha256:1111111111111111111111111111111111111111111111111111111111111111\"\n\n[projects]\ny = 2\n"
+    },
+    {
+      "changed": true,
+      "error": "",
+      "hash": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+      "input": "[hooks.state]\n",
+      "key": "/home/u/.codex/hooks.json:stop:0:0",
+      "name": "hooks_state_empty_end",
+      "output": "[hooks.state]\n\n[hooks.state.\"/home/u/.codex/hooks.json:stop:0:0\"]\ntrusted_hash = \"sha256:1111111111111111111111111111111111111111111111111111111111111111\"\n"
+    },
+    {
+      "changed": true,
+      "error": "",
+      "hash": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+      "input": "[hooks.state]\n\n[other]\na = 1\n",
+      "key": "/home/u/.codex/hooks.json:stop:0:0",
+      "name": "hooks_state_empty_middle",
+      "output": "[hooks.state]\n\n[hooks.state.\"/home/u/.codex/hooks.json:stop:0:0\"]\ntrusted_hash = \"sha256:1111111111111111111111111111111111111111111111111111111111111111\"\n\n[other]\na = 1\n"
+    },
+    {
+      "changed": true,
+      "error": "",
+      "hash": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+      "input": "[hooks.state]\nfoo = \"bar\"\n\n[hooks.state.\"other\"]\ntrusted_hash = \"sha256:a\"\n\n[after]\nz = 1\n",
+      "key": "/home/u/.codex/hooks.json:stop:0:0",
+      "name": "hooks_state_with_kv_and_subtable",
+      "output": "[hooks.state]\nfoo = \"bar\"\n\n[hooks.state.\"other\"]\ntrusted_hash = \"sha256:a\"\n\n[hooks.state.\"/home/u/.codex/hooks.json:stop:0:0\"]\ntrusted_hash = \"sha256:1111111111111111111111111111111111111111111111111111111111111111\"\n\n[after]\nz = 1\n"
+    },
+    {
+      "changed": true,
+      "error": "",
+      "hash": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+      "input": "[hooks.state.\"/home/u/.codex/hooks.json:stop:1:0\"]\ntrusted_hash = \"sha256:aaa\"\n",
+      "key": "/home/u/.codex/hooks.json:stop:0:0",
+      "name": "sibling_state_end",
+      "output": "[hooks.state.\"/home/u/.codex/hooks.json:stop:1:0\"]\ntrusted_hash = \"sha256:aaa\"\n\n[hooks.state.\"/home/u/.codex/hooks.json:stop:0:0\"]\ntrusted_hash = \"sha256:1111111111111111111111111111111111111111111111111111111111111111\"\n"
+    },
+    {
+      "changed": true,
+      "error": "",
+      "hash": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+      "input": "[hooks.state.\"/home/u/.codex/hooks.json:stop:1:0\"]\ntrusted_hash = \"sha256:aaa\"\n\n[projects.\"/x\"]\ntrust_level = \"trusted\"\n",
+      "key": "/home/u/.codex/hooks.json:stop:0:0",
+      "name": "sibling_state_middle",
+      "output": "[hooks.state.\"/home/u/.codex/hooks.json:stop:1:0\"]\ntrusted_hash = \"sha256:aaa\"\n\n[hooks.state.\"/home/u/.codex/hooks.json:stop:0:0\"]\ntrusted_hash = \"sha256:1111111111111111111111111111111111111111111111111111111111111111\"\n\n[projects.\"/x\"]\ntrust_level = \"trusted\"\n"
+    },
+    {
+      "changed": true,
+      "error": "",
+      "hash": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+      "input": "[hooks.state.\"a\"]\ntrusted_hash = \"sha256:a\"\n\n# comment for projects\n[projects]\ny = 2\n",
+      "key": "/home/u/.codex/hooks.json:stop:0:0",
+      "name": "sibling_state_comment_before_next",
+      "output": "[hooks.state.\"a\"]\ntrusted_hash = \"sha256:a\"\n\n[hooks.state.\"/home/u/.codex/hooks.json:stop:0:0\"]\ntrusted_hash = \"sha256:1111111111111111111111111111111111111111111111111111111111111111\"\n\n# comment for projects\n[projects]\ny = 2\n"
+    },
+    {
+      "changed": true,
+      "error": "",
+      "hash": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+      "input": "# user-owned\n[hooks.state.existing]\ntrusted_hash = 'fixture-only'\n",
+      "key": "/home/u/.codex/hooks.json:stop:0:0",
+      "name": "sibling_bare_key",
+      "output": "# user-owned\n[hooks.state.existing]\ntrusted_hash = 'fixture-only'\n\n[hooks.state.\"/home/u/.codex/hooks.json:stop:0:0\"]\ntrusted_hash = \"sha256:1111111111111111111111111111111111111111111111111111111111111111\"\n"
+    },
+    {
+      "changed": false,
+      "error": "",
+      "hash": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+      "input": "[hooks.state.\"/home/u/.codex/hooks.json:stop:0:0\"]\ntrusted_hash = \"sha256:1111111111111111111111111111111111111111111111111111111111111111\"\n",
+      "key": "/home/u/.codex/hooks.json:stop:0:0",
+      "name": "already_same_double",
+      "output": ""
+    },
+    {
+      "changed": false,
+      "error": "",
+      "hash": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+      "input": "[hooks.state.\"/home/u/.codex/hooks.json:stop:0:0\"]\ntrusted_hash = 'sha256:1111111111111111111111111111111111111111111111111111111111111111'\n",
+      "key": "/home/u/.codex/hooks.json:stop:0:0",
+      "name": "already_same_single",
+      "output": ""
+    },
+    {
+      "changed": true,
+      "error": "",
+      "hash": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+      "input": "[hooks.state.\"/home/u/.codex/hooks.json:stop:0:0\"]\ntrusted_hash = \"sha256:1111111111111111111111111111111111111111111111111111111111111111\"\n",
+      "key": "/home/u/.codex/hooks.json:stop:0:0",
+      "name": "update_existing_basic",
+      "output": "[hooks.state.\"/home/u/.codex/hooks.json:stop:0:0\"]\ntrusted_hash = \"sha256:2222222222222222222222222222222222222222222222222222222222222222\"\n"
+    },
+    {
+      "changed": true,
+      "error": "",
+      "hash": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+      "input": "[hooks.state.\"/home/u/.codex/hooks.json:stop:0:0\"]\ntrusted_hash=\"sha256:1111111111111111111111111111111111111111111111111111111111111111\"\n",
+      "key": "/home/u/.codex/hooks.json:stop:0:0",
+      "name": "update_existing_tight_eq",
+      "output": "[hooks.state.\"/home/u/.codex/hooks.json:stop:0:0\"]\ntrusted_hash= \"sha256:2222222222222222222222222222222222222222222222222222222222222222\"\n"
+    },
+    {
+      "changed": true,
+      "error": "",
+      "hash": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+      "input": "[hooks.state.\"/home/u/.codex/hooks.json:stop:0:0\"]\ntrusted_hash = \"sha256:1111111111111111111111111111111111111111111111111111111111111111\" # keep comment\n",
+      "key": "/home/u/.codex/hooks.json:stop:0:0",
+      "name": "update_existing_inline_comment",
+      "output": "[hooks.state.\"/home/u/.codex/hooks.json:stop:0:0\"]\ntrusted_hash = \"sha256:2222222222222222222222222222222222222222222222222222222222222222\"\n"
+    },
+    {
+      "changed": true,
+      "error": "",
+      "hash": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+      "input": "# before\n[hooks.state.\"/home/u/.codex/hooks.json:stop:0:0\"]\nnote = \"user\"\ntrusted_hash = 'sha256:1111111111111111111111111111111111111111111111111111111111111111' # note\nother = 42\n",
+      "key": "/home/u/.codex/hooks.json:stop:0:0",
+      "name": "update_existing_single_quote_and_extra",
+      "output": "# before\n[hooks.state.\"/home/u/.codex/hooks.json:stop:0:0\"]\nnote = \"user\"\ntrusted_hash = \"sha256:2222222222222222222222222222222222222222222222222222222222222222\"\nother = 42\n"
+    },
+    {
+      "changed": true,
+      "error": "",
+      "hash": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+      "input": "[hooks.state.'/home/u/.codex/hooks.json:stop:0:0']\ntrusted_hash = \"sha256:1111111111111111111111111111111111111111111111111111111111111111\"\n",
+      "key": "/home/u/.codex/hooks.json:stop:0:0",
+      "name": "update_existing_single_quoted_key",
+      "output": "[hooks.state.'/home/u/.codex/hooks.json:stop:0:0']\ntrusted_hash = \"sha256:2222222222222222222222222222222222222222222222222222222222222222\"\n"
+    },
+    {
+      "changed": true,
+      "error": "",
+      "hash": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+      "input": "[hooks.state]\n\"/home/u/.codex/hooks.json:stop:0:0\".trusted_hash = \"sha256:1111111111111111111111111111111111111111111111111111111111111111\"\n",
+      "key": "/home/u/.codex/hooks.json:stop:0:0",
+      "name": "update_existing_dotted_under_state",
+      "output": "[hooks.state]\n\"/home/u/.codex/hooks.json:stop:0:0\".trusted_hash = \"sha256:2222222222222222222222222222222222222222222222222222222222222222\"\n"
+    },
+    {
+      "changed": true,
+      "error": "",
+      "hash": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+      "input": "[hooks.state.\"/home/u/.codex/hooks.json:stop:0:0\"]\ntrusted_hash = 123\n",
+      "key": "/home/u/.codex/hooks.json:stop:0:0",
+      "name": "update_non_string_trusted_hash",
+      "output": "[hooks.state.\"/home/u/.codex/hooks.json:stop:0:0\"]\ntrusted_hash = \"sha256:1111111111111111111111111111111111111111111111111111111111111111\"\n"
+    },
+    {
+      "changed": true,
+      "error": "",
+      "hash": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+      "input": "[hooks.state.\"/home/u/.codex/hooks.json:stop:0:0\"]\n",
+      "key": "/home/u/.codex/hooks.json:stop:0:0",
+      "name": "add_hash_to_empty_entry_table",
+      "output": "[hooks.state.\"/home/u/.codex/hooks.json:stop:0:0\"]\ntrusted_hash = \"sha256:1111111111111111111111111111111111111111111111111111111111111111\"\n"
+    },
+    {
+      "changed": true,
+      "error": "",
+      "hash": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+      "input": "[hooks.state.\"/home/u/.codex/hooks.json:stop:0:0\"]\nnote = \"user\"\n\n[after]\nx = 1\n",
+      "key": "/home/u/.codex/hooks.json:stop:0:0",
+      "name": "add_hash_to_entry_table_with_other_field",
+      "output": "[hooks.state.\"/home/u/.codex/hooks.json:stop:0:0\"]\nnote = \"user\"\ntrusted_hash = \"sha256:1111111111111111111111111111111111111111111111111111111111111111\"\n\n[after]\nx = 1\n"
+    },
+    {
+      "changed": true,
+      "error": "",
+      "hash": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+      "input": "[hooks.state.\"/home/u/.codex/hooks.json:stop:0:0\"]\nnote = \"user\"",
+      "key": "/home/u/.codex/hooks.json:stop:0:0",
+      "name": "add_hash_to_entry_table_no_nl",
+      "output": "[hooks.state.\"/home/u/.codex/hooks.json:stop:0:0\"]\nnote = \"user\"\ntrusted_hash = \"sha256:1111111111111111111111111111111111111111111111111111111111111111\"\n"
+    },
+    {
+      "changed": true,
+      "error": "",
+      "hash": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+      "input": "[other]\na = 1\n",
+      "key": "existing",
+      "name": "bare_target_key_new",
+      "output": "[other]\na = 1\n\n[hooks.state.existing]\ntrusted_hash = \"sha256:1111111111111111111111111111111111111111111111111111111111111111\"\n"
+    },
+    {
+      "changed": true,
+      "error": "",
+      "hash": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+      "input": "[hooks.state.existing]\ntrusted_hash = \"sha256:old\"\n",
+      "key": "existing",
+      "name": "bare_target_key_update",
+      "output": "[hooks.state.existing]\ntrusted_hash = \"sha256:1111111111111111111111111111111111111111111111111111111111111111\"\n"
+    },
+    {
+      "changed": true,
+      "error": "",
+      "hash": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+      "input": "[other]\na = 1\n",
+      "key": "C:\\Users\\a\"b\\hooks.json:stop:0:0",
+      "name": "special_chars_key",
+      "output": "[other]\na = 1\n\n[hooks.state.'C:\\Users\\a\"b\\hooks.json:stop:0:0']\ntrusted_hash = \"sha256:1111111111111111111111111111111111111111111111111111111111111111\"\n"
+    },
+    {
+      "changed": true,
+      "error": "",
+      "hash": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+      "input": "# user\r\n[projects.\"/x\"]\r\ntrust_level = \"trusted\"\r\n",
+      "key": "/home/u/.codex/hooks.json:stop:0:0",
+      "name": "crlf_other_table",
+      "output": "# user\n[projects.\"/x\"]\ntrust_level = \"trusted\"\n\n[hooks.state.\"/home/u/.codex/hooks.json:stop:0:0\"]\ntrusted_hash = \"sha256:1111111111111111111111111111111111111111111111111111111111111111\"\n"
+    },
+    {
+      "changed": true,
+      "error": "",
+      "hash": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+      "input": "[hooks.state.\"/home/u/.codex/hooks.json:stop:0:0\"]\r\ntrusted_hash = \"sha256:1111111111111111111111111111111111111111111111111111111111111111\" # c\r\n[other]\r\na = 1\r\n",
+      "key": "/home/u/.codex/hooks.json:stop:0:0",
+      "name": "crlf_update_existing",
+      "output": "[hooks.state.\"/home/u/.codex/hooks.json:stop:0:0\"]\ntrusted_hash = \"sha256:2222222222222222222222222222222222222222222222222222222222222222\"\n[other]\na = 1\n"
+    },
+    {
+      "changed": true,
+      "error": "",
+      "hash": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+      "input": "[hooks.state.\"a\"]\r\ntrusted_hash = \"sha256:a\"\r\n\r\n[other]\r\na = 1\r\n",
+      "key": "/home/u/.codex/hooks.json:stop:0:0",
+      "name": "crlf_sibling_middle",
+      "output": "[hooks.state.\"a\"]\ntrusted_hash = \"sha256:a\"\n\n[hooks.state.\"/home/u/.codex/hooks.json:stop:0:0\"]\ntrusted_hash = \"sha256:1111111111111111111111111111111111111111111111111111111111111111\"\n\n[other]\na = 1\n"
+    },
+    {
+      "changed": true,
+      "error": "",
+      "hash": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+      "input": "desc = \"\"\"\r\nline1\r\nline2\r\n\"\"\"\r\n",
+      "key": "/home/u/.codex/hooks.json:stop:0:0",
+      "name": "crlf_multiline_string",
+      "output": "desc = \"\"\"\r\nline1\r\nline2\r\n\"\"\"\n\n[hooks.state.\"/home/u/.codex/hooks.json:stop:0:0\"]\ntrusted_hash = \"sha256:1111111111111111111111111111111111111111111111111111111111111111\"\n"
+    },
+    {
+      "changed": false,
+      "error": "config.toml is not valid TOML",
+      "hash": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+      "input": "not = [valid",
+      "key": "/home/u/.codex/hooks.json:stop:0:0",
+      "name": "err_invalid_toml",
+      "output": ""
+    },
+    {
+      "changed": false,
+      "error": "`hooks` in config.toml is not a table",
+      "hash": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+      "input": "hooks = \"bad\"\n",
+      "key": "/home/u/.codex/hooks.json:stop:0:0",
+      "name": "err_hooks_not_table",
+      "output": ""
+    },
+    {
+      "changed": false,
+      "error": "`state` in config.toml is not a table",
+      "hash": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+      "input": "[hooks]\nstate = 123\n",
+      "key": "/home/u/.codex/hooks.json:stop:0:0",
+      "name": "err_state_not_table",
+      "output": ""
+    },
+    {
+      "changed": false,
+      "error": "`/home/u/.codex/hooks.json:stop:0:0` in config.toml is not a table",
+      "hash": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+      "input": "[hooks.state]\n\"/home/u/.codex/hooks.json:stop:0:0\" = \"bad\"\n",
+      "key": "/home/u/.codex/hooks.json:stop:0:0",
+      "name": "err_entry_not_table",
+      "output": ""
+    },
+    {
+      "changed": false,
+      "error": "`/home/u/.codex/hooks.json:stop:0:0` in config.toml is not a table",
+      "hash": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+      "input": "[hooks.state]\n\"/home/u/.codex/hooks.json:stop:0:0\" = { trusted_hash = \"sha256:1111111111111111111111111111111111111111111111111111111111111111\" }\n",
+      "key": "/home/u/.codex/hooks.json:stop:0:0",
+      "name": "err_inline_table_entry",
+      "output": ""
+    },
+    {
+      "name": "complex_multiline_array_header_comment_no_tail_nl",
+      "input": "# Codex config\nmodel = \"o3\"\nargs = [\n  \"--fast\", # inline array comment\n  \"--safe\",\n]\nnote = '''\nmulti\nline\n'''\n\n[hooks.state.\"/home/u/.codex/hooks.json:stop:0:0\"] # header comment\ntrusted_hash = \"sha256:1111111111111111111111111111111111111111111111111111111111111111\"",
+      "key": "/home/u/.codex/hooks.json:stop:0:0",
+      "hash": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+      "changed": true,
+      "output": "# Codex config\nmodel = \"o3\"\nargs = [\n  \"--fast\", # inline array comment\n  \"--safe\",\n]\nnote = '''\nmulti\nline\n'''\n\n[hooks.state.\"/home/u/.codex/hooks.json:stop:0:0\"] # header comment\ntrusted_hash = \"sha256:2222222222222222222222222222222222222222222222222222222222222222\"\n",
+      "error": ""
+    },
+    {
+      "name": "update_multiline_old_hash",
+      "input": "[hooks.state.\"/home/u/.codex/hooks.json:stop:0:0\"]\ntrusted_hash = \"\"\"\nsha256:1111111111111111111111111111111111111111111111111111111111111111\n\"\"\"\n",
+      "key": "/home/u/.codex/hooks.json:stop:0:0",
+      "hash": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+      "changed": true,
+      "output": "[hooks.state.\"/home/u/.codex/hooks.json:stop:0:0\"]\ntrusted_hash = \"sha256:2222222222222222222222222222222222222222222222222222222222222222\"\n",
+      "error": ""
+    },
+    {
+      "name": "err_inline_hooks_table",
+      "input": "hooks = { state = {} }\n",
+      "key": "/home/u/.codex/hooks.json:stop:0:0",
+      "hash": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+      "changed": false,
+      "output": "",
+      "error": "`hooks` in config.toml is not a table"
+    },
+    {
+      "name": "err_inline_state_table",
+      "input": "[hooks]\nstate = {}\n",
+      "key": "/home/u/.codex/hooks.json:stop:0:0",
+      "hash": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+      "changed": false,
+      "output": "",
+      "error": "`state` in config.toml is not a table"
+    }
+  ],
+  "trust_hash": [
+    {
+      "command": "/tmp/claude-1000/stopexp.YmY3/collect.sh",
+      "event": "stop",
+      "hash": "sha256:1c7ccd958319119de4fa7b5568141442f18cff574b79306ad7d89f620dae251f",
+      "name": "codex_0_169"
+    },
+    {
+      "command": "a&b<c>",
+      "event": "stop",
+      "hash": "sha256:4b070cfe0e17512682328525da37a860308334a7dcb9cf2dc3c588cfca5ddaf2",
+      "name": "html_chars"
+    },
+    {
+      "command": "echo   and   & < > \" \\",
+      "event": "stop",
+      "hash": "sha256:9e08c5a22978d49c1868c58004b2375f88c5be056c341a5433bfdf9e63aedb89",
+      "name": "u2028_u2029"
+    },
+    {
+      "command": "a\b\f\n\r\t\u0001\u001fb",
+      "event": "stop",
+      "hash": "sha256:4223c61dab88cd2e4d89c8b8349413048b8463db2bc127d163bf4938cf1580bd",
+      "name": "control_chars"
+    },
+    {
+      "command": "cmd arg",
+      "event": "session_start",
+      "hash": "sha256:38a080c62dae6ecc65f7aeb381d3f92c7984daa7db5179e7b9d1a50de449d490",
+      "name": "session_start_u2028"
+    },
+    {
+      "command": "cmd arg",
+      "event": "user_prompt_submit",
+      "hash": "sha256:ff06c0ec89d04eb434dd8c3ea0c1e4e999306dc6cfef1d656572b998b75d7305",
+      "name": "user_prompt_submit_u2029"
+    }
+  ],
+  "trust_remove_edit": [
+    {
+      "changed": false,
+      "error": "",
+      "input": "",
+      "key": "/home/u/.codex/hooks.json:stop:0:0",
+      "name": "rm_empty",
+      "output": ""
+    },
+    {
+      "changed": false,
+      "error": "",
+      "input": "[other]\na = 1\n",
+      "key": "/home/u/.codex/hooks.json:stop:0:0",
+      "name": "rm_missing_hooks",
+      "output": ""
+    },
+    {
+      "changed": false,
+      "error": "",
+      "input": "hooks = \"bad\"\n",
+      "key": "/home/u/.codex/hooks.json:stop:0:0",
+      "name": "rm_hooks_not_table",
+      "output": ""
+    },
+    {
+      "changed": false,
+      "error": "",
+      "input": "[hooks]\nstate = 123\n",
+      "key": "/home/u/.codex/hooks.json:stop:0:0",
+      "name": "rm_state_not_table",
+      "output": ""
+    },
+    {
+      "changed": false,
+      "error": "",
+      "input": "[hooks.state.\"other\"]\ntrusted_hash = \"sha256:a\"\n",
+      "key": "/home/u/.codex/hooks.json:stop:0:0",
+      "name": "rm_missing_key",
+      "output": ""
+    },
+    {
+      "changed": true,
+      "error": "",
+      "input": "[hooks.state.\"/home/u/.codex/hooks.json:stop:0:0\"]\ntrusted_hash = \"sha256:1111111111111111111111111111111111111111111111111111111111111111\"\n",
+      "key": "/home/u/.codex/hooks.json:stop:0:0",
+      "name": "rm_only_entry",
+      "output": ""
+    },
+    {
+      "changed": true,
+      "error": "",
+      "input": "[projects.\"/x\"]\ntrust_level = \"trusted\"\n\n[hooks.state.\"/home/u/.codex/hooks.json:stop:0:0\"]\ntrusted_hash = \"sha256:1111111111111111111111111111111111111111111111111111111111111111\"\n",
+      "key": "/home/u/.codex/hooks.json:stop:0:0",
+      "name": "rm_only_entry_after_other",
+      "output": "[projects.\"/x\"]\ntrust_level = \"trusted\"\n"
+    },
+    {
+      "changed": true,
+      "error": "",
+      "input": "[hooks.state.\"/home/u/.codex/hooks.json:stop:0:0\"]\ntrusted_hash = \"sha256:1111111111111111111111111111111111111111111111111111111111111111\"\n\n# trailing\n",
+      "key": "/home/u/.codex/hooks.json:stop:0:0",
+      "name": "rm_only_with_trailing_comment",
+      "output": "\n# trailing\n"
+    },
+    {
+      "changed": true,
+      "error": "",
+      "input": "[other]\na = 1\n\n[hooks.state.\"/home/u/.codex/hooks.json:stop:0:0\"]\ntrusted_hash = \"sha256:1111111111111111111111111111111111111111111111111111111111111111\"\n\n# trailing\n",
+      "key": "/home/u/.codex/hooks.json:stop:0:0",
+      "name": "rm_after_other_with_trailing_comment",
+      "output": "[other]\na = 1\n\n# trailing\n"
+    },
+    {
+      "changed": true,
+      "error": "",
+      "input": "[hooks.state.\"/home/u/.codex/hooks.json:stop:0:0\"]\ntrusted_hash = \"sha256:1111111111111111111111111111111111111111111111111111111111111111\"\n[other]\na = 1\n",
+      "key": "/home/u/.codex/hooks.json:stop:0:0",
+      "name": "rm_first_no_blank_before_second",
+      "output": "[other]\na = 1\n"
+    },
+    {
+      "changed": true,
+      "error": "",
+      "input": "[hooks.state.\"/home/u/.codex/hooks.json:stop:0:0\"]\ntrusted_hash = \"sha256:1111111111111111111111111111111111111111111111111111111111111111\"\n\n[other]\na = 1\n",
+      "key": "/home/u/.codex/hooks.json:stop:0:0",
+      "name": "rm_first_blank_before_second",
+      "output": "\n[other]\na = 1\n"
+    },
+    {
+      "changed": true,
+      "error": "",
+      "input": "[hooks.state.\"/home/u/.codex/hooks.json:stop:1:0\"]\ntrusted_hash = \"sha256:1111111111111111111111111111111111111111111111111111111111111111\"\n[hooks.state.\"/home/u/.codex/hooks.json:stop:2:0\"]\ntrusted_hash = \"sha256:2222222222222222222222222222222222222222222222222222222222222222\"\n",
+      "key": "/home/u/.codex/hooks.json:stop:1:0",
+      "name": "rm_first_of_two",
+      "output": "[hooks.state.\"/home/u/.codex/hooks.json:stop:2:0\"]\ntrusted_hash = \"sha256:2222222222222222222222222222222222222222222222222222222222222222\"\n"
+    },
+    {
+      "changed": true,
+      "error": "",
+      "input": "[hooks.state.\"/home/u/.codex/hooks.json:stop:1:0\"]\ntrusted_hash = \"sha256:1111111111111111111111111111111111111111111111111111111111111111\"\n[hooks.state.\"/home/u/.codex/hooks.json:stop:2:0\"]\ntrusted_hash = \"sha256:2222222222222222222222222222222222222222222222222222222222222222\"\n",
+      "key": "/home/u/.codex/hooks.json:stop:2:0",
+      "name": "rm_second_of_two",
+      "output": "[hooks.state.\"/home/u/.codex/hooks.json:stop:1:0\"]\ntrusted_hash = \"sha256:1111111111111111111111111111111111111111111111111111111111111111\"\n"
+    },
+    {
+      "changed": true,
+      "error": "",
+      "input": "[projects.\"/x\"]\ntrust_level = \"trusted\"\n\n[hooks.state.\"/home/u/.codex/hooks.json:stop:1:0\"]\ntrusted_hash = \"sha256:1111111111111111111111111111111111111111111111111111111111111111\"\n\n[hooks.state.\"/home/u/.codex/hooks.json:stop:2:0\"]\ntrusted_hash = \"sha256:2222222222222222222222222222222222222222222222222222222222222222\"\n",
+      "key": "/home/u/.codex/hooks.json:stop:1:0",
+      "name": "rm_middle_with_blank_lines",
+      "output": "[projects.\"/x\"]\ntrust_level = \"trusted\"\n\n[hooks.state.\"/home/u/.codex/hooks.json:stop:2:0\"]\ntrusted_hash = \"sha256:2222222222222222222222222222222222222222222222222222222222222222\"\n"
+    },
+    {
+      "changed": true,
+      "error": "",
+      "input": "[projects.\"/x\"]\ntrust_level = \"trusted\"\n[hooks.state.\"/home/u/.codex/hooks.json:stop:1:0\"]\ntrusted_hash = \"sha256:1111111111111111111111111111111111111111111111111111111111111111\"\n[hooks.state.\"/home/u/.codex/hooks.json:stop:2:0\"]\ntrusted_hash = \"sha256:2222222222222222222222222222222222222222222222222222222222222222\"\n",
+      "key": "/home/u/.codex/hooks.json:stop:1:0",
+      "name": "rm_middle_no_blank_lines",
+      "output": "[projects.\"/x\"]\ntrust_level = \"trusted\"\n[hooks.state.\"/home/u/.codex/hooks.json:stop:2:0\"]\ntrusted_hash = \"sha256:2222222222222222222222222222222222222222222222222222222222222222\"\n"
+    },
+    {
+      "changed": true,
+      "error": "",
+      "input": "[other]\na = 1\n\n# comment before entry\n[hooks.state.\"/home/u/.codex/hooks.json:stop:0:0\"]\ntrusted_hash = \"sha256:1111111111111111111111111111111111111111111111111111111111111111\"\n\n[after]\nb = 2\n",
+      "key": "/home/u/.codex/hooks.json:stop:0:0",
+      "name": "rm_with_preceding_comment",
+      "output": "[other]\na = 1\n\n[after]\nb = 2\n"
+    },
+    {
+      "changed": true,
+      "error": "",
+      "input": "[hooks.state.\"/home/u/.codex/hooks.json:stop:0:0\"]\n# inner\ntrusted_hash = \"sha256:1111111111111111111111111111111111111111111111111111111111111111\"\nextra = 1\n[after]\nb = 2\n",
+      "key": "/home/u/.codex/hooks.json:stop:0:0",
+      "name": "rm_multi_fields_and_comments",
+      "output": "[after]\nb = 2\n"
+    },
+    {
+      "changed": true,
+      "error": "",
+      "input": "[hooks.state.'/home/u/.codex/hooks.json:stop:0:0']\ntrusted_hash = \"sha256:1111111111111111111111111111111111111111111111111111111111111111\"\n[after]\nb = 2\n",
+      "key": "/home/u/.codex/hooks.json:stop:0:0",
+      "name": "rm_single_quoted_key",
+      "output": "[after]\nb = 2\n"
+    },
+    {
+      "changed": true,
+      "error": "",
+      "input": "[hooks.state.existing]\ntrusted_hash = \"sha256:a\"\n[after]\nb = 2\n",
+      "key": "existing",
+      "name": "rm_bare_key",
+      "output": "[after]\nb = 2\n"
+    },
+    {
+      "changed": true,
+      "error": "",
+      "input": "[hooks.state]\n\"/home/u/.codex/hooks.json:stop:0:0\".trusted_hash = \"sha256:1111111111111111111111111111111111111111111111111111111111111111\"\n",
+      "key": "/home/u/.codex/hooks.json:stop:0:0",
+      "name": "rm_dotted_under_state",
+      "output": "[hooks.state]\n"
+    },
+    {
+      "changed": true,
+      "error": "",
+      "input": "[hooks.state]\n\"other\".trusted_hash = \"sha256:a\"\n\"/home/u/.codex/hooks.json:stop:0:0\".trusted_hash = \"sha256:1111111111111111111111111111111111111111111111111111111111111111\"\n",
+      "key": "/home/u/.codex/hooks.json:stop:0:0",
+      "name": "rm_dotted_with_sibling",
+      "output": "[hooks.state]\n\"other\".trusted_hash = \"sha256:a\"\n"
+    },
+    {
+      "changed": true,
+      "error": "",
+      "input": "[other]\r\na = 1\r\n\r\n[hooks.state.\"/home/u/.codex/hooks.json:stop:0:0\"]\r\ntrusted_hash = \"sha256:1111111111111111111111111111111111111111111111111111111111111111\"\r\n\r\n[after]\r\nb = 2\r\n",
+      "key": "/home/u/.codex/hooks.json:stop:0:0",
+      "name": "rm_crlf",
+      "output": "[other]\na = 1\n\n[after]\nb = 2\n"
+    },
+    {
+      "changed": false,
+      "error": "config.toml is not valid TOML",
+      "input": "not = [valid",
+      "key": "/home/u/.codex/hooks.json:stop:0:0",
+      "name": "rm_err_invalid_toml",
+      "output": ""
+    },
+    {
+      "name": "rm_inline_hooks_noop",
+      "input": "hooks = { state = { a = { trusted_hash = \"x\" } } }\n",
+      "key": "a",
+      "changed": false,
+      "output": "",
+      "error": ""
+    },
+    {
+      "name": "rm_inline_state_noop",
+      "input": "[hooks]\nstate = { a = { trusted_hash = \"x\" } }\n",
+      "key": "a",
+      "changed": false,
+      "output": "",
+      "error": ""
+    }
+  ]
+}
