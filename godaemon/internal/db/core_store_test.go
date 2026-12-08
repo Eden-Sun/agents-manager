@@ -52,6 +52,7 @@ func TestCoreRecordStructsMatchTheDDL(t *testing.T) {
 		{"turns", reflect.TypeFor[Turn]()},
 		{"messages", reflect.TypeFor[Message]()},
 		{"conversations", reflect.TypeFor[Conversation]()},
+		{"projects", reflect.TypeFor[Project]()},
 	}
 	for _, c := range cases {
 		ddl := ddlColumnsOf(t, live, c.table)
