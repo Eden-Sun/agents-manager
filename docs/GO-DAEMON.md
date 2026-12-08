@@ -1013,3 +1013,13 @@ SQL 在 `internal/db/receipt.go`（逐字對齊 Rust 的 `owner_on` 與各查詢
 
 - 未轉譯的斷言：`receipt_visible_only…` 內「收據文字不出現在 `api::state_json`」。`state_json` 是 API 投影，尚未移植，待 P3-4n（`internal/api/core`）補上。
 - `Rust` 的 `runner::final_text` 尚未移植；Go 測試直接用 `VisiblePayload` 傳入文字，不經過 `final_text`。
+
+## P3-4b：api_bot Anthropic 傳輸（`internal/apibot/anthropic`，#2456）
+
+- `sse.go`＝`sse.rs`、`http.go`＝`http.rs`、`anthropic.go`＝`anthropic.rs` 的 codec、選項轉換與錯誤分類。組裝結果以 `testdata/gen`（直接編 Rust `sse.rs`）產的 fixture 逐位元組比對。
+- OpenAI（P3-4c）與 runner（P3-4e）共用的型別在 `apibot/core`：`provider.go`（`State`、`Codec`、`TurnOutput`、`SessionOptions`、`Transport`）、`transport.go`（`APIError`、`StreamProgress`、`PushTail`）。
+- HTTP 走 `ports.APIHTTPPort`（單次 `RoundTrip`，因此不會跟隨 redirect）；正式實作 `anthropic.NewLiveHTTP`，測試用 `portstest.FakeAPIHTTP`。
+- 未移植（依賴 `quote`／`pricing`／runner）：`AnthropicProvider` 本身（encode、報價、running cost、usage_problem）；`CompleteEncoded` 以 `Envelope` 介面等 `RequestEnvelope`。`State` 的 checkpoint 序列化歸 P3-4e。
+- 與 Rust 的差異：
+  - endpoint 一律只收官方 HTTPS 443，沒有 Rust 測試建置的 loopback 分支（測試注入假 port）；主機名須為小寫。
+  - 上游錯誤的 kind／message／request-id 若回帶金鑰原文，另外整段遮掉。
