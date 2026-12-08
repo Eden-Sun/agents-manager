@@ -644,3 +644,22 @@ OOXML 與 multipart 各以 Rust 原函式（直接編譯 `portal_ooxml.rs`、`mu
 - 正式實作 `config.Reader`（`config.OpenReader`／`config.OpenReaderFromDataDir`，`ModeLive`）透過 `ports.LocalFS` 只讀 `config.toml`，**絕不建立或重新編碼使用者的 `config.toml`**；檔案不存在回傳與 `am-config::ConfigFile::default()` 一致的預設值，dangling symlink 拒絕開啟。
 - `AgentsFresh(ctx)` 對齊 Rust `ConfigStore::agents_fresh`：比對檔案 SHA-256 內容指紋（同 mtime 原子替換也能偵測），熱重載 `[agents]`（`instructions_file`、`projects` 支援單字串或字串陣列、`user_time_zone` 預設 `Asia/Taipei`、`model_mode` 預設 `claude`、`fleet_operators`）與 `[updates]`；空檔、讀取失敗或壞 TOML 保留記憶體舊值，修好後同 mtime 仍重新載入。`Codex`（`instant_interrupt`、`stop_hook`）與 `Judge`（`enabled`、`projects`、`key_file`、`endpoint`、`model`、`timeout_ms`、`max_per_hour`、`translate_min_probability`）維持啟動時快照。
 - 接線：P3-2f `internal/lifecycle/setup` 已改用 `ports.ConfigReader`（移除重複的 `setup.Config`／`setup.AgentsConfig`）；P3-2h `judge` 已合入 `main`，其 `judge.Config` 待改接 `ports.ConfigReader` 並讀 `Snapshot(ctx).Judge`（型別為 `ports.JudgeConfig`，預設值見 `ports.DefaultJudgeConfig()`）。
+## P3 排隊佇列、額度暫停與立即插隊（P3-2j，`internal/lifecycle/{queue,turnctl}`）
+
+本單只有元件，**沒有接任何路由、巡邏或啟動步驟**。
+
+| Rust 來源 | Go | 語意 |
+|---|---|---|
+| `turn_controller` 的佇列邊（`claim_queued`、`return_to_queue{,_unspent}`、`retract_queued`、`fail`） | `turnctl.{ClaimQueued, ReturnToQueue, ReturnToQueueUnspent, RetractQueued, FailOn, SetStatusOn}` | CAS，回 `Outcome`；呼叫端傳交易或連線 |
+| `relay_grant`、`queue.rs` 的 guard SQL | `turnctl.{RelayAllowedSQL, QueuedTurnGrantsOKSQL, ScheduledTurnAllowedSQL, WithdrawnAssignment}` | `TestGuardSQLMatchesRust` 比對 Rust 原文 |
+| `queue::flush_queued_locked` | `Service.FlushQueuedLocked(ctx, guard)` | 沒有持有中的 bot 鎖回 `ErrBotLockNotHeld`；認領之後不受呼叫端取消影響 |
+| `schedule_flush_queued`、`schedule_flush_retry`、`rearm_queue_retries{,_with}`、`pending_queue_retries` | `Service.{ScheduleFlushQueued, ScheduleFlushRetry, RearmRetries, RearmRetriesWith, PendingRetries}` | 每 bot 一個 timer；關機後呼叫不做事 |
+| `defer_queued_turn`、`put_back`、`release_claim`、`revoke_*`、`mark_run_exited{,_proved}` | `Service.{PutBack, ReleaseClaim, RevokeQueuedTurn, RevokeOrphanedQueuedTurns, RevokeAllOrphanedQueuedTurns, MarkRunExited}` | |
+| `quota_hold::{blocking_hit, stamp_queued, backfill_once, recheck_in, bounded, recently_held}` | `Service.{BlockingHit, StampQueued, BackfillOnce, RecentlyHeld}`、`RecheckIn`、`Bounded` | 憑據 JSON 與 Rust 同欄序 |
+| `send_now::{supported, gate, deliver, steer_delivery}` | `Supported`、`Gate`、`GateForRun`、`SendNow.{Deliver, SteerDelivery}` | |
+| `queued_send_now` | `Service.SendQueuedNow`、`ScreenHasQueued`、`ScreenOffersSendNow` | 自己取 bot 鎖 |
+
+- 後續單注入（`queue.Deps` 與 `SendNow`）：`Delivery`（P3-2k）、resume 選單（P3-2l）、`NoteRunGone`（P3-2m）、interruption 與 interrupt grace（`internal/lifecycle/stop`，接線單注入）、claude working report（P3-2p）；`Owed`、`ResumeGate`、`RelayQueueDenial`、agy busy、composer warning、`RestartInProgress` 尚未指定單號。
+- 接線時：啟動呼叫 `RearmRetries`（回錯要重試）、各主機工具偵測完呼叫 `BackfillOnce`、`messages.Hooks.ScheduleFlushQueued` 接 `Service.ScheduleFlushQueued`、全行程只建一個 `Service`。
+- 鎖序：bot 鎖在外；`Service.mu` 是葉節點。`CoreStore.Write` 的 callback 裡不呼叫 `Read`、`EmitTurn` 或任何注入介面（`Gates.IdleReceiptState` 例外，它拿同一個連線讀）。
+- 已知差異：timer、讀取失敗次數與回填狀態掛在 `Service` 上（Rust 是以 boot id 分的 static）；`PendingRetries` 明確檢查 `conversations.bot_id` 型別為 TEXT（Go driver 會靜默轉型，sqlx 會報錯）。
