@@ -122,39 +122,41 @@ func (p *Port) run(ctx context.Context, s runSpec) (ports.ExecResult, error) {
 
 	waitCh := make(chan error, 1)
 	go func() { waitCh <- cmd.Wait() }()
-	var waitErr error
+	var waitErr, stdinErr error
+	exited, pendingCopies, stdinPending := false, 2, true
 	timedOut, reapStuck := false, false
-	select {
-	case waitErr = <-waitCh:
-	case <-ctx.Done():
-		timedOut = true
-		killProc(cmd)
+	for !timedOut && (!exited || pendingCopies > 0 || stdinPending) {
 		select {
 		case waitErr = <-waitCh:
-		case <-time.After(p.cfg.ReapTimeout):
-			reapStuck = true
-		}
-	}
-
-	var stdinErr error
-	pendingCopies, stdinPending := 2, true
-	drain := time.NewTimer(p.cfg.DrainTimeout)
-	defer drain.Stop()
-	for pendingCopies > 0 || stdinPending {
-		select {
+			exited = true
 		case <-copied:
 			pendingCopies--
 		case stdinErr = <-stdinDone:
 			stdinPending = false
-		case <-drain.C:
-			closeAll(outR, errR, inW)
-			for pendingCopies > 0 {
-				<-copied
-				pendingCopies--
+		case <-ctx.Done():
+			timedOut = true
+		}
+	}
+
+	if timedOut {
+		killProc(cmd)
+		if !exited {
+			select {
+			case waitErr = <-waitCh:
+			case <-time.After(p.cfg.ReapTimeout):
+				reapStuck = true
 			}
-			if stdinPending {
-				stdinErr = <-stdinDone
+		}
+		drain := time.NewTimer(p.cfg.DrainTimeout)
+		defer drain.Stop()
+		for pendingCopies > 0 || stdinPending {
+			select {
+			case <-copied:
+				pendingCopies--
+			case stdinErr = <-stdinDone:
 				stdinPending = false
+			case <-drain.C:
+				closeAll(outR, errR, inW)
 			}
 		}
 	}

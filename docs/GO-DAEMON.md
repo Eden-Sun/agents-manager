@@ -196,10 +196,10 @@ Go 入口（`server.New`）對 Rust 的 URI 解析器不收的 request target �
   - 圍欄：`HostFence.Generation` 必須等於目前世代，否則 `PortConflict` 且不執行（同名主機換設定後，舊請求不會打到新主機）。
   - `local` 走 `/bin/sh -c`，以 `setsid` 隔離；遠端無 stdin 資料時照 Rust `ssh_exec` 執行 `/bin/sh -s` 並把 script 放進 stdin，有資料時照 `ssh_exec_stdin` 把 script 放 argv、資料放 stdin。
   - SSH 目標與選項照 Rust 驗證（`hosts.SSHTargetProblem`／`SSHOptsProblem`）：目標不得以 `-` 開頭或含空白控制字元；`SSHOpts` 只收 `-i`、`-o Key=Value`（白名單鍵）、`-4`／`-6`／`-q`。
-  - 逾時與取消有界：程序群組收到 SIGKILL 後回收程序，管線排空另外計時，上限 `DrainTimeout`（預設 1 s）；超過即關閉管線並返回，已擷取的輸出保留在 `ExecResult` 內一起回傳。程序回收超過 `ReapTimeout` 也會返回。
+  - 成功回傳需要程序退出且 stdout／stderr 讀到 EOF（對齊 Rust `sh_local_capture`），整段受 deadline 與取消控制。逾時或取消後程序群組收到 SIGKILL 並回收，`DrainTimeout`（預設 1 s）只限這段收尾；超過即關閉管線，已擷取的輸出保留在 `ExecResult` 內一起回傳。程序回收超過 `ReapTimeout` 也會返回。
   - caller deadline 與 port 的 `DefaultTimeout`／`PutTimeout` 取較短者。
   - stdin 寫入失敗且退出碼為 0 時回 `PortFailed`（對齊 Rust `run_with_stdin` 的錯誤順序）；非零退出仍以 `ExitCode` 回傳。
-  - 遠端 `WritePrivateFile`：目標必須是絕對路徑、不含換行；目標是目錄、非一般檔或 symlink 一律拒絕且不動目標；`umask 077` 下以 `set -C` 建立暫存檔、先 `chmod` 再 `mv` 替換。
+  - 遠端 `WritePrivateFile`：目標必須是絕對路徑、不含換行；目標是目錄、非一般檔或 symlink 一律拒絕且不動目標；`umask 077` 下以 `set -C` 排他建立暫存檔、寫完後 `chmod` 成最終權限（`0400` 可用）再 `mv` 替換。
   - 遠端 `ReadFile` 要求 `0 < maxBytes <= MaxOutput`，以 `head -c` 讀取。
 - 錯誤分類：逾時／取消 → `PortUnavailable`（`Cause` 保留 `context.DeadlineExceeded`／`Canceled`）；ssh 退出 255 → `PortUnavailable`；未知主機或檔案不存在 → `PortNotFound`；圍欄不符 → `PortConflict`；設定或路徑不合約 → `PortInvalidInput`；啟動失敗 → `PortFailed`。
 - 輸出上限 `MaxOutput`（預設 8 MiB／串流），超過即丟棄並設 `StdoutTruncated`／`StderrTruncated`。`Stdout` 保留原始位元組（Rust 端是 `from_utf8_lossy`），移植呼叫端時要自行處理。

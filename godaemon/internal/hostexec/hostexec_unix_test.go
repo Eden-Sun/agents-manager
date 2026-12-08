@@ -438,3 +438,67 @@ func TestRemotePrivateWriteRejectsRelativeAndNewlinePaths(t *testing.T) {
 		}
 	}
 }
+
+const lateTailScript = `printf head; printf ehead >&2; (sleep 1.5; printf tail; printf etail >&2) & exit 0`
+
+func TestDrainAfterCleanExitIsBoundedByBudgetAndKeepsReadOutput(t *testing.T) {
+	h := newHarness(t, writeFakeSSH(t, fakeSSHOK), func(c *Config) { c.DefaultTimeout = 250 * time.Millisecond })
+	start := time.Now()
+	res, err := h.p.Exec(context.Background(), localFence(), lateTailScript, nil)
+	if portKind(err) != ports.PortUnavailable || !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("res = %+v, err = %v; want timeout", res, err)
+	}
+	if elapsed := time.Since(start); elapsed >= time.Second {
+		t.Fatalf("returned after %v; budget is 250ms", elapsed)
+	}
+	if res.Stdout != "head" || res.Stderr != "ehead" {
+		t.Fatalf("read output lost: %+v", res)
+	}
+}
+
+func TestSuccessWaitsForEOFPastDrainTimeout(t *testing.T) {
+	h := newHarness(t, writeFakeSSH(t, fakeSSHOK), func(c *Config) {
+		c.DefaultTimeout = 3 * time.Second
+		c.DrainTimeout = 100 * time.Millisecond
+	})
+	res, err := h.p.Exec(context.Background(), localFence(), lateTailScript, nil)
+	if err != nil || res.Stdout != "headtail" || res.Stderr != "eheadetail" || res.StdoutTruncated || res.StderrTruncated {
+		t.Fatalf("res = %+v, err = %v; want complete output", res, err)
+	}
+}
+
+func TestCancelDuringDrainIsReportedAsCanceled(t *testing.T) {
+	h := newHarness(t, writeFakeSSH(t, fakeSSHOK), nil)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	time.AfterFunc(300*time.Millisecond, cancel)
+	start := time.Now()
+	res, err := h.p.Exec(ctx, localFence(), lateTailScript, nil)
+	if !errors.Is(err, context.Canceled) || portKind(err) != ports.PortUnavailable {
+		t.Fatalf("res = %+v, err = %v; want canceled", res, err)
+	}
+	if elapsed := time.Since(start); elapsed >= 1200*time.Millisecond || res.Stdout != "head" {
+		t.Fatalf("after %v res = %+v", elapsed, res)
+	}
+}
+
+func TestRemotePrivateWriteSupportsReadOnlyMode(t *testing.T) {
+	h := newHarness(t, writeFakeSSH(t, fakeSSHOK), nil)
+	dir := t.TempDir()
+	path := filepath.Join(dir, "secret")
+	for _, body := range []string{"first", "second"} {
+		if err := h.p.WritePrivateFile(context.Background(), gpuFence(), path, []byte(body), 0o400); err != nil {
+			t.Fatal(err)
+		}
+		st, err := os.Stat(path)
+		if err != nil || st.Mode().Perm() != 0o400 {
+			t.Fatalf("stat = %v, %v; want 0400", st, err)
+		}
+		if got, err := os.ReadFile(path); err != nil || string(got) != body {
+			t.Fatalf("content = %q, %v", got, err)
+		}
+	}
+	if entries, _ := os.ReadDir(dir); len(entries) != 1 {
+		t.Fatalf("temp files left behind: %d entries", len(entries))
+	}
+}

@@ -50,3 +50,12 @@ func TestSSHOptsProblemWhitelist(t *testing.T) {
 		}
 	}
 }
+
+func TestSSHOptKeysFoldASCIIOnly(t *testing.T) {
+	if why := SSHOptsProblem([]string{"-o", "CHECKHOSTIP=yes"}); why != "" {
+		t.Fatalf("ASCII case rejected: %s", why)
+	}
+	if why := SSHOptsProblem([]string{"-o", "Chec\u212aHostIP=yes"}); why == "" {
+		t.Fatal("Kelvin sign accepted as k")
+	}
+}

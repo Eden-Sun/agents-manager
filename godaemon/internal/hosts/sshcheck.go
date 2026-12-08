@@ -73,13 +73,23 @@ func sshOptionProblem(kv string) string {
 		key = kv[:i]
 		value = strings.TrimSpace(kv[i+1:])
 	}
-	if !sshOptKeys[strings.ToLower(key)] {
+	if !sshOptKeys[asciiLower(key)] {
 		return fmt.Sprintf("`-o %s` is not an allowed ssh option key (it could run a command or open a tunnel)", truncate40(key))
 	}
 	if value == "" || strings.HasPrefix(value, "-") {
 		return fmt.Sprintf("`-o %s` needs a value that does not start with `-`", key)
 	}
 	return ""
+}
+
+func asciiLower(s string) string {
+	b := []byte(s)
+	for i, c := range b {
+		if c >= 'A' && c <= 'Z' {
+			b[i] = c + ('a' - 'A')
+		}
+	}
+	return string(b)
 }
 
 func truncate40(s string) string {

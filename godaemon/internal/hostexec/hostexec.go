@@ -251,7 +251,7 @@ func privateWriteScript(p string, perm fs.FileMode) (string, error) {
 		"set -C\n" +
 		"t=\"$d/.am-put.$$\"\n" +
 		": > \"$t\" || { echo \"refusing: $t already exists\" >&2; exit 1; }\n" +
-		"chmod " + strconv.FormatUint(uint64(perm), 8) + " \"$t\" && cat >| \"$t\" && mv -f \"$t\" \"$p\" || { rm -f \"$t\"; exit 1; }\n", nil
+		"cat >| \"$t\" && chmod " + strconv.FormatUint(uint64(perm), 8) + " \"$t\" && mv -f \"$t\" \"$p\" || { rm -f \"$t\"; exit 1; }\n", nil
 }
 
 func isAbsRemote(p string) bool {
