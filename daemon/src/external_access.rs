@@ -192,6 +192,13 @@ pub(crate) fn client_peer(headers: &HeaderMap, connect: SocketAddr, secret: Opti
         .unwrap_or_else(unroutable_peer)
 }
 
+pub(crate) fn guarded_peer(path: &str, headers: &HeaderMap, connect: SocketAddr, secret: Option<&str>) -> SocketAddr {
+    if path == crate::internal_emit::PATH && !headers.contains_key(GATEWAY_ADDR_HEADER) {
+        return connect;
+    }
+    client_peer(headers, connect, secret)
+}
+
 fn is_local(peer: Option<SocketAddr>, headers: &HeaderMap) -> bool {
     peer.is_some_and(|peer| peer.ip().to_canonical().is_loopback())
         && headers
@@ -216,7 +223,7 @@ pub(crate) async fn guard(
     let peer = request
         .extensions()
         .get::<ConnectInfo<SocketAddr>>()
-        .map(|info| client_peer(request.headers(), info.0, gateway_secret()));
+        .map(|info| guarded_peer(request.uri().path(), request.headers(), info.0, gateway_secret()));
     let external = peer.is_some_and(|peer| !peer.ip().to_canonical().is_loopback())
         || request
             .headers()

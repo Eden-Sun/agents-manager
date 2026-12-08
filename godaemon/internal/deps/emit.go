@@ -38,6 +38,10 @@ func SetEmitter(e *Emitter) {
 	configuredEmitter.Store(e)
 }
 
+func CanEmit() bool {
+	return configuredEmitter.Load() != nil
+}
+
 func NewEmitter(upstream, secret string) (*Emitter, error) {
 	u, err := url.Parse(upstream)
 	if err != nil {

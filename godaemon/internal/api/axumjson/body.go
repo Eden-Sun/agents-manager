@@ -1,4 +1,4 @@
-package lineage
+package axumjson
 
 import (
 	"bytes"
@@ -13,9 +13,9 @@ import (
 
 const maxBody = 2 << 20
 
-type field struct {
-	dst      any
-	required bool
+type Field struct {
+	Dst      any
+	Required bool
 }
 
 func bufferBody(r *http.Request) ([]byte, bool) {
@@ -36,7 +36,7 @@ func jsonContentType(h http.Header) bool {
 	return mt == "application/json" || (strings.HasPrefix(mt, "application/") && strings.HasSuffix(mt, "+json"))
 }
 
-func decodeBody(r *http.Request, fields map[string]field) bool {
+func Decode(r *http.Request, fields map[string]Field) bool {
 	if !jsonContentType(r.Header) {
 		return false
 	}
@@ -44,7 +44,7 @@ func decodeBody(r *http.Request, fields map[string]field) bool {
 	return ok && decodeObject(raw, fields)
 }
 
-func decodeObject(raw []byte, fields map[string]field) bool {
+func decodeObject(raw []byte, fields map[string]Field) bool {
 	if !utf8.Valid(raw) || !json.Valid(raw) {
 		return false
 	}
@@ -62,12 +62,12 @@ func decodeObject(raw []byte, fields map[string]field) bool {
 		}
 		seen[key] = true
 		var value json.RawMessage
-		if dec.Decode(&value) != nil || !decodeValue(value, f.dst) {
+		if dec.Decode(&value) != nil || !decodeValue(value, f.Dst) {
 			return false
 		}
 	}
 	for key, f := range fields {
-		if f.required && !seen[key] {
+		if f.Required && !seen[key] {
 			return false
 		}
 	}

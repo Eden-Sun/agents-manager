@@ -1,6 +1,7 @@
 package main
 
 import (
+	"log/slog"
 	"net/http"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
@@ -31,4 +32,12 @@ func initAPI(dataDir string, upstream http.Handler) error {
 		Upstream:       upstream,
 	})
 	return nil
+}
+
+func initEmitter(upstream, secret string) {
+	e, err := deps.NewEmitter(upstream, secret)
+	if err != nil {
+		slog.Warn("WS emit 未啟用，會推事件的寫入路由轉給 Rust", "error", err)
+	}
+	deps.SetEmitter(e)
 }

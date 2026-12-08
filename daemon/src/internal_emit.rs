@@ -10,6 +10,8 @@ use serde_json::{json, Value};
 use std::net::SocketAddr;
 use std::sync::Arc;
 
+pub(crate) const PATH: &str = "/internal/emit";
+
 const KINDS: &[&str] = &[
     "draft_updated",
     "identity_prefs_changed",
@@ -113,6 +115,17 @@ mod tests {
         let mut forwarded = headers(Some(SECRET));
         forwarded.insert(GATEWAY_ADDR_HEADER, HeaderValue::from_static("100.64.0.9:5555"));
         assert_eq!(admit(loopback(), &forwarded, Some(SECRET)), Err(StatusCode::FORBIDDEN));
+    }
+
+    #[test]
+    fn the_router_guard_keeps_the_go_emitter_local() {
+        use crate::external_access::guarded_peer;
+        let direct = headers(Some(SECRET));
+        assert_eq!(guarded_peer(PATH, &direct, loopback(), Some(SECRET)), loopback());
+        assert!(!guarded_peer("/api/state", &direct, loopback(), Some(SECRET)).ip().is_loopback());
+        let mut forwarded = headers(Some(SECRET));
+        forwarded.insert(GATEWAY_ADDR_HEADER, HeaderValue::from_static("100.64.0.9:5555"));
+        assert_eq!(guarded_peer(PATH, &forwarded, loopback(), Some(SECRET)), "100.64.0.9:5555".parse::<SocketAddr>().unwrap());
     }
 
     #[tokio::test]

@@ -7,10 +7,10 @@ import (
 	"log/slog"
 	"net/http"
 	"strings"
-	"sync"
 	"unicode/utf8"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/apierr"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumjson"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 )
@@ -24,28 +24,6 @@ type call struct {
 
 type endpoint func(call) (body any, e *apierr.Error, forward bool)
 
-var writers struct {
-	sync.Mutex
-	byDir map[string]*sql.DB
-}
-
-func writePool(dataDir string) (*sql.DB, error) {
-	writers.Lock()
-	defer writers.Unlock()
-	if w := writers.byDir[dataDir]; w != nil {
-		return w, nil
-	}
-	w, err := db.OpenRW(dataDir)
-	if err != nil {
-		return nil, err
-	}
-	if writers.byDir == nil {
-		writers.byDir = map[string]*sql.DB{}
-	}
-	writers.byDir[dataDir] = w
-	return w, nil
-}
-
 func serve(ep endpoint) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		d := *deps.Current()
@@ -54,7 +32,7 @@ func serve(ep endpoint) http.Handler {
 			deps.Proxy(w, r)
 			return
 		}
-		rw, err := writePool(d.DataDir)
+		rw, err := db.SharedRW(d.DataDir)
 		if err != nil {
 			slog.Warn("lineage 寫入池開不起來，轉給 Rust", "error", err)
 			deps.Proxy(w, r)
@@ -120,12 +98,12 @@ func (c call) syncTokens(homes []string, session *Session) {
 }
 
 func decodeSession(r *http.Request) (b sessionBody, ok bool) {
-	ok = decodeBody(r, map[string]field{
-		"line": {dst: &b.Line}, "session_id": {dst: &b.SessionID}, "claim_id": {dst: &b.ClaimID},
-		"role": {dst: &b.Role}, "kind": {dst: &b.Kind}, "parent_session_id": {dst: &b.ParentSessionID},
-		"context_tokens": {dst: &b.ContextTokens}, "input_tokens": {dst: &b.InputTokens},
-		"cached_input_tokens": {dst: &b.CachedInputTokens}, "output_tokens": {dst: &b.OutputTokens},
-		"last_api_at": {dst: &b.LastAPIAt}, "head_sha": {dst: &b.HeadSHA}, "summary": {dst: &b.Summary},
+	ok = axumjson.Decode(r, map[string]axumjson.Field{
+		"line": {Dst: &b.Line}, "session_id": {Dst: &b.SessionID}, "claim_id": {Dst: &b.ClaimID},
+		"role": {Dst: &b.Role}, "kind": {Dst: &b.Kind}, "parent_session_id": {Dst: &b.ParentSessionID},
+		"context_tokens": {Dst: &b.ContextTokens}, "input_tokens": {Dst: &b.InputTokens},
+		"cached_input_tokens": {Dst: &b.CachedInputTokens}, "output_tokens": {Dst: &b.OutputTokens},
+		"last_api_at": {Dst: &b.LastAPIAt}, "head_sha": {Dst: &b.HeadSHA}, "summary": {Dst: &b.Summary},
 	})
 	return b, ok
 }
@@ -209,9 +187,9 @@ func advance(c call) (any, *apierr.Error, bool) {
 func claim(c call) (any, *apierr.Error, bool) {
 	var line, mode string
 	var backup, work *string
-	if !decodeBody(c.r, map[string]field{
-		"line": {&line, true}, "mode": {&mode, true},
-		"backup_session_id": {dst: &backup}, "work_session_id": {dst: &work},
+	if !axumjson.Decode(c.r, map[string]axumjson.Field{
+		"line": {Dst: &line, Required: true}, "mode": {Dst: &mode, Required: true},
+		"backup_session_id": {Dst: &backup}, "work_session_id": {Dst: &work},
 	}) {
 		return nil, nil, true
 	}
@@ -248,7 +226,7 @@ func (c call) claimID() (string, *apierr.Error) {
 
 func setWorkSession(c call) (any, *apierr.Error, bool) {
 	var work string
-	if !decodeBody(c.r, map[string]field{"work_session_id": {&work, true}}) {
+	if !axumjson.Decode(c.r, map[string]axumjson.Field{"work_session_id": {Dst: &work, Required: true}}) {
 		return nil, nil, true
 	}
 	if e := c.liveProject(); e != nil {
@@ -288,7 +266,7 @@ func abandon(c call) (any, *apierr.Error, bool) {
 
 func retire(c call) (any, *apierr.Error, bool) {
 	var sessionID string
-	if !decodeBody(c.r, map[string]field{"session_id": {&sessionID, true}}) {
+	if !axumjson.Decode(c.r, map[string]axumjson.Field{"session_id": {Dst: &sessionID, Required: true}}) {
 		return nil, nil, true
 	}
 	if e := c.liveProject(); e != nil {

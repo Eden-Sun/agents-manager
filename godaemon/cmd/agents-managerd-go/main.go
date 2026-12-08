@@ -74,6 +74,7 @@ func run(args []string) error {
 	if err := initAPI(*dataDir, up); err != nil {
 		return err
 	}
+	initEmitter(*upstream, os.Getenv("AM_GATEWAY_SECRET"))
 
 	srv := &http.Server{
 		Addr:              net.JoinHostPort("127.0.0.1", strconv.Itoa(*port)),
