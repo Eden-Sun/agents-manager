@@ -1,6 +1,7 @@
 package serdejson
 
 import (
+	"bytes"
 	"encoding/json"
 	"math"
 	"os"
@@ -14,14 +15,49 @@ type canonicalFixture struct {
 	Expected string `json:"expected"`
 }
 
+type f32Fixture struct {
+	Bits     uint32 `json:"bits"`
+	Expected string `json:"expected"`
+}
+
+type structMarshalFixture struct {
+	Ordered string `json:"ordered"`
+	Sorted  string `json:"sorted"`
+}
+
 type invalidFixture struct {
 	Name  string `json:"name"`
 	Input string `json:"input"`
 }
 
+type structFixtureInner struct {
+	Count int64  `json:"count"`
+	Label string `json:"label"`
+}
+
+type structFixtureCfg struct {
+	KeepWarm bool                 `json:"keep_warm"`
+	Name     string               `json:"name"`
+	Inner    structFixtureInner   `json:"inner"`
+	Items    []structFixtureInner `json:"items"`
+	RawBytes []byte               `json:"raw_bytes"`
+}
+
+type structUnmarshalFixture struct {
+	Name       string            `json:"name"`
+	Input      string            `json:"input"`
+	AllowOK    bool              `json:"allow_ok"`
+	AllowValue *structFixtureCfg `json:"allow_value"`
+	DenyOK     bool              `json:"deny_ok"`
+	DenyValue  *structFixtureCfg `json:"deny_value"`
+}
+
 type serdeFixtureBundle struct {
-	Canonical        []canonicalFixture `json:"canonical"`
-	InvalidUnmarshal []invalidFixture   `json:"invalid_unmarshal"`
+	Canonical        []canonicalFixture       `json:"canonical"`
+	F32Format        []f32Fixture             `json:"f32_format"`
+	StructMarshal    structMarshalFixture     `json:"struct_marshal"`
+	InvalidUnmarshal []invalidFixture         `json:"invalid_unmarshal"`
+	StructUnmarshal  []structUnmarshalFixture `json:"struct_unmarshal"`
 }
 
 func loadFixtures(t *testing.T) serdeFixtureBundle {
@@ -63,7 +99,67 @@ func TestNormalizeAndMarshalMatchRustFixturesByteForByte(t *testing.T) {
 	}
 }
 
-func TestUnmarshalRejectsTrailingGarbageAndInvalidJSON(t *testing.T) {
+func TestF32FormatMatchesRustFixtures(t *testing.T) {
+	bundle := loadFixtures(t)
+	if len(bundle.F32Format) == 0 {
+		t.Fatal("no f32 fixtures loaded")
+	}
+	for _, tc := range bundle.F32Format {
+		f := math.Float32frombits(tc.Bits)
+		got, err := MarshalString(f)
+		if err != nil {
+			t.Fatalf("bits=%08x: %v", tc.Bits, err)
+		}
+		if got != tc.Expected {
+			t.Fatalf("f32 bits=%08x (%g): got %s want %s", tc.Bits, f, got, tc.Expected)
+		}
+	}
+}
+
+func TestStructMarshalDeclarationOrderVsSorted(t *testing.T) {
+	bundle := loadFixtures(t)
+	type orderedSample struct {
+		ZFirst     int64              `json:"z_first"`
+		ABytes     []byte             `json:"a_bytes"`
+		MF32       float32            `json:"m_f32"`
+		BF64       float64            `json:"b_f64"`
+		CText      string             `json:"c_text"`
+		OptNone    *string            `json:"opt_none,omitempty"`
+		OptSome    *string            `json:"opt_some,omitempty"`
+		EmptyBytes []byte             `json:"empty_bytes"`
+		Nested     structFixtureInner `json:"nested"`
+	}
+	present := "present"
+	sample := orderedSample{
+		ZFirst:     7,
+		ABytes:     []byte{0, 1, 2, 255},
+		MF32:       1e12,
+		BF64:       1.0,
+		CText:      "x\u2028y\u2029z&<>",
+		OptNone:    nil,
+		OptSome:    &present,
+		EmptyBytes: []byte{},
+		Nested:     structFixtureInner{Count: 3, Label: "hi"},
+	}
+
+	gotOrdered, err := MarshalString(sample)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gotOrdered != bundle.StructMarshal.Ordered {
+		t.Fatalf("ordered mismatch\n got: %s\nwant: %s", gotOrdered, bundle.StructMarshal.Ordered)
+	}
+
+	gotSorted, err := MarshalSortedString(sample)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gotSorted != bundle.StructMarshal.Sorted {
+		t.Fatalf("sorted mismatch\n got: %s\nwant: %s", gotSorted, bundle.StructMarshal.Sorted)
+	}
+}
+
+func TestUnmarshalRejectsTrailingGarbageSurrogatesAndDeepNesting(t *testing.T) {
 	bundle := loadFixtures(t)
 	if len(bundle.InvalidUnmarshal) == 0 {
 		t.Fatal("no invalid_unmarshal fixtures loaded")
@@ -86,61 +182,104 @@ func TestUnmarshalRejectsTrailingGarbageAndInvalidJSON(t *testing.T) {
 	}
 }
 
-func TestMarshalStructSortsKeysAndNormalizesNestedValues(t *testing.T) {
-	type embedded struct {
-		B string `json:"b"`
+func equalStructCfg(a, b structFixtureCfg) bool {
+	if a.KeepWarm != b.KeepWarm || a.Name != b.Name || a.Inner != b.Inner {
+		return false
 	}
-	type sample struct {
-		Z     int             `json:"z"`
-		A     float64         `json:"a"`
-		Omit  string          `json:"omit,omitempty"`
-		Skip  string          `json:"-"`
-		Raw  json.RawMessage `json:"raw"`
-		Text string          `json:"text"`
-		embedded
+	if !bytes.Equal(a.RawBytes, b.RawBytes) {
+		return false
 	}
-	v := sample{
-		Z:        1,
-		A:        1.0,
-		Skip:     "ignored",
-		Raw:      json.RawMessage(`{"z":1.50,"a":1e5}`),
-		Text:     "x\u2028y\u2029z&<>",
-		embedded: embedded{B: "ok"},
+	if len(a.Items) != len(b.Items) {
+		return false
 	}
-	got, err := MarshalString(v)
-	if err != nil {
-		t.Fatal(err)
+	for i := range a.Items {
+		if a.Items[i] != b.Items[i] {
+			return false
+		}
 	}
-	want := "{\"a\":1.0,\"b\":\"ok\",\"raw\":{\"a\":100000.0,\"z\":1.5},\"text\":\"x\u2028y\u2029z&<>\",\"z\":1}"
-	if got != want {
-		t.Fatalf("struct marshal mismatch\n got: %s\nwant: %s", got, want)
+	return true
+}
+
+func TestStructUnmarshalMatchesRustFixtures(t *testing.T) {
+	bundle := loadFixtures(t)
+	if len(bundle.StructUnmarshal) == 0 {
+		t.Fatal("no struct_unmarshal fixtures loaded")
+	}
+	for _, tc := range bundle.StructUnmarshal {
+		t.Run(tc.Name, func(t *testing.T) {
+			var gotAllow structFixtureCfg
+			errAllow := UnmarshalString(tc.Input, &gotAllow)
+			if tc.AllowOK {
+				if errAllow != nil {
+					t.Fatalf("allow mode unexpected error: %v", errAllow)
+				}
+				if tc.AllowValue != nil && !equalStructCfg(gotAllow, *tc.AllowValue) {
+					t.Fatalf("allow mode mismatch\n got: %+v\nwant: %+v", gotAllow, *tc.AllowValue)
+				}
+			} else if errAllow == nil {
+				t.Fatalf("allow mode expected error, got %+v", gotAllow)
+			}
+
+			var gotDeny structFixtureCfg
+			errDeny := UnmarshalStringWithOptions(tc.Input, &gotDeny, UnmarshalOptions{DenyUnknownFields: true})
+			if tc.DenyOK {
+				if errDeny != nil {
+					t.Fatalf("deny mode unexpected error: %v", errDeny)
+				}
+				if tc.DenyValue != nil && !equalStructCfg(gotDeny, *tc.DenyValue) {
+					t.Fatalf("deny mode mismatch\n got: %+v\nwant: %+v", gotDeny, *tc.DenyValue)
+				}
+			} else if errDeny == nil {
+				t.Fatalf("deny mode expected error, got %+v", gotDeny)
+			}
+		})
 	}
 }
 
-func TestMarshalSpecialFloatsAndLargeInts(t *testing.T) {
+func TestMarshalSpecialFloatsLargeIntsAndBytes(t *testing.T) {
 	type nums struct {
-		Inf    float64 `json:"inf"`
-		MaxI64 int64   `json:"max_i64"`
-		MaxU64 uint64  `json:"max_u64"`
-		MinI64 int64   `json:"min_i64"`
-		NaN    float64 `json:"nan"`
-		NegInf float64 `json:"neg_inf"`
-		NegZ   float64 `json:"neg_z"`
+		Inf      float64 `json:"inf"`
+		MaxI64   int64   `json:"max_i64"`
+		MaxU64   uint64  `json:"max_u64"`
+		MinI64   int64   `json:"min_i64"`
+		NaN      float64 `json:"nan"`
+		NegInf   float64 `json:"neg_inf"`
+		NegZ     float64 `json:"neg_z"`
+		Bytes    []byte  `json:"bytes"`
+		NilBytes []byte  `json:"nil_bytes"`
 	}
 	got, err := MarshalString(nums{
-		Inf:    math.Inf(1),
-		MaxI64: math.MaxInt64,
-		MaxU64: math.MaxUint64,
-		MinI64: math.MinInt64,
-		NaN:    math.NaN(),
-		NegInf: math.Inf(-1),
-		NegZ:   math.Copysign(0, -1),
+		Inf:      math.Inf(1),
+		MaxI64:   math.MaxInt64,
+		MaxU64:   math.MaxUint64,
+		MinI64:   math.MinInt64,
+		NaN:      math.NaN(),
+		NegInf:   math.Inf(-1),
+		NegZ:     math.Copysign(0, -1),
+		Bytes:    []byte{1, 2},
+		NilBytes: nil,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := `{"inf":null,"max_i64":9223372036854775807,"max_u64":18446744073709551615,"min_i64":-9223372036854775808,"nan":null,"neg_inf":null,"neg_z":-0.0}`
+	want := `{"inf":null,"max_i64":9223372036854775807,"max_u64":18446744073709551615,"min_i64":-9223372036854775808,"nan":null,"neg_inf":null,"neg_z":-0.0,"bytes":[1,2],"nil_bytes":null}`
 	if got != want {
 		t.Fatalf("got %s want %s", got, want)
+	}
+}
+
+func TestStructUnmarshalMapValueEnforcesCaseAndDuplicates(t *testing.T) {
+	var m map[string]structFixtureInner
+	if err := UnmarshalString(`{"k":{"COUNT":9,"label":"ok"}}`, &m); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if m["k"].Count != 0 || m["k"].Label != "ok" {
+		t.Fatalf("case-mismatched key must be ignored: %+v", m["k"])
+	}
+	if err := UnmarshalStringWithOptions(`{"k":{"COUNT":9}}`, &m, UnmarshalOptions{DenyUnknownFields: true}); err == nil {
+		t.Fatal("expected unknown field error in map value struct")
+	}
+	if err := UnmarshalString(`{"k":{"count":1,"count":2}}`, &m); err == nil {
+		t.Fatal("expected duplicate field error in map value struct")
 	}
 }

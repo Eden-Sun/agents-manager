@@ -323,3 +323,21 @@ Go 入口（`server.New`）對 Rust 的 URI 解析器不收的 request target �
 ## 共用 kind 清單（`internal/kinds`）
 
 `ClaudeAPI`、`OpenAIAPI`、`APISQLList`（SQL 的 `IN` 清單）、`IsAPI`。`cacheclock` 與 `db` 共用同一份常數。
+
+## `serde_json` 位元組一致編解碼（`internal/serdejson`）
+
+凡需與 Rust `serde_json`（預設未開 `preserve_order` 與 `float_roundtrip`）保持位元組一致的持久化 JSON、雜湊輸入或結構反序列化，一律使用 `internal/serdejson`（不直接呼叫標準庫 `encoding/json`）：
+
+- **序列化入口分工**：
+  - `Marshal`／`MarshalString`：struct 保留**欄位宣告順序**（對應 Rust `serde_json::to_string(&s)`），map 依 UTF-8 字典序排序（對應 `BTreeMap`／`serde_json::Map`）。
+  - `MarshalSorted`／`MarshalSortedString`／`Normalize`：包含 struct 在內所有物件鍵一律排序（對應 Rust `serde_json::to_value(&s)` 再 `to_string`），適用於 DB canonical 比較（如 `db/apibot.go` 的 `encodeCanonical`）。
+- **解碼入口與嚴格規則**：
+  - `Unmarshal`／`UnmarshalString`／`DecodeAny` 與 `UnmarshalWithOptions`／`UnmarshalStringWithOptions`（`UnmarshalOptions{DenyUnknownFields}` 對應 `#[serde(deny_unknown_fields)]`）。
+  - 拒絕尾端垃圾、孤立 UTF-16 surrogate、超過 127 層（第 128 層起）巢狀結構；解碼到 struct 時鍵名**大小寫精確比對**，且已知欄位重複一律報錯。
+  - 浮點解析對齊 `serde_json` 預設的 `u64` 尾數乘除 10 冪演算法；輸出時 `f32` 在指數 `-6..=12`、`f64` 在 `-5..=15` 使用固定小數點記法；`[]byte` 輸出／解碼為數字陣列 `[1,2]`（對應 `Vec<u8>`）。
+- **struct 撰寫守則**：
+  - 每個序列化欄位都必須寫明確的 `json:"..."` tag，否則鍵名會成為 Go 的 `PascalCase`。
+  - nil slice／map 會輸出 `null`（Rust 的 `Vec`／`HashMap` 是 `[]`／`{}`）；非 `Option` 集合在序列化前須初始化為空切片／空 map，對應 Rust `Option<T>` 才使用指標。
+  - `omitempty` 只用來對應 Rust 的 `#[serde(skip_serializing_if = "...")]`；沒有該屬性的欄位誤加 `omitempty` 會吃掉 `0`、`false`、`""`。`Option<T>` 搭配 `skip_serializing_if = "Option::is_none"` 時用指標加 `omitempty`。
+  - 不要使用 `,string` tag 模擬 Rust 字串化；`time.Time` 格式與 Rust 不同，序列化前一律先格式化成目標字串（如 `db.IsoIn`／RFC3339）。
+

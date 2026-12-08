@@ -3,11 +3,9 @@ package serdejson
 import (
 	"bytes"
 	"encoding"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"math"
 	"reflect"
 	"sort"
@@ -20,7 +18,14 @@ var (
 	textMarshalerType = reflect.TypeOf((*encoding.TextMarshaler)(nil)).Elem()
 	rawMessageType    = reflect.TypeOf(json.RawMessage(nil))
 	jsonNumberType    = reflect.TypeOf(json.Number(""))
+	pow10Table        [309]float64
 )
+
+func init() {
+	for i := range pow10Table {
+		pow10Table[i], _ = strconv.ParseFloat("1e"+strconv.Itoa(i), 64)
+	}
+}
 
 func WriteString(buf *bytes.Buffer, s string) {
 	buf.WriteByte('"')
@@ -54,7 +59,7 @@ func WriteString(buf *bytes.Buffer, s string) {
 
 func Marshal(v any) ([]byte, error) {
 	var buf bytes.Buffer
-	if err := encodeValue(&buf, reflect.ValueOf(v)); err != nil {
+	if err := encodeValue(&buf, reflect.ValueOf(v), false); err != nil {
 		return nil, err
 	}
 	return buf.Bytes(), nil
@@ -68,41 +73,31 @@ func MarshalString(v any) (string, error) {
 	return string(b), nil
 }
 
+func MarshalSorted(v any) ([]byte, error) {
+	var buf bytes.Buffer
+	if err := encodeValue(&buf, reflect.ValueOf(v), true); err != nil {
+		return nil, err
+	}
+	return buf.Bytes(), nil
+}
+
+func MarshalSortedString(v any) (string, error) {
+	b, err := MarshalSorted(v)
+	if err != nil {
+		return "", err
+	}
+	return string(b), nil
+}
+
 func Normalize(raw []byte) ([]byte, error) {
 	var parsed any
 	if err := Unmarshal(raw, &parsed); err != nil {
 		return nil, err
 	}
-	return Marshal(parsed)
+	return MarshalSorted(parsed)
 }
 
-func Unmarshal(data []byte, v any) error {
-	dec := json.NewDecoder(bytes.NewReader(data))
-	if _, ok := v.(*any); ok {
-		dec.UseNumber()
-	}
-	if err := dec.Decode(v); err != nil {
-		return err
-	}
-	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
-		return errors.New("trailing data after JSON value")
-	}
-	return nil
-}
-
-func UnmarshalString(raw string, v any) error {
-	return Unmarshal([]byte(raw), v)
-}
-
-func DecodeAny(raw string) (any, error) {
-	var out any
-	if err := UnmarshalString(raw, &out); err != nil {
-		return nil, err
-	}
-	return out, nil
-}
-
-func encodeValue(buf *bytes.Buffer, rv reflect.Value) error {
+func encodeValue(buf *bytes.Buffer, rv reflect.Value, sortStruct bool) error {
 	if !rv.IsValid() {
 		buf.WriteString("null")
 		return nil
@@ -113,7 +108,7 @@ func encodeValue(buf *bytes.Buffer, rv reflect.Value) error {
 			return nil
 		}
 		if rv.Kind() == reflect.Pointer && rv.Type() != rawMessageType {
-			if handled, err := tryCustomMarshaler(buf, rv); handled || err != nil {
+			if handled, err := tryCustomMarshaler(buf, rv, sortStruct); handled || err != nil {
 				return err
 			}
 		}
@@ -130,14 +125,14 @@ func encodeValue(buf *bytes.Buffer, rv reflect.Value) error {
 		if err := Unmarshal(raw, &parsed); err != nil {
 			return err
 		}
-		return encodeValue(buf, reflect.ValueOf(parsed))
+		return encodeValue(buf, reflect.ValueOf(parsed), sortStruct)
 	}
 
 	if rv.Type() == jsonNumberType {
 		return encodeJSONNumber(buf, rv.String())
 	}
 
-	if handled, err := tryCustomMarshaler(buf, rv); handled || err != nil {
+	if handled, err := tryCustomMarshaler(buf, rv, sortStruct); handled || err != nil {
 		return err
 	}
 
@@ -156,7 +151,11 @@ func encodeValue(buf *bytes.Buffer, rv reflect.Value) error {
 		buf.WriteString(strconv.FormatUint(rv.Uint(), 10))
 		return nil
 	case reflect.Float32:
-		writeSerdeFloat(buf, float64(float32(rv.Float())), 32)
+		bits := 32
+		if sortStruct {
+			bits = 64
+		}
+		writeSerdeFloat(buf, float64(float32(rv.Float())), bits)
 		return nil
 	case reflect.Float64:
 		writeSerdeFloat(buf, rv.Float(), 64)
@@ -169,21 +168,17 @@ func encodeValue(buf *bytes.Buffer, rv reflect.Value) error {
 			buf.WriteString("null")
 			return nil
 		}
-		if rv.Type().Elem().Kind() == reflect.Uint8 {
-			WriteString(buf, base64.StdEncoding.EncodeToString(rv.Bytes()))
-			return nil
-		}
-		return encodeSequence(buf, rv)
+		return encodeSequence(buf, rv, sortStruct)
 	case reflect.Array:
-		return encodeSequence(buf, rv)
+		return encodeSequence(buf, rv, sortStruct)
 	case reflect.Map:
 		if rv.IsNil() {
 			buf.WriteString("null")
 			return nil
 		}
-		return encodeMap(buf, rv)
+		return encodeMap(buf, rv, sortStruct)
 	case reflect.Struct:
-		return encodeStruct(buf, rv)
+		return encodeStruct(buf, rv, sortStruct)
 	case reflect.Invalid, reflect.Complex64, reflect.Complex128, reflect.Chan, reflect.Func, reflect.Interface, reflect.Pointer, reflect.UnsafePointer:
 		return fmt.Errorf("serdejson: unsupported type %s", rv.Type())
 	default:
@@ -191,7 +186,7 @@ func encodeValue(buf *bytes.Buffer, rv reflect.Value) error {
 	}
 }
 
-func tryCustomMarshaler(buf *bytes.Buffer, rv reflect.Value) (bool, error) {
+func tryCustomMarshaler(buf *bytes.Buffer, rv reflect.Value, sortStruct bool) (bool, error) {
 	if rv.Type() == rawMessageType {
 		return false, nil
 	}
@@ -208,7 +203,7 @@ func tryCustomMarshaler(buf *bytes.Buffer, rv reflect.Value) (bool, error) {
 		if err := Unmarshal(raw, &parsed); err != nil {
 			return true, err
 		}
-		return true, encodeValue(buf, reflect.ValueOf(parsed))
+		return true, encodeValue(buf, reflect.ValueOf(parsed), sortStruct)
 	}
 	if rv.CanAddr() && reflect.PointerTo(rv.Type()).Implements(jsonMarshalerType) {
 		raw, err := rv.Addr().Interface().(json.Marshaler).MarshalJSON()
@@ -219,7 +214,7 @@ func tryCustomMarshaler(buf *bytes.Buffer, rv reflect.Value) (bool, error) {
 		if err := Unmarshal(raw, &parsed); err != nil {
 			return true, err
 		}
-		return true, encodeValue(buf, reflect.ValueOf(parsed))
+		return true, encodeValue(buf, reflect.ValueOf(parsed), sortStruct)
 	}
 	if rv.Type().Implements(textMarshalerType) {
 		if rv.Kind() == reflect.Pointer && rv.IsNil() {
@@ -244,14 +239,14 @@ func tryCustomMarshaler(buf *bytes.Buffer, rv reflect.Value) (bool, error) {
 	return false, nil
 }
 
-func encodeSequence(buf *bytes.Buffer, rv reflect.Value) error {
+func encodeSequence(buf *bytes.Buffer, rv reflect.Value, sortStruct bool) error {
 	buf.WriteByte('[')
 	n := rv.Len()
 	for i := 0; i < n; i++ {
 		if i > 0 {
 			buf.WriteByte(',')
 		}
-		if err := encodeValue(buf, rv.Index(i)); err != nil {
+		if err := encodeValue(buf, rv.Index(i), sortStruct); err != nil {
 			return err
 		}
 	}
@@ -264,7 +259,7 @@ type mapEntry struct {
 	val reflect.Value
 }
 
-func encodeMap(buf *bytes.Buffer, rv reflect.Value) error {
+func encodeMap(buf *bytes.Buffer, rv reflect.Value, sortStruct bool) error {
 	entries := make([]mapEntry, 0, rv.Len())
 	iter := rv.MapRange()
 	for iter.Next() {
@@ -284,7 +279,7 @@ func encodeMap(buf *bytes.Buffer, rv reflect.Value) error {
 		}
 		WriteString(buf, e.key)
 		buf.WriteByte(':')
-		if err := encodeValue(buf, e.val); err != nil {
+		if err := encodeValue(buf, e.val, sortStruct); err != nil {
 			return err
 		}
 	}
@@ -324,13 +319,20 @@ type structFieldEntry struct {
 	asString  bool
 	tagged    bool
 	depth     int
+	order     int
 }
 
-func encodeStruct(buf *bytes.Buffer, rv reflect.Value) error {
+func encodeStruct(buf *bytes.Buffer, rv reflect.Value, sortStruct bool) error {
 	fields := collectStructFields(rv)
-	sort.Slice(fields, func(i, j int) bool {
-		return fields[i].name < fields[j].name
-	})
+	if sortStruct {
+		sort.Slice(fields, func(i, j int) bool {
+			return fields[i].name < fields[j].name
+		})
+	} else {
+		sort.Slice(fields, func(i, j int) bool {
+			return fields[i].order < fields[j].order
+		})
+	}
 	buf.WriteByte('{')
 	written := 0
 	for _, f := range fields {
@@ -344,12 +346,12 @@ func encodeStruct(buf *bytes.Buffer, rv reflect.Value) error {
 		buf.WriteByte(':')
 		if f.asString {
 			var sub bytes.Buffer
-			if err := encodeValue(&sub, f.val); err != nil {
+			if err := encodeValue(&sub, f.val, sortStruct); err != nil {
 				return err
 			}
 			WriteString(buf, sub.String())
 		} else {
-			if err := encodeValue(buf, f.val); err != nil {
+			if err := encodeValue(buf, f.val, sortStruct); err != nil {
 				return err
 			}
 		}
@@ -361,6 +363,7 @@ func encodeStruct(buf *bytes.Buffer, rv reflect.Value) error {
 
 func collectStructFields(rv reflect.Value) []structFieldEntry {
 	byName := map[string]structFieldEntry{}
+	seq := 0
 	var walk func(v reflect.Value, depth int)
 	walk = func(v reflect.Value, depth int) {
 		t := v.Type()
@@ -407,7 +410,9 @@ func collectStructFields(rv reflect.Value) []structFieldEntry {
 				asString:  opts.asString,
 				tagged:    tagged,
 				depth:     depth,
+				order:     seq,
 			}
+			seq++
 			if prev, exists := byName[name]; exists {
 				if cand.depth < prev.depth || (cand.depth == prev.depth && cand.tagged && !prev.tagged) {
 					byName[name] = cand
@@ -485,12 +490,170 @@ func encodeJSONNumber(buf *bytes.Buffer, s string) error {
 			return nil
 		}
 	}
-	f, err := strconv.ParseFloat(s, 64)
+	f, err := parseSerdeFloat(s)
 	if err != nil {
-		return fmt.Errorf("serdejson: invalid number %q: %w", s, err)
+		return err
 	}
 	writeSerdeFloat(buf, f, 64)
 	return nil
+}
+
+func u64Mul10AddOverflow(a, digit uint64) bool {
+	const maxDiv10 = math.MaxUint64 / 10
+	const maxMod10 = math.MaxUint64 % 10
+	return a >= maxDiv10 && (a > maxDiv10 || digit > maxMod10)
+}
+
+func i32Mul10AddOverflow(a, digit int32) bool {
+	const maxDiv10 = math.MaxInt32 / 10
+	const maxMod10 = math.MaxInt32 % 10
+	return a >= maxDiv10 && (a > maxDiv10 || digit > maxMod10)
+}
+
+func parseSerdeFloat(s string) (float64, error) {
+	if s == "" {
+		return 0, errors.New("serdejson: empty float")
+	}
+	i := 0
+	n := len(s)
+	positive := true
+	if s[i] == '-' {
+		positive = false
+		i++
+		if i >= n {
+			return 0, fmt.Errorf("serdejson: invalid number %q", s)
+		}
+	}
+	var sig uint64
+	var exp int32
+	if s[i] == '0' {
+		i++
+		if i < n && s[i] >= '0' && s[i] <= '9' {
+			return 0, fmt.Errorf("serdejson: invalid number %q", s)
+		}
+	} else if s[i] >= '1' && s[i] <= '9' {
+		sig = uint64(s[i] - '0')
+		i++
+		intOverflow := false
+		for i < n && s[i] >= '0' && s[i] <= '9' {
+			d := uint64(s[i] - '0')
+			if intOverflow || u64Mul10AddOverflow(sig, d) {
+				intOverflow = true
+				exp++
+			} else {
+				sig = sig*10 + d
+			}
+			i++
+		}
+	} else {
+		return 0, fmt.Errorf("serdejson: invalid number %q", s)
+	}
+
+	if i < n && s[i] == '.' {
+		i++
+		fracDigits := 0
+		decOverflow := false
+		for i < n && s[i] >= '0' && s[i] <= '9' {
+			d := uint64(s[i] - '0')
+			fracDigits++
+			if !decOverflow {
+				if u64Mul10AddOverflow(sig, d) {
+					decOverflow = true
+				} else {
+					sig = sig*10 + d
+					exp--
+				}
+			}
+			i++
+		}
+		if fracDigits == 0 {
+			return 0, fmt.Errorf("serdejson: invalid number %q", s)
+		}
+	}
+
+	if i < n && (s[i] == 'e' || s[i] == 'E') {
+		i++
+		posExp := true
+		if i < n && (s[i] == '+' || s[i] == '-') {
+			posExp = s[i] == '+'
+			i++
+		}
+		if i >= n || s[i] < '0' || s[i] > '9' {
+			return 0, fmt.Errorf("serdejson: invalid number %q", s)
+		}
+		var e int32
+		expOverflow := false
+		for i < n && s[i] >= '0' && s[i] <= '9' {
+			d := int32(s[i] - '0')
+			if expOverflow || i32Mul10AddOverflow(e, d) {
+				expOverflow = true
+			} else {
+				e = e*10 + d
+			}
+			i++
+		}
+		if expOverflow {
+			if sig != 0 && posExp {
+				return 0, fmt.Errorf("serdejson: number out of range %q", s)
+			}
+			if positive {
+				return 0.0, nil
+			}
+			return math.Copysign(0, -1), nil
+		}
+		if posExp {
+			if exp > 0 && e > math.MaxInt32-exp {
+				exp = math.MaxInt32
+			} else {
+				exp += e
+			}
+		} else {
+			if exp < 0 && -e < math.MinInt32-exp {
+				exp = math.MinInt32
+			} else {
+				exp -= e
+			}
+		}
+	}
+
+	if i != n {
+		return 0, fmt.Errorf("serdejson: invalid number %q", s)
+	}
+	return serdeF64FromParts(positive, sig, exp, s)
+}
+
+func serdeF64FromParts(positive bool, sig uint64, exp int32, raw string) (float64, error) {
+	f := float64(sig)
+	for {
+		absExp := int64(exp)
+		if absExp < 0 {
+			absExp = -absExp
+		}
+		if absExp < int64(len(pow10Table)) {
+			pow := pow10Table[absExp]
+			if exp >= 0 {
+				f *= pow
+				if math.IsInf(f, 0) {
+					return 0, fmt.Errorf("serdejson: number out of range %q", raw)
+				}
+			} else {
+				f /= pow
+			}
+			break
+		}
+		if f == 0 {
+			break
+		}
+		if exp >= 0 {
+			return 0, fmt.Errorf("serdejson: number out of range %q", raw)
+		}
+		f /= 1e308
+		exp += 308
+	}
+	if positive {
+		return f, nil
+	}
+	return -f, nil
 }
 
 func writeSerdeFloat(buf *bytes.Buffer, f float64, bitSize int) {
@@ -512,7 +675,12 @@ func writeSerdeFloat(buf *bytes.Buffer, f float64, bitSize int) {
 	exp, _ := strconv.Atoi(sci[eIdx+1:])
 	digits := strings.ReplaceAll(mantissa, ".", "")
 
-	if exp >= -5 && exp <= 15 {
+	minFixed, maxFixed := -5, 15
+	if bitSize == 32 {
+		minFixed, maxFixed = -6, 12
+	}
+
+	if exp >= minFixed && exp <= maxFixed {
 		if exp >= 0 {
 			intLen := exp + 1
 			if intLen >= len(digits) {

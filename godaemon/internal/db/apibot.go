@@ -1111,7 +1111,7 @@ func normalizeJSON(v any) (any, string, error) {
 }
 
 func encodeCanonical(v any) (string, error) {
-	return serdejson.MarshalString(v)
+	return serdejson.MarshalSortedString(v)
 }
 
 func decodeJSON(raw string) (any, error) {
