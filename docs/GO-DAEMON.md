@@ -766,7 +766,7 @@ svg_check 以同樣方式對拍：Rust `check_bytes` 的原檔（編譯成獨立
 | `spawn_hints::extract_pane_ids` | `internal/spawnhints.ExtractPaneIDs` | 寫入端見下表 |
 | `lifecycle::screen::grok_limit_hit_line` | `internal/lifecycle/screen.GrokLimitHitLine` | |
 
-狀態機部分需要先移植（Go 尚無）：`turn_controller`（收尾 CAS；切單表排在 P3-2p，而 2p 相依本單）、`fence`、`hook_inbox::accept`、`turn_close`、`agy_busy`、`resume_context`、`agy_support` 的 statusLine、`agy_insert::confirm_by_input`、`compaction::record`、`transcript_user_text`／`starter_origin_at`、`claude_child_log::is_cli_echo`、`relay_watch::sender_turn_at`、`poller::insert_external_turn`、`codex_session_log`。`remember_prompt`／`prompt_of_turn`、`terminal_interrupted`、`settle_interrupt_echo` 已在 `lifecycle/stop`（P3-2n）。本機 spool 重放另需 `ports.LocalFS` 的追加寫入與 `hook_cmd::lock_spool_dir` 的目錄鎖。
+狀態機部分需要先移植（Go 尚無）：`turn_controller` 完整版與 `fence`（P3-0o）、`agy_support` 的 statusLine、`agy_insert::confirm_by_input`（`agy_insert` 的記憶體帳清理同單）。`remember_prompt`／`prompt_of_turn`、`terminal_interrupted`、`settle_interrupt_echo` 已在 `lifecycle/stop`（P3-2n）。本機 spool 重放另需 `ports.LocalFS` 的追加寫入與 `hook_cmd::lock_spool_dir` 的目錄鎖。
 
 ### 狀態機相依模組（P3-2o 第二批）
 
@@ -779,6 +779,19 @@ svg_check 以同樣方式對拍：Rust `check_bytes` 的原檔（編譯成獨立
 | `transcript_read` | `internal/transcriptread`＋`ports.LocalFS.OpenRegular`／`Canonicalize` | `TranscriptRoots` trait→`Roots`；golden trace 不移植 |
 
 三個記憶體帳（`Tracker`／`Store`）在組裝端各只能建一份。`spawn_claims` 的 v65 回填屬 schema migration，仍只在 Rust。
+
+### 狀態機相依模組（P3-2o 第三批）
+
+| Rust | Go | 說明 |
+|---|---|---|
+| `am-base::hook_inbox`（`dedupe_key`、`accept`、`pending*`、`mark_*`、`prune`） | `internal/hookinbox.Inbox` | 舊鍵比對與寫入同一筆交易；`migrate` 不移植 |
+| `turn_close` | `internal/lifecycle/turnclose` | 宿主動作走 `ports.TurnCloseServices` |
+| `poller::insert_external_turn`、`relay_watch::sender_turn_at` | `turnclose.InsertExternalTurn`／`SenderTurnAt` | |
+| `lifecycle::agy_busy` | `internal/lifecycle/agybusy.Tracker` | 兩張全域表併成一把鎖；組裝端只建一份 |
+| `lifecycle::resume_context` | `internal/lifecycle/resumecontext` | |
+| `compaction::record`、`codex_screen_note` | `internal/lifecycle/compaction.Recorder` | 純解析仍在 `lifecycle/classify` |
+| `delivery::transcript_user_text`、`claude_child_log::is_cli_echo`、`transcript_origin`、`delivery::codex_session_log` | `internal/transcriptread` | `lifecycle/stop` 改用同一支 `UserText` |
+| `login_prompt::is_auth_failure_line`、`agy_screen::is_busy` | `internal/loginline`、`agyscreen.IsBusy` | |
 
 ## P3 額度 runner 純邏輯（P3-4k，`internal/runners/quota`）
 
