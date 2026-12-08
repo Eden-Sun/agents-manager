@@ -601,6 +601,7 @@ Go 入口（`server.New`）對 Rust 的 URI 解析器不收的 request target �
 | `portal_ooxml.rs::valid_for` | `ValidFor` | 只讀 ZIP central directory，逐欄位對應 Rust（旗標白名單、ZIP64 extra 拒絕、重疊本地項目拒絕、4096 項與 1 MiB central 上限、512 MiB 未壓縮上限）。`MaxUpload`（25 MiB）與 `portal::MAX_UPLOAD` 同值，portal 移植時共用這個常數 |
 | `folder.rs`（政策與路徑） | `FolderRoot`、`RemoteFolderRoot`、`CheckNewFolderName`、`UnsafeFolderReason`、`CheckExistingFolder`、`ValidateWorkspacePath`、`DaemonOwnedWorkspace` | 路徑比對一律以元件（component）為單位，對齊 Rust `Path::starts_with`／`parent`／`file_name`；`CreateNewFolder`（`folder_unix.go`）0700、同名 409 `folder_exists`；非 unix 回 `unsupported_on_windows`（fail closed）。`expandHome` 與 `tools`／`lifecycle/setup` 各一份複本，待 P3-0i 合併 |
 | `folder.rs::instructions`、`folder.rs::ensure_inbox`、`folder.rs::read_md` | `Instructions`、`EnsureInbox`（`folder_bound_unix.go`） | 全部檔案操作走 `internal/fsbound`：`OpenBoundDir`／`OpenBoundFile`／`OpenEntry`（每一層 `O_NOFOLLOW`，非一般檔不讀）、`ReadDirBound`、`MakeNewDir`（`mkdirat` 0700；已存在改走 `OpenDirEntry`，對齊 Rust `create_bound_child` 的 EEXIST 分支）。記憶檔排序（`MEMORY.md` 先、其餘字典序）、上限（每檔 32 KiB、總計 96 KiB、記憶最多 64 個）、截斷停在完整 UTF-8 字元、非 UTF-8 或空白檔略過，全部照 Rust。`EnsureInbox` 資料夾不存在就失敗（`fs.ErrNotExist`），不重建。非 unix：`EnsureInbox` 回 `unsupported_on_windows`，`Instructions` 回空字串（不載入指示，fail closed） |
+| `svg_check.rs`（well-formed 檢核，SPEC §20） | `CheckSVG`、`CheckSVGBytes`、`SvgReminder`、`SvgRequestID`、`SvgVersionFingerprint`、`SvgTracker`（`Claim`／`MarkBroken`／`MarkHealthy`／`Forget`／`PlanCheck`） | 不是 script／事件屬性／外部參照／foreignObject 的安全過濾（Rust 沒有那些規則，Go 也不加）。quick-xml 0.41 的 reader 子集自寫在 `svgxml.go`：文字與 `&` 參照、標籤與屬性迭代器（`AttrError` 各種位置與訊息）、結束標籤名稱比對、PI／註解／CDATA、DOCTYPE 內部子集狀態機、BOM（位置不計 BOM，與 Rust 一致）。錯誤位置與訊息以 golden 表逐位元組對齊 |
 | `store.rs`（表操作） | `RestrictedWorkspace`、`Profiles`、`SharedIDs`、`InsertShareBot`、`DeleteRestricted`、`QueueKeep`、`PendingKeeps`、`SettleKeep`、`ForgetKeep`、`NoteKeepFailure`、`HostOfBot`、`IsActiveShare`、`Share`、`IsTrusted`、`SetAllowEmbed`、`EmbedAllowed`、`NewToken`、`TokenHash`、`TokenShapeOK`、`SetShareEnabled`、`EnableShare`、`RotateShare`、`DisableShare`、`ResolveShare`、`TouchShare`、`RevokeBot`、`ProjectShareIDs`、`RevokeProject` | 讀走 `CoreStore.Read`，寫走 `CoreStore.Write`（交易內只用傳入的 `q`）。`SetShareEnabled` 的交易語意照 Rust（初次開啟失敗整段回滾，不留公開 token）。`RacePoint` 是測試接縫（對應 `race_point::hit`），正式路徑為 nil |
 
 ### 與 Rust 的已知差異
@@ -632,16 +633,34 @@ Go 入口（`server.New`）對 Rust 的 URI 解析器不收的 request target �
 | `folder::tests::oversized_instruction_and_memory_files_load_their_first_32k_with_a_note` | `TestOversizedInstructionAndMemoryFilesLoadTheirFirst32kWithANote` |
 | `remote_fs_tests::ensure_inbox_normal_and_folder_missing`（本機資料夾版） | `TestEnsureInboxNormalAndFolderMissing` |
 | `remote_fs_tests::ensure_inbox_symlink_is_untrusted`（本機資料夾版） | `TestEnsureInboxSymlinkIsUntrusted` |
+| `svg_check::tests::the_real_case_missing_space_between_attributes_is_caught_with_line_and_column` | `TestSvgTheRealCaseMissingSpaceBetweenAttributesIsCaughtWithLineAndColumn` |
+| `svg_check::tests::well_formed_svgs_pass` | `TestSvgWellFormedSVGsPass` |
+| `svg_check::tests::invalid_utf8_bytes_are_caught_even_when_the_lossy_text_is_well_formed` | `TestSvgInvalidUTF8BytesAreCaughtEvenWhenTheLossyTextIsWellFormed` |
+| `svg_check::tests::invalid_utf8_with_utf8_encoding_declaration_is_still_caught` | `TestSvgInvalidUTF8WithUTF8EncodingDeclarationIsStillCaught` |
+| `svg_check::tests::valid_utf8_bytes_go_through_the_xml_check_unchanged` | `TestSvgValidUTF8BytesGoThroughTheXMLCheckUnchanged` |
+| `svg_check::tests::other_shapes_quick_xml_lets_through_are_caught` | `TestSvgOtherShapesQuickXMLLetThroughAreCaught` |
+| `svg_check::tests::numeric_character_references_must_name_xml_characters` | `TestSvgNumericCharacterReferencesMustNameXMLCharacters` |
+| `svg_check::tests::a_bare_ampersand_in_an_attribute_value_is_caught` | `TestSvgABareAmpersandInAnAttributeValueIsCaught` |
+| `svg_check::tests::the_same_error_on_the_same_file_has_one_request_id` | `TestSvgTheSameErrorOnTheSameFileHasOneRequestID` |
+| `svg_check::tests::version_fingerprint_tracks_file_metadata_episode_and_contents` | `TestSvgVersionFingerprintTracksFileMetadataEpisodeAndContents` |
+| （新增，Rust 無對應）episode 世代與 claim／PlanCheck 語意 | `TestSvgEpisodeGenerationAdvancesOnlyAfterARepair`、`TestSvgClaimSkipsTheSameVersionAndPlanCheckFiltersSVGs`、`TestSvgCheckGoldenTable` |
 
 `store.rs` 沒有自己的 Rust 測試（行為由 portal／share 測試間接釘住）；Go 的 `store_test.go` 依 Rust 文件註解釘住下列行為：token 形狀與雜湊、重複開啟不重發 token、重產使舊連結失效、關閉後不可解析、`allow_embed` 只對信任分享生效、已刪 bot／專案不可解析、專案刪除回傳並撤銷連結、保留佇列的 seq 只結清同一版。
+
+### svg_check 的已知差異
+
+- `mtime`／`ctime` 以 `int64` 奈秒傳入（Rust 為 `i128`）：可表示 1678–2262 年；之外的時間戳在 Go 端會截斷。檔案系統實際不會有這個範圍的時間戳。
+- `check_file`、`spawn_check` 未移植：需要 outbox 讀檔（`remote_site`、`share_file_read_with_limit`）、`turns` 去重查詢與 `remind_bot`（以 daemon 名義送後台訊息）。Go 端目前只有純函式與 `SvgTracker`；接線留給 portal／outbox 單。
+- `PlanCheck` 的大小以 `*int64` 表示（nil＝Rust 的 `size` 缺欄位，即 -1）。
 
 ### 差分驗證（未提交）
 
 OOXML 與 multipart 各以 Rust 原函式（直接編譯 `portal_ooxml.rs`、`multipart.rs` 原檔）對拍：隨機變異 ZIP（改欄位、截斷、插入、重複）10 萬例、multipart 4 萬例，判定與輸出位元組全部一致。對拍程式不入庫（需要 Rust 工具鏈），以備後續單重跑。
 
+svg_check 以同樣方式對拍：Rust `check_bytes` 的原檔（編譯成獨立小程式）與 Go 對同一批位元組輸入，共 7 萬例（隨機變異）加上手寫邊角，錯誤的行、欄、訊息全部一致。固定對照表存於 `internal/share/core/testdata/svg_check_golden.tsv`（604 列：手寫 204 例含 Rust 測試輸入，隨機變異 400 例），由 `TestSvgCheckGoldenTable` 逐列比對。
+
 ### 未移植（停下回報）
 
-- `svg_check.rs`（分享頁 SVG 檢核）：`check` 依賴 quick-xml 0.41 的 reader 狀態機（錯誤位置、GeneralRef、DOCTYPE 內部子集）。要逐位元組對齊需要移植 reader，獨立成單；`version_fingerprint`、`request_id`、`reminder`、單檔 episode 追蹤也一併歸那一單。
 - `budget.rs`：本機量測與快取可獨立，但 `sweep`、`refresh`、`place_of` 依賴遠端 site 與 `remote_fs`（P3-5 後段）與 outbox `tree_usage`，整單停下。
 - `portal_upload_tests` 的 classify 部分與 `portal.rs` 其餘：屬 portal 單。
 - `portal::clean_upload_name`：`FilePart` 回的檔名尚未清理，必須由 portal 單接上（上傳檔名的清理與儲存名決定在 portal 層完成）；本單不實作。
