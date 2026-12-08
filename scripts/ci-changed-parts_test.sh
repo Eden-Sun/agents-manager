@@ -54,7 +54,7 @@ check "daemon go" "crates/am-base/src/shim_refresh.rs"
 check "daemon ops" "scripts/ops/fixtures/patrol-runtime.json"
 check "ops" "scripts/ops/README.md"
 check "ops" "scripts/ops/browser-gc-task.md"
-check "web daemon" "crates/am-lifecycle/src/lifecycle/fixtures/codex-0.155-draft.ansi"
+check "web daemon go" "crates/am-lifecycle/src/lifecycle/fixtures/codex-0.155-draft.ansi"
 check "daemon" "daemon/src/release_triage/fixtures/claude_2.1.276-278.md"
 for f in crates/am-supervisor/src/supervisor/store.rs crates/am-supervisor/src/supervisor/roles.rs crates/am-supervisor/src/mission/store.rs; do
     check "daemon ops" "$f"

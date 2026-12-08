@@ -395,3 +395,14 @@ Go 入口（`server.New`）對 Rust 的 URI 解析器不收的 request target �
 - `EmitTurn` 與 `Insert` 不得在 `CoreStore.Write` 的 callback 裡呼叫。
 - 重試表是每個 `Service` 一份；整個行程只建一個 `Service`。
 
+## P3 畫面判斷地基（P3-2a 前置，`internal/claudemode`、`internal/capture/claude`、`internal/agyscreen`、`internal/codexupdate`、`internal/lifecycle/live`）
+
+| Rust 來源 | Go | 語意與轉譯範圍 |
+|---|---|---|
+| `am-base/src/claude_mode.rs::is_mode_row` | `internal/claudemode.IsModeRow` | 權限模式列判斷，全 daemon 只認這一份。`ASCII` 小寫（與 Rust `to_ascii_lowercase` 相同）。測試：`claude_mode.daemon-tests-tests.rs` 唯一一則，以及 `capture/claude.daemon-tests-loose_noise_tests.rs` 中只呼叫 `is_mode_row` 的那一則（`the_one_mode_row_check_covers_all_four_modes_and_not_a_paused_reply`） |
+| `am-base/src/capture/claude.rs::NOTICE_MARK`（`'∷'`） | `internal/capture/claude.NoticeMark` | 只有常數；`capture` 其餘部分留給 capture 單 |
+| `am-base/src/agy_screen.rs`：`is_rule`、`is_spinner`、`is_timer_row`、`is_duration`、`steps_progress`、`is_progress_line`、`is_numbered_step`、`is_status_row`、`is_busy_marker`、`status_block_start`、`status_block_range` | `internal/agyscreen`（`IsProgressLine`、`StatusBlockStart`、`StatusBlockRange`） | agy 1.5.16 尾端進度區（#2196）。`is_busy`、`foreground_busy`、`blocking_dialog` 與其測試不在此單，留給 agy 畫面判斷單。轉譯測試：`status_block_covers_only_the_run_above_the_composer`；另加 `StatusBlockRange` 的直接斷言 |
+| `am-base/src/codex_update.rs`：`body`、`lower`、`press_enter_footer_lines`、`update_menu_open` | `internal/codexupdate.UpdateMenuOpen`（私有：`body`、`pressEnterFooterLines`） | codex 啟動更新選單是否擋在輸入列前。轉譯測試：`a_wrapped_press_enter_footer…`、`only_a_menu_that_is_blocking…`、`a_scrolled_update_menu…`、`an_older_quoted_update_menu…`。`parse_prompt`、`decide`、執行版本記憶等其餘部分留給 codex 更新單 |
+| `am-lifecycle/src/codex_live.rs::rate_limit_switch_prompt_open`（與私有 `rate_limit_footer_open`） | `internal/lifecycle/live.RateLimitSwitchPromptOpen`（私有：`rateLimitFooterOpen`） | codex 額度切換選單的純畫面判斷，依 P3-2q 的 `live` 套件沿用。轉譯測試：`a_wrapped_rate_limit_footer…`、`codex_0157_rate_limit_switch_prompt…`（含引文反例）；`rateLimitFooterOpen` 另加邊界測試。`safety_recourse_picker_open` 與 `picker_open` 不在此單 |
+
+所有讀 Rust fixtures 的測試都以相對路徑讀 `crates/am-lifecycle/src/lifecycle/fixtures/*`，`scripts/ci-rules.tsv` 該列已加 `go`，改 fixture 會觸發 Go CI。

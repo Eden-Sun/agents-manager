@@ -2,9 +2,9 @@
 # 欄位：路徑|ci-changed-parts.sh 輸出（逗號分隔，- 為空）|ci-daemon-filters.sh 輸出（@rust 表示走 Rust 模組推導，不比對）
 .claude/skills/verify/SKILL.md|ops|-
 .claude/skills/x|ops|-
-crates/am-lifecycle/src/lifecycle/fixtures/claude-2.1.281-background-shell.txt|web,daemon|@rust
-crates/am-lifecycle/src/lifecycle/fixtures/claude-2.1.281-dangerous-rm-one-row.txt|web,daemon|@rust
-crates/am-lifecycle/src/lifecycle/fixtures/claude-2.1.281-dangerous-rm.txt|web,daemon|@rust
+crates/am-lifecycle/src/lifecycle/fixtures/claude-2.1.281-background-shell.txt|web,daemon,go|@rust
+crates/am-lifecycle/src/lifecycle/fixtures/claude-2.1.281-dangerous-rm-one-row.txt|web,daemon,go|@rust
+crates/am-lifecycle/src/lifecycle/fixtures/claude-2.1.281-dangerous-rm.txt|web,daemon,go|@rust
 crates/am-base/src/db.rs|daemon,ops,go|@rust
 crates/am-base/src/db/schema_guard.rs|daemon,go|@rust
 daemon/src/bot_scope_matrix.rs|daemon,go|@rust
