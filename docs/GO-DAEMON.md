@@ -14,7 +14,7 @@ Go daemon（`godaemon/`，預設 `127.0.0.1:7791`）擋在 Rust daemon（`--upst
 | `readmarks` | `POST /api/bots/{id}/read` | 是（`bot_read_seen`、`bot_read`） | `242d2ce95`、`b98ebeecc` |
 | `ledger` | `GET`／`POST /api/projects/{id}/ledger`、`PATCH …/ledger/{item_id}` | 寫入是（`ledger_updated`），`GET` 否 | `242d2ce95` |
 | `outbox` | `GET /api/bots/{id}/outbox`、`GET`／`DELETE …/outbox/file`、`GET /api/bots/{id}/local-image` | 否 | — |
-| `misc` | 保留名稱，尚未合併（#2400）；現在寫進 `AM_GO_P2_GROUPS` 沒有作用 | — | — |
+| `misc` | `PUT /api/model-mode`、`GET`／`POST /api/fs/dirs`、`GET /api/attachments/{id}` | 否 | — |
 
 接線由 `cmd/agents-managerd-go/cmds_<套件>.go` 匯入套件完成。`p2_wiring_test.go` 的表是群組與路由的清單：新增寫入路由沒列進去、群組名不一致、群組沒開卻被 Go 接走，測試都會失敗。同一條路由登記兩次在啟動時 panic。受群組控制的讀取路由用 `deps.RouteGroup(pattern, group, access, handler)` 登記，群組沒開時在認證之前就轉 Rust；測試掃不出漏列的 `GET`，新增時要手動加進表。
 
@@ -82,6 +82,10 @@ Go 寫 `bot_reads`。commit 後依序送 `bot_read_seen`（Rust 的 Web Push 已
 ### outbox
 
 Go 只處理本機專案的 bot。遠端主機、分享 bot 與有 agy 圖片的清單、agy 圖片路徑，以及任何 Go 讀不到或不確定的情形都轉 Rust。
+
+### misc
+
+`fs/dirs` 只處理本機；遠端主機、axum 可能解讀不同的 query 與 body 轉 Rust。OS 錯誤訊息由 `internal/rustio` 照 Rust `std::io::Error` 的顯示格式組出。
 
 ## 入口
 

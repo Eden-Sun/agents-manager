@@ -38,17 +38,6 @@ func serve(fn func(http.ResponseWriter, *http.Request, deps.Deps)) http.Handler 
 	})
 }
 
-func guard(fn func(http.ResponseWriter, *http.Request, deps.Deps)) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !deps.P2GroupEnabled("misc") {
-			deps.Proxy(w, r)
-			return
-		}
-		d := *deps.Current()
-		fn(w, r, d)
-	})
-}
-
 func jsonContentType(h http.Header) bool {
 	mt, _, err := mime.ParseMediaType(h.Get("Content-Type"))
 	if err != nil {
@@ -390,7 +379,7 @@ func getAttachment(w http.ResponseWriter, r *http.Request, d deps.Deps) {
 
 func init() {
 	deps.RouteWrite(http.MethodPut, "/api/model-mode", "misc", deps.UserAndProxiedBot, serve(putModelMode))
-	deps.Route("/api/fs/dirs", deps.UserAndProxiedBot, guard(listDirs))
+	deps.RouteGroup("/api/fs/dirs", "misc", deps.UserAndProxiedBot, serve(listDirs))
 	deps.RouteWrite(http.MethodPost, "/api/fs/dirs", "misc", deps.UserAndProxiedBot, serve(makeDir))
-	deps.Route("/api/attachments/{id}", deps.UserAndProxiedBot, guard(getAttachment))
+	deps.RouteGroup("/api/attachments/{id}", "misc", deps.UserAndProxiedBot, serve(getAttachment))
 }

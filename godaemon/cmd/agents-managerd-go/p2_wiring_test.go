@@ -45,6 +45,12 @@ var p2Groups = map[string][]string{
 		"DELETE /api/bots/{id}/outbox/file",
 		"GET /api/bots/{id}/local-image",
 	},
+	"misc": {
+		"PUT /api/model-mode",
+		"GET /api/fs/dirs",
+		"POST /api/fs/dirs",
+		"GET /api/attachments/{id}",
+	},
 }
 
 const p2Token = "ui-p2-wiring-token"
@@ -52,16 +58,22 @@ const p2Token = "ui-p2-wiring-token"
 func p2Setup(t *testing.T) (func(groups, route, token string) (int, []string), []string) {
 	t.Helper()
 	project := t.TempDir()
+	t.Setenv("HOME", t.TempDir())
 	dir, ro := testdb.Fresh(t, strings.ReplaceAll(`
 INSERT INTO projects(id,path,label,host,created_at) VALUES('p1','PROJECT','p','local','t');
 INSERT INTO bots(id,project_id,name,kind,hook_token,created_at) VALUES('b1','p1','b1','claude','tok1','t');
+INSERT INTO attachments(id,bot_id,name,mime,size,local_path,agent_path,host,state,created_at) VALUES('att1','b1','a.png','image/png',8,'PROJECT/.agents-manager/attachments/a.png','/x','local','ready','t');
 `, "PROJECT", project))
 	out := filepath.Join(dir, "outbox", "b1")
 	if err := os.MkdirAll(out, 0o755); err != nil {
 		t.Fatal(err)
 	}
+	attached := filepath.Join(project, ".agents-manager", "attachments")
+	if err := os.MkdirAll(attached, 0o755); err != nil {
+		t.Fatal(err)
+	}
 	png := []byte("\x89PNG\r\n\x1a\n")
-	for _, p := range []string{filepath.Join(out, "a.png"), filepath.Join(project, "a.png")} {
+	for _, p := range []string{filepath.Join(out, "a.png"), filepath.Join(project, "a.png"), filepath.Join(attached, "a.png")} {
 		if err := os.WriteFile(p, png, 0o644); err != nil {
 			t.Fatal(err)
 		}
@@ -85,6 +97,9 @@ INSERT INTO bots(id,project_id,name,kind,hook_token,created_at) VALUES('b1','p1'
 		id := "p1"
 		if strings.HasPrefix(pattern, "/api/bots/") {
 			id = "b1"
+		}
+		if strings.HasPrefix(pattern, "/api/attachments/") {
+			id = "att1"
 		}
 		target := fill.Replace(strings.ReplaceAll(pattern, "{id}", id))
 		if strings.HasSuffix(pattern, "/outbox/file") || strings.HasSuffix(pattern, "/local-image") {
