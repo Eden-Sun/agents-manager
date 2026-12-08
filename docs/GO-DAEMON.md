@@ -494,7 +494,7 @@ Go 入口（`server.New`）對 Rust 的 URI 解析器不收的 request target �
 
 ## P3 judge 純判定（P3-2h，`internal/lifecycle/judge`，部分）
 
-本單先落地不碰 I/O 的部分：撞限與卡住畫面的遮罩、畫面尾段、閘門、來源標記，以及 `composer_is_idle`（`internal/lifecycle/screen`，獨立 commit）。持久化、HTTP、stuck／report／ask_option／collision／push_worth 延後（見下表）。
+落地撞限判定的完整路徑：遮罩、畫面尾段、閘門、來源標記、占位／結算（`judge_shadow` 經 `CoreStore`）、`observe`、`note_cleared`。`composer_is_idle` 在 `internal/lifecycle/screen`。stuck／report／ask_option／collision／push_worth 與 `[judge]` 設定延後（見下表）。
 
 ### Rust → Go 對照（已移植）
 
@@ -530,9 +530,36 @@ Go 入口（`server.New`）對 Rust 的 URI 解析器不收的 request target �
 
 | 項目 | 歸屬 | 原因 |
 |---|---|---|
-| `reserve_slot`、`reserve_same_work_slot`、`settle_slot`、`settle_interrupted`、`observe`、`note_cleared`、`weekly_limit_line` 與 `judge_shadow` 寫入 | 同單後續 | 需寫 `judge_shadow`（表由 Rust `judge::migrate` 建立，Go 目前無此 `db.Record`）。Go 測試要一個 pinned 的 `OpenShadowRW` 夾具，目前 `makeDataDir` 只在 `internal/db` 的 `_test` 內；需要匯出測試夾具或 seam，停下回報 |
-| 上游 HTTP 與金鑰讀取（`ask`、`ask_noul`、`post_systemone`、`read_key`、`key_status`、`stage_key`、`write_key`） | 同單後續 | `ports.JudgeLLM.Evaluate` 已存在可用；但 `JudgeRequest` 只有 Kind／SystemPrompt／UserPrompt／Model，完整 System One body 需以 `UserPrompt` 承載、回應 JSON 放 `JudgeResponse.Text`。這個對應與金鑰檔（權限 600 檢查）由真正的 adapter 負責，尚未決定 |
-| `judge::stuck`（`candidates`、`inspect`、`fingerprint`） | 同單後續 | 需要 `push_inbox`（Go 無 `supervisor_inbox`）、`active_run`、`herdr_for_run`，皆未移植 |
-| `judge::report`、`judge::ask_option`、`judge::collision`、`judge::push_worth` | 另單 | 依賴 assignments、inbox、hints、App 狀態，體量大（合計約 2,300 行 Rust），應停下回報另切 |
-| `[judge]` 設定（`JudgeCfg`，`crates/am-config`） | 另單 | `internal/config` 目前沒有 judge 段；本單的 `judge.Config` 是呼叫端需要的最小欄位（`Enabled`、`Projects`、`MaxPerHour`、`Model`），TOML 接線待定 |
+| `reserve_same_work_slot`（collision）、`settle_interrupted`（開機收尾） | P3-2h2／composition | 需寫 `judge_shadow`（表由 Rust `judge::migrate` 建立，Go 目前無此 `db.Record`）。Go 測試要一個 pinned 的 `OpenShadowRW` 夾具，目前 `makeDataDir` 只在 `internal/db` 的 `_test` 內；需要匯出測試夾具或 seam，停下回報 |
+| 金鑰讀取與上游 HTTP（`ask`、`ask_noul`、`post_systemone`、`read_key`、`key_status`、`stage_key`、`write_key`） | adapter（另單） | `ports.JudgeLLM` 已改收原始 `[]byte` body、回原始 `[]byte`（見 `ports` commit）；權限 600 檢查與 HTTP 由 adapter 實作。判讀 `answers.is_live_ui.noul`、`model`、`usage.input_tokens` 已在 judge 內完成 |
+| `judge::stuck`（`candidates`、`inspect`、`fingerprint`） | **P3-2h2** | 需要 `push_inbox`（Go 無 `supervisor_inbox`）、`active_run`、`herdr_for_run`，皆未移植 |
+| `judge::report`、`judge::ask_option`、`judge::collision`、`judge::push_worth` | **P3-2h2** | 依賴 assignments、inbox、hints、App 狀態，體量大（合計約 2,300 行 Rust），應停下回報另切 |
+| `[judge]` 設定（`JudgeCfg`，`crates/am-config`） | ConfigReader 地基單 | `internal/config` 目前沒有 judge 段；本單的 `judge.Config` 是呼叫端需要的最小欄位（`Enabled`、`Projects`、`MaxPerHour`、`Model`），TOML 接線待定 |
 | 設定頁貼金鑰 API 的測試（`a_pasted_key…`、`the_settings_page…`、`a_failed_config_update…`、`a_staged_key…`） | 另單 | 屬 API 與設定寫入層 |
+
+### 持久化與 observe（P3-2h，同單後續）
+
+| Rust | Go | 說明 |
+|---|---|---|
+| `reserve_slot`（`reserve_slot_locked`） | `Service.reserve` | fuse 用 `sync.Mutex`；計數與 INSERT 包在同一個 `CoreStore.Write` 交易內。占位列 `error='pending'` |
+| `settle_slot` | `Service.settle` | `db.Patch[ShadowRow]`；失敗也留著、不退還名額 |
+| `observe` | `Service.Observe(ctx, Config, Sample)` | 設定由呼叫端傳入（Rust 從 `app.cfg` 讀）；時間走 `ports.Clock`，耗時用 `MonoNow`／`Since` |
+| `note_cleared` | `Service.NoteCleared` | Rust 內部 log 後吞掉；Go 回傳 `errors.Join`，由呼叫端決定 log |
+| `weekly_limit_line` | `weeklyLimitLine` | 不變 |
+| `ask_noul` 的回應判讀 | `parseAnswer` | 原始 bytes 以 `serdejson.DecodeAny` 解開；錯誤字串與 Rust 相同（`no noul in the answer`、`response was not json: …`） |
+| `judge_shadow` 表 | `ShadowRow`（`db` tag） | 表由 `schemaguard/fresh.sql` 提供，不在 Go 建表 |
+
+測試夾具：`testdb.ShadowStore(t, seed)`（新匯出，`lcaux`／`messages` 測試已改用）。
+
+已轉譯測試（`service_test.go`，對應 `daemon/src/lifecycle_tests/judge.rs`）：
+
+| Rust | Go |
+|---|---|
+| `concurrent_asks_never_exceed_the_hourly_fuse` | `TestConcurrentAsksNeverExceedTheHourlyFuse` |
+| `an_answer_is_recorded_and_later_settled` | `TestAnAnswerIsRecordedAndLaterSettled`（另加 body 鍵序排序斷言） |
+| `only_recent_limit_hits_are_settled_by_a_clear` | `TestOnlyRecentLimitHitsAreSettledByAClear`（以 fake clock 取代 `chrono::Utc::now`） |
+| `nothing_leaves_the_machine_unless_both_switches_are_on` | `TestNothingLeavesTheMachineUnlessBothSwitchesAreOn` |
+| `a_failing_service_is_one_error_row_and_no_retry` | `TestAFailingServiceIsOneErrorRowAndNoRetry` |
+| （Rust 無對應）| `TestAnAnswerWithoutANoulIsOneErrorRow` |
+
+未轉譯：`a_pasted_key…`、`a_staged_key…` 等金鑰寫入測試（屬 adapter）；`read_key` 權限測試 `a_key_file_others_can_read_is_refused`（屬 adapter）。
