@@ -267,3 +267,7 @@ bot／專案／shell pane 刪除時清草稿仍由 Rust 做。寫入路由共用
 ## prefs 寫入（P2-2b）
 
 `internal/api/prefs` 以 `deps.RouteWrite` 登記（群組 `prefs`）接 `PUT /api/identities/{name}/disabled`、`PUT /api/identities/{name}/agy-kickstart`、`PUT /api/kinds/{kind}/disabled`。以下原樣轉 Rust：沒有 emitter（未設 `AM_GATEWAY_SECRET` 或 upstream 不是 loopback）、非使用者憑證、`axumjson` 不收的 body（含不認得的欄位、重複欄位、陣列形式、超過 2 MiB）。
+
+已知差異：路徑段是字面 `.`、`..` 或空段時，Go 的 `ServeMux` 在進 handler 前就回 307（整個 Go 入口皆然）。
+
+Go 入口（`server.New`）對 Rust 的 URI 解析器不收的 request target 先回 400：未編碼的 `<` `>`、DEL、非 UTF-8、path 裡的反引號、query 裡的 `"`；未編碼的 `#` 也回 400（Rust 會截掉後段，Go 取較嚴格的一邊）。

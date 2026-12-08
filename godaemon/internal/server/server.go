@@ -20,6 +20,11 @@ type health struct {
 func New(web fs.FS, upstream http.Handler) http.Handler {
 	h := routes.Handler(webOrUpstream(web, upstream))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !hyperAcceptsTarget(r.RequestURI) {
+			w.Header().Set("Connection", "close")
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
 		if internalPath(r.URL.Path) {
 			http.NotFound(w, r)
 			return
