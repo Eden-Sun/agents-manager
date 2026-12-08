@@ -27,6 +27,12 @@ type Target struct {
 	BotB      string `json:"bot_b"`
 	ProjectB  string `json:"project_b"`
 	UIToken   string `json:"ui_token"`
+
+	DataDir    string `json:"data_dir"`
+	ChildSpawn string `json:"child_spawn"`
+	ChildToken string `json:"child_token"`
+	ChildID    string `json:"child_id"`
+	Home       string `json:"home"`
 }
 
 func readJSON(path string, out any) error {
@@ -90,6 +96,10 @@ func request(target Target, c Case) (*http.Request, error) {
 		req.Header.Set("X-AM-Bot-Token", target.BotAToken)
 	case "user":
 		req.Header.Set("X-AM-Token", target.UIToken)
+	case "child":
+		req.Header.Set("X-AM-Child-Spawn-Id", target.ChildSpawn)
+		req.Header.Set("X-AM-Child-Token", target.ChildToken)
+	case "none":
 	default:
 		return nil, fmt.Errorf("unknown principal %q", c.Principal)
 	}

@@ -39,6 +39,15 @@ P2 之前接手的唯讀路由不受這個開關控制，關掉群組不會把�
 
 把群組從 `AM_GO_P2_GROUPS` 拿掉（或整個 unset），重啟 Go 行程。環境變數只在啟動時帶入，不重啟不會生效；Rust 不必重啟。兩邊寫同一個 DB，沒有資料要搬回。
 
+### 合約測試
+
+`godaemon/contract/run-p2-contract.sh`（Linux；不在 `check.sh` 裡，改 P2 路由或 Rust 對應端點後手動跑）起兩個相同的隔離 Rust 測試 daemon，一個直打、一個前面擋 Go，分別在群組全開與全關下比：
+
+- scope matrix 每條路由以 bot、child、無憑證送出，使用者送全部 `GET` 與 P2 寫入，比狀態碼與 `error`／`reason`。使用者對非 P2 路由的寫入不送（會在測試機上做真的事）。唯一允許的差異是 `/internal/*`：Go 固定 404 不轉發。
+- 每個群組的寫入序列比狀態碼、回應、WS 事件與全部資料表；全開時請求不得轉到 Rust，全關時必須全部轉到 Rust。
+
+新增 P2 路由要同時加進 `p2_matrix_linux_test.go` 的 `p2Routes` 與 `p2_writes_linux_test.go` 的 `writeSteps`。
+
 ## 接手的共通規則
 
 Go 接手的寫入路由一律用 `deps.RouteWrite(method, pattern, group, access, handler)` 登記：群組未開或非使用者請求原樣轉 Rust；接手前先經反代探 Rust 的 `GET /api/healthz`，非 200 就把那個回應（狀態碼、body、`Retry-After`、`Content-Type`）原樣回給呼叫端，不進 handler。Rust 啟動中因此回與 `startup_readiness` 相同的 503，Rust 沒起來回反代的 502。

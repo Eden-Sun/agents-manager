@@ -1304,11 +1304,39 @@ fn the_committed_contract_fixture_matches_the_allow_table() {
     );
 }
 
+async fn contract_child(target: &Target) -> (String, String, String) {
+    let app = &target.env.app;
+    let child = crate::testing::claude_bot(app, "pa", "bot-a-child").await;
+    sqlx::query("UPDATE bots SET managed_by='child', parent_bot_id=? WHERE id=?").bind(&target.bot_a.id).bind(&child.id).execute(&app.db).await.unwrap();
+    let run_id = crate::testing::fake_run(app, &child.id).await;
+    let pane = format!("pane-{}", child.id);
+    let name = "bot-a-child";
+    target.env.herdr.set_agent(name, &pane, true);
+    sqlx::query("UPDATE runs SET native_session_id='sess-1' WHERE id=?").bind(&run_id).execute(&app.db).await.unwrap();
+    let spawn = crate::db::ulid();
+    let token = crate::projection::new_token();
+    sqlx::query("INSERT INTO child_credentials(spawn_id,token_hash,parent_bot_id,child_name,host,herdr_session,pane_id,child_bot_id,run_id,state,created_at,expires_at) VALUES(?,?,?,?,'local','test',?,?,?,'active',?,?)")
+        .bind(&spawn)
+        .bind(crate::child_credentials::hash_token(&token))
+        .bind(&target.bot_a.id)
+        .bind(name)
+        .bind(&pane)
+        .bind(&child.id)
+        .bind(&run_id)
+        .bind(crate::db::now())
+        .bind(crate::db::iso_in(900))
+        .execute(&app.db)
+        .await
+        .unwrap();
+    (spawn, token, child.id)
+}
+
 #[tokio::test]
 #[ignore = "serves an isolated daemon for godaemon/contract/run-against-rust.sh"]
 async fn serve_a_contract_target() {
     let path = std::path::PathBuf::from(std::env::var("AM_CONTRACT_TARGET").expect("AM_CONTRACT_TARGET"));
     let target = matrix_target().await;
+    let (child_spawn, child_token, child_id) = contract_child(&target).await;
     let described = json!({
         "base_url": format!("http://127.0.0.1:{}", target.port),
         "bot_a": target.bot_a.id,
@@ -1316,6 +1344,11 @@ async fn serve_a_contract_target() {
         "bot_b": target.bot_b.id,
         "project_b": "pb",
         "ui_token": target.env.app.ui_token,
+        "data_dir": target.env.app.data_dir,
+        "home": crate::testing::fake_home(),
+        "child_spawn": child_spawn,
+        "child_token": child_token,
+        "child_id": child_id,
     });
     let partial = path.with_extension("partial");
     std::fs::write(&partial, described.to_string()).unwrap();
