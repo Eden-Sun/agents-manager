@@ -4,9 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
@@ -67,6 +69,8 @@ type NewModelsScanner struct {
 	ClaudeAPI ClaudeModelsAPI
 	Keys      ClaudeKeySource
 	Push      PushSink
+
+	keyMissing sync.Once
 }
 
 func idSetOf(ids ...string) IDSet {
@@ -178,6 +182,7 @@ func codexUnion(ctx context.Context, hosts []string, list func(ctx context.Conte
 	for _, host := range hosts {
 		v, err := list(ctx, host)
 		if err != nil {
+			slog.Warn("新模型掃描：codex 清單抓取失敗，跳過這台", "host", host, "error", err.Error())
 			continue
 		}
 		anyOK = true
@@ -245,6 +250,9 @@ func parseModelsPage(v any) (ModelsPage, error) {
 func (s *NewModelsScanner) keyOrSkip(path string) (string, bool) {
 	key, err := s.Keys.ReadKey(path)
 	if err != nil {
+		s.keyMissing.Do(func() {
+			slog.Info("新模型掃描：沒有可用的 Anthropic 金鑰，略過 claude", "error", err.Error())
+		})
 		return "", false
 	}
 	return key, true
@@ -263,6 +271,7 @@ func (s *NewModelsScanner) fetchClaude(ctx context.Context) IDSet {
 		return parseModelsPage(raw)
 	})
 	if err != nil {
+		slog.Warn("新模型掃描：claude 清單抓取失敗", "error", err.Error())
 		return nil
 	}
 	return ids

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"math"
 	"sync"
 	"time"
@@ -286,6 +287,7 @@ func (l *Ledger) finish(key string, err error) {
 	s.hasRetry = true
 	s.errMsg = truncateRunes(err.Error(), maxRefreshErrorRunes)
 	s.hasErr = true
+	slog.Warn("model list refresh failed", "key", key, "failures", s.failures, "retry_in_s", int64(wait.Seconds()), "error", s.errMsg)
 }
 
 type Refresher struct {
