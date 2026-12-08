@@ -32,3 +32,51 @@ func TestLoadRejectsInvalidToml(t *testing.T) {
 		t.Fatal("invalid TOML must be an error")
 	}
 }
+
+func TestParseIdentityCarriesKindArgsEnvAndHost(t *testing.T) {
+	body := "[[identities]]\nname = \"cc1\"\nkind = \"claude\"\nhost = \"m4p\"\nargs = [\"--model\", \"x\"]\n[identities.env]\nCLAUDE_CONFIG_DIR = \"$HOME/.cc1\"\n\n[[identities]]\nname = \"bare\"\n"
+	cfg, err := Parse([]byte(body))
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+	if len(cfg.Identities) != 2 {
+		t.Fatalf("identities = %d, want 2", len(cfg.Identities))
+	}
+	cc1 := cfg.Identities[0]
+	if cc1.Name != "cc1" || cc1.Kind != "claude" || cc1.Host != "m4p" {
+		t.Fatalf("cc1 = %+v", cc1)
+	}
+	if len(cc1.Args) != 2 || cc1.Args[0] != "--model" || cc1.Args[1] != "x" {
+		t.Fatalf("cc1.Args = %v", cc1.Args)
+	}
+	if cc1.Env["CLAUDE_CONFIG_DIR"] != "$HOME/.cc1" {
+		t.Fatalf("cc1.Env = %v", cc1.Env)
+	}
+	bare := cfg.Identities[1]
+	if bare.Kind != "" || bare.Host != "" || bare.Args != nil || bare.Env != nil {
+		t.Fatalf("bare defaults = %+v, want zero values", bare)
+	}
+}
+
+func TestExpandHome(t *testing.T) {
+	const home = "/home/u"
+	cases := map[string]string{
+		"~":               "/home/u",
+		"~/.codex":        "/home/u/.codex",
+		"${HOME}/a":       "/home/u/a",
+		"$HOME/a":         "/home/u/a",
+		"$HOME":           "/home/u",
+		"x$HOME":          "x/home/u",
+		"$HOMEX/a":        "$HOMEX/a",
+		"$HOME_x/a":       "$HOME_x/a",
+		"~user/a":         "~user/a",
+		"/abs/$HOME/b":    "/abs//home/u/b",
+		"$HOME/a:$HOME/b": "/home/u/a:/home/u/b",
+		"":                "",
+	}
+	for in, want := range cases {
+		if got := ExpandHome(in, home); got != want {
+			t.Errorf("ExpandHome(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

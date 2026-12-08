@@ -244,3 +244,17 @@ func TestLcErrorClassificationAndZeroValueFakes(t *testing.T) {
 func TestFakeBotLockConformance(t *testing.T) {
 	RunBotLockConformance(t, func() ports.BotLock { return NewFakeBotLock() })
 }
+
+func TestFakeConfigReaderIdentityCarriesKindAndArgs(t *testing.T) {
+	ctx := context.Background()
+	cfg := NewFakeConfigReader(ports.ConfigSnapshot{Identities: []ports.IdentityInfo{
+		{Name: "cc1", Host: "local", Kind: "claude", Args: []string{"--model", "x"}},
+	}})
+	id, err := cfg.Identity(ctx, "local", "cc1")
+	if err != nil || id == nil {
+		t.Fatalf("Identity: id=%v err=%v", id, err)
+	}
+	if id.Kind != "claude" || len(id.Args) != 2 || id.Args[1] != "x" {
+		t.Fatalf("identity = %+v", id)
+	}
+}

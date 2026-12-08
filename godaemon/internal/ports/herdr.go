@@ -104,6 +104,13 @@ type HostRuntime interface {
 	IsConnected(ctx context.Context, fence HostFence, session SessionID) (bool, error)
 }
 
+type HostAuthority interface {
+	ModeMarker
+	IsCurrent(ctx context.Context, fence HostFence) (bool, error)
+	ClaimPublish(ctx context.Context, fence HostFence) (bool, error)
+	Home(ctx context.Context, fence HostFence) (string, error)
+}
+
 type HerdrPort interface {
 	ModeMarker
 	Ping(ctx context.Context, fence HostFence) (HerdrPong, error)

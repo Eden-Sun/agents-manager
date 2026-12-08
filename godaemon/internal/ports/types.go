@@ -42,6 +42,7 @@ func (s PaneReadSource) String() string {
 type HostFence struct {
 	HostID     HostID
 	Generation uint64
+	Ticket     uint64
 }
 
 type Window struct {

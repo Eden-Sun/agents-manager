@@ -263,3 +263,28 @@ func Parse(raw []byte) (Config, error) {
 	}
 	return cfg, nil
 }
+
+func ExpandHome(value, home string) string {
+	out := value
+	if value == "~" {
+		out = home
+	} else if rest, ok := strings.CutPrefix(value, "~/"); ok {
+		out = home + "/" + rest
+	}
+	out = strings.ReplaceAll(out, "${HOME}", home)
+	var b strings.Builder
+	for i := 0; i < len(out); {
+		if strings.HasPrefix(out[i:], "$HOME") && (i+5 == len(out) || !isIdentByte(out[i+5])) {
+			b.WriteString(home)
+			i += 5
+			continue
+		}
+		b.WriteByte(out[i])
+		i++
+	}
+	return b.String()
+}
+
+func isIdentByte(c byte) bool {
+	return c == '_' || ('0' <= c && c <= '9') || ('a' <= c && c <= 'z') || ('A' <= c && c <= 'Z')
+}

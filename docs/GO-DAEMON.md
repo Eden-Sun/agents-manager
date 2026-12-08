@@ -200,9 +200,12 @@ Go 入口（`server.New`）對 Rust 的 URI 解析器不收的 request target �
 | `am_ports::DbContext`、`capabilities::Db` | `DBContext`（含 `IsShadow()`） | `FakeDBContext` | 區分 live 與 P3-0b `OpenShadowRW` |
 | `am_ports::BotLock`、`capabilities::BotLocks` | `BotLock`（`LockBot`、`TryLockBot`、`LockBotsInOrder`）、`BotLockGuard`（`BotID()`/`Held()`/`Unlock()`）、`BotLockSet`（`BotIDs()`/`Guard(bot)`/`Unlock()`） | `FakeBotLock` | 等鎖期間支援 `ctx.Done()` 取消；持鎖證明可型別傳遞 |
 | `capabilities::Cfg`（唯讀快照＋`[agents]` 熱重載） | `ConfigReader`（`Path`/`Snapshot`/`AgentsFresh`/`Identity`/`Host`，含 `AgentsConfig`/`CodexConfig`/`JudgeConfig`） | `FakeConfigReader` | 正式實作 `internal/config.Reader`（P3-0l，走 `ports.LocalFS` 只讀不寫檔）；寫入層延至 P3-5a |
+| `capabilities::Cfg`（唯讀快照段） | `ConfigReader`（`Snapshot`/`Identity`/`Host`，帶型別 `ConfigSnapshot`；`IdentityInfo` 含 `Kind`／`Args`） | `FakeConfigReader` | 供 Wave 2 `lifecycle` 28 處 `.cfg()` 唯讀使用；寫入層延至 P3-5a。`config.IdentityCfg` 同步補 `Kind`／`Args`（P3-0i） |
 | `am_ports::EventSink`、`capabilities::{Emit, BotStatusEmit}` | `EventSink` | `FakeEventSink` | unexported 欄位＋`EventsSnapshot()` |
 | `am_ports::TurnEvents` | `TurnEvents` | `FakeTurnEvents` | 內部回合完成／投遞事件 |
 | `am_ports::HostRuntime`、`capabilities::HerdrRoutes` | `HostRuntime` | `FakeHostRuntime` | `HostFence` 與 bot/run session 路由 |
+| `am_base::hosts::HostFence` 的權威查詢（`is_current`、`claim_publish`、`home_for_fence`） | `HostAuthority`（`IsCurrent`/`ClaimPublish`/`Home`）；`HostFence` 新增 `Ticket`（對照 Rust 的 ticket，只升不降） | `FakeHostAuthority` | `ClaimPublish` 須在持有被發布狀態的鎖內呼叫；`Home` 遠端讀不到就回錯，不借用本機 HOME（P3-0i） |
+| `am_config::expand_home` | `config.ExpandHome`（`internal/config`，非 ports） | 純函式，表格測試 | `internal/api/lineage` 的私有副本已改用此函式（P3-0i）；`internal/tools` 隨 go/2423 合併時一併換 |
 | `internal/herdr` 實戰操作＋`events.subscribe` | `HerdrPort`、`HerdrSubscription`（pane/agent/workspace/tab/subscribe） | `FakeHerdrPort`、`FakeHerdrSubscription` | 支援畫面佇列（busy→idle）、錯誤佇列與鎖內有序 `CallLog` |
 | `am_ports::{RunPaneReader, StyledRunPaneReader}` | `RunPaneReader`、`StyledRunPaneReader` | `FakeRunPaneReader` | 支援佇列回傳純文字／ANSI 畫面 |
 | 遠端 SSH／本機 shell 執行與私有檔讀寫 | `HostExecPort`（`Exec`/`WritePrivateFile`/`ReadFile`） | `FakeHostExecPort` | 對應 `hosts` SSH 與 `SetupShareServices` 寫檔；正式實作見下節（P3-0j）|

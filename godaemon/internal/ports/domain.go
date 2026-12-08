@@ -88,6 +88,7 @@ type IdentityInfo struct {
 	Kind   string
 	Home   *string
 	Env    map[string]string
+	Args   []string
 	Config map[string]string
 }
 
