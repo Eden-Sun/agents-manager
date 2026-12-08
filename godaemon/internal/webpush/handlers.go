@@ -6,26 +6,14 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
 )
 
-type PrincipalKind int
-
-const (
-	PrincipalUser PrincipalKind = iota
-	PrincipalBot
-	PrincipalOther
-)
-
-type Principal struct {
-	Kind  PrincipalKind
-	BotID string
-}
-
-func userOnly(p Principal) error {
-	if p.Kind != PrincipalUser {
+func userOnly(p auth.Principal) error {
+	if p.Kind != auth.User {
 		return &ports.LcError{
 			Kind: ports.LcForbidden,
 			Body: map[string]any{"error": "forbidden", "reason": "user_only"},
@@ -45,7 +33,7 @@ func upstreamErr(err error) error {
 	return &ports.LcError{Kind: ports.LcUpstream, Message: err.Error(), Cause: err}
 }
 
-func (s *Service) GetVAPIDKey(ctx context.Context, p Principal) (map[string]any, error) {
+func (s *Service) GetVAPIDKey(ctx context.Context, p auth.Principal) (map[string]any, error) {
 	if err := userOnly(p); err != nil {
 		return nil, err
 	}
@@ -60,7 +48,7 @@ func (s *Service) GetVAPIDKey(ctx context.Context, p Principal) (map[string]any,
 	return map[string]any{"public_key": pub}, nil
 }
 
-func (s *Service) ListSubscriptions(ctx context.Context, p Principal) (map[string]any, error) {
+func (s *Service) ListSubscriptions(ctx context.Context, p auth.Principal) (map[string]any, error) {
 	if err := userOnly(p); err != nil {
 		return nil, err
 	}
@@ -105,7 +93,7 @@ func normalizeHTTPSOrigin(raw *string) *string {
 	return &norm
 }
 
-func (s *Service) Subscribe(ctx context.Context, p Principal, input SubInput) (map[string]any, error) {
+func (s *Service) Subscribe(ctx context.Context, p auth.Principal, input SubInput) (map[string]any, error) {
 	if err := userOnly(p); err != nil {
 		return nil, err
 	}
@@ -162,7 +150,7 @@ func (s *Service) Subscribe(ctx context.Context, p Principal, input SubInput) (m
 	}, nil
 }
 
-func (s *Service) Unsubscribe(ctx context.Context, p Principal, endpoint string) (map[string]any, error) {
+func (s *Service) Unsubscribe(ctx context.Context, p auth.Principal, endpoint string) (map[string]any, error) {
 	if err := userOnly(p); err != nil {
 		return nil, err
 	}
@@ -184,7 +172,7 @@ func (s *Service) Unsubscribe(ctx context.Context, p Principal, endpoint string)
 	}, nil
 }
 
-func (s *Service) TestPush(ctx context.Context, p Principal) (map[string]any, error) {
+func (s *Service) TestPush(ctx context.Context, p auth.Principal) (map[string]any, error) {
 	if err := userOnly(p); err != nil {
 		return nil, err
 	}
@@ -204,7 +192,7 @@ func (s *Service) TestPush(ctx context.Context, p Principal) (map[string]any, er
 	}, nil
 }
 
-func (s *Service) GetSettings(ctx context.Context, p Principal) (map[string]any, error) {
+func (s *Service) GetSettings(ctx context.Context, p auth.Principal) (map[string]any, error) {
 	if err := userOnly(p); err != nil {
 		return nil, err
 	}
@@ -226,7 +214,7 @@ type SettingsInput struct {
 	SuppressWhenDesktopActive *bool `json:"suppress_when_desktop_active,omitempty" serde:"default"`
 }
 
-func (s *Service) PutSettings(ctx context.Context, p Principal, input SettingsInput) (map[string]any, error) {
+func (s *Service) PutSettings(ctx context.Context, p auth.Principal, input SettingsInput) (map[string]any, error) {
 	if err := userOnly(p); err != nil {
 		return nil, err
 	}
@@ -273,7 +261,7 @@ type PresenceInput struct {
 	Mobile   bool    `json:"mobile" serde:"default"`
 }
 
-func (s *Service) PostPresence(_ context.Context, p Principal, input PresenceInput) (map[string]any, error) {
+func (s *Service) PostPresence(_ context.Context, p auth.Principal, input PresenceInput) (map[string]any, error) {
 	if err := userOnly(p); err != nil {
 		return nil, err
 	}

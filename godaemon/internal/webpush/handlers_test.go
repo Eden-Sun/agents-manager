@@ -17,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/localfs"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports/portstest"
@@ -94,8 +95,8 @@ func decryptPushReq(t *testing.T, ts testSub, req ports.PushHTTPRequest) map[str
 func TestSubscriptionCRUDDedupAndPermissions(t *testing.T) {
 	ctx := context.Background()
 	s, _, _, dir := newTestService(t)
-	user := Principal{Kind: PrincipalUser}
-	bot := Principal{Kind: PrincipalBot, BotID: "b1"}
+	user := auth.Principal{Kind: auth.User}
+	bot := auth.Principal{Kind: auth.Bot, BotID: "b1"}
 	ts := freshTestSub(t, "https://push.example/a")
 	input := SubInput{
 		Endpoint: ts.sub.Endpoint,
@@ -213,8 +214,8 @@ func TestGoneSubscriptionsArePrunedAndFailuresKept(t *testing.T) {
 func TestSettingsRoundtripUserOnlyAndPermissions(t *testing.T) {
 	ctx := context.Background()
 	s, _, _, dir := newTestService(t)
-	user := Principal{Kind: PrincipalUser}
-	bot := Principal{Kind: PrincipalBot, BotID: "b1"}
+	user := auth.Principal{Kind: auth.User}
+	bot := auth.Principal{Kind: auth.Bot, BotID: "b1"}
 
 	got, err := s.GetSettings(ctx, user)
 	if err != nil {
@@ -260,6 +261,23 @@ func TestSettingsRoundtripUserOnlyAndPermissions(t *testing.T) {
 	}
 	if _, err := s.PostPresence(ctx, user, PresenceInput{ClientID: ""}); !errors.As(err, &lcErr) || lcErr.Kind != ports.LcBadValue {
 		t.Fatalf("empty client_id: %v", err)
+	}
+
+	var zero auth.Principal
+	for name, call := range map[string]func() (map[string]any, error){
+		"GetVAPIDKey":       func() (map[string]any, error) { return s.GetVAPIDKey(ctx, zero) },
+		"ListSubscriptions": func() (map[string]any, error) { return s.ListSubscriptions(ctx, zero) },
+		"Subscribe":         func() (map[string]any, error) { return s.Subscribe(ctx, zero, SubInput{}) },
+		"Unsubscribe":       func() (map[string]any, error) { return s.Unsubscribe(ctx, zero, "https://push.example/x") },
+		"TestPush":          func() (map[string]any, error) { return s.TestPush(ctx, zero) },
+		"GetSettings":       func() (map[string]any, error) { return s.GetSettings(ctx, zero) },
+		"PutSettings":       func() (map[string]any, error) { return s.PutSettings(ctx, zero, SettingsInput{}) },
+		"PostPresence":      func() (map[string]any, error) { return s.PostPresence(ctx, zero, PresenceInput{ClientID: "c"}) },
+	} {
+		var zeroErr *ports.LcError
+		if _, err := call(); !errors.As(err, &zeroErr) || zeroErr.Kind != ports.LcForbidden || zeroErr.HTTPStatus() != http.StatusForbidden {
+			t.Fatalf("zero Principal %s: err=%v", name, err)
+		}
 	}
 }
 
@@ -307,7 +325,7 @@ func TestBroadcastSuppressesNonCloseWhilePhoneInForeground(t *testing.T) {
 	if sent, _, _ := s.Broadcast(ctx, "", map[string]any{"tag": "bot:b1:done", "close": true}); sent != 1 {
 		t.Fatalf("close push must bypass phone fg, sent=%d", sent)
 	}
-	testRes, err := s.TestPush(ctx, Principal{Kind: PrincipalUser})
+	testRes, err := s.TestPush(ctx, auth.Principal{Kind: auth.User})
 	if err != nil || testRes["sent"] != 1 {
 		t.Fatalf("TestPush must bypass phone fg, res=%+v err=%v", testRes, err)
 	}
@@ -370,13 +388,22 @@ func TestHTTPSenderEndToEndHeadersAndStatusMapping(t *testing.T) {
 	if res.Failed != 1 || len(res.Reasons) != 1 || !strings.Contains(res.Reasons[0], "BadJwtToken") {
 		t.Fatalf("403 res=%+v", res)
 	}
+
+	srv.Close()
+	res = s.BroadcastDetail(ctx, "", map[string]any{"title": "hi"})
+	if res.Failed != 1 || len(res.Reasons) != 1 || res.Reasons[0] == "" {
+		t.Fatalf("closed server res=%+v", res)
+	}
+	if strings.Contains(res.Reasons[0], "/push/1") || strings.Contains(res.Reasons[0], srv.URL) {
+		t.Fatalf("transport error must not leak endpoint URL: %q", res.Reasons[0])
+	}
 	_ = filepath.Clean(dir)
 }
 
 func TestConcurrentBroadcastSubscribeAndPresenceNoRace(t *testing.T) {
 	ctx := context.Background()
 	s, _, _, _ := newTestService(t)
-	user := Principal{Kind: PrincipalUser}
+	user := auth.Principal{Kind: auth.User}
 	ts := freshTestSub(t, "https://push.example/conc")
 	input := SubInput{Endpoint: ts.sub.Endpoint, Keys: SubKeys{P256dh: ts.sub.P256dh, Auth: ts.sub.Auth}}
 	if _, err := s.Subscribe(ctx, user, input); err != nil {

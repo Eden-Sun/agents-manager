@@ -4,9 +4,11 @@ import (
 	"bytes"
 	"context"
 	"crypto/ecdsa"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -81,11 +83,11 @@ func (s *HTTPSender) PostPush(ctx context.Context, req ports.PushHTTPRequest) (p
 func sendViaHTTP(ctx context.Context, httpClient ports.PushHTTPClient, sk *ecdsa.PrivateKey, configuredSubject string, sub Subscription, payload []byte, nowSecs uint64) SendOutcome {
 	ua, err := b64URL.DecodeString(strings.TrimRight(sub.P256dh, "="))
 	if err != nil {
-		return SendOutcome{Kind: OutcomeFailed, Reason: err.Error()}
+		return SendOutcome{Kind: OutcomeFailed, Reason: transportErrReason(err)}
 	}
 	auth, err := b64URL.DecodeString(strings.TrimRight(sub.Auth, "="))
 	if err != nil {
-		return SendOutcome{Kind: OutcomeFailed, Reason: err.Error()}
+		return SendOutcome{Kind: OutcomeFailed, Reason: transportErrReason(err)}
 	}
 	origin := ""
 	if sub.Origin != nil {
@@ -93,11 +95,11 @@ func sendViaHTTP(ctx context.Context, httpClient ports.PushHTTPClient, sk *ecdsa
 	}
 	authz, err := VAPIDHeader(sk, sub.Endpoint, PickSubject(configuredSubject, origin), nowSecs)
 	if err != nil {
-		return SendOutcome{Kind: OutcomeFailed, Reason: err.Error()}
+		return SendOutcome{Kind: OutcomeFailed, Reason: transportErrReason(err)}
 	}
 	body, err := Encrypt(ua, auth, payload)
 	if err != nil {
-		return SendOutcome{Kind: OutcomeFailed, Reason: err.Error()}
+		return SendOutcome{Kind: OutcomeFailed, Reason: transportErrReason(err)}
 	}
 	resp, err := httpClient.PostPush(ctx, ports.PushHTTPRequest{
 		Endpoint:        sub.Endpoint,
@@ -110,7 +112,7 @@ func sendViaHTTP(ctx context.Context, httpClient ports.PushHTTPClient, sk *ecdsa
 		Timeout:         SendTimeout,
 	})
 	if err != nil {
-		return SendOutcome{Kind: OutcomeFailed, Reason: err.Error()}
+		return SendOutcome{Kind: OutcomeFailed, Reason: transportErrReason(err)}
 	}
 	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
 		return SendOutcome{Kind: OutcomeSent}
@@ -127,4 +129,12 @@ func sendViaHTTP(ctx context.Context, httpClient ports.PushHTTPClient, sk *ecdsa
 		return SendOutcome{Kind: OutcomeFailed, Reason: fmt.Sprintf("push service answered %s", status)}
 	}
 	return SendOutcome{Kind: OutcomeFailed, Reason: fmt.Sprintf("push service answered %s: %s", status, reason)}
+}
+
+func transportErrReason(err error) string {
+	var ue *url.Error
+	if errors.As(err, &ue) && ue.Err != nil {
+		return ue.Err.Error()
+	}
+	return err.Error()
 }

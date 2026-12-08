@@ -885,4 +885,5 @@ Rust 測試（`am-base` 的 `models.daemon-tests-tests.rs` 與 `runners/models.r
 | `broadcast`／`broadcast_detail`／`on_bot_read`／`MainNotifier`／`IncidentNotifier`／`AuthQuotaNotifier`／`scan_reset_credits`／各 `spawn_*_push`／純格式化函式 | 同名方法與型別 | 未移植協作者（`read_marks::covers`、`judge::push_worth`、`message_translate`、`pending_question`／`blocked_reason`、`reset_offer_snooze`）以小介面注入 |
 
 - **接線要求**：(1) 事件迴圈分派 `turn_updated` 給 `Service.HandleEvent` 時，每則 `turn_updated` 必須各自開 goroutine（走 `BgTasks.Go`），不可在事件迴圈內同步阻塞（`sendMain` 內含 `ReadDelay` 等待與上游推送）；(2) 注入的 `ports.Clock.Now()` 必須回傳**本機時區**（`time.Now()` 而非 `time.Now().UTC()`），對齊 Rust `chrono::Local::now()`（供 `formatResetWindow`／reset 通知日期判斷）。
+- **已知差異（比 Rust 嚴）**：上游推送連線錯誤若為 `*url.Error`，只取 `ue.Err` 寫入 log 與 `TestPush` 的 `reasons`，不將訂閱 endpoint URL（含推送服務密鑰路徑）寫入 log 或回應。
 - Rust 測試逐條對照見 `reports/go-p3-5g-test-mapping.tsv`。
