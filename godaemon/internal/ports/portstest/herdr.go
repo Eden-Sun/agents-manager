@@ -176,21 +176,21 @@ type FakeHerdrPort struct {
 	log         *CallLog
 	pong        ports.HerdrPong
 	screens     map[string]string
-	screenQueue  map[string][]ports.HerdrPaneRead
-	ansiScreens  map[string]string
-	panes        map[string]ports.HerdrPaneInfo
-	agents       map[string]ports.HerdrAgentInfo
-	layouts      map[string]ports.HerdrLayoutPane
-	procs        map[string][]ports.HerdrProcessInfo
-	shells       map[string]ports.HerdrPaneShell
-	viewports    map[string]uint32
-	workspaces   map[string]ports.HerdrWorkspaceInfo
-	tabs         map[string]ports.HerdrTabInfo
-	waitOK       bool
-	sub          *FakeHerdrSubscription
-	calls        []RecordedHerdrCall
-	nextErrs     map[string][]error
-	defaultErr   error
+	screenQueue map[string][]ports.HerdrPaneRead
+	ansiScreens map[string]string
+	panes       map[string]ports.HerdrPaneInfo
+	agents      map[string]ports.HerdrAgentInfo
+	layouts     map[string]ports.HerdrLayoutPane
+	procs       map[string][]ports.HerdrProcessInfo
+	shells      map[string]ports.HerdrPaneShell
+	viewports   map[string]uint32
+	workspaces  map[string]ports.HerdrWorkspaceInfo
+	tabs        map[string]ports.HerdrTabInfo
+	waitOK      bool
+	sub         *FakeHerdrSubscription
+	calls       []RecordedHerdrCall
+	nextErrs    map[string][]error
+	defaultErr  error
 }
 
 func NewFakeHerdrPort(log *CallLog) *FakeHerdrPort {

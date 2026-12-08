@@ -859,12 +859,14 @@ func NewFakeRuntimeMeta(dataDir string) *FakeRuntimeMeta {
 	}
 }
 
-func (m *FakeRuntimeMeta) PortMode() ports.Mode                     { return ports.ModeReplay }
-func (m *FakeRuntimeMeta) DataDir() string                          { return m.dir }
-func (m *FakeRuntimeMeta) BotDir(botID ports.BotID) (string, error) { return ports.BotDirUnder(m.dir, botID) }
-func (m *FakeRuntimeMeta) ExePath() string                          { return m.exe }
-func (m *FakeRuntimeMeta) ListenPort() uint16                       { return m.port }
-func (m *FakeRuntimeMeta) BootID() string                           { return m.boot }
-func (m *FakeRuntimeMeta) Isolated() bool                           { return m.isIsolated }
-func (m *FakeRuntimeMeta) Shutdown() <-chan struct{}                { return m.shutdownCh }
-func (m *FakeRuntimeMeta) TriggerShutdown()                         { m.closeOnce.Do(func() { close(m.shutdownCh) }) }
+func (m *FakeRuntimeMeta) PortMode() ports.Mode { return ports.ModeReplay }
+func (m *FakeRuntimeMeta) DataDir() string      { return m.dir }
+func (m *FakeRuntimeMeta) BotDir(botID ports.BotID) (string, error) {
+	return ports.BotDirUnder(m.dir, botID)
+}
+func (m *FakeRuntimeMeta) ExePath() string           { return m.exe }
+func (m *FakeRuntimeMeta) ListenPort() uint16        { return m.port }
+func (m *FakeRuntimeMeta) BootID() string            { return m.boot }
+func (m *FakeRuntimeMeta) Isolated() bool            { return m.isIsolated }
+func (m *FakeRuntimeMeta) Shutdown() <-chan struct{} { return m.shutdownCh }
+func (m *FakeRuntimeMeta) TriggerShutdown()          { m.closeOnce.Do(func() { close(m.shutdownCh) }) }

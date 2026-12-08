@@ -377,7 +377,7 @@ check_go() {
     for d in "$HOME/.local/go/bin" "$HOME/go/bin"; do
         [ -d "$d" ] && PATH="$d:$PATH"
     done
-    for t in go staticcheck exhaustive; do
+    for t in go gofmt staticcheck exhaustive; do
         if ! command -v "$t" >/dev/null 2>&1; then
             if [ "$mode" = lenient ]; then
                 echo "go: 略過（缺 ${t}）" >&2
@@ -387,6 +387,16 @@ check_go() {
             return 2
         fi
     done
+    step "go: gofmt -l ./...（列出未格式化的檔案就失敗）"
+    (
+        cd godaemon
+        unformatted="$(gofmt -l .)"
+        if [ -n "$unformatted" ]; then
+            printf '%s\n' "$unformatted" >&2
+            echo "go: 以上檔案未 gofmt，請執行 cd godaemon && gofmt -w ." >&2
+            exit 1
+        fi
+    )
     step "go: go vet ./..."
     (cd godaemon && go vet ./...)
     step "go: staticcheck ./..."

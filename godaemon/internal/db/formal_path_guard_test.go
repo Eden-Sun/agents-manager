@@ -16,9 +16,9 @@ import (
 )
 
 var (
-	rawSQLAllowedDirs    = []string{"internal/db", "internal/testdb", "internal/schemaguard", "internal/shadow"}
-	shadowPoolAllowed    = []string{"internal/shadow"}
-	shadowImportAllowed  = []string{"internal/shadow", "cmd/shadow-replay"}
+	rawSQLAllowedDirs   = []string{"internal/db", "internal/testdb", "internal/schemaguard", "internal/shadow"}
+	shadowPoolAllowed   = []string{"internal/shadow"}
+	shadowImportAllowed = []string{"internal/shadow", "cmd/shadow-replay"}
 )
 
 const shadowPkgImport = "github.com/Eden-Sun/agents-manager/godaemon/internal/shadow"

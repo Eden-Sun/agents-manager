@@ -222,21 +222,21 @@ type Report struct {
 }
 
 type DiffOptions struct {
-	IgnoreDBColumns          []string
-	IgnoreDBTables           []string
-	IgnoreWSFields           []string
-	BackgroundWSEvents       []string
-	FilterUnattributedWS     bool
-	HTTPRecords              []CapturedHTTP
-	HandledWindows           []TimeWindow
-	RedactContent            bool
-	MaskActualDB             bool
-	WriteTimestampWhitelist  []string
-	DisableTimestampWindows  bool
-	NormalizeNewULIDs        bool
-	Tracker                  *MaskTracker
-	AppliedTSWindows         *[]AppliedTimestampWindow
-	NormalizedULIDs          map[string]int
+	IgnoreDBColumns         []string
+	IgnoreDBTables          []string
+	IgnoreWSFields          []string
+	BackgroundWSEvents      []string
+	FilterUnattributedWS    bool
+	HTTPRecords             []CapturedHTTP
+	HandledWindows          []TimeWindow
+	RedactContent           bool
+	MaskActualDB            bool
+	WriteTimestampWhitelist []string
+	DisableTimestampWindows bool
+	NormalizeNewULIDs       bool
+	Tracker                 *MaskTracker
+	AppliedTSWindows        *[]AppliedTimestampWindow
+	NormalizedULIDs         map[string]int
 }
 
 type dbColumn struct {
