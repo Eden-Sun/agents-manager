@@ -26,7 +26,7 @@ const agyJoined = "Individual quota reached. Please upgrade your subscription to
 
 func fixture(t *testing.T, name string) string {
 	t.Helper()
-	b, err := os.ReadFile("testdata/" + name)
+	b, err := os.ReadFile("../../../../crates/am-lifecycle/src/lifecycle/fixtures/" + name)
 	if err != nil {
 		t.Fatal(err)
 	}
