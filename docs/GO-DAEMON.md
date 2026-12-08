@@ -287,15 +287,19 @@ Go 入口（`server.New`）對 Rust 的 URI 解析器不收的 request target �
 
 ## 核心表查詢與寫入層（P3-1i，`internal/db`）
 
-全部寫入走 `CoreStore.Write`（一筆一交易，`BEGIN IMMEDIATE` 等價的單寫道），讀取走 `CoreStore.Read`；正式寫池禁區表守門不變。
+全部寫入走 `CoreStore.Write`（影子寫池，禁區表守門不變），讀取走 `CoreStore.Read`。行為與 Rust 1:1，包含失敗語意：
 
 | Rust 來源 | Go | 備註 |
 |---|---|---|
-| `db/api_bot.rs`（圍籬、checkpoint、預留／收據、帳本範圍、保留與清除、拒絕回應、卡住偵測） | `apibot.go` | `Checkpoint` 不匯出原文，`String`／`GoString` 都是 `<private>`；usage 與 checkpoint 一律先正規化（`UseNumber`）再驗 |
-| `db/turn_guard.rs` | `turnguard.go` | 合法邊表與 trigger DDL；`turnguard_test.go` 逐對比對 DB trigger 行為 |
-| `db/predicates.rs` | `predicates.go` | SQL 條件字串，前綴常數照 Rust |
-| `db/update_restart.rs` | `updaterestart.go` | 寫入各自一交易（Rust 為單句 autocommit） |
+| `db/api_bot.rs`（圍籬、checkpoint、預留／收據、帳本範圍、保留與清除、拒絕回應、卡住偵測） | `apibot.go` | `Checkpoint` 不匯出原文，`String`／`GoString` 都是 `<private>`；checkpoint 與 usage 先正規化（`UseNumber`）再驗 |
+| `db/turn_guard.rs` | `turnguard.go` | 合法邊表與 trigger DDL；`turnguard_test.go` 逐對比對 `fresh.sql` 的 trigger |
+| `db/predicates.rs` | `predicates.go` | SQL 條件字串與前綴常數，照 Rust |
+| `db/update_restart.rs` | `updaterestart.go` | 每句一交易（Rust 為逐句 autocommit）；寫入失敗時前面已寫的列保留 |
+| `db/api_bot.rs::iso_in` | `iso.go` `IsoIn` | 超出範圍回現在時間 |
 
-- 與 Rust 的刻意差異：`StuckClaudeAPIBotsInDB` 的查詢錯誤直接回傳（Rust 以 `unwrap_or` 吞成「不卡住」）。
-- 未移植：`upgrade_assigns_every_old_row_to_anthropic`（屬 `migrate`，Go 不做遷移）、`install_guard`（trigger 已在 `fresh.sql`）。
-- `isoIn` 與 API kind 清單（`claude-api`、`openai-api`）目前是 `apibot.go` 的私有定義；地基沒有對應函式，之後由地基統一時改指過去。
+- 卡住偵測的查詢失敗照 Rust 的 `unwrap_or`：存在性查詢視為不成立，session 查詢視為沒有 session，回合狀態視為 None（即已結束）；每次失敗以 `slog.Warn` 記一行。bot 清單的查詢失敗則回傳錯誤（Rust 為 `?`）。
+- 未移植：升級遷移測試（屬 `migrate`）、`install_guard`（trigger 已在 `fresh.sql`）。
+
+## 共用 kind 清單（`internal/kinds`）
+
+`ClaudeAPI`、`OpenAIAPI`、`APISQLList`（SQL 的 `IN` 清單）、`IsAPI`。`cacheclock` 與 `db` 共用同一份常數。

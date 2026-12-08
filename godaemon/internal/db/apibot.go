@@ -7,10 +7,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
+	"log/slog"
 	"math"
 	"strconv"
 	"strings"
-	"time"
 	"unicode/utf8"
 )
 
@@ -22,8 +23,6 @@ const (
 	ProviderAnthropic                = "anthropic"
 	ProviderOpenAI                   = "openai"
 	maxUsageBytes                    = 16 * 1024
-	apiKindsSQL                      = "('claude-api','openai-api')"
-	isoLayout                        = "2006-01-02T15:04:05.000Z"
 )
 
 var ErrStaleRevision = errors.New("stale checkpoint revision")
@@ -208,7 +207,7 @@ type apiSessionRow struct {
 
 func checkAPIBotOwner(ctx context.Context, q CoreConn, f Fence) error {
 	valid, err := scanExists(ctx, q,
-		"SELECT EXISTS(SELECT 1 FROM bots b JOIN runs r ON r.bot_id=b.id JOIN turns t ON t.run_id=r.id JOIN conversations c ON c.id=t.conversation_id WHERE b.id=? AND b.kind IN "+apiKindsSQL+" AND b.deleted_at IS NULL AND r.id=? AND r.state='running' AND t.id=? AND t.status='in_flight' AND c.bot_id=b.id)",
+		"SELECT EXISTS(SELECT 1 FROM bots b JOIN runs r ON r.bot_id=b.id JOIN turns t ON t.run_id=r.id JOIN conversations c ON c.id=t.conversation_id WHERE b.id=? AND b.kind IN "+kinds.APISQLList+" AND b.deleted_at IS NULL AND r.id=? AND r.state='running' AND t.id=? AND t.status='in_flight' AND c.bot_id=b.id)",
 		f.Bot, f.Run, f.Turn)
 	if err != nil {
 		return err
@@ -247,7 +246,7 @@ func casAPISession(ctx context.Context, q CoreConn, f Fence, cp Checkpoint, at s
 	next := f.Revision + 1
 	changed, err := execN(ctx, q,
 		"UPDATE api_bot_sessions SET checkpoint_json=?,revision=?,updated_at=?,expires_at=? WHERE id=? AND bot_id=? AND owner_run_id=? AND owner_turn_id=? AND generation=? AND revision=? AND retired_at IS NULL AND expires_at>?",
-		cp.raw, next, at, isoIn(RetentionSecs), f.Session, f.Bot, f.Run, f.Turn, f.Generation, f.Revision, at)
+		cp.raw, next, at, IsoIn(RetentionSecs), f.Session, f.Bot, f.Run, f.Turn, f.Generation, f.Revision, at)
 	if err != nil {
 		return 0, err
 	}
@@ -268,7 +267,7 @@ func APIBotCreate(ctx context.Context, s *CoreStore, f Fence, cp Checkpoint) err
 		at := Now()
 		_, err := execN(ctx, q,
 			"INSERT INTO api_bot_sessions(id,bot_id,owner_run_id,owner_turn_id,generation,checkpoint_json,created_at,updated_at,expires_at) VALUES(?,?,?,?,?,?,?,?,?)",
-			f.Session, f.Bot, f.Run, f.Turn, f.Generation, cp.raw, at, at, isoIn(RetentionSecs))
+			f.Session, f.Bot, f.Run, f.Turn, f.Generation, cp.raw, at, at, IsoIn(RetentionSecs))
 		return err
 	})
 }
@@ -438,7 +437,7 @@ func APIBotReserveScoped(ctx context.Context, s *CoreStore, f Fence, a Attempt, 
 			return ReserveRefusedTurnBudget
 		}
 		count, err := scanInt(ctx, q,
-			"SELECT COUNT(*) FROM api_bot_attempts WHERE created_at>=? AND provider=?", isoIn(-3600), scope.Provider)
+			"SELECT COUNT(*) FROM api_bot_attempts WHERE created_at>=? AND provider=?", IsoIn(-3600), scope.Provider)
 		if err != nil {
 			return err
 		}
@@ -678,7 +677,7 @@ func APIBotRecoverUnknown(ctx context.Context, s *CoreStore, runID string) (int6
 
 func CloseReservedUnknownOn(ctx context.Context, q CoreConn, botID, runID, turnID, finishedAt string) (int64, error) {
 	return execN(ctx, q,
-		"UPDATE api_bot_attempts SET state='unknown', estimated_microusd=NULL, finished_at=? WHERE bot_id=? AND run_id=? AND turn_id=? AND state='reserved' AND EXISTS (SELECT 1 FROM bots b JOIN runs r ON r.bot_id=b.id JOIN turns t ON t.run_id=r.id JOIN conversations c ON c.id=t.conversation_id WHERE b.id=? AND b.kind IN "+apiKindsSQL+" AND b.deleted_at IS NULL AND r.id=? AND r.state='running' AND t.id=? AND t.run_id=r.id AND t.status='in_flight' AND c.bot_id=b.id)",
+		"UPDATE api_bot_attempts SET state='unknown', estimated_microusd=NULL, finished_at=? WHERE bot_id=? AND run_id=? AND turn_id=? AND state='reserved' AND EXISTS (SELECT 1 FROM bots b JOIN runs r ON r.bot_id=b.id JOIN turns t ON t.run_id=r.id JOIN conversations c ON c.id=t.conversation_id WHERE b.id=? AND b.kind IN "+kinds.APISQLList+" AND b.deleted_at IS NULL AND r.id=? AND r.state='running' AND t.id=? AND t.run_id=r.id AND t.status='in_flight' AND c.bot_id=b.id)",
 		finishedAt, botID, runID, turnID, botID, runID, turnID)
 }
 
@@ -763,7 +762,7 @@ func APIBotRetentionCandidates(ctx context.Context, s *CoreStore, after *Session
 	var out []SessionRow
 	err := s.Read(func(q CoreConn) error {
 		return scanEach(ctx, q,
-			"SELECT s.bot_id,s.id,s.owner_run_id,s.owner_turn_id,s.generation,s.revision,s.expires_at,s.retired_at,b.deleted_at FROM api_bot_sessions s JOIN bots b ON b.id=s.bot_id WHERE b.kind IN "+apiKindsSQL+" AND (s.expires_at<=? OR b.deleted_at IS NOT NULL) AND (? IS NULL OR (s.bot_id,s.id)>(?,?)) ORDER BY s.bot_id,s.id LIMIT 64",
+			"SELECT s.bot_id,s.id,s.owner_run_id,s.owner_turn_id,s.generation,s.revision,s.expires_at,s.retired_at,b.deleted_at FROM api_bot_sessions s JOIN bots b ON b.id=s.bot_id WHERE b.kind IN "+kinds.APISQLList+" AND (s.expires_at<=? OR b.deleted_at IS NOT NULL) AND (? IS NULL OR (s.bot_id,s.id)>(?,?)) ORDER BY s.bot_id,s.id LIMIT 64",
 			[]any{at, afterBot, afterBot, afterID}, func(r *sql.Rows) error {
 				var row SessionRow
 				if err := r.Scan(&row.BotID, &row.ID, &row.OwnerRunID, &row.OwnerTurnID, &row.Generation, &row.Revision, &row.ExpiresAt, &row.RetiredAt, &row.DeletedAt); err != nil {
@@ -778,7 +777,7 @@ func APIBotRetentionCandidates(ctx context.Context, s *CoreStore, after *Session
 
 func RetentionDeleteOn(ctx context.Context, q CoreConn, c SessionRow, at string) (bool, error) {
 	valid, err := scanExists(ctx, q,
-		"SELECT EXISTS(SELECT 1 FROM api_bot_sessions s JOIN bots b ON b.id=s.bot_id WHERE s.id=? AND s.bot_id=? AND b.kind IN "+apiKindsSQL+" AND s.owner_run_id IS ? AND s.owner_turn_id IS ? AND s.generation=? AND s.revision=? AND s.expires_at=? AND s.retired_at IS ? AND b.deleted_at IS ? AND (s.expires_at<=? OR b.deleted_at IS NOT NULL) AND NOT EXISTS(SELECT 1 FROM runs r WHERE r.bot_id=s.bot_id AND r.state IN ('starting','running','stopping')))",
+		"SELECT EXISTS(SELECT 1 FROM api_bot_sessions s JOIN bots b ON b.id=s.bot_id WHERE s.id=? AND s.bot_id=? AND b.kind IN "+kinds.APISQLList+" AND s.owner_run_id IS ? AND s.owner_turn_id IS ? AND s.generation=? AND s.revision=? AND s.expires_at=? AND s.retired_at IS ? AND b.deleted_at IS ? AND (s.expires_at<=? OR b.deleted_at IS NOT NULL) AND NOT EXISTS(SELECT 1 FROM runs r WHERE r.bot_id=s.bot_id AND r.state IN ('starting','running','stopping')))",
 		c.ID, c.BotID, c.OwnerRunID, c.OwnerTurnID, c.Generation, c.Revision, c.ExpiresAt, c.RetiredAt, c.DeletedAt, at)
 	if err != nil || !valid {
 		return false, err
@@ -796,7 +795,7 @@ func RetentionDeleteOn(ctx context.Context, q CoreConn, c SessionRow, at string)
 
 func ExplicitRetireDeleteOn(ctx context.Context, q CoreConn, c SessionRow, at string) (bool, error) {
 	valid, err := scanExists(ctx, q,
-		"SELECT EXISTS(SELECT 1 FROM api_bot_sessions s JOIN bots b ON b.id=s.bot_id WHERE s.id=? AND s.bot_id=? AND b.kind IN "+apiKindsSQL+" AND b.deleted_at IS NULL AND s.owner_run_id IS ? AND s.owner_turn_id IS ? AND s.generation=? AND s.revision=? AND s.expires_at=? AND s.retired_at IS NULL AND ? IS NULL AND NOT EXISTS(SELECT 1 FROM runs r WHERE r.bot_id=s.bot_id AND r.state IN ('starting','running','stopping')))",
+		"SELECT EXISTS(SELECT 1 FROM api_bot_sessions s JOIN bots b ON b.id=s.bot_id WHERE s.id=? AND s.bot_id=? AND b.kind IN "+kinds.APISQLList+" AND b.deleted_at IS NULL AND s.owner_run_id IS ? AND s.owner_turn_id IS ? AND s.generation=? AND s.revision=? AND s.expires_at=? AND s.retired_at IS NULL AND ? IS NULL AND NOT EXISTS(SELECT 1 FROM runs r WHERE r.bot_id=s.bot_id AND r.state IN ('starting','running','stopping')))",
 		c.ID, c.BotID, c.OwnerRunID, c.OwnerTurnID, c.Generation, c.Revision, c.ExpiresAt, c.RetiredAt)
 	if err != nil || !valid {
 		return false, err
@@ -1006,7 +1005,7 @@ func StuckClaudeAPIBotsInDB(ctx context.Context, s *CoreStore, reservedCutoff, s
 	var bots []StuckAPIBot
 	err := s.Read(func(q CoreConn) error {
 		return scanEach(ctx, q,
-			"SELECT id, name FROM bots WHERE kind IN "+apiKindsSQL+" AND deleted_at IS NULL", nil,
+			"SELECT id, name FROM bots WHERE kind IN "+kinds.APISQLList+" AND deleted_at IS NULL", nil,
 			func(r *sql.Rows) error {
 				var b StuckAPIBot
 				if err := r.Scan(&b.BotID, &b.Name); err != nil {
@@ -1021,8 +1020,11 @@ func StuckClaudeAPIBotsInDB(ctx context.Context, s *CoreStore, reservedCutoff, s
 	}
 	var stuck []StuckAPIBot
 	for _, b := range bots {
-		reason, err := stuckReason(ctx, s, b.BotID, reservedCutoff, staleUnknownCutoff)
-		if err != nil {
+		var reason string
+		if err := s.Read(func(q CoreConn) error {
+			reason = stuckReason(ctx, q, b.BotID, reservedCutoff, staleUnknownCutoff)
+			return nil
+		}); err != nil {
 			return nil, err
 		}
 		if reason != "" {
@@ -1032,64 +1034,68 @@ func StuckClaudeAPIBotsInDB(ctx context.Context, s *CoreStore, reservedCutoff, s
 	return stuck, nil
 }
 
-func stuckReason(ctx context.Context, s *CoreStore, botID, reservedCutoff, staleUnknownCutoff string) (string, error) {
-	var reason string
-	err := s.Read(func(q CoreConn) error {
-		hasStalled, err := scanExists(ctx, q,
-			"SELECT EXISTS(SELECT 1 FROM api_bot_attempts WHERE bot_id=? AND state='reserved' AND created_at < ?)",
-			botID, reservedCutoff)
-		if err != nil {
-			return err
+func stuckReason(ctx context.Context, q CoreConn, botID, reservedCutoff, staleUnknownCutoff string) string {
+	hasStalled, err := scanExists(ctx, q,
+		"SELECT EXISTS(SELECT 1 FROM api_bot_attempts WHERE bot_id=? AND state='reserved' AND created_at < ?)",
+		botID, reservedCutoff)
+	if err != nil {
+		slog.Warn("API bot 卡住偵測：查詢失敗，視為未卡住", "bot_id", botID, "check", "reserved_attempt", "error", err)
+		hasStalled = false
+	}
+	if hasStalled {
+		return "reserved_attempt_timeout"
+	}
+
+	var raw string
+	var ownerTurn *string
+	found, err := scanOne(ctx, q,
+		"SELECT checkpoint_json, owner_turn_id FROM api_bot_sessions WHERE bot_id=? AND retired_at IS NULL ORDER BY updated_at DESC LIMIT 1",
+		[]any{botID}, &raw, &ownerTurn)
+	if err != nil {
+		slog.Warn("API bot 卡住偵測：查詢失敗，視為未卡住", "bot_id", botID, "check", "session", "error", err)
+		return ""
+	}
+	if !found {
+		return ""
+	}
+	v, err := decodeJSON(raw)
+	if err != nil {
+		return ""
+	}
+	obj, ok := v.(map[string]any)
+	if !ok {
+		return ""
+	}
+	apiPending, _ := obj["api_pending"].(bool)
+	toolPending := obj["tool_pending"] != nil
+	if !(apiPending || toolPending) {
+		return ""
+	}
+
+	ownerEnded := true
+	if ownerTurn != nil {
+		var status *string
+		if _, err := scanOne(ctx, q, "SELECT status FROM turns WHERE id=?", []any{*ownerTurn}, &status); err != nil {
+			slog.Warn("API bot 卡住偵測：查詢失敗，回合狀態視為不明", "bot_id", botID, "check", "owner_status", "error", err)
+			status = nil
 		}
-		if hasStalled {
-			reason = "reserved_attempt_timeout"
-			return nil
-		}
-		var raw string
-		var ownerTurn *string
-		found, err := scanOne(ctx, q,
-			"SELECT checkpoint_json, owner_turn_id FROM api_bot_sessions WHERE bot_id=? AND retired_at IS NULL ORDER BY updated_at DESC LIMIT 1",
-			[]any{botID}, &raw, &ownerTurn)
-		if err != nil || !found {
-			return err
-		}
-		v, err := decodeJSON(raw)
-		if err != nil {
-			return nil
-		}
-		obj, ok := v.(map[string]any)
-		if !ok {
-			return nil
-		}
-		apiPending, _ := obj["api_pending"].(bool)
-		toolPending := obj["tool_pending"] != nil
-		if !(apiPending || toolPending) {
-			return nil
-		}
-		ownerEnded := true
-		if ownerTurn != nil {
-			var status *string
-			if _, err := scanOne(ctx, q, "SELECT status FROM turns WHERE id=?", []any{*ownerTurn}, &status); err != nil {
-				return err
-			}
-			ownerEnded = status == nil || (*status != "queued" && *status != "in_flight")
-		}
-		if ownerEnded {
-			reason = "checkpoint_pending_after_owner_exit"
-			return nil
-		}
-		hasStale, err := scanExists(ctx, q,
-			"SELECT EXISTS(SELECT 1 FROM api_bot_attempts WHERE bot_id=? AND state='unknown' AND COALESCE(finished_at, created_at) < ?)",
-			botID, staleUnknownCutoff)
-		if err != nil {
-			return err
-		}
-		if hasStale {
-			reason = "unknown_attempt_stuck"
-		}
-		return nil
-	})
-	return reason, err
+		ownerEnded = status == nil || (*status != "queued" && *status != "in_flight")
+	}
+	if ownerEnded {
+		return "checkpoint_pending_after_owner_exit"
+	}
+
+	hasStale, err := scanExists(ctx, q,
+		"SELECT EXISTS(SELECT 1 FROM api_bot_attempts WHERE bot_id=? AND state='unknown' AND COALESCE(finished_at, created_at) < ?)",
+		botID, staleUnknownCutoff)
+	if err != nil {
+		slog.Warn("API bot 卡住偵測：查詢失敗，視為未卡住", "bot_id", botID, "check", "unknown_attempt", "error", err)
+		return ""
+	}
+	if hasStale {
+		return "unknown_attempt_stuck"
+	}
+	return ""
 }
 
 func normalizeJSON(v any) (any, string, error) {
@@ -1140,8 +1146,4 @@ func int64PtrEq(a, b *int64) bool {
 		return a == b
 	}
 	return *a == *b
-}
-
-func isoIn(secs int64) string {
-	return time.Now().UTC().Add(time.Duration(secs) * time.Second).Format(isoLayout)
 }

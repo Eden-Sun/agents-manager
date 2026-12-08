@@ -1,9 +1,12 @@
 package cacheclock
 
-import "time"
+import (
+	"time"
+
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
+)
 
 const (
-	ClaudeAPIKind           = "claude-api"
 	APITTLDefaultSecs       = int64(300)
 	APITTLLongSecs          = int64(3600)
 	compactSkew             = 30 * time.Second
@@ -20,7 +23,7 @@ func TTLSecs(kind string) (int64, bool) {
 }
 
 func TTLSecsFor(kind string, apiTTL *int64) (int64, bool) {
-	if kind == ClaudeAPIKind {
+	if kind == kinds.ClaudeAPI {
 		if apiTTL != nil && *apiTTL == APITTLLongSecs {
 			return APITTLLongSecs, true
 		}
@@ -35,7 +38,7 @@ func NeverCools(kind string) bool {
 
 func tracksActivity(kind string) bool {
 	_, ok := TTLSecs(kind)
-	return ok || NeverCools(kind) || kind == ClaudeAPIKind
+	return ok || NeverCools(kind) || kind == kinds.ClaudeAPI
 }
 
 type LastTurn struct {

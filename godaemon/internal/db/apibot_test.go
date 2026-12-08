@@ -580,7 +580,7 @@ func TestAPIBotExpiryAndSoftDeletePurgePrivateStateButRetainUnknownAccounting(t 
 		if softDelete {
 			apiExec(t, cs, "UPDATE bots SET deleted_at=? WHERE id='a'", Now())
 		} else {
-			apiExec(t, cs, "UPDATE api_bot_sessions SET expires_at=?", isoIn(-1))
+			apiExec(t, cs, "UPDATE api_bot_sessions SET expires_at=?", IsoIn(-1))
 		}
 		f.Revision = 1
 		if _, err := APIBotLoad(ctx, cs, f); err == nil {
