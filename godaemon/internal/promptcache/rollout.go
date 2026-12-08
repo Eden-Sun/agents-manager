@@ -242,7 +242,7 @@ func LastTokenCountWithTotal(text string) (CodexUsage, *CodexTotalUsage, bool) {
 }
 
 func ReadNew(ctx context.Context, files ports.LocalFS, path string, offset uint64) (string, uint64, error) {
-	f, err := files.OpenRegular(ctx, path)
+	f, err := files.OpenFollow(ctx, path)
 	if err != nil {
 		return "", offset, err
 	}
@@ -285,7 +285,7 @@ func ReadNew(ctx context.Context, files ports.LocalFS, path string, offset uint6
 }
 
 func LastTokenCountWithTotalBefore(ctx context.Context, files ports.LocalFS, path string, end uint64) (CodexUsage, *CodexTotalUsage, bool) {
-	f, err := files.OpenRegular(ctx, path)
+	f, err := files.OpenFollow(ctx, path)
 	if err != nil {
 		return CodexUsage{}, nil, false
 	}

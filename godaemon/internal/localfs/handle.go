@@ -2,6 +2,7 @@ package localfs
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"io/fs"
 	"os"
@@ -17,6 +18,25 @@ func (*FS) OpenRegular(ctx context.Context, path string) (ports.FileHandle, erro
 	}
 	f, err := openRegular(path)
 	if err != nil {
+		return nil, err
+	}
+	return handle{f}, nil
+}
+
+func (*FS) OpenFollow(ctx context.Context, path string) (ports.FileHandle, error) {
+	if err := ctxErr(ctx); err != nil {
+		return nil, err
+	}
+	f, err := openRead(path)
+	if err != nil {
+		return nil, err
+	}
+	st, err := f.Stat()
+	if err == nil && !st.Mode().IsRegular() {
+		err = &fs.PathError{Op: "open", Path: path, Err: fmt.Errorf("not a regular file: %w", fs.ErrInvalid)}
+	}
+	if err != nil {
+		_ = f.Close()
 		return nil, err
 	}
 	return handle{f}, nil

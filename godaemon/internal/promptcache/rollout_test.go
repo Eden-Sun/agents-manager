@@ -145,3 +145,19 @@ func TestReadRolloutTokensReadsLatestTotalAndContextTokens(t *testing.T) {
 		t.Fatalf("got %+v ctx=%d ok=%v", total, ctx, ok)
 	}
 }
+
+func TestReadRolloutTokensFollowsASymlinkedSessionsDirLikeRust(t *testing.T) {
+	root := t.TempDir()
+	real := filepath.Join(root, "shared")
+	if err := os.Mkdir(real, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(real, "r.jsonl"), `{"timestamp":"2026-11-21T10:00:00.000Z","type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":9},"last_token_usage":{"input_tokens":3},"model_context_window":100}}}`+"\n")
+	if err := os.Symlink(real, filepath.Join(root, "sessions")); err != nil {
+		t.Skip(err)
+	}
+	total, used, ok := ReadRolloutTokens(context.Background(), localfs.New(), filepath.Join(root, "sessions", "r.jsonl"))
+	if !ok || total.Input != 9 || used != 3 {
+		t.Fatal(total, used, ok)
+	}
+}

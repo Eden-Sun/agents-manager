@@ -231,6 +231,27 @@ func RunLocalFSConformance(t *testing.T, newFixture func(t *testing.T) LocalFSFi
 		must(fx.Symlink(at("other", "sessions"), at("acct", "sessions", "hop")))
 		must(fx.Symlink(at("other", "sessions"), at("evil", "sessions")))
 		must(fx.Mkfifo(at("pipe")))
+		must(fx.Symlink(at("acct"), at("linked-home")))
+		follow := func(p, want string) {
+			t.Helper()
+			h, err := fx.FS.OpenFollow(ctx, p)
+			must(err)
+			defer h.Close()
+			if got, err := h.ReadAt(ctx, 0, 8); err != nil || string(got) != want {
+				t.Fatalf("OpenFollow(%s) = %q, %v", p, got, err)
+			}
+		}
+		follow(at("final-link"), "s")
+		follow(at("acct", "sessions", "d", "link.jsonl"), "s")
+		follow(at("evil", "sessions", "secret.jsonl"), "s")
+		for _, p := range []string{at("acct"), at("pipe")} {
+			if _, err := fx.FS.OpenFollow(ctx, p); !errors.Is(err, fs.ErrInvalid) {
+				t.Fatalf("OpenFollow(%s) err = %v", p, err)
+			}
+		}
+		viaHome, err := fx.FS.OpenRegular(ctx, at("linked-home", "sessions", "d", "ok.jsonl"))
+		must(err)
+		must(viaHome.Close())
 		h, err := fx.FS.OpenRegular(ctx, at("acct", "sessions", "d", "ok.jsonl"))
 		must(err)
 		must(h.Close())
@@ -256,6 +277,9 @@ func RunLocalFSConformance(t *testing.T, newFixture func(t *testing.T) LocalFSFi
 			if _, err := fx.FS.OpenRegular(ctx, at("second-name")); !errors.Is(err, fs.ErrPermission) {
 				t.Fatalf("hard link err = %v", err)
 			}
+			linked, err := fx.FS.OpenFollow(ctx, at("second-name"))
+			must(err)
+			must(linked.Close())
 		}
 	})
 

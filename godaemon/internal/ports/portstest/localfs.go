@@ -208,6 +208,30 @@ func (f *FakeLocalFS) OpenRegular(ctx context.Context, path string) (ports.FileH
 	return &fakeHandle{fs: f, node: n, path: p}, nil
 }
 
+func (f *FakeLocalFS) OpenFollow(ctx context.Context, path string) (ports.FileHandle, error) {
+	if err := ctxErr(ctx); err != nil {
+		return nil, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	p := filepath.Clean(path)
+	f.record("open_follow", p)
+	if err := f.check("open_follow", p); err != nil {
+		return nil, err
+	}
+	_, n, err := f.resolve("open", p, true)
+	if err != nil {
+		return nil, err
+	}
+	if n == nil {
+		return nil, &fs.PathError{Op: "open", Path: p, Err: fs.ErrNotExist}
+	}
+	if n.dir || n.fifo {
+		return nil, &fs.PathError{Op: "open", Path: p, Err: fmt.Errorf("not a regular file: %w", fs.ErrInvalid)}
+	}
+	return &fakeHandle{fs: f, node: n, path: p}, nil
+}
+
 func (f *FakeLocalFS) StatIdentity(ctx context.Context, path string) (ports.FileStat, error) {
 	if err := ctxErr(ctx); err != nil {
 		return ports.FileStat{}, err

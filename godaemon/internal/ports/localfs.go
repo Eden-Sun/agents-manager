@@ -36,6 +36,7 @@ type LocalFS interface {
 	Stat(ctx context.Context, path string) (fs.FileInfo, error)
 	Lstat(ctx context.Context, path string) (fs.FileInfo, error)
 	OpenRegular(ctx context.Context, path string) (FileHandle, error)
+	OpenFollow(ctx context.Context, path string) (FileHandle, error)
 	StatIdentity(ctx context.Context, path string) (FileStat, error)
 	Readlink(ctx context.Context, path string) (string, error)
 	Chmod(ctx context.Context, path string, mode fs.FileMode) error
