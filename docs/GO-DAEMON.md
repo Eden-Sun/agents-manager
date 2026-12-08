@@ -199,8 +199,7 @@ Go 入口（`server.New`）對 Rust 的 URI 解析器不收的 request target �
 | `am_ports::Clock`＋`tokio::time::{sleep, Instant}` | `Clock`（`Now`/`NowUnixMS`/`MonoNow`/`Since`/`Sleep`/`After`/`NewTimer`） | `FakeClock` | `BlockUntilWaiters(n)`、`Advance`/`AdvanceWithWaiters` 依 deadline 逐一推進；`Stop`/`Reset` 清空通道舊值對齊 Go 1.27 |
 | `am_ports::DbContext`、`capabilities::Db` | `DBContext`（含 `IsShadow()`） | `FakeDBContext` | 區分 live 與 P3-0b `OpenShadowRW` |
 | `am_ports::BotLock`、`capabilities::BotLocks` | `BotLock`（`LockBot`、`TryLockBot`、`LockBotsInOrder`）、`BotLockGuard`（`BotID()`/`Held()`/`Unlock()`）、`BotLockSet`（`BotIDs()`/`Guard(bot)`/`Unlock()`） | `FakeBotLock` | 等鎖期間支援 `ctx.Done()` 取消；持鎖證明可型別傳遞 |
-| `capabilities::Cfg`（唯讀快照＋`[agents]` 熱重載） | `ConfigReader`（`Path`/`Snapshot`/`AgentsFresh`/`Identity`/`Host`，含 `AgentsConfig`/`CodexConfig`/`JudgeConfig`） | `FakeConfigReader` | 正式實作 `internal/config.Reader`（P3-0l，走 `ports.LocalFS` 只讀不寫檔）；寫入層延至 P3-5a |
-| `capabilities::Cfg`（唯讀快照段） | `ConfigReader`（`Snapshot`/`Identity`/`Host`，帶型別 `ConfigSnapshot`；`IdentityInfo` 含 `Kind`／`Args`） | `FakeConfigReader` | 供 Wave 2 `lifecycle` 28 處 `.cfg()` 唯讀使用；寫入層延至 P3-5a。`config.IdentityCfg` 同步補 `Kind`／`Args`（P3-0i） |
+| `capabilities::Cfg`（唯讀快照＋`[agents]` 熱重載） | `ConfigReader`（`Path`/`Snapshot`/`AgentsFresh`/`Identity`/`Host`，含 `AgentsConfig`/`CodexConfig`/`JudgeConfig`） | `FakeConfigReader` | 正式實作 `internal/config.Reader`（P3-0l，走 `ports.LocalFS` 只讀不寫檔）；寫入層延至 P3-5a。`IdentityInfo` 含 `Kind`／`Args`（P3-0i）；`config.IdentityCfg` 同步補 `Kind`／`Args`（P3-0i）；缺 `kind` 欄位（整段 `[[identities]]` 沒寫）與 Rust 一樣載入失敗，訊息 `parse <路徑>: missing field \`kind\``；`kind = ""` 兩邊都接受 |
 | `am_ports::EventSink`、`capabilities::{Emit, BotStatusEmit}` | `EventSink` | `FakeEventSink` | unexported 欄位＋`EventsSnapshot()` |
 | `am_ports::TurnEvents` | `TurnEvents` | `FakeTurnEvents` | 內部回合完成／投遞事件 |
 | `am_ports::HostRuntime`、`capabilities::HerdrRoutes` | `HostRuntime` | `FakeHostRuntime` | `HostFence` 與 bot/run session 路由 |

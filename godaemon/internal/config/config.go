@@ -238,20 +238,45 @@ func Load(dataDir string) (Config, error) {
 	if err != nil {
 		return Config{}, fmt.Errorf("read %s: %w", path, err)
 	}
-	return Parse(raw)
+	cfg, err := decode(raw)
+	if err != nil {
+		return Config{}, fmt.Errorf("parse %s: %w", path, err)
+	}
+	return cfg, nil
 }
 
 func Parse(raw []byte) (Config, error) {
+	cfg, err := decode(raw)
+	if err != nil {
+		return Config{}, fmt.Errorf("parse %s: %w", fileName, err)
+	}
+	return cfg, nil
+}
+
+func decode(raw []byte) (Config, error) {
 	cfg := DefaultConfig()
 	if _, err := toml.Decode(string(raw), &cfg); err != nil {
-		return Config{}, fmt.Errorf("parse %s: %w", fileName, err)
+		return Config{}, err
+	}
+	var kinds struct {
+		Identities []struct {
+			Kind *string `toml:"kind"`
+		} `toml:"identities"`
+	}
+	if _, err := toml.Decode(string(raw), &kinds); err != nil {
+		return Config{}, err
+	}
+	for _, id := range kinds.Identities {
+		if id.Kind == nil {
+			return Config{}, errors.New("missing field `kind`")
+		}
 	}
 	switch cfg.Agents.ModelMode {
 	case "":
 		cfg.Agents.ModelMode = ports.DefaultModelMode
 	case "claude", "claude_codex":
 	default:
-		return Config{}, fmt.Errorf("parse %s: invalid agents.model_mode %q", fileName, cfg.Agents.ModelMode)
+		return Config{}, fmt.Errorf("invalid agents.model_mode %q", cfg.Agents.ModelMode)
 	}
 	for i := range cfg.Hosts {
 		if cfg.Hosts[i].SSHPort == 0 {

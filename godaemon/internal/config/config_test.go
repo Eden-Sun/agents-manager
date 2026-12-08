@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -34,7 +35,7 @@ func TestLoadRejectsInvalidToml(t *testing.T) {
 }
 
 func TestParseIdentityCarriesKindArgsEnvAndHost(t *testing.T) {
-	body := "[[identities]]\nname = \"cc1\"\nkind = \"claude\"\nhost = \"m4p\"\nargs = [\"--model\", \"x\"]\n[identities.env]\nCLAUDE_CONFIG_DIR = \"$HOME/.cc1\"\n\n[[identities]]\nname = \"bare\"\n"
+	body := "[[identities]]\nname = \"cc1\"\nkind = \"claude\"\nhost = \"m4p\"\nargs = [\"--model\", \"x\"]\n[identities.env]\nCLAUDE_CONFIG_DIR = \"$HOME/.cc1\"\n\n[[identities]]\nname = \"bare\"\nkind = \"\"\n"
 	cfg, err := Parse([]byte(body))
 	if err != nil {
 		t.Fatalf("Parse: %v", err)
@@ -53,7 +54,7 @@ func TestParseIdentityCarriesKindArgsEnvAndHost(t *testing.T) {
 		t.Fatalf("cc1.Env = %v", cc1.Env)
 	}
 	bare := cfg.Identities[1]
-	if bare.Kind != "" || bare.Host != "" || bare.Args != nil || bare.Env != nil {
+	if bare.Name != "bare" || bare.Host != "" || bare.Args != nil || bare.Env != nil {
 		t.Fatalf("bare defaults = %+v, want zero values", bare)
 	}
 }
@@ -80,5 +81,20 @@ func TestExpandHome(t *testing.T) {
 		if got := ExpandHome(in, home); got != want {
 			t.Errorf("ExpandHome(%q) = %q, want %q", in, got, want)
 		}
+	}
+}
+
+func TestLoadRejectsIdentityWithoutKindLikeRust(t *testing.T) {
+	dir := t.TempDir()
+	body := "[[identities]]\nname = \"cc1\"\n"
+	if err := os.WriteFile(filepath.Join(dir, "config.toml"), []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, err := Load(dir)
+	if err == nil {
+		t.Fatal("identity without kind must fail config load")
+	}
+	if !strings.Contains(err.Error(), "missing field `kind`") || !strings.Contains(err.Error(), filepath.Join(dir, "config.toml")) {
+		t.Fatalf("error = %v, want missing field `kind` with the config path", err)
 	}
 }
