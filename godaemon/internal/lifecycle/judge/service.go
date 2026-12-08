@@ -77,6 +77,8 @@ type Service struct {
 	llm   ports.JudgeLLM
 	clock ports.Clock
 	fuse  sync.Mutex
+
+	afterAsked func(pair string)
 }
 
 func New(store *db.CoreStore, llm ports.JudgeLLM, clock ports.Clock) *Service {
@@ -108,7 +110,7 @@ func (s *Service) Observe(ctx context.Context, cfg Config, sample Sample) error 
 	if err != nil {
 		return s.settle(ctx, id, nil, nil, nil, ms, errString(err))
 	}
-	a, err := parseAnswer(resp.Body)
+	a, err := parseNoul(resp.Body, "is_live_ui")
 	if err != nil {
 		return s.settle(ctx, id, nil, nil, nil, ms, errString(err))
 	}
@@ -136,6 +138,10 @@ func (s *Service) projectLabel(ctx context.Context, projectID string) (string, e
 func (s *Service) reserve(ctx context.Context, cfg Config, sample Sample, label, matched string, composerIdle bool, verdict string) (string, error) {
 	s.fuse.Lock()
 	defer s.fuse.Unlock()
+	return s.reserveLocked(ctx, cfg, sample, label, matched, composerIdle, verdict)
+}
+
+func (s *Service) reserveLocked(ctx context.Context, cfg Config, sample Sample, label, matched string, composerIdle bool, verdict string) (string, error) {
 	now := s.clock.Now()
 	cutoff := isoAt(now.Add(-time.Hour))
 	var id string
@@ -252,12 +258,12 @@ type answer struct {
 	tokens *int64
 }
 
-func parseAnswer(body []byte) (answer, error) {
+func parseNoul(body []byte, question string) (answer, error) {
 	v, err := serdejson.DecodeAny(string(body))
 	if err != nil {
 		return answer{}, fmt.Errorf("response was not json: %w", err)
 	}
-	noul, ok := asF64(member(member(member(v, "answers"), "is_live_ui"), "noul"))
+	noul, ok := asF64(member(member(member(v, "answers"), question), "noul"))
 	if !ok {
 		return answer{}, errors.New("no noul in the answer")
 	}
@@ -311,4 +317,22 @@ func asciiLower(s string) string {
 		}
 	}
 	return string(b)
+}
+
+func countWhere(ctx context.Context, store *db.CoreStore, stmt string, args ...any) (int64, error) {
+	var n int64
+	err := store.Read(func(q db.CoreConn) error {
+		rows, err := q.QueryContext(ctx, stmt, args...)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		if rows.Next() {
+			if err := rows.Scan(&n); err != nil {
+				return err
+			}
+		}
+		return rows.Err()
+	})
+	return n, err
 }

@@ -565,10 +565,34 @@ Go 入口（`server.New`）對 Rust 的 URI 解析器不收的 request target �
 |---|---|---|
 | `reserve_same_work_slot`（collision）、`settle_interrupted`（開機收尾） | P3-2h2／composition | 需寫 `judge_shadow`（表由 Rust `judge::migrate` 建立，Go 目前無此 `db.Record`）。Go 測試要一個 pinned 的 `OpenShadowRW` 夾具，目前 `makeDataDir` 只在 `internal/db` 的 `_test` 內；需要匯出測試夾具或 seam，停下回報 |
 | 金鑰讀取與上游 HTTP（`ask`、`ask_noul`、`post_systemone`、`read_key`、`key_status`、`stage_key`、`write_key`） | adapter（另單） | `ports.JudgeLLM` 已改收原始 `[]byte` body、回原始 `[]byte`（見 `ports` commit）；權限 600 檢查與 HTTP 由 adapter 實作。判讀 `answers.is_live_ui.noul`、`model`、`usage.input_tokens` 已在 judge 內完成 |
-| `judge::stuck`（`candidates`、`inspect`、`fingerprint`） | **P3-2h2** | `push_inbox` 已由 P3-0m（`internal/supervisorinbox`）提供；仍需 `active_run`、`herdr_for_run` |
-| `judge::report`、`judge::ask_option`、`judge::collision`、`judge::push_worth` | **P3-2h2** | 依賴 assignments、inbox、hints、App 狀態，體量大（合計約 2,300 行 Rust），應停下回報另切 |
+| `judge::stuck`（`candidates`、`inspect`、`fingerprint`） | **P3-2h2 段一（已移植）** | 見下節「P3-2h2 段一」 |
+| `judge::collision`（開票路徑 `check_opened`、`opened_candidates`、`repo_projects`、`hint_after_publish`）、`judge::report`、`judge::ask_option`、`judge::push_worth` | **P3-2h2 段二** | collision 段一已移植派工與認領路徑；開票路徑依賴 release-triage 的 issue 渲染，report／ask_option／push_worth 另段 |
 | `[judge]` 設定（`JudgeCfg`，`crates/am-config`） | ConfigReader 地基單 | `internal/config` 目前沒有 judge 段；本單的 `judge.Config` 是呼叫端需要的最小欄位（`Enabled`、`Projects`、`MaxPerHour`、`Model`），TOML 接線待定 |
 | 設定頁貼金鑰 API 的測試（`a_pasted_key…`、`the_settings_page…`、`a_failed_config_update…`、`a_staged_key…`） | 另單 | 屬 API 與設定寫入層 |
+
+### P3-2h2 段一（stuck＋collision，`internal/lifecycle/judge`）
+
+對照 Rust `judge/stuck.rs` 與 `judge/collision.rs`（派工與認領路徑）。寫入一律經 `db.CoreStore`（shadow），測試用 `testdb.ShadowStore`。
+
+| Rust | Go | 說明 |
+|---|---|---|
+| `candidates`、`Stuck`、`MAX_CANDIDATES`、`STUCK_AFTER_SECS`、`ALERT_THRESHOLD` | `StuckCandidates`、`Stuck`、`MaxStuckCandidates`、`StuckAfterSecs`、`AlertThreshold` | 候選 SQL 同值；截止時間由呼叫端傳入的 `now` 算 |
+| `inspect` | `Service.InspectStuck(ctx, cfg, StuckDeps, Stuck)` | 讀畫面由 `StuckDeps.ReadPane` 提供（回 `ok=false` 即 Rust 的 `herdr_for_run` 回 None）；推通知經 `supervisorinbox.PushInbox` |
+| `fingerprint` | `Fingerprint` | FNV-1a 64、`%016x`，與 Rust 位元組相同 |
+| `request_body` | `StuckRequestBody` | 問題與 focus 逐字相同 |
+| `reserve_slot`（stuck 呼叫） | `Service.reserve`（verdict `stuck_queued`） | 既有的占位路徑，共用同一把 fuse |
+| `ClaimAsk`、`check_claim`、`check_assignment`、`check_candidate` | `ClaimAsk`、`Service.CheckClaim`、`Service.CheckAssignment`、`checkCandidate` | 認領的 host fence 由呼叫端以 `ClaimAsk.Fence`（消費端介面 `HostFence`）傳入，不擴大 appstate |
+| `reserve_same_work_slot`、`reserve_slot_locked` | `Service.reserveSameWork`、`reserveLocked` | 鎖內重查 `same_work`，再占位；`reserve` 改成拿鎖後呼叫 `reserveLocked`，避免重入 |
+| `settle_same_work`、`mark_stale`、`gone` | `settleSameWork`、`markStale`、`gone` | 寫 `jev_same_work`；過時的交辦寫 `$.stale` |
+| `push_hint` | `pushHint` | 有 live_bots 時走 `PushInboxIfLive`，fence 內用 `RunCurrent` 包住 |
+| `running_cards`、`assignment_card`、`text_card`、`rank`、`overlaps` | 同名（小寫） | `running_cards` 的 bot 迭代改為排序後的 ID（Rust 為 HashMap 順序，不影響名額，因為 `rank` 以 key 作 tie-break） |
+| `title_of`、`summarize`、`collapse`、`truncate`、`paths_of`、`issue_numbers`、`digits_at`、`branch_of`、`git_head_branch`、`worktree_dirname` | `collision_text.go` 同名 | 位元組與字元數語意對齊（`paths_of` 的長度以位元組計） |
+
+仍未移植（段二）：`check_opened`、`opened_candidates`、`repo_projects`、`hint_after_publish`、`schedule_*`（背景 spawn）、派工與認領的組裝、sweep 輪轉（runners/judge.rs）。`warn`／`debug` 的 tracing 未移植（Go judge 套件目前不寫 log）。
+
+已知差異：`StuckDeps`／`CollisionDeps` 沒有送鍵方法，「不按鍵」由介面結構保證；狀態轉移測試改用 SQL 直接改狀態（Go 尚無 `assignment_state` 轉移表，釘回頭邊的 `once_out_of_the_startable_states…` 延後）。
+
+對照表與逐條測試：`reports/go-p3-2460-test-mapping.tsv`（20 已轉譯、2 部分、13 延後，延後原因逐條寫在 note 欄）。
 
 ### 持久化與 observe（P3-2h，同單後續）
 
