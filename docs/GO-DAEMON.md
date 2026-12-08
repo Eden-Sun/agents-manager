@@ -840,7 +840,7 @@ svg_check 以同樣方式對拍：Rust `check_bytes` 的原檔（編譯成獨立
 
 套件名用 `runaux`（`aux` 是 Windows 保留字）。App 狀態不進 appstate：以消費端小介面表達（`HostTable`、`ToolLookup`、`KindPrefs`、`AgyPanePort`、`ClaudeModelsAPI`、`ClaudeKeySource`、`PushSink`），由接線單組裝。外部 I/O 一律走 `ports`（`HostExecPort`、`StdioSpawner`、`LocalFS`、`Clock`、`BgTasks`）。JSON 走 `serdejson`，TOML 走 BurntSushi/toml，時間戳走 `db.Now`。
 
-### 已移植（P3-4l-0、P3-4l-a、P3-4l-b、P3-4l-c）
+### 已移植（P3-4l-0、P3-4l-a、P3-4l-b、P3-4l-c、P3-4l-d）
 
 | Rust 來源 | Go | 備註 |
 |---|---|---|
@@ -854,18 +854,25 @@ svg_check 以同樣方式對拍：Rust `check_bytes` 的原檔（編譯成獨立
 | `config::normalize_effort`（P3-4l-b 補入 `internal/config`） | `config/effort.go` `NormalizeEffort`、`EffortsForKind` | 同 Rust：trim、ASCII 小寫、依 kind 白名單驗；空值回 `""`（Rust 的 `None`）；清單含 API kind（`claude-api`、`openai-api`）；`claude` 強度清單改由 `EffortsForKind` 提供 |
 | `model_effort_from_argv`、`fast_from_argv`、`grok_title_model_effort`、`grok_composer_fragment`、`grok_effort_from_screen` | `argv.go` | P3-4l-b。Go 沒有 `Option`：未知一律回空字串（`fast` 另回 `known`）；argv 掃描到 `--` 為止，與 Rust 同 |
 | `agy_model_with_effort`、`agy_footer_is_orchestrator`、`agy_footer_model`、`agy_display_name_to_slug`、`agy_model_fallback` | `agy_model.go` | P3-4l-c。`agy_footer_*` 的 `─` 規則與尾端視窗（最多 3 行）照 Rust；`agy_model_fallback` 以 `[]Model` 傳入清單 |
+| `am-config::expand_home`（Rust 的 `models.rs` 所用） | `config.ExpandHome`（共用版） | P3-4l-d。移除 `runaux` 內的同義副本；共用版也展開裸 `$HOME`，與 Rust 一致 |
+| `hosts` 表（`HostTable` 所需的 fence、目前性、主機名） | `host_table.go` `AuthorityHostTable`，底層 `ports.HostAuthority`；`hostauth.Manager.Names()` | P3-4l-d。Fence 取不到或出錯視為沒有 fence；IsCurrent 出錯視為不是現行；Names 在 ctx 已取消時回空 |
+| `tracing` 記錄（agy 探測失敗、模型清單刷新失敗、codex 單台跳過、Anthropic 金鑰缺漏、claude 抓取失敗） | `models.go`、`models_refresh.go`、`new_models.go`（`slog`） | P3-4l-d。等級與欄位照 Rust；金鑰缺漏只記一次（`sync.Once`） |
+| `setup/args.go` 的 `agyModelWithEffort`、`canonicalModel` 與 agy 模型規則副本 | 改呼叫 `runaux.AgyModelWithEffort`、`runaux.CanonicalModel` | P3-4l-d。setup 的副本已刪；`agyDefaultModel` 改用 `runaux.AgyDefaultModel` |
 
 ### 尚未移植（小型純函式，待地基）
 
-- `setup/args.go` 的 `agyModelWithEffort` 仍是私有副本（P3-2f 遺留）：待 lifecycle 合併時改呼叫 `runaux.AgyModelWithEffort`，避免兩份分歧。
-- 測試 `a_hung_login_shell_probe_times_out_and_is_reaped`：需要真實 login shell 與行程樹，屬整合測試，等接線後在整合環境補。
+- 測試 `a_hung_login_shell_probe_times_out_and_is_reaped` 已移植為 `TestAHungLoginShellProbeTimesOutAndIsReaped`（P3-4l-d）：以真實 `hostexec` 本機執行、假 login shell 取代 `$SHELL`，逾時後檢查行程已被收掉。
+- 以下仍被擋，未移植：
+  - Windows 分支（`windows_env::find`、`CREATE_NO_WINDOW` 旗標、`USERPROFILE`／`GROK_HOME`、Windows 本機讀檔、`save_last_known` 的 `cfg(windows)` 版）：擋在 P3-0j（Go 在 Windows 的本機原子寫入與私有寫入仍一律拒絕）與 `windows_env` 尚未有 Go 版。
+  - `ClaudeModelsAPI` 的實際 HTTP 實作（Rust `get_claude_page`）：擋在 `ports` 尚無 Anthropic／HTTP 出口介面。
+  - `ClaudeKeySource` 的實際實作（Rust `key_file::read_key` 與 `claude_api.key_file`）：擋在 Go 尚無 `key_file` 地基，`config` 也沒有 `claude_api` 段。
+  - `PushSink` 的實際實作（Rust `webpush::setting_enabled` 與送出）：擋在 webpush 未移植到 Go。
+  - 組裝與接線（建立 `Models`、`NewModelsScanner`，把 `AuthorityHostTable` 接進 app）：屬接線單，依賴上面的 HTTP、金鑰與 webpush 出口。
 
 ### 已知差異與地基缺口
 
-- `tools` 內的 `expandHome` 未匯出，本套件另有同義的 `expandHome`（`models.go`）；待地基單匯出後改用共用版。
-- Rust 的 `tracing` 記錄（退避失敗、agy 探測失敗、金鑰缺漏）未移植：目前沒有 Go 的記錄埠。
 - Windows 專用分支（`save_last_known` 的 `write_atomic`、本機讀檔、`windows_env`）未移植；`ports` 在 Windows 上本來就拒絕原子私有寫入（P3-0j）。
-- claude 強度清單改讀 `config.EffortsForKind("claude")`（P3-4l-b）；`runaux` 的 HostTable 尚無實際 adapter（`Fence` 回傳型別與 `ports.HostAuthority` 不同），由接線單補上。
+- claude 強度清單改讀 `config.EffortsForKind("claude")`（P3-4l-b）。
 
 ### 測試對照
 
