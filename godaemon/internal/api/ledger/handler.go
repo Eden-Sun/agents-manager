@@ -85,7 +85,7 @@ func respond(w http.ResponseWriter, r *http.Request, body any, err error) {
 func list(w http.ResponseWriter, r *http.Request) {
 	projectID := r.PathValue("id")
 	q, err := url.ParseQuery(r.URL.RawQuery)
-	if !deps.P2GroupEnabled(group) || err != nil || !utf8.ValidString(projectID) {
+	if err != nil || !utf8.ValidString(projectID) {
 		deps.Proxy(w, r)
 		return
 	}
@@ -366,7 +366,7 @@ func patch(w http.ResponseWriter, r *http.Request) {
 
 func init() {
 	const base = "/api/projects/{id}/ledger"
-	deps.Route(base, deps.UserAndProxiedBot, http.HandlerFunc(list))
+	deps.RouteGroup(base, group, deps.UserAndProxiedBot, http.HandlerFunc(list))
 	deps.RouteWrite(http.MethodPost, base, group, deps.UserAndProxiedBot, http.HandlerFunc(create))
 	deps.RouteWrite(http.MethodPatch, base+"/{item_id}", group, deps.UserAndProxiedBot, http.HandlerFunc(patch))
 }

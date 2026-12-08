@@ -38,3 +38,13 @@ func Handler(fallback http.Handler) http.Handler {
 	mux.Handle("/", fallback)
 	return mux
 }
+
+func Patterns() []string {
+	mu.Lock()
+	defer mu.Unlock()
+	out := make([]string, 0, len(registry))
+	for _, r := range registry {
+		out = append(out, r.pattern)
+	}
+	return out
+}

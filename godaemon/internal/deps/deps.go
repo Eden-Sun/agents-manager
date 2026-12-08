@@ -57,25 +57,31 @@ func Proxy(w http.ResponseWriter, r *http.Request) {
 }
 
 func Route(pattern string, a Access, h http.Handler) {
-	register(http.MethodGet, pattern, "", a, h)
+	register(http.MethodGet, pattern, "", false, a, h)
+}
+
+func RouteGroup(pattern, group string, a Access, h http.Handler) {
+	if group == "" {
+		panic("deps: grouped route " + pattern + " needs a P2 group")
+	}
+	register(http.MethodGet, pattern, group, false, a, h)
 }
 
 func RouteWrite(method, pattern, group string, a Access, h http.Handler) {
 	if group == "" {
 		panic("deps: write route " + pattern + " needs a P2 group")
 	}
-	register(method, pattern, group, a, h)
+	register(method, pattern, group, true, a, h)
 }
 
-func register(method, pattern, group string, a Access, h http.Handler) {
+func register(method, pattern, group string, write bool, a Access, h http.Handler) {
 	routes.Register(method, pattern, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		d := current.Load()
 		if d == nil || d.Upstream == nil {
 			http.Error(w, `{"error":"unavailable","reason":"not_configured"}`, http.StatusServiceUnavailable)
 			return
 		}
-		write := group != ""
-		if d.DB == nil || (write && !P2GroupEnabled(group)) || forwardToRust(*d, a, r) {
+		if d.DB == nil || (group != "" && !P2GroupEnabled(group)) || forwardToRust(*d, a, r) {
 			d.Upstream.ServeHTTP(w, r)
 			return
 		}

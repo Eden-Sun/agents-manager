@@ -156,7 +156,7 @@ func image(w http.ResponseWriter, r *http.Request) bool {
 
 func serve(h func(http.ResponseWriter, *http.Request) bool) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !deps.P2GroupEnabled("outbox") || !h(w, r) {
+		if !h(w, r) {
 			deps.Proxy(w, r)
 		}
 	})
@@ -164,8 +164,8 @@ func serve(h func(http.ResponseWriter, *http.Request) bool) http.Handler {
 
 func init() {
 	const base = "/api/bots/{id}/outbox"
-	deps.Route(base, deps.UserOnly, serve(list))
-	deps.Route(base+"/file", deps.UserOnly, serve(file))
+	deps.RouteGroup(base, "outbox", deps.UserOnly, serve(list))
+	deps.RouteGroup(base+"/file", "outbox", deps.UserOnly, serve(file))
 	deps.RouteWrite(http.MethodDelete, base+"/file", "outbox", deps.UserOnly, serve(remove))
-	deps.Route("/api/bots/{id}/local-image", deps.UserOnly, serve(image))
+	deps.RouteGroup("/api/bots/{id}/local-image", "outbox", deps.UserOnly, serve(image))
 }

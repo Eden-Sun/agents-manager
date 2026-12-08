@@ -1,0 +1,167 @@
+package main
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/routes"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/testdb"
+)
+
+var p2Groups = map[string][]string{
+	"lineage": {
+		"POST /api/projects/{id}/lineage",
+		"POST /api/projects/{id}/lineage/advance",
+		"POST /api/projects/{id}/lineage/retire",
+		"POST /api/projects/{id}/lineage/claim",
+		"PATCH /api/projects/{id}/lineage/claim/{claim_id}",
+		"POST /api/projects/{id}/lineage/claim/{claim_id}/abandon",
+	},
+	"drafts": {
+		"PUT /api/drafts/{key}",
+	},
+	"prefs": {
+		"PUT /api/identities/{name}/disabled",
+		"PUT /api/identities/{name}/agy-kickstart",
+		"PUT /api/kinds/{kind}/disabled",
+	},
+	"readmarks": {
+		"POST /api/bots/{id}/read",
+	},
+	"ledger": {
+		"GET /api/projects/{id}/ledger",
+		"POST /api/projects/{id}/ledger",
+		"PATCH /api/projects/{id}/ledger/{item_id}",
+	},
+	"outbox": {
+		"GET /api/bots/{id}/outbox",
+		"GET /api/bots/{id}/outbox/file",
+		"DELETE /api/bots/{id}/outbox/file",
+		"GET /api/bots/{id}/local-image",
+	},
+}
+
+const p2Token = "ui-p2-wiring-token"
+
+func p2Setup(t *testing.T) (func(groups, route, token string) (int, []string), []string) {
+	t.Helper()
+	project := t.TempDir()
+	dir, ro := testdb.Fresh(t, strings.ReplaceAll(`
+INSERT INTO projects(id,path,label,host,created_at) VALUES('p1','PROJECT','p','local','t');
+INSERT INTO bots(id,project_id,name,kind,hook_token,created_at) VALUES('b1','p1','b1','claude','tok1','t');
+`, "PROJECT", project))
+	out := filepath.Join(dir, "outbox", "b1")
+	if err := os.MkdirAll(out, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	png := []byte("\x89PNG\r\n\x1a\n")
+	for _, p := range []string{filepath.Join(out, "a.png"), filepath.Join(project, "a.png")} {
+		if err := os.WriteFile(p, png, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var seen []string
+	deps.Configure(deps.Deps{DB: ro, DataDir: dir, UIToken: p2Token, Upstream: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		seen = append(seen, r.Method+" "+r.URL.Path)
+		if r.URL.Path == "/api/healthz" {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		w.WriteHeader(http.StatusTeapot)
+	})})
+	t.Cleanup(deps.Reset)
+	handler := routes.Handler(http.NotFoundHandler())
+	fill := strings.NewReplacer("{claim_id}", "c1", "{item_id}", "i1", "{key}", "bot:b1", "{name}", "cc0", "{kind}", "claude")
+	do := func(groups, route, token string) (int, []string) {
+		t.Setenv(deps.P2GroupsEnv, groups)
+		seen = nil
+		method, pattern, _ := strings.Cut(route, " ")
+		id := "p1"
+		if strings.HasPrefix(pattern, "/api/bots/") {
+			id = "b1"
+		}
+		target := fill.Replace(strings.ReplaceAll(pattern, "{id}", id))
+		if strings.HasSuffix(pattern, "/outbox/file") || strings.HasSuffix(pattern, "/local-image") {
+			target += "?path=a.png"
+		}
+		r := httptest.NewRequest(method, "http://127.0.0.1"+target, nil)
+		r.Header.Set("X-AM-Token", token)
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, r)
+		return w.Code, seen
+	}
+	names := make([]string, 0, len(p2Groups))
+	for g := range p2Groups {
+		names = append(names, g)
+	}
+	slices.Sort(names)
+	return do, names
+}
+
+func forwardedOnly(route string, code int, seen []string) bool {
+	method, _, _ := strings.Cut(route, " ")
+	return code == http.StatusTeapot && len(seen) == 1 && strings.HasPrefix(seen[0], method+" /api/")
+}
+
+func TestEveryRegisteredWriteRouteBelongsToExactlyOneP2Group(t *testing.T) {
+	owner := map[string]string{}
+	for group, list := range p2Groups {
+		for _, route := range list {
+			if other, dup := owner[route]; dup {
+				t.Errorf("%s is listed under both %s and %s", route, other, group)
+			}
+			owner[route] = group
+		}
+	}
+	registered := routes.Patterns()
+	for route, group := range owner {
+		if !slices.Contains(registered, route) {
+			t.Errorf("group %s lists %s but nothing registers it", group, route)
+		}
+	}
+	for _, route := range registered {
+		if _, ok := owner[route]; !ok && !strings.HasPrefix(route, "GET ") {
+			t.Errorf("write route %s is not listed in any P2 group", route)
+		}
+	}
+}
+
+func TestP2RoutesGoToRustUnlessTheirOwnGroupIsEnabled(t *testing.T) {
+	do, names := p2Setup(t)
+	for _, group := range names {
+		others := slices.DeleteFunc(slices.Clone(names), func(g string) bool { return g == group })
+		for _, route := range p2Groups[group] {
+			for _, env := range []string{"", strings.Join(others, ",")} {
+				for _, token := range []string{p2Token, "not-the-ui-token", ""} {
+					if code, seen := do(env, route, token); !forwardedOnly(route, code, seen) {
+						t.Errorf("%s with %s=%q token=%q must go to Rust untouched, got %d %v", route, deps.P2GroupsEnv, env, token, code, seen)
+					}
+				}
+			}
+		}
+	}
+}
+
+func TestP2GroupNameTakesOverItsRoutes(t *testing.T) {
+	do, names := p2Setup(t)
+	for _, group := range names {
+		for _, route := range p2Groups[group] {
+			code, seen := do(group, route, p2Token)
+			if strings.HasPrefix(route, "GET ") {
+				if code != http.StatusOK || len(seen) != 0 {
+					t.Errorf("%s with group %s must be served by Go, got %d %v", route, group, code, seen)
+				}
+				continue
+			}
+			if code != http.StatusServiceUnavailable || !slices.Equal(seen, []string{"GET /api/healthz"}) {
+				t.Errorf("%s with group %s must reach Go's readiness gate, got %d %v", route, group, code, seen)
+			}
+		}
+	}
+}

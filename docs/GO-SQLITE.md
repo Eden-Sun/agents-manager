@@ -1,6 +1,6 @@
 # Go 版 daemon 的 SQLite 驅動
 
-Go 遷移 P0 W2（#2346）。量測日期 2026-12-07。
+Go 遷移 P0 W2（#2346）。量測日期 2026-12-07。這份只講 SQLite 驅動與寫入通道；路由接手、`AM_GO_P2_GROUPS` 群組與開關見 [GO-DAEMON.md](GO-DAEMON.md)。
 
 ## 結論
 
@@ -150,10 +150,6 @@ schema 掃描（`TestSchemaHasNoWriteFromAnAllowedTableIntoAForbiddenOne`）：�
 - 已知限制：介面方法呼叫（例如 `io.Writer`、`context.Context` 的方法）與函式值（變數裡的函式）無法靜態解析，不列出。第三方套件（非標準庫、非模組內）不做型別解析，其內部的 I/O 不會被追到。`afterCommit` 的參數不在 `fn` 內，不檢查。
 - 植入案例（`TestWriteTxIOScanCatchesEveryPlantedCall`）：`s.em.Emit(…)`（方法內呼叫 `http`）、`s.hc.Get(…)`（`*http.Client`）、`s.h.PaneSendText(…)`（herdr client）、`s.helper()`（輔助函式內呼叫 `http.Get`）、直接 `http.Get`，共 5 筆；放在 `afterCommit` 裡的 `http.Get` 不列出。另有 `*os.File` 寫入、`os.Remove`、`net.Dial`、`os/exec.Command` 與無法解析的 callback 的測試。
 
-### 已讀標記（`readmarks` 群組）
-
-`POST /api/bots/{id}/read` 在 `AM_GO_P2_GROUPS` 含 `readmarks` 且 Go 有 emitter（`AM_GATEWAY_SECRET`＋loopback `--upstream`）時由 Go 寫 `bot_reads`，否則整條轉給 Rust。commit 後依序送 `bot_read_seen`（Rust 的 Web Push 已讀處理，標記沒前進也送）與 `bot_read`（只在標記前進時）。`at` 只接受大寫 `T`／`Z`、秒數 00–59 的 RFC 3339；其他寫法（含無法解析的值）轉給 Rust 判斷。
-
 ### 交易時間上限與寫入讓步
 
 - 每筆寫入交易的上限是 **2 秒**（`writeTxBudget`），從 BEGIN 到 commit 為止，超過就回 `ErrWriteTxBudget`（`errors.Is` 可判）、整筆回滾。進交易前等寫入通道（見下）的時間不算在內。
@@ -217,57 +213,3 @@ yield 0 就是原始的問題：Rust 的寫入等了 5.4 秒（每 5 ms 的情�
 - Go 端 `-race` 下的壓測數字（`-race` 會改變時序，本次不量）。
 - macOS 與 Windows 上的延遲（沒有把正式資料複製出本機）。
 - `mattn` 在 `relay_requests` 單緒慢約 2.8 倍的原因（查詢計畫相同）。
-
-## 入口的外部存取判斷（`access.Guard`）
-
-對外存取是否開著，以 Rust 實際狀態為準：非純 loopback 的請求才向 `--upstream`（限 loopback）查 `GET /api/settings/external-access` 的 `available`，不讀 `config.toml`；查不到就當關閉。空的 `Host` 回 `bad origin`（Go 分不出「沒帶」與「帶空值」，HTTP/1.0 沒帶 `Host` 也一併拒絕）。
-
-## lineage 寫入路由（P2-1a）
-
-`internal/api/lineage` 在 `AM_GO_P2_GROUPS` 含 `lineage` 時接六條 session 血統寫入路由（以 `deps.RouteWrite` 登記），否則轉 Rust。以下請求即使開著也原樣轉 Rust：
-
-- 非 UI token 使用者（bot、child、service）。`Origin`／`Host` 由入口的 `access.Guard` 檢查，瀏覽器請求由 Go 處理。
-- 任何 axum `Json` 擷取器可能拒絕的 body，以及 Go 無法確定 chrono 是否接受的 `last_api_at`。
-- `create`／`advance` 的 session 屬於某顆 bot、其身份不在 `config.toml`（shell alias 身份只有 Rust 的偵測快取知道）。
-
-Go 回寫 rollout token 時不更新 Rust 的記憶體讀數（`prompt_cache::record_session_total`），由 Rust 的週期讀取補上。
-
-## 寫入路由登記與啟動就緒閘（P2-0c）
-
-Go 接手的寫入路由一律用 `deps.RouteWrite(method, pattern, group, access, handler)` 登記：群組未開或非使用者請求原樣轉 Rust；接手前先經反代探 Rust 的 `GET /api/healthz`，非 200 就把那個回應（狀態碼、body、`Retry-After`、`Content-Type`）原樣回給呼叫端，不進 handler。Rust 啟動中因此回與 `startup_readiness` 相同的 503，Rust 沒起來回反代的 502。
-
-每次寫入都探一次、不快取：寫入是使用者操作等級的低頻，換到 Rust 重啟後沒有過期狀態。探測與寫入之間 Rust 剛好重啟的窗口沒有處理。讀取路由不經這道閘。
-
-## drafts 寫入路由（P2-2a）
-
-`internal/api/drafts` 在 `AM_GO_P2_GROUPS` 含 `drafts` 時接 `PUT /api/drafts/{key}`（以 `deps.RouteWrite` 登記），否則轉 Rust。Go 寫入後以 `/internal/emit` 推 `draft_updated`。以下請求即使開著也原樣轉 Rust：
-
-- 非 UI token 使用者。
-- axum `Json` 擷取器可能拒絕的 body，以及帶未知欄位的 body。
-- Go 行程沒有 emitter（`AM_GATEWAY_SECRET` 未設，或 `--upstream` 不是 loopback）：寫了卻推不出事件，其他瀏覽器就不會同步。
-
-bot／專案／shell pane 刪除時清草稿仍由 Rust 做。寫入路由共用同一個寫池（`db.SharedRW`），body 解析共用 `internal/api/axumjson`。
-
-`/internal/emit` 的請求帶 gateway secret 但不帶 `X-AM-Client-Addr`，Rust 的 `external_access::guard` 對這條路徑沿用真實連線位址；其他路徑仍把這種請求當外部連線。
-
-## ledger 路由（P2-2d）
-
-`internal/api/ledger` 在 `AM_GO_P2_GROUPS` 含 `ledger` 時接 `GET`／`POST /api/projects/{id}/ledger` 與 `PATCH …/ledger/{item_id}`（資料層在 `internal/ledger`），否則轉 Rust。Go 只處理 UI token 使用者，bot 的讀寫權限判斷仍在 Rust；承辦人必須是專案管理入口的檢查在寫入交易內做。寫入後逐項以 `/internal/emit` 推 `ledger_updated`。
-
-以下請求即使開著也原樣轉 Rust：
-
-- 非 UI token 使用者。
-- axum `Json`／`Query` 擷取器可能拒絕或解讀不同的 body 與 query。
-- 回應可能需要 `deploy_state` 的情形（要看 Rust 的建置 sha 與 repo）：列出的項目裡有 `answered` 且帶 `deploy_sha` 或交付文字含 sha 的；`PATCH` 的結果會成為這種項目時，在交易內放棄、什麼都不寫再轉。
-- 未知狀態的錯誤訊息含 Go 無法照 Rust `Debug` 格式引號化的字元。
-- 寫入時 Go 行程沒有 emitter。
-
-收件、孤兒回收、代班改派、提醒仍由 Rust 寫同兩張表；Go 的寫入交易是 `BEGIN IMMEDIATE`，更新帶 `version` 條件。
-
-## prefs 寫入（P2-2b）
-
-`internal/api/prefs` 以 `deps.RouteWrite` 登記（群組 `prefs`）接 `PUT /api/identities/{name}/disabled`、`PUT /api/identities/{name}/agy-kickstart`、`PUT /api/kinds/{kind}/disabled`。以下原樣轉 Rust：沒有 emitter（未設 `AM_GATEWAY_SECRET` 或 upstream 不是 loopback）、非使用者憑證、`axumjson` 不收的 body（含不認得的欄位、重複欄位、陣列形式、超過 2 MiB）。
-
-路徑含字面 `.`、`..` 或空段（`ServeMux` 會回 307 的那些）不進 Go 的路由與靜態檔，整個請求原樣轉 Rust（#2405），順序在 request target 檢查與 `/internal/*` 404 之後。反代遇到 Go 認為需要編碼的位元組只編那幾個，不重編整條路徑（`%2F` 保持原樣）。
-
-Go 入口（`server.New`）對 Rust 的 URI 解析器不收的 request target 先回 400：未編碼的 `<` `>`、DEL、非 UTF-8、path 裡的反引號、query 裡的 `"`；未編碼的 `#` 也回 400（Rust 會截掉後段，Go 取較嚴格的一邊）。
