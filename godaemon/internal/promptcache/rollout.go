@@ -43,34 +43,35 @@ func decodeObject(raw string) (map[string]any, bool) {
 	if _, err := dec.Token(); err != io.EOF {
 		return nil, false
 	}
-	if !serdeAccepts(v, 0) || hasLoneSurrogate(raw) {
+	if !serdeAccepts(raw) || hasLoneSurrogate(raw) {
 		return nil, false
 	}
 	m, ok := v.(map[string]any)
 	return m, ok
 }
 
-func serdeAccepts(v any, depth int) bool {
-	switch x := v.(type) {
-	case json.Number:
-		_, err := x.Float64()
-		return err == nil
-	case map[string]any:
-		for _, child := range x {
-			if !serdeAccepts(child, depth+1) {
+func serdeAccepts(raw string) bool {
+	dec := json.NewDecoder(strings.NewReader(raw))
+	dec.UseNumber()
+	depth := 0
+	for {
+		token, err := dec.Token()
+		if err != nil {
+			return err == io.EOF
+		}
+		switch x := token.(type) {
+		case json.Delim:
+			if x == '}' || x == ']' {
+				depth--
+			} else if depth++; depth > serdeDepthLimit {
+				return false
+			}
+		case json.Number:
+			if _, err := x.Float64(); err != nil {
 				return false
 			}
 		}
-		return depth < serdeDepthLimit
-	case []any:
-		for _, child := range x {
-			if !serdeAccepts(child, depth+1) {
-				return false
-			}
-		}
-		return depth < serdeDepthLimit
 	}
-	return true
 }
 
 func escapedUnit(s string, at int) (rune, bool) {

@@ -1,6 +1,7 @@
 package rstime
 
 import (
+	"fmt"
 	"strings"
 	"time"
 )
@@ -10,7 +11,7 @@ type Time struct {
 	Leap    bool
 }
 
-func (t Time) split() (int64, int) {
+func (t Time) Split() (int64, int) {
 	whole, nanos := t.Instant, 0
 	if t.Leap {
 		whole, nanos = t.Instant.Add(-time.Second), int(time.Second)
@@ -19,8 +20,8 @@ func (t Time) split() (int64, int) {
 }
 
 func (t Time) Compare(u Time) int {
-	ts, tn := t.split()
-	us, un := u.split()
+	ts, tn := t.Split()
+	us, un := u.Split()
 	switch {
 	case ts < us || (ts == us && tn < un):
 		return -1
@@ -30,12 +31,32 @@ func (t Time) Compare(u Time) int {
 	return 1
 }
 
-func (t Time) ISOMillis() string {
+func (t Time) Add(d time.Duration) Time {
+	sum := t.Instant.Add(d)
 	if !t.Leap {
-		return t.Instant.UTC().Format("2006-01-02T15:04:05.000Z")
+		return Time{Instant: sum}
 	}
-	s := t.Instant.Add(-time.Second).UTC().Format("2006-01-02T15:04:05.000Z")
-	return s[:17] + "60" + s[19:]
+	into := time.Duration(t.Instant.Nanosecond())
+	switch {
+	case d >= time.Second || (d > 0 && into+d >= time.Second):
+		return Time{Instant: sum.Add(-time.Second)}
+	case d <= -time.Second:
+		return Time{Instant: sum}
+	}
+	return Time{Instant: sum, Leap: into+d >= 0}
+}
+
+func (t Time) ISOMillis() string {
+	shown, extra := t.Instant.UTC(), 0
+	if t.Leap {
+		shown, extra = shown.Add(-time.Second), 1
+	}
+	year := fmt.Sprintf("%04d", shown.Year())
+	if shown.Year() < 0 || shown.Year() > 9999 {
+		year = fmt.Sprintf("%+05d", shown.Year())
+	}
+	return fmt.Sprintf("%s-%02d-%02dT%02d:%02d:%02d.%03dZ", year, shown.Month(), shown.Day(),
+		shown.Hour(), shown.Minute(), shown.Second()+extra, shown.Nanosecond()/int(time.Millisecond))
 }
 
 func twoDigits(s string, at int) (int, bool) {

@@ -161,7 +161,7 @@ INSERT INTO messages VALUES ('m1','c','system','手動 /compact：200K tokens �
 	if last.CompactedAt == nil || *last.CompactedAt != "2026-10-04T11:00:00.000Z" {
 		t.Fatalf("compacted_at：%v", last.CompactedAt)
 	}
-	c := New(fakeWindows{})
+	c := New(fakeWindows{}, testClock())
 	run := annotateRun("r-compact", "idle")
 	c.Annotate(run, "claude", last, testNowTime)
 	if run["cache_compacted"] != true {
@@ -201,7 +201,7 @@ INSERT INTO messages VALUES ('m1','c','system','主力熱壓：cache 年齡已 5
 	if last.CompactedAt == nil || *last.CompactedAt != "2026-10-04T11:00:00.000Z" {
 		t.Fatalf("熱壓 compacted_at：%v", last.CompactedAt)
 	}
-	c := New(fakeWindows{})
+	c := New(fakeWindows{}, testClock())
 	run := annotateRun("r-warm", "idle")
 	c.Annotate(run, "claude", last, testNowTime)
 	if run["cache_compacted"] != true {
@@ -221,7 +221,7 @@ INSERT INTO messages VALUES ('m1','c','system','Claude 閒置壓縮：200K token
 	if last.SystemCompactedAt == nil || *last.SystemCompactedAt != "2026-10-04T11:00:00.000Z" {
 		t.Fatalf("system_compacted_at：%v", last.SystemCompactedAt)
 	}
-	c := New(fakeWindows{})
+	c := New(fakeWindows{}, testClock())
 	idle := annotateRun("r-sys-idle", "idle")
 	c.Annotate(idle, "claude", last, testNowTime)
 	if idle["cache_compacted"] != false {
@@ -247,7 +247,7 @@ INSERT INTO messages VALUES ('m1','c','system','%s','2026-10-04T11:00:10.000Z');
 		if last.CompactedAt != nil {
 			t.Fatalf("%s：不是 compacted", note)
 		}
-		c := New(fakeWindows{})
+		c := New(fakeWindows{}, testClock())
 		run := annotateRun("r-auto", "idle")
 		c.Annotate(run, "claude", last, testNowTime)
 		if run["cache_compacted"] != false {

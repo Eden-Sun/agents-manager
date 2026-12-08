@@ -1,0 +1,187 @@
+[
+  {
+    "group": "compacted",
+    "in": "2027-01-01T00:00:28.999Z|2026-12-31T23:59:60Z",
+    "want": true
+  },
+  {
+    "group": "compacted",
+    "in": "2027-01-01T00:00:29Z|2026-12-31T23:59:60Z",
+    "want": true
+  },
+  {
+    "group": "compacted",
+    "in": "2027-01-01T00:00:29.500Z|2026-12-31T23:59:60Z",
+    "want": false
+  },
+  {
+    "group": "compacted",
+    "in": "2027-01-01T00:00:29.501Z|2026-12-31T23:59:60Z",
+    "want": false
+  },
+  {
+    "group": "compacted",
+    "in": "2027-01-01T00:00:30Z|2026-12-31T23:59:60Z",
+    "want": false
+  },
+  {
+    "group": "compacted",
+    "in": "2027-01-01T00:00:30.001Z|2026-12-31T23:59:60Z",
+    "want": false
+  },
+  {
+    "group": "compacted",
+    "in": "2026-12-31T23:59:60.500Z|2026-12-31T23:59:60Z",
+    "want": true
+  },
+  {
+    "group": "compacted",
+    "in": "2027-01-01T00:00:00Z|2026-12-31T23:59:60Z",
+    "want": true
+  },
+  {
+    "group": "compacted",
+    "in": "2027-01-01T00:00:28.999Z|2026-12-31T23:59:60.500Z",
+    "want": true
+  },
+  {
+    "group": "compacted",
+    "in": "2027-01-01T00:00:29Z|2026-12-31T23:59:60.500Z",
+    "want": true
+  },
+  {
+    "group": "compacted",
+    "in": "2027-01-01T00:00:29.500Z|2026-12-31T23:59:60.500Z",
+    "want": true
+  },
+  {
+    "group": "compacted",
+    "in": "2027-01-01T00:00:29.501Z|2026-12-31T23:59:60.500Z",
+    "want": false
+  },
+  {
+    "group": "compacted",
+    "in": "2027-01-01T00:00:30Z|2026-12-31T23:59:60.500Z",
+    "want": false
+  },
+  {
+    "group": "compacted",
+    "in": "2027-01-01T00:00:30.001Z|2026-12-31T23:59:60.500Z",
+    "want": false
+  },
+  {
+    "group": "compacted",
+    "in": "2026-12-31T23:59:60.500Z|2026-12-31T23:59:60.500Z",
+    "want": true
+  },
+  {
+    "group": "compacted",
+    "in": "2027-01-01T00:00:00Z|2026-12-31T23:59:60.500Z",
+    "want": true
+  },
+  {
+    "group": "compacted",
+    "in": "2027-01-01T00:00:28.999Z|2026-12-31T23:59:59Z",
+    "want": true
+  },
+  {
+    "group": "compacted",
+    "in": "2027-01-01T00:00:29Z|2026-12-31T23:59:59Z",
+    "want": true
+  },
+  {
+    "group": "compacted",
+    "in": "2027-01-01T00:00:29.500Z|2026-12-31T23:59:59Z",
+    "want": false
+  },
+  {
+    "group": "compacted",
+    "in": "2027-01-01T00:00:29.501Z|2026-12-31T23:59:59Z",
+    "want": false
+  },
+  {
+    "group": "compacted",
+    "in": "2027-01-01T00:00:30Z|2026-12-31T23:59:59Z",
+    "want": false
+  },
+  {
+    "group": "compacted",
+    "in": "2027-01-01T00:00:30.001Z|2026-12-31T23:59:59Z",
+    "want": false
+  },
+  {
+    "group": "compacted",
+    "in": "2026-12-31T23:59:60.500Z|2026-12-31T23:59:59Z",
+    "want": true
+  },
+  {
+    "group": "compacted",
+    "in": "2027-01-01T00:00:00Z|2026-12-31T23:59:59Z",
+    "want": true
+  },
+  {
+    "group": "compacted",
+    "in": "2027-01-01T00:00:28.999Z|2027-01-01T00:00:00Z",
+    "want": true
+  },
+  {
+    "group": "compacted",
+    "in": "2027-01-01T00:00:29Z|2027-01-01T00:00:00Z",
+    "want": true
+  },
+  {
+    "group": "compacted",
+    "in": "2027-01-01T00:00:29.500Z|2027-01-01T00:00:00Z",
+    "want": true
+  },
+  {
+    "group": "compacted",
+    "in": "2027-01-01T00:00:29.501Z|2027-01-01T00:00:00Z",
+    "want": true
+  },
+  {
+    "group": "compacted",
+    "in": "2027-01-01T00:00:30Z|2027-01-01T00:00:00Z",
+    "want": true
+  },
+  {
+    "group": "compacted",
+    "in": "2027-01-01T00:00:30.001Z|2027-01-01T00:00:00Z",
+    "want": false
+  },
+  {
+    "group": "compacted",
+    "in": "2026-12-31T23:59:60.500Z|2027-01-01T00:00:00Z",
+    "want": true
+  },
+  {
+    "group": "compacted",
+    "in": "2027-01-01T00:00:00Z|2027-01-01T00:00:00Z",
+    "want": true
+  },
+  {
+    "group": "compacted",
+    "in": "2026-12-31T23:59:60.500Z|2026-12-31T23:59:30Z",
+    "want": true
+  },
+  {
+    "group": "compacted",
+    "in": "2026-12-31T23:59:60.500Z|2026-12-31T23:59:30.500Z",
+    "want": true
+  },
+  {
+    "group": "compacted",
+    "in": "2026-12-31T23:59:60Z|2026-12-31T23:59:30Z",
+    "want": true
+  },
+  {
+    "group": "compacted",
+    "in": "bad|2026-12-31T23:59:60.500Z",
+    "want": false
+  },
+  {
+    "group": "compacted",
+    "in": "2026-12-31T23:59:60.500Z|bad",
+    "want": false
+  }
+]

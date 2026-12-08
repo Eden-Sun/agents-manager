@@ -16,11 +16,28 @@ fn check(relative: &str, actual: impl Fn(&str, &str) -> Value) {
     assert!(stale == 0, "{stale} stale cases; expected content of godaemon/internal/{relative}:\nBEGIN-FIXTURE {relative}\n{}\nEND-FIXTURE", serde_json::to_string_pretty(&fixture).unwrap());
 }
 
+fn instant(t: chrono::DateTime<chrono::Utc>) -> Value {
+    json!({"ms": t.timestamp_millis(), "iso": crate::db::iso_at(t), "sec": t.timestamp(), "nanos": t.timestamp_subsec_nanos()})
+}
+
+#[test]
+fn cache_clock_fixture_matches_rust() {
+    check("cacheclock/testdata/rust.json", |_, input| {
+        let (at, compacted) = input.split_once('|').unwrap();
+        let last = crate::cache_clock::LastTurn { compacted_at: Some(compacted.to_owned()), ..Default::default() };
+        json!(crate::cache_clock::compacted_since(Some(at), Some(&last)))
+    });
+}
+
 #[test]
 fn rstime_fixture_matches_chrono_and_parse_version() {
     check("rstime/testdata/rust.json", |group, input| match group {
         "rfc3339" => crate::db::parse_ts(input)
-            .map_or(Value::Null, |t| json!({"ms": t.timestamp_millis(), "iso": crate::db::iso_at(t)})),
+            .map_or(Value::Null, instant),
+        "add" => {
+            let (base, nanos) = input.split_once('|').unwrap();
+            instant(crate::db::parse_ts(base).unwrap() + chrono::Duration::nanoseconds(nanos.parse().unwrap()))
+        }
         "version" => json!(crate::changelog::parse_version(input)),
         other => panic!("{other}"),
     });

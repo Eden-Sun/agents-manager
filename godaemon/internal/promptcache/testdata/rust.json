@@ -454,5 +454,77 @@
     "group": "mask",
     "in": "{\"_agm_context_invalidated\":\"s\",\"context_window\":{\"used_percentage\":0,\"total_input_tokens\":0},\"x\":\"\\b\\f\\u0001\\u007f\"}",
     "want": "{\"_agm_context_invalidated\":\"s\",\"_agm_context_unknown\":true,\"context_window\":{\"total_input_tokens\":null,\"used_percentage\":null},\"x\":\"\\b\\f\\u0001\"}"
+  },
+  {
+    "group": "token_count",
+    "in": "{\"timestamp\":\"2026-11-21T10:00:00.000Z\",\"type\":\"event_msg\",\"payload\":{\"type\":\"token_count\",\"info\":{\"total_token_usage\":{\"input_tokens\":130000,\"cached_input_tokens\":105000,\"output_tokens\":2400},\"last_token_usage\":{\"input_tokens\":30000,\"cached_input_tokens\":25000},\"model_context_window\":258400}},\"x\":1e999,\"x\":0}",
+    "want": null
+  },
+  {
+    "group": "token_count",
+    "in": "{\"timestamp\":\"2026-11-21T10:00:00.000Z\",\"type\":\"event_msg\",\"payload\":{\"type\":\"token_count\",\"info\":{\"total_token_usage\":{\"input_tokens\":130000,\"cached_input_tokens\":105000,\"output_tokens\":2400},\"last_token_usage\":{\"input_tokens\":30000,\"cached_input_tokens\":25000},\"model_context_window\":258400}},\"x\":0,\"x\":1e999}",
+    "want": null
+  },
+  {
+    "group": "token_count",
+    "in": "{\"timestamp\":\"2026-11-21T10:00:00.000Z\",\"type\":\"event_msg\",\"payload\":{\"type\":\"token_count\",\"info\":{\"total_token_usage\":{\"input_tokens\":130000,\"cached_input_tokens\":105000,\"output_tokens\":2400},\"last_token_usage\":{\"input_tokens\":1e999,\"input_tokens\":0,\"cached_input_tokens\":25000},\"model_context_window\":258400}}}",
+    "want": null
+  },
+  {
+    "group": "token_count",
+    "in": "{\"timestamp\":\"2026-11-21T10:00:00.000Z\",\"type\":\"event_msg\",\"payload\":{\"type\":\"token_count\",\"info\":{\"total_token_usage\":{\"input_tokens\":130000,\"cached_input_tokens\":105000,\"output_tokens\":2400},\"last_token_usage\":{\"input_tokens\":1,\"input_tokens\":2,\"cached_input_tokens\":25000},\"model_context_window\":258400}}}",
+    "want": {
+      "at_ms": 1795255200000,
+      "cached": 25000,
+      "input": 2,
+      "total": {
+        "cached": 105000,
+        "input": 130000,
+        "output": 2400
+      },
+      "window": 258400
+    }
+  },
+  {
+    "group": "token_count",
+    "in": "{\"timestamp\":\"2026-11-21T10:00:00.000Z\",\"type\":\"event_msg\",\"payload\":{\"type\":\"token_count\",\"info\":{\"total_token_usage\":{\"input_tokens\":130000,\"cached_input_tokens\":105000,\"output_tokens\":2400},\"last_token_usage\":{\"input_tokens\":30000,\"cached_input_tokens\":25000},\"model_context_window\":258400}},\"x\":[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]],\"x\":0}",
+    "want": null
+  },
+  {
+    "group": "token_count",
+    "in": "{\"timestamp\":\"2026-11-21T10:00:00.000Z\",\"type\":\"event_msg\",\"payload\":{\"type\":\"token_count\",\"info\":{\"total_token_usage\":{\"input_tokens\":130000,\"cached_input_tokens\":105000,\"output_tokens\":2400},\"last_token_usage\":{\"input_tokens\":30000,\"cached_input_tokens\":25000},\"model_context_window\":258400}},\"x\":\"\\ud800\",\"x\":0}",
+    "want": null
+  },
+  {
+    "group": "statusline",
+    "in": "{\"version\":\"2.1.336\",\"prompt_cache\":{\"warm\":true,\"hit_ratio\":1e999,\"hit_ratio\":0}}",
+    "want": null
+  },
+  {
+    "group": "statusline",
+    "in": "{\"version\":\"2.1.336\",\"prompt_cache\":{\"warm\":true,\"hit_ratio\":1,\"hit_ratio\":0.5}}",
+    "want": {
+      "caching_observed": null,
+      "context_size": null,
+      "context_used_pct": null,
+      "context_used_tokens": null,
+      "expires_at": null,
+      "hit_ratio": 0.5,
+      "last_miss_cause": null,
+      "recache_tokens_if_cold": null,
+      "source": "statusline",
+      "ttl_secs": null,
+      "warm": true
+    }
+  },
+  {
+    "group": "mask",
+    "in": "{\"_agm_context_invalidated\":\"s\",\"x\":1e999,\"x\":0,\"context_window\":{}}",
+    "want": null
+  },
+  {
+    "group": "mask",
+    "in": "{\"_agm_context_invalidated\":\"s\",\"x\":1,\"x\":2,\"context_window\":{}}",
+    "want": "{\"_agm_context_invalidated\":\"s\",\"_agm_context_unknown\":true,\"context_window\":{\"total_input_tokens\":null,\"used_percentage\":null},\"x\":2}"
   }
 ]

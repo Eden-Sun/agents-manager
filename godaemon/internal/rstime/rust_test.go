@@ -4,7 +4,10 @@ import (
 	"encoding/json"
 	"os"
 	"slices"
+	"strconv"
+	"strings"
 	"testing"
+	"time"
 )
 
 func TestMatchesTheRustFixture(t *testing.T) {
@@ -25,17 +28,28 @@ func TestMatchesTheRustFixture(t *testing.T) {
 		seen[c.Group]++
 		null := string(c.Want) == "null"
 		switch c.Group {
-		case "rfc3339":
+		case "rfc3339", "add":
 			var want struct {
-				MS  int64  `json:"ms"`
-				ISO string `json:"iso"`
+				MS    int64  `json:"ms"`
+				ISO   string `json:"iso"`
+				Sec   int64  `json:"sec"`
+				Nanos int    `json:"nanos"`
 			}
 			if err := json.Unmarshal(c.Want, &want); err != nil {
 				t.Fatal(err)
 			}
-			got, ok := ParseRFC3339(c.In)
-			if ok == null || (ok && (got.Instant.UnixMilli() != want.MS || got.ISOMillis() != want.ISO)) {
-				t.Errorf("%q: %v %v %s, want %s", c.In, ok, got.Instant.UnixMilli(), got.ISOMillis(), c.Want)
+			in, delta, _ := strings.Cut(c.In, "|")
+			got, ok := ParseRFC3339(in)
+			if ok && c.Group == "add" {
+				nanos, err := strconv.ParseInt(delta, 10, 64)
+				if err != nil {
+					t.Fatal(err)
+				}
+				got = got.Add(time.Duration(nanos))
+			}
+			sec, nanos := got.Split()
+			if ok == null || (ok && (got.Instant.UnixMilli() != want.MS || got.ISOMillis() != want.ISO || sec != want.Sec || nanos != want.Nanos)) {
+				t.Errorf("%q: %v %d.%d %s, want %s", c.In, ok, sec, nanos, got.ISOMillis(), c.Want)
 			}
 		case "version":
 			var want []uint64
@@ -50,7 +64,7 @@ func TestMatchesTheRustFixture(t *testing.T) {
 			t.Fatal(c.Group)
 		}
 	}
-	if seen["rfc3339"] < 30 || seen["version"] < 20 {
+	if seen["rfc3339"] < 45 || seen["add"] < 50 || seen["version"] < 20 {
 		t.Fatal(seen)
 	}
 }

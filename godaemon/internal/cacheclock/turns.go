@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/rstime"
 )
 
 type Querier interface {
@@ -113,7 +114,7 @@ func nullableString(s sql.NullString) *string {
 }
 
 func IsKeepWarmReply(ctx context.Context, q Querier, botID, at string) (bool, error) {
-	t, ok := parseTS(at)
+	t, ok := rstime.ParseRFC3339(at)
 	if !ok {
 		return false, nil
 	}
@@ -135,20 +136,20 @@ func IsKeepWarmReply(ctx context.Context, q Querier, botID, at string) (bool, er
 	return false, rows.Err()
 }
 
-func inKeepWarmWindow(at time.Time, created string, completed sql.NullString) bool {
-	c, ok := parseTS(created)
+func inKeepWarmWindow(at rstime.Time, created string, completed sql.NullString) bool {
+	c, ok := rstime.ParseRFC3339(created)
 	if !ok {
 		return false
 	}
-	if at.Before(c.Add(-compactSkew)) {
+	if at.Compare(c.Add(-compactSkew)) < 0 {
 		return false
 	}
 	if completed.Valid {
-		if done, ok := parseTS(completed.String); ok {
-			return !at.After(done.Add(compactSkew))
+		if done, ok := rstime.ParseRFC3339(completed.String); ok {
+			return at.Compare(done.Add(compactSkew)) <= 0
 		}
 	}
-	return !at.After(c.Add(15 * time.Minute))
+	return at.Compare(c.Add(15*time.Minute)) <= 0
 }
 
 func (c *Clock) RecordAgyTranscript(ctx context.Context, q Querier, botID, runID, at string) error {

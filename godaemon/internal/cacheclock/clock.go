@@ -66,7 +66,7 @@ func CompactedSince(lastAPIAt *string, last *LastTurn) bool {
 	if !ok {
 		return false
 	}
-	return !c.Instant.Add(compactSkew).Before(at.Instant)
+	return c.Add(compactSkew).Compare(at) >= 0
 }
 
 func Derive(kind string, agentStatus, statusSince *string, last *LastTurn, statusline *string, now string) *string {
