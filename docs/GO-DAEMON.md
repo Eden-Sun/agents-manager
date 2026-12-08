@@ -563,3 +563,17 @@ Go 入口（`server.New`）對 Rust 的 URI 解析器不收的 request target �
 | （Rust 無對應）| `TestAnAnswerWithoutANoulIsOneErrorRow` |
 
 未轉譯：`a_pasted_key…`、`a_staged_key…` 等金鑰寫入測試（屬 adapter）；`read_key` 權限測試 `a_key_file_others_can_read_is_refused`（屬 adapter）。
+## P3 停止、中斷與中斷寬限（P3-2n，`internal/lifecycle/stop`、`internal/lifecycle/runstate`）
+
+| Rust（`am-lifecycle`） | Go | 備註 |
+| --- | --- | --- |
+| `run_state.rs` | `lifecycle/runstate`（`Transition`、`Relabel`、`Settler`） | `Transition` 必須在 `Store.Write` 內呼叫 |
+| `stop.rs`：`stop_bot*`、`api_begin_stop_transaction`、`interrupt_turn`、`abort_turns*`、`back_to_running`、`finish_stop`、`move_pane_to_own_tab`、`run_alive`、`admit_idle_stop`、`purge_*` | `Service.StopBot*`、`APIBeginStopTransaction`、`InterruptTurn`、`AbortTurns`、`BackToRunning`、`FinishStop`、`MovePaneToOwnTab`、`RunAlive`、`AdmitIdleStop`、`Purger` | `*_locked` 系列收 `ports.BotLockGuard` |
+| `interruption.rs` | `Interrupted`、`SendNowInterrupted`、`UnconfirmedSendNow`、`SettleLocked`、`CloseTurn`、`FailInFlight`、`FailInFlightOrOwe`、`Adopt*` | 行程內的帳是 `Service` 欄位（葉鎖），`RetainBots` 清掉已刪的 bot |
+| `interrupt_grace.rs` | `NoteUserInterruptOf`、`TerminalInterruptedLocked`、`SettleInterruptEchoLocked`、`EchoVerdict`、`Hold`、`GraceRemaining`、`RememberPrompt` | |
+
+組裝端要提供（`stop.Deps`）：`Queue`（P3-2j）、`Runtime`（交接拒絕、背景工作數、preview、重啟中、nudge、reconcile）、`TurnSupport`（agy 忙碌與回音、codex 部分回覆、送達紀錄、閒置時間、transcript 路徑信任）、`APIBots`、`Hosts.RunIfCurrent`、`Trash`。`RunIfCurrent` 的實作要允許回呼內再讀 `CurrentFence`／`IsConnected`（收在飛回合時會讀畫面）。正式的 `HerdrPort` 尚未實作，本套件還沒接線。
+
+持鎖：公開入口先取 bot 鎖，取到後以 `context.WithoutCancel` 做完「外部動作＋DB」兩半；背景重試取鎖後查 `ctx.Err()` 才寫。`AdoptInterruptedOnRestart`、`SettleLocked`、`TerminalInterruptedLocked`、`SettleInterruptEchoLocked`、`NoteUserInterruptOf` 由呼叫端持鎖。
+
+延後的 Rust 測試（需要尚未移植的模組）：經 `hookrecv::process` 的端到端路徑（P3-2o；本單以 `SettleInterruptEchoLocked` 驗同一判斷）、額度記錄斷言（P3-2o）、`prompt` 路徑（`a_direct_prompt_at_its_insert_state_can_be_interrupted`、`a_lost_interrupt_write_does_not_wedge_the_next_prompt`、`a_tall_draft_is_a_busy_box_with_actions_not_an_unreadable_one`，P3-2l）、child 重啟六條（P3-2m）、`a_stop_left_in_stopping_is_settled_by_the_reconcile_after_a_restart` 與重啟後 `rearm_progress` 的串接（P3-2p）。

@@ -26,3 +26,7 @@ func BotHost(ctx context.Context, q CoreConn, botID string) (string, error) {
 	}
 	return *host, nil
 }
+
+func OpenOrUnknownTurns(ctx context.Context, q CoreConn, botID string) ([]Turn, error) {
+	return queryRecords[Turn](ctx, q, "SELECT "+columnsOf[Turn]("t")+" FROM turns t JOIN conversations c ON c.id = t.conversation_id WHERE c.bot_id = ? AND (t.status = 'in_flight' OR t.delivery = 'unknown')", botID)
+}
