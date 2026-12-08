@@ -154,11 +154,7 @@ pub async fn serve(config_path: Option<PathBuf>, dev_watch_all_panes: bool) -> R
     app.set_startup_ready(false);
     if let Some(rec) = am_base::golden_record::GoldenRecorder::from_cfg(&cfg.golden) {
         tracing::info!(dir = %rec.dir().display(), trace = rec.trace_enabled(), "golden recording enabled");
-        if am_base::golden_record::install_trace(&rec) {
-            if let Err(e) = rec.snapshot_db(&app.db, am_base::golden_record::INIT_DB_FILE).await {
-                tracing::warn!(error = ?e, "golden trace bundle: init snapshot failed");
-            }
-        }
+        am_base::golden_record::install_trace(&rec);
         *app.golden.write().expect("golden lock") = Some(rec);
     }
     let router = api::router(app.clone());
@@ -328,6 +324,12 @@ pub async fn serve(config_path: Option<PathBuf>, dev_watch_all_panes: bool) -> R
     crate::runners::herdr_maintenance::arm_on_startup(&app).await;
     deploy_wait::startup(&app).await;
     deploy_wait::spawn_ticker(&app);
+    let golden = app.golden.read().unwrap_or_else(|e| e.into_inner()).clone();
+    if let Some(rec) = golden {
+        if let Err(e) = rec.arm_trace(&app.db).await {
+            tracing::warn!(error = ?e, "golden trace bundle: init snapshot failed; trace stays off");
+        }
+    }
     app.set_startup_ready(true);
     {
         let app2 = app.clone();
@@ -401,6 +403,7 @@ async fn finish_serve<E>(app: &Arc<state::App>, serve_result: Result<(), E>) -> 
     }
     app.hosts.shutdown().await;
     if let Some(rec) = am_base::golden_record::trace_recorder() {
+        rec.disarm_trace();
         if let Err(e) = rec.snapshot_db(&app.db, am_base::golden_record::FINAL_DB_FILE).await {
             tracing::warn!(error = ?e, "golden trace bundle: final snapshot failed");
         }

@@ -9,7 +9,6 @@ use std::io::{Read, Seek, SeekFrom};
 use std::os::unix::fs::{MetadataExt as _, OpenOptionsExt as _};
 use std::future::Future;
 use std::path::{Path, PathBuf};
-use serde_json::json;
 
 /// 一次讀「基準位移之後新長的部分」的上限。回合送出到驗證之間 transcript 不會長這麼多；真的超過就當讀不到（不是沒有命中）。
 pub(crate) const MAX_SINCE_BYTES: u64 = 32 * 1024 * 1024;
@@ -57,6 +56,7 @@ pub fn read_tail(path: &Path, max: u64) -> Option<String> {
     f.seek(SeekFrom::Start(len.saturating_sub(max))).ok()?;
     let mut buf = Vec::new();
     f.take(max).read_to_end(&mut buf).ok()?;
+    crate::golden_record::trace_transcript("read_tail", &path.to_string_lossy(), len.saturating_sub(max), &buf);
     Some(String::from_utf8_lossy(&buf).into_owned())
 }
 
@@ -73,9 +73,7 @@ pub fn read_since(path: &Path, offset: u64, what: &str) -> std::io::Result<Vec<u
     f.seek(SeekFrom::Start(offset))?;
     let mut buf = Vec::new();
     f.take(MAX_SINCE_BYTES + 1).read_to_end(&mut buf)?;
-    crate::golden_record::trace("transcript_snap", || {
-        json!({"what": what, "path": path.to_string_lossy(), "offset": offset, "content": String::from_utf8_lossy(&buf)})
-    });
+    crate::golden_record::trace_transcript(what, &path.to_string_lossy(), offset, &buf);
     Ok(buf)
 }
 

@@ -141,7 +141,10 @@ impl Site {
                 let f = crate::hosts::sh_quote(&path.to_string_lossy());
                 let script = format!("if [ -f {f} ] && [ ! -L {f} ]; then tail -c {MAX_READ_BYTES} {f}; fi; :");
                 match conn.ssh_exec_path(&script).await {
-                    Ok(out) if !out.is_empty() => Some(out),
+                    Ok(out) if !out.is_empty() => {
+                        am_base::golden_record::trace_transcript("agy_tail_remote", &path.to_string_lossy(), 0, out.as_bytes());
+                        Some(out)
+                    }
                     Ok(_) => None,
                     Err(e) => {
                         tracing::debug!(error = ?e, "agy transcript: remote transcript unreadable");

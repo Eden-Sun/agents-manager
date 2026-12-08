@@ -200,7 +200,12 @@ async fn read_history(app: &impl GrokTranscriptContext, host: &str, grok_home: &
         max = MAX_READ_BYTES,
     );
     let out = host_sh(app, host, &script).await?;
-    Ok(out.split_once(&format!("{HISTORY_MARK}\n")).map(|(_, body)| body.to_string()))
+    let body = out.split_once(&format!("{HISTORY_MARK}\n")).map(|(_, body)| body.to_string());
+    if let Some(text) = &body {
+        let path = format!("{grok_home}/sessions/*/{session_id}/chat_history.jsonl");
+        am_base::golden_record::trace_transcript("grok_history", &path, 0, text.as_bytes());
+    }
+    Ok(body)
 }
 
 /// 這個 run 的 grok session：記過的優先（還開著、或已經找不到更新的）；沒記過就從行程環境找 pane。

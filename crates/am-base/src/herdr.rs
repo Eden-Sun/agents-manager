@@ -396,7 +396,6 @@ impl HerdrClient {
     }
 
     pub async fn call_timeout(&self, method: &str, params: Value, timeout: Duration) -> Result<Value> {
-        crate::golden_record::trace_herdr_write(method, &params);
         let id = self.next_id();
         let req = json!({"id": id.clone(), "method": method, "params": params});
         let mut line = serde_json::to_vec(&req)?;
@@ -410,13 +409,14 @@ impl HerdrClient {
             if let Some(e) = resp.error {
                 return Err(HerdrError { code: e.code, message: e.message }.into());
             }
-            let result = resp.result.ok_or_else(|| anyhow!("herdr response for {method} had neither result nor error"))?;
-            crate::golden_record::trace_herdr_read(method, &params, &result);
-            Ok(result)
+            resp.result.ok_or_else(|| anyhow!("herdr response for {method} had neither result nor error"))
         };
-        tokio::time::timeout(timeout, fut)
-            .await
-            .map_err(|_| anyhow!("herdr rpc {method} timed out after {timeout:?}"))?
+        let out = match tokio::time::timeout(timeout, fut).await {
+            Ok(out) => out,
+            Err(_) => Err(anyhow!("herdr rpc {method} timed out after {timeout:?}")),
+        };
+        crate::golden_record::trace_rpc(&self.socket, method, &params, &out);
+        out
     }
 
     /// 送一行請求、拿一行回應。短呼叫且中繼閒著才走中繼；中繼說「還沒送出」才直連 socket（那條路一個請求一條連線）。

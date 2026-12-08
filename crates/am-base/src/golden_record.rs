@@ -1,11 +1,12 @@
-//! HTTP 與 hook 子命令的黃金錄製 middleware（issue #2348，預設關閉）。
+//! HTTP、hook 與 Trace Bundle v2 的黃金錄製（issue #2348、#2411，預設關閉）。
 
 use std::collections::{BTreeMap, HashMap};
 use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, OnceLock};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use anyhow::Context;
 use axum::body::{to_bytes, Body};
@@ -15,8 +16,8 @@ use axum::middleware::Next;
 use axum::response::Response;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
-use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
-use sqlx::SqlitePool;
+use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions};
+use sqlx::{Row, SqlitePool};
 
 pub const ENV_RECORD_DIR: &str = "AM_GOLDEN_RECORD_DIR";
 pub const ENV_REDACT_CONTENT: &str = "AM_GOLDEN_REDACT_CONTENT";
@@ -24,8 +25,12 @@ pub const ENV_TRACE: &str = "AM_GOLDEN_TRACE";
 pub const TRACE_FILE: &str = "trace.jsonl";
 pub const INIT_DB_FILE: &str = "init.sqlite3";
 pub const FINAL_DB_FILE: &str = "expected_final.sqlite3";
+const CURRENT_FILE: &str = "current";
+const BOOT_PREFIX: &str = "boot-";
 const MAX_BODY_BYTES: usize = 2 * 1024 * 1024;
 const REDACTED: &str = "[REDACTED]";
+
+static BOOT_SEQ: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Default)]
 struct Placeholders {
@@ -33,10 +38,18 @@ struct Placeholders {
     timestamps: HashMap<String, String>,
     epochs: HashMap<i64, String>,
     seq: u64,
+    raw: bool,
 }
 
 impl Placeholders {
+    fn raw() -> Self {
+        Self { raw: true, ..Self::default() }
+    }
+
     fn ulid(&mut self, raw: &str) -> String {
+        if self.raw {
+            return raw.to_string();
+        }
         if let Some(existing) = self.ulids.get(raw) {
             return existing.clone();
         }
@@ -46,6 +59,9 @@ impl Placeholders {
     }
 
     fn timestamp(&mut self, raw: &str) -> String {
+        if self.raw {
+            return raw.to_string();
+        }
         if let Some(existing) = self.timestamps.get(raw) {
             return existing.clone();
         }
@@ -75,30 +91,91 @@ pub struct GoldenRecorder {
     dir: PathBuf,
     redact_content: bool,
     trace: bool,
+    armed: AtomicBool,
     state: Mutex<Placeholders>,
+    trace_state: Mutex<Placeholders>,
+}
+
+struct HookCall<'a> {
+    provider: &'a str,
+    event: &'a str,
+    bot: &'a str,
+    stdin: &'a str,
+    stdout: &'a str,
+    exit_code: i32,
+}
+
+struct HttpCall<'a> {
+    method: &'a str,
+    path: &'a str,
+    query: Option<&'a str>,
+    req_headers: &'a HeaderMap,
+    req_body: BodyCapture<'a>,
+    status: u16,
+    res_headers: &'a HeaderMap,
+    res_body: BodyCapture<'a>,
 }
 
 impl GoldenRecorder {
+    fn build(dir: PathBuf, redact_content: bool, trace: bool) -> Arc<Self> {
+        Arc::new(Self {
+            dir,
+            redact_content,
+            trace,
+            armed: AtomicBool::new(false),
+            state: Mutex::new(Placeholders::default()),
+            trace_state: Mutex::new(Placeholders::raw()),
+        })
+    }
+
     pub fn new(dir: PathBuf, redact_content: bool) -> Arc<Self> {
-        Self::with_trace(dir, redact_content, false)
+        Self::build(dir, redact_content, false)
     }
 
     pub fn with_trace(dir: PathBuf, redact_content: bool, trace: bool) -> Arc<Self> {
-        Arc::new(Self { dir, redact_content, trace, state: Mutex::new(Placeholders::default()) })
+        Self::build(dir, redact_content, trace)
+    }
+
+    pub fn open(base: PathBuf, redact_content: bool, trace: bool) -> Arc<Self> {
+        if !trace {
+            let _ = fs::remove_file(base.join(CURRENT_FILE));
+            return Self::build(base, redact_content, false);
+        }
+        let boot = format!("{BOOT_PREFIX}{}-{}-{}", now_ms(), std::process::id(), BOOT_SEQ.fetch_add(1, Ordering::SeqCst));
+        let dir = base.join(&boot);
+        let made = create_private_dir(&dir).and_then(|()| fs::write(base.join(CURRENT_FILE), &boot));
+        if let Err(e) = made {
+            tracing::warn!(error = %e, dir = %dir.display(), "golden trace bundle directory could not be created");
+        }
+        Self::build(dir, redact_content, true)
     }
 
     pub fn from_cfg(cfg: &am_config::GoldenCfg) -> Option<Arc<Self>> {
-        let dir = env_non_empty(ENV_RECORD_DIR).or_else(|| cfg.record_dir.as_deref().and_then(non_empty_str))?;
+        let base = env_non_empty(ENV_RECORD_DIR).or_else(|| cfg.record_dir.as_deref().and_then(non_empty_str))?;
         let redact = env_bool(ENV_REDACT_CONTENT).unwrap_or(cfg.redact_content);
         let trace = env_bool(ENV_TRACE).unwrap_or(cfg.trace);
-        Some(Self::with_trace(PathBuf::from(dir), redact, trace))
+        Some(Self::open(PathBuf::from(base), redact, trace))
     }
 
     pub fn from_env() -> Option<Arc<Self>> {
-        let dir = env_non_empty(ENV_RECORD_DIR)?;
+        let base = PathBuf::from(env_non_empty(ENV_RECORD_DIR)?);
         let redact = env_bool(ENV_REDACT_CONTENT).unwrap_or(true);
-        let trace = env_bool(ENV_TRACE).unwrap_or(false);
-        Some(Self::with_trace(PathBuf::from(dir), redact, trace))
+        Some(Self::hook_recorder(base, redact))
+    }
+
+    fn hook_recorder(base: PathBuf, redact_content: bool) -> Arc<Self> {
+        let dir = match fs::read_to_string(base.join(CURRENT_FILE)) {
+            Ok(name) => {
+                let name = name.trim();
+                if name.starts_with(BOOT_PREFIX) && !name.contains('/') && !name.contains('\\') && !name.contains("..") {
+                    base.join(name)
+                } else {
+                    base
+                }
+            }
+            Err(_) => base,
+        };
+        Self::build(dir, redact_content, false)
     }
 
     pub fn dir(&self) -> &Path {
@@ -109,34 +186,47 @@ impl GoldenRecorder {
         self.trace
     }
 
+    fn trace_on(&self) -> bool {
+        self.trace && self.armed.load(Ordering::Acquire)
+    }
+
+    pub async fn arm_trace(&self, pool: &SqlitePool) -> anyhow::Result<()> {
+        if !self.trace {
+            return Ok(());
+        }
+        self.snapshot_db(pool, INIT_DB_FILE).await?;
+        self.armed.store(true, Ordering::Release);
+        Ok(())
+    }
+
+    pub fn disarm_trace(&self) {
+        self.armed.store(false, Ordering::Release);
+    }
+
     pub fn record_hook(&self, provider: &str, event: &str, bot: &str, stdin: &str, stdout: &str, exit_code: i32) {
+        let call = HookCall { provider, event, bot, stdin, stdout, exit_code };
         let line = {
-            let mut ph = self.state.lock().unwrap_or_else(|e| e.into_inner());
+            let mut ph = lock_ph(&self.state);
             let seq = ph.next_seq();
-            let bot_norm = normalize_str(&mut ph, bot);
-            let stdin_val = redact_text_or_json(&mut ph, stdin, self.redact_content);
-            let stdout_val = redact_text_or_json(&mut ph, stdout, self.redact_content);
-            json!({
-                "seq": seq,
-                "kind": "hook",
-                "provider": provider,
-                "event": event,
-                "bot": bot_norm,
-                "stdin": stdin_val,
-                "stdout": stdout_val,
-                "exit_code": exit_code,
-            })
+            trace_line(seq, "hook", hook_body(&mut ph, &call, self.redact_content))
         };
         let _ = append_jsonl(&self.dir.join("hook.jsonl"), &line);
-        self.append_trace(line);
+        if self.trace_on() {
+            let line = {
+                let mut ph = lock_ph(&self.trace_state);
+                let seq = ph.next_seq();
+                trace_line(seq, "hook", hook_body(&mut ph, &call, self.redact_content))
+            };
+            self.append_trace(line);
+        }
     }
 
     pub fn record_trace(&self, kind: &str, body: Value) {
-        if !self.trace {
+        if !self.trace_on() {
             return;
         }
         let line = {
-            let mut ph = self.state.lock().unwrap_or_else(|e| e.into_inner());
+            let mut ph = lock_ph(&self.trace_state);
             let seq = ph.next_seq();
             let body = redact_json(&mut ph, body, self.redact_content);
             trace_line(seq, kind, body)
@@ -145,53 +235,48 @@ impl GoldenRecorder {
     }
 
     fn append_trace(&self, line: Value) {
-        if self.trace {
-            let _ = append_jsonl(&self.dir.join(TRACE_FILE), &stamp(line));
-        }
+        let _ = append_jsonl(&self.dir.join(TRACE_FILE), &stamp(line));
     }
 
     pub async fn snapshot_db(&self, pool: &SqlitePool, file: &str) -> anyhow::Result<()> {
         if !self.trace {
             return Ok(());
         }
-        fs::create_dir_all(&self.dir)?;
+        let started = Instant::now();
+        create_private_dir(&self.dir)?;
         let dest = self.dir.join(file);
-        let target = dest.to_str().context("golden bundle path is not UTF-8")?;
-        sqlx::query("VACUUM INTO ?1").bind(target).execute(pool).await?;
-        mask_copy(&dest, self.redact_content).await
+        let tmp = self.dir.join(format!(".{file}.tmp"));
+        let _ = fs::remove_file(&tmp);
+        if let Err(e) = build_snapshot(pool, &tmp, self.redact_content).await {
+            let _ = fs::remove_file(&tmp);
+            return Err(e);
+        }
+        if let Err(e) = fs::rename(&tmp, &dest) {
+            let _ = fs::remove_file(&tmp);
+            return Err(e.into());
+        }
+        restrict_file(&dest);
+        tracing::info!(file, elapsed_ms = started.elapsed().as_millis() as u64, "golden trace bundle snapshot written");
+        Ok(())
     }
 
-    fn record_http(
-        &self,
-        method: &str,
-        path: &str,
-        query: Option<&str>,
-        req_headers: &HeaderMap,
-        req_body: BodyCapture<'_>,
-        status: u16,
-        res_headers: &HeaderMap,
-        res_body: BodyCapture<'_>,
-    ) {
+    fn record_http(&self, call: &HttpCall) {
         let line = {
-            let mut ph = self.state.lock().unwrap_or_else(|e| e.into_inner());
+            let mut ph = lock_ph(&self.state);
             let seq = ph.next_seq();
-            json!({
-                "seq": seq,
-                "kind": "http",
-                "method": method,
-                "path": normalize_str(&mut ph, path),
-                "query": query.map(|q| redact_query(&mut ph, q)),
-                "req_headers": redact_headers(&mut ph, req_headers),
-                "req_body": capture_to_value(&mut ph, req_body, self.redact_content),
-                "status": status,
-                "res_headers": redact_headers(&mut ph, res_headers),
-                "res_body": capture_to_value(&mut ph, res_body, self.redact_content),
-            })
+            trace_line(seq, "http", http_body(&mut ph, call, self.redact_content))
         };
         if let Err(e) = append_jsonl(&self.dir.join("http.jsonl"), &line) {
             tracing::warn!(error = %e, dir = %self.dir.display(), "golden record write failed");
         }
-        self.append_trace(line);
+        if self.trace_on() {
+            let line = {
+                let mut ph = lock_ph(&self.trace_state);
+                let seq = ph.next_seq();
+                trace_line(seq, "http", http_body(&mut ph, call, self.redact_content))
+            };
+            self.append_trace(line);
+        }
     }
 }
 
@@ -209,25 +294,53 @@ pub fn trace(kind: &str, build: impl FnOnce() -> Value) {
     }
 }
 
-pub fn trace_herdr_write(method: &str, params: &Value) {
+pub fn trace_rpc(socket: &Path, method: &str, params: &Value, out: &anyhow::Result<Value>) {
     let Some(rec) = TRACE.get() else {
         return;
     };
-    if matches!(
-        method.rsplit('.').next(),
-        Some("send_text" | "send_keys" | "split" | "close" | "create" | "start" | "rename" | "focus" | "move_to_new_tab" | "kill")
-    ) {
-        rec.record_trace("herdr_write_intent", json!({"method": method, "params": params}));
-    }
+    let write = is_herdr_write(method);
+    rec.record_trace(if write { "herdr_write_intent" } else { "herdr_read" }, rpc_body(socket, method, params, out, write));
 }
 
-pub fn trace_herdr_read(method: &str, params: &Value, result: &Value) {
-    let Some(rec) = TRACE.get() else {
-        return;
-    };
-    if method.starts_with("pane.read") {
-        rec.record_trace("herdr_read", json!({"method": method, "params": params, "result": result}));
+pub fn trace_transcript(what: &str, path: &str, offset: u64, content: &[u8]) {
+    trace("transcript_snap", || transcript_fields(what, path, offset, content));
+}
+
+fn is_herdr_write(method: &str) -> bool {
+    matches!(
+        method.rsplit('.').next(),
+        Some("send_text" | "send_keys" | "split" | "close" | "create" | "start" | "rename" | "focus" | "move_to_new_tab" | "kill")
+    )
+}
+
+fn rpc_body(socket: &Path, method: &str, params: &Value, out: &anyhow::Result<Value>, write: bool) -> Value {
+    let mut body = json!({
+        "socket": socket.to_string_lossy(),
+        "method": method,
+        "params": params,
+        "is_write": write,
+        "ok": out.is_ok(),
+    });
+    match out {
+        Ok(value) => body["result"] = value.clone(),
+        Err(e) => body["error"] = json!(format!("{e:#}")),
     }
+    body
+}
+
+fn transcript_fields(what: &str, path: &str, offset: u64, content: &[u8]) -> Value {
+    let file_name = Path::new(path).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    json!({
+        "what": what,
+        "path_sha256": sha256_hex(path.as_bytes()),
+        "file_name": file_name,
+        "offset": offset,
+        "content": String::from_utf8_lossy(content),
+    })
+}
+
+fn lock_ph(m: &Mutex<Placeholders>) -> MutexGuard<'_, Placeholders> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 fn now_ms() -> u64 {
@@ -255,56 +368,143 @@ fn trace_line(seq: u64, kind: &str, body: Value) -> Value {
     Value::Object(map)
 }
 
+fn hook_body(ph: &mut Placeholders, call: &HookCall, redact_content: bool) -> Value {
+    let bot = normalize_str(ph, call.bot);
+    let stdin = redact_text_or_json(ph, call.stdin, redact_content);
+    let stdout = redact_text_or_json(ph, call.stdout, redact_content);
+    json!({
+        "provider": call.provider,
+        "event": call.event,
+        "bot": bot,
+        "stdin": stdin,
+        "stdout": stdout,
+        "exit_code": call.exit_code,
+    })
+}
+
+fn http_body(ph: &mut Placeholders, call: &HttpCall, redact_content: bool) -> Value {
+    json!({
+        "method": call.method,
+        "path": normalize_str(ph, call.path),
+        "query": call.query.map(|q| redact_query(ph, q)),
+        "req_headers": redact_headers(ph, call.req_headers),
+        "req_body": capture_to_value(ph, call.req_body, redact_content),
+        "status": call.status,
+        "res_headers": redact_headers(ph, call.res_headers),
+        "res_body": capture_to_value(ph, call.res_body, redact_content),
+    })
+}
+
 fn quote_ident(name: &str) -> String {
     format!("\"{}\"", name.replace('"', "\"\""))
 }
 
-fn is_db_content_column(column: &str) -> bool {
-    is_content_key(column) || ["_text", "_summary", "_json", "_body", "_reply", "_prompt"].iter().any(|suffix| column.ends_with(suffix))
+fn is_db_secret_column(column: &str) -> bool {
+    let lower = column.to_ascii_lowercase();
+    matches!(lower.as_str(), "token" | "password" | "secret" | "cookie" | "api_key")
+        || ["_token", "token_hash", "_secret", "_password", "_cookie", "_api_key"].iter().any(|s| lower.ends_with(s))
 }
 
-fn mask_value(column: &str, unique: bool, redact_content: bool) -> Option<String> {
-    let content = redact_content && is_db_content_column(column);
-    if !content && !is_sensitive_key(column) {
-        return None;
-    }
-    Some(if unique {
-        "hex(randomblob(16))".to_string()
-    } else if content {
-        format!("'<redacted:len=' || length({}) || '>'", quote_ident(column))
+enum ColumnMask {
+    Json,
+    Secret,
+    Content,
+}
+
+fn column_mask(column: &str, redact_content: bool) -> Option<ColumnMask> {
+    if column.ends_with("_json") {
+        Some(ColumnMask::Json)
+    } else if is_db_secret_column(column) {
+        Some(ColumnMask::Secret)
+    } else if redact_content && is_content_key(column) {
+        Some(ColumnMask::Content)
     } else {
-        "'[REDACTED]'".to_string()
-    })
+        None
+    }
 }
 
-async fn mask_copy(path: &Path, redact_content: bool) -> anyhow::Result<()> {
-    let opts = SqliteConnectOptions::new().filename(path).foreign_keys(false);
-    let pool = SqlitePoolOptions::new().max_connections(1).connect_with(opts).await?;
-    let tables: Vec<String> = sqlx::query_scalar("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'").fetch_all(&pool).await?;
-    for table in &tables {
-        let columns: Vec<(String, i64)> = sqlx::query_as("SELECT name, pk FROM pragma_table_info(?1)").bind(table).fetch_all(&pool).await?;
-        let unique: Vec<Option<String>> = sqlx::query_scalar(
-            "SELECT ii.name FROM pragma_index_list(?1) AS il, pragma_index_info(il.name) AS ii WHERE il.\"unique\" = 1",
-        )
-        .bind(table)
-        .fetch_all(&pool)
-        .await?;
-        let unique: Vec<String> = unique.into_iter().flatten().collect();
-        for (column, pk) in columns {
-            if pk > 0 {
-                continue;
-            }
-            let Some(value) = mask_value(&column, unique.contains(&column), redact_content) else {
-                continue;
-            };
-            let (t, c) = (quote_ident(table), quote_ident(&column));
-            sqlx::query(&format!("UPDATE {t} SET {c} = {value} WHERE {c} IS NOT NULL")).execute(&pool).await?;
+impl ColumnMask {
+    fn apply(&self, value: &str, redact_content: bool) -> String {
+        match self {
+            ColumnMask::Json => match serde_json::from_str::<Value>(value) {
+                Ok(v) => {
+                    let masked = redact_json(&mut Placeholders::raw(), v, redact_content);
+                    serde_json::to_string(&masked).unwrap_or_else(|_| value.to_string())
+                }
+                Err(_) if redact_content => serde_json::to_string(&Value::String(content_digest(value))).unwrap_or_default(),
+                Err(_) => value.to_string(),
+            },
+            ColumnMask::Secret => format!("<sha256:{}>", sha256_hex(value.as_bytes())),
+            ColumnMask::Content => content_digest(value),
         }
     }
-    pool.close().await;
+}
+
+async fn build_snapshot(pool: &SqlitePool, tmp: &Path, redact_content: bool) -> anyhow::Result<()> {
+    let target = tmp.to_str().context("golden bundle path is not UTF-8")?;
+    sqlx::query("VACUUM INTO ?1").bind(target).execute(pool).await?;
+    let opts = SqliteConnectOptions::new()
+        .filename(tmp)
+        .journal_mode(SqliteJournalMode::Delete)
+        .foreign_keys(false)
+        .pragma("secure_delete", "ON");
+    let masked = SqlitePoolOptions::new().max_connections(1).connect_with(opts).await?;
+    let result = async {
+        mask_all(&masked, redact_content).await?;
+        sqlx::query("VACUUM").execute(&masked).await?;
+        anyhow::Ok(())
+    }
+    .await;
+    masked.close().await;
+    result
+}
+
+async fn mask_all(pool: &SqlitePool, redact_content: bool) -> anyhow::Result<()> {
+    let mut tx = pool.begin().await?;
+    let tables: Vec<String> =
+        sqlx::query_scalar("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'").fetch_all(&mut *tx).await?;
+    for table in tables {
+        let columns: Vec<String> = sqlx::query_scalar("SELECT name FROM pragma_table_info(?1)").bind(table.clone()).fetch_all(&mut *tx).await?;
+        let plan: Vec<(String, ColumnMask)> = columns.into_iter().filter_map(|c| column_mask(&c, redact_content).map(|m| (c, m))).collect();
+        if plan.is_empty() {
+            continue;
+        }
+        let select_cols: Vec<String> = plan.iter().map(|(c, _)| format!("CAST({} AS TEXT)", quote_ident(c))).collect();
+        let select = format!("SELECT rowid, {} FROM {}", select_cols.join(", "), quote_ident(&table));
+        let rows = sqlx::query(&select)
+            .fetch_all(&mut *tx)
+            .await
+            .with_context(|| format!("golden snapshot: table {table} has no rowid to mask by"))?;
+        for row in rows {
+            let rowid: i64 = row.try_get(0)?;
+            let mut updates: Vec<(usize, String)> = Vec::new();
+            for (i, (_, mask)) in plan.iter().enumerate() {
+                let value: Option<String> = row.try_get(i + 1)?;
+                let Some(value) = value else {
+                    continue;
+                };
+                let masked = mask.apply(&value, redact_content);
+                if masked != value {
+                    updates.push((i, masked));
+                }
+            }
+            if updates.is_empty() {
+                continue;
+            }
+            let sets: Vec<String> = updates.iter().map(|(i, _)| format!("{} = ?", quote_ident(&plan[*i].0))).collect();
+            let update = format!("UPDATE {} SET {} WHERE rowid = ?", quote_ident(&table), sets.join(", "));
+            let mut query = sqlx::query(&update);
+            for (_, value) in &updates {
+                query = query.bind(value.clone());
+            }
+            query.bind(rowid).execute(&mut *tx).await?;
+        }
+    }
+    tx.commit().await?;
     Ok(())
 }
 
+#[derive(Clone, Copy)]
 enum BodyCapture<'a> {
     Bytes(&'a [u8]),
     Omitted(&'static str),
@@ -334,7 +534,16 @@ pub async fn http_middleware(State(rec): State<Arc<GoldenRecorder>>, req: Reques
             Ok(bytes) => (Request::from_parts(parts, Body::from(bytes.clone())), Some(bytes), None),
             Err(_) => {
                 let res = Response::builder().status(StatusCode::PAYLOAD_TOO_LARGE).body(Body::empty()).unwrap();
-                rec.record_http(&method, &path, query.as_deref(), &req_headers, BodyCapture::Omitted("too_large"), 413, res.headers(), BodyCapture::Bytes(&[]));
+                rec.record_http(&HttpCall {
+                    method: &method,
+                    path: &path,
+                    query: query.as_deref(),
+                    req_headers: &req_headers,
+                    req_body: BodyCapture::Omitted("too_large"),
+                    status: 413,
+                    res_headers: res.headers(),
+                    res_body: BodyCapture::Bytes(&[]),
+                });
                 return res;
             }
         }
@@ -351,18 +560,45 @@ pub async fn http_middleware(State(rec): State<Arc<GoldenRecorder>>, req: Reques
 
     if status == StatusCode::SWITCHING_PROTOCOLS.as_u16() || is_event_stream(&res_headers) || content_len_exceeds(&res_headers, MAX_BODY_BYTES) {
         let reason = if is_event_stream(&res_headers) || status == 101 { "stream" } else { "too_large" };
-        rec.record_http(&method, &path, query.as_deref(), &req_headers, req_cap, status, &res_headers, BodyCapture::Omitted(reason));
+        rec.record_http(&HttpCall {
+            method: &method,
+            path: &path,
+            query: query.as_deref(),
+            req_headers: &req_headers,
+            req_body: req_cap,
+            status,
+            res_headers: &res_headers,
+            res_body: BodyCapture::Omitted(reason),
+        });
         return res;
     }
 
     let (res_parts, res_body) = res.into_parts();
     match to_bytes(res_body, MAX_BODY_BYTES).await {
         Ok(bytes) => {
-            rec.record_http(&method, &path, query.as_deref(), &req_headers, req_cap, status, &res_headers, BodyCapture::Bytes(bytes.as_ref()));
+            rec.record_http(&HttpCall {
+                method: &method,
+                path: &path,
+                query: query.as_deref(),
+                req_headers: &req_headers,
+                req_body: req_cap,
+                status,
+                res_headers: &res_headers,
+                res_body: BodyCapture::Bytes(bytes.as_ref()),
+            });
             Response::from_parts(res_parts, Body::from(bytes))
         }
         Err(_) => {
-            rec.record_http(&method, &path, query.as_deref(), &req_headers, req_cap, status, &res_headers, BodyCapture::Omitted("too_large"));
+            rec.record_http(&HttpCall {
+                method: &method,
+                path: &path,
+                query: query.as_deref(),
+                req_headers: &req_headers,
+                req_body: req_cap,
+                status,
+                res_headers: &res_headers,
+                res_body: BodyCapture::Omitted("too_large"),
+            });
             Response::from_parts(res_parts, Body::empty())
         }
     }
@@ -410,31 +646,76 @@ fn env_bool(name: &str) -> Option<bool> {
     }
 }
 
+fn create_private_dir(dir: &Path) -> std::io::Result<()> {
+    fs::create_dir_all(dir)?;
+    restrict_dir(dir);
+    Ok(())
+}
+
+#[cfg(unix)]
+fn restrict_dir(dir: &Path) {
+    use std::os::unix::fs::PermissionsExt;
+    let _ = fs::set_permissions(dir, fs::Permissions::from_mode(0o700));
+}
+
+#[cfg(not(unix))]
+fn restrict_dir(_dir: &Path) {}
+
+#[cfg(unix)]
+fn restrict_file(path: &Path) {
+    use std::os::unix::fs::PermissionsExt;
+    let _ = fs::set_permissions(path, fs::Permissions::from_mode(0o600));
+}
+
+#[cfg(not(unix))]
+fn restrict_file(_path: &Path) {}
+
 fn append_jsonl(path: &Path, value: &Value) -> std::io::Result<()> {
     if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent)?;
+        create_private_dir(parent)?;
     }
     let mut line = serde_json::to_string(value).map_err(std::io::Error::other)?;
     line.push('\n');
-    let mut file = OpenOptions::new().create(true).append(true).open(path)?;
+    let mut opts = OpenOptions::new();
+    opts.create(true).append(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(0o600);
+    }
+    let mut file = opts.open(path)?;
     file.write_all(line.as_bytes())
 }
 
 fn is_sensitive_key(key: &str) -> bool {
     let lower = key.to_ascii_lowercase();
-    lower == "authorization"
-        || lower == "cookie"
-        || lower == "set-cookie"
-        || lower.contains("token")
-        || lower.contains("secret")
-        || lower.contains("password")
-        || lower.contains("key")
+    matches!(lower.as_str(), "authorization" | "cookie" | "set-cookie" | "token" | "secret" | "password" | "key" | "api_key" | "api-key")
+        || ["_token", "-token", "_secret", "-secret", "_password", "-password", "_key", "-key", "_cookie", "token_hash"]
+            .iter()
+            .any(|s| lower.ends_with(s))
 }
 
 fn is_content_key(key: &str) -> bool {
     matches!(
         key.to_ascii_lowercase().as_str(),
-        "content" | "prompt" | "prompt_text" | "text" | "body" | "message" | "summary" | "transcript" | "reply" | "last_message"
+        "content"
+            | "prompt"
+            | "prompt_text"
+            | "text"
+            | "body"
+            | "message"
+            | "summary"
+            | "transcript"
+            | "reply"
+            | "last_message"
+            | "last_assistant_message"
+            | "last-assistant-message"
+            | "tool_input"
+            | "tool_response"
+            | "input-messages"
+            | "input_messages"
+            | "final_text"
+            | "outcome_summary"
     )
 }
 
@@ -443,18 +724,24 @@ fn is_epoch_key(key: &str) -> bool {
     lower.ends_with("_at") || matches!(lower.as_str(), "timestamp" | "modified" | "created" | "updated" | "expires_at" | "resets_at")
 }
 
+fn sha256_hex(bytes: &[u8]) -> String {
+    Sha256::digest(bytes).iter().map(|b| format!("{b:02x}")).collect()
+}
+
 fn sha256_prefix(bytes: &[u8]) -> String {
-    let digest = Sha256::digest(bytes);
-    let mut out = String::with_capacity(16);
-    for b in &digest[..8] {
-        use std::fmt::Write as _;
-        let _ = write!(&mut out, "{b:02x}");
-    }
-    out
+    sha256_hex(bytes)[..16].to_string()
 }
 
 fn content_digest(s: &str) -> String {
     format!("<redacted:len={}:sha256={}>", s.len(), sha256_prefix(s.as_bytes()))
+}
+
+fn digest_value(v: Value) -> Value {
+    match v {
+        Value::Null => Value::Null,
+        Value::String(s) => Value::String(content_digest(&s)),
+        other => Value::String(content_digest(&other.to_string())),
+    }
 }
 
 fn redact_headers(ph: &mut Placeholders, headers: &HeaderMap) -> BTreeMap<String, String> {
@@ -515,11 +802,8 @@ fn redact_json(ph: &mut Placeholders, v: Value, redact_content: bool) -> Value {
                 let next = if is_sensitive_key(&k) {
                     Value::String(REDACTED.to_string())
                 } else if redact_content && is_content_key(&k) {
-                    match val {
-                        Value::String(s) => Value::String(content_digest(&s)),
-                        other => redact_json(ph, other, redact_content),
-                    }
-                } else if is_epoch_key(&k) {
+                    digest_value(val)
+                } else if is_epoch_key(&k) && !ph.raw {
                     match val.as_i64() {
                         Some(n) if n >= 1_500_000_000 => Value::String(ph.epoch(n)),
                         _ => redact_json(ph, val, redact_content),
@@ -656,6 +940,7 @@ mod tests {
     use super::*;
     use axum::routing::{get, post};
     use axum::Router;
+    use sqlx::sqlite::SqliteConnectOptions;
 
     fn temp_dir(tag: &str) -> PathBuf {
         let p = crate::test_dirs::scratch_dir(&format!("am-golden-test-{tag}"));
@@ -670,6 +955,26 @@ mod tests {
             let _ = axum::serve(listener, app).await;
         });
         (format!("http://{addr}"), handle)
+    }
+
+    fn read_lines(path: &Path) -> Vec<Value> {
+        fs::read_to_string(path).unwrap().lines().map(|l| serde_json::from_str(l).unwrap()).collect()
+    }
+
+    async fn test_pool(path: &Path) -> SqlitePool {
+        let opts = SqliteConnectOptions::new().filename(path).create_if_missing(true);
+        SqlitePoolOptions::new().max_connections(1).connect_with(opts).await.unwrap()
+    }
+
+    fn armed(rec: Arc<GoldenRecorder>) -> Arc<GoldenRecorder> {
+        rec.armed.store(true, Ordering::Release);
+        rec
+    }
+
+    fn file_names(dir: &Path) -> Vec<String> {
+        let mut names: Vec<String> = fs::read_dir(dir).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+        names.sort();
+        names
     }
 
     #[test]
@@ -823,19 +1128,10 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
     }
 
-    fn read_lines(path: &Path) -> Vec<Value> {
-        fs::read_to_string(path).unwrap().lines().map(|l| serde_json::from_str(l).unwrap()).collect()
-    }
-
-    async fn test_pool(path: &Path) -> SqlitePool {
-        let opts = SqliteConnectOptions::new().filename(path).create_if_missing(true);
-        SqlitePoolOptions::new().max_connections(1).connect_with(opts).await.unwrap()
-    }
-
     #[test]
     fn disabled_trace_writes_nothing_and_keeps_p1_files() {
         let dir = temp_dir("trace-off");
-        let rec = GoldenRecorder::with_trace(dir.clone(), true, false);
+        let rec = armed(GoldenRecorder::with_trace(dir.clone(), true, false));
         assert!(!rec.trace_enabled());
         rec.record_hook("claude", "Stop", "bot", "{}", "{}", 0);
         rec.record_trace("herdr_read", json!({"result": {"text": "screen"}}));
@@ -868,16 +1164,25 @@ mod tests {
     }
 
     #[test]
-    fn herdr_write_classification_is_a_no_op_without_a_recorder() {
-        trace_herdr_write("pane.send_text", &json!({"text": "hi"}));
-        trace_herdr_read("pane.read", &json!({}), &json!({"text": "screen"}));
-        assert!(trace_recorder().is_none());
+    fn rpc_bodies_keep_results_and_errors_for_writes_and_reads() {
+        let socket = Path::new("/run/herdr.sock");
+        let ok = rpc_body(socket, "workspace.create", &json!({"cwd": "/w"}), &Ok(json!({"workspace_id": "w1", "pane_id": "p9"})), true);
+        assert_eq!(ok["is_write"], true);
+        assert_eq!(ok["ok"], true);
+        assert_eq!(ok["result"]["pane_id"], "p9");
+        assert_eq!(ok["socket"], "/run/herdr.sock");
+        let err = rpc_body(socket, "pane.get", &json!({"pane_id": "p9"}), &Err(anyhow::anyhow!("pane gone")), false);
+        assert_eq!(err["is_write"], false);
+        assert_eq!(err["ok"], false);
+        assert!(err["error"].as_str().unwrap().contains("pane gone"));
+        assert!(is_herdr_write("pane.send_text") && is_herdr_write("agent.start") && is_herdr_write("tab.create"));
+        assert!(!is_herdr_write("pane.read") && !is_herdr_write("agent.list") && !is_herdr_write("session.snapshot"));
     }
 
     #[test]
     fn trace_masks_content_and_secrets_when_redacting() {
         let dir = temp_dir("trace-redact");
-        let rec = GoldenRecorder::with_trace(dir.clone(), true, true);
+        let rec = armed(GoldenRecorder::with_trace(dir.clone(), true, true));
         rec.record_trace("herdr_read", json!({"method": "pane.read", "result": {"text": "screen body", "token": "t"}}));
         let lines = read_lines(&dir.join(TRACE_FILE));
         assert_eq!(lines[0]["kind"], "herdr_read");
@@ -890,12 +1195,108 @@ mod tests {
     #[test]
     fn trace_keeps_content_when_not_redacting_but_still_masks_secrets() {
         let dir = temp_dir("trace-raw");
-        let rec = GoldenRecorder::with_trace(dir.clone(), false, true);
+        let rec = armed(GoldenRecorder::with_trace(dir.clone(), false, true));
         rec.record_trace("herdr_read", json!({"result": {"text": "screen body", "token": "t"}}));
         let lines = read_lines(&dir.join(TRACE_FILE));
         assert_eq!(lines[0]["result"]["text"], "screen body");
         assert_eq!(lines[0]["result"]["token"], REDACTED);
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn cli_hook_content_fields_are_digested_in_trace_and_hook_log() {
+        let dir = temp_dir("cli-keys");
+        let rec = armed(GoldenRecorder::with_trace(dir.clone(), true, true));
+        rec.record_trace(
+            "ws_out",
+            json!({"data": {
+                "last_assistant_message": "PLAIN-A",
+                "last-assistant-message": "PLAIN-B",
+                "tool_input": {"command": "PLAIN-C"},
+                "tool_response": ["PLAIN-D"],
+                "input-messages": "PLAIN-E",
+            }}),
+        );
+        let text = fs::read_to_string(dir.join(TRACE_FILE)).unwrap();
+        for marker in ["PLAIN-A", "PLAIN-B", "PLAIN-C", "PLAIN-D", "PLAIN-E"] {
+            assert!(!text.contains(marker), "{marker} leaked into trace");
+        }
+        rec.record_hook("claude", "Stop", "bot", r#"{"last_assistant_message":"PLAIN-H"}"#, "{}", 0);
+        let hook = fs::read_to_string(dir.join("hook.jsonl")).unwrap();
+        assert!(!hook.contains("PLAIN-H"));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn narrowed_sensitive_keys_keep_non_secret_fields() {
+        assert!(!is_sensitive_key("keys"));
+        assert!(!is_sensitive_key("max_tokens"));
+        assert!(is_sensitive_key("api_key"));
+        assert!(is_sensitive_key("x-am-bot-token"));
+        assert!(is_sensitive_key("HOOK_TOKEN"));
+        let mut ph = Placeholders::raw();
+        let v = redact_json(&mut ph, json!({"keys": ["Enter"], "max_tokens": 4096}), true);
+        assert_eq!(v["keys"][0], "Enter");
+        assert_eq!(v["max_tokens"], 4096);
+    }
+
+    #[test]
+    fn transcript_fields_hash_the_path_and_keep_the_basename() {
+        let v = transcript_fields("read_since", "/home/someone/.codex/sessions/rollout-1.jsonl", 7, b"abc");
+        let text = v.to_string();
+        assert!(!text.contains("/home/someone"));
+        assert_eq!(v["file_name"], "rollout-1.jsonl");
+        assert_eq!(v["path_sha256"].as_str().unwrap().len(), 64);
+        assert_eq!(v["offset"], 7);
+    }
+
+    #[tokio::test]
+    async fn trace_is_silent_before_arming_and_starts_after_the_init_snapshot() {
+        let dir = temp_dir("arm");
+        let live_dir = temp_dir("arm-live");
+        fs::create_dir_all(&live_dir).unwrap();
+        let live = test_pool(&live_dir.join("live.sqlite3")).await;
+        sqlx::query("CREATE TABLE bots (id TEXT PRIMARY KEY, hook_token TEXT NOT NULL UNIQUE)").execute(&live).await.unwrap();
+        let rec = GoldenRecorder::with_trace(dir.clone(), true, true);
+        rec.record_trace("ws_out", json!({"x": 1}));
+        assert!(!dir.join(TRACE_FILE).exists());
+        rec.arm_trace(&live).await.unwrap();
+        assert!(dir.join(INIT_DB_FILE).exists());
+        rec.record_trace("ws_out", json!({"x": 2}));
+        let lines = read_lines(&dir.join(TRACE_FILE));
+        assert_eq!(lines.len(), 1);
+        assert_eq!(lines[0]["x"], 2);
+        rec.disarm_trace();
+        rec.record_trace("ws_out", json!({"x": 3}));
+        assert_eq!(read_lines(&dir.join(TRACE_FILE)).len(), 1);
+        live.close().await;
+        let _ = fs::remove_dir_all(&dir);
+        let _ = fs::remove_dir_all(&live_dir);
+    }
+
+    #[test]
+    fn each_boot_gets_its_own_directory_and_hook_children_follow_the_pointer() {
+        let base = temp_dir("boots");
+        let first = GoldenRecorder::open(base.clone(), true, true);
+        let first_dir = first.dir().to_path_buf();
+        assert_ne!(first_dir, base);
+        first.armed.store(true, Ordering::Release);
+        first.record_trace("ws_out", json!({"x": 1}));
+        let second = GoldenRecorder::open(base.clone(), true, true);
+        assert_ne!(second.dir(), first_dir);
+        second.armed.store(true, Ordering::Release);
+        second.record_trace("ws_out", json!({"x": 2}));
+        assert_eq!(read_lines(&first_dir.join(TRACE_FILE)).len(), 1);
+        let second_lines = read_lines(&second.dir().join(TRACE_FILE));
+        assert_eq!(second_lines.len(), 1);
+        assert_eq!(second_lines[0]["seq"], 1);
+        let hook = GoldenRecorder::hook_recorder(base.clone(), true);
+        assert_eq!(hook.dir(), second.dir());
+        assert!(!hook.trace_enabled());
+        let off = GoldenRecorder::open(base.clone(), true, false);
+        assert_eq!(off.dir(), base);
+        assert!(!base.join(CURRENT_FILE).exists());
+        let _ = fs::remove_dir_all(&base);
     }
 
     #[tokio::test]
@@ -913,7 +1314,7 @@ mod tests {
         sqlx::query("INSERT INTO bots VALUES ('b1', 'tok-secret')").execute(&live).await.unwrap();
         sqlx::query("INSERT INTO messages VALUES ('m1', 'b1', 'hello secret prompt')").execute(&live).await.unwrap();
 
-        rec.snapshot_db(&live, INIT_DB_FILE).await.unwrap();
+        rec.arm_trace(&live).await.unwrap();
         rec.record_hook("claude", "Stop", "01M980P9VF5M7PHQPFXGS57MA8", r#"{"content":"x"}"#, "{}", 0);
         rec.record_trace("herdr_read", json!({"method": "pane.read", "result": {"text": "screen body"}}));
         rec.record_trace("ws_out", json!({"ws_seq": 1, "event_kind": "turn_updated", "data": {"hook_token": "t"}}));
@@ -927,25 +1328,156 @@ mod tests {
         let seqs: Vec<u64> = lines.iter().map(|l| l["seq"].as_u64().unwrap()).collect();
         assert!(seqs.windows(2).all(|w| w[0] < w[1]));
         assert!(lines[1]["result"]["text"].as_str().unwrap().starts_with("<redacted:len=11:"));
-        assert!(lines[2]["data"]["hook_token"] == REDACTED);
+        assert_eq!(lines[2]["data"]["hook_token"], REDACTED);
         assert!(lines[3]["params"]["text"].as_str().unwrap().starts_with("<redacted:len=2:"));
         assert_eq!(lines[3]["params"]["pane_id"], "p1");
+        assert_eq!(file_names(&dir), [FINAL_DB_FILE, "hook.jsonl", INIT_DB_FILE, TRACE_FILE]);
 
-        let mut names: Vec<String> = fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
-        names.sort();
-        assert_eq!(names, [FINAL_DB_FILE, "hook.jsonl", INIT_DB_FILE, TRACE_FILE]);
+        let _ = fs::remove_dir_all(&dir);
+        let _ = fs::remove_dir_all(&live_dir);
+    }
 
+    #[tokio::test]
+    async fn ids_match_between_trace_and_snapshots_because_both_stay_raw() {
+        let dir = temp_dir("ids");
+        let live_dir = temp_dir("ids-live");
+        fs::create_dir_all(&live_dir).unwrap();
+        let live = test_pool(&live_dir.join("live.sqlite3")).await;
+        sqlx::query("CREATE TABLE bots (id TEXT PRIMARY KEY, hook_token TEXT NOT NULL UNIQUE)").execute(&live).await.unwrap();
+        let bot = "01M9AAXRWDJFWGVEC3HKQVN22E";
+        sqlx::query("INSERT INTO bots VALUES (?1, 'tok')").bind(bot).execute(&live).await.unwrap();
+        let rec = GoldenRecorder::with_trace(dir.clone(), true, true);
+        rec.arm_trace(&live).await.unwrap();
+        rec.record_trace("ws_out", json!({"data": {"bot_id": bot, "at": "2026-12-08T01:02:03Z"}}));
+        let trace_text = fs::read_to_string(dir.join(TRACE_FILE)).unwrap();
+        assert!(trace_text.contains(bot));
+        assert!(!trace_text.contains("<ULID_"));
+        let init = test_pool(&dir.join(INIT_DB_FILE)).await;
+        let found: String = sqlx::query_scalar("SELECT id FROM bots").fetch_one(&init).await.unwrap();
+        assert_eq!(found, bot);
+        init.close().await;
+        live.close().await;
+        let _ = fs::remove_dir_all(&dir);
+        let _ = fs::remove_dir_all(&live_dir);
+    }
+
+    #[tokio::test]
+    async fn snapshot_files_contain_no_plaintext_and_no_temp_file_is_left() {
+        let dir = temp_dir("strings");
+        let live_dir = temp_dir("strings-live");
+        fs::create_dir_all(&live_dir).unwrap();
+        let live = test_pool(&live_dir.join("live.sqlite3")).await;
+        sqlx::query("CREATE TABLE bots (id TEXT PRIMARY KEY, hook_token TEXT NOT NULL UNIQUE, args_json TEXT NOT NULL)").execute(&live).await.unwrap();
+        sqlx::query("CREATE TABLE messages (id TEXT PRIMARY KEY, content TEXT NOT NULL)").execute(&live).await.unwrap();
+        sqlx::query("INSERT INTO bots VALUES ('b1', 'TOKEN-PLAINTEXT-7741', ?1)")
+            .bind(r#"{"argv":["claude"],"tool_input":{"command":"MARKER-TOOL-9913"}}"#)
+            .execute(&live)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO messages VALUES ('m1', 'MARKER-CONTENT-5521 command -v claude')").execute(&live).await.unwrap();
+        let rec = GoldenRecorder::with_trace(dir.clone(), true, true);
+        rec.snapshot_db(&live, INIT_DB_FILE).await.unwrap();
+        let bytes = fs::read(dir.join(INIT_DB_FILE)).unwrap();
+        for marker in [b"TOKEN-PLAINTEXT-7741".as_slice(), b"MARKER-TOOL-9913", b"MARKER-CONTENT-5521", b"command -v claude"] {
+            assert!(!bytes.windows(marker.len()).any(|w| w == marker), "plaintext {:?} survived", String::from_utf8_lossy(marker));
+        }
+        assert_eq!(file_names(&dir), [INIT_DB_FILE]);
+        live.close().await;
+        let _ = fs::remove_dir_all(&dir);
+        let _ = fs::remove_dir_all(&live_dir);
+    }
+
+    #[tokio::test]
+    async fn failed_snapshot_leaves_neither_final_nor_temp_file() {
+        let dir = temp_dir("fail");
+        let live_dir = temp_dir("fail-live");
+        fs::create_dir_all(&live_dir).unwrap();
+        let live = test_pool(&live_dir.join("live.sqlite3")).await;
+        sqlx::query("CREATE TABLE guarded (id TEXT PRIMARY KEY, content TEXT NOT NULL CHECK (length(content) < 5))").execute(&live).await.unwrap();
+        sqlx::query("INSERT INTO guarded VALUES ('g1', 'abc')").execute(&live).await.unwrap();
+        let rec = GoldenRecorder::with_trace(dir.clone(), true, true);
+        assert!(rec.snapshot_db(&live, FINAL_DB_FILE).await.is_err());
+        assert!(file_names(&dir).is_empty());
+        live.close().await;
+        let _ = fs::remove_dir_all(&dir);
+        let _ = fs::remove_dir_all(&live_dir);
+    }
+
+    #[tokio::test]
+    async fn json_columns_stay_valid_json_after_masking() {
+        let dir = temp_dir("json");
+        let live_dir = temp_dir("json-live");
+        fs::create_dir_all(&live_dir).unwrap();
+        let live = test_pool(&live_dir.join("live.sqlite3")).await;
+        sqlx::query("CREATE TABLE bots (id TEXT PRIMARY KEY, args_json TEXT NOT NULL, env_json TEXT NOT NULL, raw_json TEXT NOT NULL)")
+            .execute(&live)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO bots VALUES ('b1', ?1, ?2, 'not json at all')")
+            .bind(r#"["claude","--flag"]"#)
+            .bind(r#"{"HOOK_TOKEN":"tok-1","PATH":"/usr/bin","max_tokens":4096}"#)
+            .execute(&live)
+            .await
+            .unwrap();
+        let rec = GoldenRecorder::with_trace(dir.clone(), true, true);
+        rec.snapshot_db(&live, INIT_DB_FILE).await.unwrap();
+        let snap = test_pool(&dir.join(INIT_DB_FILE)).await;
+        let args: String = sqlx::query_scalar("SELECT args_json FROM bots").fetch_one(&snap).await.unwrap();
+        assert_eq!(serde_json::from_str::<Value>(&args).unwrap(), json!(["claude", "--flag"]));
+        let env: String = sqlx::query_scalar("SELECT env_json FROM bots").fetch_one(&snap).await.unwrap();
+        let env: Value = serde_json::from_str(&env).unwrap();
+        assert_eq!(env["HOOK_TOKEN"], REDACTED);
+        assert_eq!(env["PATH"], "/usr/bin");
+        assert_eq!(env["max_tokens"], 4096);
+        let raw: String = sqlx::query_scalar("SELECT raw_json FROM bots").fetch_one(&snap).await.unwrap();
+        assert!(serde_json::from_str::<Value>(&raw).is_ok());
+        snap.close().await;
+        live.close().await;
+        let _ = fs::remove_dir_all(&dir);
+        let _ = fs::remove_dir_all(&live_dir);
+    }
+
+    #[tokio::test]
+    async fn unique_secret_hashes_match_between_init_and_final() {
+        let dir = temp_dir("hash");
+        let live_dir = temp_dir("hash-live");
+        fs::create_dir_all(&live_dir).unwrap();
+        let live = test_pool(&live_dir.join("live.sqlite3")).await;
+        sqlx::query("CREATE TABLE bots (id TEXT PRIMARY KEY, hook_token TEXT NOT NULL UNIQUE)").execute(&live).await.unwrap();
+        sqlx::query("INSERT INTO bots VALUES ('b1', 'tok-same')").execute(&live).await.unwrap();
+        let rec = GoldenRecorder::with_trace(dir.clone(), true, true);
+        rec.snapshot_db(&live, INIT_DB_FILE).await.unwrap();
+        rec.snapshot_db(&live, FINAL_DB_FILE).await.unwrap();
+        let mut values = Vec::new();
         for file in [INIT_DB_FILE, FINAL_DB_FILE] {
             let snap = test_pool(&dir.join(file)).await;
             let token: String = sqlx::query_scalar("SELECT hook_token FROM bots").fetch_one(&snap).await.unwrap();
-            assert_eq!(token.len(), 32);
-            assert_ne!(token, "tok-secret");
-            let content: String = sqlx::query_scalar("SELECT content FROM messages").fetch_one(&snap).await.unwrap();
-            assert_eq!(content, format!("<redacted:len={}>", "hello secret prompt".len()));
             snap.close().await;
+            values.push(token);
         }
-        let live_token: String = sqlx::query_scalar("SELECT hook_token FROM bots").fetch_one(&live).await.unwrap();
-        assert_eq!(live_token, "tok-secret");
+        assert_eq!(values[0], values[1]);
+        assert_eq!(values[0], format!("<sha256:{}>", sha256_hex(b"tok-same")));
+        live.close().await;
+        let _ = fs::remove_dir_all(&dir);
+        let _ = fs::remove_dir_all(&live_dir);
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn bundle_files_are_private_to_the_owner() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = temp_dir("perms");
+        let live_dir = temp_dir("perms-live");
+        fs::create_dir_all(&live_dir).unwrap();
+        let live = test_pool(&live_dir.join("live.sqlite3")).await;
+        sqlx::query("CREATE TABLE t (id TEXT PRIMARY KEY)").execute(&live).await.unwrap();
+        let rec = GoldenRecorder::with_trace(dir.clone(), true, true);
+        rec.snapshot_db(&live, INIT_DB_FILE).await.unwrap();
+        rec.record_hook("claude", "Stop", "bot", "{}", "{}", 0);
+        let mode = fs::metadata(dir.join(INIT_DB_FILE)).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o600);
+        let hook_mode = fs::metadata(dir.join("hook.jsonl")).unwrap().permissions().mode() & 0o777;
+        assert_eq!(hook_mode, 0o600);
         live.close().await;
         let _ = fs::remove_dir_all(&dir);
         let _ = fs::remove_dir_all(&live_dir);
