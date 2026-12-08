@@ -88,3 +88,25 @@ func TestUpdateRestartListHidesDeletedBots(t *testing.T) {
 		t.Fatalf("deleted bot must not be scheduled: %v (%v)", added, err)
 	}
 }
+
+func TestUpdateRestartScheduleCommitsEachRowIndependently(t *testing.T) {
+	ctx := context.Background()
+	cs := apiStoreWithDDL(t, nil, `CREATE TRIGGER fail_update_restart_b BEFORE INSERT ON bot_update_restart WHEN NEW.bot_id = 'b' BEGIN SELECT RAISE(FAIL, 'injected b failure'); END`)
+	if _, err := ScheduleUpdateRestart(ctx, cs, []string{"a", "b"}); err == nil {
+		t.Fatal("expected failure on bot b")
+	}
+	var aScheduled, bScheduled bool
+	if err := cs.Read(func(q CoreConn) error {
+		var err error
+		if aScheduled, err = IsUpdateRestartScheduled(ctx, q, "a"); err != nil {
+			return err
+		}
+		bScheduled, err = IsUpdateRestartScheduled(ctx, q, "b")
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if !aScheduled || bScheduled {
+		t.Fatalf("expected earlier row a preserved and failing row b absent: a=%v b=%v", aScheduled, bScheduled)
+	}
+}

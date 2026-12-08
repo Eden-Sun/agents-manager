@@ -1,13 +1,13 @@
 package db
 
 import (
-	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
 	"log/slog"
 	"math"
 	"strconv"
@@ -1111,23 +1111,11 @@ func normalizeJSON(v any) (any, string, error) {
 }
 
 func encodeCanonical(v any) (string, error) {
-	var buf bytes.Buffer
-	enc := json.NewEncoder(&buf)
-	enc.SetEscapeHTML(false)
-	if err := enc.Encode(v); err != nil {
-		return "", err
-	}
-	return strings.TrimSuffix(buf.String(), "\n"), nil
+	return serdejson.MarshalString(v)
 }
 
 func decodeJSON(raw string) (any, error) {
-	dec := json.NewDecoder(strings.NewReader(raw))
-	dec.UseNumber()
-	var out any
-	if err := dec.Decode(&out); err != nil {
-		return nil, err
-	}
-	return out, nil
+	return serdejson.DecodeAny(raw)
 }
 
 func ptrIs(p *string, want string) bool {
