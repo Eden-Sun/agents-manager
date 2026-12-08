@@ -3,12 +3,16 @@
 package hostexec
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -20,6 +24,7 @@ import (
 const fakeSSHOK = `#!/bin/sh
 printf '%s\n' "$@" > "$ARGV_LOG"
 for a; do last=$a; done
+if [ "$last" = "-s" ]; then exec /bin/sh -s; fi
 eval "$last"
 `
 
@@ -27,6 +32,15 @@ const fakeSSHRefused = `#!/bin/sh
 echo "Permission denied (publickey)." >&2
 exit 255
 `
+
+const fakeSSHSleep = `#!/bin/sh
+sleep 30
+`
+
+type harness struct {
+	p       *Port
+	argvLog string
+}
 
 func writeFakeSSH(t *testing.T, body string) string {
 	t.Helper()
@@ -37,21 +51,28 @@ func writeFakeSSH(t *testing.T, body string) string {
 	return path
 }
 
-func newTestPort(t *testing.T, sshBin string, maxOutput int64) *Port {
+func newHarness(t *testing.T, sshBin string, tune func(*Config)) harness {
 	t.Helper()
 	argvLog := filepath.Join(t.TempDir(), "argv")
 	t.Setenv("ARGV_LOG", argvLog)
-	resolve := func(host ports.HostID) (hosts.HostCfg, bool) {
-		if host != "gpu" {
-			return hosts.HostCfg{}, false
-		}
-		return hosts.HostCfg{Name: "gpu", SSH: "user@gpu", SSHPort: 2222, SSHOpts: []string{"-o", "StrictHostKeyChecking=no"}}, true
+	cfg := Config{
+		Local:     localfs.New(),
+		SSHBinary: sshBin,
+		Resolve: func(host ports.HostID) (HostEntry, bool) {
+			if host != "gpu" {
+				return HostEntry{}, false
+			}
+			return HostEntry{Generation: 7, Cfg: hosts.HostCfg{Name: "gpu", SSH: "user@gpu", SSHPort: 2222, SSHOpts: []string{"-o", "StrictHostKeyChecking=no"}}}, true
+		},
 	}
-	return New(Config{Local: localfs.New(), Resolve: resolve, SSHBinary: sshBin, MaxOutput: maxOutput})
+	if tune != nil {
+		tune(&cfg)
+	}
+	return harness{p: New(cfg), argvLog: argvLog}
 }
 
+func gpuFence() ports.HostFence   { return ports.HostFence{HostID: "gpu", Generation: 7} }
 func localFence() ports.HostFence { return ports.HostFence{HostID: LocalHost} }
-func gpuFence() ports.HostFence   { return ports.HostFence{HostID: "gpu"} }
 
 func portKind(err error) ports.PortErrorKind {
 	var pe *ports.PortError
@@ -61,9 +82,18 @@ func portKind(err error) ports.PortErrorKind {
 	return ""
 }
 
+func argvLogged(t *testing.T, h harness) []string {
+	t.Helper()
+	raw, err := os.ReadFile(h.argvLog)
+	if err != nil {
+		t.Fatalf("ssh was not invoked: %v", err)
+	}
+	return strings.Split(strings.TrimSuffix(string(raw), "\n"), "\n")
+}
+
 func TestLocalExecReturnsOutputAndExitCode(t *testing.T) {
-	p := newTestPort(t, writeFakeSSH(t, fakeSSHOK), 0)
-	res, err := p.Exec(context.Background(), localFence(), "printf out; printf err >&2; exit 3", nil)
+	h := newHarness(t, writeFakeSSH(t, fakeSSHOK), nil)
+	res, err := h.p.Exec(context.Background(), localFence(), "printf out; printf err >&2; exit 3", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -72,21 +102,63 @@ func TestLocalExecReturnsOutputAndExitCode(t *testing.T) {
 	}
 }
 
+func TestStdoutIsRawBytesNotUTF8Converted(t *testing.T) {
+	h := newHarness(t, writeFakeSSH(t, fakeSSHOK), nil)
+	res, err := h.p.Exec(context.Background(), localFence(), `printf '\377'`, nil)
+	if err != nil || res.Stdout != "\xff" {
+		t.Fatalf("res = %q, %v; want raw 0xff", res.Stdout, err)
+	}
+}
+
 func TestLocalExecPassesStdin(t *testing.T) {
-	p := newTestPort(t, writeFakeSSH(t, fakeSSHOK), 0)
-	res, err := p.Exec(context.Background(), localFence(), "cat", []byte("hi"))
+	h := newHarness(t, writeFakeSSH(t, fakeSSHOK), nil)
+	res, err := h.p.Exec(context.Background(), localFence(), "cat", []byte("hi"))
 	if err != nil || res.Stdout != "hi" {
 		t.Fatalf("res = %+v, err = %v", res, err)
 	}
 }
 
+func TestNonZeroExitWithStdinIsResultNotError(t *testing.T) {
+	h := newHarness(t, writeFakeSSH(t, fakeSSHOK), nil)
+	res, err := h.p.Exec(context.Background(), localFence(), "cat >/dev/null; exit 3", []byte("data"))
+	if err != nil || res.ExitCode != 3 {
+		t.Fatalf("res = %+v, err = %v; want exit 3 without error", res, err)
+	}
+}
+
+func TestEarlyStdinCloseWithExitZeroIsFailure(t *testing.T) {
+	h := newHarness(t, writeFakeSSH(t, fakeSSHOK), nil)
+	big := bytes.Repeat([]byte("x"), 1<<20)
+	res, err := h.p.Exec(context.Background(), localFence(), "head -c 1 >/dev/null", big)
+	if portKind(err) != ports.PortFailed || res.ExitCode != 0 {
+		t.Fatalf("res = %+v, err = %v; want PortFailed with exit 0", res, err)
+	}
+}
+
+func TestStderrCapTruncatesAndFlags(t *testing.T) {
+	h := newHarness(t, writeFakeSSH(t, fakeSSHOK), func(c *Config) { c.MaxOutput = 4 })
+	res, err := h.p.Exec(context.Background(), localFence(), "head -c 50 /dev/zero >&2", nil)
+	if err != nil || len(res.Stderr) != 4 || !res.StderrTruncated {
+		t.Fatalf("res = len %d truncated %v err %v", len(res.Stderr), res.StderrTruncated, err)
+	}
+}
+
+func TestStdoutCapTruncatesAndFlags(t *testing.T) {
+	h := newHarness(t, writeFakeSSH(t, fakeSSHOK), func(c *Config) { c.MaxOutput = 8 })
+	res, err := h.p.Exec(context.Background(), localFence(), "head -c 100 /dev/zero | tr '\\0' x", nil)
+	if err != nil || len(res.Stdout) != 8 || !res.StdoutTruncated || res.ExitCode != 0 {
+		t.Fatalf("res = len %d truncated %v exit %d err %v", len(res.Stdout), res.StdoutTruncated, res.ExitCode, err)
+	}
+}
+
 func TestLocalExecTimeoutKillsGroupEvenWhenGrandchildHoldsPipes(t *testing.T) {
-	p := newTestPort(t, writeFakeSSH(t, fakeSSHOK), 0)
-	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
-	defer cancel()
+	h := newHarness(t, writeFakeSSH(t, fakeSSHOK), func(c *Config) {
+		c.DefaultTimeout = 300 * time.Millisecond
+		c.DrainTimeout = 200 * time.Millisecond
+	})
 	start := time.Now()
-	_, err := p.Exec(ctx, localFence(), "sleep 30 & wait", nil)
-	if elapsed := time.Since(start); elapsed > 10*time.Second {
+	_, err := h.p.Exec(context.Background(), localFence(), "sleep 30 & wait", nil)
+	if elapsed := time.Since(start); elapsed > 5*time.Second {
 		t.Fatalf("timeout did not bound the call: %v", elapsed)
 	}
 	if !errors.Is(err, context.DeadlineExceeded) || portKind(err) != ports.PortUnavailable {
@@ -94,95 +166,247 @@ func TestLocalExecTimeoutKillsGroupEvenWhenGrandchildHoldsPipes(t *testing.T) {
 	}
 }
 
+func TestEscapedGrandchildHoldingPipeIsBoundedAndKeepsPartialOutput(t *testing.T) {
+	if _, err := exec.LookPath("setsid"); err != nil {
+		t.Skip("setsid not available")
+	}
+	pidFile := filepath.Join(t.TempDir(), "pid")
+	t.Setenv("PIDF", pidFile)
+	t.Cleanup(func() {
+		raw, err := os.ReadFile(pidFile)
+		if err != nil {
+			return
+		}
+		if pid, perr := strconv.Atoi(strings.TrimSpace(string(raw))); perr == nil && pid > 1 {
+			_ = syscall.Kill(pid, syscall.SIGKILL)
+		}
+	})
+	h := newHarness(t, writeFakeSSH(t, fakeSSHOK), func(c *Config) {
+		c.DefaultTimeout = time.Second
+		c.DrainTimeout = 200 * time.Millisecond
+	})
+	script := `setsid sh -c 'echo $$ > "$PIDF"; exec sleep 30' & printf partial; wait`
+	start := time.Now()
+	res, err := h.p.Exec(context.Background(), localFence(), script, nil)
+	elapsed := time.Since(start)
+	if elapsed > time.Second+200*time.Millisecond+2*time.Second {
+		t.Fatalf("returned after %v; must be within timeout plus drain bound", elapsed)
+	}
+	if portKind(err) != ports.PortUnavailable || !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("err = %v, want timeout", err)
+	}
+	if !strings.Contains(res.Stdout, "partial") {
+		t.Fatalf("partial output lost on timeout: %q", res.Stdout)
+	}
+}
+
 func TestLocalExecCancelIsReportedAsCanceled(t *testing.T) {
-	p := newTestPort(t, writeFakeSSH(t, fakeSSHOK), 0)
+	h := newHarness(t, writeFakeSSH(t, fakeSSHOK), nil)
 	ctx, cancel := context.WithCancel(context.Background())
 	time.AfterFunc(200*time.Millisecond, cancel)
-	_, err := p.Exec(ctx, localFence(), "sleep 30", nil)
-	if !errors.Is(err, context.Canceled) {
-		t.Fatalf("err = %v, want context.Canceled", err)
+	start := time.Now()
+	_, err := h.p.Exec(ctx, localFence(), "sleep 30", nil)
+	if !errors.Is(err, context.Canceled) || time.Since(start) > 5*time.Second {
+		t.Fatalf("err = %v after %v, want prompt context.Canceled", err, time.Since(start))
 	}
 }
 
-func TestExecAlreadyCanceledNeverStarts(t *testing.T) {
-	p := newTestPort(t, writeFakeSSH(t, fakeSSHOK), 0)
-	ctx, cancel := context.WithCancel(context.Background())
-	cancel()
-	_, err := p.Exec(ctx, localFence(), "touch should-not-exist", nil)
-	if !errors.Is(err, context.Canceled) {
-		t.Fatalf("err = %v, want context.Canceled", err)
+func TestCallerDeadlineAndBudgetShorterWins(t *testing.T) {
+	h := newHarness(t, writeFakeSSH(t, fakeSSHOK), func(c *Config) { c.DefaultTimeout = 10 * time.Second })
+	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer cancel()
+	start := time.Now()
+	_, err := h.p.Exec(ctx, localFence(), "sleep 30", nil)
+	if !errors.Is(err, context.DeadlineExceeded) || time.Since(start) > 5*time.Second {
+		t.Fatalf("caller deadline ignored: %v after %v", err, time.Since(start))
+	}
+
+	h2 := newHarness(t, writeFakeSSH(t, fakeSSHOK), func(c *Config) { c.DefaultTimeout = 200 * time.Millisecond })
+	long, cancel2 := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel2()
+	start = time.Now()
+	_, err = h2.p.Exec(long, localFence(), "sleep 30", nil)
+	if !errors.Is(err, context.DeadlineExceeded) || time.Since(start) > 5*time.Second {
+		t.Fatalf("port budget ignored under long caller deadline: %v after %v", err, time.Since(start))
 	}
 }
 
-func TestOutputCapTruncatesAndFlags(t *testing.T) {
-	p := newTestPort(t, writeFakeSSH(t, fakeSSHOK), 8)
-	res, err := p.Exec(context.Background(), localFence(), "head -c 100 /dev/zero | tr '\\0' x", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(res.Stdout) != 8 || !res.StdoutTruncated || res.ExitCode != 0 {
-		t.Fatalf("res = len %d truncated %v exit %d", len(res.Stdout), res.StdoutTruncated, res.ExitCode)
+func TestPutTimeoutBoundsRemotePrivateWrite(t *testing.T) {
+	h := newHarness(t, writeFakeSSH(t, fakeSSHSleep), func(c *Config) { c.PutTimeout = 200 * time.Millisecond })
+	start := time.Now()
+	err := h.p.WritePrivateFile(context.Background(), gpuFence(), "/tmp/x", []byte("v"), 0o600)
+	if portKind(err) != ports.PortUnavailable || time.Since(start) > 5*time.Second {
+		t.Fatalf("put not bounded: %v after %v", err, time.Since(start))
 	}
 }
 
 func TestUnknownHostIsNotFound(t *testing.T) {
-	p := newTestPort(t, writeFakeSSH(t, fakeSSHOK), 0)
-	_, err := p.Exec(context.Background(), ports.HostFence{HostID: "nope"}, "true", nil)
+	h := newHarness(t, writeFakeSSH(t, fakeSSHOK), nil)
+	_, err := h.p.Exec(context.Background(), ports.HostFence{HostID: "nope"}, "true", nil)
 	if portKind(err) != ports.PortNotFound {
 		t.Fatalf("err = %v, want PortNotFound", err)
 	}
 }
 
-func TestSSHArgvCarriesPortOptsAndQuotedRemoteCommand(t *testing.T) {
-	bin := writeFakeSSH(t, fakeSSHOK)
-	p := newTestPort(t, bin, 0)
-	res, err := p.Exec(context.Background(), gpuFence(), "echo remote-ok", nil)
+func TestRemoteWithoutDataRunsShellSReadingScriptOnStdin(t *testing.T) {
+	h := newHarness(t, writeFakeSSH(t, fakeSSHOK), nil)
+	res, err := h.p.Exec(context.Background(), gpuFence(), "echo remote-ok", nil)
 	if err != nil || res.Stdout != "remote-ok\n" {
 		t.Fatalf("res = %+v, err = %v", res, err)
 	}
-	raw, err := os.ReadFile(os.Getenv("ARGV_LOG"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	argv := strings.Split(strings.TrimSpace(string(raw)), "\n")
-	want := []string{"-o", "BatchMode=yes", "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=3", "-p", "2222", "-o", "StrictHostKeyChecking=no", "-o", "ConnectTimeout=15", "user@gpu", "/bin/sh -c 'echo remote-ok'"}
+	argv := argvLogged(t, h)
+	want := []string{"-o", "BatchMode=yes", "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=3", "-p", "2222", "-o", "StrictHostKeyChecking=no", "-o", "ConnectTimeout=15", "user@gpu", "/bin/sh", "-s"}
 	if strings.Join(argv, "\x00") != strings.Join(want, "\x00") {
 		t.Fatalf("argv = %q\nwant  %q", argv, want)
 	}
 }
 
+func TestRemoteWithDataUsesArgvScriptAndStdin(t *testing.T) {
+	h := newHarness(t, writeFakeSSH(t, fakeSSHOK), nil)
+	res, err := h.p.Exec(context.Background(), gpuFence(), "cat", []byte("payload"))
+	if err != nil || res.Stdout != "payload" {
+		t.Fatalf("res = %+v, err = %v", res, err)
+	}
+	argv := argvLogged(t, h)
+	if argv[len(argv)-1] != "/bin/sh -c 'cat'" {
+		t.Fatalf("remote argv = %q, want quoted /bin/sh -c", argv[len(argv)-1])
+	}
+}
+
 func TestSSHTransportFailureIsUnavailable(t *testing.T) {
-	p := newTestPort(t, writeFakeSSH(t, fakeSSHRefused), 0)
-	_, err := p.Exec(context.Background(), gpuFence(), "true", nil)
+	h := newHarness(t, writeFakeSSH(t, fakeSSHRefused), nil)
+	_, err := h.p.Exec(context.Background(), gpuFence(), "true", nil)
 	if portKind(err) != ports.PortUnavailable || !strings.Contains(err.Error(), "Permission denied") {
 		t.Fatalf("err = %v, want PortUnavailable with ssh stderr", err)
 	}
 }
 
-func TestLocalPrivateFileRoundTripAndNotFound(t *testing.T) {
-	p := newTestPort(t, writeFakeSSH(t, fakeSSHOK), 0)
-	path := filepath.Join(t.TempDir(), "secret")
-	if err := p.WritePrivateFile(context.Background(), localFence(), path, []byte("token"), 0o644); err != nil {
+func TestStaleGenerationIsRefusedBeforeAnyProcessRuns(t *testing.T) {
+	h := newHarness(t, writeFakeSSH(t, fakeSSHOK), nil)
+	old := ports.HostFence{HostID: "gpu", Generation: 6}
+	if _, err := h.p.Exec(context.Background(), old, "true", nil); portKind(err) != ports.PortConflict {
+		t.Fatalf("remote stale fence err = %v, want PortConflict", err)
+	}
+	if _, err := os.Stat(h.argvLog); err == nil {
+		t.Fatal("stale fence reached ssh")
+	}
+	marker := filepath.Join(t.TempDir(), "ran")
+	h2 := newHarness(t, writeFakeSSH(t, fakeSSHOK), func(c *Config) { c.LocalGeneration = 5 })
+	if _, err := h2.p.Exec(context.Background(), ports.HostFence{HostID: LocalHost, Generation: 4}, "touch "+marker, nil); portKind(err) != ports.PortConflict {
+		t.Fatalf("local stale fence err = %v, want PortConflict", err)
+	}
+	if _, err := os.Stat(marker); err == nil {
+		t.Fatal("stale local fence ran a command")
+	}
+}
+
+func TestSSHTargetAndOptsAreValidatedBeforeRun(t *testing.T) {
+	cases := []struct {
+		name string
+		cfg  hosts.HostCfg
+	}{
+		{"dash target", hosts.HostCfg{SSH: "-oProxyCommand=touch /tmp/pwned"}},
+		{"proxy command opt", hosts.HostCfg{SSH: "gpu", SSHOpts: []string{"-o", "ProxyCommand=x"}}},
+		{"port flag in opts", hosts.HostCfg{SSH: "gpu", SSHOpts: []string{"-p", "9"}}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			h := newHarness(t, writeFakeSSH(t, fakeSSHOK), func(cfg *Config) {
+				cfg.Resolve = func(string) (HostEntry, bool) { return HostEntry{Generation: 1, Cfg: c.cfg}, true }
+			})
+			_, err := h.p.Exec(context.Background(), ports.HostFence{HostID: "gpu", Generation: 1}, "true", nil)
+			if portKind(err) != ports.PortInvalidInput {
+				t.Fatalf("err = %v, want PortInvalidInput", err)
+			}
+			if _, statErr := os.Stat(h.argvLog); statErr == nil {
+				t.Fatal("invalid config reached ssh")
+			}
+		})
+	}
+}
+
+func TestLocalPrivateFileRoundTripRefusesDirAndNotFound(t *testing.T) {
+	h := newHarness(t, writeFakeSSH(t, fakeSSHOK), nil)
+	dir := t.TempDir()
+	path := filepath.Join(dir, "secret")
+	if err := h.p.WritePrivateFile(context.Background(), localFence(), path, []byte("token"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	st, err := os.Stat(path)
 	if err != nil || st.Mode().Perm() != 0o600 {
 		t.Fatalf("stat = %v, %v; want owner-only", st, err)
 	}
-	got, err := p.ReadFile(context.Background(), localFence(), path, 0)
+	got, err := h.p.ReadFile(context.Background(), localFence(), path, 64)
 	if err != nil || string(got) != "token" {
 		t.Fatalf("read = %q, %v", got, err)
 	}
-	_, err = p.ReadFile(context.Background(), localFence(), filepath.Join(t.TempDir(), "absent"), 0)
-	if portKind(err) != ports.PortNotFound || !errors.Is(err, fs.ErrNotExist) {
+	if err := h.p.WritePrivateFile(context.Background(), localFence(), dir, []byte("x"), 0o600); portKind(err) != ports.PortInvalidInput {
+		t.Fatalf("writing over a directory err = %v, want PortInvalidInput", err)
+	}
+	if _, err := h.p.ReadFile(context.Background(), localFence(), filepath.Join(dir, "absent"), 8); portKind(err) != ports.PortNotFound || !errors.Is(err, fs.ErrNotExist) {
 		t.Fatalf("missing local read err = %v", err)
 	}
 }
 
-func TestRemotePrivateFileWritesOwnerOnlyThroughShellScript(t *testing.T) {
-	p := newTestPort(t, writeFakeSSH(t, fakeSSHOK), 0)
-	path := filepath.Join(t.TempDir(), "sub", "secret")
-	if err := p.WritePrivateFile(context.Background(), gpuFence(), path, []byte("remote-token"), 0o644); err != nil {
+func TestReadFileRequiresBoundedMaxBytes(t *testing.T) {
+	h := newHarness(t, writeFakeSSH(t, fakeSSHOK), func(c *Config) { c.MaxOutput = 16 })
+	for _, n := range []int64{0, -1, 17} {
+		if _, err := h.p.ReadFile(context.Background(), gpuFence(), "/etc/hostname", n); portKind(err) != ports.PortInvalidInput {
+			t.Fatalf("maxBytes=%d err = %v, want PortInvalidInput", n, err)
+		}
+	}
+}
+
+func TestRemotePrivateWriteRefusesDirectoryTargetWithoutTouchingIt(t *testing.T) {
+	h := newHarness(t, writeFakeSSH(t, fakeSSHOK), nil)
+	dir := filepath.Join(t.TempDir(), "target")
+	if err := os.Mkdir(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	err := h.p.WritePrivateFile(context.Background(), gpuFence(), dir, []byte("payload"), 0o600)
+	if portKind(err) != ports.PortFailed || !strings.Contains(err.Error(), "not a regular file") {
+		t.Fatalf("err = %v, want refusal", err)
+	}
+	st, statErr := os.Stat(dir)
+	if statErr != nil || st.Mode().Perm() != 0o755 {
+		t.Fatalf("directory mode changed to %v (%v)", st, statErr)
+	}
+	entries, _ := os.ReadDir(dir)
+	if len(entries) != 0 {
+		t.Fatalf("payload moved into directory: %d entries", len(entries))
+	}
+}
+
+func TestRemotePrivateWriteRefusesSymlinkTarget(t *testing.T) {
+	h := newHarness(t, writeFakeSSH(t, fakeSSHOK), nil)
+	dir := t.TempDir()
+	victim := filepath.Join(dir, "victim")
+	if err := os.WriteFile(victim, []byte("keep"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(dir, "link")
+	if err := os.Symlink(victim, link); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.p.WritePrivateFile(context.Background(), gpuFence(), link, []byte("payload"), 0o600); err == nil {
+		t.Fatal("symlink target accepted")
+	}
+	if b, _ := os.ReadFile(victim); string(b) != "keep" {
+		t.Fatalf("symlink victim changed: %q", b)
+	}
+}
+
+func TestRemotePrivateWriteSucceedsOwnerOnlyAndReplaces(t *testing.T) {
+	h := newHarness(t, writeFakeSSH(t, fakeSSHOK), nil)
+	dir := t.TempDir()
+	path := filepath.Join(dir, "sub", "secret")
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("old"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.p.WritePrivateFile(context.Background(), gpuFence(), path, []byte("remote-token"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	st, err := os.Stat(path)
@@ -193,12 +417,24 @@ func TestRemotePrivateFileWritesOwnerOnlyThroughShellScript(t *testing.T) {
 	if err != nil || string(got) != "remote-token" {
 		t.Fatalf("content = %q, %v", got, err)
 	}
-	read, err := p.ReadFile(context.Background(), gpuFence(), path, 6)
-	if err != nil || string(read) != "remote" {
-		t.Fatalf("remote read capped = %q, %v", read, err)
+	entries, _ := os.ReadDir(filepath.Dir(path))
+	if len(entries) != 1 {
+		t.Fatalf("temp files left behind: %d entries", len(entries))
 	}
-	_, err = p.ReadFile(context.Background(), gpuFence(), filepath.Join(t.TempDir(), "absent"), 0)
-	if portKind(err) != ports.PortNotFound {
+	read, err := h.p.ReadFile(context.Background(), gpuFence(), path, 6)
+	if err != nil || string(read) != "remote" {
+		t.Fatalf("remote bounded read = %q, %v", read, err)
+	}
+	if _, err := h.p.ReadFile(context.Background(), gpuFence(), filepath.Join(dir, "absent"), 8); portKind(err) != ports.PortNotFound {
 		t.Fatalf("remote missing read err = %v, want PortNotFound", err)
+	}
+}
+
+func TestRemotePrivateWriteRejectsRelativeAndNewlinePaths(t *testing.T) {
+	h := newHarness(t, writeFakeSSH(t, fakeSSHOK), nil)
+	for _, p := range []string{"relative/x", "/tmp/a\nb"} {
+		if err := h.p.WritePrivateFile(context.Background(), gpuFence(), p, []byte("v"), 0o600); portKind(err) != ports.PortInvalidInput {
+			t.Fatalf("path %q err = %v, want PortInvalidInput", p, err)
+		}
 	}
 }

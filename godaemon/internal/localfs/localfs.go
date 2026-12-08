@@ -7,12 +7,18 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sync/atomic"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 )
 
-var seq atomic.Uint64
+const createAttempts = 16
+
+var (
+	seq         atomic.Uint64
+	currentGOOS = runtime.GOOS
+)
 
 type FS struct{}
 
@@ -31,11 +37,18 @@ func (*FS) ReadFile(ctx context.Context, path string, maxBytes int64) ([]byte, e
 	if err := ctxErr(ctx); err != nil {
 		return nil, err
 	}
-	f, err := os.Open(path)
+	f, err := openRead(path)
 	if err != nil {
 		return nil, err
 	}
 	defer f.Close()
+	st, err := f.Stat()
+	if err != nil {
+		return nil, err
+	}
+	if !st.Mode().IsRegular() {
+		return nil, &fs.PathError{Op: "read", Path: path, Err: fmt.Errorf("not a regular file: %s", st.Mode().Type())}
+	}
 	if maxBytes <= 0 {
 		return io.ReadAll(f)
 	}
@@ -95,30 +108,25 @@ func (*FS) WriteFileAtomic(ctx context.Context, path string, data []byte, mode f
 	if err := ctxErr(ctx); err != nil {
 		return err
 	}
-	dir, name := filepath.Dir(path), filepath.Base(path)
-	tmp := filepath.Join(dir, fmt.Sprintf(".%s.am-tmp.%d.%d", name, os.Getpid(), seq.Add(1)))
-	if err := writeTemp(tmp, data, mode.Perm()); err != nil {
-		_ = os.Remove(tmp)
-		return err
+	if currentGOOS == "windows" {
+		return ports.NewPortError(ports.PortUnavailable, "unsupported_on_windows: atomic private write needs an owner-only DACL and replace retry")
 	}
-	if err := os.Rename(tmp, path); err != nil {
-		_ = os.Remove(tmp)
-		return err
-	}
-	syncDir(dir)
-	return nil
-}
-
-func writeTemp(tmp string, data []byte, mode fs.FileMode) error {
-	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	dir := filepath.Dir(path)
+	tmp, f, err := createTemp(dir, filepath.Base(path))
 	if err != nil {
 		return err
 	}
+	committed := false
+	defer func() {
+		if !committed {
+			_ = os.Remove(tmp)
+		}
+	}()
 	if _, err := f.Write(data); err != nil {
 		_ = f.Close()
 		return err
 	}
-	if err := f.Chmod(mode); err != nil {
+	if err := f.Chmod(mode.Perm()); err != nil {
 		_ = f.Close()
 		return err
 	}
@@ -126,7 +134,29 @@ func writeTemp(tmp string, data []byte, mode fs.FileMode) error {
 		_ = f.Close()
 		return err
 	}
-	return f.Close()
+	if err := f.Close(); err != nil {
+		return err
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		return err
+	}
+	committed = true
+	syncDir(dir)
+	return nil
+}
+
+func createTemp(dir, name string) (string, *os.File, error) {
+	for range createAttempts {
+		tmp := filepath.Join(dir, fmt.Sprintf(".%s.am-tmp.%d.%d", name, os.Getpid(), seq.Add(1)))
+		f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+		if err == nil {
+			return tmp, f, nil
+		}
+		if !os.IsExist(err) {
+			return "", nil, err
+		}
+	}
+	return "", nil, &fs.PathError{Op: "createtemp", Path: dir, Err: fs.ErrExist}
 }
 
 func syncDir(dir string) {

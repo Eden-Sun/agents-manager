@@ -17,7 +17,16 @@ func TestFakeLocalFSConformance(t *testing.T) {
 		fake := NewFakeLocalFS(NewCallLog())
 		root := t.TempDir()
 		fake.Mkdir(root)
-		return LocalFSFixture{FS: fake, Root: root, Symlink: fake.Symlink}
+		return LocalFSFixture{
+			FS:      fake,
+			Root:    root,
+			Symlink: fake.Symlink,
+			Mkfifo:  fake.Mkfifo,
+			Mkdir: func(p string) error {
+				fake.Mkdir(p)
+				return nil
+			},
+		}
 	})
 }
 
@@ -56,5 +65,28 @@ func TestFakeLocalFSInjectedFaultsAndRecording(t *testing.T) {
 	}
 	if _, err := fake.ReadFile(ctx, filepath.Join(root, "absent"), 0); !errors.Is(err, fs.ErrNotExist) {
 		t.Fatalf("missing read err = %v, want ErrNotExist", err)
+	}
+}
+
+func TestFakeLocalFSResolvesIntermediateSymlinksAndSelfRename(t *testing.T) {
+	fake := NewFakeLocalFS(NewCallLog())
+	fake.Mkdir("/r/real")
+	fake.Seed("/r/real/f", []byte("x"), 0o600)
+	if err := fake.Symlink("real", "/r/link"); err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	got, err := fake.ReadFile(ctx, "/r/link/f", 0)
+	if err != nil || string(got) != "x" {
+		t.Fatalf("through intermediate link = %q, %v", got, err)
+	}
+	if err := fake.Rename(ctx, "/r/real/f", "/r/real/f"); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := fake.ReadFile(ctx, "/r/real/f", 0); err != nil || string(got) != "x" {
+		t.Fatalf("self rename deleted the file: %q, %v", got, err)
+	}
+	if _, err := fake.ReadFile(ctx, "/r/link/absent", 0); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("absent through link err = %v", err)
 	}
 }

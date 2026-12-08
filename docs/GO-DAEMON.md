@@ -188,12 +188,22 @@ Go 入口（`server.New`）對 Rust 的 URI 解析器不收的 request target �
 
 ### 本機 I/O 與 HostExec 正式實作（P3-0j）
 
-- `ports.LocalFS` 的正式實作在 `internal/localfs`，只有它與 `internal/hostexec` 直接呼叫 os。`portstest.RunLocalFSConformance` 同時跑 fake 與 os 實作，行為不一致即失敗。
-- `WriteFileAtomic`：同目錄暫存檔 `.<name>.am-tmp.<pid>.<seq>`（`O_EXCL` 先以 0600 建立）→ 寫入 → 設權限 → fsync → rename → 目錄 fsync；失敗刪暫存檔。`maxBytes>0` 的 `ReadFile` 截斷而非報錯。
-- `internal/hostexec` 實作 `ports.HostExecPort`（`ModeLive`）：`local` 走 `/bin/sh -c`，以 `setsid` 隔離，逾時或取消時 SIGKILL 整個行程群組；其他主機走 `ssh`（`BatchMode=yes`、`ServerAlive*`、`-p`、`SSHOpts`、`ConnectTimeout=15`），指令以 argv 經 `/bin/sh -c` 送出、stdin 為資料（同 Rust `ssh_exec_stdin`）。`WritePrivateFile` 遠端以 `umask 077` 加 `hosts.SSHPutScript` 寫入後 `chmod`。
-- 錯誤分類：逾時／取消 → `PortUnavailable`（`Cause` 保留 `context.DeadlineExceeded`／`Canceled`）；ssh 退出 255 → `PortUnavailable`；未知主機或檔案不存在 → `PortNotFound`；啟動失敗 → `PortFailed`；遠端指令非零退出不是錯誤，由 `ExecResult.ExitCode` 回傳。
-- 輸出上限 `MaxOutput`（預設 8 MiB／串流），超過即丟棄並設 `StdoutTruncated`／`StderrTruncated`，子行程不會因管線關閉而 SIGPIPE。
-- 已知捷徑：Windows 上 `hostexec` 回 `unsupported_on_windows`（與 Rust 的 `local_shell_output` 相同）；`localfs` 在 Windows 的 0600 只設唯讀位元，尚無 Rust `am_config::windows_fs` 的 owner-only DACL；ssh ControlMaster 不在此層，由 hosts 監督者負責。
+- `ports.LocalFS` 的正式實作在 `internal/localfs`，只有它與 `internal/hostexec` 直接呼叫 os。`portstest.RunLocalFSConformance` 同時跑 fake 與 os 實作。
+- `WriteFileAtomic`：`O_EXCL` 建立 `.<name>.am-tmp.<pid>.<seq>`（撞名最多重試 16 次，失敗回 `ErrExist`）→ 寫入 → 設權限 → fsync → rename → 目錄 fsync。只刪除本次自己建立的暫存檔，撞名的既有檔案不動。Windows 一律回 `unsupported_on_windows`，直到補齊 owner-only DACL 與替換重試。
+- `ReadFile` 只讀一般檔：先以 `O_NONBLOCK` 開檔，再檢查 fstat；FIFO、裝置、socket 立即回錯，不阻塞。`maxBytes>0` 時截斷。
+- 路徑限制：`LocalFS` 不強制根目錄邊界。接受外部路徑的呼叫端必須先自行限定允許的根，`filepath.Clean` 或先 `Lstat` 再開檔都不足以防止 symlink 競態。
+- `internal/hostexec` 實作 `ports.HostExecPort`（`ModeLive`）：
+  - 圍欄：`HostFence.Generation` 必須等於目前世代，否則 `PortConflict` 且不執行（同名主機換設定後，舊請求不會打到新主機）。
+  - `local` 走 `/bin/sh -c`，以 `setsid` 隔離；遠端無 stdin 資料時照 Rust `ssh_exec` 執行 `/bin/sh -s` 並把 script 放進 stdin，有資料時照 `ssh_exec_stdin` 把 script 放 argv、資料放 stdin。
+  - SSH 目標與選項照 Rust 驗證（`hosts.SSHTargetProblem`／`SSHOptsProblem`）：目標不得以 `-` 開頭或含空白控制字元；`SSHOpts` 只收 `-i`、`-o Key=Value`（白名單鍵）、`-4`／`-6`／`-q`。
+  - 逾時與取消有界：程序群組收到 SIGKILL 後回收程序，管線排空另外計時，上限 `DrainTimeout`（預設 1 s）；超過即關閉管線並返回，已擷取的輸出保留在 `ExecResult` 內一起回傳。程序回收超過 `ReapTimeout` 也會返回。
+  - caller deadline 與 port 的 `DefaultTimeout`／`PutTimeout` 取較短者。
+  - stdin 寫入失敗且退出碼為 0 時回 `PortFailed`（對齊 Rust `run_with_stdin` 的錯誤順序）；非零退出仍以 `ExitCode` 回傳。
+  - 遠端 `WritePrivateFile`：目標必須是絕對路徑、不含換行；目標是目錄、非一般檔或 symlink 一律拒絕且不動目標；`umask 077` 下以 `set -C` 建立暫存檔、先 `chmod` 再 `mv` 替換。
+  - 遠端 `ReadFile` 要求 `0 < maxBytes <= MaxOutput`，以 `head -c` 讀取。
+- 錯誤分類：逾時／取消 → `PortUnavailable`（`Cause` 保留 `context.DeadlineExceeded`／`Canceled`）；ssh 退出 255 → `PortUnavailable`；未知主機或檔案不存在 → `PortNotFound`；圍欄不符 → `PortConflict`；設定或路徑不合約 → `PortInvalidInput`；啟動失敗 → `PortFailed`。
+- 輸出上限 `MaxOutput`（預設 8 MiB／串流），超過即丟棄並設 `StdoutTruncated`／`StderrTruncated`。`Stdout` 保留原始位元組（Rust 端是 `from_utf8_lossy`），移植呼叫端時要自行處理。
+- 已知捷徑：Windows 上 `hostexec` 回 `unsupported_on_windows`（與 Rust `local_shell_output` 相同）；ssh ControlMaster 不在此層，由 hosts 監督者負責；`ssh` 以 argv 傳遞指令，超過單一參數上限的指令會被核心拒絕（需要資料時走 stdin 路徑）。
 
 ### 持鎖契約與鎖序（P3-0c 定案，依 Rust 實際路徑）
 

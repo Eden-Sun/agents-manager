@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"testing"
+	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 )
@@ -15,16 +16,21 @@ type LocalFSFixture struct {
 	FS      ports.LocalFS
 	Root    string
 	Symlink func(target, link string) error
+	Mkfifo  func(path string) error
+	Mkdir   func(path string) error
 }
 
 func RunLocalFSConformance(t *testing.T, newFixture func(t *testing.T) LocalFSFixture) {
 	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("atomic writes are refused on windows until owner-only DACL and replace retry exist")
+	}
 	newCase := func(t *testing.T) (ports.LocalFS, string, func(string, string) error) {
 		fx := newFixture(t)
 		return fx.FS, fx.Root, fx.Symlink
 	}
 	ctx := context.Background()
-	perms := runtime.GOOS != "windows"
+	perms := true
 
 	t.Run("AtomicWriteRoundTripsWithMode", func(t *testing.T) {
 		fsys, root, _ := newCase(t)
@@ -87,6 +93,76 @@ func RunLocalFSConformance(t *testing.T, newFixture func(t *testing.T) LocalFSFi
 		err := fsys.WriteFileAtomic(ctx, filepath.Join(root, "missing", "x"), []byte("v"), 0o600)
 		if !errors.Is(err, fs.ErrNotExist) {
 			t.Fatalf("err = %v, want ErrNotExist", err)
+		}
+	})
+
+	t.Run("ReadThroughIntermediateSymlinkedDir", func(t *testing.T) {
+		fxv := newFixture(t)
+		fsys, root, link := fxv.FS, fxv.Root, fxv.Symlink
+		real := filepath.Join(root, "realdir")
+		if err := fxv.Mkdir(real); err != nil {
+			t.Fatal(err)
+		}
+		if err := fsys.WriteFileAtomic(ctx, filepath.Join(real, "f"), []byte("inside"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := link("realdir", filepath.Join(root, "dirlink")); err != nil {
+			t.Skipf("symlink unavailable: %v", err)
+		}
+		got, err := fsys.ReadFile(ctx, filepath.Join(root, "dirlink", "f"), 0)
+		if err != nil || string(got) != "inside" {
+			t.Fatalf("read through dir link = %q, %v", got, err)
+		}
+		if err := fsys.WriteFileAtomic(ctx, filepath.Join(root, "dirlink", "g"), []byte("via-link"), 0o600); err != nil {
+			t.Fatalf("write through dir link: %v", err)
+		}
+		got, err = fsys.ReadFile(ctx, filepath.Join(real, "g"), 0)
+		if err != nil || string(got) != "via-link" {
+			t.Fatalf("write did not land in target dir: %q, %v", got, err)
+		}
+		ls, err := fsys.Lstat(ctx, filepath.Join(root, "dirlink"))
+		if err != nil || ls.Mode()&fs.ModeSymlink == 0 {
+			t.Fatalf("lstat of dir link = %v, %v", ls, err)
+		}
+	})
+
+	t.Run("RenameOntoItselfKeepsTheFile", func(t *testing.T) {
+		fsys, root, _ := newCase(t)
+		p := filepath.Join(root, "same")
+		if err := fsys.WriteFileAtomic(ctx, p, []byte("keep"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := fsys.Rename(ctx, p, p); err != nil {
+			t.Fatalf("self rename: %v", err)
+		}
+		got, err := fsys.ReadFile(ctx, p, 0)
+		if err != nil || string(got) != "keep" {
+			t.Fatalf("after self rename = %q, %v", got, err)
+		}
+	})
+
+	t.Run("FIFOReadFailsWithoutBlocking", func(t *testing.T) {
+		fx := newFixture(t)
+		if fx.Mkfifo == nil {
+			t.Skip("fixture has no fifo support")
+		}
+		p := filepath.Join(fx.Root, "pipe")
+		if err := fx.Mkfifo(p); err != nil {
+			t.Skipf("mkfifo unavailable: %v", err)
+		}
+		type result struct{ err error }
+		done := make(chan result, 1)
+		go func() {
+			_, err := fx.FS.ReadFile(ctx, p, 0)
+			done <- result{err}
+		}()
+		select {
+		case r := <-done:
+			if r.err == nil {
+				t.Fatal("reading a fifo must fail, not succeed")
+			}
+		case <-time.After(3 * time.Second):
+			t.Fatal("ReadFile on a fifo blocked: must refuse non-regular files without opening them blocking")
 		}
 	})
 

@@ -5,26 +5,41 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
+	"os"
 	"os/exec"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 )
 
+type runSpec struct {
+	what   string
+	name   string
+	argv   []string
+	stdin  []byte
+	limit  int64
+	budget time.Duration
+}
+
 type capBuf struct {
+	mu        sync.Mutex
 	buf       bytes.Buffer
 	limit     int64
 	truncated bool
 }
 
 func (c *capBuf) Write(p []byte) (int, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	n := len(p)
 	room := c.limit - int64(c.buf.Len())
 	if room < 0 {
 		room = 0
 	}
-	if int64(len(p)) > room {
+	if int64(n) > room {
 		p = p[:room]
 		c.truncated = true
 	}
@@ -32,59 +47,146 @@ func (c *capBuf) Write(p []byte) (int, error) {
 	return n, nil
 }
 
-func (p *Port) run(ctx context.Context, what, name string, argv []string, stdin []byte, limit int64, budget time.Duration) (ports.ExecResult, error) {
-	if err := ctx.Err(); err != nil {
-		return ports.ExecResult{}, ports.NewPortErrorCause(ports.PortUnavailable, what+" canceled", err)
-	}
-	if _, ok := ctx.Deadline(); !ok {
-		var cancel context.CancelFunc
-		ctx, cancel = context.WithTimeout(ctx, budget)
-		defer cancel()
-	}
-	cmd := exec.Command(name, argv...)
-	if stdin != nil {
-		cmd.Stdin = bytes.NewReader(stdin)
-	}
-	stdout := &capBuf{limit: limit}
-	stderr := &capBuf{limit: limit}
-	cmd.Stdout = stdout
-	cmd.Stderr = stderr
-	if err := setupProc(cmd); err != nil {
-		return ports.ExecResult{}, ports.NewPortErrorCause(ports.PortUnavailable, err.Error(), err)
-	}
-	if err := cmd.Start(); err != nil {
-		return ports.ExecResult{}, ports.NewPortErrorCause(ports.PortFailed, fmt.Sprintf("%s: start %s: %v", what, name, err), err)
-	}
-	done := make(chan error, 1)
-	go func() { done <- cmd.Wait() }()
-	select {
-	case err := <-done:
-		return finish(what, err, stdout, stderr)
-	case <-ctx.Done():
-		killProc(cmd)
-		<-done
-		cause := ctx.Err()
-		if errors.Is(cause, context.DeadlineExceeded) {
-			return ports.ExecResult{}, ports.NewPortErrorCause(ports.PortUnavailable, what+" timed out", cause)
+func (c *capBuf) snapshot() ([]byte, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return append([]byte(nil), c.buf.Bytes()...), c.truncated
+}
+
+func closeAll(files ...*os.File) {
+	for _, f := range files {
+		if f != nil {
+			_ = f.Close()
 		}
-		return ports.ExecResult{}, ports.NewPortErrorCause(ports.PortUnavailable, what+" canceled", cause)
 	}
 }
 
-func finish(what string, waitErr error, stdout, stderr *capBuf) (ports.ExecResult, error) {
+func (p *Port) run(ctx context.Context, s runSpec) (ports.ExecResult, error) {
+	if err := ctx.Err(); err != nil {
+		return ports.ExecResult{}, ports.NewPortErrorCause(ports.PortUnavailable, s.what+" canceled", err)
+	}
+	ctx, cancel := context.WithTimeout(ctx, s.budget)
+	defer cancel()
+
+	cmd := exec.Command(s.name, s.argv...)
+	if err := setupProc(cmd); err != nil {
+		return ports.ExecResult{}, ports.NewPortErrorCause(ports.PortUnavailable, s.what+": "+err.Error(), err)
+	}
+	outR, outW, err := os.Pipe()
+	if err != nil {
+		return ports.ExecResult{}, ports.NewPortErrorCause(ports.PortFailed, s.what+": pipe: "+err.Error(), err)
+	}
+	errR, errW, err := os.Pipe()
+	if err != nil {
+		closeAll(outR, outW)
+		return ports.ExecResult{}, ports.NewPortErrorCause(ports.PortFailed, s.what+": pipe: "+err.Error(), err)
+	}
+	var inR, inW *os.File
+	if s.stdin != nil {
+		inR, inW, err = os.Pipe()
+		if err != nil {
+			closeAll(outR, outW, errR, errW)
+			return ports.ExecResult{}, ports.NewPortErrorCause(ports.PortFailed, s.what+": pipe: "+err.Error(), err)
+		}
+		cmd.Stdin = inR
+	}
+	cmd.Stdout = outW
+	cmd.Stderr = errW
+	if err := cmd.Start(); err != nil {
+		closeAll(outR, outW, errR, errW, inR, inW)
+		return ports.ExecResult{}, ports.NewPortErrorCause(ports.PortFailed, fmt.Sprintf("%s: start %s: %v", s.what, s.name, err), err)
+	}
+	closeAll(outW, errW, inR)
+
+	outBuf := &capBuf{limit: s.limit}
+	errBuf := &capBuf{limit: s.limit}
+	copied := make(chan struct{}, 2)
+	go func() {
+		_, _ = io.Copy(outBuf, outR)
+		copied <- struct{}{}
+	}()
+	go func() {
+		_, _ = io.Copy(errBuf, errR)
+		copied <- struct{}{}
+	}()
+	stdinDone := make(chan error, 1)
+	if inW != nil {
+		go func() {
+			_, werr := inW.Write(s.stdin)
+			_ = inW.Close()
+			stdinDone <- werr
+		}()
+	} else {
+		stdinDone <- nil
+	}
+
+	waitCh := make(chan error, 1)
+	go func() { waitCh <- cmd.Wait() }()
+	var waitErr error
+	timedOut, reapStuck := false, false
+	select {
+	case waitErr = <-waitCh:
+	case <-ctx.Done():
+		timedOut = true
+		killProc(cmd)
+		select {
+		case waitErr = <-waitCh:
+		case <-time.After(p.cfg.ReapTimeout):
+			reapStuck = true
+		}
+	}
+
+	var stdinErr error
+	pendingCopies, stdinPending := 2, true
+	drain := time.NewTimer(p.cfg.DrainTimeout)
+	defer drain.Stop()
+	for pendingCopies > 0 || stdinPending {
+		select {
+		case <-copied:
+			pendingCopies--
+		case stdinErr = <-stdinDone:
+			stdinPending = false
+		case <-drain.C:
+			closeAll(outR, errR, inW)
+			for pendingCopies > 0 {
+				<-copied
+				pendingCopies--
+			}
+			if stdinPending {
+				stdinErr = <-stdinDone
+				stdinPending = false
+			}
+		}
+	}
+	closeAll(outR, errR, inW)
+
+	outBytes, outTrunc := outBuf.snapshot()
+	errBytes, errTrunc := errBuf.snapshot()
 	res := ports.ExecResult{
-		Stdout:          stdout.buf.String(),
-		Stderr:          strings.TrimSpace(stderr.buf.String()),
-		StdoutTruncated: stdout.truncated,
-		StderrTruncated: stderr.truncated,
+		Stdout:          string(outBytes),
+		Stderr:          strings.TrimSpace(string(errBytes)),
+		StdoutTruncated: outTrunc,
+		StderrTruncated: errTrunc,
 	}
-	if waitErr == nil {
-		return res, nil
+	if timedOut {
+		verb := "canceled"
+		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			verb = "timed out"
+		}
+		if reapStuck {
+			return res, ports.NewPortErrorCause(ports.PortFailed, s.what+" "+verb+": process did not exit after kill", ctx.Err())
+		}
+		return res, ports.NewPortErrorCause(ports.PortUnavailable, s.what+" "+verb, ctx.Err())
 	}
-	var exitErr *exec.ExitError
-	if errors.As(waitErr, &exitErr) {
-		res.ExitCode = exitErr.ExitCode()
-		return res, nil
+	if waitErr != nil {
+		var ee *exec.ExitError
+		if !errors.As(waitErr, &ee) {
+			return res, ports.NewPortErrorCause(ports.PortFailed, s.what+": "+waitErr.Error(), waitErr)
+		}
+		res.ExitCode = ee.ExitCode()
 	}
-	return ports.ExecResult{}, ports.NewPortErrorCause(ports.PortFailed, what+": "+waitErr.Error(), waitErr)
+	if res.ExitCode == 0 && stdinErr != nil {
+		return res, ports.NewPortErrorCause(ports.PortFailed, s.what+": stdin not fully written: "+stdinErr.Error(), stdinErr)
+	}
+	return res, nil
 }
