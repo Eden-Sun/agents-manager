@@ -116,7 +116,7 @@ func applyReadingLocked(e *entry, u CodexUsage, t *CodexTotalUsage, found bool) 
 	return changed, &SyncTotals{Total: *t, Context: &ctx}
 }
 
-func (s *Store) RefreshLocal(ctx context.Context, runID, sessionID string, resolve func(context.Context) (string, bool)) (bool, *SyncTotals) {
+func (s *Store) RefreshLocal(ctx context.Context, files ports.LocalFS, runID, sessionID string, resolve func(context.Context) (string, bool)) (bool, *SyncTotals) {
 	s.mu.Lock()
 	e := s.entryLocked(runID)
 	if e.sessionID != sessionID {
@@ -140,13 +140,13 @@ func (s *Store) RefreshLocal(ctx context.Context, runID, sessionID string, resol
 	}
 	s.mu.Unlock()
 
-	text, newOffset, err := ReadNew(path, offset)
+	text, newOffset, err := ReadNew(ctx, files, path, offset)
 	if err != nil {
 		return false, nil
 	}
 	u, t, found := LastTokenCountWithTotal(text)
 	if !found && !known {
-		u, t, found = LastTokenCountWithTotalBefore(path, newOffset)
+		u, t, found = LastTokenCountWithTotalBefore(ctx, files, path, newOffset)
 	}
 
 	s.mu.Lock()

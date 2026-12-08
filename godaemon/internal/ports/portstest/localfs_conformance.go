@@ -18,6 +18,7 @@ type LocalFSFixture struct {
 	Symlink func(target, link string) error
 	Mkfifo  func(path string) error
 	Mkdir   func(path string) error
+	Link    func(oldPath, newPath string) error
 }
 
 func RunLocalFSConformance(t *testing.T, newFixture func(t *testing.T) LocalFSFixture) {
@@ -163,6 +164,98 @@ func RunLocalFSConformance(t *testing.T, newFixture func(t *testing.T) LocalFSFi
 			}
 		case <-time.After(3 * time.Second):
 			t.Fatal("ReadFile on a fifo blocked: must refuse non-regular files without opening them blocking")
+		}
+	})
+
+	t.Run("OpenRegularReadsRangesAndIdentity", func(t *testing.T) {
+		fsys, root, _ := newCase(t)
+		p := filepath.Join(root, "r.jsonl")
+		if err := fsys.WriteFileAtomic(ctx, p, []byte("0123456789"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		h, err := fsys.OpenRegular(ctx, p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer h.Close()
+		for _, c := range []struct {
+			off  int64
+			n    int
+			want string
+		}{{2, 3, "234"}, {8, 10, "89"}, {10, 4, ""}, {99, 4, ""}, {0, 0, ""}} {
+			got, err := h.ReadAt(ctx, c.off, c.n)
+			if err != nil || string(got) != c.want {
+				t.Fatalf("ReadAt(%d,%d) = %q, %v", c.off, c.n, got, err)
+			}
+		}
+		opened, err := h.Stat(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		named, err := fsys.StatIdentity(ctx, p)
+		if err != nil || opened != named || opened.Len != 10 || !opened.Instance.Known {
+			t.Fatalf("fstat %+v, stat %+v, %v", opened, named, err)
+		}
+		if err := fsys.WriteFileAtomic(ctx, p, []byte("replaced"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		still, err := h.Stat(ctx)
+		if err != nil || still.Instance != opened.Instance {
+			t.Fatalf("handle moved to another file: %+v, %v", still, err)
+		}
+		after, err := fsys.StatIdentity(ctx, p)
+		if err != nil || after.Instance == opened.Instance {
+			t.Fatalf("replaced path kept its identity: %+v, %v", after, err)
+		}
+		if got, err := h.ReadAt(ctx, 0, 3); err != nil || string(got) != "012" {
+			t.Fatalf("old handle read = %q, %v", got, err)
+		}
+	})
+
+	t.Run("OpenRegularRefusesEverythingButASingleLinkRegularFile", func(t *testing.T) {
+		fx := newFixture(t)
+		at := func(parts ...string) string { return filepath.Join(append([]string{fx.Root}, parts...)...) }
+		must := func(err error) {
+			t.Helper()
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+		for _, d := range [][]string{{"acct"}, {"acct", "sessions"}, {"acct", "sessions", "d"}, {"other"}, {"other", "sessions"}, {"evil"}} {
+			must(fx.Mkdir(at(d...)))
+		}
+		must(fx.FS.WriteFileAtomic(ctx, at("acct", "sessions", "d", "ok.jsonl"), []byte("x"), 0o600))
+		must(fx.FS.WriteFileAtomic(ctx, at("other", "sessions", "secret.jsonl"), []byte("s"), 0o600))
+		must(fx.Symlink(at("other", "sessions", "secret.jsonl"), at("final-link")))
+		must(fx.Symlink(at("other", "sessions", "secret.jsonl"), at("acct", "sessions", "d", "link.jsonl")))
+		must(fx.Symlink(at("other", "sessions"), at("acct", "sessions", "hop")))
+		must(fx.Symlink(at("other", "sessions"), at("evil", "sessions")))
+		must(fx.Mkfifo(at("pipe")))
+		h, err := fx.FS.OpenRegular(ctx, at("acct", "sessions", "d", "ok.jsonl"))
+		must(err)
+		must(h.Close())
+		for _, p := range []string{
+			at("acct"),
+			at("pipe"),
+			at("final-link"),
+			at("acct", "sessions", "d", "link.jsonl"),
+			at("acct", "sessions", "hop", "secret.jsonl"),
+			at("evil", "sessions", "secret.jsonl"),
+			at("acct", "sessions") + "/d/../d/ok.jsonl",
+		} {
+			if h, err := fx.FS.OpenRegular(ctx, p); err == nil {
+				_ = h.Close()
+				t.Fatalf("opened %s", p)
+			}
+		}
+		if _, err := fx.FS.OpenRegular(ctx, at("acct", "sessions", "d", "absent")); !errors.Is(err, fs.ErrNotExist) {
+			t.Fatalf("absent err = %v", err)
+		}
+		if fx.Link != nil {
+			must(fx.Link(at("acct", "sessions", "d", "ok.jsonl"), at("second-name")))
+			if _, err := fx.FS.OpenRegular(ctx, at("second-name")); !errors.Is(err, fs.ErrPermission) {
+				t.Fatalf("hard link err = %v", err)
+			}
 		}
 	})
 

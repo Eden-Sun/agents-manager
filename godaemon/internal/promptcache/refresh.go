@@ -18,6 +18,7 @@ type Refresher struct {
 	Store    *Store
 	BotHost  func(ctx context.Context, botID string) (string, error)
 	Rollouts ports.TranscriptAccess
+	Files    ports.LocalFS
 	Lineage  LineageTokens
 	Events   ports.EventSink
 }
@@ -37,7 +38,7 @@ func (r Refresher) RefreshCodex(ctx context.Context, runID, botID string, native
 	var changed bool
 	var totals *SyncTotals
 	if host == localHost {
-		changed, totals = r.Store.RefreshLocal(ctx, runID, session, func(ctx context.Context) (string, bool) {
+		changed, totals = r.Store.RefreshLocal(ctx, r.Files, runID, session, func(ctx context.Context) (string, bool) {
 			path, ok, err := r.Rollouts.LocalCodexRolloutPath(ctx, ports.BotID(botID), ports.SessionID(session))
 			return path, ok && err == nil
 		})

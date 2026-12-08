@@ -21,7 +21,13 @@ func TestFakeLocalFSConformance(t *testing.T) {
 			FS:      fake,
 			Root:    root,
 			Symlink: fake.Symlink,
-			Mkfifo:  fake.Mkfifo,
+			Link: func(old, new string) error {
+				fake.Seed(new, nil, 0o600)
+				fake.SetLinks(old, 2)
+				fake.SetLinks(new, 2)
+				return nil
+			},
+			Mkfifo: fake.Mkfifo,
 			Mkdir: func(p string) error {
 				fake.Mkdir(p)
 				return nil
@@ -88,5 +94,33 @@ func TestFakeLocalFSResolvesIntermediateSymlinksAndSelfRename(t *testing.T) {
 	}
 	if _, err := fake.ReadFile(ctx, "/r/link/absent", 0); !errors.Is(err, fs.ErrNotExist) {
 		t.Fatalf("absent through link err = %v", err)
+	}
+}
+
+func TestFakeLocalFSLetsContentAndIdentityChangeBetweenReads(t *testing.T) {
+	fake := NewFakeLocalFS(NewCallLog())
+	p := "/a/sessions/r.jsonl"
+	fake.Seed(p, []byte("first"), 0o600)
+	ctx := context.Background()
+	h, err := fake.OpenRegular(ctx, p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	before, _ := h.Stat(ctx)
+	fake.AfterRead(p, func() { fake.SetData(p, []byte("second!")) })
+	if got, _ := h.ReadAt(ctx, 0, 100); string(got) != "first" {
+		t.Fatalf("first read = %q", got)
+	}
+	if got, _ := h.ReadAt(ctx, 0, 100); string(got) != "second!" {
+		t.Fatalf("second read = %q", got)
+	}
+	after, _ := h.Stat(ctx)
+	if after.Instance != before.Instance || after.Mtime == before.Mtime || after.Ctime == before.Ctime || after.Len != 7 {
+		t.Fatalf("before %+v after %+v", before, after)
+	}
+	want := ports.FileStat{Len: 7, Instance: ports.FileInstance{Known: true, Dev: 9, Ino: 8}, Mtime: ports.FileTime{Sec: 1, Nsec: 2}, Ctime: ports.FileTime{Sec: 3, Nsec: 4}}
+	fake.SetIdentity(p, want.Instance, want.Mtime, want.Ctime)
+	if got, err := fake.StatIdentity(ctx, p); err != nil || got != want {
+		t.Fatalf("identity = %+v, %v", got, err)
 	}
 }

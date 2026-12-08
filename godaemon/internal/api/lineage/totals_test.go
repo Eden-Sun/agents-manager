@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/localfs"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports/portstest"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/promptcache"
 )
@@ -20,16 +21,16 @@ func TestSessionTotalsGoToTheSharedStoreSoTheNextRefreshDoesNotResync(t *testing
 	ctx := context.Background()
 	found := false
 	resolve := func(context.Context) (string, bool) { return path, found }
-	store.RefreshLocal(ctx, "run", "sess", resolve)
+	store.RefreshLocal(ctx, localfs.New(), "run", "sess", resolve)
 	SetSessionTotals(store)
 	t.Cleanup(func() { SetSessionTotals(nil) })
-	total, _, ok := promptcache.ReadRolloutTokens(path)
+	total, _, ok := promptcache.ReadRolloutTokens(context.Background(), localfs.New(), path)
 	if !ok {
 		t.Fatal("rollout")
 	}
 	recordSessionTotal("sess", total)
 	found = true
-	if changed, totals := store.RefreshLocal(ctx, "run", "sess", resolve); !changed || totals != nil {
+	if changed, totals := store.RefreshLocal(ctx, localfs.New(), "run", "sess", resolve); !changed || totals != nil {
 		t.Fatal(changed, totals)
 	}
 }

@@ -11,6 +11,7 @@ import (
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/lineage"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/localfs"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports/portstest"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/promptcache"
@@ -69,6 +70,7 @@ INSERT INTO lineage_sessions (id, project_id, line, session_id, parent_session_i
 	session := "sess-child"
 	r := promptcache.Refresher{
 		Store:    promptcache.New(portstest.NewFakeClock(0)),
+		Files:    localfs.New(),
 		BotHost:  func(context.Context, string) (string, error) { return "local", nil },
 		Rollouts: access, Lineage: rec, Events: rec,
 	}

@@ -22,6 +22,7 @@ func TestOSFSConformance(t *testing.T) {
 			FS:      New(),
 			Root:    t.TempDir(),
 			Symlink: symlinkOS,
+			Link:    os.Link,
 			Mkfifo:  mkfifoOS,
 			Mkdir:   func(p string) error { return os.Mkdir(p, 0o755) },
 		}

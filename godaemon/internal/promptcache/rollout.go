@@ -2,14 +2,15 @@ package promptcache
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"io"
-	"os"
 	"strconv"
 	"strings"
 	"unicode/utf16"
 	"unicode/utf8"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/rstime"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
 )
@@ -240,17 +241,17 @@ func LastTokenCountWithTotal(text string) (CodexUsage, *CodexTotalUsage, bool) {
 	return CodexUsage{}, nil, false
 }
 
-func ReadNew(path string, offset uint64) (string, uint64, error) {
-	f, err := os.Open(path)
+func ReadNew(ctx context.Context, files ports.LocalFS, path string, offset uint64) (string, uint64, error) {
+	f, err := files.OpenRegular(ctx, path)
 	if err != nil {
 		return "", offset, err
 	}
 	defer f.Close()
-	st, err := f.Stat()
+	st, err := f.Stat(ctx)
 	if err != nil {
 		return "", offset, err
 	}
-	length := uint64(st.Size())
+	length := uint64(st.Len)
 	if length < offset {
 		offset = 0
 	}
@@ -261,10 +262,7 @@ func ReadNew(path string, offset uint64) (string, uint64, error) {
 	if length-offset > TailBytes {
 		start, midLine = length-TailBytes, true
 	}
-	if _, err := f.Seek(int64(start), io.SeekStart); err != nil {
-		return "", offset, err
-	}
-	buf, err := io.ReadAll(io.LimitReader(f, int64(length-start)))
+	buf, err := f.ReadAt(ctx, int64(start), int(length-start))
 	if err != nil {
 		return "", offset, err
 	}
@@ -286,8 +284,8 @@ func ReadNew(path string, offset uint64) (string, uint64, error) {
 	return validText(buf[from:end]), start + uint64(end), nil
 }
 
-func LastTokenCountWithTotalBefore(path string, end uint64) (CodexUsage, *CodexTotalUsage, bool) {
-	f, err := os.Open(path)
+func LastTokenCountWithTotalBefore(ctx context.Context, files ports.LocalFS, path string, end uint64) (CodexUsage, *CodexTotalUsage, bool) {
+	f, err := files.OpenRegular(ctx, path)
 	if err != nil {
 		return CodexUsage{}, nil, false
 	}
@@ -296,10 +294,7 @@ func LastTokenCountWithTotalBefore(path string, end uint64) (CodexUsage, *CodexT
 	if end > BackwardBytes {
 		start = end - BackwardBytes
 	}
-	if _, err := f.Seek(int64(start), io.SeekStart); err != nil {
-		return CodexUsage{}, nil, false
-	}
-	buf, err := io.ReadAll(io.LimitReader(f, int64(end-start)))
+	buf, err := f.ReadAt(ctx, int64(start), int(end-start))
 	if err != nil {
 		return CodexUsage{}, nil, false
 	}
@@ -313,19 +308,19 @@ func LastTokenCountWithTotalBefore(path string, end uint64) (CodexUsage, *CodexT
 	return LastTokenCountWithTotal(validText(buf[from:]))
 }
 
-func LastTokenCountBefore(path string, end uint64) (CodexUsage, bool) {
-	u, _, ok := LastTokenCountWithTotalBefore(path, end)
+func LastTokenCountBefore(ctx context.Context, files ports.LocalFS, path string, end uint64) (CodexUsage, bool) {
+	u, _, ok := LastTokenCountWithTotalBefore(ctx, files, path, end)
 	return u, ok
 }
 
-func ReadRolloutTokens(path string) (CodexTotalUsage, int64, bool) {
-	text, newOffset, err := ReadNew(path, 0)
+func ReadRolloutTokens(ctx context.Context, files ports.LocalFS, path string) (CodexTotalUsage, int64, bool) {
+	text, newOffset, err := ReadNew(ctx, files, path, 0)
 	if err != nil {
 		return CodexTotalUsage{}, 0, false
 	}
 	u, t, ok := LastTokenCountWithTotal(text)
 	if !ok {
-		u, t, ok = LastTokenCountWithTotalBefore(path, newOffset)
+		u, t, ok = LastTokenCountWithTotalBefore(ctx, files, path, newOffset)
 	}
 	if !ok || t == nil {
 		return CodexTotalUsage{}, 0, false

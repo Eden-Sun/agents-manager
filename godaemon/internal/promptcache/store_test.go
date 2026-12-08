@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/localfs"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports/portstest"
 )
@@ -292,10 +293,10 @@ func TestALocalCodexRunReadsItsOwnRolloutAndTheTotalsSyncOnce(t *testing.T) {
 	missing := func(context.Context) (string, bool) { return "", false }
 	found := func(context.Context) (string, bool) { return path, true }
 
-	if changed, totals := s.RefreshLocal(ctx, "run-sync-1", "sess-child", missing); changed || totals != nil {
+	if changed, totals := s.RefreshLocal(ctx, localfs.New(), "run-sync-1", "sess-child", missing); changed || totals != nil {
 		t.Fatalf("還沒有 rollout：%v %v", changed, totals)
 	}
-	changed, totals := s.RefreshLocal(ctx, "run-sync-1", "sess-child", found)
+	changed, totals := s.RefreshLocal(ctx, localfs.New(), "run-sync-1", "sess-child", found)
 	if !changed || totals == nil {
 		t.Fatalf("讀到 rollout 要變動並同步 total：%v %v", changed, totals)
 	}
@@ -305,7 +306,7 @@ func TestALocalCodexRunReadsItsOwnRolloutAndTheTotalsSyncOnce(t *testing.T) {
 	if off, ctxTok, _ := s.readingState("run-sync-1"); off != uint64(len(rollout)) || ctxTok != 17667 {
 		t.Fatalf("state = %d %d", off, ctxTok)
 	}
-	changed, totals = s.RefreshLocal(ctx, "run-sync-1", "sess-child", missing)
+	changed, totals = s.RefreshLocal(ctx, localfs.New(), "run-sync-1", "sess-child", missing)
 	if changed || totals != nil {
 		t.Fatalf("沒有新行、不重複同步：%v %v", changed, totals)
 	}

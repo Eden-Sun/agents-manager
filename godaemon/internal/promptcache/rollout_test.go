@@ -1,11 +1,14 @@
 package promptcache
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/localfs"
 )
 
 func ip(v int64) *int64 { return &v }
@@ -62,14 +65,14 @@ func TestATokenCountOlderThanTheTailIsStillFound(t *testing.T) {
 		b.WriteString(filler)
 	}
 	writeFile(t, path, b.String())
-	tail, end, err := ReadNew(path, 0)
+	tail, end, err := ReadNew(context.Background(), localfs.New(), path, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, ok := LastTokenCount(tail); ok {
 		t.Fatal("檔尾裡沒有 token_count")
 	}
-	got, gotOK := LastTokenCountBefore(path, end)
+	got, gotOK := LastTokenCountBefore(context.Background(), localfs.New(), path, end)
 	want, wantOK := LastTokenCount(rollout)
 	if got != want || gotOK != wantOK {
 		t.Fatalf("往前找到 %+v,%v want %+v,%v", got, gotOK, want, wantOK)
@@ -81,7 +84,7 @@ func TestRolloutIsReadIncrementallyAndNeverFromTheMiddleOfALine(t *testing.T) {
 	lines := rolloutLines
 	half := lines[3][:40]
 	writeFile(t, path, lines[0]+"\n"+lines[1]+"\n"+lines[2]+"\n"+half)
-	t1, off1, err := ReadNew(path, 0)
+	t1, off1, err := ReadNew(context.Background(), localfs.New(), path, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -91,11 +94,11 @@ func TestRolloutIsReadIncrementallyAndNeverFromTheMiddleOfALine(t *testing.T) {
 	if want := uint64(len(lines[0]) + len(lines[1]) + len(lines[2]) + 3); off1 != want {
 		t.Fatalf("off1 = %d want %d", off1, want)
 	}
-	if t2, off2, _ := ReadNew(path, off1); t2 != "" || off2 != off1 {
+	if t2, off2, _ := ReadNew(context.Background(), localfs.New(), path, off1); t2 != "" || off2 != off1 {
 		t.Fatalf("半行不讀：%q %d", t2, off2)
 	}
 	writeFile(t, path, lines[0]+"\n"+lines[1]+"\n"+lines[2]+"\n"+lines[3]+"\n")
-	t2, off2, err := ReadNew(path, off1)
+	t2, off2, err := ReadNew(context.Background(), localfs.New(), path, off1)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -109,7 +112,7 @@ func TestRolloutIsReadIncrementallyAndNeverFromTheMiddleOfALine(t *testing.T) {
 		t.Fatalf("off2 = %d want %d", off2, fi.Size())
 	}
 	writeFile(t, path, lines[2]+"\n")
-	t3, _, _ := ReadNew(path, off2)
+	t3, _, _ := ReadNew(context.Background(), localfs.New(), path, off2)
 	if u, _ := LastTokenCount(t3); u.Input != 13547 {
 		t.Fatalf("rotated input = %d", u.Input)
 	}
@@ -119,7 +122,7 @@ func TestRolloutIsReadIncrementallyAndNeverFromTheMiddleOfALine(t *testing.T) {
 	}
 	big.WriteString(lines[3] + "\n")
 	writeFile(t, path, big.String())
-	t4, off4, err := ReadNew(path, 0)
+	t4, off4, err := ReadNew(context.Background(), localfs.New(), path, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -137,7 +140,7 @@ func TestRolloutIsReadIncrementallyAndNeverFromTheMiddleOfALine(t *testing.T) {
 func TestReadRolloutTokensReadsLatestTotalAndContextTokens(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "rollout-read.jsonl")
 	writeFile(t, path, `{"timestamp":"2026-11-21T10:00:00.000Z","type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":50000,"cached_input_tokens":40000,"output_tokens":1500},"last_token_usage":{"input_tokens":12000,"cached_input_tokens":10000,"output_tokens":300},"model_context_window":258400}}}`+"\n")
-	total, ctx, ok := ReadRolloutTokens(path)
+	total, ctx, ok := ReadRolloutTokens(context.Background(), localfs.New(), path)
 	if !ok || total != (CodexTotalUsage{Input: 50000, Cached: 40000, Output: 1500}) || ctx != 12000 {
 		t.Fatalf("got %+v ctx=%d ok=%v", total, ctx, ok)
 	}

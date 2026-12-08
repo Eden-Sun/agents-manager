@@ -3,6 +3,7 @@ package portstest
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -23,6 +24,8 @@ type fsNode struct {
 	link   string
 	isLink bool
 	fifo   bool
+	stat   ports.FileStat
+	links  int
 }
 
 type fsFault struct {
@@ -37,10 +40,12 @@ type FakeLocalFS struct {
 	nodes map[string]*fsNode
 	err   error
 	fault []fsFault
+	seq   uint64
+	hooks map[string]func()
 }
 
 func NewFakeLocalFS(log *CallLog) *FakeLocalFS {
-	return &FakeLocalFS{log: log, nodes: make(map[string]*fsNode)}
+	return &FakeLocalFS{log: log, nodes: make(map[string]*fsNode), hooks: make(map[string]func())}
 }
 
 func (f *FakeLocalFS) PortMode() ports.Mode { return ports.ModeReplay }
@@ -83,6 +88,203 @@ func (f *FakeLocalFS) Mkfifo(path string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.create(path, &fsNode{fifo: true, mode: fs.ModeNamedPipe | 0o600})
+}
+
+func (f *FakeLocalFS) tick() ports.FileTime {
+	f.seq++
+	return ports.FileTime{Sec: 1_700_000_000, Nsec: int64(f.seq)}
+}
+
+func (f *FakeLocalFS) statOf(n *fsNode) ports.FileStat {
+	if !n.stat.Instance.Known {
+		now := f.tick()
+		n.stat = ports.FileStat{Instance: ports.FileInstance{Known: true, Dev: 1, Ino: f.seq}, Mtime: now, Ctime: now}
+	}
+	out := n.stat
+	out.Len = int64(len(n.data))
+	return out
+}
+
+func (f *FakeLocalFS) changed(n *fsNode, content bool) {
+	f.statOf(n)
+	n.stat.Ctime = f.tick()
+	if content {
+		n.stat.Mtime = n.stat.Ctime
+	}
+}
+
+func (f *FakeLocalFS) mustNode(path string) *fsNode {
+	_, n, err := f.resolve("seed", filepath.Clean(path), true)
+	if err != nil || n == nil {
+		panic("portstest: no such fake file: " + path)
+	}
+	return n
+}
+
+func (f *FakeLocalFS) SetData(path string, data []byte) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	n := f.mustNode(path)
+	n.data = append([]byte(nil), data...)
+	f.changed(n, true)
+}
+
+func (f *FakeLocalFS) SetIdentity(path string, instance ports.FileInstance, mtime, ctime ports.FileTime) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	n := f.mustNode(path)
+	n.stat = ports.FileStat{Instance: instance, Mtime: mtime, Ctime: ctime}
+}
+
+func (f *FakeLocalFS) SetLinks(path string, links int) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.mustNode(path).links = links
+}
+
+func (f *FakeLocalFS) AfterRead(path string, hook func()) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.hooks[filepath.Clean(path)] = hook
+}
+
+func (f *FakeLocalFS) OpenRegular(ctx context.Context, path string) (ports.FileHandle, error) {
+	if err := ctxErr(ctx); err != nil {
+		return nil, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	p := filepath.Clean(path)
+	f.record("open_regular", p)
+	if err := f.check("open_regular", p); err != nil {
+		return nil, err
+	}
+	refuse := func(why string, kind error) (ports.FileHandle, error) {
+		return nil, &fs.PathError{Op: "open", Path: path, Err: fmt.Errorf("%s: %w", why, kind)}
+	}
+	parts := strings.Split(path, string(filepath.Separator))
+	for i, part := range slices.Backward(parts) {
+		if part != "projects" && part != "sessions" {
+			continue
+		}
+		if !filepath.IsAbs(path) || slices.Contains(parts[i+1:], "..") {
+			return refuse("unsafe transcript path", fs.ErrInvalid)
+		}
+		root := string(filepath.Separator) + filepath.Join(parts[:i+1]...)
+		_, rn, err := f.resolve("lstat", root, false)
+		if err != nil {
+			return nil, err
+		}
+		if rn == nil {
+			return nil, &fs.PathError{Op: "lstat", Path: root, Err: fs.ErrNotExist}
+		}
+		if !rn.dir {
+			return refuse("transcript root is not a real directory", fs.ErrInvalid)
+		}
+		cur, _, err := f.resolve("open", root, true)
+		if err != nil {
+			return nil, err
+		}
+		for _, below := range parts[i+1:] {
+			cur = filepath.Join(cur, below)
+			if n := f.nodes[cur]; n != nil && n.isLink {
+				return refuse("symbolic link below transcript root", fs.ErrInvalid)
+			}
+		}
+		break
+	}
+	_, n, err := f.resolve("open", p, false)
+	if err != nil {
+		return nil, err
+	}
+	switch {
+	case n == nil:
+		return nil, &fs.PathError{Op: "open", Path: path, Err: fs.ErrNotExist}
+	case n.dir || n.fifo || n.isLink:
+		return refuse("not a regular file", fs.ErrInvalid)
+	case n.links > 1:
+		return refuse("file has more than one hard link", fs.ErrPermission)
+	}
+	return &fakeHandle{fs: f, node: n, path: p}, nil
+}
+
+func (f *FakeLocalFS) StatIdentity(ctx context.Context, path string) (ports.FileStat, error) {
+	if err := ctxErr(ctx); err != nil {
+		return ports.FileStat{}, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	p := filepath.Clean(path)
+	f.record("stat_identity", p)
+	if err := f.check("stat_identity", p); err != nil {
+		return ports.FileStat{}, err
+	}
+	_, n, err := f.resolve("stat", p, true)
+	if err != nil {
+		return ports.FileStat{}, err
+	}
+	if n == nil {
+		return ports.FileStat{}, &fs.PathError{Op: "stat", Path: p, Err: fs.ErrNotExist}
+	}
+	return f.statOf(n), nil
+}
+
+type fakeHandle struct {
+	fs     *FakeLocalFS
+	node   *fsNode
+	path   string
+	closed bool
+}
+
+func (h *fakeHandle) begin(ctx context.Context, op string) error {
+	if err := ctxErr(ctx); err != nil {
+		return err
+	}
+	h.fs.record(op, h.path)
+	if h.closed {
+		return &fs.PathError{Op: op, Path: h.path, Err: fs.ErrClosed}
+	}
+	return h.fs.check(op, h.path)
+}
+
+func (h *fakeHandle) ReadAt(ctx context.Context, offset int64, n int) ([]byte, error) {
+	h.fs.mu.Lock()
+	err := h.begin(ctx, "handle_read")
+	if err == nil && (offset < 0 || n < 0) {
+		err = &fs.PathError{Op: "read", Path: h.path, Err: fs.ErrInvalid}
+	}
+	var out []byte
+	if err == nil {
+		size := int64(len(h.node.data))
+		start := min(offset, size)
+		end := start + min(int64(n), size-start)
+		out = append([]byte{}, h.node.data[start:end]...)
+	}
+	hook := h.fs.hooks[h.path]
+	h.fs.mu.Unlock()
+	if err != nil {
+		return nil, err
+	}
+	if hook != nil {
+		hook()
+	}
+	return out, nil
+}
+
+func (h *fakeHandle) Stat(ctx context.Context) (ports.FileStat, error) {
+	h.fs.mu.Lock()
+	defer h.fs.mu.Unlock()
+	if err := h.begin(ctx, "handle_stat"); err != nil {
+		return ports.FileStat{}, err
+	}
+	return h.fs.statOf(h.node), nil
+}
+
+func (h *fakeHandle) Close() error {
+	h.fs.mu.Lock()
+	defer h.fs.mu.Unlock()
+	h.closed = true
+	return nil
 }
 
 func (f *FakeLocalFS) create(path string, n *fsNode) error {
@@ -332,6 +534,7 @@ func (f *FakeLocalFS) Chmod(ctx context.Context, path string, mode fs.FileMode) 
 		return &fs.PathError{Op: "chmod", Path: p, Err: fs.ErrNotExist}
 	}
 	n.mode = (n.mode &^ fs.ModePerm) | mode.Perm()
+	f.changed(n, false)
 	return nil
 }
 
@@ -371,6 +574,7 @@ func (f *FakeLocalFS) Rename(ctx context.Context, oldPath, newPath string) error
 		return &os.LinkError{Op: "rename", Old: o, New: nw, Err: errors.New("is a directory")}
 	}
 	f.move(oKey, nKey)
+	f.changed(src, false)
 	return nil
 }
 

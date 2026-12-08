@@ -84,7 +84,7 @@ func (c call) syncTokens(homes []string, session *Session) {
 		if path == "" {
 			continue
 		}
-		if total, contextTokens, ok := promptcache.ReadRolloutTokens(path); ok {
+		if total, contextTokens, ok := promptcache.ReadRolloutTokens(ctx, rolloutFiles, path); ok {
 			recordSessionTotal(session.SessionID, total)
 			if _, e := write(c, func(ctx context.Context, tx *sql.Tx) (bool, error) {
 				return recordRolloutInTx(ctx, tx, c.projectID, session.SessionID, usage{total.Input, total.Cached, total.Output}, contextTokens)

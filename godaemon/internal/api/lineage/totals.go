@@ -7,12 +7,16 @@ import (
 	"sync/atomic"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/localfs"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/promptcache"
 )
 
 type SessionTotals interface {
 	RecordSessionTotal(sessionID string, total promptcache.CodexTotalUsage)
 }
+
+var rolloutFiles ports.LocalFS = localfs.New()
 
 var sessionTotals atomic.Pointer[SessionTotals]
 

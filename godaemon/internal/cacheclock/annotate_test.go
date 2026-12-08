@@ -4,6 +4,8 @@ import (
 	"context"
 	"os"
 	"testing"
+
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/localfs"
 )
 
 func annotateRun(id, status string) map[string]any {
@@ -157,7 +159,7 @@ func TestAnnotateEndsWithThePromptCacheReadingOfACodexRun(t *testing.T) {
 		t.Fatal(err)
 	}
 	ctx := context.Background()
-	c.PromptCache().RefreshLocal(ctx, "r-codex-annotate-cc", "s-cc", func(context.Context) (string, bool) { return path, true })
+	c.PromptCache().RefreshLocal(ctx, localfs.New(), "r-codex-annotate-cc", "s-cc", func(context.Context) (string, bool) { return path, true })
 	run := annotateRun("r-codex-annotate-cc", "idle")
 	c.Annotate(run, "codex", nil, testNowTime)
 	pc, ok := run["prompt_cache"].(map[string]any)

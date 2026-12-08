@@ -181,7 +181,7 @@ Go 入口（`server.New`）對 Rust 的 URI 解析器不收的 request target �
 | `internal/herdr` 實戰操作＋`events.subscribe` | `HerdrPort`、`HerdrSubscription`（pane/agent/workspace/tab/subscribe） | `FakeHerdrPort`、`FakeHerdrSubscription` | 支援畫面佇列（busy→idle）、錯誤佇列與鎖內有序 `CallLog` |
 | `am_ports::{RunPaneReader, StyledRunPaneReader}` | `RunPaneReader`、`StyledRunPaneReader` | `FakeRunPaneReader` | 支援佇列回傳純文字／ANSI 畫面 |
 | 遠端 SSH／本機 shell 執行與私有檔讀寫 | `HostExecPort`（`Exec`/`WritePrivateFile`/`ReadFile`） | `FakeHostExecPort` | 對應 `hosts` SSH 與 `SetupShareServices` 寫檔；正式實作見下節（P3-0j）|
-| Rust `am_base::atomic_file`、`platform::unix` 本機寫檔、`linux_proc.rs` 的 `/proc` 讀取、`pane_probe` 的檔案讀取 | `LocalFS`（`ReadFile`/`ReadDir`/`Stat`/`Lstat`/`Readlink`/`Chmod`/`Rename`/`WriteFileAtomic`/`Remove`） | `FakeLocalFS`（記憶體檔案系統，`Seed`/`Symlink`/`Mkdir`/`Fail`/`SetErr`） | 正式實作 `internal/localfs`（直接 os）；錯誤保留 os 語意（`errors.Is(err, fs.ErrNotExist)`） |
+| Rust `am_base::atomic_file`、`platform::unix` 本機寫檔、`linux_proc.rs` 的 `/proc` 讀取、`pane_probe` 的檔案讀取 | `LocalFS`（`ReadFile`/`ReadDir`/`Stat`/`Lstat`/`OpenRegular`/`StatIdentity`/`Readlink`/`Chmod`/`Rename`/`WriteFileAtomic`/`Remove`） | `FakeLocalFS`（記憶體檔案系統，`Seed`/`Symlink`/`Mkdir`/`Fail`/`SetErr`/`SetData`/`SetIdentity`/`SetLinks`/`AfterRead`） | 正式實作 `internal/localfs`（直接 os）；錯誤保留 os 語意（`errors.Is(err, fs.ErrNotExist)`） |
 | `am_ports::CodexRolloutAccess`＋grok/claude/agy transcript | `TranscriptAccess` | `FakeTranscriptAccess` | 涵蓋 codex rollout 與各 CLI session transcript |
 | `daemon::pane_probe::PaneProbe` | `PaneProbe`（`Dump`/`ShellTree`/`ListenPorts`） | `FakePaneProbe` | 區分讀不到（`ok=false`）與空清單 |
 | `runners::pane_identity::ProcEnvHook` | `ProcEnv`（`ReadEnv`） | `FakeProcEnv` | 行程環境變數讀取 |
@@ -217,6 +217,14 @@ Go 入口（`server.New`）對 Rust 的 URI 解析器不收的 request target �
 - 錯誤分類：逾時／取消 → `PortUnavailable`（`Cause` 保留 `context.DeadlineExceeded`／`Canceled`）；ssh 退出 255 → `PortUnavailable`；未知主機或檔案不存在 → `PortNotFound`；圍欄不符 → `PortConflict`；設定或路徑不合約 → `PortInvalidInput`；啟動失敗 → `PortFailed`。
 - 輸出上限 `MaxOutput`（預設 8 MiB／串流），超過即丟棄並設 `StdoutTruncated`／`StderrTruncated`。`Stdout` 保留原始位元組（Rust 端是 `from_utf8_lossy`），移植呼叫端時要自行處理。
 - 已知捷徑：Windows 上 `hostexec` 回 `unsupported_on_windows`（與 Rust `local_shell_output` 相同）；ssh ControlMaster 不在此層，由 hosts 監督者負責；`ssh` 以 argv 傳遞指令，超過單一參數上限的指令會被核心拒絕（需要資料時走 stdin 路徑）。
+
+### 開檔 handle、檔案身份與互動式子行程（P3-0k）
+
+- `LocalFS.OpenRegular` 照 Rust `transcript_read::open_regular`：只開一般檔、拒硬連結；路徑含 `projects`／`sessions` 時，該目錄必須是帳號目錄底下的真目錄，其下逐層 `O_NOFOLLOW`；其他路徑只拒最後一段是 symlink。Windows 一律回 `unsupported_on_windows`（fail-closed）。
+- `FileHandle.ReadAt(offset, n)` 最多回 `n` bytes，只有到檔尾才會短少，不回 `io.EOF`；需要 `read_exact` 語意的呼叫端自己比長度。
+- `FileHandle.Stat`（fstat）與 `LocalFS.StatIdentity`（跟隨 symlink 的路徑 stat）回同一個可用 `==` 比對的 `FileStat`。Windows 的 `Instance.Known` 為 false、`Ctime` 為零值；`Instance.Known` 為 false 時不得快取、不得當成同一個檔案。
+- `promptcache` 的 rollout 讀取走 `OpenRegular`（Rust `prompt_cache::read_new` 是一般 `File::open`，Go 較嚴：symlink 或硬連結的 rollout 讀不到）。
+- `StdioSpawner`（正式 `hostexec.Stdio`，只在本機；fake `FakeStdioSpawner` 依寫入次序重放 `StdioScript`）：逾時一律用 `ctx`；讀逾時不丟資料，寫失敗後該行程不可再寫；子行程結束後 `ReadLine` 回 `io.EOF`；`Close` 殺整個 process group；stderr 丟棄；單行上限 32 MiB。
 
 ### 持鎖契約與鎖序（P3-0c 定案，依 Rust 實際路徑）
 

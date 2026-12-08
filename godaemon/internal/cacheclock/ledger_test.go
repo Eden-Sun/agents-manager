@@ -5,6 +5,7 @@ import (
 	"os"
 	"testing"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/localfs"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports/portstest"
 )
 
@@ -114,7 +115,7 @@ func TestRetainRunsAlsoSweepsTheSharedPromptCacheStore(t *testing.T) {
 	if err := os.WriteFile(path, []byte(line), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	c.PromptCache().RefreshLocal(context.Background(), "gone", "s", func(context.Context) (string, bool) { return path, true })
+	c.PromptCache().RefreshLocal(context.Background(), localfs.New(), "gone", "s", func(context.Context) (string, bool) { return path, true })
 	if _, ok := c.PromptCache().CodexContextPct("gone"); !ok {
 		t.Fatal("讀數沒進 store")
 	}
