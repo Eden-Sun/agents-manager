@@ -48,6 +48,23 @@ func TestCodexInstantInterruptIsOffUnlessConfigTurnsItOn(t *testing.T) {
 	}
 }
 
+func TestDefaultHerdrSessionMatchesRust(t *testing.T) {
+	def, err := config.Parse(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if def.Server.HerdrSession != "agents-manager" {
+		t.Fatalf("server.herdr_session=%q, want agents-manager", def.Server.HerdrSession)
+	}
+	withHost, err := config.Parse([]byte("[[hosts]]\nname = \"box\"\nssh = \"box.internal\"\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(withHost.Hosts) != 1 || withHost.Hosts[0].HerdrSession != "agents-manager" || withHost.Hosts[0].SSHPort != 22 {
+		t.Fatalf("host defaults=%+v", withHost.Hosts)
+	}
+}
+
 func TestCodexStopHookIsOffUnlessExplicitlyEnabled(t *testing.T) {
 	def, err := config.Parse(nil)
 	if err != nil {

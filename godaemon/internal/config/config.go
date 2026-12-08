@@ -16,7 +16,7 @@ import (
 const (
 	fileName            = "config.toml"
 	defaultListen       = "127.0.0.1:7788"
-	defaultHerdrSession = "am"
+	defaultHerdrSession = "agents-manager"
 	defaultSSHPort      = 22
 	localHost           = "local"
 )
