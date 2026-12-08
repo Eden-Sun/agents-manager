@@ -1,0 +1,177 @@
+package spawnhints
+
+import (
+	"context"
+	"errors"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/rstime"
+)
+
+const (
+	MaxAge     = 10 * time.Minute
+	ClaimGrace = 2 * time.Minute
+)
+
+type Sessions interface {
+	SessionForHost(ctx context.Context, host ports.HostID) (ports.SessionID, bool)
+}
+
+type Store struct {
+	DB       *db.CoreStore
+	Clock    ports.Clock
+	Sessions Sessions
+}
+
+func (s Store) ago(d time.Duration) string {
+	return rstime.Time{Instant: s.Clock.Now().Add(-d)}.ISOMillis()
+}
+
+func (s Store) botHost(ctx context.Context, bot ports.BotID) (host string, err error) {
+	err = s.DB.Read(func(q db.CoreConn) error {
+		host, err = db.BotHost(ctx, q, bot)
+		return err
+	})
+	return host, err
+}
+
+func (s Store) exec(ctx context.Context, query string, args ...any) error {
+	return s.DB.Write(ctx, func(q db.CoreConn) error {
+		_, err := q.ExecContext(ctx, query, args...)
+		return err
+	})
+}
+
+func (s Store) pairs(ctx context.Context, query string, args ...any) (map[string]ports.BotID, error) {
+	out := map[string]ports.BotID{}
+	err := s.DB.Read(func(q db.CoreConn) error {
+		rows, err := q.QueryContext(ctx, query, args...)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var pane, bot string
+			if err := rows.Scan(&pane, &bot); err != nil {
+				return err
+			}
+			out[pane] = bot
+		}
+		return rows.Err()
+	})
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (s Store) Record(ctx context.Context, bot ports.BotID, pane string) error {
+	host, err := s.botHost(ctx, bot)
+	if err != nil {
+		return err
+	}
+	return s.exec(ctx, "INSERT INTO spawn_hints (pane_id, host, bot_id, created_at) VALUES (?,?,?,?)\n"+
+		"         ON CONFLICT(host, pane_id) DO UPDATE SET bot_id=excluded.bot_id, created_at=excluded.created_at",
+		pane, host, bot, s.ago(0))
+}
+
+func (s Store) ForHost(ctx context.Context, host ports.HostID) (map[string]ports.BotID, error) {
+	return s.pairs(ctx, "SELECT pane_id, bot_id FROM spawn_hints WHERE host = ? AND created_at >= ?", host, s.ago(MaxAge))
+}
+
+func (s Store) Consume(ctx context.Context, host ports.HostID, pane string) {
+	_ = s.exec(ctx, "DELETE FROM spawn_hints WHERE host = ? AND pane_id = ?", host, pane)
+}
+
+func (s Store) PruneStale(ctx context.Context) {
+	_ = s.exec(ctx, "DELETE FROM spawn_hints WHERE created_at < ?", s.ago(MaxAge))
+}
+
+func (s Store) Claim(ctx context.Context, bot ports.BotID, pane string) error {
+	var run *db.Run
+	if err := s.DB.Read(func(q db.CoreConn) (err error) {
+		run, err = db.ActiveRun(ctx, q, bot)
+		return err
+	}); err != nil {
+		return err
+	}
+	runID := ""
+	if run != nil {
+		runID = run.ID
+	}
+	return s.ClaimForRun(ctx, bot, runID, pane)
+}
+
+func (s Store) ClaimForRun(ctx context.Context, bot ports.BotID, runID ports.RunID, pane string) error {
+	host, err := s.botHost(ctx, bot)
+	if err != nil {
+		return err
+	}
+	session, ok := s.Sessions.SessionForHost(ctx, host)
+	if !ok || strings.TrimSpace(session) == "" {
+		return errors.New("claim has no current host session evidence")
+	}
+	var run *string
+	if runID != "" {
+		run = &runID
+	}
+	return s.exec(ctx, "INSERT INTO spawn_claims (pane_id, host, bot_id, created_at, parent_run_id, herdr_session) VALUES (?,?,?,?,?,?)\n"+
+		"         ON CONFLICT(host, herdr_session, pane_id) DO UPDATE SET bot_id=excluded.bot_id, created_at=excluded.created_at,\n"+
+		"            parent_run_id=excluded.parent_run_id, herdr_session=excluded.herdr_session",
+		pane, host, bot, s.ago(0), run, session)
+}
+
+func (s Store) ClaimsForHost(ctx context.Context, host ports.HostID) (map[string]ports.BotID, error) {
+	session, ok := s.Sessions.SessionForHost(ctx, host)
+	if !ok {
+		return map[string]ports.BotID{}, nil
+	}
+	return s.ClaimsForSession(ctx, host, session)
+}
+
+func (s Store) ClaimsForSession(ctx context.Context, host ports.HostID, session ports.SessionID) (map[string]ports.BotID, error) {
+	if strings.TrimSpace(session) == "" {
+		return map[string]ports.BotID{}, nil
+	}
+	return s.pairs(ctx, "SELECT c.pane_id, c.bot_id FROM spawn_claims c\n"+
+		"         JOIN bots b ON b.id=c.bot_id JOIN projects p ON p.id=b.project_id\n"+
+		"         WHERE c.host=? AND p.host=c.host AND b.deleted_at IS NULL AND p.deleted_at IS NULL\n"+
+		"           AND c.herdr_session=?", host, session)
+}
+
+func (s Store) PruneDeadClaims(ctx context.Context, host ports.HostID, session ports.SessionID, livePanes []string) {
+	s.PruneDeadClaimsBefore(ctx, host, session, livePanes, s.ago(ClaimGrace))
+}
+
+func (s Store) PruneDeadClaimsBefore(ctx context.Context, host ports.HostID, session ports.SessionID, livePanes []string, young string) {
+	if len(livePanes) == 0 {
+		return
+	}
+	var panes []string
+	if err := s.DB.Read(func(q db.CoreConn) error {
+		rows, err := q.QueryContext(ctx, "SELECT pane_id FROM spawn_claims WHERE host = ? AND herdr_session = ? AND created_at < ?", host, session, young)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var pane string
+			if err := rows.Scan(&pane); err != nil {
+				return err
+			}
+			panes = append(panes, pane)
+		}
+		return rows.Err()
+	}); err != nil {
+		return
+	}
+	for _, pane := range panes {
+		if !slices.Contains(livePanes, pane) {
+			_ = s.exec(ctx, "DELETE FROM spawn_claims WHERE host = ? AND herdr_session = ? AND pane_id = ?", host, session, pane)
+		}
+	}
+}
