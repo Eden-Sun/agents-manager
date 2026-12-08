@@ -1483,3 +1483,16 @@ Go 測試讀的 Rust 檔（fixtures、`tui_prompts.rs` 本身）都在 `scripts/
 鎖序：本段全是純函式與唯讀 I/O，不取任何鎖。後續段的 `type_text`／`press_submit` 在 bot 鎖外執行 pane 操作，composer busy fence 與 host generation 二次檢查（`RunIfCurrent`）在送鍵前、送鍵後各做一次。
 已知差異：`SameSession` 以字串比對 transcript 路徑，Rust 以 `Path` 元件比對（`a//b`、`a/./b` 在 Rust 視為相同、Go 視為不同）；實際路徑皆由 daemon 自己寫入、格式一致，暫不正規化。`Recognizers.AgyBlockingDialog` 為 nil 時 agy 一律判 unready（fail-closed）。`ClaudeOpenChoiceMenu` 的框線只認 `─━`（delivery 包內 `isRuleRow`，對照 Rust `is_rule_row`），不用 `composer.IsRuleRow`。`should_repaste` 為 `ShouldRepaste`；`evidence`（delivery.rs:712）延後到後續段。
 未移植（後續段）：`codex_home`、`read_composer`、`composer_ready`、`plan_delivery`、`type_text`、`confirm_submitted`、`deliver_prompt`；`composer_draft`、`agy_insert`（`agyinsert` 已有 Held 部分）。
+SQL 字串逐字與 `store.rs` 一致，由 `TestSQLMatchesTheRustStoreVerbatim` 讀 Rust 原始碼比對（`scripts/ci-rules.tsv` 該列已加 `go`）。Rust 的 8 個 supervisors 單測轉譯（`store_tests/tests_crate_only.rs`：`the_row_is_created_once…`、`an_intent_write…`、`the_watchdog_reports…`、`switching_bumps…`、`the_last_wake_up…`、`a_stored_persona…`、`every_summary_is_kept…`、`a_failed_handoff_note…`），另加 2 個 Go 測試（備註修剪、SQL 守門）。測試的影子庫 helper `shadowStore` 放在套件內的 `_test.go`（守門禁止非測試的 `internal/testdb` 直接開 `OpenShadowRW`）。SQL 守門讀 `crates/am-supervisor/src/supervisor/store.rs` 的字面路徑（守門只認字面路徑）。
+
+## P3 交辦狀態機（P3-3a-3 地基，`internal/supervisor/assignmentstate`）
+
+| Rust（`am-supervisor/src/supervisor/assignment_state.rs`） | Go | 語意與轉譯範圍 |
+|---|---|---|
+| `TERMINAL`、`IN_FLIGHT`、`ALL`、`is_terminal`、`allowed`、`sources_for` | `Terminal`、`InFlight`、`All`、`IsTerminal`、`Allowed`、`SourcesFor` | 合法轉移表一字不差，守衛來源從表算出 |
+| `AssignmentState`（`as_str`、`parse`、`Display`、`is_terminal`） | `State`、`Parse`、`String`、`IsTerminal` | 線上格式字串一致，不認得的字串回 false |
+| `Outcome`（Applied／Raced／Missing） | `Outcome`＋`Result`（`Now`） | 轉移沒發生時講得出原因 |
+| `set_status_on` | `SetStatusOn` | 非法邊回錯誤、CAS 失敗回 Raced、不存在回 Missing；SQL 逐字守門 |
+| `guard_ddl`、`install_guard`、`set_status`（tests-only） | 不移植 | trigger 屬 schema，歸 P4 schema 接手；`set_status` 只是測試用包裝 |
+
+shortcut: 轉移表與 `set_status_on` 只在 Go 內提供；既有 `settle`、`park_quota_blocked` 等整句 UPDATE 仍待 P3-3a-3 的後續單移植。

@@ -9,6 +9,7 @@ crates/am-base/src/db.rs|daemon,ops,go|@rust
 crates/am-base/src/db/schema_guard.rs|daemon,go|@rust
 daemon/src/bot_scope_matrix.rs|daemon,go|@rust
 godaemon/contract/fixtures/scope_matrix.json|daemon,go|api::bot_scope_matrix::
+crates/am-supervisor/src/supervisor/assignment_state.rs|daemon,go|@rust
 crates/am-supervisor/src/supervisor/store.rs|daemon,ops,go|@rust
 crates/am-supervisor/src/supervisor/roles.rs|daemon,ops|@rust
 crates/am-supervisor/src/mission/store.rs|daemon,ops|@rust
