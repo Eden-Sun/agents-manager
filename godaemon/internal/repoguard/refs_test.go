@@ -1,15 +1,10 @@
 package repoguard_test
 
 import (
-	"go/ast"
-	"go/parser"
-	"go/token"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
 	"sort"
-	"strconv"
 	"strings"
 	"testing"
 )
@@ -21,30 +16,110 @@ const (
 )
 
 type repoRef struct {
-	test string
-	file string
+	test   string
+	file   string
+	source string
+}
+
+var knownGaps = map[repoRef]string{
+	{test: "godaemon/internal/eventbus/eventbus_test.go", file: "crates/*/src"}: "TestKindsMatchRustEmitSites scans every Rust source; running go for every Rust change is undecided",
+	{test: "godaemon/internal/eventbus/eventbus_test.go", file: "daemon/src"}:   "same scan as crates/*/src",
 }
 
 func TestEveryRepoFileReadByGoTestsTriggersGoCI(t *testing.T) {
 	godaemon, repo := absDir(t, godaemonRel), absDir(t, repoRel)
 	rules := loadRules(t, filepath.Join(repo, rulesRel))
-	refs := repoFileReferences(t, godaemon, repo)
+	refs, problems := scanRepoReads(t, godaemon, repo)
 	if len(refs) == 0 {
 		t.Fatal("no repo file references found in godaemon tests; the scanner is broken or the tests stopped reading the repo")
 	}
-	var bad []string
+	used := map[repoRef]bool{}
 	for _, ref := range sortedRefs(refs) {
-		parts := firstMatch(rules, ref.file)
-		if parts == nil {
-			bad = append(bad, ref.test+" reads "+ref.file+": no rule in "+rulesRel+" matches it")
+		gap := repoRef{test: ref.test, file: ref.source}
+		if _, ok := knownGaps[gap]; ok {
+			used[gap] = true
 			continue
 		}
-		if !parts.covers("go") {
-			bad = append(bad, ref.test+" reads "+ref.file+": its first rule in "+rulesRel+" runs ["+parts.raw+"], not go; a change to it would skip the Go tests")
+		t.Logf("%s reads %s", ref.test, ref.file)
+		if why := ciProblem(rules, ref.file); why != "" {
+			problems = append(problems, ref.test+" reads "+ref.file+": "+why)
 		}
 	}
-	if len(bad) > 0 {
-		t.Fatalf("Go tests read repo files whose CI rule does not trigger go (add or fix the row in %s):\n%s", rulesRel, strings.Join(bad, "\n"))
+	for gap := range knownGaps {
+		if !used[gap] {
+			problems = append(problems, "stale knownGaps entry: "+gap.test+" no longer reads "+gap.file)
+		}
+	}
+	if len(problems) > 0 {
+		sort.Strings(problems)
+		t.Fatalf("Go tests read repo files that CI would not re-test (fix the row in %s, or make the path a literal):\n%s", rulesRel, strings.Join(problems, "\n"))
+	}
+}
+
+func ciProblem(rules []ruleRow, file string) string {
+	parts := firstMatch(rules, file)
+	if parts == nil {
+		return "no rule in " + rulesRel + " matches it"
+	}
+	if !parts.covers("go") {
+		return "its first rule in " + rulesRel + " runs [" + parts.raw + "], not go"
+	}
+	return ""
+}
+
+func TestScannerResolvesIndirectRepoReads(t *testing.T) {
+	repo := t.TempDir()
+	godaemon := filepath.Join(repo, "godaemon")
+	write := func(rel, body string) {
+		path := filepath.Join(repo, rel)
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, f := range []string{"a/const.txt", "b/one.txt", "b/deep/two.txt", "c/local.txt", "d/concat.txt", "e/sprintf.txt", "f/glob.txt", "g/pkg.txt", "h/partial.txt", "i/elem.txt"} {
+		write(f, "x")
+	}
+	write("godaemon/p/consts.go", "package p\nconst pkgDir = \"../../g\"\n")
+	write("godaemon/p/x_test.go", `package p
+const dir = "../../a/"
+func f(name string) {
+	os.ReadFile(filepath.Join(dir, "const.txt"))
+	os.ReadDir("../../b")
+	root := filepath.Join("..", "..")
+	os.ReadFile(filepath.Join(root, "c", "local.txt"))
+	os.ReadFile("../.." + "/d/concat.txt")
+	os.ReadFile(fmt.Sprintf("../../%s/sprintf.txt", "e"))
+	filepath.Glob(filepath.Join(root, "f", "*.txt"))
+	os.ReadFile(pkgDir + "/pkg.txt")
+	os.ReadFile(filepath.Join(root, "h", name))
+	for _, n := range []string{"../../i/elem.txt"} {
+		os.ReadFile(n)
+	}
+}
+`)
+	write("godaemon/q/y_test.go", `package q
+func f(name string) {
+	root := filepath.Join("..", "..")
+	os.ReadFile(filepath.Join(root, name))
+	runtime.Caller(0)
+}
+func g() string { return "../.." }
+`)
+	refs, problems := scanRepoReads(t, godaemon, repo)
+	var got []string
+	for _, r := range sortedRefs(refs) {
+		got = append(got, r.file)
+	}
+	want := "a/const.txt b/deep/two.txt b/one.txt c/local.txt d/concat.txt e/sprintf.txt f/glob.txt g/pkg.txt h/partial.txt i/elem.txt"
+	if strings.Join(got, " ") != want {
+		t.Errorf("refs = %v\nwant   %s", got, want)
+	}
+	joined := strings.Join(problems, "\n")
+	if len(problems) != 3 || !strings.Contains(joined, "runtime.Caller") || strings.Count(joined, "repo root") != 2 {
+		t.Errorf("problems = %q; want runtime.Caller and two unresolved repo-root reads", problems)
 	}
 }
 
@@ -136,102 +211,6 @@ func globMatch(pattern, s string) bool {
 	return regexp.MustCompile(re.String()).MatchString(s)
 }
 
-func repoFileReferences(t *testing.T, godaemon, repo string) map[repoRef]bool {
-	t.Helper()
-	refs := map[repoRef]bool{}
-	self, err := filepath.Abs("refs_test.go")
-	if err != nil {
-		t.Fatal(err)
-	}
-	err = filepath.WalkDir(godaemon, func(path string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if d.IsDir() || !strings.HasSuffix(path, "_test.go") || path == self {
-			return nil
-		}
-		fset := token.NewFileSet()
-		f, err := parser.ParseFile(fset, path, nil, parser.SkipObjectResolution)
-		if err != nil {
-			return err
-		}
-		dir := filepath.Dir(path)
-		for _, rel := range pathLiterals(f) {
-			abs := filepath.Join(dir, rel)
-			if !within(abs, repo) || within(abs, godaemon) {
-				continue
-			}
-			fi, err := os.Stat(abs)
-			if err != nil || !fi.Mode().IsRegular() {
-				continue
-			}
-			r, err := filepath.Rel(repo, abs)
-			if err != nil {
-				return err
-			}
-			test, err := filepath.Rel(repo, path)
-			if err != nil {
-				return err
-			}
-			refs[repoRef{test: filepath.ToSlash(test), file: filepath.ToSlash(r)}] = true
-		}
-		return nil
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return refs
-}
-
-func pathLiterals(f *ast.File) []string {
-	var out []string
-	ast.Inspect(f, func(n ast.Node) bool {
-		switch x := n.(type) {
-		case *ast.CallExpr:
-			if joined, ok := joinedConstants(x); ok {
-				out = append(out, joined)
-			}
-		case *ast.BasicLit:
-			if x.Kind != token.STRING {
-				return true
-			}
-			s, err := strconv.Unquote(x.Value)
-			if err == nil && strings.HasPrefix(s, "../") {
-				out = append(out, s)
-			}
-		}
-		return true
-	})
-	return out
-}
-
-func joinedConstants(call *ast.CallExpr) (string, bool) {
-	sel, ok := call.Fun.(*ast.SelectorExpr)
-	if !ok || sel.Sel.Name != "Join" {
-		return "", false
-	}
-	pkg, ok := sel.X.(*ast.Ident)
-	if !ok || (pkg.Name != "filepath" && pkg.Name != "path") {
-		return "", false
-	}
-	parts := make([]string, 0, len(call.Args))
-	for _, a := range call.Args {
-		lit, ok := a.(*ast.BasicLit)
-		if !ok || lit.Kind != token.STRING {
-			return "", false
-		}
-		s, err := strconv.Unquote(lit.Value)
-		if err != nil {
-			return "", false
-		}
-		parts = append(parts, s)
-	}
-	if len(parts) == 0 || parts[0] != ".." {
-		return "", false
-	}
-	return filepath.Join(parts...), true
-}
-
 func within(path, root string) bool {
 	rel, err := filepath.Rel(root, path)
 	if err != nil {
@@ -249,7 +228,10 @@ func sortedRefs(refs map[repoRef]bool) []repoRef {
 		if out[i].test != out[j].test {
 			return out[i].test < out[j].test
 		}
-		return out[i].file < out[j].file
+		if out[i].file != out[j].file {
+			return out[i].file < out[j].file
+		}
+		return out[i].source < out[j].source
 	})
 	return out
 }

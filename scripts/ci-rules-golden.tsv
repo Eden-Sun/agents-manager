@@ -34,7 +34,11 @@ daemon/Cargo.toml|daemon|@rust
 daemon/build.rs|daemon|@rust
 daemon/src/agy_install.rs|daemon|@rust
 AGENTS.md|ops|-
-crates/am-base/src/release_triage/fixtures/agy_1.5.0_long.md|daemon|@rust
+crates/am-base/src/release_triage/fixtures/agy_1.5.0_long.md|daemon,go|@rust
+crates/am-base/src/release_triage/fixtures/codex_releases_0.155.json|daemon,go|@rust
+crates/am-base/src/release_triage/rules.toml|daemon,go|@rust
+crates/am-base/src/herdr_shim.rs|daemon,go|@rust
+crates/am-base/src/shim_refresh.rs|daemon,go|@rust
 crates/x.md|daemon|@rust
 docs/AGENT-VERIFY.md|-|-
 docs/CHATGPT-CONSULT.md|-|-
