@@ -950,3 +950,34 @@ Rust 測試（`am-base` 的 `models.daemon-tests-tests.rs` 與 `runners/models.r
 
 - 零值 `turnctl.Outcome` 是 `NotRun`，不是 `Applied`；回錯時一律回零值。
 - 新 SQL 與圍籬理由字串由測試對 Rust 原始碼比對（忽略空白）。
+
+## API bot 協定（P3-4a，`internal/apibot/core`）
+
+本單只有協定型別與請求組裝，**沒有接任何路由或 runtime**。`config.APIBotModel`、`APIBotFableModel`、`APIBotModelSupported` 對照 `am_config::API_BOT_MODEL`、`API_BOT_FABLE_MODEL`、`api_bot_model_supported`。
+
+| Rust 來源（`daemon/src/api_bot/protocol.rs`） | Go | 語意與轉譯範圍 |
+|---|---|---|
+| `Message`、`Response`、`ToolCall` | `Message`、`Response`、`ToolCall` | JSON 走 `serdejson`，`Content`／`Usage`／`Input` 為 `any`（對應 `serde_json::Value`）；欄位缺席報錯（與 serde 相同） |
+| `Message` 的 `Debug`、`content_shape` | `Message.String`、`contentShape` | 只印 role 與形狀；字串 `rustStrDebug` 轉義對齊 Rust `str` 的 `Debug`（`"`、`\`、控制字元）；非 ASCII 的不可印字元不轉義（實際 `type` 名稱不會出現） |
+| `Response` 的 `Debug` | `Response.String` | `usage` 永遠 `<redacted>` |
+| `Options`、`Default`、`validate` | `Options`、`DefaultOptions`、`Options.Validate` | 錯誤訊息逐字相同 |
+| `lower_effort_level` | `LowerEffortLevel` | ASCII 小寫化，不用 `strings.ToLower`（避免 Unicode 大小寫對應） |
+| `ephemeral`、`mark_last_block` | `ephemeral`、`markLastBlock` | 只複製最後一個 block，不改呼叫端資料 |
+| 三個 beta 常數、`beta_header`、`is_compact_request` | `ThinkingBindingBeta` 等、`BetaHeader`、`IsCompactRequest` | `trim` 對應 `strings.TrimSpace` |
+| `prune_messages_for_compaction` | `PruneMessagesForCompaction` | 相同 |
+| `request` | `Request`（回 `map[string]any`，經 `serdejson.MarshalSortedString` 輸出） | 鍵排序與 `serde_json::Value` 一致 |
+| `ClientToolNames`、`Response::tools`／`tools_among` | `ClientToolNames`、`Response.Tools`／`ToolsAmong` | 驗證順序與錯誤訊息相同；`tools_among` 的 `allowed` 由呼叫端給 |
+
+對照測試（`protocol_test.go`，Rust `protocol.rs` 的 `#[cfg(test)]` 逐一轉譯）：
+
+| Rust 測試 | Go 測試 |
+|---|---|
+| `options_validation_handles_compact_at_input_tokens` | `TestOptionsValidationHandlesCompactAtInputTokens` |
+| `context_management_included_only_when_compaction_or_clear_enabled` | `TestContextManagementIncludedOnlyWhenCompactionOrClearEnabled` |
+| `thinking_blocks_before_compaction_are_stripped` | `TestThinkingBlocksBeforeCompactionAreStripped` |
+| `prune_messages_keeps_only_latest_compaction_and_preserves_tool_pairs` | `TestPruneMessagesKeepsOnlyLatestCompactionAndPreservesToolPairs` |
+| `one_hour_cache_ttl_marks_every_breakpoint_with_ttl_1h` | `TestOneHourCacheTTLMarksEveryBreakpointWithTTL1h` |
+| `effort_levels_downgrade_correctly` | `TestEffortLevelsDowngradeCorrectly` |
+| `web_tools_included_when_enabled` | `TestWebToolsIncludedWhenEnabled` |
+
+另加 `protocol_shape_test.go`：Debug 形狀、`Response` 的 Debug 遮蔽、`Tools` 驗證拒絕案例（Rust 無對應測試）。
