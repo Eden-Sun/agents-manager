@@ -8,6 +8,8 @@ import (
 	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/agyinsert"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports/portstest"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/testdb"
 )
@@ -39,7 +41,7 @@ func setup(t *testing.T) env {
 	}
 	t.Cleanup(func() { raw.Close() })
 	clock := portstest.NewFakeClock(at(100).UnixMilli())
-	return env{Tracker: New(store, clock), t: t, raw: raw, store: store, clock: clock}
+	return env{Tracker: New(store, clock, agyinsert.NewHeld()), t: t, raw: raw, store: store, clock: clock}
 }
 
 func at(secs int) time.Time {
@@ -49,7 +51,7 @@ func at(secs int) time.Time {
 func ptr[T any](v T) *T { return &v }
 
 func (e env) restart() env {
-	e.Tracker = New(e.store, e.clock)
+	e.Tracker = New(e.store, e.clock, agyinsert.NewHeld())
 	return e
 }
 
@@ -236,5 +238,20 @@ func TestABusyScreenOrABackgroundTaskFooterHoldsWithoutAnyReport(t *testing.T) {
 	e.RetainRuns(nil)
 	if _, ok := e.LiveState("r"); ok {
 		t.Fatal("retained")
+	}
+}
+
+func TestRetainingRunsAlsoForgetsHeldInsertReasons(t *testing.T) {
+	store, _ := testdb.ShadowStore(t, "")
+	held := agyinsert.NewHeld()
+	why := "foreground_busy"
+	held.Note("gone", &why)
+	held.Note("kept", &why)
+	New(store, portstest.NewFakeClock(0), held).RetainRuns([]ports.RunID{"kept"})
+	if _, ok := held.Code("gone"); ok {
+		t.Fatal("inactive run is forgotten")
+	}
+	if _, ok := held.Code("kept"); !ok {
+		t.Fatal("active run is kept")
 	}
 }
