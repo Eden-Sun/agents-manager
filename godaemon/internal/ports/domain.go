@@ -8,17 +8,12 @@ import (
 )
 
 type JudgeRequest struct {
-	Kind         string
-	SystemPrompt string
-	UserPrompt   string
-	Model        string
+	Kind string
+	Body []byte
 }
 
 type JudgeResponse struct {
-	Text         string
-	Model        string
-	InputTokens  int64
-	OutputTokens int64
+	Body []byte
 }
 
 type JudgeLLM interface {

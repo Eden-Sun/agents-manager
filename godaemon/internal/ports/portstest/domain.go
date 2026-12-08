@@ -37,7 +37,7 @@ func (j *FakeJudgeLLM) Evaluate(ctx context.Context, req ports.JudgeRequest) (po
 	}
 	j.mu.Lock()
 	defer j.mu.Unlock()
-	j.log.Record("judge_llm", "evaluate", map[string]any{"kind": req.Kind, "model": req.Model})
+	j.log.Record("judge_llm", "evaluate", map[string]any{"kind": req.Kind, "body": string(req.Body)})
 	if j.err != nil {
 		return ports.JudgeResponse{}, j.err
 	}
@@ -46,7 +46,7 @@ func (j *FakeJudgeLLM) Evaluate(ctx context.Context, req ports.JudgeRequest) (po
 		j.responses = j.responses[1:]
 		return r, nil
 	}
-	return ports.JudgeResponse{Text: `{"verdict":"ok"}`, Model: req.Model}, nil
+	return ports.JudgeResponse{Body: []byte(`{"verdict":"ok"}`)}, nil
 }
 
 type FakeMaintenancePort struct {
