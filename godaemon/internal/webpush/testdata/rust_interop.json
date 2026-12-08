@@ -1,0 +1,13 @@
+{
+  "auth_b64": "FekVuhg29nCdFqsbgXBfDQ",
+  "endpoint": "https://push.example:8443/x/y",
+  "now_secs": 1700000000,
+  "plaintext": "S3 DON上班 ✅",
+  "rust_ciphertext_b64": "H06hbitRs5z7VwMB_9gfTgAAEABBBOq9YhKPWafmotOqlso-g09JEYEMBSC8Av5v1KgP0wei502E3kYhgViWlOVckQUKeSenLVrhCHgQ7hOaPw7n5BN3tBwX64Vrv2Nzxpvbre8Ck-Q1b_NdWizEhLj-MAmzUHE",
+  "rust_vapid_header": "vapid t=eyJ0eXAiOiJKV1QiLCJhbGciOiJFUzI1NiJ9.eyJhdWQiOiJodHRwczovL3B1c2guZXhhbXBsZTo4NDQzIiwiZXhwIjoxNzAwMDAzNjAwLCJzdWIiOiJodHRwczovL2FnbS5leGFtcGxlLnRzLm5ldCJ9.9w02V3nW-b7BUVoIIItqwPfYfUP6EuZ3uZwXtZiYJsLrWWnA8_bllERlksyQHSRtvMpW-_YxyHnOEe_7JZp94w, k=BJuXGIBcpJy6IjmtjnhNwRYwUD82mmVm0g_--klrvDRuDp6hdcGzzJdcYIk2bIoAmTbzRruGVjs2jpeIBTKEz0A",
+  "subject": "https://agm.example.ts.net",
+  "ua_pk_b64": "BAcH68di75vsPk4ajyKcmTEz3eUM2qA-gGLxwshCAgR0wo--aPdUKDdvY0Us7muPjML7i5mz2knj1PkL66nRDqI",
+  "ua_sk_b64": "apsbCh2g6UDmDutp6j0nqEvttXx0ooBaoXB7aYWfpU8",
+  "vapid_pk_b64": "BJuXGIBcpJy6IjmtjnhNwRYwUD82mmVm0g_--klrvDRuDp6hdcGzzJdcYIk2bIoAmTbzRruGVjs2jpeIBTKEz0A",
+  "vapid_sk_b64": "HbqFRPytvnUjwaL1jWE5lVWVx_0jhDmvUN8yA0UtS7c"
+}

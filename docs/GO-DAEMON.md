@@ -716,11 +716,13 @@ svg_check 以同樣方式對拍：Rust `check_bytes` 的原檔（編譯成獨立
 - `budget.rs` 遠端部分：`sweep` 的遠端列、`refresh`／`measure_at` 的遠端分支、`place_of` 的遠端 `Place`，與 `remote_fs` 的 `measure`／`prune_outbox`，歸遠端 site 單（本機部分已於 P3-5c3 移植，見上）。
 - `portal_upload_tests` 的 classify 部分與 `portal.rs` 其餘：屬 portal 單。
 - `portal::clean_upload_name`：`FilePart` 回的檔名尚未清理，必須由 portal 單接上（上傳檔名的清理與儲存名決定在 portal 層完成）；本單不實作。
+
 ## P3 設定唯讀層（P3-0l，`internal/ports.ConfigReader`、`internal/config.Reader`）
 
 - 正式實作 `config.Reader`（`config.OpenReader`／`config.OpenReaderFromDataDir`，`ModeLive`）透過 `ports.LocalFS` 只讀 `config.toml`，**絕不建立或重新編碼使用者的 `config.toml`**；檔案不存在回傳與 `am-config::ConfigFile::default()` 一致的預設值，dangling symlink 拒絕開啟。
 - `AgentsFresh(ctx)` 對齊 Rust `ConfigStore::agents_fresh`：比對檔案 SHA-256 內容指紋（同 mtime 原子替換也能偵測），熱重載 `[agents]`（`instructions_file`、`projects` 支援單字串或字串陣列、`user_time_zone` 預設 `Asia/Taipei`、`model_mode` 預設 `claude`、`fleet_operators`）與 `[updates]`；空檔、讀取失敗或壞 TOML 保留記憶體舊值，修好後同 mtime 仍重新載入。`Codex`（`instant_interrupt`、`stop_hook`）與 `Judge`（`enabled`、`projects`、`key_file`、`endpoint`、`model`、`timeout_ms`、`max_per_hour`、`translate_min_probability`）維持啟動時快照。
 - 接線：P3-2f `internal/lifecycle/setup` 已改用 `ports.ConfigReader`（移除重複的 `setup.Config`／`setup.AgentsConfig`）；P3-2h `judge` 已合入 `main`，其 `judge.Config` 待改接 `ports.ConfigReader` 並讀 `Snapshot(ctx).Judge`（型別為 `ports.JudgeConfig`，預設值見 `ports.DefaultJudgeConfig()`）。
+
 ## P3 排隊佇列、額度暫停與立即插隊（P3-2j，`internal/lifecycle/{queue,turnctl}`）
 
 本單只有元件，**沒有接任何路由、巡邏或啟動步驟**。
@@ -868,3 +870,19 @@ Rust 測試（`am-base` 的 `models.daemon-tests-tests.rs` 與 `runners/models.r
 - `Settle` 的模型分類是同步的 `schedcore.Model`（Rust 為 async）；行為不變，正式模型切換留段三。
 - 未移植（段二 runner）：`tick`、`enqueue`（綁定 turn、等待原因、Bot 合格判定、到期合併）、通知轉移、`clear_after` 的開新對話、`should_clear_after`。
 - 未移植（段三）：API 路由（只掛 shadow router，不切 7788）、`base-snapshot`（agy 基準、`lock`、建置冷卻、sweep）。
+
+## P3 網頁推播（P3-5g，`internal/webpush`、`ports.PushHTTPClient`）
+
+本單只有元件與可測 handler 函式，**沒有接任何正式 HTTP 路由或事件迴圈**。零外部加密依賴（Go 1.27 標準庫 `crypto/ecdh`、`crypto/ecdsa`、`crypto/hkdf`、`crypto/aes`、`crypto/cipher`）。
+
+| Rust（`daemon/src/webpush.rs`） | Go（`internal/webpush`） | 備註 |
+|---|---|---|
+| `encrypt`、`vapid_header`、`load_or_create_key`、`public_key_b64`、`pick_subject`、`extract_reason`、`is_apple_endpoint` | `Encrypt`、`Decrypt`、`VAPIDHeader`、`VerifyVAPIDHeader`、`GenerateVAPIDKey`、`ParsePrivateKeyB64`、`PublicKeyB64`、`PickSubject`、`ExtractReason`、`IsAppleEndpoint` | `testdata/rust_interop.json` 由 Rust 實跑產出，驗證 Go 解密 Rust aes128gcm 密文、載入 Rust VAPID 私鑰公鑰一致、驗過 Rust ES256 raw `r\|\|s` 簽章，另以 RFC 8291 §5 標準向量逐位元組比對 |
+| `write_private`、`vapid.json`、`push-subscriptions.json`、`push-settings.json`、`push-last-build`、`push-reset-seen.json` | `WritePrivate`、檔案讀寫全走 `ports.LocalFS.WriteFileAtomic`（`0o600`） | JSON 走 `internal/serdejson` |
+| `reqwest::Client`＋`SENDER_OVERRIDE` | `ports.PushHTTPClient`（正式 `webpush.HTTPSender`；測試 `portstest.FakePushHTTPClient`） | 15s 逾時、404/410 剪除訂閱、其他錯誤保留並擷取短原因 |
+| 4 把鎖 `FILE_LOCK`／`LAST_READ`／`SENT`／`PRESENCE` | `Service` 實例欄位 `fileMu`／`lastReadMu`／`sentMu`／`presenceMu` | 無全域 static；`fileMu` 在 HTTP 發送期間不持有；其餘三把皆葉鎖；所有鎖一律 `defer Unlock`；時間一律走 `ports.Clock` |
+| `get_vapid_key`／`list`／`subscribe`／`unsubscribe`／`test_push`／`get_settings`／`put_settings`／`post_presence` | `Service.{GetVAPIDKey,ListSubscriptions,Subscribe,Unsubscribe,TestPush,GetSettings,PutSettings,PostPresence}` | 皆強制 `user_only`（非 User 回 `LcForbidden`），回傳 `map[string]any`＋`*ports.LcError` |
+| `broadcast`／`broadcast_detail`／`on_bot_read`／`MainNotifier`／`IncidentNotifier`／`AuthQuotaNotifier`／`scan_reset_credits`／各 `spawn_*_push`／純格式化函式 | 同名方法與型別 | 未移植協作者（`read_marks::covers`、`judge::push_worth`、`message_translate`、`pending_question`／`blocked_reason`、`reset_offer_snooze`）以小介面注入 |
+
+- **接線要求**：(1) 事件迴圈分派 `turn_updated` 給 `Service.HandleEvent` 時，每則 `turn_updated` 必須各自開 goroutine（走 `BgTasks.Go`），不可在事件迴圈內同步阻塞（`sendMain` 內含 `ReadDelay` 等待與上游推送）；(2) 注入的 `ports.Clock.Now()` 必須回傳**本機時區**（`time.Now()` 而非 `time.Now().UTC()`），對齊 Rust `chrono::Local::now()`（供 `formatResetWindow`／reset 通知日期判斷）。
+- Rust 測試逐條對照見 `reports/go-p3-5g-test-mapping.tsv`。
