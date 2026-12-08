@@ -115,13 +115,23 @@ func TestListenPortsReadsLsofOnlyOnLocal(t *testing.T) {
 	}
 }
 
-func TestListenPortsTreatsAFailedLsofAsUnreadable(t *testing.T) {
+func TestListenPortsReadsLsofOutputEvenWhenLsofExitsOne(t *testing.T) {
+	r := newRig(t)
+	live := &LivePaneProbe{Runtime: r.runtime, Exec: r.exec}
+	r.exec.SetExecResult(lsofListenCmd+"77", ports.ExecResult{ExitCode: 1, Stdout: "p77\nn*:9000\n"})
+	got, readable, err := live.ListenPorts(context.Background(), testHost, []int32{77})
+	if err != nil || !readable || len(got) != 1 || got[0] != 9000 {
+		t.Fatalf("ports %v readable=%v err=%v; a pid that exited mid-scan must not blank the read", got, readable, err)
+	}
+}
+
+func TestListenPortsDoesNotLookAtLsofExitCodeLikeRust(t *testing.T) {
 	r := newRig(t)
 	live := &LivePaneProbe{Runtime: r.runtime, Exec: r.exec}
 	r.exec.SetExecResult(lsofListenCmd+"77", ports.ExecResult{ExitCode: 2, Stderr: "boom"})
-	_, readable, err := live.ListenPorts(context.Background(), testHost, []int32{77})
-	if err != nil || readable {
-		t.Fatalf("readable=%v err=%v", readable, err)
+	got, readable, err := live.ListenPorts(context.Background(), testHost, []int32{77})
+	if err != nil || !readable || len(got) != 0 {
+		t.Fatalf("ports %v readable=%v err=%v; Rust reads stdout only", got, readable, err)
 	}
 }
 

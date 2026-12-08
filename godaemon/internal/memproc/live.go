@@ -103,9 +103,6 @@ func (p *LivePaneProbe) listen(ctx context.Context, pids []int32) (string, error
 	if err != nil {
 		return "", err
 	}
-	if res.ExitCode != 0 && !(res.ExitCode == 1 && res.Stdout == "") {
-		return "", errUnreadable
-	}
 	return res.Stdout, nil
 }
 
@@ -191,4 +188,8 @@ func dedupeU16(sorted []uint16) []uint16 {
 
 func errExitCode(cmd string, code int) error {
 	return fmt.Errorf("%s exited %d", cmd, code)
+}
+
+func NewLivePaneProbe(runtime ports.HostRuntime, exec ports.HostExecPort, fs ports.LocalFS) *LivePaneProbe {
+	return &LivePaneProbe{Runtime: runtime, Exec: exec, Native: defaultNative(fs)}
 }

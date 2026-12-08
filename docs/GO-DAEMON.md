@@ -585,7 +585,7 @@ Go 入口（`server.New`）對 Rust 的 URI 解析器不收的 request target �
 ## 行程樹與記憶體探測（`internal/memproc`，P3-1f）
 
 - 主機行程探測一律經 `ports.HostRuntime`（取 fence）與 `ports.HostExecPort`（執行）；套件本身不 `exec`，平台無關，三平台都能編。
-- `LivePaneProbe` 實作 `ports.PaneProbe`：`Dump`／`ShellTree` 執行 `psTreeEnv`（行程表＋環境段＋起始時間段，格式同 Rust `memproc::PS_TREE_ENV`），`ListenPorts` 在本機執行 `lsof -Fpn` 並解析；遠端回空、不為它多開一趟。`ProcEnv` 本套件不用（環境已在 dump 內）。
+- `LivePaneProbe` 實作 `ports.PaneProbe`：`Dump`／`ShellTree` 執行 `psTreeEnv`（行程表＋環境段＋起始時間段，格式同 Rust `memproc::PS_TREE_ENV`），`ListenPorts` 在本機執行 `lsof -Fpn` 並解析；遠端回空、不為它多開一趟。`NewLivePaneProbe` 依平台挑 `Native`（linux→`ProcFS`、windows→`WindowsProbe`、其他→nil，走 lsof）。lsof 讀取與 Rust 一樣只看 stdout、不看 exit code（pane 子樹的行程在取樣與 lsof 之間結束很常見，exit 1 仍有有效輸出）；只有 Exec 出錯（逾時、起不來）才算讀不到。`ProcEnv` 本套件不用（環境已在 dump 內）。
 - `Service` 提供 `Processes`（`GET /mem/processes`）、`Kill`（先篩選、再以「確認身分＋送訊號」同一趟腳本送出，見 `killScript`）、`Sample`（機器記憶體／CPU／瀏覽器分頁／各專案合計）、`Poll`（只在變動 ≥1 MiB 或信號改變時推送）。
 - 消費端介面：`HostSource`（主機清單與連線狀態）、`BotDirectory`（bot 名稱與專案，已刪除的 bot 不計入專案合計）。`Emit` 對應 Rust 的 `mem_updated`。
 - Daemon 自身判定：`DaemonExes` 由呼叫端傳入（Rust 的 `agents-managerd` 與 Go 執行檔名都要列），不寫死在套件內。
