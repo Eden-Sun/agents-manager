@@ -305,7 +305,7 @@ Go 入口（`server.New`）對 Rust 的 URI 解析器不收的 request target �
 |---|---|---|
 | `am_base::capabilities::Cfg`（寫入層 `ConfigStore` mtime 409） | **P3-5a**（`internal/config/store`） | 唯讀已由 `ConfigReader` 覆蓋，寫入層隨設定儲存單定案 |
 | `lifecycle::poller::{ProgressPollers, ProgressEmitted}` | **P3-2p**（`lifecycle/poller`） | 進度輪詢與每 run 的節流時間戳，與 `StallTimers`／`FallbackTimers` 同屬 poller 狀態機，由 poller 單一起接入；鎖為葉節點 |
-| `default_session::DefaultSessionProjection`、`background_jobs::JobCounts` | **P3-2g**（`default_session`、`background_jobs`） | 投影與計數型別依賴 `default_session` 與 `background_jobs` 的領域結構；`DefaultSyncLock` 已於 P3-0c 實作（`State.DefaultSync`） |
+| `default_session::DefaultSessionProjection`、`background_jobs::JobCounts` | 已於 **P3-2g** 實作（`internal/lifecycle/lcaux`） | `DefaultSessionProjection` 與 `JobCounts`（`BackgroundCounts`）隨 `lcaux` 落位；`DefaultSyncLock` 已於 P3-0c 實作（`State.DefaultSync`） |
 | `tui_prompts::SurveyFingerprints` | **P3-2a**（`tui_prompts`） | 問卷指紋的值型別與比對規則屬 `tui_prompts`，與選單指紋辨識一起移植 |
 | `hookrecv::{SpoolFoldStuck, ClassifyFailures}` | **P3-4h**（`runners/events`、`hookrecv`） | hook 收件匣計數依附 hookrecv 的 worker 生命週期，需同單定案；`events::PaneWatchers` 已於 P3-2i 實作（`messages.PaneWatches`） |
 | `supervisor::role_faults::RoleFaultTable` | **P3-3b**（`supervisor/policy`） | 角色故障的值型別（`RoleFault`）屬 policy 規則層，故障表的讀寫規則隨它一起定案 |
@@ -477,3 +477,17 @@ Go 入口（`server.New`）對 Rust 的 URI 解析器不收的 request target �
 | `dangerous_rm::{notice, notify_once, observe_screen, …}` | `notice` 待 **P3-2a**（`DangerousRm` 型別與 `dangerous_rm_prompt`）；其餘 **P3-2i** | `notice` 另需 `child_alerts::fence_for`（未移植）；其餘有行程內狀態與 I/O |
 | `compaction::{record, codex_screen_note, is_note, is_compact_command}` | **P3-2i** | `record` 與 `codex_screen_note` 寫 DB／經 hook；`is_note`、`is_compact_command` 只給 `record` 用 |
 | `handoff::{bot_handed_off_to, project_handed_off_to, refuse, footprint}` | **P3-2i／P3-2f** | 讀寫 DB（`live_projects`、`handed_off_to`） |
+
+## P3 lifecycle 輔助子系統（P3-2g，`internal/lifecycle/lcaux`）
+
+本單只有元件，**沒有接任何路由或背景巡邏**。Go 工具鏈因 Windows 保留裝置名禁止 import path 含 `aux`，因此落位在 `godaemon/internal/lifecycle/lcaux`。沿用 `internal/claudemode.IsModeRow`；所有 DB 寫入走 `db.CoreStore`（影子寫池），JSON 走 `internal/serdejson`，時間走 `internal/rstime`，外部 I/O 走 `internal/ports` 與窄介面。
+
+| Rust 來源 | Go | 備註 |
+|---|---|---|
+| `am_lifecycle::ask_answers` | `lcaux/ask_answers.go` | `AsksFromTranscript`、`AskFromPostToolUse`、`AskCarried`、`AskFromLocalTranscript`（走 `ports.LocalFS`）、`RecordAskForTurn`、`RecordAskInFlight`；`AskRecord.Content()` 走 `serdejson.MarshalSortedString` |
+| `am_lifecycle::child_alerts` | `lcaux/child_alerts.go` | `AlertState`（葉節點鎖取代 process 全域 static）、`QuestionFromScreen`、`AlertableQuestion`（尚未移植的 `tui_prompts` 畫面判定先以 `AlertScreenClassifier` 小介面注入）、`FenceFor`、`QuoteLines`、`AlertMessageFor`、`BlockedChildren`、`ParentToTell`、`LastInboundIsOurAlert`、`LastAlertSent`、`KeepTelling` |
+| `am_lifecycle::child_done` | `lcaux/child_done.go` | `NearlySameReply`、`NoticeReplyLimit`、`ChildDoneMessageFor*`、`UnsentComposerConflict`、`AttemptOf`、`ChildAlreadyReported`、`RecordUnsentAttempt`、`AlertUndeliverable`（以 `InboxPusher` 窄介面注入）、`SupplementedReplies`、`ClipReply`、`JoinReplies` |
+| `am_lifecycle::background_jobs` | `lcaux/background_jobs.go` | `BackgroundCounts`（實作 `JobCounts`，葉節點鎖＋`ports.Clock`）、`ParseBackgroundJobs`、`ServiceShells`、`ListeningPIDs`、`Services`（走 `ports.HerdrPort`＋`ports.HostExecPort`）、`IdentityRecoveryReason`、`RunJSON`（未移植之 overlay 以 `RunOverlayProvider` 介面注入） |
+| `am_lifecycle::default_session` | `lcaux/default_session.go` | `HerdrSessionID`、`SessionAbsent`、`SameWorkdir`、`ValidBotName`、`ImportedName`、`RefuseDefaultSession`、`SyncDefaultSession`（鎖序：`DefaultSync` → `BotLock` → `DefaultSessionProjection` → `CoreStore.Write`） |
+
+- 已知差異：未移植之 `tui_prompts`（P3-2a）、`supervisor_inbox`、`background_hook`／`agy_waiting`／`blocked_reason`／`prompt_suggestion`／`compacting`／`turn_error` 皆以消費端小介面預留接點，待對應單合入後在組裝層接線。
