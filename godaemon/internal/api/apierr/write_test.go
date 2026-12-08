@@ -13,7 +13,7 @@ import (
 )
 
 func openSQLite(t *testing.T, dir string) *sql.DB {
-	dbConn, err := sql.Open("sqlite", "file:" + db.Path(dir))
+	dbConn, err := sql.Open("sqlite", "file:"+db.Path(dir))
 	if err != nil {
 		t.Fatalf("開啟 sqlite：%v", err)
 	}
