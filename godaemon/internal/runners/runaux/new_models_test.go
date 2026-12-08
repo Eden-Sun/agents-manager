@@ -91,7 +91,7 @@ func TestIDsThatDisappearStaySeen(t *testing.T) {
 
 func TestSeenRoundtripsThroughThePrivateFile(t *testing.T) {
 	dir := t.TempDir()
-	files := testFiles{localfs.New()}
+	files := localfs.New()
 	ctx := context.Background()
 	if len(loadSeen(ctx, files, dir)) != 0 {
 		t.Fatal("no file is empty")
@@ -259,7 +259,7 @@ func TestScannerRunRecordsThenPushesOnlyTheNewIDs(t *testing.T) {
 	}
 	lists := fakeList{byHost: map[string]map[string]any{"local": codexList("gpt-6.2")}}
 	s := &NewModelsScanner{
-		Files:     testFiles{localfs.New()},
+		Files:     localfs.New(),
 		DataDir:   dir,
 		Hosts:     fakeHostsList{"local"},
 		Models:    lists,

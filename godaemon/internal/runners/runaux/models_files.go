@@ -78,7 +78,7 @@ func (m *Models) saveLastKnown(ctx context.Context, host, kind string, identity 
 		m.migrateAgyDefaultLastKnown(ctx)
 	}
 	path := lastKnownPath(m.DataDir, host, kind, identity)
-	if err := m.Files.MkdirAll(ctx, filepath.Dir(path)); err != nil {
+	if err := m.Files.MkdirAll(ctx, filepath.Dir(path), 0o777); err != nil {
 		return
 	}
 	text, err := encodeJSON(v)

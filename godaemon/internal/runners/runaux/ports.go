@@ -36,8 +36,3 @@ type KindPrefs interface {
 type AgyPanePort interface {
 	AgyModelsOnPane(ctx context.Context, host, exe string, home *string) ([]Model, error)
 }
-
-type ModelFiles interface {
-	ports.LocalFS
-	MkdirAll(ctx context.Context, path string) error
-}
