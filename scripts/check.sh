@@ -373,7 +373,8 @@ check_ops() {
 }
 
 check_go() {
-    local mode="${1:-strict}" t d
+    local mode="${1:-strict}" files="${2:-}" t d
+    local -a targets
     for d in "$HOME/.local/go/bin" "$HOME/go/bin"; do
         [ -d "$d" ] && PATH="$d:$PATH"
     done
@@ -407,8 +408,17 @@ check_go() {
         step "go: GOOS=${goos} CGO_ENABLED=0 go build ./... 與 go vet ./..."
         (cd godaemon && GOOS="$goos" CGO_ENABLED=0 go build ./... && GOOS="$goos" CGO_ENABLED=0 go vet ./...)
     done
-    step "go: go test -race ./..."
-    (cd godaemon && go test -race -count=1 ./...)
+    local pkgs="./..."
+    if [ -n "$files" ]; then
+        pkgs="$(printf '%s\n' "$files" | bash "$ROOT/scripts/check-go-affected.sh")"
+    fi
+    if [ -z "$pkgs" ]; then
+        echo "go: 改動沒有影響任何 Go 套件，略過 go test"
+        return 0
+    fi
+    mapfile -t targets <<<"$pkgs"
+    step "go: go test -race -count=1 ${targets[*]}"
+    (cd godaemon && go test -race -count=1 "${targets[@]}")
 }
 
 check_fmt() {
@@ -474,7 +484,7 @@ check_changed() {
         return
     fi
     if grep -qx ob <<<"$parts"; then check_ob; fi
-    if grep -qx go <<<"$parts"; then check_go; fi
+    if grep -qx go <<<"$parts"; then check_go strict "$files"; fi
     if grep -qx ops <<<"$parts"; then check_ops "$files"; fi
     if grep -qx web <<<"$parts"; then check_web; fi
     if grep -qx daemon <<<"$parts"; then
@@ -613,7 +623,7 @@ case "${1:-default}" in
             check_ops
         fi
         ;;
-    go) check_go "${2:-strict}" ;;
+    go) check_go "${2:-strict}" "${3:-}" ;;
     fmt) check_fmt ;;
     clippy) check_clippy ;;
     default) check_ob; check_ops; check_web; check_go lenient; check_daemon ;;
