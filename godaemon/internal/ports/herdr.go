@@ -30,6 +30,8 @@ type HerdrAgentInfo struct {
 	WorkspaceID string `json:"workspace_id"`
 	TabID       string `json:"tab_id"`
 	Status      string `json:"status"`
+
+	TerminalTitleStripped *string `json:"terminal_title_stripped,omitempty"`
 }
 
 type HerdrPaneRead struct {
