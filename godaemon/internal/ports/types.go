@@ -45,6 +45,10 @@ type HostFence struct {
 	Ticket     uint64
 }
 
+func (f HostFence) SameAuthority(other HostFence) bool {
+	return f.HostID == other.HostID && f.Generation == other.Generation
+}
+
 type Window struct {
 	UsedPct    float64 `json:"used_pct"`
 	ResetsAt   *string `json:"resets_at"`

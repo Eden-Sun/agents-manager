@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
 	"io/fs"
 	"path/filepath"
 	"strconv"
@@ -95,36 +96,12 @@ func sourceDocument(path, host, text string) string {
 	return fmt.Sprintf(sourceHeaderFormat, host, path, hex.EncodeToString(sum[:]), text)
 }
 
-func expandHome(value, home string) string {
-	out := value
-	if value == "~" {
-		out = home
-	} else if rest, ok := strings.CutPrefix(value, "~/"); ok {
-		out = home + "/" + rest
-	}
-	out = strings.ReplaceAll(out, "${HOME}", home)
-	var b strings.Builder
-	for i := 0; i < len(out); {
-		if strings.HasPrefix(out[i:], "$HOME") {
-			end := i + len("$HOME")
-			if end >= len(out) || !(out[end] == '_' || isLower(out[end]|0x20) || isDigit(out[end])) {
-				b.WriteString(home)
-				i = end
-				continue
-			}
-		}
-		b.WriteByte(out[i])
-		i++
-	}
-	return b.String()
-}
-
 func (d Deps) readLocalMD(ctx context.Context, file string) mdRead {
 	home, err := d.localHome(ctx)
 	if err != nil {
 		home = ""
 	}
-	path := expandHome(file, home)
+	path := config.ExpandHome(file, home)
 	data, err := d.FS.ReadFile(ctx, path, 0)
 	if err != nil {
 		return mdRead{err: errors.New(path + " 讀不到：" + rustio.Format(err))}
@@ -140,7 +117,7 @@ func (d Deps) readRemoteMD(ctx context.Context, h Host, file string) mdRead {
 	if err != nil {
 		return mdRead{err: errors.New(file + "（" + h.Name + "）：" + err.Error())}
 	}
-	path := expandHome(file, home)
+	path := config.ExpandHome(file, home)
 	script := "F=" + hosts.SHQuote(path) + "\nif [ -r \"$F\" ]; then printf 'AM_MD_OK\\n'; cat \"$F\"; else printf 'AM_MD_MISSING\\n'; fi\n"
 	out, err := d.sshExec(ctx, h, script)
 	if err != nil {

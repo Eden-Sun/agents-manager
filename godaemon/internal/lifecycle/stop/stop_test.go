@@ -465,3 +465,16 @@ func TestKeyFateTellsRefusedFromUnanswered(t *testing.T) {
 		t.Fatal("wrong key fate")
 	}
 }
+
+func TestAFencedRestartAcceptsACapturedTicketOnTheSameAuthority(t *testing.T) {
+	e := newEnv(t)
+	fence := ports.HostFence{HostID: "local", Generation: 1, Ticket: 7}
+	e.locked(func(g ports.BotLockGuard) {
+		if _, err := e.s.StopForRestartLocked(bg, g, &fence); err != nil {
+			t.Fatal(err)
+		}
+	})
+	if e.h.count("agent.send_keys:ctrl+c") == 0 {
+		t.Fatal("the ticket must not read as a repointed host", e.h.calls, e.state())
+	}
+}

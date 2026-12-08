@@ -198,7 +198,7 @@ type fakeHosts struct{ *portstest.FakeHostRuntime }
 
 func (h fakeHosts) RunIfCurrent(ctx context.Context, fence ports.HostFence, fn func(context.Context) error) (bool, error) {
 	now, err := h.CurrentFence(ctx, fence.HostID)
-	if err != nil || now == nil || *now != fence {
+	if err != nil || now == nil || !now.SameAuthority(fence) {
 		return false, nil
 	}
 	return true, fn(ctx)

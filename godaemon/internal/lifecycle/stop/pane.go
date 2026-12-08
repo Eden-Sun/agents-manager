@@ -31,7 +31,7 @@ func (c client) sendKeys(ctx context.Context, target string, keys ...string) err
 
 func (s *Service) current(ctx context.Context, fence ports.HostFence) bool {
 	now, err := s.d.Hosts.CurrentFence(ctx, fence.HostID)
-	return err == nil && now != nil && *now == fence
+	return err == nil && now != nil && now.SameAuthority(fence)
 }
 
 func noSession(run ports.RunID) *ports.LcError {

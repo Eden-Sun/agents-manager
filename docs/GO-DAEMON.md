@@ -199,11 +199,11 @@ Go 入口（`server.New`）對 Rust 的 URI 解析器不收的 request target �
 | `am_ports::Clock`＋`tokio::time::{sleep, Instant}` | `Clock`（`Now`/`NowUnixMS`/`MonoNow`/`Since`/`Sleep`/`After`/`NewTimer`） | `FakeClock` | `BlockUntilWaiters(n)`、`Advance`/`AdvanceWithWaiters` 依 deadline 逐一推進；`Stop`/`Reset` 清空通道舊值對齊 Go 1.27 |
 | `am_ports::DbContext`、`capabilities::Db` | `DBContext`（含 `IsShadow()`） | `FakeDBContext` | 區分 live 與 P3-0b `OpenShadowRW` |
 | `am_ports::BotLock`、`capabilities::BotLocks` | `BotLock`（`LockBot`、`TryLockBot`、`LockBotsInOrder`）、`BotLockGuard`（`BotID()`/`Held()`/`Unlock()`）、`BotLockSet`（`BotIDs()`/`Guard(bot)`/`Unlock()`） | `FakeBotLock` | 等鎖期間支援 `ctx.Done()` 取消；持鎖證明可型別傳遞 |
-| `capabilities::Cfg`（唯讀快照＋`[agents]` 熱重載） | `ConfigReader`（`Path`/`Snapshot`/`AgentsFresh`/`Identity`/`Host`，含 `AgentsConfig`/`CodexConfig`/`JudgeConfig`） | `FakeConfigReader` | 正式實作 `internal/config.Reader`（P3-0l，走 `ports.LocalFS` 只讀不寫檔）；寫入層延至 P3-5a。`IdentityInfo` 含 `Kind`／`Args`（P3-0i）；`config.IdentityCfg` 同步補 `Kind`／`Args`（P3-0i）；缺 `kind` 欄位（整段 `[[identities]]` 沒寫）與 Rust 一樣載入失敗，訊息 `parse <路徑>: missing field \`kind\``；`kind = ""` 兩邊都接受 |
+| `capabilities::Cfg`（唯讀快照＋`[agents]` 熱重載） | `ConfigReader`（`Path`/`Snapshot`/`AgentsFresh`/`Identity`/`Host`，含 `AgentsConfig`/`CodexConfig`/`JudgeConfig`） | `FakeConfigReader` | 正式實作 `internal/config.Reader`（P3-0l，走 `ports.LocalFS` 只讀不寫檔）；寫入層延至 P3-5a。`IdentityInfo` 含 `Kind`／`Args`；`[[identities]]` 缺 `name` 或 `kind` 欄位與 Rust 一樣載入失敗，訊息 `parse <路徑>: missing field \`name\``／`\`kind\``；空字串兩邊都接受 |
 | `am_ports::EventSink`、`capabilities::{Emit, BotStatusEmit}` | `EventSink` | `FakeEventSink` | unexported 欄位＋`EventsSnapshot()` |
 | `am_ports::TurnEvents` | `TurnEvents` | `FakeTurnEvents` | 內部回合完成／投遞事件 |
 | `am_ports::HostRuntime`、`capabilities::HerdrRoutes` | `HostRuntime` | `FakeHostRuntime` | `HostFence` 與 bot/run session 路由 |
-| `am_base::hosts::HostFence` 的權威查詢（`is_current`、`claim_publish`、`home_for_fence`） | `HostAuthority`（`IsCurrent`/`ClaimPublish`/`Home`）；`HostFence` 新增 `Ticket`（對照 Rust 的 ticket，只升不降） | `FakeHostAuthority` | `ClaimPublish` 須在持有被發布狀態的鎖內呼叫；`Home` 遠端讀不到就回錯，不借用本機 HOME（P3-0i） |
+| `am_base::hosts::HostManager` 的權威部分（`fence`、`is_current`、`claim_publish`、`home_for_fence`） | `HostAuthority`（`Fence`/`IsCurrent`/`ClaimPublish`/`Home`），正式實作 `internal/hostauth` | `FakeHostAuthority` | `Fence` 領號（`HostFence.Ticket`），`HostRuntime.CurrentFence` 不領號（`Ticket` 為 0，不能發布）；比較兩個 fence 的權威一律用 `SameAuthority`，不用 `==`。要發布觀測的呼叫端先 `Fence` 再量測，`ClaimPublish` 在持有被發布狀態的鎖內呼叫。號碼與已發布值每條連線各一份：重連沿用、換設定歸零。`Home` 遠端讀不到就回錯，不借用本機 HOME（P3-0i） |
 | `am_config::expand_home` | `config.ExpandHome`（`internal/config`，非 ports） | 純函式，表格測試 | `internal/api/lineage` 與 `internal/tools` 的私有副本已改用此函式（P3-0i）；`internal/tools` 的 `Identity` 改為 `config.IdentityCfg` 的別名，`Authority` 改用 `ports.HostAuthority`（錯誤視為非權威，fail closed） |
 | `internal/herdr` 實戰操作＋`events.subscribe` | `HerdrPort`、`HerdrSubscription`（pane/agent/workspace/tab/subscribe） | `FakeHerdrPort`、`FakeHerdrSubscription` | 支援畫面佇列（busy→idle）、錯誤佇列與鎖內有序 `CallLog` |
 | `am_ports::{RunPaneReader, StyledRunPaneReader}` | `RunPaneReader`、`StyledRunPaneReader` | `FakeRunPaneReader` | 支援佇列回傳純文字／ANSI 畫面 |
@@ -272,6 +272,12 @@ Go 入口（`server.New`）對 Rust 的 URI 解析器不收的 request target �
 - `FORK_LOCK` 與 `default_sync_lock` 之間目前沒有互相取用的路徑（已查 `fork.rs`、`default_session.rs`），兩者都在 bot 鎖之外。
 
 同一份行為規格由 `portstest.RunBotLockConformance` 驗證，`FakeBotLock` 與 `appstate.BotLocks` 都跑同一組測試（排序去重、失敗放鎖、ctx 取消、TryLock）。排序與去重在 `ports.AcquireBotLocksInOrder` 實作一次，兩邊共用。
+
+#### 主機 authority gate（`internal/hostauth`）
+
+每條連線一把 `sync.RWMutex`。`RunIfCurrent` 取讀側，`Apply`／`Remove`／`Reconnect` 取寫側。持 bot 鎖時可以取 gate；持 gate 時不得取 bot 鎖，也不得在 `BEGIN IMMEDIATE` 交易內等 gate。`Manager` 的表鎖是葉節點：持有時不做 I/O、不呼叫 hook（`Hooks.Replaced`／`Removed` 在兩把鎖都放開後呼叫）。
+
+`Manager` 只管權威：ssh master、ping 監督、`connected` 狀態與 `SessionForBot`／`SessionForRun`／`IsConnected` 屬接線單。接線時以 `Manager.Resolve`／`LocalGeneration` 組 `hostexec.Config`，再用 `SetExec` 交回。
 
 #### 葉節點鎖
 
@@ -601,7 +607,7 @@ Go 入口（`server.New`）對 Rust 的 URI 解析器不收的 request target �
 
 組裝端要提供（`stop.Deps`）：`Queue`（P3-2j）、`Runtime`（交接拒絕、背景工作數、preview、重啟中、nudge、reconcile）、`TurnSupport`（agy 忙碌與回音、codex 部分回覆、送達紀錄、閒置時間、transcript 路徑信任）、`APIBots`、`Hosts.RunIfCurrent`、`Trash`。正式的 `HerdrPort` 尚未實作，本套件還沒接線。
 
-接線單必須遵守（main 上還沒有 `RunIfCurrent` 的實作）：語意照 `HostManager::run_if_current`——整段回呼期間持有該連線 authority gate 的讀側，重設定／重連取寫側。回呼裡會呼叫 `CurrentFence`、`IsConnected`、`HerdrPort`（送 ctrl+c、收在飛回合時讀畫面），這些呼叫**不可以再取同一把 gate**：Go 的 `sync.RWMutex` 在有 writer 等待時巢狀 `RLock` 會死鎖。實作時附一條「回呼內讀 `CurrentFence`／`IsConnected`，同時有重設定在等寫側」的測試。
+`RunIfCurrent` 的實作在 `internal/hostauth`（P3-0i），語意照 `HostManager::run_if_current`——整段回呼期間持有該連線 authority gate 的讀側，重設定／重連取寫側。回呼裡會呼叫 `CurrentFence`、`IsConnected`、`HerdrPort`（送 ctrl+c、收在飛回合時讀畫面），這些呼叫**不可以再取同一把 gate**：Go 的 `sync.RWMutex` 在有 writer 等待時巢狀 `RLock` 會死鎖。接線單的 `IsConnected` 與 `HerdrPort` 同樣不得取 gate；回呼裡也不得再呼叫 `RunIfCurrent`、`Apply`、`Remove`、`Reconnect`。
 
 遠端 bot 目錄的回收（`am-base/remote_trash.rs::move_in`）在 `stop/remote_trash.go`：路徑只由遠端家目錄、實例根與通過 `ValidID` 的 bot id 組出，不收呼叫端給的路徑。`restore`／`gc` 尚未移植。
 

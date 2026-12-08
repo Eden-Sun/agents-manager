@@ -106,6 +106,7 @@ type HostRuntime interface {
 
 type HostAuthority interface {
 	ModeMarker
+	Fence(ctx context.Context, host HostID) (*HostFence, error)
 	IsCurrent(ctx context.Context, fence HostFence) (bool, error)
 	ClaimPublish(ctx context.Context, fence HostFence) (bool, error)
 	Home(ctx context.Context, fence HostFence) (string, error)

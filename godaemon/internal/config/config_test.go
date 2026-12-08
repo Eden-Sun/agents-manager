@@ -98,3 +98,14 @@ func TestLoadRejectsIdentityWithoutKindLikeRust(t *testing.T) {
 		t.Fatalf("error = %v, want missing field `kind` with the config path", err)
 	}
 }
+
+func TestParseRejectsIdentityWithoutNameLikeRust(t *testing.T) {
+	for _, body := range []string{"[[identities]]\nkind = \"claude\"\n", "[[identities]]\n"} {
+		if _, err := Parse([]byte(body)); err == nil || !strings.Contains(err.Error(), "missing field `name`") {
+			t.Fatalf("%q: %v", body, err)
+		}
+	}
+	if _, err := Parse([]byte("[[identities]]\nname = \"\"\nkind = \"\"\n")); err != nil {
+		t.Fatalf("explicit empty values are accepted: %v", err)
+	}
+}

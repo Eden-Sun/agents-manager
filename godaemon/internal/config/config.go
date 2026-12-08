@@ -258,15 +258,19 @@ func decode(raw []byte) (Config, error) {
 	if _, err := toml.Decode(string(raw), &cfg); err != nil {
 		return Config{}, err
 	}
-	var kinds struct {
+	var required struct {
 		Identities []struct {
+			Name *string `toml:"name"`
 			Kind *string `toml:"kind"`
 		} `toml:"identities"`
 	}
-	if _, err := toml.Decode(string(raw), &kinds); err != nil {
+	if _, err := toml.Decode(string(raw), &required); err != nil {
 		return Config{}, err
 	}
-	for _, id := range kinds.Identities {
+	for _, id := range required.Identities {
+		if id.Name == nil {
+			return Config{}, errors.New("missing field `name`")
+		}
 		if id.Kind == nil {
 			return Config{}, errors.New("missing field `kind`")
 		}

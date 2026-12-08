@@ -71,6 +71,10 @@ type fakeAuth struct {
 
 func (a *fakeAuth) PortMode() ports.Mode { return ports.ModeReplay }
 
+func (a *fakeAuth) Fence(_ context.Context, host ports.HostID) (*ports.HostFence, error) {
+	return &ports.HostFence{HostID: host, Generation: 1, Ticket: 1}, nil
+}
+
 func (a *fakeAuth) IsCurrent(_ context.Context, _ ports.HostFence) (bool, error) {
 	return a.current, nil
 }

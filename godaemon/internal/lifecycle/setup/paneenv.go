@@ -3,6 +3,7 @@ package setup
 import (
 	"context"
 	"errors"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
 	"strconv"
 	"strings"
 	"time"
@@ -54,7 +55,7 @@ func identityEntry(i tools.Identity, home string) (string, bool) {
 		if !ok {
 			continue
 		}
-		value := expandHome(raw, home)
+		value := config.ExpandHome(raw, home)
 		if value == "" {
 			continue
 		}
@@ -210,7 +211,7 @@ func (d Deps) PaneEnvForFence(ctx context.Context, bot db.Bot, host, runID, agen
 	if name := bot.Identity; name != nil && *name != "" {
 		if id, ok := tools.IdentityForHost(identities, *name); ok {
 			for k, v := range id.Env {
-				env[k] = expandHome(v, home)
+				env[k] = config.ExpandHome(v, home)
 			}
 			if bot.Kind == "agy" {
 				if err := tools.EnsureAgyShadowHome(ctx, d.Exec, h.Fence, id.Env, home); err != nil {
@@ -221,7 +222,7 @@ func (d Deps) PaneEnvForFence(ctx context.Context, bot db.Bot, host, runID, agen
 	}
 	env["AM_IDENTITIES"] = identitiesEnv(identities, home)
 	for k, v := range botEnv(bot) {
-		env[k] = expandHome(v, home)
+		env[k] = config.ExpandHome(v, home)
 	}
 	overlay, err := d.RoleOverlayEnv(ctx, bot)
 	if err != nil {
