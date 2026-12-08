@@ -7,7 +7,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"syscall"
 )
 
 const (
@@ -66,13 +65,13 @@ func appendEvent(dataDir string, ev remoteEvent) (recordOutcome, error) {
 	if err := os.Chmod(lock.Name(), 0o600); err != nil {
 		return recordIOError, err
 	}
-	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
-		if errors.Is(err, syscall.EWOULDBLOCK) {
+	if err := lockFile(lock, lockEX|lockNB); err != nil {
+		if errors.Is(err, errLockBusy) {
 			return recordLockBusy, nil
 		}
 		return recordIOError, err
 	}
-	defer func() { _ = syscall.Flock(int(lock.Fd()), syscall.LOCK_UN) }()
+	defer func() { _ = unlockFile(lock) }()
 	active := filepath.Join(dataDir, eventFile)
 	var cur int64
 	if st, err := os.Stat(active); err == nil {

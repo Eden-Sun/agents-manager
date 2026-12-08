@@ -7,6 +7,11 @@ import (
 	"unicode/utf8"
 )
 
+type Listing struct {
+	Dir   string
+	Files []map[string]any
+}
+
 const (
 	TTLSecs        = 3600
 	MaxEntries     = 300

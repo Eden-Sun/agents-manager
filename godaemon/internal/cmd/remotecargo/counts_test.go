@@ -3,7 +3,6 @@ package remotecargo
 import (
 	"os"
 	"path/filepath"
-	"syscall"
 	"testing"
 )
 
@@ -30,7 +29,7 @@ func lockedFile(t *testing.T, path string) *os.File {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = f.Close() })
-	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+	if err := lockFile(f, lockEX|lockNB); err != nil {
 		t.Fatal(err)
 	}
 	return f

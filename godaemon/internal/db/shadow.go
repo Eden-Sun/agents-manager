@@ -10,7 +10,6 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
-	"syscall"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/schemaguard"
 
@@ -104,7 +103,7 @@ func resolveShadowPath(shadowPath, liveDataDir string) (string, error) {
 	if !info.Mode().IsRegular() {
 		return "", fmt.Errorf("shadow 資料庫必須是一般檔案：%s", resolved)
 	}
-	if nlinkOf(info) != 1 {
+	if nlinkOf(resolved, info) != 1 {
 		return "", fmt.Errorf("shadow 資料庫有多個硬連結（Nlink≠1），拒絕：%s", resolved)
 	}
 	if !pathWithin(resolved, tmp) {
@@ -130,7 +129,7 @@ func resolveShadowPath(shadowPath, liveDataDir string) (string, error) {
 		if err != nil {
 			return "", fmt.Errorf("讀 shadow 旁檔 %s：%w", side, err)
 		}
-		if fi.Mode()&fs.ModeSymlink != 0 || nlinkOf(fi) != 1 {
+		if fi.Mode()&fs.ModeSymlink != 0 || nlinkOf(side, fi) != 1 {
 			return "", fmt.Errorf("shadow 旁檔是符號連結或有多個硬連結，拒絕：%s", side)
 		}
 	}
@@ -178,14 +177,6 @@ func defaultDataDirs() []string {
 		out = append(out, abs)
 	}
 	return out
-}
-
-func nlinkOf(fi os.FileInfo) uint64 {
-	st, ok := fi.Sys().(*syscall.Stat_t)
-	if !ok {
-		return 0
-	}
-	return uint64(st.Nlink)
 }
 
 func pathWithin(p, root string) bool {

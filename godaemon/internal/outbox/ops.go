@@ -1,3 +1,5 @@
+//go:build unix
+
 package outbox
 
 import (
@@ -10,11 +12,6 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"golang.org/x/sys/unix"
 )
-
-type Listing struct {
-	Dir   string
-	Files []map[string]any
-}
 
 func ListLocal(dataDir, botID string, now int64) (Listing, bool) {
 	dir, ok := DirFor(dataDir, botID)

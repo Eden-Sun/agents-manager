@@ -18,7 +18,7 @@ run_check() {
 }
 
 run_check go
-want=$'go vet ./...\nstaticcheck ./...\nexhaustive ./...\ngo test -race -count=1 ./...'
+want=$'go vet ./...\nstaticcheck ./...\nexhaustive ./...\ngo build ./...\ngo vet ./...\ngo build ./...\ngo vet ./...\ngo build ./...\ngo vet ./...\ngo test -race -count=1 ./...'
 got="$(cat "$tmp/calls.log")"
 if [ "$got" != "$want" ]; then
     printf 'FAIL: check.sh go 的呼叫順序不對：\n%s\n' "$got" >&2

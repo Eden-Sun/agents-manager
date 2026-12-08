@@ -5,7 +5,6 @@ import (
 	"io"
 	"os"
 	"os/exec"
-	"syscall"
 )
 
 type osStarter struct{}
@@ -17,7 +16,7 @@ func (osStarter) Start(c command) (process, error) {
 	}
 	cmd.Dir = c.Dir
 	if c.NewGroup {
-		cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+		cmd.SysProcAttr = groupAttr()
 	}
 	stdin, err := cmd.StdinPipe()
 	if err != nil {

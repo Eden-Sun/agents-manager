@@ -393,6 +393,10 @@ check_go() {
     (cd godaemon && staticcheck ./...)
     step "go: exhaustive ./..."
     (cd godaemon && exhaustive ./...)
+    for goos in linux darwin windows; do
+        step "go: GOOS=${goos} CGO_ENABLED=0 go build ./... 與 go vet ./..."
+        (cd godaemon && GOOS="$goos" CGO_ENABLED=0 go build ./... && GOOS="$goos" CGO_ENABLED=0 go vet ./...)
+    done
     step "go: go test -race ./..."
     (cd godaemon && go test -race -count=1 ./...)
 }

@@ -8,7 +8,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"syscall"
 )
 
 const (
@@ -31,7 +30,7 @@ type runGuard struct {
 }
 
 func flockNB(f *os.File, op int) bool {
-	return syscall.Flock(int(f.Fd()), op|syscall.LOCK_NB) == nil
+	return lockFile(f, op|lockNB) == nil
 }
 
 func isAlnumOnly(s string) bool {
@@ -52,7 +51,7 @@ func startRun(w io.Writer, dataDir, callID string, args []string) *runGuard {
 	if err != nil {
 		return nil
 	}
-	if !flockNB(f, syscall.LOCK_EX) {
+	if !flockNB(f, lockEX) {
 		_ = f.Close()
 		_ = os.Remove(tmp)
 		return nil
@@ -99,7 +98,7 @@ func (g *runGuard) close() {
 		return
 	}
 	_ = os.Remove(g.path)
-	_ = syscall.Flock(int(g.file.Fd()), syscall.LOCK_UN)
+	_ = unlockFile(g.file)
 	_ = g.file.Close()
 }
 
@@ -118,7 +117,7 @@ func listRuns(dataDir string) []remoteRun {
 		if err != nil {
 			continue
 		}
-		if flockNB(f, syscall.LOCK_SH) {
+		if flockNB(f, lockSH) {
 			_ = f.Close()
 			_ = os.Remove(path)
 			continue
