@@ -708,7 +708,7 @@ OOXML 與 multipart 各以 Rust 原函式（直接編譯 `portal_ooxml.rs`、`mu
 2. 登入畫面與 Grok 的 `to_ascii_lowercase` 一致，只轉 ASCII 大寫。
 3. 閏秒、西元萬年等現實不會出現的時間輸入不特別處理（`parseUTC` 取 `rstime` 的瞬時值）。
 
-遠端批次腳本的位元組比對：`testdata/remote_batch_{mixed,force,quoting,empty}.sh` 由 Rust oracle 產生。oracle 是 `claude_login_expiry.rs` 的 `build_remote_batch_script` 原文（僅把 `crate::hosts::sh_quote` 換成同內容的本地 `sh_quote`，即 `am_base::hosts::sh_quote` 的 `'…'` 與 `'\''` 規則），存於 `testdata/remote_batch_oracle.rs.txt`。重產方式：複製為 `.rs`，`rustc -O` 編譯後以 `./oracle <no|force> <帳號> <目錄> <上次mtime> …` 印出（`mtime` 留空表示無）。
+遠端批次腳本的位元組比對：`claudeexpiry_script_test.go` 每次測試時直接讀 `daemon/src/runners/claude_login_expiry.rs` 的 `build_remote_batch_script`，抽出字面值（Rust 普通字串，`\` 續行吃掉後續空白、解碼 `\n` `\t` `\r` `\\` `\'` `\"` `\0`，遇到其他跳脫即失敗），並檢查函式形狀（`String::from("set --")`、`script.push('\n')`）；`sh_quote` 讀 `crates/am-base/src/hosts.rs` 的函式本體逐字比對。兩個 Rust 來源已登錄 `scripts/ci-rules.tsv`（go 觸發）。不另存快照。
 
 未移植（後續單）：`quota.rs`（撞限判定 `try_limit_hit_for_bot`、`limit_hits_for_bots`、`refresh_codex*`、`spawn_codex_poller`；需 App、DB、hosts、herdr）、`quota_claude.rs`（`refresh_claude`、`force_probe`、probe 工作區，需 herdr probe 地基）、`quota_grok.rs` 的 `refresh_grok*` 與 `spawn_grok_poller`、`quota_agy.rs` 的 refresh／登出／backoff map／identity 探測（需 tools 偵測與 hosts fence）、`reset_credit::redeem`（需 `codex_rpc_in` 與 quota 刷新）、`reset_credit::held_codex_bots`（DB）、`claude_login_expiry::read_local_expiry` 與 `refresh_host*`（LocalFS／HostExec 與 fence）、`agy_kickstart` 的 DB（`claim`、`settle`、`prune`、`migrate`）與 `tick_host`／`run_one`、`login_assist`（需 lcaux 與 pane 讀取）、`identity_env`（待 `config.expand_home` 與 `tools.valid_env_name` 的共用版）。
 
