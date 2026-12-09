@@ -153,6 +153,11 @@ type Miss struct {
 	Message string
 }
 
+func (m Miss) Error() string {
+	_, msg := m.Describe()
+	return msg
+}
+
 func (m Miss) Describe() (bool, string) {
 	switch m.Kind {
 	case MissAuth:

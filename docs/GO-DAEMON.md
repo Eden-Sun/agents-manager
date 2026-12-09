@@ -1191,14 +1191,51 @@ Rust 測試（`am-base` 的 `models.daemon-tests-tests.rs` 與 `runners/models.r
 - `ClearLimitHitForBot`、`ClearLimitHitForBotIfOlderThan` 對齊 Rust：judge `NoteCleared` 失敗時 `slog.Warn` 後仍回成功（Rust `note_cleared` 內部吞錯）；error 只代表清除前讀主機或身份失敗（此時什麼都沒清）。
 - `LoginExpiry` 的依賴全部由組裝端注入：`ExpiryFences`（`hostauth.Manager` 的 `Fence`／`IsCurrent`／`Home`）、`HostChangedEmitter`、`LoginExpiryPush`（webpush）、`Dirs`（claude 身份目錄）、`Detected`（tools 偵測到的 `loginExpiresAt`）。組裝端尚未接上，故 `RefreshHost*` 目前沒有呼叫者。
 - `host_changed` 的完整酬載（herdr 版本、tools／identities JSON、baseline、`claude_login_expires_at`）在 Go 尚未組裝；注入的 `HostChangedEmitter` 承擔這一段，未接前不得以 nil 代替。
-- `invalidate_host` 未移植（呼叫端尚無）。
+- `invalidate_host`：已於第五段移植為 `LoginExpiry.InvalidateHost`（呼叫端尚無）。
 - 以上函式目前只提供元件，尚未接到 daemon 啟動路徑或 runner 迴圈。
 
 未移植（擋在哪寫明）：
 
 - `held_codex_bots` 接 `annotate_held_bots`（額度格的 `held_bots`）與 `resume_held_bots`（佇列喚醒）：未接。
-- `agy_kickstart::tick_host`、`run_one`、`attempt_once`、`store_reading`、`pane_kick`：未做。依賴 agy 身份探測（tools）、herdr pane 送出、models 快取（`pick_model`）與 webpush 公告。
+- `agy_kickstart::tick_host`、`run_one`、`attempt_once`：已於第五段移植（見下）。
 - 測試對照：`reports/go-p3-4k-test-mapping.tsv`。
+
+### P3-4k 第五段：agy 7d kick-start 執行（`agykickstart_run.go`，同套件）
+
+第五段（#2450）把 `runners/agy_kickstart.rs` 的執行迴圈接到 Go：`TickHost`、`runOne`、`attemptOnce`、`storeReading`、`heldBots`、`pickModel`、`announceDone`、`announceFailed`，以及 `Tick`（先清理舊列再逐台主機跑）。純判定與 DB 已在前段（`StepKickstart`、`ClaimKickstart`…）。
+
+| Rust | Go | 說明 |
+|---|---|---|
+| `tick_host` | `AgyKickstart.TickHost` | fence → 偏好（kind／身分停用、kick 停用）→ `CachedPath` → `Home` → 逐個 agy 身分：`IsCurrent`、登出即清 armed、`StepKickstart`、Idle／Arm／Attempt |
+| `run_one` | `runOne` | `claim` 成功才嘗試；done → settle `done`、清 armed、通知；失敗 → `failed`（auth 或第 3 次）或 `pending`，只有 failed 才通知 |
+| `attempt_once` | `attemptOnce` | 取 `host#agy` 探測鎖 → 探測 → `storeReading` → 確認重置 → 有 held 工作則 `FlushQueued` 並回 released，否則 kick（本機 `LocalKick`、遠端 `PaneKick`）→ 第二次探測（失敗忽略） |
+| `store_reading`、`held_bots`、`pick_model` | 同名方法 | `held_bots` 讀 DB；`pick_model` 用 `runaux.CacheKey` 查 models 快取（與 Rust `models::cached` 相同的 key 格式），有 `-low` flash 取 low |
+| `announce_done`、`announce_failed` | 同名方法 | 事件與推播文字照 Rust；`next_reset` 缺時為 nil |
+| `Miss`／`Done` | `Miss`（實作 `error`）、`KickDone` | `missOf` 把 `ProbeFail` 轉為 Miss，同 Rust `From<ProbeFail>` |
+| `invalidate_host`（claude 到期快取） | `LoginExpiry.InvalidateHost` | 刪除該主機快取（`checked` 與帳號快取） |
+
+注入的小介面（組裝端實作，命名照 Rust 函式）：
+
+- `HostFences`（與第四段共用）：`Fence`、`IsCurrent`、`Home`。
+- `KickTools`：`CachedPath`（`tools::cached_path`）、`Identities`（`identities_for_host` 中的 agy 身分）、`LoggedOut`（`logged_in == Some(false)`）。
+- `KickProbes`：`IdentityProbe`（`runners::quota_agy::identity_probe`，回 `ProbeFail` 或 `[]KeyedQuota`）、`LocalKick`、`PaneKick`（`quota_agy::kick_script_with_env`、`pane_kick_command`、`kick_outcome`，與 `quota_claude::run_marked_pane`）。
+- `KickQuotas`：`Get`（讀取）、`SetFenced`（`quota::set_fenced`，fence 轉為 `qm.Fence{Host, Generation}`）。
+- `KickNotifier`：`Emit`（`app.emit("agy_kickstart")`）、`Push`（`webpush::spawn_agy_kickstart_push`）、`FlushQueued`（`schedule_flush_queued`）。
+- `ModelSnapshots`：models 快取的 `Get`（`runaux.ModelsCache` 已滿足）。
+- `ProbeLocks`：`quota::probe_lock`（Go 尚無探測鎖表，由組裝端提供）。
+- `KickStore`：`Read`／`Write`，`*db.CoreStore` 滿足。
+
+已知差異（刻意與 Rust 不同）：
+
+- 偏好讀取失敗時，Go 略過整台主機並 warn（fail closed）。Rust 的 `disabled_identities`、`agy_kickstart_disabled_identities` 失敗時退回空清單，等於把使用者停用的身分也拿去 kick。`kind_disabled` 失敗時 Rust 視為未停用。Go 改為不探測、不 kick，直到下一輪讀得到為止。
+- `held_bots` 讀取失敗時與 Rust 相同：warn 並視為無 held 工作（照常 kick）。
+
+未移植（擋在哪寫明）：
+
+- 注入的 `IdentityProbe`、`LocalKick`、`PaneKick` 的真實實作尚未存在：`identity_probe` 的 agy 探測與解析、`kick_script_with_env`、`pane_kick_command`、`kick_outcome`、`ProbeFail` 的產生、`run_marked_pane`。Go 目前只有 `tools.IdentityProbeSh`。
+- 週期迴圈（Rust `spawn_agy_kickstart`，`background_loop::spawn_periodic`）與 `pollable_hosts` 的組裝端尚未接；`Tick` 只是函式。
+- `identity_env`（quota_agy）已移植為 `identityEnv`（`agykickstart_run.go`，與 Rust 同樣過濾 `valid_env_name` 並展開 `~`）；Go 端 quota_agy 的其他部分仍未移植。
+- 測試對照：Rust 的 `agy_kickstart.rs` 測試全部是純函式或 DB 測試（已在前段），`tick_host`、`run_one`、`attempt_once` 在 Rust 沒有執行層測試；Go 的執行層測試（`agykickstart_run_test.go`）為新增，對照表標為 go_only。
 
 ## P3 turn 狀態轉移與世代圍籬（P3-0o，`internal/lifecycle/{turnctl,fence}`）
 

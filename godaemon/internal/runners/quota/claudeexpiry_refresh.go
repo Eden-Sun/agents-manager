@@ -13,7 +13,7 @@ import (
 
 const expiryRemoteExecTimeout = 10 * time.Second
 
-type ExpiryFences interface {
+type HostFences interface {
 	Fence(ctx context.Context, host ports.HostID) (*ports.HostFence, error)
 	IsCurrent(ctx context.Context, fence ports.HostFence) (bool, error)
 	Home(ctx context.Context, fence ports.HostFence) (string, error)
@@ -29,7 +29,7 @@ type HostChangedEmitter interface {
 }
 
 type ExpiryDeps struct {
-	Fences   ExpiryFences
+	Fences   HostFences
 	FS       ports.LocalFS
 	Exec     ports.HostExecPort
 	Clock    ports.Clock
@@ -78,6 +78,12 @@ func (l *LoginExpiry) touch(host string) {
 	c := l.cacheLocked(host)
 	c.checked = true
 	c.checkedAt = l.d.Clock.MonoNow()
+}
+
+func (l *LoginExpiry) InvalidateHost(host string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	delete(l.caches, host)
 }
 
 func (l *LoginExpiry) RefreshHostIfDue(ctx context.Context, host string) {
