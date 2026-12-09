@@ -3,6 +3,7 @@ package runner
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/apibot/anthropic"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/apibot/core"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 )
 
 var codec = anthropic.Codec{}
@@ -370,5 +372,56 @@ func TestJournalFailureCodesAreStableAndOnlyWriteFailureSaysJournal(t *testing.T
 	}
 	if core.FailureExplanation(FailDBWriteFailed.Reason()) != "對話狀態無法寫入，已停止。" {
 		t.Fatal("write failure text")
+	}
+}
+
+var allJournalFailures = []JournalFailure{
+	FailCheckpointProviderMismatch, FailCheckpointSerialize, FailCheckpointTooLarge, FailPendingStateChanged,
+	FailEncodeFailed, FailInvalidQuote, FailAttemptExists, FailResponseTransitionMismatch,
+	FailFenceMismatch, FailStaleRevision, FailRefused, FailDBWriteFailed,
+}
+
+func TestEveryJournalFailureHasAHumanMessageAndOnlyAWriteFailureSaysStateUnwritable(t *testing.T) {
+	for _, f := range allJournalFailures {
+		msg := core.FailureExplanation(f.Reason())
+		if msg == "原因未知。" {
+			t.Fatalf("%s has no message", f)
+		}
+		if strings.Contains(msg, "對話狀態無法寫入") != (f == FailDBWriteFailed) {
+			t.Fatalf("%s: %s", f, msg)
+		}
+	}
+}
+
+func TestDBErrorsAreClassifiedSoOnlyRealWriteFailuresAreDBWriteFailed(t *testing.T) {
+	if dbFailure(db.ErrStaleRevision) != FailStaleRevision {
+		t.Fatal("stale revision")
+	}
+	if dbFailure(&db.StaleFence{}) != FailFenceMismatch {
+		t.Fatal("stale fence")
+	}
+	if dbFailure(fmt.Errorf("checkpoint cas: %w", db.ErrStaleRevision)) != FailStaleRevision {
+		t.Fatal("wrapped stale revision")
+	}
+	if dbFailure(errors.New("disk I/O error")) != FailDBWriteFailed {
+		t.Fatal("other errors")
+	}
+}
+
+type failingJournal struct{ f JournalFailure }
+
+func (j failingJournal) Save(context.Context, *core.State) error { return j.f }
+
+func TestInjectedJournalFailuresKeepTheirReasonAndPoisonTheState(t *testing.T) {
+	for _, f := range allJournalFailures {
+		s := core.State{}
+		err := checkpoint(context.Background(), failingJournal{f}, &s)
+		var re *RunError
+		if !errors.As(err, &re) || re.Kind != ErrJournal || re.Journal != f {
+			t.Fatalf("%s: %v", f, err)
+		}
+		if !s.APIPending {
+			t.Fatalf("%s: the in-memory transcript must not be reusable", f)
+		}
 	}
 }

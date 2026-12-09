@@ -292,6 +292,8 @@ func StoreDurableAfterJoin(ctx context.Context, store *db.CoreStore, key TurnKey
 				return Outcome{Committed: probe.Committed}, nil
 			}
 			return Outcome{}, ErrAmbiguous
+		case core.ReceiptPending:
+			item = stored.Item
 		default:
 			item = stored.Item
 		}

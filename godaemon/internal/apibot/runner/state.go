@@ -60,7 +60,7 @@ func DecodeState(value map[string]any) (core.State, error) {
 		return core.State{}, err
 	}
 	var w stateWire
-	if err := serdejson.UnmarshalStringWithOptions(raw, &w, serdejson.UnmarshalOptions{DenyUnknownFields: true}); err != nil {
+	if err := serdejson.UnmarshalStringWithOptions(raw, &w, serdejson.UnmarshalOptions{}); err != nil {
 		return core.State{}, err
 	}
 	ids := make(map[string]struct{}, len(w.CompletedToolIDs))
