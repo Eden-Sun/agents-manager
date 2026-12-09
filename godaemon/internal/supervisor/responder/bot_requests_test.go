@@ -299,7 +299,9 @@ func TestTheSameWordsAfterTheFirstWasHandledAreANewRequest(t *testing.T) {
 	if again["duplicate"] != true || again["inbox_event_id"] != first["inbox_event_id"] {
 		t.Fatalf("還沒處理：逾時重跑的 shim 不變成兩件事：%v", again)
 	}
-	exec(t, ctx, s, "UPDATE supervisor_inbox SET state='handled' WHERE id=?", first["inbox_event_id"])
+	if out, err := store.AckRole(ctx, s, first["inbox_event_id"].(string), store.RoleResponder, true); err != nil || out.Kind != store.AckAcked {
+		t.Fatalf("ack: %v %v", out, err)
+	}
 	after, err := Intercept(ctx, s, nil, in)
 	if err != nil {
 		t.Fatal(err)
