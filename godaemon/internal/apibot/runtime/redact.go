@@ -140,3 +140,39 @@ func (a APIBots) String() string { return "APIBots(<runtime>)" }
 func (a APIBots) GoString() string { return "runtime.APIBots(<runtime>)" }
 
 func (a APIBots) LogValue() slog.Value { return slog.StringValue("APIBots(<runtime>)") }
+
+func (o CompletionOwner) String() string { return "CompletionOwner(<private>)" }
+
+func (o CompletionOwner) GoString() string { return "runtime.CompletionOwner(<private>)" }
+
+func (o CompletionOwner) LogValue() slog.Value { return slog.StringValue(o.String()) }
+
+func (s DBCompletionStore) String() string { return "DBCompletionStore(<store>)" }
+
+func (s DBCompletionStore) GoString() string { return "runtime.DBCompletionStore(<store>)" }
+
+func (s DBCompletionStore) LogValue() slog.Value { return slog.StringValue(s.String()) }
+
+func (e OwnerEnv) String() string { return "OwnerEnv(<ports>)" }
+
+func (e OwnerEnv) GoString() string { return "runtime.OwnerEnv(<ports>)" }
+
+func (e OwnerEnv) LogValue() slog.Value { return slog.StringValue(e.String()) }
+
+func (c SessionCommit) String() string { return "SessionCommit(<ids>)" }
+
+func (c SessionCommit) GoString() string { return "runtime.SessionCommit(<ids>)" }
+
+func (c SessionCommit) LogValue() slog.Value { return slog.StringValue(c.String()) }
+
+func (s Settled) String() string { return "Settled { published: " + fmt.Sprint(s.Published) + " }" }
+
+func (s Settled) GoString() string { return "runtime." + s.String() }
+
+func (s Settled) LogValue() slog.Value { return slog.StringValue(s.String()) }
+
+func (h SettleHooks) String() string { return "SettleHooks(<hooks>)" }
+
+func (h SettleHooks) GoString() string { return "runtime.SettleHooks(<hooks>)" }
+
+func (h SettleHooks) LogValue() slog.Value { return slog.StringValue(h.String()) }

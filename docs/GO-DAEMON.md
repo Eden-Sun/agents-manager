@@ -1860,3 +1860,11 @@ Rust `api_bot` 的 `runner`、`adapter`、`completion`、`sweeper` 移植。Rust
 - 原因字串一律由 `core.FormatHTTPFailureReason`／`FormatStreamAbortReason`／固定代碼組成，不用 `err.Error()`；外來錯誤一律是 `api_invalid_request`。
 - shortcut：身分標記用 `*tag`（非零大小，指標相等才代表同一筆 control；零大小型別的指標可能相等）；`Install` 目前把 `OnJoined` 當成 completion owner 與 session cursor 發佈的唯一掛鉤，真正的 settle 迴圈在第二段。
 - 尚未移植：`spawn_with_dependencies_body`、`production_dependencies`、`settle_joined_completion`（含 backoff／fence／probe）、`restore_startup_cursor_body`、`startup_recovery`／`startup_abandonment`／`startup_history`、`native_start`／`native_prompt`／`native_resume`／`same_run`／`explicit_retirement`。逐條 Rust 測試的狀態見 `reports/go-p3-4f-test-mapping.tsv`（`PENDING segN` 為待移植）。
+
+### P3-4f 第二段：完成結算（#2482）
+
+- `Runtime.Settle`＝`settle_joined_completion`：每圈先取 run admission 鎖再儲存；`ErrRetryable` 只在 owner 已不在時結束（`retireStale`）；`ErrAmbiguous` 走 probe（Applied→取得 commit、Pending→重試儲存、Stale→fence 後結束、其他→只讀輪詢直到有證明，不再重新儲存）。退避 25 ms ×3 次後 1 s 起倍增、上限 30 s，shutdown 或 ctx 取消立即結束，且等待期間不持任何鎖。
+- 最終文字超過 `MaxTextBytes` 時不進儲存（fail closed）；非 Completed、或沒有文字一律存失敗收據。
+- `OwnerOnJoined` 是 `own_ticket_inner` 的結算後段：取 note、結算、發 message／turn 事件、狀態回 idle、依序補 compaction／模型切換／失敗／上限／時限通知；只有「乾淨 join＋游標已發佈＋非 shutdown」才回 `Finalized`。`PublishOnlyOnJoined` 對應沒有 owner 的路徑（只發佈 session 游標）。
+- 儲存層以 `CompletionStore` 介面注入（`DBCompletionStore` 為正式實作），測試用腳本化假實作注入 Retryable／Ambiguous／probe 序列。
+- 最終文字通道必須由 runner 任務關閉或送出，owner 才不會卡住；這個約束留給 spawn 主體段落。
