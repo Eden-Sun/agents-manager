@@ -19,6 +19,7 @@ type FileInstance struct {
 
 type FileStat struct {
 	Len      int64
+	Mode     fs.FileMode
 	Instance FileInstance
 	Mtime    FileTime
 	Ctime    FileTime

@@ -32,16 +32,24 @@ func (s Store) ReadKey(ctx context.Context, path string) (string, error) {
 		return "", errors.New("key_file 未設定")
 	}
 	path = config.ExpandHome(path, os.Getenv("HOME"))
-	info, err := s.Files.Stat(ctx, path)
+	h, err := s.Files.OpenFollow(ctx, path)
 	if err != nil {
 		return "", fmt.Errorf("key file unreadable: %w", err)
 	}
-	if runtime.GOOS != "windows" && info.Mode().Perm()&0o077 != 0 {
+	defer h.Close()
+	st, err := h.Stat(ctx)
+	if err != nil {
+		return "", fmt.Errorf("key file unreadable: %w", err)
+	}
+	if runtime.GOOS != "windows" && st.Mode.Perm()&0o077 != 0 {
 		return "", errors.New("key file is readable by others; chmod 600 it")
 	}
-	raw, err := s.Files.ReadFile(ctx, path, maxKeyBytes)
+	raw, err := h.ReadAt(ctx, 0, maxKeyBytes+1)
 	if err != nil {
 		return "", fmt.Errorf("key file unreadable: %w", err)
+	}
+	if len(raw) > maxKeyBytes {
+		return "", errors.New("key file is too large")
 	}
 	key := strings.TrimSpace(string(raw))
 	if key == "" {
