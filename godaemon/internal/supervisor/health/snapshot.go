@@ -2,6 +2,7 @@ package health
 
 import (
 	"context"
+	"encoding/json"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 )
@@ -49,6 +50,25 @@ func stringOr(m map[string]any, key, def string) string {
 	return def
 }
 
+func wakePendingCount(v any) int64 {
+	switch n := v.(type) {
+	case float64:
+		return int64(n)
+	case int64:
+		return n
+	case int:
+		return int64(n)
+	case json.Number:
+		if i, err := n.Int64(); err == nil {
+			return i
+		}
+		if f, err := n.Float64(); err == nil {
+			return int64(f)
+		}
+	}
+	return 0
+}
+
 func BuildSnapshot(in SnapshotInput) map[string]any {
 	supervisorStatus := stringOr(in.Supervisor, "status", "unknown")
 	managerSeverity := "healthy"
@@ -64,9 +84,7 @@ func BuildSnapshot(in SnapshotInput) map[string]any {
 	if r, ok := responder["unavailable_reason"].(string); ok {
 		view.Reason = &r
 	}
-	if w, ok := responder["wake_pending"].(float64); ok {
-		view.WakePending = int64(w)
-	}
+	view.WakePending = wakePendingCount(responder["wake_pending"])
 	if d, ok := responder["desired_running"].(bool); ok {
 		view.DesiredRunning = d
 	}
