@@ -13,7 +13,7 @@ func TestMessageStringShowsShapeNotContent(t *testing.T) {
 		t.Fatalf("got %s\nwant %s", got, want)
 	}
 	esc := Message{Role: `q"\`, Content: "hi"}
-	if got := esc.String(); got != `Message { role: "q\"\\", content: <str len=2> }` {
+	if got := esc.String(); got != `Message { role: <len=3>, content: <str len=2> }` {
 		t.Fatalf("escape: %s", got)
 	}
 }

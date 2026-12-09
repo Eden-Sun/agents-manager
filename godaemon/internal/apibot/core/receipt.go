@@ -85,7 +85,7 @@ type Payload struct {
 }
 
 func (p Payload) String() string {
-	return fmt.Sprintf(`Payload { outcome: %s, text: "[redacted]" }`, p.outcome.variant())
+	return fmt.Sprintf(`Payload { outcome: %s, text: "[redacted]" }`, SafeLabel(p.outcome.variant()))
 }
 
 func (p Payload) GoString() string {

@@ -357,9 +357,9 @@ func (r *OpenAiRequest) Hash() string            { return r.hash }
 func (r *OpenAiRequest) Speed() string           { return serviceTier }
 func (r *OpenAiRequest) Model() string           { return r.model }
 func (r *OpenAiRequest) InputTokenBound() uint64 { return r.inputBound }
-func (r *OpenAiRequest) String() string          { return "<private>" }
-func (r *OpenAiRequest) GoString() string        { return "<private>" }
-func (r *OpenAiRequest) LogValue() slog.Value    { return slog.StringValue("<private>") }
+func (r OpenAiRequest) String() string           { return "<private>" }
+func (r OpenAiRequest) GoString() string         { return "<private>" }
+func (r OpenAiRequest) LogValue() slog.Value     { return slog.StringValue("<private>") }
 
 func openAiRequestOf(req core.QuotedRequest) (*OpenAiRequest, error) {
 	if req == nil {
@@ -651,6 +651,24 @@ func (e *ProviderInitError) Reason() string {
 		return "init_error"
 	}
 }
+
+func (e ProviderInitError) String() string {
+	return fmt.Sprintf("ProviderInitError { kind: %d, reason: %s, model: %s, effort: %s }",
+		e.Kind, e.Reason(), core.SafeLabel(e.Model), core.SafeLabel(e.Effort))
+}
+
+func (e ProviderInitError) GoString() string { return "openai." + e.String() }
+
+func (e ProviderInitError) LogValue() slog.Value { return slog.StringValue(e.String()) }
+
+func (p OpenAiProvider) String() string {
+	return fmt.Sprintf("OpenAiProvider { model: %s, effort: %s, max_output_tokens: %d }",
+		core.SafeLabel(p.model), core.SafeLabel(p.effort), p.maxOutputTokens)
+}
+
+func (p OpenAiProvider) GoString() string { return "openai." + p.String() }
+
+func (p OpenAiProvider) LogValue() slog.Value { return slog.StringValue(p.String()) }
 
 func (e *ProviderInitError) Error() string {
 	return e.Reason()

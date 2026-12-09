@@ -75,19 +75,19 @@ type APIError struct {
 	Detail         string
 }
 
-func (e *APIError) Error() string {
+func (e APIError) Error() string {
 	switch e.Code {
 	case CodeHTTP:
-		return fmt.Sprintf("Http { status: %d, kind: %s, message: %s, request_id: %s }", e.Status, optDebug(e.Kind), optDebug(e.Message), optDebug(e.RequestID))
+		return fmt.Sprintf("Http { status: %d, kind: %s, message: %s, request_id: %s }", e.Status, optLabel(e.Kind), optLen(e.Message), optLabel(e.RequestID))
 	case CodeStreamAborted:
-		return fmt.Sprintf("StreamAborted { kind: %s, message: %s }", optDebug(e.Kind), optDebug(e.Message))
+		return fmt.Sprintf("StreamAborted { kind: %s, message: %s }", optLabel(e.Kind), optLen(e.Message))
 	case CodeRateLimited:
 		if e.RetryAfterSecs != nil {
 			return fmt.Sprintf("RateLimited { retry_after_secs: Some(%d) }", *e.RetryAfterSecs)
 		}
 		return "RateLimited { retry_after_secs: None }"
 	case CodeInvalidResponseDetail:
-		return "InvalidResponseDetail(" + RustStrDebug(e.Detail) + ")"
+		return fmt.Sprintf("InvalidResponseDetail(<len=%d>)", len(e.Detail))
 	case CodeInvalidRequest, CodeCancelled, CodeTimeout, CodeTransportUnknown, CodeTooLarge, CodeInvalidResponse:
 		return errorCodeNames[e.Code]
 	default:
@@ -95,12 +95,21 @@ func (e *APIError) Error() string {
 	}
 }
 
-func optDebug(s *string) string {
+func optLabel(s *string) string {
 	if s == nil {
 		return "None"
 	}
-	return "Some(" + RustStrDebug(*s) + ")"
+	return "Some(" + SafeLabel(*s) + ")"
 }
+
+func optLen(s *string) string {
+	if s == nil {
+		return "None"
+	}
+	return fmt.Sprintf("Some(<len=%d>)", len(*s))
+}
+
+func (e APIError) GoString() string { return "core.APIError(" + e.Error() + ")" }
 
 type liveHTTP struct{ *http.Transport }
 
@@ -149,4 +158,4 @@ func (liveClock) NewTimer(d time.Duration) ports.Timer   { return liveTimer{t: t
 
 func NewLiveClock() ports.Clock { return liveClock{} }
 
-func (e *APIError) LogValue() slog.Value { return slog.StringValue(e.Error()) }
+func (e APIError) LogValue() slog.Value { return slog.StringValue(e.Error()) }

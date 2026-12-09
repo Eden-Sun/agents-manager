@@ -34,7 +34,7 @@ func EndpointOrigin(endpoint string) string {
 	return u.Scheme + "://" + u.Host
 }
 
-func RustStrDebug(s string) string {
+func rustStrDebug(s string) string {
 	var b strings.Builder
 	b.WriteByte('"')
 	for _, c := range s {

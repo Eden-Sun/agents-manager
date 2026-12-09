@@ -98,8 +98,8 @@ func TestA401ThatEchoesTheKeyLeaksItIntoNeitherLogNorError(t *testing.T) {
 	if strings.Contains(logs, leakSentinelKey) {
 		t.Fatalf("logs leaked key: %s", logs)
 	}
-	if !strings.Contains(shown, "redacted") {
-		t.Fatalf("expected redacted marker in error: %s", shown)
+	if !strings.Contains(shown, "message: Some(<len=") {
+		t.Fatalf("expected the upstream message to be reported by length only: %s", shown)
 	}
 }
 

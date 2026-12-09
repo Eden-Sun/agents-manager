@@ -2,9 +2,13 @@ package openai
 
 import (
 	"encoding/json"
+	"fmt"
+	"log/slog"
 	"math"
 	"math/big"
 	"strconv"
+
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/apibot/core"
 )
 
 const InputMarginTokens uint64 = 8192
@@ -106,11 +110,28 @@ func (e *UsageError) Error() string {
 	case UsageMissing:
 		return "usage missing"
 	case UsageInconsistent:
-		return e.Message
+		return fmt.Sprintf("usage inconsistent: <len=%d>", len(e.Message))
 	default:
 		return "usage error"
 	}
 }
+
+func (e UsageError) String() string {
+	return fmt.Sprintf("UsageError { kind: %d, message_len: %d }", e.Kind, len(e.Message))
+}
+
+func (e UsageError) GoString() string { return "openai." + e.String() }
+
+func (e UsageError) LogValue() slog.Value { return slog.StringValue(e.String()) }
+
+func (t PriceTable) String() string {
+	return fmt.Sprintf("PriceTable { model: %s, effective_date: %s, input: %d, cache_read: %d, cache_write: %d, cache_write_12h: %d, output: %d, long_context_over: %d, context_window: %d }",
+		core.SafeLabel(t.Model), core.SafeLabel(t.EffectiveDate), t.Input, t.CacheRead, t.CacheWrite, t.CacheWrite12h, t.Output, t.LongContextOver, t.ContextWindow)
+}
+
+func (t PriceTable) GoString() string { return "openai." + t.String() }
+
+func (t PriceTable) LogValue() slog.Value { return slog.StringValue(t.String()) }
 
 func (e *UsageError) Is(target error) bool {
 	o, ok := target.(*UsageError)

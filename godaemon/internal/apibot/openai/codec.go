@@ -63,21 +63,21 @@ type CodecError struct {
 func (e *CodecError) Error() string {
 	switch e.Kind {
 	case ErrUnsupportedModel:
-		return "unsupported model: " + e.Model
+		return "unsupported model: " + core.SafeLabel(e.Model)
 	case ErrUnsupportedEffort:
-		return fmt.Sprintf("unsupported effort %q for model %q", e.Effort, e.Model)
+		return fmt.Sprintf("unsupported effort %s for model %s", core.SafeLabel(e.Effort), core.SafeLabel(e.Model))
 	case ErrUnpairedToolCall:
-		return "unpaired tool call: " + e.Detail
+		return "unpaired tool call: " + core.SafeLabel(e.Detail)
 	case ErrBadReplayItem:
-		return "bad replay item: " + e.Detail
+		return "bad replay item: " + core.SafeLabel(e.Detail)
 	case ErrDuplicateCallID:
-		return "duplicate call_id: " + e.Detail
+		return "duplicate call_id: " + core.SafeLabel(e.Detail)
 	case ErrBadToolArguments:
-		return "bad tool arguments: " + e.Detail
+		return "bad tool arguments: " + core.SafeLabel(e.Detail)
 	case ErrMissingUsage:
 		return "missing usage"
 	case ErrProtocol:
-		return "protocol error: " + e.Detail
+		return "protocol error: " + core.SafeLabel(e.Detail)
 	case ErrSse:
 		if e.SseErr != nil {
 			return e.SseErr.Error()
@@ -87,6 +87,19 @@ func (e *CodecError) Error() string {
 		return "codec error"
 	}
 }
+
+func (e CodecError) String() string {
+	sse := "None"
+	if e.SseErr != nil {
+		sse = "Some(<kind>)"
+	}
+	return fmt.Sprintf("CodecError { kind: %d, model: %s, effort: %s, detail: %s, sse_err: %s }",
+		e.Kind, core.SafeLabel(e.Model), core.SafeLabel(e.Effort), core.SafeLabel(e.Detail), sse)
+}
+
+func (e CodecError) GoString() string { return "openai." + e.String() }
+
+func (e CodecError) LogValue() slog.Value { return slog.StringValue(e.String()) }
 
 func (e *CodecError) Is(target error) bool {
 	o, ok := target.(*CodecError)
@@ -496,6 +509,23 @@ type itemState struct {
 	args     strings.Builder
 	argsDone *string
 }
+
+func (a ResponseAssembler) String() string {
+	id := "None"
+	if a.responseID != nil {
+		id = "Some(" + core.SafeLabel(*a.responseID) + ")"
+	}
+	terminal := "None"
+	if a.terminal != nil {
+		terminal = fmt.Sprintf("Some(kind=%d)", a.terminal.Kind)
+	}
+	return fmt.Sprintf("ResponseAssembler { items: %d, response_id: %s, saw_created: %t, terminal: %s }",
+		len(a.items), id, a.sawCreated, terminal)
+}
+
+func (a ResponseAssembler) GoString() string { return "openai." + a.String() }
+
+func (a ResponseAssembler) LogValue() slog.Value { return slog.StringValue(a.String()) }
 
 type ResponseAssembler struct {
 	parser     *SseParser

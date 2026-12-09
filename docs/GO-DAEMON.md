@@ -1530,6 +1530,10 @@ shortcut: settle、park、resume、review、followup 等整句 UPDATE 與 CAS �
   - `slog` 的 JSON handler 對沒有 `LogValue` 的結構會反射所有欄位（含金鑰），因此 `Transport`、`State`、`Message`、`Response`、`Payload`、`Pending`、`APIError`、`ToolSpec`、`IncompleteReason`、`ErrorClass` 都實作 `LogValue`。
   - 已知差異：`SafeLabel` 允許 `-`（模型名需要），理論上一段小寫且含 `-` 的金鑰若被當成模型名仍會印出；金鑰不會流到這些欄位（錯誤路徑先 `ScrubError`），這個前提由 `TestHTTPErrorEchoingKeyInCodeAndRequestIDNeverLeaksIntoLogOrError` 守住。
   - 測試：`openai/leak_test.go`（含 `TestOpenAITypesNeverLeakUserTextOrSecretsInFmtOrJSONLogs`、`TestHTTPErrorMessageEchoingThePromptNeverReachesLogs`）與 `core/redact_test.go`；移除對應守門（Warn 前移、`ToolCall.Name` 改回原文、`Transport.LogValue` 拿掉）即紅。
+  - 反射守門（`internal/apibot/redactguard`）：`core` 與 `openai` 各有 `redaction_guard_test.go`，以 `go/parser` 讀本套件原始碼列出所有匯出型別，未登錄者直接失敗；登錄的型別以哨兵字串填滿所有字串欄位（值與指標各一份），檢查 `%v`、`%+v`、`%#v`、`%s`、slog JSON、slog Text 六種輸出皆不得含哨兵。
+  - 錯誤字串（`Error()`）同樣受守門：識別字段走 `SafeLabel`，自由文字只印長度。`APIError` 的 `Error()` 改為值接收者，`CodecError`、`UsageError`、`ProviderInitError`、`OpenAiRequest` 的 `String`／`LogValue` 皆為值接收者，以值傳入也不會印出內容。
+  - 豁免（`Exempt`，只放確定無內容的型別）：`JoinOutcome`、`ReceiptError`、`ReceiptState`、`Saved`、`Disposition` 是封閉的程式常數字串枚舉，外部輸入不會建構它們；容器（`Payload`、`Stored`）印這些值時仍走 `SafeLabel`。
+  - 移除驗證：拿掉 `OpenAiRequest` 的值接收者、`ToolCall.String`、`ResponseAssembler.String` 各自即紅；新增未登錄的匯出型別即紅。
 - 黃金對照：`godaemon/internal/apibot/openai/testdata/responses_sse_golden.json` 由 Rust `sse.rs`／`pricing.rs`／`codec.rs` 原碼產出，`TestRustGoldenParityRequestsAndArbitraryChunking` 驗證請求 wire 位元組、微美元報價與 4 條 SSE 串流在固定切塊、64 組 LCG 隨機切塊與 `\r\n`／`\r` 行尾下皆與 Rust 逐項一致。
 - 測試對照見 `reports/go-p3-2457-test-mapping.tsv`：轉譯 `tests.rs`（35）、`leak_tests.rs`（3）、`progress_tests.rs`（1）、`provider_tests.rs`（15＋1 改以 `-race` 驗完整回合），另附 Go 黃金對照與假 `APIHTTPPort` 串流取消測試。
 - 未移植（延後）：`cap.rs`（`reserve_scoped`，待 `db` 帳本單）、`key_tests.rs`（`key_file::key_status`、`ConfigKeySource`、`OpenAiConfigKeySource`，待 runtime／key 檔單）、`provider_tests.rs` 中依賴 `anthropic::AnthropicProvider` 與 `pricing::DirectGlobal` 之跨 provider 反向斷言。

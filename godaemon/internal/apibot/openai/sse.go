@@ -62,6 +62,19 @@ func (e *SseError) Is(target error) bool {
 	return ok && e.Kind == o.Kind
 }
 
+func (p SseParser) String() string {
+	event := "None"
+	if p.event != nil {
+		event = "Some(" + core.SafeLabel(*p.event) + ")"
+	}
+	return fmt.Sprintf("SseParser { line_len: %d, after_cr: %t, event: %s, data_events: %d, data_bytes: %d, saw_field: %t }",
+		len(p.line), p.afterCR, event, len(p.data), p.dataBytes, p.sawField)
+}
+
+func (p SseParser) GoString() string { return "openai." + p.String() }
+
+func (p SseParser) LogValue() slog.Value { return slog.StringValue(p.String()) }
+
 type SseParser struct {
 	line      []byte
 	afterCR   bool

@@ -17,7 +17,7 @@ type Message struct {
 }
 
 func (m Message) String() string {
-	return fmt.Sprintf("Message { role: %s, content: %s }", RustStrDebug(m.Role), contentShape(m.Content))
+	return fmt.Sprintf("Message { role: %s, content: %s }", SafeLabel(m.Role), contentShape(m.Content))
 }
 
 func (m Message) GoString() string {
