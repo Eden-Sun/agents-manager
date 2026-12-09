@@ -13,7 +13,7 @@ import (
 
 const (
 	minClippedPromptChars = 8
-	resendClockSkew       = 2 * time.Second
+	ResendClockSkew       = 2 * time.Second
 )
 
 func squashWS(s string) string { return strings.Join(strings.Fields(s), " ") }
@@ -58,7 +58,7 @@ func answersAnotherPrompt(prompt, hookUser *string) bool {
 	return !promptTextsMatch(*prompt, *hookUser)
 }
 
-func answersNoneOf(prompts []string, hookUser *string) bool {
+func AnswersNoneOf(prompts []string, hookUser *string) bool {
 	if len(prompts) == 0 {
 		return false
 	}
@@ -100,7 +100,7 @@ func isStaleResend(answeredText string, answeredAt *string, resent string, start
 	if !ok {
 		return false
 	}
-	return started.Add(resendClockSkew).Compare(done) < 0
+	return started.Add(ResendClockSkew).Compare(done) < 0
 }
 
 func InterruptTargetsTurn(promptID, remembered *string) bool {
