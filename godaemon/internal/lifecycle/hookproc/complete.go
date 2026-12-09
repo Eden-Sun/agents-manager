@@ -703,8 +703,6 @@ func asInt64(payload any, key string) *int64 {
 	return &i
 }
 
-var errRacedFallback = errors.New("raced with the terminal fallback")
-
 func (p *Processor) completeInFlight(ctx context.Context, c completion, turn db.Turn) (string, error) {
 	e, bot := c.e, ports.BotID(c.e.bot.ID)
 	user := trimmedText(c.user)
@@ -717,6 +715,7 @@ func (p *Processor) completeInFlight(ctx context.Context, c completion, turn db.
 		return "", err
 	}
 	var added []db.Message
+	var racedFallback bool
 	p.race("hook_before_complete_cas", turn.ID)
 	err = p.write(ctx, func(q db.CoreConn) error {
 		claimed, err := turnctl.CompleteWithNativeEvidence(ctx, q, turn.ID, *e.admitted, native)
@@ -729,7 +728,8 @@ func (p *Processor) completeInFlight(ctx context.Context, c completion, turn db.
 			return errRollback
 		case turnctl.Raced:
 			if claimed.Now == "completed_fallback" {
-				return errRacedFallback
+				racedFallback = true
+				return nil
 			}
 			if err := stampSourceEvent(ctx, q, turn.ID, c.eventID); err != nil {
 				return err
@@ -739,6 +739,9 @@ func (p *Processor) completeInFlight(ctx context.Context, c completion, turn db.
 				return err
 			}
 		case turnctl.Missing, turnctl.NotRun:
+		}
+		if racedFallback {
+			return nil
 		}
 		if turn.Origin == "external" {
 			if user != nil {
@@ -794,10 +797,10 @@ func (p *Processor) completeInFlight(ctx context.Context, c completion, turn db.
 	switch {
 	case errors.Is(err, errRollback):
 		return "", nil
-	case errors.Is(err, errRacedFallback):
-		return p.fillAndResend(ctx, c, turn, true)
 	case err != nil:
 		return "", err
+	case racedFallback:
+		return p.fillAndResend(ctx, c, turn, true)
 	}
 	for _, m := range added {
 		p.Host.EmitMessageAdded(ctx, bot, m)
