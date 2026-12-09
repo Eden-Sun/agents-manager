@@ -1,0 +1,147 @@
+package codexstatus
+
+import (
+	"strconv"
+	"strings"
+	"unicode"
+
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/composer"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/quota"
+)
+
+const footerTailLines = 8
+
+type Footer struct {
+	Line           string
+	ContextUsedPct *float64
+}
+
+func ParseFooter(screen string) (Footer, bool) {
+	lines := composer.Lines(screen)
+	tail := lines[max(len(lines)-footerTailLines, 0):]
+	var out Footer
+	found := false
+	for _, raw := range tail {
+		row := withoutWarning(strings.TrimSpace(raw))
+		if isModelRow(row) {
+			out = Footer{Line: row, ContextUsedPct: contextPct(row)}
+			found = true
+		}
+	}
+	return out, found
+}
+
+func withoutWarning(row string) string {
+	i := strings.LastIndex(row, "⚠")
+	if i < 0 {
+		return row
+	}
+	head, tail := row[:i], row[i:]
+	counted, ok := strings.CutPrefix(tail, "⚠ ")
+	if !ok {
+		return row
+	}
+	n, rest, ok := strings.Cut(counted, " ")
+	isWarning := ok && n != "" && allASCIIDigits(n) && (rest == "warning · f2 to view" || rest == "warnings · f2 to view")
+	if isWarning && strings.HasSuffix(head, "  ") {
+		return strings.TrimRightFunc(head, unicode.IsSpace)
+	}
+	return row
+}
+
+func allASCIIDigits(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if s[i] < '0' || s[i] > '9' {
+			return false
+		}
+	}
+	return true
+}
+
+func isModelRow(row string) bool {
+	head, rest, ok := strings.Cut(row, "·")
+	if !ok {
+		return false
+	}
+	words := strings.Fields(head)
+	if len(words) == 0 {
+		return false
+	}
+	model := words[0]
+	modelLike := isASCIIAlnum(model[0]) && allModelBytes(model)
+	rest = strings.TrimSpace(rest)
+	return modelLike && len(words)-1 <= 2 &&
+		(strings.HasPrefix(rest, "/") || strings.HasPrefix(rest, "~") || strings.Contains(rest, "Context") || strings.Contains(rest, "% left"))
+}
+
+func isASCIIAlnum(c byte) bool {
+	return ('0' <= c && c <= '9') || ('a' <= c && c <= 'z') || ('A' <= c && c <= 'Z')
+}
+
+func allModelBytes(s string) bool {
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if !isASCIIAlnum(c) && c != '-' && c != '.' && c != '_' {
+			return false
+		}
+	}
+	return true
+}
+
+func numberPrefix(s string) string {
+	n := 0
+	for n < len(s) && (('0' <= s[n] && s[n] <= '9') || s[n] == '.') {
+		n++
+	}
+	return s[:n]
+}
+
+func contextPct(row string) *float64 {
+	_, after, ok := strings.Cut(row, "Context ")
+	if !ok {
+		return nil
+	}
+	n := numberPrefix(after)
+	if !strings.HasPrefix(after[len(n):], "%") {
+		return nil
+	}
+	v, err := strconv.ParseFloat(n, 64)
+	if err != nil || v < 0 || v > 100 {
+		return nil
+	}
+	return &v
+}
+
+func ParseStatusQuota(screen string) (quota.CodexStatusQuota, bool) {
+	footer, ok := ParseFooter(screen)
+	if !ok {
+		return quota.CodexStatusQuota{}, false
+	}
+	q := quota.CodexStatusQuota{
+		FiveHourLeft: pctAfter(footer.Line, "5h"),
+		WeeklyLeft:   pctAfter(footer.Line, "weekly"),
+	}
+	return q, q.FiveHourLeft != nil || q.WeeklyLeft != nil
+}
+
+func pctAfter(line, label string) *float64 {
+	words := strings.Fields(line)
+	for i := 0; i < len(words); i++ {
+		if !strings.EqualFold(words[i], label) {
+			continue
+		}
+		if i+1 >= len(words) {
+			return nil
+		}
+		raw := words[i+1]
+		n := numberPrefix(raw)
+		if !strings.HasPrefix(raw[len(n):], "%") {
+			continue
+		}
+		v, err := strconv.ParseFloat(n, 64)
+		if err == nil && v >= 0 && v <= 100 {
+			return &v
+		}
+	}
+	return nil
+}
