@@ -5,7 +5,8 @@ import "github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/stop"
 type DeliveredKind int
 
 const (
-	Submitted DeliveredKind = iota
+	DeliveredNone DeliveredKind = iota
+	Submitted
 	Handed
 	NotAttempted
 	Unproven
@@ -28,7 +29,7 @@ func (d Delivered) Record() (DeliveryRecord, bool) {
 		return DeliveryRecord{Stored: "ok", AutoResend: true}, true
 	case Unverified:
 		return DeliveryRecord{Stored: "ok"}, true
-	case Unproven:
+	case Unproven, DeliveredNone:
 		return DeliveryRecord{Stored: "unknown", AutoResend: true}, true
 	case NotAttempted:
 	}

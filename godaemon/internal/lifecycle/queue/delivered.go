@@ -12,9 +12,10 @@ type (
 )
 
 const (
-	Submitted    = delivery.Submitted
-	Handed       = delivery.Handed
-	NotAttempted = delivery.NotAttempted
-	Unproven     = delivery.Unproven
-	Unverified   = delivery.Unverified
+	DeliveredNone = delivery.DeliveredNone
+	Submitted     = delivery.Submitted
+	Handed        = delivery.Handed
+	NotAttempted  = delivery.NotAttempted
+	Unproven      = delivery.Unproven
+	Unverified    = delivery.Unverified
 )

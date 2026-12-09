@@ -414,3 +414,11 @@ func TestSweepDropsDurableRowsOfFinishedTurnsAndMemoryOfInactiveRuns(t *testing.
 	_, dur, _ = e.s.Sweep(ctx)
 	eq(t, dur, int64(1), "finished turn's row pruned")
 }
+
+func TestPromoteNeverTreatsTheZeroDeliveredAsEvidence(t *testing.T) {
+	e := newEnv(t)
+	moved, err := e.s.Promote(context.Background(), "t1", delivery.Delivered{})
+	if err != nil || moved {
+		t.Fatalf("zero value must not promote: %v %v", moved, err)
+	}
+}
