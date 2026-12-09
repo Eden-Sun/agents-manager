@@ -941,12 +941,14 @@ func TestAQuotaStopFailureWhoseHostCannotBeReadFailsAndHoldsTheQueue(t *testing.
 		t.Fatal(e.status("t1"), e.log.all())
 	}
 	e.sql("ALTER TABLE projects RENAME TO projects_unreadable")
+	e.host.unreadable = true
 	if err := e.p.Process(ctx, ev); err == nil {
 		t.Fatal("an unreadable host must fail this event, not count as no limit")
 	}
-	if e.count("limit c") != 0 || !slices.Equal(e.log.all(), []string{"owe c"}) || e.status("t1") != "in_flight" {
-		t.Fatal("nothing is written to any cell and the turn stays open", e.status("t1"), e.log.all())
+	if !slices.Equal(e.log.all(), []string{"owe c"}) || e.status("t1") != "in_flight" {
+		t.Fatal("the host owes the limit and writes no cell; the turn stays open", e.status("t1"), e.log.all())
 	}
+	e.host.unreadable = false
 	e.sql("ALTER TABLE projects_unreadable RENAME TO projects")
 	e.send("c", "claude", `{"hook_event_name":"StopFailure","session_id":"s-far","prompt_id":"p1","error":"rate_limit","last_assistant_message":"You've hit your session limit · resets 5pm"}`)
 	if e.count("limit c") != 1 || e.status("t1") != "failed" {
@@ -1343,13 +1345,70 @@ func TestAResentPromptIsStoredButABackgroundWakeUpIsNot(t *testing.T) {
 	}
 }
 
-func TestStopNeedsOnlyOneFreeReadConnection(t *testing.T) {
+const coreStoreConnsInTests = 1
+
+func coreStoreConnsHeld(t *testing.T, e env) (int, func()) {
+	t.Helper()
+	release := make(chan struct{})
+	n := 0
+	for {
+		started := make(chan struct{})
+		go func() {
+			_ = e.p.DB.Read(func(q db.CoreConn) error {
+				rows, err := q.QueryContext(ctx, "SELECT 1")
+				if err != nil {
+					return err
+				}
+				defer rows.Close()
+				close(started)
+				<-release
+				return rows.Err()
+			})
+		}()
+		select {
+		case <-started:
+			n++
+		case <-time.After(time.Second):
+			return n, func() { close(release) }
+		}
+	}
+}
+
+func TestStopNeedsOnlyOneFreeConnection(t *testing.T) {
 	ts := func(d time.Duration) string {
 		return time.Now().Add(d).UTC().Format("2006-01-02T15:04:05.000Z")
 	}
 	answeredAt := ts(-2 * time.Hour)
 	for _, fallbackClosed := range []bool{false, true} {
 		e := setup(t)
+		size, releaseMeasure := coreStoreConnsHeld(t, e)
+		releaseMeasure()
+		if size != coreStoreConnsInTests {
+			t.Fatalf("the core store has %d connections, not %d: hold size-1 of them here and re-check what this test proves before changing coreStoreConnsInTests", size, coreStoreConnsInTests)
+		}
+		release := make(chan struct{})
+		for range size - 1 {
+			started := make(chan struct{})
+			go func() {
+				_ = e.p.DB.Read(func(q db.CoreConn) error {
+					rows, err := q.QueryContext(ctx, "SELECT 1")
+					if err != nil {
+						return err
+					}
+					defer rows.Close()
+					close(started)
+					<-release
+					return rows.Err()
+				})
+			}()
+			select {
+			case <-started:
+			case <-time.After(5 * time.Second):
+				close(release)
+				t.Fatal("could not hold the read connections")
+			}
+		}
+		defer close(release)
 		e.sql("INSERT INTO turns (id, conversation_id, run_id, origin, status, delivery, created_at, completed_at) VALUES ('answered','cc','rc','web','completed','ok',?,?)", answeredAt, answeredAt)
 		e.sql("INSERT INTO messages (id, conversation_id, turn_id, role, content, source, created_at) VALUES ('um','cc','answered','user','現在部 demo','web',?)", answeredAt)
 		status := "in_flight"
@@ -1360,24 +1419,6 @@ func TestStopNeedsOnlyOneFreeReadConnection(t *testing.T) {
 		if fallbackClosed {
 			e.sql("INSERT INTO messages (id, conversation_id, turn_id, role, content, source, created_at) VALUES ('fb','cc','ext','assistant','⏺ 畫面備援','terminal_fallback',?)", ts(-30*time.Second))
 		}
-		release := make(chan struct{})
-		held := make(chan struct{}, 7)
-		for range 7 {
-			go func() {
-				_ = e.p.DB.Read(func(q db.CoreConn) error {
-					held <- struct{}{}
-					<-release
-					return nil
-				})
-			}()
-		}
-		for range 7 {
-			select {
-			case <-held:
-			case <-time.After(5 * time.Second):
-				t.Fatal("could not hold seven read connections")
-			}
-		}
 		hook := body(t, "c", "claude", `{"hook_event_name":"Stop","session_id":"s-x","prompt_id":"p-x","transcript_path":"/Users/me/.claude/projects/x/s.jsonl","last_assistant_message":"背景工作做完了","agm_user_text":"現在部 demo","agm_origin_kind":"human","agm_origin_at":"`+ts(0)+`"}`)
 		done := make(chan error, 1)
 		go func() { done <- e.p.Process(ctx, hook) }()
@@ -1387,12 +1428,28 @@ func TestStopNeedsOnlyOneFreeReadConnection(t *testing.T) {
 				t.Fatal(err)
 			}
 		case <-time.After(2 * time.Second):
-			close(release)
-			t.Fatal("the hook must not need a second read connection", fallbackClosed)
+			t.Fatal("the hook must not take a second connection while it holds one", fallbackClosed)
 		}
-		close(release)
 		if e.users("ext") != "現在部 demo" || e.status("ext") != "completed" {
 			t.Fatal("the resent prompt is stored and the turn completes", fallbackClosed, e.users("ext"), e.status("ext"))
 		}
+	}
+}
+
+func TestAHandoffLookupFailureWithAReadableHostStillRecordsTheLimit(t *testing.T) {
+	e := setup(t)
+	e.turn("t1", "rc", "cc", "web", "x")
+	ev := `{"hook_event_name":"StopFailure","session_id":"s-h","prompt_id":"p1","error":"rate_limit","last_assistant_message":"You've hit your session limit · resets 5pm"}`
+	e.sql("ALTER TABLE projects RENAME COLUMN handed_off_to TO gone")
+	if err := e.p.Process(ctx, body(t, "c", "claude", ev)); err == nil {
+		t.Fatal("an unreadable handoff state must fail the event so the inbox retries it")
+	}
+	if e.status("t1") != "in_flight" || !slices.Equal(e.log.all(), []string{"limit c"}) {
+		t.Fatal("the host is readable, so the limit is recorded as usual", e.status("t1"), e.log.all())
+	}
+	e.sql("ALTER TABLE projects RENAME COLUMN gone TO handed_off_to")
+	e.send("c", "claude", ev)
+	if e.status("t1") != "failed" {
+		t.Fatal("the retry closes the turn", e.status("t1"))
 	}
 }

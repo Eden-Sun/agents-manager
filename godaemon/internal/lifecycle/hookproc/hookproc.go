@@ -54,8 +54,6 @@ type Host interface {
 	TargetEpoch(ctx context.Context, fence ports.HostFence) (int64, bool)
 	MarkClaudeLimitHit(ctx context.Context, bot db.Bot, line string) error
 	MarkAgyLimitHit(ctx context.Context, bot db.Bot, line string) error
-	OweClaudeLimitHit(ctx context.Context, bot db.Bot, line string) error
-	OweAgyLimitHit(ctx context.Context, bot db.Bot, line string) error
 	SettleOwedDeliveries(ctx context.Context, bot ports.BotID) error
 	ContextLost(ctx context.Context, bot db.Bot, reason string, expected *string) error
 	RetireContextLost(ctx context.Context, bot ports.BotID, session string)
@@ -427,7 +425,7 @@ func (p *Processor) processLocked(ctx context.Context, body hookrecv.HookBody, e
 		}
 	}
 	if handoffUnknown != nil {
-		if err := p.oweLimitHitOnly(ctx, e); err != nil {
+		if err := p.recordLimitHitOnly(ctx, e); err != nil {
 			return "", err
 		}
 		return "", fmt.Errorf("could not tell whether the hook's project was handed off; retrying: %w", handoffUnknown)
@@ -534,16 +532,6 @@ func (p *Processor) markLimitHit(ctx context.Context, bot db.Bot, line string) e
 		return p.Host.MarkClaudeLimitHit(ctx, bot, line)
 	case "agy":
 		return p.Host.MarkAgyLimitHit(ctx, bot, line)
-	}
-	return nil
-}
-
-func (p *Processor) oweLimitHit(ctx context.Context, bot db.Bot, line string) error {
-	switch bot.Kind {
-	case "claude":
-		return p.Host.OweClaudeLimitHit(ctx, bot, line)
-	case "agy":
-		return p.Host.OweAgyLimitHit(ctx, bot, line)
 	}
 	return nil
 }

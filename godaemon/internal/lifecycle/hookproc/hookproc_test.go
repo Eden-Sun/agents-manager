@@ -58,9 +58,10 @@ func (c *calls) has(s string) bool { return slices.Contains(c.all(), s) }
 
 type fakeHost struct {
 	*calls
-	epoch *int64
-	moved bool
-	dir   string
+	epoch      *int64
+	moved      bool
+	dir        string
+	unreadable bool
 }
 
 func (h fakeHost) RunIfCurrent(ctx context.Context, _ ports.HostFence, fn func(context.Context) error) (bool, error) {
@@ -125,19 +126,19 @@ func (h fakeHost) TargetEpoch(context.Context, ports.HostFence) (int64, bool) {
 	return *h.epoch, true
 }
 func (h fakeHost) MarkClaudeLimitHit(_ context.Context, bot db.Bot, _ string) error {
+	if h.unreadable {
+		h.add("owe %s", bot.ID)
+		return nil
+	}
 	h.add("limit %s", bot.ID)
 	return nil
 }
 func (h fakeHost) MarkAgyLimitHit(_ context.Context, bot db.Bot, _ string) error {
+	if h.unreadable {
+		h.add("owe %s", bot.ID)
+		return nil
+	}
 	h.add("limit %s", bot.ID)
-	return nil
-}
-func (h fakeHost) OweClaudeLimitHit(_ context.Context, bot db.Bot, _ string) error {
-	h.add("owe %s", bot.ID)
-	return nil
-}
-func (h fakeHost) OweAgyLimitHit(_ context.Context, bot db.Bot, _ string) error {
-	h.add("owe %s", bot.ID)
 	return nil
 }
 func (h fakeHost) SettleOwedDeliveries(context.Context, ports.BotID) error {
@@ -395,7 +396,7 @@ func TestAHandedOffProjectIsIgnoredAndAnUnreadableLookupRecordsOnlyTheLimit(t *t
 	if err := e.p.Process(ctx, body(t, "c", "claude", quotaFailure)); err == nil {
 		t.Fatal("the inbox must retry")
 	}
-	if e.status("t1") != "in_flight" || !slices.Equal(e.log.all(), []string{"owe c"}) {
+	if e.status("t1") != "in_flight" || !slices.Equal(e.log.all(), []string{"limit c"}) {
 		t.Fatal(e.status("t1"), e.log.all())
 	}
 }
