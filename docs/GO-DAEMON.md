@@ -1679,7 +1679,9 @@ shortcut: settle、park、resume、review、followup 等整句 UPDATE 與 CAS �
 
 SQL 守門：`TestTransitionSQLMatchesTheRustStoreVerbatim` 逐字比對 Rust 字面路徑；動態來源清單用 `{from}`、`{land_on}` 佔位符，佔位符本身也是 Rust 字面。
 
-非狀態轉移、留給後續單（shortcut）：`link_followup`、`amend_review_evidence`、`hold`、`clear_restart_holds`、`defer`、`defer_conflict`、`extend_quota_blocked`、`settled_without_event`、`quota_blocked_all`、`reviews`。`block_stale_queue_tx` 與 `resume_quota_blocked` 的呼叫端尚未在 Go 接線（shadow 模式，只在 Go 內提供）。
+非狀態寫入（P3-3a-4 續）：`link_followup`（`LinkFollowup`）、`amend_review_evidence`（`AmendReviewEvidence`，CAS 於 `evidence IS ?`）、`hold`（`Hold`）、`defer`（`Defer`）、`extend_quota_blocked`（`ExtendQuotaBlocked`）、`settled_without_event`（`SettledWithoutEvent`）、`quota_blocked_all`（`QuotaBlockedAll`）、`reviews`（`Reviews`，欄位以 `map[string]any` 對應 Rust 的 JSON，nullable 為 `nil`）。
+
+shortcut: `clear_restart_holds`、`defer_conflict` 尚未移植，留給後續單；`park_quota_blocked`、`resume_quota_blocked` 另有 `*On` 交易內版本供 query 層注入測試用；Go 端尚無呼叫者（shadow 模式）。
 
 ### Rust 測試對照（`store_tests/tests_crate_only.rs`、`assignment_state.rs`）
 
@@ -1697,17 +1699,17 @@ SQL 守門：`TestTransitionSQLMatchesTheRustStoreVerbatim` 逐字比對 Rust �
 | `a_decided_assignment_gets_no_stale_quota_resume_notification` | `TestASettledRowGetsNoStaleQuotaResume` |
 | `a_decided_assignment_gets_no_stale_quota_blocked_notification` | 未轉譯 |
 | `a_second_decision_on_a_settled_assignment_is_refused` | `TestReviewRefusesASecondDecisionOnASettledRow` |
-| `a_follow_up_is_a_new_assignment_linked_to_the_old_one` | `TestAFollowupIsANewLinkedAssignmentAndKeepsTheNoticeness` |
+| `a_follow_up_is_a_new_assignment_linked_to_the_old_one` | `TestAFollowupIsANewLinkedAssignmentAndKeepsTheNoticeness`、`TestLinkFollowupPointsTheOldRowAtItsContinuation` |
 | `a_followup_of_a_notice_is_still_a_notice` | `TestAFollowupIsANewLinkedAssignmentAndKeepsTheNoticeness`（`expects_review` 沿用） |
 | `two_concurrent_followups_on_one_parent_create_exactly_one_continuation` | `TestSixteenRacingFollowupsCreateExactlyOneContinuation`（16 goroutine） |
 | `a_failed_followup_rolls_back_and_leaves_no_orphan_queued_row` | `TestAFollowupIDOwnedByAnotherRowIsRefusedAndRollsBack` |
 | `settling_twice_moves_nothing_and_queues_one_event` | `TestSettlingTwiceMovesNothingAndQueuesOneEvent` |
-| `a_failed_notification_rolls_the_whole_settle_back` | 未轉譯（需注入 inbox 寫入失敗） |
+| `a_failed_notification_rolls_the_whole_settle_back` | `TestAFailedNotificationRollsTheWholeSettleBack`（query 層包住 `CoreConn` 讓 inbox 寫入失敗，外層交易回滾） |
 | `a_cancelled_assignment_is_not_resurrected_by_a_late_settle` | `TestACancelledRowIsNotResurrectedByALateSettle` |
 | `a_cancelled_assignment_gets_no_stale_completion_notification` | `TestACancelledRowIsNotResurrectedByALateSettle` |
-| `a_settled_assignment_with_no_event_is_found_by_the_sweep` | 未轉譯（`settled_without_event` 未移植） |
-| `cancelling_unknown_delivery_keeps_the_evidence_that_it_may_be_running` | 未轉譯 |
-| `every_decision_is_recorded_with_its_actor_and_evidence` | 未轉譯 |
+| `a_settled_assignment_with_no_event_is_found_by_the_sweep` | `TestASettledRowWithNoEventIsFoundBySweepUntilQueued` |
+| `cancelling_unknown_delivery_keeps_the_evidence_that_it_may_be_running` | `TestCancellingUnknownDeliveryKeepsTheEvidenceThatItMayBeRunning` |
+| `every_decision_is_recorded_with_its_actor_and_evidence` | `TestEveryDecisionIsRecordedWithItsActorAndEvidence` |
 | `set_status_reports_why_a_transition_did_not_happen`（assignment_state.rs） | `assignmentstate.TestSetStatusOnReportsWhyATransitionDidNotHappen`（3a-3 已轉） |
 | 併發 CAS | `TestSixteenRacingResumesMoveTheRowOnce`、`TestSixteenRacingSetStatusOnOnlyOneApplies`（16 goroutine，`-race`） |
 
