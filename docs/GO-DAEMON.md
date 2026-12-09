@@ -1359,7 +1359,7 @@ SQL 在 `internal/db/receipt.go`（逐字對齊 Rust 的 `owner_on` 與各查詢
 | `watchdog::iso_in` | `IsoIn(clock, secs)` | 時間來自 `ports.Clock`；格式與 `db.IsoIn` 相同 |
 | `health::RoleState`、`REASON_*`、`is_unavailable`、`reason` | `RoleState`（`RoleKind`）、`ReasonNeedsLogin`、`ReasonWaitingQuota`、`ReasonNoRun`、`IsUnavailable()`、`UnavailableReason()` | 原因字串是 SPEC 合約，不改字 |
 | `health::role_state` 的判斷順序 | `DecideRole(RoleEvidence)` | DB 讀取留給 store 層；這裡只收已讀出的證據（讀失敗 → unknown；順序與 Rust 相同） |
-| `health::responder_severity` | `ResponderSeverity(ResponderView)` | JSON 欄位拆成 struct；缺 `status` 時呼叫端傳 `not_configured`；缺 `wake_pending` 視為 0 |
+| `health::responder_severity` | `ResponderSeverity(ResponderView)` | JSON 欄位拆成 struct；缺 `status` 時呼叫端傳 `not_configured`；缺 `wake_pending` 視為 0；`BuildSnapshot` 讀 `wake_pending` 時接受 float64／int64／int／json.Number（`wakePendingCount`，status_json 以 UseNumber 解碼時不會被當 0） |
 | `health::inbox_state`、`inbox_severity`、`manager_down` | `InboxState`、`InboxSeverity(manager, responder)`、私有 `managerDown` | 從 snapshot 取值的預設（缺 manager → `unknown`、缺 responder → `healthy`）由呼叫端決定 |
 | `health::Debounce`（`observe`、`acknowledge`、`pending_event_key`） | `Debounce`、`NewDebounce(newID)`、`Observe`、`Acknowledge`、`PendingEventKey` | 事件 key 的 ID 由注入的 `newID` 產生，正式版傳 `db.NewULID` |
 | `incidents::worst`、`SEVERITIES` | `Worst`、私有 severity 表 | 未知值 rank 為 0（同 Rust `unwrap_or(0)`）；平手保留第一個參數 |
