@@ -211,3 +211,5 @@ func isCodexDoneTime(w string) bool {
 	mv, ok := parseRustU32(m)
 	return ok && mv < 60
 }
+
+func CodexInlineBanner(lines []string) (lo, hi int, ok bool) { return codexInlineBanner(lines) }
