@@ -1175,7 +1175,7 @@ Rust 測試（`am-base` 的 `models.daemon-tests-tests.rs` 與 `runners/models.r
 - `quota::refresh_codex`、`refresh_codex_identities`、`spawn_codex_poller`：擋在 **codex RPC**（`runners::models::codex_rpc`／`codex_rpc_in`，`account/rateLimits/read`）Go 尚無。依指示應只做到介面，本段未加：沒有實作的介面只會是死碼，留待 RPC 單一起設計。
 - `reset_credit_expiry::spawn_ticker` 的正式接線（以 `InboxCreditAlerts` 與 DB 快照啟動）：本段只提供元件，daemon 啟動路徑未接。
 
-### P3-4k 第四段：清撞限、停工名單、本機到期日讀取（同套件）
+### P3-4k 第四段：清撞限、停工名單、Claude 到期日刷新（同套件）
 
 | Rust | Go | 說明 |
 |---|---|---|
@@ -1183,16 +1183,19 @@ Rust 測試（`am-base` 的 `models.daemon-tests-tests.rs` 與 `runners/models.r
 | `quota::clear_limit_hit_for_bot_if_older_than` | `ClearLimitHitForBotIfOlderThan` | 只有真的清掉才推播、通知 judge；回 `(bool, error)` |
 | `reset_credit::held_codex_bots` | `HeldCodexBots`（`resetcredit_held.go`）＋ `db.CodexBots` | `quota_hold` 排隊回合（DB）與行程內 `RecentlyHeld` 合併；已刪除的 bot 排除 |
 | `claude_login_expiry::read_local_expiry` | `ReadLocalExpiry`（`claudeexpiry_local.go`） | 經 `ports.LocalFS.ReadFile`；非 UTF-8 視為無值（對齊 `read_to_string` 失敗） |
+| `claude_login_expiry::refresh_host_if_due`、`refresh_host_on_probe`、`refresh_host`、`refresh_host_with_policy`、`apply_host_expiry`、`read_remote_accounts` | `LoginExpiry`（`claudeexpiry_refresh.go`）：`RefreshHostIfDue`、`RefreshHostOnProbe`、`RefreshHost`、`Expiries` | 主機快取與輪詢間隔（本機 55 秒、遠端 5 分）；fence 取得與 `IsCurrent` 檢查照 Rust 順序；本機用 `LocalFS.Stat` 的 mtime（納秒字串）與 `CollectLocalAccounts`；遠端用 `HostExecPort.Exec`（10 秒）＋ `BuildRemoteBatchScript`／`ParseRemoteBatchOutput`；到期推播 spawn／clear 每次套用（去重在 webpush）；狀態改變才發 `host_changed`，清除已消失帳號的推播 |
 
 已知差異：
 
 - `HeldCodexBots`：DB 讀取失敗時 Rust 仍回行程內記憶的停工 bot（並記 warn）；Go 直接回錯，由呼叫端決定。
 - `ClearLimitHitForBot`：撞限已清、judge 通知失敗時回 error，清除結果保留（Rust 的 `note_cleared` 內部吞錯）。
+- `LoginExpiry` 的依賴全部由組裝端注入：`ExpiryFences`（`hostauth.Manager` 的 `Fence`／`IsCurrent`／`Home`）、`HostChangedEmitter`、`LoginExpiryPush`（webpush）、`Dirs`（claude 身份目錄）、`Detected`（tools 偵測到的 `loginExpiresAt`）。組裝端尚未接上，故 `RefreshHost*` 目前沒有呼叫者。
+- `host_changed` 的完整酬載（herdr 版本、tools／identities JSON、baseline、`claude_login_expires_at`）在 Go 尚未組裝；注入的 `HostChangedEmitter` 承擔這一段，未接前不得以 nil 代替。
+- `invalidate_host` 未移植（呼叫端尚無）。
 - 以上函式目前只提供元件，尚未接到 daemon 啟動路徑或 runner 迴圈。
 
 未移植（擋在哪寫明）：
 
-- `quota::refresh_host*`、`apply_host_expiry`、`read_remote_accounts`：未做。依賴 hosts fence 的 home、tools 偵測的 claude 身份目錄、webpush 登入到期推播（spawn／clear）與主機到期快取。
 - `held_codex_bots` 接 `annotate_held_bots`（額度格的 `held_bots`）與 `resume_held_bots`（佇列喚醒）：未接。
 - `agy_kickstart::tick_host`、`run_one`、`attempt_once`、`store_reading`、`pane_kick`：未做。依賴 agy 身份探測（tools）、herdr pane 送出、models 快取（`pick_model`）與 webpush 公告。
 - 測試對照：`reports/go-p3-4k-test-mapping.tsv`。
