@@ -257,6 +257,21 @@ func Load(ctx context.Context, s *db.CoreStore, id AdapterIdentity) (*Stored, er
 	return &stored, nil
 }
 
+func OwnerOn(ctx context.Context, q db.CoreConn, id AdapterIdentity, revision int64, status string) (bool, error) {
+	ok, err := db.ReceiptOwnerOn(ctx, q, id.key(), revision, status)
+	return ok, storageErr(err)
+}
+
+func (p Payload) Equal(o Payload) bool {
+	if p.outcome != o.outcome {
+		return false
+	}
+	if p.text == nil || o.text == nil {
+		return p.text == nil && o.text == nil
+	}
+	return *p.text == *o.text
+}
+
 func MarkOn(ctx context.Context, q db.CoreConn, item Pending, d Disposition) (bool, error) {
 	ok, err := db.ReceiptMark(ctx, q, rowOf(item), string(d))
 	return ok, storageErr(err)

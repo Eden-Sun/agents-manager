@@ -47,6 +47,10 @@ func receiptOwnerOn(ctx context.Context, q CoreConn, k ReceiptKey, revision int6
 		k.Session, k.Bot, k.Run, k.Turn, k.Generation, revision, at, status)
 }
 
+func ReceiptOwnerOn(ctx context.Context, q CoreConn, k ReceiptKey, revision int64, status string) (bool, error) {
+	return receiptOwnerOn(ctx, q, k, revision, status, Now())
+}
+
 func ReceiptSave(ctx context.Context, s *CoreStore, k ReceiptKey, revision int64, outcome string, finalText *string) (ReceiptSaveStatus, error) {
 	status := ReceiptSaveFenced
 	err := s.Write(ctx, func(q CoreConn) error {

@@ -42,6 +42,15 @@ func (s *CoreStore) Read(fn func(q CoreConn) error) error {
 	return fn(s.conn)
 }
 
+func (s *CoreStore) ReadSnapshot(ctx context.Context, fn func(q CoreConn) error) error {
+	tx, err := s.conn.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	return fn(tx)
+}
+
 func (s *CoreStore) Write(ctx context.Context, fn func(q CoreConn) error) error {
 	return WithWriteTx(ctx, s.conn, func(tx *sql.Tx) error {
 		return fn(tx)
