@@ -1,0 +1,253 @@
+{
+  "merge": [
+    {
+      "expected": "a = 1\n",
+      "name": "noop",
+      "next": "a = 1\n",
+      "old": "a = 1\n",
+      "unknown": []
+    },
+    {
+      "expected": "[server]\nlisten = \"b\" # keep\nherdr = 'x'\n",
+      "name": "change_value_keeps_comment",
+      "next": "[server]\nlisten = \"b\"\nherdr = \"x\"\n",
+      "old": "[server]\nlisten = \"a\" # keep\nherdr = 'x'\n",
+      "unknown": []
+    },
+    {
+      "expected": "k = 'x'\n",
+      "name": "same_value_other_quotes_untouched",
+      "next": "k = \"x\"\n",
+      "old": "k = 'x'\n",
+      "unknown": []
+    },
+    {
+      "expected": "[server]\na = 1\nb = \"2\"\n\n[other]\nz = 1\n",
+      "name": "add_key_to_table",
+      "next": "[server]\na = 1\nb = \"2\"\n\n[other]\nz = 1\n",
+      "old": "[server]\na = 1\n\n[other]\nz = 1\n",
+      "unknown": []
+    },
+    {
+      "expected": "[server]\na = 1\n",
+      "name": "remove_key",
+      "next": "[server]\na = 1\n",
+      "old": "[server]\na = 1\nb = 2\n",
+      "unknown": []
+    },
+    {
+      "expected": "[server]\ntypo = 1\na = 2\n",
+      "name": "unknown_key_kept",
+      "next": "[server]\na = 2\n",
+      "old": "[server]\ntypo = 1\na = 1\n",
+      "unknown": [
+        "server.typo"
+      ]
+    },
+    {
+      "expected": "a = 1\n[new]\nq = true\n",
+      "name": "append_new_table",
+      "next": "a = 1\n[new]\nq = true\n",
+      "old": "a = 1\n",
+      "unknown": []
+    },
+    {
+      "expected": "[a.b]\nc = 2\n",
+      "name": "nested_table_change",
+      "next": "[a.b]\nc = 2\n",
+      "old": "[a.b]\nc = 1\n",
+      "unknown": []
+    },
+    {
+      "expected": "arr = [3]\n",
+      "name": "array_change",
+      "next": "arr = [3]\n",
+      "old": "arr = [1, 2]\n",
+      "unknown": []
+    },
+    {
+      "expected": "t = { x = 2 }\n",
+      "name": "inline_table_change",
+      "next": "t = { x = 2 }\n",
+      "old": "t = { x = 1 }\n",
+      "unknown": []
+    },
+    {
+      "expected": "# note\nk = 2\n",
+      "name": "comment_above_changed_key",
+      "next": "k = 2\n",
+      "old": "# note\nk = 1\n",
+      "unknown": []
+    },
+    {
+      "expected": "i = 2\nf = 2.5\nb = true\n",
+      "name": "scalar_kinds",
+      "next": "i = 2\nf = 2.5\nb = true\n",
+      "old": "i = 1\nf = 1.5\nb = false\n",
+      "unknown": []
+    },
+    {
+      "expected": "[[projects]]\nid = \"p\"\nname = \"b\"\n",
+      "name": "aot_change_by_id",
+      "next": "[[projects]]\nid = \"p\"\nname = \"b\"\n",
+      "old": "[[projects]]\nid = \"p\"\nname = \"a\"\n",
+      "unknown": []
+    },
+    {
+      "expected": "[[projects]]\nid = \"p\"\n[[projects]]\nid = \"q\"\n",
+      "name": "aot_append_element",
+      "next": "[[projects]]\nid = \"p\"\n[[projects]]\nid = \"q\"\n",
+      "old": "[[projects]]\nid = \"p\"\n",
+      "unknown": []
+    },
+    {
+      "expected": "\n[keep]\ny = 2\n",
+      "name": "remove_whole_table",
+      "next": "[keep]\ny = 2\n",
+      "old": "[gone]\nx = 1\n\n[keep]\ny = 2\n",
+      "unknown": []
+    },
+    {
+      "expected": "a = 1\n[t]\nk = \"v\"\n",
+      "name": "empty_old",
+      "next": "a = 1\n[t]\nk = \"v\"\n",
+      "old": "",
+      "unknown": []
+    },
+    {
+      "expected": "a = 2\n# trailer\n",
+      "name": "trailer_comment_kept",
+      "next": "a = 2\n",
+      "old": "a = 1\n# trailer\n",
+      "unknown": []
+    },
+    {
+      "expected": "b = 2\n",
+      "name": "remove_key_with_comment_above",
+      "next": "b = 2\n",
+      "old": "# gone\na = 1\nb = 2\n",
+      "unknown": []
+    },
+    {
+      "expected": "\n[keep]\ny = 2\n",
+      "name": "remove_table_with_comment_above",
+      "next": "[keep]\ny = 2\n",
+      "old": "# c\n[gone]\nx = 1\n\n[keep]\ny = 2\n",
+      "unknown": []
+    },
+    {
+      "expected": "a = 1\nb = 2\n[s]\nx = 1\n",
+      "name": "add_root_key_before_tables",
+      "next": "a = 1\nb = 2\n[s]\nx = 1\n",
+      "old": "a = 1\n[s]\nx = 1\n",
+      "unknown": []
+    },
+    {
+      "expected": "[s]\nx = 1 # c\ny = 2\n# trailing\n\n[t]\nk = 1\n",
+      "name": "add_key_after_last_entry_before_comment",
+      "next": "[s]\nx = 1\ny = 2\n[t]\nk = 1\n",
+      "old": "[s]\nx = 1 # c\n# trailing\n\n[t]\nk = 1\n",
+      "unknown": []
+    },
+    {
+      "expected": "k = \"x\" # keep\n",
+      "name": "multiline_replaced_keeps_comment",
+      "next": "k = \"x\"\n",
+      "old": "k = \"\"\"\na\nb\"\"\" # keep\n",
+      "unknown": []
+    },
+    {
+      "expected": "k = 1\n# head\n\n[s]\nx = 1\n",
+      "name": "root_insert_with_leading_comment",
+      "next": "k = 1\n[s]\nx = 1\n",
+      "old": "# head\n\n[s]\nx = 1\n",
+      "unknown": []
+    },
+    {
+      "expected": "[e]\n",
+      "name": "empty_table_added",
+      "next": "[e]\n",
+      "old": "",
+      "unknown": []
+    },
+    {
+      "expected": "a = 2\n",
+      "name": "no_trailing_newline_old",
+      "next": "a = 2\n",
+      "old": "a = 1",
+      "unknown": []
+    },
+    {
+      "expected": "a = 1\nb = 2\n",
+      "name": "no_trailing_newline_insert",
+      "next": "a = 1\nb = 2\n",
+      "old": "a = 1",
+      "unknown": []
+    },
+    {
+      "expected": "a = 1\n",
+      "name": "no_trailing_newline_same",
+      "next": "a = 1\n",
+      "old": "a = 1",
+      "unknown": []
+    },
+    {
+      "expected": "a = 1\nc = 3\n",
+      "name": "remove_blank_and_comment_block_above_key",
+      "next": "a = 1\nc = 3\n",
+      "old": "a = 1\n\n# x\n\nb = 2\nc = 3\n",
+      "unknown": []
+    },
+    {
+      "expected": "a = 1\ns = \"x\\ny\\\"\"\n",
+      "name": "string_escapes_new",
+      "next": "a = 1\ns = \"x\\ny\\\"\"\n",
+      "old": "a = 1\n",
+      "unknown": []
+    }
+  ],
+  "values": [
+    {
+      "token": "\"\""
+    },
+    {
+      "token": "\"plain\""
+    },
+    {
+      "token": "\"it's\""
+    },
+    {
+      "token": "'say \"hi\"'"
+    },
+    {
+      "token": "\"\"\"\nline1\nline2\"\"\""
+    },
+    {
+      "token": "\"tab\\there\""
+    },
+    {
+      "token": "\"ctl\\u0001\""
+    },
+    {
+      "token": "-7"
+    },
+    {
+      "token": "2.0"
+    },
+    {
+      "token": "0.1"
+    },
+    {
+      "token": "true"
+    },
+    {
+      "token": "[\n    1,\n    2,\n]"
+    },
+    {
+      "token": "[]"
+    },
+    {
+      "token": "[\n    \"a\",\n    'b\"c',\n]"
+    }
+  ]
+}
