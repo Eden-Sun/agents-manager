@@ -215,7 +215,7 @@ func TestALeftoverClaimOrReplayingFileIsStillReplayed(t *testing.T) {
 
 func TestATornUTF8TailInReplayingIsMergedNotOverwritten(t *testing.T) {
 	e := setup(t)
-	e.write(e.path("a", stageName), line("a", "s1")+"{\"bot_id\":\"x\",\"note\":\"\xe4")
+	e.write(e.path("a", stageName), line("a", "s1")+"{\"bot_id\":\"x\",\"note\":\"\xe4\xb8")
 	e.write(e.path("a", spoolName), line("a", "s2"))
 	e.replay("a", 2)
 	if e.rows("a") != 2 {
@@ -245,7 +245,7 @@ func TestABotWhoseHostCannotBeReadIsNotReplayedAsLocal(t *testing.T) {
 
 func TestAHostPassThatCannotEnumerateBotsRetriesUntilTheSpoolIsDrained(t *testing.T) {
 	e := setup(t)
-	spool := e.path("a", spoolName)
+	spool, claim, stage := e.path("a", spoolName), e.path("a", claimName), e.path("a", stageName)
 	e.write(spool, line("a", "s1"))
 	if _, err := e.raw.Exec("ALTER TABLE projects RENAME TO projects_gone"); err != nil {
 		t.Fatal(err)
@@ -258,12 +258,31 @@ func TestAHostPassThatCannotEnumerateBotsRetriesUntilTheSpoolIsDrained(t *testin
 	if _, err := e.raw.Exec("ALTER TABLE projects_gone RENAME TO projects"); err != nil {
 		t.Fatal(err)
 	}
+	var paused [3]bool
+	e.claimed = func(string) {
+		paused = [3]bool{e.exists(ctx, claim), !e.exists(ctx, spool), !e.exists(ctx, stage)}
+	}
 	e.clock.Advance(replayRetryEvery)
 	e.bg.Wait()
-	gone(t, spool, e.path("a", claimName), e.path("a", stageName))
+	if paused != [3]bool{true, true, true} {
+		t.Fatal("between claim and fold the claim copy is the only one", paused)
+	}
+	gone(t, spool, claim, stage)
 	if e.rows("a") != 1 {
 		t.Fatal(e.rows("a"))
 	}
+}
+
+func TestAPendingRetryJoinsOnShutdown(t *testing.T) {
+	e := setup(t)
+	e.write(e.path("a", spoolName), line("a", "s1"))
+	if _, err := e.raw.Exec("ALTER TABLE bots RENAME TO bots_gone"); err != nil {
+		t.Fatal(err)
+	}
+	e.ReplayHost(ctx, "mac")
+	e.clock.BlockUntilWaiters(1)
+	e.stop()
+	e.bg.Wait()
 }
 
 func TestTheScannerAndTheRetryStopOnShutdown(t *testing.T) {
