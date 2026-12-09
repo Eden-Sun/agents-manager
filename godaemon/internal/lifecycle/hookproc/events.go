@@ -351,6 +351,11 @@ func (p *Processor) agyStatusline(ctx context.Context, e *event) error {
 			emit = true
 		}
 	}
+	moved, err := p.adoptStatuslineModel(ctx, run, e.bot, payload)
+	if err != nil {
+		return err
+	}
+	emit = emit || moved
 	p.Host.AdoptStatuslineModel(ctx, run, payload)
 	if emit {
 		p.emitStatus(ctx, e.bot.ID)
