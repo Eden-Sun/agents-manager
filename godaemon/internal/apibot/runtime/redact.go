@@ -206,3 +206,11 @@ func (v RecoveryCounts) String() string { return "RecoveryCounts(<numbers>)" }
 func (v RecoveryCounts) GoString() string { return "runtime.RecoveryCounts(<numbers>)" }
 
 func (v RecoveryCounts) LogValue() slog.Value { return slog.StringValue(v.String()) }
+
+func (a Attachment) String() string { return "Attachment(<bytes>)" }
+
+func (a Attachment) GoString() string { return "runtime.Attachment(<bytes>)" }
+
+func (a Attachment) LogValue() slog.Value { return slog.StringValue(a.String()) }
+
+func (p TurnPlan) LogValue() slog.Value { return slog.StringValue(p.String()) }

@@ -7,7 +7,7 @@ daemon/src/api_bot/runtime_tests.rs	cap_exceeded_turn_posts_a_reason_notice_and_
 daemon/src/api_bot/runtime_tests.rs	native_start_refuses_with_a_specific_reason_before_any_side_effect		PENDING seg3: spawn body (prompt, native_start/prompt, provider wiring) is not ported
 daemon/src/api_bot/runtime_tests.rs	native_start_guard_preserves_unconfirmed_and_unexited_owners	godaemon/internal/apibot/runtime/runtime_test.go	TestNativeStartGuardIsBusyWhileAnOwnerIsLive
 daemon/src/api_bot/runtime_tests.rs	native_pending_real_commit_synthetic_lost_ack_does_not_dispatch_on_retry		PENDING seg3: spawn body (prompt, native_start/prompt, provider wiring) is not ported
-daemon/src/api_bot/runtime_tests.rs	native_runner_waits_for_durable_delivery_acceptance		PENDING seg3: spawn body (prompt, native_start/prompt, provider wiring) is not ported
+daemon/src/api_bot/runtime_tests.rs	native_runner_waits_for_durable_delivery_acceptance	godaemon/internal/apibot/runtime/spawn_test.go	TestSpawnNativeAdmitsDeliveryBeforeTheRunnerStarts
 daemon/src/api_bot/runtime_tests.rs	native_start_and_prompt_work_for_a_remote_host_project		PENDING seg3: spawn body (prompt, native_start/prompt, provider wiring) is not ported
 daemon/src/api_bot/runtime_tests.rs	native_fresh_start_holds_lifecycle_lock_until_new_run_is_created		PENDING seg3: spawn body (prompt, native_start/prompt, provider wiring) is not ported
 daemon/src/api_bot/runtime_tests.rs	native_user_router_fresh_target_start_and_prompt_dispatch		PENDING seg3: spawn body (prompt, native_start/prompt, provider wiring) is not ported
@@ -17,13 +17,13 @@ daemon/src/api_bot/runtime_tests.rs	native_completed_crid_readback_after_receipt
 daemon/src/api_bot/runtime_tests.rs	native_maintenance_and_delivery_acceptance_are_serialized		PENDING seg3: spawn body (prompt, native_start/prompt, provider wiring) is not ported
 daemon/src/api_bot/runtime_tests.rs	native_join_error_is_busy_for_start_and_stop_does_not_forge_join		PENDING seg3: spawn body (prompt, native_start/prompt, provider wiring) is not ported
 daemon/src/api_bot/runtime_tests.rs	native_restart_resume_fits_one_mib_stack		PENDING seg3: spawn body (prompt, native_start/prompt, provider wiring) is not ported
-daemon/src/api_bot/runtime_tests.rs	native_restart_resume_rechecks_durable_proof_and_rebinds		PENDING seg3: spawn body (prompt, native_start/prompt, provider wiring) is not ported
+daemon/src/api_bot/runtime_tests.rs	native_restart_resume_rechecks_durable_proof_and_rebinds	godaemon/internal/apibot/runtime/spawn_test.go	TestResumeAcrossRunsBumpsTheGenerationAfterProvingContinuity
 daemon/src/api_bot/runtime_tests.rs	native_key_snapshot_rotates_between_provider_calls_without_exposure		PENDING seg3: spawn body (prompt, native_start/prompt, provider wiring) is not ported
 daemon/src/api_bot/runtime_tests.rs	native_key_read_fault_causes_no_reservation_or_http		PENDING seg3: spawn body (prompt, native_start/prompt, provider wiring) is not ported
-daemon/src/api_bot/runtime_tests.rs	native_second_turn_reuses_same_run_only_after_finalized_owner		PENDING seg3: spawn body (prompt, native_start/prompt, provider wiring) is not ported
+daemon/src/api_bot/runtime_tests.rs	native_second_turn_reuses_same_run_only_after_finalized_owner	godaemon/internal/apibot/runtime/spawn_test.go	TestSpawnAContinuationTurnRequiresAVerifiedProofAndTheSameCursor
 daemon/src/api_bot/runtime_tests.rs	native_preflight_disabled_refuses_fresh_before_stop_or_delete		PENDING seg3: spawn body (prompt, native_start/prompt, provider wiring) is not ported
 daemon/src/api_bot/runtime_tests.rs	native_fresh_descriptor_gate_timeout_is_bot_scoped_and_quarantine_closed		PENDING seg3: spawn body (prompt, native_start/prompt, provider wiring) is not ported
-daemon/src/api_bot/runtime_tests.rs	native_delivery_cas_fault_cancels_and_joins_without_release		PENDING seg3: spawn body (prompt, native_start/prompt, provider wiring) is not ported
+daemon/src/api_bot/runtime_tests.rs	native_delivery_cas_fault_cancels_and_joins_without_release	godaemon/internal/apibot/runtime/spawn_test.go	TestSpawnNativeWithAFailedDeliveryCommitCancelsBeforeAnyModelCall
 daemon/src/api_bot/runtime_tests.rs	native_key_read_failure_does_not_poison_another_bot_after_repair		PENDING seg3: spawn body (prompt, native_start/prompt, provider wiring) is not ported
 daemon/src/api_bot/runtime_tests.rs	production_app_port_calls_are_direct_fail_closed_and_new_is_idle		PENDING seg3: spawn body (prompt, native_start/prompt, provider wiring) is not ported
 daemon/src/api_bot/runtime_tests.rs	app_new_has_no_api_bot_dependencies_or_preflight_db_and_config_reads		PENDING seg3: needs Spawn
@@ -37,7 +37,7 @@ daemon/src/api_bot/runtime_tests.rs	fresh_waits_for_stop_true_join_and_owner_bef
 daemon/src/api_bot/runtime_tests.rs	fresh_dropped_caller_keeps_spawn_blocked_until_commit_owner_finishes		PENDING seg2/3: needs Spawn (production wiring) to drive
 daemon/src/api_bot/runtime_tests.rs	fresh_quarantine_recovers_only_after_restart_startup_proof		PENDING seg2/3: needs Spawn (production wiring) to drive
 daemon/src/api_bot/runtime_tests.rs	fresh_does_not_clear_a_replaced_operation_token	godaemon/internal/apibot/runtime/runtime_test.go	TestExplicitRetireQuarantinesThenFinishesRemovingTheCursor
-daemon/src/api_bot/runtime_tests.rs	fresh_quarantine_preflight_rejects_before_stop_or_mutation		PENDING seg2/3: needs Spawn (production wiring) to drive
+daemon/src/api_bot/runtime_tests.rs	fresh_quarantine_preflight_rejects_before_stop_or_mutation	godaemon/internal/apibot/runtime/spawn_test.go	TestSpawnIsRefusedWhileAnExplicitRetireQuarantineIsActive
 daemon/src/api_bot/runtime_tests.rs	fresh_shutdown_before_commit_rolls_back_and_keeps_marker		PENDING seg2/3: needs Spawn (production wiring) to drive
 daemon/src/api_bot/runtime_tests.rs	fresh_commit_error_target_present_keeps_quarantine		PENDING seg2/3: needs Spawn (production wiring) to drive
 daemon/src/api_bot/runtime_tests.rs	fresh_commit_readback_fault_quarantines_only_target_bot		PENDING seg2/3: needs Spawn (production wiring) to drive
@@ -61,7 +61,7 @@ daemon/src/api_bot/runtime_tests.rs	same_run_control_aba_after_rebind_stays_busy
 daemon/src/api_bot/runtime_tests.rs	same_run_stop_cas_wins_after_first_finalized_before_second_spawn		PENDING seg2/3: needs Spawn (production wiring) to drive
 daemon/src/api_bot/runtime_tests.rs	same_run_stop_cas_first_blocks_spawn_and_http		PENDING seg2/3: needs Spawn (production wiring) to drive
 daemon/src/api_bot/runtime_tests.rs	same_run_stop_waits_for_rebind_handover_before_cas		PENDING seg2/3: needs Spawn (production wiring) to drive
-daemon/src/api_bot/runtime_tests.rs	same_run_joined_owner_must_exit_before_next_admission		PENDING seg2: completion owner settle loop (store_joined_completion, receipt) is not ported
+daemon/src/api_bot/runtime_tests.rs	same_run_joined_owner_must_exit_before_next_admission	godaemon/internal/apibot/runtime/spawn_test.go	TestSpawnRefusesASecondTurnWhileTheFirstIsStillRunning
 daemon/src/api_bot/runtime_tests.rs	same_run_second_turn_continues_after_joined_completion	godaemon/internal/apibot/runtime/runtime_test.go	TestASameRunSecondTurnReplacesTheFinalizedPriorControl
 daemon/src/api_bot/runtime_tests.rs	fake_app_port_persists_first_turn_rebinds_and_prunes_terminal_control_records		PENDING seg3: needs Spawn
 daemon/src/api_bot/runtime_tests.rs	stopping_during_held_http_waits_for_join_and_late_response_keeps_reservation_unknown		PENDING seg2/3: needs Spawn (production wiring) to drive
@@ -99,14 +99,14 @@ daemon/src/api_bot/runtime_tests.rs	stopped_owner_with_pruned_session_exits_reco
 daemon/src/api_bot/runtime_tests.rs	claude_api_advisor_relay_end_to_end		PENDING seg3: spawn body (prompt, native_start/prompt, provider wiring) is not ported
 daemon/src/api_bot/runtime_tests.rs	reaching_the_cap_ends_turn_as_completed_with_note_and_can_resume		PENDING seg3: spawn body (prompt, native_start/prompt, provider wiring) is not ported
 daemon/src/api_bot/runtime_tests.rs	two_turns_with_unchanged_agent_md_send_identical_system_field		PENDING seg3: spawn body (prompt, native_start/prompt, provider wiring) is not ported
-daemon/src/api_bot/runtime_tests.rs	changed_agent_md_keeps_system_identical_and_adds_update_block_once		PENDING seg3: spawn body (prompt, native_start/prompt, provider wiring) is not ported
+daemon/src/api_bot/runtime_tests.rs	changed_agent_md_keeps_system_identical_and_adds_update_block_once	godaemon/internal/apibot/runtime/spawn_test.go	TestInstructionUpdateMarkerIsDetectedOnlyForTheLatestFreshText
 daemon/src/api_bot/runtime_tests.rs	new_session_picks_up_new_system_text		PENDING seg3: needs Spawn
 daemon/src/api_bot/runtime_tests.rs	old_checkpoint_without_stored_system_still_loads_and_stores_it		PENDING seg3: spawn body (prompt, native_start/prompt, provider wiring) is not ported
 daemon/src/api_bot/runtime_tests.rs	api_bot_server_side_compaction_threshold_headers_resending_and_notes		PENDING seg3: spawn body (prompt, native_start/prompt, provider wiring) is not ported
 daemon/src/api_bot/runtime_tests.rs	api_bot_streamed_turn_publishes_progress_and_stores_the_same_message		PENDING seg3: spawn body (prompt, native_start/prompt, provider wiring) is not ported
 daemon/src/api_bot/runtime_tests.rs	api_bot_next_turn_after_a_mid_stream_abort_resends_and_completes		PENDING seg3: spawn body (prompt, native_start/prompt, provider wiring) is not ported
 daemon/src/api_bot/runtime_tests.rs	api_bot_cache_ttl_is_chosen_per_turn_and_drives_the_request_and_the_clock		PENDING seg3: spawn body (prompt, native_start/prompt, provider wiring) is not ported
-daemon/src/api_bot/runtime_tests.rs	api_bot_force_interrupt_ends_the_turn_keeps_the_run_and_the_next_prompt_works		PENDING seg3: spawn body (prompt, native_start/prompt, provider wiring) is not ported
+daemon/src/api_bot/runtime_tests.rs	api_bot_force_interrupt_ends_the_turn_keeps_the_run_and_the_next_prompt_works	godaemon/internal/apibot/runtime/spawn_test.go	TestSpawnInterruptTurnEndsTheRunnerAsAUserInterruption
 daemon/src/api_bot/runtime_tests.rs	api_bot_force_interrupt_during_a_tool_settles_the_batch_and_the_next_prompt_works		PENDING seg3: spawn body (prompt, native_start/prompt, provider wiring) is not ported
 daemon/src/api_bot/runtime_tests.rs	native_model_switch_resumes_on_fable_and_writes_notice		PENDING seg3: spawn body (prompt, native_start/prompt, provider wiring) is not ported
 daemon/src/api_bot/runtime_tests.rs	native_prompt_refuses_unsupported_model_with_409_before_any_turn		PENDING seg3: spawn body (prompt, native_start/prompt, provider wiring) is not ported
@@ -165,3 +165,10 @@ daemon/src/api_bot/runtime.rs	startup_checkpoint_on（checkpoint 未結清→Unr
 daemon/src/api_bot/runtime.rs	startup_context_settled	godaemon/internal/apibot/runtime/startup_recovery_test.go	TestStartupContextSettled
 daemon/src/api_bot/startup_recovery.rs	孤兒 pending receipt 被 fence	godaemon/internal/apibot/runtime/startup_recovery_test.go	TestOrphanReceiptWithoutAnOwnerIsFencedNotApplied
 daemon/src/api_bot/runtime.rs	startup_guard Busy→unresolved	godaemon/internal/apibot/runtime/startup_recovery_test.go	TestStartupGuardBusyCountsAsUnresolved
+daemon/src/api_bot/runtime.rs	Spawn 主體：fresh 回合到 committed answer 與游標發佈	godaemon/internal/apibot/runtime/spawn_test.go	TestSpawnRunsAFreshTurnToACommittedAnswerAndPublishesTheCursor
+daemon/src/api_bot/runtime.rs	Spawn 主體：模型失敗映射為 failed 收據	godaemon/internal/apibot/runtime/spawn_test.go	TestSpawnMapsTheModelFailureToAFailedTurnWithAStableReason
+daemon/src/api_bot/runtime.rs	Spawn 主體：plan 錯誤不留副作用	godaemon/internal/apibot/runtime/spawn_test.go	TestSpawnPropagatesPlanErrorsAndTakesNoSideEffects
+daemon/src/api_bot/runtime.rs	native：startup gate 未開即拒絕	godaemon/internal/apibot/runtime/spawn_test.go	TestSpawnNativeIsClosedBeforeTheStartupGateOpens
+daemon/src/api_bot/runtime.rs	native：provider 初始化失敗→fail_pending_turn	godaemon/internal/apibot/runtime/spawn_test.go	TestSpawnNativeProviderInitFailureFailsThePendingTurn
+daemon/src/api_bot/runtime.rs	identity_for_turn：無法證明連續性→Unconfirmed 並釋放所有鎖	godaemon/internal/apibot/runtime/spawn_test.go	TestResumeIsUnconfirmedWhenContinuityCannotBeProven
+daemon/src/api_bot/runtime.rs	user content 形狀（附件／更新區塊／openai）	godaemon/internal/apibot/runtime/spawn_test.go	TestUserContentShapesPerProvider

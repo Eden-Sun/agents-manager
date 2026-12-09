@@ -1926,3 +1926,11 @@ Rust `daemon/src/lifecycle_tests/hookrecv/` 共 80 條：已轉譯 62、近似 7
 - `RecoverAll`＝逐頁恢復（不安裝游標、任何 unresolved／fenced 即失敗）後 `AbandonAll`：每個 run 取 guard，單一交易內驗證可放棄（無其他活 run、無 pending receipt、無已有回覆的在途 turn）、收尾 reserved attempt 與 turn、把 run 設 exited／`api_restart_abandoned`；有任何殘留回 `api_startup_unresolved`。
 - `RecoverySteps` 把上述接成 `StartupGate.Barrier` 的 `StartupSteps`；`Prune` 先看是否被未 applied 的過期 receipt 擋住（`api_startup_retention_unresolved`）。
 - 未移植：`startup_gate_tests` 中依賴 `App` 整機的測試（1 MiB 堆疊、fake dependencies、port 預設值），留給 spawn／wiring 段。
+
+### P3-4f 第四段：spawn 主體（#2482）
+
+- `Runtime.Spawn`／`SpawnNative`（`spawn.go`）＝`spawn_with_dependencies_body`：同取 bot＋run 兩把 gate（順序固定、ctx 併入 shutdown）→ quarantine 檢查 → 清終態 control → `PriorFor`＋`VerifyProof`＋游標比對 → `Plan` → 同對話檢查 → `identityForTurn`（既有游標沿用並於跨 run 時 generation+1；沒有游標但有舊 session 時取舊 run 的 admission gate、確認無活躍 owner、`ProveNativeResume` 後安裝游標）→ `runner.New`／`Rebind` → 模型切換 note、`needsUpdate` 指令更新區塊、附件內容 → `Save` → `Install`。
+- 回合任務（`turnTask`）：native 時等 release（shutdown／取消／拒絕皆回 Cancelled）；`RunWithWrapUp` 配軟（85%）硬（+120 秒）期限；之後依序記 compaction／模型切換 note、`stop_reason`、time-limit／cap、`MapRunnerResult`、user_interrupted 改寫、失敗原因，Completed 時把最後有文字的回應送進 `FinalText`（任務結束一律關閉通道，owner 不會卡住）。
+- native：`Install` 後才呼叫 `AdmitNativeDelivery`；失敗或 shutdown 時 `accept=false`、取消、釋放兩把 gate、等 join 後回 Unconfirmed；成功才 `accept=true` 並放行 runner。
+- 與 DB／設定／agent_md／同 run 驗證／native_resume／附件讀取有關的部分以 `SpawnPorts` 與 `TurnPlan` 注入，由接線段實作；`Plan` 一次回傳 bot／project／run 驗證後的 prompt、系統提示、限制、工具與 provider 工廠。
+- shortcut：`Plan` 把 `validated_turn` 與 limits／deps 的錯誤合併在同一次回傳，與 Rust 的先同對話檢查再算 limits 的錯誤順序略有不同（兩者都不產生副作用）。
