@@ -107,8 +107,9 @@ type Done struct {
 }
 
 type Driver struct {
-	Pane   Pane
-	Timing Timing
+	Pane          Pane
+	Timing        Timing
+	BeforeRestore func()
 }
 
 func failf(kind FailKind, detail string) *Fail {
@@ -279,6 +280,9 @@ func (d *Driver) DriveWithIdentity(target string, skip int, uniqueTarget bool) (
 	if !ok {
 		d.backOut()
 		return Done{}, failf(ConfirmNotShown, "")
+	}
+	if d.BeforeRestore != nil {
+		d.BeforeRestore()
 	}
 	latest, fail := d.read()
 	if fail != nil {

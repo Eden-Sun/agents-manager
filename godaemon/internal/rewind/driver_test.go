@@ -433,3 +433,39 @@ func TestADroppedPromptFollowedByRealOnesRewindsToTheNextRealOne(t *testing.T) {
 		t.Errorf("restored=%d", f.restoredAt())
 	}
 }
+
+func TestAConfirmationThatClosesBeforeRestoreDoesNotGetAStaleOne(t *testing.T) {
+	tui := newFakeTUI([]string{promptA, secondPrompt, promptC}, tuiFaults{})
+	d := &Driver{Pane: tui, Timing: fastTiming, BeforeRestore: tui.closeConfirmation}
+	_, fail := d.Drive(secondPrompt, 0)
+	if fail == nil || fail.Kind != ConfirmNotShown {
+		t.Fatalf("fail = %v", fail)
+	}
+	if tui.restoredAt() != -1 {
+		t.Fatalf("restored = %d", tui.restoredAt())
+	}
+	for _, k := range tui.keyLog() {
+		if k == "1" {
+			t.Fatal("the choice key must not be sent to the screen after the confirmation closed")
+		}
+	}
+}
+
+func TestARaceHookArmedForOnePaneIsNotTakenByAnotherPaneRewindingTheSameWords(t *testing.T) {
+	mine := newFakeTUI([]string{promptA, secondPrompt, promptC}, tuiFaults{})
+	other := newFakeTUI([]string{promptA, secondPrompt, promptC}, tuiFaults{})
+	mineDriver := &Driver{Pane: mine, Timing: fastTiming, BeforeRestore: mine.closeConfirmation}
+	otherDriver := &Driver{Pane: other, Timing: fastTiming}
+	if _, fail := otherDriver.Drive(secondPrompt, 0); fail != nil {
+		t.Fatal(fail)
+	}
+	if other.restoredAt() != 1 {
+		t.Fatalf("other restored = %d", other.restoredAt())
+	}
+	if _, fail := mineDriver.Drive(secondPrompt, 0); fail == nil || fail.Kind != ConfirmNotShown {
+		t.Fatalf("hook pane fail = %v", fail)
+	}
+	if mine.restoredAt() != -1 {
+		t.Fatal("hook pane must not restore")
+	}
+}

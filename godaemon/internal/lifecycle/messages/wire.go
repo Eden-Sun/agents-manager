@@ -45,11 +45,11 @@ func WireMessage(m db.Message) MessageWire {
 		Source: source, Incomplete: m.Incomplete, TerminalSnapshot: m.TerminalSnapshot,
 		AttachmentsJSON: m.AttachmentsJSON, RelayFrom: m.RelayFrom, RelayUnverified: m.RelayUnverified,
 		CreatedAt: m.CreatedAt, UpdatedAt: m.UpdatedAt, RewoundAt: m.RewoundAt, SentVia: m.SentVia,
-		KeepWarm: m.KeepWarm != 0, ReplyQuote: parseReplyQuote(m.ReplyQuoteJSON), Seq: m.Seq,
+		KeepWarm: m.KeepWarm != 0, ReplyQuote: ParseReplyQuote(m.ReplyQuoteJSON), Seq: m.Seq,
 	}
 }
 
-func parseReplyQuote(raw *string) *ReplyQuote {
+func ParseReplyQuote(raw *string) *ReplyQuote {
 	if raw == nil {
 		return nil
 	}

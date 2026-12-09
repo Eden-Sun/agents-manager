@@ -556,11 +556,11 @@ func TestReconcileAndAutostartPaysAutostartOnlyAfterSuccessAndRetriesFailures(t 
 
 func TestReplyQuoteParsesLikeSerde(t *testing.T) {
 	good := `{"message_id":"m","who":"user","when":"09:54","quote":"q","extra":1}`
-	if got := parseReplyQuote(&good); got == nil || *got != (ReplyQuote{"m", "user", "09:54", "q"}) {
+	if got := ParseReplyQuote(&good); got == nil || *got != (ReplyQuote{"m", "user", "09:54", "q"}) {
 		t.Fatalf("got %+v", got)
 	}
 	for _, bad := range []string{`{"message_id":"m"}`, `{"Message_ID":"m","who":"u","when":"w","quote":"q"}`, "not json"} {
-		if got := parseReplyQuote(&bad); got != nil {
+		if got := ParseReplyQuote(&bad); got != nil {
 			t.Errorf("%s → %+v", bad, got)
 		}
 	}

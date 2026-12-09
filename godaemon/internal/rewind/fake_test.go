@@ -265,3 +265,9 @@ func (f *fakeTUI) keyLocked(k string) {
 		f.ui = tuiUI{kind: uiIdle}
 	}
 }
+
+func (f *fakeTUI) closeConfirmation() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.ui = tuiUI{kind: uiIdle}
+}

@@ -15,6 +15,7 @@ Go daemon（`godaemon/`，預設 `127.0.0.1:7791`）擋在 Rust daemon（`--upst
 | `ledger` | `GET`／`POST /api/projects/{id}/ledger`、`PATCH …/ledger/{item_id}` | 寫入是（`ledger_updated`），`GET` 否 | `242d2ce95` |
 | `outbox` | `GET /api/bots/{id}/outbox`、`GET`／`DELETE …/outbox/file`、`GET /api/bots/{id}/local-image` | 否 | — |
 | `misc` | `PUT /api/model-mode`、`GET`／`POST /api/fs/dirs`、`GET /api/attachments/{id}` | 否 | — |
+| `rewind` | `POST /api/bots/{id}/rewind` | 是（`messages_rewound`） | P3-5h |
 
 接線由 `cmd/agents-managerd-go/cmds_<套件>.go` 匯入套件完成。`p2_wiring_test.go` 的表是群組與路由的清單：新增寫入路由沒列進去、群組名不一致、群組沒開卻被 Go 接走，測試都會失敗。同一條路由登記兩次在啟動時 panic。受群組控制的讀取路由用 `deps.RouteGroup(pattern, group, access, handler)` 登記，群組沒開時在認證之前就轉 Rust；測試掃不出漏列的 `GET`，新增時要手動加進表。
 
@@ -1138,3 +1139,27 @@ SQL 字串逐字與 `store.rs` 一致，由 `TestSQLMatchesTheRustStoreVerbatim`
 
 - `store_tests/persona_migration_tests.rs::first_upgrade_preserves_custom_bot_persona_and_embedded_baseline` → `TestFirstUpgradePreservesCustomBotPersonaAndEmbeddedBaseline`（`SeedPersonaFrom` 的 `legacy_bot` 來源、seed hash、已有自訂文字時拒絕覆寫）。Rust 原測試先呼叫 `migrate`，Go 端 schema 由 fresh 快照給定，不移植 migrate。
 - `InboxEvent::to_json`（`store.rs:487`；審查寫成 `Supervisor::to_json`，但 `Supervisor` 沒有這支）：依賴 `supervisor_inbox` 的列與 `payload_json` 解碼，延後到 3a-4（inbox 讀取段），由 `supervisorinbox` 套件的列型別一併移植。測試的影子庫 helper `shadowStore` 放在套件內的 `_test.go`（守門禁止非測試的 `internal/testdb` 直接開 `OpenShadowRW`）。SQL 守門讀 `crates/am-supervisor/src/supervisor/store.rs` 的字面路徑（守門只認字面路徑）。
+
+## P3 倒回（P3-5h，`internal/rewind` 錨點、`internal/runners/rewind`、`internal/api/rewind`）
+
+先前文件沒有 rewind 段；本段是 P3-5h 移植時新增的。
+
+| Rust 來源 | Go | 備註 |
+|---|---|---|
+| `am-base/src/rewind/agy.rs`（agy 選單的 Esc-Esc 驅動、輸入列判讀、附件列比對） | `internal/rewind/agy.go` | 絕不送 `/rewind`、不送 `ctrl+c`；選單則數必須等於 `expected` 才 Enter |
+| `am-base/src/rewind/anchor.rs`（transcript 倒回點：找 leaf、判斷要不要補、unix 上 `O_NOFOLLOW` 加重驗、最多 3 次重試） | `internal/rewind/anchor.go`、`anchor_unix.go`、`anchor_other.go` | 非 unix 直接回錯，不寫檔 |
+| `am-base/src/rewind.rs` 的 `drive` 與 `rewind_dropped` | `internal/rewind/driver.go`（既有）；新增 `Driver.BeforeRestore` | `BeforeRestore` 對應 Rust `race_point::hit("rewind_before_restore")`，正式路徑為 nil |
+| `daemon/src/runners/rewind.rs`：`rewind_with`、`clear_composer`（claude／agy）、`busy_reason`、`next_in_context`、`agy_expected_matches`、`mark_rewound`、note 寫入、`messages_rewound` 事件、錨點記錄 | `internal/runners/rewind/runner.go` | 核心表走 `db.CoreStore`；鎖用 `ports.BotLock`；pane 由 `Deps.PaneFor` 注入 |
+| `POST /api/bots/{id}/rewind`（`rewind` handler） | `internal/api/rewind/handler.go` | 未 `Configure` 前一律 `deps.Proxy`；群組預設關閉 |
+
+### 接線與未接線
+
+- 路由只掛在 shadow router，群組 `rewind`（`AM_GO_P2_GROUPS`）預設關閉；不切 7788。
+- `internal/api/rewind` 的 `Configure` 尚未由 `cmd` 呼叫：Go 端還沒有「每個 run 解析 herdr pane」與共用 `BotLock` 實例的接線。在那之前 handler 一律轉給 Rust，行為與 Rust 相同。
+- `lifecycle::native_resume_plan` 尚未移植；錨點的寫入時機（啟動前、CLI 已結束）待 resume 路徑補上，目前由 `AnchorEnsure` 直接呼叫。
+
+### 測試
+
+- Rust 測試全部列在 `reports/go-p3-2461-test-mapping.tsv`（112 筆）：已轉譯 107、改寫 2（`race_point`、`native_resume_plan` 的部分）、真機 3（`#[ignore]` 同義，Go 端 `t.Skip`）。
+- 寫入型測試用 `testdb.ShadowStore`；日誌以 `slog` 文字輸出比對，草稿內容不得出現在 log（`composer_present`／`composer_chars` 只記存在與長度）。
+- 測試用的假 TUI（`fake_tui_test.go`、`fake_agy_test.go`）在 `internal/runners/rewind` 與 `internal/rewind` 各有一份，因為 `internal/rewind` 的內部測試不能被其他套件引入；之後若要合併，須先把假 TUI 抽成不依賴 `rewind` 的獨立套件。

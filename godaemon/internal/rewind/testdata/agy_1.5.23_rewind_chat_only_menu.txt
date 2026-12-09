@@ -1,0 +1,45 @@
+  [90mGemini 4 Neon (High)[39m
+  [90m/tmp/work
+
+[90m────────────────────────────────────────────────────────────
+[1m[34m> create a file a.txt containing ONE, then reply only:[0m
+[1m[34m  done1這是一則很長的中文訊息，用來看選單在超過寬度時怎麼截斷：一二三四五六七八九十一二三四五六七八九十一二三四五六七八[0m
+[1m[34m  九十一二三四五六七八九十一二三四五六七八九十結尾。只回[0m
+[1m[34m  ok3[0m
+
+[37m○[39m [37mThought for 7.8s[39m [37m(Request requests file creation with specific text followed by a strict reply format containing...)[39m
+[32m●[39m [1m[33mEdited[0m 1 file [37m(a.txt)[39m [37m(ctrl+o to expand)[39m
+
+  ok3
+
+[90m────────────────────────────────────────────────────────────
+[1m[34m> first line X[0m
+[1m[34m  second line Y, reply only ok4[0m
+
+  ok4
+
+[90m────────────────────────────────────────────────────────────
+[1m[34m> third question, reply only ok8[0m
+
+  ok8
+
+[90m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+[94m>[39m
+[90m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+[1m[39mRewind Conversation (chat only)[0m
+[90mWorkspace and artifact files are left untouched.[39m
+
+  create a file a.txt containing ONE, then reply only: done1這是一則很長...
+    [2m(7m ago)[0m · [37m1 file changed [32m+1[39m [31m-1[39m
+
+  first line X second line Y, reply only ok4
+    [2m(7m ago)[0m
+
+  third question, reply only ok8
+    [2m(just now)[0m
+
+[94m> (current)[39m
+
+[1mKeyboard: [0m[94m↑/↓[39m [90mNavigate[39m  [94menter[39m [90mSelect[39m  [94mesc[39m [90mCancel[39m
+
+                                                                                                    [2mGemini 4 Neon · high
