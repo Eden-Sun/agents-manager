@@ -118,7 +118,7 @@ func TestFakeLocalFSLetsContentAndIdentityChangeBetweenReads(t *testing.T) {
 	if after.Instance != before.Instance || after.Mtime == before.Mtime || after.Ctime == before.Ctime || after.Len != 7 {
 		t.Fatalf("before %+v after %+v", before, after)
 	}
-	want := ports.FileStat{Len: 7, Instance: ports.FileInstance{Known: true, Dev: 9, Ino: 8}, Mtime: ports.FileTime{Sec: 1, Nsec: 2}, Ctime: ports.FileTime{Sec: 3, Nsec: 4}}
+	want := ports.FileStat{Len: 7, Mode: 0o600, Instance: ports.FileInstance{Known: true, Dev: 9, Ino: 8}, Mtime: ports.FileTime{Sec: 1, Nsec: 2}, Ctime: ports.FileTime{Sec: 3, Nsec: 4}}
 	fake.SetIdentity(p, want.Instance, want.Mtime, want.Ctime)
 	if got, err := fake.StatIdentity(ctx, p); err != nil || got != want {
 		t.Fatalf("identity = %+v, %v", got, err)

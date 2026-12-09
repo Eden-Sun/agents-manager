@@ -117,6 +117,7 @@ func (f *FakeLocalFS) statOf(n *fsNode) ports.FileStat {
 	}
 	out := n.stat
 	out.Len = int64(len(n.data))
+	out.Mode = n.mode.Perm()
 	return out
 }
 

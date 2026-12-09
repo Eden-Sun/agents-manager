@@ -126,6 +126,7 @@ func openAnchored(path string, parts []string, anchor int) (int, error) {
 func toFileStat(st *unix.Stat_t) ports.FileStat {
 	return ports.FileStat{
 		Len:      st.Size,
+		Mode:     fs.FileMode(st.Mode) & fs.ModePerm,
 		Instance: ports.FileInstance{Known: true, Dev: uint64(st.Dev), Ino: uint64(st.Ino)},
 		Mtime:    ports.FileTime{Sec: int64(st.Mtim.Sec), Nsec: int64(st.Mtim.Nsec)},
 		Ctime:    ports.FileTime{Sec: int64(st.Ctim.Sec), Nsec: int64(st.Ctim.Nsec)},

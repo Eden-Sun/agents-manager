@@ -15,7 +15,7 @@ func openRegular(string) (*os.File, error) {
 
 func infoStat(info fs.FileInfo) ports.FileStat {
 	t := info.ModTime()
-	return ports.FileStat{Len: info.Size(), Mtime: ports.FileTime{Sec: t.Unix(), Nsec: int64(t.Nanosecond())}}
+	return ports.FileStat{Len: info.Size(), Mode: info.Mode().Perm(), Mtime: ports.FileTime{Sec: t.Unix(), Nsec: int64(t.Nanosecond())}}
 }
 
 func statPath(path string) (ports.FileStat, error) {
