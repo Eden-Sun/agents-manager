@@ -1,0 +1,701 @@
+package hookproc
+
+import (
+	"context"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/hookinbox"
+)
+
+func strp(s string) *string { return &s }
+
+func (e env) turnRow(id string) db.Turn {
+	e.t.Helper()
+	var out db.Turn
+	if err := e.p.read(func(q db.CoreConn) error {
+		t, err := db.Fetch[db.Turn](ctx, q, id)
+		if err != nil {
+			return err
+		}
+		out = *t
+		return nil
+	}); err != nil {
+		e.t.Fatal(err)
+	}
+	return out
+}
+
+func (e env) fill(turn db.Turn, text string, session, turnID, event *string, sameTurn bool) error {
+	e.t.Helper()
+	return e.p.fillOrDropLateHook(ctx, turn, text, lateKeys{session: session, turn: turnID, event: event}, sameTurn)
+}
+
+func (e env) unknown(id, run, conv, origin, prompt string) {
+	e.t.Helper()
+	e.sql(`INSERT INTO turns (id, conversation_id, run_id, origin, status, prompt_text, delivery, created_at)
+VALUES (?,?,?,?,'in_flight',?,'unknown',?)`, id, conv, run, origin, prompt, e.ago(0))
+}
+
+func (e env) nativeIDs(turn string) string {
+	return e.one("SELECT COALESCE(native_session_id,'-') || '|' || COALESCE(native_turn_id,'-') FROM turns WHERE id=?", turn)
+}
+
+func (e env) sourceEvent(turn string) string {
+	return e.one("SELECT COALESCE(source_event_id,'-') FROM turns WHERE id=?", turn)
+}
+
+func TestTheTranscriptUserTextDropsTheCLIPastedContentWrapper(t *testing.T) {
+	e := setup(t)
+	raw, err := os.ReadFile(filepath.Join("testdata", "claude_2.1.278_pasted_content.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	log := strings.Split(strings.TrimRight(string(raw), "\n"), "\n")
+	path := filepath.Join(t.TempDir(), "t.jsonl")
+	if err := os.WriteFile(path, []byte(strings.Join(log[:2], "\n")+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := e.p.lastTranscriptUserText(ctx, path); got == nil || *got != "請只回覆 OK 兩個字母，不要多說任何其他的話，也不要使用任何工具。" {
+		t.Fatal("first", got)
+	}
+	if err := os.WriteFile(path, []byte(strings.Join(log[8:], "\n")+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := e.p.lastTranscriptUserText(ctx, path); got == nil || *got != `這段文字裡有字面的 <pasted_content id="1234">x</pasted_content id="1234"> 標籤，請只回覆 OK 兩個字母。` {
+		t.Fatal("escaped literal tag", got)
+	}
+}
+
+func TestARemoteLateHookIsMatchedByWhenItFired(t *testing.T) {
+	e := setup(t)
+	e.sql(`INSERT INTO turns (id, conversation_id, origin, status, delivery, created_at, completed_at)
+VALUES ('t1','cc','external','completed_fallback','ok','2026-10-01T16:54:43.000Z','2026-10-01T16:55:00.000Z')`)
+	turn := e.turnRow("t1")
+	if ok, err := e.p.firedWithin(ctx, turn, strp("2026-10-01T17:05:39Z")); err != nil || !ok {
+		t.Fatal("fired after the turn started with nothing between", ok, err)
+	}
+	if ok, _ := e.p.firedWithin(ctx, turn, strp("2026-10-01T16:50:00Z")); ok {
+		t.Fatal("fired before the turn belongs to the previous turn")
+	}
+	if ok, _ := e.p.firedWithin(ctx, turn, nil); ok {
+		t.Fatal("no time means no evidence")
+	}
+	e.sql(`INSERT INTO turns (id, conversation_id, origin, status, delivery, created_at) VALUES ('t2','cc','external','in_flight','ok','2026-10-01T17:00:00.000Z')`)
+	if ok, _ := e.p.firedWithin(ctx, turn, strp("2026-10-01T17:05:39Z")); ok {
+		t.Fatal("another turn opened in between: cannot tell which turn it belongs to")
+	}
+}
+
+func TestALateHookWithEvidenceReplacesTheFallbackReplyInPlace(t *testing.T) {
+	e := setup(t)
+	e.fallback("f", "rc", "cc", "web", "x")
+	e.say("fb", "cc", "f", "assistant", "最後一段\n\n✻ Crunched for 40s · done 17:02", "terminal_fallback")
+	if err := e.fill(e.turnRow("f"), "hook 原文", strp("s1"), strp("n1"), nil, false); err != nil {
+		t.Fatal(err)
+	}
+	if e.one("SELECT source FROM messages WHERE id='fb'") != "terminal_fallback" {
+		t.Fatal("no evidence must not replace")
+	}
+	if err := e.fill(e.turnRow("f"), "第一段\n\n最後一段", strp("s1"), strp("n1"), nil, true); err != nil {
+		t.Fatal(err)
+	}
+	if got := e.one("SELECT content || '|' || source || '|' || incomplete FROM messages WHERE id='fb'"); got != "第一段\n\n最後一段|hook|0" {
+		t.Fatal("same id now holds the hook text", got)
+	}
+	if e.one("SELECT COUNT(*) FROM messages WHERE turn_id='f' AND role='assistant'") != "1" || e.status("f") != "completed" {
+		t.Fatal("must stay one reply and complete", e.status("f"))
+	}
+	if err := e.fill(e.turnRow("f"), "又一份", strp("s1"), strp("n1"), nil, true); err != nil {
+		t.Fatal(err)
+	}
+	if e.replies("f") != "第一段\n\n最後一段" {
+		t.Fatal("a second hook must not overwrite", e.replies("f"))
+	}
+}
+
+func TestALateHookNeverOverwritesTheDedupKeyOfATurnAlreadyClosed(t *testing.T) {
+	e := setup(t)
+	e.fallback("f", "rc", "cc", "web", "x")
+	stale := e.turnRow("f")
+	e.sql("UPDATE turns SET status='completed', native_session_id='s0', native_turn_id='n0' WHERE id='f'")
+	if err := e.fill(stale, "晚到的另一則", strp("s1"), strp("n1"), nil, true); err != nil {
+		t.Fatal(err)
+	}
+	if e.nativeIDs("f") != "s0|n0" {
+		t.Fatal("dedup key of a closed turn was overwritten", e.nativeIDs("f"))
+	}
+}
+
+func TestADroppedLateHookThatMayBelongElsewhereDoesNotStampItsIDsOnTheTurn(t *testing.T) {
+	e := setup(t)
+	e.fallback("f", "rc", "cc", "web", "x")
+	e.say("fb", "cc", "f", "assistant", "備援抓的回覆", "terminal_fallback")
+	if err := e.fill(e.turnRow("f"), "別回合的回覆", strp("s-other"), strp("n-other"), nil, false); err != nil {
+		t.Fatal(err)
+	}
+	if e.nativeIDs("f") != "-|-" {
+		t.Fatal("dropped hook must not leave keys", e.nativeIDs("f"))
+	}
+	if e.one("SELECT COUNT(*) FROM messages WHERE turn_id='f' AND role='assistant'") != "1" {
+		t.Fatal("one reply")
+	}
+}
+
+func TestALateHookRecordsItsInboxEventIDWhereverItRecordsItsNativeIDs(t *testing.T) {
+	e := setup(t)
+	e.fallback("fill", "rc", "cc", "web", "x")
+	if err := e.fill(e.turnRow("fill"), "遲到的回覆", strp("s1"), strp("n1"), strp("ev-fill"), true); err != nil {
+		t.Fatal(err)
+	}
+	if e.nativeIDs("fill") != "s1|n1" || e.sourceEvent("fill") != "ev-fill" {
+		t.Fatal("fill path", e.nativeIDs("fill"), e.sourceEvent("fill"))
+	}
+
+	e.fallback("replace", "rc", "cc", "web", "x")
+	e.say("rfb", "cc", "replace", "assistant", "備援抓的回覆", "terminal_fallback")
+	if err := e.fill(e.turnRow("replace"), "hook 原文", strp("s2"), strp("n2"), strp("ev-replace"), true); err != nil {
+		t.Fatal(err)
+	}
+	if e.nativeIDs("replace") != "s2|n2" || e.sourceEvent("replace") != "ev-replace" {
+		t.Fatal("replace path", e.nativeIDs("replace"), e.sourceEvent("replace"))
+	}
+
+	e.fallback("kept", "rc", "cc", "web", "x")
+	e.say("kfb", "cc", "kept", "assistant", "hook 先到的回覆", "hook")
+	if err := e.fill(e.turnRow("kept"), "又一份", strp("s3"), strp("n3"), strp("ev-kept"), true); err != nil {
+		t.Fatal(err)
+	}
+	if e.nativeIDs("kept") != "s3|n3" || e.sourceEvent("kept") != "ev-kept" {
+		t.Fatal("kept path", e.nativeIDs("kept"), e.sourceEvent("kept"))
+	}
+
+	e.fallback("foreign", "rc", "cc", "web", "x")
+	e.say("ffb", "cc", "foreign", "assistant", "備援抓的回覆", "terminal_fallback")
+	if err := e.fill(e.turnRow("foreign"), "別回合的回覆", strp("s4"), strp("n4"), strp("ev-foreign"), false); err != nil {
+		t.Fatal(err)
+	}
+	if e.nativeIDs("foreign") != "-|-" || e.sourceEvent("foreign") != "-" {
+		t.Fatal("foreign path must not record keys or event", e.nativeIDs("foreign"), e.sourceEvent("foreign"))
+	}
+}
+
+func TestALateHookFillsAFallbackTurnThatHasNoReply(t *testing.T) {
+	e := setup(t)
+	e.fallback("f", "rk", "ck", "web", "x")
+	if err := e.fill(e.turnRow("f"), "側欄那組徽章已收齊，cdcf165 已推", strp("s1"), strp("n1"), nil, false); err != nil {
+		t.Fatal(err)
+	}
+	if e.status("f") != "completed" || e.one("SELECT native_turn_id FROM turns WHERE id='f'") != "n1" {
+		t.Fatal("evidence completes the turn and keeps the native id", e.status("f"))
+	}
+	if e.replies("f") != "側欄那組徽章已收齊，cdcf165 已推" {
+		t.Fatal("reply", e.replies("f"))
+	}
+	if err := e.fill(e.turnRow("f"), "第二份回覆", strp("s1"), strp("n1"), nil, false); err != nil {
+		t.Fatal(err)
+	}
+	if e.one("SELECT COUNT(*) FROM messages WHERE turn_id='f' AND role='assistant'") != "1" {
+		t.Fatal("must not become two replies")
+	}
+}
+
+func TestAnUnrelatedWriterBetweenTheReplyCountAndTheFillDoesNotLoseTheLateReply(t *testing.T) {
+	e := setup(t)
+	e.fallback("f", "rc", "cc", "web", "x")
+	turn := e.turnRow("f")
+	var wg sync.WaitGroup
+	var foreignErr error
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		_, foreignErr = e.raw.Exec("INSERT INTO messages (id, conversation_id, role, content, source, created_at) VALUES ('other','co','user','無關','web',?)", e.ago(0))
+	}()
+	if err := e.fill(turn, "late reply", strp("s1"), strp("n1"), nil, false); err != nil {
+		t.Fatal("an unrelated writer must not make the late hook fail", err)
+	}
+	wg.Wait()
+	if foreignErr != nil {
+		t.Fatal("foreign writer", foreignErr)
+	}
+	if e.status("f") != "completed" || e.replies("f") != "late reply" {
+		t.Fatal(e.status("f"), e.replies("f"))
+	}
+}
+
+func TestUnreadableLateHookMessageOwnerRollsBackUntilRetry(t *testing.T) {
+	e := setup(t)
+	e.fallback("f", "rk", "ck", "web", "x")
+	turn := e.turnRow("f")
+	e.sql("ALTER TABLE conversations RENAME COLUMN bot_id TO gone")
+	first := e.fill(turn, "late reply", strp("s1"), strp("n1"), nil, false)
+	e.sql("ALTER TABLE conversations RENAME COLUMN gone TO bot_id")
+	if first == nil {
+		t.Fatal("an unreadable owner must return a retryable error")
+	}
+	if e.count("message k assistant") != 0 {
+		t.Fatal("the failed attempt must not announce a message", e.log.all())
+	}
+	if e.status("f") != "completed_fallback" || e.nativeIDs("f") != "-|-" || e.one("SELECT COUNT(*) FROM messages WHERE turn_id='f' AND role='assistant'") != "0" {
+		t.Fatal("failed owner lookup rolls back status, ids and reply", e.status("f"), e.nativeIDs("f"))
+	}
+	if err := e.fill(turn, "late reply", strp("s1"), strp("n1"), nil, false); err != nil {
+		t.Fatal(err)
+	}
+	if e.count("message k assistant") != 1 {
+		t.Fatal("the replay announces exactly one message", e.log.all())
+	}
+}
+
+func TestAnEmptyLateHookChangesNothingButTheNativeIDs(t *testing.T) {
+	e := setup(t)
+	e.fallback("f", "rk", "ck", "web", "x")
+	if err := e.fill(e.turnRow("f"), "   ", strp("s2"), strp("n2"), nil, false); err != nil {
+		t.Fatal(err)
+	}
+	if e.status("f") != "completed_fallback" {
+		t.Fatal("an empty hook must not complete the turn", e.status("f"))
+	}
+}
+
+func TestAClippedScrapedPromptIsUpgradedToTheHooksFullText(t *testing.T) {
+	e := setup(t)
+	e.turn("t1", "rc", "cc", "external", "")
+	clipped := "請問我兩題，第二題 header『功能』請設 multiSelect:"
+	full := "請問我兩題，第二題 header『功能』請設 multiSelect: true，四個選項。問完就停著等我回答。"
+	e.say("m", "cc", "t1", "user", clipped, "terminal_fallback")
+	var got *db.Message
+	var err error
+	e.p.write(ctx, func(q db.CoreConn) error {
+		got, err = upgradeClippedUserMessage(ctx, q, "t1", full)
+		return err
+	})
+	if err != nil || got == nil || got.Content != full || got.Source != "hook" {
+		t.Fatal("upgrade", got, err)
+	}
+	if e.one("SELECT COUNT(*) FROM messages WHERE turn_id='t1' AND role='user'") != "1" {
+		t.Fatal("upgrade, not a second row")
+	}
+	e.p.write(ctx, func(q db.CoreConn) error {
+		got, err = upgradeClippedUserMessage(ctx, q, "t1", "完全不同的一句")
+		return err
+	})
+	if err != nil || got != nil {
+		t.Fatal("a non-prefix must not upgrade", got, err)
+	}
+	if e.users("t1") != full {
+		t.Fatal("content", e.users("t1"))
+	}
+}
+
+func TestAClippedPromptUpgradeIsPushedToTheWeb(t *testing.T) {
+	e := setup(t)
+	e.turn("t1", "rx", "cx", "external", "")
+	full := "請問我兩題，第二題 header『功能』請設 multiSelect: true，四個選項。問完就停著等我回答。"
+	e.say("echo", "cx", "t1", "user", "請問我兩題，第二題 header『功能』請設 multiSelect:", "terminal_fallback")
+	e.send("x", "codex", `{"type":"agent-turn-complete","thread-id":"thread-x","turn-id":"turn-z","input-messages":["`+full+`"],"last-assistant-message":"hook reply"}`)
+	if e.count("message x user") != 1 {
+		t.Fatal("the upgraded echo must be pushed again", e.log.all())
+	}
+}
+
+func TestCodexEmptyCompletionWithMatchingNativeTurnWaitsForFallback(t *testing.T) {
+	e := setup(t)
+	e.unknown("t1", "rx", "cx", "web", "test prompt")
+	e.sql("UPDATE turns SET delivery='ok', native_turn_id='native-2026' WHERE id='t1'")
+	e.send("x", "codex", `{"type":"agent-turn-complete","thread-id":"thread-x","turn-id":"native-2026","input-messages":["test prompt"],"last-assistant-message":""}`)
+	if e.status("t1") != "in_flight" {
+		t.Fatal("empty Codex hook must leave the turn for typed rollout recovery", e.status("t1"))
+	}
+}
+
+func TestCodexNonemptyCompletionStillFinishesMatchingTurn(t *testing.T) {
+	e := setup(t)
+	e.unknown("t1", "rx", "cx", "web", "test prompt")
+	e.sql("UPDATE turns SET delivery='ok', native_turn_id='native-2026' WHERE id='t1'")
+	e.send("x", "codex", `{"type":"agent-turn-complete","thread-id":"thread-x","turn-id":"native-2026","input-messages":["test prompt"],"last-assistant-message":"hook reply"}`)
+	if e.status("t1") != "completed" {
+		t.Fatal(e.status("t1"), e.log.all())
+	}
+}
+
+func TestCodexEmptyCompletionAlreadyBoundToSessionRearmsPoller(t *testing.T) {
+	e := setup(t)
+	e.unknown("t1", "rx", "cx", "web", "test prompt")
+	e.sql("UPDATE turns SET delivery='ok', native_turn_id='native-2026', native_session_id='thread-x' WHERE id='t1'")
+	e.send("x", "codex", `{"type":"agent-turn-complete","thread-id":"thread-x","turn-id":"native-2026","input-messages":["test prompt"],"last-assistant-message":""}`)
+	if e.status("t1") != "in_flight" || !e.log.has("progress rx") {
+		t.Fatal(e.status("t1"), e.log.all())
+	}
+}
+
+func TestAHookAnsweringAnotherPromptDoesNotClaimTheUnknownTurn(t *testing.T) {
+	e := setup(t)
+	e.unknown("t1", "rx", "cx", "web", "echo a b")
+	e.send("x", "codex", `{"type":"agent-turn-complete","thread-id":"thread-x","turn-id":"turn-z","input-messages":["echo ab"],"last-assistant-message":"hook reply"}`)
+	if e.status("t1") != "in_flight" || e.one("SELECT delivery FROM turns WHERE id='t1'") != "unknown" {
+		t.Fatal("the original turn must be left untouched", e.status("t1"))
+	}
+	if e.one("SELECT COUNT(*) FROM messages m JOIN turns t ON t.id=m.turn_id WHERE t.origin='external' AND m.role='user' AND m.content='echo ab'") != "1" {
+		t.Fatal("the answer is recorded on one external turn")
+	}
+}
+
+func TestAHookAnsweringTheSamePromptStillResolvesTheUnknownTurn(t *testing.T) {
+	e := setup(t)
+	e.unknown("t1", "rx", "cx", "web", "跑一次   測試")
+	e.send("x", "codex", `{"type":"agent-turn-complete","thread-id":"thread-x","turn-id":"turn-z","input-messages":["跑一次 測試"],"last-assistant-message":"hook reply"}`)
+	if e.status("t1") != "completed" || e.one("SELECT delivery FROM turns WHERE id='t1'") != "ok" {
+		t.Fatal(e.status("t1"), e.one("SELECT delivery FROM turns WHERE id='t1'"))
+	}
+}
+
+func TestWithoutAnInboxEventIDNothingIsDeduplicatedByTheNewKey(t *testing.T) {
+	e := setup(t)
+	e.send("c", "claude", `{"hook_event_name":"Stop","last_assistant_message":"一"}`)
+	e.send("c", "claude", `{"hook_event_name":"Stop","last_assistant_message":"二"}`)
+	if e.one("SELECT COUNT(*) FROM turns WHERE conversation_id='cc'") != "2" {
+		t.Fatal("two independent events without identity are two turns")
+	}
+	if e.one("SELECT COUNT(*) FROM turns WHERE source_event_id IS NOT NULL") != "0" {
+		t.Fatal("no event id stamped")
+	}
+}
+
+type remoteHost struct{ fakeHost }
+
+func (remoteHost) LocalTranscriptAllowed(context.Context, db.Bot, string) bool { return false }
+
+func TestARemoteStopThatCarriesTheUsersTextReplacesTheFallbackReply(t *testing.T) {
+	e := setup(t)
+	e.fallback("t1", "rc", "cc", "web", "現在部 demo")
+	e.say("fb", "cc", "t1", "assistant", "Bash(herdr agent get …)", "terminal_fallback")
+	stop := func(session, carried string) string {
+		p := `{"hook_event_name":"Stop","session_id":"` + session + `","prompt_id":"` + session + `-p","transcript_path":"/Users/me/.claude/projects/x/s.jsonl","last_assistant_message":"已經交給 memleak 排查，先看這幾點"`
+		if carried != "" {
+			p += `,"agm_user_text":"` + carried + `"`
+		}
+		return p + "}"
+	}
+	e.send("c", "claude", stop("s1", ""))
+	if e.one("SELECT source FROM messages WHERE id='fb'") != "terminal_fallback" || e.status("t1") != "completed_fallback" {
+		t.Fatal("no evidence must not replace", e.status("t1"))
+	}
+	e.sql("UPDATE turns SET native_session_id=NULL, native_turn_id=NULL WHERE id='t1'")
+	e.send("c", "claude", stop("s2", "完全不同的另一句話"))
+	if e.one("SELECT source FROM messages WHERE id='fb'") != "terminal_fallback" {
+		t.Fatal("a different sentence must not replace")
+	}
+	e.sql("UPDATE turns SET native_session_id=NULL, native_turn_id=NULL WHERE id='t1'")
+	e.send("c", "claude", stop("s3", "現在部 demo"))
+	if got := e.one("SELECT content || '|' || source FROM messages WHERE id='fb'"); got != "已經交給 memleak 排查，先看這幾點|hook" {
+		t.Fatal("replaced in place", got)
+	}
+	if e.status("t1") != "completed" {
+		t.Fatal(e.status("t1"))
+	}
+	if e.one("SELECT COUNT(*) FROM messages WHERE turn_id='t1' AND role='assistant'") != "1" {
+		t.Fatal("this turn must not become two replies")
+	}
+}
+
+func TestARemoteStopNeverReadsALocalFileAtItsTranscriptPath(t *testing.T) {
+	e := setup(t)
+	e.p.Host = remoteHost{*e.host}
+	e.sql("UPDATE projects SET host='remote-test' WHERE id='p'")
+	e.turn("t1", "rc", "cc", "web", "預期 prompt")
+	e.sql("UPDATE turns SET delivery='unknown' WHERE id='t1'")
+	e.host.dir = t.TempDir()
+	path := filepath.Join(e.host.dir, "remote.jsonl")
+	if err := os.WriteFile(path, []byte(`{"type":"user","message":{"role":"user","content":"LOCAL-ONLY-TRANSCRIPT-9274"}}`+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	e.send("c", "claude", `{"hook_event_name":"Stop","session_id":"remote-session","prompt_id":"remote-turn","transcript_path":"`+path+`","last_assistant_message":"remote reply"}`)
+	if n := e.one("SELECT COUNT(*) FROM messages WHERE content LIKE '%LOCAL-ONLY-TRANSCRIPT-9274%'"); n != "0" {
+		t.Fatal("the daemon host's file at the same path must not be read as the remote transcript", n)
+	}
+	if e.status("t1") != "completed" || e.one("SELECT delivery FROM turns WHERE id='t1'") != "ok" {
+		t.Fatal("without a readable remote transcript the original turn is claimed by the old rule", e.status("t1"))
+	}
+}
+
+func TestAcceptedProviderCaseVariantsStillProcessStopEvents(t *testing.T) {
+	e := setup(t)
+	e.unknown("t1", "rc", "cc", "web", "prompt")
+	e.send("c", "Claude", `{"hook_event_name":"Stop","session_id":"case-session","prompt_id":"case-turn","last_assistant_message":"case reply"}`)
+	if e.status("t1") != "completed" || e.one("SELECT delivery FROM turns WHERE id='t1'") != "ok" {
+		t.Fatal(e.status("t1"), e.log.all())
+	}
+}
+
+func TestAFIFOHookTranscriptDoesNotBlockStopProcessing(t *testing.T) {
+	e := setup(t)
+	e.unknown("t1", "rc", "cc", "web", "prompt")
+	e.host.dir = t.TempDir()
+	path := filepath.Join(e.host.dir, "blocked.jsonl")
+	if out, err := exec.Command("mkfifo", path).CombinedOutput(); err != nil {
+		t.Skip("mkfifo unavailable", string(out), err)
+	}
+	body := body(t, "c", "claude", `{"hook_event_name":"Stop","session_id":"fifo-session","prompt_id":"fifo-turn","transcript_path":"`+path+`","last_assistant_message":"done"}`)
+	done := make(chan error, 1)
+	go func() { done <- e.p.Process(ctx, body) }()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(3 * time.Second):
+		if w, err := os.OpenFile(path, os.O_WRONLY, 0); err == nil {
+			w.Close()
+		}
+		t.Fatal("FIFO path held Stop processing for over three seconds")
+	}
+	if e.status("t1") != "completed" {
+		t.Fatal(e.status("t1"))
+	}
+}
+
+func TestACompactSummaryAtTheTranscriptTailDoesNotHideThePromptFromTheStop(t *testing.T) {
+	e := setup(t)
+	e.unknown("t1", "rc", "cc", "web", "做完那份長任務")
+	e.host.dir = t.TempDir()
+	path := filepath.Join(e.host.dir, "compact.jsonl")
+	rows := `{"type":"user","uuid":"u1","message":{"role":"user","content":"做完那份長任務"}}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"做完了"}],"stop_reason":"end_turn"}}
+{"type":"user","uuid":"s1","isCompactSummary":true,"isVisibleInTranscriptOnly":true,"message":{"role":"user","content":"This session is being continued from a previous conversation that ran out of context. Summary: ..."}}
+`
+	if err := os.WriteFile(path, []byte(rows), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	e.send("c", "claude", `{"hook_event_name":"Stop","session_id":"compact-session","prompt_id":"compact-turn","transcript_path":"`+path+`","last_assistant_message":"做完了"}`)
+	if e.status("t1") != "completed" {
+		t.Fatal("the original turn is claimed", e.status("t1"))
+	}
+	if e.one("SELECT COUNT(*) FROM turns WHERE conversation_id='cc' AND origin='external'") != "0" {
+		t.Fatal("no external turn")
+	}
+	if e.one("SELECT COUNT(*) FROM messages WHERE role='user' AND content LIKE 'This session is being continued%'") != "0" {
+		t.Fatal("the summary must not become a user message")
+	}
+}
+
+type recHost struct {
+	fakeHost
+	events *[]map[string]any
+}
+
+func (h recHost) Emit(ctx context.Context, event string, data map[string]any) {
+	h.fakeHost.Emit(ctx, event, data)
+	if event == "hook_fenced" {
+		*h.events = append(*h.events, data)
+	}
+}
+
+func TestARunStartedBeforeARepointCannotTouchTheRepointedHost(t *testing.T) {
+	e := setup(t)
+	e.sql("UPDATE runs SET host='repoint', host_generation=1 WHERE id='rc'")
+	e.sql("UPDATE projects SET host='repoint' WHERE id='p'")
+	e.turn("t1", "rc", "cc", "web", "改指前問的")
+	now := int64(2)
+	e.host.epoch = &now
+	e.send("c", "claude", `{"hook_event_name":"Stop","session_id":"s-a","prompt_id":"p-a","last_assistant_message":"改指前的回覆"}`)
+	if e.status("t1") != "in_flight" {
+		t.Fatal("a Stop from before the repoint must not close the turn", e.status("t1"))
+	}
+	if e.one("SELECT COUNT(*) FROM messages WHERE role='assistant'") != "0" {
+		t.Fatal("the previous host generation's reply must not land in the conversation")
+	}
+	if !e.log.has("hook_fenced host_generation") {
+		t.Fatal(e.log.all())
+	}
+}
+
+func TestASameMachineReconfigureOrReconnectKeepsTheRunHooks(t *testing.T) {
+	e := setup(t)
+	e.sql("UPDATE runs SET host='mac_builder', host_generation=1, native_session_id='s-mac' WHERE id='rc'")
+	e.sql("UPDATE projects SET host='mac_builder' WHERE id='p'")
+	epoch := int64(1)
+	e.host.epoch = &epoch
+	e.turn("first", "rc", "cc", "web", "第一句")
+	e.send("c", "claude", `{"hook_event_name":"Stop","session_id":"s-mac","prompt_id":"p-1","last_assistant_message":"第一則的回覆"}`)
+	if e.status("first") != "completed" || e.replies("first") != "第一則的回覆" || e.one("SELECT source FROM messages WHERE turn_id='first' AND role='assistant'") != "hook" {
+		t.Fatal("the first stop must complete with the hook text", e.status("first"), e.replies("first"))
+	}
+	e.turn("second", "rc", "cc", "web", "第二句")
+	e.send("c", "claude", `{"hook_event_name":"Stop","session_id":"s-mac","prompt_id":"p-2","last_assistant_message":"第二則的回覆"}`)
+	if e.status("second") != "completed" || e.replies("second") != "第二則的回覆" || e.one("SELECT source FROM messages WHERE turn_id='second' AND role='assistant'") != "hook" {
+		t.Fatal("the second stop must complete with the hook text", e.status("second"), e.replies("second"))
+	}
+}
+
+func TestALateStopFromThePreviousRunCannotTouchTheNewRunsTurn(t *testing.T) {
+	e := setup(t)
+	var events []map[string]any
+	e.p.Host = recHost{fakeHost: *e.host, events: &events}
+	e.sql("UPDATE runs SET state='exited', agent_status='unknown', native_session_id='s-old', ended_at=? WHERE id='rc'", e.ago(0))
+	e.turn("old", "rc", "cc", "web", "上一代問的")
+	e.sql("UPDATE turns SET status='failed', completed_at=? WHERE id='old'", e.ago(0))
+	e.sql("INSERT INTO runs (id, bot_id, state, agent_status, pane_id, started_at) VALUES ('new','c','running','working','pane-new',?)", e.ago(0))
+	e.sql(`INSERT INTO turns (id, conversation_id, run_id, origin, status, delivery, prompt_text, created_at)
+VALUES ('newturn','cc','new','web','in_flight','ok','這一代問的',?)`, e.ago(0))
+	e.send("c", "claude", `{"hook_event_name":"Stop","session_id":"s-old","prompt_id":"p-old","last_assistant_message":"上一代的回覆"}`)
+	if e.status("newturn") != "in_flight" || e.one("SELECT native_session_id FROM turns WHERE id='newturn'") != "" {
+		t.Fatal("the previous run's stop must not touch this run's turn", e.status("newturn"))
+	}
+	if e.one("SELECT COUNT(*) FROM messages WHERE role='assistant'") != "0" {
+		t.Fatal("the previous run's reply must not land")
+	}
+	if e.one("SELECT COALESCE(native_session_id,'') FROM runs WHERE id='new'") != "" {
+		t.Fatal("the old session must not be written onto the new run")
+	}
+	if sid, _ := events[0]["session_id"].(*string); len(events) != 1 || events[0]["prior_run_id"] != "rc" || sid == nil || *sid != "s-old" {
+		t.Fatal("hook_fenced carries the prior run and session", events)
+	}
+	e.send("c", "claude", `{"hook_event_name":"StopFailure","session_id":"s-old","prompt_id":"p-old","reason":"API Error: 500"}`)
+	if e.status("newturn") != "in_flight" {
+		t.Fatal("the previous run's StopFailure must not fail this run's turn")
+	}
+}
+
+func TestALateHookFromThisSameRunStillFillsItsFallbackTurn(t *testing.T) {
+	e := setup(t)
+	e.fallback("t1", "rx", "cx", "web", "跑一次測試")
+	e.sql("UPDATE runs SET native_session_id='s-live' WHERE id='rx'")
+	e.send("x", "codex", `{"type":"agent-turn-complete","thread-id":"s-live","turn-id":"turn-z","input-messages":["跑一次測試"],"last-assistant-message":"hook reply"}`)
+	if e.status("t1") != "completed" || e.replies("t1") != "hook reply" {
+		t.Fatal("a late hook from the same generation still fills", e.status("t1"), e.replies("t1"))
+	}
+}
+
+func TestALateHookFromTheProcessBeforeAResumeCannotTouchTheResumedRunsTurn(t *testing.T) {
+	e := setup(t)
+	var events []map[string]any
+	e.p.Host = recHost{fakeHost: *e.host, events: &events}
+	e.sql("UPDATE runs SET state='stopped', agent_status='unknown', native_session_id='s-same', ended_at=? WHERE id='rc'", e.ago(0))
+	e.sql("INSERT INTO runs (id, bot_id, state, agent_status, pane_id, native_session_id, started_at) VALUES ('new','c','running','working','pane-b','s-same',?)", e.ago(0))
+	e.sql(`INSERT INTO turns (id, conversation_id, run_id, origin, status, delivery, prompt_text, created_at)
+VALUES ('newturn','cc','new','web','in_flight','ok','換身份之後問的',?)`, e.ago(0))
+	fromRun := func(run, payload string) {
+		b := body(t, "c", "claude", payload)
+		b.RunID = strp(run)
+		if err := e.p.Process(ctx, b); err != nil {
+			t.Fatal(err)
+		}
+	}
+	fromRun("rc", `{"hook_event_name":"StopFailure","session_id":"s-same","prompt_id":"p-a","reason":"You've hit your usage limit · resets 5pm"}`)
+	if e.status("newturn") != "in_flight" {
+		t.Fatal("the previous process's rate-limit must not close the resumed run's turn", e.status("newturn"))
+	}
+	if len(events) != 1 || events[0]["prior_run_id"] != "rc" {
+		t.Fatal("fenced with the prior run", events)
+	}
+	fromRun("rc", `{"hook_event_name":"Stop","session_id":"s-same","prompt_id":"p-a","last_assistant_message":"身份 A 那一回合的半截回覆"}`)
+	if e.one("SELECT native_turn_id FROM turns WHERE id='newturn'") != "" || e.status("newturn") != "in_flight" {
+		t.Fatal("the previous process's Stop must not close the turn", e.status("newturn"))
+	}
+	if e.one("SELECT COUNT(*) FROM messages WHERE conversation_id='cc' AND role='assistant'") != "0" {
+		t.Fatal("the previous process's reply must not land, nor become an external turn")
+	}
+	fromRun("new", `{"hook_event_name":"StopFailure","session_id":"s-same","prompt_id":"p-b","reason":"You've hit your usage limit · resets 5pm"}`)
+	if e.status("newturn") != "failed" {
+		t.Fatal("the resumed run's own failure closes its turn", e.status("newturn"))
+	}
+}
+
+func TestALateHookAnsweringAnotherPromptDoesNotFillTheFallbackTurn(t *testing.T) {
+	e := setup(t)
+	e.fallback("t1", "rx", "cx", "web", "跑一次測試")
+	e.send("x", "codex", `{"type":"agent-turn-complete","thread-id":"thread-x","turn-id":"turn-z","input-messages":["順便看一下 lint"],"last-assistant-message":"hook reply"}`)
+	if e.status("t1") != "completed_fallback" || e.one("SELECT COUNT(*) FROM messages WHERE turn_id='t1' AND role='assistant'") != "0" {
+		t.Fatal("another prompt's answer must not fill T1", e.status("t1"))
+	}
+	if got := e.one("SELECT group_concat(content, '|') FROM (SELECT m.content FROM turns t JOIN messages m ON m.turn_id=t.id WHERE t.conversation_id='cx' AND t.origin='external' ORDER BY m.role DESC, m.rowid)"); got != "順便看一下 lint|hook reply" {
+		t.Fatal("the answer is recorded with its question on the external turn", got)
+	}
+}
+
+func TestALateHookForTheFallbackTurnDoesNotCompleteTheNextInFlightTurn(t *testing.T) {
+	e := setup(t)
+	e.fallback("t1", "rx", "cx", "web", "第一句")
+	e.turn("t2", "rx", "cx", "web", "第二句")
+	e.send("x", "codex", `{"type":"agent-turn-complete","thread-id":"thread-x","turn-id":"turn-z","input-messages":["第一句"],"last-assistant-message":"第一件的回覆"}`)
+	if e.status("t2") != "in_flight" || e.one("SELECT COUNT(*) FROM messages WHERE turn_id='t2' AND role='assistant'") != "0" {
+		t.Fatal("T1's reply must not close or fill T2", e.status("t2"))
+	}
+	if e.status("t1") != "completed" {
+		t.Fatal("the reply completes its own turn", e.status("t1"))
+	}
+}
+
+func TestALateHookAnsweringTheSamePromptStillFillsTheFallbackTurn(t *testing.T) {
+	e := setup(t)
+	e.fallback("t1", "rx", "cx", "web", "跑一次   測試")
+	e.send("x", "codex", `{"type":"agent-turn-complete","thread-id":"thread-x","turn-id":"turn-z","input-messages":["跑一次 測試"],"last-assistant-message":"hook reply"}`)
+	if e.status("t1") != "completed" || e.replies("t1") != "hook reply" {
+		t.Fatal(e.status("t1"), e.replies("t1"))
+	}
+}
+
+func (e env) inboxRow(payload string) string {
+	e.t.Helper()
+	in := hookinbox.Inbox{DB: e.p.DB, Clock: e.p.Clock}
+	b := body(e.t, "c", "claude", payload)
+	if got, err := in.Accept(ctx, b, hookinbox.SourceHTTP); err != nil || got != hookinbox.Stored {
+		e.t.Fatal("accept", got, err)
+	}
+	rows, err := in.Pending(ctx, e.ago(-time.Hour), 10)
+	if err != nil || len(rows) != 1 {
+		e.t.Fatal("pending", len(rows), err)
+	}
+	return rows[0].ID
+}
+
+func TestAnInboxRowReplayedAfterTheExternalTurnCommittedOpensNoSecondTurn(t *testing.T) {
+	e := setup(t)
+	payload := `{"hook_event_name":"Stop","last_assistant_message":"外部回合的回覆"}`
+	row := e.inboxRow(payload)
+	e.stopEvent("c", "claude", payload, row)
+	if e.one("SELECT COUNT(*) FROM turns WHERE conversation_id='cc'") != "1" || e.one("SELECT COUNT(*) FROM messages WHERE conversation_id='cc' AND source='hook'") != "1" {
+		t.Fatal("the first delivery commits one turn and one hook message", e.log.all())
+	}
+	if e.one("SELECT source_event_id FROM turns WHERE conversation_id='cc'") != row {
+		t.Fatal("the turn remembers which inbox event recorded it")
+	}
+	announced := e.count("message c assistant")
+	e.stopEvent("c", "claude", payload, row)
+	if e.one("SELECT COUNT(*) FROM turns WHERE conversation_id='cc'") != "1" {
+		t.Fatal("no second turn on replay")
+	}
+	if e.one("SELECT COUNT(*) FROM messages WHERE conversation_id='cc' AND source='hook'") != "1" {
+		t.Fatal("no second message on replay")
+	}
+	if e.count("message c assistant") <= announced {
+		t.Fatal("the replay re-announces the committed message", e.log.all())
+	}
+}
+
+func TestAnInboxRowReplayedAfterAnInFlightTurnWasCompletedOpensNoExternalTurn(t *testing.T) {
+	e := setup(t)
+	e.unknown("t1", "rc", "cc", "web", "跑一次測試")
+	payload := `{"hook_event_name":"Stop","last_assistant_message":"跑完了"}`
+	row := e.inboxRow(payload)
+	e.stopEvent("c", "claude", payload, row)
+	if e.status("t1") != "completed" {
+		t.Fatal(e.status("t1"))
+	}
+	turns := e.one("SELECT COUNT(*) FROM turns WHERE conversation_id='cc'")
+	hook := e.one("SELECT COUNT(*) FROM messages WHERE conversation_id='cc' AND source='hook'")
+	e.stopEvent("c", "claude", payload, row)
+	if e.one("SELECT COUNT(*) FROM turns WHERE conversation_id='cc'") != turns {
+		t.Fatal("the replay opens no external turn")
+	}
+	if e.one("SELECT COUNT(*) FROM messages WHERE conversation_id='cc' AND source='hook'") != hook {
+		t.Fatal("the replay adds no message")
+	}
+}
