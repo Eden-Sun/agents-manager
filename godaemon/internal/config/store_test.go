@@ -195,3 +195,31 @@ func TestConcurrentWritersToDifferentFieldsNeitherLosesData(t *testing.T) {
 		t.Fatalf("data lost: %+v", got.Server)
 	}
 }
+
+const seedWithArrays = "# head\n[server]\nlisten = '127.0.0.1:9'\n\n[[hosts]]\nname = 'box'\nssh = 'u@b' # keep me\n\n[[identities]]\nname = 'cc1'\nkind = 'claude'\nargs = ['--x']\n\n[identities.env]\nA = '1'\n"
+
+func TestOwnedArraysEditInPlaceAndUnownedTextSurvives(t *testing.T) {
+	path := scratch(t, seedWithArrays)
+	if err := openStore(t, path).Update(context.Background(), func(c *config.Config) error {
+		c.Identities[0].Args = []string{"--y"}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := os.ReadFile(path)
+	want := "# head\n[server]\nlisten = '127.0.0.1:9'\nherdr_session = \"agents-manager\"\n\n[[hosts]]\nname = 'box'\nssh = 'u@b' # keep me\nherdr_session = \"agents-manager\"\nremote_path = \"\"\n\n[[identities]]\nname = 'cc1'\nkind = 'claude'\nargs = [\"--y\"]\n\n[identities.env]\nA = '1'\n"
+	if string(raw) != want {
+		t.Fatalf("got:\n%s\nwant:\n%s", raw, want)
+	}
+}
+
+func TestReorderedArrayOfTablesIsRefused(t *testing.T) {
+	path := scratch(t, "[[hosts]]\nname = 'a'\nssh = 'x'\n[[hosts]]\nname = 'b'\nssh = 'y'\n")
+	err := openStore(t, path).Update(context.Background(), func(c *config.Config) error {
+		c.Hosts[0], c.Hosts[1] = c.Hosts[1], c.Hosts[0]
+		return nil
+	})
+	if !errors.Is(err, config.ErrUnportedRewrite) {
+		t.Fatalf("want refusal, got %v", err)
+	}
+}

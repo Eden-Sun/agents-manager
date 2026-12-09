@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 	"reflect"
+	"sort"
 	"strconv"
 	"strings"
 )
@@ -37,6 +38,7 @@ func structFields(rv reflect.Value) []field {
 			continue
 		}
 		name, opts, _ := strings.Cut(sf.Tag.Get("toml"), ",")
+		omitDefault := ""
 		if name == "-" {
 			continue
 		}
@@ -50,8 +52,19 @@ func structFields(rv reflect.Value) []field {
 			}
 			fv = fv.Elem()
 		}
+		for _, opt := range strings.Split(opts, ",") {
+			if v, ok := strings.CutPrefix(opt, "omitdefault="); ok {
+				omitDefault = v
+			}
+		}
 		if strings.Contains(opts, "omitempty") && isEmpty(fv) {
 			continue
+		}
+		if omitDefault != "" {
+			tok, err := inline(fv)
+			if err == nil && tok == omitDefault {
+				continue
+			}
 		}
 		fields = append(fields, field{name: name, val: fv})
 	}
@@ -67,7 +80,7 @@ func isEmpty(v reflect.Value) bool {
 }
 
 func isTableValue(v reflect.Value) bool {
-	return v.Kind() == reflect.Struct
+	return v.Kind() == reflect.Struct || v.Kind() == reflect.Map
 }
 
 func isArrayOfTables(v reflect.Value) bool {
@@ -96,6 +109,12 @@ func encodeTable(out *strings.Builder, path []string, rv reflect.Value, header b
 	}
 	for _, f := range subs {
 		sub := append(append([]string{}, path...), f.name)
+		if f.val.Kind() == reflect.Map {
+			if err := encodeMap(out, sub, f.val); err != nil {
+				return err
+			}
+			continue
+		}
 		if isTableValue(f.val) {
 			if err := encodeTable(out, sub, f.val, true); err != nil {
 				return err
@@ -135,7 +154,7 @@ func keyText(k string) string {
 }
 
 func inlineOrMultiline(v reflect.Value) (string, error) {
-	if v.Kind() == reflect.Slice && v.Len() > 0 {
+	if v.Kind() == reflect.Slice && v.Len() > 1 {
 		var b strings.Builder
 		b.WriteString("[\n")
 		for i := 0; i < v.Len(); i++ {
@@ -205,4 +224,19 @@ func formatFloat(f float64) string {
 		s += ".0"
 	}
 	return s
+}
+
+func encodeMap(out *strings.Builder, path []string, m reflect.Value) error {
+	startBlock(out)
+	out.WriteString("[" + joinKey(path) + "]\n")
+	keys := m.MapKeys()
+	sort.Slice(keys, func(i, j int) bool { return keys[i].String() < keys[j].String() })
+	for _, k := range keys {
+		tok, err := inline(m.MapIndex(k))
+		if err != nil {
+			return fmt.Errorf("%s: %w", k.String(), err)
+		}
+		out.WriteString(keyText(k.String()) + " = " + tok + "\n")
+	}
+	return nil
 }

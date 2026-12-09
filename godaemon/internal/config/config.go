@@ -23,8 +23,8 @@ const (
 
 type Config struct {
 	Server        ServerCfg        `toml:"server"`
-	Identities    []IdentityCfg    `toml:"identities"`
-	Hosts         []HostCfg        `toml:"hosts"`
+	Identities    []IdentityCfg    `toml:"identities,omitempty"`
+	Hosts         []HostCfg        `toml:"hosts,omitempty"`
 	ReleaseTriage ReleaseTriageCfg `toml:"release_triage"`
 	Judge         JudgeCfg         `toml:"judge"`
 	ClaudeAPI     ClaudeAPICfg     `toml:"claude_api"`
@@ -37,7 +37,7 @@ type Config struct {
 type IdentityCfg struct {
 	Name string            `toml:"name"`
 	Kind string            `toml:"kind"`
-	Host string            `toml:"host"`
+	Host string            `toml:"host,omitempty"`
 	Env  map[string]string `toml:"env"`
 	Args []string          `toml:"args"`
 }
@@ -57,11 +57,11 @@ type HostCfg struct {
 	DaemonURL     *string  `toml:"daemon_url"`
 	Name          string   `toml:"name"`
 	SSH           string   `toml:"ssh"`
-	SSHPort       uint16   `toml:"ssh_port"`
-	SSHOpts       []string `toml:"ssh_opts"`
+	SSHPort       uint16   `toml:"ssh_port,omitdefault=22"`
+	SSHOpts       []string `toml:"ssh_opts,omitempty"`
 	HerdrSession  string   `toml:"herdr_session"`
 	RemotePath    string   `toml:"remote_path"`
-	SharedSession bool     `toml:"shared_session"`
+	SharedSession bool     `toml:"shared_session,omitempty"`
 }
 
 type ServerCfg struct {
