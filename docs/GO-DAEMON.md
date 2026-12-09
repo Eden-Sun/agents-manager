@@ -1824,10 +1824,10 @@ SQL 守門：`TestTheInboxQueueSQLMatchesTheRustSourceVerbatim`。
 | `config_undo::restoring_a_deleted_bot_conflicts_when_its_name_has_been_reused` | `TestUndoRestoringDeletedBotConflictsWhenItsNameWasReused` | 已移植 |
 | `config_undo::a_rollback_never_creates_a_duplicate_unique_key` | `TestRollbackNeverCreatesADuplicateUniqueKey` | 部分：只比對純函式的錯誤；Rust 版另斷言「檔案維持現狀」，Go 尚無磁碟回滾 |
 | `config_undo::a_rollback_still_runs_when_no_new_duplicate_appears` | `TestRollbackStillRunsWhenNoNewDuplicateAppears` | 已移植（通用樹版） |
-| `config_undo::undo_on_disk`（`ConfigStore::undo_at`） | — | 未移植：Go `Store` 尚無 `undo_at`，歸寫入後續單 |
+| `config_undo::undo_on_disk`（`ConfigStore::undo_at`） | `TestUndoRestoresTheFileByteIdentical`、`TestUndoKeepsAConcurrentEditToAnotherOwnedKey`、`TestUndoRefusesWhenTheSameFieldWasEditedConcurrently`、`TestChangeReportsBaseAndWrittenText` | 已移植（`Store.Change`／`Store.Undo`，見下方段八）；首次寫入（檔案原本不存在）的撤銷不可達，Go 仍拒寫不存在的檔 |
 | `am-config::projected_path` | `TestProjectedPathCanonicalizesOnlyLocalExistingPaths` | 已移植（本機 symlink、缺檔回原文、遠端原文） |
-| `ConfigChangeHooks::validate_projection`（daemon `projection::app_ports_p2`） | — | 未移植：投影驗證與稽核 hook 需要 Go 擁有 projects 與 DB，歸投影地基單 |
-| `ConfigChangeHooks::audit_*`（daemon `config_audit`） | — | 未移植：同上 |
+| `ConfigChangeHooks::validate_projection`（daemon `projection::app_ports_p2`） | `TestValidateProjectionBlocksTheWrite` | hook 介面已移植（`Hooks.ValidateProjection`，預設 no-op）；真正的投影驗證需要 Go 擁有 projects 與 DB，歸投影地基單 |
+| `ConfigChangeHooks::audit_*`（daemon `config_audit`） | `TestHooksAuditExternalChangeAndWrite` | 已移植 `AuditExternalChange`、`AuditWrite`；`AuditReloadUnchanged` 未移植（Go 不追蹤 mtime）；稽核的 log 內容由注入端決定 |
 - **接線約束**：寫檔前必須先以（合併後的樹、`latest`、`before`）呼叫 `undoEnsureNoNewDuplicates`，順序對齊 Rust `ensure_no_new_duplicates`；先寫檔再檢查會留下已造成重複的設定。
 - **路徑展開**：`ProjectedPath` 只展開 `~`、`~/`（同 Rust `canonical_path`）；`$HOME/…`、`${HOME}/…` 原樣送去 canonicalize，解不開就回原字串。
 
@@ -2052,3 +2052,15 @@ redactguard：含檔案內容或檔名的型別（`RFSFrame`、`PrivateFile`、`
 - 派送／notify 的上游錯誤寫進 DB `error` 欄時照 Rust `format!("{e:?}")`：`lcDebug`（`rustdebug.go`）輸出 `Upstream("…")`、`Unavailable(Object {"k": String("v")})` 等 `LcError`＋`serde_json::Value` 的 Debug 格式（鍵排序同 BTreeMap）；非 `LcError` 一律當 `Upstream`。限制：Go 解出的 JSON 數字是 float64，整數值的浮點（Rust 端 `1.0`）會印成 `Number(1)`。
 - 與 Rust 的差異：generation 閂屬於 `Runtime` 實例（Rust 是行程全域 static），組裝層只建一個；Rust 測試專用的 panic／計數 static 不移植，改由 `Segments` 假件 panic 與 `TurnFeed` 訂閱次數驗證。
 - 接線注意（尚未接）：`RoleFaults` 正式實作（Rust `role_faults` 表）、`Maintenance.WindowHeld`（3d）、`CandidateSwitch`（`switch_candidate` 含 config 投影）、`Config` 讀 `[supervisor]`、`Turns`／`Quota` 的 lifecycle／quota 轉接、`Segments` 對 health／failover／responder／idle_sleep／keepwarm 的轉接、`TurnFeed` 對 eventbus 的轉接，以及 daemon 啟動時呼叫 `Respawn` 與各主機 `BackfillQuotaLimitsOnce`。
+
+### 磁碟層回滾與 hook（P3-5a 段八，#2473c）
+
+- **`Store.Change`／`Store.Undo`**（`internal/config/change.go`）對齊 Rust `change_at`／`undo_at`：`Change` 回傳寫入前後的 `Config`、寫入前的全文（`Base`）與寫出的全文（`Written`）；無變更時 `Written` 為 nil。`Undo` 先看磁碟是否仍是 `Written`，是就還原全文（或刪掉檔案）；否則重讀、逐鍵撤銷（`undoTable`），合併後的樹先過 `undoEnsureNoNewDuplicates`，再 `renderOwned` 寫檔。
+- **接線順序**：寫檔前必須以（合併後的樹、`latest`、`before`）呼叫 `undoEnsureNoNewDuplicates`；`Undo` 已照此順序（`change.go`），撤銷路徑不跑 `ValidateProjection`（同 Rust `undo_from`）。
+- **Hook**（`hooks.go`）：`ValidateProjection`（寫檔前、每次編輯都跑，撤銷不跑）、`AuditExternalChange`（重讀發現別人改檔）、`AuditWrite`（Go 自己寫檔後）。預設 no-op。
+- **已知差異**：
+  - 撤銷插回的 `hosts`／`identities` 列不從寫入前全文取原段（Rust `undo_from`），因此該列的註解與未知鍵不會回來；Go 只用 `ownedText` 重新產生。
+  - 不帶 `at`（呼叫端位置）；log 位置交給注入端。
+  - 無 `AuditReloadUnchanged`（不追蹤 mtime）。
+  - 首次寫入的撤銷不可達：Go 拒寫不存在的 config.toml（`renderOwned`）。
+  - 撤銷後的檔案 `Base` 為 nil 而磁碟又不符時回 `ErrChangedAfterCreate`。

@@ -31,6 +31,7 @@ type Store struct {
 	base []byte
 
 	beforeCommit func()
+	hooks        Hooks
 }
 
 func OpenShadowStore(ctx context.Context, path string, lfs ports.LocalFS) (*Store, error) {
@@ -44,7 +45,7 @@ func OpenShadowStore(ctx context.Context, path string, lfs ports.LocalFS) (*Stor
 	if err := ctx.Err(); err != nil {
 		return nil, &ports.PortError{Kind: ports.PortUnavailable, Message: "open config store canceled", Cause: err}
 	}
-	s := &Store{link: path, path: target, fs: lfs, cfg: DefaultConfig()}
+	s := &Store{link: path, path: target, fs: lfs, cfg: DefaultConfig(), hooks: noHooks{}}
 	base, err := s.readDisk(ctx)
 	if err != nil {
 		return nil, err
@@ -118,47 +119,64 @@ func (s *Store) fresh() (Config, error) {
 }
 
 func (s *Store) Update(ctx context.Context, edit func(*Config) error) error {
+	_, err := s.Change(ctx, edit)
+	return err
+}
+
+func (s *Store) Change(ctx context.Context, edit func(*Config) error) (Change, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if err := ctx.Err(); err != nil {
-		return &ports.PortError{Kind: ports.PortUnavailable, Message: "config update canceled", Cause: err}
+		return Change{}, &ports.PortError{Kind: ports.PortUnavailable, Message: "config update canceled", Cause: err}
 	}
 	target, err := shadowTarget(s.link)
 	if err != nil {
-		return err
+		return Change{}, err
 	}
 	s.path = target
 	disk, err := s.readDisk(ctx)
 	if err != nil {
-		return err
+		return Change{}, err
 	}
 	if !bytes.Equal(disk, s.base) {
+		old := s.cfg
 		if err := s.reloadLocked(disk); err != nil {
-			return err
+			return Change{}, err
+		}
+		if !reflect.DeepEqual(old, s.cfg) {
+			s.hooks.AuditExternalChange(s.path, old, s.cfg)
 		}
 	}
 	before, err := s.fresh()
 	if err != nil {
-		return err
+		return Change{}, err
 	}
 	next, err := s.fresh()
 	if err != nil {
-		return err
+		return Change{}, err
 	}
 	if err := edit(&next); err != nil {
-		return err
+		return Change{}, err
+	}
+	if err := s.hooks.ValidateProjection(next); err != nil {
+		return Change{}, err
 	}
 	if reflect.DeepEqual(next, before) {
-		return nil
+		return Change{Before: before, Next: next}, nil
 	}
 	if !reflect.DeepEqual(unowned(next), unowned(before)) {
-		return fmt.Errorf("%w: edit changes a section Go does not own yet", ErrUnportedRewrite)
+		return Change{}, fmt.Errorf("%w: edit changes a section Go does not own yet", ErrUnportedRewrite)
 	}
 	text, err := renderOwned(s.base, next)
 	if err != nil {
-		return fmt.Errorf("render %s: %w", s.path, err)
+		return Change{}, fmt.Errorf("render %s: %w", s.path, err)
 	}
-	return s.commitLocked(ctx, text, next)
+	base := s.base
+	if err := s.commitLocked(ctx, text, next); err != nil {
+		return Change{}, err
+	}
+	s.hooks.AuditWrite(s.path, before, next)
+	return Change{Before: before, Next: next, Base: base, Written: text}, nil
 }
 
 func (s *Store) reloadLocked(disk []byte) error {
