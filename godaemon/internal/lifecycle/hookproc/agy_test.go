@@ -5,6 +5,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -495,8 +496,9 @@ func TestStatusLineOfficialPayloadTakesPrecedenceAndDrivesBlockedAndBack(t *test
 	if got := e.one("SELECT runtime_model FROM runs WHERE id='rg'"); got != "gemini-4-argon-high" {
 		t.Fatal("the statusLine's model.id and effort correct the runtime model", got)
 	}
-	if label := e.p.Paused.AgyLabel("rg"); label == nil || *label != agyPermissionLabel {
-		t.Fatal("the permission dialog is the block reason")
+	reason, ok := e.p.BlockedReasonOf("rg")
+	if !ok || reason.Code != "agy_dialog" || !strings.Contains(reason.Text, "權限") {
+		t.Fatal("the permission dialog is the block reason with code agy_dialog", reason)
 	}
 	st := e.agyStatusCard()
 	if st.ContextWindow.Size != 1048576 || st.ContextWindow.TotalInput != 150000 || st.ContextWindow.Usage.CacheRead != 140000 {
@@ -524,7 +526,7 @@ func TestStatusLineOfficialPayloadTakesPrecedenceAndDrivesBlockedAndBack(t *test
 	if e.one("SELECT agent_status FROM runs WHERE id='rg'") != "idle" {
 		t.Fatal("clearing the confirmation restores the status from before the block")
 	}
-	if e.p.Paused.AgyLabel("rg") != nil {
+	if _, ok := e.p.BlockedReasonOf("rg"); ok {
 		t.Fatal("the permission block is no longer reported")
 	}
 }
