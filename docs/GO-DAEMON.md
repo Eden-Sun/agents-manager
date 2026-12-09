@@ -1851,3 +1851,22 @@ Rust `daemon/src/lifecycle_tests/hookrecv/` 共 80 條：已轉譯 62、近似 7
 - api_error 續行：畫面補讀（`capture_after_stop_failure`）與續行提示（`api_error_nudge`）Go 尚未移植；永久性與額度類失敗不續行、不補讀，已轉譯。
 - durable HTTP 接收端：200／503／401／410、statusline 不進收件匣，Go 尚未移植；收件匣去重與保留見 `hookinbox` 測試。
 - resume 不一致的可見系統訊息：`ContextLost` 呼叫已斷言，訊息文字需與 Rust 相同，待 Host 端接線。
+
+### P3-4f 第一段：`apibot/runtime`（#2482）
+
+| Rust | Go |
+|---|---|
+| `runtime.rs` 的 `bot_admission`／`admission` 鎖（`Weak<AsyncMutex>`） | `gateTable`：引用計數的 channel 鎖，等待可被 ctx 取消、歸零就從表裡刪除；固定先取 bot 鎖再取 run 鎖 |
+| `ApiBotRuntime` 的 `controls`／`sessions`／`explicit_quarantine`／各種 note 表 | `Runtime` 單一 `mu` 守所有表（Rust 是多把鎖，`clear/finish_explicit_retire` 本來就依序全拿）；note 合併成每個 turn 一筆 `turnNotes` |
+| `stop_proof`、`cancel_and_join_core`、`interrupt_turn`、`live`、`has_live_turn` | `StopProof`、`CancelAndJoin`、`InterruptTurn`、`Live`、`HasLiveTurn`；錯誤用 `stop.APIError`（Busy／IdentityMismatch／Unconfirmed／Upstream） |
+| `own_ticket_inner` 的 join 與 shutdown 逾時、`owner_exited`／`finalized` | `Install` 啟動 `own`：join 結果進 `joinCell`；shutdown 後 `ShutdownJoinTimeout` 內沒 join 就是 `TimedOut`；owner 的 `OnJoined` panic 也會設 `ownerExited`，但不留 proof |
+| `native_start_guard`、`retention_guard`、`explicit_retire_guard`＋`begin/clear/finish_explicit_retire` | `NativeStartGuard`、`RetentionGuard`、`ExplicitRetireGuard`＋`Begin/Clear/FinishExplicitRetire` |
+| `startup_guard`／`startup_allowed`／cursor 安裝 | `StartupGuard`／`StartupGuardMatches`／`InstallStartupCursor`／`UninstallStartupCursor` |
+| `startup_gate.rs` `Gate::barrier` | `StartupGate.Barrier(ctx, StartupSteps)` |
+| `map_runner_result`／`limit_stop_reason`／`hourly_fuse_for`／`turn_deadlines`／`await_runner_deadline` | `MapRunnerResult`／`LimitStopReason`／`HourlyFuseFor`／`TurnDeadlines`／`AwaitRunnerDeadline` |
+| `ConfigKeySource`、`Events`／`SweeperEnv` 實作、`ApiBotPort` 的 stop 面 | `ConfigKeySource`（函式注入）、`Events`、`SweeperEnv`、`APIBots`（實作 `stop.APIBots`） |
+
+- registry：`core.ErrIdentityMismatch`、`TurnOutcome`／`RunStopJoin` 的唯讀存取。`StopAndJoinRun` 的 admission 約束由 `Runtime.StopProof` 負責（先持 bot＋run 鎖才呼叫，NoLiveRunner 才有意義）。
+- 原因字串一律由 `core.FormatHTTPFailureReason`／`FormatStreamAbortReason`／固定代碼組成，不用 `err.Error()`；外來錯誤一律是 `api_invalid_request`。
+- shortcut：身分標記用 `*tag`（非零大小，指標相等才代表同一筆 control；零大小型別的指標可能相等）；`Install` 目前把 `OnJoined` 當成 completion owner 與 session cursor 發佈的唯一掛鉤，真正的 settle 迴圈在第二段。
+- 尚未移植：`spawn_with_dependencies_body`、`production_dependencies`、`settle_joined_completion`（含 backoff／fence／probe）、`restore_startup_cursor_body`、`startup_recovery`／`startup_abandonment`／`startup_history`、`native_start`／`native_prompt`／`native_resume`／`same_run`／`explicit_retirement`。逐條 Rust 測試的狀態見 `reports/go-p3-4f-test-mapping.tsv`（`PENDING segN` 為待移植）。

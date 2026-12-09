@@ -34,6 +34,7 @@ const (
 	errTaskPanicked
 	errChannelClosedEarly
 	errJoinFailed
+	errIdentityMismatch
 )
 
 type RegistryError struct {
@@ -48,6 +49,10 @@ func ErrTaskPanicked() RegistryError { return RegistryError{kind: errTaskPanicke
 func ErrChannelClosedEarly() RegistryError { return RegistryError{kind: errChannelClosedEarly} }
 
 func ErrJoinFailed() RegistryError { return RegistryError{kind: errJoinFailed} }
+
+func ErrIdentityMismatch() RegistryError { return RegistryError{kind: errIdentityMismatch} }
+
+func (e RegistryError) IsIdentityMismatch() bool { return e.kind == errIdentityMismatch }
 
 func ErrAlreadyRunning(existingTurnID string) RegistryError {
 	return RegistryError{kind: errAlreadyRunning, existingTurnID: existingTurnID}
@@ -196,3 +201,17 @@ func (r *APIBotRegistry) lookup(runID string) (*activeSlot, bool) {
 	slot, ok := r.state.slots[runID]
 	return slot, ok
 }
+
+func (o TurnOutcome) IsCompleted() bool { return o.kind == turnCompleted }
+
+func (o TurnOutcome) IsCancelled() bool { return o.kind == turnCancelled }
+
+func (o TurnOutcome) IsFailed() bool { return o.kind == turnFailed }
+
+func (o TurnOutcome) FailureReason() string { return o.reason }
+
+func (j RunStopJoin) NoLiveRunner() bool { return j.kind == stopNoLiveRunner }
+
+func (j RunStopJoin) TurnID() string { return j.turnID }
+
+func (j RunStopJoin) Outcome() TurnOutcome { return j.outcome }
