@@ -1,0 +1,112 @@
+package delivery
+
+type DeliveredKind int
+
+const (
+	Submitted DeliveredKind = iota
+	Handed
+	NotAttempted
+	Unproven
+	Unverified
+)
+
+type Delivered struct {
+	Kind   DeliveredKind
+	Reason string
+	Retry  bool
+}
+
+type DeliveryRecord struct {
+	Stored     string
+	Verified   bool
+	AutoResend bool
+}
+
+func (d Delivered) Record() (DeliveryRecord, bool) {
+	switch d.Kind {
+	case Submitted:
+		return DeliveryRecord{Stored: "ok", Verified: true}, true
+	case Handed:
+		return DeliveryRecord{Stored: "ok", AutoResend: true}, true
+	case Unverified:
+		return DeliveryRecord{Stored: "ok"}, true
+	case Unproven:
+		return DeliveryRecord{Stored: "unknown", AutoResend: true}, true
+	case NotAttempted:
+	}
+	return DeliveryRecord{}, false
+}
+
+type LogFormat int
+
+const (
+	LogClaude LogFormat = iota
+	LogCodex
+	LogAgy
+)
+
+type ProofKind int
+
+const (
+	ProofEchoRow ProofKind = iota
+	ProofTranscript
+	ProofUnverified
+)
+
+type Proof struct {
+	Kind      ProofKind
+	Format    LogFormat
+	Path      string
+	SessionID string
+}
+
+type Submit int
+
+const (
+	SubmitEnter Submit = iota
+	SubmitSendNow
+)
+
+func (s Submit) Keys() []string {
+	if s == SubmitSendNow {
+		return []string{"ctrl+x", "ctrl+s"}
+	}
+	return []string{"Enter"}
+}
+
+type PlanKind int
+
+const (
+	PlanAgentPrompt PlanKind = iota
+	PlanType
+)
+
+type Plan struct {
+	Kind   PlanKind
+	Target string
+	Pane   string
+	Proof  Proof
+	Submit Submit
+}
+
+func (p Plan) SubmittingWith(s Submit) Plan {
+	if p.Kind == PlanType {
+		p.Submit = s
+	}
+	return p
+}
+
+const (
+	TypeSettleMS         = 700
+	EchoNeedleChars      = 24
+	EchoNeedleMinChars   = 4
+	FoldedPasteChars     = 800
+	FoldedPasteNewlines  = 2
+	UnverifiedSettleRnds = 4
+	SubmitSettleMS       = 1200
+	SubmitChecks         = 3
+	DeliverScanLines     = 400
+	ScanSource           = "recent_unwrapped"
+	MaxProvableChars     = 200_000
+	rowSafetyCols        = 6
+)

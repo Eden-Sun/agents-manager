@@ -1469,3 +1469,16 @@ Go 測試讀的 Rust 檔（fixtures、`tui_prompts.rs` 本身）都在 `scripts/
 - 時間全走 `ports.Clock`（`Sleep`、`MonoNow`、`Since`），測試用 `FakeClock.Advance` 確定性推進，不靠真實等待。
 
 已知差異：Rust `arm_progress` 的 `observed_status::Stamp` 在讀畫面**之前**抓取，Go 以 `Observed.Begin` 保留同一順序；`Begin` 回 `nil` 表示 `needed` 為假。`low_priority::observe_screen` 收在 `Effects.ObserveClaudeScreen`。`progress_poll_tests` 的 `a_prompt_less_external_turn…`、`a_fallback_that_cannot_read…` 依賴 `try_fallback`，標 DEFERRED。
+
+### P3-2k 段一：delivery 型別、證據選擇與純函式（`internal/lifecycle/delivery`）
+
+| Rust（`delivery.rs`） | Go | 說明 |
+|---|---|---|
+| `Delivered`、`DeliveryRecord`、`LogFormat`、`Proof`、`Submit`、`Plan` | `types.go` | `Delivered` 與 `queue.Delivered` 同形；段二把 `queue` 改成別名，不留兩份型別 |
+| `echo_markers`、`provable_by_echo_row`、`echo_needle`、`echo_row_hits` | `echo.go` | 字元寬度上界、不可靠字元、換行規則逐字照搬 |
+| `box_state`、`box_state_within`、`claude_open_choice_menu` | `boxstate.go` | `Recognizers.AgyBlockingDialog` 是接縫：agy 的 `blocking_dialog` 尚未移植，由組裝端注入 |
+| `log_user_text`、`log_hits_since`、`transcript_len`、`same_session`、`SessionMatch` | `log.go` | 讀檔走 `ports.LocalFS`＋`transcriptread.ReadSince`；基準線縮小或無法讀＝錯誤，不是零 |
+| `choose_proof`、`ProofInputs` | `proof.go` | 檔案存在判斷走 `LocalFS.Stat`；`ChooseProof` 的拒絕回 `*Delivered` |
+
+鎖序：本段全是純函式與唯讀 I/O，不取任何鎖。後續段的 `type_text`／`press_submit` 在 bot 鎖外執行 pane 操作，composer busy fence 與 host generation 二次檢查（`RunIfCurrent`）在送鍵前、送鍵後各做一次。
+未移植（後續段）：`codex_home`、`read_composer`、`composer_ready`、`plan_delivery`、`type_text`、`confirm_submitted`、`deliver_prompt`；`composer_draft`、`agy_insert`（`agyinsert` 已有 Held 部分）。
