@@ -856,7 +856,18 @@ svg_check 以同樣方式對拍：Rust `check_bytes` 的原檔（編譯成獨立
 | `open_terminal_submit`、`submit_is_late`、`submit_predates_turn`、`submit_prompt_id`、`steered_supplement` | 同名（`submit.go`） | 整段在 `Host.RunIfCurrent` 內、單一寫交易；事件發送在交易與 gate 之外 |
 | `agy_turns::{not_idle, append_reply_tx, already_last}`、`agy_busy::stop_predates_evidence` 的降級 | `agyNotIdle`、`appendReplyTx`、`alreadyLast`、`processLocked` | |
 
-**尚未移植**：`TurnComplete` 回 `ErrNotPorted`，且在任何狀態寫入前就回（只可能先建好 conversation 列）。下一段補齊前不可接線：收件匣與 spool 會把它當暫時錯誤一直重試。
+第四段（同套件 `complete.go`，`TurnComplete`）：
+
+| Rust | Go | 說明 |
+|---|---|---|
+| 收尾前置（背景工作、登入、codex 提示與限額、grok `grok_success_at`、agy `clear_stored`） | `beforeTurnComplete`、`processLocked` | |
+| `TurnComplete` 分支、`fill_or_drop_late_hook`、`replace_fallback_reply`、`finish_after_kept_replies`、`recent_fallback_turn`、`fired_within` | `turnComplete`、`fillOrDropTx`、`replaceFallbackTx`、`recentFallbackTurn`、`firedWithin` | 回合 CAS、事件 id、使用者回音與回覆同一筆寫交易 |
+| `hook_user_text`、`human_started_prompt`、`store_resent_prompt(_tx)`、`repeats_answered_prompt`、`upgrade_clipped_user_message` | 同名（`complete.go`） | transcript 只讀 `LocalTranscriptAllowed` 放行的路徑 |
+| `codex_tool_blocks::record` | `logCodexToolBlocks`＋`hookrecv.LogToolBlocks` | 只記 log |
+
+`CompleteWithNativeEvidence` 輸給畫面備援時，交易回滾後走遲到路徑（Rust 是 commit 一筆空交易，結果相同）。
+
+接線前提：`hookproc.Host` 的實作（`prompt`／佇列、進度 watcher、登入與限額、`after_turn_end`）尚未移植。`lifecycle_tests/hookrecv` 只轉譯了各分支的代表案例（`hookproc_test.go`、`complete_test.go`）；`external_claim_tests` 等逐案對照尚未做。
 
 鎖序（由外到內，只准往內拿）：
 

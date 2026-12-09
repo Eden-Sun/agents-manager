@@ -128,6 +128,7 @@ func (p *Processor) dispatch(ctx context.Context, e *event, eventID *string) (st
 	case hookrecv.Ignore:
 		return "", p.ignored(ctx, e, eventID)
 	case hookrecv.TurnComplete:
+		return p.turnComplete(ctx, e, eventID)
 	}
 	return "", nil
 }

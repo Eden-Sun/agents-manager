@@ -60,6 +60,7 @@ type fakeHost struct {
 	*calls
 	epoch *int64
 	moved bool
+	dir   string
 }
 
 func (h fakeHost) RunIfCurrent(ctx context.Context, _ ports.HostFence, fn func(context.Context) error) (bool, error) {
@@ -72,7 +73,19 @@ func (h fakeHost) ArmProgress(_ context.Context, run ports.RunID, _ ports.BotID,
 	h.add("progress %s", run)
 }
 
-func (h fakeHost) LocalTranscriptAllowed(context.Context, db.Bot, string) bool { return false }
+func (h fakeHost) LocalTranscriptAllowed(_ context.Context, _ db.Bot, path string) bool {
+	return h.dir != "" && strings.HasPrefix(path, h.dir)
+}
+func (h fakeHost) BackgroundStop(_ context.Context, run db.Run, _ any) {
+	h.add("background %s", run.ID)
+}
+func (h fakeHost) ScheduleCodexNoticeCapture(_ ports.BotID, run ports.RunID) {
+	h.add("notice %s", run)
+}
+func (h fakeHost) ClearLimitHitOlderThan(_ context.Context, bot db.Bot, _ time.Time) {
+	h.add("clear_limit %s", bot.ID)
+}
+func (h fakeHost) LocalCodexHome(context.Context, db.Bot) (string, bool) { return "", false }
 func (h fakeHost) LastWarmCompactAt(context.Context, ports.BotID) (*time.Time, error) {
 	return nil, nil
 }
@@ -100,7 +113,7 @@ func (h fakeHost) CheckClaimCollision(_ context.Context, ask ClaimAsk) error {
 	return nil
 }
 func (h fakeHost) TranscriptAllowed(_ context.Context, _ db.Bot, path string) bool {
-	return strings.HasPrefix(path, "/ok/")
+	return strings.HasPrefix(path, "/ok/") || h.dir != "" && strings.HasPrefix(path, h.dir)
 }
 func (h fakeHost) AdmittedHostFence(context.Context, db.Bot) *ports.HostFence {
 	return &ports.HostFence{}
@@ -184,10 +197,14 @@ func (f fakeTurnClose) TurnCloseAuthFailure(_ context.Context, bot ports.BotID, 
 	f.add("auth %s", bot)
 	return nil
 }
-func (f fakeTurnClose) TurnCloseOK(context.Context, ports.BotID, *ports.HostFence) error {
-	return errUnused
+func (f fakeTurnClose) TurnCloseOK(_ context.Context, bot ports.BotID, _ *ports.HostFence) error {
+	f.add("login_ok %s", bot)
+	return nil
 }
-func (f fakeTurnClose) TurnCloseClearLimit(context.Context, ports.BotID) error { return errUnused }
+func (f fakeTurnClose) TurnCloseClearLimit(_ context.Context, bot ports.BotID) error {
+	f.add("codex_limit %s", bot)
+	return nil
+}
 
 type noWindows struct{}
 
@@ -216,11 +233,13 @@ func setup(t *testing.T) env {
 	store, path := testdb.ShadowStore(t, `
 INSERT INTO projects (id, path, label, host, created_at) VALUES ('p','/p','p','local','t');
 INSERT INTO bots (id, project_id, name, kind, hook_token, created_at) VALUES
- ('c','p','c','claude','h1','1'), ('g','p','g','agy','h2','2'), ('o','p','o','claude','h3','3');
-INSERT INTO conversations (id, bot_id, created_at) VALUES ('cc','c','t'), ('cg','g','t'), ('co','o','t');
+ ('c','p','c','claude','h1','1'), ('g','p','g','agy','h2','2'), ('o','p','o','claude','h3','3'),
+ ('x','p','x','codex','h4','4'), ('k','p','k','grok','h5','5');
+INSERT INTO conversations (id, bot_id, created_at) VALUES ('cc','c','t'), ('cg','g','t'), ('co','o','t'), ('cx','x','t'), ('ck','k','t');
 INSERT INTO runs (id, bot_id, state, agent_status, started_at) VALUES
  ('rc','c','running','working','2026-09-16T00:00:00.000Z'), ('rg','g','running','working','2026-09-16T00:00:00.000Z'),
- ('ro','o','running','idle','2026-09-16T00:00:00.000Z');
+ ('ro','o','running','idle','2026-09-16T00:00:00.000Z'), ('rx','x','running','working','2026-09-16T00:00:00.000Z'),
+ ('rk','k','running','working','2026-09-16T00:00:00.000Z');
 `)
 	raw, err := sql.Open("sqlite", "file:"+path+"?_pragma=busy_timeout(10000)")
 	if err != nil {
@@ -547,17 +566,6 @@ func TestProcessWaitsForTheBotLockButAClaimCollisionDoesNot(t *testing.T) {
 	guard.Unlock()
 	if err := e.p.ProcessLocked(ctx, guard, body(t, "c", "claude", `{"hook_event_name":"PreCompact"}`)); err == nil {
 		t.Fatal("a released guard was accepted")
-	}
-}
-
-func TestATurnCompletionFailsLoudlyAndLeavesNoTrace(t *testing.T) {
-	e := setup(t)
-	e.turn("t1", "rc", "cc", "web", "x")
-	if err := e.p.Process(ctx, body(t, "c", "claude", `{"hook_event_name":"Stop","prompt_id":"p"}`)); !errors.Is(err, ErrNotPorted) {
-		t.Fatal(err)
-	}
-	if e.status("t1") != "in_flight" || len(e.log.all()) != 0 {
-		t.Fatal(e.status("t1"), e.log.all())
 	}
 }
 
