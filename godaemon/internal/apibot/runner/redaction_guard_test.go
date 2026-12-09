@@ -18,6 +18,7 @@ func TestEveryExportedTypeKeepsTheSentinelOutOfEverySurface(t *testing.T) {
 		redactguard.Of[Limits]("Limits"),
 		redactguard.Of[Outcome]("Outcome"),
 		redactguard.Of[Probe]("Probe"),
+		redactguard.Of[ProviderInitError]("ProviderInitError"),
 		redactguard.Exempt[ProbeKind]("ProbeKind", "closed enum of package constants; no code builds it from input"),
 		redactguard.Of[RunError]("RunError"),
 		redactguard.Of[SaveDiag]("SaveDiag"),

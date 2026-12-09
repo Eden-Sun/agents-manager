@@ -90,8 +90,9 @@ func (e EncodedRequest) GoString() string { return "core." + e.String() }
 func (e EncodedRequest) LogValue() slog.Value { return slog.StringValue(e.String()) }
 
 type RequestEnvelope struct {
-	options Options
-	encoded *EncodedRequest
+	options  Options
+	encoded  *EncodedRequest
+	previous *Response
 }
 
 func NewRequestEnvelope(options Options, system any, messages []Message) (*RequestEnvelope, error) {
@@ -114,6 +115,29 @@ func NewRequestEnvelope(options Options, system any, messages []Message) (*Reque
 			betaHeader: BetaHeader(options, messages),
 		},
 	}, nil
+}
+
+func (r *RequestEnvelope) WithPreviousResponse(previous *Response) *RequestEnvelope {
+	clone := *r
+	clone.previous = previous
+	return &clone
+}
+
+func (r *RequestEnvelope) PreviousResponse() *Response { return r.previous }
+
+func (r *RequestEnvelope) Messages() []Message {
+	body, err := r.encoded.Body()
+	if err != nil {
+		return nil
+	}
+	raw, _ := body["messages"].([]any)
+	out := make([]Message, 0, len(raw))
+	for _, item := range raw {
+		m, _ := item.(map[string]any)
+		role, _ := m["role"].(string)
+		out = append(out, Message{Role: role, Content: m["content"]})
+	}
+	return out
 }
 
 func (r *RequestEnvelope) Encoded() *EncodedRequest { return r.encoded }

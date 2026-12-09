@@ -1354,7 +1354,7 @@ runner 結束有三條路徑，全部在同一個 `defer` 內執行：移除 slo
 - `sse.go`＝`sse.rs`、`http.go`＝`http.rs`、`anthropic.go`＝`anthropic.rs` 的 codec、選項轉換與錯誤分類。組裝結果以 `testdata/gen`（直接編 Rust `sse.rs`）產的 fixture 逐位元組比對。
 - OpenAI（P3-4c）與 runner（P3-4e）共用的型別在 `apibot/core`：`provider.go`（`State`、`Codec`、`TurnOutput`、`SessionOptions`、`Transport`）、`transport.go`（`APIError`、`StreamProgress`、`PushTail`）。
 - HTTP 走 `ports.APIHTTPPort`（單次 `RoundTrip`，因此不會跟隨 redirect）；正式實作共用 `core.NewLiveHTTP`，測試用 `portstest.FakeAPIHTTP`。
-- 未移植（依賴 `quote`／`pricing`／runner）：`AnthropicProvider` 本身（encode、報價、running cost、usage_problem）；`CompleteEncoded` 以 `Envelope` 介面等 `RequestEnvelope`。`State` 的 checkpoint 序列化歸 P3-4e。
+- `AnthropicProvider`（encode、報價、running cost、usage_problem）已在 P3-4e 續段移植（見該段）；`CompleteEncoded` 的 `Envelope` 介面由 `core.RequestEnvelope` 實作。`State` 的 checkpoint 序列化在 P3-4e。
 - 與 Rust 的差異：
   - endpoint 一律只收官方 HTTPS 443，沒有 Rust 測試建置的 loopback 分支（測試注入假 port）；主機名須為小寫。
   - 上游錯誤的 kind／message／request-id 若回帶金鑰原文，另外整段遮掉。
@@ -1805,7 +1805,6 @@ Rust `api_bot` 的 `runner`、`adapter`、`completion`、`sweeper` 移植。Rust
 - 新匯出且帶內容的型別（`Halt`、`RunError`、`SaveDiag`、`StuckInfo`、`StuckBotEntry`）都有遮蔽的 `String`／`GoString`／`LogValue`，並登錄在 `redaction_guard_test.go`。
 
 ### 已知差異與捷徑
-- shortcut：沒有 Go 的 `AnthropicProvider`（依賴 quote／pricing／HTTP 傳輸，另案）；測試用 `fakeProvider` 搭 `anthropic.Codec`。HTTP 線上位元組、串流、錯誤 body 的 Rust 測試在對照表標 N/A，由 4b／4d／該 provider 承接。
 - shortcut：`CoreStore.Write` 看不到 rollback 失敗；commit 失敗一律回 `ErrAmbiguous`。
 - `SaveDiag` 不帶 sqlite 錯誤碼；sweeper 在 commit 後才移除 cursor。
 - `DecodeState` 與 serde 一致，容忍未知欄位。
@@ -1878,3 +1877,43 @@ Rust `daemon/src/lifecycle_tests/hookrecv/` 共 80 條：已轉譯 62、近似 7
 - `OwnerOnJoined` 是 `own_ticket_inner` 的結算後段：取 note、結算、發 message／turn 事件、狀態回 idle、依序補 compaction／模型切換／失敗／上限／時限通知；只有「乾淨 join＋游標已發佈＋非 shutdown」才回 `Finalized`。`PublishOnlyOnJoined` 對應沒有 owner 的路徑（只發佈 session 游標）。
 - 儲存層以 `CompletionStore` 介面注入（`DBCompletionStore` 為正式實作），測試用腳本化假實作注入 Retryable／Ambiguous／probe 序列。
 - 最終文字通道必須由 runner 任務關閉或送出，owner 才不會卡住；這個約束留給 spawn 主體段落。
+
+- **5a 已知差異**（P3-5a 段五，#2473）：
+  - inline 寫法的 `hosts = [...]` 陣列改寫成 `[[hosts]]` 時，元素內未知鍵會丟失（Rust 同）。
+  - inline 的 identity `env` 保守拒寫（`ErrUnportedRewrite`），不嘗試改寫。
+  - 缺 `herdr_session` 且沒有 `[server]` 的 hosts 檔不能編輯，直接拒寫（安全拒寫；補 `[server]` 後即可）。
+  - CRLF 檔的新增行一律用 LF。
+  - `sameLocation` 大小寫比對用 `strings.EqualFold`，偏保守（可能把僅大小寫不同的路徑視為同一個而拒開）。
+
+### 回滾與投影：Rust 測試對照（P3-5a 段六，#2473）
+
+- **undo**（`internal/config/undo.go`）：移植 `crates/am-config/src/config_undo.rs` 的通用 TOML 樹回滾，對象為 `projects`、`projects[N].bots`、`hosts`、`identities`、`build.remote.hosts`；依列鍵（id／name／host＋path／host＋user）對齊，衝突報錯指出列或欄位。
+- **重複唯一鍵檢查**：Rust 在型別化 `ConfigFile` 上做；Go 的 `Config` 尚未擁有 `projects`／`bots`，改在通用樹上做。`projects` 列缺 `host` 時視為 `local`（Rust 欄位有預設，此處為推定，待 Go 擁有 projects 時對齊）。
+- **投影路徑**（`projection.go`）：`ProjectedPath` 對齊 `am-config` 的 `projected_path`：本機取真實路徑、解不開照原文，遠端照原文。
+
+| Rust 測試／函式 | Go 測試 | 狀態 |
+|---|---|---|
+| `config_undo::restores_added_deleted_and_modified_rows_by_key` | `TestUndoRestoresAddedDeletedAndModifiedRowsByKey` | 已移植 |
+| `config_undo::conflicts_with_overlapping_changes_name_the_affected_row_or_field` | `TestUndoConflictsNameTheAffectedRowOrField` | 已移植 |
+| `config_undo::restoring_a_deleted_bot_conflicts_when_its_name_has_been_reused` | `TestUndoRestoringDeletedBotConflictsWhenItsNameWasReused` | 已移植 |
+| `config_undo::a_rollback_never_creates_a_duplicate_unique_key` | `TestRollbackNeverCreatesADuplicateUniqueKey` | 部分：只比對純函式的錯誤；Rust 版另斷言「檔案維持現狀」，Go 尚無磁碟回滾 |
+| `config_undo::a_rollback_still_runs_when_no_new_duplicate_appears` | `TestRollbackStillRunsWhenNoNewDuplicateAppears` | 已移植（通用樹版） |
+| `config_undo::undo_on_disk`（`ConfigStore::undo_at`） | — | 未移植：Go `Store` 尚無 `undo_at`，歸寫入後續單 |
+| `am-config::projected_path` | `TestProjectedPathCanonicalizesOnlyLocalExistingPaths` | 已移植（本機 symlink、缺檔回原文、遠端原文） |
+| `ConfigChangeHooks::validate_projection`（daemon `projection::app_ports_p2`） | — | 未移植：投影驗證與稽核 hook 需要 Go 擁有 projects 與 DB，歸投影地基單 |
+| `ConfigChangeHooks::audit_*`（daemon `config_audit`） | — | 未移植：同上 |
+- **接線約束**：寫檔前必須先以（合併後的樹、`latest`、`before`）呼叫 `undoEnsureNoNewDuplicates`，順序對齊 Rust `ensure_no_new_duplicates`；先寫檔再檢查會留下已造成重複的設定。
+- **路徑展開**：`ProjectedPath` 只展開 `~`、`~/`（同 Rust `canonical_path`）；`$HOME/…`、`${HOME}/…` 原樣送去 canonicalize，解不開就回原字串。
+
+### AnthropicProvider 與報價（P3-4e 續段）
+
+| Rust | Go |
+|---|---|
+| `anthropic.rs` `AnthropicProvider`（`new`、`encode`、`send`、`running_cost_microusd`、`usage_problem`、`definitive_rejection`、`invalid_content_reason`、`checkpoint_matches_model`、`quote_provider`） | `anthropic.Provider`（`NewProvider(options, quote, http, clock)`；`quote` 為 nil 時用 `pricing.DirectGlobal`） |
+| `pricing.rs` `DirectGlobal`（`reserve`／`settle`） | `pricing.DirectGlobal`（`Now` 可注入，預設牆鐘） |
+| `quote.rs` `RequestEnvelope::with_previous_response`／`previous_response`／`messages` | `core.RequestEnvelope.WithPreviousResponse`／`PreviousResponse`／`Messages`（`Messages` 每次由 wire 解出新副本，維持 wire-only 不可變） |
+| `provider.rs` `for_id`／`is_known`／`codec_for`／`ProviderInitError` | `runner.ForID`／`IsKnown`／`CodecFor`／`ProviderInitError`（`Reason` 為穩定代碼） |
+
+- `Send` 經 `Client.CompleteEncoded` 送 `core.RequestEnvelope` 的 wire；不是 Claude 的請求回 `CodeInvalidRequest`，不碰網路。
+- 與 Rust 的差異：endpoint 只收官方 HTTPS（Rust 的 loopback 測試分支不移植，`TestOnlyTheOfficialEndpointIsAcceptedByTheProvider` 取代 `test_build_refuses_all_non_loopback_endpoints`）；`settle` 與 Rust 一致，數字欄位必須是 `json.Number`（走 `serdejson.DecodeAny` 解出的回應）。
+- golden 請求位元組、hash、預留與結算（`provider_seam_test.go`）與 Rust 逐位元組相同；`anthropic` 套件沒有 redactguard 登錄（既有 4b 型別未登錄，不在本段），`Provider` 的 `String`／`GoString`／`LogValue` 只印標籤，有單測。
