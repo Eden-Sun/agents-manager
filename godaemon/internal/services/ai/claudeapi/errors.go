@@ -79,6 +79,8 @@ func fromAPI(err error) *Error {
 		return &Error{Kind: KindRateLimited, RetryAfterSecs: api.RetryAfterSecs}
 	case core.CodeCancelled:
 		return &Error{Kind: KindCancelled}
+	case core.CodeTransportUnknown, core.CodeStreamAborted:
+		return &Error{Kind: KindNetwork}
 	case core.CodeHTTP:
 		switch {
 		case api.Status == 0:
