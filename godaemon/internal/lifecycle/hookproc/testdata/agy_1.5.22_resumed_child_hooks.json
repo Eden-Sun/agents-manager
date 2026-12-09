@@ -1,0 +1,37 @@
+[
+  {
+    "artifactDirectoryPath": "/h/.gemini/antigravity-cli/brain/14fc2d17-0b96-4d1a-9731-b3d82b3588b7",
+    "conversationId": "14fc2d17-0b96-4d1a-9731-b3d82b3588b7",
+    "cwd": "/w",
+    "hookEventName": "PreInvocation",
+    "initialNumSteps": 3,
+    "invocationNum": 0,
+    "lastUserInput": "hello child",
+    "modelName": "gemini-3.1-pro-low",
+    "rootConversationId": "ad1b74d1-e96b-4c3e-b12c-faa60d7737a2",
+    "transcriptPath": "/h/.gemini/antigravity-cli/brain/14fc2d17-0b96-4d1a-9731-b3d82b3588b7/.system_generated/logs/transcript_full.jsonl",
+    "workspacePaths": [
+      "/w",
+      "/w"
+    ]
+  },
+  {
+    "artifactDirectoryPath": "/h/.gemini/antigravity-cli/brain/14fc2d17-0b96-4d1a-9731-b3d82b3588b7",
+    "continuationActive": false,
+    "conversationId": "14fc2d17-0b96-4d1a-9731-b3d82b3588b7",
+    "cwd": "/w",
+    "error": "",
+    "executionNum": 0,
+    "fullyIdle": true,
+    "hookEventName": "Stop",
+    "lastUserInput": "hello child",
+    "modelName": "gemini-3.1-pro-low",
+    "rootConversationId": "ad1b74d1-e96b-4c3e-b12c-faa60d7737a2",
+    "terminationReason": "NO_TOOL_CALL",
+    "transcriptPath": "/h/.gemini/antigravity-cli/brain/14fc2d17-0b96-4d1a-9731-b3d82b3588b7/.system_generated/logs/transcript_full.jsonl",
+    "workspacePaths": [
+      "/w",
+      "/w"
+    ]
+  }
+]
