@@ -44,5 +44,11 @@ func TestEveryExportedTypeKeepsTheSentinelOutOfEverySurface(t *testing.T) {
 		redactguard.Of[Transport]("Transport"),
 		redactguard.Of[TurnOutput]("TurnOutput"),
 		redactguard.Of[UsageQuote]("UsageQuote"),
+		redactguard.Of[APIBotRegistry]("APIBotRegistry"),
+		redactguard.Of[RegistryError]("RegistryError"),
+		redactguard.Of[RunStopJoin]("RunStopJoin"),
+		redactguard.Of[RunTicket]("RunTicket"),
+		redactguard.Of[RunTurnKey]("RunTurnKey"),
+		redactguard.Of[TurnOutcome]("TurnOutcome"),
 	})
 }

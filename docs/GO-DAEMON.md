@@ -1316,6 +1316,29 @@ SQL 在 `internal/db/receipt.go`（逐字對齊 Rust 的 `owner_on` 與各查詢
 - 未轉譯的斷言：`receipt_visible_only…` 內「收據文字不出現在 `api::state_json`」。`state_json` 是 API 投影，尚未移植，待 P3-4n（`internal/api/core`）補上。
 - `Rust` 的 `runner::final_text` 尚未移植；Go 測試直接用 `VisiblePayload` 傳入文字，不經過 `final_text`。
 
+## API bot registry（P3-4a2，`internal/apibot/core/registry.go`）
+
+| Rust 來源（`daemon/src/api_bot/registry.rs`） | Go | 語意與轉譯範圍 |
+|---|---|---|
+| `ApiBotRegistry`、`spawn_tracked`、`is_active` | `APIBotRegistry`、`SpawnTracked`、`IsActive` | 同一 run 已有回合時回 `AlreadyRunning`（帶既有 turn 的 SafeLabel）；登記在鎖內完成，runner 結束的移除必排在登記之後 |
+| `cancel_and_join`、`stop_and_join_run`、`RunStopJoin` | `CancelAndJoin`、`StopAndJoinRun`、`RunStopJoin` | 鎖只用於查 slot，不跨等待 |
+| `RunTicket`（`cancellation_token`、`join`） | `RunTicket`（`Cancel`、`Join`） | 丟棄 ticket 不取消 runner、不影響 supervision |
+| `TurnOutcome`、`RegistryError` | `TurnOutcome`、`RegistryError`（同名 `Err*` 建構函式） | `TaskPanicked`、`ChannelClosedEarly`、`JoinFailed`、`NotFound`、`AlreadyRunning` 皆保留 |
+| `wait_outcome`（watch channel） | `registryJoin`（done channel＋結果） | 結果在 close 前寫入；done 關閉但無結果時回 `ChannelClosedEarly` |
+
+runner 結束有三條路徑，全部在同一個 `defer` 內執行：移除 slot（僅當 turn_id 相符）、呼叫派生的 cancel、再通知 join 者：
+
+- 正常回傳：回傳值即結果。
+- `panic`：`recover` 後只記一行 log（panic 值的型別，不記值），結果為 `TaskPanicked`。
+- `runtime.Goexit`：deferred 仍執行，結果為 `JoinFailed`（對應 tokio 非 panic 的 `JoinError`）。若沒有這條路徑，`CancelAndJoin` 會永久阻塞。
+
+接線約束：
+
+- `StopAndJoinRun` 回 `NoLiveRunner` 只有在呼叫端持有共用 run admission gate 時才可信（同 Rust）；登記 slot 之前的 spawn 若不在 gate 內，可能尚未裝進 registry。Go 端 runtime 移植時必須在 gate 內呼叫。
+- supervisor goroutine 為裸 `go`：registry 是任務的根，沒有 `BgTasks` 可掛；它自己負責 recover、Goexit 收尾與通知，不依賴外層。
+- Go 無法丟棄阻塞中的 `CancelAndJoin`（Rust 的 future drop）；呼叫端取消語意未被測試覆蓋。
+- shortcut：不移植 `IdentityMismatch`（由 runtime 產生，留給 runtime 移植）。
+
 ## P3-4b：api_bot Anthropic 傳輸（`internal/apibot/anthropic`，#2456）
 
 - `sse.go`＝`sse.rs`、`http.go`＝`http.rs`、`anthropic.go`＝`anthropic.rs` 的 codec、選項轉換與錯誤分類。組裝結果以 `testdata/gen`（直接編 Rust `sse.rs`）產的 fixture 逐位元組比對。
