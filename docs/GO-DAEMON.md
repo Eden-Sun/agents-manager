@@ -1777,10 +1777,10 @@ SQL 守門：`TestTransitionSQLMatchesTheRustStoreVerbatim` 逐字比對 Rust �
 | `config_undo::restoring_a_deleted_bot_conflicts_when_its_name_has_been_reused` | `TestUndoRestoringDeletedBotConflictsWhenItsNameWasReused` | 已移植 |
 | `config_undo::a_rollback_never_creates_a_duplicate_unique_key` | `TestRollbackNeverCreatesADuplicateUniqueKey` | 部分：只比對純函式的錯誤；Rust 版另斷言「檔案維持現狀」，Go 尚無磁碟回滾 |
 | `config_undo::a_rollback_still_runs_when_no_new_duplicate_appears` | `TestRollbackStillRunsWhenNoNewDuplicateAppears` | 已移植（通用樹版） |
-| `config_undo::undo_on_disk`（`ConfigStore::undo_at`） | — | 未移植：Go `Store` 尚無 `undo_at`，歸寫入後續單 |
+| `config_undo::undo_on_disk`（`ConfigStore::undo_at`） | `TestUndoRestoresTheFileByteIdentical`、`TestUndoKeepsAConcurrentEditToAnotherOwnedKey`、`TestUndoRefusesWhenTheSameFieldWasEditedConcurrently`、`TestChangeReportsBaseAndWrittenText` | 已移植（`Store.Change`／`Store.Undo`，見下方段八）；首次寫入（檔案原本不存在）的撤銷不可達，Go 仍拒寫不存在的檔 |
 | `am-config::projected_path` | `TestProjectedPathCanonicalizesOnlyLocalExistingPaths` | 已移植（本機 symlink、缺檔回原文、遠端原文） |
-| `ConfigChangeHooks::validate_projection`（daemon `projection::app_ports_p2`） | — | 未移植：投影驗證與稽核 hook 需要 Go 擁有 projects 與 DB，歸投影地基單 |
-| `ConfigChangeHooks::audit_*`（daemon `config_audit`） | — | 未移植：同上 |
+| `ConfigChangeHooks::validate_projection`（daemon `projection::app_ports_p2`） | `TestValidateProjectionBlocksTheWrite` | hook 介面已移植（`Hooks.ValidateProjection`，預設 no-op）；真正的投影驗證需要 Go 擁有 projects 與 DB，歸投影地基單 |
+| `ConfigChangeHooks::audit_*`（daemon `config_audit`） | `TestHooksAuditExternalChangeAndWrite` | 已移植 `AuditExternalChange`、`AuditWrite`；`AuditReloadUnchanged` 未移植（Go 不追蹤 mtime）；稽核的 log 內容由注入端決定 |
 - **接線約束**：寫檔前必須先以（合併後的樹、`latest`、`before`）呼叫 `undoEnsureNoNewDuplicates`，順序對齊 Rust `ensure_no_new_duplicates`；先寫檔再檢查會留下已造成重複的設定。
 - **路徑展開**：`ProjectedPath` 只展開 `~`、`~/`（同 Rust `canonical_path`）；`$HOME/…`、`${HOME}/…` 原樣送去 canonicalize，解不開就回原字串。
 
@@ -1934,3 +1934,15 @@ Rust `daemon/src/lifecycle_tests/hookrecv/` 共 80 條：已轉譯 62、近似 7
 - native：`Install` 後才呼叫 `AdmitNativeDelivery`；失敗或 shutdown 時 `accept=false`、取消、釋放兩把 gate、等 join 後回 Unconfirmed；成功才 `accept=true` 並放行 runner。
 - 與 DB／設定／agent_md／同 run 驗證／native_resume／附件讀取有關的部分以 `SpawnPorts` 與 `TurnPlan` 注入，由接線段實作；`Plan` 一次回傳 bot／project／run 驗證後的 prompt、系統提示、限制、工具與 provider 工廠。
 - shortcut：`Plan` 把 `validated_turn` 與 limits／deps 的錯誤合併在同一次回傳，與 Rust 的先同對話檢查再算 limits 的錯誤順序略有不同（兩者都不產生副作用）。
+
+### 磁碟層回滾與 hook（P3-5a 段八，#2473c）
+
+- **`Store.Change`／`Store.Undo`**（`internal/config/change.go`）對齊 Rust `change_at`／`undo_at`：`Change` 回傳寫入前後的 `Config`、寫入前的全文（`Base`）與寫出的全文（`Written`）；無變更時 `Written` 為 nil。`Undo` 先看磁碟是否仍是 `Written`，是就還原全文（或刪掉檔案）；否則重讀、逐鍵撤銷（`undoTable`），合併後的樹先過 `undoEnsureNoNewDuplicates`，再 `renderOwned` 寫檔。
+- **接線順序**：寫檔前必須以（合併後的樹、`latest`、`before`）呼叫 `undoEnsureNoNewDuplicates`；`Undo` 已照此順序（`change.go`），撤銷路徑不跑 `ValidateProjection`（同 Rust `undo_from`）。
+- **Hook**（`hooks.go`）：`ValidateProjection`（寫檔前、每次編輯都跑，撤銷不跑）、`AuditExternalChange`（重讀發現別人改檔）、`AuditWrite`（Go 自己寫檔後）。預設 no-op。
+- **已知差異**：
+  - 撤銷插回的 `hosts`／`identities` 列不從寫入前全文取原段（Rust `undo_from`），因此該列的註解與未知鍵不會回來；Go 只用 `ownedText` 重新產生。
+  - 不帶 `at`（呼叫端位置）；log 位置交給注入端。
+  - 無 `AuditReloadUnchanged`（不追蹤 mtime）。
+  - 首次寫入的撤銷不可達：Go 拒寫不存在的 config.toml（`renderOwned`）。
+  - 撤銷後的檔案 `Base` 為 nil 而磁碟又不符時回 `ErrChangedAfterCreate`。

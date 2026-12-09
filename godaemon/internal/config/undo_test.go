@@ -11,28 +11,6 @@ import (
 	"github.com/BurntSushi/toml"
 )
 
-func normalizeTree(v any) any {
-	switch x := v.(type) {
-	case map[string]any:
-		for k, val := range x {
-			x[k] = normalizeTree(val)
-		}
-		return x
-	case []map[string]any:
-		out := make([]any, len(x))
-		for i, m := range x {
-			out[i] = normalizeTree(m)
-		}
-		return out
-	case []any:
-		for i, val := range x {
-			x[i] = normalizeTree(val)
-		}
-		return x
-	}
-	return v
-}
-
 func parseTree(t *testing.T, s string) map[string]any {
 	t.Helper()
 	m := map[string]any{}
