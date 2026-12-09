@@ -1235,3 +1235,25 @@ Go 測試讀的 Rust 檔（fixtures、`tui_prompts.rs` 本身）都在 `scripts/
 - `safety_recourse_picker_open`、`picker_open`：不在此檔，歸 codex live 判斷單。
 - `claude_2_1_326_screens_classification_snapshots` 內的 `still_busy`、`awaits_input`（capture parser）：歸 capture 單。`box_state` 已由 `composer.BoxStateFor` 覆蓋並在 `TestClaude2326ScreenSnapshotsAnswerability` 斷言。
 - `Cow::Borrowed` 斷言改為畫面未變的字串比對；Go 沒有等價的借用區分。
+
+
+## P3 回合安全網（P3-2p，`internal/lifecycle/stuckturns` 等）
+
+分段移植 `poller`、`observed_status`、`late_proof`、`stuck_turns`；`turn_controller`、`fence` 已在 P3-0o。畫面相關部分（`try_fallback`、`live_*`、重送、hookless 擷取）等 P3-2c（#2467）的 `screen` 合併後再接。
+
+### 段一：卡住回合收尾（`internal/lifecycle/stuckturns`）
+
+| Rust | Go | 說明 |
+|---|---|---|
+| `stuck_turns::{observe, observe_at, idle_for, retain_runs}`、`idle_since` 表 | `IdleTimers.{Observe, IdleFor, RetainRuns}` | 時間走 `ports.MonoTime`；表由 `Service` 持有，組裝端只建一份 |
+| `parse_idle_mins`、`idle_threshold`、`stuck_for`、`turn_age` | `ParseIdleMins`、`IdleThreshold`、`StuckFor`、`turnAge` | 讀不懂的送達時間回 `nil`，`StuckFor` 當 0（不收） |
+| `sweep`、`sweep_at`、`sweep_with`、`hook_active_within`、`close_after_session_paused` | `Service.{Sweep, SweepAt, HookActiveWithin, CloseAfterSessionPaused}` | `SweepAt` 對每顆 bot 用 `TryLockBot`，鎖忙就跳過；`CloseAfterSessionPaused` 用 `LockBot` |
+| `close_stuck`、`fail_never_sent`、`fail_unconfirmed`、`close_locked`、`compaction_only`、`proven_reply`、`logged_reply` | 同名（小寫） | 回合 CAS 與訊息寫入同一筆交易；事件在交易外送 |
+| `claude_reply_after`、`codex_reply_after` | `ClaudeReplyAfter`、`CodexReplyAfter` | |
+| `spawn_stuck_turn_sweeper`、`forget_ended_runs` | `Service.RunSweeper`、`forgetEndedRuns` | 每 60 秒：`SweepDeadPanes`→`Sweep`→`forgetEndedRuns`→`RevokeAllOrphanedQueuedTurns`→`SweepChildAlerts`→`SweepChildDone`；外部步驟收在 `Housekeeping` |
+
+宿主動作收在 `stuckturns.Host`：`EmitTurn`、`EmitMessageAdded`、`FlushQueuedLocked`（**持有同一把 bot 鎖**時呼叫）、`LocalTranscriptAllowed`、`CodexExactReply`、`CodexHome`、`TurnEchoTexts`、`AgyHolds`（Rust `unsent_draft::read_screen`＋`agy_busy::should_hold`；讀不到畫面回錯＝這輪不收）、`BeforeIdleClose`（Rust `unsent_draft::before_idle_close`）。
+
+鎖序：sweeper 不持任何鎖；`sweepOne` 取 bot 鎖後才讀 DB 與呼叫 `Host`，`IdleTimers` 的 mutex 是葉鎖（持有時不呼叫外部、不開交易）。`Host` 的實作在 bot 鎖內被呼叫，不得再 `LockBot`。
+
+已知差異：Rust `proven_reply` 的主機讀不到錯誤測試用「改名 `projects` 表」製造；Go 的 shadow 連線不允許 DDL，改用 `TurnEchoTexts` 回錯驗同一條「讀不到證據就不收」路徑。交辦（`supervisor_assignments`）的 `awaiting_review` 銜接屬 supervisor，不在本段測試範圍。
