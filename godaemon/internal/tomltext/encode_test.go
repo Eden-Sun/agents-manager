@@ -97,3 +97,74 @@ func sampleDoc(variant int) pDoc {
 	}
 	return d
 }
+
+type aIdent struct {
+	Name string            `toml:"name"`
+	Kind string            `toml:"kind"`
+	Host string            `toml:"host,omitempty"`
+	Env  map[string]string `toml:"env"`
+	Args []string          `toml:"args"`
+}
+
+type aHost struct {
+	DaemonURL     *string  `toml:"daemon_url"`
+	Name          string   `toml:"name"`
+	SSH           string   `toml:"ssh"`
+	SSHPort       uint16   `toml:"ssh_port,omitdefault=22"`
+	SSHOpts       []string `toml:"ssh_opts,omitempty"`
+	HerdrSession  string   `toml:"herdr_session"`
+	RemotePath    string   `toml:"remote_path"`
+	SharedSession bool     `toml:"shared_session,omitempty"`
+}
+
+type aDoc struct {
+	Title      string   `toml:"title"`
+	Identities []aIdent `toml:"identities,omitempty"`
+	Hosts      []aHost  `toml:"hosts,omitempty"`
+}
+
+func TestEncodeMatchesRustArrayOfTables(t *testing.T) {
+	data, err := os.ReadFile("testdata/toml_edit_pretty.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fx struct {
+		AOT []struct {
+			Variant int    `json:"variant"`
+			Text    string `json:"text"`
+		} `json:"aot"`
+	}
+	if err := json.Unmarshal(data, &fx); err != nil || len(fx.AOT) != 3 {
+		t.Fatalf("fixture: %v", err)
+	}
+	for _, c := range fx.AOT {
+		got, err := Encode(aotSample(c.Variant))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got != c.Text {
+			t.Errorf("aot variant %d:\n got %q\nwant %q", c.Variant, got, c.Text)
+		}
+	}
+}
+
+func aotSample(v int) aDoc {
+	d := aDoc{Title: "t"}
+	switch v {
+	case 1:
+		d.Identities = []aIdent{{Name: "cc1", Kind: "claude", Env: map[string]string{}, Args: []string{}}}
+	case 2:
+		d.Identities = []aIdent{
+			{Name: "cc1", Kind: "claude", Host: "mac", Env: map[string]string{"B": "x y", "A": "1"}, Args: []string{"--x"}},
+			{Name: "ag2", Kind: "agy", Env: map[string]string{}, Args: []string{}},
+		}
+	}
+	if v > 0 {
+		box := "http://x"
+		d.Hosts = []aHost{
+			{Name: "mac", SSH: "u@h", SSHPort: 22, HerdrSession: "agents-manager"},
+			{DaemonURL: &box, Name: "box", SSH: "u@b", SSHPort: 2200, SSHOpts: []string{"-p 1"}, HerdrSession: "s", RemotePath: "/opt", SharedSession: true},
+		}
+	}
+	return d
+}

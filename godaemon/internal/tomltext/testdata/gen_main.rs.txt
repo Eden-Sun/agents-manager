@@ -1,4 +1,6 @@
 mod merge;
+mod bin_pretty;
+mod aot;
 use merge::*;
 use serde_json::{json, Value as J};
 use std::collections::HashSet;
@@ -49,6 +51,16 @@ fn main() {
         ("no_trailing_newline_insert", "a = 1", "a = 1\nb = 2\n", vec![]),
         ("no_trailing_newline_same", "a = 1", "a = 1\n", vec![]),
         ("remove_blank_and_comment_block_above_key", "a = 1\n\n# x\n\nb = 2\nc = 3\n", "a = 1\nc = 3\n", vec![]),
+        ("aot_remove_element", "[[hosts]]\nid = \"a\"\n[[hosts]]\nid = \"b\"\n", "[[hosts]]\nid = \"b\"\n", vec![]),
+        ("aot_add_first", "[[hosts]]\nid = \"a\"\n", "[[hosts]]\nid = \"n\"\n[[hosts]]\nid = \"a\"\n", vec![]),
+        ("aot_add_middle", "[[hosts]]\nid = \"a\"\n\n[[hosts]]\nid = \"c\"\n", "[[hosts]]\nid = \"a\"\n[[hosts]]\nid = \"b\"\n[[hosts]]\nid = \"c\"\n", vec![]),
+        ("aot_replace_all", "[[hosts]]\nid = \"a\"\n", "[[hosts]]\nid = \"n\"\n", vec![]),
+        ("aot_empty_old_add", "title = 1\n", "title = 1\n[[hosts]]\nid = \"n\"\n", vec![]),
+        ("aot_child_table_change", "[[identities]]\nname = \"x\"\n[identities.env]\nA = \"1\"\n", "[[identities]]\nname = \"x\"\n[identities.env]\nA = \"2\"\n", vec![]),
+        ("aot_child_table_key_added", "[[identities]]\nname = \"x\"\n[identities.env]\nA = \"1\"\n", "[[identities]]\nname = \"x\"\n[identities.env]\nA = \"1\"\nB = \"2\"\n", vec![]),
+        ("aot_match_by_name_and_host", "[[identities]]\nname = \"x\"\nhost = \"h\"\nargs = []\n[[identities]]\nname = \"x\"\nhost = \"g\"\nargs = []\n", "[[identities]]\nname = \"x\"\nhost = \"g\"\nargs = [\"q\"]\n", vec![]),
+        ("aot_reorder", "[[hosts]]\nid = \"a\"\n[[hosts]]\nid = \"b\"\n", "[[hosts]]\nid = \"b\"\n[[hosts]]\nid = \"a\"\n", vec![]),
+        ("aot_inner_key_removed", "[[hosts]]\nid = \"a\"\nx = 1\n", "[[hosts]]\nid = \"a\"\n", vec![]),
         ("string_escapes_new", "a = 1\n", "a = 1\ns = \"x\\ny\\\"\"\n", vec![]),
     ];
     let merged: Vec<J> = cases
@@ -72,5 +84,7 @@ fn main() {
         toml::Value::Array(vec![toml::Value::String("a".into()), toml::Value::String("b\"c".into())]),
     ];
     let tokens: Vec<J> = values.into_iter().map(|v| json!({"token": value_token(v)})).collect();
-    println!("{}", serde_json::to_string_pretty(&json!({"merge": merged, "values": tokens})).unwrap());
+    let pretty: Vec<J> = (0..2u8).map(|v| json!({"variant": v, "text": toml::to_string_pretty(&bin_pretty::sample(v)).unwrap()})).collect();
+    let aot: Vec<J> = (0..3u8).map(|v| json!({"variant": v, "text": toml::to_string_pretty(&aot::sample(v)).unwrap()})).collect();
+    println!("{}", serde_json::to_string_pretty(&json!({"merge": merged, "values": tokens, "pretty": pretty, "aot": aot})).unwrap());
 }

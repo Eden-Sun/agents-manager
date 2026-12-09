@@ -31,7 +31,9 @@ func TestMergeMatchesRustTomlEditFixture(t *testing.T) {
 		got, err := Merge(c.Old, c.Next, owned)
 		if err != nil {
 			if err == ErrUnsupported {
-				t.Logf("%s: unsupported (fallback)", c.Name)
+				if c.Name != "aot_reorder" {
+					t.Errorf("%s: unexpectedly unsupported", c.Name)
+				}
 				continue
 			}
 			t.Errorf("%s: %v", c.Name, err)

@@ -3,14 +3,15 @@ package config
 import (
 	"bytes"
 	"fmt"
-	"reflect"
 	"strings"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/tomltext"
 )
 
 var ownedSections = map[string]bool{
-	"server": true,
+	"server":     true,
+	"identities": true,
+	"hosts":      true,
 }
 
 func Owned(path string) bool {
@@ -19,11 +20,17 @@ func Owned(path string) bool {
 }
 
 type ownedDoc struct {
-	Server ServerCfg `toml:"server"`
+	Server     ServerCfg     `toml:"server"`
+	Identities []IdentityCfg `toml:"identities,omitempty"`
+	Hosts      []HostCfg     `toml:"hosts,omitempty"`
 }
 
 func ownedView(c Config) ownedDoc {
-	return ownedDoc{Server: c.Server}
+	return ownedDoc{Server: c.Server, Identities: c.Identities, Hosts: c.Hosts}
+}
+
+func ownedText(c Config) (string, error) {
+	return tomltext.Encode(ownedView(c))
 }
 
 func renderOwned(base []byte, next Config) ([]byte, error) {
@@ -33,7 +40,7 @@ func renderOwned(base []byte, next Config) ([]byte, error) {
 	if _, err := Parse(base); err != nil {
 		return nil, fmt.Errorf("%w: config.toml 無法解析，Go 尚不能整份重寫：%v", ErrUnportedRewrite, err)
 	}
-	plain, err := tomltext.Encode(ownedView(next))
+	plain, err := ownedText(next)
 	if err != nil {
 		return nil, err
 	}
@@ -45,7 +52,15 @@ func renderOwned(base []byte, next Config) ([]byte, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%w: merged config does not parse: %v", ErrUnportedRewrite, err)
 	}
-	if !reflect.DeepEqual(ownedView(got), ownedView(next)) {
+	gotText, err := ownedText(got)
+	if err != nil {
+		return nil, err
+	}
+	wantText, err := ownedText(next)
+	if err != nil {
+		return nil, err
+	}
+	if gotText != wantText {
 		return nil, fmt.Errorf("%w: merged config does not match the owned sections", ErrUnportedRewrite)
 	}
 	return bytes.Clone([]byte(merged)), nil

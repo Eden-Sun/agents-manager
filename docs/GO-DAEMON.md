@@ -1284,6 +1284,6 @@ Go 測試讀的 Rust 檔（fixtures、`tui_prompts.rs` 本身）都在 `scripts/
   | 檔案不存在（`read_file`／`write_resolved` 的 `None` 底稿）→ 整份預設設定 | 拒絕（`ErrUnportedRewrite`），不建檔 |
   | 舊內容無法解析為 TOML（`parse::<DocumentMut>` 失敗）→ 整份重寫 | 拒絕，檔案不動（且 `OpenShadowStore` 本來就會先失敗） |
   | 合併後重新解析不等於目標 → 整份重寫 | 拒絕，不寫 |
-  | 合併不支援的寫法（陣列表、dotted key、BOM、型別互換）→ Rust 可以精準合併 | 拒絕，不寫；**不重寫**（Go 尚未擁有全部段落，重寫會丟 `projects` 等未移植段） |
+  | 合併不支援的寫法（dotted key、BOM、型別互換、陣列表重新排序）→ Rust 可以精準合併（重排時 Rust 的輸出依舊位置而非新順序） | 拒絕，不寫；**不重寫**（Go 尚未擁有全部段落，重寫會丟 `projects` 等未移植段） |
 - 已知差異：Go 尚未擁有的段落（`projects`、`build`、`identities`、`hosts` 等）一律不動、也不寫；寫入範圍目前只有 `[server]`，其餘段待逐段補 `skip_serializing_if` 對照後再加入 `owned`。
-- 值的寫法：`tomltext.Encode` 對齊 toml 0.8 `to_string_pretty`（非空陣列多行、四空格縮排、尾逗號；巢狀陣列單行；空表頭規則；區塊前空行），以 `testdata/toml_edit_pretty.json` 逐位元組比對。
+- 值的寫法：`tomltext.Encode` 對齊 toml 0.8 `to_string_pretty`（**兩個以上元素**的陣列多行、四空格縮排、尾逗號；一個元素或空陣列單行；空表頭規則；區塊前空行），以 `testdata/toml_edit_pretty.json` 逐位元組比對。

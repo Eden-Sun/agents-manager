@@ -1,4 +1,18 @@
 {
+  "aot": [
+    {
+      "text": "title = \"t\"\n",
+      "variant": 0
+    },
+    {
+      "text": "title = \"t\"\n\n[[identities]]\nname = \"cc1\"\nkind = \"claude\"\nargs = []\n\n[identities.env]\n\n[[hosts]]\nname = \"mac\"\nssh = \"u@h\"\nherdr_session = \"agents-manager\"\nremote_path = \"\"\n\n[[hosts]]\ndaemon_url = \"http://x\"\nname = \"box\"\nssh = \"u@b\"\nssh_port = 2200\nssh_opts = [\"-p 1\"]\nherdr_session = \"s\"\nremote_path = \"/opt\"\nshared_session = true\n",
+      "variant": 1
+    },
+    {
+      "text": "title = \"t\"\n\n[[identities]]\nname = \"cc1\"\nkind = \"claude\"\nhost = \"mac\"\nargs = [\"--x\"]\n\n[identities.env]\nA = \"1\"\nB = \"x y\"\n\n[[identities]]\nname = \"ag2\"\nkind = \"agy\"\nargs = []\n\n[identities.env]\n\n[[hosts]]\nname = \"mac\"\nssh = \"u@h\"\nherdr_session = \"agents-manager\"\nremote_path = \"\"\n\n[[hosts]]\ndaemon_url = \"http://x\"\nname = \"box\"\nssh = \"u@b\"\nssh_port = 2200\nssh_opts = [\"-p 1\"]\nherdr_session = \"s\"\nremote_path = \"/opt\"\nshared_session = true\n",
+      "variant": 2
+    }
+  ],
   "merge": [
     {
       "expected": "a = 1\n",
@@ -196,6 +210,76 @@
       "name": "remove_blank_and_comment_block_above_key",
       "next": "a = 1\nc = 3\n",
       "old": "a = 1\n\n# x\n\nb = 2\nc = 3\n",
+      "unknown": []
+    },
+    {
+      "expected": "[[hosts]]\nid = \"b\"\n",
+      "name": "aot_remove_element",
+      "next": "[[hosts]]\nid = \"b\"\n",
+      "old": "[[hosts]]\nid = \"a\"\n[[hosts]]\nid = \"b\"\n",
+      "unknown": []
+    },
+    {
+      "expected": "[[hosts]]\nid = \"n\"\n[[hosts]]\nid = \"a\"\n",
+      "name": "aot_add_first",
+      "next": "[[hosts]]\nid = \"n\"\n[[hosts]]\nid = \"a\"\n",
+      "old": "[[hosts]]\nid = \"a\"\n",
+      "unknown": []
+    },
+    {
+      "expected": "[[hosts]]\nid = \"a\"\n[[hosts]]\nid = \"b\"\n\n[[hosts]]\nid = \"c\"\n",
+      "name": "aot_add_middle",
+      "next": "[[hosts]]\nid = \"a\"\n[[hosts]]\nid = \"b\"\n[[hosts]]\nid = \"c\"\n",
+      "old": "[[hosts]]\nid = \"a\"\n\n[[hosts]]\nid = \"c\"\n",
+      "unknown": []
+    },
+    {
+      "expected": "[[hosts]]\nid = \"n\"\n",
+      "name": "aot_replace_all",
+      "next": "[[hosts]]\nid = \"n\"\n",
+      "old": "[[hosts]]\nid = \"a\"\n",
+      "unknown": []
+    },
+    {
+      "expected": "title = 1\n[[hosts]]\nid = \"n\"\n",
+      "name": "aot_empty_old_add",
+      "next": "title = 1\n[[hosts]]\nid = \"n\"\n",
+      "old": "title = 1\n",
+      "unknown": []
+    },
+    {
+      "expected": "[[identities]]\nname = \"x\"\n[identities.env]\nA = \"2\"\n",
+      "name": "aot_child_table_change",
+      "next": "[[identities]]\nname = \"x\"\n[identities.env]\nA = \"2\"\n",
+      "old": "[[identities]]\nname = \"x\"\n[identities.env]\nA = \"1\"\n",
+      "unknown": []
+    },
+    {
+      "expected": "[[identities]]\nname = \"x\"\n[identities.env]\nA = \"1\"\nB = \"2\"\n",
+      "name": "aot_child_table_key_added",
+      "next": "[[identities]]\nname = \"x\"\n[identities.env]\nA = \"1\"\nB = \"2\"\n",
+      "old": "[[identities]]\nname = \"x\"\n[identities.env]\nA = \"1\"\n",
+      "unknown": []
+    },
+    {
+      "expected": "[[identities]]\nname = \"x\"\nhost = \"g\"\nargs = [\"q\"]\n",
+      "name": "aot_match_by_name_and_host",
+      "next": "[[identities]]\nname = \"x\"\nhost = \"g\"\nargs = [\"q\"]\n",
+      "old": "[[identities]]\nname = \"x\"\nhost = \"h\"\nargs = []\n[[identities]]\nname = \"x\"\nhost = \"g\"\nargs = []\n",
+      "unknown": []
+    },
+    {
+      "expected": "[[hosts]]\nid = \"a\"\n[[hosts]]\nid = \"b\"\n",
+      "name": "aot_reorder",
+      "next": "[[hosts]]\nid = \"b\"\n[[hosts]]\nid = \"a\"\n",
+      "old": "[[hosts]]\nid = \"a\"\n[[hosts]]\nid = \"b\"\n",
+      "unknown": []
+    },
+    {
+      "expected": "[[hosts]]\nid = \"a\"\n",
+      "name": "aot_inner_key_removed",
+      "next": "[[hosts]]\nid = \"a\"\n",
+      "old": "[[hosts]]\nid = \"a\"\nx = 1\n",
       "unknown": []
     },
     {

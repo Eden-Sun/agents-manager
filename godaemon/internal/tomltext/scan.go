@@ -19,6 +19,7 @@ type table struct {
 	name        string
 	aot         bool
 	root        bool
+	parent      *table
 	prefixStart int
 	headerStart int
 	headerEnd   int
@@ -29,11 +30,31 @@ type table struct {
 type doc struct {
 	src    string
 	tables []*table
+	elems  map[string][]*table
+	order  []string
+}
+
+func (d *doc) children(t *table) []*table {
+	var out []*table
+	for _, c := range d.tables {
+		if c.parent == t {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+func (d *doc) elemEnd(t *table) int {
+	end := t.bodyEnd
+	for _, c := range d.children(t) {
+		end = max(end, d.elemEnd(c))
+	}
+	return end
 }
 
 func (d *doc) find(name string) *table {
 	for _, t := range d.tables {
-		if !t.root && !t.aot && t.name == name {
+		if !t.root && !t.aot && t.parent == nil && t.name == name {
 			return t
 		}
 	}
@@ -53,11 +74,12 @@ func scan(src string) (*doc, error) {
 	if strings.HasPrefix(src, "\xef\xbb\xbf") {
 		return nil, ErrUnsupported
 	}
-	d := &doc{src: src}
+	d := &doc{src: src, elems: map[string][]*table{}}
 	root := &table{name: "", root: true, headerStart: -1, headerEnd: 0, bodyEnd: 0}
 	d.tables = append(d.tables, root)
 	cur := root
 	prevEnd := 0
+	lastElem := map[string]*table{}
 	p := 0
 	for p < len(src) {
 		lineStart := p
@@ -75,6 +97,15 @@ func scan(src string) (*doc, error) {
 				return nil, err
 			}
 			t.prefixStart = prevEnd
+			if t.aot {
+				if _, ok := d.elems[t.name]; !ok {
+					d.order = append(d.order, t.name)
+				}
+				d.elems[t.name] = append(d.elems[t.name], t)
+				lastElem[t.name] = t
+			} else {
+				t.parent = nearestElement(lastElem, t.name)
+			}
 			cur = t
 			d.tables = append(d.tables, t)
 			prevEnd = end
@@ -221,4 +252,13 @@ func quotedEnd(src string, p int) (int, error) {
 		}
 	}
 	return 0, fmt.Errorf("tomltext: unterminated quoted key")
+}
+
+func nearestElement(lastElem map[string]*table, name string) *table {
+	for i := strings.LastIndex(name, "."); i > 0; i = strings.LastIndex(name[:i], ".") {
+		if e, ok := lastElem[name[:i]]; ok {
+			return e
+		}
+	}
+	return nil
 }
