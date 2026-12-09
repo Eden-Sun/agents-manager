@@ -142,6 +142,7 @@ func TestGuardRefusesCascadeAndSetNullIntoForbiddenChildren(t *testing.T) {
 }
 
 func TestGuardControlTheCascadeFiresWhenTheChildIsAllowed(t *testing.T) {
+	t.Parallel()
 	dir := makeDataDir(t, schemaguard.PinnedVersion)
 	guardSchema(t, dir)
 	rw := openRWForTest(t, dir)
@@ -157,6 +158,7 @@ func TestGuardControlTheCascadeFiresWhenTheChildIsAllowed(t *testing.T) {
 }
 
 func TestSQLiteCodeReturnsThePrimaryCodeAndKeepsTheExtendedOne(t *testing.T) {
+	t.Parallel()
 	dir := makeDataDir(t, schemaguard.PinnedVersion)
 	rw := openRWForTest(t, dir)
 	ctx := context.Background()
@@ -298,6 +300,7 @@ func forbiddenSet(extra ...string) map[string]bool {
 }
 
 func TestSchemaHasNoWriteFromAnAllowedTableIntoAForbiddenOne(t *testing.T) {
+	t.Parallel()
 	dir := makeDataDir(t, schemaguard.PinnedVersion)
 	db, err := Open(dir)
 	if err != nil {
@@ -314,6 +317,7 @@ func TestSchemaHasNoWriteFromAnAllowedTableIntoAForbiddenOne(t *testing.T) {
 }
 
 func TestSchemaScanFlagsAPlantedCascadeAndATrigger(t *testing.T) {
+	t.Parallel()
 	dir := makeDataDir(t, schemaguard.PinnedVersion)
 	setupRaw(t, dir,
 		"CREATE TABLE planted_child (id TEXT PRIMARY KEY, parent_id TEXT REFERENCES quota_cache(key) ON DELETE CASCADE)",
@@ -338,10 +342,12 @@ func TestSchemaScanFlagsAPlantedCascadeAndATrigger(t *testing.T) {
 }
 
 func TestSlowWriteTxFailsAtTheBudgetAndCommitsNothing(t *testing.T) {
+	t.Parallel()
 	dir := makeDataDir(t, schemaguard.PinnedVersion)
 	rw := openRWForTest(t, dir)
-	err := WithWriteTx(context.Background(), rw, func(tx *sql.Tx) error {
-		time.Sleep(writeTxBudget + 500*time.Millisecond)
+	ctx := context.WithValue(context.Background(), writeTxBudgetKey{}, 50*time.Millisecond)
+	err := WithWriteTx(ctx, rw, func(tx *sql.Tx) error {
+		time.Sleep(300 * time.Millisecond)
 		_, err := tx.ExecContext(context.Background(), "INSERT INTO quota_cache (key, quota_json, updated_at) VALUES ('slow', '{}', 't')")
 		return err
 	})
@@ -354,6 +360,7 @@ func TestSlowWriteTxFailsAtTheBudgetAndCommitsNothing(t *testing.T) {
 }
 
 func TestWithWriteTxRunsAfterCommitActionsOnlyOnSuccess(t *testing.T) {
+	t.Parallel()
 	dir := makeDataDir(t, schemaguard.PinnedVersion)
 	rw := openRWForTest(t, dir)
 	ctx := context.Background()

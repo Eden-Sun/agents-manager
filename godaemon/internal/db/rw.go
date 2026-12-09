@@ -56,6 +56,15 @@ var writeYield = 5 * time.Millisecond
 
 var ErrWriteTxBudget = errors.New("寫入交易超過時間上限")
 
+type writeTxBudgetKey struct{}
+
+func writeTxBudgetOf(ctx context.Context) time.Duration {
+	if d, ok := ctx.Value(writeTxBudgetKey{}).(time.Duration); ok {
+		return d
+	}
+	return writeTxBudget
+}
+
 var rwDriver = &sqlite.Driver{}
 
 func init() {
@@ -179,7 +188,7 @@ func commitWrite(ctx context.Context, db *sql.DB, fn func(*sql.Tx) error) error 
 	}
 	defer func() { lane.nextAt = time.Now().Add(writeYield) }()
 
-	txctx, cancel := context.WithTimeout(ctx, writeTxBudget)
+	txctx, cancel := context.WithTimeout(ctx, writeTxBudgetOf(ctx))
 	defer cancel()
 	tx, err := db.BeginTx(txctx, nil)
 	if err != nil {
