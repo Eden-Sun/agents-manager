@@ -9,31 +9,31 @@ remote_path_dirs_expand_only_a_leading_home	crates/am-base/src/hosts.daemon-test
 remote_path_expands_a_leading_home_and_splits_on_colon	crates/am-base/src/hosts.daemon-tests-tests.rs:230	TestRemotePathExpandsLeadingHomeAndSplitsOnColon	covered
 short_dir_is_namespaced_by_instance	crates/am-base/src/hosts.daemon-tests-tests.rs:248	TestShortDirIsNamespacedByInstance	covered
 a_max_length_host_name_with_an_instance_slug_still_fits_af_unix	crates/am-base/src/hosts.daemon-tests-tests.rs:261	TestForwardedSocketPathFitsAFUnixAtMaxNameLength	covered
-a_stalled_stdin_write_is_bounded_by_the_timeout	crates/am-base/src/hosts.daemon-tests-tests.rs:273	-	deferred: sh_local／本機行程的寫入逾時，留本機 Exec 對照（hostexec 已有同性質測試）
-a_stalled_script_write_is_bounded_by_the_exec_timeout	crates/am-base/src/hosts.daemon-tests-tests.rs:287	-	deferred: 同上（ssh 腳本寫入逾時）
-the_script_reaches_sh_and_failures_carry_stderr	crates/am-base/src/hosts.daemon-tests-tests.rs:302	-	deferred: sh_local 行為，留本機 sh 段
-stdin_data_reaches_the_child_and_its_output_comes_back	crates/am-base/src/hosts.daemon-tests-tests.rs:314	-	deferred: 同上
-a_timed_out_local_probe_leaves_nothing_running	crates/am-base/src/hosts.daemon-tests-tests.rs:325	-	deferred: 同上（行程組收掉）
-a_local_probe_returns_its_stdout	crates/am-base/src/hosts.daemon-tests-tests.rs:337	-	deferred: 同上
-a_timed_out_local_run_keeps_what_it_printed_before_the_timeout	crates/am-base/src/hosts.daemon-tests-tests.rs:343	-	deferred: 同上（issue #870 的部分輸出）
-sh_local_timeout_kills_the_child	crates/am-base/src/hosts.daemon-tests-tests.rs:360	-	deferred: 同上
-a_local_probe_child_has_no_controlling_terminal	crates/am-base/src/hosts.daemon-tests-tests.rs:380	-	deferred: 同上
-rerun_this_test_under_a_pty	crates/am-base/src/hosts.daemon-tests-tests.rs:399	-	n/a: Rust 測試 harness（PTY 重跑）
-macos_local_sh_local_drains_stdout_and_stderr_concurrently	crates/am-base/src/hosts.daemon-tests-tests.rs:437	-	deferred: 同上（Mac 原生驗證）
+a_stalled_stdin_write_is_bounded_by_the_timeout	crates/am-base/src/hosts.daemon-tests-tests.rs:273	TestAStalledStdinWriteIsBoundedByTheTimeout	covered
+a_stalled_script_write_is_bounded_by_the_exec_timeout	crates/am-base/src/hosts.daemon-tests-tests.rs:287	TestAStalledScriptWriteIsBoundedByTheExecTimeout	covered
+the_script_reaches_sh_and_failures_carry_stderr	crates/am-base/src/hosts.daemon-tests-tests.rs:302	TestTheScriptReachesShAndFailuresCarryStderr	covered
+stdin_data_reaches_the_child_and_its_output_comes_back	crates/am-base/src/hosts.daemon-tests-tests.rs:314	TestStdinDataReachesTheChildAndItsOutputComesBack	covered
+a_timed_out_local_probe_leaves_nothing_running	crates/am-base/src/hosts.daemon-tests-tests.rs:325	TestATimedOutLocalProbeLeavesNothingRunning	covered
+a_local_probe_returns_its_stdout	crates/am-base/src/hosts.daemon-tests-tests.rs:337	TestALocalProbeReturnsItsStdout	covered
+a_timed_out_local_run_keeps_what_it_printed_before_the_timeout	crates/am-base/src/hosts.daemon-tests-tests.rs:343	TestATimedOutLocalRunKeepsWhatItPrintedBeforeTheTimeout	covered
+sh_local_timeout_kills_the_child	crates/am-base/src/hosts.daemon-tests-tests.rs:360	TestShLocalTimeoutKillsTheChild	covered
+a_local_probe_child_has_no_controlling_terminal	crates/am-base/src/hosts.daemon-tests-tests.rs:380	TestALocalProbeChildHasNoControllingTerminal	covered（linux 以 pty 重跑；macOS 原生待驗）
+rerun_this_test_under_a_pty	crates/am-base/src/hosts.daemon-tests-tests.rs:399	TestALocalProbeChildHasNoControllingTerminal（rerunUnderPty）	covered（Rust harness 的 pty 重跑封裝進同一個 Go 測試）
+macos_local_sh_local_drains_stdout_and_stderr_concurrently	crates/am-base/src/hosts.daemon-tests-tests.rs:437	TestMacosLocalShLocalDrainsStdoutAndStderrConcurrently	covered（Linux；macOS 原生待驗）
 every_ssh_leg_has_a_connect_timeout_the_users_opts_can_override	crates/am-base/src/hosts.daemon-tests-tests.rs:460	TestSSHArgsPutConnectTimeoutAfterUsersOptsSoTheyCanOverride	covered
-disconnected_since_keeps_the_first_drop_and_clears_on_connect	crates/am-base/src/hosts.daemon-tests-tests.rs:473	TestAFailedSessionReportsTheErrorAndKeepsRetrying（DisconnectedSince 非空）	partial: 只驗斷線起點有值；第一次斷線不後推待補
+disconnected_since_keeps_the_first_drop_and_clears_on_connect	crates/am-base/src/hosts.daemon-tests-tests.rs:473	TestDisconnectedSinceKeepsTheFirstDropAndClearsOnConnect	covered
 a_hosts_entry_named_local_never_replaces_the_local_connection	crates/am-base/src/hosts.daemon-tests-tests.rs:491	TestAHostsEntryNamedLocalNeverReplacesTheLocalConnection	covered
 replacing_a_host_forgets_what_was_observed_through_the_old_connection	crates/am-base/src/hosts.daemon-tests-tests.rs:509	TestChangingAHostRetiresTheOldFenceAndForgetsItsObservations	covered
 only_forward_shaping_fields_reconnect	crates/am-base/src/hosts.daemon-tests-tests.rs:556	TestCfgDiffersIgnoresNameAndSharedFlag（hosts 包）	partial: 欄位比對已測；重連判斷由 Apply 的 cfg 比對涵蓋
-reconnect_does_not_return_a_stale_error	crates/am-base/src/hosts.daemon-tests-tests.rs:565	TestReconnectBumpsTheGenerationAndStalesTheOldFence	partial: 世代與舊 fence 已測；錯誤清除待補
+reconnect_does_not_return_a_stale_error	crates/am-base/src/hosts.daemon-tests-tests.rs:565	TestReconnectDoesNotReturnAStaleError	covered
 ensure_private_dir_creates_0700_and_rejects_loose_or_symlinked_dirs	crates/am-base/src/hosts.daemon-tests-tests.rs:592	TestEnsurePrivateDirCreates0700AndRejectsLooseOrSymlinkedDirs	covered
 the_remote_session_script_has_no_predictable_tmp_paths_and_still_parses	crates/am-base/src/hosts.daemon-tests-tests.rs:621	TestRemoteSessionScriptHasNoPredictableTmpPathsAndParses	covered（另有位元組比對 TestRemoteSessionScriptIsByteIdenticalToRust）
 a_hung_post_connect_does_not_stop_the_supervisor_from_noticing_a_dead_host	crates/am-base/src/hosts.daemon-tests-tests.rs:674	-	deferred: 需 supervisor 計時測試（postCtx 與 ping 獨立已實作）
 a_guard_restores_global_test_switches_even_when_the_test_panics	crates/am-base/src/hosts.daemon-tests-tests.rs:726	-	n/a: Rust 全域測試開關的 RAII
 the_remote_dir_scripts_refuse_the_agy_credential_directory	crates/am-base/src/hosts.daemon-tests-tests.rs:738	TestDirScriptsRefuseCredentialDirectories	covered（既有 dirs 段）
 the_remote_session_probe_gets_more_time_than_its_own_script_waits	crates/am-base/src/hosts.daemon-tests-tests.rs:780	TestRemoteSessionProbeGetsMoreTimeThanItsOwnScriptWaits	covered
-a_remote_directory_whose_path_has_a_newline_is_refused_not_truncated	crates/am-base/src/hosts.daemon-tests-tests.rs:788	-	deferred: remote_canonical_dir 留段三
-remote_canonical_dir_preserves_trailing_spaces_in_the_path	crates/am-base/src/hosts.daemon-tests-tests.rs:797	TestParseDirListingSortsFiltersAndKeepsSpaces（列表部分）	partial: remote_canonical_dir 本體留段三
+a_remote_directory_whose_path_has_a_newline_is_refused_not_truncated	crates/am-base/src/hosts.daemon-tests-tests.rs:788	TestRemoteCanonicalDirRefusesANewlineInsteadOfTruncating	covered（以注入的 exec 取代 ssh 假行程）
+remote_canonical_dir_preserves_trailing_spaces_in_the_path	crates/am-base/src/hosts.daemon-tests-tests.rs:797	TestRemoteCanonicalDirPreservesTrailingSpacesInThePath	covered（以注入的 exec 取代 ssh 假行程）
 target_epoch_follows_the_machine_not_the_settings	crates/am-base/src/hosts.daemon-tests-tests.rs:813	TestTargetEpochFollowsMachineNotSettings	covered
 an_installed_unit_owns_the_server	crates/am-base/src/hosts.daemon-tests-linux_systemd_script_tests.rs:37	TestAnInstalledSystemdUnitOwnsTheServer	covered
 without_the_unit_or_when_it_fails_the_server_is_started_the_old_way	crates/am-base/src/hosts.daemon-tests-linux_systemd_script_tests.rs:55	TestWithoutTheUnitOrWhenItFailsTheServerIsStartedTheOldWay	covered
@@ -43,8 +43,26 @@ macos_local_generated_launchd_plist_xml_escapes_paths_with_xml_metacharacters	cr
 macos_local_generated_launchd_plist_and_directory_are_private_under_a_permissive_umask	crates/am-base/src/hosts.daemon-tests-shared_session_script_tests.rs:84	TestGeneratedLaunchdPlistEscapesXMLAndIsPrivate	covered（與上一列同一個 Go 測試）
 ssh_put_creates_the_parent_dir_and_replaces_an_existing_file	crates/am-base/src/hosts.rs:218	TestSSHPutScriptWritesThroughTempAndRefusesSymlinks	covered（既有 hosts 段）
 ssh_put_refuses_a_symlink_leaf_and_leaves_the_outside_file_alone	crates/am-base/src/hosts.rs:229	TestSSHPutScriptWritesThroughTempAndRefusesSymlinks	covered（既有 hosts 段）
-ssh_put_refuses_a_symlinked_parent_dir	crates/am-base/src/hosts.rs:242	TestSSHPutScriptWritesThroughTempAndRefusesSymlinks	partial: 父目錄連結拒絕待確認
+ssh_put_refuses_a_symlinked_parent_dir	crates/am-base/src/hosts.rs:242	TestSSHPutScriptWritesThroughTempAndRefusesSymlinks	covered（既有 hosts 段；父目錄連結分支已含在內）
 changed_override_replaces_the_cached_connection	crates/am-base/src/hosts.rs:1947	-	deferred: daemon_url 覆寫與快取換連線留 hostauth DaemonURL 段
 parses_only_complete_ssh_connection_addresses	crates/am-base/src/hosts.rs:1955	TestParseSSHConnection	covered
 home_probe_gets_source_in_the_same_ssh_call	crates/am-base/src/hosts.rs:1964	hostauth probeHome（既有）	partial: 同一次 ssh 取得來源已由 hostauth 探測涵蓋
 session_probe_caches_source_and_override_wins	crates/am-base/src/hosts.rs:1980	hostauth RecordSession（新增）	partial: 來源快取已接，override 優先待補
+handoff_updates_the_cached_server_version	crates/am-base/src/herdr_version.daemon-tests-tests.rs:40	TestHandoffUpdatesTheCachedServerVersionAndPushesHostChanged	covered
+unreadable_cli_or_server_becomes_null_not_stale	crates/am-base/src/herdr_version.daemon-tests-tests.rs:64	TestUnreadableCLIOrServerBecomesNullNotStale	covered
+a_cli_version_measured_before_a_reconfigure_is_not_attached_to_the_new_host	crates/am-base/src/herdr_version.daemon-tests-tests.rs:80	TestACLIVersionMeasuredBeforeAReconfigureIsNotAttachedToTheNewHost	covered
+a_hung_host_probe_does_not_delay_a_healthy_host	crates/am-base/src/herdr_version.daemon-tests-tests.rs:129	-	deferred: PROBE_BUDGET 的逐台並行探測與 poller 屬接線階段（RefreshAll 未移植）
+reports_server_protocol_and_cli	crates/am-base/src/herdr_version.daemon-tests-tests.rs:5	TestSummaryReportsServerProtocolAndCLI（herdr 包）	covered
+cli_ahead_of_server_is_a_mismatch	crates/am-base/src/herdr_version.daemon-tests-tests.rs:15	TestCLIAheadOfServerIsAMismatch（herdr 包）	covered
+unknown_is_null_not_a_guess	crates/am-base/src/herdr_version.daemon-tests-tests.rs:23	TestUnknownIsNullNotAGuess（herdr 包）	covered
+an_unverified_protocol_is_flagged	crates/am-base/src/herdr_version.daemon-tests-tests.rs:35	TestAnUnverifiedProtocolIsFlagged（herdr 包）	covered
+off_and_ask_never_apply	crates/am-base/src/host_baseline/auto.rs:83	TestOffAndAskNeverApply	partial: plan 由 fixture 直接給（plan.rs 的 build 未移植）
+auto_applies_a_fixable_plan_once_and_not_again_for_the_same_plan	crates/am-base/src/host_baseline/auto.rs:91	TestAutoAppliesAFixablePlanOnceAndNotAgainForTheSamePlan	partial: plan 由 fixture 直接給（plan.rs 的 build 未移植）
+the_agy_rtk_gap_follows_the_auto_ask_off_gate	crates/am-base/src/host_baseline/auto.rs:101	-	deferred: 需 manifest 與 plan build（agy.rtk_rewrite）
+a_missing_tool_or_file_follows_the_auto_gate_and_a_sudo_install_never_does	crates/am-base/src/host_baseline/auto.rs:111	-	deferred: 需 plan build_on（sudo 安裝判斷，manifest 未移植）
+a_failed_install_backs_off_and_is_not_retried_in_a_loop	crates/am-base/src/host_baseline/auto.rs:127	TestAFailedInstallBacksOffAndIsNotRetriedInALoop	partial: plan 由 fixture 直接給（plan.rs 的 build 未移植）
+nothing_fixable_is_skipped	crates/am-base/src/host_baseline/auto.rs:141	TestNothingFixableIsSkipped	partial: plan 由 fixture 直接給（plan.rs 的 build 未移植）
+failures_back_off_then_give_up_and_a_changed_plan_resets	crates/am-base/src/host_baseline/auto.rs:147	TestFailuresBackOffThenGiveUpAndAChangedPlanResets	covered
+partial_or_skipped_outcomes_are_not_a_success	crates/am-base/src/host_baseline/auto.rs:165	TestPartialOrSkippedOutcomesAreNotASuccess	covered
+an_existing_value_is_never_overwritten_by_an_auto_apply	crates/am-base/src/host_baseline/auto.rs:192	-	deferred: apply.rs 的腳本渲染與本機 sh 執行未移植
+a_pending_retry_does_not_hold_up_shutdown	daemon/src/host_baseline_auto.rs:80	-	deferred: schedule_retry 屬 app 層背景工作（BgTasks／Shutdown 接線）

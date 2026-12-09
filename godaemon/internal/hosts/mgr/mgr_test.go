@@ -317,3 +317,20 @@ func TestAHostsEntryNamedLocalNeverReplacesTheLocalConnection(t *testing.T) {
 		t.Fatal("local client must survive")
 	}
 }
+
+func TestReconnectDoesNotReturnAStaleError(t *testing.T) {
+	m, _ := newTestManager(t, true, serveLocalPing(t))
+	m.Apply([]hosts.HostCfg{gpuCfg()})
+	waitFor(t, "error", func() bool {
+		st, ok := m.StatusOf("gpu")
+		return ok && strings.Contains(st.Error, "herdr missing")
+	})
+	t.Setenv("AM_MGR_SESSION_FAIL", "")
+	connected, errMsg, ok := m.Reconnect(context.Background(), "gpu")
+	if !ok || !connected || errMsg != "" {
+		t.Fatalf("reconnect after the fault clears: connected=%v err=%q ok=%v", connected, errMsg, ok)
+	}
+	if st, _ := m.StatusOf("gpu"); st.Error != "" {
+		t.Fatalf("the old error must not survive a reconnect: %q", st.Error)
+	}
+}

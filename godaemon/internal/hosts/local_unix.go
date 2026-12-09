@@ -1,0 +1,21 @@
+//go:build unix
+
+package hosts
+
+import (
+	"os/exec"
+	"syscall"
+)
+
+func setupProc(cmd *exec.Cmd) error {
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	return nil
+}
+
+func killProc(cmd *exec.Cmd) {
+	if cmd.Process == nil {
+		return
+	}
+	_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+	_ = cmd.Process.Kill()
+}
