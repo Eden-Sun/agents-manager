@@ -169,3 +169,99 @@ func join(xs []string) string {
 	}
 	return out
 }
+
+func setStatusFixture(t *testing.T, s *db.CoreStore, id, status string) {
+	t.Helper()
+	if err := s.Write(context.Background(), func(q db.CoreConn) error {
+		_, err := q.ExecContext(context.Background(), "UPDATE supervisor_assignments SET status=? WHERE id=?", status, id)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestFilterOpenAndFilterOneSelectByState(t *testing.T) {
+	s := shadowStore(t, "")
+	ctx := context.Background()
+	mustGet(t, ctx, s)
+	var made []string
+	for i := 0; i < 3; i++ {
+		a, err := InsertAssignmentLinked(ctx, s, newAssignment(crid(i), nil))
+		if err != nil {
+			t.Fatal(err)
+		}
+		made = append(made, a.ID)
+	}
+	setStatusFixture(t, s, made[0], "blocked")
+	setStatusFixture(t, s, made[1], "completed")
+
+	open, err := ListAssignmentsPage(ctx, s, nil, 10, FilterOpen)
+	if err != nil || len(open) != 2 {
+		t.Fatalf("open = %d, %v; want 2 (queued + blocked, not completed)", len(open), err)
+	}
+	for _, a := range open {
+		if a.ID == made[1] {
+			t.Fatal("a terminal row must not pass the open filter")
+		}
+	}
+	f, ok := FilterOne("completed")
+	if !ok {
+		t.Fatal("completed must be a known state")
+	}
+	done, err := ListAssignmentsPage(ctx, s, nil, 10, f)
+	if err != nil || len(done) != 1 || done[0].ID != made[1] {
+		t.Fatalf("completed = %v, %v", done, err)
+	}
+	if _, ok := FilterOne("open"); ok {
+		t.Fatal("open is a filter word, not a state")
+	}
+}
+
+func TestListWithOpenKeepsEveryUnsettledRowPastThePage(t *testing.T) {
+	s := shadowStore(t, "")
+	ctx := context.Background()
+	mustGet(t, ctx, s)
+	var made []string
+	for i := 0; i < 3; i++ {
+		a, err := InsertAssignmentLinked(ctx, s, newAssignment(crid(i), nil))
+		if err != nil {
+			t.Fatal(err)
+		}
+		made = append(made, a.ID)
+	}
+	rows, err := ListAssignmentsWithOpen(ctx, s, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 3 {
+		t.Fatalf("rows = %d, want 3 (page of 1 plus the 2 unsettled rows beyond it, #543)", len(rows))
+	}
+	if rows[0].ID != made[2] || rows[2].ID != made[0] {
+		t.Fatalf("order = %s, want newest first", ids(rows))
+	}
+}
+
+func TestRequestsListNewestFirstWithTheLimit(t *testing.T) {
+	at := time.Date(2026, 9, 12, 10, 0, 0, 0, time.UTC)
+	defer db.SetNowFunc(func() time.Time { return at })()
+	s := shadowStore(t, "")
+	ctx := context.Background()
+	mustGet(t, ctx, s)
+	first, err := UpsertRequest(ctx, s, "api", nil, "第一則")
+	if err != nil {
+		t.Fatal(err)
+	}
+	at = at.Add(time.Second)
+	second, err := UpsertRequest(ctx, s, "api", nil, "第二則")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := Requests(ctx, s, 1)
+	if err != nil || len(got) != 1 || got[0].ID != second || got[0].Status != "open" || got[0].Text != "第二則" {
+		t.Fatalf("limit 1 = %+v, %v; want the newest request %s", got, err, second)
+	}
+	all, err := Requests(ctx, s, 10)
+	if err != nil || len(all) != 2 || all[1].ID != first || all[0].SourceKey != nil {
+		t.Fatalf("all = %+v, %v", all, err)
+	}
+}

@@ -1132,8 +1132,6 @@ SQL 在 `internal/db/receipt.go`（逐字對齊 Rust 的 `owner_on` 與各查詢
 | `SUPERVISOR_ID`（`supervisor_inbox.rs`） | `store.SupervisorID` | 暫列於此，P3-0m 合併後改用共用常數 |
 | `migrate`、`has_column`、`add_column_with_backfill` | 不移植 | P4 前由 schema 接手單處理（Go 不擁有 schema） |
 
-SQL 字串逐字與 `store.rs` 一致，由 `TestSQLMatchesTheRustStoreVerbatim` 讀 Rust 原始碼比對（`scripts/ci-rules.tsv` 該列已加 `go`）。Rust 的 8 個 supervisors 單測轉譯（`store_tests/tests_crate_only.rs`：`the_row_is_created_once…`、`an_intent_write…`、`the_watchdog_reports…`、`switching_bumps…`、`the_last_wake_up…`、`a_stored_persona…`、`every_summary_is_kept…`、`a_failed_handoff_note…`），另加 2 個 Go 測試（備註修剪、SQL 守門）。
-
 3a-1 審查退回補列：
 
 - `store_tests/persona_migration_tests.rs::first_upgrade_preserves_custom_bot_persona_and_embedded_baseline` → `TestFirstUpgradePreservesCustomBotPersonaAndEmbeddedBaseline`（`SeedPersonaFrom` 的 `legacy_bot` 來源、seed hash、已有自訂文字時拒絕覆寫）。Rust 原測試先呼叫 `migrate`，Go 端 schema 由 fresh 快照給定，不移植 migrate。
