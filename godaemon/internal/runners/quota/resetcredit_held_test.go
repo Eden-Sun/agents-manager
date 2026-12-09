@@ -2,6 +2,9 @@ package quota
 
 import (
 	"context"
+	"database/sql"
+	"errors"
+	"strings"
 	"testing"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
@@ -24,29 +27,75 @@ func ids(bots []db.Bot) map[string]bool {
 	return out
 }
 
+type failingQueries struct {
+	store  *db.CoreStore
+	failOn string
+}
+
+type failingConn struct {
+	db.CoreConn
+	failOn string
+}
+
+func (f failingConn) QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error) {
+	if strings.Contains(query, f.failOn) {
+		return nil, errors.New("no such table: " + f.failOn)
+	}
+	return f.CoreConn.QueryContext(ctx, query, args...)
+}
+
+func (f failingQueries) Read(fn func(db.CoreConn) error) error {
+	return f.store.Read(func(q db.CoreConn) error { return fn(failingConn{CoreConn: q, failOn: f.failOn}) })
+}
+
 func TestHeldCodexBotsAreReadFromTheDatabaseAndTheMemoryAndSkipDeletedBots(t *testing.T) {
 	store, _ := testdb.ShadowStore(t, heldSeed)
+	logs := captureWarn(t)
 	none := func(string) bool { return false }
 
-	got, err := HeldCodexBots(context.Background(), store, none)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if g := ids(got); len(g) != 1 || !g["b1"] {
+	if g := ids(HeldCodexBots(context.Background(), store, none)); len(g) != 1 || !g["b1"] {
 		t.Fatalf("db holds = %v, want only b1 (b3 is deleted)", g)
 	}
-
-	got, err = HeldCodexBots(context.Background(), store, func(id string) bool { return id == "b2" })
-	if err != nil {
-		t.Fatal(err)
-	}
-	if g := ids(got); len(g) != 2 || !g["b1"] || !g["b2"] {
+	g := ids(HeldCodexBots(context.Background(), store, func(id string) bool { return id == "b2" }))
+	if len(g) != 2 || !g["b1"] || !g["b2"] {
 		t.Fatalf("db+memory holds = %v, want b1 and b2", g)
+	}
+	if logs.Len() != 0 {
+		t.Fatalf("healthy read logged: %q", logs.String())
 	}
 }
 
-func TestHeldCodexBotsReportAFailedRead(t *testing.T) {
-	if _, err := HeldCodexBots(context.Background(), unreadableCore{}, func(string) bool { return false }); err == nil {
-		t.Fatal("unreadable database: want an error")
+func TestUnreadableHoldsFallBackToMemoryAndWarn(t *testing.T) {
+	store, _ := testdb.ShadowStore(t, heldSeed)
+	logs := captureWarn(t)
+
+	got := ids(HeldCodexBots(context.Background(), failingQueries{store, "quota_hold"}, func(id string) bool { return id == "b2" }))
+	if len(got) != 1 || !got["b2"] {
+		t.Fatalf("holds = %v, want only b2 (memory); b1's DB hold is unreadable and not guessed", got)
+	}
+	if !strings.Contains(logs.String(), "quota holds") {
+		t.Fatalf("log = %q, want the unreadable holds warned", logs.String())
+	}
+}
+
+func TestUnreadableBotsReturnNothingAndWarnLikeRust(t *testing.T) {
+	store, _ := testdb.ShadowStore(t, heldSeed)
+	logs := captureWarn(t)
+
+	if got := HeldCodexBots(context.Background(), failingQueries{store, "FROM bots WHERE kind"}, func(string) bool { return true }); len(got) != 0 {
+		t.Fatalf("unreadable bots: got %v, want none (Rust returns an empty list)", ids(got))
+	}
+	if logs.Len() == 0 {
+		t.Fatal("unreadable bots: want a warning")
+	}
+}
+
+func TestAWholeReadFailureReturnsNothingAndWarns(t *testing.T) {
+	logs := captureWarn(t)
+	if got := HeldCodexBots(context.Background(), unreadableCore{}, func(string) bool { return true }); len(got) != 0 {
+		t.Fatalf("unreadable database: got %v, want none", ids(got))
+	}
+	if logs.Len() == 0 {
+		t.Fatal("unreadable database: want a warning")
 	}
 }

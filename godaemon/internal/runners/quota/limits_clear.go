@@ -3,6 +3,7 @@ package quota
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
@@ -59,10 +60,14 @@ func ClearLimitHitForBot(ctx context.Context, d ClearDeps, bot db.Bot) error {
 	}
 	d.Quotas.ClearLimitHit(host, base)
 	d.Push.ClearQuota(qm.QuotaKey(host, base))
-	if err := d.Judge.NoteCleared(ctx, bot.ID); err != nil {
-		return fmt.Errorf("撞限已清，但通知 judge 失敗：%w", err)
-	}
+	d.noteCleared(ctx, bot.ID)
 	return nil
+}
+
+func (d ClearDeps) noteCleared(ctx context.Context, botID string) {
+	if err := d.Judge.NoteCleared(ctx, botID); err != nil {
+		slog.Warn("limit cleared: could not note the clear for the judge", "bot_id", botID, "error", err)
+	}
 }
 
 func ClearLimitHitForBotIfOlderThan(ctx context.Context, d ClearDeps, bot db.Bot, success time.Time) (bool, error) {
@@ -74,8 +79,6 @@ func ClearLimitHitForBotIfOlderThan(ctx context.Context, d ClearDeps, bot db.Bot
 		return false, nil
 	}
 	d.Push.ClearQuota(qm.QuotaKey(host, base))
-	if err := d.Judge.NoteCleared(ctx, bot.ID); err != nil {
-		return true, fmt.Errorf("撞限已清，但通知 judge 失敗：%w", err)
-	}
+	d.noteCleared(ctx, bot.ID)
 	return true, nil
 }
