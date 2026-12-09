@@ -8,5 +8,9 @@ type BlockedReason struct {
 }
 
 func (p *Processor) BlockedReasonOf(run ports.RunID) (BlockedReason, bool) {
-	return BlockedReason{}, false
+	label := p.Paused.AgyLabel(run)
+	if label == nil {
+		return BlockedReason{}, false
+	}
+	return BlockedReason{Code: "agy_dialog", Text: *label}, true
 }
