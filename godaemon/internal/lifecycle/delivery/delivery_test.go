@@ -28,10 +28,10 @@ func TestEveryOutcomeRecordsWhatTheTurnStoresAndWhetherItMayBeResent(t *testing.
 		want DeliveryRecord
 		ok   bool
 	}{
-		{Delivered{Kind: Submitted}, DeliveryRecord{"ok", true, false}, true},
-		{Delivered{Kind: Handed}, DeliveryRecord{"ok", false, true}, true},
-		{Delivered{Kind: Unverified}, DeliveryRecord{"ok", false, false}, true},
-		{Delivered{Kind: Unproven}, DeliveryRecord{"unknown", false, true}, true},
+		{Delivered{Kind: Submitted}, DeliveryRecord{Stored: "ok", Verified: true, AutoResend: false}, true},
+		{Delivered{Kind: Handed}, DeliveryRecord{Stored: "ok", Verified: false, AutoResend: true}, true},
+		{Delivered{Kind: Unverified}, DeliveryRecord{Stored: "ok", Verified: false, AutoResend: false}, true},
+		{Delivered{Kind: Unproven}, DeliveryRecord{Stored: "unknown", Verified: false, AutoResend: true}, true},
 		{Delivered{Kind: NotAttempted}, DeliveryRecord{}, false},
 	}
 	for _, c := range cases {
