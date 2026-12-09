@@ -36,7 +36,7 @@ func isGrokLimitTitle(low string) bool {
 		return false
 	}
 	for _, r := range strings.TrimLeftFunc(after, unicode.IsSpace) {
-		return !unicode.IsLetter(r) && !unicode.IsNumber(r)
+		return !isAlphanumeric(r)
 	}
 	return true
 }
