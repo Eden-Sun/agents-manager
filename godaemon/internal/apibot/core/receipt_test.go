@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/testdb"
@@ -299,12 +300,15 @@ func TestReceiptExactLoadAndPendingMatchDoNotExposeOrConfuseOwner(t *testing.T) 
 }
 
 func TestReceiptExpiryComparesCanonicalTimestamps(t *testing.T) {
+	tz8 := time.FixedZone("+08:00", 8*3600)
+	expiredLocal := time.Now().Add(-time.Hour).In(tz8).Format(time.RFC3339)
 	for _, tc := range []struct {
 		expires string
 		want    Saved
 	}{
 		{"2000-01-01T00:00:00+08:00", SavedFenced},
 		{"2999-01-01T00:00:00+08:00", SavedInserted},
+		{expiredLocal, SavedFenced},
 	} {
 		cs, id := receiptFixture(t)
 		execRaw(t, cs, "UPDATE api_bot_sessions SET expires_at='"+tc.expires+"'")
