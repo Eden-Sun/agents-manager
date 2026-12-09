@@ -36,6 +36,7 @@ func (e env) event(id, bot, bodyJSON, received string) {
 }
 
 func TestAnAgyFailedStopForAnEarlierTurnLeavesTheCurrentOneAlone(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	e.fallback("old", "rg", "cg", "web", "第一件事")
 	e.turn("t1", "rg", "cg", "web", "完全不同的第二件事")
@@ -46,6 +47,7 @@ func TestAnAgyFailedStopForAnEarlierTurnLeavesTheCurrentOneAlone(t *testing.T) {
 }
 
 func TestAReplayedSubmitEventOpensNoSecondTurnAfterItsTurnClosed(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	e.submitAt("", "ev1")
 	e.sql("UPDATE turns SET status='completed', completed_at=?", e.ago(0))
@@ -56,6 +58,7 @@ func TestAReplayedSubmitEventOpensNoSecondTurnAfterItsTurnClosed(t *testing.T) {
 }
 
 func TestASubmitThatPredatesTheExternalTurnIsNotAttachedToIt(t *testing.T) {
+	t.Parallel()
 	for name, c := range map[string]struct {
 		received, later, want string
 	}{
@@ -76,6 +79,7 @@ func TestASubmitThatPredatesTheExternalTurnIsNotAttachedToIt(t *testing.T) {
 }
 
 func TestAFullyIdleStopOlderThanTheBackgroundEvidenceDoesNotEndTheTurn(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	e.turn("t1", "rg", "cg", "web", "做事")
 	e.sendAt("g", "agy", `{"hookEventName":"Stop","fullyIdle":false,"lastUserMessage":"做事","lastAssistantMessage":"還在跑"}`, e.ago(time.Second))
@@ -86,6 +90,7 @@ func TestAFullyIdleStopOlderThanTheBackgroundEvidenceDoesNotEndTheTurn(t *testin
 }
 
 func TestALateStopSkipsAFallbackTurnOpenedByAnotherPromptID(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	e.fallback("mine", "rc", "cc", "web", "第一件")
 	e.fallback("other", "rc", "cc", "web", "第二件")
@@ -98,6 +103,7 @@ func TestALateStopSkipsAFallbackTurnOpenedByAnotherPromptID(t *testing.T) {
 }
 
 func TestAPendingInterruptionIsSettledBeforeTheTurnIsClosed(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	e.turn("t1", "rc", "cc", "web", "x")
 	e.send("c", "claude", claudeStop)
@@ -109,6 +115,7 @@ func TestAPendingInterruptionIsSettledBeforeTheTurnIsClosed(t *testing.T) {
 }
 
 func TestAPromptTypedBeforeThePreviousAnswerIsNotStoredAgain(t *testing.T) {
+	t.Parallel()
 	for typedAgo, want := range map[time.Duration]string{time.Hour: "", 0: "再跑一次"} {
 		e := setup(t)
 		e.sql(`INSERT INTO turns (id, conversation_id, run_id, origin, status, created_at, completed_at)
@@ -123,6 +130,7 @@ VALUES ('done','cc','rc','web','completed',?,?)`, e.ago(2*time.Hour), e.ago(time
 }
 
 func TestANativeTurnIDOwnedByAnotherBotIsNotWrittenAndTheTurnStillCloses(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	e.sql(`INSERT INTO turns (id, conversation_id, run_id, origin, status, native_session_id, native_turn_id, created_at)
 VALUES ('theirs','co','ro','web','completed','s1','p1','t')`)
