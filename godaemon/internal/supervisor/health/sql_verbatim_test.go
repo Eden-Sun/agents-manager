@@ -21,9 +21,9 @@ func fromClause(sql string) string {
 	return sql[i:]
 }
 
-func readRustSource(t *testing.T, rel string) string {
+func readRustSource(t *testing.T, path string) string {
 	t.Helper()
-	b, err := os.ReadFile("../../../../crates/am-supervisor/src/supervisor/" + rel)
+	b, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -31,8 +31,8 @@ func readRustSource(t *testing.T, rel string) string {
 }
 
 func TestIncidentAndProbeSQLMatchesTheRustStoreVerbatim(t *testing.T) {
-	store := readRustSource(t, "store.rs")
-	roles := readRustSource(t, "roles.rs")
+	store := readRustSource(t, "../../../../crates/am-supervisor/src/supervisor/store.rs")
+	roles := readRustSource(t, "../../../../crates/am-supervisor/src/supervisor/roles.rs")
 	checks := map[string]string{
 		"sqlInsertIncident":         sqlInsertIncident,
 		"sqlRefreshIncident":        sqlRefreshIncident,
