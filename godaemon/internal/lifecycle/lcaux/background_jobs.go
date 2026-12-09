@@ -2,6 +2,7 @@ package lcaux
 
 import (
 	"context"
+	"encoding/json"
 	"strconv"
 	"strings"
 	"sync"
@@ -623,6 +624,12 @@ func anyToInt64(v any) int64 {
 		return x
 	case float64:
 		return int64(x)
+	case json.Number:
+		n, err := strconv.ParseInt(string(x), 10, 64)
+		if err != nil {
+			return 0
+		}
+		return n
 	case interface{ Int64() (int64, error) }:
 		n, _ := x.Int64()
 		return n

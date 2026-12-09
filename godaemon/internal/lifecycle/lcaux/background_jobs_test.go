@@ -9,6 +9,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports/portstest"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
 )
 
 func TestClaudeCountsTheModeLineNotTheTurnSummary(t *testing.T) {
@@ -363,5 +364,23 @@ func TestRunJSONAndRetainRunsAndServices(t *testing.T) {
 	}, db.Run{ID: "run-1", BotID: "b1"}, "pane-1")
 	if svc != 1 {
 		t.Fatalf("Services=%d, want 1", svc)
+	}
+}
+
+func TestAnyToInt64ReadsJSONNumbersLikeRustAsI64(t *testing.T) {
+	for raw, want := range map[string]int64{
+		"42":                  42,
+		"-7":                  -7,
+		"1.0":                 0,
+		"1e3":                 0,
+		"9223372036854775808": 0,
+	} {
+		v, err := serdejson.DecodeAny(raw)
+		if err != nil {
+			t.Fatalf("DecodeAny(%q): %v", raw, err)
+		}
+		if got := anyToInt64(v); got != want {
+			t.Errorf("anyToInt64(%s) = %d, want %d", raw, got, want)
+		}
 	}
 }

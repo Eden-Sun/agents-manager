@@ -25,9 +25,13 @@ func isElapsedToken(s string) bool {
 	return true
 }
 
+func isAlphanumeric(r rune) bool {
+	return unicode.IsLetter(r) || unicode.Is(unicode.Other_Alphabetic, r) || unicode.IsNumber(r)
+}
+
 func IsActivityShape(s string) bool {
 	body := s
-	if r, size := utf8.DecodeRuneInString(s); s != "" && !(unicode.IsLetter(r) || unicode.IsNumber(r)) {
+	if r, size := utf8.DecodeRuneInString(s); s != "" && !isAlphanumeric(r) {
 		body = strings.TrimLeftFunc(s[size:], unicode.IsSpace)
 	}
 	verb, tail, ok := strings.Cut(body, "… (")

@@ -35,3 +35,11 @@ func TestActivityShapeIgnoresProse(t *testing.T) {
 		}
 	}
 }
+
+func TestActivityShapeLeadingMarkFollowsRustIsAlphanumeric(t *testing.T) {
+	for _, s := range []string{"\u0345… (3s)", "Ⅻ… (3s)"} {
+		if !IsActivityShape(s) {
+			t.Fatalf("leading alphanumeric not recognised: %q", s)
+		}
+	}
+}
