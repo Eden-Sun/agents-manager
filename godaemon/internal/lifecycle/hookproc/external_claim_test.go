@@ -12,6 +12,7 @@ import (
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hookinbox"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/hookrecv"
 )
 
 func strp(s string) *string { return &s }
@@ -697,5 +698,203 @@ func TestAnInboxRowReplayedAfterAnInFlightTurnWasCompletedOpensNoExternalTurn(t 
 	}
 	if e.one("SELECT COUNT(*) FROM messages WHERE conversation_id='cc' AND source='hook'") != hook {
 		t.Fatal("the replay adds no message")
+	}
+}
+
+func (e env) notes(turn string) string {
+	return e.one("SELECT COALESCE(group_concat(content, '|'), '') FROM messages WHERE turn_id=? AND role='system'", turn)
+}
+
+func (e env) failFirstInsert(role string) {
+	e.t.Helper()
+	e.sql(`CREATE TRIGGER flaky_insert BEFORE INSERT ON messages WHEN NEW.role='` + role + `' BEGIN SELECT RAISE(ABORT, 'disk hiccup'); END`)
+}
+
+func (e env) healInsert() {
+	e.t.Helper()
+	e.sql("DROP TRIGGER flaky_insert")
+}
+
+func TestAStopFailureClosesTheTurnAsFailedWithAReadableReason(t *testing.T) {
+	e := setup(t)
+	e.turn("t1", "rc", "cc", "web", "跑一次測試")
+	e.send("c", "claude", `{"hook_event_name":"StopFailure","session_id":"s1","prompt_id":"p1","reason":"API Error: 429 rate_limit_error"}`)
+	if e.status("t1") != "failed" || e.one("SELECT completed_at IS NOT NULL FROM turns WHERE id='t1'") != "1" || e.one("SELECT delivery FROM turns WHERE id='t1'") != "ok" {
+		t.Fatal("turn", e.status("t1"), e.log.all())
+	}
+	if e.nativeIDs("t1") != "s1|p1" {
+		t.Fatal("native ids", e.nativeIDs("t1"))
+	}
+	if n := e.notes("t1"); !strings.Contains(n, "額度或速率限制") || !strings.Contains(n, "429 rate_limit_error") || strings.Contains(n, "|") {
+		t.Fatal("note", n)
+	}
+}
+
+func TestAUserInterruptIsNeverRecordedAsAProviderFailure(t *testing.T) {
+	e := setup(t)
+	e.turn("t1", "rc", "cc", "web", "跑一次測試")
+	e.send("c", "claude", `{"hook_event_name":"StopFailure","session_id":"sa","prompt_id":"pa","reason":"[Request interrupted by user]"}`)
+	if e.status("t1") != "in_flight" || e.notes("t1") != "" {
+		t.Fatal("user interrupt", e.status("t1"), e.notes("t1"))
+	}
+	e.turn("t2", "ro", "co", "web", "跑一次測試")
+	e.ints.echo = true
+	e.send("o", "claude", `{"hook_event_name":"StopFailure","session_id":"sb","prompt_id":"pb"}`)
+	if e.status("t2") != "in_flight" || e.notes("t2") != "" {
+		t.Fatal("echo of a just-sent Esc", e.status("t2"), e.notes("t2"))
+	}
+}
+
+func TestALateOrReplayedStopFailureDoesNotCloseATurnTwice(t *testing.T) {
+	e := setup(t)
+	e.turn("t1", "rc", "cc", "web", "跑一次測試")
+	e.sql("UPDATE turns SET status='completed', completed_at=? WHERE id='t1'", e.ago(0))
+	failure := `{"hook_event_name":"StopFailure","session_id":"s9","prompt_id":"p9","error":"server_error"}`
+	e.send("c", "claude", failure)
+	if e.status("t1") != "completed" || e.notes("t1") != "" {
+		t.Fatal("closed turn reopened or noted", e.status("t1"), e.notes("t1"))
+	}
+	e.send("c", "claude", failure)
+	if e.status("t1") != "completed" || e.notes("t1") != "" {
+		t.Fatal("replay changed the turn", e.status("t1"), e.notes("t1"))
+	}
+}
+
+func TestAnotherBotsHookCannotPreClaimMySessionAndTurnIDs(t *testing.T) {
+	e := setup(t)
+	e.turn("ta", "ro", "co", "web", "x")
+	e.turn("tv", "rc", "cc", "web", "x")
+	stop := func(bot, msg string) string {
+		return `{"hook_event_name":"Stop","session_id":"s-shared","prompt_id":"p-shared","last_assistant_message":"` + msg + `"}`
+	}
+	e.send("o", "claude", stop("u", "我先到"))
+	if e.status("ta") != "completed" {
+		t.Fatal("attacker", e.status("ta"))
+	}
+	e.send("c", "claude", stop("u", "我才是被問的那顆"))
+	if e.status("tv") != "completed" {
+		t.Fatal("another bot's id must not make the victim's completion a duplicate", e.status("tv"))
+	}
+	e.turn("ta2", "ro", "co", "web", "x")
+	e.turn("tv2", "rc", "cc", "web", "x")
+	fail := `{"hook_event_name":"StopFailure","session_id":"s-f","prompt_id":"p-f","error":"server_error"}`
+	e.send("o", "claude", fail)
+	e.send("c", "claude", fail)
+	if e.status("tv2") != "failed" {
+		t.Fatal("victim after pre-claim", e.status("tv2"))
+	}
+}
+
+func TestAnExternalTurnSurvivesNativeIDsAnotherBotAlreadyUsed(t *testing.T) {
+	e := setup(t)
+	e.turn("ta", "ro", "co", "web", "x")
+	e.turn("tv", "rc", "cc", "web", "x")
+	e.sql("UPDATE turns SET status='completed', completed_at=? WHERE id='tv'", e.ago(0))
+	stop := `{"hook_event_name":"Stop","session_id":"s-ext","prompt_id":"p-ext","last_assistant_message":"終端那句的回答"}`
+	e.send("o", "claude", stop)
+	if e.status("ta") != "completed" {
+		t.Fatal("attacker", e.status("ta"))
+	}
+	e.send("c", "claude", stop)
+	if n := e.one("SELECT COUNT(*) FROM messages WHERE conversation_id='cc' AND role='assistant' AND content='終端那句的回答'"); n != "1" {
+		t.Fatal("the victim's external turn and reply must be recorded", n)
+	}
+}
+
+func TestPayloadsOfTheWrongShapeAreHandledWithoutPanicking(t *testing.T) {
+	e := setup(t)
+	e.turn("t1", "rc", "cc", "web", "跑一次測試")
+	for _, payload := range []string{
+		`"a string"`,
+		`5`,
+		`[1,2,3]`,
+		`null`,
+		`{"hook_event_name":5}`,
+		`{"hook_event_name":"UserPromptSubmit","prompt":12}`,
+	} {
+		e.send("c", "claude", payload)
+	}
+	var deep any = "x"
+	for i := 0; i < 200; i++ {
+		deep = map[string]any{"a": deep}
+	}
+	if err := e.p.Process(ctx, hookrecv.HookBody{BotID: "c", Provider: "claude", Payload: map[string]any{"hook_event_name": "PostToolUse", "tool_use_id": nil, "tool_response": deep}}); err != nil {
+		t.Fatal(err)
+	}
+	if e.status("t1") != "in_flight" {
+		t.Fatal("wrong-shape payloads closed the turn", e.status("t1"))
+	}
+	e.send("c", "claude", `{"hook_event_name":"Stop","session_id":7,"prompt_id":["x"],"last_assistant_message":{"not":"text"}}`)
+	if e.status("t1") != "completed" {
+		t.Fatal("weird stop", e.status("t1"))
+	}
+}
+
+func TestAReplyWhoseFirstAttemptFailedHalfwaySurvivesTheRetry(t *testing.T) {
+	e := setup(t)
+	e.turn("t1", "rc", "cc", "web", "跑一次測試")
+	stop := body(t, "c", "claude", `{"hook_event_name":"Stop","session_id":"s-r","prompt_id":"p-r","last_assistant_message":"測試全綠"}`)
+	e.failFirstInsert("assistant")
+	if err := e.p.Process(ctx, stop); err == nil {
+		t.Fatal("a failed reply insert must surface so the inbox retries")
+	}
+	e.healInsert()
+	if err := e.p.Process(ctx, stop); err != nil {
+		t.Fatal(err)
+	}
+	if e.status("t1") != "completed" || e.replies("t1") != "測試全綠" {
+		t.Fatal("the retry must not lose the reply to dedup", e.status("t1"), e.replies("t1"))
+	}
+}
+
+func TestAnExternalReplyWhoseFirstAttemptFailedHalfwaySurvivesTheRetry(t *testing.T) {
+	e := setup(t)
+	e.turn("t1", "rc", "cc", "web", "跑一次測試")
+	e.sql("UPDATE turns SET status='completed', completed_at=? WHERE id='t1'", e.ago(0))
+	stop := body(t, "c", "claude", `{"hook_event_name":"Stop","session_id":"s-x","prompt_id":"p-x","last_assistant_message":"終端手打那句的回答"}`)
+	e.failFirstInsert("assistant")
+	if err := e.p.Process(ctx, stop); err == nil {
+		t.Fatal("a failed reply insert must surface so the inbox retries")
+	}
+	e.healInsert()
+	if err := e.p.Process(ctx, stop); err != nil {
+		t.Fatal(err)
+	}
+	if n := e.one("SELECT COUNT(*) FROM messages WHERE conversation_id='cc' AND role='assistant' AND content='終端手打那句的回答'"); n != "1" {
+		t.Fatal("exactly one external reply after the retry", n)
+	}
+}
+
+func TestAStopFailureNoteWhoseFirstAttemptFailedHalfwaySurvivesTheRetry(t *testing.T) {
+	e := setup(t)
+	e.turn("t1", "rc", "cc", "web", "跑一次測試")
+	failure := body(t, "c", "claude", `{"hook_event_name":"StopFailure","session_id":"s-f","prompt_id":"p-f","error":"server_error","reason":"API Error: 500"}`)
+	e.failFirstInsert("system")
+	if err := e.p.Process(ctx, failure); err == nil {
+		t.Fatal("a failed note insert must surface so the inbox retries")
+	}
+	e.healInsert()
+	if err := e.p.Process(ctx, failure); err != nil {
+		t.Fatal(err)
+	}
+	if e.status("t1") != "failed" || e.one("SELECT COUNT(*) FROM messages WHERE turn_id='t1' AND role='system'") != "1" || !strings.Contains(e.notes("t1"), "API Error: 500") {
+		t.Fatal("the failed turn must keep its reason", e.status("t1"), e.notes("t1"))
+	}
+}
+
+func TestALateFillWhoseFirstAttemptFailedHalfwaySurvivesTheRetry(t *testing.T) {
+	e := setup(t)
+	e.fallback("f", "rx", "cx", "web", "跑一次 測試")
+	done := body(t, "x", "codex", `{"type":"agent-turn-complete","thread-id":"thread-x","turn-id":"turn-1","input-messages":["跑一次 測試"],"last-assistant-message":"hook reply"}`)
+	e.failFirstInsert("assistant")
+	if err := e.p.Process(ctx, done); err == nil {
+		t.Fatal("a failed late fill must surface so the inbox retries")
+	}
+	e.healInsert()
+	if err := e.p.Process(ctx, done); err != nil {
+		t.Fatal(err)
+	}
+	if e.status("f") != "completed" || e.replies("f") != "hook reply" {
+		t.Fatal("the retry must not lose the late reply", e.status("f"), e.replies("f"))
 	}
 }
