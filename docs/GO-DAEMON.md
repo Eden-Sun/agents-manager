@@ -871,13 +871,13 @@ svg_check 以同樣方式對拍：Rust `check_bytes` 的原檔（編譯成獨立
 
 鎖序（由外到內，只准往內拿）：
 
-1. **bot 鎖**（`ports.BotLock`，每顆 bot 一把）。`Process` 自己拿、持有到 `AfterTurnEnd` 回來；spool 重放先拿好再呼叫 `ProcessLocked`。唯一例外是 `ClaimCollisionCheck`：`Process` 不拿鎖（它會呼叫判官、可能很久），且該分支不碰回合與 run。
+1. **bot 鎖**（`ports.BotLock`，每顆 bot 一把）。`Process` 自己拿、持有到 `AfterTurnEnd` 回來；spool 重放先拿好再呼叫 `ProcessLocked`。`Process`／`ProcessFor` 有兩個分支不拿鎖：claude 的 permission notification（只讀 DB、呼叫 `ObservePermissionNotification`），以及 `ClaimCollisionCheck`（會呼叫判官、可能很久，不碰回合與 run）。同一則 claim 檢查由 spool 重放走 `ProcessLocked` 時是在鎖內執行（permission notification 在 `ProcessLocked` 裡不走它的專用分支）。
 2. **主機 authority gate**（`HostFence`／`RunIfCurrent`）：只能在 bot 鎖內取；gate 內不得再取 bot 鎖，也不得重入同一把 gate。
 3. **spool 目錄鎖**（`LockExclusive`）只在 `spoolreplay` 併檔時持有，併完即放，不跨 `ProcessLocked`。
 4. **DB 寫交易**（單一寫者）：`CoreStore.Write` 的回呼裡只用傳入的 `q`，不得再呼叫 `Read`／`Write`、宿主介面或記憶體帳。
-5. **記憶體帳的 mutex**（`compacting`、`sessionpaused`、`agybusy`、`agentrelay`、`cacheclock`、`stop.Service`）是葉鎖：持有時不呼叫外部。
+5. **記憶體帳的 mutex**（`compacting`、`sessionpaused`、`agybusy`、`agentrelay`、`cacheclock`、`stop.Service`）是葉鎖：持有時不呼叫外部。例外順序：`turnclose.InsertUserEcho` 在 DB 寫交易裡認領 `agentrelay`（交易 → 葉鎖，同 Rust），所以持有 `agentrelay` 的鎖時絕不可開交易。
 
-`hookproc` 一次只持有一顆 bot 的鎖。`RelayAnnounce` 會改收件 bot 的訊息，但**不拿收件者的鎖**（同 Rust）：改寫帶 `relay_from IS NULL` 條件，拿第二把 bot 鎖反而會跟反向的 announce 互卡。`Host` 與 `Interrupts` 的 `*Locked` 方法在鎖內被呼叫，實作端不得再取同一顆 bot 的鎖（Go 的鎖不可重入）；`ScheduleFlushQueued`、`AfterAPIStopFailure`、`PokeResumeNudge`、`ScheduleDeferredPass` 必須只排程、不在呼叫端的 goroutine 裡等鎖。
+`hookproc` 一次只持有一顆 bot 的鎖。`RelayAnnounce` 會改收件 bot 的訊息，但**不拿收件者的鎖**（同 Rust）：改寫帶 `relay_from IS NULL` 條件，拿第二把 bot 鎖反而會跟反向的 announce 互卡。`Host` 的方法幾乎都在 bot 鎖內被呼叫（`Interrupts` 的 `*Locked` 方法也是），實作端一律不得 `LockBot`（Go 的鎖不可重入）；`ScheduleFlushQueued`、`ScheduleCodexNoticeCapture`、`AfterAPIStopFailure`、`PokeResumeNudge`、`ScheduleDeferredPass` 必須只排程、不在呼叫端的 goroutine 裡等鎖。
 
 ## P3 額度 runner 純邏輯（P3-4k，`internal/runners/quota`）
 
