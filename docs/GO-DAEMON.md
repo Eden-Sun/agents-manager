@@ -569,7 +569,8 @@ Go 入口（`server.New`）對 Rust 的 URI 解析器不收的 request target �
 | `reserve_same_work_slot`（collision）、`settle_interrupted`（開機收尾） | P3-2h2／composition | 需寫 `judge_shadow`（表由 Rust `judge::migrate` 建立，Go 目前無此 `db.Record`）。Go 測試要一個 pinned 的 `OpenShadowRW` 夾具，目前 `makeDataDir` 只在 `internal/db` 的 `_test` 內；需要匯出測試夾具或 seam，停下回報 |
 | 金鑰讀取與上游 HTTP（`ask`、`ask_noul`、`post_systemone`、`read_key`、`key_status`、`stage_key`、`write_key`） | adapter（另單） | `ports.JudgeLLM` 已改收原始 `[]byte` body、回原始 `[]byte`（見 `ports` commit）；權限 600 檢查與 HTTP 由 adapter 實作。判讀 `answers.is_live_ui.noul`、`model`、`usage.input_tokens` 已在 judge 內完成 |
 | `judge::stuck`（`candidates`、`inspect`、`fingerprint`） | **P3-2h2 段一（已移植）** | 見下節「P3-2h2 段一」 |
-| `judge::collision`（開票路徑 `check_opened`、`opened_candidates`、`repo_projects`、`hint_after_publish`）、`judge::report`、`judge::ask_option`、`judge::push_worth` | **P3-2h2 段二** | collision 段一已移植派工與認領路徑；開票路徑依賴 release-triage 的 issue 渲染，report／ask_option／push_worth 另段 |
+| `judge::report`、`judge::ask_option`、`judge::push_worth`、sweep 輪轉、`schedule_*` | **P3-2h2 段二（已移植）** | 見下節「P3-2h2 段二」 |
+| `judge::collision` 開票路徑（`check_opened`、`opened_candidates`、`repo_projects`、`hint_after_publish`） | **P3-2h2 段二（開票路徑已移植）** | 見下節「P3-2h2 段二」開票路徑 |
 | `[judge]` 設定（`JudgeCfg`，`crates/am-config`） | ConfigReader 地基單 | `internal/config` 目前沒有 judge 段；本單的 `judge.Config` 是呼叫端需要的最小欄位（`Enabled`、`Projects`、`MaxPerHour`、`Model`），TOML 接線待定 |
 | 設定頁貼金鑰 API 的測試（`a_pasted_key…`、`the_settings_page…`、`a_failed_config_update…`、`a_staged_key…`） | 另單 | 屬 API 與設定寫入層 |
 
@@ -591,11 +592,48 @@ Go 入口（`server.New`）對 Rust 的 URI 解析器不收的 request target �
 | `running_cards`、`assignment_card`、`text_card`、`rank`、`overlaps` | 同名（小寫） | `running_cards` 的 bot 迭代改為排序後的 ID（Rust 為 HashMap 順序，不影響名額，因為 `rank` 以 key 作 tie-break） |
 | `title_of`、`summarize`、`collapse`、`truncate`、`paths_of`、`issue_numbers`、`digits_at`、`branch_of`、`git_head_branch`、`worktree_dirname` | `collision_text.go` 同名 | 位元組與字元數語意對齊（`paths_of` 的長度以位元組計） |
 
-仍未移植（段二）：`check_opened`、`opened_candidates`、`repo_projects`、`hint_after_publish`、`schedule_*`（背景 spawn）、派工與認領的組裝、sweep 輪轉（runners/judge.rs）。`warn`／`debug` 的 tracing 未移植（Go judge 套件目前不寫 log）。
+段二已補上 `schedule_*`（`CollisionSpawner`）與 sweep 輪轉（`Sweeper`），開票路徑見段二。`warn`／`debug` 以 `log/slog` 對應（`hintWarn`、`ObserveReport` 的 run 查詢、`AskContext` 的 debug）。
 
 已知差異：`StuckDeps`／`CollisionDeps` 沒有送鍵方法，「不按鍵」由介面結構保證；狀態轉移測試改用 SQL 直接改狀態（Go 尚無 `assignment_state` 轉移表，釘回頭邊的 `once_out_of_the_startable_states…` 延後）。
 
-對照表與逐條測試：`reports/go-p3-2460-test-mapping.tsv`（20 已轉譯、2 部分、13 延後，延後原因逐條寫在 note 欄）。
+對照表與逐條測試：`reports/go-p3-2460-test-mapping.tsv`（52 已轉譯、8 部分、7 延後，延後原因逐條寫在 note 欄）。
+
+### P3-2h2 段二（report、ask_option、push_worth、sweep、schedule，`internal/lifecycle/judge`）
+
+| Rust | Go | 說明 |
+|---|---|---|
+| `judge::report::observe`、`decide`、`request_body`、`raise` | `Service.ObserveReport`、`DecideReport`、`ReportRequestBody`、`raiseReport` | 通知父 bot 聊天室經 `ReportDeps.InsertSystemMessage`（取代 `ReportNotifier` trait）；推 inbox 經 `supervisorinbox.PushInbox` |
+| `judge::push_worth::evaluate`、`should_notify_prob`、`request_body` | `Service.EvaluatePushWorth`、`ShouldNotifyProb`、`PushWorthRequestBody` | fail-open 語意不變：NaN／Inf 一律照推 |
+| `judge::ask_option::askable`、`suggest`、`request_body`、`parse_scores`、`outcome`、`lookup` | `Askable`、`Suggest`、`AskRequestBody`、`parseAskAnswer`、`askOutcome`、`Service.LookupAsk` | 題號保留原位置（`q<題號>_<字母>`）；`take(4)` 在過濾之前，與 Rust 一致 |
+| `hint_for`、`ask`、`ask_context`、`still_current`、`Fresh` | `Service.HintFor`、`Service.Ask`、`Service.AskContext`、`stillCurrent`、`askFresh` | 背景派發經 `Spawner.Go`；`PendingQuestion` 與 `KeyReady` 由 `AskDeps` 消費端介面提供，不擴大 appstate |
+| `IN_FLIGHT`（同一 tool_use 只准一個 task） | `takeFlight` / `releaseFlight`（`sync.Map`） | 與 Rust 的 `Flight` drop 語意相同，以 `defer` 釋放 |
+| `runners/judge.rs` 的 `SWEEPING`、`SweepGuard`、`sweep_once` | `Sweeper`（`busy` 旗標、`Round`、`pick`） | 每輪最多 10 筆；已看過的 turn 冷卻 120 秒；`Tick` 經 `Spawner` 丟背景 |
+| `schedule_assignment`、`schedule_claim`、`shadow_settled`／`shadow_limit_hit` 的 spawn | `CollisionSpawner.ScheduleAssignment`、`ScheduleClaim`、`ScheduleReport` | 先回來、背景問；取代 `tokio::spawn`，runner 接線待 composition |
+
+已知捷徑：
+
+- `reserveLocked` 之後的 `stillCurrent` 只用 DB 與 `QuestionPending`；送出前的 Rust 測試掛點（`a_background_question_cannot_follow_a_later_turn_before_send`）未移植，送出後的檢查已由 `TestStaleQuestionsNeverPublishAfterTheHTTPGate` 覆蓋。
+- `AskContext` 的成功事件以 `deps.Emit` 發 `pending_question_hint`（字面值，與 `AskEvent` 常數一致）。
+- sweep 的 panic 釋放由 `defer` 保證，未另寫 panic 測試；關機 join 屬 `appstate.Background`，judge 套件不重測。
+- 交辦狀態轉移仍是 SQL 直接改寫（待 `assignmentstate` 合併後改用）。
+- 背景派發一律經 `context.WithoutCancel(ctx)`：呼叫端取消（例如 HTTP 斷線）不會中斷已派出的 task，關機由 `appstate.Background` 的根 ctx 負責。Rust 端同樣只看 shutdown，不看呼叫端。
+- `HintFor` 不回 error：查詢或讀取失敗記 `slog.Warn` 後當成「沒有建議」，與 Rust `hint_for` 的 `.ok()?` 語意一致。`silentAskGate` 遇錯當 silent。
+- `ObserveReport` 的 run 查詢失敗退回 assignment id（記 warn），與 Rust `run_of(...).unwrap_or_else` 一致。
+- 結案的前置篩選（`turn_status != completed`、結果 trim 後為空、judge 關閉）在 `CollisionSpawner.ScheduleReport` 做，對應 Rust `shadow_settled` 的前三道 return。
+
+### P3-2h2 段二 開票路徑
+
+`triageledger`（新增 `issue.go`）移植 release-triage 的 `marker`、`defang`、`title`、`render_body`、`source_url_for`、`StoredProposal`（與 `proposals_of`）；`judge/opened.go` 移植 `check_opened`、`opened_candidates`、`repo_projects`、`has_new_issue`，`ScheduleOpened` 對應 `hint_after_publish` 的 spawn。
+
+已知捷徑：
+
+- `repo_projects` 的名單由呼叫端傳入 `projectIDs`，Go 尚無 `[release_triage]` 設定段；名單內每個 ID 仍要存在且未刪除。
+- `hint_after_publish` 的帳本讀取（Rust `ledger::get`）由呼叫端做，`ScheduleOpened` 直接收 `triageledger.Row`：`triageledger.List` 需要 `*sql.DB`，而 judge 只拿得到 `db.CoreStore`；Go 端目前也還沒有 publish 路徑會呼叫它。
+- `source_url_for` 的 URL 常數在 `triageledger` 另寫一份，與 `cmd/releasetriagecheck/sources.go` 同值；兩邊合併留待 release-triage 整體移植。
+
+已知差異：
+
+- `matched_line` 與 hint 的 JSON 用 `encoding/json` 產生：Go 會把 `<`、`>`、`&` 與 U+2028／U+2029 跳脫成 `\u` 形式，serde_json 原樣輸出。位元組不同、解析後的值相同；帳本與 API 讀端都是解析後比對，不依賴位元組。
 
 ### 持久化與 observe（P3-2h，同單後續）
 
