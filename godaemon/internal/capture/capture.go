@@ -4,6 +4,8 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/composer"
 )
 
 func isElapsedToken(s string) bool {
@@ -52,4 +54,28 @@ func IsActivityShape(s string) bool {
 		}
 	}
 	return false
+}
+
+func IsShredded(text string) bool {
+	var lines []string
+	for _, l := range composer.Lines(text) {
+		if l = strings.TrimSpace(l); l != "" {
+			lines = append(lines, l)
+		}
+	}
+	if len(lines) < 6 {
+		return false
+	}
+	longest, narrow := 0, 0
+	for _, l := range lines {
+		n := utf8.RuneCountInString(l)
+		longest = max(longest, n)
+		if n <= 2 {
+			narrow++
+		}
+	}
+	if longest <= 6 {
+		return true
+	}
+	return narrow*10 >= len(lines)*7
 }

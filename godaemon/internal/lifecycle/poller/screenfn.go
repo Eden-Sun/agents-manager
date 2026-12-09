@@ -202,29 +202,7 @@ func stripEchoedPromptSquashed(text, prompt string) (string, bool) {
 	return strings.TrimSpace(text[cut:]), true
 }
 
-func IsShredded(text string) bool {
-	var lines []string
-	for _, l := range composer.Lines(text) {
-		if l = strings.TrimSpace(l); l != "" {
-			lines = append(lines, l)
-		}
-	}
-	if len(lines) < 6 {
-		return false
-	}
-	longest, narrow := 0, 0
-	for _, l := range lines {
-		n := utf8.RuneCountInString(l)
-		longest = max(longest, n)
-		if n <= 2 {
-			narrow++
-		}
-	}
-	if longest <= 6 {
-		return true
-	}
-	return narrow*10 >= len(lines)*7
-}
+func IsShredded(text string) bool { return capture.IsShredded(text) }
 
 func IsToolProgress(reply string) bool {
 	var lines []string
