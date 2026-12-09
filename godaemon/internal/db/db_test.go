@@ -12,23 +12,60 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/schemaguard"
 )
 
-func makeDataDir(t *testing.T, userVersion int64) string {
-	t.Helper()
-	dir := t.TempDir()
+var pinnedTemplatePath string
+
+func TestMain(m *testing.M) {
+	dir, err := os.MkdirTemp("", "agm-db-template-")
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	if err := buildDataDir(dir, schemaguard.PinnedVersion); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.RemoveAll(dir)
+		os.Exit(1)
+	}
+	pinnedTemplatePath = Path(dir)
+	code := m.Run()
+	os.RemoveAll(dir)
+	os.Exit(code)
+}
+
+func buildDataDir(dir string, userVersion int64) error {
 	fresh, err := os.ReadFile("../schemaguard/fresh.sql")
 	if err != nil {
-		t.Fatal(err)
+		return err
 	}
 	rw, err := sql.Open("sqlite", "file:"+Path(dir)+"?_pragma=busy_timeout(10000)&_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)")
 	if err != nil {
-		t.Fatal(err)
+		return err
 	}
 	defer rw.Close()
 	rw.SetMaxOpenConns(1)
 	if _, err := rw.Exec(string(fresh)); err != nil {
-		t.Fatalf("load fresh.sql: %v", err)
+		return fmt.Errorf("load fresh.sql: %w", err)
 	}
 	if _, err := rw.Exec(fmt.Sprintf("PRAGMA user_version = %d", userVersion)); err != nil {
+		return err
+	}
+	_, err = rw.Exec("PRAGMA wal_checkpoint(TRUNCATE)")
+	return err
+}
+
+func makeDataDir(t *testing.T, userVersion int64) string {
+	t.Helper()
+	dir := t.TempDir()
+	if userVersion != schemaguard.PinnedVersion {
+		if err := buildDataDir(dir, userVersion); err != nil {
+			t.Fatal(err)
+		}
+		return dir
+	}
+	b, err := os.ReadFile(pinnedTemplatePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(Path(dir), b, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	return dir
@@ -44,6 +81,7 @@ func fileBytes(t *testing.T, path string) []byte {
 }
 
 func TestOpenAcceptsAFreshDatabase(t *testing.T) {
+	t.Parallel()
 	dir := makeDataDir(t, schemaguard.PinnedVersion)
 	db, err := Open(dir)
 	if err != nil {
@@ -60,6 +98,7 @@ func TestOpenAcceptsAFreshDatabase(t *testing.T) {
 }
 
 func TestOpenRefusesAMissingFileAndCreatesNothing(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	if _, err := Open(dir); err == nil {
 		t.Fatal("expected an error for a missing database")
@@ -70,6 +109,7 @@ func TestOpenRefusesAMissingFileAndCreatesNothing(t *testing.T) {
 }
 
 func TestOpenRefusesAVersionMismatch(t *testing.T) {
+	t.Parallel()
 	dir := makeDataDir(t, schemaguard.PinnedVersion-1)
 	_, err := Open(dir)
 	if err == nil || !strings.Contains(err.Error(), "schema 版本") {
@@ -78,6 +118,7 @@ func TestOpenRefusesAVersionMismatch(t *testing.T) {
 }
 
 func TestOpenRefusesSchemaDrift(t *testing.T) {
+	t.Parallel()
 	dir := makeDataDir(t, schemaguard.PinnedVersion)
 	rw, err := sql.Open("sqlite", "file:"+Path(dir))
 	if err != nil {
@@ -94,6 +135,7 @@ func TestOpenRefusesSchemaDrift(t *testing.T) {
 }
 
 func TestWritesAreRejectedAndTheFileIsUnchanged(t *testing.T) {
+	t.Parallel()
 	dir := makeDataDir(t, schemaguard.PinnedVersion)
 	db, err := Open(dir)
 	if err != nil {
@@ -119,6 +161,7 @@ func TestWritesAreRejectedAndTheFileIsUnchanged(t *testing.T) {
 }
 
 func TestEveryPooledConnectionHasTheReadOnlyPragmas(t *testing.T) {
+	t.Parallel()
 	dir := makeDataDir(t, schemaguard.PinnedVersion)
 	db, err := Open(dir)
 	if err != nil {
@@ -159,6 +202,7 @@ func TestEveryPooledConnectionHasTheReadOnlyPragmas(t *testing.T) {
 }
 
 func TestReadsSucceedWhileAWriterHoldsATransaction(t *testing.T) {
+	t.Parallel()
 	dir := makeDataDir(t, schemaguard.PinnedVersion)
 	rw, err := sql.Open("sqlite", "file:"+Path(dir)+"?_pragma=busy_timeout(10000)&_pragma=journal_mode(WAL)")
 	if err != nil {
@@ -194,6 +238,7 @@ func TestReadsSucceedWhileAWriterHoldsATransaction(t *testing.T) {
 }
 
 func TestDSNRejectsPathsThatWouldBreakTheURI(t *testing.T) {
+	t.Parallel()
 	if _, err := DSN("/tmp/a?b.sqlite3"); err == nil {
 		t.Fatal("expected a path containing ? to be rejected")
 	}

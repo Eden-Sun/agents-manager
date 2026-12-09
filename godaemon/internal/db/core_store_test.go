@@ -42,6 +42,7 @@ func ddlColumnsOf(t *testing.T, live, table string) []ddlColumn {
 }
 
 func TestCoreRecordStructsMatchTheDDL(t *testing.T) {
+	t.Parallel()
 	live := makeDataDir(t, schemaguard.PinnedVersion)
 	cases := []struct {
 		table string
@@ -115,6 +116,7 @@ func seedCoreProject(t *testing.T, q CoreConn) {
 }
 
 func TestCoreRecordsRoundTripInsideOneWriteTx(t *testing.T) {
+	t.Parallel()
 	live := makeDataDir(t, schemaguard.PinnedVersion)
 	cs, err := NewCoreStore(openShadowForTest(t, shadowCopyOf(t, live), live))
 	if err != nil {
@@ -196,6 +198,7 @@ func TestCoreRecordsRoundTripInsideOneWriteTx(t *testing.T) {
 }
 
 func TestCoreRecordErrorClassesAndGuards(t *testing.T) {
+	t.Parallel()
 	live := makeDataDir(t, schemaguard.PinnedVersion)
 	cs, err := NewCoreStore(openShadowForTest(t, shadowCopyOf(t, live), live))
 	if err != nil {
@@ -239,6 +242,7 @@ func TestCoreRecordErrorClassesAndGuards(t *testing.T) {
 }
 
 func TestCoreStoreRefusesAFormalHandleForWrites(t *testing.T) {
+	t.Parallel()
 	live := makeDataDir(t, schemaguard.PinnedVersion)
 	rw := openRWForTest(t, live)
 	if _, err := NewCoreStore(rw); !errors.Is(err, ErrNotShadowHandle) {

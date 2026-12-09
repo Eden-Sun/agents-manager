@@ -47,6 +47,7 @@ func openShadowForTest(t *testing.T, shadow, live string) *sql.DB {
 }
 
 func TestOpenShadowRWRefusesARelativePath(t *testing.T) {
+	t.Parallel()
 	live := makeDataDir(t, schemaguard.PinnedVersion)
 	if _, err := OpenShadowRW(FileName, live); err == nil {
 		t.Fatal("a relative shadow path must be refused")
@@ -54,6 +55,7 @@ func TestOpenShadowRWRefusesARelativePath(t *testing.T) {
 }
 
 func TestOpenShadowRWNeedsAnAbsoluteLiveDataDir(t *testing.T) {
+	t.Parallel()
 	live := makeDataDir(t, schemaguard.PinnedVersion)
 	shadow := shadowCopyOf(t, live)
 	for _, dir := range []string{"", "relative/dir"} {
@@ -64,6 +66,7 @@ func TestOpenShadowRWNeedsAnAbsoluteLiveDataDir(t *testing.T) {
 }
 
 func TestOpenShadowRWRefusesWhenTheLiveDatabaseCannotBeStatted(t *testing.T) {
+	t.Parallel()
 	live := makeDataDir(t, schemaguard.PinnedVersion)
 	shadow := shadowCopyOf(t, live)
 	empty := t.TempDir()
@@ -73,6 +76,7 @@ func TestOpenShadowRWRefusesWhenTheLiveDatabaseCannotBeStatted(t *testing.T) {
 }
 
 func TestOpenShadowRWRefusesAMissingFileAndCreatesNothing(t *testing.T) {
+	t.Parallel()
 	live := makeDataDir(t, schemaguard.PinnedVersion)
 	missing := filepath.Join(t.TempDir(), FileName)
 	if _, err := OpenShadowRW(missing, live); err == nil {
@@ -84,6 +88,7 @@ func TestOpenShadowRWRefusesAMissingFileAndCreatesNothing(t *testing.T) {
 }
 
 func TestOpenShadowRWRefusesTheLiveDatabaseItself(t *testing.T) {
+	t.Parallel()
 	live := makeDataDir(t, schemaguard.PinnedVersion)
 	if _, err := OpenShadowRW(Path(live), live); err == nil {
 		t.Fatal("the live database must never be opened as a shadow")
@@ -91,6 +96,7 @@ func TestOpenShadowRWRefusesTheLiveDatabaseItself(t *testing.T) {
 }
 
 func TestOpenShadowRWRefusesAFileInsideTheLiveDir(t *testing.T) {
+	t.Parallel()
 	live := makeDataDir(t, schemaguard.PinnedVersion)
 	sub := filepath.Join(live, "sub")
 	if err := os.Mkdir(sub, 0o755); err != nil {
@@ -106,6 +112,7 @@ func TestOpenShadowRWRefusesAFileInsideTheLiveDir(t *testing.T) {
 }
 
 func TestOpenShadowRWRefusesASymlinkIntoTheLiveDir(t *testing.T) {
+	t.Parallel()
 	live := makeDataDir(t, schemaguard.PinnedVersion)
 	link := filepath.Join(t.TempDir(), FileName)
 	if err := os.Symlink(Path(live), link); err != nil {
@@ -117,6 +124,7 @@ func TestOpenShadowRWRefusesASymlinkIntoTheLiveDir(t *testing.T) {
 }
 
 func TestOpenShadowRWRefusesAHardLinkOfTheLiveDatabase(t *testing.T) {
+	t.Parallel()
 	live := makeDataDir(t, schemaguard.PinnedVersion)
 	link := filepath.Join(t.TempDir(), FileName)
 	if err := os.Link(Path(live), link); err != nil {
@@ -128,6 +136,7 @@ func TestOpenShadowRWRefusesAHardLinkOfTheLiveDatabase(t *testing.T) {
 }
 
 func TestOpenShadowRWRefusesAHardLinkedShadowEvenOutsideTheLiveDir(t *testing.T) {
+	t.Parallel()
 	live := makeDataDir(t, schemaguard.PinnedVersion)
 	copyPath := shadowCopyOf(t, live)
 	link := filepath.Join(t.TempDir(), FileName)
@@ -140,6 +149,7 @@ func TestOpenShadowRWRefusesAHardLinkedShadowEvenOutsideTheLiveDir(t *testing.T)
 }
 
 func TestOpenShadowRWRefusesASidecarThatIsALinkOrShared(t *testing.T) {
+	t.Parallel()
 	live := makeDataDir(t, schemaguard.PinnedVersion)
 	for _, suffix := range []string{"-wal", "-shm"} {
 		shadow := shadowCopyOf(t, live)
@@ -192,6 +202,7 @@ func TestOpenShadowRWRefusesAShadowInsideTheDefaultDataDir(t *testing.T) {
 }
 
 func TestOpenShadowRWRefusesThePercentEncodingBypass(t *testing.T) {
+	t.Parallel()
 	live := makeDataDir(t, schemaguard.PinnedVersion)
 	copyPath := shadowCopyOf(t, live)
 	dir := filepath.Dir(copyPath)
@@ -220,6 +231,7 @@ func TestOpenShadowRWRefusesThePercentEncodingBypass(t *testing.T) {
 }
 
 func TestOpenShadowRWOpensACopyAndOnlyTheShadowIsMarked(t *testing.T) {
+	t.Parallel()
 	live := makeDataDir(t, schemaguard.PinnedVersion)
 	sh := openShadowForTest(t, shadowCopyOf(t, live), live)
 	if !IsShadow(sh) {
@@ -232,6 +244,7 @@ func TestOpenShadowRWOpensACopyAndOnlyTheShadowIsMarked(t *testing.T) {
 }
 
 func TestShadowAllowsCoreWritesThatTheFormalPoolRefuses(t *testing.T) {
+	t.Parallel()
 	live := makeDataDir(t, schemaguard.PinnedVersion)
 	sh := openShadowForTest(t, shadowCopyOf(t, live), live)
 	ctx := context.Background()
@@ -258,6 +271,7 @@ func TestShadowAllowsCoreWritesThatTheFormalPoolRefuses(t *testing.T) {
 }
 
 func TestShadowStillRefusesDDLAttachAndWritePragmas(t *testing.T) {
+	t.Parallel()
 	live := makeDataDir(t, schemaguard.PinnedVersion)
 	sh := openShadowForTest(t, shadowCopyOf(t, live), live)
 	ctx := context.Background()
@@ -275,6 +289,7 @@ func TestShadowStillRefusesDDLAttachAndWritePragmas(t *testing.T) {
 }
 
 func TestNewCoreStoreRefusesAFormalHandle(t *testing.T) {
+	t.Parallel()
 	live := makeDataDir(t, schemaguard.PinnedVersion)
 	rw := openRWForTest(t, live)
 	if _, err := NewCoreStore(rw); !errors.Is(err, ErrNotShadowHandle) {
@@ -292,6 +307,7 @@ func mustRead(t *testing.T, path string) []byte {
 }
 
 func TestDSNBuildersRefusePercentAndURIDelimiters(t *testing.T) {
+	t.Parallel()
 	for _, p := range []string{"/a/b%2Fc/x.sqlite3", "/a/b?c", "/a/b#c"} {
 		if _, err := RWDSN(p); err == nil {
 			t.Fatalf("RWDSN must refuse %q", p)

@@ -8,6 +8,7 @@ import (
 )
 
 func TestTurnWithOwnerAndActiveRunsForPane(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	live := makeDataDir(t, schemaguard.PinnedVersion)
 	cs, err := NewCoreStore(openShadowForTest(t, shadowCopyOf(t, live), live))

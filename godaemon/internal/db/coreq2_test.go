@@ -44,6 +44,7 @@ func insertTurn(ctx context.Context, t *testing.T, q CoreConn, id, convID, statu
 }
 
 func TestActiveRunsAndInFlightTurnFollowTheStateFilters(t *testing.T) {
+	t.Parallel()
 	live := makeDataDir(t, schemaguard.PinnedVersion)
 	cs, err := NewCoreStore(openShadowForTest(t, shadowCopyOf(t, live), live))
 	if err != nil {
@@ -88,6 +89,7 @@ func TestActiveRunsAndInFlightTurnFollowTheStateFilters(t *testing.T) {
 }
 
 func TestQueuedTurnOrdersUserThenRelayThenDaemon(t *testing.T) {
+	t.Parallel()
 	live := makeDataDir(t, schemaguard.PinnedVersion)
 	cs, err := NewCoreStore(openShadowForTest(t, shadowCopyOf(t, live), live))
 	if err != nil {
@@ -122,6 +124,7 @@ func TestQueuedTurnOrdersUserThenRelayThenDaemon(t *testing.T) {
 }
 
 func TestQueuedTurnForBotJoinsThroughConversations(t *testing.T) {
+	t.Parallel()
 	live := makeDataDir(t, schemaguard.PinnedVersion)
 	cs, err := NewCoreStore(openShadowForTest(t, shadowCopyOf(t, live), live))
 	if err != nil {
@@ -150,6 +153,7 @@ func TestQueuedTurnForBotJoinsThroughConversations(t *testing.T) {
 }
 
 func TestShareQueriesReadSharedBots(t *testing.T) {
+	t.Parallel()
 	live := makeDataDir(t, schemaguard.PinnedVersion)
 	cs, err := NewCoreStore(openShadowForTest(t, shadowCopyOf(t, live), live))
 	if err != nil {
@@ -196,6 +200,7 @@ func TestShareQueriesReadSharedBots(t *testing.T) {
 }
 
 func TestProjectByIDReadsTheRowOrNil(t *testing.T) {
+	t.Parallel()
 	live := makeDataDir(t, schemaguard.PinnedVersion)
 	cs, err := NewCoreStore(openShadowForTest(t, shadowCopyOf(t, live), live))
 	if err != nil {

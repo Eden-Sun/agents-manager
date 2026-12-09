@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -45,7 +46,6 @@ type funcSrc struct {
 type ioScanner struct {
 	fset    *token.FileSet
 	mods    []module
-	std     types.Importer
 	pkgs    map[string]*types.Package
 	funcs   map[*types.Func]funcSrc
 	loading map[string]bool
@@ -54,12 +54,22 @@ type ioScanner struct {
 	seen    map[string]bool
 }
 
+var (
+	ioStdFset = token.NewFileSet()
+	ioStdImp  = importer.ForCompiler(ioStdFset, "source", nil)
+	ioStdMu   sync.Mutex
+)
+
+func importStd(path string) (*types.Package, error) {
+	ioStdMu.Lock()
+	defer ioStdMu.Unlock()
+	return ioStdImp.Import(path)
+}
+
 func newIOScanner(mods []module) *ioScanner {
-	fset := token.NewFileSet()
 	return &ioScanner{
-		fset:    fset,
+		fset:    ioStdFset,
 		mods:    mods,
-		std:     importer.ForCompiler(fset, "source", nil),
 		pkgs:    map[string]*types.Package{},
 		funcs:   map[*types.Func]funcSrc{},
 		loading: map[string]bool{},
@@ -105,7 +115,7 @@ func (s *ioScanner) Import(path string) (*types.Package, error) {
 		s.pkgs[path] = p
 		return p, nil
 	}
-	p, err := s.std.Import(path)
+	p, err := importStd(path)
 	if err == nil {
 		s.pkgs[path] = p
 	}
@@ -458,9 +468,18 @@ func godaemonRoot(t *testing.T) module {
 	return module{prefix: godaemonModule, dir: dir}
 }
 
+var realTreeScan = sync.OnceValues(func() ([]string, error) {
+	dir, err := filepath.Abs("../..")
+	if err != nil {
+		return nil, err
+	}
+	root := module{prefix: godaemonModule, dir: dir}
+	return scanWriteTxIO([]module{root}, []module{root})
+})
+
 func TestWithWriteTxCallbacksDoNoOutsideIO(t *testing.T) {
-	root := godaemonRoot(t)
-	findings, err := scanWriteTxIO([]module{root}, []module{root})
+	t.Parallel()
+	findings, err := realTreeScan()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -470,6 +489,7 @@ func TestWithWriteTxCallbacksDoNoOutsideIO(t *testing.T) {
 }
 
 func TestWriteTxIOScanCatchesEveryPlantedCall(t *testing.T) {
+	t.Parallel()
 	root := godaemonRoot(t)
 	planted := t.TempDir()
 	herdrStub := t.TempDir()
@@ -561,6 +581,7 @@ func writes() error {
 }
 
 func TestWriteTxIOScanFlagsOSWritesAndUnresolvableCallbacks(t *testing.T) {
+	t.Parallel()
 	root := godaemonRoot(t)
 	planted := t.TempDir()
 	src := `package planted
@@ -599,6 +620,7 @@ func run(ctx context.Context, rw *sql.DB, cb func(*sql.Tx) error) error {
 }
 
 func TestWriteTxIOScanFlagsNetAndExecCalls(t *testing.T) {
+	t.Parallel()
 	root := godaemonRoot(t)
 	planted := t.TempDir()
 	src := `package planted
