@@ -1510,3 +1510,20 @@ shortcut: 轉移表與 `set_status_on` 只在 Go 內提供；既有 `settle`、`
 `SELECT *` 在 Go 端展開成 `supervisorinbox.AssignmentColumns`（與 P3-0m 同一欄位序，`ScanAssignment` 已由同一套件導出）；SQL 模板仍逐字守門，展開只替換 `SELECT *` 這一處。
 
 shortcut: settle、park、resume、review、followup 等整句 UPDATE 與 CAS 轉移尚未移植（3a-3 下一段）；`supervisor.SupervisorID` 改為 `supervisorinbox.SupervisorID`。
+
+
+## P3 OpenAI Responses API 編解碼、價表與 provider（P3-4c，`internal/apibot/openai`）
+
+本單只有元件與可注入 HTTP port，**沒有接任何路由、帳本或 runtime**。直接沿用 `internal/apibot/core` 共用型別（`Message`、`Response`、`ToolCall`、`ToolResult`、`StopKind`、`StopReason`、`TurnOutput`、`State`、`Codec`、`SessionOptions`、`Transport`、`StreamProgress`、`PushTail`、`APIError`、`ErrorCode`）與 `ports.APIHTTPPort`／`portstest.FakeAPIHTTP`，並在 `core` 補齊共用的 `State.ProviderID`、`Provider`（`core/provider.go`）與 `QuoteError`／`QuotedRequest`／`ReservationQuote`／`UsageQuote`／`QuoteProvider`（`core/quote.go`）；`openai` 套件無中立型別副本。
+
+| Rust 來源（`daemon/src/api_bot/openai/`） | Go | 語意與對照 |
+|---|---|---|
+| `sse.rs`（`SseParser`、`SseEvent`、`SseError`、`MAX_EVENT_BYTES`／`MAX_LINE_BYTES`） | `sse.go`（`SseParser`、`SseEvent`、`SseError`、`MaxEventBytes`／`MaxLineBytes`） | `\n`／`\r\n`／`\r` 行尾、多行 `data:`、`:` 註解、8 MiB 上限、UTF-8 驗證，任意切塊結果一致 |
+| `pricing.rs`（`PriceTable`、`Usage`、`UsageError`、`cost_microusd`、`quote_upper_bound*`、`input_token_bound`、`settle`） | `pricing.go`（`PriceTable`、`Usage`、`UsageError`、`CostMicrousd`、`QuoteUpperBound*`、`InputTokenBound`、`Settle`） | `math/big.Int` 無溢位整數有理數結算與進位，3 份日期價表與 `daemon/src/api_bot/openai/fixtures/*.json` 逐項比對（`scripts/ci-rules.tsv` 已加 `go`） |
+| `codec.rs`（`Request`、`ReplayItem`、`InputItem`、`ResponseAssembler`、`ModelOutput`、`Outcome`、`Update`、`ErrorClass`、`ClassifyError`、`ClassifyHTTP`） | `codec.go`（同名型別與函式） | JSON 編解碼一律走 `internal/serdejson`（鍵序與 Rust `BTreeMap` 一致）；`ReplayItem`／`ModelOutput` 的 `String`／`GoString`／`LogValue` 遮蔽 `encrypted_content`；`ResponseAssembler` 嚴格交叉核對串流與 `response.completed` |
+| `provider.rs`（`OpenAiCodec`、`OpenAiRequest`、`OpenAiQuote`、`OpenAiProvider`、`ScrubError`） | `provider.go`＋`httpclient.go`＋`apibot/core`＋`ports.APIHTTPPort` | 實作 `core.Codec` 與 `core.Provider`，報價實作 `core.QuoteProvider`，錯誤走 `*core.APIError`，串流進度走 `core.StreamProgress`＋`core.PushTail`；HTTP 經 `ports.APIHTTPPort`（`NewLiveHTTP` 以 `*http.Transport` 單次 `RoundTrip` 拒追隨 redirect，測試注入 `portstest.FakeAPIHTTP`）；計時走 `ports.Clock`；錯誤遮蔽經 `judge.Mask` 並替換 key 為 `judge.Redacted`；`testing.Testing()` 下拒絕非 loopback 位址（含 `OfficialEndpoint`） |
+| `am_config::openai_api_efforts_for_model` | `config.OpenAIAPIEffortsForModel`（`internal/config/openai.go`） | 直接複用 `config.EffortsForKind(kinds.OpenAIAPI)`／`EffortsForKind(kinds.ClaudeAPI)` 依模型傳回允許之 effort 清單 |
+
+- 黃金對照：`godaemon/internal/apibot/openai/testdata/responses_sse_golden.json` 由 Rust `sse.rs`／`pricing.rs`／`codec.rs` 原碼產出，`TestRustGoldenParityRequestsAndArbitraryChunking` 驗證請求 wire 位元組、微美元報價與 4 條 SSE 串流在固定切塊、64 組 LCG 隨機切塊與 `\r\n`／`\r` 行尾下皆與 Rust 逐項一致。
+- 測試對照見 `reports/go-p3-2457-test-mapping.tsv`：轉譯 `tests.rs`（35）、`leak_tests.rs`（3）、`progress_tests.rs`（1）、`provider_tests.rs`（15＋1 改以 `-race` 驗完整回合），另附 Go 黃金對照與假 `APIHTTPPort` 串流取消測試。
+- 未移植（延後）：`cap.rs`（`reserve_scoped`，待 `db` 帳本單）、`key_tests.rs`（`key_file::key_status`、`ConfigKeySource`、`OpenAiConfigKeySource`，待 runtime／key 檔單）、`provider_tests.rs` 中依賴 `anthropic::AnthropicProvider` 與 `pricing::DirectGlobal` 之跨 provider 反向斷言。
