@@ -1180,15 +1180,15 @@ Rust 測試（`am-base` 的 `models.daemon-tests-tests.rs` 與 `runners/models.r
 | Rust | Go | 說明 |
 |---|---|---|
 | `quota::clear_limit_hit_for_bot` | `ClearLimitHitForBot`（`limits_clear.go`） | 讀主機與執行中身份（`BotHost`、`BillingIdentity`）→ `Store.ClearLimitHit` → webpush `ClearQuota(key)` → `judge.NoteCleared`，順序同 Rust；讀失敗回錯且什麼都不清 |
-| `quota::clear_limit_hit_for_bot_if_older_than` | `ClearLimitHitForBotIfOlderThan` | 只有真的清掉才推播、通知 judge；回 `(bool, error)` |
-| `reset_credit::held_codex_bots` | `HeldCodexBots`（`resetcredit_held.go`）＋ `db.CodexBots` | `quota_hold` 排隊回合（DB）與行程內 `RecentlyHeld` 合併；已刪除的 bot 排除 |
+| `quota::clear_limit_hit_for_bot_if_older_than` | `ClearLimitHitForBotIfOlderThan` | 只有真的清掉才推播、通知 judge；回 `(bool, error)`，error 只代表清除前的讀取失敗 |
+| `reset_credit::held_codex_bots` | `HeldCodexBots`（`resetcredit_held.go`）＋ `db.CodexBots` | `quota_hold` 排隊回合（DB）與行程內 `RecentlyHeld` 合併；已刪除的 bot 排除；讀取失敗的行為照 Rust（見已知差異），不回錯 |
 | `claude_login_expiry::read_local_expiry` | `ReadLocalExpiry`（`claudeexpiry_local.go`） | 經 `ports.LocalFS.ReadFile`；非 UTF-8 視為無值（對齊 `read_to_string` 失敗） |
 | `claude_login_expiry::refresh_host_if_due`、`refresh_host_on_probe`、`refresh_host`、`refresh_host_with_policy`、`apply_host_expiry`、`read_remote_accounts` | `LoginExpiry`（`claudeexpiry_refresh.go`）：`RefreshHostIfDue`、`RefreshHostOnProbe`、`RefreshHost`、`Expiries` | 主機快取與輪詢間隔（本機 55 秒、遠端 5 分）；fence 取得與 `IsCurrent` 檢查照 Rust 順序；本機用 `LocalFS.Stat` 的 mtime（納秒字串）與 `CollectLocalAccounts`；遠端用 `HostExecPort.Exec`（10 秒）＋ `BuildRemoteBatchScript`／`ParseRemoteBatchOutput`；到期推播 spawn／clear 每次套用（去重在 webpush）；狀態改變才發 `host_changed`，清除已消失帳號的推播 |
 
 已知差異：
 
-- `HeldCodexBots`：DB 讀取失敗時 Rust 仍回行程內記憶的停工 bot（並記 warn）；Go 直接回錯，由呼叫端決定。
-- `ClearLimitHitForBot`：撞限已清、judge 通知失敗時回 error，清除結果保留（Rust 的 `note_cleared` 內部吞錯）。
+- `HeldCodexBots` 與 Rust 對齊（不回錯，實際會發生的 DB 讀取失敗）：`quota_hold` 查詢失敗時 `slog.Warn` 並退回只用行程內 `RecentlyHeld`；`bots` 查詢失敗（或整段讀取失敗）時 warn 並回空清單，與 Rust `unwrap_or_default` 相同，連行程內記憶的停工 bot 也不回。
+- `ClearLimitHitForBot`、`ClearLimitHitForBotIfOlderThan` 對齊 Rust：judge `NoteCleared` 失敗時 `slog.Warn` 後仍回成功（Rust `note_cleared` 內部吞錯）；error 只代表清除前讀主機或身份失敗（此時什麼都沒清）。
 - `LoginExpiry` 的依賴全部由組裝端注入：`ExpiryFences`（`hostauth.Manager` 的 `Fence`／`IsCurrent`／`Home`）、`HostChangedEmitter`、`LoginExpiryPush`（webpush）、`Dirs`（claude 身份目錄）、`Detected`（tools 偵測到的 `loginExpiresAt`）。組裝端尚未接上，故 `RefreshHost*` 目前沒有呼叫者。
 - `host_changed` 的完整酬載（herdr 版本、tools／identities JSON、baseline、`claude_login_expires_at`）在 Go 尚未組裝；注入的 `HostChangedEmitter` 承擔這一段，未接前不得以 nil 代替。
 - `invalidate_host` 未移植（呼叫端尚無）。

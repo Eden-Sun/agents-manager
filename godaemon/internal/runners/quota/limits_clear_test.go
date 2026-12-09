@@ -1,9 +1,12 @@
 package quota
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"log/slog"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -95,15 +98,44 @@ func TestClearIfOlderThanPushesAndNotesOnlyWhenACleanHappened(t *testing.T) {
 	}
 }
 
-func TestAJudgeFailureAfterAClearIsReportedButTheClearStands(t *testing.T) {
+func TestAJudgeFailureAfterAClearIsLoggedAndTheClearStands(t *testing.T) {
 	store, _ := testdb.ShadowStore(t, botSeed)
 	b1, _ := botsOf(t, store)
+	logs := captureWarn(t)
 	rec := &clearRecorder{noteErr: errors.New("judge down")}
 	d := ClearDeps{DB: store, Quotas: rec, Push: rec, Judge: rec, Ids: identitiesStub{}}
-	if err := ClearLimitHitForBot(context.Background(), d, b1); err == nil {
-		t.Fatal("judge failure: want an error")
+	if err := ClearLimitHitForBot(context.Background(), d, b1); err != nil {
+		t.Fatalf("judge failure: got %v, want success (Rust note_cleared swallows its error)", err)
 	}
-	if len(rec.calls) != 3 {
-		t.Fatalf("calls = %v, want the clear and push to have happened", rec.calls)
+	want := []string{"clear:mac_builder/codex:co1", "push:mac_builder/codex:co1", "judge:b1"}
+	if !reflect.DeepEqual(rec.calls, want) {
+		t.Fatalf("calls = %v, want %v", rec.calls, want)
 	}
+	if !strings.Contains(logs.String(), "judge down") {
+		t.Fatalf("log = %q, want the judge failure warned", logs.String())
+	}
+}
+
+func TestAJudgeFailureAfterAnOlderClearIsLoggedAndStillReportsCleared(t *testing.T) {
+	store, _ := testdb.ShadowStore(t, botSeed)
+	b1, _ := botsOf(t, store)
+	logs := captureWarn(t)
+	rec := &clearRecorder{ifOlder: true, noteErr: errors.New("judge down")}
+	d := ClearDeps{DB: store, Quotas: rec, Push: rec, Judge: rec, Ids: identitiesStub{}}
+	cleared, err := ClearLimitHitForBotIfOlderThan(context.Background(), d, b1, time.Now())
+	if err != nil || !cleared {
+		t.Fatalf("got %v, %v; want cleared and no error", cleared, err)
+	}
+	if !strings.Contains(logs.String(), "judge down") {
+		t.Fatalf("log = %q, want the judge failure warned", logs.String())
+	}
+}
+
+func captureWarn(t *testing.T) *bytes.Buffer {
+	t.Helper()
+	buf := &bytes.Buffer{}
+	prev := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(buf, &slog.HandlerOptions{Level: slog.LevelWarn})))
+	t.Cleanup(func() { slog.SetDefault(prev) })
+	return buf
 }
