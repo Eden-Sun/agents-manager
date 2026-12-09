@@ -530,3 +530,18 @@ func TestStatusLineOfficialPayloadTakesPrecedenceAndDrivesBlockedAndBack(t *test
 		t.Fatal("the permission block is no longer reported")
 	}
 }
+
+func TestBlockedReasonFromAConfirmingStatusLineOnARunBlockedForAnotherReason(t *testing.T) {
+	t.Parallel()
+	e := setup(t)
+	e.agyTurn("t1", "say OK")
+	e.sql("UPDATE runs SET agent_status = 'blocked' WHERE id = 'rg'")
+	e.agyProcess(agyStatePayload())
+	reason, ok := e.p.BlockedReasonOf("rg")
+	if !ok || reason.Code != "agy_dialog" || !strings.Contains(reason.Text, "權限") {
+		t.Fatal("a confirming statusLine gives agy_dialog even when the run was already blocked", reason, ok)
+	}
+	if e.one("SELECT agent_status FROM runs WHERE id='rg'") != "blocked" {
+		t.Fatal("the run stays blocked")
+	}
+}
