@@ -373,3 +373,16 @@ func TestTheSameEventAcceptedConcurrentlyIsStoredOnce(t *testing.T) {
 		t.Fatalf("stored = %d, rows = %d", stored, e.count())
 	}
 }
+
+func TestAResendAfterProcessingStillAddsNoRow(t *testing.T) {
+	e := setup(t)
+	b := stop(t, "p1", "2026-09-17T12:00:00.000Z")
+	e.take(b, SourceHTTP, Stored)
+	if err := e.MarkDone(ctx, e.rows(e.now(), 1, nil, nil)[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	e.take(b, SourceHTTP, Duplicate)
+	if e.count() != 1 || len(e.rows(e.now(), 10, nil, nil)) != 0 {
+		t.Fatal(e.count())
+	}
+}

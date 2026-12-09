@@ -1849,5 +1849,6 @@ Rust `daemon/src/lifecycle_tests/hookrecv/` 共 80 條：已轉譯 62、近似 7
 - codex limit 依身份（`codex:<identity>`）清限：屬 turnclose，待接線。
 - codex PreToolUse 攔截日誌：`LogToolBlocks` 已有單元測試；turn 收為 completed 需要本機 codex home（`LocalCodexHome`）與 rollout 檔，hookproc harness 尚未提供。
 - api_error 續行：畫面補讀（`capture_after_stop_failure`）與續行提示（`api_error_nudge`）Go 尚未移植；永久性與額度類失敗不續行、不補讀，已轉譯。
-- durable HTTP 接收端：200／503／401／410、statusline 不進收件匣，Go 尚未移植；收件匣去重與保留見 `hookinbox` 測試。
+- durable HTTP 接收端：授權、410、provider 比對、StatusLine 分流與 200／503 對應已是純決定（`hookrecv.AdmitHook`、`PersistStatus`）；`POST /hook/{provider}` 路由掛載與「寫入完成才回 200」的接線待接線。收件匣去重與重送見 `hookinbox` 測試。
+- api_error 續行：畫面補讀（pane capture＋計時）與續行佇列屬 I/O 與排程，非純邏輯，Go 只有 `hookproc` 的 `AfterAPIStopFailure` 介面，實作待接線。
 - resume 不一致的可見系統訊息：`ContextLost` 呼叫已斷言，訊息文字需與 Rust 相同，待 Host 端接線。
