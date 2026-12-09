@@ -1,8 +1,10 @@
 package quota
 
 import (
+	"encoding/json"
 	"math"
 	"sort"
+	"strconv"
 )
 
 type CodexStatusQuota struct {
@@ -24,16 +26,40 @@ func field(v any, key string) any {
 }
 
 func asF64(v any) (float64, bool) {
-	f, ok := v.(float64)
-	return f, ok
+	switch x := v.(type) {
+	case float64:
+		return x, true
+	case json.Number:
+		f, err := strconv.ParseFloat(string(x), 64)
+		return f, err == nil
+	}
+	return 0, false
 }
 
 func asI64(v any) (int64, bool) {
-	f, ok := v.(float64)
-	if !ok || f != math.Trunc(f) || math.IsInf(f, 0) {
-		return 0, false
+	switch x := v.(type) {
+	case float64:
+		if x != math.Trunc(x) || math.IsInf(x, 0) {
+			return 0, false
+		}
+		return f64ToI64(x), true
+	case json.Number:
+		n, err := strconv.ParseInt(string(x), 10, 64)
+		return n, err == nil
 	}
-	return int64(f), true
+	return 0, false
+}
+
+func f64ToI64(f float64) int64 {
+	switch {
+	case math.IsNaN(f):
+		return 0
+	case f >= math.MaxInt64:
+		return math.MaxInt64
+	case f <= math.MinInt64:
+		return math.MinInt64
+	}
+	return int64(f)
 }
 
 func asStr(v any) (string, bool) {

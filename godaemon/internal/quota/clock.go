@@ -1,6 +1,7 @@
 package quota
 
 import (
+	"encoding/json"
 	"log/slog"
 	"math"
 	"strconv"
@@ -38,7 +39,13 @@ func UnixToRFC3339(v any) (string, bool) {
 		if math.IsNaN(x) {
 			return "", false
 		}
-		raw = int64(x)
+		raw = f64ToI64(x)
+	case json.Number:
+		f, err := strconv.ParseFloat(string(x), 64)
+		if err != nil {
+			return "", false
+		}
+		raw = f64ToI64(f)
 	case string:
 		if n, err := strconv.ParseInt(x, 10, 64); err == nil {
 			raw = n
