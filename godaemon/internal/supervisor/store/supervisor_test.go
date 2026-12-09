@@ -302,6 +302,13 @@ func TestSQLMatchesTheRustStoreVerbatim(t *testing.T) {
 		"setSummary":              setSummary,
 		"insertHandoffNote":       insertHandoffNote,
 		"pruneHandoffNotes":       pruneHandoffNotes,
+		"selectRequestByKey":      selectRequestByKey,
+		"insertRequest":           insertRequest,
+		"listRequests":            listRequests,
+		"insertAssignmentLinked":  insertAssignmentLinked,
+		"setTurnError":            setTurnError,
+		"listAssignmentsPage":     listAssignmentsPage,
+		"openAssignments":         openAssignments,
 	} {
 		if !strings.Contains(rust, stmt) {
 			t.Errorf("%s is not the Rust text verbatim:\n%s", name, stmt)
