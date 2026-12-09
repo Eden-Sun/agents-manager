@@ -60,6 +60,8 @@ func APIErrorReason(e APIError) string {
 		return "api_invalid_response"
 	case CodeInvalidResponseDetail:
 		return "api_invalid_response:" + e.Detail
+	case CodeInvalidRequest, CodeCancelled:
+		return "api_invalid_request"
 	default:
 		return "api_invalid_request"
 	}
