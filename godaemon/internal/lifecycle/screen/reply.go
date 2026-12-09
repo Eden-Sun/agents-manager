@@ -1,6 +1,7 @@
 package screen
 
 import (
+	"errors"
 	"strings"
 	"unicode"
 
@@ -244,16 +245,24 @@ func withoutFeedbackSurvey(text string) string {
 	return strings.Join(kept, "\n")
 }
 
-func ExtractReply(kind, text string, parser ports.CaptureParser) (string, bool) {
+var ErrNoClaudeParser = errors.New("screen: claude reply extraction needs the claude capture parser")
+
+func ExtractReply(kind, text string, parser ports.CaptureParser) (string, bool, error) {
 	if kind == "claude" {
 		if _, ok := tuiprompts.ColdResumeChoice(text); ok {
-			return "", false
+			return "", false, nil
 		}
 		if parser == nil {
-			panic("screen: claude ExtractReply needs the claude capture parser")
+			return "", false, ErrNoClaudeParser
 		}
-		return parser.ExtractReply(withoutFeedbackSurvey(text))
+		reply, ok := parser.ExtractReply(withoutFeedbackSurvey(text))
+		return reply, ok, nil
 	}
+	reply, ok := extractCodexReply(kind, text)
+	return reply, ok, nil
+}
+
+func extractCodexReply(kind, text string) (string, bool) {
 	if kind == "codex" {
 		text = composer.CodexMainConversation(text)
 	}

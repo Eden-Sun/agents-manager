@@ -1,11 +1,13 @@
 package screen
 
 import (
+	"errors"
 	"os"
 	"strings"
 	"testing"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/composer"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports/portstest"
 )
 
 func readFixture(t *testing.T, name string) string {
@@ -34,7 +36,7 @@ func TestCodexUsageNoticeCaptureAndIdleSplash(t *testing.T) {
 	if got, ok := clean(t, "codex", codexIdleSplash); ok {
 		t.Fatalf("idle splash became a reply: %q", got)
 	}
-	if got, ok := ExtractReply("codex", codexIdleSplash, nil); ok {
+	if got, ok := extractOf(t, "codex", codexIdleSplash); ok {
 		t.Fatalf("idle splash extracted as reply: %q", got)
 	}
 	if _, ok := LastPromptEchoText("codex", codexIdleSplash); ok {
@@ -93,11 +95,11 @@ func TestTheSubmittedNoticeWithAQuotedScreenIsEchoedByItsFirstLine(t *testing.T)
 
 func TestCodexReplyWhoseFirstContinuationIsADirectoryTreeIsNotAToolCell(t *testing.T) {
 	screen := "› 看結構\n\n• 專案結構如下：\n  └── src/\n      └── main.rs\n\n› Ask Codex to do anything\n"
-	if got, ok := ExtractReply("codex", screen, nil); !ok || got != "專案結構如下：\n  └── src/\n      └── main.rs" {
+	if got, ok := extractOf(t, "codex", screen); !ok || got != "專案結構如下：\n  └── src/\n      └── main.rs" {
 		t.Fatalf("got %q ok=%v", got, ok)
 	}
 	with := "› 跑\n\n• Ran ls\n  └ a.txt\n\n• 只有一個檔案。\n"
-	if got, ok := ExtractReply("codex", with, nil); !ok || got != "只有一個檔案。" {
+	if got, ok := extractOf(t, "codex", with); !ok || got != "只有一個檔案。" {
 		t.Fatalf("tool case: %q ok=%v", got, ok)
 	}
 }
@@ -136,13 +138,13 @@ func TestGrokReplyComesFromCleanScreen(t *testing.T) {
 	if got, ok := clean(t, "grok", grokScreen); !ok || got != "GROK-OK" {
 		t.Fatalf("got %q ok=%v", got, ok)
 	}
-	if _, ok := ExtractReply("grok", grokScreen, nil); ok {
+	if _, ok := extractOf(t, "grok", grokScreen); ok {
 		t.Fatal("grok has no marker; extract must be none")
 	}
 }
 
 func TestCodexReplyKeepsProseAndBulletedListItems(t *testing.T) {
-	got, ok := ExtractReply("codex", readFixture(t, "codex-0.157-reply-bullets.txt"), nil)
+	got, ok := extractOf(t, "codex", readFixture(t, "codex-0.157-reply-bullets.txt"))
 	want := "這次修正包含三個部分：\n  保留說明與細節。\n\n• 第一項：保留清單的第一項。\n• 第二項：保留清單的第二項。\n• 第三項：保留最後一項。"
 	if !ok || got != want {
 		t.Fatalf("got %q ok=%v", got, ok)
@@ -150,7 +152,7 @@ func TestCodexReplyKeepsProseAndBulletedListItems(t *testing.T) {
 }
 
 func TestCodexReplyKeepsMermaidBoxDrawingLines(t *testing.T) {
-	got, ok := ExtractReply("codex", readFixture(t, "codex-0.158-mermaid-boxed-flowchart.txt"), nil)
+	got, ok := extractOf(t, "codex", readFixture(t, "codex-0.158-mermaid-boxed-flowchart.txt"))
 	want := "流程如下：\n\n  ╭────────╮\n  │ 收到請求 │\n  ╰────┬───╯\n       │\n  ╭────▼────╮\n  │ 判斷流程 │\n  ╰────┬────╯\n       ├── 是 ──▶ 完成\n       └── 否 ──▶ 修正\n\n圖後文字仍屬於回覆。"
 	if !ok || got != want {
 		t.Fatalf("got %q ok=%v", got, ok)
@@ -159,25 +161,25 @@ func TestCodexReplyKeepsMermaidBoxDrawingLines(t *testing.T) {
 
 func TestCodexFailedAndInterruptedStreamsKeepOnlyThePartialBody(t *testing.T) {
 	interrupted := "› 請整理計畫\n\n• Proposed Plan\n\n  Intro.\n  $$\n  \\frac{a+b}{c}\n\n■ Conversation interrupted - tell the model what to do differently."
-	if got, ok := ExtractReply("codex", interrupted, nil); !ok || got != "Proposed Plan\n\n  Intro.\n  $$\n  \\frac{a+b}{c}" {
+	if got, ok := extractOf(t, "codex", interrupted); !ok || got != "Proposed Plan\n\n  Intro.\n  $$\n  \\frac{a+b}{c}" {
 		t.Fatalf("interrupted: %q ok=%v", got, ok)
 	}
 	failed := "› 修正連線錯誤\n\n• 已確認重試流程。\n• API Error: Connection lost mid-response."
-	if got, ok := ExtractReply("codex", failed, nil); !ok || got != "已確認重試流程。" {
+	if got, ok := extractOf(t, "codex", failed); !ok || got != "已確認重試流程。" {
 		t.Fatalf("failed: %q ok=%v", got, ok)
 	}
 	if got, ok := clean(t, "codex", "■ Server error\n›\n"); ok {
 		t.Fatalf("failure notice is not a partial answer: %q", got)
 	}
 	subagent := "› 檢查 PR\n\n• The top is PR #42.\n\n  Branch: feature/rollout.\n• Completed `/root/stack_tip`\n■ Conversation interrupted."
-	if got, ok := ExtractReply("codex", subagent, nil); !ok || got != "The top is PR #42.\n\n  Branch: feature/rollout." {
+	if got, ok := extractOf(t, "codex", subagent); !ok || got != "The top is PR #42.\n\n  Branch: feature/rollout." {
 		t.Fatalf("subagent: %q ok=%v", got, ok)
 	}
 }
 
 func TestCodexToolCellsAreNotTheAnswer(t *testing.T) {
 	real := readFixture(t, "codex-0.155-tool-rows-share-the-answer-marker.txt")
-	reply, ok := ExtractReply("codex", real, nil)
+	reply, ok := extractOf(t, "codex", real)
 	if !ok {
 		t.Fatal("no reply")
 	}
@@ -201,7 +203,7 @@ func TestCodex0157StartupFrameIsNotATurn(t *testing.T) {
 	if got, ok := clean(t, "codex", startup); ok {
 		t.Fatalf("clean: %q", got)
 	}
-	if got, ok := ExtractReply("codex", startup, nil); ok {
+	if got, ok := extractOf(t, "codex", startup); ok {
 		t.Fatalf("extract: %q", got)
 	}
 	if _, ok := LastPromptEchoText("codex", startup); ok {
@@ -214,7 +216,7 @@ func TestCodexFinishedScreenDoesNotKeepTheCompletionLine(t *testing.T) {
 	if !strings.Contains(finished, "  done Aug 2 at 3:00 AM") {
 		t.Fatal("fixture lacks completion line")
 	}
-	if got, ok := ExtractReply("codex", finished, nil); !ok || got != "CODEX OK" {
+	if got, ok := extractOf(t, "codex", finished); !ok || got != "CODEX OK" {
 		t.Fatalf("extract %q ok=%v", got, ok)
 	}
 	cleaned, ok := clean(t, "codex", finished)
@@ -225,7 +227,7 @@ func TestCodexFinishedScreenDoesNotKeepTheCompletionLine(t *testing.T) {
 
 func TestAReplyLineThatOnlyLooksLikeACompletionLineIsKept(t *testing.T) {
 	screen := "› when?\n\n• It finished:\n  done 3:24 PM\n  and then it stopped.\n\n  done 3:25 PM\n\n› Ask Codex to do anything\n\n  gpt-6-astra low · ~/project/agents-manager · Context 3% used · 5h 82% left · weekly 97% left\n"
-	if got, ok := ExtractReply("codex", screen, nil); !ok || got != "It finished:\n  done 3:24 PM\n  and then it stopped." {
+	if got, ok := extractOf(t, "codex", screen); !ok || got != "It finished:\n  done 3:24 PM\n  and then it stopped." {
 		t.Fatalf("got %q ok=%v", got, ok)
 	}
 }
@@ -294,7 +296,7 @@ func TestCodexInlineBannerOnTheSafetyRecourseSnapshotIsNotABanner(t *testing.T) 
 
 func TestAnInformationBannerWithoutActionsIsNotTheReply(t *testing.T) {
 	screen := "› Reply with exactly: CODEX OK\n\n• CODEX OK\n\n\n  Heads up\n  Something changed on your account.\n\n  esc to dismiss · type to continue\n\n› Ask Codex to do anything\n"
-	if got, ok := ExtractReply("codex", screen, nil); !ok || got != "CODEX OK" {
+	if got, ok := extractOf(t, "codex", screen); !ok || got != "CODEX OK" {
 		t.Fatalf("extract %q ok=%v", got, ok)
 	}
 	got, _ := clean(t, "codex", screen)
@@ -308,7 +310,7 @@ func TestAReplyQuotingTheBannerIsLeftAlone(t *testing.T) {
 	if _, _, ok := codexInlineBanner(composer.Lines(screen)); ok {
 		t.Fatal("quoted banner read as banner")
 	}
-	if got, ok := ExtractReply("codex", screen, nil); !ok || !strings.Contains(got, "Press a number to choose") {
+	if got, ok := extractOf(t, "codex", screen); !ok || !strings.Contains(got, "Press a number to choose") {
 		t.Fatalf("extract %q ok=%v", got, ok)
 	}
 	bannerText := readFixture(t, "codex-0.159.3-security-setup-banner.txt")
@@ -329,7 +331,7 @@ func TestBulletedReplyRowWithAPathIsContentNotTheStatusRow(t *testing.T) {
 		}
 	}
 	screen := "› 專案在哪？\n• 三個位置：\n  - agents-manager · ~/project/agents-manager 是根目錄\n  - web · 前端介面\n\n› \n\n  gpt-6.1-sol default · ~/project/agents-manager\n"
-	reply, ok := ExtractReply("codex", screen, nil)
+	reply, ok := extractOf(t, "codex", screen)
 	if !ok || !strings.Contains(reply, "- agents-manager · ~/project/agents-manager 是根目錄") {
 		t.Fatalf("reply %q ok=%v", reply, ok)
 	}
@@ -355,14 +357,14 @@ func TestWarningFooterDoesNotChangeTheReply(t *testing.T) {
 	status := "  GPT-6.1-Sol default · ~/project/agents-manager · 接手修復 GitHub issue #1486"
 	for _, footer := range []string{"  ? for shortcuts\n⚠ 1 warning · f2 to view", "  ? for shortcuts        ⚠ 2 warnings · f2 to view"} {
 		screen := "› fix\n• 修復完成。\n\n› \n\n" + status + "\n" + footer + "\n"
-		if got, ok := ExtractReply("codex", screen, nil); !ok || got != "修復完成。" {
+		if got, ok := extractOf(t, "codex", screen); !ok || got != "修復完成。" {
 			t.Fatalf("extract %q ok=%v", got, ok)
 		}
 		if got, ok := clean(t, "codex", screen); !ok || got != "• 修復完成。" {
 			t.Fatalf("clean %q ok=%v", got, ok)
 		}
 		clipped := strings.Replace(screen, "\n› \n", "\n", 1)
-		if got, ok := ExtractReply("codex", clipped, nil); !ok || got != "修復完成。" {
+		if got, ok := extractOf(t, "codex", clipped); !ok || got != "修復完成。" {
 			t.Fatalf("clipped extract %q ok=%v", got, ok)
 		}
 	}
@@ -374,7 +376,7 @@ func TestIssue1664ScreenshotFooterIsNotAReply(t *testing.T) {
 		t.Fatalf("footer became reply: %q", got)
 	}
 	reply := "› fix\n• 修復完成。\n\n" + shot
-	if got, ok := ExtractReply("codex", reply, nil); !ok || got != "修復完成。" {
+	if got, ok := extractOf(t, "codex", reply); !ok || got != "修復完成。" {
 		t.Fatalf("extract %q ok=%v", got, ok)
 	}
 }
@@ -384,14 +386,14 @@ func TestCodexWorkedForAndAgentShortcutsFooterIsNotAReply(t *testing.T) {
 	if got, ok := clean(t, "codex", snap); ok {
 		t.Fatalf("clean: %q", got)
 	}
-	if got, ok := ExtractReply("codex", snap, nil); ok {
+	if got, ok := extractOf(t, "codex", snap); ok {
 		t.Fatalf("extract: %q", got)
 	}
 	withWarning := "  Worked for 11s • 5:04 AM\n\n  ← for agents · ? for shortcuts  ⚠ 1 warning · f2 to view"
 	if got, ok := clean(t, "codex", withWarning); ok {
 		t.Fatalf("warning clean: %q", got)
 	}
-	if got, ok := ExtractReply("codex", withWarning, nil); ok {
+	if got, ok := extractOf(t, "codex", withWarning); ok {
 		t.Fatalf("warning extract: %q", got)
 	}
 }
@@ -402,14 +404,14 @@ func TestSyntheticCompactionKeepsTheLastAnswerWithoutInferringCompaction(t *test
 	if !ok {
 		t.Fatal("no tail")
 	}
-	if got, ok := ExtractReply("codex", tail, nil); ok {
+	if got, ok := extractOf(t, "codex", tail); ok {
 		t.Fatalf("tail extract: %q", got)
 	}
 	if got, ok := clean(t, "codex", tail); ok {
 		t.Fatalf("tail clean: %q", got)
 	}
 	continued := strings.Replace(compact, "› \n", "• New answer\nWorked for 3s • 11:58 AM\n› \n", 1)
-	if got, ok := ExtractReply("codex", continued, nil); !ok || got != "New answer" {
+	if got, ok := extractOf(t, "codex", continued); !ok || got != "New answer" {
 		t.Fatalf("continued extract %q ok=%v", got, ok)
 	}
 	if got, ok := clean(t, "codex", continued); !ok || got != "• New answer" {
@@ -424,7 +426,7 @@ func TestSyntheticNoEchoCompactionWordsRemainAnswersAfterACompletionRow(t *testi
 		"Context compacted · 3s",
 	} {
 		screen := "Worked for 21s • 11:03 AM\n• " + answer + "\nWorked for 2s • 11:58 AM\n› \n"
-		if got, ok := ExtractReply("codex", screen, nil); !ok || got != answer {
+		if got, ok := extractOf(t, "codex", screen); !ok || got != answer {
 			t.Fatalf("extract %q ok=%v", got, ok)
 		}
 		if got, ok := clean(t, "codex", screen); !ok || got != "• "+answer {
@@ -435,7 +437,7 @@ func TestSyntheticNoEchoCompactionWordsRemainAnswersAfterACompletionRow(t *testi
 
 func TestSyntheticCompletionRowsInsideQuotedCodeAreNotCellBoundaries(t *testing.T) {
 	screen := "• Example:\n  ```text\nWorked for 21s • 11:03 AM\n• Context compacted · 3s\n  ```\n  This is quoted data.\n› \n"
-	got, ok := ExtractReply("codex", screen, nil)
+	got, ok := extractOf(t, "codex", screen)
 	if !ok || !strings.HasPrefix(got, "Example:") {
 		t.Fatalf("got %q ok=%v", got, ok)
 	}
@@ -460,4 +462,43 @@ func TestClaudeSurveyAloneStoresNoReplyInCleanScreen(t *testing.T) {
 func clean(t *testing.T, kind, text string) (string, bool) {
 	t.Helper()
 	return CleanScreen(kind, text)
+}
+
+type stubClaudeParser struct {
+	*portstest.FakeCaptureParser
+}
+
+func (stubClaudeParser) ExtractReply(screen string) (string, bool) {
+	return "parsed:" + strings.TrimSpace(strings.SplitN(screen, "\n", 2)[0]), true
+}
+
+func extractOf(t *testing.T, kind, text string) (string, bool) {
+	t.Helper()
+	got, ok, err := ExtractReply(kind, text, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return got, ok
+}
+
+func TestClaudeExtractWithoutTheParserReturnsAnErrorNotAPanic(t *testing.T) {
+	got, ok, err := ExtractReply("claude", "⏺ 回覆\n❯ \n", nil)
+	if !errors.Is(err, ErrNoClaudeParser) {
+		t.Fatalf("err %v", err)
+	}
+	if ok || got != "" {
+		t.Fatalf("got %q ok=%v", got, ok)
+	}
+	for _, kind := range []string{"codex", "grok"} {
+		if _, _, err := ExtractReply(kind, "• 回覆\n› \n", nil); err != nil {
+			t.Fatalf("%s needs no parser: %v", kind, err)
+		}
+	}
+}
+
+func TestClaudeExtractUsesTheInjectedParser(t *testing.T) {
+	got, ok, err := ExtractReply("claude", "⏺ 回覆一行\n❯ \n", stubClaudeParser{&portstest.FakeCaptureParser{}})
+	if err != nil || !ok || got != "parsed:⏺ 回覆一行" {
+		t.Fatalf("got %q ok=%v err=%v", got, ok, err)
+	}
 }

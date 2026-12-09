@@ -170,6 +170,31 @@ Go 入口（`server.New`）對 Rust 的 URI 解析器不收的 request target �
 - 測試對照：Rust `test_short_hash_stability` → `TestShortHashStability`（另加 FNV 黃金值）；`test_sql_list` → `TestSQLList`；`ops_alert_payload_matches_the_old_hand_written_shapes` → `TestOpsAlertPayloadMatchesHandWrittenShapes`。新增測試覆蓋去重、存活判斷、通知時機、交易回滾、排序與 null 欄位。
 - 未移植：Rust 無對應的 `Assignment` 寫入（建立、狀態轉移）屬 P3-3a supervisor store，本單不含。`ConfigReader` 與 migrate 不在此範圍。
 
+## P3 畫面解析（`internal/lifecycle/screen`，P3-2c，#2467）
+
+Rust ↔ Go 對照（`crates/am-lifecycle/src/lifecycle/screen.rs`）：
+
+| Rust | Go |
+|---|---|
+| `clean_screen` | `screen.CleanScreen` (`reply.go`) |
+| `extract_reply` | `screen.ExtractReply` (`reply.go`) |
+| `last_prompt_echo_text`／`after_last_prompt_echo` | `screen.LastPromptEchoText`／`AfterLastPromptEcho` (`echo.go`) |
+| `codex_limit_hit_line`／`codex_usage_notice_lines` | `screen.CodexLimitHitLine`／`CodexUsageNoticeLines` (`codexlimit.go`) |
+| 游標、指紋、echo 切片 (`cursor`) | `screen.TailHash`、`SliceAfterCursor`、`SliceAfterSentEcho`、`Fingerprint` (`cursor.go`) |
+| grok 橫幅與限額選單 | `screen.GrokLimitWindow`、`GrokLimitNoticeLines` (`grok.go`) |
+| `box_state`／`composer_text`／`pane_awaits_input`／`strip_grok_decor` | `composer.BoxStateFor`、`ComposerText`、`PaneAwaitsInput`、`StripGrokDecor` |
+| `is_activity_shape` | `capture.IsActivityShape` |
+| `idle_threshold`／`stall_reason` | `poller.IdleThreshold`、`poller.StallReason` |
+
+已知差異與約定：
+
+- `ExtractReply(kind, text, parser) (string, bool, error)`。codex、grok 不用 parser，直接回傳。claude 分支要求注入 `ports.CaptureParser`；parser 為 nil 時回 `ErrNoClaudeParser`，不 panic，也不退回 `CleanScreen`（呼叫端若退回會把介面殘留當成回覆）。冷恢復選單（`tuiprompts.ColdResumeChoice`）命中時 claude 直接回 `("", false, nil)`。
+- Rust `extract_reply` 的 claude 分支讀靜態 `crate::capture::claude::PARSER`（`crates/am-base/src/capture/claude.rs`，505 行）。Go 尚未移植這個 parser，所以 claude 萃取**要等 capture parser 移植後才算完成**；在那之前 claude 的萃取測試列為 deferred，不算通過。
+- 測試常數取自 Rust 原字串：`composer/rust_screen_fixtures_test.go` 由 `screen.rs` 字面值生成（Rust 行尾 `\` 續行、`\u{…}` 逸出已處理）；ANSI 快照放在 `composer/testdata/`。
+- `screen` 內 `CodexMainConversation` 只在 codex 分支套用；`grok` 無 reply marker，萃取一律 `none`。
+
+歸屬（未在本單）：以下函式依賴 poller 與 lifecycle 層，接手單 **#2468（P3-2p，son-M-clau-4）**：`live_reply`、`screen_reply`、`codex_partial_reply`、`strip_echoed_prompt`、`is_clipped_echo`、`prompt_never_reached_screen`、`live_activity`、`live_alert`、`is_shredded`、`composer_holds_prompt`、`pane_still_busy`、`is_tool_progress`。對應測試在 `reports/go-p3-2c-test-mapping.tsv`，`status` 為 deferred 且 note 以「接手 #2468」開頭。
+
 ## P3 核心窄介面（`internal/ports` 與 `internal/ports/portstest`）
 
 `godaemon/internal/ports` 是 P3 狀態機的共用契約層（只依賴 Go 標準庫，零循環依賴）。所有測試與回放替身置於子套件 `godaemon/internal/ports/portstest`，避免 fake 進正式 binary 或被正式組裝誤引。取消錯誤一律透過 `PortError.Cause`／`TurnError.Cause`／`LcError.Cause` 與 `Unwrap()` 保留原始 `context.Canceled`／`context.DeadlineExceeded`。

@@ -84,7 +84,7 @@ func TestBannerUntouchedOnWideAndNarrowPanes(t *testing.T) {
 	banner := readFixture(t, "codex-0.159.3-security-setup-banner.txt")
 	narrow := "› Reply with exactly: CODEX OK\n\n\n• CODEX OK\n\n  done 3:00 AM\n\n\n  Set up security for Daybreak mode\n  Set up Advanced Account Security with a\n  hardware security key. Already Persona-\n  verified? Add your key before October 15 to\n  skip re-verification. You can keep using\n  Codex while you finish setup.\n\n› 1. Set up security\n\n  Press a number to choose · esc to dismiss ·\n  type to continue\n\n› Ask Codex to do anything\n\n  gpt-6.1-sol default · /tmp/x\n"
 	for name, screen := range map[string]string{"wide": banner, "narrow": narrow} {
-		if got, ok := ExtractReply("codex", screen, nil); !ok || got != "CODEX OK" {
+		if got, ok := extractOf(t, "codex", screen); !ok || got != "CODEX OK" {
 			t.Fatalf("%s extract %q ok=%v", name, got, ok)
 		}
 		if got, ok := LastPromptEchoText("codex", screen); !ok || got != "Reply with exactly: CODEX OK" {

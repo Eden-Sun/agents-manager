@@ -22,3 +22,16 @@ func TestActivityShapeReadsSpinnerRowsOnly(t *testing.T) {
 		}
 	}
 }
+
+func TestActivityShapeIgnoresProse(t *testing.T) {
+	for _, s := range []string{"等一下… (我先看看)", "好的… (see the note below)"} {
+		if IsActivityShape(s) {
+			t.Fatalf("prose read as activity: %q", s)
+		}
+	}
+	for _, s := range []string{"Boogieing… (3m 18s · ↓ 11.0k tokens)", "✢ Improvising… (5s)"} {
+		if !IsActivityShape(s) {
+			t.Fatalf("activity not recognised: %q", s)
+		}
+	}
+}

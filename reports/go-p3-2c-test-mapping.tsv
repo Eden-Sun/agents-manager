@@ -1,16 +1,16 @@
 rust_file	rust_test	go_test	status	note
-crates/am-lifecycle/src/lifecycle/screen.rs	claude_agents_md_notices_are_neither_the_reply_nor_the_prompt		deferred	extract_reply(claude) 需 capture::claude PARSER（Go 尚未移植）；echo／clean 部分待該單
+crates/am-lifecycle/src/lifecycle/screen.rs	claude_agents_md_notices_are_neither_the_reply_nor_the_prompt		deferred	需 claude capture parser（尚未移植、未排單）：extract_reply(claude) 需 capture::claude PARSER（Go 尚未移植）；echo／clean 部分待該單
 crates/am-lifecycle/src/lifecycle/screen.rs	codex_usage_reset_hint_is_captured_without_the_bullet	TestCodexUsageResetHintIsCapturedWithoutTheBullet	ported	
 crates/am-lifecycle/src/lifecycle/screen.rs	codex_idle_splash_is_not_a_reply_or_a_user_prompt	TestCodexUsageNoticeCaptureAndIdleSplash	ported	
-crates/am-lifecycle/src/lifecycle/screen.rs	every_real_claude_screen_picks_a_column_zero_echo_never_a_menu_cursor		deferred	掃整個 claude 真畫面目錄；需 Go 端 fixture 集與 capture/claude PromptEchoRow 測試，歸 fixture 單
+crates/am-lifecycle/src/lifecycle/screen.rs	every_real_claude_screen_picks_a_column_zero_echo_never_a_menu_cursor		deferred	需 claude capture parser（尚未移植、未排單）：掃整個 claude 真畫面目錄；需 Go 端 fixture 集與 capture/claude PromptEchoRow 測試，歸 fixture 單
 crates/am-lifecycle/src/lifecycle/screen.rs	a_pasted_screen_quoted_in_the_composer_draft_does_not_become_the_echo	TestAPastedScreenQuotedInTheComposerDraftIsNotTheEcho	ported	
 crates/am-lifecycle/src/lifecycle/screen.rs	the_submitted_notice_with_a_quoted_screen_is_echoed_by_its_first_line	TestTheSubmittedNoticeWithAQuotedScreenIsEchoedByItsFirstLine	ported	
 crates/am-lifecycle/src/lifecycle/screen.rs	a_quoted_prompt_row_in_a_claude_reply_keeps_the_whole_reply_in_clean_screen	TestAQuotedPromptRowInAClaudeReplyKeepsTheWholeReply	ported	
 crates/am-lifecycle/src/lifecycle/screen.rs	codex_reply_whose_first_continuation_is_a_directory_tree_is_not_a_tool_cell	TestCodexReplyWhoseFirstContinuationIsADirectoryTreeIsNotAToolCell	ported	
 crates/am-lifecycle/src/lifecycle/screen.rs	grok_reply_lines_that_start_like_its_chrome_are_kept	TestGrokReplyLinesThatStartLikeItsChromeAreKept	ported	
-crates/am-lifecycle/src/lifecycle/screen.rs	grok_welcome_120col_is_not_a_reply		deferred	screen_reply（lifecycle::poller）未移植，歸 poller 單
-crates/am-lifecycle/src/lifecycle/screen.rs	grok_welcome_chrome_does_not_swallow_a_following_answer		deferred	screen_reply（lifecycle::poller）未移植
-crates/am-lifecycle/src/lifecycle/screen.rs	grok_welcome_words_in_normal_answers_are_kept		deferred	screen_reply（lifecycle::poller）未移植
+crates/am-lifecycle/src/lifecycle/screen.rs	grok_welcome_120col_is_not_a_reply		deferred	接手 #2468（P3-2p）：screen_reply（lifecycle::poller）未移植，歸 poller 單
+crates/am-lifecycle/src/lifecycle/screen.rs	grok_welcome_chrome_does_not_swallow_a_following_answer		deferred	接手 #2468（P3-2p）：screen_reply（lifecycle::poller）未移植
+crates/am-lifecycle/src/lifecycle/screen.rs	grok_welcome_words_in_normal_answers_are_kept		deferred	接手 #2468（P3-2p）：screen_reply（lifecycle::poller）未移植
 crates/am-lifecycle/src/lifecycle/screen.rs	grok_welcome_branch_row_requires_its_glyph_and_a_cwd	TestGrokWelcomeBranchRowRequiresItsGlyphAndACwd	ported	
 crates/am-lifecycle/src/lifecycle/screen.rs	grok_welcome_noise_rules_do_not_apply_to_other_providers	TestGrokChromeRulesDoNotApplyToOtherProviders	ported	
 crates/am-lifecycle/src/lifecycle/screen.rs	codex_reply_keeps_prose_and_bulleted_list_items	TestCodexReplyKeepsProseAndBulletedListItems	ported	
@@ -31,67 +31,67 @@ crates/am-lifecycle/src/lifecycle/screen.rs	a_clock_time_later_today_is_taken_at
 crates/am-lifecycle/src/lifecycle/screen.rs	codex_try_again_without_a_date_is_always_today	TestCodexTryAgainWithoutADateIsAlwaysToday	ported	
 crates/am-lifecycle/src/lifecycle/screen.rs	a_reset_later_today_that_is_far_away_is_still_taken_at_face_value	TestAResetLaterTodayThatIsFarAwayIsStillTakenAtFaceValue	ported	
 crates/am-lifecycle/src/lifecycle/screen.rs	codex_try_again_at_parses_reset	TestCodexTryAgainAtParsesReset	ported	
-crates/am-lifecycle/src/lifecycle/screen.rs	live_alert_surfaces_codex_limit_hit		deferred	live_alert 屬 lifecycle 即時警示，未移植
+crates/am-lifecycle/src/lifecycle/screen.rs	live_alert_surfaces_codex_limit_hit		deferred	接手 #2468（P3-2p）：live_alert 屬 lifecycle 即時警示，未移植
 crates/am-lifecycle/src/lifecycle/screen.rs	clean_screen_keeps_only_tool_result_lines	TestAClaudeNotLoggedInCleansToTheToolResultOnly	partial	clean 斷言已轉譯；extract_reply(claude) 斷言需 PARSER
-crates/am-lifecycle/src/lifecycle/screen.rs	live_alert_catches_a_retry_banner		deferred	live_alert 未移植
-crates/am-lifecycle/src/lifecycle/screen.rs	live_alert_reads_the_2_1_337_retry_spinner_row		deferred	live_alert 未移植（fixture 亦未搬）
-crates/am-lifecycle/src/lifecycle/screen.rs	the_retry_alert_clears_once_the_request_recovers		deferred	live_alert 未移植
-crates/am-lifecycle/src/lifecycle/screen.rs	a_quoted_retry_row_is_not_an_alert		deferred	live_alert 未移植
-crates/am-lifecycle/src/lifecycle/screen.rs	live_alert_ignores_identifiers_that_contain_retry_and_error		deferred	live_alert 未移植
-crates/am-lifecycle/src/lifecycle/screen.rs	live_alert_ignores_the_agent_talking_about_errors		deferred	live_alert 未移植
-crates/am-lifecycle/src/lifecycle/screen.rs	live_alert_ignores_code_and_tool_output_that_says_error_and_retrying		deferred	live_alert 未移植
+crates/am-lifecycle/src/lifecycle/screen.rs	live_alert_catches_a_retry_banner		deferred	接手 #2468（P3-2p）：live_alert 未移植
+crates/am-lifecycle/src/lifecycle/screen.rs	live_alert_reads_the_2_1_337_retry_spinner_row		deferred	接手 #2468（P3-2p）：live_alert 未移植（fixture 亦未搬）
+crates/am-lifecycle/src/lifecycle/screen.rs	the_retry_alert_clears_once_the_request_recovers		deferred	接手 #2468（P3-2p）：live_alert 未移植
+crates/am-lifecycle/src/lifecycle/screen.rs	a_quoted_retry_row_is_not_an_alert		deferred	接手 #2468（P3-2p）：live_alert 未移植
+crates/am-lifecycle/src/lifecycle/screen.rs	live_alert_ignores_identifiers_that_contain_retry_and_error		deferred	接手 #2468（P3-2p）：live_alert 未移植
+crates/am-lifecycle/src/lifecycle/screen.rs	live_alert_ignores_the_agent_talking_about_errors		deferred	接手 #2468（P3-2p）：live_alert 未移植
+crates/am-lifecycle/src/lifecycle/screen.rs	live_alert_ignores_code_and_tool_output_that_says_error_and_retrying		deferred	接手 #2468（P3-2p）：live_alert 未移植
 crates/am-lifecycle/src/lifecycle/screen.rs	extract_reply_ignores_the_previous_turn	TestExtractReplyIgnoresThePreviousTurnForCodexStyleScreens	partial	clean 已轉譯；extract(claude) 需 PARSER
-crates/am-lifecycle/src/lifecycle/screen.rs	extract_reply_drops_a_notice_marked_line		deferred	extract_reply(claude) 需 PARSER
-crates/am-lifecycle/src/lifecycle/screen.rs	extract_reply_prefers_marker		deferred	extract_reply(claude) 需 PARSER
-crates/am-lifecycle/src/lifecycle/screen.rs	the_real_empty_composers_of_every_provider_are_empty		deferred	box_state／composer_text 屬 composer 層（Go 已有 composer.BoxStateFor），歸 composer 測試
-crates/am-lifecycle/src/lifecycle/screen.rs	typed_text_identical_to_a_placeholder_is_not_empty		deferred	box_state（composer 層）
-crates/am-lifecycle/src/lifecycle/screen.rs	a_real_composer_with_typed_text_is_not_empty		deferred	box_state／composer_text（composer 層）
+crates/am-lifecycle/src/lifecycle/screen.rs	extract_reply_drops_a_notice_marked_line		deferred	需 claude capture parser（尚未移植、未排單）：extract_reply(claude) 需 PARSER
+crates/am-lifecycle/src/lifecycle/screen.rs	extract_reply_prefers_marker		deferred	需 claude capture parser（尚未移植、未排單）：extract_reply(claude) 需 PARSER
+crates/am-lifecycle/src/lifecycle/screen.rs	the_real_empty_composers_of_every_provider_are_empty	TestTheRealEmptyComposersOfEveryProviderAreEmpty	ported	composer/rust_screen_compat_test.go；常數取自 Rust 原字串（rust_screen_fixtures_test.go）
+crates/am-lifecycle/src/lifecycle/screen.rs	typed_text_identical_to_a_placeholder_is_not_empty	TestTypedTextIdenticalToAPlaceholderIsNotEmpty	ported	composer/rust_screen_compat_test.go
+crates/am-lifecycle/src/lifecycle/screen.rs	a_real_composer_with_typed_text_is_not_empty	TestARealComposerWithTypedTextIsNotEmpty	ported	composer/rust_screen_compat_test.go
 crates/am-lifecycle/src/lifecycle/screen.rs	grok_reply_comes_from_clean_screen	TestGrokReplyComesFromCleanScreen	ported	
-crates/am-lifecycle/src/lifecycle/screen.rs	a_clipped_attachment_echo_is_not_an_answer		deferred	strip_echoed_prompt／screen_reply（lifecycle）未移植
-crates/am-lifecycle/src/lifecycle/screen.rs	the_typed_line_alone_does_not_cover_the_echo		deferred	screen_reply（lifecycle）未移植
-crates/am-lifecycle/src/lifecycle/screen.rs	a_reply_after_a_clipped_echo_survives		deferred	screen_reply（lifecycle）未移植
-crates/am-lifecycle/src/lifecycle/screen.rs	a_reply_that_merely_ends_in_an_ellipsis_is_kept		deferred	strip_echoed_prompt（lifecycle）未移植
-crates/am-lifecycle/src/lifecycle/screen.rs	a_short_clipped_line_is_not_treated_as_an_echo		deferred	is_clipped_echo（lifecycle）未移植
-crates/am-lifecycle/src/lifecycle/screen.rs	an_unsent_prompt_is_seen_in_the_composer		deferred	composer_text／composer_holds_prompt（lifecycle）未移植
-crates/am-lifecycle/src/lifecycle/screen.rs	a_no_break_space_after_the_marker_still_reads_as_the_composer		deferred	composer 層
-crates/am-lifecycle/src/lifecycle/screen.rs	an_accepted_prompt_leaves_the_composer_empty		deferred	composer_holds_prompt（lifecycle）未移植
-crates/am-lifecycle/src/lifecycle/screen.rs	other_text_in_the_composer_is_not_our_prompt		deferred	composer_holds_prompt（lifecycle）未移植
-crates/am-lifecycle/src/lifecycle/screen.rs	a_folded_paste_whose_line_count_matches_is_our_prompt		deferred	composer_holds_prompt（lifecycle）未移植
-crates/am-lifecycle/src/lifecycle/screen.rs	a_draft_whose_tail_was_edited_is_not_our_prompt		deferred	composer_holds_prompt（lifecycle）未移植
-crates/am-lifecycle/src/lifecycle/screen.rs	a_very_short_prompt_is_not_matched		deferred	composer_holds_prompt（lifecycle）未移植
-crates/am-lifecycle/src/lifecycle/screen.rs	the_stall_message_says_an_enter_was_re_sent		deferred	stall_reason（lifecycle）未移植
-crates/am-lifecycle/src/lifecycle/screen.rs	the_stall_message_names_the_deadline_it_was_judged_by		deferred	stall_reason（lifecycle）未移植
+crates/am-lifecycle/src/lifecycle/screen.rs	a_clipped_attachment_echo_is_not_an_answer		deferred	接手 #2468（P3-2p）：strip_echoed_prompt／screen_reply（lifecycle）未移植
+crates/am-lifecycle/src/lifecycle/screen.rs	the_typed_line_alone_does_not_cover_the_echo		deferred	接手 #2468（P3-2p）：screen_reply（lifecycle）未移植
+crates/am-lifecycle/src/lifecycle/screen.rs	a_reply_after_a_clipped_echo_survives		deferred	接手 #2468（P3-2p）：screen_reply（lifecycle）未移植
+crates/am-lifecycle/src/lifecycle/screen.rs	a_reply_that_merely_ends_in_an_ellipsis_is_kept		deferred	接手 #2468（P3-2p）：strip_echoed_prompt（lifecycle）未移植
+crates/am-lifecycle/src/lifecycle/screen.rs	a_short_clipped_line_is_not_treated_as_an_echo		deferred	接手 #2468（P3-2p）：is_clipped_echo（lifecycle）未移植
+crates/am-lifecycle/src/lifecycle/screen.rs	an_unsent_prompt_is_seen_in_the_composer		deferred	接手 #2468（P3-2p）：composer_text／composer_holds_prompt（lifecycle）未移植
+crates/am-lifecycle/src/lifecycle/screen.rs	a_no_break_space_after_the_marker_still_reads_as_the_composer	TestANoBreakSpaceAfterTheMarkerStillReadsAsTheComposer	partial	composer_text／pane_awaits_input 斷言已轉譯；composer_holds_prompt 斷言接手 #2468（P3-2p）
+crates/am-lifecycle/src/lifecycle/screen.rs	an_accepted_prompt_leaves_the_composer_empty		deferred	接手 #2468（P3-2p）：composer_holds_prompt（lifecycle）未移植
+crates/am-lifecycle/src/lifecycle/screen.rs	other_text_in_the_composer_is_not_our_prompt		deferred	接手 #2468（P3-2p）：composer_holds_prompt（lifecycle）未移植
+crates/am-lifecycle/src/lifecycle/screen.rs	a_folded_paste_whose_line_count_matches_is_our_prompt		deferred	接手 #2468（P3-2p）：composer_holds_prompt（lifecycle）未移植
+crates/am-lifecycle/src/lifecycle/screen.rs	a_draft_whose_tail_was_edited_is_not_our_prompt		deferred	接手 #2468（P3-2p）：composer_holds_prompt（lifecycle）未移植
+crates/am-lifecycle/src/lifecycle/screen.rs	a_very_short_prompt_is_not_matched		deferred	接手 #2468（P3-2p）：composer_holds_prompt（lifecycle）未移植
+crates/am-lifecycle/src/lifecycle/screen.rs	the_stall_message_says_an_enter_was_re_sent	TestTheStallMessageSaysAnEnterWasReSent	ported	lifecycle/poller/screen_port_test.go（poller.StallReason）
+crates/am-lifecycle/src/lifecycle/screen.rs	the_stall_message_names_the_deadline_it_was_judged_by	TestTheStallMessageNamesTheDeadlineItWasJudgedBy	ported	lifecycle/poller/screen_port_test.go
 crates/am-lifecycle/src/lifecycle/screen.rs	a_grok_weekly_limit_screen_is_read_as_a_limit_hit	TestGrokWeeklyLimitScreenIsReadAsALimitHit	ported	fixture grok_limit_hit.txt 已搬
 crates/am-lifecycle/src/lifecycle/screen.rs	grok_banner_is_skipped_as_a_block	TestGrokBannerIsSkippedAsABlock	ported	
-crates/am-lifecycle/src/lifecycle/screen.rs	a_mid_tool_call_screen_is_not_an_answer		deferred	is_tool_progress（lifecycle）未移植
-crates/am-lifecycle/src/lifecycle/screen.rs	a_turning_spinner_means_the_turn_is_not_over		deferred	pane_still_busy（lifecycle）與 claude extract 未移植
-crates/am-lifecycle/src/lifecycle/screen.rs	the_update_banner_above_the_composer_is_not_part_of_the_reply		deferred	extract_reply(claude) 需 PARSER
-crates/am-lifecycle/src/lifecycle/screen.rs	a_real_reply_is_still_stored		deferred	is_tool_progress（lifecycle）未移植
-crates/am-lifecycle/src/lifecycle/screen.rs	the_users_own_prompt_does_not_come_back_as_the_reply		deferred	strip_echoed_prompt（lifecycle）未移植
+crates/am-lifecycle/src/lifecycle/screen.rs	a_mid_tool_call_screen_is_not_an_answer		deferred	接手 #2468（P3-2p）：is_tool_progress（lifecycle）未移植
+crates/am-lifecycle/src/lifecycle/screen.rs	a_turning_spinner_means_the_turn_is_not_over		deferred	接手 #2468（P3-2p）：pane_still_busy（lifecycle）與 claude extract 未移植
+crates/am-lifecycle/src/lifecycle/screen.rs	the_update_banner_above_the_composer_is_not_part_of_the_reply		deferred	需 claude capture parser（尚未移植、未排單）：extract_reply(claude) 需 PARSER
+crates/am-lifecycle/src/lifecycle/screen.rs	a_real_reply_is_still_stored		deferred	接手 #2468（P3-2p）：is_tool_progress（lifecycle）未移植
+crates/am-lifecycle/src/lifecycle/screen.rs	the_users_own_prompt_does_not_come_back_as_the_reply		deferred	接手 #2468（P3-2p）：strip_echoed_prompt（lifecycle）未移植
 crates/am-lifecycle/src/lifecycle/screen.rs	an_unknown_spinner_glyph_never_reaches_a_message	TestAnUnknownSpinnerGlyphNeverReachesAMessage	ported	
-crates/am-lifecycle/src/lifecycle/screen.rs	strip_echoed_prompt_keeps_a_real_reply		deferred	strip_echoed_prompt（lifecycle）未移植
-crates/am-lifecycle/src/lifecycle/screen.rs	a_prompt_shredded_one_glyph_per_line_is_still_recognised_as_the_echo		deferred	strip_echoed_prompt（lifecycle）未移植
-crates/am-lifecycle/src/lifecycle/screen.rs	the_squashed_strip_does_not_eat_a_reply_that_merely_starts_alike		deferred	strip_echoed_prompt（lifecycle）未移植
-crates/am-lifecycle/src/lifecycle/screen.rs	shredded_output_is_recognised		deferred	is_shredded（lifecycle）未移植
-crates/am-lifecycle/src/lifecycle/screen.rs	strip_echoed_prompt_leaves_a_partial_match_alone		deferred	strip_echoed_prompt（lifecycle）未移植
-crates/am-lifecycle/src/lifecycle/screen.rs	a_pane_too_narrow_to_read_is_recognised		deferred	is_shredded（lifecycle）未移植
-crates/am-lifecycle/src/lifecycle/screen.rs	an_empty_composer_is_recognised_through_the_box_frame		deferred	pane_awaits_input（composer 層）
-crates/am-lifecycle/src/lifecycle/screen.rs	a_composer_with_text_in_it_is_not_awaiting_input		deferred	pane_awaits_input（composer 層）
-crates/am-lifecycle/src/lifecycle/screen.rs	live_activity_surfaces_the_spinner_when_there_is_no_text		deferred	live_activity／live_reply（lifecycle）未移植
-crates/am-lifecycle/src/lifecycle/screen.rs	live_reply_still_wins_once_there_is_output		deferred	live_reply（lifecycle）未移植
-crates/am-lifecycle/src/lifecycle/screen.rs	live_activity_takes_the_last_row_and_is_capped		deferred	live_activity（lifecycle）未移植
-crates/am-lifecycle/src/lifecycle/screen.rs	live_activity_reads_grok_event_rows		deferred	live_activity（lifecycle）未移植
-crates/am-lifecycle/src/lifecycle/screen.rs	live_activity_reads_agy_spinner_row_and_background_tasks		deferred	live_activity（lifecycle）未移植
-crates/am-lifecycle/src/lifecycle/screen.rs	live_activity_falls_back_to_agy_running_row		deferred	live_activity（lifecycle）未移植
-crates/am-lifecycle/src/lifecycle/screen.rs	live_activity_for_agy_ignores_rows_before_the_prompt_echo		deferred	live_activity（lifecycle）未移植
-crates/am-lifecycle/src/lifecycle/screen.rs	live_activity_reports_the_real_stuck_frame		deferred	live_activity（lifecycle）未移植
-crates/am-lifecycle/src/lifecycle/screen.rs	live_activity_falls_back_to_shape_for_unknown_glyphs		deferred	live_activity（lifecycle）與 is_activity_shape 測試未移植
-crates/am-lifecycle/src/lifecycle/screen.rs	activity_shape_ignores_prose		deferred	is_activity_shape 屬 capture 層（Go capture.IsActivityShape 已有，測試待補）
-crates/am-lifecycle/src/lifecycle/screen.rs	live_activity_ignores_the_previous_turn		deferred	live_activity（lifecycle）未移植
-crates/am-lifecycle/src/lifecycle/screen.rs	grok_decor_strip_keeps_prose_times		deferred	composer.StripGrokDecor 測試（composer 層）
+crates/am-lifecycle/src/lifecycle/screen.rs	strip_echoed_prompt_keeps_a_real_reply		deferred	接手 #2468（P3-2p）：strip_echoed_prompt（lifecycle）未移植
+crates/am-lifecycle/src/lifecycle/screen.rs	a_prompt_shredded_one_glyph_per_line_is_still_recognised_as_the_echo		deferred	接手 #2468（P3-2p）：strip_echoed_prompt（lifecycle）未移植
+crates/am-lifecycle/src/lifecycle/screen.rs	the_squashed_strip_does_not_eat_a_reply_that_merely_starts_alike		deferred	接手 #2468（P3-2p）：strip_echoed_prompt（lifecycle）未移植
+crates/am-lifecycle/src/lifecycle/screen.rs	shredded_output_is_recognised		deferred	接手 #2468（P3-2p）：is_shredded（lifecycle）未移植
+crates/am-lifecycle/src/lifecycle/screen.rs	strip_echoed_prompt_leaves_a_partial_match_alone		deferred	接手 #2468（P3-2p）：strip_echoed_prompt（lifecycle）未移植
+crates/am-lifecycle/src/lifecycle/screen.rs	a_pane_too_narrow_to_read_is_recognised		deferred	接手 #2468（P3-2p）：is_shredded（lifecycle）未移植
+crates/am-lifecycle/src/lifecycle/screen.rs	an_empty_composer_is_recognised_through_the_box_frame	TestAnEmptyComposerIsRecognisedThroughTheBoxFrame	ported	composer/rust_screen_compat_test.go
+crates/am-lifecycle/src/lifecycle/screen.rs	a_composer_with_text_in_it_is_not_awaiting_input	TestAComposerWithTextInItIsNotAwaitingInput	ported	composer/rust_screen_compat_test.go
+crates/am-lifecycle/src/lifecycle/screen.rs	live_activity_surfaces_the_spinner_when_there_is_no_text		deferred	接手 #2468（P3-2p）：live_activity／live_reply（lifecycle）未移植
+crates/am-lifecycle/src/lifecycle/screen.rs	live_reply_still_wins_once_there_is_output		deferred	接手 #2468（P3-2p）：live_reply（lifecycle）未移植
+crates/am-lifecycle/src/lifecycle/screen.rs	live_activity_takes_the_last_row_and_is_capped		deferred	接手 #2468（P3-2p）：live_activity（lifecycle）未移植
+crates/am-lifecycle/src/lifecycle/screen.rs	live_activity_reads_grok_event_rows		deferred	接手 #2468（P3-2p）：live_activity（lifecycle）未移植
+crates/am-lifecycle/src/lifecycle/screen.rs	live_activity_reads_agy_spinner_row_and_background_tasks		deferred	接手 #2468（P3-2p）：live_activity（lifecycle）未移植
+crates/am-lifecycle/src/lifecycle/screen.rs	live_activity_falls_back_to_agy_running_row		deferred	接手 #2468（P3-2p）：live_activity（lifecycle）未移植
+crates/am-lifecycle/src/lifecycle/screen.rs	live_activity_for_agy_ignores_rows_before_the_prompt_echo		deferred	接手 #2468（P3-2p）：live_activity（lifecycle）未移植
+crates/am-lifecycle/src/lifecycle/screen.rs	live_activity_reports_the_real_stuck_frame		deferred	接手 #2468（P3-2p）：live_activity（lifecycle）未移植
+crates/am-lifecycle/src/lifecycle/screen.rs	live_activity_falls_back_to_shape_for_unknown_glyphs		deferred	接手 #2468（P3-2p）：live_activity（lifecycle）與 is_activity_shape 測試未移植
+crates/am-lifecycle/src/lifecycle/screen.rs	activity_shape_ignores_prose	TestActivityShapeIgnoresProse	ported	capture/capture_test.go
+crates/am-lifecycle/src/lifecycle/screen.rs	live_activity_ignores_the_previous_turn		deferred	接手 #2468（P3-2p）：live_activity（lifecycle）未移植
+crates/am-lifecycle/src/lifecycle/screen.rs	grok_decor_strip_keeps_prose_times	TestGrokDecorStripKeepsProseTimes	ported	composer/rust_screen_compat_test.go
 crates/am-lifecycle/src/lifecycle/screen.rs	last_prompt_echo_text_reads_what_the_user_typed	TestLastPromptEchoTextReadsWhatTheUserTyped	ported	
-crates/am-lifecycle/src/lifecycle/screen.rs	the_grok_opt_in_banner_is_not_content		deferred	live_reply／pane_awaits_input（lifecycle／composer）未移植
-crates/am-lifecycle/src/lifecycle/screen.rs	a_pane_that_never_rendered_anything_gets_a_longer_grace		deferred	idle_threshold（lifecycle）未移植
+crates/am-lifecycle/src/lifecycle/screen.rs	the_grok_opt_in_banner_is_not_content		deferred	接手 #2468（P3-2p）：live_reply／pane_awaits_input（lifecycle／composer）未移植
+crates/am-lifecycle/src/lifecycle/screen.rs	a_pane_that_never_rendered_anything_gets_a_longer_grace	TestAPaneThatNeverRenderedAnythingGetsALongerGrace	ported	lifecycle/poller/screen_port_test.go（poller.IdleThreshold）
 crates/am-lifecycle/src/lifecycle/screen.rs	last_prompt_echo_text_takes_the_wrapped_continuation	TestLastPromptEchoTextTakesTheWrappedContinuation	ported	
 crates/am-lifecycle/src/lifecycle/screen.rs	a_short_echo_row_has_no_continuation	TestAShortEchoRowHasNoContinuation	ported	
 crates/am-lifecycle/src/lifecycle/screen.rs	echo_continuation_stops_at_anything_that_is_not_the_same_sentence	TestEchoContinuationStopsAtAnythingThatIsNotTheSameSentence	ported	
@@ -101,11 +101,11 @@ crates/am-lifecycle/src/lifecycle/screen.rs	last_prompt_echo_text_is_none_withou
 crates/am-lifecycle/src/lifecycle/screen.rs	the_completion_line_is_recognised_and_nothing_else_is	TestCodexCompletionLineIsRecognisedAndNothingElseIs	ported	
 crates/am-lifecycle/src/lifecycle/screen.rs	non_ascii_codex_duration_tokens_are_rejected_without_panicking	TestNonASCIICodexDurationsAreRejected	ported	Go 無 panic 路徑，改為只斷言回 false
 crates/am-lifecycle/src/lifecycle/screen.rs	non_ascii_codex_completion_durations_are_rejected_without_panicking	TestNonASCIICodexDurationsAreRejected	ported	同上
-crates/am-lifecycle/src/lifecycle/screen.rs	non_ascii_codex_working_elapsed_tokens_do_not_panic_the_busy_check		deferred	pane_still_busy（lifecycle）未移植
+crates/am-lifecycle/src/lifecycle/screen.rs	non_ascii_codex_working_elapsed_tokens_do_not_panic_the_busy_check		deferred	接手 #2468（P3-2p）：pane_still_busy（lifecycle）未移植
 crates/am-lifecycle/src/lifecycle/screen.rs	the_real_finished_screen_does_not_keep_the_completion_line_in_the_reply	TestCodexFinishedScreenDoesNotKeepTheCompletionLine	ported	
 crates/am-lifecycle/src/lifecycle/screen.rs	a_reply_line_that_only_looks_like_a_completion_line_is_kept	TestAReplyLineThatOnlyLooksLikeACompletionLineIsKept	ported	
-crates/am-lifecycle/src/lifecycle/screen.rs	a_status_row_is_busy_on_the_real_working_screens		deferred	pane_still_busy（lifecycle）未移植
-crates/am-lifecycle/src/lifecycle/screen.rs	box_state_on_real_0155_screens_is_empty_not_unready		deferred	box_state（composer 層）；需 0.155 ansi fixture
+crates/am-lifecycle/src/lifecycle/screen.rs	a_status_row_is_busy_on_the_real_working_screens		deferred	接手 #2468（P3-2p）：pane_still_busy（lifecycle）未移植
+crates/am-lifecycle/src/lifecycle/screen.rs	box_state_on_real_0155_screens_is_empty_not_unready	TestBoxStateOnReal0155ScreensIsEmptyNotUnready	ported	composer/testdata/codex-0.155-*.ansi
 crates/am-lifecycle/src/lifecycle/screen.rs	the_status_line_and_the_composer_are_read_as_before		deferred	codex_live parse_status_line／quota 未移植
 crates/am-lifecycle/src/lifecycle/screen.rs	the_0157_inline_startup_frame_is_readable_but_not_a_turn	TestCodex0157StartupFrameIsNotATurn	partial	clean／extract／echo 已轉譯；parse_running_version（codex_update）與 pane_still_busy 未移植
 crates/am-lifecycle/src/lifecycle/screen.rs	the_security_setup_banner_is_not_the_reply_or_the_echo	TestBannerUntouchedOnWideAndNarrowPanes	partial	extract／echo／clean 已轉譯（寬、窄）；live_reply、pane_still_busy 與 ANSI 去除版本未移植
@@ -129,8 +129,8 @@ crates/am-lifecycle/src/lifecycle/screen.rs	a_multi_line_prompt_matches_on_its_f
 crates/am-lifecycle/src/lifecycle/screen.rs	no_echo_or_no_sent_match_is_none	TestNoEchoOrNoSentMatchIsNone	ported	
 crates/am-lifecycle/src/lifecycle/screen.rs	the_fingerprint_is_short_and_not_the_text	TestTheFingerprintIsShortAndNotTheText	ported	
 crates/am-lifecycle/src/lifecycle/screen.rs	a_survey_alone_stores_no_reply	TestClaudeSurveyAloneStoresNoReplyInCleanScreen	partial	clean 已轉譯；extract(claude) 與 screen_reply 需 PARSER／poller
-crates/am-lifecycle/src/lifecycle/screen.rs	a_reply_above_the_survey_keeps_only_the_reply		deferred	extract(claude) 需 PARSER
-crates/am-lifecycle/src/lifecycle/screen.rs	a_quoted_survey_inside_a_reply_is_kept		deferred	extract(claude) 需 PARSER
+crates/am-lifecycle/src/lifecycle/screen.rs	a_reply_above_the_survey_keeps_only_the_reply		deferred	需 claude capture parser（尚未移植、未排單）：extract(claude) 需 PARSER
+crates/am-lifecycle/src/lifecycle/screen.rs	a_quoted_survey_inside_a_reply_is_kept		deferred	需 claude capture parser（尚未移植、未排單）：extract(claude) 需 PARSER
 crates/am-lifecycle/src/lifecycle/screen.rs	exact_and_whitespace_matches	TestExactAndWhitespaceMatches	ported	
 crates/am-lifecycle/src/lifecycle/screen.rs	markdown_stripped_matches	TestMarkdownStrippedMatches	ported	
 crates/am-lifecycle/src/lifecycle/screen.rs	partial_scroll_substring_matches	TestPartialScrollSubstringMatches	ported	
