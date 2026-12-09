@@ -89,15 +89,65 @@ func TestSpeedFollowsTheFastFlagAndModelIsTheOptionsModel(t *testing.T) {
 	}
 }
 
-func TestWithPreviousResponseDoesNotMutateTheOriginal(t *testing.T) {
+func TestCallerInputChangesDoNotReachTheEnvelope(t *testing.T) {
+	content := map[string]any{"type": "text", "text": "hi"}
+	system := map[string]any{"type": "text", "text": "sys"}
+	messages := []Message{{Role: "user", Content: []any{content}}}
+	env, err := NewRequestEnvelope(DefaultOptions(), system, messages)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wire0 := env.Wire()
+	hash0 := env.Hash()
+
+	content["text"] = "changed"
+	system["text"] = "changed"
+	messages[0].Role = "assistant"
+	messages[0].Content.([]any)[0] = "replaced"
+
+	if string(env.Wire()) != string(wire0) {
+		t.Fatal("wire changed after the caller mutated its inputs")
+	}
+	if env.Hash() != hash0 {
+		t.Fatal("hash changed after the caller mutated its inputs")
+	}
+}
+
+func TestBodyIsAFreshCopyAndCannotReachTheEnvelope(t *testing.T) {
 	env, err := NewRequestEnvelope(DefaultOptions(), "system", quoteMessages())
 	if err != nil {
 		t.Fatal(err)
 	}
-	prev := Response{ID: "msg_1"}
-	next := env.WithPreviousResponse(&prev)
-	if env.PreviousResponse() != nil || next.PreviousResponse() == nil {
-		t.Fatal("WithPreviousResponse must return a new envelope and leave the original alone")
+	wire0 := env.Wire()
+	hash0 := env.Hash()
+
+	first, err := env.Body()
+	if err != nil {
+		t.Fatal(err)
+	}
+	first["model"] = "tampered"
+	first["messages"] = nil
+	first["tools"].([]any)[0] = "tampered"
+	first["injected"] = true
+
+	second, err := env.Body()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if second["model"] != DefaultOptions().Model {
+		t.Fatalf("model = %v, want the original", second["model"])
+	}
+	if _, ok := second["injected"]; ok {
+		t.Fatal("a mutation of Body() leaked into a later Body()")
+	}
+	if string(env.Wire()) != string(wire0) || env.Hash() != hash0 {
+		t.Fatal("mutating Body() changed the wire or hash")
+	}
+
+	w := env.Wire()
+	w[0] = 'X'
+	if string(env.Wire()) != string(wire0) {
+		t.Fatal("mutating the Wire() slice changed the envelope")
 	}
 }
 
