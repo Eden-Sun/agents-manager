@@ -1512,7 +1512,7 @@ claude 的 spinner／`extract_reply` 斷言（7 條）待 claude capture parser 
 | `CodexCwdPrompt.AnswerIfShown` | `codex_cwd_prompt::answer_if_shown` | P3-2l 之後的 codex 單（按鍵＋兩次讀畫面比對） |
 | `CodexNotices.ObserveHookReview`、`ObserveBanner` | `observe_codex_hook_review`、`codex_banner::observe`（含通知與 push） | 接線單（`ScreenServices` 實作） |
 
-時間走 `ports.Clock`（unreadable 重讀 1.6 秒、每 200 毫秒一次）。Rust `pane_settle` 的測試縮短在 Go 由測試時鐘取代。`PlanDelivery` 回 `(Plan, *Delivered)`：拒絕時 `Plan` 為零值（`Kind` 0 是 `PlanAgentPrompt`，呼叫端必須先看 `*Delivered`）。Rust 的 anyhow 錯誤路徑在該函式內不存在，Go 不回 error。
+時間走 `ports.Clock`（unreadable 重讀 1.6 秒、每 200 毫秒一次）。Rust `pane_settle` 的測試縮短在 Go 由測試時鐘取代。`PlanDelivery` 回 `(Plan, *Delivered)`：拒絕時 `Plan` 為零值（`Kind` 為 `PlanNone`，不是 `PlanAgentPrompt`，呼叫端誤用也不會送出）。Rust 的 anyhow 錯誤路徑在該函式內不存在，Go 不回 error。
 Rust 對應的整合測試在 `lifecycle_tests/delivery.rs`（24 條，標 DEFERRED 到 `deliver_prompt` 段）；本段測試為 Go 自寫（fake 介面），涵蓋 nil fail-closed、各 NotAttempted 原因、AgentPrompt 與 Type 分流、transcript 路徑被拒後退回回音列、unreadable 重讀。
 
 段二後續（依序）：`type_text`／`press_submit`／`confirm_submitted`／`deliver_prompt`、`composer_draft`、`agy_insert` 其餘、`evidence`、2p `late_proof`、2p 非阻擋三項。
