@@ -1830,3 +1830,96 @@ func TestAnOldSteeredSentenceTypedAgainMinutesLaterIsNotMoved(t *testing.T) {
 		t.Fatal("three minutes after the end is not the same steer")
 	}
 }
+
+type afterTurnBodies struct {
+	Host
+	bodies *[]hookrecv.HookBody
+}
+
+func (h afterTurnBodies) AfterTurnEnd(ctx context.Context, body hookrecv.HookBody, run *string, turn string) error {
+	*h.bodies = append(*h.bodies, body)
+	return h.Host.AfterTurnEnd(ctx, body, run, turn)
+}
+
+func afterTurnCalls(e env) []string {
+	var out []string
+	for _, c := range e.log.all() {
+		if strings.HasPrefix(c, "after_turn_end ") {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+func TestAFinishedAskOfAStopLandsOnceAfterTurnEndRunsOncePerAcceptedStop(t *testing.T) {
+	e := setup(t)
+	e.sql("INSERT INTO turns (id, conversation_id, run_id, origin, status, delivery, created_at) VALUES ('ext','cc','rc','external','in_flight','ok',?)", e.ago(time.Minute))
+	stop := `{"hook_event_name":"Stop","session_id":"s-ask","prompt_id":"p-ask","last_assistant_message":"好"}`
+	e.send("c", "claude", stop)
+	e.send("c", "claude", stop)
+	if got := afterTurnCalls(e); !slices.Equal(got, []string{"after_turn_end rc ext"}) {
+		t.Fatal("the accepted Stop runs the post-turn step once; a replay does not", got)
+	}
+}
+
+func TestAnAskAnsweredInAnExternalTurnIsPassedToTheTurnThatStopOpened(t *testing.T) {
+	e := setup(t)
+	e.sql("UPDATE turns SET status='completed', completed_at=? WHERE id='old'", e.ago(10*time.Minute))
+	e.sql("INSERT INTO turns (id, conversation_id, run_id, origin, status, delivery, created_at, completed_at) VALUES ('old','cc','rc','web','completed','ok',?,?)", e.ago(10*time.Minute), e.ago(10*time.Minute))
+	var bodies []hookrecv.HookBody
+	e.p.Host = afterTurnBodies{Host: e.p.Host, bodies: &bodies}
+	e.send("c", "claude", `{"hook_event_name":"Stop","session_id":"s-ask","prompt_id":"p-ask","last_assistant_message":"好"}`)
+	opened := e.one("SELECT id FROM turns WHERE conversation_id='cc' AND origin='external' ORDER BY created_at DESC, rowid DESC LIMIT 1")
+	if opened == "old" || opened == "" {
+		t.Fatal("the Stop opened a new external turn", opened)
+	}
+	if got := afterTurnCalls(e); !slices.Equal(got, []string{"after_turn_end rc " + opened}) {
+		t.Fatal("the post-turn step is given the turn the Stop opened", got)
+	}
+	if len(bodies) != 1 {
+		t.Fatal("the body reaches the post-turn step", len(bodies))
+	}
+}
+
+func TestAPostToolUseWithNoTurnInFlightDoesNotPinTheQuestionToAnOldTurn(t *testing.T) {
+	e := setup(t)
+	e.sql("UPDATE turns SET status='completed', completed_at=? WHERE id='old'", e.ago(10*time.Minute))
+	e.sql("INSERT INTO turns (id, conversation_id, run_id, origin, status, delivery, created_at, completed_at) VALUES ('old','cc','rc','web','completed','ok',?,?)", e.ago(10*time.Minute), e.ago(10*time.Minute))
+	qs := `[{"question":"要不要？","header":"確認","options":[]}]`
+	e.send("c", "claude", `{"hook_event_name":"PostToolUse","tool_name":"AskUserQuestion","tool_use_id":"external-tool-use","tool_input":{"questions":`+qs+`},"tool_response":{"answers":{"要不要？":"要"}}}`)
+	if e.one("SELECT COUNT(*) FROM messages WHERE id LIKE 'ask:%' AND turn_id='old'") != "0" || len(afterTurnCalls(e)) != 0 {
+		t.Fatal("with no turn in flight the answer is not pinned to the old turn yet", afterTurnCalls(e))
+	}
+	e.send("c", "claude", `{"hook_event_name":"Stop","session_id":"s-ask","prompt_id":"p-ask","last_assistant_message":"好"}`)
+	opened := e.one("SELECT id FROM turns WHERE conversation_id='cc' AND origin='external' ORDER BY created_at DESC, rowid DESC LIMIT 1")
+	if got := afterTurnCalls(e); !slices.Equal(got, []string{"after_turn_end rc " + opened}) {
+		t.Fatal("the Stop's post-turn step gets the external turn", got)
+	}
+}
+
+func TestAnAskCarriedByAStopIsHandedToThePostTurnStep(t *testing.T) {
+	e := setup(t)
+	e.host.dir = t.TempDir()
+	e.sql("INSERT INTO turns (id, conversation_id, run_id, origin, status, delivery, created_at) VALUES ('t1','cc','rc','web','in_flight','ok',?)", e.ago(time.Minute))
+	qs := `[{"question":"拋單怎麼處理？","header":"拋單倉庫","options":[]}]`
+	e.sql("INSERT INTO messages (id, conversation_id, turn_id, role, content, source, created_at) VALUES ('p1','cc','t1','user','做 WA 流程','web',?)", e.ago(time.Minute))
+	e.send("c", "claude", `{"hook_event_name":"PostToolUse","tool_name":"AskUserQuestion","tool_use_id":"t1","tool_input":{"questions":`+qs+`},"tool_response":{"answers":{"拋單怎麼處理？":"拿掉拋單"}}}`)
+	e.send("c", "claude", `{"hook_event_name":"PostToolUse","tool_name":"AskUserQuestion","tool_use_id":"t1","tool_input":{"questions":`+qs+`},"tool_response":{"answers":{"拋單怎麼處理？":"拿掉拋單"}}}`)
+	if e.one("SELECT COUNT(*) FROM messages WHERE id LIKE 'ask:%'") != "1" {
+		t.Fatal("a live PostToolUse answer is recorded once, without a transcript")
+	}
+	e.send("c", "claude", `{"hook_event_name":"PostToolUse","tool_name":"AskUserQuestion","tool_use_id":"t9","tool_input":{"questions":`+qs+`},"tool_response":"something claude changed"}`)
+	if e.one("SELECT COUNT(*) FROM messages WHERE id LIKE 'ask:%'") != "1" {
+		t.Fatal("an unreadable answer is not recorded")
+	}
+	var bodies []hookrecv.HookBody
+	e.p.Host = afterTurnBodies{Host: e.p.Host, bodies: &bodies}
+	e.send("c", "claude", `{"hook_event_name":"Stop","session_id":"s-carry","prompt_id":"p-carry","transcript_path":"/Users/me/none.jsonl","last_assistant_message":"好","agm_asks":[{"id":"t1","at":"2026-10-14T08:35:43Z","items":[{"header":"拋單倉庫","question":"拋單怎麼處理？","answer":"拿掉拋單"}]},{"id":"t9","at":"2026-10-14T08:35:43Z","items":[{"question":"要不要？","answer":null}]}]}`)
+	if len(bodies) != 1 {
+		t.Fatal("the Stop reaches the post-turn step", len(bodies))
+	}
+	carried, ok := bodies[0].Payload.(map[string]any)["agm_asks"].([]any)
+	if !ok || len(carried) != 2 {
+		t.Fatal("the carried asks are passed through to the post-turn step", bodies[0].Payload)
+	}
+}
