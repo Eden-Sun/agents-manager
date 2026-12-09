@@ -58,6 +58,10 @@ var ErrWriteTxBudget = errors.New("寫入交易超過時間上限")
 
 type writeTxBudgetKey struct{}
 
+func WithWriteTxBudget(ctx context.Context, d time.Duration) context.Context {
+	return context.WithValue(ctx, writeTxBudgetKey{}, d)
+}
+
 func writeTxBudgetOf(ctx context.Context) time.Duration {
 	if d, ok := ctx.Value(writeTxBudgetKey{}).(time.Duration); ok {
 		return d

@@ -161,7 +161,7 @@ func TestSQLiteCodeReturnsThePrimaryCodeAndKeepsTheExtendedOne(t *testing.T) {
 	t.Parallel()
 	dir := makeDataDir(t, schemaguard.PinnedVersion)
 	rw := openRWForTest(t, dir)
-	ctx := context.Background()
+	ctx := testContext()
 	if _, err := rw.ExecContext(ctx, "INSERT INTO quota_cache (key, quota_json, updated_at) VALUES ('dup', '{}', 't')"); err != nil {
 		t.Fatal(err)
 	}
@@ -181,7 +181,7 @@ type writeEdge struct {
 }
 
 func schemaWriteHoles(db *sql.DB, forbidden map[string]bool) ([]string, error) {
-	ctx := context.Background()
+	ctx := testContext()
 	tables, err := queryStrings(ctx, db, "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name")
 	if err != nil {
 		return nil, err
@@ -345,10 +345,10 @@ func TestSlowWriteTxFailsAtTheBudgetAndCommitsNothing(t *testing.T) {
 	t.Parallel()
 	dir := makeDataDir(t, schemaguard.PinnedVersion)
 	rw := openRWForTest(t, dir)
-	ctx := context.WithValue(context.Background(), writeTxBudgetKey{}, 50*time.Millisecond)
+	ctx := context.WithValue(testContext(), writeTxBudgetKey{}, 50*time.Millisecond)
 	err := WithWriteTx(ctx, rw, func(tx *sql.Tx) error {
 		time.Sleep(300 * time.Millisecond)
-		_, err := tx.ExecContext(context.Background(), "INSERT INTO quota_cache (key, quota_json, updated_at) VALUES ('slow', '{}', 't')")
+		_, err := tx.ExecContext(testContext(), "INSERT INTO quota_cache (key, quota_json, updated_at) VALUES ('slow', '{}', 't')")
 		return err
 	})
 	if !errors.Is(err, ErrWriteTxBudget) {
@@ -363,7 +363,7 @@ func TestWithWriteTxRunsAfterCommitActionsOnlyOnSuccess(t *testing.T) {
 	t.Parallel()
 	dir := makeDataDir(t, schemaguard.PinnedVersion)
 	rw := openRWForTest(t, dir)
-	ctx := context.Background()
+	ctx := testContext()
 	var seen int
 	err := WithWriteTx(ctx, rw, func(tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, "INSERT INTO quota_cache (key, quota_json, updated_at) VALUES ('ok', '{}', 't')")

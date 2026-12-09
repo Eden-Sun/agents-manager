@@ -8,11 +8,18 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/schemaguard"
 )
 
 var pinnedTemplatePath string
+
+const testWriteTxBudget = 30 * time.Second
+
+func testContext() context.Context {
+	return WithWriteTxBudget(context.Background(), testWriteTxBudget)
+}
 
 func TestMain(m *testing.M) {
 	dir, err := os.MkdirTemp("", "agm-db-template-")
@@ -168,7 +175,7 @@ func TestEveryPooledConnectionHasTheReadOnlyPragmas(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	ctx := context.Background()
+	ctx := testContext()
 	conns := make([]*sql.Conn, 0, maxOpenConns)
 	defer func() {
 		for _, c := range conns {
@@ -209,7 +216,7 @@ func TestReadsSucceedWhileAWriterHoldsATransaction(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer rw.Close()
-	ctx := context.Background()
+	ctx := testContext()
 	tx, err := rw.BeginTx(ctx, nil)
 	if err != nil {
 		t.Fatal(err)

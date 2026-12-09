@@ -82,7 +82,7 @@ func TestIsoInIsOffsetFromNowInTheNowFormat(t *testing.T) {
 
 func TestStuckClaudeAPIBotsDetectsEachReason(t *testing.T) {
 	t.Parallel()
-	ctx := context.Background()
+	ctx := testContext()
 	cs := apiStore(t)
 	f := apiFence()
 	if err := APIBotCreate(ctx, cs, f, apiCheckpoint(t, false)); err != nil {
@@ -125,7 +125,7 @@ func TestStuckClaudeAPIBotsDetectsEachReason(t *testing.T) {
 
 func TestStuckClaudeAPIBotsQueryFailures(t *testing.T) {
 	t.Parallel()
-	ctx := context.Background()
+	ctx := testContext()
 	past, future := "1970-01-01T00:00:00.000Z", "2100-01-01T00:00:00.000Z"
 
 	t.Run("bots_query_error_returns_error", func(t *testing.T) {

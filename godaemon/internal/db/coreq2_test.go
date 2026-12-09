@@ -50,7 +50,7 @@ func TestActiveRunsAndInFlightTurnFollowTheStateFilters(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ctx := context.Background()
+	ctx := testContext()
 	err = cs.Write(ctx, func(q CoreConn) error {
 		seedCoreq2Bots(ctx, t, q)
 		insertRun(ctx, t, q, "r1", "b1", "running")
@@ -95,7 +95,7 @@ func TestQueuedTurnOrdersUserThenRelayThenDaemon(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ctx := context.Background()
+	ctx := testContext()
 	err = cs.Write(ctx, func(q CoreConn) error {
 		seedCoreq2Bots(ctx, t, q)
 		insertTurn(ctx, t, q, "d-early", "c1", "queued", "daemon", "t0", nil)
@@ -130,7 +130,7 @@ func TestQueuedTurnForBotJoinsThroughConversations(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ctx := context.Background()
+	ctx := testContext()
 	err = cs.Write(ctx, func(q CoreConn) error {
 		seedCoreq2Bots(ctx, t, q)
 		insertTurn(ctx, t, q, "other-bot", "c2", "queued", "user", "t0", nil)
@@ -159,7 +159,7 @@ func TestShareQueriesReadSharedBots(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ctx := context.Background()
+	ctx := testContext()
 	err = cs.Write(ctx, func(q CoreConn) error {
 		seedCoreq2Bots(ctx, t, q)
 		for _, row := range []struct{ bot, profile, ws string }{{"b1", "restricted", "/ws/r"}, {"b2", "trusted", "/ws/t"}} {
@@ -206,7 +206,7 @@ func TestProjectByIDReadsTheRowOrNil(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ctx := context.Background()
+	ctx := testContext()
 	err = cs.Write(ctx, func(q CoreConn) error {
 		seedCoreq2Bots(ctx, t, q)
 		p, err := ProjectByID(ctx, q, "p1")

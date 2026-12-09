@@ -3,7 +3,6 @@ package db
 import (
 	"bufio"
 	"bytes"
-	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -106,7 +105,7 @@ func TestRWPoolHasOneConnectionWithTheWritePragmas(t *testing.T) {
 	if got := rw.Stats().MaxOpenConnections; got != maxWriteConns {
 		t.Fatalf("MaxOpenConnections = %d, want %d", got, maxWriteConns)
 	}
-	ctx := context.Background()
+	ctx := testContext()
 	c, err := rw.Conn(ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -134,7 +133,7 @@ func TestForbiddenTablesRejectEveryWrite(t *testing.T) {
 	t.Parallel()
 	dir := makeDataDir(t, schemaguard.PinnedVersion)
 	rw := openRWForTest(t, dir)
-	ctx := context.Background()
+	ctx := testContext()
 	for table := range forbiddenWriteTables {
 		for _, stmt := range []string{
 			"DELETE FROM " + table,
@@ -157,7 +156,7 @@ func TestDDLAndWritePragmasAreRefused(t *testing.T) {
 	t.Parallel()
 	dir := makeDataDir(t, schemaguard.PinnedVersion)
 	rw := openRWForTest(t, dir)
-	ctx := context.Background()
+	ctx := testContext()
 	for _, stmt := range []string{
 		"CREATE TABLE probe (a INTEGER)",
 		"CREATE INDEX probe_idx ON quota_cache (updated_at)",
@@ -183,7 +182,7 @@ func TestAllowedWriteCommitsAndRollbackDiscards(t *testing.T) {
 	t.Parallel()
 	dir := makeDataDir(t, schemaguard.PinnedVersion)
 	rw := openRWForTest(t, dir)
-	ctx := context.Background()
+	ctx := testContext()
 	if _, err := rw.ExecContext(ctx, "INSERT INTO quota_cache (key, quota_json, updated_at) VALUES ('kept', '{}', 't')"); err != nil {
 		t.Fatal(err)
 	}
@@ -220,7 +219,7 @@ func TestWriterCommitsAreVisibleToTheReadOnlyPool(t *testing.T) {
 	}
 	defer ro.Close()
 	rw := openRWForTest(t, dir)
-	ctx := context.Background()
+	ctx := testContext()
 	if err := WithWriteTx(ctx, rw, func(tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, "INSERT INTO quota_cache (key, quota_json, updated_at) VALUES ('seen', '{}', 't')")
 		return err
@@ -264,7 +263,7 @@ func (r *writerResult) add(err error, d time.Duration) {
 
 func runGoWriter(rw *sql.DB, id int, until time.Time) writerResult {
 	var r writerResult
-	ctx := context.Background()
+	ctx := testContext()
 	for i := 0; time.Now().Before(until); i++ {
 		key := fmt.Sprintf("go-%d-%d", id, i)
 		began := time.Now()
