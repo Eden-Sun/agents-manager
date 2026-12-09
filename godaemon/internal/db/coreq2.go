@@ -138,3 +138,7 @@ func scalarString(ctx context.Context, q CoreConn, stmt string, args ...any) (*s
 	}
 	return &s, nil
 }
+
+func CodexBots(ctx context.Context, q CoreConn) ([]Bot, error) {
+	return queryRecords[Bot](ctx, q, "SELECT "+columnsOf[Bot]("")+" FROM bots WHERE kind = 'codex' AND deleted_at IS NULL")
+}

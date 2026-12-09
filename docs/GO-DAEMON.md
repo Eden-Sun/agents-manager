@@ -1170,10 +1170,32 @@ Rust 測試（`am-base` 的 `models.daemon-tests-tests.rs` 與 `runners/models.r
 第三段仍未做（擋在哪寫明）：
 
 - `quota::try_limit_hit_for_bot`、`limit_hits_for_bots`、`limit_hit_for_bot`：擋在 **owed 撞限**（`app_ports_r2a9::owed_limit_hit`，turn_error 欠單）尚未移植。`PickLimitHit` 已在，缺欠單來源就不能判定（不得以 `None` 代替）。
-- `quota::clear_limit_hit_for_bot`、`clear_limit_hit_for_bot_if_older_than`：擋在 **webpush**（`clear_quota_push`）尚未移植。Store 清除與 `judge.NoteCleared` 已在，補 webpush 後才能照 Rust 的副作用順序接上。
+- `quota::clear_limit_hit_for_bot`、`clear_limit_hit_for_bot_if_older_than`：已於第四段移植（webpush 的 `ClearQuota` 已在）。
 - `quota::refresh_codex_from_panes`：擋在 **codex 狀態列解析**（`codex_live::parse_status_quota`、`record_footer_from_screen`）尚未移植；herdr `pane_read` 的 session 來源（run 欄位）也待接。hosts fence（`hostauth`）已在。
 - `quota::refresh_codex`、`refresh_codex_identities`、`spawn_codex_poller`：擋在 **codex RPC**（`runners::models::codex_rpc`／`codex_rpc_in`，`account/rateLimits/read`）Go 尚無。依指示應只做到介面，本段未加：沒有實作的介面只會是死碼，留待 RPC 單一起設計。
 - `reset_credit_expiry::spawn_ticker` 的正式接線（以 `InboxCreditAlerts` 與 DB 快照啟動）：本段只提供元件，daemon 啟動路徑未接。
+
+### P3-4k 第四段：清撞限、停工名單、本機到期日讀取（同套件）
+
+| Rust | Go | 說明 |
+|---|---|---|
+| `quota::clear_limit_hit_for_bot` | `ClearLimitHitForBot`（`limits_clear.go`） | 讀主機與執行中身份（`BotHost`、`BillingIdentity`）→ `Store.ClearLimitHit` → webpush `ClearQuota(key)` → `judge.NoteCleared`，順序同 Rust；讀失敗回錯且什麼都不清 |
+| `quota::clear_limit_hit_for_bot_if_older_than` | `ClearLimitHitForBotIfOlderThan` | 只有真的清掉才推播、通知 judge；回 `(bool, error)` |
+| `reset_credit::held_codex_bots` | `HeldCodexBots`（`resetcredit_held.go`）＋ `db.CodexBots` | `quota_hold` 排隊回合（DB）與行程內 `RecentlyHeld` 合併；已刪除的 bot 排除 |
+| `claude_login_expiry::read_local_expiry` | `ReadLocalExpiry`（`claudeexpiry_local.go`） | 經 `ports.LocalFS.ReadFile`；非 UTF-8 視為無值（對齊 `read_to_string` 失敗） |
+
+已知差異：
+
+- `HeldCodexBots`：DB 讀取失敗時 Rust 仍回行程內記憶的停工 bot（並記 warn）；Go 直接回錯，由呼叫端決定。
+- `ClearLimitHitForBot`：撞限已清、judge 通知失敗時回 error，清除結果保留（Rust 的 `note_cleared` 內部吞錯）。
+- 以上函式目前只提供元件，尚未接到 daemon 啟動路徑或 runner 迴圈。
+
+未移植（擋在哪寫明）：
+
+- `quota::refresh_host*`、`apply_host_expiry`、`read_remote_accounts`：未做。依賴 hosts fence 的 home、tools 偵測的 claude 身份目錄、webpush 登入到期推播（spawn／clear）與主機到期快取。
+- `held_codex_bots` 接 `annotate_held_bots`（額度格的 `held_bots`）與 `resume_held_bots`（佇列喚醒）：未接。
+- `agy_kickstart::tick_host`、`run_one`、`attempt_once`、`store_reading`、`pane_kick`：未做。依賴 agy 身份探測（tools）、herdr pane 送出、models 快取（`pick_model`）與 webpush 公告。
+- 測試對照：`reports/go-p3-4k-test-mapping.tsv`。
 
 ## P3 turn 狀態轉移與世代圍籬（P3-0o，`internal/lifecycle/{turnctl,fence}`）
 
