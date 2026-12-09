@@ -2,13 +2,15 @@ package schedules
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
+	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/apierr"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/schedcore"
 )
 
 const apiSeed = baseSeed + `
@@ -26,7 +28,7 @@ func newAPI(t *testing.T, seed string) (*API, *Runner, *db.CoreStore, *fakeHost)
 func dailyInput(name, bot, crid string) CreateInput {
 	return CreateInput{
 		ClientRequestID: crid, Name: name, Prompt: "請整理進度", BotID: bot, TZ: "UTC",
-		Spec:   schedcore.Spec{Mode: "daily", Time: "09:00"},
+		Spec:   SpecIn{Mode: "daily", Time: strPtr("09:00")},
 		Notify: "failure", RetryCount: 2, RetryIntervalMins: 1, RetryDeadlineMins: 10080,
 	}
 }
@@ -292,5 +294,125 @@ func TestRebindMovesSchedulesToAnotherDedicatedBot(t *testing.T) {
 		if got := getSched(t, store, id); got.BotID != "b3" || got.Generation != 2 {
 			t.Fatalf("schedule %s not rebound: %+v", id, got)
 		}
+	}
+}
+
+func strPtr(s string) *string { return &s }
+
+func TestCreateFingerprintMatchesRustBytes(t *testing.T) {
+	raw, err := os.ReadFile("testdata/create_fp_rust.tsv")
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := 0
+	for _, line := range strings.Split(strings.TrimRight(string(raw), "\n"), "\n") {
+		in, want, ok := strings.Cut(line, "\t")
+		if !ok {
+			t.Fatalf("bad golden line: %q", line)
+		}
+		c := DefaultCreateInput()
+		if err := json.Unmarshal([]byte(in), &c); err != nil {
+			t.Fatalf("decode %s: %v", in, err)
+		}
+		got, err := createFingerprint(c)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got != want {
+			t.Errorf("fingerprint drift for %s\n got %s\nwant %s", in, got, want)
+		}
+		n++
+	}
+	if n != 6 {
+		t.Fatalf("golden cases = %d", n)
+	}
+}
+
+func TestCreateWithoutRetryFieldsDefaultsToTwoRetriesOneMinuteAndNoDeadline(t *testing.T) {
+	a, _, _, _ := newAPI(t, apiSeed)
+	c := DefaultCreateInput()
+	body := `{"client_request_id":"crid-d","name":"預設","prompt":"x","bot_id":"b2","tz":"UTC","spec":{"mode":"daily","slots":[{"time":"09:00"},{"time":"18:00"}]}}`
+	if err := json.Unmarshal([]byte(body), &c); err != nil {
+		t.Fatal(err)
+	}
+	s, e := a.Create(context.Background(), "p1", c)
+	if e != nil {
+		t.Fatalf("create: %v", e.Body)
+	}
+	if s.RetryCount != 2 || s.RetryIntervalMins != 1 || s.RetryDeadlineMins != 10080 {
+		t.Fatalf("defaults: %d/%d/%d", s.RetryCount, s.RetryIntervalMins, s.RetryDeadlineMins)
+	}
+	v, e := a.View(context.Background(), s.ID)
+	if e != nil || len(v["spec"].(map[string]any)["slots"].([]any)) != 2 {
+		t.Fatalf("two slots must be stored: %v %v", e, v["spec"])
+	}
+}
+
+func TestAnOldScheduleKeepsItsStoredValuesAndItsOldDeadlineStillApplies(t *testing.T) {
+	a, _, store, _ := newAPI(t, apiSeed)
+	s := seedSchedule(t, store, "old")
+	v, e := a.View(context.Background(), s.ID)
+	if e != nil {
+		t.Fatalf("view: %v", e.Body)
+	}
+	if v["retry_count"] != int64(0) || v["retry_interval_mins"] != int64(3) || v["retry_deadline_mins"] != int64(15) {
+		t.Fatalf("stored values changed: %v %v %v", v["retry_count"], v["retry_interval_mins"], v["retry_deadline_mins"])
+	}
+}
+
+func TestRandomWindowMaterializesOnceAndStoresTheNextDrawOnTheFollowingDay(t *testing.T) {
+	_, r, store, _ := newAPI(t, apiSeed)
+	now := time.Now().UTC()
+	lo, hi := now.Add(-time.Minute), now.Add(time.Minute)
+	if lo.Format("2006-01-02") != hi.Format("2006-01-02") {
+		t.Skip("window crosses midnight")
+	}
+	start, end := lo.Format("15:04:05"), hi.Format("15:04:05")
+	s := seedSchedule(t, store, "rw")
+	spec := `{"mode":"daily","time":"` + start + `","slots":[{"time":"` + start + `","label":"","until":"` + end + `"}]}`
+	due := now.Add(-time.Second).Format("2006-01-02T15:04:05.000Z")
+	exec(t, store, "UPDATE schedules SET spec_json = ?, next_due = ? WHERE id = ?", spec, due, s.ID)
+	s.SpecJSON, s.NextDue = spec, &due
+	if err := r.Materialize(context.Background(), *s, db.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if n := scalarInt(t, store, "SELECT COUNT(*) FROM schedule_occurrences WHERE schedule_id = ?", s.ID); n != 1 {
+		t.Fatalf("occurrences = %d", n)
+	}
+	next, err := time.Parse(time.RFC3339Nano, *getSched(t, store, s.ID).NextDue)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !next.After(now.Add(12 * time.Hour)) {
+		t.Fatalf("next draw should be on the following day, got %s", next)
+	}
+}
+
+func TestRandomWindowCreateRejectsBadRangesWithACodeAndStoresTheDraw(t *testing.T) {
+	a, _, store, _ := newAPI(t, apiSeed)
+	bad := dailyInput("壞", "b2", "crid-bad")
+	bad.Spec.Slots = &[]SlotIn{{Time: "09:00", Until: strPtr("08:00")}}
+	_, e := a.Create(context.Background(), "p1", bad)
+	wantStatus(t, e, http.StatusBadRequest)
+	if e.Body["error"] != "slot_range_not_after_start" {
+		t.Fatalf("code = %v", e.Body["error"])
+	}
+	ok := dailyInput("好", "b2", "crid-range")
+	ok.Spec.Slots = &[]SlotIn{{Time: "09:00", Until: strPtr("09:05")}}
+	s, e := a.Create(context.Background(), "p1", ok)
+	if e != nil {
+		t.Fatalf("create: %v", e.Body)
+	}
+	due, err := time.Parse(time.RFC3339Nano, *s.NextDue)
+	if err != nil {
+		t.Fatal(err)
+	}
+	secs := due.UTC().Hour()*3600 + due.UTC().Minute()*60 + due.UTC().Second()
+	if secs < 9*3600 || secs > 9*3600+300 {
+		t.Fatalf("draw outside window: %s", due)
+	}
+	v, e := a.View(context.Background(), s.ID)
+	if e != nil || *getSched(t, store, s.ID).NextDue != *s.NextDue || v["next_due"].(*string) == nil || *v["next_due"].(*string) != *s.NextDue {
+		t.Fatalf("stored draw must be returned unchanged: %v", v["next_due"])
 	}
 }

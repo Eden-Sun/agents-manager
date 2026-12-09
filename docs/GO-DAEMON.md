@@ -16,6 +16,7 @@ Go daemon（`godaemon/`，預設 `127.0.0.1:7791`）擋在 Rust daemon（`--upst
 | `outbox` | `GET /api/bots/{id}/outbox`、`GET`／`DELETE …/outbox/file`、`GET /api/bots/{id}/local-image` | 否 | — |
 | `misc` | `PUT /api/model-mode`、`GET`／`POST /api/fs/dirs`、`GET /api/attachments/{id}` | 否 | — |
 | `rewind` | `POST /api/bots/{id}/rewind` | 是（`messages_rewound`） | P3-5h |
+| `schedules` | `POST /api/projects/{id}/schedules`、`…/schedules/rebind`、`PATCH`／`DELETE /api/schedules/{id}`、`POST /api/schedules/{id}/run` | 是（`schedules_changed`、`schedule_notice`） | 待定（本段未查 Rust 版本） |
 
 接線由 `cmd/agents-managerd-go/cmds_<套件>.go` 匯入套件完成。`p2_wiring_test.go` 的表是群組與路由的清單：新增寫入路由沒列進去、群組名不一致、群組沒開卻被 Go 接走，測試都會失敗。同一條路由登記兩次在啟動時 panic。受群組控制的讀取路由用 `deps.RouteGroup(pattern, group, access, handler)` 登記，群組沒開時在認證之前就轉 Rust；測試掃不出漏列的 `GET`，新增時要手動加進表。
 
@@ -1029,6 +1030,8 @@ Rust 測試（`am-base` 的 `models.daemon-tests-tests.rs` 與 `runners/models.r
 - 段三已移植 `api.go`（service 層）：create（指紋冪等、專屬 Bot 檢查）、view、list、patch（內容變動撤回排隊、停用）、delete（軟刪、撤回排隊）、run（手動與試跑、crid 重送回原筆、併入未結束 occurrence）、history、批次 rebind（整批交易原子，鎖依 bot id 排序）。`api_test.go` 16 條。
 - Host 契約：`PaneText` 與 Rust `pane_text::for_pane` 一樣是純文字轉換，在 `EnqueueNow` 的 `store.Write` 交易內被呼叫（Rust 同樣在交易內取得 kind 後呼叫），實作不得讀寫 DB、不得取 bot 鎖、不得做 I/O。
 - 重試時間比較（`next_retry_at` 與 now）用 `tsCmp`：兩邊都能 RFC3339 解析就比瞬時值，否則退回字串比較，對齊 Rust `db::cmp_ts`。
+- 段四（同分支）：指紋改 `serdejson.MarshalSorted`，以 Rust 產生的位元組 golden（`testdata/create_fp_rust.tsv`）比對；`PaneText` 改為 Go 的 `lifecycle/panetext`（對齊 Rust `pane_text`，Rust 測試逐條轉譯）；HTTP 寫入路由在 `internal/api/schedules`（群組 `schedules`，預設關）；讀取的 `GET /api/schedules/{id}` 與 `…/history` 仍由 c7 提供（dbview 形狀，未改）。
+- 段四 Host 正式實作（`internal/api/schedules/host.go`）：bot 鎖用 `appstate.BotLocks`，事件用 `deps.EmitAfterCommit`，`PaneText` 用 panetext。尚未接上的一律 fail-closed 或記 warn：維護窗口回 `unreadable`（排程不會送出）、`RestartIdle` 回錯、`Dispatch` 只記 warn、推播（webpush）只記 warn、`AnnounceRevoked` 只記 warn、`OutcomeModel` 為 nil（只用規則分類，Rust 用模型）。
 - 段三未完成：HTTP handler 與 shadow router 路由登記（允許表 `bot_scope_matrix` 與 `routes.Register` 尚未加）；`from_base` 目前一律回 501 `base_snapshot_not_ported`；`base-snapshot`（agy 基準、`lock`、建置冷卻、sweep）；隨機區間（random window）的持久化抽籤；webpush 接線（`PushNotice`／`PushBotUnavailable` 的組裝端實作，去重已在 `webpush.claimSchedWaitNotified`）。
 
 ## P3 網頁推播（P3-5g，`internal/webpush`、`ports.PushHTTPClient`）

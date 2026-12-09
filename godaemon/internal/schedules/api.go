@@ -16,6 +16,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/apierr"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/schedcore"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
 )
 
 const (
@@ -100,19 +101,38 @@ func NewAPI(store *db.CoreStore, runner *Runner, host Host) *API {
 	return &API{store: store, runner: runner, host: host}
 }
 
+type SlotIn struct {
+	Time  string  `json:"time"`
+	Label string  `json:"label"`
+	Until *string `json:"until,omitempty"`
+}
+
+type SpecIn struct {
+	Mode      string    `json:"mode"`
+	At        *string   `json:"at"`
+	EverySecs *int64    `json:"every_secs"`
+	Time      *string   `json:"time"`
+	Weekdays  *[]uint8  `json:"weekdays"`
+	Slots     *[]SlotIn `json:"slots"`
+}
+
 type CreateInput struct {
-	ClientRequestID   string
-	Name              string
-	Prompt            string
-	BotID             string
-	TZ                string
-	Spec              schedcore.Spec
-	Notify            string
-	ClearAfter        bool
-	FromBase          bool
-	RetryCount        int64
-	RetryIntervalMins int64
-	RetryDeadlineMins int64
+	ClientRequestID   string `json:"client_request_id"`
+	Name              string `json:"name"`
+	Prompt            string `json:"prompt"`
+	BotID             string `json:"bot_id"`
+	TZ                string `json:"tz"`
+	Spec              SpecIn `json:"spec"`
+	Notify            string `json:"notify"`
+	ClearAfter        bool   `json:"clear_after"`
+	FromBase          bool   `json:"from_base"`
+	RetryCount        int64  `json:"retry_count"`
+	RetryIntervalMins int64  `json:"retry_interval_mins"`
+	RetryDeadlineMins int64  `json:"retry_deadline_mins"`
+}
+
+func DefaultCreateInput() CreateInput {
+	return CreateInput{Notify: "failure", RetryCount: 2, RetryIntervalMins: 1, RetryDeadlineMins: 10080}
 }
 
 func createFingerprint(in CreateInput) (string, error) {
@@ -129,8 +149,7 @@ func createFingerprint(in CreateInput) (string, error) {
 	if in.FromBase {
 		v["from_base"] = true
 	}
-	raw, err := json.Marshal(v)
-	return string(raw), err
+	return serdejson.MarshalSortedString(v)
 }
 
 func (a *API) requireDedicated(ctx context.Context, q db.CoreConn, botID string) *apierr.Error {
@@ -197,7 +216,12 @@ func (a *API) Create(ctx context.Context, projectID string, in CreateInput) (*Sc
 			out = prev
 			return nil
 		}
-		first, found, err := schedcore.ValidateAndFirst(in.Spec, in.TZ, now)
+		spec, e := buildSpec(in.Spec, now)
+		if e != nil {
+			apiErr = e
+			return errAbort
+		}
+		first, found, err := schedcore.ValidateAndFirst(spec, in.TZ, now)
 		if err != nil {
 			apiErr = timeErr(err)
 			return errAbort
@@ -214,7 +238,7 @@ func (a *API) Create(ctx context.Context, projectID string, in CreateInput) (*Sc
 		}
 		s := &Schedule{
 			ID: db.NewULID(), ProjectID: projectID, BotID: in.BotID, Name: strings.TrimSpace(in.Name), Prompt: in.Prompt,
-			Mode: in.Spec.Mode, TZ: in.TZ, SpecJSON: mustJSON(in.Spec), Enabled: 1, Generation: 1, Notify: in.Notify,
+			Mode: spec.Mode, TZ: in.TZ, SpecJSON: mustJSON(spec), Enabled: 1, Generation: 1, Notify: in.Notify,
 			ClearAfter: boolInt(in.ClearAfter), FromBase: boolInt(in.FromBase),
 			RetryCount: in.RetryCount, RetryIntervalMins: in.RetryIntervalMins, RetryDeadlineMins: in.RetryDeadlineMins,
 			CreateCRID: &in.ClientRequestID, CreateFP: &fp, CreatedAt: stamp(now), UpdatedAt: stamp(now),
@@ -326,7 +350,7 @@ func (a *API) List(ctx context.Context, projectID string) ([]map[string]any, *ap
 	return out, nil
 }
 
-func scheduleJSON(s *Schedule) map[string]any {
+func ScheduleJSON(s *Schedule) map[string]any {
 	var spec any
 	if err := json.Unmarshal([]byte(s.SpecJSON), &spec); err != nil {
 		spec = nil
@@ -341,7 +365,7 @@ func scheduleJSON(s *Schedule) map[string]any {
 }
 
 func (a *API) withOpen(ctx context.Context, q db.CoreConn, s *Schedule) (map[string]any, error) {
-	v := scheduleJSON(s)
+	v := ScheduleJSON(s)
 	_, ok, err := EligibleBotTx(ctx, q, s.BotID, &s.ProjectID)
 	if err != nil {
 		return nil, err
@@ -406,18 +430,18 @@ func (a *API) head(ctx context.Context, key string) (*Schedule, *apierr.Error) {
 }
 
 type PatchInput struct {
-	Name              *string
-	Prompt            *string
-	BotID             *string
-	TZ                *string
-	Spec              *schedcore.Spec
-	Notify            *string
-	ClearAfter        *bool
-	FromBase          *bool
-	RetryCount        *int64
-	RetryIntervalMins *int64
-	RetryDeadlineMins *int64
-	Enabled           *bool
+	Name              *string `json:"name"`
+	Prompt            *string `json:"prompt"`
+	BotID             *string `json:"bot_id"`
+	TZ                *string `json:"tz"`
+	Spec              *SpecIn `json:"spec"`
+	Notify            *string `json:"notify"`
+	ClearAfter        *bool   `json:"clear_after"`
+	FromBase          *bool   `json:"from_base"`
+	RetryCount        *int64  `json:"retry_count"`
+	RetryIntervalMins *int64  `json:"retry_interval_mins"`
+	RetryDeadlineMins *int64  `json:"retry_deadline_mins"`
+	Enabled           *bool   `json:"enabled"`
 }
 
 func (a *API) Patch(ctx context.Context, key string, in PatchInput) (map[string]any, *apierr.Error) {
@@ -520,7 +544,12 @@ func (a *API) Patch(ctx context.Context, key string, in PatchInput) (map[string]
 			return err
 		}
 		if in.Spec != nil {
-			spec = *in.Spec
+			built, e := buildSpec(*in.Spec, now)
+			if e != nil {
+				apiErr = e
+				return errAbort
+			}
+			spec = built
 			mode = spec.Mode
 			specJSON = mustJSON(spec)
 		}
@@ -634,8 +663,8 @@ func (a *API) Delete(ctx context.Context, key string) *apierr.Error {
 }
 
 type RunInput struct {
-	ClientRequestID string
-	DryRun          bool
+	ClientRequestID string `json:"client_request_id"`
+	DryRun          bool   `json:"dry_run"`
 }
 
 func (a *API) RunNow(ctx context.Context, key string, in RunInput) (map[string]any, *apierr.Error) {
@@ -889,4 +918,47 @@ func (a *API) Rebind(ctx context.Context, projectID string, ids []string, botID 
 		a.announce(ctx, projectID, id)
 	}
 	return map[string]any{"ok": true, "schedule_ids": ids}, nil
+}
+
+func buildSpec(in SpecIn, now time.Time) (schedcore.Spec, *apierr.Error) {
+	switch in.Mode {
+	case "once":
+		if in.At == nil {
+			return schedcore.Spec{}, badRequest("單次需要 at（本地時間）")
+		}
+		return schedcore.Spec{Mode: "once", At: *in.At}, nil
+	case "interval":
+		if in.EverySecs == nil {
+			return schedcore.Spec{}, badRequest("固定間隔需要 every_secs")
+		}
+		anchor := now
+		return schedcore.Spec{Mode: "interval", EverySecs: *in.EverySecs, Anchor: &anchor}, nil
+	case "daily", "weekly":
+		slots, err := slotsOf(in)
+		if err != nil {
+			return schedcore.Spec{}, err
+		}
+		spec := schedcore.Spec{Mode: in.Mode, Time: slots[0].Time, Slots: slots}
+		if in.Mode == "weekly" {
+			if in.Weekdays != nil {
+				spec.Weekdays = *in.Weekdays
+			}
+		}
+		return spec, nil
+	}
+	return schedcore.Spec{}, badRequest("mode 只能是 once／interval／daily／weekly，收到 " + in.Mode)
+}
+
+func slotsOf(in SpecIn) ([]schedcore.Slot, *apierr.Error) {
+	if in.Slots != nil && len(*in.Slots) > 0 {
+		out := make([]schedcore.Slot, 0, len(*in.Slots))
+		for _, s := range *in.Slots {
+			out = append(out, schedcore.Slot{Time: s.Time, Label: s.Label, Until: s.Until})
+		}
+		return out, nil
+	}
+	if in.Time == nil {
+		return nil, badRequest("每日／每週需要 time 或 slots")
+	}
+	return []schedcore.Slot{{Time: *in.Time}}, nil
 }
