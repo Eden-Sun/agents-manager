@@ -69,3 +69,7 @@ func ChooseProof(ctx context.Context, files ports.LocalFS, i ProofInputs, text s
 	}
 	return Proof{Kind: ProofUnverified}, nil
 }
+
+func ShouldRepaste(p Proof, boxEmpty, evidenceGrew bool) bool {
+	return p.Kind != ProofUnverified && boxEmpty && !evidenceGrew
+}

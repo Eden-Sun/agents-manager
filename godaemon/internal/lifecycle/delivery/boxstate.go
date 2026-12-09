@@ -12,6 +12,10 @@ type Recognizers struct {
 	AgyBlockingDialog func(screen string) bool
 }
 
+func isRuleRow(s string) bool {
+	return s != "" && strings.Trim(s, "─━") == ""
+}
+
 func ClaudeOpenChoiceMenu(screen string) bool {
 	plain := composer.StripANSI(screen)
 	lines := rustLines(plain)
@@ -23,11 +27,11 @@ func ClaudeOpenChoiceMenu(screen string) bool {
 		}
 	}
 	if marker >= 0 {
-		framed := marker > 0 && composer.IsRuleRow(strings.TrimSpace(lines[marker-1]))
+		framed := marker > 0 && isRuleRow(strings.TrimSpace(lines[marker-1]))
 		if framed {
 			framed = false
 			for _, l := range lines[marker+1:] {
-				if composer.IsRuleRow(strings.TrimSpace(l)) {
+				if isRuleRow(strings.TrimSpace(l)) {
 					framed = true
 					break
 				}
@@ -46,7 +50,10 @@ func (r Recognizers) unready(kind, screen string) bool {
 			return true
 		}
 	}
-	return kind == "agy" && r.AgyBlockingDialog != nil && r.AgyBlockingDialog(screen)
+	if kind == "agy" {
+		return r.AgyBlockingDialog == nil || r.AgyBlockingDialog(screen)
+	}
+	return false
 }
 
 func (r Recognizers) BoxState(kind, screen string) composer.BoxState {

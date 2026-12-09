@@ -208,3 +208,20 @@ INSERT INTO runs (id, bot_id, state, agent_status, native_session_id, transcript
 	eq(t, SameSession(ctx, store, "gone", proof), SessionChanged, "deleted run")
 	_ = db.Run{}
 }
+
+func TestADashFrameIsNotAFramedComposerSoItIsAnOpenMenu(t *testing.T) {
+	eq(t, ClaudeOpenChoiceMenu("---\n❯ 1. Yes\n  2. No\n---"), true, "dash frame")
+}
+
+func TestAgyWithoutADialogRecognizerFailsClosed(t *testing.T) {
+	eq(t, int(Recognizers{}.BoxState("agy", "anything")), 2, "agy nil recognizer")
+	eq(t, Recognizers{}.unready("claude", "plain"), false, "other kinds unaffected")
+}
+
+func TestShouldRepasteNeedsAGuardEmptyBoxAndNoGrowth(t *testing.T) {
+	echo := Proof{Kind: ProofEchoRow}
+	eq(t, ShouldRepaste(echo, true, false), true, "repaste")
+	eq(t, ShouldRepaste(echo, true, true), false, "evidence grew")
+	eq(t, ShouldRepaste(echo, false, false), false, "box not empty")
+	eq(t, ShouldRepaste(Proof{Kind: ProofUnverified}, true, false), false, "unverified")
+}

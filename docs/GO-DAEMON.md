@@ -1481,4 +1481,5 @@ Go 測試讀的 Rust 檔（fixtures、`tui_prompts.rs` 本身）都在 `scripts/
 | `choose_proof`、`ProofInputs` | `proof.go` | 檔案存在判斷走 `LocalFS.Stat`；`ChooseProof` 的拒絕回 `*Delivered` |
 
 鎖序：本段全是純函式與唯讀 I/O，不取任何鎖。後續段的 `type_text`／`press_submit` 在 bot 鎖外執行 pane 操作，composer busy fence 與 host generation 二次檢查（`RunIfCurrent`）在送鍵前、送鍵後各做一次。
+已知差異：`SameSession` 以字串比對 transcript 路徑，Rust 以 `Path` 元件比對（`a//b`、`a/./b` 在 Rust 視為相同、Go 視為不同）；實際路徑皆由 daemon 自己寫入、格式一致，暫不正規化。`Recognizers.AgyBlockingDialog` 為 nil 時 agy 一律判 unready（fail-closed）。`ClaudeOpenChoiceMenu` 的框線只認 `─━`（delivery 包內 `isRuleRow`，對照 Rust `is_rule_row`），不用 `composer.IsRuleRow`。`should_repaste` 為 `ShouldRepaste`；`evidence`（delivery.rs:712）延後到後續段。
 未移植（後續段）：`codex_home`、`read_composer`、`composer_ready`、`plan_delivery`、`type_text`、`confirm_submitted`、`deliver_prompt`；`composer_draft`、`agy_insert`（`agyinsert` 已有 Held 部分）。
