@@ -108,17 +108,5 @@ func (p PaneWatch) run(ctx context.Context) paneExit {
 }
 
 func (p PaneWatch) resync(ctx context.Context, client Client) {
-	info, err := client.PaneGet(p.Key.Pane)
-	if err != nil {
-		slog.Debug("could not re-read a pane's status after resubscribing", "pane_id", p.Key.Pane, "error", err)
-		return
-	}
-	if info == nil {
-		return
-	}
-	ev, ok := agentStatusEvent(p.Key.Pane, info)
-	if !ok {
-		return
-	}
-	p.Hooks.Status(ctx, p.Key.Host, p.Key.Session, ev)
+	resyncPane(ctx, client, p.Key, p.Hooks)
 }
