@@ -50,6 +50,7 @@ type wire struct {
 	hasMessages bool
 	beta        string
 	body        []byte
+	lenient     bool
 }
 
 func fail(code core.ErrorCode) *core.APIError { return &core.APIError{Code: code} }
@@ -98,6 +99,10 @@ func (c Client) send(ctx context.Context, w wire, progress ProgressFunc) (core.R
 	if !ok {
 		return core.Response{}, fail(core.CodeInvalidRequest)
 	}
+	return c.bounded(ctx, u, w, progress)
+}
+
+func (c Client) bounded(ctx context.Context, u *url.URL, w wire, progress ProgressFunc) (core.Response, error) {
 	if ctx.Err() != nil {
 		return core.Response{}, fail(core.CodeCancelled)
 	}
@@ -123,7 +128,9 @@ func (c Client) exchange(ctx context.Context, u *url.URL, w wire, progress Progr
 	}
 	req.Header.Set("x-api-key", w.Key)
 	req.Header.Set("anthropic-version", "2023-06-01")
-	req.Header.Set("anthropic-beta", w.beta)
+	if w.beta != "" {
+		req.Header.Set("anthropic-beta", w.beta)
+	}
 	req.Header.Set("content-type", "application/json")
 	res, err := c.HTTP.RoundTrip(req)
 	if err != nil {
@@ -151,7 +158,8 @@ func (c Client) exchange(ctx context.Context, u *url.URL, w wire, progress Progr
 		return none, fail(core.CodeTransportUnknown)
 	}
 	var parsed core.Response
-	if serdejson.Unmarshal(data, &parsed) != nil {
+	opts := serdejson.UnmarshalOptions{DefaultMissingFields: w.lenient}
+	if serdejson.UnmarshalWithOptions(data, &parsed, opts) != nil {
 		return none, fail(core.CodeInvalidResponse)
 	}
 	return parsed, nil
