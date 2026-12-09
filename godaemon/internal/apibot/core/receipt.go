@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"fmt"
+	"log/slog"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 )
@@ -301,3 +302,7 @@ func StartupPageOf(ctx context.Context, s *db.CoreStore, after *StartupCursor, l
 	}
 	return out, nil
 }
+
+func (p Payload) LogValue() slog.Value { return slog.StringValue(p.String()) }
+
+func (p Pending) LogValue() slog.Value { return slog.StringValue(p.String()) }

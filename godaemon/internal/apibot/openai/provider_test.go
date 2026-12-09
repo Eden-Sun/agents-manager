@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"reflect"
 	"slices"
 	"strings"
@@ -249,7 +250,7 @@ func runFullTurn(t *testing.T) ([]any, [][]byte, *core.State, []string, []core.T
 
 	provider := mustLuna(t, client.Port)
 	state := freshState()
-	stop, executed, sent, _, snapshots := runTurnHarness(t, provider, "http://127.0.0.1:9/v1/responses", state, 8)
+	stop, executed, sent, _, snapshots := runTurnHarness(t, provider, OfficialEndpoint, state, 8)
 	if stop.Kind != core.StopEndTurn {
 		t.Fatalf("expected EndTurn, got %+v", stop)
 	}
@@ -385,7 +386,7 @@ func TestResumingFromACheckpointSendsTheSameBytesAsTheUninterruptedTurn(t *testi
 	if !provider.CheckpointMatchesModel(durable) {
 		t.Fatal("CheckpointMatchesModel returned false")
 	}
-	stop, executed, resumedSent, encoded, _ := runTurnHarness(t, provider, "http://127.0.0.1:9/v1/responses", durable, 8)
+	stop, executed, resumedSent, encoded, _ := runTurnHarness(t, provider, OfficialEndpoint, durable, 8)
 	if stop.Kind != core.StopEndTurn {
 		t.Fatalf("expected EndTurn, got %+v", stop)
 	}
@@ -432,7 +433,7 @@ func TestACheckpointOrRequestOfAnotherProviderIsRefusedWithoutAnyNetworkCall(t *
 	if _, err := openai.Encode("medium", "sys", claudeMessages, nil); err == nil {
 		t.Fatal("OpenAI provider encoded Claude messages")
 	}
-	if _, err := openai.Send(context.Background(), testTransport("http://127.0.0.1:9/v1/responses"), foreignQuotedRequest{}, nil); apiErrorOf(t, err).Code != core.CodeInvalidRequest {
+	if _, err := openai.Send(context.Background(), testTransport(OfficialEndpoint), foreignQuotedRequest{}, nil); apiErrorOf(t, err).Code != core.CodeInvalidRequest {
 		t.Fatalf("expected CodeInvalidRequest for foreign request, got %v", err)
 	}
 	if _, err := (OpenAiQuote{}).Reserve(foreignQuotedRequest{}); !errors.Is(err, &core.QuoteError{Kind: core.QuoteInvalidRequest}) {
@@ -475,7 +476,7 @@ func TestEncryptedReasoningIsReplayedButNeverVisibleOrDebugPrinted(t *testing.T)
 	if strings.Contains(ri.String(), providerEnc) || strings.Contains(ri.GoString(), providerEnc) {
 		t.Fatalf("ReplayItem leaked encrypted content: %s", ri.String())
 	}
-	_, sendErr := provider.Send(context.Background(), testTransport("http://127.0.0.1:9/v1/responses"), req, nil)
+	_, sendErr := provider.Send(context.Background(), testTransport(OfficialEndpoint), req, nil)
 	if sendErr == nil {
 		t.Fatal("expected 400 error")
 	}
@@ -649,7 +650,7 @@ func TestACompletedResponseWithoutUsageIsRefusedAndNeverSettledAsFree(t *testing
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, sendErr := provider.Send(context.Background(), testTransport("http://127.0.0.1:9/v1/responses"), req, nil)
+	_, sendErr := provider.Send(context.Background(), testTransport(OfficialEndpoint), req, nil)
 	if ae := apiErrorOf(t, sendErr); ae.Code != core.CodeInvalidResponseDetail || !strings.Contains(ae.Detail, "usage") {
 		t.Fatalf("expected CodeInvalidResponseDetail(usage), got %v", sendErr)
 	}
@@ -683,7 +684,7 @@ func TestUpstreamFailuresAreClassifiedAndOnlyClearRejectionsAreDefinitive(t *tes
 	}
 	sendOne := func(status int, h http.Header, body []byte) error {
 		client.enqueueBytes(status, h, body)
-		_, err := provider.Send(context.Background(), testTransport("http://127.0.0.1:9/v1/responses"), req, nil)
+		_, err := provider.Send(context.Background(), testTransport(OfficialEndpoint), req, nil)
 		return err
 	}
 	sendJSON := func(status int, h http.Header, v map[string]any) error {
@@ -766,7 +767,7 @@ func TestUpstreamFailuresAreClassifiedAndOnlyClearRejectionsAreDefinitive(t *tes
 		}},
 	})
 	client.enqueueBytes(200, http.Header{"Content-Type": []string{"text/event-stream"}}, incStream)
-	incResp, err := provider.Send(context.Background(), testTransport("http://127.0.0.1:9/v1/responses"), req, nil)
+	incResp, err := provider.Send(context.Background(), testTransport(OfficialEndpoint), req, nil)
 	if err != nil {
 		t.Fatalf("incomplete stream failed: %v", err)
 	}
@@ -802,7 +803,7 @@ func TestAFailureAfterTheStreamStartedIsNeverADefinitiveRejectionWhateverItsCode
 	}
 	for _, c := range streamCases {
 		client.enqueueBytes(200, http.Header{"Content-Type": []string{"text/event-stream"}}, sseEncode([]map[string]any{created, c.tail}))
-		_, err := provider.Send(context.Background(), testTransport("http://127.0.0.1:9/v1/responses"), req, nil)
+		_, err := provider.Send(context.Background(), testTransport(OfficialEndpoint), req, nil)
 		if ae := apiErrorOf(t, err); ae.Code != core.CodeStreamAborted || ae.Kind == nil {
 			t.Fatalf("%s: expected CodeStreamAborted, got %v", c.label, err)
 		}
@@ -820,7 +821,7 @@ func TestAFailureAfterTheStreamStartedIsNeverADefinitiveRejectionWhateverItsCode
 	} {
 		b, _ := serdejson.Marshal(map[string]any{"error": map[string]any{"code": hc.code, "message": "x"}})
 		client.enqueueBytes(int(hc.status), http.Header{"Content-Type": []string{"application/json"}}, b)
-		_, err := provider.Send(context.Background(), testTransport("http://127.0.0.1:9/v1/responses"), req, nil)
+		_, err := provider.Send(context.Background(), testTransport(OfficialEndpoint), req, nil)
 		if ae := apiErrorOf(t, err); ae.Code != core.CodeHTTP || ae.Status != hc.status || !provider.DefinitiveRejection(err) {
 			t.Fatalf("%s: expected definitive HTTP %d, got %v", hc.code, hc.status, err)
 		}
@@ -835,7 +836,7 @@ func TestUsageWithoutCacheDetailsSettlesAsZeroButMissingInputOrOutputTokensIsMis
 		t.Fatal(err)
 	}
 	client.enqueueBytes(200, http.Header{"Content-Type": []string{"text/event-stream"}}, twoToolsStream(map[string]any{"input_tokens": 1000, "output_tokens": 40}))
-	resp, err := provider.Send(context.Background(), testTransport("http://127.0.0.1:9/v1/responses"), req, nil)
+	resp, err := provider.Send(context.Background(), testTransport(OfficialEndpoint), req, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -863,7 +864,7 @@ func TestUsageWithoutCacheDetailsSettlesAsZeroButMissingInputOrOutputTokensIsMis
 	}
 	for _, u := range bads {
 		client.enqueueBytes(200, http.Header{"Content-Type": []string{"text/event-stream"}}, twoToolsStream(u))
-		_, err := provider.Send(context.Background(), testTransport("http://127.0.0.1:9/v1/responses"), req, nil)
+		_, err := provider.Send(context.Background(), testTransport(OfficialEndpoint), req, nil)
 		if ae := apiErrorOf(t, err); ae.Code != core.CodeInvalidResponseDetail || !strings.Contains(ae.Detail, "usage") {
 			t.Fatalf("expected CodeInvalidResponseDetail(usage), got %v", err)
 		}
@@ -871,6 +872,23 @@ func TestUsageWithoutCacheDetailsSettlesAsZeroButMissingInputOrOutputTokensIsMis
 			t.Fatal("missing usage must not be definitive rejection")
 		}
 	}
+}
+
+type rewriteLiveHTTP struct {
+	base   ports.APIHTTPPort
+	target string
+}
+
+func (r rewriteLiveHTTP) PortMode() ports.Mode { return r.base.PortMode() }
+
+func (r rewriteLiveHTTP) RoundTrip(req *http.Request) (*http.Response, error) {
+	clone := req.Clone(req.Context())
+	u, err := url.Parse(r.target)
+	if err != nil {
+		return nil, err
+	}
+	clone.URL = u
+	return r.base.RoundTrip(clone)
 }
 
 func TestARedirectIsNeverFollowed(t *testing.T) {
@@ -897,12 +915,15 @@ func TestARedirectIsNeverFollowed(t *testing.T) {
 	}))
 	defer redirectSrv.Close()
 
-	provider := mustLuna(t, NewLiveHTTP(true))
+	provider := mustLuna(t, rewriteLiveHTTP{
+		base:   core.NewLiveHTTP(),
+		target: redirectSrv.URL + "/v1/responses",
+	})
 	req, err := provider.Encode("medium", "sys", freshState().Messages, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, sendErr := provider.Send(context.Background(), testTransport(redirectSrv.URL+"/v1/responses"), req, nil)
+	_, sendErr := provider.Send(context.Background(), testTransport(OfficialEndpoint), req, nil)
 	if ae := apiErrorOf(t, sendErr); ae.Code != core.CodeHTTP || ae.Status != 307 {
 		t.Fatalf("expected HTTP 307, got %v", sendErr)
 	}
@@ -920,28 +941,42 @@ func TestARedirectIsNeverFollowed(t *testing.T) {
 		t.Fatalf("unexpected auth header: %q", gotAuth)
 	}
 
+	fake := newFakeHTTP()
+	fake.enqueueBytes(http.StatusFound, http.Header{"Location": []string{"https://elsewhere.invalid/v1/responses"}}, []byte(`{}`))
+	fakeProvider := mustLuna(t, fake.Port)
+	_, fakeErr := fakeProvider.Send(context.Background(), testTransport(OfficialEndpoint), req, nil)
+	if ae := apiErrorOf(t, fakeErr); ae.Code != core.CodeHTTP || ae.Status != 302 || len(fake.Port.Seen()) != 1 {
+		t.Fatalf("expected single 302 call without redirect, got %v (calls=%d)", fakeErr, len(fake.Port.Seen()))
+	}
+
 	for _, bad := range []string{
+		"http://127.0.0.1:9/v1/responses",
 		"http://example.com/v1/responses",
-		"http://user:pw@127.0.0.1:9/v1/responses",
-		"http://127.0.0.1:9/v1/responses#x",
-		"http://127.0.0.1:9/v1/responses#",
-		OfficialEndpoint,
+		"http://user:pw@api.openai.com/v1/responses",
+		"https://user:pw@api.openai.com/v1/responses",
+		"https://api.openai.com/v1/responses#x",
+		"https://api.openai.com/v1/responses#",
+		"https://evil.com/v1/responses",
+		"http://api.openai.com/v1/responses",
+		"https://api.openai.com:8443/v1/responses",
+		"https:api.openai.com",
+		"",
 	} {
 		if _, err := provider.Send(context.Background(), testTransport(bad), req, nil); apiErrorOf(t, err).Code != core.CodeInvalidRequest {
 			t.Fatalf("bad endpoint %q: got %v", bad, err)
 		}
 	}
-	noKey := testTransport(redirectSrv.URL + "/v1/responses")
+	noKey := testTransport(OfficialEndpoint)
 	noKey.Key = " "
 	if _, err := provider.Send(context.Background(), noKey, req, nil); apiErrorOf(t, err).Code != core.CodeInvalidRequest {
 		t.Fatalf("empty key: got %v", err)
 	}
 
-	if !validateEndpoint(OfficialEndpoint, false) || !validateEndpoint("https://api.openai.com:443/v1/responses", false) {
-		t.Fatal("production official endpoint should pass when loopbackOnly=false")
+	if !validateEndpoint(OfficialEndpoint) || !validateEndpoint("https://api.openai.com:443/v1/responses") {
+		t.Fatal("production official endpoint should pass")
 	}
-	if validateEndpoint("https://evil.com/v1/responses", false) || validateEndpoint("http://api.openai.com/v1/responses", false) || validateEndpoint("https://api.openai.com:8443/v1/responses", false) {
-		t.Fatal("non-official production endpoint must fail")
+	if validateEndpoint("https://evil.com/v1/responses") || validateEndpoint("http://api.openai.com/v1/responses") || validateEndpoint("https://api.openai.com:8443/v1/responses") {
+		t.Fatal("non-official endpoint must fail")
 	}
 }
 
@@ -1076,7 +1111,7 @@ func TestTheModelTheUpstreamReportsIsCarriedOutAndADifferentOneIsRefused(t *test
 	}
 	var got []core.Response
 	for i := 0; i < 5; i++ {
-		r, err := provider.Send(context.Background(), testTransport("http://127.0.0.1:9/v1/responses"), req, nil)
+		r, err := provider.Send(context.Background(), testTransport(OfficialEndpoint), req, nil)
 		if err != nil {
 			t.Fatalf("send %d: %v", i, err)
 		}
@@ -1226,7 +1261,7 @@ func TestFakeAPIHTTPSupportsStreamingCancellationAndTimeout(t *testing.T) {
 		cancel()
 		_ = pw.CloseWithError(context.Canceled)
 	}()
-	_, sendErr := provider.Send(ctx, testTransport("http://127.0.0.1:9/v1/responses"), req, nil)
+	_, sendErr := provider.Send(ctx, testTransport(OfficialEndpoint), req, nil)
 	if ae := apiErrorOf(t, sendErr); ae.Code != core.CodeCancelled {
 		t.Fatalf("expected CodeCancelled, got %v", sendErr)
 	} else if !strings.Contains(ae.Error(), "Cancelled") {

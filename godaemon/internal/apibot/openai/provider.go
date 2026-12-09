@@ -11,11 +11,9 @@ import (
 	"math"
 	"net"
 	"net/http"
-	"net/netip"
 	"net/url"
 	"slices"
 	"strings"
-	"testing"
 	"unicode/utf8"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/apibot/core"
@@ -670,7 +668,6 @@ type OpenAiProvider struct {
 	quoteProvider   core.QuoteProvider
 	httpClient      ports.APIHTTPPort
 	clock           ports.Clock
-	loopbackOnly    bool
 }
 
 var _ core.Provider = (*OpenAiProvider)(nil)
@@ -698,7 +695,10 @@ func NewProvider(options core.SessionOptions, quoteProvider core.QuoteProvider, 
 		quoteProvider = OpenAiQuote{}
 	}
 	if httpClient == nil {
-		httpClient = NewLiveHTTP(testing.Testing())
+		httpClient = core.NewLiveHTTP()
+	}
+	if clock == nil {
+		clock = core.NewLiveClock()
 	}
 	return &OpenAiProvider{
 		model:           options.Model,
@@ -707,7 +707,6 @@ func NewProvider(options core.SessionOptions, quoteProvider core.QuoteProvider, 
 		quoteProvider:   quoteProvider,
 		httpClient:      httpClient,
 		clock:           clock,
-		loopbackOnly:    testing.Testing(),
 	}, nil
 }
 
@@ -883,24 +882,15 @@ func (p *OpenAiProvider) CheckpointMatchesModel(state *core.State) bool {
 	return true
 }
 
-func validateEndpoint(endpoint string, loopbackOnly bool) bool {
+func validateEndpoint(endpoint string) bool {
 	if endpoint == "" || strings.Contains(endpoint, "#") {
 		return false
 	}
 	u, err := url.Parse(endpoint)
-	if err != nil || u.User != nil {
+	if err != nil || u.User != nil || u.Opaque != "" {
 		return false
 	}
-	host := u.Hostname()
-	port := u.Port()
-	if loopbackOnly {
-		if u.Scheme != "http" {
-			return false
-		}
-		addr, err := netip.ParseAddr(host)
-		return err == nil && addr.IsLoopback()
-	}
-	return u.Scheme == "https" && host == OfficialHost && (port == "" || port == "443")
+	return u.Scheme == "https" && (u.Host == OfficialHost || u.Host == OfficialHost+":443")
 }
 
 func (p *OpenAiProvider) Send(ctx context.Context, transport core.Transport, request core.QuotedRequest, progress func(core.StreamProgress)) (core.Response, error) {
@@ -908,7 +898,25 @@ func (p *OpenAiProvider) Send(ctx context.Context, transport core.Transport, req
 	if err != nil {
 		var ae *core.APIError
 		if errors.As(err, &ae) {
-			return core.Response{}, ScrubError(ae, transport.Key)
+			scrubbed := ScrubError(ae, transport.Key)
+			if scrubbed != nil && scrubbed.Code == core.CodeHTTP {
+				kindVal := ""
+				if scrubbed.Kind != nil {
+					kindVal = judge.Mask(*scrubbed.Kind)
+				}
+				reqIDVal := ""
+				if scrubbed.RequestID != nil {
+					reqIDVal = judge.Mask(*scrubbed.RequestID)
+				}
+				slog.Warn("openai api http error response",
+					"status", scrubbed.Status,
+					"kind", kindVal,
+					"has_kind", scrubbed.Kind != nil,
+					"request_id", reqIDVal,
+					"has_request_id", scrubbed.RequestID != nil,
+				)
+			}
+			return core.Response{}, scrubbed
 		}
 		return core.Response{}, err
 	}
@@ -942,7 +950,7 @@ func (p *OpenAiProvider) sendInner(ctx context.Context, transport core.Transport
 	if strings.TrimSpace(transport.Key) == "" || transport.Timeout <= 0 || transport.MaxResponseBytes < 1 || transport.MaxResponseBytes > core.MaxResponseCap {
 		return core.Response{}, &core.APIError{Code: core.CodeInvalidRequest}
 	}
-	if !validateEndpoint(transport.Endpoint, p.loopbackOnly) {
+	if !validateEndpoint(transport.Endpoint) {
 		return core.Response{}, &core.APIError{Code: core.CodeInvalidRequest}
 	}
 	if ctx.Err() != nil {
@@ -975,33 +983,16 @@ func (p *OpenAiProvider) sendInner(ctx context.Context, transport core.Transport
 		retryAfter := trimmedHeader(resp.Header, "Retry-After")
 		requestID := trimmedHeader(resp.Header, "X-Request-Id")
 		errBody, _ := io.ReadAll(io.LimitReader(resp.Body, maxErrorBodyBytes))
-		httpErr := buildHTTPError(resp.StatusCode, string(errBody), retryAfter, requestID)
-		if httpErr.Code == core.CodeHTTP {
-			kindVal := ""
-			if httpErr.Kind != nil {
-				kindVal = *httpErr.Kind
-			}
-			reqIDVal := ""
-			if httpErr.RequestID != nil {
-				reqIDVal = *httpErr.RequestID
-			}
-			slog.Warn("openai api http error response",
-				"status", httpErr.Status,
-				"kind", kindVal,
-				"has_kind", httpErr.Kind != nil,
-				"request_id", reqIDVal,
-				"has_request_id", httpErr.RequestID != nil,
-			)
-		}
-		return core.Response{}, httpErr
+		return core.Response{}, buildHTTPError(resp.StatusCode, string(errBody), retryAfter, requestID)
 	}
 
 	assembler := NewResponseAssembler()
 	var shown core.StreamProgress
-	var lastReport ports.MonoTime
-	if p.clock != nil {
-		lastReport = p.clock.MonoNow()
+	clk := p.clock
+	if clk == nil {
+		clk = core.NewLiveClock()
 	}
+	lastReport := clk.MonoNow()
 	total := 0
 	buf := make([]byte, 32*1024)
 	for {
@@ -1025,8 +1016,8 @@ func (p *OpenAiProvider) sendInner(ctx context.Context, transport core.Transport
 						shown.OtherBytes += u.Bytes
 					}
 				}
-				if p.clock != nil && p.clock.Since(lastReport) >= core.ProgressInterval {
-					lastReport = p.clock.MonoNow()
+				if clk.Since(lastReport) >= core.ProgressInterval {
+					lastReport = clk.MonoNow()
 					progress(shown)
 				}
 			}

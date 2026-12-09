@@ -3,6 +3,7 @@ package core
 import (
 	"errors"
 	"fmt"
+	"log/slog"
 	"maps"
 	"slices"
 	"strings"
@@ -16,7 +17,7 @@ type Message struct {
 }
 
 func (m Message) String() string {
-	return fmt.Sprintf("Message { role: %s, content: %s }", rustStrDebug(m.Role), contentShape(m.Content))
+	return fmt.Sprintf("Message { role: %s, content: %s }", RustStrDebug(m.Role), contentShape(m.Content))
 }
 
 func (m Message) GoString() string {
@@ -32,13 +33,17 @@ func contentShape(v any) string {
 	case []any:
 		kinds := make([]string, 0, len(x))
 		for _, item := range x {
-			kind := "?"
+			kind := ""
 			if obj, ok := item.(map[string]any); ok {
 				if t, ok := obj["type"].(string); ok {
 					kind = t
 				}
 			}
-			kinds = append(kinds, rustStrDebug(kind))
+			if kind == "" {
+				kinds = append(kinds, RustStrDebug("?"))
+				continue
+			}
+			kinds = append(kinds, SafeLabel(kind))
 		}
 		return fmt.Sprintf("<array len=%d types=[%s]>", len(x), strings.Join(kinds, ", "))
 	case map[string]any:
@@ -58,7 +63,7 @@ type Response struct {
 
 func (r Response) String() string {
 	return fmt.Sprintf("Response { model: %s, stop_reason: %s, content: <len=%d>, usage: <redacted> }",
-		rustStrDebug(r.Model), rustStrDebug(r.StopReason), len(r.Content))
+		SafeLabel(r.Model), SafeLabel(r.StopReason), len(r.Content))
 }
 
 func (r Response) GoString() string {
@@ -366,3 +371,7 @@ func (r Response) ToolsAmong(allowed []string) ([]ToolCall, error) {
 	}
 	return calls, nil
 }
+
+func (m Message) LogValue() slog.Value { return slog.StringValue(m.String()) }
+
+func (r Response) LogValue() slog.Value { return slog.StringValue(r.String()) }

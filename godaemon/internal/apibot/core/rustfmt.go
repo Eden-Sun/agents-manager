@@ -2,10 +2,39 @@ package core
 
 import (
 	"fmt"
+	"net/url"
 	"strings"
 )
 
-func rustStrDebug(s string) string {
+func SafeLabel(s string) string {
+	if len(s) == 0 || len(s) > 64 {
+		return fmt.Sprintf("<len=%d>", len(s))
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if !(c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '_' || c == '.' || c == '-') {
+			return fmt.Sprintf("<len=%d>", len(s))
+		}
+	}
+	return RustStrDebug(s)
+}
+
+func TypeLabel(s string) string {
+	if s == "" {
+		return "?"
+	}
+	return SafeLabel(s)
+}
+
+func EndpointOrigin(endpoint string) string {
+	u, err := url.Parse(endpoint)
+	if err != nil || u.Host == "" {
+		return "<invalid>"
+	}
+	return u.Scheme + "://" + u.Host
+}
+
+func RustStrDebug(s string) string {
 	var b strings.Builder
 	b.WriteByte('"')
 	for _, c := range s {

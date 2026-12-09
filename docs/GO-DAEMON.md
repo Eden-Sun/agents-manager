@@ -1320,7 +1320,7 @@ SQL 在 `internal/db/receipt.go`（逐字對齊 Rust 的 `owner_on` 與各查詢
 
 - `sse.go`＝`sse.rs`、`http.go`＝`http.rs`、`anthropic.go`＝`anthropic.rs` 的 codec、選項轉換與錯誤分類。組裝結果以 `testdata/gen`（直接編 Rust `sse.rs`）產的 fixture 逐位元組比對。
 - OpenAI（P3-4c）與 runner（P3-4e）共用的型別在 `apibot/core`：`provider.go`（`State`、`Codec`、`TurnOutput`、`SessionOptions`、`Transport`）、`transport.go`（`APIError`、`StreamProgress`、`PushTail`）。
-- HTTP 走 `ports.APIHTTPPort`（單次 `RoundTrip`，因此不會跟隨 redirect）；正式實作 `anthropic.NewLiveHTTP`，測試用 `portstest.FakeAPIHTTP`。
+- HTTP 走 `ports.APIHTTPPort`（單次 `RoundTrip`，因此不會跟隨 redirect）；正式實作共用 `core.NewLiveHTTP`，測試用 `portstest.FakeAPIHTTP`。
 - 未移植（依賴 `quote`／`pricing`／runner）：`AnthropicProvider` 本身（encode、報價、running cost、usage_problem）；`CompleteEncoded` 以 `Envelope` 介面等 `RequestEnvelope`。`State` 的 checkpoint 序列化歸 P3-4e。
 - 與 Rust 的差異：
   - endpoint 一律只收官方 HTTPS 443，沒有 Rust 測試建置的 loopback 分支（測試注入假 port）；主機名須為小寫。
@@ -1518,12 +1518,18 @@ shortcut: settle、park、resume、review、followup 等整句 UPDATE 與 CAS �
 
 | Rust 來源（`daemon/src/api_bot/openai/`） | Go | 語意與對照 |
 |---|---|---|
-| `sse.rs`（`SseParser`、`SseEvent`、`SseError`、`MAX_EVENT_BYTES`／`MAX_LINE_BYTES`） | `sse.go`（`SseParser`、`SseEvent`、`SseError`、`MaxEventBytes`／`MaxLineBytes`） | `\n`／`\r\n`／`\r` 行尾、多行 `data:`、`:` 註解、8 MiB 上限、UTF-8 驗證，任意切塊結果一致 |
+| `sse.rs`（`SseParser`、`SseEvent`、`SseError`、`MAX_EVENT_BYTES`／`MAX_LINE_BYTES`） | `sse.go`（`SseParser`、`SseEvent`、`SseError`、`MaxEventBytes`／`MaxLineBytes`） | `\n`／`\r\n`／`\r` 行尾、多行 `data:`、`:` 註解、8 MiB 上限、UTF-8 驗證，任意切塊結果一致；`SseEvent` 的 `String`／`GoString`／`LogValue` 只印事件型別與資料長度 |
 | `pricing.rs`（`PriceTable`、`Usage`、`UsageError`、`cost_microusd`、`quote_upper_bound*`、`input_token_bound`、`settle`） | `pricing.go`（`PriceTable`、`Usage`、`UsageError`、`CostMicrousd`、`QuoteUpperBound*`、`InputTokenBound`、`Settle`） | `math/big.Int` 無溢位整數有理數結算與進位，3 份日期價表與 `daemon/src/api_bot/openai/fixtures/*.json` 逐項比對（`scripts/ci-rules.tsv` 已加 `go`） |
-| `codec.rs`（`Request`、`ReplayItem`、`InputItem`、`ResponseAssembler`、`ModelOutput`、`Outcome`、`Update`、`ErrorClass`、`ClassifyError`、`ClassifyHTTP`） | `codec.go`（同名型別與函式） | JSON 編解碼一律走 `internal/serdejson`（鍵序與 Rust `BTreeMap` 一致）；`ReplayItem`／`ModelOutput` 的 `String`／`GoString`／`LogValue` 遮蔽 `encrypted_content`；`ResponseAssembler` 嚴格交叉核對串流與 `response.completed` |
-| `provider.rs`（`OpenAiCodec`、`OpenAiRequest`、`OpenAiQuote`、`OpenAiProvider`、`ScrubError`） | `provider.go`＋`httpclient.go`＋`apibot/core`＋`ports.APIHTTPPort` | 實作 `core.Codec` 與 `core.Provider`，報價實作 `core.QuoteProvider`，錯誤走 `*core.APIError`，串流進度走 `core.StreamProgress`＋`core.PushTail`；HTTP 經 `ports.APIHTTPPort`（`NewLiveHTTP` 以 `*http.Transport` 單次 `RoundTrip` 拒追隨 redirect，測試注入 `portstest.FakeAPIHTTP`）；計時走 `ports.Clock`；錯誤遮蔽經 `judge.Mask` 並替換 key 為 `judge.Redacted`；`testing.Testing()` 下拒絕非 loopback 位址（含 `OfficialEndpoint`） |
+| `codec.rs`（`Request`、`ReplayItem`、`InputItem`、`ResponseAssembler`、`ModelOutput`、`Outcome`、`Update`、`ErrorClass`、`ClassifyError`、`ClassifyHTTP`） | `codec.go`（同名型別與函式） | JSON 編解碼一律走 `internal/serdejson`（鍵序與 Rust `BTreeMap` 一致）；`ReplayItem`／`InputItem`／`Request`／`ToolCall`／`Update`／`ModelOutput`／`Outcome` 的 `String`／`GoString`／`LogValue` 只印型別／長度並遮蔽 `encrypted_content` 與使用者原文；`ResponseAssembler` 嚴格交叉核對串流與 `response.completed` |
+| `provider.rs`（`OpenAiCodec`、`OpenAiRequest`、`OpenAiQuote`、`OpenAiProvider`、`ScrubError`） | `provider.go`＋`apibot/core`＋`ports.APIHTTPPort` | 實作 `core.Codec` 與 `core.Provider`，報價實作 `core.QuoteProvider`，錯誤走 `*core.APIError`，串流進度走 `core.StreamProgress`＋`core.PushTail`；HTTP 經 `ports.APIHTTPPort`（共用 `core.NewLiveHTTP` 以 `*http.Transport` 單次 `RoundTrip` 拒追隨 redirect，測試注入 `portstest.FakeAPIHTTP`）；計時走 `ports.Clock`（`nil` 預設 `core.NewLiveClock`）；錯誤遮蔽經 `ScrubError`＋`judge.Mask` 之後才寫 `slog.Warn`；endpoint 一律只收官方 HTTPS 443 |
 | `am_config::openai_api_efforts_for_model` | `config.OpenAIAPIEffortsForModel`（`internal/config/openai.go`） | 直接複用 `config.EffortsForKind(kinds.OpenAIAPI)`／`EffortsForKind(kinds.ClaudeAPI)` 依模型傳回允許之 effort 清單 |
 
+- 防洩漏（第二審退回修正）：
+  - 上游 HTTP 錯誤的 `slog.Warn`（`openai api http error response`）在 `Send` 內 `ScrubError` 之後才記，且只帶 status、kind／request-id 的遮罩值；`sendInner` 不再記 log。
+  - 所有會帶內容或憑證的型別，`String`／`GoString`／`LogValue` 只印長度、型別標籤或遮罩值。`core.SafeLabel` 只放行 `[a-z0-9._-]`、長度 ≤ 64 的識別字（模型名、事件名、角色），其餘印 `<len=N>`；`core.EndpointOrigin` 只印 scheme 與 host，不印 query 與使用者資訊。
+  - `slog` 的 JSON handler 對沒有 `LogValue` 的結構會反射所有欄位（含金鑰），因此 `Transport`、`State`、`Message`、`Response`、`Payload`、`Pending`、`APIError`、`ToolSpec`、`IncompleteReason`、`ErrorClass` 都實作 `LogValue`。
+  - 已知差異：`SafeLabel` 允許 `-`（模型名需要），理論上一段小寫且含 `-` 的金鑰若被當成模型名仍會印出；金鑰不會流到這些欄位（錯誤路徑先 `ScrubError`），這個前提由 `TestHTTPErrorEchoingKeyInCodeAndRequestIDNeverLeaksIntoLogOrError` 守住。
+  - 測試：`openai/leak_test.go`（含 `TestOpenAITypesNeverLeakUserTextOrSecretsInFmtOrJSONLogs`、`TestHTTPErrorMessageEchoingThePromptNeverReachesLogs`）與 `core/redact_test.go`；移除對應守門（Warn 前移、`ToolCall.Name` 改回原文、`Transport.LogValue` 拿掉）即紅。
 - 黃金對照：`godaemon/internal/apibot/openai/testdata/responses_sse_golden.json` 由 Rust `sse.rs`／`pricing.rs`／`codec.rs` 原碼產出，`TestRustGoldenParityRequestsAndArbitraryChunking` 驗證請求 wire 位元組、微美元報價與 4 條 SSE 串流在固定切塊、64 組 LCG 隨機切塊與 `\r\n`／`\r` 行尾下皆與 Rust 逐項一致。
 - 測試對照見 `reports/go-p3-2457-test-mapping.tsv`：轉譯 `tests.rs`（35）、`leak_tests.rs`（3）、`progress_tests.rs`（1）、`provider_tests.rs`（15＋1 改以 `-race` 驗完整回合），另附 Go 黃金對照與假 `APIHTTPPort` 串流取消測試。
 - 未移植（延後）：`cap.rs`（`reserve_scoped`，待 `db` 帳本單）、`key_tests.rs`（`key_file::key_status`、`ConfigKeySource`、`OpenAiConfigKeySource`，待 runtime／key 檔單）、`provider_tests.rs` 中依賴 `anthropic::AnthropicProvider` 與 `pricing::DirectGlobal` 之跨 provider 反向斷言。

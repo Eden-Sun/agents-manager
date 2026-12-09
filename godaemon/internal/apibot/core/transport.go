@@ -1,9 +1,14 @@
 package core
 
 import (
+	"context"
 	"fmt"
+	"log/slog"
+	"net/http"
 	"time"
 	"unicode/utf8"
+
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 )
 
 const (
@@ -82,7 +87,7 @@ func (e *APIError) Error() string {
 		}
 		return "RateLimited { retry_after_secs: None }"
 	case CodeInvalidResponseDetail:
-		return "InvalidResponseDetail(" + rustStrDebug(e.Detail) + ")"
+		return "InvalidResponseDetail(" + RustStrDebug(e.Detail) + ")"
 	case CodeInvalidRequest, CodeCancelled, CodeTimeout, CodeTransportUnknown, CodeTooLarge, CodeInvalidResponse:
 		return errorCodeNames[e.Code]
 	default:
@@ -94,5 +99,54 @@ func optDebug(s *string) string {
 	if s == nil {
 		return "None"
 	}
-	return "Some(" + rustStrDebug(*s) + ")"
+	return "Some(" + RustStrDebug(*s) + ")"
 }
+
+type liveHTTP struct{ *http.Transport }
+
+func (liveHTTP) PortMode() ports.Mode { return ports.ModeLive }
+
+func NewLiveHTTP() ports.APIHTTPPort {
+	tr := http.DefaultTransport.(*http.Transport).Clone()
+	tr.Proxy = http.ProxyFromEnvironment
+	tr.DisableCompression = true
+	tr.ForceAttemptHTTP2 = true
+	return liveHTTP{tr}
+}
+
+var monoOrigin = time.Now()
+
+type liveTimer struct{ t *time.Timer }
+
+func (t liveTimer) C() <-chan time.Time        { return t.t.C }
+func (t liveTimer) Stop() bool                 { return t.t.Stop() }
+func (t liveTimer) Reset(d time.Duration) bool { return t.t.Reset(d) }
+
+type liveClock struct{}
+
+func (liveClock) PortMode() ports.Mode        { return ports.ModeLive }
+func (liveClock) Now() time.Time              { return time.Now() }
+func (liveClock) NowUnixMS() ports.UnixMillis { return time.Now().UnixMilli() }
+func (liveClock) MonoNow() ports.MonoTime     { return ports.MonoTime(time.Since(monoOrigin)) }
+func (liveClock) Since(t ports.MonoTime) time.Duration {
+	return time.Since(monoOrigin) - time.Duration(t)
+}
+func (liveClock) Sleep(ctx context.Context, d time.Duration) error {
+	if d <= 0 {
+		return ctx.Err()
+	}
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-t.C:
+		return nil
+	}
+}
+func (liveClock) After(d time.Duration) <-chan time.Time { return time.After(d) }
+func (liveClock) NewTimer(d time.Duration) ports.Timer   { return liveTimer{t: time.NewTimer(d)} }
+
+func NewLiveClock() ports.Clock { return liveClock{} }
+
+func (e *APIError) LogValue() slog.Value { return slog.StringValue(e.Error()) }

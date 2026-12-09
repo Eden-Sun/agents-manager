@@ -1,8 +1,12 @@
 package openai
 
 import (
+	"fmt"
+	"log/slog"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/apibot/core"
 )
 
 const (
@@ -13,6 +17,22 @@ const (
 type SseEvent struct {
 	Event *string
 	Data  string
+}
+
+func (e SseEvent) String() string {
+	ev := "None"
+	if e.Event != nil {
+		ev = "Some(" + core.SafeLabel(*e.Event) + ")"
+	}
+	return fmt.Sprintf("SseEvent { event: %s, data: <str len=%d> }", ev, len(e.Data))
+}
+
+func (e SseEvent) GoString() string {
+	return e.String()
+}
+
+func (e SseEvent) LogValue() slog.Value {
+	return slog.StringValue(e.String())
 }
 
 type SseErrorKind int

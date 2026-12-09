@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/apibot/core"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports/portstest"
 )
 
@@ -109,7 +110,7 @@ func TestProgressReportsFollowTheClaudeCadenceAndIncludeToolArgumentStreams(t *t
 		t.Fatal(err)
 	}
 	transport := core.Transport{
-		Endpoint:         "http://127.0.0.1:9/v1/responses",
+		Endpoint:         OfficialEndpoint,
 		Key:              "sk-test-progress",
 		Timeout:          10 * time.Second,
 		MaxResponseBytes: 1024 * 1024,
@@ -152,5 +153,82 @@ func TestProgressReportsFollowTheClaudeCadenceAndIncludeToolArgumentStreams(t *t
 	}
 	if got := utf8.RuneCountInString(reports[1].progress.TextTail); got != core.TailChars {
 		t.Fatalf("expected TextTail rune len %d, got %d", core.TailChars, got)
+	}
+}
+
+type realSleepReader struct {
+	chunks [][]byte
+	waits  []time.Duration
+	idx    int
+	off    int
+}
+
+func (r *realSleepReader) Read(p []byte) (int, error) {
+	for r.idx < len(r.chunks) {
+		if r.off == 0 && r.waits[r.idx] > 0 {
+			time.Sleep(r.waits[r.idx])
+		}
+		if r.off < len(r.chunks[r.idx]) {
+			n := copy(p, r.chunks[r.idx][r.off:])
+			r.off += n
+			if r.off >= len(r.chunks[r.idx]) {
+				r.idx++
+				r.off = 0
+			}
+			return n, nil
+		}
+		r.idx++
+		r.off = 0
+	}
+	return 0, io.EOF
+}
+
+func (r *realSleepReader) Close() error { return nil }
+
+func TestNilClockDefaultsToLiveClockAndEmitsProgress(t *testing.T) {
+	chunks := progressScript()
+	httpClient := newFakeHTTP()
+	httpClient.enqueue(&http.Response{
+		StatusCode: 200,
+		Header:     http.Header{"Content-Type": []string{"text/event-stream"}},
+		Body: &realSleepReader{
+			chunks: [][]byte{chunks[0].data, chunks[1].data, chunks[2].data, chunks[3].data},
+			waits:  []time.Duration{0, 1050 * time.Millisecond, 0, 0},
+		},
+	}, nil)
+
+	provider, err := WithStandardPricing(core.SessionOptions{
+		Model:           "gpt-6-luna",
+		Effort:          "medium",
+		MaxOutputTokens: 4096,
+	}, httpClient.Port, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if provider.clock == nil || provider.clock.PortMode() != ports.ModeLive {
+		t.Fatalf("expected nil clock to default to live clock, got %v", provider.clock)
+	}
+	req, err := provider.Encode("medium", "sys", []core.Message{{Role: "user", Content: "hi"}}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	transport := core.Transport{
+		Endpoint:         OfficialEndpoint,
+		Key:              "sk-test-progress",
+		Timeout:          10 * time.Second,
+		MaxResponseBytes: 1024 * 1024,
+	}
+	var mu sync.Mutex
+	var reports []core.StreamProgress
+	_, err = provider.Send(context.Background(), transport, req, func(p core.StreamProgress) {
+		mu.Lock()
+		reports = append(reports, p)
+		mu.Unlock()
+	})
+	if err != nil {
+		t.Fatalf("send with nil clock failed: %v", err)
+	}
+	if len(reports) == 0 {
+		t.Fatal("expected nil clock to default to real clock and emit progress, got 0 reports")
 	}
 }

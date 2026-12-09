@@ -387,7 +387,7 @@ func TestLiveTransportNeverFollowsRedirects(t *testing.T) {
 		origin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			http.Redirect(w, r, target.URL, status)
 		}))
-		port := NewLiveHTTP()
+		port := core.NewLiveHTTP()
 		req, err := http.NewRequest(http.MethodPost, origin.URL, strings.NewReader("{}"))
 		if err != nil {
 			t.Fatal(err)

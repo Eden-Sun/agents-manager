@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"time"
 )
 
@@ -30,7 +31,7 @@ func (s State) String() string {
 		v = fmt.Sprintf("Some(%d)", *s.V)
 	}
 	if s.Provider != nil {
-		provider = "Some(" + rustStrDebug(*s.Provider) + ")"
+		provider = "Some(" + SafeLabel(*s.Provider) + ")"
 	}
 	return fmt.Sprintf("State { messages: <%d messages>, responses: <%d responses>, api_pending: %t, tool_pending: %s, completed_tool_ids: %d, system: %s, v: %s, provider: %s }",
 		len(s.Messages), len(s.Responses), s.APIPending, toolPending, len(s.CompletedToolIDs), system, v, provider)
@@ -102,7 +103,7 @@ type Transport struct {
 
 func (t Transport) String() string {
 	return fmt.Sprintf("Transport { endpoint: %s, key: <redacted>, timeout: %s, max_response_bytes: %d }",
-		rustStrDebug(t.Endpoint), t.Timeout, t.MaxResponseBytes)
+		RustStrDebug(EndpointOrigin(t.Endpoint)), t.Timeout, t.MaxResponseBytes)
 }
 
 func (t Transport) GoString() string { return "core." + t.String() }
@@ -123,3 +124,7 @@ type Provider interface {
 	CheckpointMatchesModel(state *State) bool
 	QuoteProvider() QuoteProvider
 }
+
+func (t Transport) LogValue() slog.Value { return slog.StringValue(t.String()) }
+
+func (s State) LogValue() slog.Value { return slog.StringValue(s.String()) }

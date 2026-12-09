@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/apibot/core"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
 )
@@ -151,11 +152,7 @@ func (r ReplayItem) ToCheckpointValue() map[string]any {
 }
 
 func (r ReplayItem) String() string {
-	kind := r.Kind()
-	if kind == "" {
-		kind = "?"
-	}
-	return fmt.Sprintf("ReplayItem(%s, <redacted>)", kind)
+	return fmt.Sprintf("ReplayItem(%s, <redacted>)", core.TypeLabel(r.Kind()))
 }
 
 func (r ReplayItem) GoString() string {
@@ -197,13 +194,13 @@ func ToolOutputInput(callID, output string) InputItem {
 func (i InputItem) String() string {
 	switch i.Kind {
 	case InputUser:
-		return fmt.Sprintf("InputUser(%q)", i.Text)
+		return fmt.Sprintf("InputItem { kind: \"user\", text: <str len=%d> }", len(i.Text))
 	case InputReplay:
-		return fmt.Sprintf("InputReplay(%s)", i.Replay.String())
+		return fmt.Sprintf("InputItem { kind: \"replay\", item: %s }", i.Replay.String())
 	case InputToolOutput:
-		return fmt.Sprintf("InputToolOutput(call_id=%q)", i.CallID)
+		return fmt.Sprintf("InputItem { kind: \"tool_output\", output: <str len=%d> }", len(i.Output))
 	default:
-		return "InputItem(?)"
+		return "InputItem { kind: \"?\" }"
 	}
 }
 
@@ -228,6 +225,19 @@ type Request struct {
 	Tools           []ToolSpec
 	Effort          *string
 	MaxOutputTokens uint64
+}
+
+func (r Request) String() string {
+	return fmt.Sprintf("Request { model: %s, instructions: <str len=%d>, input: <len=%d>, tools: <len=%d>, max_output_tokens: %d }",
+		core.SafeLabel(r.Model), len(r.Instructions), len(r.Input), len(r.Tools), r.MaxOutputTokens)
+}
+
+func (r Request) GoString() string {
+	return r.String()
+}
+
+func (r Request) LogValue() slog.Value {
+	return slog.StringValue(r.String())
 }
 
 func (r *Request) Body() ([]byte, error) {
@@ -335,6 +345,19 @@ type ToolCall struct {
 	Arguments map[string]any
 }
 
+func (c ToolCall) String() string {
+	return fmt.Sprintf("ToolCall { name_len: %d, arguments: <object keys=%d> }",
+		len(c.Name), len(c.Arguments))
+}
+
+func (c ToolCall) GoString() string {
+	return c.String()
+}
+
+func (c ToolCall) LogValue() slog.Value {
+	return slog.StringValue(c.String())
+}
+
 type StopKind int
 
 const (
@@ -357,8 +380,12 @@ type ModelOutput struct {
 }
 
 func (m ModelOutput) String() string {
-	return fmt.Sprintf("ModelOutput{response_id=%v, text_len=%d, refusal=%v, tool_calls=%d, replay=%v, stop=%d}",
-		m.ResponseID, len(m.Text), m.Refusal != nil, len(m.ToolCalls), m.Replay, m.Stop)
+	respID := "None"
+	if m.ResponseID != nil {
+		respID = "Some(" + core.SafeLabel(*m.ResponseID) + ")"
+	}
+	return fmt.Sprintf("ModelOutput{response_id=%s, text_len=%d, refusal=%v, tool_calls=%d, replay=%d, stop=%d}",
+		respID, len(m.Text), m.Refusal != nil, len(m.ToolCalls), len(m.Replay), m.Stop)
 }
 
 func (m ModelOutput) GoString() string {
@@ -413,9 +440,9 @@ func (o Outcome) String() string {
 		if o.Output != nil {
 			outStr = o.Output.String()
 		}
-		return fmt.Sprintf("OutcomeIncomplete(reason=%v, partial=%v, %s)", o.Reason, o.PartialToolCall, outStr)
+		return fmt.Sprintf("OutcomeIncomplete(reason_kind=%d, partial=%v, %s)", o.Reason.Kind, o.PartialToolCall, outStr)
 	case OutcomeFailed:
-		return fmt.Sprintf("OutcomeFailed(code=%q, class=%v)", o.Code, o.Class)
+		return fmt.Sprintf("OutcomeFailed(code=%s, class_kind=%d)", core.SafeLabel(o.Code), o.Class.Kind)
 	case OutcomeTruncated:
 		return "OutcomeTruncated"
 	default:
@@ -425,6 +452,10 @@ func (o Outcome) String() string {
 
 func (o Outcome) GoString() string {
 	return o.String()
+}
+
+func (o Outcome) LogValue() slog.Value {
+	return slog.StringValue(o.String())
 }
 
 type UpdateKind int
@@ -438,6 +469,25 @@ type Update struct {
 	Kind  UpdateKind
 	Delta string
 	Bytes int
+}
+
+func (u Update) String() string {
+	switch u.Kind {
+	case UpdateTextDelta:
+		return fmt.Sprintf("Update { kind: \"text_delta\", delta: <str len=%d> }", len(u.Delta))
+	case UpdateActivity:
+		return fmt.Sprintf("Update { kind: \"activity\", bytes: %d }", u.Bytes)
+	default:
+		return "Update { kind: \"?\" }"
+	}
+}
+
+func (u Update) GoString() string {
+	return u.String()
+}
+
+func (u Update) LogValue() slog.Value {
+	return slog.StringValue(u.String())
 }
 
 type itemState struct {
@@ -1058,3 +1108,28 @@ func pointerString(v any, keys ...string) (string, bool) {
 	s, ok := pointerValue(v, keys...).(string)
 	return s, ok
 }
+
+func (t ToolSpec) String() string {
+	return fmt.Sprintf("ToolSpec { name_len: %d, description_len: %d, parameters_keys: %d }",
+		len(t.Name), len(t.Description), len(t.Parameters))
+}
+
+func (t ToolSpec) GoString() string { return t.String() }
+
+func (t ToolSpec) LogValue() slog.Value { return slog.StringValue(t.String()) }
+
+func (r IncompleteReason) String() string {
+	return fmt.Sprintf("IncompleteReason { kind: %d, other_len: %d }", r.Kind, len(r.Other))
+}
+
+func (r IncompleteReason) GoString() string { return r.String() }
+
+func (r IncompleteReason) LogValue() slog.Value { return slog.StringValue(r.String()) }
+
+func (c ErrorClass) String() string {
+	return fmt.Sprintf("ErrorClass { kind: %d, code: %s }", c.Kind, core.SafeLabel(c.Code))
+}
+
+func (c ErrorClass) GoString() string { return c.String() }
+
+func (c ErrorClass) LogValue() slog.Value { return slog.StringValue(c.String()) }

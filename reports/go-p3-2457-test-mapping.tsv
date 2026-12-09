@@ -57,3 +57,7 @@ daemon/src/api_bot/openai/provider_tests.rs	a_full_openai_turn_fits_in_a_one_mib
 daemon/src/api_bot/openai/cap.rs	a_tiny_reservation_is_at_least_one_microusd		延後：cap（db::reserve_scoped 與 apibot 帳本整合單）
 daemon/src/api_bot/openai/key_tests.rs	each_provider_reads_only_its_own_key_file_and_failures_say_nothing		延後：key_file::key_status 與 OpenAiConfigKeySource（runtime 單）
 daemon/src/api_bot/openai/key_tests.rs	the_sentinel_key_appears_in_no_log_event_config_dump_or_database_row		延後：App／db::api_bot／ConfigKeySource（runtime 單）
+godaemon/internal/apibot/core/redact_test.go (go only)	TestSafeLabelPrintsIdentifiersAndLengthsOnly	TestSafeLabelPrintsIdentifiersAndLengthsOnly	go-only：第二審防洩漏補測
+godaemon/internal/apibot/core/redact_test.go (go only)	TestEndpointOriginDropsQueryAndCredentials	TestEndpointOriginDropsQueryAndCredentials	go-only
+godaemon/internal/apibot/core/redact_test.go (go only)	TestCoreTypesNeverPrintSecretsOnAnySurface	TestCoreTypesNeverPrintSecretsOnAnySurface	go-only：fmt、slog text、slog JSON 三種輸出
+godaemon/internal/apibot/openai/leak_test.go (go only)	TestHTTPErrorMessageEchoingThePromptNeverReachesLogs	TestHTTPErrorMessageEchoingThePromptNeverReachesLogs	go-only：上游訊息回顯提示詞不進 log
