@@ -9,22 +9,6 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-type EditMode int
-
-const (
-	EditRead EditMode = iota
-	EditWrite
-	EditCreate
-)
-
-var (
-	ErrEditUnresolved   = errors.New("path cannot be resolved")
-	ErrEditRefused      = errors.New("path open refused")
-	ErrEditNotEditable  = errors.New("only single-link regular files are editable")
-	ErrEditTooLarge     = errors.New("file size limit exceeded")
-	ErrEditPathRequired = errors.New("file path required")
-)
-
 func openErr(err error) error {
 	if errors.Is(err, unix.ENOENT) {
 		return ErrEditUnresolved
@@ -37,14 +21,13 @@ func OpenEditTarget(root *os.File, parts []string, mode EditMode, maxBytes int64
 		if mode != EditRead {
 			return nil, ErrEditPathRequired
 		}
-		fd, err := unix.Dup(FdOf(root))
+		fd, err := unix.Openat(FdOf(root), ".", unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_NONBLOCK|unix.O_CLOEXEC, 0)
 		if err != nil {
 			return nil, ErrEditRefused
 		}
-		f := os.NewFile(uintptr(fd), ".")
-		return checkEditTarget(f, false, maxBytes)
+		return checkEditTarget(os.NewFile(uintptr(fd), "."), false, maxBytes)
 	}
-	fd, err := unix.Dup(FdOf(root))
+	fd, err := unix.FcntlInt(uintptr(FdOf(root)), unix.F_DUPFD_CLOEXEC, 0)
 	if err != nil {
 		return nil, ErrEditRefused
 	}
