@@ -2,6 +2,7 @@ package hookproc
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -11,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/compacting"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hookinbox"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/hookrecv"
@@ -969,5 +971,134 @@ func TestAStatusLineWhoseHostCannotBeReadIsDroppedNotWrittenToTheLocalKey(t *tes
 	}
 	if e.count("quota claude") != 1 {
 		t.Fatal("a readable host takes the reading on the next redraw", e.log.all())
+	}
+}
+
+func TestAQuotaStopFailureAfterAnEscStillRecordsTheLimit(t *testing.T) {
+	const limit = `"hook_event_name":"StopFailure","error":"rate_limit","last_assistant_message":"You've hit your session limit · resets 5pm"`
+	e := setup(t)
+	e.turn("ta", "rc", "cc", "web", "x")
+	e.sql("UPDATE turns SET status='failed', completed_at='2026-09-16T00:00:02.000Z' WHERE id='ta'")
+	e.sql("UPDATE runs SET agent_status='idle' WHERE id='rc'")
+	e.send("c", "claude", `{`+limit+`,"session_id":"sa","prompt_id":"p-late"}`)
+	if e.count("limit c") != 1 || e.status("ta") != "failed" {
+		t.Fatal("with no turn to hang it on the limit is still recorded", e.status("ta"), e.log.all())
+	}
+
+	e.turn("tb", "ro", "co", "web", "y")
+	e.ints.echo = true
+	e.send("o", "claude", `{`+limit+`,"session_id":"sb","prompt_id":"p-b"}`)
+	e.ints.echo = false
+	if e.status("tb") != "in_flight" || e.count("limit o") != 1 {
+		t.Fatal("an echo of the interrupt records the limit and leaves the turn alone", e.status("tb"), e.log.all())
+	}
+
+	e.sql("UPDATE runs SET state='stopped' WHERE id='ro'")
+	e.send("o", "claude", `{`+limit+`,"session_id":"sc","prompt_id":"p-c"}`)
+	if e.count("limit o") != 1 {
+		t.Fatal("without a run the limit is not recorded on the current identity", e.log.all())
+	}
+
+	e.turn("td", "rc", "cc", "web", "z")
+	ev := `{` + limit + `,"session_id":"sd","prompt_id":"p-d"}`
+	e.send("c", "claude", ev)
+	if e.status("td") != "failed" || e.count("limit c") != 2 {
+		t.Fatal("the first delivery records it", e.status("td"), e.log.all())
+	}
+	e.send("c", "claude", ev)
+	if e.count("limit c") != 2 {
+		t.Fatal("a replay does not record it again", e.log.all())
+	}
+}
+
+func TestSubagentEventsUpdateTheRunsSnapshotWithoutTouchingAnyTurn(t *testing.T) {
+	e := setup(t)
+	e.turn("t1", "rc", "cc", "web", "x")
+	snapshot := func() map[string]any {
+		var m map[string]any
+		if err := json.Unmarshal([]byte(e.one("SELECT COALESCE(subagent_json,'') FROM runs WHERE id='rc'")), &m); err != nil {
+			t.Fatal("snapshot written", err)
+		}
+		return m
+	}
+	e.send("c", "claude", `{"hook_event_name":"SubagentStart","agent_id":"a1","agent_type":"Explore"}`)
+	if s := snapshot(); s["event"] != "start" || s["agent_id"] != "a1" || s["agent_type"] != "Explore" || s["transcript_path"] != nil {
+		t.Fatal("start", s)
+	}
+	e.send("c", "claude", `{"hook_event_name":"SubagentStop","agent_id":"a1","agent_type":"Explore","agent_transcript_path":"/tmp/a1.jsonl"}`)
+	if s := snapshot(); s["event"] != "stop" || s["transcript_path"] != "/tmp/a1.jsonl" {
+		t.Fatal("the later stop replaces the start", s)
+	}
+	if e.status("t1") != "in_flight" {
+		t.Fatal("subagent events must not touch a turn", e.status("t1"))
+	}
+}
+
+func TestPreCompactMarksTheRunUntilTheCompactionSessionOrTheTurnEnds(t *testing.T) {
+	e := setup(t)
+	e.turn("t1", "rc", "cc", "web", "x")
+	marked := func() bool { return e.p.Compacting.JSONAt("rc", e.p.Clock.Now()) != nil }
+	e.send("c", "claude", `{"hook_event_name":"PreCompact","agent_id":"sub-1","agent_type":"general-purpose"}`)
+	if marked() {
+		t.Fatal("a subagent's PreCompact does not mark the parent bot")
+	}
+	e.send("c", "claude", `{"hook_event_name":"PreCompact","trigger":"manual"}`)
+	if !marked() || e.status("t1") != "in_flight" {
+		t.Fatal("the main session's PreCompact marks the run and touches no turn", e.status("t1"))
+	}
+	e.send("c", "claude", `{"hook_event_name":"SessionStart","source":"compact","session_id":"s-sub","agent_id":"sub-1","agent_type":"general-purpose"}`)
+	if !marked() {
+		t.Fatal("a subagent's SessionStart does not clear the parent's mark")
+	}
+	if e.one("SELECT COALESCE(native_session_id,'') FROM runs WHERE id='rc'") == "s-sub" {
+		t.Fatal("a subagent's SessionStart must not overwrite the parent's native session id")
+	}
+	e.send("c", "claude", `{"hook_event_name":"PostCompact"}`)
+	if marked() {
+		t.Fatal("the main session's PostCompact clears the mark")
+	}
+	e.send("c", "claude", `{"hook_event_name":"PreCompact","trigger":"auto"}`)
+	e.send("c", "claude", `{"hook_event_name":"SessionStart","source":"compact","session_id":"s-cmp"}`)
+	if marked() {
+		t.Fatal("the SessionStart that ends a compaction clears the mark")
+	}
+	e.send("c", "claude", `{"hook_event_name":"PreCompact","trigger":"auto"}`)
+	if !marked() {
+		t.Fatal("marked again before the failure")
+	}
+	e.send("c", "claude", `{"hook_event_name":"StopFailure","session_id":"s-cmp","prompt_id":"p1","error":"rate_limit"}`)
+	if marked() {
+		t.Fatal("a failed turn clears the mark too")
+	}
+}
+
+func TestMainToolActivityAfterPreCompactClearsTheMarkOnceTheGraceHasPassed(t *testing.T) {
+	e := setup(t)
+	e.turn("t1", "rc", "cc", "web", "x")
+	marked := func() bool { return e.p.Compacting.JSONAt("rc", e.p.Clock.Now()) != nil }
+	e.send("c", "claude", `{"hook_event_name":"PreCompact","trigger":"auto"}`)
+	e.send("c", "claude", `{"hook_event_name":"PostToolUse","tool_name":"Bash"}`)
+	if !marked() {
+		t.Fatal("main tool events inside the grace do not clear the mark")
+	}
+	e.send("c", "claude", `{"hook_event_name":"PostToolUse","tool_name":"Bash","agent_id":"sub-1","agent_type":"general-purpose"}`)
+	e.p.Compacting.End("rc")
+	e.p.Compacting.Begin("rc", e.p.Clock.Now().Add(-time.Duration(compacting.HookGraceSecs+1)*time.Second))
+	e.send("c", "claude", `{"hook_event_name":"PostToolUse","tool_name":"Bash","agent_id":"sub-1","agent_type":"general-purpose"}`)
+	if !marked() {
+		t.Fatal("a subagent's tool event does not clear the parent's mark")
+	}
+	e.send("c", "claude", `{"hook_event_name":"PostToolUse","tool_name":"Bash"}`)
+	if marked() || e.status("t1") != "in_flight" {
+		t.Fatal("after the grace the main tool event clears the mark and touches no turn", e.status("t1"))
+	}
+}
+
+func TestASubagentEventWithNoActiveRunIsAQuietNoOp(t *testing.T) {
+	e := setup(t)
+	e.sql("UPDATE runs SET state='exited' WHERE id='ro'")
+	e.send("o", "claude", `{"hook_event_name":"SubagentStart","agent_id":"a1"}`)
+	if n := e.one("SELECT COUNT(*) FROM runs WHERE bot_id='o'"); n != "1" {
+		t.Fatal("no run, nothing is invented", n)
 	}
 }
