@@ -44,6 +44,7 @@ func (r *Registry) WatchPane(parent context.Context, p PaneWatch) {
 	go func() {
 		defer close(t.done)
 		switch p.run(ctx) {
+		case paneCancelled:
 		case paneRunEnded:
 			r.forgetWatcher(key, gen, true)
 		case paneHostGone:
