@@ -484,3 +484,7 @@ func TestHookBodyDecodesLikeSerde(t *testing.T) {
 		t.Fatal("session id")
 	}
 }
+
+func TestNRRelayLegacyNameOnlySpoolIsUnknown(t *testing.T) {
+	wantType(t, "claude", `{"hook_event_name":"AmRelayAnnounce","to_agent":"old-name","text":"不能以舊名猜測這句話的收件身份"}`, Ignore)
+}
