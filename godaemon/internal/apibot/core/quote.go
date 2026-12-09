@@ -93,6 +93,7 @@ type RequestEnvelope struct {
 	options  Options
 	encoded  *EncodedRequest
 	previous *Response
+	messages []Message
 }
 
 func NewRequestEnvelope(options Options, system any, messages []Message) (*RequestEnvelope, error) {
@@ -108,7 +109,8 @@ func NewRequestEnvelope(options Options, system any, messages []Message) (*Reque
 	}
 	sum := sha256.Sum256(wire)
 	return &RequestEnvelope{
-		options: options,
+		options:  options,
+		messages: CloneMessages(messages),
 		encoded: &EncodedRequest{
 			wire:       wire,
 			hash:       hex.EncodeToString(sum[:]),
@@ -119,26 +121,23 @@ func NewRequestEnvelope(options Options, system any, messages []Message) (*Reque
 
 func (r *RequestEnvelope) WithPreviousResponse(previous *Response) *RequestEnvelope {
 	clone := *r
-	clone.previous = previous
+	clone.previous = nil
+	if previous != nil {
+		owned := CloneResponse(*previous)
+		clone.previous = &owned
+	}
 	return &clone
 }
 
-func (r *RequestEnvelope) PreviousResponse() *Response { return r.previous }
-
-func (r *RequestEnvelope) Messages() []Message {
-	body, err := r.encoded.Body()
-	if err != nil {
+func (r *RequestEnvelope) PreviousResponse() *Response {
+	if r.previous == nil {
 		return nil
 	}
-	raw, _ := body["messages"].([]any)
-	out := make([]Message, 0, len(raw))
-	for _, item := range raw {
-		m, _ := item.(map[string]any)
-		role, _ := m["role"].(string)
-		out = append(out, Message{Role: role, Content: m["content"]})
-	}
-	return out
+	out := CloneResponse(*r.previous)
+	return &out
 }
+
+func (r *RequestEnvelope) Messages() []Message { return CloneMessages(r.messages) }
 
 func (r *RequestEnvelope) Encoded() *EncodedRequest { return r.encoded }
 

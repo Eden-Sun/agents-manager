@@ -108,16 +108,7 @@ func CloneState(s *core.State) core.State {
 	return out
 }
 
-func CloneResponse(r core.Response) core.Response {
-	out := core.Response{ID: r.ID, Model: r.Model, StopReason: r.StopReason, Usage: deepCopy(r.Usage)}
-	if r.Content != nil {
-		out.Content = make([]any, len(r.Content))
-		for i, c := range r.Content {
-			out.Content[i] = deepCopy(c)
-		}
-	}
-	return out
-}
+func CloneResponse(r core.Response) core.Response { return core.CloneResponse(r) }
 
 func clonePtr[T any](p *T) *T {
 	if p == nil {
@@ -127,24 +118,7 @@ func clonePtr[T any](p *T) *T {
 	return &v
 }
 
-func deepCopy(v any) any {
-	switch x := v.(type) {
-	case map[string]any:
-		out := make(map[string]any, len(x))
-		for k, e := range x {
-			out[k] = deepCopy(e)
-		}
-		return out
-	case []any:
-		out := make([]any, len(x))
-		for i, e := range x {
-			out[i] = deepCopy(e)
-		}
-		return out
-	default:
-		return v
-	}
-}
+func deepCopy(v any) any { return core.DeepCopy(v) }
 
 func sameJSON(a, b any) bool {
 	x, err := serdejson.MarshalSorted(a)

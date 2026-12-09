@@ -1,6 +1,7 @@
 package pricing
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -566,5 +567,80 @@ func TestFixturesRegression(t *testing.T) {
 		default:
 			t.Fatalf("unknown expected outcome %q", expected)
 		}
+	}
+}
+
+func previousTurnEnvelope(t *testing.T) (*core.RequestEnvelope, core.Response) {
+	t.Helper()
+	messages := []core.Message{
+		{Role: "user", Content: strings.Repeat("x", 60_000)},
+		{Role: "assistant", Content: "reply"},
+		{Role: "user", Content: "next question"},
+	}
+	prev := usageResponse(t, `{"input_tokens":1000,"cache_read_input_tokens":59000,"cache_creation_input_tokens":0,"output_tokens":100,"speed":"standard","effort":"high","completed_at_ms":1700000000000}`)
+	prev.Content = []any{map[string]any{"type": "text", "text": "ok"}}
+	return envelopeOf(t, quoteOpts(config.APIBotModel, false, 1024, false), "system", messages), prev
+}
+
+func TestTheIncrementalBoundUsesTheOriginalLastMessageNotTheCacheMarkedCopy(t *testing.T) {
+	env, prev := previousTurnEnvelope(t)
+	env = env.WithPreviousResponse(&prev)
+	want := int64(60_000+29+15) + int64(InputMarginTokens)
+	if got := boundOf(t, env); got != want {
+		t.Fatalf("bound %d want %d", got, want)
+	}
+	last := env.Messages()
+	if got := last[len(last)-1].Content; got != "next question" {
+		t.Fatalf("the stored message must be the caller's, got %v", got)
+	}
+}
+
+func TestReserveAndSettleWithAPreviousResponseMatchTheRustNumbers(t *testing.T) {
+	env, prev := previousTurnEnvelope(t)
+	env = env.WithPreviousResponse(&prev)
+	d := DirectGlobal{Now: func() int64 { return 1_700_000_001_000 }}
+	tail := int64(44) + int64(InputMarginTokens)
+	wantReserve := ((60_000*2+tail*50)*120+99)/100 + 1024*200
+	wantReserve = (wantReserve + 9) / 10
+	q, err := d.Reserve(env)
+	if err != nil || q.ReservedMicrousd != wantReserve {
+		t.Fatalf("reserve %d want %d (%v)", q.ReservedMicrousd, wantReserve, err)
+	}
+	actual := usageResponse(t, `{"input_tokens":500,"cache_read_input_tokens":60000,"cache_creation_input_tokens":500,"output_tokens":200,"speed":"standard","service_tier":"standard","inference_geo":"global"}`)
+	settled, err := d.Settle(env, actual)
+	if want := int64((500*40 + 60_000*2 + 500*50 + 200*200 + 9) / 10); err != nil || settled.EstimatedMicrousd != want {
+		t.Fatalf("settle %d want %d (%v)", settled.EstimatedMicrousd, want, err)
+	}
+	if settled.EstimatedMicrousd >= q.ReservedMicrousd {
+		t.Fatal("the settle must stay under the reservation")
+	}
+}
+
+func TestMutatingTheCallersValuesNeverChangesTheEnvelope(t *testing.T) {
+	_, prev := previousTurnEnvelope(t)
+	messages := []core.Message{{Role: "user", Content: map[string]any{"k": "v"}}}
+	env := envelopeOf(t, quoteOpts(config.APIBotModel, false, 1024, false), "system", messages)
+	messages[0].Content.(map[string]any)["k"] = "changed"
+	if env.Messages()[0].Content.(map[string]any)["k"] != "v" {
+		t.Fatal("the envelope must own a deep copy of the messages")
+	}
+	env.Messages()[0].Content.(map[string]any)["k"] = "changed"
+	if env.Messages()[0].Content.(map[string]any)["k"] != "v" {
+		t.Fatal("Messages() must return a copy")
+	}
+	bound := boundOf(t, env)
+	withPrev := env.WithPreviousResponse(&prev)
+	prev.Content[0].(map[string]any)["text"] = strings.Repeat("big", 1000)
+	prev.Usage.(map[string]any)["input_tokens"] = json.Number("999999")
+	got := withPrev.PreviousResponse()
+	if got.Content[0].(map[string]any)["text"] != "ok" || got.Usage.(map[string]any)["input_tokens"] != json.Number("1000") {
+		t.Fatalf("the envelope must own a deep copy of the previous response: %v", got)
+	}
+	got.Content[0].(map[string]any)["text"] = "mutated"
+	if withPrev.PreviousResponse().Content[0].(map[string]any)["text"] != "ok" {
+		t.Fatal("PreviousResponse() must return a copy")
+	}
+	if boundOf(t, env) != bound || env.PreviousResponse() != nil {
+		t.Fatal("the original envelope is unchanged")
 	}
 }
