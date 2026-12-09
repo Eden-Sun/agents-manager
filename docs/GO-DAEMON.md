@@ -1257,3 +1257,20 @@ Go 測試讀的 Rust 檔（fixtures、`tui_prompts.rs` 本身）都在 `scripts/
 鎖序：sweeper 不持任何鎖；`sweepOne` 取 bot 鎖後才讀 DB 與呼叫 `Host`，`IdleTimers` 的 mutex 是葉鎖（持有時不呼叫外部、不開交易）。`Host` 的實作在 bot 鎖內被呼叫，不得再 `LockBot`。
 
 已知差異：Rust `proven_reply` 的主機讀不到錯誤測試用「改名 `projects` 表」製造；Go 的 shadow 連線不允許 DDL，改用 `TurnEchoTexts` 回錯驗同一條「讀不到證據就不收」路徑。交辦（`supervisor_assignments`）的 `awaiting_review` 銜接屬 supervisor，不在本段測試範圍。
+
+### 段二：進度輪詢與計時器（`internal/lifecycle/poller`）
+
+| Rust | Go | 說明 |
+|---|---|---|
+| `IDLE_POLLS`、`IDLE_POLLS_SILENT`、`idle_threshold`、`progress_backoff`、`progress_due`、`stall_deadline_secs`、`is_no_reply_notice`、`stall_reason`、`stall_hint_lines` | `pure.go` | 常數與純函式；`stall_deadline_secs` 的遠端加一輪 spool 掃描取 `hookrecv.ScanEvery` |
+| `ProgressPollers`、`ProgressEmitted`、`StallTimers`、`FallbackTimers`（`App` 欄位） | `ProgressPollers`、`ProgressEmitted`、`GenTimers`（`StallTimers`／`FallbackTimers` 為別名） | 組裝端各只建一份。`Generation` 自增，只有最新一代能完成或清除 |
+| `arm_progress`、`still_ours`、`poll_unreadable`、`flush_progress` | `Service.ArmProgress`、`stillOurs`、`poll.unreadable`、`flush` | 畫面解析、觀測狀態、備援、額度擷取都收在 `Screen`／`Observed`／`Fallback`／`Effects` 介面，待 P3-2c 合併後接線 |
+
+並發規則（與 Rust 逐點對照）：
+
+- Rust 以 `JoinHandle::abort` 取代舊 poller：被取代的 poller 在任何 await 點直接消失，**不跑收尾**（不 `finish`、不補送最後一幀、不從登錄表移除自己）。Go 以每次 `ArmProgress` 新建的 context 取消舊的，`loop` 在 `ctx.Err() != nil` 時回傳 `false`、不進收尾；登錄表以世代號比對，舊 goroutine 就算醒來也刪不到新 poller 的登記。關機（`BgTasks` 的 life context）同樣不跑收尾，登記由 `context.AfterFunc` 清掉。
+- 鎖序：bot 鎖（外）→ 葉鎖（`ProgressPollers`、`ProgressEmitted`、`GenTimers` 的 mutex；持有時不呼叫外部、不取 bot 鎖、不開交易）。`ArmProgress` 在取登錄鎖之前先做 `ClearTurnError`（對照 Rust 先 `turn_error::clear` 再鎖 `progress_pollers`）。`TryFallback`、`CaptureUsageNotices` 只在 bot 鎖內呼叫；介面實作不得再 `LockBot`。
+- `ProgressEmitted.Allow` 判斷、記時、清過期在同一把鎖裡完成（Rust 是 flush 時持鎖判斷後放掉再 emit，Go 相同：emit 在鎖外）。
+- 時間全走 `ports.Clock`（`Sleep`、`MonoNow`、`Since`），測試用 `FakeClock.Advance` 確定性推進，不靠真實等待。
+
+已知差異：Rust `arm_progress` 的 `observed_status::Stamp` 在讀畫面**之前**抓取，Go 以 `Observed.Begin` 保留同一順序；`Begin` 回 `nil` 表示 `needed` 為假。`low_priority::observe_screen` 收在 `Effects.ObserveClaudeScreen`。`progress_poll_tests` 的 `a_prompt_less_external_turn…`、`a_fallback_that_cannot_read…` 依賴 `try_fallback`，標 DEFERRED。
