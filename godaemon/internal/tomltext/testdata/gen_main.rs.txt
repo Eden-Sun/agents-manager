@@ -1,0 +1,76 @@
+mod merge;
+use merge::*;
+use serde_json::{json, Value as J};
+use std::collections::HashSet;
+use toml_edit::DocumentMut;
+
+fn render(old: &str, next: &str, unknown: &[&str]) -> String {
+    let mut doc: DocumentMut = old.parse().unwrap();
+    let want: DocumentMut = next.parse().unwrap();
+    let keep = Keep { unknown: unknown.iter().map(|s| s.to_string()).collect::<HashSet<_>>(), ..Default::default() };
+    merge_table(doc.as_table_mut(), want.as_table(), "", &keep);
+    doc.to_string()
+}
+
+fn value_token(v: toml::Value) -> String {
+    let mut t = toml::Table::new();
+    t.insert("v".into(), v);
+    let s = toml::to_string_pretty(&t).unwrap();
+    s.strip_prefix("v = ").unwrap().trim_end_matches('\n').to_string()
+}
+
+fn main() {
+    let cases: Vec<(&str, &str, &str, Vec<&str>)> = vec![
+        ("noop", "a = 1\n", "a = 1\n", vec![]),
+        ("change_value_keeps_comment", "[server]\nlisten = \"a\" # keep\nherdr = 'x'\n", "[server]\nlisten = \"b\"\nherdr = \"x\"\n", vec![]),
+        ("same_value_other_quotes_untouched", "k = 'x'\n", "k = \"x\"\n", vec![]),
+        ("add_key_to_table", "[server]\na = 1\n\n[other]\nz = 1\n", "[server]\na = 1\nb = \"2\"\n\n[other]\nz = 1\n", vec![]),
+        ("remove_key", "[server]\na = 1\nb = 2\n", "[server]\na = 1\n", vec![]),
+        ("unknown_key_kept", "[server]\ntypo = 1\na = 1\n", "[server]\na = 2\n", vec!["server.typo"]),
+        ("append_new_table", "a = 1\n", "a = 1\n[new]\nq = true\n", vec![]),
+        ("nested_table_change", "[a.b]\nc = 1\n", "[a.b]\nc = 2\n", vec![]),
+        ("array_change", "arr = [1, 2]\n", "arr = [3]\n", vec![]),
+        ("inline_table_change", "t = { x = 1 }\n", "t = { x = 2 }\n", vec![]),
+        ("comment_above_changed_key", "# note\nk = 1\n", "k = 2\n", vec![]),
+        ("scalar_kinds", "i = 1\nf = 1.5\nb = false\n", "i = 2\nf = 2.5\nb = true\n", vec![]),
+        ("aot_change_by_id", "[[projects]]\nid = \"p\"\nname = \"a\"\n", "[[projects]]\nid = \"p\"\nname = \"b\"\n", vec![]),
+        ("aot_append_element", "[[projects]]\nid = \"p\"\n", "[[projects]]\nid = \"p\"\n[[projects]]\nid = \"q\"\n", vec![]),
+        ("remove_whole_table", "[gone]\nx = 1\n\n[keep]\ny = 2\n", "[keep]\ny = 2\n", vec![]),
+        ("empty_old", "", "a = 1\n[t]\nk = \"v\"\n", vec![]),
+        ("trailer_comment_kept", "a = 1\n# trailer\n", "a = 2\n", vec![]),
+        ("remove_key_with_comment_above", "# gone\na = 1\nb = 2\n", "b = 2\n", vec![]),
+        ("remove_table_with_comment_above", "# c\n[gone]\nx = 1\n\n[keep]\ny = 2\n", "[keep]\ny = 2\n", vec![]),
+        ("add_root_key_before_tables", "a = 1\n[s]\nx = 1\n", "a = 1\nb = 2\n[s]\nx = 1\n", vec![]),
+        ("add_key_after_last_entry_before_comment", "[s]\nx = 1 # c\n# trailing\n\n[t]\nk = 1\n", "[s]\nx = 1\ny = 2\n[t]\nk = 1\n", vec![]),
+        ("multiline_replaced_keeps_comment", "k = \"\"\"\na\nb\"\"\" # keep\n", "k = \"x\"\n", vec![]),
+        ("root_insert_with_leading_comment", "# head\n\n[s]\nx = 1\n", "k = 1\n[s]\nx = 1\n", vec![]),
+        ("empty_table_added", "", "[e]\n", vec![]),
+        ("no_trailing_newline_old", "a = 1", "a = 2\n", vec![]),
+        ("no_trailing_newline_insert", "a = 1", "a = 1\nb = 2\n", vec![]),
+        ("no_trailing_newline_same", "a = 1", "a = 1\n", vec![]),
+        ("remove_blank_and_comment_block_above_key", "a = 1\n\n# x\n\nb = 2\nc = 3\n", "a = 1\nc = 3\n", vec![]),
+        ("string_escapes_new", "a = 1\n", "a = 1\ns = \"x\\ny\\\"\"\n", vec![]),
+    ];
+    let merged: Vec<J> = cases
+        .iter()
+        .map(|(name, old, next, unknown)| json!({"name": name, "old": old, "next": next, "unknown": unknown, "expected": render(old, next, unknown)}))
+        .collect();
+    let values: Vec<toml::Value> = vec![
+        toml::Value::String(String::new()),
+        toml::Value::String("plain".into()),
+        toml::Value::String("it's".into()),
+        toml::Value::String("say \"hi\"".into()),
+        toml::Value::String("line1\nline2".into()),
+        toml::Value::String("tab\there".into()),
+        toml::Value::String("ctl\u{1}".into()),
+        toml::Value::Integer(-7),
+        toml::Value::Float(2.0),
+        toml::Value::Float(0.1),
+        toml::Value::Boolean(true),
+        toml::Value::Array(vec![toml::Value::Integer(1), toml::Value::Integer(2)]),
+        toml::Value::Array(vec![]),
+        toml::Value::Array(vec![toml::Value::String("a".into()), toml::Value::String("b\"c".into())]),
+    ];
+    let tokens: Vec<J> = values.into_iter().map(|v| json!({"token": value_token(v)})).collect();
+    println!("{}", serde_json::to_string_pretty(&json!({"merge": merged, "values": tokens})).unwrap());
+}
