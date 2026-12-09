@@ -246,3 +246,24 @@ func TestAnAgyIdentityReadsOnlyUnderItsOwnHomeBrain(t *testing.T) {
 	allowed(t, f, base+brain+leaf, false, false)
 	allowed(t, f, base+"/.agy-a"+brain+"/u2/s.jsonl", false, false)
 }
+
+func TestALinkOutsideTheRootThatPointsIntoItIsRefused(t *testing.T) {
+	root, outside := t.TempDir(), t.TempDir()
+	write(t, root+"/projects/-work/s.jsonl", "{}\n")
+	symlink(t, root+"/projects/-work/s.jsonl", outside+"/link.jsonl")
+	symlink(t, root+"/projects", outside+"/projects")
+	roots := []string{root + "/projects"}
+	for _, p := range []string{outside + "/link.jsonl", outside + "/projects/-work/s.jsonl"} {
+		if PathWithinRoots(ctx, files, p, roots) {
+			t.Error(p)
+		}
+	}
+}
+
+func TestReadTailReplacesEachInvalidSubpartLikeRust(t *testing.T) {
+	path := t.TempDir() + "/s.jsonl"
+	write(t, path, "a\xff\xfe\xe4\xb8b")
+	if got, ok := ReadTail(ctx, files, path, 100); !ok || got != "a\uFFFD\uFFFD\uFFFDb" {
+		t.Fatalf("%q %v", got, ok)
+	}
+}

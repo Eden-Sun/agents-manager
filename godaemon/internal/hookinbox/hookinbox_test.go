@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -338,5 +339,37 @@ func TestCodexCanonicalKeyDoesNotCollideWithDelimiterInIDs(t *testing.T) {
 	b, _ := DedupeKey(two)
 	if a == b {
 		t.Fatal(a)
+	}
+}
+
+func TestTheSameEventAcceptedConcurrentlyIsStoredOnce(t *testing.T) {
+	e := setup(t)
+	body := stop(t, "p", "2026-01-01T00:00:00.000Z")
+	const n = 16
+	var wg sync.WaitGroup
+	got := make([]Accepted, n)
+	errs := make([]error, n)
+	start := make(chan struct{})
+	for i := range n {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			<-start
+			got[i], errs[i] = e.Accept(ctx, body, Source("spool"))
+		}()
+	}
+	close(start)
+	wg.Wait()
+	stored := 0
+	for i := range n {
+		if errs[i] != nil {
+			t.Fatal(errs[i])
+		}
+		if got[i] == Stored {
+			stored++
+		}
+	}
+	if stored != 1 || e.count() != 1 {
+		t.Fatalf("stored = %d, rows = %d", stored, e.count())
 	}
 }
