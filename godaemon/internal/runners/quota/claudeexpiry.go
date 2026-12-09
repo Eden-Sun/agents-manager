@@ -210,29 +210,29 @@ python3 - "$@" <<'PY'
 import json, os, sys
 args = sys.argv[1:]
 for i in range(0, len(args), 3):
-acc, d, prev = args[i], args[i+1], args[i+2]
-path = os.path.join(d, '.credentials.json')
-try:
-mt = str(os.stat(path).st_mtime_ns)
-except OSError:
-print(f'{acc}\t\tNONE')
-continue
-if prev and mt == prev:
-print(f'{acc}\t{mt}\tKEEP')
-continue
-val = ''
-try:
-with open(path) as f:
-data = json.load(f)
-v = (data.get('claudeAiOauth') or {}).get('refreshTokenExpiresAt')
-if isinstance(v, (int, float)) and v > 0:
-val = str(int(v))
-except Exception:
-pass
-if val:
-print(f'{acc}\t{mt}\tSET\t{val}')
-else:
-print(f'{acc}\t{mt}\tNONE')
+    acc, d, prev = args[i], args[i+1], args[i+2]
+    path = os.path.join(d, '.credentials.json')
+    try:
+        mt = str(os.stat(path).st_mtime_ns)
+    except OSError:
+        print(f'{acc}\t\tNONE')
+        continue
+    if prev and mt == prev:
+        print(f'{acc}\t{mt}\tKEEP')
+        continue
+    val = ''
+    try:
+        with open(path) as f:
+            data = json.load(f)
+        v = (data.get('claudeAiOauth') or {}).get('refreshTokenExpiresAt')
+        if isinstance(v, (int, float)) and v > 0:
+            val = str(int(v))
+    except Exception:
+        pass
+    if val:
+        print(f'{acc}\t{mt}\tSET\t{val}')
+    else:
+        print(f'{acc}\t{mt}\tNONE')
 PY
 exit 0
 fi

@@ -154,7 +154,7 @@ func (l *LoginExpiry) readRemote(ctx context.Context, fence ports.HostFence, dir
 	execCtx, cancel := context.WithTimeout(ctx, expiryRemoteExecTimeout)
 	defer cancel()
 	res, err := l.d.Exec.Exec(execCtx, fence, script, nil)
-	if err != nil {
+	if err != nil || res.ExitCode != 0 {
 		return nil, false
 	}
 	return ParseRemoteBatchOutput(res.Stdout, dirs, prev)

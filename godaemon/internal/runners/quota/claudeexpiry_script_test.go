@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"reflect"
 	"regexp"
 	"sort"
 	"strings"
@@ -138,11 +139,32 @@ func TestDecodeRustStringLiteralFollowsRustRules(t *testing.T) {
 	}
 }
 
-func TestRemoteBatchScriptBytesMatchTheRustSource(t *testing.T) {
-	body := rustBatchScriptBody(t)
-	if !strings.HasPrefix(body, "if command -v python3") || !strings.HasSuffix(body, "done\n") {
-		t.Fatalf("decoded body has the wrong ends: %q … %q", body[:40], body[len(body)-20:])
+const batchPythonEnd = "exit 0\nfi\n"
+
+func splitBatchBody(t *testing.T, body string) (python, shell string) {
+	t.Helper()
+	at := strings.Index(body, batchPythonEnd)
+	if at < 0 {
+		t.Fatalf("batch body has no python block end: %q", body)
 	}
+	cut := at + len(batchPythonEnd)
+	return body[:cut], body[cut:]
+}
+
+func dedentedLines(s string) []string {
+	var out []string
+	for _, line := range strings.Split(s, "\n") {
+		out = append(out, strings.TrimLeft(line, " \t"))
+	}
+	return out
+}
+
+func TestRemoteBatchScriptMatchesTheRustSourceExceptThePythonIndentation(t *testing.T) {
+	rustBody := rustBatchScriptBody(t)
+	if !strings.HasPrefix(rustBody, "if command -v python3") || !strings.HasSuffix(rustBody, "done\n") {
+		t.Fatalf("decoded body has the wrong ends: %q … %q", rustBody[:40], rustBody[len(rustBody)-20:])
+	}
+	rustPy, rustSh := splitBatchBody(t, rustBody)
 	cases := []struct {
 		name  string
 		force bool
@@ -156,8 +178,8 @@ func TestRemoteBatchScriptBytesMatchTheRustSource(t *testing.T) {
 	for _, c := range cases {
 		dirs := map[string]string{}
 		prev := map[string]AccountCredCache{}
-		var sb strings.Builder
-		sb.WriteString("set --")
+		var header strings.Builder
+		header.WriteString("set --")
 		for _, a := range c.accts {
 			dirs[a.name] = a.dir
 			if a.mtime != "" {
@@ -170,12 +192,19 @@ func TestRemoteBatchScriptBytesMatchTheRustSource(t *testing.T) {
 			if !c.force && a.mtime != "" {
 				prevMt = a.mtime
 			}
-			sb.WriteString(" " + hosts.SHQuote(a.name) + " " + hosts.SHQuote(a.dir) + " " + hosts.SHQuote(prevMt))
+			header.WriteString(" " + hosts.SHQuote(a.name) + " " + hosts.SHQuote(a.dir) + " " + hosts.SHQuote(prevMt))
 		}
-		sb.WriteString("\n" + body)
-		want := sb.String()
-		if got := BuildRemoteBatchScript(dirs, prev, c.force); got != want {
-			t.Fatalf("%s: script differs from the rust source\n got: %q\nwant: %q", c.name, got, want)
+		header.WriteString("\n")
+		got := BuildRemoteBatchScript(dirs, prev, c.force)
+		if !strings.HasPrefix(got, header.String()) {
+			t.Fatalf("%s: header differs from the rust source\n got: %q\nwant prefix: %q", c.name, got, header.String())
+		}
+		goPy, goSh := splitBatchBody(t, got[header.Len():])
+		if goSh != rustSh {
+			t.Fatalf("%s: shell part differs from the rust source\n got: %q\nwant: %q", c.name, goSh, rustSh)
+		}
+		if !reflect.DeepEqual(dedentedLines(goPy), dedentedLines(rustPy)) {
+			t.Fatalf("%s: python part is not the rust program with indentation fixed:\n got: %q\nrust: %q", c.name, goPy, rustPy)
 		}
 	}
 }
