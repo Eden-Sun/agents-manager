@@ -1,0 +1,784 @@
+{
+  "cases": [
+    {
+      "in": {
+        "attempts": [],
+        "bot_fast": false,
+        "bot_id": "b1",
+        "cache_ttl_secs": 300,
+        "checkpoint": null,
+        "model": "claude-opus-5-5",
+        "turn_completed_at": null,
+        "turn_created_at": "2026-11-15T01:00:00.000Z",
+        "turn_duration_ms": null,
+        "turn_id": "t-b1",
+        "turn_start_error": null,
+        "turn_status": "queued"
+      },
+      "name": "empty_turn_queued",
+      "out": "{\"bot_id\":\"b1\",\"completed_at\":null,\"created_at\":\"2026-11-15T01:00:00.000Z\",\"duration_ms\":null,\"halt_reason\":\"queued\",\"status\":\"queued\",\"summary\":{\"breakdown\":{\"cache_read\":{\"cost_usd\":0.0,\"percentage\":0.0,\"tokens\":0},\"cache_write\":{\"cost_usd\":0.0,\"percentage\":0.0,\"tokens\":0},\"compaction\":{\"cost_usd\":0.0,\"percentage\":0.0,\"tokens\":0},\"input\":{\"cost_usd\":0.0,\"percentage\":0.0,\"tokens\":0},\"output\":{\"cost_usd\":0.0,\"percentage\":0.0,\"tokens\":0},\"server_tool\":{\"cost_usd\":0.0,\"percentage\":0.0,\"tokens\":0}},\"largest_item\":{\"category\":\"input\",\"cost_usd\":0.0,\"label\":\"一般輸入\",\"percentage\":0.0},\"suggestions\":[\"本回合花費結構合理，快取與用量配置皆屬良好。\"],\"total_cost_usd\":0.0},\"timeline\":[{\"halt_reason\":\"queued\",\"status\":\"queued\",\"timestamp\":null,\"type\":\"turn_end\"}],\"total_cost_usd\":0.0,\"turn_id\":\"t-b1\"}"
+    },
+    {
+      "in": {
+        "attempts": [
+          {
+            "actual_speed": "standard",
+            "created_at": "2026-11-15T02:00:00.000Z",
+            "estimated": 58544,
+            "finished_at": "2026-11-15T02:00:01.500Z",
+            "id": "att-1",
+            "ordinal": 0,
+            "requested_speed": "standard",
+            "reserved": 10000,
+            "session_id": "sess-1",
+            "state": "recorded",
+            "usage": {
+              "duration_ms": 1500,
+              "iterations": [
+                {
+                  "cache_creation_input_tokens": 100000,
+                  "cache_read_input_tokens": 0,
+                  "input_tokens": 50,
+                  "output_tokens": 4000,
+                  "type": "compaction"
+                },
+                {
+                  "cache_creation_input_tokens": 1000,
+                  "cache_read_input_tokens": 20000,
+                  "input_tokens": 10,
+                  "output_tokens": 500,
+                  "type": "message"
+                }
+              ],
+              "stop_reason": "end_turn"
+            }
+          }
+        ],
+        "bot_fast": false,
+        "bot_id": "b-comp",
+        "cache_ttl_secs": 300,
+        "checkpoint": null,
+        "model": "claude-opus-5-5",
+        "turn_completed_at": "2026-11-15T02:00:02.000Z",
+        "turn_created_at": "2026-11-15T01:00:00.000Z",
+        "turn_duration_ms": 2000,
+        "turn_id": "t-b-comp",
+        "turn_start_error": null,
+        "turn_status": "completed"
+      },
+      "name": "compaction_and_message_iterations",
+      "out": "{\"bot_id\":\"b-comp\",\"completed_at\":\"2026-11-15T02:00:02.000Z\",\"created_at\":\"2026-11-15T01:00:00.000Z\",\"duration_ms\":2000,\"halt_reason\":\"end_turn\",\"status\":\"completed\",\"summary\":{\"breakdown\":{\"cache_read\":{\"cost_usd\":0.004,\"percentage\":6.83246788740093,\"tokens\":20000},\"cache_write\":{\"cost_usd\":0.005,\"percentage\":8.540584859251162,\"tokens\":1000},\"compaction\":{\"cost_usd\":0.5802,\"percentage\":100.0,\"tokens\":104050},\"input\":{\"cost_usd\":0.00004,\"percentage\":0.0683246788740093,\"tokens\":10},\"output\":{\"cost_usd\":0.01,\"percentage\":17.081169718502323,\"tokens\":500},\"server_tool\":{\"cost_usd\":0.0,\"percentage\":0.0,\"tokens\":0}},\"largest_item\":{\"category\":\"compaction\",\"cost_usd\":0.5802,\"label\":\"對話壓縮\",\"percentage\":100.0},\"suggestions\":[\"快取冷掉重寫花費 $0.005；若在快取保留期（5 分鐘）內送出，快取讀取僅需 $0.000，可省約 $0.005（省 96%）。\",\"對話累積過長觸發了伺服器端壓縮（花費 $0.580）。建議開新對話或精簡上下文，避免重複壓縮歷史。\"],\"total_cost_usd\":0.058544},\"timeline\":[{\"cache_read_tokens\":0,\"cache_write_tokens\":100000,\"cost_usd\":0.5802,\"duration_ms\":1500,\"input_tokens\":50,\"iteration_type\":\"compaction\",\"ordinal\":0,\"output_tokens\":4000,\"speed\":\"standard\",\"stop_reason\":\"end_turn\",\"timestamp\":\"2026-11-15T02:00:00.000Z\",\"type\":\"request\"},{\"cache_read_tokens\":20000,\"cache_write_tokens\":1000,\"cost_usd\":0.01904,\"duration_ms\":1500,\"input_tokens\":10,\"iteration_type\":\"message\",\"ordinal\":0,\"output_tokens\":500,\"speed\":\"standard\",\"stop_reason\":\"end_turn\",\"timestamp\":\"2026-11-15T02:00:00.000Z\",\"type\":\"request\"},{\"halt_reason\":\"end_turn\",\"status\":\"completed\",\"timestamp\":\"2026-11-15T02:00:02.000Z\",\"type\":\"turn_end\"}],\"total_cost_usd\":0.058544,\"turn_id\":\"t-b-comp\"}"
+    },
+    {
+      "in": {
+        "attempts": [
+          {
+            "actual_speed": null,
+            "created_at": "2026-11-15T03:00:00.000Z",
+            "estimated": 25240,
+            "finished_at": "2026-11-15T03:00:02.000Z",
+            "id": "att-cold",
+            "ordinal": 0,
+            "requested_speed": "standard",
+            "reserved": 10000,
+            "session_id": null,
+            "state": "recorded",
+            "usage": {
+              "cache_creation_input_tokens": 50000,
+              "cache_read_input_tokens": 0,
+              "duration_ms": 2000,
+              "input_tokens": 100,
+              "output_tokens": 100,
+              "stop_reason": "end_turn"
+            }
+          }
+        ],
+        "bot_fast": false,
+        "bot_id": "b-cold",
+        "cache_ttl_secs": 300,
+        "checkpoint": null,
+        "model": "claude-opus-5-5",
+        "turn_completed_at": "2026-11-15T03:00:02.000Z",
+        "turn_created_at": "2026-11-15T01:00:00.000Z",
+        "turn_duration_ms": 2000,
+        "turn_id": "t-b-cold",
+        "turn_start_error": null,
+        "turn_status": "completed"
+      },
+      "name": "cache_miss_rewrite_suggestion",
+      "out": "{\"bot_id\":\"b-cold\",\"completed_at\":\"2026-11-15T03:00:02.000Z\",\"created_at\":\"2026-11-15T01:00:00.000Z\",\"duration_ms\":2000,\"halt_reason\":\"end_turn\",\"status\":\"completed\",\"summary\":{\"breakdown\":{\"cache_read\":{\"cost_usd\":0.0,\"percentage\":0.0,\"tokens\":0},\"cache_write\":{\"cost_usd\":0.25,\"percentage\":100.0,\"tokens\":50000},\"compaction\":{\"cost_usd\":0.0,\"percentage\":0.0,\"tokens\":0},\"input\":{\"cost_usd\":0.0004,\"percentage\":1.5847860538827259,\"tokens\":100},\"output\":{\"cost_usd\":0.002,\"percentage\":7.92393026941363,\"tokens\":100},\"server_tool\":{\"cost_usd\":0.0,\"percentage\":0.0,\"tokens\":0}},\"largest_item\":{\"category\":\"cache_write\",\"cost_usd\":0.25,\"label\":\"快取寫入\",\"percentage\":100.0},\"suggestions\":[\"快取冷掉重寫花費 $0.250；若在快取保留期（5 分鐘）內送出，快取讀取僅需 $0.010，可省約 $0.240（省 96%）。\"],\"total_cost_usd\":0.02524},\"timeline\":[{\"cache_read_tokens\":0,\"cache_write_tokens\":50000,\"cost_usd\":0.02524,\"duration_ms\":2000,\"input_tokens\":100,\"iteration_type\":\"message\",\"ordinal\":0,\"output_tokens\":100,\"speed\":\"standard\",\"stop_reason\":\"end_turn\",\"timestamp\":\"2026-11-15T03:00:00.000Z\",\"type\":\"request\"},{\"halt_reason\":\"end_turn\",\"status\":\"completed\",\"timestamp\":\"2026-11-15T03:00:02.000Z\",\"type\":\"turn_end\"}],\"total_cost_usd\":0.02524,\"turn_id\":\"t-b-cold\"}"
+    },
+    {
+      "in": {
+        "attempts": [
+          {
+            "actual_speed": null,
+            "created_at": "2026-11-15T04:00:00.000Z",
+            "estimated": 1100,
+            "finished_at": "2026-11-15T04:00:01.100Z",
+            "id": "att-tools",
+            "ordinal": 0,
+            "requested_speed": "standard",
+            "reserved": 10000,
+            "session_id": null,
+            "state": "recorded",
+            "usage": {
+              "cache_creation_input_tokens": 0,
+              "cache_read_input_tokens": 1000,
+              "duration_ms": 1100,
+              "input_tokens": 200,
+              "output_tokens": 50,
+              "stop_reason": "tool_use",
+              "tools": [
+                {
+                  "duration_ms": 320,
+                  "is_error": false,
+                  "name": "bash"
+                },
+                {
+                  "duration_ms": 15,
+                  "is_error": true,
+                  "name": "read_file"
+                }
+              ]
+            }
+          }
+        ],
+        "bot_fast": false,
+        "bot_id": "b-tools",
+        "cache_ttl_secs": 300,
+        "checkpoint": null,
+        "model": "claude-opus-5-5",
+        "turn_completed_at": "2026-11-15T04:00:02.000Z",
+        "turn_created_at": "2026-11-15T01:00:00.000Z",
+        "turn_duration_ms": 2000,
+        "turn_id": "t-b-tools",
+        "turn_start_error": null,
+        "turn_status": "completed"
+      },
+      "name": "recorded_tools",
+      "out": "{\"bot_id\":\"b-tools\",\"completed_at\":\"2026-11-15T04:00:02.000Z\",\"created_at\":\"2026-11-15T01:00:00.000Z\",\"duration_ms\":2000,\"halt_reason\":\"tool_use\",\"status\":\"completed\",\"summary\":{\"breakdown\":{\"cache_read\":{\"cost_usd\":0.0002,\"percentage\":18.181818181818183,\"tokens\":1000},\"cache_write\":{\"cost_usd\":0.0,\"percentage\":0.0,\"tokens\":0},\"compaction\":{\"cost_usd\":0.0,\"percentage\":0.0,\"tokens\":0},\"input\":{\"cost_usd\":0.0008,\"percentage\":72.72727272727273,\"tokens\":200},\"output\":{\"cost_usd\":0.001,\"percentage\":90.9090909090909,\"tokens\":50},\"server_tool\":{\"cost_usd\":0.0,\"percentage\":0.0,\"tokens\":0}},\"largest_item\":{\"category\":\"output\",\"cost_usd\":0.001,\"label\":\"輸出\",\"percentage\":90.9090909090909},\"suggestions\":[\"本回合花費結構合理，快取與用量配置皆屬良好。\"],\"total_cost_usd\":0.0011},\"timeline\":[{\"cache_read_tokens\":1000,\"cache_write_tokens\":0,\"cost_usd\":0.0011,\"duration_ms\":1100,\"input_tokens\":200,\"iteration_type\":\"message\",\"ordinal\":0,\"output_tokens\":50,\"speed\":\"standard\",\"stop_reason\":\"tool_use\",\"timestamp\":\"2026-11-15T04:00:00.000Z\",\"type\":\"request\"},{\"duration_ms\":320,\"is_error\":false,\"name\":\"bash\",\"type\":\"tool\"},{\"duration_ms\":15,\"is_error\":true,\"name\":\"read_file\",\"type\":\"tool\"},{\"halt_reason\":\"tool_use\",\"status\":\"completed\",\"timestamp\":\"2026-11-15T04:00:02.000Z\",\"type\":\"turn_end\"}],\"total_cost_usd\":0.0011,\"turn_id\":\"t-b-tools\"}"
+    },
+    {
+      "in": {
+        "attempts": [
+          {
+            "actual_speed": null,
+            "created_at": "2026-11-15T05:00:00.000Z",
+            "estimated": 1000,
+            "finished_at": "2026-11-15T05:00:01.000Z",
+            "id": "att-old",
+            "ordinal": 0,
+            "requested_speed": "standard",
+            "reserved": 10000,
+            "session_id": "sess-old",
+            "state": "recorded",
+            "usage": {
+              "cache_creation_input_tokens": 0,
+              "cache_read_input_tokens": 500,
+              "input_tokens": 150,
+              "output_tokens": 40,
+              "stop_reason": "tool_use"
+            }
+          }
+        ],
+        "bot_fast": false,
+        "bot_id": "b-old",
+        "cache_ttl_secs": 300,
+        "checkpoint": {
+          "messages": [
+            {
+              "content": [
+                {
+                  "content": "found 1 result",
+                  "is_error": false,
+                  "tool_use_id": "tu_1",
+                  "type": "tool_result"
+                }
+              ],
+              "role": "user"
+            }
+          ],
+          "responses": [
+            {
+              "content": [
+                {
+                  "text": "let me search",
+                  "type": "text"
+                },
+                {
+                  "id": "tu_1",
+                  "name": "search_code",
+                  "type": "tool_use"
+                }
+              ],
+              "stop_reason": "tool_use"
+            }
+          ]
+        },
+        "model": "claude-opus-5-5",
+        "turn_completed_at": "2026-11-15T05:00:02.000Z",
+        "turn_created_at": "2026-11-15T01:00:00.000Z",
+        "turn_duration_ms": 2000,
+        "turn_id": "t-b-old",
+        "turn_start_error": null,
+        "turn_status": "completed"
+      },
+      "name": "tools_from_checkpoint",
+      "out": "{\"bot_id\":\"b-old\",\"completed_at\":\"2026-11-15T05:00:02.000Z\",\"created_at\":\"2026-11-15T01:00:00.000Z\",\"duration_ms\":2000,\"halt_reason\":\"tool_use\",\"status\":\"completed\",\"summary\":{\"breakdown\":{\"cache_read\":{\"cost_usd\":0.0001,\"percentage\":10.0,\"tokens\":500},\"cache_write\":{\"cost_usd\":0.0,\"percentage\":0.0,\"tokens\":0},\"compaction\":{\"cost_usd\":0.0,\"percentage\":0.0,\"tokens\":0},\"input\":{\"cost_usd\":0.0006,\"percentage\":60.0,\"tokens\":150},\"output\":{\"cost_usd\":0.0008,\"percentage\":80.0,\"tokens\":40},\"server_tool\":{\"cost_usd\":0.0,\"percentage\":0.0,\"tokens\":0}},\"largest_item\":{\"category\":\"output\",\"cost_usd\":0.0008,\"label\":\"輸出\",\"percentage\":80.0},\"suggestions\":[\"本回合花費結構合理，快取與用量配置皆屬良好。\"],\"total_cost_usd\":0.001},\"timeline\":[{\"cache_read_tokens\":500,\"cache_write_tokens\":0,\"cost_usd\":0.001,\"duration_ms\":1000,\"input_tokens\":150,\"iteration_type\":\"message\",\"ordinal\":0,\"output_tokens\":40,\"speed\":\"standard\",\"stop_reason\":\"tool_use\",\"timestamp\":\"2026-11-15T05:00:00.000Z\",\"type\":\"request\"},{\"duration_ms\":null,\"is_error\":false,\"name\":\"search_code\",\"type\":\"tool\"},{\"halt_reason\":\"tool_use\",\"status\":\"completed\",\"timestamp\":\"2026-11-15T05:00:02.000Z\",\"type\":\"turn_end\"}],\"total_cost_usd\":0.001,\"turn_id\":\"t-b-old\"}"
+    },
+    {
+      "in": {
+        "attempts": [
+          {
+            "actual_speed": null,
+            "created_at": "2026-11-15T05:10:00.000Z",
+            "estimated": 100,
+            "finished_at": null,
+            "id": "att-err",
+            "ordinal": 0,
+            "requested_speed": "standard",
+            "reserved": 10000,
+            "session_id": "sess-err",
+            "state": "recorded",
+            "usage": {
+              "input_tokens": 1,
+              "output_tokens": 1,
+              "stop_reason": "tool_use"
+            }
+          }
+        ],
+        "bot_fast": false,
+        "bot_id": "b-err",
+        "cache_ttl_secs": 300,
+        "checkpoint": {
+          "messages": [
+            {
+              "content": {
+                "results": [
+                  {
+                    "call_id": "c1",
+                    "is_error": true
+                  }
+                ]
+              },
+              "role": "tool_results"
+            },
+            {
+              "content": [
+                {
+                  "is_error": true,
+                  "tool_use_id": "tu_9",
+                  "type": "tool_result"
+                }
+              ],
+              "role": "user"
+            }
+          ],
+          "responses": [
+            {
+              "content": [
+                {
+                  "call_id": "c1",
+                  "name": "lookup",
+                  "type": "function_call"
+                },
+                {
+                  "id": "tu_9",
+                  "name": "write",
+                  "type": "tool_use"
+                },
+                {
+                  "id": "tu_8",
+                  "type": "tool_use"
+                }
+              ],
+              "stop_reason": "tool_use"
+            }
+          ]
+        },
+        "model": "claude-opus-5-5",
+        "turn_completed_at": "2026-11-15T05:10:02.000Z",
+        "turn_created_at": "2026-11-15T01:00:00.000Z",
+        "turn_duration_ms": 2000,
+        "turn_id": "t-b-err",
+        "turn_start_error": null,
+        "turn_status": "completed"
+      },
+      "name": "tools_from_checkpoint_errors",
+      "out": "{\"bot_id\":\"b-err\",\"completed_at\":\"2026-11-15T05:10:02.000Z\",\"created_at\":\"2026-11-15T01:00:00.000Z\",\"duration_ms\":2000,\"halt_reason\":\"tool_use\",\"status\":\"completed\",\"summary\":{\"breakdown\":{\"cache_read\":{\"cost_usd\":0.0,\"percentage\":0.0,\"tokens\":0},\"cache_write\":{\"cost_usd\":0.0,\"percentage\":0.0,\"tokens\":0},\"compaction\":{\"cost_usd\":0.0,\"percentage\":0.0,\"tokens\":0},\"input\":{\"cost_usd\":4e-6,\"percentage\":3.9999999999999996,\"tokens\":1},\"output\":{\"cost_usd\":0.00002,\"percentage\":20.0,\"tokens\":1},\"server_tool\":{\"cost_usd\":0.0,\"percentage\":0.0,\"tokens\":0}},\"largest_item\":{\"category\":\"output\",\"cost_usd\":0.00002,\"label\":\"輸出\",\"percentage\":20.0},\"suggestions\":[\"本回合花費結構合理，快取與用量配置皆屬良好。\"],\"total_cost_usd\":0.0001},\"timeline\":[{\"cache_read_tokens\":0,\"cache_write_tokens\":0,\"cost_usd\":0.0001,\"duration_ms\":null,\"input_tokens\":1,\"iteration_type\":\"message\",\"ordinal\":0,\"output_tokens\":1,\"speed\":\"standard\",\"stop_reason\":\"tool_use\",\"timestamp\":\"2026-11-15T05:10:00.000Z\",\"type\":\"request\"},{\"duration_ms\":null,\"is_error\":true,\"name\":\"lookup\",\"type\":\"tool\"},{\"duration_ms\":null,\"is_error\":true,\"name\":\"write\",\"type\":\"tool\"},{\"duration_ms\":null,\"is_error\":false,\"name\":\"unknown\",\"type\":\"tool\"},{\"halt_reason\":\"tool_use\",\"status\":\"completed\",\"timestamp\":\"2026-11-15T05:10:02.000Z\",\"type\":\"turn_end\"}],\"total_cost_usd\":0.0001,\"turn_id\":\"t-b-err\"}"
+    },
+    {
+      "in": {
+        "attempts": [
+          {
+            "actual_speed": "standard",
+            "created_at": "2026-11-15T02:00:00.000Z",
+            "estimated": 5000,
+            "finished_at": null,
+            "id": "att-f",
+            "ordinal": 0,
+            "requested_speed": "standard",
+            "reserved": 10000,
+            "session_id": null,
+            "state": "recorded",
+            "usage": {
+              "input_tokens": 1000,
+              "output_tokens": 100,
+              "speed": "standard",
+              "stop_reason": "end_turn"
+            }
+          }
+        ],
+        "bot_fast": true,
+        "bot_id": "b-fast",
+        "cache_ttl_secs": 300,
+        "checkpoint": null,
+        "model": "claude-opus-5-5",
+        "turn_completed_at": "2026-11-15T02:00:02.000Z",
+        "turn_created_at": "2026-11-15T01:00:00.000Z",
+        "turn_duration_ms": 2000,
+        "turn_id": "t-b-fast",
+        "turn_start_error": null,
+        "turn_status": "completed"
+      },
+      "name": "fast_bot_standard_attempt",
+      "out": "{\"bot_id\":\"b-fast\",\"completed_at\":\"2026-11-15T02:00:02.000Z\",\"created_at\":\"2026-11-15T01:00:00.000Z\",\"duration_ms\":2000,\"halt_reason\":\"end_turn\",\"status\":\"completed\",\"summary\":{\"breakdown\":{\"cache_read\":{\"cost_usd\":0.0,\"percentage\":0.0,\"tokens\":0},\"cache_write\":{\"cost_usd\":0.0,\"percentage\":0.0,\"tokens\":0},\"compaction\":{\"cost_usd\":0.0,\"percentage\":0.0,\"tokens\":0},\"input\":{\"cost_usd\":0.008,\"percentage\":100.0,\"tokens\":1000},\"output\":{\"cost_usd\":0.004,\"percentage\":80.0,\"tokens\":100},\"server_tool\":{\"cost_usd\":0.0,\"percentage\":0.0,\"tokens\":0}},\"largest_item\":{\"category\":\"input\",\"cost_usd\":0.008,\"label\":\"一般輸入\",\"percentage\":100.0},\"suggestions\":[\"本回合使用了 fast 模式（2× 費率），若切換為 standard 模式可省下約 $0.003（省 50%）。\"],\"total_cost_usd\":0.005},\"timeline\":[{\"cache_read_tokens\":0,\"cache_write_tokens\":0,\"cost_usd\":0.005,\"duration_ms\":null,\"input_tokens\":1000,\"iteration_type\":\"message\",\"ordinal\":0,\"output_tokens\":100,\"speed\":\"standard\",\"stop_reason\":\"end_turn\",\"timestamp\":\"2026-11-15T02:00:00.000Z\",\"type\":\"request\"},{\"halt_reason\":\"end_turn\",\"status\":\"completed\",\"timestamp\":\"2026-11-15T02:00:02.000Z\",\"type\":\"turn_end\"}],\"total_cost_usd\":0.005,\"turn_id\":\"t-b-fast\"}"
+    },
+    {
+      "in": {
+        "attempts": [
+          {
+            "actual_speed": "fast",
+            "created_at": "2026-11-15T02:00:00.000Z",
+            "estimated": 9999,
+            "finished_at": null,
+            "id": "att-1h",
+            "ordinal": 0,
+            "requested_speed": "standard",
+            "reserved": 10000,
+            "session_id": null,
+            "state": "recorded",
+            "usage": {
+              "cache_creation_input_tokens": 200000,
+              "cache_read_input_tokens": 0,
+              "input_tokens": 10,
+              "output_tokens": 10,
+              "speed": "fast",
+              "stop_reason": "end_turn"
+            }
+          }
+        ],
+        "bot_fast": false,
+        "bot_id": "b-1h",
+        "cache_ttl_secs": 3600,
+        "checkpoint": null,
+        "model": "claude-fable-5-2",
+        "turn_completed_at": "2026-11-15T02:00:02.000Z",
+        "turn_created_at": "2026-11-15T01:00:00.000Z",
+        "turn_duration_ms": 2000,
+        "turn_id": "t-b-1h",
+        "turn_start_error": null,
+        "turn_status": "completed"
+      },
+      "name": "one_hour_ttl_cache_write",
+      "out": "{\"bot_id\":\"b-1h\",\"completed_at\":\"2026-11-15T02:00:02.000Z\",\"created_at\":\"2026-11-15T01:00:00.000Z\",\"duration_ms\":2000,\"halt_reason\":\"end_turn\",\"status\":\"completed\",\"summary\":{\"breakdown\":{\"cache_read\":{\"cost_usd\":0.0,\"percentage\":0.0,\"tokens\":0},\"cache_write\":{\"cost_usd\":6.4,\"percentage\":100.0,\"tokens\":200000},\"compaction\":{\"cost_usd\":0.0,\"percentage\":0.0,\"tokens\":0},\"input\":{\"cost_usd\":0.00016,\"percentage\":1.6001600160016005,\"tokens\":10},\"output\":{\"cost_usd\":0.0008,\"percentage\":8.000800080008002,\"tokens\":10},\"server_tool\":{\"cost_usd\":0.0,\"percentage\":0.0,\"tokens\":0}},\"largest_item\":{\"category\":\"cache_write\",\"cost_usd\":6.4,\"label\":\"快取寫入\",\"percentage\":100.0},\"suggestions\":[\"快取冷掉重寫花費 $6.400；若在快取保留期（1 小時）內送出，快取讀取僅需 $0.080，可省約 $6.320（省 99%）。\",\"本回合使用了 fast 模式（2× 費率），若切換為 standard 模式可省下約 $0.005（省 50%）。\"],\"total_cost_usd\":0.009999},\"timeline\":[{\"cache_read_tokens\":0,\"cache_write_tokens\":200000,\"cost_usd\":0.009999,\"duration_ms\":null,\"input_tokens\":10,\"iteration_type\":\"message\",\"ordinal\":0,\"output_tokens\":10,\"speed\":\"fast\",\"stop_reason\":\"end_turn\",\"timestamp\":\"2026-11-15T02:00:00.000Z\",\"type\":\"request\"},{\"halt_reason\":\"end_turn\",\"status\":\"completed\",\"timestamp\":\"2026-11-15T02:00:02.000Z\",\"type\":\"turn_end\"}],\"total_cost_usd\":0.009999,\"turn_id\":\"t-b-1h\"}"
+    },
+    {
+      "in": {
+        "attempts": [
+          {
+            "actual_speed": "standard",
+            "created_at": "2026-11-15T02:00:00.000Z",
+            "estimated": 12000000,
+            "finished_at": null,
+            "id": "att-out",
+            "ordinal": 0,
+            "requested_speed": "standard",
+            "reserved": 10000,
+            "session_id": null,
+            "state": "recorded",
+            "usage": {
+              "input_tokens": 10,
+              "output_tokens": 60000,
+              "speed": "standard",
+              "stop_reason": "end_turn"
+            }
+          }
+        ],
+        "bot_fast": false,
+        "bot_id": "b-out",
+        "cache_ttl_secs": 300,
+        "checkpoint": null,
+        "model": "claude-opus-5-5",
+        "turn_completed_at": "2026-11-15T02:00:02.000Z",
+        "turn_created_at": "2026-11-15T01:00:00.000Z",
+        "turn_duration_ms": 2000,
+        "turn_id": "t-b-out",
+        "turn_start_error": null,
+        "turn_status": "completed"
+      },
+      "name": "output_dominant_suggestion",
+      "out": "{\"bot_id\":\"b-out\",\"completed_at\":\"2026-11-15T02:00:02.000Z\",\"created_at\":\"2026-11-15T01:00:00.000Z\",\"duration_ms\":2000,\"halt_reason\":\"end_turn\",\"status\":\"completed\",\"summary\":{\"breakdown\":{\"cache_read\":{\"cost_usd\":0.0,\"percentage\":0.0,\"tokens\":0},\"cache_write\":{\"cost_usd\":0.0,\"percentage\":0.0,\"tokens\":0},\"compaction\":{\"cost_usd\":0.0,\"percentage\":0.0,\"tokens\":0},\"input\":{\"cost_usd\":0.00004,\"percentage\":0.0003333333333333334,\"tokens\":10},\"output\":{\"cost_usd\":1.2,\"percentage\":10.0,\"tokens\":60000},\"server_tool\":{\"cost_usd\":0.0,\"percentage\":0.0,\"tokens\":0}},\"largest_item\":{\"category\":\"output\",\"cost_usd\":1.2,\"label\":\"輸出\",\"percentage\":10.0},\"suggestions\":[\"本回合花費結構合理，快取與用量配置皆屬良好。\"],\"total_cost_usd\":12.0},\"timeline\":[{\"cache_read_tokens\":0,\"cache_write_tokens\":0,\"cost_usd\":12.0,\"duration_ms\":null,\"input_tokens\":10,\"iteration_type\":\"message\",\"ordinal\":0,\"output_tokens\":60000,\"speed\":\"standard\",\"stop_reason\":\"end_turn\",\"timestamp\":\"2026-11-15T02:00:00.000Z\",\"type\":\"request\"},{\"halt_reason\":\"end_turn\",\"status\":\"completed\",\"timestamp\":\"2026-11-15T02:00:02.000Z\",\"type\":\"turn_end\"}],\"total_cost_usd\":12.0,\"turn_id\":\"t-b-out\"}"
+    },
+    {
+      "in": {
+        "attempts": [
+          {
+            "actual_speed": null,
+            "created_at": "2026-11-15T02:00:00.000Z",
+            "estimated": 1000,
+            "finished_at": null,
+            "id": "att-0",
+            "ordinal": 0,
+            "requested_speed": "standard",
+            "reserved": 10000,
+            "session_id": null,
+            "state": "recorded",
+            "usage": {
+              "input_tokens": 100,
+              "output_tokens": 10,
+              "speed": "standard"
+            }
+          },
+          {
+            "actual_speed": null,
+            "created_at": "2026-11-15T02:00:00.000Z",
+            "estimated": 1000,
+            "finished_at": null,
+            "id": "att-1",
+            "ordinal": 1,
+            "requested_speed": "standard",
+            "reserved": 10000,
+            "session_id": null,
+            "state": "recorded",
+            "usage": {
+              "input_tokens": 100,
+              "output_tokens": 10,
+              "speed": "standard"
+            }
+          },
+          {
+            "actual_speed": null,
+            "created_at": "2026-11-15T02:00:00.000Z",
+            "estimated": 1000,
+            "finished_at": null,
+            "id": "att-2",
+            "ordinal": 2,
+            "requested_speed": "standard",
+            "reserved": 10000,
+            "session_id": null,
+            "state": "recorded",
+            "usage": {
+              "input_tokens": 100,
+              "output_tokens": 10,
+              "speed": "standard"
+            }
+          },
+          {
+            "actual_speed": null,
+            "created_at": "2026-11-15T02:00:00.000Z",
+            "estimated": 1000,
+            "finished_at": null,
+            "id": "att-3",
+            "ordinal": 3,
+            "requested_speed": "standard",
+            "reserved": 10000,
+            "session_id": null,
+            "state": "recorded",
+            "usage": {
+              "input_tokens": 100,
+              "output_tokens": 10,
+              "speed": "standard"
+            }
+          }
+        ],
+        "bot_fast": false,
+        "bot_id": "b-four",
+        "cache_ttl_secs": 300,
+        "checkpoint": null,
+        "model": "claude-opus-5-5",
+        "turn_completed_at": "2026-11-15T02:00:02.000Z",
+        "turn_created_at": "2026-11-15T01:00:00.000Z",
+        "turn_duration_ms": 2000,
+        "turn_id": "t-b-four",
+        "turn_start_error": null,
+        "turn_status": "completed"
+      },
+      "name": "four_attempts_batching_suggestion",
+      "out": "{\"bot_id\":\"b-four\",\"completed_at\":\"2026-11-15T02:00:02.000Z\",\"created_at\":\"2026-11-15T01:00:00.000Z\",\"duration_ms\":2000,\"halt_reason\":\"end_turn\",\"status\":\"completed\",\"summary\":{\"breakdown\":{\"cache_read\":{\"cost_usd\":0.0,\"percentage\":0.0,\"tokens\":0},\"cache_write\":{\"cost_usd\":0.0,\"percentage\":0.0,\"tokens\":0},\"compaction\":{\"cost_usd\":0.0,\"percentage\":0.0,\"tokens\":0},\"input\":{\"cost_usd\":0.0016,\"percentage\":40.0,\"tokens\":400},\"output\":{\"cost_usd\":0.0008,\"percentage\":20.0,\"tokens\":40},\"server_tool\":{\"cost_usd\":0.0,\"percentage\":0.0,\"tokens\":0}},\"largest_item\":{\"category\":\"input\",\"cost_usd\":0.0016,\"label\":\"一般輸入\",\"percentage\":40.0},\"suggestions\":[\"本回合進行了 4 次 API 請求與工具來回。若將多個工具操作合併或批次處理，可大幅減少 API 請求次數與重複上下文傳輸成本。\"],\"total_cost_usd\":0.004},\"timeline\":[{\"cache_read_tokens\":0,\"cache_write_tokens\":0,\"cost_usd\":0.001,\"duration_ms\":null,\"input_tokens\":100,\"iteration_type\":\"message\",\"ordinal\":0,\"output_tokens\":10,\"speed\":\"standard\",\"stop_reason\":null,\"timestamp\":\"2026-11-15T02:00:00.000Z\",\"type\":\"request\"},{\"cache_read_tokens\":0,\"cache_write_tokens\":0,\"cost_usd\":0.001,\"duration_ms\":null,\"input_tokens\":100,\"iteration_type\":\"message\",\"ordinal\":1,\"output_tokens\":10,\"speed\":\"standard\",\"stop_reason\":null,\"timestamp\":\"2026-11-15T02:00:00.000Z\",\"type\":\"request\"},{\"cache_read_tokens\":0,\"cache_write_tokens\":0,\"cost_usd\":0.001,\"duration_ms\":null,\"input_tokens\":100,\"iteration_type\":\"message\",\"ordinal\":2,\"output_tokens\":10,\"speed\":\"standard\",\"stop_reason\":null,\"timestamp\":\"2026-11-15T02:00:00.000Z\",\"type\":\"request\"},{\"cache_read_tokens\":0,\"cache_write_tokens\":0,\"cost_usd\":0.001,\"duration_ms\":null,\"input_tokens\":100,\"iteration_type\":\"message\",\"ordinal\":3,\"output_tokens\":10,\"speed\":\"standard\",\"stop_reason\":null,\"timestamp\":\"2026-11-15T02:00:00.000Z\",\"type\":\"request\"},{\"halt_reason\":\"end_turn\",\"status\":\"completed\",\"timestamp\":\"2026-11-15T02:00:02.000Z\",\"type\":\"turn_end\"}],\"total_cost_usd\":0.004,\"turn_id\":\"t-b-four\"}"
+    },
+    {
+      "in": {
+        "attempts": [],
+        "bot_fast": false,
+        "bot_id": "b-err2",
+        "cache_ttl_secs": 300,
+        "checkpoint": null,
+        "model": "claude-opus-5-5",
+        "turn_completed_at": null,
+        "turn_created_at": "2026-11-15T01:00:00.000Z",
+        "turn_duration_ms": null,
+        "turn_id": "t-b-err2",
+        "turn_start_error": "rate_limited: 429",
+        "turn_status": "failed"
+      },
+      "name": "start_error_halt_reason",
+      "out": "{\"bot_id\":\"b-err2\",\"completed_at\":null,\"created_at\":\"2026-11-15T01:00:00.000Z\",\"duration_ms\":null,\"halt_reason\":\"rate_limited: 429\",\"status\":\"failed\",\"summary\":{\"breakdown\":{\"cache_read\":{\"cost_usd\":0.0,\"percentage\":0.0,\"tokens\":0},\"cache_write\":{\"cost_usd\":0.0,\"percentage\":0.0,\"tokens\":0},\"compaction\":{\"cost_usd\":0.0,\"percentage\":0.0,\"tokens\":0},\"input\":{\"cost_usd\":0.0,\"percentage\":0.0,\"tokens\":0},\"output\":{\"cost_usd\":0.0,\"percentage\":0.0,\"tokens\":0},\"server_tool\":{\"cost_usd\":0.0,\"percentage\":0.0,\"tokens\":0}},\"largest_item\":{\"category\":\"input\",\"cost_usd\":0.0,\"label\":\"一般輸入\",\"percentage\":0.0},\"suggestions\":[\"本回合花費結構合理，快取與用量配置皆屬良好。\"],\"total_cost_usd\":0.0},\"timeline\":[{\"halt_reason\":\"rate_limited: 429\",\"status\":\"failed\",\"timestamp\":null,\"type\":\"turn_end\"}],\"total_cost_usd\":0.0,\"turn_id\":\"t-b-err2\"}"
+    },
+    {
+      "in": {
+        "attempts": [
+          {
+            "actual_speed": "standard",
+            "created_at": "2026-11-15T02:00:00.000Z",
+            "estimated": 3000,
+            "finished_at": null,
+            "id": "att-ok",
+            "ordinal": 0,
+            "requested_speed": "standard",
+            "reserved": 10000,
+            "session_id": null,
+            "state": "recorded",
+            "usage": {
+              "input_tokens": 1000,
+              "output_tokens": 100,
+              "speed": "standard"
+            }
+          },
+          {
+            "actual_speed": null,
+            "created_at": "2026-11-15T02:00:00.000Z",
+            "estimated": 999999,
+            "finished_at": null,
+            "id": "att-bad",
+            "ordinal": 1,
+            "requested_speed": "standard",
+            "reserved": 10000,
+            "session_id": null,
+            "state": "failed",
+            "usage": null
+          }
+        ],
+        "bot_fast": false,
+        "bot_id": "b-fail",
+        "cache_ttl_secs": 300,
+        "checkpoint": null,
+        "model": "claude-opus-5-5",
+        "turn_completed_at": "2026-11-15T06:00:02.000Z",
+        "turn_created_at": "2026-11-15T01:00:00.000Z",
+        "turn_duration_ms": null,
+        "turn_id": "t-b-fail",
+        "turn_start_error": null,
+        "turn_status": "failed"
+      },
+      "name": "failed_attempt_not_counted",
+      "out": "{\"bot_id\":\"b-fail\",\"completed_at\":\"2026-11-15T06:00:02.000Z\",\"created_at\":\"2026-11-15T01:00:00.000Z\",\"duration_ms\":null,\"halt_reason\":\"failed\",\"status\":\"failed\",\"summary\":{\"breakdown\":{\"cache_read\":{\"cost_usd\":0.0,\"percentage\":0.0,\"tokens\":0},\"cache_write\":{\"cost_usd\":0.0,\"percentage\":0.0,\"tokens\":0},\"compaction\":{\"cost_usd\":0.0,\"percentage\":0.0,\"tokens\":0},\"input\":{\"cost_usd\":0.004,\"percentage\":100.0,\"tokens\":1000},\"output\":{\"cost_usd\":0.002,\"percentage\":66.66666666666666,\"tokens\":100},\"server_tool\":{\"cost_usd\":0.0,\"percentage\":0.0,\"tokens\":0}},\"largest_item\":{\"category\":\"input\",\"cost_usd\":0.004,\"label\":\"一般輸入\",\"percentage\":100.0},\"suggestions\":[\"本回合花費結構合理，快取與用量配置皆屬良好。\"],\"total_cost_usd\":0.003},\"timeline\":[{\"cache_read_tokens\":0,\"cache_write_tokens\":0,\"cost_usd\":0.003,\"duration_ms\":null,\"input_tokens\":1000,\"iteration_type\":\"message\",\"ordinal\":0,\"output_tokens\":100,\"speed\":\"standard\",\"stop_reason\":null,\"timestamp\":\"2026-11-15T02:00:00.000Z\",\"type\":\"request\"},{\"cache_read_tokens\":0,\"cache_write_tokens\":0,\"cost_usd\":0.999999,\"duration_ms\":null,\"input_tokens\":0,\"iteration_type\":\"message\",\"ordinal\":1,\"output_tokens\":0,\"speed\":\"standard\",\"stop_reason\":null,\"timestamp\":\"2026-11-15T02:00:00.000Z\",\"type\":\"request\"},{\"halt_reason\":\"failed\",\"status\":\"failed\",\"timestamp\":\"2026-11-15T06:00:02.000Z\",\"type\":\"turn_end\"}],\"total_cost_usd\":0.003,\"turn_id\":\"t-b-fail\"}"
+    },
+    {
+      "in": {
+        "attempts": [
+          {
+            "actual_speed": "standard",
+            "created_at": "2026-11-15T02:00:00.000Z",
+            "estimated": 7000,
+            "finished_at": null,
+            "id": "att-oai",
+            "ordinal": 0,
+            "requested_speed": "standard",
+            "reserved": 10000,
+            "session_id": null,
+            "state": "recorded",
+            "usage": {
+              "cache_write_tokens": 1000,
+              "cached_tokens": 50000,
+              "input_tokens": 300000,
+              "output_tokens": 1000,
+              "speed": "standard",
+              "stop_reason": "end_turn"
+            }
+          }
+        ],
+        "bot_fast": false,
+        "bot_id": "b-oai",
+        "cache_ttl_secs": 300,
+        "checkpoint": null,
+        "model": "probe-openai",
+        "turn_completed_at": "2026-11-15T02:00:02.000Z",
+        "turn_created_at": "2026-11-15T01:00:00.000Z",
+        "turn_duration_ms": 2000,
+        "turn_id": "t-b-oai",
+        "turn_start_error": null,
+        "turn_status": "completed"
+      },
+      "name": "openai_table_long_context",
+      "out": "{\"bot_id\":\"b-oai\",\"completed_at\":\"2026-11-15T02:00:02.000Z\",\"created_at\":\"2026-11-15T01:00:00.000Z\",\"duration_ms\":2000,\"halt_reason\":\"end_turn\",\"status\":\"completed\",\"summary\":{\"breakdown\":{\"cache_read\":{\"cost_usd\":0.0025,\"percentage\":35.714285714285715,\"tokens\":50000},\"cache_write\":{\"cost_usd\":0.000625,\"percentage\":8.928571428571429,\"tokens\":1000},\"compaction\":{\"cost_usd\":0.0,\"percentage\":0.0,\"tokens\":0},\"input\":{\"cost_usd\":0.1245,\"percentage\":100.0,\"tokens\":249000},\"output\":{\"cost_usd\":0.003,\"percentage\":42.857142857142854,\"tokens\":1000},\"server_tool\":{\"cost_usd\":0.0,\"percentage\":0.0,\"tokens\":0}},\"largest_item\":{\"category\":\"input\",\"cost_usd\":0.1245,\"label\":\"一般輸入\",\"percentage\":100.0},\"suggestions\":[\"快取冷掉重寫花費 $0.001；若在快取保留期（5 分鐘）內送出，快取讀取僅需 $0.000，可省約 $0.001（省 96%）。\"],\"total_cost_usd\":0.007},\"timeline\":[{\"cache_read_tokens\":50000,\"cache_write_tokens\":1000,\"cost_usd\":0.007,\"duration_ms\":null,\"input_tokens\":249000,\"iteration_type\":\"message\",\"ordinal\":0,\"output_tokens\":1000,\"speed\":\"standard\",\"stop_reason\":\"end_turn\",\"timestamp\":\"2026-11-15T02:00:00.000Z\",\"type\":\"request\"},{\"halt_reason\":\"end_turn\",\"status\":\"completed\",\"timestamp\":\"2026-11-15T02:00:02.000Z\",\"type\":\"turn_end\"}],\"total_cost_usd\":0.007,\"turn_id\":\"t-b-oai\"}"
+    },
+    {
+      "in": {
+        "attempts": [
+          {
+            "actual_speed": null,
+            "created_at": "2026-11-15T07:00:00.000Z",
+            "estimated": 4000,
+            "finished_at": "2026-11-15T07:00:03.000Z",
+            "id": "att-oai2",
+            "ordinal": 0,
+            "requested_speed": "standard",
+            "reserved": 10000,
+            "session_id": null,
+            "state": "recorded",
+            "usage": {
+              "input_tokens": 10,
+              "iterations": [
+                {
+                  "cache_creation_input_tokens": 8,
+                  "cache_read_input_tokens": 7,
+                  "input_tokens": 5,
+                  "output_tokens": 6,
+                  "type": "compaction"
+                },
+                {
+                  "input_tokens": 1,
+                  "output_tokens": 2
+                }
+              ],
+              "output_tokens": 20
+            }
+          }
+        ],
+        "bot_fast": true,
+        "bot_id": "b-oai2",
+        "cache_ttl_secs": 3600,
+        "checkpoint": null,
+        "model": "probe-openai",
+        "turn_completed_at": "2026-11-15T02:00:02.000Z",
+        "turn_created_at": "2026-11-15T01:00:00.000Z",
+        "turn_duration_ms": null,
+        "turn_id": "t-b-oai2",
+        "turn_start_error": null,
+        "turn_status": "completed"
+      },
+      "name": "openai_table_iterations",
+      "out": "{\"bot_id\":\"b-oai2\",\"completed_at\":\"2026-11-15T02:00:02.000Z\",\"created_at\":\"2026-11-15T01:00:00.000Z\",\"duration_ms\":null,\"halt_reason\":\"end_turn\",\"status\":\"completed\",\"summary\":{\"breakdown\":{\"cache_read\":{\"cost_usd\":0.0,\"percentage\":0.0,\"tokens\":0},\"cache_write\":{\"cost_usd\":0.0,\"percentage\":0.0,\"tokens\":0},\"compaction\":{\"cost_usd\":0.00003185,\"percentage\":0.7962500000000001,\"tokens\":26},\"input\":{\"cost_usd\":5e-7,\"percentage\":0.0125,\"tokens\":1},\"output\":{\"cost_usd\":8e-6,\"percentage\":0.2,\"tokens\":2},\"server_tool\":{\"cost_usd\":0.0,\"percentage\":0.0,\"tokens\":0}},\"largest_item\":{\"category\":\"compaction\",\"cost_usd\":0.00003185,\"label\":\"對話壓縮\",\"percentage\":0.7962500000000001},\"suggestions\":[\"本回合使用了 fast 模式（2× 費率），若切換為 standard 模式可省下約 $0.002（省 50%）。\"],\"total_cost_usd\":0.004},\"timeline\":[{\"cache_read_tokens\":7,\"cache_write_tokens\":8,\"cost_usd\":0.00003185,\"duration_ms\":3000,\"input_tokens\":5,\"iteration_type\":\"compaction\",\"ordinal\":0,\"output_tokens\":6,\"speed\":\"standard\",\"stop_reason\":null,\"timestamp\":\"2026-11-15T07:00:00.000Z\",\"type\":\"request\"},{\"cache_read_tokens\":0,\"cache_write_tokens\":0,\"cost_usd\":8.5e-6,\"duration_ms\":3000,\"input_tokens\":1,\"iteration_type\":\"message\",\"ordinal\":0,\"output_tokens\":2,\"speed\":\"standard\",\"stop_reason\":null,\"timestamp\":\"2026-11-15T07:00:00.000Z\",\"type\":\"request\"},{\"halt_reason\":\"end_turn\",\"status\":\"completed\",\"timestamp\":\"2026-11-15T02:00:02.000Z\",\"type\":\"turn_end\"}],\"total_cost_usd\":0.004,\"turn_id\":\"t-b-oai2\"}"
+    },
+    {
+      "in": {
+        "attempts": [
+          {
+            "actual_speed": null,
+            "created_at": "2026-11-15T08:00:05.000Z",
+            "estimated": 100,
+            "finished_at": "2026-11-15T08:00:01.000Z",
+            "id": "att-neg",
+            "ordinal": 0,
+            "requested_speed": "standard",
+            "reserved": 10000,
+            "session_id": null,
+            "state": "recorded",
+            "usage": {
+              "input_tokens": 5,
+              "output_tokens": 5,
+              "speed": "standard"
+            }
+          }
+        ],
+        "bot_fast": false,
+        "bot_id": "b-neg",
+        "cache_ttl_secs": 300,
+        "checkpoint": null,
+        "model": "claude-opus-5-5",
+        "turn_completed_at": "2026-11-15T08:00:00.000Z",
+        "turn_created_at": "2026-11-15T01:00:00.000Z",
+        "turn_duration_ms": null,
+        "turn_id": "t-b-neg",
+        "turn_start_error": null,
+        "turn_status": "completed"
+      },
+      "name": "no_duration_and_negative_span",
+      "out": "{\"bot_id\":\"b-neg\",\"completed_at\":\"2026-11-15T08:00:00.000Z\",\"created_at\":\"2026-11-15T01:00:00.000Z\",\"duration_ms\":null,\"halt_reason\":\"end_turn\",\"status\":\"completed\",\"summary\":{\"breakdown\":{\"cache_read\":{\"cost_usd\":0.0,\"percentage\":0.0,\"tokens\":0},\"cache_write\":{\"cost_usd\":0.0,\"percentage\":0.0,\"tokens\":0},\"compaction\":{\"cost_usd\":0.0,\"percentage\":0.0,\"tokens\":0},\"input\":{\"cost_usd\":0.00002,\"percentage\":20.0,\"tokens\":5},\"output\":{\"cost_usd\":0.0001,\"percentage\":100.0,\"tokens\":5},\"server_tool\":{\"cost_usd\":0.0,\"percentage\":0.0,\"tokens\":0}},\"largest_item\":{\"category\":\"output\",\"cost_usd\":0.0001,\"label\":\"輸出\",\"percentage\":100.0},\"suggestions\":[\"本回合花費結構合理，快取與用量配置皆屬良好。\"],\"total_cost_usd\":0.0001},\"timeline\":[{\"cache_read_tokens\":0,\"cache_write_tokens\":0,\"cost_usd\":0.0001,\"duration_ms\":null,\"input_tokens\":5,\"iteration_type\":\"message\",\"ordinal\":0,\"output_tokens\":5,\"speed\":\"standard\",\"stop_reason\":null,\"timestamp\":\"2026-11-15T08:00:05.000Z\",\"type\":\"request\"},{\"halt_reason\":\"end_turn\",\"status\":\"completed\",\"timestamp\":\"2026-11-15T08:00:00.000Z\",\"type\":\"turn_end\"}],\"total_cost_usd\":0.0001,\"turn_id\":\"t-b-neg\"}"
+    },
+    {
+      "in": {
+        "attempts": [
+          {
+            "actual_speed": null,
+            "created_at": "2026-11-15T02:00:00.000Z",
+            "estimated": 0,
+            "finished_at": null,
+            "id": "att-zero",
+            "ordinal": 0,
+            "requested_speed": "standard",
+            "reserved": 10000,
+            "session_id": null,
+            "state": "recorded",
+            "usage": null
+          }
+        ],
+        "bot_fast": false,
+        "bot_id": "b-zero",
+        "cache_ttl_secs": 300,
+        "checkpoint": null,
+        "model": "claude-opus-5-5",
+        "turn_completed_at": null,
+        "turn_created_at": "2026-11-15T01:00:00.000Z",
+        "turn_duration_ms": null,
+        "turn_id": "t-b-zero",
+        "turn_start_error": null,
+        "turn_status": "completed"
+      },
+      "name": "zero_cost_defaults",
+      "out": "{\"bot_id\":\"b-zero\",\"completed_at\":null,\"created_at\":\"2026-11-15T01:00:00.000Z\",\"duration_ms\":null,\"halt_reason\":\"end_turn\",\"status\":\"completed\",\"summary\":{\"breakdown\":{\"cache_read\":{\"cost_usd\":0.0,\"percentage\":0.0,\"tokens\":0},\"cache_write\":{\"cost_usd\":0.0,\"percentage\":0.0,\"tokens\":0},\"compaction\":{\"cost_usd\":0.0,\"percentage\":0.0,\"tokens\":0},\"input\":{\"cost_usd\":0.0,\"percentage\":0.0,\"tokens\":0},\"output\":{\"cost_usd\":0.0,\"percentage\":0.0,\"tokens\":0},\"server_tool\":{\"cost_usd\":0.0,\"percentage\":0.0,\"tokens\":0}},\"largest_item\":{\"category\":\"input\",\"cost_usd\":0.0,\"label\":\"一般輸入\",\"percentage\":0.0},\"suggestions\":[\"本回合花費結構合理，快取與用量配置皆屬良好。\"],\"total_cost_usd\":0.0},\"timeline\":[{\"cache_read_tokens\":0,\"cache_write_tokens\":0,\"cost_usd\":0.0,\"duration_ms\":null,\"input_tokens\":0,\"iteration_type\":\"message\",\"ordinal\":0,\"output_tokens\":0,\"speed\":\"standard\",\"stop_reason\":null,\"timestamp\":\"2026-11-15T02:00:00.000Z\",\"type\":\"request\"},{\"halt_reason\":\"end_turn\",\"status\":\"completed\",\"timestamp\":null,\"type\":\"turn_end\"}],\"total_cost_usd\":0.0,\"turn_id\":\"t-b-zero\"}"
+    },
+    {
+      "in": {
+        "attempts": [
+          {
+            "actual_speed": null,
+            "created_at": "2026-11-15T02:00:00.000Z",
+            "estimated": 50,
+            "finished_at": null,
+            "id": "att-misc",
+            "ordinal": 0,
+            "requested_speed": "standard",
+            "reserved": 10000,
+            "session_id": null,
+            "state": "recorded",
+            "usage": {
+              "input_tokens": 5,
+              "iterations": [
+                {
+                  "input_tokens": 3,
+                  "output_tokens": 4
+                }
+              ],
+              "output_tokens": 5,
+              "speed": "standard",
+              "tools": [
+                {
+                  "is_error": true
+                }
+              ]
+            }
+          }
+        ],
+        "bot_fast": false,
+        "bot_id": "b-misc",
+        "cache_ttl_secs": 300,
+        "checkpoint": {
+          "messages": [],
+          "responses": []
+        },
+        "model": "claude-opus-5-5",
+        "turn_completed_at": "2026-11-15T02:00:02.000Z",
+        "turn_created_at": "2026-11-15T01:00:00.000Z",
+        "turn_duration_ms": 2000,
+        "turn_id": "t-b-misc",
+        "turn_start_error": null,
+        "turn_status": "completed"
+      },
+      "name": "tool_use_missing_name_and_iteration_type",
+      "out": "{\"bot_id\":\"b-misc\",\"completed_at\":\"2026-11-15T02:00:02.000Z\",\"created_at\":\"2026-11-15T01:00:00.000Z\",\"duration_ms\":2000,\"halt_reason\":\"end_turn\",\"status\":\"completed\",\"summary\":{\"breakdown\":{\"cache_read\":{\"cost_usd\":0.0,\"percentage\":0.0,\"tokens\":0},\"cache_write\":{\"cost_usd\":0.0,\"percentage\":0.0,\"tokens\":0},\"compaction\":{\"cost_usd\":0.0,\"percentage\":0.0,\"tokens\":0},\"input\":{\"cost_usd\":0.000012,\"percentage\":24.0,\"tokens\":3},\"output\":{\"cost_usd\":0.00008,\"percentage\":100.0,\"tokens\":4},\"server_tool\":{\"cost_usd\":0.0,\"percentage\":0.0,\"tokens\":0}},\"largest_item\":{\"category\":\"output\",\"cost_usd\":0.00008,\"label\":\"輸出\",\"percentage\":100.0},\"suggestions\":[\"本回合花費結構合理，快取與用量配置皆屬良好。\"],\"total_cost_usd\":0.00005},\"timeline\":[{\"cache_read_tokens\":0,\"cache_write_tokens\":0,\"cost_usd\":0.000092,\"duration_ms\":null,\"input_tokens\":3,\"iteration_type\":\"message\",\"ordinal\":0,\"output_tokens\":4,\"speed\":\"standard\",\"stop_reason\":null,\"timestamp\":\"2026-11-15T02:00:00.000Z\",\"type\":\"request\"},{\"duration_ms\":null,\"is_error\":true,\"name\":\"unknown\",\"type\":\"tool\"},{\"halt_reason\":\"end_turn\",\"status\":\"completed\",\"timestamp\":\"2026-11-15T02:00:02.000Z\",\"type\":\"turn_end\"}],\"total_cost_usd\":0.00005,\"turn_id\":\"t-b-misc\"}"
+    }
+  ]
+}

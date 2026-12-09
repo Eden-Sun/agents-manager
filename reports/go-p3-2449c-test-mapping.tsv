@@ -1,0 +1,27 @@
+rust_file	rust_test	go_test	status	note
+api_bot/pricing.rs	approved_quotes_are_integer_upper_bounds_and_reject_untrusted_usage	-	deferred-4c	reserve/settle 經 QuoteProvider（quote.rs，依賴 4c 的 Quote* 介面）；reserve 純算式已由 golden reserve_microusd 覆蓋
+api_bot/pricing.rs	cache_reads_and_writes_are_priced_and_reserve_covers_the_worst_case	-	deferred-4c	settle 的 usage 驗證與計價在 QuoteProvider impl 內，待 4c 合併後接線
+api_bot/pricing.rs	only_the_five_minute_ephemeral_cache_control_is_allowed	TestRustOnlyFiveMinuteEphemeralCacheControlIsAllowed	partial	Forbidden 純函式已移植；reserve 包裝待 4c
+api_bot/pricing.rs	the_wire_body_marks_at_most_three_cache_breakpoints_and_never_changes_the_checkpoint_messages	-	out-of-segment	測 protocol::request 組 body（core/protocol.go 既有範圍），不屬於計價
+api_bot/pricing.rs	fable_quotes_cover_standard_fast_and_its_distinct_cache_read_rate	TestRustFableQuotesCoverStandardFastAndDistinctCacheReadRate	partial	Fable 費率與 reserve 算式已對；settle 與 model mismatch 待 4c
+api_bot/pricing.rs	first_turn_without_previous_usage_uses_legacy_formula	TestRustFirstTurnWithoutPreviousUsageUsesLegacyFormula	partial	reserve 算式與無效 prev 退回 body 上界已對；RequestEnvelope 包裝待 4c
+api_bot/pricing.rs	turn_with_previous_usage_reserves_with_prefix_and_settles_cleanly	TestRustTurnWithPreviousUsageReservesWithPrefix	partial	reserve（prefix 路徑）已對；settle 待 4c
+api_bot/pricing.rs	cold_prefix_cache_reserves_full_write_price	TestRustPrefixCacheWarmDecidesColdPrefix	partial	PrefixCacheWarm 判斷已對（#2231 各情境）；整段 reserve 組合待 4c
+api_bot/pricing.rs	long_session_reserve_is_much_lower_than_legacy_formula	TestRustLongSessionReserveIsMuchLowerThanLegacy	partial	以合成 body 代替 protocol 請求；settle 待 4c
+api_bot/pricing.rs	compaction_usage_shape_is_accepted_by_settle_and_falls_back_to_first_turn_reserve	-	deferred-4c	settle（iterations 驗證與計價）待 4c；classify 的 iterations 分支由 golden 覆蓋
+api_bot/pricing.rs	real_compaction_usage_with_mismatched_top_level_breakdown_is_priced_from_iterations	-	deferred-4c	settle 計價待 4c；對應 fixture real_compaction_usage 的 classify 結果已由 golden 覆蓋
+api_bot/pricing.rs	iteration_entries_are_each_validated	-	deferred-4c	settle 待 4c；classify 的逐 iteration 錯誤訊息由 golden iteration_* 覆蓋
+api_bot/pricing.rs	running_cost_uses_reported_usage_and_char_estimate	TestRustRunningCostUsesReportedUsageAndCharEstimate	ported	-
+api_bot/pricing.rs	oversized_transcript_over_1m_bytes_with_compaction_is_pruned_and_quoted	-	deferred-4c	依賴 RequestEnvelope 的 body 與 messages 修剪（protocol 組 body）與 reserve 包裝
+api_bot/pricing.rs	opus_cache_read_is_twenty_cents_per_million_and_the_version_moved	TestRustOpusVersionMovedAndUnknownModelRejected	partial	費率與版本字串已對；settle 數字待 4c
+api_bot/pricing.rs	one_hour_bots_may_carry_the_1h_cache_control_and_reserve_at_the_1h_write_rate	TestRustOneHourBotReservesAtOneHourWriteRate	partial	1h 寫入價 reserve 與 cache_control 規則已對；reserve 包裝的錯誤路徑待 4c
+api_bot/pricing.rs	fixtures_regression_test	-	partial	四份 fixture 的 classify 與 input bound 由 golden fixture 案例逐位元組覆蓋；settle 比對待 4c
+api_bot/pricing.rs	server_tool_use_pricing_and_authorization	TestRustServerToolUseAuthorizationClassifies	partial	classify 授權分支已對；settle 估價（30_800）待 4c
+api_bot/pricing.rs	attachment_media_token_bound_calculation	TestRustAttachmentMediaTokenBoundCalculation	ported	body 以合成 JSON 代替 protocol 組出的 body（同樣的 image／document 區塊）
+api_bot/pricing.rs	(golden)	TestRustGoldenPricing	ported	pricing_golden.json：1022 案：reserve_microusd 864（3 模型×3 speed×4 prefix×2 ttl×2 web×3 bound×2 max）、classify 60（4 份 fixture＋56 條手寫）、forbidden 20、running cost 12、prefix_cache_warm 13、to_micro 16、media 9、previous_usage_prefix 9、input bound 11、rates 4、speed 4
+api_bot/timeline.rs	test_empty_turn_summary_does_not_panic	TestRustEmptyTurnSummaryDoesNotPanic	ported	-
+api_bot/timeline.rs	test_breakdown_with_compaction_and_message_iterations	TestRustBreakdownWithCompactionAndMessageIterations	ported	-
+api_bot/timeline.rs	test_cache_miss_rewrite_suggestion_generated	TestRustCacheMissRewriteSuggestionGenerated	ported	-
+api_bot/timeline.rs	test_tools_timeline_with_recorded_tools_and_fallback	TestRustToolsTimelineWithRecordedToolsAndFallback	ported	-
+api_bot/timeline.rs	test_tools_timeline_fallback_from_checkpoint	TestRustToolsTimelineFallbackFromCheckpoint	ported	-
+api_bot/timeline.rs	(golden)	TestRustTimelineGoldenMatchesRustOutputBytes	ported	timeline_golden.json：17 案（5 條 Rust 測試＋12 條變體：fast、1h TTL、輸出主導、壓縮、批次建議、start_error、失敗回合、openai 表長上下文與 iterations、負時長、零花費、缺欄位）
