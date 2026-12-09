@@ -1,29 +1,16 @@
 package health
 
-import "strings"
+import "github.com/Eden-Sun/agents-manager/godaemon/internal/supervisor/store"
 
-type Role int
+type Role = store.Role
 
 const (
-	RolePatrol Role = iota
-	RoleResponder
+	RolePatrol    = store.RolePatrol
+	RoleResponder = store.RoleResponder
 )
 
-func (r Role) AsStr() string {
-	if r == RolePatrol {
-		return "patrol"
-	}
-	return "responder"
-}
-
 func ParseRole(s string) (Role, bool) {
-	switch strings.TrimSpace(s) {
-	case "patrol":
-		return RolePatrol, true
-	case "responder":
-		return RoleResponder, true
-	}
-	return 0, false
+	return store.ParseRole(s)
 }
 
 type Route struct {

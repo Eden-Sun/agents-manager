@@ -6,11 +6,15 @@ import (
 )
 
 func scanSupervisor(rows *sql.Rows) (*Supervisor, error) {
+	return scanStruct[Supervisor](rows)
+}
+
+func scanStruct[T any](rows *sql.Rows) (*T, error) {
 	cols, err := rows.Columns()
 	if err != nil {
 		return nil, err
 	}
-	v := new(Supervisor)
+	v := new(T)
 	rv := reflect.ValueOf(v).Elem()
 	rt := rv.Type()
 	byName := make(map[string]int, rt.NumField())

@@ -23,7 +23,7 @@ crates/am-base/src/db/*|daemon,go|@rust|@default
 crates/am-base/src/release_triage/fixtures/*|daemon,go|@rust|@default
 crates/am-supervisor/src/supervisor/assignment_state.rs|daemon,go|@rust|@default
 crates/am-supervisor/src/supervisor/store.rs|daemon,ops,go|@rust|__all__
-crates/am-supervisor/src/supervisor/roles.rs|daemon,ops|@rust|__all__
+crates/am-supervisor/src/supervisor/roles.rs|daemon,ops,go|@rust|__all__
 crates/am-supervisor/src/mission/store.rs|daemon,ops|@rust|__all__
 scripts/check.sh|web,daemon,ops,ob,go|cargo_shim::|__all__
 scripts/ops/lint-shell-vars.sh|daemon,ops|herdr_shim::|@default

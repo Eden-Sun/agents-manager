@@ -57,9 +57,8 @@ check "ops" "scripts/ops/README.md"
 check "ops" "scripts/ops/browser-gc-task.md"
 check "web daemon go" "crates/am-lifecycle/src/lifecycle/fixtures/codex-0.155-draft.ansi"
 check "daemon" "daemon/src/release_triage/fixtures/claude_2.1.276-278.md"
-for f in crates/am-supervisor/src/supervisor/roles.rs crates/am-supervisor/src/mission/store.rs; do
-    check "daemon ops" "$f"
-done
+check "daemon ops go" "crates/am-supervisor/src/supervisor/roles.rs"
+check "daemon ops" "crates/am-supervisor/src/mission/store.rs"
 check "daemon ops go" "crates/am-supervisor/src/supervisor/store.rs"
 check "daemon" "daemon/src/api.rs"
 
