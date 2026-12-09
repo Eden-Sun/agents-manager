@@ -1506,7 +1506,7 @@ SQL 字串逐字與 `store.rs` 一致，由 `TestSQLMatchesTheRustStoreVerbatim`
 | `set_status_on` | `SetStatusOn` | 非法邊回錯誤、CAS 失敗回 Raced、不存在回 Missing；SQL 逐字守門 |
 | `guard_ddl`、`install_guard`、`set_status`（tests-only） | 不移植 | trigger 屬 schema，歸 P4 schema 接手；`set_status` 只是測試用包裝 |
 
-shortcut: 轉移表與 `set_status_on` 只在 Go 內提供；既有 `settle`、`park_quota_blocked` 等整句 UPDATE 仍待 P3-3a-3 的後續單移植。
+shortcut: 轉移表與 `set_status_on` 只在 Go 內提供；整句 UPDATE 的轉移見 P3-3a-4 段。
 
 ## P3 supervisor 請求與交辦的建立與列表（P3-3a-3，`internal/supervisor/store`）
 
@@ -1558,3 +1558,56 @@ shortcut: settle、park、resume、review、followup 等整句 UPDATE 與 CAS �
 - **已知差異**：`identities[].host = ""` 與未寫同義（Rust 區分 `Some("")`）；`env` 空表會寫出空的 `[identities.env]` 標頭（與 Rust 相同）。
 - **值的寫法**：`tomltext.Encode` 對齊 toml 0.8 `to_string_pretty`（兩個以上元素的陣列多行、四空格縮排、尾逗號；一個元素或空陣列單行；空表頭規則；區塊前空行）。
 - **fixture**：`internal/tomltext/testdata/fixture_gen/` 為可重跑的 Rust 產生器（Cargo.lock 固定），產出 `toml_edit_fixture.json`，內含合併、字串、pretty、陣列表四組案例。
+`supervisor.SupervisorID` 改為 `supervisorinbox.SupervisorID`。
+
+## P3 supervisor 交辦狀態轉移（P3-3a-4，`internal/supervisor/store/transitions.go`）
+
+| Rust（`am-supervisor/src/supervisor/store.rs`） | Go | 語意與轉譯範圍 |
+|---|---|---|
+| `mark_delivered` | `MarkDelivered` | 單句 UPDATE；`unknown`／`delivered` 分流，來源清單由 `assignmentstate.SourcesFor` 算出 |
+| `mark_undeliverable` | `MarkUndeliverable` | `set_status_on` queued→blocked，成功才寫欄位與 inbox，同一交易 |
+| `block_stale_queue_tx` | `BlockStaleQueue` | 交易內版本，delivered→blocked，不 commit |
+| `settle_and_notify` | `SettleAndNotify` | 單一交易包住下一項 |
+| `settle_and_notify_on` | `SettleAndNotifyOn` | 交易內版本，不 commit；`expects_review=0` 的完成改記 `assignment_noticed`／`needs_review=false` |
+| `park_quota_blocked` | `ParkQuotaBlocked` | 單句 UPDATE + inbox，同交易；未移動就不通知 |
+| `resume_quota_blocked` | `ResumeQuotaBlocked` | `set_status_on` quota_blocked→queued（CAS），只有真的轉移才寫欄位與通知 |
+| `review` | `Review` | 先讀 `before` 再 `set_status_on`（CAS）；被別人先裁示回 `nil` |
+| `review_with_followup` | `ReviewWithFollowup` | 單一交易，`expect_status` 為 CAS；續作建立、連結、稽核列同交易 |
+| `FollowupIdTaken` | `FollowupIDTaken` | 具名錯誤（`errors.As`），交易回滾 |
+| `Settled`、`Decided`、`FollowupSpec` | `Settled`、`Decided`、`FollowupSpec` | 欄位對應同名 |
+
+SQL 守門：`TestTransitionSQLMatchesTheRustStoreVerbatim` 逐字比對 Rust 字面路徑；動態來源清單用 `{from}`、`{land_on}` 佔位符，佔位符本身也是 Rust 字面。
+
+非狀態轉移、留給後續單（shortcut）：`link_followup`、`amend_review_evidence`、`hold`、`clear_restart_holds`、`defer`、`defer_conflict`、`extend_quota_blocked`、`settled_without_event`、`quota_blocked_all`、`reviews`。`block_stale_queue_tx` 與 `resume_quota_blocked` 的呼叫端尚未在 Go 接線（shadow 模式，只在 Go 內提供）。
+
+### Rust 測試對照（`store_tests/tests_crate_only.rs`、`assignment_state.rs`）
+
+| Rust 測試 | Go 測試（`transitions_test.go` 除非註明） |
+|---|---|
+| `an_assignment_still_in_flight_records_its_delivery` | `TestAMarkedDeliveryMovesOnlyAnExecutingRow` |
+| `a_decided_assignment_is_not_revived_by_a_late_delivery` | `TestAMarkedDeliveryMovesOnlyAnExecutingRow` |
+| `unknown_delivery_is_not_folded_into_delivered` | `TestAnUnknownDeliveryIsNotFoldedIntoDelivered` |
+| `a_notice_closes_itself_when_the_turn_ends` | `TestANoticeClosesItselfWhenItsTurnEnds` |
+| `a_notice_that_failed_still_waits_for_agm` | `TestAFailedNoticeStillWaitsForAGM` |
+| `a_task_still_waits_for_acceptance` | `TestATaskStillWaitsForAcceptance` |
+| `a_finished_turn_waits_for_acceptance_instead_of_closing_itself` | `TestATaskStillWaitsForAcceptance`（同一條規則，夾具不同） |
+| `a_quota_block_parks_and_then_resumes_with_a_fresh_crid` | `TestAQuotaBlockParksThenResumesAndEachNoticeLandsOnce`（fresh crid 屬 controller，未轉譯） |
+| `parking_twice_does_not_wake_agm_twice` | `TestAQuotaBlockParksThenResumesAndEachNoticeLandsOnce` |
+| `a_decided_assignment_gets_no_stale_quota_resume_notification` | `TestASettledRowGetsNoStaleQuotaResume` |
+| `a_decided_assignment_gets_no_stale_quota_blocked_notification` | 未轉譯 |
+| `a_second_decision_on_a_settled_assignment_is_refused` | `TestReviewRefusesASecondDecisionOnASettledRow` |
+| `a_follow_up_is_a_new_assignment_linked_to_the_old_one` | `TestAFollowupIsANewLinkedAssignmentAndKeepsTheNoticeness` |
+| `a_followup_of_a_notice_is_still_a_notice` | `TestAFollowupIsANewLinkedAssignmentAndKeepsTheNoticeness`（`expects_review` 沿用） |
+| `two_concurrent_followups_on_one_parent_create_exactly_one_continuation` | `TestSixteenRacingFollowupsCreateExactlyOneContinuation`（16 goroutine） |
+| `a_failed_followup_rolls_back_and_leaves_no_orphan_queued_row` | `TestAFollowupIDOwnedByAnotherRowIsRefusedAndRollsBack` |
+| `settling_twice_moves_nothing_and_queues_one_event` | `TestSettlingTwiceMovesNothingAndQueuesOneEvent` |
+| `a_failed_notification_rolls_the_whole_settle_back` | 未轉譯（需注入 inbox 寫入失敗） |
+| `a_cancelled_assignment_is_not_resurrected_by_a_late_settle` | `TestACancelledRowIsNotResurrectedByALateSettle` |
+| `a_cancelled_assignment_gets_no_stale_completion_notification` | `TestACancelledRowIsNotResurrectedByALateSettle` |
+| `a_settled_assignment_with_no_event_is_found_by_the_sweep` | 未轉譯（`settled_without_event` 未移植） |
+| `cancelling_unknown_delivery_keeps_the_evidence_that_it_may_be_running` | 未轉譯 |
+| `every_decision_is_recorded_with_its_actor_and_evidence` | 未轉譯 |
+| `set_status_reports_why_a_transition_did_not_happen`（assignment_state.rs） | `assignmentstate.TestSetStatusOnReportsWhyATransitionDidNotHappen`（3a-3 已轉） |
+| 併發 CAS | `TestSixteenRacingResumesMoveTheRowOnce`、`TestSixteenRacingSetStatusOnOnlyOneApplies`（16 goroutine，`-race`） |
+
+守門類（trigger `the_guard_*`、`guards_left_by_an_older_build_*`）屬 schema，歸 P4，不轉譯。
