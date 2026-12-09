@@ -90,7 +90,7 @@ func (r *Remote) bash(ctx context.Context, command string) (string, error) {
 		return "", err
 	}
 	script := hosts.RemotePathPrefix(r.cfg.RemotePath) + bashScript(r.root, command, marker, r.cfg.Limits.OutputBytes)
-	runCtx, cancel := context.WithTimeout(ctx, r.cfg.Limits.Timeout)
+	runCtx, cancel := context.WithTimeout(ports.WithExecBudget(ctx, r.cfg.Limits.Timeout+sshSlack), r.cfg.Limits.Timeout)
 	defer cancel()
 	res, err := r.cfg.Exec.Exec(runCtx, r.cfg.Fence, script, nil)
 	if err != nil {
@@ -102,6 +102,9 @@ func (r *Remote) bash(ctx context.Context, command string) (string, error) {
 		default:
 			return "", fmt.Errorf("remote command could not run: %v", err)
 		}
+	}
+	if err := sshExitFailure(r.cfg.Host, res); err != nil {
+		return "", err
 	}
 	body, code, err := parseBashReply(lossyUTF8([]byte(res.Stdout)), marker, r.cfg.Limits.OutputBytes)
 	if err != nil {
@@ -117,11 +120,15 @@ func (r *Remote) read(ctx context.Context, rel string) (readReply, error) {
 	if err := r.ensureConnected(); err != nil {
 		return readReply{}, err
 	}
-	runCtx, cancel := context.WithTimeout(ctx, r.cfg.Limits.Timeout+sshSlack)
+	budget := r.cfg.Limits.Timeout + sshSlack
+	runCtx, cancel := context.WithTimeout(ports.WithExecBudget(ctx, budget), budget)
 	defer cancel()
 	res, err := r.cfg.Exec.Exec(runCtx, r.cfg.Fence, readScript(r.root, rel), nil)
 	if err != nil {
 		return readReply{}, fmt.Errorf("remote read failed: %v", err)
+	}
+	if err := sshExitFailure(r.cfg.Host, res); err != nil {
+		return readReply{}, err
 	}
 	return parseReadReply(lossyUTF8([]byte(res.Stdout)))
 }
@@ -130,7 +137,8 @@ func (r *Remote) write(ctx context.Context, script, data string) error {
 	if err := r.ensureConnected(); err != nil {
 		return err
 	}
-	runCtx, cancel := context.WithTimeout(ctx, r.cfg.Limits.Timeout+sshSlack)
+	budget := r.cfg.Limits.Timeout + sshSlack
+	runCtx, cancel := context.WithTimeout(ports.WithExecBudget(ctx, budget), budget)
 	defer cancel()
 	stdin := []byte(data)
 	if stdin == nil {
@@ -139,6 +147,9 @@ func (r *Remote) write(ctx context.Context, script, data string) error {
 	res, err := r.cfg.Exec.Exec(runCtx, r.cfg.Fence, script, stdin)
 	if err != nil {
 		return fmt.Errorf("remote write failed: %v", err)
+	}
+	if err := sshExitFailure(r.cfg.Host, res); err != nil {
+		return err
 	}
 	return parseWriteReply(lossyUTF8([]byte(res.Stdout)))
 }
@@ -250,4 +261,15 @@ func newMarker() (string, error) {
 		return "", fmt.Errorf("marker unavailable: %v", err)
 	}
 	return "__AM_API_EXIT_" + hex.EncodeToString(b[:]) + "__", nil
+}
+
+func sshExitFailure(host ports.HostID, res ports.ExecResult) error {
+	if res.ExitCode == 0 {
+		return nil
+	}
+	msg := res.Stderr
+	if msg == "" {
+		msg = "no stderr"
+	}
+	return fmt.Errorf("ssh %s failed (exit %d): %s", host, res.ExitCode, msg)
 }
