@@ -14,6 +14,7 @@ import (
 )
 
 type fakeHost struct {
+	panicPane   bool
 	lock        *portstest.FakeBotLock
 	maint       *portstest.FakeMaintenancePort
 	events      []string
@@ -43,6 +44,9 @@ func (h *fakeHost) PushBotUnavailable(_ context.Context, _ Schedule, occID, reas
 	h.unavailable = append(h.unavailable, occID+":"+reason)
 }
 func (h *fakeHost) PaneText(_ string, prompt string) (string, bool) {
+	if h.panicPane {
+		panic("pane text boom")
+	}
 	return prompt, strings.TrimSpace(prompt) == ""
 }
 func (h *fakeHost) RestartIdle(_ context.Context, botID string) (string, error) {
@@ -635,4 +639,24 @@ func TestABusyBotWaitsAndIsNotRestarted(t *testing.T) {
 	if got := scalarInt(t, store, "SELECT awaits_start FROM turns WHERE id = ?", *o.TurnID); got != 0 {
 		t.Fatalf("busy run is not starting, awaits_start=%d", got)
 	}
+}
+
+func TestPanicInsideEnqueueReleasesTheBotLock(t *testing.T) {
+	r, store, h := newRunner(t, baseSeed)
+	s := seedSchedule(t, store, "s1")
+	seedOccurrence(t, store, s, "o1")
+	h.panicPane = true
+	func() {
+		defer func() {
+			if recover() == nil {
+				t.Fatal("PaneText panic should propagate")
+			}
+		}()
+		_, _ = r.EnqueueNow(context.Background(), "o1")
+	}()
+	g, ok := h.lock.TryLockBot("b1")
+	if !ok {
+		t.Fatal("bot lock leaked after a panic inside enqueue")
+	}
+	g.Unlock()
 }

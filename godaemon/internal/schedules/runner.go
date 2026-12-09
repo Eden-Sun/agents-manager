@@ -165,6 +165,7 @@ func (r *Runner) expireOne(ctx context.Context, occID, botID, now string) error 
 	if err != nil {
 		return err
 	}
+	defer unlock()
 	var (
 		rv      *lcq.Revoked
 		turn    string
@@ -421,6 +422,7 @@ func (r *Runner) EnqueueNow(ctx context.Context, occID string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
+	defer unlock()
 	now := db.Now()
 	conv, err := db.EnsureConversationID(ctx, r.store, botID)
 	if err != nil {
@@ -441,11 +443,9 @@ func (r *Runner) EnqueueNow(ctx context.Context, occID string) (bool, error) {
 	}
 	switch r.window(ctx) {
 	case windowHeld:
-		unlock()
 		r.setWaitFor(ctx, occID, "maintenance_window", now)
 		return false, nil
 	case windowUnreadable:
-		unlock()
 		r.setWaitFor(ctx, occID, "maintenance_unreadable", now)
 		return false, nil
 	case windowClear:
@@ -517,15 +517,18 @@ func (r *Runner) EnqueueNow(ctx context.Context, occID string) (bool, error) {
 			return FinishOpen(ctx, q, occID, "failed", "排程的 prompt 清理後是空的", now)
 		}
 		res.kind = kind
-		if run != nil && run.State == "stopping" {
-			res.waitReason = "stopping"
+		wait := func(reason string) error {
+			res.waitReason = reason
 			res.outcome = enqueueStopped
-			return nil
+			var err error
+			res.changed, err = SetWaitingReason(ctx, q, occID, &reason, now)
+			return err
+		}
+		if run != nil && run.State == "stopping" {
+			return wait("stopping")
 		}
 		if queuedAhead > 0 {
-			res.waitReason = "bot_busy"
-			res.outcome = enqueueStopped
-			return nil
+			return wait("bot_busy")
 		}
 		awaitsStart := int64(0)
 		if run == nil || run.State == "starting" {
@@ -595,7 +598,9 @@ func (r *Runner) finishEnqueue(ctx context.Context, occID, botID string, noRun b
 		r.host.Emit(ctx, "schedules_changed", map[string]any{"project_id": res.sched.ProjectID, "id": res.sched.ID})
 		return false
 	case res.waitReason != "":
-		r.setWait(ctx, res.sched, occID, res.waitReason, now)
+		if res.changed {
+			r.host.Emit(ctx, "schedules_changed", map[string]any{"project_id": res.sched.ProjectID, "id": res.sched.ID})
+		}
 		return false
 	case res.outcome == enqueueBound:
 		r.host.PublishPrompt(ctx, botID, res.msgID)
