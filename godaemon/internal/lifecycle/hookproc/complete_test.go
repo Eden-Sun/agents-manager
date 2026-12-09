@@ -135,7 +135,10 @@ func TestALateStopGoesToTheFallbackTurnItAnswersNotTheCurrentOne(t *testing.T) {
 func TestACompletionThatLosesToTheFallbackStillDeliversTheReply(t *testing.T) {
 	e := setup(t)
 	e.turn("t1", "rc", "cc", "web", "x")
-	e.p.race = func(_, id string) {
+	e.p.race = func(point, id string) {
+		if point != "hook_before_complete_cas" {
+			return
+		}
 		e.sql("UPDATE turns SET status='completed_fallback', completed_at=? WHERE id=?", e.ago(0), id)
 		e.say("m", "cc", id, "assistant", "半段", "terminal_fallback")
 	}

@@ -184,6 +184,7 @@ func (p *Processor) storeResentPromptTx(ctx context.Context, q db.CoreConn, e *e
 	if err != nil || have > 0 {
 		return nil, err
 	}
+	p.race("resent_prompt_after_count_read", turn.ID)
 	content, status, done, err := lastOtherUserMessage(ctx, q, e.conv, turn.ID)
 	if err != nil {
 		return nil, err
@@ -296,7 +297,7 @@ func closeFallback(ctx context.Context, q db.CoreConn, turn string, why string, 
 func (p *Processor) fillOrDropLateHook(ctx context.Context, turn db.Turn, text string, keys lateKeys, sameTurn bool) error {
 	var out announce
 	if err := p.write(ctx, func(q db.CoreConn) (err error) {
-		out, err = fillOrDropTx(ctx, q, turn, text, keys, sameTurn)
+		out, err = p.fillOrDropTx(ctx, q, turn, text, keys, sameTurn)
 		return err
 	}); err != nil {
 		return err
@@ -310,11 +311,12 @@ func (p *Processor) fillOrDropLateHook(ctx context.Context, turn db.Turn, text s
 	return nil
 }
 
-func fillOrDropTx(ctx context.Context, q db.CoreConn, turn db.Turn, text string, keys lateKeys, sameTurn bool) (announce, error) {
+func (p *Processor) fillOrDropTx(ctx context.Context, q db.CoreConn, turn db.Turn, text string, keys lateKeys, sameTurn bool) (announce, error) {
 	replies, _, err := scalar[int64](ctx, q, "SELECT COUNT(*) FROM messages WHERE turn_id=? AND role='assistant'", turn.ID)
 	if err != nil {
 		return announce{}, err
 	}
+	p.race("late_hook_after_reply_count", turn.ID)
 	empty := strings.TrimSpace(text) == ""
 	if !empty && replies > 0 && sameTurn {
 		return replaceFallbackTx(ctx, q, turn, text, keys)
