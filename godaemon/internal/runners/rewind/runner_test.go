@@ -10,7 +10,9 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/appstate"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
@@ -314,11 +316,37 @@ func TestASecondRewindOfTheSameMessageDoesNotDriveThePaneAgain(t *testing.T) {
 	e := newEnv(t)
 	ids := e.rig(t)
 	fake := newFakeTUI([]string{promptA, promptSecond, promptC}, tuiFaults{})
+	second := make(chan error, 1)
+	var once sync.Once
+	var early error
+	returnedEarly := false
+	e.runner.d.BeforeRestore = func() {
+		once.Do(func() {
+			go func() {
+				_, err := e.call(ids[2], fake)
+				second <- err
+			}()
+			time.Sleep(100 * time.Millisecond)
+			select {
+			case early = <-second:
+				returnedEarly = true
+			default:
+			}
+		})
+	}
 	if _, err := e.call(ids[2], fake); err != nil {
 		t.Fatal(err)
 	}
-	if got := reasonOf(t, errOf(e.call(ids[2], fake))); got != "already_rewound" {
-		t.Fatalf("reason = %q", got)
+	if returnedEarly {
+		t.Fatalf("second rewind returned while the first still held the bot lock: %v", early)
+	}
+	select {
+	case err := <-second:
+		if got := reasonOf(t, err); got != "already_rewound" {
+			t.Fatalf("second reason = %q", got)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("second rewind never finished after the first released the lock")
 	}
 	if fake.restoredAt() != 1 {
 		t.Fatalf("restored = %d, want only one Restore", fake.restoredAt())

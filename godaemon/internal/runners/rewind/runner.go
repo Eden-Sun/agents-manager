@@ -25,11 +25,12 @@ const (
 )
 
 type Deps struct {
-	Store   *db.CoreStore
-	Locks   ports.BotLock
-	PaneFor func(ctx context.Context, run db.Run) (rw.Pane, error)
-	Emit    func(ctx context.Context, kind string, payload map[string]any)
-	Timing  rw.Timing
+	Store         *db.CoreStore
+	Locks         ports.BotLock
+	PaneFor       func(ctx context.Context, run db.Run) (rw.Pane, error)
+	Emit          func(ctx context.Context, kind string, payload map[string]any)
+	Timing        rw.Timing
+	BeforeRestore func()
 }
 
 type Result struct {
@@ -213,7 +214,7 @@ func (r *Runner) locked(ctx context.Context, bot db.Bot, conv string, agyBot boo
 		}
 	}
 
-	drv := &rw.Driver{Pane: pane, Timing: r.d.Timing}
+	drv := &rw.Driver{Pane: pane, Timing: r.d.Timing, BeforeRestore: r.d.BeforeRestore}
 	restored := &rw.Next{Target: target, Skip: skip}
 	var done rw.Done
 	var fail *rw.Fail
