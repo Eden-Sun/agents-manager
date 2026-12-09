@@ -680,3 +680,7 @@ func CompactionNote(usage any, hasCompactionBlock bool) (string, bool) {
 	}
 	return "對話已由 API 壓縮", true
 }
+
+func StoredRevision(ctx context.Context, store *db.CoreStore, id core.AdapterIdentity) (int64, bool, error) {
+	return exactRevision(ctx, store, id)
+}
