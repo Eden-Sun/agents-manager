@@ -6,10 +6,10 @@ import (
 	"slices"
 	"strings"
 	"unicode"
-	"unicode/utf8"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/utf8lossy"
 )
 
 const MaxSinceBytes int64 = 32 * 1024 * 1024
@@ -37,10 +37,7 @@ func ReadTail(ctx context.Context, files ports.LocalFS, path string, max int64) 
 	if err != nil {
 		return "", false
 	}
-	if utf8.Valid(buf) {
-		return string(buf), true
-	}
-	return strings.ToValidUTF8(string(buf), "�"), true
+	return utf8lossy.String(buf), true
 }
 
 func ReadSince(ctx context.Context, files ports.LocalFS, path string, offset int64, what string) ([]byte, error) {
