@@ -81,13 +81,13 @@ func (e *EncodedRequest) Hash() string { return e.hash }
 
 func (e *EncodedRequest) BetaHeader() string { return e.betaHeader }
 
-func (e *EncodedRequest) String() string {
+func (e EncodedRequest) String() string {
 	return fmt.Sprintf("EncodedRequest { wire_len: %d, hash: %s, beta_header_len: %d }", len(e.wire), SafeLabel(e.hash), len(e.betaHeader))
 }
 
-func (e *EncodedRequest) GoString() string { return "core." + e.String() }
+func (e EncodedRequest) GoString() string { return "core." + e.String() }
 
-func (e *EncodedRequest) LogValue() slog.Value { return slog.StringValue(e.String()) }
+func (e EncodedRequest) LogValue() slog.Value { return slog.StringValue(e.String()) }
 
 type RequestEnvelope struct {
 	options Options
@@ -137,14 +137,14 @@ func (r *RequestEnvelope) Speed() string {
 	return "standard"
 }
 
-func (r *RequestEnvelope) String() string {
+func (r RequestEnvelope) String() string {
 	return fmt.Sprintf("RequestEnvelope { model: %s, speed: %s, wire_len: %d, hash: %s }",
 		SafeLabel(r.options.Model), r.Speed(), len(r.encoded.wire), SafeLabel(r.encoded.hash))
 }
 
-func (r *RequestEnvelope) GoString() string { return "core." + r.String() }
+func (r RequestEnvelope) GoString() string { return "core." + r.String() }
 
-func (r *RequestEnvelope) LogValue() slog.Value { return slog.StringValue(r.String()) }
+func (r RequestEnvelope) LogValue() slog.Value { return slog.StringValue(r.String()) }
 
 func RequestEnvelopeOf(request QuotedRequest) (*RequestEnvelope, error) {
 	env, ok := request.(*RequestEnvelope)
