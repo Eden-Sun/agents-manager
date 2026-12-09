@@ -1510,3 +1510,16 @@ shortcut: 轉移表與 `set_status_on` 只在 Go 內提供；既有 `settle`、`
 `SELECT *` 在 Go 端展開成 `supervisorinbox.AssignmentColumns`（與 P3-0m 同一欄位序，`ScanAssignment` 已由同一套件導出）；SQL 模板仍逐字守門，展開只替換 `SELECT *` 這一處。
 
 shortcut: settle、park、resume、review、followup 等整句 UPDATE 與 CAS 轉移尚未移植（3a-3 下一段）；`supervisor.SupervisorID` 改為 `supervisorinbox.SupervisorID`。
+### 段三：observed_status 非畫面部分（`internal/lifecycle/observed`）
+
+| Rust | Go | 說明 |
+|---|---|---|
+| `Stamp`、`Owned`、`receipt`／`forget`／`needed` | `stamp`、`owner`、`Tracker.receipt／forget／Needed` | 登記表是 `Tracker.mu` 保護的葉鎖；key 與 Rust 相同（run id、`menu:`、`fblocked:`、`stale-working:`） |
+| `observe`、`finish` | `Tracker.Observe`、`Tracker.Finish` | bot 鎖 → `Host.RunIfCurrent` → 單一 `Store.Write`；`Begin` 回傳 `stamp`，供 poller 的 `Observed` 轉接 |
+| `claude_idle_evidence`、`idle_seen_before` | `ClaudeIdleEvidence`、`idleSeenBefore` | 時間走 `Clock.MonoNow`；`menu()` 直接用 `tuiprompts` |
+| `settle_stale_working`、`working_since`、`recent_main_precompact`、`idle_receipt_state`、`claude_working_report` | 同名 Go 函式 | SQL 逐字保留；`settle` 用 `TryLockBot` |
+| `retain_menu_receipts` | `RetainMenuReceipts` | |
+
+`Screen` 介面（`IsScreenBusy`、`StillBusy`、`PaneAwaitsInput`、`ComposerVisible`、`ComposerStatusRows`、`ActiveStatusRow`）待 #2467／claude capture parser 接線；`Host` 的 `ClientFor`、`RunIfCurrent`、`BotStatusChanged`、`ScheduleFlushQueued`、`KnownBackgroundJobs` 為 Rust `LcHost` 已有方法。`INTERRUPT_NOTE` 以 `Deps.Interrupt` 注入，避免依賴 `stop`。
+
+未移植：`observe_menu`、`observe_permission_notification`、`settle_false_blocked`、`reblock_if_prompt`（需 claude capture parser 與 `BlockedReason` 狀態）；`late_proof`（需 `delivery.Proof`，P3-2k 未合）。
