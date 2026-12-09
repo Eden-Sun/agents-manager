@@ -1810,3 +1810,14 @@ Rust `api_bot` 的 `runner`、`adapter`、`completion`、`sweeper` 移植。Rust
 - `SaveDiag` 不帶 sqlite 錯誤碼；sweeper 在 commit 後才移除 cursor。
 - `DecodeState` 與 serde 一致，容忍未知欄位。
 - 接線約束：registry stop race、turn deadline、stuck_turns reconcile 屬 4a2／4f，由 runtime 實作 `Events`、`SweeperEnv` 與 `KeySource`。
+
+## hookrecv 測試轉譯對照（2447k，`reports/go-p3-2447-hookrecv-test-mapping.tsv`）
+
+Rust `daemon/src/lifecycle_tests/hookrecv/` 共 80 條：已轉譯 62、近似 7、待接線 11。待接線是 Go 尚未實作的行為，不是測試缺口，接線時照下列約束做：
+
+- grok 撞限比較：hookproc 只請求 `clear_limit`；「撞限晚於送出」與「同帳號別顆 bot 的撞限」由 Host（`ClearLimitHitOlderThan`、帳號額度）比較，接線時在 Host 端補測。
+- codex limit 依身份（`codex:<identity>`）清限：屬 turnclose，待接線。
+- codex PreToolUse 攔截日誌：`LogToolBlocks` 已有單元測試；turn 收為 completed 需要本機 codex home（`LocalCodexHome`）與 rollout 檔，hookproc harness 尚未提供。
+- api_error 續行：畫面補讀（`capture_after_stop_failure`）與續行提示（`api_error_nudge`）Go 尚未移植；永久性與額度類失敗不續行、不補讀，已轉譯。
+- durable HTTP 接收端：200／503／401／410、statusline 不進收件匣，Go 尚未移植；收件匣去重與保留見 `hookinbox` 測試。
+- resume 不一致的可見系統訊息：`ContextLost` 呼叫已斷言，訊息文字需與 Rust 相同，待 Host 端接線。
