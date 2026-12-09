@@ -44,6 +44,8 @@ func (l Loaded) AsStr() string {
 		return "stale"
 	case LoadedStartedWithCurrent:
 		return "unverified"
+	case LoadedNotRunning:
+		return "unknown"
 	}
 	return "unknown"
 }
