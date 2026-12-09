@@ -3,62 +3,10 @@ package poller
 import (
 	"context"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 )
-
-type Generation = uint64
-
-type GenTimers struct {
-	mu   sync.Mutex
-	next atomic.Uint64
-	gens map[ports.RunID]Generation
-}
-
-func NewGenTimers() *GenTimers {
-	return &GenTimers{gens: map[ports.RunID]Generation{}}
-}
-
-func (t *GenTimers) Arm(run ports.RunID) Generation {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	gen := t.next.Add(1)
-	t.gens[run] = gen
-	return gen
-}
-
-func (t *GenTimers) Current(run ports.RunID, gen Generation) bool {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	got, ok := t.gens[run]
-	return ok && got == gen
-}
-
-func (t *GenTimers) Finish(run ports.RunID, gen Generation) {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	if got, ok := t.gens[run]; ok && got == gen {
-		delete(t.gens, run)
-	}
-}
-
-func (t *GenTimers) Cancel(run ports.RunID) {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	delete(t.gens, run)
-}
-
-func (t *GenTimers) Len() int {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	return len(t.gens)
-}
-
-type StallTimers = GenTimers
-
-type FallbackTimers = GenTimers
 
 type ProgressEmitted struct {
 	mu   sync.Mutex

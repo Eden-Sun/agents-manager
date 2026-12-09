@@ -53,6 +53,8 @@ type fakes struct {
 	awaits       bool
 	grokNotice   bool
 	locks        ports.BotLock
+	onFinish     func()
+	panicLive    bool
 }
 
 func (f *fakes) InFlightTurn(_ context.Context, run ports.RunID) (*db.Turn, error) {
@@ -97,7 +99,15 @@ func (f *fakes) Bot(_ context.Context, bot ports.BotID) (*db.Bot, error) {
 
 func (f *fakes) EchoTexts(context.Context, ports.TurnID) ([]string, error) { return f.sent, f.sentErr }
 
-func (f *fakes) LiveReply(_, text string) string    { return strings.TrimPrefix(text, "reply:") }
+func (f *fakes) LiveReply(_, text string) string {
+	f.mu.Lock()
+	boom := f.panicLive
+	f.mu.Unlock()
+	if boom {
+		panic("screen exploded")
+	}
+	return strings.TrimPrefix(text, "reply:")
+}
 func (f *fakes) LiveActivity(string, string) string { return "" }
 func (f *fakes) LiveAlert(string, string) string    { return "" }
 func (f *fakes) StripEchoedPrompt(text, prompt string) string {
@@ -116,9 +126,13 @@ func (f *fakes) Observe(context.Context, any, ports.TurnID, string, string) erro
 
 func (f *fakes) Finish(context.Context, ports.RunID, ports.TurnID) (bool, error) {
 	f.mu.Lock()
-	defer f.mu.Unlock()
 	f.finishes++
-	return f.finishDone, nil
+	done, hook := f.finishDone, f.onFinish
+	f.mu.Unlock()
+	if hook != nil {
+		hook()
+	}
+	return done, nil
 }
 
 func (f *fakes) TryFallback(ctx context.Context, _ ports.RunID, _ *ports.TurnID) (bool, error) {
@@ -340,26 +354,6 @@ func TestStallReasonStaysNeutralAndQuotesTheScreen(t *testing.T) {
 func TestStallHintLinesKeepEachMatchingLineOnce(t *testing.T) {
 	got := StallHintLines("hello\n  Not logged in · /login \nnothing\nNot logged in · /login\n5-hour limit reached\n")
 	eq(t, strings.Join(got, "|"), "Not logged in · /login|5-hour limit reached", "hints")
-}
-
-func TestGenTimersOnlyTheLatestArmOwnsTheRun(t *testing.T) {
-	timers := NewGenTimers()
-	first := timers.Arm("r")
-	second := timers.Arm("r")
-	if timers.Current("r", first) || !timers.Current("r", second) {
-		t.Fatal("stale generation still current")
-	}
-	timers.Finish("r", first)
-	if !timers.Current("r", second) {
-		t.Fatal("a stale finish removed the new timer")
-	}
-	timers.Finish("r", second)
-	eq(t, timers.Len(), 0, "left over")
-	third := timers.Arm("r")
-	timers.Cancel("r")
-	if timers.Current("r", third) {
-		t.Fatal("cancelled timer still current")
-	}
 }
 
 func TestProgressEmittedHoldsFramesInsideTheGapAndForgetsStaleRuns(t *testing.T) {
@@ -634,4 +628,39 @@ func TestThePollerGivesUpAfterFortyMinutes(t *testing.T) {
 	e.f.mu.Lock()
 	defer e.f.mu.Unlock()
 	eq(t, e.f.finishes, 1, "tail ran")
+}
+
+func TestARearmDuringTheClosingFinishLeavesTheTailAndTheNewPollerAlone(t *testing.T) {
+	e := newEnv(t)
+	e.f.turnOpen = false
+	e.f.finishDone = true
+	rearmed := make(chan struct{})
+	e.f.onFinish = func() {
+		e.f.mu.Lock()
+		first := e.f.finishes == 1
+		e.f.mu.Unlock()
+		if first {
+			e.s.d.Pollers.Replace("r")
+			close(rearmed)
+		}
+	}
+	e.arm()
+	waitFor(t, "sleeping", func() bool { return e.clock.Waiters() >= 1 })
+	e.clock.Advance(ProgressBackoffMax)
+	<-rearmed
+	waitFor(t, "first poller task gone", func() bool { return len(e.tasks.Unfinished()) == 0 })
+	eq(t, e.s.Pollers().Len(), 1, "the re-armed entry was removed")
+	e.f.mu.Lock()
+	defer e.f.mu.Unlock()
+	eq(t, e.f.finishes, 1, "the superseded poller ran its tail")
+	eq(t, len(e.f.emitted), 0, "the superseded poller flushed")
+}
+
+func TestAPanickingPollerLeavesNoRegistryEntry(t *testing.T) {
+	e := newEnv(t)
+	e.f.panicLive = true
+	e.arm()
+	waitFor(t, "sleeping", func() bool { return e.clock.Waiters() >= 1 })
+	e.clock.Advance(ProgressBackoffMax)
+	waitFor(t, "registry cleared", func() bool { return !e.alive() })
 }

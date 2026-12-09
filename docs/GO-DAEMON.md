@@ -1456,7 +1456,7 @@ Go 測試讀的 Rust 檔（fixtures、`tui_prompts.rs` 本身）都在 `scripts/
 | Rust | Go | 說明 |
 |---|---|---|
 | `IDLE_POLLS`、`IDLE_POLLS_SILENT`、`idle_threshold`、`progress_backoff`、`progress_due`、`stall_deadline_secs`、`is_no_reply_notice`、`stall_reason`、`stall_hint_lines` | `pure.go` | 常數與純函式；`stall_deadline_secs` 的遠端加一輪 spool 掃描取 `hookrecv.ScanEvery` |
-| `ProgressPollers`、`ProgressEmitted`、`StallTimers`、`FallbackTimers`（`App` 欄位） | `ProgressPollers`、`ProgressEmitted`、`GenTimers`（`StallTimers`／`FallbackTimers` 為別名） | 組裝端各只建一份。`Generation` 自增，只有最新一代能完成或清除 |
+| `ProgressPollers`、`ProgressEmitted`、`StallTimers`、`FallbackTimers`（`App` 欄位） | `ProgressPollers`、`ProgressEmitted`、`TimerGens`（appstate，`StallTimers`／`FallbackTimers` 欄位沿用） | 組裝端各只建一份。`Generation` 自增，只有最新一代能完成或清除 |
 | `arm_progress`、`still_ours`、`poll_unreadable`、`flush_progress` | `Service.ArmProgress`、`stillOurs`、`poll.unreadable`、`flush` | 畫面解析、觀測狀態、備援、額度擷取都收在 `Screen`／`Observed`／`Fallback`／`Effects` 介面，待 P3-2c 合併後接線 |
 
 並發規則（與 Rust 逐點對照）：

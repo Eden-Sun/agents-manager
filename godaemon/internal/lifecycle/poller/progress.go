@@ -175,9 +175,10 @@ func (s *Service) ArmProgress(ctx context.Context, run ports.RunID, bot ports.Bo
 	pctx, gen := s.d.Pollers.Replace(run)
 	p := &poll{run: run, bot: bot, turn: turn, errorCleared: cleared}
 	s.d.Tasks.Go(context.Background(), "progress-poller", func(life context.Context) {
+		defer s.d.Pollers.Finish(run, gen)
 		stop := context.AfterFunc(life, func() { s.d.Pollers.Finish(run, gen) })
 		defer stop()
-		if !s.loop(pctx, p) {
+		if !s.loop(pctx, p) || pctx.Err() != nil {
 			return
 		}
 		tail := context.WithoutCancel(pctx)
@@ -185,7 +186,6 @@ func (s *Service) ArmProgress(ctx context.Context, run ports.RunID, bot ports.Bo
 			slog.Debug("could not restore observed pane status", "run", run, "turn", turn, "error", err)
 		}
 		s.flush(tail, run, &p.pending, true)
-		s.d.Pollers.Finish(run, gen)
 	})
 }
 
