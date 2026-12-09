@@ -1582,3 +1582,5 @@ shortcut: settle、park、resume、review、followup 等整句 UPDATE 與 CAS �
 | `am-config::projected_path` | `TestProjectedPathCanonicalizesOnlyLocalExistingPaths` | 已移植（本機 symlink、缺檔回原文、遠端原文） |
 | `ConfigChangeHooks::validate_projection`（daemon `projection::app_ports_p2`） | — | 未移植：投影驗證與稽核 hook 需要 Go 擁有 projects 與 DB，歸投影地基單 |
 | `ConfigChangeHooks::audit_*`（daemon `config_audit`） | — | 未移植：同上 |
+- **接線約束**：寫檔前必須先以（合併後的樹、`latest`、`before`）呼叫 `undoEnsureNoNewDuplicates`，順序對齊 Rust `ensure_no_new_duplicates`；先寫檔再檢查會留下已造成重複的設定。
+- **路徑展開**：`ProjectedPath` 只展開 `~`、`~/`（同 Rust `canonical_path`）；`$HOME/…`、`${HOME}/…` 原樣送去 canonicalize，解不開就回原字串。

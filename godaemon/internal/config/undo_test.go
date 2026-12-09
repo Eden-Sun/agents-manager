@@ -186,6 +186,30 @@ func TestRollbackStillRunsWhenNoNewDuplicateAppears(t *testing.T) {
 	}
 }
 
+func TestProjectedPathExpandsOnlyTildeLikeRust(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("HOME env semantics differ")
+	}
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	proj := filepath.Join(home, "proj")
+	if err := os.MkdirAll(proj, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	want, err := filepath.EvalSymlinks(proj)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := ProjectedPath("local", "~/proj"); got != want {
+		t.Fatalf("~/proj: got %q, want %q", got, want)
+	}
+	for _, raw := range []string{"$HOME/proj", "${HOME}/proj"} {
+		if got := ProjectedPath("local", raw); got != raw {
+			t.Fatalf("%s: got %q, want raw %q", raw, got, raw)
+		}
+	}
+}
+
 func TestProjectedPathCanonicalizesOnlyLocalExistingPaths(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("symlink semantics differ")

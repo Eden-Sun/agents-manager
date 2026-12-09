@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"strings"
 )
 
 const projectionLocalHost = "local"
@@ -19,8 +20,12 @@ func ProjectedPath(host, path string) string {
 
 func canonicalPath(p string) (string, error) {
 	expanded := p
-	if home, err := os.UserHomeDir(); err == nil {
-		expanded = ExpandHome(p, home)
+	if p == "~" || strings.HasPrefix(p, "~/") {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return "", err
+		}
+		expanded = home + p[1:]
 	}
 	abs, err := filepath.Abs(expanded)
 	if err != nil {
