@@ -59,6 +59,17 @@ func (c *calls) has(s string) bool { return slices.Contains(c.all(), s) }
 type fakeHost struct {
 	*calls
 	epoch *int64
+	moved bool
+}
+
+func (h fakeHost) RunIfCurrent(ctx context.Context, _ ports.HostFence, fn func(context.Context) error) (bool, error) {
+	if h.moved {
+		return false, nil
+	}
+	return true, fn(ctx)
+}
+func (h fakeHost) ArmProgress(_ context.Context, run ports.RunID, _ ports.BotID, _ ports.TurnID) {
+	h.add("progress %s", run)
 }
 
 func (h fakeHost) LocalTranscriptAllowed(context.Context, db.Bot, string) bool { return false }
@@ -539,15 +550,103 @@ func TestProcessWaitsForTheBotLockButAClaimCollisionDoesNot(t *testing.T) {
 	}
 }
 
-func TestKindsOfTheNextSegmentFailLoudlyAndLeaveNoTrace(t *testing.T) {
+func TestATurnCompletionFailsLoudlyAndLeavesNoTrace(t *testing.T) {
 	e := setup(t)
 	e.turn("t1", "rc", "cc", "web", "x")
-	for _, payload := range []string{`{"hook_event_name":"Stop","prompt_id":"p"}`, `{"hook_event_name":"UserPromptSubmit","prompt":"x"}`} {
-		if err := e.p.Process(ctx, body(t, "c", "claude", payload)); !errors.Is(err, ErrNotPorted) {
-			t.Fatal(err)
-		}
+	if err := e.p.Process(ctx, body(t, "c", "claude", `{"hook_event_name":"Stop","prompt_id":"p"}`)); !errors.Is(err, ErrNotPorted) {
+		t.Fatal(err)
 	}
 	if e.status("t1") != "in_flight" || len(e.log.all()) != 0 {
 		t.Fatal(e.status("t1"), e.log.all())
+	}
+}
+
+func submitBody(t *testing.T, prompt, promptID string) hookrecv.HookBody {
+	return body(t, "c", "claude", `{"hook_event_name":"UserPromptSubmit","prompt":"`+prompt+`","prompt_id":"`+promptID+`"}`)
+}
+
+func (e env) turns() string { return e.one("SELECT COUNT(*) FROM turns") }
+
+func TestATerminalPromptOpensOneExternalTurnAndRemembersItsPromptID(t *testing.T) {
+	e := setup(t)
+	b := submitBody(t, "跑測試", "p1")
+	event := "ev1"
+	for range 2 {
+		if err := e.p.ProcessFor(ctx, b, &event); err != nil {
+			t.Fatal(err)
+		}
+	}
+	turn := e.one("SELECT id FROM turns WHERE origin='external' AND status='in_flight' AND claude_submit_event_id='ev1'")
+	if e.turns() != "1" || e.one("SELECT content FROM messages WHERE turn_id=? AND role='user'", turn) != "跑測試" {
+		t.Fatal(e.turns())
+	}
+	if e.ints.prompts[ports.TurnID(turn)] != "p1" || e.count("progress rc") != 1 || e.count("turn "+turn) != 1 || e.count("message c user") != 1 {
+		t.Fatal(e.ints.prompts, e.log.all())
+	}
+}
+
+func TestASubmitOpensNothingWhenItIsNotAPersonsFreshPrompt(t *testing.T) {
+	e := setup(t)
+	e.send("c", "claude", `{"hook_event_name":"UserPromptSubmit","prompt":"/compact"}`)
+	e.send("c", "claude", `{"hook_event_name":"UserPromptSubmit","prompt":"x","agent_id":"sub"}`)
+	e.host.moved = true
+	e.send("c", "claude", `{"hook_event_name":"UserPromptSubmit","prompt":"x"}`)
+	e.host.moved = false
+	e.sql(`INSERT INTO turns (id, conversation_id, run_id, origin, status, native_turn_id, created_at, completed_at)
+VALUES ('done','cc','rc','web','completed','p1','2026-09-16T00:00:01.000Z','2026-09-16T00:00:09.000Z')`)
+	late := submitBody(t, "x", "p1")
+	at := "2026-09-16T00:00:05.000Z"
+	late.ReceivedAt = &at
+	if err := e.p.Process(ctx, late); err != nil {
+		t.Fatal(err)
+	}
+	if e.turns() != "1" || e.log.has("progress rc") {
+		t.Fatal(e.turns(), e.log.all())
+	}
+}
+
+func TestASteeredSupplementMovesToTheTurnClaudeRunsItIn(t *testing.T) {
+	e := setup(t)
+	e.sql(`INSERT INTO turns (id, conversation_id, run_id, origin, status, created_at, completed_at)
+VALUES ('done','cc','rc','web','completed','2026-09-16T00:00:01.000Z','2026-09-16T00:00:09.000Z')`)
+	e.sql("INSERT INTO messages (id, conversation_id, turn_id, role, content, source, sent_via, created_at) VALUES ('m1','cc','done','user','也看一下 log','web','supplement','2026-09-16T00:00:05.000Z')")
+	e.sql("INSERT INTO codex_steers (bot_id, client_request_id, turn_id, text_hash, delivery, message_id, created_at) VALUES ('c','r','done','h','ok','m1','t')")
+	b := submitBody(t, "也看一下 log", "p2")
+	at := "2026-09-16T00:00:10.000Z"
+	b.ReceivedAt = &at
+	if err := e.p.Process(ctx, b); err != nil {
+		t.Fatal(err)
+	}
+	if got := e.one("SELECT t.origin || (SELECT COUNT(*) FROM messages WHERE role='user') FROM messages m JOIN turns t ON t.id=m.turn_id WHERE m.id='m1'"); got != "external1" {
+		t.Fatal(got)
+	}
+}
+
+func TestAnAgyStopThatIsNotFullyIdleKeepsTheReplyAndTheTurn(t *testing.T) {
+	e := setup(t)
+	e.turn("t1", "rg", "cg", "web", "第一件事")
+	b := body(t, "g", "agy", `{"hookEventName":"Stop","fullyIdle":false,"lastUserMessage":"第一件事","lastAssistantMessage":"先做一半"}`)
+	event := "ev1"
+	for range 2 {
+		if err := e.p.ProcessFor(ctx, b, &event); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if e.status("t1") != "in_flight" || e.one("SELECT group_concat(content) FROM messages WHERE turn_id='t1' AND role='assistant'") != "先做一半" {
+		t.Fatal(e.status("t1"), e.log.all())
+	}
+	if e.count("message g assistant") != 1 || !e.log.has("flush g") {
+		t.Fatal(e.log.all())
+	}
+}
+
+func TestAnAgyStopForAnEarlierTurnIsKeptOnThatTurn(t *testing.T) {
+	e := setup(t)
+	e.sql(`INSERT INTO turns (id, conversation_id, run_id, origin, status, prompt_text, created_at, completed_at)
+VALUES ('old','cg','rg','web','completed_fallback','第一件事','2026-09-16T00:00:00.500Z','2026-09-16T00:00:00.900Z')`)
+	e.turn("t1", "rg", "cg", "web", "完全不同的第二件事")
+	e.send("g", "agy", `{"hookEventName":"Stop","fullyIdle":false,"lastUserMessage":"第一件事","lastAssistantMessage":"遲到的回覆"}`)
+	if got := e.one("SELECT turn_id FROM messages WHERE content='遲到的回覆'"); got != "old" {
+		t.Fatal(got)
 	}
 }

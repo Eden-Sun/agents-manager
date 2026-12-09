@@ -849,7 +849,14 @@ svg_check 以同樣方式對拍：Rust `check_bytes` 的原檔（編譯成獨立
 | `UserInterrupt`、`TurnFailed`、兩種 `StatusLine`、`Compact*`、`SubagentEvent`、`SpawnHint`、`SpawnClaim`、`AskAnswered`、`RelayAnnounce`、`ClaimCollisionCheck`、`Identity` | `events.go` | 尚未移植的宿主動作收在 `hookproc.Host` |
 | `confirm_delivery_by_tool_use`、`confirm_agy_pre_invocation_delivery`、`agy_turns::{older_owner, confirm_supplement}`、`consume_resume_session`、`relay_backfill`、`record_limit_hit_only` | `events.go`、`agy.go` | |
 
-**尚未移植**：`TurnComplete`、claude `UserPromptSubmit`、agy `fullyIdle:false` 三條路徑回 `ErrNotPorted`，且在任何狀態寫入前就回（只可能先建好 conversation 列）。下一段補齊前不可接線：收件匣與 spool 會把它當暫時錯誤一直重試。
+第三段（同套件 `submit.go`）：
+
+| Rust | Go | 說明 |
+|---|---|---|
+| `open_terminal_submit`、`submit_is_late`、`submit_predates_turn`、`submit_prompt_id`、`steered_supplement` | 同名（`submit.go`） | 整段在 `Host.RunIfCurrent` 內、單一寫交易；事件發送在交易與 gate 之外 |
+| `agy_turns::{not_idle, append_reply_tx, already_last}`、`agy_busy::stop_predates_evidence` 的降級 | `agyNotIdle`、`appendReplyTx`、`alreadyLast`、`processLocked` | |
+
+**尚未移植**：`TurnComplete` 回 `ErrNotPorted`，且在任何狀態寫入前就回（只可能先建好 conversation 列）。下一段補齊前不可接線：收件匣與 spool 會把它當暫時錯誤一直重試。
 
 鎖序（由外到內，只准往內拿）：
 
