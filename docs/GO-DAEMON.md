@@ -1024,7 +1024,8 @@ Rust 測試（`am-base` 的 `models.daemon-tests-tests.rs` 與 `runners/models.r
 - 寫入一律經 `db.CoreStore.Write`（只接受影子寫池，禁區表守門不變）；讀取經 `Read`。Go 不做 schema migrate。
 - 時間字串用 `rstime.ParseRFC3339`，重試截止以毫秒比較（對齊 chrono `timestamp_millis`）；JSON 快照用 `serdejson.MarshalSorted`。
 - `Settle` 的模型分類是同步的 `schedcore.Model`（Rust 為 async）；行為不變，正式模型切換留段三。
-- 未移植（段二 runner）：`tick`、`enqueue`（綁定 turn、等待原因、Bot 合格判定、到期合併）、通知轉移、`clear_after` 的開新對話、`should_clear_after`。
+- 段二（runner）：`Tick`、`Enqueue`（綁定 turn、等待原因、Bot 合格判定、到期合併、from_base 轉交 `Host.Dispatch`）、`EnqueueNow`、`Materialize`（slot 標籤、錯過不補跑）、`expireQueuedRetries`、`Settle` 後的通知轉移、`ShouldClearAfter`、`ClearBotAfter`（重啟經 `Host.RestartIdle`）、`WithdrawOpenTx`（停用、刪除共用）、`EligibleBot`、`IsBotUnavailableOverdue`、`BotUnavailableReason`。
+- 外部依賴走 `schedules.Host` 消費端介面（bot 鎖、維護窗口、事件、prompt 文字、重啟、kick、flush、推播、from_base dispatch、背景 spawn、模型分類），由組裝端實作；測試用 `fakeHost` 記錄呼叫。
 - 未移植（段三）：API 路由（只掛 shadow router，不切 7788）、`base-snapshot`（agy 基準、`lock`、建置冷卻、sweep）。
 
 ## P3 網頁推播（P3-5g，`internal/webpush`、`ports.PushHTTPClient`）

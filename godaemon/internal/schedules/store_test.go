@@ -395,3 +395,15 @@ func TestDurationSumsAttemptsAndReportsRunningSince(t *testing.T) {
 		t.Fatalf("first_started_at 不得被重試覆蓋：%v", v["started_at"])
 	}
 }
+
+func seedOccurrenceAt(t *testing.T, store *db.CoreStore, s *Schedule, id, at string) *Occurrence {
+	t.Helper()
+	o := &Occurrence{ID: id, ScheduleID: s.ID, Source: "scheduled", ScheduledFor: at, Generation: s.Generation, BotID: s.BotID,
+		Prompt: s.Prompt, Status: "pending", AttemptNo: 1, CreatedAt: at, UpdatedAt: at}
+	if err := store.Write(context.Background(), func(q db.CoreConn) error {
+		return InsertOccurrence(context.Background(), q, o)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return o
+}
