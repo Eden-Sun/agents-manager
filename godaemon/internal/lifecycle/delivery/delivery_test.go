@@ -225,3 +225,12 @@ func TestShouldRepasteNeedsAGuardEmptyBoxAndNoGrowth(t *testing.T) {
 	eq(t, ShouldRepaste(echo, false, false), false, "box not empty")
 	eq(t, ShouldRepaste(Proof{Kind: ProofUnverified}, true, false), false, "unverified")
 }
+
+func TestTheZeroDeliveredIsNeverASuccessAndRecordsAsUnproven(t *testing.T) {
+	var d Delivered
+	eq(t, d.Kind, DeliveredNone, "zero kind")
+	eq(t, d.Kind != Submitted, true, "not submitted")
+	rec, ok := d.Record()
+	eq(t, ok, true, "has a record")
+	eq(t, rec, DeliveryRecord{Stored: "unknown", Verified: false, AutoResend: true}, "unknown, resendable, unverified")
+}

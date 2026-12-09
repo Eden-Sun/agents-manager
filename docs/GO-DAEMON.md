@@ -1496,6 +1496,10 @@ claude 的 spinner／`extract_reply` 斷言（7 條）待 claude capture parser 
 ### P3-2k 段二 a：delivery 與 queue 型別合一、codex 畫面辨識
 
 `queue.Delivered`／`DeliveredKind`／常數改為 `delivery` 的別名，`delivery.DeliveryRecord` 即 `stop.DeliveryRecord`，不留兩份型別。`codexscreens.go` 移植 `codex_banner::blocks_typing`、`codex_hook_review::review_open`、`codex_cwd_prompt::prompt_open`、`codex_has_queued_followup` 四個純辨識函式與對應 reason 常數，fixture 複製進 `testdata/`。`screen.CodexInlineBanner` 是 `codexInlineBanner` 的匯出包裝。
+### P3-2k 段二 c：`Delivered` 零值
+
+`DeliveredKind` 的零值是 `DeliveredNone`（不是 `Submitted`）：忘了填的 `Delivered{}` 記成 `unknown`、未驗證、可自動重送（等同 `Unproven`），不會被當成已送達。`queue` 的 flush 把它與 `Unproven` 同路（記 unknown、掛 late proof，不排 stall／progress）；`lateproof.Promote` 遇到它不動；`SendNowOutcome` 的 Unknown／NotSent 帶零值 `Delivered`，`Record()` 一律是 unknown。Rust 的 enum 沒有零值概念，這是 Go 專有的防線。
+
 ### P3-2k 段二 b：`composer_ready`、`plan_delivery` 與注入介面（`delivery/plan.go`、`services.go`）
 
 `Services` 以小介面注入協作者，介面名照 Rust 函式名；任何一個為 nil 一律 fail-closed（`ComposerReady` 回 `composer_unreadable` 可重試、`PlanDelivery` 回 `host_unreadable` 可重試，一個鍵都不送）。

@@ -432,6 +432,7 @@ func TestDeliveryResultsAreRecorded(t *testing.T) {
 		{"handed", Delivered{Kind: Handed}, nil, "in_flight/ok/r", 0, 1, 0},
 		{"submitted", Delivered{Kind: Submitted}, nil, "in_flight/ok/r", 1, 1, 0},
 		{"unproven", Delivered{Kind: Unproven, Reason: "x"}, nil, "in_flight/unknown/r", 0, 0, 1},
+		{"zero value is never a success", Delivered{}, nil, "in_flight/unknown/r", 0, 0, 1},
 		{"rpc failure", Delivered{}, errBoom, "in_flight/unknown/r", 0, 0, 1},
 		{"agent blocked", Delivered{}, &herdr.HerdrError{Code: "agent_blocked"}, "failed/failed/r", 1, 0, 0},
 		{"never provable", Delivered{Kind: NotAttempted, Reason: "prompt_too_long_to_prove"}, nil, "failed/failed/r", 1, 0, 0},

@@ -93,7 +93,7 @@ func (s *Service) Look(ctx context.Context, bot ports.BotID, turn ports.TurnID, 
 
 func (s *Service) Promote(ctx context.Context, turn ports.TurnID, how delivery.Delivered) (bool, error) {
 	rec, ok := how.Record()
-	if !ok {
+	if !ok || how.Kind == delivery.DeliveredNone {
 		return false, nil
 	}
 	moved := false

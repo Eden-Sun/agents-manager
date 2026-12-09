@@ -362,7 +362,7 @@ func (s *Service) deliverClaimed(ctx context.Context, bot db.Bot, run db.Run, tu
 	case result.Kind == NotAttempted:
 		return closeFailed("沒有送出（"+result.Reason+"）：這一則在這個 bot 上沒有辦法照原樣送出，所以一個字都沒打。",
 			"排隊的 prompt 一個字都沒打、送不出去，回合卻收不成 failed（記成欠著）")
-	case result.Kind == Unproven:
+	case result.Kind == Unproven || result.Kind == DeliveredNone:
 		slog.Warn("queued prompt delivery could not be proven", "bot", botID, "reason", result.Reason)
 	default:
 		record, _ = result.Record()
