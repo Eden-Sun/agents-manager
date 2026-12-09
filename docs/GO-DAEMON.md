@@ -1830,6 +1830,8 @@ Rust `api_bot` 的 `runner`、`adapter`、`completion`、`sweeper` 移植。Rust
 - P3-5b 第二段兩個 partial 缺口已補：`disconnected_since` 只記第一次斷線（測試直接驗證）；重連後不回傳舊錯誤（測試驗證）。`ssh_put` 父目錄連結拒絕原本已在 `SSHPutScript` 內，補上對應測試。
 - Plan／manifest 的 fixture：`hostbaseline.Plan` 目前只帶 `PlanRev` 與 `Fixable`，由測試直接給。`crates/am-base/src/host_baseline/{plan,manifest,apply}.rs` 尚未移植，所以依計畫內容判斷的測試標為 partial，依 apply 渲染的測試標為 deferred。
 
+- master 生命週期的競態已修：`startMaster` 在 spawn 前、掛上 master 後、ping 成功後都檢查 ctx，取消時只殺自己這顆 master（`killOwnMaster`，不碰 ctl 路徑，避免誤殺同名的新 master）；`killMaster` 只等行程結束，不等 stderr EOF（ProxyCommand 可能持有 stderr），kill 後關閉 stderr 讓 logger 收尾。
+
 ### 本段刻意不做（等接線階段）
 
 - `/hosts/*` CRUD 路由與 shadow router 掛載；bot scope 登記（`bot_scope_matrix`）與 `policy_table.go` 的 `/api/hosts` 對照。

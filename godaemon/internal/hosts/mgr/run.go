@@ -21,8 +21,9 @@ import (
 const maxForwardedSockPath = 100
 
 type master struct {
-	cmd  *exec.Cmd
-	done chan struct{}
+	cmd    *exec.Cmd
+	stderr io.ReadCloser
+	done   chan struct{}
 }
 
 func (mp *master) exited() bool {
@@ -118,6 +119,23 @@ func (m *Manager) sshCtl(cfg hosts.HostCfg, ctl string) []string {
 	return append([]string{"-S", ctl}, hosts.SSHArgs(cfg)...)
 }
 
+func (m *Manager) spawnMaster(name string, cmd *exec.Cmd) (*master, error) {
+	stderr, err := cmd.StderrPipe()
+	if err != nil {
+		return nil, fmt.Errorf("spawn ssh master: %w", err)
+	}
+	if err := cmd.Start(); err != nil {
+		return nil, fmt.Errorf("spawn ssh master: %w", err)
+	}
+	mp := &master{cmd: cmd, stderr: stderr, done: make(chan struct{})}
+	go func() {
+		_, _ = cmd.Process.Wait()
+		close(mp.done)
+	}()
+	go logMasterStderr(name, stderr)
+	return mp, nil
+}
+
 func (m *Manager) startMaster(ctx context.Context, r *run, remoteSock string) error {
 	dir := hosts.ShortDir(m.cfg.Slug, m.cfg.HasSlug)
 	if err := hosts.EnsurePrivateDir(dir); err != nil {
@@ -133,21 +151,21 @@ func (m *Manager) startMaster(ctx context.Context, r *run, remoteSock string) er
 	opts := m.sshCtl(r.cfg, ctl)
 	args := append([]string{"-N", "-M"}, opts...)
 	args = append(args, "-o", "ExitOnForwardFailure=yes", "-o", "StreamLocalBindUnlink=yes", "-L", local+":"+remoteSock, r.cfg.SSH)
-	cmd := exec.Command("ssh", args...)
-	stderr, err := cmd.StderrPipe()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	mp, err := m.spawnMaster(r.name, exec.Command("ssh", args...))
 	if err != nil {
-		return fmt.Errorf("spawn ssh master: %w", err)
+		return err
 	}
-	if err := cmd.Start(); err != nil {
-		return fmt.Errorf("spawn ssh master: %w", err)
+	if m.afterSpawn != nil {
+		m.afterSpawn(mp.cmd.Process.Pid)
 	}
-	mp := &master{cmd: cmd, done: make(chan struct{})}
-	go func() {
-		logMasterStderr(r.name, stderr)
-		_ = cmd.Wait()
-		close(mp.done)
-	}()
 	r.setMaster(mp)
+	if err := ctx.Err(); err != nil {
+		m.killOwnMaster(r)
+		return err
+	}
 
 	deadline := time.Now().Add(m.timing.MasterUpTimeout)
 	for {
@@ -155,6 +173,10 @@ func (m *Manager) startMaster(ctx context.Context, r *run, remoteSock string) er
 			return fmt.Errorf("ssh master exited immediately; check credentials and the ssh target")
 		}
 		if _, err := r.client.Ping(); err == nil {
+			if err := ctx.Err(); err != nil {
+				m.killOwnMaster(r)
+				return err
+			}
 			slog.Info("ssh master up; herdr ping ok", "host", r.name, "socket", local)
 			r.client.SetRelay(herdr.NewRelay(herdr.SSHArgv(opts, r.cfg.SSH, remoteSock)))
 			r.client.SetObserveRemote(&herdr.RemoteObserve{
@@ -166,11 +188,11 @@ func (m *Manager) startMaster(ctx context.Context, r *run, remoteSock string) er
 			return nil
 		}
 		if ctx.Err() != nil {
-			m.killMaster(r)
+			m.killOwnMaster(r)
 			return ctx.Err()
 		}
 		if time.Now().After(deadline) {
-			m.killMaster(r)
+			m.killOwnMaster(r)
 			return fmt.Errorf("herdr did not answer over the forwarded socket within %v", m.timing.MasterUpTimeout)
 		}
 		select {
@@ -180,7 +202,8 @@ func (m *Manager) startMaster(ctx context.Context, r *run, remoteSock string) er
 	}
 }
 
-func logMasterStderr(host string, r io.Reader) {
+func logMasterStderr(host string, r io.ReadCloser) {
+	defer r.Close()
 	sc := bufio.NewScanner(r)
 	for sc.Scan() {
 		if line := sc.Text(); line != "" {
@@ -198,15 +221,22 @@ func (m *Manager) killMaster(r *run) {
 		_ = exec.CommandContext(octx, "ssh", args...).Run()
 		cancel()
 	}
-	if mp := r.takeMaster(); mp != nil {
-		_ = mp.cmd.Process.Kill()
-		select {
-		case <-mp.done:
-		case <-time.After(5 * time.Second):
-		}
-	}
+	m.killOwnMaster(r)
 	_ = os.Remove(ctl)
 	_ = os.Remove(m.localSockPath(r.name))
+}
+
+func (m *Manager) killOwnMaster(r *run) {
+	mp := r.takeMaster()
+	if mp == nil {
+		return
+	}
+	_ = mp.cmd.Process.Kill()
+	select {
+	case <-mp.done:
+	case <-time.After(5 * time.Second):
+	}
+	_ = mp.stderr.Close()
 }
 
 func runControl(ctx context.Context, cfg hosts.HostCfg, ctl string, extra []string, timeout time.Duration, name, op string) error {
