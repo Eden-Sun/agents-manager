@@ -492,6 +492,9 @@ func TestStatusLineOfficialPayloadTakesPrecedenceAndDrivesBlockedAndBack(t *test
 	if got := e.one("SELECT agent_status FROM runs WHERE id='rg'"); got != "blocked" {
 		t.Fatal("tool_confirmation_pending marks the run blocked", got)
 	}
+	if got := e.one("SELECT runtime_model FROM runs WHERE id='rg'"); got != "gemini-4-argon-high" {
+		t.Fatal("the statusLine's model.id and effort correct the runtime model", got)
+	}
 	if label := e.p.Paused.AgyLabel("rg"); label == nil || *label != agyPermissionLabel {
 		t.Fatal("the permission dialog is the block reason")
 	}
