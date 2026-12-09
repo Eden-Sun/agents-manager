@@ -1274,3 +1274,16 @@ Go 測試讀的 Rust 檔（fixtures、`tui_prompts.rs` 本身）都在 `scripts/
 - 時間全走 `ports.Clock`（`Sleep`、`MonoNow`、`Since`），測試用 `FakeClock.Advance` 確定性推進，不靠真實等待。
 
 已知差異：Rust `arm_progress` 的 `observed_status::Stamp` 在讀畫面**之前**抓取，Go 以 `Observed.Begin` 保留同一順序；`Begin` 回 `nil` 表示 `needed` 為假。`low_priority::observe_screen` 收在 `Effects.ObserveClaudeScreen`。`progress_poll_tests` 的 `a_prompt_less_external_turn…`、`a_fallback_that_cannot_read…` 依賴 `try_fallback`，標 DEFERRED。
+
+## config.toml 寫入（P3-5a，`internal/config/store.go`、`owned.go`、`internal/tomltext`）
+
+- 寫入路徑：讀 `config.toml` 原文 → `tomltext.Merge` 只改 `owned` 判定為 Go 擁有的路徑（目前只有 `[server]`）→ 合併後重新解析，擁有的段落須與目標相等才寫檔；寫檔前重讀比對，磁碟變了回 `ErrConfigChangedOnDisk`。
+- 整份重寫的條件與 Rust `render_preserving` 對照：
+  | Rust 條件 | Go |
+  |---|---|
+  | 檔案不存在（`read_file`／`write_resolved` 的 `None` 底稿）→ 整份預設設定 | 拒絕（`ErrUnportedRewrite`），不建檔 |
+  | 舊內容無法解析為 TOML（`parse::<DocumentMut>` 失敗）→ 整份重寫 | 拒絕，檔案不動（且 `OpenShadowStore` 本來就會先失敗） |
+  | 合併後重新解析不等於目標 → 整份重寫 | 拒絕，不寫 |
+  | 合併不支援的寫法（陣列表、dotted key、BOM、型別互換）→ Rust 可以精準合併 | 拒絕，不寫；**不重寫**（Go 尚未擁有全部段落，重寫會丟 `projects` 等未移植段） |
+- 已知差異：Go 尚未擁有的段落（`projects`、`build`、`identities`、`hosts` 等）一律不動、也不寫；寫入範圍目前只有 `[server]`，其餘段待逐段補 `skip_serializing_if` 對照後再加入 `owned`。
+- 值的寫法：`tomltext.Encode` 對齊 toml 0.8 `to_string_pretty`（非空陣列多行、四空格縮排、尾逗號；巢狀陣列單行；空表頭規則；區塊前空行），以 `testdata/toml_edit_pretty.json` 逐位元組比對。

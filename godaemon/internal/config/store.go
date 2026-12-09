@@ -18,12 +18,11 @@ var ErrConfigChangedOnDisk = ports.NewPortError(ports.PortConflict, "config.toml
 
 var ErrLivePath = ports.NewPortError(ports.PortInvalidInput, "shadow config store refuses the live ~/.config/agents-manager/config.toml")
 
-type Renderer func(base []byte, next Config) ([]byte, error)
+var ErrUnportedRewrite = ports.NewPortError(ports.PortUnavailable, "config write needs a whole-file rewrite that Go does not port yet; refusing to write")
 
 type Store struct {
-	path   string
-	fs     ports.LocalFS
-	render Renderer
+	path string
+	fs   ports.LocalFS
 
 	mu   sync.Mutex
 	cfg  Config
@@ -32,12 +31,9 @@ type Store struct {
 	beforeCommit func()
 }
 
-func OpenShadowStore(ctx context.Context, path string, lfs ports.LocalFS, render Renderer) (*Store, error) {
+func OpenShadowStore(ctx context.Context, path string, lfs ports.LocalFS) (*Store, error) {
 	if lfs == nil {
 		return nil, ports.NewPortError(ports.PortInvalidInput, "config store requires non-nil LocalFS")
-	}
-	if render == nil {
-		return nil, ports.NewPortError(ports.PortInvalidInput, "config store requires a renderer")
 	}
 	if err := refuseLivePath(path); err != nil {
 		return nil, err
@@ -45,7 +41,7 @@ func OpenShadowStore(ctx context.Context, path string, lfs ports.LocalFS, render
 	if err := ctx.Err(); err != nil {
 		return nil, &ports.PortError{Kind: ports.PortUnavailable, Message: "open config store canceled", Cause: err}
 	}
-	s := &Store{path: path, fs: lfs, render: render, cfg: DefaultConfig()}
+	s := &Store{path: path, fs: lfs, cfg: DefaultConfig()}
 	base, err := s.readDisk(ctx)
 	if err != nil {
 		return nil, err
@@ -120,7 +116,7 @@ func (s *Store) Update(ctx context.Context, edit func(*Config) error) error {
 	if reflect.DeepEqual(next, before) {
 		return nil
 	}
-	text, err := s.render(s.base, next)
+	text, err := renderOwned(s.base, next)
 	if err != nil {
 		return fmt.Errorf("render %s: %w", s.path, err)
 	}
