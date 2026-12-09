@@ -502,3 +502,17 @@ func TestRemotePrivateWriteSupportsReadOnlyMode(t *testing.T) {
 		t.Fatalf("temp files left behind: %d entries", len(entries))
 	}
 }
+
+func TestPerCallExecBudgetOverridesPortDefault(t *testing.T) {
+	h := newHarness(t, writeFakeSSH(t, fakeSSHOK), func(c *Config) { c.DefaultTimeout = 200 * time.Millisecond })
+	ctx := ports.WithExecBudget(context.Background(), 5*time.Second)
+	res, err := h.p.Exec(ctx, localFence(), "sleep 0.5; echo done", nil)
+	if err != nil || strings.TrimSpace(res.Stdout) != "done" {
+		t.Fatalf("per-call budget not applied: %q, %v", res.Stdout, err)
+	}
+	start := time.Now()
+	_, err = h.p.Exec(context.Background(), localFence(), "sleep 30", nil)
+	if !errors.Is(err, context.DeadlineExceeded) || time.Since(start) > 5*time.Second {
+		t.Fatalf("port default must still apply without a per-call budget: %v", err)
+	}
+}
