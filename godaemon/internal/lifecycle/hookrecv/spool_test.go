@@ -65,12 +65,12 @@ func TestAnEmptyStatusSlotIsNoStatus(t *testing.T) {
 }
 
 func TestTheStatusSlotBecomesAClaudeStatuslineHook(t *testing.T) {
-	b, ok := statusBody("bot1", `{"session_id":"s"}`, "now")
+	b, ok := StatusBody("bot1", `{"session_id":"s"}`, "now")
 	if !ok || b.Provider != "claude" || b.BotID != "bot1" || val(b.ReceivedAt) != "now" || Classify(b.Provider, b.Payload).Type != StatusLine {
 		t.Fatal(b, ok)
 	}
 	for _, bad := range []string{"not json", "3"} {
-		if _, ok := statusBody("bot1", bad, "now"); ok {
+		if _, ok := StatusBody("bot1", bad, "now"); ok {
 			t.Fatal(bad)
 		}
 	}
@@ -79,22 +79,22 @@ func TestTheStatusSlotBecomesAClaudeStatuslineHook(t *testing.T) {
 func at(d time.Duration) ports.MonoTime { return ports.MonoTime(d) }
 
 func TestASecondTriggerInsideTheWindowIsMerged(t *testing.T) {
-	var g drainGate
-	if !g.admit(at(0)) || g.admit(at(200*time.Millisecond)) || g.admit(at(900*time.Millisecond)) {
+	var g DrainGate
+	if !g.Admit(at(0)) || g.Admit(at(200*time.Millisecond)) || g.Admit(at(900*time.Millisecond)) {
 		t.Fatal("window")
 	}
-	if !g.takeAgain() || g.takeAgain() {
+	if !g.TakeAgain() || g.TakeAgain() {
 		t.Fatal("the flag is consumed once")
 	}
-	if !g.admit(at(DrainWindow+time.Millisecond)) || g.again {
+	if !g.Admit(at(DrainWindow+time.Millisecond)) || g.again {
 		t.Fatal("after the window")
 	}
 }
 
 func TestIdleDrainGatesAreDropped(t *testing.T) {
 	old, recent := at(0), at(drainGateKeep)
-	gates := map[string]*drainGate{"old": {last: &old}, "recent": {last: &recent}, "owes": {last: &old, again: true}}
-	pruneGates(gates, at(drainGateKeep+time.Second))
+	gates := map[string]*DrainGate{"old": {last: &old}, "recent": {last: &recent}, "owes": {last: &old, again: true}}
+	PruneGates(gates, at(drainGateKeep+time.Second))
 	if _, ok := gates["old"]; ok || gates["recent"] == nil || gates["owes"] == nil {
 		t.Fatal(gates)
 	}
@@ -102,7 +102,7 @@ func TestIdleDrainGatesAreDropped(t *testing.T) {
 
 func TestMalformedSpoolLogContextDoesNotRepeatPayloadText(t *testing.T) {
 	secret := `{"payload":{"prompt":"PRIVATE-HOOK-PROMPT-641"}}`
-	got := spoolLineLogContext(secret)
+	got := SpoolLineLogContext(secret)
 	if strings.Contains(got, "PRIVATE") || got != "malformed spool record: 48 bytes (payload omitted)" {
 		t.Fatal(got)
 	}
@@ -113,25 +113,25 @@ func TestReadSpoolLineDropsAnOversizedLineAndKeepsReading(t *testing.T) {
 	data = append(data, bytes.Repeat([]byte{'y'}, MaxSpoolLine)...)
 	data = append(data, "\nok\n\ntail"...)
 	r := bufio.NewReaderSize(bytes.NewReader(data), 4096)
-	next := func() spoolLine {
-		line, ok, err := readSpoolLine(r)
+	next := func() SpoolLine {
+		line, ok, err := ReadSpoolLine(r)
 		if !ok || err != nil {
 			t.Fatal(ok, err)
 		}
 		return line
 	}
-	if big := next(); !big.oversized || len(big.bytes) != 0 {
+	if big := next(); !big.Oversized || len(big.Bytes) != 0 {
 		t.Fatal("oversized")
 	}
-	if edge := next(); edge.oversized || len(edge.bytes) != MaxSpoolLine {
+	if edge := next(); edge.Oversized || len(edge.Bytes) != MaxSpoolLine {
 		t.Fatal("edge")
 	}
 	for _, want := range []string{"ok", "", "tail"} {
-		if got := next(); string(got.bytes) != want {
-			t.Fatalf("%q != %q", got.bytes, want)
+		if got := next(); string(got.Bytes) != want {
+			t.Fatalf("%q != %q", got.Bytes, want)
 		}
 	}
-	if _, ok, err := readSpoolLine(r); ok || err != nil {
+	if _, ok, err := ReadSpoolLine(r); ok || err != nil {
 		t.Fatal(ok, err)
 	}
 }

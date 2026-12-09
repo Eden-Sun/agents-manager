@@ -269,6 +269,8 @@ Go 入口（`server.New`）對 Rust 的 URI 解析器不收的 request target �
 已查的實際路徑都符合上述順序：
 - fork：`fork.rs:89` 取 `FORK_LOCK` → `fork.rs:174` 取目標 bot 鎖 → `fork.rs:181` `update_and_project`（`PROJECTION`）→ DB。
 - `recheck_status`（`daemon/src/api.rs:6080`）：bot 鎖（阻塞取）→ `begin_write`。
+- hook spool：bot 鎖 → spool 目錄 `flock`（只包住 `hook-spool.jsonl` 改名成 `.claim`）→ 放掉 → bot 鎖內併檔、逐行 `hookinbox.Accept`（每行一筆 DB 寫入交易）→ 刪 `.replaying`。hook 子行程只拿目錄 `flock`、從不拿 bot 鎖，所以沒有環。
+- 遠端 spool：bot 鎖整段握住 claim（ssh）→ 逐行入庫 → ack（ssh）→ statusLine 交 `process_locked`；任何一步失敗都不 ack。定時掃描與合併觸發用 `TryLockBot`，順序是先試鎖、再過閘門；閘門表與卡住計數是葉節點鎖。
 - `FORK_LOCK` 與 `default_sync_lock` 之間目前沒有互相取用的路徑（已查 `fork.rs`、`default_session.rs`），兩者都在 bot 鎖之外。
 
 同一份行為規格由 `portstest.RunBotLockConformance` 驗證，`FakeBotLock` 與 `appstate.BotLocks` 都跑同一組測試（排序去重、失敗放鎖、ctx 取消、TryLock）。排序與去重在 `ports.AcquireBotLocksInOrder` 實作一次，兩邊共用。
@@ -779,7 +781,7 @@ svg_check 以同樣方式對拍：Rust `check_bytes` 的原檔（編譯成獨立
 | `codex_history::{Binding, ItemKind, Item, TurnInfo, Page, HistoryError, HistoryConn, HistorySource, CodexHistoryHost, CodexHistoryState, HistoryHook, Evidence, Counts, Mark, parse_items_page, parse_turns_page, is_user_text, reply_after, eligible, mark, prompt_landed, exact_reply, interrupted_after, AppServerSource, StubSource}` | 同名型別與函式（`MarkBaseline` 對應 `mark`、`CurrentCounts` 對應 `counts`、`NewLocalOnlyStubSource` 對應 `local_only`）（`history.go`） | `AppServerSource` 透過 `ports.StdioSpawner`/`ports.StdioProcess` 溝通 JSON-RPC；`HistoryHook`/`StubSource` 直接可用 |
 ## P3 hook 接收的純邏輯（P3-2o 第一段，`internal/lifecycle/hookrecv`）
 
-本段只有不碰 DB、不做 I/O 的部分，**沒有接任何路由**；`process*`、`replay_spool`、`drain_remote` 尚未移植。
+本段只有不碰 DB、不做 I/O 的部分，**沒有接任何路由**；`process*` 尚未移植；`replay_spool`、`drain_remote` 在 `lifecycle/spoolreplay`（下面第五批）。
 
 | Rust 來源 | Go | 語意 |
 |---|---|---|
@@ -792,7 +794,7 @@ svg_check 以同樣方式對拍：Rust `check_bytes` 的原檔（編譯成獨立
 | `spawn_hints::extract_pane_ids` | `internal/spawnhints.ExtractPaneIDs` | 寫入端見下表 |
 | `lifecycle::screen::grok_limit_hit_line` | `internal/lifecycle/screen.GrokLimitHitLine` | |
 
-狀態機部分需要先移植（Go 尚無）：`turn_controller` 完整版與 `fence`（P3-0o）。`remember_prompt`／`prompt_of_turn`、`terminal_interrupted`、`settle_interrupt_echo` 已在 `lifecycle/stop`（P3-2n）。
+`turn_controller` 與 `fence` 已移植（P3-0o）；`remember_prompt`／`prompt_of_turn`、`terminal_interrupted`、`settle_interrupt_echo` 在 `lifecycle/stop`（P3-2n）。
 
 ### 狀態機相依模組（P3-2o 第二批）
 
@@ -827,6 +829,16 @@ svg_check 以同樣方式對拍：Rust `check_bytes` 的原檔（編譯成獨立
 | `agy_support` 的 `status_json`、`has_statusline`、`model_slug_from_statusline`、`status_json_from_statusline`、壓縮列解析與 `PRE_COMPACT` 帳 | `internal/agy/statusline`（`Compactions` 由組裝端建一份） | 獨立套件：hook 子行程用的 `internal/agy` 不因此多帶相依 |
 | `attach::deliver_text`／`delivered_texts`、`reply_quote::compose` | `internal/delivertext.Candidates` | |
 | `agy_insert::confirm_by_input`、`held`／`note_held` 的代碼帳、`retain_runs` | `internal/lifecycle/agyinsert` | `agybusy.New` 收 `RunRetainer`，`RetainRuns` 一併清插話帳；插話本體（打字、畫面檢查）未移植 |
+
+### 狀態機本體第一段：spool 重放（P3-2o 第五批，`internal/lifecycle/spoolreplay`）
+
+| Rust | Go | 說明 |
+|---|---|---|
+| `hookrecv::{fold_spool, replay_spool, replay_spool_if_idle, replay_spool_locked, collect_locked}` | `Replayer.{fold, ReplaySpool, ReplaySpoolIfIdle, replayLocked, CollectLocked}` | `CollectLocked` 要求呼叫端傳入持有中的 `BotLockGuard`；併檔不隨 context 取消（Rust 丟到 blocking 執行緒跑完）；往 `.replaying` 追加拒絕 symlink（Rust 跟隨） |
+| `hookrecv::{drain_remote, drain_remote_locked, note_fold_stuck}` | `DrainRemote`、`drainLocked`、`FoldStuck` | 遠端輸出被截斷時回錯、不 ack |
+| `runners::hookrecv::{drain_remote_coalesced(_if_idle), finish_drain, spool_scanner_loop, scan_once, replay_local_spools, replay_host}` | `DrainCoalesced(IfIdle)`、`finishDrain`、`RunScanner`、`ScanOnce`、`replayLocalSpools`、`ReplayHost` | 背景工作走 `ports.BgTasks`，關機用 `New` 收的 life context |
+
+`process_locked` 以 `spoolreplay.Processor` 注入（下一段移植）。組裝端要做的事：`Replayer` 只建一份；給它的 `HostExecPort` 的 `MaxOutput` 要大於一次可能收回的 spool（預設 8 MiB 不夠時該 bot 的遠端 spool 會一直回錯、留在遠端）。
 
 ## P3 額度 runner 純邏輯（P3-4k，`internal/runners/quota`）
 

@@ -57,7 +57,7 @@ func ParseDrainOutput(output string) Drained {
 	return out
 }
 
-func spoolLineLogContext(line string) string {
+func SpoolLineLogContext(line string) string {
 	return fmt.Sprintf("malformed spool record: %d bytes (payload omitted)", len(line))
 }
 
@@ -135,7 +135,7 @@ func ScanScript(root string) string {
 		"done\n"
 }
 
-func statusBody(botID, raw, now string) (HookBody, bool) {
+func StatusBody(botID, raw, now string) (HookBody, bool) {
 	v, err := serdejson.DecodeAny(raw)
 	if err != nil {
 		return HookBody{}, false
@@ -148,12 +148,12 @@ func statusBody(botID, raw, now string) (HookBody, bool) {
 	return HookBody{BotID: botID, Provider: "claude", Payload: payload, ReceivedAt: &now}, true
 }
 
-type drainGate struct {
+type DrainGate struct {
 	last  *ports.MonoTime
 	again bool
 }
 
-func (g *drainGate) admit(now ports.MonoTime) bool {
+func (g *DrainGate) Admit(now ports.MonoTime) bool {
 	if g.last != nil && time.Duration(now-*g.last) < DrainWindow {
 		g.again = true
 		return false
@@ -162,13 +162,13 @@ func (g *drainGate) admit(now ports.MonoTime) bool {
 	return true
 }
 
-func (g *drainGate) takeAgain() bool {
+func (g *DrainGate) TakeAgain() bool {
 	again := g.again
 	g.again = false
 	return again
 }
 
-func pruneGates(gates map[string]*drainGate, now ports.MonoTime) {
+func PruneGates(gates map[string]*DrainGate, now ports.MonoTime) {
 	for id, g := range gates {
 		if !g.again && (g.last == nil || time.Duration(now-*g.last) >= drainGateKeep) {
 			delete(gates, id)
@@ -176,13 +176,13 @@ func pruneGates(gates map[string]*drainGate, now ports.MonoTime) {
 	}
 }
 
-type spoolLine struct {
-	bytes     []byte
-	oversized bool
+type SpoolLine struct {
+	Bytes     []byte
+	Oversized bool
 }
 
-func readSpoolLine(r *bufio.Reader) (spoolLine, bool, error) {
-	var out spoolLine
+func ReadSpoolLine(r *bufio.Reader) (SpoolLine, bool, error) {
+	var out SpoolLine
 	seen := false
 	for {
 		chunk, err := r.ReadSlice('\n')
@@ -191,11 +191,11 @@ func readSpoolLine(r *bufio.Reader) (spoolLine, bool, error) {
 			chunk = chunk[:len(chunk)-1]
 		}
 		seen = seen || done || len(chunk) > 0
-		if !out.oversized {
-			if len(out.bytes)+len(chunk) > MaxSpoolLine {
-				out.oversized, out.bytes = true, nil
+		if !out.Oversized {
+			if len(out.Bytes)+len(chunk) > MaxSpoolLine {
+				out.Oversized, out.Bytes = true, nil
 			} else {
-				out.bytes = append(out.bytes, chunk...)
+				out.Bytes = append(out.Bytes, chunk...)
 			}
 		}
 		switch {
@@ -204,7 +204,7 @@ func readSpoolLine(r *bufio.Reader) (spoolLine, bool, error) {
 		case errors.Is(err, io.EOF):
 			return out, seen, nil
 		case err != nil && !errors.Is(err, bufio.ErrBufferFull):
-			return spoolLine{}, false, err
+			return SpoolLine{}, false, err
 		}
 	}
 }
