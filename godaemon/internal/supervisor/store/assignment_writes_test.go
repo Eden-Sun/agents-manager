@@ -295,3 +295,72 @@ func TestTheNewWritesMatchTheRustSourceVerbatim(t *testing.T) {
 		}
 	}
 }
+
+func TestAFailedWriteNeverReportsAMove(t *testing.T) {
+	s := shadowStore(t, "")
+	ctx := context.Background()
+	mustGet(t, ctx, s)
+	rowWith(t, s, "nm1", "queued", 1)
+	rowWith(t, s, "nm2", "delivered", 1)
+	rowWith(t, s, "nm3", "quota_blocked", 1)
+	rowWith(t, s, "nm4", "delivered", 1)
+	ok := "done"
+	var undeliverable bool
+	var park, resume, settle Settled
+	var errs [4]error
+	errs[0] = s.Write(ctx, func(q db.CoreConn) error {
+		var err error
+		undeliverable, err = MarkUndeliverableOn(ctx, inboxWriteFails{q}, "nm1", "bot gone", "k-nm1", map[string]any{})
+		return err
+	})
+	errs[1] = s.Write(ctx, func(q db.CoreConn) error {
+		var err error
+		park, err = ParkQuotaBlockedOn(ctx, inboxWriteFails{q}, "nm2", "2026-12-10T00:00:00.000Z", "quota", "k-nm2", map[string]any{})
+		return err
+	})
+	errs[2] = s.Write(ctx, func(q db.CoreConn) error {
+		var err error
+		resume, err = ResumeQuotaBlockedOn(ctx, inboxWriteFails{q}, "nm3", "k-nm3", map[string]any{})
+		return err
+	})
+	errs[3] = s.Write(ctx, func(q db.CoreConn) error {
+		var err error
+		settle, err = SettleAndNotifyOn(ctx, inboxWriteFails{q}, "nm4", "completed", true, &ok, nil, "k-nm4", "assignment_completed", map[string]any{})
+		return err
+	})
+	for i, err := range errs {
+		if err == nil {
+			t.Fatalf("case %d: the inbox write must fail", i)
+		}
+	}
+	if undeliverable || park.Moved || resume.Moved || settle.Moved {
+		t.Fatalf("a failed write reported a move: undeliverable=%v park=%+v resume=%+v settle=%+v", undeliverable, park, resume, settle)
+	}
+	if st := stateOf(t, s, "nm1"); *st.Status != "queued" {
+		t.Fatalf("nm1 = %q", *st.Status)
+	}
+	if st := stateOf(t, s, "nm3"); *st.Status != "quota_blocked" {
+		t.Fatalf("nm3 = %q", *st.Status)
+	}
+}
+
+func TestAFailedPublicWriteReturnsNoMove(t *testing.T) {
+	s := shadowStore(t, "")
+	ctx := context.Background()
+	mustGet(t, ctx, s)
+	rowWith(t, s, "pm1", "queued", 1)
+	moved, err := MarkUndeliverable(ctx, s, "pm1", "x", "k-pm1", nil)
+	if err != nil || !moved {
+		t.Fatalf("baseline = %v, %v", moved, err)
+	}
+	rowWith(t, s, "pm2", "queued", 1)
+	if err := s.Write(ctx, func(q db.CoreConn) error {
+		_, err := MarkUndeliverableOn(ctx, inboxWriteFails{q}, "pm2", "x", "k-pm2", nil)
+		return err
+	}); err == nil {
+		t.Fatal("must fail")
+	}
+	if st := stateOf(t, s, "pm2"); *st.Status != "queued" {
+		t.Fatalf("pm2 = %q", *st.Status)
+	}
+}
