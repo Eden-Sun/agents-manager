@@ -129,6 +129,11 @@ func (r *Replayer) ScanOnce(ctx context.Context) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
+			defer func() {
+				if v := recover(); v != nil {
+					slog.Warn("remote spool scan task failed", "host", host, "panic", v)
+				}
+			}()
 			r.scanRemoteHost(ctx, host)
 		}()
 	}

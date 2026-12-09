@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/hostexec"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hosts"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/hookrecv"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/localfs"
@@ -440,6 +441,9 @@ func TestATruncatedOrFailedClaimIsNeverAcked(t *testing.T) {
 	if e.ssh.ran("rm -f \"$d/hook-spool.jsonl.replaying\"") != 0 || e.rows("c") != 0 {
 		t.Fatal("acked or stored")
 	}
+	if s, stuck := e.FoldStuck("mac", "c"); !stuck || s.Rounds != 1 || s.Bytes != int64(len(line("c", "p1"))) {
+		t.Fatal("a truncated claim must be counted as stuck", s, stuck)
+	}
 }
 
 func TestCollectingReportsWhetherAnythingIsStillWaiting(t *testing.T) {
@@ -514,4 +518,47 @@ func TestARealShellDrainsAndAcksARemoteSpool(t *testing.T) {
 		t.Fatal(e.rows("c"))
 	}
 	gone(t, filepath.Join(dir, spoolName), filepath.Join(dir, claimName), filepath.Join(dir, stageName))
+}
+
+func TestARemoteBacklogOverTheDefaultOutputCapIsDrainedAndAckedInOneRound(t *testing.T) {
+	e := setup(t)
+	e.hosts.connected = []string{"mac"}
+	home := t.TempDir()
+	dir := filepath.Join(home, hosts.RemoteRootFor("", false), "bots", "c")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	var backlog strings.Builder
+	const lines = 40
+	for i := range lines {
+		backlog.WriteString(strings.Replace(line("c", fmt.Sprintf("p%d", i)), "done", strings.Repeat("x", 256<<10), 1))
+	}
+	if backlog.Len() <= 8<<20 {
+		t.Fatal("the backlog must exceed the default cap", backlog.Len())
+	}
+	e.write(filepath.Join(dir, spoolName), backlog.String())
+	ssh := filepath.Join(t.TempDir(), "ssh")
+	if err := os.WriteFile(ssh, []byte("#!/bin/sh\nHOME='"+home+"' exec /bin/sh -s\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	e.Replayer.Exec = hostexec.New(hostexec.Config{
+		Local: localfs.New(), SSHBinary: ssh,
+		Resolve: func(ports.HostID) (hostexec.HostEntry, bool) {
+			return hostexec.HostEntry{Cfg: hosts.HostCfg{Name: "mac", SSH: "u@mac"}}, true
+		},
+	})
+	if n, err := e.DrainRemote(ctx, "mac", "c"); err != nil || n != lines || e.rows("c") != lines {
+		t.Fatal(n, err, e.rows("c"))
+	}
+	gone(t, filepath.Join(dir, spoolName), filepath.Join(dir, claimName), filepath.Join(dir, stageName))
+}
+
+func TestAPanickingHostScanDoesNotTakeTheScannerDown(t *testing.T) {
+	e := setup(t)
+	e.hosts.connected = []string{"mac"}
+	e.ssh.answer = func(string) (ports.ExecResult, error) { panic("boom") }
+	e.ScanOnce(ctx)
+	if e.ssh.ran("") != 1 {
+		t.Fatal("the scan never ran")
+	}
 }

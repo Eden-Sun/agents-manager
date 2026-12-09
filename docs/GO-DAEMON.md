@@ -242,7 +242,7 @@ Go 入口（`server.New`）對 Rust 的 URI 解析器不收的 request target �
   - 遠端 `WritePrivateFile`：目標必須是絕對路徑、不含換行；目標是目錄、非一般檔或 symlink 一律拒絕且不動目標；`umask 077` 下以 `set -C` 排他建立暫存檔、寫完後 `chmod` 成最終權限（`0400` 可用）再 `mv` 替換。
   - 遠端 `ReadFile` 要求 `0 < maxBytes <= MaxOutput`，以 `head -c` 讀取。
 - 錯誤分類：逾時／取消 → `PortUnavailable`（`Cause` 保留 `context.DeadlineExceeded`／`Canceled`）；ssh 退出 255 → `PortUnavailable`；未知主機或檔案不存在 → `PortNotFound`；圍欄不符 → `PortConflict`；設定或路徑不合約 → `PortInvalidInput`；啟動失敗 → `PortFailed`。
-- 輸出上限 `MaxOutput`（預設 8 MiB／串流），超過即丟棄並設 `StdoutTruncated`／`StderrTruncated`。`Stdout` 保留原始位元組（Rust 端是 `from_utf8_lossy`），移植呼叫端時要自行處理。
+- 輸出上限 `MaxOutput`（預設 8 MiB／串流），超過即丟棄並設 `StdoutTruncated`／`StderrTruncated`；單次 `Exec` 可用 `ports.WithExecOutputLimit(ctx, n)` 覆寫。`Stdout` 保留原始位元組（Rust 端是 `from_utf8_lossy`），移植呼叫端時要自行處理。
 - 已知捷徑：Windows 上 `hostexec` 回 `unsupported_on_windows`（與 Rust `local_shell_output` 相同）；ssh ControlMaster 不在此層，由 hosts 監督者負責；`ssh` 以 argv 傳遞指令，超過單一參數上限的指令會被核心拒絕（需要資料時走 stdin 路徑）。
 
 ### 開檔 handle、檔案身份與互動式子行程（P3-0k）
@@ -814,7 +814,7 @@ svg_check 以同樣方式對拍：Rust `check_bytes` 的原檔（編譯成獨立
 | `hookrecv::{drain_remote, drain_remote_locked, note_fold_stuck}` | `DrainRemote`、`drainLocked`、`FoldStuck` | 遠端輸出被截斷時回錯、不 ack |
 | `runners::hookrecv::{drain_remote_coalesced(_if_idle), finish_drain, spool_scanner_loop, scan_once, replay_local_spools, replay_host}` | `DrainCoalesced(IfIdle)`、`finishDrain`、`RunScanner`、`ScanOnce`、`replayLocalSpools`、`ReplayHost` | 背景工作走 `ports.BgTasks`，關機用 `New` 收的 life context |
 
-`process_locked` 以 `spoolreplay.Processor` 注入（下一段移植）。組裝端要做的事：`Replayer` 只建一份；給它的 `HostExecPort` 的 `MaxOutput` 要大於一次可能收回的 spool（預設 8 MiB 不夠時該 bot 的遠端 spool 會一直回錯、留在遠端）。
+`process_locked` 以 `spoolreplay.Processor` 注入（下一段移植）。組裝端要做的事：`Replayer` 只建一份；claim 呼叫以 `ports.WithExecOutputLimit` 解除 `MaxOutput`（同 Rust `ssh_exec` 無上限）；包一層 `HostExecPort` 的實作要把 ctx 傳下去。輸出仍被截斷時不 ack、計入 `FoldStuck`。
 
 ## P3 額度 runner 純邏輯（P3-4k，`internal/runners/quota`）
 
