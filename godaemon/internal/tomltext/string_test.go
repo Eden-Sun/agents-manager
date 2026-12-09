@@ -34,3 +34,24 @@ func TestEditedTokensDecodeBackToTheirValue(t *testing.T) {
 		}
 	}
 }
+
+func TestEditStringMatchesGeneratedRustTokens(t *testing.T) {
+	data, err := os.ReadFile("testdata/toml_edit_fixture.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fx struct {
+		Strings []struct {
+			Input string `json:"input"`
+			Token string `json:"token"`
+		} `json:"strings"`
+	}
+	if err := json.Unmarshal(data, &fx); err != nil || len(fx.Strings) == 0 {
+		t.Fatalf("fixture: %v", err)
+	}
+	for _, c := range fx.Strings {
+		if got := EditString(c.Input); got != c.Token {
+			t.Errorf("EditString(%q) = %q, want %q", c.Input, got, c.Token)
+		}
+	}
+}

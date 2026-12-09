@@ -17,13 +17,12 @@ import (
 
 var ErrConfigChangedOnDisk = ports.NewPortError(ports.PortConflict, "config.toml changed on disk; keeping the file as it is")
 
-var ErrSymlinkPath = ports.NewPortError(ports.PortInvalidInput, "shadow config path goes through a symlink; refusing")
-
 var ErrLivePath = ports.NewPortError(ports.PortInvalidInput, "shadow config store refuses the live ~/.config/agents-manager/config.toml")
 
 var ErrUnportedRewrite = ports.NewPortError(ports.PortUnavailable, "config write needs a whole-file rewrite that Go does not port yet; refusing to write")
 
 type Store struct {
+	link string
 	path string
 	fs   ports.LocalFS
 
@@ -38,13 +37,14 @@ func OpenShadowStore(ctx context.Context, path string, lfs ports.LocalFS) (*Stor
 	if lfs == nil {
 		return nil, ports.NewPortError(ports.PortInvalidInput, "config store requires non-nil LocalFS")
 	}
-	if err := refuseLivePath(path); err != nil {
+	target, err := shadowTarget(path)
+	if err != nil {
 		return nil, err
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, &ports.PortError{Kind: ports.PortUnavailable, Message: "open config store canceled", Cause: err}
 	}
-	s := &Store{path: path, fs: lfs, cfg: DefaultConfig()}
+	s := &Store{link: path, path: target, fs: lfs, cfg: DefaultConfig()}
 	base, err := s.readDisk(ctx)
 	if err != nil {
 		return nil, err
@@ -59,28 +59,21 @@ func OpenShadowStore(ctx context.Context, path string, lfs ports.LocalFS) (*Stor
 	return s, nil
 }
 
-func refuseLivePath(path string) error {
+func shadowTarget(path string) (string, error) {
 	home, err := os.UserHomeDir()
 	if err != nil {
-		return ports.NewPortErrorCause(ports.PortUnavailable, "resolve home for live config guard", err)
+		return "", ports.NewPortErrorCause(ports.PortUnavailable, "resolve home for live config guard", err)
 	}
 	live := filepath.Join(home, ".config", "agents-manager", fileName)
 	abs, err := filepath.Abs(path)
 	if err != nil {
-		return ports.NewPortErrorCause(ports.PortInvalidInput, "config store path is not absolute", err)
+		return "", ports.NewPortErrorCause(ports.PortInvalidInput, "config store path is not absolute", err)
 	}
-	if isSymlink(abs) || isSymlink(filepath.Dir(abs)) {
-		return ErrSymlinkPath
+	target := resolvePath(abs)
+	if sameLocation(target, resolvePath(live)) {
+		return "", ErrLivePath
 	}
-	if sameLocation(abs, live) {
-		return ErrLivePath
-	}
-	return nil
-}
-
-func isSymlink(p string) bool {
-	info, err := os.Lstat(p)
-	return err == nil && info.Mode()&fs.ModeSymlink != 0
+	return target, nil
 }
 
 func sameLocation(a, b string) bool {
@@ -130,6 +123,11 @@ func (s *Store) Update(ctx context.Context, edit func(*Config) error) error {
 	if err := ctx.Err(); err != nil {
 		return &ports.PortError{Kind: ports.PortUnavailable, Message: "config update canceled", Cause: err}
 	}
+	target, err := shadowTarget(s.link)
+	if err != nil {
+		return err
+	}
+	s.path = target
 	disk, err := s.readDisk(ctx)
 	if err != nil {
 		return err

@@ -288,7 +288,7 @@ func TestShadowPathsThatReachTheLiveFileAreRefused(t *testing.T) {
 	}
 }
 
-func TestSymlinkedShadowFileIsRefusedEvenWhenItPointsElsewhere(t *testing.T) {
+func TestSymlinkedShadowFileWritesThroughTheLinkAndKeepsIt(t *testing.T) {
 	home := fakeHome(t)
 	other := filepath.Join(t.TempDir(), "other.toml")
 	if err := os.WriteFile(other, []byte(seedText), 0o600); err != nil {
@@ -298,9 +298,59 @@ func TestSymlinkedShadowFileIsRefusedEvenWhenItPointsElsewhere(t *testing.T) {
 	if err := os.Symlink(other, link); err != nil {
 		t.Fatal(err)
 	}
-	_, err := config.OpenShadowStore(context.Background(), link, localfs.New())
-	if !errors.Is(err, config.ErrSymlinkPath) {
-		t.Fatalf("want ErrSymlinkPath, got %v", err)
+	s, err := config.OpenShadowStore(context.Background(), link, localfs.New())
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	if err := s.Update(context.Background(), setHerdr("via-link")); err != nil {
+		t.Fatalf("update: %v", err)
+	}
+	info, err := os.Lstat(link)
+	if err != nil || info.Mode()&os.ModeSymlink == 0 {
+		t.Fatalf("symlink was replaced by a regular file: %v", err)
+	}
+	raw, _ := os.ReadFile(other)
+	if !strings.Contains(string(raw), `herdr_session = "via-link"`) {
+		t.Fatalf("write did not reach the link target:\n%s", raw)
+	}
+}
+
+func TestSymlinkToTheLiveFileIsRefused(t *testing.T) {
+	home := fakeHome(t)
+	live := filepath.Join(home, ".config", "agents-manager")
+	link := filepath.Join(home, "shadow.toml")
+	if err := os.Symlink(filepath.Join(live, "config.toml"), link); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := config.OpenShadowStore(context.Background(), link, localfs.New()); !errors.Is(err, config.ErrLivePath) {
+		t.Fatalf("want ErrLivePath, got %v", err)
+	}
+}
+
+func TestInlineServerTableIsRefusedAndUntouched(t *testing.T) {
+	bad := "server = { listen = '127.0.0.1:9' }\n"
+	path := scratch(t, bad)
+	err := openStore(t, path).Update(context.Background(), setHerdr("x"))
+	if !errors.Is(err, config.ErrUnportedRewrite) {
+		t.Fatalf("want ErrUnportedRewrite, got %v", err)
+	}
+	raw, _ := os.ReadFile(path)
+	if string(raw) != bad {
+		t.Fatalf("file changed: %q", raw)
+	}
+}
+
+func TestMissingOwnedDefaultIsWrittenLikeRust(t *testing.T) {
+	path := scratch(t, "[server]\nlisten = 'a'\n")
+	if err := openStore(t, path).Update(context.Background(), func(c *config.Config) error {
+		c.Server.Listen = "b"
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := os.ReadFile(path)
+	if string(raw) != "[server]\nlisten = \"b\"\nherdr_session = \"agents-manager\"\n" {
+		t.Fatalf("got %q", raw)
 	}
 }
 

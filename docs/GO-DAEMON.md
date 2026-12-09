@@ -1549,16 +1549,12 @@ shortcut: settle、park、resume、review、followup 等整句 UPDATE 與 CAS �
 `Host` 介面（`ClientFor`、`Evidence`、`BoxEmpty`、`HasHookActivity`、`IsScreenBusy`、`EmitTurn`、`ArmStall`、`ArmProgress`）把 delivery 段二（`evidence`、`read_composer`、`typed_tail`）與 poller 的 `has_hook_activity`／`arm_stall` 留給組裝端接線；`Look` 的證據判斷、`SameSession` 已走 `delivery` 套件。
 ## config.toml 寫入（P3-5a，`internal/config/store.go`、`owned.go`、`internal/tomltext`）
 
-- 寫入路徑：讀 `config.toml` 原文 → `tomltext.Merge` 只改 `owned` 判定為 Go 擁有的路徑（目前只有 `[server]`）→ 合併後重新解析，擁有的段落須與目標相等才寫檔；寫檔前重讀比對，磁碟變了回 `ErrConfigChangedOnDisk`。
-- 整份重寫的條件與 Rust `render_preserving` 對照：
-  | Rust 條件 | Go |
-  |---|---|
-  | 檔案不存在（`read_file`／`write_resolved` 的 `None` 底稿）→ 整份預設設定 | 拒絕（`ErrUnportedRewrite`），不建檔 |
-  | 舊內容無法解析為 TOML（`parse::<DocumentMut>` 失敗）→ 整份重寫 | 拒絕，檔案不動（且 `OpenShadowStore` 本來就會先失敗） |
-  | 合併後重新解析不等於目標 → 整份重寫 | 拒絕，不寫 |
-  | 合併不支援的寫法（dotted key、BOM、型別互換、陣列表重新排序）→ Rust 可以精準合併（重排時 Rust 的輸出依舊位置而非新順序） | 拒絕，不寫；**不重寫**（Go 尚未擁有全部段落，重寫會丟 `projects` 等未移植段） |
-- 未知鍵與未知表（如 `[server]` 下的 `future_key`、`[server.sub]`）以 `BurntSushi` 的 `Undecoded` 算出，與 Rust `Keep::unknown_in` 同義，合併時原樣保留；僅 Go 擁有且已知的鍵可被刪改。
-- 路徑守門：影子路徑經過符號連結（檔案或目錄）即拒絕；解析後與正式 `~/.config/agents-manager/config.toml` 同位置（含大小寫不分，為保守一律比對）亦拒絕。
-- 修改了 Go 尚未擁有的段落（例如 `judge`）時整筆拒絕（`ErrUnportedRewrite`），不寫檔。
-- 已知差異：Go 尚未擁有的段落（`projects`、`build`、`identities`、`hosts` 等）一律不動、也不寫；寫入範圍目前只有 `[server]`，其餘段待逐段補 `skip_serializing_if` 對照後再加入 `owned`。
-- 值的寫法：`tomltext.Encode` 對齊 toml 0.8 `to_string_pretty`（**兩個以上元素**的陣列多行、四空格縮排、尾逗號；一個元素或空陣列單行；空表頭規則；區塊前空行），以 `testdata/toml_edit_pretty.json` 逐位元組比對。
+- **擁有範圍（欄位級）**：`owned.go` 的 `Owned`。`[server]` 只認 `listen`、`external_access`、`herdr_session`、`data_dir`、`push_subject`；`[[hosts]]` 只認 Go `HostCfg` 的八個鍵；`[[identities]]` 只認 `name`、`kind`、`host`、`env`、`args`，`identities.env` 的子鍵全部屬於 Go。其餘（`projects`、`build` 等）一律不動。
+- **未知鍵**：以 BurntSushi `Undecoded` 算出（同 Rust `Keep::unknown_in`），未知鍵與未知子表（`future_key`、`[server.extra]`）原樣保留，註解保留。
+- **拒寫（`ErrUnportedRewrite`，檔案不動）**：`[server]` 為 inline 寫法（舊檔有同名鍵與新表衝突）；陣列表重新排序；dotted key；BOM；編輯改到 Go 未擁有的段落；合併後重新解析的整份 Config 與編輯後不相等；舊檔不存在或無法解析。
+- **整份重寫**：不做。Rust 會整份重寫的條件（舊檔無法解析、合併後驗證失敗）Go 一律改為拒寫，因為 Go 未擁有全部段落，重寫會丟資料。
+- **預設鍵**：缺少的已知鍵會被補上（例如 `herdr_session`）。以 fixture `judge_change_adds_missing_server_default` 證明 Rust 的合併程式同樣會補，故 Go 一致。`ssh_port = 22`、`shared_session = false`、空 `ssh_opts`、空 `hosts`／`identities` 則省略。
+- **符號連結**：寫入目標先 canonicalize（同 Rust `resolve_write_target`），讀、寫、`.lock` 都用實際路徑，連結本身保留、不換成一般檔。解析後與正式 `~/.config/agents-manager/config.toml` 同位置（含大小寫不分，為保守一律比對）即拒開（`ErrLivePath`）；比對目錄時用 `os.SameFile`。macOS 大小寫測試在 `store_darwin_test.go`，尚未在 Mac 實跑。
+- **已知差異**：`identities[].host = ""` 與未寫同義（Rust 區分 `Some("")`）；`env` 空表會寫出空的 `[identities.env]` 標頭（與 Rust 相同）。
+- **值的寫法**：`tomltext.Encode` 對齊 toml 0.8 `to_string_pretty`（兩個以上元素的陣列多行、四空格縮排、尾逗號；一個元素或空陣列單行；空表頭規則；區塊前空行）。
+- **fixture**：`internal/tomltext/testdata/fixture_gen/` 為可重跑的 Rust 產生器（Cargo.lock 固定），產出 `toml_edit_fixture.json`，內含合併、字串、pretty、陣列表四組案例。

@@ -46,7 +46,7 @@ type pDoc struct {
 }
 
 func TestEncodeMatchesRustTomlPretty(t *testing.T) {
-	data, err := os.ReadFile("testdata/toml_edit_pretty.json")
+	data, err := os.ReadFile("testdata/toml_edit_fixture.json")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -124,7 +124,7 @@ type aDoc struct {
 }
 
 func TestEncodeMatchesRustArrayOfTables(t *testing.T) {
-	data, err := os.ReadFile("testdata/toml_edit_pretty.json")
+	data, err := os.ReadFile("testdata/toml_edit_fixture.json")
 	if err != nil {
 		t.Fatal(err)
 	}

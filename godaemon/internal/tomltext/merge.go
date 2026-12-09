@@ -30,6 +30,9 @@ func Merge(old, next string, owned func(path string) bool) (string, error) {
 		if nt.parent != nil || nt.aot {
 			continue
 		}
+		if _, clash := od.tables[0].lookup(nt.name); clash {
+			return "", ErrUnsupported
+		}
 		ot := od.find(nt.name)
 		if ot == nil {
 			if owned(nt.name) {
