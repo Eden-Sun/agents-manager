@@ -271,3 +271,14 @@ func TestPlanDeliveryRereadsAnUnreadableBoxForAWhileThenGivesUp(t *testing.T) {
 	_, d = s.PlanDelivery(ctx, pane, runWithPane(), db.Bot{Kind: "claude"}, "hello", true, false)
 	notAttemptedWith(t, d, "composer_unreadable", true)
 }
+
+func TestARefusedPlanIsTheZeroPlanAndNeverAnAgentPrompt(t *testing.T) {
+	eq(t, Plan{}.Kind, PlanNone, "zero value")
+	eq(t, PlanNone != PlanAgentPrompt && PlanNone != PlanType, true, "distinct")
+	h := &fakeHost{hostLocal: true}
+	s := newPlanServices(h)
+	plan, d := s.PlanDelivery(context.Background(), &fakePane{}, db.Run{ID: "r1"}, db.Bot{Kind: "claude"}, "hi", false, false)
+	eq(t, d != nil, true, "refused")
+	eq(t, plan.Kind, PlanNone, "refused plan is PlanNone")
+	eq(t, plan.SubmittingWith(SubmitSendNow).Kind, PlanNone, "submitting_with leaves it alone")
+}

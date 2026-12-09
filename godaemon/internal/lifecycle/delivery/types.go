@@ -75,7 +75,8 @@ func (s Submit) Keys() []string {
 type PlanKind int
 
 const (
-	PlanAgentPrompt PlanKind = iota
+	PlanNone PlanKind = iota
+	PlanAgentPrompt
 	PlanType
 )
 
