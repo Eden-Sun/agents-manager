@@ -25,12 +25,13 @@ func (s *fakeStream) Events() <-chan herdr.Event { return s.ch }
 func (s *fakeStream) Close()                     {}
 
 type fakeClient struct {
-	mu      sync.Mutex
-	plan    []step
-	subs    [][]map[string]any
-	opened  chan *fakeStream
-	pane    *herdr.PaneInfo
-	paneErr error
+	mu        sync.Mutex
+	plan      []step
+	subs      [][]map[string]any
+	opened    chan *fakeStream
+	pane      *herdr.PaneInfo
+	paneErr   error
+	paneCalls int
 }
 
 func newFakeClient(plan ...step) *fakeClient {
@@ -63,7 +64,23 @@ func (c *fakeClient) Subscribe(subs []map[string]any) (Stream, error) {
 }
 
 func (c *fakeClient) PaneGet(string) (*herdr.PaneInfo, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.paneCalls++
 	return c.pane, c.paneErr
+}
+
+func (c *fakeClient) paneReads() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.paneCalls
+}
+
+func (c *fakeClient) setPane(status string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	st := herdr.AgentStatus(status)
+	c.pane = &herdr.PaneInfo{PaneID: "p", AgentStatus: &st}
 }
 
 func (c *fakeClient) subscriptions() int {
