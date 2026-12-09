@@ -174,14 +174,14 @@ func TestRevocationIsAnnouncedOnlyAfterTheBotLockIsReleased(t *testing.T) {
 	}
 }
 
-func TestPatchAndEnqueueRaceIsSafeUnderTheBotLock(t *testing.T) {
+func TestPatchRebindAndEnqueueRaceIsSafeUnderTheBotLock(t *testing.T) {
 	r, store, _ := newRunner(t, apiSeed)
 	a := NewAPI(store, r, newFakeHost())
 	s := mustCreate(t, a, dailyInput("每日", "b2", "c-race-1"))
 	seedOccurrence(t, store, s, "o-race")
 	var wg sync.WaitGroup
-	errs := make(chan string, 64)
-	wg.Add(2)
+	errs := make(chan string, 128)
+	wg.Add(3)
 	go func() {
 		defer wg.Done()
 		for i := 0; i < 20; i++ {
@@ -199,6 +199,15 @@ func TestPatchAndEnqueueRaceIsSafeUnderTheBotLock(t *testing.T) {
 			}
 		}
 	}()
+	go func() {
+		defer wg.Done()
+		targets := []string{"b3", "b2"}
+		for i := 0; i < 20; i++ {
+			if _, e := a.Rebind(context.Background(), "p1", []string{s.ID}, targets[i%2]); e != nil && e.Body["error"] != "schedule_open" && e.Body["error"] != "schedule_changed" {
+				errs <- fmt.Sprintf("rebind %d: %v %v", i, e.Status, e.Body)
+			}
+		}
+	}()
 	wg.Wait()
 	close(errs)
 	var all []string
@@ -207,6 +216,9 @@ func TestPatchAndEnqueueRaceIsSafeUnderTheBotLock(t *testing.T) {
 	}
 	if len(all) > 0 {
 		t.Fatal(strings.Join(all, "; "))
+	}
+	if bot := scalarStr(t, store, "SELECT bot_id FROM schedules WHERE id = ?", s.ID); bot != "b2" && bot != "b3" {
+		t.Fatalf("schedule left on %q", bot)
 	}
 }
 
