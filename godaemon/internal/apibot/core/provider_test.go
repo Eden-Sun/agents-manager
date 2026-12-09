@@ -1,10 +1,14 @@
 package core
 
 import (
+	"context"
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 	"unicode/utf8"
+
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 )
 
 func TestStateDebugCountsMessagesAndHidesTranscript(t *testing.T) {
@@ -39,5 +43,27 @@ func TestPushTailKeepsLastCharacters(t *testing.T) {
 	got := PushTail(strings.Repeat("世", TailChars), "END")
 	if utf8.RuneCountInString(got) != TailChars || !strings.HasSuffix(got, "世END") {
 		t.Fatalf("tail %d", utf8.RuneCountInString(got))
+	}
+}
+
+func TestLiveHTTPAndLiveClockDefaults(t *testing.T) {
+	port := NewLiveHTTP()
+	if port.PortMode() != ports.ModeLive {
+		t.Fatalf("unexpected mode: %v", port.PortMode())
+	}
+	lh, ok := port.(liveHTTP)
+	if !ok || !lh.DisableCompression || !lh.ForceAttemptHTTP2 || lh.TLSHandshakeTimeout <= 0 || lh.DialContext == nil {
+		t.Fatalf("unexpected liveHTTP transport settings: %+v", port)
+	}
+	clk := NewLiveClock()
+	if clk.PortMode() != ports.ModeLive {
+		t.Fatalf("unexpected clock mode: %v", clk.PortMode())
+	}
+	start := clk.MonoNow()
+	if err := clk.Sleep(context.Background(), 2*time.Millisecond); err != nil {
+		t.Fatalf("Sleep: %v", err)
+	}
+	if clk.Since(start) <= 0 {
+		t.Fatalf("expected positive Since after sleep, got %v", clk.Since(start))
 	}
 }

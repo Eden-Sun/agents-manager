@@ -1,0 +1,221 @@
+{
+  "requests": [
+    {
+      "name": "multi_turn_escaped",
+      "quote_microusd": 4294,
+      "wire": "{\"include\":[\"reasoning.encrypted_content\"],\"input\":[{\"content\":[{\"text\":\"比較 a.txt 與 b.txt\",\"type\":\"input_text\"}],\"role\":\"user\",\"type\":\"message\"},{\"encrypted_content\":\"ENC-GOLDEN-1\",\"id\":\"rs_1\",\"summary\":[],\"type\":\"reasoning\"},{\"arguments\":\"{\\\"command\\\":\\\"ls -la\\\"}\",\"call_id\":\"call_A\",\"id\":\"fc_a\",\"name\":\"bash\",\"status\":\"completed\",\"type\":\"function_call\"},{\"call_id\":\"call_A\",\"output\":\"ok\",\"type\":\"function_call_output\"}],\"instructions\":\"He said \\\"hi\\\"\\nline2\\t\\\\ \\u0001\",\"max_output_tokens\":4096,\"model\":\"gpt-6-luna\",\"parallel_tool_calls\":true,\"reasoning\":{\"effort\":\"high\"},\"store\":false,\"stream\":true,\"tools\":[{\"description\":\"Run shell\",\"name\":\"bash\",\"parameters\":{\"properties\":{\"command\":{\"type\":\"string\"}},\"required\":[\"command\"],\"type\":\"object\"},\"strict\":false,\"type\":\"function\"}]}"
+    },
+    {
+      "name": "astra_no_tools_default_effort",
+      "quote_microusd": 496820,
+      "wire": "{\"include\":[\"reasoning.encrypted_content\"],\"input\":[{\"content\":[{\"text\":\"hello\",\"type\":\"input_text\"}],\"role\":\"user\",\"type\":\"message\"}],\"instructions\":\"sys\",\"max_output_tokens\":8192,\"model\":\"gpt-6.2-astra\",\"reasoning\":{\"effort\":\"medium\"},\"store\":false,\"stream\":true}"
+    }
+  ],
+  "streams": [
+    {
+      "data": {
+        "outcome": {
+          "kind": "completed",
+          "model": "gpt-6-luna-2026-10-01",
+          "refusal": null,
+          "replay": [
+            {
+              "encrypted_content": "ENC-GOLDEN-1",
+              "id": "rs_1",
+              "summary": [],
+              "type": "reasoning"
+            },
+            {
+              "content": [
+                {
+                  "annotations": [],
+                  "text": "我先讀兩個檔案",
+                  "type": "output_text"
+                }
+              ],
+              "id": "msg_1",
+              "role": "assistant",
+              "status": "completed",
+              "type": "message"
+            },
+            {
+              "arguments": "{\"command\":\"ls -la\"}",
+              "call_id": "call_A",
+              "id": "fc_a",
+              "name": "bash",
+              "status": "completed",
+              "type": "function_call"
+            },
+            {
+              "arguments": "{\"command\":\"view\",\"path\":\"a.txt\"}",
+              "call_id": "call_B",
+              "id": "fc_b",
+              "name": "str_replace_based_edit_tool",
+              "status": "completed",
+              "type": "function_call"
+            }
+          ],
+          "response_id": "resp_1",
+          "service_tier": "default",
+          "stop": "tool_use",
+          "text": "我先讀兩個檔案",
+          "tool_calls": [
+            {
+              "arguments": {
+                "command": "ls -la"
+              },
+              "call_id": "call_A",
+              "name": "bash"
+            },
+            {
+              "arguments": {
+                "command": "view",
+                "path": "a.txt"
+              },
+              "call_id": "call_B",
+              "name": "str_replace_based_edit_tool"
+            }
+          ],
+          "usage": {
+            "cache_write_12h_tokens": 0,
+            "cache_write_tokens": 0,
+            "cached_tokens": 1000,
+            "input_tokens": 1200,
+            "output_tokens": 90,
+            "reasoning_tokens": 60
+          }
+        },
+        "raw_sse": "event: response.created\ndata: {\"response\":{\"id\":\"resp_1\",\"status\":\"in_progress\"},\"type\":\"response.created\"}\n\nevent: response.output_item.added\ndata: {\"item\":{\"id\":\"rs_1\",\"summary\":[],\"type\":\"reasoning\"},\"output_index\":0,\"type\":\"response.output_item.added\"}\n\nevent: response.output_item.done\ndata: {\"item\":{\"encrypted_content\":\"ENC-GOLDEN-1\",\"id\":\"rs_1\",\"summary\":[],\"type\":\"reasoning\"},\"output_index\":0,\"type\":\"response.output_item.done\"}\n\nevent: response.output_item.added\ndata: {\"item\":{\"content\":[],\"id\":\"msg_1\",\"role\":\"assistant\",\"type\":\"message\"},\"output_index\":1,\"type\":\"response.output_item.added\"}\n\nevent: response.output_text.delta\ndata: {\"delta\":\"我先讀\",\"output_index\":1,\"type\":\"response.output_text.delta\"}\n\nevent: response.output_text.delta\ndata: {\"delta\":\"兩個檔案\",\"output_index\":1,\"type\":\"response.output_text.delta\"}\n\nevent: response.output_item.done\ndata: {\"item\":{\"content\":[{\"annotations\":[],\"text\":\"我先讀兩個檔案\",\"type\":\"output_text\"}],\"id\":\"msg_1\",\"role\":\"assistant\",\"status\":\"completed\",\"type\":\"message\"},\"output_index\":1,\"type\":\"response.output_item.done\"}\n\nevent: response.output_item.added\ndata: {\"item\":{\"arguments\":\"\",\"call_id\":\"call_A\",\"id\":\"fc_a\",\"name\":\"bash\",\"type\":\"function_call\"},\"output_index\":2,\"type\":\"response.output_item.added\"}\n\nevent: response.output_item.added\ndata: {\"item\":{\"arguments\":\"\",\"call_id\":\"call_B\",\"id\":\"fc_b\",\"name\":\"str_replace_based_edit_tool\",\"type\":\"function_call\"},\"output_index\":3,\"type\":\"response.output_item.added\"}\n\nevent: response.function_call_arguments.delta\ndata: {\"delta\":\"{\\\"command\\\":\",\"output_index\":2,\"type\":\"response.function_call_arguments.delta\"}\n\nevent: response.function_call_arguments.delta\ndata: {\"delta\":\"{\\\"command\\\":\\\"view\\\",\",\"output_index\":3,\"type\":\"response.function_call_arguments.delta\"}\n\nevent: response.function_call_arguments.delta\ndata: {\"delta\":\"\\\"ls -la\\\"}\",\"output_index\":2,\"type\":\"response.function_call_arguments.delta\"}\n\nevent: response.function_call_arguments.delta\ndata: {\"delta\":\"\\\"path\\\":\\\"a.txt\\\"}\",\"output_index\":3,\"type\":\"response.function_call_arguments.delta\"}\n\nevent: response.function_call_arguments.done\ndata: {\"arguments\":\"{\\\"command\\\":\\\"ls -la\\\"}\",\"output_index\":2,\"type\":\"response.function_call_arguments.done\"}\n\nevent: response.function_call_arguments.done\ndata: {\"arguments\":\"{\\\"command\\\":\\\"view\\\",\\\"path\\\":\\\"a.txt\\\"}\",\"output_index\":3,\"type\":\"response.function_call_arguments.done\"}\n\nevent: response.output_item.done\ndata: {\"item\":{\"arguments\":\"{\\\"command\\\":\\\"ls -la\\\"}\",\"call_id\":\"call_A\",\"id\":\"fc_a\",\"name\":\"bash\",\"status\":\"completed\",\"type\":\"function_call\"},\"output_index\":2,\"type\":\"response.output_item.done\"}\n\nevent: response.output_item.done\ndata: {\"item\":{\"arguments\":\"{\\\"command\\\":\\\"view\\\",\\\"path\\\":\\\"a.txt\\\"}\",\"call_id\":\"call_B\",\"id\":\"fc_b\",\"name\":\"str_replace_based_edit_tool\",\"status\":\"completed\",\"type\":\"function_call\"},\"output_index\":3,\"type\":\"response.output_item.done\"}\n\nevent: response.completed\ndata: {\"response\":{\"id\":\"resp_1\",\"model\":\"gpt-6-luna-2026-10-01\",\"output\":[{\"encrypted_content\":\"ENC-GOLDEN-1\",\"id\":\"rs_1\",\"summary\":[],\"type\":\"reasoning\"},{\"content\":[{\"annotations\":[],\"text\":\"我先讀兩個檔案\",\"type\":\"output_text\"}],\"id\":\"msg_1\",\"role\":\"assistant\",\"status\":\"completed\",\"type\":\"message\"},{\"arguments\":\"{\\\"command\\\":\\\"ls -la\\\"}\",\"call_id\":\"call_A\",\"id\":\"fc_a\",\"name\":\"bash\",\"status\":\"completed\",\"type\":\"function_call\"},{\"arguments\":\"{\\\"command\\\":\\\"view\\\",\\\"path\\\":\\\"a.txt\\\"}\",\"call_id\":\"call_B\",\"id\":\"fc_b\",\"name\":\"str_replace_based_edit_tool\",\"status\":\"completed\",\"type\":\"function_call\"}],\"service_tier\":\"default\",\"status\":\"completed\",\"usage\":{\"input_tokens\":1200,\"input_tokens_details\":{\"cache_write_tokens\":0,\"cached_tokens\":1000},\"output_tokens\":90,\"output_tokens_details\":{\"reasoning_tokens\":60},\"total_tokens\":1290}},\"type\":\"response.completed\"}\n\n",
+        "updates": [
+          {
+            "bytes": 0,
+            "kind": "activity"
+          },
+          {
+            "bytes": 0,
+            "kind": "activity"
+          },
+          {
+            "delta": "我先讀",
+            "kind": "text_delta"
+          },
+          {
+            "delta": "兩個檔案",
+            "kind": "text_delta"
+          },
+          {
+            "bytes": 0,
+            "kind": "activity"
+          },
+          {
+            "bytes": 0,
+            "kind": "activity"
+          },
+          {
+            "bytes": 11,
+            "kind": "activity"
+          },
+          {
+            "bytes": 18,
+            "kind": "activity"
+          },
+          {
+            "bytes": 9,
+            "kind": "activity"
+          },
+          {
+            "bytes": 15,
+            "kind": "activity"
+          }
+        ]
+      },
+      "name": "two_tools_completed"
+    },
+    {
+      "data": {
+        "outcome": {
+          "kind": "completed",
+          "model": null,
+          "refusal": "不能協助這個請求",
+          "replay": [
+            {
+              "content": [
+                {
+                  "refusal": "不能協助這個請求",
+                  "type": "refusal"
+                }
+              ],
+              "id": "m",
+              "role": "assistant",
+              "type": "message"
+            }
+          ],
+          "response_id": "resp_ref",
+          "service_tier": null,
+          "stop": "refusal",
+          "text": "",
+          "tool_calls": [],
+          "usage": {
+            "cache_write_12h_tokens": 0,
+            "cache_write_tokens": 0,
+            "cached_tokens": 0,
+            "input_tokens": 10,
+            "output_tokens": 5,
+            "reasoning_tokens": 0
+          }
+        },
+        "raw_sse": "event: response.created\ndata: {\"response\":{\"id\":\"resp_ref\"},\"type\":\"response.created\"}\n\nevent: response.completed\ndata: {\"response\":{\"id\":\"resp_ref\",\"output\":[{\"content\":[{\"refusal\":\"不能協助這個請求\",\"type\":\"refusal\"}],\"id\":\"m\",\"role\":\"assistant\",\"type\":\"message\"}],\"status\":\"completed\",\"usage\":{\"input_tokens\":10,\"input_tokens_details\":{\"cache_write_tokens\":0,\"cached_tokens\":0},\"output_tokens\":5,\"output_tokens_details\":{\"reasoning_tokens\":0},\"total_tokens\":15}},\"type\":\"response.completed\"}\n\n",
+        "updates": []
+      },
+      "name": "refusal_completed"
+    },
+    {
+      "data": {
+        "outcome": {
+          "has_usage": true,
+          "kind": "incomplete",
+          "partial_tool_call": true,
+          "reason": "max_output_tokens",
+          "replay": [
+            {
+              "encrypted_content": "ENC-GOLDEN-1",
+              "id": "rs_1",
+              "summary": [],
+              "type": "reasoning"
+            }
+          ],
+          "text": ""
+        },
+        "raw_sse": "event: response.created\ndata: {\"response\":{\"id\":\"resp_inc\"},\"type\":\"response.created\"}\n\nevent: response.output_item.added\ndata: {\"item\":{\"id\":\"rs_1\",\"summary\":[],\"type\":\"reasoning\"},\"output_index\":0,\"type\":\"response.output_item.added\"}\n\nevent: response.output_item.done\ndata: {\"item\":{\"encrypted_content\":\"ENC-GOLDEN-1\",\"id\":\"rs_1\",\"summary\":[],\"type\":\"reasoning\"},\"output_index\":0,\"type\":\"response.output_item.done\"}\n\nevent: response.output_item.added\ndata: {\"item\":{\"arguments\":\"\",\"call_id\":\"c1\",\"id\":\"fc_1\",\"name\":\"bash\",\"status\":\"in_progress\",\"type\":\"function_call\"},\"output_index\":1,\"type\":\"response.output_item.added\"}\n\nevent: response.function_call_arguments.delta\ndata: {\"delta\":\"{\\\"command\\\":\\\"ls\",\"output_index\":1,\"type\":\"response.function_call_arguments.delta\"}\n\nevent: response.incomplete\ndata: {\"response\":{\"id\":\"resp_inc\",\"incomplete_details\":{\"reason\":\"max_output_tokens\"},\"output\":[{\"encrypted_content\":\"ENC-GOLDEN-1\",\"id\":\"rs_1\",\"summary\":[],\"type\":\"reasoning\"},{\"arguments\":\"{\\\"command\\\":\\\"ls\",\"call_id\":\"c1\",\"id\":\"fc_1\",\"name\":\"bash\",\"status\":\"incomplete\",\"type\":\"function_call\"}],\"status\":\"incomplete\",\"usage\":{\"input_tokens\":100,\"input_tokens_details\":{\"cache_write_tokens\":0,\"cached_tokens\":0},\"output_tokens\":4096,\"output_tokens_details\":{\"reasoning_tokens\":4000},\"total_tokens\":4196}},\"type\":\"response.incomplete\"}\n\n",
+        "updates": [
+          {
+            "bytes": 0,
+            "kind": "activity"
+          },
+          {
+            "bytes": 0,
+            "kind": "activity"
+          },
+          {
+            "bytes": 14,
+            "kind": "activity"
+          }
+        ]
+      },
+      "name": "incomplete_max_output_tokens"
+    },
+    {
+      "data": {
+        "outcome": {
+          "code": "insufficient_quota",
+          "kind": "failed",
+          "message": "Quota exceeded",
+          "unknown": false
+        },
+        "raw_sse": "event: response.created\ndata: {\"response\":{\"id\":\"resp_fail\"},\"type\":\"response.created\"}\n\nevent: response.failed\ndata: {\"response\":{\"error\":{\"code\":\"insufficient_quota\",\"message\":\"Quota exceeded\"},\"id\":\"resp_fail\",\"status\":\"failed\"},\"type\":\"response.failed\"}\n\n",
+        "updates": []
+      },
+      "name": "failed_quota"
+    }
+  ]
+}

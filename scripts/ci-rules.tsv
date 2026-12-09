@@ -42,6 +42,7 @@ docs/goals/agm-supervisor-persona.md|daemon|supervisor_tests::responder::,superv
 docs/goals/agm-responder-persona.md|daemon|supervisor_tests::responder::,supervisor_tests::setup::|@default
 docs/API.md|daemon|api_route_methods_match_documented_inventory,ws_event_docs_tests::|@default
 daemon/tests/fixtures/api_bot/*|daemon|api_bot::|@default
+daemon/src/api_bot/openai/fixtures/*|daemon,go|@rust|@default
 daemon/src/bot_scope_matrix.rs|daemon,go|@rust|@default
 daemon/src/runners/claude_login_expiry.rs|daemon,go|@rust|@default
 daemon/*|daemon|@rust|@default
@@ -49,6 +50,7 @@ AGENTS.md|ops|-|scripts/lint_scope_test.sh
 crates/*.md|daemon|@rust|@default
 reports/*|-|-|@default
 docs/*|-|-|@default
+reports/go-p3-*-test-mapping.tsv|-|-|@default
 *.md|-|-|@default
 LICENSE|-|-|@default
 .gitignore|-|-|@default

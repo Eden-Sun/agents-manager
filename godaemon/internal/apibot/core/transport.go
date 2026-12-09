@@ -1,9 +1,14 @@
 package core
 
 import (
+	"context"
 	"fmt"
+	"log/slog"
+	"net/http"
 	"time"
 	"unicode/utf8"
+
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 )
 
 const (
@@ -70,19 +75,19 @@ type APIError struct {
 	Detail         string
 }
 
-func (e *APIError) Error() string {
+func (e APIError) Error() string {
 	switch e.Code {
 	case CodeHTTP:
-		return fmt.Sprintf("Http { status: %d, kind: %s, message: %s, request_id: %s }", e.Status, optDebug(e.Kind), optDebug(e.Message), optDebug(e.RequestID))
+		return fmt.Sprintf("Http { status: %d, kind: %s, message: %s, request_id: %s }", e.Status, optLabel(e.Kind), optLen(e.Message), optLabel(e.RequestID))
 	case CodeStreamAborted:
-		return fmt.Sprintf("StreamAborted { kind: %s, message: %s }", optDebug(e.Kind), optDebug(e.Message))
+		return fmt.Sprintf("StreamAborted { kind: %s, message: %s }", optLabel(e.Kind), optLen(e.Message))
 	case CodeRateLimited:
 		if e.RetryAfterSecs != nil {
 			return fmt.Sprintf("RateLimited { retry_after_secs: Some(%d) }", *e.RetryAfterSecs)
 		}
 		return "RateLimited { retry_after_secs: None }"
 	case CodeInvalidResponseDetail:
-		return "InvalidResponseDetail(" + rustStrDebug(e.Detail) + ")"
+		return fmt.Sprintf("InvalidResponseDetail(<len=%d>)", len(e.Detail))
 	case CodeInvalidRequest, CodeCancelled, CodeTimeout, CodeTransportUnknown, CodeTooLarge, CodeInvalidResponse:
 		return errorCodeNames[e.Code]
 	default:
@@ -90,9 +95,67 @@ func (e *APIError) Error() string {
 	}
 }
 
-func optDebug(s *string) string {
+func optLabel(s *string) string {
 	if s == nil {
 		return "None"
 	}
-	return "Some(" + rustStrDebug(*s) + ")"
+	return "Some(" + SafeLabel(*s) + ")"
 }
+
+func optLen(s *string) string {
+	if s == nil {
+		return "None"
+	}
+	return fmt.Sprintf("Some(<len=%d>)", len(*s))
+}
+
+func (e APIError) GoString() string { return "core.APIError(" + e.Error() + ")" }
+
+type liveHTTP struct{ *http.Transport }
+
+func (liveHTTP) PortMode() ports.Mode { return ports.ModeLive }
+
+func NewLiveHTTP() ports.APIHTTPPort {
+	tr := http.DefaultTransport.(*http.Transport).Clone()
+	tr.Proxy = http.ProxyFromEnvironment
+	tr.DisableCompression = true
+	tr.ForceAttemptHTTP2 = true
+	return liveHTTP{tr}
+}
+
+var monoOrigin = time.Now()
+
+type liveTimer struct{ t *time.Timer }
+
+func (t liveTimer) C() <-chan time.Time        { return t.t.C }
+func (t liveTimer) Stop() bool                 { return t.t.Stop() }
+func (t liveTimer) Reset(d time.Duration) bool { return t.t.Reset(d) }
+
+type liveClock struct{}
+
+func (liveClock) PortMode() ports.Mode        { return ports.ModeLive }
+func (liveClock) Now() time.Time              { return time.Now() }
+func (liveClock) NowUnixMS() ports.UnixMillis { return time.Now().UnixMilli() }
+func (liveClock) MonoNow() ports.MonoTime     { return ports.MonoTime(time.Since(monoOrigin)) }
+func (liveClock) Since(t ports.MonoTime) time.Duration {
+	return time.Since(monoOrigin) - time.Duration(t)
+}
+func (liveClock) Sleep(ctx context.Context, d time.Duration) error {
+	if d <= 0 {
+		return ctx.Err()
+	}
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-t.C:
+		return nil
+	}
+}
+func (liveClock) After(d time.Duration) <-chan time.Time { return time.After(d) }
+func (liveClock) NewTimer(d time.Duration) ports.Timer   { return liveTimer{t: time.NewTimer(d)} }
+
+func NewLiveClock() ports.Clock { return liveClock{} }
+
+func (e APIError) LogValue() slog.Value { return slog.StringValue(e.Error()) }

@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"fmt"
+	"log/slog"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 )
@@ -84,7 +85,7 @@ type Payload struct {
 }
 
 func (p Payload) String() string {
-	return fmt.Sprintf(`Payload { outcome: %s, text: "[redacted]" }`, p.outcome.variant())
+	return fmt.Sprintf(`Payload { outcome: %s, text: "[redacted]" }`, SafeLabel(p.outcome.variant()))
 }
 
 func (p Payload) GoString() string {
@@ -301,3 +302,7 @@ func StartupPageOf(ctx context.Context, s *db.CoreStore, after *StartupCursor, l
 	}
 	return out, nil
 }
+
+func (p Payload) LogValue() slog.Value { return slog.StringValue(p.String()) }
+
+func (p Pending) LogValue() slog.Value { return slog.StringValue(p.String()) }
