@@ -1,0 +1,892 @@
+package schedules
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"regexp"
+	"sort"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/apierr"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/schedcore"
+)
+
+const (
+	maxPromptBytes = 64 * 1024
+	maxNameChars   = 80
+	maxCRIDLen     = 128
+	maxRebindIDs   = 100
+	dryRunPrefix   = "試跑：照步驟做到最後一個會產生實際效果的動作之前停下，不要按下、不要送出，回報你看到的畫面與將會執行的動作。"
+)
+
+var cridRE = regexp.MustCompile(`^[A-Za-z0-9._:-]{1,128}$`)
+
+var errAbort = errors.New("schedules: write aborted")
+
+func badRequest(msg string) *apierr.Error {
+	return &apierr.Error{Status: http.StatusBadRequest, Body: map[string]any{"error": "bad_request", "message": msg}}
+}
+
+func notFound(what string) *apierr.Error {
+	return &apierr.Error{Status: http.StatusNotFound, Body: map[string]any{"error": "not_found", "message": what}}
+}
+
+func conflict(body map[string]any) *apierr.Error {
+	return &apierr.Error{Status: http.StatusConflict, Body: body}
+}
+
+func baseNotPorted() *apierr.Error {
+	return &apierr.Error{Status: http.StatusNotImplemented, Body: map[string]any{"error": "unsupported", "reason": "base_snapshot_not_ported"}}
+}
+
+func checkCRID(crid string) *apierr.Error {
+	if !cridRE.MatchString(crid) {
+		return badRequest("client_request_id 要是 1 到 128 個字元（英數字與 - _ . :）")
+	}
+	return nil
+}
+
+func checkText(name, prompt string) *apierr.Error {
+	n := strings.TrimSpace(name)
+	if n == "" || utf8.RuneCountInString(n) > maxNameChars {
+		return badRequest(fmt.Sprintf("名稱不能空白，且不能超過 %d 字", maxNameChars))
+	}
+	if strings.TrimSpace(prompt) == "" {
+		return badRequest("任務內容不能是空的")
+	}
+	if len(prompt) > maxPromptBytes {
+		return badRequest(fmt.Sprintf("任務內容不能超過 %d 位元組", maxPromptBytes))
+	}
+	return nil
+}
+
+func checkNotify(notify string) *apierr.Error {
+	switch notify {
+	case "failure", "all", "none":
+		return nil
+	}
+	return badRequest("notify 只能是 failure／all／none，收到 " + notify)
+}
+
+func checkRetry(count, interval, deadline int64) *apierr.Error {
+	if count < 0 || count > 5 || interval < 1 || interval > 1440 || deadline < 1 || deadline > 10080 {
+		return badRequest("失敗重試次數需為 0–5、間隔為 1–1440 分鐘、截止為 1–10080 分鐘")
+	}
+	return nil
+}
+
+func dbErr(err error) *apierr.Error {
+	return apierr.FromWrite(err)
+}
+
+func stamp(t time.Time) string {
+	return t.UTC().Format("2006-01-02T15:04:05.000Z07:00")
+}
+
+type API struct {
+	store  *db.CoreStore
+	runner *Runner
+	host   Host
+}
+
+func NewAPI(store *db.CoreStore, runner *Runner, host Host) *API {
+	return &API{store: store, runner: runner, host: host}
+}
+
+type CreateInput struct {
+	ClientRequestID   string
+	Name              string
+	Prompt            string
+	BotID             string
+	TZ                string
+	Spec              schedcore.Spec
+	Notify            string
+	ClearAfter        bool
+	FromBase          bool
+	RetryCount        int64
+	RetryIntervalMins int64
+	RetryDeadlineMins int64
+}
+
+func createFingerprint(in CreateInput) (string, error) {
+	v := map[string]any{
+		"name": strings.TrimSpace(in.Name), "prompt": in.Prompt, "bot_id": in.BotID, "tz": in.TZ,
+		"spec": in.Spec, "notify": in.Notify,
+	}
+	if in.RetryCount != 2 || in.RetryIntervalMins != 1 || in.RetryDeadlineMins != 10080 {
+		v["retry"] = []int64{in.RetryCount, in.RetryIntervalMins, in.RetryDeadlineMins}
+	}
+	if in.ClearAfter {
+		v["clear_after"] = true
+	}
+	if in.FromBase {
+		v["from_base"] = true
+	}
+	raw, err := json.Marshal(v)
+	return string(raw), err
+}
+
+func (a *API) requireDedicated(ctx context.Context, q db.CoreConn, botID string) *apierr.Error {
+	role, err := scalarString(ctx, q, "SELECT role FROM bots WHERE id = ?", botID)
+	if err != nil {
+		return dbErr(err)
+	}
+	if role == nil || *role != "scheduler" {
+		return &apierr.Error{Status: http.StatusBadRequest, Body: map[string]any{"error": "bad_request", "reason": "schedule_bot_not_dedicated", "bot_id": botID}}
+	}
+	return nil
+}
+
+func scalarString(ctx context.Context, q db.CoreConn, query string, args ...any) (*string, error) {
+	var v sql.NullString
+	found, err := scanOne(ctx, q, query, args, &v)
+	if err != nil || !found || !v.Valid {
+		return nil, err
+	}
+	return &v.String, nil
+}
+
+func (a *API) requireEligible(ctx context.Context, q db.CoreConn, botID, projectID string) *apierr.Error {
+	_, ok, err := EligibleBotTx(ctx, q, botID, &projectID)
+	if err != nil {
+		return dbErr(err)
+	}
+	if !ok {
+		return badRequest("這顆 Bot 不能接收排程（需要是同專案的一般 Bot，不能是 child、分享或受限）")
+	}
+	return nil
+}
+
+func (a *API) Create(ctx context.Context, projectID string, in CreateInput) (*Schedule, *apierr.Error) {
+	if e := checkCRID(in.ClientRequestID); e != nil {
+		return nil, e
+	}
+	if e := checkText(in.Name, in.Prompt); e != nil {
+		return nil, e
+	}
+	if e := checkNotify(in.Notify); e != nil {
+		return nil, e
+	}
+	if e := checkRetry(in.RetryCount, in.RetryIntervalMins, in.RetryDeadlineMins); e != nil {
+		return nil, e
+	}
+	fp, err := createFingerprint(in)
+	if err != nil {
+		return nil, dbErr(err)
+	}
+	now := time.Now().UTC()
+	var out *Schedule
+	var apiErr *apierr.Error
+	err = a.store.Write(ctx, func(q db.CoreConn) error {
+		prev, err := FindByCreateKey(ctx, q, projectID, in.ClientRequestID)
+		if err != nil {
+			return err
+		}
+		if prev != nil {
+			if prev.CreateFP == nil || *prev.CreateFP != fp {
+				apiErr = conflict(map[string]any{"error": "client_request_id_reused", "message": "同一個 client_request_id 已用在不同內容的排程上"})
+				return errAbort
+			}
+			out = prev
+			return nil
+		}
+		first, found, err := schedcore.ValidateAndFirst(in.Spec, in.TZ, now)
+		if err != nil {
+			apiErr = timeErr(err)
+			return errAbort
+		}
+		if apiErr = a.requireEligible(ctx, q, in.BotID, projectID); apiErr != nil {
+			return errAbort
+		}
+		if apiErr = a.requireDedicated(ctx, q, in.BotID); apiErr != nil {
+			return errAbort
+		}
+		if in.FromBase {
+			apiErr = baseNotPorted()
+			return errAbort
+		}
+		s := &Schedule{
+			ID: db.NewULID(), ProjectID: projectID, BotID: in.BotID, Name: strings.TrimSpace(in.Name), Prompt: in.Prompt,
+			Mode: in.Spec.Mode, TZ: in.TZ, SpecJSON: mustJSON(in.Spec), Enabled: 1, Generation: 1, Notify: in.Notify,
+			ClearAfter: boolInt(in.ClearAfter), FromBase: boolInt(in.FromBase),
+			RetryCount: in.RetryCount, RetryIntervalMins: in.RetryIntervalMins, RetryDeadlineMins: in.RetryDeadlineMins,
+			CreateCRID: &in.ClientRequestID, CreateFP: &fp, CreatedAt: stamp(now), UpdatedAt: stamp(now),
+		}
+		if found {
+			n := stamp(first)
+			s.NextDue = &n
+		}
+		if err := InsertSchedule(ctx, q, s); err != nil {
+			return err
+		}
+		out, err = GetSchedule(ctx, q, s.ID)
+		return err
+	})
+	if apiErr != nil {
+		return nil, apiErr
+	}
+	if err != nil {
+		return nil, dbErr(err)
+	}
+	a.announce(ctx, projectID, out.ID)
+	return out, nil
+}
+
+func timeErr(err error) *apierr.Error {
+	var re *schedcore.RangeError
+	if errors.As(err, &re) {
+		return &apierr.Error{Status: http.StatusBadRequest, Body: map[string]any{"error": re.Code, "message": re.Message}}
+	}
+	return badRequest(err.Error())
+}
+
+func mustJSON(v any) string {
+	raw, _ := json.Marshal(v)
+	return string(raw)
+}
+
+func boolInt(b bool) int64 {
+	if b {
+		return 1
+	}
+	return 0
+}
+
+func (a *API) announce(ctx context.Context, projectID, id string) {
+	a.host.Emit(ctx, "schedules_changed", map[string]any{"project_id": projectID, "id": id})
+}
+
+func (a *API) View(ctx context.Context, key string) (map[string]any, *apierr.Error) {
+	var v map[string]any
+	var s *Schedule
+	err := a.store.Read(func(q db.CoreConn) error {
+		id, err := ResolveKey(ctx, q, key)
+		if err != nil {
+			return err
+		}
+		s, err = GetSchedule(ctx, q, id)
+		if err != nil || s == nil || s.DeletedAt != nil {
+			s = nil
+			return err
+		}
+		if v, err = a.withOpen(ctx, q, s); err != nil {
+			return err
+		}
+		hist, err := History(ctx, q, s.ID, 10, 0)
+		if err != nil {
+			return err
+		}
+		recent := make([]any, 0, len(hist))
+		for i := range hist {
+			view, err := OccurrenceView(ctx, q, &hist[i])
+			if err != nil {
+				return err
+			}
+			recent = append(recent, view)
+		}
+		v["recent"] = recent
+		return nil
+	})
+	if err != nil {
+		return nil, dbErr(err)
+	}
+	if s == nil {
+		return nil, notFound("schedule")
+	}
+	return v, nil
+}
+
+func (a *API) List(ctx context.Context, projectID string) ([]map[string]any, *apierr.Error) {
+	var out []map[string]any
+	err := a.store.Read(func(q db.CoreConn) error {
+		rows, err := ListSchedules(ctx, q, projectID)
+		if err != nil {
+			return err
+		}
+		out = make([]map[string]any, 0, len(rows))
+		for i := range rows {
+			v, err := a.withOpen(ctx, q, &rows[i])
+			if err != nil {
+				return err
+			}
+			out = append(out, v)
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, dbErr(err)
+	}
+	return out, nil
+}
+
+func scheduleJSON(s *Schedule) map[string]any {
+	var spec any
+	if err := json.Unmarshal([]byte(s.SpecJSON), &spec); err != nil {
+		spec = nil
+	}
+	return map[string]any{
+		"id": s.ID, "code": s.Code(), "project_id": s.ProjectID, "bot_id": s.BotID, "name": s.Name, "prompt": s.Prompt,
+		"mode": s.Mode, "tz": s.TZ, "spec": spec, "next_due": s.NextDue, "enabled": s.Enabled == 1,
+		"generation": s.Generation, "notify": s.Notify, "retry_count": s.RetryCount,
+		"retry_interval_mins": s.RetryIntervalMins, "retry_deadline_mins": s.RetryDeadlineMins,
+		"clear_after": s.ClearAfter == 1, "from_base": s.FromBase == 1, "created_at": s.CreatedAt, "updated_at": s.UpdatedAt,
+	}
+}
+
+func (a *API) withOpen(ctx context.Context, q db.CoreConn, s *Schedule) (map[string]any, error) {
+	v := scheduleJSON(s)
+	_, ok, err := EligibleBotTx(ctx, q, s.BotID, &s.ProjectID)
+	if err != nil {
+		return nil, err
+	}
+	v["bot_available"] = ok
+	role, err := scalarString(ctx, q, "SELECT role FROM bots WHERE id = ?", s.BotID)
+	if err != nil {
+		return nil, err
+	}
+	v["bot_dedicated"] = role != nil && *role == "scheduler"
+	open, err := OpenOccurrence(ctx, q, s.ID)
+	if err != nil {
+		return nil, err
+	}
+	v["open"] = nil
+	if open != nil {
+		if v["open"], err = OccurrenceView(ctx, q, open); err != nil {
+			return nil, err
+		}
+	}
+	last, err := LastFinished(ctx, q, s.ID)
+	if err != nil {
+		return nil, err
+	}
+	v["last"] = nil
+	if last != nil {
+		if v["last"], err = OccurrenceView(ctx, q, last); err != nil {
+			return nil, err
+		}
+	}
+	return v, nil
+}
+
+func (a *API) lockBot(ctx context.Context, botID string) (func(), *apierr.Error) {
+	unlock, err := a.runner.lock(ctx, botID)
+	if err != nil {
+		return nil, dbErr(err)
+	}
+	return unlock, nil
+}
+
+func (a *API) head(ctx context.Context, key string) (*Schedule, *apierr.Error) {
+	var s *Schedule
+	err := a.store.Read(func(q db.CoreConn) error {
+		id, err := ResolveKey(ctx, q, key)
+		if err != nil {
+			return err
+		}
+		s, err = GetSchedule(ctx, q, id)
+		if s != nil && s.DeletedAt != nil {
+			s = nil
+		}
+		return err
+	})
+	if err != nil {
+		return nil, dbErr(err)
+	}
+	if s == nil {
+		return nil, notFound("schedule")
+	}
+	return s, nil
+}
+
+type PatchInput struct {
+	Name              *string
+	Prompt            *string
+	BotID             *string
+	TZ                *string
+	Spec              *schedcore.Spec
+	Notify            *string
+	ClearAfter        *bool
+	FromBase          *bool
+	RetryCount        *int64
+	RetryIntervalMins *int64
+	RetryDeadlineMins *int64
+	Enabled           *bool
+}
+
+func (a *API) Patch(ctx context.Context, key string, in PatchInput) (map[string]any, *apierr.Error) {
+	head, e := a.head(ctx, key)
+	if e != nil {
+		return nil, e
+	}
+	unlock, e := a.lockBot(ctx, head.BotID)
+	if e != nil {
+		return nil, e
+	}
+	defer unlock()
+	now := time.Now().UTC()
+	nowS := db.Now()
+	var revoked *Withdrawn
+	var out map[string]any
+	var apiErr *apierr.Error
+	err := a.store.Write(ctx, func(q db.CoreConn) error {
+		cur, err := GetSchedule(ctx, q, head.ID)
+		if err != nil {
+			return err
+		}
+		if cur == nil || cur.DeletedAt != nil {
+			apiErr = notFound("schedule")
+			return errAbort
+		}
+		if cur.BotID != head.BotID {
+			apiErr = conflict(map[string]any{"error": "schedule_changed", "message": "排程剛剛換了 Bot，請重新整理再試"})
+			return errAbort
+		}
+		open, err := OpenOccurrence(ctx, q, cur.ID)
+		if err != nil {
+			return err
+		}
+		name := cur.Name
+		if in.Name != nil {
+			name = strings.TrimSpace(*in.Name)
+		}
+		prompt, tz, notify := cur.Prompt, cur.TZ, cur.Notify
+		if in.Prompt != nil {
+			prompt = *in.Prompt
+		}
+		if in.TZ != nil {
+			tz = *in.TZ
+		}
+		if in.Notify != nil {
+			notify = *in.Notify
+		}
+		clearAfter := cur.ClearAfter == 1
+		if in.ClearAfter != nil {
+			clearAfter = *in.ClearAfter
+		}
+		fromBase := cur.FromBase == 1
+		if in.FromBase != nil {
+			fromBase = *in.FromBase
+		}
+		retryCount, retryInterval, retryDeadline := cur.RetryCount, cur.RetryIntervalMins, cur.RetryDeadlineMins
+		if in.RetryCount != nil {
+			retryCount = *in.RetryCount
+		}
+		if in.RetryIntervalMins != nil {
+			retryInterval = *in.RetryIntervalMins
+		}
+		if in.RetryDeadlineMins != nil {
+			retryDeadline = *in.RetryDeadlineMins
+		}
+		if apiErr = checkRetry(retryCount, retryInterval, retryDeadline); apiErr != nil {
+			return errAbort
+		}
+		if apiErr = checkText(name, prompt); apiErr != nil {
+			return errAbort
+		}
+		if apiErr = checkNotify(notify); apiErr != nil {
+			return errAbort
+		}
+		botID := cur.BotID
+		if in.BotID != nil {
+			botID = *in.BotID
+		}
+		botChanged := botID != cur.BotID
+		if botChanged {
+			if open != nil && !(open.Status == "pending" && deref(open.WaitingReason) == "bot_unavailable") {
+				apiErr = conflict(map[string]any{"error": "schedule_open", "message": "排程還有未結束的執行，換 Bot 前請先等它結束或停用"})
+				return errAbort
+			}
+			if apiErr = a.requireEligible(ctx, q, botID, cur.ProjectID); apiErr != nil {
+				return errAbort
+			}
+			if apiErr = a.requireDedicated(ctx, q, botID); apiErr != nil {
+				return errAbort
+			}
+		}
+		if fromBase {
+			apiErr = baseNotPorted()
+			return errAbort
+		}
+		mode, specJSON := cur.Mode, cur.SpecJSON
+		spec := schedcore.Spec{}
+		if err := json.Unmarshal([]byte(cur.SpecJSON), &spec); err != nil {
+			return err
+		}
+		if in.Spec != nil {
+			spec = *in.Spec
+			mode = spec.Mode
+			specJSON = mustJSON(spec)
+		}
+		enabled := cur.Enabled == 1
+		if in.Enabled != nil {
+			enabled = *in.Enabled
+		}
+		contentChanged := name != cur.Name || prompt != cur.Prompt || tz != cur.TZ || notify != cur.Notify ||
+			specJSON != cur.SpecJSON || botChanged
+		disabling := cur.Enabled == 1 && !enabled
+		if (contentChanged || disabling) && open != nil {
+			if revoked, err = WithdrawOpenTx(ctx, q, cur.ID, "排程已停用或已修改", nowS); err != nil {
+				return err
+			}
+		}
+		nextDue := cur.NextDue
+		if enabled {
+			if contentChanged || cur.Enabled == 0 {
+				first, found, err := schedcore.ValidateAndFirst(spec, tz, now)
+				if err != nil {
+					apiErr = timeErr(err)
+					return errAbort
+				}
+				nextDue = nil
+				if found {
+					s := stamp(first)
+					nextDue = &s
+				}
+			}
+		}
+		generation := cur.Generation
+		if contentChanged {
+			generation++
+		}
+		if _, err := q.ExecContext(ctx,
+			`UPDATE schedules SET name = ?, prompt = ?, bot_id = ?, mode = ?, tz = ?, spec_json = ?, next_due = ?, enabled = ?, generation = ?, notify = ?, clear_after = ?, from_base = ?, retry_count = ?, retry_interval_mins = ?, retry_deadline_mins = ?, updated_at = ? WHERE id = ?`,
+			name, prompt, botID, mode, tz, specJSON, nextDue, boolInt(enabled), generation, notify, boolInt(clearAfter), boolInt(fromBase),
+			retryCount, retryInterval, retryDeadline, nowS, cur.ID); err != nil {
+			return err
+		}
+		s, err := GetSchedule(ctx, q, cur.ID)
+		if err != nil || s == nil {
+			return err
+		}
+		out, err = a.withOpen(ctx, q, s)
+		return err
+	})
+	if apiErr != nil {
+		return nil, apiErr
+	}
+	if err != nil {
+		return nil, dbErr(err)
+	}
+	if revoked != nil {
+		a.host.AnnounceRevoked(ctx, revoked.TurnID, revoked.Revoked)
+	}
+	a.announce(ctx, head.ProjectID, head.ID)
+	return out, nil
+}
+
+func deref(p *string) string {
+	if p == nil {
+		return ""
+	}
+	return *p
+}
+
+func (a *API) Delete(ctx context.Context, key string) *apierr.Error {
+	head, e := a.head(ctx, key)
+	if e != nil {
+		return e
+	}
+	unlock, e := a.lockBot(ctx, head.BotID)
+	if e != nil {
+		return e
+	}
+	defer unlock()
+	nowS := db.Now()
+	var revoked *Withdrawn
+	var apiErr *apierr.Error
+	err := a.store.Write(ctx, func(q db.CoreConn) error {
+		cur, err := GetSchedule(ctx, q, head.ID)
+		if err != nil {
+			return err
+		}
+		if cur == nil || cur.DeletedAt != nil {
+			apiErr = notFound("schedule")
+			return errAbort
+		}
+		if cur.BotID != head.BotID {
+			apiErr = conflict(map[string]any{"error": "schedule_changed", "message": "排程剛剛換了 Bot，請重新整理再試"})
+			return errAbort
+		}
+		if revoked, err = WithdrawOpenTx(ctx, q, cur.ID, "排程已刪除", nowS); err != nil {
+			return err
+		}
+		_, err = q.ExecContext(ctx, "UPDATE schedules SET deleted_at = ?, enabled = 0, next_due = NULL, updated_at = ? WHERE id = ? AND deleted_at IS NULL", nowS, nowS, cur.ID)
+		return err
+	})
+	if apiErr != nil {
+		return apiErr
+	}
+	if err != nil {
+		return dbErr(err)
+	}
+	if revoked != nil {
+		a.host.AnnounceRevoked(ctx, revoked.TurnID, revoked.Revoked)
+	}
+	a.announce(ctx, head.ProjectID, head.ID)
+	return nil
+}
+
+type RunInput struct {
+	ClientRequestID string
+	DryRun          bool
+}
+
+func (a *API) RunNow(ctx context.Context, key string, in RunInput) (map[string]any, *apierr.Error) {
+	if in.ClientRequestID != "" {
+		if e := checkCRID(in.ClientRequestID); e != nil {
+			return nil, e
+		}
+	}
+	var crid *string
+	if in.ClientRequestID != "" {
+		crid = &in.ClientRequestID
+	}
+	s, e := a.head(ctx, key)
+	if e != nil {
+		return nil, e
+	}
+	var occID string
+	var apiErr *apierr.Error
+	err := a.store.Write(ctx, func(q db.CoreConn) error {
+		cur, err := GetSchedule(ctx, q, s.ID)
+		if err != nil {
+			return err
+		}
+		if cur == nil || cur.DeletedAt != nil {
+			apiErr = notFound("schedule")
+			return errAbort
+		}
+		if crid != nil {
+			prev, err := FindRequest(ctx, q, cur.ID, *crid, in.DryRun)
+			if err != nil {
+				return err
+			}
+			if prev != nil {
+				occID = *prev
+				return nil
+			}
+		}
+		if cur.Enabled != 1 {
+			apiErr = conflict(map[string]any{"error": "schedule_disabled", "message": "排程已停用，先啟用再手動執行"})
+			return errAbort
+		}
+		open, err := OpenOccurrence(ctx, q, cur.ID)
+		if err != nil {
+			return err
+		}
+		switch {
+		case open != nil && !in.DryRun && open.Source != "dry_run":
+			occID = open.ID
+		case open != nil:
+			apiErr = conflict(map[string]any{"error": "schedule_open", "message": "已有未結束的執行，試跑與正式執行不能合併；請先等它結束"})
+			return errAbort
+		default:
+			occID, err = insertManual(ctx, q, cur, crid, in.DryRun)
+			if err != nil {
+				return err
+			}
+		}
+		if crid != nil {
+			return BindRequest(ctx, q, cur.ID, *crid, occID, db.Now(), in.DryRun)
+		}
+		return nil
+	})
+	if apiErr != nil {
+		return nil, apiErr
+	}
+	if err != nil {
+		return nil, dbErr(err)
+	}
+	if _, err := a.runner.Enqueue(ctx, occID); err != nil {
+		return nil, dbErr(err)
+	}
+	var view map[string]any
+	err = a.store.Read(func(q db.CoreConn) error {
+		occ, err := GetOccurrence(ctx, q, occID)
+		if err != nil || occ == nil {
+			return err
+		}
+		view, err = OccurrenceView(ctx, q, occ)
+		return err
+	})
+	if err != nil {
+		return nil, dbErr(err)
+	}
+	a.announce(ctx, s.ProjectID, s.ID)
+	return map[string]any{"occurrence": view}, nil
+}
+
+func insertManual(ctx context.Context, q db.CoreConn, s *Schedule, crid *string, dry bool) (string, error) {
+	now := db.Now()
+	kind := "manual"
+	prompt := s.Prompt
+	if dry {
+		kind = "dry_run"
+		prompt = dryRunPrefix + "\n\n" + s.Prompt
+		crid = nil
+	}
+	var label *string
+	var spec schedcore.Spec
+	if err := json.Unmarshal([]byte(s.SpecJSON), &spec); err == nil {
+		at, _ := time.Parse(time.RFC3339Nano, now)
+		if hit, ok, err := schedcore.NextSlotAfter(spec, s.TZ, at); err == nil && ok && hit.Label != "" {
+			l := hit.Label
+			label = &l
+		}
+	}
+	occ := &Occurrence{
+		ID: db.NewULID(), ScheduleID: s.ID, Source: kind, ScheduledFor: now, Generation: s.Generation,
+		BotID: s.BotID, Prompt: prompt, SlotLabel: label, ClientRequestID: crid, Status: "pending",
+		AttemptNo: 1, CreatedAt: now, UpdatedAt: now,
+	}
+	if err := InsertOccurrence(ctx, q, occ); err != nil {
+		return "", err
+	}
+	return occ.ID, nil
+}
+
+func (a *API) History(ctx context.Context, key string, limit, offset int64) (map[string]any, *apierr.Error) {
+	if limit < 1 || limit > 100 || offset < 0 {
+		return nil, badRequest("limit 要在 1 到 100 之間，offset 不能是負的")
+	}
+	s, e := a.head(ctx, key)
+	if e != nil {
+		return nil, e
+	}
+	var out []any
+	err := a.store.Read(func(q db.CoreConn) error {
+		rows, err := History(ctx, q, s.ID, limit, offset)
+		if err != nil {
+			return err
+		}
+		out = make([]any, 0, len(rows))
+		for i := range rows {
+			v, err := OccurrenceView(ctx, q, &rows[i])
+			if err != nil {
+				return err
+			}
+			out = append(out, v)
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, dbErr(err)
+	}
+	return map[string]any{"occurrences": out, "limit": limit, "offset": offset}, nil
+}
+
+func (a *API) Rebind(ctx context.Context, projectID string, ids []string, botID string) (map[string]any, *apierr.Error) {
+	set := map[string]bool{}
+	for _, id := range ids {
+		set[id] = true
+	}
+	if len(ids) == 0 || len(set) != len(ids) || len(set) > maxRebindIDs {
+		return nil, badRequest("請選擇 1 到 100 個不重複的排程")
+	}
+	heads := make([]Schedule, 0, len(ids))
+	bots := map[string]bool{botID: true}
+	for _, id := range ids {
+		s, e := a.head(ctx, id)
+		if e != nil {
+			return nil, e
+		}
+		if s.ProjectID != projectID {
+			return nil, notFound("schedule")
+		}
+		bots[s.BotID] = true
+		heads = append(heads, *s)
+	}
+	for _, h := range heads {
+		if h.FromBase == 1 && h.BotID != botID {
+			return nil, baseNotPorted()
+		}
+	}
+	lockIDs := make([]string, 0, len(bots))
+	for b := range bots {
+		lockIDs = append(lockIDs, b)
+	}
+	sort.Strings(lockIDs)
+	var unlocks []func()
+	defer func() {
+		for i := len(unlocks) - 1; i >= 0; i-- {
+			unlocks[i]()
+		}
+	}()
+	for _, b := range lockIDs {
+		unlock, e := a.lockBot(ctx, b)
+		if e != nil {
+			return nil, e
+		}
+		unlocks = append(unlocks, unlock)
+	}
+	nowS := db.Now()
+	var revokes []*Withdrawn
+	var apiErr *apierr.Error
+	err := a.store.Write(ctx, func(q db.CoreConn) error {
+		if apiErr = a.requireEligible(ctx, q, botID, projectID); apiErr != nil {
+			return errAbort
+		}
+		if apiErr = a.requireDedicated(ctx, q, botID); apiErr != nil {
+			return errAbort
+		}
+		for _, h := range heads {
+			cur, err := GetSchedule(ctx, q, h.ID)
+			if err != nil {
+				return err
+			}
+			if cur == nil || cur.DeletedAt != nil || cur.ProjectID != projectID || cur.BotID != h.BotID ||
+				cur.Generation != h.Generation || cur.UpdatedAt != h.UpdatedAt {
+				apiErr = conflict(map[string]any{"error": "schedule_changed", "message": "排程已變更，請重新整理再試"})
+				return errAbort
+			}
+			if cur.BotID == botID {
+				continue
+			}
+			if cur.FromBase == 1 {
+				apiErr = baseNotPorted()
+				return errAbort
+			}
+			open, err := OpenOccurrence(ctx, q, cur.ID)
+			if err != nil {
+				return err
+			}
+			if open != nil {
+				if open.Status != "pending" || deref(open.WaitingReason) != "bot_unavailable" {
+					apiErr = conflict(map[string]any{"error": "schedule_open", "message": "排程還有未結束的執行，換 Bot 前請先等它結束或停用"})
+					return errAbort
+				}
+				w, err := WithdrawOpenTx(ctx, q, cur.ID, "排程已改綁 Bot", nowS)
+				if err != nil {
+					return err
+				}
+				if w != nil {
+					revokes = append(revokes, w)
+				}
+			}
+			if _, err := q.ExecContext(ctx, "UPDATE schedules SET bot_id = ?, generation = generation + 1, updated_at = ? WHERE id = ?", botID, nowS, cur.ID); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if apiErr != nil {
+		return nil, apiErr
+	}
+	if err != nil {
+		return nil, dbErr(err)
+	}
+	for _, w := range revokes {
+		a.host.AnnounceRevoked(ctx, w.TurnID, w.Revoked)
+	}
+	for _, id := range ids {
+		a.announce(ctx, projectID, id)
+	}
+	return map[string]any{"ok": true, "schedule_ids": ids}, nil
+}

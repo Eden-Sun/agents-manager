@@ -1026,7 +1026,8 @@ Rust 測試（`am-base` 的 `models.daemon-tests-tests.rs` 與 `runners/models.r
 - `Settle` 的模型分類是同步的 `schedcore.Model`（Rust 為 async）；行為不變，正式模型切換留段三。
 - 段二（runner）：`Tick`、`Enqueue`（綁定 turn、等待原因、Bot 合格判定、到期合併、from_base 轉交 `Host.Dispatch`）、`EnqueueNow`、`Materialize`（slot 標籤、錯過不補跑）、`expireQueuedRetries`、`Settle` 後的通知轉移、`ShouldClearAfter`、`ClearBotAfter`（重啟經 `Host.RestartIdle`）、`WithdrawOpenTx`（停用、刪除共用）、`EligibleBot`、`IsBotUnavailableOverdue`、`BotUnavailableReason`。
 - 外部依賴走 `schedules.Host` 消費端介面（bot 鎖、維護窗口、事件、prompt 文字、重啟、kick、flush、推播、from_base dispatch、背景 spawn、模型分類），由組裝端實作；測試用 `fakeHost` 記錄呼叫。
-- 未移植（段三）：API 路由（只掛 shadow router，不切 7788）、`base-snapshot`（agy 基準、`lock`、建置冷卻、sweep）。
+- 段三已移植 `api.go`（service 層）：create（指紋冪等、專屬 Bot 檢查）、view、list、patch（內容變動撤回排隊、停用）、delete（軟刪、撤回排隊）、run（手動與試跑、crid 重送回原筆、併入未結束 occurrence）、history、批次 rebind（整批交易原子，鎖依 bot id 排序）。`api_test.go` 16 條。
+- 段三未完成：HTTP handler 與 shadow router 路由登記（允許表 `bot_scope_matrix` 與 `routes.Register` 尚未加）；`from_base` 目前一律回 501 `base_snapshot_not_ported`；`base-snapshot`（agy 基準、`lock`、建置冷卻、sweep）；隨機區間（random window）的持久化抽籤；webpush 接線（`PushNotice`／`PushBotUnavailable` 的組裝端實作，去重已在 `webpush.claimSchedWaitNotified`）。
 
 ## P3 網頁推播（P3-5g，`internal/webpush`、`ports.PushHTTPClient`）
 
