@@ -81,6 +81,8 @@ type Manager struct {
 	mu    sync.Mutex
 	runs  map[string]*run
 	local localState
+
+	afterSpawn func(pid int)
 }
 
 type localState struct {
@@ -331,10 +333,12 @@ func (m *Manager) runConnected(ctx context.Context, r *run) bool {
 	for {
 		select {
 		case <-ctx.Done():
+			m.killOwnMaster(r)
 			return true
 		case <-time.After(m.timing.PingInterval):
 		}
 		if !m.isCurrent(ctx, r) {
+			m.killOwnMaster(r)
 			return true
 		}
 		if r.masterExited() {

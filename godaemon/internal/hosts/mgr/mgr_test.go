@@ -8,10 +8,12 @@ import (
 	"encoding/json"
 	"net"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -333,4 +335,76 @@ func TestReconnectDoesNotReturnAStaleError(t *testing.T) {
 	if st, _ := m.StatusOf("gpu"); st.Error != "" {
 		t.Fatalf("the old error must not survive a reconnect: %q", st.Error)
 	}
+}
+
+func TestAStopBetweenSpawnAndSetMasterKillsTheNewMaster(t *testing.T) {
+	m, _ := newTestManager(t, false, serveLocalPing(t))
+	spawned := make(chan int, 1)
+	release := make(chan struct{})
+	m.afterSpawn = func(pid int) {
+		spawned <- pid
+		<-release
+	}
+	m.Apply([]hosts.HostCfg{gpuCfg()})
+	var pid int
+	select {
+	case pid = <-spawned:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the master was never spawned")
+	}
+	m.Remove("gpu")
+	close(release)
+	waitFor(t, "the new ssh master to be killed", func() bool {
+		return syscall.Kill(pid, 0) == syscall.ESRCH
+	})
+}
+
+func TestKillMasterDoesNotWaitForAHeldStderr(t *testing.T) {
+	m, _ := newTestManager(t, false, serveLocalPing(t))
+	r := &run{name: "held", cfg: gpuCfg(), client: herdr.NewClient(m.localSockPath("held"))}
+	mp, err := m.spawnMaster("held", exec.Command("sh", "-c", "(sleep 20 &); sleep 20"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.setMaster(mp)
+	started := time.Now()
+	m.killMaster(r)
+	if elapsed := time.Since(started); elapsed > 3*time.Second {
+		t.Fatalf("killMaster waited %v for a stderr that a grandchild still holds", elapsed)
+	}
+	if !mp.exited() {
+		t.Fatal("the master must be reaped")
+	}
+}
+
+func TestACancelBeforeAPingThatSucceedsKillsTheMaster(t *testing.T) {
+	m, _ := newTestManager(t, false, serveLocalPing(t))
+	sock := m.localSockPath("gpu")
+	spawned := make(chan int, 1)
+	release := make(chan struct{})
+	m.afterSpawn = func(pid int) {
+		spawned <- pid
+		for {
+			if _, err := os.Stat(sock); err == nil {
+				break
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		<-release
+	}
+	m.Apply([]hosts.HostCfg{gpuCfg()})
+	var pid int
+	select {
+	case pid = <-spawned:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the master was never spawned")
+	}
+	m.mu.Lock()
+	r := m.runs["gpu"]
+	m.mu.Unlock()
+	r.cancel()
+	close(release)
+	waitFor(t, "the ssh master to be killed after the ping succeeded", func() bool {
+		return syscall.Kill(pid, 0) == syscall.ESRCH
+	})
 }
