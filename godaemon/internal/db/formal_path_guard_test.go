@@ -142,6 +142,7 @@ func scanModule(t *testing.T) (found []string, scanned int) {
 }
 
 func TestFormalCodeReferencesNeitherTheShadowPoolNorARawSQLHandle(t *testing.T) {
+	t.Parallel()
 	found, scanned := scanModule(t)
 	if scanned < 100 {
 		t.Fatalf("scanned %d files; the module root is wrong", scanned)
@@ -152,6 +153,7 @@ func TestFormalCodeReferencesNeitherTheShadowPoolNorARawSQLHandle(t *testing.T) 
 }
 
 func TestTheGuardCatchesEveryAliasAndReferenceForm(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name           string
 		src            string
@@ -194,6 +196,7 @@ func TestTheGuardCatchesEveryAliasAndReferenceForm(t *testing.T) {
 }
 
 func TestFormalWritePoolRefusesEveryForbiddenTable(t *testing.T) {
+	t.Parallel()
 	dir, _ := testdb.Fresh(t, "")
 	rw, err := db.OpenRW(dir)
 	if err != nil {

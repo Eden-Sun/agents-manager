@@ -7,6 +7,7 @@ import (
 )
 
 func TestUpdateRestartScheduleListAndCancel(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	cs := apiStore(t)
 	added, err := ScheduleUpdateRestart(ctx, cs, []string{"a", "missing", "b"})
@@ -66,6 +67,7 @@ func TestUpdateRestartScheduleListAndCancel(t *testing.T) {
 }
 
 func TestUpdateRestartListHidesDeletedBots(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	cs := apiStore(t)
 	if _, err := ScheduleUpdateRestart(ctx, cs, []string{"a", "b"}); err != nil {
@@ -90,6 +92,7 @@ func TestUpdateRestartListHidesDeletedBots(t *testing.T) {
 }
 
 func TestUpdateRestartScheduleCommitsEachRowIndependently(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	cs := apiStoreWithDDL(t, nil, `CREATE TRIGGER fail_update_restart_b BEFORE INSERT ON bot_update_restart WHEN NEW.bot_id = 'b' BEGIN SELECT RAISE(FAIL, 'injected b failure'); END`)
 	if _, err := ScheduleUpdateRestart(ctx, cs, []string{"a", "b"}); err == nil {

@@ -6,6 +6,7 @@ import (
 )
 
 func TestULIDShapeOrderAndTimestamp(t *testing.T) {
+	t.Parallel()
 	if got := encodeULID(1469918176385, [10]byte{}); got != "01ARYZ6S410000000000000000" {
 		t.Fatalf("encode = %s", got)
 	}

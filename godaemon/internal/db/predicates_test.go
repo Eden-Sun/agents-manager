@@ -6,6 +6,7 @@ import (
 )
 
 func TestTurnReplyIsTheBodyAndASystemNoteOnlyStandsInForIt(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	cs := apiStore(t)
 	reply := func() *string {
@@ -57,6 +58,7 @@ func TestTurnReplyIsTheBodyAndASystemNoteOnlyStandsInForIt(t *testing.T) {
 }
 
 func TestCompactNotePredicatesRecognizeNewAndLegacyPrefixes(t *testing.T) {
+	t.Parallel()
 	if !IsKeepWarmCrid("keep-warm:2026-11-26T01:00:00Z") || !IsKeepWarmCrid("keepalive:x") || IsKeepWarmCrid("manual") {
 		t.Fatal("keep-warm crid prefixes")
 	}

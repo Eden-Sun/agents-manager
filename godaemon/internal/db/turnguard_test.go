@@ -11,6 +11,7 @@ import (
 var turnStatuses = []string{"queued", "in_flight", "completed", "completed_fallback", "failed"}
 
 func TestTurnTransitionTableMatchesTheDatabaseTrigger(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	cs := apiStore(t)
 	for _, from := range turnStatuses {
@@ -45,6 +46,7 @@ func TestTurnTransitionTableMatchesTheDatabaseTrigger(t *testing.T) {
 }
 
 func TestTurnTerminalStatusesAreTheComplementOfActive(t *testing.T) {
+	t.Parallel()
 	for _, s := range turnStatuses {
 		if IsTerminalTurnStatus(s) == slices.Contains(TurnActiveStatuses, s) {
 			t.Fatalf("%s: terminal and active disagree", s)
@@ -59,6 +61,7 @@ func TestTurnTerminalStatusesAreTheComplementOfActive(t *testing.T) {
 }
 
 func TestTurnStatusGuardDDLListsEveryLegalEdge(t *testing.T) {
+	t.Parallel()
 	ddl := TurnStatusGuardDDL()
 	for _, e := range TurnLegalEdges {
 		want := fmt.Sprintf("(OLD.status='%s' AND NEW.status='%s')", e.From, e.To)

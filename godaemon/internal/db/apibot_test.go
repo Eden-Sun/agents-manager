@@ -150,6 +150,7 @@ func mustFail(t *testing.T, err error, what string) {
 }
 
 func TestAPIBotFullCheckpointRoundTripsButDebugAndAccountingNeverIncludeIt(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	cs := apiStore(t)
 	f := apiFence()
@@ -221,6 +222,7 @@ func apiCountZero(t *testing.T, cs *CoreStore, query string) {
 }
 
 func TestAPIBotOldGenerationRevisionAndOtherBotRunTurnRejectWithoutWrites(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	cs := apiStore(t)
 	f := apiFence()
@@ -251,6 +253,7 @@ func TestAPIBotOldGenerationRevisionAndOtherBotRunTurnRejectWithoutWrites(t *tes
 }
 
 func TestAPIBotDuplicateAttemptIsNotPermissionToSendAndReceiptCountsOnce(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	cs := apiStore(t)
 	f := apiFence()
@@ -327,6 +330,7 @@ func apiCountOne(t *testing.T, cs *CoreStore, query string) {
 }
 
 func TestAPIBotHourlyLimitBlocksOnlyWhenPositive(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	cs := apiStore(t)
 	f := apiFence()
@@ -364,6 +368,7 @@ func TestAPIBotHourlyLimitBlocksOnlyWhenPositive(t *testing.T) {
 }
 
 func TestAPIBotBudgetRateAndUnknownReservationsRemainConservative(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	cs := apiStore(t)
 	f := apiFence()
@@ -408,6 +413,7 @@ func TestAPIBotBudgetRateAndUnknownReservationsRemainConservative(t *testing.T) 
 }
 
 func TestAPIBotOnlyRetiredRunsAreRecoveredAndPendingToolNeverHandsOver(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	cs := apiStore(t)
 	f := apiFence()
@@ -435,6 +441,7 @@ func TestAPIBotOnlyRetiredRunsAreRecoveredAndPendingToolNeverHandsOver(t *testin
 }
 
 func TestAPIBotJoinedTurnCloseoutChangesAllExactLiveReservationsOnly(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	cs := apiStore(t)
 	f := apiFence()
@@ -530,6 +537,7 @@ func TestAPIBotJoinedTurnCloseoutChangesAllExactLiveReservationsOnly(t *testing.
 }
 
 func TestAPIBotSuccessfulHandoverFencesOldTurnAndExplicitRetirementErasesContent(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	cs := apiStore(t)
 	f := apiFence()
@@ -567,6 +575,7 @@ func TestAPIBotSuccessfulHandoverFencesOldTurnAndExplicitRetirementErasesContent
 }
 
 func TestAPIBotExpiryAndSoftDeletePurgePrivateStateButRetainUnknownAccounting(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	for _, softDelete := range []bool{false, true} {
 		cs := apiStore(t)
@@ -606,6 +615,7 @@ func TestAPIBotExpiryAndSoftDeletePurgePrivateStateButRetainUnknownAccounting(t 
 }
 
 func TestAPIBotHardBotPurgeCascadesPrivateDataButPreservesBillingAndRejectsSecrets(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	cs := apiStore(t)
 	f := apiFence()
@@ -642,6 +652,7 @@ func TestAPIBotHardBotPurgeCascadesPrivateDataButPreservesBillingAndRejectsSecre
 func ptrInt64(n int64) *int64 { return &n }
 
 func TestSanitizeContentBlocksStripsAllTextInputsOutputs(t *testing.T) {
+	t.Parallel()
 	input := []any{
 		map[string]any{"type": "text", "text": "Secret user prompt text that must never be saved", "extra": 123},
 		map[string]any{"type": "tool_use", "id": "toolu_abc123", "name": "bash", "input": map[string]any{"command": "rm -rf /private/data"}},
@@ -657,6 +668,7 @@ func TestSanitizeContentBlocksStripsAllTextInputsOutputs(t *testing.T) {
 }
 
 func TestRejectedResponsesRetentionAndPrune(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	cs := apiStore(t)
 	usage := map[string]any{"input_tokens": 10, "output_tokens": 20, "speed": "standard"}
@@ -712,6 +724,7 @@ func apiProviderSpent(t *testing.T, cs *CoreStore, provider string) int64 {
 }
 
 func TestNewAttemptsCarryTheirProviderWhichIsImmutableAndValidated(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	cs := apiStore(t)
 	f := apiFence()
@@ -760,6 +773,7 @@ func TestNewAttemptsCarryTheirProviderWhichIsImmutableAndValidated(t *testing.T)
 }
 
 func TestTheTwoProvidersNeverUseEachOthersCapOrHourlyBudget(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	cs := apiStore(t)
 	fa := apiFence()
@@ -826,6 +840,7 @@ func apiCountTwo(t *testing.T, cs *CoreStore) {
 }
 
 func TestTwoConcurrentReservationsForTheSameProviderCannotBothTakeTheLastBudget(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	for round := 0; round < 8; round++ {
 		cs := apiStore(t)
@@ -874,6 +889,7 @@ func TestTwoConcurrentReservationsForTheSameProviderCannotBothTakeTheLastBudget(
 }
 
 func TestAnUnaffordableReservationIsRefusedBeforeAnythingIsWritten(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	cs := apiStore(t)
 	f := apiFence()
@@ -896,6 +912,7 @@ func TestAnUnaffordableReservationIsRefusedBeforeAnythingIsWritten(t *testing.T)
 }
 
 func TestUsageThatLooksLikeItCarriesAnAPIKeyIsNeverStored(t *testing.T) {
+	t.Parallel()
 	for _, bad := range []string{"sk-test-SENTINEL-XYZ", "prefix sk-proj-abcdefgh12345 suffix", "sk-ant-api03-abcdef", "key=sk-AAAAAAAA"} {
 		if !looksLikeAPIKey(bad) {
 			t.Fatalf("%q must look like a key", bad)

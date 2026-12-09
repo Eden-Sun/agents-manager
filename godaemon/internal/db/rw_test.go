@@ -53,6 +53,7 @@ func openRWForTest(t *testing.T, dir string) *sql.DB {
 }
 
 func TestOpenRWRefusesAMissingFileAndCreatesNothing(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	if _, err := OpenRW(dir); err == nil {
 		t.Fatal("expected an error for a missing database")
@@ -63,6 +64,7 @@ func TestOpenRWRefusesAMissingFileAndCreatesNothing(t *testing.T) {
 }
 
 func TestOpenRWRefusesAVersionMismatch(t *testing.T) {
+	t.Parallel()
 	dir := makeDataDir(t, schemaguard.PinnedVersion-1)
 	_, err := OpenRW(dir)
 	if err == nil || !strings.Contains(err.Error(), "schema 版本") {
@@ -71,6 +73,7 @@ func TestOpenRWRefusesAVersionMismatch(t *testing.T) {
 }
 
 func TestRWDSNIsPinnedToImmediateTransactionsAndWAL(t *testing.T) {
+	t.Parallel()
 	dsn, err := RWDSN("/tmp/a.sqlite3")
 	if err != nil {
 		t.Fatal(err)
@@ -97,6 +100,7 @@ func TestRWDSNIsPinnedToImmediateTransactionsAndWAL(t *testing.T) {
 }
 
 func TestRWPoolHasOneConnectionWithTheWritePragmas(t *testing.T) {
+	t.Parallel()
 	dir := makeDataDir(t, schemaguard.PinnedVersion)
 	rw := openRWForTest(t, dir)
 	if got := rw.Stats().MaxOpenConnections; got != maxWriteConns {
@@ -127,6 +131,7 @@ func TestRWPoolHasOneConnectionWithTheWritePragmas(t *testing.T) {
 }
 
 func TestForbiddenTablesRejectEveryWrite(t *testing.T) {
+	t.Parallel()
 	dir := makeDataDir(t, schemaguard.PinnedVersion)
 	rw := openRWForTest(t, dir)
 	ctx := context.Background()
@@ -149,6 +154,7 @@ func TestForbiddenTablesRejectEveryWrite(t *testing.T) {
 }
 
 func TestDDLAndWritePragmasAreRefused(t *testing.T) {
+	t.Parallel()
 	dir := makeDataDir(t, schemaguard.PinnedVersion)
 	rw := openRWForTest(t, dir)
 	ctx := context.Background()
@@ -174,6 +180,7 @@ func TestDDLAndWritePragmasAreRefused(t *testing.T) {
 }
 
 func TestAllowedWriteCommitsAndRollbackDiscards(t *testing.T) {
+	t.Parallel()
 	dir := makeDataDir(t, schemaguard.PinnedVersion)
 	rw := openRWForTest(t, dir)
 	ctx := context.Background()
@@ -457,6 +464,7 @@ func runDualWriters(t *testing.T, intervalMS int, defaultSecs int) (writerResult
 }
 
 func TestConcurrentGoAndRustProcessesWriteTheSameDatabase(t *testing.T) {
+	t.Parallel()
 	goTotal, rust, _ := runDualWriters(t, 0, 10)
 	goStats := statsOf(goTotal.latencies)
 	t.Logf("go:   ok=%d budget=%d busy=%d other=%d %s", goTotal.ok, goTotal.budget, goTotal.busy, goTotal.other, goStats)
@@ -474,6 +482,7 @@ func TestConcurrentGoAndRustProcessesWriteTheSameDatabase(t *testing.T) {
 }
 
 func TestRustWriterEvery5msSurvivesAGoBurst(t *testing.T) {
+	t.Parallel()
 	goTotal, rust, _ := runDualWriters(t, 5, 10)
 	t.Logf("go:   ok=%d budget=%d busy=%d other=%d %s", goTotal.ok, goTotal.budget, goTotal.busy, goTotal.other, statsOf(goTotal.latencies))
 	t.Logf("rust: ok=%d busy=%d other=%d p50=%.2fms p95=%.2fms max=%.2fms", rust.OK, rust.Busy, rust.Other, rust.P50MS, rust.P95MS, rust.MaxMS)

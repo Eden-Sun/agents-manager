@@ -169,6 +169,7 @@ func extractRustStructJSONKeys(t *testing.T, src, name string) []string {
 }
 
 func TestRunWireMatchesRustRunStructKeys(t *testing.T) {
+	t.Parallel()
 	src, err := os.ReadFile("../../../crates/am-base/src/db.rs")
 	if err != nil {
 		t.Fatal(err)
@@ -218,6 +219,7 @@ func TestRunWireMatchesRustRunStructKeys(t *testing.T) {
 }
 
 func TestExtractRustStructJSONKeysHandlesSerdeAttrs(t *testing.T) {
+	t.Parallel()
 	sample := `
 pub struct Demo {
     /// fake_doc_field: String,
@@ -245,6 +247,7 @@ pub struct Demo {
 }
 
 func TestWireRunCopiesFieldsToSnakeCaseJSON(t *testing.T) {
+	t.Parallel()
 	model := "claude-sonnet"
 	fast := int64(1)
 	r := db.Run{

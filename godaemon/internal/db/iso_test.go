@@ -37,6 +37,7 @@ func apiStoreWithDDL(t *testing.T, setup func(*CoreStore), ddls ...string) *Core
 }
 
 func TestIsoInUsesInjectableClock(t *testing.T) {
+	t.Parallel()
 	fixed := time.Date(2020, 5, 6, 7, 8, 9, 123000000, time.UTC)
 	restore := SetNowFunc(func() time.Time { return fixed })
 	defer restore()
@@ -59,6 +60,7 @@ func TestIsoInUsesInjectableClock(t *testing.T) {
 }
 
 func TestIsoInIsOffsetFromNowInTheNowFormat(t *testing.T) {
+	t.Parallel()
 	before := time.Now().UTC().Add(-time.Second)
 	got, err := time.Parse(isoLayout, IsoIn(3600))
 	if err != nil {
@@ -79,6 +81,7 @@ func TestIsoInIsOffsetFromNowInTheNowFormat(t *testing.T) {
 }
 
 func TestStuckClaudeAPIBotsDetectsEachReason(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	cs := apiStore(t)
 	f := apiFence()
@@ -121,6 +124,7 @@ func TestStuckClaudeAPIBotsDetectsEachReason(t *testing.T) {
 }
 
 func TestStuckClaudeAPIBotsQueryFailures(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	past, future := "1970-01-01T00:00:00.000Z", "2100-01-01T00:00:00.000Z"
 
@@ -187,6 +191,7 @@ func TestStuckClaudeAPIBotsQueryFailures(t *testing.T) {
 }
 
 func TestAPIBotJSONCanonicalAndStrictDecode(t *testing.T) {
+	t.Parallel()
 	type payload struct {
 		Z   float64         `json:"z"`
 		A   json.RawMessage `json:"a"`

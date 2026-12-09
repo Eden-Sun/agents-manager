@@ -10,6 +10,7 @@ import (
 )
 
 func TestConstructorsReadBackAsTheDDLDefaults(t *testing.T) {
+	t.Parallel()
 	live := makeDataDir(t, schemaguard.PinnedVersion)
 	cs, err := NewCoreStore(openShadowForTest(t, shadowCopyOf(t, live), live))
 	if err != nil {
