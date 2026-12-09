@@ -137,8 +137,10 @@ func TestReceiptBoundsAndTerminalPayloadContract(t *testing.T) {
 	}
 	cs, id := receiptFixture(t)
 	ctx := context.Background()
-	if _, err := StartupPageOf(ctx, cs, nil, 0); err != ErrReceiptBounds {
-		t.Fatalf("limit 0 = %v", err)
+	for _, limit := range []int{0, -1} {
+		if _, err := StartupPageOf(ctx, cs, nil, limit); err != ErrReceiptBounds {
+			t.Fatalf("limit %d = %v", limit, err)
+		}
 	}
 	if _, err := StartupPageOf(ctx, cs, nil, MaxBatch+1); err != ErrReceiptBounds {
 		t.Fatalf("limit too big = %v", err)
