@@ -18,7 +18,12 @@ import (
 
 func healthShadowStore(t *testing.T) *db.CoreStore {
 	t.Helper()
-	liveDir, ro := testdb.Fresh(t, "")
+	return healthShadowStoreSeeded(t, "")
+}
+
+func healthShadowStoreSeeded(t *testing.T, seed string) *db.CoreStore {
+	t.Helper()
+	liveDir, ro := testdb.Fresh(t, seed)
 	_ = ro.Close()
 	data, err := os.ReadFile(db.Path(liveDir))
 	if err != nil {

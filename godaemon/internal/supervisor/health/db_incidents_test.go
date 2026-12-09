@@ -190,3 +190,63 @@ func TestAProbeThatCannotRunMakesTheSystemHalfUnknownNotHealthy(t *testing.T) {
 		t.Fatalf("cleared = %v", h)
 	}
 }
+
+const inboxFaultSeed = "CREATE TABLE inbox_fault (id INTEGER PRIMARY KEY); CREATE TRIGGER fail_inbox_while_faulted BEFORE INSERT ON supervisor_inbox WHEN EXISTS (SELECT 1 FROM inbox_fault) BEGIN SELECT RAISE(ABORT, 'injected inbox failure'); END;"
+
+func TestAnIncidentAndItsNotificationLandTogether(t *testing.T) {
+	ctx := context.Background()
+	s := healthShadowStoreSeeded(t, inboxFaultSeed)
+	const kind, resource = "test_kind", "res"
+	inbox := func(eventKind string) int64 {
+		return countRows(t, s, "SELECT COUNT(*) FROM supervisor_inbox WHERE kind=?", eventKind)
+	}
+	incidents := func(status string) int64 {
+		return countRows(t, s, "SELECT COUNT(*) FROM supervisor_incidents WHERE kind=? AND status=?", kind, status)
+	}
+	setFault := func(on bool) {
+		if on {
+			execSQL(t, s, "INSERT INTO inbox_fault (id) VALUES (1)")
+		} else {
+			execSQL(t, s, "DELETE FROM inbox_fault")
+		}
+	}
+
+	setFault(true)
+	if _, _, err := OpenIncident(ctx, s, kind, resource, "critical", map[string]any{}, true); err == nil {
+		t.Fatal("the notification must fail while the inbox is broken")
+	}
+	if n := incidents("open"); n != 0 {
+		t.Fatalf("a failed notification must not leave an open incident: %d", n)
+	}
+
+	setFault(false)
+	if _, opened, err := OpenIncident(ctx, s, kind, resource, "critical", map[string]any{}, true); err != nil || !opened {
+		t.Fatalf("retry open = opened %v, err %v", opened, err)
+	}
+	if n := inbox("incident_opened"); n != 1 {
+		t.Fatalf("incident_opened notifications = %d, want 1", n)
+	}
+
+	setFault(true)
+	if _, err := ResolveIncident(ctx, s, kind, resource, true); err == nil {
+		t.Fatal("the resolve notification must fail while the inbox is broken")
+	}
+	if n := incidents("open"); n != 1 {
+		t.Fatalf("a failed resolve notification must keep the incident open: %d", n)
+	}
+	if n := inbox("incident_resolved"); n != 0 {
+		t.Fatalf("a failed resolve must not notify: %d", n)
+	}
+
+	setFault(false)
+	out, err := ResolveIncident(ctx, s, kind, resource, true)
+	if err != nil || out == nil || out.Status != "resolved" {
+		t.Fatalf("retry resolve = %+v, err %v", out, err)
+	}
+	if n := inbox("incident_resolved"); n != 1 {
+		t.Fatalf("incident_resolved notifications = %d, want 1", n)
+	}
+	if n := inbox("incident_opened"); n != 1 {
+		t.Fatalf("incident_opened notifications = %d after the retries, want 1", n)
+	}
+}
