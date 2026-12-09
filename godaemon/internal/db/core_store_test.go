@@ -110,7 +110,7 @@ func TestCoreRecordStructsMatchTheDDL(t *testing.T) {
 
 func seedCoreProject(t *testing.T, q CoreConn) {
 	t.Helper()
-	if _, err := q.ExecContext(context.Background(), `INSERT INTO projects (id, path, label, created_at) VALUES ('p1', '/x', 'x', 't0')`); err != nil {
+	if _, err := q.ExecContext(testContext(), `INSERT INTO projects (id, path, label, created_at) VALUES ('p1', '/x', 'x', 't0')`); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -122,7 +122,7 @@ func TestCoreRecordsRoundTripInsideOneWriteTx(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(testContext(), 5*time.Second)
 	defer cancel()
 	err = cs.Write(ctx, func(q CoreConn) error {
 		seedCoreProject(t, q)
@@ -204,7 +204,7 @@ func TestCoreRecordErrorClassesAndGuards(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ctx := context.Background()
+	ctx := testContext()
 	err = cs.Write(ctx, func(q CoreConn) error {
 		seedCoreProject(t, q)
 		bot := &Bot{ID: "b1", ProjectID: "p1", Name: "a", Kind: "claude", ArgsJSON: "[]", EnvJSON: "{}", ManagedBy: "user", HookToken: "h", CreatedAt: "t0", InjectHooks: 1, AutoApprove: 1, ManagerUse: 1}

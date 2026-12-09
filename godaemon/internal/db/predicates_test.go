@@ -1,13 +1,12 @@
 package db
 
 import (
-	"context"
 	"testing"
 )
 
 func TestTurnReplyIsTheBodyAndASystemNoteOnlyStandsInForIt(t *testing.T) {
 	t.Parallel()
-	ctx := context.Background()
+	ctx := testContext()
 	cs := apiStore(t)
 	reply := func() *string {
 		var out *string

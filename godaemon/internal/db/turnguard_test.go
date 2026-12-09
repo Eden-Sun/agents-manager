@@ -1,7 +1,6 @@
 package db
 
 import (
-	"context"
 	"fmt"
 	"slices"
 	"strings"
@@ -12,7 +11,7 @@ var turnStatuses = []string{"queued", "in_flight", "completed", "completed_fallb
 
 func TestTurnTransitionTableMatchesTheDatabaseTrigger(t *testing.T) {
 	t.Parallel()
-	ctx := context.Background()
+	ctx := testContext()
 	cs := apiStore(t)
 	for _, from := range turnStatuses {
 		for _, to := range turnStatuses {

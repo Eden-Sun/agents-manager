@@ -33,7 +33,7 @@ import (
 )
 
 var (
-	ctx                             = context.Background()
+	ctx                             = db.WithWriteTxBudget(context.Background(), 30*time.Second)
 	_         Interrupts            = (*stop.Service)(nil)
 	_         spoolreplay.Processor = (*Processor)(nil)
 	errUnused                       = errors.New("unused")

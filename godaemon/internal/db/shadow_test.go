@@ -1,7 +1,6 @@
 package db
 
 import (
-	"context"
 	"database/sql"
 	"errors"
 	"os"
@@ -247,7 +246,7 @@ func TestShadowAllowsCoreWritesThatTheFormalPoolRefuses(t *testing.T) {
 	t.Parallel()
 	live := makeDataDir(t, schemaguard.PinnedVersion)
 	sh := openShadowForTest(t, shadowCopyOf(t, live), live)
-	ctx := context.Background()
+	ctx := testContext()
 	if _, err := sh.ExecContext(ctx, `INSERT INTO projects (id, path, label, created_at) VALUES ('p1', '/x', 'x', 't0')`); err != nil {
 		t.Fatal(err)
 	}
@@ -274,7 +273,7 @@ func TestShadowStillRefusesDDLAttachAndWritePragmas(t *testing.T) {
 	t.Parallel()
 	live := makeDataDir(t, schemaguard.PinnedVersion)
 	sh := openShadowForTest(t, shadowCopyOf(t, live), live)
-	ctx := context.Background()
+	ctx := testContext()
 	for _, stmt := range []string{
 		"CREATE TABLE shadow_extra (a INTEGER)",
 		"DROP TABLE runs",

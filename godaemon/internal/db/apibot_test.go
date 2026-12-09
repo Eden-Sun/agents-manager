@@ -1,7 +1,6 @@
 package db
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"reflect"
@@ -27,7 +26,7 @@ func apiStore(t *testing.T) *CoreStore {
 
 func seedAPIFixture(t *testing.T, cs *CoreStore) {
 	t.Helper()
-	ctx := context.Background()
+	ctx := testContext()
 	err := cs.Write(ctx, func(q CoreConn) error {
 		if _, err := execN(ctx, q, "INSERT INTO projects(id,path,label,created_at) VALUES('p','/test','p',?)", Now()); err != nil {
 			return err
@@ -105,8 +104,8 @@ func apiAttemptOf(id string, reserved int64) Attempt {
 
 func apiExec(t *testing.T, cs *CoreStore, query string, args ...any) error {
 	t.Helper()
-	return cs.Write(context.Background(), func(q CoreConn) error {
-		_, err := execN(context.Background(), q, query, args...)
+	return cs.Write(testContext(), func(q CoreConn) error {
+		_, err := execN(testContext(), q, query, args...)
 		return err
 	})
 }
@@ -114,7 +113,7 @@ func apiExec(t *testing.T, cs *CoreStore, query string, args ...any) error {
 func apiRead(t *testing.T, cs *CoreStore, query string, args []any, dest ...any) {
 	t.Helper()
 	err := cs.Read(func(q CoreConn) error {
-		ok, err := scanOne(context.Background(), q, query, args, dest...)
+		ok, err := scanOne(testContext(), q, query, args, dest...)
 		if err != nil {
 			return err
 		}
@@ -133,7 +132,7 @@ func apiCount(t *testing.T, cs *CoreStore, query string, args ...any) int64 {
 	var n int64
 	err := cs.Read(func(q CoreConn) error {
 		var err error
-		n, err = scanInt(context.Background(), q, query, args...)
+		n, err = scanInt(testContext(), q, query, args...)
 		return err
 	})
 	if err != nil {
@@ -151,7 +150,7 @@ func mustFail(t *testing.T, err error, what string) {
 
 func TestAPIBotFullCheckpointRoundTripsButDebugAndAccountingNeverIncludeIt(t *testing.T) {
 	t.Parallel()
-	ctx := context.Background()
+	ctx := testContext()
 	cs := apiStore(t)
 	f := apiFence()
 	c := apiCheckpoint(t, false)
@@ -223,7 +222,7 @@ func apiCountZero(t *testing.T, cs *CoreStore, query string) {
 
 func TestAPIBotOldGenerationRevisionAndOtherBotRunTurnRejectWithoutWrites(t *testing.T) {
 	t.Parallel()
-	ctx := context.Background()
+	ctx := testContext()
 	cs := apiStore(t)
 	f := apiFence()
 	if err := APIBotCreate(ctx, cs, f, apiCheckpoint(t, false)); err != nil {
@@ -254,7 +253,7 @@ func TestAPIBotOldGenerationRevisionAndOtherBotRunTurnRejectWithoutWrites(t *tes
 
 func TestAPIBotDuplicateAttemptIsNotPermissionToSendAndReceiptCountsOnce(t *testing.T) {
 	t.Parallel()
-	ctx := context.Background()
+	ctx := testContext()
 	cs := apiStore(t)
 	f := apiFence()
 	if err := APIBotCreate(ctx, cs, f, apiCheckpoint(t, false)); err != nil {
@@ -331,7 +330,7 @@ func apiCountOne(t *testing.T, cs *CoreStore, query string) {
 
 func TestAPIBotHourlyLimitBlocksOnlyWhenPositive(t *testing.T) {
 	t.Parallel()
-	ctx := context.Background()
+	ctx := testContext()
 	cs := apiStore(t)
 	f := apiFence()
 	if err := APIBotCreate(ctx, cs, f, apiCheckpoint(t, false)); err != nil {
@@ -369,7 +368,7 @@ func TestAPIBotHourlyLimitBlocksOnlyWhenPositive(t *testing.T) {
 
 func TestAPIBotBudgetRateAndUnknownReservationsRemainConservative(t *testing.T) {
 	t.Parallel()
-	ctx := context.Background()
+	ctx := testContext()
 	cs := apiStore(t)
 	f := apiFence()
 	if err := APIBotCreate(ctx, cs, f, apiCheckpoint(t, false)); err != nil {
@@ -414,7 +413,7 @@ func TestAPIBotBudgetRateAndUnknownReservationsRemainConservative(t *testing.T) 
 
 func TestAPIBotOnlyRetiredRunsAreRecoveredAndPendingToolNeverHandsOver(t *testing.T) {
 	t.Parallel()
-	ctx := context.Background()
+	ctx := testContext()
 	cs := apiStore(t)
 	f := apiFence()
 	if err := APIBotCreate(ctx, cs, f, apiCheckpoint(t, false)); err != nil {
@@ -442,7 +441,7 @@ func TestAPIBotOnlyRetiredRunsAreRecoveredAndPendingToolNeverHandsOver(t *testin
 
 func TestAPIBotJoinedTurnCloseoutChangesAllExactLiveReservationsOnly(t *testing.T) {
 	t.Parallel()
-	ctx := context.Background()
+	ctx := testContext()
 	cs := apiStore(t)
 	f := apiFence()
 	if err := APIBotCreate(ctx, cs, f, apiCheckpoint(t, false)); err != nil {
@@ -538,7 +537,7 @@ func TestAPIBotJoinedTurnCloseoutChangesAllExactLiveReservationsOnly(t *testing.
 
 func TestAPIBotSuccessfulHandoverFencesOldTurnAndExplicitRetirementErasesContent(t *testing.T) {
 	t.Parallel()
-	ctx := context.Background()
+	ctx := testContext()
 	cs := apiStore(t)
 	f := apiFence()
 	if err := APIBotCreate(ctx, cs, f, apiCheckpoint(t, false)); err != nil {
@@ -576,7 +575,7 @@ func TestAPIBotSuccessfulHandoverFencesOldTurnAndExplicitRetirementErasesContent
 
 func TestAPIBotExpiryAndSoftDeletePurgePrivateStateButRetainUnknownAccounting(t *testing.T) {
 	t.Parallel()
-	ctx := context.Background()
+	ctx := testContext()
 	for _, softDelete := range []bool{false, true} {
 		cs := apiStore(t)
 		f := apiFence()
@@ -616,7 +615,7 @@ func TestAPIBotExpiryAndSoftDeletePurgePrivateStateButRetainUnknownAccounting(t 
 
 func TestAPIBotHardBotPurgeCascadesPrivateDataButPreservesBillingAndRejectsSecrets(t *testing.T) {
 	t.Parallel()
-	ctx := context.Background()
+	ctx := testContext()
 	cs := apiStore(t)
 	f := apiFence()
 	if err := APIBotCreate(ctx, cs, f, apiCheckpoint(t, false)); err != nil {
@@ -669,7 +668,7 @@ func TestSanitizeContentBlocksStripsAllTextInputsOutputs(t *testing.T) {
 
 func TestRejectedResponsesRetentionAndPrune(t *testing.T) {
 	t.Parallel()
-	ctx := context.Background()
+	ctx := testContext()
 	cs := apiStore(t)
 	usage := map[string]any{"input_tokens": 10, "output_tokens": 20, "speed": "standard"}
 	blocks := []any{map[string]any{"type": "text", "text": "secret"}}
@@ -714,7 +713,7 @@ func apiProviderSpent(t *testing.T, cs *CoreStore, provider string) int64 {
 	var n int64
 	err := cs.Read(func(q CoreConn) error {
 		var err error
-		n, err = ProviderSpentMicrousd(context.Background(), q, provider, apiEpoch)
+		n, err = ProviderSpentMicrousd(testContext(), q, provider, apiEpoch)
 		return err
 	})
 	if err != nil {
@@ -725,7 +724,7 @@ func apiProviderSpent(t *testing.T, cs *CoreStore, provider string) int64 {
 
 func TestNewAttemptsCarryTheirProviderWhichIsImmutableAndValidated(t *testing.T) {
 	t.Parallel()
-	ctx := context.Background()
+	ctx := testContext()
 	cs := apiStore(t)
 	f := apiFence()
 	if err := APIBotCreate(ctx, cs, f, apiCheckpoint(t, false)); err != nil {
@@ -774,7 +773,7 @@ func TestNewAttemptsCarryTheirProviderWhichIsImmutableAndValidated(t *testing.T)
 
 func TestTheTwoProvidersNeverUseEachOthersCapOrHourlyBudget(t *testing.T) {
 	t.Parallel()
-	ctx := context.Background()
+	ctx := testContext()
 	cs := apiStore(t)
 	fa := apiFence()
 	if err := APIBotCreate(ctx, cs, fa, apiCheckpoint(t, false)); err != nil {
@@ -841,7 +840,7 @@ func apiCountTwo(t *testing.T, cs *CoreStore) {
 
 func TestTwoConcurrentReservationsForTheSameProviderCannotBothTakeTheLastBudget(t *testing.T) {
 	t.Parallel()
-	ctx := context.Background()
+	ctx := testContext()
 	for round := 0; round < 8; round++ {
 		cs := apiStore(t)
 		fa, fb := apiFence(), apiFenceB()
@@ -890,7 +889,7 @@ func TestTwoConcurrentReservationsForTheSameProviderCannotBothTakeTheLastBudget(
 
 func TestAnUnaffordableReservationIsRefusedBeforeAnythingIsWritten(t *testing.T) {
 	t.Parallel()
-	ctx := context.Background()
+	ctx := testContext()
 	cs := apiStore(t)
 	f := apiFence()
 	if err := APIBotCreate(ctx, cs, f, apiCheckpoint(t, false)); err != nil {
