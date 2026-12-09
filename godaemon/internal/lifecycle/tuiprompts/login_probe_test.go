@@ -65,3 +65,10 @@ func TestLoginProbeKeepsUnavailableAndMissingPanesUnknown(t *testing.T) {
 		t.Fatalf("reads = %d, %d; want 1, 1", len(reader.calls), len(failing.calls))
 	}
 }
+
+func TestLoginProbeErrorWinsOverAScreenThatCameBack(t *testing.T) {
+	reader := &fakeRunPaneReader{screen: &notLoggedIn, err: errors.New("herdr down")}
+	if shows, known := ShowsLoginProblem(context.Background(), reader, "bot-1", nil, "pane-1"); shows || known {
+		t.Fatal("a read that errs must stay unknown even when a screen came back")
+	}
+}
