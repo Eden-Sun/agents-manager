@@ -1678,3 +1678,9 @@ SQL 守門：`TestTransitionSQLMatchesTheRustStoreVerbatim` 逐字比對 Rust �
 未移植（停下回報，屬下一段）：
 - `bash.rs` 與 `editor.rs` 的本機工具（`LocalTools`）組裝：底層能力已由 P3-0p 提供（`ports.SandboxExecPort.ExecSandboxed` 為 bwrap 沙箱、`fsbound.OpenEditTarget` 為可寫開檔）；`LocalTools` 本身與 `set_len` 等編輯路徑留下一段。兩者缺一就不能 fail-open，`LocalTools` 組裝前不得接線。
 - `daemon/src/api_bot/tests.rs` 中 `LocalTools` 的三個 `macos_local_*` 測試隨 `LocalTools` 一併轉譯。
+- **5a 已知差異**（P3-5a 段五，#2473）：
+  - inline 寫法的 `hosts = [...]` 陣列改寫成 `[[hosts]]` 時，元素內未知鍵會丟失（Rust 同）。
+  - inline 的 identity `env` 保守拒寫（`ErrUnportedRewrite`），不嘗試改寫。
+  - 缺 `herdr_session` 且沒有 `[server]` 的 hosts 檔不能編輯，直接拒寫（安全拒寫；補 `[server]` 後即可）。
+  - CRLF 檔的新增行一律用 LF。
+  - `sameLocation` 大小寫比對用 `strings.EqualFold`，偏保守（可能把僅大小寫不同的路徑視為同一個而拒開）。
