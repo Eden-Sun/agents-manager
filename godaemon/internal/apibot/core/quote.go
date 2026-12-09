@@ -62,7 +62,6 @@ type QuoteProvider interface {
 }
 
 type EncodedRequest struct {
-	body       map[string]any
 	wire       []byte
 	hash       string
 	betaHeader string
@@ -70,26 +69,29 @@ type EncodedRequest struct {
 
 func (e *EncodedRequest) Wire() []byte { return slices.Clone(e.wire) }
 
-func (e *EncodedRequest) Body() map[string]any { return e.body }
+func (e *EncodedRequest) Body() (map[string]any, error) {
+	var body map[string]any
+	if err := serdejson.UnmarshalString(string(e.wire), &body); err != nil {
+		return nil, err
+	}
+	return body, nil
+}
 
 func (e *EncodedRequest) Hash() string { return e.hash }
 
 func (e *EncodedRequest) BetaHeader() string { return e.betaHeader }
 
-func (e EncodedRequest) String() string {
+func (e *EncodedRequest) String() string {
 	return fmt.Sprintf("EncodedRequest { wire_len: %d, hash: %s, beta_header_len: %d }", len(e.wire), SafeLabel(e.hash), len(e.betaHeader))
 }
 
-func (e EncodedRequest) GoString() string { return "core." + e.String() }
+func (e *EncodedRequest) GoString() string { return "core." + e.String() }
 
-func (e EncodedRequest) LogValue() slog.Value { return slog.StringValue(e.String()) }
+func (e *EncodedRequest) LogValue() slog.Value { return slog.StringValue(e.String()) }
 
 type RequestEnvelope struct {
-	options          Options
-	system           any
-	messages         []Message
-	encoded          *EncodedRequest
-	previousResponse *Response
+	options Options
+	encoded *EncodedRequest
 }
 
 func NewRequestEnvelope(options Options, system any, messages []Message) (*RequestEnvelope, error) {
@@ -99,18 +101,14 @@ func NewRequestEnvelope(options Options, system any, messages []Message) (*Reque
 	if len(messages) == 0 {
 		return nil, &QuoteError{Kind: QuoteInvalidRequest}
 	}
-	body := Request(options, system, messages)
-	wire, err := serdejson.MarshalSorted(body)
+	wire, err := serdejson.MarshalSorted(Request(options, system, messages))
 	if err != nil {
 		return nil, &QuoteError{Kind: QuoteInvalidRequest}
 	}
 	sum := sha256.Sum256(wire)
 	return &RequestEnvelope{
-		options:  options,
-		system:   system,
-		messages: messages,
+		options: options,
 		encoded: &EncodedRequest{
-			body:       body,
 			wire:       wire,
 			hash:       hex.EncodeToString(sum[:]),
 			betaHeader: BetaHeader(options, messages),
@@ -122,17 +120,13 @@ func (r *RequestEnvelope) Encoded() *EncodedRequest { return r.encoded }
 
 func (r *RequestEnvelope) Wire() []byte { return r.encoded.Wire() }
 
-func (r *RequestEnvelope) Body() map[string]any { return r.encoded.Body() }
+func (r *RequestEnvelope) Body() (map[string]any, error) { return r.encoded.Body() }
 
 func (r *RequestEnvelope) BetaHeader() string { return r.encoded.BetaHeader() }
 
 func (r *RequestEnvelope) Hash() string { return r.encoded.Hash() }
 
 func (r *RequestEnvelope) Options() Options { return r.options }
-
-func (r *RequestEnvelope) System() any { return r.system }
-
-func (r *RequestEnvelope) Messages() []Message { return slices.Clone(r.messages) }
 
 func (r *RequestEnvelope) Model() string { return r.options.Model }
 
@@ -143,24 +137,14 @@ func (r *RequestEnvelope) Speed() string {
 	return "standard"
 }
 
-func (r *RequestEnvelope) PreviousResponse() *Response { return r.previousResponse }
-
-func (r *RequestEnvelope) SetPreviousResponse(prev *Response) { r.previousResponse = prev }
-
-func (r *RequestEnvelope) WithPreviousResponse(prev *Response) *RequestEnvelope {
-	next := *r
-	next.previousResponse = prev
-	return &next
+func (r *RequestEnvelope) String() string {
+	return fmt.Sprintf("RequestEnvelope { model: %s, speed: %s, wire_len: %d, hash: %s }",
+		SafeLabel(r.options.Model), r.Speed(), len(r.encoded.wire), SafeLabel(r.encoded.hash))
 }
 
-func (r RequestEnvelope) String() string {
-	return fmt.Sprintf("RequestEnvelope { model: %s, speed: %s, messages: %d, wire_len: %d, hash: %s }",
-		SafeLabel(r.options.Model), r.Speed(), len(r.messages), len(r.encoded.wire), SafeLabel(r.encoded.hash))
-}
+func (r *RequestEnvelope) GoString() string { return "core." + r.String() }
 
-func (r RequestEnvelope) GoString() string { return "core." + r.String() }
-
-func (r RequestEnvelope) LogValue() slog.Value { return slog.StringValue(r.String()) }
+func (r *RequestEnvelope) LogValue() slog.Value { return slog.StringValue(r.String()) }
 
 func RequestEnvelopeOf(request QuotedRequest) (*RequestEnvelope, error) {
 	env, ok := request.(*RequestEnvelope)
