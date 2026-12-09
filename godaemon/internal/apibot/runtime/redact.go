@@ -1,0 +1,142 @@
+package runtime
+
+import (
+	"fmt"
+	"log/slog"
+)
+
+func (p FullKey) String() string { return "FullKey { ids: 3 }" }
+
+func (p FullKey) GoString() string { return "runtime." + p.String() }
+
+func (p FullKey) LogValue() slog.Value { return slog.StringValue(p.String()) }
+
+func (p RunKey) String() string { return "RunKey { ids: 2 }" }
+
+func (p RunKey) GoString() string { return "runtime." + p.String() }
+
+func (p RunKey) LogValue() slog.Value { return slog.StringValue(p.String()) }
+
+func (s JoinState) String() string { return fmt.Sprintf("JoinState { kind: %d }", s.kind) }
+
+func (s JoinState) GoString() string { return "runtime." + s.String() }
+
+func (s JoinState) LogValue() slog.Value { return slog.StringValue(s.String()) }
+
+func (p Finalized) String() string { return fmt.Sprintf("Finalized { revision: %d }", p.Revision) }
+
+func (p Finalized) GoString() string { return "runtime." + p.String() }
+
+func (p Finalized) LogValue() slog.Value { return slog.StringValue(p.String()) }
+
+func (p SessionCursor) String() string {
+	return fmt.Sprintf("SessionCursor { revision: %d }", p.Revision)
+}
+
+func (p SessionCursor) GoString() string { return "runtime." + p.String() }
+
+func (p SessionCursor) LogValue() slog.Value { return slog.StringValue(p.String()) }
+
+func (p StopEvidence) String() string {
+	return fmt.Sprintf("StopEvidence { no_live_runner: %t }", p.NoLiveRunner)
+}
+
+func (p StopEvidence) GoString() string { return "runtime." + p.String() }
+
+func (p StopEvidence) LogValue() slog.Value { return slog.StringValue(p.String()) }
+
+func (p StopProof) String() string {
+	return fmt.Sprintf("StopProof { no_live_runner: %t }", p.Evidence.NoLiveRunner)
+}
+
+func (p StopProof) GoString() string { return "runtime." + p.String() }
+
+func (p StopProof) LogValue() slog.Value { return slog.StringValue(p.String()) }
+
+func (p RetireCandidate) String() string {
+	return fmt.Sprintf("RetireCandidate { generation: %d, revision: %d }", p.Generation, p.Revision)
+}
+
+func (p RetireCandidate) GoString() string { return "runtime." + p.String() }
+
+func (p RetireCandidate) LogValue() slog.Value { return slog.StringValue(p.String()) }
+
+func (p PriorRef) String() string { return fmt.Sprintf("PriorRef { proof: %t }", p.Proof != nil) }
+
+func (p PriorRef) GoString() string { return "runtime." + p.String() }
+
+func (p PriorRef) LogValue() slog.Value { return slog.StringValue(p.String()) }
+
+func (p RunSpec) String() string { return fmt.Sprintf("RunSpec { prior: %t }", p.Prior != nil) }
+
+func (p RunSpec) GoString() string { return "runtime." + p.String() }
+
+func (p RunSpec) LogValue() slog.Value { return slog.StringValue(p.String()) }
+
+func (p Installed) String() string { return fmt.Sprintf("Installed { live: %t }", p.Cancel != nil) }
+
+func (p Installed) GoString() string { return "runtime." + p.String() }
+
+func (p Installed) LogValue() slog.Value { return slog.StringValue(p.String()) }
+
+func (p RunnerOutcome) String() string {
+	return fmt.Sprintf("RunnerOutcome { deadline_elapsed: %t }", p.DeadlineElapsed)
+}
+
+func (p RunnerOutcome) GoString() string { return "runtime." + p.String() }
+
+func (p RunnerOutcome) LogValue() slog.Value { return slog.StringValue(p.String()) }
+
+func (p TakenNotes) String() string {
+	return fmt.Sprintf("TakenNotes { failure: %t, cap: %t, time_limit: %t }", p.FailReason != nil, p.CapReached != nil, p.TimeLimited != nil)
+}
+
+func (p TakenNotes) GoString() string { return "runtime." + p.String() }
+
+func (p TakenNotes) LogValue() slog.Value { return slog.StringValue(p.String()) }
+
+func (p Guard) String() string { return fmt.Sprintf("Guard { held: %t }", p.release != nil) }
+
+func (p Guard) GoString() string { return "runtime." + p.String() }
+
+func (p Guard) LogValue() slog.Value { return slog.StringValue(p.String()) }
+
+func (p Config) String() string { return fmt.Sprintf("Config { store: %t }", p.Store != nil) }
+
+func (p Config) GoString() string { return "runtime." + p.String() }
+
+func (p Config) LogValue() slog.Value { return slog.StringValue(p.String()) }
+
+func (g ExplicitRetireGuard) String() string { return "ExplicitRetireGuard { held: true }" }
+
+func (g ExplicitRetireGuard) GoString() string { return "runtime.ExplicitRetireGuard(<private>)" }
+
+func (g ExplicitRetireGuard) LogValue() slog.Value { return slog.StringValue(g.String()) }
+
+func (g StartupGuard) String() string { return "StartupGuard { held: true }" }
+
+func (g StartupGuard) GoString() string { return "runtime.StartupGuard(<private>)" }
+
+func (g StartupGuard) LogValue() slog.Value { return slog.StringValue(g.String()) }
+
+func (r *Runtime) String() string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return fmt.Sprintf("Runtime { controls: %d, sessions: %d }", len(r.controls), len(r.sessions))
+}
+
+func (r *Runtime) GoString() string { return "runtime." + r.String() }
+
+func (r *Runtime) LogValue() slog.Value { return slog.StringValue(r.String()) }
+
+func (g *StartupGate) String() string { return fmt.Sprintf("StartupGate { ready: %t }", g.Ready()) }
+
+func (g *StartupGate) GoString() string { return "runtime." + g.String() }
+
+func (g *StartupGate) LogValue() slog.Value { return slog.StringValue(g.String()) }
+
+func (a APIBots) String() string { return "APIBots(<runtime>)" }
+
+func (a APIBots) GoString() string { return "runtime.APIBots(<runtime>)" }
+
+func (a APIBots) LogValue() slog.Value { return slog.StringValue("APIBots(<runtime>)") }

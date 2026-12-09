@@ -34,6 +34,8 @@ func (e RegistryError) String() string {
 		return "ChannelClosedEarly"
 	case errJoinFailed:
 		return "JoinFailed"
+	case errIdentityMismatch:
+		return "IdentityMismatch"
 	default:
 		return "RegistryError::Unknown"
 	}
