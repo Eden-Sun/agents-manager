@@ -1773,3 +1773,14 @@ SQL 守門：`TestTransitionSQLMatchesTheRustStoreVerbatim` 逐字比對 Rust �
 | `ConfigChangeHooks::audit_*`（daemon `config_audit`） | — | 未移植：同上 |
 - **接線約束**：寫檔前必須先以（合併後的樹、`latest`、`before`）呼叫 `undoEnsureNoNewDuplicates`，順序對齊 Rust `ensure_no_new_duplicates`；先寫檔再檢查會留下已造成重複的設定。
 - **路徑展開**：`ProjectedPath` 只展開 `~`、`~/`（同 Rust `canonical_path`）；`$HOME/…`、`${HOME}/…` 原樣送去 canonicalize，解不開就回原字串。
+
+## P3 主機連線（P3-5b 第一、二段，`internal/hosts`、`internal/hosts/mgr`）
+
+- `hosts.SSHArgs`：每條 ssh 共用的參數（BatchMode、ServerAlive、`-p`、使用者的 `ssh_opts`、ConnectTimeout 放在後面讓使用者的值蓋得過）；`hostexec` 的遠端指令改用它，不各自寫。
+- `hosts.RemoteSessionScript`：遠端 herdr session 啟動腳本，與 `hosts.rs` 的 `remote_session_script` 位元組一致（測試直接讀 Rust 原始碼比對）；`ParseRemoteSession` 解析 `AM_*` 輸出。
+- 控制目錄 `hosts.ShortDir`（`/tmp/agents-manager-<uid>[-slug]`）與 `EnsurePrivateDir`（自己的 0700 真目錄，拒絕符號連結與他人權限）；非 unix 為 fail-closed 的 stub，ssh master 在該平台不可用。
+- `hosts/mgr.Manager`：權威交給 `hostauth`（世代、fence、Apply／Remove／Reconnect），這裡只管連線生命週期：每台一個 supervisor（退避 1s→30s）、`ssh -N -M` master（ExitOnForwardFailure、StreamLocalBindUnlink、`-L` 轉發到 `ShortDir/<name>.sock`）、herdr 經 relay 的 ping、斷線偵測（master 結束或 ping 失敗）。
+- 換設定、移除、重連一律先在 `hostauth` 作廢舊世代，再停舊 supervisor 與 master，最後才起新的；舊 supervisor 不再 kill master（ctl 路徑同名，會誤殺新 master）。
+- Hooks：`IsSharedHost`、`HostChanged`、`HostConnected`（post-connect，ctx 於斷線時取消）、`ForgetHostObservations`、`HostRemoved`、`SetLocalHerdrConnected`；app 層接線屬後續段。
+- 未移植（後續段）：`sh_local` 本機行程、`remote_canonical_dir`、`host_baseline_auto`、`/hosts/*` CRUD 路由與 bot scope 登記、`herdr_version` app 層、`ssh_put`／`ssh_stream` 等 HostConn 其餘遠端 I/O（由 `hostexec` 的 WritePrivateFile／Exec 承接）。
+- 對照表：`reports/go-p3-5b-test-mapping.tsv`。

@@ -1,0 +1,319 @@
+//go:build unix
+
+package mgr
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"net"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/herdr"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/hosts"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
+)
+
+const fakeSSH = `#!/bin/sh
+fwd=""
+prev=""
+for a in "$@"; do
+  if [ "$prev" = "-L" ]; then fwd="$a"; fi
+  prev="$a"
+done
+case " $* " in
+  *" -N "*)
+    AM_MGR_HELPER=master AM_MGR_FWD="$fwd" exec "$AM_MGR_TEST_BIN" -test.run='^TestMgrHelperSSHMaster$' ;;
+esac
+case "$*" in
+  *"-O "*) exit 0 ;;
+  *"/bin/sh -s"*)
+    cat >/dev/null
+    if [ -n "$AM_MGR_SESSION_FAIL" ]; then echo "herdr missing" >&2; exit 255; fi
+    printf 'AM_HOME=/home/u\nAM_SSH_CONNECTION=100.64.0.9 50000 100.64.0.2 22\nAM_MODE=test\nAM_SOCK=%s\nAM_OK=1\n' "$AM_MGR_REMOTE_SOCK"
+    exit 0 ;;
+esac
+exit 255
+`
+
+func TestMgrHelperSSHMaster(t *testing.T) {
+	if os.Getenv("AM_MGR_HELPER") != "master" {
+		t.Skip("helper process only")
+	}
+	local, _, _ := strings.Cut(os.Getenv("AM_MGR_FWD"), ":")
+	_ = os.Remove(local)
+	ln, err := net.Listen("unix", local)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for {
+		conn, err := ln.Accept()
+		if err != nil {
+			return
+		}
+		go servePing(conn)
+	}
+}
+
+func servePing(conn net.Conn) {
+	defer conn.Close()
+	line, err := bufio.NewReader(conn).ReadString('\n')
+	if err != nil {
+		return
+	}
+	var req struct {
+		ID string `json:"id"`
+	}
+	if json.Unmarshal([]byte(line), &req) != nil {
+		return
+	}
+	b, _ := json.Marshal(map[string]any{"id": req.ID, "result": map[string]any{"version": "0.9.1", "protocol": 22}})
+	_, _ = conn.Write(append(b, '\n'))
+}
+
+type recorder struct {
+	mu        sync.Mutex
+	changed   int
+	connected int
+	forgot    int
+	removed   int
+	local     []bool
+}
+
+func (r *recorder) IsSharedHost(context.Context, string) bool { return false }
+func (r *recorder) HostChanged(context.Context, ports.HostFence) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.changed++
+}
+func (r *recorder) HostConnected(ctx context.Context, _ string) {
+	r.mu.Lock()
+	r.connected++
+	r.mu.Unlock()
+	<-ctx.Done()
+}
+func (r *recorder) ForgetHostObservations(context.Context, string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.forgot++
+}
+func (r *recorder) HostRemoved(context.Context, string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.removed++
+}
+func (r *recorder) SetLocalHerdrConnected(ok bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.local = append(r.local, ok)
+}
+
+func (r *recorder) count(f func(*recorder) int) int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return f(r)
+}
+
+func serveLocalPing(t *testing.T) string {
+	t.Helper()
+	dir, err := os.MkdirTemp("", "mgrl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(dir) })
+	sock := filepath.Join(dir, "local.sock")
+	ln, err := net.Listen("unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { ln.Close() })
+	go func() {
+		for {
+			conn, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			go servePing(conn)
+		}
+	}()
+	return sock
+}
+
+func newTestManager(t *testing.T, sessionFail bool, local string) (*Manager, *recorder) {
+	t.Helper()
+	bin := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "ssh"), []byte(fakeSSH), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("AM_MGR_TEST_BIN", os.Args[0])
+	t.Setenv("AM_MGR_REMOTE_SOCK", "/home/u/.config/herdr/sessions/s/herdr.sock")
+	if sessionFail {
+		t.Setenv("AM_MGR_SESSION_FAIL", "1")
+	} else {
+		t.Setenv("AM_MGR_SESSION_FAIL", "")
+	}
+	slug := "t" + strconv.FormatInt(time.Now().UnixNano()%1000000007, 36)
+	rec := &recorder{}
+	m := New(Config{
+		LocalHome: t.TempDir(),
+		Local:     herdr.NewClient(local),
+		Slug:      slug,
+		HasSlug:   true,
+		Hooks:     rec,
+		Timing:    Timing{PingInterval: time.Hour, BackoffMin: 50 * time.Millisecond, BackoffMax: 100 * time.Millisecond, MasterUpTimeout: 5 * time.Second},
+	})
+	t.Cleanup(func() {
+		m.Shutdown()
+		os.RemoveAll(hosts.ShortDir(slug, true))
+	})
+	return m, rec
+}
+
+func gpuCfg() hosts.HostCfg {
+	return hosts.HostCfg{Name: "gpu", SSH: "gpu.invalid", SSHPort: 22, HerdrSession: "s"}
+}
+
+func waitFor(t *testing.T, what string, ok func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for !ok() {
+		if time.Now().After(deadline) {
+			t.Fatalf("timed out waiting for %s", what)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+func TestApplyConnectsThroughTheMasterAndPublishes(t *testing.T) {
+	m, rec := newTestManager(t, false, serveLocalPing(t))
+	m.Apply([]hosts.HostCfg{gpuCfg()})
+	waitFor(t, "connected", func() bool {
+		st, ok := m.StatusOf("gpu")
+		return ok && st.Connected
+	})
+	if m.Client("gpu") == nil {
+		t.Fatal("connected host must expose its herdr client")
+	}
+	waitFor(t, "post-connect hook", func() bool { return rec.count(func(r *recorder) int { return r.connected }) == 1 })
+	if rec.count(func(r *recorder) int { return r.changed }) == 0 {
+		t.Fatal("host_changed must be published on connect")
+	}
+}
+
+func TestAFailedSessionReportsTheErrorAndKeepsRetrying(t *testing.T) {
+	m, _ := newTestManager(t, true, serveLocalPing(t))
+	m.Apply([]hosts.HostCfg{gpuCfg()})
+	waitFor(t, "error", func() bool {
+		st, ok := m.StatusOf("gpu")
+		return ok && strings.Contains(st.Error, "herdr missing")
+	})
+	st, _ := m.StatusOf("gpu")
+	if st.Connected || st.DisconnectedSince == "" {
+		t.Fatalf("status = %+v", st)
+	}
+}
+
+func TestRemoveStopsTheRunAndFiresHostRemoved(t *testing.T) {
+	m, rec := newTestManager(t, false, serveLocalPing(t))
+	m.Apply([]hosts.HostCfg{gpuCfg()})
+	waitFor(t, "connected", func() bool {
+		st, _ := m.StatusOf("gpu")
+		return st.Connected
+	})
+	if !m.Remove("gpu") {
+		t.Fatal("remove must report success")
+	}
+	if rec.count(func(r *recorder) int { return r.removed }) != 1 {
+		t.Fatal("host_removed must fire once")
+	}
+	if _, ok := m.StatusOf("gpu"); ok || m.Client("gpu") != nil {
+		t.Fatal("removed host must have no run and no client")
+	}
+	if _, err := os.Stat(m.ctlPath("gpu")); err == nil {
+		t.Fatal("removing must tear the ssh master down")
+	}
+}
+
+func TestChangingAHostRetiresTheOldFenceAndForgetsItsObservations(t *testing.T) {
+	m, rec := newTestManager(t, false, serveLocalPing(t))
+	m.Apply([]hosts.HostCfg{gpuCfg()})
+	old, err := m.Authority().Fence(context.Background(), "gpu")
+	if err != nil || old == nil {
+		t.Fatalf("fence: %v %v", old, err)
+	}
+	changed := gpuCfg()
+	changed.SSH = "gpu2.invalid"
+	if got := m.Apply([]hosts.HostCfg{changed}); len(got) != 1 || got[0] != "gpu" {
+		t.Fatalf("changed = %v", got)
+	}
+	if rec.count(func(r *recorder) int { return r.forgot }) != 1 {
+		t.Fatal("replacing a host must forget what was observed through the old connection")
+	}
+	if ok, _ := m.Authority().IsCurrent(context.Background(), *old); ok {
+		t.Fatal("old fence must not stay current after the host was repointed")
+	}
+}
+
+func TestReconnectBumpsTheGenerationAndStalesTheOldFence(t *testing.T) {
+	m, _ := newTestManager(t, false, serveLocalPing(t))
+	m.Apply([]hosts.HostCfg{gpuCfg()})
+	waitFor(t, "connected", func() bool {
+		st, _ := m.StatusOf("gpu")
+		return st.Connected
+	})
+	old, err := m.Authority().Fence(context.Background(), "gpu")
+	if err != nil || old == nil {
+		t.Fatalf("fence: %v %v", old, err)
+	}
+	connected, errMsg, ok := m.Reconnect(context.Background(), "gpu")
+	if !ok || !connected {
+		t.Fatalf("reconnect: connected=%v err=%q ok=%v", connected, errMsg, ok)
+	}
+	if cur, _ := m.Authority().IsCurrent(context.Background(), *old); cur {
+		t.Fatal("reconnect must stale the old generation")
+	}
+}
+
+func TestLocalReconnectReportsALocalPingFailure(t *testing.T) {
+	m, rec := newTestManager(t, false, filepath.Join(t.TempDir(), "missing.sock"))
+	connected, errMsg, ok := m.Reconnect(context.Background(), "local")
+	if !ok || connected || errMsg != "local herdr ping failed" {
+		t.Fatalf("connected=%v err=%q ok=%v", connected, errMsg, ok)
+	}
+	if rec.count(func(r *recorder) int { return len(r.local) }) != 1 {
+		t.Fatal("local reconnect must report the herdr state once")
+	}
+}
+
+func TestControlForwardNeedsAMasterExceptForCancel(t *testing.T) {
+	m, _ := newTestManager(t, false, serveLocalPing(t))
+	m.Apply([]hosts.HostCfg{gpuCfg()})
+	if err := m.ControlForward(context.Background(), "gpu", "forward", 1, 2); err == nil || !strings.Contains(err.Error(), "has no SSH master") {
+		t.Fatalf("forward without master: %v", err)
+	}
+	if err := m.ControlForward(context.Background(), "gpu", "cancel", 1, 2); err != nil {
+		t.Fatalf("cancel without master must succeed: %v", err)
+	}
+}
+
+func TestAHostsEntryNamedLocalNeverReplacesTheLocalConnection(t *testing.T) {
+	m, _ := newTestManager(t, false, serveLocalPing(t))
+	before, _ := m.Authority().Fence(context.Background(), hosts.LocalHost)
+	if got := m.Apply([]hosts.HostCfg{{Name: hosts.LocalHost, SSH: "x.invalid", HerdrSession: "s", SSHPort: 22}}); len(got) != 0 {
+		t.Fatalf("changed = %v", got)
+	}
+	after, _ := m.Authority().Fence(context.Background(), hosts.LocalHost)
+	if before == nil || after == nil || before.Generation != after.Generation {
+		t.Fatal("local generation must not change")
+	}
+	if m.Client(hosts.LocalHost) == nil {
+		t.Fatal("local client must survive")
+	}
+}
