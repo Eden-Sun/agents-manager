@@ -349,3 +349,16 @@ func TestTheSameRequestIDWithDifferentContentIsRefusedNotSwallowed(t *testing.T)
 		t.Fatal("附件不同也是不同內容")
 	}
 }
+
+func TestAPresentButBlankOrNonUTF8BotIDIsRefusedNotTreatedAsAbsent(t *testing.T) {
+	s, ctx := flowStore(t)
+	for _, raw := range []string{"", "   "} {
+		id := raw
+		if _, err := verifiedBotID(ctx, s, Proof{BotIDHeader: &id, TokenHeader: ptr("tok-w1")}); err == nil {
+			t.Fatalf("X-AM-Bot-Id %q 有帶但空白：要 403，不能當成沒宣告身份", raw)
+		}
+	}
+	if id, err := verifiedBotID(ctx, s, Proof{}); err != nil || id != nil {
+		t.Fatalf("沒帶 X-AM-Bot-Id 才是使用者：%v %v", id, err)
+	}
+}

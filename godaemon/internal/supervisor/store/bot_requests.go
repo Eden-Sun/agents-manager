@@ -9,8 +9,6 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 )
 
-const OwnerExpr = "COALESCE(claimed_by, role)"
-
 const (
 	selectOpenRequestAt = `SELECT created_at FROM supervisor_inbox
           WHERE supervisor_id=? AND kind='bot_request' AND state IN ('pending','delivered') AND bot_id=?
@@ -44,8 +42,8 @@ func OpenRequestCreatedAt(ctx context.Context, q db.CoreConn, supervisorID, botI
 	return optionalString(ctx, q, selectOpenRequestAt, supervisorID, botID, fingerprint, since)
 }
 
-func QuietInboxEventMatches(ctx context.Context, q db.CoreConn, owner, supervisorID, replyTo, from, toBot string, sender *string) (int64, error) {
-	stmt := strings.ReplaceAll(countQuietInboxEvent, "{owner}", owner)
+func QuietInboxEventMatches(ctx context.Context, q db.CoreConn, supervisorID, replyTo, from, toBot string, sender *string) (int64, error) {
+	stmt := strings.ReplaceAll(countQuietInboxEvent, "{owner}", ownerExpr)
 	return selectIntTx(ctx, q, stmt, supervisorID, replyTo, from, from, toBot, sender, sender)
 }
 
