@@ -951,3 +951,23 @@ func TestAQuotaStopFailureWhoseHostCannotBeReadFailsAndHoldsTheQueue(t *testing.
 		t.Fatal("the retry records the limit and closes the turn", e.status("t1"), e.log.all())
 	}
 }
+
+func TestAStatusLineWhoseHostCannotBeReadIsDroppedNotWrittenToTheLocalKey(t *testing.T) {
+	e := setup(t)
+	e.turn("t1", "rc", "cc", "web", "x")
+	line := body(t, "c", "claude", `{"hook_event_name":"StatusLine","rate_limits":{"five_hour":{"used_percentage":3.0,"resets_at":4102444800}}}`)
+	e.sql("ALTER TABLE projects RENAME TO projects_unreadable")
+	if err := e.p.Process(ctx, line); err == nil {
+		t.Fatal("an unreadable host must drop the reading and fail, not write it to the local key")
+	}
+	e.sql("ALTER TABLE projects_unreadable RENAME TO projects")
+	if e.count("quota claude") != 0 {
+		t.Fatal(e.log.all())
+	}
+	if err := e.p.Process(ctx, line); err != nil {
+		t.Fatal(err)
+	}
+	if e.count("quota claude") != 1 {
+		t.Fatal("a readable host takes the reading on the next redraw", e.log.all())
+	}
+}
