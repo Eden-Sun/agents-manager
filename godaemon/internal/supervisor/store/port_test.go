@@ -374,3 +374,13 @@ func TestReRequestingSupersedesAnExpiredPendingApproval(t *testing.T) {
 		t.Fatalf("superseded request's approval_requested must be handled, got %s", state)
 	}
 }
+
+func TestLiveBotsSQLMatchesTheRustDBVerbatim(t *testing.T) {
+	src, err := os.ReadFile("../../../../crates/am-base/src/db.rs")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(collapse(string(src)), collapse(selectLiveBots)) {
+		t.Errorf("selectLiveBots is not the am-base live_bots text verbatim: %s", selectLiveBots)
+	}
+}
