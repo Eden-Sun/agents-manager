@@ -80,6 +80,9 @@ func sandboxArgs(expected, command string) []string {
 }
 
 func (p *Port) ExecSandboxed(ctx context.Context, spec ports.SandboxSpec) (ports.ExecResult, error) {
+	if err := spec.Validate(); err != nil {
+		return ports.ExecResult{}, err
+	}
 	if st, err := os.Stat(bwrapPath); err != nil || !st.Mode().IsRegular() {
 		return ports.ExecResult{}, ports.NewPortError(ports.PortUnavailable, "bash isolation unavailable")
 	}
@@ -167,10 +170,10 @@ func (p *Port) ExecSandboxed(ctx context.Context, spec ports.SandboxSpec) (ports
 		return res, ports.NewPortError(ports.PortFailed, "command output limit exceeded")
 	}
 	if !exited {
-		if ctx.Err() != nil {
-			return res, ctx.Err()
+		if errors.Is(ctx.Err(), context.Canceled) {
+			return res, ports.NewPortErrorCause(ports.PortUnavailable, "cancelled", ctx.Err())
 		}
-		return res, context.DeadlineExceeded
+		return res, ports.NewPortErrorCause(ports.PortUnavailable, "command timed out", context.DeadlineExceeded)
 	}
 	if waitErr != nil {
 		var ee *exec.ExitError

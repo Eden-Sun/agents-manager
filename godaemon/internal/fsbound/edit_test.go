@@ -226,3 +226,24 @@ func TestEditDescriptorsAreCloexec(t *testing.T) {
 		}
 	}
 }
+
+func TestEditReplaceContentTruncatesStaleTail(t *testing.T) {
+	dir, root := editRoot(t)
+	path := filepath.Join(dir, "f.txt")
+	mustWrite(t, path, "a much longer original body that must not survive")
+	for _, next := range []string{"short", "", "replacement with more bytes than before, the old tail is long gone"} {
+		f, err := OpenEditTarget(root, []string{"f.txt"}, EditWrite, 1<<20)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := ReplaceContent(f, []byte(next)); err != nil {
+			f.Close()
+			t.Fatal(err)
+		}
+		f.Close()
+		got, err := os.ReadFile(path)
+		if err != nil || string(got) != next {
+			t.Fatalf("after replace %q: file = %q, %v", next, got, err)
+		}
+	}
+}

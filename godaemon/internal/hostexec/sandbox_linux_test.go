@@ -102,7 +102,8 @@ func TestSandboxTimeoutKillsDescendantsPromptly(t *testing.T) {
 	requireBwrap(t, p)
 	start := time.Now()
 	_, err := p.ExecSandboxed(context.Background(), sandboxSpec(t, dir, "(sleep 2; printf late > /workspace/late) & sleep 30", 300*time.Millisecond, 1024))
-	if !errors.Is(err, context.DeadlineExceeded) || time.Since(start) > 5*time.Second {
+	var pe *ports.PortError
+	if !errors.Is(err, context.DeadlineExceeded) || !errors.As(err, &pe) || pe.Kind != ports.PortUnavailable || time.Since(start) > 5*time.Second {
 		t.Fatalf("timeout: %v after %v", err, time.Since(start))
 	}
 	time.Sleep(3 * time.Second)
@@ -153,8 +154,31 @@ func TestSandboxExitStatusAndCancellation(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	time.AfterFunc(200*time.Millisecond, cancel)
 	_, err = p.ExecSandboxed(ctx, sandboxSpec(t, dir, "sleep 30", 10*time.Second, 1024))
-	if !errors.Is(err, context.Canceled) {
+	var pe *ports.PortError
+	if !errors.Is(err, context.Canceled) || !errors.As(err, &pe) || pe.Kind != ports.PortUnavailable {
 		t.Fatalf("cancel: %v", err)
+	}
+}
+
+func TestSandboxRejectsLimitsOutsideRustBounds(t *testing.T) {
+	p := New(Config{})
+	dir := t.TempDir()
+	cases := []struct {
+		name    string
+		timeout time.Duration
+		out     int
+	}{
+		{"zero timeout", 0, 1024},
+		{"timeout over 300s", 301 * time.Second, 1024},
+		{"zero output", time.Second, 0},
+		{"output over 1 MiB", time.Second, 1024*1024 + 1},
+	}
+	for _, c := range cases {
+		_, err := p.ExecSandboxed(context.Background(), sandboxSpec(t, dir, "true", c.timeout, c.out))
+		var pe *ports.PortError
+		if !errors.As(err, &pe) || pe.Kind != ports.PortInvalidInput || pe.Message != "invalid command limits" {
+			t.Fatalf("%s: %v", c.name, err)
+		}
 	}
 }
 

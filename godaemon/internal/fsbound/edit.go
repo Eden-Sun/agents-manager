@@ -62,6 +62,16 @@ func OpenEditTarget(root *os.File, parts []string, mode EditMode, maxBytes int64
 	return checkEditTarget(os.NewFile(uintptr(nfd), name), mode != EditRead, maxBytes)
 }
 
+func ReplaceContent(f *os.File, data []byte) error {
+	if _, err := f.WriteAt(data, 0); err != nil {
+		return err
+	}
+	if err := f.Truncate(int64(len(data))); err != nil {
+		return err
+	}
+	return f.Sync()
+}
+
 func checkEditTarget(f *os.File, write bool, maxBytes int64) (*os.File, error) {
 	var st unix.Stat_t
 	if err := unix.Fstat(FdOf(f), &st); err != nil {
