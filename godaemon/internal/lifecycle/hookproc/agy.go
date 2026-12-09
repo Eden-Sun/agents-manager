@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/agy/statusline"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/delivertext"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/agyinsert"
@@ -186,6 +187,15 @@ func firedBefore(fired, sent *string) bool {
 	f, ok1 := rstime.ParseRFC3339(*fired)
 	s, ok2 := rstime.ParseRFC3339(*sent)
 	return ok1 && ok2 && f.Add(hookrecv.ResendClockSkew).Compare(s) < 0
+}
+
+func (p *Processor) adoptStatuslineModel(ctx context.Context, run db.Run, bot db.Bot, payload any) (bool, error) {
+	seen, ok := statusline.ModelSlugFromStatusline(payload)
+	if !ok || bot.ManagedBy == "child" || run.RuntimeModel == nil || *run.RuntimeModel == seen {
+		return false, nil
+	}
+	n, err := p.exec(ctx, "UPDATE runs SET runtime_model = ? WHERE id = ?", seen, run.ID)
+	return n > 0, err
 }
 
 func isPreInvocation(payload any) bool {
