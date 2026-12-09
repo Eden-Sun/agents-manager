@@ -1347,9 +1347,9 @@ SQL 在 `internal/db/receipt.go`（逐字對齊 Rust 的 `owner_on` 與各查詢
 - `store_tests/persona_migration_tests.rs::first_upgrade_preserves_custom_bot_persona_and_embedded_baseline` → `TestFirstUpgradePreservesCustomBotPersonaAndEmbeddedBaseline`（`SeedPersonaFrom` 的 `legacy_bot` 來源、seed hash、已有自訂文字時拒絕覆寫）。Rust 原測試先呼叫 `migrate`，Go 端 schema 由 fresh 快照給定，不移植 migrate。
 - `InboxEvent::to_json`（`store.rs:487`；審查寫成 `Supervisor::to_json`，但 `Supervisor` 沒有這支）：依賴 `supervisor_inbox` 的列與 `payload_json` 解碼，延後到 3a-4（inbox 讀取段），由 `supervisorinbox` 套件的列型別一併移植。測試的影子庫 helper `shadowStore` 放在套件內的 `_test.go`（守門禁止非測試的 `internal/testdb` 直接開 `OpenShadowRW`）。SQL 守門讀 `crates/am-supervisor/src/supervisor/store.rs` 的字面路徑（守門只認字面路徑）。
 
-## P3 看門狗與健康判斷（P3-3c 段一、段二，`internal/supervisor/health`）
+## P3 看門狗與健康判斷（P3-3c 段一至段三之二，`internal/supervisor/health`、`internal/supervisor/store`）
 
-段一、段二只移植不碰 DB、App 的純邏輯，以及單調時鐘版的到期快取與 Detector；讀寫 `supervisor_roles`、`supervisor_inbox`、`status_detail` 的部分留到後續段（見末尾）。
+段一、段二只移植不碰 DB、App 的純邏輯，以及單調時鐘版的到期快取與 Detector。段三之一把 `supervisor_roles` 讀寫移到 `internal/supervisor/store/roles.go`（SQL 逐字守門 `TestRoleSQLMatchesTheRustRolesVerbatim`）；段三之二接上 `classify` 與看門狗 tick／start／report_gave_up。其餘留到後續段（見末尾）。
 
 | Rust（`am-supervisor/src/supervisor/`） | Go | 語意與轉譯範圍 |
 |---|---|---|
@@ -1368,16 +1368,23 @@ SQL 在 `internal/db/receipt.go`（逐字對齊 Rust 的 `owner_on` 與各查詢
 | `incidents::Observation`、`Thresholds`、`Detector::plan_at`、`Probed` | `Observation`、`Key`、`Thresholds`、`NewThresholds`、`Detector.Plan`、`IncidentPlan`、`Probed` | 牆鐘秒與單調時鐘（`ports.MonoTime`）由呼叫端傳入；持續時間取兩者較大值，與 Rust 相同；`NoteOpenFailed`／`AcknowledgeOpen` 對應 `pending_opens` |
 | `incidents::notifiable`、`stalled_cutoff`、`NEVER_STALLED_CUTOFF`、各 kind 常數 | `Notifiable`、`StalledCutoff`、`NeverStalledCutoff`、`Kind*`、`ClassifyFailureLimit`、`SpoolFoldStuckLimit`、`RoleUnavailableHoldSecs` | `StalledCutoff` 的上限為 `MaxInt64/1e9` 秒（約 292 年）。Rust 的 chrono 可算到約 ±26 萬年，兩者只在「超過 292 年」的門檻上不同（已知差異：現實設定不會落在該區間） |
 | `incidents::Thresholds::from_cfg` 的 `notify_max_attempts.max(1)` | `NewThresholds(…)` 內夾 `max(n, 1)` | 只保留夾值；讀設定檔的部分留給 config 層 |
+| `roles::get`、`set_env`、`set_runtime`、`set_desired_running`、`set_status`、`set_status_detail`、`set_watchdog`、`mark_watchdog_gave_up`、`set_notify_next`、`record_wake`、`count_duplicate`、`count_merged`、`responder_configured`、`bot_for`、`role_of_bot`、`record` | `internal/supervisor/store/roles.go`（`GetRole`、`SetRole*`、`MarkRoleWatchdogGaveUp`、`RecordRoleWake`、`CountRoleDuplicate`、`CountRoleMerged`、`ResponderConfigured`、`BotForRole`、`RoleOfBot`、`RecordRole`） | SQL 逐字在 `roles_sql.go`，守門測試讀 `crates/am-supervisor/src/supervisor/roles.rs`（已登記 `scripts/ci-rules.tsv`，含 `go`）。`get`／`set_env`／`set_runtime`／`set_desired_running`／`record_wake`／`count_*` 先 `INSERT OR IGNORE`，其餘不補列，與 Rust 相同 |
+| `roles::classify`、`repeats_recent_wake`、`repeat_backoff_kind` | `Classify(ctx, s)`、`repeatsRecentWake`、`repeatBackoffKind` | 路由沿用 `RouteEvent`；SQL 逐字守門 `TestClassifySQLMatchesTheRustRolesVerbatim`；逐筆由舊到新，前一筆寫完 `wake` 才查重複 |
+| `watchdog::tick`、`start`、`report_gave_up_as` | `WatchdogTick`、`WatchdogRuntime`（`Clock`、`Deadlines`、`Liveness`、`StartManager`、`Emit`、`Push`、`Lock`）、`ReportGaveUp`、`GaveUpManager`／`GaveUpResponder` | 注入點：`Liveness` 讀失敗回 error（Rust 是 `runs`／`turns` 表不可讀）；`Push` 是 `supervisor_inbox` 寫入的注入點，因為 DB 層禁止 DDL，無法像 Rust 的 `make_table_unreadable` 製造表故障；`start` 以 `Lock` 包住。事件 key、kind、payload 字串與 Rust 相同 |
 
 已轉譯測試：`supervisor_tests/watchdog.rs` 的純邏輯 8 條（含 `a_watchdog_deadline_remains_due_after_the_wall_clock_moves_back`）與 `supervisor_tests/health.rs` 的純測試 9 條（`the_unavailable_reasons_are_a_stable_contract`、`only_unavailable_is_grounds_for_reassigning`、`counters_do_not_make_events_only_state_does`、`a_health_transition_is_retried_until_its_inbox_write_succeeds`、`nothing_is_queued_while_the_manager_is_down…`、`a_responder_going_degraded_is_news…`、`a_responder_that_is_not_running…`、`a_responder_that_is_being_bypassed…`、`a_manager_that_was_never_up…`）。Go 另有 `TestTheWatchdogDeadlineFollowsThePortClock…`（以 `portstest.FakeClock` 驗證單調時鐘）、`TestDecideRoleReadsTheEvidenceInRustOrder`、`TestWorstKeepsUnknownAboveHealthyBelowDegraded`。
 
 incidents 的純測試 19 條（`supervisor/incidents.rs` 的 `mod tests`）：`a_huge_stalled_threshold…`、`a_role_that_is_unavailable_for_two_ticks…`、`bot_stopped_threshold_keeps…`、`a_role_probe_that_could_not_run…`、`a_broken_patrol_is_never_told…`、`each_role_gets_its_own_incident_row`、`a_failing_classifier_opens…`、`a_blip_is_not_an_incident…`、`a_condition_that_clears…`、`bot_churn_produces_nothing`、`probes_that_already_tested_age…`、`a_probe_that_could_not_run_never_resolves…`、`a_blind_pass_does_not_reset…`、`the_broken_notification_channel…`、`a_zero_or_negative_notify_budget…`，以及 `Probed`。`roles` 的 `the_routing_table_sends_bot_business…`、`ops_alert_only_changes_recipient…`。`not_knowing_outranks_healthy…` 與 `worst` 同一組斷言，併入 `TestWorstKeepsUnknownAboveHealthyBelowDegraded`。
 
+段三之二的 DB 測試（`daemon/src/supervisor_tests/watchdog.rs` 的 DB 部分）：`an_unreadable_liveness_is_not_an_outage` → `TestAnUnreadableLivenessIsNotAnOutage`（注入 liveness 錯誤）；`a_failed_inbox_write_is_retried_until_exactly_one_event_exists` → `TestAFailedInboxWriteIsRetriedUntilExactlyOneEventExists`（注入 `Push` 失敗）；`gave_up_event_key_kind_and_payload_snapshot` → `TestGaveUpEventKeyKindAndPayloadSnapshot`。另增 `TestFailedStartsOverTheStoreEndInGiveUpOnce`（五次自動啟動失敗後停止、只一則事件）與 `TestAStartThatSucceededAndThenDiedStillEndsInGiveUp`，以及 `TestClassifyRoutesAndRepeatBackoff`（同 kind／reason 的重複在 12 小時內 `wake=0`，新 reason 照常叫醒）。
+
 未移植（需要 store 或 App，後續段）：
 
-- `watchdog::tick`、`start`、`report_gave_up_as`：讀寫 `supervisors` 之外的 `supervisor_inbox`、`status_detail`、SSE。對應 `an_unreadable_liveness_is_not_an_outage`、`a_failed_inbox_write_is_retried…`、`gave_up_event_key_kind_and_payload_snapshot`。
+- `roles.rs` 的 `migrate`（Go 不持有 schema，DDL 由 Rust 擁有到 P4）；`responder_bot`（需要 `db::bot`）、`due_for`、`list_for`、`mark_delivered`、`ack`、`coalesce_patrol`（inbox 讀寫，屬 supervisorinbox 之後的段）。
 - `health::snapshot`、`queue_health_change`、`role_state`（DB 版）：對應 `role_state_reads_the_evidence…`、`role_state_also_reads_the_screen…`、`a_failed_health_inbox_insert…`、`a_request_queued_for_a_responder…`。
-- `roles.rs` 的 DB 部分（`migrate`、`classify`、`supervisor_roles` 讀寫、`count_*`、`repeats_recent_wake`）與 `incidents.rs` 的 `observe`、`sweep`、`system_health`、`note_blind`，尚未開始。
+- `watchdog::tick` 的 `manager_liveness` 實作（`runs`／`turns` 查詢）與 `start_manager`（App 內的啟動流程）由組裝端注入，尚未接線。
+- `health::snapshot`、`queue_health_change`、`role_state`（DB 版）：對應 `role_state_reads_the_evidence…`、`role_state_also_reads_the_screen…`、`a_failed_health_inbox_insert…`、`a_request_queued_for_a_responder…`。
+- `incidents.rs` 的 `observe`、`sweep`、`system_health`、`note_blind`，尚未開始。
 - 依 Rust 原始碼掃描的測試（`every_kind_written_to_the_inbox_has_its_own_routing_branch`、`the_owner_definition_lives_in_exactly_one_place`）：需要 `scripts/ci-rules.tsv` 登記來源檔，待寫入端的 Go 單一起補。
 - `incidents::the_remote_retry_schedule_is_minutes_not_seconds` 測的是 `shim_refresh::REMOTE_RETRY_WAITS`，不屬於本段，留給 shim_refresh 的單。
 
