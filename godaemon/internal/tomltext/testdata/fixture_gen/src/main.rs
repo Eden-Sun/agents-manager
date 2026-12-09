@@ -1,6 +1,8 @@
 mod merge;
 mod bin_pretty;
 mod aot;
+mod strs;
+mod strings_fixture;
 use merge::*;
 use serde_json::{json, Value as J};
 use std::collections::HashSet;
@@ -61,6 +63,8 @@ fn main() {
         ("aot_match_by_name_and_host", "[[identities]]\nname = \"x\"\nhost = \"h\"\nargs = []\n[[identities]]\nname = \"x\"\nhost = \"g\"\nargs = []\n", "[[identities]]\nname = \"x\"\nhost = \"g\"\nargs = [\"q\"]\n", vec![]),
         ("aot_reorder", "[[hosts]]\nid = \"a\"\n[[hosts]]\nid = \"b\"\n", "[[hosts]]\nid = \"b\"\n[[hosts]]\nid = \"a\"\n", vec![]),
         ("aot_inner_key_removed", "[[hosts]]\nid = \"a\"\nx = 1\n", "[[hosts]]\nid = \"a\"\n", vec![]),
+        ("judge_change_adds_missing_server_default", "[server]\nlisten = 'a'\n\n[judge]\nmodel = 'x'\n", "[server]\nlisten = \"a\"\nherdr_session = \"agents-manager\"\n\n[judge]\nmodel = \"y\"\n", vec![]),
+        ("unknown_in_server_kept", "[server]\nlisten = 'a'\nfuture_key = 1\n[server.extra]\nq = 2\n", "[server]\nlisten = \"b\"\nherdr_session = \"agents-manager\"\n", vec!["server.future_key", "server.extra", "server.extra.q"]),
         ("string_escapes_new", "a = 1\n", "a = 1\ns = \"x\\ny\\\"\"\n", vec![]),
     ];
     let merged: Vec<J> = cases
@@ -86,5 +90,5 @@ fn main() {
     let tokens: Vec<J> = values.into_iter().map(|v| json!({"token": value_token(v)})).collect();
     let pretty: Vec<J> = (0..2u8).map(|v| json!({"variant": v, "text": toml::to_string_pretty(&bin_pretty::sample(v)).unwrap()})).collect();
     let aot: Vec<J> = (0..3u8).map(|v| json!({"variant": v, "text": toml::to_string_pretty(&aot::sample(v)).unwrap()})).collect();
-    println!("{}", serde_json::to_string_pretty(&json!({"merge": merged, "values": tokens, "pretty": pretty, "aot": aot})).unwrap());
+    println!("{}", serde_json::to_string_pretty(&json!({"merge": merged, "values": tokens, "pretty": pretty, "aot": aot, "strings": strings_fixture::cases()})).unwrap());
 }

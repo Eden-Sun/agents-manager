@@ -283,6 +283,24 @@
       "unknown": []
     },
     {
+      "expected": "[server]\nlisten = 'a'\nherdr_session = \"agents-manager\"\n\n[judge]\nmodel = \"y\"\n",
+      "name": "judge_change_adds_missing_server_default",
+      "next": "[server]\nlisten = \"a\"\nherdr_session = \"agents-manager\"\n\n[judge]\nmodel = \"y\"\n",
+      "old": "[server]\nlisten = 'a'\n\n[judge]\nmodel = 'x'\n",
+      "unknown": []
+    },
+    {
+      "expected": "[server]\nlisten = \"b\"\nfuture_key = 1\nherdr_session = \"agents-manager\"\n[server.extra]\nq = 2\n",
+      "name": "unknown_in_server_kept",
+      "next": "[server]\nlisten = \"b\"\nherdr_session = \"agents-manager\"\n",
+      "old": "[server]\nlisten = 'a'\nfuture_key = 1\n[server.extra]\nq = 2\n",
+      "unknown": [
+        "server.future_key",
+        "server.extra",
+        "server.extra.q"
+      ]
+    },
+    {
       "expected": "a = 1\ns = \"x\\ny\\\"\"\n",
       "name": "string_escapes_new",
       "next": "a = 1\ns = \"x\\ny\\\"\"\n",
@@ -298,6 +316,88 @@
     {
       "text": "title = \"\"\"\nhi \"there\"\nnext\"\"\"\ncount = -3\nratio = 0.25\nwhole = 4.0\non = true\ntags = [\n    \"a\",\n    \"b'c\",\n]\nempty = []\nnums = [\n    1,\n    2,\n    3,\n]\ngrid = [\n    [1],\n    [],\n]\nnested_tags = [\n    true,\n    false,\n]\nopt = \"set\"\nnone_hosts = []\nquoted = \"it's\"\n\n[server]\nlisten = \"127.0.0.1:7788\"\nexternal = false\nflags = []\n\n[[hosts]]\nname = \"h1\"\nport = 22\n\n[[hosts]]\nname = \"h2\"\nport = 2200\nopts = [\n    \"-o\",\n    \"X=1\",\n]\n\n[outer.inner]\nx = 100000000000000000000.0\n",
       "variant": 1
+    }
+  ],
+  "strings": [
+    {
+      "input": "",
+      "token": "\"\""
+    },
+    {
+      "input": "plain",
+      "token": "\"plain\""
+    },
+    {
+      "input": "it's",
+      "token": "\"it's\""
+    },
+    {
+      "input": "say \"hi\"",
+      "token": "'say \"hi\"'"
+    },
+    {
+      "input": "back\\slash",
+      "token": "'back\\slash'"
+    },
+    {
+      "input": "a'b\"c\\d",
+      "token": "'''a'b\"c\\d'''"
+    },
+    {
+      "input": "line1\nline2",
+      "token": "\"\"\"\nline1\nline2\"\"\""
+    },
+    {
+      "input": "line\n\"q\"\n",
+      "token": "\"\"\"\nline\n\"q\"\n\"\"\""
+    },
+    {
+      "input": "\"\"\"triple",
+      "token": "'\"\"\"triple'"
+    },
+    {
+      "input": "x\n\"\"\"y",
+      "token": "'''\nx\n\"\"\"y'''"
+    },
+    {
+      "input": "x\n\"\"\"y'''z",
+      "token": "\"\"\"\nx\n\"\"\\\"y'''z\"\"\""
+    },
+    {
+      "input": "tab\there",
+      "token": "\"tab\\there\""
+    },
+    {
+      "input": "cr\r\nlf",
+      "token": "\"\"\"\ncr\\r\nlf\"\"\""
+    },
+    {
+      "input": "ctl\u0001",
+      "token": "\"ctl\\u0001\\u007F\""
+    },
+    {
+      "input": "bs\bff\f",
+      "token": "\"bs\\bff\\f\""
+    },
+    {
+      "input": "中文 規則\n`echo \"$X\"` \\n",
+      "token": "'''\n中文 規則\n`echo \"$X\"` \\n'''"
+    },
+    {
+      "input": "'''\\",
+      "token": "\"'''\\\\\""
+    },
+    {
+      "input": "a''\\b",
+      "token": "'''a''\\b'''"
+    },
+    {
+      "input": "two\"\"quotes\nx",
+      "token": "\"\"\"\ntwo\"\"quotes\nx\"\"\""
+    },
+    {
+      "input": "ends with quote\"",
+      "token": "'ends with quote\"'"
     }
   ],
   "values": [

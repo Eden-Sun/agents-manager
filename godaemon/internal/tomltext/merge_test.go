@@ -16,7 +16,7 @@ type mergeCase struct {
 }
 
 func TestMergeMatchesRustTomlEditFixture(t *testing.T) {
-	data, err := os.ReadFile("testdata/toml_edit_merge.json")
+	data, err := os.ReadFile("testdata/toml_edit_fixture.json")
 	if err != nil {
 		t.Fatal(err)
 	}

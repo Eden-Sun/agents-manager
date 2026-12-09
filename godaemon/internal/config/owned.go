@@ -2,21 +2,36 @@ package config
 
 import (
 	"fmt"
+	"reflect"
 	"strings"
 
 	"github.com/BurntSushi/toml"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/tomltext"
 )
 
-var ownedSections = map[string]bool{
-	"server":     true,
-	"identities": true,
-	"hosts":      true,
-}
+var (
+	ownedServerKeys   = map[string]bool{"listen": true, "external_access": true, "herdr_session": true, "data_dir": true, "push_subject": true}
+	ownedHostKeys     = map[string]bool{"daemon_url": true, "name": true, "ssh": true, "ssh_port": true, "ssh_opts": true, "herdr_session": true, "remote_path": true, "shared_session": true}
+	ownedIdentityKeys = map[string]bool{"name": true, "kind": true, "host": true, "env": true, "args": true}
+)
 
 func Owned(path string) bool {
-	first, _, _ := strings.Cut(path, ".")
-	return ownedSections[first]
+	parts := strings.Split(path, ".")
+	switch parts[0] {
+	case "server":
+		return len(parts) == 1 || len(parts) == 2 && ownedServerKeys[parts[1]]
+	case "hosts":
+		return len(parts) == 1 || len(parts) == 2 && ownedHostKeys[parts[1]]
+	case "identities":
+		switch {
+		case len(parts) == 1:
+			return true
+		case parts[1] == "env":
+			return len(parts) <= 3
+		}
+		return len(parts) == 2 && ownedIdentityKeys[parts[1]]
+	}
+	return false
 }
 
 type ownedDoc struct {
@@ -77,16 +92,8 @@ func renderOwned(base []byte, next Config) ([]byte, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%w: merged config does not parse: %v", ErrUnportedRewrite, err)
 	}
-	gotText, err := ownedText(got)
-	if err != nil {
-		return nil, err
-	}
-	wantText, err := ownedText(next)
-	if err != nil {
-		return nil, err
-	}
-	if gotText != wantText {
-		return nil, fmt.Errorf("%w: merged config does not match the owned sections", ErrUnportedRewrite)
+	if !reflect.DeepEqual(got, next) {
+		return nil, fmt.Errorf("%w: merged config is not the edited config", ErrUnportedRewrite)
 	}
 	return []byte(merged), nil
 }
