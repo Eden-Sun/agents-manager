@@ -1,0 +1,396 @@
+package transcript
+
+import (
+	"context"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/localfs"
+)
+
+const claudeSID = "99b1f189-867f-4f13-87d7-fb9464ef4041"
+
+func cjson(m map[string]any) string {
+	b, _ := json.Marshal(m)
+	return string(b)
+}
+
+func cUser(uuid, text string) string {
+	return cjson(map[string]any{"type": "user", "uuid": uuid, "isSidechain": false, "message": map[string]any{"role": "user", "content": text}})
+}
+
+func cAssistant(text string, stop any, tool bool) string {
+	content := []any{map[string]any{"type": "text", "text": text}}
+	if tool {
+		content = append(content, map[string]any{"type": "tool_use", "id": "t1", "name": "Read", "input": map[string]any{}})
+	}
+	return cjson(map[string]any{"type": "assistant", "isSidechain": false, "message": map[string]any{"role": "assistant", "content": content, "stop_reason": stop}})
+}
+
+func cBlock(uuid, msgID, text string, stop any) string {
+	return cjson(map[string]any{"type": "assistant", "uuid": uuid, "isSidechain": false, "message": map[string]any{"id": msgID, "role": "assistant", "content": []any{map[string]any{"type": "text", "text": text}}, "stop_reason": stop}})
+}
+
+func cToolResult() string {
+	return cjson(map[string]any{"type": "user", "uuid": "tr", "message": map[string]any{"role": "user", "content": []any{map[string]any{"type": "tool_result", "tool_use_id": "t1", "content": "ok"}}}})
+}
+
+func cLog(lines ...string) string { return strings.Join(lines, "\n") + "\n" }
+
+func prompts(ex []Exchange) []string {
+	var out []string
+	for _, e := range ex {
+		out = append(out, e.Prompt)
+	}
+	return out
+}
+
+func TestClaudeReplyIsEndTurnTextNotNarrationBeforeTool(t *testing.T) {
+	ex := ParseClaudeExchanges(cLog(
+		cUser("u1", "請讀 brief 並開工"),
+		cAssistant("我先讀那份 brief。", "tool_use", true),
+		cToolResult(),
+		cAssistant("brief 讀完，三件事都做好了。", "end_turn", false),
+		cUser("u2", "第二句"),
+		cAssistant("寫到一半", nil, false),
+	))
+	if len(ex) != 2 {
+		t.Fatalf("%+v", ex)
+	}
+	if ex[0].Prompt != "請讀 brief 並開工" || ex[0].Reply == nil || *ex[0].Reply != "brief 讀完，三件事都做好了。" || !ex[0].Closed {
+		t.Fatalf("first: %+v", ex[0])
+	}
+	if ex[0].PromptIndex == nil || ex[1].PromptIndex == nil || *ex[0].PromptIndex == *ex[1].PromptIndex {
+		t.Fatal("uuid 不同＝鑰匙不同")
+	}
+	if ex[1].Closed || ex[1].Reply != nil {
+		t.Fatalf("還在串流的半行不是回覆：%+v", ex[1])
+	}
+}
+
+func TestOnlyNarrationSoFarLeavesExchangeOpen(t *testing.T) {
+	ex := ParseClaudeExchanges(cLog(cUser("u1", "開工"), cAssistant("我先讀那份 brief。", "tool_use", true)))
+	if len(ex) != 1 || ex[0].Closed || ex[0].Reply != nil {
+		t.Fatalf("旁白不是結尾: %+v", ex)
+	}
+}
+
+func TestSlashEchoesMetaSidechainAndInterruptsAreNotPrompts(t *testing.T) {
+	meta := cjson(map[string]any{"type": "user", "isMeta": true, "message": map[string]any{"content": "Caveat: x"}})
+	side := cjson(map[string]any{"type": "user", "isSidechain": true, "message": map[string]any{"content": "子任務的 prompt"}})
+	sideReply := cjson(map[string]any{"type": "assistant", "isSidechain": true, "message": map[string]any{"content": []any{map[string]any{"type": "text", "text": "子任務的回覆"}}, "stop_reason": "end_turn"}})
+	ex := ParseClaudeExchanges(cLog(
+		meta,
+		cUser("c1", "<command-name>/model</command-name>"),
+		cUser("c2", "<local-command-stdout>Set model</local-command-stdout>"),
+		cUser("u1", "真正的一問"),
+		side,
+		sideReply,
+		cUser("i1", "[Request interrupted by user]"),
+		cUser("u2", "接著做"),
+		cAssistant("好", "end_turn", false),
+	))
+	if !reflect.DeepEqual(prompts(ex), []string{"真正的一問", "接著做"}) {
+		t.Fatalf("%+v", ex)
+	}
+	if !ex[0].Closed || ex[0].Reply != nil {
+		t.Fatalf("被打斷：結束了，沒有回覆: %+v", ex[0])
+	}
+	if ex[1].Reply == nil || *ex[1].Reply != "好" {
+		t.Fatalf("%+v", ex[1])
+	}
+}
+
+func TestCompactSummaryRowIsNotPromptAndDoesNotStealNextReply(t *testing.T) {
+	summary := cjson(map[string]any{"type": "user", "uuid": "sum", "isCompactSummary": true, "isVisibleInTranscriptOnly": true,
+		"message": map[string]any{"role": "user", "content": "This session is being continued from a previous conversation that ran out of context. Summary:\n1. ..."}})
+	ex := ParseClaudeExchanges(cLog(cUser("uA", "做 A"), cAssistant("A 做完了", "end_turn", false), summary, cAssistant("接著的旁白 B", "end_turn", false)))
+	if len(ex) != 1 || ex[0].Prompt != "做 A" || ex[0].Reply == nil || *ex[0].Reply != "A 做完了" || !ex[0].Closed {
+		t.Fatalf("%+v", ex)
+	}
+	if _, ok := IsHumanPromptRow(mustMap(t, summary)); ok {
+		t.Fatal("compact summary is not a human prompt")
+	}
+	ex = ParseClaudeExchanges(cLog(cUser("uA", "做 A"), cAssistant("A 做完了", "end_turn", false), summary, cUser("uB", "做 B"), cAssistant("B 做完了", "end_turn", false)))
+	if len(ex) != 2 || *ex[0].Reply != "A 做完了" || *ex[1].Reply != "B 做完了" {
+		t.Fatalf("%+v", ex)
+	}
+}
+
+func mustMap(t *testing.T, s string) map[string]any {
+	t.Helper()
+	var m map[string]any
+	if err := json.Unmarshal([]byte(s), &m); err != nil {
+		t.Fatal(err)
+	}
+	return m
+}
+
+func TestSkippedUserRowClosesPreviousExchange(t *testing.T) {
+	image := cjson(map[string]any{"type": "user", "uuid": "img", "message": map[string]any{"role": "user", "content": []any{map[string]any{"type": "image", "source": map[string]any{"type": "base64", "data": "AAAA"}}}}})
+	ex := ParseClaudeExchanges(cLog(cUser("uA", "做 A"), cAssistant("A 做完了", "end_turn", false), image, cAssistant("B 的回覆", "end_turn", false)))
+	if len(ex) != 1 || *ex[0].Reply != "A 做完了" || !ex[0].Closed {
+		t.Fatalf("B 的回覆不能蓋掉 A: %+v", ex)
+	}
+	ex = ParseClaudeExchanges(cLog(cUser("uA", "做 A"), cAssistant("先讀檔", "tool_use", true), cToolResult(), cAssistant("讀完了", "end_turn", false)))
+	if *ex[0].Reply != "讀完了" {
+		t.Fatalf("%+v", ex)
+	}
+}
+
+func TestSlashCommandEchoIsNotHumanPromptButPastedWrapperIsUnwrapped(t *testing.T) {
+	echo := cUser("c1", "<command-name>/usage</command-name>\n<command-message>usage</command-message>\n<command-args></command-args>")
+	if _, ok := IsHumanPromptRow(mustMap(t, echo)); ok {
+		t.Fatal("slash echo")
+	}
+	if got, ok := IsHumanPromptRow(mustMap(t, cUser("u1", "真正的一問"))); !ok || got != "真正的一問" {
+		t.Fatalf("typed: %q %v", got, ok)
+	}
+	wrapped := "\n\n<pasted_content id=\"c4ab\">\n長長的一段\n</pasted_content id=\"c4ab\">\n"
+	if got, ok := IsHumanPromptRow(mustMap(t, cUser("u2", wrapped))); !ok || got != "長長的一段" {
+		t.Fatalf("pasted: %q %v", got, ok)
+	}
+	if _, ok := IsHumanPromptRow(mustMap(t, cUser("i1", "[Request interrupted by user]"))); ok {
+		t.Fatal("interrupt marker")
+	}
+	ex := ParseClaudeExchanges(cLog(cUser("u1", wrapped), cAssistant("收到", "end_turn", false)))
+	if len(ex) != 1 || ex[0].Prompt != "長長的一段" {
+		t.Fatalf("pasted wrapper should unwrap to what was sent: %+v", ex)
+	}
+}
+
+func TestCutOffFirstLineDoesNotOverwritePreviousClaudeReply(t *testing.T) {
+	whole := cLog(cUser("u1", "第一問"), cAssistant("第一答", "end_turn", false))
+	cut := whole + `xxxx{"type":"assistant"` + "\n" + cAssistant("切剩的後半", "end_turn", false) + "\n"
+	ex := ParseClaudeExchanges(cut)
+	if len(ex) != 1 || ex[0].Reply == nil || *ex[0].Reply != "第一答" {
+		t.Fatalf("%+v", ex)
+	}
+}
+
+func TestTextBlocksOfOneMessageAreJoinedInOrder(t *testing.T) {
+	ex := ParseClaudeExchanges(cLog(cUser("u1", "做個調查"), cBlock("a1", "msg_1", "## 結論", "end_turn"), cBlock("a2", "msg_1", "**細節**：第二段", "end_turn")))
+	if ex[0].Reply == nil || *ex[0].Reply != "## 結論\n**細節**：第二段" || !ex[0].Closed {
+		t.Fatalf("%+v", ex[0])
+	}
+}
+
+func TestResentBlockRowAndIdenticalBlockAreNotAppendedTwice(t *testing.T) {
+	ex := ParseClaudeExchanges(cLog(
+		cUser("u1", "做個調查"),
+		cBlock("a1", "msg_1", "第一段", "end_turn"),
+		cBlock("a1", "msg_1", "第一段", "end_turn"),
+		cBlock("a2", "msg_1", "第二段", "end_turn"),
+		cBlock("a3", "msg_1", "第二段", "end_turn"),
+	))
+	if *ex[0].Reply != "第一段\n第二段" {
+		t.Fatalf("%q", *ex[0].Reply)
+	}
+}
+
+func TestNewMessageIDStartsNewReply(t *testing.T) {
+	ex := ParseClaudeExchanges(cLog(cUser("u1", "做個調查"), cBlock("a1", "msg_1", "舊的一則", "end_turn"), cBlock("a2", "msg_2", "新的一則", "end_turn")))
+	if *ex[0].Reply != "新的一則" {
+		t.Fatalf("%q", *ex[0].Reply)
+	}
+}
+
+func TestRuntimeIsLatestAssistantEffortAndModel(t *testing.T) {
+	asst := func(effort, model string) string {
+		return cjson(map[string]any{"type": "assistant", "effort": effort, "message": map[string]any{"model": model}})
+	}
+	text := cLog(asst("high", "claude-opus-5-5"), cUser("u", "x"), asst(" XHigh ", "sonnet"), cjson(map[string]any{"type": "assistant", "isSidechain": true, "effort": "low", "message": map[string]any{"model": "claude-haiku-5-5"}}))
+	seen := ParseClaudeRuntime(text)
+	if seen.Effort == nil || *seen.Effort != "xhigh" {
+		t.Fatalf("effort: %+v", seen)
+	}
+	if seen.Model == nil || *seen.Model != "claude-opus-5-5" {
+		t.Fatalf("別名 sonnet 那行不是 claude-* id，往前找到 opus 的完整 id：%+v", seen)
+	}
+	seen = ParseClaudeRuntime(cLog(asst("medium", "claude-sonnet-5-5[1m]")))
+	if seen.Model == nil || *seen.Model != "claude-sonnet-5-5[1m]" || *seen.Effort != "medium" {
+		t.Fatalf("%+v", seen)
+	}
+}
+
+func TestSameFamilyAliasMatchesAliasAndLatestID(t *testing.T) {
+	for _, c := range [][2]string{{"sonnet", "claude-sonnet-5-5"}, {"opus", "claude-opus-5-5[1m]"}, {"claude-haiku-5-5", "claude-haiku-5-5"}} {
+		if !SameFamilyAlias(c[0], c[1]) {
+			t.Fatalf("%v should match", c)
+		}
+	}
+	if SameFamilyAlias("sonnet", "claude-opus-5-5") {
+		t.Fatal("different family")
+	}
+}
+
+func TestWithinProjectsRequiresProjectsDirAndTwoLevelJSONL(t *testing.T) {
+	roots := []string{"/r"}
+	good := "/r/projects/-cwd/" + claudeSID + ".jsonl"
+	if !WithinProjects(good, roots) {
+		t.Fatal("standard path")
+	}
+	for _, bad := range []string{
+		"/r/projects/a/b/" + claudeSID + ".jsonl",
+		"/r/" + claudeSID + ".jsonl",
+		"/x/projects/a/" + claudeSID + ".jsonl",
+		"/r/projects/a/../" + claudeSID + ".jsonl",
+		"relative/projects/a/x.jsonl",
+		"/r/projects/a/x.txt",
+		"/r/projects/a/x\n.jsonl",
+	} {
+		if WithinProjects(bad, roots) {
+			t.Fatalf("should reject %q", bad)
+		}
+	}
+}
+
+func TestSplitClaudeOutputAndNoOutputMeansNothing(t *testing.T) {
+	p, body, ok := splitClaudeOut(claudeLogMark + "\n/r/projects/-x/" + claudeSID + ".jsonl\n{\"a\":1}\n")
+	if !ok || p != "/r/projects/-x/"+claudeSID+".jsonl" || body != "{\"a\":1}\n" {
+		t.Fatalf("%q %q %v", p, body, ok)
+	}
+	if _, _, ok := splitClaudeOut(""); ok {
+		t.Fatal("沒有這個檔")
+	}
+}
+
+func cwrite(t *testing.T, p, body string) {
+	t.Helper()
+	writeFile(t, p, body)
+}
+
+func TestLocalScanRejectsSymlinkedDirsRootsAndFilesAndHardlinks(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	own := filepath.Join(dir, "own")
+	outside := filepath.Join(dir, "outside")
+	good := filepath.Join(dir, "good")
+	if err := os.MkdirAll(filepath.Join(own, "projects"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	cwrite(t, filepath.Join(outside, claudeSID+".jsonl"), "OUTSIDE")
+	cwrite(t, filepath.Join(good, "projects", "-cwd", claudeSID+".jsonl"), "normal-tail")
+	if err := os.Symlink(outside, filepath.Join(own, "projects", "-alias")); err != nil {
+		t.Fatal(err)
+	}
+	files := localfs.New()
+	site := Site{Host: "local", Files: files}
+	run := func(roots ...string) (string, bool) {
+		_, body, ok, err := ClaudeTail(ctx, site, roots, claudeSID, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return body, ok
+	}
+	if _, ok := run(own); ok {
+		t.Fatal("cwd symlink must not expose outside data")
+	}
+	if body, ok := run(own, good); !ok || body != "normal-tail" {
+		t.Fatalf("normal root after the symlinked one: %q %v", body, ok)
+	}
+	if err := os.Remove(filepath.Join(own, "projects", "-alias")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(filepath.Join(own, "projects")); err != nil {
+		t.Fatal(err)
+	}
+	cwrite(t, filepath.Join(outside, "-cwd", claudeSID+".jsonl"), "OUTSIDE")
+	if err := os.Symlink(outside, filepath.Join(own, "projects")); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := run(own); ok {
+		t.Fatal("projects symlink must be rejected")
+	}
+	rootAlias := filepath.Join(dir, "root-alias")
+	if err := os.Symlink(good, rootAlias); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := run(rootAlias); ok {
+		t.Fatal("root symlink must be rejected")
+	}
+	ancestor := filepath.Join(dir, "ancestor-alias")
+	if err := os.Symlink(dir, ancestor); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := run(filepath.Join(ancestor, "good")); ok {
+		t.Fatal("earlier root component symlink must be rejected")
+	}
+	transcript := filepath.Join(good, "projects", "-cwd", claudeSID+".jsonl")
+	if err := os.Remove(transcript); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(outside, claudeSID+".jsonl"), transcript); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := run(good); ok {
+		t.Fatal("file symlink must still be rejected")
+	}
+	if err := os.Remove(transcript); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Link(filepath.Join(outside, claudeSID+".jsonl"), transcript); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := run(good); ok {
+		t.Fatal("hardlink must be rejected")
+	}
+}
+
+func TestLocalDiscoveryFailsClosedWhenSessionIDIsAmbiguous(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	root := filepath.Join(dir, "root")
+	cwrite(t, filepath.Join(root, "projects", "-a", claudeSID+".jsonl"), "A")
+	cwrite(t, filepath.Join(root, "projects", "-b", claudeSID+".jsonl"), "B")
+	site := Site{Host: "local", Files: localfs.New()}
+	if _, _, ok, _ := ClaudeTail(ctx, site, []string{root}, claudeSID, ""); ok {
+		t.Fatal("有兩份候選 transcript 時不能讓 glob 順序決定 run 身份")
+	}
+	other := filepath.Join(dir, "other-root")
+	cwrite(t, filepath.Join(other, "projects", "-c", claudeSID+".jsonl"), "C")
+	if _, _, ok, _ := ClaudeTail(ctx, site, []string{root, other}, claudeSID, ""); ok {
+		t.Fatal("不同 config root 的重複 session id 也必須視為 ambiguous")
+	}
+}
+
+func TestRecordedPathSelectsExactWorktreeFileAndSymlinkedRootIsRefused(t *testing.T) {
+	ctx := context.Background()
+	root := t.TempDir()
+	a := filepath.Join(root, "projects", "-a", claudeSID+".jsonl")
+	b := filepath.Join(root, "projects", "-b", claudeSID+".jsonl")
+	cwrite(t, a, "QUESTION-A")
+	cwrite(t, b, "QUESTION-B")
+	site := Site{Host: "local", Files: localfs.New()}
+	p, body, ok, err := ClaudeTail(ctx, site, []string{root}, claudeSID, b)
+	if err != nil || !ok || p != b || body != "QUESTION-B" {
+		t.Fatalf("recorded B: %q %q %v %v", p, body, ok, err)
+	}
+	alias := filepath.Join(filepath.Dir(root), filepath.Base(root)+"-alias")
+	if err := os.Symlink(root, alias); err != nil {
+		t.Fatal(err)
+	}
+	aliasB := filepath.Join(alias, "projects", "-b", claudeSID+".jsonl")
+	if _, _, ok, _ := ClaudeTail(ctx, site, []string{alias}, claudeSID, aliasB); ok {
+		t.Fatal("reader must reject a symlinked root")
+	}
+}
+
+func TestRemoteScanReadsOnlyAUniqueCandidateThroughExecPort(t *testing.T) {
+	ctx := context.Background()
+	root := t.TempDir()
+	cwrite(t, filepath.Join(root, "projects", "-one", claudeSID+".jsonl"), "REMOTE-ONE")
+	site := Site{Host: "m4p", Exec: fakeExec{}}
+	p, body, ok, err := ClaudeTail(ctx, site, []string{root}, claudeSID, "")
+	if err != nil || !ok || p != filepath.Join(root, "projects", "-one", claudeSID+".jsonl") || body != "REMOTE-ONE" {
+		t.Fatalf("%q %q %v %v", p, body, ok, err)
+	}
+	cwrite(t, filepath.Join(root, "projects", "-two", claudeSID+".jsonl"), "REMOTE-TWO")
+	if _, _, ok, _ := ClaudeTail(ctx, site, []string{root}, claudeSID, ""); ok {
+		t.Fatal("remote ambiguity must also fail closed")
+	}
+}
