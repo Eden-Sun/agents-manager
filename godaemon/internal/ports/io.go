@@ -131,6 +131,7 @@ type ConfigSnapshot struct {
 	Agents               AgentsConfig
 	Codex                CodexConfig
 	Judge                JudgeConfig
+	ClaudeAPI            ClaudeAPIConfig
 }
 
 type ConfigReader interface {

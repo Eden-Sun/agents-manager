@@ -863,7 +863,10 @@ svg_check 以同樣方式對拍：Rust `check_bytes` 的原檔（編譯成獨立
 | 同上：`home_env_prefix`、`home_file_expr`、`optional_cat_script`、`CACHE_TTL`、`ModelsCache` | `shell.go`、`cache.go` | 快取時間走 `ports.Clock.Since` |
 | `runners/models.rs`：`fetch`、`list`、identity home、codex RPC（本機 `StdioSpawner`、遠端 `HostExec`）、agy／grok／claude 分支、最後抓到檔（含 `ag0` 檔名遷移、他台借用） | `models.go`、`models_files.go` | agy pane 探測走 `AgyPanePort`；未接線時退回寫死清單 |
 | `runners/models_refresh.rs`：退避、single-flight、限流、併發上限、逾時、卡住重排、`OnCacheMiss` | `models_refresh.go` | 排程用 `BgTasks`；時間用 `ports.Clock`（Mono） |
-| `runners/new_models.rs`：`scan`、`absorb`、`notice`、codex 聯集、claude 分頁、`parse_page`、seen 檔、推播 | `new_models.go` | claude 分頁（`collectClaudePages`、`parseModelsPage`）只有純邏輯，已測；實際 HTTP 呼叫由 `ClaudeModelsAPI` 承接（適配器待接線）；金鑰讀取經 `ClaudeKeySource` |
+| `runners/new_models.rs`：`scan`、`absorb`、`notice`、codex 聯集、claude 分頁、`parse_page`、seen 檔、推播 | `new_models.go` | claude 分頁（`collectClaudePages`、`parseModelsPage`）；實際 HTTP 由 `anthropic.ModelsClient` 承接，金鑰由 `keyfile.Store` 讀取（組裝留給接線單） |
+| `get_claude_page`（Anthropic `GET /v1/models`，`limit=1000`、`after_id`、`x-api-key`、`anthropic-version: 2023-06-01`、30 秒逾時） | `apibot/anthropic/models.go` `ModelsClient`（實作 `ClaudeModelsAPI`） | P3-4l-d。走 `ports.APIHTTPPort`，`RoundTrip` 本身不跟 redirect，3xx 回 `models API 回 HTTP <碼>`；非 2xx 只報狀態碼；傳輸錯誤只取 `url.Error` 內層，錯誤不含 URL 與金鑰 |
+| `key_file::read_key`（`~` 展開、group／other 可讀就拒用、trim、空檔拒用） | `keyfile/keyfile.go` `Store`（實作 `ClaudeKeySource`） | P3-4l-d。key_file 地基，只讀不寫（寫入與 stage／publish 留到設定寫入單）。Windows 略過權限位元檢查（與 Rust `cfg(unix)` 同） |
+| `[claude_api]` 段（`enabled`、`key_file`、`endpoint`、`timeout_ms`） | `config/claude_api.go` `ClaudeAPICfg`、`ports.ClaudeAPIConfig`（`ConfigSnapshot.ClaudeAPI`） | P3-4l-d。只讀、預設值照 Rust；維持**啟動快照**（不熱重載，同 Judge），設定頁改了 key 路徑要重啟後 Go 才看得到。`[claude_api.api_bot]`、`groups`、`uses`、餘額與 admin key 等子表尚未移植 |
 | `config::normalize_effort`（P3-4l-b 補入 `internal/config`） | `config/effort.go` `NormalizeEffort`、`EffortsForKind` | 同 Rust：trim、ASCII 小寫、依 kind 白名單驗；空值回 `""`（Rust 的 `None`）；清單含 API kind（`claude-api`、`openai-api`）；`claude` 強度清單改由 `EffortsForKind` 提供 |
 | `model_effort_from_argv`、`fast_from_argv`、`grok_title_model_effort`、`grok_composer_fragment`、`grok_effort_from_screen` | `argv.go` | P3-4l-b。Go 沒有 `Option`：未知一律回空字串（`fast` 另回 `known`）；argv 掃描到 `--` 為止，與 Rust 同 |
 | `agy_model_with_effort`、`agy_footer_is_orchestrator`、`agy_footer_model`、`agy_display_name_to_slug`、`agy_model_fallback` | `agy_model.go` | P3-4l-c。`agy_footer_*` 的 `─` 規則與尾端視窗（最多 3 行）照 Rust；`agy_model_fallback` 以 `[]Model` 傳入清單 |
@@ -878,8 +881,6 @@ svg_check 以同樣方式對拍：Rust `check_bytes` 的原檔（編譯成獨立
 - 測試 `a_hung_login_shell_probe_times_out_and_is_reaped` 已移植為 `TestAHungLoginShellProbeTimesOutAndIsReaped`（P3-4l-d）：以真實 `hostexec` 本機執行、假 login shell 取代 `$SHELL`，逾時後檢查行程已被收掉。
 - 以下仍被擋，未移植：
   - Windows 分支（`windows_env::find`、`CREATE_NO_WINDOW` 旗標、`USERPROFILE`／`GROK_HOME`、Windows 本機讀檔、`save_last_known` 的 `cfg(windows)` 版）：擋在 P3-0j（Go 在 Windows 的本機原子寫入與私有寫入仍一律拒絕）與 `windows_env` 尚未有 Go 版。
-  - `ClaudeModelsAPI` 的實際 HTTP 實作（Rust `get_claude_page`）：擋在 `ports` 尚無 Anthropic／HTTP 出口介面。
-  - `ClaudeKeySource` 的實際實作（Rust `key_file::read_key` 與 `claude_api.key_file`）：擋在 Go 尚無 `key_file` 地基，`config` 也沒有 `claude_api` 段。
   - 組裝與接線（建立 `Models`、`NewModelsScanner`，把 `AuthorityHostTable` 與 `webpush.Service` 接進 app）：屬接線單，依賴上面的 HTTP 與金鑰出口。
 
 ### 已知差異與地基缺口

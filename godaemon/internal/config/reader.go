@@ -194,7 +194,8 @@ func configToSnapshot(cfg Config) ports.ConfigSnapshot {
 			InstantInterrupt: cfg.Codex.InstantInterrupt,
 			StopHook:         cfg.Codex.StopHook,
 		},
-		Judge: cfg.Judge.ToPort(),
+		Judge:     cfg.Judge.ToPort(),
+		ClaudeAPI: cfg.ClaudeAPI.ToPort(),
 	}
 	if len(cfg.Identities) > 0 {
 		snap.Identities = make([]ports.IdentityInfo, len(cfg.Identities))
