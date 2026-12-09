@@ -1818,5 +1818,23 @@ Rust `api_bot` 的 `runner`、`adapter`、`completion`、`sweeper` 移植。Rust
 - `hosts/mgr.Manager`：權威交給 `hostauth`（世代、fence、Apply／Remove／Reconnect），這裡只管連線生命週期：每台一個 supervisor（退避 1s→30s）、`ssh -N -M` master（ExitOnForwardFailure、StreamLocalBindUnlink、`-L` 轉發到 `ShortDir/<name>.sock`）、herdr 經 relay 的 ping、斷線偵測（master 結束或 ping 失敗）。
 - 換設定、移除、重連一律先在 `hostauth` 作廢舊世代，再停舊 supervisor 與 master，最後才起新的；舊 supervisor 不再 kill master（ctl 路徑同名，會誤殺新 master）。
 - Hooks：`IsSharedHost`、`HostChanged`、`HostConnected`（post-connect，ctx 於斷線時取消）、`ForgetHostObservations`、`HostRemoved`、`SetLocalHerdrConnected`；app 層接線屬後續段。
-- 未移植（後續段）：`sh_local` 本機行程、`remote_canonical_dir`、`host_baseline_auto`、`/hosts/*` CRUD 路由與 bot scope 登記、`herdr_version` app 層、`ssh_put`／`ssh_stream` 等 HostConn 其餘遠端 I/O（由 `hostexec` 的 WritePrivateFile／Exec 承接）。
-- 對照表：`reports/go-p3-5b-test-mapping.tsv`。
+- 對照表：`reports/go-p3-5b-test-mapping.tsv`（第三段起的狀態以該檔為準）。
+
+## P3 主機連線（P3-5b 第三段，`internal/hosts`、`internal/hostbaseline`、`internal/hosts/mgr`）
+
+- `hosts.ShLocal`／`ShLocalStdout`：本機 `/bin/sh -c`，獨立 session（Setsid）；逾時整個行程群組 SIGKILL，並保留逾時前已讀到的 stdout／stderr（issue #870）。非 unix 為 fail-closed。
+- `hosts.RunWithStdin`／`RunScriptOverStdin`：script 走 stdin，寫入與等待共用同一個 timeout（#282）；寫入失敗不算錯，看 exit status／stderr 才是原因。
+- `hosts.RemoteCanonicalDirScript`／`ParseCanonicalDir`／`RemoteCanonicalDir`：`cd -- … && pwd -P`；含換行或控制字元回錯（不截斷），尾端空白保留。傳輸以注入的 exec 函式取代，不綁 ssh。
+- `hostbaseline.Gate`／`Record`／`AllApplied`／`Auto`：host_baseline 自動補齊的狀態機（MaxFailures=3，退避 5 分、30 分；計畫變了重置），每台一把鎖（`TryLock`）。
+- `mgr.RefreshVersion`／`VersionSummary`：herdr 版本的 app 層刷新。先量前值、ping、再確認 fence 仍是現在那台（已被換掉就丟棄，不寫進新主機的快取），有變才推 `HostChanged`。
+- P3-5b 第二段兩個 partial 缺口已補：`disconnected_since` 只記第一次斷線（測試直接驗證）；重連後不回傳舊錯誤（測試驗證）。`ssh_put` 父目錄連結拒絕原本已在 `SSHPutScript` 內，補上對應測試。
+- Plan／manifest 的 fixture：`hostbaseline.Plan` 目前只帶 `PlanRev` 與 `Fixable`，由測試直接給。`crates/am-base/src/host_baseline/{plan,manifest,apply}.rs` 尚未移植，所以依計畫內容判斷的測試標為 partial，依 apply 渲染的測試標為 deferred。
+
+### 本段刻意不做（等接線階段）
+
+- `/hosts/*` CRUD 路由與 shadow router 掛載；bot scope 登記（`bot_scope_matrix`）與 `policy_table.go` 的 `/api/hosts` 對照。
+- `Hooks` 的組裝：`IsSharedHost`、`HostChanged`、`HostConnected`、`ForgetHostObservations`、`HostRemoved`、`SetLocalHerdrConnected` 目前仍是 `NopHooks` 或測試用 recorder，尚未接到 app 層。
+- `host_baseline_auto` 的 `after_detect`（需要 plan／apply 渲染與 `cached_baseline_plan`）、`schedule_retry`（需要 BgTasks／Shutdown）。
+- `herdr_version` 的 `refresh_all`（逐台 `PROBE_BUDGET` 並行）與 poller，以及 `probe_herdr_cli` 的接線（`#1302` 測試歸此）。
+- quota 清除、baseline 與 shim incident 的清除（`forgetting_*`），歸 app 層 `ForgetHostObservations`。
+- redactguard：本段新增的型別（`LocalRun`、`StdinRun`、`RemoteCanonicalDir`）只帶本機命令輸出與路徑，沒有憑證；`HostCfg` 也不含憑證。若接線時把 ssh_opts 或 token 放進這些結構，需補登記。
