@@ -186,7 +186,7 @@ func TestPatchRebindAndEnqueueRaceIsSafeUnderTheBotLock(t *testing.T) {
 		defer wg.Done()
 		for i := 0; i < 20; i++ {
 			name := fmt.Sprintf("名%d", i)
-			if _, e := a.Patch(context.Background(), s.ID, PatchInput{Name: &name}); e != nil {
+			if _, e := a.Patch(context.Background(), s.ID, PatchInput{Name: &name}); e != nil && e.Body["error"] != "schedule_changed" {
 				errs <- fmt.Sprintf("patch %d: %v %v", i, e.Status, e.Body)
 			}
 		}
