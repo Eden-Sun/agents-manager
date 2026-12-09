@@ -1221,6 +1221,7 @@ Rust 測試（`am-base` 的 `models.daemon-tests-tests.rs` 與 `runners/models.r
 - `KickProbes`：`IdentityProbe`（`runners::quota_agy::identity_probe`，回 `ProbeFail` 或 `[]KeyedQuota`）、`LocalKick`、`PaneKick`（`quota_agy::kick_script_with_env`、`pane_kick_command`、`kick_outcome`，與 `quota_claude::run_marked_pane`）。
 - `KickQuotas`：`Get`（讀取）、`SetFenced`（`quota::set_fenced`，fence 轉為 `qm.Fence{Host, Generation}`）。
 - `KickNotifier`：`Emit`（`app.emit("agy_kickstart")`）、`Push`（`webpush::spawn_agy_kickstart_push`）、`FlushQueued`（`schedule_flush_queued`）。
+  - 實作必須非阻塞：`Push` 與 `FlushQueued` 不得同步等待推播上游或 bot 鎖（Rust 以 `spawn` 推播；`attemptOnce` 在探測鎖內呼叫 `FlushQueued`）；`Emit` 只寫事件，不等 UI 消費。
 - `ModelSnapshots`：models 快取的 `Get`（`runaux.ModelsCache` 已滿足）。
 - `ProbeLocks`：`quota::probe_lock`（Go 尚無探測鎖表，由組裝端提供）。
 - `KickStore`：`Read`／`Write`，`*db.CoreStore` 滿足。
@@ -1229,6 +1230,7 @@ Rust 測試（`am-base` 的 `models.daemon-tests-tests.rs` 與 `runners/models.r
 
 - 偏好讀取失敗時，Go 略過整台主機並 warn（fail closed）。Rust 的 `disabled_identities`、`agy_kickstart_disabled_identities` 失敗時退回空清單，等於把使用者停用的身分也拿去 kick。`kind_disabled` 失敗時 Rust 視為未停用。Go 改為不探測、不 kick，直到下一輪讀得到為止。
 - `held_bots` 讀取失敗時與 Rust 相同：warn 並視為無 held 工作（照常 kick）。
+- 偏好與 held 工作的過濾測試（第五段補測）：身分層級停用、`@default` 共用路徑（有獨立 HOME 的身分不受影響）、`kind_prefs` 整台停用、held 工作只在同主機同 quota key 才釋放、`Tick` 清除 30 天前的列。每條對應程式都做過移除驗證（拿掉檢查即紅）。
 
 未移植（擋在哪寫明）：
 

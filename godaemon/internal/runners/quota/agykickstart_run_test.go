@@ -321,3 +321,123 @@ func TestALoggedOutIdentityClearsItsArmedMark(t *testing.T) {
 		t.Fatal("logged-out identity must not be probed")
 	}
 }
+
+func kickHarnessWithIdentity(t *testing.T, seed string, ident qm.IdentityCfg, script ...scriptedProbe) (*kickHarness, string) {
+	t.Helper()
+	h := newKickHarness(t, seed, script...)
+	name := ident.Name
+	base := qm.QuotaBaseDefaultAware(kickKind, &name, qm.IdentitySharesDefault(kickKind, ident.Env))
+	key := qm.QuotaKey(kickHost, base)
+	h.key, h.base, h.ident = key, base, ident
+	h.tools.ids = []qm.IdentityCfg{ident}
+	h.quotas.m = map[string]qm.Quota{key: {SevenDay: &qm.Window{ResetsAt: sp(kickOld)}}}
+	return h, key
+}
+
+func TestAnIdentityDisabledInItsOwnPrefsNeverProbesOrKicks(t *testing.T) {
+	h := newKickHarness(t, kickSeed+`INSERT INTO identity_prefs (host, kind, identity, disabled, agy_kickstart_disabled, updated_at) VALUES ('mac_builder','agy','ag0',1,0,'t');`, freshProbe())
+	h.k.TickHost(context.Background(), kickHost)
+
+	if h.probes.probeCalls != 0 || h.probes.paneKicks != 0 || h.row() != nil {
+		t.Fatalf("probes = %d, kicks = %d; an identity disabled in its own prefs must do nothing", h.probes.probeCalls, h.probes.paneKicks)
+	}
+}
+
+func TestTheDefaultAccountDisabledStopsAnIdentityThatSharesIt(t *testing.T) {
+	seed := kickSeed + `INSERT INTO identity_prefs (host, kind, identity, disabled, agy_kickstart_disabled, updated_at) VALUES ('mac_builder','agy','@default',1,0,'t');`
+
+	shared := qm.IdentityCfg{Name: kickIdentity, Kind: kickKind, Env: map[string]string{}}
+	h, _ := kickHarnessWithIdentity(t, seed, shared, freshProbe())
+	h.k.TickHost(context.Background(), kickHost)
+	if h.probes.probeCalls != 0 || h.probes.paneKicks != 0 {
+		t.Fatalf("shared identity with @default disabled: probes = %d, kicks = %d; want none", h.probes.probeCalls, h.probes.paneKicks)
+	}
+
+	own := qm.IdentityCfg{Name: kickIdentity, Kind: kickKind, Env: map[string]string{"HOME": "/x/ag0"}}
+	h2, _ := kickHarnessWithIdentity(t, seed, own, freshProbe(), freshProbe())
+	h2.k.TickHost(context.Background(), kickHost)
+	if h2.probes.probeCalls != 2 || h2.probes.paneKicks != 1 {
+		t.Fatalf("own-dir identity with @default disabled: probes = %d, kicks = %d; want it to run (it does not share @default)", h2.probes.probeCalls, h2.probes.paneKicks)
+	}
+}
+
+func TestAKindDisabledStopsTheWholeHost(t *testing.T) {
+	h := newKickHarness(t, kickSeed+`INSERT INTO kind_prefs (host, kind, disabled, updated_at) VALUES ('mac_builder','agy',1,'t');`, freshProbe())
+	h.k.TickHost(context.Background(), kickHost)
+
+	if h.probes.probeCalls != 0 || h.probes.paneKicks != 0 || h.row() != nil {
+		t.Fatalf("probes = %d, kicks = %d; a kind disabled on the host must do nothing", h.probes.probeCalls, h.probes.paneKicks)
+	}
+}
+
+type kickIds struct{}
+
+func (kickIds) IdentityForHost(_, name string) (qm.IdentityCfg, bool) {
+	if name == kickIdentity {
+		return qm.IdentityCfg{Name: name, Kind: kickKind, Env: map[string]string{"HOME": "/x/ag0"}}, true
+	}
+	return qm.IdentityCfg{}, false
+}
+
+func (kickIds) HostToolsDetected(string) bool { return true }
+
+func TestHeldBotsAreOnlyReleasedForTheSameHostAndQuotaKey(t *testing.T) {
+	ctx := context.Background()
+	own := qm.IdentityCfg{Name: kickIdentity, Kind: kickKind, Env: map[string]string{"HOME": "/x/ag0"}}
+
+	h, _ := kickHarnessWithIdentity(t, kickSeed+kickHeldTurn, own)
+	h.k.Ids = kickIds{}
+	if got := h.k.heldBots(ctx, kickHost, h.base); len(got) != 1 || got[0] != kickAgyBot {
+		t.Fatalf("same host and key: held = %v, want [%s]", got, kickAgyBot)
+	}
+	if got := h.k.heldBots(ctx, "other_host", h.base); len(got) != 0 {
+		t.Fatalf("other host: held = %v, want none (the bot runs on mac_builder)", got)
+	}
+
+	other, _ := kickHarnessWithIdentity(t, kickSeed+`INSERT INTO turns (id, conversation_id, origin, status, delivery, prompt_text, created_at, quota_hold) VALUES ('t9','c9','web','queued','pending','派工','t','{"identity":"ag9"}');`, own)
+	other.k.Ids = kickIds{}
+	if got := other.k.heldBots(ctx, kickHost, other.base); len(got) != 0 {
+		t.Fatalf("held for another identity: held = %v, want none for the ag0 key", got)
+	}
+}
+
+func TestTickPrunesRowsOlderThanThirtyDays(t *testing.T) {
+	ctx := context.Background()
+	h := newKickHarness(t, kickSeed)
+	if err := h.store.Write(ctx, func(q db.CoreConn) error {
+		for _, row := range [][]any{
+			{h.key, "2026-10-01T00:00:00.000Z", "2026-10-01T00:00:00.000Z"},
+			{h.key, "2026-12-04T00:00:00.000Z", "2026-12-04T00:00:00.000Z"},
+		} {
+			if _, err := q.ExecContext(ctx, `INSERT INTO agy_kickstarts (quota_key, resets_at, state, attempts, last_error, updated_at) VALUES (?, ?, 'done', 1, NULL, ?)`, row...); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	h.k.Tick(ctx, nil)
+
+	var kept []string
+	if err := h.store.Read(func(q db.CoreConn) error {
+		rows, err := q.QueryContext(ctx, `SELECT resets_at FROM agy_kickstarts ORDER BY resets_at`)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var r string
+			if err := rows.Scan(&r); err != nil {
+				return err
+			}
+			kept = append(kept, r)
+		}
+		return rows.Err()
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if len(kept) != 1 || kept[0] != "2026-12-04T00:00:00.000Z" {
+		t.Fatalf("kept rows = %v, want only the 2026-12-04 row (the October row is older than 30 days)", kept)
+	}
+}
