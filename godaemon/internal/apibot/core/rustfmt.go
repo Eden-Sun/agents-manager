@@ -41,3 +41,5 @@ func lowerASCII(s string) string {
 	}
 	return string(b)
 }
+
+func RustStrDebug(s string) string { return rustStrDebug(s) }
