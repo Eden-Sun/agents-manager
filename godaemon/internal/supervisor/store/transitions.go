@@ -255,54 +255,65 @@ func withNotice(payload map[string]any) map[string]any {
 func ParkQuotaBlocked(ctx context.Context, s *db.CoreStore, id, resumeAt, why, eventKey string, payload map[string]any) (Settled, error) {
 	var out Settled
 	err := s.Write(ctx, func(q db.CoreConn) error {
-		stmt := strings.Replace(parkQuotaBlocked, "{from}", supervisorinbox.SQLList(assignmentstate.SourcesFor("quota_blocked")), 1)
-		n, err := execRows(ctx, q, stmt, resumeAt, why, db.Now(), id)
-		if err != nil || n == 0 {
-			return err
-		}
-		out.Moved = true
-		rows, err := q.QueryContext(ctx, selectTargetAndTurn, id)
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		if !rows.Next() {
-			return rows.Err()
-		}
-		var bot string
-		var turn *string
-		if err := rows.Scan(&bot, &turn); err != nil {
-			return err
-		}
-		_, inserted, err := supervisorinbox.PushInboxTx(ctx, q, eventKey, "assignment_quota_blocked", &id, &bot, turn, payload)
-		out.EventNew = inserted
+		var err error
+		out, err = ParkQuotaBlockedOn(ctx, q, id, resumeAt, why, eventKey, payload)
 		return err
 	})
+	return out, err
+}
+
+func ParkQuotaBlockedOn(ctx context.Context, q db.CoreConn, id, resumeAt, why, eventKey string, payload map[string]any) (Settled, error) {
+	var out Settled
+	stmt := strings.Replace(parkQuotaBlocked, "{from}", supervisorinbox.SQLList(assignmentstate.SourcesFor("quota_blocked")), 1)
+	n, err := execRows(ctx, q, stmt, resumeAt, why, db.Now(), id)
+	if err != nil || n == 0 {
+		return out, err
+	}
+	out.Moved = true
+	rows, err := q.QueryContext(ctx, selectTargetAndTurn, id)
+	if err != nil {
+		return out, err
+	}
+	defer rows.Close()
+	if !rows.Next() {
+		return out, rows.Err()
+	}
+	var bot string
+	var turn *string
+	if err := rows.Scan(&bot, &turn); err != nil {
+		return out, err
+	}
+	_, inserted, err := supervisorinbox.PushInboxTx(ctx, q, eventKey, "assignment_quota_blocked", &id, &bot, turn, payload)
+	out.EventNew = inserted
 	return out, err
 }
 
 func ResumeQuotaBlocked(ctx context.Context, s *db.CoreStore, id, eventKey string, payload map[string]any) (Settled, error) {
 	var out Settled
 	err := s.Write(ctx, func(q db.CoreConn) error {
-		r, err := assignmentstate.SetStatusOn(ctx, q, id, assignmentstate.QuotaBlocked, assignmentstate.Queued, "額度回來，重新排隊")
-		if err != nil {
-			return err
-		}
-		if r.Outcome != assignmentstate.Applied {
-			return nil
-		}
-		out.Moved = true
-		if _, err := q.ExecContext(ctx, resumeQuotaBlockedFields, db.Now(), id); err != nil {
-			return err
-		}
-		bot, err := targetBot(ctx, q, id)
-		if err != nil {
-			return err
-		}
-		_, inserted, err := supervisorinbox.PushInboxTx(ctx, q, eventKey, "assignment_quota_resumed", &id, &bot, nil, payload)
-		out.EventNew = inserted
+		var err error
+		out, err = ResumeQuotaBlockedOn(ctx, q, id, eventKey, payload)
 		return err
 	})
+	return out, err
+}
+
+func ResumeQuotaBlockedOn(ctx context.Context, q db.CoreConn, id, eventKey string, payload map[string]any) (Settled, error) {
+	var out Settled
+	r, err := assignmentstate.SetStatusOn(ctx, q, id, assignmentstate.QuotaBlocked, assignmentstate.Queued, "額度回來，重新排隊")
+	if err != nil || r.Outcome != assignmentstate.Applied {
+		return out, err
+	}
+	out.Moved = true
+	if _, err := q.ExecContext(ctx, resumeQuotaBlockedFields, db.Now(), id); err != nil {
+		return out, err
+	}
+	bot, err := targetBot(ctx, q, id)
+	if err != nil {
+		return out, err
+	}
+	_, inserted, err := supervisorinbox.PushInboxTx(ctx, q, eventKey, "assignment_quota_resumed", &id, &bot, nil, payload)
+	out.EventNew = inserted
 	return out, err
 }
 
