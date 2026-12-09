@@ -24,6 +24,7 @@ type fakeStatusStore struct {
 	writeErr    error
 	handoffErr  error
 	writesTried int
+	kind        string
 }
 
 func newFakeStatusStore() *fakeStatusStore {
@@ -107,7 +108,12 @@ func (f *fakeStatusStore) RunByID(_ context.Context, runID string) (*db.Run, err
 }
 
 func (f *fakeStatusStore) BotKind(_ context.Context, bot string) (string, error) {
-	return "claude", nil
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.kind == "" {
+		return "claude", nil
+	}
+	return f.kind, nil
 }
 
 type statusEnv struct {

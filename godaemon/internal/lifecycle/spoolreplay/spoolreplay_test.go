@@ -581,3 +581,17 @@ func TestAPanickingHostScanDoesNotTakeTheScannerDown(t *testing.T) {
 		t.Fatal("the scan never ran")
 	}
 }
+
+func TestALocalSpoolIsReplayedByTheScanAndNotAgain(t *testing.T) {
+	e := setup(t)
+	e.write(e.path("a", spoolName), line("a", "p1"))
+	e.ScanOnce(ctx)
+	if e.rows("a") != 1 {
+		t.Fatal("the scan must replay a local spool without a restart", e.rows("a"))
+	}
+	gone(t, e.path("a", spoolName), e.path("a", claimName), e.path("a", stageName))
+	e.ScanOnce(ctx)
+	if e.rows("a") != 1 {
+		t.Fatal("an acknowledged spool must not replay again", e.rows("a"))
+	}
+}
