@@ -2,13 +2,13 @@ package hookproc
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -217,24 +217,61 @@ func TestALateHookFillsAFallbackTurnThatHasNoReply(t *testing.T) {
 	}
 }
 
+// armForeignWriter is the Go side of the Rust arm_foreign_writer: at `point` for `key` another
+// connection tries BEGIN IMMEDIATE without waiting and records whether it got the write lock.
+// The write transaction is IMMEDIATE, so while it is open the other writer must be refused.
+func armForeignWriter(e env, point, key string) func() *bool {
+	e.t.Helper()
+	file := e.one("SELECT file FROM pragma_database_list WHERE name='main'")
+	var seen *bool
+	prev := e.p.race
+	e.p.race = func(p, id string) {
+		prev(p, id)
+		if p != point || id != key || seen != nil {
+			return
+		}
+		w := foreignWriteWithoutWaiting(e.t, file)
+		seen = &w
+	}
+	return func() *bool { return seen }
+}
+
+func foreignWriteWithoutWaiting(t *testing.T, file string) bool {
+	t.Helper()
+	other, err := sql.Open("sqlite", "file:"+file+"?_pragma=busy_timeout(0)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer other.Close()
+	conn, err := other.Conn(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	for _, stmt := range []string{
+		"BEGIN IMMEDIATE",
+		"CREATE TABLE IF NOT EXISTS am_test_foreign_writes (at TEXT NOT NULL)",
+		"INSERT INTO am_test_foreign_writes (at) VALUES ('x')",
+		"COMMIT",
+	} {
+		if _, err := conn.ExecContext(ctx, stmt); err != nil {
+			conn.ExecContext(ctx, "ROLLBACK")
+			return false
+		}
+	}
+	return true
+}
+
 func TestAnUnrelatedWriterBetweenTheReplyCountAndTheFillDoesNotLoseTheLateReply(t *testing.T) {
 	t.Parallel()
 	e := setup(t)
 	e.fallback("f", "rc", "cc", "web", "x")
-	turn := e.turnRow("f")
-	var wg sync.WaitGroup
-	var foreignErr error
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
-		_, foreignErr = e.raw.Exec("INSERT INTO messages (id, conversation_id, role, content, source, created_at) VALUES ('other','co','user','無關','web',?)", e.ago(0))
-	}()
-	if err := e.fill(turn, "late reply", strp("s1"), strp("n1"), nil, false); err != nil {
+	wrote := armForeignWriter(e, "late_hook_after_reply_count", "f")
+	if err := e.fill(e.turnRow("f"), "late reply", strp("s1"), strp("n1"), nil, false); err != nil {
 		t.Fatal("an unrelated writer must not make the late hook fail", err)
 	}
-	wg.Wait()
-	if foreignErr != nil {
-		t.Fatal("foreign writer", foreignErr)
+	if got := wrote(); got == nil || *got {
+		t.Fatal("the fill holds the write lock from its read on; the other writer waits", got)
 	}
 	if e.status("f") != "completed" || e.replies("f") != "late reply" {
 		t.Fatal(e.status("f"), e.replies("f"))
@@ -1556,20 +1593,13 @@ func TestAnUnrelatedWriterBetweenTheUserCountAndTheInsertDoesNotLoseTheResentPro
 	e.sql("INSERT INTO messages (id, conversation_id, turn_id, role, content, source, created_at) VALUES ('um','cc','answered','user','現在部 demo','web',?)", ts(-2*time.Hour))
 	e.sql("INSERT INTO turns (id, conversation_id, run_id, origin, status, delivery, created_at, completed_at) VALUES ('ext','cc','rc','external','completed_fallback','ok',?,?)", ts(-time.Minute), ts(-30*time.Second))
 	e.sql("INSERT INTO messages (id, conversation_id, turn_id, role, content, source, created_at) VALUES ('fb','cc','ext','assistant','⏺ 畫面備援','terminal_fallback',?)", ts(-30*time.Second))
-	var wg sync.WaitGroup
-	var foreignErr error
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
-		_, foreignErr = e.raw.Exec("INSERT INTO messages (id, conversation_id, role, content, source, created_at) VALUES ('other','co','user','無關','web',?)", e.ago(0))
-	}()
+	wrote := armForeignWriter(e, "resent_prompt_after_count_read", "ext")
 	e.send("c", "claude", `{"hook_event_name":"Stop","session_id":"s-x","prompt_id":"p-x","transcript_path":"/Users/me/.claude/projects/x/s.jsonl","last_assistant_message":"背景工作做完了","agm_user_text":"現在部 demo","agm_origin_kind":"human","agm_origin_at":"`+ts(0)+`"}`)
-	wg.Wait()
-	if foreignErr != nil {
-		t.Fatal("foreign writer", foreignErr)
+	if got := wrote(); got == nil || *got {
+		t.Fatal("the insert holds the write lock from its read on; the other writer waits", got)
 	}
-	if got := e.users("ext"); got != "現在部 demo" {
-		t.Fatal("stored user text", got)
+	if e.users("ext") != "現在部 demo" {
+		t.Fatal("the resent prompt is stored", e.users("ext"))
 	}
 }
 
@@ -2020,6 +2050,7 @@ func TestAHookThatLosesTheCASToTheFallbackAddsNoSecondReply(t *testing.T) {
 	e := setup(t)
 	e.turn("t1", "rc", "cc", "web", "x")
 	e.say("fb", "cc", "t1", "assistant", "from the pane", "terminal_fallback")
+	e.sql("UPDATE messages SET incomplete=1 WHERE id='fb'")
 	e.sql(`CREATE TRIGGER fallback_wins BEFORE UPDATE OF status ON turns
 WHEN OLD.status='in_flight' AND NEW.status='completed'
 BEGIN
