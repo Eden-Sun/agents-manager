@@ -5,6 +5,7 @@ package hostexec
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -12,6 +13,7 @@ import (
 	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
+	"golang.org/x/sys/unix"
 )
 
 func openWorkspace(t *testing.T, dir string) *os.File {
@@ -115,8 +117,28 @@ func TestSandboxOutputCapIsFlaggedAndCommandStopped(t *testing.T) {
 	requireBwrap(t, p)
 	start := time.Now()
 	res, err := p.ExecSandboxed(context.Background(), sandboxSpec(t, dir, "yes x", 5*time.Second, 1024))
-	if err != nil || !res.StdoutTruncated || time.Since(start) > 4*time.Second {
+	if err == nil || err.Error() != "command output limit exceeded" || !res.StdoutTruncated || time.Since(start) > 4*time.Second {
 		t.Fatalf("cap: %+v, %v after %v", res, err, time.Since(start))
+	}
+}
+
+func TestSandboxDoesNotInheritUnrelatedDescriptors(t *testing.T) {
+	p := New(Config{})
+	dir := t.TempDir()
+	requireBwrap(t, p)
+	other := t.TempDir()
+	if err := os.WriteFile(filepath.Join(other, "secret"), []byte("synthetic"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	fd, err := unix.Open(other, unix.O_RDONLY|unix.O_DIRECTORY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer unix.Close(fd)
+	res, err := p.ExecSandboxed(context.Background(), sandboxSpec(t, dir,
+		fmt.Sprintf("test ! -e /proc/self/fd/%d && test ! -e /workspace/secret", fd), 5*time.Second, 1024))
+	if err != nil || res.ExitCode != 0 {
+		t.Fatalf("inherited descriptor %d visible in sandbox: %+v, %v", fd, res, err)
 	}
 }
 

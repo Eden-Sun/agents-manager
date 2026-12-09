@@ -91,6 +91,9 @@ func (p *Port) ExecSandboxed(ctx context.Context, spec ports.SandboxSpec) (ports
 		return ports.ExecResult{}, ports.NewPortError(ports.PortUnavailable, "worktree metadata failed")
 	}
 	expected := fmt.Sprintf("%d:%d", meta.Dev, meta.Ino)
+	if err := unix.CloseRange(3, ^uint(0), unix.CLOSE_RANGE_CLOEXEC); err != nil {
+		return ports.ExecResult{}, ports.NewPortErrorCause(ports.PortUnavailable, "close_range: "+err.Error(), err)
+	}
 
 	runCtx, cancel := context.WithTimeout(ctx, spec.Timeout)
 	defer cancel()
@@ -160,17 +163,14 @@ func (p *Port) ExecSandboxed(ctx context.Context, spec ports.SandboxSpec) (ports
 		StdoutTruncated: outOver,
 		StderrTruncated: errOver,
 	}
+	if outOver || errOver {
+		return res, ports.NewPortError(ports.PortFailed, "command output limit exceeded")
+	}
 	if !exited {
 		if ctx.Err() != nil {
 			return res, ctx.Err()
 		}
-		if overflow := outOver || errOver; overflow {
-			return res, nil
-		}
 		return res, context.DeadlineExceeded
-	}
-	if outOver || errOver {
-		return res, nil
 	}
 	if waitErr != nil {
 		var ee *exec.ExitError

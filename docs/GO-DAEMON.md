@@ -1109,7 +1109,7 @@ SQL 字串逐字與 `store.rs` 一致，由 `TestSQLMatchesTheRustStoreVerbatim`
 | 本機 bwrap 執行 | `ports.SandboxExecPort.ExecSandboxed`，`hostexec` 的 `sandbox_linux.go` | `bash.rs::execute`／`supervise`（Linux） | workspace fd 經 `ExtraFiles` 成為子行程 fd 3，`--bind-fd 3 /workspace`；內層腳本檢查 `dev:ino` 與開啟時相同，否則 exit 125；子行程環境只有 `PATH`、`LANG`；啟動前以 `close_range(3, ∞, CLOEXEC)` 讓父行程其餘 fd 不被繼承；輸出上限 stdout／stderr 各半，超過即殺整個行程群組並回 `command output limit exceeded`；逾時與取消殺整群組 |
 
 已知差異：
-- 非 Linux 的 `ExecSandboxed` 一律回 `bash isolation unsupported on this platform`；非 unix 的 `OpenEditTarget` 一律回 `ErrEditUnsupported`（Rust 的 Windows 訊息略有不同，只是錯誤文字，不影響行為）。
-- 錯誤訊息文字與 Rust 不逐字相同（例如 Go 用 `path open refused`、`bash isolation unavailable`，Rust 有的分支訊息另寫）；判斷以 `PortErrorKind` 與 `errors.Is` 為準，不比對字串。
+- 非 Linux 的 `ExecSandboxed` 一律回 `bash isolation unsupported on this platform`；非 unix 的 `OpenEditTarget` 一律回 `ErrEditUnsupported`（Rust 端的 Windows editor 另有實作，Go 目前只提供 stub）。
+- 錯誤字串 Go 端多半與 Rust 相同，但 Go 另有 `PortErrorKind` 分類（Rust 只回字串）；呼叫端以 kind 或 `errors.Is` 判斷，不比對字串。
 - Go 的 sandbox 測試需要 `/usr/bin/bwrap` 能跑；不能跑時該測試 `Skip`，不視為通過。
 - `ExecSandboxed` 目前沒接進 `ports.RuntimeSet`；`portstest.FakeSandboxExecPort` 提供 Replay 假實作，正式接線由 4d 決定。

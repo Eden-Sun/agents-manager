@@ -174,3 +174,55 @@ func TestEditWriteThroughFdSurvivesRenamingTheParent(t *testing.T) {
 		t.Fatalf("file = %q", got)
 	}
 }
+
+func TestEditRootListingIsRepeatable(t *testing.T) {
+	dir, root := editRoot(t)
+	mustWrite(t, filepath.Join(dir, "a.txt"), "a")
+	mustWrite(t, filepath.Join(dir, "b.txt"), "b")
+	if err := os.Mkdir(filepath.Join(dir, "sub"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	list := func() []string {
+		t.Helper()
+		f, err := OpenEditTarget(root, nil, EditRead, 1<<20)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer f.Close()
+		names, err := f.Readdirnames(-1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return names
+	}
+	first, second := list(), list()
+	if len(first) != 3 {
+		t.Fatalf("first listing = %v; want 3 entries", first)
+	}
+	if strings.Join(first, ",") != strings.Join(second, ",") {
+		t.Fatalf("second listing = %v; first = %v", second, first)
+	}
+	if _, err := OpenEditTarget(root, nil, EditRead, 1<<20); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestEditDescriptorsAreCloexec(t *testing.T) {
+	dir, root := editRoot(t)
+	mustWrite(t, filepath.Join(dir, "f.txt"), "x")
+	targets := map[string][]string{"root": nil, "file": {"f.txt"}}
+	for name, parts := range targets {
+		f, err := OpenEditTarget(root, parts, EditRead, 1<<20)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		flags, err := unix.FcntlInt(uintptr(FdOf(f)), unix.F_GETFD, 0)
+		f.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if flags&unix.FD_CLOEXEC == 0 {
+			t.Fatalf("%s: descriptor without FD_CLOEXEC", name)
+		}
+	}
+}
