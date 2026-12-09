@@ -1,6 +1,7 @@
 package core
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"time"
@@ -36,6 +37,13 @@ func (s State) String() string {
 }
 
 func (s State) GoString() string { return "core.State(" + s.String() + ")" }
+
+func (s State) ProviderID() string {
+	if s.Provider != nil {
+		return *s.Provider
+	}
+	return "anthropic"
+}
 
 type ToolResult struct {
 	CallID  string
@@ -98,3 +106,20 @@ func (t Transport) String() string {
 }
 
 func (t Transport) GoString() string { return "core." + t.String() }
+
+type Provider interface {
+	ID() string
+	Codec() Codec
+	Model() string
+	Effort() string
+	LowerEffort(effort string) string
+	OfficialEndpoint() string
+	Encode(effort string, system any, transcript []Message, previous *Response) (QuotedRequest, error)
+	Send(ctx context.Context, transport Transport, request QuotedRequest, progress func(StreamProgress)) (Response, error)
+	RunningCostMicrousd(progress StreamProgress) *int64
+	UsageProblem(request QuotedRequest, response Response) *string
+	DefinitiveRejection(err error) bool
+	InvalidContentReason(response Response, durable *State) *string
+	CheckpointMatchesModel(state *State) bool
+	QuoteProvider() QuoteProvider
+}
