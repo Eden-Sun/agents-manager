@@ -6,6 +6,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/rstime"
 )
 
 var clock = func() time.Time { return time.Now().UTC() }
@@ -17,11 +19,11 @@ func FormatTime(t time.Time) string {
 }
 
 func ParseUTC(s string) (time.Time, bool) {
-	t, err := time.Parse(time.RFC3339Nano, strings.TrimSpace(s))
-	if err != nil {
+	t, ok := rstime.ParseRFC3339(strings.TrimSpace(s))
+	if !ok {
 		return time.Time{}, false
 	}
-	return t.UTC(), true
+	return t.Instant.UTC(), true
 }
 
 const msThreshold = int64(1_000_000_000_000)
