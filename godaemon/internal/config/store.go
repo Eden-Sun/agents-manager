@@ -9,12 +9,15 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"sync"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 )
 
 var ErrConfigChangedOnDisk = ports.NewPortError(ports.PortConflict, "config.toml changed on disk; keeping the file as it is")
+
+var ErrSymlinkPath = ports.NewPortError(ports.PortInvalidInput, "shadow config path goes through a symlink; refusing")
 
 var ErrLivePath = ports.NewPortError(ports.PortInvalidInput, "shadow config store refuses the live ~/.config/agents-manager/config.toml")
 
@@ -66,10 +69,44 @@ func refuseLivePath(path string) error {
 	if err != nil {
 		return ports.NewPortErrorCause(ports.PortInvalidInput, "config store path is not absolute", err)
 	}
-	if filepath.Clean(abs) == filepath.Clean(live) {
+	if isSymlink(abs) || isSymlink(filepath.Dir(abs)) {
+		return ErrSymlinkPath
+	}
+	if sameLocation(abs, live) {
 		return ErrLivePath
 	}
 	return nil
+}
+
+func isSymlink(p string) bool {
+	info, err := os.Lstat(p)
+	return err == nil && info.Mode()&fs.ModeSymlink != 0
+}
+
+func sameLocation(a, b string) bool {
+	ra, rb := resolvePath(a), resolvePath(b)
+	if strings.EqualFold(ra, rb) {
+		return true
+	}
+	da, errA := os.Stat(filepath.Dir(a))
+	db, errB := os.Stat(filepath.Dir(b))
+	return errA == nil && errB == nil && os.SameFile(da, db) && strings.EqualFold(filepath.Base(a), filepath.Base(b))
+}
+
+func resolvePath(p string) string {
+	rest := ""
+	cur := filepath.Clean(p)
+	for {
+		if r, err := filepath.EvalSymlinks(cur); err == nil {
+			return filepath.Join(r, rest)
+		}
+		parent := filepath.Dir(cur)
+		if parent == cur {
+			return filepath.Join(cur, rest)
+		}
+		rest = filepath.Join(filepath.Base(cur), rest)
+		cur = parent
+	}
 }
 
 func (s *Store) Path() string { return s.path }
@@ -115,6 +152,9 @@ func (s *Store) Update(ctx context.Context, edit func(*Config) error) error {
 	}
 	if reflect.DeepEqual(next, before) {
 		return nil
+	}
+	if !reflect.DeepEqual(unowned(next), unowned(before)) {
+		return fmt.Errorf("%w: edit changes a section Go does not own yet", ErrUnportedRewrite)
 	}
 	text, err := renderOwned(s.base, next)
 	if err != nil {
