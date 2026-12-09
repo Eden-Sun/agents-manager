@@ -83,6 +83,7 @@ type Manager struct {
 	local localState
 
 	afterSpawn func(pid int)
+	beforePing func()
 }
 
 type localState struct {

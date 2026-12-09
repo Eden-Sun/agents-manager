@@ -15,10 +15,14 @@ type cliCache map[string]*string
 
 func (c cliCache) HerdrCLI(host string) *string { return c[host] }
 
-func (c cliCache) SetHerdrCLI(host string, cli *string) {
+func (c cliCache) SetHerdrCLI(host string, cli *string, current func() bool) bool {
+	if !current() {
+		return false
+	}
 	if _, ok := c[host]; ok {
 		c[host] = cli
 	}
+	return true
 }
 
 func str(s string) *string { return &s }
@@ -89,5 +93,21 @@ func TestACLIVersionMeasuredBeforeAReconfigureIsNotAttachedToTheNewHost(t *testi
 	}
 	if got := cache["gpu"]; got == nil || *got != "herdr 0.9.1" {
 		t.Fatalf("the new host's cache was overwritten: %v", got)
+	}
+}
+
+func TestRefreshVersionNeverCreatesAToolEntry(t *testing.T) {
+	m, _ := newTestManager(t, false, serveLocalPing(t))
+	if _, err := m.Client(hosts.LocalHost).Ping(); err != nil {
+		t.Fatal(err)
+	}
+	fence, err := m.Authority().Fence(context.Background(), hosts.LocalHost)
+	if err != nil || fence == nil {
+		t.Fatalf("local fence: %v", err)
+	}
+	cache := cliCache{}
+	m.RefreshVersion(context.Background(), hosts.LocalHost, *fence, str("herdr 0.9.1"), cache)
+	if _, ok := cache[hosts.LocalHost]; ok {
+		t.Fatal("a host without a detected tools entry must not get one from a version probe")
 	}
 }
