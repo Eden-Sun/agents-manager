@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"math"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -329,8 +330,8 @@ func (r *Replayer) noteFoldStuck(host, bot string, bytes *int64) {
 	}
 	s := Stuck{Rounds: r.stuck[key].Rounds + 1, Bytes: *bytes}
 	r.stuck[key] = s
-	slog.Warn("remote spool is stuck: the claimed copy cannot be folded into .replaying, so nothing new is being taken",
-		"bot_id", bot, "host", host, "claim_bytes", s.Bytes, "rounds", s.Rounds)
+	slog.Warn("remote spool is stuck: the claimed copy cannot be folded or was returned truncated, so nothing new is being taken",
+		"bot_id", bot, "host", host, "bytes", s.Bytes, "rounds", s.Rounds)
 }
 
 func (r *Replayer) FoldStuck(host, bot string) (Stuck, bool) {
@@ -338,6 +339,12 @@ func (r *Replayer) FoldStuck(host, bot string) (Stuck, bool) {
 	defer r.stuckMu.Unlock()
 	s, ok := r.stuck[host+"/"+bot]
 	return s, ok
+}
+
+type truncatedOutput int64
+
+func (truncatedOutput) Error() string {
+	return "remote output was truncated; nothing is acknowledged"
 }
 
 func (r *Replayer) exec(ctx context.Context, fence ports.HostFence, script string) (string, error) {
@@ -349,7 +356,7 @@ func (r *Replayer) exec(ctx context.Context, fence ports.HostFence, script strin
 		return "", fmt.Errorf("remote script failed (exit %d): %s", res.ExitCode, strings.TrimSpace(res.Stderr))
 	}
 	if res.StdoutTruncated {
-		return "", errors.New("remote output was truncated; nothing is acknowledged")
+		return "", truncatedOutput(len(res.Stdout))
 	}
 	return utf8lossy.String([]byte(res.Stdout)), nil
 }
@@ -381,8 +388,13 @@ func (r *Replayer) drainLocked(ctx context.Context, guard ports.BotLockGuard, ho
 	if !connected {
 		return 0, nil
 	}
-	text, err := r.exec(ctx, fence, claim)
+	text, err := r.exec(ports.WithExecOutputLimit(ctx, math.MaxInt64), fence, claim)
 	if err != nil {
+		var cut truncatedOutput
+		if errors.As(err, &cut) {
+			kept := int64(cut)
+			r.noteFoldStuck(host, bot, &kept)
+		}
 		return 0, err
 	}
 	drained := hookrecv.ParseDrainOutput(text)

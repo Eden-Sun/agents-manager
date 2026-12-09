@@ -78,17 +78,21 @@ func New(cfg Config) *Port {
 func (p *Port) PortMode() ports.Mode { return ports.ModeLive }
 
 func (p *Port) Exec(ctx context.Context, fence ports.HostFence, cmd string, stdin []byte) (ports.ExecResult, error) {
+	limit := p.cfg.MaxOutput
+	if n, ok := ports.ExecOutputLimit(ctx); ok {
+		limit = n
+	}
 	if fence.HostID == LocalHost {
 		if err := p.checkLocalFence(fence); err != nil {
 			return ports.ExecResult{}, err
 		}
-		return p.run(ctx, runSpec{what: "exec", name: "/bin/sh", argv: []string{"-c", cmd}, stdin: stdin, limit: p.cfg.MaxOutput, budget: p.cfg.DefaultTimeout})
+		return p.run(ctx, runSpec{what: "exec", name: "/bin/sh", argv: []string{"-c", cmd}, stdin: stdin, limit: limit, budget: p.cfg.DefaultTimeout})
 	}
 	entry, err := p.remote(fence)
 	if err != nil {
 		return ports.ExecResult{}, err
 	}
-	spec := runSpec{what: "exec", name: p.cfg.SSHBinary, limit: p.cfg.MaxOutput, budget: p.cfg.DefaultTimeout}
+	spec := runSpec{what: "exec", name: p.cfg.SSHBinary, limit: limit, budget: p.cfg.DefaultTimeout}
 	if stdin == nil {
 		spec.argv = sshArgv(entry, "/bin/sh", "-s")
 		spec.stdin = []byte(cmd)
