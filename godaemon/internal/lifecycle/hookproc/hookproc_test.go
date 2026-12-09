@@ -132,6 +132,14 @@ func (h fakeHost) MarkAgyLimitHit(_ context.Context, bot db.Bot, _ string) error
 	h.add("limit %s", bot.ID)
 	return nil
 }
+func (h fakeHost) OweClaudeLimitHit(_ context.Context, bot db.Bot, _ string) error {
+	h.add("owe %s", bot.ID)
+	return nil
+}
+func (h fakeHost) OweAgyLimitHit(_ context.Context, bot db.Bot, _ string) error {
+	h.add("owe %s", bot.ID)
+	return nil
+}
 func (h fakeHost) SettleOwedDeliveries(context.Context, ports.BotID) error {
 	h.add("owed")
 	return nil
@@ -387,7 +395,7 @@ func TestAHandedOffProjectIsIgnoredAndAnUnreadableLookupRecordsOnlyTheLimit(t *t
 	if err := e.p.Process(ctx, body(t, "c", "claude", quotaFailure)); err == nil {
 		t.Fatal("the inbox must retry")
 	}
-	if e.status("t1") != "in_flight" || !slices.Equal(e.log.all(), []string{"limit c"}) {
+	if e.status("t1") != "in_flight" || !slices.Equal(e.log.all(), []string{"owe c"}) {
 		t.Fatal(e.status("t1"), e.log.all())
 	}
 }

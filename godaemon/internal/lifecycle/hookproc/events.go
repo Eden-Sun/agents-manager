@@ -62,7 +62,7 @@ func quotaLine(k hookrecv.HookKind) (string, bool) {
 	return *k.QuotaLine, true
 }
 
-func (p *Processor) recordLimitHitOnly(ctx context.Context, e *event) error {
+func (p *Processor) oweLimitHitOnly(ctx context.Context, e *event) error {
 	if e.kind.Type != hookrecv.TurnFailed || e.kind.Reason == hookrecv.FailureInterrupted || e.run == nil {
 		return nil
 	}
@@ -81,7 +81,7 @@ func (p *Processor) recordLimitHitOnly(ctx context.Context, e *event) error {
 	if err != nil || seen != "" {
 		return err
 	}
-	return p.markLimitHit(ctx, e.bot, line)
+	return p.oweLimitHit(ctx, e.bot, line)
 }
 
 func (p *Processor) dispatch(ctx context.Context, e *event, eventID *string) (string, error) {
