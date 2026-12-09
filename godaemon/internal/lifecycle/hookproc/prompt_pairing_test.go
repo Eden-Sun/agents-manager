@@ -16,18 +16,35 @@ func (e env) storeEvent(payload, received string) string {
 	return id
 }
 
-func (e env) promptAt(hook, prompt, promptID, received string) {
+func (e env) promptPayload(hook, prompt, promptID string) string {
 	e.t.Helper()
 	payload, err := json.Marshal(map[string]any{"hook_event_name": hook, "session_id": "sess-1", "prompt_id": promptID, "prompt": prompt})
 	if err != nil {
 		e.t.Fatal(err)
 	}
-	id := e.storeEvent(string(payload), received)
-	b := body(e.t, "c", "claude", string(payload))
+	return string(payload)
+}
+
+func (e env) processEvent(id, payload, received string) {
+	e.t.Helper()
+	b := body(e.t, "c", "claude", payload)
 	b.ReceivedAt = &received
 	if err := e.p.ProcessFor(ctx, b, &id); err != nil {
 		e.t.Fatal(err)
 	}
+}
+
+func (e env) promptAt(hook, prompt, promptID, received string) string {
+	e.t.Helper()
+	payload := e.promptPayload(hook, prompt, promptID)
+	id := e.storeEvent(payload, received)
+	e.processEvent(id, payload, received)
+	return id
+}
+
+func (e env) replayPrompt(id, hook, prompt, promptID, received string) {
+	e.t.Helper()
+	e.processEvent(id, e.promptPayload(hook, prompt, promptID), received)
 }
 
 func (e env) submitPrompt(promptID, received string) {
@@ -91,8 +108,8 @@ func TestASubmitWhosePromptAlreadyStoppedOpensNothingAndAReplayAddsNothing(t *te
 	if e.turnsInRun("rc") != "1" {
 		t.Fatal(e.turnsInRun("rc"))
 	}
-	e.promptAt("UserPromptSubmit", "請跑測試", "p-same", e.real(5*time.Second))
-	e.promptAt("UserPromptSubmit", "請跑測試", "p-same", e.real(5*time.Second))
+	late := e.promptAt("UserPromptSubmit", "請跑測試", "p-same", e.real(5*time.Second))
+	e.replayPrompt(late, "UserPromptSubmit", "請跑測試", "p-same", e.real(5*time.Second))
 	if e.turnsInRun("rc") != "1" || e.inFlightIn("rc") != "" {
 		t.Fatal("a Stop that arrived first wins; the late submit opens no new turn", e.turnsInRun("rc"))
 	}

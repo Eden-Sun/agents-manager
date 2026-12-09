@@ -76,13 +76,21 @@ func TestAGrokStopFiredBeforeTheNewTurnWasSentKeepsTheLimit(t *testing.T) {
 
 func TestTheTurnsBeforeThisOneDoNotBlockIt(t *testing.T) {
 	t.Parallel()
-	for _, status := range []string{"completed_fallback", "failed", "completed"} {
+	for _, c := range []struct{ status, native string }{
+		{"completed_fallback", ""},
+		{"failed", ""},
+		{"completed", ""},
+		{"completed", "p-prev"},
+	} {
 		e := setup(t)
-		e.sql("INSERT INTO turns (id, conversation_id, run_id, origin, status, delivery, prompt_text, created_at, completed_at, delivered_at) VALUES ('prev','ck','rk','web',?,'ok','前一句',?,?,?)", status, e.ago(500*time.Second), e.ago(505*time.Second), e.ago(505*time.Second))
+		e.sql("INSERT INTO turns (id, conversation_id, run_id, origin, status, delivery, prompt_text, created_at, completed_at, delivered_at) VALUES ('prev','ck','rk','web',?,'ok','前一句',?,?,?)", c.status, e.ago(500*time.Second), e.ago(505*time.Second), e.ago(505*time.Second))
+		if c.native != "" {
+			e.sql("UPDATE turns SET native_session_id='01a15c0b-4e13-7aa0-99bd-11db39c00879', native_turn_id=? WHERE id='prev'", c.native)
+		}
 		e.grokInFlight(e.ago(300 * time.Second))
 		e.grokStopProcess(e.grokStop(nil, e.ago(time.Second)))
 		if !e.log.has("clear_limit k") {
-			t.Fatal(status, e.log.all())
+			t.Fatal(c.status, c.native, e.log.all())
 		}
 	}
 }
