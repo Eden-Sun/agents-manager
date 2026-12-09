@@ -120,21 +120,21 @@ func (p *Processor) sentTexts(ctx context.Context, turn db.Turn) (texts []string
 	return texts, err
 }
 
-func (p *Processor) agyOlderOwner(ctx context.Context, e *event) (string, error) {
+func (p *Processor) agyOlderOwner(ctx context.Context, e *event) (*db.Turn, error) {
 	seen := agyInput(e.body.Payload)
 	if seen == nil {
-		return "", nil
+		return nil, nil
 	}
 	current, err := p.inFlight(ctx, e.run.ID)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	currentID := ""
 	if current != nil {
 		currentID = current.ID
 		texts, err := p.sentTexts(ctx, *current)
 		if err != nil {
-			return "", err
+			return nil, err
 		}
 		if !hookrecv.AnswersNoneOf(texts, seen) {
 			sentAt := current.DeliveredAt
@@ -142,7 +142,7 @@ func (p *Processor) agyOlderOwner(ctx context.Context, e *event) (string, error)
 				sentAt = &current.CreatedAt
 			}
 			if !firedBefore(e.body.ReceivedAt, sentAt) {
-				return "", nil
+				return nil, nil
 			}
 		}
 	}
@@ -165,18 +165,18 @@ func (p *Processor) agyOlderOwner(ctx context.Context, e *event) (string, error)
 		}
 		return nil
 	}); err != nil {
-		return "", err
+		return nil, err
 	}
 	for _, turn := range older {
 		texts, err := p.sentTexts(ctx, turn)
 		if err != nil {
-			return "", err
+			return nil, err
 		}
 		if texts != nil && !hookrecv.AnswersNoneOf(texts, seen) {
-			return turn.ID, nil
+			return &turn, nil
 		}
 	}
-	return "", nil
+	return nil, nil
 }
 
 func firedBefore(fired, sent *string) bool {

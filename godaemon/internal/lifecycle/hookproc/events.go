@@ -84,7 +84,7 @@ func (p *Processor) recordLimitHitOnly(ctx context.Context, e *event) error {
 	return p.markLimitHit(ctx, e.bot, line)
 }
 
-func (p *Processor) dispatch(ctx context.Context, e *event, _ *string) (string, error) {
+func (p *Processor) dispatch(ctx context.Context, e *event, eventID *string) (string, error) {
 	switch e.kind.Type {
 	case hookrecv.UserInterrupt:
 		return p.userInterrupt(ctx, e)
@@ -125,7 +125,9 @@ func (p *Processor) dispatch(ctx context.Context, e *event, _ *string) (string, 
 			Issue: k.Issue, Title: k.Title, Child: k.Child, ChildBotID: k.ChildBotID, ClaimID: k.ClaimID, Branch: k.Branch})
 	case hookrecv.Identity:
 		return "", p.identity(ctx, e)
-	case hookrecv.TurnComplete, hookrecv.Ignore:
+	case hookrecv.Ignore:
+		return "", p.ignored(ctx, e, eventID)
+	case hookrecv.TurnComplete:
 	}
 	return "", nil
 }
@@ -231,7 +233,7 @@ func (p *Processor) turnFailed(ctx context.Context, e *event) (string, error) {
 			return "", err
 		}
 	}
-	if seen != "" || e.run == nil || e.admitted == nil || e.agyOlder != "" {
+	if seen != "" || e.run == nil || e.admitted == nil || e.agyOlder != nil {
 		return "", nil
 	}
 	turn, err := p.inFlight(ctx, e.run.ID)

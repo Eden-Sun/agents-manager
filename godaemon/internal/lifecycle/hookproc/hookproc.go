@@ -68,6 +68,8 @@ type Host interface {
 	QuotaBaseForHost(ctx context.Context, host, kind string, identity *string) string
 	SetQuota(ctx context.Context, host, key string, q quota.Quota)
 	AgyContextWindow(ctx context.Context) uint64
+	RunIfCurrent(ctx context.Context, fence ports.HostFence, fn func(context.Context) error) (bool, error)
+	ArmProgress(ctx context.Context, run ports.RunID, bot ports.BotID, turn ports.TurnID)
 }
 
 type Interrupts interface {
@@ -329,7 +331,7 @@ type event struct {
 	conv     string
 	admitted *fence.Admitted
 	fence    *ports.HostFence
-	agyOlder string
+	agyOlder *db.Turn
 }
 
 func (p *Processor) hostMoved(ctx context.Context, bot db.Bot, run string) bool {
@@ -402,12 +404,20 @@ func (p *Processor) processLocked(ctx context.Context, body hookrecv.HookBody, e
 		slog.Warn("hook payload was truncated or unparseable; the event itself is lost and the turn will close via the terminal fallback",
 			"bot", e.bot.Name, "provider", body.Provider, "truncated", body.Truncated)
 	}
-	hookName, _ := str(body.Payload, "hook_event_name")
-	ignoredSubmit := e.provider == "claude" && e.kind.Type == hookrecv.Ignore && e.kind.Why == "UserPromptSubmit"
-	ignoredNotIdle := e.provider == "agy" && e.kind.Type == hookrecv.Ignore && e.kind.Why == hookrecv.AgyNotIdleReason
-	if e.kind.Type == hookrecv.TurnComplete || ignoredSubmit || ignoredNotIdle {
+	if e.provider == "agy" && e.kind.Type == hookrecv.TurnComplete && e.run != nil {
+		predates, err := p.AgyBusy.StopPredatesEvidence(ctx, *e.run, body.ReceivedAt)
+		if err != nil {
+			return "", err
+		}
+		if predates {
+			slog.Info("agy 的 fullyIdle:true 比在途回合的背景工作證據早：當成還沒結束", "bot", e.bot.Name, "run", e.run.ID)
+			e.kind = hookrecv.HookKind{Type: hookrecv.Ignore, Why: hookrecv.AgyNotIdleReason}
+		}
+	}
+	if e.kind.Type == hookrecv.TurnComplete {
 		return "", ErrNotPorted
 	}
+	hookName, _ := str(body.Payload, "hook_event_name")
 	if e.provider == "claude" && hookName == "PostToolUse" && e.run != nil {
 		if err := p.confirmDeliveryByToolUse(ctx, *e.run, body.ReceivedAt); err != nil {
 			return "", err

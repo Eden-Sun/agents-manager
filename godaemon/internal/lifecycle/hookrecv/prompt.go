@@ -27,7 +27,7 @@ func promptIdentityCandidates(s string) []string {
 	return slices.Compact(c)
 }
 
-func promptTextsMatch(left, right string) bool {
+func PromptTextsMatch(left, right string) bool {
 	if strings.TrimSpace(left) == "" || strings.TrimSpace(right) == "" {
 		return false
 	}
@@ -55,7 +55,7 @@ func answersAnotherPrompt(prompt, hookUser *string) bool {
 	if prompt == nil || hookUser == nil || strings.TrimSpace(*prompt) == "" || strings.TrimSpace(*hookUser) == "" {
 		return false
 	}
-	return !promptTextsMatch(*prompt, *hookUser)
+	return !PromptTextsMatch(*prompt, *hookUser)
 }
 
 func AnswersNoneOf(prompts []string, hookUser *string) bool {
@@ -74,7 +74,7 @@ func hookUserIsNew(existing []string, incoming string) bool {
 	if strings.TrimSpace(incoming) == "" {
 		return false
 	}
-	return !slices.ContainsFunc(existing, func(e string) bool { return promptTextsMatch(e, incoming) })
+	return !slices.ContainsFunc(existing, func(e string) bool { return PromptTextsMatch(e, incoming) })
 }
 
 func answeredStatus(status string) bool {
@@ -89,7 +89,7 @@ func parseTime(s *string) (rstime.Time, bool) {
 }
 
 func isStaleResend(answeredText string, answeredAt *string, resent string, startedAt *string) bool {
-	if !promptTextsMatch(answeredText, resent) {
+	if !PromptTextsMatch(answeredText, resent) {
 		return false
 	}
 	started, ok := parseTime(startedAt)
