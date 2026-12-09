@@ -1923,3 +1923,28 @@ func TestAnAskCarriedByAStopIsHandedToThePostTurnStep(t *testing.T) {
 		t.Fatal("the carried asks are passed through to the post-turn step", bodies[0].Payload)
 	}
 }
+
+func TestAHookThatLosesTheCASToTheFallbackAddsNoSecondReply(t *testing.T) {
+	e := setup(t)
+	e.turn("t1", "rc", "cc", "web", "x")
+	e.say("fb", "cc", "t1", "assistant", "from the pane", "terminal_fallback")
+	e.sql(`CREATE TRIGGER fallback_wins BEFORE UPDATE OF status ON turns
+WHEN OLD.status='in_flight' AND NEW.status='completed'
+BEGIN
+  UPDATE turns SET status='completed_fallback', completed_at=NEW.completed_at WHERE id=OLD.id;
+  SELECT RAISE(IGNORE);
+END`)
+	e.send("c", "claude", `{"hook_event_name":"Stop","session_id":"native-session","prompt_id":"native-turn","last_assistant_message":"from the hook"}`)
+	if e.status("t1") != "completed" {
+		t.Fatal("the hook's reply supersedes the fallback's claim", e.status("t1"))
+	}
+	if got := e.nativeIDs("t1"); got != "native-session|native-turn" {
+		t.Fatal("the ids land on that turn, so a retry dedups", got)
+	}
+	if got := e.one("SELECT group_concat(id || '|' || source || '|' || content || '|' || incomplete, ',') FROM messages WHERE turn_id='t1' AND role='assistant'"); got != "fb|hook|from the hook|0" {
+		t.Fatal("one answer, not two: the fallback's row is overwritten in place", got)
+	}
+	if e.one("SELECT COUNT(*) FROM turns WHERE conversation_id='cc'") != "1" {
+		t.Fatal("no external turn for the dropped payload")
+	}
+}
