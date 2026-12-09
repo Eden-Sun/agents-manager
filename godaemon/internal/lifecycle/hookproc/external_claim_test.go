@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -896,5 +897,57 @@ func TestALateFillWhoseFirstAttemptFailedHalfwaySurvivesTheRetry(t *testing.T) {
 	}
 	if e.status("f") != "completed" || e.replies("f") != "hook reply" {
 		t.Fatal("the retry must not lose the late reply", e.status("f"), e.replies("f"))
+	}
+}
+
+func TestAQuotaStopFailureRecordsTheLimitBeforeTheTurnEnds(t *testing.T) {
+	e := setup(t)
+	e.turn("t1", "rc", "cc", "web", "x")
+	e.send("c", "claude", `{"hook_event_name":"StopFailure","session_id":"s1","prompt_id":"p1","error":"server_error","last_assistant_message":"API Error: 529 overloaded_error"}`)
+	if e.status("t1") != "failed" || e.log.has("limit c") {
+		t.Fatal("an overload is not an exhausted quota", e.status("t1"), e.log.all())
+	}
+	e.turn("t2", "rc", "cc", "web", "y")
+	e.send("c", "claude", `{"hook_event_name":"StopFailure","session_id":"s2","prompt_id":"p2","error":"rate_limit","last_assistant_message":"You've hit your session limit · resets 5pm"}`)
+	if e.status("t2") != "failed" || e.count("limit c") != 1 {
+		t.Fatal(e.status("t2"), e.log.all())
+	}
+	limit, end := -1, -1
+	for i, c := range e.log.all() {
+		switch c {
+		case "limit c":
+			limit = i
+		case "after_turn_end rc t2":
+			end = i
+		}
+	}
+	if limit < 0 || end < 0 || limit > end {
+		t.Fatal("the limit must be recorded before the turn ends", e.log.all())
+	}
+}
+
+func TestAQuotaStopFailureWhoseHostCannotBeReadFailsAndHoldsTheQueue(t *testing.T) {
+	e := setup(t)
+	e.turn("t1", "rc", "cc", "web", "x")
+	ev := body(t, "c", "claude", `{"hook_event_name":"StopFailure","session_id":"s-far","prompt_id":"p1","error":"rate_limit","last_assistant_message":"You've hit your session limit · resets 5pm"}`)
+	e.sql("ALTER TABLE bots RENAME TO bots_unreadable")
+	if err := e.p.Process(ctx, ev); err == nil {
+		t.Fatal("an unreadable bot must fail this event so the inbox retries it")
+	}
+	e.sql("ALTER TABLE bots_unreadable RENAME TO bots")
+	if e.status("t1") != "in_flight" {
+		t.Fatal(e.status("t1"), e.log.all())
+	}
+	e.sql("ALTER TABLE projects RENAME TO projects_unreadable")
+	if err := e.p.Process(ctx, ev); err == nil {
+		t.Fatal("an unreadable host must fail this event, not count as no limit")
+	}
+	if e.count("limit c") != 0 || !slices.Equal(e.log.all(), []string{"owe c"}) || e.status("t1") != "in_flight" {
+		t.Fatal("nothing is written to any cell and the turn stays open", e.status("t1"), e.log.all())
+	}
+	e.sql("ALTER TABLE projects_unreadable RENAME TO projects")
+	e.send("c", "claude", `{"hook_event_name":"StopFailure","session_id":"s-far","prompt_id":"p1","error":"rate_limit","last_assistant_message":"You've hit your session limit · resets 5pm"}`)
+	if e.count("limit c") != 1 || e.status("t1") != "failed" {
+		t.Fatal("the retry records the limit and closes the turn", e.status("t1"), e.log.all())
 	}
 }
