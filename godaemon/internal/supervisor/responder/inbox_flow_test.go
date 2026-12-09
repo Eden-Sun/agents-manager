@@ -83,10 +83,10 @@ func TestAnEventAlreadyClaimedByPatrolStaysWithPatrolAfterTheSwitch(t *testing.T
 	}
 	configureResponder(t, s, ctx)
 
-	if due, _ := store.DueFor(ctx, s, store.RoleResponder, true, farFuture, 0); len(due) != 0 {
+	if due, _ := store.PatrolDueFor(ctx, s, store.RoleResponder, true, farFuture, 0); len(due) != 0 {
 		t.Fatal("協調者不會撿走它")
 	}
-	if due, _ := store.DueFor(ctx, s, store.RolePatrol, true, farFuture, 5); len(due) != 1 {
+	if due, _ := store.PatrolDueFor(ctx, s, store.RolePatrol, true, farFuture, 5); len(due) != 1 {
 		t.Fatalf("還是巡檢的：%d", len(due))
 	}
 	if n, _ := store.MarkRoleDelivered(ctx, s, []string{id}, store.RoleResponder, "t-new", "ok"); n != 0 {
@@ -135,7 +135,7 @@ func TestANewRequestSentInsideANoticeTurnStillWakesTheResponder(t *testing.T) {
 		t.Fatalf("編的 reply_to 要叫醒：%v", bogus)
 	}
 
-	due, err := store.DueFor(ctx, s, store.RoleResponder, true, farFuture, 0)
+	due, err := store.PatrolDueFor(ctx, s, store.RoleResponder, true, farFuture, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -173,7 +173,7 @@ func TestAReplyBetweenRolesIsQuietOnlyWhenItNamesWhatItAnswers(t *testing.T) {
 	if err != nil || reply["wake"] != false {
 		t.Fatalf("明講回覆只記錄：%v %v", reply, err)
 	}
-	due, _ := store.DueFor(ctx, s, store.RolePatrol, true, farFuture, 5)
+	due, _ := store.PatrolDueFor(ctx, s, store.RolePatrol, true, farFuture, 5)
 	n := 0
 	for _, e := range due {
 		if e.Wake != nil && *e.Wake == 1 {

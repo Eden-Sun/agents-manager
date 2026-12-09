@@ -141,7 +141,7 @@ func quietReason(ctx context.Context, s *db.CoreStore, from string, sender *stor
 			if toBot != nil {
 				toBotStr = *toBot
 			}
-			event, err = store.QuietInboxEventMatches(ctx, q, store.OwnerExpr, store.SupervisorID, *replyTo, from, toBotStr, senderStr)
+			event, err = store.QuietInboxEventMatches(ctx, q, store.SupervisorID, *replyTo, from, toBotStr, senderStr)
 			if err != nil {
 				return err
 			}
