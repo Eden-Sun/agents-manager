@@ -603,3 +603,36 @@ func TestDisableDoesNotTouchATurnThatIsAlreadyInFlight(t *testing.T) {
 		t.Fatalf("occurrence 應維持 queued 等結算：%s", got)
 	}
 }
+
+func TestRetryTimestampsCompareAsInstants(t *testing.T) {
+	if tsCmp("2026-12-02T09:00:00Z", "2026-12-02T09:00:00.000Z") != 0 {
+		t.Fatal("same instant in two spellings must compare equal")
+	}
+	if tsCmp("2026-12-02T09:00:00.500Z", "2026-12-02T09:00:00.100Z") <= 0 {
+		t.Fatal("sub-second order must hold")
+	}
+	if tsCmp("2026-12-02T17:00:00+08:00", "2026-12-02T09:00:00.000Z") != 0 {
+		t.Fatal("offset spelling of the same instant must compare equal")
+	}
+}
+
+func TestABusyBotWaitsAndIsNotRestarted(t *testing.T) {
+	r, store, h := newRunner(t, baseSeed)
+	s := seedSchedule(t, store, "s1")
+	seedOccurrence(t, store, s, "o1")
+	insertRun(t, store, "r1", "running")
+	exec(t, store, "INSERT INTO turns (id, conversation_id, run_id, origin, status, delivery, created_at) VALUES ('busy','c1','r1','web','in_flight','pending','2026-12-02T08:59:00.000Z')")
+	if !enqueue(t, r, "o1") {
+		t.Fatal("busy bot: occurrence should bind a turn that waits for idle")
+	}
+	if len(h.restarts) != 0 {
+		t.Fatalf("busy bot must not be restarted: %v", h.restarts)
+	}
+	o := getOcc(t, store, "o1")
+	if o.Status != "queued" || o.TurnID == nil {
+		t.Fatalf("turn should queue behind the in-flight one: status=%s turn=%v", o.Status, o.TurnID)
+	}
+	if got := scalarInt(t, store, "SELECT awaits_start FROM turns WHERE id = ?", *o.TurnID); got != 0 {
+		t.Fatalf("busy run is not starting, awaits_start=%d", got)
+	}
+}

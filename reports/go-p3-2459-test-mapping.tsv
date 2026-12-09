@@ -80,7 +80,7 @@ tests.rs	an_agy_that_never_answers_the_seed_times_out_with_a_clear_reason	-	未�
 tests.rs	turning_on_from_base_builds_the_missing_base	-	未移植：依賴 runner（enqueue、turns 佇列、lifecycle）或 api／base（App、LcError、agy 基準快照），段二／段三
 tests.rs	only_the_user_and_the_expert_manager_may_use_it	-	未移植：依賴 runner（enqueue、turns 佇列、lifecycle）或 api／base（App、LcError、agy 基準快照），段二／段三
 tests.rs	the_runner_forks_the_base_before_sending	-	未移植：依賴 runner（enqueue、turns 佇列、lifecycle）或 api／base（App、LcError、agy 基準快照），段二／段三
-tests.rs	a_busy_bot_waits_and_is_not_restarted	-	未移植：依賴 runner（enqueue、turns 佇列、lifecycle）或 api／base（App、LcError、agy 基準快照），段二／段三
+tests.rs	a_busy_bot_waits_and_is_not_restarted	TestABusyBotWaitsAndIsNotRestarted	部分：非 from_base 的忙碌等待已覆蓋（排隊綁定、不重啟）；from_base 的 fork 分派與 bot_busy 等待留 base 段
 tests.rs	a_due_occurrence_waits_while_building_and_fails_only_inside_the_build_cooldown	-	未移植：依賴 runner（enqueue、turns 佇列、lifecycle）或 api／base（App、LcError、agy 基準快照），段二／段三
 tests.rs	a_failed_build_is_retried_on_demand_only_after_the_cooldown	-	未移植：依賴 runner（enqueue、turns 佇列、lifecycle）或 api／base（App、LcError、agy 基準快照），段二／段三
 tests.rs	a_missing_base_is_built_on_demand_and_the_due_run_waits_then_forks	-	未移植：依賴 runner（enqueue、turns 佇列、lifecycle）或 api／base（App、LcError、agy 基準快照），段二／段三

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strings"
 	"sync"
 	"time"
 
@@ -384,7 +385,7 @@ func (r *Runner) Enqueue(ctx context.Context, occID string) (bool, error) {
 	}); err != nil {
 		return false, err
 	}
-	if head != nil && head.Status == "pending" && (head.NextRetryAt == nil || *head.NextRetryAt <= db.Now()) &&
+	if head != nil && head.Status == "pending" && (head.NextRetryAt == nil || tsCmp(*head.NextRetryAt, db.Now()) <= 0) &&
 		sched != nil && sched.FromBase == 1 && sched.Enabled == 1 && sched.DeletedAt == nil && sched.Generation == head.Generation {
 		r.host.Dispatch(ctx, occID)
 		return false, nil
@@ -412,7 +413,7 @@ func (r *Runner) EnqueueNow(ctx context.Context, occID string) (bool, error) {
 	if head == nil || head.Status != "pending" {
 		return false, nil
 	}
-	if head.NextRetryAt != nil && *head.NextRetryAt > db.Now() {
+	if head.NextRetryAt != nil && tsCmp(*head.NextRetryAt, db.Now()) > 0 {
 		return false, nil
 	}
 	botID := head.BotID
@@ -486,7 +487,7 @@ func (r *Runner) EnqueueNow(ctx context.Context, occID string) (bool, error) {
 				res.outcome = enqueueStopped
 				return FinishOpen(ctx, q, occID, "failed", "失敗重試已超過截止時間", now)
 			}
-			if *occ.NextRetryAt > now {
+			if tsCmp(*occ.NextRetryAt, now) > 0 {
 				return nil
 			}
 		}
@@ -757,3 +758,12 @@ func loadLocation(tz string) *time.Location {
 }
 
 var specOpts = serdejson.UnmarshalOptions{DefaultMissingFields: true}
+
+func tsCmp(a, b string) int {
+	x, okA := rstime.ParseRFC3339(a)
+	y, okB := rstime.ParseRFC3339(b)
+	if okA && okB {
+		return x.Compare(y)
+	}
+	return strings.Compare(a, b)
+}
