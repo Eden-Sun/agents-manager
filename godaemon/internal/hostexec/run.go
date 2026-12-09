@@ -65,7 +65,11 @@ func (p *Port) run(ctx context.Context, s runSpec) (ports.ExecResult, error) {
 	if err := ctx.Err(); err != nil {
 		return ports.ExecResult{}, ports.NewPortErrorCause(ports.PortUnavailable, s.what+" canceled", err)
 	}
-	ctx, cancel := context.WithTimeout(ctx, s.budget)
+	budget := s.budget
+	if d, ok := ports.ExecBudget(ctx); ok {
+		budget = d
+	}
+	ctx, cancel := context.WithTimeout(ctx, budget)
 	defer cancel()
 
 	cmd := exec.Command(s.name, s.argv...)

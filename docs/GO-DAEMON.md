@@ -1099,3 +1099,17 @@ SQL 字串逐字與 `store.rs` 一致，由 `TestSQLMatchesTheRustStoreVerbatim`
 
 - `store_tests/persona_migration_tests.rs::first_upgrade_preserves_custom_bot_persona_and_embedded_baseline` → `TestFirstUpgradePreservesCustomBotPersonaAndEmbeddedBaseline`（`SeedPersonaFrom` 的 `legacy_bot` 來源、seed hash、已有自訂文字時拒絕覆寫）。Rust 原測試先呼叫 `migrate`，Go 端 schema 由 fresh 快照給定，不移植 migrate。
 - `InboxEvent::to_json`（`store.rs:487`；審查寫成 `Supervisor::to_json`，但 `Supervisor` 沒有這支）：依賴 `supervisor_inbox` 的列與 `payload_json` 解碼，延後到 3a-4（inbox 讀取段），由 `supervisorinbox` 套件的列型別一併移植。測試的影子庫 helper `shadowStore` 放在套件內的 `_test.go`（守門禁止非測試的 `internal/testdb` 直接開 `OpenShadowRW`）。SQL 守門讀 `crates/am-supervisor/src/supervisor/store.rs` 的字面路徑（守門只認字面路徑）。
+
+## P3 地基（P3-0p）：可寫開檔、每次呼叫預算、本機 bwrap 執行
+
+| 項目 | Go | 對照 Rust | 備註 |
+|---|---|---|---|
+| 每次呼叫的逾時預算 | `ports.WithExecBudget`／`ports.ExecBudget`，由 `hostexec.run` 讀取 | `bash.rs` 的 `timeout`、`remote.rs` 的 `ssh_exec_*_timeout` | 以 context 傳遞，不改 `HostExecPort` 介面；沒設時仍用 Port 的 `DefaultTimeout`，已設的 ctx 截止時間仍取較早者 |
+| 可寫的受限開檔（editor 目標） | `fsbound.OpenEditTarget`（`EditRead`／`EditWrite`／`EditCreate`） | `editor.rs::Editor::open` | 每一層 `O_NOFOLLOW`；建立用 `O_CREAT｜O_EXCL` 權限 0600；寫入要求單一連結一般檔；讀取允許目錄與單連結以外的一般檔（與 Rust 同）；超過上限拒絕；錯誤分成 `ErrEditUnresolved`（ENOENT，對應 Rust 的 canonicalize 失敗）與 `ErrEditRefused`（openat 失敗）；根目錄讀取用 `openat(".")` 另開描述，不與 root 共用讀取位置；所有 fd 以 `O_CLOEXEC`／`F_DUPFD_CLOEXEC` 取得 |
+| 本機 bwrap 執行 | `ports.SandboxExecPort.ExecSandboxed`，`hostexec` 的 `sandbox_linux.go` | `bash.rs::execute`／`supervise`（Linux） | workspace fd 經 `ExtraFiles` 成為子行程 fd 3，`--bind-fd 3 /workspace`；內層腳本檢查 `dev:ino` 與開啟時相同，否則 exit 125；子行程環境只有 `PATH`、`LANG`；啟動前以 `close_range(3, ∞, CLOEXEC)` 讓父行程其餘 fd 不被繼承；輸出上限 stdout／stderr 各半，超過即殺整個行程群組並回 `command output limit exceeded`；逾時與取消殺整群組 |
+
+已知差異：
+- 非 Linux 的 `ExecSandboxed` 一律回 `bash isolation unsupported on this platform`；非 unix 的 `OpenEditTarget` 一律回 `ErrEditUnsupported`（Rust 的 Windows 訊息略有不同，只是錯誤文字，不影響行為）。
+- 錯誤訊息文字與 Rust 不逐字相同（例如 Go 用 `path open refused`、`bash isolation unavailable`，Rust 有的分支訊息另寫）；判斷以 `PortErrorKind` 與 `errors.Is` 為準，不比對字串。
+- Go 的 sandbox 測試需要 `/usr/bin/bwrap` 能跑；不能跑時該測試 `Skip`，不視為通過。
+- `ExecSandboxed` 目前沒接進 `ports.RuntimeSet`；`portstest.FakeSandboxExecPort` 提供 Replay 假實作，正式接線由 4d 決定。
