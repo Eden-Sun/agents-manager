@@ -1,0 +1,10 @@
+ ▐▛███▛█   Claude Code v2.1.337
+▝▜██████▀  Haiku 5.5 · API Usage Billing
+ ▝▝   ▝▝   /home/user/work
+❯ hi QUOTA
+✻ 429 You have reached your specified API usage limits. You will regain access at 20… · retrying in 3s · attempt 4/300
+                  tmux focus-events off · add 'set -g focus-events on' to ~/.tmux.conf and reattach for focus tracking
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+❯ 
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  ⏸ manual mode on · esc to interrupt

@@ -1,0 +1,16 @@
+  Any screen that mounts many MUI inputs at once will hit this. If other pages also stall,
+  the same default can go into the app-wide theme. Everything is still uncommitted: this fix,
+  the round-2 performance changes, and the iStore multi-page parser fix.
+
+✻ Sautéed for 15m 9s · done 2:18 PM
+
+❯ /effort max
+  ⎿  Set effort level to max (this session only): Maximum capability with deepest reasoning.
+     May use excessive tokens resulting in long response times or overthinking. Use sparingly
+     for the hardest tasks.
+                                                                              615330 tokens
+─────────────────────────────────────────────────────────────────────────────────────────────
+❯
+─────────────────────────────────────────────────────────────────────────────────────────────
+  user. | web | OP5 61% | 5h:53%(rst 2h 35m) | 7d:95%(rst 6d 21h) | F5:100%
+  ⏵⏵ bypass permissions on (shift+tab to cycle) · ← for agents

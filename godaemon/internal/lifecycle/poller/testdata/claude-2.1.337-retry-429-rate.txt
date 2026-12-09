@@ -1,0 +1,9 @@
+ ▐▛███▛█   Claude Code v2.1.337
+▝▜██████▀  Haiku 5.5 · API Usage Billing
+ ▝▝   ▝▝   /home/user/work
+❯ hi ERR429
+✻ 429 Number of request tokens has exceeded your per-minute rate limit · retrying in 1s · attempt 5/300
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+❯ 
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  ⏸ manual mode on · esc to interrupt

@@ -1,0 +1,14 @@
+❯ 直接做，且要確保claude裝有herdr 的skill
+
+  Ran 3 shell commands
+
+⏺ 已派出 agents-manager-6verqr-track（pane w8:p25），正在讀 config / state 開始做。
+
+✻ Worked for 2m 14s · done 3:34 PM
+                                                new task? /clear to save 673k tokens
+──────────────────────────────────────────────────────────────────────────────────
+❯ [Image #6]試著對claude max方案增加 fable用量的讀取
+  附加圖片（請讀取這個檔案來查看）：
+──────────────────────────────────────────────────────────────────────────────────
+  tony. | agents-manager | Fable 5.1 67% | 5h:- | 7d:92%(rst 6d 16h) | F5:85%   /rc
+  ⏵⏵ bypass permissions on (shift+tab to cycle)

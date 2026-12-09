@@ -1,0 +1,3 @@
+併行
+1 沒事 bot 不會需要停止的動作
+2 執行中 能夠show session name agent取的名字

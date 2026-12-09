@@ -1,0 +1,7 @@
+❯ 幫我看一下這個 bug
+✻ Thinking… (12s · ↑ 1.2k tokens · esc to interrupt)
+╭────────────────────────────────────────────╮
+│ ❯                                          │
+╰────────────────────────────────────────────╯
+  tony. | pt | HAI4.5 | 5h:- | 7d:-
+  ⏵⏵ bypass permissions on (shift+tab to cycle)

@@ -1434,6 +1434,19 @@ Go 測試讀的 Rust 檔（fixtures、`tui_prompts.rs` 本身）都在 `scripts/
 
 分段移植 `poller`、`observed_status`、`late_proof`、`stuck_turns`；`turn_controller`、`fence` 已在 P3-0o。畫面相關部分（`try_fallback`、`live_*`、重送、hookless 擷取）等 P3-2c（#2467）的 `screen` 合併後再接。
 
+### 畫面函式（`lifecycle/poller/screenfn.go`、`composer/holds.go`）
+
+Rust 的 `poller` 畫面函式在 Go 為純函式，claude 專屬判斷走注入的 `ports.CaptureParser`（`nil` 時 claude 的 `LiveActivity`／`PaneStillBusy` 回「沒有」）。`Screens{Parser}` 實作 `poller.Screen`。
+
+| Rust | Go |
+|---|---|
+| `live_reply`、`screen_reply`、`codex_partial_reply` | `LiveReply`、`ScreenReply`、`CodexPartialReply`（`ExtractReply` 回錯時退回 `CleanScreen`） |
+| `strip_echoed_prompt`、`is_clipped_echo`、`is_shredded`、`is_tool_progress` | 同名駝峰 |
+| `live_activity`、`live_alert`、`pane_still_busy`、`is_screen_busy`、`prompt_never_reached_screen` | 同名駝峰 |
+| `composer_holds_prompt`、`is_our_folded_paste`、`typed_tail`、`rows_spell_text`（delivery） | `composer.HoldsPrompt`、`IsOurFoldedPaste`、`TypedTail`、`RowsSpellText`（放 composer，delivery 與 poller 都能用而不成環） |
+
+claude 的 spinner／`extract_reply` 斷言（7 條）待 claude capture parser 實作後補測，見 `reports/go-p3-2c-test-mapping.tsv`。
+
 ### 段一：卡住回合收尾（`internal/lifecycle/stuckturns`）
 
 | Rust | Go | 說明 |

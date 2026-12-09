@@ -1,0 +1,4 @@
+試著對claude max方案增加 fable用量的讀取
+
+附加圖片（請讀取這個檔案來查看）：
+/Users/me/project/agents-manager/.agents-manager/attachments/x.png
