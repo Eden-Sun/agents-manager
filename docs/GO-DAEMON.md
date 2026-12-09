@@ -1213,6 +1213,31 @@ SQL 字串逐字與 `store.rs` 一致，由 `TestSQLMatchesTheRustStoreVerbatim`
 - `store_tests/persona_migration_tests.rs::first_upgrade_preserves_custom_bot_persona_and_embedded_baseline` → `TestFirstUpgradePreservesCustomBotPersonaAndEmbeddedBaseline`（`SeedPersonaFrom` 的 `legacy_bot` 來源、seed hash、已有自訂文字時拒絕覆寫）。Rust 原測試先呼叫 `migrate`，Go 端 schema 由 fresh 快照給定，不移植 migrate。
 - `InboxEvent::to_json`（`store.rs:487`；審查寫成 `Supervisor::to_json`，但 `Supervisor` 沒有這支）：依賴 `supervisor_inbox` 的列與 `payload_json` 解碼，延後到 3a-4（inbox 讀取段），由 `supervisorinbox` 套件的列型別一併移植。測試的影子庫 helper `shadowStore` 放在套件內的 `_test.go`（守門禁止非測試的 `internal/testdb` 直接開 `OpenShadowRW`）。SQL 守門讀 `crates/am-supervisor/src/supervisor/store.rs` 的字面路徑（守門只認字面路徑）。
 
+## P3 看門狗與健康判斷（P3-3c 第一段，`internal/supervisor/health`）
+
+本段只移植不碰 DB、App 的純邏輯與單調時鐘版的到期快取；讀寫 `supervisor_roles`、`supervisor_inbox`、`status_detail` 的部分留到後續段（見末尾）。
+
+| Rust（`am-supervisor/src/supervisor/`） | Go | 語意與轉譯範圍 |
+|---|---|---|
+| `watchdog::BACKOFF_SECS`、`backoff_secs`、`MAX_ATTEMPTS` | `BackoffSecs`、`MaxAttempts` | 30／60／120／300 後持平；負數當 0 |
+| `watchdog::plan`、`plan_for`、`Plan` | `PlanManager`、`PlanFor`、`Plan`（`PlanIdle`／`PlanWaitSchedule`／`PlanWait`／`PlanStart`／`PlanGaveUp`） | `Plan::Wait{schedule}` 拆成兩個常數；`now_past` 由呼叫端注入 |
+| `watchdog::DeadlineCache`（`Instant`） | `DeadlineCache`、`Past`、`Remember`、`Clear` | 截止點用 `ports.Clock.MonoNow()`（單調）記；牆鐘只把 DB 的 RFC3339 換成剩餘時間，牆鐘倒退不延長；同一 lane 且 `at` 相同才沿用快取；內建 mutex |
+| `watchdog::iso_in` | `IsoIn(clock, secs)` | 時間來自 `ports.Clock`；格式與 `db.IsoIn` 相同 |
+| `health::RoleState`、`REASON_*`、`is_unavailable`、`reason` | `RoleState`（`RoleKind`）、`ReasonNeedsLogin`、`ReasonWaitingQuota`、`ReasonNoRun`、`IsUnavailable()`、`UnavailableReason()` | 原因字串是 SPEC 合約，不改字 |
+| `health::role_state` 的判斷順序 | `DecideRole(RoleEvidence)` | DB 讀取留給 store 層；這裡只收已讀出的證據（讀失敗 → unknown；順序與 Rust 相同） |
+| `health::responder_severity` | `ResponderSeverity(ResponderView)` | JSON 欄位拆成 struct；缺 `status` 時呼叫端傳 `not_configured`；缺 `wake_pending` 視為 0 |
+| `health::inbox_state`、`inbox_severity`、`manager_down` | `InboxState`、`InboxSeverity(manager, responder)`、私有 `managerDown` | 從 snapshot 取值的預設（缺 manager → `unknown`、缺 responder → `healthy`）由呼叫端決定 |
+| `health::Debounce`（`observe`、`acknowledge`、`pending_event_key`） | `Debounce`、`NewDebounce(newID)`、`Observe`、`Acknowledge`、`PendingEventKey` | 事件 key 的 ID 由注入的 `newID` 產生，正式版傳 `db.NewULID` |
+| `incidents::worst`、`SEVERITIES` | `Worst`、私有 severity 表 | 未知值 rank 為 0（同 Rust `unwrap_or(0)`）；平手保留第一個參數 |
+
+已轉譯測試：`supervisor_tests/watchdog.rs` 的純邏輯 8 條（含 `a_watchdog_deadline_remains_due_after_the_wall_clock_moves_back`）與 `supervisor_tests/health.rs` 的純測試 9 條（`the_unavailable_reasons_are_a_stable_contract`、`only_unavailable_is_grounds_for_reassigning`、`counters_do_not_make_events_only_state_does`、`a_health_transition_is_retried_until_its_inbox_write_succeeds`、`nothing_is_queued_while_the_manager_is_down…`、`a_responder_going_degraded_is_news…`、`a_responder_that_is_not_running…`、`a_responder_that_is_being_bypassed…`、`a_manager_that_was_never_up…`）。Go 另有 `TestTheWatchdogDeadlineFollowsThePortClock…`（以 `portstest.FakeClock` 驗證單調時鐘）、`TestDecideRoleReadsTheEvidenceInRustOrder`、`TestWorstKeepsUnknownAboveHealthyBelowDegraded`。
+
+未移植（需要 store 或 App，後續段）：
+
+- `watchdog::tick`、`start`、`report_gave_up_as`：讀寫 `supervisors` 之外的 `supervisor_inbox`、`status_detail`、SSE。對應 `an_unreadable_liveness_is_not_an_outage`、`a_failed_inbox_write_is_retried…`、`gave_up_event_key_kind_and_payload_snapshot`。
+- `health::snapshot`、`queue_health_change`、`role_state`（DB 版）：對應 `role_state_reads_the_evidence…`、`role_state_also_reads_the_screen…`、`a_failed_health_inbox_insert…`、`a_request_queued_for_a_responder…`。
+- `roles.rs` 整檔（`supervisor_roles` 表、`route`、`classify`）與 `incidents.rs` 的 `Detector`、`observe`、`system_health`，尚未開始。
+
 ## P3 倒回（P3-5h，`internal/rewind` 錨點、`internal/runners/rewind`、`internal/api/rewind`）
 
 先前文件沒有 rewind 段；本段是 P3-5h 移植時新增的。
