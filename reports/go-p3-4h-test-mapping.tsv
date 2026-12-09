@@ -19,31 +19,31 @@ daemon/src/runners/hook_inbox.rs	(新增) StatusLine 取得鎖失敗時釋放 sl
 daemon/src/runners/hook_inbox.rs	(新增) 不同 bot 的 StatusLine 不合併	TestStatusLinesOfDifferentBotsAreNotCoalesced	ported	
 daemon/src/runners/events.rs	a_later_successful_subscribe_reconcile_pays_the_owed_autostart		todo	status 寫入路徑／repair／pane 狀態（下一段）
 daemon/src/runners/events.rs	a_failed_reconcile_after_resubscribing_is_retried_on_its_own		todo	status 寫入路徑／repair／pane 狀態（下一段）
-daemon/src/runners/events.rs	a_watcher_whose_liveness_read_fails_keeps_watching		todo	status 寫入路徑／repair／pane 狀態（下一段）
-daemon/src/runners/events.rs	a_watcher_that_exits_on_its_own_takes_the_panes_status_state_with_it		todo	status 寫入路徑／repair／pane 狀態（下一段）
-daemon/src/runners/events.rs	a_watcher_that_leaves_because_the_host_is_unreachable_keeps_the_panes_status_state		todo	status 寫入路徑／repair／pane 狀態（下一段）
+daemon/src/runners/events.rs	a_watcher_whose_liveness_read_fails_keeps_watching	TestWatcherWhoseLivenessReadFailsKeepsWatchingUntilTheRunEnds	ported	
+daemon/src/runners/events.rs	a_watcher_that_exits_on_its_own_takes_the_panes_status_state_with_it	TestForgetWatcherClearsOnlyItsOwnGeneration	ported	
+daemon/src/runners/events.rs	a_watcher_that_leaves_because_the_host_is_unreachable_keeps_the_panes_status_state	TestWatcherThatLeavesBecauseTheHostIsUnreachableKeepsThePaneState	ported	
 daemon/src/runners/events.rs	a_workspace_close_whose_reads_fail_is_retried_until_it_converges		todo	status 寫入路徑／repair／pane 狀態（下一段）
-daemon/src/runners/events.rs	a_resubscribed_pane_watcher_catches_up_on_the_status_it_missed		todo	status 寫入路徑／repair／pane 狀態（下一段）
-daemon/src/runners/events.rs	a_watcher_whose_first_subscribe_failed_catches_up_once_it_connects		todo	status 寫入路徑／repair／pane 狀態（下一段）
+daemon/src/runners/events.rs	a_resubscribed_pane_watcher_catches_up_on_the_status_it_missed	TestResubscribedWatcherCatchesUpOnTheStatusItMissed	ported	
+daemon/src/runners/events.rs	a_watcher_whose_first_subscribe_failed_catches_up_once_it_connects	TestResubscribedWatcherCatchesUpOnTheStatusItMissed	ported	同一情境（首次訂閱失敗後接上再重讀）
 daemon/src/runners/events.rs	a_failed_workspace_binding_clear_is_retried		todo	status 寫入路徑／repair／pane 狀態（下一段）
-daemon/src/runners/events.rs	a_stale_replay_that_gets_the_pane_after_a_newer_event_writes_nothing		todo	status 寫入路徑／repair／pane 狀態（下一段）
-daemon/src/runners/events.rs	a_codex_unknown_event_is_preserved_while_starting_and_folded_when_running		todo	status 寫入路徑／repair／pane 狀態（下一段）
-daemon/src/runners/events.rs	a_blocked_to_idle_transition_arms_fallback_when_turn_is_in_flight		todo	status 寫入路徑／repair／pane 狀態（下一段）
-daemon/src/runners/events.rs	a_status_value_herdr_adds_later_is_stored_as_unknown_not_dropped		todo	status 寫入路徑／repair／pane 狀態（下一段）
-daemon/src/runners/events.rs	a_status_write_that_fails_is_replayed_until_it_lands		todo	status 寫入路徑／repair／pane 狀態（下一段）
+daemon/src/runners/events.rs	a_stale_replay_that_gets_the_pane_after_a_newer_event_writes_nothing	TestAStaleReplayThatGetsThePaneAfterANewerEventWritesNothing	ported	
+daemon/src/runners/events.rs	a_codex_unknown_event_is_preserved_while_starting_and_folded_when_running	TestACodexUnknownIsKeptWhileStartingAndFoldedWhenRunning	ported	
+daemon/src/runners/events.rs	a_blocked_to_idle_transition_arms_fallback_when_turn_is_in_flight	TestBlockedToIdleWithAnInFlightTurnArmsTheFallback	ported	in-flight 判斷用假 store；SQL 層由 DB 單覆蓋
+daemon/src/runners/events.rs	a_status_value_herdr_adds_later_is_stored_as_unknown_not_dropped	TestAStatusValueHerdrAddsLaterIsStoredAsUnknownNotDropped	ported	
+daemon/src/runners/events.rs	a_status_write_that_fails_is_replayed_until_it_lands	TestAStatusWriteThatFailsIsReplayedUntilItLands	ported	DB trigger 改為假 store 回錯
 daemon/src/runners/events.rs	an_agent_detected_in_a_quota_probe_workspace_does_not_schedule_a_reconcile		todo	status 寫入路徑／repair／pane 狀態（下一段）
 daemon/src/runners/events.rs	an_unnamed_agent_detected_is_renamed_and_adopted_by_the_reconcile_it_triggers		todo	status 寫入路徑／repair／pane 狀態（下一段）
 daemon/src/runners/events.rs	a_pane_close_whose_run_lookup_fails_is_retried_and_keeps_the_watcher		todo	status 寫入路徑／repair／pane 狀態（下一段）
 daemon/src/runners/events.rs	a_closed_pane_leaves_nothing_behind_in_the_process_wide_tables		todo	status 寫入路徑／repair／pane 狀態（下一段）
-daemon/src/runners/events.rs	a_status_write_that_outlasts_the_replay_is_repaired_without_a_new_event		todo	status 寫入路徑／repair／pane 狀態（下一段）
-daemon/src/runners/events.rs	a_repair_writes_what_herdr_says_now_not_the_stale_event		todo	status 寫入路徑／repair／pane 狀態（下一段）
-daemon/src/runners/events.rs	a_pending_repair_is_dropped_once_its_run_is_gone		todo	status 寫入路徑／repair／pane 狀態（下一段）
-daemon/src/runners/events.rs	a_status_repair_follows_the_pane_to_its_replacement_run		todo	status 寫入路徑／repair／pane 狀態（下一段）
-daemon/src/runners/events.rs	a_repair_sweep_never_erases_a_newer_registration_for_its_pane		todo	status 寫入路徑／repair／pane 狀態（下一段）
-daemon/src/runners/events.rs	a_status_event_whose_run_lookup_outlasts_the_replay_is_repaired_without_a_new_event		todo	status 寫入路徑／repair／pane 狀態（下一段）
-daemon/src/runners/events.rs	a_repair_registration_is_dropped_once_the_project_is_handed_off		todo	status 寫入路徑／repair／pane 狀態（下一段）
-daemon/src/runners/events.rs	the_repair_loop_never_reads_a_handed_off_pane		todo	status 寫入路徑／repair／pane 狀態（下一段）
-daemon/src/runners/events.rs	a_status_event_for_a_pane_with_no_run_drops_its_registration		todo	status 寫入路徑／repair／pane 狀態（下一段）
+daemon/src/runners/events.rs	a_status_write_that_outlasts_the_replay_is_repaired_without_a_new_event	TestAStatusWriteThatOutlastsTheReplayIsRepairedWithoutANewEvent	ported	
+daemon/src/runners/events.rs	a_repair_writes_what_herdr_says_now_not_the_stale_event	TestARepairWritesWhatHerdrSaysNowNotTheStaleEvent	ported	
+daemon/src/runners/events.rs	a_pending_repair_is_dropped_once_its_run_is_gone	TestAPendingRepairIsDroppedOnceItsRunIsGone	ported	
+daemon/src/runners/events.rs	a_status_repair_follows_the_pane_to_its_replacement_run	TestAStatusRepairFollowsThePaneToItsReplacementRun	ported	
+daemon/src/runners/events.rs	a_repair_sweep_never_erases_a_newer_registration_for_its_pane	TestARepairSweepNeverErasesANewerRegistrationForItsPane	ported	Rust 用 race_point；Go 用 afterRun 測試掛點
+daemon/src/runners/events.rs	a_status_event_whose_run_lookup_outlasts_the_replay_is_repaired_without_a_new_event	TestAStatusEventWhoseRunLookupOutlastsTheReplayIsRepairedWithoutANewEvent	ported	
+daemon/src/runners/events.rs	a_repair_registration_is_dropped_once_the_project_is_handed_off	TestARepairRegistrationIsDroppedOnceTheProjectIsHandedOff	ported	
+daemon/src/runners/events.rs	the_repair_loop_never_reads_a_handed_off_pane	TestTheRepairLoopNeverReadsAHandedOffPane	ported	pane RPC 計數用 fakeClient.paneReads
+daemon/src/runners/events.rs	a_status_event_for_a_pane_with_no_run_drops_its_registration	TestAStatusEventForAPaneWithNoRunDropsItsRegistration	ported	
 daemon/src/runners/events.rs	(新增) 全域訂閱 handle 事件後斷線重訂、回報連線狀態	TestGlobalLoopHandsEventsToHooksAndResubscribesAfterADrop	ported	global_loop 的 Go 版
 daemon/src/runners/events.rs	(新增) 全域訂閱遇 host／session 不在就停	TestGlobalLoopStopsWhenItsHostOrSessionIsGone	ported	
 daemon/src/runners/events.rs	(新增) 遠端 host 斷線時 loop 讓給 supervisor	TestGlobalLoopYieldsWhenARemoteHostDisconnects	ported	
@@ -53,7 +53,12 @@ daemon/src/runners/events.rs	a_watcher_that_leaves_because_the_host_is_unreachab
 daemon/src/runners/events.rs	a_watcher_that_exits_on_its_own_takes_the_panes_status_state_with_it（等價）	TestForgetWatcherClearsOnlyItsOwnGeneration	ported	
 daemon/src/runners/events.rs	a_watcher_whose_first_subscribe_failed_catches_up_once_it_connects / a_resubscribed_pane_watcher_catches_up_on_the_status_it_missed（等價）	TestResubscribedWatcherCatchesUpOnTheStatusItMissed	ported	
 daemon/src/runners/events.rs	(新增) 狀態序號清掉後不重複（重放不誤判）	TestStatusSequenceNeverRepeatsAfterTheKeyIsForgotten	ported	Rust 用 process-wide 計數器；Go 放 Registry
-daemon/src/runners/hookrecv.rs	a_spooled_local_hook_is_replayed_without_a_restart		todo	待核對：spoolreplay 既有測試是否已覆蓋（下一段）
-daemon/src/runners/hookrecv.rs	a_bot_holding_its_lock_does_not_stall_the_local_or_remote_scan		todo	待核對：spoolreplay 既有測試是否已覆蓋（下一段）
-daemon/src/runners/hookrecv.rs	a_remote_bot_holding_its_lock_does_not_stall_the_scan_or_the_next_round		todo	待核對：spoolreplay 既有測試是否已覆蓋（下一段）
-daemon/src/runners/hookrecv.rs	an_oversized_line_in_a_spool_is_dropped_and_the_rest_still_replays		todo	待核對：spoolreplay 既有測試是否已覆蓋（下一段）
+daemon/src/runners/hookrecv.rs	a_spooled_local_hook_is_replayed_without_a_restart	spoolreplay.TestALocalSpoolIsReplayedByTheScanAndNotAgain	ported	hookrecv.rs 的 local spool 測試：spoolreplay 既有測試未覆蓋『掃描後檔案消失、再掃不重放』，本段補上
+daemon/src/runners/hookrecv.rs	a_bot_holding_its_lock_does_not_stall_the_local_or_remote_scan	spoolreplay.TestABotHoldingItsLockDoesNotStallTheLocalOrRemoteScan	covered-existing	spoolreplay 既有測試
+daemon/src/runners/hookrecv.rs	a_remote_bot_holding_its_lock_does_not_stall_the_scan_or_the_next_round	spoolreplay.TestABotHoldingItsLockDoesNotStallTheLocalOrRemoteScan	covered-existing	既有測試的第二輪掃描仍持鎖 c、解鎖後第三輪補上，涵蓋遠端鎖與下一輪
+daemon/src/runners/hookrecv.rs	an_oversized_line_in_a_spool_is_dropped_and_the_rest_still_replays	spoolreplay.TestAnOversizedLineIsDroppedAndTheRestStillReplays	covered-existing	spoolreplay 既有測試
+daemon/src/runners/events.rs	Rust 以 tokio sleep；Go 用 Tasks.Go＋sleep，行為對齊	TestBlockedTransitionRunsItsHooksAndSettlesAFalseBlockedAfterTheDelay	ported	
+daemon/src/runners/events.rs		TestLeavingBlockedForgetsItsReasonAndChildAlerts	ported	
+daemon/src/runners/events.rs		TestAGrokBlockedSchedulesTheCodexNotice	ported	
+daemon/src/runners/events.rs	Rust 條件分支對照	TestAWorkingToIdleOnARemoteHostDrainsItsBot / TestALocalWorkingToIdleDoesNotDrain	ported	
+daemon/src/runners/events.rs	Rust 條件分支對照	TestWorkingToIdleArmsTheFallbackAndFlushesTheQueue / TestAnIdleTransitionWithoutATurnOnlyFlushesTheQueue	ported	

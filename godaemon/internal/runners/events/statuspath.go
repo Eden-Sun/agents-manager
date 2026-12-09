@@ -145,6 +145,7 @@ func (s *StatusPath) try(ctx context.Context, host, session string, ev herdr.Eve
 			release()
 			s.replayLater(ctx, host, session, ev, key, seq, attempt)
 			return
+		case observed.NoReceipt, observed.ReportWorking:
 		}
 	}
 

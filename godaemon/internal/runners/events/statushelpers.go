@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"log/slog"
 
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/herdr"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/messages"
 )
@@ -36,7 +35,4 @@ func resyncPane(ctx context.Context, client Client, key PaneKey, hooks PaneHooks
 		return
 	}
 	hooks.Status(ctx, key.Host, key.Session, ev)
-}
-
-func (s *StatusPath) react(ctx context.Context, host, session string, run db.Run, prev, status string) {
 }
