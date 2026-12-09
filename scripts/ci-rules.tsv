@@ -26,6 +26,7 @@ crates/am-supervisor/src/supervisor/store.rs|daemon,ops,go|@rust|__all__
 crates/am-supervisor/src/supervisor/roles.rs|daemon,ops,go|@rust|__all__
 crates/am-supervisor/src/supervisor/failover.rs|daemon,go|@rust|@default
 crates/am-supervisor/src/supervisor/cli_refresh.rs|daemon,go|@rust|@default
+crates/am-supervisor/src/supervisor/maintenance.rs|daemon,go|@rust|@default
 crates/am-supervisor/src/mission/store.rs|daemon,ops|@rust|__all__
 scripts/check.sh|web,daemon,ops,ob,go|cargo_shim::|__all__
 scripts/ops/lint-shell-vars.sh|daemon,ops|herdr_shim::|@default
