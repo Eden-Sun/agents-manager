@@ -16,8 +16,9 @@ import (
 )
 
 type shellPort struct {
-	mu    sync.Mutex
-	calls []string
+	mu     sync.Mutex
+	calls  []string
+	writes int
 }
 
 func (p *shellPort) PortMode() ports.Mode { return ports.ModeLive }
@@ -25,6 +26,9 @@ func (p *shellPort) PortMode() ports.Mode { return ports.ModeLive }
 func (p *shellPort) Exec(ctx context.Context, _ ports.HostFence, cmd string, stdin []byte) (ports.ExecResult, error) {
 	p.mu.Lock()
 	p.calls = append(p.calls, cmd)
+	if stdin != nil {
+		p.writes++
+	}
 	p.mu.Unlock()
 	var c *exec.Cmd
 	if stdin == nil {
@@ -66,6 +70,12 @@ func (p *shellPort) callCount() int {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	return len(p.calls)
+}
+
+func (p *shellPort) writeCount() int {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.writes
 }
 
 type refusingPort struct {

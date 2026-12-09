@@ -1674,6 +1674,7 @@ SQL 守門：`TestTransitionSQLMatchesTheRustStoreVerbatim` 逐字比對 Rust �
 - 非零 exit：ssh 執行結果 exit 非 0（不論是否為 shell 腳本的 marker 回報）一律回錯 `ssh <host> failed (exit N): <stderr>`，同 Rust `ssh_exec_timeout` 的 `bail!`；錯誤字串格式近似，不逐字（Rust 的 exit status 顯示為 `exit status: N`）。
 - 測試以本機 `/bin/sh` 與 `/bin/bash` 驗 shell 語意，檔案為 `//go:build unix`；正式程式碼本身不含平台限制。
 
+接線要求：組裝 `Remote` 的一端（`NewRemote` 的呼叫者）必須以 `json.Decoder.UseNumber()` 解碼工具 input 再傳入 `Execute`。否則 JSON 數字會變成 `float64`，`insert_line: 2` 這類整數欄位會被判成非整數而拒絕（與 Rust `as_u64`／`as_i64` 行為不同）。
 未移植（停下回報，屬下一段）：
 - `bash.rs` 與 `editor.rs` 的本機工具（`LocalTools`）組裝：底層能力已由 P3-0p 提供（`ports.SandboxExecPort.ExecSandboxed` 為 bwrap 沙箱、`fsbound.OpenEditTarget` 為可寫開檔）；`LocalTools` 本身與 `set_len` 等編輯路徑留下一段。兩者缺一就不能 fail-open，`LocalTools` 組裝前不得接線。
 - `daemon/src/api_bot/tests.rs` 中 `LocalTools` 的三個 `macos_local_*` 測試隨 `LocalTools` 一併轉譯。

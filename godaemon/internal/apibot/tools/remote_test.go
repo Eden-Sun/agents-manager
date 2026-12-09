@@ -621,8 +621,8 @@ func TestEditorRefusalsAfterReadingTheTarget(t *testing.T) {
 			if err == nil || err.Error() != c.want {
 				t.Fatalf("error = %v; want %q", err, c.want)
 			}
-			if port.callCount() != 1 && c.name != "oversized result" {
-				t.Fatalf("want exactly one read before refusal, got %d", port.callCount())
+			if port.callCount() != 1 || port.writeCount() != 0 {
+				t.Fatalf("want exactly one read and no write before refusal, got %d calls, %d writes", port.callCount(), port.writeCount())
 			}
 		})
 	}
