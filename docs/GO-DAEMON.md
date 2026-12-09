@@ -1006,6 +1006,16 @@ svg_check 以同樣方式對拍：Rust `check_bytes` 的原檔（編譯成獨立
 
 接線前提：`hookproc.Host` 的實作（`prompt`／佇列、進度 watcher、登入與限額、`after_turn_end`）尚未移植。`lifecycle_tests/hookrecv` 只轉譯了各分支的代表案例（`hookproc_test.go`、`complete_test.go`）；`external_claim_tests` 等逐案對照尚未做。
 
+接線約束（2447j，agy 與 interrupt 的轉譯差異；對照表 `reports/go-p3-2447-hookrecv-test-mapping.tsv`）：
+
+- `Host.ContextLost(reason="resume_mismatch")` 的實作必須寫出與 Rust 同文字的 system note：`⚠️ 接不回原本的對話（接回去之後，實際回報的對話跟原本要接的不是同一個），已經開了新的對話——前面的脈絡沒有帶過來。`（`crates/am-lifecycle/src/lifecycle/start.rs:1110-1128`，前綴常數 `start.rs:1155`）。目前 `hookproc` 只斷言呼叫，note 文字未驗（`agy_tests.rs:117`，待接線）。
+- `Host.AdoptStatuslineModel` 的 child 分支待接線：Rust 在 child bot 上同時跟著改 child 設定（`daemon/src/app_ports_p13.rs` 的 `child_runtime_follow`）。非 child 的 `runs.runtime_model` 寫入已在 `hookproc.adoptStatuslineModel` 完成（`daemon/src/agy_live.rs:91`、`:127`）。
+- `RunOverlayProvider.BlockedReason`（`lcaux/background_jobs.go`）的生產實作尚未接：實作時改呼叫 `hookproc.Processor.BlockedReasonOf`（目前只涵蓋 agy 的 `agy_dialog`；codex、claude 的 episode 尚未移植，見上方 `blocked_reason` 延後表）。`agent_status=blocked` 的守門由 `RunJSON` 負責。
+- 遠端 m4p 的 statusLine spool 排空（`agy_tests.rs:260-307`）：`spoolreplay.DrainRemote` 未接進 hookproc harness，待接線。
+- 對話資料夾路徑政策（brain 目錄與 statusLine 摘要路徑，`agy_tests.rs:135-167`）由 `Host.TranscriptAllowed`／`LocalTranscriptAllowed` 決定；生產實作的逐案對照待接線，hookproc 測試只用 fake。
+- `failed` 狀態、寬限（`expect_interrupt_echo`）與 echo 回收屬 `stop.Service`；hookproc 的 `Interrupts` 只記 `interrupted` 呼叫，`interrupt_hook_tests.rs:131-140、246、338` 待接 `stop.Service` 後補逐案斷言。
+- `[agy] context_window_tokens` 的優先序（`agy_tests.rs:184-187`）需要設定注入，hookproc harness 尚無，待接線。
+
 鎖序（由外到內，只准往內拿）：
 
 1. **bot 鎖**（`ports.BotLock`，每顆 bot 一把）。`Process` 自己拿、持有到 `AfterTurnEnd` 回來；spool 重放先拿好再呼叫 `ProcessLocked`。`Process`／`ProcessFor` 有兩個分支不拿鎖：claude 的 permission notification（只讀 DB、呼叫 `ObservePermissionNotification`），以及 `ClaimCollisionCheck`（會呼叫判官、可能很久，不碰回合與 run）。同一則 claim 檢查由 spool 重放走 `ProcessLocked` 時是在鎖內執行（permission notification 在 `ProcessLocked` 裡不走它的專用分支）。
