@@ -135,12 +135,12 @@ daemon/src/api_bot/startup_gate_tests.rs	d3b2_bots_read_error_quarantines_withou
 daemon/src/api_bot/startup_gate_tests.rs	d3b2_one_mib_stack_recovers_true_join_pending_and_active_orphan		PENDING seg4: startup_recovery / restore_startup_cursor (receipt, completion probe) is not ported
 daemon/src/api_bot/startup_gate_tests.rs	d3b2_closed_spawn_valid_owner_leaves_runtime_and_database_untouched		PENDING seg4: startup_recovery / restore_startup_cursor (receipt, completion probe) is not ported
 daemon/src/api_bot/startup_gate_tests.rs	d3b2_fixture_endpoint_accepts_only_literal_loopback_with_port		PENDING seg4: startup_recovery / restore_startup_cursor (receipt, completion probe) is not ported
-daemon/src/api_bot/startup_gate_tests.rs	r1_startup_prunes_expired_session_after_recovery		PENDING seg4: startup_recovery / restore_startup_cursor (receipt, completion probe) is not ported
+daemon/src/api_bot/startup_gate_tests.rs	r1_startup_prunes_expired_session_after_recovery	godaemon/internal/apibot/runtime/startup_recovery_test.go	TestPruneIsBlockedByAnUnappliedReceiptOnAnExpiredSession
 daemon/src/api_bot/startup_gate_tests.rs	r1_no_api_bot_does_not_read_any_private_table		PENDING seg4: startup_recovery / restore_startup_cursor (receipt, completion probe) is not ported
-daemon/src/api_bot/startup_gate_tests.rs	r1_unresolved_receipt_is_preserved_and_cli_remains_ready		PENDING seg4: startup_recovery / restore_startup_cursor (receipt, completion probe) is not ported
+daemon/src/api_bot/startup_gate_tests.rs	r1_unresolved_receipt_is_preserved_and_cli_remains_ready	godaemon/internal/apibot/runtime/startup_recovery_test.go	TestBarrierRunsRecoveryThenPruneAndOpensTheGate
 daemon/src/api_bot/startup_gate_tests.rs	r1_prune_failure_rolls_back_and_quarantines		PENDING seg4: startup_recovery / restore_startup_cursor (receipt, completion probe) is not ported
 daemon/src/api_bot/startup_gate_tests.rs	r1_prune_preserves_accounting_and_handles_soft_deleted_bots		PENDING seg4: startup_recovery / restore_startup_cursor (receipt, completion probe) is not ported
-daemon/src/api_bot/startup_gate_tests.rs	r1_candidate_fenced_receipt_blocks_all_pruning_and_preserves_hold		PENDING seg4: startup_recovery / restore_startup_cursor (receipt, completion probe) is not ported
+daemon/src/api_bot/startup_gate_tests.rs	r1_candidate_fenced_receipt_blocks_all_pruning_and_preserves_hold	godaemon/internal/apibot/runtime/startup_recovery_test.go	TestPruneIsBlockedByAnUnappliedReceiptOnAnExpiredSession
 daemon/src/api_bot/startup_gate_tests.rs	r1_guard_read_error_is_not_empty_receipts		PENDING seg4: startup_recovery / restore_startup_cursor (receipt, completion probe) is not ported
 daemon/src/api_bot/startup_gate_tests.rs	r1_prune_commit_failure_never_opens_api_gate		PENDING seg4: startup_recovery / restore_startup_cursor (receipt, completion probe) is not ported
 daemon/src/api_bot/startup_gate_tests.rs	fresh_port_arc_forwards_exact_target_and_default_is_closed		PENDING seg4: startup_recovery / restore_startup_cursor (receipt, completion probe) is not ported
@@ -154,3 +154,14 @@ daemon/src/api_bot/runtime.rs	stop_proof（本體）	godaemon/internal/apibot/ru
 daemon/src/api_bot/runtime.rs	cancel_and_join／interrupt_turn（本體）	godaemon/internal/apibot/runtime/runtime_test.go	TestInterruptTurnRecordsAFailureReasonSlotAndWaitsForTheSettlement
 daemon/src/api_bot/runtime.rs	settle_joined_completion_body（本體：fence／probe／重試迴圈）	godaemon/internal/apibot/runtime/settle_test.go	TestSettleFencesAStaleReceiptAndStops
 daemon/src/api_bot/runtime.rs	own_ticket_inner 的 settle 後段（通知、proof 條件）	godaemon/internal/apibot/runtime/settle_test.go	TestOwnerOnJoinedGivesNoProofForACancelledJoin
+daemon/src/api_bot/startup_recovery.rs	recover_page_body／recover_all／confirm_applied	godaemon/internal/apibot/runtime/startup_recovery_test.go	TestPendingReceiptIsConsumedDuringRecovery
+daemon/src/api_bot/startup_recovery.rs	Error::Bounds／NotStartup	godaemon/internal/apibot/runtime/startup_recovery_test.go	TestRecoveryRefusesAfterStartupReadyAndBadBounds
+daemon/src/api_bot/startup_abandonment.rs	abandon_all（unanswered run 收尾）	godaemon/internal/apibot/runtime/startup_recovery_test.go	TestAbandonmentClosesAnUnansweredRunAndItsTurns
+daemon/src/api_bot/startup_abandonment.rs	abandon_all（pending receipt／已有回覆的 turn 拒絕）	godaemon/internal/apibot/runtime/startup_recovery_test.go	TestAbandonmentRefusesARunWithAPendingReceiptOrAnAnsweredTurn
+daemon/src/api_bot/runtime.rs	restore_startup_cursor_body（冪等安裝）	godaemon/internal/apibot/runtime/startup_recovery_test.go	TestRestoreInstallsTheCursorOnceAndIsIdempotent
+daemon/src/api_bot/runtime.rs	restore_startup_cursor_body（既有游標不同→Fenced）	godaemon/internal/apibot/runtime/startup_recovery_test.go	TestRestoreFencesWhenADifferentCursorIsAlreadyInstalled
+daemon/src/api_bot/runtime.rs	restore_startup_cursor_body（CAS 競態）	godaemon/internal/apibot/runtime/startup_recovery_test.go	TestRestoreRaceWithACursorChangeFencesAndLeavesTheNewCursor
+daemon/src/api_bot/runtime.rs	startup_checkpoint_on（checkpoint 未結清→Unresolved）	godaemon/internal/apibot/runtime/startup_recovery_test.go	TestRestoreIsUnresolvedWhenTheCheckpointIsNotSettled
+daemon/src/api_bot/runtime.rs	startup_context_settled	godaemon/internal/apibot/runtime/startup_recovery_test.go	TestStartupContextSettled
+daemon/src/api_bot/startup_recovery.rs	孤兒 pending receipt 被 fence	godaemon/internal/apibot/runtime/startup_recovery_test.go	TestOrphanReceiptWithoutAnOwnerIsFencedNotApplied
+daemon/src/api_bot/runtime.rs	startup_guard Busy→unresolved	godaemon/internal/apibot/runtime/startup_recovery_test.go	TestStartupGuardBusyCountsAsUnresolved

@@ -176,3 +176,33 @@ func (h SettleHooks) String() string { return "SettleHooks(<hooks>)" }
 func (h SettleHooks) GoString() string { return "runtime.SettleHooks(<hooks>)" }
 
 func (h SettleHooks) LogValue() slog.Value { return slog.StringValue(h.String()) }
+
+func (v Recovery) String() string { return "Recovery(<ports>)" }
+
+func (v Recovery) GoString() string { return "runtime.Recovery(<ports>)" }
+
+func (v Recovery) LogValue() slog.Value { return slog.StringValue(v.String()) }
+
+func (v RecoveryHooks) String() string { return "RecoveryHooks(<hooks>)" }
+
+func (v RecoveryHooks) GoString() string { return "runtime.RecoveryHooks(<hooks>)" }
+
+func (v RecoveryHooks) LogValue() slog.Value { return slog.StringValue(v.String()) }
+
+func (v RecoveryPage) String() string { return "RecoveryPage(<counts>)" }
+
+func (v RecoveryPage) GoString() string { return "runtime.RecoveryPage(<counts>)" }
+
+func (v RecoveryPage) LogValue() slog.Value { return slog.StringValue(v.String()) }
+
+func (v RecoverySteps) String() string { return "RecoverySteps(<ports>)" }
+
+func (v RecoverySteps) GoString() string { return "runtime.RecoverySteps(<ports>)" }
+
+func (v RecoverySteps) LogValue() slog.Value { return slog.StringValue(v.String()) }
+
+func (v RecoveryCounts) String() string { return "RecoveryCounts(<numbers>)" }
+
+func (v RecoveryCounts) GoString() string { return "runtime.RecoveryCounts(<numbers>)" }
+
+func (v RecoveryCounts) LogValue() slog.Value { return slog.StringValue(v.String()) }

@@ -1135,3 +1135,7 @@ func int64PtrEq(a, b *int64) bool {
 	}
 	return *a == *b
 }
+
+func PendingSettledAfterFailedOwner(apiPending, toolPending, ownerFailed bool) bool {
+	return pendingSettledAfterFailedOwner(apiPending, toolPending, ownerFailed)
+}

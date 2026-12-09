@@ -1918,3 +1918,11 @@ Rust `daemon/src/lifecycle_tests/hookrecv/` 共 80 條：已轉譯 62、近似 7
 - `Send` 經 `Client.CompleteEncoded` 送 `core.RequestEnvelope` 的 wire；不是 Claude 的請求回 `CodeInvalidRequest`，不碰網路。
 - 與 Rust 的差異：endpoint 只收官方 HTTPS（Rust 的 loopback 測試分支不移植，`TestOnlyTheOfficialEndpointIsAcceptedByTheProvider` 取代 `test_build_refuses_all_non_loopback_endpoints`）；`settle` 與 Rust 一致，數字欄位必須是 `json.Number`（走 `serdejson.DecodeAny` 解出的回應）。
 - golden 請求位元組、hash、預留與結算（`provider_seam_test.go`）與 Rust 逐位元組相同；`anthropic` 套件已登錄 redactguard（`redaction_guard_test.go`）；`Client`、`MessagesRequest`、`ModelsClient`、`OneShotRequest`、`StreamAssembler`、`StreamError`、`Provider` 都有值接收者的 `String`／`GoString`／`LogValue`，只印長度與標籤，不印金鑰、prompt 或上游訊息。`pricing/testdata/real_*.json` 為 Rust `tests/fixtures/api_bot` 的副本。
+
+### P3-4f 第三段：啟動恢復（#2482）
+
+- `Recovery`（`startup_recovery.go`）＝`startup_recovery`＋`startup_abandonment`＋`restore_startup_cursor_body`：`RecoverPage` 逐筆取 `StartupGuard`（Busy 計為 unresolved、NotStartup／Storage 中止），Applied 歷史先過 `classify`（`startup_history.go`，只讀；run 還活著只收被取代的舊 receipt，stopping／starting 連 owner 一起收，已終止的 run 不合法即 unresolved），再看 checkpoint（Safe／Fenced／Unresolved），Pending 走 `ConsumeReceipt`，Ambiguous 以 probe 確認。
+- `RestoreCursor` 在寫入交易內重驗 checkpoint、receipt、owner 與訊息，做完一律 rollback，只在游標 CAS 成功時安裝；rollback 失敗時撤回剛安裝的游標。
+- `RecoverAll`＝逐頁恢復（不安裝游標、任何 unresolved／fenced 即失敗）後 `AbandonAll`：每個 run 取 guard，單一交易內驗證可放棄（無其他活 run、無 pending receipt、無已有回覆的在途 turn）、收尾 reserved attempt 與 turn、把 run 設 exited／`api_restart_abandoned`；有任何殘留回 `api_startup_unresolved`。
+- `RecoverySteps` 把上述接成 `StartupGate.Barrier` 的 `StartupSteps`；`Prune` 先看是否被未 applied 的過期 receipt 擋住（`api_startup_retention_unresolved`）。
+- 未移植：`startup_gate_tests` 中依賴 `App` 整機的測試（1 MiB 堆疊、fake dependencies、port 預設值），留給 spawn／wiring 段。
