@@ -269,6 +269,9 @@ func TestClaude2326ScreenSnapshotsAnswerability(t *testing.T) {
 	if ScreenHasAnswerablePrompt(emptyPromptHint) {
 		t.Error("empty prompt hint screen should not have an answerable prompt")
 	}
+	if composer.BoxStateFor("claude", emptyPromptHint) != composer.BoxNonEmpty {
+		t.Error("無 ANSI 的提示文字視為有字")
+	}
 	if ScreenHasAnswerablePrompt(queuedPrompt) {
 		t.Error("Queued 提示不是 answerable confirmation prompt")
 	}

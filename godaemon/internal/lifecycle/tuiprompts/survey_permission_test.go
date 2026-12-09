@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/claudemode"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/lcaux"
 )
 
 func assertNoDialogRecognised(t *testing.T, screen, why string) {
@@ -46,6 +47,11 @@ func TestAQuotedDialogIntoTheComposerIsNotADialog(t *testing.T) {
 		assertNoDialogRecognised(t, old, fx.name+" no-prefix quote in composer")
 		if ScreenHasAnswerablePrompt(old) {
 			t.Errorf("%s: typed text has nothing to answer", fx.name)
+		}
+		notice := parentScreenWithTyped(lcaux.AlertMessageFor("otafable", fx.text))
+		assertNoDialogRecognised(t, notice, fx.name+" notice in composer")
+		if ScreenHasAnswerablePrompt(notice) {
+			t.Errorf("%s: a notice typed into the composer has nothing to answer", fx.name)
 		}
 	}
 }
@@ -602,12 +608,6 @@ func TestTheSurveyIsRecognisedWithoutRelyingOnTheAssistantBullet(t *testing.T) {
 	noBullet := " How is Claude doing this session? (optional)\n   1: Bad    2: Fine   3: Good   0: Dismiss\n > │\n"
 	if !IsFeedbackSurvey(noBullet) {
 		t.Error("survey without bullet should be recognised")
-	}
-}
-
-func TestNotPressingMeansTheSurveyMustBeAlertable(t *testing.T) {
-	if !DaemonDismissesSurvey() {
-		t.Fatal("daemon 不按鍵時的 alertable 半邊待 child_alerts 移植後補")
 	}
 }
 

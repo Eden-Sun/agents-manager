@@ -521,12 +521,12 @@ Go 入口（`server.New`）對 Rust 的 URI 解析器不收的 request target �
 | Rust 來源 | Go | 備註 |
 |---|---|---|
 | `am_lifecycle::ask_answers` | `lcaux/ask_answers.go` | `AsksFromTranscript`、`AskFromPostToolUse`、`AskCarried`、`AskFromLocalTranscript`（走 `ports.LocalFS`）、`RecordAskForTurn`、`RecordAskInFlight`；`AskRecord.Content()` 走 `serdejson.MarshalSortedString` |
-| `am_lifecycle::child_alerts` | `lcaux/child_alerts.go` | `AlertState`（葉節點鎖取代 process 全域 static）、`QuestionFromScreen`、`AlertableQuestion`（尚未移植的 `tui_prompts` 畫面判定先以 `AlertScreenClassifier` 小介面注入）、`FenceFor`、`QuoteLines`、`AlertMessageFor`、`BlockedChildren`、`ParentToTell`、`LastInboundIsOurAlert`、`LastAlertSent`、`KeepTelling` |
+| `am_lifecycle::child_alerts` | `lcaux/child_alerts.go` | `AlertState`（葉節點鎖取代 process 全域 static）、`QuestionFromScreen`、`AlertableQuestion`（畫面判定以 `AlertScreenClassifier` 小介面注入；`tui_prompts` 已於 P3-2a 移植，生產端接線待 P3-2b）、`FenceFor`、`QuoteLines`、`AlertMessageFor`、`BlockedChildren`、`ParentToTell`、`LastInboundIsOurAlert`、`LastAlertSent`、`KeepTelling` |
 | `am_lifecycle::child_done` | `lcaux/child_done.go` | `NearlySameReply`、`NoticeReplyLimit`、`ChildDoneMessageFor*`、`UnsentComposerConflict`、`AttemptOf`、`ChildAlreadyReported`、`RecordUnsentAttempt`、`AlertUndeliverable`（以 `InboxPusher` 窄介面注入）、`SupplementedReplies`、`ClipReply`、`JoinReplies` |
 | `am_lifecycle::background_jobs` | `lcaux/background_jobs.go` | `BackgroundCounts`（實作 `JobCounts`，葉節點鎖＋`ports.Clock`）、`ParseBackgroundJobs`、`ServiceShells`、`ListeningPIDs`、`Services`（走 `ports.HerdrPort`＋`ports.HostExecPort`）、`IdentityRecoveryReason`、`RunJSON`（未移植之 overlay 以 `RunOverlayProvider` 介面注入） |
 | `am_lifecycle::default_session` | `lcaux/default_session.go` | `HerdrSessionID`、`SessionAbsent`、`SameWorkdir`、`ValidBotName`、`ImportedName`、`RefuseDefaultSession`、`SyncDefaultSession`（鎖序：`DefaultSync` → `BotLock` → `DefaultSessionProjection` → `CoreStore.Write`） |
 
-- 已知差異：未移植之 `tui_prompts`（P3-2a）、`background_hook`／`agy_waiting`／`blocked_reason`／`prompt_suggestion`／`compacting`／`turn_error` 皆以消費端小介面預留接點，待對應單合入後在組裝層接線。
+- 已知差異：`tui_prompts` 判定已於 P3-2a 移植（生產端接線待 P3-2b）；未移植之 `background_hook`／`agy_waiting`／`blocked_reason`／`prompt_suggestion`／`compacting`／`turn_error` 皆以消費端小介面預留接點，待對應單合入後在組裝層接線。
 
 ## P3 judge 純判定（P3-2h，`internal/lifecycle/judge`，部分）
 
@@ -1213,6 +1213,8 @@ SQL 字串逐字與 `store.rs` 一致，由 `TestSQLMatchesTheRustStoreVerbatim`
 | `survey_fingerprint`、`SurveyFingerprintState`、`daemon_dismisses_survey` | `survey.go`：`SurveyFingerprint`、`SurveyFingerprintState`、`DaemonDismissesSurvey` | 指紋只做純函式。`SurveyFingerprints` 狀態 trait 不在此單 |
 | `dangerous_rm_prompt`（含 `DangerousRm` 結構） | `dangerous_rm.go`：`DangerousRmPrompt`、`DangerousRm` | 防誤刪框；`Command==""` 表示 Rust 的 `None`。2b 不再做 |
 | `is_login_menu`、`screen_has_answerable_prompt`、`update_notice`、`is_switch_model_dialog`、`is_plan_approval_dialog`、`is_codex_model_migration_prompt`、`is_auto_mode_offer`、`auto_mode_offer_keys`、`awaits_menu_choice`、`cold resume`（`ColdResumeChoice`）、`is_held_message_prompt`、`held_message_prompt_start`、`is_session_paused_menu`、`permission_prompt`、`is_onboarding_theme`、`is_grok_trust_dialog`、`is_not_logged_in_reply`、`stuck_at_login` | `menus.go`（同名 Go 導出） | 選單、確認框、信任框、登入與未登入判斷。`login_problem_on_screen` 的純部分為 `LoginProblemOnScreen` |
+| `shows_login_problem_with_reader`（async）| `login_probe.go`：`ShowsLoginProblem` | 經 `ports.RunPaneReader` 讀可見尾段 80 行；回傳 `(shows, known)` 對應 Rust `Option<bool>`，讀取失敗與無畫面皆為 unknown |
+| `child_alerts` 相依的三段測試（`alertable_question`、`quote_lines`、`message_for`） | `lcaux.AlertableQuestion`、`lcaux.QuoteLines`、`lcaux.AlertMessageFor`（測試內 `alertClassifier` 把 tuiprompts 判斷接到 `AlertScreenClassifier`） | 測試端轉譯；生產端尚無接線（P3-2b 接線時再決定） |
 | `screens` 模組常數（56 項） | `rustscreens_test.go` | 測試專用，以 `mustRustFixture` 讀 `crates/am-lifecycle/src/lifecycle/fixtures/*`；內嵌字串照 Rust 原樣。UPPER_SNAKE 改 lowerCamel，撞名加 `Dup` |
 
 Go 測試讀的 Rust 檔（fixtures、`tui_prompts.rs` 本身）都在 `scripts/ci-rules.tsv` 的 `go` 觸發列內，`crates/am-lifecycle/src/tui_prompts.rs` 另列一行以 `daemon,go` 觸發。
@@ -1220,8 +1222,6 @@ Go 測試讀的 Rust 檔（fixtures、`tui_prompts.rs` 本身）都在 `scripts/
 延後（不在 P3-2a）：
 
 - 問卷動作路徑（`current_survey_target`、`dismiss_agy_survey`、`warn_survey_give_up` 與 `SurveyFingerprints` 狀態 trait）：依裁示 B 歸 prompt／aux 單。
-- `shows_login_problem_with_reader`（async，`RunPaneReader` 讀取）：純判斷已移植，包裝歸持有 `RunPaneReader` 的單。
 - `safety_recourse_picker_open`、`picker_open`：不在此檔，歸 codex live 判斷單。
-- `child_alerts` 相依的三段測試（`quote_lines`、`message_for`、`alertable_question`）：等 child_alerts 移植後補。
-- `claude_2_1_326_screens_classification_snapshots` 內的 `still_busy`、`awaits_input`、`box_state`（capture parser）：歸 capture 單。
+- `claude_2_1_326_screens_classification_snapshots` 內的 `still_busy`、`awaits_input`（capture parser）：歸 capture 單。`box_state` 已由 `composer.BoxStateFor` 覆蓋並在 `TestClaude2326ScreenSnapshotsAnswerability` 斷言。
 - `Cow::Borrowed` 斷言改為畫面未變的字串比對；Go 沒有等價的借用區分。
