@@ -59,6 +59,13 @@ func TestMgrHelperSSHMaster(t *testing.T) {
 		if err != nil {
 			return
 		}
+		if p := os.Getenv("AM_MGR_CONN_LOG"); p != "" {
+			f, err := os.OpenFile(p, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+			if err == nil {
+				_, _ = f.WriteString("conn\n")
+				_ = f.Close()
+			}
+		}
 		go servePing(conn)
 	}
 }
@@ -337,7 +344,57 @@ func TestReconnectDoesNotReturnAStaleError(t *testing.T) {
 	}
 }
 
+func holdAfterSpawnUntilSocketUp(m *Manager, host string) (chan int, chan struct{}) {
+	sock := m.localSockPath(host)
+	spawned := make(chan int, 1)
+	release := make(chan struct{})
+	m.afterSpawn = func(pid int) {
+		spawned <- pid
+		for {
+			if _, err := os.Stat(sock); err == nil {
+				break
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		<-release
+	}
+	return spawned, release
+}
+
+func cancelRunOf(t *testing.T, m *Manager, host string) {
+	t.Helper()
+	m.mu.Lock()
+	r := m.runs[host]
+	m.mu.Unlock()
+	if r == nil {
+		t.Fatalf("no run for %s", host)
+	}
+	r.cancel()
+}
+
 func TestAStopBetweenSpawnAndSetMasterKillsTheNewMaster(t *testing.T) {
+	connLog := filepath.Join(t.TempDir(), "conns")
+	t.Setenv("AM_MGR_CONN_LOG", connLog)
+	m, _ := newTestManager(t, false, serveLocalPing(t))
+	spawned, release := holdAfterSpawnUntilSocketUp(m, "gpu")
+	m.Apply([]hosts.HostCfg{gpuCfg()})
+	var pid int
+	select {
+	case pid = <-spawned:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the master was never spawned")
+	}
+	cancelRunOf(t, m, "gpu")
+	close(release)
+	waitFor(t, "the ssh master to be killed", func() bool {
+		return syscall.Kill(pid, 0) == syscall.ESRCH
+	})
+	if b, _ := os.ReadFile(connLog); len(b) != 0 {
+		t.Fatalf("a herdr connection reached the master after the stop: %q", b)
+	}
+}
+
+func TestRemoveDuringSpawnKillsTheNewMaster(t *testing.T) {
 	m, _ := newTestManager(t, false, serveLocalPing(t))
 	spawned := make(chan int, 1)
 	release := make(chan struct{})
@@ -359,6 +416,35 @@ func TestAStopBetweenSpawnAndSetMasterKillsTheNewMaster(t *testing.T) {
 	})
 }
 
+func TestACancelAfterAPingSucceedsDoesNotConnect(t *testing.T) {
+	m, _ := newTestManager(t, false, serveLocalPing(t))
+	sock := m.localSockPath("gpu")
+	spawned := make(chan int, 1)
+	m.afterSpawn = func(pid int) { spawned <- pid }
+	m.beforePing = func() {
+		for {
+			if _, err := os.Stat(sock); err == nil {
+				break
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		cancelRunOf(t, m, "gpu")
+	}
+	m.Apply([]hosts.HostCfg{gpuCfg()})
+	var pid int
+	select {
+	case pid = <-spawned:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the master was never spawned")
+	}
+	waitFor(t, "the ssh master to be killed", func() bool {
+		return syscall.Kill(pid, 0) == syscall.ESRCH
+	})
+	if st, _ := m.StatusOf("gpu"); st.Connected {
+		t.Fatal("a canceled run must never be marked connected")
+	}
+}
+
 func TestKillMasterDoesNotWaitForAHeldStderr(t *testing.T) {
 	m, _ := newTestManager(t, false, serveLocalPing(t))
 	r := &run{name: "held", cfg: gpuCfg(), client: herdr.NewClient(m.localSockPath("held"))}
@@ -375,36 +461,4 @@ func TestKillMasterDoesNotWaitForAHeldStderr(t *testing.T) {
 	if !mp.exited() {
 		t.Fatal("the master must be reaped")
 	}
-}
-
-func TestACancelBeforeAPingThatSucceedsKillsTheMaster(t *testing.T) {
-	m, _ := newTestManager(t, false, serveLocalPing(t))
-	sock := m.localSockPath("gpu")
-	spawned := make(chan int, 1)
-	release := make(chan struct{})
-	m.afterSpawn = func(pid int) {
-		spawned <- pid
-		for {
-			if _, err := os.Stat(sock); err == nil {
-				break
-			}
-			time.Sleep(10 * time.Millisecond)
-		}
-		<-release
-	}
-	m.Apply([]hosts.HostCfg{gpuCfg()})
-	var pid int
-	select {
-	case pid = <-spawned:
-	case <-time.After(10 * time.Second):
-		t.Fatal("the master was never spawned")
-	}
-	m.mu.Lock()
-	r := m.runs["gpu"]
-	m.mu.Unlock()
-	r.cancel()
-	close(release)
-	waitFor(t, "the ssh master to be killed after the ping succeeded", func() bool {
-		return syscall.Kill(pid, 0) == syscall.ESRCH
-	})
 }

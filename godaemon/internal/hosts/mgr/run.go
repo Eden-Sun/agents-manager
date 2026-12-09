@@ -172,6 +172,9 @@ func (m *Manager) startMaster(ctx context.Context, r *run, remoteSock string) er
 		if mp.exited() {
 			return fmt.Errorf("ssh master exited immediately; check credentials and the ssh target")
 		}
+		if m.beforePing != nil {
+			m.beforePing()
+		}
 		if _, err := r.client.Ping(); err == nil {
 			if err := ctx.Err(); err != nil {
 				m.killOwnMaster(r)

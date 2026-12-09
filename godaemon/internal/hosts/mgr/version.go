@@ -11,7 +11,7 @@ import (
 
 type ToolCache interface {
 	HerdrCLI(host string) *string
-	SetHerdrCLI(host string, cli *string)
+	SetHerdrCLI(host string, cli *string, current func() bool) bool
 }
 
 func (m *Manager) VersionSummary(name string, connected bool, cli *string) herdr.VersionSummary {
@@ -33,12 +33,14 @@ func (m *Manager) RefreshVersion(ctx context.Context, name string, fence ports.H
 	if c := m.Client(name); c != nil {
 		_, _ = c.Ping()
 	}
-	current, err := m.auth.IsCurrent(ctx, fence)
-	if err != nil || !current {
+	current := func() bool {
+		ok, err := m.auth.IsCurrent(ctx, fence)
+		return err == nil && ok
+	}
+	if !tools.SetHerdrCLI(name, cli, current) {
 		slog.Info("herdr version probe superseded by a reconnect/reconfigure; discarded", "host", name)
 		return false
 	}
-	tools.SetHerdrCLI(name, cli)
 	after := m.VersionSummary(name, connected, tools.HerdrCLI(name))
 	if reflect.DeepEqual(before, after) {
 		return false
