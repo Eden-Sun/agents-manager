@@ -32,8 +32,6 @@ import (
 
 const agySubagentReason = "agy built-in subagent event (rootConversationId is another conversation)"
 
-var ErrNotPorted = errors.New("this hook kind is not ported to Go yet")
-
 type ClaimAsk struct {
 	ProjectID  string
 	Caller     ports.BotID
@@ -70,6 +68,10 @@ type Host interface {
 	AgyContextWindow(ctx context.Context) uint64
 	RunIfCurrent(ctx context.Context, fence ports.HostFence, fn func(context.Context) error) (bool, error)
 	ArmProgress(ctx context.Context, run ports.RunID, bot ports.BotID, turn ports.TurnID)
+	BackgroundStop(ctx context.Context, run db.Run, payload any)
+	ScheduleCodexNoticeCapture(bot ports.BotID, run ports.RunID)
+	ClearLimitHitOlderThan(ctx context.Context, bot db.Bot, successAt time.Time)
+	LocalCodexHome(ctx context.Context, bot db.Bot) (string, bool)
 }
 
 type Interrupts interface {
@@ -102,11 +104,13 @@ type Processor struct {
 	Deps
 	spawn      spawnhints.Store
 	compaction compaction.Recorder
+	race       func(point, id string)
 }
 
 func New(d Deps) *Processor {
 	return &Processor{
 		Deps:       d,
+		race:       func(string, string) {},
 		spawn:      spawnhints.Store{DB: d.DB, Clock: d.Clock, Sessions: d.Sessions},
 		compaction: compaction.Recorder{DB: d.DB, Clock: d.Clock, Files: d.Files, Host: d.Host},
 	}
@@ -414,9 +418,6 @@ func (p *Processor) processLocked(ctx context.Context, body hookrecv.HookBody, e
 			e.kind = hookrecv.HookKind{Type: hookrecv.Ignore, Why: hookrecv.AgyNotIdleReason}
 		}
 	}
-	if e.kind.Type == hookrecv.TurnComplete {
-		return "", ErrNotPorted
-	}
 	hookName, _ := str(body.Payload, "hook_event_name")
 	if e.provider == "claude" && hookName == "PostToolUse" && e.run != nil {
 		if err := p.confirmDeliveryByToolUse(ctx, *e.run, body.ReceivedAt); err != nil {
@@ -434,12 +435,21 @@ func (p *Processor) processLocked(ctx context.Context, body hookrecv.HookBody, e
 	if err != nil || !admit {
 		return "", err
 	}
-	if e.provider == "agy" && e.kind.Type == hookrecv.TurnFailed && e.run != nil {
+	complete := e.kind.Type == hookrecv.TurnComplete
+	if e.provider == "agy" && (complete || e.kind.Type == hookrecv.TurnFailed) && e.run != nil {
 		if e.agyOlder, err = p.agyOlderOwner(ctx, e); err != nil {
 			return "", err
 		}
+		if e.agyOlder == nil && complete {
+			if err := p.AgyBusy.ClearStored(ctx, ports.RunID(e.run.ID)); err != nil {
+				return "", err
+			}
+		}
 	}
-	if e.kind.Type == hookrecv.TurnFailed {
+	if complete {
+		p.beforeTurnComplete(ctx, e)
+	}
+	if complete || e.kind.Type == hookrecv.TurnFailed {
 		if err := p.Interrupts.SettleLocked(ctx, ports.BotID(e.bot.ID), stop.EvidenceNothing); err != nil {
 			return "", err
 		}

@@ -21,7 +21,7 @@ func TestOnlyRecordedSupplementsCountAsTheTurnsPrompt(t *testing.T) {
 func TestHookUserDedupsAgainstTheScrapedEcho(t *testing.T) {
 	full := "Reply with exactly MERGED-OK"
 	for _, have := range []string{full, "Reply with\n  exactly MERGED-OK", "Reply with exactly MER"} {
-		if hookUserIsNew([]string{have}, full) {
+		if HookUserIsNew([]string{have}, full) {
 			t.Fatal(have)
 		}
 	}
@@ -29,7 +29,7 @@ func TestHookUserDedupsAgainstTheScrapedEcho(t *testing.T) {
 
 func TestHookPromptIdentityKeepsWordBoundariesAndRejectsWeakOverlap(t *testing.T) {
 	for _, c := range [][2]string{{"echo a b", "echo ab"}, {"echo ab", "echo a b"}, {"echo a much longer instruction", "echo a"}} {
-		if !answersAnotherPrompt(&c[0], &c[1]) || !hookUserIsNew([]string{c[0]}, c[1]) {
+		if !answersAnotherPrompt(&c[0], &c[1]) || !HookUserIsNew([]string{c[0]}, c[1]) {
 			t.Fatal(c)
 		}
 	}
@@ -37,7 +37,7 @@ func TestHookPromptIdentityKeepsWordBoundariesAndRejectsWeakOverlap(t *testing.T
 
 func TestHookPromptIdentityAcceptsWrappingAndRepeatedWhitespace(t *testing.T) {
 	if answersAnotherPrompt(ptr("Reply with exactly MERGED-OK"), ptr("Reply with\n  exactly   MERGED-OK")) ||
-		hookUserIsNew([]string{"Reply with\n  exactly   MERGED-OK"}, "Reply with exactly MERGED-OK") ||
+		HookUserIsNew([]string{"Reply with\n  exactly   MERGED-OK"}, "Reply with exactly MERGED-OK") ||
 		answersAnotherPrompt(ptr("Reply with exactly MERGED-OK"), ptr("Reply with exactly MER")) {
 		t.Fatal("whitespace")
 	}
@@ -50,15 +50,15 @@ func TestAPromptWithALiteralTabAlsoMatchesItsTablessEcho(t *testing.T) {
 }
 
 func TestHookUserIsStoredWhenItIsNotTheEcho(t *testing.T) {
-	if !hookUserIsNew(nil, "Reply with exactly MERGED-OK") || !hookUserIsNew([]string{"echo 1"}, "echo 2") ||
-		hookUserIsNew([]string{"echo 1"}, "echo 1") || hookUserIsNew(nil, "   ") {
-		t.Fatal("hookUserIsNew")
+	if !HookUserIsNew(nil, "Reply with exactly MERGED-OK") || !HookUserIsNew([]string{"echo 1"}, "echo 2") ||
+		HookUserIsNew([]string{"echo 1"}, "echo 1") || HookUserIsNew(nil, "   ") {
+		t.Fatal("HookUserIsNew")
 	}
 }
 
 func TestResendStaleness(t *testing.T) {
 	const said, answered = "現在部 demo", "2026-11-22T01:21:40.000Z"
-	stale := func(resent string, started *string) bool { return isStaleResend(said, ptr(answered), resent, started) }
+	stale := func(resent string, started *string) bool { return IsStaleResend(said, ptr(answered), resent, started) }
 	for _, c := range []struct {
 		name    string
 		resent  string
@@ -77,14 +77,14 @@ func TestResendStaleness(t *testing.T) {
 			t.Error(c.name)
 		}
 	}
-	if isStaleResend(said, nil, said, ptr(answered)) {
+	if IsStaleResend(said, nil, said, ptr(answered)) {
 		t.Error("no completion time")
 	}
 }
 
 func TestAGrokReplyThatOnlyMentionsUsageLimitIsNotAFailure(t *testing.T) {
 	for _, reply := range []string{"To check your usage limit, run /usage.\nThe usage limit resets weekly.", "Your usage limit documentation is in the docs folder."} {
-		if grokReplyIsFailure(reply) {
+		if GrokReplyIsFailure(reply) {
 			t.Fatal(reply)
 		}
 	}
@@ -97,12 +97,12 @@ func TestAGrokReplyWithARealLimitBannerIsAFailure(t *testing.T) {
 		"ok\n┃  You hit your weekly limit.",
 		"  API Error: 500",
 	} {
-		if !grokReplyIsFailure(reply) {
+		if !GrokReplyIsFailure(reply) {
 			t.Fatal(reply)
 		}
 	}
-	if answeredStatus("in_flight") || !answeredStatus("completed_fallback") || !answeredStatus("failed") {
-		t.Fatal("answeredStatus")
+	if AnsweredStatus("in_flight") || !AnsweredStatus("completed_fallback") || !AnsweredStatus("failed") {
+		t.Fatal("AnsweredStatus")
 	}
 }
 

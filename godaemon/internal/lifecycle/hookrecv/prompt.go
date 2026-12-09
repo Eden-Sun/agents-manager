@@ -70,14 +70,14 @@ func AnswersNoneOf(prompts []string, hookUser *string) bool {
 	return true
 }
 
-func hookUserIsNew(existing []string, incoming string) bool {
+func HookUserIsNew(existing []string, incoming string) bool {
 	if strings.TrimSpace(incoming) == "" {
 		return false
 	}
 	return !slices.ContainsFunc(existing, func(e string) bool { return PromptTextsMatch(e, incoming) })
 }
 
-func answeredStatus(status string) bool {
+func AnsweredStatus(status string) bool {
 	return status == "completed" || status == "completed_fallback" || status == "failed"
 }
 
@@ -88,7 +88,7 @@ func parseTime(s *string) (rstime.Time, bool) {
 	return rstime.ParseRFC3339(*s)
 }
 
-func isStaleResend(answeredText string, answeredAt *string, resent string, startedAt *string) bool {
+func IsStaleResend(answeredText string, answeredAt *string, resent string, startedAt *string) bool {
 	if !PromptTextsMatch(answeredText, resent) {
 		return false
 	}
@@ -107,7 +107,7 @@ func InterruptTargetsTurn(promptID, remembered *string) bool {
 	return promptID != nil && remembered != nil && *promptID == *remembered
 }
 
-func grokReplyIsFailure(reply string) bool {
+func GrokReplyIsFailure(reply string) bool {
 	if classify.IsQuotaExhaustion(reply) {
 		return true
 	}

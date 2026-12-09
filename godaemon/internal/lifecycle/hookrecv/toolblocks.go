@@ -1,6 +1,7 @@
 package hookrecv
 
 import (
+	"log/slog"
 	"strings"
 	"unicode"
 
@@ -60,6 +61,14 @@ func scanToolBlocks(tail, turn string) []toolBlock {
 		}
 	}
 	return blocks
+}
+
+func LogToolBlocks(tail, turn string, attrs ...any) {
+	for _, b := range scanToolBlocks(tail, turn) {
+		slog.Warn("codex PreToolUse hook blocked a tool", append([]any{
+			"native_turn", turn, "tool", b.tool, "call_id", b.callID, "failure", b.failure, "reason", b.reason,
+		}, attrs...)...)
+	}
 }
 
 func label(v any, key string) (string, bool) {
