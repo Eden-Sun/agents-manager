@@ -13,8 +13,8 @@ func TestAnswersAnotherPromptNeedsBothTexts(t *testing.T) {
 
 func TestOnlyRecordedSupplementsCountAsTheTurnsPrompt(t *testing.T) {
 	sent := []string{"跑一次測試"}
-	if !answersNoneOf(sent, ptr("順便把 log 也貼上來")) || answersNoneOf(sent, ptr("跑一次測試")) || answersNoneOf(nil, ptr("x")) || answersNoneOf(sent, nil) {
-		t.Fatal("answersNoneOf")
+	if !AnswersNoneOf(sent, ptr("順便把 log 也貼上來")) || AnswersNoneOf(sent, ptr("跑一次測試")) || AnswersNoneOf(nil, ptr("x")) || AnswersNoneOf(sent, nil) {
+		t.Fatal("AnswersNoneOf")
 	}
 }
 

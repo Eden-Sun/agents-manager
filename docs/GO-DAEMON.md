@@ -757,7 +757,7 @@ svg_check 以同樣方式對拍：Rust `check_bytes` 的原檔（編譯成獨立
 | `codex_history::{Binding, ItemKind, Item, TurnInfo, Page, HistoryError, HistoryConn, HistorySource, CodexHistoryHost, CodexHistoryState, HistoryHook, Evidence, Counts, Mark, parse_items_page, parse_turns_page, is_user_text, reply_after, eligible, mark, prompt_landed, exact_reply, interrupted_after, AppServerSource, StubSource}` | 同名型別與函式（`MarkBaseline` 對應 `mark`、`CurrentCounts` 對應 `counts`、`NewLocalOnlyStubSource` 對應 `local_only`）（`history.go`） | `AppServerSource` 透過 `ports.StdioSpawner`/`ports.StdioProcess` 溝通 JSON-RPC；`HistoryHook`/`StubSource` 直接可用 |
 ## P3 hook 接收的純邏輯（P3-2o 第一段，`internal/lifecycle/hookrecv`）
 
-本段只有不碰 DB、不做 I/O 的部分，**沒有接任何路由**；`process*` 尚未移植；`replay_spool`、`drain_remote` 在 `lifecycle/spoolreplay`（下面第五批）。
+本段只有不碰 DB、不做 I/O 的部分，**沒有接任何路由**；`process*` 在 `lifecycle/hookproc`（下面第六批）；`replay_spool`、`drain_remote` 在 `lifecycle/spoolreplay`（下面第五批）。
 
 | Rust 來源 | Go | 語意 |
 |---|---|---|
@@ -815,6 +815,27 @@ svg_check 以同樣方式對拍：Rust `check_bytes` 的原檔（編譯成獨立
 | `runners::hookrecv::{drain_remote_coalesced(_if_idle), finish_drain, spool_scanner_loop, scan_once, replay_local_spools, replay_host}` | `DrainCoalesced(IfIdle)`、`finishDrain`、`RunScanner`、`ScanOnce`、`replayLocalSpools`、`ReplayHost` | 背景工作走 `ports.BgTasks`，關機用 `New` 收的 life context |
 
 `process_locked` 以 `spoolreplay.Processor` 注入（下一段移植）。組裝端要做的事：`Replayer` 只建一份；claim 呼叫以 `ports.WithExecOutputLimit` 解除 `MaxOutput`（同 Rust `ssh_exec` 無上限）；包一層 `HostExecPort` 的實作要把 ctx 傳下去。輸出仍被截斷時不 ack、計入 `FoldStuck`。
+
+### 狀態機本體第二段：`process*` 的非完成分支（P3-2o 第六批，`internal/lifecycle/hookproc`）
+
+| Rust | Go | 說明 |
+|---|---|---|
+| `hookrecv::{process, process_for, process_locked}`、`permission_notification` | `Processor.{Process, ProcessFor, ProcessLocked}` | `ProcessLocked` 要求傳入**同一顆 bot、持有中**的 `BotLockGuard`，滿足 `spoolreplay.Processor` |
+| 移交／provider／agy 子對話判定、壓縮記號、主機換代與世代圍籬 | `processLocked`、`noteCompaction`、`admit` | 順序照 Rust |
+| `UserInterrupt`、`TurnFailed`、兩種 `StatusLine`、`Compact*`、`SubagentEvent`、`SpawnHint`、`SpawnClaim`、`AskAnswered`、`RelayAnnounce`、`ClaimCollisionCheck`、`Identity` | `events.go` | 尚未移植的宿主動作收在 `hookproc.Host` |
+| `confirm_delivery_by_tool_use`、`confirm_agy_pre_invocation_delivery`、`agy_turns::{older_owner, confirm_supplement}`、`consume_resume_session`、`relay_backfill`、`record_limit_hit_only` | `events.go`、`agy.go` | |
+
+**尚未移植**：`TurnComplete`、claude `UserPromptSubmit`、agy `fullyIdle:false` 三條路徑回 `ErrNotPorted`，且在任何狀態寫入前就回（只可能先建好 conversation 列）。下一段補齊前不可接線：收件匣與 spool 會把它當暫時錯誤一直重試。
+
+鎖序（由外到內，只准往內拿）：
+
+1. **bot 鎖**（`ports.BotLock`，每顆 bot 一把）。`Process` 自己拿、持有到 `AfterTurnEnd` 回來；spool 重放先拿好再呼叫 `ProcessLocked`。唯一例外是 `ClaimCollisionCheck`：`Process` 不拿鎖（它會呼叫判官、可能很久），且該分支不碰回合與 run。
+2. **主機 authority gate**（`HostFence`／`RunIfCurrent`）：只能在 bot 鎖內取；gate 內不得再取 bot 鎖，也不得重入同一把 gate。
+3. **spool 目錄鎖**（`LockExclusive`）只在 `spoolreplay` 併檔時持有，併完即放，不跨 `ProcessLocked`。
+4. **DB 寫交易**（單一寫者）：`CoreStore.Write` 的回呼裡只用傳入的 `q`，不得再呼叫 `Read`／`Write`、宿主介面或記憶體帳。
+5. **記憶體帳的 mutex**（`compacting`、`sessionpaused`、`agybusy`、`agentrelay`、`cacheclock`、`stop.Service`）是葉鎖：持有時不呼叫外部。
+
+`hookproc` 一次只持有一顆 bot 的鎖。`RelayAnnounce` 會改收件 bot 的訊息，但**不拿收件者的鎖**（同 Rust）：改寫帶 `relay_from IS NULL` 條件，拿第二把 bot 鎖反而會跟反向的 announce 互卡。`Host` 與 `Interrupts` 的 `*Locked` 方法在鎖內被呼叫，實作端不得再取同一顆 bot 的鎖（Go 的鎖不可重入）；`ScheduleFlushQueued`、`AfterAPIStopFailure`、`PokeResumeNudge`、`ScheduleDeferredPass` 必須只排程、不在呼叫端的 goroutine 裡等鎖。
 
 ## P3 額度 runner 純邏輯（P3-4k，`internal/runners/quota`）
 
