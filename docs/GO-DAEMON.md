@@ -1496,7 +1496,26 @@ claude 的 spinner／`extract_reply` 斷言（7 條）待 claude capture parser 
 ### P3-2k 段二 a：delivery 與 queue 型別合一、codex 畫面辨識
 
 `queue.Delivered`／`DeliveredKind`／常數改為 `delivery` 的別名，`delivery.DeliveryRecord` 即 `stop.DeliveryRecord`，不留兩份型別。`codexscreens.go` 移植 `codex_banner::blocks_typing`、`codex_hook_review::review_open`、`codex_cwd_prompt::prompt_open`、`codex_has_queued_followup` 四個純辨識函式與對應 reason 常數，fixture 複製進 `testdata/`。`screen.CodexInlineBanner` 是 `codexInlineBanner` 的匯出包裝。
-段二後續（依序）：`composer_ready`／`plan_delivery`（需 codex banner／cwd／review／resume menu／agy dialog／dead_panes／pane_typed 備忘的介面）、`type_text`／`press_submit`／`confirm_submitted`／`deliver_prompt`、`composer_draft`、`agy_insert` 其餘、`evidence`、2p `late_proof`、2p 非阻擋三項。
+### P3-2k 段二 b：`composer_ready`、`plan_delivery` 與注入介面（`delivery/plan.go`、`services.go`）
+
+`Services` 以小介面注入協作者，介面名照 Rust 函式名；任何一個為 nil 一律 fail-closed（`ComposerReady` 回 `composer_unreadable` 可重試、`PlanDelivery` 回 `host_unreadable` 可重試，一個鍵都不送）。
+
+| 介面（`services.go`） | 對應 Rust | 將來實作 |
+|---|---|---|
+| `Pane`（`ReadStyled`、`PaneSize`、`AgentSessionBound`） | `read_composer`／`read_styled`、`pane_size`、`agent_prompt_usable` | 組裝端以 `ports.HerdrPort` 包裝（接線單） |
+| `Host.PaneFor`、`PaneTypedMemo`、`PaneTyped`、`ProjectHostIsLocal`、`LocalTranscriptAllowed`、`CodexHome` | `client_for_run`、`pane_typed_memo`、`db::pane_typed`、`db::project`、`StuckTurnServices::local_transcript_allowed`、`codex_home` | 接線單（`stop` 已有 `LocalTranscriptAllowed`／`PaneTargetStale` 的實作可包） |
+| `DeadPanes.PaneTargetStale` | `dead_panes::pane_target_stale` | 接線單（包 `stop` 的同名函式） |
+| `PasteCheck.AgyComposerIsOurs` | `paste_check::agy_composer_is_ours` | P3-2k 後續（agy 截斷清框，`type_text` 段用） |
+| `AgyScreen.BlockingDialog` | `agy_screen::blocking_dialog`（`dialog.reason()`） | 待開 agy_screen 移植單 |
+| `AgyInsertGate.Refuses` | `agy_insert::refuses` | P3-2k 後續（`agy_insert` 其餘段） |
+| `ClaudeResumeMenu.AcceptIfShown` | `claude_resume_menu::accept_if_shown` | P3-2l |
+| `CodexCwdPrompt.AnswerIfShown` | `codex_cwd_prompt::answer_if_shown` | P3-2l 之後的 codex 單（按鍵＋兩次讀畫面比對） |
+| `CodexNotices.ObserveHookReview`、`ObserveBanner` | `observe_codex_hook_review`、`codex_banner::observe`（含通知與 push） | 接線單（`ScreenServices` 實作） |
+
+時間走 `ports.Clock`（unreadable 重讀 1.6 秒、每 200 毫秒一次）。Rust `pane_settle` 的測試縮短在 Go 由測試時鐘取代。`PlanDelivery` 回 `(Plan, *Delivered)`：拒絕時 `Plan` 為零值（`Kind` 0 是 `PlanAgentPrompt`，呼叫端必須先看 `*Delivered`）。Rust 的 anyhow 錯誤路徑在該函式內不存在，Go 不回 error。
+Rust 對應的整合測試在 `lifecycle_tests/delivery.rs`（24 條，標 DEFERRED 到 `deliver_prompt` 段）；本段測試為 Go 自寫（fake 介面），涵蓋 nil fail-closed、各 NotAttempted 原因、AgentPrompt 與 Type 分流、transcript 路徑被拒後退回回音列、unreadable 重讀。
+
+段二後續（依序）：`type_text`／`press_submit`／`confirm_submitted`／`deliver_prompt`、`composer_draft`、`agy_insert` 其餘、`evidence`、2p `late_proof`、2p 非阻擋三項。
 
 未移植（後續段）：`codex_home`、`read_composer`、`composer_ready`、`plan_delivery`、`type_text`、`confirm_submitted`、`deliver_prompt`；`composer_draft`、`agy_insert`（`agyinsert` 已有 Held 部分）。
 SQL 字串逐字與 `store.rs` 一致，由 `TestSQLMatchesTheRustStoreVerbatim` 讀 Rust 原始碼比對（`scripts/ci-rules.tsv` 該列已加 `go`）。Rust 的 8 個 supervisors 單測轉譯（`store_tests/tests_crate_only.rs`：`the_row_is_created_once…`、`an_intent_write…`、`the_watchdog_reports…`、`switching_bumps…`、`the_last_wake_up…`、`a_stored_persona…`、`every_summary_is_kept…`、`a_failed_handoff_note…`），另加 2 個 Go 測試（備註修剪、SQL 守門）。測試的影子庫 helper `shadowStore` 放在套件內的 `_test.go`（守門禁止非測試的 `internal/testdb` 直接開 `OpenShadowRW`）。SQL 守門讀 `crates/am-supervisor/src/supervisor/store.rs` 的字面路徑（守門只認字面路徑）。
