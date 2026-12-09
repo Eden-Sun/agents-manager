@@ -3,7 +3,6 @@ package schedules
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -55,8 +54,7 @@ func checkCRID(crid string) *apierr.Error {
 }
 
 func checkText(name, prompt string) *apierr.Error {
-	n := strings.TrimSpace(name)
-	if n == "" || utf8.RuneCountInString(n) > maxNameChars {
+	if strings.TrimSpace(name) == "" || utf8.RuneCountInString(name) > maxNameChars {
 		return badRequest(fmt.Sprintf("名稱不能空白，且不能超過 %d 字", maxNameChars))
 	}
 	if strings.TrimSpace(prompt) == "" {
@@ -238,7 +236,7 @@ func (a *API) Create(ctx context.Context, projectID string, in CreateInput) (*Sc
 		}
 		s := &Schedule{
 			ID: db.NewULID(), ProjectID: projectID, BotID: in.BotID, Name: strings.TrimSpace(in.Name), Prompt: in.Prompt,
-			Mode: spec.Mode, TZ: in.TZ, SpecJSON: mustJSON(spec), Enabled: 1, Generation: 1, Notify: in.Notify,
+			Mode: spec.Mode, TZ: in.TZ, Enabled: 1, Generation: 1, Notify: in.Notify,
 			ClearAfter: boolInt(in.ClearAfter), FromBase: boolInt(in.FromBase),
 			RetryCount: in.RetryCount, RetryIntervalMins: in.RetryIntervalMins, RetryDeadlineMins: in.RetryDeadlineMins,
 			CreateCRID: &in.ClientRequestID, CreateFP: &fp, CreatedAt: stamp(now), UpdatedAt: stamp(now),
@@ -247,6 +245,11 @@ func (a *API) Create(ctx context.Context, projectID string, in CreateInput) (*Sc
 			n := stamp(first)
 			s.NextDue = &n
 		}
+		sj, err := serdejson.MarshalString(spec)
+		if err != nil {
+			return err
+		}
+		s.SpecJSON = sj
 		if err := InsertSchedule(ctx, q, s); err != nil {
 			return err
 		}
@@ -269,11 +272,6 @@ func timeErr(err error) *apierr.Error {
 		return &apierr.Error{Status: http.StatusBadRequest, Body: map[string]any{"error": re.Code, "message": re.Message}}
 	}
 	return badRequest(err.Error())
-}
-
-func mustJSON(v any) string {
-	raw, _ := json.Marshal(v)
-	return string(raw)
 }
 
 func boolInt(b bool) int64 {
@@ -352,7 +350,7 @@ func (a *API) List(ctx context.Context, projectID string) ([]map[string]any, *ap
 
 func ScheduleJSON(s *Schedule) map[string]any {
 	var spec any
-	if err := json.Unmarshal([]byte(s.SpecJSON), &spec); err != nil {
+	if err := serdejson.UnmarshalString(s.SpecJSON, &spec); err != nil {
 		spec = nil
 	}
 	return map[string]any{
@@ -534,13 +532,13 @@ func (a *API) Patch(ctx context.Context, key string, in PatchInput) (map[string]
 				return errAbort
 			}
 		}
-		if fromBase {
+		if fromBase && (botChanged || (in.FromBase != nil && *in.FromBase)) {
 			apiErr = baseNotPorted()
 			return errAbort
 		}
 		mode, specJSON := cur.Mode, cur.SpecJSON
 		spec := schedcore.Spec{}
-		if err := json.Unmarshal([]byte(cur.SpecJSON), &spec); err != nil {
+		if err := serdejson.UnmarshalStringWithOptions(cur.SpecJSON, &spec, specOpts); err != nil {
 			return err
 		}
 		if in.Spec != nil {
@@ -551,7 +549,11 @@ func (a *API) Patch(ctx context.Context, key string, in PatchInput) (map[string]
 			}
 			spec = built
 			mode = spec.Mode
-			specJSON = mustJSON(spec)
+			sj, err := serdejson.MarshalString(spec)
+			if err != nil {
+				return err
+			}
+			specJSON = sj
 		}
 		enabled := cur.Enabled == 1
 		if in.Enabled != nil {
@@ -603,6 +605,7 @@ func (a *API) Patch(ctx context.Context, key string, in PatchInput) (map[string]
 	if err != nil {
 		return nil, dbErr(err)
 	}
+	unlock()
 	if revoked != nil {
 		a.host.AnnounceRevoked(ctx, revoked.TurnID, revoked.Revoked)
 	}
@@ -655,6 +658,7 @@ func (a *API) Delete(ctx context.Context, key string) *apierr.Error {
 	if err != nil {
 		return dbErr(err)
 	}
+	unlock()
 	if revoked != nil {
 		a.host.AnnounceRevoked(ctx, revoked.TurnID, revoked.Revoked)
 	}
@@ -763,7 +767,7 @@ func insertManual(ctx context.Context, q db.CoreConn, s *Schedule, crid *string,
 	}
 	var label *string
 	var spec schedcore.Spec
-	if err := json.Unmarshal([]byte(s.SpecJSON), &spec); err == nil {
+	if err := serdejson.UnmarshalStringWithOptions(s.SpecJSON, &spec, specOpts); err == nil {
 		at, _ := time.Parse(time.RFC3339Nano, now)
 		if hit, ok, err := schedcore.NextSlotAfter(spec, s.TZ, at); err == nil && ok && hit.Label != "" {
 			l := hit.Label

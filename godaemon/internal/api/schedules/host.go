@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"log/slog"
-	"sync"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/appstate"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
@@ -17,16 +16,6 @@ import (
 
 var errNotPorted = errors.New("lifecycle 尚未移植到 Go")
 
-var (
-	locksOnce sync.Once
-	locks     *appstate.BotLocks
-)
-
-func botLocks() *appstate.BotLocks {
-	locksOnce.Do(func() { locks = appstate.NewBotLocks() })
-	return locks
-}
-
 type unreadableWindow struct{}
 
 func (unreadableWindow) PortMode() ports.Mode { return ports.ModeLive }
@@ -37,7 +26,7 @@ func (unreadableWindow) WindowHeld(context.Context) (*ports.WindowHeld, *ports.W
 
 type host struct{}
 
-func (host) BotLock() ports.BotLock             { return botLocks() }
+func (host) BotLock() ports.BotLock             { return appstate.Daemon().BotLocks }
 func (host) Maintenance() ports.MaintenancePort { return unreadableWindow{} }
 func (host) OutcomeModel() schedcore.Model      { return nil }
 func (host) Emit(_ context.Context, kind string, payload map[string]any) {

@@ -2,6 +2,7 @@ package appstate
 
 import (
 	"context"
+	"sync"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
@@ -47,3 +48,7 @@ func (s *State) Wait() { s.Background.Wait() }
 func (s *State) Shutdown() <-chan struct{} { return s.Background.Shutdown() }
 
 func (s *State) Stop() { s.Background.Stop() }
+
+var daemonState = sync.OnceValue(func() *State { return New("daemon") })
+
+func Daemon() *State { return daemonState() }

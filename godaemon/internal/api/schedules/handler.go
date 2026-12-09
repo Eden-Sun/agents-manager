@@ -5,6 +5,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"strings"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/apierr"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
@@ -24,19 +25,21 @@ func init() {
 	deps.RouteWrite(http.MethodPost, "/api/schedules/{id}/run", group, deps.UserOnly, http.HandlerFunc(runSchedule))
 }
 
+var openStore = func(dataDir string) (*db.CoreStore, error) {
+	rw, err := db.SharedRW(dataDir)
+	if err != nil {
+		return nil, err
+	}
+	return db.NewCoreStore(rw)
+}
+
 func service(w http.ResponseWriter, r *http.Request) (*schedules.API, bool) {
 	d := deps.Current()
 	if d == nil || d.DB == nil {
 		deps.Proxy(w, r)
 		return nil, false
 	}
-	rw, err := db.SharedRW(d.DataDir)
-	if err != nil {
-		slog.Warn("排程寫入池開不起來，轉給 Rust", "error", err)
-		deps.Proxy(w, r)
-		return nil, false
-	}
-	store, err := db.NewCoreStore(rw)
+	store, err := openStore(d.DataDir)
 	if err != nil {
 		slog.Warn("排程 shadow 存取失敗，轉給 Rust", "error", err)
 		deps.Proxy(w, r)
@@ -54,12 +57,50 @@ func readBody(r *http.Request) ([]byte, *apierr.Error) {
 	return raw, nil
 }
 
-func decodeBody(r *http.Request, v any) *apierr.Error {
+func decodeBody(r *http.Request, v any, required ...string) *apierr.Error {
 	raw, e := readBody(r)
 	if e != nil {
 		return e
 	}
+	if e := requireFields(raw, required...); e != nil {
+		return e
+	}
 	return unmarshalInto(raw, v)
+}
+
+func requireFields(raw []byte, keys ...string) *apierr.Error {
+	if !json.Valid(raw) {
+		return badJSON()
+	}
+	var m map[string]json.RawMessage
+	if json.Unmarshal(raw, &m) != nil {
+		return unprocessable("請求內容必須是 JSON 物件")
+	}
+	for _, k := range keys {
+		parent, child, nested := strings.Cut(k, ".")
+		if !nested {
+			if _, ok := m[k]; !ok {
+				return unprocessable("缺少必填欄位：" + k)
+			}
+			continue
+		}
+		var sub map[string]json.RawMessage
+		if json.Unmarshal(m[parent], &sub) != nil {
+			return unprocessable("缺少必填欄位：" + k)
+		}
+		if _, ok := sub[child]; !ok {
+			return unprocessable("缺少必填欄位：" + k)
+		}
+	}
+	return nil
+}
+
+func badJSON() *apierr.Error {
+	return &apierr.Error{Status: http.StatusBadRequest, Body: map[string]any{"error": "bad_request", "message": "請求內容不是合法的 JSON"}}
+}
+
+func unprocessable(msg string) *apierr.Error {
+	return &apierr.Error{Status: http.StatusUnprocessableEntity, Body: map[string]any{"error": "bad_request", "message": msg}}
 }
 
 func decodeOptionalBody(r *http.Request, v any) *apierr.Error {
@@ -71,8 +112,11 @@ func decodeOptionalBody(r *http.Request, v any) *apierr.Error {
 }
 
 func unmarshalInto(raw []byte, v any) *apierr.Error {
+	if !json.Valid(raw) {
+		return badJSON()
+	}
 	if err := json.Unmarshal(raw, v); err != nil {
-		return &apierr.Error{Status: http.StatusBadRequest, Body: map[string]any{"error": "bad_request", "message": "請求內容不是合法的 JSON 物件"}}
+		return unprocessable("請求內容的欄位型別不對")
 	}
 	return nil
 }
@@ -87,7 +131,7 @@ func createSchedule(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	in := schedules.DefaultCreateInput()
-	if e := decodeBody(r, &in); e != nil {
+	if e := decodeBody(r, &in, "client_request_id", "name", "prompt", "bot_id", "tz", "spec", "spec.mode"); e != nil {
 		e.Write(w)
 		return
 	}
@@ -108,7 +152,7 @@ func rebindSchedules(w http.ResponseWriter, r *http.Request) {
 		ScheduleIDs []string `json:"schedule_ids"`
 		BotID       string   `json:"bot_id"`
 	}
-	if e := decodeBody(r, &body); e != nil {
+	if e := decodeBody(r, &body, "schedule_ids", "bot_id"); e != nil {
 		e.Write(w)
 		return
 	}
