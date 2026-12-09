@@ -230,6 +230,23 @@ func probeHome(ctx context.Context, exec ports.HostExecPort, fence ports.HostFen
 	return home, source, nil
 }
 
+func (m *Manager) RecordSession(ctx context.Context, fence ports.HostFence, home string, source netip.Addr) (bool, error) {
+	if err := ctx.Err(); err != nil {
+		return false, err
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	c := m.currentLocked(fence)
+	if c == nil {
+		return false, nil
+	}
+	if home != "" {
+		c.home = home
+	}
+	c.sshSource = source
+	return true, nil
+}
+
 func (m *Manager) DaemonURL(_ context.Context, fence ports.HostFence, port uint16) (string, bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()

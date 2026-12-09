@@ -23,8 +23,6 @@ const (
 	defaultMaxOutput = 8 << 20
 	defaultDrain     = time.Second
 	defaultReap      = 5 * time.Second
-	sshConnectSecs   = 15
-	sshDefaultPort   = 22
 	notFoundExit     = 44
 	notRegularExit   = 45
 	sshTransportExit = 255
@@ -230,12 +228,7 @@ func (p *Port) remote(fence ports.HostFence) (HostEntry, error) {
 }
 
 func sshArgv(entry HostEntry, remote ...string) []string {
-	argv := []string{"-o", "BatchMode=yes", "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=3"}
-	if entry.Cfg.SSHPort != 0 && entry.Cfg.SSHPort != sshDefaultPort {
-		argv = append(argv, "-p", strconv.Itoa(int(entry.Cfg.SSHPort)))
-	}
-	argv = append(argv, entry.Cfg.SSHOpts...)
-	argv = append(argv, "-o", "ConnectTimeout="+strconv.Itoa(sshConnectSecs), entry.Cfg.SSH)
+	argv := append(hosts.SSHArgs(entry.Cfg), entry.Cfg.SSH)
 	return append(argv, remote...)
 }
 
