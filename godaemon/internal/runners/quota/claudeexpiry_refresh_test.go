@@ -63,6 +63,7 @@ func (c *countEmit) EmitHostChanged(context.Context, ports.HostFence) bool {
 
 type fakeExec struct {
 	stdout string
+	exit   int
 	err    error
 	calls  int
 }
@@ -71,7 +72,7 @@ func (f *fakeExec) PortMode() ports.Mode { return ports.ModeLive }
 
 func (f *fakeExec) Exec(context.Context, ports.HostFence, string, []byte) (ports.ExecResult, error) {
 	f.calls++
-	return ports.ExecResult{Stdout: f.stdout}, f.err
+	return ports.ExecResult{Stdout: f.stdout, ExitCode: f.exit}, f.err
 }
 
 func (f *fakeExec) WritePrivateFile(context.Context, ports.HostFence, string, []byte, os.FileMode) error {
@@ -207,6 +208,27 @@ func TestARemoteReadFailureKeepsTheLastStateAndASuccessPublishes(t *testing.T) {
 	}
 	if emit.n != 1 {
 		t.Fatalf("remote success: emits = %d, want 1", emit.n)
+	}
+}
+
+func TestARemoteNonzeroExitIsAFailedReadNotAnEmptyOne(t *testing.T) {
+	near := testNowMS + 12*testHourMS
+	dirs := map[string]string{"ccremote": "/home/u/.claude"}
+	exec := &fakeExec{stdout: fmt.Sprintf("ccremote\t123\tSET\t%d\n", near)}
+	l, push, emit := newExpiryHarness(&fakeFences{current: true}, exec, dirs, nil)
+	l.RefreshHost(context.Background(), "mac_builder")
+	if emit.n != 1 || len(push.calls) != 1 {
+		t.Fatalf("baseline success: pushes = %+v, emits = %d", push.calls, emit.n)
+	}
+
+	exec.exit = 255
+	exec.stdout = fmt.Sprintf("ccremote\t124\tSET\t%d\n", near+testDayMS)
+	l.RefreshHost(context.Background(), "mac_builder")
+	if emit.n != 1 || len(push.calls) != 1 {
+		t.Fatalf("nonzero exit: pushes = %+v, emits = %d; want the previous state kept, nothing published", push.calls, emit.n)
+	}
+	if got := l.Expiries("mac_builder"); !reflect.DeepEqual(got, map[string]int64{"ccremote": near}) {
+		t.Fatalf("state = %v, want the previous expiry", got)
 	}
 }
 
