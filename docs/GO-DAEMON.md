@@ -1644,11 +1644,12 @@ SQL 守門：`TestTransitionSQLMatchesTheRustStoreVerbatim` 逐字比對 Rust �
 | 項目 | Go | 對照 Rust | 備註 |
 |---|---|---|---|
 | 每次呼叫的逾時預算 | `ports.WithExecBudget`／`ports.ExecBudget`，由 `hostexec.run` 讀取 | `bash.rs` 的 `timeout`、`remote.rs` 的 `ssh_exec_*_timeout` | 以 context 傳遞，不改 `HostExecPort` 介面；沒設時仍用 Port 的 `DefaultTimeout`，已設的 ctx 截止時間仍取較早者 |
-| 可寫的受限開檔（editor 目標） | `fsbound.OpenEditTarget`（`EditRead`／`EditWrite`／`EditCreate`） | `editor.rs::Editor::open` | 每一層 `O_NOFOLLOW`；建立用 `O_CREAT｜O_EXCL` 權限 0600；寫入要求單一連結一般檔；讀取允許目錄與單連結以外的一般檔（與 Rust 同）；超過上限拒絕；錯誤分成 `ErrEditUnresolved`（ENOENT，對應 Rust 的 canonicalize 失敗）與 `ErrEditRefused`（openat 失敗）；根目錄讀取用 `openat(".")` 另開描述，不與 root 共用讀取位置；所有 fd 以 `O_CLOEXEC`／`F_DUPFD_CLOEXEC` 取得 |
-| 本機 bwrap 執行 | `ports.SandboxExecPort.ExecSandboxed`，`hostexec` 的 `sandbox_linux.go` | `bash.rs::execute`／`supervise`（Linux） | workspace fd 經 `ExtraFiles` 成為子行程 fd 3，`--bind-fd 3 /workspace`；內層腳本檢查 `dev:ino` 與開啟時相同，否則 exit 125；子行程環境只有 `PATH`、`LANG`；啟動前以 `close_range(3, ∞, CLOEXEC)` 讓父行程其餘 fd 不被繼承；輸出上限 stdout／stderr 各半，超過即殺整個行程群組並回 `command output limit exceeded`；逾時與取消殺整群組 |
+| 可寫的受限開檔（editor 目標） | `fsbound.OpenEditTarget`（`EditRead`／`EditWrite`／`EditCreate`） | `editor.rs::Editor::open` | 每一層 `O_NOFOLLOW`；建立用 `O_CREAT｜O_EXCL` 權限 0600；寫入要求單一連結一般檔；讀取允許目錄與單連結以外的一般檔（與 Rust 同）；超過上限拒絕；錯誤分成 `ErrEditUnresolved`（ENOENT，對應 Rust 的 canonicalize 失敗）與 `ErrEditRefused`（openat 失敗）；根目錄讀取用 `openat(".")` 另開描述，不與 root 共用讀取位置；所有 fd 以 `O_CLOEXEC`／`F_DUPFD_CLOEXEC` 取得；寫回用 `ReplaceContent`（`WriteAt(0)`＋`Truncate(len)`＋`Sync`，對齊 `editor.rs` 的 `set_len`），新內容較短時不留舊尾端 |
+| 本機 bwrap 執行 | `ports.SandboxExecPort.ExecSandboxed`，`hostexec` 的 `sandbox_linux.go` | `bash.rs::execute`／`supervise`（Linux） | workspace fd 經 `ExtraFiles` 成為子行程 fd 3，`--bind-fd 3 /workspace`；內層腳本檢查 `dev:ino` 與開啟時相同，否則 exit 125；子行程環境只有 `PATH`、`LANG`；啟動前以 `close_range(3, ∞, CLOEXEC)` 讓父行程其餘 fd 不被繼承；`SandboxSpec.Validate` 對齊 Rust `Limits::validate`（逾時 0 < t ≤ 300 s、輸出 1 B–1 MiB，否則 `invalid command limits`）；輸出上限 stdout／stderr 各半，超過即殺整個行程群組並回 `command output limit exceeded`（PortFailed）；逾時回 `command timed out`、取消回 `cancelled`（PortUnavailable，原因保留於 `Unwrap`）；逾時與取消殺整群組 |
 
 已知差異：
 - 非 Linux 的 `ExecSandboxed` 一律回 `bash isolation unsupported on this platform`；非 unix 的 `OpenEditTarget` 一律回 `ErrEditUnsupported`（Rust 端的 Windows editor 另有實作，Go 目前只提供 stub）。
 - 錯誤字串 Go 端多半與 Rust 相同，但 Go 另有 `PortErrorKind` 分類（Rust 只回字串）；呼叫端以 kind 或 `errors.Is` 判斷，不比對字串。
+- 逾時下限：Rust `Limits::validate` 只拒絕 0（允許亞秒），Go 同樣只拒絕 `≤ 0`；4d 的 `tools.Limits` 也只拒絕 0，兩者一致。
 - Go 的 sandbox 測試需要 `/usr/bin/bwrap` 能跑；不能跑時該測試 `Skip`，不視為通過。
 - `ExecSandboxed` 目前沒接進 `ports.RuntimeSet`；`portstest.FakeSandboxExecPort` 提供 Replay 假實作，正式接線由 4d 決定。
