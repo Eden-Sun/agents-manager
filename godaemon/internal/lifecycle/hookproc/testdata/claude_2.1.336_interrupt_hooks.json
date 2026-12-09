@@ -1,0 +1,292 @@
+{
+  "cli": "claude 2.1.336, interactive TUI driven through a local pty, --settings file that logs every hook event",
+  "notes": [
+    "sanitized: cwd, transcript_path, scratchpad_dir and the UserPromptSubmit prompt text are removed",
+    "t_ms_from_esc is relative to the Esc keypress (negative = before)",
+    "case d: the Esc was pressed at an idle prompt and produced no event",
+    "case e: the second UserPromptSubmit (the mid-turn message) has the same prompt_id as the running turn and no Interrupt was emitted; the trailing Stop and Interrupt events are the driver ending the session with Ctrl+C"
+  ],
+  "cases": [
+    {
+      "name": "a_esc_mid_turn_after_skill_tool",
+      "events": [
+        {
+          "hook": "SessionStart",
+          "t_ms_from_esc": 274412,
+          "p": {
+            "session_id": "24ba1853-1928-436b-aa07-9bf45df1b42f",
+            "hook_event_name": "SessionStart",
+            "source": "startup",
+            "model": "claude-sonnet-5-5"
+          }
+        },
+        {
+          "hook": "UserPromptSubmit",
+          "t_ms_from_esc": 292454,
+          "p": {
+            "session_id": "24ba1853-1928-436b-aa07-9bf45df1b42f",
+            "prompt_id": "3a428764-214e-411e-943c-17d54594f797",
+            "permission_mode": "bypassPermissions",
+            "hook_event_name": "UserPromptSubmit"
+          }
+        },
+        {
+          "hook": "PreToolUse",
+          "t_ms_from_esc": 297078,
+          "p": {
+            "session_id": "24ba1853-1928-436b-aa07-9bf45df1b42f",
+            "prompt_id": "3a428764-214e-411e-943c-17d54594f797",
+            "permission_mode": "bypassPermissions",
+            "effort": {
+              "level": "high"
+            },
+            "hook_event_name": "PreToolUse",
+            "tool_name": "Skill",
+            "tool_input": {
+              "skill": "anthropic-skills:docs"
+            },
+            "tool_use_id": "toolu_01YVPXcLEZELCPtPD1NfkcFR"
+          }
+        },
+        {
+          "hook": "PostToolUse",
+          "t_ms_from_esc": 297173,
+          "p": {
+            "session_id": "24ba1853-1928-436b-aa07-9bf45df1b42f",
+            "prompt_id": "3a428764-214e-411e-943c-17d54594f797",
+            "permission_mode": "bypassPermissions",
+            "effort": {
+              "level": "high"
+            },
+            "hook_event_name": "PostToolUse",
+            "tool_name": "Skill",
+            "tool_input": {
+              "skill": "anthropic-skills:docs"
+            },
+            "tool_response": {
+              "success": true,
+              "commandName": "anthropic-skills:docs"
+            },
+            "tool_use_id": "toolu_01YVPXcLEZELCPtPD1NfkcFR",
+            "duration_ms": 42
+          }
+        },
+        {
+          "hook": "Interrupt",
+          "t_ms_from_esc": 298490,
+          "p": {
+            "session_id": "24ba1853-1928-436b-aa07-9bf45df1b42f",
+            "prompt_id": "3a428764-214e-411e-943c-17d54594f797",
+            "permission_mode": "bypassPermissions",
+            "effort": {
+              "level": "high"
+            },
+            "hook_event_name": "Interrupt",
+            "source": "user",
+            "reason": "stop",
+            "via": "terminal"
+          }
+        }
+      ]
+    },
+    {
+      "name": "b_esc_while_bash_tool_running",
+      "events": [
+        {
+          "hook": "SessionStart",
+          "t_ms_from_esc": 240166,
+          "p": {
+            "session_id": "aa44b75b-8fb5-4d98-9b34-b696e13a78f8",
+            "hook_event_name": "SessionStart",
+            "source": "startup",
+            "model": "claude-sonnet-5-5"
+          }
+        },
+        {
+          "hook": "UserPromptSubmit",
+          "t_ms_from_esc": 257991,
+          "p": {
+            "session_id": "aa44b75b-8fb5-4d98-9b34-b696e13a78f8",
+            "prompt_id": "f17bd791-3d28-40ae-8c28-075a2e7e2412",
+            "permission_mode": "bypassPermissions",
+            "hook_event_name": "UserPromptSubmit"
+          }
+        },
+        {
+          "hook": "PreToolUse",
+          "t_ms_from_esc": 259094,
+          "p": {
+            "session_id": "aa44b75b-8fb5-4d98-9b34-b696e13a78f8",
+            "prompt_id": "f17bd791-3d28-40ae-8c28-075a2e7e2412",
+            "permission_mode": "bypassPermissions",
+            "effort": {
+              "level": "high"
+            },
+            "hook_event_name": "PreToolUse",
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "python3 -c \"import time; time.sleep(60); print(1)\""
+            },
+            "tool_use_id": "toolu_01DeagEGq14P93rRuSxgKL7g"
+          }
+        },
+        {
+          "hook": "Interrupt",
+          "t_ms_from_esc": 289285,
+          "p": {
+            "session_id": "aa44b75b-8fb5-4d98-9b34-b696e13a78f8",
+            "prompt_id": "f17bd791-3d28-40ae-8c28-075a2e7e2412",
+            "permission_mode": "bypassPermissions",
+            "effort": {
+              "level": "high"
+            },
+            "hook_event_name": "Interrupt",
+            "source": "user",
+            "reason": "stop",
+            "via": "terminal"
+          }
+        }
+      ]
+    },
+    {
+      "name": "c_esc_0.3s_after_submit",
+      "events": [
+        {
+          "hook": "SessionStart",
+          "t_ms_from_esc": 270271,
+          "p": {
+            "session_id": "aa6ce63c-0ab7-44bb-8017-b48fdf9bc351",
+            "hook_event_name": "SessionStart",
+            "source": "startup",
+            "model": "claude-sonnet-5-5"
+          }
+        },
+        {
+          "hook": "UserPromptSubmit",
+          "t_ms_from_esc": 288389,
+          "p": {
+            "session_id": "aa6ce63c-0ab7-44bb-8017-b48fdf9bc351",
+            "prompt_id": "6b56f14d-8533-40a1-b399-df846ae80103",
+            "permission_mode": "bypassPermissions",
+            "hook_event_name": "UserPromptSubmit"
+          }
+        },
+        {
+          "hook": "Interrupt",
+          "t_ms_from_esc": 288842,
+          "p": {
+            "session_id": "aa6ce63c-0ab7-44bb-8017-b48fdf9bc351",
+            "prompt_id": "6b56f14d-8533-40a1-b399-df846ae80103",
+            "permission_mode": "bypassPermissions",
+            "effort": {
+              "level": "high"
+            },
+            "hook_event_name": "Interrupt",
+            "source": "user",
+            "reason": "stop",
+            "via": "terminal"
+          }
+        }
+      ]
+    },
+    {
+      "name": "d_esc_idle",
+      "events": [
+        {
+          "hook": "SessionStart",
+          "t_ms_from_esc": 269135,
+          "p": {
+            "session_id": "247f2bc7-60ea-4207-b7a1-b54ac7cbc960",
+            "hook_event_name": "SessionStart",
+            "source": "startup",
+            "model": "claude-sonnet-5-5"
+          }
+        }
+      ]
+    },
+    {
+      "name": "e_new_message_mid_turn",
+      "events": [
+        {
+          "hook": "SessionStart",
+          "t_ms_from_esc": 264370,
+          "p": {
+            "session_id": "caaa7128-8cd0-471d-a5d6-030c92020ffc",
+            "hook_event_name": "SessionStart",
+            "source": "startup",
+            "model": "claude-sonnet-5-5"
+          }
+        },
+        {
+          "hook": "UserPromptSubmit",
+          "t_ms_from_esc": 282594,
+          "p": {
+            "session_id": "caaa7128-8cd0-471d-a5d6-030c92020ffc",
+            "prompt_id": "2d7aaec2-7fd7-440a-b3a2-46607cabf625",
+            "permission_mode": "bypassPermissions",
+            "hook_event_name": "UserPromptSubmit"
+          }
+        },
+        {
+          "hook": "UserPromptSubmit",
+          "t_ms_from_esc": 289153,
+          "p": {
+            "session_id": "caaa7128-8cd0-471d-a5d6-030c92020ffc",
+            "prompt_id": "2d7aaec2-7fd7-440a-b3a2-46607cabf625",
+            "permission_mode": "bypassPermissions",
+            "hook_event_name": "UserPromptSubmit"
+          }
+        },
+        {
+          "hook": "Interrupt",
+          "t_ms_from_esc": 329181,
+          "p": {
+            "session_id": "caaa7128-8cd0-471d-a5d6-030c92020ffc",
+            "prompt_id": "2d7aaec2-7fd7-440a-b3a2-46607cabf625",
+            "permission_mode": "bypassPermissions",
+            "effort": {
+              "level": "high"
+            },
+            "hook_event_name": "Interrupt",
+            "source": "user",
+            "reason": "stop",
+            "via": "terminal"
+          }
+        },
+        {
+          "hook": "Stop",
+          "t_ms_from_esc": 330082,
+          "p": {
+            "session_id": "caaa7128-8cd0-471d-a5d6-030c92020ffc",
+            "prompt_id": "4f746bd4-05bf-47a3-8a17-8c306fec0616",
+            "permission_mode": "bypassPermissions",
+            "effort": {
+              "level": "high"
+            },
+            "hook_event_name": "Stop",
+            "stop_hook_active": false,
+            "last_assistant_message": "hi",
+            "background_tasks": [],
+            "session_crons": []
+          }
+        },
+        {
+          "hook": "Interrupt",
+          "t_ms_from_esc": 330140,
+          "p": {
+            "session_id": "caaa7128-8cd0-471d-a5d6-030c92020ffc",
+            "prompt_id": "4f746bd4-05bf-47a3-8a17-8c306fec0616",
+            "permission_mode": "bypassPermissions",
+            "effort": {
+              "level": "high"
+            },
+            "hook_event_name": "Interrupt",
+            "source": "user",
+            "reason": "stop",
+            "via": "terminal"
+          }
+        }
+      ]
+    }
+  ]
+}
