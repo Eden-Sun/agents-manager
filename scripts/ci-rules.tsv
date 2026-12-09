@@ -46,6 +46,7 @@ daemon/src/runners/claude_login_expiry.rs|daemon,go|@rust|@default
 daemon/*|daemon|@rust|@default
 AGENTS.md|ops|-|scripts/lint_scope_test.sh
 crates/*.md|daemon|@rust|@default
+reports/*|-|-|@default
 docs/*|-|-|@default
 *.md|-|-|@default
 LICENSE|-|-|@default
