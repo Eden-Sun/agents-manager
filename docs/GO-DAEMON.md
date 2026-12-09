@@ -1523,3 +1523,14 @@ shortcut: settle、park、resume、review、followup 等整句 UPDATE 與 CAS �
 `Screen` 介面（`IsScreenBusy`、`StillBusy`、`PaneAwaitsInput`、`ComposerVisible`、`ComposerStatusRows`、`ActiveStatusRow`）待 #2467／claude capture parser 接線；`Host` 的 `ClientFor`、`RunIfCurrent`、`BotStatusChanged`、`ScheduleFlushQueued`、`KnownBackgroundJobs` 為 Rust `LcHost` 已有方法。`INTERRUPT_NOTE` 以 `Deps.Interrupt` 注入，避免依賴 `stop`。
 
 未移植：`observe_menu`、`observe_permission_notification`、`settle_false_blocked`、`reblock_if_prompt`（需 claude capture parser 與 `BlockedReason` 狀態）；`late_proof`（需 `delivery.Proof`，P3-2k 未合）。
+
+### 段四：late_proof（`internal/lifecycle/lateproof`）
+
+| Rust | Go | 說明 |
+|---|---|---|
+| `Pending`、`PendingRegistry`（上限 256、認領期限 60 秒、`bind_turn`／`take_for_turn`） | `Pending`、`registry` | Rust 是全進程 static，Go 是每個 `Service` 一份（測試不再需要 thread_local） |
+| `note`、`clear`、`arm`、`arm_after_owed_write`、`sweep_at` | `Service.Note／Clear／Arm／ArmAfterOwedWrite／SweepAt` | 登記表由 `Service.mu` 保護，是葉鎖：持有時不碰 DB、不取 bot 鎖 |
+| `persist_pending_at`、`recover_at_startup_at`、`prune_durable`、`trim_durable`、`load_pending_for_owed` | `PersistPendingAt`、`RecoverAtStartupAt`、`restoreOwedFromDurableAt` | SQL 逐字保留；`late_proof_pending` 讀寫走 `Store.Write`／`Read` |
+| `look`、`promote`、`watch` | `Look`、`Promote`、`Watch` | `Look` 只讀；`Promote` 是 `in_flight AND unknown` 的 CAS；`Clock.Sleep` 驅動 60 次檢查，ctx 取消（關機）時直接結束、durable 列留給下次開機接回 |
+
+`Host` 介面（`ClientFor`、`Evidence`、`BoxEmpty`、`HasHookActivity`、`IsScreenBusy`、`EmitTurn`、`ArmStall`、`ArmProgress`）把 delivery 段二（`evidence`、`read_composer`、`typed_tail`）與 poller 的 `has_hook_activity`／`arm_stall` 留給組裝端接線；`Look` 的證據判斷、`SameSession` 已走 `delivery` 套件。
