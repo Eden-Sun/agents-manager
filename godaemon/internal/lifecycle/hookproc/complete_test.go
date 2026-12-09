@@ -42,6 +42,7 @@ func (e env) stopEvent(bot, provider, payload, event string) {
 const claudeStop = `{"hook_event_name":"Stop","session_id":"s1","prompt_id":"p1","last_assistant_message":"做完了"}`
 
 func TestAStopCompletesTheInFlightTurnOnceAndAReplayOnlyReannounces(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	e.turn("t1", "rc", "cc", "web", "跑測試")
 	e.stopEvent("c", "claude", claudeStop, "ev1")
@@ -57,6 +58,7 @@ func TestAStopCompletesTheInFlightTurnOnceAndAReplayOnlyReannounces(t *testing.T
 }
 
 func TestConcurrentDeliveriesOfOneStopLeaveOneTurnAndOneReply(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	b := body(t, "c", "claude", claudeStop)
 	var wg sync.WaitGroup
@@ -74,6 +76,7 @@ func TestConcurrentDeliveriesOfOneStopLeaveOneTurnAndOneReply(t *testing.T) {
 }
 
 func TestAStopWithoutATurnRecordsAnExternalOne(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	stop := `{"type":"agent-turn-complete","thread-id":"s","turn-id":"n","input-messages":["終端打的"],"last-assistant-message":"好"}`
 	e.stopEvent("x", "codex", stop, "ev1")
@@ -85,6 +88,7 @@ func TestAStopWithoutATurnRecordsAnExternalOne(t *testing.T) {
 }
 
 func TestAStopForAnotherPromptDoesNotClaimAnUnprovenDelivery(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	e.turn("t1", "rc", "cc", "web", "網頁送出但沒證實的那一句")
 	e.sql("UPDATE turns SET delivery='unknown' WHERE id='t1'")
@@ -96,6 +100,7 @@ func TestAStopForAnotherPromptDoesNotClaimAnUnprovenDelivery(t *testing.T) {
 }
 
 func TestALateStopFillsOrReplacesAFallbackTurnOnlyWithEvidence(t *testing.T) {
+	t.Parallel()
 	late := `{"hook_event_name":"Stop","prompt_id":"p1","last_assistant_message":"完整回覆","agm_user_text":"跑一次完整測試"}`
 	e := setup(t)
 	e.fallback("f", "rc", "cc", "web", "跑一次完整測試")
@@ -123,6 +128,7 @@ func TestALateStopFillsOrReplacesAFallbackTurnOnlyWithEvidence(t *testing.T) {
 }
 
 func TestALateStopGoesToTheFallbackTurnItAnswersNotTheCurrentOne(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	e.fallback("f", "rc", "cc", "web", "第一件很長的事情")
 	e.turn("t1", "rc", "cc", "web", "第二件完全不同的事")
@@ -133,6 +139,7 @@ func TestALateStopGoesToTheFallbackTurnItAnswersNotTheCurrentOne(t *testing.T) {
 }
 
 func TestACompletionThatLosesToTheFallbackStillDeliversTheReply(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	e.turn("t1", "rc", "cc", "web", "x")
 	e.p.race = func(_, id string) {
@@ -146,6 +153,7 @@ func TestACompletionThatLosesToTheFallbackStillDeliversTheReply(t *testing.T) {
 }
 
 func TestAnExternalTurnKeepsOnePromptAndUpgradesAClippedEcho(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	e.turn("t1", "rc", "cc", "external", "")
 	e.say("m", "cc", "t1", "user", "請幫我把整個測試", "terminal_fallback")
@@ -163,6 +171,7 @@ func TestAnExternalTurnKeepsOnePromptAndUpgradesAClippedEcho(t *testing.T) {
 }
 
 func TestAResentPromptIsStoredOnlyWhenTheTranscriptShowsAPersonTypedIt(t *testing.T) {
+	t.Parallel()
 	for _, kind := range []string{"human", "task-notification"} {
 		e := setup(t)
 		e.host.dir = t.TempDir()
@@ -184,6 +193,7 @@ func TestAResentPromptIsStoredOnlyWhenTheTranscriptShowsAPersonTypedIt(t *testin
 }
 
 func TestAnAgyFinalStopDoesNotRepeatTheReplyItAlreadyKept(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	e.turn("t1", "rg", "cg", "web", "做事")
 	e.send("g", "agy", `{"hookEventName":"Stop","fullyIdle":false,"lastUserMessage":"做事","lastAssistantMessage":"完成"}`)
@@ -194,6 +204,7 @@ func TestAnAgyFinalStopDoesNotRepeatTheReplyItAlreadyKept(t *testing.T) {
 }
 
 func TestAnAgyStopForAnOlderFallbackTurnCompletesThatOneOnly(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	e.fallback("old", "rg", "cg", "web", "第一件事")
 	e.say("m", "cg", "old", "assistant", "進行中的一段", "hook")
@@ -205,6 +216,7 @@ func TestAnAgyStopForAnOlderFallbackTurnCompletesThatOneOnly(t *testing.T) {
 }
 
 func TestAnEmptyCodexStopKeepsTheNativeTurnInFlight(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	e.turn("t1", "rx", "cx", "web", "x")
 	e.sql("UPDATE turns SET native_turn_id='n' WHERE id='t1'")
@@ -215,6 +227,7 @@ func TestAnEmptyCodexStopKeepsTheNativeTurnInFlight(t *testing.T) {
 }
 
 func TestOnlyARealGrokReplyAfterDeliveryClearsTheLimit(t *testing.T) {
+	t.Parallel()
 	for reply, want := range map[string]bool{"好了": true, "API error: overloaded": false} {
 		e := setup(t)
 		e.turn("t1", "rk", "ck", "web", "x")

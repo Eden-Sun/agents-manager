@@ -56,6 +56,7 @@ func (e env) sourceEvent(turn string) string {
 }
 
 func TestTheTranscriptUserTextDropsTheCLIPastedContentWrapper(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	raw, err := os.ReadFile(filepath.Join("testdata", "claude_2.1.278_pasted_content.jsonl"))
 	if err != nil {
@@ -78,6 +79,7 @@ func TestTheTranscriptUserTextDropsTheCLIPastedContentWrapper(t *testing.T) {
 }
 
 func TestARemoteLateHookIsMatchedByWhenItFired(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	e.sql(`INSERT INTO turns (id, conversation_id, origin, status, delivery, created_at, completed_at)
 VALUES ('t1','cc','external','completed_fallback','ok','2026-10-01T16:54:43.000Z','2026-10-01T16:55:00.000Z')`)
@@ -98,6 +100,7 @@ VALUES ('t1','cc','external','completed_fallback','ok','2026-10-01T16:54:43.000Z
 }
 
 func TestALateHookWithEvidenceReplacesTheFallbackReplyInPlace(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	e.fallback("f", "rc", "cc", "web", "x")
 	e.say("fb", "cc", "f", "assistant", "最後一段\n\n✻ Crunched for 40s · done 17:02", "terminal_fallback")
@@ -125,6 +128,7 @@ func TestALateHookWithEvidenceReplacesTheFallbackReplyInPlace(t *testing.T) {
 }
 
 func TestALateHookNeverOverwritesTheDedupKeyOfATurnAlreadyClosed(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	e.fallback("f", "rc", "cc", "web", "x")
 	stale := e.turnRow("f")
@@ -138,6 +142,7 @@ func TestALateHookNeverOverwritesTheDedupKeyOfATurnAlreadyClosed(t *testing.T) {
 }
 
 func TestADroppedLateHookThatMayBelongElsewhereDoesNotStampItsIDsOnTheTurn(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	e.fallback("f", "rc", "cc", "web", "x")
 	e.say("fb", "cc", "f", "assistant", "備援抓的回覆", "terminal_fallback")
@@ -153,6 +158,7 @@ func TestADroppedLateHookThatMayBelongElsewhereDoesNotStampItsIDsOnTheTurn(t *te
 }
 
 func TestALateHookRecordsItsInboxEventIDWhereverItRecordsItsNativeIDs(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	e.fallback("fill", "rc", "cc", "web", "x")
 	if err := e.fill(e.turnRow("fill"), "遲到的回覆", strp("s1"), strp("n1"), strp("ev-fill"), true); err != nil {
@@ -191,6 +197,7 @@ func TestALateHookRecordsItsInboxEventIDWhereverItRecordsItsNativeIDs(t *testing
 }
 
 func TestALateHookFillsAFallbackTurnThatHasNoReply(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	e.fallback("f", "rk", "ck", "web", "x")
 	if err := e.fill(e.turnRow("f"), "側欄那組徽章已收齊，cdcf165 已推", strp("s1"), strp("n1"), nil, false); err != nil {
@@ -211,6 +218,7 @@ func TestALateHookFillsAFallbackTurnThatHasNoReply(t *testing.T) {
 }
 
 func TestAnUnrelatedWriterBetweenTheReplyCountAndTheFillDoesNotLoseTheLateReply(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	e.fallback("f", "rc", "cc", "web", "x")
 	turn := e.turnRow("f")
@@ -234,6 +242,7 @@ func TestAnUnrelatedWriterBetweenTheReplyCountAndTheFillDoesNotLoseTheLateReply(
 }
 
 func TestUnreadableLateHookMessageOwnerRollsBackUntilRetry(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	e.fallback("f", "rk", "ck", "web", "x")
 	turn := e.turnRow("f")
@@ -258,6 +267,7 @@ func TestUnreadableLateHookMessageOwnerRollsBackUntilRetry(t *testing.T) {
 }
 
 func TestAnEmptyLateHookChangesNothingButTheNativeIDs(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	e.fallback("f", "rk", "ck", "web", "x")
 	if err := e.fill(e.turnRow("f"), "   ", strp("s2"), strp("n2"), nil, false); err != nil {
@@ -269,6 +279,7 @@ func TestAnEmptyLateHookChangesNothingButTheNativeIDs(t *testing.T) {
 }
 
 func TestAClippedScrapedPromptIsUpgradedToTheHooksFullText(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	e.turn("t1", "rc", "cc", "external", "")
 	clipped := "請問我兩題，第二題 header『功能』請設 multiSelect:"
@@ -299,6 +310,7 @@ func TestAClippedScrapedPromptIsUpgradedToTheHooksFullText(t *testing.T) {
 }
 
 func TestAClippedPromptUpgradeIsPushedToTheWeb(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	e.turn("t1", "rx", "cx", "external", "")
 	full := "請問我兩題，第二題 header『功能』請設 multiSelect: true，四個選項。問完就停著等我回答。"
@@ -310,6 +322,7 @@ func TestAClippedPromptUpgradeIsPushedToTheWeb(t *testing.T) {
 }
 
 func TestCodexEmptyCompletionWithMatchingNativeTurnWaitsForFallback(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	e.unknown("t1", "rx", "cx", "web", "test prompt")
 	e.sql("UPDATE turns SET delivery='ok', native_turn_id='native-2026' WHERE id='t1'")
@@ -320,6 +333,7 @@ func TestCodexEmptyCompletionWithMatchingNativeTurnWaitsForFallback(t *testing.T
 }
 
 func TestCodexNonemptyCompletionStillFinishesMatchingTurn(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	e.unknown("t1", "rx", "cx", "web", "test prompt")
 	e.sql("UPDATE turns SET delivery='ok', native_turn_id='native-2026' WHERE id='t1'")
@@ -330,6 +344,7 @@ func TestCodexNonemptyCompletionStillFinishesMatchingTurn(t *testing.T) {
 }
 
 func TestCodexEmptyCompletionAlreadyBoundToSessionRearmsPoller(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	e.unknown("t1", "rx", "cx", "web", "test prompt")
 	e.sql("UPDATE turns SET delivery='ok', native_turn_id='native-2026', native_session_id='thread-x' WHERE id='t1'")
@@ -340,6 +355,7 @@ func TestCodexEmptyCompletionAlreadyBoundToSessionRearmsPoller(t *testing.T) {
 }
 
 func TestAHookAnsweringAnotherPromptDoesNotClaimTheUnknownTurn(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	e.unknown("t1", "rx", "cx", "web", "echo a b")
 	e.send("x", "codex", `{"type":"agent-turn-complete","thread-id":"thread-x","turn-id":"turn-z","input-messages":["echo ab"],"last-assistant-message":"hook reply"}`)
@@ -352,6 +368,7 @@ func TestAHookAnsweringAnotherPromptDoesNotClaimTheUnknownTurn(t *testing.T) {
 }
 
 func TestAHookAnsweringTheSamePromptStillResolvesTheUnknownTurn(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	e.unknown("t1", "rx", "cx", "web", "跑一次   測試")
 	e.send("x", "codex", `{"type":"agent-turn-complete","thread-id":"thread-x","turn-id":"turn-z","input-messages":["跑一次 測試"],"last-assistant-message":"hook reply"}`)
@@ -361,6 +378,7 @@ func TestAHookAnsweringTheSamePromptStillResolvesTheUnknownTurn(t *testing.T) {
 }
 
 func TestWithoutAnInboxEventIDNothingIsDeduplicatedByTheNewKey(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	e.send("c", "claude", `{"hook_event_name":"Stop","last_assistant_message":"一"}`)
 	e.send("c", "claude", `{"hook_event_name":"Stop","last_assistant_message":"二"}`)
@@ -377,6 +395,7 @@ type remoteHost struct{ fakeHost }
 func (remoteHost) LocalTranscriptAllowed(context.Context, db.Bot, string) bool { return false }
 
 func TestARemoteStopThatCarriesTheUsersTextReplacesTheFallbackReply(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	e.fallback("t1", "rc", "cc", "web", "現在部 demo")
 	e.say("fb", "cc", "t1", "assistant", "Bash(herdr agent get …)", "terminal_fallback")
@@ -410,6 +429,7 @@ func TestARemoteStopThatCarriesTheUsersTextReplacesTheFallbackReply(t *testing.T
 }
 
 func TestARemoteStopNeverReadsALocalFileAtItsTranscriptPath(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	e.p.Host = remoteHost{*e.host}
 	e.sql("UPDATE projects SET host='remote-test' WHERE id='p'")
@@ -430,6 +450,7 @@ func TestARemoteStopNeverReadsALocalFileAtItsTranscriptPath(t *testing.T) {
 }
 
 func TestAcceptedProviderCaseVariantsStillProcessStopEvents(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	e.unknown("t1", "rc", "cc", "web", "prompt")
 	e.send("c", "Claude", `{"hook_event_name":"Stop","session_id":"case-session","prompt_id":"case-turn","last_assistant_message":"case reply"}`)
@@ -439,6 +460,7 @@ func TestAcceptedProviderCaseVariantsStillProcessStopEvents(t *testing.T) {
 }
 
 func TestAFIFOHookTranscriptDoesNotBlockStopProcessing(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	e.unknown("t1", "rc", "cc", "web", "prompt")
 	e.host.dir = t.TempDir()
@@ -466,6 +488,7 @@ func TestAFIFOHookTranscriptDoesNotBlockStopProcessing(t *testing.T) {
 }
 
 func TestACompactSummaryAtTheTranscriptTailDoesNotHideThePromptFromTheStop(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	e.unknown("t1", "rc", "cc", "web", "做完那份長任務")
 	e.host.dir = t.TempDir()
@@ -502,6 +525,7 @@ func (h recHost) Emit(ctx context.Context, event string, data map[string]any) {
 }
 
 func TestARunStartedBeforeARepointCannotTouchTheRepointedHost(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	e.sql("UPDATE runs SET host='repoint', host_generation=1 WHERE id='rc'")
 	e.sql("UPDATE projects SET host='repoint' WHERE id='p'")
@@ -521,6 +545,7 @@ func TestARunStartedBeforeARepointCannotTouchTheRepointedHost(t *testing.T) {
 }
 
 func TestASameMachineReconfigureOrReconnectKeepsTheRunHooks(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	e.sql("UPDATE runs SET host='mac_builder', host_generation=1, native_session_id='s-mac' WHERE id='rc'")
 	e.sql("UPDATE projects SET host='mac_builder' WHERE id='p'")
@@ -539,6 +564,7 @@ func TestASameMachineReconfigureOrReconnectKeepsTheRunHooks(t *testing.T) {
 }
 
 func TestALateStopFromThePreviousRunCannotTouchTheNewRunsTurn(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	var events []map[string]any
 	e.p.Host = recHost{fakeHost: *e.host, events: &events}
@@ -568,6 +594,7 @@ VALUES ('newturn','cc','new','web','in_flight','ok','這一代問的',?)`, e.ago
 }
 
 func TestALateHookFromThisSameRunStillFillsItsFallbackTurn(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	e.fallback("t1", "rx", "cx", "web", "跑一次測試")
 	e.sql("UPDATE runs SET native_session_id='s-live' WHERE id='rx'")
@@ -578,6 +605,7 @@ func TestALateHookFromThisSameRunStillFillsItsFallbackTurn(t *testing.T) {
 }
 
 func TestALateHookFromTheProcessBeforeAResumeCannotTouchTheResumedRunsTurn(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	var events []map[string]any
 	e.p.Host = recHost{fakeHost: *e.host, events: &events}
@@ -613,6 +641,7 @@ VALUES ('newturn','cc','new','web','in_flight','ok','換身份之後問的',?)`,
 }
 
 func TestALateHookAnsweringAnotherPromptDoesNotFillTheFallbackTurn(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	e.fallback("t1", "rx", "cx", "web", "跑一次測試")
 	e.send("x", "codex", `{"type":"agent-turn-complete","thread-id":"thread-x","turn-id":"turn-z","input-messages":["順便看一下 lint"],"last-assistant-message":"hook reply"}`)
@@ -625,6 +654,7 @@ func TestALateHookAnsweringAnotherPromptDoesNotFillTheFallbackTurn(t *testing.T)
 }
 
 func TestALateHookForTheFallbackTurnDoesNotCompleteTheNextInFlightTurn(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	e.fallback("t1", "rx", "cx", "web", "第一句")
 	e.turn("t2", "rx", "cx", "web", "第二句")
@@ -638,6 +668,7 @@ func TestALateHookForTheFallbackTurnDoesNotCompleteTheNextInFlightTurn(t *testin
 }
 
 func TestALateHookAnsweringTheSamePromptStillFillsTheFallbackTurn(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	e.fallback("t1", "rx", "cx", "web", "跑一次   測試")
 	e.send("x", "codex", `{"type":"agent-turn-complete","thread-id":"thread-x","turn-id":"turn-z","input-messages":["跑一次 測試"],"last-assistant-message":"hook reply"}`)
@@ -661,6 +692,7 @@ func (e env) inboxRow(payload string) string {
 }
 
 func TestAnInboxRowReplayedAfterTheExternalTurnCommittedOpensNoSecondTurn(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	payload := `{"hook_event_name":"Stop","last_assistant_message":"外部回合的回覆"}`
 	row := e.inboxRow(payload)
@@ -685,6 +717,7 @@ func TestAnInboxRowReplayedAfterTheExternalTurnCommittedOpensNoSecondTurn(t *tes
 }
 
 func TestAnInboxRowReplayedAfterAnInFlightTurnWasCompletedOpensNoExternalTurn(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	e.unknown("t1", "rc", "cc", "web", "跑一次測試")
 	payload := `{"hook_event_name":"Stop","last_assistant_message":"跑完了"}`
@@ -719,6 +752,7 @@ func (e env) healInsert() {
 }
 
 func TestAStopFailureClosesTheTurnAsFailedWithAReadableReason(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	e.turn("t1", "rc", "cc", "web", "跑一次測試")
 	e.send("c", "claude", `{"hook_event_name":"StopFailure","session_id":"s1","prompt_id":"p1","reason":"API Error: 429 rate_limit_error"}`)
@@ -734,6 +768,7 @@ func TestAStopFailureClosesTheTurnAsFailedWithAReadableReason(t *testing.T) {
 }
 
 func TestAUserInterruptIsNeverRecordedAsAProviderFailure(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	e.turn("t1", "rc", "cc", "web", "跑一次測試")
 	e.send("c", "claude", `{"hook_event_name":"StopFailure","session_id":"sa","prompt_id":"pa","reason":"[Request interrupted by user]"}`)
@@ -749,6 +784,7 @@ func TestAUserInterruptIsNeverRecordedAsAProviderFailure(t *testing.T) {
 }
 
 func TestALateOrReplayedStopFailureDoesNotCloseATurnTwice(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	e.turn("t1", "rc", "cc", "web", "跑一次測試")
 	e.sql("UPDATE turns SET status='completed', completed_at=? WHERE id='t1'", e.ago(0))
@@ -764,6 +800,7 @@ func TestALateOrReplayedStopFailureDoesNotCloseATurnTwice(t *testing.T) {
 }
 
 func TestAnotherBotsHookCannotPreClaimMySessionAndTurnIDs(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	e.turn("ta", "ro", "co", "web", "x")
 	e.turn("tv", "rc", "cc", "web", "x")
@@ -789,6 +826,7 @@ func TestAnotherBotsHookCannotPreClaimMySessionAndTurnIDs(t *testing.T) {
 }
 
 func TestAnExternalTurnSurvivesNativeIDsAnotherBotAlreadyUsed(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	e.turn("ta", "ro", "co", "web", "x")
 	e.turn("tv", "rc", "cc", "web", "x")
@@ -805,6 +843,7 @@ func TestAnExternalTurnSurvivesNativeIDsAnotherBotAlreadyUsed(t *testing.T) {
 }
 
 func TestPayloadsOfTheWrongShapeAreHandledWithoutPanicking(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	e.turn("t1", "rc", "cc", "web", "跑一次測試")
 	for _, payload := range []string{
@@ -834,6 +873,7 @@ func TestPayloadsOfTheWrongShapeAreHandledWithoutPanicking(t *testing.T) {
 }
 
 func TestAReplyWhoseFirstAttemptFailedHalfwaySurvivesTheRetry(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	e.turn("t1", "rc", "cc", "web", "跑一次測試")
 	stop := body(t, "c", "claude", `{"hook_event_name":"Stop","session_id":"s-r","prompt_id":"p-r","last_assistant_message":"測試全綠"}`)
@@ -851,6 +891,7 @@ func TestAReplyWhoseFirstAttemptFailedHalfwaySurvivesTheRetry(t *testing.T) {
 }
 
 func TestAnExternalReplyWhoseFirstAttemptFailedHalfwaySurvivesTheRetry(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	e.turn("t1", "rc", "cc", "web", "跑一次測試")
 	e.sql("UPDATE turns SET status='completed', completed_at=? WHERE id='t1'", e.ago(0))
@@ -869,6 +910,7 @@ func TestAnExternalReplyWhoseFirstAttemptFailedHalfwaySurvivesTheRetry(t *testin
 }
 
 func TestAStopFailureNoteWhoseFirstAttemptFailedHalfwaySurvivesTheRetry(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	e.turn("t1", "rc", "cc", "web", "跑一次測試")
 	failure := body(t, "c", "claude", `{"hook_event_name":"StopFailure","session_id":"s-f","prompt_id":"p-f","error":"server_error","reason":"API Error: 500"}`)
@@ -886,6 +928,7 @@ func TestAStopFailureNoteWhoseFirstAttemptFailedHalfwaySurvivesTheRetry(t *testi
 }
 
 func TestALateFillWhoseFirstAttemptFailedHalfwaySurvivesTheRetry(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	e.fallback("f", "rx", "cx", "web", "跑一次 測試")
 	done := body(t, "x", "codex", `{"type":"agent-turn-complete","thread-id":"thread-x","turn-id":"turn-1","input-messages":["跑一次 測試"],"last-assistant-message":"hook reply"}`)
@@ -903,6 +946,7 @@ func TestALateFillWhoseFirstAttemptFailedHalfwaySurvivesTheRetry(t *testing.T) {
 }
 
 func TestAQuotaStopFailureRecordsTheLimitBeforeTheTurnEnds(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	e.turn("t1", "rc", "cc", "web", "x")
 	e.send("c", "claude", `{"hook_event_name":"StopFailure","session_id":"s1","prompt_id":"p1","error":"server_error","last_assistant_message":"API Error: 529 overloaded_error"}`)
@@ -929,6 +973,7 @@ func TestAQuotaStopFailureRecordsTheLimitBeforeTheTurnEnds(t *testing.T) {
 }
 
 func TestAQuotaStopFailureWhoseHostCannotBeReadFailsAndHoldsTheQueue(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	e.turn("t1", "rc", "cc", "web", "x")
 	ev := body(t, "c", "claude", `{"hook_event_name":"StopFailure","session_id":"s-far","prompt_id":"p1","error":"rate_limit","last_assistant_message":"You've hit your session limit · resets 5pm"}`)
@@ -957,6 +1002,7 @@ func TestAQuotaStopFailureWhoseHostCannotBeReadFailsAndHoldsTheQueue(t *testing.
 }
 
 func TestAStatusLineWhoseHostCannotBeReadIsDroppedNotWrittenToTheLocalKey(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	e.turn("t1", "rc", "cc", "web", "x")
 	line := body(t, "c", "claude", `{"hook_event_name":"StatusLine","rate_limits":{"five_hour":{"used_percentage":3.0,"resets_at":4102444800}}}`)
@@ -977,6 +1023,7 @@ func TestAStatusLineWhoseHostCannotBeReadIsDroppedNotWrittenToTheLocalKey(t *tes
 }
 
 func TestAQuotaStopFailureAfterAnEscStillRecordsTheLimit(t *testing.T) {
+	t.Parallel()
 	const limit = `"hook_event_name":"StopFailure","error":"rate_limit","last_assistant_message":"You've hit your session limit · resets 5pm"`
 	e := setup(t)
 	e.turn("ta", "rc", "cc", "web", "x")
@@ -1014,6 +1061,7 @@ func TestAQuotaStopFailureAfterAnEscStillRecordsTheLimit(t *testing.T) {
 }
 
 func TestSubagentEventsUpdateTheRunsSnapshotWithoutTouchingAnyTurn(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	e.turn("t1", "rc", "cc", "web", "x")
 	snapshot := func() map[string]any {
@@ -1037,6 +1085,7 @@ func TestSubagentEventsUpdateTheRunsSnapshotWithoutTouchingAnyTurn(t *testing.T)
 }
 
 func TestPreCompactMarksTheRunUntilTheCompactionSessionOrTheTurnEnds(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	e.turn("t1", "rc", "cc", "web", "x")
 	marked := func() bool { return e.p.Compacting.JSONAt("rc", e.p.Clock.Now()) != nil }
@@ -1075,6 +1124,7 @@ func TestPreCompactMarksTheRunUntilTheCompactionSessionOrTheTurnEnds(t *testing.
 }
 
 func TestMainToolActivityAfterPreCompactClearsTheMarkOnceTheGraceHasPassed(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	e.turn("t1", "rc", "cc", "web", "x")
 	marked := func() bool { return e.p.Compacting.JSONAt("rc", e.p.Clock.Now()) != nil }
@@ -1097,6 +1147,7 @@ func TestMainToolActivityAfterPreCompactClearsTheMarkOnceTheGraceHasPassed(t *te
 }
 
 func TestASubagentEventWithNoActiveRunIsAQuietNoOp(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	e.sql("UPDATE runs SET state='exited' WHERE id='ro'")
 	e.send("o", "claude", `{"hook_event_name":"SubagentStart","agent_id":"a1"}`)
@@ -1106,6 +1157,7 @@ func TestASubagentEventWithNoActiveRunIsAQuietNoOp(t *testing.T) {
 }
 
 func TestPostToolUseClassifiesAHerdrSpawnAsAHint(t *testing.T) {
+	t.Parallel()
 	spawn := hookrecv.Classify("claude", payloadOf(t, `{"hook_event_name":"PostToolUse","tool_name":"Bash","tool_input":{"command":"herdr agent start kid --kind claude --pane w1:p2"},"tool_response":{"stdout":"{\"id\":\"cli:agent:start\",\"result\":{\"agent\":{\"pane_id\":\"w1:p2\"}}}","stderr":""}}`))
 	if spawn.Type != hookrecv.SpawnHint || !slices.Equal(spawn.PaneIDs, []string{"w1:p2"}) {
 		t.Fatal("a herdr spawn is a hint", spawn)
@@ -1117,6 +1169,7 @@ func TestPostToolUseClassifiesAHerdrSpawnAsAHint(t *testing.T) {
 }
 
 func TestASpawnHintIsRecordedAgainstTheBotThatSentIt(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	e.send("c", "claude", `{"hook_event_name":"PostToolUse","tool_name":"Bash","tool_input":{"command":"herdr agent start kid --kind claude --pane w1:p2"},"tool_response":{"stdout":"{\"id\":\"cli:agent:start\",\"result\":{\"agent\":{\"pane_id\":\"w1:p2\"}}}","stderr":""}}`)
 	if got := e.one("SELECT bot_id FROM spawn_hints WHERE pane_id='w1:p2'"); got != "c" {
@@ -1125,6 +1178,7 @@ func TestASpawnHintIsRecordedAgainstTheBotThatSentIt(t *testing.T) {
 }
 
 func TestASpoolSpawnClaimIsRecordedAgainstTheBotThatWroteIt(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	if hookrecv.Classify("claude", payloadOf(t, `{"hook_event_name":"AmSpawnClaim"}`)).Type != hookrecv.Ignore {
 		t.Fatal("a claim without a pane_id is dropped")
@@ -1140,6 +1194,7 @@ func payloadOf(t *testing.T, raw string) any {
 }
 
 func TestRelayAnnounceStaysWithItsStableRunAndDoesNotFollowAReusedName(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	const text = "延遲報備只歸穩定 run，舊名字被重用也不能改變收件者"
 	announce := `{"hook_event_name":"AmRelayAnnounce","to_bot_id":"c","to_run_id":"rc","delivery_id":"nr-stable-delivery","text":"` + text + `"}`
@@ -1157,6 +1212,7 @@ func TestRelayAnnounceStaysWithItsStableRunAndDoesNotFollowAReusedName(t *testin
 }
 
 func TestSpooledSpawnClaimsSurviveTheParentSleepingAndARename(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	claimed := func(pane string) string { return e.one("SELECT bot_id FROM spawn_claims WHERE pane_id='" + pane + "'") }
 	e.sql("UPDATE runs SET state='stopped' WHERE id='rc'")
@@ -1186,6 +1242,7 @@ func TestSpooledSpawnClaimsSurviveTheParentSleepingAndARename(t *testing.T) {
 }
 
 func TestALateRelayAnnounceAttributesTheEchoAlreadyStored(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	const text = "我是 robins-hub-bf3xq3。console PR #95 的 test／lint 卡在排隊"
 	e.turn("tx", "rc", "cc", "external", "x")
@@ -1204,6 +1261,7 @@ func TestALateRelayAnnounceAttributesTheEchoAlreadyStored(t *testing.T) {
 }
 
 func TestALateHookReplacesTheFallbackReplyWrittenLastWhenTwoShareAMillisecond(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	e.fallback("t-late", "rc", "cc", "web", "x")
 	e.say("m-zzz-first", "cc", "t-late", "assistant", "備援一", "terminal_fallback")
@@ -1218,6 +1276,7 @@ func TestALateHookReplacesTheFallbackReplyWrittenLastWhenTwoShareAMillisecond(t 
 }
 
 func TestATurnOpenedInTheSameMillisecondAfterThisOneCountsAsInBetween(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	for _, id := range []string{"t-zzz-first", "t-aaa-second"} {
 		e.sql("INSERT INTO turns (id, conversation_id, origin, status, delivery, created_at) VALUES (?,'cc','web','in_flight','ok','2026-10-01T00:00:00.000Z')", id)
@@ -1233,6 +1292,7 @@ func TestATurnOpenedInTheSameMillisecondAfterThisOneCountsAsInBetween(t *testing
 }
 
 func TestARelayAnnounceIsNotClaimedByASameNamedAgentOnAnotherHost(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	e.sql("INSERT INTO projects (id, path, label, host, created_at) VALUES ('pr','/r','remote','mac2','t')")
 	e.sql("INSERT INTO bots (id, project_id, name, kind, hook_token, created_at) VALUES ('r','pr','c','claude','h9','9')")
@@ -1248,6 +1308,7 @@ func TestARelayAnnounceIsNotClaimedByASameNamedAgentOnAnotherHost(t *testing.T) 
 }
 
 func TestARelayAnnounceCarriesTheSenderTurnIntoTheEchoItAttributes(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	e.sql("INSERT INTO turns (id, conversation_id, origin, status, delivery, created_at) VALUES ('st','co','web','in_flight','ok','2026-09-16T00:00:01.000Z')")
 	const text = "請核准這一則，寄件的時候我還在跑這一回合"
@@ -1259,6 +1320,7 @@ func TestARelayAnnounceCarriesTheSenderTurnIntoTheEchoItAttributes(t *testing.T)
 }
 
 func TestALateRelayAnnounceAttributesATerminalFallbackEcho(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	const text = "請幫我檢查 PR #95，終端截取的 prompt echo"
 	e.turn("tx", "rc", "cc", "external", "x")
@@ -1270,6 +1332,7 @@ func TestALateRelayAnnounceAttributesATerminalFallbackEcho(t *testing.T) {
 }
 
 func TestALateRelayAnnounceDoesNotAttributeAMatchingWebPrefix(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	const text = "請幫我檢查 PR #95，先跑 test 再回報，附上失敗摘要"
 	e.sql("INSERT INTO messages (id, conversation_id, turn_id, role, content, source, created_at) VALUES ('web','cc',NULL,'user','請幫我檢查 PR #95，先跑 test','web','2026-12-09T10:00:01.000Z')")
@@ -1280,6 +1343,7 @@ func TestALateRelayAnnounceDoesNotAttributeAMatchingWebPrefix(t *testing.T) {
 }
 
 func TestAnExternalTurnDoesNotRestoreThePromptThatWasAlreadyAnswered(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	e.sql("INSERT INTO turns (id, conversation_id, run_id, origin, status, delivery, created_at, completed_at) VALUES ('answered','cc','rc','web','completed','ok','2026-09-16T00:00:02.000Z','2026-09-16T00:00:03.000Z')")
 	e.sql("INSERT INTO messages (id, conversation_id, turn_id, role, content, source, created_at) VALUES ('um','cc','answered','user','ui 審查你自己做','web','2026-09-16T00:00:02.000Z')")
@@ -1302,6 +1366,7 @@ func TestAnExternalTurnDoesNotRestoreThePromptThatWasAlreadyAnswered(t *testing.
 }
 
 func TestAResentPromptIsStoredButABackgroundWakeUpIsNot(t *testing.T) {
+	t.Parallel()
 	ts := func(d time.Duration) string {
 		return time.Now().Add(d).UTC().Format("2006-01-02T15:04:05.000Z")
 	}
@@ -1375,6 +1440,7 @@ func coreStoreConnsHeld(t *testing.T, e env) (int, func()) {
 }
 
 func TestStopNeedsOnlyOneFreeConnection(t *testing.T) {
+	t.Parallel()
 	ts := func(d time.Duration) string {
 		return time.Now().Add(d).UTC().Format("2006-01-02T15:04:05.000Z")
 	}
@@ -1437,6 +1503,7 @@ func TestStopNeedsOnlyOneFreeConnection(t *testing.T) {
 }
 
 func TestAHandoffLookupFailureWithAReadableHostStillRecordsTheLimit(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	e.turn("t1", "rc", "cc", "web", "x")
 	ev := `{"hook_event_name":"StopFailure","session_id":"s-h","prompt_id":"p1","error":"rate_limit","last_assistant_message":"You've hit your session limit · resets 5pm"}`
@@ -1455,6 +1522,7 @@ func TestAHandoffLookupFailureWithAReadableHostStillRecordsTheLimit(t *testing.T
 }
 
 func TestALateStopAfterTheFallbackStillStoresAResentPrompt(t *testing.T) {
+	t.Parallel()
 	ts := func(d time.Duration) string {
 		return time.Now().Add(d).UTC().Format("2006-01-02T15:04:05.000Z")
 	}
@@ -1479,6 +1547,7 @@ func TestALateStopAfterTheFallbackStillStoresAResentPrompt(t *testing.T) {
 }
 
 func TestAnUnrelatedWriterBetweenTheUserCountAndTheInsertDoesNotLoseTheResentPrompt(t *testing.T) {
+	t.Parallel()
 	ts := func(d time.Duration) string {
 		return time.Now().Add(d).UTC().Format("2006-01-02T15:04:05.000Z")
 	}
@@ -1505,6 +1574,7 @@ func TestAnUnrelatedWriterBetweenTheUserCountAndTheInsertDoesNotLoseTheResentPro
 }
 
 func TestACompactSessionStartNotesTheCompactionAndClosesTheEmptyTurn(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	e.host.dir = t.TempDir()
 	e.sql("INSERT INTO turns (id, conversation_id, run_id, origin, status, delivery, created_at) VALUES ('ext','cc','rc','external','in_flight','ok',?)", e.ago(time.Minute))
@@ -1531,6 +1601,7 @@ func TestACompactSessionStartNotesTheCompactionAndClosesTheEmptyTurn(t *testing.
 }
 
 func TestATypedCompactCommandTurnIsClosedAndNotedAsManual(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	e.sql("INSERT INTO turns (id, conversation_id, run_id, origin, status, delivery, created_at) VALUES ('ext','cc','rc','external','in_flight','ok',?)", e.ago(time.Minute))
 	e.sql("INSERT INTO messages (id, conversation_id, turn_id, role, content, source, created_at) VALUES ('cmd','cc','ext','user','/compact','hook',?)", e.ago(time.Minute))
@@ -1550,6 +1621,7 @@ func TestATypedCompactCommandTurnIsClosedAndNotedAsManual(t *testing.T) {
 }
 
 func TestALocalTranscriptDecidesWhetherTheStopStoresAResentPrompt(t *testing.T) {
+	t.Parallel()
 	ts := func(d time.Duration) string {
 		return time.Now().Add(d).UTC().Format("2006-01-02T15:04:05.000Z")
 	}
@@ -1590,6 +1662,7 @@ func TestALocalTranscriptDecidesWhetherTheStopStoresAResentPrompt(t *testing.T) 
 }
 
 func TestABashLoopSpawnRecordsEveryHint(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	stdout := `{"id":"cli:agent:start","result":{"agent":{"pane_id":"w1:p2"}}}` + "\n" +
 		`{"id":"cli:pane:split","result":{"pane":{"pane_id":"w1:p3"}}}` + "\n" +
@@ -1610,6 +1683,7 @@ func TestABashLoopSpawnRecordsEveryHint(t *testing.T) {
 }
 
 func TestAnUnknownTurnWhosePromptTheCLIWrappedAsPastedContentIsStillClaimed(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	prompt := `這段文字裡有字面的 <pasted_content id="1234">x</pasted_content id="1234"> 標籤，請只回覆 OK 兩個字母。`
 	e.unknown("t1", "rc", "cc", "web", prompt)
@@ -1636,6 +1710,7 @@ func TestAnUnknownTurnWhosePromptTheCLIWrappedAsPastedContentIsStillClaimed(t *t
 }
 
 func TestClaudeReadsThePromptFromTheTranscriptBeforeClaimingAnUnknownTurn(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	e.unknown("t1", "rc", "cc", "web", "跑一次測試")
 	e.host.dir = t.TempDir()
@@ -1650,6 +1725,7 @@ func TestClaudeReadsThePromptFromTheTranscriptBeforeClaimingAnUnknownTurn(t *tes
 }
 
 func TestStopHookResolvesUnknownDeliveryWhenItCompletesATurn(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	e.sql("INSERT INTO turns (id, conversation_id, run_id, origin, status, delivery, created_at) VALUES ('t1','cc','rc','web','in_flight','unknown',?)", e.ago(0))
 	e.send("c", "claude", `{"hook_event_name":"Stop","session_id":"native-session","prompt_id":"native-turn","last_assistant_message":"hook reply"}`)
@@ -1662,6 +1738,7 @@ func TestStopHookResolvesUnknownDeliveryWhenItCompletesATurn(t *testing.T) {
 }
 
 func TestAHookThatCompletesAResentUnverifiedTurnMarksItsDeliveryVerified(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	e.sql("INSERT INTO turns (id, conversation_id, run_id, origin, status, delivery, delivery_verified, auto_resend, resend_count, created_at) VALUES ('t1','cc','rc','web','in_flight','ok',0,0,1,?)", e.ago(0))
 	if e.verified("t1") != "0" || e.status("t1") != "in_flight" {
@@ -1674,6 +1751,7 @@ func TestAHookThatCompletesAResentUnverifiedTurnMarksItsDeliveryVerified(t *test
 }
 
 func TestAToolHookAfterDeliveryVerifiesAnInFlightTurn(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	e.sql("INSERT INTO turns (id, conversation_id, run_id, origin, status, delivery, delivery_verified, auto_resend, resend_count, delivered_at, created_at) VALUES ('t1','cc','rc','web','in_flight','ok',0,0,1,'2026-10-14T08:35:33.557Z',?)", e.ago(0))
 	tool := `{"hook_event_name":"PostToolUse","tool_name":"Read","tool_input":{},"tool_response":{}}`
@@ -1688,6 +1766,7 @@ func TestAToolHookAfterDeliveryVerifiesAnInFlightTurn(t *testing.T) {
 }
 
 func TestOnlyALateHookThatBindsANativeTurnIDVerifiesAFallbackTurn(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	e.fallback("f", "rc", "cc", "web", "x")
 	e.sql("UPDATE turns SET delivery_verified=0, auto_resend=0, resend_count=1 WHERE id='f'")
@@ -1710,6 +1789,7 @@ func TestOnlyALateHookThatBindsANativeTurnIDVerifiesAFallbackTurn(t *testing.T) 
 }
 
 func TestALateStopHookDoesNotResurrectATurnThatInterruptAlreadyFailed(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	e.sql("INSERT INTO turns (id, conversation_id, run_id, origin, status, delivery, created_at) VALUES ('t1','cc','rc','web','failed','ok',?)", e.ago(0))
 	e.send("c", "claude", `{"hook_event_name":"Stop","session_id":"native-session","prompt_id":"native-turn","last_assistant_message":"遲到的回覆"}`)
@@ -1725,6 +1805,7 @@ func TestALateStopHookDoesNotResurrectATurnThatInterruptAlreadyFailed(t *testing
 }
 
 func TestALateStopHookDoesNotResurrectATurnWhoseRunReconcileAlreadyExited(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	e.sql("INSERT INTO turns (id, conversation_id, run_id, origin, status, delivery, created_at) VALUES ('t1','cc','rc','web','in_flight','ok',?)", e.ago(0))
 	e.sql("UPDATE turns SET status='failed', completed_at=? WHERE id='t1'", e.ago(0))
@@ -1739,6 +1820,7 @@ func TestALateStopHookDoesNotResurrectATurnWhoseRunReconcileAlreadyExited(t *tes
 }
 
 func TestStopHookFindsTheOpenExternalTurn(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	e.sql("INSERT INTO turns (id, conversation_id, run_id, origin, status, delivery, created_at) VALUES ('t','cc','rc','external','in_flight','ok',?)", e.ago(0))
 	found, err := e.p.inFlight(ctx, "rc")
@@ -1755,6 +1837,7 @@ func TestStopHookFindsTheOpenExternalTurn(t *testing.T) {
 }
 
 func TestTurnUserMessagesReturnsTheScrapedEcho(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	e.sql("INSERT INTO turns (id, conversation_id, run_id, origin, status, delivery, created_at) VALUES ('t','cc','rc','external','in_flight','ok',?)", e.ago(0))
 	e.sql("INSERT INTO messages (id, conversation_id, turn_id, role, content, source, created_at) VALUES ('m','cc','t','user','echo 1','hook',?)", e.ago(0))
@@ -1768,6 +1851,7 @@ func TestTurnUserMessagesReturnsTheScrapedEcho(t *testing.T) {
 }
 
 func TestASupplementTypedMidTurnDoesNotStealTheTurnsReply(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	e.unknown("t1", "rc", "cc", "web", "跑一次測試")
 	e.sql("INSERT INTO messages (id, conversation_id, turn_id, role, content, source, created_at) VALUES ('u1','cc','t1','user','跑一次測試','web',?)", e.ago(2*time.Minute))
@@ -1808,6 +1892,7 @@ func steeredThenEchoed(t *testing.T, completedAgo time.Duration, onLedger bool) 
 }
 
 func TestASteeredSentenceThatClaudeRunsAfterItsTurnEndedAppearsOnce(t *testing.T) {
+	t.Parallel()
 	owner, _, done, origin := steeredThenEchoed(t, 5*time.Second, true)
 	if owner == done {
 		t.Fatal("the supplement moves to the new turn")
@@ -1818,6 +1903,7 @@ func TestASteeredSentenceThatClaudeRunsAfterItsTurnEndedAppearsOnce(t *testing.T
 }
 
 func TestASupplementOffTheSteerLedgerIsNotMoved(t *testing.T) {
+	t.Parallel()
 	owner, _, done, _ := steeredThenEchoed(t, 5*time.Second, false)
 	if owner != done {
 		t.Fatal("a supplement off the ledger stays on its turn")
@@ -1825,6 +1911,7 @@ func TestASupplementOffTheSteerLedgerIsNotMoved(t *testing.T) {
 }
 
 func TestAnOldSteeredSentenceTypedAgainMinutesLaterIsNotMoved(t *testing.T) {
+	t.Parallel()
 	owner, _, done, _ := steeredThenEchoed(t, 180*time.Second, true)
 	if owner != done {
 		t.Fatal("three minutes after the end is not the same steer")
@@ -1852,6 +1939,7 @@ func afterTurnCalls(e env) []string {
 }
 
 func TestAFinishedAskOfAStopLandsOnceAfterTurnEndRunsOncePerAcceptedStop(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	e.sql("INSERT INTO turns (id, conversation_id, run_id, origin, status, delivery, created_at) VALUES ('ext','cc','rc','external','in_flight','ok',?)", e.ago(time.Minute))
 	stop := `{"hook_event_name":"Stop","session_id":"s-ask","prompt_id":"p-ask","last_assistant_message":"好"}`
@@ -1863,6 +1951,7 @@ func TestAFinishedAskOfAStopLandsOnceAfterTurnEndRunsOncePerAcceptedStop(t *test
 }
 
 func TestAnAskAnsweredInAnExternalTurnIsPassedToTheTurnThatStopOpened(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	e.sql("UPDATE turns SET status='completed', completed_at=? WHERE id='old'", e.ago(10*time.Minute))
 	e.sql("INSERT INTO turns (id, conversation_id, run_id, origin, status, delivery, created_at, completed_at) VALUES ('old','cc','rc','web','completed','ok',?,?)", e.ago(10*time.Minute), e.ago(10*time.Minute))
@@ -1882,6 +1971,7 @@ func TestAnAskAnsweredInAnExternalTurnIsPassedToTheTurnThatStopOpened(t *testing
 }
 
 func TestAPostToolUseWithNoTurnInFlightDoesNotPinTheQuestionToAnOldTurn(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	e.sql("UPDATE turns SET status='completed', completed_at=? WHERE id='old'", e.ago(10*time.Minute))
 	e.sql("INSERT INTO turns (id, conversation_id, run_id, origin, status, delivery, created_at, completed_at) VALUES ('old','cc','rc','web','completed','ok',?,?)", e.ago(10*time.Minute), e.ago(10*time.Minute))
@@ -1898,6 +1988,7 @@ func TestAPostToolUseWithNoTurnInFlightDoesNotPinTheQuestionToAnOldTurn(t *testi
 }
 
 func TestAnAskCarriedByAStopIsHandedToThePostTurnStep(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	e.host.dir = t.TempDir()
 	e.sql("INSERT INTO turns (id, conversation_id, run_id, origin, status, delivery, created_at) VALUES ('t1','cc','rc','web','in_flight','ok',?)", e.ago(time.Minute))
@@ -1925,6 +2016,7 @@ func TestAnAskCarriedByAStopIsHandedToThePostTurnStep(t *testing.T) {
 }
 
 func TestAHookThatLosesTheCASToTheFallbackAddsNoSecondReply(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	e.turn("t1", "rc", "cc", "web", "x")
 	e.say("fb", "cc", "t1", "assistant", "from the pane", "terminal_fallback")

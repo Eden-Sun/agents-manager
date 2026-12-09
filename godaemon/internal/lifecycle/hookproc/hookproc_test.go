@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -237,9 +239,14 @@ type env struct {
 	host  *fakeHost
 }
 
-func setup(t *testing.T) env {
+var (
+	templateOnce sync.Once
+	template     []byte
+)
+
+func buildTemplate(t *testing.T) []byte {
 	t.Helper()
-	store, path := testdb.ShadowStore(t, `
+	live, _ := testdb.Fresh(t, `
 INSERT INTO projects (id, path, label, host, created_at) VALUES ('p','/p','p','local','t');
 INSERT INTO bots (id, project_id, name, kind, hook_token, created_at) VALUES
  ('c','p','c','claude','h1','1'), ('g','p','g','agy','h2','2'), ('o','p','o','claude','h3','3'),
@@ -250,6 +257,39 @@ INSERT INTO runs (id, bot_id, state, agent_status, started_at) VALUES
  ('ro','o','running','idle','2026-09-16T00:00:00.000Z'), ('rx','x','running','working','2026-09-16T00:00:00.000Z'),
  ('rk','k','running','working','2026-09-16T00:00:00.000Z');
 `)
+	path := filepath.Join(t.TempDir(), db.FileName)
+	src, err := sql.Open("sqlite", "file:"+db.Path(live)+"?mode=ro")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer src.Close()
+	if _, err := src.Exec("VACUUM INTO '" + path + "'"); err != nil {
+		t.Fatal(err)
+	}
+	out, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+func setup(t *testing.T) env {
+	t.Helper()
+	templateOnce.Do(func() { template = buildTemplate(t) })
+	live := t.TempDir()
+	path := filepath.Join(t.TempDir(), db.FileName)
+	if err := errors.Join(os.WriteFile(path, template, 0o600), os.WriteFile(db.Path(live), template, 0o600)); err != nil {
+		t.Fatal(err)
+	}
+	shadow, err := db.OpenShadowRW(path, live)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { shadow.Close() })
+	store, err := db.NewCoreStore(shadow)
+	if err != nil {
+		t.Fatal(err)
+	}
 	raw, err := sql.Open("sqlite", "file:"+path+"?_pragma=busy_timeout(10000)")
 	if err != nil {
 		t.Fatal(err)
@@ -327,6 +367,7 @@ func (e env) count(call string) (n int) {
 }
 
 func TestAnInterruptClosesOnlyTheTurnThatOwnsItsPrompt(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	e.turn("t1", "rc", "cc", "web", "x")
 	esc := `{"hook_event_name":"Interrupt","prompt_id":"p1","source":"user"}`
@@ -346,6 +387,7 @@ func TestAnInterruptClosesOnlyTheTurnThatOwnsItsPrompt(t *testing.T) {
 }
 
 func TestAStopFailureFailsTheTurnOnceWithANoteAndNudgesOnlyApiErrors(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	e.turn("t1", "rc", "cc", "web", "x")
 	failure := `{"hook_event_name":"StopFailure","session_id":"s1","prompt_id":"p1","error":"server_error","transcript_path":"/etc/passwd"}`
@@ -363,6 +405,7 @@ func TestAStopFailureFailsTheTurnOnceWithANoteAndNudgesOnlyApiErrors(t *testing.
 }
 
 func TestAPermanentOrQuotaFailureIsNeverNudgedAndOnlyExhaustionMarksTheLimit(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	e.turn("t1", "rc", "cc", "web", "x")
 	e.send("c", "claude", `{"hook_event_name":"StopFailure","prompt_id":"p1","error":"billing_error"}`)
@@ -374,6 +417,7 @@ func TestAPermanentOrQuotaFailureIsNeverNudgedAndOnlyExhaustionMarksTheLimit(t *
 }
 
 func TestAnInterruptEchoIsNotAFailure(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	e.turn("t1", "rc", "cc", "web", "x")
 	e.ints.echo = true
@@ -384,6 +428,7 @@ func TestAnInterruptEchoIsNotAFailure(t *testing.T) {
 }
 
 func TestAHandedOffProjectIsIgnoredAndAnUnreadableLookupRecordsOnlyTheLimit(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	e.turn("t1", "rc", "cc", "web", "x")
 	quotaFailure := `{"hook_event_name":"StopFailure","prompt_id":"p1","error":"rate_limit","last_assistant_message":"You've hit your session limit · resets 3pm"}`
@@ -402,6 +447,7 @@ func TestAHandedOffProjectIsIgnoredAndAnUnreadableLookupRecordsOnlyTheLimit(t *t
 }
 
 func TestAPreviousGenerationsHookIsFenced(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	e.turn("t1", "rc", "cc", "web", "x")
 	e.sql("INSERT INTO runs (id, bot_id, state, started_at, native_session_id) VALUES ('old','c','exited','2026-09-15T00:00:00.000Z','gone')")
@@ -427,6 +473,7 @@ func TestAPreviousGenerationsHookIsFenced(t *testing.T) {
 }
 
 func TestToolUseAfterDeliveryVerifiesTheTurnOnce(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	e.turn("t1", "rc", "cc", "web", "x")
 	use := `{"hook_event_name":"PostToolUse","tool_name":"Bash"}`
@@ -438,6 +485,7 @@ func TestToolUseAfterDeliveryVerifiesTheTurnOnce(t *testing.T) {
 }
 
 func TestAgyPreInvocationVerifiesOnlyOneExactMatch(t *testing.T) {
+	t.Parallel()
 	pre := func(t *testing.T, e env, input string) {
 		b := body(t, "g", "agy", `{"hookEventName":"PreInvocation","conversationId":"a","lastUserInput":`+input+`}`)
 		at, run := "2026-09-16T00:00:02.000Z", "rg"
@@ -467,6 +515,7 @@ func TestAgyPreInvocationVerifiesOnlyOneExactMatch(t *testing.T) {
 }
 
 func TestAResumedSessionIsVerifiedOrReportedLost(t *testing.T) {
+	t.Parallel()
 	start := func(session string) string {
 		return `{"hook_event_name":"SessionStart","session_id":"` + session + `","source":"resume"}`
 	}
@@ -489,6 +538,7 @@ func TestAResumedSessionIsVerifiedOrReportedLost(t *testing.T) {
 }
 
 func TestOnlyAFreshPermissionNotificationOfThisRunIsObserved(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	e.sql("UPDATE runs SET native_session_id='s1' WHERE id='rc'")
 	b := body(t, "c", "claude", `{"hook_event_name":"Notification","notification_type":"permission_prompt","session_id":"s1"}`)
@@ -507,6 +557,7 @@ func TestOnlyAFreshPermissionNotificationOfThisRunIsObserved(t *testing.T) {
 }
 
 func TestStatusLineCompactionAndSubagentEventsLandOnTheRun(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	e.send("c", "claude", `{"hook_event_name":"StatusLine","status_line":" 5h:80% ","session_id":"s9","model":{"id":"m"}}`)
 	if got := e.one("SELECT status_line || '|' || native_session_id || '|' || status_json FROM runs WHERE id='rc'"); got != `5h:80%|s9|{"model":{"id":"m"},"session_id":"s9"}` {
@@ -525,6 +576,7 @@ func TestStatusLineCompactionAndSubagentEventsLandOnTheRun(t *testing.T) {
 }
 
 func TestAnAgyPermissionDialogBlocksTheRunUntilItIsAnswered(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	state := func(pending bool) {
 		e.send("g", "agy", fmt.Sprintf(`{"hookEventName":"State","agentState":"working","conversationId":"a","toolConfirmationPending":%v}`, pending))
@@ -541,6 +593,7 @@ func TestAnAgyPermissionDialogBlocksTheRunUntilItIsAnswered(t *testing.T) {
 }
 
 func TestARelayAnnounceThatArrivesAfterTheEchoAttributesIt(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	e.turn("t1", "ro", "co", "external", "please review")
 	at := e.p.Clock.Now().UTC().Format("2006-01-02T15:04:05.000Z")
@@ -552,6 +605,7 @@ func TestARelayAnnounceThatArrivesAfterTheEchoAttributesIt(t *testing.T) {
 }
 
 func TestProcessWaitsForTheBotLockButAClaimCollisionDoesNot(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	guard, err := e.locks.LockBot(ctx, "c")
 	if err != nil {
@@ -585,6 +639,7 @@ func submitBody(t *testing.T, prompt, promptID string) hookrecv.HookBody {
 func (e env) turns() string { return e.one("SELECT COUNT(*) FROM turns") }
 
 func TestATerminalPromptOpensOneExternalTurnAndRemembersItsPromptID(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	b := submitBody(t, "跑測試", "p1")
 	event := "ev1"
@@ -603,6 +658,7 @@ func TestATerminalPromptOpensOneExternalTurnAndRemembersItsPromptID(t *testing.T
 }
 
 func TestASubmitOpensNothingWhenItIsNotAPersonsFreshPrompt(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	e.send("c", "claude", `{"hook_event_name":"UserPromptSubmit","prompt":"/compact"}`)
 	e.send("c", "claude", `{"hook_event_name":"UserPromptSubmit","prompt":"x","agent_id":"sub"}`)
@@ -623,6 +679,7 @@ VALUES ('done','cc','rc','web','completed','p1','2026-09-16T00:00:01.000Z','2026
 }
 
 func TestASteeredSupplementMovesToTheTurnClaudeRunsItIn(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	e.sql(`INSERT INTO turns (id, conversation_id, run_id, origin, status, created_at, completed_at)
 VALUES ('done','cc','rc','web','completed','2026-09-16T00:00:01.000Z','2026-09-16T00:00:09.000Z')`)
@@ -640,6 +697,7 @@ VALUES ('done','cc','rc','web','completed','2026-09-16T00:00:01.000Z','2026-09-1
 }
 
 func TestAnAgyStopThatIsNotFullyIdleKeepsTheReplyAndTheTurn(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	e.turn("t1", "rg", "cg", "web", "第一件事")
 	b := body(t, "g", "agy", `{"hookEventName":"Stop","fullyIdle":false,"lastUserMessage":"第一件事","lastAssistantMessage":"先做一半"}`)
@@ -658,6 +716,7 @@ func TestAnAgyStopThatIsNotFullyIdleKeepsTheReplyAndTheTurn(t *testing.T) {
 }
 
 func TestAnAgyStopForAnEarlierTurnIsKeptOnThatTurn(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	e.sql(`INSERT INTO turns (id, conversation_id, run_id, origin, status, prompt_text, created_at, completed_at)
 VALUES ('old','cg','rg','web','completed_fallback','第一件事','2026-09-16T00:00:00.500Z','2026-09-16T00:00:00.900Z')`)
