@@ -1,8 +1,8 @@
 rust_file	rust_test	go_test	status	note
-crates/am-lifecycle/src/lifecycle/screen.rs	claude_agents_md_notices_are_neither_the_reply_nor_the_prompt		deferred	需 claude capture parser（尚未移植、未排單）：extract_reply(claude) 需 capture::claude PARSER（Go 尚未移植）；echo／clean 部分待該單
+crates/am-lifecycle/src/lifecycle/screen.rs	claude_agents_md_notices_are_neither_the_reply_nor_the_prompt	TestClaudeAgentsMdNoticesAreNeitherTheReplyNorThePrompt	ported	
 crates/am-lifecycle/src/lifecycle/screen.rs	codex_usage_reset_hint_is_captured_without_the_bullet	TestCodexUsageResetHintIsCapturedWithoutTheBullet	ported	
 crates/am-lifecycle/src/lifecycle/screen.rs	codex_idle_splash_is_not_a_reply_or_a_user_prompt	TestCodexUsageNoticeCaptureAndIdleSplash	ported	
-crates/am-lifecycle/src/lifecycle/screen.rs	every_real_claude_screen_picks_a_column_zero_echo_never_a_menu_cursor		deferred	需 claude capture parser（尚未移植、未排單）：掃整個 claude 真畫面目錄；需 Go 端 fixture 集與 capture/claude PromptEchoRow 測試，歸 fixture 單
+crates/am-lifecycle/src/lifecycle/screen.rs	every_real_claude_screen_picks_a_column_zero_echo_never_a_menu_cursor	TestClaudeParserMatchesRustOutputOnEveryFixture	partial	64 個 .txt fixture 的 Rust 輸出已逐位元組比對（parser 層）；Rust 逐檔斷言『頂格回音、非選單游標』與 .ansi fixture 未搬，歸 echo／fixture 單
 crates/am-lifecycle/src/lifecycle/screen.rs	a_pasted_screen_quoted_in_the_composer_draft_does_not_become_the_echo	TestAPastedScreenQuotedInTheComposerDraftIsNotTheEcho	ported	
 crates/am-lifecycle/src/lifecycle/screen.rs	the_submitted_notice_with_a_quoted_screen_is_echoed_by_its_first_line	TestTheSubmittedNoticeWithAQuotedScreenIsEchoedByItsFirstLine	ported	
 crates/am-lifecycle/src/lifecycle/screen.rs	a_quoted_prompt_row_in_a_claude_reply_keeps_the_whole_reply_in_clean_screen	TestAQuotedPromptRowInAClaudeReplyKeepsTheWholeReply	ported	
@@ -41,8 +41,8 @@ crates/am-lifecycle/src/lifecycle/screen.rs	live_alert_ignores_identifiers_that_
 crates/am-lifecycle/src/lifecycle/screen.rs	live_alert_ignores_the_agent_talking_about_errors		deferred	接手 #2468（P3-2p）：live_alert 未移植
 crates/am-lifecycle/src/lifecycle/screen.rs	live_alert_ignores_code_and_tool_output_that_says_error_and_retrying		deferred	接手 #2468（P3-2p）：live_alert 未移植
 crates/am-lifecycle/src/lifecycle/screen.rs	extract_reply_ignores_the_previous_turn	TestExtractReplyIgnoresThePreviousTurnForCodexStyleScreens	partial	clean 已轉譯；extract(claude) 需 PARSER
-crates/am-lifecycle/src/lifecycle/screen.rs	extract_reply_drops_a_notice_marked_line		deferred	需 claude capture parser（尚未移植、未排單）：extract_reply(claude) 需 PARSER
-crates/am-lifecycle/src/lifecycle/screen.rs	extract_reply_prefers_marker		deferred	需 claude capture parser（尚未移植、未排單）：extract_reply(claude) 需 PARSER
+crates/am-lifecycle/src/lifecycle/screen.rs	extract_reply_drops_a_notice_marked_line	TestClaudeExtractReplyDropsANoticeMarkedLine	ported	
+crates/am-lifecycle/src/lifecycle/screen.rs	extract_reply_prefers_marker	TestClaudeExtractReplyPrefersMarker	ported	
 crates/am-lifecycle/src/lifecycle/screen.rs	the_real_empty_composers_of_every_provider_are_empty	TestTheRealEmptyComposersOfEveryProviderAreEmpty	ported	composer/rust_screen_compat_test.go；常數取自 Rust 原字串（rust_screen_fixtures_test.go）
 crates/am-lifecycle/src/lifecycle/screen.rs	typed_text_identical_to_a_placeholder_is_not_empty	TestTypedTextIdenticalToAPlaceholderIsNotEmpty	ported	composer/rust_screen_compat_test.go
 crates/am-lifecycle/src/lifecycle/screen.rs	a_real_composer_with_typed_text_is_not_empty	TestARealComposerWithTypedTextIsNotEmpty	ported	composer/rust_screen_compat_test.go
@@ -65,7 +65,7 @@ crates/am-lifecycle/src/lifecycle/screen.rs	a_grok_weekly_limit_screen_is_read_a
 crates/am-lifecycle/src/lifecycle/screen.rs	grok_banner_is_skipped_as_a_block	TestGrokBannerIsSkippedAsABlock	ported	
 crates/am-lifecycle/src/lifecycle/screen.rs	a_mid_tool_call_screen_is_not_an_answer		deferred	接手 #2468（P3-2p）：is_tool_progress（lifecycle）未移植
 crates/am-lifecycle/src/lifecycle/screen.rs	a_turning_spinner_means_the_turn_is_not_over		deferred	接手 #2468（P3-2p）：pane_still_busy（lifecycle）與 claude extract 未移植
-crates/am-lifecycle/src/lifecycle/screen.rs	the_update_banner_above_the_composer_is_not_part_of_the_reply		deferred	需 claude capture parser（尚未移植、未排單）：extract_reply(claude) 需 PARSER
+crates/am-lifecycle/src/lifecycle/screen.rs	the_update_banner_above_the_composer_is_not_part_of_the_reply	TestClaudeUpdateBannerAboveTheComposerIsNotPartOfTheReply	ported	
 crates/am-lifecycle/src/lifecycle/screen.rs	a_real_reply_is_still_stored		deferred	接手 #2468（P3-2p）：is_tool_progress（lifecycle）未移植
 crates/am-lifecycle/src/lifecycle/screen.rs	the_users_own_prompt_does_not_come_back_as_the_reply		deferred	接手 #2468（P3-2p）：strip_echoed_prompt（lifecycle）未移植
 crates/am-lifecycle/src/lifecycle/screen.rs	an_unknown_spinner_glyph_never_reaches_a_message	TestAnUnknownSpinnerGlyphNeverReachesAMessage	ported	
@@ -129,8 +129,8 @@ crates/am-lifecycle/src/lifecycle/screen.rs	a_multi_line_prompt_matches_on_its_f
 crates/am-lifecycle/src/lifecycle/screen.rs	no_echo_or_no_sent_match_is_none	TestNoEchoOrNoSentMatchIsNone	ported	
 crates/am-lifecycle/src/lifecycle/screen.rs	the_fingerprint_is_short_and_not_the_text	TestTheFingerprintIsShortAndNotTheText	ported	
 crates/am-lifecycle/src/lifecycle/screen.rs	a_survey_alone_stores_no_reply	TestClaudeSurveyAloneStoresNoReplyInCleanScreen	partial	clean 已轉譯；extract(claude) 與 screen_reply 需 PARSER／poller
-crates/am-lifecycle/src/lifecycle/screen.rs	a_reply_above_the_survey_keeps_only_the_reply		deferred	需 claude capture parser（尚未移植、未排單）：extract(claude) 需 PARSER
-crates/am-lifecycle/src/lifecycle/screen.rs	a_quoted_survey_inside_a_reply_is_kept		deferred	需 claude capture parser（尚未移植、未排單）：extract(claude) 需 PARSER
+crates/am-lifecycle/src/lifecycle/screen.rs	a_reply_above_the_survey_keeps_only_the_reply	TestClaudeAReplyAboveTheSurveyKeepsOnlyTheReply	partial	extract(claude) 斷言已轉譯；screen_reply 斷言接手 #2468 後段（P3-2p 只合了段一、段二）
+crates/am-lifecycle/src/lifecycle/screen.rs	a_quoted_survey_inside_a_reply_is_kept	TestClaudeAQuotedSurveyInsideAReplyIsKept	ported	
 crates/am-lifecycle/src/lifecycle/screen.rs	exact_and_whitespace_matches	TestExactAndWhitespaceMatches	ported	
 crates/am-lifecycle/src/lifecycle/screen.rs	markdown_stripped_matches	TestMarkdownStrippedMatches	ported	
 crates/am-lifecycle/src/lifecycle/screen.rs	partial_scroll_substring_matches	TestPartialScrollSubstringMatches	ported	
@@ -141,3 +141,28 @@ crates/am-lifecycle/src/lifecycle/screen.rs	scroll_indicator_between_rule_and_pr
 crates/am-lifecycle/src/lifecycle/screen.rs	scroll_indicator_above_rule_does_not_break_prompt_or_reply_detection	TestScrollIndicatorAboveRuleDoesNotBreakPromptOrReplyDetection	ported	
 crates/am-lifecycle/src/lifecycle/screen.rs	step_list_and_phase_timer_above_the_composer_are_not_the_reply	TestStepListAndPhaseTimerAboveTheComposerAreNotTheReply	ported	
 crates/am-lifecycle/src/lifecycle/screen.rs	a_bullet_list_ending_the_reply_without_progress_markers_stays_in_the_reply	TestABulletListEndingTheReplyWithoutProgressMarkersStaysInTheReply	ported	
+crates/am-base/src/capture/claude.daemon-tests-linux_2_1_287_screen_tests.rs	busy_only_while_the_spinner_row_is_up	TestClaudeParserBusyOnlyWhileTheSpinnerRowIsUp	ported	
+crates/am-base/src/capture/claude.daemon-tests-linux_2_1_287_screen_tests.rs	an_empty_composer_awaits_input	TestClaudeParserAnEmptyComposerAwaitsInput	ported	
+crates/am-base/src/capture/claude.daemon-tests-linux_2_1_287_screen_tests.rs	the_reply_is_read_after_a_dot_marker	TestClaudeParserTheReplyIsReadAfterADotMarker	ported	
+crates/am-base/src/capture/claude.daemon-tests-linux_2_1_287_screen_tests.rs	a_running_tool_row_does_not_pull_in_the_spinner_or_the_composer	TestClaudeParserARunningToolRowDoesNotPullInTheSpinnerOrTheComposer	ported	
+crates/am-base/src/capture/claude.daemon-tests-linux_2_1_287_screen_tests.rs	activity_is_the_spinner_row	TestClaudeParserActivityIsTheSpinnerRow	ported	
+crates/am-base/src/capture/claude.daemon-tests-loose_noise_tests.rs	a_reply_row_with_a_dot_and_the_word_left_is_not_chrome	TestClaudeParserAReplyRowWithADotAndTheWordLeftIsNotChrome	ported	
+crates/am-base/src/capture/claude.daemon-tests-loose_noise_tests.rs	a_left_form_quota_status_row_is_chrome_and_not_reply	TestClaudeParserALeftFormQuotaStatusRowIsChromeAndNotReply	ported	
+crates/am-base/src/capture/claude.daemon-tests-loose_noise_tests.rs	is_noise_recognises_the_5h_left_statusline	TestClaudeParserIsNoiseRecognisesTheFiveHLeftStatusline	ported	
+crates/am-base/src/capture/claude.daemon-tests-loose_noise_tests.rs	every_permission_mode_row_is_chrome_but_a_paused_reply_row_is_not	TestClaudeParserEveryPermissionModeRowIsChromeButAPausedReplyRowIsNot	ported	
+crates/am-base/src/capture/claude.daemon-tests-loose_noise_tests.rs	the_one_mode_row_check_covers_all_four_modes_and_not_a_paused_reply	TestClaudeParserTheOneModeRowCheckCoversAllFourModesAndNotAPausedReply	ported	
+crates/am-base/src/capture/claude.daemon-tests-loose_noise_tests.rs	a_hint_row_under_a_login_error_is_not_the_activity	TestClaudeParserAHintRowUnderALoginErrorIsNotTheActivity	ported	
+crates/am-base/src/capture/claude.daemon-tests-loose_noise_tests.rs	a_reply_row_starting_with_star_or_dot_is_not_a_spinner	TestClaudeParserAReplyRowStartingWithStarOrDotIsNotASpinner	ported	
+crates/am-base/src/capture/claude.daemon-tests-reply_boundary_tests.rs	a_markdown_table_and_a_horizontal_rule_stay_in_the_reply	TestClaudeParserAMarkdownTableAndAHorizontalRuleStayInTheReply	ported	
+crates/am-base/src/capture/claude.daemon-tests-reply_boundary_tests.rs	warning_lines_inside_the_reply_are_kept	TestClaudeParserWarningLinesInsideTheReplyAreKept	ported	
+crates/am-base/src/capture/claude.daemon-tests-reply_boundary_tests.rs	an_old_dot_line_above_a_finished_reply_is_not_busy	TestClaudeParserAnOldDotLineAboveAFinishedReplyIsNotBusy	ported	
+crates/am-base/src/capture/claude.daemon-tests-reply_boundary_tests.rs	the_last_text_block_wins_over_a_trailing_tool_call	TestClaudeParserTheLastTextBlockWinsOverATrailingToolCall	ported	
+crates/am-base/src/capture/claude.daemon-tests-reply_boundary_tests.rs	a_text_block_after_tool_calls_is_still_the_reply	TestClaudeParserATextBlockAfterToolCallsIsStillTheReply	ported	
+crates/am-base/src/capture/claude.daemon-tests-reply_boundary_tests.rs	a_turn_with_only_tool_calls_keeps_the_last_one	TestClaudeParserATurnWithOnlyToolCallsKeepsTheLastOne	ported	
+crates/am-base/src/capture/claude.daemon-tests-reply_boundary_tests.rs	a_multiline_tool_call_at_the_bottom_is_still_a_tool_call	TestClaudeParserAMultilineToolCallAtTheBottomIsStillAToolCall	ported	
+crates/am-base/src/capture/claude.daemon-tests-reply_boundary_tests.rs	a_rounded_box_diagram_in_the_reply_does_not_end_it	TestClaudeParserARoundedBoxDiagramInTheReplyDoesNotEndIt	ported	
+crates/am-base/src/capture/claude.daemon-tests-reply_boundary_tests.rs	a_prompt_line_quoted_inside_the_reply_is_not_the_echo	TestClaudeParserAPromptLineQuotedInsideTheReplyIsNotTheEcho	ported	
+crates/am-base/src/capture/claude.daemon-tests-reply_boundary_tests.rs	a_composer_row_of_only_spaces_after_the_marker_is_not_the_echo	TestClaudeParserAComposerRowOfOnlySpacesAfterTheMarkerIsNotTheEcho	ported	
+crates/am-base/src/capture/claude.daemon-tests-reply_boundary_tests.rs	an_indented_prompt_row_never_counts_as_the_echo	TestClaudeParserAnIndentedPromptRowNeverCountsAsTheEcho	ported	
+crates/am-base/src/capture/claude.daemon-tests-reply_boundary_tests.rs	a_reply_that_mentions_a_call_is_not_a_tool_call	TestClaudeParserAReplyThatMentionsACallIsNotAToolCall	ported	
+crates/am-base/src/capture/claude.rs		TestClaudeParserMatchesRustOutputOnEveryFixture	ported	claude.rs 本身沒有測試；以 Rust 實跑 64 個 claude .txt fixture 的 StillBusy／AwaitsInput／ExtractReply／Activity／逐行 NoiseLine 產出（testdata/rust_golden.json）逐位元組比對
