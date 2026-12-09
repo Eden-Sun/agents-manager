@@ -245,7 +245,7 @@ func (a *API) Create(ctx context.Context, projectID string, in CreateInput) (*Sc
 			n := stamp(first)
 			s.NextDue = &n
 		}
-		sj, err := serdejson.MarshalString(spec)
+		sj, err := encodeSpec(spec)
 		if err != nil {
 			return err
 		}
@@ -549,7 +549,7 @@ func (a *API) Patch(ctx context.Context, key string, in PatchInput) (map[string]
 			}
 			spec = built
 			mode = spec.Mode
-			sj, err := serdejson.MarshalString(spec)
+			sj, err := encodeSpec(spec)
 			if err != nil {
 				return err
 			}

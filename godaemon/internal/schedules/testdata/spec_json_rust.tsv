@@ -1,0 +1,15 @@
+{"mode":"once","at":"2026-12-10T09:00"}	{"mode":"once","at":"2026-12-10T09:00"}
+{"mode":"once","at":"2026-12-10T09:00:30"}	{"mode":"once","at":"2026-12-10T09:00:30"}
+{"mode":"interval","every_secs":3600,"anchor":"2026-10-17T12:00:00Z"}	{"mode":"interval","every_secs":3600,"anchor":"2026-10-17T12:00:00Z"}
+{"mode":"interval","every_secs":60,"anchor":"2026-10-17T12:00:00.120Z"}	{"mode":"interval","every_secs":60,"anchor":"2026-10-17T12:00:00.120Z"}
+{"mode":"interval","every_secs":60,"anchor":"2026-10-17T12:00:00.123Z"}	{"mode":"interval","every_secs":60,"anchor":"2026-10-17T12:00:00.123Z"}
+{"mode":"interval","every_secs":60,"anchor":"2026-10-17T12:00:00.123456Z"}	{"mode":"interval","every_secs":60,"anchor":"2026-10-17T12:00:00.123456Z"}
+{"mode":"interval","every_secs":60,"anchor":"2026-10-17T12:00:00.123456789Z"}	{"mode":"interval","every_secs":60,"anchor":"2026-10-17T12:00:00.123456789Z"}
+{"mode":"interval","every_secs":60,"anchor":"2026-10-17T12:00:00.000000001Z"}	{"mode":"interval","every_secs":60,"anchor":"2026-10-17T12:00:00.000000001Z"}
+{"mode":"daily","time":"09:00"}	{"mode":"daily","time":"09:00","slots":[]}
+{"mode":"daily","time":"09:00","slots":[]}	{"mode":"daily","time":"09:00","slots":[]}
+{"mode":"daily","time":"09:00","slots":[{"time":"08:30","label":"上班&<>"},{"time":"12:00:15","label":"","until":"13:00"}]}	{"mode":"daily","time":"09:00","slots":[{"time":"08:30","label":"上班&<>"},{"time":"12:00:15","label":"","until":"13:00"}]}
+{"mode":"weekly","time":"09:00","weekdays":[]}	{"mode":"weekly","time":"09:00","weekdays":[],"slots":[]}
+{"mode":"weekly","time":"09:00","weekdays":[0,4,6]}	{"mode":"weekly","time":"09:00","weekdays":[0,4,6],"slots":[]}
+{"mode":"weekly","time":"09:00","weekdays":[1],"slots":[{"time":"10:00","label":"x"}]}	{"mode":"weekly","time":"09:00","weekdays":[1],"slots":[{"time":"10:00","label":"x"}]}
+{"time":"09:00","mode":"weekly","weekdays":[2]}	{"mode":"weekly","time":"09:00","weekdays":[2],"slots":[]}

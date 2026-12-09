@@ -114,3 +114,4 @@ api.rs	spec_json_serde_bytes_no_html_escape	TestSpecJSONKeepsAmpersandsUnescaped
 api.rs	routes_user_only_for_writes	TestScheduleWritesAreUserOnly	移植（段五，internal/api/schedules）
 api.rs	missing_required_field_422_bad_json_400	TestUserWriteReachesTheHandlerAndRejectsBadBodies	移植（段五）
 api.rs	rebind_requires_schedule_ids	TestRebindRequiresScheduleIDsAndBotID	移植（段五）
+time.rs	spec_serde_field_order_and_anchor_precision	TestSpecJSONMatchesRustBytesForEveryMode；TestIntervalAnchorUsesChronoFixedDigits	移植（段五末：Go 專用 spec 編碼，Rust 實產 golden）
