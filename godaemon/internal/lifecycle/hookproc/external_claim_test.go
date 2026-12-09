@@ -1102,3 +1102,83 @@ func TestASubagentEventWithNoActiveRunIsAQuietNoOp(t *testing.T) {
 		t.Fatal("no run, nothing is invented", n)
 	}
 }
+
+func TestPostToolUseClassifiesAHerdrSpawnAsAHint(t *testing.T) {
+	spawn := hookrecv.Classify("claude", payloadOf(t, `{"hook_event_name":"PostToolUse","tool_name":"Bash","tool_input":{"command":"herdr agent start kid --kind claude --pane w1:p2"},"tool_response":{"stdout":"{\"id\":\"cli:agent:start\",\"result\":{\"agent\":{\"pane_id\":\"w1:p2\"}}}","stderr":""}}`))
+	if spawn.Type != hookrecv.SpawnHint || !slices.Equal(spawn.PaneIDs, []string{"w1:p2"}) {
+		t.Fatal("a herdr spawn is a hint", spawn)
+	}
+	ls := hookrecv.Classify("claude", payloadOf(t, `{"hook_event_name":"PostToolUse","tool_name":"Bash","tool_input":{"command":"ls -la"},"tool_response":{"stdout":"total 0\n","stderr":""}}`))
+	if ls.Type != hookrecv.Ignore {
+		t.Fatal("an ordinary command output is ignored", ls)
+	}
+}
+
+func TestASpawnHintIsRecordedAgainstTheBotThatSentIt(t *testing.T) {
+	e := setup(t)
+	e.send("c", "claude", `{"hook_event_name":"PostToolUse","tool_name":"Bash","tool_input":{"command":"herdr agent start kid --kind claude --pane w1:p2"},"tool_response":{"stdout":"{\"id\":\"cli:agent:start\",\"result\":{\"agent\":{\"pane_id\":\"w1:p2\"}}}","stderr":""}}`)
+	if got := e.one("SELECT bot_id FROM spawn_hints WHERE pane_id='w1:p2'"); got != "c" {
+		t.Fatal("the hint belongs to the bot that sent it", got)
+	}
+}
+
+func TestASpoolSpawnClaimIsRecordedAgainstTheBotThatWroteIt(t *testing.T) {
+	e := setup(t)
+	if hookrecv.Classify("claude", payloadOf(t, `{"hook_event_name":"AmSpawnClaim"}`)).Type != hookrecv.Ignore {
+		t.Fatal("a claim without a pane_id is dropped")
+	}
+	e.send("c", "claude", `{"hook_event_name":"AmSpawnClaim","pane_id":"w1:p7","parent_run_id":"rc"}`)
+	if got := e.one("SELECT bot_id FROM spawn_claims WHERE pane_id='w1:p7'"); got != "c" {
+		t.Fatal("the pane is the one the bot opened", got)
+	}
+}
+
+func payloadOf(t *testing.T, raw string) any {
+	return body(t, "c", "claude", raw).Payload
+}
+
+func TestRelayAnnounceStaysWithItsStableRunAndDoesNotFollowAReusedName(t *testing.T) {
+	e := setup(t)
+	const text = "延遲報備只歸穩定 run，舊名字被重用也不能改變收件者"
+	announce := `{"hook_event_name":"AmRelayAnnounce","to_bot_id":"c","to_run_id":"rc","delivery_id":"nr-stable-delivery","text":"` + text + `"}`
+	e.send("o", "claude", announce)
+	if _, ok := e.p.Relays.ClaimRelayed("local", "ro", text); ok {
+		t.Fatal("the other run never receives it")
+	}
+	if got, ok := e.p.Relays.ClaimRelayed("local", "rc", text); !ok || got.FromBot != "o" {
+		t.Fatal("the stable target run receives it from its sender", got, ok)
+	}
+	e.send("o", "claude", announce)
+	if _, ok := e.p.Relays.ClaimRelayed("local", "rc", text); ok {
+		t.Fatal("a replay of the same delivery cannot claim again")
+	}
+}
+
+func TestSpooledSpawnClaimsSurviveTheParentSleepingAndARename(t *testing.T) {
+	e := setup(t)
+	claimed := func(pane string) string { return e.one("SELECT bot_id FROM spawn_claims WHERE pane_id='" + pane + "'") }
+	e.sql("UPDATE runs SET state='stopped' WHERE id='rc'")
+	e.send("c", "claude", `{"hook_event_name":"AmSpawnClaim","pane_id":"w1:p7","parent_run_id":"rc"}`)
+	if claimed("w1:p7") != "c" {
+		t.Fatal("the claim is recorded against the bot that wrote it")
+	}
+	e.sql("INSERT INTO runs (id, bot_id, state, agent_status, started_at) VALUES ('rc2','c','running','idle','2026-09-16T00:00:03.000Z')")
+	e.sql("UPDATE bots SET name='renamed' WHERE id='c'")
+	e.sql("INSERT INTO bots (id, project_id, name, kind, hook_token, created_at) VALUES ('n','p','c','claude','h9','9')")
+	if claimed("w1:p7") != "c" {
+		t.Fatal("a rename or a reused name does not move the claim")
+	}
+	delayed := body(t, "c", "claude", `{"hook_event_name":"AmSpawnClaim","pane_id":"w1:p-replayed","parent_run_id":"rc"}`)
+	rc := "rc"
+	delayed.RunID = &rc
+	if err := e.p.Process(ctx, delayed); err != nil {
+		t.Fatal(err)
+	}
+	if claimed("w1:p-replayed") != "c" {
+		t.Fatal("a delayed claim from the old run is still recorded")
+	}
+	e.send("c", "claude", `{"hook_event_name":"AmSpawnClaim","pane_id":"w1:p8"}`)
+	if claimed("w1:p8") != "c" {
+		t.Fatal("a claim without a parent run is recorded too")
+	}
+}
