@@ -1182,3 +1182,217 @@ func TestSpooledSpawnClaimsSurviveTheParentSleepingAndARename(t *testing.T) {
 		t.Fatal("a claim without a parent run is recorded too")
 	}
 }
+
+func TestALateRelayAnnounceAttributesTheEchoAlreadyStored(t *testing.T) {
+	e := setup(t)
+	const text = "我是 robins-hub-bf3xq3。console PR #95 的 test／lint 卡在排隊"
+	e.turn("tx", "rc", "cc", "external", "x")
+	e.sql("INSERT INTO messages (id, conversation_id, turn_id, role, content, source, created_at) VALUES ('echo','cc','tx','user',?,'hook','2026-12-09T10:00:00.000Z')", text)
+	e.sql("INSERT INTO messages (id, conversation_id, turn_id, role, content, source, created_at) VALUES ('web','cc',NULL,'user',?,'web','2026-12-09T10:00:01.000Z')", text)
+	e.send("o", "claude", `{"hook_event_name":"AmRelayAnnounce","to_bot_id":"c","to_run_id":"rc","delivery_id":"delivery-robins-hub","text":"`+text+`"}`)
+	if got := e.one("SELECT COALESCE(relay_from,'') FROM messages WHERE id='echo'"); got != "o" {
+		t.Fatal("the stored echo is attributed to the sender", got)
+	}
+	if got := e.one("SELECT COALESCE(relay_from,'') FROM messages WHERE id='web'"); got != "" {
+		t.Fatal("an identical web message is untouched", got)
+	}
+	if _, ok := e.p.Relays.ClaimRelayed("local", "rc", text); ok {
+		t.Fatal("the announce is used up by the backfill; it is not claimed again")
+	}
+}
+
+func TestALateHookReplacesTheFallbackReplyWrittenLastWhenTwoShareAMillisecond(t *testing.T) {
+	e := setup(t)
+	e.fallback("t-late", "rc", "cc", "web", "x")
+	e.say("m-zzz-first", "cc", "t-late", "assistant", "備援一", "terminal_fallback")
+	e.say("m-aaa-second", "cc", "t-late", "assistant", "備援二", "terminal_fallback")
+	e.sql("UPDATE messages SET created_at='2026-10-01T00:00:01.000Z' WHERE turn_id='t-late'")
+	if err := e.fill(e.turnRow("t-late"), "hook 原文", nil, nil, nil, true); err != nil {
+		t.Fatal(err)
+	}
+	if got := e.replies("t-late"); got != "備援一|hook 原文" {
+		t.Fatal("the reply written last is the one the hook replaces", got)
+	}
+}
+
+func TestATurnOpenedInTheSameMillisecondAfterThisOneCountsAsInBetween(t *testing.T) {
+	e := setup(t)
+	for _, id := range []string{"t-zzz-first", "t-aaa-second"} {
+		e.sql("INSERT INTO turns (id, conversation_id, origin, status, delivery, created_at) VALUES (?,'cc','web','in_flight','ok','2026-10-01T00:00:00.000Z')", id)
+	}
+	fired := "2026-10-01T00:00:05Z"
+	first, second := e.turnRow("t-zzz-first"), e.turnRow("t-aaa-second")
+	if within, err := e.p.firedWithin(ctx, first, &fired); err != nil || within {
+		t.Fatal("the same-millisecond turn written later opened after it", within, err)
+	}
+	if within, err := e.p.firedWithin(ctx, second, &fired); err != nil || !within {
+		t.Fatal("nothing opened after the last turn", within, err)
+	}
+}
+
+func TestARelayAnnounceIsNotClaimedByASameNamedAgentOnAnotherHost(t *testing.T) {
+	e := setup(t)
+	e.sql("INSERT INTO projects (id, path, label, host, created_at) VALUES ('pr','/r','remote','mac2','t')")
+	e.sql("INSERT INTO bots (id, project_id, name, kind, hook_token, created_at) VALUES ('r','pr','c','claude','h9','9')")
+	e.sql("INSERT INTO runs (id, bot_id, state, agent_status, started_at) VALUES ('rr','r','running','idle','2026-09-16T00:00:00.000Z')")
+	const text = "請幫我看一下這個同名 agent 的跨主機報備是不是會被認錯"
+	e.send("o", "claude", `{"hook_event_name":"AmRelayAnnounce","to_bot_id":"c","to_run_id":"rc","delivery_id":"delivery-proj-same-name-host","text":"`+text+`"}`)
+	if _, ok := e.p.Relays.ClaimRelayed("mac2", "rr", text); ok {
+		t.Fatal("another host's same-named agent cannot claim it")
+	}
+	if got, ok := e.p.Relays.ClaimRelayed("local", "rc", text); !ok || got.FromBot != "o" {
+		t.Fatal("the real recipient claims it as before", got, ok)
+	}
+}
+
+func TestARelayAnnounceCarriesTheSenderTurnIntoTheEchoItAttributes(t *testing.T) {
+	e := setup(t)
+	e.sql("INSERT INTO turns (id, conversation_id, origin, status, delivery, created_at) VALUES ('st','co','web','in_flight','ok','2026-09-16T00:00:01.000Z')")
+	const text = "請核准這一則，寄件的時候我還在跑這一回合"
+	e.send("o", "claude", `{"hook_event_name":"AmRelayAnnounce","to_bot_id":"c","to_run_id":"rc","delivery_id":"delivery-proj-relay-turn","text":"`+text+`"}`)
+	got, ok := e.p.Relays.ClaimRelayed("local", "rc", text)
+	if !ok || got.FromBot != "o" || got.FromTurn == nil || *got.FromTurn != "st" {
+		t.Fatal("the echo carries the sender's running turn", got, ok)
+	}
+}
+
+func TestALateRelayAnnounceAttributesATerminalFallbackEcho(t *testing.T) {
+	e := setup(t)
+	const text = "請幫我檢查 PR #95，終端截取的 prompt echo"
+	e.turn("tx", "rc", "cc", "external", "x")
+	e.sql("INSERT INTO messages (id, conversation_id, turn_id, role, content, source, created_at) VALUES ('echo','cc','tx','user',?,'terminal_fallback','2026-12-09T10:00:00.000Z')", text)
+	e.send("o", "claude", `{"hook_event_name":"AmRelayAnnounce","to_bot_id":"c","to_run_id":"rc","delivery_id":"delivery-robins-hub-terminal-734","text":"`+text+`"}`)
+	if got := e.one("SELECT COALESCE(relay_from,'') FROM messages WHERE id='echo'"); got != "o" {
+		t.Fatal("a terminal_fallback echo is still backfilled by a late announce", got)
+	}
+}
+
+func TestALateRelayAnnounceDoesNotAttributeAMatchingWebPrefix(t *testing.T) {
+	e := setup(t)
+	const text = "請幫我檢查 PR #95，先跑 test 再回報，附上失敗摘要"
+	e.sql("INSERT INTO messages (id, conversation_id, turn_id, role, content, source, created_at) VALUES ('web','cc',NULL,'user','請幫我檢查 PR #95，先跑 test','web','2026-12-09T10:00:01.000Z')")
+	e.send("o", "claude", `{"hook_event_name":"AmRelayAnnounce","to_bot_id":"c","to_run_id":"rc","delivery_id":"delivery-robins-hub-prefix-734","text":"`+text+`"}`)
+	if got := e.one("SELECT COALESCE(relay_from,'') FROM messages WHERE id='web'"); got != "" {
+		t.Fatal("a matching 12+ character prefix does not turn a web message into a relay", got)
+	}
+}
+
+func TestAnExternalTurnDoesNotRestoreThePromptThatWasAlreadyAnswered(t *testing.T) {
+	e := setup(t)
+	e.sql("INSERT INTO turns (id, conversation_id, run_id, origin, status, delivery, created_at, completed_at) VALUES ('answered','cc','rc','web','completed','ok','2026-09-16T00:00:02.000Z','2026-09-16T00:00:03.000Z')")
+	e.sql("INSERT INTO messages (id, conversation_id, turn_id, role, content, source, created_at) VALUES ('um','cc','answered','user','ui 審查你自己做','web','2026-09-16T00:00:02.000Z')")
+	repeats := func(text string) bool {
+		var ok bool
+		if err := e.p.read(func(q db.CoreConn) (err error) {
+			ok, err = repeatsAnsweredPrompt(ctx, q, "cc", "external", text)
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return ok
+	}
+	if !repeats("ui 審查你自己做") {
+		t.Fatal("the same sentence whose turn is closed is the old one")
+	}
+	if repeats("另一句新的話") {
+		t.Fatal("a new sentence is stored")
+	}
+}
+
+func TestAResentPromptIsStoredButABackgroundWakeUpIsNot(t *testing.T) {
+	ts := func(d time.Duration) string {
+		return time.Now().Add(d).UTC().Format("2006-01-02T15:04:05.000Z")
+	}
+	answeredAt := ts(-2 * time.Hour)
+	stop := func(e env, extra string) {
+		e.send("c", "claude", `{"hook_event_name":"Stop","session_id":"s-x","prompt_id":"p-x","transcript_path":"/Users/me/.claude/projects/x/s.jsonl","last_assistant_message":"背景工作做完了","agm_user_text":"現在部 demo"`+extra+`}`)
+	}
+	cases := []struct {
+		name   string
+		extra  string
+		stored bool
+	}{
+		{"typed after the answer", `,"agm_origin_kind":"human","agm_origin_at":"` + ts(0) + `"`, true},
+		{"typed long before the answer", `,"agm_origin_kind":"human","agm_origin_at":"` + ts(-4*time.Hour) + `"`, false},
+		{"origin time missing", `,"agm_origin_kind":"human"`, false},
+		{"task notification", `,"agm_origin_kind":"task-notification","agm_origin_at":"` + ts(0) + `"`, false},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			e := setup(t)
+			e.sql("INSERT INTO turns (id, conversation_id, run_id, origin, status, delivery, created_at, completed_at) VALUES ('answered','cc','rc','web','completed','ok',?,?)", answeredAt, answeredAt)
+			e.sql("INSERT INTO messages (id, conversation_id, turn_id, role, content, source, created_at) VALUES ('um','cc','answered','user','現在部 demo','web',?)", answeredAt)
+			e.sql("INSERT INTO turns (id, conversation_id, run_id, origin, status, delivery, created_at) VALUES ('ext','cc','rc','external','in_flight','ok',?)", ts(-time.Minute))
+			stop(e, c.extra)
+			users := e.users("ext")
+			if c.stored && users != "現在部 demo" || !c.stored && users != "" {
+				t.Fatal("stored user text", users)
+			}
+			if e.status("ext") != "completed" {
+				t.Fatal("the external turn closes either way", e.status("ext"))
+			}
+		})
+	}
+	e := setup(t)
+	e.sql("INSERT INTO turns (id, conversation_id, run_id, origin, status, delivery, created_at, completed_at) VALUES ('answered','cc','rc','web','completed','ok',?,?)", answeredAt, answeredAt)
+	e.sql("INSERT INTO messages (id, conversation_id, turn_id, role, content, source, created_at) VALUES ('um','cc','answered','user','現在部 demo','web',?)", answeredAt)
+	e.sql("INSERT INTO turns (id, conversation_id, run_id, origin, status, delivery, created_at) VALUES ('ext','cc','rc','external','in_flight','ok',?)", ts(-time.Minute))
+	stop(e, "")
+	if e.users("ext") != "" {
+		t.Fatal("a hook.sh without an origin stores nothing", e.users("ext"))
+	}
+}
+
+func TestStopNeedsOnlyOneFreeReadConnection(t *testing.T) {
+	ts := func(d time.Duration) string {
+		return time.Now().Add(d).UTC().Format("2006-01-02T15:04:05.000Z")
+	}
+	answeredAt := ts(-2 * time.Hour)
+	for _, fallbackClosed := range []bool{false, true} {
+		e := setup(t)
+		e.sql("INSERT INTO turns (id, conversation_id, run_id, origin, status, delivery, created_at, completed_at) VALUES ('answered','cc','rc','web','completed','ok',?,?)", answeredAt, answeredAt)
+		e.sql("INSERT INTO messages (id, conversation_id, turn_id, role, content, source, created_at) VALUES ('um','cc','answered','user','現在部 demo','web',?)", answeredAt)
+		status := "in_flight"
+		if fallbackClosed {
+			status = "completed_fallback"
+		}
+		e.sql("INSERT INTO turns (id, conversation_id, run_id, origin, status, delivery, created_at, completed_at) VALUES ('ext','cc','rc','external',?,'ok',?,?)", status, ts(-time.Minute), ts(-30*time.Second))
+		if fallbackClosed {
+			e.sql("INSERT INTO messages (id, conversation_id, turn_id, role, content, source, created_at) VALUES ('fb','cc','ext','assistant','⏺ 畫面備援','terminal_fallback',?)", ts(-30*time.Second))
+		}
+		release := make(chan struct{})
+		held := make(chan struct{}, 7)
+		for range 7 {
+			go func() {
+				_ = e.p.DB.Read(func(q db.CoreConn) error {
+					held <- struct{}{}
+					<-release
+					return nil
+				})
+			}()
+		}
+		for range 7 {
+			select {
+			case <-held:
+			case <-time.After(5 * time.Second):
+				t.Fatal("could not hold seven read connections")
+			}
+		}
+		hook := body(t, "c", "claude", `{"hook_event_name":"Stop","session_id":"s-x","prompt_id":"p-x","transcript_path":"/Users/me/.claude/projects/x/s.jsonl","last_assistant_message":"背景工作做完了","agm_user_text":"現在部 demo","agm_origin_kind":"human","agm_origin_at":"`+ts(0)+`"}`)
+		done := make(chan error, 1)
+		go func() { done <- e.p.Process(ctx, hook) }()
+		select {
+		case err := <-done:
+			if err != nil {
+				t.Fatal(err)
+			}
+		case <-time.After(2 * time.Second):
+			close(release)
+			t.Fatal("the hook must not need a second read connection", fallbackClosed)
+		}
+		close(release)
+		if e.users("ext") != "現在部 demo" || e.status("ext") != "completed" {
+			t.Fatal("the resent prompt is stored and the turn completes", fallbackClosed, e.users("ext"), e.status("ext"))
+		}
+	}
+}
