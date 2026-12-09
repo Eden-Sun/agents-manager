@@ -206,6 +206,8 @@ func RunWithWrapUp(ctx context.Context, codec core.Codec, model Model, tools Too
 				return Halt{Kind: HaltRefusal}, nil
 			case core.StopMaxTokens:
 				return Halt{Kind: HaltMaxTokens}, nil
+			case core.StopOther:
+				return Halt{Kind: HaltOther, Other: output.Stop.Other}, nil
 			default:
 				return Halt{Kind: HaltOther, Other: output.Stop.Other}, nil
 			}

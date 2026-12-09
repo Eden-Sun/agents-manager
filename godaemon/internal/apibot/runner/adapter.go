@@ -252,6 +252,9 @@ func New(ctx context.Context, store *db.CoreStore, clock ports.Clock, identity A
 	if err := limits.Validate(); err != nil {
 		return nil, err
 	}
+	if httpCfg.Key == nil {
+		return nil, invalidRequest()
+	}
 	if identity.Generation != 1 || identity.SessionID == "" || identity.BotID == "" || identity.RunID == "" || identity.TurnID == "" {
 		return nil, invalidRequest()
 	}
@@ -285,6 +288,9 @@ const previousCheckpointSQL = "SELECT checkpoint_json FROM api_bot_sessions WHER
 func Rebind(ctx context.Context, store *db.CoreStore, clock ports.Clock, old AdapterIdentity, oldRevision int64, next AdapterIdentity, provider core.Provider, system any, limits Limits, httpCfg HTTPConfig, tools Tools) (*Adapter, core.State, error) {
 	if err := limits.Validate(); err != nil {
 		return nil, core.State{}, err
+	}
+	if httpCfg.Key == nil {
+		return nil, core.State{}, invalidRequest()
 	}
 	if store == nil || clock == nil || provider == nil {
 		return nil, core.State{}, invalidRequest()

@@ -1783,3 +1783,30 @@ SQL 守門：`TestTransitionSQLMatchesTheRustStoreVerbatim` 逐字比對 Rust �
 | `ConfigChangeHooks::audit_*`（daemon `config_audit`） | — | 未移植：同上 |
 - **接線約束**：寫檔前必須先以（合併後的樹、`latest`、`before`）呼叫 `undoEnsureNoNewDuplicates`，順序對齊 Rust `ensure_no_new_duplicates`；先寫檔再檢查會留下已造成重複的設定。
 - **路徑展開**：`ProjectedPath` 只展開 `~`、`~/`（同 Rust `canonical_path`）；`$HOME/…`、`${HOME}/…` 原樣送去 canonicalize，解不開就回原字串。
+
+## P3 API bot 單回合執行器（P3-4e，`internal/apibot/runner`，#2478）
+
+Rust `api_bot` 的 `runner`、`adapter`、`completion`、`sweeper` 移植。Rust 測試對照見 `reports/go-p3-4e-test-mapping.tsv`。
+
+| Rust | Go |
+|---|---|
+| `runner.rs` `run`／`run_with_wrap_up`／`checkpoint` | `run.go` `Run`／`RunWithWrapUp`（`Model`、`Tools`、`Journal` 窄介面） |
+| `adapter.rs` `ApiBotAdapter` | `adapter.go`（`New`、`Rebind`、`Complete`、`Execute`）與 `journal.go`（`Save`、`reserve`、`settle`） |
+| `completion.rs` | `completion.go`（`ConsumeReceipt`、`StoreDurableAfterJoin`、`ProbeAfterJoin`、各種通知） |
+| `sweeper.rs` | `sweeper.go`（`Sweeper.SweepOnce`／`Loop`／`DetectStuck`） |
+| `State` 序列化 | `state.go`（`EncodeState`／`DecodeState`／`CloneState`） |
+
+### 行為要點
+- cursor 鎖永不跨網路 I/O；每次 attempt 一次性 permit；`Complete` 取得 permit 的只有一個並行呼叫（`-race` 測試）。
+- 新 session 的 checkpoint 帶 `v:2` 與 provider 標籤；舊的無標籤 checkpoint 視為 anthropic 並以無標籤存回；別家或未知標籤在任何 durable 變更之前拒絕。
+- `Rebind` 凍結原 system；續接前先確認 provider 一致，失敗不改 owner。
+- 取消後的 DB 寫入一律用 `context.WithoutCancel`；回滾用的 state 快照是深拷貝。
+- `runtime_outcome` 的使用者原因只從 `*core.APIError` 已 scrub 的欄位組出（4c 接線約束），`JournalFailure.Reason()` 把 `db_write_failed` 對應成 `journal`。
+- 新匯出且帶內容的型別（`Halt`、`RunError`、`SaveDiag`、`StuckInfo`、`StuckBotEntry`）都有遮蔽的 `String`／`GoString`／`LogValue`，並登錄在 `redaction_guard_test.go`。
+
+### 已知差異與捷徑
+- shortcut：沒有 Go 的 `AnthropicProvider`（依賴 quote／pricing／HTTP 傳輸，另案）；測試用 `fakeProvider` 搭 `anthropic.Codec`。HTTP 線上位元組、串流、錯誤 body 的 Rust 測試在對照表標 N/A，由 4b／4d／該 provider 承接。
+- shortcut：`CoreStore.Write` 看不到 rollback 失敗；commit 失敗一律回 `ErrAmbiguous`。
+- `SaveDiag` 不帶 sqlite 錯誤碼；sweeper 在 commit 後才移除 cursor。
+- `DecodeState` 與 serde 一致，容忍未知欄位。
+- 接線約束：registry stop race、turn deadline、stuck_turns reconcile 屬 4a2／4f，由 runtime 實作 `Events`、`SweeperEnv` 與 `KeySource`。

@@ -43,7 +43,6 @@ type scriptModel struct {
 	sent      [][]core.Message
 	calls     atomic.Int32
 	onCall    func(n int)
-	cancelOn  bool
 	cancelled atomic.Bool
 }
 
@@ -156,17 +155,16 @@ type sendResult struct {
 }
 
 type fakeProvider struct {
-	id          string
-	mu          sync.Mutex
-	queue       []sendResult
-	sends       atomic.Int32
-	quote       *fakeQuote
-	contentBad  *string
-	usageBad    *string
-	encodeErr   error
-	lastKey     string
-	onSend      func(ctx context.Context)
-	progressTxt string
+	id         string
+	mu         sync.Mutex
+	queue      []sendResult
+	sends      atomic.Int32
+	quote      *fakeQuote
+	contentBad *string
+	usageBad   *string
+	encodeErr  error
+	lastKey    string
+	onSend     func(ctx context.Context)
 }
 
 func newFakeProvider() *fakeProvider {
@@ -240,7 +238,15 @@ func (p *fakeProvider) DefinitiveRejection(err error) bool {
 	return anthropic.DefinitiveRejection(ae)
 }
 
-func (p *fakeProvider) InvalidContentReason(core.Response, *core.State) *string { return p.contentBad }
+func (p *fakeProvider) InvalidContentReason(r core.Response, d *core.State) *string {
+	if p.contentBad != nil {
+		return p.contentBad
+	}
+	if reason, bad := anthropic.InvalidContentReason(r, d, testModel); bad {
+		return &reason
+	}
+	return nil
+}
 
 func (p *fakeProvider) CheckpointMatchesModel(s *core.State) bool {
 	return anthropic.CheckpointMatchesModel(s, testModel)
@@ -279,10 +285,14 @@ type adapterFixture struct {
 
 func newAdapterFixture(t *testing.T) *adapterFixture {
 	t.Helper()
+	return newAdapterFixtureWith(t, newFakeProvider(), testLimits())
+}
+
+func newAdapterFixtureWith(t *testing.T, prov *fakeProvider, limits Limits) *adapterFixture {
+	t.Helper()
 	store, _ := testdb.ShadowStore(t, baseSeed)
-	prov := newFakeProvider()
 	tools := &fakeTools{}
-	a, err := New(context.Background(), store, newClock(), testIdentity(), prov, "sys", testLimits(), testHTTP(), tools)
+	a, err := New(context.Background(), store, newClock(), testIdentity(), prov, "sys", limits, testHTTP(), tools)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -344,13 +354,4 @@ func (f *adapterFixture) exec(query string, args ...any) {
 	if err != nil {
 		f.t.Fatal(err)
 	}
-}
-
-func fixtureState(f *adapterFixture) core.State {
-	s := initialState()
-	tag := "anthropic"
-	v := uint64(db.CheckpointVersion)
-	sys := "sys"
-	s.Provider, s.V, s.System = &tag, &v, &sys
-	return s
 }

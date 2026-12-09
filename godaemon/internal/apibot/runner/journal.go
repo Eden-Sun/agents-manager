@@ -43,12 +43,6 @@ func optBool(p *bool) string {
 	return "Some(" + strconv.FormatBool(*p) + ")"
 }
 
-func (d SaveDiag) String() string { return "SaveDiag(" + d.BotID + ")" }
-
-func (d SaveDiag) GoString() string { return "runner." + d.String() }
-
-func (d SaveDiag) LogValue() slog.Value { return slog.StringValue(d.String()) }
-
 func dbFailure(err error) JournalFailure {
 	var fence *db.StaleFence
 	switch {
@@ -269,7 +263,7 @@ func (a *Adapter) settle(ctx context.Context, state *core.State, cp db.Checkpoin
 	if len(state.Responses) != n+1 {
 		return FailResponseTransitionMismatch
 	}
-	if !sameJSON(durable.Responses, state.Responses[:n]) {
+	if !sameJSON(append([]core.Response{}, durable.Responses...), append([]core.Response{}, state.Responses[:n]...)) {
 		return FailResponseTransitionMismatch
 	}
 	if !sameJSON(state.Responses[n], settled.response) {
@@ -280,7 +274,7 @@ func (a *Adapter) settle(ctx context.Context, state *core.State, cp db.Checkpoin
 	if err != nil {
 		return FailResponseTransitionMismatch
 	}
-	if !sameJSON(state.Messages, expected.Messages) {
+	if !sameJSON(append([]core.Message{}, state.Messages...), append([]core.Message{}, expected.Messages...)) {
 		return FailResponseTransitionMismatch
 	}
 	var expectedPending *string

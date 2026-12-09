@@ -102,11 +102,10 @@ func (s *Sweeper) SweepOnce(ctx context.Context) (SweepReport, error) {
 }
 
 type sessionRow struct {
-	id, botID                 string
-	ownerRun, ownerTurn       *string
-	generation, revision      int64
-	checkpointJSON, updatedAt string
-	createdAt                 string
+	id, botID            string
+	ownerRun, ownerTurn  *string
+	generation, revision int64
+	checkpointJSON       string
 }
 
 func (s *Sweeper) sweepAbandonedPendingCheckpoints(ctx context.Context, report *SweepReport) error {
