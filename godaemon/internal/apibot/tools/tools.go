@@ -3,6 +3,9 @@ package tools
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
+	"log/slog"
+	"math"
 	"strconv"
 	"strings"
 	"time"
@@ -22,6 +25,26 @@ const (
 type Call struct {
 	Name  string
 	Input map[string]any
+}
+
+func (c Call) toolLabel() string {
+	switch c.Name {
+	case "bash", editorTool:
+		return c.Name
+	}
+	return "other"
+}
+
+func (c Call) String() string {
+	return fmt.Sprintf("tools.Call{tool=%s input_keys=%d}", c.toolLabel(), len(c.Input))
+}
+
+func (c Call) GoString() string {
+	return c.String()
+}
+
+func (c Call) LogValue() slog.Value {
+	return slog.GroupValue(slog.String("tool", c.toolLabel()), slog.Int("input_keys", len(c.Input)))
 }
 
 type Limits struct {
@@ -45,13 +68,20 @@ func jsonInt(v any) (int64, bool) {
 	return i, err == nil
 }
 
+const maxExactFloatInt = 1 << 53
+
 func jsonUint(v any) (uint64, bool) {
-	n, ok := v.(json.Number)
-	if !ok {
-		return 0, false
+	switch n := v.(type) {
+	case json.Number:
+		u, err := strconv.ParseUint(string(n), 10, 64)
+		return u, err == nil
+	case float64:
+		if n < 0 || n > maxExactFloatInt || n != math.Trunc(n) {
+			return 0, false
+		}
+		return uint64(n), true
 	}
-	u, err := strconv.ParseUint(string(n), 10, 64)
-	return u, err == nil
+	return 0, false
 }
 
 func rustLines(s string) []string {

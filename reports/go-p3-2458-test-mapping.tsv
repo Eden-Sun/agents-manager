@@ -32,3 +32,6 @@ daemon/src/api_bot/tests.rs	macos_local_bash_rejects_unavailable_isolation_and_n
 -	-	go_only	TestNewRemoteRejectsBadLimitsAndWiring	
 -	-	go_only	TestLossyUTF8MatchesRustReplacement	from_utf8_lossy 同規則
 -	-	go_only	TestRustLinesSplitsLikeStrLines	str::lines 同規則
+-	-	go_only	TestJSONUintAcceptsJSONNumberAndIntegralFloat	insert_line 的 json.Number／float64 接受與拒絕邊界
+-	-	go_only	TestEveryExportedTypeKeepsTheSentinelOutOfEverySurface	tools 套件匯出型別的 redactguard 守門（Call／Limits／Remote／RemoteConfig）
+-	-	go_only	TestInsertLineAcceptsPlainFloatInput	接線端一般 json.Unmarshal（float64）時 insert 端到端

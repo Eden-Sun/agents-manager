@@ -627,3 +627,24 @@ func TestEditorRefusalsAfterReadingTheTarget(t *testing.T) {
 		})
 	}
 }
+
+func TestInsertLineAcceptsPlainFloatInput(t *testing.T) {
+	proj := t.TempDir()
+	if err := os.WriteFile(filepath.Join(proj, "f.txt"), []byte("one\ntwo\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	r := newTestRemote(t, proj, &shellPort{}, true)
+	var in map[string]any
+	if err := json.Unmarshal([]byte(`{"command":"insert","path":"f.txt","insert_line":1,"new_str":"N"}`), &in); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := in["insert_line"].(float64); !ok {
+		t.Fatalf("insert_line decoded as %T; want float64", in["insert_line"])
+	}
+	if out, err := r.Execute(context.Background(), Call{Name: editorTool, Input: in}); err != nil || out != "updated" {
+		t.Fatalf("insert with float64 line: %q, %v", out, err)
+	}
+	if got, _ := os.ReadFile(filepath.Join(proj, "f.txt")); string(got) != "one\nN\ntwo\n" {
+		t.Fatalf("edited content = %q", got)
+	}
+}

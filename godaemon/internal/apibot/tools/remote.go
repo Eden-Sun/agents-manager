@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"log/slog"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hosts"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/killguard"
@@ -24,9 +25,33 @@ type RemoteConfig struct {
 	Connected  func() bool
 }
 
+func (RemoteConfig) String() string {
+	return "<private>"
+}
+
+func (RemoteConfig) GoString() string {
+	return "<private>"
+}
+
+func (RemoteConfig) LogValue() slog.Value {
+	return slog.StringValue("<private>")
+}
+
 type Remote struct {
 	cfg  RemoteConfig
 	root string
+}
+
+func (Remote) String() string {
+	return "<private>"
+}
+
+func (Remote) GoString() string {
+	return "<private>"
+}
+
+func (Remote) LogValue() slog.Value {
+	return slog.StringValue("<private>")
 }
 
 func NewRemote(cfg RemoteConfig) (*Remote, error) {

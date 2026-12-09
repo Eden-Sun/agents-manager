@@ -1667,14 +1667,14 @@ SQL 守門：`TestTransitionSQLMatchesTheRustStoreVerbatim` 逐字比對 Rust �
 | `remote.rs::{read_script,parse_read_reply,create_script,replace_script,parse_write_reply}` | `script.go` | 腳本位元組與 Rust 相同；`AM_BINARY`、`AM_BIG`、非 UTF-8 拒絕 |
 | `remote.rs::{render_dir,render_view,apply_str_replace,apply_insert}` | `text.go` | view 格式 `行號\t內容`，與本機 editor 相同 |
 | `bash.rs::Limits` | `tools.go::Limits` | timeout 大於 0 到 300 s、輸出 1 B–1 MiB，否則 `invalid command limits` |
-| `str_replace_based_edit_tool` 的 `input` 解析 | `jsonInt`／`jsonUint` | 呼叫端必須用 `json.Decoder.UseNumber()` 解碼 tool input；`2.0`、`1e2` 與 Rust `as_u64`／`as_i64` 一樣視為非整數 |
+| `str_replace_based_edit_tool` 的 `input` 解析 | `jsonInt`／`jsonUint` | `json.Number`（`UseNumber()` 解碼）與 `float64` 都接受；`json.Number` 的 `2.0`、`1e2` 視為非整數（同 Rust `as_u64`／`as_i64`），`float64` 只接受整數值且不超過 2^53（解碼後已分不出 `2.0` 與 `2`） |
 
 已知差異（皆為 Go 較嚴或同等，不改變放行範圍）：
 - 逾時：Rust 的 ssh 內層逾時是 `limits.timeout + 5s`、外層 `limits.timeout`。Go 的 `bash` 外層仍是 `limits.timeout`（tool 的 context），`read`／`write`／`bash` 的內層預算以 `ports.WithExecBudget` 傳入 `limits.timeout + 5s`，`hostexec.Port` 不再受 `DefaultTimeout`（預設 30 s）截短。
 - 非零 exit：ssh 執行結果 exit 非 0（不論是否為 shell 腳本的 marker 回報）一律回錯 `ssh <host> failed (exit N): <stderr>`，同 Rust `ssh_exec_timeout` 的 `bail!`；錯誤字串格式近似，不逐字（Rust 的 exit status 顯示為 `exit status: N`）。
 - 測試以本機 `/bin/sh` 與 `/bin/bash` 驗 shell 語意，檔案為 `//go:build unix`；正式程式碼本身不含平台限制。
 
-接線要求：組裝 `Remote` 的一端（`NewRemote` 的呼叫者）必須以 `json.Decoder.UseNumber()` 解碼工具 input 再傳入 `Execute`。否則 JSON 數字會變成 `float64`，`insert_line: 2` 這類整數欄位會被判成非整數而拒絕（與 Rust `as_u64`／`as_i64` 行為不同）。
+接線：組裝 `Remote` 的一端（`NewRemote` 的呼叫者）以 `UseNumber()` 或一般 `json.Unmarshal` 解碼工具 input 都可以；`insert_line` 兩種數字型別都接受。與 Rust 的差異：接線端若用一般解碼，`insert_line: 2.0` 會被當成 `2` 接受，Rust 則拒絕。`Call`、`Remote`、`RemoteConfig` 的 `String`／`GoString`／`LogValue` 不印 input 內容（`Call` 只印工具名與 input 鍵數），由 `redactguard` 守門。
 未移植（停下回報，屬下一段）：
 - `bash.rs` 與 `editor.rs` 的本機工具（`LocalTools`）組裝：底層能力已由 P3-0p 提供（`ports.SandboxExecPort.ExecSandboxed` 為 bwrap 沙箱、`fsbound.OpenEditTarget` 為可寫開檔）；`LocalTools` 本身與 `set_len` 等編輯路徑留下一段。兩者缺一就不能 fail-open，`LocalTools` 組裝前不得接線。
 - `daemon/src/api_bot/tests.rs` 中 `LocalTools` 的三個 `macos_local_*` 測試隨 `LocalTools` 一併轉譯。
