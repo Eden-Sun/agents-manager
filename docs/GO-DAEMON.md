@@ -1493,6 +1493,11 @@ claude 的 spinner／`extract_reply` 斷言（7 條）待 claude capture parser 
 
 鎖序：本段全是純函式與唯讀 I/O，不取任何鎖。後續段的 `type_text`／`press_submit` 在 bot 鎖外執行 pane 操作，composer busy fence 與 host generation 二次檢查（`RunIfCurrent`）在送鍵前、送鍵後各做一次。
 已知差異：`SameSession` 以字串比對 transcript 路徑，Rust 以 `Path` 元件比對（`a//b`、`a/./b` 在 Rust 視為相同、Go 視為不同）；實際路徑皆由 daemon 自己寫入、格式一致，暫不正規化。`Recognizers.AgyBlockingDialog` 為 nil 時 agy 一律判 unready（fail-closed）。`ClaudeOpenChoiceMenu` 的框線只認 `─━`（delivery 包內 `isRuleRow`，對照 Rust `is_rule_row`），不用 `composer.IsRuleRow`。`should_repaste` 為 `ShouldRepaste`；`evidence`（delivery.rs:712）延後到後續段。
+### P3-2k 段二 a：delivery 與 queue 型別合一、codex 畫面辨識
+
+`queue.Delivered`／`DeliveredKind`／常數改為 `delivery` 的別名，`delivery.DeliveryRecord` 即 `stop.DeliveryRecord`，不留兩份型別。`codexscreens.go` 移植 `codex_banner::blocks_typing`、`codex_hook_review::review_open`、`codex_cwd_prompt::prompt_open`、`codex_has_queued_followup` 四個純辨識函式與對應 reason 常數，fixture 複製進 `testdata/`。`screen.CodexInlineBanner` 是 `codexInlineBanner` 的匯出包裝。
+段二後續（依序）：`composer_ready`／`plan_delivery`（需 codex banner／cwd／review／resume menu／agy dialog／dead_panes／pane_typed 備忘的介面）、`type_text`／`press_submit`／`confirm_submitted`／`deliver_prompt`、`composer_draft`、`agy_insert` 其餘、`evidence`、2p `late_proof`、2p 非阻擋三項。
+
 未移植（後續段）：`codex_home`、`read_composer`、`composer_ready`、`plan_delivery`、`type_text`、`confirm_submitted`、`deliver_prompt`；`composer_draft`、`agy_insert`（`agyinsert` 已有 Held 部分）。
 SQL 字串逐字與 `store.rs` 一致，由 `TestSQLMatchesTheRustStoreVerbatim` 讀 Rust 原始碼比對（`scripts/ci-rules.tsv` 該列已加 `go`）。Rust 的 8 個 supervisors 單測轉譯（`store_tests/tests_crate_only.rs`：`the_row_is_created_once…`、`an_intent_write…`、`the_watchdog_reports…`、`switching_bumps…`、`the_last_wake_up…`、`a_stored_persona…`、`every_summary_is_kept…`、`a_failed_handoff_note…`），另加 2 個 Go 測試（備註修剪、SQL 守門）。測試的影子庫 helper `shadowStore` 放在套件內的 `_test.go`（守門禁止非測試的 `internal/testdb` 直接開 `OpenShadowRW`）。SQL 守門讀 `crates/am-supervisor/src/supervisor/store.rs` 的字面路徑（守門只認字面路徑）。
 
