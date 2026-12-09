@@ -1557,5 +1557,8 @@ shortcut: settle、park、resume、review、followup 等整句 UPDATE 與 CAS �
   | 舊內容無法解析為 TOML（`parse::<DocumentMut>` 失敗）→ 整份重寫 | 拒絕，檔案不動（且 `OpenShadowStore` 本來就會先失敗） |
   | 合併後重新解析不等於目標 → 整份重寫 | 拒絕，不寫 |
   | 合併不支援的寫法（dotted key、BOM、型別互換、陣列表重新排序）→ Rust 可以精準合併（重排時 Rust 的輸出依舊位置而非新順序） | 拒絕，不寫；**不重寫**（Go 尚未擁有全部段落，重寫會丟 `projects` 等未移植段） |
+- 未知鍵與未知表（如 `[server]` 下的 `future_key`、`[server.sub]`）以 `BurntSushi` 的 `Undecoded` 算出，與 Rust `Keep::unknown_in` 同義，合併時原樣保留；僅 Go 擁有且已知的鍵可被刪改。
+- 路徑守門：影子路徑經過符號連結（檔案或目錄）即拒絕；解析後與正式 `~/.config/agents-manager/config.toml` 同位置（含大小寫不分，為保守一律比對）亦拒絕。
+- 修改了 Go 尚未擁有的段落（例如 `judge`）時整筆拒絕（`ErrUnportedRewrite`），不寫檔。
 - 已知差異：Go 尚未擁有的段落（`projects`、`build`、`identities`、`hosts` 等）一律不動、也不寫；寫入範圍目前只有 `[server]`，其餘段待逐段補 `skip_serializing_if` 對照後再加入 `owned`。
 - 值的寫法：`tomltext.Encode` 對齊 toml 0.8 `to_string_pretty`（**兩個以上元素**的陣列多行、四空格縮排、尾逗號；一個元素或空陣列單行；空表頭規則；區塊前空行），以 `testdata/toml_edit_pretty.json` 逐位元組比對。

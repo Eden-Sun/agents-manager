@@ -44,12 +44,9 @@ func setHerdr(v string) func(*config.Config) error {
 }
 
 func TestOpenShadowStoreRefusesLivePath(t *testing.T) {
-	home, err := os.UserHomeDir()
-	if err != nil {
-		t.Skip("no home")
-	}
+	home := fakeHome(t)
 	live := filepath.Join(home, ".config", "agents-manager", "config.toml")
-	_, err = config.OpenShadowStore(context.Background(), live, localfs.New())
+	_, err := config.OpenShadowStore(context.Background(), live, localfs.New())
 	if !errors.Is(err, config.ErrLivePath) {
 		t.Fatalf("want ErrLivePath, got %v", err)
 	}
@@ -221,5 +218,96 @@ func TestReorderedArrayOfTablesIsRefused(t *testing.T) {
 	})
 	if !errors.Is(err, config.ErrUnportedRewrite) {
 		t.Fatalf("want refusal, got %v", err)
+	}
+}
+
+func TestUnknownKeysAndTablesInsideOwnedSectionSurvive(t *testing.T) {
+	seed := "# c\n[server]\nlisten = '127.0.0.1:9'\nfuture_key = 1 # keep\n\n[server.sub]\nq = 2\n"
+	path := scratch(t, seed)
+	if err := openStore(t, path).Update(context.Background(), setHerdr("shadow")); err != nil {
+		t.Fatalf("update: %v", err)
+	}
+	raw, _ := os.ReadFile(path)
+	for _, must := range []string{"# c\n", "future_key = 1 # keep\n", "[server.sub]\nq = 2\n", "herdr_session = \"shadow\""} {
+		if !strings.Contains(string(raw), must) {
+			t.Fatalf("lost %q:\n%s", must, raw)
+		}
+	}
+}
+
+func TestEditOfUnownedSectionIsRefusedAndUntouched(t *testing.T) {
+	path := scratch(t, seedText)
+	before, _ := os.ReadFile(path)
+	err := openStore(t, path).Update(context.Background(), func(c *config.Config) error {
+		c.Judge.Enabled = true
+		return nil
+	})
+	if !errors.Is(err, config.ErrUnportedRewrite) {
+		t.Fatalf("want ErrUnportedRewrite, got %v", err)
+	}
+	after, _ := os.ReadFile(path)
+	if !bytes.Equal(before, after) {
+		t.Fatal("refused edit changed the file")
+	}
+}
+
+func fakeHome(t *testing.T) string {
+	t.Helper()
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	live := filepath.Join(home, ".config", "agents-manager")
+	if err := os.MkdirAll(live, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(live, "config.toml"), []byte(seedText), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return home
+}
+
+func TestShadowPathsThatReachTheLiveFileAreRefused(t *testing.T) {
+	home := fakeHome(t)
+	live := filepath.Join(home, ".config", "agents-manager")
+	cases := map[string]string{
+		"exact":            filepath.Join(live, "config.toml"),
+		"case-variant":     filepath.Join(live, "Config.toml"),
+		"via-dir-symlink":  filepath.Join(home, "linkdir", "config.toml"),
+		"via-file-symlink": filepath.Join(home, "shadow.toml"),
+	}
+	if err := os.Symlink(live, filepath.Join(home, "linkdir")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(live, "config.toml"), filepath.Join(home, "shadow.toml")); err != nil {
+		t.Fatal(err)
+	}
+	for name, p := range cases {
+		_, err := config.OpenShadowStore(context.Background(), p, localfs.New())
+		if err == nil {
+			t.Errorf("%s: opened the live config", name)
+		}
+	}
+}
+
+func TestSymlinkedShadowFileIsRefusedEvenWhenItPointsElsewhere(t *testing.T) {
+	home := fakeHome(t)
+	other := filepath.Join(t.TempDir(), "other.toml")
+	if err := os.WriteFile(other, []byte(seedText), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(home, "shadow.toml")
+	if err := os.Symlink(other, link); err != nil {
+		t.Fatal(err)
+	}
+	_, err := config.OpenShadowStore(context.Background(), link, localfs.New())
+	if !errors.Is(err, config.ErrSymlinkPath) {
+		t.Fatalf("want ErrSymlinkPath, got %v", err)
+	}
+}
+
+func TestShadowStoreOutsideLiveDirOpens(t *testing.T) {
+	fakeHome(t)
+	path := scratch(t, seedText)
+	if _, err := config.OpenShadowStore(context.Background(), path, localfs.New()); err != nil {
+		t.Fatalf("open shadow: %v", err)
 	}
 }
