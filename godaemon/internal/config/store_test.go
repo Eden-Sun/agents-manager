@@ -6,35 +6,41 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 
-	"github.com/BurntSushi/toml"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/localfs"
 )
 
-func tomlRender(_ []byte, next config.Config) ([]byte, error) {
-	var buf bytes.Buffer
-	if err := toml.NewEncoder(&buf).Encode(next); err != nil {
-		return nil, err
+const seedText = "# mine\n[server]\nlisten = '127.0.0.1:9' # keep\n\n[judge]\nmodel = 'x'  # not ours\n"
+
+func scratch(t *testing.T, body string) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "config.toml")
+	if body != "" {
+		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
 	}
-	return buf.Bytes(), nil
+	return path
 }
 
 func openStore(t *testing.T, path string) *config.Store {
 	t.Helper()
-	s, err := config.OpenShadowStore(context.Background(), path, localfs.New(), tomlRender)
+	s, err := config.OpenShadowStore(context.Background(), path, localfs.New())
 	if err != nil {
 		t.Fatalf("open: %v", err)
 	}
 	return s
 }
 
-func scratch(t *testing.T) string {
-	t.Helper()
-	dir := t.TempDir()
-	return filepath.Join(dir, "config.toml")
+func setHerdr(v string) func(*config.Config) error {
+	return func(c *config.Config) error {
+		c.Server.HerdrSession = v
+		return nil
+	}
 }
 
 func TestOpenShadowStoreRefusesLivePath(t *testing.T) {
@@ -43,39 +49,51 @@ func TestOpenShadowStoreRefusesLivePath(t *testing.T) {
 		t.Skip("no home")
 	}
 	live := filepath.Join(home, ".config", "agents-manager", "config.toml")
-	_, err = config.OpenShadowStore(context.Background(), live, localfs.New(), tomlRender)
+	_, err = config.OpenShadowStore(context.Background(), live, localfs.New())
 	if !errors.Is(err, config.ErrLivePath) {
 		t.Fatalf("want ErrLivePath, got %v", err)
 	}
 }
 
-func TestUpdatePersistsEditAndMissingFileStartsFromDefaults(t *testing.T) {
-	path := scratch(t)
-	s := openStore(t, path)
-	if err := s.Update(context.Background(), func(c *config.Config) error {
-		c.Server.HerdrSession = "shadow"
-		return nil
-	}); err != nil {
+func TestUpdateEditsOwnedValueAndKeepsCommentsAndUnownedSections(t *testing.T) {
+	path := scratch(t, seedText)
+	if err := openStore(t, path).Update(context.Background(), setHerdr("shadow")); err != nil {
 		t.Fatalf("update: %v", err)
 	}
-	reread := openStore(t, path)
-	got, err := reread.Get()
-	if err != nil {
-		t.Fatal(err)
+	raw, _ := os.ReadFile(path)
+	want := "# mine\n[server]\nlisten = '127.0.0.1:9' # keep\nherdr_session = \"shadow\"\n\n[judge]\nmodel = 'x'  # not ours\n"
+	if string(raw) != want {
+		t.Fatalf("got:\n%s\nwant:\n%s", raw, want)
 	}
-	if got.Server.HerdrSession != "shadow" || got.Judge.Model != config.DefaultConfig().Judge.Model {
-		t.Fatalf("persisted = %+v", got.Server)
+}
+
+func TestMissingFileIsRefusedBecauseRustWouldWriteAWholeDefaultFile(t *testing.T) {
+	path := scratch(t, "")
+	err := openStore(t, path).Update(context.Background(), setHerdr("x"))
+	if !errors.Is(err, config.ErrUnportedRewrite) {
+		t.Fatalf("want ErrUnportedRewrite, got %v", err)
+	}
+	if _, statErr := os.Stat(path); !os.IsNotExist(statErr) {
+		t.Fatal("refused write must not create the file")
+	}
+}
+
+func TestUnparseableFileIsRefusedAndUntouched(t *testing.T) {
+	bad := "[server\nlisten = 'x'\n"
+	path := scratch(t, bad)
+	if _, err := config.OpenShadowStore(context.Background(), path, localfs.New()); err == nil {
+		t.Fatal("want open error")
+	}
+	raw, _ := os.ReadFile(path)
+	if string(raw) != bad {
+		t.Fatalf("file changed: %q", raw)
 	}
 }
 
 func TestNoopUpdateLeavesFileByteIdentical(t *testing.T) {
-	path := scratch(t)
-	if err := os.WriteFile(path, []byte("[server]\nlisten = '127.0.0.1:9'\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	path := scratch(t, seedText)
 	before, _ := os.ReadFile(path)
-	s := openStore(t, path)
-	if err := s.Update(context.Background(), func(*config.Config) error { return nil }); err != nil {
+	if err := openStore(t, path).Update(context.Background(), func(*config.Config) error { return nil }); err != nil {
 		t.Fatal(err)
 	}
 	after, _ := os.ReadFile(path)
@@ -85,18 +103,11 @@ func TestNoopUpdateLeavesFileByteIdentical(t *testing.T) {
 }
 
 func TestWriteKeepsExistingPermissions(t *testing.T) {
-	path := scratch(t)
-	if err := os.WriteFile(path, []byte(""), 0o640); err != nil {
-		t.Fatal(err)
-	}
+	path := scratch(t, seedText)
 	if err := os.Chmod(path, 0o640); err != nil {
 		t.Fatal(err)
 	}
-	s := openStore(t, path)
-	if err := s.Update(context.Background(), func(c *config.Config) error {
-		c.Server.HerdrSession = "p"
-		return nil
-	}); err != nil {
+	if err := openStore(t, path).Update(context.Background(), setHerdr("p")); err != nil {
 		t.Fatal(err)
 	}
 	info, err := os.Stat(path)
@@ -108,39 +119,21 @@ func TestWriteKeepsExistingPermissions(t *testing.T) {
 	}
 }
 
-func TestExternalWriteInRaceWindowIsConflictAndLosesNothing(t *testing.T) {
-	path := scratch(t)
-	writer := openStore(t, path)
-	if err := writer.Update(context.Background(), func(c *config.Config) error {
-		c.Server.Listen = "127.0.0.1:1"
-		return nil
-	}); err != nil {
+func externalWrite(t *testing.T, path, text string) {
+	t.Helper()
+	if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
 		t.Fatal(err)
 	}
+}
+
+func TestExternalWriteInRaceWindowIsConflictAndLosesNothing(t *testing.T) {
+	path := scratch(t, seedText)
 	racer := openStore(t, path)
 	racer.SetBeforeCommitForTest(func() {
-		raw, err := os.ReadFile(path)
-		if err != nil {
-			t.Errorf("hook read: %v", err)
-			return
-		}
-		cfg, err := config.Parse(raw)
-		if err != nil {
-			t.Errorf("hook parse: %v", err)
-			return
-		}
-		cfg.Claude.ExcludeDynamicSystemPrompt = false
-		text, err := tomlRender(raw, cfg)
-		if err != nil {
-			t.Errorf("hook render: %v", err)
-			return
-		}
-		if err := os.WriteFile(path, text, 0o600); err != nil {
-			t.Errorf("hook write: %v", err)
-		}
+		externalWrite(t, path, "# mine\n[server]\nlisten = '127.0.0.1:9' # keep\nherdr_session = \"other\"\n\n[judge]\nmodel = 'x'  # not ours\n")
 	})
 	err := racer.Update(context.Background(), func(c *config.Config) error {
-		c.Judge.Model = "m2"
+		c.Server.Listen = "127.0.0.1:1"
 		return nil
 	})
 	if !errors.Is(err, config.ErrConfigChangedOnDisk) {
@@ -148,7 +141,7 @@ func TestExternalWriteInRaceWindowIsConflictAndLosesNothing(t *testing.T) {
 	}
 	racer.SetBeforeCommitForTest(nil)
 	if err := racer.Update(context.Background(), func(c *config.Config) error {
-		c.Judge.Model = "m2"
+		c.Server.Listen = "127.0.0.1:1"
 		return nil
 	}); err != nil {
 		t.Fatalf("retry: %v", err)
@@ -157,23 +150,21 @@ func TestExternalWriteInRaceWindowIsConflictAndLosesNothing(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.Server.Listen != "127.0.0.1:1" || got.Claude.ExcludeDynamicSystemPrompt || got.Judge.Model != "m2" {
-		t.Fatalf("lost a write: %+v", got)
+	if got.Server.Listen != "127.0.0.1:1" || got.Server.HerdrSession != "other" {
+		t.Fatalf("lost a write: %+v", got.Server)
+	}
+	raw, _ := os.ReadFile(path)
+	if !strings.Contains(string(raw), "# mine") || !strings.Contains(string(raw), "model = 'x'  # not ours") {
+		t.Fatalf("comments lost:\n%s", raw)
 	}
 }
 
-func TestConcurrentWritersToDifferentSectionsNeitherLosesData(t *testing.T) {
-	path := scratch(t)
-	seed := openStore(t, path)
-	if err := seed.Update(context.Background(), func(*config.Config) error { return nil }); err != nil {
-		t.Fatal(err)
-	}
+func TestConcurrentWritersToDifferentFieldsNeitherLosesData(t *testing.T) {
+	path := scratch(t, seedText)
 	a := openStore(t, path)
 	b := openStore(t, path)
 	const rounds = 20
 	var wg sync.WaitGroup
-	var mu sync.Mutex
-	conflicts := 0
 	run := func(s *config.Store, edit func(*config.Config)) {
 		defer wg.Done()
 		for i := 0; i < rounds; i++ {
@@ -189,22 +180,18 @@ func TestConcurrentWritersToDifferentSectionsNeitherLosesData(t *testing.T) {
 					t.Errorf("update: %v", err)
 					return
 				}
-				mu.Lock()
-				conflicts++
-				mu.Unlock()
 			}
 		}
 	}
 	wg.Add(2)
 	go run(a, func(c *config.Config) { c.Server.Listen = "127.0.0.1:2" })
-	go run(b, func(c *config.Config) { c.Judge.Model = "m-b" })
+	go run(b, func(c *config.Config) { c.Server.HerdrSession = "m-b" })
 	wg.Wait()
 	got, err := openStore(t, path).Get()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.Server.Listen != "127.0.0.1:2" || got.Judge.Model != "m-b" {
-		t.Fatalf("data lost: %+v", got)
+	if got.Server.Listen != "127.0.0.1:2" || got.Server.HerdrSession != "m-b" {
+		t.Fatalf("data lost: %+v", got.Server)
 	}
-	t.Logf("409 retries observed: %d", conflicts)
 }

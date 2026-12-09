@@ -32,7 +32,9 @@ func Merge(old, next string, owned func(path string) bool) (string, error) {
 	for _, nt := range nd.tables[1:] {
 		ot := od.find(nt.name)
 		if ot == nil {
-			edits = append(edits, edit{len(old), len(old), appendBlock(old, nd.src[nt.headerStart:nt.bodyEnd])})
+			if owned(nt.name) {
+				edits = append(edits, edit{len(old), len(old), appendBlock(old, nd.src[nt.headerStart:nt.bodyEnd])})
+			}
 			continue
 		}
 		if err := mergeTable(od, nd, ot, nt, nt.name, owned, &edits); err != nil {
@@ -62,10 +64,12 @@ func mergeTable(od, nd *doc, ot, nt *table, path string, owned func(string) bool
 		}
 		oe, ok := ot.lookup(ne.key)
 		if !ok {
-			*edits = append(*edits, insertEntry(ot, od, nd, ne))
+			if owned(full) {
+				*edits = append(*edits, insertEntry(ot, od, nd, ne))
+			}
 			continue
 		}
-		if !sameValue(od.src[oe.valStart:oe.valEnd], nd.src[ne.valStart:ne.valEnd]) {
+		if owned(full) && !sameValue(od.src[oe.valStart:oe.valEnd], nd.src[ne.valStart:ne.valEnd]) {
 			*edits = append(*edits, edit{oe.valStart, oe.valEnd, nd.src[ne.valStart:ne.valEnd]})
 		}
 	}
