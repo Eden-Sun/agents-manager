@@ -468,6 +468,78 @@ Rust ↔ Go 對照（`crates/am-lifecycle/src/lifecycle/screen.rs`）：
 | `am-lifecycle/src/codex_live.rs::rate_limit_switch_prompt_open`（與私有 `rate_limit_footer_open`） | `internal/lifecycle/live.RateLimitSwitchPromptOpen`（私有：`rateLimitFooterOpen`） | codex 額度切換選單的純畫面判斷，依 P3-2q 的 `live` 套件沿用。轉譯測試：`a_wrapped_rate_limit_footer…`、`codex_0157_rate_limit_switch_prompt…`（含引文反例）；`rateLimitFooterOpen` 另加邊界測試。`safety_recourse_picker_open` 與 `picker_open` 不在此單 |
 
 所有讀 Rust fixtures 的測試都以相對路徑讀 `crates/am-lifecycle/src/lifecycle/fixtures/*`，`scripts/ci-rules.tsv` 該列已加 `go`，改 fixture 會觸發 Go CI。
+## P3 對話檔讀取與匯入（P3-2e，`internal/lifecycle/transcript`）
+
+- 範圍：`grok_transcript`、`agy_session`、`claude_child_log` 的讀取、解析與匯入（`sync_locked` 三支分支、`import`、`settle_in_flight`）。讀檔走 `ports.LocalFS`（本機）與 `HostExecPort`（遠端）；大小上限 8 MiB。
+- 入口：`Env.Sync(ctx, runID)`（對應 `sync_locked`）、`Env.SettleInFlight(ctx, bot, run, turn) (answer, known bool)`（對應 `settle_in_flight`；`known=false`＝Rust 的 `None`，呼叫端照舊看畫面）。
+- 組裝端介面 `transcript.Host`（每個方法的 Rust 來源與實際行為）：
+  - `MessageAdded`／`TurnUpdated`：對應 `emit_message_added`／`emit_turn`；只在交易提交後呼叫。
+  - `ConsumeResume(bot, run, sid)`：對應 `consume_resume_session`（grok 與 agy 在綁定後呼叫；claude 不呼叫）。
+  - `SiteFor(bot, run)`：對應 `agy_session::Site::of`（依 host 與 identity 決定讀檔位置；查不到＝不收）。grok 在 Go 也經這裡取得 Site，Rust 的 grok 讀取不經 `Site::of`，這是 Go 版多的一道閘，查不到就不讀。
+  - `GrokHome(bot)`：對應 `grok_home_for`；`AgyHome(bot, run)`：對應 `TranscriptRoots::agy_home`（`agy_home_from`）；`ClaudeRoots(bot, run)`：對應 `claude_config_roots`；`HerdrSession(run)`：對應 `claude_herdr_session`。
+  - `PanePIDs(run)`：對應 `memproc::dump`＋`pids_in_pane`（失敗時 agy 與 grok 都退回已知對話，同 Rust）。
+  - `EchoTexts(turnID)`：對應 `poller::turn_echo_texts`（含附件與 reply 的 `attach::delivered_texts`），由組裝端提供，與 `stop`、`stuckturns` 的 `TurnEchoTexts` 同一實作。
+  - `RecordRuntime(bot, run, text)`：見下方「未移植：RecordRuntime」。
+  - `RecordStatus(bot, run, text)`：見下方「未移植：RecordStatus」。
+
+### 未移植：RecordRuntime（`claude_child_log::record_runtime`）
+
+Rust 行為：`parse_runtime(text)` 取得最後一次 claude 的 model 與 effort。model 規則：與 `runs.runtime_model` 相同（忽略大小寫）或同家族別名時不寫；run 還沒有 runtime_model 時，若 `bot.model` 與它同家族就用 `bot.model` 的寫法，否則用解析到的 id。effort 與 `runs.runtime_effort` 相同就不寫。兩者都不需要寫就結束。`bot.managed_by == "child"` 時先呼叫 `child_runtime::follow`（把切換寫進子 agent 的設定），失敗就記警告、不寫、下一輪重試。最後 `UPDATE runs SET runtime_model = COALESCE(?, runtime_model), runtime_effort = COALESCE(?, runtime_effort) WHERE id = ? AND state IN ('starting','running')`，有列被更新才推 `bot_status`。
+
+Go 現況：`Host.RecordRuntime` 只接線，`ParseClaudeRuntime`、`SameFamilyAlias` 已移植但沒有寫庫端。`child_runtime::follow` 尚未有 Go 版。待辦：移植 `follow` 與上述寫庫規則，移植後由組裝端實作 `RecordRuntime`。
+
+### 未移植：RecordStatus（`agy_session::record_status`）
+
+Rust 行為：先取最後一則 assistant 的時間（`agy_support::last_assistant_at`），呼叫 `cache_clock::record_agy_transcript` 記為保溫活動（失敗只記警告，不算活動）。若 `run.status_json` 已經有 statusLine（`has_statusline`）就到此為止，以 statusLine 為準、不覆蓋。否則用 model（`runs.runtime_model` 或 `bot.model`）、最後一次輸入 token 數（`last_input_tokens`）與 `cfg.agy.context_window_tokens` 組出 `status_json`（`agy_support::status_json`），與現值相同就不寫；有寫才推 `bot_status`。
+
+Go 現況：`Host.RecordStatus` 只接線；`cache_clock` 的 agy 記錄與 `status_json` 尚未移植。待辦：移植 `agy_support::status_json`、`has_statusline`、`last_input_tokens`、`last_assistant_at`（`agy_support`），以及 `cache_clock::record_agy_transcript`，再由組裝端實作。
+
+### 延後（不在本單）
+
+- agy 副本管理：`clone_conversation`、`remove_script`、`sweep_copies`、`retarget`。
+- 測試 `read_tail_directory_swap_keeps_the_opened_directory_fd`（fd 交換競態）。
+- `golden_record` trace（未移植）。
+
+### 讀檔安全檢查與 Rust 的對應
+
+- 本機與遠端 claude 讀檔都對齊 Rust 實際執行的 `crates/am-lifecycle/src/lifecycle/claude_child_tail.py`（Go 內嵌同一份內容，常數 `claudeTailPy`）。腳本從 `/` 開始逐層以 `O_NOFOLLOW` 開目錄，所以 config dir 本身是 symlink、或路徑上任一層是 symlink 都拒絕；`projects`、`<cwd>` 同樣不收 symlink；檔案必須 `S_ISREG` 且 `nlink == 1`；recorded 路徑必須是 `<root>/projects/<cwd>/<sid>.jsonl`。
+- 本機 claude：`localClaudeRoots` 逐層 `Lstat` 確認都是真目錄（等同 `O_NOFOLLOW` 逐層開），`projects` 也必須是真目錄；檔案經 `PathWithinRoots`（以 `<root>/projects` 為根）比對，hardlink 由 `OpenRegular` 的 `nlink > 1` 拒絕。
+- 遠端 claude：`claudeRemoteTail` 直接執行 `python3 -I -c <腳本> <sid> <上限> <標記> <recorded> <roots…> 2>/dev/null; :`，輸出格式與 Rust 相同（標記行、路徑行、內容）。`TestRemoteClaudeReads…` 以真 `sh` 與 `python3` 執行，涵蓋 config dir symlink、路徑中間層 symlink、projects symlink、cwd symlink 逃逸（掃描與 recorded）、檔案 symlink、hardlink。
+- 根目錄正規化：`normalizeRoots` 先拒絕含 `..` 的根（Rust 腳本也拒絕），再 `path.Clean`，所以 `/cfg`、`/cfg/`、`/cfg/.` 是同一個根（`TestLocalRootWithTrailingSlashIsTheSameRoot`）。
+- agy 的遠端 `Site.Tail`：`[ -f ] && [ ! -L ] && find -type f -links 1` 才 `tail -c`，補上 nlink 檢查。Rust 的遠端 agy `site.tail` 只檢查 `-f` 與 `! -L`，沒有 nlink；Go 版因此比 Rust 嚴（hardlink 會讀不到），待審查者確認是否保留。
+- 本機 grok `ReadHistory` 與 Rust `read_history` 的 shell 迴圈一樣：依排序走過 `sessions/*/<sid>/chat_history.jsonl`，第一個一般檔就停（不是 symlink 才算）。本機比 Rust 嚴的兩點（`TestLocalGrokHistoryRefusesWhatTheRustShellReads`）：
+  1. 路徑中的 session 目錄是 symlink 時，本機 `OpenRegular` 逐層 `O_NOFOLLOW` 拒絕，回空內容（Rust 的 `-f` 會跟著 symlink 讀到）。
+  2. `chat_history.jsonl` 有 hardlink（nlink > 1）時，本機拒讀回空內容（Rust 的 `tail` 會讀）。
+  遠端 grok 走 Rust 同一段 shell，沒有這兩點差異。
+
+### 持鎖與 race 點（`Env.Hook`）
+
+- Rust 的 `race_point::hit` 對應 `Env.Hook(point, turnID)`，只在測試設定；組裝端不設即為 no-op。兩個點：`grok_transcript_after_replay_status_read`（綁定分支讀完狀態後）、`grok_transcript_after_reply_read`（匹配分支讀完回覆後）。
+- 匯入在 `CoreStore.Write` 的寫入交易內完成，寫入鎖從讀取前就拿著；Go 版的 race 測試以 Hook 啟動另一個 goroutine 寫無關的列，斷言它在匯入結束前不會完成，匯入與回覆都不受影響（`TestAnUnrelatedWriter…` 兩條）。
+
+### 恢復 session 的核對（`ConsumeResume`）
+
+- `transcript.ConsumeResume` 只含 Rust `consume_resume_session` 的 SQL 部分（`resume_outcome` 與 `native_session_id` 的寫入，`latest` `-1` 的跨 bot 判定）。Rust 的副作用（`resumecontext::invalidate`、`ContextLost`、`ScheduleFlushQueued`、`PokeResumeNudge`）由組裝端的 `Host.ConsumeResume` 負責；`hookproc` 目前另有一份相同 SQL 的副本，兩處合併列為待辦。
+
+### 未移植：RecordRuntime（`claude_child_log::record_runtime`）
+
+Rust 行為：`parse_runtime(text)` 取得最後一次 claude 的 model 與 effort。model 規則：與 `runs.runtime_model` 相同（忽略大小寫）或同家族別名時不寫；run 還沒有 runtime_model 時，若 `bot.model` 與它同家族就用 `bot.model` 的寫法，否則用解析到的 id。effort 與 `runs.runtime_effort` 相同就不寫。兩者都不需要寫就結束。`bot.managed_by == "child"` 時先呼叫 `child_runtime::follow`（把切換寫進子 agent 的設定），失敗就記警告、不寫、下一輪重試。最後 `UPDATE runs SET runtime_model = COALESCE(?, runtime_model), runtime_effort = COALESCE(?, runtime_effort) WHERE id = ? AND state IN ('starting','running')`，有列被更新才推 `bot_status`。
+
+Go 現況：`Host.RecordRuntime` 只接線，`ParseClaudeRuntime`、`SameFamilyAlias` 已移植但沒有寫庫端。`child_runtime::follow` 尚未有 Go 版。待辦：移植 `follow` 與上述寫庫規則，移植後由組裝端實作 `RecordRuntime`。
+
+### 未移植：RecordStatus（`agy_session::record_status`）
+
+Rust 行為：先取最後一則 assistant 的時間（`agy_support::last_assistant_at`），呼叫 `cache_clock::record_agy_transcript` 記為保溫活動（失敗只記警告，不算活動）。若 `run.status_json` 已經有 statusLine（`has_statusline`）就到此為止，以 statusLine 為準、不覆蓋。否則用 model（`runs.runtime_model` 或 `bot.model`）、最後一次輸入 token 數（`last_input_tokens`）與 `cfg.agy.context_window_tokens` 組出 `status_json`（`agy_support::status_json`），與現值相同就不寫；有寫才推 `bot_status`。
+
+Go 現況：`Host.RecordStatus` 只接線；`cache_clock` 的 agy 記錄與 `status_json` 尚未移植。待辦：移植 `agy_support::status_json`、`has_statusline`、`last_input_tokens`、`last_assistant_at`（`agy_support`），以及 `cache_clock::record_agy_transcript`，再由組裝端實作。
+
+### 延後（不在本單）
+
+- agy 副本管理：`clone_conversation`、`remove_script`、`sweep_copies`、`retarget`。
+- 測試 `read_tail_directory_swap_keeps_the_opened_directory_fd`（fd 交換競態）。
+- `golden_record` trace（未移植）。
+- 屏幕路徑的 hookless capture（`capture_hookless_turn_locked` 的 startup menu 等）：Go 版 transcript 不含畫面擷取，`TestWithoutASessionNothingIsStored` 只驗證沒有 session 時不寫入。
+
 ## P3 bot 啟動前置（P3-2f，`internal/lifecycle/setup`）
 
 本單只有元件，**沒有接任何啟動路徑**。注入本文與遠端 `hook.sh` 是 `assets/` 下從 Rust 原始碼機械抽出的內嵌檔，測試每次直接讀 Rust 原始碼逐位元組比對（`setup.rs`、`agent_md.rs`、`kill_guard.rs`）；改 Rust 那邊要一併更新 `assets/` 或常數。

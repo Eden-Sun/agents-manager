@@ -311,14 +311,14 @@ func TestLocalScanRejectsSymlinkedDirsRootsAndFilesAndHardlinks(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, ok := run(rootAlias); ok {
-		t.Fatal("root symlink must be rejected")
+		t.Fatal("symlinked config dir must be refused (claude_child_tail.py opens every component with O_NOFOLLOW)")
 	}
 	ancestor := filepath.Join(dir, "ancestor-alias")
 	if err := os.Symlink(dir, ancestor); err != nil {
 		t.Fatal(err)
 	}
 	if _, ok := run(filepath.Join(ancestor, "good")); ok {
-		t.Fatal("earlier root component symlink must be rejected")
+		t.Fatal("an ancestor symlink above the config dir must be refused")
 	}
 	transcript := filepath.Join(good, "projects", "-cwd", claudeSID+".jsonl")
 	if err := os.Remove(transcript); err != nil {
@@ -376,7 +376,71 @@ func TestRecordedPathSelectsExactWorktreeFileAndSymlinkedRootIsRefused(t *testin
 	}
 	aliasB := filepath.Join(alias, "projects", "-b", claudeSID+".jsonl")
 	if _, _, ok, _ := ClaudeTail(ctx, site, []string{alias}, claudeSID, aliasB); ok {
-		t.Fatal("reader must reject a symlinked root")
+		t.Fatal("symlinked config dir must be refused, also for the recorded path")
+	}
+}
+
+func TestSymlinkedConfigDirIsRefusedLikeTheRustScript(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	real := filepath.Join(dir, "real-cfg")
+	cwrite(t, filepath.Join(real, "projects", "-a", claudeSID+".jsonl"), "SYM-OK")
+	alias := filepath.Join(dir, "cfg-link")
+	if err := os.Symlink(real, alias); err != nil {
+		t.Fatal(err)
+	}
+	site := Site{Host: "local", Files: localfs.New()}
+	if _, _, ok, err := ClaudeTail(ctx, site, []string{alias}, claudeSID, ""); err != nil || ok {
+		t.Fatalf("scan through symlinked config dir must be refused: %v %v", ok, err)
+	}
+	recorded := filepath.Join(alias, "projects", "-a", claudeSID+".jsonl")
+	if _, _, ok, err := ClaudeTail(ctx, site, []string{alias}, claudeSID, recorded); err != nil || ok {
+		t.Fatalf("recorded path through symlinked config dir must be refused: %v %v", ok, err)
+	}
+	if p, body, ok, err := ClaudeTail(ctx, site, []string{real}, claudeSID, ""); err != nil || !ok || body != "SYM-OK" || p != filepath.Join(real, "projects", "-a", claudeSID+".jsonl") {
+		t.Fatalf("the real config dir still reads: %q %q %v %v", p, body, ok, err)
+	}
+}
+
+func TestSymlinkEscapingTheProjectsRootIsRefused(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	root := filepath.Join(dir, "cfg")
+	outside := filepath.Join(dir, "outside")
+	cwrite(t, filepath.Join(outside, "-x", claudeSID+".jsonl"), "OUTSIDE")
+	if err := os.MkdirAll(filepath.Join(root, "projects"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(root, "projects", "-dir")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(root, "projects", "-f"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(outside, "-x", claudeSID+".jsonl"), filepath.Join(root, "projects", "-f", claudeSID+".jsonl")); err != nil {
+		t.Fatal(err)
+	}
+	site := Site{Host: "local", Files: localfs.New()}
+	if _, _, ok, _ := ClaudeTail(ctx, site, []string{root}, claudeSID, ""); ok {
+		t.Fatal("scan must not follow a symlinked project dir or file out of the root")
+	}
+	for _, rec := range []string{
+		filepath.Join(root, "projects", "-dir", claudeSID+".jsonl"),
+		filepath.Join(root, "projects", "-f", claudeSID+".jsonl"),
+	} {
+		if _, _, ok, _ := ClaudeTail(ctx, site, []string{root}, claudeSID, rec); ok {
+			t.Fatalf("recorded path escaping the root must be refused: %s", rec)
+		}
+	}
+	projAlias := filepath.Join(dir, "cfg2")
+	if err := os.MkdirAll(projAlias, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(projAlias, "projects")); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, ok, _ := ClaudeTail(ctx, site, []string{projAlias}, claudeSID, ""); ok {
+		t.Fatal("a symlinked projects dir must be refused")
 	}
 }
 

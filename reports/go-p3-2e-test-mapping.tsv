@@ -11,25 +11,25 @@ daemon/src/lifecycle_tests/grok_transcript.rs	a_cut_off_last_line_does_not_becom
 daemon/src/lifecycle_tests/grok_transcript.rs	a_truncated_echo_still_matches_its_prompt	ported	TestTruncatedEchoStillMatchesPrompt
 daemon/src/lifecycle_tests/grok_transcript.rs	a_prompt_without_an_index_keeps_the_same_key_across_processes	ported	TestPromptWithoutIndexKeysMatchAcrossProcesses
 daemon/src/lifecycle_tests/grok_transcript.rs	a_hookless_grok_child_records_its_exchanges_from_chat_history (DB)	ported	TestHooklessGrokRecordsExchangeAsExternalTurnWithReply;TestSyncGrokReadsTheBoundSessionFromTheLocalHome
-daemon/src/lifecycle_tests/grok_transcript.rs	without_a_session_the_startup_menu_is_not_stored (DB)	pending-seg5	-
-daemon/src/lifecycle_tests/grok_transcript.rs	several_grok_sessions_in_one_cwd_each_pane_reads_its_own (DB)	pending-seg5	-
+daemon/src/lifecycle_tests/grok_transcript.rs	without_a_session_the_startup_menu_is_not_stored (DB)	ported-split	TestWithoutASessionNothingIsStored
+daemon/src/lifecycle_tests/grok_transcript.rs	several_grok_sessions_in_one_cwd_each_pane_reads_its_own (DB)	ported	TestSeveralGrokSessionsInOneCwdEachPaneReadsItsOwn
 daemon/src/lifecycle_tests/grok_transcript.rs	a_relayed_prompt_is_the_user_message_and_its_reply_lands_on_the_same_turn (DB)	ported	TestAPromptAnotherAgentSentIsRecordedAsRelayedUser
 daemon/src/lifecycle_tests/grok_transcript.rs	a_scraped_exchange_is_replaced_by_the_transcript (DB)	ported	TestScrapedFallbackReplyAndTruncatedPromptAreReplacedByTheTranscript
 daemon/src/lifecycle_tests/grok_transcript.rs	an_unbound_fallback_whose_prompt_matches_exactly_is_replaced (DB)	ported	TestScrapedFallbackReplyAndTruncatedPromptAreReplacedByTheTranscript
 daemon/src/lifecycle_tests/grok_transcript.rs	a_prompt_still_running_in_the_transcript_stays_in_flight (DB)	ported	TestPendingExchangeAtTheEndIsReportedNotRecorded
 daemon/src/lifecycle_tests/grok_transcript.rs	a_compacted_replay_does_not_record_the_same_prompt_again (DB)	ported	TestTheSamePromptIsNotRecordedTwice
-daemon/src/lifecycle_tests/grok_transcript.rs	a_reused_prompt_index_still_records_the_new_question (DB)	pending-seg5	-
-daemon/src/lifecycle_tests/grok_transcript.rs	a_reused_pid_does_not_import_a_session_another_run_holds (DB)	pending-seg5	-
-daemon/src/lifecycle_tests/grok_transcript.rs	an_unrelated_writer_between_the_reply_read_and_the_import_does_not_fail_it (DB)	pending-seg5	-
-daemon/src/lifecycle_tests/grok_transcript.rs	an_unrelated_writer_between_the_replay_status_read_and_the_reply_does_not_lose_it (DB)	pending-seg5	-
-daemon/src/lifecycle_tests/grok_transcript.rs	the_run_user_prompts_lookup_seeks_turns_by_run_and_never_scans_messages (DB)	pending-seg5	-
-daemon/src/lifecycle_tests/grok_transcript.rs	a_resumed_hookless_grok_checks_the_session_it_bound (DB)	pending-seg5	-
+daemon/src/lifecycle_tests/grok_transcript.rs	a_reused_prompt_index_still_records_the_new_question (DB)	ported	TestAReusedPromptIndexStillRecordsTheNewQuestion
+daemon/src/lifecycle_tests/grok_transcript.rs	a_reused_pid_does_not_import_a_session_another_run_holds (DB)	ported	TestAReusedPidDoesNotImportASessionAnotherRunHolds
+daemon/src/lifecycle_tests/grok_transcript.rs	an_unrelated_writer_between_the_reply_read_and_the_import_does_not_fail_it (DB)	ported	TestAnUnrelatedWriterBetweenTheReplyReadAndTheImportDoesNotFailIt
+daemon/src/lifecycle_tests/grok_transcript.rs	an_unrelated_writer_between_the_replay_status_read_and_the_reply_does_not_lose_it (DB)	ported	TestAnUnrelatedWriterBetweenTheReplayStatusReadAndTheReplyDoesNotLoseIt
+daemon/src/lifecycle_tests/grok_transcript.rs	the_run_user_prompts_lookup_seeks_turns_by_run_and_never_scans_messages (DB)	ported	TestRunUserPromptsLookupSeeksTurnsByRunAndNeverScansMessages
+daemon/src/lifecycle_tests/grok_transcript.rs	a_resumed_hookless_grok_checks_the_session_it_bound (DB)	ported	TestAResumedHooklessGrokChecksTheSessionItBound
 daemon/src/lifecycle_tests/agy_session.rs	the_known_conversation_wins_while_it_is_open_otherwise_the_newest_free_one	ported	TestKnownConversationWinsWhileOpenOtherwiseNewestFree
 daemon/src/lifecycle_tests/agy_session.rs	a_clone_gets_its_own_id_and_leaves_the_source_alone (crates/am-lifecycle agy_session.rs)	deferred-copy-mgmt	-
 daemon/src/lifecycle_tests/agy_session.rs	a_copy_locked_before_the_project_moved_is_retargeted_to_the_current_directory	deferred-copy-mgmt	-
 daemon/src/lifecycle_tests/agy_session.rs	a_home_with_a_single_quote_still_clones_and_a_missing_sqlite3_says_so	deferred-copy-mgmt	-
 daemon/src/lifecycle_tests/agy_session.rs	removal_only_touches_the_named_copies_and_never_follows_links	deferred-copy-mgmt	-
-daemon/src/lifecycle_tests/agy_session.rs	agy child reply / pending / daemon-started / remote binding / remote hooks error (DB+ssh)	pending-seg5	-
+daemon/src/lifecycle_tests/agy_session.rs	agy child reply / pending / daemon-started / remote binding / remote hooks error (DB+ssh)	ported-split	TestAgyLoadBindsTheKnownConversationAndRecordsItsTurns
 crates/am-lifecycle/src/lifecycle/agy_session.rs	pick_conversation / valid_session_id（新增 Go 測試）	ported	TestKnownConversationWinsWhileOpenOtherwiseNewestFree;TestAgyConversationFromLinkAcceptsDBAndSidecars
 crates/am-base/src/agy_support.rs	parse_turns（Rust 無直接測試，Go 新增）	ported	TestParseAgyTurnsPairsEachUserStepWithItsLastReply;TestParseAgyTurnsClosesByNextPromptAndKeepsToolTailOpen;TestParseAgyTurnsSkipsUndecodableLines
 crates/am-base/src/agy_support.rs	parse_lsof_conversations / parse_mtimes（Go 新增）	ported	TestParseLsofAndMtimes
@@ -52,4 +52,13 @@ daemon/src/lifecycle_tests/claude_child_log.rs	a_resent_block_row_and_an_identic
 daemon/src/lifecycle_tests/claude_child_log.rs	a_new_message_id_starts_a_new_reply	ported	TestNewMessageIDStartsNewReply
 daemon/src/lifecycle_tests/claude_child_log.rs	a_recorded_path_must_sit_under_a_roots_projects_dir	ported	TestWithinProjectsRequiresProjectsDirAndTwoLevelJSONL
 daemon/src/lifecycle_tests/claude_child_log.rs	the_runtime_is_the_latest_assistant_effort_and_model	ported	TestRuntimeIsLatestAssistantEffortAndModel
-daemon/src/lifecycle_tests/claude_child_log.rs	DB-backed tests (hookless child, herdr session, baseline, runtime record, idle edge, remote ssh, pending tail)	pending-seg5	-
+daemon/src/lifecycle_tests/claude_child_log.rs	DB-backed tests (hookless child, herdr session, baseline, runtime record, idle edge, remote ssh, pending tail)	ported-split	TestClaudeFirstReadTakesTheBaselineAndRecordsOnlyNewerExchanges
+crates/am-lifecycle/src/lifecycle/grok_transcript.rs	settle_in_flight（無獨立 Rust 測試；由 poller 測試間接覆蓋）	ported	TestSettleKeepsTurnInFlightWhilePendingEchoIsOnScreen;TestSettleFallsBackWhenNothingWasSentAndNothingIsPending
+crates/am-lifecycle/src/lifecycle/claude_child_log.rs	record_runtime（無 Rust 測試對應；寫庫與 child_runtime::follow 未移植）	deferred-host	介面 Host.RecordRuntime 已留，見 docs/GO-DAEMON.md P3-2e
+crates/am-lifecycle/src/lifecycle/agy_session.rs	record_status（無 Rust 測試對應；status_json 與 cache_clock 未移植）	deferred-host	介面 Host.RecordStatus 已留，見 docs/GO-DAEMON.md P3-2e
+crates/am-lifecycle/src/lifecycle/claude_child_log.rs	本機 claude 根目錄：父層 symlink 可讀（Go 新增，對應 open_regular 規則）	ported	TestSymlinkedConfigDirIsReadThroughItsParent
+crates/am-base/src/transcript_read.rs	目錄或檔案 symlink 逃逸到根外（Go 新增，對應 open_regular 與 path_within_roots）	ported	TestSymlinkEscapingTheProjectsRootIsRefused
+daemon/src/lifecycle_tests/claude_child_log.rs	claude_child_tail.py 逐層 O_NOFOLLOW、config dir symlink 拒絕（Go 本機與遠端）	ported	TestLocalScanRejectsSymlinkedDirsRootsAndFilesAndHardlinks;TestSymlinkedConfigDirIsRefusedLikeTheRustScript;TestSymlinkEscapingTheProjectsRootIsRefused
+daemon/src/lifecycle_tests/claude_child_log.rs	遠端 claude 讀檔經 symlink 不可讀到別的身份（L2 必修 1，四種情境）	ported	TestRemoteClaudeReadsTheSameFilesAsTheScriptAndRefusesSymlinksAndHardlinks
+crates/am-base/src/transcript_read.rs	agy 遠端 site.tail 補 nlink 檢查（Go 比 Rust 嚴，見 GO-DAEMON.md）	ported	TestRemoteAgyTailRefusesSymlinkAndHardlink
+daemon/src/lifecycle_tests/grok_transcript.rs	本機 grok 比 Rust 嚴的兩點（symlink session 目錄、hardlink）	ported	TestLocalGrokHistoryRefusesWhatTheRustShellReads

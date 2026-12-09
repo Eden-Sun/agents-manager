@@ -2,10 +2,10 @@ package transcript
 
 import (
 	"context"
-	"fmt"
 	"path"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"unicode"
 
@@ -337,27 +337,41 @@ func recordedUnder(root, sid, recorded string) (string, bool) {
 	return recorded, true
 }
 
-func plainChain(ctx context.Context, files ports.LocalFS, root string) bool {
-	cur := ""
-	for _, c := range splitComponents(root) {
-		if c == ".." {
-			return false
-		}
-		cur += "/" + c
-		info, err := files.Lstat(ctx, cur)
-		if err != nil || !info.IsDir() {
-			return false
-		}
-	}
-	return strings.HasPrefix(root, "/")
+func projectsDir(root string) string {
+	return strings.TrimRight(root, "/") + "/projects"
 }
 
-func plainRoots(ctx context.Context, files ports.LocalFS, roots []string) []string {
+func normalizeRoots(roots []string) []string {
 	var out []string
 	for _, r := range roots {
-		if plainChain(ctx, files, r) {
-			out = append(out, r)
+		if !strings.HasPrefix(r, "/") || slices.Contains(splitComponents(r), "..") {
+			continue
 		}
+		out = append(out, path.Clean(r))
+	}
+	return out
+}
+
+func localClaudeRoots(ctx context.Context, files ports.LocalFS, roots []string) []string {
+	var out []string
+	for _, r := range roots {
+		cur := ""
+		ok := true
+		for _, c := range splitComponents(r) {
+			cur += "/" + c
+			info, err := files.Lstat(ctx, cur)
+			if err != nil || !info.IsDir() {
+				ok = false
+				break
+			}
+		}
+		if !ok {
+			continue
+		}
+		if info, err := files.Lstat(ctx, projectsDir(r)); err != nil || !info.IsDir() {
+			continue
+		}
+		out = append(out, r)
 	}
 	return out
 }
@@ -366,45 +380,40 @@ func ClaudeTail(ctx context.Context, site Site, roots []string, sid, recorded st
 	if !ValidSessionID(sid) {
 		return "", "", false, nil
 	}
-	if site.IsLocal() {
-		roots = plainRoots(ctx, site.Files, roots)
+	roots = normalizeRoots(roots)
+	if !site.IsLocal() {
+		return claudeRemoteTail(ctx, site, roots, sid, recorded)
 	}
+	roots = localClaudeRoots(ctx, site.Files, roots)
 	if recorded != "" {
 		for _, root := range roots {
 			p, ok := recordedUnder(root, sid, recorded)
 			if !ok {
 				continue
 			}
-			if site.IsLocal() && !transcriptread.PathWithinRoots(ctx, site.Files, p, []string{root}) {
+			if !transcriptread.PathWithinRoots(ctx, site.Files, p, []string{projectsDir(root)}) {
 				continue
 			}
-			if body, found, err := claudeReadOne(ctx, site, p); err != nil {
-				return "", "", false, err
-			} else if found {
+			if body, found := site.Tail(ctx, p, MaxReadBytes); found {
 				return p, body, true, nil
 			}
 		}
 		return "", "", false, nil
 	}
-	if site.IsLocal() {
-		return claudeScanLocal(ctx, site, roots, sid)
-	}
-	return claudeScanRemote(ctx, site, roots, sid)
+	return claudeScanLocal(ctx, site, roots, sid)
 }
 
-func claudeReadOne(ctx context.Context, site Site, p string) (string, bool, error) {
-	if site.IsLocal() {
-		body, ok := site.Tail(ctx, p, MaxReadBytes)
-		return body, ok, nil
+func claudeRemoteTail(ctx context.Context, site Site, roots []string, sid, recorded string) (string, string, bool, error) {
+	args := []string{hosts.SHQuote(claudeTailPy), hosts.SHQuote(sid), strconv.FormatInt(MaxReadBytes, 10), hosts.SHQuote(claudeLogMark), hosts.SHQuote(recorded)}
+	for _, r := range roots {
+		args = append(args, hosts.SHQuote(r))
 	}
-	f := hosts.SHQuote(p)
-	script := fmt.Sprintf("if [ -f %s ] && [ ! -L %s ] && [ -n \"$(find %s -maxdepth 0 -type f -links 1 2>/dev/null)\" ]; then printf '%%s\\n' '%s'; printf '%%s\\n' %s; tail -c %d %s; fi; :", f, f, f, claudeLogMark, f, MaxReadBytes, f)
-	out, err := site.Shell(ctx, script)
+	out, err := site.Shell(ctx, "python3 -I -c "+strings.Join(args, " ")+" 2>/dev/null; :")
 	if err != nil {
-		return "", false, err
+		return "", "", false, err
 	}
-	_, body, ok := splitClaudeOut(out)
-	return body, ok, nil
+	p, body, ok := splitClaudeOut(out)
+	return p, body, ok, nil
 }
 
 func splitClaudeOut(out string) (string, string, bool) {
@@ -442,7 +451,7 @@ func claudeScanLocal(ctx context.Context, site Site, roots []string, sid string)
 			if err != nil || !info.Mode().IsRegular() {
 				continue
 			}
-			if !transcriptread.PathWithinRoots(ctx, site.Files, p, roots) {
+			if !transcriptread.PathWithinRoots(ctx, site.Files, p, []string{projectsDir(root)}) {
 				continue
 			}
 			body, ok := site.Tail(ctx, p, MaxReadBytes)
@@ -461,21 +470,4 @@ func claudeScanLocal(ctx context.Context, site Site, roots []string, sid string)
 		return "", "", false, nil
 	}
 	return matches[0], bodies[0], true, nil
-}
-
-func claudeScanRemote(ctx context.Context, site Site, roots []string, sid string) (string, string, bool, error) {
-	var list []string
-	for _, r := range roots {
-		list = append(list, hosts.SHQuote(r))
-	}
-	script := fmt.Sprintf(
-		"c=0; p=; for r in %s; do for d in \"$r\"/projects/*; do [ -d \"$d\" ] && [ ! -L \"$d\" ] || continue; f=\"$d/%s.jsonl\"; [ -f \"$f\" ] && [ ! -L \"$f\" ] && [ -n \"$(find \"$f\" -maxdepth 0 -type f -links 1 2>/dev/null)\" ] || continue; c=$((c+1)); p=\"$f\"; done; done; if [ \"$c\" = 1 ]; then printf '%%s\\n' '%s'; printf '%%s\\n' \"$p\"; tail -c %d \"$p\"; fi; :",
-		strings.Join(list, " "), sid, claudeLogMark, MaxReadBytes,
-	)
-	out, err := site.Shell(ctx, script)
-	if err != nil {
-		return "", "", false, err
-	}
-	p, body, ok := splitClaudeOut(out)
-	return p, body, ok, nil
 }

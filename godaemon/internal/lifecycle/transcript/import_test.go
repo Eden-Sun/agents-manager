@@ -19,18 +19,62 @@ type fakeSink struct {
 	msgs    []string
 	turns   []string
 	resumes int
+	store   *db.CoreStore
 }
 
 func (f *fakeSink) MessageAdded(_ context.Context, _ string, id string) { f.msgs = append(f.msgs, id) }
 func (f *fakeSink) TurnUpdated(_ context.Context, id string)            { f.turns = append(f.turns, id) }
-func (f *fakeSink) ConsumeResume(context.Context, BotRow, RunRow, string) error {
+func (f *fakeSink) ConsumeResume(ctx context.Context, bot BotRow, run RunRow, sid string) error {
 	f.resumes++
-	return nil
+	if f.store == nil {
+		return nil
+	}
+	return f.store.Write(ctx, func(q db.CoreConn) error {
+		_, err := ConsumeResume(ctx, q, bot, run, sid)
+		return err
+	})
 }
+
+type fakeHost struct {
+	*fakeSink
+	site    Site
+	home    string
+	pids    map[string][]int32
+	echo    []string
+	runtime int
+	status  int
+}
+
+func (h *fakeHost) SiteFor(context.Context, BotRow, RunRow) (Site, bool, error) {
+	return h.site, true, nil
+}
+
+func (h *fakeHost) GrokHome(context.Context, BotRow) (string, error) { return h.home, nil }
+
+func (h *fakeHost) AgyHome(context.Context, BotRow, RunRow) (string, bool, error) {
+	return h.home, true, nil
+}
+
+func (h *fakeHost) ClaudeRoots(context.Context, BotRow, RunRow) ([]string, error) {
+	return nil, nil
+}
+
+func (h *fakeHost) HerdrSession(context.Context, RunRow) (string, bool) { return "", false }
+
+func (h *fakeHost) PanePIDs(_ context.Context, run RunRow) ([]int32, error) {
+	return h.pids[run.ID], nil
+}
+
+func (h *fakeHost) EchoTexts(context.Context, string) ([]string, error) { return h.echo, nil }
+
+func (h *fakeHost) RecordRuntime(context.Context, BotRow, RunRow, string) { h.runtime++ }
+
+func (h *fakeHost) RecordStatus(context.Context, BotRow, RunRow, string) { h.status++ }
 
 type grokFixture struct {
 	env    Env
 	sink   *fakeSink
+	host   *fakeHost
 	store  *db.CoreStore
 	botID  string
 	convID string
@@ -42,9 +86,10 @@ func newGrokFixture(t *testing.T, cwd *string) grokFixture {
 	store, _ := testdb.ShadowStore(t, "")
 	ctx := context.Background()
 	clock := portstest.NewFakeClock(1_700_000_000_000)
-	sink := &fakeSink{}
-	env := Env{Store: store, Relay: agentrelay.New(clock), Sink: sink}
-	f := grokFixture{env: env, sink: sink, store: store, botID: "b1", convID: "c1", runID: "r1"}
+	sink := &fakeSink{store: store}
+	host := &fakeHost{fakeSink: sink}
+	env := Env{Store: store, Relay: agentrelay.New(clock), H: host}
+	f := grokFixture{env: env, sink: sink, host: host, store: store, botID: "b1", convID: "c1", runID: "r1"}
 	err := store.Write(ctx, func(q db.CoreConn) error {
 		if err := db.Insert(ctx, q, &db.Project{ID: "p1", Path: "/w", Label: "w", Host: "local", CreatedAt: "t0", Mode: "parent_child", ExecutorPoolJSON: "{}", RolePolicyJSON: "{}", ExecutorGrantsJSON: "[]", SpecialistDispatch: 1}); err != nil {
 			return err
@@ -130,7 +175,7 @@ func (f grokFixture) sync(t *testing.T, sid string, ex ...Exchange) Synced {
 	if err != nil || !ok {
 		t.Fatalf("load run: %v %v", ok, err)
 	}
-	got, err := f.env.syncExchanges(context.Background(), bot, run, "local", sid, ex)
+	got, err := f.env.syncExchanges(context.Background(), bot, run, "local", sid, ex, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -252,8 +297,9 @@ func TestSyncGrokReadsTheBoundSessionFromTheLocalHome(t *testing.T) {
 		t.Fatal(err)
 	}
 	site := Site{Host: "local", Files: localfs.New(), Exec: fakeExec{}}
-	none := func(context.Context, RunRow) ([]int32, error) { return nil, nil }
-	got, err := f.env.SyncGrok(context.Background(), f.runID, site, home, none)
+	f.host.site = site
+	f.host.home = home
+	got, err := f.env.Sync(context.Background(), f.runID)
 	if err != nil {
 		t.Fatal(err)
 	}

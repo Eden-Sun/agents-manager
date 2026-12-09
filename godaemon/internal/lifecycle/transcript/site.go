@@ -56,7 +56,7 @@ func (s Site) Tail(ctx context.Context, path string, max int64) (string, bool) {
 		return transcriptread.ReadTail(ctx, s.Files, path, max)
 	}
 	f := hosts.SHQuote(path)
-	out, err := s.script(ctx, fmt.Sprintf("if [ -f %s ] && [ ! -L %s ]; then tail -c %d %s; fi; :", f, f, max, f))
+	out, err := s.script(ctx, fmt.Sprintf("if [ -f %s ] && [ ! -L %s ] && [ -n \"$(find %s -maxdepth 0 -type f -links 1 2>/dev/null)\" ]; then tail -c %d %s; fi; :", f, f, f, max, f))
 	if err != nil || out == "" {
 		return "", false
 	}

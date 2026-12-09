@@ -31,6 +31,7 @@ type RunRow struct {
 	StartedAt            string
 	RuntimeIdentity      *string
 	TranscriptBaselineAt *string
+	ResumeSessionID      *string
 }
 
 type BotRow struct {
@@ -59,9 +60,9 @@ type TurnRow struct {
 func RunByID(ctx context.Context, q db.CoreConn, id string) (RunRow, bool, error) {
 	var r RunRow
 	ok, err := queryOne(ctx, q, `SELECT id, bot_id, state, adopted, pane_id, agent_name, herdr_session, native_session_id,
-		transcript_path, started_at, runtime_identity, transcript_baseline_at FROM runs WHERE id = ?`, []any{id},
+		transcript_path, started_at, runtime_identity, transcript_baseline_at, resume_session_id FROM runs WHERE id = ?`, []any{id},
 		&r.ID, &r.BotID, &r.State, &r.Adopted, &r.PaneID, &r.AgentName, &r.HerdrSession, &r.NativeSessionID,
-		&r.TranscriptPath, &r.StartedAt, &r.RuntimeIdentity, &r.TranscriptBaselineAt)
+		&r.TranscriptPath, &r.StartedAt, &r.RuntimeIdentity, &r.TranscriptBaselineAt, &r.ResumeSessionID)
 	return r, ok, err
 }
 

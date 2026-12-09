@@ -12,17 +12,21 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 )
 
-type Sink interface {
-	MessageAdded(ctx context.Context, botID string, messageID string)
-	TurnUpdated(ctx context.Context, turnID string)
-	ConsumeResume(ctx context.Context, bot BotRow, run RunRow, sessionID string) error
-}
-
 type Env struct {
 	Store *db.CoreStore
 	Relay *agentrelay.Store
-	Sink  Sink
+	H     Host
+	Hook  func(point, turnID string)
 }
+
+func (e Env) hookAt(point, turnID string) {
+	if e.Hook != nil {
+		e.Hook(point, turnID)
+	}
+}
+
+const runUserPromptsSQL = `SELECT t.id, m.content FROM turns t JOIN messages m ON m.turn_id = t.id
+		WHERE t.run_id = ? AND m.role = 'user' ORDER BY m.created_at, m.rowid`
 
 var errSkip = errors.New("transcript import skipped")
 
@@ -56,9 +60,9 @@ func (e Env) importExchange(ctx context.Context, bot BotRow, run RunRow, host, s
 		return false, err
 	}
 	for _, id := range added {
-		e.Sink.MessageAdded(ctx, bot.ID, id)
+		e.H.MessageAdded(ctx, bot.ID, id)
 	}
-	e.Sink.TurnUpdated(ctx, turnID)
+	e.H.TurnUpdated(ctx, turnID)
 	return true, nil
 }
 
@@ -90,6 +94,7 @@ func (e Env) importTx(ctx context.Context, q db.CoreConn, conv string, run RunRo
 		if err != nil {
 			return nil, "", err
 		}
+		e.hookAt("grok_transcript_after_replay_status_read", p.turnID)
 		if status == "in_flight" {
 			if _, err := turnctl.SetStatusOn(ctx, q, p.turnID, "in_flight", "completed", "grok chat_history.jsonl"); err != nil {
 				return nil, "", err
@@ -160,6 +165,7 @@ func (e Env) importTx(ctx context.Context, q db.CoreConn, conv string, run RunRo
 			if err != nil {
 				return nil, "", err
 			}
+			e.hookAt("grok_transcript_after_reply_read", t.ID)
 			switch {
 			case len(replies) == 0:
 				id, err := insertAssistant(ctx, q, conv, t.ID, *ex.Reply)
@@ -255,8 +261,7 @@ type priorPrompt struct {
 }
 
 func runUserPrompts(ctx context.Context, q db.CoreConn, runID string) ([]priorPrompt, error) {
-	rows, err := q.QueryContext(ctx, `SELECT t.id, m.content FROM turns t JOIN messages m ON m.turn_id = t.id
-		WHERE t.run_id = ? AND m.role = 'user' ORDER BY m.created_at, m.rowid`, runID)
+	rows, err := q.QueryContext(ctx, runUserPromptsSQL, runID)
 	if err != nil {
 		return nil, err
 	}
