@@ -1,6 +1,8 @@
 package pricing
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -301,5 +303,268 @@ func TestOneHourBotsMayCarryThe1hCacheControlAndReserveAtThe1hWriteRate(t *testi
 	other := envelopeOf(t, quoteOpts(config.APIBotModel, false, 1024, true), map[string]any{"c": map[string]any{"cache_control": map[string]any{"type": "ephemeral", "ttl": "2h"}}}, messages)
 	if _, err := (DirectGlobal{}).Reserve(other); err == nil {
 		t.Fatal("an unknown TTL must be refused")
+	}
+}
+
+func TestLongSessionReserveIsMuchLowerThanTheLegacyFormula(t *testing.T) {
+	now := int64(1_700_000_000_000)
+	d := DirectGlobal{Now: func() int64 { return now }}
+	messages := []core.Message{
+		{Role: "user", Content: strings.Repeat("x", 60_000)},
+		{Role: "assistant", Content: "reply"},
+		{Role: "user", Content: "next question"},
+	}
+	env := envelopeOf(t, quoteOpts(config.APIBotModel, false, 1024, false), "system", messages)
+	bound := boundOf(t, env)
+	if bound <= 60_000 {
+		t.Fatalf("bound %d", bound)
+	}
+	prev := usageResponse(t, `{"input_tokens":1000,"cache_read_input_tokens":59000,"cache_creation_input_tokens":0,"output_tokens":100,"speed":"standard","effort":"high","completed_at_ms":`+itoa(now)+`}`)
+	env = env.WithPreviousResponse(&prev)
+	legacy := (bound*50 + 1024*200 + 9) / 10
+	q, err := d.Reserve(env)
+	if err != nil || q.ReservedMicrousd >= legacy/2 {
+		t.Fatalf("reserve %d should be far below legacy %d (%v)", q.ReservedMicrousd, legacy, err)
+	}
+	actual := usageResponse(t, `{"input_tokens":500,"cache_read_input_tokens":60000,"cache_creation_input_tokens":500,"output_tokens":200,"speed":"standard","service_tier":"standard","inference_geo":"global"}`)
+	settled, err := d.Settle(env, actual)
+	if err != nil || settled.EstimatedMicrousd >= q.ReservedMicrousd {
+		t.Fatalf("settle %v %v", settled, err)
+	}
+}
+
+func TestCompactionUsageShapeIsAcceptedBySettleAndFallsBackToFirstTurnReserve(t *testing.T) {
+	env := fixtureEnvelope(t, false, "fixture")
+	legacy := (boundOf(t, env)*50 + 1024*200 + 9) / 10
+	compact := usageResponse(t, `{"input_tokens":100,"output_tokens":50,"speed":"standard","cache_creation_input_tokens":0,"cache_read_input_tokens":0,"service_tier":"standard","inference_geo":"global","iterations":[{"type":"compaction","input_tokens":4000,"cache_read_input_tokens":1000,"cache_creation_input_tokens":500,"output_tokens":300},{"type":"message","input_tokens":100,"output_tokens":50}]}`)
+	compact.Content = []any{
+		map[string]any{"type": "compaction", "content": "Summary of previous turns"},
+		map[string]any{"type": "text", "text": "Continuing after compaction"},
+	}
+	got, err := settleOf(env, compact)
+	if want := int64((14_000 + 160_000 + 2_000 + 25_000 + 60_000 + 9) / 10); err != nil || got != want {
+		t.Fatalf("settle %d want %d (%v)", got, want, err)
+	}
+	if got := reserveOf(t, env.WithPreviousResponse(&compact)); got != legacy {
+		t.Fatalf("a compacted previous response must fall back to the first-turn formula: %d want %d", got, legacy)
+	}
+}
+
+const realCompactionUsage = `{"cache_creation":{"ephemeral_1h_input_tokens":0,"ephemeral_5m_input_tokens":130581},"cache_creation_input_tokens":4332,"cache_read_input_tokens":20653,"input_tokens":2,"output_tokens":533,"inference_geo":"global","service_tier":"standard","speed":"standard","iterations":[{"type":"compaction","cache_creation_input_tokens":130581,"input_tokens":38,"output_tokens":8192},{"type":"message","cache_creation_input_tokens":4332,"cache_read_input_tokens":20653,"input_tokens":2,"output_tokens":533}]}`
+
+func fableCompactionOptions() core.Options {
+	o := quoteOpts(config.APIBotFableModel, false, 32000, false)
+	o.CompactAtInputTokens = 150_000
+	return o
+}
+
+func TestRealCompactionUsageWithMismatchedTopLevelBreakdownIsPricedFromIterations(t *testing.T) {
+	env := envelopeOf(t, fableCompactionOptions(), "s", []core.Message{{Role: "user", Content: strings.Repeat("x", 400_000)}})
+	resp := usageResponse(t, realCompactionUsage)
+	resp.Model = config.APIBotFableModel
+	q, err := DirectGlobal{}.Settle(env, resp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tenths := int64(38*80 + 130_581*100 + 8192*400 + 2*80 + 4332*100 + 20_653*2 + 533*400)
+	if q.EstimatedMicrousd != (tenths+9)/10 || q.EstimatedMicrousd < 1_600_000 || q.EstimatedMicrousd >= 1_800_000 {
+		t.Fatalf("estimated %d", q.EstimatedMicrousd)
+	}
+}
+
+func TestIterationEntriesAreEachValidated(t *testing.T) {
+	env := envelopeOf(t, fableCompactionOptions(), "s", []core.Message{{Role: "user", Content: strings.Repeat("x", 400_000)}})
+	for _, bad := range []string{
+		`{"type":"mystery","input_tokens":1,"output_tokens":1}`,
+		`{"type":"message","input_tokens":1}`,
+		`{"type":"message","input_tokens":1,"output_tokens":99999}`,
+		`{"type":"compaction","input_tokens":1,"output_tokens":1,"cache_creation_input_tokens":5,"cache_creation":{"ephemeral_5m_input_tokens":1}}`,
+	} {
+		raw := strings.Replace(realCompactionUsage, realCompactionUsage[strings.Index(realCompactionUsage, `"iterations":`):len(realCompactionUsage)-1], `"iterations":[`+bad+`]`, 1)
+		resp := usageResponse(t, raw)
+		resp.Model = config.APIBotFableModel
+		if _, err := (DirectGlobal{}).Settle(env, resp); err == nil {
+			t.Fatalf("%s must be refused", bad)
+		}
+	}
+}
+
+func TestOversizedTranscriptOver1MBytesWithCompactionIsPrunedAndQuoted(t *testing.T) {
+	var messages []core.Message
+	var oldBytes int
+	for i := 0; i < 15; i++ {
+		user := core.Message{Role: "user", Content: "old user prompt " + itoa(int64(i)) + ": " + strings.Repeat("A", 100_000)}
+		assistant := core.Message{Role: "assistant", Content: []any{
+			map[string]any{"type": "thinking", "thinking": "old thinking", "signature": "sig_" + itoa(int64(i))},
+			map[string]any{"type": "text", "text": "old reply " + itoa(int64(i)) + ": " + strings.Repeat("B", 5_000)},
+		}}
+		messages = append(messages, user, assistant)
+		for _, m := range []core.Message{user, assistant} {
+			raw, _ := serdejson.MarshalSorted(m.Content)
+			oldBytes += len(raw)
+		}
+	}
+	if oldBytes <= 1_500_000 {
+		t.Fatalf("old history %d bytes", oldBytes)
+	}
+	messages = append(messages,
+		core.Message{Role: "assistant", Content: []any{
+			map[string]any{"type": "thinking", "thinking": "pre-compact reasoning", "signature": "sig_pre"},
+			map[string]any{"type": "compaction", "content": "Summary of 15 rounds of conversation"},
+			map[string]any{"type": "thinking", "thinking": "post-compact reasoning", "signature": "sig_post"},
+			map[string]any{"type": "text", "text": "Ready for next instruction."},
+		}},
+		core.Message{Role: "user", Content: "What should we do next?"},
+	)
+	env := envelopeOf(t, fableCompactionOptions(), "system", messages)
+	if bound := boundOf(t, env); bound >= 50_000 {
+		t.Fatalf("pruned bound %d", bound)
+	}
+	if q, err := (DirectGlobal{}).Reserve(env); err != nil || q.ReservedMicrousd <= 0 {
+		t.Fatalf("%v %v", q, err)
+	}
+}
+
+func TestOpusCacheReadIsTwentyCentsPerMillionAndTheVersionMoved(t *testing.T) {
+	env := fixtureEnvelope(t, false, "fixture")
+	usage := usageResponse(t, `{"input_tokens":100,"output_tokens":10,"speed":"standard","cache_creation_input_tokens":0,"cache_read_input_tokens":1000,"service_tier":"standard","inference_geo":"global"}`)
+	if got, err := settleOf(env, usage); err != nil || got != 400+200+200 {
+		t.Fatalf("%d %v", got, err)
+	}
+	if q, _ := (DirectGlobal{}).Reserve(env); q.PricingVersion != "claude-opus-5-5-global-2026-11-14" {
+		t.Fatalf("version %s", q.PricingVersion)
+	}
+}
+
+func TestTheWireBodyCarriesTheRightCacheControlForEachTTL(t *testing.T) {
+	messages := []core.Message{{Role: "user", Content: "fixture"}}
+	five := envelopeOf(t, quoteOpts(config.APIBotModel, false, 1024, false), "fixture", messages)
+	hour := envelopeOf(t, quoteOpts(config.APIBotModel, false, 1024, true), "fixture", messages)
+	fiveWire, hourWire := string(five.Wire()), string(hour.Wire())
+	if !strings.Contains(fiveWire, `"cache_control":{"type":"ephemeral"}`) || strings.Contains(fiveWire, `"ttl"`) {
+		t.Fatalf("5m wire %s", fiveWire)
+	}
+	if !strings.Contains(hourWire, `"cache_control":{"ttl":"1h","type":"ephemeral"}`) {
+		t.Fatalf("1h wire %s", hourWire)
+	}
+	if b5, b1 := boundOf(t, five), boundOf(t, hour); b1 <= b5 || reserveOf(t, five) != (b5*50+1024*200+9)/10 {
+		t.Fatalf("bounds %d %d", b5, b1)
+	}
+}
+
+func TestServerToolUsePricingAndAuthorization(t *testing.T) {
+	opts := quoteOpts(config.APIBotModel, false, 1024, false)
+	messages := []core.Message{{Role: "user", Content: "search something"}}
+	unauth := envelopeOf(t, opts, "sys", messages)
+	prov := func(env *core.RequestEnvelope, resp core.Response) *string {
+		body, _ := env.Body()
+		return ClassifyUsageProblem(Request{Body: body, Messages: env.Messages(), Options: env.Options(), Speed: env.Speed()}, &resp)
+	}
+	mk := func(search, fetch int) core.Response {
+		return usageResponse(t, `{"input_tokens":10,"output_tokens":10,"speed":"standard","cache_creation_input_tokens":0,"cache_read_input_tokens":0,"server_tool_use":{"web_search_requests":`+itoa(int64(search))+`,"web_fetch_requests":`+itoa(int64(fetch))+`},"service_tier":"standard","inference_geo":"global"}`)
+	}
+	if _, err := settleOf(unauth, mk(1, 0)); err == nil {
+		t.Fatal("an unauthorized search must be refused")
+	}
+	if p := prov(unauth, mk(1, 0)); p == nil || !strings.Contains(*p, "未啟用 web_search") {
+		t.Fatalf("%v", p)
+	}
+	if _, err := settleOf(unauth, mk(0, 1)); err == nil {
+		t.Fatal("an unauthorized fetch must be refused")
+	}
+	if p := prov(unauth, mk(0, 1)); p == nil || !strings.Contains(*p, "未啟用 web_fetch") {
+		t.Fatalf("%v", p)
+	}
+	opts.WebSearch, opts.WebFetch = true, true
+	auth := envelopeOf(t, opts, "sys", messages)
+	resp := usageResponse(t, `{"input_tokens":100,"output_tokens":20,"speed":"standard","cache_creation_input_tokens":0,"cache_read_input_tokens":0,"server_tool_use":{"web_search_requests":3,"web_fetch_requests":2},"service_tier":"standard","inference_geo":"global"}`)
+	if got, err := settleOf(auth, resp); err != nil || got != 30_800 {
+		t.Fatalf("settle %d %v", got, err)
+	}
+	if prov(auth, resp) != nil {
+		t.Fatal("an authorized search is not a usage problem")
+	}
+}
+
+func TestFixturesRegression(t *testing.T) {
+	paths, err := filepath.Glob("testdata/real_*.json")
+	if err != nil || len(paths) < 2 {
+		t.Fatalf("fixtures %v %v", paths, err)
+	}
+	for _, path := range paths {
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		v, err := serdejson.DecodeAny(string(raw))
+		if err != nil {
+			t.Fatal(err)
+		}
+		fx := v.(map[string]any)
+		name, _ := fx["name"].(string)
+		expected, _ := fx["expected"].(string)
+		model, _ := fx["model"].(string)
+		ro, _ := fx["request_options"].(map[string]any)
+		str := func(k, d string) string {
+			if s, ok := ro[k].(string); ok {
+				return s
+			}
+			return d
+		}
+		num := func(k string, d uint32) uint32 {
+			if n, ok := asU64(ro[k]); ok {
+				return uint32(n)
+			}
+			return d
+		}
+		flag := func(k string) bool { b, _ := ro[k].(bool); return b }
+		opts := core.Options{
+			Model: str("model", model), Effort: str("effort", "high"), Fast: flag("fast"), MaxTokens: num("max_tokens", 32000),
+			CompactAtInputTokens: num("compact_at_input_tokens", 0), ClearToolUsesAtInputTokens: num("clear_tool_uses_at_input_tokens", 0),
+			ClearToolUsesKeep: num("clear_tool_uses_keep", 3), ClearToolUsesClearAtLeast: num("clear_tool_uses_clear_at_least", 5000),
+			CacheTTL1h: flag("cache_ttl_1h"), WebSearch: flag("web_search"), WebFetch: flag("web_fetch"),
+		}
+		rm := fx["response"].(map[string]any)
+		usage, _ := rm["usage"].(map[string]any)
+		content, _ := rm["content"].([]any)
+		resp := core.Response{ID: rm["id"].(string), Model: rm["model"].(string), Content: content, StopReason: rm["stop_reason"].(string), Usage: usage}
+		var messages []core.Message
+		if raw, ok := fx["request_messages"].([]any); ok {
+			for _, m := range raw {
+				mm := m.(map[string]any)
+				messages = append(messages, core.Message{Role: mm["role"].(string), Content: mm["content"]})
+			}
+		} else {
+			var maxIter uint64
+			if its, ok := usage["iterations"].([]any); ok {
+				for _, it := range its {
+					im, _ := it.(map[string]any)
+					maxIter = max(maxIter, u64Or0(im, "input_tokens")+u64Or0(im, "cache_read_input_tokens")+u64Or0(im, "cache_creation_input_tokens"))
+				}
+			}
+			top := u64Or0(usage, "input_tokens") + u64Or0(usage, "cache_read_input_tokens") + u64Or0(usage, "cache_creation_input_tokens")
+			messages = []core.Message{{Role: "user", Content: strings.Repeat("x", int(max(max(maxIter, top)*3, 100)))}}
+		}
+		env := envelopeOf(t, opts, "fixture system", messages)
+		_, quoteErr := DirectGlobal{}.Settle(env, resp)
+		body, _ := env.Body()
+		problem := ClassifyUsageProblem(Request{Body: body, Messages: env.Messages(), Options: env.Options(), Speed: env.Speed()}, &resp)
+		switch expected {
+		case "accepted":
+			if quoteErr != nil || problem != nil {
+				t.Fatalf("%s expected accepted: %v %v", name, quoteErr, problem)
+			}
+		case "rejected":
+			if quoteErr == nil && problem == nil {
+				t.Fatalf("%s expected rejected", name)
+			}
+			if sub, ok := fx["expected_reason_contains"].(string); ok {
+				if problem == nil || !strings.Contains(*problem, sub) {
+					t.Fatalf("%s expected reason containing %q, got %v", name, sub, problem)
+				}
+			}
+		default:
+			t.Fatalf("unknown expected outcome %q", expected)
+		}
 	}
 }

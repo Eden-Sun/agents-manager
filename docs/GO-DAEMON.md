@@ -1916,4 +1916,4 @@ Rust `daemon/src/lifecycle_tests/hookrecv/` 共 80 條：已轉譯 62、近似 7
 
 - `Send` 經 `Client.CompleteEncoded` 送 `core.RequestEnvelope` 的 wire；不是 Claude 的請求回 `CodeInvalidRequest`，不碰網路。
 - 與 Rust 的差異：endpoint 只收官方 HTTPS（Rust 的 loopback 測試分支不移植，`TestOnlyTheOfficialEndpointIsAcceptedByTheProvider` 取代 `test_build_refuses_all_non_loopback_endpoints`）；`settle` 與 Rust 一致，數字欄位必須是 `json.Number`（走 `serdejson.DecodeAny` 解出的回應）。
-- golden 請求位元組、hash、預留與結算（`provider_seam_test.go`）與 Rust 逐位元組相同；`anthropic` 套件沒有 redactguard 登錄（既有 4b 型別未登錄，不在本段），`Provider` 的 `String`／`GoString`／`LogValue` 只印標籤，有單測。
+- golden 請求位元組、hash、預留與結算（`provider_seam_test.go`）與 Rust 逐位元組相同；`anthropic` 套件已登錄 redactguard（`redaction_guard_test.go`）；`Client`、`MessagesRequest`、`ModelsClient`、`OneShotRequest`、`StreamAssembler`、`StreamError`、`Provider` 都有值接收者的 `String`／`GoString`／`LogValue`，只印長度與標籤，不印金鑰、prompt 或上游訊息。`pricing/testdata/real_*.json` 為 Rust `tests/fixtures/api_bot` 的副本。
