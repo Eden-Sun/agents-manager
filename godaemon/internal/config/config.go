@@ -27,6 +27,7 @@ type Config struct {
 	Hosts         []HostCfg        `toml:"hosts"`
 	ReleaseTriage ReleaseTriageCfg `toml:"release_triage"`
 	Judge         JudgeCfg         `toml:"judge"`
+	ClaudeAPI     ClaudeAPICfg     `toml:"claude_api"`
 	Agents        AgentsConfig     `toml:"agents"`
 	Codex         CodexCfg         `toml:"codex"`
 	Claude        ClaudeCfg        `toml:"claude"`
@@ -208,6 +209,7 @@ func (j JudgeCfg) ToPort() ports.JudgeConfig {
 
 func DefaultConfig() Config {
 	return Config{
+		ClaudeAPI: defaultClaudeAPICfg(),
 		Server: ServerCfg{
 			Listen:       defaultListen,
 			HerdrSession: defaultHerdrSession,

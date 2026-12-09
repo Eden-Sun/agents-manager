@@ -45,7 +45,7 @@ type ClaudeModelsAPI interface {
 
 type ClaudeKeySource interface {
 	ClaudeKeyFile(ctx context.Context) string
-	ReadKey(path string) (string, error)
+	ReadKey(ctx context.Context, path string) (string, error)
 }
 
 type ModelListSource interface {
@@ -247,8 +247,8 @@ func parseModelsPage(v any) (ModelsPage, error) {
 	return page, nil
 }
 
-func (s *NewModelsScanner) keyOrSkip(path string) (string, bool) {
-	key, err := s.Keys.ReadKey(path)
+func (s *NewModelsScanner) keyOrSkip(ctx context.Context, path string) (string, bool) {
+	key, err := s.Keys.ReadKey(ctx, path)
 	if err != nil {
 		s.keyMissing.Do(func() {
 			slog.Info("新模型掃描：沒有可用的 Anthropic 金鑰，略過 claude", "error", err.Error())
@@ -259,7 +259,7 @@ func (s *NewModelsScanner) keyOrSkip(path string) (string, bool) {
 }
 
 func (s *NewModelsScanner) fetchClaude(ctx context.Context) IDSet {
-	key, ok := s.keyOrSkip(s.Keys.ClaudeKeyFile(ctx))
+	key, ok := s.keyOrSkip(ctx, s.Keys.ClaudeKeyFile(ctx))
 	if !ok {
 		return nil
 	}

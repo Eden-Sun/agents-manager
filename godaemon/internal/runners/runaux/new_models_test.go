@@ -198,7 +198,7 @@ type fakeKeys struct {
 
 func (k *fakeKeys) ClaudeKeyFile(context.Context) string { return k.file }
 
-func (k *fakeKeys) ReadKey(path string) (string, error) {
+func (k *fakeKeys) ReadKey(_ context.Context, path string) (string, error) {
 	k.reads++
 	if k.err != nil {
 		return "", k.err
