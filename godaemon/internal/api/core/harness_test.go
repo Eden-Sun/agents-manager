@@ -3,9 +3,11 @@ package core
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -14,6 +16,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports/portstest"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/routes"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/relay"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/supervisor/store"
@@ -39,6 +42,7 @@ type env struct {
 	emits  *emitLog
 	reloc  *fakeRelocator
 	deputy *fakeDeputy
+	del    *fakeDelete
 }
 
 type emitLog struct {
@@ -82,8 +86,10 @@ func newEnv(t *testing.T) *env {
 	}
 	e := &env{t: t, ctx: context.Background(), store: s, conn: rw, live: live, path: shadow,
 		cfg: &fakeConfig{}, views: &fakeViews{}, hooks: &fakeHooks{}, emits: &emitLog{}, reloc: &fakeRelocator{}, deputy: &fakeDeputy{}}
+	e.del = &fakeDelete{e: e, purgeOK: true}
 	e.rt = &Runtime{Store: s, Emit: e.emits.emit, Config: e.cfg, Views: e.views, Projects: e.hooks, Relocator: e.reloc, Deputy: e.deputy,
-		ExpertGate: func(string) sync.Locker { return &sync.Mutex{} }}
+		ExpertGate: func(string) sync.Locker { return &sync.Mutex{} },
+		Locks:      portstest.NewFakeBotLock(), Guards: e.del, Intents: e.del, Lifecycle: e.del, Cleanup: e.del}
 	return e
 }
 
@@ -148,6 +154,8 @@ type fakeConfig struct {
 	created  []NewProjectCfg
 	patches  []ProjectPatch
 	restored []Relocation
+	deleted  []string
+	onDelete func(id string)
 	err      error
 }
 
@@ -176,6 +184,37 @@ func (f *fakeConfig) RestoreProjectPath(_ context.Context, _ string, r Relocatio
 	defer f.mu.Unlock()
 	f.restored = append(f.restored, r)
 	return nil
+}
+
+func (f *fakeConfig) DeleteProject(_ context.Context, id string, held map[string]bool) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.err != nil {
+		return f.err
+	}
+	f.deleted = append(f.deleted, "project:"+id)
+	if f.onDelete != nil {
+		f.onDelete(id)
+	}
+	return nil
+}
+
+func (f *fakeConfig) DeleteBot(_ context.Context, id string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.err != nil {
+		return f.err
+	}
+	f.deleted = append(f.deleted, "bot:"+id)
+	if f.onDelete != nil {
+		f.onDelete(id)
+	}
+	return nil
+}
+
+func (f *fakeConfig) BotEntryJSON(context.Context, string, string) *string {
+	s := `{"name":"entry"}`
+	return &s
 }
 
 type fakeViews struct{}
@@ -286,3 +325,85 @@ func userHeaders() http.Header {
 }
 
 func asService() auth.Principal { return auth.Principal{Kind: auth.Service, ServiceID: "svc"} }
+
+type fakeDelete struct {
+	e           *env
+	mu          sync.Mutex
+	guardErr    error
+	beginErr    error
+	stopErr     error
+	purgeOK     bool
+	events      []string
+	drafts      []string
+	shareErr    error
+	stopKeeps   bool
+	shareFailID string
+}
+
+func (f *fakeDelete) log(s string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.events = append(f.events, s)
+}
+
+func (f *fakeDelete) has(s string) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Contains(f.events, s)
+}
+
+func (f *fakeDelete) GuardBotDelete(context.Context, string, *string) error     { return f.guardErr }
+func (f *fakeDelete) GuardProjectDelete(context.Context, string, *string) error { return f.guardErr }
+
+func (f *fakeDelete) Begin(_ context.Context, kind, subject, _ string, payload map[string]any) (string, error) {
+	if f.beginErr != nil {
+		return "", f.beginErr
+	}
+	f.log("begin:" + kind + ":" + subject)
+	return "i-" + subject, nil
+}
+
+func (f *fakeDelete) Abandon(_ context.Context, id, _ string) { f.log("abandon:" + id) }
+func (f *fakeDelete) Complete(_ context.Context, id string)   { f.log("complete:" + id) }
+func (f *fakeDelete) SpawnRetry(id, _ string)                 { f.log("retry:" + id) }
+
+func (f *fakeDelete) StopBotLocked(_ context.Context, g ports.BotLockGuard) error {
+	if !g.Held() {
+		return errors.New("lock not held")
+	}
+	f.log("stop:" + g.BotID())
+	if f.stopErr != nil {
+		return f.stopErr
+	}
+	if !f.stopKeeps {
+		f.e.exec("UPDATE runs SET state='exited' WHERE bot_id=?", g.BotID())
+	}
+	return nil
+}
+
+func (f *fakeDelete) MarkRunExited(_ context.Context, runID, _ string) {
+	f.log("exited:" + runID)
+	f.e.exec("UPDATE runs SET state='exited' WHERE id=?", runID)
+}
+
+func (f *fakeDelete) PurgeBotDir(_ context.Context, botID, _ string) bool {
+	f.log("purge:" + botID)
+	return f.purgeOK
+}
+
+func (f *fakeDelete) ScheduleRetentionAfterDelete() {}
+func (f *fakeDelete) SweepSchedules(*string)        {}
+
+func (f *fakeDelete) ClearDrafts(_ context.Context, keys []string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.drafts = append(f.drafts, keys...)
+}
+
+func (f *fakeDelete) RevokeBotShare(_ context.Context, id string) error {
+	if id == f.shareFailID {
+		return errors.New("boom")
+	}
+	return f.shareErr
+}
+func (f *fakeDelete) RevokeProjectShares(context.Context, string) error { return f.shareErr }
