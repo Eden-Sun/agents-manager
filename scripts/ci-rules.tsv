@@ -68,6 +68,12 @@ daemon/src/runners/restart_intents.rs|daemon,go|@rust|@default
 daemon/src/intents.rs|daemon,go|@rust|@default
 daemon/src/reconcile.rs|daemon,go|@rust|@default
 daemon/src/runners/supervisor/api.rs|daemon,go|@rust|@default
+daemon/src/intents.rs|daemon,go|@rust|@default
+daemon/src/runners/app_ports_p11.rs|daemon,go|@rust|@default
+crates/am-lifecycle/src/lifecycle/restart_hold.rs|daemon,go|@rust|@default
+daemon/src/preview.rs|daemon,go|@rust|@default
+daemon/src/preview/*|daemon,go|@rust|@default
+daemon/src/preview_proxy*.rs|daemon,go|@rust|@default
 daemon/*|daemon|@rust|@default
 AGENTS.md|ops|-|scripts/lint_scope_test.sh
 crates/*.md|daemon|@rust|@default
@@ -111,6 +117,13 @@ crates/am-base/src/hosts.rs|daemon,go|@rust|@default
 crates/am-lifecycle/src/lifecycle/turn_controller.rs|daemon,go|@rust|@default
 crates/am-lifecycle/src/lifecycle/fence.rs|daemon,go|@rust|@default
 crates/am-lifecycle/src/tui_prompts.rs|daemon,go|@rust|@default
+crates/am-share/src/share/remote_fs.rs|daemon,go|@rust|@default
+crates/am-share/src/share/site.rs|daemon,go|@rust|@default
+crates/am-share/src/share/mod.rs|daemon,go|@rust|@default
+crates/am-share/src/share/admin.rs|daemon,go|@rust|@default
+crates/am-share/src/share/cage.rs|daemon,go|@rust|@default
+crates/am-share/src/share/folder.rs|daemon,go|@rust|@default
+crates/am-base/src/outbox_remote.rs|daemon,go|@rust|@default
 crates/*|daemon|@rust|@default
 Cargo.toml|daemon|@rust|@default
 Cargo.lock|daemon|@rust|@default

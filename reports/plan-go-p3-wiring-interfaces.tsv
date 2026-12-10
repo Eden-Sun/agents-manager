@@ -1,0 +1,476 @@
+source	package	interface	methods	live_impls	status
+main	api/lineage	RowScanner	1		todo
+main	api/lineage	SessionTotals	1	promptcache.Store	has_impl
+main	api/lineage	querier	1		todo
+main	apibot/anthropic	Envelope	4	apibot/core.RequestEnvelope	has_impl
+main	apibot/core	Codec	7	apibot/anthropic.Codec,apibot/openai.OpenAiCodec	has_impl
+main	apibot/core	Provider	14	apibot/anthropic.Provider,apibot/openai.OpenAiProvider	has_impl
+main	apibot/core	QuoteProvider	2	apibot/core.FailClosed,apibot/core/pricing.DirectGlobal,apibot/openai.OpenAiQuote	has_impl
+main	apibot/core	QuotedRequest	3	apibot/core.RequestEnvelope,apibot/openai.OpenAiRequest	has_impl
+main	apibot/runner	Events	3	apibot/runtime.Events	has_impl
+main	apibot/runner	Journal	1	apibot/runner.Adapter	has_impl
+main	apibot/runner	KeySource	1	apibot/runner.FixedKey,apibot/runtime.ConfigKeySource	has_impl
+main	apibot/runner	Model	1	apibot/runner.Adapter	has_impl
+main	apibot/runner	SweeperEnv	6	apibot/runtime.SweeperEnv	has_impl
+main	apibot/runner	Tools	1	apibot/runner.Adapter,apibot/runtime.timedTools	has_impl
+main	apibot/runtime	CompletionStore	5	apibot/runtime.DBCompletionStore	has_impl
+main	apibot/runtime	MessageEmitter	1	apibot/runtime.Events,lifecycle/messages.Service	has_impl
+main	apibot/runtime	SpawnPorts	10		todo
+main	apibot/runtime	StartupSteps	5	apibot/runtime.RecoverySteps	has_impl
+main	auth	Token	1	auth.FileToken,auth.fixedToken	has_impl
+main	cacheclock	KeepWarmWindows	3	keepwarm.Windows	has_impl
+main	cacheclock	Querier	1		todo
+main	cmd/releasetriagecheck	HTTPClient	1	cmd/releasetriagecheck.netHTTP	has_impl
+main	cmd/releasetriagecheck	Ledger	6		todo
+main	cmd/releasetriagecheck	Runner	1	cmd/releasetriagecheck.osRunner	has_impl
+main	cmd/remotecargo	process	5	cmd/remotecargo.osProcess	has_impl
+main	cmd/remotecargo	starter	1	cmd/remotecargo.osStarter	has_impl
+main	db	CoreConn	2		todo
+main	db	Record	1	db.Bot,db.Conversation,db.Message,db.Project,db.Run,+2	has_impl
+main	dbview	RowScanner	1		todo
+main	herdr	ObserveMsg	1	herdr.ObserveClosed,herdr.ObserveFrame	has_impl
+main	hosts	Fence	2		todo
+main	hosts/mgr	Hooks	6	hosts/mgr.NopHooks	has_impl
+main	hosts/mgr	ToolCache	2		todo
+main	intents	FailureInbox	1	intents.SupervisorInbox	has_impl
+main	lifecycle/agybusy	RunRetainer	1	cacheclock.Clock,compacting.Tracker,keepwarm.Windows,lifecycle/agybusy.Tracker,lifecycle/agyinsert.Held,+2	has_impl
+main	lifecycle/codexrollout	CodexHistoryHost	5		todo
+main	lifecycle/codexrollout	CodexHistoryState	1		todo
+main	lifecycle/codexrollout	HistoryConn	3	lifecycle/codexrollout.appServerConn,lifecycle/codexrollout.stubConn	has_impl
+main	lifecycle/codexrollout	HistorySource	2	lifecycle/codexrollout.AppServerSource,lifecycle/codexrollout.StubSource	has_impl
+main	lifecycle/compaction	Host	6		todo
+main	lifecycle/delivery	AgyInsertGate	1		todo
+main	lifecycle/delivery	AgyScreen	1		todo
+main	lifecycle/delivery	ClaudeResumeMenu	1		todo
+main	lifecycle/delivery	CodexCwdPrompt	1		todo
+main	lifecycle/delivery	CodexNotices	2		todo
+main	lifecycle/delivery	DeadPanes	1		todo
+main	lifecycle/delivery	Host	6		todo
+main	lifecycle/delivery	Pane	3		todo
+main	lifecycle/delivery	PasteCheck	1		todo
+main	lifecycle/hookproc	Host	33		todo
+main	lifecycle/hookproc	Interrupts	5	lifecycle/stop.Service	has_impl
+main	lifecycle/judge	AskDeps	3		todo
+main	lifecycle/judge	CollisionDeps	2		todo
+main	lifecycle/judge	Deps	1	api/schedules.host	has_impl
+main	lifecycle/judge	HostFence	3		todo
+main	lifecycle/judge	PendingQuestion	1		todo
+main	lifecycle/judge	ReportDeps	2		todo
+main	lifecycle/judge	Spawner	1	appstate.Background,appstate.State	has_impl
+main	lifecycle/judge	StuckDeps	2		todo
+main	lifecycle/lateproof	Client	2		todo
+main	lifecycle/lateproof	Host	8		todo
+main	lifecycle/lcaux	AlertDeliveryPort	1		todo
+main	lifecycle/lcaux	AlertScreenClassifier	5		todo
+main	lifecycle/lcaux	DefaultSessionHerdr	3		todo
+main	lifecycle/lcaux	DefaultSessionHost	6		todo
+main	lifecycle/lcaux	DefaultSessionProjection	1		todo
+main	lifecycle/lcaux	InboxPusher	1		todo
+main	lifecycle/lcaux	JobCounts	1	lifecycle/lcaux.BackgroundCounts	has_impl
+main	lifecycle/lcaux	RunOverlayProvider	7		todo
+main	lifecycle/live	Emitter	2		todo
+main	lifecycle/live	ModelList	1	runners/runaux.ModelsCache	has_impl
+main	lifecycle/live	RelayHooks	11		todo
+main	lifecycle/live	Screens	4	lifecycle/live.HerdrScreens	has_impl
+main	lifecycle/messages	AgentLister	1		todo
+main	lifecycle/messages	BotStatus	1	apibot/runtime.Events,eventbus.Sink	has_impl
+main	lifecycle/messages	Hooks	3		todo
+main	lifecycle/messages	ProbeWorkspaces	1		todo
+main	lifecycle/messages	Reconciler	3		todo
+main	lifecycle/observed	Client	3		todo
+main	lifecycle/observed	Host	9		todo
+main	lifecycle/observed	Screen	6		todo
+main	lifecycle/poller	Effects	7		todo
+main	lifecycle/poller	Fallback	1		todo
+main	lifecycle/poller	Observed	3		todo
+main	lifecycle/poller	Pane	1		todo
+main	lifecycle/poller	Screen	6	lifecycle/poller.Screens	has_impl
+main	lifecycle/poller	State	4		todo
+main	lifecycle/prompt	APIBot	1		todo
+main	lifecycle/prompt	APINative	1		todo
+main	lifecycle/prompt	AgmOwnership	1		todo
+main	lifecycle/prompt	AgyBusy	2		todo
+main	lifecycle/prompt	AgyDialogs	2		todo
+main	lifecycle/prompt	AgyImages	1		todo
+main	lifecycle/prompt	AgyInsert	1		todo
+main	lifecycle/prompt	AgyServices	3		todo
+main	lifecycle/prompt	AttachTx	1		todo
+main	lifecycle/prompt	Attachments	3		todo
+main	lifecycle/prompt	BotStatusEmitter	1		todo
+main	lifecycle/prompt	BusySend	2	lifecycle/prompt.BusySender	has_impl
+main	lifecycle/prompt	ClaudeSteerDelivery	1	lifecycle/queue.SendNow	has_impl
+main	lifecycle/prompt	Client	7		todo
+main	lifecycle/prompt	CodexLive	6		todo
+main	lifecycle/prompt	CodexScreens	4		todo
+main	lifecycle/prompt	ComposerDraft	2		todo
+main	lifecycle/prompt	ComposerReadiness	1	lifecycle/delivery.Services	has_impl
+main	lifecycle/prompt	DangerousRmNotifier	1		todo
+main	lifecycle/prompt	DeliveryExec	2		todo
+main	lifecycle/prompt	Emitter	1	deps.Emitter,eventbus.Bus	has_impl
+main	lifecycle/prompt	ExecTargets	1		todo
+main	lifecycle/prompt	Flushes	2	lifecycle/queue.Service	has_impl
+main	lifecycle/prompt	Grace	1	lifecycle/stop.Service	has_impl
+main	lifecycle/prompt	GrokTrust	1		todo
+main	lifecycle/prompt	Handoffs	1		todo
+main	lifecycle/prompt	Hosts	2		todo
+main	lifecycle/prompt	IdleWake	1		todo
+main	lifecycle/prompt	InterruptGrace	1	lifecycle/stop.Service	has_impl
+main	lifecycle/prompt	InterruptSettle	1	lifecycle/stop.Service	has_impl
+main	lifecycle/prompt	Interruption	2	lifecycle/stop.Service	has_impl
+main	lifecycle/prompt	KeepWarm	1	keepwarm.Service	has_impl
+main	lifecycle/prompt	Ledger	1		todo
+main	lifecycle/prompt	LiveDebt	3		todo
+main	lifecycle/prompt	MessageSink	3	lifecycle/messages.Service	has_impl
+main	lifecycle/prompt	NudgeServices	3		todo
+main	lifecycle/prompt	OwedDelivery	5		todo
+main	lifecycle/prompt	PaneTypedMemo	1		todo
+main	lifecycle/prompt	ProgressArm	1	lifecycle/poller.Service	has_impl
+main	lifecycle/prompt	ReplyComposer	1		todo
+main	lifecycle/prompt	ResumeAcceptor	1	lifecycle/prompt.ResumeMenu	has_impl
+main	lifecycle/prompt	ResumeGate	1		todo
+main	lifecycle/prompt	Revoker	1	lifecycle/queue.Service	has_impl
+main	lifecycle/prompt	Runs	2		todo
+main	lifecycle/prompt	SendNowConfig	3		todo
+main	lifecycle/prompt	SendNowDeliver	1	lifecycle/queue.SendNow	has_impl
+main	lifecycle/prompt	Shares	2		todo
+main	lifecycle/prompt	Steering	1	lifecycle/prompt.Steerer	has_impl
+main	lifecycle/prompt	SupplementWriter	1	lifecycle/prompt.Slash	has_impl
+main	lifecycle/prompt	SystemNotes	1	lifecycle/messages.Service	has_impl
+main	lifecycle/prompt	TurnEvents	1	eventbus.Turns,lifecycle/messages.Service	has_impl
+main	lifecycle/prompt	Watchers	3		todo
+main	lifecycle/queue	AfterDelivery	3		todo
+main	lifecycle/queue	BotStatus	1	apibot/runtime.Events,eventbus.Sink	has_impl
+main	lifecycle/queue	Delivery	2		todo
+main	lifecycle/queue	Gates	12		todo
+main	lifecycle/queue	Interruption	5	lifecycle/stop.Service	has_impl
+main	lifecycle/queue	Messages	2	apibot/runtime.Events,lifecycle/messages.Service	has_impl
+main	lifecycle/queue	Owed	4		todo
+main	lifecycle/queue	QueuedPane	4		todo
+main	lifecycle/queue	QuotaServices	7		todo
+main	lifecycle/queue	RunHooks	5		todo
+main	lifecycle/queue	SendNowServices	7		todo
+main	lifecycle/setup	CLIHooks	4		todo
+main	lifecycle/setup	CodexHooks	7		todo
+main	lifecycle/setup	FS	17	localfs.FS	has_impl
+main	lifecycle/setup	Hosts	4		todo
+main	lifecycle/setup	Inbox	1		todo
+main	lifecycle/setup	ModelLister	1		todo
+main	lifecycle/setup	RemoteGuard	3		todo
+main	lifecycle/setup	Share	2		todo
+main	lifecycle/spoolreplay	Hosts	2		todo
+main	lifecycle/spoolreplay	Processor	1	lifecycle/hookproc.Processor	has_impl
+main	lifecycle/start	APIBots	1		todo
+main	lifecycle/start	Effects	9		todo
+main	lifecycle/start	Events	3		todo
+main	lifecycle/start	Flags	1		todo
+main	lifecycle/start	ForkSources	1		todo
+main	lifecycle/start	HerdrClient	10	herdr.Client	has_impl
+main	lifecycle/start	Hosts	7		todo
+main	lifecycle/start	Identities	6		todo
+main	lifecycle/start	Launcher	1		todo
+main	lifecycle/start	MessageWriter	1	lifecycle/messages.Service	has_impl
+main	lifecycle/start	NamingPolicy	1		todo
+main	lifecycle/start	Nudges	3	lifecycle/prompt.Nudger	has_impl
+main	lifecycle/start	Preflight	6		todo
+main	lifecycle/start	Queue	3	lifecycle/queue.Service	has_impl
+main	lifecycle/start	Routes	4		todo
+main	lifecycle/start	Settler	1	lifecycle/runstate.Settler	has_impl
+main	lifecycle/start	Status	1	apibot/runtime.Events,eventbus.Sink	has_impl
+main	lifecycle/start	Transcripts	3		todo
+main	lifecycle/stop	APIBots	6	apibot/runtime.APIBots	has_impl
+main	lifecycle/stop	Events	2	apibot/runtime.Events,lifecycle/messages.Service	has_impl
+main	lifecycle/stop	Hosts	6		todo
+main	lifecycle/stop	Queue	3	lifecycle/queue.Service	has_impl
+main	lifecycle/stop	RemoteHosts	2	hostauth.Manager	has_impl
+main	lifecycle/stop	Runtime	7		todo
+main	lifecycle/stop	SentProof	1		todo
+main	lifecycle/stop	Trash	8		todo
+main	lifecycle/stop	TurnSupport	10		todo
+main	lifecycle/stuckturns	Host	9		todo
+main	lifecycle/stuckturns	Housekeeping	5		todo
+main	lifecycle/transcript	Host	12		todo
+main	lifecycle/turnclose	StatusEmitter	1		todo
+main	memproc	BotDirectory	1		todo
+main	memproc	HostSource	1		todo
+main	memproc	NativeProbe	2	memproc.ProcFS	has_impl
+main	ports	APIHTTPPort	2	apibot/core.liveHTTP	has_impl
+main	ports	AppendHandle	5	localfs.appendHandle	has_impl
+main	ports	BgTasks	3	appstate.Background,appstate.State	has_impl
+main	ports	BotLamp	2		todo
+main	ports	BotLock	4	appstate.BotLocks	has_impl
+main	ports	BotLockGuard	3	appstate.botLockGuard	has_impl
+main	ports	BotLockSet	3	ports.botLockSet	has_impl
+main	ports	CandidateSwitch	2		todo
+main	ports	CaptureParser	6	capture/claude.Parser	has_impl
+main	ports	Clock	8	apibot/core.liveClock	has_impl
+main	ports	ConfigProjection	2		todo
+main	ports	ConfigReader	6	config.Reader	has_impl
+main	ports	ControllerRuntime	2		todo
+main	ports	DBContext	3		todo
+main	ports	DaemonConnection	2		todo
+main	ports	EventSink	4	eventbus.Sink	has_impl
+main	ports	FileHandle	3	localfs.appendHandle,localfs.handle	has_impl
+main	ports	HerdrPort	33		todo
+main	ports	HerdrSubscription	2		todo
+main	ports	HostAuthority	5	hostauth.Manager	has_impl
+main	ports	HostExecPort	4	hostexec.Port	has_impl
+main	ports	HostProbes	9		todo
+main	ports	HostRuntime	5		todo
+main	ports	IncidentState	6		todo
+main	ports	JudgeLLM	2		todo
+main	ports	JudgeOps	4		todo
+main	ports	KindProbe	2		todo
+main	ports	LocalAccountView	4		todo
+main	ports	LocalFS	17	localfs.FS	has_impl
+main	ports	MaintenancePort	2	api/schedules.unreadableWindow	has_impl
+main	ports	ModeMarker	1	api/schedules.unreadableWindow,apibot/core.liveClock,apibot/core.liveHTTP,appstate.Background,appstate.BotLocks,+11	has_impl
+main	ports	PaneProbe	4	memproc.LivePaneProbe	has_impl
+main	ports	ProcEnv	2		todo
+main	ports	PushHTTPClient	2	webpush.HTTPSender	has_impl
+main	ports	QuotaAccess	6		todo
+main	ports	RunPaneReader	2		todo
+main	ports	RuntimeMeta	8		todo
+main	ports	SandboxExecPort	2	hostexec.Port	has_impl
+main	ports	StdioProcess	3	hostexec.stdioProc	has_impl
+main	ports	StdioSpawner	2	hostexec.Stdio	has_impl
+main	ports	StyledRunPaneReader	2		todo
+main	ports	SupervisorQuotaOps	11		todo
+main	ports	SupervisorTurnOps	14		todo
+main	ports	SystemMessageWriter	3		todo
+main	ports	Timer	3	apibot/core.liveTimer	has_impl
+main	ports	TranscriptAccess	4		todo
+main	ports	TurnCloseServices	5		todo
+main	ports	TurnControl	7		todo
+main	ports	TurnEvents	3	eventbus.Turns	has_impl
+main	preview	Env	10	preview.RemoteEnv	has_impl
+main	preview	Envs	4		todo
+main	preview	Events	1	api/schedules.host	has_impl
+main	preview	ExternalAccess	2		todo
+main	preview	RemoteShell	1		todo
+main	preview	Settings	2		todo
+main	preview	TunnelOps	3		todo
+main	promptcache	LineageTokens	1	api/lineage.TokenWriter	has_impl
+main	promptcache	Spawner	1	appstate.Background,appstate.State	has_impl
+main	quota	Cache	3	quota.SQLCache	has_impl
+main	quota	Hosts	1		todo
+main	quota	Identities	2	tools.QuotaIdentities	has_impl
+main	rewind	Pane	3	rewind.HerdrPane	has_impl
+main	runners/events	BlockedReasons	2		todo
+main	runners/events	BotStatusEmitter	1		todo
+main	runners/events	ChildAlerts	2		todo
+main	runners/events	ClaudeReceipt	1	lifecycle/observed.Tracker	has_impl
+main	runners/events	Client	2	runners/events.HerdrClient	has_impl
+main	runners/events	CloseStore	5		todo
+main	runners/events	CodexAsyncQuestions	1		todo
+main	runners/events	CodexMigration	1		todo
+main	runners/events	CodexNoticeCapture	1		todo
+main	runners/events	ComposerDraftWatch	2		todo
+main	runners/events	DangerousRmBlocked	1		todo
+main	runners/events	DangerousRmStatus	1		todo
+main	runners/events	ExternalTurnBegin	1		todo
+main	runners/events	FallbackTimers	2		todo
+main	runners/events	FalseBlockedSettler	1		todo
+main	runners/events	GlobalHooks	3		todo
+main	runners/events	HookProcessor	1	lifecycle/hookproc.Processor	has_impl
+main	runners/events	HookStore	5	hookinbox.Inbox	has_impl
+main	runners/events	HostReconciler	1	runners/reconcile.Runner	has_impl
+main	runners/events	IdleTranscriptSync	1		todo
+main	runners/events	PaneHooks	1	runners/events.StatusPath	has_impl
+main	runners/events	ProjectChanges	1		todo
+main	runners/events	PromptSuggestions	2		todo
+main	runners/events	QueueFlush	2		todo
+main	runners/events	RemoteDrainer	1	lifecycle/spoolreplay.Replayer	has_impl
+main	runners/events	ResumeNudger	1		todo
+main	runners/events	RunExiter	1		todo
+main	runners/events	RunSessions	1		todo
+main	runners/events	SessionPauser	1		todo
+main	runners/events	Sessions	4		todo
+main	runners/events	StallCanceller	1		todo
+main	runners/events	StatusObservers	2		todo
+main	runners/events	StatusProcessor	1	lifecycle/hookproc.Processor	has_impl
+main	runners/events	StatusStore	6		todo
+main	runners/events	Stream	2	runners/events.subStream	has_impl
+main	runners/events	SurveyDismisser	1		todo
+main	runners/events	UpdateRestarter	1		todo
+main	runners/quota	ClearedNoter	1	lifecycle/judge.Service	has_impl
+main	runners/quota	ClearedReader	1	quota.Store	has_impl
+main	runners/quota	CoreReader	1	db.CoreStore	has_impl
+main	runners/quota	CreditExpiryAlerts	1	runners/quota.InboxCreditAlerts	has_impl
+main	runners/quota	HostChangedEmitter	1		todo
+main	runners/quota	HostFences	3	hostauth.Manager	has_impl
+main	runners/quota	KickNotifier	3		todo
+main	runners/quota	KickProbes	3		todo
+main	runners/quota	KickQuotas	2	quota.Store	has_impl
+main	runners/quota	KickStore	2	db.CoreStore	has_impl
+main	runners/quota	KickTools	3		todo
+main	runners/quota	LimitClearer	2	quota.Store	has_impl
+main	runners/quota	LoginExpiryPush	2		todo
+main	runners/quota	ModelSnapshots	1	runners/runaux.ModelsCache	has_impl
+main	runners/quota	ProbeLocks	1	quota.keyedLocks	has_impl
+main	runners/quota	QuotaPushClearer	1	webpush.AuthQuotaNotifier	has_impl
+main	runners/quota	QuotaReader	1	quota.Store	has_impl
+main	runners/reconcile	BackgroundJobs	2		todo
+main	runners/reconcile	BootRecovery	4		todo
+main	runners/reconcile	BotStarter	1	lifecycle/start.Service	has_impl
+main	runners/reconcile	Events	1	deps.Emitter,eventbus.Bus	has_impl
+main	runners/reconcile	HostFences	1	runners/runaux.AuthorityHostTable	has_impl
+main	runners/reconcile	HostNames	1	runners/runaux.AuthorityHostTable	has_impl
+main	runners/reconcile	HostReconciler	2		todo
+main	runners/reconcile	HostState	4		todo
+main	runners/reconcile	IntentStore	9		todo
+main	runners/reconcile	Lifecycle	5		todo
+main	runners/reconcile	PaneHerdr	6		todo
+main	runners/reconcile	PaneHosts	2		todo
+main	runners/reconcile	PaneProbe	2	memproc.LivePaneProbe	has_impl
+main	runners/reconcile	PaneSideEffects	3		todo
+main	runners/reconcile	RestartHold	2		todo
+main	runners/reconcile	RestartLifecycle	2		todo
+main	runners/reconcile	Reviver	1		todo
+main	runners/reconcile	StartupRecovery	1		todo
+main	runners/reconcile	SupervisorLock	1		todo
+main	runners/relay	APIBots	3		todo
+main	runners/relay	ActivityProbe	1		todo
+main	runners/relay	Announcer	1	api/schedules.host,lifecycle/queue.Service	has_impl
+main	runners/relay	BackgroundJobs	2		todo
+main	runners/relay	ClusterClaimer	1		todo
+main	runners/relay	HerdrAgents	1		todo
+main	runners/relay	Ledger	2		todo
+main	runners/relay	Policy	2		todo
+main	runners/relay	Prompter	1		todo
+main	runners/relay	Queueable	1	lifecycle/prompt.Orchestrator	has_impl
+main	runners/relay	SpawnFence	5		todo
+main	runners/relay	SpawnHerdr	2		todo
+main	runners/relay	SpawnHosts	1		todo
+main	runners/relay	SpawnRoles	1		todo
+main	runners/relay	SpawnSupport	6		todo
+main	runners/runaux	AgyPanePort	1		todo
+main	runners/runaux	ClaudeKeySource	2	keyfile.Store	has_impl
+main	runners/runaux	ClaudeModelsAPI	1	apibot/anthropic.ModelsClient	has_impl
+main	runners/runaux	HostNameLister	1	hostauth.Manager	has_impl
+main	runners/runaux	HostNamer	1	runners/runaux.AuthorityHostTable	has_impl
+main	runners/runaux	HostTable	3	runners/runaux.AuthorityHostTable	has_impl
+main	runners/runaux	KindPrefs	2		todo
+main	runners/runaux	ModelListSource	1	runners/runaux.Models	has_impl
+main	runners/runaux	PushSink	2	webpush.Service	has_impl
+main	runners/runaux	ToolLookup	3		todo
+main	runners/supapi	Controller	6		todo
+main	runners/supapi	Maintenance	4		todo
+main	runners/supapi	Reads	5		todo
+main	runners/supapi	Setup	6		todo
+main	runners/supapi	Status	4		todo
+main	runners/supapi	Switcher	1		todo
+main	runners/supapi	Turns	3	lifecycle/queue.Service	has_impl
+main	schedcore	Model	1		todo
+main	schedules	Host	15	api/schedules.host	has_impl
+main	shadow	Driver	1		todo
+main	shadow	UnattributedWSFilter	1		todo
+main	share/admin	AdminStore	7	share/admin.Store	has_impl
+main	share/admin	Authority	3	hostauth.Manager	has_impl
+main	share/admin	CageStore	2	share/admin.Store	has_impl
+main	share/admin	ConnInfo	3		todo
+main	share/admin	GuardStore	2	share/admin.Store	has_impl
+main	share/admin	HostConns	1		todo
+main	share/admin	Identities	1		todo
+main	share/admin	KeepStore	12	share/admin.Store	has_impl
+main	share/admin	LocalShare	5	share/admin.CoreLocalShare	has_impl
+main	share/admin	Models	1		todo
+main	share/admin	ShareConfig	2		todo
+main	share/admin	SiteEnv	4		todo
+main	share/admin	Transport	2		todo
+main	spawnhints	Sessions	1		todo
+main	supervisor/responder	BotLookup	1	supervisor/responder.dbBots	has_impl
+main	supervisorinbox	scanner	1		todo
+main	transcriptread	Roots	5		todo
+main	webpush	BlockedTextProvider	2		todo
+main	webpush	MessageTranslator	3		todo
+main	webpush	PushWorthEvaluator	2		todo
+main	webpush	ReadMarksChecker	1		todo
+main	webpush	ResetSnoozeReader	1		todo
+go/2491	supervisor/controller	CandidateSwitch	1		todo
+go/2491	supervisor/controller	Judge	2		todo
+go/2491	supervisor/controller	Maintenance	1	api/schedules.unreadableWindow	has_impl
+go/2491	supervisor/controller	Quota	9		todo
+go/2491	supervisor/controller	RoleFaults	2		todo
+go/2491	supervisor/controller	Segments	9		todo
+go/2491	supervisor/controller	TurnFeed	1		todo
+go/2491	supervisor/controller	Turns	5		todo
+go/2480m	ports	MaintenancePort	2	api/schedules.unreadableWindow,supervisor/maint.WindowPort	has_impl
+go/2480m	supervisor/idlesleep	BackgroundJobs	1		todo
+go/2480m	supervisor/idlesleep	PaneShells	1	supervisor/idlesleep.HerdrPaneShells	has_impl
+go/2480m	supervisor/idlesleep	Probes	1		todo
+go/2480m	supervisor/idlesleep	TurnOps	3		todo
+go/2492	runners/supapi	LoopController	4		todo
+go/2492	runners/supapi	Spawner	3	appstate.Background	has_impl
+go/2492	runners/supapi	Switcher	1	runners/supapi.Switch	has_impl
+go/2492	runners/supapi	SwitchPorts	5		todo
+go/2470c	lifecycle/agyinsert	Busy	3		todo
+go/2470c	lifecycle/agyinsert	Host	13		todo
+go/2470c	lifecycle/agyinsert	Pane	1		todo
+go/2470c	lifecycle/composerdraft	Dialogs	1		todo
+go/2470c	lifecycle/composerdraft	Host	3		todo
+go/2470c	lifecycle/composerdraft	Pane	3		todo
+go/2470c	lifecycle/delivery	AgyInsertGate	1	lifecycle/agyinsert.Inserter	has_impl
+go/2470c	lifecycle/delivery	AgyInsertState	3	lifecycle/agyinsert.Inserter	has_impl
+go/2470c	lifecycle/delivery	CodexHistory	2		todo
+go/2470c	lifecycle/delivery	LateProof	2		todo
+go/2470c	lifecycle/delivery	PaneMarker	2		todo
+go/2470c	lifecycle/delivery	PromptGuard	1		todo
+go/2470c	lifecycle/delivery	Typist	9		todo
+go/2470c	lifecycle/prompt	AgyInsert	1	lifecycle/agyinsert.Inserter	has_impl
+go/2487c	lifecycle/owed	DeliveryMarker	1	lifecycle/prompt.Prompts	has_impl
+go/2487c	lifecycle/owed	Events	2	apibot/runtime.Events,lifecycle/messages.Service	has_impl
+go/2487c	lifecycle/owed	LateProof	1	lifecycle/lateproof.Service	has_impl
+go/2487c	lifecycle/owed	Queue	2	lifecycle/owed.Service,lifecycle/queue.Service	has_impl
+go/2487c	lifecycle/prompt	OwedDelivery	5	lifecycle/owed.Service	has_impl
+go/2487c	lifecycle/queue	Owed	4	lifecycle/owed.Service	has_impl
+go/2490	lifecycle/start	BackgroundJobs	2		todo
+go/2490	lifecycle/start	ChildOps	4		todo
+go/2490	lifecycle/start	ChildSafety	4		todo
+go/2490	lifecycle/start	Exits	1		todo
+go/2490	lifecycle/start	HerdrClient	12	herdr.Client	has_impl
+go/2490	lifecycle/start	Nudges	3		todo
+go/2490	lifecycle/start	Prompts	8		todo
+go/2490	lifecycle/start	RestartHolds	1		todo
+go/2490	lifecycle/start	RestartIntents	4		todo
+go/2490	lifecycle/start	Sends	8		todo
+go/2490	lifecycle/start	Stopper	6	lifecycle/stop.Service	has_impl
+go/2490	ports	BotLockGuard	3	appstate.botLockGuard,lifecycle/start.callerHeldGuard	has_impl
+go/2490	runners/reconcile	RestartLifecycle	2	lifecycle/start.Service	has_impl
+go/2473c	config	Hooks	3	config.noHooks,configcheck.Hooks	has_impl
+go/2482b	apibot/runtime	BotStopper	1	lifecycle/stop.Service	has_impl
+go/2482b	apibot/runtime	StartPreflight	4		todo
+go/2486	runners/reconcile	AgentCover	1		todo
+go/2486	runners/reconcile	BotStatus	1		todo
+go/2486	runners/reconcile	ChildModels	6		todo
+go/2486	runners/reconcile	ChildRetirement	3		todo
+go/2486	runners/reconcile	Deferrer	1	runners/reconcile.Runner	has_impl
+go/2486	runners/reconcile	HostReconciler	2	runners/reconcile.HostPass	has_impl
+go/2486	runners/reconcile	PaneSurvey	6		todo
+go/2486	runners/reconcile	PaneWatch	4		todo
+go/2486	runners/reconcile	PassHerdr	10		todo
+go/2486	runners/reconcile	PassHosts	3		todo
+go/2486	runners/reconcile	PassRuns	4		todo
+go/2486	runners/reconcile	SharedOwned	2		todo
+go/2486	runners/reconcile	SpawnHintStore	4		todo
+go/2486	runners/reconcile	StartupRecovery	1	runners/reconcile.Recovery	has_impl
+go/2486	runners/reconcile	TurnCommands	10		todo
+go/2494b	preview	TunnelOps	3	hosts/mgr.Tunnel	has_impl
+go/2495	share/portal	Bus	1	eventbus.Bus	has_impl
+go/2495	share/portal	Env	7		todo
+go/2495	share/portal	Locks	1	appstate.BotLocks	has_impl
+go/2499	api/cclass	ConfigStore	2	config.Store	has_impl
+go/2499	api/cclass	DueRestarter	1	api/cclass.BulkDue	has_impl
+go/2499	api/cclass	ExternalAccess	5		todo
+go/2501	api/core	ConfigWriter	3		todo
+go/2501	api/core	DeputyValidator	1	runners/relay.Deps	has_impl
+go/2501	api/core	Hosts	1		todo
+go/2501	api/core	ProjectHooks	3		todo
+go/2501	api/core	Relocator	3		todo
+go/2501	api/core	Views	3		todo
+go/2502	api/core	Abandoner	1		todo
+go/2502	api/core	DraftSubmitter	1		todo
+go/2502	api/core	Prompter	2	lifecycle/prompt.Orchestrator	has_impl
+go/2502	api/core	QueuedSender	1		todo
+go/2502	api/core	StartingPrompter	1		todo
+go/2502	api/core	Stopper	3	lifecycle/stop.Service	has_impl
+go/2502	api/core	Withdrawer	2	lifecycle/start.Service	has_impl
