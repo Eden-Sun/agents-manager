@@ -466,3 +466,22 @@ func TestBlockedReasonsFeedTheRunOverlay(t *testing.T) {
 		t.Fatal("不存在的 bot 有 kind")
 	}
 }
+
+func TestCodexQuestionsReadTheRunAndWriteTheBlockedReason(t *testing.T) {
+	e := newEnv(t)
+	r := build(t, e)
+	if _, ok := e.b.runCheck(e.ctx, "nope"); ok {
+		t.Fatal("不存在的 run 有狀態")
+	}
+	if kind, host, ok := e.b.botKindHost(e.ctx, "nope"); ok || kind != "" || host != "" {
+		t.Fatal("不存在的 bot")
+	}
+	if r.CodexQuestions.D.SetReason == nil || r.CodexQuestions.D.CurrentRun == nil {
+		t.Fatal("codex 非同步提問觀察器沒接上")
+	}
+	q := "x"
+	r.CodexQuestions.D.SetReason("r9", &q)
+	if got, _ := r.Blocked.Of("r9"); got.Code != "codex_async_question" {
+		t.Fatalf("%+v", got)
+	}
+}

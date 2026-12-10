@@ -97,6 +97,7 @@ func wireLifecycleRun(c *core) error {
 	c.events.in.DefaultConnected = run.SetDefaultConnected
 	c.events.in.SyncDefault = run.SyncDefault
 	c.events.in.BlockedReasons = run.Blocked
+	c.events.in.CodexQuestions = run.CodexQuestions
 	return nil
 }
 

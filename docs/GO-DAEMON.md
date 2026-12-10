@@ -2140,4 +2140,5 @@ redactguard：含檔案內容或檔名的型別（`RFSFrame`、`PrivateFile`、`
 - runwire 的 `SetupCodexHooks`／`SetupCLIHooks` 本機方法改用它；遠端 codex／agy 安裝與遠端 kill guard 腳本仍回 `ErrNotPorted`。復原步驟 160 `grok_agy_hook_heal` 已登記；步驟 150 shim refresh 因 shim 內容尚無 Go 版不登記。
 - `internal/attachsweep`：Rust `attach::reconcile_orphans`（復原步驟 170 `attach_reconcile_orphans`）與 `sweep_unreferenced`（`attach-sweep` 迴圈，開機一次、之後每 6 小時）。本機刪檔走 `ports.LocalFS.Remove`、遠端走 `HostExecPort`：shadow 模式下兩者都被擋，列只在 shadow DB 轉成 failed，真的附件檔不動。
 - `internal/lifecycle/blockedreason`：Rust `blocked_reason`（claude 權限選單與 codex 非同步提問的記憶體 episode，`run.blocked_reason` 投影）。接成 `events.in.BlockedReasons` 與 `Peers.BlockedReason`；codex migration、dangerous_rm、session_paused、agy busy 的來源（`Sources`）由各自的負責單接上，未接時那幾類原因不出現。
+- `internal/codexasync`（Rust `codex_async_question` 的 rollout／畫面解析）與 `internal/lifecycle/codexquestion`（`runners::codex_async_question` 的本機觀察，只讀不按鍵），接成 `events.in.CodexQuestions`，原因寫進 blockedreason。遠端 run 的 rollout 讀取尚未移植，遠端 run 不寫原因。
 - 對照表：`reports/go-p3-2549-test-mapping.tsv`。

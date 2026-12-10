@@ -40,7 +40,7 @@ ops/host-baseline/templates/*|daemon,ops|__am_base_crate__|@default
 scripts/project-cargo.sh|daemon,ops|runners::am_base_tests::cargo_shim::|@default
 scripts/ops/host-baseline-sync-mac-verify.sh|daemon,ops|__am_base_crate__|@default
 web/src/lib/outboxList.ts|web,daemon|runners::am_base_tests::outbox::|@default
-web/src/lib/__fixtures__/codex-async-*|web,daemon|__am_base_crate__|@default
+web/src/lib/__fixtures__/codex-async-*|web,daemon,go|__am_base_crate__|@default
 scripts/*.md|ops|-|@default
 docs/goals/agm-supervisor-persona.md|daemon|supervisor_tests::responder::,supervisor_tests::setup::|@default
 docs/goals/agm-responder-persona.md|daemon|supervisor_tests::responder::,supervisor_tests::setup::|@default
@@ -108,6 +108,8 @@ daemon/src/lifecycle_tests/grok_hook.rs|daemon,go|@rust|@default
 crates/am-base/src/attach.rs|daemon,go|@rust|@default
 crates/am-base/src/attach.daemon-tests-tests.rs|daemon,go|@rust|@default
 crates/am-lifecycle/src/blocked_reason.rs|daemon,go|@rust|@default
+crates/am-base/src/codex_async_question.rs|daemon,go|@rust|@default
+daemon/src/runners/codex_async_question.rs|daemon,go|@rust|@default
 crates/am-base/src/cargo_shim.rs|daemon,go|@rust|@default
 crates/am-base/src/kill_shim.rs|daemon,go|@rust|@default
 crates/am-lifecycle/src/lifecycle/agy_busy.rs|daemon,go|@rust|@default

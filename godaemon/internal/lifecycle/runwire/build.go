@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/blockedreason"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/codexquestion"
 	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
@@ -65,6 +66,7 @@ type Run struct {
 	Overlay          RunOverlay
 	Inbox            InboxPusher
 	Blocked          *blockedreason.Tracker
+	CodexQuestions   codexquestion.Observer
 }
 
 func Build(b *Base, opts Options) (*Run, error) {
@@ -86,6 +88,7 @@ func Build(b *Base, opts Options) (*Run, error) {
 		Inbox:            InboxPusher{B: b},
 		Blocked:          b.BlockedReasons(),
 	}
+	r.CodexQuestions = b.CodexQuestions(r.Blocked)
 	if b.Peers.BlockedReason == nil {
 		b.Peers.BlockedReason = r.Blocked.JSON
 	}

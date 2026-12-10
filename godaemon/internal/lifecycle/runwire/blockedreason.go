@@ -30,6 +30,10 @@ func (b *Base) botKind(ctx context.Context, botID string) (string, bool) {
 }
 
 func (b *Base) readRunPane(ctx context.Context, run db.Run, pane string) (string, bool) {
+	return b.readRunPaneLines(ctx, run, pane, 80)
+}
+
+func (b *Base) readRunPaneLines(ctx context.Context, run db.Run, pane string, lines uint32) (string, bool) {
 	if b.RT.RunPaneReader == nil {
 		return "", false
 	}
@@ -38,7 +42,7 @@ func (b *Base) readRunPane(ctx context.Context, run db.Run, pane string) (string
 		s := ports.SessionID(*run.HerdrSession)
 		session = &s
 	}
-	screen, err := b.RT.RunPaneReader.ReadRunPane(ctx, ports.BotID(run.BotID), session, pane, ports.PaneReadVisible, 80)
+	screen, err := b.RT.RunPaneReader.ReadRunPane(ctx, ports.BotID(run.BotID), session, pane, ports.PaneReadVisible, lines)
 	if err != nil || screen == nil {
 		return "", false
 	}
