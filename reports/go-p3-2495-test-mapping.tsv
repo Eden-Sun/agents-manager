@@ -1,0 +1,137 @@
+rust_test	rust_file:line	go_test	status
+tokens_are_32_random_bytes_kept_recoverable_and_looked_up_by_hash	daemon/src/share_tests/mod.rs:126	-	n/a: 管理 API／分享設定（P3-5c/5d 範圍）
+a_hash_only_share_from_before_the_token_column_keeps_working	daemon/src/share_tests/mod.rs:144	-	n/a: 管理 API／分享設定（P3-5c/5d 範圍）
+rotating_kills_the_old_link_and_disabling_kills_every_link	daemon/src/share_tests/mod.rs:157	-	n/a: 管理 API／分享設定（P3-5c/5d 範圍）
+a_share_only_resolves_for_a_live_restricted_bot	daemon/src/share_tests/mod.rs:171	-	n/a: 管理 API／分享設定（P3-5c/5d 範圍）
+the_portal_serves_nothing_of_the_management_api	daemon/src/share_tests/mod.rs:187	TestThePortalServesNothingOfTheManagementAPI	done
+a_wrong_or_closed_token_is_the_same_404_everywhere	daemon/src/share_tests/mod.rs:202	TestAWrongOrClosedTokenIsTheSame404Everywhere	done
+every_portal_response_carries_the_lockdown_headers_and_no_cors	daemon/src/share_tests/mod.rs:224	TestEveryPortalResponseCarriesTheLockdownHeadersAndNoCORS	done
+a_rebound_host_cannot_open_the_share_page_or_its_event_stream	daemon/src/share_tests/mod.rs:251	TestAReboundHostCannotOpenTheSharePageOrItsEventStream	done
+the_share_listener_allows_only_the_configured_base_url_host	daemon/src/share_tests/mod.rs:277	TestTheShareListenerAllowsOnlyTheConfiguredBaseURLHost	done
+the_share_listener_only_binds_loopback_on_its_own_port	daemon/src/share_tests/mod.rs:311	TestTheShareListenerOnlyBindsLoopbackOnItsOwnPort	done
+the_history_only_shows_the_end_user_and_the_bot	daemon/src/share_tests/mod.rs:355	TestTheHistoryOnlyShowsTheEndUserAndTheBot	done
+the_event_stream_only_pushes_the_end_user_and_the_bot	daemon/src/share_tests/mod.rs:393	TestTheEventStreamOnlyPushesTheEndUserAndTheBot	done
+share_user_messages_report_source_share_to_the_main_ui	daemon/src/share_tests/mod.rs:436	-	deferred: 上傳／下載／檔案列表／SVG／管理 API 範圍，非 P3-5e
+sending_validates_before_it_spends_the_rate_limit	daemon/src/share_tests/mod.rs:451	TestSendingValidatesBeforeItSpendsTheRateLimit	done
+a_full_share_sandbox_refuses_new_messages_with_507	daemon/src/share_tests/mod.rs:478	TestAFullShareSandboxRefusesNewMessagesWith507	done
+a_bot_first_seen_full_by_is_full_is_still_reported_by_the_next_sweep	daemon/src/share_tests/mod.rs:509	-	deferred: 上傳／下載／檔案列表／SVG／管理 API 範圍，非 P3-5e
+the_message_rate_limit_is_per_share_per_minute	daemon/src/share_tests/mod.rs:523	TestTheMessageRateLimitIsPerSharePerMinute	done
+a_portal_message_starts_the_restricted_bot_in_its_cage	daemon/src/share_tests/mod.rs:541	TestAPortalMessageIsRecordedAsTheShareUserWithoutControlChars	partial: 送訊息落地部分；啟動籠子屬 send_share_message 生命週期地基（Env.SendShareMessage）
+send_message_rate_limit_rejection_does_not_wait_for_bot_lock	daemon/src/share_tests/mod.rs:561	TestSendMessageRateLimitRejectionDoesNotWaitForBotLock	done
+a_broken_svg_in_the_outbox_gets_one_backstage_reminder	daemon/src/share_tests/mod.rs:597	-	deferred: 上傳／下載／檔案列表／SVG／管理 API 範圍，非 P3-5e
+svg_checker_reminds_again_on_regression_after_repair	daemon/src/share_tests/mod.rs:622	-	deferred: 上傳／下載／檔案列表／SVG／管理 API 範圍，非 P3-5e
+svg_with_invalid_utf8_bytes_is_reminded_even_though_lossy_text_is_well_formed	daemon/src/share_tests/mod.rs:676	-	deferred: 上傳／下載／檔案列表／SVG／管理 API 範圍，非 P3-5e
+svg_check_exceeding_max_bytes_is_skipped_without_reading_or_reminder	daemon/src/share_tests/mod.rs:706	-	deferred: 上傳／下載／檔案列表／SVG／管理 API 範圍，非 P3-5e
+a_portal_message_to_a_stopped_share_bot_resumes_its_last_session	daemon/src/share_tests/mod.rs:751	-	deferred: 上傳／下載／檔案列表／SVG／管理 API 範圍，非 P3-5e
+a_restricted_bot_starts_caged_even_if_its_config_asks_for_more	daemon/src/share_tests/mod.rs:781	-	deferred: 上傳／下載／檔案列表／SVG／管理 API 範圍，非 P3-5e
+the_settings_are_a_whitelist_of_the_folder_and_the_outbox	daemon/src/share_tests/mod.rs:847	-	deferred: 上傳／下載／檔案列表／SVG／管理 API 範圍，非 P3-5e
+the_default_model_is_the_newest_opus_the_model_list_offers	daemon/src/share_tests/mod.rs:883	-	deferred: 上傳／下載／檔案列表／SVG／管理 API 範圍，非 P3-5e
+only_claude_bots_can_be_restricted	daemon/src/share_tests/mod.rs:894	-	deferred: 上傳／下載／檔案列表／SVG／管理 API 範圍，非 P3-5e
+an_unreadable_share_table_refuses_to_start_or_authenticate	daemon/src/share_tests/mod.rs:910	-	deferred: 上傳／下載／檔案列表／SVG／管理 API 範圍，非 P3-5e
+a_restricted_bots_token_only_reaches_its_own_hook	daemon/src/share_tests/mod.rs:921	-	deferred: 上傳／下載／檔案列表／SVG／管理 API 範圍，非 P3-5e
+the_share_admin_api_only_shares_restricted_bots_for_the_user	daemon/src/share_tests/mod.rs:959	-	deferred: 上傳／下載／檔案列表／SVG／管理 API 範圍，非 P3-5e
+the_admin_api_asks_for_one_rotate_when_only_the_hash_survived	daemon/src/share_tests/mod.rs:1017	-	deferred: 上傳／下載／檔案列表／SVG／管理 API 範圍，非 P3-5e
+creating_a_restricted_bot_cages_it_before_it_exists	daemon/src/share_tests/mod.rs:1036	-	deferred: 上傳／下載／檔案列表／SVG／管理 API 範圍，非 P3-5e
+uploads_are_checked_by_name_size_and_content	daemon/src/share_tests/mod.rs:1112	TestUploadsAreCheckedByNameSizeAndContent	ported
+an_inbox_swapped_for_a_symlink_is_never_written_through	daemon/src/share_tests/mod.rs:1181	TestAnInboxSwappedForASymlinkIsNeverWrittenThrough	ported
+downloads_come_only_from_the_bots_outbox_as_attachments	daemon/src/share_tests/mod.rs:1197	TestDownloadsComeOnlyFromTheBotsOutboxAsAttachments	ported
+share_downloads_are_capped_per_share_and_globally	daemon/src/share_tests/mod.rs:1228	TestShareDownloadsAreCappedPerShareAndGlobally	ported
+share_downloads_and_listings_do_not_hold_the_bot_lock_during_io	daemon/src/share_tests/mod.rs:1307	TestShareListingsDoNotHoldTheBotLockDuringIO,TestShareDownloadsDoNotHoldTheBotLockDuringIO	ported
+share_file_listings_run_one_at_a_time_per_share	daemon/src/share_tests/mod.rs:1339	TestShareFileListingsRunOneAtATimePerShare	ported
+a_queued_share_listing_rechecks_the_token_after_its_turn	daemon/src/share_tests/mod.rs:1365	TestAQueuedShareListingRechecksTheTokenAfterItsTurn	ported
+share_file_listing_waiters_are_capped_and_rejected_at_once	daemon/src/share_tests/mod.rs:1391	TestShareFileListingWaitersAreCappedAndRejectedAtOnce	ported
+a_share_bots_outbox_is_kept_by_the_gc_and_listed_without_a_countdown	daemon/src/share_tests/mod.rs:1435	TestShareFilesListOnlyTheTopLevelOfTheOutboxWithVersionsAndNoCountdown	partial: 分享頁清單段；主 UI outbox／keep 標記屬 P3-5d／outbox
+agm_can_neither_stop_nor_delete_a_share_bot_but_the_user_can	daemon/src/share_tests/mod.rs:1482	-	deferred: 上傳／下載／檔案列表／SVG／管理 API 範圍，非 P3-5e
+inline_only_serves_images_inline_and_sandboxed	daemon/src/share_tests/mod.rs:1516	TestInlineOnlyServesImagesInlineAndSandboxed	ported
+svg_photo_refs_are_embedded_on_the_way_out	daemon/src/share_tests/mod.rs:1560	-	deferred: SVG 照片內嵌／檢查另單（compose、svg_response、SvgCheck）
+share_files_distinguishes_missing_outbox_from_trusted_open_and_task_failures	daemon/src/share_tests/mod.rs:1586	TestShareFilesListOnlyTheTopLevelOfTheOutboxWithVersionsAndNoCountdown,TestShareFilesDistinguishesAMissingOutboxFromAnUntrustedOne,TestAnUntrustedOutboxIsUnavailableForDownloads	ported: spawn_blocking task panic 在 Go 無對應
+one_share_cannot_consume_all_sse_slots_and_closed_streams_release_its_quota	daemon/src/share_tests/mod.rs:1627	TestOneShareCannotConsumeAllSSESlotsAndClosedStreamsReleaseItsQuota	done
+fresh_share_touch_does_not_request_a_sqlite_write_lock	daemon/src/share_tests/mod.rs:1696	TestFreshShareTouchDoesNotRequestASQLiteWriteLock	done
+concurrent_well_shaped_unknown_tokens_are_rejected_before_unbounded_db_waits	daemon/src/share_tests/mod.rs:1712	TestSaturatedTokenLookupsAreA503AndMalformedTokensNeverQueue	done
+upload_names_are_cleaned_and_attachments_split_back_out	daemon/src/share_tests/mod.rs:1759	TestUploadNamesAreCleaned	ported: clean_upload_name／classify 段（split/stored_name 段見 TestStoredNamesAndAttachmentsSplitBackOut）
+share_text_never_reaches_the_first_column_of_the_tui	daemon/src/share_tests/mod.rs:1792	TestShareTextNeverReachesTheFirstColumnOfTheTUI	done
+deny_rules_match_like_gitignore_in_the_test_helper	daemon/src/share_tests/mod.rs:1845	-	deferred: 上傳／下載／檔案列表／SVG／管理 API 範圍，非 P3-5e
+concurrent_uploads_cannot_exceed_the_byte_quota	daemon/src/share_tests/mod.rs:1855	TestConcurrentUploadsCannotExceedTheByteQuota	ported
+concurrent_uploads_cannot_exceed_the_file_quota	daemon/src/share_tests/mod.rs:1872	TestConcurrentUploadsCannotExceedTheFileQuota	ported
+an_upload_admitted_before_rotation_is_rejected_after_rotation	daemon/src/share_tests/mod.rs:1890	TestAnUploadAdmittedBeforeRotationIsRejectedAfterRotation	ported
+a_message_admitted_before_disable_is_not_committed_after_disable	daemon/src/share_tests/mod.rs:1917	TestAMessageAdmittedBeforeDisableIsNotCommittedAfterDisable	done
+a_revoked_token_cannot_emit_the_pending_sse_status	daemon/src/share_tests/mod.rs:1944	TestARevokedTokenCannotEmitThePendingSSEStatus	done
+a_revoked_token_cannot_emit_a_queued_sse_bus_event	daemon/src/share_tests/mod.rs:1954	TestARevokedTokenCannotEmitAQueuedSSEBusEvent	done
+an_sse_stream_nobody_polls_does_not_hold_the_bot_lock	daemon/src/share_tests/mod.rs:1966	TestAnSSEStreamNobodyPollsDoesNotHoldTheBotLock	done
+an_unpolled_sse_response_does_not_hold_the_bot_lock_and_rechecks_before_status	daemon/src/share_tests/mod.rs:1988	TestAnUnpolledStreamRechecksBeforeStatus	done
+the_sse_recheck_fires_even_while_other_bots_keep_the_bus_busy	daemon/src/share_tests/mod.rs:2014	TestTheSSERecheckFiresEvenWhileOtherBotsKeepTheBusBusy	done
+deleting_then_restoring_a_shared_bot_does_not_restore_its_old_token	daemon/src/share_tests/mod.rs:2033	-	deferred: 上傳／下載／檔案列表／SVG／管理 API 範圍，非 P3-5e
+interrupted_bot_delete_recovery_revokes_the_share_capability	daemon/src/share_tests/mod.rs:2052	-	deferred: 上傳／下載／檔案列表／SVG／管理 API 範圍，非 P3-5e
+enabling_share_after_the_bot_was_deleted_fails_the_live_check	daemon/src/share_tests/mod.rs:2069	-	deferred: 上傳／下載／檔案列表／SVG／管理 API 範圍，非 P3-5e
+rotating_share_after_the_bot_was_deleted_fails_the_live_check	daemon/src/share_tests/mod.rs:2095	-	deferred: 上傳／下載／檔案列表／SVG／管理 API 範圍，非 P3-5e
+project_deletion_makes_existing_shares_unusable_and_blocks_new_tokens	daemon/src/share_tests/mod.rs:2123	-	deferred: 上傳／下載／檔案列表／SVG／管理 API 範圍，非 P3-5e
+interrupted_project_delete_recovery_revokes_all_share_capabilities	daemon/src/share_tests/mod.rs:2144	-	deferred: 上傳／下載／檔案列表／SVG／管理 API 範圍，非 P3-5e
+restricted_bot_share_workspace_follows_trash_and_restore_lifecycle	daemon/src/share_tests/mod.rs:2170	-	deferred: 上傳／下載／檔案列表／SVG／管理 API 範圍，非 P3-5e
+restricted_bot_workspace_counts_towards_aggregate_size_cap	daemon/src/share_tests/mod.rs:2217	-	deferred: 上傳／下載／檔案列表／SVG／管理 API 範圍，非 P3-5e
+crashed_delete_converges_leftover_share_workspace_on_startup_purge	daemon/src/share_tests/mod.rs:2245	-	deferred: 上傳／下載／檔案列表／SVG／管理 API 範圍，非 P3-5e
+deleting_a_bot_on_an_existing_folder_leaves_the_folder_alone	daemon/src/share_tests/mod.rs:2268	-	deferred: 上傳／下載／檔案列表／SVG／管理 API 範圍，非 P3-5e
+compose_waits_for_the_global_slot	daemon/src/share_tests/mod.rs:2304	-	deferred: 上傳／下載／檔案列表／SVG／管理 API 範圍，非 P3-5e
+a_same_second_same_size_rewrite_gets_a_new_version	daemon/src/share_tests/mod.rs:2329	-	deferred: 上傳／下載／檔案列表／SVG／管理 API 範圍，非 P3-5e
+a_trusted_share_bot_needs_an_explicit_confirm_and_only_an_existing_folder	daemon/src/share_tests/trusted.rs:16	-	deferred: 上傳／下載／檔案列表／SVG／管理 API 範圍，非 P3-5e
+a_trusted_share_bot_starts_as_an_ordinary_bot_without_the_cage	daemon/src/share_tests/trusted.rs:79	-	deferred: 上傳／下載／檔案列表／SVG／管理 API 範圍，非 P3-5e
+a_trusted_share_link_stays_inside_the_portal_api_surface	daemon/src/share_tests/trusted.rs:99	TestATrustedShareLinkStaysInsideThePortalAPISurface	done
+a_trusted_share_bot_is_kept_out_of_idle_sleep_and_outbox_expiry	daemon/src/share_tests/trusted.rs:129	-	deferred: 上傳／下載／檔案列表／SVG／管理 API 範圍，非 P3-5e
+the_bots_reply_to_an_owner_turn_stays_off_the_share_page_unless_flagged	daemon/src/share_tests/trusted.rs:148	TestTheBotsReplyToAnOwnerTurnStaysOffTheSharePageUnlessFlagged	done
+the_old_shared_bots_table_is_rebuilt_to_accept_trusted	daemon/src/share_tests/trusted.rs:171	-	deferred: 上傳／下載／檔案列表／SVG／管理 API 範圍，非 P3-5e
+a_trusted_share_with_embed_allowed_drops_xfo_and_opens_frame_ancestors	daemon/src/share_tests/trusted.rs:194	TestATrustedShareWithEmbedAllowedDropsXFOAndOpensFrameAncestors	done
+embed_is_off_by_default_and_restricted_shares_cannot_enable_it	daemon/src/share_tests/trusted.rs:218	-	deferred: 上傳／下載／檔案列表／SVG／管理 API 範圍，非 P3-5e
+an_invalid_token_stays_deny_even_when_another_share_allows_embed	daemon/src/share_tests/trusted.rs:243	TestAnInvalidTokenStaysDenyEvenWhenAnotherShareAllowsEmbed	done
+post_share_rolls_back_token_if_second_write_fails	daemon/src/share_tests/trusted.rs:269	-	deferred: 上傳／下載／檔案列表／SVG／管理 API 範圍，非 P3-5e
+post_share_existing_share_allow_embed_toggle_emits_event_and_is_idempotent	daemon/src/share_tests/trusted.rs:304	-	deferred: 上傳／下載／檔案列表／SVG／管理 API 範圍，非 P3-5e
+post_share_first_enable_with_embed_observes_allow_embed_true_on_event	daemon/src/share_tests/trusted.rs:404	-	deferred: 上傳／下載／檔案列表／SVG／管理 API 範圍，非 P3-5e
+enabling_a_share_survives_a_foreign_writer_between_the_read_and_the_write	daemon/src/share_tests/trusted.rs:437	-	deferred: 上傳／下載／檔案列表／SVG／管理 API 範圍，非 P3-5e
+issue_823_rejects_an_invalid_token_before_polling_the_upload_body	crates/am-share/src/share/portal_upload_tests.rs:127	TestAnInvalidTokenIsRejectedBeforeTheUploadBodyIsRead	ported
+issue_823_holds_both_upload_permits_until_body_read_and_rejects_a_third_unread	crates/am-share/src/share/portal_upload_tests.rs:139	TestBothUploadPermitsAreHeldUntilTheBodyIsReadAndAThirdIsRejectedUnread	ported
+a_capacity_rejection_does_not_spend_the_upload_rate_limit	crates/am-share/src/share/portal_upload_tests.rs:160	TestACapacityRejectionDoesNotSpendTheUploadRateLimit	ported
+issue_824_invalid_uploads_spend_the_upload_rate_limit	crates/am-share/src/share/portal_upload_tests.rs:194	TestInvalidUploadsSpendTheUploadRateLimit	ported
+issue_825_invalid_attachment_checks_spend_the_message_rate_limit	crates/am-share/src/share/portal_upload_tests.rs:226	TestInvalidAttachmentChecksSpendTheMessageRateLimit	done
+issue_826_office_uploads_require_bounded_ooxml_zip_structure_and_return_office_mimes	crates/am-share/src/share/portal_upload_tests.rs:353	TestOfficeUploadsRequireBoundedOOXMLZipStructureAndReturnOfficeMimes	ported
+queued_uploads_wait_for_the_two_slots_instead_of_failing	crates/am-share/src/share/portal_upload_tests.rs:471	TestQueuedUploadsWaitForTheTwoSlotsInsteadOfFailing	ported
+a_batch_of_ten_phone_photos_fits_the_limits	crates/am-share/src/share/portal_upload_tests.rs:508	TestABatchOfTenPhonePhotosFitsTheLimits	ported
+one_share_cannot_take_every_upload_queue_slot	crates/am-share/src/share/portal_upload_tests.rs:516	TestOneShareCannotTakeEveryUploadQueueSlot	ported
+per_share_upload_permits_are_released_on_timeout	crates/am-share/src/share/portal_upload_tests.rs:575	TestPerShareUploadPermitsAreReleasedOnTimeout	ported
+the_permit_wait_is_a_failure_bound_not_a_timing_assertion	crates/am-share/src/share/portal_upload_tests.rs:610	-	n/a: Go 以 permitWait 常數 30 秒為等待上限，無對應斷言
+legacy_office_uploads_need_an_ole2_header_and_only_xls_also_takes_text_exports	crates/am-share/src/share/portal_upload_tests.rs:615	TestLegacyOfficeUploadsNeedAnOLE2HeaderAndOnlyXLSAlsoTakesTextExports	ported
+an_upload_lands_in_the_remote_inbox	crates/am-share/src/share/portal_remote_tests.rs:95	TestAnUploadLandsInTheRemoteInbox	ported
+a_full_remote_inbox_is_507_and_writes_nothing	crates/am-share/src/share/portal_remote_tests.rs:119	TestAFullRemoteInboxIs507AndWritesNothing	ported
+the_remote_inbox_quota_line_matches_the_local_one	crates/am-share/src/share/portal_remote_tests.rs:133	TestTheRemoteInboxQuotaLineMatchesTheLocalOne	ported
+a_dangling_symlink_name_is_not_written_through	crates/am-share/src/share/portal_remote_tests.rs:145	TestADanglingSymlinkNameIsNotWrittenThrough	ported
+the_per_minute_upload_limit_is_the_same_as_local	crates/am-share/src/share/portal_remote_tests.rs:157	TestThePerMinuteUploadLimitIsTheSameAsLocal	ported
+a_disconnected_host_is_a_plain_503_everywhere	crates/am-share/src/share/portal_remote_tests.rs:168	TestADisconnectedHostIsAPlain503Everywhere	ported
+an_attachment_that_is_not_in_the_remote_inbox_is_a_400	crates/am-share/src/share/portal_remote_tests.rs:187	TestAnAttachmentThatIsNotInTheRemoteInboxIsA400	ported
+listing_an_outbox_that_does_not_exist_yet_is_empty_not_an_error	crates/am-share/src/share/portal_remote_tests.rs:197	TestListingARemoteOutboxThatDoesNotExistYetIsEmptyNotAnError	ported
+an_untrusted_remote_outbox_is_503_not_an_empty_list	crates/am-share/src/share/portal_remote_tests.rs:207	TestAnUntrustedRemoteOutboxIs503NotAnEmptyList	ported
+files_older_than_an_hour_are_listed_and_never_deleted	crates/am-share/src/share/portal_remote_tests.rs:221	TestRemoteFilesOlderThanAnHourAreListedAndNeverDeleted	ported
+the_remote_listing_hides_what_the_local_one_hides	crates/am-share/src/share/portal_remote_tests.rs:240	TestTheRemoteListingHidesWhatTheLocalOneHides	ported
+a_remote_download_streams_the_whole_file_with_a_content_length	crates/am-share/src/share/portal_remote_tests.rs:254	TestARemoteDownloadStreamsTheWholeFileWithAContentLength	ported
+a_file_over_the_cap_is_413_and_a_blacklisted_head_is_404	crates/am-share/src/share/portal_remote_tests.rs:268	TestARemoteFileOverTheCapIs413AndABlacklistedHeadIs404	ported
+inline_images_follow_the_local_rules	crates/am-share/src/share/portal_remote_tests.rs:284	TestRemoteInlineImagesFollowTheLocalRules	ported
+a_truncated_remote_file_aborts_the_connection	crates/am-share/src/share/portal_remote_tests.rs:300	TestATruncatedRemoteFileAbortsTheConnection	ported
+a_client_that_hangs_up_gives_the_download_slots_back	crates/am-share/src/share/portal_remote_tests.rs:345	TestAClientThatHangsUpGivesTheDownloadSlotsBack	ported
+an_exhausted_host_slot_pool_is_a_429_for_downloads	crates/am-share/src/share/portal_remote_tests.rs:365	TestExhaustedHostSlotPoolsAreA429ForDownloads	ported
+an_exhausted_download_slot_pool_is_a_429_for_downloads	crates/am-share/src/share/portal_remote_tests.rs:380	TestExhaustedHostSlotPoolsAreA429ForDownloads	ported
+a_remote_svg_gets_its_inbox_photos_embedded	crates/am-share/src/share/portal_remote_tests.rs:394	-	deferred: SVG 照片內嵌／檢查另單（compose、svg_response、SvgCheck）
+a_symlinked_photo_is_not_embedded	crates/am-share/src/share/portal_remote_tests.rs:414	-	deferred: SVG 照片內嵌／檢查另單（compose、svg_response、SvgCheck）
+the_remote_photo_fetch_has_a_total_cap	crates/am-share/src/share/portal_remote_tests.rs:429	-	deferred: SVG 照片內嵌／檢查另單（compose、svg_response、SvgCheck）
+the_photo_cache_does_not_mix_two_hosts	crates/am-share/src/share/portal_remote_tests.rs:447	-	deferred: SVG 照片內嵌／檢查另單（compose、svg_response、SvgCheck）
+a_prefetched_source_embeds_the_same_as_the_local_folder	crates/am-share/src/share/portal_remote_tests.rs:466	-	deferred: SVG 照片內嵌／檢查另單（compose、svg_response、SvgCheck）
+an_unreadable_remote_svg_is_not_checked_and_not_remembered	crates/am-share/src/share/portal_remote_tests.rs:487	-	deferred: SVG 照片內嵌／檢查另單（compose、svg_response、SvgCheck）
+a_repoint_between_resolve_and_write_refuses_the_stale_upload	crates/am-share/src/share/portal_remote_tests.rs:509	TestARepointBetweenResolveAndWriteRefusesTheStaleUpload	ported
+a_stale_site_cannot_list_or_stream_after_the_repoint	crates/am-share/src/share/portal_remote_tests.rs:529	TestAStaleSiteCannotListStreamOrWriteAfterTheRepoint	ported
+a_reconnect_refuses_the_site_resolved_before_it	crates/am-share/src/share/portal_remote_tests.rs:547	TestAStaleSiteCannotListStreamOrWriteAfterTheRepoint	ported
+-	-	TestAuthorityHostAndConfiguredHost	done (Go 新增：authority_host／configured_share_host 逐分支)
+-	-	TestHistoryPagesWithBeforeAndLimit	done (Go 新增：before／limit 分頁)
+-	-	TestSendBodyShapeErrorsMatchAxumJSON	done (Go 新增：Json extractor 415/400/413/422)
+-	-	TestUnwiredPortalFailsClosed	done (Go 新增：nil 依賴 503)
+-	-	TestGlobalStreamCapIsA503WithRetryAfter	done (Go 新增：全域 32 條上限)
+-	-	TestAKickEndsAStreamWhoseShareWasRevoked	done (Go 新增：kick 廣播)
+-	-	TestALaggedReceiverResyncs	done (Go 新增：Lagged→resync)
+-	-	TestKeepAliveIsAComment	done (Go 新增：keepalive 註解框)
+-	-	TestPortalSQLAndLimitsMatchRustVerbatim	done (SQL／常數 verbatim guard)
+-	(5d 接線條件：閒置 watchdog、Close 打斷 Read)	TestAStalledRemoteStreamIsClosedByTheIdleWatchdogAndReturnsItsSlots,TestAStalledDownloadIsClosedByTheIdleWatchdog,TestADisconnectedClientClosesTheDownload,TestATruncatedSourceIsNeverPaddedAndALongerOneIsCutAtLen	go-only
+-	-	TestALaggedReceiverWhoseShareWasRevokedEndsInsteadOfResyncing	done (Go 新增：lagged 後先重驗，撤銷即結束)
