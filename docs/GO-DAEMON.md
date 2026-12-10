@@ -166,13 +166,14 @@ Go 入口（`server.New`）對 Rust 的 URI 解析器不收的 request target �
 
 - `GET /ws` 已註冊在 Go（`serveWS`）。只有 `core.publishWS()` 交出 `ws.Handler` 且 `AM_GO_P2_GROUPS` 含 `ws` 時由 Go 服務（token 驗不過就地拒絕，不再落到 Rust）；其餘情況原樣反代到 Rust。**目前的執行檔沒有任何路徑呼叫 `publishWS()`**：`--shadow-db` 的 listener 只用隔離 handler（W0，不掛正式路由表、不設 emitter），非 shadow 模式不建 `core`，所以 `/ws` 一律到 Rust；`publishWS()` 留給 P4 把 `core` 掛上正式路由表時呼叫，在那之前只有測試會走到。Go 的 bus 上只有 Go 自己發的事件，Rust 發的不會出現。目前只收 loopback 來源（`AllowLAN`／`Revoked` 等 W6 的 external access）。
 - `publishWS()` 時 `ws` 群組開著，寫入路由的 `deps.EmitAfterCommit` 才改發到 Go 的 bus（`deps.Emitter.Local`）；沒開就維持打 Rust 的 `/internal/emit`。
-- `ports.EventSink`／`ports.TurnEvents` 由 `wireEventBus` 最先接上（其他領域建構時就拿得到），包的是 `buildCore` 那一顆 `eventbus.Bus`；`Turns` 讀 shadow 寫池。`BotStatusChanged`／`TurnChanged` 在對應輸入接上前回 `PortUnavailable`。
-- `runners/events` 需要的跨領域依賴收在 `c.events.in`（`eventsInputs`，29 欄）。**由擁有該服務的領域在自己的 `wire<領域>` 裡指派**（例 W1B：`c.events.in.Queue = …`），並同時刪掉 `pendingEventInputs` 的那一列；`validate()` 兩邊都查。`bot_status` 投影（Rust `App::emit_bot_status`）目前沒有 Go 實作，登記為地基缺口。
-- `c.events.in` 目前 39 欄（29 個服務介面＋10 個函式：主 session 名稱、連線旗標、default session 同步、herdr 版本刷新、重連復原、reconcile 三個）。全部接上後 `wireEvents` 才建 `c.events.runtime`：`StatusPath`、`CloseHandler`、`events.Global`（`GlobalHooks` 的實作）、`StatusLines` 與**唯一的** `events.Worker`，並登記三個迴圈 `events-global`、`hook-inbox-worker`（可重啟）、`status-repair`。輸入沒齊時 runtime 是 nil、迴圈不登記。
+- `ports.EventSink`／`ports.TurnEvents` 由 `wireEventBus` 最先接上（其他領域建構時就拿得到），包的是 `buildCore` 那一顆 `eventbus.Bus`；`Turns` 讀 shadow 寫池。`BotStatusChanged` 在 bot_status 投影建好前、`TurnChanged` 在對應輸入接上前回 `PortUnavailable`。
+- `runners/events` 需要的跨領域依賴收在 `c.events.in`（`eventsInputs`）。**由擁有該服務的領域在自己的 `wire<領域>` 裡指派**（例 W1B：`c.events.in.Queue = …`），並同時刪掉 `pendingEventInputs` 的那一列；`validate()` 兩邊都查。
+- `bot_status` 投影（Rust `App::emit_bot_status`，Go `internal/botstatus`）整個 `core` 只有一顆 `c.events.project`，由 `wireEvents` 建；`ports.EventSink.BotStatusChanged` 與 `StatusPath` 都走它，要整份 payload 的路由用 `c.events.project.Payload`。它的五個跨領域輸入收在 `c.events.status`（`statusInputs`），登記表是 `pendingStatusInputs`，規則同上（擁有的領域指派並刪列）：`Counts` 必須是 poller 寫入背景工作數的那一顆 `lcaux.BackgroundCounts`（Rust 畫面輪詢記下的「已知為 0」才會出現在 `run.background_jobs`，否則是 null）；`Overlay.CompactingSince` 必須讀 observe 用的那一顆 compacting tracker；`LimitHits` 必須與 `queue.QuotaServices`、`hookproc.Processor` 讀同一個撞限來源（否則 `limit_hit` 恆為 null）；另有 `CacheClock`、`Flags`。`Store`／`Clock`／`Events` 用 `core` 自己的 store、`rt.Clock`、bus；`Hosts` 用 `rt.HostRuntime`（W6），所以五個輸入齊了但 `rt.HostRuntime` 還沒接時投影仍不建。Rust 在開機與各背景迴圈送的 `bot_status` 由各自的領域呼叫 `BotStatusChanged`，不在本單。
+- `c.events.in` 目前 38 欄（28 個服務介面＋10 個函式：`TurnChanged`、主 session 名稱、連線旗標兩個、default session 同步、herdr 版本刷新、重連復原、reconcile 三個）。全部接上、且 bot_status 投影已建好，`wireEvents` 才建 `c.events.runtime`：`StatusPath`、`CloseHandler`、`events.Global`（`GlobalHooks` 的實作）、`StatusLines` 與**唯一的** `events.Worker`，並登記三個迴圈 `events-global`、`hook-inbox-worker`（可重啟）、`status-repair`。輸入沒齊或投影沒建時 runtime 是 nil、迴圈不登記。
 - `events.Store`（`internal/runners/events/store.go`）是 `StatusStore`／`CloseStore` 的正式實作，寫入的兩句 SQL 與 child 判斷逐字對 `daemon/src/runners/events.rs`，`LiveBotsOnHost` 對 `am-base` 的 `live_bots_on_host`（Go 只取 id）。
 - 由事件引發、要活過該次訂閱的工作一律掛在 daemon 生命週期（`c.lifetime()`，關機時才取消）：pane／workspace 關閉的重試、agent 偵測後延遲 2 秒的 reconcile、herdr 版本刷新、`runtime.SubmitStatusLine`（不收 ctx，呼叫端無從傳入請求 ctx）、`runtime.WatchPane`、`runtime.SpawnGlobal`。
 - 給別的領域用的入口：`c.events.runtime.SubmitStatusLine(body)`（W7 的 statusline hook）、`WatchPane(host, session, pane)`（start／reconcile）、`SpawnGlobalForHost(ctx, host)`（W6 host supervisor 連上遠端主機時）。本機主 session 與 default session 的訂閱由 `events-global` 迴圈啟動，關機時 `Registry.StopAll()` 等所有訂閱與 pane watcher 結束。
-- 尚未移植、因此沒接的：`herdr_recovery`（重連復原，登記為地基缺口）、`bot_status` 投影、title poller（`spawn_title_poller`）、update watcher、upstream update、claude session watch。
+- 還沒接的：`herdr_recovery`（重連復原；`internal/herdrrecovery` 已在 main，`RecoverAfterReconnect` 的組裝等 `PassLock`／`Restarter`／`Maintenance` 的提供者）。尚未移植的：title poller（`spawn_title_poller`）、update watcher、upstream update、claude session watch。
 
 | Rust 來源 | Go | 語意 |
 |---|---|---|
@@ -180,7 +181,7 @@ Go 入口（`server.New`）對 Rust 的 URI 解析器不收的 request target �
 | `App::emit`／`backlog`／`current_seq`、`WS_RING`、`broadcast(1024)` | `Bus.Emit`／`Backlog`／`CurrentSeq`、`RingSize`、`Capacity` | seq、ring、廣播在同一把葉節點鎖內；`turn_progress`、`build_slots_updated` 不進 ring |
 | `broadcast::Receiver` | `Receiver.Poll`／`Recv` | 落後超過 1024 回一次 `LaggedError`，接著從最舊的保留事件讀；每格記剩餘未讀訂閱者數，歸零即釋放。**一個 `Receiver` 只能由一個 goroutine 使用** |
 | `scrub_credentials` | `Bus` 發送前清洗 | 呼叫端的 payload 不會被改到 |
-| `AppEventSink`、`AppTurnEvents`、`turn_bus` | `Sink`、`Turns`、`TurnBus` | `Sink.BotStatus`（`emit_bot_status`）與 `Turns.Changed`（`lifecycle::emit_turn`）由後續單注入；未注入回 `PortUnavailable` |
+| `AppEventSink`、`AppTurnEvents`、`turn_bus` | `Sink`、`Turns`、`TurnBus` | `Sink.BotStatus`（`emit_bot_status`）接 `core` 的 bot_status 投影（W8），`Turns.Changed`（`lifecycle::emit_turn`）由 W1D 注入；未接上回 `PortUnavailable` |
 | `ws_handler`、`ws_loop` | `ws.Handler` | ping 20s、送出逾時 30s、上限 64 條、client 訊息 64 KiB、拒絕順序與本文相同 |
 
 - 共用 fixture `godaemon/internal/eventbus/testdata/ws_frames.json` 由 Go 測試與 `daemon/src/api/ws_fixture_tests.rs` 各自斷言；`TestKindsMatchRustEmitSites` 掃 Rust 原始碼，Rust 新增事件種類時 `eventbus.Kinds` 要跟著加。

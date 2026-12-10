@@ -9,10 +9,13 @@ import (
 	"sync/atomic"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/botstatus"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/cacheclock"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/eventbus"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hookinbox"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/hookrecv"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/lcaux"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/routes"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/events"
@@ -25,7 +28,6 @@ const (
 )
 
 type eventsInputs struct {
-	BotStatus   func(ctx context.Context, bot ports.BotID) error
 	TurnChanged func(ctx context.Context, turn ports.TurnID) error
 
 	Sessions        events.Sessions
@@ -69,7 +71,6 @@ type eventsInputs struct {
 }
 
 var pendingEventInputs = map[string]string{
-	"BotStatus":       "#2537 已在 main（efe1a8a83）：指派 botstatus.New(Deps).Emit；Deps 的 Counts／Overlay／CacheClock／LimitHits／Flags 由 W1D／W6 的接線提供",
 	"TurnChanged":     "W1D #2529（messages.Service.TurnChanged）",
 	"Sessions":        "W6 #2525（各主機 herdr client、連線狀態）",
 	"HookProcessor":   "W1C #2520（hookproc.Processor）",
@@ -111,8 +112,26 @@ var pendingEventInputs = map[string]string{
 	"RequestImmediatePass":  "W2 #2521（reconcile.Runner.RequestImmediatePass）",
 }
 
+type statusInputs struct {
+	Counts     *lcaux.BackgroundCounts
+	Overlay    lcaux.RunOverlayProvider
+	CacheClock *cacheclock.Clock
+	Flags      botstatus.SendNowFlags
+	LimitHits  botstatus.LimitHits
+}
+
+var pendingStatusInputs = map[string]string{
+	"Counts":     "W1A #2518（c.lcRun.counts；W1D #2529 的 poller 也寫這一顆，Rust 畫面輪詢記下的「已知為 0」才進得了 run.background_jobs）",
+	"Overlay":    "W1A #2518（runwire.RunOverlay；CompactingSince 要讀 W1C #2520 observe 用的那一顆 compacting tracker，不另建）",
+	"CacheClock": "W1E #2530（c.lcTurn.ledger）",
+	"Flags":      "W6 #2525（設定的 codex.instant_interrupt／agy send-now steer）",
+	"LimitHits":  "W2 #2521（quota 的 TryLimitHitForBot；與 queue.QuotaServices、hookproc.Processor 讀同一個撞限來源）",
+}
+
 type eventsWiring struct {
 	in       eventsInputs
+	status   statusInputs
+	project  *botstatus.Projector
 	sink     *eventbus.Sink
 	turns    *eventbus.Turns
 	registry *events.Registry
@@ -280,8 +299,8 @@ func (shadowTurns) PortMode() ports.Mode { return ports.ModeReplay }
 
 func wireEventBus(c *core) error {
 	c.events.sink = &eventbus.Sink{Bus: c.bus, BotStatus: func(ctx context.Context, bot ports.BotID) error {
-		if f := c.events.in.BotStatus; f != nil {
-			return f(ctx, bot)
+		if p := c.events.project; p != nil {
+			return p.Emit(ctx, bot)
 		}
 		return ports.NewPortError(ports.PortUnavailable, "bot status projection is not wired")
 	}}
@@ -307,7 +326,20 @@ func wireEvents(c *core) error {
 		return err
 	}
 	c.events.ws = handler
-	if len(c.events.openInputs()) > 0 {
+	if len(openFields(c.events.status)) == 0 && c.rt.HostRuntime != nil {
+		c.events.project = botstatus.New(botstatus.Deps{
+			Store:      c.store,
+			Counts:     c.events.status.Counts,
+			Overlay:    c.events.status.Overlay,
+			CacheClock: c.events.status.CacheClock,
+			Clock:      c.rt.Clock,
+			Flags:      c.events.status.Flags,
+			LimitHits:  c.events.status.LimitHits,
+			Hosts:      c.rt.HostRuntime,
+			Events:     c.bus,
+		})
+	}
+	if c.events.project == nil || len(c.events.openInputs()) > 0 {
 		return nil
 	}
 	runtime, err := buildEventsRuntime(c)
@@ -319,9 +351,9 @@ func wireEvents(c *core) error {
 	return nil
 }
 
-func (w *eventsWiring) openInputs() []string {
+func openFields(in any) []string {
 	var open []string
-	v := reflect.ValueOf(w.in)
+	v := reflect.ValueOf(in)
 	for i := 0; i < v.NumField(); i++ {
 		if v.Field(i).IsNil() {
 			open = append(open, v.Type().Field(i).Name)
@@ -331,24 +363,31 @@ func (w *eventsWiring) openInputs() []string {
 	return open
 }
 
-func (w *eventsWiring) inputProblems() []string {
+func (w *eventsWiring) openInputs() []string { return openFields(w.in) }
+
+func pendingProblems(in any, path, table string, pending map[string]string) []string {
 	var problems []string
 	open := map[string]bool{}
-	for _, name := range w.openInputs() {
+	for _, name := range openFields(in) {
 		open[name] = true
-		if _, ok := pendingEventInputs[name]; !ok {
-			problems = append(problems, "events.in."+name+" 是 nil，也沒登記在 pendingEventInputs")
+		if _, ok := pending[name]; !ok {
+			problems = append(problems, path+"."+name+" 是 nil，也沒登記在 "+table)
 		}
 	}
-	t := reflect.TypeOf(w.in)
-	for name, owner := range pendingEventInputs {
+	t := reflect.TypeOf(in)
+	for name, owner := range pending {
 		if _, ok := t.FieldByName(name); !ok {
-			problems = append(problems, "pendingEventInputs 登記了不存在的欄位 "+name)
+			problems = append(problems, table+" 登記了不存在的欄位 "+name)
 		} else if !open[name] {
-			problems = append(problems, "events.in."+name+" 已接上，請把它從 pendingEventInputs 移除（原登記 "+owner+"）")
+			problems = append(problems, path+"."+name+" 已接上，請把它從 "+table+" 移除（原登記 "+owner+"）")
 		}
 	}
 	return problems
+}
+
+func (w *eventsWiring) inputProblems() []string {
+	problems := pendingProblems(w.in, "events.in", "pendingEventInputs", pendingEventInputs)
+	return append(problems, pendingProblems(w.status, "events.status", "pendingStatusInputs", pendingStatusInputs)...)
 }
 
 var liveWS atomic.Pointer[ws.Handler]

@@ -125,6 +125,7 @@ func TestOnlyWirePortsBuildsSideEffectingPorts(t *testing.T) {
 		{"intents.NewHolds(", "wire.go", 1},
 		{"appstate.Daemon(", "wire.go", 1},
 		{"events.NewWorker(", "wire_events.go", 1},
+		{"botstatus.New(", "wire_events.go", 1},
 		{"hostauth.New(", "wire_hosts.go", 1},
 		{"config.OpenShadowStore(", "wire_hosts.go", 1},
 		{"herdr.New", "wire_ports.go", 1},
