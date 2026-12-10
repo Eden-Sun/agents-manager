@@ -26,10 +26,6 @@ type MemberStarter interface {
 	StartBot(ctx context.Context, botID ports.BotID) (ports.RunID, error)
 }
 
-type BotPromptPorts struct {
-	Starter MemberStarter
-}
-
 func memberStopped(name, reason string) *ports.LcError {
 	return &ports.LcError{Kind: ports.LcConflict, Body: map[string]any{"error": "member_stopped", "message": fmt.Sprintf("%s 未啟動，且無法自動啟動：%s", name, reason), "sent": false}}
 }
@@ -101,7 +97,8 @@ func ensureRelayMemberReady(ctx context.Context, rt *Runtime, sender, target str
 		return memberStopped(to.Name, "成員正在停止")
 	}
 	done := make(chan error, 1)
-	go func() { done <- startAndWait(context.WithoutCancel(ctx), rt, target) }()
+	readyWait, poll := memberReadyWait, memberPoll
+	go func() { done <- startAndWait(context.WithoutCancel(ctx), rt, target, readyWait, poll) }()
 	timer := time.NewTimer(memberWait)
 	defer timer.Stop()
 	select {
@@ -116,7 +113,7 @@ func ensureRelayMemberReady(ctx context.Context, rt *Runtime, sender, target str
 	}
 }
 
-func startAndWait(ctx context.Context, rt *Runtime, id string) error {
+func startAndWait(ctx context.Context, rt *Runtime, id string, readyWait, poll time.Duration) error {
 	run, err := rt.activeRun(ctx, id)
 	if err != nil {
 		return err
@@ -132,7 +129,7 @@ func startAndWait(ctx context.Context, rt *Runtime, id string) error {
 			}
 		}
 	}
-	deadline := time.Now().Add(memberReadyWait)
+	deadline := time.Now().Add(readyWait)
 	for {
 		if !time.Now().Before(deadline) {
 			return errors.New(memberReadyLate)
@@ -144,7 +141,7 @@ func startAndWait(ctx context.Context, rt *Runtime, id string) error {
 		case r != nil && r.State == "running" && (r.AgentStatus == "idle" || r.AgentStatus == "done"):
 			return nil
 		case runLive(r):
-			time.Sleep(memberPoll)
+			time.Sleep(poll)
 		default:
 			return errors.New(memberRunEnded)
 		}

@@ -145,15 +145,12 @@ func TestShareReplyVisibleMarksOnlyAShareBotsReply(t *testing.T) {
 	}
 }
 
-func TestBotRelayAndQuotedPromptsStayWithRust(t *testing.T) {
+func TestBodiesRustWouldRejectStayWithRust(t *testing.T) {
 	e := newEnv(t)
 	for _, c := range []struct {
 		body    string
 		headers []string
 	}{
-		{`{"text":"x"}`, asPlain},
-		{`{"text":"x","relay_from":"plain"}`, asUser},
-		{`{"text":"x","reply_quote":{"message_id":"m","quote":"q"}}`, asPlain},
 		{`{"text":"x","reply_quote":{"message_id":"m"}}`, asUser},
 		{`{"text":"x","attachments":[1]}`, asUser},
 		{`{"text":"x","attachments":null}`, asUser},
