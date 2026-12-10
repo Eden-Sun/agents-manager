@@ -25,3 +25,156 @@ daemon/src/api_bot/startup_abandonment_tests.rs	d3b1_abandon_preserves_terminal_
 daemon/src/api_bot/startup_abandonment_tests.rs	d3b1_retired_applied_artifact_does_not_authorize_successor_completion	godaemon/internal/apibot/runtime/startup_abandonment_rust_test.go	TestD3b1RetiredAppliedArtifactDoesNotAuthorizeSuccessorCompletion	
 daemon/src/api_bot/startup_abandonment_tests.rs	d3b1_final_scan_detects_active_run_before_cursor	godaemon/internal/apibot/runtime/startup_abandonment_rust_test.go	TestD3b1FinalScanDetectsActiveRunBeforeCursor	
 daemon/src/api_bot/startup_abandonment_tests.rs	d3b1_historical_applied_still_requires_startup_guard	godaemon/internal/apibot/runtime/startup_abandonment_rust_test.go	TestD3b1HistoricalAppliedStillRequiresStartupGuard	假依賴以 SetDependenciesInstalled(true) 表示
+daemon/src/api_bot/retention_tests.rs	r2_retention_removes_expired_proven_session			DEFERRED: 需 retention scan_once（Go 未移植）；證明 RetentionProve 在 go/2482b retire.go（未合併、本單不得動），合併後轉譯
+daemon/src/api_bot/retention_tests.rs	r2_inconsistent_and_unresolved_evidence_never_prunes			DEFERRED: 需 retention scan_once（Go 未移植）；證明 RetentionProve 在 go/2482b retire.go（未合併、本單不得動），合併後轉譯
+daemon/src/api_bot/retention_tests.rs	r2_scoped_ledger_preserves_other_attempts_and_hold			DEFERRED: 需 retention scan_once（Go 未移植）；證明 RetentionProve 在 go/2482b retire.go（未合併、本單不得動），合併後轉譯
+daemon/src/api_bot/retention_tests.rs	r2_no_api_does_not_read_private_tables			DEFERRED: 需 retention scan_once（Go 未移植）；證明 RetentionProve 在 go/2482b retire.go（未合併、本單不得動），合併後轉譯
+daemon/src/api_bot/retention_tests.rs	r2_commit_error_is_not_reported_as_success			DEFERRED: 需 retention scan_once（Go 未移植）；證明 RetentionProve 在 go/2482b retire.go（未合併、本單不得動），合併後轉譯
+daemon/src/api_bot/retention_tests.rs	r2_more_than_4096_receipts_is_retained			DEFERRED: 需 retention scan_once（Go 未移植）；證明 RetentionProve 在 go/2482b retire.go（未合併、本單不得動），合併後轉譯
+daemon/src/api_bot/retention_tests.rs	r2_applied_history_is_validated_and_ordered			DEFERRED: 需 retention scan_once（Go 未移植）；證明 RetentionProve 在 go/2482b retire.go（未合併、本單不得動），合併後轉譯
+daemon/src/api_bot/retention_tests.rs	r2_keyset_crosses_pages_and_does_not_touch_cli			DEFERRED: 需 retention scan_once（Go 未移植）；證明 RetentionProve 在 go/2482b retire.go（未合併、本單不得動），合併後轉譯
+daemon/src/api_bot/retention_tests.rs	r2_retention_waits_for_lifecycle_bot_lock			DEFERRED: 需 retention scan_once（Go 未移植）與 BotLocks 接線
+daemon/src/api_bot/retention_tests.rs	r2_soft_delete_child_enqueues_postcommit_scan			DEFERRED: API 路由／intent 恢復觸發的 post-commit 掃描，Go 路由與 intent 尚未接線
+daemon/src/api_bot/retention_tests.rs	r2_child_delete_route_enqueues_postcommit_scan			DEFERRED: API 路由／intent 恢復觸發的 post-commit 掃描，Go 路由與 intent 尚未接線
+daemon/src/api_bot/retention_tests.rs	r2_ingress_retire_enqueues_only_for_retired			DEFERRED: API 路由／intent 恢復觸發的 post-commit 掃描，Go 路由與 intent 尚未接線
+daemon/src/api_bot/retention_tests.rs	r2_decided_delete_intent_recovery_enqueues_scan			DEFERRED: API 路由／intent 恢復觸發的 post-commit 掃描，Go 路由與 intent 尚未接線
+daemon/src/api_bot/retention_tests.rs	r2_uncommitted_child_delete_intent_does_not_enqueue_scan			DEFERRED: API 路由／intent 恢復觸發的 post-commit 掃描，Go 路由與 intent 尚未接線
+daemon/src/api_bot/retention_tests.rs	r2_user_bot_and_project_routes_enqueue_after_projection			DEFERRED: API 路由／intent 恢復觸發的 post-commit 掃描，Go 路由與 intent 尚未接線
+daemon/src/api_bot/retention_tests.rs	r2_exactly_4096_receipts_can_be_proven			DEFERRED: 需 retention scan_once（Go 未移植）；證明 RetentionProve 在 go/2482b retire.go（未合併、本單不得動），合併後轉譯
+daemon/src/api_bot/retention_tests.rs	r2_proof_read_error_preserves_session_and_receipt			DEFERRED: 需 retention scan_once（Go 未移植）；證明 RetentionProve 在 go/2482b retire.go（未合併、本單不得動），合併後轉譯
+daemon/src/api_bot/retention_tests.rs	r2_closed_startup_gate_never_prunes			DEFERRED: 需 retention scan_once（Go 未移植）；證明 RetentionProve 在 go/2482b retire.go（未合併、本單不得動），合併後轉譯
+daemon/src/api_bot/retention_tests.rs	r2_changed_expiry_or_restore_invalidates_candidate_fence			DEFERRED: 需 retention scan_once（Go 未移植）；證明 RetentionProve 在 go/2482b retire.go（未合併、本單不得動），合併後轉譯
+daemon/src/api_bot/retention_tests.rs	r2_proof_rejects_duplicate_assistant_and_wrong_owner			DEFERRED: 需 retention scan_once（Go 未移植）；證明 RetentionProve 在 go/2482b retire.go（未合併、本單不得動），合併後轉譯
+daemon/src/api_bot/retention_tests.rs	r2_failed_first_scan_is_retried_after_storage_repair			DEFERRED: 需 retention scan_once（Go 未移植）；證明 RetentionProve 在 go/2482b retire.go（未合併、本單不得動），合併後轉譯
+daemon/src/api_bot/retention_tests.rs	r2_hourly_ticker_scans_only_after_first_hour			DEFERRED: 背景 ticker 接線單
+daemon/src/api_bot/retention_tests.rs	r2_unresolved_receipt_retains_all_ledger_and_message_data			DEFERRED: 需 retention scan_once（Go 未移植）；證明 RetentionProve 在 go/2482b retire.go（未合併、本單不得動），合併後轉譯
+daemon/src/api_bot/retention_tests.rs	r2_project_route_cleans_child_adopted_after_snapshot			DEFERRED: API 路由／intent 恢復觸發的 post-commit 掃描，Go 路由與 intent 尚未接線
+daemon/src/api_bot/retention_tests.rs	r2_failed_turn_with_assistant_is_not_deletable			DEFERRED: 需 retention scan_once（Go 未移植）；證明 RetentionProve 在 go/2482b retire.go（未合併、本單不得動），合併後轉譯
+daemon/src/api_bot/retention_tests.rs	r2_bot_kind_read_error_fails_closed			DEFERRED: 需 retention scan_once（Go 未移植）；證明 RetentionProve 在 go/2482b retire.go（未合併、本單不得動），合併後轉譯
+daemon/src/api_bot/retention_tests.rs	r2_history_identity_and_mixed_pending_preserve_session			DEFERRED: 需 retention scan_once（Go 未移植）；證明 RetentionProve 在 go/2482b retire.go（未合併、本單不得動），合併後轉譯
+daemon/src/api_bot/retention_tests.rs	r2_project_intent_recovery_soft_deletes_live_child			DEFERRED: API 路由／intent 恢復觸發的 post-commit 掃描，Go 路由與 intent 尚未接線
+daemon/src/api_bot/retention_tests.rs	r2_uncommitted_project_intent_does_not_enqueue_scan			DEFERRED: API 路由／intent 恢復觸發的 post-commit 掃描，Go 路由與 intent 尚未接線
+daemon/src/api_bot/retention_tests.rs	r2_scanner_fits_one_mib_stack			N/A: tokio 1 MiB 堆疊守門，Go goroutine 堆疊可成長
+daemon/src/api_bot/runtime_tests.rs	claude_api_kind_stays_out_of_the_bot_creation_allowlist			DEFERRED: 需 native_start／prompt／provider 生產接線（go/2482b 4f 段 3 進行中）與 App 層 fake server
+daemon/src/api_bot/runtime_tests.rs	native_start_prompt_dispatch_fits_one_mib_stack			N/A: tokio 1 MiB 堆疊守門，Go goroutine 堆疊可成長
+daemon/src/api_bot/runtime_tests.rs	native_start_and_prompt_dispatch_to_fake_provider			DEFERRED: 需 native_start／prompt／provider 生產接線（go/2482b 4f 段 3 進行中）與 App 層 fake server
+daemon/src/api_bot/runtime_tests.rs	cap_exceeded_turn_posts_a_reason_notice_and_the_next_turn_still_runs			DEFERRED: 需 native_start／prompt／provider 生產接線（go/2482b 4f 段 3 進行中）與 App 層 fake server
+daemon/src/api_bot/runtime_tests.rs	native_start_refuses_with_a_specific_reason_before_any_side_effect			DEFERRED: go/2482b 已移植為 TestNativeStartRefusesWithASpecificReasonBeforeAnySideEffect（godaemon/internal/apibot/runtime/native_test.go），待合併
+daemon/src/api_bot/runtime_tests.rs	native_start_guard_preserves_unconfirmed_and_unexited_owners	godaemon/internal/apibot/runtime/runtime_test.go	TestNativeStartGuardIsBusyWhileAnOwnerIsLive	已由 P3-4f 移植（reports/go-p3-4f-test-mapping.tsv）
+daemon/src/api_bot/runtime_tests.rs	native_pending_real_commit_synthetic_lost_ack_does_not_dispatch_on_retry			DEFERRED: 需 native_start／prompt／provider 生產接線（go/2482b 4f 段 3 進行中）與 App 層 fake server
+daemon/src/api_bot/runtime_tests.rs	native_runner_waits_for_durable_delivery_acceptance	godaemon/internal/apibot/runtime/spawn_test.go	TestSpawnNativeAdmitsDeliveryBeforeTheRunnerStarts	已由 P3-4f 移植（reports/go-p3-4f-test-mapping.tsv）
+daemon/src/api_bot/runtime_tests.rs	native_start_and_prompt_work_for_a_remote_host_project			DEFERRED: 需 native_start／prompt／provider 生產接線（go/2482b 4f 段 3 進行中）與 App 層 fake server
+daemon/src/api_bot/runtime_tests.rs	native_fresh_start_holds_lifecycle_lock_until_new_run_is_created			DEFERRED: go/2482b 已移植為 TestNativeFreshStartRetiresThenCreatesARunUnderOneBotLock（godaemon/internal/apibot/runtime/native_test.go），待合併
+daemon/src/api_bot/runtime_tests.rs	native_user_router_fresh_target_start_and_prompt_dispatch			DEFERRED: 需 native_start／prompt／provider 生產接線（go/2482b 4f 段 3 進行中）與 App 層 fake server
+daemon/src/api_bot/runtime_tests.rs	native_shutdown_after_delivery_commit_never_releases_runner			DEFERRED: 需 native_start／prompt／provider 生產接線（go/2482b 4f 段 3 進行中）與 App 層 fake server
+daemon/src/api_bot/runtime_tests.rs	native_delivery_real_commit_synthetic_lost_ack_never_releases_runner			DEFERRED: 需 native_start／prompt／provider 生產接線（go/2482b 4f 段 3 進行中）與 App 層 fake server
+daemon/src/api_bot/runtime_tests.rs	native_completed_crid_readback_after_receipt_removal_does_not_dispatch			DEFERRED: 需 native_start／prompt／provider 生產接線（go/2482b 4f 段 3 進行中）與 App 層 fake server
+daemon/src/api_bot/runtime_tests.rs	native_maintenance_and_delivery_acceptance_are_serialized			DEFERRED: 需 native_start／prompt／provider 生產接線（go/2482b 4f 段 3 進行中）與 App 層 fake server
+daemon/src/api_bot/runtime_tests.rs	native_join_error_is_busy_for_start_and_stop_does_not_forge_join			DEFERRED: 需 native_start／prompt／provider 生產接線（go/2482b 4f 段 3 進行中）與 App 層 fake server
+daemon/src/api_bot/runtime_tests.rs	native_restart_resume_fits_one_mib_stack			N/A: tokio 1 MiB 堆疊守門，Go goroutine 堆疊可成長
+daemon/src/api_bot/runtime_tests.rs	native_restart_resume_rechecks_durable_proof_and_rebinds	godaemon/internal/apibot/runtime/spawn_test.go	TestResumeAcrossRunsBumpsTheGenerationAfterProvingContinuity	已由 P3-4f 移植（reports/go-p3-4f-test-mapping.tsv）
+daemon/src/api_bot/runtime_tests.rs	native_key_snapshot_rotates_between_provider_calls_without_exposure			DEFERRED: 需 native_start／prompt／provider 生產接線（go/2482b 4f 段 3 進行中）與 App 層 fake server
+daemon/src/api_bot/runtime_tests.rs	native_key_read_fault_causes_no_reservation_or_http			DEFERRED: 需 native_start／prompt／provider 生產接線（go/2482b 4f 段 3 進行中）與 App 層 fake server
+daemon/src/api_bot/runtime_tests.rs	native_second_turn_reuses_same_run_only_after_finalized_owner	godaemon/internal/apibot/runtime/spawn_test.go	TestSpawnAContinuationTurnRequiresAVerifiedProofAndTheSameCursor	已由 P3-4f 移植（reports/go-p3-4f-test-mapping.tsv）
+daemon/src/api_bot/runtime_tests.rs	native_preflight_disabled_refuses_fresh_before_stop_or_delete			DEFERRED: go/2482b 已移植為 TestNativePreflightRefusalStopsAFreshStartBeforeStopOrDelete（godaemon/internal/apibot/runtime/native_test.go），待合併
+daemon/src/api_bot/runtime_tests.rs	native_fresh_descriptor_gate_timeout_is_bot_scoped_and_quarantine_closed			DEFERRED: 需 native_start／prompt／provider 生產接線（go/2482b 4f 段 3 進行中）與 App 層 fake server
+daemon/src/api_bot/runtime_tests.rs	native_delivery_cas_fault_cancels_and_joins_without_release	godaemon/internal/apibot/runtime/spawn_test.go	TestSpawnNativeWithAFailedDeliveryCommitCancelsBeforeAnyModelCall	已由 P3-4f 移植（reports/go-p3-4f-test-mapping.tsv）
+daemon/src/api_bot/runtime_tests.rs	native_key_read_failure_does_not_poison_another_bot_after_repair			DEFERRED: 需 native_start／prompt／provider 生產接線（go/2482b 4f 段 3 進行中）與 App 層 fake server
+daemon/src/api_bot/runtime_tests.rs	production_app_port_calls_are_direct_fail_closed_and_new_is_idle			DEFERRED: 需 native_start／prompt／provider 生產接線（go/2482b 4f 段 3 進行中）與 App 層 fake server
+daemon/src/api_bot/runtime_tests.rs	app_new_has_no_api_bot_dependencies_or_preflight_db_and_config_reads			DEFERRED: 需 native_start／prompt／provider 生產接線（go/2482b 4f 段 3 進行中）與 App 層 fake server
+daemon/src/api_bot/runtime_tests.rs	production_port_has_zero_http_and_zero_attempts_even_with_a_fixture_server			DEFERRED: 需 native_start／prompt／provider 生產接線（go/2482b 4f 段 3 進行中）與 App 層 fake server
+daemon/src/api_bot/runtime_tests.rs	same_run_stop_missing_control_distinguishes_handover			DEFERRED: 需 App 層 api_turn_spawn／api_run_begin_stop／lifecycle::stop_bot 接線與 fake HTTP server（接線單）
+daemon/src/api_bot/runtime_tests.rs	fresh_true_owner_and_transaction_fit_one_mib_stack			N/A: tokio 1 MiB 堆疊守門，Go goroutine 堆疊可成長
+daemon/src/api_bot/runtime_tests.rs	retire_after_stop_prunes_stale_terminal_controls_of_earlier_runs	godaemon/internal/apibot/runtime/runtime_test.go	TestRetentionGuardPrunesTerminalControlsAndRefusesLiveOnes	已由 P3-4f 移植（reports/go-p3-4f-test-mapping.tsv）
+daemon/src/api_bot/runtime_tests.rs	fresh_real_commit_synthetic_lost_ack_clears_exact_memory_and_marker			DEFERRED: 需 ExplicitRetire 生產路徑（go/2482b retire.go，未合併）與 App 層接線
+daemon/src/api_bot/runtime_tests.rs	fresh_applied_receipt_waits_for_actual_owner_exit	godaemon/internal/apibot/runtime/runtime_test.go	TestExplicitRetireWaitsForTheOwnerToExitAndRefusesALiveRegistrySlot	已由 P3-4f 移植（reports/go-p3-4f-test-mapping.tsv）
+daemon/src/api_bot/runtime_tests.rs	fresh_waits_for_stop_true_join_and_owner_before_deletion	godaemon/internal/apibot/runtime/runtime_test.go	TestExplicitRetireWaitsForTheOwnerToExitAndRefusesALiveRegistrySlot	已由 P3-4f 移植（reports/go-p3-4f-test-mapping.tsv）
+daemon/src/api_bot/runtime_tests.rs	fresh_dropped_caller_keeps_spawn_blocked_until_commit_owner_finishes			DEFERRED: 需 ExplicitRetire 生產路徑（go/2482b retire.go，未合併）與 App 層接線
+daemon/src/api_bot/runtime_tests.rs	fresh_quarantine_recovers_only_after_restart_startup_proof			DEFERRED: 需 ExplicitRetire 生產路徑（go/2482b retire.go，未合併）與 App 層接線
+daemon/src/api_bot/runtime_tests.rs	fresh_does_not_clear_a_replaced_operation_token	godaemon/internal/apibot/runtime/runtime_test.go	TestExplicitRetireQuarantinesThenFinishesRemovingTheCursor	已由 P3-4f 移植（reports/go-p3-4f-test-mapping.tsv）
+daemon/src/api_bot/runtime_tests.rs	fresh_quarantine_preflight_rejects_before_stop_or_mutation	godaemon/internal/apibot/runtime/spawn_test.go	TestSpawnIsRefusedWhileAnExplicitRetireQuarantineIsActive	已由 P3-4f 移植（reports/go-p3-4f-test-mapping.tsv）
+daemon/src/api_bot/runtime_tests.rs	fresh_shutdown_before_commit_rolls_back_and_keeps_marker			DEFERRED: 需 ExplicitRetire 生產路徑（go/2482b retire.go，未合併）與 App 層接線
+daemon/src/api_bot/runtime_tests.rs	fresh_commit_error_target_present_keeps_quarantine			DEFERRED: 需 ExplicitRetire 生產路徑（go/2482b retire.go，未合併）與 App 層接線
+daemon/src/api_bot/runtime_tests.rs	fresh_commit_readback_fault_quarantines_only_target_bot			DEFERRED: 需 ExplicitRetire 生產路徑（go/2482b retire.go，未合併）與 App 層接線
+daemon/src/api_bot/runtime_tests.rs	fresh_panicked_owner_keeps_quarantine			DEFERRED: 需 ExplicitRetire 生產路徑（go/2482b retire.go，未合併）與 App 層接線
+daemon/src/api_bot/runtime_tests.rs	fresh_memory_cas_mismatch_quarantines_only_affected_bot	godaemon/internal/apibot/runtime/runtime_test.go	TestExplicitRetireFinishFailsWhenTheCursorMovedUnderIt	已由 P3-4f 移植（reports/go-p3-4f-test-mapping.tsv）
+daemon/src/api_bot/runtime_tests.rs	r2_cleanup_waits_for_actual_owner_exit	godaemon/internal/apibot/runtime/runtime_test.go	TestExplicitRetireWaitsForTheOwnerToExitAndRefusesALiveRegistrySlot	已由 P3-4f 移植（reports/go-p3-4f-test-mapping.tsv）
+daemon/src/api_bot/runtime_tests.rs	r2_owner_exit_panic_shutdown_and_identity_fence			DEFERRED: 需 retention scan_once（Go 未移植）與 App 層 api_turn_spawn／fake HTTP server
+daemon/src/api_bot/runtime_tests.rs	r2_bot_gate_blocks_spawn_and_stop_until_release			DEFERRED: 需 retention scan_once（Go 未移植）與 App 層 api_turn_spawn／fake HTTP server
+daemon/src/api_bot/runtime_tests.rs	r2_scanner_serializes_cross_run_spawn_and_stop			DEFERRED: 需 retention scan_once（Go 未移植）與 App 層 api_turn_spawn／fake HTTP server
+daemon/src/api_bot/runtime_tests.rs	r2_stop_transaction_blocks_actual_scanner_until_commit			DEFERRED: 需 retention scan_once（Go 未移植）與 App 層 api_turn_spawn／fake HTTP server
+daemon/src/api_bot/runtime_tests.rs	r2_spawn_holds_bot_gate_until_runner_is_installed			DEFERRED: 需 retention scan_once（Go 未移植）與 App 層 api_turn_spawn／fake HTTP server
+daemon/src/api_bot/runtime_tests.rs	r2_cancel_true_join_allows_scanner_to_observe_live_owner			DEFERRED: 需 retention scan_once（Go 未移植）與 App 層 api_turn_spawn／fake HTTP server
+daemon/src/api_bot/runtime_tests.rs	r2_shutdown_timeout_retains_live_registry_and_control	godaemon/internal/apibot/runtime/runtime_test.go	TestShutdownCancelsTheRunnerAndAnUnjoinedRunnerStaysTimedOut	已由 P3-4f 移植（reports/go-p3-4f-test-mapping.tsv）
+daemon/src/api_bot/runtime_tests.rs	r2_owner_and_scanner_interactions_fit_one_mib_stack			N/A: tokio 1 MiB 堆疊守門，Go goroutine 堆疊可成長
+daemon/src/api_bot/runtime_tests.rs	same_run_stop_shutdown_while_waiting_for_gate_is_busy	godaemon/internal/apibot/runtime/adapters_test.go	TestAPIBotsBeginStopRunsUnderBothGatesAndRefusesDuringShutdown	已由 P3-4f 移植（reports/go-p3-4f-test-mapping.tsv）
+daemon/src/api_bot/runtime_tests.rs	same_run_shutdown_prevents_finalized_proof_on_both_owner_boundaries			DEFERRED: 需 App 層 api_turn_spawn／api_run_begin_stop／lifecycle::stop_bot 接線與 fake HTTP server（接線單）
+daemon/src/api_bot/runtime_tests.rs	same_run_owner_panic_never_publishes_finalized_proof	godaemon/internal/apibot/runtime/runtime_test.go	TestAPanickingOwnerStillExitsAndPublishesNoProof	已由 P3-4f 移植（reports/go-p3-4f-test-mapping.tsv）
+daemon/src/api_bot/runtime_tests.rs	same_run_success_and_blocked_owner_fit_one_mib_stack			N/A: tokio 1 MiB 堆疊守門，Go goroutine 堆疊可成長
+daemon/src/api_bot/runtime_tests.rs	same_run_noncompleted_prior_is_busy_without_dispatch	godaemon/internal/apibot/runtime/runtime_test.go	TestOnJoinedProofIsRetainedOnlyForACleanJoinAndNeverAfterShutdown	已由 P3-4f 移植（reports/go-p3-4f-test-mapping.tsv）
+daemon/src/api_bot/runtime_tests.rs	same_run_control_aba_after_rebind_stays_busy_without_replay	godaemon/internal/apibot/runtime/runtime_test.go	TestInstallRefusesASecondRunnerForTheSameRunAndAStaleSameRunPrior	已由 P3-4f 移植（reports/go-p3-4f-test-mapping.tsv）
+daemon/src/api_bot/runtime_tests.rs	same_run_stop_cas_wins_after_first_finalized_before_second_spawn			DEFERRED: 需 App 層 api_turn_spawn／api_run_begin_stop／lifecycle::stop_bot 接線與 fake HTTP server（接線單）
+daemon/src/api_bot/runtime_tests.rs	same_run_stop_cas_first_blocks_spawn_and_http			DEFERRED: 需 App 層 api_turn_spawn／api_run_begin_stop／lifecycle::stop_bot 接線與 fake HTTP server（接線單）
+daemon/src/api_bot/runtime_tests.rs	same_run_stop_waits_for_rebind_handover_before_cas			DEFERRED: 需 App 層 api_turn_spawn／api_run_begin_stop／lifecycle::stop_bot 接線與 fake HTTP server（接線單）
+daemon/src/api_bot/runtime_tests.rs	same_run_joined_owner_must_exit_before_next_admission	godaemon/internal/apibot/runtime/spawn_test.go	TestSpawnRefusesASecondTurnWhileTheFirstIsStillRunning	已由 P3-4f 移植（reports/go-p3-4f-test-mapping.tsv）
+daemon/src/api_bot/runtime_tests.rs	same_run_second_turn_continues_after_joined_completion	godaemon/internal/apibot/runtime/runtime_test.go	TestASameRunSecondTurnReplacesTheFinalizedPriorControl	已由 P3-4f 移植（reports/go-p3-4f-test-mapping.tsv）
+daemon/src/api_bot/runtime_tests.rs	fake_app_port_persists_first_turn_rebinds_and_prunes_terminal_control_records			DEFERRED: 需 App 層 api_turn_spawn／api_run_begin_stop／lifecycle::stop_bot 接線與 fake HTTP server（接線單）
+daemon/src/api_bot/runtime_tests.rs	stopping_during_held_http_waits_for_join_and_late_response_keeps_reservation_unknown			DEFERRED: 需 App 層 api_turn_spawn／api_run_begin_stop／lifecycle::stop_bot 接線與 fake HTTP server（接線單）
+daemon/src/api_bot/runtime_tests.rs	idle_stop_proof_drains_pre_cas_admission_before_joining_live_runner			DEFERRED: 需 App 層 api_turn_spawn／api_run_begin_stop／lifecycle::stop_bot 接線與 fake HTTP server（接線單）
+daemon/src/api_bot/runtime_tests.rs	idle_stop_proof_drains_spawn_paused_after_owner_writes_before_registry			DEFERRED: 需 App 層 api_turn_spawn／api_run_begin_stop／lifecycle::stop_bot 接線與 fake HTTP server（接線單）
+daemon/src/api_bot/runtime_tests.rs	idle_lifecycle_stop_cas_first_rejects_spawn_and_holds_lock_through_commit			DEFERRED: 需 App 層 api_turn_spawn／api_run_begin_stop／lifecycle::stop_bot 接線與 fake HTTP server（接線單）
+daemon/src/api_bot/runtime_tests.rs	idle_lifecycle_stop_commits_after_empty_registry_proof_and_blocks_later_spawn			DEFERRED: 需 App 層 api_turn_spawn／api_run_begin_stop／lifecycle::stop_bot 接線與 fake HTTP server（接線單）
+daemon/src/api_bot/runtime_tests.rs	shutdown_timeout_is_unconfirmed_and_does_not_forge_a_join	godaemon/internal/apibot/runtime/runtime_test.go	TestShutdownCancelsTheRunnerAndAnUnjoinedRunnerStaysTimedOut	已由 P3-4f 移植（reports/go-p3-4f-test-mapping.tsv）
+daemon/src/api_bot/runtime_tests.rs	turn_deadline_cancels_but_keeps_polling_the_same_runner_future	godaemon/internal/apibot/runtime/outcome_test.go	TestTheHardDeadlineCancelsButKeepsWaitingForTheSameRunner	已由 P3-4f 移植（reports/go-p3-4f-test-mapping.tsv）
+daemon/src/api_bot/runtime_tests.rs	shutdown_cancels_post_join_revision_lookup_without_losing_join_receipt	godaemon/internal/apibot/runtime/settle_test.go	TestPublishOnlyOnJoinedPublishesTheStoredRevisionAndNeverAfterShutdown	已由 P3-4f 移植（reports/go-p3-4f-test-mapping.tsv）
+daemon/src/api_bot/runtime_tests.rs	dropping_pending_port_waiter_preserves_the_same_join_receipt			DEFERRED: 需 App 層 api_turn_spawn／api_run_begin_stop／lifecycle::stop_bot 接線與 fake HTTP server（接線單）
+daemon/src/api_bot/runtime_tests.rs	panic_and_early_channel_close_remain_unconfirmed	godaemon/internal/apibot/runtime/runtime_test.go	TestAPanickingRunnerJoinsAsUnconfirmed	已由 P3-4f 移植（reports/go-p3-4f-test-mapping.tsv）
+daemon/src/api_bot/runtime_tests.rs	lifecycle_stop_waits_for_the_real_tool_join_before_settling			DEFERRED: 需 App 層 api_turn_spawn／api_run_begin_stop／lifecycle::stop_bot 接線與 fake HTTP server（接線單）
+daemon/src/api_bot/runtime_tests.rs	lifecycle_stop_recovers_held_http_attempt_as_unknown_without_releasing_its_reservation			DEFERRED: 需 App 層 api_turn_spawn／api_run_begin_stop／lifecycle::stop_bot 接線與 fake HTTP server（接線單）
+daemon/src/api_bot/runtime_tests.rs	missing_owner_and_completed_turn_do_not_forge_a_join_receipt			DEFERRED: 需 App 層 api_turn_spawn／api_run_begin_stop／lifecycle::stop_bot 接線與 fake HTTP server（接線單）
+daemon/src/api_bot/runtime_tests.rs	lifecycle_stop_joins_a_live_runner_after_its_turn_row_is_terminal			DEFERRED: 需 App 層 api_turn_spawn／api_run_begin_stop／lifecycle::stop_bot 接線與 fake HTTP server（接線單）
+daemon/src/api_bot/runtime_tests.rs	joined_completion_waits_for_real_ticket_join_and_publishes_cursor_before_events	godaemon/internal/apibot/runtime/settle_test.go	TestOwnerOnJoinedEmitsAfterCommitAndRetainsAProofOnlyForACleanPublishedJoin	已由 P3-4f 移植（reports/go-p3-4f-test-mapping.tsv）
+daemon/src/api_bot/runtime_tests.rs	committed_cursor_is_published_even_if_stop_wins_before_cache_update			DEFERRED: 需 App 層 api_turn_spawn／api_run_begin_stop／lifecycle::stop_bot 接線與 fake HTTP server（接線單）
+daemon/src/api_bot/runtime_tests.rs	late_join_owner_cannot_overwrite_a_newer_session_cursor	godaemon/internal/apibot/runtime/runtime_test.go	TestSessionCursorPublishNeedsTheExpectedCursor	已由 P3-4f 移植（reports/go-p3-4f-test-mapping.tsv）
+daemon/src/api_bot/runtime_tests.rs	transient_completion_db_error_retries_after_rollback	godaemon/internal/apibot/runtime/settle_test.go	TestSettleRetriesATransientErrorWithoutProof	已由 P3-4f 移植（reports/go-p3-4f-test-mapping.tsv）
+daemon/src/api_bot/runtime_tests.rs	permanent_completion_error_keeps_real_join_receipt_for_stop_recovery			DEFERRED: go/2482b 已移植為 TestSettleDBBackoffKeepsTheReceiptAndAStopWins（godaemon/internal/apibot/runtime/settle_db_test.go），待合併
+daemon/src/api_bot/runtime_tests.rs	ambiguous_store_with_exact_uncommitted_owner_retries_once	godaemon/internal/apibot/runtime/settle_test.go	TestSettleRetriesOnceWhenTheProofSaysNothingWasCommitted	已由 P3-4f 移植（reports/go-p3-4f-test-mapping.tsv）
+daemon/src/api_bot/runtime_tests.rs	ambiguous_store_proves_applied_receipt_and_emits_once_without_retry	godaemon/internal/apibot/runtime/settle_test.go	TestSettleProvesAnAmbiguousCommitWithoutStoringAgain	已由 P3-4f 移植（reports/go-p3-4f-test-mapping.tsv）
+daemon/src/api_bot/runtime_tests.rs	api_bot_restart_is_rejected_with_a_stable_reason			DEFERRED: 需 native_start／prompt／provider 生產接線（go/2482b 4f 段 3 進行中）與 App 層 fake server
+daemon/src/api_bot/runtime_tests.rs	oversized_joined_final_text_fails_closed_without_receipt_or_accounting	godaemon/internal/apibot/runtime/settle_test.go	TestSettleFailsClosedOnOversizedFinalText	已由 P3-4f 移植（reports/go-p3-4f-test-mapping.tsv）
+daemon/src/api_bot/runtime_tests.rs	failed_cancelled_or_missing_final_text_use_failure_receipts	godaemon/internal/apibot/runtime/settle_test.go	TestSettleUsesAFailureReceiptWhenThereIsNoVisibleText	已由 P3-4f 移植（reports/go-p3-4f-test-mapping.tsv）
+daemon/src/api_bot/runtime_tests.rs	joined_storage_recovers_after_short_retries_without_stop_or_runner_replay			DEFERRED: go/2482b 已移植為 TestSettleDBRecoversFromARolledBackCommit（godaemon/internal/apibot/runtime/settle_db_test.go），待合併
+daemon/src/api_bot/runtime_tests.rs	completion_backoff_releases_all_locks_and_stop_wins_without_resurrection	godaemon/internal/apibot/runtime/settle_test.go	TestBackoffReleasesEveryGateSoAStopCanWin	已由 P3-4f 移植（reports/go-p3-4f-test-mapping.tsv）
+daemon/src/api_bot/runtime_tests.rs	shutdown_interrupts_backoff_and_keeps_durable_pending_without_fake_completion	godaemon/internal/apibot/runtime/settle_test.go	TestShutdownInterruptsTheBackoffWithoutAdvancingTime	已由 P3-4f 移植（reports/go-p3-4f-test-mapping.tsv）
+daemon/src/api_bot/runtime_tests.rs	unconfirmed_storage_polls_read_only_until_proof_returns	godaemon/internal/apibot/runtime/settle_test.go	TestSettlePollsReadOnlyUntilTheProofReturns	已由 P3-4f 移植（reports/go-p3-4f-test-mapping.tsv）
+daemon/src/api_bot/runtime_tests.rs	completion_backoff_is_bounded_and_does_not_overflow	godaemon/internal/apibot/runtime/settle_test.go	TestRetryDelayIsBoundedAndDoesNotOverflow	已由 P3-4f 移植（reports/go-p3-4f-test-mapping.tsv）
+daemon/src/api_bot/runtime_tests.rs	completion_retry_sleep_is_immediately_interruptible_without_advancing_time	godaemon/internal/apibot/runtime/settle_test.go	TestShutdownInterruptsTheBackoffWithoutAdvancingTime	已由 P3-4f 移植（reports/go-p3-4f-test-mapping.tsv）
+daemon/src/api_bot/runtime_tests.rs	lost_commit_ack_keeps_read_only_recovery_when_turn_is_already_completed			DEFERRED: go/2482b 已移植為 TestSettleDBLostCommitAckRecoversReadOnly（godaemon/internal/apibot/runtime/settle_db_test.go），待合併
+daemon/src/api_bot/runtime_tests.rs	stopped_owner_with_pruned_session_exits_recovery_without_recreating_state	godaemon/internal/apibot/runtime/settle_test.go	TestSettleExitsRecoveryWhenTheOwnerIsGone	已由 P3-4f 移植（reports/go-p3-4f-test-mapping.tsv）
+daemon/src/api_bot/runtime_tests.rs	claude_api_advisor_relay_end_to_end			DEFERRED: 需 native_start／prompt／provider 生產接線（go/2482b 4f 段 3 進行中）與 App 層 fake server
+daemon/src/api_bot/runtime_tests.rs	reaching_the_cap_ends_turn_as_completed_with_note_and_can_resume			DEFERRED: 需 native_start／prompt／provider 生產接線（go/2482b 4f 段 3 進行中）與 App 層 fake server
+daemon/src/api_bot/runtime_tests.rs	two_turns_with_unchanged_agent_md_send_identical_system_field			DEFERRED: 需 native_start／prompt／provider 生產接線（go/2482b 4f 段 3 進行中）與 App 層 fake server
+daemon/src/api_bot/runtime_tests.rs	changed_agent_md_keeps_system_identical_and_adds_update_block_once	godaemon/internal/apibot/runtime/spawn_test.go	TestInstructionUpdateMarkerIsDetectedOnlyForTheLatestFreshText	已由 P3-4f 移植（reports/go-p3-4f-test-mapping.tsv）
+daemon/src/api_bot/runtime_tests.rs	new_session_picks_up_new_system_text			DEFERRED: 需 native_start／prompt／provider 生產接線（go/2482b 4f 段 3 進行中）與 App 層 fake server
+daemon/src/api_bot/runtime_tests.rs	old_checkpoint_without_stored_system_still_loads_and_stores_it			DEFERRED: 需 native_start／prompt／provider 生產接線（go/2482b 4f 段 3 進行中）與 App 層 fake server
+daemon/src/api_bot/runtime_tests.rs	api_bot_server_side_compaction_threshold_headers_resending_and_notes			DEFERRED: 需 native_start／prompt／provider 生產接線（go/2482b 4f 段 3 進行中）與 App 層 fake server
+daemon/src/api_bot/runtime_tests.rs	api_bot_streamed_turn_publishes_progress_and_stores_the_same_message			DEFERRED: 需 native_start／prompt／provider 生產接線（go/2482b 4f 段 3 進行中）與 App 層 fake server
+daemon/src/api_bot/runtime_tests.rs	api_bot_next_turn_after_a_mid_stream_abort_resends_and_completes			DEFERRED: 需 native_start／prompt／provider 生產接線（go/2482b 4f 段 3 進行中）與 App 層 fake server
+daemon/src/api_bot/runtime_tests.rs	api_bot_cache_ttl_is_chosen_per_turn_and_drives_the_request_and_the_clock			DEFERRED: 需 native_start／prompt／provider 生產接線（go/2482b 4f 段 3 進行中）與 App 層 fake server
+daemon/src/api_bot/runtime_tests.rs	api_bot_force_interrupt_ends_the_turn_keeps_the_run_and_the_next_prompt_works	godaemon/internal/apibot/runtime/spawn_test.go	TestSpawnInterruptTurnEndsTheRunnerAsAUserInterruption	已由 P3-4f 移植（reports/go-p3-4f-test-mapping.tsv）
+daemon/src/api_bot/runtime_tests.rs	api_bot_force_interrupt_during_a_tool_settles_the_batch_and_the_next_prompt_works			DEFERRED: 需 native_start／prompt／provider 生產接線（go/2482b 4f 段 3 進行中）與 App 層 fake server
+daemon/src/api_bot/runtime_tests.rs	native_model_switch_resumes_on_fable_and_writes_notice			DEFERRED: 需 native_start／prompt／provider 生產接線（go/2482b 4f 段 3 進行中）與 App 層 fake server
+daemon/src/api_bot/runtime_tests.rs	native_prompt_refuses_unsupported_model_with_409_before_any_turn			DEFERRED: 需 native_start／prompt／provider 生產接線（go/2482b 4f 段 3 進行中）與 App 層 fake server
+daemon/src/api_bot/runtime_tests.rs	native_model_switch_refusals_are_http_409_with_stable_reason			DEFERRED: 需 native_start／prompt／provider 生產接線（go/2482b 4f 段 3 進行中）與 App 層 fake server
+daemon/src/api_bot/runtime_tests.rs	openai_api_native_start_reads_only_openai_settings_and_names_its_refusals			DEFERRED: 需 native_start／prompt／provider 生產接線（go/2482b 4f 段 3 進行中）與 App 層 fake server
+daemon/src/api_bot/runtime_tests.rs	openai_api_bot_starts_and_finishes_a_turn_with_two_tool_calls			DEFERRED: 需 native_start／prompt／provider 生產接線（go/2482b 4f 段 3 進行中）與 App 層 fake server
+daemon/src/api_bot/runtime_tests.rs	openai_api_turn_that_is_refused_with_the_key_echoed_leaks_it_into_no_ws_event			DEFERRED: 需 native_start／prompt／provider 生產接線（go/2482b 4f 段 3 進行中）與 App 層 fake server
+daemon/src/api_bot/runtime_tests.rs	openai_api_session_resumes_after_a_daemon_restart_with_its_history			DEFERRED: 需 native_start／prompt／provider 生產接線（go/2482b 4f 段 3 進行中）與 App 層 fake server
+daemon/src/api_bot/runtime_tests.rs	openai_api_advisor_relay_end_to_end_delivers_exactly_one_result_notice			DEFERRED: 需 native_start／prompt／provider 生產接線（go/2482b 4f 段 3 進行中）與 App 層 fake server
+daemon/src/api_bot/runtime_tests.rs	openai_api_start_prompt_tool_settle_fits_one_mib_stack			N/A: tokio 1 MiB 堆疊守門，Go goroutine 堆疊可成長
+daemon/src/api_bot/runtime_tests.rs	an_already_running_api_bot_answers_active_run_for_plain_resume_only			DEFERRED: go/2482b 已移植為 TestAnAlreadyRunningAPIBotAnswersActiveRunForPlainResumeOnly（godaemon/internal/apibot/runtime/native_test.go），待合併
+daemon/src/api_bot/runtime_tests.rs	the_native_start_endpoint_answers_409_api_run_already_active_with_the_run_id			DEFERRED: 需 native_start／prompt／provider 生產接線（go/2482b 4f 段 3 進行中）與 App 層 fake server
+daemon/src/api_bot/runtime_tests.rs	each_approved_openai_model_completes_its_first_turn			DEFERRED: 需 native_start／prompt／provider 生產接線（go/2482b 4f 段 3 進行中）與 App 層 fake server
+daemon/src/api_bot/runtime_tests.rs	a_pending_openai_turn_whose_provider_cannot_be_built_fails_with_a_reason_and_keeps_the_message			DEFERRED: 需 native_start／prompt／provider 生產接線（go/2482b 4f 段 3 進行中）與 App 層 fake server
+daemon/src/api_bot/runtime_tests.rs	only_the_limits_are_recorded_as_stop_reasons	godaemon/internal/apibot/runtime/outcome_test.go	TestLimitStopReasonOnlyNamesTheTwoLimits	已由 P3-4f 移植（reports/go-p3-4f-test-mapping.tsv）
+daemon/src/api_bot/runtime_tests.rs	openai_changed_instructions_add_update_block_only_once			DEFERRED: 需 native_start／prompt／provider 生產接線（go/2482b 4f 段 3 進行中）與 App 層 fake server
