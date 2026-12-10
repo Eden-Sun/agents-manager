@@ -2,6 +2,7 @@ package maint
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
@@ -39,5 +40,19 @@ func TestCodeCommitsEscalatesAtThreshold(t *testing.T) {
 	d := Deps{Probes: probes}
 	if !BehindEscalates(d.codeCommits(context.Background())) {
 		t.Fatal("three code commits behind must escalate")
+	}
+}
+
+type failingBehind struct{ *portstest.FakeHostProbes }
+
+func (failingBehind) DeployBehind(context.Context) (ports.DeployBehindInfo, error) {
+	return ports.DeployBehindInfo{Behind: 9, CodeCommits: 9}, errors.New("deploy status unavailable")
+}
+
+func TestCodeCommitsUnknownCountsAsZeroAndDoesNotEscalate(t *testing.T) {
+	resetBehindCache(t)
+	d := Deps{Probes: failingBehind{portstest.NewFakeHostProbes(portstest.NewCallLog())}}
+	if got := d.codeCommits(context.Background()); got != 0 || BehindEscalates(got) {
+		t.Fatalf("an unreadable deploy status must count as 0 and not escalate, got %d", got)
 	}
 }
