@@ -14,7 +14,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/localfs"
 )
 
-const seedText = "# mine\n[server]\nlisten = '127.0.0.1:9' # keep\n\n[judge]\nmodel = 'x'  # not ours\n"
+const seedText = "# mine\n[server]\nlisten = '127.0.0.1:9' # keep\n\n[claude_api]\nenabled = true  # not ours\n"
 
 func scratch(t *testing.T, body string) string {
 	t.Helper()
@@ -58,7 +58,7 @@ func TestUpdateEditsOwnedValueAndKeepsCommentsAndUnownedSections(t *testing.T) {
 		t.Fatalf("update: %v", err)
 	}
 	raw, _ := os.ReadFile(path)
-	want := "# mine\n[server]\nlisten = '127.0.0.1:9' # keep\nherdr_session = \"shadow\"\n\n[judge]\nmodel = 'x'  # not ours\n"
+	want := "# mine\n[server]\nlisten = '127.0.0.1:9' # keep\nherdr_session = \"shadow\"\n\n[claude_api]\nenabled = true  # not ours\n"
 	if string(raw) != want {
 		t.Fatalf("got:\n%s\nwant:\n%s", raw, want)
 	}
@@ -127,7 +127,7 @@ func TestExternalWriteInRaceWindowIsConflictAndLosesNothing(t *testing.T) {
 	path := scratch(t, seedText)
 	racer := openStore(t, path)
 	racer.SetBeforeCommitForTest(func() {
-		externalWrite(t, path, "# mine\n[server]\nlisten = '127.0.0.1:9' # keep\nherdr_session = \"other\"\n\n[judge]\nmodel = 'x'  # not ours\n")
+		externalWrite(t, path, "# mine\n[server]\nlisten = '127.0.0.1:9' # keep\nherdr_session = \"other\"\n\n[claude_api]\nenabled = true  # not ours\n")
 	})
 	err := racer.Update(context.Background(), func(c *config.Config) error {
 		c.Server.Listen = "127.0.0.1:1"
@@ -151,7 +151,7 @@ func TestExternalWriteInRaceWindowIsConflictAndLosesNothing(t *testing.T) {
 		t.Fatalf("lost a write: %+v", got.Server)
 	}
 	raw, _ := os.ReadFile(path)
-	if !strings.Contains(string(raw), "# mine") || !strings.Contains(string(raw), "model = 'x'  # not ours") {
+	if !strings.Contains(string(raw), "# mine") || !strings.Contains(string(raw), "enabled = true  # not ours") {
 		t.Fatalf("comments lost:\n%s", raw)
 	}
 }
@@ -242,7 +242,7 @@ func TestEditOfUnownedSectionIsRefusedAndUntouched(t *testing.T) {
 	path := scratch(t, seedText)
 	before, _ := os.ReadFile(path)
 	err := openStore(t, path).Update(context.Background(), func(c *config.Config) error {
-		c.Judge.Enabled = true
+		c.ClaudeAPI.Enabled = false
 		return nil
 	})
 	if !errors.Is(err, config.ErrUnportedRewrite) {

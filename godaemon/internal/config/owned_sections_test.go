@@ -58,20 +58,20 @@ func TestTimeZoneOnAFileWithoutAgentsAppendsTheSection(t *testing.T) {
 	path := scratch(t, seedText)
 	tz := "Asia/Tokyo"
 	text := update(t, path, func(c *config.Config) error { c.Agents.UserTimeZone = &tz; return nil })
-	want := "# mine\n[server]\nlisten = '127.0.0.1:9' # keep\nherdr_session = \"agents-manager\"\n\n[judge]\nmodel = 'x'  # not ours\n\n[agents]\nmodel_mode = \"claude\"\nuser_time_zone = \"Asia/Tokyo\"\n"
+	want := "# mine\n[server]\nlisten = '127.0.0.1:9' # keep\nherdr_session = \"agents-manager\"\n\n[claude_api]\nenabled = true  # not ours\n\n[agents]\nmodel_mode = \"claude\"\nuser_time_zone = \"Asia/Tokyo\"\n"
 	if text != want {
 		t.Fatal(text)
 	}
 }
 
 func TestUpdatesSectionRoundTripsAndRemovedWhenEmpty(t *testing.T) {
-	path := scratch(t, "[server]\nherdr_session = 's'\n\n[updates]\nauto = [\"codex\", \"claude\"] # 自動\n\n[judge]\nmodel = 'x'\n")
+	path := scratch(t, "[server]\nherdr_session = 's'\n\n[updates]\nauto = [\"codex\", \"claude\"] # 自動\n\n[claude_api]\nenabled = true\n")
 	text := update(t, path, func(c *config.Config) error { c.Updates.Auto = append(c.Updates.Auto, "grok"); return nil })
 	if !strings.Contains(text, "auto = [\n    \"codex\",\n    \"claude\",\n    \"grok\",\n] # 自動\n") {
 		t.Fatal(text)
 	}
 	text = update(t, path, func(c *config.Config) error { c.Updates.Auto = nil; return nil })
-	if text != "[server]\nherdr_session = 's'\nlisten = \"127.0.0.1:7788\"\n\n[judge]\nmodel = 'x'\n" {
+	if text != "[server]\nherdr_session = 's'\nlisten = \"127.0.0.1:7788\"\n\n[claude_api]\nenabled = true\n" {
 		t.Fatalf("%q", text)
 	}
 }
@@ -89,7 +89,7 @@ func TestASectionResetToItsDefaultIsRemovedNotKeptAsAnUnknownKey(t *testing.T) {
 }
 
 func TestFleetOperatorsAndAgentsResetRemoveTheTable(t *testing.T) {
-	seed := "# mine\n[server]\nlisten = '127.0.0.1:9' # keep\nherdr_session = 'h'\n\n[judge]\nmodel = 'x'  # not ours\n"
+	seed := "# mine\n[server]\nlisten = '127.0.0.1:9' # keep\nherdr_session = 'h'\n\n[claude_api]\nenabled = true  # not ours\n"
 	path := scratch(t, seed)
 	update(t, path, func(c *config.Config) error { c.Agents.FleetOperators = []string{"01AGM"}; return nil })
 	text := update(t, path, func(c *config.Config) error { c.Agents.FleetOperators = nil; return nil })
@@ -153,5 +153,33 @@ func TestUndoOfTimeZoneKeepsAConcurrentAutoUpdateEdit(t *testing.T) {
 	}
 	if _, err := os.Stat(path); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestJudgeEditFillsEveryFieldLikeRustAndResetRemovesIt(t *testing.T) {
+	path := scratch(t, "[server]\nlisten = 'a'\nherdr_session = 'h'\n\n[judge]\nmodel = 'x' # 手改\n")
+	text := update(t, path, func(c *config.Config) error { c.Judge.Enabled = true; return nil })
+	want := "[server]\nlisten = 'a'\nherdr_session = 'h'\n\n[judge]\nmodel = 'x' # 手改\nenabled = true\nkey_file = \"~/.config/typesafe/api-key\"\nendpoint = \"https://api.typesafe.ai/v1/systemone\"\ntimeout_ms = 3000\nmax_per_hour = 60\ntranslate_min_probability = 0.5\n"
+	if text != want {
+		t.Fatalf("got:\n%s\nwant:\n%s", text, want)
+	}
+	text = update(t, path, func(c *config.Config) error { c.Judge = config.DefaultConfig().Judge; return nil })
+	if text != "[server]\nlisten = 'a'\nherdr_session = 'h'\n" {
+		t.Fatalf("%q", text)
+	}
+}
+
+func TestReleaseTriageKeepsGhBinAndProjectIDs(t *testing.T) {
+	seed := "[server]\nlisten = 'a'\nherdr_session = 'h'\n\n[release_triage]\npublish = false\ngh_bin = '/opt/gh' # 自己的 gh\nproject_ids = ['01P']\n"
+	path := scratch(t, seed)
+	repo := "o/r"
+	text := update(t, path, func(c *config.Config) error { c.ReleaseTriage.Publish, c.ReleaseTriage.Repo = true, &repo; return nil })
+	want := "[server]\nlisten = 'a'\nherdr_session = 'h'\n\n[release_triage]\npublish = true\ngh_bin = '/opt/gh' # 自己的 gh\nproject_ids = [\"01P\"]\nrepo = \"o/r\"\n"
+	if text != want {
+		t.Fatalf("got:\n%s\nwant:\n%s", text, want)
+	}
+	text = update(t, path, func(c *config.Config) error { c.ReleaseTriage = config.ReleaseTriageCfg{}; return nil })
+	if text != "[server]\nlisten = 'a'\nherdr_session = 'h'\n" {
+		t.Fatalf("%q", text)
 	}
 }
