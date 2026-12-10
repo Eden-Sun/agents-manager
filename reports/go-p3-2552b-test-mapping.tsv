@@ -24,7 +24,7 @@ crates/am-base/src/quota_agy.daemon-tests-tests.rs	every_probe_message_has_its_u
 crates/am-base/src/quota_agy.daemon-tests-pane_tests.rs	the_pane_output_parsers_read_the_last_complete_run_and_spot_the_login_wall	done	quotaagy.TestThePaneOutputParsersReadTheLastCompleteRunAndSpotTheLoginWall	
 crates/am-base/src/quota_agy.daemon-tests-pane_tests.rs	the_pane_command_runs_in_a_throwaway_dir_and_prints_the_markers	done	quotaagy.TestThePaneCommandRunsInAThrowawayDirAndPrintsTheMarkers	
 crates/am-base/src/quota_agy.daemon-tests-pane_tests.rs	the_failure_record_does_not_touch_other_hosts_or_other_tools	done	quotaagy.TestTheFailureRecordDoesNotTouchOtherHostsOrOtherTools	probe_errors 改成 ProbeErrors 實例（Rust 全域 static）
-crates/am-base/src/quota_agy.daemon-tests-pane_tests.rs	the_test_probe_timeout_leaves_room_for_a_loaded_runner	done	quotaagy.TestAgyPollMatchesCodexPanePoll	Go 無 test-hooks 版逾時，ProbeTimeout 固定 40s
+crates/am-base/src/quota_agy.daemon-tests-pane_tests.rs	the_test_probe_timeout_leaves_room_for_a_loaded_runner	-	-	Go 沒有對應：沒有 test-hooks 版逾時（Rust 測試建置會拉長探測逾時），ProbeTimeout 固定 40s
 crates/am-base/src/quota_agy.daemon-tests-pane_tests.rs	a_remote_probe_runs_in_a_pane_not_over_ssh_and_stores_both_gemini_windows／authentication_required_in_the_pane_marks_logged_out_at_once／a_probe_that_times_out_keeps_logged_in_and_reports_why_until_it_recovers／an_unreadable_or_failing_agy_names_its_reason	out_of_scope	-	refresh_agy 路徑（record_probe_result、set_fenced），屬 #2551 quota-agy poller
 crates/am-base/src/quota_agy.rs	agy_1_5_14_zero_credits_with_positive_remaining_fraction／agy_1_5_14_positive_credits／agy_1_5_14_no_credits_field	done	quotaagy.TestAgy1514UsageWithAndWithoutCredits	三案共用斷言，以表格跑
 crates/am-base/src/quota_agy.rs	agy_poll_matches_codex_pane_poll	done	quotaagy.TestAgyPollMatchesCodexPanePoll	CODEX_PANE_POLL 在 Go 未匯出，只驗 60s
@@ -51,9 +51,9 @@ crates/am-base/src/quota_agy.daemon-tests-login_tests.rs	the_watcher_does_nothin
 crates/am-base/src/quota_agy.daemon-tests-login_tests.rs	the_watcher_flips_to_logged_in_only_after_the_usage_probe_succeeds	partial	quota.TestATokenAppearingOnALoggedOutHostProbesThroughTheGatedRefresh	watcher 只負責「憑證出現→走 refresh_agy_gated」；翻旗標／推 host_changed／清探測錯誤在 record_probe_result（#2551）
 crates/am-base/src/quota_agy.daemon-tests-login_tests.rs	an_explicit_auth_failure_keeps_the_host_logged_out_and_starts_the_cooldown	partial	quota.TestAnAuthDeniedCooldownStopsTheWatcherFromProbingAgain	「冷卻期內不再探測」在這裡；記 auth_denied 冷卻在 #2551
 crates/am-base/src/quota_agy.daemon-tests-login_tests.rs	a_login_wall_printed_before_a_timeout_still_counts_as_auth_failure	partial	quotaagy.TestALocalProbeThatPrintedTheLoginWallAndHungIsAuthRequired／quota.TestALocalProbeThatTimedOutOnTheLoginWallIsAuthRequired	判讀已逐條移植；記冷卻在 #2551
-crates/am-base/src/quota_agy.daemon-tests-login_tests.rs	a_non_auth_probe_failure_keeps_the_flag_records_the_error_and_backs_off	out-of-scope		backoff／探測錯誤紀錄屬 #2551
-crates/am-base/src/quota_agy.daemon-tests-login_tests.rs	a_logged_out_host_is_not_probed_by_the_poller	out-of-scope		refresh_agy_if_due 屬 #2551
-crates/am-base/src/quota_agy.daemon-tests-login_tests.rs	logging_out_flips_the_login_flag_at_once_and_pushes_host_changed	out-of-scope		logout 不在本票
+crates/am-base/src/quota_agy.daemon-tests-login_tests.rs	a_non_auth_probe_failure_keeps_the_flag_records_the_error_and_backs_off	out-of-scope	-	backoff／探測錯誤紀錄屬 #2551
+crates/am-base/src/quota_agy.daemon-tests-login_tests.rs	a_logged_out_host_is_not_probed_by_the_poller	out-of-scope	-	refresh_agy_if_due 屬 #2551
+crates/am-base/src/quota_agy.daemon-tests-login_tests.rs	logging_out_flips_the_login_flag_at_once_and_pushes_host_changed	out-of-scope	-	logout 不在本票
 daemon/src/runners/quota_agy.rs	login_watch_once 已登入分支（無 Rust 測試）	added	quota.TestALoggedInHostWithoutAReadingIsProbedIfDueAndOneWithAReadingIsLeftAlone	
 daemon/src/runners/quota_agy.rs	token_present／REMOTE_PRESENT_SCRIPT（無 Rust 測試）	added	quota.TestTokenPresenceReadsTheLocalFileAndTheRemoteScriptAnswer	本機 stat 走 ports.LocalFS，macOS Keychain 與遠端腳本走 HostExecPort（10 秒）
 daemon/src/runners/quota_agy.rs	agy_identity_poller_tests::only_agy_identities_are_rechecked_and_the_cadence_is_ten_minutes	done	quota.TestOnlyAgyIdentitiesAreRecheckedAndTheCadenceIsTenMinutes（既有，grok_agy_test.go）	
@@ -68,4 +68,4 @@ daemon/src/reset_offer_snooze.rs	set 清掉 push-reset-seen 同 key／壞檔當�
 daemon/src/read_marks.rs	covers（無 Rust 直接測試）	added	webpush.TestReadMarksCoverMessagesUpToTheMarkAndOnlyForThatBot	marks() 與訊息查詢 SQL 逐字；DBReadMarks 實作 webpush.ReadMarksChecker
 daemon/src/webpush.rs	spawn_main_notifier（turn_updated 各自 spawn、其餘就地）	added	webpush.TestTheMainLoopSubscribesWhenBuiltSpawnsTurnEventsAndStopsOnCancel	建構時訂閱（對應 Rust 啟動時 subscribe）；Lagged 繼續
 daemon/src/webpush.rs	spawn_incident_notifier	added	webpush.TestTheIncidentLoopStopsOnCancel	
-daemon/src/webpush.rs	spawn_extra_notifiers（inbox observer、build_changed、新模型掃描 6h／120s、重置券 60s／30s）	added	webpush.TestTheExtraLoopSetsTheInboxObserverAndRunsTheResetAndModelScansOnTheirCadences	兩條子迴圈在同一個 Run 內，ctx 取消後都 join
+daemon/src/webpush.rs	spawn_extra_notifiers（inbox observer、build_changed、新模型掃描 6h／120s、重置券 60s／30s）	added	webpush.TestWireExtraNotifiersSetsTheInboxObserverOnce／TestTheResetCreditLoopTicksAt30sThenEvery60s／TestTheNewModelsLoopTicksAt120sThenEvery6h	observer 與 build_changed 在 wire 時跑一次（WireExtraNotifiers）；兩條週期迴圈各自登記 restartable（webpush-new-models、webpush-reset-credits），一條 panic 重啟不連坐另一條
