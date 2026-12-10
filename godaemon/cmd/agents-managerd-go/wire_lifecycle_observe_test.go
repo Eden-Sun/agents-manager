@@ -241,11 +241,16 @@ func TestShadowRunStartsTheSpoolScannerAndJoinsItOnShutdown(t *testing.T) {
 		time.Sleep(10 * time.Millisecond)
 	}
 	t.Logf("running after start: %v", c.state.Background.Unfinished())
-	c.lcPoll.peers.mu.RLock()
-	bound := c.lcPoll.peers.processor == c.lcObs.hooks
-	c.lcPoll.peers.mu.RUnlock()
-	if !bound {
-		t.Fatal("the running scanner did not bind the observe runtime as spoolreplay's processor")
+	bound := func() bool {
+		c.lcPoll.peers.mu.RLock()
+		defer c.lcPoll.peers.mu.RUnlock()
+		return c.lcPoll.peers.processor == c.lcObs.hooks
+	}
+	for !bound() {
+		if time.Now().After(deadline) {
+			t.Fatal("the running scanner did not bind the observe runtime as spoolreplay's processor")
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
 	left := c.shutdown(nil)
 	t.Logf("left after shutdown: %v", left)
