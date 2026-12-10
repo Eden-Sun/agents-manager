@@ -77,6 +77,13 @@ gr bash scripts/go-remote.sh sh -c 'test ! -e ../marker'
 [ "$rc" = 0 ] || bad "同步前要先清掉舊目錄"
 [ "$(ls -d "$tmp"/remote/agm-ci/t_x-* | wc -l)" = 1 ] || bad "同一棵工作樹要固定一個目錄"
 
+touch "$d/marker"
+gr env AGM_GO_REMOTE_JOB='mut/1' bash scripts/go-remote.sh sh -c 'pwd; exit 5'
+[ "$rc" = 5 ] || bad "AGM_GO_REMOTE_JOB 也要原樣帶回結束碼，got $rc"
+grep -q 'agm-ci/t_x-[0-9a-f]\{12\}-mut_1/godaemon$' "$tmp/out" || bad "AGM_GO_REMOTE_JOB 要用獨立目錄：$(cat "$tmp/out")"
+[ -e "$d/marker" ] || bad "獨立目錄的工作不可清掉同一棵工作樹的共用目錄"
+[ -z "$(ls -d "$tmp"/remote/agm-ci/t_x-*-mut_1 2>/dev/null)" ] || bad "AGM_GO_REMOTE_JOB 的目錄結束要刪掉"
+
 gr env FAKE_SSH_FAIL=1 bash scripts/go-remote.sh go version
 [ "$rc" = 75 ] || bad "連不上要 exit 75，got $rc"
 grep -q '連不上' "$tmp/err" || bad "連不上要說明原因"

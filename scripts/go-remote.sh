@@ -8,6 +8,7 @@ usage() {
   --probe      只測試連線（連得上 exit 0）
   --sync-only  只同步工作樹，不執行指令
   --no-sync    不重送，直接用上次同步的目錄執行
+AGM_GO_REMOTE_JOB=<名稱>：改用獨立的遠端目錄 agm-ci/<agent>-<雜湊>-<名稱>，指令結束就刪掉（同一棵工作樹同時跑兩個工作時用）。
 設定：AGM_GO_REMOTE（user@host）、AGM_GO_REMOTE_SSH_OPTS（額外 ssh 參數）；
   或寫在 repo 外的 ${AGM_GO_REMOTE_ENV:-~/.config/agents-manager/go-remote.env}（不存在就當沒設定）。
 結束碼：3 未設定 AGM_GO_REMOTE；75 遠端連不上；其餘為遠端指令的結束碼。
@@ -50,7 +51,9 @@ fi
 owner="${AM_AGENT_NAME:-${USER:-$(id -un)}}"
 owner="${owner//[^A-Za-z0-9._-]/_}"
 hash="$(printf '%s' "$ROOT" | { sha256sum 2>/dev/null || shasum -a 256; } | cut -c1-12)"
-dir="agm-ci/${owner}-${hash}"
+job="${AGM_GO_REMOTE_JOB:-}"
+job="${job//[^A-Za-z0-9._-]/_}"
+dir="agm-ci/${owner}-${hash}${job:+-$job}"
 
 if [ "$mode" = run ] || [ "$mode" = sync ]; then
     if [ "$remote_zstd" = yes ] && command -v zstd >/dev/null 2>&1; then
@@ -69,7 +72,7 @@ if [ "$mode" = run ] || [ "$mode" = sync ]; then
                 if [ -e "$f" ] || [ -L "$f" ]; then printf '%s\0' "$f"; fi
             done |
             tar --null -T - -cf - | "${pack[@]}"
-    ) | rssh "mkdir -p ~/agm-ci && find ~/agm-ci -mindepth 1 -maxdepth 1 -type d -mmin +1440 ! -name '${owner}-${hash}' -exec rm -rf {} + ; rm -rf ~/'${dir}' && mkdir -p ~/'${dir}' && ${unpack} | tar -xf - -C ~/'${dir}'" || {
+    ) | rssh "mkdir -p ~/agm-ci && find ~/agm-ci -mindepth 1 -maxdepth 1 -type d -mmin +1440 ! -name '${owner}-${hash}${job:+-$job}' -exec rm -rf {} + ; rm -rf ~/'${dir}' && mkdir -p ~/'${dir}' && ${unpack} | tar -xf - -C ~/'${dir}'" || {
         rc=$?
         echo "go-remote: 送檔到遠端 ~/${dir} 失敗（rc=${rc}）" >&2
         exit "$rc"
@@ -78,9 +81,14 @@ fi
 [ "$mode" = sync ] && exit 0
 
 cmd="$(printf '%q ' "$@")"
+if [ -n "$job" ]; then
+    run="${cmd} </dev/null; rc=\$?; rm -rf ~/'${dir}'; exit \$rc"
+else
+    run="exec ${cmd} </dev/null"
+fi
 rssh bash -s <<EOF
 cd ~/'${dir}/godaemon' || { echo "go-remote: 遠端沒有 ~/${dir}（先不帶 --no-sync 同步一次）" >&2; exit 2; }
 touch ~/'${dir}'
 export PATH="\$HOME/.local/go/bin:\$HOME/go/bin:\$PATH"
-exec ${cmd} </dev/null
+${run}
 EOF

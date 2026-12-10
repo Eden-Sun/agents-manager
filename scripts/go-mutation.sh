@@ -18,7 +18,8 @@ usage() {
   --list         只列出會產生的變異，不跑測試
 一律在遠端建置機跑（scripts/go-remote.sh），整台同時只有一個變異工作（flock），nice 19；
   建置機有 go 名額目錄（~/agm-ci/.slots）時整個工作只占一個 heavy 名額，各變異的 go test 不再各自排隊。
-AGM_GO_MUTATION_LOCAL=1 改在本機跑（自測用）。
+AGM_GO_MUTATION_LOCAL=1 改在本機跑：一樣 nice 19，本機同時也只准一個（另一把本機鎖）。
+遠端用獨立的同步目錄（AGM_GO_REMOTE_JOB），不會跟同一棵工作樹的 check.sh 互相清檔，結束就刪。
 結束碼：0 沒有存活；1 有存活；2 錯誤（含未變異時測試就失敗）；4 總時間用完、沒跑完且已跑的都被殺掉；75 鎖等不到或建置機連不上。
 EOF
 }
@@ -56,11 +57,15 @@ inner() {
         echo "go-mutation: 找不到 go" >&2
         exit 2
     fi
-    local lock="${AGM_GO_MUTATION_LOCK:-$HOME/agm-ci/go-mutation.lock}"
+    local lock="${AGM_GO_MUTATION_LOCK:-$HOME/agm-ci/go-mutation.lock}" where=建置機
+    if [ "${AGM_GO_MUTATION_LOCAL:-}" = 1 ]; then
+        lock="${AGM_GO_MUTATION_LOCAL_LOCK:-$HOME/.cache/agents-manager/go-mutation-local.lock}" where=本機
+        export AGM_GO_LOCAL=1
+    fi
     mkdir -p "$(dirname "$lock")"
     exec 9>"$lock"
     if ! flock -w "$wait" 9; then
-        echo "go-mutation: 建置機上已有變異工作在跑，等了 ${wait} 秒仍拿不到鎖" >&2
+        echo "go-mutation: ${where}上已有變異工作在跑，等了 ${wait} 秒仍拿不到鎖" >&2
         exit 75
     fi
     take_slot "$wait"
@@ -153,4 +158,4 @@ if [ "${AGM_GO_MUTATION_LOCAL:-}" = 1 ]; then
     inner "$wait" "${flags[@]}" "${files[@]}"
     exit $?
 fi
-exec "$ROOT/scripts/go-remote.sh" -- bash ../scripts/go-mutation.sh --inner "$wait" "${flags[@]}" "${files[@]}"
+AGM_GO_REMOTE_JOB="mutation-$$-${RANDOM}" exec "$ROOT/scripts/go-remote.sh" -- bash ../scripts/go-mutation.sh --inner "$wait" "${flags[@]}" "${files[@]}"

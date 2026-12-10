@@ -4,7 +4,7 @@ set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 T="$(mktemp -d)"
 trap 'rm -rf "${T:?}"' EXIT
-export AGM_GO_MUTATION_LOCAL=1 AGM_GO_LOCAL=1 AGM_GO_MUTATION_LOCK="$T/lock" AGM_GO_MUTATION_SLOTS_DIR="$T/no-slots" GOFLAGS=-mod=mod
+export AGM_GO_MUTATION_LOCAL=1 AGM_GO_LOCAL=1 AGM_GO_MUTATION_LOCAL_LOCK="$T/lock" AGM_GO_MUTATION_LOCK="$T/remote-lock" AGM_GO_MUTATION_SLOTS_DIR="$T/no-slots" GOFLAGS=-mod=mod
 pass=0 fail=0
 ok() { pass=$((pass + 1)); echo "ok   - $1"; }
 bad() { fail=$((fail + 1)); echo "FAIL - $1"; }
@@ -100,7 +100,7 @@ if [ "$rc" = 4 ] && grep -q "結果不完整" <<<"$out"; then ok "總時間用�
 exec 8>"$T/lock"
 flock 8
 out="$("$M" --wait 1 gate/strong.go 2>&1)" && rc=0 || rc=$?
-if [ "$rc" = 75 ] && grep -q "拿不到鎖" <<<"$out"; then ok "建置機上同時只准一個變異工作"; else bad "lock rc=$rc: $out"; fi
+if [ "$rc" = 75 ] && grep -q "本機上已有變異工作在跑" <<<"$out"; then ok "本機模式同時只准一個變異工作（本機鎖）"; else bad "local lock rc=$rc: $out"; fi
 flock -u 8
 exec 8>&-
 
@@ -123,6 +123,29 @@ if [ "$rc" = 2 ] && grep -q "未變異時" <<<"$out"; then ok "未變異就失�
 
 out="$("$M" --bogus 2>&1)" && rc=0 || rc=$?
 if [ "$rc" = 2 ]; then ok "不認得的選項回 2"; else bad "bogus rc=$rc"; fi
+
+cat >"$T/fakebin-nice" <<'EOF'
+#!/bin/sh
+echo "nice $*" >>"$NICE_LOG"
+exec /usr/bin/nice "$@"
+EOF
+mkdir -p "$T/fakebin"
+mv "$T/fakebin-nice" "$T/fakebin/nice"
+chmod +x "$T/fakebin/nice"
+sed -i '/TestBroken/d' "$R/godaemon/gate/gate_test.go"
+out="$(NICE_LOG="$T/nice.log" PATH="$T/fakebin:${AM_CANARY_DIR:+$AM_CANARY_DIR:}$PATH" "$M" --timeout 30 gate/strong.go 2>&1)" && rc=0 || rc=$?
+if [ "$rc" = 0 ] && grep -q "^nice -n 19 " "$T/nice.log" 2>/dev/null; then ok "本機模式也用 nice 19"; else bad "local nice rc=$rc: $(cat "$T/nice.log" 2>/dev/null) $out"; fi
+
+cat >"$R/scripts/go-remote.sh" <<'EOF'
+#!/usr/bin/env bash
+echo "job=${AGM_GO_REMOTE_JOB:-} args=$*"
+EOF
+chmod +x "$R/scripts/go-remote.sh"
+out1="$(env -u AGM_GO_MUTATION_LOCAL "$M" gate/strong.go 2>/dev/null)"
+out2="$(env -u AGM_GO_MUTATION_LOCAL "$M" gate/strong.go 2>/dev/null)"
+j1="$(sed -n 's/^job=\([^ ]*\) .*/\1/p' <<<"$out1")"
+j2="$(sed -n 's/^job=\([^ ]*\) .*/\1/p' <<<"$out2")"
+if [[ "$j1" == mutation-* ]] && [ "$j1" != "$j2" ] && grep -q -- "--inner" <<<"$out1"; then ok "遠端每次用獨立的同步目錄（AGM_GO_REMOTE_JOB）"; else bad "remote job: $out1 / $out2"; fi
 
 echo "${pass} passed, ${fail} failed"
 [ "$fail" = 0 ]
