@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"log/slog"
-	"sort"
 	"strings"
 	"sync"
 
@@ -52,36 +51,6 @@ type obsPeers struct {
 	agyBusy     *agybusy.Tracker
 	relays      *agentrelay.Store
 	cacheClock  *cacheclock.Clock
-}
-
-var obsPeerOwners = map[string]string{
-	"hosts":        "W6 #2525（hostauth.Manager：Fence／RunIfCurrent／Resolve）",
-	"sessions":     "W6 #2525（各主機 herdr session）",
-	"identities":   "W6 #2525（identities：ForHost／LocalHome）",
-	"hostHomes":    "W6 #2525（hostauth.Manager.Home）",
-	"tools":        "W6 #2525（tools 快取整張表）",
-	"queue":        "W1B #2519（queue.Service.ScheduleFlushQueued）",
-	"keepWarm":     "W1E #2530（keepwarm.Service.LastWarmCompactAt）",
-	"loss":         "W1A #2518（start.Service：ContextLost／RetireContextLost）",
-	"nudges":       "W1B #2519（prompt.Nudger.Poke）",
-	"reconcile":    "W2 #2521（reconcile.Runner.ScheduleDeferredPass）",
-	"claims":       "W1D #2529（judge collision CheckClaim）",
-	"owed":         "W1B #2519（owed deliveries）",
-	"limits":       "W2 #2521（runners/quota.ClearLimitHitForBotIfOlderThan）",
-	"notices":      "W1B #2519（delivery.CodexNotices 的排程）",
-	"background":   "W1A #2518（lcaux.BackgroundCounts）",
-	"blocked":      "W1A #2518（pending_question 的 blocked reason 表）",
-	"alerts":       "W1A #2518（lcaux.AlertState）",
-	"interrupts":   "W1A #2518（stop.Service 的 hookproc.Interrupts）",
-	"quotaIDs":     "W2 #2521（quota.Identities）",
-	"quotas":       "W2 #2521（quota.Store 單一實例）",
-	"agyBusy":      "W1D #2539（agybusy.Tracker 單一實例）",
-	"relays":       "W1B #2519（agentrelay.Store 單一實例）",
-	"cacheClock":   "W1E #2530（cacheclock.Clock 單一實例）",
-	"rt.EventSink": "W8 #2526",
-	"rt.TurnClose": "W1E #2530",
-	"rt.PaneProbe": "W6 #2525",
-	"lcPoll":       "W1D #2529（messages.Service、poller.Service）",
 }
 
 type obsRuntime struct {
@@ -196,7 +165,7 @@ var obsPeerWarned sync.Map
 
 func obsPeerMissing(name string) {
 	if _, loaded := obsPeerWarned.LoadOrStore(name, true); !loaded {
-		slog.Warn("接線缺口：lifecycle observe 需要的服務還沒接進來，走保守預設", "peer", name, "owner", obsPeerOwners[name])
+		slog.Warn("接線缺口：lifecycle observe 需要的服務還沒接進來，走保守預設", "peer", name, "owner", obsFallbackNotes[name])
 	}
 }
 
@@ -206,34 +175,14 @@ type obsHooks struct {
 	c  *core
 	mu sync.Mutex
 	rt *obsRuntime
+
+	fallbackMu     sync.Mutex
+	fallbackQuotas *quota.Store
+	fallbackBusy   *agybusy.Tracker
+	fallbackRelays *agentrelay.Store
 }
 
-func (h *obsHooks) missing() []string {
-	c, p := h.c, h.c.lcObs.peers
-	p.mu.RLock()
-	defer p.mu.RUnlock()
-	holes := map[string]bool{
-		"hosts": p.hosts == nil, "sessions": p.sessions == nil, "identities": p.identities == nil,
-		"hostHomes": p.hostHomes == nil, "tools": p.tools == nil, "queue": p.queue == nil,
-		"keepWarm": p.keepWarm == nil, "loss": p.loss == nil, "nudges": p.nudges == nil,
-		"reconcile": p.reconcile == nil, "claims": p.claims == nil, "owed": p.owed == nil,
-		"limits": p.limits == nil, "notices": p.notices == nil, "background": p.background == nil,
-		"blocked": p.blocked == nil, "alerts": p.alerts == nil, "interrupts": p.interrupts == nil,
-		"quotaIDs": p.quotaIDs == nil, "quotas": p.quotas == nil, "agyBusy": p.agyBusy == nil,
-		"relays": p.relays == nil, "cacheClock": p.cacheClock == nil,
-		"rt.EventSink": c.rt.EventSink == nil, "rt.TurnClose": c.rt.TurnClose == nil,
-		"rt.PaneProbe": c.rt.PaneProbe == nil,
-		"lcPoll":       c.lcPoll.messages == nil || c.lcPoll.progress == nil,
-	}
-	var out []string
-	for name, open := range holes {
-		if open {
-			out = append(out, name)
-		}
-	}
-	sort.Strings(out)
-	return out
-}
+var obsRequired = []string{"queue", "nudges", "owed", "keepWarm", "cacheClock", "loss", "interrupts", "background", "alerts", "rt.EventSink", "rt.TurnClose", "rt.PaneProbe", "lcPoll"}
 
 func (h *obsHooks) runtime() (*obsRuntime, error) {
 	h.mu.Lock()
@@ -241,46 +190,51 @@ func (h *obsHooks) runtime() (*obsRuntime, error) {
 	if h.rt != nil {
 		return h.rt, nil
 	}
-	if open := h.missing(); len(open) != 0 {
+	r := h.resolve()
+	var open []string
+	for _, name := range obsRequired {
+		if _, gap := r.missing[name]; gap {
+			open = append(open, name)
+		}
+	}
+	if len(open) != 0 {
 		obsPeerMissing("runtime:" + strings.Join(open, ","))
 		return nil, errors.Join(errObsNotWired, errors.New("缺 "+strings.Join(open, "、")))
 	}
-	h.rt = h.build()
+	h.rt = h.build(r)
 	return h.rt, nil
 }
 
-func (h *obsHooks) build() *obsRuntime {
+func (h *obsHooks) build(r obsResolved) *obsRuntime {
 	c, w := h.c, h.c.lcObs
-	p := w.peers
-	p.mu.RLock()
-	defer p.mu.RUnlock()
-	clients := observewire.RunClients{Store: c.store, Hosts: p.hosts, Sessions: p.sessions, Herdr: c.rt.HerdrPort}
+	clients := observewire.RunClients{Store: c.store, Hosts: r.hosts, Sessions: r.sessions, Herdr: c.rt.HerdrPort}
 	tracker := observed.New(observed.Deps{
 		Store: c.store, Clock: c.rt.Clock, Locks: c.rt.BotLock,
 		Host: observewire.NewObservedHost(observewire.ObservedDeps{
-			Clients: clients, Sink: c.rt.EventSink, Queue: p.queue,
-			Background: p.background, Blocked: p.blocked, Alerts: p.alerts,
+			Clients: clients, Sink: c.rt.EventSink, Queue: r.queue,
+			Background: r.background, Blocked: r.blocked, Alerts: r.alerts,
 		}),
 		Screen: w.screen, Compacting: w.compacting, Interrupt: stop.InterruptNote,
 	})
+	own := h.build2540(r, tracker)
 	processor := hookproc.New(hookproc.Deps{
 		DB: c.store, Clock: c.rt.Clock, Files: c.rt.LocalFS, Locks: c.rt.BotLock, Sink: c.rt.EventSink,
 		Host: observewire.NewHookHost(observewire.HookDeps{
-			Roots: *w.roots, Hosts: p.hosts, Sink: c.rt.EventSink, Messages: c.lcPoll.messages,
-			Queue: p.queue, KeepWarm: p.keepWarm, Loss: p.loss, Nudges: p.nudges, Reconcile: p.reconcile,
-			Progress: c.lcPoll.progress, Claims: p.claims, Owed: p.owed, Tools: p.tools,
-			Quotas: p.quotas, QuotaIDs: p.quotaIDs, Limits: p.limits, Agy: w.unported, Notices: p.notices,
-			Permission: w.unported, Asks: w.unported, LimitHits: w.unported, APIErrors: w.unported,
-			Statusline: w.unported, Background: w.unported,
+			Roots: *w.roots, Hosts: r.hosts, Sink: c.rt.EventSink, Messages: c.lcPoll.messages,
+			Queue: r.queue, KeepWarm: r.keepWarm, Loss: r.loss, Nudges: r.nudges, Reconcile: r.reconcile,
+			Progress: c.lcPoll.progress, Claims: r.claims, Owed: r.owed, Tools: r.tools,
+			Quotas: r.quotas, QuotaIDs: r.quotaIDs, Limits: r.limits, Agy: w.unported, Notices: r.notices,
+			Permission: own.permission, Asks: own.asks, LimitHits: own.limitHits, APIErrors: own.apiErrors,
+			Statusline: own.statusline, Background: own.background,
 		}),
-		Interrupts: p.interrupts, TurnClose: c.rt.TurnClose,
-		Compacting: w.compacting, Paused: w.paused, AgyBusy: p.agyBusy, Relays: p.relays,
-		CacheClock: p.cacheClock, AgyCompactions: w.agyCompactions, Sessions: p.sessions,
+		Interrupts: r.interrupts, TurnClose: c.rt.TurnClose,
+		Compacting: w.compacting, Paused: w.paused, AgyBusy: r.agyBusy, Relays: r.relays,
+		CacheClock: r.cacheClock, AgyCompactions: w.agyCompactions, Sessions: r.sessions,
 	})
-	env := transcript.Env{Store: c.store, Relay: p.relays, H: observewire.NewTranscriptHost(observewire.TranscriptDeps{
-		Clients: clients, Roots: *w.roots, Homes: p.hostHomes, Exec: c.rt.HostExec, Probe: c.rt.PaneProbe,
-		Sink: c.rt.EventSink, Messages: c.lcPoll.messages, Loss: p.loss, Queue: p.queue, Nudges: p.nudges,
-		Echoes: obsEchoes{c.store}, Child: w.unported, CacheClock: p.cacheClock, Agy: w.unported,
+	env := transcript.Env{Store: c.store, Relay: r.relays, H: observewire.NewTranscriptHost(observewire.TranscriptDeps{
+		Clients: clients, Roots: *w.roots, Homes: r.hostHomes, Exec: c.rt.HostExec, Probe: c.rt.PaneProbe,
+		Sink: c.rt.EventSink, Messages: c.lcPoll.messages, Loss: r.loss, Queue: r.queue, Nudges: r.nudges,
+		Echoes: obsEchoes{c.store}, Child: own.child, CacheClock: r.cacheClock, Agy: w.unported,
 	})}
 	return &obsRuntime{tracker: tracker, processor: processor, transcript: env}
 }

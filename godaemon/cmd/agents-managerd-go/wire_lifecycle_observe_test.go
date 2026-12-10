@@ -5,7 +5,6 @@ import (
 	"errors"
 	"reflect"
 	"slices"
-	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -86,21 +85,58 @@ func TestObserveWiringAssignsItsEventInputsAndTheSpoolLoop(t *testing.T) {
 	}
 }
 
-func TestObserveRuntimeRefusesUntilEveryPeerIsBound(t *testing.T) {
+func TestObserveRuntimeAssemblesTheCoreInstancesAndListsTheRest(t *testing.T) {
 	c := shadowCore(t, nil)
 	h := c.lcObs.hooks
-	open := h.missing()
-	if len(open) == 0 {
-		t.Fatal("no peer is bound yet, the runtime cannot be complete")
+	rt, err := h.runtime()
+	if err != nil {
+		t.Fatalf("the core must assemble one processor: %v", err)
 	}
-	for _, name := range open {
-		if obsPeerOwners[name] == "" {
-			t.Errorf("open peer %s has no owner listed", name)
+	r := h.resolve()
+	same := map[string]bool{
+		"interrupts": r.interrupts == hookproc.Interrupts(c.lcRun.stop), "background": r.background == observewire.BackgroundJobs(c.lcRun.counts),
+		"alerts": r.alerts == observewire.ChildAlerts(c.lcRun.alerts), "loss": r.loss == observewire.ContextLoss(c.lcRun.start),
+		"keepWarm": r.keepWarm == observewire.WarmCompacts(c.lcTurn.keepWarm), "cacheClock": r.cacheClock == c.lcTurn.ledger,
+		"queue": r.queue == observewire.QueueFlusher(c.lcSend.send.Queue), "nudges": r.nudges == observewire.ResumeNudges(c.lcSend.send.Nudger),
+		"owed": r.owed == observewire.OwedSettler(c.lcSend.send.Owed), "hosts": r.hosts == observewire.HostGate(c.hosts.auth),
+		"hostHomes": r.hostHomes == observewire.HostHomes(c.hosts.auth),
+	}
+	for name, ok := range same {
+		if !ok {
+			t.Errorf("%s is not the core's own instance", name)
 		}
 	}
+	if again := h.resolve(); again.quotas != r.quotas || again.agyBusy != r.agyBusy || again.relays != r.relays {
+		t.Fatal("the stand-in singletons must be built once per core")
+	}
+	missing := c.lcObs.Missing()
+	want := []string{"agyBusy", "blocked", "claims", "identities", "limitRecorded", "noFiveHour", "notices", "quotaIDs", "quotas", "reconcile", "relays", "tools"}
+	if !reflect.DeepEqual(missing, want) {
+		t.Fatalf("Missing() = %v, want %v", missing, want)
+	}
+	for _, name := range missing {
+		if obsFallbackNotes[name] == "" {
+			t.Errorf("missing %s has no owner note", name)
+		}
+	}
+	if c.lcRun.peers.HookDetails == nil {
+		t.Fatal("the background hook snapshots must feed the run overlay")
+	}
+	if again, err := h.runtime(); err != nil || again != rt {
+		t.Fatalf("the runtime must be built once, got %p then %p (%v)", rt, again, err)
+	}
+	if c.deny.Calls() != 0 {
+		t.Fatalf("wiring reached the outside world %d times", c.deny.Calls())
+	}
+}
+
+func TestObserveRuntimeRefusesWithoutAHardDependency(t *testing.T) {
+	c := shadowCore(t, nil)
+	c.rt.TurnClose = nil
+	h := c.lcObs.hooks
 	err := h.ProcessFor(testCtx(t), hookrecv.HookBody{}, nil)
-	if !errors.Is(err, errObsNotWired) || !strings.Contains(err.Error(), open[0]) {
-		t.Fatalf("a hook must be refused with the open peers named, got %v", err)
+	if !errors.Is(err, errObsNotWired) || !strings.Contains(err.Error(), "rt.TurnClose") {
+		t.Fatalf("a hook must be refused with the open dependency named, got %v", err)
 	}
 	if err := h.ProcessLocked(testCtx(t), nil, hookrecv.HookBody{}); !errors.Is(err, errObsNotWired) {
 		t.Fatalf("a statusline must be refused, got %v", err)
@@ -110,9 +146,6 @@ func TestObserveRuntimeRefusesUntilEveryPeerIsBound(t *testing.T) {
 	}
 	if h.rt != nil {
 		t.Fatal("a partial runtime was built")
-	}
-	if c.deny.Calls() != 0 {
-		t.Fatalf("wiring reached the outside world %d times", c.deny.Calls())
 	}
 }
 
@@ -156,16 +189,12 @@ func TestObserveRuntimeIsBuiltOnceWithNoNilDependency(t *testing.T) {
 	c := shadowCore(t, nil)
 	bindEveryObservePeer(t, c)
 	h := c.lcObs.hooks
-	if open := h.missing(); len(open) != 0 {
+	if open := c.lcObs.Missing(); !reflect.DeepEqual(open, []string{"limitRecorded", "noFiveHour"}) {
 		t.Fatalf("the test binds every peer, still open: %v", open)
 	}
 	rt, err := h.runtime()
 	if err != nil {
 		t.Fatal(err)
-	}
-	again, err := h.runtime()
-	if err != nil || again != rt {
-		t.Fatalf("the runtime must be built once, got %p then %p (%v)", rt, again, err)
 	}
 	var problems []string
 	problems = append(problems, nilFields(reflect.ValueOf(rt.processor), "processor", false)...)
@@ -182,29 +211,20 @@ func TestObserveRuntimeIsBuiltOnceWithNoNilDependency(t *testing.T) {
 	}
 }
 
-func TestEveryObservePeerHasAnOwnerAndIsChecked(t *testing.T) {
-	c := shadowCore(t, nil)
-	open := c.lcObs.hooks.missing()
+func TestEveryObservePeerHasAFallbackNoteOrACoreSource(t *testing.T) {
 	fields := reflect.TypeOf(obsPeers{})
-	var want []string
 	for i := 0; i < fields.NumField(); i++ {
-		if name := fields.Field(i).Name; name != "mu" && name != "remoteHomes" {
-			want = append(want, name)
+		name := fields.Field(i).Name
+		if name == "mu" || name == "remoteHomes" || name == "limits" {
+			continue
+		}
+		if obsFallbackNotes[name] == "" {
+			t.Errorf("peer %s has no note for when it is missing", name)
 		}
 	}
-	sort.Strings(want)
-	var peers []string
-	for _, name := range open {
-		if !strings.HasPrefix(name, "rt.") {
-			peers = append(peers, name)
-		}
-	}
-	if !reflect.DeepEqual(peers, want) {
-		t.Fatalf("every peer field must be checked before the runtime is built:\n open=%v\n want=%v", peers, want)
-	}
-	for name := range obsPeerOwners {
-		if name != "lcPoll" && !strings.HasPrefix(name, "rt.") && !slices.Contains(want, name) {
-			t.Errorf("obsPeerOwners lists %s, which is not a peer", name)
+	for _, name := range obsRequired {
+		if obsFallbackNotes[name] == "" {
+			t.Errorf("required %s has no owner note", name)
 		}
 	}
 }
