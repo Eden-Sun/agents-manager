@@ -98,7 +98,7 @@ func (s *Store) Undo(ctx context.Context, c Change) error {
 	if !reflect.DeepEqual(unowned(next), unowned(s.cfg)) {
 		return fmt.Errorf("%w: undo changes a section Go does not own yet", ErrUnportedRewrite)
 	}
-	text, err := renderOwned(s.base, next)
+	text, err := renderUndo(s.base, c.Base, next)
 	if err != nil {
 		return fmt.Errorf("render %s: %w", s.path, err)
 	}
