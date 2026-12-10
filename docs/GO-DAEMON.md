@@ -2261,3 +2261,11 @@ redactguard：含檔案內容或檔名的型別（`RFSFrame`、`PrivateFile`、`
   - 送 code：先驗字元、再讀畫面、查前景程序、佔位（`code_sent`）、打字、複查同一顆 CLI 還在才按 Enter，不在就 `ctrl+u` 並回 409 `not_awaiting_code`；之後每 500 毫秒讀一次、最多 8 秒。網址與 code 不進 log。
   - 依賴：`Shells`（`*hostshell.Service`）、`Hosts.Fence`、herdr `PaneProcessInfo`、`Outcome.LoginFinished`（清 login prompt＋刷新 claude 登入到期）。接線條件：`hostshell.SideEffects.ForgetLogin` 接 `Assist.Forget`；主機重設時呼叫 `Assist.ForgetHost`；identity 登入路由（未移植）開 pane 前先 `PruneDead` 再 `Reserve`；agy 登入 watcher 每拍呼叫 `AgyAssistTick`。
   - 已知差異：前景程序比對用 `ports.HerdrProcessInfo.Command` 以空白切開後逐段比檔名（Rust 逐一比 `argv`／`argv0`）；路徑含空白的 CLI 會對不上（fail closed，不送 code）。`ports.HerdrProcessInfo` 補 `argv` 後改回逐元素比對。
+
+## P3 lifecycle shadow 回放（P3-2r，#2504）
+
+- 樣本：`scripts/ops/shadow-record-lifecycle.py` 在沙盒裡跑 release 版 Rust daemon（`[golden] trace=true`）、真 herdr 與 stub agent，錄下 claude／codex／agy／grok 共 35 個 `POST /hook/{provider}`；沙盒 HOME 的 transcript roots（claude projects、codex sessions、agy brain）照 CLI 順序逐步寫入，Rust 才會收 `transcript_path` 並讀檔。輸出存成純文字 `godaemon/internal/lifecycle/hookproc/testdata/shadow/hooks/{trace.jsonl,init.sql,expected.sql,transcripts.jsonl}`；`transcripts.jsonl` 每行是 `{before_hook, path, line}`，回放在第 n 個 hook 前把 `before_hook == n` 的行附加到暫存根下的 `path`，路徑換成 `/shadow-rec`，hook token 換成常數；repo 不放 sqlite 檔。
+- 回放：`TestShadowReplayOfRecordedHooks` 以 `testdb.Fresh`＋`*.sql` 組 bundle，交給 `shadow.Run`。driver 照 Rust `runners/hookrecv.rs::receive` 分流：StatusLine 拿 bot 鎖跑 `ProcessLocked`，其餘走 `hookinbox.Accept`→`ProcessFor`→`MarkDone`。transcript 判斷接真 `transcriptread.AllowedFor`／`LocalAllowedFor`（roots 對齊 Rust `trusted_roots_for`），中斷收尾接真 `stop.Service`，WS 走 `messages.WireMessage`／`WireTurn`，`db.SetNowFunc` 接回放時鐘。
+- 判定：殘留差異必須與 `attributedHookDiffs` 逐項相同（目前 `bot_status` ×30、`turn_progress` ×4、`quota_cache` ×1，皆為缺接線）；扣除後的 diff_rate 必須 ≤ Gate 1（5%）。原始 diff_rate 20.71%；臨時整合 W0–W1E／W8 的真接線量測與缺口清單也在收斂路徑見 `reports/go-p3-2r-checkpoint.md`。
+- 引擎選項（`internal/shadow/ulidrefs.go`）：`RemapULIDRefs` 依內容配對新 ULID，並改寫跨表與 WS payload 內的參照；`TimestampSlackMS` 讓白名單時間欄位（含 `_json` 內的 RFC3339 字串）在容許值內視為相等，用來吸收 Rust inbox 非同步處理造成的時間差。lifecycle／hook 回放一律用 `shadow.WithLifecyclePreset(RunOptions{…})` 套同一組比對選項（ULID 改寫、500ms 容許、開機背景表與事件、hook 寫入時間白名單），contract 情境 harness 與 hookproc 回放不各自列。
+- driver 依賴 hookproc 測試裡的 fake Host，所以留在測試內；等組裝根完成後再搬進 `internal/shadow`，並接上 `cmd/shadow-replay`。

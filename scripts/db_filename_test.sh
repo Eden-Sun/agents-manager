@@ -5,6 +5,8 @@ REPO="$(cd "$(dirname "$0")/.." && pwd)"
 CANON="agents-manager.sqlite3"
 OTHER_DBS=(
     ob.sqlite3
+    init.sqlite3
+    expected_final.sqlite3
 )
 
 check_source() {
