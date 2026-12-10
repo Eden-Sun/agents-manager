@@ -30,6 +30,7 @@ type Emitter struct {
 	URL    string
 	Secret string
 	Client *http.Client
+	Local  func(ctx context.Context, kind string, payload any) error
 }
 
 var configuredEmitter atomic.Pointer[Emitter]
@@ -68,6 +69,9 @@ func NewEmitter(upstream, secret string) (*Emitter, error) {
 }
 
 func (e *Emitter) Emit(ctx context.Context, kind string, payload any) error {
+	if e.Local != nil {
+		return e.Local(ctx, kind, payload)
+	}
 	body, err := json.Marshal(struct {
 		Kind    string `json:"kind"`
 		Payload any    `json:"payload"`

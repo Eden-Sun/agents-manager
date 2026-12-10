@@ -134,12 +134,14 @@ func (c failingConn) ExecContext(ctx context.Context, query string, args ...any)
 }
 
 func TestFinalTextProjectionExcludesNonTextProviderBlocks(t *testing.T) {
+	t.Parallel()
 	if got := FinalText(codec, finalAnswer()); got != "final answer" {
 		t.Fatalf("got %q", got)
 	}
 }
 
 func TestDurableReceiptAndCompletionRollbackTogetherThenApplyOnce(t *testing.T) {
+	t.Parallel()
 	f := newCompFixture(t, true)
 	item := f.durableItem()
 	var committed *Committed
@@ -177,6 +179,7 @@ func TestDurableReceiptAndCompletionRollbackTogetherThenApplyOnce(t *testing.T) 
 }
 
 func TestDurableReceiptStopExpiryAndOwnerChangeOnlyFenceTheOldReceipt(t *testing.T) {
+	t.Parallel()
 	for _, mutation := range []string{
 		"UPDATE runs SET state='stopping'",
 		"UPDATE api_bot_sessions SET revision=revision+1",
@@ -208,6 +211,7 @@ func TestDurableReceiptStopExpiryAndOwnerChangeOnlyFenceTheOldReceipt(t *testing
 }
 
 func TestDurableReceiptMismatchedIdentityRevisionOutcomeOrTextCannotSettle(t *testing.T) {
+	t.Parallel()
 	for field := 0; field < 6; field++ {
 		f := newCompFixture(t, true)
 		item := f.durableItem()
@@ -243,6 +247,7 @@ func TestDurableReceiptMismatchedIdentityRevisionOutcomeOrTextCannotSettle(t *te
 }
 
 func TestAppliedReceiptProofRequiresExactVisibleMessageAndLiveOwner(t *testing.T) {
+	t.Parallel()
 	f := newCompFixture(t, true)
 	item := f.durableItem()
 	if _, err := ConsumeReceipt(context.Background(), f.store, f.key, item); err != nil {
@@ -270,6 +275,7 @@ func TestAppliedReceiptProofRequiresExactVisibleMessageAndLiveOwner(t *testing.T
 }
 
 func TestAmbiguousReadErrorKeepsDurablePendingAndReservedCost(t *testing.T) {
+	t.Parallel()
 	f := newCompFixture(t, true)
 	item := f.durableItem()
 	dead, cancel := context.WithCancel(context.Background())
@@ -284,6 +290,7 @@ func TestAmbiguousReadErrorKeepsDurablePendingAndReservedCost(t *testing.T) {
 }
 
 func TestPendingReceiptWithPreexistingAssistantCannotInsertASecondMessage(t *testing.T) {
+	t.Parallel()
 	f := newCompFixture(t, true)
 	item := f.durableItem()
 	f.exec("INSERT INTO messages(id,conversation_id,turn_id,role,content,source,created_at) VALUES('preexisting','c','t','assistant','existing reply','transcript',?)", db.Now())
@@ -302,6 +309,7 @@ func TestPendingReceiptWithPreexistingAssistantCannotInsertASecondMessage(t *tes
 }
 
 func TestPostFailureNoticeShowsHTTPErrorDetailsOrFallsBackToStatus(t *testing.T) {
+	t.Parallel()
 	f := newCompFixture(t, false)
 	kind, msg, rid := "invalid_request_error", "prompt is too long", "req_123xyz"
 	reason := core.FormatHTTPFailureReason(400, &kind, &msg, &rid)
@@ -324,6 +332,7 @@ func TestPostFailureNoticeShowsHTTPErrorDetailsOrFallsBackToStatus(t *testing.T)
 }
 
 func TestStoreDurableAfterJoinCommitsTheReplyAndTheTurnTogether(t *testing.T) {
+	t.Parallel()
 	f := newCompFixture(t, true)
 	payload, _ := core.VisiblePayload("final answer")
 	out, err := StoreDurableAfterJoin(context.Background(), f.store, f.key, f.identity, payload)
@@ -344,6 +353,7 @@ func TestStoreDurableAfterJoinCommitsTheReplyAndTheTurnTogether(t *testing.T) {
 }
 
 func TestStoreDurableAfterJoinFailedOutcomeFailsTheTurnWithoutAMessage(t *testing.T) {
+	t.Parallel()
 	f := newCompFixture(t, true)
 	payload, _ := core.EndedPayload(core.JoinFailed)
 	out, err := StoreDurableAfterJoin(context.Background(), f.store, f.key, f.identity, payload)
@@ -356,6 +366,7 @@ func TestStoreDurableAfterJoinFailedOutcomeFailsTheTurnWithoutAMessage(t *testin
 }
 
 func TestConcurrentStoresOfTheSameJoinCommitExactlyOneMessage(t *testing.T) {
+	t.Parallel()
 	f := newCompFixture(t, true)
 	payload, _ := core.VisiblePayload("final answer")
 	var wg sync.WaitGroup
@@ -380,6 +391,7 @@ func TestConcurrentStoresOfTheSameJoinCommitExactlyOneMessage(t *testing.T) {
 }
 
 func TestCompletionOwnerIsCurrentTracksTheLiveOwner(t *testing.T) {
+	t.Parallel()
 	f := newCompFixture(t, false)
 	ok, err := CompletionOwnerIsCurrent(context.Background(), f.store, f.key, f.identity)
 	if err != nil || !ok {
@@ -397,6 +409,7 @@ func TestCompletionOwnerIsCurrentTracksTheLiveOwner(t *testing.T) {
 }
 
 func TestSetRunAgentStatusWritesOnlyChangesAndPushesOnce(t *testing.T) {
+	t.Parallel()
 	f := newCompFixture(t, false)
 	SetRunAgentStatus(context.Background(), f.store, f.events, "b", "r", "working")
 	SetRunAgentStatus(context.Background(), f.store, f.events, "b", "r", "working")
@@ -415,6 +428,7 @@ func TestSetRunAgentStatusWritesOnlyChangesAndPushesOnce(t *testing.T) {
 }
 
 func TestSystemNoticesLandInTheConversationAndEmit(t *testing.T) {
+	t.Parallel()
 	f := newCompFixture(t, false)
 	PostCapNotice(context.Background(), f.store, f.events, f.key, 12)
 	PostTimeLimitNotice(context.Background(), f.store, f.events, f.key, 1800)
@@ -441,6 +455,7 @@ func TestSystemNoticesLandInTheConversationAndEmit(t *testing.T) {
 }
 
 func TestCompactionNoteUsesTheWholeContextBeforeAndAfterNotJustUncachedInput(t *testing.T) {
+	t.Parallel()
 	usage := map[string]any{"input_tokens": 2, "iterations": []any{
 		map[string]any{"type": "compaction", "input_tokens": 36, "cache_read_input_tokens": 20653, "cache_creation_input_tokens": 120964},
 		map[string]any{"type": "message", "input_tokens": 2, "cache_read_input_tokens": 20653, "cache_creation_input_tokens": 5522},
@@ -452,6 +467,7 @@ func TestCompactionNoteUsesTheWholeContextBeforeAndAfterNotJustUncachedInput(t *
 }
 
 func TestWithoutReliableNumbersTheNoteHasNoNumbersAndNoCompactionMeansNoNote(t *testing.T) {
+	t.Parallel()
 	note, ok := CompactionNote(map[string]any{"iterations": []any{map[string]any{"type": "compaction"}}}, true)
 	if !ok || note != "對話已由 API 壓縮" {
 		t.Fatalf("got %q", note)
@@ -465,6 +481,7 @@ func TestWithoutReliableNumbersTheNoteHasNoNumbersAndNoCompactionMeansNoNote(t *
 }
 
 func TestFailureNoticeFallsBackForUnknownReasons(t *testing.T) {
+	t.Parallel()
 	if got := FailureNoticeText("totally_new"); got != "⚠ 這一回合失敗（totally_new）：原因未知。" {
 		t.Fatalf("got %q", got)
 	}

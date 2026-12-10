@@ -14,6 +14,7 @@ VALUES ('b1', 'p1', 'codex-remote', 'codex', '[]', 0, 1, 'tok', 'user', '2026-12
 `
 
 func TestBotHostsReadsEveryBotsHost(t *testing.T) {
+	t.Parallel()
 	store, _ := testdb.ShadowStore(t, limitsSeed)
 	var hosts map[string]string
 	if err := store.Read(func(q db.CoreConn) error {

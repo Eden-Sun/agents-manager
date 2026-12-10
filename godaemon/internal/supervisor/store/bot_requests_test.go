@@ -7,6 +7,7 @@ import (
 )
 
 func TestBotRequestSQLMatchesTheRustFileVerbatim(t *testing.T) {
+	t.Parallel()
 	src, err := os.ReadFile("../../../../crates/am-supervisor/src/supervisor/bot_requests.rs")
 	if err != nil {
 		t.Fatal(err)

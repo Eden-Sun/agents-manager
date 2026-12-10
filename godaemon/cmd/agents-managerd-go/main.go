@@ -90,6 +90,7 @@ func run(args []string) error {
 		if err != nil {
 			return err
 		}
+		wired.publishWS()
 	}
 
 	srv := &http.Server{

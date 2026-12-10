@@ -6,6 +6,7 @@ import (
 )
 
 func TestPaneHandlersMatchTheRustSourcesVerbatim(t *testing.T) {
+	t.Parallel()
 	src := readRustSource(t, "../../../../daemon/src/runners/panes.rs")
 	for _, s := range []string{
 		`"SELECT *` + sqlPaneWhere + `"`,

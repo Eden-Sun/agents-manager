@@ -23,6 +23,7 @@ func raceN(n int, fn func(i int)) {
 }
 
 func TestSixteenConcurrentAcquiresLeaveExactlyOneHolder(t *testing.T) {
+	t.Parallel()
 	s, _ := shadow(t)
 	ctx := t.Context()
 	const n = 16
@@ -54,6 +55,7 @@ func TestSixteenConcurrentAcquiresLeaveExactlyOneHolder(t *testing.T) {
 }
 
 func TestConcurrentRenewsByTheHolderAllSucceedAndKeepTheFence(t *testing.T) {
+	t.Parallel()
 	s, _ := shadow(t)
 	ctx := t.Context()
 	if _, err := AcquireLease(ctx, s, AcquireLeaseRequest{Resource: "daemon-restart", Owner: "alpha", ExpiresAt: db.IsoIn(300)}); err != nil {
@@ -77,6 +79,7 @@ func TestConcurrentRenewsByTheHolderAllSucceedAndKeepTheFence(t *testing.T) {
 }
 
 func TestConcurrentApproveAndDenyLeaveExactlyOneRuling(t *testing.T) {
+	t.Parallel()
 	s, _ := shadow(t)
 	ctx := t.Context()
 	a, err := CreateApproval(ctx, s, ApprovalRequest{Requester: "bot-a", Purpose: "rebuild", Scope: "x"}, true)
@@ -110,6 +113,7 @@ func TestConcurrentApproveAndDenyLeaveExactlyOneRuling(t *testing.T) {
 }
 
 func TestTwentyConcurrentCreatesWithOneRequestIDLeaveOneRow(t *testing.T) {
+	t.Parallel()
 	s, _ := shadow(t)
 	ctx := t.Context()
 	const n = 20
