@@ -3,6 +3,7 @@ package prompt
 import (
 	"context"
 	"errors"
+	"os"
 	"strings"
 	"sync"
 	"testing"
@@ -314,4 +315,60 @@ func TestDraftAndSuggestionSQLMatchesRust(t *testing.T) {
 	}
 	requireSQL(t, rustSource(t, "../../../../crates/am-base/src/db.rs"), setPaneTypedSQL)
 	requireSQL(t, rustSource(t, rustDir+"suggestion.rs"), suggestionCridSQL)
+}
+
+func closedStore(t *testing.T) *db.CoreStore {
+	t.Helper()
+	_, path := shadowStore(t, "")
+	live := t.TempDir()
+	tpl, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(db.Path(live), tpl, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	conn, err := db.OpenShadowRW(path, live)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store, err := db.NewCoreStore(conn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := conn.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return store
+}
+
+func TestAnUnreadableTurnCountCountsAsOwnedAndNeverPressesCtrlC(t *testing.T) {
+	t.Parallel()
+	e := newSuggEnv(t, suggestion)
+	e.store.Set("r", ptrS(suggestion))
+	broken := closedStore(t)
+	e.race("draft_before_enter", func() {
+		e.pane.transcript = append(e.pane.transcript, "new output before Enter")
+		e.o.d.Store = broken
+	})
+	_, err := e.accept(suggestion, "c1")
+	eq(t, conflictReason(t, err), "draft_changed")
+	eq(t, lcBody(t, err)["suggestion_restored"], any(false), "讀不到回合計數就當回合已占用")
+	eq(t, e.keys(), "tab", "沒有 Enter，也沒有 ctrl+c")
+	eq(t, strings.Join(e.pane.composer, "|"), suggestion, "收下的那一句留在框裡")
+	eq(t, e.a.turnOwned(bg(), "no-such-run", "c", "c1"), true, "count unreadable is owned")
+}
+
+func TestAReadableZeroTurnCountIsNotOwned(t *testing.T) {
+	t.Parallel()
+	e := newSuggEnv(t, suggestion)
+	eq(t, e.a.turnOwned(bg(), "no-such-run", "c", "never-used"), false)
+}
+
+func TestAWrapBetweenASCIIAndCJKAddsNoSpace(t *testing.T) {
+	t.Parallel()
+	eq(t, sameSentence("send to\n安妮", "send to安妮"), true, "ASCII 接中文不補空白")
+	eq(t, sameSentence("send to\n安妮", "send to 安妮"), false, "ASCII 接中文補了空白就不是同一句")
+	eq(t, sameSentence("寄給\nann", "寄給ann"), true, "中文接 ASCII 不補空白")
+	eq(t, sameSentence("寄給\nann", "寄給 ann"), false, "中文接 ASCII 補了空白就不是同一句")
 }
