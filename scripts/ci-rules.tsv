@@ -143,6 +143,9 @@ crates/am-share/src/share/admin.rs|daemon,go|@rust|@default
 crates/am-share/src/share/portal.rs|daemon,go|@rust|@default
 crates/am-share/src/share/cage.rs|daemon,go|@rust|@default
 crates/am-share/src/share/folder.rs|daemon,go|@rust|@default
+crates/am-share/src/share/compose.rs|daemon,go|@rust|@default
+crates/am-share/src/share/svg_check.rs|daemon,go|@rust|@default
+crates/am-share/src/share/remote_io.rs|daemon,go|@rust|@default
 crates/am-base/src/outbox_remote.rs|daemon,go|@rust|@default
 crates/*|daemon|@rust|@default
 Cargo.toml|daemon|@rust|@default
