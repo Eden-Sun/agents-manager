@@ -30,6 +30,8 @@ type restartWorld struct {
 	wakeHook     func()
 	childArgsErr error
 	handedOff    error
+	staged       []string
+	revoke       func(turn ports.TurnID) (bool, error)
 }
 
 func newRestartWorld() *restartWorld {
