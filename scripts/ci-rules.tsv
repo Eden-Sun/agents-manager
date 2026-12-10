@@ -31,6 +31,7 @@ crates/am-supervisor/src/supervisor/roles.rs|daemon,ops,go|@rust|__all__
 crates/am-supervisor/src/supervisor/failover.rs|daemon,go|@rust|@default
 crates/am-supervisor/src/supervisor/bot_requests.rs|daemon,go|@rust|@default
 crates/am-supervisor/src/relay_auth.rs|daemon,go|@rust|@default
+daemon/src/claude_api_cap.rs|daemon,go|@rust|@default
 crates/am-supervisor/src/supervisor/setup.rs|daemon,go|@rust|@default
 crates/am-supervisor/src/supervisor/cli_refresh.rs|daemon,go|@rust|@default
 crates/am-supervisor/src/supervisor/maintenance.rs|daemon,go|@rust|@default
