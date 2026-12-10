@@ -64,6 +64,8 @@ daemon/src/runners/reconcile.rs|daemon,go|@rust|@default
 daemon/src/runners/panes.rs|daemon,go|@rust|@default
 daemon/src/runners/app_ports_p11.rs|daemon,go|@rust|@default
 daemon/src/panes.rs|daemon,go|@rust|@default
+daemon/src/drafts.rs|daemon,go|@rust|@default
+daemon/src/shell.rs|daemon,go|@rust|@default
 daemon/src/runners/restart_intents.rs|daemon,go|@rust|@default
 daemon/src/intents.rs|daemon,go|@rust|@default
 daemon/src/reconcile.rs|daemon,go|@rust|@default
