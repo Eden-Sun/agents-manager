@@ -74,6 +74,10 @@ daemon/src/runners/default_session.rs|daemon,go|@rust|@default
 daemon/src/runners/background_stuck.rs|daemon,go|@rust|@default
 daemon/src/runners/remote_purge.rs|daemon,go|@rust|@default
 crates/am-base/src/remote_purge.rs|daemon,go|@rust|@default
+crates/am-base/src/github.rs|daemon,go|@rust|@default
+daemon/src/runners/github.rs|daemon,go|@rust|@default
+daemon/src/reset_offer_snooze.rs|daemon,go|@rust|@default
+crates/am-base/src/ledger.rs|daemon,go|@rust|@default
 daemon/src/message_pretranslate.rs|daemon,go|@rust|@default
 crates/am-base/src/build_scheduler.rs|daemon,go|@rust|@default
 daemon/src/runners/build_scheduler.rs|daemon,go|@rust|@default
