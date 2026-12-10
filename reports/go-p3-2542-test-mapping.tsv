@@ -17,3 +17,14 @@ crates/am-base/src/attach.daemon-tests-tests.rs	save_lands_a_ready_row_that_reso
 crates/am-base/src/attach.daemon-tests-tests.rs	resolving_an_old_upload_protects_it_from_the_sweep_until_it_is_bound（resolve 部分）	TestAReadyAttachmentInTheProjectResolvesAndIsTouched	partial	resolve 刷新 created_at、已綁的不刷新；sweep／bind 不屬本單
 （Go 新增）		TestOnlyTheRecipientsProjectAndReadyRowsResolve	done	別專案／staging／不存在一律 unknown attachment 且整批回滾；no such bot；空清單不查 bot
 （Go 新增）		TestResolveSQLIsRustsWordForWord	done	SQL 與錯誤字串逐字守門（crates/am-base/src/attach.rs）
+daemon/src/runners/child_done.rs	parent_lock（既有）	internal/runners/relay/locks.go（relay.Locks）	done	Go 以 relay.Locks 同鍵 relay-request:<id> 與 relay runner 共用；段 e 的 Create 持鎖到呼叫端 Unlock（對應 Rust _guard 持到函式結束）
+daemon/src/runners/relay_requests.rs	origin_request_for（既有）	internal/runners/relay（OriginRequestFor）	done	段 d 不需新程式
+daemon/src/api/relay_result_api_tests.rs	same_authenticated_request_id_queues_only_once	TestSameAuthenticatedRequestIDCreatesOnlyOnce	partial	同 request_id 只建一筆、回同 id 已驗；「只建一個 turn」在段 h
+（Go 新增）		TestConcurrentCreatesWithTheSameRequestIDMakeOneRow	done	16 個並發 Create 只一筆、只一個 Inserted
+daemon/src/api/prompt_route_tests.rs	a_reused_request_id_with_different_text_is_a_409_not_the_first_result（expect_result 版）	TestAReusedRequestIDWithDifferentContentIsAConflict	done	文字或附件不同皆 409 conflict reason 逐字
+daemon/src/api/relay_result_api_tests.rs	retrying_a_cluster_request_after_it_moved_returns_the_original	TestRetryingAClusterRequestAfterItMovedReturnsTheOriginal	partial	改派後三種狀態重送都回原筆、不建第二筆、不同文字 409；claim_target 改派與「不建 turn」在段 h
+（Go 新增）		TestARedirectedRequestIsFoundUnderItsOriginalTarget	done	redirected_from 命中
+daemon/src/api/relay_result_api_tests.rs	first_request_holds_lock_during_sweep_and_respects_terminal_state	TestTheFirstRequestHoldsItsLockAndSeesATerminalStateSetMeanwhile	partial	插入後鎖已持有（sweep 的 TryLock 失敗）、期間改成 failed／delivered 會被讀回；回應與 turn 計數在段 h
+daemon/src/api/relay_result_api_tests.rs	relay_made_during_a_relayed_turn_records_its_origin_and_shows_for_the_first_sender（寫入部分）	TestARelayMadeDuringARelayedTurnRecordsItsOrigin	done	處理轉達回合中派工記 origin、回合結束後不記；列表部分見 go-p3-2502 TestRelayRequestRowsCarryEveryRustField
+（Go 新增）		TestFailAndAttachOnlyTouchAPendingUndeliveredRequest	done	FailUndelivered 遇同 delivery key 的 turn 不失敗、AttachTurn 只在 verified 才轉 delivered、failed 不接 turn、Fail、APIInFlight、附件 JSON 不跳脫 <>&
+（Go 新增）		TestExpectResultSQLIsRustsWordForWord	done	八段 SQL 與兩個訊息逐字守門（daemon/src/api.rs）
