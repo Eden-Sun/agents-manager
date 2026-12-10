@@ -248,6 +248,9 @@ type eventsStub struct {
 	statusErr   error
 	statusSeen  chan struct{}
 	botStatuses []ports.BotID
+	retainRuns  [][]string
+	retainBots  [][]string
+	observed    []string
 }
 
 func (*eventsStub) Client(context.Context, string, string) (events.Client, bool) { return nil, false }
@@ -345,6 +348,21 @@ func wireEveryEventInput(t *testing.T, c *core) *eventsStub {
 	c.events.in.ChangelogDetected = func(context.Context, map[string]any) {}
 	c.events.in.CLIUpdate = func(context.Context, string, string, string) error { return nil }
 	c.events.in.AgyInstall = func(context.Context, string) (string, error) { return "1.4.5", nil }
+	c.events.in.ObserveRunScreen = func(_ context.Context, run db.Run, kind, _ string) {
+		stub.mu.Lock()
+		defer stub.mu.Unlock()
+		stub.observed = append(stub.observed, kind+":"+run.ID)
+	}
+	c.events.in.RetainRunState = func(_ context.Context, active []string) {
+		stub.mu.Lock()
+		defer stub.mu.Unlock()
+		stub.retainRuns = append(stub.retainRuns, active)
+	}
+	c.events.in.RetainBotState = func(_ context.Context, live []string) {
+		stub.mu.Lock()
+		defer stub.mu.Unlock()
+		stub.retainBots = append(stub.retainBots, live)
+	}
 	saved := pendingEventInputs
 	pendingEventInputs = map[string]string{}
 	t.Cleanup(func() { pendingEventInputs = saved })
@@ -374,7 +392,7 @@ func TestEventsRuntimeIsBuiltOnceEveryInputIsWired(t *testing.T) {
 		}
 		names = append(names, l.name)
 	}
-	if !reflect.DeepEqual(names, []string{"events-global", "hook-inbox-worker", "status-repair", "title-poller", "claude-session-watch", "upstream-update"}) {
+	if !reflect.DeepEqual(names, []string{"events-global", "hook-inbox-worker", "status-repair", "title-poller", "claude-session-watch", "upstream-update", "update-watcher"}) {
 		t.Fatalf("events loops = %v", names)
 	}
 
@@ -438,6 +456,16 @@ func TestEventsRuntimeIsBuiltOnceEveryInputIsWired(t *testing.T) {
 	}
 	if v, ok := (upstreamInstaller{c}).DetectVersion(ctx, "local", "grok"); !ok || v != "1.0.46" {
 		t.Fatalf("detected grok version = %q, %v", v, ok)
+	}
+
+	rt.updates.Round(ctx)
+	stub.mu.Lock()
+	if len(stub.retainRuns) != 1 || len(stub.retainBots) != 1 || len(stub.observed) != 0 {
+		t.Fatalf("one update-watcher round prunes per-run and per-bot state once and, without a run pane reader, observes nothing: %v %v %v", stub.retainRuns, stub.retainBots, stub.observed)
+	}
+	stub.mu.Unlock()
+	if v, ok := c.events.in.HostFence(ctx, "local"); !ok || !c.hostIsCurrent(ctx, v) || c.hostIsCurrent(ctx, ports.HostFence{HostID: "local", Generation: v.Generation + 1}) {
+		t.Fatal("a fence is current only while the host keeps its generation")
 	}
 
 	c.start(context.Background())

@@ -12,6 +12,8 @@ import (
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/claudesessionwatch"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/codexupdate"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/eventbus"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hookinbox"
@@ -20,6 +22,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/routes"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/events"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/tools"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/updatewatch"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/upstreamupdate"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ws"
 )
@@ -88,6 +91,10 @@ type eventsInputs struct {
 	ChangelogDetected  func(ctx context.Context, event map[string]any)
 	CLIUpdate          func(ctx context.Context, host, kind, target string) error
 	AgyInstall         func(ctx context.Context, host string) (string, error)
+
+	ObserveRunScreen func(ctx context.Context, run db.Run, kind, screen string)
+	RetainRunState   func(ctx context.Context, active []string)
+	RetainBotState   func(ctx context.Context, live []string)
 }
 
 var pendingEventInputs = map[string]string{
@@ -148,6 +155,10 @@ var pendingEventInputs = map[string]string{
 	"ChangelogDetected":  "地基缺口：changelog_translate::kick_detected 尚無 Go 實作",
 	"CLIUpdate":          "地基缺口：cli_update::start 尚無 Go 實作（衝突回 upstreamupdate.ErrInstallBusy）",
 	"AgyInstall":         "地基缺口：agy_install::install 尚無 Go 實作（忙碌回 upstreamupdate.ErrInstallBusy）",
+
+	"ObserveRunScreen": "W1D #2529（update watcher 每輪畫面的觀察者：background_jobs、claude_live、prompt_suggestion、codex_live＋prompt_cache.refresh_codex、grok_live、agy_live）",
+	"RetainRunState":   "W1D #2529（update watcher 每輪依 active run 清 per-run 帳：background_jobs、claude_live、agy_live、prompt_suggestion、compacting、cache_clock、prompt_cache、pane_typed、survey、codex_model_migration、blocked_reason）",
+	"RetainBotState":   "W1D #2529（依 live bot 清 per-bot 帳：pane_identity、bot_state、child_alerts、bot locks）",
 }
 
 type eventsWiring struct {
@@ -170,6 +181,53 @@ type eventsRuntime struct {
 	titles      *events.TitlePoller
 	sessions    *claudesessionwatch.Watcher
 	upstream    *upstreamupdate.Runner
+	updates     *updatewatch.Watcher
+}
+
+func (c *core) hostIsCurrent(ctx context.Context, fence ports.HostFence) bool {
+	cur, ok := c.events.in.HostFence(ctx, fence.HostID)
+	return ok && cur.SameAuthority(fence)
+}
+
+func (c *core) readRunPane(ctx context.Context, run db.Run, lines int) (string, bool) {
+	if c.rt.RunPaneReader == nil || run.PaneID == nil {
+		return "", false
+	}
+	text, err := c.rt.RunPaneReader.ReadRunPane(ctx, run.BotID, run.HerdrSession, *run.PaneID, ports.PaneReadVisible, uint32(lines))
+	if err != nil || text == nil {
+		return "", false
+	}
+	return *text, true
+}
+
+func buildUpdateWatcher(c *core, upstream *upstreamupdate.Runner) (*updatewatch.Watcher, error) {
+	in := c.events.in
+	return updatewatch.New(updatewatch.Deps{
+		Store: c.store,
+		Disk: &updatewatch.DiskVersions{
+			Fence:     in.HostFence,
+			IsCurrent: c.hostIsCurrent,
+			Probe:     c.installedVersion,
+		},
+		ReadPane: c.readRunPane,
+		Observe:  in.ObserveRunScreen,
+		RetainRuns: func(ctx context.Context, active []string) {
+			codexupdate.RetainRuns(active)
+			in.RetainRunState(ctx, active)
+		},
+		RetainBots: in.RetainBotState,
+		BotHost: func(ctx context.Context, bot string) (string, error) {
+			var host string
+			err := c.store.Read(func(q db.CoreConn) error {
+				var err error
+				host, err = db.BotHost(ctx, q, bot)
+				return err
+			})
+			return host, err
+		},
+		ClaudeTarget: func(host string) (string, bool) { return upstream.Watch.LatestTargetForHost("claude", host) },
+		BotStatus:    botStatusEmitter{c}.EmitBotStatus,
+	})
 }
 
 func (c *core) hostExec(ctx context.Context, host, script string) (ports.ExecResult, error) {
@@ -378,11 +436,16 @@ func buildEventsRuntime(c *core) (*eventsRuntime, error) {
 	if err != nil {
 		return nil, err
 	}
+	updates, err := buildUpdateWatcher(c, upstream)
+	if err != nil {
+		return nil, err
+	}
 	return &eventsRuntime{
 		c:           c,
 		titles:      titles,
 		sessions:    sessions,
 		upstream:    upstream,
+		updates:     updates,
 		statusLines: events.NewStatusLines(c.rt.BotLock, in.StatusProcessor, c.rt.BgTasks),
 		status:      status,
 		closer:      closer,
@@ -441,6 +504,7 @@ func (r *eventsRuntime) loops() []loop {
 		{name: "title-poller", restartable: true, run: r.titles.Run},
 		{name: "claude-session-watch", restartable: true, run: r.sessions.Run},
 		{name: "upstream-update", restartable: true, run: r.upstream.Run},
+		{name: "update-watcher", restartable: true, run: r.updates.Run},
 	}
 }
 
