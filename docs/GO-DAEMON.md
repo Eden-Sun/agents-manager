@@ -63,18 +63,20 @@ P3 全表矩陣用同一支腳本跑：`RUN=TestP3 godaemon/contract/run-p2-cont
 
 情境表 `shadowScenarios` 是單一來源：每個情境寫明涵蓋什麼、錄製必須帶哪些 trace kind、還在等哪張接線單。`TestP3ShadowScenarioTableIsComplete`（check.sh 會跑）守：名稱不重複、trace kind 只能是 golden_record 會寫的那幾種、等待項只能是 `W1A #2518`／`P3-xx #n`／`rec-gap: …`、可回放的情境必須有 driver、等待中的不得有。
 
-| 情境 | 錄製必帶 | 等待 |
-|---|---|---|
-| `p2-http` | http、ws_out | 可回放（`shadow.P2HTTPDriver`） |
-| `claude-turn`／`codex-turn`／`agy-turn`／`grok-turn` | http、herdr_read、herdr_write_intent、transcript_snap、ws_out | W0、W1A、W1B、W1C、W7、W8 |
-| `hookless-fallback` | 同上＋herdr_event | 同上 |
-| `interrupt` | http、herdr_read、herdr_write_intent、ws_out | 同上 |
-| `compact` | 同回合 | 同上 |
-| `keep-warm` | herdr_read、herdr_write_intent、transcript_snap、ws_out | 同上＋W2 |
-| `supervisor-tick` | http、herdr_read、ws_out | 同上＋W2、W3 |
-| `apibot-sse-tool-turn` | http、ws_out | W0、W4、W7、W8；rec-gap：golden_record 不錄上游 LLM 請求與 SSE 回應 |
-| `share-sse` | http、ws_out、sse_out | W0、W5、W8；rec-gap：Rust 錄製端 `chore/2528-recorder-sse` 尚未合併 |
-| `schedule-trigger` | http、herdr_read、herdr_write_intent、ws_out | 回合那組＋P3-5f |
+| 情境 | 層 | 錄製必帶 | 等待 |
+|---|---|---|---|
+| `p2-http` | http | http、ws_out | 可回放（`shadow.P2HTTPDriver`），套件根裡的 bundle |
+| `claude-hooks`／`codex-hooks`／`agy-hooks`／`grok-hooks` | hook | http、ws_out | 可回放：repo fixture `internal/lifecycle/hookproc/testdata/shadow/hooks`，由 `TestShadowReplayOfRecordedHooks`（#2504）回放；compact、interrupt、StopFailure 的 hook 也在 claude-hooks 裡 |
+| `claude-turn`／`codex-turn`／`agy-turn`／`grok-turn` | screen | http、herdr_read、herdr_write_intent、transcript_snap、ws_out | W0、W1A、W1B、W1C、W7、W8；rec-gap：真 herdr＋CLI 登入 |
+| `hookless-fallback` | screen | 同上＋herdr_event | 同上（沒有 hook 可注入，只有畫面層） |
+| `interrupt`／`compact` | screen | 同回合 | 同上 |
+| `keep-warm` | background | herdr_read、herdr_write_intent、transcript_snap、ws_out | 同上＋W2 |
+| `supervisor-tick` | background | http、herdr_read、ws_out | W0、W1A、W1B、W1C、W7、W8、W2、W3（已錄，`pending`） |
+| `apibot-sse-tool-turn` | apibot | http、ws_out | W0、W4、W7、W8；rec-gap：golden_record 不錄上游 LLM 請求與 SSE 回應 |
+| `share-sse` | share | http、ws_out、sse_out | W0、W5、W8；rec-gap：Rust 錄製端 `chore/2528-recorder-sse` 尚未合併 |
+| `schedule-trigger` | background | http、herdr_read、herdr_write_intent、ws_out | 回合那組＋P3-5f |
+
+hook 層只需要對 Rust 的 `POST /hook/{provider}` 注入各 CLI 的 hook 序列（`scripts/ops/shadow-record-lifecycle.py`），現在就能錄、能回放；screen 層要真的 CLI 在 pane 裡跑，才錄得到送字、畫面、transcript。`TestP3HookLayerScenariosMatchTheRecordedFixture` 守 hook 層情境與 fixture 裡的 provider 一一對應。比對選項只有一套：`shadow.Run` 預設 `IDMap`（依 HTTP 回應位置配對新 ULID，回放時改寫後續請求），本套件另開 `RemapULIDRefs`（#2504，依內容配對其餘新 ULID 並改寫跨表參照；已由 IDMap 配好的 id 不再參與）；`TimestampSlackMS` 只給非同步處理的 hook 層用。
 
 錄製（Rust，在隔離環境）：用獨立的 `HOME`、設定檔與資料目錄起 `agents-managerd serve --config <隔離目錄>/config.toml`，`[server]` 的 `listen` 埠與 `herdr_session` 不得與正式 7788／正式 session 相同；設定 `AM_GOLDEN_RECORD_DIR=<套件根>/<情境名>`、`AM_GOLDEN_TRACE=1`（內容遮罩維持預設開：DB 快照與 HTTP body 用同一套摘要，回放仍一致）。起來後照情境腳本操作（腳本化的對話內容，不用日常對話），然後正常關機，才會寫出 `expected_final.sqlite3`。一個情境一個目錄，目錄下是 `current`＋`boot-*`（`init.sqlite3`、`trace.jsonl`、`expected_final.sqlite3`）。hook 經 `POST /hook/{provider}` 進 daemon，以 http 項目出現在 trace；資料庫快照裡的 hook token 是 `<sha256:…>`，回放 hook 的 driver 要自己換成已知 token。
 
@@ -2085,3 +2087,11 @@ redactguard：含檔案內容或檔名的型別（`RFSFrame`、`PrivateFile`、`
 - `GuardsFromBotPrincipal` 回 `(bot id, 是否擋)`：查詢失敗或 store 為 nil 一律擋（fail closed），對應 Rust 的 `Some(id)`／`Some("")`。
 
 段二／三尚未接線：`Transport` 正式實作、本機 `mark/unmark_share_keep`、bot 目錄私有檔寫入、identity env 查詢、claude 模型清單、portal `kick`，都經小介面接入，等對應單移植後接上。
+
+## P3 lifecycle shadow 回放（P3-2r，#2504）
+
+- 樣本：`scripts/ops/shadow-record-lifecycle.py` 在沙盒裡跑 release 版 Rust daemon（`[golden] trace=true`）、真 herdr 與 stub agent，錄下 claude／codex／agy／grok 共 33 個 `POST /hook/{provider}`。輸出存成純文字 `godaemon/internal/lifecycle/hookproc/testdata/shadow/hooks/{trace.jsonl,init.sql,expected.sql}`，路徑換成 `/shadow-rec`，hook token 換成常數；repo 不放 sqlite 檔。
+- 回放：`TestShadowReplayOfRecordedHooks` 以 `testdb.Fresh`＋`*.sql` 組 bundle，交給 `shadow.Run`。driver 照 Rust `runners/hookrecv.rs::receive` 分流：StatusLine 拿 bot 鎖跑 `ProcessLocked`，其餘走 `hookinbox.Accept`→`ProcessFor`→`MarkDone`。中斷收尾接真 `stop.Service`，WS 走 `messages.WireMessage`／`WireTurn`，`db.SetNowFunc` 接回放時鐘。
+- 判定：殘留差異必須與 `attributedHookDiffs` 逐項相同（目前 `bot_status` ×31、`turn_progress` ×4、`quota_cache` ×1，皆為缺接線）；扣除後的 diff_rate 必須 ≤ Gate 1（5%）。原始 diff_rate 22.93%，收斂路徑見 `reports/go-p3-2r-checkpoint.md`。
+- 引擎選項（`internal/shadow/ulidrefs.go`）：`RemapULIDRefs` 依內容配對新 ULID，並改寫跨表與 WS payload 內的參照；`TimestampSlackMS` 讓白名單時間欄位（含 `_json` 內的 RFC3339 字串）在容許值內視為相等，用來吸收 Rust inbox 非同步處理造成的時間差。
+- driver 依賴 hookproc 測試裡的 fake Host，所以留在測試內；等組裝根完成後再搬進 `internal/shadow`，並接上 `cmd/shadow-replay`。

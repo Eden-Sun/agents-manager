@@ -27,12 +27,22 @@ var traceKinds = []string{"http", "herdr_read", "herdr_write_intent", "herdr_eve
 var waitShape = regexp.MustCompile(`^(W[0-9][A-Z]? #[0-9]+|P3-[0-9a-z-]+ #[0-9]+|rec-gap: .+)$`)
 
 type shadowScenario struct {
-	name    string
-	covers  string
-	needs   []string
-	waitsOn []string
-	driver  func() shadow.Driver
+	name       string
+	layer      string
+	covers     string
+	needs      []string
+	waitsOn    []string
+	driver     func() shadow.Driver
+	replayedBy string
 }
+
+var layers = []string{"http", "hook", "screen", "background", "share", "apibot"}
+
+const cliLoginGap = "rec-gap: 真 CLI 畫面層要隔離環境的真 herdr 與已登入的 CLI 帳號"
+
+const hookFixture = "../internal/lifecycle/hookproc/testdata/shadow/hooks"
+
+const hookReplay = "internal/lifecycle/hookproc TestShadowReplayOfRecordedHooks"
 
 var turnWiring = []string{"W0 #2517", "W1A #2518", "W1B #2519", "W1C #2520", "W7 #2527", "W8 #2526"}
 
@@ -40,85 +50,163 @@ func withWiring(extra ...string) []string {
 	return append(slices.Clone(turnWiring), extra...)
 }
 
+func screenWait() []string {
+	return withWiring(cliLoginGap)
+}
+
 var shadowScenarios = []shadowScenario{
 	{
 		name:   "p2-http",
+		layer:  "http",
 		covers: "P2 已接手路由的使用者操作（草稿、已讀、偏好、lineage、ledger、outbox、model-mode）：HTTP 回應、DB 終態、WS 事件",
 		needs:  []string{"http", "ws_out"},
 		driver: func() shadow.Driver { return shadow.NewP2HTTPDriver(shadow.P2HTTPDriverOptions{}) },
 	},
 	{
+		name:       "claude-hooks",
+		layer:      "hook",
+		covers:     "claude hook 序列：SessionStart→UserPromptSubmit→PostToolUse→Stop（含重複 Stop、stop_hook_active）、Notification、PreCompact／PostCompact／SessionStart(compact)、SubagentStop、Interrupt、StopFailure(rate_limit)",
+		needs:      []string{"http", "ws_out"},
+		replayedBy: hookReplay,
+	},
+	{
+		name:       "codex-hooks",
+		layer:      "hook",
+		covers:     "codex hook 序列：UserPromptSubmit→Stop、stop_hook_active 的 Stop、legacy agent-turn-complete notify",
+		needs:      []string{"http", "ws_out"},
+		replayedBy: hookReplay,
+	},
+	{
+		name:       "agy-hooks",
+		layer:      "hook",
+		covers:     "agy hook 序列：SessionStart、PreInvocation→PostInvocation 回合",
+		needs:      []string{"http", "ws_out"},
+		replayedBy: hookReplay,
+	},
+	{
+		name:       "grok-hooks",
+		layer:      "hook",
+		covers:     "grok hook 序列：回合開始與結束",
+		needs:      []string{"http", "ws_out"},
+		replayedBy: hookReplay,
+	},
+	{
 		name:    "claude-turn",
-		covers:  "claude 完整回合：POST prompt→送字→UserPromptSubmit／Stop hook→transcript 匯入→回 idle",
+		layer:   "screen",
+		covers:  "claude 畫面層完整回合：POST prompt→送字進 pane→hook→transcript 匯入→回 idle",
 		needs:   []string{"http", "herdr_read", "herdr_write_intent", "transcript_snap", "ws_out"},
-		waitsOn: turnWiring,
+		waitsOn: screenWait(),
 	},
 	{
 		name:    "codex-turn",
-		covers:  "codex 完整回合：送字→codex hook→rollout 掃描取回覆→回 idle",
+		layer:   "screen",
+		covers:  "codex 畫面層完整回合：送字→codex hook→rollout 掃描取回覆→回 idle",
 		needs:   []string{"http", "herdr_read", "herdr_write_intent", "transcript_snap", "ws_out"},
-		waitsOn: turnWiring,
+		waitsOn: screenWait(),
 	},
 	{
 		name:    "agy-turn",
-		covers:  "agy 完整回合：插入確認→送出→session tail 匯入→回 idle",
+		layer:   "screen",
+		covers:  "agy 畫面層完整回合：插入確認→送出→session tail 匯入→回 idle",
 		needs:   []string{"http", "herdr_read", "herdr_write_intent", "transcript_snap", "ws_out"},
-		waitsOn: turnWiring,
+		waitsOn: screenWait(),
 	},
 	{
 		name:    "grok-turn",
-		covers:  "grok 完整回合：送字→grok history 匯入→回 idle",
+		layer:   "screen",
+		covers:  "grok 畫面層完整回合：送字→grok history 匯入→回 idle",
 		needs:   []string{"http", "herdr_read", "herdr_write_intent", "transcript_snap", "ws_out"},
-		waitsOn: turnWiring,
+		waitsOn: screenWait(),
 	},
 	{
 		name:    "hookless-fallback",
-		covers:  "hook 未到時 poller 以畫面與 transcript 補捉回合完成（late proof、observed status）",
+		layer:   "screen",
+		covers:  "hook 未到時 poller 以畫面與 transcript 補捉回合完成（late proof、observed status）；沒有 hook 可注入，只能錄畫面層",
 		needs:   []string{"http", "herdr_read", "herdr_write_intent", "herdr_event", "transcript_snap", "ws_out"},
-		waitsOn: turnWiring,
+		waitsOn: screenWait(),
 	},
 	{
 		name:    "interrupt",
-		covers:  "使用者中斷進行中回合：送 Esc→interrupt grace→回合結算為 interrupted",
+		layer:   "screen",
+		covers:  "畫面層中斷：送 Esc→interrupt grace→回合結算為 interrupted（Interrupt hook 本身在 claude-hooks）",
 		needs:   []string{"http", "herdr_read", "herdr_write_intent", "ws_out"},
-		waitsOn: turnWiring,
+		waitsOn: screenWait(),
 	},
 	{
 		name:    "compact",
-		covers:  "/compact：slash 送出→compacting 狀態→完成後 compacted_since 更新",
+		layer:   "screen",
+		covers:  "畫面層 /compact：slash 送出→compacting 狀態→完成後 compacted_since 更新（Pre/PostCompact hook 在 claude-hooks）",
 		needs:   []string{"http", "herdr_read", "herdr_write_intent", "transcript_snap", "ws_out"},
-		waitsOn: turnWiring,
+		waitsOn: screenWait(),
 	},
 	{
 		name:    "keep-warm",
+		layer:   "background",
 		covers:  "primary keep-warm：58 分視窗到期送保溫回合、收據 claim、回音不計入",
 		needs:   []string{"herdr_read", "herdr_write_intent", "transcript_snap", "ws_out"},
-		waitsOn: withWiring("W2 #2521"),
+		waitsOn: withWiring("W2 #2521", cliLoginGap),
 	},
 	{
 		name:    "supervisor-tick",
-		covers:  "supervisor controller tick：健康探針、idle sleep 判定、inbox 派送",
+		layer:   "background",
+		covers:  "supervisor controller tick：派工到沒在跑的 bot→queued／busy_rounds、assignment_stalled 與 assignment_undelivered incident、inbox",
 		needs:   []string{"http", "herdr_read", "ws_out"},
 		waitsOn: withWiring("W2 #2521", "W3 #2522"),
 	},
 	{
 		name:    "apibot-sse-tool-turn",
+		layer:   "apibot",
 		covers:  "api_bot 回合：上游 SSE 串流含 tool_use→工具執行→第二輪回覆→帳本與 timeline",
 		needs:   []string{"http", "ws_out"},
 		waitsOn: []string{"W0 #2517", "W4 #2523", "W7 #2527", "W8 #2526", "rec-gap: golden_record 沒有錄上游 LLM 的請求與 SSE 回應，需新增 trace kind 才能餵 ReplayLLM／APIHTTP"},
 	},
 	{
 		name:    "share-sse",
+		layer:   "share",
 		covers:  "分享入口：訪客送訊息、可見性過濾、GET /s/{token}/api/events 的 message／status 幀",
 		needs:   []string{"http", "ws_out", "sse_out"},
 		waitsOn: []string{"W0 #2517", "W5 #2524", "W8 #2526", "rec-gap: Rust 錄製端 chore/2528-recorder-sse（分享入口掛 golden middleware、SSE 逐塊記成 sse_out）尚未合併"},
 	},
 	{
 		name:    "schedule-trigger",
+		layer:   "background",
 		covers:  "排程到期觸發：poller 物化→送出回合→歷史列",
 		needs:   []string{"http", "herdr_read", "herdr_write_intent", "ws_out"},
 		waitsOn: withWiring("P3-5f #2459"),
 	},
+}
+
+func TestP3HookLayerScenariosMatchTheRecordedFixture(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join(hookFixture, "trace.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	providers := map[string]int{}
+	for _, line := range strings.Split(strings.TrimSpace(string(raw)), "\n") {
+		var e struct {
+			Kind string `json:"kind"`
+			Path string `json:"path"`
+		}
+		if err := json.Unmarshal([]byte(line), &e); err != nil {
+			t.Fatal(err)
+		}
+		if p, ok := strings.CutPrefix(e.Path, "/hook/"); ok && e.Kind == "http" {
+			providers[p]++
+		}
+	}
+	for _, s := range shadowScenarios {
+		if s.layer != "hook" {
+			continue
+		}
+		provider := strings.TrimSuffix(s.name, "-hooks")
+		if providers[provider] == 0 {
+			t.Errorf("%s is marked replayed by %s but the fixture has no POST /hook/%s", s.name, s.replayedBy, provider)
+		}
+		delete(providers, provider)
+	}
+	for p := range providers {
+		t.Errorf("the fixture records POST /hook/%s but no hook-layer scenario lists it", p)
+	}
 }
 
 func TestP3ShadowScenarioTableIsComplete(t *testing.T) {
@@ -141,20 +229,34 @@ func TestP3ShadowScenarioTableIsComplete(t *testing.T) {
 				t.Errorf("%s waits on %q; use \"W1A #2518\", \"P3-xx #n\" or \"rec-gap: <what is not recorded>\"", s.name, w)
 			}
 		}
-		if (len(s.waitsOn) == 0) != (s.driver != nil) {
-			t.Errorf("%s: a runnable scenario needs a driver and a pending one must not have one (waits on %v)", s.name, s.waitsOn)
+		if !slices.Contains(layers, s.layer) {
+			t.Errorf("%s: layer %q is not one of %v", s.name, s.layer, layers)
+		}
+		runnable := s.driver != nil || s.replayedBy != ""
+		if s.driver != nil && s.replayedBy != "" {
+			t.Errorf("%s: replayed here or elsewhere, not both", s.name)
+		}
+		if (len(s.waitsOn) == 0) != runnable {
+			t.Errorf("%s: a runnable scenario needs a driver (or replayedBy) and a pending one must not have one (waits on %v)", s.name, s.waitsOn)
+		}
+		if s.layer == "screen" && !slices.Contains(s.waitsOn, cliLoginGap) && !runnable {
+			t.Errorf("%s: a screen-layer scenario waits on %q until a real CLI can be recorded", s.name, cliLoginGap)
+		}
+		if s.layer == "hook" && s.driver == nil && s.replayedBy != hookReplay {
+			t.Errorf("%s: hook-layer scenarios are replayed by %s until its driver moves into internal/shadow", s.name, hookReplay)
 		}
 	}
 }
 
 type scenarioResult struct {
-	Name      string         `json:"name"`
-	Status    string         `json:"status"`
-	WaitsOn   []string       `json:"waits_on,omitempty"`
-	Missing   []string       `json:"missing_trace_kinds,omitempty"`
-	Kinds     map[string]int `json:"trace_kinds,omitempty"`
-	Report    *shadow.Report `json:"report,omitempty"`
-	ErrorText string         `json:"error,omitempty"`
+	Name       string         `json:"name"`
+	Status     string         `json:"status"`
+	WaitsOn    []string       `json:"waits_on,omitempty"`
+	ReplayedBy string         `json:"replayed_by,omitempty"`
+	Missing    []string       `json:"missing_trace_kinds,omitempty"`
+	Kinds      map[string]int `json:"trace_kinds,omitempty"`
+	Report     *shadow.Report `json:"report,omitempty"`
+	ErrorText  string         `json:"error,omitempty"`
 }
 
 func bundleKinds(b *shadow.Bundle) map[string]int {
@@ -167,6 +269,10 @@ func bundleKinds(b *shadow.Bundle) map[string]int {
 
 func replayScenario(ctx context.Context, root string, s shadowScenario) scenarioResult {
 	res := scenarioResult{Name: s.name, WaitsOn: s.waitsOn}
+	if s.replayedBy != "" {
+		res.Status, res.ReplayedBy = "replayed_elsewhere", s.replayedBy
+		return res
+	}
 	dir := filepath.Join(root, s.name)
 	if _, err := os.Stat(dir); errors.Is(err, os.ErrNotExist) {
 		res.Status = "no_bundle"
@@ -191,7 +297,7 @@ func replayScenario(ctx context.Context, root string, s shadowScenario) scenario
 		res.Status = "pending"
 		return res
 	}
-	rep, err := shadow.Run(ctx, shadow.RunOptions{BundleDir: dir, Driver: s.driver(), RedactContent: true})
+	rep, err := shadow.Run(ctx, shadow.RunOptions{BundleDir: dir, Driver: s.driver(), RedactContent: true, RemapULIDRefs: true})
 	if err != nil {
 		res.Status, res.ErrorText = "replay_error", err.Error()
 		return res
@@ -269,6 +375,8 @@ func TestP3ShadowScenarios(t *testing.T) {
 				t.Errorf("Go differs from the Rust recording:\n%s", shadow.FormatSummary(*res.Report))
 			case "pending":
 				t.Skipf("bundle is complete; replay waits on %s", strings.Join(res.WaitsOn, ", "))
+			case "replayed_elsewhere":
+				t.Skipf("the recording is a repo fixture (%s) replayed by %s", hookFixture, res.ReplayedBy)
 			case "no_bundle":
 				if require && len(s.waitsOn) == 0 {
 					t.Fatalf("no bundle under %s", filepath.Join(root, s.name))

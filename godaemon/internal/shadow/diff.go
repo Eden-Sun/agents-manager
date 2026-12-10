@@ -259,6 +259,9 @@ type DiffOptions struct {
 	AppliedTSWindows        *[]AppliedTimestampWindow
 	NormalizedULIDs         map[string]int
 	ActualIDs               map[string]string
+	RemapULIDRefs           bool
+	TimestampSlackMS        int64
+	refs                    *ulidRefs
 }
 
 type dbColumn struct {
@@ -457,6 +460,14 @@ func DiffDB(ctx context.Context, initDB, expectedDB, actualDB *sql.DB, opts Diff
 	actSet := toStringSet(actTables)
 	initSet := toStringSet(initTables)
 
+	refs := opts.refs
+	if refs == nil && opts.RemapULIDRefs && opts.NormalizeNewULIDs && initDB != nil {
+		refs, err = buildULIDRefs(ctx, initDB, expectedDB, actualDB, allTables, ignoreColSet, ignoreTblSet, tsSet, opts.ActualIDs)
+		if err != nil {
+			return rep, err
+		}
+	}
+
 	for _, table := range allTables {
 		if ignoreTblSet[strings.ToLower(table)] {
 			if expSet[table] {
@@ -513,6 +524,8 @@ func DiffDB(ctx context.Context, initDB, expectedDB, actualDB *sql.DB, opts Diff
 			}
 		}
 
+		expRows = refs.apply(table, commonCols, expRows, true)
+		actRows = refs.apply(table, commonCols, actRows, false)
 		if opts.NormalizeNewULIDs && initRows != nil {
 			expRows, actRows = remapNewULIDRows(table, commonCols, initRows, expRows, actRows, ignoreColSet, tsSet, opts.NormalizedULIDs)
 		}
@@ -549,7 +562,8 @@ func DiffDB(ctx context.Context, initDB, expectedDB, actualDB *sql.DB, opts Diff
 				}
 				ev := er[col.Name]
 				av := ar[col.Name]
-				if !cellValuesEqual(table, col.Name, ev, av, tsSet, opts.HandledWindows, opts.AppliedTSWindows) {
+				if !cellValuesEqual(table, col.Name, ev, av, tsSet, opts.HandledWindows, opts.AppliedTSWindows) &&
+					!(isWriteTSWhitelisted(tsSet, table, col.Name) && ev.Valid && av.Valid && cellWithinSlack(ev.String, av.String, opts.TimestampSlackMS)) {
 					rowDiff = true
 					rep.Diffs = append(rep.Diffs, DBDiffEntry{
 						Table:    table,
@@ -810,11 +824,13 @@ func DiffWSEvents(expected []WSOutEntry, actual []CapturedWSEvent, opts DiffOpti
 	expNorms := make([]normWS, len(filteredExp))
 	for i, item := range filteredExp {
 		n, s := prepareJSON(item.ev.Data, false, opts.RedactContent, ignoreMap, nil)
+		n = opts.refs.substitute(n, true)
 		expNorms[i] = normWS{kind: item.ev.EventKind, norm: n, str: s, win: item.win}
 	}
 	actNorms := make([]normWS, len(actual))
 	for i, a := range actual {
-		n, s := prepareJSON([]byte(replaceIDs(string(a.Data), opts.ActualIDs)), true, opts.RedactContent, ignoreMap, opts.Tracker)
+		n, s := prepareJSON([]byte(replaceIDs(string(a.Data), opts.ActualIDs)), opts.MaskActualDB, opts.RedactContent, ignoreMap, opts.Tracker)
+		n = opts.refs.substitute(n, false)
 		actNorms[i] = normWS{kind: a.EventKind, norm: n, str: s}
 	}
 
@@ -832,7 +848,8 @@ func DiffWSEvents(expected []WSOutEntry, actual []CapturedWSEvent, opts DiffOpti
 		if recordTS {
 			applied = opts.AppliedTSWindows
 		}
-		return jsonValuesEqual(e.norm, a.norm, "ws."+e.kind, tsSet, windows, applied)
+		return jsonValuesEqual(e.norm, a.norm, "ws."+e.kind, tsSet, windows, applied) ||
+			opts.TimestampSlackMS > 0 && jsonWithinSlack(e.norm, a.norm, opts.TimestampSlackMS)
 	}
 
 	m, n := len(expNorms), len(actNorms)

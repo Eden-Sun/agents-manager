@@ -207,6 +207,8 @@ type RunOptions struct {
 	WriteTimestampWhitelist []string
 	DisableTimestampWindows bool
 	NormalizeNewULIDs       *bool
+	RemapULIDRefs           bool
+	TimestampSlackMS        int64
 	Gate1Threshold          float64
 	StartTime               time.Time
 }
@@ -434,10 +436,17 @@ func Run(ctx context.Context, opts RunOptions) (Report, error) {
 		AppliedTSWindows:        &appliedTS,
 		NormalizedULIDs:         normULIDCounts,
 		ActualIDs:               env.IDs.Reverse(),
+		RemapULIDRefs:           opts.RemapULIDRefs,
+		TimestampSlackMS:        opts.TimestampSlackMS,
 	}
 
 	rep.HTTP = DiffHTTP(httpRecords, diffOpts)
 
+	if opts.RemapULIDRefs && normULIDs {
+		if diffOpts.refs, err = prepareULIDRefs(ctx, initDB, expectedDB, env.DB, diffOpts); err != nil {
+			return rep, fmt.Errorf("pair new ulids: %w", err)
+		}
+	}
 	dbRep, err := DiffDB(ctx, initDB, expectedDB, env.DB, diffOpts)
 	if err != nil {
 		return rep, fmt.Errorf("diff db: %w", err)
