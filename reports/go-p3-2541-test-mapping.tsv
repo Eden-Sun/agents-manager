@@ -13,8 +13,8 @@ daemon/src/bot_read_scope_tests.rs	bot_state_is_scoped_to_self_and_descendants_a
 daemon/src/bot_state.rs	view_for_bot（parent_bot_id 只留可見的、隱藏欄位）	go_only	stateview.TestABotViewKeepsAVisibleParentAndDropsAnInvisibleOne
 daemon/src/api.rs	get_state 的 host_baseline_*（host_baseline_mode／orphan_sync_keys）	go_only	stateview.TestHostBaselineListsLocalAndConfiguredHostsAndOrphanKeysSorted
 daemon/src/api.rs	state_json 欄位集合與預設值	go_only	stateview.TestTheStateDocumentHasRustsFieldSet、stateview.TestTheQueuedTurnJSONHidesThePromptAndInternalLaneFields
-crates/am-config/src/lib.rs	prefix_plus_id_tail	done	stateview.TestPrefixPlusIDTail
-crates/am-config/src/lib.rs	short_child_name_drops_redundant_project_agent_prefixes	done	stateview.TestShortChildNameDropsRedundantProjectAgentPrefixes
+crates/am-config/src/lib.rs	prefix_plus_id_tail	done	reconcile.TestPrefixPlusIDTail
+crates/am-config/src/lib.rs	short_child_name_drops_redundant_project_agent_prefixes	done	reconcile.TestShortChildNameDropsRedundantProjectAgentPrefixes
 daemon/src/read_marks.rs	the_unread_queries_seek_messages_by_conversation_and_time_instead_of_scanning_them	done	stateview.TestTheUnreadQuerySeeksMessagesByConversationAndTimeInsteadOfScanningThem（全表版；單顆版在 api/readmarks）
 daemon/src/read_marks.rs	a_soft_deleted_bot_is_left_out_of_the_unread_counts	partial	stateview.TestASoftDeletedBotIsLeftOutOfTheUnreadCounts（unread_count_for 那條斷言屬 api/readmarks）
 daemon/src/read_marks.rs	one_shared_mark_counts_turns_after_it_and_never_moves_back	partial	stateview.TestOneSharedMarkCountsTurnsAfterIt（標記以 INSERT 直接設；不倒退屬 api/readmarks 的 upsert）
@@ -40,3 +40,4 @@ daemon/src/project_relocate.rs	遠端專案在探測未接線時回 503 not_wire
 daemon/src/project_relocate.rs	path_taken 只比同主機	go_only	projectrelocate.TestTheSamePathOnAnotherHostIsNotTaken
 daemon/src/project_relocate.rs	新路徑是一般檔案回 path_not_found	go_only	projectrelocate.TestARegularFileIsNotADirectory
 (go)	ProjectHooks 依賴未接線不 panic	go_only	projecthooks.TestUnwiredDependenciesNeverPanic
+(go)	state 的 run 與 bot_status 的 run 同源（botstatus.RunValue）	go_only	stateview.TestStateRunIsByteForByteTheBotStatusRun
