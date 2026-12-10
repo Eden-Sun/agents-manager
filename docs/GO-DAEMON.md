@@ -73,7 +73,7 @@ P3 全表矩陣用同一支腳本跑：`RUN=TestP3 godaemon/contract/run-p2-cont
 | `keep-warm` | herdr_read、herdr_write_intent、transcript_snap、ws_out | 同上＋W2 |
 | `supervisor-tick` | http、herdr_read、ws_out | 同上＋W2、W3 |
 | `apibot-sse-tool-turn` | http、ws_out | W0、W4、W7、W8；rec-gap：golden_record 不錄上游 LLM 請求與 SSE 回應 |
-| `share-sse` | http、ws_out | W0、W5、W8；rec-gap：分享入口的獨立 listener 沒掛 golden middleware |
+| `share-sse` | http、ws_out、sse_out | W0、W5、W8；rec-gap：Rust 錄製端 `chore/2528-recorder-sse` 尚未合併 |
 | `schedule-trigger` | http、herdr_read、herdr_write_intent、ws_out | 回合那組＋P3-5f |
 
 錄製（Rust，在隔離環境）：用獨立的 `HOME`、設定檔與資料目錄起 `agents-managerd serve --config <隔離目錄>/config.toml`，`[server]` 的 `listen` 埠與 `herdr_session` 不得與正式 7788／正式 session 相同；設定 `AM_GOLDEN_RECORD_DIR=<套件根>/<情境名>`、`AM_GOLDEN_TRACE=1`（內容遮罩維持預設開：DB 快照與 HTTP body 用同一套摘要，回放仍一致）。起來後照情境腳本操作（腳本化的對話內容，不用日常對話），然後正常關機，才會寫出 `expected_final.sqlite3`。一個情境一個目錄，目錄下是 `current`＋`boot-*`（`init.sqlite3`、`trace.jsonl`、`expected_final.sqlite3`）。hook 經 `POST /hook/{provider}` 進 daemon，以 http 項目出現在 trace；資料庫快照裡的 hook token 是 `<sha256:…>`，回放 hook 的 driver 要自己換成已知 token。
@@ -83,6 +83,8 @@ P3 全表矩陣用同一支腳本跑：`RUN=TestP3 godaemon/contract/run-p2-cont
 `supervisor-tick` 不需要 CLI 登入：隔離設定加 `[[identities]] name="cc0" kind="claude" host="local"`，`env.CLAUDE_CONFIG_DIR` 指到隔離 HOME 下的空目錄（只為讓 `POST /api/supervisor/setup` 通過身份檢查，不放任何憑證）。`[supervisor]` 的秒數調短：`notify_interval_secs=0`、`notify_ack_deadline_secs=20`、`bot_stopped_secs=10`、`assignment_stalled_secs=30`、`assignment_queue_wait_secs=20`。在不錄製的那次啟動跑 setup，錄製時對沒在跑的 bot 派一筆 task、一筆 notice，等約 90 秒再關機。錄到的路徑：派送失敗 `bot has no active run` → 交辦停在 `queued`、`busy_rounds` 累加，接著開 `assignment_stalled` incident（之後解除）與 `assignment_undelivered` incident（維持開著），對應的 inbox 事件、`supervisor_changed`／`supervisor_health` 也都錄到。`claude_identity_hook_install_failed` 這則 ops_alert 是 `herdr integration install` 被拒絕樁擋下才產生的，Go 回放時 herdr port 要回同樣的失敗。
 
 回放時，新產生的 ULID 依 Rust／Go 回應 body 的同一位置配對（`shadow.IDMap`）。後續請求的路徑與 body 先換成 Go 的 id 再送；比對前，Go 端的 HTTP body、WS 資料與 DB 欄位（含外鍵）換回 Rust 的 id。緊接在 herdr `session.snapshot` 之後的 `ws_out` 屬於 reconcile，不歸給下一個 HTTP 請求。
+
+`sse_out`（Rust 錄製端 `chore/2528-recorder-sse` 合併後才有）：只在 trace 已 arm 時，SSE 回應的每一塊 body 記一筆 `{method, path, lines}`。`lines` 逐行：`data:` 行是 `{"data": <遮罩後的 JSON 或摘要>}`，`event`／`id`／`retry` 保留原值，空行是 `""`，其他行在內容遮罩下只留摘要。分享入口的 `/s/<token>` 在 path、header 與 query 裡一律換成 `<sha256:sha256(token_hash)>`，與 DB 快照遮罩後的 `token_hash` 欄同值，回放 driver 用它找到那一列，再換成已知 token 的雜湊。Go 端用 `Bundle.SSEOuts()` 讀取；share-sse 的 driver 等 W5 接上分享入口後再補。
 
 套件根（`AM_P3_SHADOW_BUNDLES`）帶 DB 快照，必須放在 repo 與 `$AM_OUTBOX` 之外、不放 scratchpad，測試會拒絕 repo 與 outbox 內的路徑。跑法：`AM_P3_SHADOW_BUNDLES=<套件根> go test -run TestP3ShadowScenarios ./contract`；每個情境回報 `zero_diff`／`diff`（失敗並印出差異摘要）／`pending`（錄製完整、等接線）／`no_bundle`（跳過；`AM_P3_SHADOW_REQUIRE=1` 時可回放的情境缺錄製就失敗）／`incomplete_bundle`（缺必帶的 trace kind，失敗）。比對沿用 `shadow.Run`：DB 終態、`ws_out` 事件、herdr 寫入意圖與 HTTP 回應，最後輸出各情境與總計的 `diff_rate`；`AM_P3_SHADOW_REPORT=<檔案>` 另存 JSON（同樣不得在 repo／outbox 內）。接線單合併後，把該情境的等待項拿掉並補 driver。
 

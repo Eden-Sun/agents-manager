@@ -48,3 +48,23 @@ func TestWSOutAfterHerdrSnapshotIsNotAttributedToTheNextRequest(t *testing.T) {
 		}
 	}
 }
+
+func TestSSEOutEntriesAreReadInTraceOrder(t *testing.T) {
+	raw := func(s string) json.RawMessage { return json.RawMessage(s) }
+	b := &Bundle{Trace: []TraceEntry{
+		{Seq: 1, Kind: "http", Raw: raw(`{"method":"GET"}`)},
+		{Seq: 2, Kind: "sse_out", TSMs: 10, Raw: raw(`{"method":"GET","path":"/s/<sha256:ab>/api/events","lines":[{"event":"message"},{"data":{"id":"x"}},""]}`)},
+		{Seq: 3, Kind: "sse_out", TSMs: 11, Raw: raw(`{"method":"GET","path":"/s/<sha256:ab>/api/events","lines":["<redacted:len=4:sha256=00>"]}`)},
+	}}
+	evs, err := b.SSEOuts()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(evs) != 2 || evs[0].TraceSeq != 2 || evs[1].TSMs != 11 || len(evs[0].Lines) != 3 || string(evs[0].Lines[1]) != `{"data":{"id":"x"}}` {
+		t.Fatalf("sse_out entries = %+v", evs)
+	}
+	b.Trace = append(b.Trace, TraceEntry{Seq: 4, Kind: "sse_out", Raw: raw(`{"lines":7}`)})
+	if _, err := b.SSEOuts(); err == nil {
+		t.Fatal("malformed sse_out must be an error")
+	}
+}

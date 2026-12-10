@@ -85,6 +85,14 @@ type WSOutEntry struct {
 	Data      json.RawMessage `json:"data,omitempty"`
 }
 
+type SSEOutEntry struct {
+	TraceSeq uint64            `json:"-"`
+	TSMs     int64             `json:"-"`
+	Method   string            `json:"method"`
+	Path     string            `json:"path"`
+	Lines    []json.RawMessage `json:"lines"`
+}
+
 type TranscriptSnapEntry struct {
 	What       string `json:"what"`
 	PathSHA256 string `json:"path_sha256"`
@@ -263,6 +271,23 @@ func (b *Bundle) WSOuts() ([]WSOutEntry, error) {
 		}
 		ev.Reconcile = afterSnapshot
 		afterSnapshot = false
+		out = append(out, ev)
+	}
+	return out, nil
+}
+
+func (b *Bundle) SSEOuts() ([]SSEOutEntry, error) {
+	var out []SSEOutEntry
+	for _, e := range b.Trace {
+		if e.Kind != "sse_out" {
+			continue
+		}
+		var ev SSEOutEntry
+		if err := json.Unmarshal(e.Raw, &ev); err != nil {
+			return nil, fmt.Errorf("trace seq %d sse_out: %w", e.Seq, err)
+		}
+		ev.TraceSeq = e.Seq
+		ev.TSMs = e.TSMs
 		out = append(out, ev)
 	}
 	return out, nil

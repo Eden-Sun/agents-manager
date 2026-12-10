@@ -22,7 +22,7 @@ const (
 	shadowRequireEnv = "AM_P3_SHADOW_REQUIRE"
 )
 
-var traceKinds = []string{"http", "herdr_read", "herdr_write_intent", "herdr_event", "transcript_snap", "ws_out"}
+var traceKinds = []string{"http", "herdr_read", "herdr_write_intent", "herdr_event", "transcript_snap", "ws_out", "sse_out"}
 
 var waitShape = regexp.MustCompile(`^(W[0-9][A-Z]? #[0-9]+|P3-[0-9a-z-]+ #[0-9]+|rec-gap: .+)$`)
 
@@ -110,8 +110,8 @@ var shadowScenarios = []shadowScenario{
 	{
 		name:    "share-sse",
 		covers:  "分享入口：訪客送訊息、可見性過濾、GET /s/{token}/api/events 的 message／status 幀",
-		needs:   []string{"http", "ws_out"},
-		waitsOn: []string{"W0 #2517", "W5 #2524", "W8 #2526", "rec-gap: 分享入口在獨立 listener，Rust 的 golden HTTP middleware 沒掛在上面"},
+		needs:   []string{"http", "ws_out", "sse_out"},
+		waitsOn: []string{"W0 #2517", "W5 #2524", "W8 #2526", "rec-gap: Rust 錄製端 chore/2528-recorder-sse（分享入口掛 golden middleware、SSE 逐塊記成 sse_out）尚未合併"},
 	},
 	{
 		name:    "schedule-trigger",

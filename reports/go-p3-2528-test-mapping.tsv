@@ -5,3 +5,4 @@ godaemon/internal/shadow/shadow_test.go	TestDefaultOptionsCleanPassDraftRevFailR
 -	-	TestP3ShadowBundlesMustLiveOutsideTheRepoAndOutbox	godaemon/contract/p3_shadow_selftest_test.go	新增	bundle 帶 DB 快照，根目錄在 repo 或 outbox 內一律拒絕
 crates/am-base/src/golden_record.rs	新 ULID（Rust 與 Go 各自產生）	TestIDMapLearnsNewIDsFromParallelBodiesAndRewritesBothWays	godaemon/internal/shadow/idmap_test.go	已建	真錄製回放：依回應 body 同位置配對新 id，後續請求換成 Go id，比對前把 Go 端換回 Rust id
 daemon/src/state.rs	herdr reconcile（session.snapshot 後推 project_changed）	TestWSOutAfterHerdrSnapshotIsNotAttributedToTheNextRequest	godaemon/internal/shadow/idmap_test.go	已建	reconcile 推的事件不歸給下一個 HTTP 請求
+crates/am-base/src/golden_record.rs	traced_sse_streams_each_chunk_without_buffering_and_redacts_it（sse_out）	TestSSEOutEntriesAreReadInTraceOrder	godaemon/internal/shadow/idmap_test.go	已建	Rust 錄製端（chore/2528-recorder-sse）寫的 sse_out，Go 端依 trace 順序讀出；share-sse 的 driver 等 W5
