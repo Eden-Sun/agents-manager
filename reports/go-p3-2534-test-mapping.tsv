@@ -1,0 +1,29 @@
+rust_file	rust_test	status	go_test
+crates/am-config/src/lib.rs	hostile_supervisor_thresholds_are_clamped_while_parsing	ported (序列化往返改為夾後值重解析一致；Go 只讀)	TestHostileSupervisorThresholdsAreClampedWhileParsing
+crates/am-config/src/lib.rs	a_zero_or_tiny_idle_threshold_falls_back_to_the_default	ported	TestAZeroOrTinyIdleThresholdFallsBackToTheDefault
+crates/am-config/src/lib.rs	a_share_base_url_with_a_query_cannot_be_used_as_a_link_prefix	ported	TestAShareBaseURLWithAQueryCannotBeUsedAsALinkPrefix
+crates/am-config/src/lib.rs	claude_api_is_off_by_default_and_uses_resolve_to_the_latest_models	ported (省略「預設不寫出」的序列化斷言：Go 只讀)	TestClaudeAPIIsOffByDefaultAndUsesResolveToTheLatestModels
+crates/am-config/src/lib.rs	claude_api_groups_resolve_use_to_group_and_project_legacy_config	ported (同上)	TestClaudeAPIGroupsResolveUseToGroupAndProjectLegacyConfig
+crates/am-config/src/lib.rs	legacy_changelog_timeout_survives_a_save_of_other_fields	ported-partial: 讀取部分；寫入在 Go 拒寫（TestReadOnlySectionsStayRefusedOnWrite 的 changelog_translate 與保留 timeout_ms）	TestLegacyChangelogTimeoutSurvivesOnRead
+crates/am-config/src/lib.rs	changelog_translate_is_off_unless_the_config_turns_it_on	ported (省略序列化往返)	TestChangelogTranslateIsOffUnlessTheConfigTurnsItOn
+crates/am-config/src/lib.rs	translate_defaults_are_unlimited_and_the_other_defaults_are_unchanged	ported	TestTranslateDefaultsAreUnlimitedAndTheOtherDefaultsAreUnchanged
+crates/am-config/src/lib.rs	an_explicit_zero_is_unlimited_and_an_unset_limit_uses_the_default	ported	TestAnExplicitZeroIsUnlimitedAndAnUnsetLimitUsesTheDefault
+crates/am-config/src/lib.rs	an_edited_claude_limit_is_picked_up_without_a_restart	deferred: Rust claude_fresh 熱重載只換 groups/uses；Go Reader 的熱段擴充屬接線（W4 apibot）	-
+crates/am-config/src/lib.rs	a_retry_model_may_be_claude_or_an_approved_openai_model_but_openai_only_for_translate	ported (另逐字比對八種錯誤訊息)	TestARetryModelMayBeClaudeOrAnApprovedOpenAIModelButOpenAIOnlyForTranslate
+crates/am-config/src/api_bot.rs	default_values_and_is_default	ported	TestAPIBotDefaultValuesAndParsingFillsDefaults
+crates/am-config/src/api_bot.rs	config_file_roundtrip_omits_default	n/a: 序列化（Go 只讀）；預設值由 TestAPIBotDefaultValuesAndParsingFillsDefaults 覆蓋	-
+crates/am-config/src/api_bot.rs	parsing_from_toml_missing_fields_fills_defaults	ported	TestAPIBotDefaultValuesAndParsingFillsDefaults
+crates/am-config/src/api_bot.rs	validated_disabled_returns_ok_none	ported	TestAPIBotValidatedDisabledReturnsNil
+crates/am-config/src/api_bot.rs	validated_budget_validation	ported (另逐字比對錯誤訊息)	TestAPIBotValidatedBudgetValidation
+crates/am-config/src/api_bot.rs	validated_limits_mapping_and_boundaries	ported	TestAPIBotValidatedLimitsMappingAndBoundaries
+crates/am-config/src/api_bot.rs	claude_api_is_not_a_valid_kind	n/a: kind 表，不屬本單	-
+crates/am-config/src/api_bot.rs	fractional_or_negative_money_is_not_an_integer_budget	ported (Go toml 會把負數包成 u64，新增 checkUnsigned 守門)	TestFractionalOrNegativeMoneyIsNotAnIntegerBudget
+crates/am-config/src/api_bot.rs	total_cap_fields_roundtrip_and_defaults	ported	TestTotalCapFieldsRoundtripAndDefaults
+(new)	-	added: panes 預設與環境變數	TestPanesSectionDefaultsAndEnvOverride
+(new)	-	added: share／preview 讀取與 base／port	TestShareAndPreviewSectionsReadAndNormalize
+(new)	-	added	TestLedgerAutoIngestIsOffByDefault
+(new)	-	added: translate 組走 openai 時 changelog_translate 退回 Claude	TestOpenAIGroupFallsBackToClaudeForChangelogTranslate
+(new)	-	added: claude_api 巢狀欄位	TestClaudeAPINestedFieldsAreRead
+(new)	-	added: 型別段內的未知鍵仍回報（對應 serde_ignored）	TestUnknownKeysInsideTypedSectionsAreStillReported
+(new)	-	added: 預設值、表格、錯誤訊息逐字對 Rust 原始碼	TestSectionDefaultsMatchRust
+(new)	-	added: 新段維持拒寫、檔案不動、註解與未知鍵保留	TestReadOnlySectionsStayRefusedOnWrite
