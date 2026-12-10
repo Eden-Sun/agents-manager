@@ -322,23 +322,10 @@ func (e *env) holdOn(turn string) map[string]any {
 }
 
 func (e *env) tryLimitHit(bot db.Bot) (*quota.LimitHit, error) {
-	ctx := context.Background()
-	identity, err := e.svc.d.BillingIdentity(ctx, bot)
-	if err != nil {
-		return nil, err
-	}
-	if hit := e.svc.OwedLimitHit(ctx, bot, identity); hit != nil {
-		return hit, nil
-	}
-	host, err := e.svc.botHost(ctx, bot.ID)
-	if err != nil {
-		return nil, err
-	}
-	q, ok := e.quotas.Get(runquota.KeyForBot(e.ids, host, bot, identity))
-	if !ok || q.LimitHit == nil || quota.LimitHitExpired(q.LimitHit, time.Now()) || !quota.LimitHitBlocksModel(q.LimitHit, e.svc.RunningModel(ctx, bot)) {
-		return nil, nil
-	}
-	return q.LimitHit, nil
+	return runquota.TryLimitHitForBot(context.Background(), runquota.TryDeps{
+		DB: e.store, Ids: e.ids, Quotas: e.quotas, Owed: e.svc.OwedLimitHit,
+		NoFiveHour: func(key string) bool { return e.noFive[key] }, Now: time.Now,
+	}, bot)
 }
 
 func (e *env) limitHit(bot db.Bot) *quota.LimitHit {
