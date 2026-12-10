@@ -491,6 +491,7 @@ type modelsFake struct {
 	corrected []string
 	synced    []string
 	probeDue  bool
+	pids      []int64
 	resets    []string
 	effort    string
 	messages  []string
@@ -503,9 +504,12 @@ func (m *modelsFake) CorrectRuntimeFromScreen(_ context.Context, runID, _ string
 	return true
 }
 
-func (m *modelsFake) SyncChildIdentity(_ context.Context, _ string, bot db.Bot, _ string, _ *int64) {
+func (m *modelsFake) SyncChildIdentity(_ context.Context, _ string, bot db.Bot, _ string, pid *int64) {
 	m.mu.Lock()
 	m.synced = append(m.synced, bot.ID)
+	if pid != nil {
+		m.pids = append(m.pids, *pid)
+	}
 	m.mu.Unlock()
 }
 

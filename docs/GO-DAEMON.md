@@ -2764,3 +2764,9 @@ redactguard：含檔案內容或檔名的型別（`RFSFrame`、`PrivateFile`、`
 - `finalize_staged_transcript`、`user_bot_cfg`＋投影、native resume 啟動、`child_retire` 經 `PromoteWorld` 注入；`CreatePromotedBot` 的實作要包含 Rust 的 `identity_fence::admit` 與 `admit_identity_still_exists`，`StartPromoted` 用 `resume_native`＋`resume_required`。
 - 與 Rust 的差異：`FileIdentity` 解碼失敗的錯誤文字後半段不同（前綴 `the promote intent has invalid <key>: ` 相同）；背景重試掛在各自的 `tasks` 下，`Close()` 會取消並等它們（Rust 是脫離的 `tokio::spawn`）。
 - 接線條件：`RunnerDeps.Boot` 的 `RecoverDeleteIntents`／`RecoverPromoteIntents` 接這兩個 `RecoverHost`；三種 intent 共用同一個 intents store 與同一個 boot id。
+
+### 段 E 留下的 58 條對帳測試（`reconcile_tests/*`）
+
+- 52 條已轉成 Go（`hostpass_adopt_test.go`、`autostart_compat_test.go`），對照見 `reports/go-p3-2513-test-mapping.tsv`；`reports/go-p3-2486-test-mapping.tsv` 原本的 `todo（段 F）` 已全數改寫。
+- 6 條不在本套件：`mark_delivery` 的「只記第一次」、`default_session` 兩條（清睡眠標記、睡著後不收舊清單）、child 憑證經 router 的 e2e、schema migrate（Go 不做）。前三條 Go 尚無對應測試，接線那幾單要補。
+- 帳號比對（`pane_identity`）、畫面校正（`codex_live`）、線索到達後排一輪對帳（`hookrecv`／`credential_spawn`）屬其他模組：本套件只驗交給它們的參數與下一輪對帳的結果。
