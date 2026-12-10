@@ -214,6 +214,9 @@ func buildCore(opts options) (*core, error) {
 		httpWait:   httpShutdownWait,
 		bgWait:     backgroundShutdownWait,
 	}
+	if opts.shadowRun {
+		state.Startup.SetReady(false)
+	}
 	c.rt = newRuntimeSet(c)
 	for _, d := range domains {
 		if err := d.wire(c); err != nil {
@@ -415,13 +418,16 @@ func (c *core) start(ctx context.Context) {
 	if !c.opts.shadowRun {
 		return
 	}
+	c.state.Startup.SetReady(false)
 	steps := slices.Clone(c.recover)
 	sort.SliceStable(steps, func(i, j int) bool { return steps[i].order < steps[j].order })
+	failed := false
 	for _, s := range steps {
 		if ctx.Err() != nil {
 			return
 		}
 		if err := s.run(ctx); err != nil {
+			failed = true
 			slog.Warn("啟動復原步驟失敗，繼續下一步", "step", s.name, "error", err)
 		}
 	}
@@ -432,6 +438,11 @@ func (c *core) start(ctx context.Context) {
 		}
 		c.state.Background.Go(ctx, l.name, l.run)
 	}
+	if failed || ctx.Err() != nil {
+		slog.Warn("啟動復原有步驟失敗，維持未就緒（寫入路由回 503）")
+		return
+	}
+	c.state.Startup.SetReady(true)
 }
 
 func (c *core) shutdown(srv *http.Server) []string {
