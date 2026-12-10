@@ -6,7 +6,9 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/identityfence"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/localfs"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
@@ -30,9 +32,9 @@ func (f *fakeProjector) CanonicalPath(path string) (string, error) {
 	return filepath.EvalSymlinks(path)
 }
 
-func (f *fakeProjector) AdoptIntoManagerProject(_ context.Context, botID string) (*string, error) {
+func (f *fakeProjector) MoveBotToProject(_ context.Context, botID, _, _ string) (bool, error) {
 	f.adopted = append(f.adopted, botID)
-	return nil, nil
+	return false, nil
 }
 
 func (f *fakeProjector) EnsureRoleBot(_ context.Context, pick RoleBotPick) (string, string, error) {
@@ -46,7 +48,7 @@ func envDeps(t *testing.T) (EnvDeps, *fakeProjector, context.Context) {
 	t.Helper()
 	s, ctx := flowStore(t)
 	p := &fakeProjector{identities: map[string]bool{"cc0": true}, project: "p", bot: "resp"}
-	return EnvDeps{Store: s, FS: localfs.New(), Projector: p, DataDir: t.TempDir(), Port: 7799, PersonaDoc: personaDoc, CLI: []byte("#!/bin/sh\n")}, p, ctx
+	return EnvDeps{Store: s, FS: localfs.New(), Projector: p, Emit: func(string, map[string]any) {}, DataDir: t.TempDir(), Port: 7799, PersonaDoc: personaDoc, CLI: []byte("#!/bin/sh\n")}, p, ctx
 }
 
 func TestEnsureEnvRefusesAMissingDependencyAndWritesNothing(t *testing.T) {
@@ -60,6 +62,7 @@ func TestEnsureEnvRefusesAMissingDependencyAndWritesNothing(t *testing.T) {
 		func(e *EnvDeps) { e.PersonaDoc = "" },
 		func(e *EnvDeps) { e.CLI = nil },
 		func(e *EnvDeps) { e.DataDir = "" },
+		func(e *EnvDeps) { e.Emit = nil },
 	} {
 		x := d
 		broken(&x)
@@ -183,5 +186,27 @@ func TestEnsureEnvTurnsANameClashIntoAConflictAndRecordsNothing(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(Dir(d.DataDir), "runtime.json")); !os.IsNotExist(err) {
 		t.Fatal("撞名不部署")
+	}
+}
+
+func TestEnsureEnvWaitsForAnInFlightIdentityDeleteThenReportsItMissing(t *testing.T) {
+	d, p, ctx := envDeps(t)
+	release := identityfence.Exclusive("local", "claude", "cc0")
+	result := make(chan error, 1)
+	go func() {
+		_, err := EnsureEnv(ctx, d, EnvRequest{})
+		result <- err
+	}()
+	select {
+	case err := <-result:
+		t.Fatalf("刪除還沒完成：建立要等，卻回了 %v", err)
+	case <-time.After(150 * time.Millisecond):
+	}
+	p.identities = map[string]bool{}
+	release()
+	err := <-result
+	var lc *ports.LcError
+	if !errors.As(err, &lc) || lc.Body["reason"] != "identity_missing" || len(p.picks) != 0 {
+		t.Fatalf("身份已刪：%v picks=%d", err, len(p.picks))
 	}
 }
