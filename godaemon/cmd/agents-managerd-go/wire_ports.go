@@ -12,6 +12,7 @@ import (
 	"sync/atomic"
 
 	apibotcore "github.com/Eden-Sun/agents-manager/godaemon/internal/apibot/core"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/localfs"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 )
@@ -160,7 +161,32 @@ func (f shadowFS) Chmod(ctx context.Context, path string, mode fs.FileMode) erro
 	if err != nil {
 		return err
 	}
-	return f.confine(path, f.dir.Chmod(rel, mode.Perm()))
+	h, err := f.dir.Open(rel)
+	if err != nil {
+		return f.confine(path, err)
+	}
+	defer h.Close()
+	if err := f.soleLink(h, path); err != nil {
+		return err
+	}
+	return h.Chmod(mode.Perm())
+}
+
+func (f shadowFS) soleLink(h *os.File, path string) error {
+	st, err := h.Stat()
+	if err != nil {
+		return err
+	}
+	if st.IsDir() {
+		return nil
+	}
+	if !st.Mode().IsRegular() {
+		return &fs.PathError{Op: "open", Path: path, Err: fmt.Errorf("not a regular file: %w", fs.ErrInvalid)}
+	}
+	if db.Nlink(h.Name(), st) != 1 {
+		return f.deny.refuse("操作與 shadow 目錄外共用 inode 的硬連結 " + path)
+	}
+	return nil
 }
 
 func (f shadowFS) MkdirAll(ctx context.Context, path string, perm fs.FileMode) error {
@@ -251,8 +277,11 @@ func (f shadowFS) openAppend(path string) (*os.File, error) {
 		return nil, f.confine(path, err)
 	}
 	st, err := h.Stat()
-	if err == nil && !st.Mode().IsRegular() {
+	if err == nil && st.IsDir() {
 		err = &fs.PathError{Op: "open", Path: path, Err: fmt.Errorf("not a regular file: %w", fs.ErrInvalid)}
+	}
+	if err == nil {
+		err = f.soleLink(h, path)
 	}
 	if err != nil {
 		_ = h.Close()

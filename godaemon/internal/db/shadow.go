@@ -136,6 +136,8 @@ func resolveShadowPath(shadowPath, liveDataDir string) (string, error) {
 	return resolved, nil
 }
 
+func Nlink(path string, fi os.FileInfo) uint64 { return nlinkOf(path, fi) }
+
 func shadowTempRoot() (string, error) {
 	tmp, err := filepath.EvalSymlinks(os.TempDir())
 	if err != nil {
