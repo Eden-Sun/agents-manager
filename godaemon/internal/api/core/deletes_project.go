@@ -100,11 +100,11 @@ func deleteProject(ctx context.Context, rt *Runtime, id, requestedBy string) (ma
 	release = false
 	return detach(ctx, func(bg context.Context) (map[string]any, error) {
 		defer locks.Unlock()
-		return finishProjectDelete(bg, rt, id, project.Host, held, inProject, snapshot, requestedBy)
+		return finishProjectDelete(bg, rt, id, project.Host, held, inProject, snapshot, requestedBy, locks)
 	})
 }
 
-func finishProjectDelete(ctx context.Context, rt *Runtime, id, host string, held map[string]bool, inProject []db.Bot, snapshot []any, requestedBy string) (map[string]any, error) {
+func finishProjectDelete(ctx context.Context, rt *Runtime, id, host string, held map[string]bool, inProject []db.Bot, snapshot []any, requestedBy string, locks ports.BotLockSet) (map[string]any, error) {
 	if rt.ExpertGate == nil {
 		return nil, notWired("expert_gate")
 	}
@@ -181,6 +181,7 @@ func finishProjectDelete(ctx context.Context, rt *Runtime, id, host string, held
 		}
 		kept = append(kept, map[string]any{"bot_id": b.ID, "reason": "delete_state_unreadable"})
 	}
+	locks.Unlock()
 	rt.Emit("project_changed", map[string]any{"project_id": id})
 	if retryFailed {
 		return nil, upMsg("project deleted, but some cleanup could not be completed yet; retrying in the background")

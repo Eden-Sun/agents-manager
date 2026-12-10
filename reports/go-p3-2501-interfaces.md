@@ -9,8 +9,11 @@ handler 在 `godaemon/internal/api/core`：驗證、身分判斷、錯誤對應�
 | 方法 | 對應 Rust | 行為 |
 |---|---|---|
 | `CreateProject(ctx, NewProjectCfg{ID,Path,Label,Host})` | `create_project` 的 `update_and_project` 閉包 | 已有同 path（＋host）的專案 → 回 `ErrDuplicateProject`；否則 push `ProjectCfg{mode:"parent_child", specialist_dispatch:true, …}` 並投影 |
-| `PatchProject(ctx, id, ProjectPatch)` | `patch_project` 的閉包 | 找不到 id → `ErrNoProject`。欄位 nil＝不改；`HandedOffTo`／`Deputy` 是雙層指標：外層 nil 不改、內層 nil 清除；`RolePolicy` 整份取代；`Relocate` 非 nil 時把 path 改成 `Relocate.New` |
-| `RestoreProjectPath(ctx, id, Relocation)` | relocate DB 改寫失敗後的回寫 | 把 path 改回 `Relocation.Old` |
+| `PatchProject(ctx, id, ProjectPatch)` | `patch_project` 的閉包（api.rs `update_and_project` 那段） | 依序：①`Relocate` 非 nil → 先改寫 `[agents.projects]` 的指示檔路徑（`project_relocate::rewrite_agent_md(&mut cfg.agents, &[id, Relocate.Label], Old, New, Home)`，見下）；② 找不到 id → `ErrNoProject`；③ `ManagerBotID` 非 nil：該 id 必須是**本專案** config 裡的 bot，否則回 `errors.New("manager must be a project bot")`（handler 經 `projectionErr` → 502 upstream）；是的話把它的 `role` 設 `"manager"`，本專案其他 `role=="manager"` 的 bot 清成 nil；④ 其餘欄位：nil＝不改；`HandedOffTo`／`Deputy` 是雙層指標：外層 nil 不改、內層 nil 清除；`RolePolicy` 整份取代；`Mode`／`Label`／`SpecialistDispatch` 直接寫；`Relocate` 非 nil 時最後把 path 改成 `Relocate.New` |
+| `RestoreProjectPath(ctx, id, Relocation)` | relocate 後 `rewrite_db` 失敗的回寫閉包 | **反向**改寫指示檔路徑（`rewrite_agent_md(…, keys=[id, Label], New, Old, Home)`，即 old／new 對調），再把 path 改回 `Relocation.Old`；找不到專案就只改指示檔。回傳錯誤 handler 只記 log |
+
+`rewrite_agent_md`／`rewrite_md_path`（`daemon/src/project_relocate.rs`）照抄：只改 key 等於專案 id 或 label 的 `[agents.projects]` 條目（單一路徑或陣列逐個）；`swap_prefix` 只換**完整路徑前綴**（`/a/b` 不會換掉 `/a/bc`）；原本 `~`／`~/…` 寫法以 `Home` 展開後比對，換完仍在 `Home` 底下就寫回 `~` 形式，`Home` 空字串時 `~` 路徑不改。Rust 測試 `only_an_exact_prefix_is_swapped`、`tilde_instruction_paths_keep_their_tilde`、`alias_keys_and_paths_are_normalized`（project_relocate_tests.rs）要一併移植。
+
 | `DeleteProject(ctx, id, held map[string]bool)` | `delete_from_config(DeleteTarget::Project{id, held})` | 移除專案條目並投影；`held`＝handler 已持鎖的 bot id，閘門只放行這些列消失。不在 config → `*NotInConfig`；授權外還有列會不見 → `*DeleteRefused` |
 | `DeleteBot(ctx, id)` | `delete_from_config(DeleteTarget::Bot(id))` | 同上，單顆 bot |
 | `BotEntryJSON(ctx, projectID, botID) *string` | `bot_restore_cfg::snapshot` | 刪除前該 bot 在 config 的條目序列化成 JSON（找不到回 nil）；handler 寫進 `bots.deleted_cfg_json` |
@@ -19,7 +22,7 @@ handler 在 `godaemon/internal/api/core`：驗證、身分判斷、錯誤對應�
 
 - `*ProjectionRefused{Detail, Bots, Projects}` → 409 `projection_refused`（`config_written:false`，訊息尾巴由 handler 補）。
 - `config.ErrConfigChangedOnDisk`（已存在）→ 409 `config_changed_on_disk`。
-- `*ConfigInvalid{Message}` → 422 `config_invalid`。
+- `*ConfigInvalid{Message}` → 400 `config_invalid`（同 Rust `cfg_err`）。
 - `*NotInConfig`、`*DeleteRefused`：段三刪除用（見下）。
 - 其他 error → 502 upstream。
 
