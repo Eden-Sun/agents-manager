@@ -236,6 +236,9 @@ type fakeSwitchPorts struct {
 	stops     int
 	starts    []string
 	resetAt   *string
+	stopErr   error
+	startErr  error
+	onApply   func()
 }
 
 func (f *fakeSwitchPorts) QuotaResetAt(context.Context, string) *string { return f.resetAt }
@@ -254,6 +257,9 @@ func (f *fakeSwitchPorts) ApplyLiveSetting(context.Context, string, []string) bo
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.applied++
+	if f.onApply != nil {
+		f.onApply()
+	}
 	return f.applies
 }
 
@@ -261,14 +267,14 @@ func (f *fakeSwitchPorts) StopBot(context.Context, string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.stops++
-	return nil
+	return f.stopErr
 }
 
 func (f *fakeSwitchPorts) StartManager(_ context.Context, note string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.starts = append(f.starts, note)
-	return nil
+	return f.startErr
 }
 
 func newSwitch(e *env) (*Switch, *fakeSwitchPorts, *[]int64) {
@@ -372,6 +378,9 @@ func TestAnExpiredCooldownClearsTheBudgetAndAStoppedManagerIsSwitchedOnRecordOnl
 	}
 	if got := e.scalarString("SELECT active_model FROM supervisors"); got != "opus" {
 		t.Fatalf("active_model=%s", got)
+	}
+	if got := e.scalarInt("SELECT fallback_tries FROM supervisors"); got != 1 {
+		t.Fatalf("an expired cooldown resets the budget before this switch counts as the first try: fallback_tries=%d", got)
 	}
 	if got := e.scalarString("SELECT status_detail FROM supervisors"); got != "switched to opus: requested" {
 		t.Fatalf("status_detail=%s", got)

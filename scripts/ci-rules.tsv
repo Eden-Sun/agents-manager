@@ -68,6 +68,8 @@ daemon/src/runners/restart_intents.rs|daemon,go|@rust|@default
 daemon/src/intents.rs|daemon,go|@rust|@default
 daemon/src/reconcile.rs|daemon,go|@rust|@default
 daemon/src/runners/supervisor/api.rs|daemon,go|@rust|@default
+daemon/src/runners/supervisor/runtime.rs|daemon,go|@rust|@default
+crates/am-base/src/background_loop.rs|daemon,go|@rust|@default
 daemon/src/intents.rs|daemon,go|@rust|@default
 daemon/src/runners/app_ports_p11.rs|daemon,go|@rust|@default
 crates/am-lifecycle/src/lifecycle/restart_hold.rs|daemon,go|@rust|@default

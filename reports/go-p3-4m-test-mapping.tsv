@@ -67,3 +67,13 @@ daemon/src/supervisor_tests/controller.rs	tests::an_unreadable_supervisor_row_at
 (go-only)		TestAnUnconfiguredRuntimeHandsTheRequestToRust	added	未 Configure 時轉 Rust
 go-only	-	TestAClosedOrExecutingAssignmentIsNotReDecided	go-only	post_review already_closed／still_executing 分支
 (go-only)		TestFailInFlightSQLMatchesRustVerbatim	added	s6_l QueueServices fail_in_flight／fail_in_flight_or_owe 的 in-flight 查詢逐字守門（Go 在 lifecycle/stop）
+daemon/src/runners/supervisor/runtime.rs		TestTheFirstControllerTickFiresImmediately	added	tokio interval 第一拍立刻觸發；改成等一個週期會紅
+daemon/src/runners/supervisor/runtime.rs		TestTheStartupRetryFollowsItsScheduleAndNeverGivesUp	added	重試依表逐格延遲、第一次重試失敗不放棄
+daemon/src/runners/supervisor/runtime.rs		TestTheStartupRetryKeepsTheLastDelayForEveryLaterAttempt	added	超過表長後固定用最後一格持續重試
+daemon/src/runners/supervisor/runtime.rs		TestTheStartupRetryStartsNothingWithoutAConfiguredManager	added	重試路徑上沒有管理者 bot 不起迴圈
+daemon/src/runners/supervisor/runtime.rs		TestARetiringGenerationDoesNotClearTheLatchOfItsSuccessor	added	舊代退場不清新代的 latch
+daemon/src/runners/supervisor/runtime.rs		TestControllerTimingConstantsMatchTheRustSources	added	tick 10s／讀取重試 2s／RESPAWN_RETRY／PANIC_RETRY 與 runtime.rs、background_loop.rs 比對
+daemon/src/runners/supervisor/runtime.rs		TestASwitchWritesTheCooldownAndStoresTheGivenQuotaReset	added	cooldown_until 約 30 分鐘後、quota_reset_at 存呼叫端的值（沒給就清）
+daemon/src/runners/supervisor/runtime.rs		TestAnUnknownCandidateNameFallsBackToFable	added	不認得的候選名退回 fable
+daemon/src/runners/supervisor/runtime.rs		TestLivenessIsCheckedAgainBeforeTheRestart	added	重啟前再查一次 liveness
+daemon/src/runners/supervisor/runtime.rs		TestAFailedRestartIsLeftToTheWatchdogAndAFailedStopDoesNotAbortIt	added	StartManager 失敗交給看門狗；StopBot 失敗不中止

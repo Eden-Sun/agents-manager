@@ -170,6 +170,42 @@ Go 入口（`server.New`）對 Rust 的 URI 解析器不收的 request target �
 - 測試對照：Rust `test_short_hash_stability` → `TestShortHashStability`（另加 FNV 黃金值）；`test_sql_list` → `TestSQLList`；`ops_alert_payload_matches_the_old_hand_written_shapes` → `TestOpsAlertPayloadMatchesHandWrittenShapes`。新增測試覆蓋去重、存活判斷、通知時機、交易回滾、排序與 null 欄位。
 - 未移植：Rust 無對應的 `Assignment` 寫入（建立、狀態轉移）屬 P3-3a supervisor store，本單不含。`ConfigReader` 與 migrate 不在此範圍。
 
+## P3 supervisor 路由與 runtime（P3-4m，`internal/runners/supapi`，#2492）
+
+只掛 shadow router 的 `supervisor` 群組（`UserAndBot`）；`Configure` 之前整條轉給 Rust，個別依賴沒接時回 503 `not_wired`。逐條 Rust 測試的狀態見 `reports/go-p3-4m-test-mapping.tsv`，`s6_l` 逐方法對照見 `reports/go-p3-4m-s6l-mapping.tsv`。
+
+| 段 | Rust 來源 | Go | 範圍 |
+|---|---|---|---|
+| 一 | `runners/supervisor/api.rs` 讀取路由 | `http.go`、`read.go`、`validate.go` | `GET /api/supervisor`、`/health`、`/handoff`、`/inbox`、`/state`、`/persona`、`/build-inputs`、`/maintenance/safety`；身份與角色檢查 |
+| 二 | `api.rs` 寫入路由 | `write.go`、`persona.go`、`manage.go` | `PUT /handoff`、`POST /inbox/{id}/ack`、`/ops-alerts`、`PUT /persona`、`/persona/adopt-embedded`、`/setup`、`/start`、`/stop`、`/fallback` |
+| 三 | `api.rs` 派工、核准、租約 | `assign.go`、`approvals.go` | `POST /assignments`、`/assignments/{id}/review`、`/approvals`、`/approvals/{id}/decide`、`/leases/{resource}/acquire`／`renew`／`release` |
+| 四 | `runners/supervisor/runtime.rs`、`am-base/background_loop.rs` | `runtime.go`（`Loop`）、`switch.go`（`Switch`） | controller 迴圈、開機 respawn 重試、`switch_candidate` |
+| 五 | `runners/s6_l.rs`／`s6_l2.rs`（App 對 lifecycle port 的轉接，無 Rust 測試） | 不另做轉接層；`lifecycle/stop` 的 `inFlightOfRunSQL` | 逐方法對照表（implemented 39／consumer_only 36／gap 58）；`fail_in_flight` 查詢逐字守門 |
+
+- 依賴都是消費端小介面（`deps.go`）：`Status`、`Reads`、`Setup`、`Controller`、`Maintenance`、`Turns`、`Switcher`；runtime 段另有 `LoopController`（`Reconcile`／`Tick`／`OnTurnDone`／`LateReplyForTurn`）與 `SwitchPorts`（`QuotaResetAt`／`RecordModel`／`ApplyLiveSetting`／`StopBot`／`StartManager`）。
+- controller 迴圈（`Loop`）：
+  - 同一 generation 只有一條（`LiveGeneration` latch）；退場時只在 latch 仍是自己那一代才清（切換模型後新舊兩代會同時存在）。
+  - 進場先 `Reconcile`，第一拍立刻觸發，之後每 10 秒一拍。
+  - 讀不到 generation 不退場，2 秒後重讀；讀到別代才退場。
+  - panic 原地重啟，延遲 1／2／5／15／30 秒，之後固定 30 秒。
+  - 回合事件只結案 worker 已結束的回合（管理者自己的不算）；receiver 落後就改 `Reconcile`。
+- 開機 respawn（`Respawn`／`RespawnWith`）：讀得到 supervisor 列且有管理者 bot 才起迴圈；讀不到就在背景重試，延遲 2／5／15／60 秒，之後固定 60 秒，不放棄；重試讀到之後沒有管理者 bot 同樣不起。
+- `SwitchCandidate`：
+  - 沒設定回 409 `not_configured`；管理者在回合中或啟動中回 409 `busy`（帶 `liveness`）；已經是該模型回 false。
+  - 冷卻過期先清 `fallback_tries`；預算用完且冷卻未過，存額度重置時間、狀態改 `waiting_quota`，不切。
+  - 不認得的候選名退回 `fable`；`RecordModel` 失敗回 upstream 錯誤、不記成已切換。
+  - 切換時 `fallback_tries`+1、`cooldown_until` 設為 30 分鐘後、`quota_reset_at` 存呼叫端給的值（沒給就清掉）。
+  - 管理者 idle 而 live 套用沒生效：再查一次 liveness，仍 idle 才停再起；`StopBot` 失敗只記 warn 照樣起，`StartManager` 失敗交給看門狗（`restarted=false`）。
+- 時間常數與 Rust 原始碼的比對：`TestControllerTimingConstantsMatchTheRustSources`（讀 `runtime.rs` 與 `background_loop.rs`）。
+- 已知差異：
+  - `step` 先收事件再看 tick（Rust 的 `select!` 是隨機公平）；事件長時間不斷時 tick 會延後。
+  - Rust 關機時等 30 秒後強制中止迴圈，Go 做不到；`Tick`／`Reconcile` 的實作都要認 ctx。
+- 接線條件：
+  - `LoopController.Tick` 只有介面，接線時照 Rust `tick_once` 的 15 段順序實作。
+  - `SwitchPorts.ApplyLiveSetting` 回 true 要等於 Rust 的 `apply_live_setting(...).is_none()`；`RecordModel` 要同時寫 model 與 effort。
+  - `cmd/agents-managerd-go` 要 blank import `supapi` 並 `Configure` 真依賴；`Access` 要支援 service principal（ops-alerts）；child 憑證請求維持轉 Rust。
+  - `Maintenance.Release` 在 token 不符時回確切字串 `lease_token_mismatch`。
+
 ## P3 畫面解析（`internal/lifecycle/screen`，P3-2c，#2467）
 
 Rust ↔ Go 對照（`crates/am-lifecycle/src/lifecycle/screen.rs`）：
