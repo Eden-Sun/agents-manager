@@ -173,7 +173,7 @@ func (t *Table) probeRole(ctx context.Context, role store.Role) policy.Probe {
 	}); err != nil || bot == nil {
 		return policy.ProbeUnavailable
 	}
-	if bot.Kind != "claude" || run == nil {
+	if run == nil {
 		return policy.ProbeLoggedIn
 	}
 	if run.PaneID == nil {

@@ -51,9 +51,14 @@ type fakeQuota struct {
 	stale    map[string]bool
 	readings map[string]*quota.Quota
 	keys     []string
+	baseErr  error
+	readErr  error
 }
 
 func (f *fakeQuota) QuotaBaseForHost(_ context.Context, _ string, kind string, identity *string) (string, error) {
+	if f.baseErr != nil {
+		return "", f.baseErr
+	}
 	if identity == nil {
 		return kind, nil
 	}
@@ -70,6 +75,9 @@ func (f *fakeQuota) QuotaStale(key string) bool {
 func (f *fakeQuota) QuotaReading(_ context.Context, key string) (*quota.Quota, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.readErr != nil {
+		return nil, f.readErr
+	}
 	return f.readings[key], nil
 }
 
@@ -158,6 +166,105 @@ func (e *env) snap(role store.Role) (policy.RoleFault, bool) { return e.tbl.Snap
 func TestNewRefusesMissingDependencies(t *testing.T) {
 	if _, err := New(Deps{}); !errors.Is(err, ErrMissingDeps) {
 		t.Fatal(err)
+	}
+	e := newEnv(t)
+	full := Deps{Store: e.s, Panes: e.panes, Quota: e.quota}
+	for name, d := range map[string]Deps{
+		"Store": {Panes: full.Panes, Quota: full.Quota},
+		"Panes": {Store: full.Store, Quota: full.Quota},
+		"Quota": {Store: full.Store, Panes: full.Panes},
+	} {
+		if tbl, err := New(d); !errors.Is(err, ErrMissingDeps) || tbl != nil || err.Error() != ErrMissingDeps.Error()+": "+name {
+			t.Errorf("missing %s: %v", name, err)
+		}
+	}
+	if _, err := New(full); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestAnUnreadableHostIsNoEvidenceOfABlankQuota(t *testing.T) {
+	e := newEnv(t)
+	e.configure(store.RoleResponder)
+	var bot *db.Bot
+	if err := e.s.Read(func(q db.CoreConn) error {
+		var err error
+		bot, err = db.Fetch[db.Bot](e.ctx, q, "bot-responder")
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(e.ctx)
+	cancel()
+	if blank, ok := e.tbl.quotaIsBlank(ctx, *bot); blank || ok {
+		t.Fatalf("讀不到主機不是額度空白的證據: blank=%v ok=%v", blank, ok)
+	}
+	if len(e.quota.keys) != 0 {
+		t.Fatalf("讀不到主機就不該去查額度: %v", e.quota.keys)
+	}
+}
+
+func TestAnUnreadableRoleSettingCountsAsConfigured(t *testing.T) {
+	e := newEnv(t)
+	if e.tbl.isConfigured(e.ctx, store.RoleResponder) {
+		t.Fatal("沒設定就是沒設定")
+	}
+	ctx, cancel := context.WithCancel(e.ctx)
+	cancel()
+	if !e.tbl.isConfigured(ctx, store.RoleResponder) {
+		t.Fatal("讀不到角色設定要當成已設定，否則會把已開著的 incident 誤關")
+	}
+}
+
+func TestANonClaudeRoleBotIsNeverJudgedLoggedOut(t *testing.T) {
+	e := newEnv(t)
+	e.exec("INSERT INTO bots (id,project_id,name,kind,identity,hook_token,created_at) VALUES ('bot-responder','p','bot-responder','codex','cc1','t-x',?)", db.Now())
+	bot := e.configure(store.RoleResponder)
+	e.run(bot, "pane-r")
+	e.panes.screen["pane-r"] = notLoggedIn
+	e.quota.stale[quota.QuotaKey("local", "codex:cc1")] = true
+	e.quota.stale[quota.QuotaKey("local", "claude:cc1")] = true
+	e.tbl.Refresh(e.ctx)
+	if f, _ := e.snap(store.RoleResponder); f.Reason != nil || f.ProbeFailed {
+		t.Fatalf("codex 角色 bot 引用登入失效那句、額度又空白，也不是 needs_login: %+v", f)
+	}
+}
+
+func TestAQuotaThatCannotBeReadIsNoEvidence(t *testing.T) {
+	for name, broke := range map[string]func(*fakeQuota){
+		"base":    func(q *fakeQuota) { q.baseErr = errors.New("no identity") },
+		"reading": func(q *fakeQuota) { q.readErr = errors.New("quota down") },
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := newEnv(t)
+			bot := e.configure(store.RoleResponder)
+			e.run(bot, "pane-r")
+			e.panes.screen["pane-r"] = notLoggedIn
+			key := quota.QuotaKey("local", "claude:cc1")
+			e.quota.stale[key] = true
+			e.tbl.Refresh(e.ctx)
+			before, _ := e.snap(store.RoleResponder)
+			if before.Reason == nil || *before.Reason != policy.ReasonNeedsLogin {
+				t.Fatal("前提：上一拍是 needs_login")
+			}
+			e.quota.stale[key] = false
+			broke(e.quota)
+			e.tbl.Refresh(e.ctx)
+			f, _ := e.snap(store.RoleResponder)
+			if !f.ProbeFailed || f.Reason == nil || *f.Reason != policy.ReasonNeedsLogin || f.Since == nil || *f.Since != *before.Since {
+				t.Fatalf("額度讀不到＝沒有證據：要標 ProbeFailed 並保留上一拍: %+v", f)
+			}
+
+			fresh := newEnv(t)
+			bot = fresh.configure(store.RoleResponder)
+			fresh.run(bot, "pane-r")
+			fresh.panes.screen["pane-r"] = notLoggedIn
+			broke(fresh.quota)
+			fresh.tbl.Refresh(fresh.ctx)
+			if g, _ := fresh.snap(store.RoleResponder); !g.ProbeFailed || g.Reason != nil {
+				t.Fatalf("沒有前一拍時也不能憑空判 needs_login: %+v", g)
+			}
+		})
 	}
 }
 
