@@ -72,3 +72,11 @@ daemon/src/api/relay_result_api_tests.rs	retrying_a_cluster_request_after_it_mov
 （Go 新增）		TestAPaddedIDHeaderForTheClaimedBotPasses	done	原 responder.TestTheBotIDHeaderMustBeTheClaimedBot 的前後空白案例（去重併入）
 （Go 新增）		TestALookupFailureIsUpstreamAndNeverVerified	done	原 responder 同名測試（去重併入）；查不到 bot 時 upstream、不回 Relay
 daemon/src/api/relay_result_api_tests.rs	replay_notified_request_after_new_conversation_does_not_deliver_again	TestReplayingANotifiedRequestAfterANewConversationDoesNotDeliverAgain	done	回原 request_id／state=notified／原 turn_id、新對話 0 個 turn、lifecycle 沒被呼叫
+（Go 新增）		TestAPlainSignedRelayStillPassesTheRelayPolicy	done	非 expect_result 的簽名轉送也走 relay policy（scheduler 目標 403），lifecycle 沒被呼叫
+（Go 新增）		TestABusyClusterMemberLeavesTheRequestPendingWithoutClaiming	done	群集成員忙 → 202 pending＋cluster，不 claim
+（Go 新增）		TestAClusterClaimThatLandsElsewhereStaysPending	done	claim 落到別顆 → pending
+（Go 新增）		TestAClusterOutsideTheSendersScopeIsForbidden	done	403 cluster_not_dispatchable
+（Go 新增）		TestAStartingClaudeAPIAdvisorStaysPendingWithoutAnotherStart	done	API bot 啟動中 → pending，不再 NativeStart
+（Go 新增）		TestAClaudeAPIRelayWithoutACacheTTLUsesFiveMinutes	done	未帶 cache_ttl 用 300 秒
+（Go 新增）		TestAStartedMemberIsStillCheckedAgainstTheRelayPolicy	done	自動啟動就緒後重查 relay policy
+（Go 新增）		TestAStartedMemberIsReadyOnlyOnceItsAgentIsIdle	done	running 但 agent working 不算就緒

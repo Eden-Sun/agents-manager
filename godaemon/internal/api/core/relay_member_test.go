@@ -3,7 +3,9 @@ package core
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -187,4 +189,39 @@ func TestMemberReadinessRefusesTargetsThatAreNotTopLevelExpertMembers(t *testing
 		t.Fatalf("%+v", lc)
 	}
 	e.calls(t, "")
+}
+
+func TestAStartedMemberIsStillCheckedAgainstTheRelayPolicy(t *testing.T) {
+	e, rt := memberEnv(t, "manager", true)
+	e.f.start = func(bot string) error {
+		e.exec(t, "INSERT INTO runs (id, bot_id, state, agent_status, pane_id, agent_name, started_at) VALUES ('r-wk','wk','running','idle','p-wk','a-wk','t')")
+		e.exec(t, "UPDATE bots SET role='scheduler' WHERE id='wk'")
+		return nil
+	}
+	lc := lcOf(t, ensureRelayMemberReady(context.Background(), rt, "mgr", "wk"))
+	if lc.Kind != ports.LcForbidden || !strings.Contains(fmt.Sprint(lc.Body), "schedule_bot_not_dispatchable") {
+		t.Fatalf("%+v", lc)
+	}
+}
+
+func TestAStartedMemberIsReadyOnlyOnceItsAgentIsIdle(t *testing.T) {
+	e, rt := memberEnv(t, "manager", true)
+	defer func(p time.Duration) { memberPoll = p }(memberPoll)
+	memberPoll = 10 * time.Millisecond
+	var idle atomic.Bool
+	e.f.start = func(bot string) error {
+		e.exec(t, "INSERT INTO runs (id, bot_id, state, agent_status, pane_id, agent_name, started_at) VALUES ('r-wk','wk','running','working','p-wk','a-wk','t')")
+		go func() {
+			time.Sleep(100 * time.Millisecond)
+			idle.Store(true)
+			e.exec(t, "UPDATE runs SET agent_status='idle' WHERE id='r-wk'")
+		}()
+		return nil
+	}
+	if err := ensureRelayMemberReady(context.Background(), rt, "mgr", "wk"); err != nil {
+		t.Fatal(err)
+	}
+	if !idle.Load() {
+		t.Fatal("a working agent is not ready yet")
+	}
 }

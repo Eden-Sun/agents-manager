@@ -591,3 +591,83 @@ func TestReplayingANotifiedRequestAfterANewConversationDoesNotDeliverAgain(t *te
 	}
 	e.calls(t, "")
 }
+
+func TestAPlainSignedRelayStillPassesTheRelayPolicy(t *testing.T) {
+	e := promptEnv(t)
+	e.exec(t, "UPDATE bots SET role='scheduler' WHERE id='b'")
+	w := e.do(http.MethodPost, "/api/bots/b/prompt", `{"text":"hi","client_request_id":"plain-1","relay_from":"alfa"}`, asAlfa)
+	if w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), "schedule_bot_not_dispatchable") {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+	e.calls(t, "")
+}
+
+func clusterPromptEnv(t *testing.T) *tenv {
+	e := promptEnv(t)
+	all := expertcluster.ScopeAll()
+	e.f.scope = &all
+	e.f.clusters = []expertcluster.Cluster{{Name: "haiku", Members: []expertcluster.Member{{ID: "b", Kind: "claude", ManagerUse: true, Running: true, Active: true, Idle: true}}}}
+	return e
+}
+
+func sendToCluster(t *testing.T, e *tenv, crid string) (int, map[string]any) {
+	t.Helper()
+	w := e.do(http.MethodPost, "/api/bots/b/prompt", `{"text":"work","client_request_id":"`+crid+`","expect_result":true,"cluster":"haiku"}`, asAlfa)
+	return w.Code, decode(t, w.Body.String())
+}
+
+func TestABusyClusterMemberLeavesTheRequestPendingWithoutClaiming(t *testing.T) {
+	e := clusterPromptEnv(t)
+	code, v := sendToCluster(t, e, "busy")
+	if code != http.StatusAccepted || v["delivery"] != "pending" || v["cluster"] != "haiku" {
+		t.Fatal(code, v)
+	}
+	e.calls(t, "")
+}
+
+func TestAClusterClaimThatLandsElsewhereStaysPending(t *testing.T) {
+	e := clusterPromptEnv(t)
+	e.f.idle = true
+	other := "w2"
+	e.f.claim = &other
+	code, v := sendToCluster(t, e, "moved")
+	if code != http.StatusAccepted || v["delivery"] != "pending" || v["cluster"] != "haiku" {
+		t.Fatal(code, v)
+	}
+	e.calls(t, "claim:b")
+}
+
+func TestAClusterOutsideTheSendersScopeIsForbidden(t *testing.T) {
+	e := clusterPromptEnv(t)
+	none := expertcluster.ScopeSpecialist(nil)
+	e.f.scope = &none
+	code, v := sendToCluster(t, e, "scope")
+	if code != http.StatusForbidden || v["reason"] != "cluster_not_dispatchable" {
+		t.Fatal(code, v)
+	}
+	e.calls(t, "")
+}
+
+func TestAStartingClaudeAPIAdvisorStaysPendingWithoutAnotherStart(t *testing.T) {
+	e := expertPromptEnv(t)
+	e.exec(t, "INSERT INTO runs (id, bot_id, state, agent_status, pane_id, agent_name, started_at) VALUES ('ra','adv','starting','unknown','pa','aa','t')")
+	w := e.do(http.MethodPost, "/api/bots/adv/prompt", `{"text":"q","client_request_id":"st-1","expect_result":true}`, asMgr)
+	if v := decode(t, w.Body.String()); w.Code != http.StatusAccepted || v["delivery"] != "pending" {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+	e.calls(t, "")
+}
+
+func TestAClaudeAPIRelayWithoutACacheTTLUsesFiveMinutes(t *testing.T) {
+	e := expertPromptEnv(t)
+	e.exec(t, "INSERT INTO runs (id, bot_id, state, agent_status, pane_id, agent_name, started_at) VALUES ('ra','adv','running','idle','pa','aa','t')")
+	e.exec(t, "INSERT INTO conversations (id, bot_id, created_at) VALUES ('ca','adv','t')")
+	e.exec(t, "INSERT INTO turns (id, conversation_id, run_id, origin, status, delivery, delivery_verified, created_at) VALUES ('ta','ca','ra','web','completed','ok',1,'t')")
+	e.f.apiOut = ports.PromptOut{TurnID: "ta", MessageID: "ma", Delivery: "ok"}
+	w := e.do(http.MethodPost, "/api/bots/adv/prompt", `{"text":"q","client_request_id":"ttl-1","expect_result":true}`, asMgr)
+	v := decode(t, w.Body.String())
+	if w.Code != http.StatusOK {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+	e.calls(t, "api-prompt:adv:q:relay-request:"+v["request_id"].(string)+":300:[]")
+}

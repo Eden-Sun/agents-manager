@@ -75,6 +75,13 @@ func TestSpentCountsRecordedReservedAndUnknownAttempts(t *testing.T) {
 	if ok, _, _, _ := c.AllowedForKind(bg, "claude-api", -5_000_000); !ok {
 		t.Fatal("a negative reservation counts as zero")
 	}
+	if ok, _, _, _ := c.AllowedForKind(bg, "claude-api", 300_000); !ok {
+		t.Fatal("landing exactly on the cap is still allowed")
+	}
+	attempt(t, st, "over", "anthropic", "recorded", 500_000, 500_000, "2026-11-03T00:00:00Z")
+	if ok, _, _, _ := c.AllowedForKind(bg, "claude-api", -5_000_000); ok {
+		t.Fatal("a negative reservation never buys back spend past the cap")
+	}
 }
 
 func TestTheOpenAICapUsesItsOwnProviderAndRoundedCap(t *testing.T) {
