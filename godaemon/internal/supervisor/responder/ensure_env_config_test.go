@@ -276,3 +276,28 @@ func TestMergeWithoutAResponderOrWithAVanishedBotIsANoOp(t *testing.T) {
 		t.Fatalf("未接線：%v", err)
 	}
 }
+
+func TestAResponderWhoseDataDirMovedFindsItsOldProjectByTheStoredID(t *testing.T) {
+	d, c, ctx := configEnv(t)
+	oldPath := t.TempDir()
+	c.write(ctx, []cfgProject{
+		{id: "p", path: "/tmp", label: "p", bots: []cfgBot{{id: "patrol", name: "AGM"}}},
+		{id: "old", path: oldPath, label: BotName},
+	})
+	exec(t, ctx, d.Store, "UPDATE supervisors SET project_id=NULL")
+	if err := store.SetRoleEnv(ctx, d.Store, store.RoleResponder, "ghost", "old", oldPath); err != nil {
+		t.Fatal(err)
+	}
+	exec(t, ctx, d.Store, "UPDATE supervisor_roles SET bot_id=NULL WHERE project_id='old'")
+	out, err := EnsureEnv(ctx, d, EnvRequest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out.ProjectID != "old" {
+		t.Fatalf("資料目錄搬了：用角色表記的舊 project id 找回原專案，不另開一個：%s", out.ProjectID)
+	}
+	ps := c.projects()
+	if len(ps) != 2 || ps[1].id != "old" || len(ps[1].bots) != 1 || ps[1].bots[0].id != out.BotID {
+		t.Fatalf("%+v", ps)
+	}
+}
