@@ -1876,12 +1876,27 @@ SQL 守門：`TestTheInboxQueueSQLMatchesTheRustSourceVerbatim`。
 | `config_undo::restores_added_deleted_and_modified_rows_by_key` | `TestUndoRestoresAddedDeletedAndModifiedRowsByKey` | 已移植 |
 | `config_undo::conflicts_with_overlapping_changes_name_the_affected_row_or_field` | `TestUndoConflictsNameTheAffectedRowOrField` | 已移植 |
 | `config_undo::restoring_a_deleted_bot_conflicts_when_its_name_has_been_reused` | `TestUndoRestoringDeletedBotConflictsWhenItsNameWasReused` | 已移植 |
-| `config_undo::a_rollback_never_creates_a_duplicate_unique_key` | `TestRollbackNeverCreatesADuplicateUniqueKey` | 部分：只比對純函式的錯誤；Rust 版另斷言「檔案維持現狀」，Go 尚無磁碟回滾 |
+| `config_undo::a_rollback_never_creates_a_duplicate_unique_key` | `TestRollbackNeverCreatesADuplicateUniqueKey` | 部分：只比對純函式的錯誤。磁碟回滾已由段八的 `Store.Undo` 提供（寫檔前先跑 `undoEnsureNoNewDuplicates`，拒絕時不寫檔）；Rust 版「檔案維持現狀」的整段斷言要撤銷 `projects`，Go 要到 projects 可寫（#2510 段一）才能照搬 |
 | `config_undo::a_rollback_still_runs_when_no_new_duplicate_appears` | `TestRollbackStillRunsWhenNoNewDuplicateAppears` | 已移植（通用樹版） |
-| `config_undo::undo_on_disk`（`ConfigStore::undo_at`） | — | 未移植：Go `Store` 尚無 `undo_at`，歸寫入後續單 |
+| `config_undo::undo_on_disk`（`ConfigStore::undo_at`） | `TestUndoRestoresTheFileByteIdentical`、`TestUndoKeepsAConcurrentEditToAnotherOwnedKey`、`TestUndoRefusesWhenTheSameFieldWasEditedConcurrently`、`TestChangeReportsBaseAndWrittenText` | 已移植（`Store.Change`／`Store.Undo`，見下方段八）；首次寫入（檔案原本不存在）的撤銷不可達，Go 仍拒寫不存在的檔 |
 | `am-config::projected_path` | `TestProjectedPathCanonicalizesOnlyLocalExistingPaths` | 已移植（本機 symlink、缺檔回原文、遠端原文） |
-| `ConfigChangeHooks::validate_projection`（daemon `projection::app_ports_p2`） | — | 未移植：投影驗證與稽核 hook 需要 Go 擁有 projects 與 DB，歸投影地基單 |
-| `ConfigChangeHooks::audit_*`（daemon `config_audit`） | — | 未移植：同上 |
+| `ConfigChangeHooks::validate_projection`（daemon `projection::app_ports_p2`） | `TestValidateProjectionBlocksTheWrite`、`TestTheStoreCallsTheInjectedHooksInOrder` | 已移植：`configcheck.Hooks.ValidateProjection`＝`configcheck.Validate`（見下方段九） |
+| `app_ports_p2::the_store_calls_the_injected_hooks_in_order_and_a_refusing_hook_blocks_the_write` | `TestTheStoreCallsTheInjectedHooksInOrder`、`TestValidateProjectionBlocksTheWrite` | 已移植 |
+| `ConfigStore::update_guarded_at` 的 `guard` | `TestAGuardRunsAfterValidationAndBlocksTheWrite` | 已移植（`Store.ChangeGuarded`） |
+| `projection::hand_edited_hosts_are_validated_like_the_api_validates_them` | `configcheck.TestHandEditedHostsAreValidatedLikeTheAPIValidatesThem` | 已移植 |
+| `projection::duplicate_ids_and_names_are_refused_before_they_merge_into_one_row` | `configcheck.TestDuplicateIDsAndNamesAreRefusedBeforeTheyMergeIntoOneRow` | 已移植 |
+| `projection::rejects_invalid_project_and_bot_ids` | `configcheck.TestRejectsInvalidProjectAndBotIDs` | 已移植（只驗純函式；Rust 版經 `project_config` 與 DB） |
+| `projection::projection_rejects_reserved_env_and_nul_args_from_hand_edited_config` | `configcheck.TestProjectionRejectsReservedEnvAndNULArgsFromHandEditedConfig` | 已移植 |
+| `app_ports_p2::a_zero_ssh_port_is_refused_before_it_can_be_written` | `configcheck.TestAZeroSSHPortIsRefusedBeforeItCanBeWritten`、`TestHandEditedFileKeepsExplicitBlankSessionAndZeroPort` | 已移植 |
+| `projection::an_identity_name_is_resolved_on_the_bots_own_host` | `configcheck.TestAnIdentityNameIsResolvedOnTheBotsOwnHost` | 已移植（只驗純函式） |
+| `projection::a_host_named_local_refuses_to_project_instead_of_hijacking_the_local_host`、`a_hand_edited_option_looking_ssh_target_refuses_to_project` | `configcheck.TestAHandEditedInvalidHostRefusesEveryWriteAndLeavesTheFile` | 部分：驗證層與「檔案不動」已移植；開機投影（`project_config_at_startup`）歸投影接線單 |
+| `ConfigChangeHooks::audit_*`（daemon `config_audit`） | `TestHooksAuditExternalChangeAndWrite`、`configcheck.TestExternalRewritesAndOwnWritesAreBothLogged` | 已移植：`configcheck.Hooks.AuditExternalChange`／`AuditWrite`（見下方段十）；`AuditReloadUnchanged` 未移植（Go 不追蹤 mtime） |
+| `config_audit::diff_names_removed_and_added_bots_by_id` | `configcheck.TestDiffNamesRemovedAndAddedBotsByID` | 已移植（另補沒有 id 的列 `?name`／`?path`） |
+| `config_audit::a_self_reported_caller_never_fills_the_verified_bot_slot` | `configcheck.TestASelfReportedCallerNeverFillsTheVerifiedBotSlot` | 已移植 |
+| `config_audit::a_request_without_the_headers_records_dashes` | `configcheck.TestARequestWithoutTheHeadersRecordsDashes` | 已移植（另補非可見 ASCII 標頭記 `-`、160 字截斷） |
+| `config_audit::http_caller_is_dash_outside_a_request_and_the_request_inside_one` | `configcheck.TestHTTPCallerIsDashOutsideARequestAndTheRequestInsideOne` | 已移植（task_local 改為 ctx 值） |
+| `config_audit::a_callsite_first_hit_on_another_thread_while_capturing_still_reaches_the_capture` | — | 不移植：tracing-core callsite 快取的測試輔助缺陷，slog 沒有對應機制 |
+| `projection::external_rewrites_and_own_writes_are_both_logged` | `configcheck.TestExternalRewritesAndOwnWritesAreBothLogged` | 已移植（改 Go 擁有的 `server.herdr_session` 觸發寫入；Rust 版改 `projects[0].label`，Go 不擁有 projects；不斷言呼叫位置） |
 - **接線約束**：寫檔前必須先以（合併後的樹、`latest`、`before`）呼叫 `undoEnsureNoNewDuplicates`，順序對齊 Rust `ensure_no_new_duplicates`；先寫檔再檢查會留下已造成重複的設定。
 - **路徑展開**：`ProjectedPath` 只展開 `~`、`~/`（同 Rust `canonical_path`）；`$HOME/…`、`${HOME}/…` 原樣送去 canonicalize，解不開就回原字串。
 
@@ -1980,33 +1995,6 @@ Rust `daemon/src/lifecycle_tests/hookrecv/` 共 80 條：已轉譯 62、近似 7
 - 儲存層以 `CompletionStore` 介面注入（`DBCompletionStore` 為正式實作），測試用腳本化假實作注入 Retryable／Ambiguous／probe 序列。
 - 最終文字通道必須由 runner 任務關閉或送出，owner 才不會卡住；這個約束留給 spawn 主體段落。
 
-- **5a 已知差異**（P3-5a 段五，#2473）：
-  - inline 寫法的 `hosts = [...]` 陣列改寫成 `[[hosts]]` 時，元素內未知鍵會丟失（Rust 同）。
-  - inline 的 identity `env` 保守拒寫（`ErrUnportedRewrite`），不嘗試改寫。
-  - 缺 `herdr_session` 且沒有 `[server]` 的 hosts 檔不能編輯，直接拒寫（安全拒寫；補 `[server]` 後即可）。
-  - CRLF 檔的新增行一律用 LF。
-  - `sameLocation` 大小寫比對用 `strings.EqualFold`，偏保守（可能把僅大小寫不同的路徑視為同一個而拒開）。
-
-### 回滾與投影：Rust 測試對照（P3-5a 段六，#2473）
-
-- **undo**（`internal/config/undo.go`）：移植 `crates/am-config/src/config_undo.rs` 的通用 TOML 樹回滾，對象為 `projects`、`projects[N].bots`、`hosts`、`identities`、`build.remote.hosts`；依列鍵（id／name／host＋path／host＋user）對齊，衝突報錯指出列或欄位。
-- **重複唯一鍵檢查**：Rust 在型別化 `ConfigFile` 上做；Go 的 `Config` 尚未擁有 `projects`／`bots`，改在通用樹上做。`projects` 列缺 `host` 時視為 `local`（Rust 欄位有預設，此處為推定，待 Go 擁有 projects 時對齊）。
-- **投影路徑**（`projection.go`）：`ProjectedPath` 對齊 `am-config` 的 `projected_path`：本機取真實路徑、解不開照原文，遠端照原文。
-
-| Rust 測試／函式 | Go 測試 | 狀態 |
-|---|---|---|
-| `config_undo::restores_added_deleted_and_modified_rows_by_key` | `TestUndoRestoresAddedDeletedAndModifiedRowsByKey` | 已移植 |
-| `config_undo::conflicts_with_overlapping_changes_name_the_affected_row_or_field` | `TestUndoConflictsNameTheAffectedRowOrField` | 已移植 |
-| `config_undo::restoring_a_deleted_bot_conflicts_when_its_name_has_been_reused` | `TestUndoRestoringDeletedBotConflictsWhenItsNameWasReused` | 已移植 |
-| `config_undo::a_rollback_never_creates_a_duplicate_unique_key` | `TestRollbackNeverCreatesADuplicateUniqueKey` | 部分：只比對純函式的錯誤；Rust 版另斷言「檔案維持現狀」，Go 尚無磁碟回滾 |
-| `config_undo::a_rollback_still_runs_when_no_new_duplicate_appears` | `TestRollbackStillRunsWhenNoNewDuplicateAppears` | 已移植（通用樹版） |
-| `config_undo::undo_on_disk`（`ConfigStore::undo_at`） | — | 未移植：Go `Store` 尚無 `undo_at`，歸寫入後續單 |
-| `am-config::projected_path` | `TestProjectedPathCanonicalizesOnlyLocalExistingPaths` | 已移植（本機 symlink、缺檔回原文、遠端原文） |
-| `ConfigChangeHooks::validate_projection`（daemon `projection::app_ports_p2`） | — | 未移植：投影驗證與稽核 hook 需要 Go 擁有 projects 與 DB，歸投影地基單 |
-| `ConfigChangeHooks::audit_*`（daemon `config_audit`） | — | 未移植：同上 |
-- **接線約束**：寫檔前必須先以（合併後的樹、`latest`、`before`）呼叫 `undoEnsureNoNewDuplicates`，順序對齊 Rust `ensure_no_new_duplicates`；先寫檔再檢查會留下已造成重複的設定。
-- **路徑展開**：`ProjectedPath` 只展開 `~`、`~/`（同 Rust `canonical_path`）；`$HOME/…`、`${HOME}/…` 原樣送去 canonicalize，解不開就回原字串。
-
 ### AnthropicProvider 與報價（P3-4e 續段）
 
 | Rust | Go |
@@ -2087,3 +2075,50 @@ redactguard：含檔案內容或檔名的型別（`RFSFrame`、`PrivateFile`、`
 - `GuardsFromBotPrincipal` 回 `(bot id, 是否擋)`：查詢失敗或 store 為 nil 一律擋（fail closed），對應 Rust 的 `Some(id)`／`Some("")`。
 
 段二／三尚未接線：`Transport` 正式實作、本機 `mark/unmark_share_keep`、bot 目錄私有檔寫入、identity env 查詢、claude 模型清單、portal `kick`，都經小介面接入，等對應單移植後接上。
+## 欠著的送達結果（owed_delivery，#2487，`internal/lifecycle/owed`）
+
+- `owed.Service`＝`owed_delivery.rs`：送達結果（`Delivered`／`DeliveredAt`）、收成 failed＋說明（`Closed`）、放回佇列（`PutBack`／`ReleaseClaim`）寫不進 DB 時記成欠著、排定時重試（1…120 秒共八次，取 bot 鎖），回錯讓呼叫端回 503 `delivery_state_uncommitted`；`SettleLocked` 只補寫記下的那一筆、從不重送。
+- 同一筆任何一次寫成就清掉舊帳；`delivered_at` 取帳上與這一次較早的那一刻。`Closed` 遇上別的路先收掉時不補說明、送達只在 `pending` 時改寫；放回佇列撞唯一名額（2067／1555）改收成 failed＋`SlotTakenNote`。`unknown` 寫成後呼叫 `LateProof.ArmAfterOwedWrite`。
+- 與 Rust 的差異：帳收在 `Service` 實例裡（Rust 是行程全域）；空 turn id 回 `ErrEmptyTurn`、不記帳；定時重試走 `Tasks`＋`Clock`（測試以假時鐘推進，Rust 測試建置直接略過）。
+- 介面：直接實作 `prompt.OwedDelivery`、`queue.Owed`（編譯期斷言），另有 `SettleOwedDeliveries`（hookproc）與 `RecordDelivery`（stop 的插隊送出補帳）。`Uncommitted`／`UncommittedAnswer`／`AsUnknown` 對應 Rust 同名函式。
+- 接線待辦：組裝端以同一個實例接 prompt、queue、hookproc 與 stop；`RetainBots` 接 bot 刪除。延後的 send-now 測試（run 結束、停 bot、Esc、hook 補帳）等 stop／hookrecv 串接。
+
+
+## P3 supervisor controller（P3-3f，#2491，`internal/supervisor/controller`）
+
+- `Controller`（`deps.go`）＝Rust `supervisor/controller.rs` 的各段：`Dispatch`（角色、撞限、維護窗口三道閘；409 退避與「輪數上限 20／30 分鐘」兩條保險絲；`LcError` 種類對應與 Rust match 相同）、`BlockStaleQueues`（撤回排隊 turn＋blocked＋`assignment_undeliverable` 同一交易）、`DrainQueue`、`ResumeQuotaBlocked`／`BackfillQuotaLimits`／`parkQuota`、`OnTurnDone`／`LateReplyForTurn`／`Reconcile`（結算、遲到回覆、補事件）、`Notify`／`RecoverUnacked`（巡檢摘要、`delivery_state_uncommitted` 綁 turn、放棄後喚醒另一角色）、`ApplyQuotaPolicy`。
+- 外部依賴走小介面，`New` 缺任何一個回 `ErrMissingDeps`（列出缺項）：`Turns`（prompt、撤回排隊 turn、`BlockingQuotaHit`）、`Quota`（撞限讀數、身份、回填、模型）、`Judge`（`ShadowSettled`、`StuckSweep`）、`Maintenance`（`WindowHeld`，讀不到即 fail closed）、`RoleFaults`、`CandidateSwitch`（Rust `runtime::switch_candidate`）、`Config`（`[supervisor]` 的 notify 與佇列等待設定）、`Emit`、`OpLock`（Rust 全域 `supervisor::lock`）。
+- `Runtime`（`runtime.go`）＝Rust `runners/supervisor/runtime.rs`：`Spawn` 以 generation 閂保證同一 generation 只有一個迴圈（結束時 CAS 放閂），迴圈內 panic 以 1／2／5／15／30 秒退避重啟、generation 不變；`current()` 讀不到每 2 秒重試、讀到較新 generation 即退休；訂閱 `TurnFeed`，`Lagged` 時 `Reconcile`；`TickOnce` 的段序與 Rust 相同，每段先看 ctx（取消後不再進下一段）、以 `policy.Recorder` 記 `tick:<段>`／`tick:_total`，並以原子旗標拒絕重入；拍點照 tokio `interval`＋`MissedTickBehavior::Delay`：迴圈起來第一拍立即觸發，準時的拍沿原格點，遲到超過 5ms 的拍之後從當下重算一個週期（`tickSchedule`，每拍結束後 `Timer.Reset`，不用會補拍的 `Ticker`）；`Respawn` 讀不到 supervisor 列時 2／5／15／60 秒重試；`BackfillQuotaLimitsOnce` 每台主機一次、失敗 30 秒後重跑。所有背景 goroutine 由 `Wait` join。roles 分類／合併、failover、responder notify／watchdog、watchdog、idle_sleep、primary_keep_warm 經 `Segments` 介面注入。
+- SQL 逐字守門：`TestControllerSQLMatchesTheRustControllerVerbatim` 讀 `crates/am-supervisor/src/supervisor/controller.rs`（`scripts/ci-rules.tsv` 該列含 `go`）；store 端的派送／通知 SQL 用 3a 合入的 `assignment_writes.go`／`inbox_queue.go`（逐字守門在該兩檔的測試）。
+- 測試對照：`reports/go-p3-3f-test-mapping.tsv`。Rust 以 `ALTER TABLE` 改名或 `make_table_unreadable`／`race_point` 製造讀取失敗的幾條，在 shadow DB（authorizer 禁 DDL）改以整數欄塞文字、假介面回錯或 seed trigger＋故障表切換注入；做不到的列為 not_ported／partial。
+- 派送／notify 的上游錯誤寫進 DB `error` 欄時照 Rust `format!("{e:?}")`：`lcDebug`（`rustdebug.go`）輸出 `Upstream("…")`、`Unavailable(Object {"k": String("v")})` 等 `LcError`＋`serde_json::Value` 的 Debug 格式（鍵排序同 BTreeMap）；非 `LcError` 一律當 `Upstream`。限制：Go 解出的 JSON 數字是 float64，整數值的浮點（Rust 端 `1.0`）會印成 `Number(1)`。
+- 與 Rust 的差異：generation 閂屬於 `Runtime` 實例（Rust 是行程全域 static），組裝層只建一個；Rust 測試專用的 panic／計數 static 不移植，改由 `Segments` 假件 panic 與 `TurnFeed` 訂閱次數驗證。
+- 接線注意（尚未接）：`RoleFaults` 正式實作（Rust `role_faults` 表）、`Maintenance.WindowHeld`（3d）、`CandidateSwitch`（`switch_candidate` 含 config 投影）、`Config` 讀 `[supervisor]`、`Turns`／`Quota` 的 lifecycle／quota 轉接、`Segments` 對 health／failover／responder／idle_sleep／keepwarm 的轉接、`TurnFeed` 對 eventbus 的轉接，以及 daemon 啟動時呼叫 `Respawn` 與各主機 `BackfillQuotaLimitsOnce`。
+
+### 磁碟層回滾與 hook（P3-5a 段八，#2473c）
+
+- **`Store.Change`／`Store.Undo`**（`internal/config/change.go`）對齊 Rust `change_at`／`undo_at`：`Change` 回傳寫入前後的 `Config`、寫入前的全文（`Base`）與寫出的全文（`Written`）；無變更時 `Written` 為 nil。`Undo` 先看磁碟是否仍是 `Written`，是就還原全文（或刪掉檔案）；否則重讀、逐鍵撤銷（`undoTable`），合併後的樹先過 `undoEnsureNoNewDuplicates`，再 `renderOwned` 寫檔。
+- **接線順序**：寫檔前必須以（合併後的樹、`latest`、`before`）呼叫 `undoEnsureNoNewDuplicates`；`Undo` 已照此順序（`change.go`），撤銷路徑不跑 `ValidateProjection`（同 Rust `undo_from`）。
+- **撤銷的稽核與記憶體**（fb-scan 退回修正）：合併路徑先重讀磁碟，設定有變才記一次 `AuditExternalChange`（只改註解不記）；撤銷寫檔的 `AuditWrite` 以**重讀後**的設定為舊值（同 Rust `update_guarded_inner` 的 `g.cfg`），外部改動不會在寫入稽核再記一次。兩條路徑撤銷後記憶體設定都等於磁碟；`Written` 為 nil 的 `Change` 撤銷時不碰磁碟直接返回。測試：`TestUndoAfterAnExternalBotAddAuditsItOnceAndTheWriteWithoutIt`、`TestUndoRestoreUpdatesTheMemoryConfig`、`TestACommentOnlyExternalEditIsNotAuditedAsAChange`、`TestUndoingAChangeThatWroteNothingReturnsAtOnce`；邊界值（`lease_ttl_secs` 10／86400、env 128 筆與 8192 位元組、specialist 的 `track` 只有空白、稽核差異同一顆 bot 只算一次）在 `configcheck/bounds_test.go`。
+- **Hook**（`hooks.go`）：`ValidateProjection`（寫檔前、每次編輯都跑，撤銷不跑）、`AuditExternalChange`（重讀發現別人改檔）、`AuditWrite`（Go 自己寫檔後）。預設 no-op。
+- **已知差異**：
+  - 撤銷插回的 `hosts`／`identities` 列不從寫入前全文取原段（Rust `undo_from`），因此該列的註解與未知鍵不會回來；Go 只用 `ownedText` 重新產生。
+  - 不帶 `at`（呼叫端位置），見段十。
+  - 無 `AuditReloadUnchanged`（不追蹤 mtime）。
+  - 首次寫入的撤銷不可達：Go 拒寫不存在的 config.toml（`renderOwned`）。
+  - 撤銷後的檔案 `Base` 為 nil 而磁碟又不符時回 `ErrChangedAfterCreate`。
+
+### 投影驗證（P3-5a 段九，#2473c，`internal/configcheck`）
+
+- `Config` 新增唯讀 `Projects`（`ProjectCfg`／`BotCfg` 只含驗證與稽核要用的欄位）與 `Build`（`lease_ttl_secs`、`remote.ssh_port`）。兩者都不在擁有範圍內：編輯改到它們一律 `ErrUnportedRewrite`，寫檔時原文保留。`mode`／`host` 用指標區分「沒寫」（Rust 預設 `parent_child`／`local`）與「寫了空字串」。
+- `[[hosts]]` 明寫 `ssh_port = 0` 或 `herdr_session = ""` 時不再被換成預設值（對齊 Rust serde：只有缺鍵才補預設），交給驗證拒絕。
+- `configcheck.Validate` 逐條對齊 `daemon/src/projection.rs` 的 `check`（訊息字串相同，錯誤型別 `*Invalid`，`Error()` 帶「（config.toml 未變更）」，對應 Rust `ConfigInvalid`）；env／args 錯誤照 Rust `{e:?}` 包成 `Bad("…")`。bot 引用的身份以 `tools.MergeIdentities(…, 專案主機, shell 未知)` 解析，與 Rust `merge_identities(…, None)` 相同。
+- `Store.ChangeGuarded`＝`update_guarded_at`：`guard` 在 `ValidateProjection` 之後、寫檔之前；撤銷路徑不跑兩者。
+- 已知差異：`daemon_url` 用 Go `net/url` 判斷（Rust 為 WHATWG `url`）。實際會寫的 `http(s)://主機[:埠][/]` 兩邊一致；`http:host`（缺斜線）、埠號超過 65535 這類 WHATWG 會正規化或拒絕的寫法，Go 分別拒絕／接受。
+
+### 寫入稽核（P3-5a 段十，#2473c，`internal/configcheck`）
+
+- `Hooks{Log, FS}` 的 `AuditExternalChange`（WARN「config.toml changed outside this daemon; reloaded before applying update」）與 `AuditWrite`（INFO「config.toml written」）對齊 `config_audit::log_external_change`／`log_write`：欄位 `http`、`bots_before/after`、`removed/added_bots`、`projects_before/after`、`removed/added_projects`、`mtime`（UTC 毫秒 RFC3339）、`size`；檔案讀不到記 `-`。`Log` 為 nil 用 `slog.Default()`，`FS` 為 nil 時 `mtime`／`size` 記 `-`。
+- `config.Hooks` 的兩個稽核方法改收 `ctx`：HTTP 呼叫端描述放在 ctx（`WithHTTPCaller`／`HTTPCaller`，沒有就是 `-`），取代 Rust `HTTP_CALLER` task_local；接線時由 auth 中介層在驗證通過後以 `DescribeRequest(r, 驗過的 bot, 驗過的 service)` 設定。
+- `DescribeRequest` 對齊 `describe_request`：標頭只取第一個值、非可見 ASCII（`HeaderValue::to_str` 失敗）記 `-`、最多 160 字；`peer` 用 `http.Request.RemoteAddr`。
+- 已知差異：不記呼叫位置（Rust `caller`／`noticed_by` 是 `#[track_caller]`）；log 為 slog 格式，清單欄位印成 `[a b]`（Rust 為 `["a", "b"]`）。

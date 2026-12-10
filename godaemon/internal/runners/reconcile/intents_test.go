@@ -346,6 +346,7 @@ func TestRecoveryRefusesAnUnknownSchemaVersion(t *testing.T) {
 }
 
 func TestDecodePayloadFollowsTheRustRules(t *testing.T) {
+	t.Parallel()
 	ok := []struct {
 		raw  string
 		want decodedPayload
@@ -695,6 +696,7 @@ func TestRetryLoopGivesUpTheHoldAfterTooManyInProgressRounds(t *testing.T) {
 }
 
 func TestRecoveryRetryDelayMatchesRust(t *testing.T) {
+	t.Parallel()
 	want := []time.Duration{2 * time.Second, 5 * time.Second, 15 * time.Second, 30 * time.Second, 60 * time.Second, 60 * time.Second}
 	for i, w := range want {
 		if got := RecoveryRetryDelay(i); got != w {
@@ -707,6 +709,7 @@ func TestRecoveryRetryDelayMatchesRust(t *testing.T) {
 }
 
 func TestAZeroOrIncompleteIntentRecoveryFailsClosed(t *testing.T) {
+	t.Parallel()
 	var z *IntentRecovery
 	z.RecoverHost(context.Background(), "local")
 	z.RetryLater("x")
@@ -737,4 +740,37 @@ func TestCloseJoinsTheBackgroundRetries(t *testing.T) {
 		t.Fatal("Close must cancel and join the retry loops")
 	}
 	ie.r.RetryLater("y")
+}
+
+func TestResumeRereadsTheIntentUnderTheBotLockAndStopsWhenThisBootNoLongerOwnsIt(t *testing.T) {
+	for name, steal := range map[string]func(*Intent){
+		"another boot": func(i *Intent) { other := "boot-3"; i.OwnerBoot = &other },
+		"done":         func(i *Intent) { i.Status = "done" },
+		"pending":      func(i *Intent) { i.Status = "pending" },
+	} {
+		t.Run(name, func(t *testing.T) { resumeRereads(t, steal) })
+	}
+}
+
+func resumeRereads(t *testing.T, steal func(*Intent)) {
+	ie := newIntentEnv(t)
+	bot, run1, id := ie.diedAfterStop("victim")
+	guard, err := ie.locks.LockBot(context.Background(), bot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	claimed := make(chan struct{})
+	ie.intents.claimObserver = func(string) { close(claimed) }
+	out := make(chan Outcome, 1)
+	go func() { out <- ie.r.DriveOnce(context.Background(), id) }()
+	<-claimed
+	time.Sleep(20 * time.Millisecond)
+	ie.intents.set(id, steal)
+	guard.Unlock()
+	if o := <-out; !o.Finished() {
+		t.Fatal(o)
+	}
+	if ie.activeRunID(bot) != "" || ie.runs(bot) != 1 || ie.runState(run1) != "stopped" {
+		t.Fatalf("拿到鎖之後重讀：已不屬於這次開機的 intent 不能再拉起 bot %q %d %s", ie.activeRunID(bot), ie.runs(bot), ie.runState(run1))
+	}
 }

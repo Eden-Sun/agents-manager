@@ -20,6 +20,7 @@ func readRustSource(t *testing.T, path string) string {
 }
 
 func TestBulkRestartSQLMatchesTheRustRunnerVerbatim(t *testing.T) {
+	t.Parallel()
 	src := readRustSource(t, "../../../../daemon/src/runners/bulk_restart.rs")
 	for name, sql := range map[string]string{
 		"sqlSupervisorBotID":   sqlSupervisorBotID,
@@ -49,6 +50,7 @@ func TestBulkRestartSQLMatchesTheRustRunnerVerbatim(t *testing.T) {
 }
 
 func TestSkipCodesAndLabelsMatchTheRustCoreVerbatim(t *testing.T) {
+	t.Parallel()
 	src := readRustSource(t, "../../../../crates/am-base/src/bulk_restart.rs")
 	all := []Skip{SkipChild, SkipDefaultSession, SkipNotRunning, SkipWorking, SkipBlocked, SkipUnknownStatus, SkipTurnInFlight,
 		SkipNeedsManualInstall, SkipNoLongerPending, SkipStateUnreadable, SkipHostSuperseded}

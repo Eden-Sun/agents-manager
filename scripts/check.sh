@@ -43,7 +43,25 @@ load_gate() {
     bash scripts/wait-load.sh --max "${CHECK_MAX_LOAD}" --timeout "${CHECK_LOAD_TIMEOUT:-1800}"
     unset CHECK_MAX_LOAD
 }
-if [ "${1:-default}" != changed ]; then load_gate; fi
+GO_REMOTE_STATE=""
+go_remote_ready() {
+    if [ -z "$GO_REMOTE_STATE" ]; then
+        local rc=0 msg
+        msg="$(bash "$ROOT/scripts/go-remote.sh" --probe 2>&1)" || rc=$?
+        case "$rc" in
+            0) GO_REMOTE_STATE=on; echo "go: 走遠端建置機（scripts/go-remote.sh）" ;;
+            3) GO_REMOTE_STATE=off; echo "go: 未設定遠端建置機（AGM_GO_REMOTE），在本機跑" ;;
+            *) GO_REMOTE_STATE=off; echo "go: 遠端建置機不可用，退回本機跑（rc=${rc}：${msg##*$'\n'}）" ;;
+        esac
+    fi
+    [ "$GO_REMOTE_STATE" = on ]
+}
+if [ "${1:-default}" = go ] && [ -n "${CHECK_MAX_LOAD:-}" ] && go_remote_ready; then
+    echo "負載閘：go 走遠端建置機，不等本機負載"
+    unset CHECK_MAX_LOAD
+elif [ "${1:-default}" != changed ]; then
+    load_gate
+fi
 
 web_install() {
     step "web: bun install --frozen-lockfile"
@@ -284,8 +302,8 @@ check_ob() {
 
 run_ops_test() {
     case "$1" in
-        *.py) AM_CANARY_TEST="$1" python3 -B "$1" ;;
-        *) AM_CANARY_TEST="$1" bash "$1" ;;
+        *.py) AM_CANARY_TEST="$1" AGM_GO_REMOTE_ENV=/dev/null AGM_GO_REMOTE= python3 -B "$1" ;;
+        *) AM_CANARY_TEST="$1" AGM_GO_REMOTE_ENV=/dev/null AGM_GO_REMOTE= bash "$1" ;;
     esac
 }
 check_ops() {
@@ -372,13 +390,42 @@ check_ops() {
     echo "canary 乾淨：沒有任何測試叫到 $(scripts/ops/destructive-canary.sh cmds)"
 }
 
+go_tool_version() {
+    local bin
+    bin="$(command -v "$1" 2>/dev/null)" || return 0
+    go version -m "$bin" 2>/dev/null | awk '$1 == "mod" { print $3; exit }'
+}
+
+go_remote_tools() {
+    local sc ex script
+    sc="$(go_tool_version staticcheck)"
+    ex="$(go_tool_version exhaustive)"
+    read -r -d '' script <<'EOF' || true
+set -e
+ensure() {
+    have="$(go version -m "$HOME/go/bin/$1" 2>/dev/null | awk '$1 == "mod" { print $3; exit }')"
+    if [ "$have" != "$2" ]; then
+        echo "go: 遠端安裝 $3@$2（原本 ${have:-沒有}）"
+        GOBIN="$HOME/go/bin" go install "$3@$2"
+    fi
+}
+ensure staticcheck "$1" honnef.co/go/tools/cmd/staticcheck
+ensure exhaustive "$2" github.com/nishanths/exhaustive/cmd/exhaustive
+EOF
+    bash "$ROOT/scripts/go-remote.sh" --no-sync sh -c "$script" _ "${sc:-v0.8.2}" "${ex:-v0.18.0}"
+}
+
 check_go() {
-    local mode="${1:-strict}" files="${2:-}" t d
-    local -a targets
+    local mode="${1:-strict}" files="${2:-}" t d remote=0
+    local -a targets tools=(go gofmt staticcheck exhaustive)
     for d in "$HOME/.local/go/bin" "$HOME/go/bin"; do
         [ -d "$d" ] && PATH="$d:$PATH"
     done
-    for t in go gofmt staticcheck exhaustive; do
+    if go_remote_ready; then
+        remote=1
+        tools=(go gofmt)
+    fi
+    for t in "${tools[@]}"; do
         if ! command -v "$t" >/dev/null 2>&1; then
             if [ "$mode" = lenient ]; then
                 echo "go: 略過（缺 ${t}）" >&2
@@ -398,15 +445,24 @@ check_go() {
             exit 1
         fi
     )
+    if [ "$remote" = 1 ]; then
+        step "go: 同步工作樹到遠端建置機，確認 staticcheck／exhaustive 版本"
+        bash "$ROOT/scripts/go-remote.sh" --sync-only
+        go_remote_tools
+        gorun() { bash "$ROOT/scripts/go-remote.sh" --no-sync "$@"; }
+    else
+        gorun() { (cd godaemon && "$@"); }
+    fi
     step "go: go vet ./..."
-    (cd godaemon && go vet ./...)
+    gorun go vet ./...
     step "go: staticcheck ./..."
-    (cd godaemon && staticcheck ./...)
+    gorun staticcheck ./...
     step "go: exhaustive ./..."
-    (cd godaemon && exhaustive ./...)
+    gorun exhaustive ./...
     for goos in linux darwin windows; do
         step "go: GOOS=${goos} CGO_ENABLED=0 go build ./... 與 go vet ./..."
-        (cd godaemon && GOOS="$goos" CGO_ENABLED=0 go build ./... && GOOS="$goos" CGO_ENABLED=0 go vet ./...)
+        gorun env GOOS="$goos" CGO_ENABLED=0 go build ./...
+        gorun env GOOS="$goos" CGO_ENABLED=0 go vet ./...
     done
     local pkgs="./..."
     if [ -n "$files" ]; then
@@ -418,7 +474,7 @@ check_go() {
     fi
     mapfile -t targets <<<"$pkgs"
     step "go: go test -race -count=1 ${targets[*]}"
-    (cd godaemon && go test -race -count=1 "${targets[@]}")
+    gorun go test -race -count=1 "${targets[@]}"
 }
 
 check_fmt() {
@@ -473,6 +529,10 @@ check_changed() {
         return 0
     fi
     echo "changed（base ${base}）：$(echo "$parts" | tr '\n' ' ')"
+    if [ "$parts" = go ] && [ -n "${CHECK_MAX_LOAD:-}" ] && go_remote_ready; then
+        echo "負載閘：只有 go 部分且走遠端建置機，不等本機負載"
+        unset CHECK_MAX_LOAD
+    fi
     load_gate
     macos_local_hint "$files"
     if [ -n "${CHECK_TESTS:-}" ] && [ "${CHECK_TESTS}" != none ] && ! grep -qx -e daemon -e full <<<"$parts"; then

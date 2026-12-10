@@ -28,6 +28,7 @@ func scanRow(ctx context.Context, q db.CoreConn, stmt string, args []any, dests 
 }
 
 func TestEachCreditIsQueuedOnceInTheSupervisorInbox(t *testing.T) {
+	t.Parallel()
 	store, _ := testdb.ShadowStore(t, "")
 	ctx := context.Background()
 	clock := portstest.NewFakeClock(testNow.UnixMilli())
