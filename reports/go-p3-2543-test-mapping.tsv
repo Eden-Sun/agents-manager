@@ -8,3 +8,18 @@ crates/am-lifecycle/src/lifecycle/agy_tty.rs	tests::only_a_single_agy_foreground
 crates/am-lifecycle/src/lifecycle/agy_tty.rs	tests::restore_script_only_touches_the_one_tty_it_was_given	TestRestoreScriptOnlyTouchesTheOneTTYItWasGiven	done；Go 另斷言 discover 腳本
 crates/am-lifecycle/src/lifecycle/agy_tty.rs	tests::restore_script_turns_echo_off_only_when_it_is_on	TestRestoreScriptTurnsEchoOffOnlyWhenItIsOn	done（假 ps／stty，/bin/sh 實跑同一段腳本）
 （Go 新增）	restore_echo 流程	TestRestoreEchoWalksDiscoverThenRestoreOnTheBotsHost	Rust 沒有流程測試：ps 非 0→Skip、ps 錯→Failed、restore 非 0／錯→Failed、腳本都送到 bot 的主機
+crates/am-lifecycle/src/lifecycle/recheck_status.rs	（無 Rust 單元測試；行為由 daemon/src/api/recheck_status_tests.rs 端到端驗）	TestTheFourTerminalComposersReadIdle	觀察層：四種 composer 閒置畫面判成 idle、兩次取樣；路由層斷言見 runners/recheck
+crates/am-lifecycle/src/lifecycle/recheck_status.rs	同上	TestAnOpenTurnIsNeverReadAsIdle	觀察層：recheck_never_writes_turns_or_messages_itself 的畫面表（另補 codex 忙碌畫面）
+crates/am-lifecycle/src/lifecycle/recheck_status.rs	同上	TestWithoutIdleEvidenceTheStatusStaysUnconfirmed	觀察層：recheck_does_not_wake_the_queue_without_idle_evidence 的畫面表＋背景工作數（claude working＋閒置畫面在觀察層是 idle，由 runner 降成 status_unconfirmed）
+crates/am-lifecycle/src/lifecycle/recheck_status.rs	同上	TestAgyLiveStateDecidesBeforeTheScreen	觀察層：recheck_respects_agy_live_state 的四種 statusLine＋held 回合；IsHeldStored 讀取錯誤回 upstream（Go 新增）
+crates/am-lifecycle/src/lifecycle/recheck_status.rs	同上	TestDraftsAndPermissionPromptsAreReportedAsTheyAre	觀察層：recheck_status_reports_drafts_and_permissions_without_changes；agy 三種對話框只對 agy 生效（Go 新增）
+crates/am-lifecycle/src/lifecycle/recheck_status.rs	tail_summary	TestADeadTUIShowsTheLastRowsWithoutControlCharacters	觀察層：recheck_status_shows_dead_tui 的 screen_summary[2]；tail_summary 五列／160 字／去控制字元（Go 新增）
+crates/am-lifecycle/src/lifecycle/recheck_status.rs	diagnose	TestMovingScreensAndCompactionAreWork	Go 新增：revision 或 agent_status 變動→activity_changed；壓縮中→foreground_activity
+crates/am-lifecycle/src/lifecycle/recheck_status.rs	sample／observe	TestAPaneThatIsGoneOrNotOursIsNotRead	觀察層：recheck_leaves_a_missing_pane_to_reconcile、recheck_ignores_the_status_of_another_terminal_on_a_reused_pane、recheck_status_does_not_read_a_pane_with_missing_identity（不呼叫 pane.read）
+crates/am-lifecycle/src/lifecycle/recheck_status.rs	sample matches	TestPaneIdentityMatchesTheRunsTerminalAndSession	Go 新增：terminal／session 比對真值表
+crates/am-lifecycle/src/lifecycle/recheck_status.rs	sample	TestAnIncompleteScreenIsNotDiagnosed	觀察層：recheck_does_not_accept_truncated_screens（另補 source／pane／format）
+crates/am-lifecycle/src/lifecycle/recheck_status.rs	observe_inner	TestAFailedReadIsUnavailableAndAMovedTargetIsAConflict	觀察層：recheck_reports_a_failed_screen_read_as_unavailable；client 錯誤 conflict／forbidden 原樣、其餘 503；fence 失效與 run 換掉→recheck_target_changed；讀取逾時（Go 新增）
+crates/am-lifecycle/src/lifecycle/recheck_status.rs	observe_inner	TestHookActivityWinsOverTheScreen	觀察層：recheck_leaves_a_stop_that_arrives_while_it_reads_the_screen（race_point 改 AfterFirstSample）、未處理 hook→hook_activity
+crates/am-lifecycle/src/lifecycle/recheck_status.rs	composer_warning 系列	TestComposerWarningsMarkClearAndRetain	Go 新增：mark 只有第一次回 true、retain、clear
+crates/am-lifecycle/src/lifecycle/recheck_status.rs	clear_composer_warning_after_delivery	TestADeliveryClearsTheWarningOfItsRunAndEmitsOnce	Go 新增：沒有警示不查 DB、只清該 run 並 emit 一次
+crates/am-lifecycle/src/lifecycle/recheck_status.rs	SQL	TestObserveSQLIsTheRustSQLVerbatim	hook_pending、last_hook、run-of-turn SQL 逐字；常數與 200 行 visible 讀取
