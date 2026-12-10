@@ -2481,3 +2481,12 @@ redactguard：含檔案內容或檔名的型別（`RFSFrame`、`PrivateFile`、`
 - 消費端晚綁入口：`c.run.quota`（`ports.QuotaAccess`，呼叫當下轉給 `c.rt.QuotaAccess`）與 `c.run.limits`（W1E 的 `TurnCloseClearLimit`、W1C 的 `ClearLimitHitOlderThan`，每次呼叫才讀當下的 `c.run.quotaStore` 與 `c.run.peers`，建 core 後補接也生效）。依賴未接時一律回 `PortUnavailable`，不 panic、不當成功；`runwire.QuotaAccess` 缺 `Store`／`Ids`／`Push`／`Cleared`／`NoFiveHour` 時同樣回 `PortUnavailable`，且不先動到 store。
 - 影子邊界的測試（`wire_runners_test.go` 的 `watchedShadowCore`）在建 core 之前就開始觀測：`http.DefaultTransport` 換成拒絕並計數的 transport、live DB 逐表逐列快照、live 資料目錄快照；收尾另查 `denyPort` 次數與 `ReplayHerdr.Intents()`。直接自建 `http.Transport` 連線的程式觀測不到。
 - 其餘 runners 介面與 W2 的背景迴圈卡在別張接線單（W6 的 hostauth／tools／config、W8 的 sink、W1 各段的 lifecycle 服務、W3、W4）或 Go 尚未移植的邏輯；逐項狀態在 `reports/go-p3-2521-test-mapping.tsv`（note 欄 `blocked <單>`／`gap`）。
+
+### lifecycle run 接線層（go-p3 W1A，#2518，`internal/lifecycle/runwire`）
+
+- `Base` 放共用相依（RuntimeSet、shadow `CoreStore`、`hostauth.Manager`、`intents.Holds`／`Store`、事件匯流排）；`Peers` 是別領域服務的延遲繫結（func 欄位，nil＝未接線）。adapter 一律 `struct{ B *Base }`，呼叫時才取 peer。
+- `Build(life, base, opts)` 只建構：messages、stop（含 `Purger`）、start、poller、stuckturns、judge、live（`Runtime`／`Relay`）、spoolreplay 與 setup／lcaux 的 Deps；不起 goroutine、不連外、不寫 DB。`Run.Loops()` 回七個具名迴圈，`Run.Recover()` 回復原步驟（40 judge settle_interrupted、140 purge_deleted_bot_dirs），由 cmd 的 `wire_lifecycle_run.go` 登記。
+- 未接線回 `ErrNotWired`、Go 尚未移植回 `ErrNotPorted`，都不回成功；沒移植的遠端 kill guard 腳本是 `exit 2`。
+- start 與 stop 共用同一顆 `intents.Holds`；主機 fence 一律來自 `hostauth.Manager`，換代後舊 fence 的 `RunIfCurrent`／`ExecIfCurrent` 不執行。
+- spool 的遠端 root 只用 `hosts.RemoteRootFor`，`SpoolExec` 把輸出上限設成 256 MiB；relay 的 `ScreensFor` 讀 80 行 visible styled 快照，pane 或來源不符就拒絕。
+- 對照表：`reports/go-p3-2518-test-mapping.tsv`。
