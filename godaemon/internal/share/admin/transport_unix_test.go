@@ -274,3 +274,44 @@ func TestSSHTransportStreamContextCancelEndsTheDownload(t *testing.T) {
 		t.Fatalf("err=%v", err)
 	}
 }
+
+func TestSSHTransportExecRefusesTheLocalHostWithoutStartingAProcess(t *testing.T) {
+	w := newSSHWorld(t, fakeSSH, nil)
+	tr := w.conn.IO.(SSHTransport)
+	marker := filepath.Join(t.TempDir(), "ran")
+	local := ports.HostFence{HostID: hostexec.LocalHost}
+	for _, stdin := range [][]byte{nil, []byte("data")} {
+		_, err := tr.Exec(bg, local, "touch "+hosts.SHQuote(marker), stdin, time.Second)
+		if kindOf(err) != ports.PortInvalidInput || !strings.Contains(err.Error(), "local host") {
+			t.Fatalf("stdin=%q: err=%v kind=%v", stdin, err, kindOf(err))
+		}
+	}
+	if _, err := os.Stat(marker); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("a local fence ran the script on the daemon host: %v", err)
+	}
+	if _, err := os.Stat(w.log); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("ssh ran for a local fence: %v", err)
+	}
+}
+
+func TestSSHTransportStalledScriptWriteIsBoundedByTheExecTimeout(t *testing.T) {
+	w := newSSHWorld(t, "#!/bin/sh\nsleep 30\n", nil)
+	script := "# " + strings.Repeat("x", 8<<20) + "\n"
+	done := make(chan error, 1)
+	started := time.Now()
+	go func() {
+		_, err := w.conn.IO.Exec(bg, w.conn.Fence, script, nil, 500*time.Millisecond)
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		if err == nil || !strings.Contains(err.Error(), "timed out") {
+			t.Fatalf("err=%v", err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("a stalled script write must be bounded by the exec timeout, not hang")
+	}
+	if time.Since(started) > 25*time.Second {
+		t.Fatalf("took %v", time.Since(started))
+	}
+}

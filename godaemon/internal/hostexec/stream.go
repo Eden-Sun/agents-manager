@@ -19,9 +19,29 @@ const streamStderrMax = 64 << 10
 
 var ErrStreamClosed = errors.New("remote stream closed")
 
+const streamWatchdog = `exec 3<&0
+/bin/sh -c "$1" </dev/null &
+p=$!
+( cat <&3 >/dev/null 2>&1; kill -TERM 0 ) >/dev/null 2>&1 &
+w=$!
+exec 3<&- >/dev/null 2>&1
+wait "$p"
+rc=$?
+kill "$w" 2>/dev/null
+exit "$rc"`
+
+func streamCommand(script string, stdin []byte) string {
+	if len(stdin) > 0 {
+		return "/bin/sh -c " + hosts.SHQuote(script)
+	}
+	return "/bin/sh -c " + hosts.SHQuote(streamWatchdog) + " sh " + hosts.SHQuote(script)
+}
+
 type Stream struct {
 	cmd    *exec.Cmd
 	out    *os.File
+	in     *os.File
+	errR   *os.File
 	stderr *capBuf
 	target string
 	reap   time.Duration
@@ -33,6 +53,7 @@ type Stream struct {
 	mu     sync.Mutex
 	cause  error
 	killed bool
+	inDone bool
 	eof    bool
 	stop   func() bool
 	once   sync.Once
@@ -51,7 +72,7 @@ func (p *Port) Stream(ctx context.Context, fence ports.HostFence, script string,
 		return nil, err
 	}
 	target := entry.Cfg.SSH
-	cmd := exec.Command(p.cfg.SSHBinary, sshArgv(entry, "/bin/sh -c "+hosts.SHQuote(script))...)
+	cmd := exec.Command(p.cfg.SSHBinary, sshArgv(entry, streamCommand(script, stdin))...)
 	if err := setupProc(cmd); err != nil {
 		return nil, ports.NewPortErrorCause(ports.PortUnavailable, "stream: "+err.Error(), err)
 	}
@@ -76,10 +97,9 @@ func (p *Port) Stream(ctx context.Context, fence ports.HostFence, script string,
 	}
 	closeAll(inR, outW, errW)
 
-	s := &Stream{cmd: cmd, out: outR, stderr: &capBuf{limit: streamStderrMax}, target: target, reap: p.cfg.ReapTimeout, exited: make(chan struct{}), copied: make(chan struct{})}
+	s := &Stream{cmd: cmd, out: outR, in: inW, errR: errR, stderr: &capBuf{limit: streamStderrMax}, target: target, reap: p.cfg.ReapTimeout, exited: make(chan struct{}), copied: make(chan struct{})}
 	go func() {
 		_, _ = io.Copy(s.stderr, errR)
-		_ = errR.Close()
 		close(s.copied)
 	}()
 	go func() {
@@ -92,8 +112,8 @@ func (p *Port) Stream(ctx context.Context, fence ports.HostFence, script string,
 		var werr error
 		if len(stdin) > 0 {
 			_, werr = inW.Write(stdin)
+			s.closeStdin()
 		}
-		_ = inW.Close()
 		wrote <- werr
 	}()
 	select {
@@ -104,7 +124,7 @@ func (p *Port) Stream(ctx context.Context, fence ports.HostFence, script string,
 			return nil, s.cause
 		}
 	case <-ctx.Done():
-		_ = inW.Close()
+		s.closeStdin()
 		<-wrote
 		s.abort(canceled(ctx))
 		_ = s.Close()
@@ -124,6 +144,15 @@ func canceled(ctx context.Context) error {
 	return ports.NewPortErrorCause(ports.PortUnavailable, "stream "+verb, ctx.Err())
 }
 
+func (s *Stream) closeStdin() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.inDone {
+		s.inDone = true
+		_ = s.in.Close()
+	}
+}
+
 func (s *Stream) abort(cause error) {
 	s.mu.Lock()
 	if s.cause == nil {
@@ -133,9 +162,10 @@ func (s *Stream) abort(cause error) {
 	case <-s.exited:
 	default:
 		s.killed = true
-		killProc(s.cmd)
 	}
+	killProc(s.cmd)
 	s.mu.Unlock()
+	s.closeStdin()
 	_ = s.out.SetReadDeadline(time.Now())
 }
 
@@ -163,17 +193,17 @@ func (s *Stream) Close() error {
 	s.once.Do(func() {
 		s.mu.Lock()
 		stop := s.stop
+		eof := s.eof
 		s.mu.Unlock()
 		if stop != nil {
 			stop()
 		}
-		s.mu.Lock()
-		eof := s.eof
-		s.mu.Unlock()
+		late := false
 		if eof {
 			select {
 			case <-s.exited:
 			case <-time.After(s.reap):
+				late = true
 			}
 		}
 		s.abort(ErrStreamClosed)
@@ -181,17 +211,25 @@ func (s *Stream) Close() error {
 		select {
 		case <-s.exited:
 		case <-time.After(s.reap):
+			_ = s.errR.Close()
+			<-s.copied
 			s.result = ports.NewPortError(ports.PortFailed, "ssh "+s.target+": process did not exit after kill")
 			return
 		}
 		select {
 		case <-s.copied:
 		case <-time.After(s.reap):
+			_ = s.errR.Close()
+			<-s.copied
 		}
+		_ = s.errR.Close()
 		s.mu.Lock()
 		killed := s.killed
 		s.mu.Unlock()
-		if !killed {
+		switch {
+		case late:
+			s.result = ports.NewPortError(ports.PortFailed, fmt.Sprintf("ssh %s: still running %v after stdout ended, killed", s.target, s.reap))
+		case !killed:
 			s.result = s.exitError()
 		}
 	})
