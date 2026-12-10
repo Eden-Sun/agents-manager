@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
@@ -113,4 +114,27 @@ func (s retentionScan) retire(ctx context.Context, c db.SessionRow, at string) (
 		return false, nil
 	}
 	return false, err
+}
+
+const RetentionInterval = time.Hour
+
+func RetentionScanLogged(ctx context.Context, rt *Runtime, store *db.CoreStore, locks ports.BotLock) {
+	if RetentionScanOnce(ctx, rt, store, locks) != nil {
+		slog.Warn("API retention deferred", "reason", "api_retention_storage")
+	}
+}
+
+func RetentionTicker(rt *Runtime, store *db.CoreStore, locks ports.BotLock, every time.Duration) func(context.Context) {
+	return func(ctx context.Context) {
+		ticker := time.NewTicker(every)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				RetentionScanLogged(ctx, rt, store, locks)
+			}
+		}
+	}
 }

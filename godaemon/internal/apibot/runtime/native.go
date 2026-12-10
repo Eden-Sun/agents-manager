@@ -17,8 +17,9 @@ type BotStopper interface {
 }
 
 type NativeHooks struct {
-	LockPending   func(bot string)
-	RetireLostAck func(session string) bool
+	LockPending    func(bot string)
+	RetireLostAck  func(session string) bool
+	PendingLostAck func(crid string) bool
 }
 
 type NativeDeps struct {
@@ -28,6 +29,7 @@ type NativeDeps struct {
 	Stopper   BotStopper
 	Preflight StartPreflight
 	Hooks     NativeHooks
+	Prompt    PromptDeps
 }
 
 type Native struct {

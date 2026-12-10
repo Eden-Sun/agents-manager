@@ -95,6 +95,7 @@ type Deps struct {
 	Runtime     Runtime
 	Turns       TurnSupport
 	API         APIBots
+	Race        func(point, id string)
 }
 
 type Service struct {
@@ -122,6 +123,9 @@ func New(d Deps) (*Service, error) {
 		echoes:  make(map[ports.BotID]InterruptedTurn),
 		prompts: make(map[ports.BotID]promptOfTurn),
 		race:    func(string, string) {},
+	}
+	if d.Race != nil {
+		s.race = d.Race
 	}
 	settler, err := runstate.NewSettler(runstate.SettleDeps{
 		Store: d.Store, Locks: d.Locks, Clock: d.Clock, Tasks: d.Tasks,

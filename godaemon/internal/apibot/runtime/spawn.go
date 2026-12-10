@@ -87,6 +87,9 @@ func (r *Runtime) spawn(ctx context.Context, p SpawnPorts, key FullKey, native b
 			return stop.APIBusy
 		}
 	}
+	if plan.Deferred != nil {
+		return plan.Deferred
+	}
 	if native {
 		if _, err := plan.NewProvider(); err != nil {
 			return p.FailPendingTurn(ctx, key, err)
@@ -175,6 +178,9 @@ func (r *Runtime) identityForTurn(ctx context.Context, p SpawnPorts, key FullKey
 	}
 	old, exists, err := p.ExistingSessionOwner(ctx, key.BotID)
 	if err != nil {
+		if exists {
+			return core.AdapterIdentity{}, nil, nil, stop.APIUnconfirmed
+		}
 		return core.AdapterIdentity{}, nil, nil, stop.APIUpstream
 	}
 	if !exists {

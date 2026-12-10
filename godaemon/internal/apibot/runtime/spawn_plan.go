@@ -34,6 +34,7 @@ type TurnPlan struct {
 	MaxCalls        int
 	TurnTimeoutSecs uint64
 	NewProvider     func() (core.Provider, error)
+	Deferred        error
 }
 
 func (p TurnPlan) String() string { return "TurnPlan(<private>)" }
