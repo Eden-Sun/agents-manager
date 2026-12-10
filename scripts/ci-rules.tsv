@@ -53,6 +53,7 @@ daemon/src/api_bot/openai/fixtures/*|daemon,go|@rust|@default
 daemon/src/bot_scope_matrix.rs|daemon,go|@rust|@default
 daemon/src/projection.rs|daemon,go|@rust|@default
 daemon/src/api.rs|daemon,go|@rust|@default
+daemon/src/runners/hookrecv.rs|daemon,go|@rust|@default
 daemon/src/runners/claude_login_expiry.rs|daemon,go|@rust|@default
 daemon/src/runners/relay_deputy.rs|daemon,go|@rust|@default
 daemon/src/runners/relay_requests.rs|daemon,go|@rust|@default

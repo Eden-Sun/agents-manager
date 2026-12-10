@@ -16,10 +16,13 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/hookinbox"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/hookrecv"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/prompt"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/start"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/stop"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports/portstest"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/routes"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/testdb"
 )
@@ -47,11 +50,13 @@ INSERT INTO messages (id, conversation_id, turn_id, role, content, source, creat
 const shadowSeed = `
 INSERT INTO projects (id, path, label, created_at) VALUES ('p', '/tmp/p', 'p', 't');
 INSERT INTO bots (id, project_id, name, kind, hook_token, created_at, managed_by, role) VALUES
-  ('b', 'p', 'target', 'claude', 'h1', 't', 'user', NULL),
+  ('b', 'p', 'target', 'claude', 'tok', 't', 'user', NULL),
+  ('cx', 'p', 'cx', 'codex', 'tok-cx', 't', 'user', NULL),
   ('api', 'p', 'api', 'claude-api', 'h2', 't', 'user', NULL),
   ('adv', 'p', 'adv', 'claude-api', 'h3', 't', 'user', 'advisor'),
   ('oa', 'p', 'oa', 'openai-api', 'h4', 't', 'user', NULL),
   ('share', 'p', 'share', 'claude', 'h5', 't', 'user', NULL);
+INSERT INTO bots (id, project_id, name, kind, hook_token, created_at, managed_by, deleted_at) VALUES ('gone', 'p', 'gone', 'claude', 'tok', 't', 'user', 't');
 INSERT INTO shared_bots (bot_id, profile, workspace, created_at) VALUES ('share', 'trusted', '/tmp/w', 't');
 `
 
@@ -228,7 +233,7 @@ func newEnvWith(t *testing.T, liveSeed string) *env {
 	t.Cleanup(deps.Reset)
 	store := openShadow(t)
 	f := &fakes{stopped: true}
-	if err := Configure(Runtime{Store: store, Stop: f, Queued: f, Withdraw: f, Abandon: f, Prompt: f, Starting: f, Drafts: f, Typist: f, Draft: f}); err != nil {
+	if err := Configure(Runtime{Store: store, Stop: f, Queued: f, Withdraw: f, Abandon: f, Prompt: f, Starting: f, Drafts: f, Typist: f, Draft: f, Inbox: hookinbox.Inbox{DB: store, Clock: portstest.NewFakeClock(1_700_000_000_000)}, Hooks: f}); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(reset)
@@ -431,4 +436,10 @@ func (f *fakes) SendTextRecorded(_ context.Context, bot, text string, enter bool
 func (f *fakes) ComposerDraft(_ context.Context, bot string) (map[string]any, error) {
 	f.calls = append(f.calls, "draft:"+bot)
 	return map[string]any{"draft": "hi", "token": "tok"}, f.err
+}
+
+func (f *fakes) WakeInbox() { f.calls = append(f.calls, "wake") }
+
+func (f *fakes) OfferStatusline(b hookrecv.HookBody) {
+	f.calls = append(f.calls, "statusline:"+b.BotID+":"+b.Provider)
 }
