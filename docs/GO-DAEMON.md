@@ -2566,3 +2566,9 @@ redactguard：含檔案內容或檔名的型別（`RFSFrame`、`PrivateFile`、`
 - 子 agent 原 pane 重啟（`RestartChildInPane`）在開始改動（記 grace）後改用 `context.WithoutCancel`：呼叫端取消不會中斷 Ctrl+C、等退出、`BackToRunning` 或新 run 的 `agent.start` 重試，照 Rust 一路收尾。
 - start 與 stop 共用 core 的同一顆 `intents.Holds`；主機 fence 一律來自 hostauth，換代後舊 fence 的 `RunIfCurrent`／`ExecIfCurrent` 不執行。
 - 對照表：`reports/go-p3-2518-test-mapping.tsv`。
+
+## 送達領域未移植邏輯的補齊（go-p3，#2545）
+
+- `internal/launchrev`＝`am-base/src/launch_rev.rs`：`Of(bot)`（啟動相關設定正規化成 serde 相容 JSON 後取 FNV-1a 64，十六位十六進位；`Canon` 是那段 JSON）、`IsStale`、`Stamp`、`StampLiveRevision`、`StampIfMissing`。找不到 run 回 `sql.ErrNoRows`（Rust `RowNotFound`）。
+- `internal/lifecycle/livedebt`＝`live_apply_debt.rs`：`Service` 實作 `prompt.LiveDebt`。`PersistAndCommit` 先落 `live_apply_debts`、同一交易把 runtime 快照寫回 `runs` 並刪帳、再蓋 `launch_rev`；落庫失敗記在記憶體並排背景重試（250ms 起倍增、上限 30 秒，run 不見就放棄）。`Retry`／`RetryOnce` 只寫 DB、不碰 TUI。`Recover` 是啟動復原步驟 30（`recover_live_apply_debts`）。與 Rust 的差異：帳與 worker 名單收在 `Service` 實例裡（Rust 是行程全域）。
+- 對照表 `reports/go-p3-2545-test-mapping.tsv`。

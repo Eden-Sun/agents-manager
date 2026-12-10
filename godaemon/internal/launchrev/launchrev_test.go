@@ -1,0 +1,145 @@
+package launchrev
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"os"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/testdb"
+)
+
+var testCtx = db.WithWriteTxBudget(context.TODO(), 30*time.Second)
+
+func ptr(s string) *string { return &s }
+
+func TestSQLMatchesTheRustSource(t *testing.T) {
+	t.Parallel()
+	src, err := os.ReadFile("../../../crates/am-base/src/launch_rev.rs")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []string{StampSQL, StampLiveSQL, RunExistsSQL} {
+		if !strings.Contains(string(src), q) {
+			t.Fatalf("SQL 與 Rust 原始碼不一致：%q", q)
+		}
+	}
+	for _, part := range []string{"0xcbf29ce484222325u64", "0x100000001b3", `"{:016x}"`,
+		"bot.model, bot.effort, bot.fast, bot.persona, serde_json::Value::Null, bot.args_json,", "bot.identity, bot.env(), bot.inject_hooks, bot.auto_approve,"} {
+		if !strings.Contains(string(src), part) {
+			t.Fatalf("launch_rev.rs 的版本公式變了：%q", part)
+		}
+	}
+}
+
+func TestOfHashesTheCanonicalLaunchSettings(t *testing.T) {
+	t.Parallel()
+	plain := db.Bot{ArgsJSON: "[]", EnvJSON: "{}", InjectHooks: 1}
+	if got := Canon(plain); got != `[null,null,0,null,null,"[]",null,{},1,0]` {
+		t.Fatal(got)
+	}
+	if got := Of(plain); got != "e0dfe9496cacd9d5" {
+		t.Fatal(got)
+	}
+	full := db.Bot{Model: ptr("claude-opus-5-5"), Effort: ptr("high"), Fast: 1, Persona: ptr("你是「測試」\n\"x\""), ArgsJSON: `["--foo"]`,
+		Identity: ptr("cc1"), EnvJSON: `{"B":"<2>","A":"1"}`, InjectHooks: 1, AutoApprove: 1, InstructionFiles: ptr("ignored")}
+	if got := Canon(full); got != `["claude-opus-5-5","high",1,"你是「測試」\n\"x\"",null,"[\"--foo\"]","cc1",{"A":"1","B":"<2>"},1,1]` {
+		t.Fatal(got)
+	}
+	if got := Of(full); got != "ed41ca70e9b03aee" {
+		t.Fatal(got)
+	}
+	broken := plain
+	broken.EnvJSON = `{"A":1}`
+	if Of(broken) != Of(plain) {
+		t.Fatal("an env that does not parse as string→string counts as empty")
+	}
+	renamed := plain
+	renamed.Name, renamed.Cwd = "other", ptr("/x")
+	if Of(renamed) != Of(plain) {
+		t.Fatal("settings outside the launch set must not change the revision")
+	}
+}
+
+func TestIsStaleNeverFiresWithoutARecordedRevision(t *testing.T) {
+	t.Parallel()
+	bot := db.Bot{ArgsJSON: "[]", EnvJSON: "{}"}
+	now := Of(bot)
+	for _, c := range []struct {
+		launch, live *string
+		want         bool
+	}{
+		{nil, nil, false},
+		{&now, nil, false},
+		{ptr("old"), nil, true},
+		{ptr("old"), &now, false},
+		{ptr("old"), ptr("other"), true},
+		{nil, ptr("other"), false},
+	} {
+		if got := IsStale(bot, db.Run{LaunchRev: c.launch, LiveRev: c.live}); got != c.want {
+			t.Fatalf("launch=%v live=%v: %v", c.launch, c.live, got)
+		}
+	}
+}
+
+func scalar(t *testing.T, s *db.CoreStore, q string) (out sql.NullString) {
+	t.Helper()
+	if err := s.Read(func(c db.CoreConn) error {
+		rows, err := c.QueryContext(testCtx, q)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		if rows.Next() {
+			return rows.Scan(&out)
+		}
+		return rows.Err()
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+func TestStampsAreBoundToTheirRun(t *testing.T) {
+	t.Parallel()
+	store, _ := testdb.ShadowStore(t, `
+INSERT INTO projects (id, path, label, host, created_at) VALUES ('p','/p','p','local','t');
+INSERT INTO bots (id, project_id, name, kind, hook_token, created_at) VALUES ('b','p','rev','claude','h1','t');
+INSERT INTO runs (id, bot_id, state, agent_status, started_at, live_rev) VALUES ('r','b','running','idle','t','new');`)
+	write := func(fn func(q db.CoreConn) error) error { return store.Write(testCtx, fn) }
+	var stamped bool
+	if err := write(func(q db.CoreConn) (err error) { stamped, err = StampLiveRevision(testCtx, q, "r"); return err }); err != nil || !stamped {
+		t.Fatalf("stamped=%v err=%v", stamped, err)
+	}
+	if got := scalar(t, store, "SELECT launch_rev || '|' || COALESCE(live_rev,'-') FROM runs WHERE id='r'"); got.String != "new|-" {
+		t.Fatal(got)
+	}
+	if err := write(func(q db.CoreConn) (err error) { stamped, err = StampLiveRevision(testCtx, q, "r"); return err }); err != nil || stamped {
+		t.Fatalf("a second stamp has nothing to do: stamped=%v err=%v", stamped, err)
+	}
+	if err := write(func(q db.CoreConn) (err error) { _, err = StampLiveRevision(testCtx, q, "gone"); return err }); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatalf("a missing run is RowNotFound, got %v", err)
+	}
+	if err := write(func(q db.CoreConn) error { return Stamp(testCtx, q, "gone", "x") }); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatalf("stamping a missing run is RowNotFound, got %v", err)
+	}
+	before := db.Bot{ArgsJSON: "[]", EnvJSON: "{}"}
+	if err := write(func(q db.CoreConn) error {
+		return StampIfMissing(testCtx, q, db.Run{ID: "r", LaunchRev: ptr("new")}, before)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if got := scalar(t, store, "SELECT launch_rev FROM runs WHERE id='r'"); got.String != "new" {
+		t.Fatal("a recorded revision must not be overwritten")
+	}
+	if err := write(func(q db.CoreConn) error { return StampIfMissing(testCtx, q, db.Run{ID: "r"}, before) }); err != nil {
+		t.Fatal(err)
+	}
+	if got := scalar(t, store, "SELECT launch_rev FROM runs WHERE id='r'"); got.String != Of(before) {
+		t.Fatal(got)
+	}
+}
