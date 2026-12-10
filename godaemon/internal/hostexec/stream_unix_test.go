@@ -528,3 +528,86 @@ func TestStreamNeverSignalsAGroupItNoLongerOwns(t *testing.T) {
 		t.Fatalf("signalled after the leader was reaped: %v", sent)
 	}
 }
+
+func writeFakeSSHD(t *testing.T) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "sshd-fake")
+	if err := os.WriteFile(path, []byte(fakeSSHD), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func TestStreamCancelStopsARemoteThatHasNotReadItsStdinData(t *testing.T) {
+	needSetsid(t)
+	h := newHarness(t, writeFakeSSHD(t), nil)
+	dir := t.TempDir()
+	pidFile, marker := filepath.Join(dir, "pid"), filepath.Join(dir, "marker")
+	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
+	defer cancel()
+	_, err := h.p.Stream(ctx, gpuFence(), "echo $$ > "+hosts.SHQuote(pidFile)+"; sleep 4; touch "+hosts.SHQuote(marker)+"; cat >/dev/null", bytes.Repeat([]byte{7}, 4<<20))
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("err=%v", err)
+	}
+	pid := readPid(t, pidFile)
+	t.Cleanup(func() { _ = syscall.Kill(pid, syscall.SIGKILL) })
+	waitDead(t, pid)
+	time.Sleep(4500 * time.Millisecond)
+	if _, err := os.Stat(marker); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("the remote kept running after cancel: %v", err)
+	}
+}
+
+func TestStreamDoesNotSignalOnceCloseHasStartedReaping(t *testing.T) {
+	h := newHarness(t, writeFakeSSH(t, fakeSSHOK), nil)
+	var after []int
+	reaping := false
+	prevSig, prevHook := signalGroup, beforeReap
+	signalGroup = func(pgid int, sig syscall.Signal) {
+		if reaping {
+			after = append(after, pgid)
+		}
+		prevSig(pgid, sig)
+	}
+	beforeReap = func(s *Stream) {
+		reaping = true
+		s.abort(errors.New("late cancel callback"))
+	}
+	t.Cleanup(func() { signalGroup, beforeReap = prevSig, prevHook })
+	s, err := h.p.Stream(context.Background(), gpuFence(), "exec sleep 30", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = s.Close()
+	if len(after) != 0 {
+		t.Fatalf("signalled group %v after Close sealed it for reaping", after)
+	}
+}
+
+func TestStreamCloseGivesUpOnAStuckReapWithinItsDeadline(t *testing.T) {
+	h := newHarness(t, writeFakeSSH(t, fakeSSHOK), func(c *Config) { c.ReapTimeout = 200 * time.Millisecond })
+	release := make(chan struct{})
+	prev := reapLeader
+	reapLeader = func(cmd *exec.Cmd) error {
+		<-release
+		return cmd.Wait()
+	}
+	t.Cleanup(func() {
+		close(release)
+		reapLeader = prev
+	})
+	s, err := h.p.Stream(context.Background(), gpuFence(), "exec sleep 30", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- s.Close() }()
+	select {
+	case err = <-done:
+	case <-time.After(3 * time.Second):
+		t.Fatal("Close waited past its deadline for a stuck reap")
+	}
+	if portKind(err) != ports.PortFailed || !strings.Contains(err.Error(), "did not exit") {
+		t.Fatalf("a stuck reap must be reported: %v", err)
+	}
+}
