@@ -95,6 +95,9 @@ crates/am-lifecycle/src/lifecycle/setup.rs|daemon,go|@rust|@default
 crates/am-lifecycle/src/lifecycle/agent_md.rs|daemon,go|@rust|@default
 crates/am-lifecycle/src/lifecycle/start.rs|daemon,go|@rust|@default
 crates/am-lifecycle/src/lifecycle/start_send.rs|daemon,go|@rust|@default
+crates/am-lifecycle/src/lifecycle/poller.rs|daemon,go|@rust|@default
+crates/am-lifecycle/src/judge.rs|daemon,go|@rust|@default
+crates/am-lifecycle/src/handoff.rs|daemon,go|@rust|@default
 crates/am-base/src/cargo_shim.rs|daemon,go|@rust|@default
 crates/am-base/src/kill_shim.rs|daemon,go|@rust|@default
 crates/am-lifecycle/src/lifecycle/agy_busy.rs|daemon,go|@rust|@default

@@ -29,10 +29,6 @@ type DeadPanes interface {
 	PaneTargetStale(ctx context.Context, pane Pane, run db.Run) bool
 }
 
-type PasteCheck interface {
-	AgyComposerIsOurs(screen, text string) bool
-}
-
 type AgyScreen interface {
 	BlockingDialog(screen string) (reason string, ok bool)
 }
@@ -55,16 +51,21 @@ type CodexNotices interface {
 }
 
 type Services struct {
-	Clock      ports.Clock
-	Files      ports.LocalFS
-	Host       Host
-	DeadPanes  DeadPanes
-	PasteCheck PasteCheck
-	AgyScreen  AgyScreen
-	AgyInsert  AgyInsertGate
-	Resume     ClaudeResumeMenu
-	CwdPrompt  CodexCwdPrompt
-	Notices    CodexNotices
+	Clock     ports.Clock
+	Files     ports.LocalFS
+	Host      Host
+	DeadPanes DeadPanes
+	AgyScreen AgyScreen
+	AgyInsert AgyInsertGate
+	Resume    ClaudeResumeMenu
+	CwdPrompt CodexCwdPrompt
+	Notices   CodexNotices
+	Marker    PaneMarker
+	Guard     PromptGuard
+	AgyState  AgyInsertState
+	Late      LateProof
+	History   CodexHistory
+	Store     *db.CoreStore
 }
 
 func (s Services) recognizers() Recognizers {

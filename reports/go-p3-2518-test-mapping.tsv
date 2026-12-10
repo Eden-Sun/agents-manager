@@ -1,0 +1,20 @@
+rust_file	rust_item	status	go_test	note
+crates/am-lifecycle/src/judge.rs	settle_interrupted	ported	TestSettleInterruptedSQLMatchesRustVerbatim、TestJudgeSettleStepClosesPendingRows	復原步驟 order 40
+crates/am-lifecycle/src/lifecycle/poller.rs	turn_echo_texts	ported	TestEchoSQLMatchesRustVerbatim、TestTurnEchoTextsReadsPromptAndUserMessages	poller／stuckturns／stop 共用 Base.TurnEchoTexts
+crates/am-base/src/db.rs	turn_user_messages_with_attachments	ported	TestEchoSQLMatchesRustVerbatim	
+crates/am-lifecycle/src/handoff.rs	refuse	ported	TestRefuseHandedOffTextMatchesRust、TestRefuseHandedOffNamesTheOwner	訊息逐字
+crates/am-lifecycle/src/lifecycle/dead_panes.rs	pane_gone	ported	TestPaneGoneAsksHerdr	stop.Service.PaneGone
+daemon/src/serve.rs	spool scanner／stuck sweeper／bots-trash gc／late-proof／agy-images／attach／survey 迴圈	wired	TestLoopsAndRecoverySteps、TestLoopsStopWhenTheContextEnds	後四個迴圈由別領域經 Peers 提供
+daemon/src/serve.rs	purge_deleted_bot_dirs	wired	TestLoopsAndRecoverySteps	復原步驟 order 140
+plan §4 共同驗收 (a)	Deps 無 nil	wired	TestBuildLeavesNoDependencyNil、TestBuildRefusesAnIncompleteBase	
+plan §4 task 65／76	spool root 只收 RemoteRootFor、MaxOutput ≥256 MiB	wired	TestSpoolRootIsRemoteRootForAndOutputLimitIs256MiB、TestSpoolHostsOnlyListsConnectedRemotes	
+plan §4 task 100	relay ScreensFor 80 行 styled、拒絕 pane／source 不符	partial	TestRelayScreensForReads80StyledVisibleLinesAndRejectsAnotherPane、TestScreensForRefusesHandedOffAndDisconnectedRuns	gap: ports.HerdrPaneRead 沒有 Truncated，無法拒絕 truncated；Applier.MigrationPrompt 待 W0 合併後在 cmd 層接
+plan §4 task 116	主機換代護欄	partial	TestStartHostsRefuseAStaleGeneration	adapter 層已驗；startLocked 整條路徑待 start.HerdrClient 有 shadow 實作
+plan §4 task 91	claude LiveActivity 注入 parser	wired	TestBuildLeavesNoDependencyNil	captureByKind superseded：消費端已按 kind 分派，只有 claude 用 parser
+plan §4	RestartInProgress 與 start 的 hold 同一顆	wired	TestRestartInProgressReadsTheSameHoldsStartTakes	
+plan §4 共同驗收 (b)	adapter 穿到真實作	wired	TestSystemMessagesLandInTheShadowDB、TestStartIntentsWriteTheShadowDB、TestInboxAdaptersWriteSupervisorNotes、TestEventsReachTheSink、TestStuckHousekeepingForwardsToPeers	
+plan §4	未接線／未移植不得回成功	wired	TestUnwiredPeersFailClosedAndWiredPeersForward、TestStopTrashAttachmentsDirIsUnderTheDataDir	
+plan §4 task 64	負向快取／observation 狀態機端到端	gap	-	observed 不在 W1A 範圍（PollerObserved 只轉送 peer）；待 W0 合併後在 cmd 層測
+plan §4 task 49	Unwatch 後 watcher 寫入前查 ctx.Err()	gap	-	WatchPane／UnwatchPane 由 peer 提供；待 W0 合併後在 cmd 層測
+crates/am-base/src/bot_trash.rs	move_in／gc_once	gap	-	Go 未移植；StopTrash 回 ErrNotPorted
+crates/am-lifecycle/src/lifecycle/setup.rs	codex／grok／agy hook 安裝、遠端 kill guard	gap	-	Go 未移植；回 ErrNotPorted，guard 腳本 fail-closed（exit 2）
