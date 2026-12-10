@@ -13,7 +13,6 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/prompt"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/queue"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/setup"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/spoolreplay"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/start"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/stop"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/stuckturns"
@@ -98,10 +97,10 @@ type Peers struct {
 	StartPreflight    func() start.Preflight
 
 	StopAPIBots   func() stop.APIBots
-	HookProcessor func() spoolreplay.Processor
+	Idle          func() IdleObserver
+	MainSession   func() string
 	WakeHookInbox func()
 
-	LateProofLoop   func(ctx context.Context)
 	AgyImagesLoop   func(ctx context.Context)
 	AttachSweepLoop func(ctx context.Context)
 	SurveyLoop      func(ctx context.Context)

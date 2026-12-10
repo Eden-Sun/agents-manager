@@ -10,7 +10,6 @@ import (
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/appstate"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/eventbus"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hostauth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/intents"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/lcaux"
@@ -36,6 +35,7 @@ type env struct {
 	host  *portstest.FakeHost
 	tasks *appstate.Background
 	b     *Base
+	auth  *hostauth.Manager
 	ro    *sql.DB
 }
 
@@ -85,11 +85,11 @@ func newEnv(t *testing.T) *env {
 	host.HostRuntime.SetConnected(*fence, "s", true)
 	host.HostRuntime.SetRunSession("r", "s")
 	b := &Base{
-		RT: rt, Store: store, State: appstate.New("boot-1"), Bus: eventbus.NewBus(), TurnBus: eventbus.NewTurnBus(),
+		RT: rt, Store: store, State: appstate.New("boot-1"),
 		Auth: auth, Holds: intents.NewHolds(), Intents: &intents.Store{Core: store, Inbox: intents.SupervisorInbox{}},
 		DataDir: data, Instance: "shadow", LocalSession: "s", Counts: lcaux.NewBackgroundCounts(rt.Clock), Peers: &Peers{},
 	}
-	return &env{t: t, ctx: context.Background(), raw: raw, host: host, tasks: tasks, b: b, ro: ro}
+	return &env{auth: auth, t: t, ctx: context.Background(), raw: raw, host: host, tasks: tasks, b: b, ro: ro}
 }
 
 func (e *env) scalar(q string, args ...any) string {
@@ -103,7 +103,12 @@ func (e *env) scalar(q string, args ...any) string {
 
 func (e *env) run() db.Run {
 	e.t.Helper()
-	run, err := PollerState{B: e.b}.Run(e.ctx, "r")
+	var run *db.Run
+	err := e.b.Store.Read(func(q db.CoreConn) error {
+		var err error
+		run, err = db.Fetch[db.Run](e.ctx, q, "r")
+		return err
+	})
 	if err != nil || run == nil {
 		e.t.Fatalf("run: %v", err)
 	}
