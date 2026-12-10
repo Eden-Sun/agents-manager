@@ -55,6 +55,9 @@ type ConfigWriter interface {
 	CreateProject(ctx context.Context, p NewProjectCfg) error
 	PatchProject(ctx context.Context, projectID string, p ProjectPatch) error
 	RestoreProjectPath(ctx context.Context, projectID string, r Relocation) error
+	DeleteProject(ctx context.Context, projectID string, held map[string]bool) error
+	DeleteBot(ctx context.Context, botID string) error
+	BotEntryJSON(ctx context.Context, projectID, botID string) *string
 }
 
 func cfgErr(err error) *ports.LcError {
@@ -81,6 +84,18 @@ func projectionErr(err error) *ports.LcError {
 			"bots":           nonNilStrings(r.Bots),
 			"projects":       nonNilStrings(r.Projects),
 		})
+	}
+	return cfgErr(err)
+}
+
+func deleteErr(err error) *ports.LcError {
+	var n *NotInConfig
+	if errors.As(err, &n) {
+		return conflict("not_in_config", map[string]any{"message": n.Message})
+	}
+	var r *DeleteRefused
+	if errors.As(err, &r) {
+		return conflict("delete_refused", map[string]any{"message": r.Message})
 	}
 	return cfgErr(err)
 }

@@ -11,6 +11,9 @@ handler 在 `godaemon/internal/api/core`：驗證、身分判斷、錯誤對應�
 | `CreateProject(ctx, NewProjectCfg{ID,Path,Label,Host})` | `create_project` 的 `update_and_project` 閉包 | 已有同 path（＋host）的專案 → 回 `ErrDuplicateProject`；否則 push `ProjectCfg{mode:"parent_child", specialist_dispatch:true, …}` 並投影 |
 | `PatchProject(ctx, id, ProjectPatch)` | `patch_project` 的閉包 | 找不到 id → `ErrNoProject`。欄位 nil＝不改；`HandedOffTo`／`Deputy` 是雙層指標：外層 nil 不改、內層 nil 清除；`RolePolicy` 整份取代；`Relocate` 非 nil 時把 path 改成 `Relocate.New` |
 | `RestoreProjectPath(ctx, id, Relocation)` | relocate DB 改寫失敗後的回寫 | 把 path 改回 `Relocation.Old` |
+| `DeleteProject(ctx, id, held map[string]bool)` | `delete_from_config(DeleteTarget::Project{id, held})` | 移除專案條目並投影；`held`＝handler 已持鎖的 bot id，閘門只放行這些列消失。不在 config → `*NotInConfig`；授權外還有列會不見 → `*DeleteRefused` |
+| `DeleteBot(ctx, id)` | `delete_from_config(DeleteTarget::Bot(id))` | 同上，單顆 bot |
+| `BotEntryJSON(ctx, projectID, botID) *string` | `bot_restore_cfg::snapshot` | 刪除前該 bot 在 config 的條目序列化成 JSON（找不到回 nil）；handler 寫進 `bots.deleted_cfg_json` |
 
 錯誤型別（handler 依此對應 HTTP，地基單照回傳即可）：
 
@@ -20,7 +23,7 @@ handler 在 `godaemon/internal/api/core`：驗證、身分判斷、錯誤對應�
 - `*NotInConfig`、`*DeleteRefused`：段三刪除用（見下）。
 - 其他 error → 502 upstream。
 
-後續段會在 `ConfigWriter` 追加（同一介面，簽名會在各段 commit 定下並更新本檔）：刪專案／刪 bot（`delete_from_config`）、建 bot、改 bot。
+後續段會在 `ConfigWriter` 追加（同一介面，簽名會在各段 commit 定下並更新本檔）：建 bot、改 bot。
 
 ## 其他小介面（`deps.go`）——接線單或各自擁有者實作
 
@@ -32,7 +35,14 @@ handler 在 `godaemon/internal/api/core`：驗證、身分判斷、錯誤對應�
 | `DeputyValidator.ValidateTarget` | `deputy::validate_target` | 已有 `relay.Deps.ValidateTarget` 可包 |
 | `ProjectHooks.DetectGitHub/WithdrawDisabledSpecialists/ReconcileHost` | 專案後續動作 | 失敗只記 log |
 | `Runtime.ExpertGate(host) sync.Locker` | `expert_host_gate` | 改 mode 時持有 |
-| `Runtime.Detach(fn)` | `api::detach` | 刪除收尾不受 client 斷線影響 |
+| `Runtime.Locks ports.BotLock` | `app.bot_lock` | 已有實作（appstate BotLocks） |
+| `DeleteGuards.GuardBotDelete/GuardProjectDelete(ctx, id, confirm *string)` | `supervisor_owned::guard_*_delete` | 含 ops alert 與 409 `supervisor_owned` |
+| `DeleteIntents.Begin/Abandon/Complete/SpawnRetry` | `delete_intents` | `Begin` 失敗回 502 `cannot record the {kind} intent: …` |
+| `DeleteLifecycle.StopBotLocked/MarkRunExited/PurgeBotDir` | `lifecycle::stop_bot_locked`、`mark_run_exited`、`purge_bot_dir` | 包 `lifecycle/stop`、`lifecycle/queue` 既有 Service |
+| `DeleteCleanup.ScheduleRetentionAfterDelete/SweepSchedules/ClearDrafts/RevokeBotShare/RevokeProjectShares` | `api_bot`、`schedules::base::spawn_sweep`、`drafts::clear_keys`、`share::revoke_*` | |
+| `Runtime.Caller func(*http.Request) string` | `config_audit::http_caller` | 沒注入＝`"-"`；寫進 intent 的 `requested_by` |
+
+`api::detach` 不用介面：handler 內以 `context.WithoutCancel`＋goroutine 跑收尾，client 斷線也跑完。
 
 ## 已知 Rust 行為（照搬）
 
