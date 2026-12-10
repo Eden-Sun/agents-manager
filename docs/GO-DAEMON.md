@@ -2006,7 +2006,7 @@ Rust `daemon/src/lifecycle_tests/hookrecv/` 共 80 條：已轉譯 62、近似 7
 #### explicit retire 的 retention 證明：批次與逾時（#2514 核對）
 
 - 批次與上限與 Rust 相同：每頁 `LIMIT 64`、以 `turn_id` 游標續讀、第 4097 筆回 `api_retention_evidence_bound`（`RetentionProve` 對 `retention.rs::prove_body`）。
-- 逾時不同：Rust 的 `begin_write` 交易沒有時間上限；Go 的 `CoreStore.Write` 有 2 秒預算（`db.writeTxBudget`）。實測 4096 筆收據（含對應 turn／message）的整個 retire（證明＋刪除＋commit）在本機非 race 建置約 0.14 秒；`-race` 下會超過，所以 `TestFreshReceiptEvidenceBoundIsEnforcedForExactTarget` 用 `db.WithWriteTxBudget` 放寬。
+- 逾時：Rust 的 `begin_write` 交易沒有時間上限。Go 的寫入交易預算掛在每個 DB 的寫入通道上，預設 2 秒（`db.writeTxBudget`），`db.SetWriteTxBudget(db, d)` 可改，`d<=0` 不設上限（與 Rust 相同）；`db.WithWriteTxBudget(ctx, d)` 仍可逐次覆寫。預設保留 2 秒是為了 Go 與 Rust 同寫一個檔時不讓 Go 的長交易卡住 Rust（見 P2-0a 壓測）；Go 成為唯一寫入者後由接線改成 0。建置機實測 4096 筆收據（上限）的整輪 retention（證明＋刪除＋commit）：非 race 36–58 ms，`-race` 2.0–2.7 秒，所以只有 race 測試要用 `db.WithWriteTxBudget` 放寬。
 - 預算在證明或刪除途中用完：`RetireStorage`、解除 quarantine、session 保留，可重試（與 Rust 的 `E::Storage` 路徑相同）。
 - **待修（`apibot/runtime/retire.go`，4f 作者的檔）**：交易開不起來（`BeginTx` 逾時或失敗，`fn` 沒被呼叫）時，Go 走到 commit 失敗的 readback 分支，回 `RetireUnconfirmed` 且 **quarantine 不解除**；Rust 在 `begin_write` 失敗時 `clear_explicit_retire` 並回 `E::Storage`。修法：記下 `fn` 是否進入過，未進入就清 quarantine 回 `RetireStorage`。
 
@@ -2038,7 +2038,7 @@ Rust `daemon/src/lifecycle_tests/hookrecv/` 共 80 條：已轉譯 62、近似 7
 - `RecoverAll`＝逐頁恢復（不安裝游標、任何 unresolved／fenced 即失敗）後 `AbandonAll`：每個 run 取 guard，單一交易內驗證可放棄（無其他活 run、無 pending receipt、無已有回覆的在途 turn）、收尾 reserved attempt 與 turn、把 run 設 exited／`api_restart_abandoned`；有任何殘留回 `api_startup_unresolved`。
 - `RecoverySteps` 把上述接成 `StartupGate.Barrier` 的 `StartupSteps`；`Prune` 先看是否被未 applied 的過期 receipt 擋住（`api_startup_retention_unresolved`）。
 - `HasAPIBots`（`retention_scan.go`）是 barrier 與線上掃描共用的「有沒有 API bot」查詢（含已軟刪除），SQL 與 `startup_gate.rs`／`retention.rs` 逐字相同。`RetentionScanOnce` 對應 `retention::scan_once`：gate 未開或關機中不掃；每頁 64 筆；沒有 owner run 的候選只記延後原因；其餘依序取 bot lifecycle lock → `RetentionGuard` → 寫入交易內 `RetentionProve`＋`RetentionDeleteOn`，任一步不成立就延後、不刪。排程（誰定期呼叫）尚未接線。
-- `retention_tests.rs` 的轉譯在 `retention_test.go`（#2533，19 條；10 條等 #2523 的路由／intent／ticker 接線）。與 Rust 已知差異（寫入層共用，非掃描本身）：shadow 寫入交易有 2 秒預算，證明超時時 `RetentionProve` 回 `api_retention_storage`、本輪延後不刪（Rust 無預算；`-race` 下 4096 筆收據會撞到，測試帶 30 秒預算）；`WithWriteTx` 吞掉 rollback 錯誤，Rust `tx.rollback().await?` 會回傳（retention.rs:86、91）。延後原因的 log 在回滾前寫（Rust 在回滾後），不影響資料。
+- `retention_tests.rs` 的轉譯在 `retention_test.go`（#2533，19 條；10 條等 #2523 的路由／intent／ticker 接線）。與 Rust 已知差異（寫入層共用，非掃描本身）：shadow 寫入交易有 2 秒預算，證明超時時 `RetentionProve` 回 `api_retention_storage`、本輪延後不刪（Rust 無預算；`-race` 下 4096 筆收據會撞到，測試帶 30 秒預算）。交易內回錯時 `WithWriteTx` 會回滾，回滾失敗回 `db.ErrWriteTxRollback`（不再 `errors.Is` 交易內的錯誤，呼叫端把自己的哨兵當正常延後時也擋不掉），對應 Rust `tx.rollback().await?`（retention.rs:86、91）。延後原因的 log 在回滾前寫（Rust 在回滾後），不影響資料。
 - 生命週期 owner（`detached`）panic 時回 `unconfirmed` 並保留隔離標記，不讓整個行程崩潰（對應 Rust tokio task panic）；`own()` 在寫 finalized proof 前有 race point `api_same_run_proof_before_cas`。
 - 未移植：`startup_gate_tests` 中依賴 `App` 整機的測試（1 MiB 堆疊、fake dependencies、port 預設值），留給 spawn／wiring 段。
 
