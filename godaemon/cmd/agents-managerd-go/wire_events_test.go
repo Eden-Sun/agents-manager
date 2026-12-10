@@ -2,7 +2,9 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -15,12 +17,17 @@ import (
 	"github.com/coder/websocket"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/botstatus"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/cacheclock"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/herdr"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/hookrecv"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/lcaux"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/observed"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports/portstest"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/quota"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/routes"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/events"
 )
@@ -57,13 +64,8 @@ func TestEventPortsReachTheSharedBus(t *testing.T) {
 	if err := c.rt.TurnEvents.TurnChanged(ctx, "t1"); !errors.As(err, &pe) || pe.Kind != ports.PortUnavailable {
 		t.Fatalf("an unwired turn projection must be PortUnavailable, got %v", err)
 	}
-	var gotBot ports.BotID
 	var gotTurn ports.TurnID
-	c.events.in.BotStatus = func(_ context.Context, bot ports.BotID) error { gotBot = bot; return nil }
 	c.events.in.TurnChanged = func(_ context.Context, turn ports.TurnID) error { gotTurn = turn; return nil }
-	if err := c.rt.EventSink.BotStatusChanged(ctx, "b1"); err != nil || gotBot != "b1" {
-		t.Fatalf("bot status must reach the input wired later, got %q %v", gotBot, err)
-	}
 	if err := c.rt.TurnEvents.TurnChanged(ctx, "t1"); err != nil || gotTurn != "t1" {
 		t.Fatalf("turn change must reach the input wired later, got %q %v", gotTurn, err)
 	}
@@ -110,6 +112,12 @@ func TestEveryOpenEventInputIsListedWithItsOwner(t *testing.T) {
 	fields := reflect.TypeOf(c.events.in)
 	if got := len(c.events.openInputs()); got != fields.NumField() || got != len(pendingEventInputs) {
 		t.Fatalf("segment one wires no cross-domain input: open=%d fields=%d pending=%d", got, fields.NumField(), len(pendingEventInputs))
+	}
+	if got := openFields(c.events.status); len(got) != reflect.TypeOf(c.events.status).NumField() || len(got) != len(pendingStatusInputs) {
+		t.Fatalf("no domain hands the bot_status projection its inputs yet: open=%v pending=%d", got, len(pendingStatusInputs))
+	}
+	if c.events.project != nil {
+		t.Fatal("the bot_status projection must not exist while its inputs are open")
 	}
 	if c.events.runtime != nil {
 		t.Fatal("the status path, close handler, worker and global loop must not exist while inputs are open")
@@ -238,11 +246,184 @@ func TestWriteRoutesEmitOnTheGoBusOnlyWhenGoServesWS(t *testing.T) {
 	}
 }
 
+type statusStub struct {
+	mu         sync.Mutex
+	hit        *quota.LimitHit
+	compacting any
+}
+
+func (*statusStub) ComposerWarning(string) bool            { return false }
+func (*statusStub) AgyWaiting(*string, string, uint32) any { return nil }
+func (*statusStub) HookDetails(string) (any, any)          { return nil, nil }
+func (*statusStub) BlockedReason(string) any               { return nil }
+func (*statusStub) PromptSuggestion(string, *string) any   { return nil }
+func (*statusStub) TurnErrorKind(string) *string           { return nil }
+func (*statusStub) SendNowFlags(context.Context) (bool, bool) {
+	return false, false
+}
+func (*statusStub) WindowOpen(string) bool { return false }
+func (*statusStub) EchoOpen(string) bool   { return false }
+func (*statusStub) RetainRuns([]string)    {}
+func (s *statusStub) CompactingSince(string, time.Time) any {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.compacting
+}
+func (s *statusStub) TryLimitHitForBot(context.Context, db.Bot) (*quota.LimitHit, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.hit, nil
+}
+func (s *statusStub) set(hit *quota.LimitHit, compacting any) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.hit, s.compacting = hit, compacting
+}
+
+func wireStatusInputs(t *testing.T, c *core) (*statusStub, *portstest.FakeHostRuntime) {
+	t.Helper()
+	stub := &statusStub{}
+	hosts := portstest.NewFakeHostRuntime(portstest.NewCallLog())
+	c.events.status = statusInputs{
+		Counts:     lcaux.NewBackgroundCounts(c.rt.Clock),
+		Overlay:    stub,
+		CacheClock: cacheclock.New(stub, c.rt.Clock),
+		Flags:      stub,
+		LimitHits:  stub,
+	}
+	c.rt.HostRuntime = hosts
+	savedStatus, savedPorts := pendingStatusInputs, pendingPorts
+	pendingStatusInputs = map[string]string{}
+	pendingPorts = maps.Clone(savedPorts)
+	delete(pendingPorts, "HostRuntime")
+	t.Cleanup(func() { pendingStatusInputs, pendingPorts = savedStatus, savedPorts })
+	return stub, hosts
+}
+
+func seedRunningBot(t *testing.T, c *core) {
+	t.Helper()
+	ctx := testCtx(t)
+	err := c.store.Write(ctx, func(q db.CoreConn) error {
+		for _, stmt := range []string{
+			"INSERT INTO projects(id,path,label,host,created_at) VALUES('p1','/p','p','local','2026-10-04T00:00:00.000Z')",
+			"INSERT INTO bots(id,project_id,name,kind,args_json,autostart,inject_hooks,hook_token,created_at) VALUES('b1','p1','b1','claude','[]',0,1,'tok','2026-10-04T00:00:00.000Z')",
+			"INSERT INTO runs(id,bot_id,state,agent_status,workspace_id,pane_id,agent_name,herdr_session,agent_status_since,started_at) VALUES('r1','b1','running','idle','w1','p1','agent','am','2026-10-04T11:00:00.000Z','2026-10-04T10:00:00.000Z')",
+		} {
+			if _, err := q.ExecContext(ctx, stmt); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func botStatuses(t *testing.T, c *core) []map[string]any {
+	t.Helper()
+	backlog, _ := c.bus.Backlog(0)
+	var out []map[string]any
+	for _, ev := range backlog {
+		if ev.Kind != botstatus.Kind {
+			continue
+		}
+		var payload map[string]any
+		if err := json.Unmarshal(ev.Data(), &payload); err != nil {
+			t.Fatal(err)
+		}
+		out = append(out, payload)
+	}
+	return out
+}
+
+func TestBotStatusProjectionIsBuiltFromTheInstancesOtherDomainsHandIn(t *testing.T) {
+	c := shadowCore(t, nil)
+	ctx := testCtx(t)
+	seedRunningBot(t, c)
+	stub, hosts := wireStatusInputs(t, c)
+
+	hits := c.events.status.LimitHits
+	c.events.status.LimitHits = nil
+	if err := wireEvents(c); err != nil || c.events.project != nil {
+		t.Fatalf("one open input must keep the projection unbuilt, got %v %v", c.events.project, err)
+	}
+	c.events.status.LimitHits = hits
+	c.rt.HostRuntime = nil
+	if err := wireEvents(c); err != nil || c.events.project != nil {
+		t.Fatalf("the projection needs the host runtime port too, got %v %v", c.events.project, err)
+	}
+	var pe *ports.PortError
+	if err := c.rt.EventSink.BotStatusChanged(ctx, "b1"); !errors.As(err, &pe) || pe.Kind != ports.PortUnavailable {
+		t.Fatalf("an unbuilt projection must be PortUnavailable, got %v", err)
+	}
+	c.rt.HostRuntime = hosts
+	if err := wireEvents(c); err != nil || c.events.project == nil {
+		t.Fatalf("every input wired must build the projection, got %v %v", c.events.project, err)
+	}
+	if err := c.validate(); err != nil {
+		t.Fatal(err)
+	}
+	if c.events.runtime != nil {
+		t.Fatal("the projection alone must not start the events runtime")
+	}
+	pendingStatusInputs["Flags"] = "someone"
+	if err := c.validate(); err == nil || !strings.Contains(err.Error(), "events.status.Flags 已接上，請把它從 pendingStatusInputs 移除") {
+		t.Fatalf("a wired projection input still listed as pending must fail validation, got %v", err)
+	}
+	delete(pendingStatusInputs, "Flags")
+	flags := c.events.status.Flags
+	c.events.status.Flags = nil
+	if err := c.validate(); err == nil || !strings.Contains(err.Error(), "events.status.Flags 是 nil，也沒登記在 pendingStatusInputs") {
+		t.Fatalf("an open projection input that nobody owns must fail validation, got %v", err)
+	}
+	c.events.status.Flags = flags
+
+	fence := ports.HostFence{HostID: "local", Generation: 1}
+	hosts.SetFence("local", fence)
+	hosts.SetBotSession("local", "b1", "am")
+	hosts.SetConnected(fence, "am", true)
+	bucket, until := "fable", "2026-10-04T14:00:00.000Z"
+	stub.set(&quota.LimitHit{Message: "Fable limit", Until: &until, Bucket: &bucket}, "2026-10-04T11:05:00.000Z")
+	c.events.status.Counts.Record("r1", 0)
+	if err := c.rt.EventSink.BotStatusChanged(ctx, "b1"); err != nil {
+		t.Fatal(err)
+	}
+	stub.set(nil, nil)
+	c.events.status.Counts.Record("r1", 2)
+	hosts.SetConnected(fence, "am", false)
+	if err := c.rt.EventSink.BotStatusChanged(ctx, "b1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.rt.EventSink.BotStatusChanged(ctx, "nobody"); err != nil {
+		t.Fatalf("a bot that is gone is not an error, got %v", err)
+	}
+
+	got := botStatuses(t, c)
+	if len(got) != 2 {
+		t.Fatalf("two emissions for b1 and none for a missing bot, got %d: %v", len(got), got)
+	}
+	run := func(p map[string]any) map[string]any { r, _ := p["run"].(map[string]any); return r }
+	wantHit := map[string]any{"bucket": "fable", "message": "Fable limit", "until": until}
+	first, second := got[0], got[1]
+	if first["bot_id"] != "b1" || first["host"] != "local" || first["connected"] != true || !reflect.DeepEqual(first["limit_hit"], wantHit) {
+		t.Fatalf("first bot_status = %v", first)
+	}
+	if r := run(first); r == nil || r["id"] != "r1" || r["background_jobs"] != float64(0) || r["compacting_since"] != "2026-10-04T11:05:00.000Z" {
+		t.Fatalf("a known zero and the compacting tracker must reach run, got %v", r)
+	}
+	if second["connected"] != false || second["limit_hit"] != nil {
+		t.Fatalf("the projection must read the live instances every time, got %v", second)
+	}
+	if r := run(second); r == nil || r["background_jobs"] != float64(2) || r["compacting_since"] != nil {
+		t.Fatalf("later writes to the shared counts and tracker must show up, got %v", r)
+	}
+}
+
 type eventsStub struct {
-	mu          sync.Mutex
-	statusErr   error
-	statusSeen  chan struct{}
-	botStatuses []ports.BotID
+	mu         sync.Mutex
+	statusErr  error
+	statusSeen chan struct{}
 }
 
 func (*eventsStub) Client(context.Context, string, string) (events.Client, bool) { return nil, false }
@@ -290,18 +471,22 @@ func (*eventsStub) SessionForRun(context.Context, string) (string, bool)        
 
 func wireEveryEventInput(t *testing.T, c *core) *eventsStub {
 	t.Helper()
+	wireStatusInputs(t, c)
+	stub := fillEventInputs(t, c)
+	if err := wireEvents(c); err != nil {
+		t.Fatal(err)
+	}
+	return stub
+}
+
+func fillEventInputs(t *testing.T, c *core) *eventsStub {
+	t.Helper()
 	stub := &eventsStub{statusSeen: make(chan struct{})}
 	in := reflect.ValueOf(&c.events.in).Elem()
 	for i := 0; i < in.NumField(); i++ {
 		if f := in.Field(i); f.Kind() == reflect.Interface {
 			f.Set(reflect.ValueOf(stub))
 		}
-	}
-	c.events.in.BotStatus = func(_ context.Context, bot ports.BotID) error {
-		stub.mu.Lock()
-		defer stub.mu.Unlock()
-		stub.botStatuses = append(stub.botStatuses, bot)
-		return nil
 	}
 	c.events.in.TurnChanged = func(context.Context, ports.TurnID) error { return nil }
 	c.events.in.MainSession = func() string { return "main" }
@@ -319,14 +504,33 @@ func wireEveryEventInput(t *testing.T, c *core) *eventsStub {
 	if open := c.events.openInputs(); len(open) != 0 {
 		t.Fatalf("the test stub must cover every input, still open: %v", open)
 	}
+	return stub
+}
+
+func TestEventsRuntimeWaitsForTheBotStatusProjection(t *testing.T) {
+	c := shadowCore(t, nil)
+	fillEventInputs(t, c)
 	if err := wireEvents(c); err != nil {
 		t.Fatal(err)
 	}
-	return stub
+	if c.events.runtime != nil || len(c.loops) != 0 {
+		t.Fatalf("a status path that cannot project bot_status must not start: runtime=%v loops=%d", c.events.runtime, len(c.loops))
+	}
+	if err := c.validate(); err != nil {
+		t.Fatal(err)
+	}
+	wireStatusInputs(t, c)
+	if err := wireEvents(c); err != nil {
+		t.Fatal(err)
+	}
+	if c.events.runtime == nil || len(c.loops) != 3 {
+		t.Fatalf("the runtime must follow once the projection exists: runtime=%v loops=%d", c.events.runtime, len(c.loops))
+	}
 }
 
 func TestEventsRuntimeIsBuiltOnceEveryInputIsWired(t *testing.T) {
 	c := shadowCore(t, func(o *options) { o.shadowRun = true })
+	seedRunningBot(t, c)
 	stub := wireEveryEventInput(t, c)
 	rt := c.events.runtime
 	if rt == nil || rt.status == nil || rt.closer == nil || rt.global == nil || rt.worker == nil || rt.statusLines == nil {
@@ -350,11 +554,11 @@ func TestEventsRuntimeIsBuiltOnceEveryInputIsWired(t *testing.T) {
 	projectChanges{c}.ProjectChanged(ctx)
 	botStatusEmitter{c}.EmitBotStatus(ctx, "b1")
 	backlog, _ := c.bus.Backlog(0)
-	if len(backlog) != 1 || backlog[0].Kind != "project_changed" {
+	if len(backlog) != 2 || backlog[0].Kind != "project_changed" {
 		t.Fatalf("a cleared workspace binding must announce project_changed on the shared bus, got %+v", backlog)
 	}
-	if !reflect.DeepEqual(stub.botStatuses, []ports.BotID{"b1"}) {
-		t.Fatalf("status path must emit bot status through the sink, got %v", stub.botStatuses)
+	if got := botStatuses(t, c); len(got) != 1 || got[0]["bot_id"] != "b1" {
+		t.Fatalf("status path must emit bot status through the projection, got %v", got)
 	}
 
 	c.start(context.Background())
