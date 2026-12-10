@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/relay/expertcluster"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/relaypolicy"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -81,6 +83,33 @@ type fakes struct {
 	relays    []prompt.RelaySrc
 	tz        string
 	recheck   RecheckResult
+	clusters  []expertcluster.Cluster
+	scope     *expertcluster.Scope
+	reconcile func()
+}
+
+func (f *fakes) RedirectedOpen(context.Context, string, string) (bool, error) { return false, nil }
+func (f *fakes) Acting(context.Context, string) bool                          { return false }
+func (f *fakes) SessionForHost(context.Context, string) (string, bool)        { return "test", true }
+func (f *fakes) ReconcileHostThrottled(_ context.Context, host string) (bool, error) {
+	f.calls = append(f.calls, "reconcile:"+host)
+	if f.reconcile != nil {
+		f.reconcile()
+	}
+	return true, nil
+}
+func (f *fakes) SenderScope(context.Context, db.Bot) (*expertcluster.Scope, error) {
+	return f.scope, nil
+}
+func (f *fakes) ProjectClusters(context.Context, string) ([]expertcluster.Cluster, error) {
+	return f.clusters, nil
+}
+func (f *fakes) ProjectExecutors(context.Context, string) ([]expertcluster.Member, error) {
+	var out []expertcluster.Member
+	for _, c := range f.clusters {
+		out = append(out, c.Members...)
+	}
+	return out, nil
 }
 
 func (f *fakes) Recheck(ctx context.Context, bot string) (RecheckResult, error) {
@@ -244,7 +273,8 @@ func newEnvWith(t *testing.T, liveSeed string) *env {
 	t.Cleanup(deps.Reset)
 	store := openShadow(t)
 	f := &fakes{stopped: true}
-	if err := Configure(Runtime{Store: store, Stop: f, Queued: f, Withdraw: f, Abandon: f, Prompt: f, Starting: f, Drafts: f, Typist: f, Draft: f, Inbox: hookinbox.Inbox{DB: store, Clock: portstest.NewFakeClock(1_700_000_000_000)}, Hooks: f, Agents: f, Recheck: f}); err != nil {
+	if err := Configure(Runtime{Store: store, Stop: f, Queued: f, Withdraw: f, Abandon: f, Prompt: f, Starting: f, Drafts: f, Typist: f, Draft: f, Inbox: hookinbox.Inbox{DB: store, Clock: portstest.NewFakeClock(1_700_000_000_000)}, Hooks: f, Agents: f, Recheck: f,
+		Relay: relaypolicy.Policy{Store: store, Deputy: f}, Cluster: f, Sessions: f, Reconcile: f}); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(reset)

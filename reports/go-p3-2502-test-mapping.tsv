@@ -93,3 +93,13 @@ daemon/src/api.rs	recheck_status（路由）	TestRecheckStatusAnswersTheRunnersR
 daemon/src/bot_scope_matrix.rs	POST /api/bots/{id}/recheck-status UserOrAgm	TestRecheckStatusIsForTheUserAndAGMOnly	
 （Go 新增）		TestRecheckStatusErrorsKeepTheirRustShape	422 recheck_requires_terminal、404
 （Go 新增）		TestRecheckWireFieldsAreRusts	Recheck 回應欄位與 skip_serializing_if 逐字守門
+daemon/src/api/relay_result_api_tests.rs	explicit_bot_id_resolves_across_hosts_without_running_target	TestExplicitBotIDResolvesAcrossHostsWithoutRunningTarget	另驗 relay_self、已刪目標 404
+daemon/src/api/relay_result_api_tests.rs	stopped_project_member_names_resolve_and_duplicates_are_ambiguous	TestStoppedProjectMemberNamesResolve＋TestAgentNameOnTwoHostsIsAmbiguous	shadow store 不允許 DROP INDEX，同名歧義改以跨主機同 agent 名驗
+daemon/src/api/relay_result_api_tests.rs	agent_name_resolves_across_hosts	TestAgentNameResolvesAcrossHosts	
+daemon/src/api/relay_result_api_tests.rs	bot_name_and_pane_id_do_not_resolve_across_hosts	TestBotNameAndPaneIDDoNotResolveAcrossHosts	
+daemon/src/api/relay_result_api_tests.rs	policy_blocked_candidate_resolves_to_403_with_reason	TestPolicyBlockedCandidateResolvesTo403WithReason	用真 relaypolicy.Policy
+daemon/src/api/relay_result_api_tests.rs	agent_name_on_two_hosts_is_ambiguous	TestAgentNameOnTwoHostsIsAmbiguous	
+daemon/src/api/relay_result_api_tests.rs	a_just_started_child_resolves_on_the_first_prompt	TestAJustStartedChildResolvesAfterAnImmediateReconcile	認領本體在 reconcile（HostReconciler 介面），這裡驗只在 child 名稱時才立即 reconcile 並重查
+daemon/src/expert_cluster.rs／daemon/src/specialist_dispatch.rs	resolve_cluster_target／resolve_auto_target 相關	TestClusterTargetsPickAnIdleMemberOrFallBackToABusyOne＋TestAutoTargetsFilterByTierAndTrack	挑人排序與額度規則在 #2532 expertcluster 已轉譯；這裡驗路由的 fallback 鏈、錯誤體與 cluster 欄位
+（Go 新增）		TestResolveNeedsABotPrincipalAndATarget	使用者 400、缺 target／重複 target 轉 Rust
+（Go 新增）		TestResolveSQLIsRustsWordForWord	三段候選 SQL 與訊息逐字守門（daemon/src/api.rs）
