@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/stop"
@@ -596,4 +597,32 @@ func (c cutCtx) Err() error {
 		return context.Canceled
 	}
 	return c.Context.Err()
+}
+
+func TestEachReadAfterTabWaitsSevenHundredMilliseconds(t *testing.T) {
+	t.Parallel()
+	e := newSuggEnv(t, suggestion)
+	e.pane.swallowTab = true
+	clock := e.s.d.Draft.Clock.(*autoClock)
+	var at ports.MonoTime
+	e.pane.afterTab = func(*draftPane) { at = clock.MonoNow() }
+	_, err := e.accept(suggestion, "c1")
+	eq(t, conflictReason(t, err), "tab_not_accepted")
+	eq(t, clock.Since(at), 1400*time.Millisecond, "two settles of 700ms after Tab")
+}
+
+func TestAnErrorAfterEnterNeverClearsTheBoxEvenWithoutATurn(t *testing.T) {
+	t.Parallel()
+	e := newSuggEnv(t, suggestion)
+	e.pane.onEnter = func() {
+		e.pane.composer = []string{suggestion}
+		exec(t, e.store_(), "DELETE FROM messages WHERE conversation_id='c'; DELETE FROM turns WHERE conversation_id='c'")
+	}
+	_, err := e.accept(suggestion, "c1")
+	if err == nil {
+		t.Fatal("the turn vanished after Enter")
+	}
+	eq(t, strings.Contains(e.keys(), "ctrl+c"), false, "Enter may have been sent: never ctrl+c："+e.keys())
+	eq(t, strings.Contains(err.Error(), "suggestion_restored"), false, "returned as is")
+	eq(t, strings.Join(e.pane.composer, "|"), suggestion, "the box is left alone")
 }
