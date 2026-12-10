@@ -858,6 +858,9 @@ Go 現況：`Host.RecordStatus` 只接線；`cache_clock` 的 agy 記錄與 `sta
 | `start.rs`：`context_lost`、`retire_context_lost`、`pending_fork`、`unsettled_fork`、`is_first_contact`、`fork_identity_note`、`native_resume_plan`、`stage_cross_identity_transcript*` | `Service.ContextLost`、`RetireContextLost`、`PendingFork`、`NativeResumePlan`、`IdentityConfigDir` | |
 | `start.rs`：`start_bot*`、`start_load_bot`、`start_session`、`start_insert_run`、`start_connect`、`start_fork_and_resume`、`start_pane_and_launch`、`reattach_taken_agent`、`start_finish`、`acquire_run_pane`、`close_pane_and_tab`、`close_tab_if_empty`、`StartPaneGuard` | `Service.StartBot`、`StartBotWith`、`StartBotLockedWith`、`ClosePaneAndTab`、`CloseTabIfEmpty`（其餘為套件內函式） | `agent.start` 重試 10 次、間隔 300+200·n ms，走 `ports.Clock` |
 | `start_send.rs`：`Starting`、`note_run_gone`、`withdraw_waiting_tx`、`withdraw_turn*`、`withdrawn_note`、`flush_if_running`、`flush_once_running` | `InProgress`、`NoteRunGone`、`WithdrawWaitingTx`、`WithdrawTurn`、`WithdrawTurnBySender`、`WithdrawnNote`、`FlushIfRunning`、`FlushOnceRunning` | |
+| `start.rs`：`restart_bot_with*`、`ensure_current_host_fence`、`busy_reason_locked`、`settle_restart_intent`、`restart_stop_and_start`、`restart_start`、`left_down_by_restart`、`resume_restart_locked`、`resume_credential_rotation_locked` | `Service.RestartBot`（4i `Lifecycle.RestartBot`）、`RestartBotWith`、`RestartBotWithHostFence`、`RestartStart`、`LeftDownByRestart`、`ResumeRestartLocked`、`ResumeCredentialRotationLocked`（4i `RestartLifecycle` 的簽名；`Locked` 由呼叫端持鎖） | restart intent TTL 15 分 |
+| `start.rs`：`restart_child_in_pane*` | `Service.RestartChildInPane`、`RestartChildInPaneWith` | ctrl+c 兩次、pane 輪詢 20 次，間隔 500 ms 走 `ports.Clock` |
+| `start_send.rs`：`prompt_starting*`、`accept_locked`、`kick`、`start_with`、`start_stopped`、`resume_after_boot`、`resume_waiting` | `PromptStarting`、`PromptStartingOrQueue`、`PromptStartingOrQueueWithShareToken`、`Kick`、`StartForWaiting`、`ResumeAfterBoot` | 讀不到主機的 bot 30 秒後重看 |
 
 SQL 逐字取自 Rust（`sql.go`），`rustsource_test.go` 以字面路徑讀 `start.rs`、`start_send.rs`、`am-base/src/db.rs` 比對。
 
@@ -868,9 +871,12 @@ SQL 逐字取自 Rust（`sql.go`），`rustsource_test.go` 以字面路徑讀 `s
 - `Hosts`：fence、`IsCurrent`、`Home`、`target_epoch`（Go 尚未移植）、`RunIfCurrent`、本機／遠端 stdout、`ExecIfCurrent`。`Routes`：bot 的 herdr session、對應的 `HerdrClient`（`*herdr.Client` 直接滿足）、連線狀態、`watch_pane_on_session`。
 - `Identities`：身份查詢、偵測、登入快取與重驗、`ensure_claude_onboarded`（Go 尚未移植）。`Preflight`：kind 安裝檢查、claude hook 預檢、pretrust、移交拒絕、`expert_host_gate`、`launch_rev`（後兩者 Go 尚未移植）。
 - `Launcher`：`start_environment`＋`start_persona`＋`start_launch_args` 前段（pane env、受限 cage、agent md、persona 檔／codex profile、herdr skill、model／overlay、`policy_rev`）整段，回 `LaunchPlan`。這些地基（`runtime_overlay`、`restricted`、`pane_env`、`injected_args`、`install_shim`）Go 尚未移植。`daemon_url_injected`、codex `instant_interrupt`、agy send-now 與 CLI 版本紀錄由本套件做。
+- `Jobs`（`background_jobs` 的 `Refresh`／`Known`）、`Intents`（restart intents 的 prepare／complete／abandon／fail，Go 尚未移植）、`Holds`（`restart_hold` 的行程內計數 hold，Go 尚未移植）、`Stopper`（`*stop.Service` 的 `StopForRestartLocked`／`StopForRestartIfIdleLocked`／`RunAlive`／`FailInFlight`／`TurnUnwritable`／`BackToRunning`）、`Exits`（`queue.Service.MarkRunExited`，回傳值由轉接層丟掉）。
+- `Child`（`client_for_run`、`dead_panes::execution_target`、子 agent 的 permission＋overlay＋`launch_model_bot`＋model 參數、adopted capture，Go 尚未移植）、`ChildSafety`（`child_reconcile_safety` 的 grace／name-taken hold，Go 尚未移植）。
+- `Prompts`（2l `prompt.Prompts` 的 `CheckSameText`／`AnswerForTurn`／`MaintenanceRefusal`／`QueueInsertError`／`PublishPromptMessage`、`prompt.Orchestrator` 的 `PromptFromAPI…`／share token 版、reply quote compose）、`Sends`（附件解析與綁定、share token、ledger ingest、agy 圖片快照、`idle_sleep_wake_locked`）。`start.Relay` 對應 2l `prompt.RelaySrc` 的欄位子集，由轉接層換算。
 - `Flags`（`[codex] instant_interrupt`、`[agy] send_now_steer`、`[claude] exclude_dynamic_system_prompt`）、`Transcripts`（本機 `transcript_stage`、`rewind::anchor`，Go 尚未移植）、`Nudges`（2l `prompt.Nudger` 的 `PriorRunEndedBusy`／`BusyBeforeRestart`／`Arm`）、`Effects`（2l `prompt.ResumeMenu.AfterStart`、`prompt.Slash.ApplyGrokStartupEffort`、codex 開機版本讀取與 notice 擷取、shim PATH 行、agy 對話複製）、`API`（api bot 原生啟動）。
 
-延後的 Rust 測試：persona／`AM_PERSONA_FILE`（屬 `Launcher`）、撞名接回後經 queue flush 與 `hookrecv` 收尾的兩條、`settle_once` 收斂（屬 `runstate.Settler`）；tab 的停止與搬移各條屬 `lifecycle/stop`。
+延後的 Rust 測試：讀 bot 失敗與讀不到主機（shadow store 執行期禁 DDL，無法製造讀錯）、停止端撤回寫不進（屬 `lifecycle/stop`）、送出只送一次（屬 queue flush）、persona／`AM_PERSONA_FILE`（屬 `Launcher`）、撞名接回後經 queue flush 與 `hookrecv` 收尾的兩條、`settle_once` 收斂（屬 `runstate.Settler`）；tab 的停止與搬移各條屬 `lifecycle/stop`。
 
 ## 行程樹與記憶體探測（`internal/memproc`，P3-1f）
 
