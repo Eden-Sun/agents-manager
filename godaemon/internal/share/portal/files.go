@@ -124,6 +124,10 @@ func (p *Portal) files(w http.ResponseWriter, r *http.Request) {
 	case ListNotFound:
 		notFound(w)
 		return
+	case ListUnavailable:
+		slog.Warn("share outbox listing unavailable", "bot", botID)
+		unavailable(w)
+		return
 	default:
 		slog.Warn("share outbox listing unavailable", "bot", botID)
 		unavailable(w)

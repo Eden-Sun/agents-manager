@@ -279,6 +279,8 @@ func (p *Portal) upload(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{"id": stored, "name": name, "size": len(data), "mime": mime})
 	case InboxFull:
 		writeJSON(w, http.StatusInsufficientStorage, map[string]any{"error": "inbox_full", "message": "上傳空間滿了"})
+	case InboxUnavailable:
+		unavailable(w)
 	default:
 		unavailable(w)
 	}
