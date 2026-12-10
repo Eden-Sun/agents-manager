@@ -89,7 +89,7 @@ func TestTheIncidentLoopStopsOnCancel(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("join")
 	}
-	if IncidentLoopName != "webpush-incident" || MainLoopName != "webpush-main" || ExtraLoopName != "webpush-extra" {
+	if IncidentLoopName != "webpush-incident" || MainLoopName != "webpush-main" || NewModelsLoopName != "webpush-new-models" || ResetCreditLoopName != "webpush-reset-credits" {
 		t.Fatal("W0 knownLoops")
 	}
 }
@@ -105,38 +105,65 @@ type countScan struct{ n atomic.Int32 }
 
 func (c *countScan) Run(context.Context) { c.n.Add(1) }
 
-func TestTheExtraLoopSetsTheInboxObserverAndRunsTheResetAndModelScansOnTheirCadences(t *testing.T) {
-	s, _, clock, _ := newTestService(t)
-	snap, scan := &countSnap{}, &countScan{}
+func TestWireExtraNotifiersSetsTheInboxObserverOnce(t *testing.T) {
+	s, _, _, _ := newTestService(t)
 	var observer supervisorinbox.InboxObserver
-	l := NewExtraLoop(s, snap, scan, "sha1", func(o supervisorinbox.InboxObserver) { observer = o })
+	WireExtraNotifiers(context.Background(), s, "sha1", func(o supervisorinbox.InboxObserver) { observer = o })
+	if observer == nil {
+		t.Fatal("wire 時掛上 inbox observer")
+	}
+	WireExtraNotifiers(context.Background(), s, "sha1", nil)
+}
+
+func runLoop(t *testing.T, run func(context.Context)) func() {
+	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
-	go func() { l.Run(ctx); close(done) }()
-	clock.BlockUntilWaiters(2)
-	if observer == nil {
-		t.Fatal("先掛上 inbox observer")
+	go func() { run(ctx); close(done) }()
+	return func() {
+		cancel()
+		select {
+		case <-done:
+		case <-time.After(5 * time.Second):
+			t.Fatal("ctx 取消後要結束")
+		}
 	}
-	clock.AdvanceWithWaiters(29*time.Second, 2)
+}
+
+func TestTheResetCreditLoopTicksAt30sThenEvery60s(t *testing.T) {
+	s, _, clock, _ := newTestService(t)
+	snap := &countSnap{}
+	stop := runLoop(t, (&ResetCreditLoop{Svc: s, Snapshot: snap}).Run)
+	clock.BlockUntilWaiters(1)
+	clock.AdvanceWithWaiters(29*time.Second, 1)
 	if snap.n.Load() != 0 {
 		t.Fatal("重置券第一拍 30 秒")
 	}
-	clock.AdvanceWithWaiters(time.Second, 2)
-	clock.AdvanceWithWaiters(60*time.Second, 2)
-	if snap.n.Load() != 2 || scan.n.Load() != 0 {
-		t.Fatal("之後每 60 秒；新模型掃描還沒到", snap.n.Load(), scan.n.Load())
+	clock.AdvanceWithWaiters(time.Second, 1)
+	clock.AdvanceWithWaiters(60*time.Second, 1)
+	if snap.n.Load() != 2 {
+		t.Fatal("之後每 60 秒", snap.n.Load())
 	}
-	clock.AdvanceWithWaiters(30*time.Second, 2)
+	stop()
+}
+
+func TestTheNewModelsLoopTicksAt120sThenEvery6h(t *testing.T) {
+	s, _, clock, _ := newTestService(t)
+	scan := &countScan{}
+	stop := runLoop(t, (&NewModelsLoop{Svc: s, Scan: scan}).Run)
+	clock.BlockUntilWaiters(1)
+	clock.AdvanceWithWaiters(119*time.Second, 1)
+	if scan.n.Load() != 0 {
+		t.Fatal("新模型掃描第一拍 120 秒")
+	}
+	clock.AdvanceWithWaiters(time.Second, 1)
+	clock.AdvanceWithWaiters(6*time.Hour-time.Second, 1)
 	if scan.n.Load() != 1 {
-		t.Fatal("新模型掃描第一拍 120 秒", scan.n.Load())
+		t.Fatal("之後每 6 小時", scan.n.Load())
 	}
-	if NewModelsScanEvery != 6*time.Hour || ResetCreditEvery != time.Minute {
-		t.Fatal("cadence")
+	clock.AdvanceWithWaiters(time.Second, 1)
+	if scan.n.Load() != 2 {
+		t.Fatal("6 小時到", scan.n.Load())
 	}
-	cancel()
-	select {
-	case <-done:
-	case <-time.After(5 * time.Second):
-		t.Fatal("兩條子迴圈都要 join")
-	}
+	stop()
 }
