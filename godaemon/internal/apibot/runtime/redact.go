@@ -222,3 +222,53 @@ func (e ResumeProofError) String() string {
 func (e ResumeProofError) GoString() string { return "runtime." + e.String() }
 
 func (e ResumeProofError) LogValue() slog.Value { return slog.StringValue(e.String()) }
+
+func (p FreshTarget) String() string {
+	return fmt.Sprintf("FreshTarget { session: %d bytes, generation: %d }", len(p.SessionID), p.Generation)
+}
+
+func (p FreshTarget) GoString() string { return "runtime." + p.String() }
+
+func (p FreshTarget) LogValue() slog.Value { return slog.StringValue(p.String()) }
+
+func (p StartMode) String() string {
+	return fmt.Sprintf("StartMode { fresh: %t, required: %t }", p.Fresh != nil, p.Required)
+}
+
+func (p StartMode) GoString() string { return "runtime." + p.String() }
+
+func (p StartMode) LogValue() slog.Value { return slog.StringValue(p.String()) }
+
+func (p StartResult) String() string {
+	return fmt.Sprintf("StartResult { run: %d bytes, resumed: %t }", len(p.RunID), p.Resumed)
+}
+
+func (p StartResult) GoString() string { return "runtime." + p.String() }
+
+func (p StartResult) LogValue() slog.Value { return slog.StringValue(p.String()) }
+
+func (e StartError) String() string {
+	return fmt.Sprintf("StartError { kind: %d, reason: %d bytes, from: %d bytes, to: %d bytes, run: %d bytes }", e.Kind, len(e.Reason), len(e.From), len(e.To), len(e.RunID))
+}
+
+func (e StartError) GoString() string { return "runtime." + e.String() }
+
+func (e StartError) LogValue() slog.Value { return slog.StringValue(e.String()) }
+
+func (n *Native) String() string { return "Native" }
+
+func (n *Native) GoString() string { return "runtime.Native" }
+
+func (n *Native) LogValue() slog.Value { return slog.StringValue("Native") }
+
+func (d NativeDeps) String() string { return "NativeDeps" }
+
+func (d NativeDeps) GoString() string { return "runtime.NativeDeps" }
+
+func (d NativeDeps) LogValue() slog.Value { return slog.StringValue("NativeDeps") }
+
+func (h NativeHooks) String() string { return "NativeHooks" }
+
+func (h NativeHooks) GoString() string { return "runtime.NativeHooks" }
+
+func (h NativeHooks) LogValue() slog.Value { return slog.StringValue("NativeHooks") }
