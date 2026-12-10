@@ -396,3 +396,13 @@ func cloneCfg(h hosts.HostCfg) hosts.HostCfg {
 	}
 	return h
 }
+
+func (m *Manager) CachedHome(host ports.HostID) (string, bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	c, ok := m.conns[host]
+	if !ok || c.retiring || c.home == "" {
+		return "", false
+	}
+	return c.home, true
+}

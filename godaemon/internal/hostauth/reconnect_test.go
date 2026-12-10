@@ -2,6 +2,7 @@ package hostauth
 
 import (
 	"context"
+	"net/netip"
 	"sync"
 	"testing"
 	"time"
@@ -110,5 +111,34 @@ func TestReconnectReturnsNoTicketSoHostChangedMustTakeAFenceFirst(t *testing.T) 
 	}
 	if !claim(t, m, *f) {
 		t.Fatal("a fresh fence after reconnect must publish")
+	}
+}
+
+func TestCachedHomeNeverProbesAndIsUnknownUntilSomeoneAsked(t *testing.T) {
+	m := New("/home/me", Hooks{})
+	m.Apply([]hosts.HostCfg{{Name: "gpu", SSH: "u@gpu", SSHPort: 22, HerdrSession: "s"}})
+	if h, ok := m.CachedHome(hosts.LocalHost); !ok || h != "/home/me" {
+		t.Fatalf("local home = %q %v", h, ok)
+	}
+	if _, ok := m.CachedHome("gpu"); ok {
+		t.Fatal("a remote home nobody asked for is unknown")
+	}
+	if _, ok := m.CachedHome("nope"); ok {
+		t.Fatal("an unknown host has no home")
+	}
+	ctx := context.Background()
+	fence, err := m.Fence(ctx, "gpu")
+	if err != nil || fence == nil {
+		t.Fatal(err)
+	}
+	if ok, err := m.RecordSession(ctx, *fence, "/home/u", netip.Addr{}); err != nil || !ok {
+		t.Fatalf("record = %v %v", ok, err)
+	}
+	if h, ok := m.CachedHome("gpu"); !ok || h != "/home/u" {
+		t.Fatalf("remote home after a probe = %q %v", h, ok)
+	}
+	m.Remove("gpu")
+	if _, ok := m.CachedHome("gpu"); ok {
+		t.Fatal("a removed host has no home")
 	}
 }
