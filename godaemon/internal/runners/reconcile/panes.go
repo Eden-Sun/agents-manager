@@ -220,12 +220,12 @@ func factsFrom(shell ports.HerdrPaneShell, dump, paneID string) (memproc.PaneFac
 		return memproc.PaneFacts{}, false
 	}
 	for _, fp := range shell.ForegroundProcesses {
-		if fp.PID == int64(pid) {
+		if fp.PID != nil && *fp.PID == int64(pid) {
 			continue
 		}
 		f.ShellOnly = false
 		if f.Foreground == nil {
-			argv := fp.Command
+			argv := fp.Command()
 			f.Foreground = &argv
 		}
 		break
