@@ -24,7 +24,7 @@ func pid(n int64) *int64 { return &n }
 func TestTTYNamesAreAcceptedOnlyAsDeviceStyleNames(t *testing.T) {
 	t.Parallel()
 	for tty, want := range map[string]bool{"ttys002": true, "pts/12": true, "?": false, "??": false, "": false, "pts/1;rm": false, "pts/1 x": false, "$(id)": false,
-		"ttyé1": false, "pts/１": false, "ｔｔｙ1": false, "tty٣": false, "a_b-c/9": true} {
+		"ttyé1": false, "pts/１": false, "ｔｔｙ1": false, "tty٣": false, "ttyΩ": false, "a_b-c/9": true} {
 		if ValidTTY(tty) != want {
 			t.Fatalf("ValidTTY(%q) = %v", tty, !want)
 		}
@@ -71,7 +71,7 @@ func TestOnlyASingleAgyForegroundProcessYieldsAPid(t *testing.T) {
 	check(nil, 0, false, "empty")
 	argv0 := "/opt/agy"
 	check([]herdr.ProcessInfo{{Argv0: &argv0, Pid: pid(7)}}, 7, true, "argv0 when argv is empty")
-	for _, name := range []string{"notagy", "/opt/xagy", "/x/agy.js", "agy.js", "agyx", "/usr/bin/agy/", "agy --x", ""} {
+	for _, name := range []string{"notagy", "/opt/xagy", "/x/agy.js", "agy.js", "agyx", "agy2", "/usr/bin/agy/", "agy --x", ""} {
 		check([]herdr.ProcessInfo{proc([]string{name}, pid(4242))}, 0, false, "argv[0] "+name)
 		other := name
 		check([]herdr.ProcessInfo{{Argv0: &other, Pid: pid(4242)}}, 0, false, "argv0 "+name)

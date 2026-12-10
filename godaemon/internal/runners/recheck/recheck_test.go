@@ -577,12 +577,12 @@ func TestRecheckRearmsOnlyTheRunAndTurnItStartedWith(t *testing.T) {
 	f.turn("in_flight", "ok", 0)
 	f.recon.pass = func() {
 		f.exec("UPDATE runs SET state='exited' WHERE id='r'")
-		f.exec("INSERT INTO runs(id,bot_id,state,agent_status,started_at) VALUES('r2','b','running','idle','t')")
+		f.exec("INSERT INTO runs(id,bot_id,state,agent_status,pane_id,terminal_id,started_at) VALUES('r2','b','running','working','p1','terminal-r','t')")
 	}
 	if _, err := f.r.Recheck(context.Background(), "b"); !isReason(err, ports.LcConflict, "recheck_target_changed") {
 		t.Fatalf("%v", err)
 	}
-	if len(f.pollers.calls()) != 0 {
+	if len(f.pollers.calls()) != 0 || f.pollers.Has("r") || f.pollers.Has("r2") {
 		t.Fatalf("another run took over, nothing is armed: %v", f.pollers.calls())
 	}
 
