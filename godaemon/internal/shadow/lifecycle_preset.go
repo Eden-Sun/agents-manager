@@ -11,8 +11,12 @@ var (
 		"hook_events.received_at", "hook_events.processed_at",
 		"turns.created_at", "turns.completed_at", "turns.started_at", "turns.updated_at",
 		"messages.created_at", "runs.transcript_baseline_at",
-		"conversations.updated_at", "quota_cache.updated_at", "quota_cache.quota_json",
-		"runs.status_json", "runs.subagent_json",
+		"conversations.updated_at", "quota_cache.updated_at",
+		"quota_cache.quota_json.updated_at", "quota_cache.quota_json.limit_hit.at", "quota_cache.quota_json.limit_hit.until",
+		"runs.status_json.agm_state_at", "runs.subagent_json.at",
+		"ws.turn_updated.turn.created_at", "ws.turn_updated.turn.completed_at", "ws.turn_updated.turn.started_at",
+		"ws.message_added.message.created_at",
+		"ws.bot_status.run.last_api_at", "ws.bot_status.run.status_json.agm_state_at", "ws.bot_status.run.subagent_json.at",
 	}
 )
 

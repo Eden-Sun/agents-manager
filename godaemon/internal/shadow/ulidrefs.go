@@ -42,11 +42,20 @@ func buildULIDRefs(ctx context.Context, initDB, expectedDB, actualDB *sql.DB, ta
 			work = append(work, t)
 		}
 	}
+	fresh := &ulidRefs{exp: map[string]string{}, act: map[string]string{}}
+	for _, t := range work {
+		for _, r := range t.exp {
+			fresh.exp[r[t.pk].String] = "<NEW>"
+		}
+		for _, r := range t.act {
+			fresh.act[r[t.pk].String] = "<NEW>"
+		}
+	}
 	refs := &ulidRefs{exp: map[string]string{}, act: map[string]string{}}
 	for pass := 0; pass < ulidRefPasses; pass++ {
 		next := &ulidRefs{exp: map[string]string{}, act: map[string]string{}}
 		for _, t := range work {
-			pairRefTable(t, refs, next, ignoreColSet, tsSet)
+			pairRefTable(t, refs, fresh, next, ignoreColSet, tsSet)
 		}
 		refs = next
 	}
@@ -97,16 +106,18 @@ func loadRefTable(ctx context.Context, initDB, expectedDB, actualDB *sql.DB, tab
 	return t, len(t.exp) > 0 && len(t.act) > 0, nil
 }
 
-func pairRefTable(t refTable, refs, next *ulidRefs, ignoreColSet, tsSet map[string]bool) {
-	sig := func(row map[string]sql.NullString, side map[string]string) string {
+func pairRefTable(t refTable, refs, fresh, next *ulidRefs, ignoreColSet, tsSet map[string]bool) {
+	sig := func(row map[string]sql.NullString, side, unpaired map[string]string) string {
 		parts := make([]string, 0, len(t.cols))
 		for _, c := range t.cols {
 			if c.Name == t.pk || isColumnIgnored(ignoreColSet, t.name, c.Name) {
 				continue
 			}
 			v := row[c.Name]
-			val := formatCell(v)
-			if ph, ok := side[val]; ok && v.Valid {
+			val := canonicalCell(formatCell(v))
+			if ph, ok := side[val]; ok && v.Valid && !strings.HasPrefix(ph, "<UNPAIRED_") {
+				val = ph
+			} else if ph, ok := unpaired[val]; ok && v.Valid {
 				val = ph
 			} else if isWriteTSWhitelisted(tsSet, t.name, c.Name) && v.Valid && isRFC3339Timestamp(v.String) {
 				val = "<TS>"
@@ -116,16 +127,16 @@ func pairRefTable(t refTable, refs, next *ulidRefs, ignoreColSet, tsSet map[stri
 		return strings.Join(parts, "|")
 	}
 	type keyed struct{ id, sig string }
-	collect := func(rows []map[string]sql.NullString, side map[string]string) []keyed {
+	collect := func(rows []map[string]sql.NullString, side, unpaired map[string]string) []keyed {
 		out := make([]keyed, 0, len(rows))
 		for _, r := range rows {
-			out = append(out, keyed{id: r[t.pk].String, sig: sig(r, side)})
+			out = append(out, keyed{id: r[t.pk].String, sig: sig(r, side, unpaired)})
 		}
 		sort.Slice(out, func(i, j int) bool { return out[i].id < out[j].id })
 		return out
 	}
-	exp := collect(t.exp, refs.exp)
-	act := collect(t.act, refs.act)
+	exp := collect(t.exp, refs.exp, fresh.exp)
+	act := collect(t.act, refs.act, fresh.act)
 	n := 0
 	assign := func(e, a string) {
 		n++
@@ -149,16 +160,21 @@ func pairRefTable(t refTable, refs, next *ulidRefs, ignoreColSet, tsSet map[stri
 			restExp = append(restExp, e)
 		}
 	}
-	j := 0
-	for _, e := range restExp {
-		for j < len(act) && usedAct[j] {
-			j++
+	var restAct []keyed
+	for j, a := range act {
+		if !usedAct[j] {
+			restAct = append(restAct, a)
 		}
-		if j == len(act) {
-			return
-		}
-		usedAct[j] = true
-		assign(e.id, act[j].id)
+	}
+	if len(restExp) == 1 && len(restAct) == 1 {
+		assign(restExp[0].id, restAct[0].id)
+		return
+	}
+	for i, e := range restExp {
+		next.exp[e.id] = fmt.Sprintf("<UNPAIRED_EXPECTED:%s:%d>", t.name, i+1)
+	}
+	for i, a := range restAct {
+		next.act[a.id] = fmt.Sprintf("<UNPAIRED_ACTUAL:%s:%d>", t.name, i+1)
 	}
 }
 
@@ -210,18 +226,40 @@ func withinSlack(exp, act string, slackMS int64) bool {
 	return math.Abs(float64(te.Sub(ta).Milliseconds())) <= float64(slackMS)
 }
 
-func cellWithinSlack(exp, act string, slackMS int64) bool {
-	if withinSlack(exp, act, slackMS) {
+func canonicalCell(v string) string {
+	if !strings.HasPrefix(v, "{") && !strings.HasPrefix(v, "[") {
+		return v
+	}
+	var parsed any
+	if json.Unmarshal([]byte(v), &parsed) != nil {
+		return v
+	}
+	out, err := json.Marshal(parsed)
+	if err != nil {
+		return v
+	}
+	return string(out)
+}
+
+func cellWithinSlack(exp, act string, slackMS int64, path string, allow map[string]bool) bool {
+	if slackMS <= 0 {
+		return false
+	}
+	if allow[strings.ToLower(path)] && withinSlack(exp, act, slackMS) {
 		return true
 	}
 	var ej, aj any
 	if json.Unmarshal([]byte(exp), &ej) != nil || json.Unmarshal([]byte(act), &aj) != nil {
 		return false
 	}
-	return jsonWithinSlack(ej, aj, slackMS)
+	switch ej.(type) {
+	case map[string]any, []any:
+		return jsonWithinSlack(ej, aj, slackMS, path, allow)
+	}
+	return false
 }
 
-func jsonWithinSlack(exp, act any, slackMS int64) bool {
+func jsonWithinSlack(exp, act any, slackMS int64, path string, allow map[string]bool) bool {
 	switch e := exp.(type) {
 	case map[string]any:
 		a, ok := act.(map[string]any)
@@ -233,15 +271,17 @@ func jsonWithinSlack(exp, act any, slackMS int64) bool {
 			if !ok {
 				return false
 			}
+			child := path + "." + k
 			es, eStr := ev.(string)
 			as, aStr := av.(string)
-			if eStr && aStr && strings.HasSuffix(k, "_json") && es != as {
-				if !cellWithinSlack(es, as, slackMS) {
+			if eStr && aStr && es != as {
+				if !(allow[strings.ToLower(child)] && withinSlack(es, as, slackMS)) &&
+					!(strings.HasSuffix(k, "_json") && cellWithinSlack(es, as, slackMS, child, allow)) {
 					return false
 				}
 				continue
 			}
-			if !jsonWithinSlack(ev, av, slackMS) {
+			if !jsonWithinSlack(ev, av, slackMS, child, allow) {
 				return false
 			}
 		}
@@ -252,14 +292,14 @@ func jsonWithinSlack(exp, act any, slackMS int64) bool {
 			return false
 		}
 		for i := range e {
-			if !jsonWithinSlack(e[i], a[i], slackMS) {
+			if !jsonWithinSlack(e[i], a[i], slackMS, path, allow) {
 				return false
 			}
 		}
 		return true
 	case string:
 		a, ok := act.(string)
-		return ok && (a == e || isRFC3339Timestamp(e) && isRFC3339Timestamp(a) && withinSlack(e, a, slackMS))
+		return ok && (a == e || allow[strings.ToLower(path)] && withinSlack(e, a, slackMS))
 	default:
 		return reflect.DeepEqual(exp, act)
 	}

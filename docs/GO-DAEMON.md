@@ -2231,7 +2231,15 @@ Rust `daemon/src/lifecycle_tests/hookrecv/` 共 80 條：已轉譯 62、近似 7
 - 樣本：`scripts/ops/shadow-record-lifecycle.py` 在沙盒裡跑 release 版 Rust daemon（`[golden] trace=true`）、真 herdr 與 stub agent，錄下 claude／codex／agy／grok 共 36 個 `POST /hook/{provider}`，另用 `herdr pane report-agent` 回報 pane 狀態，覆蓋 herdr 開 external 回合、Stop 從 transcript 補回 user prompt 的路徑；沙盒 HOME 的 transcript roots（claude projects、codex sessions、agy brain）照 CLI 順序逐步寫入，Rust 才會收 `transcript_path` 並讀檔。輸出存成純文字 `godaemon/internal/lifecycle/hookproc/testdata/shadow/hooks/{trace.jsonl,init.sql,expected.sql,transcripts.jsonl}`；`transcripts.jsonl` 每行是 `{before_hook, path, line}`，回放在第 n 個 hook 前把 `before_hook == n` 的行附加到暫存根下的 `path`，路徑換成 `/shadow-rec`，hook token 換成常數；repo 不放 sqlite 檔。
 - 回放：`TestShadowReplayOfRecordedHooks` 以 `testdb.Fresh`＋`*.sql` 組 bundle，交給 `shadow.Run`。driver 收到 `herdr_event` 時，用替身更新 `runs.agent_status`，並在轉 working 時以 `turnclose.InsertExternalTurn` 開回合（Go 的 StatusStore 與 `ExternalTurns.Begin` 未接）。hook 照 Rust `runners/hookrecv.rs::receive` 分流：StatusLine 拿 bot 鎖跑 `ProcessLocked`，其餘走 `hookinbox.Accept`→`ProcessFor`→`MarkDone`。transcript 判斷接真 `transcriptread.AllowedFor`／`LocalAllowedFor`（roots 對齊 Rust `trusted_roots_for`），中斷收尾接真 `stop.Service`，WS 走 `messages.WireMessage`／`WireTurn`，`db.SetNowFunc` 接回放時鐘。
 - 判定：殘留差異必須與 `attributedHookDiffs` 逐項相同（目前 `bot_status` ×46、`turn_progress` ×5、`quota_cache` ×1，皆為缺接線）；扣除後的 diff_rate 必須 ≤ Gate 1（5%）。原始 diff_rate 26.53%；臨時整合 W0–W1E／W8 的真接線量測與缺口清單也在收斂路徑見 `reports/go-p3-2r-checkpoint.md`。
-- 引擎選項（`internal/shadow/ulidrefs.go`）：`RemapULIDRefs` 依內容配對新 ULID，並改寫跨表與 WS payload 內的參照；`TimestampSlackMS` 讓白名單時間欄位（含 `_json` 內的 RFC3339 字串）在容許值內視為相等，用來吸收 Rust inbox 非同步處理造成的時間差。lifecycle／hook 回放一律用 `shadow.WithLifecyclePreset(RunOptions{…})` 套同一組比對選項（ULID 改寫、500ms 容許、開機背景表與事件、hook 寫入時間白名單），contract 情境 harness 與 hookproc 回放不各自列。
+- 引擎選項（`internal/shadow/ulidrefs.go`）：
+  - `RemapULIDRefs` 依內容配對新 ULID，並改寫跨表與 WS payload 內的參照。
+    - 配對簽章裡，JSON 欄位先正規化鍵序；尚未配對的新 ULID 視為萬用值，讓 turns↔hook_events 這種互相參照也配得上。
+    - 內容配不上的剩餘列，只有兩邊各剩一筆時才配對。其餘保持 missing／extra，不按位置硬配。
+  - `TimestampSlackMS` 只對 `WriteTimestampWhitelist` 列出的完整路徑放寬，用來吸收 Rust inbox 非同步處理造成的時間差。
+    - DB 寫成 `表.欄`；`_json` 欄位內寫 `表.欄.鍵路徑`，例 `runs.status_json.agm_state_at`。
+    - WS 寫 `ws.<kind>.<payload 路徑>`，例 `ws.bot_status.run.subagent_json.at`。
+    - 不在清單上的時間欄位，差距在容許值內仍算差異。
+  - 背景 WS 事件兩邊都濾掉。lifecycle／hook 回放一律用 `shadow.WithLifecyclePreset(RunOptions{…})` 套同一組比對選項（ULID 改寫、500ms 容許、開機背景表與事件、hook 寫入時間白名單），contract 情境 harness 與 hookproc 回放不各自列。
 - driver 依賴 hookproc 測試裡的 fake Host，所以留在測試內；等組裝根完成後再搬進 `internal/shadow`，並接上 `cmd/shadow-replay`。
 
 ## 分享 bot 的遠端檔案、位置、籠子與管理（P3-5d，`internal/share/admin`）
