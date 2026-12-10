@@ -24,3 +24,8 @@ external_access_tests.rs	macos_local_existing_installation_keeps_direct_and_prox
 external_access_tests.rs	a_forwarded_client_address_is_trusted_only_with_the_gateway_secret	NOT_PORTED: Go 是最外層 gateway，不收入站 X-AM-Client-Addr（internal/access 自己的測試涵蓋）
 external_access_tests.rs	a_gateway_address_is_ignored_unless_the_connection_itself_is_loopback	NOT_PORTED: 同上
 (Rust 無直接測試：external_access.rs addresses()／in_app_bundle／management_address)	-	TestAddressFilterDropsLoopbackUnspecifiedMulticastLinkLocalAndMapped+TestInAppBundleAndManagementAddress
+(Rust 無直接測試：app_ports_p4.rs RunPaneReader／StyledRunPaneReader、run_pane_client)	-	TestRunPaneReaderResolvesTheSessionLikeRunPaneClientAndFallsBackToAPlainRead
+(Rust 無直接測試：login_assist.rs foreground_pids 的 argv／argv0 比對)	-	TestForegroundPIDsMatchArgvOrArgv0ByFileNameAndKeepAMissingPIDLikeRust
+(接線驗收 a／b：W6 port 非 nil、Replay、shadow config 不碰正式檔)	-	TestHostsWiringFillsItsReplayPortsFromAShadowCopyOfTheConfig
+(接線驗收 b：adapter 打到 shadow DB 上的真實作、復原步驟 80)	-	TestHostsAdaptersReachTheRealImplementationOnTheShadowDB
+(接線驗收 c：cclass 群 off→Rust、on→Go；ConfigWriter 與 cclass 同一顆 store)	-	TestExternalAccessInShadowNeverBindsAndCclassSeesTheSameStore

@@ -98,13 +98,13 @@ func TestValidateReportsEveryKindOfHole(t *testing.T) {
 
 	c := shadowCore(t, nil)
 	c.rt.HostExec = nil
-	c.rt.DaemonConnection = connectedStub{}
+	c.rt.ConfigProjection = projectionStub{}
 	c.loops = []loop{{name: "keep-warm", run: func(context.Context) {}}, {name: "keep-warm", run: func(context.Context) {}}, {name: "made-up", run: func(context.Context) {}}}
 	err := c.validate()
 	if err == nil {
 		t.Fatal("validate must fail")
 	}
-	for _, part := range []string{"rt.HostExec 是 nil", "rt.DaemonConnection 已接上", "背景迴圈名稱重複：keep-warm", "背景迴圈 made-up 沒登記"} {
+	for _, part := range []string{"rt.HostExec 是 nil", "rt.ConfigProjection 已接上", "背景迴圈名稱重複：keep-warm", "背景迴圈 made-up 沒登記"} {
 		if !strings.Contains(err.Error(), part) {
 			t.Errorf("validate error lacks %q:\n%v", part, err)
 		}
@@ -243,10 +243,12 @@ func TestShutdownGivesUpOnStuckWorkAndClosesInOrder(t *testing.T) {
 	}
 }
 
-type connectedStub struct{}
+type projectionStub struct{}
 
-func (connectedStub) PortMode() ports.Mode  { return ports.ModeReplay }
-func (connectedStub) DaemonConnected() bool { return true }
+func (projectionStub) PortMode() ports.Mode { return ports.ModeReplay }
+func (projectionStub) UpdateAndProject(context.Context, func(map[string]any) error) error {
+	return nil
+}
 
 func pingState(c *core) string {
 	if c.conn.Ping() != nil {
