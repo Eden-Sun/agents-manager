@@ -94,3 +94,6 @@ crates/am-supervisor/src/supervisor/responder.rs	merge_into_manager_project（�
 crates/am-supervisor/src/supervisor/responder.rs	ensure_env 的 identity_for_host（ConfigEnv.IdentityConfigured）	TestAResponderSetupThatFailedHalfwayCanBeRunAgain 等（身份 cc0 寫在 config）	partial	shortcut：ConfigEnv.Shell 未接時只看 config 與內建身份，不看 tools 快取裡 shell 偵測到的身份（Rust tools::identity_for_host 會看）；協調者進 core 時由接線端給 Shell
 crates/am-supervisor/src/supervisor/setup.rs	ensure_role_bot（純函式：專案挑選順序、補 id、記號／id 找 bot、name-taken、角色欄位）	TestEnsureRoleBotPicksTheProjectInOrder、TestEnsureRoleBotCreatesAProjectAndFillsAMissingID、TestEnsureRoleBotFindsTheBotByIDOrMarkAndRefusesATakenName、TestEnsureRoleBotWritesTheRoleFields	done	Go 補（go-mutation 存活守門）
 crates/am-supervisor/src/supervisor/responder.rs	adopt_into_manager_project 的 config 改寫（MoveBotIn）	TestMoveBotIn、TestIdentityConfiguredReadsConfigShellAndFailsClosed	done	Go 補
+crates/am-base/src/identity_fence.rs	admit 持到 ensure_env 結束（#2002）	responder.TestAnIdentityDeleteWaitsUntilEnsureEnvHasFinishedWriting	done	改成拿到鎖馬上放驗紅
+crates/am-base/src/identity_fence.rs	fence 鍵 host／identity 去空白	identityfence.TestTheFenceKeyIgnoresSurroundingBlanksOnBothSides	done	拿掉任一邊 trim 驗紅
+crates/am-supervisor/src/supervisor/responder.rs	ensure_env 的 project_ids 回退到角色表記的 project id	responder.TestAResponderWhoseDataDirMovedFindsItsOldProjectByTheStoredID	done	拿掉回退驗紅

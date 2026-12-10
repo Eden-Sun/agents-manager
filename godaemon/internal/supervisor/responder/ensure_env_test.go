@@ -16,6 +16,8 @@ import (
 )
 
 type fakeProjector struct {
+	entered    chan struct{}
+	proceed    chan struct{}
 	identities map[string]bool
 	picks      []RoleBotPick
 	adopted    []string
@@ -39,6 +41,10 @@ func (f *fakeProjector) MoveBotToProject(_ context.Context, botID, _, _ string) 
 
 func (f *fakeProjector) EnsureRoleBot(_ context.Context, pick RoleBotPick) (string, string, error) {
 	f.picks = append(f.picks, pick)
+	if f.entered != nil {
+		close(f.entered)
+		<-f.proceed
+	}
 	return f.project, f.bot, f.err
 }
 
@@ -208,5 +214,35 @@ func TestEnsureEnvWaitsForAnInFlightIdentityDeleteThenReportsItMissing(t *testin
 	var lc *ports.LcError
 	if !errors.As(err, &lc) || lc.Body["reason"] != "identity_missing" || len(p.picks) != 0 {
 		t.Fatalf("身份已刪：%v picks=%d", err, len(p.picks))
+	}
+}
+
+func TestAnIdentityDeleteWaitsUntilEnsureEnvHasFinishedWriting(t *testing.T) {
+	d, p, ctx := envDeps(t)
+	p.entered, p.proceed = make(chan struct{}), make(chan struct{})
+	result := make(chan error, 1)
+	go func() {
+		_, err := EnsureEnv(ctx, d, EnvRequest{})
+		result <- err
+	}()
+	<-p.entered
+	deleted := make(chan struct{})
+	go func() {
+		identityfence.Exclusive("local", "claude", "cc0")()
+		close(deleted)
+	}()
+	select {
+	case <-deleted:
+		t.Fatal("ensure_env 寫到一半：刪除身份要等它整個做完（Rust 把 admit 持到函式結束，#2002）")
+	case <-time.After(150 * time.Millisecond):
+	}
+	close(p.proceed)
+	if err := <-result; err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-deleted:
+	case <-time.After(2 * time.Second):
+		t.Fatal("ensure_env 結束後刪除要拿得到鎖")
 	}
 }

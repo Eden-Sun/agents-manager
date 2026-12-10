@@ -63,3 +63,22 @@ func TestAnAdmittedWriterWaitsForAnInFlightDeleteAndViceVersa(t *testing.T) {
 		t.Fatal("寫入提交後刪除拿到鎖；重複釋放不出錯")
 	}
 }
+
+func TestTheFenceKeyIgnoresSurroundingBlanksOnBothSides(t *testing.T) {
+	release := Exclusive(" local ", "claude", " fence-t1 ")
+	for name, f := range map[string]func(){
+		"乾淨的鍵":    func() { Admit(localHost, "claude", sp("fence-t1"))() },
+		"空白 host": func() { Admit("", "claude", sp("fence-t1 "))() },
+		"身份前導空白":  func() { Admit("local ", "claude", sp(" fence-t1"))() },
+	} {
+		if finishes(done(f), 100*time.Millisecond) {
+			t.Fatalf("%s：\" cc1\" 與 \"cc1\" 是同一把鎖，刪除持有時要等", name)
+		}
+	}
+	release()
+	unadmit := Admit(localHost, "claude", sp(" fence-t2"))
+	if finishes(done(func() { Exclusive(" ", "claude", "fence-t2 ")() }), 100*time.Millisecond) {
+		t.Fatal("刪除端的鍵一樣去空白")
+	}
+	unadmit()
+}
