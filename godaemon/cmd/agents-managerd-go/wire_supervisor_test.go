@@ -79,7 +79,7 @@ func userHeader() http.Header {
 
 func TestSupervisorPortsAreWiredInReplayModeAndNoLongerPending(t *testing.T) {
 	c := shadowCore(t, nil)
-	if c.sup.w == nil || c.sup.turns == nil {
+	if c.sup.w == nil || c.sup.w.Loop.Turns != c.turns {
 		t.Fatalf("supervisor wiring = %+v", c.sup)
 	}
 	got := map[string]any{

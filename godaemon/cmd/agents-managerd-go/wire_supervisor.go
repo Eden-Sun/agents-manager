@@ -4,19 +4,16 @@ import (
 	"context"
 	"log/slog"
 
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/eventbus"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/supapi"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/supervisor/supwire"
 )
 
 type supervisorWiring struct {
-	w     *supwire.Wiring
-	turns *eventbus.TurnBus
+	w *supwire.Wiring
 }
 
 func wireSupervisor(c *core) error {
-	turns := eventbus.NewTurnBus()
 	w, err := supwire.Build(supwire.Config{
 		Sources:     supwire.Sources{Store: c.store, Mode: c.rt.Mode, Clock: c.rt.Clock},
 		Locks:       c.rt.BotLock,
@@ -24,7 +21,7 @@ func wireSupervisor(c *core) error {
 		Panes:       supwire.LazyPanes{Get: func() ports.RunPaneReader { return c.rt.RunPaneReader }, Mode: c.rt.Mode},
 		Herdr:       c.rt.HerdrPort,
 		HostRuntime: supwire.LazyHostRuntime{Get: func() ports.HostRuntime { return c.rt.HostRuntime }, Mode: c.rt.Mode},
-		TurnBus:     turns,
+		TurnBus:     c.turns,
 		Spawner:     c.state.Background,
 		Emit: func(kind string, payload map[string]any) {
 			if err := c.bus.Emit(context.Background(), kind, payload); err != nil {
@@ -38,7 +35,7 @@ func wireSupervisor(c *core) error {
 	if err != nil {
 		return err
 	}
-	c.sup = supervisorWiring{w: w, turns: turns}
+	c.sup = supervisorWiring{w: w}
 	w.AssignPorts(&c.rt)
 	for _, l := range w.Loops() {
 		c.loops = append(c.loops, loop{name: l.Name, restartable: l.Restartable, run: l.Run})

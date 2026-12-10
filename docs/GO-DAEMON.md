@@ -142,7 +142,7 @@ Go 入口（`server.New`）對 Rust 的 URI 解析器不收的 request target �
 - idle_sleep 四個接點由 `Wiring` 提供：`IdleSleepWakeLocked`（prompt，呼叫端已持 bot 鎖）、`IdleSleepWake`（restart／啟動，清睡眠標記）、`ObserveStatus`（events）、`RetainRuns`（s6）。intent 失敗寫入 supervisor inbox 用 `Wiring.FailureInbox()`。
 - service principal：`deps.UserBotAndService` 只用在 Rust `service_auth::allows` 表內的 supervisor 路由（`GET /api/supervisor`、`/health`、`/state`、`/maintenance/safety`、`POST /leases/{resource}/renew|release`）；表外路由仍由 `auth` 的 service scope 擋下（403 `service scope denied`），`ops-alerts` 不在表內。
 - 尚未移植、目前回「不支援」的部分（`ErrNotPorted`／`LcUnavailable`，tick 段以 warn 具名略過）：`supervisor::start_requested／stop_requested／start_manager／status_json／sanitized_state／assign／check_assignable`、`setup::ensure_env／effective_persona` 與 persona 寫回設定、`responder::notify／watchdog_tick`、`roles::coalesce_patrol`、`primary_keep_warm`、`deploy_now::behind`、`deploy_wait`（含 `deploy-wait-ticker`）、`herdr-maintenance`、`release_triage::health_probe`、`due_actions::snapshot`、`api::lamp`、全鍵 quota 快照、內嵌 persona 與 agm CLI 文字、`retire_legacy_sleep_markers`。`[supervisor]` 設定段 `config.Reader` 尚未提供，暫用與 Rust 相同的預設值（測試對照 `am-config`）。
-- turn 事件匯流排（`eventbus.TurnBus`）目前由 `wire_supervisor.go` 建立；lifecycle messages 接線時要改為 `core` 的單一實例。
+- turn 事件訂閱用 `core` 唯一的 `c.turns`（`eventbus.TurnBus`）。
 
 ## P3 事件匯流排與 `/ws`（P3-0d，`internal/eventbus`、`internal/ws`）
 
