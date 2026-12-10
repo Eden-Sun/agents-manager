@@ -111,6 +111,25 @@ func TestAnIDHeaderThatIsNotTheClaimIsAMismatch(t *testing.T) {
 	}
 }
 
+func TestAPaddedIDHeaderForTheClaimedBotPasses(t *testing.T) {
+	h := token("tok-alfa")
+	h["X-Am-Bot-Id"] = []string{" alfa "}
+	if r, lc := send(t, store(t), "alfa", h); lc != nil || r.From != "alfa" {
+		t.Fatalf("%+v %+v", r, lc)
+	}
+}
+
+func TestALookupFailureIsUpstreamAndNeverVerified(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	from := "alfa"
+	r, err := Authenticate(ctx, store(t), token("tok-alfa"), &from, "target")
+	var lc *ports.LcError
+	if r != nil || !errors.As(err, &lc) || lc.Kind != ports.LcUpstream {
+		t.Fatalf("%+v %v", r, err)
+	}
+}
+
 func TestAWrongTokenNeverRevealsWhetherTheBotExists(t *testing.T) {
 	s := store(t)
 	for _, from := range []string{"alfa", "01MNOSUCHBOTIDATALL0000000", "gone"} {
