@@ -125,7 +125,11 @@ func (e *env) agm() string {
 
 func (e *env) call(p auth.Principal, h handlerFunc, method, path, body string) (map[string]any, error) {
 	e.t.Helper()
-	r := httptest.NewRequest(method, path, strings.NewReader(body))
+	return e.callCtx(context.Background(), p, h, method, path, body)
+}
+
+func (e *env) callCtx(base context.Context, p auth.Principal, h handlerFunc, method, path, body string) (map[string]any, error) {
+	r := httptest.NewRequestWithContext(base, method, path, strings.NewReader(body))
 	if body != "" {
 		r.Header.Set("Content-Type", "application/json")
 	}
@@ -387,6 +391,7 @@ type fakeDelete struct {
 	onStop      func(botID string)
 	purgeHosts  []string
 	revoked     []string
+	payloads    []map[string]any
 }
 
 func (f *fakeDelete) log(s string) {
@@ -409,6 +414,9 @@ func (f *fakeDelete) Begin(_ context.Context, kind, subject, _ string, payload m
 		return "", f.beginErr
 	}
 	f.log("begin:" + kind + ":" + subject)
+	f.mu.Lock()
+	f.payloads = append(f.payloads, payload)
+	f.mu.Unlock()
 	return "i-" + subject, nil
 }
 
