@@ -2161,3 +2161,8 @@ redactguard：含檔案內容或檔名的型別（`RFSFrame`、`PrivateFile`、`
 - `[[identities]]` 空的 `env`／`args` 與缺鍵視為相同（寫回後比對用），否則有 identity 的檔案改 projects 會被當成需要整份重寫。
 - 接線待辦（P3-2 之後）：`OwnedSource` 由 supervisor 的 `load_owned` 與 `ops_alert` 實作；開機呼叫 `ProjectAtStartup(ctx, BulkDeleteAllowedByEnv())`；config store 要先 `SetHooks(configcheck.Hooks{…})`。
 - 已知差異：告警與 log 不帶呼叫位置；`runaux.CanonicalModel`／`config.NormalizeEffort` 取代 Rust 的同名正規化。
+
+### 段三：給其他套件用的介面
+
+- `projection.Port{Service, Mode}` 實作 `ports.ConfigProjection`（`UpdateAndProject(ctx, fn func(cfg map[string]any) error)`）：map 是 `config.Tree` 的結果，鍵名就是 TOML 鍵（`projects[i].bots[j].name`…），改完由 `config.FromTree` 轉回再走同一條 `Service.UpdateAndProject`，刪除閘與撤銷都相同。
+- `internal/api/core`（#2501）的 `ConfigWriter{CreateProject, PatchProject, RestoreProjectPath}` 是用例層介面，參數是 core 自己的型別（`NewProjectCfg`、`ProjectPatch`、`Relocation`），錯誤也是 core 自己的 `*ProjectionRefused`／`*ConfigInvalid`／`*NotInConfig`／`*DeleteRefused`。本套件不匯入 core（方向相反），接線時要一層薄轉接：三個方法各自呼叫 `Service.UpdateAndProject(ctx, func(*config.Config) error)` 改 `Projects`，再把 `*projection.ProjectionRefused`（同名欄位 `Detail`／`Bots`／`Projects`）、`*configcheck.Invalid`、`*projection.NotInConfig`、`*projection.DeleteRefused` 轉成 core 的型別；`config.ErrConfigChangedOnDisk` 兩邊是同一個值，不用轉。core 的 `cfgErr`／`projectionErr` 與本套件的 `CfgErr`／`Err` 產生相同的回應本文，擇一使用即可。
