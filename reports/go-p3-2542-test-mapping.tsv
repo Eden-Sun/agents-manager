@@ -37,3 +37,9 @@ daemon/src/api/relay_autostart_tests.rs	stopped_member_is_started_and_relay_requ
 daemon/src/api/relay_autostart_tests.rs	start_failure_is_returned_to_caller	TestAStartFailureIsReturnedToTheCaller	done	503 member_start_failed、訊息含名稱；內層錯誤字串是 Go 錯誤（Rust 為 LcError Debug），外層 Ok(Err("…")) 形狀照 Rust
 （Go 新增）		TestAStartThatOutlivesTheWaitIsATimeoutAndTheRunEndingIsAFailure	done	member_start_timeout 逐字；啟動中 run 結束回「啟動中的 run 已結束」
 （Go 新增）		TestMemberReadinessRefusesTargetsThatAreNotTopLevelExpertMembers	done	無角色／child／正在停止／非專家專案／目標與送件者不存在
+daemon/src/api/claude_api_advisor_relay_tests.rs	claude_api_advisor_total_cap_error_fails_relay_request（額度部分）	TestTheClaudeTotalCapFailsOnceSpentPassesIt	partial	cap=1、spent=1.5 判定與錯誤字串已驗；請求轉 failed 與回應在段 h
+daemon/src/api/claude_api_advisor_relay_tests.rs	claude_api_advisor_stopped_auto_starts_or_fails_request_on_start_error（字串部分）	TestStartFailuresMapToRustsStrings	partial	Refused→start_failed:<reason> 等五種對應；請求與回應在段 h。Go 的 start.APIStart 沒有 ClearedButStartUnconfirmed（只出現在 fresh 模式，relay 用 Resume）
+（Go 新增）		TestSpentCountsRecordedReservedAndUnknownAttempts	done	recorded／reserved／unknown 計入、failed 不計、預留飽和、負預留當 0
+（Go 新增）		TestTheOpenAICapUsesItsOwnProviderAndRoundedCap	done	openai 用自己的 provider 與 round 後的 cap；負值、無限、空 since 不設限；設定錯誤上拋
+（Go 新增）		TestUSDFormattingIsRusts	done	format_usd_pretty
+（Go 新增）		TestFailureStringsAreRusts	done	失敗字串逐字守門（api.rs）；spent SQL 由 db.ProviderSpentMicrousd 提供（語意同 claude_api_cap.rs，空白排版不同，未逐字守門）
