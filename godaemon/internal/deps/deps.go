@@ -25,6 +25,7 @@ const (
 	UserOnly Access = iota
 	UserAndBot
 	UserAndProxiedBot
+	SelfAuthenticated
 )
 
 var current atomic.Pointer[Deps]
@@ -132,6 +133,10 @@ func register(method, pattern, group string, write bool, a Access, h http.Handle
 		if write && !rustReady(d.Upstream, w, r) {
 			return
 		}
+		if a == SelfAuthenticated {
+			h.ServeHTTP(w, r)
+			return
+		}
 		auth.Middleware(auth.Resolver{DB: d.DB, UIToken: d.UIToken, ServiceTokens: d.ServiceTokens, FleetOperators: d.FleetOperators})(gate(a, h)).ServeHTTP(w, r)
 	}))
 }
@@ -140,7 +145,7 @@ func gate(a Access, h http.Handler) http.Handler {
 	switch a {
 	case UserAndBot:
 		return auth.Require(auth.User, auth.Bot)(h)
-	case UserOnly, UserAndProxiedBot:
+	case UserOnly, UserAndProxiedBot, SelfAuthenticated:
 		return auth.Require(auth.User)(h)
 	}
 	return auth.Require(auth.User)(h)

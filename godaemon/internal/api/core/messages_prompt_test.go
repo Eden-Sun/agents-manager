@@ -172,7 +172,7 @@ func TestTheBotKindReadMatchesTheSchema(t *testing.T) {
 	if err != nil || kind == nil || *kind != "claude-api" || role == nil || *role != "advisor" {
 		t.Fatalf("kind=%v role=%v err=%v", kind, role, err)
 	}
-	if kind, _, err := botKindRole(context.Background(), e.store, "gone"); err != nil || kind != nil {
+	if kind, _, err := botKindRole(context.Background(), e.store, "no-such"); err != nil || kind != nil {
 		t.Fatalf("missing bot: %v %v", kind, err)
 	}
 }

@@ -49,6 +49,8 @@ type Runtime struct {
 	Drafts   DraftSubmitter
 	Typist   Typist
 	Draft    DraftReader
+	Inbox    HookInbox
+	Hooks    HookSink
 }
 
 var runtime atomic.Pointer[Runtime]
@@ -57,7 +59,8 @@ var ErrMissingDeps = errors.New("api/core: missing dependency")
 
 func Configure(rt Runtime) error {
 	if rt.Store == nil || rt.Stop == nil || rt.Queued == nil || rt.Withdraw == nil || rt.Abandon == nil ||
-		rt.Prompt == nil || rt.Starting == nil || rt.Drafts == nil || rt.Typist == nil || rt.Draft == nil {
+		rt.Prompt == nil || rt.Starting == nil || rt.Drafts == nil || rt.Typist == nil || rt.Draft == nil ||
+		rt.Inbox == nil || rt.Hooks == nil {
 		return ErrMissingDeps
 	}
 	runtime.Store(&rt)
