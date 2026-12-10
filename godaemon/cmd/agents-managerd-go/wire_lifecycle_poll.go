@@ -10,8 +10,10 @@ import (
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/eventbus"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/keyfile"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/hookrecv"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/judge"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/lcaux"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/live"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/messages"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/poller"
@@ -19,6 +21,9 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/spoolreplay"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/stuckturns"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/transcript"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/turnerror"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/lowpriority"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/pendingquestion"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 )
 
@@ -33,6 +38,7 @@ type lifecyclePollWiring struct {
 	progress   *poller.Service
 	spool      *spoolreplay.Replayer
 	turns      *eventbus.TurnBus
+	alerts     *lcaux.AlertState
 	peers      *pollPeers
 }
 
@@ -63,35 +69,33 @@ type pollPeers struct {
 	deferred    func(bot ports.BotID)
 	hookWake    func()
 	judgeConfig func(ctx context.Context) judge.Config
+	judgeKey    func(ctx context.Context) string
+	alertSend   lcaux.AlertDeliveryPort
 }
 
 func (p *pollPeers) get() pollPeers {
 	p.mu.RLock()
 	defer p.mu.RUnlock()
 	return pollPeers{queue: p.queue, childDone: p.childDone, hosts: p.hosts, processor: p.processor,
-		deadPanes: p.deadPanes, deferred: p.deferred, hookWake: p.hookWake, judgeConfig: p.judgeConfig}
+		deadPanes: p.deadPanes, deferred: p.deferred, hookWake: p.hookWake, judgeConfig: p.judgeConfig, judgeKey: p.judgeKey, alertSend: p.alertSend}
 }
 
 var pollGaps = map[string]string{
-	"stuckturns.Host.LocalTranscriptAllowed":   "transcriptread.Roots 的 App 實作（Rust AppTranscriptRoots）未移植",
-	"stuckturns.Host.CodexExactReply":          "codexrollout.CodexHistoryHost 的 App 實作未接（W1A transcript／codexrollout）",
-	"stuckturns.Host.CodexHome":                "Rust lifecycle::codex_home（tools／identity 環境）未移植",
-	"stuckturns.Host.AgyHolds":                 "Rust unsent_draft::read_screen＋agy_busy::should_hold 未移植",
-	"stuckturns.Host.BeforeIdleClose":          "Rust unsent_draft::before_idle_close 未移植",
-	"stuckturns.Housekeeping.RetainRuns":       "idle_sleep::retain_runs（W3 supervisor）未接",
-	"stuckturns.Housekeeping.SweepChildAlerts": "Rust runners::child_alerts::sweep 未移植（lcaux 只有 AlertState）",
-	"poller.Effects.ClearTurnError":            "Rust turn_error::clear 未移植",
-	"poller.Effects.ObserveClaudeScreen":       "Rust low_priority::observe_screen 未移植",
-	"poller.Effects.ObserveCompaction":         "compacting.Tracker 單一實例未在 core",
-	"poller.Effects.CaptureUsageNotices":       "Rust capture_codex_usage_notices 未移植",
-	"poller.Observed":                          "observed.Tracker（W1C）未接",
-	"poller.Fallback.TryFallback":              "Rust poller::try_fallback 未移植",
-	"live.RelayHooks.DismissCompletion":        "Rust delivery::dismiss_codex_completion 未移植",
-	"judge.KeyReady":                           "judge API key 狀態（services/ai）未接",
-	"judge.QuestionPending":                    "Rust pending_question::question_pending 未移植",
-	"lifecycle_poll.domain":                    "W0 沒有 lifecycle_poll 領域與 core.lcPoll 欄位",
-	"lifecycle_poll.turnBus":                   "eventbus.TurnBus 單一實例應由 W0 放進 core",
-	"spoolreplay.Deps.Instance":                "RuntimeMeta 沒有 instance slug，先用預設實例",
+	"stuckturns.Host.LocalTranscriptAllowed": "transcriptread.Roots 的 App 實作（Rust AppTranscriptRoots）未移植",
+	"stuckturns.Host.CodexExactReply":        "codexrollout.CodexHistoryHost 的 App 實作未接（W1A transcript／codexrollout）",
+	"stuckturns.Host.CodexHome":              "Rust lifecycle::codex_home（tools／identity 環境）未移植",
+	"stuckturns.Host.AgyHolds":               "Rust unsent_draft::read_screen＋agy_busy::should_hold 未移植",
+	"stuckturns.Host.BeforeIdleClose":        "unsentdraft.Checker 已移植；Host 的 DismissCodexCompletion（go/2470c delivery.Services）併入後接上",
+	"stuckturns.Housekeeping.RetainRuns":     "idle_sleep::retain_runs（W3 supervisor）未接",
+	"poller.Effects.ObserveCompaction":       "compacting.Tracker 單一實例未在 core",
+	"poller.Effects.CaptureUsageNotices":     "poller.CaptureCodexUsageNotices 已移植；NoticeHost 的 MarkCodexLimitHit（turn_error::mark_codex_limit_hit）未移植，未接前不動回合",
+	"poller.Observed":                        "observed.Tracker（W1C）未接",
+	"poller.Fallback.TryFallback":            "poller.Fallbacker 已移植；FallbackHost（codex session refresh、transcript settle、limit mark）未齊，未接前不結案",
+	"live.RelayHooks.DismissCompletion":      "Rust delivery::dismiss_codex_completion 未移植",
+	"judge.QuestionPending.remote":           "遠端 run 的 claude_child_log::pending_tail 未移植",
+	"lifecycle_poll.domain":                  "W0 沒有 lifecycle_poll 領域與 core.lcPoll 欄位",
+	"lifecycle_poll.turnBus":                 "eventbus.TurnBus 單一實例應由 W0 放進 core",
+	"spoolreplay.Deps.Instance":              "RuntimeMeta 沒有 instance slug，先用預設實例",
 }
 
 var errPollGap = errors.New("not wired yet")
@@ -120,7 +124,7 @@ func wireLifecyclePoll(c *core) error {
 }
 
 func newLifecyclePoll(c *core) (*lifecyclePollWiring, error) {
-	w := &lifecyclePollWiring{turns: eventbus.NewTurnBus(), peers: &pollPeers{}}
+	w := &lifecyclePollWiring{turns: eventbus.NewTurnBus(), alerts: lcaux.NewAlertState(), peers: &pollPeers{}}
 	msgs, err := messages.New(messages.Deps{
 		Store: c.store, Bus: c.bus, Turns: w.turns, Status: pollStatus{c}, Hooks: pollMessageHooks{w},
 		Clock: c.rt.Clock, Tasks: c.rt.BgTasks,
@@ -144,7 +148,7 @@ func newLifecyclePoll(c *core) (*lifecyclePollWiring, error) {
 	w.relay = live.NewRelay(c.store, pollRelayHooks{c: c, w: w})
 	w.stuck = stuckturns.New(stuckturns.Deps{
 		Store: c.store, Clock: c.rt.Clock, Locks: c.rt.BotLock, Files: c.rt.LocalFS, Tasks: c.rt.BgTasks,
-		Host: pollStuckHost{c: c, w: w}, House: pollHousekeeping{w},
+		Host: pollStuckHost{c: c, w: w}, House: pollHousekeeping{c: c, w: w},
 	})
 	w.spool = spoolreplay.New(c.lifetime(), spoolreplay.Deps{
 		DB: c.store, FS: c.rt.LocalFS, Exec: c.rt.HostExec, Hosts: pollSpoolHosts{c: c, w: w}, Locks: c.rt.BotLock,
@@ -254,14 +258,25 @@ func (d pollJudgeDeps) Emit(ctx context.Context, event string, payload map[strin
 	}
 }
 
-func (d pollJudgeDeps) KeyReady(context.Context) bool {
-	pollGap("judge.KeyReady")
-	return false
+func (d pollJudgeDeps) KeyReady(ctx context.Context) bool {
+	f := d.w.peers.get().judgeKey
+	if f == nil {
+		pollPeerMissing("judge key file")
+		return false
+	}
+	_, err := keyfile.Store{Files: d.c.rt.LocalFS}.ReadKey(ctx, f(ctx))
+	return err == nil
 }
 
-func (d pollJudgeDeps) QuestionPending(context.Context, db.Bot, db.Run, string) bool {
-	pollGap("judge.QuestionPending")
-	return false
+func (d pollJudgeDeps) QuestionPending(ctx context.Context, bot db.Bot, run db.Run, tool string) bool {
+	return pendingquestion.QuestionPending(ctx, pendingquestion.Deps{
+		Store: d.c.store, Files: d.c.rt.LocalFS,
+		Allowed: pollStuckHost(d).LocalTranscriptAllowed,
+		Remote: func(context.Context, db.Bot, db.Run, string) (string, bool) {
+			pollGap("judge.QuestionPending.remote")
+			return "", false
+		},
+	}, bot, run, tool)
 }
 
 func (d pollJudgeDeps) InsertSystemMessage(ctx context.Context, conversationID, note string) error {
@@ -338,9 +353,8 @@ type pollEffects struct {
 	w *lifecyclePollWiring
 }
 
-func (e pollEffects) ClearTurnError(context.Context, ports.RunID, ports.BotID) error {
-	pollGap("poller.Effects.ClearTurnError")
-	return errPollGap
+func (e pollEffects) ClearTurnError(ctx context.Context, run ports.RunID, bot ports.BotID) error {
+	return turnerror.Clear(ctx, e.c.store, e.BotStatusChanged, run, bot)
 }
 
 func (e pollEffects) ClientFor(ctx context.Context, run db.Run) (poller.Pane, error) {
@@ -351,8 +365,8 @@ func (e pollEffects) ClientFor(ctx context.Context, run db.Run) (poller.Pane, er
 	return pollPane{c: e.c, cl: cl}, nil
 }
 
-func (e pollEffects) ObserveClaudeScreen(ports.BotID, string) {
-	pollGap("poller.Effects.ObserveClaudeScreen")
+func (e pollEffects) ObserveClaudeScreen(bot ports.BotID, text string) {
+	lowpriority.ObserveScreen(string(bot), text, e.c.rt.Clock.Now())
 }
 
 func (e pollEffects) ObserveCompaction(context.Context, ports.RunID, string) bool {
@@ -434,7 +448,7 @@ func (h pollRelayHooks) MarkRunExited(ctx context.Context, runID, reason string)
 }
 
 func (h pollRelayHooks) SweepDeadPanes(ctx context.Context) {
-	pollHousekeeping{h.w}.SweepDeadPanes(ctx)
+	pollHousekeeping(h).SweepDeadPanes(ctx)
 }
 
 func (h pollRelayHooks) PaneGone(ctx context.Context, run db.Run) bool {
@@ -611,7 +625,10 @@ func (h pollStuckHost) BeforeIdleClose(context.Context, db.Run, db.Turn) (stuckt
 	return stuckturns.Wait, errPollGap
 }
 
-type pollHousekeeping struct{ w *lifecyclePollWiring }
+type pollHousekeeping struct {
+	c *core
+	w *lifecyclePollWiring
+}
 
 func (h pollHousekeeping) SweepDeadPanes(ctx context.Context) {
 	p := h.w.peers.get()
@@ -635,8 +652,14 @@ func (h pollHousekeeping) RevokeAllOrphanedQueuedTurns(ctx context.Context) {
 	p.queue.RevokeAllOrphanedQueuedTurns(ctx)
 }
 
-func (h pollHousekeeping) SweepChildAlerts(context.Context) {
-	pollGap("stuckturns.Housekeeping.SweepChildAlerts")
+func (h pollHousekeeping) SweepChildAlerts(ctx context.Context) {
+	send := h.w.peers.get().alertSend
+	if send == nil || h.c.rt.HostRuntime == nil {
+		pollPeerMissing("child alert delivery")
+		return
+	}
+	deps := lcaux.AlertDeps{Store: h.c.store, State: h.w.alerts, Clock: h.c.rt.Clock, Herdr: h.c.rt.HerdrPort, HostRun: h.c.rt.HostRuntime, Delivery: send}
+	lcaux.SweepChildAlerts(ctx, deps, func(name string, fn func(context.Context)) { h.c.rt.BgTasks.Go(ctx, name, fn) }, lcaux.AlertRetry[:])
 }
 
 func (h pollHousekeeping) SweepChildDone(ctx context.Context) {

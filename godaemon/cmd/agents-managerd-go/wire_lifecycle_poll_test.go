@@ -2,6 +2,9 @@ package main
 
 import (
 	"context"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/lowpriority"
+	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"sync"
@@ -202,7 +205,7 @@ func TestPeersAreReachedOnlyAfterTheyAreFilledIn(t *testing.T) {
 	}
 	e.w.messages.EmitTurn(ctx, "t1")
 	pollRelayHooks{c: e.c, w: e.w}.MarkRunExited(ctx, "r", "pane gone")
-	pollHousekeeping{e.w}.RevokeAllOrphanedQueuedTurns(ctx)
+	pollHousekeeping{c: e.c, w: e.w}.RevokeAllOrphanedQueuedTurns(ctx)
 	if strings.Join(q.flushed, ",") != "b" || strings.Join(q.exited, ",") != "r:pane gone" || q.revoked != 1 {
 		t.Fatalf("queue peer calls: flushed=%v exited=%v revoked=%d", q.flushed, q.exited, q.revoked)
 	}
@@ -304,5 +307,75 @@ func TestLifecyclePollLoopsJoinOnShutdown(t *testing.T) {
 	e.c.bgWait = 30 * time.Second
 	if left := e.c.shutdown(nil); len(left) != 0 {
 		t.Fatalf("unfinished after shutdown: %v", left)
+	}
+}
+
+func TestJudgeKeyReadyReadsTheConfiguredKeyFile(t *testing.T) {
+	e := newPollEnv(t)
+	ctx := context.Background()
+	d := pollJudgeDeps{c: e.c, w: e.w}
+	path := filepath.Join(e.c.shadowRoot, "judge.key")
+	e.w.peers.mu.Lock()
+	e.w.peers.judgeKey = func(context.Context) string { return path }
+	e.w.peers.mu.Unlock()
+	if d.KeyReady(ctx) {
+		t.Fatal("a missing key file is not ready")
+	}
+	if err := os.WriteFile(path, []byte("sk-test\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if d.KeyReady(ctx) {
+		t.Fatal("a key readable by others is refused")
+	}
+	if err := os.Chmod(path, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if !d.KeyReady(ctx) {
+		t.Fatal("a private key file is ready")
+	}
+}
+
+func TestJudgeQuestionPendingNeedsAnAllowedLocalTranscript(t *testing.T) {
+	e := newPollEnv(t)
+	ctx := context.Background()
+	path := filepath.Join(e.c.shadowRoot, "t.jsonl")
+	line := `{"type":"assistant","message":{"content":[{"type":"tool_use","id":"tu1","name":"AskUserQuestion","input":{"questions":[{"question":"q"}]}}]}}`
+	if err := os.WriteFile(path, []byte(line+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	run := db.Run{TranscriptPath: &path}
+	if (pollJudgeDeps{c: e.c, w: e.w}).QuestionPending(ctx, db.Bot{ID: "b"}, run, "tu1") {
+		t.Fatal("transcript roots are not wired yet, so the question must not count as pending")
+	}
+}
+
+func TestPollEffectsClearTheTurnErrorAndReadLowPriority(t *testing.T) {
+	e := newPollEnv(t)
+	ctx := context.Background()
+	if err := e.c.store.Write(ctx, func(q db.CoreConn) error {
+		_, err := q.ExecContext(ctx, "UPDATE runs SET turn_error='api_error' WHERE id='r'")
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	fx := pollEffects{c: e.c, w: e.w}
+	if err := fx.ClearTurnError(ctx, "r", "b"); err != nil {
+		t.Fatal(err)
+	}
+	var left *string
+	if err := e.c.store.Read(func(q db.CoreConn) error {
+		rows, err := q.QueryContext(ctx, "SELECT turn_error FROM runs WHERE id='r'")
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		rows.Next()
+		return rows.Scan(&left)
+	}); err != nil || left != nil {
+		t.Fatal(left, err)
+	}
+	fx.ObserveClaudeScreen("wire-lp-bot", "Continuing now at lower priority")
+	if !lowpriority.StateOf("wire-lp-bot").Active {
+		t.Fatal("low priority reading not recorded")
 	}
 }

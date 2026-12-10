@@ -30,9 +30,9 @@ func TestMain(m *testing.M) {
 }
 
 const (
-	limit      = "You've hit your session limit · resets 5pm"
-	codexLimit = "■ You've hit your usage limit. Upgrade to Pro, or try again at Sep 19th, 2099 6:43 PM."
-	seed       = `INSERT INTO projects (id, path, label, host, created_at) VALUES ('p','/p','p','local','t');`
+	limit       = "You've hit your session limit · resets 5pm"
+	codexLimit  = "■ You've hit your usage limit. Upgrade to Pro, or try again at Sep 19th, 2099 6:43 PM."
+	projectSeed = `INSERT INTO projects (id, path, label, host, created_at) VALUES ('p','/p','p','local','t');`
 )
 
 type identities struct {
@@ -143,7 +143,7 @@ func (e *env) newQuotas() {
 
 func setup(t *testing.T) *env {
 	t.Helper()
-	store, path := testdb.ShadowStore(t, seed)
+	store, path := testdb.ShadowStore(t, projectSeed)
 	raw, err := sql.Open("sqlite", "file:"+path)
 	if err != nil {
 		t.Fatal(err)

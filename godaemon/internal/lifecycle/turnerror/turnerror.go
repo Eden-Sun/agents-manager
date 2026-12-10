@@ -21,7 +21,6 @@ const (
 	failNote        = "CLI 回報這一回合出錯"
 	sqlSetTurnError = "UPDATE runs SET turn_error = ? WHERE id = ?"
 	sqlHasAnswer    = "SELECT EXISTS(SELECT 1 FROM messages WHERE turn_id = ? AND role = 'assistant')"
-	sqlClear        = "UPDATE runs SET turn_error = NULL WHERE id = ? AND turn_error IS NOT NULL"
 	sqlLastTurn     = "SELECT id, status, client_request_id FROM turns WHERE run_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1"
 )
 

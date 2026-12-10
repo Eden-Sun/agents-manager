@@ -69,6 +69,10 @@ type Runtime struct {
 	Emit       func(kind string, payload map[string]any)
 	External   ExternalAccess
 	Due        DueRestarter
+	Shells     HostShells
+	Login      LoginAssist
+	ShellIDs   ShellIdentityDeleter
+	Promoter   Promoter
 	Now        func() time.Time
 	Sleep      func(ctx context.Context, d time.Duration) bool
 	Background context.Context

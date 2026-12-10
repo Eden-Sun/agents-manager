@@ -70,6 +70,9 @@ daemon/src/runners/app_ports_p11.rs|daemon,go|@rust|@default
 daemon/src/panes.rs|daemon,go|@rust|@default
 daemon/src/drafts.rs|daemon,go|@rust|@default
 daemon/src/shell.rs|daemon,go|@rust|@default
+daemon/src/runners/login_assist.rs|daemon,go|@rust|@default
+crates/am-base/src/login_assist.rs|daemon,go|@rust|@default
+crates/am-base/src/login_assist/*.txt|daemon,go|@rust|@default
 daemon/src/runners/restart_intents.rs|daemon,go|@rust|@default
 daemon/src/intents.rs|daemon,go|@rust|@default
 daemon/src/reconcile.rs|daemon,go|@rust|@default
@@ -113,6 +116,9 @@ crates/am-base/src/child_runtime.rs|daemon,go|@rust|@default
 crates/am-lifecycle/src/lifecycle/api_error_nudge.rs|daemon,go|@rust|@default
 crates/am-lifecycle/src/lifecycle/poller.rs|daemon,go|@rust|@default
 crates/am-lifecycle/src/handoff.rs|daemon,go|@rust|@default
+crates/am-lifecycle/src/lifecycle/limit_banner.rs|daemon,go|@rust|@default
+crates/am-lifecycle/src/lifecycle/unsent_draft.rs|daemon,go|@rust|@default
+crates/am-base/src/pending_question.rs|daemon,go|@rust|@default
 crates/am-lifecycle/src/hookrecv/*|daemon,go|@rust|@default
 crates/am-lifecycle/src/lifecycle/claude_child_log.rs|daemon,go|@rust|@default
 crates/am-lifecycle/src/lifecycle/agy_session.rs|daemon,go|@rust|@default

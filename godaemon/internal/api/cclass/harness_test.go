@@ -247,3 +247,30 @@ func strs(v any) []string {
 	}
 	return out
 }
+
+func requestFor(method, path, body string) *http.Request {
+	r := httptest.NewRequest(method, path, strings.NewReader(body))
+	if body != "" {
+		r.Header.Set("Content-Type", "application/json")
+	}
+	return r
+}
+
+func (e *env) callWithHeaders(h handlerFunc, method, path, body string) *httptest.ResponseRecorder {
+	e.t.Helper()
+	r := requestFor(method, path, body)
+	r.SetPathValue("name", "local")
+	r.SetPathValue("pane_id", "w1:p1")
+	w := httptest.NewRecorder()
+	out, err := h(r.Context(), request{Request: r, rt: e.rt, principal: auth.Principal{Kind: auth.User}})
+	if err != nil {
+		writeErr(w, err)
+		return w
+	}
+	resp := out.(response)
+	for k, v := range resp.headers {
+		w.Header().Set(k, v)
+	}
+	writeJSON(w, resp.status, resp.body)
+	return w
+}

@@ -197,3 +197,17 @@ func LastAssistantAt(jsonl string) (string, bool) {
 	}
 	return "", false
 }
+
+func LastRecordAt(jsonl string) (string, bool) {
+	lines := strings.Split(jsonl, "\n")
+	for i := len(lines) - 1; i >= 0; i-- {
+		v, ok := parseObject(strings.TrimSuffix(lines[i], "\r"))
+		if !ok {
+			continue
+		}
+		if s, ok := v["created_at"].(string); ok {
+			return s, true
+		}
+	}
+	return "", false
+}
