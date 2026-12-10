@@ -39,6 +39,7 @@ func TestIncidentAndProbeSQLMatchesTheRustStoreVerbatim(t *testing.T) {
 		"sqlResolveIncident":        sqlResolveIncident,
 		"sqlSelectOpenIncident":     sqlSelectOpenIncident,
 		"sqlOpenIncidents":          sqlOpenIncidents,
+		"sqlIncidents":              sqlIncidents,
 		"sqlAssignmentsIdleSince":   fromClause(sqlAssignmentsIdleSince),
 		"sqlAssignmentsUndelivered": fromClause(sqlAssignmentsUndelivered),
 		"sqlResponderUndelivered":   strings.ReplaceAll(fromClause(sqlResponderUndelivered), "%s", "{owner}"),

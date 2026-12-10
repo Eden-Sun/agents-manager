@@ -1697,7 +1697,7 @@ shortcut: `park_quota_blocked`、`resume_quota_blocked` 另有 `*On` 交易內�
 | `a_quota_block_parks_and_then_resumes_with_a_fresh_crid` | `TestAQuotaBlockParksThenResumesAndEachNoticeLandsOnce`（fresh crid 屬 controller，未轉譯） |
 | `parking_twice_does_not_wake_agm_twice` | `TestAQuotaBlockParksThenResumesAndEachNoticeLandsOnce` |
 | `a_decided_assignment_gets_no_stale_quota_resume_notification` | `TestASettledRowGetsNoStaleQuotaResume` |
-| `a_decided_assignment_gets_no_stale_quota_blocked_notification` | 未轉譯 |
+| `a_decided_assignment_gets_no_stale_quota_blocked_notification` | `TestADecidedAssignmentGetsNoStaleQuotaBlockedNotification`（`parity_test.go`） |
 | `a_second_decision_on_a_settled_assignment_is_refused` | `TestReviewRefusesASecondDecisionOnASettledRow` |
 | `a_follow_up_is_a_new_assignment_linked_to_the_old_one` | `TestAFollowupIsANewLinkedAssignmentAndKeepsTheNoticeness`、`TestLinkFollowupPointsTheOldRowAtItsContinuation` |
 | `a_followup_of_a_notice_is_still_a_notice` | `TestAFollowupIsANewLinkedAssignmentAndKeepsTheNoticeness`（`expects_review` 沿用） |
@@ -1737,6 +1737,23 @@ SQL 守門：`TestTheInboxQueueSQLMatchesTheRustSourceVerbatim`。
 | `a_patrol_claimed_event_that_routes_to_the_responder_is_the_patrols_when_it_runs_out_of_retries` | `TestAPatrolClaimedEventThatRoutesToTheResponderIsThePatrolsWhenItRunsOutOfRetries` |
 | `the_exhausted_probe_samples_a_bounded_batch_but_counts_them_all` | `TestTheExhaustedProbeSamplesABoundedBatchButCountsThemAll` |
 | （controller 測試間接覆蓋 `defer_conflict`、`give_up_inbox_and_notify`） | `TestDeferConflictCountsBusyRoundsAndKeepsTheFirstConflictTime`、`TestGiveUpMovesOnlyADeliveredEventAndNotifiesInTheSameTransaction`、`TestDeliveryCriticalAnywhereIsFalseOnAQuietStore` |
+
+### 列表讀取、事件清理與收尾（P3-3a-6，`internal/supervisor/store/reads.go`）
+
+| Rust（`store.rs`） | Go | 語意 |
+|---|---|---|
+| `inbox` | `store.Inbox` | 最新在前，帶 limit（`supapi.Reads.Inbox` 的實作來源） |
+| `open_inbox`、`ack_inbox`（Rust 僅測試用） | `store.OpenInbox`、`store.AckInbox` | 未 ack 的最舊在前；ack 不分角色（角色版是 `AckRole`） |
+| `prune_handled_events`、`PRUNE_HANDLED_AFTER_SECS`、`PRUNABLE_KINDS` | `store.PruneHandledEvents`、`PruneHandledAfterSecs`、`PrunableKinds` | 只刪 handled 且超過 60 天的流水帳三類；`ops_alert:daemon:host_baseline:*` 例外保留 |
+| `approvals`、`approval_by_request` | `store.Approvals`、`store.ApprovalByRequest` | |
+| `approval_decisions`、`approval_decisions_for` | `store.ApprovalDecisions`、`store.ApprovalDecisionsFor` | 回 `map[approval_id][]map[string]any`，每筆加 `at`；非 JSON 或無 `approval_id` 的列略過 |
+| `leases` | `store.Leases` | 依 resource 排序 |
+| `incidents` | `health.Incidents` | 與 `OpenIncident`／`ResolveIncident` 同套件 |
+| `decision_status` | `store.DecisionStatus` | 原本的私有函式改匯出 |
+
+已在他處的：`clear_restart_holds`（`lease.go`，P3-3d）、`defer_conflict`（P3-3a-5）、`block_stale_queue_tx`（`BlockStaleQueue`）、`delivery_critical_*_sql`（`query.go` 私有）、`assignments_idle_since`／`assignments_undelivered_since`（`health/probes.go`，只取探針欄位）、`create_approval_*` 各變體（`CreateApproval` 以 `ApprovalRequest` 欄位與 `notify` 參數涵蓋）、`resolve_incident_notifying`／`open_incident_notifying`（`health/incident_db.go`）。未移植：`migrate`（P4 schema 接手單）；Rust 僅測試用的 `insert_assignment`、`decide_approval` 以 `InsertAssignmentLinked`、`DecideApprovalFrom` 代替。
+
+SQL 守門：`TestTheReadSQLMatchesTheRustSourceVerbatim`（含兩個常數）、health 的 `sqlIncidents`。`store_tests` 全部 75 條的對照見 `reports/go-p3-3a-test-mapping.tsv`：67 條已轉、1 條部分（fresh crid 屬 controller）、7 條屬 P4 schema。
 
 
 ## P3 OpenAI Responses API 編解碼、價表與 provider（P3-4c，`internal/apibot/openai`）

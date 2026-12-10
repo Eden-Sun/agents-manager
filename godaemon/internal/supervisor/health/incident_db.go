@@ -23,6 +23,7 @@ const (
 	sqlResolveIncident    = `UPDATE supervisor_incidents SET status='resolved', resolved_at=?, last_seen_at=? WHERE id=?`
 	sqlIncidentByID       = `WHERE id=?`
 	sqlOpenIncidents      = `WHERE supervisor_id=? AND status='open' ORDER BY first_seen_at ASC`
+	sqlIncidents          = `WHERE supervisor_id=? ORDER BY first_seen_at DESC LIMIT ?`
 )
 
 type Incident struct {
@@ -169,6 +170,16 @@ func OpenIncidents(ctx context.Context, s *db.CoreStore) ([]Incident, error) {
 	var out []Incident
 	err := s.Read(func(q db.CoreConn) error {
 		rows, err := queryIncidents(ctx, q, sqlOpenIncidents, store.SupervisorID)
+		out = rows
+		return err
+	})
+	return out, err
+}
+
+func Incidents(ctx context.Context, s *db.CoreStore, limit int64) ([]Incident, error) {
+	var out []Incident
+	err := s.Read(func(q db.CoreConn) error {
+		rows, err := queryIncidents(ctx, q, sqlIncidents, store.SupervisorID, limit)
 		out = rows
 		return err
 	})

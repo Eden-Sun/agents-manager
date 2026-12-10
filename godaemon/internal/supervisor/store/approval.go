@@ -172,7 +172,7 @@ func ApprovalByID(ctx context.Context, s *db.CoreStore, id string) (*Approval, e
 	return out, err
 }
 
-func approvalByRequest(ctx context.Context, s *db.CoreStore, requestID string) (*Approval, error) {
+func ApprovalByRequest(ctx context.Context, s *db.CoreStore, requestID string) (*Approval, error) {
 	var out *Approval
 	err := s.Read(func(q db.CoreConn) error {
 		var err error
@@ -256,7 +256,7 @@ func CreateApproval(ctx context.Context, s *db.CoreStore, req ApprovalRequest, n
 	rid := trimmedNonBlank(req.RequestID)
 	reason := trimmedNonBlank(req.RequestReason)
 	if rid != nil {
-		existing, err := approvalByRequest(ctx, s, *rid)
+		existing, err := ApprovalByRequest(ctx, s, *rid)
 		if err != nil {
 			return ApprovalOutcome{}, err
 		}
@@ -376,7 +376,7 @@ func CreateApproval(ctx context.Context, s *db.CoreStore, req ApprovalRequest, n
 		if rid == nil {
 			return ApprovalOutcome{}, ins.err
 		}
-		existing, lerr := approvalByRequest(ctx, s, *rid)
+		existing, lerr := ApprovalByRequest(ctx, s, *rid)
 		if lerr != nil {
 			return ApprovalOutcome{}, lerr
 		}
