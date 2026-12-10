@@ -76,7 +76,13 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 	_, _ = w.Write(raw)
 }
 
+var errNoContent = errors.New("no content")
+
 func writeErr(w http.ResponseWriter, err error) {
+	if errors.Is(err, errNoContent) {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
 	var br *bodyRejection
 	if errors.As(err, &br) {
 		writeJSON(w, br.status, map[string]any{"error": "bad_request", "message": br.message})
