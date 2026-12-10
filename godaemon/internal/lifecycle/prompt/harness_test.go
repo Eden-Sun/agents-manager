@@ -113,6 +113,8 @@ type fakeClient struct {
 	failReads map[int]bool
 	onRead    func(n int)
 	truncated bool
+	readPane  *string
+	readSrc   *string
 	refuse    bool
 	agent     *herdr.AgentInfo
 	agentErr  error
@@ -142,7 +144,14 @@ func (c *fakeClient) PaneRead(_ context.Context, pane, source string, _ uint32) 
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.calls = append(c.calls, "pane.read")
-	return PaneRead{PaneID: pane, Source: source, Text: c.screen, Truncated: c.truncated}, nil
+	out := PaneRead{PaneID: pane, Source: source, Text: c.screen, Truncated: c.truncated}
+	if c.readPane != nil {
+		out.PaneID = *c.readPane
+	}
+	if c.readSrc != nil {
+		out.Source = *c.readSrc
+	}
+	return out, nil
 }
 
 func (c *fakeClient) ReadStyled(ctx context.Context, pane, source string, lines uint32) (string, error) {
