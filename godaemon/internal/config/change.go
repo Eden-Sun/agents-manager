@@ -44,9 +44,8 @@ func (s *Store) Undo(ctx context.Context, c Change) error {
 			return err
 		}
 		if restored {
-			old := s.cfg
 			s.cfg, s.base = c.Before, c.Base
-			s.hooks.AuditWrite(s.path, old, c.Before)
+			s.hooks.AuditWrite(s.path, c.Next, c.Before)
 			return nil
 		}
 		if disk, err = s.readDisk(ctx); err != nil {

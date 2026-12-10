@@ -124,6 +124,10 @@ func (s *Store) Update(ctx context.Context, edit func(*Config) error) error {
 }
 
 func (s *Store) Change(ctx context.Context, edit func(*Config) error) (Change, error) {
+	return s.ChangeGuarded(ctx, edit, nil)
+}
+
+func (s *Store) ChangeGuarded(ctx context.Context, edit func(*Config) error, guard func(Config) error) (Change, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if err := ctx.Err(); err != nil {
@@ -160,6 +164,11 @@ func (s *Store) Change(ctx context.Context, edit func(*Config) error) (Change, e
 	}
 	if err := s.hooks.ValidateProjection(next); err != nil {
 		return Change{}, err
+	}
+	if guard != nil {
+		if err := guard(next); err != nil {
+			return Change{}, err
+		}
 	}
 	if reflect.DeepEqual(next, before) {
 		return Change{Before: before, Next: next}, nil
