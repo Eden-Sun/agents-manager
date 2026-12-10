@@ -114,7 +114,6 @@ var pendingEventInputs = map[string]string{
 type eventsWiring struct {
 	in       eventsInputs
 	sink     *eventbus.Sink
-	turnBus  *eventbus.TurnBus
 	turns    *eventbus.Turns
 	registry *events.Registry
 	ws       *ws.Handler
@@ -286,8 +285,7 @@ func wireEventBus(c *core) error {
 		}
 		return ports.NewPortError(ports.PortUnavailable, "bot status projection is not wired")
 	}}
-	c.events.turnBus = eventbus.NewTurnBus()
-	c.events.turns = &eventbus.Turns{Bus: c.events.turnBus, DB: c.conn, Changed: func(ctx context.Context, turn ports.TurnID) error {
+	c.events.turns = &eventbus.Turns{Bus: c.turns, DB: c.conn, Changed: func(ctx context.Context, turn ports.TurnID) error {
 		if f := c.events.in.TurnChanged; f != nil {
 			return f(ctx, turn)
 		}

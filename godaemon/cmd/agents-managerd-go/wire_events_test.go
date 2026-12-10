@@ -90,7 +90,7 @@ func TestTurnEventsReadTheShadowDatabase(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	rx := c.events.turnBus.Subscribe()
+	rx := c.turns.Subscribe()
 	defer rx.Close()
 	turn := ports.TurnID("t1")
 	if err := c.rt.TurnEvents.Publish(ctx, ports.TurnEvent{Kind: ports.TurnEventDeliveryChanged, TurnID: &turn, State: "sent"}); err != nil {
