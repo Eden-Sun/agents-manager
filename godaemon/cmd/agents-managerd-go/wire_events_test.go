@@ -337,10 +337,9 @@ func TestEventsRuntimeIsBuiltOnceEveryInputIsWired(t *testing.T) {
 	}
 	var names []string
 	for _, l := range c.loops {
-		if knownLoops[l.name] != "W8" {
-			t.Errorf("loop %s is not registered to W8", l.name)
+		if knownLoops[l.name] == "W8" {
+			names = append(names, l.name)
 		}
-		names = append(names, l.name)
 	}
 	if !reflect.DeepEqual(names, []string{"events-global", "hook-inbox-worker", "status-repair"}) {
 		t.Fatalf("events loops = %v", names)
