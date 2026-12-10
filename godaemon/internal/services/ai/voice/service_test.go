@@ -366,3 +366,33 @@ func TestSQLAndConstantsMatchRust(t *testing.T) {
 		}
 	}
 }
+
+type noKeys struct{}
+
+func (noKeys) ReadKey(context.Context, string) (string, error) { return "", errors.New("missing") }
+
+func TestMissingKeyAndDeletedSubjectsAreNamed(t *testing.T) {
+	r := newRig(t)
+	r.Keys = noKeys{}
+	if _, err := r.user(testID, r.audio); err != ErrKey || r.rows() != 0 || len(r.http.Seen()) != 0 {
+		t.Fatal(err)
+	}
+	r.Keys = keys{}
+	exec := func(q string) {
+		if err := r.Store.Write(bg, func(c db.CoreConn) error {
+			_, err := c.ExecContext(bg, q)
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec("UPDATE projects SET deleted_at='t' WHERE id='P1'")
+	if _, err := r.user(testID, r.audio); err != ErrBotNotFound {
+		t.Fatal("專案已刪除", err)
+	}
+	exec("UPDATE projects SET deleted_at=NULL WHERE id='P1'")
+	exec("UPDATE bots SET deleted_at='t' WHERE id='B1'")
+	if _, err := r.user(testID, r.audio); err != ErrBotNotFound {
+		t.Fatal("bot 已刪除", err)
+	}
+}
