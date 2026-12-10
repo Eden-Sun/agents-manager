@@ -56,6 +56,15 @@ func TestRemapULIDRefsPairsRowsAcrossTables(t *testing.T) {
 	if rep := diffRefs(t, exp, wrong, true, 0); rep.RowsDiff != 1 || rep.Diffs[0].Column != "content" {
 		t.Fatalf("a changed reply must still be reported once, got %+v", rep.Diffs)
 	}
+	other := refsSeed([2]string{"01M9FT000000000000000000ZB", "01M9FT000000000000000000ZA"}, [2]string{"third", "fourth"}, [2]string{at[1], at[0]})
+	rep := diffRefs(t, exp, other, true, 0)
+	kinds := map[string]int{}
+	for _, d := range rep.Diffs {
+		kinds[d.Kind]++
+	}
+	if kinds["column_mismatch"] != 0 || kinds["missing_row"] != 2 || kinds["extra_row"] != 2 {
+		t.Fatalf("rows whose content pairs with nothing must stay missing/extra, not be paired by position: %v %+v", kinds, rep.Diffs)
+	}
 }
 
 func TestTimestampSlackOnlyCoversWhitelistedColumnsWithinBound(t *testing.T) {
@@ -114,7 +123,7 @@ func TestWSSlackReachesTimestampsInsideJSONStringFields(t *testing.T) {
 		rep := shadow.DiffWSEvents(
 			[]shadow.WSOutEntry{{EventKind: "bot_status", Data: exp}},
 			[]shadow.CapturedWSEvent{{EventKind: "bot_status", Data: act}},
-			shadow.DiffOptions{TimestampSlackMS: slack, MaskActualDB: mask},
+			shadow.DiffOptions{TimestampSlackMS: slack, MaskActualDB: mask, WriteTimestampWhitelist: []string{"ws.bot_status.run.status_json.agm_state_at"}},
 		)
 		return rep.Diff
 	}
@@ -171,7 +180,37 @@ func TestLifecyclePresetSlacksTimestampsInsideQuotaJSON(t *testing.T) {
 	if n := diff(exp, row("2026-12-10T16:02:42.611Z", "2026-12-10T21:02:42.611Z")); n != 0 {
 		t.Fatalf("a 2ms drift inside quota_json is within the preset slack, got %d", n)
 	}
+	if n := diff(exp, `INSERT INTO quota_cache (key, quota_json, updated_at) VALUES ('claude', '{"limit_hit":{"at":"2026-12-10T16:02:42.613Z","until":"2026-12-10T21:02:42.613Z","bucket":"five_hour"},"source":"claude-limit-hit","seven_day":{"resets_at":"2026-12-10T16:02:42.300Z"}}', '2026-12-10T16:02:42.613Z');`); n != 1 {
+		t.Fatalf("a new key inside quota_json must differ, got %d", n)
+	}
 	if n := diff(exp, row("2026-12-10T16:02:42.611Z", "2026-12-10T22:02:42.611Z")); n != 1 {
 		t.Fatalf("a different reset time inside quota_json must still differ, got %d", n)
+	}
+}
+
+func TestSlackOnlyCoversWhitelistedPaths(t *testing.T) {
+	ev := func(at, until string) []byte {
+		return []byte(`{"bot_id":"b","run":{"last_api_at":"` + at + `","limit_hit":{"until":"` + until + `"}}}`)
+	}
+	diff := func(exp, act []byte, list ...string) int {
+		return shadow.DiffWSEvents(
+			[]shadow.WSOutEntry{{EventKind: "bot_status", Data: exp}},
+			[]shadow.CapturedWSEvent{{EventKind: "bot_status", Data: act}},
+			shadow.DiffOptions{TimestampSlackMS: 500, WriteTimestampWhitelist: list},
+		).Diff
+	}
+	base := ev("2026-12-10T16:00:00.000Z", "2026-12-10T21:00:00.000Z")
+	drift := ev("2026-12-10T16:00:00.300Z", "2026-12-10T21:00:00.000Z")
+	if n := diff(base, drift, "turns.created_at"); n == 0 {
+		t.Fatalf("a 300ms drift on a path outside the whitelist must differ, got %d", n)
+	}
+	if n := diff(base, drift, "ws.bot_status.run.last_api_at"); n != 0 {
+		t.Fatalf("the whitelisted path takes the slack, got %d", n)
+	}
+	if n := diff(base, ev("2026-12-10T16:00:00.000Z", "2026-12-10T21:00:00.400Z"), "ws.bot_status.run.last_api_at"); n == 0 {
+		t.Fatalf("limit_hit.until is not whitelisted, a 400ms drift must differ, got %d", n)
+	}
+	if n := diff(base, drift, "ws.bot_status.last_api_at"); n == 0 {
+		t.Fatalf("the whitelist matches the full path, not the bare key, got %d", n)
 	}
 }

@@ -314,3 +314,27 @@ shadow 引擎（go/2504）這一段補了兩處：
 - `DiffWSEvents` 的背景事件（例如 `quota_updated`）原本只從 Rust 端濾掉。Go 若在 hook 路徑同樣送出，就被算成 extra。現在兩邊都濾，報告另計 `actual_background_filtered`。
 - preset 的寫入時間白名單加上 `quota_cache.quota_json`。JSON 裡的 `updated_at`、`limit_hit.at` 用同一個 slack 比對；非時間欄位（例如 `until` 差一小時）仍算差異。
 - 兩處都有測試，改壞即轉紅。
+
+## 段九：審查退回修正（WS 時間容忍照白名單；ULID 剩餘列不按位置配）
+
+- `jsonWithinSlack`／`cellWithinSlack` 改帶完整路徑。只有 `WriteTimestampWhitelist` 列出的路徑才放寬，DB 的 JSON 欄位與 WS 用同一條規則（路徑格式見 docs/GO-DAEMON.md P3-2r）。
+- preset 由整欄放寬改成列出逐一確認過的路徑，每一個都是 hook 抵達或處理時刻：
+  - `runs.status_json.agm_state_at`、`runs.subagent_json.at`
+  - `quota_cache.quota_json.{updated_at,limit_hit.at,limit_hit.until}`：`until` 由撞限時刻加 5 小時推得
+  - `ws.turn_updated.turn.{created_at,completed_at,started_at}`、`ws.message_added.message.created_at`
+  - `ws.bot_status.run.{last_api_at,status_json.agm_state_at,subagent_json.at}`
+- ULID 配對：
+  - 拿掉按位置的後備，只在兩邊各剩一筆時才配。其餘的剩餘列各給一個 `UNPAIRED` 佔位，報成 missing／extra。
+  - 原本靠位置後備才配上的 turns↔hook_events，現在靠兩件事配上：簽章中 JSON 正規化鍵序（Rust 與 Go 的 `body_json` 鍵序不同），以及未配對新 ULID 當萬用值。
+- 數字不變：
+  - hookproc 回放的歸因清單與數量完全不變。
+  - 整合樹（W1C 之後，全部替身）仍是 17.96%（37/206），DB 71/71。
+  - 這輪中途放寬鬆的 slack 一收緊，曾多出 30 筆 bot_status，查明都是上面那些寫入時刻，列入白名單後回到原數。
+- 測試：
+  - `TestSlackOnlyCoversWhitelistedPaths`：非白名單的 `limit_hit.until` 差 400ms、`last_api_at` 差 300ms 都算差異；路徑要完整，不比單一鍵名。
+  - `TestRemapULIDRefsPairsRowsAcrossTables` 補「內容全不同的列維持 missing／extra」。
+  - quota_json 測試補「多出非白名單的鍵仍算差異」。
+  - 改壞驗紅：WS 不看白名單，`SlackOnly` 轉紅；恢復按位置配，`PairsRows` 轉紅。
+- 沒改：
+  - `ulidRefs` 的 exp／act 仍是跨表共用一張 map（建議項二）。lifecycle 回放不建新 bot，碰不到；start 類回放要用時再帶表名。
+  - `runs.agent_status_since` 仍整欄忽略：Rust 用 SQL `strftime('now')` 寫，跟 hook 處理時刻沒有固定關係。

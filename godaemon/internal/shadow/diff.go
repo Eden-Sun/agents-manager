@@ -542,7 +542,7 @@ func DiffDB(ctx context.Context, initDB, expectedDB, actualDB *sql.DB, opts Diff
 				ev := er[col.Name]
 				av := ar[col.Name]
 				if !cellValuesEqual(table, col.Name, ev, av, tsSet, opts.HandledWindows, opts.AppliedTSWindows) &&
-					!(isWriteTSWhitelisted(tsSet, table, col.Name) && ev.Valid && av.Valid && cellWithinSlack(ev.String, av.String, opts.TimestampSlackMS)) {
+					!(ev.Valid && av.Valid && cellWithinSlack(ev.String, av.String, opts.TimestampSlackMS, table+"."+col.Name, tsSet)) {
 					rowDiff = true
 					rep.Diffs = append(rep.Diffs, DBDiffEntry{
 						Table:    table,
@@ -834,7 +834,7 @@ func DiffWSEvents(expected []WSOutEntry, actual []CapturedWSEvent, opts DiffOpti
 			applied = opts.AppliedTSWindows
 		}
 		return jsonValuesEqual(e.norm, a.norm, "ws."+e.kind, tsSet, windows, applied) ||
-			opts.TimestampSlackMS > 0 && jsonWithinSlack(e.norm, a.norm, opts.TimestampSlackMS)
+			opts.TimestampSlackMS > 0 && jsonWithinSlack(e.norm, a.norm, opts.TimestampSlackMS, "ws."+e.kind, tsSet)
 	}
 
 	m, n := len(expNorms), len(actNorms)
