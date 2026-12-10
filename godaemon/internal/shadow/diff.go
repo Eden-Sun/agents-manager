@@ -162,6 +162,7 @@ type WSDiffReport struct {
 	Actual               int            `json:"actual"`
 	BackgroundFiltered   int            `json:"background_filtered"`
 	BackgroundKinds      map[string]int `json:"background_kinds,omitempty"`
+	ActualBackground     int            `json:"actual_background_filtered"`
 	UnattributedFiltered int            `json:"unattributed_filtered"`
 	UnattributedKinds    map[string]int `json:"unattributed_kinds,omitempty"`
 	TotalCompared        int            `json:"total_compared"`
@@ -789,6 +790,15 @@ func DiffWSEvents(expected []WSOutEntry, actual []CapturedWSEvent, opts DiffOpti
 		filteredExp = append(filteredExp, expWithWin{ev: ev, win: win})
 	}
 	rep.Expected = len(filteredExp)
+	var keptAct []CapturedWSEvent
+	for _, a := range actual {
+		if bgSet[strings.ToLower(a.EventKind)] {
+			rep.ActualBackground++
+			continue
+		}
+		keptAct = append(keptAct, a)
+	}
+	actual = keptAct
 
 	type normWS struct {
 		kind string
@@ -1005,8 +1015,8 @@ func FormatSummary(rep Report) string {
 	if len(rep.DB.IgnoredTables) > 0 {
 		fmt.Fprintf(&b, "  db_ignored_tables: %s\n", strings.Join(rep.DB.IgnoredTables, ", "))
 	}
-	fmt.Fprintf(&b, "  ws:    expected=%d actual=%d matched=%d diff=%d background_filtered=%d unattributed_filtered=%d\n",
-		rep.WS.Expected, rep.WS.Actual, rep.WS.Matched, rep.WS.Diff, rep.WS.BackgroundFiltered, rep.WS.UnattributedFiltered)
+	fmt.Fprintf(&b, "  ws:    expected=%d actual=%d matched=%d diff=%d background_filtered=%d actual_background_filtered=%d unattributed_filtered=%d\n",
+		rep.WS.Expected, rep.WS.Actual, rep.WS.Matched, rep.WS.Diff, rep.WS.BackgroundFiltered, rep.WS.ActualBackground, rep.WS.UnattributedFiltered)
 	if len(rep.WS.BackgroundKinds) > 0 {
 		fmt.Fprintf(&b, "  ws_background_kinds: %s\n", formatCountMap(rep.WS.BackgroundKinds))
 	}

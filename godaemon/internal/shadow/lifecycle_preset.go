@@ -11,7 +11,7 @@ var (
 		"hook_events.received_at", "hook_events.processed_at",
 		"turns.created_at", "turns.completed_at", "turns.started_at", "turns.updated_at",
 		"messages.created_at", "runs.transcript_baseline_at",
-		"conversations.updated_at", "quota_cache.updated_at",
+		"conversations.updated_at", "quota_cache.updated_at", "quota_cache.quota_json",
 		"runs.status_json", "runs.subagent_json",
 	}
 )
