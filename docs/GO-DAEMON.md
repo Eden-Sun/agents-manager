@@ -2401,3 +2401,9 @@ redactguard：含檔案內容或檔名的型別（`RFSFrame`、`PrivateFile`、`
   - `ctx`：取消或到期同樣殺行程並讓 `Read` 回 `PortUnavailable`（`Cause` 為 `context.Canceled`／`DeadlineExceeded`）。`ctx` 管整條串流的生命週期（Rust 靠 drop），呼叫端要傳涵蓋整段下載的 ctx（請求 ctx），不能傳只涵蓋開啟階段的短 ctx。
   - 結束：stdout 讀到 EOF 回 `io.EOF`（同 Rust `Ok(0)`，長度由呼叫端比對）；遠端的退出碼與 stderr 由 `Close` 回報（Rust 不檢查）：255 回 `PortUnavailable`，其他非零回 `PortFailed`；由 `Close`／ctx 主動殺掉的不算失敗。
 - 已知差異：Rust `ssh_exec` 忽略 script 寫入失敗，Go 在退出碼 0 但 stdin 沒寫完時回錯（`hostexec` 既有行為）；`sh -s` 正常會讀完 script，實際不會出現。
+
+## P3 地基 A 組（#2551）：claude 沒有 5 小時窗（#2500）
+
+- `[quota.claude]` 的 `no_five_hour`、`plan_label` 由 `config.QuotaCfg` 解析，`Reader.QuotaFresh` 熱重載（對應 Rust `quota_fresh`）。
+- 規則存在 `quota.Store` 上（Rust 是行程全域）：`SetClaudeQuotaRules`、`NoFiveHour`、`IgnoresHit`、`ClaudePlanOverride`、`SweepNoFiveHour`。`setInner`、`LoadCache`、`SeedLimitHit`、`RestoreLimitHit` 套用的位置與 Rust 相同；`setInner` 也照 Rust 沿用上一份的 `plan`。
+- `runners/quota.SyncNoFiveHour` 對應 `sync_no_five_hour`（啟動步驟 50 與 claude poller 每輪）；`PickLimitHit` 多一個 `ignores` 參數對應 `ignores_hit`。

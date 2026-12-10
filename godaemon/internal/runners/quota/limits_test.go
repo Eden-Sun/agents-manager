@@ -50,13 +50,13 @@ func TestPickLimitHitOwedWinsThenLiveHitsInKeyOrder(t *testing.T) {
 	live := hitWithUntil("2026-12-05T10:00:00.000Z", nil)
 	quotas := map[string]qm.Quota{"codex:co0": quotaWithHit(live)}
 
-	if got := PickLimitHit(owed, []string{"codex:co0"}, nil, quotas, now); got != owed {
+	if got := PickLimitHit(owed, []string{"codex:co0"}, nil, quotas, now, nil); got != owed {
 		t.Fatal("an owed hit must win over the readings")
 	}
-	if got := PickLimitHit(nil, []string{"codex", "codex:co0"}, nil, quotas, now); got == nil || got.Until == nil || *got.Until != "2026-12-05T10:00:00.000Z" {
+	if got := PickLimitHit(nil, []string{"codex", "codex:co0"}, nil, quotas, now, nil); got == nil || got.Until == nil || *got.Until != "2026-12-05T10:00:00.000Z" {
 		t.Fatalf("live hit not found: %+v", got)
 	}
-	if got := PickLimitHit(nil, []string{"codex"}, nil, quotas, now); got != nil {
+	if got := PickLimitHit(nil, []string{"codex"}, nil, quotas, now, nil); got != nil {
 		t.Fatal("a key with no hit must not block")
 	}
 }
@@ -65,14 +65,14 @@ func TestPickLimitHitIgnoresExpiredAndOtherModelBuckets(t *testing.T) {
 	t.Parallel()
 	now := time.Date(2026, 12, 5, 9, 30, 0, 0, time.UTC)
 	expired := hitWithUntil("2026-12-05T09:00:00.000Z", nil)
-	if got := PickLimitHit(nil, []string{"k"}, nil, map[string]qm.Quota{"k": quotaWithHit(expired)}, now); got != nil {
+	if got := PickLimitHit(nil, []string{"k"}, nil, map[string]qm.Quota{"k": quotaWithHit(expired)}, now, nil); got != nil {
 		t.Fatal("an expired hit must not block")
 	}
 	gptBucket := qm.AgyClaudeGPTBucket
 	gpt := hitWithUntil("2026-12-05T10:00:00.000Z", &gptBucket)
 	quotas := map[string]qm.Quota{"k": quotaWithHit(gpt)}
 	model := "gemini-3.8-flash-low"
-	if got := PickLimitHit(nil, []string{"k"}, &model, quotas, now); got != nil {
+	if got := PickLimitHit(nil, []string{"k"}, &model, quotas, now, nil); got != nil {
 		t.Fatal("a bucket that does not cover the running model must not block")
 	}
 }
@@ -104,5 +104,21 @@ func TestBaseFromIdentitiesSharesTheDefaultOnlyWhenItDoes(t *testing.T) {
 	}
 	if got := BaseFromIdentities("codex", sp("missing"), ids); got != "codex:missing" {
 		t.Fatalf("unknown identity keeps its own key: %q", got)
+	}
+}
+
+func TestPickLimitHitSkipsAHitTheKeyIgnores(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 12, 5, 9, 30, 0, 0, time.UTC)
+	five := "five_hour"
+	quotas := map[string]qm.Quota{"claude:cc1": quotaWithHit(hitWithUntil("2026-12-05T10:00:00.000Z", &five))}
+	ignore := func(key string, hit *qm.LimitHit) bool {
+		return key == "claude:cc1" && hit.Bucket != nil && *hit.Bucket == "five_hour"
+	}
+	if got := PickLimitHit(nil, []string{"claude:cc1"}, nil, quotas, now, ignore); got != nil {
+		t.Fatal("a five-hour hit on an identity without a five-hour window must not block")
+	}
+	if got := PickLimitHit(nil, []string{"claude:cc1"}, nil, quotas, now, nil); got == nil {
+		t.Fatal("without the rule the hit blocks")
 	}
 }
