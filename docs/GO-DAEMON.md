@@ -2059,3 +2059,15 @@ redactguard：含檔案內容或檔名的型別（`RFSFrame`、`PrivateFile`、`
 - `Kick(botID)`：要接到 `admin.KeepDeps.Kick` 與撤銷路徑。
 
 延後：下載（含 `?inline=1`）、SVG 照片內嵌與 `/assets/*`（`portal_remote_tests.rs` 與 `share_tests` 的下載／列表段），對照見 `reports/go-p3-2495-test-mapping.tsv`。
+
+
+## P3 剩餘 C 類路由（P3-5k，`internal/api/cclass`，#2499）
+
+- 只註冊在影子路由（P2 群 `cclass`，`cmd/agents-managerd-go` 尚未 blank import）；`Configure` 前一律轉 Rust。缺依賴的 handler 回 503 `not_wired`，不猜。
+- 權限：路由層照 `bot_scope_matrix`（`deps.UserOnly`／`deps.UserAndBot`＋`auth.Check` 的 UserOrAgm），handler 再驗一次；讀不到身份回 403 `principal_unknown`。`GET /api/settings/time-zone` bot 可讀。
+- 段一：`settings/time-zone`、`settings/auto-update`、`settings/external-access`、`POST /api/order`、`POST`／`DELETE /api/bots/update-restart`（`GET` 已在 `api/c4`）。
+  - 設定寫入走 `ConfigStore`（`config.Store` 的 `Get`／`Update`）；`config.Store` 目前只擁有 `[server]`／`[[identities]]`／`[[hosts]]`，寫 `[agents]`、`[updates]` 會回 `ErrUnportedRewrite`（502），待 5a 擴大擁有範圍。`ErrConfigChangedOnDisk` 對應 409 `config_changed_on_disk`。
+  - `external-access` 的 listener 管理在 `ExternalAccess` 介面（server 層），路由只做鎖、本機判斷（`access.IsExternal`）、409 形狀。
+  - `order` 的 config 排序走 `ports.ConfigProjection`（`projects[].id`、`projects[].bots[].id`）；`primary` 只寫 `bots.primary_position`。
+  - `update-restart` 的閒置重啟排程（`Schedule`／`RunOnce`）以 `DueRestarter` 注入（正式為 `BulkDue{reconcile.Bulk}`）。
+- 已知差異：時區合法性用 `time.LoadLocation`（系統 tzdata），chrono-tz 認不得但系統有的別名（如 `posixrules`）Go 會接受。
