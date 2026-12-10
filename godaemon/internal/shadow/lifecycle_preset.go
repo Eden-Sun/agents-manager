@@ -5,6 +5,7 @@ const LifecycleTimestampSlackMS = 500
 var (
 	lifecycleIgnoredTables   = []string{"supervisor_inbox", "supervisor_roles"}
 	lifecycleIgnoredColumns  = []string{"runs.agent_status_since"}
+	lifecycleIgnoredWSFields = []string{"run.agent_status_since"}
 	lifecycleBackgroundWS    = []string{"supervisor_health"}
 	lifecycleWriteTimestamps = []string{
 		"hook_events.received_at", "hook_events.processed_at",
@@ -18,6 +19,7 @@ var (
 func WithLifecyclePreset(o RunOptions) RunOptions {
 	o.IgnoreDBTables = append(append([]string(nil), o.IgnoreDBTables...), lifecycleIgnoredTables...)
 	o.IgnoreDBColumns = append(append([]string(nil), o.IgnoreDBColumns...), lifecycleIgnoredColumns...)
+	o.IgnoreWSFields = append(append([]string(nil), o.IgnoreWSFields...), lifecycleIgnoredWSFields...)
 	if o.BackgroundWSEvents == nil {
 		o.BackgroundWSEvents = DefaultBackgroundWSEvents
 	}
