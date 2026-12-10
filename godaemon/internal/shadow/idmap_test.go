@@ -75,6 +75,8 @@ func TestIDMapOnlyPairsDistinctULIDsAtTheSamePosition(t *testing.T) {
 		{"actual is not a string", `{"id":"01M9G2DGE2PX5CJ7G8H2SWW0VD"}`, `{"id":5}`},
 		{"same ULID on both sides", `{"id":"01M9G2DGE2PX5CJ7G8H2SWW0VD"}`, `{"id":"01M9G2DGE2PX5CJ7G8H2SWW0VD"}`},
 		{"not ULIDs", `{"name":"alpha"}`, `{"name":"beta"}`},
+		{"actual is not a ULID", `{"id":"01M9G2DGE2PX5CJ7G8H2SWW0VD"}`, `{"id":"not-a-ulid-but-26-chars-ok"}`},
+		{"expected is not a ULID", `{"id":"not-a-ulid-but-26-chars-ok"}`, `{"id":"01M9G2DGE2PX5CJ7G8H2SWW0VD"}`},
 		{"actual object where an array was", `{"ids":["01M9G2DGE2PX5CJ7G8H2SWW0VD"]}`, `{"ids":{"0":"01M9G2DGE5AAAAAAAAAAAAAAAA"}}`},
 	}
 	for _, c := range cases {
