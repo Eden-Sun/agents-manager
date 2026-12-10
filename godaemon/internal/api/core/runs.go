@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"errors"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/relay/expectreq"
 	"net/http"
 	"strconv"
 	"sync/atomic"
@@ -60,6 +61,11 @@ type Runtime struct {
 	Reconcile HostReconciler
 	Followups FollowupViewer
 	Starter   MemberStarter
+	Intercept Interceptor
+	Requests  *expectreq.Store
+	APICap    APICap
+	APIStart  APIStarter
+	APIPrompt APIPrompter
 }
 
 var runtime atomic.Pointer[Runtime]
@@ -70,7 +76,8 @@ func Configure(rt Runtime) error {
 	if rt.Store == nil || rt.Stop == nil || rt.Queued == nil || rt.Withdraw == nil || rt.Abandon == nil ||
 		rt.Prompt == nil || rt.Starting == nil || rt.Drafts == nil || rt.Typist == nil || rt.Draft == nil ||
 		rt.Inbox == nil || rt.Hooks == nil || rt.Agents == nil || rt.Recheck == nil ||
-		rt.Relay == nil || rt.Cluster == nil || rt.Sessions == nil || rt.Reconcile == nil || rt.Followups == nil || rt.Starter == nil {
+		rt.Relay == nil || rt.Cluster == nil || rt.Sessions == nil || rt.Reconcile == nil || rt.Followups == nil || rt.Starter == nil ||
+		rt.Intercept == nil || rt.Requests == nil || rt.APICap == nil || rt.APIStart == nil || rt.APIPrompt == nil {
 		return ErrMissingDeps
 	}
 	runtime.Store(&rt)

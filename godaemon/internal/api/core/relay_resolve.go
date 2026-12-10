@@ -28,6 +28,8 @@ type ClusterSource interface {
 	SenderScope(ctx context.Context, sender db.Bot) (*expertcluster.Scope, error)
 	ProjectClusters(ctx context.Context, projectID string) ([]expertcluster.Cluster, error)
 	ProjectExecutors(ctx context.Context, projectID string) ([]expertcluster.Member, error)
+	MemberIdle(ctx context.Context, botID string) bool
+	ClaimTarget(ctx context.Context, requestID, projectBot, cluster string) (*string, error)
 }
 
 type HostSessions interface {
