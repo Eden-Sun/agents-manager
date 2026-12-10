@@ -374,11 +374,16 @@ func TestLiveApplyIsComparedAgainstTheRevisionTakenBeforeThePatch(t *testing.T) 
 	e.exec("UPDATE bots SET model='claude-sonnet-4-5' WHERE id='b1'")
 	e.running("b1")
 	e.patch.outcome = LiveOutcome{Kind: LiveApplied}
+	e.cfg.onBotPatch = func(id string, p BotPatch) {
+		if p.Model != nil && *p.Model != nil {
+			e.exec("UPDATE bots SET model=? WHERE id=?", **p.Model, id)
+		}
+	}
 	if _, err := e.patchAs(user, "b1", `{"model":"claude-opus-5-5"}`); err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(e.patch.baselines, []string{"rev:claude-sonnet-4-5:"}) {
-		t.Fatal(e.patch.baselines)
+	if !slices.Equal(e.patch.baselines, []string{"rev:claude-sonnet-4-5:"}) || !slices.Equal(e.patch.targets, []string{"rev:claude-opus-5-5:"}) {
+		t.Fatalf("baseline %v target %v", e.patch.baselines, e.patch.targets)
 	}
 }
 

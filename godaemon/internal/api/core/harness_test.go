@@ -542,6 +542,7 @@ type fakePatching struct {
 	deferOK   bool
 	relabeled chan string
 	baselines []string
+	targets   []string
 }
 
 func (f *fakePatching) FleetOperatorOver(_ context.Context, caller string, _ db.Bot) (bool, error) {
@@ -558,9 +559,10 @@ func (f *fakePatching) StampLaunchRevIfMissing(context.Context, db.Run, db.Bot) 
 
 func (f *fakePatching) LaunchRevStale(db.Bot, db.Run) bool { return f.stale }
 
-func (f *fakePatching) ApplyLiveInterrupting(_ context.Context, _ string, fields []string, baseline, _ string) (LiveOutcome, bool) {
+func (f *fakePatching) ApplyLiveInterrupting(_ context.Context, _ string, fields []string, baseline, target string) (LiveOutcome, bool) {
 	f.applied = append(f.applied, fields)
 	f.baselines = append(f.baselines, baseline)
+	f.targets = append(f.targets, target)
 	return f.outcome, false
 }
 
