@@ -80,6 +80,12 @@ type fakes struct {
 	out       ports.PromptOut
 	relays    []prompt.RelaySrc
 	tz        string
+	recheck   RecheckResult
+}
+
+func (f *fakes) Recheck(ctx context.Context, bot string) (RecheckResult, error) {
+	f.calls = append(f.calls, fmt.Sprintf("recheck:%s:%v", bot, ctx.Done() == nil))
+	return f.recheck, f.err
 }
 
 func (f *fakes) AgentsFresh(context.Context) (ports.AgentsConfig, error) {
@@ -238,7 +244,7 @@ func newEnvWith(t *testing.T, liveSeed string) *env {
 	t.Cleanup(deps.Reset)
 	store := openShadow(t)
 	f := &fakes{stopped: true}
-	if err := Configure(Runtime{Store: store, Stop: f, Queued: f, Withdraw: f, Abandon: f, Prompt: f, Starting: f, Drafts: f, Typist: f, Draft: f, Inbox: hookinbox.Inbox{DB: store, Clock: portstest.NewFakeClock(1_700_000_000_000)}, Hooks: f, Agents: f}); err != nil {
+	if err := Configure(Runtime{Store: store, Stop: f, Queued: f, Withdraw: f, Abandon: f, Prompt: f, Starting: f, Drafts: f, Typist: f, Draft: f, Inbox: hookinbox.Inbox{DB: store, Clock: portstest.NewFakeClock(1_700_000_000_000)}, Hooks: f, Agents: f, Recheck: f}); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(reset)
