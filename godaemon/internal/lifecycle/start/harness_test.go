@@ -73,6 +73,9 @@ func (w *world) RevokeOrphanedQueuedTurns(_ context.Context, bot ports.BotID, wh
 	return nil
 }
 func (w *world) RevokeQueuedTurn(ctx context.Context, turn ports.TurnID, why string) (bool, error) {
+	if w.rw.revoke != nil {
+		return w.rw.revoke(turn)
+	}
 	var revoked *queue.Revoked
 	if err := w.store.Write(ctx, func(q db.CoreConn) (err error) {
 		revoked, err = queue.RevokeQueuedTurnTx(ctx, q, turn, why)
