@@ -132,6 +132,7 @@ func TestAChangedSuggestionIsRefusedWithoutAnyKey(t *testing.T) {
 	_, err := e.accept(suggestion, "c1")
 	eq(t, conflictReason(t, err), "suggestion_changed")
 	body := lcBody(t, err)
+	eq(t, body["retryable"], any(true))
 	eq(t, body["suggestion"], any("換成別句了"))
 	eq(t, body["sent"], any(false))
 	eq(t, body["tab_sent"], any(false))
@@ -219,6 +220,7 @@ func TestABoxThatHoldsSomethingElseAfterTabIsLeftAlone(t *testing.T) {
 	body := lcBody(t, err)
 	eq(t, body["draft"], any("他剛打的另一句"))
 	eq(t, body["tab_sent"], any(true))
+	eq(t, body["retryable"], any(true))
 	eq(t, e.keys(), "tab", "不再按任何鍵")
 	eq(t, strings.Join(e.pane.composer, "|"), "他剛打的另一句")
 	eq(t, e.count("turns"), int64(0))
@@ -371,4 +373,227 @@ func TestAWrapBetweenASCIIAndCJKAddsNoSpace(t *testing.T) {
 	eq(t, sameSentence("send to\n安妮", "send to 安妮"), false, "ASCII 接中文補了空白就不是同一句")
 	eq(t, sameSentence("寄給\nann", "寄給ann"), true, "中文接 ASCII 不補空白")
 	eq(t, sameSentence("寄給\nann", "寄給 ann"), false, "中文接 ASCII 補了空白就不是同一句")
+}
+
+func TestASuggestionAcceptorNeedsEachCollaborator(t *testing.T) {
+	t.Parallel()
+	e := newSuggEnv(t, suggestion)
+	for name, d := range map[string]SuggestionDeps{"store": {Events: e.ev}, "events": {Store: e.store}} {
+		if _, err := NewSuggestionAcceptor(e.s, d); !errors.Is(err, ErrMissingDeps) {
+			t.Fatalf("%s: %v", name, err)
+		}
+	}
+}
+
+func TestSquashAndSameSentenceEdges(t *testing.T) {
+	t.Parallel()
+	eq(t, squash(" a\tb\nc "), "abc", "all whitespace goes")
+	eq(t, sameSentence("send to\n\nann", "send to ann"), true, "blank rows are skipped")
+	eq(t, sameSentence("a\n\u007f", "a \u007f"), true, "DEL is ASCII")
+	eq(t, sameSentence("a\n\u0080", "a\u0080"), true, "U+0080 is not ASCII")
+	eq(t, sameSentence("\x00\nb", "\x00 b"), true, "NUL counts as a last rune")
+	eq(t, sameSentence("ab\ncd", "ab cd"), true, "the last rune of the row, not the first")
+	eq(t, sameSentence("a中\nb", "a中b"), true, "a row ending in CJK adds no space")
+}
+
+func TestAcceptRefusesBeforeAnyKeyOnEveryEarlyGate(t *testing.T) {
+	t.Parallel()
+	e := newSuggEnv(t, suggestion)
+	_, err := e.accept(suggestion, "  ")
+	eq(t, lcKind(err), ports.LcBad, "empty request id")
+
+	_, err = e.a.Accept(bg(), "nobody", suggestion, nil, "c1")
+	eq(t, lcKind(err), ports.LcNotFound, "no such bot")
+	exec(t, e.store_(), "UPDATE bots SET deleted_at='2026-01-01T00:00:00.000Z' WHERE id='b'")
+	_, err = e.accept(suggestion, "c1")
+	eq(t, lcKind(err), ports.LcNotFound, "deleted bot")
+	exec(t, e.store_(), "UPDATE bots SET deleted_at=NULL, kind='codex' WHERE id='b'")
+	_, err = e.accept(suggestion, "c1")
+	eq(t, lcBody(t, err)["sent"], any(false), "unsupported kind says not sent")
+	exec(t, e.store_(), "UPDATE bots SET kind='claude' WHERE id='b'")
+
+	other := "other-run"
+	_, err = e.a.Accept(bg(), "b", suggestion, &other, "c1")
+	eq(t, lcBody(t, err)["sent"], any(false), "run mismatch says not sent")
+
+	e.runs.clientErr, e.runs.calls, e.runs.failOn = errors.New("no client"), 0, 2
+	_, err = e.accept(suggestion, "c1")
+	eq(t, err != nil && err.Error() == "no client", true, "the client for the keys is gone")
+	e.runs.clientErr, e.runs.failOn = nil, 0
+
+	e.client.failReads = map[int]bool{e.client.reads + 2: true}
+	_, err = e.accept(suggestion, "c1")
+	eq(t, conflictReason(t, err), "composer_unreadable", "the suggestion screen is unreadable")
+	eq(t, lcBody(t, err)["sent"], any(false), "the read after the gates")
+	e.client.failReads = nil
+
+	exec(t, e.store_(), "UPDATE runs SET pane_id=NULL WHERE id='r'")
+	_, err = e.accept(suggestion, "c1")
+	eq(t, conflictReason(t, err), "no_pane_to_type_into", "no pane")
+	eq(t, lcBody(t, err)["retryable"], any(true), "retryable")
+	eq(t, e.keys(), "", "no key on any early gate")
+	eq(t, e.count("turns"), int64(0), "no turn")
+}
+
+func TestAcceptRefusesWhenTheBotCannotBeRead(t *testing.T) {
+	t.Parallel()
+	e := newSuggEnv(t, suggestion)
+	e.o.d.Store = closedStore(t)
+	_, err := e.accept(suggestion, "c1")
+	eq(t, lcKind(err), ports.LcUpstream, "db unreadable is upstream, not not-found")
+	eq(t, e.keys(), "")
+}
+
+func TestAcceptNeedsTheBotLock(t *testing.T) {
+	t.Parallel()
+	e := newSuggEnv(t, suggestion)
+	ctx, cancel := context.WithCancel(bg())
+	cancel()
+	held, err := e.o.d.Locks.LockBot(bg(), "b")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer held.Unlock()
+	run := "r"
+	_, err = e.a.Accept(ctx, "b", suggestion, &run, "c1")
+	eq(t, err != nil, true, "lock not taken")
+	eq(t, e.keys(), "")
+}
+
+func TestTheWebIsToldWhenTheRememberedSuggestionChanges(t *testing.T) {
+	t.Parallel()
+	e := newSuggEnv(t, "換成別句了")
+	_, _ = e.accept(suggestion, "c1")
+	eq(t, len(e.ev.bots), 1, "changed: pushed")
+	_, _ = e.accept(suggestion, "c2")
+	eq(t, len(e.ev.bots), 1, "same changed sentence: not pushed again")
+
+	g := newSuggEnv(t, "")
+	_, _ = g.accept(suggestion, "c1")
+	eq(t, len(g.ev.bots), 0, "nothing remembered: nothing to push")
+	g.store.Set("r", ptrS(suggestion))
+	_, _ = g.accept(suggestion, "c2")
+	eq(t, len(g.ev.bots), 1, "gone: pushed once")
+	gone := lcBody(t, mustErr(g.accept(suggestion, "c3")))
+	eq(t, gone["tab_sent"], any(false), "gone says no Tab")
+	eq(t, gone["retryable"], any(true), "gone is retryable")
+
+	h := newSuggEnv(t, suggestion)
+	if _, err := h.accept(suggestion, "c1"); err != nil {
+		t.Fatal(err)
+	}
+	eq(t, len(h.ev.bots), 0, "nothing remembered before Tab: no push")
+	k := newSuggEnv(t, suggestion)
+	k.store.Set("r", ptrS(suggestion))
+	if _, err := k.accept(suggestion, "c1"); err != nil {
+		t.Fatal(err)
+	}
+	eq(t, len(k.ev.bots), 1, "forgotten after Tab: pushed once")
+}
+
+func mustErr(_ ports.PromptOut, err error) error { return err }
+
+func TestARefusedTabKeyStopsEverything(t *testing.T) {
+	t.Parallel()
+	e := newSuggEnv(t, suggestion)
+	e.store.Set("r", ptrS(suggestion))
+	e.pane.keyErr = errors.New("herdr down")
+	_, err := e.accept(suggestion, "c1")
+	eq(t, lcKind(err), ports.LcUpstream, "upstream")
+	_, has := e.remembered()
+	eq(t, has, true, "nothing accepted: still remembered")
+	eq(t, e.count("turns"), int64(0))
+}
+
+func TestAfterTabTheBoxIsReadTwiceAtMost(t *testing.T) {
+	t.Parallel()
+	f := newSuggEnv(t, suggestion)
+	f.pane.swallowTab = true
+	f.pane.afterTab = func(p *draftPane) {
+		at := p.reads
+		p.readFail = func(n int) bool { return n > at+2 }
+	}
+	_, err := f.accept(suggestion, "c1")
+	eq(t, conflictReason(t, err), "tab_not_accepted", "exactly two reads after Tab")
+
+	g := newSuggEnv(t, suggestion)
+	g.pane.swallowTab = true
+	reads := 0
+	g.pane.afterTab = func(p *draftPane) {
+		reads = p.reads
+		p.readFail = func(n int) bool {
+			if n == reads+2 {
+				p.composer = []string{suggestion}
+			}
+			return false
+		}
+	}
+	out, err := g.accept(suggestion, "c1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	eq(t, out.Delivery, "ok", "a Tab that lands on the second read is accepted")
+	eq(t, g.keys(), "tab,Enter")
+}
+
+func TestAnUnreadableBoxAfterTabIsReportedWithTabSent(t *testing.T) {
+	t.Parallel()
+	e := newSuggEnv(t, suggestion)
+	e.pane.afterTab = func(p *draftPane) { p.readFail = func(int) bool { return true } }
+	_, err := e.accept(suggestion, "c1")
+	eq(t, conflictReason(t, err), "composer_unreadable")
+	eq(t, lcBody(t, err)["tab_sent"], any(true), "read error")
+	eq(t, e.keys(), "tab")
+
+	g := newSuggEnv(t, suggestion)
+	g.pane.afterTab = func(p *draftPane) { p.screen = "just some output\n" }
+	_, err = g.accept(suggestion, "c1")
+	eq(t, conflictReason(t, err), "composer_unreadable")
+	eq(t, lcBody(t, err)["tab_sent"], any(true), "no composer")
+	eq(t, g.keys(), "tab")
+}
+
+func TestASleepCutShortAfterTabStops(t *testing.T) {
+	t.Parallel()
+	e := newSuggEnv(t, suggestion)
+	cut, at := false, -1
+	e.race("suggestion_before_tab", func() { cut = true })
+	e.pane.afterTab = func(p *draftPane) { at = p.reads }
+	run := "r"
+	_, err := e.a.Accept(cutCtx{bg(), &cut}, "b", suggestion, &run, "c1")
+	eq(t, lcKind(err), ports.LcUpstream, "upstream")
+	eq(t, e.pane.reads, at, "the box is not read after a cut sleep")
+	eq(t, e.keys(), "tab", "no Enter after a cut sleep")
+	eq(t, e.count("turns"), int64(0))
+}
+
+func TestAnInFlightOrRecordedTurnIsOwnedSoTheBoxIsNotCleared(t *testing.T) {
+	t.Parallel()
+	e := newSuggEnv(t, suggestion)
+	eq(t, e.a.turnOwned(bg(), "r", "c", "none"), false, "nothing owns it")
+	exec(t, e.store_(), "INSERT INTO turns (id, conversation_id, origin, status, delivery, client_request_id, created_at) VALUES ('t-done','c','web','completed','ok','c-one','2026-01-01T00:00:00.000Z')")
+	eq(t, e.a.turnOwned(bg(), "r", "c", "c-one"), true, "one recorded turn is enough")
+	exec(t, e.store_(), "INSERT INTO turns (id, conversation_id, run_id, origin, status, delivery, created_at) VALUES ('t-fly','c','r','web','in_flight','ok','2026-01-01T00:00:00.000Z')")
+	eq(t, e.a.turnOwned(bg(), "r", "c", "none"), true, "an in-flight turn owns it")
+}
+
+type cutCtx struct {
+	context.Context
+	cut *bool
+}
+
+var cutDone = func() chan struct{} { c := make(chan struct{}); close(c); return c }()
+
+func (c cutCtx) Done() <-chan struct{} {
+	if *c.cut {
+		return cutDone
+	}
+	return c.Context.Done()
+}
+
+func (c cutCtx) Err() error {
+	if *c.cut {
+		return context.Canceled
+	}
+	return c.Context.Err()
 }
