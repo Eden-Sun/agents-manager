@@ -322,6 +322,7 @@ func (fakeHosts) Fence(_ context.Context, host string) (ports.HostFence, ports.S
 type fakeHerdr struct {
 	mu    sync.Mutex
 	procs map[string]string
+	raw   map[string][]ports.HerdrProcessInfo
 	err   error
 }
 
@@ -331,7 +332,11 @@ func (h *fakeHerdr) PaneProcessInfo(_ context.Context, _ ports.HostFence, _ port
 	if h.err != nil {
 		return nil, h.err
 	}
-	return []ports.HerdrProcessInfo{{PID: 41102, PPID: 41101, Command: h.procs[paneID]}}, nil
+	if raw, ok := h.raw[paneID]; ok {
+		return raw, nil
+	}
+	shell := int64(41102)
+	return []ports.HerdrProcessInfo{{PID: &shell, Argv: strings.Fields(h.procs[paneID])}}, nil
 }
 
 func (h *fakeHerdr) set(paneID, command string) {
@@ -896,5 +901,29 @@ func TestLoginAssistMatchesTheRustSourcesVerbatim(t *testing.T) {
 		if !strings.Contains(runner, collapse(s)) {
 			t.Errorf("runners/login_assist.rs drifted: %s", s)
 		}
+	}
+}
+
+func TestForegroundPIDsMatchArgvOrArgv0ByFileNameAndKeepAMissingPIDLikeRust(t *testing.T) {
+	f := newFx(t)
+	argv0 := "/opt/bin/claude"
+	seven := int64(7)
+	f.herdr.raw = map[string][]ports.HerdrProcessInfo{
+		"p": {
+			{Argv: []string{"-zsh"}, PID: new(int64)},
+			{Argv: []string{"node", "/usr/lib/claude"}, PID: &seven},
+			{Argv0: &argv0},
+			{Argv: []string{"claude-helper"}},
+		},
+	}
+	got, err := f.a.foregroundPIDs(f.ctx, "local", "p", "claude")
+	if err != nil || len(got) != 2 || got[0] != (pid{v: 7, ok: true}) || got[1] != (pid{}) {
+		t.Fatalf("got %+v %v", got, err)
+	}
+	if !f.a.stillThere(f.ctx, "local", "p", "claude", []pid{{}}) {
+		t.Fatal("a pid-less process still matches a pid-less one, as Option<i64> equality does")
+	}
+	if f.a.stillThere(f.ctx, "local", "p", "claude", []pid{{v: 8, ok: true}}) {
+		t.Fatal("another pid is not the same process")
 	}
 }

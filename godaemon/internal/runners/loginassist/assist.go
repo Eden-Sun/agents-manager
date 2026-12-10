@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -230,7 +231,12 @@ func (a *Assist) readScreen(ctx context.Context, host, paneID, kind string) (Scr
 	return parseFor(kind, text), nil
 }
 
-func (a *Assist) foregroundPIDs(ctx context.Context, host, paneID, cli string) ([]int64, error) {
+type pid struct {
+	v  int64
+	ok bool
+}
+
+func (a *Assist) foregroundPIDs(ctx context.Context, host, paneID, cli string) ([]pid, error) {
 	fence, session, ok := a.deps.Hosts.Fence(ctx, host)
 	if !ok {
 		return nil, notFound("host")
@@ -239,13 +245,18 @@ func (a *Assist) foregroundPIDs(ctx context.Context, host, paneID, cli string) (
 	if err != nil {
 		return nil, nil
 	}
-	var out []int64
+	var out []pid
 	for _, p := range procs {
-		for _, arg := range strings.Fields(p.Command) {
-			if filepath.Base(arg) == cli {
-				out = append(out, p.PID)
-				break
+		args := p.Argv
+		if p.Argv0 != nil {
+			args = append(slices.Clip(args), *p.Argv0)
+		}
+		if slices.ContainsFunc(args, func(arg string) bool { return filepath.Base(arg) == cli }) {
+			found := pid{}
+			if p.PID != nil {
+				found = pid{v: *p.PID, ok: true}
 			}
+			out = append(out, found)
 		}
 	}
 	return out, nil
@@ -450,7 +461,7 @@ func (a *Assist) SubmitCode(ctx context.Context, host, paneID, code string) (map
 	}
 }
 
-func (a *Assist) stillThere(ctx context.Context, host, paneID, cli string, before []int64) bool {
+func (a *Assist) stillThere(ctx context.Context, host, paneID, cli string, before []pid) bool {
 	now, err := a.foregroundPIDs(ctx, host, paneID, cli)
 	if err != nil {
 		return false
