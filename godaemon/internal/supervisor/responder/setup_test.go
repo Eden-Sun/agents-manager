@@ -158,3 +158,55 @@ func sortedCopy(in []string) []string {
 	}
 	return out
 }
+
+func TestResponderFilesAreReplacedNotTruncatedInPlace(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, "AGM-responder")
+	keep := filepath.Join(root, "responder-keep")
+	for _, d := range []string{filepath.Join(dir, "bin"), keep} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	keepPersona, keepAgm := filepath.Join(keep, "persona.md"), filepath.Join(keep, "agm")
+	for keepFile, link := range map[string]string{keepPersona: filepath.Join(dir, "persona.md"), keepAgm: filepath.Join(dir, "bin", "agm")} {
+		if err := os.WriteFile(keepFile, []byte("KEEP"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Link(keepFile, link); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cli := []byte("#!/bin/sh\necho agm\n")
+	in := DeployInput{Dir: dir, Port: 7788, DataDir: root, BotID: "bot-x", Persona: "新人設", CLI: cli}
+	if _, err := DeployFiles(context.Background(), localfs.New(), in); err != nil {
+		t.Fatal(err)
+	}
+	md, err := os.ReadFile(filepath.Join(dir, "CLAUDE.md"))
+	if err != nil || string(md) != SharedAgentMD() || strings.Contains(string(md), "bot-x") || strings.Contains(string(md), dir) {
+		t.Fatal("CLAUDE.md 是共用的、不帶 id 也不帶目錄", err)
+	}
+	for _, f := range []string{keepPersona, keepAgm} {
+		if got, _ := os.ReadFile(f); string(got) != "KEEP" {
+			t.Fatalf("%s 不能被原地改寫：%q", f, got)
+		}
+	}
+	if got, _ := os.ReadFile(filepath.Join(dir, "persona.md")); string(got) != "新人設" {
+		t.Fatalf("persona.md 的內容：%q", got)
+	}
+	if got, _ := os.ReadFile(filepath.Join(dir, "bin", "agm")); string(got) != string(cli) {
+		t.Fatalf("bin/agm 的內容：%q", got)
+	}
+	st, err := os.Stat(filepath.Join(dir, "bin", "agm"))
+	if err != nil || st.Mode().Perm() != 0o755 {
+		t.Fatalf("bin/agm 要 0755：%v %v", st.Mode(), err)
+	}
+	for _, d := range []string{dir, filepath.Join(dir, "bin")} {
+		entries, _ := os.ReadDir(d)
+		for _, e := range entries {
+			if strings.Contains(e.Name(), ".tmp") {
+				t.Fatalf("殘留暫存檔：%s", e.Name())
+			}
+		}
+	}
+}
