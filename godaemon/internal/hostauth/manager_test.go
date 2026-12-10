@@ -284,3 +284,22 @@ func TestNamesListsTheLocalHostAndTheLiveConfiguredHostsSorted(t *testing.T) {
 		}
 	}
 }
+
+func TestHooksBelongToOneOwner(t *testing.T) {
+	m := New(t.TempDir(), Hooks{})
+	var replaced []string
+	if err := m.SetHooks(Hooks{Replaced: func(h string) { replaced = append(replaced, h) }}); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.SetHooks(Hooks{Removed: func(string) {}}); !errors.Is(err, ErrHooksTaken) {
+		t.Fatalf("a second owner must be refused: %v", err)
+	}
+	m.Apply([]hosts.HostCfg{{Name: "gpu", SSH: "a.invalid", SSHPort: 22, HerdrSession: "s"}})
+	m.Apply([]hosts.HostCfg{{Name: "gpu", SSH: "b.invalid", SSHPort: 22, HerdrSession: "s"}})
+	if len(replaced) != 1 || replaced[0] != "gpu" {
+		t.Fatalf("the first owner's hooks stay in force: %v", replaced)
+	}
+	if err := New(t.TempDir(), Hooks{Removed: func(string) {}}).SetHooks(Hooks{}); !errors.Is(err, ErrHooksTaken) {
+		t.Fatal("hooks given to New count as an owner")
+	}
+}
