@@ -781,3 +781,42 @@ func TestAStaleScopedFenceIsSupersededBeforeSelection(t *testing.T) {
 		t.Fatalf("the restart must carry the request's fence: %+v", fence)
 	}
 }
+
+func TestAFencedScopedRequestIsCoveredOnlyByARunningBatchOfTheSameAuthority(t *testing.T) {
+	be := newBulkEnv(t)
+	be.hosts.set("local", 2)
+	cx, _ := be.pending("cx", "codex", codexInstalled)
+	scope := Scope{Kind: "codex", Host: "local"}
+	gen1 := ports.HostFence{HostID: "local", Generation: 1, Ticket: 1}
+	gen2 := ports.HostFence{HostID: "local", Generation: 2, Ticket: 7}
+	gen2b := ports.HostFence{HostID: "local", Generation: 2, Ticket: 9}
+	for _, c := range []struct {
+		name    string
+		running *scopedRestart
+		want    string
+	}{
+		{"older authority", &scopedRestart{scope: scope, fence: &gen1}, "deferred"},
+		{"unscoped batch", nil, "deferred"},
+		{"unfenced scoped batch", &scopedRestart{scope: scope}, "deferred"},
+		{"same authority", &scopedRestart{scope: scope, fence: &gen2b}, "already_covered"},
+	} {
+		be.b.mu.Lock()
+		be.b.running = &running{batchID: "batch-" + c.name, request: c.running, remaining: map[string]struct{}{cx: {}}}
+		be.b.mu.Unlock()
+		plan, err := be.b.SpawnScopedFenced(context.Background(), scope, gen2)
+		be.b.mu.Lock()
+		followups := be.b.running.followups
+		be.b.running = nil
+		be.b.mu.Unlock()
+		if err != nil || plan["restart_status"] != c.want {
+			t.Fatalf("%s: %v %v", c.name, plan, err)
+		}
+		queued := len(followups) == 1 && followups[0].fence != nil && followups[0].fence.SameAuthority(gen2)
+		if queued != (c.want == "deferred") {
+			t.Fatalf("%s: 必須同授權才算已涵蓋，否則排成 follow-up：%+v", c.name, followups)
+		}
+	}
+	if be.lc.restartCount(cx) != 0 {
+		t.Fatal("no restart was started by these coverage checks")
+	}
+}
