@@ -69,6 +69,7 @@ crates/am-lifecycle/src/daemon_notice.rs|daemon,go|@rust|@default
 daemon/src/runners/credential_spawn.rs|daemon,go|@rust|@default
 daemon/src/child_credentials.rs|daemon,go|@rust|@default
 crates/am-base/src/credential_spawn.rs|daemon,go|@rust|@default
+crates/am-base/src/upstream_update.rs|daemon,go|@rust|@default
 daemon/src/expert_peers.rs|daemon,go|@rust|@default
 daemon/src/expert_cluster.rs|daemon,go|@rust|@default
 daemon/src/relay_title.rs|daemon,go|@rust|@default
