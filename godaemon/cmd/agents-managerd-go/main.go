@@ -31,6 +31,8 @@ const (
 	defaultUpstream = "http://127.0.0.1:7788"
 )
 
+var afterBuild func(*core)
+
 func main() {
 	if code, ok := dispatch(os.Args[1:], os.Stdin, os.Stdout, os.Stderr); ok {
 		os.Exit(code)
@@ -89,6 +91,9 @@ func serve(ctx context.Context, args []string) error {
 		if err != nil {
 			return err
 		}
+		if afterBuild != nil {
+			afterBuild(wired)
+		}
 		handler = shadowHandler(web, wired.state.Startup.IsReady)
 	} else {
 		up, err := proxy.New(*upstream)
@@ -107,10 +112,21 @@ func serve(ctx context.Context, args []string) error {
 		Handler:           handler,
 		ReadHeaderTimeout: 10 * time.Second,
 	}
+	ln, err := net.Listen("tcp", srv.Addr)
+	if err != nil {
+		if wired != nil {
+			wired.shutdown(nil)
+		}
+		return err
+	}
 	errCh := make(chan error, 1)
-	go func() { errCh <- srv.ListenAndServe() }()
+	go func() { errCh <- srv.Serve(ln) }()
 	if wired != nil {
-		wired.start(ctx)
+		if err := wired.start(ctx); err != nil && ctx.Err() == nil {
+			wired.shutdown(srv)
+			<-errCh
+			return err
+		}
 	}
 	select {
 	case err := <-errCh:
@@ -124,6 +140,7 @@ func serve(ctx context.Context, args []string) error {
 	case <-ctx.Done():
 		if wired != nil {
 			wired.shutdown(srv)
+			<-errCh
 			return nil
 		}
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)

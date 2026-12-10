@@ -3,7 +3,6 @@ package main
 import (
 	"bytes"
 	"context"
-	"errors"
 	"log/slog"
 	"strings"
 	"testing"
@@ -32,7 +31,7 @@ func TestShadowRunLogsEveryStepAndEveryLoopStartAndJoin(t *testing.T) {
 	release := make(chan struct{})
 	defer close(release)
 	c.recover = []step{
-		{order: 20, name: "quota-load-cache", run: func(context.Context) error { return errors.New("boom") }},
+		{order: 20, name: "quota-load-cache", run: func(context.Context) error { return nil }},
 		{order: 10, name: "external-access", run: func(context.Context) error { return nil }},
 	}
 	c.loops = []loop{
@@ -45,7 +44,7 @@ func TestShadowRunLogsEveryStepAndEveryLoopStartAndJoin(t *testing.T) {
 	out := buf.String()
 	wantLines(t, out,
 		"order=10 step=external-access result=ok",
-		"order=20 step=quota-load-cache result=failed error=boom",
+		"order=20 step=quota-load-cache result=ok",
 		"loop=keep-warm restartable=false result=started",
 		"loop=status-repair restartable=true result=started",
 		"loop=title-poller restartable=false result=started",

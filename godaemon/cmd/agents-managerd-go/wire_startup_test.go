@@ -3,7 +3,11 @@ package main
 import (
 	"context"
 	"errors"
+	"net"
+	"strconv"
+	"strings"
 	"testing"
+	"time"
 )
 
 func TestStartupStaysUnreadyUntilEveryRecoveryStepSucceeds(t *testing.T) {
@@ -24,21 +28,60 @@ func TestStartupStaysUnreadyUntilEveryRecoveryStepSucceeds(t *testing.T) {
 	c.shutdown(nil)
 }
 
-func TestAFailedRecoveryStepKeepsStartupUnready(t *testing.T) {
+func TestAFailedRecoveryStepStartsNoLoopAndReturnsTheError(t *testing.T) {
 	c := shadowCore(t, func(o *options) { o.shadowRun = true })
+	buf := captureLog(c)
 	ran := 0
+	looped := false
 	c.recover = []step{
 		{order: 10, name: "boom", run: func(context.Context) error { ran++; return errors.New("boom") }},
 		{order: 20, name: "after", run: func(context.Context) error { ran++; return nil }},
 	}
-	c.start(context.Background())
+	c.loops = []loop{{name: "keep-warm", run: func(context.Context) { looped = true }}}
+	err := c.start(context.Background())
+	if err == nil || !strings.Contains(err.Error(), "boom") {
+		t.Fatalf("a failed step must be returned, got %v", err)
+	}
 	if ran != 2 {
-		t.Fatalf("a failed step must not stop the later ones, ran %d", ran)
+		t.Fatalf("every step still runs so the log names every failure, ran %d", ran)
+	}
+	c.shutdown(nil)
+	if looped || c.loopsStarted {
+		t.Fatal("a failed recovery must not start any background loop")
 	}
 	if c.state.Startup.IsReady() {
 		t.Fatal("a failed recovery step must keep startup unready")
 	}
-	c.shutdown(nil)
+	if strings.Contains(buf.String(), "loop=keep-warm") {
+		t.Fatalf("loops that never started must not be logged as started or joined:\n%s", buf.String())
+	}
+}
+
+func TestServeExitsNonZeroAndClosesTheListenerWhenRecoveryFails(t *testing.T) {
+	opts := shadowOptions(t)
+	port := freePort(t)
+	saved := afterBuild
+	afterBuild = func(c *core) {
+		c.recover = append(c.recover, step{order: 1, name: "planted-failure", run: func(context.Context) error { return errors.New("planted") }})
+	}
+	defer func() { afterBuild = saved }()
+	done := make(chan error, 1)
+	go func() {
+		done <- serve(context.Background(), []string{"--port", strconv.Itoa(port), "--data-dir", opts.dataDir, "--shadow-db", opts.shadowDB, "--shadow-run"})
+	}()
+	select {
+	case err := <-done:
+		if err == nil || !strings.Contains(err.Error(), "planted-failure") {
+			t.Fatalf("serve must fail with the recovery error, got %v", err)
+		}
+	case <-time.After(60 * time.Second):
+		t.Fatal("serve kept running after recovery failed")
+	}
+	l, err := net.Listen("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)))
+	if err != nil {
+		t.Fatalf("the listener must be closed after a failed recovery: %v", err)
+	}
+	l.Close()
 }
 
 func TestACancelledStartupStaysUnready(t *testing.T) {
