@@ -292,10 +292,13 @@ func isFullRule(s string) bool {
 }
 
 func statusZoneStart(lines []string, cut int) int {
-	statusRow := func(line string) bool {
+	return statusZoneStartBy(lines, cut, func(line string) bool {
 		row := strings.TrimSpace(line)
 		return isStatusChrome(row) || isZoneBusy(row)
-	}
+	})
+}
+
+func statusZoneStartBy(lines []string, cut int, statusRow func(string) bool) int {
 	zone := cut
 	spacerUsed := false
 	for zone > 0 {
