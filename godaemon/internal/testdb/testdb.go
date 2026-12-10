@@ -33,7 +33,7 @@ func buildTemplate() ([]byte, error) {
 		return nil, err
 	}
 	defer os.RemoveAll(dir)
-	rw, err := sql.Open("sqlite", "file:"+db.Path(dir)+rwPragmas)
+	rw, err := sql.Open("sqlite", "file:"+db.Path(dir)+"?_pragma=foreign_keys(1)&_pragma=journal_mode(DELETE)")
 	if err != nil {
 		return nil, err
 	}
