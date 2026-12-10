@@ -221,3 +221,11 @@ daemon/src/runners/restart_intents.rs	(新增，審查 I6)	TestResumeRereadsTheI
 daemon/src/reconcile.rs	(新增，審查退回)	TestAnAdoptedChildRecordsThePaneCwdAndAReuseFollowsItsCurrentCwd	adopt_child 新增／重用都寫 agent.cwd（COALESCE 保留舊值）
 daemon/src/reconcile.rs	(新增，審查退回)	TestAStrangerAdoptedThroughThePassCarriesItsCwd	對帳認領陌生 agent 帶 cwd
 crates/am-base/src/herdr.rs	(新增，審查退回)	TestHerdrAgentInfoDecodesTheHerdrWireFormat	ports.HerdrAgentInfo 用真實 herdr JSON（agent／agent_status／cwd）解碼，與 internal/herdr.AgentInfo 一致
+daemon/src/reconcile.rs	(新增，審查守門)	TestGuardSeveralAgentsMatchingOneRunAreAllClaimedAndSkipped	同run多agent全標佔用跳過；已逐一還原守門驗紅
+daemon/src/reconcile.rs	(新增，審查守門)	TestGuardAnOccupiedPaneIsNotRenamedOrTaken	已佔用pane不改名不搶；已逐一還原守門驗紅
+daemon/src/reconcile.rs	(新增，審查守門)	TestGuardAgentsInsideAHandoffFootprintAreNotAdopted	handoff足跡內不認領；已逐一還原守門驗紅
+daemon/src/reconcile.rs	(新增，審查守門)	TestGuardAnUnreadableSpawnHintStoreAdoptsNothingThisPass	讀不到spawn_hint整輪不認領；已逐一還原守門驗紅
+daemon/src/reconcile.rs	(新增，審查守門)	TestGuardAChildWithAnActiveRunRefusesAnotherAdoption	child有active_run拒絕；已逐一還原守門驗紅
+daemon/src/reconcile.rs	(新增，審查守門)	TestGuardSeveralChildrenWithOneNativeSessionRefuseAdoption	同native_session多顆child拒絕；已逐一還原守門驗紅
+daemon/src/reconcile.rs	(新增，審查守門)	TestGuardOnlyAnUnnamedNonChildRunOrAHintedStrangerIsRenamed	無名改名只在名字為空且非child或有hint；已逐一還原守門驗紅
+daemon/src/reconcile.rs	(新增，審查守門)	TestGuardARenameLongerThanTheHerdrLimitIsNotAttempted	改名超過32字不改；已逐一還原守門驗紅

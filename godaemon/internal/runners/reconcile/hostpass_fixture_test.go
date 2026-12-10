@@ -443,10 +443,14 @@ type surveyFake struct {
 	gc       int
 	notified int
 	shared   SharedOwned
+	cover    AgentCover
 }
 
 func (s *surveyFake) SpawnDetectGithubHost(string) {}
 func (s *surveyFake) HandoffFootprint(context.Context, string, string) (AgentCover, error) {
+	if s.cover != nil {
+		return s.cover, nil
+	}
 	return noCover{}, nil
 }
 
