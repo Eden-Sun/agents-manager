@@ -346,3 +346,45 @@ func TestTheBackfillRunsOncePerHostAndRetriesAfterAFailure(t *testing.T) {
 		t.Fatal("同一台只回填一次")
 	}
 }
+
+func TestTheFirstTickRunsAsSoonAsTheGenerationLoopStarts(t *testing.T) {
+	e := newEnv(t, "")
+	seg := &fakeSegments{}
+	rt, err := NewRuntime(e.c, RuntimeDeps{
+		Feed: &fakeFeed{}, Segments: seg, Timing: policy.NewRecorder(time.Now),
+		Tick: time.Hour, Retry: 5 * time.Millisecond, Respawn: []time.Duration{5 * time.Millisecond},
+		Panic: []time.Duration{5 * time.Millisecond}, Backfill: time.Hour,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sup, err := store.GetOrInit(e.ctx, e.s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(e.ctx)
+	defer func() { cancel(); rt.Wait() }()
+	if !rt.Spawn(ctx, sup.Generation) {
+		t.Fatal("spawn")
+	}
+	eventually(t, "the first tick must not wait a whole period", func() bool { return len(seg.snapshot()) > 0 })
+}
+
+func TestTickScheduleDelaysAfterAMissedTickLikeTokioDelay(t *testing.T) {
+	t0 := time.Unix(1000, 0)
+	p := 10 * time.Second
+	s := newTickSchedule(t0, p)
+	if got := s.fired(t0); !got.Equal(t0.Add(p)) {
+		t.Fatalf("first tick fires at start, next on the grid: %v", got)
+	}
+	if got := s.fired(t0.Add(p + time.Millisecond)); !got.Equal(t0.Add(2 * p)) {
+		t.Fatalf("an on-time tick keeps the grid: %v", got)
+	}
+	late := t0.Add(2*p + 7*time.Second)
+	if got := s.fired(late); !got.Equal(late.Add(p)) {
+		t.Fatalf("a missed tick restarts the period from now, never bursts: %v", got)
+	}
+	if got := s.fired(late.Add(p)); !got.Equal(late.Add(2 * p)) {
+		t.Fatalf("after a delay the new grid holds: %v", got)
+	}
+}
