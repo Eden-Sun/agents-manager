@@ -117,6 +117,8 @@ Go 入口（`server.New`）對 Rust 的 URI 解析器不收的 request target �
 - shadow 模式的資料目錄是 shadow DB 所在目錄（`RuntimeMeta.DataDir`／`BotDir`），不是正式資料目錄。`LocalFS` 的寫入類呼叫（Chmod、MkdirAll、Rename、WriteFileAtomic、Remove、OpenAppendPrivate、LockExclusive）只准落在該目錄內；`HostExec`、`ProcEnv` 與給 web push／API HTTP 用的 `c.deny` 一律回 `PortUnavailable` 並計數。
 - 單一實例只在 `wire.go` 的 `buildCore` 建：shadow 寫池、`db.CoreStore`、`eventbus.Bus`、`intents.Holds`、`appstate.Daemon()`。`events.Worker` 只准在 `wire_events.go`、`hostauth.Manager` 與 `config` shadow store 只准在 `wire_hosts.go` 各建一次（`TestOnlyWirePortsBuildsSideEffectingPorts`）。
 - 各領域檔（lifecycle 分 run／observe／poll／turn／send 五個：`c.lcRun`、`c.lcObs`、`c.lcPoll`、`c.lcTurn`、`c.lcSend`）提供 `wire<領域>(c *core) error`，只建構：服務指標放進自己的 `<領域>Wiring`、背景迴圈 append 到 `c.loops`（名稱必須在 `knownLoops`）、復原步驟 append 到 `c.recover`、關機收尾用 `c.onShutdown`（反序執行，早於關 DB）。
+- `c.lifetime()` 是 daemon 生命週期 ctx（關機時才取消，無 deadline）：會延續到請求或訂閱結束之後的工作（status line、pane 關閉重試、`Runtime.Background`、`Host.Dispatch`）一律用它，不用請求 ctx。
+- 另有 `c.schedules`（W9，`wire_schedules.go`：`schedules.Host` 正式實作與 schedules poller）。
 - `validate()`：`<領域>Wiring` 的每個欄位不得為 nil；服務裡型別名以 `Deps` 結尾或欄位名為 `deps` 的 struct，其介面／函式／指標／map／chan 欄位不得為 nil 或 typed-nil；刻意為 nil 的路徑登記在 `allowedNil` 並寫理由。`ports.RuntimeSet` 尚未接上的欄位登記在 `pendingPorts`（值是負責的單），接上的人同時把該列刪掉；表清空後 `validate()` 才會呼叫 `RuntimeSet.Validate()`。
 - 關機順序（對照 Rust `finish_serve`）：取消生命週期 ctx → HTTP `Shutdown` 最多 20 秒，逾時 `Close` → 等背景工作最多 30 秒，逾時記下名稱後放棄 → `onShutdown` → 關 shadow 寫池。
 
