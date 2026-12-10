@@ -724,6 +724,12 @@ func (p *FakeHostProbes) IdentityForHost(ctx context.Context, host ports.HostID,
 	return &cp, nil
 }
 
+func (p *FakeHostProbes) SetDeployBehind(info ports.DeployBehindInfo) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.behind = info
+}
+
 func (p *FakeHostProbes) DeployBehind(ctx context.Context) (ports.DeployBehindInfo, error) {
 	if err := ctxErr(ctx); err != nil {
 		return ports.DeployBehindInfo{}, err

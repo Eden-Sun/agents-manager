@@ -77,7 +77,7 @@ func (d Deps) codeCommits(ctx context.Context) uint64 {
 	}
 	var n uint64
 	if info, err := d.Probes.DeployBehind(ctx); err == nil {
-		n = uint64(info.Behind)
+		n = uint64(max(info.CodeCommits, 0))
 	}
 	behind.at, behind.n, behind.set = time.Now(), n, true
 	return n

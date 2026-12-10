@@ -93,10 +93,11 @@ type IdentityInfo struct {
 }
 
 type DeployBehindInfo struct {
-	Behind  int
-	HeadSHA string
-	LiveSHA string
-	Summary string
+	Behind      int
+	CodeCommits int
+	HeadSHA     string
+	LiveSHA     string
+	Summary     string
 }
 
 type HostProbes interface {
