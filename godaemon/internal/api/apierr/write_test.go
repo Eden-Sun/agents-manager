@@ -176,7 +176,7 @@ func TestJSONWritesStatusContentTypeAndUnescapedBody(t *testing.T) {
 	if body["error"] != "upstream" || body["message"] != "含 < 的內容" {
 		t.Fatalf("body = %v", body)
 	}
-	if w.Body.String() != `{"error":"upstream","message":"含 < 的內容"}`+"\n" {
+	if w.Body.String() != `{"error":"upstream","message":"含 < 的內容"}` {
 		t.Fatalf("body 字串 = %q", w.Body.String())
 	}
 }

@@ -50,6 +50,15 @@ P2 之前接手的唯讀路由不受這個開關控制，關掉群組不會把�
 
 新增 P2 路由要同時加進 `p2_matrix_linux_test.go` 的 `p2Routes` 與 `p2_writes_linux_test.go` 的 `writeSteps`。
 
+P3 全表矩陣用同一支腳本跑：`RUN=TestP3 godaemon/contract/run-p2-contract.sh`（P2 群組加 `rewind`、`schedules` 全開）：
+
+- 每條路由以 bot、child、無憑證送出，使用者送全部 `GET`、Go 已註冊的寫入與標成 `rust-405` 的方法；比狀態碼與完整錯誤 body（遮掉兩顆 Rust 各自的 bot id、token、資料目錄）。差異依「Go 自己回」或「轉發＋單號」分組列出。
+- Go 沒註冊的路由列在 `contract/fixtures/p3_pending.tsv`（方法、路徑、單號、備註），必須被轉到 Rust。單號欄只收 `P3-xx #n`、`unassigned`（備註寫邏輯在哪）、`rust-405`（Go 已接手同路徑的其他方法，Rust 沒有這個方法；使用者送要拿 405）、`go-404`（`/internal/*`）、`go-webui`（`GET /` 由 Go 送嵌入前端）。`TestP3PendingListCoversEveryUnportedRoute` 不需二進位，在 `check.sh` 就會擋：Go 新接一條路由要從清單刪掉，Rust 新增路由要補進清單。
+- 矩陣裡的 Go 路由來自 `contract/p3_routes_test.go` 的 blank import，必須與 `cmd/agents-managerd-go` 一致（測試會比對）。
+- `/ws` 與 `shells/{pane_id}/stream`：14 種路徑別名 × 13 種憑證組合（含 Origin），比握手狀態碼，只有使用者本人能 101。
+- 分享入口 SSE（`/s/{token}/api/events`）在 Rust 是獨立 listener，契約目標不提供；Go 接上 `/s/` 路由前，`TestP3SharePortalSSEIsStillPending` 會擋，要先把它加進矩陣（P3-5e）。
+- harness 送出的請求都帶 `Idempotency-Key` 並可重放：Rust 對沒讀完 body 的請求回應後會關連線，連線池重用到剛被關的連線時 Go 才會重送，不會隨機 EOF。
+
 ## 接手的共通規則
 
 Go 接手的寫入路由一律用 `deps.RouteWrite(method, pattern, group, access, handler)` 登記：群組未開或非使用者請求原樣轉 Rust；接手前先經反代探 Rust 的 `GET /api/healthz`，非 200 就把那個回應（狀態碼、body、`Retry-After`、`Content-Type`）原樣回給呼叫端，不進 handler。Rust 啟動中因此回與 `startup_readiness` 相同的 503，Rust 沒起來回反代的 502。
