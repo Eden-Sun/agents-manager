@@ -1656,7 +1656,21 @@ Rust 對應的整合測試在 `lifecycle_tests/delivery.rs`（24 條，標 DEFER
 
 已知差異：未移植 `unsent_draft::diagnose_box_once`（只做診斷記錄）。鎖序：本段不取鎖，呼叫端持 bot 鎖。
 
-尚未移植：`composer_draft`、`agy_insert` 其餘、組裝端接線（各介面實作、2p `late_proof` 的 `Host.Evidence`）、2p 非阻擋三項。
+尚未移植：`agy_insert` 其餘、組裝端接線（各介面實作、2p `late_proof` 的 `Host.Evidence`）、2p 非阻擋三項。
+
+### P3-2k 段四：輸入框草稿（`internal/lifecycle/composerdraft`）
+
+| Rust（`composer_draft.rs`） | Go | 說明 |
+|---|---|---|
+| `actions`、`shown`、`draft_token`、`same_draft`、`draft_fields`、`full_fields`、`pane_of` | `Actions`、`Shown`、`DraftToken`、`sameDraft`、`DraftFields`、`FullFields`、`PaneOf` | token 位元組與 Rust 相同（前綴＋三段 u64 BE 長度） |
+| `blocking_dialog`、`codex_model_migration::Dialog::of` | `Service.BlockingDialog`、`CodexDialog` | `prompt::agent_prompt_dialog_reason` 經 `Dialogs` 注入（P3-2l 的 `Guards.AgentPromptDialogReason`）；nil 時一律當對話框（fail-closed） |
+| `snapshot`、`read_draft`、`same_snapshot`、`composer_frame`、`with_draft`、`clear`、`refusal`、`unreadable` | `Snapshot`、`ReadDraft`、`SameSnapshot`、`frameOf`、`WithDraft`、`Clear`、`Refusal`、`Unreadable` | `WithDraft` 回新錯誤，不改原 `LcError.Body` |
+| `planned_authority_matches`、`draft_proof`、`confirm`、`own_entry`、`new_user_entries` | `PlannedAuthorityMatches`、`DraftProof`、`Confirm`、`ownEntry`、`newUserEntries` | |
+| `record_exact_text`、`clear_proof_checkpoint`、`proof_checkpoint`、`retry_exact_text` | 同名匯出 | checkpoint JSON 鍵排序與 serde_json 相同 |
+
+pane 走 `Pane`（`ReadSnapshot` 要回 pane／source／format，styled 讀不到時退回 plain 由實作負責，對照 `read_styled_snapshot`）。race point（`draft_before_clear_key`、`draft_after_clear_key`）以 `Service.OnRace` 注入，正式為 nil。
+
+尚未移植：`submit`／`submit_locked`／`submit_gates`／`withdraw_unsubmitted`（依賴 P3-2l `prompt` 的維護窗口、撤回、冪等答覆、resume gate、`pane_ready_for_prompt` 與 `owed_delivery`），待 #2487 合併後在 `prompt` 端組裝；對應 lifecycle_tests 的 submit 類測試一併延後。
 SQL 字串逐字與 `store.rs` 一致，由 `TestSQLMatchesTheRustStoreVerbatim` 讀 Rust 原始碼比對（`scripts/ci-rules.tsv` 該列已加 `go`）。Rust 的 8 個 supervisors 單測轉譯（`store_tests/tests_crate_only.rs`：`the_row_is_created_once…`、`an_intent_write…`、`the_watchdog_reports…`、`switching_bumps…`、`the_last_wake_up…`、`a_stored_persona…`、`every_summary_is_kept…`、`a_failed_handoff_note…`），另加 2 個 Go 測試（備註修剪、SQL 守門）。測試的影子庫 helper `shadowStore` 放在套件內的 `_test.go`（守門禁止非測試的 `internal/testdb` 直接開 `OpenShadowRW`）。SQL 守門讀 `crates/am-supervisor/src/supervisor/store.rs` 的字面路徑（守門只認字面路徑）。
 
 ## P3 交辦狀態機（P3-3a-3 地基，`internal/supervisor/assignmentstate`）
