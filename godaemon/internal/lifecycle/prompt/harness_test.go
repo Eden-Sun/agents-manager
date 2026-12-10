@@ -223,10 +223,13 @@ type fakeRuns struct {
 	client    *fakeClient
 	clientErr error
 	stale     bool
+	calls     int
+	failOn    int
 }
 
 func (r *fakeRuns) ClientForRun(context.Context, db.Run) (Client, error) {
-	if r.clientErr != nil {
+	r.calls++
+	if r.clientErr != nil && (r.failOn == 0 || r.calls == r.failOn) {
 		return nil, r.clientErr
 	}
 	return r.client, nil

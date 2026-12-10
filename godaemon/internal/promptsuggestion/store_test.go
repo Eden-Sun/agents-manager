@@ -301,3 +301,59 @@ var _ evrunner.PromptSuggestions = (*Observer)(nil)
 var _ interface {
 	PromptSuggestion(runID string, status *string) any
 } = (*Store)(nil)
+
+func TestTheLastBurstWaitsUntilFourteenSeconds(t *testing.T) {
+	t.Parallel()
+	f := newFx(t)
+	f.reader.set("pane-s", typedScreen(""))
+	f.o.OnIdle(f.run())
+	eq(t, len(f.clock.slept), 4, "four reads")
+	eq(t, f.clock.slept[3], 7000*time.Millisecond, "14s minus the 7s already waited")
+}
+
+func TestOnIdleStopsWhenTheRunIsGone(t *testing.T) {
+	t.Parallel()
+	f := newFx(t)
+	f.reader.set("pane-s", typedScreen(""))
+	f.clock.on = func(n int) {
+		if n == 1 {
+			f.exec("DELETE FROM runs WHERE id='r'")
+		}
+	}
+	f.o.OnIdle(f.run())
+	eq(t, len(f.clock.slept), 1, "run gone: stop")
+	eq(t, f.reader.reads, 0, "nothing read")
+}
+
+func TestLeavingIdleForgetsAndTellsTheWebOnlyIfSomethingWasForgotten(t *testing.T) {
+	t.Parallel()
+	f := newFx(t)
+	f.exec("UPDATE runs SET agent_status='working' WHERE id='r'")
+	_, _ = f.o.Observe(context.Background(), f.run())
+	eq(t, f.ev.count(), 0, "nothing to forget, nothing to push")
+	f.o.Store.Set("r", ptr("甲"))
+	has, ok := f.o.Observe(context.Background(), f.run())
+	eq(t, !has && ok, true, "busy")
+	eq(t, f.ev.count(), 1, "forgotten: pushed once")
+
+	g := newFx(t)
+	g.o.Store.Set("r", ptr("乙"))
+	g.reader.set("pane-s", suggestionScreen("乙"))
+	g.exec("UPDATE runs SET state='stopped' WHERE id='r'")
+	has, ok = g.o.Observe(context.Background(), g.run())
+	eq(t, !has && ok, true, "stopped though idle")
+	_, set := g.o.Store.Of("r")
+	eq(t, set, false, "a stopped run forgets")
+	eq(t, g.reader.reads, 0, "a stopped run is not read")
+}
+
+func TestNoPaneOrNoScreenIsNotASuggestion(t *testing.T) {
+	t.Parallel()
+	f := newFx(t)
+	f.exec("UPDATE runs SET pane_id=NULL WHERE id='r'")
+	has, ok := f.o.Observe(context.Background(), f.run())
+	eq(t, has || ok, false, "no pane")
+	g := newFx(t)
+	has, ok = g.o.Observe(context.Background(), g.run())
+	eq(t, has || ok, false, "no screen")
+}

@@ -30,6 +30,8 @@ type draftPane struct {
 	onEnter    func()
 	suggestion string
 	swallowTab bool
+	readFail   func(n int) bool
+	afterTab   func(p *draftPane)
 }
 
 func (p *draftPane) render() string {
@@ -78,6 +80,9 @@ func (p *draftPane) render() string {
 
 func (p *draftPane) ReadSnapshot(_ context.Context, pane, source string, _ uint32) (composerdraft.Read, error) {
 	p.reads++
+	if p.readFail != nil && p.readFail(p.reads) {
+		return composerdraft.Read{}, errors.New("pane gone")
+	}
 	text := p.render()
 	if p.spinner > 0 {
 		p.spinner++
@@ -95,6 +100,9 @@ func (p *draftPane) SendKeys(_ context.Context, _ string, keys []string) error {
 		if !p.swallowTab && p.suggestion != "" && len(p.composer) == 0 {
 			p.composer = []string{p.suggestion}
 			p.suggestion = ""
+		}
+		if p.afterTab != nil {
+			p.afterTab(p)
 		}
 	case "ctrl+c":
 		p.composer = nil
