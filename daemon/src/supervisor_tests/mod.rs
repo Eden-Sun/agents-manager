@@ -16,6 +16,7 @@ mod timing;
 mod bot_requests;
 mod build_info;
 pub(crate) mod flow_fixture;
+mod shadow_fixture;
 mod store;
 
 mod tests {
