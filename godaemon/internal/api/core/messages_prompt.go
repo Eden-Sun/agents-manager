@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/apierr"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumjson"
@@ -193,11 +194,16 @@ func promptBot(w http.ResponseWriter, r *http.Request, rt *Runtime) {
 		return
 	}
 	b, attachments, ok := decodePrompt(r)
-	if !ok || trimmed(b.relayFrom) != "" || (len(b.replyQuote) > 0 && string(b.replyQuote) != "null") {
+	if !ok || trimmed(b.relayFrom) != "" {
 		deps.Proxy(w, r)
 		return
 	}
-	out, err := promptAsUser(r.Context(), rt, r.PathValue("id"), b, attachments)
+	quote, ok := decodeReplyQuote(b.replyQuote)
+	if !ok {
+		deps.Proxy(w, r)
+		return
+	}
+	out, err := promptAsUser(r.Context(), rt, r.PathValue("id"), b, attachments, quote)
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -205,7 +211,7 @@ func promptBot(w http.ResponseWriter, r *http.Request, rt *Runtime) {
 	apierr.JSON(w, http.StatusOK, out)
 }
 
-func promptAsUser(ctx context.Context, rt *Runtime, id string, b promptIn, attachments []string) (ports.PromptOut, error) {
+func promptAsUser(ctx context.Context, rt *Runtime, id string, b promptIn, attachments []string, quote *[2]string) (ports.PromptOut, error) {
 	var none ports.PromptOut
 	kind, role, err := botKindRole(ctx, rt.Store, id)
 	if err != nil {
@@ -220,6 +226,10 @@ func promptAsUser(ctx context.Context, rt *Runtime, id string, b promptIn, attac
 			return none, err
 		}
 	}
+	reply, err := resolveReply(ctx, rt, id, quote, *b.text, b.submitDraft, time.Now())
+	if err != nil {
+		return none, err
+	}
 	if strings.HasPrefix(crid, relayReqPrefix) || strings.HasPrefix(crid, relayResultPrefx) || strings.HasPrefix(crid, withdrawnPrefix) {
 		return none, bad("client_request_id uses a reserved daemon prefix")
 	}
@@ -232,6 +242,7 @@ func promptAsUser(ctx context.Context, rt *Runtime, id string, b promptIn, attac
 	}
 	src := prompt.TrustedRelay(nil)
 	src.CacheTTL = ttl
+	src.ReplyJSON = reply
 	var expect *string
 	if b.clearDraft || b.submitDraft {
 		if trimmed(b.draftToken) == "" {

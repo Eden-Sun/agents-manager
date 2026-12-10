@@ -1,0 +1,110 @@
+package core
+
+import (
+	"context"
+	"net/http"
+	"os"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
+)
+
+func convBot(conv string) string {
+	if bot, ok := strings.CutSuffix(conv, "-conv"); ok {
+		return bot
+	}
+	return "b"
+}
+
+func (e *env) message(t *testing.T, id, conv, role, content, created string, extra string) {
+	t.Helper()
+	if err := e.store.Write(context.Background(), func(q db.CoreConn) error {
+		_, err := q.ExecContext(context.Background(), "INSERT OR IGNORE INTO conversations (id, bot_id, created_at) VALUES (?, ?, 't')", conv, convBot(conv))
+		if err != nil {
+			return err
+		}
+		_, err = q.ExecContext(context.Background(), "INSERT INTO messages (id, conversation_id, role, content, source, created_at) VALUES (?,?,?,?,'web',?)", id, conv, role, content, created)
+		if err == nil && extra != "" {
+			_, err = q.ExecContext(context.Background(), "UPDATE messages SET "+extra+" WHERE id=?", id)
+		}
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestAQuotedPromptCarriesTheResolvedQuote(t *testing.T) {
+	e := newEnv(t)
+	e.f.tz = "Asia/Taipei"
+	e.message(t, "ma", "c", "assistant", "先把 API 拆開", "2026-12-04T01:54:00Z", "")
+	w := e.do(http.MethodPost, "/api/bots/b/prompt", `{"text":"好","reply_quote":{"message_id":"ma","quote":"  先把\tAPI\u0007 拆開 "}}`, asUser)
+	if w.Code != http.StatusOK || len(e.f.relays) != 1 {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+	got := e.f.relays[0].ReplyJSON
+	want := `{"message_id":"ma","who":"assistant","when":"2026-12-04 09:54","quote":"先把 API 拆開"}`
+	if got == nil || *got != want {
+		t.Fatalf("reply = %v", got)
+	}
+}
+
+func TestReplyQuoteRefusalsMatchRust(t *testing.T) {
+	e := newEnv(t)
+	e.message(t, "ms", "c", "system", "note", "2026-12-04T01:54:00Z", "")
+	e.message(t, "mb", "c", "assistant", "   ", "2026-12-04T01:54:00Z", "")
+	e.message(t, "mr", "c", "user", "x", "2026-12-04T01:54:00Z", "rewound_at='t'")
+	e.message(t, "mt", "c", "user", "x", "not-a-time", "")
+	e.message(t, "mo", "cx-conv", "assistant", "x", "2026-12-04T01:54:00Z", "")
+	e.message(t, "mi", "c", "assistant", "x", "2026-12-04T01:54:00Z", "incomplete=1")
+	for _, c := range []struct{ body, reason string }{
+		{`{"text":"x","submit_draft":true,"expect_draft_token":"d","reply_quote":{"message_id":"ms","quote":"q"}}`, "reply_quote_with_submit_draft"},
+		{`{"text":"  /clear","reply_quote":{"message_id":"ms","quote":"q"}}`, "reply_quote_with_command"},
+		{`{"text":"x","reply_quote":{"message_id":"ms","quote":" \n\t "}}`, "reply_quote_empty"},
+		{`{"text":"x","reply_quote":{"message_id":"ms","quote":"` + strings.Repeat("字", maxQuoteChars+1) + `"}}`, "reply_quote_too_long"},
+		{`{"text":"x","reply_quote":{"message_id":"nope","quote":"q"}}`, "reply_target_not_found"},
+		{`{"text":"x","reply_quote":{"message_id":"mr","quote":"q"}}`, "reply_target_not_found"},
+		{`{"text":"x","reply_quote":{"message_id":"mo","quote":"q"}}`, "reply_target_not_found"},
+		{`{"text":"x","reply_quote":{"message_id":"mi","quote":"q"}}`, "reply_target_not_found"},
+		{`{"text":"x","reply_quote":{"message_id":"ms","quote":"q"}}`, "reply_target_not_quotable"},
+		{`{"text":"x","reply_quote":{"message_id":"mb","quote":"q"}}`, "reply_target_not_quotable"},
+		{`{"text":"x","reply_quote":{"message_id":"mt","quote":"q"}}`, "reply_target_not_quotable"},
+	} {
+		w := e.do(http.MethodPost, "/api/bots/b/prompt", c.body, asUser)
+		if w.Code != http.StatusBadRequest || strings.TrimSpace(w.Body.String()) != `{"error":"bad_request","reason":"`+c.reason+`","sent":false}` {
+			t.Fatalf("%s: %d %s", c.reason, w.Code, w.Body)
+		}
+	}
+	e.calls(t, "")
+}
+
+func TestQuoteHelpersAreAmBaseRules(t *testing.T) {
+	if got, why := cleanQuote("  a\tb\u0007c\r\nd  "); got != "a bc\nd" || why != "" {
+		t.Fatalf("%q %q", got, why)
+	}
+	if got, why := cleanQuote(strings.Repeat("字", maxQuoteChars)); why != "" || len([]rune(got)) != maxQuoteChars {
+		t.Fatal(why)
+	}
+	loc, _ := time.LoadLocation("Asia/Taipei")
+	now := time.Date(2026, 12, 5, 4, 0, 0, 0, time.UTC)
+	if got := whenLabel(time.Date(2026, 12, 5, 1, 54, 0, 0, time.UTC), now, loc); got != "09:54" {
+		t.Fatal(got)
+	}
+	if got := whenLabel(time.Date(2026, 12, 4, 1, 54, 0, 0, time.UTC), now, loc); got != "2026-12-04 09:54" {
+		t.Fatal(got)
+	}
+	if _, ok := whoForRole("system"); ok {
+		t.Fatal("system")
+	}
+}
+
+func TestReplyQuoteSQLIsRustsWordForWord(t *testing.T) {
+	src, err := os.ReadFile("../../../../daemon/src/reply_quote_route.rs")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(src), replyTargetSQL) {
+		t.Fatal("reply_quote_route.rs no longer has the target query")
+	}
+}
