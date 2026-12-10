@@ -334,6 +334,29 @@ func (m *apibotFakeMessages) EmitMessageAdded(_ context.Context, bot ports.BotID
 	m.got = append(m.got, bot+"/"+msg.ID)
 }
 
+func TestAPIBotPeersAreBoundToTheLifecycleRunDomain(t *testing.T) {
+	c := shadowCore(t, nil)
+	ctx := context.Background()
+	peers := c.apibot.peers
+	if peers.Stop == nil || peers.Stop() != c.lcRun.stop || c.lcRun.stop == nil {
+		t.Fatal("peers.Stop must hand out the core's lifecycle stop.Service")
+	}
+	if peers.AgentMD == nil {
+		t.Fatal("peers.AgentMD is unwired")
+	}
+	project := db.Project{ID: "p-w1a", Host: "local", Path: t.TempDir()}
+	want := c.lcRun.run.Setup.LoadAgentMD(ctx, project, nil).Text
+	if md, err := c.apibot.env.AgentMD(ctx, project); err != nil || md == "" || md != want {
+		t.Fatalf("agent md = %q, %v; want lifecycle setup's %q", md, err, want)
+	}
+	if c.lcRun.peers.StopAPIBots == nil || c.lcRun.peers.StopAPIBots() != stop.APIBots(c.apibot.stop) {
+		t.Fatal("lifecycle stop must reach the apibot runtime through peers.StopAPIBots")
+	}
+	if _, gap := runGaps["peers.StopAPIBots"]; gap {
+		t.Error("peers.StopAPIBots is wired but still listed in runGaps")
+	}
+}
+
 func TestAPIBotPeersFailClosedUntilTheirOwnersWireThem(t *testing.T) {
 	c := shadowCore(t, nil)
 	bot := seedAPIBot(t, c)
@@ -341,7 +364,7 @@ func TestAPIBotPeersFailClosedUntilTheirOwnersWireThem(t *testing.T) {
 	c.state.Startup.SetReady(false)
 	_ = apibotStep(t, c).run(ctx)
 	peers := c.apibot.peers
-	want := []string{"peers.Stop", "peers.AgentMD", "peers.Messages", "peers.Auth"}
+	want := []string{"peers.Messages", "peers.Auth"}
 	if got := peers.missing(); !slices.Equal(got, want) {
 		t.Fatalf("unwired peers = %v, want %v", got, want)
 	}
@@ -350,6 +373,7 @@ func TestAPIBotPeersFailClosedUntilTheirOwnersWireThem(t *testing.T) {
 			t.Errorf("%s is unwired but has no apibotGaps entry", name)
 		}
 	}
+	peers.Stop, peers.AgentMD = nil, nil
 	if stopped, err := peers.StopBotLocked(ctx, nil); stopped || !errors.Is(err, stop.APIUpstream) {
 		t.Fatalf("stop without lifecycle stop = %v, %v", stopped, err)
 	}

@@ -63,14 +63,14 @@ func (b *Base) AlertDeps(state *lcaux.AlertState) lcaux.AlertDeps {
 		State:      state,
 		Clock:      b.RT.Clock,
 		Herdr:      b.RT.HerdrPort,
-		HostRun:    b.RT.HostRuntime,
+		HostRun:    LateHostRuntime{B: b},
 		Delivery:   AlertDelivery{B: b},
 		Classifier: AlertClassifier{},
 	}
 }
 
 func (b *Base) ServicesDeps() lcaux.ServicesDeps {
-	return lcaux.ServicesDeps{Store: b.Store, Herdr: b.RT.HerdrPort, HostRun: b.RT.HostRuntime, HostExec: b.RT.HostExec}
+	return lcaux.ServicesDeps{Store: b.Store, Herdr: b.RT.HerdrPort, HostRun: LateHostRuntime{B: b}, HostExec: b.RT.HostExec}
 }
 
 type DefaultConnected struct{ v atomic.Bool }
@@ -180,7 +180,7 @@ func (b *Base) DefaultSessionDeps(isolated bool, connected *DefaultConnected) lc
 		Herdr:       DefaultSessionHerdr{B: b},
 		Projection:  DefaultSessionProjection{B: b},
 		Host:        DefaultSessionHost{B: b, Connected: connected},
-		Sink:        b.RT.EventSink,
+		Sink:        LateEvents{B: b},
 	}
 }
 
