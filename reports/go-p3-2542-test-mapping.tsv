@@ -12,3 +12,8 @@ daemon/src/api/relay_from_auth_tests.rs	a_bot_cannot_relay_a_message_to_itself	T
 （Go 新增）		TestAnIDHeaderThatIsNotTheClaimIsAMismatch	done	X-AM-Bot-Id 與 claim 不符／非可見 ASCII 一律 mismatch，多值取第一個（HeaderMap::get）
 （Go 新增）		TestAnOmittedOrBlankClaimIsTheUserThemself	done	
 （Go 新增）		TestMessagesAreRustsWordForWord	done	訊息逐字守門（crates/am-supervisor/src/relay_auth.rs）
+crates/am-supervisor/src/supervisor/bot_requests.rs	intercept（既有）	internal/supervisor/responder（既有測試）	done	Go 已移植 responder.Intercept（段 b 不需新程式），路由在段 h 以介面接
+crates/am-base/src/attach.daemon-tests-tests.rs	save_lands_a_ready_row_that_resolves_and_reads_back（resolve 部分）	TestAReadyAttachmentInTheProjectResolvesAndIsTouched	partial	resolve 回一筆已驗；save／read 不屬本單
+crates/am-base/src/attach.daemon-tests-tests.rs	resolving_an_old_upload_protects_it_from_the_sweep_until_it_is_bound（resolve 部分）	TestAReadyAttachmentInTheProjectResolvesAndIsTouched	partial	resolve 刷新 created_at、已綁的不刷新；sweep／bind 不屬本單
+（Go 新增）		TestOnlyTheRecipientsProjectAndReadyRowsResolve	done	別專案／staging／不存在一律 unknown attachment 且整批回滾；no such bot；空清單不查 bot
+（Go 新增）		TestResolveSQLIsRustsWordForWord	done	SQL 與錯誤字串逐字守門（crates/am-base/src/attach.rs）
