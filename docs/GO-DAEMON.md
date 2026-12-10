@@ -2063,3 +2063,14 @@ redactguard：含檔案內容或檔名的型別（`RFSFrame`、`PrivateFile`、`
 - 回報：10 分鐘內同一則只送一次，送給專案的 manager bot。
 
 缺的地基：`ZHConverter`（OpenCC `zh_convert` 未移植，nil＝不走本地轉換）、`Service.Use`／`MinProb`（設定解析）、`Service.Inbox`（接 `supervisor/store` 的 inbox 寫入）、HTTP 路由與 principal 判斷（`Post*` 以 `user bool` 收）。
+
+### changelog 影響分析的 API 摘要（P3-5i 段四，`internal/services/ai/review`）
+
+對應 `daemon/src/claude_review_api.rs` 全部，以及 `claude_review.rs` 的純函式（`task_text`、`changelog_body`）。
+
+- `Service.Start`：同一把鎖內判斷「這一版有沒有人在跑」並占位（`pending`），背景最多三次 API 呼叫，驗證錯誤回饋進下一次 prompt；成功或 failed 都落帳，不退給 bot。自動請求不重試失敗，手動可以。
+- 帳本 `{data_dir}/changelog-review/<kind>-<版>.json` 與 `fp-<sha256>.json`（0600、pretty JSON、欄位順序同 serde）；`pending` 超過 900 秒視為失敗；沒有指紋的舊摘要照讀。
+- `ValidateAndRender`：`deny_unknown_fields` 嚴格解碼，結論尾巴（來源、模型、未實測）由 daemon 寫死。外部文字一律框成 DATA 引用，框的反引號比原文最長那串多一個（`FenceFor`）。
+- herdr 成功後寫 `supervisor/AGM/herdr-update.last`（目錄不存在就不寫）。
+
+缺的地基與刻意不做：`claude_review.rs` 的派工與狀態路徑（`pick_target`、`default_to`、`redispatch_target`、`state_from_assignment`、`api_review`、`dispatch_to_bot`、`claude_review/triage.rs`）依賴 Go 尚無的 `changelog`、`capabilities`、`release_triage`／`release_triage_auto`、`upstream_update`、`herdr_update` 與 supervisor 交辦建立，未移植（對照表標 blocked）。binary diff 的外部行程由 `Service.Diff` 注入；設定由 `Service.Config` 注入。指紋的輸入與 Rust 同一組欄位，但未逐位元組對拍：切換到 Go 後同一版最多重新分析一次。
