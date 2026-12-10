@@ -7,29 +7,20 @@ import (
 	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/judge"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/lcaux"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/live"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/messages"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/poller"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/setup"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/spoolreplay"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/start"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/stop"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/stuckturns"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/tools"
 )
 
 const (
-	LoopStuckTurns = "stuck-turn sweeper"
-	LoopHookSpool  = "hook spool scanner"
-	LoopBotTrashGC = "bot-trash gc"
-	LoopLateProof  = "late-proof sweep"
-	LoopAgyImages  = "agy-images collect"
-	LoopAttach     = "attach sweep"
-	LoopSurvey     = "survey watcher"
+	LoopBotTrashGC = "bot-trash-gc"
+	LoopAgyImages  = "agy-images-collect"
+	LoopAttach     = "attach-sweep"
+	LoopSurvey     = "survey-watcher"
 
-	StepJudgeSettle  = 40
 	StepPurgeDeleted = 140
 	TrashGCEvery     = 24 * time.Hour
 )
@@ -59,32 +50,21 @@ type Step struct {
 type Run struct {
 	Base *Base
 
-	Messages         *messages.Service
 	Watches          *messages.PaneWatches
 	Stop             *stop.Service
 	Purger           *stop.Purger
 	Start            *start.Service
-	Poller           *poller.Service
-	Stuck            *stuckturns.Service
-	Judge            *judge.Service
-	JudgeDeps        JudgeDeps
-	LiveRuntime      *live.Runtime
-	Relay            *live.Relay
-	Spool            *spoolreplay.Replayer
 	Setup            setup.Deps
+	AlertState       *lcaux.AlertState
 	Alerts           lcaux.AlertDeps
 	Services         lcaux.ServicesDeps
 	DefaultSession   lcaux.DefaultSessionDeps
 	DefaultConnected *DefaultConnected
 	Overlay          RunOverlay
 	Inbox            InboxPusher
-	SystemMessages   SystemMessages
-	Reconciler       MessagesReconciler
-	Probes           MessagesProbes
-	Agents           MessagesAgents
 }
 
-func Build(life context.Context, b *Base, opts Options) (*Run, error) {
+func Build(b *Base, opts Options) (*Run, error) {
 	if b != nil && b.Counts == nil && b.RT != nil && b.RT.Clock != nil {
 		b.Counts = lcaux.NewBackgroundCounts(b.RT.Clock)
 	}
@@ -97,40 +77,27 @@ func Build(life context.Context, b *Base, opts Options) (*Run, error) {
 	r := &Run{
 		Base:             b,
 		Watches:          messages.NewPaneWatches(),
+		AlertState:       lcaux.NewAlertState(),
 		DefaultConnected: &DefaultConnected{},
-		JudgeDeps:        JudgeDeps{B: b},
 		Overlay:          RunOverlay{B: b},
 		Inbox:            InboxPusher{B: b},
-		SystemMessages:   SystemMessages{B: b, Mode: b.RT.Mode},
-		Reconciler:       MessagesReconciler{B: b},
-		Probes:           MessagesProbes{B: b},
-		Agents:           MessagesAgents{B: b},
 	}
 	var err error
-	if r.Messages, err = messages.New(b.MessagesDeps()); err != nil {
-		return nil, err
-	}
-	b.Peers.Messages = func() *messages.Service { return r.Messages }
-
-	r.Stuck = stuckturns.New(b.StuckDeps())
-	r.Poller = poller.New(b.PollerDeps(nil, nil, nil))
-	b.Peers.Poller = func() *poller.Service { return r.Poller }
-
 	if r.Stop, err = stop.New(stop.Deps{
 		Store:       b.Store,
 		Locks:       b.RT.BotLock,
 		Herdr:       b.RT.HerdrPort,
-		Hosts:       StopHosts{HostRuntime: b.RT.HostRuntime, B: b},
+		Hosts:       StopHosts{LateHostRuntime{B: b}},
 		Clock:       b.RT.Clock,
 		Tasks:       b.RT.BgTasks,
 		FS:          b.RT.LocalFS,
-		Transcripts: b.RT.Transcripts,
+		Transcripts: LateTranscripts{B: b},
 		Events:      StartEvents{B: b},
 		Status:      statusEmitter{b},
 		Watches:     r.Watches,
 		Queue:       LateQueue{B: b},
 		Runtime:     StopRuntime{B: b},
-		Turns:       StopTurns{B: b, Idle: r.Stuck.Timers(), Clock: b.RT.Clock},
+		Turns:       StopTurns{B: b},
 		API:         LateAPIBots{B: b},
 	}); err != nil {
 		return nil, err
@@ -156,7 +123,7 @@ func Build(life context.Context, b *Base, opts Options) (*Run, error) {
 		Status:      statusEmitter{b},
 		Queue:       LateQueue{B: b},
 		Settle:      r.Stop.Settler(),
-		Messages:    r.Messages,
+		Messages:    LateMessages{B: b},
 		Forks:       StartForkSources{B: b},
 		Naming:      StartNamingPolicy{B: b},
 		Hosts:       StartHosts{B: b},
@@ -182,25 +149,17 @@ func Build(life context.Context, b *Base, opts Options) (*Run, error) {
 		return nil, err
 	}
 
-	r.Judge = judge.New(b.Store, b.RT.JudgeLLM, b.RT.Clock)
-	r.LiveRuntime = live.NewRuntime(b.Store, LiveEmitter{B: b})
-	r.Relay = live.NewRelay(b.Store, LiveRelayHooks{B: b})
-	r.Spool = spoolreplay.New(life, b.SpoolDeps(LateHookProcessor{B: b}, func() {
-		if f := b.Peers.WakeHookInbox; f != nil {
-			f()
-		}
-	}))
-	r.Alerts = b.AlertDeps(lcaux.NewAlertState())
+	r.Alerts = b.AlertDeps(r.AlertState)
 	r.Services = b.ServicesDeps()
 	r.DefaultSession = b.DefaultSessionDeps(opts.Isolated, r.DefaultConnected)
 	r.Setup = setup.Deps{
 		FS:               b.RT.LocalFS,
 		Exec:             b.RT.HostExec,
 		Hosts:            SetupHosts{B: b},
-		Config:           b.RT.ConfigReader,
+		Config:           LateConfig{B: b},
 		DB:               opts.ReadDB,
 		Clock:            b.RT.Clock,
-		Events:           b.RT.EventSink,
+		Events:           LateEvents{B: b},
 		Meta:             b.RT.RuntimeMeta,
 		Instance:         b.Instance,
 		DaemonPATH:       opts.DaemonPATH,
@@ -255,10 +214,7 @@ func (r *Run) Loops() []Loop {
 		}}
 	}
 	return []Loop{
-		{Name: LoopStuckTurns, Run: func(context.Context) { r.Stuck.RunSweeper() }},
-		{Name: LoopHookSpool, Run: r.Spool.RunScanner},
 		{Name: LoopBotTrashGC, Run: r.trashLoop},
-		peerLoop(LoopLateProof, func(p *Peers) func(context.Context) { return p.LateProofLoop }),
 		peerLoop(LoopAgyImages, func(p *Peers) func(context.Context) { return p.AgyImagesLoop }),
 		peerLoop(LoopAttach, func(p *Peers) func(context.Context) { return p.AttachSweepLoop }),
 		peerLoop(LoopSurvey, func(p *Peers) func(context.Context) { return p.SurveyLoop }),
@@ -278,13 +234,32 @@ func (r *Run) trashLoop(ctx context.Context) {
 
 func (r *Run) Recover() []Step {
 	return []Step{
-		{Order: StepJudgeSettle, Name: "judge settle_interrupted", Run: func(ctx context.Context) error {
-			_, err := r.Judge.SettleInterrupted(ctx)
-			return err
-		}},
 		{Order: StepPurgeDeleted, Name: "purge_deleted_bot_dirs", Run: func(ctx context.Context) error {
 			r.Purger.PurgeDeletedBotDirs(ctx)
 			return nil
 		}},
 	}
+}
+
+func (r *Run) OnChildBlocked(ctx context.Context, run db.Run) {
+	done := r.AlertState.StartWorking(run.BotID)
+	r.Base.RT.BgTasks.Go(ctx, "child alert", func(ctx context.Context) {
+		defer done()
+		if err := r.Base.RT.Clock.Sleep(ctx, lcaux.AlertSettle); err != nil {
+			return
+		}
+		lcaux.KeepTelling(ctx, r.Alerts, run, lcaux.AlertRetry[:])
+	})
+}
+
+func (r *Run) MarkRunExited(ctx context.Context, runID, reason string) bool {
+	return !r.Base.markRunExited(ctx, runID, reason)
+}
+
+func (r *Run) SyncDefault(ctx context.Context) error {
+	return lcaux.SyncDefaultSession(ctx, r.DefaultSession)
+}
+
+func (r *Run) SetDefaultConnected(ctx context.Context, up bool) {
+	r.DefaultSession.Host.SetDefaultConnected(ctx, up)
 }

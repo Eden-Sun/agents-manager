@@ -4,8 +4,7 @@ import (
 	"context"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/hookrecv"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/spoolreplay"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/messages"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/start"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/stop"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
@@ -104,17 +103,14 @@ func (a LateAPIBots) RecoverUnknown(ctx context.Context, run ports.RunID) error 
 	return ErrNotWired
 }
 
-type LateHookProcessor struct{ B *Base }
+type LateMessages struct{ B *Base }
 
-var _ spoolreplay.Processor = LateHookProcessor{}
+var _ start.MessageWriter = LateMessages{}
 
-func (p LateHookProcessor) ProcessLocked(ctx context.Context, guard ports.BotLockGuard, body hookrecv.HookBody) error {
-	if p.B.Peers.HookProcessor == nil {
-		return ErrNotWired
+func (m LateMessages) Insert(ctx context.Context, msg messages.NewMessage) (db.Message, error) {
+	in, err := use(m.B.Peers.Messages)
+	if err != nil {
+		return db.Message{}, err
 	}
-	in := p.B.Peers.HookProcessor()
-	if in == nil {
-		return ErrNotWired
-	}
-	return in.ProcessLocked(ctx, guard, body)
+	return in.Insert(ctx, msg)
 }
