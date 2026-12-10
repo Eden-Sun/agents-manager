@@ -320,7 +320,7 @@ shadow 引擎（go/2504）這一段補了兩處：
 - `jsonWithinSlack`／`cellWithinSlack` 改帶完整路徑。只有 `WriteTimestampWhitelist` 列出的路徑才放寬，DB 的 JSON 欄位與 WS 用同一條規則（路徑格式見 docs/GO-DAEMON.md P3-2r）。
 - preset 由整欄放寬改成列出逐一確認過的路徑，每一個都是 hook 抵達或處理時刻：
   - `runs.status_json.agm_state_at`、`runs.subagent_json.at`
-  - `quota_cache.quota_json.{updated_at,limit_hit.at,limit_hit.until}`：`until` 由撞限時刻加 5 小時推得
+  - `quota_cache.quota_json.{updated_at,limit_hit.at}`；`limit_hit.until` 改走 `DerivedTimestamps`（見段十）
   - `ws.turn_updated.turn.{created_at,completed_at,started_at}`、`ws.message_added.message.created_at`
   - `ws.bot_status.run.{last_api_at,status_json.agm_state_at,subagent_json.at}`
 - ULID 配對：
@@ -338,3 +338,15 @@ shadow 引擎（go/2504）這一段補了兩處：
 - 沒改：
   - `ulidRefs` 的 exp／act 仍是跨表共用一張 map（建議項二）。lifecycle 回放不建新 bot，碰不到；start 類回放要用時再帶表名。
   - `runs.agent_status_since` 仍整欄忽略：Rust 用 SQL `strftime('now')` 寫，跟 hook 處理時刻沒有固定關係。
+
+## 段十：短複審補兩條測試，`limit_hit.until` 只在保底分支放寬
+
+- `TestDBSlackSkipsColumnsOutsideTheWhitelist`：只列 `turns.created_at` 時，`messages.created_at` 差 400ms 仍算差異。
+- `TestSlackSkipsTimestampsInArraysOutsideTheWhitelist`：陣列裡的時間字串差 300ms，路徑不在白名單時算差異。
+- `DerivedTimestamps`（RunOptions／DiffOptions 新欄位）：
+  - 只在兩邊 `until − at` 相同、且恰為 5 小時或 7 天時放寬，對應 Rust 的 `fallback_until`。
+  - 有讀數時 `until` 是上游的 `resets_at`，差距照算。
+  - preset 對 `quota_cache.quota_json.limit_hit.until` 與 `ws.bot_status.limit_hit.until` 套用這條規則，並從一般白名單移除。
+  - 測試 `TestLimitUntilSlacksOnlyWhenDerivedFromTheHitTime`。
+- 改壞驗紅：DB 頂層不看白名單、陣列不看白名單、拿掉位移檢查，三種各自讓對應測試轉紅。
+- 數字不變：hookproc 歸因不變；整合樹 17.96%（37/206），DB 71/71。

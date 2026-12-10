@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"math"
 	"reflect"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -241,11 +242,61 @@ func canonicalCell(v string) string {
 	return string(out)
 }
 
-func cellWithinSlack(exp, act string, slackMS int64, path string, allow map[string]bool) bool {
-	if slackMS <= 0 {
+type DerivedTimestamp struct {
+	Path    string
+	From    string
+	Offsets []time.Duration
+}
+
+type slackRules struct {
+	ms      int64
+	allow   map[string]bool
+	derived map[string]DerivedTimestamp
+}
+
+func (o DiffOptions) slackRules(allow map[string]bool) slackRules {
+	r := slackRules{ms: o.TimestampSlackMS, allow: allow, derived: map[string]DerivedTimestamp{}}
+	for _, d := range o.DerivedTimestamps {
+		r.derived[strings.ToLower(d.Path)] = d
+	}
+	return r
+}
+
+func (r slackRules) leaf(path, exp, act string) bool {
+	return r.allow[strings.ToLower(path)] && withinSlack(exp, act, r.ms)
+}
+
+func (r slackRules) derivedLeaf(path, key string, exp, act map[string]any) bool {
+	d, ok := r.derived[strings.ToLower(path)]
+	if !ok {
 		return false
 	}
-	if allow[strings.ToLower(path)] && withinSlack(exp, act, slackMS) {
+	offset := func(side map[string]any) (time.Duration, bool) {
+		v, ok1 := side[key].(string)
+		from, ok2 := side[d.From].(string)
+		if !ok1 || !ok2 {
+			return 0, false
+		}
+		tv, err1 := time.Parse(time.RFC3339Nano, v)
+		tf, err2 := time.Parse(time.RFC3339Nano, from)
+		if err1 != nil || err2 != nil {
+			return 0, false
+		}
+		return tv.Sub(tf), true
+	}
+	eo, ok1 := offset(exp)
+	ao, ok2 := offset(act)
+	if !ok1 || !ok2 || eo != ao || !slices.Contains(d.Offsets, eo) {
+		return false
+	}
+	return withinSlack(exp[key].(string), act[key].(string), r.ms)
+}
+
+func cellWithinSlack(exp, act string, path string, r slackRules) bool {
+	if r.ms <= 0 {
+		return false
+	}
+	if r.leaf(path, exp, act) {
 		return true
 	}
 	var ej, aj any
@@ -254,12 +305,12 @@ func cellWithinSlack(exp, act string, slackMS int64, path string, allow map[stri
 	}
 	switch ej.(type) {
 	case map[string]any, []any:
-		return jsonWithinSlack(ej, aj, slackMS, path, allow)
+		return jsonWithinSlack(ej, aj, path, r)
 	}
 	return false
 }
 
-func jsonWithinSlack(exp, act any, slackMS int64, path string, allow map[string]bool) bool {
+func jsonWithinSlack(exp, act any, path string, r slackRules) bool {
 	switch e := exp.(type) {
 	case map[string]any:
 		a, ok := act.(map[string]any)
@@ -275,13 +326,13 @@ func jsonWithinSlack(exp, act any, slackMS int64, path string, allow map[string]
 			es, eStr := ev.(string)
 			as, aStr := av.(string)
 			if eStr && aStr && es != as {
-				if !(allow[strings.ToLower(child)] && withinSlack(es, as, slackMS)) &&
-					!(strings.HasSuffix(k, "_json") && cellWithinSlack(es, as, slackMS, child, allow)) {
+				if !r.leaf(child, es, as) && !r.derivedLeaf(child, k, e, a) &&
+					!(strings.HasSuffix(k, "_json") && cellWithinSlack(es, as, child, r)) {
 					return false
 				}
 				continue
 			}
-			if !jsonWithinSlack(ev, av, slackMS, child, allow) {
+			if !jsonWithinSlack(ev, av, child, r) {
 				return false
 			}
 		}
@@ -292,14 +343,14 @@ func jsonWithinSlack(exp, act any, slackMS int64, path string, allow map[string]
 			return false
 		}
 		for i := range e {
-			if !jsonWithinSlack(e[i], a[i], slackMS, path, allow) {
+			if !jsonWithinSlack(e[i], a[i], path, r) {
 				return false
 			}
 		}
 		return true
 	case string:
 		a, ok := act.(string)
-		return ok && (a == e || allow[strings.ToLower(path)] && withinSlack(e, a, slackMS))
+		return ok && (a == e || r.leaf(path, e, a))
 	default:
 		return reflect.DeepEqual(exp, act)
 	}

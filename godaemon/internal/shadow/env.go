@@ -208,6 +208,7 @@ type RunOptions struct {
 	NormalizeNewULIDs       *bool
 	RemapULIDRefs           bool
 	TimestampSlackMS        int64
+	DerivedTimestamps       []DerivedTimestamp
 	Gate1Threshold          float64
 	StartTime               time.Time
 }
@@ -436,6 +437,7 @@ func Run(ctx context.Context, opts RunOptions) (Report, error) {
 		NormalizedULIDs:         normULIDCounts,
 		RemapULIDRefs:           opts.RemapULIDRefs,
 		TimestampSlackMS:        opts.TimestampSlackMS,
+		DerivedTimestamps:       opts.DerivedTimestamps,
 	}
 
 	rep.HTTP = DiffHTTP(httpRecords, diffOpts)

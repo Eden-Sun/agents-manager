@@ -240,6 +240,7 @@ type DiffOptions struct {
 	NormalizedULIDs         map[string]int
 	RemapULIDRefs           bool
 	TimestampSlackMS        int64
+	DerivedTimestamps       []DerivedTimestamp
 	refs                    *ulidRefs
 }
 
@@ -542,7 +543,7 @@ func DiffDB(ctx context.Context, initDB, expectedDB, actualDB *sql.DB, opts Diff
 				ev := er[col.Name]
 				av := ar[col.Name]
 				if !cellValuesEqual(table, col.Name, ev, av, tsSet, opts.HandledWindows, opts.AppliedTSWindows) &&
-					!(ev.Valid && av.Valid && cellWithinSlack(ev.String, av.String, opts.TimestampSlackMS, table+"."+col.Name, tsSet)) {
+					!(ev.Valid && av.Valid && cellWithinSlack(ev.String, av.String, table+"."+col.Name, opts.slackRules(tsSet))) {
 					rowDiff = true
 					rep.Diffs = append(rep.Diffs, DBDiffEntry{
 						Table:    table,
@@ -834,7 +835,7 @@ func DiffWSEvents(expected []WSOutEntry, actual []CapturedWSEvent, opts DiffOpti
 			applied = opts.AppliedTSWindows
 		}
 		return jsonValuesEqual(e.norm, a.norm, "ws."+e.kind, tsSet, windows, applied) ||
-			opts.TimestampSlackMS > 0 && jsonWithinSlack(e.norm, a.norm, opts.TimestampSlackMS, "ws."+e.kind, tsSet)
+			opts.TimestampSlackMS > 0 && jsonWithinSlack(e.norm, a.norm, "ws."+e.kind, opts.slackRules(tsSet))
 	}
 
 	m, n := len(expNorms), len(actNorms)
