@@ -59,6 +59,8 @@ func (f agyClients) ClientForFence(context.Context, string, ports.HostFence) (Pr
 	return f.pane, f.err
 }
 
+func (agyClients) PortMode() ports.Mode { return ports.ModeReplay }
+
 func (f agyClients) ProbeTag(context.Context, string) (string, bool) { return f.tag, f.tag != "" }
 
 type nopLocks struct{ keys []string }
@@ -150,6 +152,8 @@ type labelClients struct {
 func (c labelClients) ClientForFence(context.Context, string, ports.HostFence) (ProbePane, error) {
 	return c.pane, nil
 }
+
+func (labelClients) PortMode() ports.Mode { return ports.ModeReplay }
 
 func (c labelClients) ProbeTag(context.Context, string) (string, bool) { return c.tag, true }
 
