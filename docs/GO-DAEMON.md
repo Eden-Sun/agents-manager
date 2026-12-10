@@ -2120,7 +2120,7 @@ Rust `daemon/src/lifecycle_tests/hookrecv/` 共 80 條：已轉譯 62、近似 7
 - `internal/apibot/runtime.Production`：`Plan`（validated_turn、限制、系統提示、附件、每小時保險絲）、`VerifyProof`、`AdmitNativeDelivery`、`FailPendingTurn`；`ComposeSystemPrompt` 對應 `prompt.rs`。環境由 `runtime.TurnEnv` 提供。
 - `internal/apibot/turnenv.Env` 是 `TurnEnv` 的正式實作：限制與 key source 讀 `config.Config`（`[claude_api.api_bot]`／`[openai_api.api_bot]`），本機工具 `tools.NewLocal`、遠端 `tools.NewRemote`，附件走 `api/misc.ReadAttachment`。
 - `internal/apibot/tools.Local`（Rust `LocalTools`）：編輯器在開啟時釘住工作目錄 fd，每層 `openat(O_NOFOLLOW)`，只改單一連結的一般檔；列目錄每批 256 筆邊讀邊累計，超過輸出上限就停（Rust `editor.rs` 逐筆累計）；工作目錄 fd 由 `Local.Close` 釋放：`turnenv` 的工具組實作 `io.Closer`（可重複呼叫），`Production.Plan` 失敗時、`spawn` 在交給回合任務前失敗時、回合任務結束時各關一次，不靠 GC；bash 經 `ports.SandboxExecPort`（bwrap 參數在 `hostexec/sandbox_linux.go`），先過 kill guard 與 64 KiB 上限才進沙箱。非 unix 平台一律拒絕。
-- 晚綁定的輸入（`c.apibot.peers`，別的領域還沒進 core 前維持未接線、一律 fail-closed，`apibotPeers.missing()` 列出還缺哪些）：`Stop`（W1A 的 `stop.Service`；未接時 `StopBotLocked`／`BeginStop` 回 `upstream`）、`AgentMD`（W1A 的 `setup.Deps.LoadAgentMD`；未接時組系統提示回 `upstream`，回合不送出）、`Messages`（W1D 的 `messages.Service`；未接時 `message_added` 不送、記 warn）、`Auth`（W6：`hostauth.Manager` 的 `Resolve`／`IsCurrent` 加 hosts/mgr 的實際連線 `ConnectedAt(fence)`，該世代的 run 已連線才算；未接時遠端專案視為未登記）。遠端主機只呼叫一次 `Resolve`，RemotePath 與 fence 同取自那一代；「已連線」每次重查「仍是目前世代且該世代已連線」，只登記未連線回 known／offline（Rust `is_connected()` 初始 false）。事件走 `apibotSink`，每次呼叫才讀 `c.rt.EventSink`／`TurnEvents`（W8），沒接上回 unavailable。
+- 晚綁定的輸入（`c.apibot.peers`，別的領域還沒進 core 前維持未接線、一律 fail-closed，`apibotPeers.missing()` 列出還缺哪些）：`Stop`（W1A 的 `stop.Service`，已接；未接時 `StopBotLocked`／`BeginStop` 回 `upstream`）、`AgentMD`（W1A 的 `setup.Deps.LoadAgentMD`，已接；未接時組系統提示回 `upstream`，回合不送出）、`Messages`（W1D 的 `messages.Service`；未接時 `message_added` 不送、記 warn）、`Auth`（W6：`hostauth.Manager` 的 `Resolve`／`IsCurrent` 加 hosts/mgr 的實際連線 `ConnectedAt(fence)`，該世代的 run 已連線才算；未接時遠端專案視為未登記）。遠端主機只呼叫一次 `Resolve`，RemotePath 與 fence 同取自那一代；「已連線」每次重查「仍是目前世代且該世代已連線」，只登記未連線回 known／offline（Rust `is_connected()` 初始 false）。事件走 `apibotSink`，每次呼叫才讀 `c.rt.EventSink`／`TurnEvents`（W8），沒接上回 unavailable。
 - 其餘待別的單（`apibotGaps`）：設定目前每次讀 shadow 目錄的 `config.toml`（W6 的 config store 進 core 後改讀 store）；shadow 的 `HostExec` 沒有沙箱，本機工具一律拒絕；bot 的 `web_search`／`web_fetch` 設定預設值（#2534／#2510）；`api_native_prompt` 受理路徑（#2547，commit 後呼叫 `Production.SpawnNative`）。
 
 ### StartPreflight 正式實作（#2514，`internal/apibot/preflight`）
@@ -2505,11 +2505,13 @@ redactguard：含檔案內容或檔名的型別（`RFSFrame`、`PrivateFile`、`
 - `relay.StoreRoles`（`spawnroles.go`）＝`expert_peers::spawn_authority` 給 `relay.SpawnRoles` 的 store 實作：bot／專案不存在或已刪 → 無 reason 的 forbidden；child（有 parent 或 `managed_by='child'`）→ `child_cannot_spawn`；expert 專案 → `expert_no_child`；讀取失敗回一般錯誤（不是 `*SpawnDenied`），`roleAllows` 一律當不允許。HTTP 端點在 `api/c4`。
 - 本單不重做、由別的分支提供的項目：delete／promote intent 恢復（#2513）、pretrust（#2545）、`read_marks::covers`（#2552b）、`reconcile_host`（已在 main，#2486）。
 
-### lifecycle run 接線層（go-p3 W1A，#2518，`internal/lifecycle/runwire`）
 
-- `Base` 放共用相依（RuntimeSet、shadow `CoreStore`、`hostauth.Manager`、`intents.Holds`／`Store`、事件匯流排）；`Peers` 是別領域服務的延遲繫結（func 欄位，nil＝未接線）。adapter 一律 `struct{ B *Base }`，呼叫時才取 peer。
-- `Build(life, base, opts)` 只建構：messages、stop（含 `Purger`）、start、poller、stuckturns、judge、live（`Runtime`／`Relay`）、spoolreplay 與 setup／lcaux 的 Deps；不起 goroutine、不連外、不寫 DB。`Run.Loops()` 回七個具名迴圈，`Run.Recover()` 回復原步驟（40 judge settle_interrupted、140 purge_deleted_bot_dirs），由 cmd 的 `wire_lifecycle_run.go` 登記。
-- 未接線回 `ErrNotWired`、Go 尚未移植回 `ErrNotPorted`，都不回成功；沒移植的遠端 kill guard 腳本是 `exit 2`。
-- start 與 stop 共用同一顆 `intents.Holds`；主機 fence 一律來自 `hostauth.Manager`，換代後舊 fence 的 `RunIfCurrent`／`ExecIfCurrent` 不執行。
-- spool 的遠端 root 只用 `hosts.RemoteRootFor`，`SpoolExec` 把輸出上限設成 256 MiB；relay 的 `ScreensFor` 讀 80 行 visible styled 快照，pane 或來源不符就拒絕。
+### lifecycle run 接線（go-p3 W1A，#2518，`internal/lifecycle/runwire`＋`cmd/agents-managerd-go/wire_lifecycle_run.go`）
+
+- 範圍：start、stop（含 `Purger`）、setup、lcaux。poller／stuckturns／messages／live／judge／spoolreplay 歸 W1D，hookproc／transcript／observed 歸 W1C。
+- `runwire.Base` 放共用相依（`*ports.RuntimeSet`、shadow `CoreStore`、`intents.Holds`／`Store`、`Authority`）；`Peers` 是別領域服務的延遲繫結（func 欄位，nil＝未接線）。adapter 一律 `struct{ B *Base }`，呼叫時才取 peer 與 ports。
+- `runwire.Build(base, opts)` 只建構，不起 goroutine、不連外、不寫 DB。`Run.Loops()`／`Run.Recover()` 由 `wireLifecycleRun` 登記進 `c.loops`／`c.recover`：迴圈 `bot-trash-gc`、復原步驟 140 `purge_deleted_bot_dirs`。
+- 還沒到位的東西一律不回成功：peer 未接線回 `ErrNotWired`、Go 尚未移植回 `ErrNotPorted`（沒移植的遠端 kill guard 腳本是 `exit 2`）、`RuntimeSet` 尚未接上的 `HostRuntime`／`Transcripts`／`ConfigReader`／`EventSink` 與 hostauth 回 `PortUnavailable`、`Maintenance` 未接時拒收新工作。
+- `wireLifecycleRun` 另外指派 `c.rt.CaptureParser`（`capture/claude`）。給 W8 的事件輸入已備好（`runChildAlerts`、`runExits`、`run.SetDefaultConnected`、`run.SyncDefault`），W8（#2526）的 `c.events.in` 進 main 後指派 `ChildAlerts`、`Exits`、`DefaultConnected`、`SyncDefault`。`wireAPIBot` 晚綁 `c.apibot.peers.Stop`（`c.lcRun.stop`）、`AgentMD`（`setup.Deps.LoadAgentMD(…, nil).Text`，同 Rust `agent_md::load(app, &project, None)`），並把 `c.lcRun.peers.StopAPIBots` 指到 `c.apibot.stop`。hostauth 進 core 後呼叫 `c.lcRun.auth.set`；其他領域的服務填進 `c.lcRun.peers`。尚缺的項目與負責單列在 `runGaps`。
+- start 與 stop 共用 core 的同一顆 `intents.Holds`；主機 fence 一律來自 hostauth，換代後舊 fence 的 `RunIfCurrent`／`ExecIfCurrent` 不執行。
 - 對照表：`reports/go-p3-2518-test-mapping.tsv`。
