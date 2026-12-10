@@ -7,6 +7,7 @@ import (
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/racepoint"
 )
 
 func liveProject(ctx context.Context, rt *Runtime, id string) (*db.Project, error) {
@@ -48,6 +49,7 @@ func deleteProject(ctx context.Context, rt *Runtime, id, requestedBy string) (ma
 		if err != nil {
 			return nil, up(err)
 		}
+		racepoint.Hit(ctx, pointDeleteProjectBeforeLock, id)
 		set, err := rt.Locks.LockBotsInOrder(ctx, botIDs(bots))
 		if err != nil {
 			return nil, up(err)
@@ -98,7 +100,7 @@ func deleteProject(ctx context.Context, rt *Runtime, id, requestedBy string) (ma
 	}
 	slog.Warn("project delete requested", "project_id", id, "http", requestedBy)
 	release = false
-	return detach(ctx, func(bg context.Context) (map[string]any, error) {
+	return detach(ctx, id, func(bg context.Context) (map[string]any, error) {
 		defer locks.Unlock()
 		return finishProjectDelete(bg, rt, id, project.Host, held, inProject, snapshot, requestedBy, locks)
 	})
@@ -115,6 +117,7 @@ func finishProjectDelete(ctx context.Context, rt *Runtime, id, host string, held
 	if err != nil {
 		return nil, err
 	}
+	racepoint.Hit(ctx, pointDeleteAfterIntent, id)
 	if err := rt.Config.DeleteProject(ctx, id, held); err != nil {
 		rt.Intents.Abandon(ctx, intent, "delete_in_config refused")
 		return nil, deleteErr(err)
@@ -125,6 +128,7 @@ func finishProjectDelete(ctx context.Context, rt *Runtime, id, host string, held
 		slog.Error("project deleted but its share links could not all be revoked; retrying in the background", "project", id, "error", err)
 		shareRetry = true
 	}
+	racepoint.Hit(ctx, pointDeleteProjectAfterCommit, id)
 	keys := []string{"group:" + id}
 	for _, b := range ports.SortedBotIDs(mapKeys(held)) {
 		keys = append(keys, "bot:"+b)
