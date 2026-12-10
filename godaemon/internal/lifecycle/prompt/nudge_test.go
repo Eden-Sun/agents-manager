@@ -47,6 +47,7 @@ func logOf(lines ...string) string {
 func killed() string { return logOf(user("跑測試"), toolUse()) }
 
 func TestOnlyABusyClaudeResumeIsNudged(t *testing.T) {
+	t.Parallel()
 	s := func(v string) *string { return &v }
 	eq(t, WantsNudge("claude", true, s("working")), true)
 	eq(t, WantsNudge("claude", true, s("blocked")), false)
@@ -58,6 +59,7 @@ func TestOnlyABusyClaudeResumeIsNudged(t *testing.T) {
 }
 
 func TestOnlyAKilledToolAtTheTailCounts(t *testing.T) {
+	t.Parallel()
 	system := jl(map[string]any{"type": "system", "subtype": "stop_hook_summary"})
 	meta := jl(map[string]any{"type": "user", "isMeta": true, "message": map[string]any{"role": "user", "content": "<local-command-caveat>"}})
 	thinking := jl(map[string]any{"type": "assistant", "message": map[string]any{"content": []any{map[string]any{"type": "thinking", "thinking": "…"}}}})
@@ -87,11 +89,13 @@ func TestOnlyAKilledToolAtTheTailCounts(t *testing.T) {
 }
 
 func TestEndsMidToolRejectsTrailingGarbageLikeSerde(t *testing.T) {
+	t.Parallel()
 	eq(t, EndsMidTool(toolUse()+" x\n"), false)
 	eq(t, EndsMidTool(toolUse()+"\r\n"), true)
 }
 
 func TestAccountTranscriptUsesTheRecordedCwdDirectory(t *testing.T) {
+	t.Parallel()
 	p, ok := AccountTranscript("/acct", "/old/projects/-Users-me-x/sid.jsonl", "sid-2")
 	eq(t, ok, true)
 	eq(t, p, "/acct/projects/-Users-me-x/sid-2.jsonl")
@@ -232,7 +236,7 @@ func (e *nudgeEnv) queued(t *testing.T) []string {
 	t.Helper()
 	var out []string
 	if err := e.store.Read(func(q db.CoreConn) error {
-		rows, err := q.QueryContext(context.Background(), "SELECT m.content || '|' || COALESCE(m.relay_from,'') FROM turns t JOIN messages m ON m.turn_id = t.id WHERE t.conversation_id = 'c' AND t.status = 'queued' ORDER BY t.created_at, t.rowid")
+		rows, err := q.QueryContext(testCtx, "SELECT m.content || '|' || COALESCE(m.relay_from,'') FROM turns t JOIN messages m ON m.turn_id = t.id WHERE t.conversation_id = 'c' AND t.status = 'queued' ORDER BY t.created_at, t.rowid")
 		if err != nil {
 			return err
 		}
@@ -255,10 +259,10 @@ func (e *nudgeEnv) bot(t *testing.T) db.Bot { return fetchBot(t, e.store, "b") }
 
 func (e *nudgeEnv) armStart(t *testing.T, run string) {
 	t.Helper()
-	busy := e.n.PriorRunEndedBusy(context.Background(), e.bot(t), true)
+	busy := e.n.PriorRunEndedBusy(testCtx, e.bot(t), true)
 	e.newRun(t, run)
 	if busy != nil {
-		e.n.Arm(context.Background(), e.bot(t), run, *busy)
+		e.n.Arm(testCtx, e.bot(t), run, *busy)
 	}
 }
 
@@ -272,17 +276,18 @@ func at(d time.Duration) ports.MonoTime { return ports.MonoTime(d) }
 func ptr(s string) *string { return &s }
 
 func TestAClaudeRestartedWhileBusyIsArmedWithoutTakingTheQueue(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		status string
 		want   bool
 	}{{"working", true}, {"blocked", false}, {"idle", false}} {
 		e := newNudgeEnv(t)
 		e.resumable(t, "old", "running", c.status, "2026-09-24T00:00:00Z", nil, killed())
-		busy := e.n.BusyBeforeRestart(context.Background(), e.bot(t), true)
+		busy := e.n.BusyBeforeRestart(testCtx, e.bot(t), true)
 		exec(t, e.store, "UPDATE runs SET state='stopped' WHERE id='old'")
 		e.newRun(t, "new")
 		if busy != nil {
-			e.n.Arm(context.Background(), e.bot(t), "new", *busy)
+			e.n.Arm(testCtx, e.bot(t), "new", *busy)
 		}
 		eq(t, len(e.queued(t)), 0, c.status)
 		eq(t, e.armed(t) == "new", c.want, c.status)
@@ -290,14 +295,16 @@ func TestAClaudeRestartedWhileBusyIsArmedWithoutTakingTheQueue(t *testing.T) {
 }
 
 func TestAnOpenTurnCountsAsBusy(t *testing.T) {
+	t.Parallel()
 	e := newNudgeEnv(t)
 	e.resumable(t, "old", "running", "idle", "2026-09-24T00:00:00Z", nil, killed())
 	exec(t, e.store, "INSERT INTO turns (id, conversation_id, run_id, origin, status, delivery, created_at) VALUES ('t','c','old','web','in_flight','ok','t')")
-	busy := e.n.BusyBeforeRestart(context.Background(), e.bot(t), true)
+	busy := e.n.BusyBeforeRestart(testCtx, e.bot(t), true)
 	eq(t, str(busy), "turn_in_flight")
 }
 
 func TestAStartAfterThePaneDiedMidWorkIsArmed(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		state, status string
 		want          bool
@@ -311,6 +318,7 @@ func TestAStartAfterThePaneDiedMidWorkIsArmed(t *testing.T) {
 }
 
 func TestARunCutShortByAnAPIErrorIsNotNudged(t *testing.T) {
+	t.Parallel()
 	e := newNudgeEnv(t)
 	e.resumable(t, "old", "exited", "working", "2026-09-24T00:00:00Z", ptr("API Error: 429 rate limit"), killed())
 	e.armStart(t, "new")
@@ -318,19 +326,21 @@ func TestARunCutShortByAnAPIErrorIsNotNudged(t *testing.T) {
 
 	e = newNudgeEnv(t)
 	e.resumable(t, "old", "running", "working", "2026-09-24T00:00:00Z", ptr("API Error: 429 rate limit"), killed())
-	eq(t, e.n.BusyBeforeRestart(context.Background(), e.bot(t), true) == nil, true, "重啟：這一回合撞額度收掉的不補")
+	eq(t, e.n.BusyBeforeRestart(testCtx, e.bot(t), true) == nil, true, "重啟：這一回合撞額度收掉的不補")
 }
 
 func TestARunTheUserInterruptedIsNotNudged(t *testing.T) {
+	t.Parallel()
 	e := newNudgeEnv(t)
 	e.resumable(t, "old", "running", "working", "2026-09-24T00:00:00Z", nil, killed())
 	e.grace.holds["b"] = time.Date(2026, 9, 24, 0, 0, 30, 0, time.UTC)
-	eq(t, e.n.BusyBeforeRestart(context.Background(), e.bot(t), true) == nil, true)
+	eq(t, e.n.BusyBeforeRestart(testCtx, e.bot(t), true) == nil, true)
 	e.grace.holds["b"] = time.Date(2026, 9, 23, 0, 0, 0, 0, time.UTC)
-	eq(t, str(e.n.BusyBeforeRestart(context.Background(), e.bot(t), true)), "working", "比這個 run 早的中斷不算")
+	eq(t, str(e.n.BusyBeforeRestart(testCtx, e.bot(t), true)), "working", "比這個 run 早的中斷不算")
 }
 
 func TestThePreviousRunIsTheLastOneWrittenNotTheLargestTimestampString(t *testing.T) {
+	t.Parallel()
 	e := newNudgeEnv(t)
 	e.resumable(t, "r1", "exited", "working", "2026-09-24T00:00:00Z", nil, killed())
 	e.resumable(t, "r2", "stopped", "idle", "2026-09-24T00:00:00.500Z", nil, killed())
@@ -339,6 +349,7 @@ func TestThePreviousRunIsTheLastOneWrittenNotTheLargestTimestampString(t *testin
 }
 
 func TestTheNudgeNeedsAKilledToolAVerifiedResumeAndAnEmptyQueue(t *testing.T) {
+	t.Parallel()
 	tails := []struct {
 		name   string
 		body   string
@@ -362,12 +373,12 @@ func TestTheNudgeNeedsAKilledToolAVerifiedResumeAndAnEmptyQueue(t *testing.T) {
 					outcome = "verified"
 				}
 				e.settle(t, "new", &outcome)
-				eq(t, e.n.CheckAt(context.Background(), "b", at(0)), false, name)
+				eq(t, e.n.CheckAt(testCtx, "b", at(0)), false, name)
 				if queueInWindow {
 					exec(t, e.store, "INSERT INTO turns (id, conversation_id, origin, status, delivery, client_request_id, queue_class, created_at, prompt_text) VALUES ('agm','c','web','queued','pending','agm-1','relay','t','派工')")
 					exec(t, e.store, "INSERT INTO messages (id, conversation_id, turn_id, role, content, source, relay_from, created_at) VALUES ('m-agm','c','agm','user','派工','web','agm','t')")
 				}
-				sent := e.n.CheckAt(context.Background(), "b", at(NudgeIdleWait))
+				sent := e.n.CheckAt(testCtx, "b", at(NudgeIdleWait))
 				want := tail.killed && verified && !queueInWindow
 				eq(t, sent, want, name, verified, queueInWindow)
 				var expect []string
@@ -383,25 +394,26 @@ func TestTheNudgeNeedsAKilledToolAVerifiedResumeAndAnEmptyQueue(t *testing.T) {
 					eq(t, got[i], expect[i])
 				}
 				eq(t, e.armed(t), "", "不論送不送，這個 run 都不再看")
-				eq(t, e.n.CheckAt(context.Background(), "b", at(3*NudgeIdleWait)), false, "同一個 run 只補一次")
+				eq(t, e.n.CheckAt(testCtx, "b", at(3*NudgeIdleWait)), false, "同一個 run 只補一次")
 			}
 		}
 	}
 }
 
 func TestTheTenSecondsStartOnceTheResumeIsVerifiedAndIdle(t *testing.T) {
+	t.Parallel()
 	e := newNudgeEnv(t)
 	e.resumable(t, "old", "exited", "working", "2026-09-24T00:00:00Z", nil, killed())
 	e.armStart(t, "new")
 	exec(t, e.store, "UPDATE runs SET state='running', agent_status='idle' WHERE id='new'")
-	eq(t, e.n.CheckAt(context.Background(), "b", at(0)), false)
-	eq(t, e.n.CheckAt(context.Background(), "b", at(2*NudgeIdleWait)), false, "還沒結論就不開始算")
+	eq(t, e.n.CheckAt(testCtx, "b", at(0)), false)
+	eq(t, e.n.CheckAt(testCtx, "b", at(2*NudgeIdleWait)), false, "還沒結論就不開始算")
 	e.settle(t, "new", ptr("verified"))
 	t1 := 3 * NudgeIdleWait
-	eq(t, e.n.CheckAt(context.Background(), "b", at(t1)), false)
-	eq(t, e.n.CheckAt(context.Background(), "b", at(t1+NudgeIdleWait-time.Second)), false, "9 秒：還不送")
+	eq(t, e.n.CheckAt(testCtx, "b", at(t1)), false)
+	eq(t, e.n.CheckAt(testCtx, "b", at(t1+NudgeIdleWait-time.Second)), false, "9 秒：還不送")
 	eq(t, len(e.queued(t)), 0)
-	eq(t, e.n.CheckAt(context.Background(), "b", at(t1+NudgeIdleWait)), true)
+	eq(t, e.n.CheckAt(testCtx, "b", at(t1+NudgeIdleWait)), true)
 	got := e.queued(t)
 	eq(t, len(got), 1)
 	eq(t, got[0], NudgeText+"|daemon")
@@ -409,25 +421,27 @@ func TestTheTenSecondsStartOnceTheResumeIsVerifiedAndIdle(t *testing.T) {
 }
 
 func TestActivityDuringTheWindowCancelsTheNudge(t *testing.T) {
+	t.Parallel()
 	for _, c := range []string{"working", "blocked", "turn"} {
 		e := newNudgeEnv(t)
 		e.resumable(t, "old", "exited", "working", "2026-09-24T00:00:00Z", nil, killed())
 		e.armStart(t, "new")
 		e.settle(t, "new", ptr("verified"))
-		eq(t, e.n.CheckAt(context.Background(), "b", at(0)), false)
+		eq(t, e.n.CheckAt(testCtx, "b", at(0)), false)
 		if c == "turn" {
 			exec(t, e.store, "INSERT INTO turns (id, conversation_id, run_id, origin, status, delivery, created_at) VALUES ('t','c','new','web','completed','ok','t')")
 		} else {
 			exec(t, e.store, "UPDATE runs SET agent_status=? WHERE id='new'", c)
-			eq(t, e.n.CheckAt(context.Background(), "b", at(3*time.Second)), false)
+			eq(t, e.n.CheckAt(testCtx, "b", at(3*time.Second)), false)
 			exec(t, e.store, "UPDATE runs SET agent_status='idle' WHERE id='new'")
 		}
-		eq(t, e.n.CheckAt(context.Background(), "b", at(NudgeIdleWait)), false, c)
+		eq(t, e.n.CheckAt(testCtx, "b", at(NudgeIdleWait)), false, c)
 		eq(t, len(e.queued(t)), 0, c)
 	}
 }
 
 func TestTheTranscriptIsReadFromTheAccountsConfigDir(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		name, old, account string
 		want               bool
@@ -443,12 +457,13 @@ func TestTheTranscriptIsReadFromTheAccountsConfigDir(t *testing.T) {
 		e.armStart(t, "new")
 		writeTranscript(t, filepath.Join(e.dir, "cc-new"), c.account)
 		e.settle(t, "new", ptr("verified"))
-		eq(t, e.n.CheckAt(context.Background(), "b", at(0)), false)
-		eq(t, e.n.CheckAt(context.Background(), "b", at(NudgeIdleWait)), c.want, c.name)
+		eq(t, e.n.CheckAt(testCtx, "b", at(0)), false)
+		eq(t, e.n.CheckAt(testCtx, "b", at(NudgeIdleWait)), c.want, c.name)
 	}
 }
 
 func TestAQueuedNudgeIsWithdrawnUnlessTheResumeIsStillVerified(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		outcome   *string
 		forRun    string
@@ -464,7 +479,7 @@ func TestAQueuedNudgeIsWithdrawnUnlessTheResumeIsStillVerified(t *testing.T) {
 		e := newNudgeEnv(t)
 		run := db.Run{ID: "new", BotID: "b", ResumeOutcome: c.outcome}
 		turn := db.Turn{ID: "q", ClientRequestID: ptr(NudgeCRIDPrefix + c.forRun)}
-		done, err := e.n.WithdrawUnlessResumed(context.Background(), turn, run)
+		done, err := e.n.WithdrawUnlessResumed(testCtx, turn, run)
 		eq(t, err == nil && done == c.withdrawn, true, str(c.outcome), c.forRun)
 		if c.withdrawn {
 			eq(t, e.revoker.whys[0], c.why)
@@ -473,27 +488,29 @@ func TestAQueuedNudgeIsWithdrawnUnlessTheResumeIsStillVerified(t *testing.T) {
 		}
 	}
 	e := newNudgeEnv(t)
-	done, err := e.n.WithdrawUnlessResumed(context.Background(), db.Turn{ID: "x", ClientRequestID: ptr("agm-1")}, db.Run{ID: "new"})
+	done, err := e.n.WithdrawUnlessResumed(testCtx, db.Turn{ID: "x", ClientRequestID: ptr("agm-1")}, db.Run{ID: "new"})
 	eq(t, done || err != nil, false, "不是續行提示的一律放行")
 }
 
 func TestAFallbackToANewConversationIsNotNudged(t *testing.T) {
+	t.Parallel()
 	e := newNudgeEnv(t)
 	exec(t, e.store, "INSERT INTO runs (id, bot_id, state, agent_status, started_at, ended_at) VALUES ('old','b','exited','working','2026-09-24T00:00:00Z','2026-09-24T00:01:00Z')")
 	exec(t, e.store, "INSERT INTO runs (id, bot_id, state, agent_status, started_at) VALUES ('new','b','running','idle','2026-09-24T01:00:00Z')")
-	e.n.Arm(context.Background(), e.bot(t), "new", "working")
+	e.n.Arm(testCtx, e.bot(t), "new", "working")
 	eq(t, e.armed(t), "")
 	eq(t, len(e.queued(t)), 0)
 }
 
 func TestAnAlreadyQueuedPromptIsLeftAlone(t *testing.T) {
+	t.Parallel()
 	e := newNudgeEnv(t)
 	e.resumable(t, "old", "exited", "working", "2026-09-24T00:00:00Z", nil, killed())
 	exec(t, e.store, "INSERT INTO turns (id, conversation_id, origin, status, delivery, client_request_id, queue_class, created_at, prompt_text) VALUES ('agm','c','web','queued','pending','agm-1','relay','t','派工')")
 	exec(t, e.store, "INSERT INTO messages (id, conversation_id, turn_id, role, content, source, relay_from, created_at) VALUES ('m-agm','c','agm','user','派工','web','agm','t')")
 	e.armStart(t, "new")
 	e.settle(t, "new", ptr("verified"))
-	eq(t, e.n.CheckAt(context.Background(), "b", at(0)), false)
+	eq(t, e.n.CheckAt(testCtx, "b", at(0)), false)
 	eq(t, e.armed(t), "")
 	got := e.queued(t)
 	eq(t, len(got), 1)
@@ -501,6 +518,7 @@ func TestAnAlreadyQueuedPromptIsLeftAlone(t *testing.T) {
 }
 
 func TestADeletedBotsResumeNudgeCandidateIsDropped(t *testing.T) {
+	t.Parallel()
 	e := newNudgeEnv(t)
 	e.n.armed["nudge-gone"] = &armed{runID: "r"}
 	e.n.armed["nudge-kept"] = &armed{runID: "r"}
@@ -511,17 +529,19 @@ func TestADeletedBotsResumeNudgeCandidateIsDropped(t *testing.T) {
 }
 
 func TestARemoteBotsTranscriptIsNotRead(t *testing.T) {
+	t.Parallel()
 	e := newNudgeEnv(t)
 	e.resumable(t, "old", "exited", "working", "2026-09-24T00:00:00Z", nil, killed())
 	exec(t, e.store, "UPDATE projects SET host='m4p' WHERE id='p'")
 	e.armStart(t, "new")
 	e.settle(t, "new", ptr("verified"))
-	eq(t, e.n.CheckAt(context.Background(), "b", at(0)), false)
-	eq(t, e.n.CheckAt(context.Background(), "b", at(NudgeIdleWait)), false)
+	eq(t, e.n.CheckAt(testCtx, "b", at(0)), false)
+	eq(t, e.n.CheckAt(testCtx, "b", at(NudgeIdleWait)), false)
 	eq(t, len(e.queued(t)), 0)
 }
 
 func TestNudgeSQLMatchesTheRustSource(t *testing.T) {
+	t.Parallel()
 	src := rustSource(t, rustDir+"resume_nudge.rs")
 	for _, q := range []string{priorRunSQL, resumedRunSQL, nudgeCountsSQL, recordedPathSQL, withdrawGoneRun, withdrawMismatch, withdrawUnverif, withdrawNoHook, NudgeCRIDPrefix} {
 		requireSQL(t, src, q)
@@ -530,6 +550,7 @@ func TestNudgeSQLMatchesTheRustSource(t *testing.T) {
 }
 
 func TestNewNudgerRefusesNilDeps(t *testing.T) {
+	t.Parallel()
 	_, err := NewNudger(NudgeDeps{})
 	eq(t, errors.Is(err, ErrMissingDeps), true)
 }

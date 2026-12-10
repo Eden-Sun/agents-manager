@@ -144,6 +144,7 @@ func conflictReason(t *testing.T, err error) string {
 }
 
 func TestGrokModelReadbackUsesTheWrappedComposerNotAQuotedFooter(t *testing.T) {
+	t.Parallel()
 	screen := "  ╰────────────── Grok 4.6 (low) · always-approve ─╯\n\n  ╭────────────────────────────────────────────────╮\n  │ ❯                                              │\n  ╰────────────── Grok\n  4.7 (high) · always-approve ─╯\n"
 	m, ok := grokModelFromScreen(screen)
 	eq(t, ok && m == "grok-4.7", true, m)
@@ -152,6 +153,7 @@ func TestGrokModelReadbackUsesTheWrappedComposerNotAQuotedFooter(t *testing.T) {
 const effortMaxSettled = idleScreen
 
 func TestASlashCountsAsSettledOnlyOnTwoIdenticalEmptyComposerReads(t *testing.T) {
+	t.Parallel()
 	eq(t, ComposerSettled("claude", nil, effortMaxSettled), false)
 	s := effortMaxSettled
 	eq(t, ComposerSettled("claude", &s, effortMaxSettled), true)
@@ -162,6 +164,7 @@ func TestASlashCountsAsSettledOnlyOnTwoIdenticalEmptyComposerReads(t *testing.T)
 }
 
 func TestGrokEffortAndModel(t *testing.T) {
+	t.Parallel()
 	high, blank := "high", "  "
 	_, ok := LiveSlashCommand("grok", "effort", "HIGH", nil)
 	eq(t, ok, false, "/effort 會把 default_reasoning_effort 寫進 GROK_HOME")
@@ -174,6 +177,7 @@ func TestGrokEffortAndModel(t *testing.T) {
 }
 
 func TestClaudeModelAndEffort(t *testing.T) {
+	t.Parallel()
 	high := "high"
 	l, _ := LiveSlashCommand("claude", "model", "opus", &high)
 	eq(t, l, "/model opus")
@@ -190,6 +194,7 @@ func TestClaudeModelAndEffort(t *testing.T) {
 }
 
 func TestAgyScreenReadbackHandlesStandardAndOrchestratorFooters(t *testing.T) {
+	t.Parallel()
 	rule := "───────────────────────────────────────────────────────────────"
 	flash := "> /model\n  ⎿  Model set to Gemini 3.8 Flash (High)\n" + rule + "\n>\n" + rule + "\n? for shortcuts      Gemini 3.8 Flash · high\n"
 	eq(t, agyModelMatchesScreen(flash, "gemini-3.8-flash-high"), true)
@@ -209,6 +214,7 @@ func TestAgyScreenReadbackHandlesStandardAndOrchestratorFooters(t *testing.T) {
 }
 
 func TestCompactIsOfferedForClaudeCodexAndAgy(t *testing.T) {
+	t.Parallel()
 	for kind, want := range map[string]bool{"claude": true, "codex": true, "agy": true, "claude-api": true, "openai-api": false, "grok": false} {
 		_, ok := CompactSlashCommand(kind)
 		eq(t, ok, want, kind)
@@ -220,6 +226,7 @@ func gateRun(state, status string, pane *string) db.Run {
 }
 
 func TestOnlyClaudeAndGrokCanLogInFromTheTUI(t *testing.T) {
+	t.Parallel()
 	for kind, want := range map[string]bool{"claude": true, "grok": true, "codex": false, "": false, "Claude": false} {
 		_, ok := LoginSlashCommand(kind)
 		eq(t, ok, want, kind)
@@ -227,6 +234,7 @@ func TestOnlyClaudeAndGrokCanLogInFromTheTUI(t *testing.T) {
 }
 
 func TestAnIdleRunningPaneIsTypeable(t *testing.T) {
+	t.Parallel()
 	p := "w1:p1"
 	got, why := SlashGate(gateRun("running", "idle", &p), false)
 	eq(t, why == SlashOK && got == p, true)
@@ -235,6 +243,7 @@ func TestAnIdleRunningPaneIsTypeable(t *testing.T) {
 }
 
 func TestEachReasonIsReportedSeparately(t *testing.T) {
+	t.Parallel()
 	p, blank := "w1:p1", "  "
 	for _, c := range []struct {
 		run    db.Run
@@ -255,6 +264,7 @@ func TestEachReasonIsReportedSeparately(t *testing.T) {
 }
 
 func TestOnlyACodexFastOnlyChangeGoesInDuringATurn(t *testing.T) {
+	t.Parallel()
 	p := "w1:p1"
 	working := gateRun("running", "working", &p)
 	check := func(run db.Run, flight bool, kind string, fields []string, wantPane string, wantDuring bool, wantWhy SlashBlocked) {
@@ -275,6 +285,7 @@ func TestOnlyACodexFastOnlyChangeGoesInDuringATurn(t *testing.T) {
 }
 
 func TestTheReasonsAreCheckedInTheOrderTheUserWouldFixThem(t *testing.T) {
+	t.Parallel()
 	_, why := SlashGate(gateRun("stopped", "working", nil), true)
 	eq(t, why, SlashNotRunning)
 	_, why = SlashGate(gateRun("running", "working", nil), true)
@@ -284,6 +295,7 @@ func TestTheReasonsAreCheckedInTheOrderTheUserWouldFixThem(t *testing.T) {
 }
 
 func TestReasonsAreStableWireKeys(t *testing.T) {
+	t.Parallel()
 	eq(t, SlashNotRunning.Reason(), "not_running")
 	eq(t, SlashAgentBusy.Reason(), "agent_busy")
 	eq(t, SlashTurnInFlight.Reason(), "turn_in_flight")
@@ -291,6 +303,7 @@ func TestReasonsAreStableWireKeys(t *testing.T) {
 }
 
 func TestLiveApplyWindowMatchingLifecycle(t *testing.T) {
+	t.Parallel()
 	c := &autoClock{}
 	w := NewLiveApplyWindows(c)
 	eq(t, w.Match("run", c.MonoNow()).Kind, LiveApplyNone)
@@ -310,6 +323,7 @@ func TestLiveApplyWindowMatchingLifecycle(t *testing.T) {
 }
 
 func TestLiveApplyGuardEarlyDropSetsFinishedAt(t *testing.T) {
+	t.Parallel()
 	c := &autoClock{}
 	w := NewLiveApplyWindows(c)
 	release := w.Enter("run", nil)
@@ -325,24 +339,26 @@ func TestLiveApplyGuardEarlyDropSetsFinishedAt(t *testing.T) {
 }
 
 func TestCompactWithAStaleExpectedRunTypesNothing(t *testing.T) {
+	t.Parallel()
 	e := newSlashEnv(t, "claude", settledComposer)
 	exec(t, e.store, "UPDATE runs SET state='exited', ended_at='t' WHERE id='r'")
 	exec(t, e.store, "INSERT INTO runs (id, bot_id, state, agent_status, pane_id, started_at) VALUES ('r2','b','running','idle','pane','2026-01-02T00:00:00.000Z')")
 	runA := "r"
-	_, err := e.s.Compact(context.Background(), "b", &runA)
+	_, err := e.s.Compact(testCtx, "b", &runA)
 	eq(t, conflictReason(t, err), "superseded_run")
 	eq(t, len(e.client.texts)+e.client.keyCount(), 0, "一個字、一個鍵都沒打")
 	exec(t, e.store, "UPDATE runs SET agent_status='working' WHERE id='r2'")
 	runB := "r2"
-	_, err = e.s.Compact(context.Background(), "b", &runB)
+	_, err = e.s.Compact(testCtx, "b", &runB)
 	eq(t, conflictReason(t, err), "superseded_run")
 	eq(t, len(e.client.texts)+e.client.keyCount(), 0)
 }
 
 func TestSyntheticCodexCompactRecordsTheSentCommand(t *testing.T) {
+	t.Parallel()
 	e := newSlashEnv(t, "codex", "› \n")
 	run := "r"
-	if _, err := e.s.Compact(context.Background(), "b", &run); err != nil {
+	if _, err := e.s.Compact(testCtx, "b", &run); err != nil {
 		t.Fatal(err)
 	}
 	eq(t, scalarString(t, e.store, "SELECT prompt_text FROM turns WHERE run_id='r' AND status='in_flight'"), "/compact")
@@ -352,29 +368,31 @@ func TestSyntheticCodexCompactRecordsTheSentCommand(t *testing.T) {
 }
 
 func TestClaudeAPICompactVerifiesIdleAndActiveRun(t *testing.T) {
+	t.Parallel()
 	e := newSlashEnv(t, "claude-api", "")
 	exec(t, e.store, "UPDATE runs SET state='exited' WHERE id='r'")
-	_, err := e.s.Compact(context.Background(), "b", nil)
+	_, err := e.s.Compact(testCtx, "b", nil)
 	eq(t, err != nil, true)
 	exec(t, e.store, "INSERT INTO runs (id, bot_id, state, agent_status, started_at) VALUES ('r2','b','running','working','2026-01-02T00:00:00.000Z')")
-	_, err = e.s.Compact(context.Background(), "b", nil)
+	_, err = e.s.Compact(testCtx, "b", nil)
 	eq(t, err != nil, true)
 	exec(t, e.store, "UPDATE runs SET agent_status='idle' WHERE id='r2'")
-	out, err := e.s.Compact(context.Background(), "b", nil)
+	out, err := e.s.Compact(testCtx, "b", nil)
 	eq(t, err == nil && out.RunID == "r2" && len(e.f.api) == 1, true, err)
 }
 
 func TestAgyCompactRefusesNonEmptyComposerAndSendsWhenEmpty(t *testing.T) {
+	t.Parallel()
 	box := func(row string) string {
 		return "Antigravity CLI 1.5.14\n────────────────────────────────────────\n" + row + "\n────────────────────────────────────────\n? for shortcuts\n"
 	}
 	e := newSlashEnv(t, "agy", box("> draft in progress"))
 	run := "r"
-	_, err := e.s.Compact(context.Background(), "b", &run)
+	_, err := e.s.Compact(testCtx, "b", &run)
 	eq(t, conflictReason(t, err), "composer_busy")
 	eq(t, len(e.client.texts), 0)
 	e.client.setScreen(box(">"))
-	if _, err := e.s.Compact(context.Background(), "b", &run); err != nil {
+	if _, err := e.s.Compact(testCtx, "b", &run); err != nil {
 		t.Fatal(err)
 	}
 	eq(t, e.client.texts[len(e.client.texts)-1], "/compact")
@@ -385,36 +403,37 @@ func (e *slashEnv) agyScreen(above, footer string) string {
 }
 
 func TestAgyLiveModelAndEffortVerifyFooterGuardAccountListAndProtectOrchestrator(t *testing.T) {
+	t.Parallel()
 	e := newSlashEnv(t, "agy", "")
 	exec(t, e.store, "UPDATE runs SET runtime_model='gemini-3.8-flash-medium' WHERE id='r'")
 	exec(t, e.store, "UPDATE bots SET model='gemini-4-neon-medium' WHERE id='b'")
 	e.f.unlisted = true
 	e.client.setScreen(e.agyScreen("", "  Gemini 3.8 Flash · medium"))
-	eq(t, str(e.s.ApplyLiveSetting(context.Background(), "b", []string{"model"})), "agy_model_not_in_account_list")
+	eq(t, str(e.s.ApplyLiveSetting(testCtx, "b", []string{"model"})), "agy_model_not_in_account_list")
 	eq(t, len(e.client.texts), 0)
 	e.f.unlisted = false
 
 	exec(t, e.store, "UPDATE bots SET model='gemini-3.8-flash-high' WHERE id='b'")
 	e.client.setScreen(e.agyScreen("> /model\n  ⎿  Model set to Gemini 3.8 Flash (High)\n", "  Gemini 3.8 Flash · high"))
-	eq(t, e.s.ApplyLiveSetting(context.Background(), "b", []string{"model"}) == nil, true)
+	eq(t, e.s.ApplyLiveSetting(testCtx, "b", []string{"model"}) == nil, true)
 	eq(t, e.client.texts[len(e.client.texts)-1], "/model gemini-3.8-flash-high")
 	eq(t, scalarString(t, e.store, "SELECT runtime_model FROM runs WHERE id='r'"), "gemini-3.8-flash-high")
 
 	exec(t, e.store, "UPDATE bots SET effort='low' WHERE id='b'")
 	e.client.setScreen(e.agyScreen("> /effort\n  ⎿  Effort set to low\n", "  Gemini 3.8 Flash · low"))
-	eq(t, e.s.ApplyLiveSetting(context.Background(), "b", []string{"effort"}) == nil, true)
+	eq(t, e.s.ApplyLiveSetting(testCtx, "b", []string{"effort"}) == nil, true)
 	eq(t, e.client.texts[len(e.client.texts)-1], "/effort low")
 	eq(t, scalarString(t, e.store, "SELECT runtime_model FROM runs WHERE id='r'"), "gemini-3.8-flash-low")
 	eq(t, scalarString(t, e.store, "SELECT runtime_effort FROM runs WHERE id='r'"), "low")
 
 	exec(t, e.store, "UPDATE bots SET model='gemini-pro-orchestrator-g1-pro' WHERE id='b'")
 	e.client.setScreen(e.agyScreen("> /model\n  ⎿  Model set to Orchestrator (Argon)\n", "  auto · Orchestrator · Gemini 4 Neon · xhigh"))
-	eq(t, e.s.ApplyLiveSetting(context.Background(), "b", []string{"model"}) == nil, true)
+	eq(t, e.s.ApplyLiveSetting(testCtx, "b", []string{"model"}) == nil, true)
 	eq(t, scalarString(t, e.store, "SELECT runtime_model FROM runs WHERE id='r'"), "gemini-pro-orchestrator-g1-pro")
 
 	exec(t, e.store, "UPDATE bots SET model='gemini-4-neon-xhigh' WHERE id='b'")
 	e.client.setScreen(e.agyScreen("", "  auto · Orchestrator · Gemini 4 Neon · xhigh"))
-	eq(t, str(e.s.ApplyLiveSetting(context.Background(), "b", []string{"model"})), "agy_model_readback_mismatch")
+	eq(t, str(e.s.ApplyLiveSetting(testCtx, "b", []string{"model"})), "agy_model_readback_mismatch")
 	eq(t, scalarString(t, e.store, "SELECT runtime_model FROM runs WHERE id='r'"), "gemini-pro-orchestrator-g1-pro")
 }
 
@@ -431,6 +450,7 @@ func modelApplyEnv(t *testing.T, field string) *slashEnv {
 }
 
 func TestUnreadableConfirmationReadsNeverWriteTheRequestedRuntimeValue(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct{ field, column, old, command string }{
 		{"model", "runtime_model", "claude-sonnet-4-5", "/model claude-opus-5-5"},
 		{"effort", "runtime_effort", "low", "/effort max"},
@@ -440,7 +460,7 @@ func TestUnreadableConfirmationReadsNeverWriteTheRequestedRuntimeValue(t *testin
 			e.client.setScreen(switchModelDialog)
 			e.client.setRefuse(true)
 		}
-		reason := e.s.ApplyLiveSetting(context.Background(), "b", []string{c.field})
+		reason := e.s.ApplyLiveSetting(testCtx, "b", []string{c.field})
 		eq(t, reason != nil && strings.HasPrefix(*reason, "slash_send_failed"), true, str(reason))
 		eq(t, scalarString(t, e.store, "SELECT "+c.column+" FROM runs WHERE id='r'"), c.old)
 		eq(t, e.client.texts[len(e.client.texts)-1], c.command)
@@ -453,54 +473,61 @@ func TestUnreadableConfirmationReadsNeverWriteTheRequestedRuntimeValue(t *testin
 }
 
 func TestUnreadableRereadBeforeAnswerDoesNotPressYes(t *testing.T) {
+	t.Parallel()
 	e := newSlashEnv(t, "claude", switchModelDialog)
 	e.s.beforeConfirm = func(string) { e.client.setRefuse(true) }
-	eq(t, e.s.sendSlashLine(context.Background(), e.client, "pane", "/model claude-opus-5-5") != nil, true)
+	eq(t, e.s.sendSlashLine(testCtx, e.client, "pane", "/model claude-opus-5-5") != nil, true)
 	eq(t, strings.Join(e.keys(), ","), "Enter")
 }
 
 func TestUnreadableReadAfterAnswerIsUnknownAndIsNotCleanedUpWithEscape(t *testing.T) {
+	t.Parallel()
 	e := newSlashEnv(t, "claude", switchModelDialog)
 	e.s.afterAnswer = func(string) { e.client.setRefuse(true) }
-	eq(t, e.s.sendSlashLine(context.Background(), e.client, "pane", "/model claude-opus-5-5") != nil, true)
+	eq(t, e.s.sendSlashLine(testCtx, e.client, "pane", "/model claude-opus-5-5") != nil, true)
 	eq(t, strings.Join(e.keys(), ","), "Enter,1")
 }
 
 func TestAnUnsettledComposerDoesNotWriteRuntimeModel(t *testing.T) {
+	t.Parallel()
 	e := modelApplyEnv(t, "model")
 	e.client.setScreen("Claude Code\nworking on a task\n")
-	eq(t, e.s.ApplyLiveSetting(context.Background(), "b", []string{"model"}) != nil, true)
+	eq(t, e.s.ApplyLiveSetting(testCtx, "b", []string{"model"}) != nil, true)
 	eq(t, scalarString(t, e.store, "SELECT runtime_model FROM runs WHERE id='r'"), "claude-sonnet-4-5")
 }
 
 func TestAnUnreadableSettleReadDoesNotWriteRuntimeModel(t *testing.T) {
+	t.Parallel()
 	e := modelApplyEnv(t, "model")
 	e.s.beforeSettle = func(string) { e.client.setRefuse(true) }
-	eq(t, e.s.ApplyLiveSetting(context.Background(), "b", []string{"model"}) != nil, true)
+	eq(t, e.s.ApplyLiveSetting(testCtx, "b", []string{"model"}) != nil, true)
 	eq(t, scalarString(t, e.store, "SELECT runtime_model FROM runs WHERE id='r'"), "claude-sonnet-4-5")
 }
 
 func TestAReadableClosedConfirmationAndSettledComposerCanBeApplied(t *testing.T) {
+	t.Parallel()
 	e := modelApplyEnv(t, "model")
 	e.client.setScreen(switchModelDialog)
 	e.s.afterAnswer = func(string) { e.client.setScreen(settledComposer) }
-	eq(t, e.s.ApplyLiveSetting(context.Background(), "b", []string{"model"}) == nil, true)
+	eq(t, e.s.ApplyLiveSetting(testCtx, "b", []string{"model"}) == nil, true)
 	eq(t, scalarString(t, e.store, "SELECT runtime_model FROM runs WHERE id='r'"), "claude-opus-5-5")
 	eq(t, len(e.f.statuses), 1)
 }
 
 func TestAClosedModelSwitchConfirmationDoesNotGetAStaleOne(t *testing.T) {
+	t.Parallel()
 	e := newSlashEnv(t, "claude", "Switch model?\nYour next response will be slower\n❯ 1. Yes, switch\n  2. No, go back\n")
 	e.s.beforeConfirm = func(string) { e.client.setScreen(settledComposer) }
-	if err := e.s.sendSlashLine(context.Background(), e.client, "pane", "/login"); err != nil {
+	if err := e.s.sendSlashLine(testCtx, e.client, "pane", "/login"); err != nil {
 		t.Fatal(err)
 	}
 	eq(t, strings.Join(e.keys(), ","), "Enter")
 }
 
 func TestTypingTextIntoThePaneMarksItSoLaterPromptsAreTyped(t *testing.T) {
+	t.Parallel()
 	e := newSlashEnv(t, "claude", settledComposer)
-	if _, err := e.s.SendTextRecorded(context.Background(), "b", "併送一句", true, nil, false); err != nil {
+	if _, err := e.s.SendTextRecorded(testCtx, "b", "併送一句", true, nil, false); err != nil {
 		t.Fatal(err)
 	}
 	eq(t, scalarInt(t, e.store, "SELECT pane_typed FROM runs WHERE id='r'"), int64(1))
@@ -510,8 +537,9 @@ func TestTypingTextIntoThePaneMarksItSoLaterPromptsAreTyped(t *testing.T) {
 const noPaneTyped = "CREATE TRIGGER no_pane_typed BEFORE UPDATE OF pane_typed ON runs BEGIN SELECT RAISE(ABORT, 'disk hiccup'); END;"
 
 func TestTextIsNotTypedWhenPaneTypedCannotBeRecorded(t *testing.T) {
+	t.Parallel()
 	e := newSlashEnv(t, "claude", settledComposer, noPaneTyped)
-	_, err := e.s.SendTextRecorded(context.Background(), "b", "不要打", true, nil, false)
+	_, err := e.s.SendTextRecorded(testCtx, "b", "不要打", true, nil, false)
 	var lc *ports.LcError
 	eq(t, errors.As(err, &lc) && lc.Kind == ports.LcUpstream, true, err)
 	eq(t, len(e.client.texts)+e.client.keyCount(), 0, "寫不進去就不打")
@@ -522,9 +550,10 @@ func inFlightTurn(t *testing.T, store *db.CoreStore) {
 }
 
 func TestARecordedSupplementIsAUserMessageOnTheInFlightTurn(t *testing.T) {
+	t.Parallel()
 	e := newSlashEnv(t, "claude", settledComposer)
 	inFlightTurn(t, e.store)
-	m, err := e.s.SendTextRecorded(context.Background(), "b", "順便看一下 log", true, nil, true)
+	m, err := e.s.SendTextRecorded(testCtx, "b", "順便看一下 log", true, nil, true)
 	if err != nil || m == nil {
 		t.Fatalf("%v %v", m, err)
 	}
@@ -532,43 +561,47 @@ func TestARecordedSupplementIsAUserMessageOnTheInFlightTurn(t *testing.T) {
 	eq(t, scalarString(t, e.store, "SELECT turn_id || '|' || content || '|' || sent_via FROM messages WHERE role='user'"), "t|順便看一下 log|supplement")
 	eq(t, len(e.client.texts), 1)
 	eq(t, len(e.f.emitted) == 1 && e.f.emitted[0].ID == m.ID, true)
-	m, err = e.s.SendTextRecorded(context.Background(), "b", "1", true, nil, false)
+	m, err = e.s.SendTextRecorded(testCtx, "b", "1", true, nil, false)
 	eq(t, m == nil && err == nil, true)
 	eq(t, scalarInt(t, e.store, "SELECT COUNT(*) FROM messages WHERE role='user'"), int64(1))
 }
 
 func TestASupplementWithoutAnInFlightTurnIsNotRecorded(t *testing.T) {
+	t.Parallel()
 	e := newSlashEnv(t, "claude", settledComposer)
-	m, err := e.s.SendTextRecorded(context.Background(), "b", "閒著", true, nil, true)
+	m, err := e.s.SendTextRecorded(testCtx, "b", "閒著", true, nil, true)
 	eq(t, m == nil && err == nil, true)
 	eq(t, scalarInt(t, e.store, "SELECT COUNT(*) FROM messages WHERE role='user'"), int64(0))
 }
 
 func TestASupplementThatWasNotTypedIsNotRecorded(t *testing.T) {
+	t.Parallel()
 	e := newSlashEnv(t, "claude", settledComposer, noPaneTyped)
 	inFlightTurn(t, e.store)
-	_, err := e.s.SendTextRecorded(context.Background(), "b", "沒打進去", true, nil, true)
+	_, err := e.s.SendTextRecorded(testCtx, "b", "沒打進去", true, nil, true)
 	eq(t, err != nil, true)
 	eq(t, scalarInt(t, e.store, "SELECT COUNT(*) FROM messages WHERE role='user'"), int64(0))
 }
 
 func TestLoginAndLowPriorityGateAndType(t *testing.T) {
+	t.Parallel()
 	e := newSlashEnv(t, "claude", settledComposer)
-	out, err := e.s.Login(context.Background(), "b")
+	out, err := e.s.Login(testCtx, "b")
 	eq(t, err == nil && out.Command == "/login" && out.RunID == "r", true, err)
-	out, err = e.s.LowPriority(context.Background(), "b")
+	out, err = e.s.LowPriority(testCtx, "b")
 	eq(t, err == nil && out.Command == "/low-priority", true, err)
 	exec(t, e.store, "UPDATE runs SET agent_status='working' WHERE id='r'")
-	_, err = e.s.Login(context.Background(), "b")
+	_, err = e.s.Login(testCtx, "b")
 	eq(t, conflictReason(t, err), "agent_busy")
 	e2 := newSlashEnv(t, "codex", settledComposer)
-	_, err = e2.s.Login(context.Background(), "b")
+	_, err = e2.s.Login(testCtx, "b")
 	var lc *ports.LcError
 	eq(t, errors.As(err, &lc) && lc.Kind == ports.LcBadValue && lc.Body["error"] == "login_unsupported", true)
 	eq(t, len(e2.client.texts), 0)
 }
 
 func TestCodexDuringTurnFastOnlyApplies(t *testing.T) {
+	t.Parallel()
 	e := newSlashEnv(t, "codex", settledComposer)
 	exec(t, e.store, "UPDATE runs SET agent_status='working' WHERE id='r'")
 	exec(t, e.store, "UPDATE bots SET fast=1 WHERE id='b'")
@@ -577,13 +610,14 @@ func TestCodexDuringTurnFastOnlyApplies(t *testing.T) {
 		got = f
 		return live.CodexRuntime{Model: "gpt-5.5", Fast: true}, nil
 	}
-	eq(t, e.s.ApplyLiveSetting(context.Background(), "b", []string{"fast"}) == nil, true)
+	eq(t, e.s.ApplyLiveSetting(testCtx, "b", []string{"fast"}) == nil, true)
 	eq(t, len(got) == 1 && got[0] == "fast", true)
 	eq(t, scalarInt(t, e.store, "SELECT runtime_fast FROM runs WHERE id='r'"), int64(1))
-	eq(t, str(e.s.ApplyLiveSetting(context.Background(), "b", []string{"model"})), "slash_gate: agent_busy")
+	eq(t, str(e.s.ApplyLiveSetting(testCtx, "b", []string{"model"})), "slash_gate: agent_busy")
 }
 
 func TestSlashSQLMatchesTheRustSource(t *testing.T) {
+	t.Parallel()
 	src := rustSource(t, rustDir+"slash.rs")
 	for _, q := range []string{insertSupplementSQ, compactTurnSQL, switchModelStuckMs} {
 		requireSQL(t, src, q)
@@ -593,17 +627,19 @@ func TestSlashSQLMatchesTheRustSource(t *testing.T) {
 }
 
 func TestNewSlashRefusesNilDeps(t *testing.T) {
+	t.Parallel()
 	_, err := NewSlash(SlashDeps{})
 	eq(t, errors.Is(err, ErrMissingDeps), true)
 }
 
 func TestAnUnreadableGrokStartupEffortScreenDoesNotSendOrMarkRuntime(t *testing.T) {
+	t.Parallel()
 	e := newSlashEnv(t, "grok", "__READ_ERROR__")
 	exec(t, e.store, "UPDATE bots SET effort='high' WHERE id='b'")
 	exec(t, e.store, "UPDATE runs SET runtime_effort='low' WHERE id='r'")
 	e.client.setRefuse(true)
 	bot := fetchBot(t, e.store, "b")
-	eq(t, e.s.ApplyGrokStartupEffort(context.Background(), bot, "r", "pane", e.client), nil)
+	eq(t, e.s.ApplyGrokStartupEffort(testCtx, bot, "r", "pane", e.client), nil)
 	eq(t, len(e.client.texts)+e.client.keyCount(), 0)
 	eq(t, scalarString(t, e.store, "SELECT runtime_effort FROM runs WHERE id='r'"), "low")
 }

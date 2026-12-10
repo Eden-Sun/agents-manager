@@ -16,7 +16,6 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/queue"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/stop"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/testdb"
 )
 
 type window struct {
@@ -194,7 +193,7 @@ const codexIdleScreen = "• Done.\n\n› \n  gpt-5 · ~/project\n"
 
 func newOrchEnv(t *testing.T, kind string, seed ...string) *orchEnv {
 	t.Helper()
-	store, path := testdb.ShadowStore(t, baseSeed+"UPDATE bots SET kind='"+kind+"' WHERE id='b';"+
+	store, path := shadowStore(t, baseSeed+"UPDATE bots SET kind='"+kind+"' WHERE id='b';"+
 		"INSERT INTO runs (id, bot_id, state, agent_status, pane_id, herdr_session, native_session_id, started_at) VALUES ('r','b','running','idle','pane','test','sess','2026-01-01T00:00:00.000Z');"+
 		strings.Join(seed, ""))
 	client := &fakeClient{fence: ports.HostFence{HostID: "local"}, screen: codexIdleScreen,
@@ -244,9 +243,10 @@ func lcKind(err error) ports.LcErrorKind {
 	return lc.Kind
 }
 
-func bg() context.Context { return context.Background() }
+func bg() context.Context { return testCtx }
 
 func TestXreviewPromptRefusesALiveBotAfterItsProjectIsDeleted(t *testing.T) {
+	t.Parallel()
 	e := newOrchEnv(t, "codex", "UPDATE projects SET deleted_at='2026-01-02T00:00:00.000Z' WHERE id='p';")
 	_, err := e.o.Prompt(bg(), "b", "must not reach the old pane", "xreview-project-deleted")
 	var lc *ports.LcError
@@ -256,6 +256,7 @@ func TestXreviewPromptRefusesALiveBotAfterItsProjectIsDeleted(t *testing.T) {
 }
 
 func TestPromptExpectRunRefusesADifferentActiveRun(t *testing.T) {
+	t.Parallel()
 	e := newOrchEnv(t, "claude", "UPDATE runs SET state='exited', ended_at='2026-01-01T00:00:01.000Z' WHERE id='r';"+
 		"INSERT INTO runs (id, bot_id, state, agent_status, pane_id, herdr_session, started_at) VALUES ('rb','b','running','idle','pane','test','2026-01-01T00:00:02.000Z');")
 	_, err := e.o.PromptExpectRun(bg(), "b", "any updates", "keep-warm:anchor-a", "r")
@@ -268,6 +269,7 @@ func TestPromptExpectRunRefusesADifferentActiveRun(t *testing.T) {
 }
 
 func TestPromptExpectRunSendsOnTheSameIdleRun(t *testing.T) {
+	t.Parallel()
 	e := newOrchEnv(t, "claude")
 	e.client.setScreen("❯ \n")
 	_, err := e.o.PromptExpectRun(bg(), "b", "any updates", "keep-warm:anchor-a", "r")
@@ -278,6 +280,7 @@ func TestPromptExpectRunSendsOnTheSameIdleRun(t *testing.T) {
 }
 
 func TestPromptExpectRunRefusesARunThatIsNoLongerIdle(t *testing.T) {
+	t.Parallel()
 	e := newOrchEnv(t, "claude", "UPDATE runs SET agent_status='working' WHERE id='r';")
 	_, err := e.o.PromptExpectRun(bg(), "b", "any updates", "keep-warm:anchor-a", "r")
 	eq(t, conflictReason(t, err), "superseded_run")
@@ -285,6 +288,7 @@ func TestPromptExpectRunRefusesARunThatIsNoLongerIdle(t *testing.T) {
 }
 
 func TestPromptExpectRunRefusesWhileATurnIsQueued(t *testing.T) {
+	t.Parallel()
 	e := newOrchEnv(t, "claude", "INSERT INTO turns (id, conversation_id, origin, status, delivery, created_at) VALUES ('q','c','web','queued','pending','2026-01-01T00:00:00.000Z');")
 	_, err := e.o.PromptExpectRun(bg(), "b", "any updates", "keep-warm:anchor-a", "r")
 	eq(t, conflictReason(t, err), "superseded_run")
@@ -292,6 +296,7 @@ func TestPromptExpectRunRefusesWhileATurnIsQueued(t *testing.T) {
 }
 
 func TestAnEmptyBoxWithoutEvidenceIsHandedToTheBackgroundWatch(t *testing.T) {
+	t.Parallel()
 	e := newOrchEnv(t, "claude")
 	e.client.setScreen("❯ \n")
 	e.f.result = delivery.Delivered{Kind: delivery.Unproven, Reason: "not_proven_submitted"}
@@ -306,6 +311,7 @@ func TestAnEmptyBoxWithoutEvidenceIsHandedToTheBackgroundWatch(t *testing.T) {
 }
 
 func TestIssue1483OwedUnknownWriteRearmsExpiredPending(t *testing.T) {
+	t.Parallel()
 	e := newOrchEnv(t, "claude")
 	e.client.setScreen("❯ \n")
 	e.f.result = delivery.Delivered{Kind: delivery.Unproven, Reason: "not_proven_submitted"}
@@ -327,6 +333,7 @@ func (f failingDelivered) Delivered(context.Context, ports.BotID, ports.TurnID, 
 }
 
 func TestNrTargetRenameBeforeTurnAdmissionPreservesTheSameRun(t *testing.T) {
+	t.Parallel()
 	e := newOrchEnv(t, "claude", "UPDATE runs SET agent_name='prompt-test' WHERE id='r';")
 	e.client.setScreen("❯ \n")
 	e.o.beforeTurnCommit = func(string) { exec(t, e.store, "UPDATE runs SET agent_name='renamed' WHERE id='r'") }
@@ -337,6 +344,7 @@ func TestNrTargetRenameBeforeTurnAdmissionPreservesTheSameRun(t *testing.T) {
 }
 
 func TestNrTargetNativeSessionChangeBeforeAdmissionSendsNothing(t *testing.T) {
+	t.Parallel()
 	e := newOrchEnv(t, "claude")
 	e.client.setScreen("❯ \n")
 	e.o.beforeTurnCommit = func(string) {
@@ -349,6 +357,7 @@ func TestNrTargetNativeSessionChangeBeforeAdmissionSendsNothing(t *testing.T) {
 }
 
 func TestARunExitBeforeDirectTurnAdmissionSendsNothingAndAllowsACleanRetry(t *testing.T) {
+	t.Parallel()
 	e := newOrchEnv(t, "claude")
 	e.client.setScreen("❯ \n")
 	e.o.beforeTurnCommit = func(string) {
@@ -374,6 +383,7 @@ func TestARunExitBeforeDirectTurnAdmissionSendsNothingAndAllowsACleanRetry(t *te
 }
 
 func TestARunExitAfterTurnAdmissionClosesTheNewTurn(t *testing.T) {
+	t.Parallel()
 	e := newOrchEnv(t, "claude")
 	e.client.setScreen("❯ \n")
 	var status string
@@ -387,6 +397,7 @@ func TestARunExitAfterTurnAdmissionClosesTheNewTurn(t *testing.T) {
 }
 
 func TestAnAgmDispatchQueuesBehindAnInFlightTurnButAUserPromptStillGets409(t *testing.T) {
+	t.Parallel()
 	e := newOrchEnv(t, "codex")
 	e.busy(t)
 	_, err := e.o.Prompt(bg(), "b", "使用者自己打的", "user-1")
@@ -412,6 +423,7 @@ func TestAnAgmDispatchQueuesBehindAnInFlightTurnButAUserPromptStillGets409(t *te
 }
 
 func TestAQueueAwaitingIdlePromptGoesToTheBusySendLane(t *testing.T) {
+	t.Parallel()
 	e := newOrchEnv(t, "agy")
 	e.busy(t)
 	out, err := e.o.PromptFromAPIQueueIfBusy(bg(), "b", "使用者的一句", "child-done:user-controlled", nil, TrustedRelay(nil), false, nil)
@@ -426,6 +438,7 @@ func TestAQueueAwaitingIdlePromptGoesToTheBusySendLane(t *testing.T) {
 }
 
 func TestAPaneTypedMarkerThatCannotBeWrittenIsARetryable409WithNoTurnLeft(t *testing.T) {
+	t.Parallel()
 	e := newOrchEnv(t, "claude")
 	e.client.setScreen("❯ \n")
 	e.f.result = delivery.Delivered{Kind: delivery.NotAttempted, Reason: "pane_typed_unwritable", Retry: true}
@@ -435,6 +448,7 @@ func TestAPaneTypedMarkerThatCannotBeWrittenIsARetryable409WithNoTurnLeft(t *tes
 }
 
 func TestATurnTheRunEndAlreadyFailedIsLeftAloneAndAnsweredLikeAResendViaPrompt(t *testing.T) {
+	t.Parallel()
 	e := newOrchEnv(t, "claude")
 	e.client.setScreen("❯ \n")
 	e.f.result = delivery.Delivered{Kind: delivery.NotAttempted, Reason: "pane_typed_unwritable", Retry: true}
@@ -461,6 +475,7 @@ func TestATurnTheRunEndAlreadyFailedIsLeftAloneAndAnsweredLikeAResendViaPrompt(t
 }
 
 func TestAnUnavailableRunSessionDoesNotCreateATurn(t *testing.T) {
+	t.Parallel()
 	e := newOrchEnv(t, "codex", "UPDATE runs SET pane_id=NULL, herdr_session='no-such-session' WHERE id='r';")
 	e.runs.clientErr = lcUpstream("herdr session no-such-session unavailable")
 	for _, crid := range []string{"prompt-1", "prompt-2"} {
@@ -472,6 +487,7 @@ func TestAnUnavailableRunSessionDoesNotCreateATurn(t *testing.T) {
 }
 
 func TestARelayedPromptRecordsWhoSentIt(t *testing.T) {
+	t.Parallel()
 	e := newOrchEnv(t, "codex")
 	mine, err := e.o.PromptWith(bg(), "b", "使用者自己打的", "prompt-user", nil)
 	if err != nil {
@@ -492,6 +508,7 @@ func heldWindow() window {
 }
 
 func TestAHeldRestartWindowRefusesNewPromptsAndSaysWhoHoldsIt(t *testing.T) {
+	t.Parallel()
 	e := newOrchEnv(t, "codex")
 	e.f.windows = []window{heldWindow()}
 	_, err := e.o.Prompt(bg(), "b", "Reply with PONG please", "prompt-in-window")
@@ -507,6 +524,7 @@ func TestAHeldRestartWindowRefusesNewPromptsAndSaysWhoHoldsIt(t *testing.T) {
 }
 
 func TestAReleasedWindowLetsTheSameRequestIDThroughAgain(t *testing.T) {
+	t.Parallel()
 	e := newOrchEnv(t, "codex")
 	e.f.windows = []window{heldWindow()}
 	_, err := e.o.Prompt(bg(), "b", "Reply with PONG please", "prompt-retry")
@@ -521,6 +539,7 @@ func TestAReleasedWindowLetsTheSameRequestIDThroughAgain(t *testing.T) {
 }
 
 func TestTheControlPlaneHandshakeIsNotFenced(t *testing.T) {
+	t.Parallel()
 	e := newOrchEnv(t, "codex")
 	e.f.windows = []window{heldWindow()}
 	_, err := e.o.Prompt(bg(), "b", "使用者的", "prompt-user")
@@ -532,6 +551,7 @@ func TestTheControlPlaneHandshakeIsNotFenced(t *testing.T) {
 }
 
 func TestAWindowThatOpensWhileTheTurnCommitsTakesTheTurnBackOut(t *testing.T) {
+	t.Parallel()
 	e := newOrchEnv(t, "codex")
 	e.f.windows = []window{{}, heldWindow()}
 	_, err := e.o.Prompt(bg(), "b", "Reply with PONG please", "prompt-raced-window")
@@ -542,6 +562,7 @@ func TestAWindowThatOpensWhileTheTurnCommitsTakesTheTurnBackOut(t *testing.T) {
 }
 
 func TestARestartLeaseThatCannotBeReadRefusesThePromptInsteadOfLettingItThrough(t *testing.T) {
+	t.Parallel()
 	e := newOrchEnv(t, "codex")
 	e.f.windows = []window{{unreadable: &ports.WindowUnreadable{Resource: "restart", Error: "no such table: supervisor_leases"}}}
 	_, err := e.o.Prompt(bg(), "b", "Reply with PONG please", "prompt-unreadable")
@@ -560,6 +581,7 @@ func TestARestartLeaseThatCannotBeReadRefusesThePromptInsteadOfLettingItThrough(
 }
 
 func TestALeaseThatBecomesUnreadableWhileTheTurnCommitsTakesTheTurnBackOut(t *testing.T) {
+	t.Parallel()
 	e := newOrchEnv(t, "codex")
 	e.f.windows = []window{{}, {unreadable: &ports.WindowUnreadable{Resource: "restart", Error: "corrupt fence"}}}
 	_, err := e.o.Prompt(bg(), "b", "Reply with PONG please", "prompt-lease-goes-bad")
@@ -569,6 +591,7 @@ func TestALeaseThatBecomesUnreadableWhileTheTurnCommitsTakesTheTurnBackOut(t *te
 }
 
 func TestAnAttachmentBindFailureClosesThePendingTurn(t *testing.T) {
+	t.Parallel()
 	e := newOrchEnv(t, "codex")
 	e.f.bindErr = errors.New("bind failed")
 	out, err := e.o.PromptWith(bg(), "b", "look", "prompt-attachments", []string{"att"})
@@ -583,6 +606,7 @@ func TestAnAttachmentBindFailureClosesThePendingTurn(t *testing.T) {
 }
 
 func TestAnAttachmentBindFailureWhoseCloseCannotBeWrittenIsNotAPlainFailed(t *testing.T) {
+	t.Parallel()
 	e := newOrchEnv(t, "codex")
 	e.f.bindErr = errors.New("bind failed")
 	e.sf.closeErr = errors.New("disk I/O error")
@@ -597,6 +621,7 @@ func TestAnAttachmentBindFailureWhoseCloseCannotBeWrittenIsNotAPlainFailed(t *te
 }
 
 func TestTheUserPromptIsHandedToTheLedgerWithItsRelay(t *testing.T) {
+	t.Parallel()
 	e := newOrchEnv(t, "codex")
 	out, err := e.o.PromptWith(bg(), "b", "請查 CI 失敗", "prompt-ledger", nil)
 	if err != nil {
@@ -612,6 +637,7 @@ func TestTheUserPromptIsHandedToTheLedgerWithItsRelay(t *testing.T) {
 }
 
 func TestAPromptToAnAPIBotGoesStraightToTheNativePath(t *testing.T) {
+	t.Parallel()
 	e := newOrchEnv(t, kinds.ClaudeAPI)
 	e.f.apiOut = ports.PromptOut{TurnID: "t", MessageID: "m", Delivery: "ok"}
 	out, err := e.o.Prompt(bg(), "b", "hi", "api-1")
@@ -640,6 +666,7 @@ func TestAPromptToAnAPIBotGoesStraightToTheNativePath(t *testing.T) {
 }
 
 func TestAShareTokenForAnotherBotIsNotFound(t *testing.T) {
+	t.Parallel()
 	e := newOrchEnv(t, "codex")
 	other := "other"
 	e.f.share = &other
@@ -655,6 +682,7 @@ func TestAShareTokenForAnotherBotIsNotFound(t *testing.T) {
 }
 
 func TestAPreviousUnknownTurnMustBeAbandonedFirst(t *testing.T) {
+	t.Parallel()
 	e := newOrchEnv(t, "codex", "INSERT INTO turns (id, conversation_id, origin, status, delivery, created_at) VALUES ('u','c','web','in_flight','unknown','2026-01-01T00:00:00.000Z');")
 	_, err := e.o.Prompt(bg(), "b", "hi", "after-unknown")
 	eq(t, lcKind(err), ports.LcConflict, err)
@@ -663,6 +691,7 @@ func TestAPreviousUnknownTurnMustBeAbandonedFirst(t *testing.T) {
 }
 
 func TestAResumeGateQueuesARelayAndSchedulesARetry(t *testing.T) {
+	t.Parallel()
 	e := newOrchEnv(t, "codex")
 	e.f.resumeWait = 3 * time.Second
 	_, err := e.o.Prompt(bg(), "b", "hi", "resume-1")
@@ -679,6 +708,7 @@ func TestAResumeGateQueuesARelayAndSchedulesARetry(t *testing.T) {
 }
 
 func TestInterruptGraceHoldsARelayButNotTheUsersOwnPrompt(t *testing.T) {
+	t.Parallel()
 	e := newOrchEnv(t, "codex")
 	e.f.graceWait = 2 * time.Second
 	agm := "agm"
@@ -696,6 +726,7 @@ func TestInterruptGraceHoldsARelayButNotTheUsersOwnPrompt(t *testing.T) {
 }
 
 func TestASendNowRefusedWhileBusyCarriesTheReason(t *testing.T) {
+	t.Parallel()
 	e := newOrchEnv(t, "codex")
 	e.busy(t)
 	e.f.codexOn = true
@@ -709,6 +740,7 @@ func TestASendNowRefusedWhileBusyCarriesTheReason(t *testing.T) {
 }
 
 func TestASendNowThatFellThroughIsClosedAndLabelled(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		kind              queue.SendNowKind
 		delivery, sendNow string
@@ -728,6 +760,7 @@ func TestASendNowThatFellThroughIsClosedAndLabelled(t *testing.T) {
 }
 
 func TestOrchestratorSQLMatchesTheRustSource(t *testing.T) {
+	t.Parallel()
 	src := rustSource(t, rustDir+"prompt.rs")
 	head, _, _ := strings.Cut(directTurnSQL, "WHERE EXISTS")
 	requireSQL(t, src, head)
@@ -741,11 +774,13 @@ func TestOrchestratorSQLMatchesTheRustSource(t *testing.T) {
 }
 
 func TestNewOrchestratorRefusesNilDeps(t *testing.T) {
+	t.Parallel()
 	_, err := NewOrchestrator(OrchestratorDeps{})
 	eq(t, errors.Is(err, ErrMissingDeps), true, err)
 }
 
 func TestTheResumeNudgeIsQueuedOnTheDaemonNoticeLane(t *testing.T) {
+	t.Parallel()
 	e := newOrchEnv(t, "claude")
 	var q interface {
 		QueueNudge(ctx context.Context, conversationID, botID, text, clientRequestID, relayFrom string) (string, error)

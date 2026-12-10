@@ -11,7 +11,6 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/stop"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/testdb"
 )
 
 type event struct {
@@ -68,7 +67,7 @@ func (f *storeFakes) runTasks() {
 	tasks := f.tasks
 	f.tasks = nil
 	for _, fn := range tasks {
-		fn(context.Background())
+		fn(testCtx)
 	}
 }
 
@@ -81,7 +80,7 @@ type storeEnv struct {
 
 func newStoreEnv(t *testing.T, seed string) *storeEnv {
 	t.Helper()
-	store, path := testdb.ShadowStore(t, baseSeed+seed)
+	store, path := shadowStore(t, baseSeed+seed)
 	f := &storeFakes{}
 	p, err := NewPrompts(StoreDeps{Store: store, Clock: &autoClock{}, Tasks: f, Emit: f, Turns: f, Owed: f, Images: f, Fast: true})
 	if err != nil {
@@ -124,22 +123,24 @@ func (e *storeEnv) pending(t *testing.T, turn string) int64 {
 }
 
 func TestD3b2RestampSkipsAPIKeepsMissingDebtAndPreservesCLI(t *testing.T) {
+	t.Parallel()
 	e := newStoreEnv(t, "")
 	e.turnWithPrompt(t, "t", "c", queuedAt, "fixture")
 	exec(t, e.store, "UPDATE turns SET restamp_pending=1, delivered_at=? WHERE id='t'", firstAt)
 	exec(t, e.store, "UPDATE bots SET kind='claude-api' WHERE id='b'")
-	eq(t, e.p.restamp(context.Background(), "t"), nil)
+	eq(t, e.p.restamp(testCtx, "t"), nil)
 	eq(t, e.created(t, "mt"), queuedAt)
 	eq(t, e.pending(t, "t"), int64(1))
 	e.raw(t, "ALTER TABLE bots RENAME TO d3b2_hidden_bots")
-	eq(t, e.p.restamp(context.Background(), "t") != nil, true)
+	eq(t, e.p.restamp(testCtx, "t") != nil, true)
 	e.raw(t, "ALTER TABLE d3b2_hidden_bots RENAME TO bots")
 	exec(t, e.store, "UPDATE bots SET kind='claude' WHERE id='b'")
-	eq(t, e.p.restamp(context.Background(), "t"), nil)
+	eq(t, e.p.restamp(testCtx, "t"), nil)
 	eq(t, e.created(t, "mt"), firstAt)
 }
 
 func TestD3b2MixedRestampScanPreservesAPIAndMissingWhileProcessingCLI(t *testing.T) {
+	t.Parallel()
 	e := newStoreEnv(t, `
 INSERT INTO bots (id, project_id, name, kind, hook_token, created_at) VALUES ('api','p','api','claude-api','h2','t'),('cli','p','cli','claude','h3','t'),('gone','p','gone','claude','h4','t');
 INSERT INTO conversations (id, bot_id, created_at) VALUES ('capi','api','t'),('ccli','cli','t'),('cgone','gone','t');`)
@@ -149,7 +150,7 @@ INSERT INTO conversations (id, bot_id, created_at) VALUES ('capi','api','t'),('c
 		exec(t, e.store, "UPDATE turns SET restamp_pending=1, delivered_at=? WHERE id=?", firstAt, rows[i])
 	}
 	e.raw(t, "PRAGMA foreign_keys=OFF", "DELETE FROM bots WHERE id='gone'")
-	ctx := context.Background()
+	ctx := testCtx
 	eq(t, e.p.restamp(ctx, "tcli"), nil)
 	exec(t, e.store, "UPDATE messages SET created_at=? WHERE id='mtcli'", queuedAt)
 	exec(t, e.store, "UPDATE turns SET restamp_pending=1 WHERE id='tcli'")
@@ -172,8 +173,9 @@ INSERT INTO conversations (id, bot_id, created_at) VALUES ('capi','api','t'),('c
 }
 
 func TestAPromptThatWaitedInTheQueueMovesToWhenItWasSent(t *testing.T) {
+	t.Parallel()
 	e := newStoreEnv(t, "")
-	ctx := context.Background()
+	ctx := testCtx
 	e.turnWithPrompt(t, "t1", "c", queuedAt, "daemon 通知")
 	eq(t, e.p.MarkDelivery(ctx, "t1", okRec, firstAt), nil)
 	eq(t, e.created(t, "mt1"), firstAt)
@@ -186,11 +188,12 @@ func TestAPromptThatWaitedInTheQueueMovesToWhenItWasSent(t *testing.T) {
 }
 
 func TestQueuedPromptRestampRetriesAfterATransientMessageUpdateFailure(t *testing.T) {
+	t.Parallel()
 	e := newStoreEnv(t, `CREATE TABLE issue_738_restamp_block (turn_id TEXT PRIMARY KEY);
 CREATE TRIGGER issue_738_fail_restamp BEFORE UPDATE OF created_at ON messages
  WHEN EXISTS (SELECT 1 FROM issue_738_restamp_block WHERE turn_id = OLD.turn_id)
  BEGIN SELECT RAISE(ABORT, 'issue 738 injected restamp failure'); END;`)
-	ctx := context.Background()
+	ctx := testCtx
 	e.turnWithPrompt(t, "t", "c", queuedAt, "daemon 通知")
 	exec(t, e.store, "INSERT INTO issue_738_restamp_block (turn_id) VALUES ('t')")
 	eq(t, e.p.MarkDelivery(ctx, "t", okRec, firstAt), nil)
@@ -205,8 +208,9 @@ CREATE TRIGGER issue_738_fail_restamp BEFORE UPDATE OF created_at ON messages
 }
 
 func TestQueuedPromptRestampWaitsForABusyWriterInsteadOfFailingOnUpgrade(t *testing.T) {
+	t.Parallel()
 	e := newStoreEnv(t, "")
-	ctx := context.Background()
+	ctx := testCtx
 	e.turnWithPrompt(t, "t", "c", queuedAt, "daemon 通知")
 	eq(t, e.p.MarkDelivery(ctx, "t", okRec, firstAt), nil)
 	exec(t, e.store, "UPDATE messages SET created_at=? WHERE id='mt'", queuedAt)
@@ -236,8 +240,9 @@ func TestQueuedPromptRestampWaitsForABusyWriterInsteadOfFailingOnUpgrade(t *test
 }
 
 func TestQueuedPromptRestampKeepsDebtWhenBotLookupFails(t *testing.T) {
+	t.Parallel()
 	e := newStoreEnv(t, "")
-	ctx := context.Background()
+	ctx := testCtx
 	e.turnWithPrompt(t, "t", "c", queuedAt, "daemon 通知")
 	eq(t, e.p.MarkDelivery(ctx, "t", okRec, firstAt), nil)
 	exec(t, e.store, "UPDATE messages SET created_at=? WHERE id='mt'", queuedAt)
@@ -257,8 +262,9 @@ func TestQueuedPromptRestampKeepsDebtWhenBotLookupFails(t *testing.T) {
 }
 
 func TestConcurrentDeliveryEvidenceOnlyRestampsForTheFirstClaim(t *testing.T) {
+	t.Parallel()
 	e := newStoreEnv(t, "")
-	ctx := context.Background()
+	ctx := testCtx
 	e.turnWithPrompt(t, "t", "c", queuedAt, "daemon 通知")
 	unverified, _ := deliveredRecord(true)
 	submitted, _ := deliveredRecord(false)
@@ -284,11 +290,12 @@ func deliveredRecord(unverified bool) (stop.DeliveryRecord, bool) {
 }
 
 func TestRetractingAnUnsentTurnWithAnAttachmentWithdrawsIt(t *testing.T) {
+	t.Parallel()
 	e := newStoreEnv(t, "INSERT INTO runs (id, bot_id, state, agent_status, started_at) VALUES ('r','b','running','idle','t');")
 	exec(t, e.store, "INSERT INTO turns (id, conversation_id, run_id, origin, status, delivery, created_at) VALUES ('t','c','r','web','in_flight','pending','t')")
 	exec(t, e.store, "INSERT INTO messages (id, conversation_id, turn_id, role, content, source, created_at) VALUES ('m','c','t','user','看圖','web','t')")
 	exec(t, e.store, "INSERT INTO attachments (id, bot_id, name, mime, size, local_path, agent_path, host, message_id, created_at) VALUES ('a','b','x.png','image/png',1,'/x.png','/x.png','local','m','t')")
-	out, un := e.p.RetractUnsentTurn(context.Background(), "b", "t", "m")
+	out, un := e.p.RetractUnsentTurn(testCtx, "b", "t", "m")
 	eq(t, out == Withdrawn && un == nil, true)
 	eq(t, scalarInt(t, e.store, "SELECT COUNT(*) FROM turns"), int64(0))
 	eq(t, scalarInt(t, e.store, "SELECT COUNT(*) FROM messages"), int64(0))
@@ -297,44 +304,48 @@ func TestRetractingAnUnsentTurnWithAnAttachmentWithdrawsIt(t *testing.T) {
 }
 
 func TestATurnTheRunEndAlreadyFailedIsLeftAloneAndAnsweredLikeAResend(t *testing.T) {
+	t.Parallel()
 	e := newStoreEnv(t, "")
 	exec(t, e.store, "INSERT INTO turns (id, conversation_id, origin, status, delivery, created_at) VALUES ('t','c','web','failed','failed','t')")
 	exec(t, e.store, "INSERT INTO messages (id, conversation_id, turn_id, role, content, source, created_at) VALUES ('m','c','t','user','x','web','t'),('n','c','t','system','run ended','system','t')")
-	out, un := e.p.RetractUnsentTurn(context.Background(), "b", "t", "m")
+	out, un := e.p.RetractUnsentTurn(testCtx, "b", "t", "m")
 	eq(t, out == AlreadySettled && un == nil, true)
 	eq(t, scalarInt(t, e.store, "SELECT COUNT(*) FROM messages"), int64(2))
-	ans, err := e.p.AnswerForTurnID(context.Background(), "t")
+	ans, err := e.p.AnswerForTurnID(testCtx, "t")
 	eq(t, err == nil && ans.MessageID == "m" && ans.Delivery == "failed", true, err)
 }
 
 func TestAnUnsentTurnThatCanNeitherBeWithdrawnNorFailedIsOwed(t *testing.T) {
+	t.Parallel()
 	e := newStoreEnv(t, "CREATE TRIGGER no_delete BEFORE DELETE ON turns BEGIN SELECT RAISE(ABORT, 'disk'); END;")
 	exec(t, e.store, "INSERT INTO turns (id, conversation_id, origin, status, delivery, created_at) VALUES ('t','c','web','in_flight','pending','t')")
 	e.f.closeErr = errors.New("still down")
-	_, un := e.p.RetractUnsentTurn(context.Background(), "b", "t", "m")
+	_, un := e.p.RetractUnsentTurn(testCtx, "b", "t", "m")
 	eq(t, un != nil && un.Owed != nil, true)
 	eq(t, len(e.f.closed) == 1 && e.f.closed[0] == "t|failed|"+unretractedNote, true)
 	lc := e.p.Answer(un, "r", "t", "m", "x")
 	eq(t, lc.Kind, ports.LcUncommitted)
 	e.f.closeErr = nil
-	_, un = e.p.RetractUnsentTurn(context.Background(), "b", "t", "m")
+	_, un = e.p.RetractUnsentTurn(testCtx, "b", "t", "m")
 	eq(t, e.p.Answer(un, "r", "t", "m", "x").Kind, ports.LcUpstream)
 }
 
 func TestAnswerForTurnReportsQueuedAndUnverified(t *testing.T) {
+	t.Parallel()
 	e := newStoreEnv(t, "")
 	exec(t, e.store, "INSERT INTO turns (id, conversation_id, origin, status, delivery, delivery_verified, created_at) VALUES ('q','c','web','queued','pending',0,'t'),('u','c','web','in_flight','ok',0,'t')")
-	a, _ := e.p.AnswerForTurnID(context.Background(), "q")
+	a, _ := e.p.AnswerForTurnID(testCtx, "q")
 	eq(t, a.Delivery, "queued")
-	a, _ = e.p.AnswerForTurnID(context.Background(), "u")
+	a, _ = e.p.AnswerForTurnID(testCtx, "u")
 	eq(t, a.Delivery, "unverified")
-	_, err := e.p.AnswerForTurnID(context.Background(), "gone")
+	_, err := e.p.AnswerForTurnID(testCtx, "gone")
 	eq(t, err != nil, true)
 }
 
 func TestAQueueInsertThatReallyFailsIsNotReportedAsAlreadyQueued(t *testing.T) {
+	t.Parallel()
 	e := newStoreEnv(t, "CREATE TRIGGER no_queue BEFORE INSERT ON turns WHEN NEW.client_request_id = 'boom' BEGIN SELECT RAISE(ABORT, 'disk full'); END;")
-	ctx := context.Background()
+	ctx := testCtx
 	_, err := e.p.QueueForNextTurn(ctx, "c", "b", "x", "x", "boom", UserRelay(nil))
 	var lc *ports.LcError
 	eq(t, errors.As(err, &lc) && lc.Kind == ports.LcUpstream, true, err)
@@ -351,17 +362,19 @@ func TestAQueueInsertThatReallyFailsIsNotReportedAsAlreadyQueued(t *testing.T) {
 func strPtr(s string) *string { return &s }
 
 func TestCheckSameTextRefusesADifferentTextUnderTheSameRequestID(t *testing.T) {
+	t.Parallel()
 	e := newStoreEnv(t, "")
 	exec(t, e.store, "INSERT INTO turns (id, conversation_id, origin, status, delivery, created_at) VALUES ('t','c','web','in_flight','ok','t')")
 	exec(t, e.store, "INSERT INTO messages (id, conversation_id, turn_id, role, content, source, created_at) VALUES ('m','c','t','user','原文','web','t')")
 	turn := db.Turn{ID: "t"}
-	eq(t, e.p.CheckSameText(context.Background(), turn, "原文", nil), nil)
-	eq(t, conflictReason(t, e.p.CheckSameText(context.Background(), turn, "改過", nil)), "text_mismatch")
+	eq(t, e.p.CheckSameText(testCtx, turn, "原文", nil), nil)
+	eq(t, conflictReason(t, e.p.CheckSameText(testCtx, turn, "改過", nil)), "text_mismatch")
 	q := `{"q":1}`
-	eq(t, e.p.CheckSameText(context.Background(), turn, "原文", &q) != nil, true)
+	eq(t, e.p.CheckSameText(testCtx, turn, "原文", &q) != nil, true)
 }
 
 func TestNotAttemptedErrorSplitsRetryableFromUnprovable(t *testing.T) {
+	t.Parallel()
 	e := NotAttemptedError("r", "composer_busy", true)
 	eq(t, e.Kind == ports.LcConflict && e.Body["reason"] == "composer_busy" && e.Body["sent"] == false, true)
 	e = NotAttemptedError("r", "no_proof", false)
@@ -380,7 +393,8 @@ func (m fakeMaint) WindowHeld(context.Context) (*ports.WindowHeld, *ports.Window
 }
 
 func TestMaintenanceRefusalFencesGatedButNotControlPlane(t *testing.T) {
-	ctx := context.Background()
+	t.Parallel()
+	ctx := testCtx
 	eq(t, MaintenanceRefusal(ctx, fakeMaint{}, AdmissionGated) == nil, true)
 	held := fakeMaint{held: &ports.WindowHeld{Resource: "restart", Owner: "agm", Fence: 3, ExpiresAt: "2999-01-01T00:00:00.000Z"}}
 	r := MaintenanceRefusal(ctx, held, AdmissionGated)
@@ -397,6 +411,7 @@ func TestMaintenanceRefusalFencesGatedButNotControlPlane(t *testing.T) {
 }
 
 func TestPromptStoreSQLMatchesTheRustSource(t *testing.T) {
+	t.Parallel()
 	src := rustSource(t, rustDir+"prompt.rs")
 	for _, q := range []string{markClaimSQL, markDeliverySQL, restampTargetSQL, restampClearSQL, restampMsgsSQL, restampBotSQL, restampMoveSQL, restampFinishSQL,
 		rearmScanSQL, rearmScanTailSQL, retractMsgsSQL, retractTurnSQL, answerMsgSQL, answerBotSQL, queueTurnSQL, queueMsgSQL, sameTextSQL, unretractedNote, SendNowNote} {
@@ -408,6 +423,7 @@ func TestPromptStoreSQLMatchesTheRustSource(t *testing.T) {
 }
 
 func TestNewPromptsRefusesNilDeps(t *testing.T) {
+	t.Parallel()
 	_, err := NewPrompts(StoreDeps{})
 	eq(t, errors.Is(err, ErrMissingDeps), true)
 }

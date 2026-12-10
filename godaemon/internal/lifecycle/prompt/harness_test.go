@@ -2,10 +2,12 @@ package prompt
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"flag"
 	"log/slog"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -24,6 +26,8 @@ func TestMain(m *testing.M) {
 	}
 	os.Exit(m.Run())
 }
+
+var testCtx = db.WithWriteTxBudget(context.TODO(), 30*time.Second)
 
 const rustDir = "../../../../crates/am-lifecycle/src/lifecycle/"
 
@@ -111,6 +115,7 @@ type fakeClient struct {
 	truncated bool
 	refuse    bool
 	agent     *herdr.AgentInfo
+	agentErr  error
 }
 
 func (c *fakeClient) Fence() ports.HostFence { return c.fence }
@@ -167,7 +172,7 @@ func (c *fakeClient) PaneSendText(_ context.Context, _ string, text string) erro
 func (c *fakeClient) AgentGet(context.Context, string) (*herdr.AgentInfo, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return c.agent, nil
+	return c.agent, c.agentErr
 }
 
 func (c *fakeClient) AgentSendKeys(_ context.Context, _ string, keys []string) error {
@@ -237,14 +242,14 @@ INSERT INTO conversations (id, bot_id, created_at) VALUES ('c','b','t');
 
 func newStore(t *testing.T, seed string) *db.CoreStore {
 	t.Helper()
-	store, _ := testdb.ShadowStore(t, baseSeed+seed)
+	store, _ := shadowStore(t, baseSeed+seed)
 	return store
 }
 
 func exec(t *testing.T, store *db.CoreStore, q string, args ...any) {
 	t.Helper()
-	if err := store.Write(context.Background(), func(c db.CoreConn) error {
-		_, err := c.ExecContext(context.Background(), q, args...)
+	if err := store.Write(testCtx, func(c db.CoreConn) error {
+		_, err := c.ExecContext(testCtx, q, args...)
 		return err
 	}); err != nil {
 		t.Fatal(err)
@@ -255,7 +260,7 @@ func scalarInt(t *testing.T, store *db.CoreStore, q string, args ...any) int64 {
 	t.Helper()
 	var n int64
 	if err := store.Read(func(c db.CoreConn) error {
-		rows, err := c.QueryContext(context.Background(), q, args...)
+		rows, err := c.QueryContext(testCtx, q, args...)
 		if err != nil {
 			return err
 		}
@@ -272,7 +277,7 @@ func scalarString(t *testing.T, store *db.CoreStore, q string, args ...any) stri
 	t.Helper()
 	var s string
 	if err := store.Read(func(c db.CoreConn) error {
-		rows, err := c.QueryContext(context.Background(), q, args...)
+		rows, err := c.QueryContext(testCtx, q, args...)
 		if err != nil {
 			return err
 		}
@@ -291,7 +296,7 @@ func fetchRun(t *testing.T, store *db.CoreStore, id string) db.Run {
 	t.Helper()
 	var r *db.Run
 	if err := store.Read(func(c db.CoreConn) (err error) {
-		r, err = db.Fetch[db.Run](context.Background(), c, id)
+		r, err = db.Fetch[db.Run](testCtx, c, id)
 		return err
 	}); err != nil || r == nil {
 		t.Fatalf("run %s: %v", id, err)
@@ -303,7 +308,7 @@ func fetchBot(t *testing.T, store *db.CoreStore, id string) db.Bot {
 	t.Helper()
 	var b *db.Bot
 	if err := store.Read(func(c db.CoreConn) (err error) {
-		b, err = db.Fetch[db.Bot](context.Background(), c, id)
+		b, err = db.Fetch[db.Bot](testCtx, c, id)
 		return err
 	}); err != nil || b == nil {
 		t.Fatalf("bot %s: %v", id, err)
@@ -316,4 +321,56 @@ func eq[T comparable](t *testing.T, got, want T, msg ...any) {
 	if got != want {
 		t.Fatalf("got %v, want %v %v", got, want, msg)
 	}
+}
+
+var (
+	templateOnce sync.Once
+	template     []byte
+	templateErr  error
+)
+
+func buildTemplate(t *testing.T) ([]byte, error) {
+	live, _ := testdb.Fresh(t, "")
+	path := filepath.Join(t.TempDir(), db.FileName)
+	src, err := sql.Open("sqlite", "file:"+db.Path(live)+"?mode=ro")
+	if err != nil {
+		return nil, err
+	}
+	defer src.Close()
+	if _, err := src.Exec("VACUUM INTO '" + path + "'"); err != nil {
+		return nil, err
+	}
+	return os.ReadFile(path)
+}
+
+func shadowStore(t *testing.T, seed string) (*db.CoreStore, string) {
+	t.Helper()
+	templateOnce.Do(func() { template, templateErr = buildTemplate(t) })
+	if templateErr != nil {
+		t.Fatal(templateErr)
+	}
+	live := t.TempDir()
+	path := filepath.Join(t.TempDir(), db.FileName)
+	if err := errors.Join(os.WriteFile(path, template, 0o600), os.WriteFile(db.Path(live), template, 0o600)); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := sql.Open("sqlite", "file:"+path+"?_pragma=busy_timeout(10000)&_pragma=foreign_keys(1)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw.SetMaxOpenConns(1)
+	_, err = raw.Exec(seed)
+	if err = errors.Join(err, raw.Close()); err != nil {
+		t.Fatal(err)
+	}
+	shadow, err := db.OpenShadowRW(path, live)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { shadow.Close() })
+	store, err := db.NewCoreStore(shadow)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return store, path
 }

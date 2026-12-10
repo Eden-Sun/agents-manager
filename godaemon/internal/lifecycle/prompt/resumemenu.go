@@ -233,15 +233,13 @@ func (m *ResumeMenu) current(ctx context.Context, run db.Run, c Client) (bool, e
 	if expected != nil && now.NativeSessionID != nil && *expected != *now.NativeSessionID {
 		return false, nil
 	}
-	if expected != nil {
-		agent, err := c.AgentGet(ctx, str(run.PaneID))
-		if err != nil {
-			return false, err
-		}
-		if agent != nil {
-			if actual := lcaux.HerdrSessionID(*agent); actual != nil && *expected != *actual {
-				return false, nil
-			}
+	agent, err := c.AgentGet(ctx, str(run.PaneID))
+	if err != nil {
+		return false, err
+	}
+	if expected != nil && agent != nil {
+		if actual := lcaux.HerdrSessionID(*agent); actual != nil && *expected != *actual {
+			return false, nil
 		}
 	}
 	if m.d.Runs.PaneTargetStale(ctx, c, *now) {
