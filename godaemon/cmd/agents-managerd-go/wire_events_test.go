@@ -4,9 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"maps"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
@@ -30,6 +33,8 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/quota"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/routes"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/events"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/tools"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/upstreamupdate"
 )
 
 func testCtx(t *testing.T) context.Context {
@@ -516,6 +521,21 @@ func fillEventInputs(t *testing.T, c *core) *eventsStub {
 	c.events.in.IdentityConfigDir = func(_ context.Context, _, identity string) (string, error) {
 		return "/home/u/.claude-" + identity, nil
 	}
+	c.events.in.HostTools = func(host string) (tools.HostTools, bool) {
+		version, herdrCLI := "1.0.46", "herdr 0.9.3"
+		return tools.HostTools{
+			Tools:    map[string]tools.ToolInfo{"claude": {Installed: true}, "grok": {Installed: true, Version: &version}},
+			HerdrCLI: &herdrCLI,
+		}, host == "local"
+	}
+	c.events.in.KindDisabled = func(context.Context, string, string) bool { return false }
+	c.events.in.HerdrServerVersion = func(context.Context, string) (string, bool) { return "", false }
+	c.events.in.CodexChangelog = func(context.Context) (string, error) { return "## 0.157.0\n\n- x\n", nil }
+	c.events.in.AgyLatest = func(context.Context) (string, error) { return "1.4.5", nil }
+	c.events.in.AutoUpdateKinds = func(context.Context) []string { return []string{"grok"} }
+	c.events.in.ChangelogDetected = func(context.Context, map[string]any) {}
+	c.events.in.CLIUpdate = func(context.Context, string, string, string) error { return nil }
+	c.events.in.AgyInstall = func(context.Context, string) (string, error) { return "1.4.5", nil }
 	saved := pendingEventInputs
 	pendingEventInputs = map[string]string{}
 	t.Cleanup(func() { pendingEventInputs = saved })
@@ -541,7 +561,7 @@ func TestEventsRuntimeWaitsForTheBotStatusProjection(t *testing.T) {
 	if err := wireEvents(c); err != nil {
 		t.Fatal(err)
 	}
-	if n := eventsLoopCount(c); c.events.runtime == nil || n != 5 {
+	if n := eventsLoopCount(c); c.events.runtime == nil || n != 6 {
 		t.Fatalf("the runtime must follow once the projection exists: runtime=%v loops=%d", c.events.runtime, n)
 	}
 }
@@ -573,7 +593,7 @@ func TestEventsRuntimeIsBuiltOnceEveryInputIsWired(t *testing.T) {
 			names = append(names, l.name)
 		}
 	}
-	if !reflect.DeepEqual(names, []string{"events-global", "hook-inbox-worker", "status-repair", "title-poller", "claude-session-watch"}) {
+	if !reflect.DeepEqual(names, []string{"events-global", "hook-inbox-worker", "status-repair", "title-poller", "claude-session-watch", "upstream-update"}) {
 		t.Fatalf("events loops = %v", names)
 	}
 
@@ -601,6 +621,43 @@ func TestEventsRuntimeIsBuiltOnceEveryInputIsWired(t *testing.T) {
 	backlog, _ = c.bus.Backlog(0)
 	if len(backlog) != len(prior) {
 		t.Fatalf("a denied probe must not emit anything, got %+v", backlog)
+	}
+
+	before = c.deny.Calls()
+	emitted := rt.upstream.TickAndAutoInstall(ctx)
+	if got := c.deny.Calls() - before; got != 5 {
+		t.Fatalf("three upstream fetches and two version probes must each stop at the denied port, got %d", got)
+	}
+	byKind := map[string]map[string]any{}
+	for _, ev := range emitted {
+		byKind[fmt.Sprint(ev["kind"])] = ev
+	}
+	for _, kind := range []string{"claude", "herdr", "grok"} {
+		if ev := byKind[kind]; ev == nil || ev["notify"] != "error" || ev["latest_version"] != nil {
+			t.Errorf("%s: a denied fetch is reported as an unreachable upstream, got %v", kind, ev)
+		}
+	}
+	if ev := byKind["codex"]; ev == nil || ev["latest_version"] != "0.157.0" || ev["has_update"] != false {
+		t.Errorf("codex reads the changelog input and has no host: %v", ev)
+	}
+	backlog, _ = c.bus.Backlog(0)
+	upstreamEvents := 0
+	for _, ev := range backlog {
+		if ev.Kind == "upstream_update" {
+			upstreamEvents++
+		}
+	}
+	if upstreamEvents != len(emitted) || upstreamEvents != 5 {
+		t.Fatalf("every snapshot reaches the shared bus: %d on the bus, %d returned", upstreamEvents, len(emitted))
+	}
+	if _, err := os.Stat(filepath.Join(c.shadowRoot, upstreamupdate.AttemptsFile)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("nothing was installed, so no attempt may be recorded: %v", err)
+	}
+	if err := (upstreamInstaller{c}).GrokUpdate(ctx, "local"); err == nil {
+		t.Fatal("grok update must stop at the denied exec port")
+	}
+	if v, ok := (upstreamInstaller{c}).DetectVersion(ctx, "local", "grok"); !ok || v != "1.0.46" {
+		t.Fatalf("detected grok version = %q, %v", v, ok)
 	}
 
 	c.start(context.Background())
