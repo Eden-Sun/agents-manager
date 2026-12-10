@@ -420,6 +420,10 @@ func structFields(v reflect.Value, path string, all bool) []string {
 		for ft.Kind() == reflect.Ptr {
 			ft = ft.Elem()
 		}
+		if req, ok := requiredInField(v.Field(i), path+"."+f.Name); ok {
+			problems = append(problems, req...)
+			continue
+		}
 		isDeps := ft.Kind() == reflect.Struct && strings.HasSuffix(ft.Name(), "Deps") || strings.EqualFold(f.Name, "deps")
 		switch {
 		case isDeps:
@@ -449,6 +453,10 @@ func depsFields(v reflect.Value, path string) []string {
 		f := v.Type().Field(i)
 		fp := path + "." + f.Name
 		fv := v.Field(i)
+		if req, ok := requiredInField(fv, fp); ok {
+			problems = append(problems, req...)
+			continue
+		}
 		if nilable(fv.Kind()) {
 			if _, ok := allowedNil[fp]; !ok && (fv.IsNil() || isTypedNil(fv)) {
 				problems = append(problems, fp+" 是 nil")
