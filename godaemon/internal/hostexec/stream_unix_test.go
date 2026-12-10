@@ -8,6 +8,7 @@ import (
 	"errors"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -306,4 +307,131 @@ func TestStreamStalledStdinWriteIsBoundedByTheContext(t *testing.T) {
 		t.Fatalf("stalled stdin took %v", time.Since(started))
 	}
 	waitDead(t, readPid(t, pidFile))
+}
+
+const fakeSSHD = `#!/bin/sh
+printf '%s\n' "$@" > "$ARGV_LOG"
+for a; do last=$a; done
+exec 4<&0
+setsid /bin/sh -c "$last" <&4 &
+exec 4<&-
+wait $!
+`
+
+const fakeSSHExec = `#!/bin/sh
+for a; do last=$a; done
+eval "exec $last"
+`
+
+func needSetsid(t *testing.T) {
+	t.Helper()
+	if _, err := exec.LookPath("setsid"); err != nil {
+		t.Skip("setsid not available")
+	}
+}
+
+func TestStreamCloseReclaimsAStderrHolderLeftBehindByTheLeader(t *testing.T) {
+	h := newHarness(t, writeFakeSSH(t, fakeSSHOK), func(c *Config) { c.ReapTimeout = 300 * time.Millisecond })
+	pidFile := filepath.Join(t.TempDir(), "pid")
+	s, err := h.p.Stream(context.Background(), gpuFence(), "sh -c 'echo $$ > "+pidFile+"; exec sleep 30' >/dev/null &", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out, err := io.ReadAll(s); err != nil || len(out) != 0 {
+		t.Fatalf("out=%q err=%v", out, err)
+	}
+	pid := readPid(t, pidFile)
+	started := time.Now()
+	_ = s.Close()
+	if time.Since(started) > 3*time.Second {
+		t.Fatalf("Close took %v", time.Since(started))
+	}
+	select {
+	case <-s.copied:
+	default:
+		t.Fatal("the stderr reader is still running after Close")
+	}
+	waitDead(t, pid)
+}
+
+func TestStreamCloseReclaimsTheStderrReaderEvenWhenAnotherGroupHoldsIt(t *testing.T) {
+	needSetsid(t)
+	h := newHarness(t, writeFakeSSH(t, fakeSSHOK), func(c *Config) { c.ReapTimeout = 300 * time.Millisecond })
+	pidFile := filepath.Join(t.TempDir(), "pid")
+	s, err := h.p.Stream(context.Background(), gpuFence(), "setsid sh -c 'echo $$ > "+pidFile+"; exec sleep 30' </dev/null >/dev/null &", []byte("x"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	pid := readPid(t, pidFile)
+	t.Cleanup(func() { _ = syscall.Kill(pid, syscall.SIGKILL) })
+	_, _ = io.ReadAll(s)
+	started := time.Now()
+	_ = s.Close()
+	if time.Since(started) > 3*time.Second {
+		t.Fatalf("Close took %v", time.Since(started))
+	}
+	select {
+	case <-s.copied:
+	default:
+		t.Fatal("the stderr reader is still running after Close")
+	}
+}
+
+func TestStreamThatKeepsRunningAfterStdoutEndsIsAFailureNotASuccess(t *testing.T) {
+	h := newHarness(t, writeFakeSSH(t, fakeSSHExec), func(c *Config) { c.ReapTimeout = 300 * time.Millisecond })
+	s, err := h.p.Stream(context.Background(), gpuFence(), "printf x; exec >&-; sleep 30", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out, err := io.ReadAll(s); err != nil || string(out) != "x" {
+		t.Fatalf("out=%q err=%v", out, err)
+	}
+	err = s.Close()
+	if portKind(err) != ports.PortFailed || !strings.Contains(err.Error(), "after stdout ended") {
+		t.Fatalf("a forced kill after EOF must be reported: %v", err)
+	}
+}
+
+func TestStreamCloseStopsTheRemoteCommandInItsOwnSession(t *testing.T) {
+	needSetsid(t)
+	h := newHarness(t, writeFakeSSH(t, fakeSSHD), nil)
+	pidFile := filepath.Join(t.TempDir(), "pid")
+	s, err := h.p.Stream(context.Background(), gpuFence(), "echo $$ > "+hosts.SHQuote(pidFile)+"; exec sleep 300", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pid := readPid(t, pidFile)
+	t.Cleanup(func() { _ = syscall.Kill(pid, syscall.SIGKILL) })
+	remote, err1 := syscall.Getpgid(pid)
+	local, err2 := syscall.Getpgid(s.cmd.Process.Pid)
+	if err1 != nil || err2 != nil || remote == local {
+		t.Fatalf("the fake remote must run outside the local ssh process group: remote=%d %v local=%d %v", remote, err1, local, err2)
+	}
+	ch := blockedRead(s)
+	if err := s.Close(); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+	awaitRead(t, ch)
+	waitDead(t, pid)
+}
+
+func TestStreamRemoteWatchdogLetsANormalCommandFinishOnItsOwn(t *testing.T) {
+	needSetsid(t)
+	h := newHarness(t, writeFakeSSH(t, fakeSSHD), nil)
+	s, err := h.p.Stream(context.Background(), gpuFence(), "printf ok; echo e >&2; exit 4", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := io.ReadAll(s)
+	if err != nil || string(out) != "ok" {
+		t.Fatalf("out=%q err=%v", out, err)
+	}
+	started := time.Now()
+	err = s.Close()
+	if portKind(err) != ports.PortFailed || !strings.Contains(err.Error(), "exit status: 4") || !strings.Contains(err.Error(), "e") {
+		t.Fatalf("exit code must come through the watchdog: %v", err)
+	}
+	if time.Since(started) > 2*time.Second {
+		t.Fatalf("a finished command must not wait for stdin EOF: %v", time.Since(started))
+	}
 }

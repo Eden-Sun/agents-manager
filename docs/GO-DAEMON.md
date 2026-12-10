@@ -2051,10 +2051,13 @@ redactguard：含檔案內容或檔名的型別（`RFSFrame`、`PrivateFile`、`
 對照 Rust `HostConn::{ssh_exec_timeout, ssh_exec_stdin, ssh_stream}`（`crates/am-base/src/hosts.rs`）與 `SshStream`。測試對照：`reports/go-p3-2531-test-mapping.tsv`。
 
 - `admin.SSHTransport{Port: *hostexec.Port}` 實作 `Transport`，接在 P3-0j 的 `hostexec` 上（同一套 SSH argv、`SSHTargetProblem`／`SSHOptsProblem` 驗證與程序群組 kill），不另寫 ssh 層。shadow／Replay 模式不建立它（W0 的 deny port 拒絕 `HostExecPort`）。
+- `Exec` 與 `Stream` 都只接遠端主機：`local` fence 在委派前就回 `PortInvalidInput`，不啟動任何行程（Rust `ssh_exec_timeout`／`ssh_exec_stdin` 對 local 同樣 bail）。
 - `Exec`：沒有 stdin 資料時 script 經 stdin 送進 `/bin/sh -s`（Rust `ssh_exec_timeout`），有資料時 script 放 argv `/bin/sh -c`、資料走 stdin（`ssh_exec_stdin`）。`timeout` 經 `ports.WithExecBudget` 當這次呼叫的預算，不被 port 的 `DefaultTimeout` 截短；`timeout<=0` 用 30 秒（Rust `SSH_EXEC_TIMEOUT`）。輸出不設上限（Rust 無上限；會有大輸出的呼叫端走 `Stream` 自己限長）。非零退出回 `PortFailed`「`ssh <主機> failed (exit status: N): <stderr|no stderr>`」，ssh 本身失敗（255）回 `PortUnavailable`；呼叫端一律當 `ErrUnavailable`，與 Rust 相同。
 - `Stream`（`hostexec.Port.Stream`，回 `*hostexec.Stream`）：script 放 argv `/bin/sh -c`，stdin 寫完就關（寫入失敗回錯並收掉行程，同 Rust）；stdout 直接是管線，不落地暫存檔；stderr 另收最多 64 KiB（Rust 管線接上不讀，遠端寫滿會卡住）。
   - 圍欄：送出前檢查 `Generation` 等於目前世代、主機未退役，否則 `PortConflict`／`PortNotFound`，不啟動 ssh。`local` 主機回 `PortInvalidInput`。
-  - `Close`：殺掉整個程序群組、以讀取期限打斷進行中的 `Read`、關管線並回收；可重複呼叫。被打斷的 `Read` 回錯，不會看起來像正常結束，之後的 `Read` 回 `hostexec.ErrStreamClosed`。這是 5d 接線條件：`fencedBody.Read` 持有主機 authority gate，`Close` 打斷後 retire（重連／repoint）才拿得到寫鎖。
+  - `Close`：殺掉整個程序群組（直接子行程先退出也照殺，收掉留在群組裡、還握著 stderr 的子孫）、以讀取期限打斷進行中的 `Read`、關管線並回收；stderr 讀端等不到 EOF 時直接關掉，讀 stderr 的 goroutine 一定結束。可重複呼叫。
+  - 遠端回收：沒有 stdin 資料時（現有呼叫端都是）遠端命令包一層看門狗：script 在背景跑、另一個行程讀 ssh 的 stdin，stdin 一結束（`Close`／ctx 關掉本機寫端，或 ssh 連線斷掉）就 `kill -TERM 0` 收掉遠端整個 session 的行程群；script 自己結束時看門狗不等 stdin 直接退出並帶回退出碼。帶 stdin 資料的串流照 Rust 寫完就關 stdin，沒有遠端看門狗（shortcut：目前沒有呼叫端帶資料）。
+  - stdout EOF 後 `Close` 等命令退出最多 `ReapTimeout`；逾時被強殺回 `PortFailed`「still running … after stdout ended, killed」，不當成功（呼叫端主動 `Close`／ctx 取消在 EOF 前殺掉的才不算失敗）。被打斷的 `Read` 回錯，不會看起來像正常結束，之後的 `Read` 回 `hostexec.ErrStreamClosed`。這是 5d 接線條件：`fencedBody.Read` 持有主機 authority gate，`Close` 打斷後 retire（重連／repoint）才拿得到寫鎖。
   - `ctx`：取消或到期同樣殺行程並讓 `Read` 回 `PortUnavailable`（`Cause` 為 `context.Canceled`／`DeadlineExceeded`）。`ctx` 管整條串流的生命週期（Rust 靠 drop），呼叫端要傳涵蓋整段下載的 ctx（請求 ctx），不能傳只涵蓋開啟階段的短 ctx。
   - 結束：stdout 讀到 EOF 回 `io.EOF`（同 Rust `Ok(0)`，長度由呼叫端比對）；遠端的退出碼與 stderr 由 `Close` 回報（Rust 不檢查）：255 回 `PortUnavailable`，其他非零回 `PortFailed`；由 `Close`／ctx 主動殺掉的不算失敗。
 - 已知差異：Rust `ssh_exec` 忽略 script 寫入失敗，Go 在退出碼 0 但 stdin 沒寫完時回錯（`hostexec` 既有行為）；`sh -s` 正常會讀完 script，實際不會出現。

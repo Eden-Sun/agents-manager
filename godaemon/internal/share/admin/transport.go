@@ -23,6 +23,9 @@ func (t SSHTransport) Exec(ctx context.Context, fence ports.HostFence, script st
 	if t.Port == nil {
 		return nil, errConnNotWired
 	}
+	if fence.HostID == hostexec.LocalHost {
+		return nil, ports.NewPortError(ports.PortInvalidInput, "ssh exec called on the local host")
+	}
 	if timeout <= 0 {
 		timeout = TimeoutExecDefault
 	}
