@@ -1997,3 +1997,23 @@ Rust `daemon/src/lifecycle_tests/hookrecv/` 共 80 條：已轉譯 62、近似 7
 - steer（`codex_steer.rs` → `Steerer`）：插隊不建新回合，那一句記成進行中回合的補充（`sent_via=supplement`），回 `send_now: "steered"`。打字前先在 `codex_steers` 記 `pending`，同一個 request id 重送以記憶體快取（上限 1024、滿了淘汰一筆）或 DB 帳為準、不再打第二次；字不同回 409；一個字都沒進 pane 就撤掉 pending 帳。claude 2.1.281 起走 `ClaudeSteerDelivery`（`queue.SendNow.SteerDelivery`），其餘走一般送出。補記訊息或綁附件失敗回 503（`sent:true`），重送只補記。實作可直接當 `OrchestratorDeps.Steer`。
 - 插隊送出（claude send-now）：`OrchestratorDeps.SendNow` 直接用 `queue.SendNow`、`Interrupt` 用 `stop.Service`（編譯期斷言）；打字、按鍵、送達證據由 delivery 的 `SendNowServices` 提供。欠著收尾的 owed_delivery 仍未移植：run 結束、停 bot、Esc 與 hook 補帳那幾條路徑隨 P3-2o 接線。
 - 接線待辦：`queue.Gates.AcceptResumeMenu`／`WithdrawUnlessResumed` 與 `delivery.ClaudeResumeMenu` 改接本套件；`NudgeServices.QueueNudge` 接本單第三段的 `QueueForNextTurn`（`daemon` lane）；`begin_external_turn` 移植時以 `LiveApplyWindows.Match` 壓掉 live apply 自己造成的外部回合（三條 daemon 測試延後到那時轉譯）。
+## 分享 bot 的遠端檔案、位置、籠子與管理（P3-5d，`internal/share/admin`）
+
+對照 `crates/am-share/src/share/{remote_fs,site,cage,admin}.rs` 與 `share/mod.rs` 的保留標記鎖。測試對照：`reports/go-p3-5d-test-mapping.tsv`。
+
+### 段一：remote_fs（遠端檔案原語）
+
+- 腳本模板（`templates.go`）是 Rust 原始碼裡 `r#"…"#` 字面的逐字複本，`rustFormat` 照 `format!` 的具名參數展開（`{{`／`}}`、`{name}`，缺參數 panic）。`TestScriptTemplatesAreTheRustLiteralsVerbatim` 每次以字面路徑讀 `remote_fs.rs`、`am-base/src/outbox_remote.rs` 比對模板與佔位名稱；Rust 多一段腳本時 `TestRustRawLiteralCountsAreCovered` 會紅。兩檔已在 `scripts/ci-rules.tsv` 列為 `daemon,go`。
+- `am-base::outbox_remote` 的 `directory_identity_helpers`、`file_identity_helpers`、`remote_dir`、`hex_bytes` 在 Go 尚無共用版，本單以私有複本接上（`helpers.go`、`templates.go`），移植 outbox_remote 時改用共用版。`outbox` 套件新增 `WithheldName`（先轉 ASCII 小寫，對齊 Rust 呼叫端的 `to_ascii_lowercase`）、`ContentIsWithheld` 兩個匯出。
+- `ParseRFSFrames` 與各 `Parse*` 照 Rust：沒有標頭、長度不符、框後缺換行、DONE 之後還有東西一律 `ErrUnavailable`；未宣告的標籤 `ErrUntrusted`；有 `ERR` 框就依內容分 `NOTFOUND`／`EXISTS`／`FULL`／`TOOLARGE`，其餘 `ErrUntrusted`。走 Rust `ssh_exec_timeout`（回 `String`）的操作，Go 先以 `utf8lossy` 轉換再解析；走 `exec_bytes`／串流的保留原始位元組。
+- 連線：`FencedConn` 的每次 I/O 都在 `Authority.RunIfCurrent` 之內送出（對應 `HostFence::run_current`），不是當前權威就回錯，呼叫端一律當 `Unavailable`。依賴（`Authority`、`Transport`、`ConnInfo`）任一為 nil：`IsConnected` 回 false、I/O 回錯（fail closed）。`Transport` 的正式實作（ssh `/bin/sh -s`、stdin 版 `/bin/sh -c`、串流）留給接線單；測試替身真跑本機 `/bin/sh`（`HOME`／`TMPDIR` 指到暫存目錄）。
+- 名額：每台主機 4 格（`HostShareSlots`），下載串流最多 3 格（留 1 格給其他分享動作），`OutboxStream` 用 TryAcquire 回 `ErrFileBusy`；`Permit.Release` 可重複呼叫。
+- preflight：`claude --version` 走 `ExecPathTimeout`（帶 `RemotePathPrefix`），多行、空、`NOCLAUDE`、非版本各有原因字串；managed settings 只認第一行 `AM_MS=` 的 `NONE`／`FOUND`，其他（含 ssh 失敗）都拒絕。
+
+已知差異：
+- mtime／ctime 奈秒以 `int64` 存（Rust `i128`），西元 2262 年後溢位，屬現實不會出現的邊角。
+- `hexBytes` 不接受 `+f` 這種帶正號的十六進位位元組（Rust `u8::from_str_radix` 接受）；輸入來自遠端 `od`，不會出現。
+- `RemoteFile` 以 `Close()` 釋放名額與串流（Rust 靠 drop）；呼叫端必須 Close。
+
+redactguard：含檔案內容或檔名的型別（`RFSFrame`、`PrivateFile`、`ReadWithStat`、`PhotoResult`、`RemoteFile`）只印長度；其餘只帶路徑與數字，登記為 exempt。
+
