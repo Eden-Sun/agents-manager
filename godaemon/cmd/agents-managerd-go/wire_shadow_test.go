@@ -73,7 +73,7 @@ func TestShadowEntryPointsAreReachedOnlyThroughBuildCoreInShadowDBMode(t *testin
 		"openShadowPool":    "wire.go:buildCore",
 		"newRuntimeSet":     "wire.go:buildCore",
 		"shadowReplayPorts": "wire_ports.go:newRuntimeSet",
-		"buildCore":         "main.go:run",
+		"buildCore":         "main.go:serve",
 	}
 	for name, only := range want {
 		got := uses[name]
