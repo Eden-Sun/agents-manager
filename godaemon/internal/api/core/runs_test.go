@@ -14,6 +14,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/prompt"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/start"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/stop"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
@@ -42,6 +43,17 @@ INSERT INTO messages (id, conversation_id, turn_id, role, content, source, creat
   VALUES ('mq', 'c', 'tq', 'user', 'queued text', 'web', 't', 'plain', 0);
 `
 
+const shadowSeed = `
+INSERT INTO projects (id, path, label, created_at) VALUES ('p', '/tmp/p', 'p', 't');
+INSERT INTO bots (id, project_id, name, kind, hook_token, created_at, managed_by, role) VALUES
+  ('b', 'p', 'target', 'claude', 'h1', 't', 'user', NULL),
+  ('api', 'p', 'api', 'claude-api', 'h2', 't', 'user', NULL),
+  ('adv', 'p', 'adv', 'claude-api', 'h3', 't', 'user', 'advisor'),
+  ('oa', 'p', 'oa', 'openai-api', 'h4', 't', 'user', NULL),
+  ('share', 'p', 'share', 'claude', 'h5', 't', 'user', NULL);
+INSERT INTO shared_bots (bot_id, profile, workspace, created_at) VALUES ('share', 'trusted', '/tmp/w', 't');
+`
+
 type upstream struct{ hits []string }
 
 func (u *upstream) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -59,6 +71,8 @@ type fakes struct {
 	stopped   bool
 	withdrawn start.WithdrawnPrompt
 	abort     stop.AbortResult
+	out       ports.PromptOut
+	relays    []prompt.RelaySrc
 }
 
 func (f *fakes) StopBot(_ context.Context, bot ports.BotID) (bool, error) {
@@ -102,10 +116,33 @@ func (f *fakes) AbandonTurn(_ context.Context, turn ports.TurnID) error {
 	return f.err
 }
 
+func (f *fakes) prompted(call, bot, text, crid string, attachments []string, relay prompt.RelaySrc, flag bool, draft *string) (ports.PromptOut, error) {
+	d := "-"
+	if draft != nil {
+		d = *draft
+	}
+	f.calls = append(f.calls, fmt.Sprintf("%s:%s:%s:%s:%v:%v:%s", call, bot, text, crid, attachments, flag, d))
+	f.relays = append(f.relays, relay)
+	return f.out, f.err
+}
+func (f *fakes) PromptFromAPI(_ context.Context, bot, text, crid string, attachments []string, relay prompt.RelaySrc, sendNow bool, draft *string) (ports.PromptOut, error) {
+	return f.prompted("prompt", bot, text, crid, attachments, relay, sendNow, draft)
+}
+func (f *fakes) PromptFromAPIQueueIfBusy(_ context.Context, bot, text, crid string, attachments []string, relay prompt.RelaySrc, sendNow bool, draft *string) (ports.PromptOut, error) {
+	return f.prompted("queue-if-busy", bot, text, crid, attachments, relay, sendNow, draft)
+}
+func (f *fakes) PromptStartingOrQueue(_ context.Context, bot, text, crid string, attachments []string, relay prompt.RelaySrc, queueIfBusy bool) (ports.PromptOut, error) {
+	return f.prompted("starting", bot, text, crid, attachments, relay, queueIfBusy, nil)
+}
+func (f *fakes) SubmitComposerDraft(_ context.Context, bot, expect, crid string) (ports.PromptOut, error) {
+	return f.prompted("submit-draft", bot, "", crid, nil, prompt.RelaySrc{}, false, &expect)
+}
+
 type env struct {
-	h  http.Handler
-	up *upstream
-	f  *fakes
+	h     http.Handler
+	up    *upstream
+	f     *fakes
+	store *db.CoreStore
 }
 
 func openAuthDB(t *testing.T) *sql.DB {
@@ -139,13 +176,13 @@ func newEnv(t *testing.T) *env {
 	up := &upstream{}
 	deps.Configure(deps.Deps{DB: openAuthDB(t), UIToken: auth.Fixed(uiToken), Upstream: up})
 	t.Cleanup(deps.Reset)
-	store, _ := testdb.ShadowStore(t, "")
+	store, _ := testdb.ShadowStore(t, shadowSeed)
 	f := &fakes{stopped: true}
-	if err := Configure(Runtime{Store: store, Stop: f, Queued: f, Withdraw: f, Abandon: f}); err != nil {
+	if err := Configure(Runtime{Store: store, Stop: f, Queued: f, Withdraw: f, Abandon: f, Prompt: f, Starting: f, Drafts: f}); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(reset)
-	return &env{h: routes.Handler(http.NotFoundHandler()), up: up, f: f}
+	return &env{h: routes.Handler(http.NotFoundHandler()), up: up, f: f, store: store}
 }
 
 var (
