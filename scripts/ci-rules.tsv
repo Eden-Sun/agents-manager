@@ -54,6 +54,7 @@ docs/goals/agm-responder-persona.md|daemon|supervisor_tests::responder::,supervi
 docs/API.md|daemon|api_route_methods_match_documented_inventory,ws_event_docs_tests::|@default
 daemon/tests/fixtures/api_bot/*|daemon|api_bot::|@default
 daemon/src/api_bot/openai/fixtures/*|daemon,go|@rust|@default
+daemon/src/runners/codex_async_question_tail.py|daemon,go|@rust|@default
 daemon/src/bot_scope_matrix.rs|daemon,go|@rust|@default
 daemon/src/projection.rs|daemon,go|@rust|@default
 daemon/src/api.rs|daemon,go|@rust|@default
