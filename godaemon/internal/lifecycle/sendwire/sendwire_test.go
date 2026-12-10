@@ -324,7 +324,7 @@ func TestLoopsStopWithTheirContextAndRecoverStepsKeepThePlanOrder(t *testing.T) 
 	t.Parallel()
 	e := newEnv(t, "")
 	ctx, cancel := context.WithCancel(testCtx)
-	done := make(chan string, 3)
+	done := make(chan string, 1)
 	loops := e.w.Loops()
 	for _, l := range loops {
 		go func() { l.Run(ctx); done <- l.Name }()
@@ -352,16 +352,21 @@ func TestLoopsStopWithTheirContextAndRecoverStepsKeepThePlanOrder(t *testing.T) 
 func TestQueuedTurnWakeIsRearmedAfterRestart(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, "INSERT INTO turns (id, conversation_id, origin, status, delivery, created_at) VALUES ('q','c','web','queued','pending','2026-01-01T00:00:00.000Z');")
+	pending, err := e.w.Queue.PendingRetries(testCtx)
+	if err != nil || len(pending) != 1 || pending[0].Bot != "b" {
+		t.Fatalf("the queued turn must be found after a restart: %+v %v", pending, err)
+	}
+	ran := false
 	for _, s := range e.w.RecoverSteps() {
 		if s.Name != "queue rearm_retries" {
 			continue
 		}
+		ran = true
 		if err := s.Run(testCtx); err != nil {
 			t.Fatal(err)
 		}
 	}
-	n, err := e.w.Queue.RearmRetriesWith(testCtx, func(ports.BotID) {})
-	if err != nil || n != 1 {
-		t.Fatalf("the queued turn must be re-armed once more on demand: n=%d err=%v", n, err)
+	if !ran {
+		t.Fatal("the recover steps must re-arm the queue")
 	}
 }

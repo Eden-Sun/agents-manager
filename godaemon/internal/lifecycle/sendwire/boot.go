@@ -6,9 +6,7 @@ import (
 )
 
 const (
-	LoopKeepWarm   = "keep-warm"
-	LoopCodexLive  = "codex-live"
-	LoopRelayWatch = "relay-watch"
+	LoopKeepWarm = "keep-warm"
 
 	RecoverLiveDebtsOrder = 30
 	RearmKeepWarmOrder    = 70
@@ -27,22 +25,9 @@ type Step struct {
 	Run   func(ctx context.Context) error
 }
 
-func (w *Wiring) hookLoop(name string, pick func(Ext) func(context.Context)) func(context.Context) {
-	return func(ctx context.Context) {
-		if run := pick(w.ext()); run != nil {
-			run(ctx)
-			return
-		}
-		slog.Warn("go-p3 送達接線：迴圈的實作尚未接上，只等關機", "loop", name)
-		<-ctx.Done()
-	}
-}
-
 func (w *Wiring) Loops() []Loop {
 	return []Loop{
 		{Name: LoopKeepWarm, Run: w.RunKeepWarm},
-		{Name: LoopCodexLive, Run: w.hookLoop(LoopCodexLive, func(e Ext) func(context.Context) { return e.CodexLiveLoop })},
-		{Name: LoopRelayWatch, Run: w.hookLoop(LoopRelayWatch, func(e Ext) func(context.Context) { return e.RelayWatchLoop })},
 	}
 }
 
@@ -69,4 +54,22 @@ func (w *Wiring) RecoverSteps() []Step {
 			return err
 		}},
 	}
+}
+
+const GapDeferredLive = "Queue.DeferredLive"
+
+func (w *Wiring) NoteGap(name string) int64 {
+	w.gapMu.Lock()
+	defer w.gapMu.Unlock()
+	if w.gaps == nil {
+		w.gaps = map[string]int64{}
+	}
+	w.gaps[name]++
+	return w.gaps[name]
+}
+
+func (w *Wiring) GapCalls(name string) int64 {
+	w.gapMu.Lock()
+	defer w.gapMu.Unlock()
+	return w.gaps[name]
 }

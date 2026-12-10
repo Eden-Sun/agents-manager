@@ -643,3 +643,21 @@ func TestAnUnreadableGrokStartupEffortScreenDoesNotSendOrMarkRuntime(t *testing.
 	eq(t, len(e.client.texts)+e.client.keyCount(), 0)
 	eq(t, scalarString(t, e.store, "SELECT runtime_effort FROM runs WHERE id='r'"), "low")
 }
+
+func TestCompactLockedRechecksUnderTheCallersGuard(t *testing.T) {
+	t.Parallel()
+	e := newSlashEnv(t, "claude", settledComposer)
+	exec(t, e.store, "UPDATE runs SET state='exited', ended_at='t' WHERE id='r'")
+	exec(t, e.store, "INSERT INTO runs (id, bot_id, state, agent_status, pane_id, started_at) VALUES ('r2','b','running','idle','pane','2026-01-02T00:00:00.000Z')")
+	guard, err := appstate.NewBotLocks().LockBot(testCtx, "b")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer guard.Unlock()
+	runA := "r"
+	_, err = e.s.CompactLocked(testCtx, guard, "b", &runA)
+	eq(t, conflictReason(t, err), "superseded_run")
+	_, err = e.s.CompactLocked(testCtx, nil, "b", &runA)
+	eq(t, lcKind(err), ports.LcNotFound)
+	eq(t, len(e.client.texts)+e.client.keyCount(), 0)
+}

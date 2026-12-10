@@ -322,6 +322,28 @@ func (o *Orchestrator) inner(ctx context.Context, req PromptRequest, shareToken 
 		return ports.PromptOut{}, lcUp(err)
 	}
 	defer guard.Unlock()
+	return o.innerLocked(ctx, guard, req, shareToken)
+}
+
+func (o *Orchestrator) PromptExpectRunLocked(ctx context.Context, guard ports.BotLockGuard, bot, text, crid, expectedRun string) (ports.PromptOut, error) {
+	if guard == nil || bot == "" {
+		return ports.PromptOut{}, lcNotFound("bot")
+	}
+	req := PromptRequest{BotID: bot, Text: text, ClientRequestID: crid, Relay: DaemonSystemRelay(), ExpectedRun: &expectedRun}
+	row, err := readBot(ctx, o.d.Store, bot)
+	if err != nil {
+		return ports.PromptOut{}, lcUpstream("bot_kind_unconfirmed")
+	}
+	if row == nil {
+		return ports.PromptOut{}, lcNotFound("bot")
+	}
+	if kinds.IsAPI(row.Kind) {
+		return o.apiPrompt(ctx, req, nil)
+	}
+	return o.innerLocked(ctx, guard, req, nil)
+}
+
+func (o *Orchestrator) innerLocked(ctx context.Context, guard ports.BotLockGuard, req PromptRequest, shareToken *string) (ports.PromptOut, error) {
 	if shareToken != nil {
 		valid, err := o.d.Shares.ResolveShareToken(ctx, *shareToken)
 		if err != nil {

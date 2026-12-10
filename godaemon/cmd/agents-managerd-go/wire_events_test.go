@@ -119,14 +119,21 @@ func TestEveryOpenEventInputIsListedWithItsOwner(t *testing.T) {
 			t.Fatalf("loop %s must not be registered while inputs are open", l.name)
 		}
 	}
+	wired, listed := c.events.in.Queue, pendingEventInputs["Queue"]
+	pendingEventInputs["Queue"] = "test"
+	t.Cleanup(func() {
+		c.events.in.Queue = wired
+		delete(pendingEventInputs, "Queue")
+		if listed != "" {
+			pendingEventInputs["Queue"] = listed
+		}
+	})
 	c.events.in.Queue = queueStub{}
 	err := c.validate()
 	if err == nil || !strings.Contains(err.Error(), "events.in.Queue 已接上，請把它從 pendingEventInputs 移除") {
 		t.Fatalf("a wired input still listed as pending must fail validation, got %v", err)
 	}
-	owner := pendingEventInputs["Queue"]
 	delete(pendingEventInputs, "Queue")
-	t.Cleanup(func() { pendingEventInputs["Queue"] = owner })
 	if err := c.validate(); err != nil {
 		t.Fatal(err)
 	}

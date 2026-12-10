@@ -1665,7 +1665,7 @@ Rust 對應的整合測試在 `lifecycle_tests/delivery.rs`（24 條，標 DEFER
 
 pane 走 `Pane`（`ReadSnapshot` 要回 pane／source／format，styled 讀不到時退回 plain 由實作負責，對照 `read_styled_snapshot`）。race point（`draft_before_clear_key`、`draft_after_clear_key`）以 `Service.OnRace` 注入，正式為 nil。
 
-尚未移植：`submit`／`submit_locked`／`submit_gates`／`withdraw_unsubmitted`（依賴 P3-2l `prompt` 的維護窗口、撤回、冪等答覆、resume gate、`pane_ready_for_prompt` 與 `owed_delivery`），待 #2487 合併後在 `prompt` 端組裝；對應 lifecycle_tests 的 submit 類測試一併延後。
+`submit`／`submit_locked`／`submit_gates`／`withdraw_unsubmitted` 在 P3-2k 段六組裝到 `internal/lifecycle/prompt/draftsubmit.go`：`Orchestrator.SubmitGates`（建議下一句也用）、`DraftSubmitter.{Submit, SubmitLocked}`；`SubmitDraftError.EnterMayHaveBeenSent` 對應 Rust 的 `NoKeySent`／`EnterMayHaveBeenSent`。`DraftSubmitDeps` 注入 `composerdraft.Service`、把 `prompt.Client` 轉成 `composerdraft.Pane` 的 `DraftPanes`（組裝端提供，含 pane 寬度與 revision），以及 `PaneTypedMemo`。race point `draft_before_turn_tx`／`draft_before_enter`／`draft_after_enter` 走 `Service.OnRace`。
 
 ### P3-2k 段五：agy 插話（`internal/lifecycle/agyinsert/insert.go`）
 
@@ -2194,5 +2194,7 @@ redactguard：含檔案內容或檔名的型別（`RFSFrame`、`PrivateFile`、`
 - pane 存取統一是 `paneClient`（`RT.HerdrPort`＋`HostFence`＋session），同時滿足 prompt／delivery／composerdraft／agyinsert／lateproof 的 pane 介面；拿 client 之前先過 `RefuseHandedOff`（SQL 逐字守門 `handoff.rs`）、fence 與 session 連線的前後兩次檢查（同 Rust `client_for_run`）。
 - 別的領域的協作者由 `Env.Ext()` 在呼叫當下取得（stop、messages、agybusy、observed 與一組函式掛點）。沒接的掛點一律走保守路徑：會送字或改狀態的回 `LcUpstream`「尚未接上」，閘門類視為仍在等（`ResumeGate` 保留、agy busy 視為佔用、額度是否已解除視為未解除），從不回報成功。`Wiring.Missing()` 列出還沒接的掛點。
 - `TurnControl`：帶 `ExpectedRunID` 的 `SendPrompt` 走 `Orchestrator.PromptExpectRun`、`CompactBot` 走 `Slash.Compact(expected)`，兩者都在 bot 鎖內重查 run 與進行中的回合（keepwarm 依賴這一點）；錯誤照 Rust `map_error` 轉成 `TurnError`。`delivery.Services.Guard` 接 `Guards.FinalAgentPromptGuard`，是送字前最後一道。
-- `Wiring.Loops()`：`keep-warm`（每 30 秒 `Runner.Tick`）、`codex-live`、`relay-watch`（後兩者的實作屬 `lifecycle/live`，由掛點提供，未接時只等關機）。`Wiring.RecoverSteps()`：30 `recover_live_apply_debts`、70 `keepwarm rearm_windows`、110 `lateproof recover`、115 `queue rearm_retries`。
+- `Wiring.Loops()`：`keep-warm`（每 30 秒 `Runner.Tick`）。`Wiring.RecoverSteps()`：30 `recover_live_apply_debts`、70 `keepwarm rearm_windows`、110 `lateproof recover`、115 `queue rearm_retries`。
+- W1E（#2530）拆走 keepwarm／TurnControl／TurnCloseServices／lateproof 之後的分工：`Env.Late`、`Env.KeepWarm` 可由 turn 領域提供同一顆實例（沒給才自建）；prompt 另有鎖內版本 `Orchestrator.PromptExpectRunLocked`、`Slash.CompactLocked`（呼叫端已握 bot 鎖，不重入）給 W1E 的 keepwarm 用。
+- `cmd/agents-managerd-go/wire_lifecycle_send.go`：`c.lcSend.send`（`*sendwire.Wiring`）、`c.lcSend.late`、`c.lcSend.keepWarm`、`c.lcSend.peers`（`sendwire.Ext`，別的領域在自己的 wire 函式裡指派掛點，呼叫當下才讀）。登記 `c.events.in.Nudge`（`Nudger.Poke`）與 `c.events.in.Queue`（`ScheduleFlushQueued`；`DeferredLive` 目前是空的，Go 還沒有 deferred live 的移植）、復原步驟 115 `queue rearm_retries`。本領域不登記背景迴圈：`keep-warm` 歸 W1E，`codex-live` 在 Go 還沒有迴圈本體。`DraftSubmitter`（`submit_draft`）也在 `Wiring.DraftSubmit`。
 - 對照表 `reports/go-p3-2519-test-mapping.tsv`。

@@ -3,6 +3,7 @@ package sendwire
 import (
 	"context"
 	"errors"
+	"sync"
 	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/cacheclock"
@@ -21,19 +22,24 @@ import (
 )
 
 type Env struct {
-	RT     *ports.RuntimeSet
-	Store  *db.CoreStore
-	BootID string
-	Events prompt.Emitter
-	Holds  *intents.Holds
-	Cache  *cacheclock.Clock
-	Ext    func() Ext
-	Fast   bool
+	RT       *ports.RuntimeSet
+	Store    *db.CoreStore
+	BootID   string
+	Events   prompt.Emitter
+	Holds    *intents.Holds
+	Cache    *cacheclock.Clock
+	Late     *lateproof.Service
+	KeepWarm func() prompt.KeepWarm
+	Ext      func() Ext
+	Fast     bool
 }
 
 type Wiring struct {
 	env  Env
 	memo *typedMemo
+
+	gapMu sync.Mutex
+	gaps  map[string]int64
 
 	Delivery  delivery.Services
 	Late      *lateproof.Service
@@ -55,6 +61,7 @@ type Wiring struct {
 	Busy         *prompt.BusySender
 	Steerer      *prompt.Steerer
 	Orchestrator *prompt.Orchestrator
+	DraftSubmit  *prompt.DraftSubmitter
 
 	Windows  *keepwarm.Windows
 	Cache    *cacheclock.Clock
@@ -100,7 +107,10 @@ func Build(env Env) (*Wiring, error) {
 	}); err != nil {
 		return nil, err
 	}
-	w.Late = lateproof.New(lateproof.Deps{Store: env.Store, Clock: rt.Clock, Tasks: rt.BgTasks, Host: lateHost{w}})
+	w.Late = env.Late
+	if w.Late == nil {
+		w.Late = lateproof.New(lateproof.Deps{Store: env.Store, Clock: rt.Clock, Tasks: rt.BgTasks, Host: lateHost{w}})
+	}
 	w.Delivery = delivery.Services{
 		Clock: rt.Clock, Files: rt.LocalFS, Host: deliveryHost{w}, DeadPanes: deadPanes{}, AgyScreen: agyScreen{w},
 		AgyInsert: w.AgyInsert, Resume: deliveryResume{w}, CwdPrompt: cwdPrompt{w}, Notices: codexNotices{w},
@@ -176,10 +186,13 @@ func Build(env Env) (*Wiring, error) {
 		Store: env.Store, Locks: rt.BotLock, Runs: runs, Prompts: w.Prompts, Guards: w.Guards, Resume: w.Resume,
 		Maintenance: maint, Owed: w.Owed, Interrupt: bridge, API: apiBots{w}, Ledger: ledgerIngest{w}, Shares: shares{w},
 		Handoffs: handoffs{w}, Wake: idleWake{w}, Attach: attachments{w}, Reply: replyComposer{w}, AgyInsert: w.AgyInsert,
-		KeepWarm: w.KeepWarm, Busy: w.Busy, Flush: w.Queue, SendNowCfg: sendNowConfig{w}, AgyBusy: agyBusy{w},
+		KeepWarm: keepWarmNote{w}, Busy: w.Busy, Flush: w.Queue, SendNowCfg: sendNowConfig{w}, AgyBusy: agyBusy{w},
 		ResumeGate: resumeGate{w}, Grace: bridge, Draft: composerDraft{w}, Steer: w.Steerer, Delivery: deliveryExec{w},
 		SendNow: w.SendNow, Watch: watchers{w}, Images: agyImages{w},
 	}); err != nil {
+		return nil, err
+	}
+	if w.DraftSubmit, err = prompt.NewDraftSubmitter(w.Orchestrator, prompt.DraftSubmitDeps{Draft: w.Draft, Panes: draftPanes{}, Memo: lazyMemo{w}}); err != nil {
 		return nil, err
 	}
 	return w, nil
