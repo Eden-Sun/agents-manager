@@ -34,3 +34,9 @@ daemon/src/specialist_dispatch.rs	withdraw_disabled：只收本專案、排隊�
 daemon/src/specialist_dispatch.rs	withdraw_disabled：依據仍成立不動、重驗失敗略過	go_only	projecthooks.TestADispatchWhoseBasisStillHoldsOrWhoseRecheckFailsIsNotWithdrawn
 daemon/src/specialist_dispatch.rs	switching_off_withdraws_queued_prompts_but_not_started_ones、switching_off_or_leaving_expert_withdraws_durable_queued_turns、switching_off_withdraws_specialist_cluster_dispatches	partial	選取與迴圈在 projecthooks；重驗／撤回本身（failed、system 通知、relay_requests failed）屬 runners/relay 的 Denial／WithdrawTurn 測試；PATCH 端到端待 api/core 接線（W7）後補
 crates/am-base/src/github.rs	detect_project（建立專案後）	partial	projecthooks.TestDetectGitHubLooksUpTheProjectAndSkipsAMissingOne（只到查專案；github 偵測本身未移植，見 #2541 回報）
+daemon/src/project_relocate.rs	fleet operator 三條件（軟刪／有 parent／managed_by=child）各自單獨不成立	go_only	projectrelocate.TestEachFleetOperatorConditionAloneRefuses
+daemon/src/project_relocate.rs	軟刪專案 404 且不改寫四表	go_only	projectrelocate.TestASoftDeletedProjectIsNotFoundAndRewritesNothing
+daemon/src/project_relocate.rs	遠端專案在探測未接線時回 503 not_wired	go_only	projectrelocate.TestARemoteProjectWithoutAProberIsNotWired
+daemon/src/project_relocate.rs	path_taken 只比同主機	go_only	projectrelocate.TestTheSamePathOnAnotherHostIsNotTaken
+daemon/src/project_relocate.rs	新路徑是一般檔案回 path_not_found	go_only	projectrelocate.TestARegularFileIsNotADirectory
+(go)	ProjectHooks 依賴未接線不 panic	go_only	projecthooks.TestUnwiredDependenciesNeverPanic
