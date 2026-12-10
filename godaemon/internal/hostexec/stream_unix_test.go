@@ -1,0 +1,309 @@
+//go:build unix
+
+package hostexec
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"io"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/hosts"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
+)
+
+func alive(pid int) bool { return syscall.Kill(pid, 0) == nil }
+
+func readPid(t *testing.T, path string) int {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		if b, err := os.ReadFile(path); err == nil && bytes.HasSuffix(b, []byte("\n")) {
+			pid, err := strconv.Atoi(strings.TrimSpace(string(b)))
+			if err != nil {
+				t.Fatal(err)
+			}
+			return pid
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatalf("pid file %s never written", path)
+	return 0
+}
+
+func waitDead(t *testing.T, pid int) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		if !alive(pid) {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatalf("remote process %d still running", pid)
+}
+
+type readResult struct {
+	n   int
+	err error
+}
+
+func blockedRead(s *Stream) chan readResult {
+	ch := make(chan readResult, 1)
+	go func() {
+		n, err := s.Read(make([]byte, 64))
+		ch <- readResult{n, err}
+	}()
+	return ch
+}
+
+func awaitRead(t *testing.T, ch chan readResult) readResult {
+	t.Helper()
+	select {
+	case r := <-ch:
+		return r
+	case <-time.After(5 * time.Second):
+		t.Fatal("Read stayed blocked")
+		return readResult{}
+	}
+}
+
+func readExactly(t *testing.T, s *Stream, n int) string {
+	t.Helper()
+	buf := make([]byte, n)
+	if _, err := io.ReadFull(s, buf); err != nil {
+		t.Fatalf("read %d bytes: %v", n, err)
+	}
+	return string(buf)
+}
+
+func TestStreamRunsArgvScriptFeedsStdinAndStreamsStdout(t *testing.T) {
+	h := newHarness(t, writeFakeSSH(t, fakeSSHOK), nil)
+	script := "cat; printf ' done'"
+	s, err := h.p.Stream(context.Background(), gpuFence(), script, []byte("abc"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := io.ReadAll(s)
+	if err != nil || string(out) != "abc done" {
+		t.Fatalf("out=%q err=%v", out, err)
+	}
+	if err := s.Close(); err != nil {
+		t.Fatalf("clean exit should close without error: %v", err)
+	}
+	argv, _ := os.ReadFile(h.argvLog)
+	lines := strings.Split(strings.TrimSuffix(string(argv), "\n"), "\n")
+	if got, want := lines[len(lines)-1], "/bin/sh -c "+hosts.SHQuote(script); got != want {
+		t.Fatalf("remote command = %q, want %q", got, want)
+	}
+	if got := lines[len(lines)-2]; got != "user@gpu" {
+		t.Fatalf("ssh target = %q", got)
+	}
+	if !strings.Contains(string(argv), "BatchMode=yes") || !strings.Contains(string(argv), "2222") {
+		t.Fatalf("ssh args missing host options: %q", argv)
+	}
+}
+
+func TestStreamCloseInterruptsABlockedReadAndKillsTheRemoteProcess(t *testing.T) {
+	h := newHarness(t, writeFakeSSH(t, fakeSSHOK), nil)
+	pidFile := filepath.Join(t.TempDir(), "pid")
+	s, err := h.p.Stream(context.Background(), gpuFence(), "printf head; echo $$ > "+hosts.SHQuote(pidFile)+"; exec sleep 30", []byte{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := readExactly(t, s, 4); got != "head" {
+		t.Fatalf("head=%q", got)
+	}
+	pid := readPid(t, pidFile)
+	ch := blockedRead(s)
+	time.Sleep(50 * time.Millisecond)
+	started := time.Now()
+	if err := s.Close(); err != nil {
+		t.Fatalf("Close after kill should not report the kill as a failure: %v", err)
+	}
+	r := awaitRead(t, ch)
+	if r.err == nil || errors.Is(r.err, io.EOF) {
+		t.Fatalf("interrupted Read must fail, not look like a clean end: n=%d err=%v", r.n, r.err)
+	}
+	if time.Since(started) > 3*time.Second {
+		t.Fatalf("Close took %v", time.Since(started))
+	}
+	waitDead(t, pid)
+	if _, err := s.Read(make([]byte, 1)); !errors.Is(err, ErrStreamClosed) {
+		t.Fatalf("Read after Close = %v, want ErrStreamClosed", err)
+	}
+	if err := s.Close(); err != nil {
+		t.Fatalf("second Close = %v", err)
+	}
+}
+
+func TestStreamContextCancelKillsTheRemoteProcessAndFailsTheRead(t *testing.T) {
+	h := newHarness(t, writeFakeSSH(t, fakeSSHOK), nil)
+	pidFile := filepath.Join(t.TempDir(), "pid")
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	s, err := h.p.Stream(ctx, gpuFence(), "echo $$ > "+hosts.SHQuote(pidFile)+"; exec sleep 30", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	pid := readPid(t, pidFile)
+	ch := blockedRead(s)
+	time.Sleep(50 * time.Millisecond)
+	cancel()
+	r := awaitRead(t, ch)
+	if !errors.Is(r.err, context.Canceled) || portKind(r.err) != ports.PortUnavailable {
+		t.Fatalf("canceled Read = %v (kind %v), want PortUnavailable wrapping context.Canceled", r.err, portKind(r.err))
+	}
+	waitDead(t, pid)
+}
+
+func TestStreamDeadlineIsReportedAsTimedOut(t *testing.T) {
+	h := newHarness(t, writeFakeSSH(t, fakeSSHOK), nil)
+	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer cancel()
+	s, err := h.p.Stream(ctx, gpuFence(), "exec sleep 30", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	_, err = io.ReadAll(s)
+	if !errors.Is(err, context.DeadlineExceeded) || !strings.Contains(err.Error(), "timed out") {
+		t.Fatalf("deadline Read = %v", err)
+	}
+}
+
+func TestStreamShortReadsDeliverEveryByteThenACleanEOF(t *testing.T) {
+	h := newHarness(t, writeFakeSSH(t, fakeSSHOK), nil)
+	s, err := h.p.Stream(context.Background(), gpuFence(), "printf abc; sleep 0.2; printf defgh", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	buf := make([]byte, 1024)
+	n, err := s.Read(buf)
+	if err != nil || string(buf[:n]) != "abc" {
+		t.Fatalf("first Read should return the bytes available so far: %q %v", buf[:n], err)
+	}
+	var rest bytes.Buffer
+	small := make([]byte, 2)
+	for {
+		n, err := s.Read(small)
+		rest.Write(small[:n])
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if rest.String() != "defgh" {
+		t.Fatalf("rest=%q", rest.String())
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestStreamPassesLargeOutputThroughWithoutBuffering(t *testing.T) {
+	h := newHarness(t, writeFakeSSH(t, fakeSSHOK), nil)
+	s, err := h.p.Stream(context.Background(), gpuFence(), "head -c 20000000 /dev/zero", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	n, err := io.Copy(io.Discard, s)
+	if err != nil || n != 20000000 {
+		t.Fatalf("n=%d err=%v", n, err)
+	}
+}
+
+func TestStreamExitCodeAndStderrComeBackFromClose(t *testing.T) {
+	h := newHarness(t, writeFakeSSH(t, fakeSSHOK), nil)
+	s, err := h.p.Stream(context.Background(), gpuFence(), "printf out; echo boom >&2; exit 3", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := io.ReadAll(s)
+	if err != nil || string(out) != "out" {
+		t.Fatalf("a failing script still ends its stdout with a clean EOF: %q %v", out, err)
+	}
+	err = s.Close()
+	if portKind(err) != ports.PortFailed || !strings.Contains(err.Error(), "boom") || !strings.Contains(err.Error(), "exit status: 3") {
+		t.Fatalf("Close = %v (kind %v)", err, portKind(err))
+	}
+}
+
+func TestStreamSSHTransportFailureIsUnavailable(t *testing.T) {
+	h := newHarness(t, writeFakeSSH(t, fakeSSHRefused), nil)
+	s, err := h.p.Stream(context.Background(), gpuFence(), "true", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out, err := io.ReadAll(s); err != nil || len(out) != 0 {
+		t.Fatalf("out=%q err=%v", out, err)
+	}
+	err = s.Close()
+	if portKind(err) != ports.PortUnavailable || !strings.Contains(err.Error(), "Permission denied") {
+		t.Fatalf("Close = %v (kind %v)", err, portKind(err))
+	}
+}
+
+func TestStreamStaleOrRetiredFenceIsRefusedBeforeAnyProcessRuns(t *testing.T) {
+	h := newHarness(t, writeFakeSSH(t, fakeSSHOK), nil)
+	for _, fence := range []ports.HostFence{{HostID: "gpu", Generation: 6}, {HostID: "gone", Generation: 7}} {
+		_, err := h.p.Stream(context.Background(), fence, "true", nil)
+		if want := map[ports.HostID]ports.PortErrorKind{"gpu": ports.PortConflict, "gone": ports.PortNotFound}[fence.HostID]; portKind(err) != want {
+			t.Fatalf("%v: err=%v kind=%v want %v", fence, err, portKind(err), want)
+		}
+	}
+	if _, err := os.Stat(h.argvLog); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("ssh ran for a refused fence: %v", err)
+	}
+}
+
+func TestStreamRefusesTheLocalHostAndACanceledContext(t *testing.T) {
+	h := newHarness(t, writeFakeSSH(t, fakeSSHOK), nil)
+	if _, err := h.p.Stream(context.Background(), localFence(), "true", nil); portKind(err) != ports.PortInvalidInput {
+		t.Fatalf("local: %v", err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := h.p.Stream(ctx, gpuFence(), "true", nil); !errors.Is(err, context.Canceled) {
+		t.Fatalf("canceled: %v", err)
+	}
+	if _, err := os.Stat(h.argvLog); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("ssh ran: %v", err)
+	}
+}
+
+func TestStreamStdinWriteFailureIsAnErrorAndLeavesNothingRunning(t *testing.T) {
+	h := newHarness(t, writeFakeSSH(t, fakeSSHOK), nil)
+	_, err := h.p.Stream(context.Background(), gpuFence(), "exec 0<&-; printf early", bytes.Repeat([]byte{7}, 8<<20))
+	if portKind(err) != ports.PortFailed || !strings.Contains(err.Error(), "write stdin") {
+		t.Fatalf("err=%v kind=%v", err, portKind(err))
+	}
+}
+
+func TestStreamStalledStdinWriteIsBoundedByTheContext(t *testing.T) {
+	h := newHarness(t, writeFakeSSH(t, fakeSSHOK), nil)
+	pidFile := filepath.Join(t.TempDir(), "pid")
+	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
+	defer cancel()
+	started := time.Now()
+	_, err := h.p.Stream(ctx, gpuFence(), "echo $$ > "+hosts.SHQuote(pidFile)+"; exec sleep 30", bytes.Repeat([]byte{7}, 8<<20))
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("err=%v", err)
+	}
+	if time.Since(started) > 5*time.Second {
+		t.Fatalf("stalled stdin took %v", time.Since(started))
+	}
+	waitDead(t, readPid(t, pidFile))
+}

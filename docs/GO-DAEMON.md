@@ -299,6 +299,7 @@ Rust ↔ Go 對照（`crates/am-lifecycle/src/lifecycle/screen.rs`）：
   - 遠端 `ReadFile` 要求 `0 < maxBytes <= MaxOutput`，以 `head -c` 讀取。
 - 錯誤分類：逾時／取消 → `PortUnavailable`（`Cause` 保留 `context.DeadlineExceeded`／`Canceled`）；ssh 退出 255 → `PortUnavailable`；未知主機或檔案不存在 → `PortNotFound`；圍欄不符 → `PortConflict`；設定或路徑不合約 → `PortInvalidInput`；啟動失敗 → `PortFailed`。
 - 輸出上限 `MaxOutput`（預設 8 MiB／串流），超過即丟棄並設 `StdoutTruncated`／`StderrTruncated`；單次 `Exec` 可用 `ports.WithExecOutputLimit(ctx, n)` 覆寫。`Stdout` 保留原始位元組（Rust 端是 `from_utf8_lossy`），移植呼叫端時要自行處理。
+- `Port.Stream`：遠端串流（分享下載用），`Close`／ctx 取消會殺掉程序群組並打斷進行中的讀取；詳見「分享 bot 的遠端檔案…」段四。
 - 已知捷徑：Windows 上 `hostexec` 回 `unsupported_on_windows`（與 Rust `local_shell_output` 相同）；ssh ControlMaster 不在此層，由 hosts 監督者負責；`ssh` 以 argv 傳遞指令，超過單一參數上限的指令會被核心拒絕（需要資料時走 stdin 路徑）。
 
 ### 開檔 handle、檔案身份與互動式子行程（P3-0k）
@@ -2151,7 +2152,7 @@ Rust `daemon/src/lifecycle_tests/hookrecv/` 共 80 條：已轉譯 62、近似 7
 - 腳本模板（`templates.go`）是 Rust 原始碼裡 `r#"…"#` 字面的逐字複本，`rustFormat` 照 `format!` 的具名參數展開（`{{`／`}}`、`{name}`，缺參數 panic）。`TestScriptTemplatesAreTheRustLiteralsVerbatim` 每次以字面路徑讀 `remote_fs.rs`、`am-base/src/outbox_remote.rs` 比對模板與佔位名稱；Rust 多一段腳本時 `TestRustRawLiteralCountsAreCovered` 會紅。兩檔已在 `scripts/ci-rules.tsv` 列為 `daemon,go`。
 - `am-base::outbox_remote` 的 `directory_identity_helpers`、`file_identity_helpers`、`remote_dir`、`hex_bytes` 在 Go 尚無共用版，本單以私有複本接上（`helpers.go`、`templates.go`），移植 outbox_remote 時改用共用版。`outbox` 套件新增 `WithheldName`（先轉 ASCII 小寫，對齊 Rust 呼叫端的 `to_ascii_lowercase`）、`ContentIsWithheld` 兩個匯出。
 - `ParseRFSFrames` 與各 `Parse*` 照 Rust：沒有標頭、長度不符、框後缺換行、DONE 之後還有東西一律 `ErrUnavailable`；未宣告的標籤 `ErrUntrusted`；有 `ERR` 框就依內容分 `NOTFOUND`／`EXISTS`／`FULL`／`TOOLARGE`，其餘 `ErrUntrusted`。走 Rust `ssh_exec_timeout`（回 `String`）的操作，Go 先以 `utf8lossy` 轉換再解析；走 `exec_bytes`／串流的保留原始位元組。
-- 連線：`FencedConn` 的每次 I/O 都在 `Authority.RunIfCurrent` 之內送出（對應 `HostFence::run_current`），不是當前權威就回錯，呼叫端一律當 `Unavailable`。依賴（`Authority`、`Transport`、`ConnInfo`）任一為 nil：`IsConnected` 回 false、I/O 回錯（fail closed）。`Transport` 的正式實作（ssh `/bin/sh -s`、stdin 版 `/bin/sh -c`、串流）留給接線單；測試替身真跑本機 `/bin/sh`（`HOME`／`TMPDIR` 指到暫存目錄）。
+- 連線：`FencedConn` 的每次 I/O 都在 `Authority.RunIfCurrent` 之內送出（對應 `HostFence::run_current`），不是當前權威就回錯，呼叫端一律當 `Unavailable`。依賴（`Authority`、`Transport`、`ConnInfo`）任一為 nil：`IsConnected` 回 false、I/O 回錯（fail closed）。`Transport` 的正式實作是 `SSHTransport`（段四）；測試替身真跑本機 `/bin/sh`（`HOME`／`TMPDIR` 指到暫存目錄）。
 - 名額：每台主機 4 格（`HostShareSlots`），下載串流最多 3 格（留 1 格給其他分享動作），`OutboxStream` 用 TryAcquire 回 `ErrFileBusy`；`Permit.Release` 可重複呼叫。
 - `OutboxStream` 回傳的 `Body` 每次 `Read` 都經 `Conn.Auth.RunIfCurrent`（同 Rust `body_stream`／`collect` 的 `fence.run_current`）；主機換代後再讀回 `ErrSuperseded`，失敗後一直失敗。
 - preflight：`claude --version` 走 `ExecPathTimeout`（帶 `RemotePathPrefix`），多行、空、`NOCLAUDE`、非版本各有原因字串；managed settings 只認第一行 `AM_MS=` 的 `NONE`／`FOUND`，其他（含 ssh 失敗）都拒絕。
@@ -2340,3 +2341,17 @@ redactguard：含檔案內容或檔名的型別（`RFSFrame`、`PrivateFile`、`
 - Go 端用 `schemaguard/fresh.sql`＋init 文字建影子 DB（`testdb.ShadowStore`），controller 的 `Now` 與 `db.SetNowFunc` 都設成該步的 Rust 開始時間，跑完用 `shadow.DiffDB`（`NormalizeNewULIDs`）比 init／Rust 終態／Go 終態。比對前把每格裡的 RFC3339 時間換成相對第一步的整數秒（`<T0+900s>`），吸收 Rust 實際耗時的毫秒差。
 - 場景：撞限停放、時間到重送、409 保險絲與一般 defer、回合完成結算、通知放棄、核准改派。Go 的 port 替身照 Rust 真 port 在該場景的結果（沒有 run 的 bot 送字回 409「bot has no active run」、無額度讀數）。Rust 的 lifecycle 送字會先替目標 bot 建 conversation 列，這張表在會送字的場景不比，改斷言新增的 conversation 恰好是 Go 送過字的 bot。
 - 尚未涵蓋：維護窗口（等 #2480 合併）、每台一次的額度回填（等 quota runners 接線）。
+段二／三尚未接線：本機 `mark/unmark_share_keep`、bot 目錄私有檔寫入、identity env 查詢、claude 模型清單、portal `kick`，都經小介面接入，等對應單移植後接上。
+
+### 段四：`Transport` 正式實作（#2531）
+
+對照 Rust `HostConn::{ssh_exec_timeout, ssh_exec_stdin, ssh_stream}`（`crates/am-base/src/hosts.rs`）與 `SshStream`。測試對照：`reports/go-p3-2531-test-mapping.tsv`。
+
+- `admin.SSHTransport{Port: *hostexec.Port}` 實作 `Transport`，接在 P3-0j 的 `hostexec` 上（同一套 SSH argv、`SSHTargetProblem`／`SSHOptsProblem` 驗證與程序群組 kill），不另寫 ssh 層。shadow／Replay 模式不建立它（W0 的 deny port 拒絕 `HostExecPort`）。
+- `Exec`：沒有 stdin 資料時 script 經 stdin 送進 `/bin/sh -s`（Rust `ssh_exec_timeout`），有資料時 script 放 argv `/bin/sh -c`、資料走 stdin（`ssh_exec_stdin`）。`timeout` 經 `ports.WithExecBudget` 當這次呼叫的預算，不被 port 的 `DefaultTimeout` 截短；`timeout<=0` 用 30 秒（Rust `SSH_EXEC_TIMEOUT`）。輸出不設上限（Rust 無上限；會有大輸出的呼叫端走 `Stream` 自己限長）。非零退出回 `PortFailed`「`ssh <主機> failed (exit status: N): <stderr|no stderr>`」，ssh 本身失敗（255）回 `PortUnavailable`；呼叫端一律當 `ErrUnavailable`，與 Rust 相同。
+- `Stream`（`hostexec.Port.Stream`，回 `*hostexec.Stream`）：script 放 argv `/bin/sh -c`，stdin 寫完就關（寫入失敗回錯並收掉行程，同 Rust）；stdout 直接是管線，不落地暫存檔；stderr 另收最多 64 KiB（Rust 管線接上不讀，遠端寫滿會卡住）。
+  - 圍欄：送出前檢查 `Generation` 等於目前世代、主機未退役，否則 `PortConflict`／`PortNotFound`，不啟動 ssh。`local` 主機回 `PortInvalidInput`。
+  - `Close`：殺掉整個程序群組、以讀取期限打斷進行中的 `Read`、關管線並回收；可重複呼叫。被打斷的 `Read` 回錯，不會看起來像正常結束，之後的 `Read` 回 `hostexec.ErrStreamClosed`。這是 5d 接線條件：`fencedBody.Read` 持有主機 authority gate，`Close` 打斷後 retire（重連／repoint）才拿得到寫鎖。
+  - `ctx`：取消或到期同樣殺行程並讓 `Read` 回 `PortUnavailable`（`Cause` 為 `context.Canceled`／`DeadlineExceeded`）。`ctx` 管整條串流的生命週期（Rust 靠 drop），呼叫端要傳涵蓋整段下載的 ctx（請求 ctx），不能傳只涵蓋開啟階段的短 ctx。
+  - 結束：stdout 讀到 EOF 回 `io.EOF`（同 Rust `Ok(0)`，長度由呼叫端比對）；遠端的退出碼與 stderr 由 `Close` 回報（Rust 不檢查）：255 回 `PortUnavailable`，其他非零回 `PortFailed`；由 `Close`／ctx 主動殺掉的不算失敗。
+- 已知差異：Rust `ssh_exec` 忽略 script 寫入失敗，Go 在退出碼 0 但 stdin 沒寫完時回錯（`hostexec` 既有行為）；`sh -s` 正常會讀完 script，實際不會出現。
