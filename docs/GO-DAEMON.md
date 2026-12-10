@@ -2119,6 +2119,7 @@ redactguard：含檔案內容或檔名的型別（`RFSFrame`、`PrivateFile`、`
 
 - **上傳**（`POST /s/{token}/api/upload`）：先驗 token（不讀 body）、搶每分享 4 格（`upload_per_share` 429）、全站 2 格（滿了排進 64 格的隊伍最多等 60 秒，等不到 429），佔到了才扣每分鐘 40 次；之後才讀 body（上限 25 MiB＋64 KiB）。multipart 的 `file` 欄位或原始位元組＋`?name=`；檔名清理（只取最後一段、非英數換 `_`、120 字／228 位元組、outbox 黑名單）、副檔名＋內容判型（OOXML 走 `core.ValidFor`，xls 收 OLE2 或文字匯出）都在 authority 鎖之前；寫入時持 authority 鎖，本機 `inbox/` 以 `O_EXCL|O_NOFOLLOW` 建 0600 檔，配額 300 檔／200 MiB 在鎖內檢查，遠端走 `admin.RemoteSite.InboxWrite`。`Env.WriteInbox` 由 `SiteAttachments` 實作。
 - **檔案列表**（`GET /s/{token}/api/files`）：每分享「進行中＋排隊」4 趟（超過立刻 429 `list_per_share`）、單趟鎖排隊最多 60 秒；輪到才重驗 authority 鎖、驗完就放（I/O 不持鎖）。本機用 `outbox.OpenShareDir`＋`outbox.ScanChecked`（嚴格、只列最上層一般檔、帶 inode 版本；任何一步讀不了 503，目錄還沒建是空清單），遠端走 `RemoteSite.OutboxList`。回應只給 `name,size,modified_at,version`，不給倒數；SVG 檢查經 `Deps.SvgCheck`（nil 就略過）。
+- **下載**（`GET /s/{token}/api/files/{name}`）：驗完 authority 鎖就放；檔名含 `/`、`\`、開頭 `.`、控制字元一律 404；每分享 2、全站 8 格名額（滿了 429 `download`），活到 body 送完或連線中斷。本機走 `outbox.OpenShareFile`（只認單一檔名、fd 綁定開檔、64 MiB 上限 413、檔頭黑名單 404、不可信目錄 503），遠端走 `RemoteSite.OutboxStream`（主機名額用完 429）。body 由 `sendExact` 送：只送宣告的長度，提早 EOF／讀取錯誤就 `http.ErrAbortHandler` 中斷連線、不補零；遠端每塊重設 `TimeoutStreamIdle`（60 秒）閒置 watchdog，逾時與 client 斷線都呼叫 `Close()`（`Transport.Stream` 的 `Close` 必須能打斷進行中的 `Read`）。`?inline=1` 只對 svg／png／jpg／gif／webp 改成 inline＋正確 MIME＋`InlineImageCSP`。SVG 照片內嵌不在這裡（另一張單）。
 
 缺的地基（以小介面先接，nil 一律 503）：
 - `Env.SendShareMessage`：送進 bot 的生命週期（啟動籠子、turn 衝突 409）。
@@ -2130,4 +2131,4 @@ redactguard：含檔案內容或檔名的型別（`RFSFrame`、`PrivateFile`、`
 - `Deps.SvgCheck`：`svg_check::spawn_check` 的背景檢查與提醒（`core.SvgTracker` 已移植，排程與送提醒還沒接）。
 - `Kick(botID)`：要接到 `admin.KeepDeps.Kick` 與撤銷路徑。
 
-延後：下載（含 `?inline=1`）、SVG 照片內嵌與 `/assets/*`（`portal_remote_tests.rs` 與 `share_tests` 的下載／列表段），對照見 `reports/go-p3-2495-test-mapping.tsv`。
+延後：SVG 照片內嵌與 `/assets/*`（`portal_remote_tests.rs` 與 `share_tests` 的下載／列表段），對照見 `reports/go-p3-2495-test-mapping.tsv`。

@@ -61,6 +61,10 @@ func (f *fakeEnv) ListShareFiles(ctx context.Context, botID string, now uint64) 
 	return f.attach.ListShareFiles(ctx, botID, now)
 }
 
+func (f *fakeEnv) OpenShareFile(ctx context.Context, botID, name string) (*ShareDownload, FileResult) {
+	return f.attach.OpenShareFile(ctx, botID, name)
+}
+
 func (f *fakeEnv) SendShareMessage(ctx context.Context, botID, composed, crid, token string) SendOutcome {
 	g, err := f.locks.LockBot(ctx, botID)
 	if err != nil {

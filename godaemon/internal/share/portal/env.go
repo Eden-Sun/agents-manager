@@ -43,6 +43,7 @@ type Env interface {
 	CheckAttachments(ctx context.Context, botID string, names []string) AttachCheck
 	WriteInbox(ctx context.Context, botID, stored string, data []byte) InboxResult
 	ListShareFiles(ctx context.Context, botID string, now uint64) ([]ShareFile, ListResult)
+	OpenShareFile(ctx context.Context, botID, name string) (*ShareDownload, FileResult)
 	SendShareMessage(ctx context.Context, botID, composed, crid, token string) SendOutcome
 }
 
