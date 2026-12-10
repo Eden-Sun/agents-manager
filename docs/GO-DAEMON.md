@@ -1948,7 +1948,7 @@ Rust `daemon/src/lifecycle_tests/hookrecv/` 共 80 條：已轉譯 62、近似 7
 - registry：`core.ErrIdentityMismatch`、`TurnOutcome`／`RunStopJoin` 的唯讀存取。`StopAndJoinRun` 的 admission 約束由 `Runtime.StopProof` 負責（先持 bot＋run 鎖才呼叫，NoLiveRunner 才有意義）。
 - 原因字串一律由 `core.FormatHTTPFailureReason`／`FormatStreamAbortReason`／固定代碼組成，不用 `err.Error()`；外來錯誤一律是 `api_invalid_request`。
 - shortcut：身分標記用 `*tag`（非零大小，指標相等才代表同一筆 control；零大小型別的指標可能相等）；`Install` 目前把 `OnJoined` 當成 completion owner 與 session cursor 發佈的唯一掛鉤，真正的 settle 迴圈在第二段。
-- 尚未移植：`spawn_with_dependencies_body`、`production_dependencies`、`settle_joined_completion`（含 backoff／fence／probe）、`restore_startup_cursor_body`、`startup_recovery`／`startup_abandonment`／`startup_history`、`native_start`／`native_prompt`／`native_resume`／`same_run`／`explicit_retirement`。逐條 Rust 測試的狀態見 `reports/go-p3-4f-test-mapping.tsv`（`PENDING segN` 為待移植）。
+- 尚未移植：`spawn_with_dependencies_body`、`production_dependencies`、`settle_joined_completion`（含 backoff／fence／probe）、`restore_startup_cursor_body`、`startup_recovery`／`startup_abandonment`／`startup_history`、`native_start`／`native_prompt`／`native_resume`／`same_run`／`explicit_retirement`（之後各段已補，見下）。逐條 Rust 測試的狀態見 `reports/go-p3-4f-test-mapping.tsv`。
 
 ### P3-4f 第二段：完成結算（#2482）
 
@@ -1978,6 +1978,12 @@ Rust `daemon/src/lifecycle_tests/hookrecv/` 共 80 條：已轉譯 62、近似 7
 - `RecoverAll`＝逐頁恢復（不安裝游標、任何 unresolved／fenced 即失敗）後 `AbandonAll`：每個 run 取 guard，單一交易內驗證可放棄（無其他活 run、無 pending receipt、無已有回覆的在途 turn）、收尾 reserved attempt 與 turn、把 run 設 exited／`api_restart_abandoned`；有任何殘留回 `api_startup_unresolved`。
 - `RecoverySteps` 把上述接成 `StartupGate.Barrier` 的 `StartupSteps`；`Prune` 先看是否被未 applied 的過期 receipt 擋住（`api_startup_retention_unresolved`）。
 - 未移植：`startup_gate_tests` 中依賴 `App` 整機的測試（1 MiB 堆疊、fake dependencies、port 預設值），留給 spawn／wiring 段。
+
+### P3-4f：explicit retire 與 retention 證明（#2482）
+
+- `Native.ExplicitRetire`／`retireLocked` 對 `explicit_retirement.rs`；`RetentionProve` 對 `retention.rs::prove_body`（每頁 `LIMIT 64`、`turn_id` 游標、第 4097 筆回 `api_retention_evidence_bound`）。scan_once 在 `retention_scan.go`（#2516）。
+- 寫入交易開不起來（排不到寫入通道、`BeginTx` 失敗或逾時，交易函式沒有執行）：`CoreStore.Write`／`db.WithWriteTx` 回的錯誤包 `db.ErrWriteTxBegin`，與交易內失敗、commit 失敗分開。retire 遇到它就解除 quarantine 並回 `RetireStorage`（對 Rust `begin_write` 失敗時先 `clear_explicit_retire` 再回 `E::Storage`）；commit 失敗才走 readback（session 還在就保留 quarantine 回 unconfirmed）。
+- 逾時：Rust 的寫入交易沒有時間上限，Go 有 2 秒預算（`db.WithWriteTxBudget` 可調）。4096 筆收據的整個 retire 在非 race 建置約 0.14 秒；預算在證明途中用完回 `RetireStorage`、解除 quarantine、session 保留。
 
 ### P3-4f 第四段：spawn 主體（#2482）
 

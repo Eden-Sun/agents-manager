@@ -237,9 +237,7 @@ func (n *Native) retireLocked(ctx context.Context, lock ports.BotLockGuard, targ
 	}
 	errShutdown := errors.New("shutdown before commit")
 	var actionErr error
-	entered := false
 	werr := n.deps.Store.Write(ctx, func(q db.CoreConn) error {
-		entered = true
 		current, err := retireCandidateOn(ctx, q, bot, target)
 		if err != nil {
 			actionErr = err
@@ -273,7 +271,7 @@ func (n *Native) retireLocked(ctx context.Context, lock ports.BotLockGuard, targ
 		return nil
 	})
 	switch {
-	case !entered:
+	case errors.Is(werr, db.ErrWriteTxBegin):
 		if !rt.ShuttingDown() {
 			rt.ClearExplicitRetire(guard, token)
 		}
