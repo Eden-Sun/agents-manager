@@ -114,6 +114,14 @@ GOBIN="$HOME/go/bin" go install github.com/nishanths/exhaustive/cmd/exhaustive@v
 
 升級時改這裡的版本號並重跑 `scripts/check.sh go`。`check.sh go` 會先把 `~/.local/go/bin`、`~/go/bin` 加進 PATH，依序跑 `go vet ./...`、`staticcheck ./...`、`exhaustive ./...`、`go test -race -count=1 ./...`（在 `godaemon/`）；明確跑 `scripts/check.sh go`，或改動含 `godaemon/` 時，缺任一工具直接 exit 2 並印出缺哪個。full／default／all 模式傳 `scripts/check.sh go lenient`，缺工具只印 `go: 略過（缺 X）` 並繼續，避免沒裝 Go 的主機整個失敗。`-race` 需要 gcc。`godaemon/` 有改動時 `scripts/check.sh changed` 與 ubuntu-ci 只跑 go 段。
 
+### Go 檢查走遠端建置機（#2507）
+
+本機負載高時 `go test -race ./...` 會拖到逾時，`scripts/check.sh` 的 go 段可以改在遠端建置機跑。設定放 repo 外，不進 git：環境變數 `AGM_GO_REMOTE`（`user@host`）與 `AGM_GO_REMOTE_SSH_OPTS`（額外 ssh 參數，例如 ControlPath），或寫成 `~/.config/agents-manager/go-remote.env`（shell 語法，`scripts/go-remote.sh` 每次執行自動 source；路徑可用 `AGM_GO_REMOTE_ENV` 改，不存在就當沒設定）。遠端要有同版 Go（`~/.local/go/bin`）與 gcc。
+
+- `scripts/go-remote.sh <指令…>`：把目前工作樹（`git ls-files -co --exclude-standard`，含未提交與未追蹤未忽略的檔；`godaemon/` 以外的圖片、字型等媒體檔不送）打包送到遠端 `~/agm-ci/<AM_AGENT_NAME 或使用者>-<工作樹路徑雜湊>/`（每棵工作樹固定一個目錄，先清再解），在其中的 `godaemon/` 執行指令，stdout／stderr 與結束碼原樣帶回；順手清掉遠端超過 24 小時沒動的 `~/agm-ci/*`。`--probe` 只測連線、`--sync-only` 只送檔、`--no-sync` 沿用上次送的目錄。結束碼：3 未設定、75 連不上（ssh 一律 `BatchMode=yes`、`ConnectTimeout=10`）。
+- `scripts/check.sh` 的 go 段：遠端可用時 gofmt 留在本機，其餘（vet、staticcheck、exhaustive、三平台 build／vet、`go test -race`）先送一次檔再逐步走遠端；遠端缺 staticcheck／exhaustive 或版本不同，就照本機那支的版本（本機沒有就用上面釘住的版本）在遠端 `go install`。受影響套件仍在本機用 `go list` 算。沒設定或連不上時印一行說明，退回本機原行為。走遠端時，`changed` 只有 go 部分（或明確跑 `check.sh go`）就不等 `CHECK_MAX_LOAD` 負載閘；還有其他部分時照常等。
+- ops 測試由 `check.sh` 以 `AGM_GO_REMOTE_ENV=/dev/null AGM_GO_REMOTE=` 執行，測試裡的 check.sh 不會碰到真的遠端。
+
 ### schema 守門（Go 版）
 
 `godaemon/internal/schemaguard` 移植 Rust `schema_guard` 的正規化、約束子句、`dump`、FNV-1a 指紋與漂移核對。釘住的版本與指紋不手抄：`cd godaemon/internal/schemaguard && go generate` 從 `crates/am-base/src/db.rs` 的 `SCHEMA_HISTORY` 最後一行產生 `pinned_gen.go`；`TestPinnedMatchesDbRs` 會逐字核對，過期就重跑 generate。

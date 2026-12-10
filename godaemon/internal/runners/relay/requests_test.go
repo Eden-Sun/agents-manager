@@ -93,6 +93,7 @@ func (f *reqFx) steer(bot, crid, turn, created string) string {
 }
 
 func TestSupplementedRepliesKeepTheFirstAndTheLastWhenTheyDoNotAllFit(t *testing.T) {
+	t.Parallel()
 	all := lcaux.JoinReplies([]string{"A", "B", "C"}, 100)
 	if !(strings.Index(all, "A") < strings.Index(all, "B") && strings.Index(all, "B") < strings.Index(all, "C")) || strings.Contains(all, "略") {
 		t.Fatal(all)
@@ -108,6 +109,7 @@ func TestSupplementedRepliesKeepTheFirstAndTheLastWhenTheyDoNotAllFit(t *testing
 }
 
 func TestResultWaitsWhileAnInsertForTheTargetIsStillUnabsorbed(t *testing.T) {
+	t.Parallel()
 	f := newReqFx(t)
 	p := f.pair(true)
 	target := f.turn(p.bc, p.brun, "completed", db.Now(), db.Now())
@@ -132,6 +134,7 @@ func TestResultWaitsWhileAnInsertForTheTargetIsStillUnabsorbed(t *testing.T) {
 }
 
 func TestAStaleUnabsorbedInsertDoesNotHoldTheResultForever(t *testing.T) {
+	t.Parallel()
 	f := newReqFx(t)
 	p := f.pair(true)
 	target := f.turn(p.bc, p.brun, "completed", db.Now(), db.Now())
@@ -145,6 +148,7 @@ func TestAStaleUnabsorbedInsertDoesNotHoldTheResultForever(t *testing.T) {
 }
 
 func TestAnInsertQueuedLongAgoButAbsorbedJustNowStillHoldsTheResult(t *testing.T) {
+	t.Parallel()
 	f := newReqFx(t)
 	p := f.pair(true)
 	target := f.turn(p.bc, p.brun, "completed", db.Now(), db.Now())
@@ -160,6 +164,7 @@ func TestAnInsertQueuedLongAgoButAbsorbedJustNowStillHoldsTheResult(t *testing.T
 }
 
 func TestAnInsertBookedForAnotherTurnDoesNotHoldThisResult(t *testing.T) {
+	t.Parallel()
 	f := newReqFx(t)
 	p := f.pair(true)
 	target := f.turn(p.bc, p.brun, "completed", db.Now(), db.Now())
@@ -175,6 +180,7 @@ func TestAnInsertBookedForAnotherTurnDoesNotHoldThisResult(t *testing.T) {
 }
 
 func TestRestartFindsCompletedTurnBeforeRecheckingDeliveryPolicy(t *testing.T) {
+	t.Parallel()
 	f := newReqFx(t)
 	a, b := f.bot("a", "claude"), f.bot("b", "claude")
 	run := f.run(b)
@@ -194,6 +200,7 @@ func TestRestartFindsCompletedTurnBeforeRecheckingDeliveryPolicy(t *testing.T) {
 }
 
 func TestMixedTargetTurnDoesNotPublishItsReply(t *testing.T) {
+	t.Parallel()
 	f := newReqFx(t)
 	p := f.pair(true)
 	target := f.turn(p.bc, p.brun, "completed", db.Now(), db.Now())
@@ -209,6 +216,7 @@ func TestMixedTargetTurnDoesNotPublishItsReply(t *testing.T) {
 }
 
 func TestUnconfirmedNoticeIsNotReplayedAndAlertsOnce(t *testing.T) {
+	t.Parallel()
 	f := newReqFx(t)
 	a, b := f.bot("a", "claude"), f.bot("b", "claude")
 	brun := f.run(b)
@@ -230,6 +238,7 @@ func TestUnconfirmedNoticeIsNotReplayedAndAlertsOnce(t *testing.T) {
 }
 
 func TestQueuedRequestIsDeniedAfterSenderIsDeleted(t *testing.T) {
+	t.Parallel()
 	f := newReqFx(t)
 	a, b := f.bot("a", "claude"), f.bot("b", "claude")
 	request := db.NewULID()
@@ -251,6 +260,7 @@ func TestQueuedRequestIsDeniedAfterSenderIsDeleted(t *testing.T) {
 }
 
 func TestQueuedExpertRequestIsWithdrawnWhenThePolicyNoLongerAdmitsTheSender(t *testing.T) {
+	t.Parallel()
 	f := newReqFx(t)
 	manager, executor := f.bot("mgr", "claude"), f.bot("exe", "claude")
 	conv := f.conv(executor)
@@ -274,6 +284,7 @@ func TestQueuedExpertRequestIsWithdrawnWhenThePolicyNoLongerAdmitsTheSender(t *t
 }
 
 func TestOfflineSenderKeepsAnsweredObligation(t *testing.T) {
+	t.Parallel()
 	f := newReqFx(t)
 	a, b := f.bot("a", "claude"), f.bot("b", "claude")
 	run := f.run(b)
@@ -297,6 +308,7 @@ func TestOfflineSenderKeepsAnsweredObligation(t *testing.T) {
 }
 
 func TestFailedTargetQueuesOneNonRequestNoticeForBusySender(t *testing.T) {
+	t.Parallel()
 	f := newReqFx(t)
 	p := f.pair(true)
 	turn := db.NewULID()
@@ -331,6 +343,7 @@ func TestFailedTargetQueuesOneNonRequestNoticeForBusySender(t *testing.T) {
 }
 
 func TestClaudeAPIAdvisorStoppedReconcileFailsRequestOnStartRefusal(t *testing.T) {
+	t.Parallel()
 	f := newReqFx(t)
 	a, b := f.bot("mgr", "claude"), f.bot("adv", "claude-api")
 	api := &fakeAPIBots{failure: ptrS("start_failed:api_bot_disabled")}
@@ -361,6 +374,7 @@ func TestClaudeAPIAdvisorStoppedReconcileFailsRequestOnStartRefusal(t *testing.T
 func ptrS(s string) *string { return &s }
 
 func TestASupplementedResultIsSentOnceAfterTheInsertIsAbsorbed(t *testing.T) {
+	t.Parallel()
 	f := newReqFx(t)
 	p := f.pair(true)
 	f.exec("UPDATE bots SET kind='agy' WHERE id=?", p.b)
@@ -444,6 +458,7 @@ func (f *followFx) finish(turn string) {
 }
 
 func TestFollowupNotifiesSelfContinuedTurnsUntilNewWorkStarts(t *testing.T) {
+	t.Parallel()
 	f := newFollowFx(t, -5*time.Second, -3*time.Second)
 	cfg := FollowCfg{WindowSec: 7200, MergeSec: 0}
 	if err := f.deps.followup(f.ctx, f.id, cfg); err != nil || len(f.list()) != 0 {
@@ -492,6 +507,7 @@ func TestFollowupNotifiesSelfContinuedTurnsUntilNewWorkStarts(t *testing.T) {
 }
 
 func TestFollowupCountsResultTurnsOfOwnChildRequests(t *testing.T) {
+	t.Parallel()
 	f := newFollowFx(t, -5*time.Second, -3*time.Second)
 	c := f.bot("c", "claude")
 	child := db.NewULID()
@@ -508,6 +524,7 @@ func TestFollowupCountsResultTurnsOfOwnChildRequests(t *testing.T) {
 }
 
 func TestFollowupEndsAtResultOfAChildRequestItDidNotSend(t *testing.T) {
+	t.Parallel()
 	f := newFollowFx(t, -5*time.Second, -3*time.Second)
 	d, c := f.bot("d", "claude"), f.bot("c", "claude")
 	foreign := db.NewULID()
@@ -525,6 +542,7 @@ func TestFollowupEndsAtResultOfAChildRequestItDidNotSend(t *testing.T) {
 }
 
 func TestRepeatAndToolLogDetection(t *testing.T) {
+	t.Parallel()
 	x := "x a b c"
 	y := "a  b\n c"
 	if !(IsRepeat("a  b\nc", []*string{&x}) || IsRepeat("a b c", []*string{&y})) {
@@ -543,6 +561,7 @@ func TestRepeatAndToolLogDetection(t *testing.T) {
 }
 
 func TestFollowupStaysQuietForRepeatsSilentTurnsAndToolLogs(t *testing.T) {
+	t.Parallel()
 	f := newFollowFx(t, -9*time.Second, -7*time.Second)
 	cfg := FollowCfg{WindowSec: 7200}
 	f.own("completed", -6*time.Second, ptrS("畫面：測試通過 12/12"))
@@ -573,6 +592,7 @@ func TestFollowupStaysQuietForRepeatsSilentTurnsAndToolLogs(t *testing.T) {
 }
 
 func TestFollowupStopsAfterTheWindow(t *testing.T) {
+	t.Parallel()
 	f := newFollowFx(t, -9000*time.Second, -8000*time.Second)
 	f.exec("INSERT INTO turns(id,conversation_id,run_id,origin,status,delivery,created_at,completed_at) VALUES(?,?,?,'external','completed','ok',?,?)", db.NewULID(), f.p.bc, f.p.brun, at(-100*time.Millisecond), at(-50*time.Millisecond))
 	_ = f.deps.followup(f.ctx, f.id, FollowCfg{WindowSec: 7200})
@@ -582,6 +602,7 @@ func TestFollowupStopsAfterTheWindow(t *testing.T) {
 }
 
 func TestPendingRequestIsDeliveredWithTheRecordedBasisAndTheDeputyNote(t *testing.T) {
+	t.Parallel()
 	f := newReqFx(t)
 	p := f.pair(false)
 	f.policy.basis = ptrS("specialist:p1")
@@ -604,6 +625,7 @@ func TestPendingRequestIsDeliveredWithTheRecordedBasisAndTheDeputyNote(t *testin
 }
 
 func TestPolicyRefusalAndUnwiredPortsNeverDeliverOrSettleSilently(t *testing.T) {
+	t.Parallel()
 	f := newReqFx(t)
 	p := f.pair(false)
 	id := f.request(p.a, p.b, "", "pending")
@@ -663,6 +685,7 @@ func TestPolicyRefusalAndUnwiredPortsNeverDeliverOrSettleSilently(t *testing.T) 
 }
 
 func TestDeliveryErrorsRetryThenAlertAndConflictKeepsPending(t *testing.T) {
+	t.Parallel()
 	f := newReqFx(t)
 	p := f.pair(false)
 	id := f.request(p.a, p.b, "", "pending")
@@ -691,6 +714,7 @@ func TestDeliveryErrorsRetryThenAlertAndConflictKeepsPending(t *testing.T) {
 }
 
 func TestWithdrawNotifiesEverySenderOfTheTurnAndRefusesCollisions(t *testing.T) {
+	t.Parallel()
 	f := newReqFx(t)
 	x, y, target := f.bot("x", "claude"), f.bot("y", "claude"), f.bot("t", "claude")
 	conv := f.conv(target)
@@ -731,6 +755,7 @@ func TestWithdrawNotifiesEverySenderOfTheTurnAndRefusesCollisions(t *testing.T) 
 }
 
 func TestOriginRequestForFindsTheInFlightRequestTurn(t *testing.T) {
+	t.Parallel()
 	f := newReqFx(t)
 	a, b := f.bot("a", "claude"), f.bot("b", "claude")
 	turn := db.NewULID()
@@ -756,6 +781,7 @@ func TestFollowCfgReadsTheEnvironment(t *testing.T) {
 }
 
 func TestRelayRequestSQLMatchesTheRustFileVerbatim(t *testing.T) {
+	t.Parallel()
 	src, err := os.ReadFile("../../../../daemon/src/runners/relay_requests.rs")
 	if err != nil {
 		t.Fatal(err)

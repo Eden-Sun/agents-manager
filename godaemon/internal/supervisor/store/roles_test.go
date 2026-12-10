@@ -7,6 +7,7 @@ import (
 )
 
 func TestRoleSQLMatchesTheRustRolesVerbatim(t *testing.T) {
+	t.Parallel()
 	src, err := os.ReadFile("../../../../crates/am-supervisor/src/supervisor/roles.rs")
 	if err != nil {
 		t.Fatal(err)
@@ -34,6 +35,7 @@ func TestRoleSQLMatchesTheRustRolesVerbatim(t *testing.T) {
 }
 
 func TestTheRoleRowIsCreatedOnceWithTheRustDefaults(t *testing.T) {
+	t.Parallel()
 	s, ctx := shadow(t)
 	a, err := GetRole(ctx, s, RoleResponder)
 	if err != nil {
@@ -52,6 +54,7 @@ func TestTheRoleRowIsCreatedOnceWithTheRustDefaults(t *testing.T) {
 }
 
 func TestAResponderIsNotConfiguredUntilItHasABot(t *testing.T) {
+	t.Parallel()
 	s, ctx := shadow(t)
 	ok, err := ResponderConfigured(ctx, s)
 	if err != nil || ok {
@@ -70,6 +73,7 @@ func TestAResponderIsNotConfiguredUntilItHasABot(t *testing.T) {
 }
 
 func TestRoleOfBotNamesThePatrolAndNothingElse(t *testing.T) {
+	t.Parallel()
 	s, ctx := shadow(t)
 	sup := mustGet(t, ctx, s)
 	if sup.BotID != nil {
@@ -89,6 +93,7 @@ func TestRoleOfBotNamesThePatrolAndNothingElse(t *testing.T) {
 }
 
 func TestSetRoleStatusKeepsWaitingSinceWhileWaitingAndClearsItAfter(t *testing.T) {
+	t.Parallel()
 	s, ctx := shadow(t)
 	if _, err := GetRole(ctx, s, RoleResponder); err != nil {
 		t.Fatal(err)
@@ -117,6 +122,7 @@ func TestSetRoleStatusKeepsWaitingSinceWhileWaitingAndClearsItAfter(t *testing.T
 }
 
 func TestMarkWatchdogGaveUpReportsOnlyTheFirstTime(t *testing.T) {
+	t.Parallel()
 	s, ctx := shadow(t)
 	if _, err := GetRole(ctx, s, RoleResponder); err != nil {
 		t.Fatal(err)
@@ -139,6 +145,7 @@ func TestMarkWatchdogGaveUpReportsOnlyTheFirstTime(t *testing.T) {
 }
 
 func TestWakeAndCountersAccumulate(t *testing.T) {
+	t.Parallel()
 	s, ctx := shadow(t)
 	if err := RecordRoleWake(ctx, s, RoleResponder, 3, "bot_request"); err != nil {
 		t.Fatal(err)

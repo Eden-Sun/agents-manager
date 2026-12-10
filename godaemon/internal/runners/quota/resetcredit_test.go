@@ -9,6 +9,7 @@ import (
 func sp(s string) *string { return &s }
 
 func TestOutcomesAreReadByNameAndUnknownOnesAreErrors(t *testing.T) {
+	t.Parallel()
 	cases := map[string]Outcome{
 		"reset":           OutcomeReset,
 		"nothingToReset":  OutcomeNothingToReset,
@@ -37,6 +38,7 @@ func creditOf(id, status string, expires *string) qm.ResetCredit {
 }
 
 func TestNoIDPicksTheSoonestAvailableCreditAndNeverASpentOne(t *testing.T) {
+	t.Parallel()
 	rc := &qm.ResetCredits{
 		Available: 2,
 		Credits: []qm.ResetCredit{
@@ -61,6 +63,7 @@ func TestNoIDPicksTheSoonestAvailableCreditAndNeverASpentOne(t *testing.T) {
 }
 
 func TestUndatedCreditsSortAfterDatedOnesAndTiesKeepTheFirst(t *testing.T) {
+	t.Parallel()
 	rc := &qm.ResetCredits{Credits: []qm.ResetCredit{
 		creditOf("undated", "available", nil),
 		creditOf("bad", "available", sp("not-a-time")),
@@ -77,6 +80,7 @@ func TestUndatedCreditsSortAfterDatedOnesAndTiesKeepTheFirst(t *testing.T) {
 }
 
 func TestIdempotencyKeysDifferBetweenAttempts(t *testing.T) {
+	t.Parallel()
 	a, err := NewIdempotencyKey()
 	if err != nil {
 		t.Fatal(err)
