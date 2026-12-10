@@ -68,6 +68,7 @@ daemon/src/runners/restart_intents.rs|daemon,go|@rust|@default
 daemon/src/intents.rs|daemon,go|@rust|@default
 daemon/src/reconcile.rs|daemon,go|@rust|@default
 daemon/src/runners/supervisor/api.rs|daemon,go|@rust|@default
+daemon/src/runners/s6_l.rs|daemon,go|@rust|@default
 daemon/*|daemon|@rust|@default
 AGENTS.md|ops|-|scripts/lint_scope_test.sh
 crates/*.md|daemon|@rust|@default
