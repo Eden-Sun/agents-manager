@@ -1,3 +1,10 @@
 rust_file	rust_test	go_test	note
 crates/am-base/src/composer_parse.rs	read_styled_snapshot（無 Rust 測試）	TestReadStyledSnapshotKeepsTheWholeAnsiRead	Go 新增：ansi 讀取原樣回整份 PaneRead（含 revision、truncated）
 crates/am-base/src/composer_parse.rs	read_styled_snapshot（無 Rust 測試）	TestReadStyledSnapshotFallsBackToThePlainReadOnlyWhenAnsiIsUnsupported	Go 新增：只有 format 不支援才退回純文字讀取
+crates/am-lifecycle/src/lifecycle/agy_tty.rs	tests::tty_names_are_accepted_only_as_device_style_names	TestTTYNamesAreAcceptedOnlyAsDeviceStyleNames	done
+crates/am-lifecycle/src/lifecycle/agy_tty.rs	tests::ps_line_splits_tty_from_args	TestPSLineSplitsTTYFromArgs	done
+crates/am-lifecycle/src/lifecycle/agy_tty.rs	tests::args_must_start_with_agy_by_basename	TestArgsMustStartWithAgyByBasename	done
+crates/am-lifecycle/src/lifecycle/agy_tty.rs	tests::only_a_single_agy_foreground_process_yields_a_pid	TestOnlyASingleAgyForegroundProcessYieldsAPid	done；Go 另補 argv 空時用 argv0
+crates/am-lifecycle/src/lifecycle/agy_tty.rs	tests::restore_script_only_touches_the_one_tty_it_was_given	TestRestoreScriptOnlyTouchesTheOneTTYItWasGiven	done；Go 另斷言 discover 腳本
+crates/am-lifecycle/src/lifecycle/agy_tty.rs	tests::restore_script_turns_echo_off_only_when_it_is_on	TestRestoreScriptTurnsEchoOffOnlyWhenItIsOn	done（假 ps／stty，/bin/sh 實跑同一段腳本）
+（Go 新增）	restore_echo 流程	TestRestoreEchoWalksDiscoverThenRestoreOnTheBotsHost	Rust 沒有流程測試：ps 非 0→Skip、ps 錯→Failed、restore 非 0／錯→Failed、腳本都送到 bot 的主機
