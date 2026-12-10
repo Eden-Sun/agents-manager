@@ -576,3 +576,18 @@ func TestAStoppedMemberIsStartedAndTheRelayRequestIsPersisted(t *testing.T) {
 		t.Fatalf("%+v", r)
 	}
 }
+
+func TestReplayingANotifiedRequestAfterANewConversationDoesNotDeliverAgain(t *testing.T) {
+	e := promptEnv(t)
+	e.exec(t, "INSERT INTO turns (id, conversation_id, origin, status, delivery, created_at, completed_at) VALUES ('tn','cb','web','completed','ok','t','t')")
+	e.exec(t, "INSERT INTO relay_requests (id, from_bot_id, to_bot_id, client_request_id, prompt_text, attachments_json, to_turn_id, state, created_at) VALUES ('rq','alfa','b','stable','please answer','[]','tn','notified','t')")
+	e.exec(t, "INSERT INTO bots (id, project_id, name, kind, hook_token, created_at) VALUES ('archived','p','archived-owner','claude','archived','t')")
+	e.exec(t, "UPDATE conversations SET bot_id='archived' WHERE id='cb'")
+	e.exec(t, "INSERT INTO conversations (id, bot_id, created_at) VALUES ('cb2','b','t')")
+	w := e.do(http.MethodPost, "/api/bots/b/prompt", `{"text":"please answer","client_request_id":"stable","expect_result":true}`, asAlfa)
+	want(t, w, http.StatusOK, `{"delivery":"notified","message_id":null,"request_id":"rq","state":"notified","turn_id":"tn"}`)
+	if n := e.count(t, "SELECT COUNT(*) FROM turns WHERE conversation_id='cb2'"); n != 0 {
+		t.Fatal(n)
+	}
+	e.calls(t, "")
+}

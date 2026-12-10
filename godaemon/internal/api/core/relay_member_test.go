@@ -115,12 +115,19 @@ func TestAnExistingStartIsWaitedUntilReady(t *testing.T) {
 
 func TestAStartFailureIsReturnedToTheCaller(t *testing.T) {
 	e, rt := memberEnv(t, "manager", true)
-	e.f.start = func(string) error { return errors.New(`identity "missing" not found`) }
+	e.f.start = func(string) error { return &ports.LcError{Kind: ports.LcNotFound, Message: "identity"} }
 	lc := lcOf(t, ensureRelayMemberReady(context.Background(), rt, "mgr", "wk"))
-	if lc.Kind != ports.LcUnavailable || lc.Body["error"] != "member_start_failed" || lc.Body["message"] != `start-worker 無法自動啟動：Ok(Err("identity \"missing\" not found"))` || lc.Body["sent"] != false {
+	if lc.Kind != ports.LcUnavailable || lc.Body["error"] != "member_start_failed" || lc.Body["message"] != `start-worker 無法自動啟動：Ok(Err("NotFound(\"identity\")"))` || lc.Body["sent"] != false {
 		t.Fatalf("%+v", lc)
 	}
-	e.calls(t, "start:wk")
+	e.f.start = func(string) error {
+		return ports.NewLcConflict("kind_disabled", map[string]any{"host": "local", "kind": "claude"})
+	}
+	lc = lcOf(t, ensureRelayMemberReady(context.Background(), rt, "mgr", "wk"))
+	if lc.Body["message"] != `start-worker 無法自動啟動：Ok(Err("Conflict(Object {\"error\": String(\"conflict\"), \"host\": String(\"local\"), \"kind\": String(\"claude\"), \"reason\": String(\"kind_disabled\")})"))` {
+		t.Fatalf("%v", lc.Body["message"])
+	}
+	e.calls(t, "start:wk,start:wk")
 }
 
 func TestAStartThatOutlivesTheWaitIsATimeoutAndTheRunEndingIsAFailure(t *testing.T) {
