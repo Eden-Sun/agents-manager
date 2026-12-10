@@ -2176,3 +2176,20 @@ redactguard：含檔案內容或檔名的型別（`RFSFrame`、`PrivateFile`、`
 - `config.Hooks` 的兩個稽核方法改收 `ctx`：HTTP 呼叫端描述放在 ctx（`WithHTTPCaller`／`HTTPCaller`，沒有就是 `-`），取代 Rust `HTTP_CALLER` task_local；接線時由 auth 中介層在驗證通過後以 `DescribeRequest(r, 驗過的 bot, 驗過的 service)` 設定。
 - `DescribeRequest` 對齊 `describe_request`：標頭只取第一個值、非可見 ASCII（`HeaderValue::to_str` 失敗）記 `-`、最多 160 字；`peer` 用 `http.Request.RemoteAddr`。
 - 已知差異：不記呼叫位置（Rust `caller`／`noticed_by` 是 `#[track_caller]`）；log 為 slog 格式，清單欄位印成 `[a b]`（Rust 為 `["a", "b"]`）。
+## 欠著的送達結果（owed_delivery，#2487，`internal/lifecycle/owed`）
+
+- `owed.Service`＝`owed_delivery.rs`：送達結果（`Delivered`／`DeliveredAt`）、收成 failed＋說明（`Closed`）、放回佇列（`PutBack`／`ReleaseClaim`）寫不進 DB 時記成欠著、排定時重試（1…120 秒共八次，取 bot 鎖），回錯讓呼叫端回 503 `delivery_state_uncommitted`；`SettleLocked` 只補寫記下的那一筆、從不重送。
+- 同一筆任何一次寫成就清掉舊帳；`delivered_at` 取帳上與這一次較早的那一刻。`Closed` 遇上別的路先收掉時不補說明、送達只在 `pending` 時改寫；放回佇列撞唯一名額（2067／1555）改收成 failed＋`SlotTakenNote`。`unknown` 寫成後呼叫 `LateProof.ArmAfterOwedWrite`。
+- 與 Rust 的差異：帳收在 `Service` 實例裡（Rust 是行程全域）；空 turn id 回 `ErrEmptyTurn`、不記帳；定時重試走 `Tasks`＋`Clock`（測試以假時鐘推進，Rust 測試建置直接略過）。
+- 介面：直接實作 `prompt.OwedDelivery`、`queue.Owed`（編譯期斷言），另有 `SettleOwedDeliveries`（hookproc）與 `RecordDelivery`（stop 的插隊送出補帳）。`Uncommitted`／`UncommittedAnswer`／`AsUnknown` 對應 Rust 同名函式。
+- 接線待辦：組裝端以同一個實例接 prompt、queue、hookproc 與 stop；`RetainBots` 接 bot 刪除。延後的 send-now 測試（run 結束、停 bot、Esc、hook 補帳）等 stop／hookrecv 串接。
+
+
+## 送達領域的接線（go-p3 W1B，#2519，`internal/lifecycle/sendwire`）
+
+- `sendwire.Build(Env)` 一次建好送達領域的服務並互相接上：`prompt`（Prompts／Guards／ResumeMenu／Nudger／Slash／Steerer／BusySender／Orchestrator／LiveApplyWindows）、`queue`（Service＋SendNow）、`delivery.Services`、`owed`、`agyinsert`、`composerdraft`、`lateproof`、`keepwarm`（Service／Windows／Runner），以及 `ports.TurnControl`、`ports.TurnCloseServices`、`turnclose.StatusEmitter`。`Env` 必填 `RT`（呼叫當下才讀欄位，別的領域晚接也看得到）、`Store`（shadow DB）、`BootID`、`Events`、`Holds`（與 stop／restart 同一顆 `intents.Holds`）。
+- pane 存取統一是 `paneClient`（`RT.HerdrPort`＋`HostFence`＋session），同時滿足 prompt／delivery／composerdraft／agyinsert／lateproof 的 pane 介面；拿 client 之前先過 `RefuseHandedOff`（SQL 逐字守門 `handoff.rs`）、fence 與 session 連線的前後兩次檢查（同 Rust `client_for_run`）。
+- 別的領域的協作者由 `Env.Ext()` 在呼叫當下取得（stop、messages、agybusy、observed 與一組函式掛點）。沒接的掛點一律走保守路徑：會送字或改狀態的回 `LcUpstream`「尚未接上」，閘門類視為仍在等（`ResumeGate` 保留、agy busy 視為佔用、額度是否已解除視為未解除），從不回報成功。`Wiring.Missing()` 列出還沒接的掛點。
+- `TurnControl`：帶 `ExpectedRunID` 的 `SendPrompt` 走 `Orchestrator.PromptExpectRun`、`CompactBot` 走 `Slash.Compact(expected)`，兩者都在 bot 鎖內重查 run 與進行中的回合（keepwarm 依賴這一點）；錯誤照 Rust `map_error` 轉成 `TurnError`。`delivery.Services.Guard` 接 `Guards.FinalAgentPromptGuard`，是送字前最後一道。
+- `Wiring.Loops()`：`keep-warm`（每 30 秒 `Runner.Tick`）、`codex-live`、`relay-watch`（後兩者的實作屬 `lifecycle/live`，由掛點提供，未接時只等關機）。`Wiring.RecoverSteps()`：30 `recover_live_apply_debts`、70 `keepwarm rearm_windows`、110 `lateproof recover`、115 `queue rearm_retries`。
+- 對照表 `reports/go-p3-2519-test-mapping.tsv`。
