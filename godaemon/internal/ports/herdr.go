@@ -49,6 +49,7 @@ type HerdrPaneRead struct {
 	Source    string `json:"source,omitempty"`
 	Format    string `json:"format,omitempty"`
 	Truncated bool   `json:"truncated,omitempty"`
+	Revision  uint64 `json:"revision,omitempty"`
 }
 
 type HerdrLayoutPane struct {

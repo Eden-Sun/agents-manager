@@ -147,7 +147,8 @@ func TestRememberPaneCursorStoresRevisionAndTailHash(t *testing.T) {
 
 func TestFallbackPartsSQLMatchesTheRustSourceVerbatim(t *testing.T) {
 	for path, wants := range map[string][]string{
-		"../../../../crates/am-lifecycle/src/lifecycle/poller.rs": {sqlAgyHookRecent},
+		"../../../../crates/am-lifecycle/src/lifecycle/poller.rs": {sqlAgyHookRecent, sqlFallbackEmptyNative, sqlFallbackVerified, sqlFallbackErrorNative, sqlFallbackTurnError},
+		"../../../../crates/am-base/src/db.rs":                    {sqlTurnUserContents},
 		"../../../../crates/am-lifecycle/src/lifecycle/screen.rs": {sqlLastAssistantMessage, sqlRememberPaneCursor},
 	} {
 		raw, err := os.ReadFile(path)
