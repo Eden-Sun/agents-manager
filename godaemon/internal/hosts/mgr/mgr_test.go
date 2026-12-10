@@ -34,7 +34,9 @@ case " $* " in
     AM_MGR_HELPER=master AM_MGR_FWD="$fwd" exec "$AM_MGR_TEST_BIN" -test.run='^TestMgrHelperSSHMaster$' ;;
 esac
 case "$*" in
-  *"-O "*) exit 0 ;;
+  *"-O "*)
+    if [ -n "$AM_MGR_SSH_LOG" ]; then echo "$*" >> "$AM_MGR_SSH_LOG"; fi
+    exit 0 ;;
   *"/bin/sh -s"*)
     cat >/dev/null
     if [ -n "$AM_MGR_SESSION_FAIL" ]; then echo "herdr missing" >&2; exit 255; fi
