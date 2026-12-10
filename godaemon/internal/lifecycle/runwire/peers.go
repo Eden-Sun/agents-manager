@@ -101,9 +101,8 @@ type Peers struct {
 	MainSession   func() string
 	WakeHookInbox func()
 
-	AgyImagesLoop   func(ctx context.Context)
-	AttachSweepLoop func(ctx context.Context)
-	SurveyLoop      func(ctx context.Context)
+	AgyImagesLoop func(ctx context.Context)
+	SurveyLoop    func(ctx context.Context)
 
 	ComposerWarning  func(runID string) bool
 	AgyWaiting       func(statusJSON *string, runID string, onScreen uint32) any

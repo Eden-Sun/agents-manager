@@ -78,7 +78,7 @@ func TestLoopsAndRecoverySteps(t *testing.T) {
 		t.Errorf("loops = %v", names)
 	}
 	steps := r.Recover()
-	if len(steps) != 2 || steps[0].Order != 140 || steps[1].Order != 160 || steps[1].Name != "grok_agy_hook_heal" {
+	if len(steps) != 3 || steps[0].Order != 140 || steps[1].Order != 160 || steps[1].Name != "grok_agy_hook_heal" || steps[2].Order != 170 || steps[2].Name != "attach_reconcile_orphans" {
 		t.Errorf("steps = %+v", steps)
 	}
 }

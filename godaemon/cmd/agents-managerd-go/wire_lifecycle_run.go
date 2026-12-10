@@ -37,7 +37,6 @@ var runGaps = map[string]string{
 	"setup remote hooks":  "地基缺口：遠端 codex／agy hook 安裝與遠端 kill guard 腳本尚無 Go 實作（本機三種已接上，#2549）",
 	"shim refresh":        "地基缺口：herdr／cargo／kill shim 內容尚無 Go 實作，復原步驟 150 不登記",
 	"agy-images-collect":  "地基缺口：Rust agy_images_collect 尚無 Go 實作，迴圈不登記",
-	"attach-sweep":        "地基缺口：Rust attach::spawn_sweep／reconcile_orphans 尚無 Go 實作，迴圈與步驟 170 不登記",
 	"survey-watcher":      "地基缺口：Rust tui_prompts::spawn_survey_watcher 尚無 Go 實作，迴圈不登記",
 }
 
