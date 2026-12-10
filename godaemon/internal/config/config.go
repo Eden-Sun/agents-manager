@@ -32,6 +32,52 @@ type Config struct {
 	Codex         CodexCfg         `toml:"codex"`
 	Claude        ClaudeCfg        `toml:"claude"`
 	Updates       UpdatesCfg       `toml:"updates"`
+	Build         BuildCfg         `toml:"build"`
+	Projects      []ProjectCfg     `toml:"projects,omitempty"`
+}
+
+type BuildCfg struct {
+	LeaseTTLSecs *uint64        `toml:"lease_ttl_secs,omitempty"`
+	Remote       BuildRemoteCfg `toml:"remote"`
+}
+
+type BuildRemoteCfg struct {
+	SSHPort *uint16 `toml:"ssh_port,omitempty"`
+}
+
+type ProjectCfg struct {
+	ID          *string  `toml:"id,omitempty"`
+	Path        string   `toml:"path"`
+	Label       string   `toml:"label"`
+	Mode        *string  `toml:"mode,omitempty"`
+	Host        *string  `toml:"host,omitempty"`
+	HandedOffTo *string  `toml:"handed_off_to,omitempty"`
+	Bots        []BotCfg `toml:"bots,omitempty"`
+}
+
+func (p ProjectCfg) ModeOrDefault() string {
+	if p.Mode == nil {
+		return "parent_child"
+	}
+	return *p.Mode
+}
+
+func (p ProjectCfg) HostOrDefault() string {
+	if p.Host == nil {
+		return localHost
+	}
+	return *p.Host
+}
+
+type BotCfg struct {
+	ID       *string           `toml:"id,omitempty"`
+	Name     string            `toml:"name"`
+	Kind     string            `toml:"kind"`
+	Role     *string           `toml:"role,omitempty"`
+	Track    *string           `toml:"track,omitempty"`
+	Identity *string           `toml:"identity,omitempty"`
+	Env      map[string]string `toml:"env,omitempty"`
+	Args     []string          `toml:"args,omitempty"`
 }
 
 type IdentityCfg struct {
@@ -265,6 +311,10 @@ func decode(raw []byte) (Config, error) {
 			Name *string `toml:"name"`
 			Kind *string `toml:"kind"`
 		} `toml:"identities"`
+		Hosts []struct {
+			SSHPort      *int64  `toml:"ssh_port"`
+			HerdrSession *string `toml:"herdr_session"`
+		} `toml:"hosts"`
 	}
 	if _, err := toml.Decode(string(raw), &required); err != nil {
 		return Config{}, err
@@ -285,10 +335,17 @@ func decode(raw []byte) (Config, error) {
 		return Config{}, fmt.Errorf("invalid agents.model_mode %q", cfg.Agents.ModelMode)
 	}
 	for i := range cfg.Hosts {
-		if cfg.Hosts[i].SSHPort == 0 {
+		var given struct {
+			port, session bool
+		}
+		if i < len(required.Hosts) {
+			given.port = required.Hosts[i].SSHPort != nil
+			given.session = required.Hosts[i].HerdrSession != nil
+		}
+		if cfg.Hosts[i].SSHPort == 0 && !given.port {
 			cfg.Hosts[i].SSHPort = defaultSSHPort
 		}
-		if cfg.Hosts[i].HerdrSession == "" {
+		if cfg.Hosts[i].HerdrSession == "" && !given.session {
 			cfg.Hosts[i].HerdrSession = defaultHerdrSession
 		}
 	}

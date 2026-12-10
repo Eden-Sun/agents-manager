@@ -21,6 +21,8 @@ type HerdrClient interface {
 	AgentStart(name, kind, paneID string, args []string, timeoutMS uint64) (herdr.AgentInfo, error)
 	AgentGet(target string) (*herdr.AgentInfo, error)
 	AgentWaitReady(kind, target string, until []herdr.AgentStatus, timeoutMS uint64) (herdr.AgentInfo, error)
+	AgentSendKeys(target string, keys []string) error
+	PaneGet(paneID string) (*herdr.PaneInfo, error)
 }
 
 type Hosts interface {
@@ -130,4 +132,47 @@ type APIStart struct {
 
 type APIBots interface {
 	NativeStart(ctx context.Context, bot ports.BotID, required bool) APIStart
+}
+
+type BackgroundJobs interface {
+	Refresh(ctx context.Context, run db.Run, kind string)
+	Known(run ports.RunID) (uint32, bool)
+}
+
+type RestartIntents interface {
+	PrepareIntent(ctx context.Context, bot ports.BotID, host string, payload map[string]any, ttlSecs int64) (string, error)
+	CompleteIntent(ctx context.Context, intent string) error
+	AbandonIntent(ctx context.Context, intent, why string) error
+	FailIntent(ctx context.Context, intent, why string) error
+}
+
+type RestartHolds interface {
+	BeginHold(bot ports.BotID) func()
+}
+
+type Stopper interface {
+	StopForRestartLocked(ctx context.Context, guard ports.BotLockGuard, fence *ports.HostFence) (bool, error)
+	StopForRestartIfIdleLocked(ctx context.Context, guard ports.BotLockGuard, refuseBackgroundJobs bool, fence *ports.HostFence) (bool, error)
+	RunAlive(ctx context.Context, run db.Run) bool
+	FailInFlight(ctx context.Context, run ports.RunID, note string) error
+	TurnUnwritable(ctx context.Context, bot ports.BotID, run ports.RunID, what string, cause error) error
+	BackToRunning(ctx context.Context, run ports.RunID)
+}
+
+type Exits interface {
+	MarkRunExited(ctx context.Context, run ports.RunID, reason string)
+}
+
+type ChildOps interface {
+	ClientForRun(ctx context.Context, run db.Run) (HerdrClient, *ports.HostFence, error)
+	ExecutionTarget(ctx context.Context, client HerdrClient, run db.Run, bot db.Bot) (string, error)
+	ChildArgs(ctx context.Context, bot db.Bot, host string) ([]string, error)
+	SpawnAdoptedCapture(run ports.RunID, bot ports.BotID)
+}
+
+type ChildSafety interface {
+	RecordRetirementGrace(ctx context.Context, bot ports.BotID) error
+	HoldAfterNameTaken(ctx context.Context, bot ports.BotID, agent string) error
+	ClearRetirementGrace(ctx context.Context, bot ports.BotID) error
+	ClearAfterSuccessfulRestart(ctx context.Context, bot ports.BotID) error
 }
