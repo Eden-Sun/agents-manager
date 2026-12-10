@@ -191,7 +191,7 @@ func (c *Controller) Notify(ctx context.Context) {
 	switch {
 	case err != nil:
 		wait := int64(notifyBackoff(attempt).Seconds())
-		_ = store.DeferNotify(ctx, c.d.Store, ids, c.isoIn(wait), fmt.Sprintf("%v", err))
+		_ = store.DeferNotify(ctx, c.d.Store, ids, c.isoIn(wait), lcDebug(err))
 		c.d.Log.Debug("supervisor notify deferred; events stay pending", "error", err)
 	case out.Delivery == "failed":
 		wait := int64(notifyBackoff(attempt).Seconds())

@@ -161,7 +161,7 @@ func (c *Controller) delivered(ctx context.Context, a store.Assignment, out port
 func (c *Controller) dispatchError(ctx context.Context, a store.Assignment, err error) {
 	var lc *ports.LcError
 	if !errors.As(err, &lc) {
-		c.retryUpstream(ctx, a, fmt.Sprintf("%v", err))
+		c.retryUpstream(ctx, a, lcDebug(err))
 		return
 	}
 	switch lc.Kind {
@@ -178,9 +178,9 @@ func (c *Controller) dispatchError(ctx context.Context, a store.Assignment, err 
 		_ = store.Hold(ctx, c.d.Store, a.ID, c.isoIn(uncommittedRecheckSecs), why)
 		c.d.Log.Warn("交辦送出去了，結果還沒寫進 DB：等一下用同一個 crid 再問", "assignment", a.ID, "turn", lc.Body["turn_id"], "why", why)
 	case ports.LcNotFoundValue, ports.LcForbidden, ports.LcUnavailable, ports.LcUpstream:
-		c.retryUpstream(ctx, a, lc.Error())
+		c.retryUpstream(ctx, a, lcDebug(lc))
 	default:
-		c.retryUpstream(ctx, a, lc.Error())
+		c.retryUpstream(ctx, a, lcDebug(lc))
 	}
 }
 
