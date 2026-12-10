@@ -22,6 +22,7 @@ crates/am-base/src/db.rs|daemon,ops,go|@rust|scripts/ops/daemon-swap_test.sh,scr
 crates/am-base/src/db/*|daemon,go|@rust|@default
 crates/am-base/src/release_triage/fixtures/*|daemon,go|@rust|@default
 crates/am-supervisor/src/supervisor/assignment_state.rs|daemon,go|@rust|@default
+crates/am-supervisor/src/supervisor/controller.rs|daemon,go|@rust|@default
 crates/am-supervisor/src/supervisor/store.rs|daemon,ops,go|@rust|__all__
 crates/am-supervisor/src/supervisor/roles.rs|daemon,ops,go|@rust|__all__
 crates/am-supervisor/src/supervisor/failover.rs|daemon,go|@rust|@default
