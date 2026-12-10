@@ -2414,3 +2414,11 @@ redactguard：含檔案內容或檔名的型別（`RFSFrame`、`PrivateFile`、`
   - `ctx`：取消或到期同樣殺行程並讓 `Read` 回 `PortUnavailable`（`Cause` 為 `context.Canceled`／`DeadlineExceeded`）。`ctx` 管整條串流的生命週期（Rust 靠 drop），呼叫端要傳涵蓋整段下載的 ctx（請求 ctx），不能傳只涵蓋開啟階段的短 ctx。
   - 結束：stdout 讀到 EOF 回 `io.EOF`（同 Rust `Ok(0)`，長度由呼叫端比對）；遠端的退出碼與 stderr 由 `Close` 回報（Rust 不檢查）：255 回 `PortUnavailable`，其他非零回 `PortFailed`；由 `Close`／ctx 主動殺掉的不算失敗。
 - 已知差異：Rust `ssh_exec` 忽略 script 寫入失敗，Go 在退出碼 0 但 stdin 沒寫完時回錯（`hostexec` 既有行為）；`sh -s` 正常會讀完 script，實際不會出現。
+
+## P3 專家群集與派工標題（#2532，`internal/relay/expertcluster`、`internal/relay/relaytitle`）
+
+- `relaytitle.Title` 對應 `relay_title::title`：純函式，逐句（`。`／換行）跳過「你是…」與含完成字眼的句子，絕對路徑只留檔名，第一個 `#編號` 移到最前，80 字元（rune）截斷。
+- `expertcluster` 對應 `expert_cluster.rs`：純邏輯（`Group` 命名與撞名後綴、`PickBestMember`（track → menu 位置 → context（缺值當 50）→ 最近閒下來 → id）、`PickToStartMember`、`TierOf`、`ParseAutoTarget`、`ClusterKey`）與 DB 部分（`ProjectExecutors`、`SenderScope`、`DispatchableExecutors`、`MemberIdle`、`StartOneIfNeeded`、`ClaimTarget`）。`*Deps` 滿足 `runners/relay.ClusterClaimer`。
+- 依賴是小介面：`QuotaReader`（`quota.Store` 的 `Get`）、`quota.Identities`、`FiveHourRules`（`NoFiveHour(key)`，對應 `am_base::quota::no_five_hour`，含 `no_five_hour` 設定與方案 Ultra 規則）、`MenuOrder`（config 的 `[[projects]].bots` 索引）、`DeputyProbe`（`runners/relay.Deps.Acting`）、`Starter`（`lifecycle::start_bot`）。Store／Quotas／Identities／FiveHour／Deputy 缺一律回錯；Starter 缺只記 warn。
+- 自動啟動照 Rust 脫離呼叫端執行（goroutine＋`context.WithoutCancel`）。
+- 接線待辦：Go 的 `internal/quota` 還沒有 `no_five_hour`／`plan_label` 覆寫／Ultra 判定（#2500），`FiveHourRules` 的正式實作要等 quota 地基補上；resolve 路由（`resolve_cluster_target`／`resolve_auto_target`）與 prompt 路徑的 `cluster_key` 寫入在 api 層（#2502）。
