@@ -47,3 +47,15 @@ daemon/src/runners/quota_agy.rs	identity_probe／pane_probe（無 Rust 測試）
 daemon/src/runners/agy_kickstart.rs	local_kick／pane_kick（無 Rust 測試）	added	quota.TestTheKickOutcomeIsReadFromThePaneAndTheLocalRun	
 daemon/src/runners/models.rs	agy_models_via_pane（無 Rust 測試）	added	quota.TestAgyModelsOnAPaneAreReadFromTheScreenAndASignInWallIsAnEmptyList	共用 host#agy 探測鎖、45 秒
 daemon/src/runners/agy_kickstart.rs	spawn_agy_kickstart（spawn_periodic TICK, TICK）	added	quota.TestAPeriodicLoopWaitsItsFirstDelayThenTicksEveryIntervalAndStopsOnCancel／TestTheKickstartLoopTicksEveryMinuteStartingAfterAMinute	sleep 式週期：沒有 missed-tick 連發；panic 重啟由 wire 的 restartable 負責
+crates/am-base/src/quota_agy.daemon-tests-login_tests.rs	the_watcher_does_nothing_without_a_token_file_or_a_known_login_state	done	quota.TestTheWatcherDoesNothingWithoutATokenFileOrAKnownLoginState	「不探測」＝RefreshGated／IfDue 未被呼叫；fake agy 呼叫次數改數 refresh 呼叫；旗標不變由 fake 狀態不被改證明
+crates/am-base/src/quota_agy.daemon-tests-login_tests.rs	the_watcher_flips_to_logged_in_only_after_the_usage_probe_succeeds	partial	quota.TestATokenAppearingOnALoggedOutHostProbesThroughTheGatedRefresh	watcher 只負責「憑證出現→走 refresh_agy_gated」；翻旗標／推 host_changed／清探測錯誤在 record_probe_result（#2551）
+crates/am-base/src/quota_agy.daemon-tests-login_tests.rs	an_explicit_auth_failure_keeps_the_host_logged_out_and_starts_the_cooldown	partial	quota.TestAnAuthDeniedCooldownStopsTheWatcherFromProbingAgain	「冷卻期內不再探測」在這裡；記 auth_denied 冷卻在 #2551
+crates/am-base/src/quota_agy.daemon-tests-login_tests.rs	a_login_wall_printed_before_a_timeout_still_counts_as_auth_failure	partial	quotaagy.TestALocalProbeThatPrintedTheLoginWallAndHungIsAuthRequired／quota.TestALocalProbeThatTimedOutOnTheLoginWallIsAuthRequired	判讀已逐條移植；記冷卻在 #2551
+crates/am-base/src/quota_agy.daemon-tests-login_tests.rs	a_non_auth_probe_failure_keeps_the_flag_records_the_error_and_backs_off	out-of-scope		backoff／探測錯誤紀錄屬 #2551
+crates/am-base/src/quota_agy.daemon-tests-login_tests.rs	a_logged_out_host_is_not_probed_by_the_poller	out-of-scope		refresh_agy_if_due 屬 #2551
+crates/am-base/src/quota_agy.daemon-tests-login_tests.rs	logging_out_flips_the_login_flag_at_once_and_pushes_host_changed	out-of-scope		logout 不在本票
+daemon/src/runners/quota_agy.rs	login_watch_once 已登入分支（無 Rust 測試）	added	quota.TestALoggedInHostWithoutAReadingIsProbedIfDueAndOneWithAReadingIsLeftAlone	
+daemon/src/runners/quota_agy.rs	token_present／REMOTE_PRESENT_SCRIPT（無 Rust 測試）	added	quota.TestTokenPresenceReadsTheLocalFileAndTheRemoteScriptAnswer	本機 stat 走 ports.LocalFS，macOS Keychain 與遠端腳本走 HostExecPort（10 秒）
+daemon/src/runners/quota_agy.rs	agy_identity_poller_tests::only_agy_identities_are_rechecked_and_the_cadence_is_ten_minutes	done	quota.TestOnlyAgyIdentitiesAreRecheckedAndTheCadenceIsTenMinutes（既有，grok_agy_test.go）	
+daemon/src/runners/quota_agy.rs	spawn_agy_identity_poller（排除共用預設的身份）	added	quota.TestTheIdentityPollerSkipsIdentitiesThatShareTheDefaultAndRunsTenMinutesApart	
+daemon/src/runners/quota_agy.rs	spawn_agy_login_watcher／spawn_agy_identity_poller 名稱與間隔	added	quota.TestTheLoginAndIdentityLoopsUseTheirKnownNamesAndCadences	
