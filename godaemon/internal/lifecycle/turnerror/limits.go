@@ -88,10 +88,11 @@ func (m mark) hit() quota.LimitHit {
 			until = &u
 		}
 		return quota.LimitHit{Message: m.line, Until: until, At: m.at, Bucket: m.banner.bucket}
-	default:
+	case bannerClaude:
 		lower := classify.ASCIILower(m.line)
 		return quota.LimitHit{Message: m.line, Until: ptr(classify.FallbackUntil(lower, m.at)), At: m.at, Bucket: ptr(classify.BannerBucket(m.line))}
 	}
+	return quota.LimitHit{Message: m.line, At: m.at}
 }
 
 func portHit(h quota.LimitHit) *ports.LimitHit {
@@ -262,7 +263,7 @@ func (s *Service) record(ctx context.Context, botID string, m mark) (quota.Limit
 		hit, err = s.recordCodex(ctx, host, m)
 	case bannerGrok:
 		hit, err = s.recordGrok(ctx, host, m)
-	default:
+	case bannerClaude:
 		hit, err = s.recordClaude(ctx, host, m)
 	}
 	if err != nil {
