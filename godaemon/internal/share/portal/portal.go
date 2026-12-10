@@ -11,38 +11,45 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/share/admin"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/share/core"
 )
 
 type Portal struct {
-	d            Deps
-	limits       *Limits
-	streams      *Semaphore
-	shareStreams *PerShareSlots
-	tokenLookups *Semaphore
-	uploads      *Semaphore
-	uploadQueue  *Semaphore
-	shareUploads *PerShareSlots
-	uploadWait   time.Duration
-	lists        *listTurns
-	recheck      time.Duration
-	keepAlive    time.Duration
+	d              Deps
+	limits         *Limits
+	streams        *Semaphore
+	shareStreams   *PerShareSlots
+	tokenLookups   *Semaphore
+	uploads        *Semaphore
+	uploadQueue    *Semaphore
+	shareUploads   *PerShareSlots
+	uploadWait     time.Duration
+	lists          *listTurns
+	downloads      *Semaphore
+	shareDownloads *PerShareSlots
+	streamIdle     time.Duration
+	recheck        time.Duration
+	keepAlive      time.Duration
 }
 
 func New(d Deps) *Portal {
 	return &Portal{
-		d:            d,
-		limits:       &Limits{},
-		streams:      NewSemaphore(MaxStreams),
-		shareStreams: NewPerShareSlots(MaxStreamsPerShare),
-		tokenLookups: NewSemaphore(MaxTokenLookups),
-		uploads:      NewSemaphore(UploadSlots),
-		uploadQueue:  NewSemaphore(UploadQueueMax),
-		shareUploads: NewPerShareSlots(UploadInflightPerShare),
-		uploadWait:   defaultUploadWait,
-		lists:        newListTurns(),
-		recheck:      defaultStreamRecheck,
-		keepAlive:    StreamKeepAlive,
+		d:              d,
+		limits:         &Limits{},
+		streams:        NewSemaphore(MaxStreams),
+		shareStreams:   NewPerShareSlots(MaxStreamsPerShare),
+		tokenLookups:   NewSemaphore(MaxTokenLookups),
+		uploads:        NewSemaphore(UploadSlots),
+		uploadQueue:    NewSemaphore(UploadQueueMax),
+		shareUploads:   NewPerShareSlots(UploadInflightPerShare),
+		uploadWait:     defaultUploadWait,
+		lists:          newListTurns(),
+		downloads:      NewSemaphore(DownloadSlots),
+		shareDownloads: NewPerShareSlots(DownloadsPerShare),
+		streamIdle:     admin.TimeoutStreamIdle,
+		recheck:        defaultStreamRecheck,
+		keepAlive:      StreamKeepAlive,
 	}
 }
 
@@ -63,6 +70,7 @@ func (p *Portal) Handler() http.Handler {
 	mux.HandleFunc("GET /s/{token}/api/events", p.events)
 	mux.HandleFunc("POST /s/{token}/api/upload", p.upload)
 	mux.HandleFunc("GET /s/{token}/api/files", p.files)
+	mux.HandleFunc("GET /s/{token}/api/files/{name}", p.file)
 	mux.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) { notFound(w) })
 	return p.securityHeaders(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !cleanPath(r.URL.Path) {
