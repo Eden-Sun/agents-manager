@@ -28,3 +28,12 @@ daemon/src/api/relay_result_api_tests.rs	first_request_holds_lock_during_sweep_a
 daemon/src/api/relay_result_api_tests.rs	relay_made_during_a_relayed_turn_records_its_origin_and_shows_for_the_first_sender（寫入部分）	TestARelayMadeDuringARelayedTurnRecordsItsOrigin	done	處理轉達回合中派工記 origin、回合結束後不記；列表部分見 go-p3-2502 TestRelayRequestRowsCarryEveryRustField
 （Go 新增）		TestFailAndAttachOnlyTouchAPendingUndeliveredRequest	done	FailUndelivered 遇同 delivery key 的 turn 不失敗、AttachTurn 只在 verified 才轉 delivered、failed 不接 turn、Fail、APIInFlight、附件 JSON 不跳脫 <>&
 （Go 新增）		TestExpectResultSQLIsRustsWordForWord	done	八段 SQL 與兩個訊息逐字守門（daemon/src/api.rs）
+daemon/src/api/relay_autostart_tests.rs	stopped_disabled_member_has_explanatory_error	TestAStoppedDisabledMemberHasAnExplanatoryError	done	403 member_not_dispatchable、訊息含 manager_use=false（逐字）、不啟動
+daemon/src/api/relay_autostart_tests.rs	stopped_member_is_started_for_a_specialist_when_dispatch_switch_is_on	TestAStoppedMemberIsStartedForASpecialistWhenTheDispatchSwitchIsOn	done	範圍用真 expertcluster.Deps；啟動本體走 MemberStarter（start.Service，W1A 前用假的）
+daemon/src/api/relay_autostart_tests.rs	stopped_member_is_not_started_for_a_specialist_when_dispatch_switch_is_off	TestAStoppedMemberIsNotStartedForASpecialistWhenTheSwitchIsOff	done	409 member_stopped、訊息含「管理者」、沒有 run
+daemon/src/api/relay_autostart_tests.rs	stopped_member_outside_specialist_scope_is_not_started	TestAStoppedMemberOutsideTheSpecialistScopeIsNotStarted	done	
+daemon/src/api/relay_autostart_tests.rs	existing_start_is_waited_until_ready	TestAnExistingStartIsWaitedUntilReady	done	starting→running/idle 後放行、不重複啟動
+daemon/src/api/relay_autostart_tests.rs	stopped_member_is_started_and_relay_request_is_persisted	—	todo	段 h（整條路由＋relay sweep 投遞）
+daemon/src/api/relay_autostart_tests.rs	start_failure_is_returned_to_caller	TestAStartFailureIsReturnedToTheCaller	done	503 member_start_failed、訊息含名稱；內層錯誤字串是 Go 錯誤（Rust 為 LcError Debug），外層 Ok(Err("…")) 形狀照 Rust
+（Go 新增）		TestAStartThatOutlivesTheWaitIsATimeoutAndTheRunEndingIsAFailure	done	member_start_timeout 逐字；啟動中 run 結束回「啟動中的 run 已結束」
+（Go 新增）		TestMemberReadinessRefusesTargetsThatAreNotTopLevelExpertMembers	done	無角色／child／正在停止／非專家專案／目標與送件者不存在
