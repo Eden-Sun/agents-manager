@@ -120,6 +120,7 @@ func slotTakenBody(t *testing.T, err error) map[string]any {
 }
 
 func TestAnUnrelatedWriterBetweenTheSlotReadAndTheInsertDoesNotRefuseThePrompt(t *testing.T) {
+	t.Parallel()
 	e := newBusyEnv(t)
 	var done sync.WaitGroup
 	var committedEarly bool
@@ -157,6 +158,7 @@ func TestAnUnrelatedWriterBetweenTheSlotReadAndTheInsertDoesNotRefuseThePrompt(t
 }
 
 func TestAUserPromptQueuesBehindNothingWhenADaemonNoticeHoldsTheQueue(t *testing.T) {
+	t.Parallel()
 	e := newBusyEnv(t)
 	notice, err := e.notice("子 agent 完成了", "child-done:c1:t1")
 	if err != nil {
@@ -177,6 +179,7 @@ func TestAUserPromptQueuesBehindNothingWhenADaemonNoticeHoldsTheQueue(t *testing
 }
 
 func TestADaemonNoticeQueuesBehindAUserPromptAndTheDaemonSlotStillTakesOne(t *testing.T) {
+	t.Parallel()
 	e := newBusyEnv(t)
 	user, err := e.admit("先排的使用者", "busy-1685-u")
 	if err != nil {
@@ -195,6 +198,7 @@ func TestADaemonNoticeQueuesBehindAUserPromptAndTheDaemonSlotStillTakesOne(t *te
 }
 
 func TestAQueuedDaemonNoticeSurvivesTheUserLineBeingClaimedAndIsNextInLine(t *testing.T) {
+	t.Parallel()
 	e := newBusyEnv(t)
 	notice, _ := e.notice("子 agent 完成了", "child-done:c3:t3")
 	user, _ := e.admit("使用者的一句", "busy-1685-survive-u")
@@ -213,6 +217,7 @@ func TestAQueuedDaemonNoticeSurvivesTheUserLineBeingClaimedAndIsNextInLine(t *te
 }
 
 func TestWithdrawingTheNoticeLeavesTheUserLineQueuedAtTheHead(t *testing.T) {
+	t.Parallel()
 	e := newBusyEnv(t)
 	notice, _ := e.notice("子 agent 完成了", "child-done:c4:t4")
 	user, _ := e.admit("使用者的一句", "busy-1685-withdraw-u")
@@ -222,6 +227,7 @@ func TestWithdrawingTheNoticeLeavesTheUserLineQueuedAtTheHead(t *testing.T) {
 }
 
 func TestTheDeliveryCriticalPredicateAndQuietLeaseHoldWithTwoQueuedRows(t *testing.T) {
+	t.Parallel()
 	e := newBusyEnv(t)
 	notice, _ := e.notice("子 agent 完成了", "child-done:c5:t5")
 	user, _ := e.admit("使用者的一句", "busy-1685-critical-u")
@@ -234,6 +240,7 @@ func TestTheDeliveryCriticalPredicateAndQuietLeaseHoldWithTwoQueuedRows(t *testi
 }
 
 func TestAQueuedPromptHeldByQuotaIsNotDeliveryCriticalUntilTheHoldLapses(t *testing.T) {
+	t.Parallel()
 	e := newBusyEnv(t)
 	user, _ := e.admit("額度暫扣中的一句", "held-2223-u")
 	e.fakeRun(t)
@@ -255,6 +262,7 @@ func TestAQueuedPromptHeldByQuotaIsNotDeliveryCriticalUntilTheHoldLapses(t *test
 }
 
 func TestASecondRequestRacingForTheSlotStillGetsQueueSlotTaken(t *testing.T) {
+	t.Parallel()
 	e := newBusyEnv(t)
 	var second sync.WaitGroup
 	var secondErr error
@@ -277,6 +285,7 @@ func TestASecondRequestRacingForTheSlotStillGetsQueueSlotTaken(t *testing.T) {
 }
 
 func TestTheSlotHolderSaysWhoHoldsIt(t *testing.T) {
+	t.Parallel()
 	e := newBusyEnv(t, "INSERT INTO bots (id, project_id, name, kind, hook_token, created_at) VALUES ('agm','p','agm-bot','claude','h2','t'),('kid','p','kid-bot','claude','h3','t');")
 	e.f.agm["agm"] = true
 	ctx := context.Background()
@@ -308,6 +317,7 @@ func TestTheSlotHolderSaysWhoHoldsIt(t *testing.T) {
 }
 
 func TestABusyAdmissionWhoseAttachmentCannotBindLeavesNothingQueued(t *testing.T) {
+	t.Parallel()
 	e := newBusyEnv(t)
 	e.f.bindErr = errors.New("attachment `x` is missing or not ready")
 	_, err := e.b.QueueAwaitingIdle(context.Background(), "c", "b", "look", "look", "bind-1", TrustedRelay(nil), []Attachment{{ID: "x"}})
@@ -317,6 +327,7 @@ func TestABusyAdmissionWhoseAttachmentCannotBindLeavesNothingQueued(t *testing.T
 }
 
 func TestABusyAdmissionPublishesIngestsAndAnnounces(t *testing.T) {
+	t.Parallel()
 	e := newBusyEnv(t)
 	out, err := e.admit("hello", "pub-1")
 	if err != nil {
@@ -329,6 +340,7 @@ func TestABusyAdmissionPublishesIngestsAndAnnounces(t *testing.T) {
 }
 
 func TestBusySendSQLMatchesTheRustSource(t *testing.T) {
+	t.Parallel()
 	src := rustSource(t, rustDir+"busy_send.rs")
 	for _, s := range []string{slotHolderSQL, awaitingSlotSQL, occupantSQL, awaitingTurnSQL, awaitingMsgSQL} {
 		requireSQL(t, src, s)
@@ -336,6 +348,7 @@ func TestBusySendSQLMatchesTheRustSource(t *testing.T) {
 }
 
 func TestNewBusySenderRefusesNilDeps(t *testing.T) {
+	t.Parallel()
 	_, err := NewBusySender(BusySendDeps{})
 	eq(t, errors.Is(err, ErrMissingDeps), true)
 }
@@ -352,6 +365,7 @@ func withRealBusy(t *testing.T, e *orchEnv) *busyFakes {
 }
 
 func TestAnExternalChildDonePrefixStillOccupiesTheUserQueueSlot(t *testing.T) {
+	t.Parallel()
 	e := newOrchEnv(t, "codex")
 	withRealBusy(t, e)
 	e.busy(t)
@@ -367,6 +381,7 @@ func TestAnExternalChildDonePrefixStillOccupiesTheUserQueueSlot(t *testing.T) {
 }
 
 func TestAnAgmOrBotRelayDoesNotOccupyTheUserQueueSlot(t *testing.T) {
+	t.Parallel()
 	for _, tc := range [][2]string{{"agm-bot", "dispatch-1"}, {"child-bot", "relay-1"}} {
 		e := newOrchEnv(t, "codex")
 		withRealBusy(t, e)

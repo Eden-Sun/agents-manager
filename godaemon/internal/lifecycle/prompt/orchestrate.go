@@ -133,7 +133,7 @@ type ComposerDraft interface {
 }
 
 type Steering interface {
-	Steer(ctx context.Context, c Client, run db.Run, bot db.Bot, turn db.Turn, text, deliver, clientRequestID string, mode queue.Mode, files []Attachment, relay RelaySrc) (ports.PromptOut, error)
+	Steer(ctx context.Context, guard ports.BotLockGuard, c Client, run db.Run, bot db.Bot, turn db.Turn, text, deliver, clientRequestID string, mode queue.Mode, files []Attachment, relay RelaySrc) (ports.PromptOut, error)
 }
 
 type DeliveryExec interface {
@@ -338,7 +338,7 @@ func (o *Orchestrator) inner(ctx context.Context, req PromptRequest, shareToken 
 	if err := o.d.Owed.SettleLocked(ctx, ports.BotID(req.BotID)); err != nil {
 		slog.Warn("欠著的送達結果還是寫不進去", "bot", req.BotID, "error", err)
 	}
-	done, ready, err := o.gate(ctx, req)
+	done, ready, err := o.gate(ctx, guard, req)
 	if err != nil || ready == nil {
 		return done, err
 	}
@@ -365,7 +365,7 @@ type preGate struct {
 	deliver string
 }
 
-func (o *Orchestrator) gate(ctx context.Context, req PromptRequest) (ports.PromptOut, *ready, error) {
+func (o *Orchestrator) gate(ctx context.Context, guard ports.BotLockGuard, req PromptRequest) (ports.PromptOut, *ready, error) {
 	pre, done, err := o.gatePre(ctx, req)
 	if err != nil || done != nil {
 		return deref(done), nil, err
@@ -378,7 +378,7 @@ func (o *Orchestrator) gate(ctx context.Context, req PromptRequest) (ports.Promp
 	if err != nil || done != nil {
 		return deref(done), nil, err
 	}
-	return o.gateDeliver(ctx, req, pre, run, send)
+	return o.gateDeliver(ctx, guard, req, pre, run, send)
 }
 
 func deref(p *ports.PromptOut) ports.PromptOut {
@@ -632,7 +632,7 @@ func (o *Orchestrator) queueAndRetry(ctx context.Context, req PromptRequest, pre
 	return &out, nil
 }
 
-func (o *Orchestrator) gateDeliver(ctx context.Context, req PromptRequest, pre preGate, run db.Run, send sendGate) (ports.PromptOut, *ready, error) {
+func (o *Orchestrator) gateDeliver(ctx context.Context, guard ports.BotLockGuard, req PromptRequest, pre preGate, run db.Run, send sendGate) (ports.PromptOut, *ready, error) {
 	if err := o.d.Guards.PaneReadyForPrompt(ctx, pre.bot, run, pre.conv); err != nil {
 		return ports.PromptOut{}, nil, err
 	}
@@ -660,7 +660,7 @@ func (o *Orchestrator) gateDeliver(ctx context.Context, req PromptRequest, pre p
 		}
 	}
 	if send.interrupted != nil && (send.mode == queue.CodexSteer || send.mode == queue.ClaudeSteer || send.mode == queue.AgySteer) {
-		out, err := o.d.Steer.Steer(ctx, c, run, pre.bot, *send.interrupted, req.Text, pre.deliver, req.ClientRequestID, send.mode, pre.files, req.Relay)
+		out, err := o.d.Steer.Steer(ctx, guard, c, run, pre.bot, *send.interrupted, req.Text, pre.deliver, req.ClientRequestID, send.mode, pre.files, req.Relay)
 		return out, nil, err
 	}
 	plan, not, err := o.d.Delivery.PlanDelivery(ctx, c, run, pre.bot, pre.deliver, send.sendNowActive)
