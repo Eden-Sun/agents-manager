@@ -2,6 +2,7 @@ package prompt
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"os"
 	"strings"
@@ -384,6 +385,8 @@ func TestASuggestionAcceptorNeedsEachCollaborator(t *testing.T) {
 			t.Fatalf("%s: %v", name, err)
 		}
 	}
+	_, err := NewSuggestionAcceptor(nil, SuggestionDeps{Store: e.store, Events: e.ev})
+	eq(t, errors.Is(err, ErrMissingDeps), true, "no submitter")
 }
 
 func TestSquashAndSameSentenceEdges(t *testing.T) {
@@ -395,6 +398,7 @@ func TestSquashAndSameSentenceEdges(t *testing.T) {
 	eq(t, sameSentence("\x00\nb", "\x00 b"), true, "NUL counts as a last rune")
 	eq(t, sameSentence("ab\ncd", "ab cd"), true, "the last rune of the row, not the first")
 	eq(t, sameSentence("a中\nb", "a中b"), true, "a row ending in CJK adds no space")
+	eq(t, sameSentence("send to ann", "  send to ann\n"), true, "the expected sentence is trimmed")
 }
 
 func TestAcceptRefusesBeforeAnyKeyOnEveryEarlyGate(t *testing.T) {
@@ -625,4 +629,106 @@ func TestAnErrorAfterEnterNeverClearsTheBoxEvenWithoutATurn(t *testing.T) {
 	eq(t, strings.Contains(e.keys(), "ctrl+c"), false, "Enter may have been sent: never ctrl+c："+e.keys())
 	eq(t, strings.Contains(err.Error(), "suggestion_restored"), false, "returned as is")
 	eq(t, strings.Join(e.pane.composer, "|"), suggestion, "the box is left alone")
+}
+
+func TestASuggestionThatDiffersOnlyInSpacingIsTabbedButNeverEntered(t *testing.T) {
+	t.Parallel()
+	e := newSuggEnv(t, "send to anna")
+	_, err := e.accept("send to ann a", "c1")
+	eq(t, conflictReason(t, err), "draft_changed", "spacing is ignored before Tab and compared before Enter")
+	body := lcBody(t, err)
+	eq(t, body["draft"], any("send to anna"))
+	eq(t, body["tab_sent"], any(true))
+	eq(t, body["sent"], any(false))
+	eq(t, e.keys(), "tab", "no Enter for a sentence that is not the expected one")
+	eq(t, strings.Join(e.pane.composer, "|"), "send to anna")
+	eq(t, e.count("turns"), int64(0))
+}
+
+func TestAGoneSuggestionOverABoxThatIsNotAComposerCarriesNoDraft(t *testing.T) {
+	t.Parallel()
+	e := newSuggEnv(t, "")
+	e.pane.screen = "some output\n❯ 半截字\n"
+	_, err := e.accept(suggestion, "c1")
+	eq(t, conflictReason(t, err), "suggestion_gone")
+	eq(t, lcBody(t, err)["draft"], nil, "only a box that reads as non-empty carries its draft")
+	eq(t, e.keys(), "")
+}
+
+type countingOwed struct {
+	writingOwed
+	settles *int
+	err     error
+}
+
+func (c countingOwed) SettleLocked(context.Context, ports.BotID) error {
+	*c.settles++
+	return c.err
+}
+
+func TestAcceptSettlesWhatIsOwedFirstAndCarriesOnWhenThatFails(t *testing.T) {
+	t.Parallel()
+	e := newSuggEnv(t, "換成別句了")
+	settles := 0
+	e.o.d.Owed = countingOwed{e.o.d.Owed.(writingOwed), &settles, errors.New("still owed")}
+	e.f.settleErr = errors.New("still interrupted")
+	_, err := e.accept(suggestion, "c1")
+	eq(t, conflictReason(t, err), "suggestion_changed", "a failed settle is only logged")
+	eq(t, e.f.called("interrupt.settle"), 1, "the interruption is settled before the gates")
+	eq(t, settles, 1, "the owed delivery is settled before the gates")
+
+	_, err = e.accept("  ", "c2")
+	eq(t, lcKind(err), ports.LcBad)
+	eq(t, e.f.called("interrupt.settle")+settles, 2, "bad input is refused before anything is settled")
+}
+
+func breakSchema(t *testing.T, path, ddl string) {
+	t.Helper()
+	raw, err := sql.Open("sqlite", "file:"+path+"?_pragma=busy_timeout(10000)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = raw.Exec(ddl)
+	if err = errors.Join(err, raw.Close()); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestAcceptStopsBeforeAnyKeyWhenTheRetryLookupOrTheConversationCannotBeRead(t *testing.T) {
+	t.Parallel()
+	e := newSuggEnv(t, suggestion)
+	breakSchema(t, e.path, "ALTER TABLE turns RENAME COLUMN client_request_id TO crid")
+	_, err := e.accept(suggestion, "c1")
+	eq(t, lcKind(err), ports.LcUpstream, "the retry lookup failed")
+	eq(t, e.keys(), "", "no Tab without knowing whether this request already ran")
+
+	g := newSuggEnv(t, suggestion)
+	breakSchema(t, g.path, "ALTER TABLE conversations RENAME TO conversations_gone")
+	_, err = g.accept(suggestion, "c1")
+	eq(t, lcKind(err), ports.LcUpstream, "the conversation cannot be read")
+	eq(t, g.keys(), "", "no Tab without a conversation")
+}
+
+func TestCleanupAnnotatesEveryErrorShape(t *testing.T) {
+	t.Parallel()
+	for _, kind := range []ports.LcErrorKind{ports.LcConflict, ports.LcUnprocessable, ports.LcUnavailable, ports.LcUncommitted} {
+		in := &ports.LcError{Kind: kind, Body: map[string]any{"reason": "x"}}
+		out := annotateCleanup(in, true)
+		eq(t, out.Kind, kind)
+		eq(t, out.Body["tab_sent"], any(true), kind)
+		eq(t, out.Body["suggestion_restored"], any(true), kind)
+		eq(t, out.Body["reason"], any("x"), kind)
+		eq(t, annotateCleanup(in, false).Body["suggestion_restored"], any(false), kind)
+		eq(t, len(in.Body), 1, "the original error is left as it was")
+	}
+	bare := annotateCleanup(&ports.LcError{Kind: ports.LcUnavailable}, false)
+	eq(t, bare.Body["tab_sent"], any(true), "an error without a body still says Tab was pressed")
+	up := annotateCleanup(lcUpstream("herdr down"), true)
+	eq(t, up.Kind, ports.LcUpstream)
+	eq(t, up.Message, "herdr down (tab_sent=true, suggestion_restored=true)")
+	eq(t, annotateCleanup(lcUpstream("herdr down"), false).Message, "herdr down (tab_sent=true, suggestion_restored=false)")
+	for _, kind := range []ports.LcErrorKind{ports.LcNotFound, ports.LcNotFoundValue, ports.LcBad, ports.LcBadValue, ports.LcForbidden} {
+		in := &ports.LcError{Kind: kind, Message: "m"}
+		eq(t, annotateCleanup(in, true), in, kind)
+	}
 }
