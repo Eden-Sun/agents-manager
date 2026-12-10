@@ -61,6 +61,7 @@ daemon/src/specialist_dispatch.rs|daemon,go|@rust|@default
 crates/am-config/src/lib.rs|daemon,go|@rust|@default
 daemon/src/runners/bulk_restart.rs|daemon,go|@rust|@default
 daemon/src/runners/reconcile.rs|daemon,go|@rust|@default
+daemon/src/runners/events.rs|daemon,go|@rust|@default
 daemon/src/runners/panes.rs|daemon,go|@rust|@default
 daemon/src/runners/app_ports_p11.rs|daemon,go|@rust|@default
 daemon/src/panes.rs|daemon,go|@rust|@default
@@ -163,7 +164,7 @@ scripts/ops/canary-baseline.tsv|ops|-|scripts/ops/destructive-canary_test.sh
 scripts/ci-changed-parts.sh|ops|-|__all__
 scripts/ci-ops-tests.py|ops|-|__all__
 scripts/ci-daemon-filters.sh|ops|-|__all__
-scripts/ci-rules.tsv|ops|-|__all__
+scripts/ci-rules.tsv|ops|-|scripts/ci-rules_test.sh,scripts/ci-changed-parts_test.sh,scripts/ci-ops-tests_test.sh,scripts/ci-pr-parts_test.sh,scripts/check_changed_daemon_fast_test.sh,scripts/check_disk_hint_test.sh,scripts/check_failed_tests_test.sh,scripts/check_pipe_grep_test.sh,scripts/wait-load_test.sh
 scripts/ci-am-base-filters.py|ops|-|__all__
 scripts/ci-crate-only-tests.py|ops|-|__all__
 scripts/ci-pr-parts.py|ops|-|__all__

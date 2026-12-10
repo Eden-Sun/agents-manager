@@ -70,6 +70,7 @@ func (f *sweepFixture) stuck() *StuckInfo { return f.sw.DetectStuck(context.Back
 const pendingCheckpoint = `{"messages":[{"role":"user","content":[{"type":"text","text":"hello"}]}],"responses":[],"api_pending":true,"tool_pending":null,"completed_tool_ids":[]}`
 
 func TestSweeperClearsAPIPendingAndSynthesizesToolResultWhenOwnerTurnFails(t *testing.T) {
+	t.Parallel()
 	f := newSweepFixture(t)
 	f.exec("UPDATE turns SET status='failed' WHERE id='t'")
 	f.exec("UPDATE runs SET state='exited' WHERE id='r'")
@@ -108,6 +109,7 @@ func TestSweeperClearsAPIPendingAndSynthesizesToolResultWhenOwnerTurnFails(t *te
 }
 
 func TestSweeperSettlesReservedAttemptExceedingHardDeadline(t *testing.T) {
+	t.Parallel()
 	f := newSweepFixture(t)
 	f.session(pendingCheckpoint, 1, "t", db.IsoIn(-400))
 	f.attempt("att-reserved-timeout", 0, "t", "reserved", 300, db.IsoIn(-2500), nil)
@@ -128,6 +130,7 @@ func TestSweeperSettlesReservedAttemptExceedingHardDeadline(t *testing.T) {
 }
 
 func TestSweeperClearsAPIPendingForStaleUnknownAttempt(t *testing.T) {
+	t.Parallel()
 	f := newSweepFixture(t)
 	f.session(pendingCheckpoint, 1, "t", db.IsoIn(-400))
 	f.attempt("att-stale-unk", 0, "t", "unknown", 400, db.IsoIn(-400), db.IsoIn(-400))
@@ -150,6 +153,7 @@ func TestSweeperClearsAPIPendingForStaleUnknownAttempt(t *testing.T) {
 }
 
 func TestSweeperNeverTouchesASessionWithATurnInFlightBecauseOfAnOldUnknownAttempt(t *testing.T) {
+	t.Parallel()
 	f := newSweepFixture(t)
 	f.env.live = true
 	f.exec("UPDATE turns SET status='failed' WHERE id='t'")
@@ -176,6 +180,7 @@ func TestSweeperNeverTouchesASessionWithATurnInFlightBecauseOfAnOldUnknownAttemp
 }
 
 func TestAnOldUnknownAttemptDoesNotRewriteACheckpointWhenANewerAttemptExists(t *testing.T) {
+	t.Parallel()
 	f := newSweepFixture(t)
 	f.session(pendingCheckpoint, 7, "t", db.IsoIn(-900))
 	f.attempt("att-a", 1, "t", "unknown", 400, db.IsoIn(-3000), db.IsoIn(-3000))
@@ -191,6 +196,7 @@ func TestAnOldUnknownAttemptDoesNotRewriteACheckpointWhenANewerAttemptExists(t *
 }
 
 func TestSweeperSettlesEveryUnreturnedFunctionCallOfAStuckOpenAISession(t *testing.T) {
+	t.Parallel()
 	f := newSweepFixture(t)
 	f.exec("UPDATE bots SET kind='openai-api', model='gpt-6-luna' WHERE id='b'")
 	f.exec("UPDATE turns SET status='failed' WHERE id='t'")
@@ -258,6 +264,7 @@ func TestSweeperSettlesEveryUnreturnedFunctionCallOfAStuckOpenAISession(t *testi
 }
 
 func TestSweeperRemovesTheCursorAfterAbandonedSessionCommit(t *testing.T) {
+	t.Parallel()
 	f := newSweepFixture(t)
 	f.exec("UPDATE turns SET status='failed' WHERE id='t'")
 	f.session(pendingCheckpoint, 1, "t", db.Now())

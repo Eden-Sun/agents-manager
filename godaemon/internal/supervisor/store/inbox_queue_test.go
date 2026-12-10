@@ -41,6 +41,7 @@ func count(t *testing.T, f func() (int64, error)) int64 {
 }
 
 func TestPendingCountsOpenWorkAsWellAsUnhandledNews(t *testing.T) {
+	t.Parallel()
 	s := shadowStore(t, "")
 	ctx := context.Background()
 	mustGet(t, ctx, s)
@@ -81,6 +82,7 @@ func TestPendingCountsOpenWorkAsWellAsUnhandledNews(t *testing.T) {
 }
 
 func TestNotificationsAreRetriedABoundedNumberOfTimesAndNeverDropped(t *testing.T) {
+	t.Parallel()
 	s := shadowStore(t, "")
 	ctx := context.Background()
 	mustGet(t, ctx, s)
@@ -149,6 +151,7 @@ func TestNotificationsAreRetriedABoundedNumberOfTimesAndNeverDropped(t *testing.
 }
 
 func TestAPatrolClaimedEventThatRoutesToTheResponderIsThePatrolsWhenItRunsOutOfRetries(t *testing.T) {
+	t.Parallel()
 	s := shadowStore(t, "")
 	ctx := context.Background()
 	mustGet(t, ctx, s)
@@ -181,6 +184,7 @@ func TestAPatrolClaimedEventThatRoutesToTheResponderIsThePatrolsWhenItRunsOutOfR
 }
 
 func TestTheExhaustedProbeSamplesABoundedBatchButCountsThemAll(t *testing.T) {
+	t.Parallel()
 	s := shadowStore(t, "")
 	ctx := context.Background()
 	mustGet(t, ctx, s)
@@ -205,6 +209,7 @@ func TestTheExhaustedProbeSamplesABoundedBatchButCountsThemAll(t *testing.T) {
 }
 
 func TestDeferConflictCountsBusyRoundsAndKeepsTheFirstConflictTime(t *testing.T) {
+	t.Parallel()
 	s := shadowStore(t, "")
 	ctx := context.Background()
 	mustGet(t, ctx, s)
@@ -254,6 +259,7 @@ func TestDeferConflictCountsBusyRoundsAndKeepsTheFirstConflictTime(t *testing.T)
 }
 
 func TestGiveUpMovesOnlyADeliveredEventAndNotifiesInTheSameTransaction(t *testing.T) {
+	t.Parallel()
 	s := shadowStore(t, "")
 	ctx := context.Background()
 	mustGet(t, ctx, s)
@@ -293,6 +299,7 @@ func TestGiveUpMovesOnlyADeliveredEventAndNotifiesInTheSameTransaction(t *testin
 }
 
 func TestDeliveryCriticalAnywhereIsFalseOnAQuietStore(t *testing.T) {
+	t.Parallel()
 	s := shadowStore(t, "")
 	ctx := context.Background()
 	got, err := DeliveryCriticalAnywhere(ctx, s)
@@ -302,6 +309,7 @@ func TestDeliveryCriticalAnywhereIsFalseOnAQuietStore(t *testing.T) {
 }
 
 func TestTheInboxQueueSQLMatchesTheRustSourceVerbatim(t *testing.T) {
+	t.Parallel()
 	src, err := os.ReadFile("../../../../crates/am-supervisor/src/supervisor/store.rs")
 	if err != nil {
 		t.Fatal(err)

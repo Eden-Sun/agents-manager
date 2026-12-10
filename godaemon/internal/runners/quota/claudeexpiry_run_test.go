@@ -25,6 +25,7 @@ func runBatchScript(t *testing.T, script string) (string, string, error) {
 }
 
 func TestRustBatchPythonFailsWithAnIndentationError(t *testing.T) {
+	t.Parallel()
 	stdout, stderr, err := runBatchScript(t, rustBatchScriptBody(t))
 	if err != nil {
 		t.Fatalf("rust body: %v (the trailing exit 0 should keep it successful)", err)
@@ -35,6 +36,7 @@ func TestRustBatchPythonFailsWithAnIndentationError(t *testing.T) {
 }
 
 func TestBatchScriptRunsUnderPython3AndYieldsSetNoneAndKeep(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	setDir := filepath.Join(root, "set")
 	noneDir := filepath.Join(root, "none")

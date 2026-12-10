@@ -227,3 +227,22 @@ func agentStatusEvent(pane string, info *herdr.PaneInfo) (herdr.Event, bool) {
 	}
 	return herdr.Event{Event: "pane.agent_status_changed", Data: raw}, true
 }
+
+func (r *Registry) StopAll() {
+	r.mu.Lock()
+	tasks := make([]*task, 0, len(r.global)+len(r.watchers))
+	for key, t := range r.global {
+		tasks = append(tasks, t)
+		delete(r.global, key)
+	}
+	for _, t := range r.watchers {
+		tasks = append(tasks, t)
+	}
+	r.mu.Unlock()
+	for _, t := range tasks {
+		t.cancel()
+	}
+	for _, t := range tasks {
+		<-t.done
+	}
+}

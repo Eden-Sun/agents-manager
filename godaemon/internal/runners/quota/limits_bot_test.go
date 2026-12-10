@@ -61,6 +61,7 @@ func botsOf(t *testing.T, store *db.CoreStore) (db.Bot, db.Bot) {
 }
 
 func TestIdentityForRunPrefersTheRunThenTheBotAndTrimsBlanks(t *testing.T) {
+	t.Parallel()
 	bot := db.Bot{ID: "b1", Identity: sp(" co0 ")}
 	run := &db.Run{RuntimeIdentity: sp("co1 ")}
 	if got := IdentityForRun(bot, run); got == nil || *got != "co1" {
@@ -78,6 +79,7 @@ func TestIdentityForRunPrefersTheRunThenTheBotAndTrimsBlanks(t *testing.T) {
 }
 
 func TestBillingIdentityReadsTheActiveRun(t *testing.T) {
+	t.Parallel()
 	store, _ := testdb.ShadowStore(t, botSeed)
 	b1, b2 := botsOf(t, store)
 	err := store.Read(func(q db.CoreConn) error {
@@ -97,6 +99,7 @@ func TestBillingIdentityReadsTheActiveRun(t *testing.T) {
 }
 
 func TestNextResetIsTheSoonestFutureResetOfTheBotsOwnKey(t *testing.T) {
+	t.Parallel()
 	store, _ := testdb.ShadowStore(t, botSeed)
 	now := time.Date(2026, 12, 8, 10, 0, 0, 0, time.UTC)
 	at := func(h int) string { return now.Add(time.Duration(h) * time.Hour).Format("2006-01-02T15:04:05.000Z") }
@@ -127,6 +130,7 @@ func TestNextResetIsTheSoonestFutureResetOfTheBotsOwnKey(t *testing.T) {
 }
 
 func TestLimitClearedSinceAsksTheBotsOwnKey(t *testing.T) {
+	t.Parallel()
 	store, _ := testdb.ShadowStore(t, botSeed)
 	b1, _ := botsOf(t, store)
 	fc := &fakeCleared{hit: true}

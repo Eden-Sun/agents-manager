@@ -539,6 +539,7 @@ func TestRearmProgressRetriesUntilItCatchesUp(t *testing.T) {
 }
 
 func TestAZeroOrIncompleteRunnerFailsClosed(t *testing.T) {
+	t.Parallel()
 	var z *Runner
 	if err := z.ReconcileHost(context.Background(), "local"); !errors.Is(err, ErrNotReady) {
 		t.Fatal(err)

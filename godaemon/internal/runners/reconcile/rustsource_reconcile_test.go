@@ -6,6 +6,7 @@ import (
 )
 
 func TestReconcileRunnerMatchesTheRustSourcesVerbatim(t *testing.T) {
+	t.Parallel()
 	src := readRustSource(t, "../../../../daemon/src/runners/reconcile.rs")
 	for _, s := range []string{
 		`"` + sqlRunsSince + `"`,
