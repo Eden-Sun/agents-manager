@@ -171,7 +171,7 @@ func TestEveryLoopIsNamedOnceAndJoined(t *testing.T) {
 	stepRan := []string{}
 	c := shadowCore(t, func(o *options) { o.shadowRun = true })
 	c.recover = []step{
-		{order: 20, name: "second", run: func(context.Context) error { stepRan = append(stepRan, "second"); return errors.New("boom") }},
+		{order: 20, name: "second", run: func(context.Context) error { stepRan = append(stepRan, "second"); return nil }},
 		{order: 10, name: "first", run: func(context.Context) error { stepRan = append(stepRan, "first"); return nil }},
 	}
 	wait := func(name string) func(context.Context) {
@@ -184,9 +184,11 @@ func TestEveryLoopIsNamedOnceAndJoined(t *testing.T) {
 	if err := c.validate(); err != nil {
 		t.Fatal(err)
 	}
-	c.start(context.Background())
+	if err := c.start(context.Background()); err != nil {
+		t.Fatal(err)
+	}
 	if !reflect.DeepEqual(stepRan, []string{"first", "second"}) {
-		t.Fatalf("recovery steps must run by order and survive a failure, got %v", stepRan)
+		t.Fatalf("recovery steps must run by order, got %v", stepRan)
 	}
 	for range 2 {
 		select {

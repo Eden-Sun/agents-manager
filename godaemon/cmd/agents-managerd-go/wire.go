@@ -79,6 +79,8 @@ type core struct {
 	recover    []step
 	onShutdown []func()
 
+	loopsStarted bool
+
 	httpWait time.Duration
 	bgWait   time.Duration
 	log      *slog.Logger
@@ -418,26 +420,33 @@ func depsFields(v reflect.Value, path string) []string {
 	return problems
 }
 
-func (c *core) start(ctx context.Context) {
+func (c *core) start(ctx context.Context) error {
 	if !c.opts.shadowRun {
-		return
+		return nil
 	}
 	c.state.Startup.SetReady(false)
 	steps := slices.Clone(c.recover)
 	sort.SliceStable(steps, func(i, j int) bool { return steps[i].order < steps[j].order })
-	failed := false
+	var failed []string
 	for _, s := range steps {
 		if ctx.Err() != nil {
 			c.log.Warn("shadow-run 復原步驟", "order", s.order, "step", s.name, "result", "skipped_shutdown")
-			return
+			return ctx.Err()
 		}
 		began := time.Now()
 		if err := s.run(ctx); err != nil {
-			failed = true
+			failed = append(failed, s.name)
 			c.log.Warn("shadow-run 復原步驟", "order", s.order, "step", s.name, "result", "failed", "error", err, "elapsed", time.Since(began))
 			continue
 		}
 		c.log.Info("shadow-run 復原步驟", "order", s.order, "step", s.name, "result", "ok", "elapsed", time.Since(began))
+	}
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	if len(failed) > 0 {
+		c.log.Warn("shadow-run 啟動復原有步驟失敗，不啟動背景迴圈、結束程序", "failed", failed)
+		return fmt.Errorf("shadow-run 啟動復原失敗：%s", strings.Join(failed, ", "))
 	}
 	for _, l := range c.loops {
 		if l.restartable {
@@ -447,12 +456,10 @@ func (c *core) start(ctx context.Context) {
 		}
 		c.log.Info("shadow-run 背景迴圈", "loop", l.name, "restartable", l.restartable, "result", "started")
 	}
-	if failed || ctx.Err() != nil {
-		c.log.Warn("shadow-run 啟動復原有步驟失敗，維持未就緒（寫入路由回 503）")
-		return
-	}
+	c.loopsStarted = true
 	c.state.Startup.SetReady(true)
 	c.log.Info("shadow-run 就緒", "steps", len(steps), "loops", len(c.loops))
+	return nil
 }
 
 func (c *core) shutdown(srv *http.Server) []string {
@@ -469,7 +476,7 @@ func (c *core) shutdown(srv *http.Server) []string {
 	if len(left) > 0 {
 		c.log.Warn("關機：背景工作超過期限仍在跑，放棄等待", "wait", c.bgWait, "tasks", left)
 	}
-	if c.opts.shadowRun {
+	if c.loopsStarted {
 		for _, l := range c.loops {
 			result := "joined"
 			if slices.Contains(left, l.name) {
