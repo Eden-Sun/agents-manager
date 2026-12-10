@@ -101,3 +101,4 @@ crates/am-supervisor/src/supervisor/roles.rs	ack（responder 存在後巡檢不�
 crates/am-supervisor/src/supervisor/roles.rs	ack（已結案回 already_handled；找不到回 not_found）	store.TestAHandledEventIsAlreadyHandledForEveryRole	done	Go 補
 crates/am-supervisor/src/supervisor/roles.rs	owner_or_default（claimed_by → 事件角色 → patrol）	store.TestTheOwnerFallsBackFromClaimToEventRoleToPatrol	done	Go 補
 crates/am-supervisor/src/supervisor/roles.rs	list_for（all=true 含結案、新到舊；待辦舊到新）	store.TestListForAllIncludesHandledEventsNewestFirst	done	Go 補
+crates/am-supervisor/src/supervisor/setup.rs	write_file（AGM 目錄文字檔 0644，Mode::Exact）	responder.TestAGMTextFilesAreWrittenWithFixedMode0644	done	改 0600 驗紅

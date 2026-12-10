@@ -210,3 +210,17 @@ func TestResponderFilesAreReplacedNotTruncatedInPlace(t *testing.T) {
 		}
 	}
 }
+
+func TestAGMTextFilesAreWrittenWithFixedMode0644(t *testing.T) {
+	dir := t.TempDir()
+	in := DeployInput{Dir: dir, Port: 7788, DataDir: "/data", BotID: "patrol", Persona: "人設", CLI: []byte("#!/bin/sh\n")}
+	if _, err := DeployFiles(context.Background(), localfs.New(), in); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"CLAUDE.md", "persona.md", "runtime.json", "handoff.md"} {
+		st, err := os.Stat(filepath.Join(dir, name))
+		if err != nil || st.Mode().Perm() != 0o644 {
+			t.Fatalf("%s 照 Rust 固定 0644（am_base::atomic_file Mode::Exact）：%v %v", name, st.Mode(), err)
+		}
+	}
+}
