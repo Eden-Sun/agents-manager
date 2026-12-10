@@ -57,6 +57,10 @@ func (f *fakeEnv) WriteInbox(ctx context.Context, botID, stored string, data []b
 	return f.attach.WriteInbox(ctx, botID, stored, data)
 }
 
+func (f *fakeEnv) ListShareFiles(ctx context.Context, botID string, now uint64) ([]ShareFile, ListResult) {
+	return f.attach.ListShareFiles(ctx, botID, now)
+}
+
 func (f *fakeEnv) SendShareMessage(ctx context.Context, botID, composed, crid, token string) SendOutcome {
 	g, err := f.locks.LockBot(ctx, botID)
 	if err != nil {
@@ -102,6 +106,7 @@ type env struct {
 	srv    *httptest.Server
 	root   string
 	path   string
+	data   string
 }
 
 func newEnv(t *testing.T) *env {
@@ -110,11 +115,12 @@ func newEnv(t *testing.T) *env {
 	locks := appstate.NewBotLocks()
 	bus := eventbus.NewBus()
 	f := &fakeEnv{store: s, locks: locks}
-	f.attach = SiteAttachments{Store: s, Sites: siteEnv{admin.Store{DB: s}}}
+	data := t.TempDir()
+	f.attach = SiteAttachments{Store: s, Sites: siteEnv{admin.Store{DB: s}}, DataDir: data}
 	p := New(Deps{Store: s, Locks: locks, Bus: bus, Env: f})
 	srv := httptest.NewServer(p.Handler())
 	t.Cleanup(srv.Close)
-	return &env{t: t, store: s, fake: f, locks: locks, bus: bus, portal: p, srv: srv, root: t.TempDir(), path: path}
+	return &env{t: t, store: s, fake: f, locks: locks, bus: bus, portal: p, srv: srv, root: t.TempDir(), path: path, data: data}
 }
 
 func (e *env) exec(q string, args ...any) {
