@@ -174,7 +174,7 @@ func startBotRoute(ctx context.Context, rt *Runtime, r *http.Request) (map[strin
 	if err := refuseChildRestart(ctx, rt, id); err != nil {
 		return nil, err
 	}
-	return detach(ctx, func(bg context.Context) (map[string]any, error) {
+	return detach(ctx, id, func(bg context.Context) (map[string]any, error) {
 		woke, err := rt.Bots.WakeIdleSleep(bg, id, "使用者按了啟動")
 		if err != nil {
 			return nil, upMsg(err.Error())
@@ -279,7 +279,7 @@ func restartBotRoute(ctx context.Context, rt *Runtime, r *http.Request) (map[str
 		body["coalesced"] = true
 		return body, nil
 	}
-	return detach(ctx, func(bg context.Context) (map[string]any, error) {
+	return detach(ctx, id, func(bg context.Context) (map[string]any, error) {
 		runID, err := rt.Bots.RestartBotWith(bg, id, opts)
 		if err != nil {
 			finish(nil)
@@ -301,7 +301,7 @@ func stopBotRoute(ctx context.Context, rt *Runtime, r *http.Request) (map[string
 		return nil, err
 	}
 	id := r.PathValue("id")
-	out, err := detach(ctx, func(bg context.Context) (map[string]any, error) {
+	out, err := detach(ctx, id, func(bg context.Context) (map[string]any, error) {
 		had, err := rt.Bots.StopBot(bg, id)
 		if err != nil {
 			return nil, err

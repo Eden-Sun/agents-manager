@@ -104,6 +104,7 @@ LICENSE|-|-|@default
 .github/ISSUE_TEMPLATE/*|-|-|@default
 web/*|web|-|@default
 crates/am-base/src/bot_input.rs|daemon,go|@rust|@default
+crates/am-base/src/race_point.rs|daemon,go|@rust|@default
 crates/am-base/src/herdr_shim.rs|daemon,go|@rust|@default
 crates/am-base/src/bulk_restart.rs|daemon,go|@rust|@default
 crates/am-base/src/shim_refresh.rs|daemon,go|@rust|@default

@@ -12,6 +12,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/racepoint"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/supervisor/store"
 )
 
@@ -233,7 +234,15 @@ func botIDs(bots []db.Bot) []string {
 	return ids
 }
 
-func detach(ctx context.Context, work func(context.Context) (map[string]any, error)) (map[string]any, error) {
+const (
+	pointDeleteAfterIntent        racepoint.Point = "delete_after_intent"
+	pointDeleteBotAfterDecided    racepoint.Point = "delete_bot_after_decided"
+	pointDeleteProjectBeforeLock  racepoint.Point = "delete_project_before_lock"
+	pointDeleteProjectAfterCommit racepoint.Point = "delete_project_after_commit"
+	pointDetachDone               racepoint.Point = "detach_done"
+)
+
+func detach(ctx context.Context, key string, work func(context.Context) (map[string]any, error)) (map[string]any, error) {
 	type result struct {
 		out map[string]any
 		err error
@@ -243,9 +252,14 @@ func detach(ctx context.Context, work func(context.Context) (map[string]any, err
 	go func() {
 		out, err := work(bg)
 		done <- result{out, err}
+		racepoint.Hit(bg, pointDetachDone, key)
 	}()
-	res := <-done
-	return res.out, res.err
+	select {
+	case res := <-done:
+		return res.out, res.err
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
 }
 
 func softDeleteChild(ctx context.Context, rt *Runtime, botID string) error {
@@ -343,7 +357,7 @@ func deleteBot(ctx context.Context, rt *Runtime, id, requestedBy string) (map[st
 	}
 	slog.Warn("bot delete requested", "bot", bot.Name, "bot_id", id, "http", requestedBy)
 	release = false
-	return detach(ctx, func(bg context.Context) (map[string]any, error) {
+	return detach(ctx, id, func(bg context.Context) (map[string]any, error) {
 		defer locks.Unlock()
 		return finishBotDelete(bg, rt, *bot, host, children, snapshot, requestedBy, locks)
 	})
@@ -355,6 +369,7 @@ func finishBotDelete(ctx context.Context, rt *Runtime, bot db.Bot, host string, 
 	if err != nil {
 		return nil, err
 	}
+	racepoint.Hit(ctx, pointDeleteAfterIntent, id)
 	var decided error
 	if bot.ManagedBy == "child" {
 		if err := execSQL(ctx, rt.Store, deleteChildBotSQL, db.Now(), id); err != nil {
@@ -374,6 +389,7 @@ func finishBotDelete(ctx context.Context, rt *Runtime, bot db.Bot, host string, 
 	}
 	rt.Cleanup.ScheduleRetentionAfterDelete()
 	rt.Cleanup.SweepSchedules(&id)
+	racepoint.Hit(ctx, pointDeleteBotAfterDecided, id)
 	keys := []string{"bot:" + id}
 	for _, c := range children {
 		keys = append(keys, "bot:"+c.ID)
