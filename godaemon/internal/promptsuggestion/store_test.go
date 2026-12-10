@@ -357,3 +357,14 @@ func TestNoPaneOrNoScreenIsNotASuggestion(t *testing.T) {
 	has, ok = g.o.Observe(context.Background(), g.run())
 	eq(t, has || ok, false, "no screen")
 }
+
+func TestAnUnreadableStyledSweepChangesNothing(t *testing.T) {
+	t.Parallel()
+	f := newFx(t)
+	f.o.Store.Set("r", ptr("留著"))
+	f.o.ObserveSweep(context.Background(), f.run(), typedScreen("留著"), f.reader, "pane-s")
+	eq(t, f.reader.reads, 1, "styled read tried")
+	got, set := f.o.Store.Of("r")
+	eq(t, set && got == "留著", true, "讀不到不等於建議消失")
+	eq(t, f.ev.count(), 0, "nothing pushed")
+}
