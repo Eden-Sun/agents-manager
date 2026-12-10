@@ -365,6 +365,34 @@ func TestExplicitRetireThatCannotBeginItsTransactionIsStorageAndLeavesNoQuaranti
 	}
 }
 
+func TestExplicitRetireBlockedBySQLiteBusyDoesNotQuarantineLaterStarts(t *testing.T) {
+	t.Parallel()
+	nr := newNativeRig(t)
+	ctx := context.Background()
+	holder, err := nr.raw.Conn(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer holder.Close()
+	if _, err := holder.ExecContext(ctx, "BEGIN IMMEDIATE"); err != nil {
+		t.Fatal(err)
+	}
+	err = nr.native.ExplicitRetire(db.WithWriteTxBudget(ctx, 300*time.Millisecond), "r2-bot", r2Target)
+	if _, rerr := holder.ExecContext(ctx, "ROLLBACK"); rerr != nil {
+		t.Fatal(rerr)
+	}
+	if !errors.Is(err, RetireStorage) {
+		t.Fatalf("a busy database at BEGIN must be storage, got %v", err)
+	}
+	if nr.rt.ExplicitRetireQuarantined("r2-bot") || nr.sessions("r2-session") != 1 {
+		t.Fatal("nothing was written: no quarantine, session kept")
+	}
+	res, err := nr.native.Start(ctx, "r2-bot", StartMode{Fresh: &r2Target})
+	if err != nil || res.RunID == "" {
+		t.Fatalf("a start after the busy retire must not be refused as retire_quarantined: %+v %v", res, err)
+	}
+}
+
 func TestFreshReceiptEvidenceBoundIsEnforcedForExactTarget(t *testing.T) {
 	t.Parallel()
 	for _, history := range []int64{4095, 4096} {

@@ -56,6 +56,8 @@ var writeYield = 5 * time.Millisecond
 
 var ErrWriteTxBudget = errors.New("寫入交易超過時間上限")
 
+var ErrWriteTxBegin = errors.New("寫入交易開不起來")
+
 type writeTxBudgetKey struct{}
 
 func WithWriteTxBudget(ctx context.Context, d time.Duration) context.Context {
@@ -178,7 +180,7 @@ func commitWrite(ctx context.Context, db *sql.DB, fn func(*sql.Tx) error) error 
 	select {
 	case lane.sem <- struct{}{}:
 	case <-ctx.Done():
-		return ctx.Err()
+		return fmt.Errorf("%w: %w", ErrWriteTxBegin, ctx.Err())
 	}
 	defer func() { <-lane.sem }()
 	if wait := time.Until(lane.nextAt); wait > 0 {
@@ -187,7 +189,7 @@ func commitWrite(ctx context.Context, db *sql.DB, fn func(*sql.Tx) error) error 
 		case <-t.C:
 		case <-ctx.Done():
 			t.Stop()
-			return ctx.Err()
+			return fmt.Errorf("%w: %w", ErrWriteTxBegin, ctx.Err())
 		}
 	}
 	defer func() { lane.nextAt = time.Now().Add(writeYield) }()
@@ -196,7 +198,7 @@ func commitWrite(ctx context.Context, db *sql.DB, fn func(*sql.Tx) error) error 
 	defer cancel()
 	tx, err := db.BeginTx(txctx, nil)
 	if err != nil {
-		return budgetErr(ctx, txctx, err)
+		return fmt.Errorf("%w: %w", ErrWriteTxBegin, budgetErr(ctx, txctx, err))
 	}
 	defer func() { _ = tx.Rollback() }()
 	if err := fn(tx); err != nil {
