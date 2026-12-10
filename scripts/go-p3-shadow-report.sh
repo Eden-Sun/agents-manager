@@ -5,9 +5,8 @@ usage() {
     cat >&2 <<'EOF'
 用法：scripts/go-p3-shadow-report.sh [--ref <git ref>] [--out-dir <目錄>] [--keep]
   產生 go-p3 影子驗收報告（P3-6c）：reports/go-p3-shadow-report.md 與 .json。
-  不帶 --ref：在臨時 worktree 從 origin/main 合起整合樹：W0（AM_P3_REPORT_W0，預設 origin/go/2517）
-    → 所有動到 godaemon/cmd/agents-managerd-go/wire_*.go 且尚未進 main 的 origin/go/* 分支
-    → AM_P3_REPORT_EXTRA（預設 origin/go/2505 origin/go/2528）。
+  不帶 --ref：在臨時 worktree 以 origin/main 為基底，合入合流佇列（AM_P3_REPORT_QUEUE，順序照 issue #2517）
+    中還沒進 main 的下 AM_P3_REPORT_DEPTH 張（預設 1），再合 AM_P3_REPORT_EXTRA（預設 origin/go/2505 origin/go/2528）。
     3g supervisor 六場景另在 AM_P3_REPORT_SUPERVISOR_REF（預設 origin/go/2506）自己的樹跑（它的基底與 main 的 store 重複宣告，合不進整合樹）。
     衝突只在非 Go 檔（文件、tsv）時以 union 自動解；動到 Go 檔的衝突整條略過並列出衝突檔。
   帶 --ref：直接用那個 ref，不合併。
@@ -80,13 +79,30 @@ union_resolve() {
     done
 }
 
-discover_wire_branches() {
-    local b
-    git for-each-ref --format='%(refname:short)' 'refs/remotes/origin/go/' | sort -V | while read -r b; do
-        git merge-base --is-ancestor "$b" origin/main 2>/dev/null && continue
-        git diff --name-only "origin/main...$b" -- godaemon/cmd/agents-managerd-go 2>/dev/null |
-            grep -q '/wire_' && echo "$b"
+DEFAULT_QUEUE="2517:W0 2526:W8 2518:W1A 2519:W1B 2530:W1E 2535:W9 2523:W4 2520:W1C 2529:W1D 2525:W6 2537:- 2527:W7 2521:W2 2522:W3 2524:W5"
+
+queue_status() {
+    local depth=${AM_P3_REPORT_DEPTH:-1} item n label b status taken=0
+    for item in ${AM_P3_REPORT_QUEUE:-$DEFAULT_QUEUE}; do
+        n=${item%%:*} label=${item#*:}
+        [ "$label" = "$item" ] && label=-
+        b="origin/go/$n"
+        if ! git rev-parse -q --verify "$b" >/dev/null; then
+            status=missing
+        elif git merge-base --is-ancestor "$b" origin/main; then
+            status=in_main
+        elif [ "$taken" -lt "$depth" ]; then
+            status=next
+            taken=$((taken + 1))
+        else
+            status=waiting
+        fi
+        printf '%s\t%s\t%s\t%s\n' "$b" "$n" "$label" "$status"
     done
+}
+
+queue_json() {
+    queue_status | jq -Rn '[inputs | split("\t") | {branch: .[0], ticket: ("#" + .[1]), wire: .[2], status: .[3]}]'
 }
 
 gate_and_render() {
@@ -141,11 +157,12 @@ assemble_tree() {
     local -A skip=()
     local b
     for b in "$@"; do skip[$b]=1; done
-    local w0=${AM_P3_REPORT_W0:-origin/go/2517}
-    local extra=${AM_P3_REPORT_EXTRA:-origin/go/2505 origin/go/2528}
-    local -a order=("$w0")
-    while read -r b; do [ -n "$b" ] && order+=("$b"); done < <(discover_wire_branches)
-    for b in $extra; do order+=("$b"); done
+    local extra=${AM_P3_REPORT_EXTRA-origin/go/2505 origin/go/2528}
+    local -a order=()
+    while IFS=$'\t' read -r b _ _ st; do [ "$st" = next ] && order+=("$b"); done < <(queue_status)
+    for b in $extra; do
+        git merge-base --is-ancestor "$b" origin/main 2>/dev/null || order+=("$b")
+    done
     local -A seen=()
     for b in "${order[@]}"; do
         [ -n "${seen[$b]:-}" ] && continue
@@ -188,7 +205,7 @@ prepare_tree() {
 }
 
 build_breakers() {
-    local int=$1 log=$2 w0=${AM_P3_REPORT_W0:-origin/go/2517}
+    local int=$1 log=$2
     local -a pkgs=() dirs=()
     mapfile -t pkgs < <(jq -r 'select(.Action == "build-output") | .Output' "$log" | grep -oE '^[[:space:]]*[A-Za-z0-9_./-]+\.go:[0-9]+' | sed -E 's/^[[:space:]]*//; s/:[0-9]+$//; s#/[^/]*$##' | sort -u)
     [ "${#pkgs[@]}" -gt 0 ] || return 0
@@ -199,9 +216,13 @@ build_breakers() {
             cat "$int/godaemon/$p"/*.go 2>/dev/null | grep -oE '"github\.com/[^/"]+/[^/"]+/godaemon/[^"]+"' | sed -E 's#^"github\.com/[^/]+/[^/]+/godaemon/##; s#"$##' | sort -u)
     done
     jq -r '.[] | select(.status == "merged" or .status == "merged_union") | .branch' <<<"$MERGES" | while read -r b; do
-        [ "$b" = "$w0" ] && continue
         [ -n "$(git diff --name-only "origin/main...$b" -- "${dirs[@]}" | grep -E '\.go$' | grep -v '_test\.go$')" ] && echo "$b" || true
     done
+}
+
+soak_input() {
+    local f=${AM_P3_SOAK_REPORT:-$1/go-p3-soak.json}
+    if [ -f "$f" ]; then jq -c . "$f"; else echo null; fi
 }
 
 main() {
@@ -304,14 +325,16 @@ main() {
 
     local ports_tsv events_tsv
     ports_tsv=$(parse_go_map "$cmd/wire_ports.go" pendingPorts | tsv_to_object)
-    events_tsv=$(parse_go_map "$cmd/wire_events.go" pendingEventInputs | tsv_to_object)
+    events_tsv=null
+    grep -qs '^var pendingEventInputs = ' "$cmd/wire_events.go" && events_tsv=$(parse_go_map "$cmd/wire_events.go" pendingEventInputs | tsv_to_object)
 
     local report="$work/report.json"
     jq -n \
         --arg generated "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
         --arg ref "$base_ref" --arg mode "$([ -n "$ref" ] && echo ref || echo integration)" \
         --arg main_sha "$(git rev-parse --short origin/main)" \
-        --argjson merges "$MERGES" --argjson first_errors "$first_errors" \
+        --argjson merges "$MERGES" --argjson first_errors "$first_errors" --argjson queue "$(queue_json)" \
+        --argjson soak "$(soak_input "$out_dir")" \
         --argjson has_core "$HAS_CORE" --argjson has_scenarios "$HAS_SCENARIOS" --argjson has_sup "$has_supervisor_shadow" \
         --argjson go_rc "$go_rc" \
         --argjson ports "$ports_tsv" --argjson events "$events_tsv" \

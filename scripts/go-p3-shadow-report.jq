@@ -1,7 +1,7 @@
 def cell: tostring | gsub("\\|"; "\\|") | gsub("\n"; " ");
 def row($xs): "| " + ($xs | map(cell) | join(" | ")) + " |";
 def table($head; $rows): ([row($head), row($head | map("---"))] + ($rows | map(row(.)))) | join("\n");
-def mark: if . == "通過" then "✅ 通過" elif . == "待簽核" then "🟡 待簽核" else "❌ " + . end;
+def mark: if . == "通過" then "✅ 通過" elif . == "待簽核" then "🟡 待簽核" elif . == "未量測" then "⚪ 未量測" else "❌ " + . end;
 
 [
   "# go-p3 影子驗收報告（P3-6c）",
@@ -21,6 +21,12 @@ def mark: if . == "通過" then "✅ 通過" elif . == "待簽核" then "🟡 �
   table(["項目", "狀態", "說明"]; .readiness | map([.item, (.status | mark), .detail])),
   "",
   (if (.missing_branches | length) == 0 then empty else "⚠️ 整合樹缺 \(.missing_branches | length) 條分支（\(.missing_branches | join("、"))），上表與下文的接線數字不含它們；「通過」可能只是那些分支的缺口沒被量到。\n" end),
+  "## 合流佇列（issue #2517）",
+  "",
+  table(["分支", "單號", "接線", "狀態"]; .queue | map([.branch, .ticket, .wire, .status])),
+  "",
+  "`next` 才合進整合樹；`in_main` 已在 main；`waiting` 排在後面，數字不含。",
+  "",
   "## 整合樹",
   "",
   (if (.merges | length) == 0 then "直接使用 `\(.ref)`，未合併其他分支。"
@@ -68,6 +74,8 @@ def mark: if . == "通過" then "✅ 通過" elif . == "待簽核" then "🟡 �
   "",
   (.matrix.notes | map("- " + .) | join("\n")),
   "",
+  (if .matrix.scope == "pass" and .matrix.ws == "pass" then empty else
+    "產法（要排時間跑，會建 Rust 測試二進位）：\n\n" + (.matrix.how_to_run | to_entries | map("\(.key + 1). `\(.value)`") | join("\n")) + "\n" end),
   "## (4) 6b 影子回放",
   "",
   "來源 \(.shadow.source)" + (if .shadow.source == "none" then "（沒有 AM_P3_SHADOW_REPORT，也沒有 AM_P3_SHADOW_BUNDLES：無錄製）" else "" end)
@@ -95,5 +103,17 @@ def mark: if . == "通過" then "✅ 通過" elif . == "待簽核" then "🟡 �
   table(["knownLoops 負責單", "數量"]; .startup.known_loops_by_owner | map([.owner, .count])),
   "",
   "復原步驟 \(.startup.recover_steps | length)：\(.startup.recover_steps | map("\(.order) \(.name)") | join("、") | if . == "" then "無" else . end)。",
+  ""
+,
+  "## (8) 1 小時隔離壓測（Gate 2 第 3 項）",
+  "",
+  (if .soak == null then "尚無產出。`scripts/go-p3-soak.sh` 跑完會寫 `reports/go-p3-soak.json`，重跑本報告就會帶進來。" else
+    ("時長 \(.soak.duration_seconds / 60 | floor) 分（暖機 \(.soak.warmup_seconds / 60 | floor) 分不計）；錄製 \(.soak.fixtures | join("、") | if . == "" then "無" else . end)，每輪重放 \(.soak.replay_requests_per_cycle) 個請求、跑了 \(.soak.replay_cycles) 輪；並發讀取路由 \(.soak.read_routes) 條；總請求 \(.soak.requests)（轉給假 Rust 上游 \(.soak.upstream_calls // 0)），狀態碼 \(.soak.statuses | to_entries | map("\(.key)×\(.value)") | join("、"))；關機 \(.soak.shutdown_seconds * 10 | round / 10) 秒。"
+     + (if (.soak.run_error // "") != "" then "\n\ndaemon 結束錯誤：\(.soak.run_error)" else "" end)
+     + "\n\n" + table(["檢查", "數值", "門檻", "結果", "規則"]; .soak.checks | map([.name, "\(.value * 100 | round / 100) \(.unit)", "\(.limit * 100 | round / 100) \(.unit)", (if .pass then "✅" else "❌" end), .rule]))
+     + "\n\n時間序列（抽樣）：\n\n" + table(["秒", "goroutine", "RSS MiB", "heap MiB", "fd", "DB MiB", "請求", "錯誤", "卡住"];
+        (.soak.samples | (length / 12 | ceil | if . < 1 then 1 else . end) as $step | to_entries | map(select(.key % $step == 0)) | map(.value)
+         | map([(.t | round), .goroutines, (.rss / 1048576 | round), (.heap_inuse / 1048576 | round), .fds, (.db_bytes / 1048576 * 10 | round / 10), .requests, .errors, .stalls]))))
+     + (if (.soak.error_samples | length) > 0 then "\n\n錯誤樣本：\n\n" + (.soak.error_samples | map("- " + .) | join("\n")) else "" end) end),
   ""
 ] | join("\n")
