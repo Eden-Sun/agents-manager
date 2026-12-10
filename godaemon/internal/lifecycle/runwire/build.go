@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/blockedreason"
 	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
@@ -63,6 +64,7 @@ type Run struct {
 	DefaultConnected *DefaultConnected
 	Overlay          RunOverlay
 	Inbox            InboxPusher
+	Blocked          *blockedreason.Tracker
 }
 
 func Build(b *Base, opts Options) (*Run, error) {
@@ -82,6 +84,10 @@ func Build(b *Base, opts Options) (*Run, error) {
 		DefaultConnected: &DefaultConnected{},
 		Overlay:          RunOverlay{B: b},
 		Inbox:            InboxPusher{B: b},
+		Blocked:          b.BlockedReasons(),
+	}
+	if b.Peers.BlockedReason == nil {
+		b.Peers.BlockedReason = r.Blocked.JSON
 	}
 	var err error
 	if r.Stop, err = stop.New(stop.Deps{

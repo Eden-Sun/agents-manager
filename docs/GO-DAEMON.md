@@ -2139,4 +2139,5 @@ redactguard：含檔案內容或檔名的型別（`RFSFrame`、`PrivateFile`、`
 - `internal/lifecycle/clihooks`：本機 codex／grok／agy hook 安裝、對齊與開機修復（Rust `codex_hook`、`codex_kill_guard`、`grok_hook`、`agy_hook`、`trust::update_file`）。每一次讀寫都經 `ports.LocalFS`：shadow 模式下 W0 的 `shadowFS` 只准寫 shadow 目錄，家目錄（`~/.codex`、`~/.grok`、`~/.gemini`）的寫入一律被擋下、只記 warn。純合併與 kill 守門狀態在 `internal/agy`、`internal/codexhook`。
 - runwire 的 `SetupCodexHooks`／`SetupCLIHooks` 本機方法改用它；遠端 codex／agy 安裝與遠端 kill guard 腳本仍回 `ErrNotPorted`。復原步驟 160 `grok_agy_hook_heal` 已登記；步驟 150 shim refresh 因 shim 內容尚無 Go 版不登記。
 - `internal/attachsweep`：Rust `attach::reconcile_orphans`（復原步驟 170 `attach_reconcile_orphans`）與 `sweep_unreferenced`（`attach-sweep` 迴圈，開機一次、之後每 6 小時）。本機刪檔走 `ports.LocalFS.Remove`、遠端走 `HostExecPort`：shadow 模式下兩者都被擋，列只在 shadow DB 轉成 failed，真的附件檔不動。
+- `internal/lifecycle/blockedreason`：Rust `blocked_reason`（claude 權限選單與 codex 非同步提問的記憶體 episode，`run.blocked_reason` 投影）。接成 `events.in.BlockedReasons` 與 `Peers.BlockedReason`；codex migration、dangerous_rm、session_paused、agy busy 的來源（`Sources`）由各自的負責單接上，未接時那幾類原因不出現。
 - 對照表：`reports/go-p3-2549-test-mapping.tsv`。

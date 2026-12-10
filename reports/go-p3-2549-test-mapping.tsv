@@ -94,3 +94,9 @@ crates/am-base/src/attach.daemon-tests-tests.rs	one_unreachable_host_is_tried_on
 crates/am-base/src/attach.daemon-tests-tests.rs	a_row_whose_host_is_no_longer_configured_is_cleaned_at_once	done	TestARowWhoseHostIsNoLongerConfiguredIsCleanedAtOnce	
 crates/am-base/src/attach.rs	remote_attachment_remove_script／sweep SQL	done	TestRemoteRemoveScriptRefusesSymlinkedDirs、TestSQLMatchesTheRustSourceVerbatim	
 crates/am-base/src/attach.rs	spawn_sweep 迴圈、復原步驟 170	wired	TestLoopsAndRecoverySteps、TestLifecycleRunRegistersItsLoopAndRecoveryStep、TestShadowModeAttachmentCleanupNeverDeletesRealFiles	shadow 模式本機刪檔被 shadowFS 擋、遠端 HostExec 拒絕，列保留在 shadow DB
+crates/am-lifecycle/src/blocked_reason.rs	observe（claude 權限選單，只在變動時推 bot_status）	adapted	TestObserveRecordsAClaudePermissionPromptAndEmitsOnlyOnChange、TestObserveOnlyLooksAtClaudeAndNeverClearsWhenTheScreenIsUnreadable	Rust 無單元測試；照原始碼行為補
+crates/am-lifecycle/src/blocked_reason.rs	of 的優先順序／json	adapted	TestOfFollowsTheRustPriorityOrder	codex migration、dangerous_rm、session_paused、agy busy 的來源由各負責單接上 Sources（目前 nil）
+crates/am-lifecycle/src/blocked_reason.rs	set_codex_async／retain_runs／forget	adapted	TestSetCodexAsyncReportsChangesAndRetainDropsEndedRuns	
+crates/am-lifecycle/src/blocked_reason.rs	code／text 字串	done	TestTextsMatchTheRustSource	
+daemon/src/lifecycle_tests/agy_tests.rs	blocked_reason::of（agy 對話框）	not-ported		agy 來源屬 hookproc（W1C #2520），其 BlockedReasonOf 已有測試；Sources.AgyLabel 待接
+crates/am-lifecycle/src/blocked_reason.rs	events.in.BlockedReasons、run.blocked_reason 投影	wired	TestBlockedReasonsFeedTheRunOverlay	

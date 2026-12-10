@@ -107,6 +107,7 @@ daemon/src/lifecycle_tests/agy_tests.rs|daemon,go|@rust|@default
 daemon/src/lifecycle_tests/grok_hook.rs|daemon,go|@rust|@default
 crates/am-base/src/attach.rs|daemon,go|@rust|@default
 crates/am-base/src/attach.daemon-tests-tests.rs|daemon,go|@rust|@default
+crates/am-lifecycle/src/blocked_reason.rs|daemon,go|@rust|@default
 crates/am-base/src/cargo_shim.rs|daemon,go|@rust|@default
 crates/am-base/src/kill_shim.rs|daemon,go|@rust|@default
 crates/am-lifecycle/src/lifecycle/agy_busy.rs|daemon,go|@rust|@default

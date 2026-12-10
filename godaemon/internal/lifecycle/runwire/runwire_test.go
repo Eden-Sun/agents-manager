@@ -449,3 +449,20 @@ func TestDefaultConnectedIsSharedWithTheSyncDeps(t *testing.T) {
 		t.Error("SetDefaultConnected 沒寫到同一顆旗標")
 	}
 }
+
+func TestBlockedReasonsFeedTheRunOverlay(t *testing.T) {
+	e := newEnv(t)
+	r := build(t, e)
+	if r.Blocked == nil || e.b.Peers.BlockedReason == nil {
+		t.Fatal("blocked reason tracker 沒接上")
+	}
+	q := "Which DB?"
+	r.Blocked.SetCodexAsync("r1", &q)
+	got, _ := r.Overlay.BlockedReason("r1").(map[string]any)
+	if got["code"] != "codex_async_question" || got["text"] != q {
+		t.Fatalf("overlay = %v", got)
+	}
+	if kind, ok := e.b.botKind(e.ctx, "nope"); ok || kind != "" {
+		t.Fatal("不存在的 bot 有 kind")
+	}
+}

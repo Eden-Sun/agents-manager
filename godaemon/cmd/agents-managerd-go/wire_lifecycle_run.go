@@ -96,6 +96,7 @@ func wireLifecycleRun(c *core) error {
 	c.events.in.Exits = runExits{c}
 	c.events.in.DefaultConnected = run.SetDefaultConnected
 	c.events.in.SyncDefault = run.SyncDefault
+	c.events.in.BlockedReasons = run.Blocked
 	return nil
 }
 
