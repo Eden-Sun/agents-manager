@@ -574,8 +574,7 @@ func (h *HostPass) syncPaneModel(ctx context.Context, host string, c passClient,
 	if wantIdentity {
 		var pid *int64
 		if cli != nil {
-			p := cli.PID
-			pid = &p
+			pid = cli.PID
 		}
 		h.deps.Models.SyncChildIdentity(ctx, host, bot, agent.PaneID, pid)
 	}

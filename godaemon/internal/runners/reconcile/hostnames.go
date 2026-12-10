@@ -132,7 +132,7 @@ func kindFromArgv(argv []string) (string, bool) {
 	return knownKind(&exe)
 }
 
-func argvOf(p ports.HerdrProcessInfo) []string { return strings.Fields(p.Command) }
+func argvOf(p ports.HerdrProcessInfo) []string { return strings.Fields(p.Command()) }
 
 func trimmedPtr(p *string) string {
 	if p == nil {
