@@ -1,0 +1,2 @@
+rust_file	rust_test	status	go_test	note
+daemon/src/runners/default_session.rs	（spawn_poller 無專屬測試）	new	TestDefaultSessionPollerWaitsAnIntervalBeforeEverySync、TestDefaultSessionPollerStopsWithoutSyncingWhenAlreadyCancelled、TestDefaultSessionPollLogsAFailureOnceUntilItChanges、TestDefaultSessionPollerMatchesRustSource	迴圈 default-session-poller：lcaux.NewDefaultSessionPoller(clock, deps).Run；先睡 8 秒再 sync、同一錯誤只 warn 一次、session 不在只記 debug
