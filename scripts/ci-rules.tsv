@@ -76,6 +76,8 @@ daemon/src/preview/*|daemon,go|@rust|@default
 daemon/src/preview_proxy*.rs|daemon,go|@rust|@default
 daemon/src/state.rs|daemon,go|@rust|@default
 daemon/src/send_now_capability.rs|daemon,go|@rust|@default
+daemon/src/herdr_recovery.rs|daemon,go|@rust|@default
+daemon/src/herdr_upgrade.rs|daemon,go|@rust|@default
 daemon/*|daemon|@rust|@default
 AGENTS.md|ops|-|scripts/lint_scope_test.sh
 crates/*.md|daemon|@rust|@default

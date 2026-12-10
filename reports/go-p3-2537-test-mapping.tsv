@@ -14,3 +14,9 @@ daemon/src/state.rs	（emit_bot_status 無專屬測試）	new	TestAMissingBotEmi
 daemon/src/state.rs	（bot_connected_on 無專屬測試）	new	TestConnectedFollowsTheBotsSession	
 daemon/src/send_now_capability.rs	（無專屬測試）	new	TestSendNowSupportedFollowsTheGate	
 daemon/src/state.rs	（SQL 與來源守門）	new	TestSQLIsVerbatim、TestProjectionMatchesRustSource	
+daemon/src/herdr_recovery.rs	recovery_backoff_is_bounded_and_resets_after_the_window	done	TestRecoveryBackoffIsBoundedAndResetsAfterTheWindow	
+daemon/src/herdr_recovery.rs	full_pane_loss_resumes_only_the_parent_and_notifies_the_browser_and_agm	partial	TestFullPaneLossResumesOnlyTheParentAndNotifiesTheBrowserAndAGM	報告、ops_alert 列與 payload、兩個事件的斷言全有；「agent.start 只一次、args 前兩個是 resume＋原 session」屬 restart_bot_with 內部，Go 在 Restarter 介面之後，這裡只斷言只對頂層 bot 呼叫一次——W8／W1A 接上 start.Service 後補端到端
+daemon/src/herdr_recovery.rs	a_restarted_herdr_with_restored_empty_panes_resumes_and_closes_the_old_shell	partial	TestARestartedHerdrWithRestoredEmptyPanesResumes	佔用中的 pane 不算證據、空殼 pane 才接回、只接回一次都有；「restart 關掉舊空殼 pane」與「之後 reconcile 保留新 run」屬 lifecycle／reconcile，接線後補
+daemon/src/herdr_recovery.rs	（無專屬測試的分支）	new	TestMaintenanceOwnsTheReconnect、TestNoEvidenceOfAFullRestartReturnsNothing、TestOnlyChildrenLostReportsWithoutAnAttempt、TestTheCircuitOpensAfterThreeAttempts、TestChangesDuringTheBackoffSkipTheAttempt、TestAFailedRestartIsReportedAndTheRestContinue	limited、五種 skipped、failed、None 的各條路徑
+daemon/src/herdr_upgrade.rs	（affected 無專屬測試；herdr_upgrade 其餘未移植）	new	TestAffectedFollowsTheUpgradePlan	只移植 affected（復原需要的計畫）
+daemon/src/herdr_recovery.rs	（SQL 與文字守門）	new	TestSQLAndTextAreVerbatim	
