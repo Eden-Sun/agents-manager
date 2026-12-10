@@ -217,3 +217,7 @@ func asciiLower(s string) string {
 func OriginOK(host string, origins []string, allowLAN bool, extra []string) bool {
 	return originOK(host, origins, allowLAN, extra)
 }
+
+func IsExternal(r *http.Request) bool {
+	return external(r)
+}
