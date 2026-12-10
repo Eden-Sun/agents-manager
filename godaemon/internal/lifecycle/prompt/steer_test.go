@@ -20,7 +20,7 @@ type steerFakes struct {
 	insertErr error
 }
 
-func (f *steerFakes) SteerDelivery(_ context.Context, guard ports.BotLockGuard, _ Client, _ db.Run, bot db.Bot, text string, _ delivery.Plan) (delivery.Delivered, error) {
+func (f *steerFakes) SteerDelivery(_ context.Context, guard ports.BotLockGuard, _ queue.RunClient, _ db.Run, bot db.Bot, text string, _ queue.Plan) (queue.Delivered, error) {
 	if guard == nil || !guard.Held() || string(guard.BotID()) != bot.ID {
 		return delivery.Delivered{}, queue.ErrBotLockNotHeld
 	}

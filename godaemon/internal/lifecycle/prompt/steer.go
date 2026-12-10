@@ -33,7 +33,7 @@ const (
 )
 
 type ClaudeSteerDelivery interface {
-	SteerDelivery(ctx context.Context, guard ports.BotLockGuard, c Client, run db.Run, bot db.Bot, text string, plan delivery.Plan) (delivery.Delivered, error)
+	SteerDelivery(ctx context.Context, guard ports.BotLockGuard, c queue.RunClient, run db.Run, bot db.Bot, text string, plan queue.Plan) (queue.Delivered, error)
 }
 
 type SupplementWriter interface {

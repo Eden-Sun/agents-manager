@@ -29,6 +29,12 @@ const (
 	sendNowCommitMsg    = "送出鍵已經生效了，但回合的狀態還沒寫成；daemon 會自己補上，用同一個 client_request_id 重送會拿到這一則、不會再打一次。"
 )
 
+var (
+	_ SendNowDeliver      = queue.SendNow{}
+	_ ClaudeSteerDelivery = queue.SendNow{}
+	_ InterruptSettle     = (*stop.Service)(nil)
+)
+
 func relayAllowedParamsSQL() string {
 	return "(SELECT " + turnctl.RelayAllowedSQL("ra.f", "ra.t", "ra.a") + " FROM (SELECT ? AS f, ? AS t, ? AS a) ra)"
 }
@@ -142,7 +148,7 @@ type DeliveryExec interface {
 }
 
 type SendNowDeliver interface {
-	Deliver(ctx context.Context, guard ports.BotLockGuard, c Client, run db.Run, bot db.Bot, text string, plan delivery.Plan, interrupted db.Turn, newTurn ports.TurnID) (queue.SendNowOutcome, error)
+	Deliver(ctx context.Context, guard ports.BotLockGuard, c queue.RunClient, run db.Run, bot db.Bot, text string, plan queue.Plan, interrupted db.Turn, newTurn ports.TurnID) (queue.SendNowOutcome, error)
 }
 
 type Watchers interface {
