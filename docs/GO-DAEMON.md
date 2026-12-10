@@ -2267,3 +2267,23 @@ redactguard：含檔案內容或檔名的型別（`RFSFrame`、`PrivateFile`、`
 ### 未接線
 
 - portal（#2495）的檔案送出端還沒有呼叫 `EmbedLocal`／`EmbedRemote`（Rust `embed_photos`／`svg_response`）；`Deps.SvgCheck` 由組裝端以 `svgcheck.New(env, tracker).SpawnCheck` 接上。`RemindBot`（以 daemon 名義送後台訊息）由組裝端提供。
+
+## P3 runners B 組：獨立背景迴圈（#2552）
+
+都是領域套件，不碰 composition root；W2（#2521）接線時用 `SpawnRestartable` 登記。對外副作用只走 `ports`（`HostExecPort`、`LocalFS`、`Clock`、`BotLock`）與 `db.CoreStore`，影子模式由 port 的實作擋。逐條對照在 `reports/go-p3-2552-test-mapping.tsv`。
+
+| 套件 | Rust | 節奏（第一拍＝先睡一個間隔，可取消） |
+| --- | --- | --- |
+| `lifecycle/lcaux.DefaultSessionPoller` | `runners/default_session.rs` | 8 秒；session 不在只記 debug，同一個錯誤只 warn 一次 |
+| `runners/bgstuck` | `runners/background_stuck.rs` | 60 秒；每段背景工作只通知一次 |
+| `runners/remotepurge` | `remote_purge.rs`（base＋runner） | 5 分鐘掃連著的遠端主機（每台各自一個 goroutine）；`SpawnSweep` 是主機連上那一刻的掃描（不看退避，關機後不開） |
+| `runners/remotetrash` | `remote_trash.rs`（base＋runner） | 沒有自己的迴圈，由 remote-purge 每輪先呼叫 `GCHost`；`RestoreFor` 給還原 API |
+| `runners/buildslots` | `runners/build_scheduler.rs`、`build_counts.rs` | sweeper 30 秒、推播 5 秒（有人聽 WS 且摘要有變才推） |
+| `runners/pretranslate` | `message_pretranslate.rs` | 訂閱事件，不是定時；同時最多 2 則，失敗後冷卻 120 秒，關機時等在飛的結束 |
+| `github` | `github.rs` | 偵測由 `HostScan` 觸發；issues 快取 120 秒 |
+| `resetsnooze` | `reset_offer_snooze.rs` | 無迴圈 |
+| `ledger`（`RedirectToDeputyInTx`、digest） | `ledger.rs` | 無迴圈 |
+
+- `remotetrash` 的四段遠端腳本（`guard`／`restore`／`ids`／`gc`）以 `*.sh.tmpl` 內嵌，內容就是 Rust `format!` 字面值（`{{`、`}}`、`{name}` 寫法相同），`TestScriptsAreVerbatim` 逐字比對 `crates/am-base/src/remote_trash.rs`；改 Rust 腳本要同步這四個檔。逾時：還原 10 秒，其餘 30 秒。
+- 補還原的退避（`remote_restore_backoff`）：第一次失敗等 5 分鐘、之後加倍、上限 6 小時；滿 12 次停止自動重試並發一則 `ops_alert`（`remote_restore_gave_up`，同一台同一顆只一則）。
+- 尚未接上、需要別張票的部分：`buildslots.Pusher` 的 `Snapshot`（`/api/build-slots` 本體與 `[build]` 設定未移植）、`pretranslate.Translator`（#2469）、github issues／submodules 的 HTTP 路由、還原 API 呼叫 `RestoreFor`。

@@ -245,3 +245,18 @@ func (s *Sweeper) Run(ctx context.Context) {
 		s.SweepConnectedHosts(ctx)
 	}
 }
+
+const sweepTaskName = "remote purge sweep"
+
+type Spawner interface {
+	SpawnNamed(name string, run func(ctx context.Context))
+}
+
+func (s *Sweeper) SpawnSweep(ctx context.Context, spawn Spawner, host ports.HostID) {
+	if ctx.Err() != nil {
+		return
+	}
+	spawn.SpawnNamed(sweepTaskName, func(ctx context.Context) {
+		s.Sweep(ctx, host)
+	})
+}
