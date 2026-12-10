@@ -217,3 +217,10 @@ func decodeBodyWith(r *http.Request, v any, opts serdejson.UnmarshalOptions) err
 func rejectData(message string) *bodyRejection {
 	return &bodyRejection{status: http.StatusUnprocessableEntity, message: "Failed to deserialize the JSON body into the target type: " + message}
 }
+
+func decodeOptional(r *http.Request, v any) (bool, error) {
+	if len(r.Header.Values("Content-Type")) == 0 {
+		return false, nil
+	}
+	return true, decodeBody(r, v)
+}
