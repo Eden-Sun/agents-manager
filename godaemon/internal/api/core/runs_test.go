@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/relay/expertcluster"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/relaypolicy"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/relay"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -86,11 +87,18 @@ type fakes struct {
 	clusters  []expertcluster.Cluster
 	scope     *expertcluster.Scope
 	reconcile func()
+	followups map[string]map[string]any
 }
 
 func (f *fakes) RedirectedOpen(context.Context, string, string) (bool, error) { return false, nil }
 func (f *fakes) Acting(context.Context, string) bool                          { return false }
-func (f *fakes) SessionForHost(context.Context, string) (string, bool)        { return "test", true }
+func (f *fakes) FollowupView(_ context.Context, id, _, _ string, turn, notified *string, _ relay.FollowCfg) map[string]any {
+	if turn == nil || notified == nil {
+		return nil
+	}
+	return f.followups[id]
+}
+func (f *fakes) SessionForHost(context.Context, string) (string, bool) { return "test", true }
 func (f *fakes) ReconcileHostThrottled(_ context.Context, host string) (bool, error) {
 	f.calls = append(f.calls, "reconcile:"+host)
 	if f.reconcile != nil {
@@ -274,7 +282,7 @@ func newEnvWith(t *testing.T, liveSeed string) *env {
 	store := openShadow(t)
 	f := &fakes{stopped: true}
 	if err := Configure(Runtime{Store: store, Stop: f, Queued: f, Withdraw: f, Abandon: f, Prompt: f, Starting: f, Drafts: f, Typist: f, Draft: f, Inbox: hookinbox.Inbox{DB: store, Clock: portstest.NewFakeClock(1_700_000_000_000)}, Hooks: f, Agents: f, Recheck: f,
-		Relay: relaypolicy.Policy{Store: store, Deputy: f}, Cluster: f, Sessions: f, Reconcile: f}); err != nil {
+		Relay: relaypolicy.Policy{Store: store, Deputy: f}, Cluster: f, Sessions: f, Reconcile: f, Followups: f}); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(reset)

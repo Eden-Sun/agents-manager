@@ -58,6 +58,7 @@ type Runtime struct {
 	Cluster   ClusterSource
 	Sessions  HostSessions
 	Reconcile HostReconciler
+	Followups FollowupViewer
 }
 
 var runtime atomic.Pointer[Runtime]
@@ -68,7 +69,7 @@ func Configure(rt Runtime) error {
 	if rt.Store == nil || rt.Stop == nil || rt.Queued == nil || rt.Withdraw == nil || rt.Abandon == nil ||
 		rt.Prompt == nil || rt.Starting == nil || rt.Drafts == nil || rt.Typist == nil || rt.Draft == nil ||
 		rt.Inbox == nil || rt.Hooks == nil || rt.Agents == nil || rt.Recheck == nil ||
-		rt.Relay == nil || rt.Cluster == nil || rt.Sessions == nil || rt.Reconcile == nil {
+		rt.Relay == nil || rt.Cluster == nil || rt.Sessions == nil || rt.Reconcile == nil || rt.Followups == nil {
 		return ErrMissingDeps
 	}
 	runtime.Store(&rt)
