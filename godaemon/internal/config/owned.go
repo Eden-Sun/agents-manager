@@ -86,7 +86,7 @@ type agentsDoc struct {
 }
 
 func unlessDefault[T any](v, def T) *T {
-	if reflect.DeepEqual(v, def) {
+	if sameValue(v, def) {
 		return nil
 	}
 	return &v
@@ -197,7 +197,7 @@ func renderOwned(base []byte, next Config) ([]byte, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%w: merged config does not parse: %v", ErrUnportedRewrite, err)
 	}
-	if !sameWritten(got, next) {
+	if !Equal(got, next) {
 		return nil, fmt.Errorf("%w: merged config is not the edited config", ErrUnportedRewrite)
 	}
 	return []byte(merged), nil
