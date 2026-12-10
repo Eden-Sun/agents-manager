@@ -2422,3 +2422,12 @@ redactguard：含檔案內容或檔名的型別（`RFSFrame`、`PrivateFile`、`
 - 依賴是小介面：`QuotaReader`（`quota.Store` 的 `Get`）、`quota.Identities`、`FiveHourRules`（`NoFiveHour(key)`，對應 `am_base::quota::no_five_hour`，含 `no_five_hour` 設定與方案 Ultra 規則）、`MenuOrder`（config 的 `[[projects]].bots` 索引）、`DeputyProbe`（`runners/relay.Deps.Acting`）、`Starter`（`lifecycle::start_bot`）。Store／Quotas／Identities／FiveHour／Deputy 缺一律回錯；Starter 缺只記 warn。
 - 自動啟動照 Rust 脫離呼叫端執行（goroutine＋`context.WithoutCancel`）。
 - 接線待辦：Go 的 `internal/quota` 還沒有 `no_five_hour`／`plan_label` 覆寫／Ultra 判定（#2500），`FiveHourRules` 的正式實作要等 quota 地基補上；resolve 路由（`resolve_cluster_target`／`resolve_auto_target`）與 prompt 路徑的 `cluster_key` 寫入在 api 層（#2502）。
+
+## 送達領域的接線（go-p3 W1B，#2519，`internal/lifecycle/sendwire`）
+
+- `sendwire.Build(Env)` 一次建好送達領域的服務並互相接上：`prompt`（Prompts／Guards／ResumeMenu／Nudger／Slash／Steerer／BusySender／Orchestrator／LiveApplyWindows）、`queue`（Service＋SendNow）、`delivery.Services`、`owed`、`agyinsert`、`composerdraft`、`lateproof`、`keepwarm`（Service／Windows／Runner），以及 `ports.TurnControl`、`ports.TurnCloseServices`、`turnclose.StatusEmitter`。`Env` 必填 `RT`（呼叫當下才讀欄位，別的領域晚接也看得到）、`Store`（shadow DB）、`BootID`、`Events`、`Holds`（與 stop／restart 同一顆 `intents.Holds`）。
+- pane 存取統一是 `paneClient`（`RT.HerdrPort`＋`HostFence`＋session），同時滿足 prompt／delivery／composerdraft／agyinsert／lateproof 的 pane 介面；拿 client 之前先過 `RefuseHandedOff`（SQL 逐字守門 `handoff.rs`）、fence 與 session 連線的前後兩次檢查（同 Rust `client_for_run`）。
+- 別的領域的協作者由 `Env.Ext()` 在呼叫當下取得（stop、messages、agybusy、observed 與一組函式掛點）。沒接的掛點一律走保守路徑：會送字或改狀態的回 `LcUpstream`「尚未接上」，閘門類視為仍在等（`ResumeGate` 保留、agy busy 視為佔用、額度是否已解除視為未解除），從不回報成功。`Wiring.Missing()` 列出還沒接的掛點。
+- `TurnControl`：帶 `ExpectedRunID` 的 `SendPrompt` 走 `Orchestrator.PromptExpectRun`、`CompactBot` 走 `Slash.Compact(expected)`，兩者都在 bot 鎖內重查 run 與進行中的回合（keepwarm 依賴這一點）；錯誤照 Rust `map_error` 轉成 `TurnError`。`delivery.Services.Guard` 接 `Guards.FinalAgentPromptGuard`，是送字前最後一道。
+- `Wiring.Loops()`：`keep-warm`（每 30 秒 `Runner.Tick`）、`codex-live`、`relay-watch`（後兩者的實作屬 `lifecycle/live`，由掛點提供，未接時只等關機）。`Wiring.RecoverSteps()`：30 `recover_live_apply_debts`、70 `keepwarm rearm_windows`、110 `lateproof recover`、115 `queue rearm_retries`。
+- 對照表 `reports/go-p3-2519-test-mapping.tsv`。
