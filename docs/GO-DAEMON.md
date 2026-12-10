@@ -2080,3 +2080,15 @@ redactguard：含檔案內容或檔名的型別（`RFSFrame`、`PrivateFile`、`
 - 重新排序：同一組元素在檔案裡相鄰時，整段（含前面的註解與未知鍵）照新順序搬動。**與 Rust 的差異**：Rust 這時合併後重新解析不等於目標，退回整份重寫（註解與未知鍵全失）；Go 不能整份重寫（未擁有全部段落），改成搬段落、註解留著。同組元素之間夾著別的表仍拒寫。
 - JSON 形狀的值（`role_policy`、`runtime_override`）：`config.JSONValue` 把 `json.Number`、`int` 等整數正規化成 `int64`（同 BurntSushi 解碼結果），`nil` 值的鍵拿掉；呼叫端解 JSON 要用 `UseNumber`，否則整數會以 float 寫出（`200000.0`）。空的 `bots`／`args`／`env`／`role_policy` 一律正規化成 nil，`Store.ChangeGuarded` 在 `edit` 之後、比對之前套用（`canonicalProjects`），所以呼叫端給空 slice 或 nil 都一樣。
 - `ProjectCfg.ClearInvalidDeputy` 對齊 Rust `clear_invalid_deputy`；`NewProject`／`NewBot` 帶 Rust `Default` 的值。
+
+### 段二：config→DB 投影（`internal/projection`）
+
+- `Service{Config, Store, Owned, Log, NewID, NewToken}` 對齊 `daemon/src/projection.rs`：`ProjectAtStartup(ctx, allowBulk)`＝`project_config_at_startup`、`UpdateAndProject(ctx, f)`＝`update_and_project`、`DeleteFromConfig(ctx, target)`＝`delete_from_config`（回傳 `Deleting`）。三者共用一個行程內臨界區（Rust `PROJECTION` mutex）；等待臨界區時 ctx 取消就放棄，進去之後的撤銷用 `context.WithoutCancel`。
+- 流程同 Rust `write_then_project`：`ChangeGuarded`（編輯＋`normalize`，guard＝位置判重＋刪除閘）→ 一個寫交易投影 → 失敗就 `Store.Undo`。`normalize` 補 id、trim host 的 `ssh`／`herdr_session`、`ClearInvalidDeputy`。
+- 只寫 shadow DB：全部經 `db.CoreStore.Write`。SQL 常數（upsert 專案／bot、補對話、軟刪、讓出位置與名字、窗口內已刪 bot）與閘門常數由 `TestProjectionSQLMatchesTheRustSourceVerbatim` 對 `daemon/src/projection.rs` 逐字守門（`scripts/ci-rules.tsv` 已把該檔對到 go）。`db.LiveBots`／`db.LiveProjects` 的排序同 am-base。
+- 刪除閘：一次最多少 1 顆 bot、3 個專案或三成；60 秒窗口內已軟刪的 bot 併計；`AM_ALLOW_BULK_DELETE=1`（`BulkDeleteAllowedByEnv`）只放行開機那一次的專案門檻，不放行 bot；supervisor 名下的 bot（`Owned.Owns`）任何情況都不軟刪。拒絕時回 `*ProjectionRefused{Detail, Bots, Projects, SupervisorChildren, BotLimitExceeded}` 並呼叫 `OwnedSource.OpsAlert`（`supervisor_bot_removal_refused`／`projection_removal_refused`）。訊息字串同 Rust。
+- 錯誤對應：`Err`＝`projection_err`（409 `projection_refused`，帶 `config_written:false`、`bots`、`projects`）、`CfgErr`＝`cfg_err`（409 `config_changed_on_disk`、400 `config_invalid`、其餘 502）、`DeleteErr`＝`delete_in_config`（409 `not_in_config`／`delete_refused`）。
+- 撤銷時取回原文：`tomltext.Reinsert`＋`config.renderUndo` 對齊 Rust `removed_rows`。撤銷要插回的專案或 bot（依 `id`）已不在檔案裡時，先從寫入前的全文取它原本的整段（註解、未知鍵）放回，再照常合併。
+- `[[identities]]` 空的 `env`／`args` 與缺鍵視為相同（寫回後比對用），否則有 identity 的檔案改 projects 會被當成需要整份重寫。
+- 接線待辦（P3-2 之後）：`OwnedSource` 由 supervisor 的 `load_owned` 與 `ops_alert` 實作；開機呼叫 `ProjectAtStartup(ctx, BulkDeleteAllowedByEnv())`；config store 要先 `SetHooks(configcheck.Hooks{…})`。
+- 已知差異：告警與 log 不帶呼叫位置；`runaux.CanonicalModel`／`config.NormalizeEffort` 取代 Rust 的同名正規化。

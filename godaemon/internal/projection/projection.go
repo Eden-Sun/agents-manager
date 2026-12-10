@@ -1,0 +1,418 @@
+package projection
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"log/slog"
+	"os"
+	"sort"
+	"strings"
+
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/configcheck"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
+)
+
+type ConfigStore interface {
+	ChangeGuarded(ctx context.Context, edit func(*config.Config) error, guard func(config.Config) error) (config.Change, error)
+	Undo(ctx context.Context, c config.Change) error
+}
+
+type OwnedSource interface {
+	LoadOwned(ctx context.Context) (Owned, error)
+	OpsAlert(ctx context.Context, reason, subject, detail string)
+}
+
+type Service struct {
+	Config   ConfigStore
+	Store    *db.CoreStore
+	Owned    OwnedSource
+	Log      *slog.Logger
+	NewID    func() string
+	NewToken func() string
+}
+
+type DeleteTarget struct {
+	ProjectID string
+	Held      map[string]bool
+	BotID     string
+}
+
+func DeleteProject(id string, held map[string]bool) DeleteTarget {
+	return DeleteTarget{ProjectID: id, Held: held}
+}
+
+func DeleteBot(id string) DeleteTarget {
+	return DeleteTarget{BotID: id}
+}
+
+var critical = make(chan struct{}, 1)
+
+func enter(ctx context.Context) (func(), error) {
+	select {
+	case critical <- struct{}{}:
+		return func() { <-critical }, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+func NewToken() string {
+	var raw [16]byte
+	if _, err := rand.Read(raw[:]); err != nil {
+		panic(err)
+	}
+	return hex.EncodeToString(raw[:])
+}
+
+func BulkDeleteAllowedByEnv() bool {
+	return bulkDeleteAllowed(os.LookupEnv(AllowBulkEnv))
+}
+
+func (s *Service) logger() *slog.Logger {
+	if s.Log != nil {
+		return s.Log
+	}
+	return slog.Default()
+}
+
+func (s *Service) newID() string {
+	if s.NewID != nil {
+		return s.NewID()
+	}
+	return db.NewULID()
+}
+
+func (s *Service) newToken() string {
+	if s.NewToken != nil {
+		return s.NewToken()
+	}
+	return NewToken()
+}
+
+type snapshot struct {
+	bots     []db.Bot
+	projects []db.Project
+}
+
+func (s *Service) liveRows(ctx context.Context) (snapshot, error) {
+	var out snapshot
+	err := s.Store.Read(func(q db.CoreConn) error {
+		bots, err := db.LiveBots(ctx, q)
+		if err != nil {
+			return err
+		}
+		for _, b := range bots {
+			if b.ManagedBy == "user" {
+				out.bots = append(out.bots, b)
+			}
+		}
+		out.projects, err = db.LiveProjects(ctx, q)
+		return err
+	})
+	return out, err
+}
+
+func (s *Service) recentlyRemovedBots(ctx context.Context) (int, error) {
+	var n int
+	err := s.Store.Read(func(q db.CoreConn) error {
+		rows, err := q.QueryContext(ctx, sqlRecentlyRemovedBots, db.IsoIn(-RemovalWindowSecs))
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		if rows.Next() {
+			if err := rows.Scan(&n); err != nil {
+				return err
+			}
+		}
+		return rows.Err()
+	})
+	return n, err
+}
+
+func (s *Service) implicitInputs(ctx context.Context) (snapshot, Owned, int, error) {
+	rows, err := s.liveRows(ctx)
+	if err != nil {
+		return snapshot{}, nil, 0, err
+	}
+	owned, err := s.Owned.LoadOwned(ctx)
+	if err != nil {
+		return snapshot{}, nil, 0, err
+	}
+	recent, err := s.recentlyRemovedBots(ctx)
+	return rows, owned, recent, err
+}
+
+func (s *Service) ProjectAtStartup(ctx context.Context, allowBulk bool) error {
+	leave, err := enter(ctx)
+	if err != nil {
+		return err
+	}
+	defer leave()
+	rows, owned, recent, err := s.implicitInputs(ctx)
+	if err != nil {
+		return err
+	}
+	return s.writeThenProject(ctx,
+		func(*config.Config) error { return nil },
+		func(next config.Config) error {
+			liveProjects, liveBots := liveIDs(next)
+			return s.implicitGate(ctx, bulkRemovalCheck(rows.bots, rows.projects, liveProjects, liveBots, owned, recent), allowBulk)
+		},
+		func() *Deleting { return nil },
+		allowBulk)
+}
+
+func (s *Service) UpdateAndProject(ctx context.Context, f func(cfg *config.Config) error) error {
+	leave, err := enter(ctx)
+	if err != nil {
+		return err
+	}
+	defer leave()
+	rows, owned, recent, err := s.implicitInputs(ctx)
+	if err != nil {
+		return err
+	}
+	return s.writeThenProject(ctx,
+		func(cfg *config.Config) error {
+			if err := f(cfg); err != nil {
+				return err
+			}
+			for i := range cfg.Projects {
+				cfg.Projects[i].ClearInvalidDeputy()
+			}
+			return nil
+		},
+		func(next config.Config) error {
+			liveProjects, liveBots := liveIDs(next)
+			refused := bulkRemovalCheck(rows.bots, rows.projects, liveProjects, liveBots, owned, recent)
+			if refused == nil {
+				return nil
+			}
+			s.logger().Warn("拒絕投影 config.toml；本次不執行軟刪："+refused.Detail, "http", configcheck.HTTPCaller(ctx))
+			return refused
+		},
+		func() *Deleting { return nil },
+		false)
+}
+
+func (s *Service) DeleteFromConfig(ctx context.Context, target DeleteTarget) (Deleting, error) {
+	leave, err := enter(ctx)
+	if err != nil {
+		return Deleting{}, err
+	}
+	defer leave()
+	rows, err := s.liveRows(ctx)
+	if err != nil {
+		return Deleting{}, err
+	}
+	var allow *Deleting
+	err = s.writeThenProject(ctx,
+		func(cfg *config.Config) error {
+			picked, err := authorize(*cfg, target)
+			if err != nil {
+				return err
+			}
+			next := withoutDeleted(*cfg, picked)
+			liveProjects, liveBots := liveIDs(next)
+			goneBots, goneProjects := removals(rows.bots, rows.projects, liveProjects, liveBots, &picked)
+			if len(goneBots) > 0 || len(goneProjects) > 0 {
+				return &DeleteRefused{Detail: fmt.Sprintf("這次只該拿掉 %d 顆 bot／%d 個專案，但 config.toml 還少了 %d 顆 bot（%s）與 %d 個專案（%s）；先確認設定檔沒被外部改寫",
+					len(picked.Bots), len(picked.Projects), len(goneBots), someNames(goneBots), len(goneProjects), someNames(goneProjects))}
+			}
+			*cfg = next
+			allow = &picked
+			return nil
+		},
+		func(config.Config) error { return nil },
+		func() *Deleting { return allow },
+		false)
+	if err != nil {
+		return Deleting{}, err
+	}
+	return *allow, nil
+}
+
+func authorize(cfg config.Config, target DeleteTarget) (Deleting, error) {
+	if target.BotID != "" {
+		for _, p := range cfg.Projects {
+			for _, b := range p.Bots {
+				if b.ID != nil && *b.ID == target.BotID {
+					return Deleting{Projects: map[string]bool{}, Bots: map[string]bool{target.BotID: true}}, nil
+				}
+			}
+		}
+		return Deleting{}, &NotInConfig{What: fmt.Sprintf("bot `%s`", target.BotID)}
+	}
+	for _, p := range cfg.Projects {
+		if p.ID == nil || *p.ID != target.ProjectID {
+			continue
+		}
+		bots := map[string]bool{}
+		var unheld []string
+		for _, b := range p.Bots {
+			if b.ID == nil {
+				continue
+			}
+			bots[*b.ID] = true
+			if !target.Held[*b.ID] {
+				unheld = append(unheld, *b.ID)
+			}
+		}
+		if len(unheld) > 0 {
+			sort.Strings(unheld)
+			return Deleting{}, &DeleteRefused{Detail: fmt.Sprintf("專案 `%s` 在刪除途中多了沒鎖住的 bot（%s），可能正要啟動；請重試", target.ProjectID, someNames(unheld))}
+		}
+		return Deleting{Projects: map[string]bool{target.ProjectID: true}, Bots: bots}, nil
+	}
+	return Deleting{}, &NotInConfig{What: fmt.Sprintf("專案 `%s`", target.ProjectID)}
+}
+
+func withoutDeleted(cfg config.Config, allow Deleting) config.Config {
+	var projects []config.ProjectCfg
+	for _, p := range cfg.Projects {
+		if p.ID != nil && allow.Projects[*p.ID] {
+			continue
+		}
+		var bots []config.BotCfg
+		for _, b := range p.Bots {
+			if b.ID != nil && allow.Bots[*b.ID] {
+				continue
+			}
+			bots = append(bots, b)
+		}
+		p.Bots = bots
+		p.ClearInvalidDeputy()
+		projects = append(projects, p)
+	}
+	cfg.Projects = projects
+	return cfg
+}
+
+func (s *Service) writeThenProject(ctx context.Context, f func(*config.Config) error, guard func(config.Config) error, allow func() *Deleting, allowBulk bool) error {
+	change, err := s.Config.ChangeGuarded(ctx,
+		func(cfg *config.Config) error {
+			if err := f(cfg); err != nil {
+				return err
+			}
+			s.normalize(cfg)
+			return nil
+		},
+		func(next config.Config) error {
+			if err := ensureDistinctLocations(next); err != nil {
+				return err
+			}
+			return guard(next)
+		})
+	if err != nil {
+		s.alertOnRefusal(ctx, err)
+		return err
+	}
+	if err := s.projectRows(ctx, change.Next, allow(), allowBulk); err != nil {
+		if restore := s.Config.Undo(context.WithoutCancel(ctx), change); restore != nil {
+			s.logger().Error("投影失敗，而且 config.toml 退不回去", "error", restore)
+			return fmt.Errorf("config rollback failed: %v: %w", restore, err)
+		}
+		s.logger().Warn("投影失敗，config.toml 已退回這次寫入之前")
+		return err
+	}
+	return nil
+}
+
+func (s *Service) normalize(cfg *config.Config) {
+	for i := range cfg.Hosts {
+		h := &cfg.Hosts[i]
+		h.SSH = strings.TrimSpace(h.SSH)
+		h.HerdrSession = strings.TrimSpace(h.HerdrSession)
+		if h.HerdrSession == "" {
+			h.HerdrSession = config.DefaultHerdrSession
+		}
+	}
+	for i := range cfg.Projects {
+		p := &cfg.Projects[i]
+		if p.ID == nil {
+			id := s.newID()
+			p.ID = &id
+		}
+		p.Path = config.ProjectedPath(p.HostOrDefault(), p.Path)
+		for j := range p.Bots {
+			if p.Bots[j].ID == nil {
+				id := s.newID()
+				p.Bots[j].ID = &id
+			}
+		}
+	}
+}
+
+func ensureDistinctLocations(cfg config.Config) error {
+	type location struct{ host, path string }
+	seen := map[location]config.ProjectCfg{}
+	name := func(p config.ProjectCfg) string {
+		id := "沒有 id"
+		if p.ID != nil {
+			id = *p.ID
+		}
+		return fmt.Sprintf("`%s`（%s）", p.Label, id)
+	}
+	for _, p := range cfg.Projects {
+		at := location{p.HostOrDefault(), p.Path}
+		if first, dup := seen[at]; dup {
+			return &configcheck.Invalid{Msg: fmt.Sprintf("專案 %s 與 %s 都在主機 `%s` 的 `%s`；把其中一個改到別的路徑或移除", name(first), name(p), at.host, at.path)}
+		}
+		seen[at] = p
+	}
+	return nil
+}
+
+func (s *Service) implicitGate(ctx context.Context, refused *ProjectionRefused, allowBulk bool) error {
+	if refused == nil {
+		return nil
+	}
+	if allowBulk && len(refused.SupervisorChildren) == 0 && !refused.BotLimitExceeded {
+		s.logger().Warn(fmt.Sprintf("%s=1：照使用者確認的做大量軟刪（%s）", AllowBulkEnv, refused.Detail))
+		return nil
+	}
+	s.logger().Warn("拒絕投影 config.toml；本次不執行軟刪："+refused.Detail, "http", configcheck.HTTPCaller(ctx))
+	return refusalWithGuidance(refused)
+}
+
+func (s *Service) guardRemovals(ctx context.Context, liveProjects, liveBots map[string]bool, allow *Deleting, allowBulk bool) error {
+	rows, err := s.liveRows(ctx)
+	if err != nil {
+		return err
+	}
+	if allow != nil {
+		goneBots, goneProjects := removals(rows.bots, rows.projects, liveProjects, liveBots, allow)
+		if len(goneBots) == 0 && len(goneProjects) == 0 {
+			return nil
+		}
+		detail := fmt.Sprintf("投影時發現授權以外的 removals：%d 顆 bot（%s）與 %d 個專案（%s）", len(goneBots), someNames(goneBots), len(goneProjects), someNames(goneProjects))
+		s.logger().Error(detail)
+		return &DeleteRefused{Detail: detail}
+	}
+	owned, err := s.Owned.LoadOwned(ctx)
+	if err != nil {
+		return err
+	}
+	recent, err := s.recentlyRemovedBots(ctx)
+	if err != nil {
+		return err
+	}
+	return s.implicitGate(ctx, bulkRemovalCheck(rows.bots, rows.projects, liveProjects, liveBots, owned, recent), allowBulk)
+}
+
+func (s *Service) alertOnRefusal(ctx context.Context, err error) {
+	var r *ProjectionRefused
+	if !errors.As(err, &r) {
+		return
+	}
+	reason, subject := "projection_removal_refused", strings.Join(r.Bots, "+")
+	if len(r.SupervisorChildren) > 0 {
+		reason, subject = "supervisor_bot_removal_refused", strings.Join(r.SupervisorChildren, "+")
+	}
+	s.Owned.OpsAlert(ctx, reason, subject, fmt.Sprintf("%s（呼叫端：%s）", r.Detail, configcheck.HTTPCaller(ctx)))
+}
