@@ -1,14 +1,11 @@
 package mgr
 
 import (
-	"bufio"
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"log/slog"
 	"os"
-	"os/exec"
 	"strings"
 	"sync"
 	"time"
@@ -16,34 +13,22 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/herdr"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hosts"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 )
 
 const maxForwardedSockPath = 100
 
-type master struct {
-	cmd    *exec.Cmd
-	stderr io.ReadCloser
-	done   chan struct{}
-}
-
-func (mp *master) exited() bool {
-	select {
-	case <-mp.done:
-		return true
-	default:
-		return false
-	}
-}
-
 type run struct {
-	name   string
-	cfg    hosts.HostCfg
-	gen    uint64
-	cancel context.CancelFunc
-	client *herdr.Client
+	name     string
+	cfg      hosts.HostCfg
+	gen      uint64
+	ctx      context.Context
+	cancel   context.CancelFunc
+	client   *herdr.Client
+	launched bool
 
 	mu        sync.Mutex
-	master    *master
+	master    ports.SSHMaster
 	connected bool
 	err       string
 	downSince string
@@ -88,7 +73,15 @@ func (r *run) masterExited() bool {
 	r.mu.Lock()
 	mp := r.master
 	r.mu.Unlock()
-	return mp == nil || mp.exited()
+	if mp == nil {
+		return true
+	}
+	select {
+	case <-mp.Done():
+		return true
+	default:
+		return false
+	}
 }
 
 func (r *run) status() Status {
@@ -101,7 +94,7 @@ func (r *run) status() Status {
 	return st
 }
 
-func (r *run) takeMaster() *master {
+func (r *run) takeMaster() ports.SSHMaster {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	mp := r.master
@@ -109,7 +102,7 @@ func (r *run) takeMaster() *master {
 	return mp
 }
 
-func (r *run) setMaster(mp *master) {
+func (r *run) setMaster(mp ports.SSHMaster) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.master = mp
@@ -117,23 +110,6 @@ func (r *run) setMaster(mp *master) {
 
 func (m *Manager) sshCtl(cfg hosts.HostCfg, ctl string) []string {
 	return append([]string{"-S", ctl}, hosts.SSHArgs(cfg)...)
-}
-
-func (m *Manager) spawnMaster(name string, cmd *exec.Cmd) (*master, error) {
-	stderr, err := cmd.StderrPipe()
-	if err != nil {
-		return nil, fmt.Errorf("spawn ssh master: %w", err)
-	}
-	if err := cmd.Start(); err != nil {
-		return nil, fmt.Errorf("spawn ssh master: %w", err)
-	}
-	mp := &master{cmd: cmd, stderr: stderr, done: make(chan struct{})}
-	go func() {
-		_, _ = cmd.Process.Wait()
-		close(mp.done)
-	}()
-	go logMasterStderr(name, stderr)
-	return mp, nil
 }
 
 func (m *Manager) startMaster(ctx context.Context, r *run, remoteSock string) error {
@@ -154,12 +130,12 @@ func (m *Manager) startMaster(ctx context.Context, r *run, remoteSock string) er
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	mp, err := m.spawnMaster(r.name, exec.Command("ssh", args...))
+	mp, err := m.cfg.SSH.StartMaster(ctx, r.name, args)
 	if err != nil {
 		return err
 	}
 	if m.afterSpawn != nil {
-		m.afterSpawn(mp.cmd.Process.Pid)
+		m.afterSpawn(mp.Pid())
 	}
 	r.setMaster(mp)
 	if err := ctx.Err(); err != nil {
@@ -169,7 +145,7 @@ func (m *Manager) startMaster(ctx context.Context, r *run, remoteSock string) er
 
 	deadline := time.Now().Add(m.timing.MasterUpTimeout)
 	for {
-		if mp.exited() {
+		if r.masterExited() {
 			return fmt.Errorf("ssh master exited immediately; check credentials and the ssh target")
 		}
 		if m.beforePing != nil {
@@ -205,23 +181,13 @@ func (m *Manager) startMaster(ctx context.Context, r *run, remoteSock string) er
 	}
 }
 
-func logMasterStderr(host string, r io.ReadCloser) {
-	defer r.Close()
-	sc := bufio.NewScanner(r)
-	for sc.Scan() {
-		if line := sc.Text(); line != "" {
-			slog.Warn("ssh master", "host", host, "line", line)
-		}
-	}
-}
-
 func (m *Manager) killMaster(r *run) {
 	r.client.SetRelay(nil)
 	ctl := m.ctlPath(r.name)
-	if _, err := os.Stat(ctl); err == nil {
+	if _, err := os.Stat(ctl); err == nil && !m.replay {
 		octx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		args := append(m.sshCtl(r.cfg, ctl), "-O", "exit", r.cfg.SSH)
-		_ = exec.CommandContext(octx, "ssh", args...).Run()
+		_, _ = m.cfg.SSH.Control(octx, args)
 		cancel()
 	}
 	m.killOwnMaster(r)
@@ -234,21 +200,15 @@ func (m *Manager) killOwnMaster(r *run) {
 	if mp == nil {
 		return
 	}
-	_ = mp.cmd.Process.Kill()
-	select {
-	case <-mp.done:
-	case <-time.After(5 * time.Second):
-	}
-	_ = mp.stderr.Close()
+	mp.Kill()
 }
 
-func runControl(ctx context.Context, cfg hosts.HostCfg, ctl string, extra []string, timeout time.Duration, name, op string) error {
+func (m *Manager) runControl(ctx context.Context, cfg hosts.HostCfg, ctl string, extra []string, timeout time.Duration, name, op string) error {
 	cctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	args := append(append([]string{"-S", ctl}, extra...), hosts.SSHArgs(cfg)...)
 	args = append(args, cfg.SSH)
-	cmd := exec.CommandContext(cctx, "ssh", args...)
-	out, err := cmd.CombinedOutput()
+	out, err := m.cfg.SSH.Control(cctx, args)
 	if errors.Is(cctx.Err(), context.DeadlineExceeded) {
 		return fmt.Errorf("ssh -O %s to %s timed out", op, name)
 	}

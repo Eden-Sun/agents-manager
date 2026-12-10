@@ -2,6 +2,7 @@ package mgr
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/netip"
@@ -14,7 +15,6 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/herdr"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hostauth"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/hostexec"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hosts"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 )
@@ -61,26 +61,30 @@ func (t Timing) withDefaults() Timing {
 }
 
 type Config struct {
-	LocalHome string
-	LocalFS   ports.LocalFS
-	Local     *herdr.Client
-	Slug      string
-	HasSlug   bool
-	Hooks     Hooks
-	Timing    Timing
+	Auth    *hostauth.Manager
+	Exec    ports.HostExecPort
+	SSH     ports.SSHPort
+	Local   *herdr.Client
+	Slug    string
+	HasSlug bool
+	Hooks   Hooks
+	Timing  Timing
 }
 
 type Manager struct {
 	cfg    Config
 	timing Timing
 	auth   *hostauth.Manager
-	exec   *hostexec.Port
 	ctx    context.Context
 	cancel context.CancelFunc
+	replay bool
 
-	mu    sync.Mutex
-	runs  map[string]*run
-	local localState
+	mu      sync.Mutex
+	runs    map[string]*run
+	local   localState
+	started bool
+	stopped bool
+	wg      sync.WaitGroup
 
 	afterSpawn func(pid int)
 	beforePing func()
@@ -98,13 +102,27 @@ type Status struct {
 	DisconnectedSince string
 }
 
-func New(cfg Config) *Manager {
+const (
+	LoopName    = "host-supervisor"
+	ReplayError = "shadow 模式不連主機"
+)
+
+func New(cfg Config) (*Manager, error) {
+	switch {
+	case cfg.Auth == nil:
+		return nil, errors.New("hosts/mgr: Auth is required (the daemon's only hostauth)")
+	case cfg.Exec == nil:
+		return nil, errors.New("hosts/mgr: Exec is required")
+	case cfg.SSH == nil:
+		return nil, errors.New("hosts/mgr: SSH is required")
+	}
 	if cfg.Hooks == nil {
 		cfg.Hooks = NopHooks{}
 	}
-	m := &Manager{cfg: cfg, timing: cfg.Timing.withDefaults(), runs: map[string]*run{}}
+	m := &Manager{cfg: cfg, timing: cfg.Timing.withDefaults(), runs: map[string]*run{}, auth: cfg.Auth,
+		replay: cfg.SSH.PortMode() == ports.ModeReplay || cfg.Exec.PortMode() == ports.ModeReplay}
 	m.ctx, m.cancel = context.WithCancel(context.Background())
-	m.auth = hostauth.New(cfg.LocalHome, hostauth.Hooks{
+	if err := cfg.Auth.SetHooks(hostauth.Hooks{
 		Replaced: func(host string) {
 			m.stopRun(host)
 			m.cfg.Hooks.ForgetHostObservations(m.ctx, host)
@@ -113,10 +131,55 @@ func New(cfg Config) *Manager {
 			m.stopRun(host)
 			m.cfg.Hooks.HostRemoved(m.ctx, host)
 		},
-	})
-	m.exec = hostexec.New(hostexec.Config{Local: cfg.LocalFS, LocalGeneration: m.auth.LocalGeneration(), Resolve: m.auth.Resolve})
-	m.auth.SetExec(m.exec)
-	return m
+	}); err != nil {
+		return nil, err
+	}
+	return m, nil
+}
+
+func (m *Manager) Run(ctx context.Context) {
+	m.mu.Lock()
+	if m.stopped {
+		m.mu.Unlock()
+		return
+	}
+	m.started = true
+	for _, r := range m.runs {
+		m.launchLocked(r)
+	}
+	m.mu.Unlock()
+	select {
+	case <-ctx.Done():
+	case <-m.ctx.Done():
+	}
+	m.Shutdown()
+	m.wg.Wait()
+}
+
+func (m *Manager) launchLocked(r *run) {
+	if m.replay || !m.started || m.stopped || r.launched {
+		return
+	}
+	r.launched = true
+	m.wg.Add(1)
+	go func() {
+		defer m.wg.Done()
+		m.supervise(r.ctx, r)
+	}()
+}
+
+func (m *Manager) goTracked(fn func()) {
+	m.mu.Lock()
+	if m.stopped {
+		m.mu.Unlock()
+		return
+	}
+	m.wg.Add(1)
+	m.mu.Unlock()
+	go func() {
+		defer m.wg.Done()
+		fn()
+	}()
 }
 
 func (m *Manager) Authority() *hostauth.Manager { return m.auth }
@@ -146,6 +209,7 @@ func (m *Manager) Remove(name string) bool {
 func (m *Manager) Shutdown() {
 	m.cancel()
 	m.mu.Lock()
+	m.stopped = true
 	runs := m.runs
 	m.runs = map[string]*run{}
 	m.mu.Unlock()
@@ -195,6 +259,9 @@ func (m *Manager) Reconnect(ctx context.Context, name string) (connected bool, e
 	fence, ok := m.auth.Reconnect(name)
 	if !ok {
 		return false, "", false
+	}
+	if m.replay {
+		return false, ReplayError, true
 	}
 	m.stopRun(name)
 	r := m.startRun(name, fence.Generation)
@@ -252,14 +319,18 @@ func (m *Manager) startRun(name string, gen uint64) *run {
 		name:      name,
 		cfg:       entry.Cfg,
 		gen:       gen,
+		ctx:       ctx,
 		cancel:    cancel,
 		client:    herdr.NewClient(m.localSockPath(name)),
 		downSince: db.Now(),
 	}
+	if m.replay {
+		r.err = ReplayError
+	}
 	m.mu.Lock()
 	m.runs[name] = r
+	m.launchLocked(r)
 	m.mu.Unlock()
-	go m.supervise(ctx, r)
 	return r
 }
 
@@ -329,7 +400,7 @@ func (m *Manager) runConnected(ctx context.Context, r *run) bool {
 	m.publish(ctx, r)
 	postCtx, cancelPost := context.WithCancel(ctx)
 	defer cancelPost()
-	go m.cfg.Hooks.HostConnected(postCtx, r.name)
+	m.goTracked(func() { m.cfg.Hooks.HostConnected(postCtx, r.name) })
 
 	for {
 		select {
@@ -381,7 +452,7 @@ func (m *Manager) ensureRemoteSession(ctx context.Context, r *run) (string, erro
 	}
 	shared := m.cfg.Hooks.IsSharedHost(ctx, r.name)
 	script := hosts.RemotePathPrefix(r.cfg.RemotePath) + hosts.RemoteSessionScript(r.cfg, shared)
-	res, err := m.exec.Exec(ports.WithExecBudget(ctx, hosts.RemoteSessionTimeout), hostFence, script, nil)
+	res, err := m.cfg.Exec.Exec(ports.WithExecBudget(ctx, hosts.RemoteSessionTimeout), hostFence, script, nil)
 	if err != nil {
 		return "", err
 	}
@@ -415,6 +486,9 @@ func stderrOrNone(s string) string {
 }
 
 func (m *Manager) ControlForward(ctx context.Context, name, op string, local, remote uint16) error {
+	if m.replay {
+		return errors.New(ReplayError)
+	}
 	entry, ok := m.auth.Resolve(name)
 	if !ok || name == hosts.LocalHost {
 		return fmt.Errorf("port forwarding is only for remote hosts")
@@ -426,5 +500,5 @@ func (m *Manager) ControlForward(ctx context.Context, name, op string, local, re
 		}
 		return fmt.Errorf("host %s has no SSH master", name)
 	}
-	return runControl(ctx, entry.Cfg, ctl, []string{"-O", op, "-L", fmt.Sprintf("127.0.0.1:%d:127.0.0.1:%d", local, remote)}, 10*time.Second, name, op)
+	return m.runControl(ctx, entry.Cfg, ctl, []string{"-O", op, "-L", fmt.Sprintf("127.0.0.1:%d:127.0.0.1:%d", local, remote)}, 10*time.Second, name, op)
 }

@@ -85,6 +85,24 @@ func (m *Manager) Names() []string {
 	return out
 }
 
+var ErrHooksTaken = errors.New("hostauth: hooks already belong to another owner")
+
+func (m *Manager) SetHooks(h Hooks) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.hooks.Replaced != nil || m.hooks.Removed != nil {
+		return ErrHooksTaken
+	}
+	m.hooks = h
+	return nil
+}
+
+func (m *Manager) currentHooks() Hooks {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.hooks
+}
+
 func (m *Manager) SetExec(exec ports.HostExecPort) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -335,8 +353,8 @@ func (m *Manager) Apply(cfgs []hosts.HostCfg) []string {
 		_, replaced := m.conns[h.Name]
 		m.conns[h.Name] = next
 		m.mu.Unlock()
-		if replaced && m.hooks.Replaced != nil {
-			m.hooks.Replaced(h.Name)
+		if hk := m.currentHooks(); replaced && hk.Replaced != nil {
+			hk.Replaced(h.Name)
 		}
 		changed = append(changed, h.Name)
 	}
@@ -348,8 +366,8 @@ func (m *Manager) Remove(name string) bool {
 	if c == nil || c.cfg == nil || !m.retire(c, true) {
 		return false
 	}
-	if m.hooks.Removed != nil {
-		m.hooks.Removed(name)
+	if hk := m.currentHooks(); hk.Removed != nil {
+		hk.Removed(name)
 	}
 	return true
 }
