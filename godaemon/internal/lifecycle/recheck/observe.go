@@ -22,7 +22,6 @@ const (
 const (
 	sqlHookPending = "SELECT EXISTS(SELECT 1 FROM hook_events WHERE bot_id=? AND processed_at IS NULL)"
 	sqlLastHook    = "SELECT rowid,id FROM hook_events WHERE bot_id=? ORDER BY rowid DESC LIMIT 1"
-	sqlRunByID     = "SELECT id,bot_id,state,agent_status,pane_id,terminal_id,native_session_id,status_json FROM runs WHERE id = ?"
 )
 
 type Client interface {
@@ -90,17 +89,13 @@ func lastHook(ctx context.Context, store *db.CoreStore, bot string) (*hookMark, 
 }
 
 func RunByID(ctx context.Context, store *db.CoreStore, id string) (*db.Run, error) {
-	var r db.Run
+	var r *db.Run
 	err := store.Read(func(q db.CoreConn) error {
-		return queryRow(ctx, q, sqlRunByID, []any{id}, &r.ID, &r.BotID, &r.State, &r.AgentStatus, &r.PaneID, &r.TerminalID, &r.NativeSessionID, &r.StatusJSON)
+		var err error
+		r, err = db.Fetch[db.Run](ctx, q, id)
+		return err
 	})
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	return &r, nil
+	return r, err
 }
 
 func InFlightTurn(ctx context.Context, store *db.CoreStore, run string) (*db.Turn, error) {
