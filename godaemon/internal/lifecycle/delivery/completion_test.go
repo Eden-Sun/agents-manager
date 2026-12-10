@@ -45,6 +45,15 @@ func TestCodexCompletionFootersAboveTheCurrentComposerAreDetected(t *testing.T) 
 	if CodexCompletionOpen("  /model  choose what model and reasoning effort to use\n› /這是一般訊息\n  第二行\n  GPT-6.2-Sol default · /tmp/am-codex-popup\n") {
 		t.Fatal("prose starting with a slash")
 	}
+	if CodexCompletionOpen("› /model  choose what model and reasoning effort to use\n› /fa\n  GPT-6.2-Sol default · /tmp/am-codex-popup\n") {
+		t.Fatal("the highlighted command must start with what the box typed; /model is not a completion of /fa, so no Escape")
+	}
+	if !CodexCompletionOpen("› /fast  2x speed\n› /fa\n  GPT-6.2-Sol default · /tmp/am-codex-popup\n") {
+		t.Fatal("/fast completes /fa")
+	}
+	if CodexCompletionOpen("› /model\n› /mo\n  GPT-6.2-Sol default · /tmp/am-codex-popup\n") {
+		t.Fatal("a slash row without a description is not a menu option")
+	}
 }
 
 func TestComposerStillHoldsTheSameDraftOnly(t *testing.T) {

@@ -119,6 +119,26 @@ func TestAForgedRecordedPathOfTheLiveSessionIsNotRead(t *testing.T) {
 	}
 }
 
+func TestAnInvalidSessionIDNeverReachesTheTranscriptRead(t *testing.T) {
+	ex := &scriptExec{out: func(string) string { return claudeLogMark + "\n/p\nbody" }}
+	site := Site{Host: "mac_builder", Exec: ex}
+	roots := []string{"/Users/me/.claude"}
+	for _, sid := range []string{"", "..", "../../etc/passwd", "sess-1/../../x", "a/b", "sess 1", "sess-1;rm", strings.Repeat("a", 65)} {
+		for _, rec := range []string{"", "/Users/me/.claude/projects/-w/" + sid + ".jsonl"} {
+			body, ok, err := ClaudePendingTailForSession(context.Background(), site, roots, sid, rec, 10)
+			if ok || body != "" || err != nil {
+				t.Fatalf("%q %q: %q %v %v", sid, rec, body, ok, err)
+			}
+		}
+	}
+	if len(ex.seen) != 0 {
+		t.Fatalf("an unsafe session id must not reach the host: %q", ex.seen)
+	}
+	if _, ok, _ := ClaudePendingTailForSession(context.Background(), site, roots, "sess-1", "", 10); !ok || len(ex.seen) != 1 {
+		t.Fatal("a valid id still reads", ex.seen)
+	}
+}
+
 func TestARecordedPathMustSitUnderARootsProjectsDir(t *testing.T) {
 	roots := []string{"/Users/me/.claude-x", "/Users/me/.claude"}
 	ok := func(p string) bool { return WithinProjects(p, roots) }
