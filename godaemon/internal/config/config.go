@@ -42,6 +42,10 @@ type Config struct {
 	Ledger             LedgerCfg             `toml:"ledger"`
 	Share              ShareCfg              `toml:"share"`
 	Preview            PreviewCfg            `toml:"preview"`
+	CodexHistory       CodexHistoryCfg       `toml:"codex_history"`
+	Agy                AgyCfg                `toml:"agy"`
+	HostBaseline       HostBaselineCfg       `toml:"host_baseline"`
+	Golden             GoldenCfg             `toml:"golden"`
 }
 
 type BuildCfg struct {
@@ -233,8 +237,10 @@ func DefaultConfig() Config {
 		Supervisor:         DefaultSupervisorCfg(),
 		Panes:              DefaultPanesCfg(),
 		ChangelogTranslate: DefaultChangelogTranslateCfg(),
+		OpenAIAPI:          DefaultOpenAICfg(),
+		Agy:                DefaultAgyCfg(),
+		Golden:             DefaultGoldenCfg(),
 		ClaudeAPI:          defaultClaudeAPICfg(),
-		OpenAIAPI:          defaultOpenAICfg(),
 		Server: ServerCfg{
 			Listen:       defaultListen,
 			HerdrSession: defaultHerdrSession,
@@ -308,6 +314,7 @@ func decode(raw []byte) (Config, error) {
 		return Config{}, err
 	}
 	cfg.Supervisor.clamp()
+	cfg.Agy.clamp()
 	for _, id := range required.Identities {
 		if id.Name == nil {
 			return Config{}, errors.New("missing field `name`")

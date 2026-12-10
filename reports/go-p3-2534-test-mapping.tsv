@@ -27,3 +27,13 @@ crates/am-config/src/api_bot.rs	total_cap_fields_roundtrip_and_defaults	ported	T
 (new)	-	added: 型別段內的未知鍵仍回報（對應 serde_ignored）	TestUnknownKeysInsideTypedSectionsAreStillReported
 (new)	-	added: 預設值、表格、錯誤訊息逐字對 Rust 原始碼	TestSectionDefaultsMatchRust
 (new)	-	added: 新段維持拒寫、檔案不動、註解與未知鍵保留	TestReadOnlySectionsStayRefusedOnWrite
+crates/am-config/src/lib.rs	agy_context_window_defaults_to_1m_and_clamps_to_the_max	ported (省略序列化斷言：Go 只讀)	TestAgyContextWindowDefaultsTo1MAndClampsToTheMax
+crates/am-config/src/lib.rs	codex_history_is_off_unless_the_config_turns_it_on	ported (同上)	TestCodexHistoryIsOffUnlessTheConfigTurnsItOn
+crates/am-config/src/lib.rs	openai_api_is_off_by_default_has_its_own_key_file_and_shares_the_limit_validation	ported (Claude 專屬鍵不寫出 → 改驗為 openai 段的未知鍵)	TestOpenAIAPIIsOffByDefaultHasItsOwnKeyFileAndSharesTheLimitValidation
+crates/am-config/src/lib.rs	an_absent_table_is_off_everywhere_and_is_never_written_out	ported (省略寫出斷言)	TestHostBaselineAnAbsentTableIsOffEverywhere
+crates/am-config/src/lib.rs	unknown_keys_auto_and_bad_values_load_with_one_warning_each	ported (另逐字比對三種警告；非字串值照 serde 報錯)	TestHostBaselineUnknownKeysAutoAndBadValuesLoadWithOneWarningEach
+crates/am-config/src/lib.rs	openai_api_models_default_to_astra_and_only_luna_takes_effort_none	n/a: api_bot 模型表不屬本單（OpenAIAPIEffortsForModel 既有）	-
+(new)	-	added: openai_api 巢狀欄位與預設	TestOpenAIAPINestedFieldsAndDefaults
+(new)	-	added	TestGoldenIsOffByDefaultAndRedactsContent
+(new)	-	added: openai_api／agy／golden／host_baseline／codex_history 字面對 Rust	TestBatchTwoDefaultsMatchRust
+(new)	-	added: 巢狀表的負整數守門	TestNegativeIntoUnsignedIsRejectedInNestedTables
