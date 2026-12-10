@@ -55,6 +55,7 @@ type core struct {
 	conn       *sql.DB
 	store      *db.CoreStore
 	bus        *eventbus.Bus
+	turns      *eventbus.TurnBus
 	holds      *intents.Holds
 	deny       *denyPort
 	shadowRoot string
@@ -209,6 +210,7 @@ func buildCore(opts options) (*core, error) {
 		conn:       conn,
 		store:      store,
 		bus:        eventbus.NewBus(),
+		turns:      eventbus.NewTurnBus(),
 		holds:      intents.NewHolds(),
 		deny:       &denyPort{},
 		shadowRoot: filepath.Dir(opts.shadowDB),
