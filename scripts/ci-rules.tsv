@@ -49,6 +49,8 @@ daemon/tests/fixtures/api_bot/*|daemon|api_bot::|@default
 daemon/src/api_bot/openai/fixtures/*|daemon,go|@rust|@default
 daemon/src/bot_scope_matrix.rs|daemon,go|@rust|@default
 daemon/src/runners/claude_login_expiry.rs|daemon,go|@rust|@default
+daemon/src/runners/relay_deputy.rs|daemon,go|@rust|@default
+crates/am-config/src/lib.rs|daemon,go|@rust|@default
 daemon/*|daemon|@rust|@default
 AGENTS.md|ops|-|scripts/lint_scope_test.sh
 crates/*.md|daemon|@rust|@default
