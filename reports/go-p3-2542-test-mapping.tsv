@@ -69,3 +69,7 @@ daemon/src/api/relay_result_api_tests.rs	retrying_a_cluster_request_after_it_mov
 （Go 新增）		TestABotPrincipalRelaysAsItselfAndBotOnlyFlagsAreRefused	done	bot 憑證自動當 relay；share_reply_visible／send_now／start_if_stopped user_only；reply_quote_user_only
 （Go 新增）		TestAResponderRoleMayStartOrInterrupt	done	有角色的 bot 可 send_now
 （Go 新增）		TestTheRouteGuardsRustsResponseStrings	done	回應字串與 permanent 判定逐字守門（api.rs）
+（Go 新增）		TestAPaddedIDHeaderForTheClaimedBotPasses	done	原 responder.TestTheBotIDHeaderMustBeTheClaimedBot 的前後空白案例（去重併入）
+（Go 新增）		TestALookupFailureIsUpstreamAndNeverVerified	done	原 responder 同名測試（去重併入）；查不到 bot 時 upstream、不回 Relay
+（Go 新增）		TestAPaddedIDHeaderForTheClaimedBotPasses	done	原 responder.TestTheBotIDHeaderMustBeTheClaimedBot 的前後空白案例（去重併入）
+（Go 新增）		TestALookupFailureIsUpstreamAndNeverVerified	done	原 responder 同名測試（去重併入）；查不到 bot 時 upstream、不回 Relay
