@@ -39,10 +39,6 @@ func emptyAsNil(v reflect.Value) reflect.Value {
 			}
 			out.Set(m)
 		}
-	} else if k == reflect.Interface {
-		if !v.IsNil() {
-			out.Set(emptyAsNil(v.Elem()))
-		}
 	} else {
 		out.Set(v)
 	}

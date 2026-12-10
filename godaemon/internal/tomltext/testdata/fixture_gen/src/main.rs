@@ -79,7 +79,6 @@ fn main() {
         ("deputy_added", "[[projects]]\nid = \"p1\"\nmode = \"expert\"\n\n[[projects.bots]]\nid = \"b1\"\nname = \"x\"\n", "[[projects]]\nid = \"p1\"\nmode = \"expert\"\n\n[projects.deputy]\nbot_id = \"b1\"\nafter_sec = 180\n\n[[projects.bots]]\nid = \"b1\"\nname = \"x\"\n", vec![]),
         ("bot_moved_between_projects", "[[projects]]\nid = \"p1\"\n\n[[projects.bots]]\nid = \"b1\"\nname = \"x\" # c1\n\n[[projects]]\nid = \"p2\"\n\n[[projects.bots]]\nid = \"b2\"\nname = \"y\"\n", "[[projects]]\nid = \"p1\"\n\n[[projects]]\nid = \"p2\"\n\n[[projects.bots]]\nid = \"b2\"\nname = \"y\"\n\n[[projects.bots]]\nid = \"b1\"\nname = \"x\"\n", vec![]),
         ("project_reorder", "# head\n[[projects]]\nid = \"p1\"\n\n[[projects.bots]]\nid = \"b1\"\nname = \"x\"\n\n# second\n[[projects]]\nid = \"p2\"\n", "[[projects]]\nid = \"p2\"\n\n[[projects]]\nid = \"p1\"\n\n[[projects.bots]]\nid = \"b1\"\nname = \"x\"\n", vec![]),
-
         ("append_table_after_table", "[judge]\nmodel = 'x'  # c\n", "[judge]\nmodel = \"x\"\n\n[agents]\nmodel_mode = \"claude\"\n\n[updates]\nauto = [\n    \"a\",\n]\n", vec![]),
         ("append_table_after_table_no_trailing_newline", "[judge]\nmodel = 'x'", "[judge]\nmodel = \"x\"\n\n[agents]\nmodel_mode = \"claude\"\n", vec![]),
         ("append_table_after_blank_tail", "[judge]\nmodel = 'x'\n\n", "[judge]\nmodel = \"x\"\n\n[agents]\nmodel_mode = \"claude\"\n", vec![]),
