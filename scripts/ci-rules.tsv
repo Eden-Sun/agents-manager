@@ -63,6 +63,9 @@ daemon/src/runners/bulk_restart.rs|daemon,go|@rust|@default
 daemon/src/runners/reconcile.rs|daemon,go|@rust|@default
 daemon/src/runners/autostart_revive.rs|daemon,go|@rust|@default
 daemon/src/autostart_revive.rs|daemon,go|@rust|@default
+daemon/src/delete_intents.rs|daemon,go|@rust|@default
+daemon/src/promote_intents.rs|daemon,go|@rust|@default
+daemon/src/promote.rs|daemon,go|@rust|@default
 daemon/src/runners/panes.rs|daemon,go|@rust|@default
 daemon/src/runners/app_ports_p11.rs|daemon,go|@rust|@default
 daemon/src/panes.rs|daemon,go|@rust|@default

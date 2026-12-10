@@ -1963,3 +1963,17 @@ Rust `daemon/src/lifecycle_tests/hookrecv/` 共 80 條：已轉譯 62、近似 7
 - `SweepLostByPaneGone`／`RunPaneGoneSweeper`：每 30 秒撈最近 30 分內最後一個 run 是 `exited/pane gone` 的 autostart 非 child bot，依主機交給 `SpawnRevive`。
 - 與 Rust 的差異：Rust 的 `shutdown` token 與 `background_tasks` tracker 對應 `ReviveDeps.Shutdown`（已取消就不再補開、等鎖時放棄）與 `Wait()`（等進行中的補開做完，之後不再收新的）；進行中的啟動與 DB 讀寫用 `context.WithoutCancel`，關機不會中斷已開始的啟動。`race_point` 改為測試鉤子 `beforeStart`。啟動 panic 記成 `failed` 並放鎖（Rust 的 `JoinError`）。
 - 接線條件：`ReviveDeps.Boot` 給同一個 `*Runner`（`AutostartStatus`）；`Runner` 建構需要 `Reviver`，組裝端先建 reviver 並以晚綁定的轉接物件提供 `Boot`。`LockedStarter.StartBotLocked` 必須在呼叫端已持有的 bot 鎖內啟動、不可再取同一把鎖；`RunPaneGoneSweeper` 傳 daemon 生命週期 ctx；關機順序先取消 `Shutdown` 再 `Wait()`。
+
+### 被打斷的刪除（`delete_intents.rs` → `deleteintents.go`）
+
+- `DeleteRecovery.RecoverHost`：這台主機上還開著的 `delete_bot`／`delete_project` intent 各補一次，補不成丟背景照 `RecoveryRetryDelay` 重試；`DriveOnce` 認領一次並補一輪，失敗經 intents store 記帳（滿 5 次 `failed`＋AGM inbox）。
+- 補完邏輯照 Rust：依序鎖住快照裡的 bot（`LockBotsInOrder`）→ 重讀 intent 仍是 `running` → 母 bot／專案還活著就 `abandoned`（config 已拿掉但軟刪未投影則報錯重試）→ 排 retention、清草稿、撤分享、逐顆停／軟刪／清目錄、發事件、`done`。停機不確定（`StopForDeleteLocked` 回錯）就不清目錄。
+- handler 端的 `Begin`／`Abandon`／`Complete`／`SpawnRetry` 一併移植（`Begin` 走 `InsertClaimed`，寫不進去回 `LcUpstream`）。
+- 停機、軟刪、清目錄、撤分享、清草稿、config 查詢、retention 排程屬尚未接線的模組，收在消費端介面 `DeleteWorld`；組裝端接上 `api::stop_for_delete_locked`、`soft_delete_child`、`lifecycle::purge_bot_dir`、`share::revoke_*`、`drafts::clear_keys` 的 Go 對應。`StopForDeleteLocked` 與 `SoftDeleteChild` 在呼叫端已持有的 bot 鎖內執行，不可再取同一把鎖。
+
+### 被打斷的 promote（`promote_intents.rs` → `promoteintents.go`）
+
+- `PromoteRecovery.RecoverHost` 只在 `local` 動、只收 `promote`；child 還在跑＝承諾之前，收回複製（`RemoveCreated`，反序）並 `abandoned`；否則往前補完：最終同步 transcript → 目標 bot 沒建就建 → 沒有 run 就種下 session（`started_at`＝`ended_at`）→ 沒真的起過就 native resume 啟動 → 收掉 child（只有 `Retired` 才排 retention）→ `done`。
+- `finalize_staged_transcript`、`user_bot_cfg`＋投影、native resume 啟動、`child_retire` 經 `PromoteWorld` 注入；`CreatePromotedBot` 的實作要包含 Rust 的 `identity_fence::admit` 與 `admit_identity_still_exists`，`StartPromoted` 用 `resume_native`＋`resume_required`。
+- 與 Rust 的差異：`FileIdentity` 解碼失敗的錯誤文字後半段不同（前綴 `the promote intent has invalid <key>: ` 相同）；背景重試掛在各自的 `tasks` 下，`Close()` 會取消並等它們（Rust 是脫離的 `tokio::spawn`）。
+- 接線條件：`RunnerDeps.Boot` 的 `RecoverDeleteIntents`／`RecoverPromoteIntents` 接這兩個 `RecoverHost`；三種 intent 共用同一個 intents store 與同一個 boot id。
