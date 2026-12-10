@@ -28,6 +28,7 @@ type Config struct {
 	ReleaseTriage ReleaseTriageCfg `toml:"release_triage"`
 	Judge         JudgeCfg         `toml:"judge"`
 	ClaudeAPI     ClaudeAPICfg     `toml:"claude_api"`
+	OpenAIAPI     OpenAICfg        `toml:"openai_api"`
 	Agents        AgentsConfig     `toml:"agents"`
 	Codex         CodexCfg         `toml:"codex"`
 	Claude        ClaudeCfg        `toml:"claude"`
@@ -210,6 +211,7 @@ func (j JudgeCfg) ToPort() ports.JudgeConfig {
 func DefaultConfig() Config {
 	return Config{
 		ClaudeAPI: defaultClaudeAPICfg(),
+		OpenAIAPI: defaultOpenAICfg(),
 		Server: ServerCfg{
 			Listen:       defaultListen,
 			HerdrSession: defaultHerdrSession,
@@ -267,6 +269,9 @@ func decode(raw []byte) (Config, error) {
 		} `toml:"identities"`
 	}
 	if _, err := toml.Decode(string(raw), &required); err != nil {
+		return Config{}, err
+	}
+	if err := rejectNegativeAPIBot(raw); err != nil {
 		return Config{}, err
 	}
 	for _, id := range required.Identities {

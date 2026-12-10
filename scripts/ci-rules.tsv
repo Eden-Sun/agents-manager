@@ -70,6 +70,8 @@ daemon/src/reconcile.rs|daemon,go|@rust|@default
 daemon/src/api_bot/native_start.rs|daemon,go|@rust|@default
 daemon/src/api_bot/explicit_retirement.rs|daemon,go|@rust|@default
 daemon/src/api_bot/retention.rs|daemon,go|@rust|@default
+daemon/src/api_bot/runtime.rs|daemon,go|@rust|@default
+crates/am-config/src/api_bot.rs|daemon,go|@rust|@default
 daemon/src/runners/supervisor/api.rs|daemon,go|@rust|@default
 daemon/*|daemon|@rust|@default
 AGENTS.md|ops|-|scripts/lint_scope_test.sh
