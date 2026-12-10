@@ -62,6 +62,7 @@ type core struct {
 	hosts   hostsWiring
 	lcRun   lifecycleRunWiring
 	lcObs   lifecycleObserveWiring
+	lcPoll  lifecyclePollWiring
 	lcSend  lifecycleSendWiring
 	run     runnersWiring
 	sup     supervisorWiring
@@ -88,6 +89,7 @@ var domains = []domain{
 	{"hosts", wireHosts},
 	{"lifecycle_run", wireLifecycleRun},
 	{"lifecycle_observe", wireLifecycleObserve},
+	{"lifecycle_poll", wireLifecyclePoll},
 	{"lifecycle_send", wireLifecycleSend},
 	{"runners", wireRunners},
 	{"supervisor", wireSupervisor},
@@ -102,7 +104,7 @@ var allowedNil = map[string]string{}
 
 var knownLoops = map[string]string{
 	"late-proof-sweep":        "W1A",
-	"stuck-turn-sweeper":      "W1A",
+	"stuck-turn-sweeper":      "W1D",
 	"agy-images-collect":      "W1A",
 	"attach-sweep":            "W1A",
 	"bot-trash-gc":            "W1A",
@@ -110,7 +112,7 @@ var knownLoops = map[string]string{
 	"hook-spool-scanner":      "W1C",
 	"keep-warm":               "W1B",
 	"codex-live":              "W1B",
-	"relay-watch":             "W1B",
+	"relay-watch":             "W1D",
 	"quota-codex-poller":      "W2",
 	"quota-claude-poller":     "W2",
 	"quota-grok-poller":       "W2",
@@ -228,6 +230,7 @@ func (c *core) wirings() []wiring {
 		{"hosts", c.hosts},
 		{"lcRun", c.lcRun},
 		{"lcObs", c.lcObs},
+		{"lcPoll", c.lcPoll},
 		{"lcSend", c.lcSend},
 		{"run", c.run},
 		{"sup", c.sup},
