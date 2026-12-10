@@ -1,8 +1,8 @@
-# #2501 bots／projects 路由：給地基單的介面規格
+# #2501 bots／projects 路由：介面規格（ConfigWriter 由 #2510 實作）
 
-handler 在 `godaemon/internal/api/core`：驗證、身分判斷、錯誤對應、回應形狀、後續動作都已移植；**寫 config.toml 與投影到 DB 的那一步**定成下面的介面，由地基單（config 的 projects／bots 模型＋config→DB 投影）實作，接線時 `core.Configure(core.Runtime{…})` 注入。對照表見同目錄 `go-p3-2501-test-mapping.tsv`。
+handler 在 `godaemon/internal/api/core`：驗證、身分判斷、錯誤對應、回應形狀、後續動作都已移植；**寫 config.toml 與投影到 DB 的那一步**定成下面的介面，`ConfigWriter` 由 #2510（config 的 projects／bots 模型＋config→DB 投影）實作，其餘小介面由接線單實作，接線時 `core.Configure(core.Runtime{…})` 注入。對照表見同目錄 `go-p3-2501-test-mapping.tsv`。
 
-## ConfigWriter（`config.go`）——地基單必做
+## ConfigWriter（`config.go`）——#2510 實作
 
 對應 Rust `projection::update_and_project`：同一個臨界區內讀 config、套變更、跑大量軟刪閘門（DB 快照）、寫檔、投影 DB；閘門擋下時 TOML 位元組與 DB 都不變。
 
@@ -15,7 +15,7 @@ handler 在 `godaemon/internal/api/core`：驗證、身分判斷、錯誤對應�
 | `DeleteBot(ctx, id)` | `delete_from_config(DeleteTarget::Bot(id))` | 同上，單顆 bot |
 | `BotEntryJSON(ctx, projectID, botID) *string` | `bot_restore_cfg::snapshot` | 刪除前該 bot 在 config 的條目序列化成 JSON（找不到回 nil）；handler 寫進 `bots.deleted_cfg_json` |
 
-錯誤型別（handler 依此對應 HTTP，地基單照回傳即可）：
+錯誤型別（handler 依此對應 HTTP，#2510 照回傳即可）：
 
 - `*ProjectionRefused{Detail, Bots, Projects}` → 409 `projection_refused`（`config_written:false`，訊息尾巴由 handler 補）。
 - `config.ErrConfigChangedOnDisk`（已存在）→ 409 `config_changed_on_disk`。
