@@ -69,3 +69,9 @@ daemon/src/lifecycle_tests/hookrecv/durable_handoff_tests.rs	a_rejected_hook_nev
 （Go 新增）		TestAHookFromAnotherProviderIsA409NamingBoth	409 帶 bot_kind、provider（2447l 接線條件）
 （Go 新增）		TestAHookBodyGoCannotMirrorGoesToRustAndNeedsNoUIToken	SelfAuthenticated：不經 auth middleware
 （Go 新增）		TestTheHookBotReadMatchesTheSchema	回應字串對照 daemon/src/runners/hookrecv.rs
+daemon/src/lifecycle_tests/poller/abandon_tests.rs	abandon_of_a_completed_unknown_delivery_turn_is_a_noop_conflict	TestAbandonOfACompletedUnknownDeliveryTurnIsANoopConflict	internal/lifecycle/stop
+daemon/src/lifecycle_tests/poller/abandon_tests.rs	a_completed_unknown_delivery_turn_does_not_block_a_new_prompt	（未移植）	驗的是 prompt 入口不被舊列擋住，屬 lifecycle/prompt，不在本單
+（Go 新增）		TestAbandoningAnInFlightTurnFailsItNotesItAndClearsAgyBusy	internal/lifecycle/stop
+（Go 新增）		TestAbandonOfAnUnknownTurnIsNotFound	internal/lifecycle/stop
+（Go 新增）		TestAbandonSQLIsRustsWordForWord	SQL 與字串逐字守門（crates/am-lifecycle/src/lifecycle/poller.rs）
+（Go 新增）		TestQueuedNowHandsTheQueueItsPanes	QueuedSender 轉接；另以編譯期斷言確認 stop.Service／start.Service 符合 Stopper、Abandoner、Withdrawer
