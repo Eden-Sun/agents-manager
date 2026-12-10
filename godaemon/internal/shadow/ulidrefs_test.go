@@ -84,6 +84,9 @@ func TestLifecyclePresetKeepsCallerListsAndDefaults(t *testing.T) {
 	if !o.RemapULIDRefs || o.TimestampSlackMS != shadow.LifecycleTimestampSlackMS {
 		t.Fatalf("preset must turn on ULID remap and the timestamp slack: %+v", o)
 	}
+	if !slices.Contains(o.IgnoreWSFields, "run.agent_status_since") {
+		t.Fatalf("preset must ignore the SQL wall-clock agent_status_since in ws payloads too: %v", o.IgnoreWSFields)
+	}
 	if !slices.Contains(o.IgnoreDBTables, "bots") || !slices.Contains(o.IgnoreDBTables, "supervisor_inbox") {
 		t.Fatalf("preset must keep the caller's tables and add its own: %v", o.IgnoreDBTables)
 	}
@@ -99,5 +102,33 @@ func TestLifecyclePresetKeepsCallerListsAndDefaults(t *testing.T) {
 	}
 	if shadow.WithLifecyclePreset(shadow.RunOptions{TimestampSlackMS: 50}).TimestampSlackMS != 50 {
 		t.Fatal("an explicit slack wins over the preset")
+	}
+}
+
+func TestWSSlackReachesTimestampsInsideJSONStringFields(t *testing.T) {
+	ev := func(at, other string) []byte {
+		return []byte(`{"bot_id":"b","run":{"status_json":"{\"agm_state_at\":\"` + at + `\",\"agent_state\":\"idle\"}","note":"` + other + `"}}`)
+	}
+	diff := func(exp, act []byte, slack int64) int {
+		mask := false
+		rep := shadow.DiffWSEvents(
+			[]shadow.WSOutEntry{{EventKind: "bot_status", Data: exp}},
+			[]shadow.CapturedWSEvent{{EventKind: "bot_status", Data: act}},
+			shadow.DiffOptions{TimestampSlackMS: slack, MaskActualDB: mask},
+		)
+		return rep.Diff
+	}
+	base := ev("2026-12-10T15:04:19.783Z", "x")
+	if n := diff(base, ev("2026-12-10T15:04:19.780Z", "x"), 500); n != 0 {
+		t.Fatalf("a 3ms drift inside status_json is within the slack, got %d diffs", n)
+	}
+	if n := diff(base, ev("2026-12-10T15:04:21.000Z", "x"), 500); n == 0 {
+		t.Fatal("a drift beyond the slack inside status_json must still differ")
+	}
+	if n := diff(base, ev("2026-12-10T15:04:19.780Z", "x"), 0); n == 0 {
+		t.Fatal("without a slack the nested timestamp must match exactly")
+	}
+	if n := diff(base, []byte(`{"bot_id":"b","run":{"status_json":"{\"agm_state_at\":\"2026-12-10T15:04:19.780Z\",\"agent_state\":\"working\"}","note":"x"}}`), 500); n == 0 {
+		t.Fatal("the slack must not hide a different non-timestamp value inside status_json")
 	}
 }

@@ -230,7 +230,18 @@ func jsonWithinSlack(exp, act any, slackMS int64) bool {
 		}
 		for k, ev := range e {
 			av, ok := a[k]
-			if !ok || !jsonWithinSlack(ev, av, slackMS) {
+			if !ok {
+				return false
+			}
+			es, eStr := ev.(string)
+			as, aStr := av.(string)
+			if eStr && aStr && strings.HasSuffix(k, "_json") && es != as {
+				if !cellWithinSlack(es, as, slackMS) {
+					return false
+				}
+				continue
+			}
+			if !jsonWithinSlack(ev, av, slackMS) {
 				return false
 			}
 		}
