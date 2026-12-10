@@ -384,6 +384,9 @@ type fakeDelete struct {
 	shareErr    error
 	stopKeeps   bool
 	shareFailID string
+	onStop      func(botID string)
+	purgeHosts  []string
+	revoked     []string
 }
 
 func (f *fakeDelete) log(s string) {
@@ -418,6 +421,9 @@ func (f *fakeDelete) StopBotLocked(_ context.Context, g ports.BotLockGuard) erro
 		return errors.New("lock not held")
 	}
 	f.log("stop:" + g.BotID())
+	if f.onStop != nil {
+		f.onStop(g.BotID())
+	}
 	if f.stopErr != nil {
 		return f.stopErr
 	}
@@ -432,8 +438,11 @@ func (f *fakeDelete) MarkRunExited(_ context.Context, runID, _ string) {
 	f.e.exec("UPDATE runs SET state='exited' WHERE id=?", runID)
 }
 
-func (f *fakeDelete) PurgeBotDir(_ context.Context, botID, _ string) bool {
+func (f *fakeDelete) PurgeBotDir(_ context.Context, botID, host string) bool {
 	f.log("purge:" + botID)
+	f.mu.Lock()
+	f.purgeHosts = append(f.purgeHosts, host)
+	f.mu.Unlock()
 	return f.purgeOK
 }
 
@@ -452,7 +461,12 @@ func (f *fakeDelete) RevokeBotShare(_ context.Context, id string) error {
 	}
 	return f.shareErr
 }
-func (f *fakeDelete) RevokeProjectShares(context.Context, string) error { return f.shareErr }
+func (f *fakeDelete) RevokeProjectShares(_ context.Context, id string) error {
+	f.mu.Lock()
+	f.revoked = append(f.revoked, id)
+	f.mu.Unlock()
+	return f.shareErr
+}
 
 type fakeCreation struct {
 	openAIOK   bool
@@ -519,6 +533,7 @@ type fakePatching struct {
 	applied   [][]string
 	deferOK   bool
 	relabeled chan string
+	baselines []string
 }
 
 func (f *fakePatching) FleetOperatorOver(_ context.Context, caller string, _ db.Bot) (bool, error) {
@@ -535,8 +550,9 @@ func (f *fakePatching) StampLaunchRevIfMissing(context.Context, db.Run, db.Bot) 
 
 func (f *fakePatching) LaunchRevStale(db.Bot, db.Run) bool { return f.stale }
 
-func (f *fakePatching) ApplyLiveInterrupting(_ context.Context, _ string, fields []string, _, _ string) (LiveOutcome, bool) {
+func (f *fakePatching) ApplyLiveInterrupting(_ context.Context, _ string, fields []string, baseline, _ string) (LiveOutcome, bool) {
 	f.applied = append(f.applied, fields)
+	f.baselines = append(f.baselines, baseline)
 	return f.outcome, false
 }
 
