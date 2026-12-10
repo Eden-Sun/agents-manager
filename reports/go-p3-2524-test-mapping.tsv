@@ -1,0 +1,29 @@
+rust_test	rust_file:line	go_test	status
+a_truncated_remote_file_aborts_the_connection	crates/am-share/src/share/portal_remote_tests.rs:300	TestStreamResponseAbortsTheConnectionInsteadOfPadding; TestATruncatedStreamIsAnErrorAndIsNeverPadded	done
+a_client_that_hangs_up_gives_the_download_slots_back	crates/am-share/src/share/portal_remote_tests.rs:345	TestAClientThatGoesAwayClosesTheStream	done
+a_remote_download_streams_the_whole_file_with_a_content_length	crates/am-share/src/share/portal_remote_tests.rs:254	TestStreamResponseAbortsTheConnectionInsteadOfPadding; TestBytesPastTheDeclaredLengthAreNotSent	partial: 串流組裝已測；portal 下載路由（GET /s/{token}/api/files/{name}）Go 尚未移植
+a_stale_site_cannot_list_or_stream_after_the_repoint	crates/am-share/src/share/portal_remote_tests.rs:529	TestCollectFailsOnceTheHostAuthorityIsReplaced	done
+inline_images_follow_the_local_rules	crates/am-share/src/share/portal_remote_tests.rs:284	-	deferred: portal 下載路由未移植
+a_remote_svg_gets_its_inbox_photos_embedded	crates/am-share/src/share/portal_remote_tests.rs:394	-	deferred: svg_check／embed 未移植（task P3-5c2）
+remote_io::body_stream（每塊重設 TIMEOUT_STREAM_IDLE）	crates/am-share/src/share/remote_io.rs:61	TestTheIdleWatchdogIsRearmedForEveryChunk; TestAnIdleStreamIsClosedAndCloseInterruptsTheRead; TestADownloadOverAStuckStreamIsCutByTheIdleWatchdog	done（Rust 無對應單元測試；接線條件 task 117-1）
+remote_io::body_stream（不補零、不超過宣告長度）	crates/am-share/src/share/remote_io.rs:61	TestATruncatedStreamIsAnErrorAndIsNeverPadded; TestBytesPastTheDeclaredLengthAreNotSent	done（接線條件 task 117-2）
+RemoteFile drop 釋放名額	crates/am-share/src/share/remote_io.rs:50	TestRemoteFileCloseIsIdempotent	done（接線條件 task 110）
+remote_existing owner check（M2）	crates/am-share/src/share/admin.rs	TestARemoteExistingFolderMustBeOwnedByTheSSHUser	done（改用只有擁有者檢查擋得住的目錄，task 117-3）
+HostConn::ssh_exec_timeout／ssh_exec_stdin	crates/am-base/src/hosts.rs:566	TestHostTransportExecGoesThroughTheHostExecPort; TestHostTransportExecFailsClosed	done
+HostConn::ssh_stream（kill_on_drop）	crates/am-base/src/hosts.rs:636	TestHostTransportStreamCloseInterruptsABlockedRead; TestHostTransportStreamRefusesWithoutAStreamPortOrOnLocal	partial: 契約已測；正式的串流 exec 原語 hostexec 尚無（地基缺口）
+impl SiteEnv for App	daemon/src/app_ports_p10.rs:59	TestConnsBuildAFencedConnFromTheLiveAuthority; TestLiveSiteEnvResolvesLocalAndRemoteSites	done
+impl CageEnv for App（local_identity_env、claude_models）	daemon/src/app_ports_p10.rs:83	TestLiveIdentitiesAndModelsReachTheirSources	done
+impl PortalEnv for App（share_base_url）	daemon/src/app_ports_p10.rs:120	TestLiveEnvShareBaseURLOnlyHandsOutAValidBase	done
+impl PortalEnv for App（share_status）＋api::lamp	daemon/src/api.rs:1482	TestLampMatchesTheRustTable; TestLiveEnvShareStatusReadsTheActiveRunFromTheShadowDB	done
+impl PortalEnv for App（share_storage_full）	daemon/src/app_ports_p10.rs:146	TestLiveEnvStorageFullFailsClosedWhenUnwired	partial: 遠端主機的 budget 未移植（task 58）
+impl PortalEnv for App（send_share_message）	daemon/src/app_ports_p10.rs:151	TestLiveEnvSendShareMessageMapsThePromptOutcome	done
+impl PreviewEnv for RealEnv（spawn）	daemon/src/preview.rs:152	TestLocalEnvSpawnSplitsTypesAndPressesEnterInTheRunSession; TestLocalEnvSpawnClosesThePaneItMadeWhenTypingFails	done
+impl PreviewEnv for RealEnv（pane_alive／pane_tail／close_pane）	daemon/src/preview.rs:167	TestLocalEnvPaneAliveTailAndClose	done
+impl PreviewEnv for RealEnv（port_listening／port_released）	daemon/src/preview.rs:185	TestLocalEnvPortProbesUseTheRealLoopback	done
+impl PreviewEnv for RealEnv（scan_servers）	daemon/src/preview.rs:205	TestLocalEnvScanServersJoinsTheThreeProbes	partial: LocalProbe 的正式實作（linux_proc listen_fpn／cwd_fpn）Go 尚無（地基缺口）
+impl PreviewEnv for RealEnv（pane_listeners）	daemon/src/preview.rs:208	TestLocalEnvPaneListenersNeedsAShellPidAndAProbe	partial: 同上
+impl PreviewEnv for RealEnv（repo_key）	daemon/src/preview.rs:218	TestLocalEnvRepoKeyAsksGitThroughTheLocalShell	done
+HostShell::run	daemon/src/preview/remote.rs:28	TestHostShellRunsOnTheRemoteHostWithItsPathPrefix; TestHostShellRefusesLocalDisconnectedAndFailedRuns	done
+env_for／fallback_env／env_for_bot／remote_env	daemon/src/preview.rs:300	TestLiveEnvsPickTheSessionOfTheRunTheBotOrTheManager; TestLiveEnvsRefuseWhenTheSessionIsUnknownOrDown; TestLiveEnvsRemoteIsTheSSHShellOfThatHost	done
+App::allow_lan／[preview] 設定	daemon/src/state.rs:321	TestLiveSettingsFollowExternalAccessAndTheConfig	partial: Go config 尚無 [preview]／[share] 區段（地基缺口）
+preview_changed 事件	daemon/src/preview.rs	TestLiveEventsPublishOnTheBusEvenAfterTheRequestIsGone	done（取代佔位 api/schedules.host）

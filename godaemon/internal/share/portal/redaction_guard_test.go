@@ -26,5 +26,9 @@ func TestEveryExportedTypeKeepsTheSentinelOutOfEverySurface(t *testing.T) {
 		redactguard.Exempt[Env]("Env", "interface"),
 		redactguard.Exempt[Locks]("Locks", "interface"),
 		redactguard.Exempt[Bus]("Bus", "interface"),
+		redactguard.Exempt[BaseURLs]("BaseURLs", "interface"),
+		redactguard.Exempt[BotLinks]("BotLinks", "interface"),
+		redactguard.Exempt[SharePrompts]("SharePrompts", "interface"),
+		redactguard.Exempt[LiveEnv]("LiveEnv", "dependency bundle; tokens never stored"),
 	})
 }

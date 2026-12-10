@@ -94,12 +94,22 @@ func TestARemoteExistingFolderMustBeOwnedByTheSSHUser(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("root owns everything")
 	}
-	dir := "/usr/share"
-	if st, err := os.Lstat(dir); err != nil || !st.IsDir() {
-		t.Skip("no root-owned physical directory to test with")
-	}
 	e := newTestEnv(t, "")
 	f := e.fakeHost(t, "owner", MinClaude, false)
+	dir := ""
+	for _, c := range []string{"/opt", "/srv", "/mnt", "/media", "/private/var", "/var"} {
+		st, err := os.Lstat(c)
+		if err != nil || !st.IsDir() || ownedByMe(st) {
+			continue
+		}
+		if _, bad := core.UnsafeRemoteFolderReason(c, f.home, filepath.Join(f.home, ".config/agents-manager")); !bad {
+			dir = c
+			break
+		}
+	}
+	if dir == "" {
+		t.Skip("no directory that only the owner check refuses")
+	}
 	_, _, err := ReserveShareBotOn(bg, e.deps(), f.name, "b1", core.ProfileRestricted, core.ShareFolderIn{Kind: "existing", Path: dir}, false)
 	if messageOf(err) != "這個資料夾不是 SSH 登入的使用者擁有的" || workspaceOf(t, e, "b1") != nil {
 		t.Fatalf("%v", err)

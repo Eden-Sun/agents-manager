@@ -46,6 +46,17 @@ func TestEveryExportedTypeKeepsTheSentinelOutOfEverySurface(t *testing.T) {
 		redactguard.Exempt[KeepDeps]("KeepDeps", "dependency wiring: interfaces and funcs only"),
 		redactguard.Exempt[CoreLocalShare]("CoreLocalShare", "funcs only"),
 		redactguard.Exempt[Store]("Store", "database handle only"),
+		redactguard.Exempt[ExecPort]("ExecPort", "interface"),
+		redactguard.Exempt[StreamPort]("StreamPort", "interface"),
+		redactguard.Exempt[HostFences]("HostFences", "interface"),
+		redactguard.Exempt[HostLinks]("HostLinks", "interface"),
+		redactguard.Exempt[IdentityLookup]("IdentityLookup", "interface"),
+		redactguard.Exempt[ModelLister]("ModelLister", "interface"),
+		redactguard.Exempt[HostTransport]("HostTransport", "dependency wiring: interfaces only"),
+		redactguard.Exempt[Conns]("Conns", "dependency wiring: interfaces and funcs only"),
+		redactguard.Exempt[LiveSiteEnv]("LiveSiteEnv", "dependency wiring: database handle, interfaces and the data dir path"),
+		redactguard.Exempt[LiveIdentities]("LiveIdentities", "dependency wiring: interface only"),
+		redactguard.Exempt[LiveModels]("LiveModels", "dependency wiring: interface only"),
 		redactguard.Exempt[BotRef]("BotRef", "bot id, kind and owner-set persona; no credentials"),
 	})
 }

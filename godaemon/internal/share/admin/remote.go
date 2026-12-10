@@ -8,6 +8,7 @@ import (
 	"io"
 	"log/slog"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/outbox"
@@ -220,7 +221,9 @@ type RemoteFile struct {
 	Head     []byte
 	Body     io.Reader
 	Fence    ports.HostFence
+	conn     *FencedConn
 	closer   io.Closer
+	closed   uint32
 	permit   *Permit
 	download *Permit
 }
@@ -229,12 +232,16 @@ func (f *RemoteFile) Close() error {
 	if f == nil {
 		return nil
 	}
+	if !atomic.CompareAndSwapUint32(&f.closed, 0, 1) {
+		return nil
+	}
+	var err error
+	if f.closer != nil {
+		err = f.closer.Close()
+	}
 	f.download.Release()
 	f.permit.Release()
-	if f.closer != nil {
-		return f.closer.Close()
-	}
-	return nil
+	return err
 }
 
 var ErrSuperseded = errors.New("host authority superseded; the share site must be re-resolved")
@@ -387,7 +394,7 @@ func (r *RemoteSite) OutboxStream(ctx context.Context, name string, max uint64) 
 	if !r.Conn.IsCurrentNow() {
 		return fail(rc, ErrFileUnavailable)
 	}
-	return &RemoteFile{Len: n, Head: head, Body: &fencedBody{conn: r.Conn, r: br}, Fence: r.Conn.Fence, closer: rc, permit: permit, download: download}, nil
+	return &RemoteFile{Len: n, Head: head, Body: &fencedBody{conn: r.Conn, r: br}, Fence: r.Conn.Fence, conn: r.Conn, closer: rc, permit: permit, download: download}, nil
 }
 
 func (r *RemoteSite) OutboxRead(ctx context.Context, name string, max uint64) (ReadWithStat, error) {

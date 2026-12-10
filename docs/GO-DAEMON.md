@@ -2071,3 +2071,35 @@ redactguard：含檔案內容或檔名的型別（`RFSFrame`、`PrivateFile`、`
   - `order` 的 config 排序走 `ports.ConfigProjection`（`projects[].id`、`projects[].bots[].id`）；`primary` 只寫 `bots.primary_position`。
   - `update-restart` 的閒置重啟排程（`Schedule`／`RunOnce`）以 `DueRestarter` 注入（正式為 `BulkDue{reconcile.Bulk}`）。
 - 已知差異：時區合法性用 `time.LoadLocation`（系統 tzdata），chrono-tz 認不得但系統有的別名（如 `posixrules`）Go 會接受。
+
+## 接線 W5：share／preview／outbox 的 adapter（#2524）
+
+對照表：`reports/go-p3-2524-test-mapping.tsv`。adapter 都放在消費端套件（`share/admin`、`share/portal`、`preview`），依賴一律是消費端的小介面；`cmd/agents-managerd-go/wire_share.go`／`wire_preview.go` 只負責把 `core` 上的單一實例填進去。
+
+### 遠端下載串流（5d 接線條件）
+
+- `RemoteFile.CopyTo`／`Collect`／`StreamResponse`（`share/admin/remote_io.go`）對應 Rust `remote_io::body_stream`／`collect`／`stream_response`：先送檔頭，再一塊一塊讀；每次 `Read` 前重設 `TimeoutStreamIdle`（60 秒）watchdog，讀完就停錶（client 寫得慢不算閒置）。
+- watchdog 逾時（`ErrStreamIdle`）與 client 斷線（`ErrStreamCancelled`）都呼叫 `RemoteFile.Close()`；`Transport.Stream` 回傳的串流必須讓 `Close` 打斷進行中的 `Read`，卡住的讀取才會放掉主機的 authority gate，重連／repoint 才拿得到寫鎖。
+- 只送到宣告的 `Len` 為止；提早 EOF 回 `ErrStreamTruncated`，絕不補零。`StreamResponse` 失敗時 `panic(http.ErrAbortHandler)` 中斷連線，client 看得出檔案不完整。
+- `RemoteFile.Close` 可重複、可並行呼叫；名額在串流關閉之後才歸還。
+- 本機 outbox 下載（`api/outbox`）改成 `defer Close()`，複製不足時同樣中斷連線。
+
+### share
+
+- `HostTransport`：`Exec` 走 `ports.HostExecPort`（非零結束碼、輸出被截斷、逾時都回錯，錯誤訊息只帶 stderr）；`Stream` 走消費端介面 `StreamPort`，沒接時回 `ErrStreamUnsupported`。兩者在 `local` 主機一律拒絕。
+- `Conns`：`HostConn` 向 `hostauth.Manager.Fence` 取票組出 `FencedConn`；`Info()` 提供 `ConnInfo`。`LiveSiteEnv` 用同一顆 `Conns`＋`admin.Store`＋資料目錄。
+- `LiveIdentities`／`LiveModels`：對應 Rust `CageEnv` 的 `local_identity_env`、`claude_models`（固定問 `local`／`claude`、不 refresh）。
+- `portal.LiveEnv`：內嵌 `SiteAttachments`，補 `ShareBaseURL`（經 `admin.ShareBase` 驗證）、`ShareStatus`（`ActiveRun`＋`Lamp`，讀不到回 `unknown`）、`StorageFull`、`SendShareMessage`（`LcNotFound`→404、`LcConflict`→409、其餘 503）。
+
+### preview
+
+- `LocalEnv`（對應 Rust `RealEnv`）：pane 動作經 herdr port，帶 run／bot／管理 session 與本機 fence；`PortListening` 連 loopback 的 v4／v6（400ms）；`PortReleased` 在 unix 上不設 `SO_REUSEADDR` 綁 `0.0.0.0` 與 `[::]`，其他平台回 false。
+- `LiveEnvs`：`ForRun`／`ForBot` 問不到 session 或 herdr 沒連就拒絕（不猜管理 session）；`Fallback` 用管理 session；`Remote` 是該主機的 `HostShell`（帶 `RemotePathPrefix`，10 秒）。
+- `LiveSettings.AllowLAN` 跟著對外入口開關（與 cclass 共用的 `externalAccess`）；`LiveEvents` 把 `preview_changed` 發到本機 `eventbus`，用不隨請求取消的 ctx。
+
+### 尚缺的地基（接線時只能留未支援）
+
+- 串流 exec：`hostexec` 只有一次讀完的 `Exec`，沒有 Rust `ssh_stream` 的對應；`StreamPort` 的正式實作要補在 hostexec。
+- `config` 沒有 `[share]`（`base_url`、`folders_root`、`listen`）與 `[preview]`（`proxy_port`、`public_base_url`）：`ShareConfig`、`BaseURLs`、`LiveSettings.Cfg` 沒有來源。
+- 本機行程探測：Rust `linux_proc::listen_fpn`／`cwd_fpn` 與 `ps` 的對應（`preview.LocalProbe`）Go 尚無匯出實作；`memproc.NativeProbe.Listen` 只有 listen，缺 cwd 與命令列。
+- portal 的下載路由、SVG 內嵌、`svg_check`、遠端主機的 budget 仍未移植。
