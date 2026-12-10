@@ -48,26 +48,6 @@ func (replayConns) StatusOf(string) (mgr.Status, bool) {
 	return mgr.Status{Error: "shadow 模式不連主機"}, true
 }
 
-type lifetime struct {
-	context.Context
-	done <-chan struct{}
-}
-
-func (l lifetime) Done() <-chan struct{} { return l.done }
-
-func (l lifetime) Err() error {
-	select {
-	case <-l.done:
-		return context.Canceled
-	default:
-		return nil
-	}
-}
-
-func (c *core) lifetime() context.Context {
-	return lifetime{Context: context.Background(), done: c.state.Shutdown()}
-}
-
 func shadowConfigPath(c *core) (string, error) {
 	path := filepath.Join(c.shadowRoot, "config.toml")
 	if _, err := os.Stat(path); err == nil || !errors.Is(err, fs.ErrNotExist) {
