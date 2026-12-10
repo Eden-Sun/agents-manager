@@ -163,7 +163,7 @@ func (f *orchFakes) ExecuteDelivery(_ context.Context, _ Client, _ db.Run, _ db.
 	}
 	return f.result, f.resultErr
 }
-func (f *orchFakes) Deliver(_ context.Context, _ ports.BotLockGuard, _ Client, _ db.Run, _ db.Bot, text string, _ delivery.Plan, old db.Turn, newTurn ports.TurnID) (queue.SendNowOutcome, error) {
+func (f *orchFakes) Deliver(_ context.Context, _ ports.BotLockGuard, _ queue.RunClient, _ db.Run, _ db.Bot, text string, _ queue.Plan, old db.Turn, newTurn ports.TurnID) (queue.SendNowOutcome, error) {
 	f.note("sendnow|" + old.ID + "|" + string(newTurn))
 	return f.sendNow, nil
 }
