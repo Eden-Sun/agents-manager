@@ -65,6 +65,7 @@ daemon/src/runners/panes.rs|daemon,go|@rust|@default
 daemon/src/runners/app_ports_p11.rs|daemon,go|@rust|@default
 daemon/src/panes.rs|daemon,go|@rust|@default
 daemon/src/shell.rs|daemon,go|@rust|@default
+daemon/src/external_access.rs|daemon,go|@rust|@default
 daemon/src/runners/login_assist.rs|daemon,go|@rust|@default
 crates/am-base/src/login_assist.rs|daemon,go|@rust|@default
 crates/am-base/src/login_assist/*.txt|daemon,go|@rust|@default

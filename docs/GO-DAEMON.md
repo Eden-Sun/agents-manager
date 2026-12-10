@@ -1982,3 +1982,9 @@ Rust `daemon/src/lifecycle_tests/hookrecv/` 共 80 條：已轉譯 62、近似 7
   - 送 code：先驗字元、再讀畫面、查前景程序、佔位（`code_sent`）、打字、複查同一顆 CLI 還在才按 Enter，不在就 `ctrl+u` 並回 409 `not_awaiting_code`；之後每 500 毫秒讀一次、最多 8 秒。網址與 code 不進 log。
   - 依賴：`Shells`（`*hostshell.Service`）、`Hosts.Fence`、herdr `PaneProcessInfo`、`Outcome.LoginFinished`（清 login prompt＋刷新 claude 登入到期）。接線條件：`hostshell.SideEffects.ForgetLogin` 接 `Assist.Forget`；主機重設時呼叫 `Assist.ForgetHost`；identity 登入路由（未移植）開 pane 前先 `PruneDead` 再 `Reserve`；agy 登入 watcher 每拍呼叫 `AgyAssistTick`。
   - 已知差異：前景程序比對用 `ports.HerdrProcessInfo.Command` 以空白切開後逐段比檔名（Rust 逐一比 `argv`／`argv0`）；路徑含空白的 CLI 會對不上（fail closed，不送 code）。`ports.HerdrProcessInfo` 補 `argv` 後改回逐元素比對。
+- `internal/server/external`（`daemon/src/external_access.rs`）：對外 listener 的管理。`cclass.ExternalService{*external.Access}` 是 `ExternalAccess` 的實作。
+  - 開啟（`Enable`，嚴格模式）：列介面→確認 loopback 預覽 listener→每個介面 IP 綁管理埠與預覽埠→存設定→換 epoch→開始服務；任何一步失敗就關掉已綁的 socket、不改設定。啟動與每 5 秒的 `RefreshLoop` 用寬鬆模式（綁不到只記 warn），啟動失敗才由 refresh 重試，手動關閉會取消重試。
+  - 關閉（`Disable`）：存設定→取消 epoch→關掉所有對外 listener 與其連線→重新檢查本機預覽（`RestrictLocalPreviews`）。listener 的 context 掛在 daemon shutdown 之下。
+  - `Lease` middleware：經 loopback 進來但 Host 是對外名稱的請求，關閉時取消其 context 並讓讀寫立即逾時；沒開就回 403 `external_access_disabled`。`State()` 給 `access.Options.ExternalState`。
+  - 接線條件：`Lease` 要包在管理埠 handler 最外層（`access.Guard` 之後）；WebSocket／串流 handler 要看 request context 才會在關閉時斷線；`Start` 的預覽埠由組裝端從設定算出（`preview.proxy_port`，Go `config.Config` 尚未有此欄）；`InitializeConfig` 在啟動時先跑、結果傳給 `New`／`Start`。
+  - 已知差異：錯誤訊息裡 OS 的字樣不同（Go `listen tcp …: bind: address already in use`，Rust `Address already in use (os error 98)`）；介面「運作中」以 `FlagUp&&FlagRunning` 判斷（Rust `is_oper_up`）；轉送位址（`client_peer`／`guarded_peer`）不移植，Go 是 gateway 端。
