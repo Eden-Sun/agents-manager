@@ -126,3 +126,7 @@ func firstRune(s string) (rune, int) {
 	}
 	return utf8.DecodeRuneInString(s)
 }
+
+func utf8Valid(b []byte) bool {
+	return utf8.Valid(b)
+}
