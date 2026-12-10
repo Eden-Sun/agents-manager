@@ -11,7 +11,6 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/supervisor/store"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/testdb"
 )
 
 type busyFakes struct {
@@ -50,7 +49,7 @@ type busyEnv struct {
 
 func newBusyEnv(t *testing.T, seed ...string) *busyEnv {
 	t.Helper()
-	st, path := testdb.ShadowStore(t, baseSeed+joinSeed(seed))
+	st, path := shadowStore(t, baseSeed+joinSeed(seed))
 	sf := &storeFakes{}
 	p, err := NewPrompts(StoreDeps{Store: st, Clock: &autoClock{}, Tasks: sf, Emit: sf, Turns: sf, Owed: sf, Images: sf, Fast: true})
 	if err != nil {
@@ -73,12 +72,12 @@ func joinSeed(s []string) string {
 }
 
 func (e *busyEnv) admit(text, crid string) (ports.PromptOut, error) {
-	return e.b.QueueAwaitingIdle(context.Background(), "c", "b", text, text, crid, TrustedRelay(nil), nil)
+	return e.b.QueueAwaitingIdle(testCtx, "c", "b", text, text, crid, TrustedRelay(nil), nil)
 }
 
 func (e *busyEnv) notice(text, crid string) (ports.PromptOut, error) {
 	from := "daemon"
-	return e.b.QueueAwaitingIdle(context.Background(), "c", "b", text, text, crid, DaemonNoticeRelay(&from), nil)
+	return e.b.QueueAwaitingIdle(testCtx, "c", "b", text, text, crid, DaemonNoticeRelay(&from), nil)
 }
 
 func (e *busyEnv) queued(t *testing.T) int64 {
@@ -89,7 +88,7 @@ func (e *busyEnv) head(t *testing.T) string {
 	t.Helper()
 	var turn *db.Turn
 	if err := e.store.Read(func(q db.CoreConn) (err error) {
-		turn, err = db.QueuedTurn(context.Background(), q, "c")
+		turn, err = db.QueuedTurn(testCtx, q, "c")
 		return err
 	}); err != nil {
 		t.Fatal(err)
@@ -106,7 +105,7 @@ func (e *busyEnv) fakeRun(t *testing.T) {
 
 func (e *busyEnv) quiet(t *testing.T, resource string) bool {
 	t.Helper()
-	l, err := store.AcquireLease(context.Background(), e.store, store.AcquireLeaseRequest{Resource: resource, Owner: "runner", ExpiresAt: db.IsoIn(600), QuietDelivery: true, Detail: map[string]any{}})
+	l, err := store.AcquireLease(testCtx, e.store, store.AcquireLeaseRequest{Resource: resource, Owner: "runner", ExpiresAt: db.IsoIn(600), QuietDelivery: true, Detail: map[string]any{}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -204,7 +203,7 @@ func TestAQueuedDaemonNoticeSurvivesTheUserLineBeingClaimedAndIsNextInLine(t *te
 	user, _ := e.admit("使用者的一句", "busy-1685-survive-u")
 	var projected *db.Turn
 	if err := e.store.Read(func(q db.CoreConn) (err error) {
-		projected, err = db.QueuedTurnForBot(context.Background(), q, "b")
+		projected, err = db.QueuedTurnForBot(testCtx, q, "b")
 		return err
 	}); err != nil {
 		t.Fatal(err)
@@ -288,7 +287,7 @@ func TestTheSlotHolderSaysWhoHoldsIt(t *testing.T) {
 	t.Parallel()
 	e := newBusyEnv(t, "INSERT INTO bots (id, project_id, name, kind, hook_token, created_at) VALUES ('agm','p','agm-bot','claude','h2','t'),('kid','p','kid-bot','claude','h3','t');")
 	e.f.agm["agm"] = true
-	ctx := context.Background()
+	ctx := testCtx
 	for _, tc := range []struct {
 		crid  string
 		relay RelaySrc
@@ -320,7 +319,7 @@ func TestABusyAdmissionWhoseAttachmentCannotBindLeavesNothingQueued(t *testing.T
 	t.Parallel()
 	e := newBusyEnv(t)
 	e.f.bindErr = errors.New("attachment `x` is missing or not ready")
-	_, err := e.b.QueueAwaitingIdle(context.Background(), "c", "b", "look", "look", "bind-1", TrustedRelay(nil), []Attachment{{ID: "x"}})
+	_, err := e.b.QueueAwaitingIdle(testCtx, "c", "b", "look", "look", "bind-1", TrustedRelay(nil), []Attachment{{ID: "x"}})
 	eq(t, lcKind(err), ports.LcUpstream, err)
 	eq(t, e.queued(t), int64(0))
 	eq(t, len(e.sf.events)+len(e.f.ingested), 0)
