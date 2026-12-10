@@ -778,6 +778,28 @@ Go 現況：`Host.RecordStatus` 只接線；`cache_clock` 的 agy 記錄與 `sta
 
 延後的 Rust 測試（需要尚未移植的模組）：經 `hookrecv::process` 的端到端路徑（P3-2o；本單以 `SettleInterruptEchoLocked` 驗同一判斷）、額度記錄斷言（P3-2o）、`prompt` 路徑（`a_direct_prompt_at_its_insert_state_can_be_interrupted`、`a_lost_interrupt_write_does_not_wedge_the_next_prompt`、`a_tall_draft_is_a_busy_box_with_actions_not_an_unreadable_one`，P3-2l）、child 重啟六條（P3-2m）、`a_stop_left_in_stopping_is_settled_by_the_reconcile_after_a_restart` 與重啟後 `rearm_progress` 的串接（P3-2p）。
 
+## P3 啟動、重啟與等啟動的送出（P3-2m，`internal/lifecycle/start`）
+
+| Rust（`am-lifecycle`） | Go | 備註 |
+| --- | --- | --- |
+| `start.rs`：純參數（`resume_args_by_kind`、`fork_args_by_kind`、grok `--resume=-1` 判定、`claude_fresh_session_id`、`apply_agy_send_now`、`add_dir_args`…）、角色段落、遠端 stage 腳本 | `args.go`、`roles.go`、`stage.go`（腳本由 `//go:embed` 帶入，守門測試逐字比對 Rust 字面值） | |
+| `start.rs`：`context_lost`、`retire_context_lost`、`pending_fork`、`unsettled_fork`、`is_first_contact`、`fork_identity_note`、`native_resume_plan`、`stage_cross_identity_transcript*` | `Service.ContextLost`、`RetireContextLost`、`PendingFork`、`NativeResumePlan`、`IdentityConfigDir` | |
+| `start.rs`：`start_bot*`、`start_load_bot`、`start_session`、`start_insert_run`、`start_connect`、`start_fork_and_resume`、`start_pane_and_launch`、`reattach_taken_agent`、`start_finish`、`acquire_run_pane`、`close_pane_and_tab`、`close_tab_if_empty`、`StartPaneGuard` | `Service.StartBot`、`StartBotWith`、`StartBotLockedWith`、`ClosePaneAndTab`、`CloseTabIfEmpty`（其餘為套件內函式） | `agent.start` 重試 10 次、間隔 300+200·n ms，走 `ports.Clock` |
+| `start_send.rs`：`Starting`、`note_run_gone`、`withdraw_waiting_tx`、`withdraw_turn*`、`withdrawn_note`、`flush_if_running`、`flush_once_running` | `InProgress`、`NoteRunGone`、`WithdrawWaitingTx`、`WithdrawTurn`、`WithdrawTurnBySender`、`WithdrawnNote`、`FlushIfRunning`、`FlushOnceRunning` | |
+
+SQL 逐字取自 Rust（`sql.go`），`rustsource_test.go` 以字面路徑讀 `start.rs`、`start_send.rs`、`am-base/src/db.rs` 比對。
+
+組裝端要提供（`start.Deps`，任一為 nil 時 `New` 拒絕）：
+
+- `Events`（`message_added`、`turn`、通用事件；Go 尚無通用 emit 介面）、`Status`、`Queue`、`Settle`（`*runstate.Settler`）、`Messages`（`*messages.Service`）。
+- `Forks`：config 的 `fork_from`。`Naming`：config 的 `agent_name`（label slug＋id 尾 6 碼，Go 尚未移植）。
+- `Hosts`：fence、`IsCurrent`、`Home`、`target_epoch`（Go 尚未移植）、`RunIfCurrent`、本機／遠端 stdout、`ExecIfCurrent`。`Routes`：bot 的 herdr session、對應的 `HerdrClient`（`*herdr.Client` 直接滿足）、連線狀態、`watch_pane_on_session`。
+- `Identities`：身份查詢、偵測、登入快取與重驗、`ensure_claude_onboarded`（Go 尚未移植）。`Preflight`：kind 安裝檢查、claude hook 預檢、pretrust、移交拒絕、`expert_host_gate`、`launch_rev`（後兩者 Go 尚未移植）。
+- `Launcher`：`start_environment`＋`start_persona`＋`start_launch_args` 前段（pane env、受限 cage、agent md、persona 檔／codex profile、herdr skill、model／overlay、`policy_rev`）整段，回 `LaunchPlan`。這些地基（`runtime_overlay`、`restricted`、`pane_env`、`injected_args`、`install_shim`）Go 尚未移植。`daemon_url_injected`、codex `instant_interrupt`、agy send-now 與 CLI 版本紀錄由本套件做。
+- `Flags`（`[codex] instant_interrupt`、`[agy] send_now_steer`、`[claude] exclude_dynamic_system_prompt`）、`Transcripts`（本機 `transcript_stage`、`rewind::anchor`，Go 尚未移植）、`Nudges`（2l `prompt.Nudger` 的 `PriorRunEndedBusy`／`BusyBeforeRestart`／`Arm`）、`Effects`（2l `prompt.ResumeMenu.AfterStart`、`prompt.Slash.ApplyGrokStartupEffort`、codex 開機版本讀取與 notice 擷取、shim PATH 行、agy 對話複製）、`API`（api bot 原生啟動）。
+
+延後的 Rust 測試：persona／`AM_PERSONA_FILE`（屬 `Launcher`）、撞名接回後經 queue flush 與 `hookrecv` 收尾的兩條、`settle_once` 收斂（屬 `runstate.Settler`）；tab 的停止與搬移各條屬 `lifecycle/stop`。
+
 ## 行程樹與記憶體探測（`internal/memproc`，P3-1f）
 
 - 主機行程探測一律經 `ports.HostRuntime`（取 fence）與 `ports.HostExecPort`（執行）；套件本身不 `exec`，平台無關，三平台都能編。
