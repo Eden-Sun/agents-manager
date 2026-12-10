@@ -112,7 +112,7 @@ python3 scripts/ops/shadow-record-lifecycle.py --out <dir> \
 - Rust 這輪讀了 13 次 transcript（`transcript_snap` read_tail）。
 - 兩邊的 `runs.transcript_path` 都對齊。
 - 改壞驗紅：Go 拒收 transcript 路徑時，多出 3 列 `runs.transcript_path` 差異，測試轉紅。
-- 兩個外部回合（cp-5、cp-6）的 user 訊息，Rust 與 Go 都沒有補。原因：補讀只在 `completeInFlight` 處理「external 且沒有 user 文字」的進行中回合時才觸發，而這兩個 Stop 前面沒有 submit，走的是 `insertCompletedExternal`。要覆蓋補讀，需要另錄「external 回合已開（例如 herdr 偵測）、Stop 才到」的情境，這一段沒做。
+- 兩個外部回合（cp-5、cp-6）的 user 訊息，Rust 與 Go 都沒有補。原因：補讀只在 `completeInFlight` 處理「external 且沒有 user 文字」的進行中回合時才觸發，而這兩個 Stop 前面沒有 submit，走的是 `insertCompletedExternal`。補讀的覆蓋見段七。
 
 ## 真接線回放（段五，臨時整合樹，不 push）
 
@@ -237,3 +237,36 @@ botstatus 的 `Overlay` 用 `runwire.RunOverlay`。`Hosts`、`Flags`、`LimitHit
 - `WithLifecyclePreset` 補 `IgnoreWSFields: run.agent_status_since`。
 
 推算：#2540 的 turn_error 與 W2 quota 接上後，bot_status 只剩 3 筆非 hook 事件。再加上 W1D 的 poller，這批樣本的真接線 diff_rate 約 3/181 ≈ 1.7%。
+
+## 段七：外部開啟的回合＋沒有使用者文字的 Stop（transcript 補回 user prompt）
+
+Rust 只有一條路會開出「external、沒有 user 訊息」的回合：herdr 回報 pane 由非 working 轉成 working，且沒有進行中的回合（`runners/events.rs` → `poller::begin_external_turn`）。
+
+錄製腳本新增 `("herdr", (kind, state))` 步驟，用沙盒 herdr 的 `pane report-agent` 回報狀態。claude 的 run 在 hook 後一直是 working，herdr 自己的狀態又是 idle，所以依序回報 working（只為讓 herdr 進入 working）→ idle → working，第二次 working 才會開回合。
+
+情境（cp-7）的順序是：
+
+1. transcript 先寫入 human 起源的 user 行「幫我看 CI 為什麼紅」。
+2. herdr 回報 working，Rust 開 external 回合。畫面上沒有回音，transcript 起源是 human，所以不存 user 訊息。
+3. 寫入 assistant 行，送 Stop。Stop 沒有 prompt 文字。
+4. Rust 在 `completeInFlight` 用 `humanStartedPrompt` 從 transcript 補回「幫我看 CI 為什麼紅」，存成 `source=hook` 的 user 訊息。
+5. 回報 idle。
+
+trace 新增 8 筆 `herdr_event`（4 個 pane 開機的 idle，加上 claude 的 working／idle 各兩次）。
+
+回放 driver 收到 `herdr_event`（`pane.agent_status_changed`）時，用替身補上 Go 尚未接上的兩段：
+
+- `runs.agent_status` 照 Rust `events.rs:579` 原句更新。Go 沒有 `StatusStore` 實作，屬 W8 #2526。
+- 由非 working 轉 working 且沒有進行中回合時，用既有的 `turnclose.InsertExternalTurn` 開回合並送 `turn_updated`。Go 的 `ExternalTurns.Begin` 未移植，屬 W1C #2520。
+
+之後的 Stop 走 Go 真的 `completeInFlight`／`humanStartedPrompt`／`storeResentPrompt`。
+
+| 量測（測試假 host） | 值 |
+|---|---|
+| hook | 34（HTTP 36/36） |
+| 原始 diff_rate | 26.53%（52/196） |
+| 歸因後 | 0% |
+| 殘留 | bot_status×46（多出的 16 是 Rust 每次 herdr 狀態變化都送一筆）、turn_progress×5（`begin_external_turn` 會 arm progress）、quota_cache×1 |
+
+- turns 與 messages（含補回的 user 訊息）全部一致。
+- 改壞驗紅：把 `completeInFlight` 裡的 `humanStartedPrompt` 換成 nil，就少一列 messages，`message_added` 連鎖錯位（缺 9／多 8），測試轉紅。
