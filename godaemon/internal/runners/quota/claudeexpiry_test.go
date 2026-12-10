@@ -5,6 +5,7 @@ import "testing"
 func i64p(n int64) *int64 { return &n }
 
 func TestParsesOnlyRefreshTokenExpiresAtAndIgnoresMissing(t *testing.T) {
+	t.Parallel()
 	raw := `{"claudeAiOauth":{"accessToken":"sk-ant-secret","refreshToken":"rt-secret","expiresAt":1700000000000,"refreshTokenExpiresAt":1795363200000}}`
 	if ms, ok := ParseRefreshTokenExpiresAt(raw); !ok || ms != 1795363200000 {
 		t.Fatalf("got %d %v", ms, ok)
@@ -26,6 +27,7 @@ func TestParsesOnlyRefreshTokenExpiresAtAndIgnoresMissing(t *testing.T) {
 }
 
 func TestStagesMatchThreeDaysOneDayAndExpiredThresholds(t *testing.T) {
+	t.Parallel()
 	now := int64(1_700_000_000_000)
 	cases := []struct {
 		exp  int64
@@ -50,12 +52,14 @@ func TestStagesMatchThreeDaysOneDayAndExpiredThresholds(t *testing.T) {
 }
 
 func TestExpiryPollCadence(t *testing.T) {
+	t.Parallel()
 	if ExpiryPollLocal.Seconds() != 55 || ExpiryPollRemote.Minutes() != 5 {
 		t.Fatal("poll cadence changed")
 	}
 }
 
 func TestRemoteBatchOutputHandlesKeepSetAndNone(t *testing.T) {
+	t.Parallel()
 	dirs := map[string]string{"cc0": "/home/u/.claude", "cc1": "/home/u/.claude-1", "cc2": "/home/u/.claude-2"}
 	prev := map[string]AccountCredCache{
 		"cc0": {Mtime: sp("100"), ExpiresAt: i64p(1_795_000_000_000)},
@@ -81,6 +85,7 @@ func TestRemoteBatchOutputHandlesKeepSetAndNone(t *testing.T) {
 }
 
 func TestRemoteBatchOutputIgnoresUnknownAccountsAndBadLines(t *testing.T) {
+	t.Parallel()
 	dirs := map[string]string{"cc0": "/x"}
 	out := "junk\nother\t1\tSET\t5\r\ncc0\t9\tSET\t-3\ncc0\t9\tBOGUS\ncc0\t10\tSET\t7\r\n"
 	parsed, ok := ParseRemoteBatchOutput(out, dirs, nil)
@@ -90,6 +95,7 @@ func TestRemoteBatchOutputIgnoresUnknownAccountsAndBadLines(t *testing.T) {
 }
 
 func TestCollectLocalAccountsRereadsOnlyWhenTheMtimeMoves(t *testing.T) {
+	t.Parallel()
 	dirs := map[string]string{"cc0": "/a", "cc1": "/b"}
 	mt := map[string]string{"/a": "1", "/b": "2"}
 	reads := 0

@@ -737,6 +737,7 @@ func TestRestartOneWhenDueMapsEveryOutcome(t *testing.T) {
 }
 
 func TestAZeroOrIncompleteBulkFailsClosed(t *testing.T) {
+	t.Parallel()
 	var z *Bulk
 	if _, err := z.Spawn(context.Background()); !errors.Is(err, ErrNotReady) {
 		t.Fatal(err)

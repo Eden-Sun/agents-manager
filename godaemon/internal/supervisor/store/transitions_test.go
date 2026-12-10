@@ -66,6 +66,7 @@ func inboxKinds(t *testing.T, s *db.CoreStore, assignmentID string) []string {
 }
 
 func TestTransitionSQLMatchesTheRustStoreVerbatim(t *testing.T) {
+	t.Parallel()
 	src, err := os.ReadFile("../../../../crates/am-supervisor/src/supervisor/store.rs")
 	if err != nil {
 		t.Fatal(err)
@@ -100,6 +101,7 @@ func TestTransitionSQLMatchesTheRustStoreVerbatim(t *testing.T) {
 }
 
 func TestAMarkedDeliveryMovesOnlyAnExecutingRow(t *testing.T) {
+	t.Parallel()
 	s := shadowStore(t, "")
 	ctx := context.Background()
 	mustGet(t, ctx, s)
@@ -120,6 +122,7 @@ func TestAMarkedDeliveryMovesOnlyAnExecutingRow(t *testing.T) {
 }
 
 func TestAnUnknownDeliveryIsNotFoldedIntoDelivered(t *testing.T) {
+	t.Parallel()
 	s := shadowStore(t, "")
 	ctx := context.Background()
 	mustGet(t, ctx, s)
@@ -133,6 +136,7 @@ func TestAnUnknownDeliveryIsNotFoldedIntoDelivered(t *testing.T) {
 }
 
 func TestANoticeClosesItselfWhenItsTurnEnds(t *testing.T) {
+	t.Parallel()
 	s := shadowStore(t, "")
 	ctx := context.Background()
 	mustGet(t, ctx, s)
@@ -152,6 +156,7 @@ func TestANoticeClosesItselfWhenItsTurnEnds(t *testing.T) {
 }
 
 func TestAFailedNoticeStillWaitsForAGM(t *testing.T) {
+	t.Parallel()
 	s := shadowStore(t, "")
 	ctx := context.Background()
 	mustGet(t, ctx, s)
@@ -166,6 +171,7 @@ func TestAFailedNoticeStillWaitsForAGM(t *testing.T) {
 }
 
 func TestATaskStillWaitsForAcceptance(t *testing.T) {
+	t.Parallel()
 	s := shadowStore(t, "")
 	ctx := context.Background()
 	mustGet(t, ctx, s)
@@ -180,6 +186,7 @@ func TestATaskStillWaitsForAcceptance(t *testing.T) {
 }
 
 func TestSettlingTwiceMovesNothingAndQueuesOneEvent(t *testing.T) {
+	t.Parallel()
 	s := shadowStore(t, "")
 	ctx := context.Background()
 	mustGet(t, ctx, s)
@@ -198,6 +205,7 @@ func TestSettlingTwiceMovesNothingAndQueuesOneEvent(t *testing.T) {
 }
 
 func TestACancelledRowIsNotResurrectedByALateSettle(t *testing.T) {
+	t.Parallel()
 	s := shadowStore(t, "")
 	ctx := context.Background()
 	mustGet(t, ctx, s)
@@ -215,6 +223,7 @@ func TestACancelledRowIsNotResurrectedByALateSettle(t *testing.T) {
 }
 
 func TestAQuotaBlockParksThenResumesAndEachNoticeLandsOnce(t *testing.T) {
+	t.Parallel()
 	s := shadowStore(t, "")
 	ctx := context.Background()
 	mustGet(t, ctx, s)
@@ -240,6 +249,7 @@ func TestAQuotaBlockParksThenResumesAndEachNoticeLandsOnce(t *testing.T) {
 }
 
 func TestASettledRowGetsNoStaleQuotaResume(t *testing.T) {
+	t.Parallel()
 	s := shadowStore(t, "")
 	ctx := context.Background()
 	mustGet(t, ctx, s)
@@ -254,6 +264,7 @@ func TestASettledRowGetsNoStaleQuotaResume(t *testing.T) {
 }
 
 func TestMarkUndeliverableBlocksOnlyAQueuedRow(t *testing.T) {
+	t.Parallel()
 	s := shadowStore(t, "")
 	ctx := context.Background()
 	mustGet(t, ctx, s)
@@ -271,6 +282,7 @@ func TestMarkUndeliverableBlocksOnlyAQueuedRow(t *testing.T) {
 }
 
 func TestReviewRefusesASecondDecisionOnASettledRow(t *testing.T) {
+	t.Parallel()
 	s := shadowStore(t, "")
 	ctx := context.Background()
 	mustGet(t, ctx, s)
@@ -290,6 +302,7 @@ func TestReviewRefusesASecondDecisionOnASettledRow(t *testing.T) {
 }
 
 func TestAFollowupIsANewLinkedAssignmentAndKeepsTheNoticeness(t *testing.T) {
+	t.Parallel()
 	s := shadowStore(t, "")
 	ctx := context.Background()
 	mustGet(t, ctx, s)
@@ -311,6 +324,7 @@ func TestAFollowupIsANewLinkedAssignmentAndKeepsTheNoticeness(t *testing.T) {
 }
 
 func TestAFollowupIDOwnedByAnotherRowIsRefusedAndRollsBack(t *testing.T) {
+	t.Parallel()
 	s := shadowStore(t, "")
 	ctx := context.Background()
 	mustGet(t, ctx, s)
@@ -328,6 +342,7 @@ func TestAFollowupIDOwnedByAnotherRowIsRefusedAndRollsBack(t *testing.T) {
 }
 
 func TestSixteenRacingResumesMoveTheRowOnce(t *testing.T) {
+	t.Parallel()
 	s := shadowStore(t, "")
 	ctx := context.Background()
 	mustGet(t, ctx, s)
@@ -361,6 +376,7 @@ func TestSixteenRacingResumesMoveTheRowOnce(t *testing.T) {
 }
 
 func TestSixteenRacingFollowupsCreateExactlyOneContinuation(t *testing.T) {
+	t.Parallel()
 	s := shadowStore(t, "")
 	ctx := context.Background()
 	mustGet(t, ctx, s)
@@ -394,6 +410,7 @@ func TestSixteenRacingFollowupsCreateExactlyOneContinuation(t *testing.T) {
 }
 
 func TestSixteenRacingSetStatusOnOnlyOneApplies(t *testing.T) {
+	t.Parallel()
 	s := shadowStore(t, "")
 	ctx := context.Background()
 	mustGet(t, ctx, s)

@@ -191,6 +191,7 @@ func (g *rig) waitFinalized(k FullKey) {
 }
 
 func TestSpawnRunsAFreshTurnToACommittedAnswerAndPublishesTheCursor(t *testing.T) {
+	t.Parallel()
 	g := newRig(t, nil)
 	prov := &spawnProvider{replies: []core.Response{answer("the answer")}}
 	p := newSpawnPorts(g, prov)
@@ -220,6 +221,7 @@ func TestSpawnRunsAFreshTurnToACommittedAnswerAndPublishesTheCursor(t *testing.T
 }
 
 func TestSpawnRefusesASecondTurnWhileTheFirstIsStillRunning(t *testing.T) {
+	t.Parallel()
 	g := newRig(t, nil)
 	prov := &spawnProvider{replies: []core.Response{answer("a")}, gate: make(chan struct{})}
 	p := newSpawnPorts(g, prov)
@@ -235,6 +237,7 @@ func TestSpawnRefusesASecondTurnWhileTheFirstIsStillRunning(t *testing.T) {
 }
 
 func TestSpawnAContinuationTurnRequiresAVerifiedProofAndTheSameCursor(t *testing.T) {
+	t.Parallel()
 	g := newRig(t, nil)
 	prov := &spawnProvider{replies: []core.Response{answer("one"), answer("two")}}
 	p := newSpawnPorts(g, prov)
@@ -269,6 +272,7 @@ func TestSpawnAContinuationTurnRequiresAVerifiedProofAndTheSameCursor(t *testing
 }
 
 func TestSpawnIsRefusedWhileAnExplicitRetireQuarantineIsActive(t *testing.T) {
+	t.Parallel()
 	g := newRig(t, nil)
 	g.rt.mu.Lock()
 	g.rt.quarantine["b"] = &tag{}
@@ -279,6 +283,7 @@ func TestSpawnIsRefusedWhileAnExplicitRetireQuarantineIsActive(t *testing.T) {
 }
 
 func TestSpawnPropagatesPlanErrorsAndTakesNoSideEffects(t *testing.T) {
+	t.Parallel()
 	g := newRig(t, nil)
 	p := newSpawnPorts(g, &spawnProvider{})
 	p.planErr = stop.APIIdentityMismatch
@@ -291,6 +296,7 @@ func TestSpawnPropagatesPlanErrorsAndTakesNoSideEffects(t *testing.T) {
 }
 
 func TestSpawnMapsTheModelFailureToAFailedTurnWithAStableReason(t *testing.T) {
+	t.Parallel()
 	g := newRig(t, nil)
 	prov := &spawnProvider{}
 	p := newSpawnPorts(g, prov)
@@ -308,6 +314,7 @@ func TestSpawnMapsTheModelFailureToAFailedTurnWithAStableReason(t *testing.T) {
 }
 
 func TestSpawnInterruptTurnEndsTheRunnerAsAUserInterruption(t *testing.T) {
+	t.Parallel()
 	g := newRig(t, nil)
 	prov := &spawnProvider{replies: []core.Response{answer("late")}, gate: make(chan struct{})}
 	p := newSpawnPorts(g, prov)
@@ -330,6 +337,7 @@ func TestSpawnInterruptTurnEndsTheRunnerAsAUserInterruption(t *testing.T) {
 }
 
 func TestSpawnNativeAdmitsDeliveryBeforeTheRunnerStarts(t *testing.T) {
+	t.Parallel()
 	g := newRig(t, nil)
 	prov := &spawnProvider{replies: []core.Response{answer("native")}}
 	p := newSpawnPorts(g, prov)
@@ -346,6 +354,7 @@ func TestSpawnNativeAdmitsDeliveryBeforeTheRunnerStarts(t *testing.T) {
 }
 
 func TestSpawnNativeWithAFailedDeliveryCommitCancelsBeforeAnyModelCall(t *testing.T) {
+	t.Parallel()
 	g := newRig(t, nil)
 	prov := &spawnProvider{replies: []core.Response{answer("never")}}
 	p := newSpawnPorts(g, prov)
@@ -366,6 +375,7 @@ func TestSpawnNativeWithAFailedDeliveryCommitCancelsBeforeAnyModelCall(t *testin
 }
 
 func TestSpawnNativeIsClosedBeforeTheStartupGateOpens(t *testing.T) {
+	t.Parallel()
 	g := newRig(t, nil)
 	g.rt.gate.state.Store(gatePending)
 	if err := g.rt.SpawnNative(context.Background(), newSpawnPorts(g, &spawnProvider{}), key); !errors.Is(err, stop.APIUpstream) {
@@ -374,6 +384,7 @@ func TestSpawnNativeIsClosedBeforeTheStartupGateOpens(t *testing.T) {
 }
 
 func TestSpawnNativeProviderInitFailureFailsThePendingTurn(t *testing.T) {
+	t.Parallel()
 	g := newRig(t, nil)
 	p := newSpawnPorts(g, &spawnProvider{})
 	wrapped := &failingProviderPorts{spawnPorts: p}
@@ -391,6 +402,7 @@ func (f *failingProviderPorts) Plan(ctx context.Context, k FullKey, n bool) (Tur
 }
 
 func TestResumeAcrossRunsBumpsTheGenerationAfterProvingContinuity(t *testing.T) {
+	t.Parallel()
 	g := newRig(t, nil)
 	g.session("t", 4, settledCheckpoint)
 	g.exec("UPDATE turns SET status='completed' WHERE id='t'")
@@ -417,6 +429,7 @@ func TestResumeAcrossRunsBumpsTheGenerationAfterProvingContinuity(t *testing.T) 
 }
 
 func TestResumeProviderInitFailureWithdrawsTheProvenCursor(t *testing.T) {
+	t.Parallel()
 	g := newRig(t, nil)
 	g.session("t", 4, settledCheckpoint)
 	g.exec("UPDATE turns SET status='completed' WHERE id='t'")
@@ -438,6 +451,7 @@ func TestResumeProviderInitFailureWithdrawsTheProvenCursor(t *testing.T) {
 }
 
 func TestContinuationProviderInitFailureStaysBusyAndKeepsTheCursor(t *testing.T) {
+	t.Parallel()
 	g := newRig(t, nil)
 	p := newSpawnPorts(g, &spawnProvider{replies: []core.Response{answer("one")}})
 	if err := g.rt.Spawn(context.Background(), p, key); err != nil {
@@ -456,6 +470,7 @@ func TestContinuationProviderInitFailureStaysBusyAndKeepsTheCursor(t *testing.T)
 }
 
 func TestResumeIsUnconfirmedWhenContinuityCannotBeProven(t *testing.T) {
+	t.Parallel()
 	g := newRig(t, nil)
 	p := newSpawnPorts(g, &spawnProvider{})
 	p.existing = "other"
@@ -472,6 +487,7 @@ func TestResumeIsUnconfirmedWhenContinuityCannotBeProven(t *testing.T) {
 }
 
 func TestInstructionUpdateMarkerIsDetectedOnlyForTheLatestFreshText(t *testing.T) {
+	t.Parallel()
 	fresh := "new rules"
 	updated := []core.Message{{Role: "user", Content: []any{map[string]any{"type": "text", "text": instructionsUpdatedPrefix + fresh}}}}
 	if !alreadyUpdatedWith(updated, fresh) {
@@ -491,6 +507,7 @@ func TestInstructionUpdateMarkerIsDetectedOnlyForTheLatestFreshText(t *testing.T
 }
 
 func TestUserContentShapesPerProvider(t *testing.T) {
+	t.Parallel()
 	base := TurnPlan{SystemText: "sys", Prompt: "hi"}
 	if got := userContent(base, false); got != "hi" {
 		t.Fatalf("%v", got)

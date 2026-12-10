@@ -91,6 +91,7 @@ func newHTTPProvider(script *httpScript, options core.Options) (*anthropic.Provi
 }
 
 func TestFullHTTPLoopPreservesThinkingAndPairsAllToolsBeforeNextRequest(t *testing.T) {
+	t.Parallel()
 	thinking := map[string]any{"type": "thinking", "thinking": "", "signature": "unchanged-signature", "extension": map[string]any{"x": 1}}
 	script := &httpScript{replies: []string{
 		wireResponse([]any{thinking,
@@ -151,6 +152,7 @@ func marshalSorted(t *testing.T, v any) string {
 }
 
 func TestHTTPLoopCompactionHeadersContextManagementAndThinkingStrip(t *testing.T) {
+	t.Parallel()
 	script := &httpScript{replies: []string{
 		wireResponse([]any{
 			map[string]any{"type": "thinking", "thinking": "secret thought", "signature": "sig1"},
@@ -204,6 +206,7 @@ func TestHTTPLoopCompactionHeadersContextManagementAndThinkingStrip(t *testing.T
 }
 
 func TestOnlyTheOfficialEndpointIsAcceptedByTheProvider(t *testing.T) {
+	t.Parallel()
 	script := &httpScript{}
 	prov, fake := newHTTPProvider(script, httpOptions())
 	req, err := prov.Encode("medium", "sys", []core.Message{{Role: "user", Content: "hi"}}, nil)
@@ -225,6 +228,7 @@ func TestOnlyTheOfficialEndpointIsAcceptedByTheProvider(t *testing.T) {
 }
 
 func TestProviderEncodeReservesAndSettlesThroughDirectGlobal(t *testing.T) {
+	t.Parallel()
 	prov, _ := newHTTPProvider(&httpScript{}, httpOptions())
 	msgs := []core.Message{{Role: "user", Content: "hi"}}
 	req, err := prov.Encode("low", "sys", msgs, nil)
@@ -254,6 +258,7 @@ func TestProviderEncodeReservesAndSettlesThroughDirectGlobal(t *testing.T) {
 }
 
 func TestProviderUsageProblemNamesWhatIsWrong(t *testing.T) {
+	t.Parallel()
 	prov, _ := newHTTPProvider(&httpScript{}, httpOptions())
 	req, _ := prov.Encode("medium", "sys", []core.Message{{Role: "user", Content: "hi"}}, nil)
 	good := core.Response{ID: "m", Model: testModel, StopReason: "end_turn", Content: []any{textBlock("x")},
@@ -278,6 +283,7 @@ func (foreignQuotedRequest) Speed() string { return "standard" }
 func (foreignQuotedRequest) Model() string { return "gpt-6-luna" }
 
 func TestACheckpointOrRequestOfAnotherProviderIsRefusedWithoutAnyNetworkCall(t *testing.T) {
+	t.Parallel()
 	script := &httpScript{}
 	claude, fake := newHTTPProvider(script, httpOptions())
 	quote := core.QuoteProvider(openai.OpenAiQuote{})
@@ -335,6 +341,7 @@ func isQuoteKind(err error, kind core.QuoteErrorKind) bool {
 }
 
 func TestProviderRegistryKnowsExactlyTheShippedProviders(t *testing.T) {
+	t.Parallel()
 	if !IsKnown("openai") || !IsKnown("anthropic") || IsKnown("gemini") {
 		t.Fatal("known set")
 	}
@@ -373,6 +380,7 @@ func newRealFixture(t *testing.T, replies []string, status int) *realFixture {
 }
 
 func TestSingleFreshReservationArmsOneShotPermitVerifiedByHTTP(t *testing.T) {
+	t.Parallel()
 	f := newRealFixture(t, []string{wireResponse([]any{textBlock("ok")}, "end_turn"), wireResponse([]any{textBlock("ok")}, "end_turn")}, 0)
 	s := userState("Permit message", true)
 	if _, err := f.adapter.Complete(context.Background(), s.Messages); err == nil || len(f.fake.Seen()) != 0 {
@@ -392,6 +400,7 @@ func TestSingleFreshReservationArmsOneShotPermitVerifiedByHTTP(t *testing.T) {
 }
 
 func TestFullHashAndExactWireBodyMatch(t *testing.T) {
+	t.Parallel()
 	f := newRealFixture(t, []string{wireResponse([]any{textBlock("Wire ok")}, "end_turn")}, 0)
 	s := userState("Wire content", true)
 	mustSave(t, f.adapter, s)
@@ -417,6 +426,7 @@ func TestFullHashAndExactWireBodyMatch(t *testing.T) {
 }
 
 func TestDBFailureLeavesZeroHTTPSideEffects(t *testing.T) {
+	t.Parallel()
 	f := newRealFixture(t, nil, 0)
 	f.exec("UPDATE runs SET state='stopped' WHERE id='r'")
 	s := userState("Hello DB fail", true)
@@ -429,6 +439,7 @@ func TestDBFailureLeavesZeroHTTPSideEffects(t *testing.T) {
 }
 
 func TestDefinitiveHTTPRejectionSettlesPendingMarkerButServerErrorStaysUnknown(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		status  int
 		body    string
@@ -454,6 +465,7 @@ func TestDefinitiveHTTPRejectionSettlesPendingMarkerButServerErrorStaysUnknown(t
 }
 
 func TestMidStreamErrorEventOverHTTPLeavesTheAttemptUnknownAndPending(t *testing.T) {
+	t.Parallel()
 	body := "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"m\",\"model\":\"" + testModel + "\",\"content\":[],\"stop_reason\":null,\"usage\":{\"input_tokens\":1,\"output_tokens\":0}}}\n\n" +
 		"event: error\ndata: {\"type\":\"error\",\"error\":{\"type\":\"overloaded_error\",\"message\":\"Overloaded\"}}\n\n"
 	store, _ := testdb.ShadowStore(t, baseSeed)

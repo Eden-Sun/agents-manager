@@ -7,6 +7,7 @@ import (
 )
 
 func TestEveryExportedTypeKeepsTheSentinelOutOfEverySurface(t *testing.T) {
+	t.Parallel()
 	const display = "bot ids, names, kinds, hosts and states that the API already returns; no credentials or payloads"
 	const deps = "dependency bundle passed once at construction; never logged"
 	const iface = "interface; implementations own their own redaction"
