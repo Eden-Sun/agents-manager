@@ -15,8 +15,13 @@ type Routes interface {
 	SessionClient(host ports.HostID, session ports.SessionID) (*herdr.Client, bool)
 }
 
+type Authority interface {
+	ports.HostAuthority
+	RunIfCurrent(ctx context.Context, fence ports.HostFence, fn func(context.Context) error) (bool, error)
+}
+
 type Port struct {
-	Authority ports.HostAuthority
+	Authority Authority
 	Routes    Routes
 }
 
@@ -59,17 +64,40 @@ func unavailable(err error) error {
 	return ports.NewPortErrorCause(ports.PortUnavailable, err.Error(), err)
 }
 
+func inFence[T any](p *Port, ctx context.Context, fence ports.HostFence, rpc func() (T, error)) (T, error) {
+	var zero T
+	if ports.HoldsFence(ctx, fence) {
+		out, err := rpc()
+		if err != nil {
+			return zero, unavailable(err)
+		}
+		return out, nil
+	}
+	var out T
+	var rpcErr error
+	ran, err := p.Authority.RunIfCurrent(ctx, fence, func(context.Context) error {
+		out, rpcErr = rpc()
+		return nil
+	})
+	if err != nil {
+		return zero, err
+	}
+	if !ran {
+		return zero, ports.NewPortError(ports.PortConflict, fmt.Sprintf("host `%s` fence expired", fence.HostID))
+	}
+	if rpcErr != nil {
+		return zero, unavailable(rpcErr)
+	}
+	return out, nil
+}
+
 func call[T any](p *Port, ctx context.Context, fence ports.HostFence, session ports.SessionID, fn func(*herdr.Client) (T, error)) (T, error) {
 	var zero T
 	c, err := p.client(ctx, fence, session)
 	if err != nil {
 		return zero, err
 	}
-	out, err := fn(c)
-	if err != nil {
-		return zero, unavailable(err)
-	}
-	return out, nil
+	return inFence(p, ctx, fence, func() (T, error) { return fn(c) })
 }
 
 func do(p *Port, ctx context.Context, fence ports.HostFence, session ports.SessionID, fn func(*herdr.Client) error) error {
@@ -85,9 +113,9 @@ func (p *Port) Ping(ctx context.Context, fence ports.HostFence) (ports.HerdrPong
 	if c == nil {
 		return ports.HerdrPong{}, ports.NewPortError(ports.PortUnavailable, fmt.Sprintf("host `%s` has no herdr connection", fence.HostID))
 	}
-	pong, err := c.Ping()
+	pong, err := inFence(p, ctx, fence, c.Ping)
 	if err != nil {
-		return ports.HerdrPong{}, unavailable(err)
+		return ports.HerdrPong{}, err
 	}
 	return ports.HerdrPong{OK: true, Version: pong.Version}, nil
 }

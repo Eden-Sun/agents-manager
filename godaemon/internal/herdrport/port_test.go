@@ -19,7 +19,17 @@ import (
 
 type fakeAuthority struct {
 	ports.HostAuthority
-	stale bool
+	stale   bool
+	expired bool
+	runs    int
+}
+
+func (a *fakeAuthority) RunIfCurrent(ctx context.Context, fence ports.HostFence, fn func(context.Context) error) (bool, error) {
+	a.runs++
+	if a.stale || a.expired {
+		return false, ctx.Err()
+	}
+	return true, fn(ports.WithHeldFence(ctx, fence))
 }
 
 func (a *fakeAuthority) IsCurrent(ctx context.Context, _ ports.HostFence) (bool, error) {
@@ -410,5 +420,62 @@ func TestSubscribeConvertsEventsAndCloses(t *testing.T) {
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("events channel stays open after close")
+	}
+}
+
+func TestACallOutsideTheFenceTakesItAndAnExpiredFenceSendsNothing(t *testing.T) {
+	f := &fakeHerdr{reply: wireReplies}
+	p, fence := newPort(t, f)
+	a := p.Authority.(*fakeAuthority)
+	ctx := context.Background()
+	if _, err := p.PaneList(ctx, fence, "s1", ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.Ping(ctx, fence); err != nil {
+		t.Fatal(err)
+	}
+	if a.runs != 2 || len(f.methods()) != 2 {
+		t.Fatalf("each call outside a fence takes it once: runs=%d methods=%v", a.runs, f.methods())
+	}
+	a.expired = true
+	var pe *ports.PortError
+	if _, err := p.PaneList(ctx, fence, "s1", ""); !errors.As(err, &pe) || pe.Kind != ports.PortConflict || pe.Message != "host `local` fence expired" {
+		t.Fatalf("expired fence = %v", err)
+	}
+	if err := p.PaneSendKeys(ctx, fence, "s1", "p1", []string{"Enter"}); !errors.As(err, &pe) || pe.Kind != ports.PortConflict {
+		t.Fatalf("expired fence on a write = %v", err)
+	}
+	if _, err := p.Ping(ctx, fence); !errors.As(err, &pe) || pe.Kind != ports.PortConflict {
+		t.Fatalf("expired fence on ping = %v", err)
+	}
+	if len(f.methods()) != 2 {
+		t.Fatalf("an expired fence sends nothing: %v", f.methods())
+	}
+}
+
+func TestACallInsideTheHeldFenceDoesNotTakeItAgain(t *testing.T) {
+	f := &fakeHerdr{reply: wireReplies}
+	p, fence := newPort(t, f)
+	a := p.Authority.(*fakeAuthority)
+	ran, err := a.RunIfCurrent(context.Background(), fence, func(ctx context.Context) error {
+		a.expired = true
+		if _, err := p.PaneList(ctx, fence, "s1", ""); err != nil {
+			return err
+		}
+		other := fence
+		other.Generation++
+		if _, err := p.PaneList(ctx, other, "s1", ""); err == nil {
+			return errors.New("a different generation is not the held fence")
+		}
+		return nil
+	})
+	if !ran || err != nil {
+		t.Fatal(ran, err)
+	}
+	if a.runs != 2 {
+		t.Fatalf("held fence reused, another generation takes its own: runs=%d", a.runs)
+	}
+	if len(f.methods()) != 1 {
+		t.Fatalf("methods = %v", f.methods())
 	}
 }

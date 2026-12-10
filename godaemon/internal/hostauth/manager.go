@@ -274,7 +274,7 @@ func (m *Manager) RunIfCurrent(ctx context.Context, fence ports.HostFence, fn fu
 	if err != nil || !current {
 		return false, err
 	}
-	return true, fn(ctx)
+	return true, fn(ports.WithHeldFence(ctx, fence))
 }
 
 func (m *Manager) lookup(name string) *conn {
