@@ -28,10 +28,22 @@ type Config struct {
 	ReleaseTriage ReleaseTriageCfg `toml:"release_triage"`
 	Judge         JudgeCfg         `toml:"judge"`
 	ClaudeAPI     ClaudeAPICfg     `toml:"claude_api"`
+	OpenAIAPI     OpenAICfg        `toml:"openai_api"`
 	Agents        AgentsConfig     `toml:"agents"`
 	Codex         CodexCfg         `toml:"codex"`
 	Claude        ClaudeCfg        `toml:"claude"`
 	Updates       UpdatesCfg       `toml:"updates"`
+	Build         BuildCfg         `toml:"build"`
+	Projects      []ProjectCfg     `toml:"projects,omitempty"`
+}
+
+type BuildCfg struct {
+	LeaseTTLSecs *uint64        `toml:"lease_ttl_secs,omitempty"`
+	Remote       BuildRemoteCfg `toml:"remote"`
+}
+
+type BuildRemoteCfg struct {
+	SSHPort *uint16 `toml:"ssh_port,omitempty"`
 }
 
 type IdentityCfg struct {
@@ -210,6 +222,7 @@ func (j JudgeCfg) ToPort() ports.JudgeConfig {
 func DefaultConfig() Config {
 	return Config{
 		ClaudeAPI: defaultClaudeAPICfg(),
+		OpenAIAPI: defaultOpenAICfg(),
 		Server: ServerCfg{
 			Listen:       defaultListen,
 			HerdrSession: defaultHerdrSession,
@@ -265,8 +278,18 @@ func decode(raw []byte) (Config, error) {
 			Name *string `toml:"name"`
 			Kind *string `toml:"kind"`
 		} `toml:"identities"`
+		Hosts []struct {
+			SSHPort      *int64  `toml:"ssh_port"`
+			HerdrSession *string `toml:"herdr_session"`
+		} `toml:"hosts"`
 	}
 	if _, err := toml.Decode(string(raw), &required); err != nil {
+		return Config{}, err
+	}
+	if err := projectDefaults(raw, &cfg); err != nil {
+		return Config{}, err
+	}
+	if err := rejectNegativeAPIBot(raw); err != nil {
 		return Config{}, err
 	}
 	for _, id := range required.Identities {
@@ -285,10 +308,17 @@ func decode(raw []byte) (Config, error) {
 		return Config{}, fmt.Errorf("invalid agents.model_mode %q", cfg.Agents.ModelMode)
 	}
 	for i := range cfg.Hosts {
-		if cfg.Hosts[i].SSHPort == 0 {
+		var given struct {
+			port, session bool
+		}
+		if i < len(required.Hosts) {
+			given.port = required.Hosts[i].SSHPort != nil
+			given.session = required.Hosts[i].HerdrSession != nil
+		}
+		if cfg.Hosts[i].SSHPort == 0 && !given.port {
 			cfg.Hosts[i].SSHPort = defaultSSHPort
 		}
-		if cfg.Hosts[i].HerdrSession == "" {
+		if cfg.Hosts[i].HerdrSession == "" && !given.session {
 			cfg.Hosts[i].HerdrSession = defaultHerdrSession
 		}
 	}

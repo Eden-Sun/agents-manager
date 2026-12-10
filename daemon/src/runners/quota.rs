@@ -835,6 +835,8 @@ mod tests {
         assert_eq!(l(Some("max"), Some("default_claude_max_20x")).as_deref(), Some("Max 20x"));
         assert_eq!(l(Some("ultra"), None).as_deref(), Some("Ultra"));
         assert_eq!(l(Some("team"), None).as_deref(), Some("Team"));
+        assert_eq!(l(Some("team"), Some("other")).as_deref(), Some("Team"));
+        assert_eq!(l(None, Some("other")).as_deref(), None);
         assert_eq!(l(Some("max"), Some("galaxy_brain")).as_deref(), Some("galaxy_brain"));
         assert_eq!(l(None, None), None);
         let (_, _, plan) = crate::tools::read_login_answer("claude", r#"{"loggedIn":true,"subscriptionType":"max","planTier":"max_5x"}"#);

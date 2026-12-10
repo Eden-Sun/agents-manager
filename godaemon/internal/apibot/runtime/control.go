@@ -334,6 +334,7 @@ func (r *Runtime) own(spec RunSpec, ticket *core.RunTicket, cell *joinCell, id *
 			slog.Error("api bot completion owner panicked")
 			proof = nil
 		}
+		r.race("api_same_run_proof_before_cas", spec.Key.RunID)
 		r.mu.Lock()
 		defer r.mu.Unlock()
 		rec, ok := r.controls[spec.Key]

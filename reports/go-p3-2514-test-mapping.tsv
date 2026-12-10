@@ -1,0 +1,26 @@
+rust_file	rust_test	go_file	go_test
+crates/am-config/src/api_bot.rs	default_values_and_is_default	godaemon/internal/config/apibot_limits_test.go	TestAPIBotDefaultValues
+crates/am-config/src/api_bot.rs	config_file_roundtrip_omits_default		N/A: Go 不序列化 [claude_api]（非 Go 擁有段，config.Store 只重寫 owned 欄位）
+crates/am-config/src/api_bot.rs	parsing_from_toml_missing_fields_fills_defaults	godaemon/internal/config/apibot_limits_test.go	TestAPIBotParsingFromTOMLMissingFieldsFillsDefaults
+crates/am-config/src/api_bot.rs	validated_disabled_returns_ok_none	godaemon/internal/config/apibot_limits_test.go	TestAPIBotValidatedDisabledReturnsNil
+crates/am-config/src/api_bot.rs	validated_budget_validation	godaemon/internal/config/apibot_limits_test.go	TestAPIBotValidatedBudgetValidation
+crates/am-config/src/api_bot.rs	validated_limits_mapping_and_boundaries	godaemon/internal/config/apibot_limits_test.go	TestAPIBotValidatedLimitsMappingAndBoundaries
+crates/am-config/src/api_bot.rs	claude_api_is_not_a_valid_kind		N/A: kind 白名單屬 internal/kinds（P3-0 已移植）
+crates/am-config/src/api_bot.rs	fractional_or_negative_money_is_not_an_integer_budget	godaemon/internal/config/apibot_limits_test.go	TestAPIBotFractionalOrNegativeMoneyIsNotAnIntegerBudget
+crates/am-config/src/api_bot.rs	total_cap_fields_roundtrip_and_defaults	godaemon/internal/config/apibot_limits_test.go	TestAPIBotTotalCapFieldsAndDefaults
+crates/am-config/src/openai_api.rs	(無 Rust 單元測試；validated／預設值)	godaemon/internal/config/apibot_limits_test.go	TestOpenAIAPIBotDefaultsAndOptionalTurnCap
+crates/am-config/src/api_bot.rs	(防漂移)	godaemon/internal/config/apibot_rustsource_test.go	TestAPIBotValidationMessagesAndDefaultsMatchTheRustSource
+daemon/src/api_bot/runtime_tests.rs	native_start_refuses_with_a_specific_reason_before_any_side_effect	godaemon/internal/apibot/preflight/preflight_test.go	TestNativeStartRefusesWithASpecificReasonBeforeAnySideEffect（真 Preflight 的原因推導；Native 流程與「拒絕不留 run」在 4f 的 runtime/native_test.go 同名測試）
+daemon/src/api_bot/runtime_tests.rs	openai_api_native_start_reads_only_openai_settings_and_names_its_refusals	godaemon/internal/apibot/preflight/preflight_test.go	TestOpenAIAPINativeStartReadsOnlyOpenAISettingsAndNamesItsRefusals
+daemon/src/api_bot/runtime.rs	(ConfigKeySource／OpenAiConfigKeySource snapshot，無獨立 Rust 測試)	godaemon/internal/apibot/preflight/preflight_test.go	TestKeySnapshotRefusesUnusableKeyFilesWithoutLeakingThem
+daemon/src/api_bot/runtime.rs	(production_dependencies／Editor::new／RemoteTools::new，無獨立 Rust 測試)	godaemon/internal/apibot/preflight/preflight_test.go	TestWorkspaceMustBeAUsableDirectoryBeforeTheKeyIsRead
+daemon/src/api_bot/runtime.rs	(native_bwrap_available && bwrap_userns_works)	godaemon/internal/apibot/preflight/preflight_test.go	TestSandboxNeedsTheBinaryAndAWorkingUserNamespace
+daemon/src/api_bot/runtime.rs	(app.hosts.get().is_some_and(is_connected))	godaemon/internal/apibot/preflight/preflight_test.go	TestHostConnectedNeedsAKnownAndConnectedHost
+crates/am-lifecycle/src/lifecycle/start.rs	(bot_cwd)	godaemon/internal/apibot/preflight/preflight_test.go	TestBotCwd
+daemon/src/api_bot/runtime.rs	(防漂移：拒絕原因與順序)	godaemon/internal/apibot/preflight/rustsource_test.go	TestRefusalReasonsAndTheirOrderMatchTheRustSource
+daemon/src/api_bot/runtime.rs	(bwrap_userns_works：argv、env_clear)	godaemon/internal/hostexec/sandbox_probe_linux_test.go	TestUserNamespaceProbeRunsTheRustArgvWithAnEmptyEnvironment
+daemon/src/api_bot/runtime.rs	(bwrap_userns_works：失敗／逾時)	godaemon/internal/hostexec/sandbox_probe_linux_test.go	TestUserNamespaceProbeIsFalseOnFailureMissingBinaryAndTimeout
+daemon/src/api_bot/runtime.rs	(native_bwrap_available)	godaemon/internal/hostexec/sandbox_probe_linux_test.go	TestSandboxInstalledMatchesTheBwrapFile
+daemon/src/api_bot/runtime.rs	(防漂移：bwrap 探測)	godaemon/internal/hostexec/sandbox_probe_linux_test.go	TestSandboxProbeMatchesTheRustSource
+daemon/src/api_bot/tests.rs	bwrap 實跑（tests.rs:616 一帶）		N/A: LocalTools 尚未移植（P3-4d 後續），本單只做啟動前探測
+daemon/src/api_bot/explicit_retirement_tests.rs	(4095／4096 證據上限)	godaemon/internal/apibot/runtime/native_test.go	TestFreshReceiptEvidenceBoundIsEnforcedForExactTarget（4f 既有；本單只核對批次 64／上限 4096 與逾時處理，見 docs/GO-DAEMON.md）

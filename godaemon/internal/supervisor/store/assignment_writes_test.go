@@ -145,6 +145,9 @@ func TestCancellingUnknownDeliveryKeepsTheEvidenceThatItMayBeRunning(t *testing.
 	if _, err := MarkDelivered(ctx, s, "cu1", "t7", "unknown"); err != nil {
 		t.Fatal(err)
 	}
+	if st := statusOf(t, s, "cu1"); st != "unknown" {
+		t.Fatalf("status = %q", st)
+	}
 	reason, evidence := "使用者改主意", "送達未知，沒有中止回合"
 	got, err := Review(ctx, s, "cu1", "cancel", "AGM", "cli", &reason, &evidence, nil)
 	if err != nil || got == nil || got.Status != "cancelled" || got.IsOpen() {

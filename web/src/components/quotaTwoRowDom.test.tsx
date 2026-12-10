@@ -53,16 +53,20 @@ it('Claude：沒有 5h 讀數時只畫 7d 單條', async () => {
   assert.deepEqual(names(cell, '.quota-window-name'), ['7d'])
 })
 
-it('Claude：方案名畫在帳號名旁；Ultra 沒有 5h 只畫 7d、不畫 0%', async () => {
+it('Claude：方案名不畫在晶片上，點開才看到；Ultra 沒有 5h 只畫 7d、不畫 0%', async () => {
   const cell = await mountKind('claude', { five_hour: null, seven_day: win(40, 50), fable: null, plan: 'Ultra' })
-  assert.equal(cell.querySelector('.quota-plan-tag')?.textContent, 'Ultra')
+  assert.ok(!cell.textContent?.includes('Ultra'), cell.textContent ?? '')
   assert.deepEqual(names(cell, '.quota-window-name'), ['7d'])
   assert.ok(!cell.textContent?.includes('0%'), cell.textContent ?? '')
+  await click(cell.querySelector('.quota-bars-open')!)
+  const pop = document.querySelector<HTMLElement>('.quota-pop')!
+  assert.equal(pop.querySelector('.quota-plan')?.textContent, 'Ultra')
 })
 
-it('Claude：沒有方案就不畫方案標籤', async () => {
+it('Claude：沒有方案時點開也不畫方案', async () => {
   const cell = await mountKind('claude', { five_hour: win(60, 2), seven_day: win(40, 50), fable: null })
-  assert.equal(cell.querySelector('.quota-plan-tag'), null)
+  await click(cell.querySelector('.quota-bars-open')!)
+  assert.equal(document.querySelector('.quota-pop .quota-plan'), null)
 })
 
 it('Claude popover：5h、7d、Fable 各自一列，沒有雙膠囊列', async () => {
@@ -100,4 +104,45 @@ it('AGY popover：G 與 C 各自一列雙膠囊，兩列都帶 5h／7d 晶片', 
   const rows = [...pop.querySelectorAll<HTMLElement>('.quota-pool-line')]
   assert.deepEqual(rows.map((r) => names(r, '.quota-win')[0]), ['G', 'C'])
   assert.deepEqual(rows.map((r) => names(r, '.quota-pool-chip')), [['5h 12%', '7d 98%'], ['5h 34%', '7d 82%']])
+})
+
+async function withPhone(run: () => Promise<void>) {
+  const original = window.matchMedia
+  window.matchMedia = ((q: string) => ({ matches: q.includes('max-width: 640px'), media: q, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia
+  try {
+    await run()
+  } finally {
+    window.matchMedia = original
+  }
+}
+
+it('Claude 手機版：Ultra 沒有 5h 但有 Fable 時，底部仍畫兩條（上 F、下 7D）', async () => {
+  await withPhone(async () => {
+    const cell = await mountKind('claude', { five_hour: null, seven_day: win(11, 14), fable: win(60, 14), plan: 'Ultra' })
+    const meters = [...cell.querySelectorAll<HTMLElement>('.quota-border-meter')]
+    assert.equal(meters.length, 2)
+    assert.match(meters[0].getAttribute('aria-label') ?? '', /F/)
+    assert.equal(meters[0].getAttribute('aria-valuenow'), '60')
+    assert.match(meters[1].getAttribute('aria-label') ?? '', /7D/)
+    assert.equal(meters[1].getAttribute('aria-valuenow'), '11')
+  })
+})
+
+it('Claude 手機版：Ultra 的 Fable 用完（0% critical）時上條仍保留且標 critical；有 5h 時維持 5H＋7D', async () => {
+  await withPhone(async () => {
+    const ultra = await mountKind('claude', { five_hour: null, seven_day: win(11, 14), fable: win(0, 14), plan: 'Ultra' })
+    const ultraTop = ultra.querySelector<HTMLElement>('.quota-border-meter.top')
+    assert.ok(ultraTop)
+    assert.match(ultraTop.getAttribute('aria-label') ?? '', /F/)
+    assert.equal(ultraTop.getAttribute('aria-valuenow'), '0')
+    assert.ok(ultraTop.classList.contains('critical'))
+  })
+  await unmountAll()
+  await withPhone(async () => {
+    const regular = await mountKind('claude', { five_hour: win(55, 2), seven_day: win(40, 50), fable: win(80, 60) })
+    const meters = [...regular.querySelectorAll<HTMLElement>('.quota-border-meter')]
+    assert.equal(meters.length, 2)
+    assert.match(meters[0].getAttribute('aria-label') ?? '', /5H/)
+    assert.match(meters[1].getAttribute('aria-label') ?? '', /7D/)
+  })
 })

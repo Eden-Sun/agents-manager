@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"strings"
 	"testing"
@@ -274,13 +275,21 @@ func TestHandoffNotesKeepOnlyTheMostRecent(t *testing.T) {
 	t.Parallel()
 	s, ctx := shadow(t)
 	mustGet(t, ctx, s)
-	for i := int64(0); i < HandoffNotesKept+5; i++ {
-		if _, err := SetSummary(ctx, s, "版本"); err != nil {
-			t.Fatal(err)
+	for n := int64(1); n <= HandoffNotesKept+5; n++ {
+		if v, err := SetSummary(ctx, s, fmt.Sprintf("第%d版", n)); err != nil || v != n {
+			t.Fatalf("version = %d, %v", v, err)
 		}
 	}
 	if n := countHandoffNotes(t, ctx, s); int64(n) != HandoffNotesKept {
 		t.Fatalf("notes = %d, want %d", n, HandoffNotesKept)
+	}
+	bodies := queryStrings(t, s, `SELECT body FROM supervisor_notes WHERE kind='handoff' ORDER BY version`)
+	last := fmt.Sprintf("第%d版", HandoffNotesKept+5)
+	if len(bodies) == 0 || bodies[0] != "第6版" || bodies[len(bodies)-1] != last {
+		t.Fatalf("the oldest five were pruned: %v", bodies)
+	}
+	if sum := mustGet(t, ctx, s).Summary; sum == nil || *sum != last {
+		t.Fatalf("the current summary is untouched: %v", sum)
 	}
 }
 

@@ -99,6 +99,18 @@ func TestOpenAndUnsettledKeepTheWriteOrderWithinOneMillisecond(t *testing.T) {
 	if ids(unsettled) != join(want) {
 		t.Fatalf("unsettled = %s, want %s", ids(unsettled), join(want))
 	}
+	raw := shadowStore(t, "")
+	at := "2026-09-17T12:00:00.000Z"
+	reversed := []string{"01ZZZZZZZZZZZZZZZZZZZZZZZZ", "01AAAAAAAAAAAAAAAAAAAAAAAA"}
+	for _, id := range reversed {
+		execStore(t, raw, `INSERT INTO supervisor_assignments (id, supervisor_id, target_bot_id, client_request_id, text, status, attempts, created_at, updated_at) VALUES (?,?, 'bot1', ?, 'x', 'queued', 0, ?, ?)`, id, SupervisorID, "crid-"+id, at, at)
+	}
+	if open, err := OpenAssignments(ctx, raw); err != nil || ids(open) != join(reversed) {
+		t.Fatalf("open_assignments keeps the write order, not the ULID order: %s, %v", ids(open), err)
+	}
+	if unsettled, err := unsettledAssignments(ctx, raw); err != nil || ids(unsettled) != join(reversed) {
+		t.Fatalf("unsettled_assignments keeps the write order: %s, %v", ids(unsettled), err)
+	}
 }
 
 func TestTheListIsNewestFirstAndPagesWithACursor(t *testing.T) {
