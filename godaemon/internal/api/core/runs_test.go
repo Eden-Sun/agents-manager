@@ -8,7 +8,9 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
@@ -19,7 +21,6 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/stop"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/routes"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/schemaguard"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/testdb"
 )
 
@@ -145,23 +146,50 @@ type env struct {
 	store *db.CoreStore
 }
 
-func openAuthDB(t *testing.T) *sql.DB {
+var (
+	templateOnce sync.Once
+	template     []byte
+	templateErr  error
+)
+
+func schemaFile(t *testing.T, dir, seed string) string {
+	t.Helper()
+	templateOnce.Do(func() {
+		live, _ := testdb.Fresh(t, "")
+		path := filepath.Join(t.TempDir(), db.FileName)
+		src, err := sql.Open("sqlite", "file:"+db.Path(live)+"?mode=ro")
+		if err != nil {
+			templateErr = err
+			return
+		}
+		defer src.Close()
+		if _, templateErr = src.Exec("VACUUM INTO '" + path + "'"); templateErr == nil {
+			template, templateErr = os.ReadFile(path)
+		}
+	})
+	if templateErr != nil {
+		t.Fatal(templateErr)
+	}
+	path := db.Path(dir)
+	if err := os.WriteFile(path, template, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := sql.Open("sqlite", "file:"+path+"?_pragma=busy_timeout(10000)&_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw.SetMaxOpenConns(1)
+	_, err = raw.Exec(seed)
+	if err = errors.Join(err, raw.Close()); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func openAuthDB(t *testing.T, extra string) *sql.DB {
 	t.Helper()
 	dir := t.TempDir()
-	fresh, err := os.ReadFile("../../schemaguard/fresh.sql")
-	if err != nil {
-		t.Fatal(err)
-	}
-	rw, err := sql.Open("sqlite", "file:"+db.Path(dir)+"?_pragma=busy_timeout(10000)&_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)")
-	if err != nil {
-		t.Fatal(err)
-	}
-	rw.SetMaxOpenConns(1)
-	seed := fmt.Sprintf("PRAGMA user_version = %d;\n", schemaguard.PinnedVersion) + fmt.Sprintf(authSeed, plainToken, agmToken)
-	if _, err := rw.Exec(string(fresh) + seed); err != nil {
-		t.Fatal(err)
-	}
-	rw.Close()
+	schemaFile(t, dir, fmt.Sprintf(authSeed, plainToken, agmToken)+extra)
 	ro, err := db.Open(dir)
 	if err != nil {
 		t.Fatal(err)
@@ -170,15 +198,37 @@ func openAuthDB(t *testing.T) *sql.DB {
 	return ro
 }
 
+func openShadow(t *testing.T) *db.CoreStore {
+	t.Helper()
+	live := t.TempDir()
+	schemaFile(t, live, "")
+	path := schemaFile(t, t.TempDir(), shadowSeed)
+	shadow, err := db.OpenShadowRW(path, live)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { shadow.Close() })
+	store, err := db.NewCoreStore(shadow)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return store
+}
+
 func newEnv(t *testing.T) *env {
+	t.Helper()
+	return newEnvWith(t, "")
+}
+
+func newEnvWith(t *testing.T, liveSeed string) *env {
 	t.Helper()
 	t.Setenv(deps.P2GroupsEnv, Group)
 	up := &upstream{}
-	deps.Configure(deps.Deps{DB: openAuthDB(t), UIToken: auth.Fixed(uiToken), Upstream: up})
+	deps.Configure(deps.Deps{DB: openAuthDB(t, liveSeed), UIToken: auth.Fixed(uiToken), Upstream: up})
 	t.Cleanup(deps.Reset)
-	store, _ := testdb.ShadowStore(t, shadowSeed)
+	store := openShadow(t)
 	f := &fakes{stopped: true}
-	if err := Configure(Runtime{Store: store, Stop: f, Queued: f, Withdraw: f, Abandon: f, Prompt: f, Starting: f, Drafts: f}); err != nil {
+	if err := Configure(Runtime{Store: store, Stop: f, Queued: f, Withdraw: f, Abandon: f, Prompt: f, Starting: f, Drafts: f, Typist: f, Draft: f}); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(reset)
@@ -355,4 +405,30 @@ func TestConfigureRefusesNilDeps(t *testing.T) {
 	if !errors.Is(Configure(Runtime{}), ErrMissingDeps) {
 		t.Fatal("nil deps must be refused")
 	}
+}
+
+func (f *fakes) SendKeys(_ context.Context, bot string, keys []string, expect *string) error {
+	run := "-"
+	if expect != nil {
+		run = *expect
+	}
+	f.calls = append(f.calls, fmt.Sprintf("keys:%s:%v:%s", bot, keys, run))
+	return f.err
+}
+
+func (f *fakes) SendTextRecorded(_ context.Context, bot, text string, enter bool, expect *string, record bool) (*db.Message, error) {
+	run := "-"
+	if expect != nil {
+		run = *expect
+	}
+	f.calls = append(f.calls, fmt.Sprintf("text:%s:%d:%v:%s:%v", bot, len(text), enter, run, record))
+	if f.err != nil || !record {
+		return nil, f.err
+	}
+	return &db.Message{ID: "m-rec"}, nil
+}
+
+func (f *fakes) ComposerDraft(_ context.Context, bot string) (map[string]any, error) {
+	f.calls = append(f.calls, "draft:"+bot)
+	return map[string]any{"draft": "hi", "token": "tok"}, f.err
 }
