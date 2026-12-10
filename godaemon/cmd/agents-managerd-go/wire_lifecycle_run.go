@@ -98,7 +98,14 @@ func wireLifecycleRun(c *core) error {
 	c.events.in.SyncDefault = run.SyncDefault
 	c.events.in.BlockedReasons = run.Blocked
 	c.events.in.CodexQuestions = run.CodexQuestions
+	c.events.in.CodexMigration = runCodexMigration{c}
 	return nil
+}
+
+type runCodexMigration struct{ c *core }
+
+func (m runCodexMigration) OnBlocked(run db.Run) {
+	m.c.lcRun.run.CodexMigration.OnBlocked(m.c.lifetime(), run)
 }
 
 type runChildAlerts struct{ c *core }

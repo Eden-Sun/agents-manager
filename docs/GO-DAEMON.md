@@ -2141,4 +2141,5 @@ redactguard：含檔案內容或檔名的型別（`RFSFrame`、`PrivateFile`、`
 - `internal/attachsweep`：Rust `attach::reconcile_orphans`（復原步驟 170 `attach_reconcile_orphans`）與 `sweep_unreferenced`（`attach-sweep` 迴圈，開機一次、之後每 6 小時）。本機刪檔走 `ports.LocalFS.Remove`、遠端走 `HostExecPort`：shadow 模式下兩者都被擋，列只在 shadow DB 轉成 failed，真的附件檔不動。
 - `internal/lifecycle/blockedreason`：Rust `blocked_reason`（claude 權限選單與 codex 非同步提問的記憶體 episode，`run.blocked_reason` 投影）。接成 `events.in.BlockedReasons` 與 `Peers.BlockedReason`；codex migration、dangerous_rm、session_paused、agy busy 的來源（`Sources`）由各自的負責單接上，未接時那幾類原因不出現。
 - `internal/codexasync`（Rust `codex_async_question` 的 rollout／畫面解析）與 `internal/lifecycle/codexquestion`（`runners::codex_async_question` 的本機觀察，只讀不按鍵），接成 `events.in.CodexQuestions`，原因寫進 blockedreason。遠端 run 的 rollout 讀取尚未移植，遠端 run 不寫原因。
+- `internal/lifecycle/codexmigration`：Rust `codex_model_migration`（模型升級、更新選單、額度換模型、hook 審核四種擋路框）：補標 blocked、講一次提示、框關掉還原並放行佇列，一個鍵都不按。接成 `events.in.CodexMigration`，也是 blockedreason 的 codex 對話框來源。cwd 提示（`codex_cwd_prompt`，#2539）未接。
 - 對照表：`reports/go-p3-2549-test-mapping.tsv`。

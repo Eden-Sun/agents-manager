@@ -82,7 +82,6 @@ var pendingEventInputs = map[string]string{
 	"Nudge":           "W1B #2519（prompt 的 resume nudge）",
 	"Survey":          "地基缺口：tui_prompts 的問卷收掉（dismiss_survey_if_shown）尚無 Go 實作（W1A #2518 回報）",
 	"CodexNotice":     "W1B #2519（delivery.CodexNotices）",
-	"CodexMigration":  "地基缺口：codex model migration 的 on_blocked 編排尚無 Go 實作（W1A #2518 回報）",
 	"FalseBlocked":    "W1C #2520（誤判 blocked 的收斂）",
 	"SessionPause":    "W2 #2521（sessionpaused）",
 	"ExternalTurns":   "W1C #2520（外部起的回合）",

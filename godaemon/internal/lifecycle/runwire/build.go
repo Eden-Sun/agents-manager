@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/blockedreason"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/codexmigration"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/codexquestion"
 	"time"
 
@@ -67,6 +68,7 @@ type Run struct {
 	Inbox            InboxPusher
 	Blocked          *blockedreason.Tracker
 	CodexQuestions   codexquestion.Observer
+	CodexMigration   *codexmigration.Tracker
 }
 
 func Build(b *Base, opts Options) (*Run, error) {
@@ -89,6 +91,8 @@ func Build(b *Base, opts Options) (*Run, error) {
 		Blocked:          b.BlockedReasons(),
 	}
 	r.CodexQuestions = b.CodexQuestions(r.Blocked)
+	r.CodexMigration = r.codexMigration()
+	r.Blocked.Sources.CodexMigrationDialog = r.CodexMigration.OpenDialog
 	if b.Peers.BlockedReason == nil {
 		b.Peers.BlockedReason = r.Blocked.JSON
 	}
