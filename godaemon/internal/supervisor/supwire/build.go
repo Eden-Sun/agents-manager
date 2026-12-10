@@ -22,7 +22,7 @@ import (
 )
 
 const (
-	RuntimeLoopName = "supervisor runtime"
+	RuntimeLoopName = "supervisor-runtime"
 
 	StepCLIRefresh     = "supervisor cli refresh"
 	StepReleaseRestart = "maintenance release restart lease"
@@ -138,11 +138,21 @@ func Build(cfg Config) (*Wiring, error) {
 		return nil, err
 	}
 
-	w.Maint = maint.Deps{Store: cfg.Store, Probes: w.Probes, Account: w.Account, Emit: maint.Emit(cfg.Emit), CodeCommits: cfg.CodeCommits}
+	codeCommits := cfg.CodeCommits
+	if codeCommits == nil {
+		codeCommits = func(ctx context.Context) uint64 {
+			info, err := w.Probes.DeployBehind(ctx)
+			if err != nil {
+				return 0
+			}
+			return uint64(max(info.CodeCommits, 0))
+		}
+	}
+	w.Maint = maint.Deps{Store: cfg.Store, Probes: w.Probes, Account: w.Account, Emit: maint.Emit(cfg.Emit), CodeCommits: codeCommits}
 	w.Sleep = idlesleep.Deps{
 		Store: cfg.Store, Locks: cfg.Locks, Turns: w.Turns, Probes: w.Probes, Background: w.Account,
 		Panes: idlesleep.HerdrPaneShells{Store: cfg.Store, Herdr: cfg.Herdr, HostRun: cfg.HostRuntime},
-		FS:    cfg.FS, Emit: cfg.Emit,
+		FS:    cfg.FS, Emit: cfg.Emit, RacePoint: func(string, string) {},
 	}
 
 	w.Loop = &supapi.Loop{Store: cfg.Store, Spawner: cfg.Spawner, Turns: cfg.TurnBus}

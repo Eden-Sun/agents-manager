@@ -15,7 +15,7 @@ import (
 )
 
 const (
-	HealthLoopName  = "supervisor health"
+	HealthLoopName  = "supervisor-health"
 	healthTick      = 30 * time.Second
 	healthCompactIn = time.Hour
 )

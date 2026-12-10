@@ -133,6 +133,17 @@ Go 入口（`server.New`）對 Rust 的 URI 解析器不收的 request target �
 - `validate()`：`<領域>Wiring` 的每個欄位不得為 nil；服務裡型別名以 `Deps` 結尾或欄位名為 `deps` 的 struct，其介面／函式／指標／map／chan 欄位不得為 nil 或 typed-nil；刻意為 nil 的路徑登記在 `allowedNil` 並寫理由。`ports.RuntimeSet` 尚未接上的欄位登記在 `pendingPorts`（值是負責的單），接上的人同時把該列刪掉；表清空後 `validate()` 才會呼叫 `RuntimeSet.Validate()`。
 - 關機順序（對照 Rust `finish_serve`）：取消生命週期 ctx → HTTP `Shutdown` 最多 20 秒，逾時 `Close` → 等背景工作最多 30 秒，逾時記下名稱後放棄 → `onShutdown` → 關 shadow 寫池。
 
+
+## P3 supervisor 接線（W3，#2522，`internal/supervisor/supwire`、`cmd/agents-managerd-go/wire_supervisor.go`）
+
+- `supwire.Build(Config)` 組出 `Wiring`：`supapi.Runtime`（`APIRuntime()`）、`RuntimeSet` 的十個 supervisor ports（`AssignPorts`）、兩條背景迴圈（`supervisor-health` 可重啟、`supervisor-runtime`）、兩個復原步驟（190 `supervisor cli refresh`、200 `maintenance release restart lease`）。`wireSupervisor` 只建構並呼叫 `supapi.Configure`；關機時 `supapi.Reset`，路由交還 Rust。
+- 上游服務（prompt orchestrator、queue、start／stop、messages、quota、judge、process dump）以 `supwire.Sources` 的延遲 provider 取得；provider 是 nil 時 adapter 回 `ErrUnwired`（HTTP 邊界是 `LcUnavailable`），不回成功。`RunPaneReader`、`HostRuntime` 用 `LazyPanes`／`LazyHostRuntime` 在呼叫當下讀 `c.rt`，未接上回 `PortUnavailable`。
+- controller loop 只有一條：`supapi.Loop`（依 generation 啟動、由 `appstate.Background` join）；`controller.Runtime` 只提供 `TickOnce` 與 `BackfillQuotaLimitsOnce`。`supervisor::lock` 的單一實例是 `controller.OpLock`，API 透過 `supwire.OpLocker` 共用同一把。
+- idle_sleep 四個接點由 `Wiring` 提供：`IdleSleepWakeLocked`（prompt，呼叫端已持 bot 鎖）、`IdleSleepWake`（restart／啟動，清睡眠標記）、`ObserveStatus`（events）、`RetainRuns`（s6）。intent 失敗寫入 supervisor inbox 用 `Wiring.FailureInbox()`。
+- service principal：`deps.UserBotAndService` 只用在 Rust `service_auth::allows` 表內的 supervisor 路由（`GET /api/supervisor`、`/health`、`/state`、`/maintenance/safety`、`POST /leases/{resource}/renew|release`）；表外路由仍由 `auth` 的 service scope 擋下（403 `service scope denied`），`ops-alerts` 不在表內。
+- 尚未移植、目前回「不支援」的部分（`ErrNotPorted`／`LcUnavailable`，tick 段以 warn 具名略過）：`supervisor::start_requested／stop_requested／start_manager／status_json／sanitized_state／assign／check_assignable`、`setup::ensure_env／effective_persona` 與 persona 寫回設定、`responder::notify／watchdog_tick`、`roles::coalesce_patrol`、`primary_keep_warm`、`deploy_now::behind`、`deploy_wait`（含 `deploy-wait-ticker`）、`herdr-maintenance`、`release_triage::health_probe`、`due_actions::snapshot`、`api::lamp`、全鍵 quota 快照、內嵌 persona 與 agm CLI 文字、`retire_legacy_sleep_markers`。`[supervisor]` 設定段 `config.Reader` 尚未提供，暫用與 Rust 相同的預設值（測試對照 `am-config`）。
+- turn 事件匯流排（`eventbus.TurnBus`）目前由 `wire_supervisor.go` 建立；lifecycle messages 接線時要改為 `core` 的單一實例。
+
 ## P3 事件匯流排與 `/ws`（P3-0d，`internal/eventbus`、`internal/ws`）
 
 本單只有元件，**沒有接任何路由**：`GET /ws` 仍反代到 Rust。
