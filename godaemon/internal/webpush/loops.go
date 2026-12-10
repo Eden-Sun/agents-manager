@@ -3,7 +3,6 @@ package webpush
 import (
 	"context"
 	"errors"
-	"sync"
 	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/eventbus"
@@ -12,13 +11,14 @@ import (
 )
 
 const (
-	IncidentLoopName   = "webpush-incident"
-	MainLoopName       = "webpush-main"
-	ExtraLoopName      = "webpush-extra"
-	ResetCreditEvery   = 60 * time.Second
-	ResetCreditFirst   = 30 * time.Second
-	NewModelsScanEvery = 6 * time.Hour
-	NewModelsScanFirst = 120 * time.Second
+	IncidentLoopName    = "webpush-incident"
+	MainLoopName        = "webpush-main"
+	NewModelsLoopName   = "webpush-new-models"
+	ResetCreditLoopName = "webpush-reset-credits"
+	ResetCreditEvery    = 60 * time.Second
+	ResetCreditFirst    = 30 * time.Second
+	NewModelsScanEvery  = 6 * time.Hour
+	NewModelsScanFirst  = 120 * time.Second
 )
 
 func toEvent(ev eventbus.WsEvent) WsEvent {
@@ -94,22 +94,19 @@ type NewModelsScan interface {
 	Run(ctx context.Context)
 }
 
-type ExtraLoop struct {
-	Svc         *Service
-	Snapshot    ResetCreditSnapshot
-	NewModels   NewModelsScan
-	BuildSHA    string
-	SetObserver func(supervisorinbox.InboxObserver)
+func WireExtraNotifiers(ctx context.Context, svc *Service, buildSHA string, setObserver func(supervisorinbox.InboxObserver)) {
+	if setObserver != nil {
+		setObserver(func(_, kind string, payload map[string]any) {
+			svc.SpawnSystemAlert(context.WithoutCancel(ctx), kind, payload)
+		})
+	}
+	_ = BuildChanged(ctx, svc.d.FS, svc.d.DataDir, buildSHA)
 }
 
-func NewExtraLoop(svc *Service, snap ResetCreditSnapshot, newModels NewModelsScan, buildSHA string, setObserver func(supervisorinbox.InboxObserver)) *ExtraLoop {
-	return &ExtraLoop{Svc: svc, Snapshot: snap, NewModels: newModels, BuildSHA: buildSHA, SetObserver: setObserver}
-}
-
-func (l *ExtraLoop) periodic(ctx context.Context, every, first time.Duration, tick func(context.Context)) {
+func periodic(ctx context.Context, svc *Service, every, first time.Duration, tick func(context.Context)) {
 	delay := first
 	for {
-		if err := l.Svc.d.Clock.Sleep(ctx, delay); err != nil {
+		if err := svc.d.Clock.Sleep(ctx, delay); err != nil {
 			return
 		}
 		tick(ctx)
@@ -117,29 +114,22 @@ func (l *ExtraLoop) periodic(ctx context.Context, every, first time.Duration, ti
 	}
 }
 
-func (l *ExtraLoop) Run(ctx context.Context) {
-	if l.SetObserver != nil {
-		l.SetObserver(func(_, kind string, payload map[string]any) {
-			l.Svc.SpawnSystemAlert(context.WithoutCancel(ctx), kind, payload)
-		})
-	}
-	_ = BuildChanged(ctx, l.Svc.d.FS, l.Svc.d.DataDir, l.BuildSHA)
-	var wg sync.WaitGroup
-	if l.NewModels != nil {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			l.periodic(ctx, NewModelsScanEvery, NewModelsScanFirst, l.NewModels.Run)
-		}()
-	}
-	if l.Snapshot != nil {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			l.periodic(ctx, ResetCreditEvery, ResetCreditFirst, func(c context.Context) {
-				l.Svc.ScanResetCredits(c, l.Snapshot.SnapshotWithHeldBots(c), l.Svc.d.Clock.Now())
-			})
-		}()
-	}
-	wg.Wait()
+type NewModelsLoop struct {
+	Svc  *Service
+	Scan NewModelsScan
+}
+
+func (l *NewModelsLoop) Run(ctx context.Context) {
+	periodic(ctx, l.Svc, NewModelsScanEvery, NewModelsScanFirst, l.Scan.Run)
+}
+
+type ResetCreditLoop struct {
+	Svc      *Service
+	Snapshot ResetCreditSnapshot
+}
+
+func (l *ResetCreditLoop) Run(ctx context.Context) {
+	periodic(ctx, l.Svc, ResetCreditEvery, ResetCreditFirst, func(c context.Context) {
+		l.Svc.ScanResetCredits(c, l.Snapshot.SnapshotWithHeldBots(c), l.Svc.d.Clock.Now())
+	})
 }
