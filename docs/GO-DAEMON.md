@@ -128,7 +128,11 @@ Go 入口（`server.New`）對 Rust 的 URI 解析器不收的 request target �
 - `ws` 群組開著時，寫入路由的 `deps.EmitAfterCommit` 改發到 Go 的 bus（`deps.Emitter.Local`）；沒開就維持打 Rust 的 `/internal/emit`。
 - `ports.EventSink`／`ports.TurnEvents` 由 `wireEventBus` 最先接上（其他領域建構時就拿得到），包的是 `buildCore` 那一顆 `eventbus.Bus`；`Turns` 讀 shadow 寫池。`BotStatusChanged`／`TurnChanged` 在對應輸入接上前回 `PortUnavailable`。
 - `runners/events` 需要的跨領域依賴收在 `c.events.in`（`eventsInputs`，29 欄）。**由擁有該服務的領域在自己的 `wire<領域>` 裡指派**（例 W1B：`c.events.in.Queue = …`），並同時刪掉 `pendingEventInputs` 的那一列；`validate()` 兩邊都查。`bot_status` 投影（Rust `App::emit_bot_status`）目前沒有 Go 實作，登記為地基缺口。
-- `StatusPath`、`CloseHandler`、`events.Worker`、`GlobalLoop` 與它們的背景迴圈（`c.events.runtime`）要等輸入齊了才建，是 W8 第二段。
+- `c.events.in` 目前 39 欄（29 個服務介面＋10 個函式：主 session 名稱、連線旗標、default session 同步、herdr 版本刷新、重連復原、reconcile 三個）。全部接上後 `wireEvents` 才建 `c.events.runtime`：`StatusPath`、`CloseHandler`、`events.Global`（`GlobalHooks` 的實作）、`StatusLines` 與**唯一的** `events.Worker`，並登記三個迴圈 `events-global`、`hook-inbox-worker`（可重啟）、`status-repair`。輸入沒齊時 runtime 是 nil、迴圈不登記。
+- `events.Store`（`internal/runners/events/store.go`）是 `StatusStore`／`CloseStore` 的正式實作，寫入的兩句 SQL 與 child 判斷逐字對 `daemon/src/runners/events.rs`，`LiveBotsOnHost` 對 `am-base` 的 `live_bots_on_host`（Go 只取 id）。
+- 由事件引發、要活過該次訂閱的工作一律掛在 daemon 生命週期（`c.lifetime()`，關機時才取消）：pane／workspace 關閉的重試、agent 偵測後延遲 2 秒的 reconcile、herdr 版本刷新、`runtime.SubmitStatusLine`（不收 ctx，呼叫端無從傳入請求 ctx）、`runtime.WatchPane`、`runtime.SpawnGlobal`。
+- 給別的領域用的入口：`c.events.runtime.SubmitStatusLine(body)`（W7 的 statusline hook）、`WatchPane(host, session, pane)`（start／reconcile）、`SpawnGlobalForHost(ctx, host)`（W6 host supervisor 連上遠端主機時）。本機主 session 與 default session 的訂閱由 `events-global` 迴圈啟動，關機時 `Registry.StopAll()` 等所有訂閱與 pane watcher 結束。
+- 尚未移植、因此沒接的：`herdr_recovery`（重連復原，登記為地基缺口）、`bot_status` 投影、title poller（`spawn_title_poller`）、update watcher、upstream update、claude session watch。
 
 | Rust 來源 | Go | 語意 |
 |---|---|---|

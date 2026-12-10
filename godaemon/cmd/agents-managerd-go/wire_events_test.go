@@ -6,7 +6,9 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -15,8 +17,12 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/herdr"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/hookrecv"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/observed"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/routes"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/events"
 )
 
 func testCtx(t *testing.T) context.Context {
@@ -229,5 +235,155 @@ func TestWriteRoutesEmitOnTheGoBusOnlyWhenGoServesWS(t *testing.T) {
 	backlog, _ := c.bus.Backlog(0)
 	if len(backlog) != 1 || backlog[0].Kind != "drafts_changed" {
 		t.Fatalf("a write route's event must land on the bus Go's /ws reads, got %+v", backlog)
+	}
+}
+
+type eventsStub struct {
+	mu          sync.Mutex
+	statusErr   error
+	statusSeen  chan struct{}
+	botStatuses []ports.BotID
+}
+
+func (*eventsStub) Client(context.Context, string, string) (events.Client, bool) { return nil, false }
+func (*eventsStub) SessionFor(context.Context, string) (string, bool)            { return "main", true }
+func (*eventsStub) HostConnected(context.Context, string) bool                   { return false }
+func (*eventsStub) ActiveRuns(context.Context, string, string, string, string) (int, error) {
+	return 0, nil
+}
+func (*eventsStub) ProcessFor(context.Context, hookrecv.HookBody, *string) error { return nil }
+func (s *eventsStub) ProcessLocked(ctx context.Context, _ ports.BotLockGuard, _ hookrecv.HookBody) error {
+	s.mu.Lock()
+	s.statusErr = ctx.Err()
+	s.mu.Unlock()
+	close(s.statusSeen)
+	return nil
+}
+func (*eventsStub) ClaudeWorkingReport(context.Context, db.Run) (report observed.Report, err error) {
+	return report, nil
+}
+func (*eventsStub) OnHerdrStatus(string)                                        {}
+func (*eventsStub) OnBlocked(db.Run)                                            {}
+func (*eventsStub) ObserveAgentStatus(string, string)                           {}
+func (*eventsStub) ObserveIdleStatus(string, string)                            {}
+func (*eventsStub) CancelStall(context.Context, string)                         {}
+func (*eventsStub) PokeResumeNudge(string)                                      {}
+func (*eventsStub) DismissSurveyIfShown(context.Context, db.Run)                {}
+func (*eventsStub) ScheduleCodexNoticeCapture(string, string)                   {}
+func (*eventsStub) OnChildBlocked(db.Run)                                       {}
+func (*eventsStub) Forget(string)                                               {}
+func (*eventsStub) Observe(context.Context, db.Run)                             {}
+func (*eventsStub) SettleFalseBlocked(context.Context, db.Run) (bool, error)    { return false, nil }
+func (*eventsStub) OnIdle(db.Run)                                               {}
+func (*eventsStub) OnNotIdle(db.Run)                                            {}
+func (*eventsStub) Begin(context.Context, db.Run)                               {}
+func (*eventsStub) DrainCoalesced(context.Context, string, string) (int, error) { return 0, nil }
+func (*eventsStub) Disarm(context.Context, string)                              {}
+func (*eventsStub) Arm(context.Context, string, string)                         {}
+func (*eventsStub) FlushQueued(ports.BotID)                                     {}
+func (*eventsStub) DeferredLive(ports.BotID)                                    {}
+func (*eventsStub) Schedule(string)                                             {}
+func (*eventsStub) Spawn(string, string)                                        {}
+func (*eventsStub) MarkRunExited(context.Context, string, string) bool          { return false }
+func (*eventsStub) ReconcileHost(context.Context, string) error                 { return nil }
+func (*eventsStub) SessionForRun(context.Context, string) (string, bool)        { return "main", true }
+
+func wireEveryEventInput(t *testing.T, c *core) *eventsStub {
+	t.Helper()
+	stub := &eventsStub{statusSeen: make(chan struct{})}
+	in := reflect.ValueOf(&c.events.in).Elem()
+	for i := 0; i < in.NumField(); i++ {
+		if f := in.Field(i); f.Kind() == reflect.Interface {
+			f.Set(reflect.ValueOf(stub))
+		}
+	}
+	c.events.in.BotStatus = func(_ context.Context, bot ports.BotID) error {
+		stub.mu.Lock()
+		defer stub.mu.Unlock()
+		stub.botStatuses = append(stub.botStatuses, bot)
+		return nil
+	}
+	c.events.in.TurnChanged = func(context.Context, ports.TurnID) error { return nil }
+	c.events.in.MainSession = func() string { return "main" }
+	c.events.in.MainConnected = func(context.Context, bool) {}
+	c.events.in.DefaultConnected = func(context.Context, bool) {}
+	c.events.in.SyncDefault = func(context.Context) error { return nil }
+	c.events.in.RefreshHerdrVersion = func(context.Context, string) {}
+	c.events.in.RecoverAfterReconnect = func(context.Context, string, string) {}
+	c.events.in.ReconcileAndAutostart = func(context.Context, string, bool) {}
+	c.events.in.WantsReconcile = func(context.Context, string, string, map[string]any) bool { return false }
+	c.events.in.RequestImmediatePass = func(string) {}
+	saved := pendingEventInputs
+	pendingEventInputs = map[string]string{}
+	t.Cleanup(func() { pendingEventInputs = saved })
+	if open := c.events.openInputs(); len(open) != 0 {
+		t.Fatalf("the test stub must cover every input, still open: %v", open)
+	}
+	if err := wireEvents(c); err != nil {
+		t.Fatal(err)
+	}
+	return stub
+}
+
+func TestEventsRuntimeIsBuiltOnceEveryInputIsWired(t *testing.T) {
+	c := shadowCore(t, func(o *options) { o.shadowRun = true })
+	stub := wireEveryEventInput(t, c)
+	rt := c.events.runtime
+	if rt == nil || rt.status == nil || rt.closer == nil || rt.global == nil || rt.worker == nil || rt.statusLines == nil {
+		t.Fatalf("every piece of the events runtime must exist once the inputs are wired: %+v", rt)
+	}
+	if err := c.validate(); err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, l := range c.loops {
+		if knownLoops[l.name] != "W8" {
+			t.Errorf("loop %s is not registered to W8", l.name)
+		}
+		names = append(names, l.name)
+	}
+	if !reflect.DeepEqual(names, []string{"events-global", "hook-inbox-worker", "status-repair"}) {
+		t.Fatalf("events loops = %v", names)
+	}
+
+	ctx := testCtx(t)
+	rt.status.Status(ctx, "local", "main", herdr.Event{Event: "pane.agent_status_changed", Data: []byte(`{"pane_id":"p-none","agent_status":"working"}`)})
+	projectChanges{c}.ProjectChanged(ctx)
+	botStatusEmitter{c}.EmitBotStatus(ctx, "b1")
+	backlog, _ := c.bus.Backlog(0)
+	if len(backlog) != 1 || backlog[0].Kind != "project_changed" {
+		t.Fatalf("a cleared workspace binding must announce project_changed on the shared bus, got %+v", backlog)
+	}
+	if !reflect.DeepEqual(stub.botStatuses, []ports.BotID{"b1"}) {
+		t.Fatalf("status path must emit bot status through the sink, got %v", stub.botStatuses)
+	}
+
+	c.start(context.Background())
+	rt.SubmitStatusLine(hookrecv.HookBody{BotID: "b1"})
+	select {
+	case <-stub.statusSeen:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the status line was never processed")
+	}
+	stub.mu.Lock()
+	statusErr := stub.statusErr
+	stub.mu.Unlock()
+	if statusErr != nil {
+		t.Fatalf("a status line must run on the daemon lifetime, got a context already ended: %v", statusErr)
+	}
+	if c.lifetime().Err() != nil {
+		t.Fatal("core lifetime must be live before shutdown")
+	}
+	running := c.state.Background.Unfinished()
+	for _, name := range names {
+		if !slices.Contains(running, name) {
+			t.Errorf("loop %s is not running after start: %v", name, running)
+		}
+	}
+	if left := c.shutdown(nil); len(left) != 0 {
+		t.Fatalf("events loops must join at shutdown, still running: %v", left)
+	}
+	if c.lifetime().Err() == nil {
+		t.Fatal("core lifetime must report cancellation after shutdown")
 	}
 }

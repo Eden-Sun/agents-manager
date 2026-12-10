@@ -80,6 +80,24 @@ type core struct {
 	bgWait   time.Duration
 }
 
+type lifetime struct{ done <-chan struct{} }
+
+func (lifetime) Deadline() (time.Time, bool) { return time.Time{}, false }
+func (l lifetime) Done() <-chan struct{}     { return l.done }
+func (lifetime) Value(any) any               { return nil }
+func (l lifetime) Err() error {
+	select {
+	case <-l.done:
+		return context.Canceled
+	default:
+		return nil
+	}
+}
+
+func (c *core) lifetime() context.Context {
+	return lifetime{done: c.state.Shutdown()}
+}
+
 type domain struct {
 	name string
 	wire func(*core) error
@@ -102,7 +120,7 @@ var domains = []domain{
 }
 
 var allowedNil = map[string]string{
-	"events.runtime": "W8 第二段：StatusPath、CloseHandler、Worker、GlobalLoop 要等 pendingEventInputs 清空才建得起來",
+	"events.runtime": "StatusPath、CloseHandler、Worker、GlobalLoop 要等 pendingEventInputs 清空才建得起來；清空後 wireEvents 一定會建，測試 TestEventsRuntimeIsBuiltOnceEveryInputIsWired 守這條",
 }
 
 var knownLoops = map[string]string{
