@@ -179,3 +179,21 @@ func AttributionStep(model string) map[string]any {
 	msg := "執行 `git commit` 時，**必須**在 commit message 尾端加上獨立一行：`" + trailer + "`（前面空一行；已經有 `Co-Authored-By:` 就不重複加）。"
 	return map[string]any{"systemMessage": map[string]any{"systemMessage": msg}}
 }
+
+func LastAssistantAt(jsonl string) (string, bool) {
+	lines := strings.Split(jsonl, "\n")
+	for i := len(lines) - 1; i >= 0; i-- {
+		line := strings.TrimSuffix(lines[i], "\r")
+		v, ok := parseObject(line)
+		if !ok {
+			continue
+		}
+		if _, ok := AssistantText(line); !ok {
+			continue
+		}
+		if at, ok := v["created_at"].(string); ok {
+			return at, true
+		}
+	}
+	return "", false
+}
