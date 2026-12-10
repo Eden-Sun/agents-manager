@@ -83,3 +83,9 @@ daemon/src/relay_policy.rs	agm_cross_project_tests::agm_role_reaches_expert_proj
 （Go 新增）		TestAnOpenRedirectLetsDeliveryThrough	relay_deputy::redirected_open 經 Deputy 介面（runners/relay.Deps 已實作）
 （Go 新增）		TestAPIBotConsultableAndSpecialistDispatchAreRustsRules	api_bot_consultable、specialist_dispatch_allows
 （Go 新增）		TestPolicySQLIsRustsWordForWord	SQL 與訊息逐字守門（daemon/src/relay_policy.rs）
+daemon/src/api/reply_quote_route_tests.rs	a_user_reply_quote_is_composed_for_the_agent_and_stored_on_the_message	TestAQuotedPromptCarriesTheResolvedQuote	路由只負責解析出 reply_quote_json 交給 RelaySrc.ReplyJSON；組字由 delivertext／prompt 既有實作
+daemon/src/api/reply_quote_route_tests.rs	a_bot_cannot_send_a_reply_quote	TestBotRelayAndQuotedPromptsStayWithRust	bot principal 一律轉 Rust（reply_quote_user_only 由 Rust 回）
+daemon/src/api/reply_quote_route_tests.rs	a_quote_must_point_into_this_bots_conversation	TestReplyQuoteRefusalsMatchRust	另驗 rewound、incomplete
+daemon/src/api/reply_quote_route_tests.rs	system_messages_and_bad_lengths_and_slash_commands_are_refused	TestReplyQuoteRefusalsMatchRust	另驗 submit_draft、空引文、空內容、時間解析失敗
+crates/am-base/src/reply_quote.rs	clean_keeps_lines_and_drops_control_characters／clean_limits_by_characters_not_bytes／only_user_and_assistant_can_be_quoted／today_is_a_clock_and_other_days_carry_the_date	TestQuoteHelpersAreAmBaseRules	compose／parse 已在 delivertext
+（Go 新增）		TestReplyQuoteSQLIsRustsWordForWord	SQL 逐字守門（daemon/src/reply_quote_route.rs）
