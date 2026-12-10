@@ -2,6 +2,7 @@ package prompt
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"time"
 
@@ -58,4 +59,22 @@ func eqPtr(a, b *string) bool {
 		return a == nil && b == nil
 	}
 	return *a == *b
+}
+
+func queryRow(ctx context.Context, q db.CoreConn, stmt string, args []any, dest ...any) error {
+	rows, err := q.QueryContext(ctx, stmt, args...)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	if !rows.Next() {
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		return sql.ErrNoRows
+	}
+	if err := rows.Scan(dest...); err != nil {
+		return err
+	}
+	return rows.Close()
 }

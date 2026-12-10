@@ -251,7 +251,7 @@ func (s *Slash) SendKeys(ctx context.Context, botID string, keys []string, expec
 type RelaySrc struct {
 	From       *string
 	Unverified bool
-	QueueClass string
+	QueueClass ports.QueueClass
 	Auth       *string
 	CacheTTL   *int64
 	Daemon     bool
@@ -259,20 +259,20 @@ type RelaySrc struct {
 }
 
 func TrustedRelay(from *string) RelaySrc {
-	class := "user"
+	class := ports.QueueClassUser
 	if from != nil {
-		class = "relay"
+		class = ports.QueueClassRelay
 	}
 	return RelaySrc{From: from, QueueClass: class}
 }
 
-func UserRelay(from *string) RelaySrc { return RelaySrc{From: from, QueueClass: "user"} }
+func UserRelay(from *string) RelaySrc { return RelaySrc{From: from, QueueClass: ports.QueueClassUser} }
 
 func DaemonNoticeRelay(from *string) RelaySrc {
-	return RelaySrc{From: from, QueueClass: "daemon", Daemon: true}
+	return RelaySrc{From: from, QueueClass: ports.QueueClassDaemonNotice, Daemon: true}
 }
 
-func DaemonSystemRelay() RelaySrc { return RelaySrc{QueueClass: "user", Daemon: true} }
+func DaemonSystemRelay() RelaySrc { return RelaySrc{QueueClass: ports.QueueClassUser, Daemon: true} }
 
 func (s *Slash) SendTextRecorded(ctx context.Context, botID, text string, enter bool, expectRunID *string, record bool) (*db.Message, error) {
 	g, err := s.lock(ctx, botID)
