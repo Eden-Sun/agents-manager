@@ -153,7 +153,8 @@ func TestBotRelayAndQuotedPromptsStayWithRust(t *testing.T) {
 	}{
 		{`{"text":"x"}`, asPlain},
 		{`{"text":"x","relay_from":"plain"}`, asUser},
-		{`{"text":"x","reply_quote":{"message_id":"m","quote":"q"}}`, asUser},
+		{`{"text":"x","reply_quote":{"message_id":"m","quote":"q"}}`, asPlain},
+		{`{"text":"x","reply_quote":{"message_id":"m"}}`, asUser},
 		{`{"text":"x","attachments":[1]}`, asUser},
 		{`{"text":"x","attachments":null}`, asUser},
 		{`{"text":null}`, asUser},

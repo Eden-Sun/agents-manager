@@ -79,6 +79,11 @@ type fakes struct {
 	abort     stop.AbortResult
 	out       ports.PromptOut
 	relays    []prompt.RelaySrc
+	tz        string
+}
+
+func (f *fakes) AgentsFresh(context.Context) (ports.AgentsConfig, error) {
+	return ports.AgentsConfig{UserTimeZone: f.tz}, nil
 }
 
 func (f *fakes) StopBot(_ context.Context, bot ports.BotID) (bool, error) {
@@ -233,7 +238,7 @@ func newEnvWith(t *testing.T, liveSeed string) *env {
 	t.Cleanup(deps.Reset)
 	store := openShadow(t)
 	f := &fakes{stopped: true}
-	if err := Configure(Runtime{Store: store, Stop: f, Queued: f, Withdraw: f, Abandon: f, Prompt: f, Starting: f, Drafts: f, Typist: f, Draft: f, Inbox: hookinbox.Inbox{DB: store, Clock: portstest.NewFakeClock(1_700_000_000_000)}, Hooks: f}); err != nil {
+	if err := Configure(Runtime{Store: store, Stop: f, Queued: f, Withdraw: f, Abandon: f, Prompt: f, Starting: f, Drafts: f, Typist: f, Draft: f, Inbox: hookinbox.Inbox{DB: store, Clock: portstest.NewFakeClock(1_700_000_000_000)}, Hooks: f, Agents: f}); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(reset)
