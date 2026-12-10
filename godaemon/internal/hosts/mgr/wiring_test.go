@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io/fs"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -121,7 +122,14 @@ func TestReplayModeNeverTouchesSSHOrRemoteExec(t *testing.T) {
 	if err := m.ControlForward(context.Background(), "gpu", "cancel", 1, 2); err == nil {
 		t.Fatal("replay must refuse port forwarding")
 	}
+	if err := os.MkdirAll(filepath.Dir(m.ctlPath("gpu")), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(m.ctlPath("gpu"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
 	m.Remove("gpu")
+	_ = os.Remove(m.ctlPath("gpu"))
 	cancel()
 	<-joined
 	if len(ssh.calls()) != 0 || exec.calls != 0 || rec.count(func(r *recorder) int { return r.connected }) != 0 {
@@ -142,8 +150,8 @@ func TestHostsWaitForTheLoopAndTheLoopJoinsEveryWorker(t *testing.T) {
 		return st.Connected
 	})
 	waitFor(t, "post-connect hook", func() bool { return rec.count(func(r *recorder) int { return r.connected }) == 1 })
-	if !slices.Contains(ssh.calls(), "master gpu") {
-		t.Fatalf("the master must be started through the ssh port: %v", ssh.calls())
+	if got := ssh.calls(); !slices.Equal(got, []string{"master gpu"}) {
+		t.Fatalf("the master is started once through the ssh port, and no -O exit runs while no ctl socket exists: %v", got)
 	}
 	if err := os.WriteFile(m.ctlPath("gpu"), nil, 0o600); err != nil {
 		t.Fatal(err)
@@ -159,8 +167,101 @@ func TestHostsWaitForTheLoopAndTheLoopJoinsEveryWorker(t *testing.T) {
 	}
 	m.Apply([]hosts.HostCfg{{Name: "late", SSH: "late.invalid", SSHPort: 22, HerdrSession: "s"}})
 	time.Sleep(100 * time.Millisecond)
-	if slices.Contains(ssh.calls(), "master late") {
-		t.Fatal("nothing may dial after the loop stopped")
+	if _, ok := m.StatusOf("late"); ok || slices.Contains(ssh.calls(), "master late") {
+		t.Fatal("no run is created after the loop stopped")
+	}
+	ran := false
+	m.goTracked(func() { ran = true })
+	if ran || m.wgCount() != 0 {
+		t.Fatal("no tracked work starts after shutdown")
+	}
+}
+
+func TestASecondRunDoesNotDialAgain(t *testing.T) {
+	m, _, ssh, start := newLoopManager(t)
+	stop := start()
+	waitFor(t, "the first Run to start", func() bool {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		return m.started
+	})
+	second := make(chan struct{})
+	go func() {
+		m.Run(context.Background())
+		close(second)
+	}()
+	select {
+	case <-second:
+	case <-time.After(5 * time.Second):
+		t.Fatal("a second Run returns at once")
+	}
+	m.Apply([]hosts.HostCfg{gpuCfg()})
+	waitFor(t, "connected", func() bool {
+		st, _ := m.StatusOf("gpu")
+		return st.Connected
+	})
+	stop()
+	if n := len(slices.DeleteFunc(ssh.calls(), func(c string) bool { return c != "master gpu" })); n != 1 {
+		t.Fatalf("one supervisor per host: %v", ssh.calls())
+	}
+}
+
+func TestEitherReplayPortKeepsTheManagerOffTheWire(t *testing.T) {
+	for _, c := range []struct {
+		ssh  ports.Mode
+		exec ports.HostExecPort
+	}{{ports.ModeReplay, nil}, {ports.ModeLive, &denyExec{}}} {
+		auth := hostauth.New(t.TempDir(), hostauth.Hooks{})
+		var exec ports.HostExecPort = c.exec
+		if exec == nil {
+			e := hostexec.New(hostexec.Config{LocalGeneration: auth.LocalGeneration(), Resolve: auth.Resolve})
+			exec = e
+		}
+		ssh := &countingSSH{mode: c.ssh}
+		m, err := New(Config{Auth: auth, Exec: exec, SSH: ssh, Slug: "replay2", HasSlug: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ctx, cancel := context.WithCancel(context.Background())
+		joined := make(chan struct{})
+		go func() {
+			m.Run(ctx)
+			close(joined)
+		}()
+		m.Apply([]hosts.HostCfg{gpuCfg()})
+		time.Sleep(100 * time.Millisecond)
+		st, _ := m.StatusOf("gpu")
+		cancel()
+		<-joined
+		if st.Error != ReplayError || len(ssh.calls()) != 0 {
+			t.Fatalf("ssh=%s: %+v %v", c.ssh, st, ssh.calls())
+		}
+	}
+}
+
+func TestAMasterThatExitsAtOnceIsReported(t *testing.T) {
+	m, _ := newTestManagerNoLoop(t)
+	m.cfg.SSH = hostexec.SSH{Program: "false"}
+	ctx, cancel := context.WithCancel(context.Background())
+	joined := make(chan struct{})
+	go func() {
+		m.Run(ctx)
+		close(joined)
+	}()
+	defer func() {
+		cancel()
+		<-joined
+	}()
+	m.Apply([]hosts.HostCfg{gpuCfg()})
+	waitFor(t, "error", func() bool {
+		st, _ := m.StatusOf("gpu")
+		return strings.Contains(st.Error, "ssh master exited immediately")
+	})
+}
+
+func TestARunWithoutAMasterCountsAsExited(t *testing.T) {
+	if !(&run{}).masterExited() {
+		t.Fatal("no master is an exited master")
 	}
 }
 
