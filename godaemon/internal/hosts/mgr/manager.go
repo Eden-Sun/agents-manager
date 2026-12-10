@@ -139,7 +139,7 @@ func New(cfg Config) (*Manager, error) {
 
 func (m *Manager) Run(ctx context.Context) {
 	m.mu.Lock()
-	if m.stopped {
+	if m.started {
 		m.mu.Unlock()
 		return
 	}
@@ -157,10 +157,9 @@ func (m *Manager) Run(ctx context.Context) {
 }
 
 func (m *Manager) launchLocked(r *run) {
-	if m.replay || !m.started || m.stopped || r.launched {
+	if m.replay || !m.started {
 		return
 	}
-	r.launched = true
 	m.wg.Add(1)
 	go func() {
 		defer m.wg.Done()
@@ -260,9 +259,6 @@ func (m *Manager) Reconnect(ctx context.Context, name string) (connected bool, e
 	if !ok {
 		return false, "", false
 	}
-	if m.replay {
-		return false, ReplayError, true
-	}
 	m.stopRun(name)
 	r := m.startRun(name, fence.Generation)
 	if r == nil {
@@ -328,9 +324,13 @@ func (m *Manager) startRun(name string, gen uint64) *run {
 		r.err = ReplayError
 	}
 	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.stopped {
+		cancel()
+		return nil
+	}
 	m.runs[name] = r
 	m.launchLocked(r)
-	m.mu.Unlock()
 	return r
 }
 
