@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"reflect"
@@ -11,6 +12,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/botstatus"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/cacheclock"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/claudesessionwatch"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/eventbus"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hookinbox"
@@ -68,6 +70,13 @@ type eventsInputs struct {
 	ReconcileAndAutostart func(ctx context.Context, host string, autostart bool)
 	WantsReconcile        func(ctx context.Context, host, session string, data map[string]any) bool
 	RequestImmediatePass  func(host string)
+
+	Hosts             func(ctx context.Context) []events.TitleHost
+	HostFence         func(ctx context.Context, host string) (ports.HostFence, bool)
+	PollTitles        func(ctx context.Context, host, session, fallback string)
+	DefaultIsUp       func() bool
+	ClaudeIdentities  func(ctx context.Context, host string) []string
+	IdentityConfigDir func(ctx context.Context, host, identity string) (string, error)
 }
 
 var pendingEventInputs = map[string]string{
@@ -110,6 +119,13 @@ var pendingEventInputs = map[string]string{
 	"ReconcileAndAutostart": "W2 #2521（messages.ReconcileAndAutostart 包 reconcile.Runner）",
 	"WantsReconcile":        "W1D #2529（messages.DetectionWantsReconcile）",
 	"RequestImmediatePass":  "W2 #2521（reconcile.Runner.RequestImmediatePass）",
+
+	"Hosts":             "W6 #2525（hosts.list()：名稱、是否本機、是否連線）",
+	"HostFence":         "W6 #2525（hosts.fence(host)）",
+	"PollTitles":        "W1D #2529（herdr_for_session＋messages.Service.PollTitles）",
+	"DefaultIsUp":       "W1A #2518（default_connected 旗標）",
+	"ClaudeIdentities":  "W6 #2525（tools.IdentitiesForHost 取 kind=claude 的名稱）",
+	"IdentityConfigDir": "W1A #2518（lifecycle::identity_config_dir；空字串＝預設身分）",
 }
 
 type statusInputs struct {
@@ -146,6 +162,31 @@ type eventsRuntime struct {
 	closer      *events.CloseHandler
 	global      *events.Global
 	worker      *events.Worker
+	titles      *events.TitlePoller
+	sessions    *claudesessionwatch.Watcher
+}
+
+func (c *core) hostScript(ctx context.Context, host, script string) (string, error) {
+	fence, ok := c.events.in.HostFence(ctx, host)
+	if !ok {
+		return "", fmt.Errorf("找不到主機 %s", host)
+	}
+	ctx, cancel := context.WithTimeout(ctx, claudesessionwatch.ExecTimeout)
+	defer cancel()
+	res, err := c.rt.HostExec.Exec(ctx, fence, script, nil)
+	if err != nil {
+		return "", err
+	}
+	return res.Stdout + res.Stderr, nil
+}
+
+func (c *core) sessionWatchHosts(ctx context.Context) []claudesessionwatch.Host {
+	hosts := c.events.in.Hosts(ctx)
+	out := make([]claudesessionwatch.Host, len(hosts))
+	for i, h := range hosts {
+		out[i] = claudesessionwatch.Host{Name: h.Name, Connected: h.Local || h.Connected}
+	}
+	return out
 }
 
 type botStatusEmitter struct{ c *core }
@@ -229,8 +270,28 @@ func buildEventsRuntime(c *core) (*eventsRuntime, error) {
 	if err != nil {
 		return nil, err
 	}
+	titles, err := events.NewTitlePoller(events.TitleDeps{
+		Hosts:            in.Hosts,
+		SessionFor:       in.Sessions.SessionFor,
+		Poll:             in.PollTitles,
+		MainSession:      in.MainSession,
+		DefaultConnected: in.DefaultIsUp,
+	})
+	if err != nil {
+		return nil, err
+	}
+	sessions, err := claudesessionwatch.NewWatcher(c.store, claudesessionwatch.Real{
+		Exec:             c.hostScript,
+		ClaudeIdentities: in.ClaudeIdentities,
+		ConfigDir:        in.IdentityConfigDir,
+	}, c.sessionWatchHosts, c.rt.Clock.Now)
+	if err != nil {
+		return nil, err
+	}
 	return &eventsRuntime{
 		c:           c,
+		titles:      titles,
+		sessions:    sessions,
 		statusLines: events.NewStatusLines(c.rt.BotLock, in.StatusProcessor, c.rt.BgTasks),
 		status:      status,
 		closer:      closer,
@@ -286,6 +347,8 @@ func (r *eventsRuntime) loops() []loop {
 		{name: "events-global", run: r.runGlobal},
 		{name: "hook-inbox-worker", restartable: true, run: r.worker.Run},
 		{name: "status-repair", run: r.status.RunRepairLoop},
+		{name: "title-poller", restartable: true, run: r.titles.Run},
+		{name: "claude-session-watch", restartable: true, run: r.sessions.Run},
 	}
 }
 

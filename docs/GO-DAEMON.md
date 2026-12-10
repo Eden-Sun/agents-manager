@@ -173,7 +173,10 @@ Go 入口（`server.New`）對 Rust 的 URI 解析器不收的 request target �
 - `events.Store`（`internal/runners/events/store.go`）是 `StatusStore`／`CloseStore` 的正式實作，寫入的兩句 SQL 與 child 判斷逐字對 `daemon/src/runners/events.rs`，`LiveBotsOnHost` 對 `am-base` 的 `live_bots_on_host`（Go 只取 id）。
 - 由事件引發、要活過該次訂閱的工作一律掛在 daemon 生命週期（`c.lifetime()`，關機時才取消）：pane／workspace 關閉的重試、agent 偵測後延遲 2 秒的 reconcile、herdr 版本刷新、`runtime.SubmitStatusLine`（不收 ctx，呼叫端無從傳入請求 ctx）、`runtime.WatchPane`、`runtime.SpawnGlobal`。
 - 給別的領域用的入口：`c.events.runtime.SubmitStatusLine(body)`（W7 的 statusline hook）、`WatchPane(host, session, pane)`（start／reconcile）、`SpawnGlobalForHost(ctx, host)`（W6 host supervisor 連上遠端主機時）。本機主 session 與 default session 的訂閱由 `events-global` 迴圈啟動，關機時 `Registry.StopAll()` 等所有訂閱與 pane watcher 結束。
-- 還沒接的：`herdr_recovery`（重連復原；`internal/herdrrecovery` 已在 main，`RecoverAfterReconnect` 的組裝等 `PassLock`／`Restarter`／`Maintenance` 的提供者）。尚未移植的：title poller（`spawn_title_poller`）、update watcher、upstream update、claude session watch。
+- title poller（#2538）：`events.TitlePoller`，每 4 秒對本機與連線中的主機各呼叫一次 `in.PollTitles`，主 session 不是 `default` 且 default 連線中時再掃一次 default session（fallback 為主 session）。迴圈名 `title-poller`。
+- claude session watch（#2538）：`internal/claudesessionwatch`，逐條對 `daemon/src/claude_session_watch.rs`（90 秒後第一輪、之後每 300 秒）。碰機器的只有 `Real.Exec`，接線時走 `c.rt.HostExec`（shadow 下是 `denyPort`，所以不讀也不裝任何 hook，只把「跑了 180 秒仍沒 session」的告警寫進 shadow DB）。迴圈名 `claude-session-watch`。`Preflight` 已移植但還沒有呼叫端（`ShimInstallPort::claude_hook_preflight` 屬 W1A）。
+- 與 Rust 相同的已知行為：補裝失敗的退避時間戳每一輪都會重蓋，巡檢不中斷時實際上不會在 1 小時後重試。
+- 還沒接的：`herdr_recovery`（重連復原；`internal/herdrrecovery` 已在 main，`RecoverAfterReconnect` 的組裝等 `PassLock`／`Restarter`／`Maintenance` 的提供者）。尚未移植的：update watcher、upstream update。
 
 | Rust 來源 | Go | 語意 |
 |---|---|---|
