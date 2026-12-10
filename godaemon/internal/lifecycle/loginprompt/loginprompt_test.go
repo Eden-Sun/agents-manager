@@ -27,6 +27,8 @@ type world struct {
 	svc       *Service
 	store     *db.CoreStore
 	gateError error
+	fenceErr  error
+	noFence   bool
 }
 
 func (w *world) rec(s string) {
@@ -53,6 +55,9 @@ func (w *world) RunIfCurrent(ctx context.Context, fence ports.HostFence, fn func
 }
 
 func (w *world) Fence(_ context.Context, h ports.HostID) (*ports.HostFence, error) {
+	if w.fenceErr != nil || w.noFence {
+		return nil, w.fenceErr
+	}
 	return &ports.HostFence{HostID: h, Generation: w.gen}, nil
 }
 
@@ -90,7 +95,8 @@ INSERT INTO bots (id, project_id, name, kind, identity, hook_token, created_at) 
  ('u','p','u','claude',NULL,'h3','t'),
  ('g','p','g','claude','cc-gone','h4','t'),
  ('a','p','a','agy','ag1','h5','t'),
- ('k','p','k','grok','gk','h6','t');
+ ('k','p','k','grok','gk','h6','t'),
+ ('w','p','w','claude','  ','h7','t');
 INSERT INTO runs (id, bot_id, state, agent_status, runtime_identity, started_at) VALUES ('r','b','running','idle','cc1','t');
 `
 
@@ -153,6 +159,9 @@ func TestAnAuthFailureMarksTheIdentityAndPushesTheSnapshotOnce(t *testing.T) {
 	bot := w.bot(t, "cx")
 	if err := w.svc.OnAuthFailure(ctx, bot, w.fence()); err != nil {
 		t.Fatal(err)
+	}
+	if got := w.snapshot(); !slices.Equal(sorted(got), []string{"auth_push:local:codex:co1", "host_changed:local", "recheck:local:co1"}) {
+		t.Fatal("the first failure pushes", got)
 	}
 	first, ok := w.reg.Get(host, "co1")
 	if !ok || first.Via != ViaTurn {
@@ -296,6 +305,9 @@ func TestForgettingAHostDropsOnlyThatHostsMarkers(t *testing.T) {
 func TestClearAndPushOnlyPushesARealClear(t *testing.T) {
 	w := newWorld(t)
 	w.svc.ClearAndPush(ctx, host, "cc1")
+	if got := w.snapshot(); len(got) != 0 {
+		t.Fatal("nothing was marked: nothing pushed", got)
+	}
 	w.reg.Mark(host, "cc1", ViaTurn)
 	w.svc.ClearAndPush(ctx, host, "cc1")
 	if got := w.snapshot(); !slices.Equal(got, []string{"host_changed:local", "clear_push_all:local:cc1"}) {
@@ -310,6 +322,75 @@ func TestGateErrorsSurfaceAndMissingDepsAreRefused(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := New(Deps{Store: w.store}); !errors.Is(err, ErrMissingDeps) {
+		t.Fatal(err)
+	}
+}
+
+func TestABlankIdentityIsNeverMarked(t *testing.T) {
+	w := newWorld(t)
+	w.known["  "], w.known[""] = true, true
+	if err := w.svc.OnAuthFailure(ctx, w.bot(t, "w"), w.fence()); err != nil {
+		t.Fatal(err)
+	}
+	if !w.reg.Empty() || len(w.snapshot()) != 0 {
+		t.Fatal("a blank identity names nobody")
+	}
+}
+
+func TestATurnOKOnlyClearsForClaudeOrCodexWithAnAdmittedCurrentGeneration(t *testing.T) {
+	w := newWorld(t)
+	w.reg.Mark(host, "gk", ViaTurn)
+	w.reg.Mark(host, "co1", ViaTurn)
+	if err := w.svc.OnTurnOK(ctx, w.bot(t, "k"), w.fence()); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.svc.OnTurnOK(ctx, w.bot(t, "cx"), nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := w.reg.Get(host, "gk"); !ok {
+		t.Fatal("grok has no login prompt")
+	}
+	if _, ok := w.reg.Get(host, "co1"); !ok {
+		t.Fatal("no admitted generation: nothing cleared")
+	}
+	admitted := w.fence()
+	w.gen++
+	if err := w.svc.OnTurnOK(ctx, w.bot(t, "cx"), admitted); err != nil {
+		t.Fatal(err)
+	}
+	if got := w.snapshot(); len(got) != 0 {
+		t.Fatal("a stale success pushes nothing", got)
+	}
+	w.gateError = errors.New("gate down")
+	if err := w.svc.OnTurnOK(ctx, w.bot(t, "cx"), w.fence()); !errors.Is(err, w.gateError) {
+		t.Fatal(err)
+	}
+}
+
+func TestClearAndPushStillClearsThePushWhenTheHostFenceIsUnreadable(t *testing.T) {
+	w := newWorld(t)
+	w.fenceErr = errors.New("no host")
+	w.reg.Mark(host, "cc1", ViaTurn)
+	w.svc.ClearAndPush(ctx, host, "cc1")
+	w.fenceErr, w.noFence = nil, true
+	w.reg.Mark(host, "cc1", ViaTurn)
+	w.svc.ClearAndPush(ctx, host, "cc1")
+	if got := w.snapshot(); !slices.Equal(got, []string{"clear_push_all:local:cc1", "clear_push_all:local:cc1"}) {
+		t.Fatal(got)
+	}
+}
+
+func TestNewRefusesAnyMissingInterfaceDep(t *testing.T) {
+	w := newWorld(t)
+	full := Deps{Store: w.store, Registry: w.reg, Hosts: w, Identities: w, Events: w, Push: w, Recheck: w, Agy: w, Tasks: w.tasks, Lifetime: ctx}
+	missing := full
+	missing.Hosts = nil
+	if _, err := New(missing); !errors.Is(err, ErrMissingDeps) {
+		t.Fatal(err)
+	}
+	missing = full
+	missing.Lifetime = nil
+	if _, err := New(missing); !errors.Is(err, ErrMissingDeps) {
 		t.Fatal(err)
 	}
 }

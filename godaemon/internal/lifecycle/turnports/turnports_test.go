@@ -324,3 +324,37 @@ func TestKeepWarmNeedsThePlannedRunAndMapsSenderErrors(t *testing.T) {
 		guard.Unlock()
 	}
 }
+
+type lockOverride struct {
+	ports.BotLock
+	err error
+}
+
+func (l lockOverride) LockBot(_ context.Context, bot ports.BotID) (ports.BotLockGuard, error) {
+	if l.err != nil {
+		return nil, l.err
+	}
+	return l.BotLock.LockBot(context.Background(), bot)
+}
+
+func TestKeepWarmFailsClosedWhenTheLockOrTheRecheckFails(t *testing.T) {
+	run := ports.RunID("r")
+	k := newWarm(t, "")
+	refused, err := NewKeepWarm(KeepWarmDeps{Control: k.warm.Control, Locks: lockOverride{BotLock: k.locks, err: errors.New("lock down")}, Store: k.store, Locked: k.f})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var te *ports.TurnError
+	if err := refused.CompactBot(ctx, "b", &run); !errors.As(err, &te) || len(k.f.snapshot()) != 0 {
+		t.Fatal("a failed bot lock must not send", err, k.f.snapshot())
+	}
+	blind, err := NewKeepWarm(KeepWarmDeps{Control: k.warm.Control, Locks: lockOverride{BotLock: k.locks}, Store: k.store, Locked: k.f})
+	if err != nil {
+		t.Fatal(err)
+	}
+	gone, cancel := context.WithCancel(ctx)
+	cancel()
+	if err := blind.CompactBot(gone, "b", &run); !errors.As(err, &te) || te.Kind != ports.TurnUnavailable || len(k.f.snapshot()) != 0 {
+		t.Fatal("a recheck that cannot read the turns must not send", err, k.f.snapshot())
+	}
+}

@@ -122,3 +122,38 @@ func TestSinkEmitterPublishesBotStatus(t *testing.T) {
 		t.Fatal(rec.calls)
 	}
 }
+
+type valueDeps struct{}
+
+func (valueDeps) Fence(context.Context, ports.HostID) (*ports.HostFence, error) { return nil, nil }
+func (valueDeps) OnAuthFailure(context.Context, db.Bot, *ports.HostFence) error { return nil }
+func (valueDeps) OnTurnOK(context.Context, db.Bot, *ports.HostFence) error      { return nil }
+func (valueDeps) ClearLimitHitForBot(context.Context, db.Bot) error             { return nil }
+
+func TestTurnCloseServicesAcceptValueDepsAndRefuseATypedNilStore(t *testing.T) {
+	store, _ := open(t)
+	v := valueDeps{}
+	if _, err := NewServices(ServicesDeps{Mode: ports.ModeReplay, Store: store, Fences: v, Logins: v, Limits: v}); err != nil {
+		t.Fatal("value-typed deps are not nil", err)
+	}
+	var nilStore *db.CoreStore
+	if _, err := NewServices(ServicesDeps{Mode: ports.ModeReplay, Store: nilStore, Fences: v, Logins: v, Limits: v}); !errors.Is(err, ErrMissingDeps) {
+		t.Fatal(err)
+	}
+}
+
+func TestTurnCloseServicesSurfaceReadErrorsInsteadOfGuessing(t *testing.T) {
+	rec := &recorder{}
+	svc := services(t, rec)
+	gone, cancel := context.WithCancel(ctx)
+	cancel()
+	if _, err := svc.TurnCloseFence(gone, "b"); err == nil {
+		t.Fatal("an unreadable host must not fall back to a fence for some other host")
+	}
+	if err := svc.TurnCloseAuthFailure(gone, "b", nil); err == nil {
+		t.Fatal("an unreadable bot must not look like a missing bot")
+	}
+	if len(rec.calls) != 0 {
+		t.Fatal(rec.calls)
+	}
+}
