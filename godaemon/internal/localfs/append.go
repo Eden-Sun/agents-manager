@@ -3,6 +3,7 @@ package localfs
 import (
 	"context"
 	"io"
+	"os"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 )
@@ -26,6 +27,8 @@ func (*FS) LockExclusive(ctx context.Context, path string) (io.Closer, error) {
 }
 
 type appendHandle struct{ handle }
+
+func AppendHandleOf(f *os.File) ports.AppendHandle { return appendHandle{handle{f}} }
 
 func (h appendHandle) Append(ctx context.Context, data []byte) error {
 	if err := ctxErr(ctx); err != nil {

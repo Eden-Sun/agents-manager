@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"os"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -59,6 +60,7 @@ type core struct {
 	holds      *intents.Holds
 	deny       *denyPort
 	shadowRoot string
+	shadowDir  *os.Root
 
 	hosts     hostsWiring
 	lcRun     lifecycleRunWiring
@@ -193,13 +195,23 @@ func buildCore(opts options) (*core, error) {
 	if opts.shadowDB == "" || !filepath.IsAbs(opts.shadowDB) {
 		return nil, errors.New("--shadow-db 必須是絕對路徑")
 	}
+	root, err := shadowRootOf(opts.shadowDB, opts.dataDir)
+	if err != nil {
+		return nil, err
+	}
+	dir, err := os.OpenRoot(root)
+	if err != nil {
+		return nil, fmt.Errorf("開 shadow 根目錄 %s：%w", root, err)
+	}
 	conn, err := openShadowPool(opts.shadowDB, opts.dataDir)
 	if err != nil {
+		dir.Close()
 		return nil, err
 	}
 	store, err := db.NewCoreStore(conn)
 	if err != nil {
 		conn.Close()
+		dir.Close()
 		return nil, err
 	}
 	state := opts.state
@@ -215,7 +227,8 @@ func buildCore(opts options) (*core, error) {
 		turns:      eventbus.NewTurnBus(),
 		holds:      intents.NewHolds(),
 		deny:       &denyPort{},
-		shadowRoot: filepath.Dir(opts.shadowDB),
+		shadowRoot: root,
+		shadowDir:  dir,
 		httpWait:   httpShutdownWait,
 		bgWait:     backgroundShutdownWait,
 		log:        slog.Default(),
@@ -227,14 +240,43 @@ func buildCore(opts options) (*core, error) {
 	for _, d := range domains {
 		if err := d.wire(c); err != nil {
 			conn.Close()
+			dir.Close()
 			return nil, fmt.Errorf("wire %s: %w", d.name, err)
 		}
 	}
 	if err := c.validate(); err != nil {
 		conn.Close()
+		dir.Close()
 		return nil, err
 	}
 	return c, nil
+}
+
+func shadowRootOf(shadowDB, liveDataDir string) (string, error) {
+	root, err := filepath.EvalSymlinks(filepath.Dir(shadowDB))
+	if err != nil {
+		return "", fmt.Errorf("解析 shadow 根目錄：%w", err)
+	}
+	tmp, err := filepath.EvalSymlinks(os.TempDir())
+	if err != nil {
+		return "", fmt.Errorf("解析暫存目錄：%w", err)
+	}
+	live, err := filepath.EvalSymlinks(liveDataDir)
+	if err != nil {
+		return "", fmt.Errorf("解析正式資料目錄：%w", err)
+	}
+	switch {
+	case root == tmp || !within(root, tmp):
+		return "", fmt.Errorf("shadow 根目錄必須是暫存目錄 %s 底下的專用子目錄：%s", tmp, root)
+	case within(root, live) || within(live, root):
+		return "", fmt.Errorf("shadow 根目錄 %s 不得與正式資料目錄 %s 重疊", root, live)
+	}
+	return root, nil
+}
+
+func within(p, root string) bool {
+	rel, err := filepath.Rel(root, p)
+	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) && !filepath.IsAbs(rel)
 }
 
 func (c *core) validate() error {
@@ -491,5 +533,6 @@ func (c *core) shutdown(srv *http.Server) []string {
 	if err := c.conn.Close(); err != nil {
 		slog.Warn("關機：shadow DB 關閉失敗", "error", err)
 	}
+	_ = c.shadowDir.Close()
 	return left
 }

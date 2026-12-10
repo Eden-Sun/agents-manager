@@ -2,9 +2,11 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"io/fs"
 	"net/http"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
@@ -55,7 +57,7 @@ func newRuntimeSet(c *core) ports.RuntimeSet {
 		JudgeLLM:    replayLLM,
 		HostExec:    c.deny,
 		ProcEnv:     c.deny,
-		LocalFS:     shadowFS{FS: localfs.New(), root: c.shadowRoot, deny: c.deny},
+		LocalFS:     shadowFS{FS: localfs.New(), dir: c.shadowDir, path: c.shadowRoot, deny: c.deny},
 		RuntimeMeta: runtimeMeta{c: c},
 	}
 }
@@ -126,68 +128,159 @@ func (d *denyPort) RoundTrip(*http.Request) (*http.Response, error) {
 
 type shadowFS struct {
 	*localfs.FS
-	root string
+	dir  *os.Root
+	path string
 	deny *denyPort
 }
 
 func (shadowFS) PortMode() ports.Mode { return ports.ModeReplay }
 
-func (f shadowFS) guard(path string) error {
+func (f shadowFS) rel(path string) (string, error) {
 	clean := filepath.Clean(path)
-	if filepath.IsAbs(clean) && (clean == f.root || strings.HasPrefix(clean, f.root+string(filepath.Separator))) {
-		return nil
+	if filepath.IsAbs(clean) {
+		if rel, err := filepath.Rel(f.path, clean); err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+			return rel, nil
+		}
 	}
-	return f.deny.refuse("寫入 shadow 目錄外的 " + path)
+	return "", f.deny.refuse("寫入 shadow 目錄外的 " + path)
+}
+
+func (f shadowFS) confine(path string, err error) error {
+	if err != nil && strings.Contains(err.Error(), "escapes from parent") {
+		return f.deny.refuse("寫入經 symlink 逃出 shadow 目錄的 " + path)
+	}
+	return err
 }
 
 func (f shadowFS) Chmod(ctx context.Context, path string, mode fs.FileMode) error {
-	if err := f.guard(path); err != nil {
+	if err := ctx.Err(); err != nil {
 		return err
 	}
-	return f.FS.Chmod(ctx, path, mode)
+	rel, err := f.rel(path)
+	if err != nil {
+		return err
+	}
+	return f.confine(path, f.dir.Chmod(rel, mode.Perm()))
 }
 
 func (f shadowFS) MkdirAll(ctx context.Context, path string, perm fs.FileMode) error {
-	if err := f.guard(path); err != nil {
+	if err := ctx.Err(); err != nil {
 		return err
 	}
-	return f.FS.MkdirAll(ctx, path, perm)
+	rel, err := f.rel(path)
+	if err != nil {
+		return err
+	}
+	return f.confine(path, f.dir.MkdirAll(rel, perm.Perm()))
 }
 
 func (f shadowFS) Rename(ctx context.Context, oldPath, newPath string) error {
-	if err := f.guard(oldPath); err != nil {
+	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if err := f.guard(newPath); err != nil {
+	from, err := f.rel(oldPath)
+	if err != nil {
 		return err
 	}
-	return f.FS.Rename(ctx, oldPath, newPath)
-}
-
-func (f shadowFS) WriteFileAtomic(ctx context.Context, path string, data []byte, mode fs.FileMode) error {
-	if err := f.guard(path); err != nil {
+	to, err := f.rel(newPath)
+	if err != nil {
 		return err
 	}
-	return f.FS.WriteFileAtomic(ctx, path, data, mode)
+	return f.confine(newPath, f.dir.Rename(from, to))
 }
 
 func (f shadowFS) Remove(ctx context.Context, path string) error {
-	if err := f.guard(path); err != nil {
+	if err := ctx.Err(); err != nil {
 		return err
 	}
-	return f.FS.Remove(ctx, path)
+	rel, err := f.rel(path)
+	if err != nil {
+		return err
+	}
+	return f.confine(path, f.dir.Remove(rel))
+}
+
+func (f shadowFS) WriteFileAtomic(ctx context.Context, path string, data []byte, mode fs.FileMode) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	rel, err := f.rel(path)
+	if err != nil {
+		return err
+	}
+	tmp := filepath.Join(filepath.Dir(rel), fmt.Sprintf(".%s.am-tmp.%d.%d", filepath.Base(rel), os.Getpid(), shadowTmpSeq.Add(1)))
+	h, err := f.dir.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return f.confine(path, err)
+	}
+	committed := false
+	defer func() {
+		if !committed {
+			_ = f.dir.Remove(tmp)
+		}
+	}()
+	if _, err := h.Write(data); err != nil {
+		_ = h.Close()
+		return err
+	}
+	if err := h.Chmod(mode.Perm()); err != nil {
+		_ = h.Close()
+		return err
+	}
+	if err := h.Sync(); err != nil {
+		_ = h.Close()
+		return err
+	}
+	if err := h.Close(); err != nil {
+		return err
+	}
+	if err := f.dir.Rename(tmp, rel); err != nil {
+		return f.confine(path, err)
+	}
+	committed = true
+	return nil
+}
+
+func (f shadowFS) openAppend(path string) (*os.File, error) {
+	rel, err := f.rel(path)
+	if err != nil {
+		return nil, err
+	}
+	h, err := f.dir.OpenFile(rel, os.O_RDWR|os.O_CREATE|os.O_APPEND, 0o600)
+	if err != nil {
+		return nil, f.confine(path, err)
+	}
+	st, err := h.Stat()
+	if err == nil && !st.Mode().IsRegular() {
+		err = &fs.PathError{Op: "open", Path: path, Err: fmt.Errorf("not a regular file: %w", fs.ErrInvalid)}
+	}
+	if err != nil {
+		_ = h.Close()
+		return nil, err
+	}
+	return h, nil
 }
 
 func (f shadowFS) OpenAppendPrivate(ctx context.Context, path string) (ports.AppendHandle, error) {
-	if err := f.guard(path); err != nil {
+	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	return f.FS.OpenAppendPrivate(ctx, path)
+	h, err := f.openAppend(path)
+	if err != nil {
+		return nil, err
+	}
+	return localfs.AppendHandleOf(h), nil
 }
 
 func (f shadowFS) LockExclusive(ctx context.Context, path string) (io.Closer, error) {
-	if err := f.guard(path); err != nil {
+	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	return f.FS.LockExclusive(ctx, path)
+	h, err := f.openAppend(path)
+	if err != nil {
+		return nil, err
+	}
+	return localfs.LockOpened(ctx, h, path)
 }
+
+var shadowTmpSeq atomic.Uint64
