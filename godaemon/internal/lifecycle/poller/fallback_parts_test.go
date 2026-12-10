@@ -149,7 +149,7 @@ func TestFallbackPartsSQLMatchesTheRustSourceVerbatim(t *testing.T) {
 	for path, wants := range map[string][]string{
 		"../../../../crates/am-lifecycle/src/lifecycle/poller.rs": {sqlAgyHookRecent, sqlFallbackEmptyNative, sqlFallbackVerified, sqlFallbackErrorNative, sqlFallbackTurnError},
 		"../../../../crates/am-base/src/db.rs":                    {sqlTurnUserContents},
-		"../../../../crates/am-lifecycle/src/lifecycle/screen.rs": {sqlLastAssistantMessage, sqlRememberPaneCursor},
+		"../../../../crates/am-lifecycle/src/lifecycle/screen.rs": {sqlLastAssistantMessage, sqlRememberPaneCursor, sqlNoticeExists},
 	} {
 		raw, err := os.ReadFile(path)
 		if err != nil {
