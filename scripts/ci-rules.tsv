@@ -124,6 +124,7 @@ crates/am-share/src/share/remote_fs.rs|daemon,go|@rust|@default
 crates/am-share/src/share/site.rs|daemon,go|@rust|@default
 crates/am-share/src/share/mod.rs|daemon,go|@rust|@default
 crates/am-share/src/share/admin.rs|daemon,go|@rust|@default
+crates/am-share/src/share/portal.rs|daemon,go|@rust|@default
 crates/am-share/src/share/cage.rs|daemon,go|@rust|@default
 crates/am-share/src/share/folder.rs|daemon,go|@rust|@default
 crates/am-base/src/outbox_remote.rs|daemon,go|@rust|@default
