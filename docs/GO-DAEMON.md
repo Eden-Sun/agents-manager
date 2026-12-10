@@ -2118,3 +2118,9 @@ redactguard：含檔案內容或檔名的型別（`RFSFrame`、`PrivateFile`、`
 - W1E（#2530）拆走 keepwarm／TurnControl／TurnCloseServices／lateproof 之後的分工：`Env.Late`、`Env.KeepWarm` 可由 turn 領域提供同一顆實例（沒給才自建）；prompt 另有鎖內版本 `Orchestrator.PromptExpectRunLocked`、`Slash.CompactLocked`（呼叫端已握 bot 鎖，不重入）給 W1E 的 keepwarm 用。
 - `cmd/agents-managerd-go/wire_lifecycle_send.go`：`c.lcSend.send`（`*sendwire.Wiring`）、`c.lcSend.late`、`c.lcSend.keepWarm`、`c.lcSend.peers`（`sendwire.Ext`，別的領域在自己的 wire 函式裡指派掛點，呼叫當下才讀）。登記 `c.events.in.Nudge`（`Nudger.Poke`）與 `c.events.in.Queue`（`ScheduleFlushQueued`；`DeferredLive` 目前是空的，Go 還沒有 deferred live 的移植）、復原步驟 115 `queue rearm_retries`。本領域不登記背景迴圈：`keep-warm` 歸 W1E，`codex-live` 在 Go 還沒有迴圈本體。`DraftSubmitter`（`submit_draft`）也在 `Wiring.DraftSubmit`。
 - 對照表 `reports/go-p3-2519-test-mapping.tsv`。
+
+## 送達領域未移植邏輯的補齊（go-p3，#2545）
+
+- `internal/launchrev`＝`am-base/src/launch_rev.rs`：`Of(bot)`（啟動相關設定正規化成 serde 相容 JSON 後取 FNV-1a 64，十六位十六進位；`Canon` 是那段 JSON）、`IsStale`、`Stamp`、`StampLiveRevision`、`StampIfMissing`。找不到 run 回 `sql.ErrNoRows`（Rust `RowNotFound`）。
+- `internal/lifecycle/livedebt`＝`live_apply_debt.rs`：`Service` 實作 `prompt.LiveDebt`。`PersistAndCommit` 先落 `live_apply_debts`、同一交易把 runtime 快照寫回 `runs` 並刪帳、再蓋 `launch_rev`；落庫失敗記在記憶體並排背景重試（250ms 起倍增、上限 30 秒，run 不見就放棄）。`Retry`／`RetryOnce` 只寫 DB、不碰 TUI。`Recover` 是啟動復原步驟 30（`recover_live_apply_debts`）。與 Rust 的差異：帳與 worker 名單收在 `Service` 實例裡（Rust 是行程全域）。
+- 對照表 `reports/go-p3-2545-test-mapping.tsv`。

@@ -1,0 +1,11 @@
+rust_file	rust_test	go_test	note
+daemon/src/lifecycle_tests/live_apply_debt.rs	a_retry_waits_for_a_concurrent_writer_instead_of_failing_as_locked	TestARetryWaitsForAConcurrentWriterInsteadOfFailingAsLocked	done：另一條連線 BEGIN IMMEDIATE 佔 300ms，retry 等到放手後成功，runtime_model 寫入
+crates/am-lifecycle/src/lifecycle/live_apply_debt.rs	(SQL 守門)	livedebt.TestSQLMatchesTheRustSource	五句 SQL 逐字比對
+crates/am-lifecycle/src/lifecycle/live_apply_debt.rs	persist_and_commit（無 Rust 單元測試）	TestPersistAndCommitWritesTheSnapshotAndStampsTheRevision	新增：launch_rev 不是 baseline／target 時不蓋
+crates/am-lifecycle/src/lifecycle/live_apply_debt.rs	commit_debt 綁 run＋bot（無 Rust 單元測試）	TestADebtForAnotherBotsRunIsNeverApplied	新增：RowNotFound 時背景重試放棄
+crates/am-lifecycle/src/lifecycle/live_apply_debt.rs	retry_once（記憶體帳→落庫→commit→stamp→emit）	TestRetryStoresTheMemoryDebtThenCommitsAndEmits	新增
+crates/am-lifecycle/src/lifecycle/live_apply_debt.rs	recover	TestRecoverFinishesStoredDebtsAndLeftoverLiveRevisions	新增：debts 與殘留 live_rev 都排重試
+crates/am-base/src/launch_rev.rs	(SQL 與版本公式守門)	launchrev.TestSQLMatchesTheRustSource	三句 SQL、FNV 常數、canon 欄位順序
+crates/am-base/src/launch_rev.rs	of（無 Rust 單元測試）	TestOfHashesTheCanonicalLaunchSettings	新增：canon 字串與雜湊以獨立實作算出的值對拍
+crates/am-base/src/launch_rev.rs	is_stale（無 Rust 單元測試）	TestIsStaleNeverFiresWithoutARecordedRevision	新增
+crates/am-base/src/launch_rev.rs	stamp／stamp_live_revision／stamp_if_missing（無 Rust 單元測試）	TestStampsAreBoundToTheirRun	新增
