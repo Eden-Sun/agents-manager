@@ -313,3 +313,23 @@ func TestPlanRefusesWrongOwnershipAndDefersConfigurationErrors(t *testing.T) {
 		t.Fatal("a disabled configuration yields no key")
 	}
 }
+
+func TestNativePromptCacheTTLReachesTheProviderRequest(t *testing.T) {
+	t.Parallel()
+	g := newRig(t)
+	g.startBot("api")
+	long, err := PromptAPI{Native: g.native}.APINativePromptTTL(context.Background(), "api", "fixture", "long", 3600, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	g.waitFor("the long turn to complete", func() bool { return g.turnStatus(long.TurnID) == "completed" })
+	short, err := g.prompt("api", "fixture", "short")
+	if err != nil {
+		t.Fatal(err)
+	}
+	g.waitFor("the short turn to complete", func() bool { return g.turnStatus(short.TurnID) == "completed" })
+	seen := g.http.Seen()
+	if len(seen) != 2 || !strings.Contains(string(seen[0].Body), `"ttl":"1h"`) || strings.Contains(string(seen[1].Body), `"ttl":"1h"`) {
+		t.Fatal("only a 3600 s turn asks for the one-hour cache")
+	}
+}
