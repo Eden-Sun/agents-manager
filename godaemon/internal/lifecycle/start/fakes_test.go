@@ -346,9 +346,12 @@ func (w *world) Prepare(_ context.Context, req LaunchRequest) (LaunchPlan, error
 
 func (w *world) StartFlags(context.Context) (StartFlags, error) { return w.sw.flags, nil }
 
-func (w *world) StageLocal(context.Context, string, string, string) string { return "" }
-func (w *world) HasClaudeShape(string) bool                                { return true }
-func (w *world) RewindAnchor(context.Context, string)                      {}
+func (w *world) StageLocal(_ context.Context, _, transcript, _ string) string {
+	w.rw.staged = append(w.rw.staged, transcript)
+	return ""
+}
+func (w *world) HasClaudeShape(string) bool           { return true }
+func (w *world) RewindAnchor(context.Context, string) {}
 
 func (w *world) PriorRunEndedBusy(context.Context, db.Bot, bool) *string { return w.sw.priorBusy }
 func (w *world) BusyBeforeRestart(context.Context, db.Bot, bool) *string { return nil }
