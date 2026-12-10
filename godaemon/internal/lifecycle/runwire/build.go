@@ -22,6 +22,7 @@ const (
 	LoopSurvey     = "survey-watcher"
 
 	StepPurgeDeleted = 140
+	StepHealCLIHooks = 160
 	TrashGCEvery     = 24 * time.Hour
 )
 
@@ -238,6 +239,7 @@ func (r *Run) Recover() []Step {
 			r.Purger.PurgeDeletedBotDirs(ctx)
 			return nil
 		}},
+		{Order: StepHealCLIHooks, Name: "grok_agy_hook_heal", Run: r.Base.HealCLIHooks},
 	}
 }
 

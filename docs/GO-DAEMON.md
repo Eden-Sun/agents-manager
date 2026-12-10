@@ -2136,4 +2136,6 @@ redactguard：含檔案內容或檔名的型別（`RFSFrame`、`PrivateFile`、`
 
 - `internal/bottrash`：Rust `bot_trash` 的本機回收區（`bots-trash/<id>.<毫秒>`、`<id>.<kind>.<毫秒>`）。搬入、還原、過期與總量上限兩道清理、`*.deleting` 殘骸回收；目錄操作都走 `internal/fsbound` 的 fd 綁定呼叫，不跟隨符號連結。只有 unix 有實作。
 - `runwire.StopTrash` 的 `MoveIn`／`GC` 直接用它；非 Live 模式拒絕搬資料目錄以外的路徑（share workspace 在 shadow 下不會被搬走）。
+- `internal/lifecycle/clihooks`：本機 codex／grok／agy hook 安裝、對齊與開機修復（Rust `codex_hook`、`codex_kill_guard`、`grok_hook`、`agy_hook`、`trust::update_file`）。每一次讀寫都經 `ports.LocalFS`：shadow 模式下 W0 的 `shadowFS` 只准寫 shadow 目錄，家目錄（`~/.codex`、`~/.grok`、`~/.gemini`）的寫入一律被擋下、只記 warn。純合併與 kill 守門狀態在 `internal/agy`、`internal/codexhook`。
+- runwire 的 `SetupCodexHooks`／`SetupCLIHooks` 本機方法改用它；遠端 codex／agy 安裝與遠端 kill guard 腳本仍回 `ErrNotPorted`。復原步驟 160 `grok_agy_hook_heal` 已登記；步驟 150 shim refresh 因 shim 內容尚無 Go 版不登記。
 - 對照表：`reports/go-p3-2549-test-mapping.tsv`。

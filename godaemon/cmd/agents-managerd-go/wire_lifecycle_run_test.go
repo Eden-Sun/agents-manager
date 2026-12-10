@@ -3,6 +3,8 @@ package main
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"slices"
 	"testing"
 
@@ -111,5 +113,48 @@ func TestLifecycleRunRecoveryStepRunsOnTheShadowDB(t *testing.T) {
 	}
 	if !db.IsShadow(c.conn) {
 		t.Fatal("core 的連線不是 shadow")
+	}
+}
+
+func TestShadowModeHookInstallsNeverWriteTheHome(t *testing.T) {
+	c := shadowCore(t, nil)
+	base := c.lcRun.run.Base
+	home := t.TempDir()
+	base.Home, base.GrokHome = home, ""
+	ctx := context.Background()
+	if err := (runwire.SetupCLIHooks{B: base}).InstallLocalAgy(ctx); err == nil {
+		t.Fatal("shadow 模式寫進了家目錄的 agy 設定")
+	}
+	if err := (runwire.SetupCLIHooks{B: base}).InstallLocalGrok(ctx, map[string]string{}); err == nil {
+		t.Fatal("shadow 模式寫進了家目錄的 grok 設定")
+	}
+	codexHome := filepath.Join(home, ".codex")
+	if err := os.MkdirAll(codexHome, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(codexHome, "hooks.json"), []byte(`{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"user"}]}]}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := (runwire.SetupCodexHooks{B: base}).ReconcileLocal(ctx, codexHome, false); err != nil {
+		t.Fatal(err)
+	}
+	var found []string
+	if err := filepath.WalkDir(home, func(p string, d os.DirEntry, err error) error {
+		if err == nil && !d.IsDir() {
+			found = append(found, p)
+		}
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if len(found) != 1 || found[0] != filepath.Join(codexHome, "hooks.json") {
+		t.Fatalf("家目錄多了檔案：%v", found)
+	}
+	for _, s := range c.recover {
+		if s.name == "grok_agy_hook_heal" {
+			if err := s.run(ctx); err != nil {
+				t.Fatal(err)
+			}
+		}
 	}
 }

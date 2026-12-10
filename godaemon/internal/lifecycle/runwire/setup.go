@@ -5,6 +5,7 @@ import (
 	"errors"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/clihooks"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/setup"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/share/admin"
@@ -103,27 +104,29 @@ func (c SetupCodexHooks) LockHome(ctx context.Context, host, codexHome string) (
 	if in := c.inner(); in != nil {
 		return in.LockHome(ctx, host, codexHome)
 	}
-	return nil, ErrNotPorted
+	return c.local().LockHome(ctx, host, codexHome)
 }
 
 func (c SetupCodexHooks) ObserveLocal(ctx context.Context, codexHome string) {
 	if in := c.inner(); in != nil {
 		in.ObserveLocal(ctx, codexHome)
+		return
 	}
+	c.local().ObserveLocal(ctx, codexHome)
 }
 
 func (c SetupCodexHooks) InstallLocal(ctx context.Context, codexHome string) (bool, error) {
 	if in := c.inner(); in != nil {
 		return in.InstallLocal(ctx, codexHome)
 	}
-	return false, ErrNotPorted
+	return c.local().InstallLocal(ctx, codexHome)
 }
 
 func (c SetupCodexHooks) ReconcileLocal(ctx context.Context, codexHome string, keepTrusted bool) error {
 	if in := c.inner(); in != nil {
 		return in.ReconcileLocal(ctx, codexHome, keepTrusted)
 	}
-	return ErrNotPorted
+	return c.local().ReconcileLocal(ctx, codexHome, keepTrusted)
 }
 
 func (c SetupCodexHooks) ObserveRemote(ctx context.Context, fence ports.HostFence, codexHome, root string) {
@@ -146,6 +149,8 @@ func (c SetupCodexHooks) ReconcileRemote(ctx context.Context, fence ports.HostFe
 	return false, ErrNotPorted
 }
 
+func (c SetupCodexHooks) local() clihooks.Codex { return c.B.Codex() }
+
 type SetupCLIHooks struct{ B *Base }
 
 var _ setup.CLIHooks = SetupCLIHooks{}
@@ -161,14 +166,19 @@ func (c SetupCLIHooks) InstallLocalGrok(ctx context.Context, env map[string]stri
 	if in := c.inner(); in != nil {
 		return in.InstallLocalGrok(ctx, env)
 	}
-	return ErrNotPorted
+	_, err := c.B.Grok().InstallLocal(ctx, env, c.B.Home)
+	return err
 }
 
 func (c SetupCLIHooks) InstallLocalAgy(ctx context.Context) error {
 	if in := c.inner(); in != nil {
 		return in.InstallLocalAgy(ctx)
 	}
-	return ErrNotPorted
+	if c.B.Home == "" {
+		return errors.New("no home dir; cannot install the agy hooks")
+	}
+	_, err := c.B.Agy().InstallAt(ctx, c.B.Home)
+	return err
 }
 
 func (c SetupCLIHooks) InstallRemoteAgy(ctx context.Context, fence ports.HostFence, home *string) error {
@@ -182,10 +192,7 @@ func (c SetupCLIHooks) MergeRemoteGrok(existing *string, dispatcher, guard strin
 	if in := c.inner(); in != nil {
 		return in.MergeRemoteGrok(existing, dispatcher, guard)
 	}
-	if existing != nil {
-		return *existing
-	}
-	return ""
+	return clihooks.GrokHooksMergedRemote(existing, dispatcher, guard)
 }
 
 type SetupRemoteGuard struct{ B *Base }

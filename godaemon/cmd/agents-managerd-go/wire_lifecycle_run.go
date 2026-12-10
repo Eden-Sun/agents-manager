@@ -34,7 +34,8 @@ var runGaps = map[string]string{
 	"peers.StopAPIBots":   "W4 #2523：apibot runtime",
 	"peers.StartHerdr":    "W6 #2525：start.HerdrClient 用 herdr.* 型別，shadow 的 ReplayHerdr 接不上",
 	"peers.StartLauncher": "地基缺口：Rust start 的 Launcher（pane_env、cage、persona）、fork_from、child_reconcile_safety 尚無 Go 編排",
-	"setup hooks":         "地基缺口：codex／grok／agy hook 安裝與遠端 kill guard 尚無 Go 實作",
+	"setup remote hooks":  "地基缺口：遠端 codex／agy hook 安裝與遠端 kill guard 腳本尚無 Go 實作（本機三種已接上，#2549）",
+	"shim refresh":        "地基缺口：herdr／cargo／kill shim 內容尚無 Go 實作，復原步驟 150 不登記",
 	"agy-images-collect":  "地基缺口：Rust agy_images_collect 尚無 Go 實作，迴圈不登記",
 	"attach-sweep":        "地基缺口：Rust attach::spawn_sweep／reconcile_orphans 尚無 Go 實作，迴圈與步驟 170 不登記",
 	"survey-watcher":      "地基缺口：Rust tui_prompts::spawn_survey_watcher 尚無 Go 實作，迴圈不登記",
@@ -62,15 +63,18 @@ func wireLifecycleRun(c *core) error {
 	auth := &runAuthority{}
 	c.rt.CaptureParser = replayParser{claude.NewParser()}
 	path := os.Getenv("PATH")
+	home, _ := os.UserHomeDir()
 	base := &runwire.Base{
-		RT:      &c.rt,
-		Store:   c.store,
-		State:   c.state,
-		Auth:    runwire.LateAuthority{Get: auth.current},
-		Holds:   c.holds,
-		Intents: &intents.Store{Core: c.store, Inbox: intents.SupervisorInbox{}},
-		DataDir: c.rt.RuntimeMeta.DataDir(),
-		Peers:   peers,
+		RT:       &c.rt,
+		Store:    c.store,
+		State:    c.state,
+		Auth:     runwire.LateAuthority{Get: auth.current},
+		Holds:    c.holds,
+		Intents:  &intents.Store{Core: c.store, Inbox: intents.SupervisorInbox{}},
+		DataDir:  c.rt.RuntimeMeta.DataDir(),
+		Home:     home,
+		GrokHome: os.Getenv("GROK_HOME"),
+		Peers:    peers,
 	}
 	run, err := runwire.Build(base, runwire.Options{ReadDB: c.conn, Isolated: c.rt.RuntimeMeta.Isolated(), DaemonPATH: &path})
 	if err != nil {

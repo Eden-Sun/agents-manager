@@ -78,7 +78,7 @@ func TestLoopsAndRecoverySteps(t *testing.T) {
 		t.Errorf("loops = %v", names)
 	}
 	steps := r.Recover()
-	if len(steps) != 1 || steps[0].Order != 140 {
+	if len(steps) != 2 || steps[0].Order != 140 || steps[1].Order != 160 || steps[1].Name != "grok_agy_hook_heal" {
 		t.Errorf("steps = %+v", steps)
 	}
 }
@@ -287,11 +287,30 @@ func TestUnwiredPeersFailClosedAndWiredPeersForward(t *testing.T) {
 	if _, err := (LateQueue{B: e.b}).RevokeQueuedTurn(e.ctx, "t", "why"); !errors.Is(err, ErrNotWired) {
 		t.Errorf("RevokeQueuedTurn err = %v", err)
 	}
-	if _, err := (SetupCodexHooks{B: e.b}).InstallLocal(e.ctx, "/x"); !errors.Is(err, ErrNotPorted) {
-		t.Errorf("codex InstallLocal err = %v", err)
+	if _, err := (SetupCodexHooks{B: e.b}).InstallRemote(e.ctx, ports.HostFence{}, "/x", "r"); !errors.Is(err, ErrNotPorted) {
+		t.Errorf("codex InstallRemote err = %v", err)
 	}
-	if err := (SetupCLIHooks{B: e.b}).InstallLocalAgy(e.ctx); !errors.Is(err, ErrNotPorted) {
+	if err := (SetupCLIHooks{B: e.b}).InstallRemoteAgy(e.ctx, ports.HostFence{}, nil); !errors.Is(err, ErrNotPorted) {
+		t.Errorf("agy remote install err = %v", err)
+	}
+	if trusted, err := (SetupCodexHooks{B: e.b}).InstallLocal(e.ctx, filepath.Join(t.TempDir(), "codex")); err != nil || trusted {
+		t.Errorf("codex InstallLocal = %v %v", trusted, err)
+	}
+	if _, err := os.Stat(filepath.Join(e.b.DataDir, "codex-hook.sh")); err != nil {
+		t.Errorf("codex dispatcher 沒寫進資料目錄：%v", err)
+	}
+	if err := (SetupCLIHooks{B: e.b}).InstallLocalAgy(e.ctx); err == nil {
+		t.Error("沒有家目錄卻裝了 agy hook")
+	}
+	e.b.Home = t.TempDir()
+	if err := (SetupCLIHooks{B: e.b}).InstallLocalAgy(e.ctx); err != nil {
 		t.Errorf("agy install err = %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(e.b.Home, ".gemini", "config", "hooks.json")); err != nil {
+		t.Errorf("agy hooks.json 沒寫進家目錄：%v", err)
+	}
+	if err := e.b.HealCLIHooks(e.ctx); err != nil {
+		t.Errorf("heal err = %v", err)
 	}
 	if s := (SetupRemoteGuard{B: e.b}).Script(); !strings.Contains(s, "exit 2") || strings.Contains(s, "exit 0") {
 		t.Errorf("沒移植的 kill guard 不是 fail-closed：%q", s)
