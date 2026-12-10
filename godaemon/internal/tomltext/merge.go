@@ -24,6 +24,7 @@ func Merge(old, next string, owned func(path string) bool) (string, error) {
 		return "", err
 	}
 	var edits []edit
+	var appended []string
 	if err := mergeTable(od, nd, od.tables[0], nd.tables[0], "", owned, &edits); err != nil {
 		return "", err
 	}
@@ -37,7 +38,7 @@ func Merge(old, next string, owned func(path string) bool) (string, error) {
 		ot := od.find(nt.name)
 		if ot == nil {
 			if owned(nt.name) {
-				edits = append(edits, edit{len(old), len(old), appendBlock(old, nd.src[nt.headerStart:nd.elemEnd(nt)])})
+				appended = append(appended, nd.src[nt.headerStart:nd.elemEnd(nt)])
 			}
 			continue
 		}
@@ -57,6 +58,9 @@ func Merge(old, next string, owned func(path string) bool) (string, error) {
 		if err := mergeGroup(od, nd, name, owned, &edits); err != nil {
 			return "", err
 		}
+	}
+	if len(appended) > 0 {
+		edits = append(edits, appendTables(old, len(od.tables) > 1, appended, edits))
 	}
 	return apply(old, edits)
 }
@@ -368,11 +372,41 @@ func insertEntry(ot *table, od, nd *doc, ne entry) edit {
 	return edit{ot.headerEnd, ot.headerEnd, line}
 }
 
-func appendBlock(old, block string) string {
-	if old != "" && !strings.HasSuffix(old, "\n") {
-		return "\n" + block
+func trailerStart(src string) int {
+	end := len(src)
+	for end > 0 {
+		start := strings.LastIndexByte(src[:end-1], '\n') + 1
+		line := strings.TrimSpace(src[start:end])
+		if line != "" && !strings.HasPrefix(line, "#") {
+			return end
+		}
+		end = start
 	}
-	return block
+	return 0
+}
+
+func appendTables(old string, tabled bool, blocks []string, edits []edit) edit {
+	pos := trailerStart(old)
+	for _, e := range edits {
+		if e.start < pos && pos < e.end {
+			pos = e.end
+		}
+	}
+	var b strings.Builder
+	if pos > 0 && old[pos-1] != '\n' {
+		b.WriteString("\n")
+	}
+	for _, block := range blocks {
+		if tabled {
+			b.WriteString("\n")
+		}
+		tabled = true
+		b.WriteString(block)
+		if !strings.HasSuffix(block, "\n") {
+			b.WriteString("\n")
+		}
+	}
+	return edit{pos, pos, b.String()}
 }
 
 func insertionFor(src string, pos int, line string) string {

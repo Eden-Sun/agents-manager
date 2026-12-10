@@ -12,6 +12,12 @@ var (
 	ownedServerKeys   = map[string]bool{"listen": true, "external_access": true, "herdr_session": true, "data_dir": true, "push_subject": true}
 	ownedHostKeys     = map[string]bool{"daemon_url": true, "name": true, "ssh": true, "ssh_port": true, "ssh_opts": true, "herdr_session": true, "remote_path": true, "shared_session": true}
 	ownedIdentityKeys = map[string]bool{"name": true, "kind": true, "host": true, "env": true, "args": true}
+	ownedFlatKeys     = map[string]map[string]bool{
+		"agents":  {"model_mode": true, "instructions_file": true, "user_time_zone": true, "fleet_operators": true},
+		"updates": {"auto": true},
+		"codex":   {"instant_interrupt": true, "stop_hook": true},
+		"claude":  {"exclude_dynamic_system_prompt": true},
+	}
 )
 
 func Owned(path string) bool {
@@ -32,6 +38,9 @@ func Owned(path string) bool {
 	case "projects":
 		return ownedProjectPath(parts[1:])
 	}
+	if keys, ok := ownedFlatKeys[parts[0]]; ok {
+		return len(parts) == 1 || len(parts) == 2 && keys[parts[1]]
+	}
 	return false
 }
 
@@ -40,10 +49,38 @@ type ownedDoc struct {
 	Identities []IdentityCfg `toml:"identities,omitempty"`
 	Hosts      []HostCfg     `toml:"hosts,omitempty"`
 	Projects   []ProjectCfg  `toml:"projects,omitempty"`
+	Agents     *agentsDoc    `toml:"agents,omitempty"`
+	Codex      *CodexCfg     `toml:"codex,omitempty"`
+	Claude     *ClaudeCfg    `toml:"claude,omitempty"`
+	Updates    *UpdatesCfg   `toml:"updates,omitempty"`
+}
+
+type agentsDoc struct {
+	ModelMode        string   `toml:"model_mode"`
+	InstructionsFile *string  `toml:"instructions_file,omitempty"`
+	UserTimeZone     *string  `toml:"user_time_zone,omitempty"`
+	FleetOperators   []string `toml:"fleet_operators,omitempty"`
+}
+
+func unlessDefault[T any](v, def T) *T {
+	if reflect.DeepEqual(v, def) {
+		return nil
+	}
+	return &v
 }
 
 func ownedView(c Config) ownedDoc {
-	return ownedDoc{Server: c.Server, Identities: c.Identities, Hosts: c.Hosts, Projects: c.Projects}
+	d := DefaultConfig()
+	doc := ownedDoc{Server: c.Server, Identities: c.Identities, Hosts: c.Hosts, Projects: c.Projects,
+		Codex: unlessDefault(c.Codex, d.Codex), Claude: unlessDefault(c.Claude, d.Claude)}
+	if len(c.Updates.Auto) > 0 {
+		doc.Updates = &c.Updates
+	}
+	a := c.Agents
+	if a.ModelMode != d.Agents.ModelMode || a.InstructionsFile != nil || len(a.Projects) > 0 || a.UserTimeZone != nil || len(a.FleetOperators) > 0 {
+		doc.Agents = &agentsDoc{ModelMode: a.ModelMode, InstructionsFile: a.InstructionsFile, UserTimeZone: a.UserTimeZone, FleetOperators: a.FleetOperators}
+	}
+	return doc
 }
 
 func ownedText(c Config) (string, error) {
@@ -55,6 +92,8 @@ func unowned(c Config) Config {
 	c.Identities = nil
 	c.Hosts = nil
 	c.Projects = nil
+	c.Agents = AgentsConfig{Projects: c.Agents.Projects}
+	c.Codex, c.Claude, c.Updates = CodexCfg{}, ClaudeCfg{}, UpdatesCfg{}
 	return c
 }
 
