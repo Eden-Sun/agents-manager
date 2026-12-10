@@ -10,6 +10,7 @@ import (
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/eventbus"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/keyfile"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/hookrecv"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/judge"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/live"
@@ -19,6 +20,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/spoolreplay"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/stuckturns"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/transcript"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/pendingquestion"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 )
 
@@ -63,13 +65,14 @@ type pollPeers struct {
 	deferred    func(bot ports.BotID)
 	hookWake    func()
 	judgeConfig func(ctx context.Context) judge.Config
+	judgeKey    func(ctx context.Context) string
 }
 
 func (p *pollPeers) get() pollPeers {
 	p.mu.RLock()
 	defer p.mu.RUnlock()
 	return pollPeers{queue: p.queue, childDone: p.childDone, hosts: p.hosts, processor: p.processor,
-		deadPanes: p.deadPanes, deferred: p.deferred, hookWake: p.hookWake, judgeConfig: p.judgeConfig}
+		deadPanes: p.deadPanes, deferred: p.deferred, hookWake: p.hookWake, judgeConfig: p.judgeConfig, judgeKey: p.judgeKey}
 }
 
 var pollGaps = map[string]string{
@@ -87,8 +90,7 @@ var pollGaps = map[string]string{
 	"poller.Observed":                          "observed.Tracker（W1C）未接",
 	"poller.Fallback.TryFallback":              "Rust poller::try_fallback 未移植",
 	"live.RelayHooks.DismissCompletion":        "Rust delivery::dismiss_codex_completion 未移植",
-	"judge.KeyReady":                           "judge API key 狀態（services/ai）未接",
-	"judge.QuestionPending":                    "Rust pending_question::question_pending 未移植",
+	"judge.QuestionPending.remote":             "遠端 run 的 claude_child_log::pending_tail 未移植",
 	"lifecycle_poll.domain":                    "W0 沒有 lifecycle_poll 領域與 core.lcPoll 欄位",
 	"lifecycle_poll.turnBus":                   "eventbus.TurnBus 單一實例應由 W0 放進 core",
 	"spoolreplay.Deps.Instance":                "RuntimeMeta 沒有 instance slug，先用預設實例",
@@ -254,14 +256,25 @@ func (d pollJudgeDeps) Emit(ctx context.Context, event string, payload map[strin
 	}
 }
 
-func (d pollJudgeDeps) KeyReady(context.Context) bool {
-	pollGap("judge.KeyReady")
-	return false
+func (d pollJudgeDeps) KeyReady(ctx context.Context) bool {
+	f := d.w.peers.get().judgeKey
+	if f == nil {
+		pollPeerMissing("judge key file")
+		return false
+	}
+	_, err := keyfile.Store{Files: d.c.rt.LocalFS}.ReadKey(ctx, f(ctx))
+	return err == nil
 }
 
-func (d pollJudgeDeps) QuestionPending(context.Context, db.Bot, db.Run, string) bool {
-	pollGap("judge.QuestionPending")
-	return false
+func (d pollJudgeDeps) QuestionPending(ctx context.Context, bot db.Bot, run db.Run, tool string) bool {
+	return pendingquestion.QuestionPending(ctx, pendingquestion.Deps{
+		Store: d.c.store, Files: d.c.rt.LocalFS,
+		Allowed: pollStuckHost(d).LocalTranscriptAllowed,
+		Remote: func(context.Context, db.Bot, db.Run, string) (string, bool) {
+			pollGap("judge.QuestionPending.remote")
+			return "", false
+		},
+	}, bot, run, tool)
 }
 
 func (d pollJudgeDeps) InsertSystemMessage(ctx context.Context, conversationID, note string) error {
