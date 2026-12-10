@@ -10,7 +10,7 @@ def owner_of: ((capture("^(?<o>[^（(：]+)") | .o)? // .) | sub("\\s+$"; "");
 ($snapshot // {}) as $s
 | (($s.wiring_missing // {}) | to_entries | group_by(.value) | map({sources: map(.key), items: .[0].value})) as $missing
 | ($ports | to_entries | map({port: .key, owner: .value})) as $pp
-| ($events | to_entries | map({input: .key, owner: (.value | owner_of), note: .value})) as $ev
+| (($events // {}) | to_entries | map({input: .key, owner: (.value | owner_of), note: .value})) as $ev
 | (if $routes_line == "" then null else ($routes_line | capture("(?<total>[0-9]+) routes: Go (?<go>[0-9]+), pending (?<pending>[0-9]+)") | map_values(tonumber)) end) as $rl
 | ($scenarios // []) as $table
 | (($shadow // {}).scenarios // []) as $played
@@ -27,6 +27,8 @@ def owner_of: ((capture("^(?<o>[^（(：]+)") | .o)? // .) | sub("\\s+$"; "");
     ref: $ref,
     main: $main_sha,
     merges: $merges,
+    queue: $queue,
+    soak: (if $soak == null then null else ($soak | .error_samples = ((.error_samples // []) | map(sanitize))) end),
     go_test_exit: $go_rc,
     first_build_errors: ($first_errors | map(.first |= map(sanitize))),
     build_errors: ($build_errors | map(.first |= map(sanitize))),
@@ -45,6 +47,12 @@ def owner_of: ((capture("^(?<o>[^（(：]+)") | .o)? // .) | sub("\\s+$"; "");
     routes: {pending: $routes, test_counts: $rl},
     matrix: {
       source: $matrix_source,
+      how_to_run: [
+        "git worktree add <臨時目錄> origin/go/2505（2505 進 main 後改用 origin/main）",
+        "cd <臨時目錄> && RUN='TestP3(ScopeMatrix|WebSocketMatrix)Agrees' godaemon/contract/run-p2-contract.sh -json > <log 路徑，放 repo 外>",
+        "AM_P3_MATRIX_LOG=<log 路徑> scripts/go-p3-shadow-report.sh",
+        "run-p2-contract.sh 會 cargo build agents-managerd 的測試二進位（要有 Rust target 的磁碟空間），跑完移除臨時 worktree"
+      ],
       scope: $scope,
       ws: $ws,
       notes: ($matrix_out | split("\n") | map(sanitize | sub("^\\s+"; "")) | map(select(. != "")))
@@ -83,7 +91,7 @@ def owner_of: ((capture("^(?<o>[^（(：]+)") | .o)? // .) | sub("\\s+$"; "");
 | .gate = [
     {item: "1 權限矩陣（bot_scope_matrix＋WS/SSE 0 差異）",
      status: (if $scope == "pass" and $ws == "pass" then "通過" else "未達" end),
-     detail: (if $scope == "skip" or $ws == "skip" then "未執行：需 Rust 測試二進位（run-p2-contract.sh RUN=TestP3 -json，結果以 AM_P3_MATRIX_LOG 餵入）"
+     detail: (if $scope == "skip" or $ws == "skip" or $scope == "not_run" then "未執行：需 Rust 測試二進位，產法見 (3)"
               else "scope=\($scope)、ws=\($ws)" end)},
     {item: "2 全套影子回放 DB 終態 0 差異（或已簽核非決定性差異 < 0.5%）",
      status: (if ($sc | length) > 0 and all($sc[]; .status == "zero_diff") then "通過"
@@ -92,12 +100,14 @@ def owner_of: ((capture("^(?<o>[^（(：]+)") | .o)? // .) | sub("\\s+$"; "");
      detail: ("情境 \($sc | length)：" + ($sc | group_by(.status) | map("\(.[0].status) \(length)") | join("、"))
               + (if .shadow.diff_rate == null then "；無 diff_rate（\(.shadow.source)）" else "；diff_rate \(.shadow.diff_rate * 10000 | round / 100)%" end))},
     {item: "3 1 小時隔離壓測：無 goroutine 洩漏、無死鎖、記憶體穩定",
-     status: "未達",
-     detail: "尚無壓測產出（P3-6c 後續段）"}
+     status: (if $soak == null then "未達" elif ($soak.pass == true and ($soak.duration_seconds // 0) >= 3600) then "通過" else "未達" end),
+     detail: (if $soak == null then "尚無壓測產出：跑 scripts/go-p3-soak.sh"
+              else "壓測 \($soak.duration_seconds / 60 | floor) 分、請求 \($soak.requests)、" + ([$soak.checks[] | select(.pass | not) | .name] | if length == 0 then "各項門檻都過" else "未過：" + join("、") end)
+                + (if ($soak.duration_seconds // 0) < 3600 then "（未滿 1 小時，不算數）" else "" end) end)}
   ]
 | .readiness = [
     {item: "RuntimeSet ports 全接", status: (if (.wiring.pending_ports | length) == 0 then "通過" else "未達" end), detail: "剩 \(.wiring.pending_ports | length)"},
-    {item: "events 輸入全接", status: (if (.wiring.pending_event_inputs | length) == 0 then "通過" else "未達" end), detail: "剩 \(.wiring.pending_event_inputs | length)"},
+    {item: "events 輸入全接", status: (if $events == null then "未量測" elif (.wiring.pending_event_inputs | length) == 0 then "通過" else "未達" end), detail: (if $events == null then "整合樹的 wire_events.go 還沒有 pendingEventInputs" else "剩 \(.wiring.pending_event_inputs | length)" end)},
     {item: "各領域 Wiring.Missing() 清空", status: (if .wiring.wiring_missing_distinct == 0 then "通過" else "未達" end), detail: "剩 \(.wiring.wiring_missing_distinct)"},
     {item: "P3 路由全由 Go 接手", status: (if ($rl.pending // .routes.pending.total // 1) == 0 then "通過" else "未達" end), detail: "Go \($rl.go // "?")／共 \($rl.total // "?")，pending \($rl.pending // .routes.pending.total // "?")"},
     {item: "3g supervisor 六場景", status: (if $sup_pass == 6 then "通過" else "未達" end), detail: ("\($sup_pass)/6 通過" + (if $sup_build_failed then "（套件未編譯或分支未合入）" else "" end))},
@@ -107,7 +117,7 @@ def owner_of: ((capture("^(?<o>[^（(：]+)") | .o)? // .) | sub("\\s+$"; "");
 | .missing_branches = ($merges | map(select(.status == "conflict" or .status == "build_break" or .status == "missing")) | map(.branch))
 | .summary = {
     pending_ports: (.wiring.pending_ports | length),
-    pending_event_inputs: (.wiring.pending_event_inputs | length),
+    pending_event_inputs: (if $events == null then "未量測" else (.wiring.pending_event_inputs | length) end),
     wiring_missing: .wiring.wiring_missing_distinct,
     unported: (.wiring.unported | map(.count) | add // 0),
     routes_go: ($rl.go // null),
@@ -118,6 +128,7 @@ def owner_of: ((capture("^(?<o>[^（(：]+)") | .o)? // .) | sub("\\s+$"; "");
     supervisor_scenarios: "\($sup_pass)/6",
     loops: "\(.startup.loops | length)/\(.startup.known_loops)",
     recover_steps: (.startup.recover_steps | length),
+    soak: (if $soak == null then null else "\(if $soak.pass then "通過" else "未過" end)（\($soak.duration_seconds / 60 | floor) 分）" end),
     gate2: "\(.gate | map(select(.status == "通過")) | length)/\(.gate | length)",
     merge_conflicts: ($merges | map(select(.status == "conflict")) | length),
     build_break_excluded: ($merges | map(select(.status == "build_break")) | length)

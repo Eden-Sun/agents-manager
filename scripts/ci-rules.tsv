@@ -186,6 +186,8 @@ scripts/chatgpt-consult*.sh|ob,ops|-|@default
 scripts/ob*|ob|-|@default
 scripts/chatgpt-consult*|ob|-|@default
 scripts/dev-sshd.sh|ops|-|scripts/dev-sshd_test.sh
+scripts/go-p3-shadow-report*|ops|-|scripts/go-p3-shadow-report_test.sh
+scripts/go-p3-soak.sh|ops|-|scripts/go-p3-shadow-report_test.sh
 scripts/ops/browser-gc-kick.sh|ops|-|scripts/ops/browser-gc-kick_test.sh
 scripts/ops/ci-watch-kick.sh|ops|-|scripts/ops/ci-watch-kick_test.sh
 scripts/ops/claude-release-kick.sh|ops|-|scripts/ops/claude-release-kick_test.sh

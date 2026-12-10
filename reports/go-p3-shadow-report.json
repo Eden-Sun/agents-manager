@@ -1,114 +1,13 @@
 {
-  "generated_at": "2026-12-10T15:05:28Z",
+  "generated_at": "2026-12-10T16:06:41Z",
   "mode": "integration",
   "ref": "origin/main",
-  "main": "a52fafb3a",
+  "main": "74b0637e9",
   "merges": [
     {
       "branch": "origin/go/2517",
-      "sha": "eca46e7e3",
+      "sha": "3ec28d7d6",
       "status": "merged",
-      "conflicts": []
-    },
-    {
-      "branch": "origin/go/2518",
-      "sha": "94959e76b",
-      "status": "merged",
-      "conflicts": []
-    },
-    {
-      "branch": "origin/go/2519",
-      "sha": "76f83d67c",
-      "status": "conflict",
-      "conflicts": [
-        "docs/GO-DAEMON.md",
-        "godaemon/cmd/agents-managerd-go/wire_events.go"
-      ]
-    },
-    {
-      "branch": "origin/go/2520",
-      "sha": "61eabe4f7",
-      "status": "conflict",
-      "conflicts": [
-        "godaemon/cmd/agents-managerd-go/wire_events.go",
-        "godaemon/cmd/agents-managerd-go/wire_events_test.go",
-        "godaemon/internal/runners/reconcile/childadopt.go",
-        "godaemon/internal/runners/reconcile/hostnames.go",
-        "godaemon/internal/runners/reconcile/hostpass_guard_test.go"
-      ]
-    },
-    {
-      "branch": "origin/go/2521",
-      "sha": "844d80048",
-      "status": "build_break",
-      "conflicts": []
-    },
-    {
-      "branch": "origin/go/2523",
-      "sha": "71154bf22",
-      "status": "merged",
-      "conflicts": []
-    },
-    {
-      "branch": "origin/go/2525",
-      "sha": "c054a6d6a",
-      "status": "conflict",
-      "conflicts": [
-        "docs/GO-DAEMON.md",
-        "godaemon/cmd/agents-managerd-go/wire_ports.go"
-      ]
-    },
-    {
-      "branch": "origin/go/2526",
-      "sha": "c6c6a31bb",
-      "status": "merged",
-      "conflicts": []
-    },
-    {
-      "branch": "origin/go/2527",
-      "sha": "4b8755fb6",
-      "status": "merged",
-      "conflicts": []
-    },
-    {
-      "branch": "origin/go/2528",
-      "sha": "1ab783a2c",
-      "status": "merged",
-      "conflicts": []
-    },
-    {
-      "branch": "origin/go/2529",
-      "sha": "f2cbe7a8e",
-      "status": "build_break",
-      "conflicts": []
-    },
-    {
-      "branch": "origin/go/2530",
-      "sha": "e569096a8",
-      "status": "merged",
-      "conflicts": []
-    },
-    {
-      "branch": "origin/go/2535",
-      "sha": "05c401f5c",
-      "status": "conflict",
-      "conflicts": [
-        "docs/GO-DAEMON.md",
-        "godaemon/cmd/agents-managerd-go/wire_schedules.go",
-        "godaemon/internal/api/schedules/handler.go",
-        "godaemon/internal/api/schedules/placeholder_host_test.go"
-      ]
-    },
-    {
-      "branch": "origin/go/2538",
-      "sha": "defa347a5",
-      "status": "merged",
-      "conflicts": []
-    },
-    {
-      "branch": "origin/go/2539",
-      "sha": "2fc21bb6c",
-      "status": "build_break",
       "conflicts": []
     },
     {
@@ -116,19 +15,109 @@
       "sha": "044ae70a1",
       "status": "merged",
       "conflicts": []
-    }
-  ],
-  "go_test_exit": 0,
-  "first_build_errors": [
+    },
     {
-      "pkg": "internal/runners/reconcile",
-      "count": 2,
-      "first": [
-        "internal/runners/reconcile/childadopt.go:578:10: cannot use &p (value of type **int64) as *int64 value in assignment",
-        "internal/runners/reconcile/hostnames.go:135:72: cannot use p.Command (value of type func() string) as string value in argument to strings.Fields"
-      ]
+      "branch": "origin/go/2528",
+      "sha": "555ee127a",
+      "status": "merged",
+      "conflicts": []
     }
   ],
+  "queue": [
+    {
+      "branch": "origin/go/2517",
+      "ticket": "#2517",
+      "wire": "W0",
+      "status": "next"
+    },
+    {
+      "branch": "origin/go/2526",
+      "ticket": "#2526",
+      "wire": "W8",
+      "status": "waiting"
+    },
+    {
+      "branch": "origin/go/2518",
+      "ticket": "#2518",
+      "wire": "W1A",
+      "status": "waiting"
+    },
+    {
+      "branch": "origin/go/2519",
+      "ticket": "#2519",
+      "wire": "W1B",
+      "status": "waiting"
+    },
+    {
+      "branch": "origin/go/2530",
+      "ticket": "#2530",
+      "wire": "W1E",
+      "status": "waiting"
+    },
+    {
+      "branch": "origin/go/2535",
+      "ticket": "#2535",
+      "wire": "W9",
+      "status": "waiting"
+    },
+    {
+      "branch": "origin/go/2523",
+      "ticket": "#2523",
+      "wire": "W4",
+      "status": "waiting"
+    },
+    {
+      "branch": "origin/go/2520",
+      "ticket": "#2520",
+      "wire": "W1C",
+      "status": "waiting"
+    },
+    {
+      "branch": "origin/go/2529",
+      "ticket": "#2529",
+      "wire": "W1D",
+      "status": "waiting"
+    },
+    {
+      "branch": "origin/go/2525",
+      "ticket": "#2525",
+      "wire": "W6",
+      "status": "waiting"
+    },
+    {
+      "branch": "origin/go/2537",
+      "ticket": "#2537",
+      "wire": "-",
+      "status": "waiting"
+    },
+    {
+      "branch": "origin/go/2527",
+      "ticket": "#2527",
+      "wire": "W7",
+      "status": "waiting"
+    },
+    {
+      "branch": "origin/go/2521",
+      "ticket": "#2521",
+      "wire": "W2",
+      "status": "waiting"
+    },
+    {
+      "branch": "origin/go/2522",
+      "ticket": "#2522",
+      "wire": "W3",
+      "status": "waiting"
+    },
+    {
+      "branch": "origin/go/2524",
+      "ticket": "#2524",
+      "wire": "W5",
+      "status": "waiting"
+    }
+  ],
+  "soak": null,
+  "go_test_exit": 0,
+  "first_build_errors": [],
   "build_errors": [],
   "wiring": {
     "available": true,
@@ -136,6 +125,14 @@
       {
         "port": "ConfigReader",
         "owner": "W6"
+      },
+      {
+        "port": "EventSink",
+        "owner": "W8"
+      },
+      {
+        "port": "TurnEvents",
+        "owner": "W8"
       },
       {
         "port": "HostRuntime",
@@ -162,6 +159,10 @@
         "owner": "W6"
       },
       {
+        "port": "CaptureParser",
+        "owner": "W1A"
+      },
+      {
         "port": "QuotaAccess",
         "owner": "W2"
       },
@@ -172,6 +173,14 @@
       {
         "port": "Maintenance",
         "owner": "W3"
+      },
+      {
+        "port": "TurnClose",
+        "owner": "W1E"
+      },
+      {
+        "port": "TurnControl",
+        "owner": "W1E"
       },
       {
         "port": "SupervisorTurnOps",
@@ -220,6 +229,13 @@
     ],
     "pending_ports_by_owner": [
       {
+        "owner": "W1A",
+        "count": 1,
+        "items": [
+          "CaptureParser"
+        ]
+      },
+      {
         "owner": "W1C",
         "count": 1,
         "items": [
@@ -231,6 +247,14 @@
         "count": 1,
         "items": [
           "SystemMessages"
+        ]
+      },
+      {
+        "owner": "W1E",
+        "count": 2,
+        "items": [
+          "TurnClose",
+          "TurnControl"
         ]
       },
       {
@@ -269,312 +293,22 @@
           "DaemonConnection",
           "ConfigProjection"
         ]
-      }
-    ],
-    "pending_event_inputs": [
-      {
-        "input": "BotStatus",
-        "owner": "地基缺口",
-        "note": "地基缺口：emit_bot_status 投影（daemon/src/state.rs:719）尚無 Go 實作"
       },
       {
-        "input": "TurnChanged",
-        "owner": "W1D #2529",
-        "note": "W1D #2529（messages.Service.TurnChanged）"
-      },
-      {
-        "input": "Sessions",
-        "owner": "W6 #2525",
-        "note": "W6 #2525（各主機 herdr client、連線狀態）"
-      },
-      {
-        "input": "HookProcessor",
-        "owner": "W1C #2520",
-        "note": "W1C #2520（hookproc.Processor）"
-      },
-      {
-        "input": "StatusProcessor",
-        "owner": "W1C #2520",
-        "note": "W1C #2520（hookproc.Processor）"
-      },
-      {
-        "input": "Receipt",
-        "owner": "W1C #2520",
-        "note": "W1C #2520（observed.Tracker）"
-      },
-      {
-        "input": "DangerousRm",
-        "owner": "W1C #2520",
-        "note": "W1C #2520（dangerous_rm 狀態）"
-      },
-      {
-        "input": "DangerousBlock",
-        "owner": "W1C #2520",
-        "note": "W1C #2520（dangerous_rm 擋下通知）"
-      },
-      {
-        "input": "Observers",
-        "owner": "W3 #2522",
-        "note": "W3 #2522（go/2480m idlesleep ObserveStatus）"
-      },
-      {
-        "input": "Stall",
-        "owner": "W1D #2529",
-        "note": "W1D #2529（poller 的 stall 計時）"
-      },
-      {
-        "input": "Nudge",
-        "owner": "W1B #2519",
-        "note": "W1B #2519（prompt 的 resume nudge）"
-      },
-      {
-        "input": "Survey",
-        "owner": "地基缺口",
-        "note": "地基缺口：tui_prompts 的問卷收掉（dismiss_survey_if_shown）尚無 Go 實作（W1A #2518 回報）"
-      },
-      {
-        "input": "CodexNotice",
-        "owner": "W1B #2519",
-        "note": "W1B #2519（delivery.CodexNotices）"
-      },
-      {
-        "input": "CodexMigration",
-        "owner": "地基缺口",
-        "note": "地基缺口：codex model migration 的 on_blocked 編排尚無 Go 實作（W1A #2518 回報）"
-      },
-      {
-        "input": "BlockedReasons",
-        "owner": "地基缺口",
-        "note": "地基缺口：pending_question 的 observe／forget 尚無 Go 實作（W1A #2518 回報）"
-      },
-      {
-        "input": "CodexQuestions",
-        "owner": "地基缺口",
-        "note": "地基缺口：codex_async_question 的 observe 尚無 Go 實作（W1A #2518 回報）"
-      },
-      {
-        "input": "FalseBlocked",
-        "owner": "W1C #2520",
-        "note": "W1C #2520（誤判 blocked 的收斂）"
-      },
-      {
-        "input": "SessionPause",
-        "owner": "W2 #2521",
-        "note": "W2 #2521（sessionpaused）"
-      },
-      {
-        "input": "ExternalTurns",
-        "owner": "W1C #2520",
-        "note": "W1C #2520（外部起的回合）"
-      },
-      {
-        "input": "RemoteDrain",
-        "owner": "W1D #2529",
-        "note": "W1D #2529（spoolreplay.Replayer）"
-      },
-      {
-        "input": "Fallback",
-        "owner": "W1D #2529",
-        "note": "W1D #2529（poller 的 fallback 計時）"
-      },
-      {
-        "input": "Prompt",
-        "owner": "W1B #2519",
-        "note": "W1B #2519（prompt suggestion）"
-      },
-      {
-        "input": "Composer",
-        "owner": "W1B #2519",
-        "note": "W1B #2519（go/2470c composerdraft）"
-      },
-      {
-        "input": "Queue",
-        "owner": "W1B #2519",
-        "note": "W1B #2519（queue.Service 的 flush／deferred live）"
-      },
-      {
-        "input": "Restart",
-        "owner": "W6 #2525",
-        "note": "W6 #2525（update restart 排程）"
-      },
-      {
-        "input": "Transcript",
-        "owner": "W1C #2520",
-        "note": "W1C #2520（閒置時同步 transcript）"
-      },
-      {
-        "input": "Reconcile",
-        "owner": "W2 #2521",
-        "note": "W2 #2521（reconcile.Runner）"
-      },
-      {
-        "input": "RunSessions",
-        "owner": "W6 #2525",
-        "note": "W6 #2525（Rust App::session_for_run：run.herdr_session，空的退回 session_for_bot）"
-      },
-      {
-        "input": "MainSession",
-        "owner": "W6 #2525",
-        "note": "W6 #2525（[server].herdr_session）"
-      },
-      {
-        "input": "MainConnected",
-        "owner": "W6 #2525",
-        "note": "W6 #2525（app.connected＋emit_daemon_status）"
-      },
-      {
-        "input": "RefreshHerdrVersion",
-        "owner": "W6 #2525",
-        "note": "W6 #2525（refresh_herdr_version）"
-      },
-      {
-        "input": "RecoverAfterReconnect",
-        "owner": "地基缺口",
-        "note": "地基缺口：herdr_recovery::recover_after_reconnect＋publish_recovery_report 尚無 Go 實作"
-      },
-      {
-        "input": "ReconcileAndAutostart",
-        "owner": "W2 #2521",
-        "note": "W2 #2521（messages.ReconcileAndAutostart 包 reconcile.Runner）"
-      },
-      {
-        "input": "WantsReconcile",
-        "owner": "W1D #2529",
-        "note": "W1D #2529（messages.DetectionWantsReconcile）"
-      },
-      {
-        "input": "RequestImmediatePass",
-        "owner": "W2 #2521",
-        "note": "W2 #2521（reconcile.Runner.RequestImmediatePass）"
-      },
-      {
-        "input": "Hosts",
-        "owner": "W6 #2525",
-        "note": "W6 #2525（hosts.list()：名稱、是否本機、是否連線）"
-      },
-      {
-        "input": "HostFence",
-        "owner": "W6 #2525",
-        "note": "W6 #2525（hosts.fence(host)）"
-      },
-      {
-        "input": "PollTitles",
-        "owner": "W1D #2529",
-        "note": "W1D #2529（herdr_for_session＋messages.Service.PollTitles）"
-      },
-      {
-        "input": "DefaultIsUp",
-        "owner": "W1A #2518",
-        "note": "W1A #2518（default_connected 旗標）"
-      },
-      {
-        "input": "ClaudeIdentities",
-        "owner": "W6 #2525",
-        "note": "W6 #2525（tools.IdentitiesForHost 取 kind=claude 的名稱）"
-      },
-      {
-        "input": "IdentityConfigDir",
-        "owner": "W1A #2518",
-        "note": "W1A #2518（lifecycle::identity_config_dir；空字串＝預設身分）"
-      }
-    ],
-    "pending_event_inputs_by_owner": [
-      {
-        "owner": "W1A #2518",
+        "owner": "W8",
         "count": 2,
         "items": [
-          "DefaultIsUp",
-          "IdentityConfigDir"
-        ]
-      },
-      {
-        "owner": "W1B #2519",
-        "count": 5,
-        "items": [
-          "Nudge",
-          "CodexNotice",
-          "Prompt",
-          "Composer",
-          "Queue"
-        ]
-      },
-      {
-        "owner": "W1C #2520",
-        "count": 8,
-        "items": [
-          "HookProcessor",
-          "StatusProcessor",
-          "Receipt",
-          "DangerousRm",
-          "DangerousBlock",
-          "FalseBlocked",
-          "ExternalTurns",
-          "Transcript"
-        ]
-      },
-      {
-        "owner": "W1D #2529",
-        "count": 6,
-        "items": [
-          "TurnChanged",
-          "Stall",
-          "RemoteDrain",
-          "Fallback",
-          "WantsReconcile",
-          "PollTitles"
-        ]
-      },
-      {
-        "owner": "W2 #2521",
-        "count": 4,
-        "items": [
-          "SessionPause",
-          "Reconcile",
-          "ReconcileAndAutostart",
-          "RequestImmediatePass"
-        ]
-      },
-      {
-        "owner": "W3 #2522",
-        "count": 1,
-        "items": [
-          "Observers"
-        ]
-      },
-      {
-        "owner": "W6 #2525",
-        "count": 9,
-        "items": [
-          "Sessions",
-          "Restart",
-          "RunSessions",
-          "MainSession",
-          "MainConnected",
-          "RefreshHerdrVersion",
-          "Hosts",
-          "HostFence",
-          "ClaudeIdentities"
-        ]
-      },
-      {
-        "owner": "地基缺口",
-        "count": 6,
-        "items": [
-          "BotStatus",
-          "Survey",
-          "CodexMigration",
-          "BlockedReasons",
-          "CodexQuestions",
-          "RecoverAfterReconnect"
+          "EventSink",
+          "TurnEvents"
         ]
       }
     ],
+    "pending_event_inputs": [],
+    "pending_event_inputs_by_owner": [],
     "wiring_missing": [],
     "wiring_missing_distinct": 0,
     "unported": [],
-    "allowed_nil": [
-      "events.runtime"
-    ],
+    "allowed_nil": [],
     "validate_problems": []
   },
   "routes": {
@@ -663,6 +397,12 @@
   },
   "matrix": {
     "source": "integration",
+    "how_to_run": [
+      "git worktree add <臨時目錄> origin/go/2505（2505 進 main 後改用 origin/main）",
+      "cd <臨時目錄> && RUN='TestP3(ScopeMatrix|WebSocketMatrix)Agrees' godaemon/contract/run-p2-contract.sh -json > <log 路徑，放 repo 外>",
+      "AM_P3_MATRIX_LOG=<log 路徑> scripts/go-p3-shadow-report.sh",
+      "run-p2-contract.sh 會 cargo build agents-managerd 的測試二進位（要有 Rust target 的磁碟空間），跑完移除臨時 worktree"
+    ],
     "scope": "skip",
     "ws": "skip",
     "notes": [
@@ -683,8 +423,40 @@
         "diff_units": null
       },
       {
+        "name": "claude-hooks",
+        "covers": "claude hook 序列：SessionStart→UserPromptSubmit→PostToolUse→Stop（含重複 Stop、stop_hook_active）、Notification、PreCompact／PostCompact／SessionStart(compact)、SubagentStop、Interrupt、StopFailure(rate_limit)",
+        "runnable": false,
+        "waits_on": [],
+        "status": "pending",
+        "diff_units": null
+      },
+      {
+        "name": "codex-hooks",
+        "covers": "codex hook 序列：UserPromptSubmit→Stop、stop_hook_active 的 Stop、legacy agent-turn-complete notify",
+        "runnable": false,
+        "waits_on": [],
+        "status": "pending",
+        "diff_units": null
+      },
+      {
+        "name": "agy-hooks",
+        "covers": "agy hook 序列：SessionStart、PreInvocation→PostInvocation 回合",
+        "runnable": false,
+        "waits_on": [],
+        "status": "pending",
+        "diff_units": null
+      },
+      {
+        "name": "grok-hooks",
+        "covers": "grok hook 序列：回合開始與結束",
+        "runnable": false,
+        "waits_on": [],
+        "status": "pending",
+        "diff_units": null
+      },
+      {
         "name": "claude-turn",
-        "covers": "claude 完整回合：POST prompt→送字→UserPromptSubmit／Stop hook→transcript 匯入→回 idle",
+        "covers": "claude 畫面層完整回合：POST prompt→送字進 pane→hook→transcript 匯入→回 idle",
         "runnable": false,
         "waits_on": [
           "W0 #2517",
@@ -692,14 +464,15 @@
           "W1B #2519",
           "W1C #2520",
           "W7 #2527",
-          "W8 #2526"
+          "W8 #2526",
+          "rec-gap: 真 CLI 畫面層要隔離環境的真 herdr 與已登入的 CLI 帳號"
         ],
         "status": "pending",
         "diff_units": null
       },
       {
         "name": "codex-turn",
-        "covers": "codex 完整回合：送字→codex hook→rollout 掃描取回覆→回 idle",
+        "covers": "codex 畫面層完整回合：送字→codex hook→rollout 掃描取回覆→回 idle",
         "runnable": false,
         "waits_on": [
           "W0 #2517",
@@ -707,14 +480,15 @@
           "W1B #2519",
           "W1C #2520",
           "W7 #2527",
-          "W8 #2526"
+          "W8 #2526",
+          "rec-gap: 真 CLI 畫面層要隔離環境的真 herdr 與已登入的 CLI 帳號"
         ],
         "status": "pending",
         "diff_units": null
       },
       {
         "name": "agy-turn",
-        "covers": "agy 完整回合：插入確認→送出→session tail 匯入→回 idle",
+        "covers": "agy 畫面層完整回合：插入確認→送出→session tail 匯入→回 idle",
         "runnable": false,
         "waits_on": [
           "W0 #2517",
@@ -722,14 +496,15 @@
           "W1B #2519",
           "W1C #2520",
           "W7 #2527",
-          "W8 #2526"
+          "W8 #2526",
+          "rec-gap: 真 CLI 畫面層要隔離環境的真 herdr 與已登入的 CLI 帳號"
         ],
         "status": "pending",
         "diff_units": null
       },
       {
         "name": "grok-turn",
-        "covers": "grok 完整回合：送字→grok history 匯入→回 idle",
+        "covers": "grok 畫面層完整回合：送字→grok history 匯入→回 idle",
         "runnable": false,
         "waits_on": [
           "W0 #2517",
@@ -737,14 +512,15 @@
           "W1B #2519",
           "W1C #2520",
           "W7 #2527",
-          "W8 #2526"
+          "W8 #2526",
+          "rec-gap: 真 CLI 畫面層要隔離環境的真 herdr 與已登入的 CLI 帳號"
         ],
         "status": "pending",
         "diff_units": null
       },
       {
         "name": "hookless-fallback",
-        "covers": "hook 未到時 poller 以畫面與 transcript 補捉回合完成（late proof、observed status）",
+        "covers": "hook 未到時 poller 以畫面與 transcript 補捉回合完成（late proof、observed status）；沒有 hook 可注入，只能錄畫面層",
         "runnable": false,
         "waits_on": [
           "W0 #2517",
@@ -752,14 +528,15 @@
           "W1B #2519",
           "W1C #2520",
           "W7 #2527",
-          "W8 #2526"
+          "W8 #2526",
+          "rec-gap: 真 CLI 畫面層要隔離環境的真 herdr 與已登入的 CLI 帳號"
         ],
         "status": "pending",
         "diff_units": null
       },
       {
         "name": "interrupt",
-        "covers": "使用者中斷進行中回合：送 Esc→interrupt grace→回合結算為 interrupted",
+        "covers": "畫面層中斷：送 Esc→interrupt grace→回合結算為 interrupted（Interrupt hook 本身在 claude-hooks）",
         "runnable": false,
         "waits_on": [
           "W0 #2517",
@@ -767,14 +544,15 @@
           "W1B #2519",
           "W1C #2520",
           "W7 #2527",
-          "W8 #2526"
+          "W8 #2526",
+          "rec-gap: 真 CLI 畫面層要隔離環境的真 herdr 與已登入的 CLI 帳號"
         ],
         "status": "pending",
         "diff_units": null
       },
       {
         "name": "compact",
-        "covers": "/compact：slash 送出→compacting 狀態→完成後 compacted_since 更新",
+        "covers": "畫面層 /compact：slash 送出→compacting 狀態→完成後 compacted_since 更新（Pre/PostCompact hook 在 claude-hooks）",
         "runnable": false,
         "waits_on": [
           "W0 #2517",
@@ -782,7 +560,8 @@
           "W1B #2519",
           "W1C #2520",
           "W7 #2527",
-          "W8 #2526"
+          "W8 #2526",
+          "rec-gap: 真 CLI 畫面層要隔離環境的真 herdr 與已登入的 CLI 帳號"
         ],
         "status": "pending",
         "diff_units": null
@@ -798,14 +577,15 @@
           "W1C #2520",
           "W7 #2527",
           "W8 #2526",
-          "W2 #2521"
+          "W2 #2521",
+          "rec-gap: 真 CLI 畫面層要隔離環境的真 herdr 與已登入的 CLI 帳號"
         ],
         "status": "pending",
         "diff_units": null
       },
       {
         "name": "supervisor-tick",
-        "covers": "supervisor controller tick：健康探針、idle sleep 判定、inbox 派送",
+        "covers": "supervisor controller tick：派工到沒在跑的 bot→queued／busy_rounds、assignment_stalled 與 assignment_undelivered incident、inbox",
         "runnable": false,
         "waits_on": [
           "W0 #2517",
@@ -907,34 +687,8 @@
     "build_ok": true,
     "build_error": null,
     "start_ok": true,
-    "start_seconds": 0.001568541,
-    "loops": [
-      {
-        "name": "bot-trash-gc",
-        "owner": "W1A",
-        "restartable": false
-      },
-      {
-        "name": "keep-warm",
-        "owner": "W1E",
-        "restartable": false
-      },
-      {
-        "name": "late-proof-sweep",
-        "owner": "W1E",
-        "restartable": false
-      },
-      {
-        "name": "apibot-retention",
-        "owner": "W4",
-        "restartable": false
-      },
-      {
-        "name": "apibot-sweeper",
-        "owner": "W4",
-        "restartable": false
-      }
-    ],
+    "start_seconds": 0.000181641,
+    "loops": [],
     "known_loops": 55,
     "known_loops_by_owner": [
       {
@@ -986,24 +740,7 @@
         "count": 1
       }
     ],
-    "recover_steps": [
-      {
-        "order": 20,
-        "name": "apibot-startup-barrier"
-      },
-      {
-        "order": 70,
-        "name": "keepwarm rearm_windows"
-      },
-      {
-        "order": 110,
-        "name": "lateproof recover"
-      },
-      {
-        "order": 140,
-        "name": "purge_deleted_bot_dirs"
-      }
-    ],
+    "recover_steps": [],
     "shutdown_left": [],
     "deny_calls": 0
   },
@@ -1011,29 +748,29 @@
     {
       "item": "1 權限矩陣（bot_scope_matrix＋WS/SSE 0 差異）",
       "status": "未達",
-      "detail": "未執行：需 Rust 測試二進位（run-p2-contract.sh RUN=TestP3 -json，結果以 AM_P3_MATRIX_LOG 餵入）"
+      "detail": "未執行：需 Rust 測試二進位，產法見 (3)"
     },
     {
       "item": "2 全套影子回放 DB 終態 0 差異（或已簽核非決定性差異 < 0.5%）",
       "status": "未達",
-      "detail": "情境 13：no_bundle 1、pending 12；無 diff_rate（none）"
+      "detail": "情境 17：no_bundle 1、pending 16；無 diff_rate（none）"
     },
     {
       "item": "3 1 小時隔離壓測：無 goroutine 洩漏、無死鎖、記憶體穩定",
       "status": "未達",
-      "detail": "尚無壓測產出（P3-6c 後續段）"
+      "detail": "尚無壓測產出：跑 scripts/go-p3-soak.sh"
     }
   ],
   "readiness": [
     {
       "item": "RuntimeSet ports 全接",
       "status": "未達",
-      "detail": "剩 21"
+      "detail": "剩 26"
     },
     {
       "item": "events 輸入全接",
-      "status": "未達",
-      "detail": "剩 41"
+      "status": "未量測",
+      "detail": "整合樹的 wire_events.go 還沒有 pendingEventInputs"
     },
     {
       "item": "各領域 Wiring.Missing() 清空",
@@ -1053,33 +790,26 @@
     {
       "item": "--shadow-db／--shadow-run 起關",
       "status": "通過",
-      "detail": "迴圈 5/55、復原步驟 4、denyPort 呼叫 0"
+      "detail": "迴圈 0/55、復原步驟 0、denyPort 呼叫 0"
     }
   ],
-  "missing_branches": [
-    "origin/go/2519",
-    "origin/go/2520",
-    "origin/go/2521",
-    "origin/go/2525",
-    "origin/go/2529",
-    "origin/go/2535",
-    "origin/go/2539"
-  ],
+  "missing_branches": [],
   "summary": {
-    "pending_ports": 21,
-    "pending_event_inputs": 41,
+    "pending_ports": 26,
+    "pending_event_inputs": "未量測",
     "wiring_missing": 0,
     "unported": 0,
     "routes_go": 56,
     "routes_pending": 620,
     "matrix": "scope=skip ws=skip",
-    "shadow_zero_diff": "0/13",
+    "shadow_zero_diff": "0/17",
     "diff_rate": null,
     "supervisor_scenarios": "6/6",
-    "loops": "5/55",
-    "recover_steps": 4,
+    "loops": "0/55",
+    "recover_steps": 0,
+    "soak": null,
     "gate2": "0/3",
-    "merge_conflicts": 4,
-    "build_break_excluded": 3
+    "merge_conflicts": 0,
+    "build_break_excluded": 0
   }
 }
