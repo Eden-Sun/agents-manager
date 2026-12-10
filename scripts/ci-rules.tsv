@@ -110,6 +110,8 @@ daemon/src/herdr_upgrade.rs|daemon,go|@rust|@default
 daemon/src/role_policy.rs|daemon,go|@rust|@default
 daemon/src/api.rs|daemon,go|@rust|@default
 daemon/src/primary_order.rs|daemon,go|@rust|@default
+daemon/src/remote_perms.rs|daemon,go|@rust|@default
+daemon/src/runners/herdr_version.rs|daemon,go|@rust|@default
 daemon/*|daemon|@rust|@default
 AGENTS.md|ops|-|scripts/lint_scope_test.sh
 crates/*.md|daemon|@rust|@default
@@ -124,6 +126,8 @@ web/*|web|-|@default
 crates/am-base/src/bot_input.rs|daemon,go|@rust|@default
 crates/am-base/src/race_point.rs|daemon,go|@rust|@default
 crates/am-base/src/herdr_shim.rs|daemon,go|@rust|@default
+crates/am-base/src/tools.rs|daemon,go|@rust|@default
+crates/am-base/src/host_baseline.rs|daemon,go|@rust|@default
 crates/am-base/src/bulk_restart.rs|daemon,go|@rust|@default
 crates/am-base/src/shim_refresh.rs|daemon,go|@rust|@default
 crates/am-lifecycle/src/lifecycle/setup.rs|daemon,go|@rust|@default
