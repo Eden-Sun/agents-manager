@@ -1,0 +1,5 @@
+rust_file	rust_test	go_test	go_file	status	note
+daemon/src/serve.rs	golden trace（AM_GOLDEN_TRACE=1 錄製）	TestP3ShadowScenarios	godaemon/contract/p3_shadow_test.go	已建 harness	Rust 端不是測試而是錄製；Go 逐情境回放並比 DB 終態、ws_out、herdr 寫入與 HTTP，輸出 diff_rate
+crates/am-base/src/golden_record.rs	trace kind 清單（http、herdr_read、herdr_write_intent、herdr_event、transcript_snap、ws_out）	TestP3ShadowScenarioTableIsComplete	godaemon/contract/p3_shadow_test.go	已轉譯	情境必帶的 trace kind 只能取自 golden_record 會寫的種類
+godaemon/internal/shadow/shadow_test.go	TestDefaultOptionsCleanPassDraftRevFailReadmarksNowFail（Go 既有）	TestP3ShadowHarnessReplaysAndClassifiesBundles	godaemon/contract/p3_shadow_selftest_test.go	沿用	同一份合成 bundle 驗 harness：0-diff、DB 差異、缺 trace kind、等接線、沒錄製五種分類與 diff_rate 合計
+-	-	TestP3ShadowBundlesMustLiveOutsideTheRepoAndOutbox	godaemon/contract/p3_shadow_selftest_test.go	新增	bundle 帶 DB 快照，根目錄在 repo 或 outbox 內一律拒絕

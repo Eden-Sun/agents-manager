@@ -59,6 +59,27 @@ P3 全表矩陣用同一支腳本跑：`RUN=TestP3 godaemon/contract/run-p2-cont
 - 分享入口 SSE（`/s/{token}/api/events`）在 Rust 是獨立 listener，契約目標不提供；Go 接上 `/s/` 路由前，`TestP3SharePortalSSEIsStillPending` 會擋，要先把它加進矩陣（P3-5e）。
 - harness 送出的請求都帶 `Idempotency-Key` 並可重放：Rust 對沒讀完 body 的請求回應後會關連線，連線池重用到剛被關的連線時 Go 才會重送，不會隨機 EOF。
 
+### P3 影子回放套件（`contract/p3_shadow_test.go`，P3-6b）
+
+情境表 `shadowScenarios` 是單一來源：每個情境寫明涵蓋什麼、錄製必須帶哪些 trace kind、還在等哪張接線單。`TestP3ShadowScenarioTableIsComplete`（check.sh 會跑）守：名稱不重複、trace kind 只能是 golden_record 會寫的那幾種、等待項只能是 `W1A #2518`／`P3-xx #n`／`rec-gap: …`、可回放的情境必須有 driver、等待中的不得有。
+
+| 情境 | 錄製必帶 | 等待 |
+|---|---|---|
+| `p2-http` | http、ws_out | 可回放（`shadow.P2HTTPDriver`） |
+| `claude-turn`／`codex-turn`／`agy-turn`／`grok-turn` | http、herdr_read、herdr_write_intent、transcript_snap、ws_out | W0、W1A、W1B、W1C、W7、W8 |
+| `hookless-fallback` | 同上＋herdr_event | 同上 |
+| `interrupt` | http、herdr_read、herdr_write_intent、ws_out | 同上 |
+| `compact` | 同回合 | 同上 |
+| `keep-warm` | herdr_read、herdr_write_intent、transcript_snap、ws_out | 同上＋W2 |
+| `supervisor-tick` | http、herdr_read、ws_out | 同上＋W2、W3 |
+| `apibot-sse-tool-turn` | http、ws_out | W0、W4、W7、W8；rec-gap：golden_record 不錄上游 LLM 請求與 SSE 回應 |
+| `share-sse` | http、ws_out | W0、W5、W8；rec-gap：分享入口的獨立 listener 沒掛 golden middleware |
+| `schedule-trigger` | http、herdr_read、herdr_write_intent、ws_out | 回合那組＋P3-5f |
+
+錄製（Rust，在隔離環境）：用獨立的 `HOME`、設定檔與資料目錄起 `agents-managerd serve --config <隔離目錄>/config.toml`，`[server]` 的 `listen` 埠與 `herdr_session` 不得與正式 7788／正式 session 相同；設定 `AM_GOLDEN_RECORD_DIR=<套件根>/<情境名>`、`AM_GOLDEN_TRACE=1`（內容遮罩維持預設開：DB 快照與 HTTP body 用同一套摘要，回放仍一致）。起來後照情境腳本操作（腳本化的對話內容，不用日常對話），然後正常關機，才會寫出 `expected_final.sqlite3`。一個情境一個目錄，目錄下是 `current`＋`boot-*`（`init.sqlite3`、`trace.jsonl`、`expected_final.sqlite3`）。hook 經 `POST /hook/{provider}` 進 daemon，以 http 項目出現在 trace；資料庫快照裡的 hook token 是 `<sha256:…>`，回放 hook 的 driver 要自己換成已知 token。
+
+套件根（`AM_P3_SHADOW_BUNDLES`）帶 DB 快照，必須放在 repo 與 `$AM_OUTBOX` 之外、不放 scratchpad，測試會拒絕 repo 與 outbox 內的路徑。跑法：`AM_P3_SHADOW_BUNDLES=<套件根> go test -run TestP3ShadowScenarios ./contract`；每個情境回報 `zero_diff`／`diff`（失敗並印出差異摘要）／`pending`（錄製完整、等接線）／`no_bundle`（跳過；`AM_P3_SHADOW_REQUIRE=1` 時可回放的情境缺錄製就失敗）／`incomplete_bundle`（缺必帶的 trace kind，失敗）。比對沿用 `shadow.Run`：DB 終態、`ws_out` 事件、herdr 寫入意圖與 HTTP 回應，最後輸出各情境與總計的 `diff_rate`；`AM_P3_SHADOW_REPORT=<檔案>` 另存 JSON（同樣不得在 repo／outbox 內）。接線單合併後，把該情境的等待項拿掉並補 driver。
+
 ## 接手的共通規則
 
 Go 接手的寫入路由一律用 `deps.RouteWrite(method, pattern, group, access, handler)` 登記：群組未開或非使用者請求原樣轉 Rust；接手前先經反代探 Rust 的 `GET /api/healthz`，非 200 就把那個回應（狀態碼、body、`Retry-After`、`Content-Type`）原樣回給呼叫端，不進 handler。Rust 啟動中因此回與 `startup_readiness` 相同的 503，Rust 沒起來回反代的 502。
