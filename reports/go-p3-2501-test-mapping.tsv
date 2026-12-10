@@ -41,7 +41,6 @@ daemon/src/api/delete_bot_tests.rs	a_delete_that_cannot_record_its_intent_decide
 daemon/src/api/delete_bot_tests.rs	a_bot_delete_whose_handler_is_dropped_after_the_decision_still_finishes		partial	detach 用 context.WithoutCancel＋goroutine；race_point 機制未移植，無對應測試
 daemon/src/api/delete_bot_tests.rs	a_child_adopted_after_the_snapshot_is_soft_deleted_with_the_project		pending	需 race_point；邏輯已移植（finishProjectDelete 的 late 列）
 daemon/src/api/delete_bot_tests.rs	a_child_adopted_before_the_locks_are_taken_joins_the_snapshot		pending	需 race_point；重列迴圈已移植
-daemon/src/api/delete_bot_tests.rs	（restore／boot recovery／intent TTL／restart／start／stop 各案）		n/a	屬 restore、delete_intents、段六，不在刪除 handler
 daemon/src/supervisor_owned.rs	the_delete_api_refuses_an_agm_bot_unless_confirmed_and_records_who_asked	TestABotCannotDeleteTheLastExpertManagerOrConfirmWithoutARole	partial	閘門本體在 DeleteGuards（supervisor_owned 未移植）；這裡驗呼叫與 409 透傳
 daemon/src/api/expert_member_tests.rs	last_manager（bot 刪唯一 manager）	TestABotCannotDeleteTheLastExpertManagerOrConfirmWithoutARole	ported	
 (go-only)		TestDeletingAProjectRefusesRunningBotsAndHandoffs	added	
@@ -67,7 +66,6 @@ daemon/src/api/bot_config_tests.rs	openai_api_bot_is_created_only_when_openai_is
 daemon/src/api/bot_config_tests.rs	patch_accepts_full_claude_model_names_and_codex_catalog_models	TestPatchRemapsDeprecatedModelsAndKeepsAnExactVersion	partial	完整版號原樣保留
 daemon/src/api/bot_config_tests.rs	a_patch_that_leaves_the_running_bots_settings_as_loaded_does_not_ask_for_a_restart	TestARunningBotGetsALiveApplyOrIsToldToRestart	partial	launch_rev 判斷在 BotPatching.LaunchRevStale
 daemon/src/api/bot_config_tests.rs	patch_does_not_commit_when_the_old_launch_revision_cannot_be_recorded	TestARunningBotGetsALiveApplyOrIsToldToRestart	ported	503 launch_revision_baseline_failed＋config_unchanged
-daemon/src/api/bot_config_tests.rs	a_busy_*／an_idle_codex_*／deferred live apply 各案		n/a	live apply 本體在 lifecycle/prompt.Slash（已移植），handler 只依 outcome 組回應；欄位挑選見 TestARunningBotGetsALiveApplyOrIsToldToRestart
 daemon/src/api/bot_config_tests.rs	a_bot_token_cannot_switch_its_identity_or_cli_config_directory	TestOnlyTheUserOrAFleetOperatorTouchesEnvAndOnlyTheUserTouchesIdentityAndRole	ported	
 daemon/src/api/per_principal_auth_tests.rs	fleet operator PATCH env（FLEET_ENV_ALLOWED_KEYS）	TestOnlyTheUserOrAFleetOperatorTouchesEnvAndOnlyTheUserTouchesIdentityAndRole	partial	fleet_operator_over 在 BotPatching.FleetOperatorOver
 (go-only)		TestRolesTracksAndNamesAreChecked	added	specialist 需 track、同專案撞名 409、ErrNoBot 404
@@ -88,3 +86,78 @@ daemon/src/api/per_principal_auth_tests.rs	a_fleet_operator_manages_the_lifecycl
 (go-only)		TestStopAnswers204WhenNothingWasRunning	added	
 (go-only)		TestAPIBotsStartNativelyAndOnlyTheUserStartsFresh	added	API bot 原生啟動、fresh 目標驗證、錯誤對應
 (go-only)		TestStopOverHTTPIs204AndAPlainBotIsRefused	added	
+daemon/src/api/delete_bot_tests.rs	an_unreadable_run_state_refuses_the_delete_before_anything_is_decided	TestAnUnreadableRunStateRefusesTheDeleteBeforeAnythingIsDecided	ported	runs 表改名模擬讀不到（測試另開連線）
+daemon/src/api/delete_bot_tests.rs	a_failed_stop_that_cannot_read_the_run_keeps_the_dir	TestAFailedStopThatCannotReadTheRunKeepsTheDir	ported	DeleteLifecycle.StopBotLocked fake 在停機時讓 runs 讀不到；開機清掃那段屬 lifecycle purge
+daemon/src/api/delete_bot_tests.rs	a_stop_whose_result_cannot_be_read_back_keeps_the_dir	TestAStopWhoseResultCannotBeReadBackKeepsTheDir	ported	同上，停機成功但收尾讀不到
+daemon/src/api/delete_bot_tests.rs	a_bot_deleted_while_its_host_is_down_does_not_keep_a_running_run	TestAFailedStopEndsTheRunButKeepsTheDir	ported	停機失敗→MarkRunExited 收 run（同 a_delete_whose_stop_failed_*）
+daemon/src/api/delete_bot_tests.rs	a_remote_project_delete_never_purges_local_dirs_when_the_host_cannot_be_reread	TestARemoteProjectDeleteReadsItsHostBeforeDecidingAndNeverPurgesLocally	ported	決定前讀不到→502；決定後讀不到時 purge 一律帶決定前讀的 host
+daemon/src/api/delete_bot_tests.rs	project_delete_and_parent_delete_never_deadlock	TestAProjectDeleteAndAParentDeleteNeverDeadlock	ported	10 輪、5 秒時限
+daemon/src/api/delete_bot_tests.rs	two_deletes_at_once_each_remove_only_their_own_bot	TestTwoDeletesAtOnceEachRemoveOnlyTheirOwnBot	ported	config 端只驗 DeleteBot 只收到自己的 id；TOML 內容屬 #2510
+daemon/src/api/delete_bot_tests.rs	a_project_delete_never_removes_a_bot_that_just_started	TestAProjectDeleteNeverRemovesABotThatJustStarted	ported	10 輪；不變式「bot 已刪、run 還在跑」不出現
+daemon/src/api/delete_bot_tests.rs	the_toml_changing_while_the_bot_stops_does_not_strand_it	TestTheDecisionIsMadeBeforeTheStopSoALaterTomlChangeCannotStrandTheBot	ported	停機中 config 寫入改成會失敗，刪除仍完成（定案在停機前）
+daemon/src/api/delete_bot_tests.rs	deleting_a_project_revokes_its_shared_bot_capabilities	TestDeletingAProjectRevokesItsShareCapabilities	partial	handler 呼叫 RevokeProjectShares；撤銷本體在 share admin（#2531）
+daemon/src/api/delete_bot_tests.rs	a_project_delete_whose_handler_is_dropped_after_the_decision_still_finishes		pending	需 race_point：go/2501r 已轉成 TestAProjectDeleteWhoseHandlerIsDroppedAfterTheDecisionStillFinishes
+daemon/src/api/delete_bot_tests.rs	a_second_delete_of_an_already_deleted_project_does_not_abandon_the_cleanup_still_owed	TestASecondDeleteOfAnAlreadyDeletedProjectDoesNotAbandonTheCleanupStillOwed	ported	以分享撤銷失敗留下未完成收尾
+(go-only)		TestChildrenThatKeepChangingRefuseBothDeletesAfterThreeTries	added	bot／專案兩條路徑：每次拿鎖都多一顆 child → 三次後 409 children_changed，什麼都沒決定
+(go-only)		TestAProjectDeleteReleasesTheBotLocksBeforeAnnouncingIt	added	照 Rust drop(guards) 後才 emit project_changed
+daemon/src/api/delete_bot_tests.rs	a_child_of_a_deleted_project_cannot_be_restored		n/a	restore 路由（不在本單）
+daemon/src/api/delete_bot_tests.rs	a_project_deleted_after_the_child_restore_check_still_blocks_the_restore		n/a	restore 路由
+daemon/src/api/delete_bot_tests.rs	a_parent_deleted_after_the_child_restore_check_still_blocks_the_restore		n/a	restore 路由
+daemon/src/api/delete_bot_tests.rs	restoring_a_deleted_parent_leaves_its_children_deleted_but_restorable		n/a	restore 路由
+daemon/src/api/delete_bot_tests.rs	restoring_a_deleted_bot_abandons_its_pre_delete_restart_intent		n/a	restore 路由
+daemon/src/api/delete_bot_tests.rs	a_restore_waits_for_the_delete_that_holds_the_bot_lock		n/a	restore 路由
+daemon/src/api/delete_bot_tests.rs	a_delete_bot_killed_after_the_decision_is_completed_on_boot		n/a	delete_intents 開機補完（DeleteIntents 實作）
+daemon/src/api/delete_bot_tests.rs	a_delete_interrupted_by_a_daemon_outage_longer_than_the_ttl_is_still_completed_on_boot		n/a	delete_intents 開機補完
+daemon/src/api/delete_bot_tests.rs	a_delete_bot_killed_before_the_decision_is_abandoned		n/a	delete_intents 開機補完
+daemon/src/api/delete_bot_tests.rs	a_delete_project_killed_after_the_decision_is_completed_on_boot		n/a	delete_intents 開機補完
+daemon/src/api/delete_bot_tests.rs	a_delete_killed_after_the_decision_also_clears_the_drafts_on_boot		n/a	delete_intents 開機補完
+daemon/src/api/delete_bot_tests.rs	a_delete_project_killed_before_the_decision_is_abandoned		n/a	delete_intents 開機補完
+daemon/src/api/delete_bot_tests.rs	a_delete_that_can_never_be_completed_gives_up_and_tells_agm		n/a	delete_intents 背景重試上限（DeleteIntents.SpawnRetry 實作）
+daemon/src/api/delete_bot_tests.rs	a_delete_whose_failure_cannot_be_recorded_is_still_retried_by_the_same_boot		n/a	delete_intents 背景重試
+daemon/src/api/bot_config_tests.rs	patch_repairs_a_semantically_invalid_external_config_and_keeps_final_validation		pending	#2510（ConfigWriter.PatchBot 的修復與最終驗證）
+daemon/src/api/bot_config_tests.rs	project_create_refuses_relative_paths_files_and_control_characters_in_the_label	TestProjectCreateRefusesRelativePathsFilesAndControlCharactersAndTrimsTheLabel	ported	含遠端相對路徑與 PATCH label 控制字元
+daemon/src/api/bot_config_tests.rs	project_create_stores_the_trimmed_label	TestProjectCreateRefusesRelativePathsFilesAndControlCharactersAndTrimsTheLabel	ported	trim、全空白→目錄名、64 字算 trim 後
+daemon/src/api/bot_config_tests.rs	a_busy_claude_defers_one_field_and_asks_for_restart_on_a_second	TestABusyClaudeDefersOneFieldAndAsksForRestartOnASecond	partial	handler 依 outcome／DeferLive 組 deferred、needs_restart；「第二個欄位不合併」在 BotPatching.DeferLive 實作
+daemon/src/api/bot_config_tests.rs	a_live_apply_with_a_failed_runtime_write_is_not_reported_as_applied	TestALiveApplyWithAFailedRuntimeWriteIsNotReportedAsApplied	partial	handler：bookkeeping 失敗不報 applied；runtime 寫入在 ApplyLiveInterrupting 實作
+daemon/src/api/bot_config_tests.rs	live_apply_stamps_the_run_selected_after_the_patch_snapshot	TestLiveApplyIsComparedAgainstTheRevisionTakenBeforeThePatch	partial	handler 傳 patch 前的 launch_rev 當 baseline；選 run 與蓋章在 ApplyLiveInterrupting 實作
+daemon/src/api/bot_config_tests.rs	a_config_change_under_a_running_bot_stays_visible_after_the_patch_response_is_lost	TestARunningBotGetsALiveApplyOrIsToldToRestart	partial	handler 在寫 config 前 StampLaunchRevIfMissing（失敗 503 不寫）；needs_restart 投影在 Views
+daemon/src/api/bot_config_tests.rs	a_deferred_live_apply_keeps_its_stamp_retry_after_launch_write_fails		n/a	live apply 本體（BotPatching.ApplyLiveInterrupting／DeferLive；live apply debt 單）
+daemon/src/api/bot_config_tests.rs	a_busy_fast_only_change_goes_in_during_the_turn		n/a	live apply 本體（BotPatching.ApplyLiveInterrupting／DeferLive；live apply debt 單）
+daemon/src/api/bot_config_tests.rs	a_busy_fast_change_waits_when_the_composer_holds_a_draft		n/a	live apply 本體（BotPatching.ApplyLiveInterrupting／DeferLive；live apply debt 單）
+daemon/src/api/bot_config_tests.rs	an_idle_codex_live_apply_never_types_after_a_users_draft		n/a	live apply 本體（BotPatching.ApplyLiveInterrupting／DeferLive；live apply debt 單）
+daemon/src/api/bot_config_tests.rs	a_busy_effort_change_interrupts_applies_and_resumes_the_same_turn		n/a	live apply 本體（BotPatching.ApplyLiveInterrupting／DeferLive；live apply debt 單）
+daemon/src/api/bot_config_tests.rs	a_failed_apply_after_the_interrupt_still_resumes_the_turn		n/a	live apply 本體（BotPatching.ApplyLiveInterrupting／DeferLive；live apply debt 單）
+daemon/src/api/bot_config_tests.rs	a_resume_that_cannot_be_typed_fails_the_turn_with_a_visible_reason		n/a	live apply 本體（BotPatching.ApplyLiveInterrupting／DeferLive；live apply debt 單）
+daemon/src/api/bot_config_tests.rs	an_esc_that_never_settles_falls_back_to_waiting_for_the_turn_end		n/a	live apply 本體（BotPatching.ApplyLiveInterrupting／DeferLive；live apply debt 單）
+daemon/src/api/bot_config_tests.rs	blocked_unsettled_delivery_and_a_draft_are_never_interrupted		n/a	live apply 本體（BotPatching.ApplyLiveInterrupting／DeferLive；live apply debt 單）
+daemon/src/api/bot_config_tests.rs	the_deferred_retry_never_interrupts_a_new_turn		n/a	live apply 本體（BotPatching.ApplyLiveInterrupting／DeferLive；live apply debt 單）
+daemon/src/api/bot_config_tests.rs	a_fast_change_deferred_behind_an_in_flight_turn_applies_when_the_turn_closes		n/a	live apply 本體（BotPatching.ApplyLiveInterrupting／DeferLive；live apply debt 單）
+daemon/src/api/bot_config_tests.rs	a_deferred_fast_change_applies_after_a_blocked_prompt_closes		n/a	live apply 本體（BotPatching.ApplyLiveInterrupting／DeferLive；live apply debt 單）
+daemon/src/api/bot_config_tests.rs	an_agy_bot_whose_model_is_not_in_its_accounts_list_starts_with_that_lists_default		n/a	lifecycle start（不在本單）
+daemon/src/api/bot_config_tests.rs	claude_starts_without_pinning_instruction_files_and_a_legacy_field_is_ignored		n/a	lifecycle start（不在本單）
+daemon/src/api/bot_config_tests.rs	identity_env_emptiness_uses_rust_whitespace		n/a	identities 路由（不在本單）
+daemon/src/api/bot_config_tests.rs	identity_args_reject_nul_before_persistence		n/a	identities 路由（不在本單）
+daemon/src/api/bot_config_tests.rs	dirs_only_the_user_may_browse_directories		n/a	dirs 路由（不在本單）
+daemon/src/api/bot_config_tests.rs	dirs_path_expands_only_tilde_and_tilde_slash		n/a	dirs 路由（不在本單）
+daemon/src/api/bot_config_tests.rs	dirs_listing_refuses_tilde_user_and_relative_paths		n/a	dirs 路由（不在本單）
+daemon/src/api/bot_config_tests.rs	dirs_credential_and_daemon_directories_are_not_listed		n/a	dirs 路由（不在本單）
+daemon/src/api/bot_config_tests.rs	dirs_a_huge_directory_is_capped_and_says_so		n/a	dirs 路由（不在本單）
+daemon/src/api/bot_config_tests.rs	dirs_does_not_follow_a_path_replaced_by_a_symlink_after_authorization		n/a	dirs 路由（不在本單）
+daemon/src/api/bot_config_tests.rs	dirs_the_not_a_directory_error_does_not_reveal_where_a_symlink_points		n/a	dirs 路由（不在本單）
+daemon/src/api/bot_config_tests.rs	dirs_a_directory_name_cannot_forge_the_remote_listing_protocol		n/a	dirs 路由（不在本單）
+daemon/src/api/bot_config_tests.rs	dirs_the_remote_listing_refuses_credential_dirs_and_caps_a_huge_one		n/a	dirs 路由（不在本單）
+daemon/src/api/bot_config_tests.rs	mkdir_creates_a_folder_under_the_browsed_parent_and_returns_its_path		n/a	mkdir 路由（不在本單）
+daemon/src/api/bot_config_tests.rs	mkdir_says_so_when_the_name_already_exists_and_touches_nothing		n/a	mkdir 路由（不在本單）
+daemon/src/api/bot_config_tests.rs	mkdir_refuses_bad_names_and_never_escapes_the_parent		n/a	mkdir 路由（不在本單）
+daemon/src/api/bot_config_tests.rs	mkdir_is_user_only_and_keeps_the_browse_denylist		n/a	mkdir 路由（不在本單）
+daemon/src/api/bot_config_tests.rs	mkdir_needs_an_existing_directory_as_parent		n/a	mkdir 路由（不在本單）
+daemon/src/api/bot_config_tests.rs	mkdir_remote_script_creates_reports_exists_and_refuses_credential_dirs		n/a	mkdir 路由（不在本單）
+daemon/src/api/bot_config_tests.rs	mkdir_remote_output_parser_covers_every_outcome		n/a	mkdir 路由（不在本單）
+daemon/src/api/bot_config_tests.rs	get_terminal_reads_ansi_only_when_asked_and_refuses_it_for_detection		n/a	terminal 路由（不在本單）
+daemon/src/api/bot_config_tests.rs	restoring_a_deleted_bot_keeps_its_persona		n/a	restore 路由
+daemon/src/api/bot_config_tests.rs	restoring_keeps_env_args_and_session_and_refuses_unreadable_json		n/a	restore 路由
+daemon/src/api/bot_config_tests.rs	a_leftover_instruction_files_key_in_config_toml_is_ignored		pending	#2510（config 解析忽略殘留鍵）
+daemon/src/api/project_relocate_tests.rs	only_an_exact_prefix_is_swapped		pending	#2510（rewrite_md_path，規格見 interfaces.md）
+daemon/src/api/project_relocate_tests.rs	tilde_instruction_paths_keep_their_tilde		pending	#2510
+daemon/src/api/project_relocate_tests.rs	alias_keys_and_paths_are_normalized		pending	#2510
+(go-only)		TestTheFingerprintSerializesAShareFolderObjectSortedEnvAndRawUnicodeLikeSerdeJSON	added	share_folder 物件（tag 在前）、多個 env 鍵排序、非 ASCII／跳脫字元與 serde_json 一致
