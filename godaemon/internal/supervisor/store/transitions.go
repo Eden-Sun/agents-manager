@@ -101,7 +101,7 @@ func (e *FollowupIDTaken) Error() string {
 	return fmt.Sprintf("client_request_id %s already belongs to another assignment (%s)", e.ClientRequestID, e.AssignmentID)
 }
 
-func decisionStatus(decision string) (string, bool) {
+func DecisionStatus(decision string) (string, bool) {
 	switch decision {
 	case "accept":
 		return "completed", true
@@ -331,7 +331,7 @@ func ResumeQuotaBlockedOn(ctx context.Context, q db.CoreConn, id, eventKey strin
 }
 
 func Review(ctx context.Context, s *db.CoreStore, id, decision, actor, source string, reason, evidence, followupID *string) (*supervisorinbox.Assignment, error) {
-	to, ok := decisionStatus(decision)
+	to, ok := DecisionStatus(decision)
 	if !ok {
 		return nil, nil
 	}
@@ -364,7 +364,7 @@ func Review(ctx context.Context, s *db.CoreStore, id, decision, actor, source st
 }
 
 func ReviewWithFollowup(ctx context.Context, s *db.CoreStore, id, expectStatus, decision, actor, source string, reason, evidence *string, followup *FollowupSpec) (*Decided, error) {
-	to, ok := decisionStatus(decision)
+	to, ok := DecisionStatus(decision)
 	if !ok {
 		return nil, nil
 	}
