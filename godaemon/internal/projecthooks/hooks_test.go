@@ -133,3 +133,29 @@ func TestWithdrawSQLIsRustsVerbatim(t *testing.T) {
 		t.Fatalf("drifted:\n%q", queuedSpecialistDispatchesSQL)
 	}
 }
+
+func TestUnwiredDependenciesNeverPanic(t *testing.T) {
+	s := shadowStore(t, seed)
+	h := Hooks{Store: s}
+	ctx := context.Background()
+	h.DetectGitHub(ctx, "p")
+	h.WithdrawDisabledSpecialists(ctx, "p")
+	if err := h.ReconcileHost(ctx, "m4p"); !errors.Is(err, ErrReconcileNotWired) {
+		t.Fatalf("reconcile_host = %v", err)
+	}
+	var queued int
+	if err := s.Read(func(q db.CoreConn) error {
+		r, err := q.QueryContext(ctx, "SELECT COUNT(*) FROM turns WHERE status='queued'")
+		if err != nil {
+			return err
+		}
+		defer r.Close()
+		r.Next()
+		return r.Scan(&queued)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if queued != 5 {
+		t.Fatalf("an unwired relay must leave every queued dispatch for delivery-time recheck, queued=%d", queued)
+	}
+}
