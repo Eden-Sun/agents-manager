@@ -30,6 +30,8 @@ func Owned(path string) bool {
 			return len(parts) <= 3
 		}
 		return len(parts) == 2 && ownedIdentityKeys[parts[1]]
+	case "projects":
+		return ownedProjectPath(parts[1:])
 	}
 	return false
 }
@@ -38,10 +40,11 @@ type ownedDoc struct {
 	Server     ServerCfg     `toml:"server"`
 	Identities []IdentityCfg `toml:"identities,omitempty"`
 	Hosts      []HostCfg     `toml:"hosts,omitempty"`
+	Projects   []ProjectCfg  `toml:"projects,omitempty"`
 }
 
 func ownedView(c Config) ownedDoc {
-	return ownedDoc{Server: c.Server, Identities: c.Identities, Hosts: c.Hosts}
+	return ownedDoc{Server: c.Server, Identities: c.Identities, Hosts: c.Hosts, Projects: c.Projects}
 }
 
 func ownedText(c Config) (string, error) {
@@ -52,6 +55,7 @@ func unowned(c Config) Config {
 	c.Server = ServerCfg{}
 	c.Identities = nil
 	c.Hosts = nil
+	c.Projects = nil
 	return c
 }
 
