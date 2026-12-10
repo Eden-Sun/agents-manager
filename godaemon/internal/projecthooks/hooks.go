@@ -2,6 +2,7 @@ package projecthooks
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/core"
@@ -42,17 +43,26 @@ func (h Hooks) DetectGitHub(ctx context.Context, projectID string) {
 		var err error
 		p, err = db.ProjectByID(ctx, q, projectID)
 		return err
-	}); err != nil || p == nil {
+	}); err != nil || p == nil || h.GitHub == nil {
 		return
 	}
 	h.GitHub.DetectProject(ctx, *p)
 }
 
+var ErrReconcileNotWired = errors.New("reconcile_host is not wired")
+
 func (h Hooks) ReconcileHost(ctx context.Context, host string) error {
+	if h.Reconcile == nil {
+		return ErrReconcileNotWired
+	}
 	return h.Reconcile.ReconcileHost(ctx, host)
 }
 
 func (h Hooks) WithdrawDisabledSpecialists(ctx context.Context, projectID string) {
+	if h.Relay == nil {
+		slog.Warn("關閉專家派工：relay 未接線，排隊中的派工留給送達時重驗", "project_id", projectID)
+		return
+	}
 	var turns []string
 	err := h.Store.Read(func(q db.CoreConn) error {
 		r, err := q.QueryContext(ctx, queuedSpecialistDispatchesSQL, projectID)
