@@ -2106,3 +2106,24 @@ redactguard：含檔案內容或檔名的型別（`RFSFrame`、`PrivateFile`、`
   - shell identity 刪除：路由驗 `kind=claude`、host slug、`cc0`–`cc6`，同一台主機排隊（呼叫端離開就放棄等待）；遠端 worker 與 identity／host fence 在 `ShellIdentityDeleter`。
 - 段三：`POST /api/bots/{id}/promote`（UserOrAgm 進 handler 後仍只收使用者；body 解析錯誤先於身份檢查，同 axum 擷取順序）：先查已移交（409 `handed_off`），本體以 `Promoter` 注入並 detach（呼叫端斷線不取消）；Windows 回 422 `unsupported_on_windows`。
 - 已知差異：時區合法性用 `time.LoadLocation`（系統 tzdata），chrono-tz 認不得但系統有的別名（如 `posixrules`）Go 會接受。
+## 分享入口 portal 與 SSE（P3-5e，`internal/share/portal`）
+
+移植 `crates/am-share/src/share/portal.rs` 的分享入口：`GET /s/{token}`、`/api/info`、`/api/messages`（GET 歷史、POST 送訊息）、`/api/events`（SSE）與全站 fallback 404。`Portal.Handler()` 回傳整包 `http.Handler`，外層一律套 security headers。
+
+- **token**：先 `core.TokenShapeOK`，形狀不對直接 404、不進 DB；形狀對才搶 8 格查詢名額，滿了 503（不排隊）；DB 錯 503。開／關／錯的 token 一律同一個 404 body。
+- **authority 鎖**：讀寫 bot 狀態前先拿 `Locks.LockBot`，鎖內重新解析 token 必須仍指向同一顆 bot，否則 404；送訊息在 bot_for 之後、組訊息之前再過一次，撤銷前已通過查詢的訊息不會落地。
+- **可見性**：歷史與 SSE 共用逐字 `VISIBLE_SQL`；SSE 的 user 訊息用 `ShownToShare`、assistant 訊息用同一段 SQL 問 DB，查詢錯就當看不到、不送。輸出只留 `attachments,by,created_at,id,role,text`。
+- **SSE**：每分享 4 條（429）、全域 32 條（503＋Retry-After 10）、每分鐘 30 次連線。串流不持有 bot 鎖；每個事件、pending status、kick、Lagged 與 30 秒重查（不被別顆 bot 的 bus 事件重設）都重新拿 authority 鎖，撤銷就結束串流。請求 ctx 結束時 `stream.Close` 釋放 eventbus receiver、kick 訂閱與兩種名額（`-race` 測試覆蓋）。
+- **headers**：Host／Origin 只放行 loopback 與 `[share] base_url` 的主機，其餘 403 `bad origin`；`no-store`、`no-referrer`、`nosniff`、COOP／CORP same-origin；X-Frame-Options DENY 與 CSP `frame-ancestors 'none'`，只有 200 且該 token 的 `allow_embed` 開著才放寬。
+- **送訊息**：axum `Json` extractor 的 415／400／413（64 KiB）／422 對照；crid、文字清理（tab→空白、控制字元拿掉）、8000 字、20 個附件、stored name 形狀都在扣 rate limit 前檢查；之後依序 storage full（507／不可量測 503）、附件存在（遠端走 `admin.RemoteSite.InboxHas`，本機走 `fsbound.OpenBoundFile`）、authority 鎖、組訊息（`〔分享使用者〕 ` 前綴）。
+
+缺的地基（以小介面先接，nil 一律 503）：
+- `Env.SendShareMessage`：送進 bot 的生命週期（啟動籠子、turn 衝突 409）。
+- `Env.ShareStatus`：側欄燈號字串。
+- `Env.StorageFull`：分享預算 `budget::is_full`。
+- `Env.ShareBaseURL`：`[share] base_url` 設定。
+- `Deps.Page`：嵌入的 `web/dist/share.html`；沒接時回 placeholder。`/assets/*` 也還沒接。
+- 監聽器：`CheckListen` 已移植；實際開 share listener 屬接線。
+- `Kick(botID)`：要接到 `admin.KeepDeps.Kick` 與撤銷路徑。
+
+延後：上傳、下載、檔案列表、SVG 照片內嵌（`portal_upload_tests.rs`、`portal_remote_tests.rs` 與 `share_tests` 的上傳段），對照見 `reports/go-p3-2495-test-mapping.tsv`。
