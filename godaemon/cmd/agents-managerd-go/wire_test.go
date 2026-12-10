@@ -159,8 +159,8 @@ func TestOnlyWirePortsBuildsSideEffectingPorts(t *testing.T) {
 			}
 		}
 	}
-	if seen < 13 {
-		t.Fatalf("expected wire.go, wire_ports.go and eleven domain files, scanned %d", seen)
+	if seen < 16 {
+		t.Fatalf("expected wire.go, wire_ports.go and fourteen domain files, scanned %d", seen)
 	}
 }
 
@@ -253,6 +253,35 @@ func pingState(c *core) string {
 		return "closed"
 	}
 	return "open"
+}
+
+func TestLifetimeEndsOnlyAtShutdown(t *testing.T) {
+	c := shadowCore(t, nil)
+	life := c.lifetime()
+	request, end := context.WithCancel(life)
+	end()
+	if life.Err() != nil || request.Err() == nil {
+		t.Fatal("the daemon lifetime must outlive a context derived from it")
+	}
+	if _, ok := life.Deadline(); ok || life.Value("k") != nil {
+		t.Fatal("the daemon lifetime carries no deadline and no values")
+	}
+	derived, stop := context.WithCancel(life)
+	defer stop()
+	c.shutdown(nil)
+	select {
+	case <-life.Done():
+	default:
+		t.Fatal("the daemon lifetime must end at shutdown")
+	}
+	if !errors.Is(life.Err(), context.Canceled) {
+		t.Fatalf("lifetime error = %v", life.Err())
+	}
+	select {
+	case <-derived.Done():
+	case <-time.After(5 * time.Second):
+		t.Fatal("contexts derived from the lifetime must end with it")
+	}
 }
 
 func TestStartDoesNothingWithoutShadowRun(t *testing.T) {

@@ -59,17 +59,20 @@ type core struct {
 	deny       *denyPort
 	shadowRoot string
 
-	hosts   hostsWiring
-	lcRun   lifecycleRunWiring
-	lcObs   lifecycleObserveWiring
-	lcSend  lifecycleSendWiring
-	run     runnersWiring
-	sup     supervisorWiring
-	apibot  apibotWiring
-	share   shareWiring
-	preview previewWiring
-	api     apiWiring
-	events  eventsWiring
+	hosts     hostsWiring
+	lcRun     lifecycleRunWiring
+	lcObs     lifecycleObserveWiring
+	lcPoll    lifecyclePollWiring
+	lcTurn    lifecycleTurnWiring
+	lcSend    lifecycleSendWiring
+	run       runnersWiring
+	sup       supervisorWiring
+	apibot    apibotWiring
+	share     shareWiring
+	preview   previewWiring
+	api       apiWiring
+	schedules schedulesWiring
+	events    eventsWiring
 
 	loops      []loop
 	recover    []step
@@ -77,6 +80,24 @@ type core struct {
 
 	httpWait time.Duration
 	bgWait   time.Duration
+}
+
+type lifetime struct{ done <-chan struct{} }
+
+func (lifetime) Deadline() (time.Time, bool) { return time.Time{}, false }
+func (l lifetime) Done() <-chan struct{}     { return l.done }
+func (lifetime) Value(any) any               { return nil }
+func (l lifetime) Err() error {
+	select {
+	case <-l.done:
+		return context.Canceled
+	default:
+		return nil
+	}
+}
+
+func (c *core) lifetime() context.Context {
+	return lifetime{done: c.state.Shutdown()}
 }
 
 type domain struct {
@@ -88,6 +109,8 @@ var domains = []domain{
 	{"hosts", wireHosts},
 	{"lifecycle_run", wireLifecycleRun},
 	{"lifecycle_observe", wireLifecycleObserve},
+	{"lifecycle_poll", wireLifecyclePoll},
+	{"lifecycle_turn", wireLifecycleTurn},
 	{"lifecycle_send", wireLifecycleSend},
 	{"runners", wireRunners},
 	{"supervisor", wireSupervisor},
@@ -95,22 +118,23 @@ var domains = []domain{
 	{"share", wireShare},
 	{"preview", wirePreview},
 	{"api", wireAPI},
+	{"schedules", wireSchedules},
 	{"events", wireEvents},
 }
 
 var allowedNil = map[string]string{}
 
 var knownLoops = map[string]string{
-	"late-proof-sweep":        "W1A",
-	"stuck-turn-sweeper":      "W1A",
+	"late-proof-sweep":        "W1E",
+	"stuck-turn-sweeper":      "W1D",
 	"agy-images-collect":      "W1A",
 	"attach-sweep":            "W1A",
 	"bot-trash-gc":            "W1A",
 	"survey-watcher":          "W1A",
 	"hook-spool-scanner":      "W1C",
-	"keep-warm":               "W1B",
+	"keep-warm":               "W1E",
 	"codex-live":              "W1B",
-	"relay-watch":             "W1B",
+	"relay-watch":             "W1D",
 	"quota-codex-poller":      "W2",
 	"quota-claude-poller":     "W2",
 	"quota-grok-poller":       "W2",
@@ -148,7 +172,7 @@ var knownLoops = map[string]string{
 	"herdr-version-poller":    "W6",
 	"remote-perms-poller":     "W6",
 	"host-supervisor":         "W6",
-	"schedules-poller":        "W7",
+	"schedules-poller":        "W9",
 	"events-global":           "W8",
 	"hook-inbox-worker":       "W8",
 	"status-repair":           "W8",
@@ -228,6 +252,8 @@ func (c *core) wirings() []wiring {
 		{"hosts", c.hosts},
 		{"lcRun", c.lcRun},
 		{"lcObs", c.lcObs},
+		{"lcPoll", c.lcPoll},
+		{"lcTurn", c.lcTurn},
 		{"lcSend", c.lcSend},
 		{"run", c.run},
 		{"sup", c.sup},
@@ -235,6 +261,7 @@ func (c *core) wirings() []wiring {
 		{"share", c.share},
 		{"preview", c.preview},
 		{"api", c.api},
+		{"schedules", c.schedules},
 		{"events", c.events},
 	}
 }
