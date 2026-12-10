@@ -35,6 +35,7 @@ const kickReset = "2026-12-05T10:00:00.000Z"
 func mkPtr(m Mark) *Mark { return &m }
 
 func TestNothingHappensBeforeTheResetPlusGrace(t *testing.T) {
+	t.Parallel()
 	r := mk(t, kickReset)
 	got := StepKickstart(true, &r, nil, tm(t, "2026-12-05T09:59:59.000Z"), nil)
 	if got.Kind != StepArm || got.Mark != r {
@@ -46,6 +47,7 @@ func TestNothingHappensBeforeTheResetPlusGrace(t *testing.T) {
 }
 
 func TestTheAttemptFiresAtResetPlusFifteenSeconds(t *testing.T) {
+	t.Parallel()
 	r := mk(t, kickReset)
 	got := StepKickstart(true, &r, &r, tm(t, "2026-12-05T10:00:15.000Z"), nil)
 	if got.Kind != StepAttempt || got.Mark != r || got.Attempt != 1 {
@@ -54,6 +56,7 @@ func TestTheAttemptFiresAtResetPlusFifteenSeconds(t *testing.T) {
 }
 
 func TestAFutureReadingIsArmedNotAttempted(t *testing.T) {
+	t.Parallel()
 	r := mk(t, "2026-12-05T11:00:00.000Z")
 	if got := StepKickstart(true, &r, nil, tm(t, "2026-12-05T10:00:00.000Z"), nil); got.Kind != StepArm || got.Mark != r {
 		t.Fatalf("got %+v", got)
@@ -61,6 +64,7 @@ func TestAFutureReadingIsArmedNotAttempted(t *testing.T) {
 }
 
 func TestAPollerThatAlreadySawTheNewWindowStillFiresForTheArmedOldOne(t *testing.T) {
+	t.Parallel()
 	old := mk(t, kickReset)
 	fresh := mk(t, "2026-12-12T10:00:00.000Z")
 	got := StepKickstart(true, &fresh, &old, tm(t, "2026-12-05T10:00:20.000Z"), nil)
@@ -70,6 +74,7 @@ func TestAPollerThatAlreadySawTheNewWindowStillFiresForTheArmedOldOne(t *testing
 }
 
 func TestADoneResetPointNeverFiresAgainAndArmsTheNextWindow(t *testing.T) {
+	t.Parallel()
 	old := mk(t, kickReset)
 	done := krow(t, "done", 1, "2026-12-05T10:00:20.000Z")
 	now := tm(t, "2026-12-05T11:00:00.000Z")
@@ -83,6 +88,7 @@ func TestADoneResetPointNeverFiresAgainAndArmsTheNextWindow(t *testing.T) {
 }
 
 func TestARestartReadsTheDoneRowAndDoesNotFireAgain(t *testing.T) {
+	t.Parallel()
 	r := mk(t, kickReset)
 	done := krow(t, "done", 1, "2026-12-05T10:00:20.000Z")
 	if got := StepKickstart(true, &r, nil, tm(t, "2026-12-06T00:00:00.000Z"), done); got.Kind != StepIdle {
@@ -91,6 +97,7 @@ func TestARestartReadsTheDoneRowAndDoesNotFireAgain(t *testing.T) {
 }
 
 func TestAFailedRowIsTerminalToo(t *testing.T) {
+	t.Parallel()
 	r := mk(t, kickReset)
 	failed := krow(t, "failed", 1, "2026-12-05T10:00:20.000Z")
 	if got := StepKickstart(true, &r, &r, tm(t, "2026-12-07T00:00:00.000Z"), failed); got.Kind != StepIdle {
@@ -99,6 +106,7 @@ func TestAFailedRowIsTerminalToo(t *testing.T) {
 }
 
 func TestAPendingRowRetriesOnlyAfterTenMinutesAndAtMostThreeTimes(t *testing.T) {
+	t.Parallel()
 	r := mk(t, kickReset)
 	pending := krow(t, "pending", 1, "2026-12-05T10:00:20.000Z")
 	if got := StepKickstart(true, &r, &r, tm(t, "2026-12-05T10:09:59.000Z"), pending); got.Kind != StepIdle {
@@ -114,6 +122,7 @@ func TestAPendingRowRetriesOnlyAfterTenMinutesAndAtMostThreeTimes(t *testing.T) 
 }
 
 func TestADisabledIdentityNeverFires(t *testing.T) {
+	t.Parallel()
 	r := mk(t, kickReset)
 	if got := StepKickstart(false, &r, &r, tm(t, "2026-12-06T00:00:00.000Z"), nil); got.Kind != StepIdle {
 		t.Fatalf("got %+v", got)
@@ -121,6 +130,7 @@ func TestADisabledIdentityNeverFires(t *testing.T) {
 }
 
 func TestAReProbeThatLeavesTheResetUnchangedIsNotAReset(t *testing.T) {
+	t.Parallel()
 	old := mk(t, kickReset)
 	fresh := mk(t, "2026-12-12T10:00:00.000Z")
 	if ConfirmedReset(old, mkPtr(old)) {
@@ -135,12 +145,14 @@ func TestAReProbeThatLeavesTheResetUnchangedIsNotAReset(t *testing.T) {
 }
 
 func TestHeldPromptsReleaseInsteadOfSendingARequest(t *testing.T) {
+	t.Parallel()
 	if AfterConfirm(2) != "released" || AfterConfirm(0) != "kick" {
 		t.Fatal("held prompts must release, none must kick")
 	}
 }
 
 func TestLightestFlashPrefersLowAndIsNoneWithoutACache(t *testing.T) {
+	t.Parallel()
 	snap := map[string]any{"models": []any{
 		map[string]any{"id": "gemini-3.8-flash-medium"},
 		map[string]any{"id": "gemini-3.8-flash-low"},
@@ -158,12 +170,14 @@ func TestLightestFlashPrefersLowAndIsNoneWithoutACache(t *testing.T) {
 }
 
 func TestATaipeiResetIsShownInPlusEight(t *testing.T) {
+	t.Parallel()
 	if got := KickTaipei(tm(t, kickReset)); got != "12/05 18:00 (+8)" {
 		t.Fatalf("got %q", got)
 	}
 }
 
 func TestAnAuthFailureIsTerminalOnTheFirstAttempt(t *testing.T) {
+	t.Parallel()
 	auth, text := Miss{Kind: MissAuth}.Describe()
 	if !auth || !strings.Contains(text, "重新登入") {
 		t.Fatalf("auth=%v text=%q", auth, text)
@@ -174,6 +188,7 @@ func TestAnAuthFailureIsTerminalOnTheFirstAttempt(t *testing.T) {
 }
 
 func TestMarkOfReadsOnlyAUsableSevenDayReset(t *testing.T) {
+	t.Parallel()
 	if _, ok := MarkOf(nil); ok {
 		t.Fatal("no window is no mark")
 	}
@@ -192,6 +207,7 @@ func TestMarkOfReadsOnlyAUsableSevenDayReset(t *testing.T) {
 }
 
 func TestFirstMarkUsesOnlyTheFirstRow(t *testing.T) {
+	t.Parallel()
 	if _, ok := FirstMark(nil); ok {
 		t.Fatal("no rows is no mark")
 	}

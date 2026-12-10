@@ -7,6 +7,7 @@ import (
 )
 
 func TestEveryExportedTypeKeepsTheSentinelOutOfEverySurface(t *testing.T) {
+	t.Parallel()
 	const display = "bot ids, names, kinds, hosts and states that the API already returns; no credentials or payloads"
 	const deps = "dependency bundle passed once at construction; never logged"
 	const iface = "interface; implementations own their own redaction"
@@ -50,5 +51,22 @@ func TestEveryExportedTypeKeepsTheSentinelOutOfEverySurface(t *testing.T) {
 		redactguard.Exempt[StartupRecovery]("StartupRecovery", iface),
 		redactguard.Exempt[SupervisorLock]("SupervisorLock", iface),
 		redactguard.Exempt[Target]("Target", display),
+		redactguard.Exempt[TurnCommands]("TurnCommands", iface),
+		redactguard.Exempt[PassHerdr]("PassHerdr", iface),
+		redactguard.Exempt[PassHosts]("PassHosts", iface),
+		redactguard.Exempt[AgentCover]("AgentCover", iface),
+		redactguard.Exempt[SharedOwned]("SharedOwned", iface),
+		redactguard.Exempt[SpawnHintStore]("SpawnHintStore", iface),
+		redactguard.Exempt[PassRuns]("PassRuns", iface),
+		redactguard.Exempt[ChildRetirement]("ChildRetirement", iface),
+		redactguard.Exempt[PaneWatch]("PaneWatch", iface),
+		redactguard.Exempt[PaneSurvey]("PaneSurvey", iface),
+		redactguard.Exempt[ChildModels]("ChildModels", iface),
+		redactguard.Exempt[Deferrer]("Deferrer", iface),
+		redactguard.Exempt[BotStatus]("BotStatus", iface),
+		redactguard.Exempt[RecoveryDeps]("RecoveryDeps", deps),
+		redactguard.Exempt[HostPassDeps]("HostPassDeps", deps),
+		redactguard.Exempt[Recovery]("Recovery", runner),
+		redactguard.Exempt[HostPass]("HostPass", runner),
 	})
 }

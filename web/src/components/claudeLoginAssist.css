@@ -17,8 +17,18 @@
   color: var(--text-dim);
 }
 
+.login-assist-url-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
 .login-assist-open {
   text-decoration: none;
+}
+
+.login-assist-copy-url {
+  white-space: nowrap;
 }
 
 .login-assist-form {
@@ -55,14 +65,19 @@
 }
 
 @media (width <= 640px) {
+  .login-assist-url-actions {
+    flex: 1 0 100%;
+  }
+
   .login-assist-open,
+  .login-assist-copy-url,
   .login-assist-form .btn,
   .login-assist-code {
     min-height: 40px;
   }
 
   .login-assist-open {
-    flex: 1 0 100%;
+    flex: 1;
     display: flex;
     align-items: center;
     justify-content: center;

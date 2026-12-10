@@ -43,6 +43,7 @@ type unreadableCore struct{}
 func (unreadableCore) Read(func(db.CoreConn) error) error { return errors.New("db gone") }
 
 func TestClearingABotsLimitClearsItsOwnKeyThenPushesThenNotesTheJudge(t *testing.T) {
+	t.Parallel()
 	store, _ := testdb.ShadowStore(t, botSeed)
 	b1, _ := botsOf(t, store)
 	rec := &clearRecorder{}
@@ -57,6 +58,7 @@ func TestClearingABotsLimitClearsItsOwnKeyThenPushesThenNotesTheJudge(t *testing
 }
 
 func TestAnUnreadableBotIsNeverClearedOrPushedOrNoted(t *testing.T) {
+	t.Parallel()
 	rec := &clearRecorder{}
 	d := ClearDeps{DB: unreadableCore{}, Quotas: rec, Push: rec, Judge: rec, Ids: identitiesStub{}}
 	bot := db.Bot{ID: "b1", Kind: "codex"}
@@ -72,6 +74,7 @@ func TestAnUnreadableBotIsNeverClearedOrPushedOrNoted(t *testing.T) {
 }
 
 func TestClearIfOlderThanPushesAndNotesOnlyWhenACleanHappened(t *testing.T) {
+	t.Parallel()
 	store, _ := testdb.ShadowStore(t, botSeed)
 	b1, _ := botsOf(t, store)
 	success := time.Date(2026, 12, 9, 0, 0, 0, 0, time.UTC)

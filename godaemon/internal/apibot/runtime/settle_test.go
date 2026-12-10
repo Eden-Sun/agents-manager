@@ -81,6 +81,7 @@ func ownerOf(s CompletionStore) *CompletionOwner {
 func text(s string) *string { return &s }
 
 func TestSettleCommitsOnTheFirstTryAndPublishesTheCursor(t *testing.T) {
+	t.Parallel()
 	g := newRig(t, nil)
 	store := &scriptStore{stores: []func() (runner.Outcome, error){committedAt(7)}}
 	commit := &SessionCommit{Runtime: g.rt, BotID: "b", Identity: cursorOf().Identity}
@@ -95,6 +96,7 @@ func TestSettleCommitsOnTheFirstTryAndPublishesTheCursor(t *testing.T) {
 }
 
 func TestSettleDoesNotOverwriteANewerCursor(t *testing.T) {
+	t.Parallel()
 	g := newRig(t, nil)
 	newer := cursorOf()
 	newer.Revision = 99
@@ -110,6 +112,7 @@ func TestSettleDoesNotOverwriteANewerCursor(t *testing.T) {
 }
 
 func TestSettleRetriesATransientErrorWithoutProof(t *testing.T) {
+	t.Parallel()
 	g := newRig(t, nil)
 	store := &scriptStore{stores: []func() (runner.Outcome, error){fail(runner.ErrRetryable), fail(runner.ErrRetryable), committedAt(2)}}
 	var retries atomic.Int32
@@ -124,6 +127,7 @@ func TestSettleRetriesATransientErrorWithoutProof(t *testing.T) {
 }
 
 func TestSettleProvesAnAmbiguousCommitWithoutStoringAgain(t *testing.T) {
+	t.Parallel()
 	g := newRig(t, nil)
 	store := &scriptStore{
 		stores: []func() (runner.Outcome, error){fail(runner.ErrAmbiguous)},
@@ -138,6 +142,7 @@ func TestSettleProvesAnAmbiguousCommitWithoutStoringAgain(t *testing.T) {
 }
 
 func TestSettleRetriesOnceWhenTheProofSaysNothingWasCommitted(t *testing.T) {
+	t.Parallel()
 	g := newRig(t, nil)
 	store := &scriptStore{
 		stores: []func() (runner.Outcome, error){fail(runner.ErrAmbiguous), committedAt(3)},
@@ -149,6 +154,7 @@ func TestSettleRetriesOnceWhenTheProofSaysNothingWasCommitted(t *testing.T) {
 }
 
 func TestSettlePollsReadOnlyUntilTheProofReturns(t *testing.T) {
+	t.Parallel()
 	g := newRig(t, nil)
 	unconfirmed := func() (runner.Probe, error) { return runner.Probe{Kind: runner.ProbeUnconfirmed}, nil }
 	probeErr := func() (runner.Probe, error) { return runner.Probe{}, errors.New("db down") }
@@ -165,6 +171,7 @@ func TestSettlePollsReadOnlyUntilTheProofReturns(t *testing.T) {
 }
 
 func TestSettleFencesAStaleReceiptAndStops(t *testing.T) {
+	t.Parallel()
 	g := newRig(t, nil)
 	item := core.Pending{}
 	store := &scriptStore{
@@ -178,6 +185,7 @@ func TestSettleFencesAStaleReceiptAndStops(t *testing.T) {
 }
 
 func TestSettleStopsWhenTheOutcomeIsFenced(t *testing.T) {
+	t.Parallel()
 	g := newRig(t, nil)
 	store := &scriptStore{stores: []func() (runner.Outcome, error){func() (runner.Outcome, error) { return runner.Outcome{Fenced: true}, nil }}}
 	if got := g.rt.Settle(context.Background(), ownerOf(store), CompletionCompleted, text("hi"), nil); got != nil {
@@ -186,6 +194,7 @@ func TestSettleStopsWhenTheOutcomeIsFenced(t *testing.T) {
 }
 
 func TestSettleExitsRecoveryWhenTheOwnerIsGone(t *testing.T) {
+	t.Parallel()
 	g := newRig(t, nil)
 	pending := core.Pending{}
 	store := &scriptStore{
@@ -208,6 +217,7 @@ func TestSettleExitsRecoveryWhenTheOwnerIsGone(t *testing.T) {
 }
 
 func TestSettleKeepsRetryingWhileTheOwnerLookupFails(t *testing.T) {
+	t.Parallel()
 	g := newRig(t, nil)
 	store := &scriptStore{
 		stores:  []func() (runner.Outcome, error){fail(runner.ErrRetryable), committedAt(1)},
@@ -219,6 +229,7 @@ func TestSettleKeepsRetryingWhileTheOwnerLookupFails(t *testing.T) {
 }
 
 func TestSettleUsesAFailureReceiptWhenThereIsNoVisibleText(t *testing.T) {
+	t.Parallel()
 	g := newRig(t, nil)
 	for name, tc := range map[string]struct {
 		joined Completion
@@ -233,6 +244,7 @@ func TestSettleUsesAFailureReceiptWhenThereIsNoVisibleText(t *testing.T) {
 }
 
 func TestSettleFailsClosedOnOversizedFinalText(t *testing.T) {
+	t.Parallel()
 	g := newRig(t, nil)
 	big := string(make([]byte, core.MaxTextBytes+1))
 	store := &scriptStore{stores: []func() (runner.Outcome, error){committedAt(1)}}
@@ -242,6 +254,7 @@ func TestSettleFailsClosedOnOversizedFinalText(t *testing.T) {
 }
 
 func TestRetryDelayIsBoundedAndDoesNotOverflow(t *testing.T) {
+	t.Parallel()
 	cases := map[int]time.Duration{1: 25 * time.Millisecond, 2: 25 * time.Millisecond, 3: time.Second, 4: 2 * time.Second, 8: 30 * time.Second, 9: 30 * time.Second, 1 << 30: 30 * time.Second}
 	for failures, want := range cases {
 		if got := RetryDelayFor(failures); got != want {
@@ -251,6 +264,7 @@ func TestRetryDelayIsBoundedAndDoesNotOverflow(t *testing.T) {
 }
 
 func TestShutdownInterruptsTheBackoffWithoutAdvancingTime(t *testing.T) {
+	t.Parallel()
 	g := newRig(t, nil)
 	store := &scriptStore{}
 	o := ownerOf(store)
@@ -272,6 +286,7 @@ func TestShutdownInterruptsTheBackoffWithoutAdvancingTime(t *testing.T) {
 }
 
 func TestBackoffReleasesEveryGateSoAStopCanWin(t *testing.T) {
+	t.Parallel()
 	g := newRig(t, nil)
 	store := &scriptStore{}
 	o := ownerOf(store)
@@ -292,6 +307,7 @@ func TestBackoffReleasesEveryGateSoAStopCanWin(t *testing.T) {
 }
 
 func TestSettleHoldsTheAdmissionGateWhileStoring(t *testing.T) {
+	t.Parallel()
 	g := newRig(t, nil)
 	entered, proceed := make(chan struct{}), make(chan struct{})
 	store := &scriptStore{stores: []func() (runner.Outcome, error){func() (runner.Outcome, error) {
@@ -326,6 +342,7 @@ func (e *eventLog) EmitTurn(context.Context, string)                            
 func (e *eventLog) BotStatusChanged(context.Context, string) error               { e.add("status"); return nil }
 
 func TestOwnerOnJoinedEmitsAfterCommitAndRetainsAProofOnlyForACleanPublishedJoin(t *testing.T) {
+	t.Parallel()
 	g := newRig(t, nil)
 	events := &eventLog{}
 	text := make(chan string, 1)
@@ -344,6 +361,7 @@ func TestOwnerOnJoinedEmitsAfterCommitAndRetainsAProofOnlyForACleanPublishedJoin
 }
 
 func TestOwnerOnJoinedGivesNoProofForACancelledJoin(t *testing.T) {
+	t.Parallel()
 	g := newRig(t, nil)
 	store := &scriptStore{stores: []func() (runner.Outcome, error){committedAt(6)}}
 	o := ownerOf(store)
@@ -357,6 +375,7 @@ func TestOwnerOnJoinedGivesNoProofForACancelledJoin(t *testing.T) {
 }
 
 func TestOwnerOnJoinedGivesNoProofWhenTheCursorWasNotPublished(t *testing.T) {
+	t.Parallel()
 	g := newRig(t, nil)
 	other := cursorOf()
 	other.Revision = 50
@@ -373,6 +392,7 @@ func TestOwnerOnJoinedGivesNoProofWhenTheCursorWasNotPublished(t *testing.T) {
 }
 
 func TestPublishOnlyOnJoinedPublishesTheStoredRevisionAndNeverAfterShutdown(t *testing.T) {
+	t.Parallel()
 	g := newRig(t, nil)
 	id := core.AdapterIdentity{SessionID: "s", BotID: "b", RunID: "r", TurnID: "t", Generation: 1}
 	g.exec("INSERT INTO api_bot_sessions(id,bot_id,generation,owner_run_id,owner_turn_id,revision,checkpoint_json,created_at,updated_at,expires_at) VALUES('s','b',1,'r','t',8,'{}','2026-01-01T00:00:00.000Z','2026-01-01T00:00:00.000Z','2999-01-01T00:00:00.000Z')")

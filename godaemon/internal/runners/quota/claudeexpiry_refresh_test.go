@@ -114,6 +114,7 @@ func credBody(refreshExpiresAt int64) string {
 }
 
 func TestLocalExpiryRereadsOnlyWhenTheMtimeMovesAndPublishesTheChange(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	cred := filepath.Join(dir, ".credentials.json")
 	near := testNowMS + 12*testHourMS
@@ -157,6 +158,7 @@ func TestLocalExpiryRereadsOnlyWhenTheMtimeMovesAndPublishesTheChange(t *testing
 }
 
 func TestDetectedLoginExpiryFillsOnlyWhereTheFileHasNone(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	cred := filepath.Join(dir, ".credentials.json")
 	fileFresh := testNowMS + 30*testDayMS
@@ -177,6 +179,7 @@ func TestDetectedLoginExpiryFillsOnlyWhereTheFileHasNone(t *testing.T) {
 }
 
 func TestANonCurrentFenceReadsAndPublishesNothing(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	writeCred(t, filepath.Join(dir, ".credentials.json"), credBody(testNowMS+testHourMS), time.Unix(1_700_000_000, 0))
 	exec := &fakeExec{}
@@ -189,6 +192,7 @@ func TestANonCurrentFenceReadsAndPublishesNothing(t *testing.T) {
 }
 
 func TestARemoteReadFailureKeepsTheLastStateAndASuccessPublishes(t *testing.T) {
+	t.Parallel()
 	near := testNowMS + 12*testHourMS
 	dirs := map[string]string{"ccremote": "/home/u/.claude"}
 	exec := &fakeExec{err: errors.New("ssh down")}
@@ -212,6 +216,7 @@ func TestARemoteReadFailureKeepsTheLastStateAndASuccessPublishes(t *testing.T) {
 }
 
 func TestARemoteNonzeroExitIsAFailedReadNotAnEmptyOne(t *testing.T) {
+	t.Parallel()
 	near := testNowMS + 12*testHourMS
 	dirs := map[string]string{"ccremote": "/home/u/.claude"}
 	exec := &fakeExec{stdout: fmt.Sprintf("ccremote\t123\tSET\t%d\n", near)}
@@ -233,6 +238,7 @@ func TestARemoteNonzeroExitIsAFailedReadNotAnEmptyOne(t *testing.T) {
 }
 
 func TestRefreshIfDueWaitsForThePollInterval(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	cred := filepath.Join(dir, ".credentials.json")
 	fresh := testNowMS + 30*testDayMS

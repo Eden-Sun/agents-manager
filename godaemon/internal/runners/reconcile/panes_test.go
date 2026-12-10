@@ -342,6 +342,7 @@ func TestAPaneHostThatCannotBeReachedIsReportedAsIs(t *testing.T) {
 }
 
 func TestFactsFromFollowsTheRustRules(t *testing.T) {
+	t.Parallel()
 	big := int64(1) << 40
 	if _, ok := factsFrom(ports.HerdrPaneShell{ShellPID: &big}, "", "p"); ok {
 		t.Fatal("an out-of-range shell pid is unknown")
@@ -360,6 +361,7 @@ func TestFactsFromFollowsTheRustRules(t *testing.T) {
 }
 
 func TestAZeroOrIncompletePanesFailsClosed(t *testing.T) {
+	t.Parallel()
 	var z *Panes
 	if _, err := z.Focus(context.Background(), "p", ""); !errors.Is(err, ErrNotReady) {
 		t.Fatal(err)
