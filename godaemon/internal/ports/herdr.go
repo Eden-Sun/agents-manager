@@ -125,6 +125,11 @@ type HostAuthority interface {
 	Home(ctx context.Context, fence HostFence) (string, error)
 }
 
+const (
+	ProbeSession     SessionID = "am-quota"
+	ProbeSessionHost HostID    = "local"
+)
+
 type HerdrPort interface {
 	ModeMarker
 	Ping(ctx context.Context, fence HostFence) (HerdrPong, error)
@@ -158,6 +163,8 @@ type HerdrPort interface {
 	WorkspaceList(ctx context.Context, fence HostFence, session SessionID) ([]HerdrWorkspaceInfo, error)
 	WorkspaceGet(ctx context.Context, fence HostFence, session SessionID, workspaceID string) (*HerdrWorkspaceInfo, error)
 	WorkspaceCreate(ctx context.Context, fence HostFence, session SessionID, cwd, label string, env map[string]string) (HerdrWorkspaceInfo, HerdrPaneInfo, error)
+	WorkspaceClose(ctx context.Context, fence HostFence, session SessionID, workspaceID string) error
+	EnsureProbeSession(ctx context.Context, fence HostFence) (SessionID, error)
 
 	TabList(ctx context.Context, fence HostFence, session SessionID, workspaceID string) ([]HerdrTabInfo, error)
 	TabCreate(ctx context.Context, fence HostFence, session SessionID, workspaceID, cwd, label string, env map[string]string) (HerdrPaneInfo, error)

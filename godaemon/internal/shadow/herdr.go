@@ -517,6 +517,21 @@ func (h *ReplayHerdr) WorkspaceCreate(ctx context.Context, fence ports.HostFence
 	return ws, pane, nil
 }
 
+func (h *ReplayHerdr) WorkspaceClose(ctx context.Context, fence ports.HostFence, session ports.SessionID, workspaceID string) error {
+	_, _, err := h.recordWrite(ctx, fence, session, "workspace.close", map[string]any{"workspace_id": workspaceID})
+	return err
+}
+
+func (h *ReplayHerdr) EnsureProbeSession(ctx context.Context, fence ports.HostFence) (ports.SessionID, error) {
+	if fence.HostID != ports.ProbeSessionHost {
+		return "", ports.NewPortError(ports.PortInvalidInput, "the probe session only exists on the local host")
+	}
+	if _, _, err := h.recordWrite(ctx, fence, ports.ProbeSession, "probe_session.ensure", map[string]any{"session": ports.ProbeSession}); err != nil {
+		return "", err
+	}
+	return ports.ProbeSession, nil
+}
+
 func (h *ReplayHerdr) TabList(ctx context.Context, _ ports.HostFence, _ ports.SessionID, _ string) ([]ports.HerdrTabInfo, error) {
 	entry, err := h.popRead(ctx, "tab.list")
 	if err != nil {
