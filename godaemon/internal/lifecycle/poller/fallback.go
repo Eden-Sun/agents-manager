@@ -67,6 +67,7 @@ type FallbackDeps struct {
 	Files     ports.LocalFS
 	Rollouts  *codexrollout.Scanner
 	CodexHome func(ctx context.Context, bot db.Bot) (string, bool)
+	Echo      func(ctx context.Context, turn ports.TurnID) ([]string, error)
 }
 
 type Fallbacker struct{ d FallbackDeps }
@@ -74,6 +75,10 @@ type Fallbacker struct{ d FallbackDeps }
 func NewFallbacker(d FallbackDeps) *Fallbacker {
 	if d.Now == nil {
 		d.Now = time.Now
+	}
+	if d.Echo == nil {
+		store := d.DB
+		d.Echo = func(ctx context.Context, turn ports.TurnID) ([]string, error) { return TurnEchoTexts(ctx, store, turn) }
 	}
 	if d.Race == nil {
 		d.Race = func(string, string) {}
@@ -141,7 +146,7 @@ func (f *Fallbacker) turnUserContents(ctx context.Context, turn string) ([]strin
 }
 
 func (f *Fallbacker) echoTexts(ctx context.Context, turn string) ([]string, error) {
-	return TurnEchoTexts(ctx, f.d.DB, ports.TurnID(turn))
+	return f.d.Echo(ctx, ports.TurnID(turn))
 }
 
 func (f *Fallbacker) extract(kind, text string) string {
