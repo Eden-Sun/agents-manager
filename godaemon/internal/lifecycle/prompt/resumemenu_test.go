@@ -1,7 +1,6 @@
 package prompt
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"strings"
@@ -76,7 +75,7 @@ func newMenuEnv(t *testing.T, screenText string) *menuEnv {
 func (e *menuEnv) pendingAt(t *testing.T, at time.Duration) (bool, error) {
 	t.Helper()
 	e.clock.Set(at)
-	return e.menu.AcceptOn(context.Background(), e.run, e.client)
+	return e.menu.AcceptOn(testCtx, e.run, e.client)
 }
 
 func isPending(err error) bool { return errors.Is(err, ErrColdResumePending) }
@@ -98,6 +97,7 @@ func (e *menuEnv) alertCount(t *testing.T) int64 {
 }
 
 func TestColdResumeActualIsNotReadyAnErrorAReplyOrAHumanQuestion(t *testing.T) {
+	t.Parallel()
 	actual := actualMenu(t)
 	c, ok := tuiprompts.ColdResumeChoice(actual)
 	eq(t, ok && c == tuiprompts.ResumeResume, true)
@@ -115,6 +115,7 @@ func TestColdResumeActualIsNotReadyAnErrorAReplyOrAHumanQuestion(t *testing.T) {
 }
 
 func TestColdResumeSyntheticUnsentIsRecognizedWithoutNumberedOptions(t *testing.T) {
+	t.Parallel()
 	synthetic := syntheticMenu(t)
 	c, ok := tuiprompts.ColdResumeChoice(synthetic)
 	eq(t, ok && c == tuiprompts.ResumeNewConversation, true)
@@ -127,6 +128,7 @@ func TestColdResumeSyntheticUnsentIsRecognizedWithoutNumberedOptions(t *testing.
 }
 
 func TestColdResumeOtherResumeScreensAndIncompleteDialogsNeverAuthorizeKeys(t *testing.T) {
+	t.Parallel()
 	actual := actualMenu(t)
 	for _, s := range []string{
 		"Resume",
@@ -146,6 +148,7 @@ func TestColdResumeOtherResumeScreensAndIncompleteDialogsNeverAuthorizeKeys(t *t
 }
 
 func TestColdResumeSyntheticAllOfLimitAndWrappedWarningAreSupported(t *testing.T) {
+	t.Parallel()
 	synthetic := syntheticMenu(t)
 	all := strings.ReplaceAll(synthetic, "about 10%", "all")
 	c, ok := tuiprompts.ColdResumeChoice(all)
@@ -157,6 +160,7 @@ func TestColdResumeSyntheticAllOfLimitAndWrappedWarningAreSupported(t *testing.T
 }
 
 func TestColdResumeWarnTableWritesEachReasonOncePerRun(t *testing.T) {
+	t.Parallel()
 	g := giveUps{}
 	var t0 ports.MonoTime
 	eq(t, g.firstTime("run-a", reasonCursorNotOnResume, t0), true)
@@ -169,6 +173,7 @@ func TestColdResumeWarnTableWritesEachReasonOncePerRun(t *testing.T) {
 }
 
 func TestColdResumeWarnTableEvictsTheOldestEntryAtTheCap(t *testing.T) {
+	t.Parallel()
 	g := giveUps{}
 	at := func(i int) ports.MonoTime { return ports.MonoTime(time.Duration(i) * time.Second) }
 	for i := range giveUpCap {
@@ -186,6 +191,7 @@ func TestColdResumeWarnTableEvictsTheOldestEntryAtTheCap(t *testing.T) {
 }
 
 func TestColdResumeWarnTableEntryExpiresAfterTheTTLAndWarnsAgain(t *testing.T) {
+	t.Parallel()
 	g := giveUps{}
 	var t0 ports.MonoTime
 	eq(t, g.firstTime("run-a", reasonCursorNotOnResume, t0), true)
@@ -208,9 +214,10 @@ func itoa(i int) string {
 }
 
 func TestColdResumeStartHandlesActualMenuBeforeReady(t *testing.T) {
+	t.Parallel()
 	e := newMenuEnv(t, actualMenu(t))
 	exec(t, e.store, "UPDATE runs SET state='starting' WHERE id='r'")
-	eq(t, e.menu.AfterStart(context.Background(), "claude", "r", herdr.StatusIdle, nil), herdr.StatusIdle)
+	eq(t, e.menu.AfterStart(testCtx, "claude", "r", herdr.StatusIdle, nil), herdr.StatusIdle)
 	eq(t, e.client.keyCount(), 1)
 	eq(t, e.client.keys[0][0], "enter")
 	eq(t, len(e.client.texts), 0, "警告關閉前不能打字")
@@ -219,6 +226,7 @@ func TestColdResumeStartHandlesActualMenuBeforeReady(t *testing.T) {
 }
 
 func TestColdResumeStartDoesNotTrustTheEmptyFrameBeforeTheWarning(t *testing.T) {
+	t.Parallel()
 	e := newMenuEnv(t, idleScreen)
 	actual := actualMenu(t)
 	armed := false
@@ -228,23 +236,36 @@ func TestColdResumeStartDoesNotTrustTheEmptyFrameBeforeTheWarning(t *testing.T) 
 			e.client.setScreen(actual)
 		}
 	}
-	eq(t, e.menu.AfterStart(context.Background(), "claude", "r", herdr.StatusIdle, nil), herdr.StatusIdle)
+	eq(t, e.menu.AfterStart(testCtx, "claude", "r", herdr.StatusIdle, nil), herdr.StatusIdle)
 	eq(t, e.client.screen, idleScreen)
 	eq(t, e.client.keyCount(), 1)
 }
 
 func TestColdResumeStaleRunNeverSendsAKey(t *testing.T) {
+	t.Parallel()
 	e := newMenuEnv(t, actualMenu(t))
 	e.menu.beforeKey = func(string) { exec(t, e.store, "UPDATE runs SET state='exited' WHERE id='r'") }
-	_, err := e.menu.AcceptIfShown(context.Background(), e.run)
+	_, err := e.menu.AcceptIfShown(testCtx, e.run)
+	eq(t, err != nil, true)
+	eq(t, e.client.keyCount(), 0)
+}
+
+func TestColdResumeAgentReadFailureNeverSendsAKeyEvenWithoutAnExpectedSession(t *testing.T) {
+	t.Parallel()
+	e := newMenuEnv(t, actualMenu(t))
+	exec(t, e.store, "UPDATE runs SET native_session_id=NULL, resume_session_id=NULL WHERE id='r'")
+	e.run = fetchRun(t, e.store, "r")
+	e.client.agentErr = errors.New("agent.get refused")
+	_, err := e.menu.AcceptIfShown(testCtx, e.run)
 	eq(t, err != nil, true)
 	eq(t, e.client.keyCount(), 0)
 }
 
 func TestColdResumeStartChecksTheMenuEvenAfterSessionStartClearedTheMarker(t *testing.T) {
+	t.Parallel()
 	e := newMenuEnv(t, actualMenu(t))
 	exec(t, e.store, "UPDATE runs SET resume_outcome='verified', resume_session_id=NULL WHERE id='r'")
-	eq(t, e.menu.AfterStart(context.Background(), "claude", "r", herdr.StatusBlocked, nil), herdr.StatusIdle)
+	eq(t, e.menu.AfterStart(testCtx, "claude", "r", herdr.StatusBlocked, nil), herdr.StatusIdle)
 	eq(t, e.client.keyCount(), 1)
 	after := fetchRun(t, e.store, "r")
 	eq(t, str(after.NativeSessionID), "sess-1")
@@ -252,26 +273,29 @@ func TestColdResumeStartChecksTheMenuEvenAfterSessionStartClearedTheMarker(t *te
 }
 
 func TestColdResumeChangedHostGenerationNeverSendsAKey(t *testing.T) {
+	t.Parallel()
 	e := newMenuEnv(t, actualMenu(t))
 	e.menu.beforeKey = func(string) { e.hosts.bump() }
-	_, err := e.menu.AcceptIfShown(context.Background(), e.run)
+	_, err := e.menu.AcceptIfShown(testCtx, e.run)
 	eq(t, err != nil, true)
 	eq(t, e.client.keyCount(), 0)
 }
 
 func TestColdResumeChangedScreenNeverSendsAKey(t *testing.T) {
+	t.Parallel()
 	e := newMenuEnv(t, actualMenu(t))
 	e.menu.beforeKey = func(string) {
 		e.client.setScreen(strings.Replace(idleScreen, "\n❯\n", "\n❯ a user's draft\n", 1))
 	}
-	_, err := e.menu.AcceptIfShown(context.Background(), e.run)
+	_, err := e.menu.AcceptIfShown(testCtx, e.run)
 	eq(t, err != nil, true)
 	eq(t, e.client.keyCount(), 0)
 }
 
 func TestColdResumeAcceptsWhenHerdrReportsRevisionZero(t *testing.T) {
+	t.Parallel()
 	e := newMenuEnv(t, actualMenu(t))
-	ok, err := e.menu.AcceptIfShown(context.Background(), e.run)
+	ok, err := e.menu.AcceptIfShown(testCtx, e.run)
 	if err != nil || !ok {
 		t.Fatalf("%v %v", ok, err)
 	}
@@ -281,33 +305,37 @@ func TestColdResumeAcceptsWhenHerdrReportsRevisionZero(t *testing.T) {
 }
 
 func TestColdResumeStartAcceptsWhenHerdrReportsRevisionZero(t *testing.T) {
+	t.Parallel()
 	e := newMenuEnv(t, actualMenu(t))
-	eq(t, e.menu.AfterStart(context.Background(), "claude", "r", herdr.StatusIdle, nil), herdr.StatusIdle)
+	eq(t, e.menu.AfterStart(testCtx, "claude", "r", herdr.StatusIdle, nil), herdr.StatusIdle)
 	eq(t, e.client.keyCount(), 1)
 }
 
 func TestColdResumeRevisionZeroWithChangedTextBetweenReadsNeverSendsAKey(t *testing.T) {
+	t.Parallel()
 	actual := actualMenu(t)
 	e := newMenuEnv(t, actual)
 	e.menu.beforeKey = func(string) {
 		e.client.setScreen(strings.ReplaceAll(actual, "2h and is 1m tokens", "3h and is 1m tokens"))
 	}
-	_, err := e.menu.AcceptIfShown(context.Background(), e.run)
+	_, err := e.menu.AcceptIfShown(testCtx, e.run)
 	eq(t, err != nil, true)
 	eq(t, e.client.keyCount(), 0)
 }
 
 func TestColdResumeBlockedMenuRaceIsRetryableNotAQuestionForTheUser(t *testing.T) {
+	t.Parallel()
 	actual := actualMenu(t)
 	e := newMenuEnv(t, actual)
 	e.menu.beforeKey = func(string) { e.client.setScreen(strings.ReplaceAll(actual, "about 10%", "about 11%")) }
-	_, err := e.menu.AcceptIfShown(context.Background(), e.run)
+	_, err := e.menu.AcceptIfShown(testCtx, e.run)
 	eq(t, isPending(err), true)
 	eq(t, e.client.keyCount(), 0)
 	eq(t, len(e.client.texts), 0)
 }
 
 func TestColdResumeCursorNotOnResumeNeverSendsAKeyOrMovesTheCursor(t *testing.T) {
+	t.Parallel()
 	actual := actualMenu(t)
 	unfocused := strings.Replace(actual, "  ❯ 1. Resume", "    1. Resume", 1)
 	if unfocused == actual {
@@ -315,7 +343,7 @@ func TestColdResumeCursorNotOnResumeNeverSendsAKeyOrMovesTheCursor(t *testing.T)
 	}
 	for _, c := range []struct{ name, menu string }{{"on_new", syntheticMenu(t)}, {"unfocused", unfocused}} {
 		e := newMenuEnv(t, c.menu)
-		_, err := e.menu.AcceptIfShown(context.Background(), e.run)
+		_, err := e.menu.AcceptIfShown(testCtx, e.run)
 		eq(t, isPending(err), true, c.name)
 		eq(t, e.client.keyCount(), 0, c.name)
 		eq(t, e.client.screen, c.menu, c.name)
@@ -323,6 +351,7 @@ func TestColdResumeCursorNotOnResumeNeverSendsAKeyOrMovesTheCursor(t *testing.T)
 }
 
 func TestColdResumeAlertWaitsSixtySecondsDedupesAndOmitsScreenAndSession(t *testing.T) {
+	t.Parallel()
 	synthetic := syntheticMenu(t)
 	e := newMenuEnv(t, synthetic)
 	if _, err := e.pendingAt(t, 0); !isPending(err) {
@@ -345,6 +374,7 @@ func TestColdResumeAlertWaitsSixtySecondsDedupesAndOmitsScreenAndSession(t *test
 }
 
 func TestColdResumeAlertTimerResetsWhenMenuDisappears(t *testing.T) {
+	t.Parallel()
 	synthetic := syntheticMenu(t)
 	e := newMenuEnv(t, synthetic)
 	if _, err := e.pendingAt(t, 0); err == nil {
@@ -366,6 +396,7 @@ func TestColdResumeAlertTimerResetsWhenMenuDisappears(t *testing.T) {
 }
 
 func TestColdResumeAlertTimerResetsAfterASecondPaneReadError(t *testing.T) {
+	t.Parallel()
 	synthetic := syntheticMenu(t)
 	e := newMenuEnv(t, synthetic)
 	if _, err := e.pendingAt(t, 0); err == nil {
@@ -395,6 +426,7 @@ func TestColdResumeAlertTimerResetsAfterASecondPaneReadError(t *testing.T) {
 }
 
 func TestColdResumeAlertRestartsAfterAnObservationGap(t *testing.T) {
+	t.Parallel()
 	e := newMenuEnv(t, syntheticMenu(t))
 	if _, err := e.pendingAt(t, 0); err == nil {
 		t.Fatal("want pending")
@@ -412,6 +444,7 @@ func TestColdResumeAlertRestartsAfterAnObservationGap(t *testing.T) {
 }
 
 func TestColdResumeAlertForPatrolRoutesToResponder(t *testing.T) {
+	t.Parallel()
 	e := newMenuEnv(t, syntheticMenu(t))
 	exec(t, e.store, "INSERT INTO supervisors (id, bot_id, project_id, cwd, created_at, updated_at) VALUES ('s','b','p','/tmp','t','t')")
 	if _, err := e.pendingAt(t, 0); err == nil {
@@ -427,31 +460,35 @@ func TestColdResumeAlertForPatrolRoutesToResponder(t *testing.T) {
 }
 
 func TestColdResumeGiveUpSurvivesRepeatedWarnings(t *testing.T) {
+	t.Parallel()
 	e := newMenuEnv(t, syntheticMenu(t))
 	for range 3 {
-		_, err := e.menu.AcceptIfShown(context.Background(), e.run)
+		_, err := e.menu.AcceptIfShown(testCtx, e.run)
 		eq(t, isPending(err), true)
 	}
 	eq(t, e.client.keyCount(), 0)
 }
 
 func TestColdResumeStillShownAfterEnterGivesUpWithoutASecondKey(t *testing.T) {
+	t.Parallel()
 	e := newMenuEnv(t, actualMenu(t))
 	e.client.onEnter = nil
-	_, err := e.menu.AcceptIfShown(context.Background(), e.run)
+	_, err := e.menu.AcceptIfShown(testCtx, e.run)
 	eq(t, isPending(err), true)
 	eq(t, e.client.keyCount(), 1)
 }
 
 func TestColdResumeAcceptMarksTheRunIdleOnceTheComposerIsEmpty(t *testing.T) {
+	t.Parallel()
 	e := newMenuEnv(t, actualMenu(t))
 	exec(t, e.store, "UPDATE runs SET agent_status='blocked' WHERE id='r'")
-	ok, err := e.menu.AcceptIfShown(context.Background(), e.run)
+	ok, err := e.menu.AcceptIfShown(testCtx, e.run)
 	eq(t, ok && err == nil, true)
 	eq(t, fetchRun(t, e.store, "r").AgentStatus, "idle")
 }
 
 func TestColdResumeSQLMatchesTheRustSource(t *testing.T) {
+	t.Parallel()
 	src := rustSource(t, rustDir+"claude_resume_menu.rs")
 	requireSQL(t, src, supervisorRoleExistSQL)
 	requireSQL(t, src, coldResumeIdleSQL)
@@ -464,6 +501,7 @@ func TestColdResumeSQLMatchesTheRustSource(t *testing.T) {
 }
 
 func TestNewResumeMenuRefusesNilDeps(t *testing.T) {
+	t.Parallel()
 	_, err := NewResumeMenu(ResumeMenuDeps{})
 	eq(t, errors.Is(err, ErrMissingDeps), true)
 }
