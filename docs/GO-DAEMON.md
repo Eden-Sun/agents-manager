@@ -2132,3 +2132,9 @@ redactguard：含檔案內容或檔名的型別（`RFSFrame`、`PrivateFile`、`
 - `Kick(botID)`：要接到 `admin.KeepDeps.Kick` 與撤銷路徑。
 
 延後：SVG 照片內嵌與 `/assets/*`（`portal_remote_tests.rs` 與 `share_tests` 的下載／列表段），對照見 `reports/go-p3-2495-test-mapping.tsv`。
+
+## P3 herdr 重連復原（#2537，`internal/herdrrecovery`）
+
+- 鎖：`Deps.PassLock` 必須是 reconcile 用的那一顆 `*reconcile.Runner`（全行程只建一顆；`Runner.LockHostPass` 與 `ReconcileHost`／延後與事件觸發的 reconcile 共用同一把 host pass 鎖，對齊 Rust `reconcile::host_pass_lock`），不得另做一張鎖表。`passlock_test.go` 有編譯期斷言與「復原與 reconcile 互相排隊」測試。
+- 不重入：`LockHostPass` 回傳帶標記的 ctx，`Recover` 用它呼叫 `Restarter`；`Restarter` 的實作若在這個 ctx 上再拿同一把鎖，`hostLock` 回 `reconcile.ErrHostPassReentry`（記為該顆 failed），不會死鎖。Restarter 的正式實作不應再取這把鎖。
+- fence：`Deps.Authority.IsCurrent(fence)` 在開頭、backoff 之後、每次重啟之前各查一次。開頭不是現行（或查詢失敗）回 nil、不取鎖；backoff 之後回 report、`skipped=host_fence_stale`（不算一次嘗試）；重啟途中則停止其餘重啟，已接回的照列，`skipped=host_fence_stale`。

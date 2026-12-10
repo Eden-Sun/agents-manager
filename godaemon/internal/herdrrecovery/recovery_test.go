@@ -58,15 +58,15 @@ type fakeLock struct {
 	err    error
 }
 
-func (l *fakeLock) LockHostPass(_ context.Context, host string) (func(), error) {
+func (l *fakeLock) LockHostPass(ctx context.Context, host string) (context.Context, func(), error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if l.err != nil {
-		return nil, l.err
+		return nil, nil, l.err
 	}
 	l.hosts = append(l.hosts, host)
 	l.held = true
-	return func() {
+	return ctx, func() {
 		l.mu.Lock()
 		l.held = false
 		l.unlock++
@@ -76,6 +76,7 @@ func (l *fakeLock) LockHostPass(_ context.Context, host string) (func(), error) 
 
 type fakeRestarter struct {
 	bots     []string
+	before   func(bot string)
 	fail     map[string]error
 	lockHeld func() bool
 	unlocked bool
@@ -83,6 +84,9 @@ type fakeRestarter struct {
 
 func (r *fakeRestarter) RestartBotResumeNative(_ context.Context, bot ports.BotID) (ports.RunID, error) {
 	r.bots = append(r.bots, bot)
+	if r.before != nil {
+		r.before(bot)
+	}
 	if r.lockHeld != nil && !r.lockHeld() {
 		r.unlocked = true
 	}
@@ -98,6 +102,7 @@ type fixture struct {
 	store   *db.CoreStore
 	raw     *sql.DB
 	herdr   *portstest.FakeHerdrPort
+	auth    *portstest.FakeHostAuthority
 	clock   *fakeClock
 	maint   *fakeMaintenance
 	lock    *fakeLock
@@ -140,6 +145,7 @@ func newFixture(t *testing.T) *fixture {
 		store:   store,
 		raw:     raw,
 		herdr:   portstest.NewFakeHerdrPort(portstest.NewCallLog()),
+		auth:    portstest.NewFakeHostAuthority(portstest.NewCallLog()),
 		clock:   &fakeClock{FakeClock: portstest.NewFakeClock(1791115200000)},
 		maint:   &fakeMaintenance{},
 		lock:    &fakeLock{},
@@ -151,9 +157,10 @@ func newFixture(t *testing.T) *fixture {
 		defer f.lock.mu.Unlock()
 		return f.lock.held
 	}
+	f.auth.SetLive(LocalHost, fence.Generation)
 	f.rx = f.bus.Subscribe()
 	t.Cleanup(f.rx.Close)
-	f.s = New(Deps{Store: store, Herdr: f.herdr, Maintenance: f.maint, PassLock: f.lock, Restarter: f.restart, Clock: f.clock, Events: f.bus})
+	f.s = New(Deps{Store: store, Herdr: f.herdr, Authority: f.auth, Maintenance: f.maint, PassLock: f.lock, Restarter: f.restart, Clock: f.clock, Events: f.bus})
 	f.exec("INSERT INTO projects (id,path,label,created_at) VALUES ('p','/tmp/p','Demo Project','2026-10-04T00:00:00.000Z')")
 	return f
 }

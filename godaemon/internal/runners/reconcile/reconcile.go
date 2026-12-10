@@ -134,7 +134,28 @@ func (r *Runner) AutostartStatus(host string) AutostartStatus {
 	return r.autostart[host]
 }
 
+type hostPassKey struct {
+	runner *Runner
+	host   string
+}
+
+var ErrHostPassReentry = errors.New("reconcile: this context already holds the host pass lock")
+
+func (r *Runner) LockHostPass(ctx context.Context, host string) (context.Context, func(), error) {
+	if !r.ready() {
+		return nil, nil, ErrNotReady
+	}
+	unlock, err := r.hostLock(ctx, host)
+	if err != nil {
+		return nil, nil, err
+	}
+	return context.WithValue(ctx, hostPassKey{r, host}, true), unlock, nil
+}
+
 func (r *Runner) hostLock(ctx context.Context, host string) (func(), error) {
+	if ctx.Value(hostPassKey{r, host}) != nil {
+		return nil, ErrHostPassReentry
+	}
 	r.locksMu.Lock()
 	ch, ok := r.locks[host]
 	if !ok {

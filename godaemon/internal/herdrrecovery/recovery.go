@@ -34,6 +34,7 @@ const (
 	SkipMaintenanceStarted = "maintenance_started_during_backoff"
 	SkipNoTopLevelRuns     = "no_top_level_runs_remain"
 	SkipPanesStillHosted   = "active_run_panes_still_host_agents"
+	SkipFenceStale         = "host_fence_stale"
 	skipRunsUnavailable    = "active_runs_unavailable:"
 	skipPaneListFailed     = "pane_list_failed:"
 )
@@ -108,7 +109,7 @@ type Maintenance interface {
 }
 
 type PassLock interface {
-	LockHostPass(ctx context.Context, host string) (unlock func(), err error)
+	LockHostPass(ctx context.Context, host string) (held context.Context, unlock func(), err error)
 }
 
 type Restarter interface {
@@ -122,6 +123,7 @@ type Emitter interface {
 type Deps struct {
 	Store       *db.CoreStore
 	Herdr       ports.HerdrPort
+	Authority   ports.HostAuthority
 	Maintenance Maintenance
 	PassLock    PassLock
 	Restarter   Restarter
@@ -194,11 +196,14 @@ func describe(names []string) string {
 }
 
 func (s *Service) Recover(ctx context.Context, fence ports.HostFence, session ports.SessionID, guard *Guard) *Report {
+	if !s.fenceCurrent(ctx, fence) {
+		return nil
+	}
 	if s.maintenanceOwnsReconnect(ctx) {
 		slog.Info("herdr recovery skipped: a herdr update or maintenance window owns this reconnect")
 		return nil
 	}
-	unlock, err := s.d.PassLock.LockHostPass(ctx, LocalHost)
+	held, unlock, err := s.d.PassLock.LockHostPass(ctx, LocalHost)
 	if err != nil {
 		slog.Warn("herdr recovery could not take the host pass lock", "error", err)
 		return nil
@@ -237,6 +242,10 @@ func (s *Service) Recover(ctx context.Context, fence ports.HostFence, session po
 		return nil
 	}
 
+	if !s.fenceCurrent(ctx, fence) {
+		report.Skipped = skip(SkipFenceStale)
+		return report
+	}
 	if s.maintenanceOwnsReconnect(ctx) {
 		report.Skipped = skip(SkipMaintenanceStarted)
 		return report
@@ -264,7 +273,11 @@ func (s *Service) Recover(ctx context.Context, fence ports.HostFence, session po
 	guard.record(s.d.Clock.MonoNow())
 	slog.Warn("herdr server restarted unexpectedly; reattaching top-level bots", "bots", len(plan.Resume), "children", len(report.ChildrenLost), "delay_secs", int64(delay/time.Second))
 	for _, bot := range plan.Resume {
-		runID, err := s.d.Restarter.RestartBotResumeNative(ctx, bot.BotID)
+		if !s.fenceCurrent(ctx, fence) {
+			report.Skipped = skip(SkipFenceStale)
+			break
+		}
+		runID, err := s.d.Restarter.RestartBotResumeNative(held, bot.BotID)
 		if err != nil {
 			report.Failed = append(report.Failed, Failed{BotID: bot.BotID, Name: bot.Name, Error: err.Error()})
 			continue
@@ -330,6 +343,18 @@ func (s *Service) allRunPanesAreUnoccupied(ctx context.Context, fence ports.Host
 		}
 	}
 	return true, nil
+}
+
+func (s *Service) fenceCurrent(ctx context.Context, fence ports.HostFence) bool {
+	current, err := s.d.Authority.IsCurrent(ctx, fence)
+	if err != nil {
+		slog.Warn("herdr recovery stopped: could not check the host fence", "error", err)
+		return false
+	}
+	if !current {
+		slog.Info("herdr recovery stopped: the host fence is no longer current", "generation", fence.Generation)
+	}
+	return current
 }
 
 func (s *Service) maintenanceOwnsReconnect(ctx context.Context) bool {
