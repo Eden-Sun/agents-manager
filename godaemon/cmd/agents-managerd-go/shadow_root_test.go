@@ -3,10 +3,12 @@ package main
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"errors"
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -241,5 +243,70 @@ func TestBuildCoreRefusesAShadowDBWithAnUnmergedWAL(t *testing.T) {
 	if c, err := buildCore(opts); err == nil {
 		c.shutdown(nil)
 		t.Fatal("a shadow db with an unmerged -wal must be refused instead of copied without it")
+	}
+}
+
+func TestBuildCoreRefusesASymlinkSourceWhoseRealNameHasTheWAL(t *testing.T) {
+	opts := shadowOptions(t)
+	real := filepath.Join(filepath.Dir(opts.shadowDB), "real.sqlite3")
+	if err := os.Rename(opts.shadowDB, real); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("real.sqlite3", opts.shadowDB); err != nil {
+		t.Fatal(err)
+	}
+	if c, err := buildCore(opts); err == nil {
+		c.shutdown(nil)
+		t.Fatal("a symlink source must be refused: its -wal sits beside the real name, not the alias")
+	}
+	assertNoPrivateCopies(t, filepath.Dir(real))
+}
+
+func TestBuildCoreRefusesASourceWithCommittedRowsStillInTheWAL(t *testing.T) {
+	opts := shadowOptions(t)
+	w, err := sql.Open("sqlite", "file:"+opts.shadowDB+"?_pragma=journal_mode(WAL)&_pragma=wal_autocheckpoint(0)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer w.Close()
+	w.SetMaxOpenConns(1)
+	if _, err := w.Exec("CREATE TABLE wal_probe(x); INSERT INTO wal_probe VALUES (1)"); err != nil {
+		t.Fatal(err)
+	}
+	if st, err := os.Stat(opts.shadowDB + "-wal"); err != nil || st.Size() == 0 {
+		t.Fatalf("fixture must leave committed rows in the -wal: %v %v", st, err)
+	}
+	if c, err := buildCore(opts); err == nil {
+		c.shutdown(nil)
+		t.Fatal("a source with committed rows in its -wal must be refused instead of copied without them")
+	}
+	assertNoPrivateCopies(t, filepath.Dir(opts.shadowDB))
+}
+
+func TestBuildCoreRemovesThePrivateCopyWhenWiringOrValidationFails(t *testing.T) {
+	saved := domains
+	t.Cleanup(func() { domains = saved })
+	for name, bad := range map[string]func(*core) error{
+		"wire":     func(*core) error { return errors.New("boom") },
+		"validate": func(c *core) error { c.rt.LocalFS = nil; return nil },
+	} {
+		domains = append(slices.Clone(saved), domain{"broken", bad})
+		opts := shadowOptions(t)
+		if c, err := buildCore(opts); err == nil {
+			c.shutdown(nil)
+			t.Fatalf("%s failure must fail buildCore", name)
+		}
+		assertNoPrivateCopies(t, filepath.Dir(opts.shadowDB))
+	}
+}
+
+func assertNoPrivateCopies(t *testing.T, root string) {
+	t.Helper()
+	left, err := filepath.Glob(filepath.Join(root, ".agm-core-*"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(left) > 0 {
+		t.Errorf("a failed buildCore must remove its private copy, found %v", left)
 	}
 }

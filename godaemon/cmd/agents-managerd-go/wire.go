@@ -218,11 +218,15 @@ func buildCore(opts options) (*core, error) {
 		dir.Close()
 		return nil, err
 	}
-	store, err := db.NewCoreStore(conn)
-	if err != nil {
+	fail := func(err error) (*core, error) {
 		conn.Close()
+		_ = dir.RemoveAll(work)
 		dir.Close()
 		return nil, err
+	}
+	store, err := db.NewCoreStore(conn)
+	if err != nil {
+		return fail(err)
 	}
 	state := opts.state
 	if state == nil {
@@ -250,15 +254,11 @@ func buildCore(opts options) (*core, error) {
 	c.rt = newRuntimeSet(c)
 	for _, d := range domains {
 		if err := d.wire(c); err != nil {
-			conn.Close()
-			dir.Close()
-			return nil, fmt.Errorf("wire %s: %w", d.name, err)
+			return fail(fmt.Errorf("wire %s: %w", d.name, err))
 		}
 	}
 	if err := c.validate(); err != nil {
-		conn.Close()
-		dir.Close()
-		return nil, err
+		return fail(err)
 	}
 	return c, nil
 }
@@ -287,6 +287,13 @@ func shadowRootOf(shadowDB, liveDataDir string) (string, error) {
 
 func copyShadowDB(dir *os.Root, shadowDB string) (string, error) {
 	base := filepath.Base(shadowDB)
+	link, err := dir.Lstat(base)
+	if err != nil {
+		return "", fmt.Errorf("shadow 資料庫必須經專用根 %s 開得到：%w", dir.Name(), err)
+	}
+	if link.Mode()&fs.ModeSymlink != 0 {
+		return "", fmt.Errorf("shadow 資料庫不得是符號連結，請直接給已 checkpoint 的離線快照：%s", shadowDB)
+	}
 	src, err := dir.OpenFile(base, os.O_RDONLY|syscall.O_NONBLOCK, 0)
 	if err != nil {
 		return "", fmt.Errorf("shadow 資料庫必須經專用根 %s 開得到：%w", dir.Name(), err)
@@ -296,7 +303,7 @@ func copyShadowDB(dir *os.Root, shadowDB string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if !st.Mode().IsRegular() || db.NlinkFile(src, st) != 1 {
+	if !st.Mode().IsRegular() || !os.SameFile(link, st) || db.NlinkFile(src, st) != 1 {
 		return "", fmt.Errorf("shadow 資料庫 %s 不是專用根 %s 內唯一硬連結的一般檔案", shadowDB, dir.Name())
 	}
 	for _, suffix := range []string{"-wal", "-journal"} {
