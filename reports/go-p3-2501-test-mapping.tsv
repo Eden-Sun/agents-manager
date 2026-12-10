@@ -7,3 +7,22 @@ crates/am-base/src/bot_input.rs	tests::labels_and_paths_are_shaped_before_they_r
 (go-only)		TestCheckIsDirRefusesFilesAndMissingPaths	added	check_is_dir 錯誤字串
 daemon/src/role_policy.rs	tests::role_values_are_checked_and_unknown_fields_refused	TestRoleValuesAreCheckedAndUnknownFieldsRefused	ported	field="" 的 message 是 serdejson 錯誤字串，與 serde 不同（只比 reason／field）
 daemon/src/role_policy.rs	tests::bot_override_uses_the_kind_window_and_ttl	TestBotOverrideUsesTheKindWindowAndTTL	ported	
+daemon/src/api/project_tests.rs	patch_renames_the_project_and_rejects_a_blank_label	TestPatchRenamesTheProjectAndRejectsABlankLabel	partial	config／DB 投影由 ConfigWriter.PatchProject（地基單）負責；這裡驗 trim、400、404
+daemon/src/api/project_tests.rs	patch_hands_a_project_off_and_takes_it_back	TestPatchHandsAProjectOffAndAnHTTPNullLeavesItAlone	partial	Rust 測試直接傳 Some(Value::Null)；經 HTTP 時 serde 把 null 讀成 None（Option<Value>），收回不會發生——Go 照 HTTP 行為（Rust 缺陷，已回報）
+daemon/src/api/project_tests.rs	the_shared_session_flag_is_listed_live_and_kept_when_a_host_update_omits_it		n/a	hosts 路由，不在本單
+daemon/src/api/project_tests.rs	a_host_update_that_omits_optional_fields_keeps_the_stored_values		n/a	hosts 路由，不在本單
+daemon/src/api/project_tests.rs	a_non_delete_mutation_the_bulk_guard_would_reject_leaves_the_file_and_the_db_untouched	TestADuplicateProjectAndAProjectionRefusalAreConflicts	partial	閘門本身在地基單（ProjectionRefused）；這裡驗 409 projection_refused 形狀
+daemon/src/api/project_relocate_tests.rs	the_user_relocates_config_and_db_together	TestARelocationWhoseDBRewriteFailsPutsTheOldPathBack	partial	改寫本身在 Relocator／ConfigWriter；這裡驗失敗回滾、鎖釋放、回應 path 讀 DB
+daemon/src/api/project_relocate_tests.rs	only_the_user_or_a_fleet_operator_may_relocate	TestARelocationWhoseDBRewriteFailsPutsTheOldPathBack	partial	授權在 Relocator.Authorize
+daemon/src/api/project_relocate_tests.rs	a_running_bot_a_taken_path_or_a_missing_dir_refuses		pending	Relocator.Prepare 實作（地基／接線單）
+daemon/src/api/project_relocate_tests.rs	a_soft_deleted_bot_moves_with_the_project		pending	Relocator.RewriteDB 實作
+daemon/src/api/project_relocate_tests.rs	a_symlinked_target_is_stored_canonical		pending	Relocator.Prepare 實作
+daemon/src/api/per_principal_auth_tests.rs	project_relocate_route_admits_a_fleet_operator_for_path_only	TestOnlyTheUserSetsModeManagerPolicyDeputyOrDispatch	partial	fleet operator 路徑閘在 auth（已移植）；path-only 的 user_only 在 handler
+(go-only)		TestStateIsTheUsersSnapshotOrTheCallersOwnView	added	get_state 三種 principal
+(go-only)		TestCreatingAProjectCanonicalizesTheLocalPathAndDerivesTheLabel	added	
+(go-only)		TestCreatingAProjectRefusesBadInputBeforeWriting	added	canonical_path 錯誤字串對齊 anyhow context
+(go-only)		TestRolePolicyIsValidatedPerRole	added	
+(go-only)		TestDeputyIsParsedValidatedAndClearable	added	deputy 用 UseNumber 解（relay.ParsePatch 要求）
+(go-only)		TestModeChangesWithdrawSpecialistsAndReportRunningBots	added	needs_restart
+(go-only)		TestAPlainBotIsRefusedOnProjectWrites	added	bot_scope_matrix：POST /api/projects UserOnly、PATCH /api/projects/{id} UserOrAgm
+(go-only)		TestTheUserReachesTheGoHandlersAndAnUnconfiguredRuntimeForwards	added	未 Configure 轉 Rust
