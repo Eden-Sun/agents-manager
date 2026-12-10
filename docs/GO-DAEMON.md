@@ -2458,3 +2458,12 @@ redactguard：含檔案內容或檔名的型別（`RFSFrame`、`PrivateFile`、`
 - W1E（#2530）拆走 keepwarm／TurnControl／TurnCloseServices／lateproof 之後的分工：`Env.Late`、`Env.KeepWarm` 可由 turn 領域提供同一顆實例（沒給才自建）；prompt 另有鎖內版本 `Orchestrator.PromptExpectRunLocked`、`Slash.CompactLocked`（呼叫端已握 bot 鎖，不重入）給 W1E 的 keepwarm 用。
 - `cmd/agents-managerd-go/wire_lifecycle_send.go`：`c.lcSend.send`（`*sendwire.Wiring`）、`c.lcSend.late`、`c.lcSend.keepWarm`、`c.lcSend.peers`（`sendwire.Ext`，別的領域在自己的 wire 函式裡指派掛點，呼叫當下才讀）。備好 events 輸入的轉接 `sendNudge`（`Nudger.Poke`）與 `sendQueueFlush`（`ScheduleFlushQueued`；`DeferredLive` 目前是空的，Go 還沒有 deferred live 的移植），指派到 `c.events.in.Nudge`／`Queue` 等 W8（#2526）的 events 接線進 main 再接；登記復原步驟 115 `queue rearm_retries`。本領域不登記背景迴圈：`keep-warm` 歸 W1E，`codex-live` 在 Go 還沒有迴圈本體。`DraftSubmitter`（`submit_draft`）也在 `Wiring.DraftSubmit`。
 - 對照表 `reports/go-p3-2519-test-mapping.tsv`。
+
+### lifecycle run 接線層（go-p3 W1A，#2518，`internal/lifecycle/runwire`）
+
+- `Base` 放共用相依（RuntimeSet、shadow `CoreStore`、`hostauth.Manager`、`intents.Holds`／`Store`、事件匯流排）；`Peers` 是別領域服務的延遲繫結（func 欄位，nil＝未接線）。adapter 一律 `struct{ B *Base }`，呼叫時才取 peer。
+- `Build(life, base, opts)` 只建構：messages、stop（含 `Purger`）、start、poller、stuckturns、judge、live（`Runtime`／`Relay`）、spoolreplay 與 setup／lcaux 的 Deps；不起 goroutine、不連外、不寫 DB。`Run.Loops()` 回七個具名迴圈，`Run.Recover()` 回復原步驟（40 judge settle_interrupted、140 purge_deleted_bot_dirs），由 cmd 的 `wire_lifecycle_run.go` 登記。
+- 未接線回 `ErrNotWired`、Go 尚未移植回 `ErrNotPorted`，都不回成功；沒移植的遠端 kill guard 腳本是 `exit 2`。
+- start 與 stop 共用同一顆 `intents.Holds`；主機 fence 一律來自 `hostauth.Manager`，換代後舊 fence 的 `RunIfCurrent`／`ExecIfCurrent` 不執行。
+- spool 的遠端 root 只用 `hosts.RemoteRootFor`，`SpoolExec` 把輸出上限設成 256 MiB；relay 的 `ScreensFor` 讀 80 行 visible styled 快照，pane 或來源不符就拒絕。
+- 對照表：`reports/go-p3-2518-test-mapping.tsv`。
