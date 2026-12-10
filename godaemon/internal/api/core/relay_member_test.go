@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -136,14 +137,20 @@ func TestAStartThatOutlivesTheWaitIsATimeoutAndTheRunEndingIsAFailure(t *testing
 	e, rt := memberEnv(t, "manager", true)
 	defer func(w, p time.Duration) { memberWait, memberPoll = w, p }(memberWait, memberPoll)
 	memberWait, memberPoll = 80*time.Millisecond, 10*time.Millisecond
+	var once sync.Once
+	started := make(chan struct{})
 	e.f.start = func(bot string) error {
-		e.exec(t, "INSERT INTO runs (id, bot_id, state, agent_status, pane_id, agent_name, started_at) VALUES ('rs', ?, 'starting', 'unknown', 'ps', 'as', 't')", bot)
+		once.Do(func() {
+			e.exec(t, "INSERT INTO runs (id, bot_id, state, agent_status, pane_id, agent_name, started_at) VALUES ('rs', ?, 'starting', 'unknown', 'ps', 'as', 't')", bot)
+			close(started)
+		})
 		return nil
 	}
 	lc := lcOf(t, ensureRelayMemberReady(context.Background(), rt, "mgr", "wk"))
 	if lc.Kind != ports.LcUnavailable || lc.Body["error"] != "member_start_timeout" || lc.Body["message"] != "start-worker 自動啟動等待就緒逾時；啟動可能仍在進行" {
 		t.Fatalf("%+v", lc)
 	}
+	<-started
 	e.exec(t, "UPDATE runs SET state='stopped', ended_at='t' WHERE id='rs'")
 	e.exec(t, "INSERT INTO runs (id, bot_id, state, agent_status, pane_id, agent_name, started_at) VALUES ('rs2', 'wk', 'starting', 'unknown', 'ps2', 'as2', 't')")
 	go func() {
