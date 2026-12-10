@@ -205,7 +205,7 @@ func TestPeersAreReachedOnlyAfterTheyAreFilledIn(t *testing.T) {
 	}
 	e.w.messages.EmitTurn(ctx, "t1")
 	pollRelayHooks{c: e.c, w: e.w}.MarkRunExited(ctx, "r", "pane gone")
-	pollHousekeeping{e.w}.RevokeAllOrphanedQueuedTurns(ctx)
+	pollHousekeeping{c: e.c, w: e.w}.RevokeAllOrphanedQueuedTurns(ctx)
 	if strings.Join(q.flushed, ",") != "b" || strings.Join(q.exited, ",") != "r:pane gone" || q.revoked != 1 {
 		t.Fatalf("queue peer calls: flushed=%v exited=%v revoked=%d", q.flushed, q.exited, q.revoked)
 	}

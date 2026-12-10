@@ -444,3 +444,82 @@ func TestAlertRemoteAdoptedChildUsesProjectHostAndSkipsHandedOffAndDeadParent(t 
 		t.Fatalf("held crop failed: %q (ok=%v)", cropped, ok)
 	}
 }
+
+func TestThePeriodicSweepTellsTheParentAboutAChildWhoseBlockedEdgeWasMissed(t *testing.T) {
+	ctx := context.Background()
+	store := openTestCoreStore(t, "")
+	seedProjectBotConv(t, store, "p1", "/tmp/p1", "parent", "parent", "claude", "user", nil, nil)
+	seedProjectBotConv(t, store, "p1", "/tmp/p1", "child", "parent-c1", "claude", "child", strPtr("parent"), nil)
+	if err := store.Write(ctx, func(q db.CoreConn) error {
+		pr := db.NewRun("r-parent", "parent", "running", "2026-10-02T09:00:00.000Z")
+		pr.PaneID = strPtr("p-parent")
+		if err := db.Insert(ctx, q, &pr); err != nil {
+			return err
+		}
+		cr := db.NewRun("r-child", "child", "running", "2026-10-02T09:00:00.000Z")
+		cr.AgentStatus = "blocked"
+		cr.PaneID = strPtr("p-child")
+		return db.Insert(ctx, q, &cr)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	herdrPort := portstest.NewFakeHerdrPort(nil)
+	for range 4 {
+		herdrPort.EnqueueScreen("p-child", ports.HerdrPaneRead{Text: "Do you want to proceed?\n1. Yes"})
+	}
+	hostRun := portstest.NewFakeHostRuntime(nil)
+	hostRun.SetFence("local", ports.HostFence{HostID: "local", Generation: 1})
+	hostRun.SetRunSession("r-child", "am")
+	delivery := &queueingDelivery{store: store}
+	deps := AlertDeps{Store: store, State: NewAlertState(), Clock: portstest.NewFakeClock(time.Date(2026, 10, 2, 10, 0, 0, 0, time.UTC).UnixMilli()),
+		Herdr: herdrPort, HostRun: hostRun, Delivery: delivery}
+	inline := func(_ string, fn func(context.Context)) { fn(ctx) }
+	sweep := func() int { return SweepChildAlerts(ctx, deps, inline, nil) }
+
+	release := deps.State.StartWorking("child")
+	if n := sweep(); n != 0 {
+		t.Fatalf("那一條邊的通知工作還在跑：不再開一個, got %d", n)
+	}
+	release()
+	if n := sweep(); n != 1 {
+		t.Fatalf("sweep started %d", n)
+	}
+	if len(delivery.calls) != 1 {
+		t.Fatalf("parent 最終收到一次, got %d", len(delivery.calls))
+	}
+	if deps.State.IsWorking("child") {
+		t.Fatal("the sweep's working mark is released when it finishes")
+	}
+	sweep()
+	if len(delivery.calls) != 1 {
+		t.Fatalf("同一次 blocked 再掃不重送, got %d", len(delivery.calls))
+	}
+	if err := store.Write(ctx, func(q db.CoreConn) error {
+		_, err := q.ExecContext(ctx, "UPDATE runs SET agent_status='idle' WHERE bot_id='child'")
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	deps.State.Forget("child")
+	if n := sweep(); n != 0 {
+		t.Fatalf("已經不 blocked 的不補, got %d", n)
+	}
+	if len(delivery.calls) != 1 {
+		t.Fatal("不補送舊問題")
+	}
+}
+
+type queueingDelivery struct {
+	store *db.CoreStore
+	calls []string
+}
+
+func (d *queueingDelivery) PromptRelayedQueueable(ctx context.Context, botID, text, crid string, _ *string, _ string) (ports.PromptOut, error) {
+	d.calls = append(d.calls, crid)
+	err := d.store.Write(ctx, func(q db.CoreConn) error {
+		_, err := q.ExecContext(ctx, "INSERT INTO turns (id, conversation_id, origin, status, delivery, prompt_text, client_request_id, created_at) VALUES (?,?,'external','queued','pending',?,?,?)",
+			db.NewULID(), "conv-"+botID, text, crid, db.Now())
+		return err
+	})
+	return ports.PromptOut{Delivery: "queued"}, err
+}
