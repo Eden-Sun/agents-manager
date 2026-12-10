@@ -1988,3 +1988,10 @@ Rust `daemon/src/lifecycle_tests/hookrecv/` 共 80 條：已轉譯 62、近似 7
   - `Lease` middleware：經 loopback 進來但 Host 是對外名稱的請求，關閉時取消其 context 並讓讀寫立即逾時；沒開就回 403 `external_access_disabled`。`State()` 給 `access.Options.ExternalState`。
   - 接線條件：`Lease` 要包在管理埠 handler 最外層（`access.Guard` 之後）；WebSocket／串流 handler 要看 request context 才會在關閉時斷線；`Start` 的預覽埠由組裝端從設定算出（`preview.proxy_port`，Go `config.Config` 尚未有此欄）；`InitializeConfig` 在啟動時先跑、結果傳給 `New`／`Start`。
   - 已知差異：錯誤訊息裡 OS 的字樣不同（Go `listen tcp …: bind: address already in use`，Rust `Address already in use (os error 98)`）；介面「運作中」以 `FlagUp&&FlagRunning` 判斷（Rust `is_oper_up`）；轉送位址（`client_peer`／`guarded_peer`）不移植，Go 是 gateway 端。
+- `internal/runners/shellidentity`（`daemon/src/shell_identity_delete.rs`）：刪除一個由 shell 啟動檔直接宣告的 Claude `ccN` alias。`*shellidentity.Service` 就是 `cclass.ShellIdentityDeleter`。
+  - 流程同 Rust：identity 獨占圍籬→取主機圍籬並在 `RunIfCurrent` 內執行→確認來源是 shell（config 同名優先）→引用檢查（bot／執行中 run／supervisor／supervisor_role，SQL 逐字）→worker `snapshot`→login shell probe→嚴格解析出唯一候選→`prepare`（回覆遺失改 `verify_backup`）→`commit`→寫後 probe→再查引用→同一世代才從工具快取移除並發 `HostChanged`。commit 之後任何一步失敗都做條件式還原，回覆帶 `backup_path`／`restored`。
+  - 主機端 worker 是 `worker.py`（`go:embed`，守門測試與 Rust `HOST_WORKER` 逐字比對）。指令一律 `hosts.SHQuote` 組裝：遠端 `python3 -c '<worker>'`、請求走 stdin；本機多帶 `HOME=… SHELL=…`。worker 逾時 20 秒、probe 8 秒（`ports.WithExecBudget`＋context）。
+  - 接線條件：`Hosts`＝`hostauth.Manager`、`Exec`＝`ports.HostExecPort`、`Identities`＝`shellidentity.CacheIdentities{tools.Cache, HostAuthority, config identities}`；`Fence`（Rust `identity_fence::exclusive`）Go 尚無共用實作，要與登入／啟動路徑的 admit 用同一把；`HostChanged` 接 host 事件。同主機鎖已在 `api/cclass` 的路由。
+  - 已知差異：備份檔名的亂數來源是 `crypto/rand`（Rust 是 ULID），一樣取 SHA-256 前 32 碼。
+- `cclass.DueRestarter` 的本體是 `reconcile.Bulk.RestartOneWhenDue`（`cclass.BulkDue` 轉接），不另寫一份。
+- `cclass.Promoter` 尚無實作：`daemon/src/promote.rs` 依賴的 `trusted_open`（`create_private_bound_dirs`／`create_new_file_in`／`link_in`／`rename_in`／`remove_tree_in`）、`lifecycle::transcript_stage`、`delete_intents`、`promote_intents`、`child_retire`、`proc_env` 與 identity fence 在 Go 都還沒有，路由維持回 `not_wired`。
