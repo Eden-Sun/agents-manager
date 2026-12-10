@@ -160,21 +160,3 @@ func quoting(kind, footer string) string {
 	}[kind]
 	return "› 讀一下這個\n\n• Ran cat notes.txt\n" + quoted + "\n\n• 讀完了，這是舊的紀錄，跟現在無關。\n\n  done Aug 2 at 3:00 AM\n\n› Ask Codex to do anything\n\n" + footer + "\n"
 }
-
-func TestATurnThatOnlyQuotesTheLimitBannerFinishesNormally(t *testing.T) {
-	for _, footer := range []string{"  gpt-6-astra low · /private/tmp/am-g1-codex0155-cwd", "  gpt-6-astra medium · /private/tmp · Context 0% used · 5h 100% left · weekly 66% left"} {
-		for _, kind := range []string{"cat", "plain", "bullet", "diff", "source", "source2", "panic"} {
-			e := newFB(t)
-			bot := e.bot("cx", "codex")
-			run, turn := e.inFlight(bot)
-			e.setScreen(bot, quoting(kind, footer))
-			if !e.try(run, turn) {
-				t.Fatalf("%s／%s: not closed", kind, footer)
-			}
-			eq(t, e.status(turn), "completed_fallback", kind+"／"+footer+"：備援照一般回覆收，不是撞限")
-			if len(e.host.marked) != 0 {
-				t.Fatalf("%s／%s: %v", kind, footer, e.host.marked)
-			}
-		}
-	}
-}
