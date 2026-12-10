@@ -16,6 +16,7 @@ import (
 const AgyModelsPaneTimeout = 45 * time.Second
 
 type ProbeClients interface {
+	ports.ModeMarker
 	ClientForFence(ctx context.Context, host string, fence ports.HostFence) (ProbePane, error)
 	ProbeTag(ctx context.Context, host string) (string, bool)
 }

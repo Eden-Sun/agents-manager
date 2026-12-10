@@ -69,3 +69,4 @@ daemon/src/read_marks.rs	covers（無 Rust 直接測試）	added	webpush.TestRea
 daemon/src/webpush.rs	spawn_main_notifier（turn_updated 各自 spawn、其餘就地）	added	webpush.TestTheMainLoopSubscribesWhenBuiltSpawnsTurnEventsAndStopsOnCancel	建構時訂閱（對應 Rust 啟動時 subscribe）；Lagged 繼續
 daemon/src/webpush.rs	spawn_incident_notifier	added	webpush.TestTheIncidentLoopStopsOnCancel	
 daemon/src/webpush.rs	spawn_extra_notifiers（inbox observer、build_changed、新模型掃描 6h／120s、重置券 60s／30s）	added	webpush.TestWireExtraNotifiersSetsTheInboxObserverOnce／TestTheResetCreditLoopTicksAt30sThenEvery60s／TestTheNewModelsLoopTicksAt120sThenEvery6h	observer 與 build_changed 在 wire 時跑一次（WireExtraNotifiers）；兩條週期迴圈各自登記 restartable（webpush-new-models、webpush-reset-credits），一條 panic 重啟不連坐另一條
+-	-	added	quota.TestUnderShadowTheAgyPaneProbeOnlyRecordsHerdrIntents	Go 新增：探測 pane 走 ports.HerdrPort（HerdrProbeClients），shadow 下只記 herdr 寫入意圖；本機用 am-quota session，遠端 session 查不到就沒有 client（#2552b 審查退回）
