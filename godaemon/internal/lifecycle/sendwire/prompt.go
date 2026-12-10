@@ -7,11 +7,13 @@ import (
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/agyscreen"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/codexupdate"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/composer"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/composerdraft"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/delivery"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/live"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/messages"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/poller"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/prompt"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/queue"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/tuiprompts"
@@ -20,6 +22,7 @@ import (
 )
 
 const (
+	liveScreenRows      = 60
 	agyPermissionReason = "dialog_open"
 	agyPermissionLabel  = "agy 等待工具權限確認：到「終端」分頁回答"
 )
@@ -200,8 +203,8 @@ func (c codexScreens) ObserveBanner(ctx context.Context, run db.Run, shown bool)
 }
 
 func (c codexScreens) ClosePicker(ctx context.Context, client prompt.Client, pane string) bool {
-	closePicker := c.w.ext().CodexClosePicker
-	return closePicker != nil && closePicker(ctx, client, pane)
+	a, err := c.w.applier(client)
+	return err == nil && a.ClosePicker(ctx, pane)
 }
 
 type resumeGate struct{ w *Wiring }
@@ -493,77 +496,95 @@ func (q lazyQueue) ReleaseClaim(ctx context.Context, bot ports.BotID, turn ports
 	return q.w.Queue.ReleaseClaim(ctx, bot, turn, until)
 }
 
+type paneScreens struct{ c *paneClient }
+
+func (p paneScreens) Read(ctx context.Context, pane string) (string, error) {
+	return p.c.ReadVisible(ctx, pane, liveScreenRows)
+}
+
+func (p paneScreens) ReadStyled(ctx context.Context, pane string) (live.Snapshot, error) {
+	r, err := p.c.herdr().PaneReadANSI(ctx, p.c.fence, p.c.session, pane, ports.PaneReadVisible, liveScreenRows)
+	if err == nil {
+		return live.Snapshot{Text: r.Text, Format: r.Format}, nil
+	}
+	if !composer.AnsiUnsupported(err) {
+		return live.Snapshot{}, err
+	}
+	plain, err := p.Read(ctx, pane)
+	if err != nil {
+		return live.Snapshot{}, err
+	}
+	return live.Snapshot{Text: plain, Format: "plain"}, nil
+}
+
+func (p paneScreens) SendText(ctx context.Context, pane, text string) error {
+	return p.c.PaneSendText(ctx, pane, text)
+}
+
+func (p paneScreens) SendKey(ctx context.Context, pane, key string) error {
+	return p.c.PaneSendKeys(ctx, pane, []string{key})
+}
+
+func (w *Wiring) applier(c prompt.Client) (*live.Applier, error) {
+	p, err := asClient(c)
+	if err != nil {
+		return nil, err
+	}
+	return &live.Applier{
+		Screens: paneScreens{p}, Pace: w.pace, MigrationPrompt: tuiprompts.IsCodexModelMigrationPrompt, HookReviewOpen: delivery.ReviewOpen,
+		Busy: func(screen string) bool { return poller.PaneStillBusy(w.env.RT.CaptureParser, screen) },
+	}, nil
+}
+
 type codexLive struct{ w *Wiring }
 
 func (c codexLive) Apply(ctx context.Context, client prompt.Client, pane string, bot live.Settings, wasFast *bool, fields []string, runningVersion, defaultEffort string) (live.CodexRuntime, error) {
-	l := c.w.ext().CodexLive
-	if l == nil {
-		return live.CodexRuntime{}, unwired("codex live apply")
+	a, err := c.w.applier(client)
+	if err != nil {
+		return live.CodexRuntime{}, err
 	}
-	return l.Apply(ctx, client, pane, bot, wasFast, fields, runningVersion, defaultEffort)
+	return a.Apply(ctx, pane, bot, wasFast, fields, runningVersion, defaultEffort)
 }
 
 func (c codexLive) ApplyFastDuringTurn(ctx context.Context, client prompt.Client, pane string, bot live.Settings, wasFast *bool) (live.CodexRuntime, error) {
-	l := c.w.ext().CodexLive
-	if l == nil {
-		return live.CodexRuntime{}, unwired("codex live apply")
+	a, err := c.w.applier(client)
+	if err != nil {
+		return live.CodexRuntime{}, err
 	}
-	return l.ApplyFastDuringTurn(ctx, client, pane, bot, wasFast)
+	return a.ApplyFastDuringTurn(ctx, pane, bot, wasFast)
 }
 
 func (c codexLive) InterruptForApply(ctx context.Context, client prompt.Client, pane string) error {
-	l := c.w.ext().CodexLive
-	if l == nil {
-		return unwired("codex live apply")
+	a, err := c.w.applier(client)
+	if err != nil {
+		return err
 	}
-	return l.InterruptForApply(ctx, client, pane)
+	return a.InterruptForApply(ctx, pane)
 }
 
 func (c codexLive) SendResume(ctx context.Context, client prompt.Client, pane string) error {
-	l := c.w.ext().CodexLive
-	if l == nil {
-		return unwired("codex live apply")
+	a, err := c.w.applier(client)
+	if err != nil {
+		return err
 	}
-	return l.SendResume(ctx, client, pane)
+	return a.SendResume(ctx, pane)
 }
 
 func (c codexLive) ModelDefaultEffort(ctx context.Context, bot db.Bot, runtimeModel *string) string {
-	l := c.w.ext().CodexLive
-	if l == nil {
+	models := c.w.ext().Models
+	if models == nil {
 		return ""
 	}
-	return l.ModelDefaultEffort(ctx, bot, runtimeModel)
+	host, err := c.w.botHost(ctx, bot.ID)
+	if err != nil {
+		return ""
+	}
+	return live.ModelDefaultEffort(models, string(host), str(bot.Identity), str(bot.Model), str(runtimeModel))
 }
 
 func (c codexLive) RunningVersion(run db.Run) string {
 	v, _ := codexupdate.RunningVersionOr(run.ID, run.CliVersion)
 	return v
-}
-
-type liveDebt struct{ w *Wiring }
-
-func (d liveDebt) RetryOnce(ctx context.Context, run ports.RunID) error {
-	debt := d.w.ext().LiveDebt
-	if debt == nil {
-		return unwired("live apply debt")
-	}
-	return debt.RetryOnce(ctx, run)
-}
-
-func (d liveDebt) PersistAndCommit(ctx context.Context, debt prompt.RuntimeDebt) (string, bool) {
-	l := d.w.ext().LiveDebt
-	if l == nil {
-		return "live_apply_debt_unavailable", false
-	}
-	return l.PersistAndCommit(ctx, debt)
-}
-
-func (d liveDebt) LaunchRev(bot db.Bot) string {
-	l := d.w.ext().LiveDebt
-	if l == nil {
-		return ""
-	}
-	return l.LaunchRev(bot)
 }
 
 type maintenance struct{ w *Wiring }

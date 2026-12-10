@@ -9,3 +9,16 @@ crates/am-base/src/launch_rev.rs	(SQL 與版本公式守門)	launchrev.TestSQLMa
 crates/am-base/src/launch_rev.rs	of（無 Rust 單元測試）	TestOfHashesTheCanonicalLaunchSettings	新增：canon 字串與雜湊以獨立實作算出的值對拍
 crates/am-base/src/launch_rev.rs	is_stale（無 Rust 單元測試）	TestIsStaleNeverFiresWithoutARecordedRevision	新增
 crates/am-base/src/launch_rev.rs	stamp／stamp_live_revision／stamp_if_missing（無 Rust 單元測試）	TestStampsAreBoundToTheirRun	新增
+crates/am-lifecycle/src/lifecycle/deferred_live.rs	a_deleted_bots_deferred_live_apply_is_dropped	TestADeletedBotsDeferredLiveApplyIsDropped	done
+crates/am-lifecycle/src/lifecycle/deferred_live.rs	only_a_busy_bot_is_worth_waiting_for	TestOnlyABusyBotIsWorthWaitingFor	done
+crates/am-lifecycle/src/lifecycle/deferred_live.rs	deferring_collects_known_fields_once_and_take_empties_it	TestDeferringCollectsKnownFieldsOnceAndTakeEmptiesIt	done
+crates/am-lifecycle/src/lifecycle/deferred_live.rs	a_single_field_kind_does_not_merge_a_second_field	TestASingleFieldKindDoesNotMergeASecondField	done
+crates/am-lifecycle/src/lifecycle/deferred_live.rs	a_single_field_kind_keeps_its_rule_while_an_apply_is_in_flight	TestASingleFieldKindKeepsItsRuleWhileAnApplyIsInFlight	done
+crates/am-lifecycle/src/lifecycle/deferred_live.rs	a_busy_requeue_keeps_the_newer_target_and_the_older_baseline	TestABusyRequeueKeepsTheNewerTargetAndTheOlderBaseline	done
+crates/am-lifecycle/src/lifecycle/deferred_live.rs	a_busy_requeue_without_a_newer_patch_restores_it_as_is	TestABusyRequeueWithoutANewerPatchRestoresItAsIs	done
+crates/am-lifecycle/src/lifecycle/deferred_live.rs	apply_deferred_once（無 Rust 單元測試）	TestApplyOnceRequeuesOnlyWhenTheBotIsBusy	新增：忙才放回；失敗／bookkeeping pending 收掉；每次發 bot_changed
+crates/am-lifecycle/src/lifecycle/deferred_live.rs	apply_deferred_once 套用中又有新 PATCH	TestAPatchDuringAnApplyIsAppliedAfterwards	新增：套完再排一次，等 1.5 秒
+crates/am-lifecycle/src/lifecycle/deferred_live.rs	schedule_deferred_live	TestScheduleDoesNothingWithoutADeferredApply	新增
+daemon/src/api/bot_config_tests.rs	a_deferred_live_apply_keeps_its_stamp_retry_after_launch_write_fails 等五條 PATCH 層測試		未轉：屬 API PATCH 路徑（bot config），Go 尚無該 handler
+crates/am-lifecycle/src/codex_live.rs	spawn_boot_version_read（背景讀開機畫面版本）	TestBootVersionReadIsJoinedAndOnlyForCodex	codex-live：改走 BgTasks（關機會 join）；fence 過期不記
+crates/am-lifecycle/src/lifecycle/slash.rs	apply_live_setting 用真的 debt／codex applier	TestLiveSettingsUseTheRealDebtAndDeferredServices	接線層

@@ -11,6 +11,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/eventbus"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/intents"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/live"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/prompt"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/queue"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
@@ -500,5 +501,55 @@ func TestAMissingGateIsReportedBeforeAFirstPromptCreatesTheConversation(t *testi
 	wantUnwired(t, "submit_draft", err, "resume gate")
 	if after := e.rows(t); after != before || e.typed() != 0 {
 		t.Fatalf("turns/messages/conversations %v→%v typed %d", before, after, e.typed())
+	}
+}
+
+func TestLiveSettingsUseTheRealDebtAndDeferredServices(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, "")
+	if e.w.LiveDebt == nil || e.w.Deferred == nil {
+		t.Fatal("live debt and deferred live must be built")
+	}
+	if _, err := (codexLive{e.w}).Apply(testCtx, nil, "pane", live.Settings{}, nil, nil, "", ""); err == nil {
+		t.Fatal("a client that the send wiring did not build must be refused")
+	}
+	if got := (codexLive{e.w}).ModelDefaultEffort(testCtx, db.Bot{ID: "b"}, nil); got != "" {
+		t.Fatalf("no model list means no default effort, got %q", got)
+	}
+	out := e.w.Slash.ApplyLiveSettingWithRevision(testCtx, "b", []string{"fast"}, "base", "next")
+	if out.Kind != prompt.LiveFailed {
+		t.Fatalf("a claude bot has no live fast switch here: %+v", out)
+	}
+	if e.typed() != 0 {
+		t.Fatalf("nothing may be typed: %+v", e.herdr.CallsSnapshot())
+	}
+}
+
+func TestBootVersionReadIsJoinedAndOnlyForCodex(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, "UPDATE bots SET kind='codex' WHERE id='b';")
+	tasks := e.w.env.RT.BgTasks
+	e.w.SpawnBootVersionRead(testCtx, nil, "claude", "b", "r", "pane")
+	tasks.Wait()
+	if n := len(e.herdr.CallsSnapshot()); n != 0 {
+		t.Fatalf("a non-codex run must not be read: %d", n)
+	}
+	e.herdr.SetScreen("pane", ">_ OpenAI Codex (v0.200.0)\n")
+	e.w.SpawnBootVersionRead(testCtx, nil, "codex", "b", "r", "pane")
+	tasks.Wait()
+	if n := e.count(t, "SELECT COUNT(*) FROM runs WHERE id='r' AND cli_version = '0.200.0'"); n != 1 {
+		t.Fatal("the boot screen version must be recorded on the run")
+	}
+	stale := ports.HostFence{HostID: "local", Generation: 9}
+	if err := e.store.Write(testCtx, func(c db.CoreConn) error {
+		_, err := c.ExecContext(testCtx, "UPDATE runs SET cli_version = NULL WHERE id='r'")
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	e.w.SpawnBootVersionRead(testCtx, &stale, "codex", "b", "r", "pane")
+	tasks.Wait()
+	if n := e.count(t, "SELECT COUNT(*) FROM runs WHERE id='r' AND cli_version IS NULL"); n != 1 {
+		t.Fatal("a superseded host fence must not record anything")
 	}
 }
