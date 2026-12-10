@@ -905,6 +905,13 @@ func (s *Slash) Compact(ctx context.Context, botID string, expectedRunID *string
 		return LoginOut{}, err
 	}
 	defer g.Unlock()
+	return s.CompactLocked(ctx, g, botID, expectedRunID)
+}
+
+func (s *Slash) CompactLocked(ctx context.Context, guard ports.BotLockGuard, botID string, expectedRunID *string) (LoginOut, error) {
+	if guard == nil || botID == "" {
+		return LoginOut{}, lcNotFound("bot")
+	}
 	bot, err := readBot(ctx, s.d.Store, botID)
 	if err != nil {
 		return LoginOut{}, lcUp(err)

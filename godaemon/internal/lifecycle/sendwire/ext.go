@@ -61,8 +61,6 @@ type Ext struct {
 	AgyBusy  *agybusy.Tracker
 	Observed *observed.Tracker
 
-	CodexLiveLoop    func(ctx context.Context)
-	RelayWatchLoop   func(ctx context.Context)
 	RecoverLiveDebts func(ctx context.Context) error
 	StartBot         func(ctx context.Context, bot ports.BotID) (ports.RunID, error)
 
