@@ -60,6 +60,7 @@ func (f inboxWriteFails) ExecContext(ctx context.Context, query string, args ...
 }
 
 func TestAFailedNotificationRollsTheWholeSettleBack(t *testing.T) {
+	t.Parallel()
 	s := shadowStore(t, "")
 	ctx := context.Background()
 	mustGet(t, ctx, s)
@@ -97,6 +98,7 @@ func TestAFailedNotificationRollsTheWholeSettleBack(t *testing.T) {
 }
 
 func TestASettledRowWithNoEventIsFoundBySweepUntilQueued(t *testing.T) {
+	t.Parallel()
 	s := shadowStore(t, "")
 	ctx := context.Background()
 	mustGet(t, ctx, s)
@@ -123,6 +125,7 @@ func TestASettledRowWithNoEventIsFoundBySweepUntilQueued(t *testing.T) {
 func ptr(s string) *string { return &s }
 
 func TestTheSweepLeavesOpenAndLegacyRowsAlone(t *testing.T) {
+	t.Parallel()
 	s := shadowStore(t, "")
 	ctx := context.Background()
 	mustGet(t, ctx, s)
@@ -134,6 +137,7 @@ func TestTheSweepLeavesOpenAndLegacyRowsAlone(t *testing.T) {
 }
 
 func TestCancellingUnknownDeliveryKeepsTheEvidenceThatItMayBeRunning(t *testing.T) {
+	t.Parallel()
 	s := shadowStore(t, "")
 	ctx := context.Background()
 	mustGet(t, ctx, s)
@@ -156,6 +160,7 @@ func TestCancellingUnknownDeliveryKeepsTheEvidenceThatItMayBeRunning(t *testing.
 }
 
 func TestEveryDecisionIsRecordedWithItsActorAndEvidence(t *testing.T) {
+	t.Parallel()
 	s := shadowStore(t, "")
 	ctx := context.Background()
 	mustGet(t, ctx, s)
@@ -179,6 +184,7 @@ func TestEveryDecisionIsRecordedWithItsActorAndEvidence(t *testing.T) {
 }
 
 func TestAmendReviewEvidenceOnlyWhenTheExpectedTextStillMatches(t *testing.T) {
+	t.Parallel()
 	s := shadowStore(t, "")
 	ctx := context.Background()
 	mustGet(t, ctx, s)
@@ -204,6 +210,7 @@ func TestAmendReviewEvidenceOnlyWhenTheExpectedTextStillMatches(t *testing.T) {
 }
 
 func TestHoldAndDeferOnlyTouchQueuedRows(t *testing.T) {
+	t.Parallel()
 	s := shadowStore(t, "")
 	ctx := context.Background()
 	mustGet(t, ctx, s)
@@ -230,6 +237,7 @@ func TestHoldAndDeferOnlyTouchQueuedRows(t *testing.T) {
 }
 
 func TestExtendQuotaBlockedCountsARetryAndKeepsTheStatus(t *testing.T) {
+	t.Parallel()
 	s := shadowStore(t, "")
 	ctx := context.Background()
 	mustGet(t, ctx, s)
@@ -250,6 +258,7 @@ func TestExtendQuotaBlockedCountsARetryAndKeepsTheStatus(t *testing.T) {
 }
 
 func TestQuotaBlockedAllListsOnlyTheParkedRows(t *testing.T) {
+	t.Parallel()
 	s := shadowStore(t, "")
 	ctx := context.Background()
 	mustGet(t, ctx, s)
@@ -262,6 +271,7 @@ func TestQuotaBlockedAllListsOnlyTheParkedRows(t *testing.T) {
 }
 
 func TestLinkFollowupPointsTheOldRowAtItsContinuation(t *testing.T) {
+	t.Parallel()
 	s := shadowStore(t, "")
 	ctx := context.Background()
 	mustGet(t, ctx, s)
@@ -276,6 +286,7 @@ func TestLinkFollowupPointsTheOldRowAtItsContinuation(t *testing.T) {
 }
 
 func TestTheNewWritesMatchTheRustSourceVerbatim(t *testing.T) {
+	t.Parallel()
 	src, err := os.ReadFile("../../../../crates/am-supervisor/src/supervisor/store.rs")
 	if err != nil {
 		t.Fatal(err)
@@ -297,6 +308,7 @@ func TestTheNewWritesMatchTheRustSourceVerbatim(t *testing.T) {
 }
 
 func TestAFailedWriteNeverReportsAMove(t *testing.T) {
+	t.Parallel()
 	s := shadowStore(t, "")
 	ctx := context.Background()
 	mustGet(t, ctx, s)
@@ -345,6 +357,7 @@ func TestAFailedWriteNeverReportsAMove(t *testing.T) {
 }
 
 func TestAFailedPublicWriteReturnsNoMove(t *testing.T) {
+	t.Parallel()
 	s := shadowStore(t, "")
 	ctx := context.Background()
 	mustGet(t, ctx, s)

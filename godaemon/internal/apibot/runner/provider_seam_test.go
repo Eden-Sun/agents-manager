@@ -89,6 +89,7 @@ func marshalMessages(t *testing.T, messages []core.Message) string {
 }
 
 func TestALegacyCheckpointLoadsAndEncodesToTheGoldenClaudeRequest(t *testing.T) {
+	t.Parallel()
 	state := decodeLegacy(t, legacyCheckpoint)
 	env := seamEnvelope(t, &state, state.Messages)
 	body, err := env.Body()
@@ -119,6 +120,7 @@ func TestALegacyCheckpointLoadsAndEncodesToTheGoldenClaudeRequest(t *testing.T) 
 }
 
 func TestRunningFromTheLegacyCheckpointProducesTheGoldenToolTranscript(t *testing.T) {
+	t.Parallel()
 	state := decodeLegacy(t, legacyCheckpoint)
 	model := &scriptModel{replies: []core.Response{
 		seamResponse([]any{
@@ -141,6 +143,7 @@ func TestRunningFromTheLegacyCheckpointProducesTheGoldenToolTranscript(t *testin
 }
 
 func TestTheTwoCallsLeftNoticeKeepsItsExactWireShape(t *testing.T) {
+	t.Parallel()
 	state := core.State{Messages: []core.Message{{Role: "user", Content: "go"}}}
 	model := &scriptModel{replies: []core.Response{
 		seamResponse([]any{map[string]any{"type": "tool_use", "id": "toolu_n", "name": "bash", "input": map[string]any{"command": "true"}}}, "tool_use"),
@@ -155,6 +158,7 @@ func TestTheTwoCallsLeftNoticeKeepsItsExactWireShape(t *testing.T) {
 }
 
 func TestAWrapUpRequestFromALegacyCheckpointMatchesTheGoldenRequestAndPrice(t *testing.T) {
+	t.Parallel()
 	state := decodeLegacy(t, legacyWrapUpCheckpoint)
 	if state.System != nil {
 		t.Fatal("this legacy checkpoint has no system field")

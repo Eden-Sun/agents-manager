@@ -7,6 +7,7 @@ import (
 )
 
 func TestEveryExportedTypeKeepsTheSentinelOutOfEverySurface(t *testing.T) {
+	t.Parallel()
 	redactguard.Check(t, ".", []redactguard.Entry{
 		redactguard.Of[APIBots]("APIBots"),
 		redactguard.Exempt[BeginStopFunc]("BeginStopFunc", "function type"),

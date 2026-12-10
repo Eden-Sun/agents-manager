@@ -346,6 +346,7 @@ func TestRecoveryRefusesAnUnknownSchemaVersion(t *testing.T) {
 }
 
 func TestDecodePayloadFollowsTheRustRules(t *testing.T) {
+	t.Parallel()
 	ok := []struct {
 		raw  string
 		want decodedPayload
@@ -695,6 +696,7 @@ func TestRetryLoopGivesUpTheHoldAfterTooManyInProgressRounds(t *testing.T) {
 }
 
 func TestRecoveryRetryDelayMatchesRust(t *testing.T) {
+	t.Parallel()
 	want := []time.Duration{2 * time.Second, 5 * time.Second, 15 * time.Second, 30 * time.Second, 60 * time.Second, 60 * time.Second}
 	for i, w := range want {
 		if got := RecoveryRetryDelay(i); got != w {
@@ -707,6 +709,7 @@ func TestRecoveryRetryDelayMatchesRust(t *testing.T) {
 }
 
 func TestAZeroOrIncompleteIntentRecoveryFailsClosed(t *testing.T) {
+	t.Parallel()
 	var z *IntentRecovery
 	z.RecoverHost(context.Background(), "local")
 	z.RetryLater("x")
