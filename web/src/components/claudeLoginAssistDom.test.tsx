@@ -8,6 +8,7 @@ import { HostShellPanel } from './HostShellPanel'
 const { mock, until, elapse } = setupLoginAssistDomTest()
 const assist = () => document.querySelector<HTMLElement>('.login-assist')
 const openLink = () => document.querySelector<HTMLAnchorElement>('a.login-assist-open')
+const copyUrlBtn = () => document.querySelector<HTMLButtonElement>('.login-assist-copy-url')!
 const codeInput = () => document.querySelector<HTMLInputElement>('.login-assist-code')!
 const submitBtn = () => document.querySelector<HTMLButtonElement>('.login-assist-form button[type="submit"]')!
 
@@ -63,4 +64,41 @@ test('一般 shell（不是 daemon 開的登入 pane）：不畫協助條，也�
   const asked = requests.filter((r) => r.method === 'GET' && r.path.endsWith('/login')).length
   await elapse(3000)
   assert.equal(requests.filter((r) => r.method === 'GET' && r.path.endsWith('/login')).length, asked, '404 之後不再輪詢')
+})
+
+test('「複製網址」按鈕可一鍵複製登入網址，成功顯示已複製、失敗顯示複製失敗', async () => {
+  await openLoginPane()
+  await until(() => assist() !== null, '登入協助條出現')
+  const url = openLink()!.href
+  const btn = copyUrlBtn()
+  assert.equal(btn.disabled, false)
+  assert.equal(btn.textContent, '複製網址')
+
+  const copied: string[] = []
+  const origExec = (document as unknown as { execCommand?: unknown }).execCommand
+  const origClip = Object.getOwnPropertyDescriptor(navigator, 'clipboard')
+  ;(document as unknown as { execCommand?: () => boolean }).execCommand = () => false
+  Object.defineProperty(navigator, 'clipboard', {
+    configurable: true,
+    value: { writeText: async (text: string) => void copied.push(text) },
+  })
+  try {
+    await click(btn)
+    await until(() => btn.textContent === '已複製', '複製成功切換文案')
+    assert.deepEqual(copied, [url])
+    await elapse(2100)
+    await until(() => btn.textContent === '複製網址', '兩秒後恢復原按鈕文案')
+
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText: async () => Promise.reject(new Error('denied')) },
+    })
+    await click(btn)
+    await until(() => btn.textContent === '複製失敗', '複製失敗切換文案')
+  } finally {
+    if (origExec === undefined) delete (document as unknown as { execCommand?: unknown }).execCommand
+    else (document as unknown as { execCommand?: unknown }).execCommand = origExec
+    if (origClip) Object.defineProperty(navigator, 'clipboard', origClip)
+    else delete (navigator as unknown as { clipboard?: unknown }).clipboard
+  }
 })
