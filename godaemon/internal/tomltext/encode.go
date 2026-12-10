@@ -154,6 +154,7 @@ func keyText(k string) string {
 }
 
 func inlineOrMultiline(v reflect.Value) (string, error) {
+	v = deref(v)
 	if v.Kind() == reflect.Slice && v.Len() > 1 {
 		var b strings.Builder
 		b.WriteString("[\n")
@@ -173,9 +174,9 @@ func inlineOrMultiline(v reflect.Value) (string, error) {
 func inline(v reflect.Value) (string, error) {
 	k := v.Kind()
 	switch {
-	case k == reflect.Pointer:
+	case k == reflect.Pointer || k == reflect.Interface:
 		if v.IsNil() {
-			return "", fmt.Errorf("tomltext: nil pointer value")
+			return "", fmt.Errorf("tomltext: nil value")
 		}
 		return inline(v.Elem())
 	case k == reflect.String:
@@ -227,16 +228,41 @@ func formatFloat(f float64) string {
 }
 
 func encodeMap(out *strings.Builder, path []string, m reflect.Value) error {
-	startBlock(out)
-	out.WriteString("[" + joinKey(path) + "]\n")
 	keys := m.MapKeys()
 	sort.Slice(keys, func(i, j int) bool { return keys[i].String() < keys[j].String() })
+	var kvs, subs []reflect.Value
 	for _, k := range keys {
-		tok, err := inline(m.MapIndex(k))
+		if v := deref(m.MapIndex(k)); v.Kind() == reflect.Map {
+			subs = append(subs, k)
+		} else if v.IsValid() {
+			kvs = append(kvs, k)
+		}
+	}
+	if len(kvs) > 0 || len(subs) == 0 {
+		startBlock(out)
+		out.WriteString("[" + joinKey(path) + "]\n")
+	}
+	for _, k := range kvs {
+		tok, err := inlineOrMultiline(deref(m.MapIndex(k)))
 		if err != nil {
 			return fmt.Errorf("%s: %w", k.String(), err)
 		}
 		out.WriteString(keyText(k.String()) + " = " + tok + "\n")
 	}
+	for _, k := range subs {
+		if err := encodeMap(out, append(append([]string{}, path...), k.String()), deref(m.MapIndex(k))); err != nil {
+			return err
+		}
+	}
 	return nil
+}
+
+func deref(v reflect.Value) reflect.Value {
+	for v.IsValid() && (v.Kind() == reflect.Interface || v.Kind() == reflect.Pointer) {
+		if v.IsNil() {
+			return reflect.Value{}
+		}
+		v = v.Elem()
+	}
+	return v
 }

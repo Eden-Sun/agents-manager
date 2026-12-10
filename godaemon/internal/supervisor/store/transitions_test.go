@@ -2,7 +2,6 @@ package store
 
 import (
 	"context"
-	"errors"
 	"os"
 	"strings"
 	"sync"
@@ -10,6 +9,7 @@ import (
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/supervisor/assignmentstate"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/supervisorinbox"
 )
 
 func rowWith(t *testing.T, s *db.CoreStore, id, status string, expectsReview int) {
@@ -66,6 +66,7 @@ func inboxKinds(t *testing.T, s *db.CoreStore, assignmentID string) []string {
 }
 
 func TestTransitionSQLMatchesTheRustStoreVerbatim(t *testing.T) {
+	t.Parallel()
 	src, err := os.ReadFile("../../../../crates/am-supervisor/src/supervisor/store.rs")
 	if err != nil {
 		t.Fatal(err)
@@ -99,27 +100,8 @@ func TestTransitionSQLMatchesTheRustStoreVerbatim(t *testing.T) {
 	}
 }
 
-func TestAMarkedDeliveryMovesOnlyAnExecutingRow(t *testing.T) {
-	s := shadowStore(t, "")
-	ctx := context.Background()
-	mustGet(t, ctx, s)
-	rowWith(t, s, "d1", "queued", 1)
-	rowWith(t, s, "d2", "completed", 1)
-	if moved, err := MarkDelivered(ctx, s, "d1", "turn-1", "ok"); err != nil || !moved {
-		t.Fatalf("queued -> delivered = %v, %v", moved, err)
-	}
-	if got := statusOf(t, s, "d1"); got != "delivered" {
-		t.Fatalf("status = %q", got)
-	}
-	if moved, _ := MarkDelivered(ctx, s, "d2", "turn-2", "ok"); moved {
-		t.Fatal("a settled row must not be delivered again")
-	}
-	if got := statusOf(t, s, "d2"); got != "completed" {
-		t.Fatalf("a late delivery revived a settled row: %q", got)
-	}
-}
-
 func TestAnUnknownDeliveryIsNotFoldedIntoDelivered(t *testing.T) {
+	t.Parallel()
 	s := shadowStore(t, "")
 	ctx := context.Background()
 	mustGet(t, ctx, s)
@@ -127,45 +109,22 @@ func TestAnUnknownDeliveryIsNotFoldedIntoDelivered(t *testing.T) {
 	if moved, err := MarkDelivered(ctx, s, "u1", "turn-u", "unknown"); err != nil || !moved {
 		t.Fatalf("mark unknown = %v, %v", moved, err)
 	}
-	if got := statusOf(t, s, "u1"); got != "unknown" {
-		t.Fatalf("status = %q, want unknown", got)
+	row := fRow(t, s, "u1")
+	if row.Status != "unknown" || !row.IsOpen() {
+		t.Fatalf("status = %q open=%v", row.Status, row.IsOpen())
 	}
-}
-
-func TestANoticeClosesItselfWhenItsTurnEnds(t *testing.T) {
-	s := shadowStore(t, "")
-	ctx := context.Background()
-	mustGet(t, ctx, s)
-	rowWith(t, s, "n1", "delivered", 0)
-	ok := "好"
-	got, err := SettleAndNotify(ctx, s, "n1", "completed", true, &ok, nil, "k-n1", "assignment_completed", map[string]any{})
-	if err != nil || !got.Moved || !got.EventNew {
-		t.Fatalf("settle = %+v, %v", got, err)
-	}
-	if st := statusOf(t, s, "n1"); st != "completed" {
-		t.Fatalf("a notice needs no review, status = %q", st)
-	}
-	kinds := inboxKinds(t, s, "n1")
-	if len(kinds) != 1 || kinds[0] != "assignment_noticed" {
-		t.Fatalf("inbox = %v", kinds)
-	}
-}
-
-func TestAFailedNoticeStillWaitsForAGM(t *testing.T) {
-	s := shadowStore(t, "")
-	ctx := context.Background()
-	mustGet(t, ctx, s)
-	rowWith(t, s, "n2", "delivered", 0)
-	bad := "boom"
-	if _, err := SettleAndNotify(ctx, s, "n2", "failed", true, nil, &bad, "k-n2", "assignment_failed", map[string]any{}); err != nil {
-		t.Fatal(err)
-	}
-	if st := statusOf(t, s, "n2"); st != "awaiting_review" {
-		t.Fatalf("a failure waits for AGM: status = %q", st)
+	var byTurn *Assignment
+	if err := s.Read(func(q db.CoreConn) error {
+		var err error
+		byTurn, err = supervisorinbox.AssignmentByTurn(ctx, q, "turn-u")
+		return err
+	}); err != nil || byTurn == nil || byTurn.ID != "u1" {
+		t.Fatalf("by turn = %+v, %v", byTurn, err)
 	}
 }
 
 func TestATaskStillWaitsForAcceptance(t *testing.T) {
+	t.Parallel()
 	s := shadowStore(t, "")
 	ctx := context.Background()
 	mustGet(t, ctx, s)
@@ -179,42 +138,8 @@ func TestATaskStillWaitsForAcceptance(t *testing.T) {
 	}
 }
 
-func TestSettlingTwiceMovesNothingAndQueuesOneEvent(t *testing.T) {
-	s := shadowStore(t, "")
-	ctx := context.Background()
-	mustGet(t, ctx, s)
-	rowWith(t, s, "s1", "delivered", 1)
-	first, err := SettleAndNotify(ctx, s, "s1", "completed", true, nil, nil, "k-s1", "assignment_completed", map[string]any{})
-	if err != nil || !first.Moved {
-		t.Fatalf("first settle = %+v, %v", first, err)
-	}
-	second, err := SettleAndNotify(ctx, s, "s1", "completed", true, nil, nil, "k-s1-again", "assignment_completed", map[string]any{})
-	if err != nil || second.Moved || second.EventNew {
-		t.Fatalf("second settle = %+v, %v", second, err)
-	}
-	if kinds := inboxKinds(t, s, "s1"); len(kinds) != 1 {
-		t.Fatalf("inbox = %v, want one event", kinds)
-	}
-}
-
-func TestACancelledRowIsNotResurrectedByALateSettle(t *testing.T) {
-	s := shadowStore(t, "")
-	ctx := context.Background()
-	mustGet(t, ctx, s)
-	rowWith(t, s, "c1", "cancelled", 1)
-	got, err := SettleAndNotify(ctx, s, "c1", "completed", true, nil, nil, "k-c1", "assignment_completed", map[string]any{})
-	if err != nil || got.Moved || got.EventNew {
-		t.Fatalf("late settle = %+v, %v", got, err)
-	}
-	if st := statusOf(t, s, "c1"); st != "cancelled" {
-		t.Fatalf("status = %q", st)
-	}
-	if kinds := inboxKinds(t, s, "c1"); len(kinds) != 0 {
-		t.Fatalf("a cancelled row must not queue a stale completion: %v", kinds)
-	}
-}
-
 func TestAQuotaBlockParksThenResumesAndEachNoticeLandsOnce(t *testing.T) {
+	t.Parallel()
 	s := shadowStore(t, "")
 	ctx := context.Background()
 	mustGet(t, ctx, s)
@@ -239,21 +164,8 @@ func TestAQuotaBlockParksThenResumesAndEachNoticeLandsOnce(t *testing.T) {
 	}
 }
 
-func TestASettledRowGetsNoStaleQuotaResume(t *testing.T) {
-	s := shadowStore(t, "")
-	ctx := context.Background()
-	mustGet(t, ctx, s)
-	rowWith(t, s, "q2", "completed", 1)
-	res, err := ResumeQuotaBlocked(ctx, s, "q2", "k-stale", map[string]any{})
-	if err != nil || res.Moved || res.EventNew {
-		t.Fatalf("stale resume = %+v, %v", res, err)
-	}
-	if kinds := inboxKinds(t, s, "q2"); len(kinds) != 0 {
-		t.Fatalf("inbox = %v", kinds)
-	}
-}
-
 func TestMarkUndeliverableBlocksOnlyAQueuedRow(t *testing.T) {
+	t.Parallel()
 	s := shadowStore(t, "")
 	ctx := context.Background()
 	mustGet(t, ctx, s)
@@ -270,26 +182,8 @@ func TestMarkUndeliverableBlocksOnlyAQueuedRow(t *testing.T) {
 	}
 }
 
-func TestReviewRefusesASecondDecisionOnASettledRow(t *testing.T) {
-	s := shadowStore(t, "")
-	ctx := context.Background()
-	mustGet(t, ctx, s)
-	rowWith(t, s, "r1", "awaiting_review", 1)
-	reason := "looks good"
-	got, err := Review(ctx, s, "r1", "accept", "AGM", "test", &reason, nil, nil)
-	if err != nil || got == nil || got.Status != "completed" {
-		t.Fatalf("accept = %+v, %v", got, err)
-	}
-	again, err := Review(ctx, s, "r1", "fail", "AGM", "test", nil, nil, nil)
-	if err != nil || again != nil {
-		t.Fatalf("second decision must be refused: %+v, %v", again, err)
-	}
-	if st := statusOf(t, s, "r1"); st != "completed" {
-		t.Fatalf("status = %q", st)
-	}
-}
-
 func TestAFollowupIsANewLinkedAssignmentAndKeepsTheNoticeness(t *testing.T) {
+	t.Parallel()
 	s := shadowStore(t, "")
 	ctx := context.Background()
 	mustGet(t, ctx, s)
@@ -310,24 +204,8 @@ func TestAFollowupIsANewLinkedAssignmentAndKeepsTheNoticeness(t *testing.T) {
 	}
 }
 
-func TestAFollowupIDOwnedByAnotherRowIsRefusedAndRollsBack(t *testing.T) {
-	s := shadowStore(t, "")
-	ctx := context.Background()
-	mustGet(t, ctx, s)
-	rowWith(t, s, "p2", "awaiting_review", 1)
-	rowWith(t, s, "other", "queued", 1)
-	spec := &FollowupSpec{TargetBotID: "bot1", ClientRequestID: "crid-other", Text: "x"}
-	_, err := ReviewWithFollowup(ctx, s, "p2", "awaiting_review", "followup", "AGM", "test", nil, nil, spec)
-	var taken *FollowupIDTaken
-	if !errors.As(err, &taken) {
-		t.Fatalf("err = %v, want FollowupIDTaken", err)
-	}
-	if st := statusOf(t, s, "p2"); st != "awaiting_review" {
-		t.Fatalf("a refused followup must roll the decision back: status = %q", st)
-	}
-}
-
 func TestSixteenRacingResumesMoveTheRowOnce(t *testing.T) {
+	t.Parallel()
 	s := shadowStore(t, "")
 	ctx := context.Background()
 	mustGet(t, ctx, s)
@@ -361,6 +239,7 @@ func TestSixteenRacingResumesMoveTheRowOnce(t *testing.T) {
 }
 
 func TestSixteenRacingFollowupsCreateExactlyOneContinuation(t *testing.T) {
+	t.Parallel()
 	s := shadowStore(t, "")
 	ctx := context.Background()
 	mustGet(t, ctx, s)
@@ -394,6 +273,7 @@ func TestSixteenRacingFollowupsCreateExactlyOneContinuation(t *testing.T) {
 }
 
 func TestSixteenRacingSetStatusOnOnlyOneApplies(t *testing.T) {
+	t.Parallel()
 	s := shadowStore(t, "")
 	ctx := context.Background()
 	mustGet(t, ctx, s)

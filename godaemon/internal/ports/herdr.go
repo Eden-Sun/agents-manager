@@ -24,12 +24,13 @@ type HerdrPaneInfo struct {
 }
 
 type HerdrAgentInfo struct {
-	Name        string `json:"name"`
-	Kind        string `json:"kind"`
-	PaneID      string `json:"pane_id"`
-	WorkspaceID string `json:"workspace_id"`
-	TabID       string `json:"tab_id"`
-	Status      string `json:"status"`
+	Name        string  `json:"name"`
+	Kind        string  `json:"agent"`
+	PaneID      string  `json:"pane_id"`
+	WorkspaceID string  `json:"workspace_id"`
+	TabID       string  `json:"tab_id"`
+	Status      string  `json:"agent_status"`
+	Cwd         *string `json:"cwd,omitempty"`
 
 	TerminalTitleStripped *string            `json:"terminal_title_stripped,omitempty"`
 	TerminalID            *string            `json:"terminal_id,omitempty"`

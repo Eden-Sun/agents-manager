@@ -120,6 +120,32 @@ it('手機：只有 Fable 有值時仍只寫一個窗口，寫出 F 的 %，並�
   }
 })
 
+it('手機：沒有 5h 的 Claude 帳號（Ultra）同時寫出 7d 與 F 兩個窗口', async () => {
+  resetStoreForTest()
+  const restore = phoneWidth()
+  try {
+    const cell = await openWith({ five: false, seven: true, fable: true })
+    const names = [...cell.querySelectorAll<HTMLElement>('.quota-compact-win .quota-window-name')].map((el) => el.textContent)
+    assert.deepEqual(names, ['7d', 'F'])
+    const pcts = [...cell.querySelectorAll<HTMLElement>('.quota-compact-win .quota-compact-pct')].map((el) => el.textContent)
+    assert.deepEqual(pcts, ['2%', '2%'], '兩個窗各自寫百分比，不換成倒數')
+    assert.equal(cell.querySelector('.quota-head-pct'), null)
+  } finally {
+    restore()
+  }
+})
+
+it('手機：有 5h 的 Claude 帳號仍只寫一個窗口', async () => {
+  resetStoreForTest()
+  const restore = phoneWidth()
+  try {
+    const cell = await openWith({ five: true, seven: true, fable: true })
+    assert.equal(cell.querySelectorAll('.quota-compact-win').length, 1)
+  } finally {
+    restore()
+  }
+})
+
 it('5h、7d、F 全部沒有值時顯示「查詢中…」佔位，不畫窗口列', async () => {
   resetStoreForTest()
   const cell = await openWith({ five: false, seven: false, fable: false })

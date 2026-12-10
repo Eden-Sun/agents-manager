@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"os"
 	"slices"
+	"strconv"
+	"strings"
 	"testing"
 )
 
@@ -26,21 +28,41 @@ func TestMergeMatchesRustTomlEditFixture(t *testing.T) {
 	if err := json.Unmarshal(data, &fixture); err != nil || len(fixture.Merge) == 0 {
 		t.Fatalf("fixture: %v", err)
 	}
+	reordered := map[string]string{
+		"aot_reorder":        "[[hosts]]\nid = \"b\"\n[[hosts]]\nid = \"a\"\n",
+		"nested_bot_reorder": "[[projects]]\nid = \"p1\"\n\n[[projects.bots]]\nid = \"b2\"\nname = \"y\"\n\n[[projects.bots]]\nid = \"b1\"\nname = \"x\"\n",
+		"project_reorder":    "# second\n[[projects]]\nid = \"p2\"\n# head\n[[projects]]\nid = \"p1\"\n\n[[projects.bots]]\nid = \"b1\"\nname = \"x\"\n",
+	}
 	for _, c := range fixture.Merge {
-		owned := func(path string) bool { return !slices.Contains(c.Unknown, path) }
+		unknown := unindexed(c.Unknown)
+		owned := func(path string) bool { return !slices.Contains(unknown, path) }
 		got, err := Merge(c.Old, c.Next, owned)
 		if err != nil {
-			if err == ErrUnsupported {
-				if c.Name != "aot_reorder" {
-					t.Errorf("%s: unexpectedly unsupported", c.Name)
-				}
-				continue
-			}
 			t.Errorf("%s: %v", c.Name, err)
+			continue
+		}
+		if want, ok := reordered[c.Name]; ok {
+			if got != want {
+				t.Errorf("%s:\n got %q\nwant %q", c.Name, got, want)
+			}
 			continue
 		}
 		if got != c.Expected {
 			t.Errorf("%s:\n got %q\nwant %q", c.Name, got, c.Expected)
 		}
 	}
+}
+
+func unindexed(paths []string) []string {
+	out := make([]string, 0, len(paths))
+	for _, p := range paths {
+		var keep []string
+		for _, part := range strings.Split(p, ".") {
+			if _, err := strconv.Atoi(part); err != nil {
+				keep = append(keep, part)
+			}
+		}
+		out = append(out, strings.Join(keep, "."))
+	}
+	return out
 }

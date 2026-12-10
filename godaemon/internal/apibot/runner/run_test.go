@@ -30,6 +30,7 @@ func errKind(err error) ErrorKind {
 }
 
 func TestPendingRecoveryAndCheckpointFailureNeverExecuteOrSend(t *testing.T) {
+	t.Parallel()
 	m := &scriptModel{}
 	tools := &fakeTools{}
 	s := initialState()
@@ -51,6 +52,7 @@ func TestPendingRecoveryAndCheckpointFailureNeverExecuteOrSend(t *testing.T) {
 }
 
 func TestJournalFailureAfterToolIsUnknownAndNotReplayed(t *testing.T) {
+	t.Parallel()
 	m := &scriptModel{replies: []core.Response{resp([]any{toolUse("t1")}, "tool_use")}}
 	tools := &fakeTools{}
 	s := initialState()
@@ -72,6 +74,7 @@ func TestJournalFailureAfterToolIsUnknownAndNotReplayed(t *testing.T) {
 }
 
 func TestRefusalTokenLimitUnknownReasonAndRoundBudgetAreDistinct(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		reason string
 		want   Halt
@@ -102,6 +105,7 @@ func TestRefusalTokenLimitUnknownReasonAndRoundBudgetAreDistinct(t *testing.T) {
 }
 
 func TestDuplicateAndMalformedToolsExecuteNothing(t *testing.T) {
+	t.Parallel()
 	for _, content := range [][]any{
 		{toolUse("t1"), toolUse("t1")},
 		{map[string]any{"type": "tool_use", "id": "x", "name": "unknown", "input": map[string]any{}}},
@@ -119,6 +123,7 @@ func TestDuplicateAndMalformedToolsExecuteNothing(t *testing.T) {
 }
 
 func TestJournalFailureOnFinalResponseAlsoPoisonsInMemoryReuse(t *testing.T) {
+	t.Parallel()
 	m := &scriptModel{replies: []core.Response{resp(nil, "end_turn")}}
 	s := initialState()
 	j := &memJournal{fail: true, failAt: 1}
@@ -148,6 +153,7 @@ func hasText(msgs []core.Message, text string) bool {
 }
 
 func TestWarningBlockAppearsExactlyWhenTwoCallsRemain(t *testing.T) {
+	t.Parallel()
 	m := &scriptModel{replies: []core.Response{
 		resp([]any{toolUse("t1")}, "tool_use"),
 		resp([]any{toolUse("t2")}, "tool_use"),
@@ -172,6 +178,7 @@ func TestWarningBlockAppearsExactlyWhenTwoCallsRemain(t *testing.T) {
 }
 
 func TestTurnThatEndsEarlyNeverSeesTheWarning(t *testing.T) {
+	t.Parallel()
 	m := &scriptModel{replies: []core.Response{
 		resp([]any{toolUse("t1")}, "tool_use"),
 		resp([]any{textBlock("all done early")}, "end_turn"),
@@ -205,6 +212,7 @@ func wrapSetup(replies []core.Response, flipInRequest, flipAfterTool bool) (*scr
 }
 
 func TestSoftDeadlineMidBatchSkipsRemainingToolsThenAsksForASummary(t *testing.T) {
+	t.Parallel()
 	m, tools, soft := wrapSetup([]core.Response{
 		resp([]any{toolUse("t1"), toolUse("t2")}, "tool_use"),
 		resp([]any{textBlock("已完成 t1；t2 未做")}, "end_turn"),
@@ -240,6 +248,7 @@ func TestSoftDeadlineMidBatchSkipsRemainingToolsThenAsksForASummary(t *testing.T
 }
 
 func TestRequestInFlightWhenTheSoftDeadlinePassesIsNotCut(t *testing.T) {
+	t.Parallel()
 	m, tools, soft := wrapSetup([]core.Response{
 		resp([]any{toolUse("t1")}, "tool_use"),
 		resp([]any{textBlock("摘要")}, "end_turn"),
@@ -263,6 +272,7 @@ func TestRequestInFlightWhenTheSoftDeadlinePassesIsNotCut(t *testing.T) {
 }
 
 func TestWrapUpRequestThatStillAsksForToolsIsSettledNotExecuted(t *testing.T) {
+	t.Parallel()
 	m, tools, soft := wrapSetup([]core.Response{
 		resp([]any{toolUse("t1")}, "tool_use"),
 		resp([]any{toolUse("t2")}, "tool_use"),
@@ -285,6 +295,7 @@ func TestWrapUpRequestThatStillAsksForToolsIsSettledNotExecuted(t *testing.T) {
 }
 
 func TestWithoutASoftDeadlineBehaviorIsUnchanged(t *testing.T) {
+	t.Parallel()
 	m, tools, _ := wrapSetup([]core.Response{resp([]any{toolUse("t1")}, "tool_use"), resp([]any{textBlock("done")}, "end_turn")}, false, false)
 	s := initialState()
 	halt, err := run(t, context.Background(), m, tools, &memJournal{}, &s, 5)
@@ -294,6 +305,7 @@ func TestWithoutASoftDeadlineBehaviorIsUnchanged(t *testing.T) {
 }
 
 func TestUserInterruptSettlesTheBatchInsteadOfLeavingItPending(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	m := &scriptModel{replies: []core.Response{resp([]any{toolUse("t1"), toolUse("t2")}, "tool_use")}}
@@ -325,6 +337,7 @@ func TestUserInterruptSettlesTheBatchInsteadOfLeavingItPending(t *testing.T) {
 }
 
 func TestCancelledWithoutUserInterruptKeepsToolPending(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithCancel(context.Background())
 	m := &scriptModel{replies: []core.Response{resp([]any{toolUse("t1")}, "tool_use")}}
 	tools := &fakeTools{onRun: func(string) { cancel() }}
@@ -336,6 +349,7 @@ func TestCancelledWithoutUserInterruptKeepsToolPending(t *testing.T) {
 }
 
 func TestJournalFailureCodesAreStableAndOnlyWriteFailureSaysJournal(t *testing.T) {
+	t.Parallel()
 	want := map[JournalFailure]string{
 		FailCheckpointProviderMismatch: "checkpoint_provider_mismatch",
 		FailCheckpointSerialize:        "checkpoint_serialize",
@@ -382,6 +396,7 @@ var allJournalFailures = []JournalFailure{
 }
 
 func TestEveryJournalFailureHasAHumanMessageAndOnlyAWriteFailureSaysStateUnwritable(t *testing.T) {
+	t.Parallel()
 	for _, f := range allJournalFailures {
 		msg := core.FailureExplanation(f.Reason())
 		if msg == "原因未知。" {
@@ -394,6 +409,7 @@ func TestEveryJournalFailureHasAHumanMessageAndOnlyAWriteFailureSaysStateUnwrita
 }
 
 func TestDBErrorsAreClassifiedSoOnlyRealWriteFailuresAreDBWriteFailed(t *testing.T) {
+	t.Parallel()
 	if dbFailure(db.ErrStaleRevision) != FailStaleRevision {
 		t.Fatal("stale revision")
 	}
@@ -413,6 +429,7 @@ type failingJournal struct{ f JournalFailure }
 func (j failingJournal) Save(context.Context, *core.State) error { return j.f }
 
 func TestInjectedJournalFailuresKeepTheirReasonAndPoisonTheState(t *testing.T) {
+	t.Parallel()
 	for _, f := range allJournalFailures {
 		s := core.State{}
 		err := checkpoint(context.Background(), failingJournal{f}, &s)

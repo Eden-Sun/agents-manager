@@ -18,7 +18,17 @@ type health struct {
 }
 
 func New(web fs.FS, upstream http.Handler) http.Handler {
-	h := routes.Handler(webOrUpstream(web, upstream))
+	return front(routes.Handler(webOrUpstream(web, upstream)), upstream)
+}
+
+func Isolated(web fs.FS, reject http.Handler) http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /healthz", healthz)
+	mux.Handle("/", webOrUpstream(web, reject))
+	return front(mux, reject)
+}
+
+func front(h, upstream http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !hyperAcceptsTarget(r.RequestURI) {
 			w.Header().Set("Connection", "close")

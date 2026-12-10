@@ -81,18 +81,21 @@ func (b *Background) Wait() {
 }
 
 func (b *Background) WaitFor(d time.Duration) []string {
-	done := make(chan struct{})
-	go func() {
-		b.Wait()
-		close(done)
-	}()
 	t := time.NewTimer(d)
 	defer t.Stop()
-	select {
-	case <-done:
-		return nil
-	case <-t.C:
-		return b.Unfinished()
+	for {
+		b.mu.Lock()
+		if len(b.running) == 0 {
+			b.mu.Unlock()
+			return nil
+		}
+		idle := b.idle
+		b.mu.Unlock()
+		select {
+		case <-idle:
+		case <-t.C:
+			return b.Unfinished()
+		}
 	}
 }
 

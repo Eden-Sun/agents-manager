@@ -10,6 +10,7 @@ import (
 )
 
 func TestMissingOrUnreadableCredentialsFileReadsAsNoExpiry(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	fsys := localfs.New()
 	ctx := context.Background()

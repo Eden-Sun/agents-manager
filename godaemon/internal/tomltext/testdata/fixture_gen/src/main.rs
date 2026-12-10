@@ -3,6 +3,7 @@ mod bin_pretty;
 mod aot;
 mod strs;
 mod strings_fixture;
+mod proj;
 use merge::*;
 use serde_json::{json, Value as J};
 use std::collections::HashSet;
@@ -65,6 +66,19 @@ fn main() {
         ("aot_inner_key_removed", "[[hosts]]\nid = \"a\"\nx = 1\n", "[[hosts]]\nid = \"a\"\n", vec![]),
         ("judge_change_adds_missing_server_default", "[server]\nlisten = 'a'\n\n[judge]\nmodel = 'x'\n", "[server]\nlisten = \"a\"\nherdr_session = \"agents-manager\"\n\n[judge]\nmodel = \"y\"\n", vec![]),
         ("unknown_in_server_kept", "[server]\nlisten = 'a'\nfuture_key = 1\n[server.extra]\nq = 2\n", "[server]\nlisten = \"b\"\nherdr_session = \"agents-manager\"\n", vec!["server.future_key", "server.extra", "server.extra.q"]),
+        ("nested_bot_change_by_id", "[[projects]]\nid = \"p1\"\n\n[[projects.bots]]\nid = \"b1\"\nname = \"x\" # keep\n\n[[projects]]\nid = \"p2\"\n\n[[projects.bots]]\nid = \"b2\"\nname = \"y\"\n", "[[projects]]\nid = \"p1\"\n\n[[projects.bots]]\nid = \"b1\"\nname = \"x\"\n\n[[projects]]\nid = \"p2\"\n\n[[projects.bots]]\nid = \"b2\"\nname = \"z\"\n", vec![]),
+        ("nested_bot_added_to_first_project", "[[projects]]\nid = \"p1\"\n\n[[projects.bots]]\nid = \"b1\"\nname = \"x\"\n\n[[projects]]\nid = \"p2\"\n\n[[projects.bots]]\nid = \"b2\"\nname = \"y\"\n", "[[projects]]\nid = \"p1\"\n\n[[projects.bots]]\nid = \"b1\"\nname = \"x\"\n\n[[projects.bots]]\nid = \"b9\"\nname = \"n\"\n\n[[projects]]\nid = \"p2\"\n\n[[projects.bots]]\nid = \"b2\"\nname = \"y\"\n", vec![]),
+        ("nested_bot_added_to_empty_project", "[[projects]]\nid = \"p1\"\nlabel = \"a\"\n\n[[projects]]\nid = \"p2\"\n\n[[projects.bots]]\nid = \"b2\"\nname = \"y\"\n", "[[projects]]\nid = \"p1\"\nlabel = \"a\"\n\n[[projects.bots]]\nid = \"b9\"\nname = \"n\"\n\n[[projects]]\nid = \"p2\"\n\n[[projects.bots]]\nid = \"b2\"\nname = \"y\"\n", vec![]),
+        ("nested_bot_removed", "[[projects]]\nid = \"p1\"\n\n# first\n[[projects.bots]]\nid = \"b1\"\nname = \"x\"\n\n[projects.bots.env]\nA = \"1\"\n\n[[projects.bots]]\nid = \"b3\"\nname = \"w\"\n\n[[projects]]\nid = \"p2\"\n", "[[projects]]\nid = \"p1\"\n\n[[projects.bots]]\nid = \"b3\"\nname = \"w\"\n\n[[projects]]\nid = \"p2\"\n", vec![]),
+        ("project_with_bots_removed", "[[projects]]\nid = \"p1\"\n\n[[projects.bots]]\nid = \"b1\"\nname = \"x\"\n\n[[projects]]\nid = \"p2\"\n\n[[projects.bots]]\nid = \"b2\"\nname = \"y\"\n", "[[projects]]\nid = \"p2\"\n\n[[projects.bots]]\nid = \"b2\"\nname = \"y\"\n", vec![]),
+        ("project_with_bots_appended", "[[projects]]\nid = \"p1\"\n\n[[projects.bots]]\nid = \"b1\"\nname = \"x\"\n", "[[projects]]\nid = \"p1\"\n\n[[projects.bots]]\nid = \"b1\"\nname = \"x\"\n\n[[projects]]\nid = \"p2\"\n\n[[projects.bots]]\nid = \"b2\"\nname = \"y\"\n\n[projects.bots.env]\nK = \"v\"\n", vec![]),
+        ("nested_bot_env_changed", "[[projects]]\nid = \"p1\"\n\n[[projects.bots]]\nid = \"b1\"\nname = \"x\"\n\n[projects.bots.env]\nA = \"1\" # c\n\n[[projects.bots]]\nid = \"b2\"\nname = \"y\"\n\n[projects.bots.env]\nA = \"1\"\n", "[[projects]]\nid = \"p1\"\n\n[[projects.bots]]\nid = \"b1\"\nname = \"x\"\n\n[projects.bots.env]\nA = \"1\"\n\n[[projects.bots]]\nid = \"b2\"\nname = \"y\"\n\n[projects.bots.env]\nA = \"2\"\nB = \"3\"\n", vec![]),
+        ("role_policy_changed", "[[projects]]\nid = \"p1\"\nmode = \"expert\"\n\n[projects.role_policy.manager]\nkeep_warm = true\n\n[[projects.bots]]\nid = \"b1\"\nname = \"x\"\n", "[[projects]]\nid = \"p1\"\nmode = \"expert\"\n\n[projects.role_policy.advisor]\nkeep_warm = false\n\n[projects.role_policy.manager]\nkeep_warm = false\ncontext_tokens = 200000\n\n[[projects.bots]]\nid = \"b1\"\nname = \"x\"\n", vec![]),
+        ("nested_bot_unknown_key_kept", "[[projects]]\nid = \"p1\"\n\n[[projects.bots]]\nid = \"b1\"\nname = \"x\"\nfuture = 1\ninstruction_files = [\"a\"]\n", "[[projects]]\nid = \"p1\"\n\n[[projects.bots]]\nid = \"b1\"\nname = \"z\"\n", vec!["projects.0.bots.0.future", "projects.0.bots.0.instruction_files"]),
+        ("nested_bot_reorder", "[[projects]]\nid = \"p1\"\n\n[[projects.bots]]\nid = \"b1\"\nname = \"x\"\n\n[[projects.bots]]\nid = \"b2\"\nname = \"y\"\n", "[[projects]]\nid = \"p1\"\n\n[[projects.bots]]\nid = \"b2\"\nname = \"y\"\n\n[[projects.bots]]\nid = \"b1\"\nname = \"x\"\n", vec![]),
+        ("deputy_added", "[[projects]]\nid = \"p1\"\nmode = \"expert\"\n\n[[projects.bots]]\nid = \"b1\"\nname = \"x\"\n", "[[projects]]\nid = \"p1\"\nmode = \"expert\"\n\n[projects.deputy]\nbot_id = \"b1\"\nafter_sec = 180\n\n[[projects.bots]]\nid = \"b1\"\nname = \"x\"\n", vec![]),
+        ("bot_moved_between_projects", "[[projects]]\nid = \"p1\"\n\n[[projects.bots]]\nid = \"b1\"\nname = \"x\" # c1\n\n[[projects]]\nid = \"p2\"\n\n[[projects.bots]]\nid = \"b2\"\nname = \"y\"\n", "[[projects]]\nid = \"p1\"\n\n[[projects]]\nid = \"p2\"\n\n[[projects.bots]]\nid = \"b2\"\nname = \"y\"\n\n[[projects.bots]]\nid = \"b1\"\nname = \"x\"\n", vec![]),
+        ("project_reorder", "# head\n[[projects]]\nid = \"p1\"\n\n[[projects.bots]]\nid = \"b1\"\nname = \"x\"\n\n# second\n[[projects]]\nid = \"p2\"\n", "[[projects]]\nid = \"p2\"\n\n[[projects]]\nid = \"p1\"\n\n[[projects.bots]]\nid = \"b1\"\nname = \"x\"\n", vec![]),
         ("string_escapes_new", "a = 1\n", "a = 1\ns = \"x\\ny\\\"\"\n", vec![]),
     ];
     let merged: Vec<J> = cases
@@ -89,6 +103,7 @@ fn main() {
     ];
     let tokens: Vec<J> = values.into_iter().map(|v| json!({"token": value_token(v)})).collect();
     let pretty: Vec<J> = (0..2u8).map(|v| json!({"variant": v, "text": toml::to_string_pretty(&bin_pretty::sample(v)).unwrap()})).collect();
+    let projs: Vec<J> = (0..3u8).map(|v| json!({"variant": v, "text": toml::to_string_pretty(&proj::sample(v)).unwrap()})).collect();
     let aot: Vec<J> = (0..3u8).map(|v| json!({"variant": v, "text": toml::to_string_pretty(&aot::sample(v)).unwrap()})).collect();
-    println!("{}", serde_json::to_string_pretty(&json!({"merge": merged, "values": tokens, "pretty": pretty, "aot": aot, "strings": strings_fixture::cases()})).unwrap());
+    println!("{}", serde_json::to_string_pretty(&json!({"merge": merged, "values": tokens, "pretty": pretty, "aot": aot, "projects": projs, "strings": strings_fixture::cases()})).unwrap());
 }

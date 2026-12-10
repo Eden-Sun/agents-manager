@@ -523,11 +523,14 @@ impl QuotaCfg {
 pub struct QuotaClaudeCfg {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub no_five_hour: Vec<String>,
+    /// 身份名 → 方案標籤（例 `cc0 = "Ultra"`），覆寫 `claude auth status` 讀到的方案；標籤含 Ultra 也算沒有 5 小時窗。
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub plan_label: std::collections::BTreeMap<String, String>,
 }
 
 impl QuotaClaudeCfg {
     pub fn is_default(&self) -> bool {
-        self.no_five_hour.is_empty()
+        self.no_five_hour.is_empty() && self.plan_label.is_empty()
     }
 }
 
@@ -3305,10 +3308,11 @@ auto_start = true   # typo for autostart
 
     #[test]
     fn quota_claude_no_five_hour_is_a_known_key() {
-        let text = "[quota.claude]\nno_five_hour = [\"cc0\", \"cc1\"]\n";
-        assert!(unknown_keys(text).is_empty());
+        let text = "[quota.claude]\nno_five_hour = [\"cc0\", \"cc1\"]\n[quota.claude.plan_label]\ncc0 = \"Ultra\"\n";
+        assert!(unknown_keys(text).is_empty(), "{:?}", unknown_keys(text));
         let (cfg, _) = parse_config(text).unwrap();
         assert_eq!(cfg.quota.claude.no_five_hour, vec!["cc0", "cc1"]);
+        assert_eq!(cfg.quota.claude.plan_label.get("cc0").map(String::as_str), Some("Ultra"));
         assert!(!toml::to_string_pretty(&ConfigFile::default()).unwrap().contains("quota"), "沒寫就不出現");
     }
 

@@ -829,6 +829,48 @@ mod tests {
     }
 
     #[test]
+    fn the_claude_plan_label_reads_plan_tier_first_and_keeps_unknown_strings() {
+        use crate::tools::claude_plan_label as l;
+        assert_eq!(l(Some("max"), Some("max_5x")).as_deref(), Some("Max 5x"));
+        assert_eq!(l(Some("max"), Some("default_claude_max_20x")).as_deref(), Some("Max 20x"));
+        assert_eq!(l(Some("ultra"), None).as_deref(), Some("Ultra"));
+        assert_eq!(l(Some("team"), None).as_deref(), Some("Team"));
+        assert_eq!(l(Some("team"), Some("other")).as_deref(), Some("Team"));
+        assert_eq!(l(None, Some("other")).as_deref(), None);
+        assert_eq!(l(Some("max"), Some("galaxy_brain")).as_deref(), Some("galaxy_brain"));
+        assert_eq!(l(None, None), None);
+        let (_, _, plan) = crate::tools::read_login_answer("claude", r#"{"loggedIn":true,"subscriptionType":"max","planTier":"max_5x"}"#);
+        assert_eq!(plan.as_deref(), Some("Max 5x"));
+    }
+
+    #[tokio::test]
+    async fn the_claude_plan_survives_statusline_readings_and_the_override_wins() {
+        let env = crate::testing::env().await;
+        let app = env.app.clone();
+        let mut probed = claude_q(30.0, None);
+        probed.plan = Some("Max 5x".into());
+        set(&app, LOCAL_HOST, "claude:t2500plan", probed).await;
+        set(&app, LOCAL_HOST, "claude:t2500plan", claude_q(31.0, None)).await;
+        let stored = app.quotas.lock().await["claude:t2500plan"].clone();
+        assert_eq!(stored.plan.as_deref(), Some("Max 5x"), "statusLine 沒帶方案，沿用探測讀到的");
+        assert_eq!(stored.five_hour.as_ref().map(|w| w.used_pct), Some(31.0), "不是 Ultra：5h 照存");
+
+        crate::quota::add_plan_label_for_test("t2500over", "Ultra");
+        let mut probed = claude_q(30.0, Some("five_hour"));
+        probed.plan = Some("Max 5x".into());
+        set(&app, LOCAL_HOST, "claude:t2500over", probed).await;
+        let stored = app.quotas.lock().await["claude:t2500over"].clone();
+        assert_eq!(stored.plan.as_deref(), Some("Ultra"), "覆寫為準");
+        assert!(stored.five_hour.is_none() && stored.limit_hit.is_none(), "覆寫成 Ultra 也算沒有 5h");
+
+        let mut ultra = claude_q(30.0, None);
+        ultra.plan = Some("Ultra".into());
+        set(&app, LOCAL_HOST, "claude:t2500auto", ultra).await;
+        assert!(crate::quota::no_five_hour("claude:t2500auto"), "讀到 Ultra 自動視為沒有 5h");
+        assert!(app.quotas.lock().await["claude:t2500auto"].five_hour.is_none());
+    }
+
+    #[test]
     fn the_codex_poller_reads_panes_once_a_minute_not_every_three_seconds() {
         assert_eq!(CODEX_PANE_POLL, Duration::from_secs(60), "SPEC §14.2：狀態列每 60 秒讀一次");
         assert_eq!(CODEX_POLL, Duration::from_secs(300));

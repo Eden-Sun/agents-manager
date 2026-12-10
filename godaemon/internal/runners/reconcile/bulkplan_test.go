@@ -33,6 +33,7 @@ func skipCodes(ss []Skipped) []string {
 func u32(n uint32) *uint32 { return &n }
 
 func TestWorkingAndBlockedAreSkipped(t *testing.T) {
+	t.Parallel()
 	goList, skip := Plan([]Cand{
 		cand("idle-1", "claude", "running", "idle", true, false),
 		cand("busy", "claude", "running", "working", true, false),
@@ -48,6 +49,7 @@ func TestWorkingAndBlockedAreSkipped(t *testing.T) {
 }
 
 func TestAnInFlightTurnIsSkippedEvenWhenIdle(t *testing.T) {
+	t.Parallel()
 	goList, skip := Plan([]Cand{cand("mid-turn", "claude", "running", "idle", true, true)})
 	if len(goList) != 0 || skip[0].Why != SkipTurnInFlight {
 		t.Fatalf("%v %v", goList, skip)
@@ -55,6 +57,7 @@ func TestAnInFlightTurnIsSkippedEvenWhenIdle(t *testing.T) {
 }
 
 func TestUnstableRunsAreSkipped(t *testing.T) {
+	t.Parallel()
 	goList, skip := Plan([]Cand{
 		cand("booting", "claude", "starting", "idle", true, false),
 		cand("dying", "claude", "stopping", "idle", true, false),
@@ -66,6 +69,7 @@ func TestUnstableRunsAreSkipped(t *testing.T) {
 }
 
 func TestNonCandidatesAreNotReportedAtAll(t *testing.T) {
+	t.Parallel()
 	cands := []Cand{
 		cand("gk", "grok", "running", "working", true, false),
 		cand("cl-no-update", "claude", "running", "idle", false, false),
@@ -81,6 +85,7 @@ func TestNonCandidatesAreNotReportedAtAll(t *testing.T) {
 }
 
 func TestACodexWithTheUpdateAlreadyInstalledJoinsTheBatchLikeClaude(t *testing.T) {
+	t.Parallel()
 	cx := cand("cx", "codex", "running", "idle", true, false)
 	goList, skip := Plan([]Cand{cx})
 	if !IsCandidate(cx) || !reflect.DeepEqual(names(goList), []string{"cx"}) || len(skip) != 0 {
@@ -89,6 +94,7 @@ func TestACodexWithTheUpdateAlreadyInstalledJoinsTheBatchLikeClaude(t *testing.T
 }
 
 func TestACodexThatStillNeedsAManualInstallIsSkippedWithAClearReason(t *testing.T) {
+	t.Parallel()
 	cx := cand("cx", "codex", "running", "idle", true, false)
 	cx.NeedsManualInstall = true
 	goList, skip := Plan([]Cand{cx})
@@ -98,6 +104,7 @@ func TestACodexThatStillNeedsAManualInstallIsSkippedWithAClearReason(t *testing.
 }
 
 func TestAClaudeThatStillNeedsAManualInstallIsNotRestarted(t *testing.T) {
+	t.Parallel()
 	c := cand("claude", "claude", "running", "idle", true, false)
 	c.NeedsManualInstall = true
 	goList, skip := Plan([]Cand{c})
@@ -107,6 +114,7 @@ func TestAClaudeThatStillNeedsAManualInstallIsNotRestarted(t *testing.T) {
 }
 
 func TestChildrenAreListedAsSkippedNotRestarted(t *testing.T) {
+	t.Parallel()
 	kid := cand("kid", "claude", "running", "idle", true, false)
 	kid.ManagedBy, kid.Child = "child", true
 	goList, skip := Plan([]Cand{kid, cand("mine", "claude", "running", "idle", true, false)})
@@ -119,6 +127,7 @@ func TestChildrenAreListedAsSkippedNotRestarted(t *testing.T) {
 }
 
 func TestABotWithBackgroundWorkIsSkippedButAnUnobservedOneIsNot(t *testing.T) {
+	t.Parallel()
 	busy := cand("bg", "claude", "running", "idle", true, false)
 	busy.BackgroundJobs = u32(2)
 	unknown := cand("unknown", "claude", "running", "idle", true, false)
@@ -138,6 +147,7 @@ func TestABotWithBackgroundWorkIsSkippedButAnUnobservedOneIsNot(t *testing.T) {
 }
 
 func TestABotInTheUsersDefaultSessionIsSkipped(t *testing.T) {
+	t.Parallel()
 	mine := cand("mine", "claude", "running", "idle", true, false)
 	mine.DefaultSession = true
 	goList, skip := Plan([]Cand{mine})
@@ -147,6 +157,7 @@ func TestABotInTheUsersDefaultSessionIsSkipped(t *testing.T) {
 }
 
 func TestABusyChildIsSkippedForBeingAChildFirst(t *testing.T) {
+	t.Parallel()
 	kid := cand("kid", "claude", "running", "working", true, false)
 	kid.ManagedBy, kid.Child = "child", true
 	goList, skip := Plan([]Cand{kid})
@@ -156,6 +167,7 @@ func TestABusyChildIsSkippedForBeingAChildFirst(t *testing.T) {
 }
 
 func TestTheSupervisorIsRestartedLast(t *testing.T) {
+	t.Parallel()
 	ts := func(ids ...string) []Target {
 		out := []Target{}
 		for _, id := range ids {
@@ -187,6 +199,7 @@ func TestTheSupervisorIsRestartedLast(t *testing.T) {
 }
 
 func TestANotIdleRefusalUnderTheLockIsASkipNotAFailure(t *testing.T) {
+	t.Parallel()
 	conflict := func(busy string) error {
 		return ports.NewLcConflict("not_idle", map[string]any{"bot_id": "b", "busy": busy})
 	}
@@ -218,6 +231,7 @@ func TestANotIdleRefusalUnderTheLockIsASkipNotAFailure(t *testing.T) {
 }
 
 func TestNothingToDoIsAnEmptyPlan(t *testing.T) {
+	t.Parallel()
 	goList, skip := Plan(nil)
 	if len(goList) != 0 || len(skip) != 0 {
 		t.Fatal(goList, skip)
@@ -225,6 +239,7 @@ func TestNothingToDoIsAnEmptyPlan(t *testing.T) {
 }
 
 func TestTheZeroSkipIsNotAReason(t *testing.T) {
+	t.Parallel()
 	var z Skip
 	if z.Valid() || z.Code() == "child" || z == SkipChild {
 		t.Fatal("zero Skip must not alias a real reason")
@@ -235,6 +250,7 @@ func TestTheZeroSkipIsNotAReason(t *testing.T) {
 }
 
 func TestWhyFlattensLifecycleErrorsLikeRust(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		err  error
 		want string

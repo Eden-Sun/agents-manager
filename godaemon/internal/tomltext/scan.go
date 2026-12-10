@@ -52,6 +52,14 @@ func (d *doc) elemEnd(t *table) int {
 	return end
 }
 
+func (d *doc) block(t *table) string {
+	b := d.src[t.prefixStart:d.elemEnd(t)]
+	if !strings.HasSuffix(b, "\n") {
+		b += "\n"
+	}
+	return b
+}
+
 func (d *doc) find(name string) *table {
 	for _, t := range d.tables {
 		if !t.root && !t.aot && t.parent == nil && t.name == name {
@@ -98,10 +106,19 @@ func scan(src string) (*doc, error) {
 			}
 			t.prefixStart = prevEnd
 			if t.aot {
-				if _, ok := d.elems[t.name]; !ok {
-					d.order = append(d.order, t.name)
+				if outer := nearestElement(lastElem, t.name); outer != nil {
+					t.parent = outer
+				} else {
+					if _, ok := d.elems[t.name]; !ok {
+						d.order = append(d.order, t.name)
+					}
+					d.elems[t.name] = append(d.elems[t.name], t)
 				}
-				d.elems[t.name] = append(d.elems[t.name], t)
+				for name := range lastElem {
+					if strings.HasPrefix(name, t.name+".") {
+						delete(lastElem, name)
+					}
+				}
 				lastElem[t.name] = t
 			} else {
 				t.parent = nearestElement(lastElem, t.name)

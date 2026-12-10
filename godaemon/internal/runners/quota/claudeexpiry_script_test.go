@@ -111,6 +111,7 @@ func rustShQuoteBody(t *testing.T) string {
 }
 
 func TestShQuoteIsTheRustBodyVerbatim(t *testing.T) {
+	t.Parallel()
 	const want = `format!("'{}'", s.replace('\'', "'\\''"))`
 	if got := rustShQuoteBody(t); got != want {
 		t.Fatalf("rust sh_quote body changed:\n got: %s\nwant: %s", got, want)
@@ -123,6 +124,7 @@ func TestShQuoteIsTheRustBodyVerbatim(t *testing.T) {
 }
 
 func TestDecodeRustStringLiteralFollowsRustRules(t *testing.T) {
+	t.Parallel()
 	src := "\"a\\\n    b\\nc \\\"q\\\" \\\\ \\t\\' \\0\""
 	got, err := decodeRustStringLiteral(src, 1)
 	if err != nil {
@@ -160,6 +162,7 @@ func dedentedLines(s string) []string {
 }
 
 func TestRemoteBatchScriptMatchesTheRustSourceExceptThePythonIndentation(t *testing.T) {
+	t.Parallel()
 	rustBody := rustBatchScriptBody(t)
 	if !strings.HasPrefix(rustBody, "if command -v python3") || !strings.HasSuffix(rustBody, "done\n") {
 		t.Fatalf("decoded body has the wrong ends: %q … %q", rustBody[:40], rustBody[len(rustBody)-20:])

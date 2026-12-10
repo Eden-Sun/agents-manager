@@ -7,7 +7,19 @@ import (
 )
 
 func TestEveryExportedTypeKeepsTheSentinelOutOfEverySurface(t *testing.T) {
+	t.Parallel()
 	redactguard.Check(t, ".", []redactguard.Entry{
+		redactguard.Exempt[BotStopper]("BotStopper", "interface with no state"),
+		redactguard.Of[NativeHooks]("NativeHooks"),
+		redactguard.Of[NativeDeps]("NativeDeps"),
+		redactguard.Exempt[Native]("Native", "holds a WaitGroup so it is only used through *Native, whose String, GoString and LogValue print nothing but its type"),
+		redactguard.Of[FreshTarget]("FreshTarget"),
+		redactguard.Of[StartLimits]("StartLimits"),
+		redactguard.Exempt[StartPreflight]("StartPreflight", "interface with no state"),
+		redactguard.Exempt[StartErrorKind]("StartErrorKind", "closed enum of package constants; no code builds it from input"),
+		redactguard.Of[StartError]("StartError"),
+		redactguard.Of[StartMode]("StartMode"),
+		redactguard.Of[StartResult]("StartResult"),
 		redactguard.Of[APIBots]("APIBots"),
 		redactguard.Exempt[BeginStopFunc]("BeginStopFunc", "function type"),
 		redactguard.Of[Config]("Config"),
@@ -23,6 +35,8 @@ func TestEveryExportedTypeKeepsTheSentinelOutOfEverySurface(t *testing.T) {
 		redactguard.Exempt[SpawnPorts]("SpawnPorts", "interface with no state"),
 		redactguard.Exempt[HistoricalApplied]("HistoricalApplied", "enum"),
 		redactguard.Of[RecoveryCounts]("RecoveryCounts"),
+		redactguard.Of[ResumeProofError]("ResumeProofError"),
+		redactguard.Exempt[ResumeProofKind]("ResumeProofKind", "closed enum of package constants; no code builds it from input"),
 		redactguard.Exempt[RecoveryError]("RecoveryError", "fixed code string"),
 		redactguard.Exempt[StartupCheckpoint]("StartupCheckpoint", "enum"),
 		redactguard.Exempt[StartupRestore]("StartupRestore", "enum"),

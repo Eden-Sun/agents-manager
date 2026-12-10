@@ -3,10 +3,11 @@ package config
 import "github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 
 type ClaudeAPICfg struct {
-	Enabled   bool   `toml:"enabled"`
-	KeyFile   string `toml:"key_file"`
-	Endpoint  string `toml:"endpoint"`
-	TimeoutMS uint64 `toml:"timeout_ms"`
+	Enabled   bool      `toml:"enabled"`
+	KeyFile   string    `toml:"key_file"`
+	Endpoint  string    `toml:"endpoint"`
+	TimeoutMS uint64    `toml:"timeout_ms"`
+	APIBot    APIBotCfg `toml:"api_bot"`
 }
 
 func defaultClaudeAPICfg() ClaudeAPICfg {
@@ -14,6 +15,7 @@ func defaultClaudeAPICfg() ClaudeAPICfg {
 		KeyFile:   ports.DefaultClaudeAPIKeyFile,
 		Endpoint:  ports.DefaultClaudeAPIEndpoint,
 		TimeoutMS: ports.DefaultClaudeAPITimeoutMS,
+		APIBot:    DefaultAPIBotCfg(),
 	}
 }
 

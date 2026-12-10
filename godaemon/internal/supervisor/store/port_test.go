@@ -51,6 +51,7 @@ func rustConcat(t *testing.T, src, name string) string {
 }
 
 func TestApprovalLeaseSQLMatchesTheRustStoreVerbatim(t *testing.T) {
+	t.Parallel()
 	rust := readRust(t, "../../../../crates/am-supervisor/src/supervisor/store.rs")
 	for name, stmt := range map[string]string{
 		"selectApprovalByID":      selectApprovalByID,
@@ -81,6 +82,7 @@ func TestApprovalLeaseSQLMatchesTheRustStoreVerbatim(t *testing.T) {
 }
 
 func TestDeliveryCriticalPredicateMatchesTheRustConcat(t *testing.T) {
+	t.Parallel()
 	src, err := os.ReadFile("../../../../crates/am-supervisor/src/supervisor/store.rs")
 	if err != nil {
 		t.Fatal(err)
@@ -92,6 +94,7 @@ func TestDeliveryCriticalPredicateMatchesTheRustConcat(t *testing.T) {
 }
 
 func TestDueForSQLMatchesTheRustFormatString(t *testing.T) {
+	t.Parallel()
 	rust := readRust(t, "../../../../crates/am-supervisor/src/supervisor/roles.rs")
 	if !strings.Contains(rust, collapse(dueForTemplate)) {
 		t.Errorf("due_for template is not in roles.rs verbatim:\n%s", dueForTemplate)
@@ -126,12 +129,14 @@ func TestDueForSQLMatchesTheRustFormatString(t *testing.T) {
 }
 
 func TestOwnerExprIsTheRustOwner(t *testing.T) {
+	t.Parallel()
 	if ownerExpr != "COALESCE(claimed_by, role)" {
 		t.Fatal(ownerExpr)
 	}
 }
 
 func TestCreateApprovalThenSameRequestIsIdempotent(t *testing.T) {
+	t.Parallel()
 	s, ctx := shadow(t)
 	rid := "req-1"
 	req := ApprovalRequest{Requester: "bot-a", Purpose: "rebuild", Scope: "main", RequestID: &rid, RequestReason: strPtr("  why  ")}
@@ -170,6 +175,7 @@ func asMismatch(err error, out **ApprovalRequestMismatch) bool {
 }
 
 func TestAutoSupersedeMovesTheWaitAndEmitsAuditNote(t *testing.T) {
+	t.Parallel()
 	s, ctx := shadow(t)
 	a, err := CreateApproval(ctx, s, ApprovalRequest{Requester: "bot-a", Purpose: "restart", Scope: "x"}, false)
 	if err != nil {
@@ -189,6 +195,7 @@ func TestAutoSupersedeMovesTheWaitAndEmitsAuditNote(t *testing.T) {
 }
 
 func TestDecideApprovalFromRefusesAStaleFromStatus(t *testing.T) {
+	t.Parallel()
 	s, ctx := shadow(t)
 	a, err := CreateApproval(ctx, s, ApprovalRequest{Requester: "bot-a", Purpose: "rebuild", Scope: "x"}, true)
 	if err != nil {
@@ -211,6 +218,7 @@ func TestDecideApprovalFromRefusesAStaleFromStatus(t *testing.T) {
 }
 
 func TestLeaseAcquireHoldsReleasesAndRefusesASecondOwner(t *testing.T) {
+	t.Parallel()
 	s, ctx := shadow(t)
 	l, err := AcquireLease(ctx, s, AcquireLeaseRequest{Resource: "daemon-restart", Owner: "alpha", ExpiresAt: db.IsoIn(300), Detail: map[string]any{"k": "v"}})
 	if err != nil || l == nil {
@@ -242,6 +250,7 @@ func TestLeaseAcquireHoldsReleasesAndRefusesASecondOwner(t *testing.T) {
 }
 
 func TestClearRestartHoldsAndDueForRunOnAFreshStore(t *testing.T) {
+	t.Parallel()
 	s, ctx := shadow(t)
 	n, err := ClearRestartHolds(ctx, s)
 	if err != nil || n != 0 {
@@ -313,6 +322,7 @@ func inboxState(t *testing.T, s *db.CoreStore, key string) string {
 }
 
 func TestASupersedingRequestKeepsTheOriginalWaitForTheStallClock(t *testing.T) {
+	t.Parallel()
 	s, ctx := shadow(t)
 	first, err := CreateApproval(ctx, s, ApprovalRequest{Requester: "kick", Purpose: "rebuild", Scope: "s", TargetCommit: strPtr("c1")}, false)
 	if err != nil {
@@ -335,6 +345,7 @@ func TestASupersedingRequestKeepsTheOriginalWaitForTheStallClock(t *testing.T) {
 }
 
 func TestReRequestingSupersedesAnExpiredPendingApproval(t *testing.T) {
+	t.Parallel()
 	s, ctx := shadow(t)
 	first, err := CreateApproval(ctx, s, ApprovalRequest{Requester: "kick", Purpose: "rebuild", Scope: "s", TargetCommit: strPtr("c1")}, true)
 	if err != nil {
@@ -361,5 +372,15 @@ func TestReRequestingSupersedesAnExpiredPendingApproval(t *testing.T) {
 	}
 	if state := inboxState(t, s, key); state != "handled" {
 		t.Fatalf("superseded request's approval_requested must be handled, got %s", state)
+	}
+}
+
+func TestLiveBotsSQLMatchesTheRustDBVerbatim(t *testing.T) {
+	src, err := os.ReadFile("../../../../crates/am-base/src/db.rs")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(collapse(string(src)), collapse(selectLiveBots)) {
+		t.Errorf("selectLiveBots is not the am-base live_bots text verbatim: %s", selectLiveBots)
 	}
 }
