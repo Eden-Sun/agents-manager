@@ -1,0 +1,696 @@
+package observewire
+
+import (
+	"context"
+	"encoding/base64"
+	"errors"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/appstate"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/cacheclock"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/compacting"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/hostauth"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/hosts"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/hookproc"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/hookrecv"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/lcaux"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/observed"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/transcript"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/localfs"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports/portstest"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/quota"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/testdb"
+)
+
+func TestMain(m *testing.M) {
+	slog.SetDefault(slog.New(slog.DiscardHandler))
+	os.Exit(m.Run())
+}
+
+const seed = `
+INSERT INTO projects (id, path, label, host, created_at) VALUES ('p','/p','p','local','t');
+INSERT INTO projects (id, path, label, host, created_at) VALUES ('pr','/pr','pr','far','t');
+INSERT INTO projects (id, path, label, host, created_at, handed_off_to) VALUES ('ph','/ph','ph','local','t','elsewhere');
+INSERT INTO bots (id, project_id, name, kind, hook_token, created_at, identity, env_json, model) VALUES ('b','p','k8','claude','h1','t','cc1','{}','claude-opus-5-5');
+INSERT INTO bots (id, project_id, name, kind, hook_token, created_at, env_json) VALUES ('bc','p','cx','codex','h2','t','{"CODEX_HOME":"~/cx"}');
+INSERT INTO bots (id, project_id, name, kind, hook_token, created_at, identity) VALUES ('ba','pr','ag','agy','h3','t','ag1');
+INSERT INTO bots (id, project_id, name, kind, hook_token, created_at) VALUES ('bh','ph','gone','claude','h4','t');
+INSERT INTO bots (id, project_id, name, kind, hook_token, created_at, managed_by, parent_bot_id) VALUES ('kid','p','kid','claude','h5','t','child','b');
+INSERT INTO conversations (id, bot_id, created_at) VALUES ('c','b','t');
+INSERT INTO runs (id, bot_id, state, agent_status, agent_status_since, pane_id, herdr_session, started_at, host, agent_name)
+  VALUES ('r','b','running','working','2020-01-01T00:00:00.000Z','pane','test','2020-01-01T00:00:00.000Z','local','k8');
+INSERT INTO runs (id, bot_id, state, agent_status, pane_id, started_at, host) VALUES ('ra','ba','running','idle','pa','t','far');
+INSERT INTO runs (id, bot_id, state, agent_status, pane_id, started_at, host) VALUES ('rh','bh','running','idle','ph','t','local');
+INSERT INTO runs (id, bot_id, state, agent_status, pane_id, started_at, host) VALUES ('rk','kid','running','idle','pk','t','local');
+INSERT INTO turns (id, conversation_id, run_id, origin, status, delivery, created_at, completed_at)
+  VALUES ('t1','c','r','web','completed','ok','2020-01-01T00:00:00.000Z','2020-01-01T00:00:01.000Z');
+INSERT INTO messages (id, conversation_id, turn_id, role, content, source, created_at) VALUES ('m1','c','t1','assistant','hi','hook','t');
+`
+
+type fakeIdentities struct {
+	home string
+	ids  map[string]*ports.IdentityInfo
+}
+
+func (f fakeIdentities) ForHost(_ context.Context, host, name string) *ports.IdentityInfo {
+	return f.ids[host+"/"+name]
+}
+func (f fakeIdentities) LocalHome() string { return f.home }
+
+type fakeSessions struct{}
+
+func (fakeSessions) SessionForHost(_ context.Context, host ports.HostID) (ports.SessionID, bool) {
+	return "default-" + host, true
+}
+
+type recorder struct {
+	flushes  []string
+	pokes    []string
+	lost     []string
+	retired  []string
+	messages []string
+	turns    []string
+	forgot   []string
+	blocked  bool
+	passes   []string
+	armed    []string
+	notices  []string
+}
+
+func (r *recorder) ScheduleFlushQueued(bot ports.BotID) { r.flushes = append(r.flushes, bot) }
+func (r *recorder) Poke(bot string)                     { r.pokes = append(r.pokes, bot) }
+func (r *recorder) ContextLost(_ context.Context, bot db.Bot, why string, failed *string) error {
+	s := bot.ID + ":" + why
+	if failed != nil {
+		s += ":" + *failed
+	}
+	r.lost = append(r.lost, s)
+	return nil
+}
+func (r *recorder) RetireContextLost(_ context.Context, bot ports.BotID, session string) {
+	r.retired = append(r.retired, bot+":"+session)
+}
+func (r *recorder) EmitMessageAdded(_ context.Context, bot ports.BotID, m db.Message) {
+	r.messages = append(r.messages, bot+":"+m.ID+":"+m.Content)
+}
+func (r *recorder) EmitTurn(_ context.Context, turn ports.TurnID) { r.turns = append(r.turns, turn) }
+func (r *recorder) IsSet(ports.RunID) bool                        { return r.blocked }
+func (r *recorder) Forget(id string)                              { r.forgot = append(r.forgot, id) }
+func (r *recorder) ScheduleDeferredPass(host string)              { r.passes = append(r.passes, host) }
+func (r *recorder) ArmProgress(_ context.Context, run ports.RunID, bot ports.BotID, turn ports.TurnID) {
+	r.armed = append(r.armed, run+"/"+bot+"/"+turn)
+}
+func (r *recorder) ScheduleCodexNoticeCapture(bot ports.BotID, run ports.RunID) {
+	r.notices = append(r.notices, bot+"/"+run)
+}
+func (r *recorder) LastWarmCompactAt(context.Context, string) (*time.Time, error) {
+	at := time.Unix(7, 0)
+	return &at, nil
+}
+func (r *recorder) CheckClaimCollision(_ context.Context, ask hookproc.ClaimAsk) error {
+	return errors.New("claim:" + ask.Title)
+}
+func (r *recorder) SettleOwedDeliveries(context.Context, ports.BotID) error { return nil }
+func (r *recorder) ClearLimitHitForBotIfOlderThan(context.Context, db.Bot, time.Time) (bool, error) {
+	return true, nil
+}
+
+type noCache struct{}
+
+func (noCache) LoadAll(context.Context) ([]quota.CacheRow, error)  { return nil, nil }
+func (noCache) Save(context.Context, string, string, string) error { return nil }
+func (noCache) Delete(context.Context, string) error               { return nil }
+
+type noWindows struct{}
+
+func (noWindows) WindowOpen(string) bool { return false }
+func (noWindows) EchoOpen(string) bool   { return false }
+func (noWindows) RetainRuns([]string)    {}
+
+type childAlerts struct{ r *recorder }
+
+func (c childAlerts) Forget(bot ports.BotID) { c.r.forgot = append(c.r.forgot, "alerts:"+bot) }
+
+type quotaIDs struct{}
+
+func (quotaIDs) IdentityForHost(_, name string) (quota.IdentityCfg, bool) {
+	if name == "cc1" {
+		return quota.IdentityCfg{Name: "cc1", Kind: "claude", Env: map[string]string{"CLAUDE_CONFIG_DIR": "~/.cc1"}}, true
+	}
+	return quota.IdentityCfg{}, false
+}
+func (quotaIDs) HostToolsDetected(string) bool { return true }
+
+type quotaHosts struct{}
+
+func (quotaHosts) IsCurrent(*quota.Fence) bool { return true }
+
+type env struct {
+	t        *testing.T
+	store    *db.CoreStore
+	home     string
+	auth     *hostauth.Manager
+	herdr    *portstest.FakeHerdrPort
+	sink     *portstest.FakeEventSink
+	probe    *portstest.FakePaneProbe
+	rec      *recorder
+	unported *Unported
+	roots    RootDeps
+	clients  RunClients
+	counts   *lcaux.BackgroundCounts
+	clock    *portstest.FakeClock
+}
+
+func newEnv(t *testing.T) *env {
+	t.Helper()
+	store, _ := testdb.ShadowStore(t, seed)
+	home, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := &env{t: t, store: store, home: home, rec: &recorder{}, unported: NewUnported()}
+	e.auth = hostauth.New(home, hostauth.Hooks{})
+	e.auth.Apply([]hosts.HostCfg{{Name: "far", SSH: "far.example", HerdrSession: "am"}})
+	log := portstest.NewCallLog()
+	e.herdr = portstest.NewFakeHerdrPort(log)
+	e.sink = portstest.NewFakeEventSink(log)
+	e.probe = portstest.NewFakePaneProbe()
+	e.clock = portstest.NewFakeClock(time.Now().UnixMilli())
+	e.counts = lcaux.NewBackgroundCounts(e.clock)
+	ids := fakeIdentities{home: home, ids: map[string]*ports.IdentityInfo{
+		"local/cc1": {Name: "cc1", Kind: "claude", Env: map[string]string{"CLAUDE_CONFIG_DIR": "~/.cc1", "CODEX_HOME": "~/idcx"}},
+		"far/ag1":   {Name: "ag1", Kind: "agy", Env: map[string]string{"HOME": "~/ag1"}},
+	}}
+	e.roots = RootDeps{Store: store, Files: localfs.New(), Identities: ids, Remote: e.unported}
+	e.clients = RunClients{Store: store, Hosts: e.auth, Sessions: fakeSessions{}, Herdr: e.herdr}
+	return e
+}
+
+func (e *env) bot(id string) db.Bot {
+	e.t.Helper()
+	var b *db.Bot
+	if err := e.store.Read(func(q db.CoreConn) (err error) {
+		b, err = db.Fetch[db.Bot](context.Background(), q, id)
+		return err
+	}); err != nil || b == nil {
+		e.t.Fatalf("bot %s: %v", id, err)
+	}
+	return *b
+}
+
+func (e *env) run(id string) db.Run {
+	e.t.Helper()
+	var r *db.Run
+	if err := e.store.Read(func(q db.CoreConn) (err error) {
+		r, err = db.Fetch[db.Run](context.Background(), q, id)
+		return err
+	}); err != nil || r == nil {
+		e.t.Fatalf("run %s: %v", id, err)
+	}
+	return *r
+}
+
+func (e *env) exec(query string, args ...any) {
+	e.t.Helper()
+	if err := e.store.Write(context.Background(), func(q db.CoreConn) error {
+		_, err := q.ExecContext(context.Background(), query, args...)
+		return err
+	}); err != nil {
+		e.t.Fatal(err)
+	}
+}
+
+func (e *env) write(path, body string) {
+	e.t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		e.t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+		e.t.Fatal(err)
+	}
+}
+
+func (e *env) transcriptHost() transcript.Host {
+	return NewTranscriptHost(TranscriptDeps{
+		Clients: e.clients, Roots: e.roots, Homes: e.auth, Exec: portstest.NewFakeHostExecPort(portstest.NewCallLog()),
+		Probe: e.probe, Sink: e.sink, Messages: e.rec, Loss: e.rec, Queue: e.rec, Nudges: e.rec, Echoes: e.unported,
+		Child: e.unported, CacheClock: cacheclock.New(noWindows{}, e.clock), Agy: e.unported,
+	})
+}
+
+func (e *env) hookHost() hookproc.Host {
+	store := quota.NewStore(e.t.TempDir(), quotaIDs{}, quotaHosts{}, noCache{}, func(string, map[string]any) {})
+	return NewHookHost(HookDeps{
+		Roots: e.roots, Hosts: e.auth, Sink: e.sink, Messages: e.rec, Queue: e.rec, KeepWarm: e.rec, Loss: e.rec,
+		Nudges: e.rec, Reconcile: e.rec, Progress: e.rec, Claims: e.rec, Owed: e.rec, Tools: nil, Quotas: store,
+		QuotaIDs: quotaIDs{}, Limits: e.rec, Agy: e.unported, Notices: e.rec, Permission: e.unported, Asks: e.unported,
+		LimitHits: e.unported, APIErrors: e.unported, Statusline: e.unported, Background: e.unported,
+	})
+}
+
+func eq[T comparable](t *testing.T, got, want T, msg string) {
+	t.Helper()
+	if got != want {
+		t.Fatalf("%s: got %v, want %v", msg, got, want)
+	}
+}
+
+func TestCaptureParserCarriesTheRuntimeModeAndTheClaudeRules(t *testing.T) {
+	p := NewCaptureParser(ports.ModeReplay)
+	eq(t, p.PortMode(), ports.ModeReplay, "mode")
+	eq(t, NewCaptureParser(ports.ModeLive).PortMode(), ports.ModeLive, "live mode")
+	if !p.StillBusy("✻ Thinking… (3s · esc to interrupt)\n") {
+		t.Fatal("the claude spinner is not seen as busy")
+	}
+	reply, ok := p.ExtractReply("❯ hi\n\n⏺ hello there\n")
+	if !ok || reply != "hello there" {
+		t.Fatalf("reply = %q, %v", reply, ok)
+	}
+}
+
+func TestRootsResolveBotEnvOverIdentityOverTheDefault(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	dir, ok := e.roots.CodexHome(ctx, e.bot("bc"))
+	eq(t, dir, e.home+"/cx", "bot env CODEX_HOME")
+	eq(t, ok, true, "known")
+	dir, _ = e.roots.CodexHome(ctx, e.bot("b"))
+	eq(t, dir, e.home+"/idcx", "identity CODEX_HOME")
+	dir, _ = e.roots.CodexHome(ctx, e.bot("kid"))
+	eq(t, dir, e.home+"/.codex", "default CODEX_HOME")
+	dir, _ = e.roots.ClaudeConfigDir(ctx, e.bot("b"))
+	eq(t, dir, e.home+"/.cc1", "identity CLAUDE_CONFIG_DIR")
+	dir, _ = e.roots.ClaudeConfigDir(ctx, e.bot("kid"))
+	eq(t, dir, e.home+"/.claude", "default CLAUDE_CONFIG_DIR")
+	if _, ok := e.roots.LocalCodexHome(ctx, e.bot("ba")); ok {
+		t.Fatal("a remote bot has no local codex home")
+	}
+	if _, ok := e.roots.AgyHome(ctx, e.bot("ba")); ok {
+		t.Fatal("a remote agy home without a cached host HOME must stay unknown")
+	}
+	eq(t, e.unported.Calls("hosts.cached_home"), 1, "the cached-home gap was asked")
+}
+
+func TestTranscriptAllowedOnlyUnderTheBotsOwnRoots(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	own := e.home + "/.cc1/projects/x/s.jsonl"
+	foreign := e.home + "/.claude/projects/x/s.jsonl"
+	e.write(own, "{}\n")
+	e.write(foreign, "{}\n")
+	h := e.hookHost()
+	if !h.TranscriptAllowed(ctx, e.bot("b"), own) || !h.LocalTranscriptAllowed(ctx, e.bot("b"), own) {
+		t.Fatal("the bot's own transcript is refused")
+	}
+	if h.TranscriptAllowed(ctx, e.bot("b"), foreign) {
+		t.Fatal("another identity's transcript is accepted")
+	}
+	if h.LocalTranscriptAllowed(ctx, e.bot("ba"), own) {
+		t.Fatal("a remote bot passes the local check")
+	}
+}
+
+func TestLocalCodexRolloutPathFindsTheSessionLogAndTheRemoteReadIsRefused(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	sid := "0199aaaa-bbbb-cccc-dddd-eeeeffff0000"
+	log := e.home + "/cx/sessions/2026/12/10/rollout-2026-12-10T00-00-00-" + sid + ".jsonl"
+	e.write(log, "{}\n")
+	a := NewTranscriptAccess(ports.ModeReplay, e.roots)
+	eq(t, a.PortMode(), ports.ModeReplay, "mode")
+	path, ok, err := a.LocalCodexRolloutPath(ctx, "bc", sid)
+	if err != nil || !ok || path != log {
+		t.Fatalf("path = %q, %v, %v", path, ok, err)
+	}
+	if _, ok, _ := a.LocalCodexRolloutPath(ctx, "nobody", sid); ok {
+		t.Fatal("an unknown bot has a rollout")
+	}
+	var pe *ports.PortError
+	if _, ok, err := a.RemoteCodexRolloutRead(ctx, "ra", "ba", sid, nil, 10); ok || !errors.As(err, &pe) || pe.Kind != ports.PortUnavailable {
+		t.Fatalf("remote read = %v, %v", ok, err)
+	}
+	if _, ok, err := a.ReadSessionTranscript(ctx, "b", "claude", sid, nil, 10); ok || !errors.As(err, &pe) {
+		t.Fatalf("session transcript = %v, %v", ok, err)
+	}
+}
+
+func TestRunClientReadsThroughTheHerdrPortWithTheRunsFenceAndSession(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	e.herdr.SetScreen("pane", "hello")
+	e.herdr.SetAgent(ports.HerdrAgentInfo{Name: "pane", PaneID: "pane", Status: "idle"})
+	c, err := e.clients.For(ctx, e.run("r"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	eq(t, c.Session(), "test", "the run's own session wins")
+	eq(t, c.Fence().HostID, "local", "fence host")
+	read, err := c.Read(ctx, "pane", "recent_unwrapped", 160)
+	if err != nil || read.Text != "hello" {
+		t.Fatalf("read = %+v, %v", read, err)
+	}
+	status, ok, err := c.AgentStatus(ctx, "pane")
+	if err != nil || !ok || status != "idle" {
+		t.Fatalf("status = %q, %v, %v", status, ok, err)
+	}
+	if _, ok, _ := c.AgentStatus(ctx, "nope"); ok {
+		t.Fatal("a missing agent has a status")
+	}
+	far, err := e.clients.For(ctx, e.run("ra"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	eq(t, far.Session(), "default-far", "a run without a session falls back to the host's")
+	eq(t, far.Fence().HostID, "far", "remote fence")
+	if _, err := e.clients.For(ctx, e.run("rh")); !errors.Is(err, ErrHandedOff) {
+		t.Fatalf("a handed-off bot got a client: %v", err)
+	}
+}
+
+func TestTargetEpochIsOnlyKnownForACurrentRemoteFence(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	local, _ := e.auth.Fence(ctx, "local")
+	if _, ok := TargetEpoch(e.auth, *local); ok {
+		t.Fatal("the local host has a target epoch")
+	}
+	far, _ := e.auth.Fence(ctx, "far")
+	got, ok := TargetEpoch(e.auth, *far)
+	want := hosts.TargetEpoch(hosts.HostCfg{Name: "far", SSH: "far.example", HerdrSession: "am"})
+	if !ok || got != want {
+		t.Fatalf("epoch = %d, %v; want %d", got, ok, want)
+	}
+	e.auth.Reconnect("far")
+	if _, ok := TargetEpoch(e.auth, *far); ok {
+		t.Fatal("a stale fence still reports an epoch")
+	}
+}
+
+func (e *env) tracker() *observed.Tracker {
+	parser := NewCaptureParser(ports.ModeReplay)
+	host := NewObservedHost(ObservedDeps{Clients: e.clients, Sink: e.sink, Queue: e.rec, Background: e.counts,
+		Blocked: e.rec, Alerts: childAlerts{e.rec}})
+	return observed.New(observed.Deps{Store: e.store, Clock: e.clock, Locks: appstate.NewBotLocks(), Host: host,
+		Screen: NewObservedScreen(parser), Compacting: compacting.New(), Interrupt: "interrupted by user"})
+}
+
+func TestTheObservedTrackerSettlesAStaleRunThroughTheRealAdapters(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	e.herdr.SetScreen("pane", "hello\n────────\n❯ \n────────\n  ⏵⏵ accept edits on")
+	e.herdr.SetAgent(ports.HerdrAgentInfo{Name: "pane", PaneID: "pane", Status: "idle"})
+	e.counts.Record("r", 0)
+	tr := e.tracker()
+	ok, err := tr.SettleStaleWorking(ctx, e.run("r"))
+	if err != nil || !ok {
+		t.Fatalf("settle = %v, %v", ok, err)
+	}
+	eq(t, e.run("r").AgentStatus, "idle", "status")
+	eq(t, len(e.rec.flushes), 1, "flush scheduled through the queue adapter")
+	eq(t, len(e.sink.StatusChangesSnapshot()), 1, "bot_status pushed through the sink")
+}
+
+func TestABusyClaudeFooterBlocksTheSettleThroughTheRealScreenRules(t *testing.T) {
+	e := newEnv(t)
+	e.herdr.SetScreen("pane", "working\n✻ Thinking… (3s · esc to interrupt)\n\n────────\n❯ \n────────\n  ⏵⏵ accept edits on")
+	e.herdr.SetAgent(ports.HerdrAgentInfo{Name: "pane", PaneID: "pane", Status: "idle"})
+	e.counts.Record("r", 0)
+	ok, err := e.tracker().SettleStaleWorking(context.Background(), e.run("r"))
+	if err != nil || ok {
+		t.Fatalf("settle = %v, %v", ok, err)
+	}
+	eq(t, e.run("r").AgentStatus, "working", "status")
+}
+
+func TestObservedHostForwardsBlockedReasonsAndChildAlerts(t *testing.T) {
+	e := newEnv(t)
+	h := NewObservedHost(ObservedDeps{Clients: e.clients, Sink: e.sink, Queue: e.rec, Background: e.counts,
+		Blocked: e.rec, Alerts: childAlerts{e.rec}})
+	if _, ok := h.KnownBackgroundJobs("r"); ok {
+		t.Fatal("an unrecorded run has a known count")
+	}
+	e.counts.Record("r", 2)
+	n, ok := h.KnownBackgroundJobs("r")
+	eq(t, n, 2, "count")
+	eq(t, ok, true, "known")
+	e.rec.blocked = true
+	eq(t, h.BlockedReasonSet("r"), true, "blocked reason")
+	h.ForgetBlockedReason("r")
+	h.ForgetChildAlerts("b")
+	eq(t, strings.Join(e.rec.forgot, ","), "r,alerts:b", "forgets")
+	ran := false
+	local, _ := e.auth.Fence(context.Background(), "local")
+	ok, err := h.RunIfCurrent(context.Background(), *local, func(context.Context) error { ran = true; return nil })
+	if err != nil || !ok || !ran {
+		t.Fatalf("RunIfCurrent = %v, %v, ran %v", ok, err, ran)
+	}
+}
+
+func TestConsumeResumeVerifiesOrReportsTheLostContext(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	h := e.transcriptHost()
+	bot := transcript.BotRow{ID: "b", Name: "k8", Kind: "claude"}
+	want := "sess-1"
+	e.exec("UPDATE runs SET resume_session_id = ? WHERE id = 'r'", want)
+	if err := h.ConsumeResume(ctx, bot, transcript.RunRow{ID: "r", BotID: "b", ResumeSessionID: &want}, "sess-1"); err != nil {
+		t.Fatal(err)
+	}
+	r := e.run("r")
+	if r.ResumeSessionID != nil || r.ResumeOutcome == nil || *r.ResumeOutcome != "verified" {
+		t.Fatalf("run = %+v", r)
+	}
+	eq(t, strings.Join(e.rec.retired, ","), "b:sess-1", "retired")
+	eq(t, len(e.rec.flushes), 1, "flush")
+	eq(t, len(e.rec.pokes), 1, "poke")
+
+	e.exec("UPDATE runs SET resume_session_id = ?, resume_outcome = NULL, native_session_id = NULL WHERE id = 'r'", want)
+	if err := h.ConsumeResume(ctx, bot, transcript.RunRow{ID: "r", BotID: "b", ResumeSessionID: &want}, "other"); err != nil {
+		t.Fatal(err)
+	}
+	eq(t, *e.run("r").ResumeOutcome, "mismatch", "outcome")
+	eq(t, strings.Join(e.rec.lost, ","), "b:resume_mismatch:sess-1", "context lost")
+
+	if err := h.ConsumeResume(ctx, bot, transcript.RunRow{ID: "r", BotID: "b", ResumeSessionID: &want}, "other"); err != nil {
+		t.Fatal(err)
+	}
+	eq(t, len(e.rec.flushes), 2, "an already consumed resume has no side effects")
+}
+
+func TestTranscriptHostResolvesSitesHomesAndRoots(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	h := e.transcriptHost()
+	site, ok, err := h.SiteFor(ctx, transcript.BotRow{ID: "ba"}, transcript.RunRow{ID: "ra"})
+	if err != nil || !ok || site.Host != "far" || site.IsLocal() {
+		t.Fatalf("site = %+v, %v, %v", site, ok, err)
+	}
+	home, err := h.GrokHome(ctx, transcript.BotRow{ID: "b"})
+	if err != nil || home != e.home+"/.grok" {
+		t.Fatalf("grok home = %q, %v", home, err)
+	}
+	e.exec(`UPDATE bots SET env_json = '{"CLAUDE_CONFIG_DIR":"~/own"}' WHERE id = 'b'`)
+	cc1 := "cc1"
+	roots, err := h.ClaudeRoots(ctx, transcript.BotRow{ID: "b", Identity: &cc1}, transcript.RunRow{ID: "r", BotID: "b"})
+	if err != nil || strings.Join(roots, ",") != e.home+"/own,"+e.home+"/.cc1,"+e.home+"/.claude" {
+		t.Fatalf("roots = %v, %v", roots, err)
+	}
+	roots, _ = h.ClaudeRoots(ctx, transcript.BotRow{ID: "kid"}, transcript.RunRow{ID: "rk", BotID: "kid"})
+	eq(t, strings.Join(roots, ","), e.home+"/.claude", "duplicates collapse")
+	agy, ok, err := h.AgyHome(ctx, transcript.BotRow{ID: "b"}, transcript.RunRow{ID: "r", BotID: "b"})
+	if err != nil || !ok || agy != e.home {
+		t.Fatalf("agy home = %q, %v, %v", agy, ok, err)
+	}
+}
+
+func TestHerdrSessionComesFromTheClaudeAgentBoundToThePane(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	h := e.transcriptHost()
+	pane, name := "pane", "k8"
+	row := transcript.RunRow{ID: "r", BotID: "b", PaneID: &pane, AgentName: &name}
+	if _, ok := h.HerdrSession(ctx, row); ok {
+		t.Fatal("no agent, yet a session")
+	}
+	sid := "11111111-2222-3333-4444-555555555555"
+	e.herdr.SetAgent(ports.HerdrAgentInfo{Name: "k8", Kind: "codex", PaneID: "pane", AgentSession: &ports.HerdrAgentSession{Value: sid}})
+	if _, ok := h.HerdrSession(ctx, row); ok {
+		t.Fatal("a codex agent's session was taken for claude")
+	}
+	e.herdr.SetAgent(ports.HerdrAgentInfo{Name: "k8", Kind: "claude", PaneID: "other", AgentSession: &ports.HerdrAgentSession{Value: sid}})
+	if _, ok := h.HerdrSession(ctx, row); ok {
+		t.Fatal("an agent in another pane was accepted")
+	}
+	e.herdr.SetAgent(ports.HerdrAgentInfo{Name: "k8", Kind: "claude", PaneID: "pane", AgentSession: &ports.HerdrAgentSession{Value: sid}})
+	got, ok := h.HerdrSession(ctx, row)
+	if !ok || got != sid {
+		t.Fatalf("session = %q, %v", got, ok)
+	}
+}
+
+func TestPanePIDsComeFromTheProcessDump(t *testing.T) {
+	e := newEnv(t)
+	rec := "  402 NUL:" + base64.StdEncoding.EncodeToString([]byte("HERDR_PANE_ID=pane\x00HERDR_SESSION=test\x00"))
+	e.probe.SetDump("local", "---AM-ENV---\n---AM-LINUX-ENV---\n"+rec+"\n")
+	pane, session := "pane", "test"
+	pids, err := e.transcriptHost().PanePIDs(context.Background(), transcript.RunRow{ID: "r", BotID: "b", PaneID: &pane, HerdrSession: &session})
+	if err != nil || len(pids) != 1 || pids[0] != 402 {
+		t.Fatalf("pids = %v, %v", pids, err)
+	}
+}
+
+func TestRecordRuntimeWritesTheModelTheTranscriptShows(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	h := e.transcriptHost()
+	text := `{"type":"assistant","effort":"high","message":{"model":"claude-fable-5-2"}}` + "\n"
+	h.RecordRuntime(ctx, transcript.BotRow{ID: "b", Name: "k8", ManagedBy: "user"}, transcript.RunRow{ID: "r", BotID: "b"}, text)
+	r := e.run("r")
+	if r.RuntimeModel == nil || *r.RuntimeModel != "claude-fable-5-2" || r.RuntimeEffort == nil || *r.RuntimeEffort != "high" {
+		t.Fatalf("run = %v %v", r.RuntimeModel, r.RuntimeEffort)
+	}
+	eq(t, len(e.sink.StatusChangesSnapshot()), 1, "bot_status")
+	h.RecordRuntime(ctx, transcript.BotRow{ID: "b", Name: "k8", ManagedBy: "user"}, transcript.RunRow{ID: "r", BotID: "b"}, text)
+	eq(t, len(e.sink.StatusChangesSnapshot()), 1, "an unchanged runtime is not re-recorded")
+
+	h.RecordRuntime(ctx, transcript.BotRow{ID: "kid", Name: "kid", ManagedBy: "child"}, transcript.RunRow{ID: "rk", BotID: "kid"}, text)
+	if e.run("rk").RuntimeModel != nil {
+		t.Fatal("a child's runtime was recorded although its settings could not follow")
+	}
+	eq(t, e.unported.Calls("child_runtime.follow"), 1, "the follow gap was asked")
+}
+
+func TestRecordStatusEstimatesTheAgyContextFromTheTranscript(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	h := e.transcriptHost()
+	model := "gemini-4-argon"
+	e.exec("UPDATE runs SET runtime_model = ? WHERE id = 'ra'", model)
+	h.RecordStatus(ctx, transcript.BotRow{ID: "ba", Name: "ag"}, transcript.RunRow{ID: "ra", BotID: "ba"}, "")
+	r := e.run("ra")
+	if r.StatusJSON == nil || !strings.Contains(*r.StatusJSON, "gemini-4-argon") {
+		t.Fatalf("status_json = %v", r.StatusJSON)
+	}
+	eq(t, len(e.sink.StatusChangesSnapshot()), 1, "bot_status")
+	e.exec(`UPDATE runs SET status_json = '{"_agm_statusline":true}' WHERE id = 'ra'`)
+	h.RecordStatus(ctx, transcript.BotRow{ID: "ba", Name: "ag"}, transcript.RunRow{ID: "ra", BotID: "ba"}, "")
+	eq(t, *e.run("ra").StatusJSON, `{"_agm_statusline":true}`, "a statusLine-owned status is left alone")
+}
+
+func TestTranscriptHostEmitsTheStoredMessageAndTheTurn(t *testing.T) {
+	e := newEnv(t)
+	h := e.transcriptHost()
+	h.MessageAdded(context.Background(), "b", "m1")
+	h.MessageAdded(context.Background(), "b", "missing")
+	h.TurnUpdated(context.Background(), "t1")
+	eq(t, strings.Join(e.rec.messages, ","), "b:m1:hi", "messages")
+	eq(t, strings.Join(e.rec.turns, ","), "t1", "turns")
+	if _, err := h.EchoTexts(context.Background(), "t1"); !errors.Is(err, ErrUnported) {
+		t.Fatalf("echo texts = %v", err)
+	}
+}
+
+func TestHookHostReachesTheSinkTheQuotaStoreAndTheHostGate(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	h := e.hookHost()
+	h.Emit(ctx, "hook_fenced", map[string]any{"why": "x", "bot_id": "b"})
+	ev := e.sink.EventsSnapshot()
+	if len(ev) != 1 || ev[0].Kind != "hook_fenced" || ev[0].PayloadJSON != `{"bot_id":"b","why":"x"}` {
+		t.Fatalf("events = %+v", ev)
+	}
+	h.EmitBotStatus(ctx, "b")
+	eq(t, len(e.sink.StatusChangesSnapshot()), 1, "bot_status")
+
+	fence := h.AdmittedHostFence(ctx, e.bot("ba"))
+	if fence == nil || fence.HostID != "far" {
+		t.Fatalf("fence = %+v", fence)
+	}
+	if _, ok := h.TargetEpoch(ctx, *fence); !ok {
+		t.Fatal("a remote fence has no epoch")
+	}
+	cc1 := "cc1"
+	eq(t, h.QuotaBaseForHost(ctx, "local", "claude", &cc1), quota.QuotaBaseForHost(quotaIDs{}, "local", "claude", &cc1), "quota base")
+	eq(t, h.QuotaBaseForHost(ctx, "local", "claude", nil), "claude", "default base")
+	eq(t, *h.IdentityForRun(e.bot("b"), nil), "cc1", "identity")
+
+	at, err := h.LastWarmCompactAt(ctx, "b")
+	if err != nil || at == nil || at.Unix() != 7 {
+		t.Fatalf("warm compact = %v, %v", at, err)
+	}
+	h.ScheduleFlushQueued("b")
+	h.PokeResumeNudge("b")
+	h.ScheduleDeferredPass("far")
+	h.ArmProgress(ctx, "r", "b", "t1")
+	h.ScheduleCodexNoticeCapture("b", "r")
+	h.RetireContextLost(ctx, "b", "s")
+	h.ClearLimitHitOlderThan(ctx, e.bot("b"), time.Now())
+	eq(t, strings.Join(e.rec.flushes, ",")+"|"+strings.Join(e.rec.pokes, ",")+"|"+strings.Join(e.rec.passes, ",")+"|"+
+		strings.Join(e.rec.armed, ",")+"|"+strings.Join(e.rec.notices, ",")+"|"+strings.Join(e.rec.retired, ","),
+		"b|b|far|r/b/t1|b/r|b:s", "forwards")
+	if err := h.CheckClaimCollision(ctx, hookproc.ClaimAsk{Title: "x"}); err == nil || err.Error() != "claim:x" {
+		t.Fatalf("claim = %v", err)
+	}
+	dir, ok := h.LocalCodexHome(ctx, e.bot("bc"))
+	eq(t, dir, e.home+"/cx", "codex home")
+	eq(t, ok, true, "codex home known")
+}
+
+func TestSetQuotaLandsInTheQuotaStore(t *testing.T) {
+	e := newEnv(t)
+	store := quota.NewStore(t.TempDir(), quotaIDs{}, quotaHosts{}, noCache{}, func(string, map[string]any) {})
+	h := NewHookHost(HookDeps{Roots: e.roots, Hosts: e.auth, Quotas: store, QuotaIDs: quotaIDs{}})
+	h.SetQuota(context.Background(), "local", "claude", quota.Quota{})
+	if _, ok := store.Get(quota.QuotaKey("local", "claude")); !ok {
+		t.Fatal("the quota did not reach the store")
+	}
+}
+
+func TestUnportedPathsRefuseInsteadOfReportingSuccess(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	h := e.hookHost()
+	for name, err := range map[string]error{
+		"permission": h.ObservePermissionNotification(ctx, e.run("r"), time.Now()),
+		"asks":       h.AfterTurnEnd(ctx, hookrecvBody(), nil, "t1"),
+		"claude":     h.MarkClaudeLimitHit(ctx, e.bot("b"), "limit"),
+		"agy":        h.MarkAgyLimitHit(ctx, e.bot("ba"), "limit"),
+	} {
+		if !errors.Is(err, ErrUnported) {
+			t.Fatalf("%s: %v", name, err)
+		}
+	}
+	h.AfterAPIStopFailure("b", "r")
+	h.AdoptStatuslineModel(ctx, e.run("r"), nil)
+	h.BackgroundStop(ctx, e.run("r"), nil)
+	eq(t, h.AgyContextWindow(ctx), AgyContextWindowDefault, "agy window falls back to the Rust default")
+	for _, what := range []string{"lifecycle.api_error_nudge.after_stop_failure", "claude_live/agy_live.adopt_statusline_model",
+		"runners.background_hook.on_stop", "config.agy.context_window_tokens"} {
+		eq(t, e.unported.Calls(what), 1, what)
+	}
+}
+
+func TestTheWrittenSQLIsVerbatimFromTheRustSources(t *testing.T) {
+	collapse := func(s string) string { return strings.Join(strings.Fields(s), " ") }
+	for path, sql := range map[string]string{
+		"../../../../crates/am-lifecycle/src/lifecycle/claude_child_log.rs": sqlRecordRuntime,
+		"../../../../crates/am-lifecycle/src/lifecycle/agy_session.rs":      sqlRecordStatus,
+	} {
+		b, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(collapse(string(b)), collapse(sql)) {
+			t.Errorf("not verbatim in %s:\n%s", path, sql)
+		}
+	}
+}
+
+func hookrecvBody() hookrecv.HookBody { return hookrecv.HookBody{BotID: "b"} }
