@@ -51,6 +51,8 @@ daemon/src/bot_scope_matrix.rs|daemon,go|@rust|@default
 daemon/src/runners/claude_login_expiry.rs|daemon,go|@rust|@default
 daemon/src/runners/relay_deputy.rs|daemon,go|@rust|@default
 daemon/src/runners/relay_requests.rs|daemon,go|@rust|@default
+daemon/src/runners/child_done.rs|daemon,go|@rust|@default
+crates/am-lifecycle/src/daemon_notice.rs|daemon,go|@rust|@default
 daemon/src/specialist_dispatch.rs|daemon,go|@rust|@default
 crates/am-config/src/lib.rs|daemon,go|@rust|@default
 daemon/*|daemon|@rust|@default

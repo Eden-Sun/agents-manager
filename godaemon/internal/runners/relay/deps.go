@@ -110,6 +110,10 @@ type Deps struct {
 	Announce Announcer
 	Clusters ClusterClaimer
 	APIBots  APIBots
+
+	Activity   ActivityProbe
+	Background BackgroundJobs
+	Clock      ports.Clock
 }
 
 var errMissingDeps = errors.New("relay runner: store or locks not wired")

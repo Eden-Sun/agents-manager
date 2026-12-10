@@ -6,8 +6,9 @@ import (
 )
 
 type Locks struct {
-	mu    sync.Mutex
-	slots map[string]*lockSlot
+	mu      sync.Mutex
+	slots   map[string]*lockSlot
+	working working
 }
 
 type lockSlot struct {
