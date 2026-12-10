@@ -22,6 +22,23 @@ var (
 	testdbImportAllowed = []string{"internal/testdb"}
 )
 
+const shadowCompositionRoot = "cmd/agents-managerd-go/wire_shadow.go"
+
+type allowance struct {
+	rawSQL, shadowPool, shadowImport, testdbImport bool
+}
+
+func allowanceFor(rel string) allowance {
+	dir := filepath.ToSlash(filepath.Dir(rel))
+	root := rel == shadowCompositionRoot
+	return allowance{
+		rawSQL:       underAny(dir, rawSQLAllowedDirs),
+		shadowPool:   root || underAny(dir, shadowPoolAllowed),
+		shadowImport: root || underAny(dir, shadowImportAllowed),
+		testdbImport: underAny(dir, testdbImportAllowed),
+	}
+}
+
 const (
 	shadowPkgImport = "github.com/Eden-Sun/agents-manager/godaemon/internal/shadow"
 	testdbPkgImport = "github.com/Eden-Sun/agents-manager/godaemon/internal/testdb"
@@ -126,8 +143,8 @@ func scanModule(t *testing.T) (found []string, scanned int) {
 			return err
 		}
 		rel = filepath.ToSlash(rel)
-		dir := filepath.ToSlash(filepath.Dir(rel))
-		vs, err := violations(rel, src, underAny(dir, rawSQLAllowedDirs), underAny(dir, shadowPoolAllowed), underAny(dir, shadowImportAllowed), underAny(dir, testdbImportAllowed))
+		a := allowanceFor(rel)
+		vs, err := violations(rel, src, a.rawSQL, a.shadowPool, a.shadowImport, a.testdbImport)
 		if err != nil {
 			return err
 		}
@@ -149,6 +166,38 @@ func TestFormalCodeReferencesNeitherTheShadowPoolNorARawSQLHandle(t *testing.T) 
 	}
 	for _, v := range found {
 		t.Error(v)
+	}
+}
+
+func TestOnlyTheShadowCompositionRootFileIsExemptInTheDaemonCmd(t *testing.T) {
+	t.Parallel()
+	if _, err := os.Stat(filepath.Join("..", "..", filepath.FromSlash(shadowCompositionRoot))); err != nil {
+		t.Fatalf("the exempt file must exist: %v", err)
+	}
+	if got := allowanceFor(shadowCompositionRoot); got != (allowance{shadowPool: true, shadowImport: true}) {
+		t.Fatalf("the composition root may open the shadow pool and link the replay engine, nothing else: %+v", got)
+	}
+	for _, rel := range []string{
+		"cmd/agents-managerd-go/wire.go",
+		"cmd/agents-managerd-go/wire_ports.go",
+		"cmd/agents-managerd-go/main.go",
+		"cmd/agents-managerd-go/sub/wire_shadow.go",
+		"cmd/other/wire_shadow.go",
+		"internal/lifecycle/queue/wire_shadow.go",
+	} {
+		if got := allowanceFor(rel); got != (allowance{}) {
+			t.Errorf("%s must stay fully guarded, got %+v", rel, got)
+		}
+		a := allowanceFor(rel)
+		vs, err := violations(rel, []byte(`package p; import "database/sql"; import "`+shadowPkgImport+`"; func f() { db.OpenShadowRW("a", "b"); sql.Open("sqlite", "x") }`), a.rawSQL, a.shadowPool, a.shadowImport, a.testdbImport)
+		if err != nil || len(vs) != 3 {
+			t.Errorf("%s: want the import, the pool and the raw handle all refused, got %v (%v)", rel, vs, err)
+		}
+	}
+	a := allowanceFor(shadowCompositionRoot)
+	vs, err := violations(shadowCompositionRoot, []byte(`package main; import "database/sql"; func f() { sql.Open("sqlite", "x") }`), a.rawSQL, a.shadowPool, a.shadowImport, a.testdbImport)
+	if err != nil || len(vs) != 1 {
+		t.Fatalf("the composition root still may not open a raw SQL handle: %v (%v)", vs, err)
 	}
 }
 
