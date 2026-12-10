@@ -32,8 +32,8 @@ a_restricted_bots_token_only_reaches_its_own_hook	daemon/src/share_tests/mod.rs:
 the_share_admin_api_only_shares_restricted_bots_for_the_user	daemon/src/share_tests/mod.rs:959	-	deferred: 上傳／下載／檔案列表／SVG／管理 API 範圍，非 P3-5e
 the_admin_api_asks_for_one_rotate_when_only_the_hash_survived	daemon/src/share_tests/mod.rs:1017	-	deferred: 上傳／下載／檔案列表／SVG／管理 API 範圍，非 P3-5e
 creating_a_restricted_bot_cages_it_before_it_exists	daemon/src/share_tests/mod.rs:1036	-	deferred: 上傳／下載／檔案列表／SVG／管理 API 範圍，非 P3-5e
-uploads_are_checked_by_name_size_and_content	daemon/src/share_tests/mod.rs:1112	-	deferred: 上傳／下載／檔案列表／SVG／管理 API 範圍，非 P3-5e
-an_inbox_swapped_for_a_symlink_is_never_written_through	daemon/src/share_tests/mod.rs:1181	-	deferred: 上傳／下載／檔案列表／SVG／管理 API 範圍，非 P3-5e
+uploads_are_checked_by_name_size_and_content	daemon/src/share_tests/mod.rs:1112	TestUploadsAreCheckedByNameSizeAndContent	ported
+an_inbox_swapped_for_a_symlink_is_never_written_through	daemon/src/share_tests/mod.rs:1181	TestAnInboxSwappedForASymlinkIsNeverWrittenThrough	ported
 downloads_come_only_from_the_bots_outbox_as_attachments	daemon/src/share_tests/mod.rs:1197	-	deferred: 上傳／下載／檔案列表／SVG／管理 API 範圍，非 P3-5e
 share_downloads_are_capped_per_share_and_globally	daemon/src/share_tests/mod.rs:1228	-	deferred: 上傳／下載／檔案列表／SVG／管理 API 範圍，非 P3-5e
 share_downloads_and_listings_do_not_hold_the_bot_lock_during_io	daemon/src/share_tests/mod.rs:1307	-	deferred: 上傳／下載／檔案列表／SVG／管理 API 範圍，非 P3-5e
@@ -48,12 +48,12 @@ share_files_distinguishes_missing_outbox_from_trusted_open_and_task_failures	dae
 one_share_cannot_consume_all_sse_slots_and_closed_streams_release_its_quota	daemon/src/share_tests/mod.rs:1627	TestOneShareCannotConsumeAllSSESlotsAndClosedStreamsReleaseItsQuota	done
 fresh_share_touch_does_not_request_a_sqlite_write_lock	daemon/src/share_tests/mod.rs:1696	TestFreshShareTouchDoesNotRequestASQLiteWriteLock	done
 concurrent_well_shaped_unknown_tokens_are_rejected_before_unbounded_db_waits	daemon/src/share_tests/mod.rs:1712	TestSaturatedTokenLookupsAreA503AndMalformedTokensNeverQueue	done
-upload_names_are_cleaned_and_attachments_split_back_out	daemon/src/share_tests/mod.rs:1759	TestStoredNamesAndAttachmentsSplitBackOut	partial: split/stored_name 部分；clean_upload_name 屬上傳，延後
+upload_names_are_cleaned_and_attachments_split_back_out	daemon/src/share_tests/mod.rs:1759	TestUploadNamesAreCleaned	ported: clean_upload_name／classify 段（split/stored_name 段見 TestStoredNamesAndAttachmentsSplitBackOut）
 share_text_never_reaches_the_first_column_of_the_tui	daemon/src/share_tests/mod.rs:1792	TestShareTextNeverReachesTheFirstColumnOfTheTUI	done
 deny_rules_match_like_gitignore_in_the_test_helper	daemon/src/share_tests/mod.rs:1845	-	deferred: 上傳／下載／檔案列表／SVG／管理 API 範圍，非 P3-5e
-concurrent_uploads_cannot_exceed_the_byte_quota	daemon/src/share_tests/mod.rs:1855	-	deferred: 上傳／下載／檔案列表／SVG／管理 API 範圍，非 P3-5e
-concurrent_uploads_cannot_exceed_the_file_quota	daemon/src/share_tests/mod.rs:1872	-	deferred: 上傳／下載／檔案列表／SVG／管理 API 範圍，非 P3-5e
-an_upload_admitted_before_rotation_is_rejected_after_rotation	daemon/src/share_tests/mod.rs:1890	-	deferred: 上傳／下載／檔案列表／SVG／管理 API 範圍，非 P3-5e
+concurrent_uploads_cannot_exceed_the_byte_quota	daemon/src/share_tests/mod.rs:1855	TestConcurrentUploadsCannotExceedTheByteQuota	ported
+concurrent_uploads_cannot_exceed_the_file_quota	daemon/src/share_tests/mod.rs:1872	TestConcurrentUploadsCannotExceedTheFileQuota	ported
+an_upload_admitted_before_rotation_is_rejected_after_rotation	daemon/src/share_tests/mod.rs:1890	TestAnUploadAdmittedBeforeRotationIsRejectedAfterRotation	ported
 a_message_admitted_before_disable_is_not_committed_after_disable	daemon/src/share_tests/mod.rs:1917	TestAMessageAdmittedBeforeDisableIsNotCommittedAfterDisable	done
 a_revoked_token_cannot_emit_the_pending_sse_status	daemon/src/share_tests/mod.rs:1944	TestARevokedTokenCannotEmitThePendingSSEStatus	done
 a_revoked_token_cannot_emit_a_queued_sse_bus_event	daemon/src/share_tests/mod.rs:1954	TestARevokedTokenCannotEmitAQueuedSSEBusEvent	done
@@ -85,18 +85,18 @@ post_share_rolls_back_token_if_second_write_fails	daemon/src/share_tests/trusted
 post_share_existing_share_allow_embed_toggle_emits_event_and_is_idempotent	daemon/src/share_tests/trusted.rs:304	-	deferred: 上傳／下載／檔案列表／SVG／管理 API 範圍，非 P3-5e
 post_share_first_enable_with_embed_observes_allow_embed_true_on_event	daemon/src/share_tests/trusted.rs:404	-	deferred: 上傳／下載／檔案列表／SVG／管理 API 範圍，非 P3-5e
 enabling_a_share_survives_a_foreign_writer_between_the_read_and_the_write	daemon/src/share_tests/trusted.rs:437	-	deferred: 上傳／下載／檔案列表／SVG／管理 API 範圍，非 P3-5e
-issue_823_rejects_an_invalid_token_before_polling_the_upload_body	crates/am-share/src/share/portal_upload_tests.rs:127	-	deferred: 上傳／下載／檔案列表／SVG／管理 API 範圍，非 P3-5e
-issue_823_holds_both_upload_permits_until_body_read_and_rejects_a_third_unread	crates/am-share/src/share/portal_upload_tests.rs:139	-	deferred: 上傳／下載／檔案列表／SVG／管理 API 範圍，非 P3-5e
-a_capacity_rejection_does_not_spend_the_upload_rate_limit	crates/am-share/src/share/portal_upload_tests.rs:160	-	deferred: 上傳／下載／檔案列表／SVG／管理 API 範圍，非 P3-5e
-issue_824_invalid_uploads_spend_the_upload_rate_limit	crates/am-share/src/share/portal_upload_tests.rs:194	-	deferred: 上傳／下載／檔案列表／SVG／管理 API 範圍，非 P3-5e
+issue_823_rejects_an_invalid_token_before_polling_the_upload_body	crates/am-share/src/share/portal_upload_tests.rs:127	TestAnInvalidTokenIsRejectedBeforeTheUploadBodyIsRead	ported
+issue_823_holds_both_upload_permits_until_body_read_and_rejects_a_third_unread	crates/am-share/src/share/portal_upload_tests.rs:139	TestBothUploadPermitsAreHeldUntilTheBodyIsReadAndAThirdIsRejectedUnread	ported
+a_capacity_rejection_does_not_spend_the_upload_rate_limit	crates/am-share/src/share/portal_upload_tests.rs:160	TestACapacityRejectionDoesNotSpendTheUploadRateLimit	ported
+issue_824_invalid_uploads_spend_the_upload_rate_limit	crates/am-share/src/share/portal_upload_tests.rs:194	TestInvalidUploadsSpendTheUploadRateLimit	ported
 issue_825_invalid_attachment_checks_spend_the_message_rate_limit	crates/am-share/src/share/portal_upload_tests.rs:226	TestInvalidAttachmentChecksSpendTheMessageRateLimit	done
-issue_826_office_uploads_require_bounded_ooxml_zip_structure_and_return_office_mimes	crates/am-share/src/share/portal_upload_tests.rs:353	-	deferred: 上傳／下載／檔案列表／SVG／管理 API 範圍，非 P3-5e
-queued_uploads_wait_for_the_two_slots_instead_of_failing	crates/am-share/src/share/portal_upload_tests.rs:471	-	deferred: 上傳／下載／檔案列表／SVG／管理 API 範圍，非 P3-5e
-a_batch_of_ten_phone_photos_fits_the_limits	crates/am-share/src/share/portal_upload_tests.rs:508	-	deferred: 上傳／下載／檔案列表／SVG／管理 API 範圍，非 P3-5e
-one_share_cannot_take_every_upload_queue_slot	crates/am-share/src/share/portal_upload_tests.rs:516	-	deferred: 上傳／下載／檔案列表／SVG／管理 API 範圍，非 P3-5e
-per_share_upload_permits_are_released_on_timeout	crates/am-share/src/share/portal_upload_tests.rs:575	-	deferred: 上傳／下載／檔案列表／SVG／管理 API 範圍，非 P3-5e
-the_permit_wait_is_a_failure_bound_not_a_timing_assertion	crates/am-share/src/share/portal_upload_tests.rs:610	-	deferred: 上傳／下載／檔案列表／SVG／管理 API 範圍，非 P3-5e
-legacy_office_uploads_need_an_ole2_header_and_only_xls_also_takes_text_exports	crates/am-share/src/share/portal_upload_tests.rs:615	-	deferred: 上傳／下載／檔案列表／SVG／管理 API 範圍，非 P3-5e
+issue_826_office_uploads_require_bounded_ooxml_zip_structure_and_return_office_mimes	crates/am-share/src/share/portal_upload_tests.rs:353	TestOfficeUploadsRequireBoundedOOXMLZipStructureAndReturnOfficeMimes	ported
+queued_uploads_wait_for_the_two_slots_instead_of_failing	crates/am-share/src/share/portal_upload_tests.rs:471	TestQueuedUploadsWaitForTheTwoSlotsInsteadOfFailing	ported
+a_batch_of_ten_phone_photos_fits_the_limits	crates/am-share/src/share/portal_upload_tests.rs:508	TestABatchOfTenPhonePhotosFitsTheLimits	ported
+one_share_cannot_take_every_upload_queue_slot	crates/am-share/src/share/portal_upload_tests.rs:516	TestOneShareCannotTakeEveryUploadQueueSlot	ported
+per_share_upload_permits_are_released_on_timeout	crates/am-share/src/share/portal_upload_tests.rs:575	TestPerShareUploadPermitsAreReleasedOnTimeout	ported
+the_permit_wait_is_a_failure_bound_not_a_timing_assertion	crates/am-share/src/share/portal_upload_tests.rs:610	-	n/a: Go 以 permitWait 常數 30 秒為等待上限，無對應斷言
+legacy_office_uploads_need_an_ole2_header_and_only_xls_also_takes_text_exports	crates/am-share/src/share/portal_upload_tests.rs:615	TestLegacyOfficeUploadsNeedAnOLE2HeaderAndOnlyXLSAlsoTakesTextExports	ported
 an_upload_lands_in_the_remote_inbox	crates/am-share/src/share/portal_remote_tests.rs:95	-	deferred: 上傳／下載／檔案列表／SVG／管理 API 範圍，非 P3-5e
 a_full_remote_inbox_is_507_and_writes_nothing	crates/am-share/src/share/portal_remote_tests.rs:119	-	deferred: 上傳／下載／檔案列表／SVG／管理 API 範圍，非 P3-5e
 the_remote_inbox_quota_line_matches_the_local_one	crates/am-share/src/share/portal_remote_tests.rs:133	-	deferred: 上傳／下載／檔案列表／SVG／管理 API 範圍，非 P3-5e

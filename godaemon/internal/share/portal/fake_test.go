@@ -53,6 +53,10 @@ func (f *fakeEnv) CheckAttachments(ctx context.Context, botID string, names []st
 	return f.attach.CheckAttachments(ctx, botID, names)
 }
 
+func (f *fakeEnv) WriteInbox(ctx context.Context, botID, stored string, data []byte) InboxResult {
+	return f.attach.WriteInbox(ctx, botID, stored, data)
+}
+
 func (f *fakeEnv) SendShareMessage(ctx context.Context, botID, composed, crid, token string) SendOutcome {
 	g, err := f.locks.LockBot(ctx, botID)
 	if err != nil {
