@@ -313,6 +313,18 @@ func wireEveryEventInput(t *testing.T, c *core) *eventsStub {
 	c.events.in.ReconcileAndAutostart = func(context.Context, string, bool) {}
 	c.events.in.WantsReconcile = func(context.Context, string, string, map[string]any) bool { return false }
 	c.events.in.RequestImmediatePass = func(string) {}
+	c.events.in.Hosts = func(context.Context) []events.TitleHost {
+		return []events.TitleHost{{Name: "local", Local: true}}
+	}
+	c.events.in.HostFence = func(_ context.Context, host string) (ports.HostFence, bool) {
+		return ports.HostFence{HostID: ports.HostID(host)}, host == "local"
+	}
+	c.events.in.PollTitles = func(context.Context, string, string, string) {}
+	c.events.in.DefaultIsUp = func() bool { return false }
+	c.events.in.ClaudeIdentities = func(context.Context, string) []string { return []string{"cc1"} }
+	c.events.in.IdentityConfigDir = func(_ context.Context, _, identity string) (string, error) {
+		return "/home/u/.claude-" + identity, nil
+	}
 	saved := pendingEventInputs
 	pendingEventInputs = map[string]string{}
 	t.Cleanup(func() { pendingEventInputs = saved })
@@ -342,7 +354,7 @@ func TestEventsRuntimeIsBuiltOnceEveryInputIsWired(t *testing.T) {
 		}
 		names = append(names, l.name)
 	}
-	if !reflect.DeepEqual(names, []string{"events-global", "hook-inbox-worker", "status-repair"}) {
+	if !reflect.DeepEqual(names, []string{"events-global", "hook-inbox-worker", "status-repair", "title-poller", "claude-session-watch"}) {
 		t.Fatalf("events loops = %v", names)
 	}
 
@@ -356,6 +368,19 @@ func TestEventsRuntimeIsBuiltOnceEveryInputIsWired(t *testing.T) {
 	}
 	if !reflect.DeepEqual(stub.botStatuses, []ports.BotID{"b1"}) {
 		t.Fatalf("status path must emit bot status through the sink, got %v", stub.botStatuses)
+	}
+
+	before := c.deny.Calls()
+	rt.sessions.Round(ctx)
+	if c.deny.Calls() != before+2 {
+		t.Fatalf("the session watch must reach the host only through the denied exec port: %d calls before, %d after", before, c.deny.Calls())
+	}
+	if _, err := c.hostScript(ctx, "far", "true"); err == nil || !strings.Contains(err.Error(), "找不到主機 far") {
+		t.Fatalf("an unknown host must be refused before any exec, got %v", err)
+	}
+	backlog, _ = c.bus.Backlog(0)
+	if len(backlog) != 1 {
+		t.Fatalf("a denied probe must not emit anything, got %+v", backlog)
 	}
 
 	c.start(context.Background())
