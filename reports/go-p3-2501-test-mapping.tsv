@@ -75,3 +75,16 @@ daemon/src/api/per_principal_auth_tests.rs	fleet operator PATCH env（FLEET_ENV_
 (go-only)		TestPrimaryIsDBOnlyAndNeverRidesAlongAConfigWrite	added	
 (go-only)		TestRuntimeOverrideIsValidatedAndClearable	added	
 (go-only)		TestAPlainBotIsRefusedOnBotPatch	added	
+daemon/src/api.rs	started_json／refuse_child_restart SQL 與訊息	TestLifecycleSQLMatchesRustVerbatim	added	
+daemon/src/api.rs	resume_opts（無 Rust 單元測試）	TestResumeOptionsFollowTheQuery	added	錯誤字串逐字
+daemon/src/api/bot_config_tests.rs	a_second_restart_of_the_same_bot_is_coalesced_not_run_again	TestRestartCoalescesAndChecksTheExpectedRun	partial	合併機制在 BotLifecycle.AdmitRestart（restart_coalesce 未移植）；handler 驗 coalesced 回應與失敗時放開等待者
+daemon/src/api/delete_bot_tests.rs	a_restart_whose_handler_is_dropped_between_stop_and_start_still_finishes		partial	detach 同刪除；race_point 未移植
+daemon/src/api/delete_bot_tests.rs	a_start_whose_handler_is_dropped_while_the_agent_comes_up_still_records_running		partial	同上
+daemon/src/api/delete_bot_tests.rs	a_stop_whose_handler_is_dropped_before_the_stopped_record_still_records_stopped		partial	同上
+daemon/src/api/per_principal_auth_tests.rs	a_fleet_operator_manages_the_lifecycle_of_a_bot_in_another_project		n/a	fleet operator 生命週期放行在 auth 中介層（已移植）
+(go-only)		TestStartReportsTheResumeOutcome	added	verified／mismatch／pending／fresh／fork 回應
+(go-only)		TestAnIdleSleepingBotIsWokenInsteadOfStarted	added	
+(go-only)		TestAChildIsNeverStartedOrRestartedHere	added	409 child_restart_forbidden
+(go-only)		TestStopAnswers204WhenNothingWasRunning	added	
+(go-only)		TestAPIBotsStartNativelyAndOnlyTheUserStartsFresh	added	API bot 原生啟動、fresh 目標驗證、錯誤對應
+(go-only)		TestStopOverHTTPIs204AndAPlainBotIsRefused	added	
