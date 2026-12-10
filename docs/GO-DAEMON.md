@@ -2581,3 +2581,8 @@ redactguard：含檔案內容或檔名的型別（`RFSFrame`、`PrivateFile`、`
 
 - 影子模式（runtime mode 不是 live）在組裝時就封住對外：share-portal-listener 換成不 bind 的版本（即使 listen 設定合法），預覽隧道的 Open 由 shadow 拒絕、Close 不呼叫來源，晚綁的隧道來源完全不會被呼叫。
 - 正式來源未接一律回 503 not_wired（`what` 指出缺哪個來源），不回預設值、502 或一般 503：遠端分享站台缺主機世代（host authority）、主機連線（host links）或 instance 來源時，`admin.Resolve` 回 `admin.ErrNotWired`，portal 檔案列表／下載／上傳／附件檢查回 `what: share host`；instance 來源已接且回「無 instance」才代表確認用預設根目錄。分享設定未接時 `admin.BaseURL` 等回 LcUnavailable not_wired（已接但沒設 base_url 仍是 Rust 的 409 share_not_configured）。bot 連線未接時 info／messages／events 回 `what: bot links`；送訊來源未接回 `what: share prompts`；遠端分享 bot 送訊息時因額度計量未移植回 `what: remote share quota`（Rust 會經 ssh 實量）。
+## 送達領域未移植邏輯的補齊（go-p3，#2545）
+
+- `internal/launchrev`＝`am-base/src/launch_rev.rs`：`Of(bot)`（啟動相關設定正規化成 serde 相容 JSON 後取 FNV-1a 64，十六位十六進位；`Canon` 是那段 JSON）、`IsStale`、`Stamp`、`StampLiveRevision`、`StampIfMissing`。找不到 run 回 `sql.ErrNoRows`（Rust `RowNotFound`）。
+- `internal/lifecycle/livedebt`＝`live_apply_debt.rs`：`Service` 實作 `prompt.LiveDebt`。`PersistAndCommit` 先落 `live_apply_debts`、同一交易把 runtime 快照寫回 `runs` 並刪帳、再蓋 `launch_rev`；落庫失敗記在記憶體並排背景重試（250ms 起倍增、上限 30 秒，run 不見就放棄）。`Retry`／`RetryOnce` 只寫 DB、不碰 TUI。`Recover` 是啟動復原步驟 30（`recover_live_apply_debts`）。與 Rust 的差異：帳與 worker 名單收在 `Service` 實例裡（Rust 是行程全域）。
+- 對照表 `reports/go-p3-2545-test-mapping.tsv`。
