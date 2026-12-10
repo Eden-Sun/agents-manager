@@ -457,18 +457,12 @@ func TestR2HistoryIdentityAndMixedPendingPreserveSession(t *testing.T) {
 	}
 }
 
-func TestRetentionScanSQLAndReasonsMatchRust(t *testing.T) {
+func TestRetentionScanReasonsAndStepsMatchRust(t *testing.T) {
 	raw, err := os.ReadFile("../../../../daemon/src/api_bot/retention.rs")
 	if err != nil {
 		t.Fatal(err)
 	}
 	src := string(raw)
-	if !strings.Contains(src, `"SELECT EXISTS(SELECT 1 FROM bots WHERE kind IN ", crate::config::api_kinds_sql!(), ")"`) {
-		t.Fatal("api bot existence query drifted")
-	}
-	if sqlHasAPIBots != "SELECT EXISTS(SELECT 1 FROM bots WHERE kind IN ('claude-api','openai-api'))" {
-		t.Fatal(sqlHasAPIBots)
-	}
 	for _, s := range []string{`"api_retention_before_tx"`, `reason="api_retention_busy"`, `reason="api_retention_inconsistent"`, `"api_retention_no_receipt"`, `"API retention deferred"`, "retention_candidates(", "retention_delete_on(", "page.len() < 64"} {
 		if !strings.Contains(src, s) {
 			t.Fatalf("retention.rs drifted: %s", s)

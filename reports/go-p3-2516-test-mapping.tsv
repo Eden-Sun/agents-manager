@@ -95,3 +95,26 @@ daemon/src/api_bot/startup_gate_tests.rs	r1_guard_read_error_is_not_empty_receip
 daemon/src/api_bot/startup_gate_tests.rs	r1_prune_commit_failure_never_opens_api_gate	godaemon/internal/apibot/runtime/rust2516_startup_gate_test.go	TestR1PruneCommitFailureNeverOpensAPIGate
 daemon/src/api_bot/startup_gate_tests.rs	fresh_port_arc_forwards_exact_target_and_default_is_closed		N/A Go: Rust-only Arc<T> blanket impl and trait default method; Go has no default-method port
 daemon/src/api_bot/startup_gate_tests.rs	native_port_arc_forwards_and_default_fails_closed		N/A Go: Rust-only Arc<T> blanket impl and trait default method; Go has no default-method port
+daemon/src/api_bot/retention_tests.rs	r2_retention_removes_expired_proven_session	godaemon/internal/apibot/runtime/retention_test.go	TestR2RetentionRemovesExpiredProvenSession
+daemon/src/api_bot/retention_tests.rs	r2_scoped_ledger_preserves_other_attempts_and_hold	godaemon/internal/apibot/runtime/retention_test.go	TestR2ScopedLedgerPreservesOtherAttemptsAndHold
+daemon/src/api_bot/retention_tests.rs	r2_no_api_does_not_read_private_tables	godaemon/internal/apibot/runtime/retention_test.go	TestR2NoAPIDoesNotReadPrivateTables — DROP 經測試專用 raw 連線
+daemon/src/api_bot/retention_tests.rs	r2_commit_error_is_not_reported_as_success	godaemon/internal/apibot/runtime/retention_test.go	TestR2CommitErrorIsNotReportedAsSuccess — 另斷言 session 未刪
+daemon/src/api_bot/retention_tests.rs	r2_keyset_crosses_pages_and_does_not_touch_cli	godaemon/internal/apibot/runtime/retention_test.go	TestR2KeysetCrossesPagesAndDoesNotTouchCLI
+daemon/src/api_bot/retention_tests.rs	r2_retention_waits_for_lifecycle_bot_lock	godaemon/internal/apibot/runtime/retention_test.go	TestR2RetentionWaitsForLifecycleBotLock — BotLocks 用 appstate.BotLocks；poll pending 改為 200ms 內未完成
+daemon/src/api_bot/retention_tests.rs	r2_scanner_fits_one_mib_stack		N/A: tokio 1 MiB 堆疊守門，Go goroutine 堆疊可成長
+daemon/src/api_bot/retention_tests.rs	r2_soft_delete_child_enqueues_postcommit_scan		PENDING #2523（W4）：soft_delete_child 與 post-commit 掃描排程未接線
+daemon/src/api_bot/retention_tests.rs	r2_child_delete_route_enqueues_postcommit_scan		PENDING #2523（W4）：DELETE /api/bots 路由觸發掃描未接線
+daemon/src/api_bot/retention_tests.rs	r2_ingress_retire_enqueues_only_for_retired		PENDING #2523（W4）：retire_child 觸發掃描未接線
+daemon/src/api_bot/retention_tests.rs	r2_decided_delete_intent_recovery_enqueues_scan		PENDING #2523（W4）：delete_intents::drive_once 觸發掃描未接線
+daemon/src/api_bot/retention_tests.rs	r2_uncommitted_child_delete_intent_does_not_enqueue_scan		PENDING #2523（W4）：delete intent 接線
+daemon/src/api_bot/retention_tests.rs	r2_user_bot_and_project_routes_enqueue_after_projection		PENDING #2523（W4）：bot／project 刪除路由接線
+daemon/src/api_bot/retention_tests.rs	r2_proof_read_error_preserves_session_and_receipt	godaemon/internal/apibot/runtime/retention_test.go	TestR2ProofReadErrorPreservesSessionAndReceipt
+daemon/src/api_bot/retention_tests.rs	r2_closed_startup_gate_never_prunes	godaemon/internal/apibot/runtime/retention_test.go	TestR2ClosedStartupGateNeverPrunes — restart_app 以未 ready 的 StartupGate 新建 Runtime 表示
+daemon/src/api_bot/retention_tests.rs	r2_changed_expiry_or_restore_invalidates_candidate_fence	godaemon/internal/apibot/runtime/retention_test.go	TestR2ChangedExpiryOrRestoreInvalidatesCandidateFence — race_point api_retention_before_tx 對應 Config.Race
+daemon/src/api_bot/retention_tests.rs	r2_failed_first_scan_is_retried_after_storage_repair	godaemon/internal/apibot/runtime/retention_test.go	TestR2FailedFirstScanIsRetriedAfterStorageRepair — 部分：第一次掃描改直接呼叫 RetentionScanOnce；schedule_retention_after_delete 背景排程 PENDING #2523（W4）
+daemon/src/api_bot/retention_tests.rs	r2_hourly_ticker_scans_only_after_first_hour		PENDING #2523（W4）：spawn_retention_ticker 背景 ticker 接線
+daemon/src/api_bot/retention_tests.rs	r2_unresolved_receipt_retains_all_ledger_and_message_data	godaemon/internal/apibot/runtime/retention_test.go	TestR2UnresolvedReceiptRetainsAllLedgerAndMessageData
+daemon/src/api_bot/retention_tests.rs	r2_project_route_cleans_child_adopted_after_snapshot		PENDING #2523（W4）：project 刪除路由與 delete_after_intent race 接線
+daemon/src/api_bot/retention_tests.rs	r2_bot_kind_read_error_fails_closed	godaemon/internal/apibot/runtime/retention_test.go	TestR2BotKindReadErrorFailsClosed
+daemon/src/api_bot/retention_tests.rs	r2_project_intent_recovery_soft_deletes_live_child		PENDING #2523（W4）：delete_project intent 接線
+daemon/src/api_bot/retention_tests.rs	r2_uncommitted_project_intent_does_not_enqueue_scan		PENDING #2523（W4）：delete_project intent 接線
