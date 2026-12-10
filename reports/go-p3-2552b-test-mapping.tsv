@@ -62,3 +62,10 @@ daemon/src/runners/quota_agy.rs	spawn_agy_login_watcher／spawn_agy_identity_pol
 crates/am-base/src/hosts.rs	HostsManager::list（local 優先、其餘依名稱）（無 Rust 測試）	added	memproc.TestTheHostListIsLocalFirstThenByNameAndKeepsDisconnectedHosts	HostStatusSource 由 W6 主機表提供（mgr.Manager 沒有列名稱的方法）
 daemon/src/app_ports_p3.rs	MemEnv::bot_ref（無 Rust 測試）	added	memproc.TestBotRefsComeFromTheBotsTableAndMarkDeletedBots	db.Fetch[db.Bot]；錯誤當沒有（Rust .ok().flatten()）
 crates/am-base/src/memstat.rs	spawn_poller（立刻取樣、每 15 秒）	added	memproc.TestTheMemstatLoopSamplesAtOnceEmitsAndStopsOnCancel	沿用既有 Service.Poll（變化判斷已有測試）
+daemon/src/reset_offer_snooze.rs	tests::expired_snooze_is_pruned_and_live_one_is_reported	done	webpush.TestExpiredSnoozeIsPrunedAndLiveOneIsReported	寫檔走 ports.LocalFS（WritePrivate 0600）
+daemon/src/reset_offer_snooze.rs	tests::clear_removes_and_reports_presence	done	webpush.TestClearRemovesAndReportsPresence	
+daemon/src/reset_offer_snooze.rs	set 清掉 push-reset-seen 同 key／壞檔當空（無 Rust 測試）	added	webpush.TestSnoozingForgetsThatKeysSeenExhaustionsAndSnoozedKeysListsLiveOnes	ResetSnooze 實作 webpush.ResetSnoozeReader；annotate 未移植（快照 API 端用，不在本票）
+daemon/src/read_marks.rs	covers（無 Rust 直接測試）	added	webpush.TestReadMarksCoverMessagesUpToTheMarkAndOnlyForThatBot	marks() 與訊息查詢 SQL 逐字；DBReadMarks 實作 webpush.ReadMarksChecker
+daemon/src/webpush.rs	spawn_main_notifier（turn_updated 各自 spawn、其餘就地）	added	webpush.TestTheMainLoopSubscribesWhenBuiltSpawnsTurnEventsAndStopsOnCancel	建構時訂閱（對應 Rust 啟動時 subscribe）；Lagged 繼續
+daemon/src/webpush.rs	spawn_incident_notifier	added	webpush.TestTheIncidentLoopStopsOnCancel	
+daemon/src/webpush.rs	spawn_extra_notifiers（inbox observer、build_changed、新模型掃描 6h／120s、重置券 60s／30s）	added	webpush.TestTheExtraLoopSetsTheInboxObserverAndRunsTheResetAndModelScansOnTheirCadences	兩條子迴圈在同一個 Run 內，ctx 取消後都 join
