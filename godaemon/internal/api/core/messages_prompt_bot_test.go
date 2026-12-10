@@ -671,3 +671,32 @@ func TestAClaudeAPIRelayWithoutACacheTTLUsesFiveMinutes(t *testing.T) {
 	}
 	e.calls(t, "api-prompt:adv:q:relay-request:"+v["request_id"].(string)+":300:[]")
 }
+
+func TestAResentRequestReturnsTheOriginalBeforeAnyNewCheck(t *testing.T) {
+	for _, c := range []struct {
+		name, change string
+	}{
+		{"member stopped", "UPDATE runs SET state='stopped', ended_at='t' WHERE bot_id='b'"},
+		{"permission revoked", "UPDATE bots SET role='scheduler' WHERE id='b'"},
+		{"attachment deleted", "DELETE FROM attachments WHERE id='att-r'"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			e := promptEnv(t)
+			e.exec(t, "INSERT INTO attachments (id, bot_id, name, mime, size, local_path, agent_path, host, state, created_at) VALUES ('att-r','alfa','a.txt','text/plain',1,'/l/a','/p/a.txt','local','ready','t')")
+			body := `{"text":"please answer","client_request_id":"resend","expect_result":true,"attachments":["att-r"]}`
+			w := e.do(http.MethodPost, "/api/bots/b/prompt", body, asAlfa)
+			if w.Code != http.StatusOK {
+				t.Fatalf("%d %s", w.Code, w.Body)
+			}
+			first := decode(t, w.Body.String())
+			before := strings.Join(e.f.calls, ",")
+			e.exec(t, c.change)
+			w = e.do(http.MethodPost, "/api/bots/b/prompt", body, asAlfa)
+			again := decode(t, w.Body.String())
+			if w.Code != http.StatusOK || again["request_id"] != first["request_id"] || e.count(t, "SELECT COUNT(*) FROM relay_requests") != 1 {
+				t.Fatalf("%d %s", w.Code, w.Body)
+			}
+			e.calls(t, before)
+		})
+	}
+}
