@@ -9,6 +9,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/eventbus"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/share/admin"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/share/core"
 )
 
 type SendKind int
@@ -41,6 +42,7 @@ type Env interface {
 	StorageFull(ctx context.Context, botID string) (bool, error)
 	CheckAttachments(ctx context.Context, botID string, names []string) AttachCheck
 	WriteInbox(ctx context.Context, botID, stored string, data []byte) InboxResult
+	ListShareFiles(ctx context.Context, botID string, now uint64) ([]ShareFile, ListResult)
 	SendShareMessage(ctx context.Context, botID, composed, crid, token string) SendOutcome
 }
 
@@ -53,18 +55,20 @@ type Bus interface {
 }
 
 type Deps struct {
-	Store *db.CoreStore
-	Locks Locks
-	Bus   Bus
-	Env   Env
-	Page  func(ctx context.Context) ([]byte, string, bool)
+	Store    *db.CoreStore
+	Locks    Locks
+	Bus      Bus
+	Env      Env
+	Page     func(ctx context.Context) ([]byte, string, bool)
+	SvgCheck func(botID string, files []core.SvgListFile)
 }
 
 func (d Deps) wired() bool { return d.Store != nil && d.Locks != nil && d.Env != nil }
 
 type SiteAttachments struct {
-	Store *db.CoreStore
-	Sites admin.SiteEnv
+	Store   *db.CoreStore
+	Sites   admin.SiteEnv
+	DataDir string
 }
 
 func (a SiteAttachments) CheckAttachments(ctx context.Context, botID string, names []string) AttachCheck {
