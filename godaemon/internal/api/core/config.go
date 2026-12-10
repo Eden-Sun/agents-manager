@@ -14,6 +14,7 @@ import (
 var (
 	ErrDuplicateProject = errors.New("duplicate")
 	ErrNoProject        = errors.New("no-project")
+	ErrNoBot            = errors.New("no-bot")
 )
 
 type ProjectionRefused struct {
@@ -59,6 +60,7 @@ type ConfigWriter interface {
 	DeleteBot(ctx context.Context, botID string) error
 	BotEntryJSON(ctx context.Context, projectID, botID string) *string
 	CreateBot(ctx context.Context, projectID string, b NewBotCfg) (CreatedBot, error)
+	PatchBot(ctx context.Context, botID string, p BotPatch) error
 }
 
 func cfgErr(err error) *ports.LcError {
