@@ -48,7 +48,7 @@ type Sources interface {
 	LocalShimStale(botID string, hasRun bool) bool
 	BotConnected(ctx context.Context, bot db.Bot, host string) bool
 	RunValue(ctx context.Context, bot db.Bot, run *db.Run, last *cacheclock.LastTurn) (any, error)
-	PolicyRevNow(bot db.Bot, rolePolicy map[string]any, isShare bool) string
+	PolicyRevNow(bot db.Bot, rolePolicy map[string]any, isShare bool) (string, bool)
 	LaunchStale(bot db.Bot, run db.Run) bool
 	Deferred(botID string) bool
 	LowPriority(botID string) any
@@ -290,7 +290,12 @@ func (b Builder) botJSON(ctx context.Context, in botInputs) (map[string]any, err
 	}
 	profile, isShare := in.shareProfiles[bot.ID]
 	recorded, hasRev := in.rs.policyRevs[bot.ID]
-	policyDrift := hasRev && src.PolicyRevNow(bot, in.rolePolicy, isShare) != recorded
+	policyDrift := false
+	if hasRev {
+		if now, known := src.PolicyRevNow(bot, in.rolePolicy, isShare); known {
+			policyDrift = now != recorded
+		}
+	}
 	var shimStale bool
 	if p.Host == localHost {
 		shimStale = src.LocalShimStale(bot.ID, run != nil)
