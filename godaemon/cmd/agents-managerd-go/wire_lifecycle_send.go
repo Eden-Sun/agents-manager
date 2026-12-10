@@ -1,6 +1,8 @@
 package main
 
 import (
+	"log/slog"
+
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/lateproof"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/prompt"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/sendwire"
@@ -45,4 +47,16 @@ type sendQueueFlush struct{ w *sendwire.Wiring }
 
 func (q sendQueueFlush) FlushQueued(bot ports.BotID) { q.w.Queue.ScheduleFlushQueued(bot) }
 
-func (sendQueueFlush) DeferredLive(ports.BotID) {}
+func (q sendQueueFlush) DeferredLive(bot ports.BotID) {
+	if q.w.NoteGap(sendwire.GapDeferredLive) == 1 {
+		slog.Warn("go-p3 送達接線：deferred live 尚未移植，閒置後不會補套延後的設定（#2545）", "bot", bot)
+	}
+}
+
+func (w lifecycleSendWiring) gaps() []string {
+	out := []string{sendwire.GapDeferredLive + "：Go 還沒有 deferred live（#2545）"}
+	for _, name := range w.send.Missing() {
+		out = append(out, "peers."+name+" 尚未接上")
+	}
+	return out
+}

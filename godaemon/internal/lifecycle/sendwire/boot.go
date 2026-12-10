@@ -55,3 +55,21 @@ func (w *Wiring) RecoverSteps() []Step {
 		}},
 	}
 }
+
+const GapDeferredLive = "Queue.DeferredLive"
+
+func (w *Wiring) NoteGap(name string) int64 {
+	w.gapMu.Lock()
+	defer w.gapMu.Unlock()
+	if w.gaps == nil {
+		w.gaps = map[string]int64{}
+	}
+	w.gaps[name]++
+	return w.gaps[name]
+}
+
+func (w *Wiring) GapCalls(name string) int64 {
+	w.gapMu.Lock()
+	defer w.gapMu.Unlock()
+	return w.gaps[name]
+}

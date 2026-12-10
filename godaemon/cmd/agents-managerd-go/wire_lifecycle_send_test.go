@@ -74,6 +74,13 @@ func TestSendEventInputsReachTheSendServices(t *testing.T) {
 	c := shadowCore(t, nil)
 	c.events.in.Nudge.PokeResumeNudge("nobody")
 	c.events.in.Queue.DeferredLive("nobody")
+	c.events.in.Queue.DeferredLive("nobody")
+	if n := c.lcSend.send.GapCalls(sendwire.GapDeferredLive); n != 2 {
+		t.Fatalf("dropped deferred-live requests must be counted, got %d", n)
+	}
+	if gaps := c.lcSend.gaps(); len(gaps) < 2 || !strings.Contains(gaps[0], sendwire.GapDeferredLive) {
+		t.Fatalf("the gap list must name deferred live and the unwired peers: %v", gaps)
+	}
 	if _, armed := c.lcSend.send.Nudger.ArmedRun("nobody"); armed {
 		t.Fatal("poking a bot with no armed nudge must not arm one")
 	}
