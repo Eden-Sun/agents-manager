@@ -85,8 +85,10 @@ type ServerCfg struct {
 }
 
 type ReleaseTriageCfg struct {
-	Publish bool    `toml:"publish"`
-	Repo    *string `toml:"repo"`
+	Publish    bool     `toml:"publish"`
+	GhBin      *string  `toml:"gh_bin"`
+	Repo       *string  `toml:"repo"`
+	ProjectIDs []string `toml:"project_ids"`
 }
 
 type CodexCfg struct {

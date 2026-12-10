@@ -17,6 +17,9 @@ var (
 		"updates": {"auto": true},
 		"codex":   {"instant_interrupt": true, "stop_hook": true},
 		"claude":  {"exclude_dynamic_system_prompt": true},
+		"judge": {"enabled": true, "projects": true, "key_file": true, "endpoint": true, "model": true,
+			"timeout_ms": true, "max_per_hour": true, "translate_min_probability": true},
+		"release_triage": {"publish": true, "gh_bin": true, "repo": true, "project_ids": true},
 	}
 )
 
@@ -53,6 +56,26 @@ type ownedDoc struct {
 	Codex      *CodexCfg     `toml:"codex,omitempty"`
 	Claude     *ClaudeCfg    `toml:"claude,omitempty"`
 	Updates    *UpdatesCfg   `toml:"updates,omitempty"`
+	Judge      *judgeDoc     `toml:"judge,omitempty"`
+	Triage     *triageDoc    `toml:"release_triage,omitempty"`
+}
+
+type judgeDoc struct {
+	Enabled                 bool     `toml:"enabled"`
+	Projects                []string `toml:"projects,omitempty"`
+	KeyFile                 string   `toml:"key_file"`
+	Endpoint                string   `toml:"endpoint"`
+	Model                   string   `toml:"model"`
+	TimeoutMS               uint64   `toml:"timeout_ms"`
+	MaxPerHour              uint32   `toml:"max_per_hour"`
+	TranslateMinProbability float64  `toml:"translate_min_probability"`
+}
+
+type triageDoc struct {
+	Publish    bool     `toml:"publish"`
+	GhBin      *string  `toml:"gh_bin,omitempty"`
+	Repo       *string  `toml:"repo,omitempty"`
+	ProjectIDs []string `toml:"project_ids,omitempty"`
 }
 
 type agentsDoc struct {
@@ -76,6 +99,14 @@ func ownedView(c Config) ownedDoc {
 	if len(c.Updates.Auto) > 0 {
 		doc.Updates = &c.Updates
 	}
+	if j := unlessDefault(c.Judge, d.Judge); j != nil {
+		v := judgeDoc(*j)
+		doc.Judge = &v
+	}
+	if r := unlessDefault(c.ReleaseTriage, d.ReleaseTriage); r != nil {
+		v := triageDoc(*r)
+		doc.Triage = &v
+	}
 	a := c.Agents
 	if a.ModelMode != d.Agents.ModelMode || a.InstructionsFile != nil || len(a.Projects) > 0 || a.UserTimeZone != nil || len(a.FleetOperators) > 0 {
 		doc.Agents = &agentsDoc{ModelMode: a.ModelMode, InstructionsFile: a.InstructionsFile, UserTimeZone: a.UserTimeZone, FleetOperators: a.FleetOperators}
@@ -94,6 +125,7 @@ func unowned(c Config) Config {
 	c.Projects = nil
 	c.Agents = AgentsConfig{Projects: c.Agents.Projects}
 	c.Codex, c.Claude, c.Updates = CodexCfg{}, ClaudeCfg{}, UpdatesCfg{}
+	c.Judge, c.ReleaseTriage = JudgeCfg{}, ReleaseTriageCfg{}
 	return c
 }
 
