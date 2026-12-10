@@ -175,7 +175,7 @@ func TestAServicePaneNeedsConfirmationAndAnUnverifiedOneToo(t *testing.T) {
 		t.Fatal(lc.Body)
 	}
 	pid := int64(500)
-	pe.herdr.shells["w1:p2"] = ports.HerdrPaneShell{ShellPID: &pid, ForegroundProcesses: []ports.HerdrProcessInfo{{PID: 501, Command: "npm run dev"}}}
+	pe.herdr.shells["w1:p2"] = ports.HerdrPaneShell{ShellPID: &pid, ForegroundProcesses: []ports.HerdrProcessInfo{{PID: i64p(501), Argv: []string{"npm", "run", "dev"}}}}
 	pe.probe.dump = "500 1 100 bash\n"
 	pe.probe.ports = []uint16{5173}
 	_, err = pe.p.CloseTracked(context.Background(), "local", "w1:p2", false)
@@ -350,9 +350,18 @@ func TestFactsFromFollowsTheRustRules(t *testing.T) {
 		t.Fatal("no shell pid is unknown")
 	}
 	pid := int64(500)
-	f, ok := factsFrom(ports.HerdrPaneShell{ShellPID: &pid, ForegroundProcesses: []ports.HerdrProcessInfo{{PID: 500, Command: "bash"}, {PID: 9, Command: "sudo top"}}}, "500 1 100 bash\n", "p")
+	f, ok := factsFrom(ports.HerdrPaneShell{ShellPID: &pid, ForegroundProcesses: []ports.HerdrProcessInfo{{PID: i64p(500), Argv: []string{"bash"}}, {PID: i64p(9), Argv: []string{"sudo", "top"}}}}, "500 1 100 bash\n", "p")
 	if !ok || f.ShellOnly || f.Foreground == nil || *f.Foreground != "sudo top" {
 		t.Fatal(f)
+	}
+	argv0 := "/usr/bin/vim"
+	f, ok = factsFrom(ports.HerdrPaneShell{ShellPID: &pid, ForegroundProcesses: []ports.HerdrProcessInfo{{Argv0: &argv0}}}, "500 1 100 bash\n", "p")
+	if !ok || f.ShellOnly || f.Foreground == nil || *f.Foreground != argv0 {
+		t.Fatalf("empty argv falls back to argv0, and a process with no pid is not the shell: %+v", f)
+	}
+	f, ok = factsFrom(ports.HerdrPaneShell{ShellPID: &pid, ForegroundProcesses: []ports.HerdrProcessInfo{{PID: i64p(500), Argv: []string{"bash"}}}}, "500 1 100 bash\n", "p")
+	if !ok || !f.ShellOnly || f.Foreground != nil {
+		t.Fatalf("only the shell itself in the foreground is shell-only: %+v", f)
 	}
 	if classify(nil, nil) != "shell" || classify(nil, []uint16{1}) != "service" {
 		t.Fatal("classify")
@@ -378,3 +387,5 @@ func TestAZeroOrIncompletePanesFailsClosed(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func i64p(v int64) *int64 { return &v }
