@@ -113,6 +113,7 @@ Go 入口（`server.New`）對 Rust 的 URI 解析器不收的 request target �
 - 不帶 `--shadow-db`：不建 `core`，行為與之前相同。
 - `--shadow-db <絕對路徑>`：`db.OpenShadowRW` 開隔離寫池、建 `core` 並 `validate()`；不跑啟動復原、不起背景迴圈。
 - `--shadow-db … --shadow-run`：另外依 `order` 跑 `c.recover`（失敗記 warn 繼續）並啟動 `c.loops`。`buildCore` 一建好就把 `state.Startup` 設成未就緒（寫入路由回 503），`start` 跑完全部復原步驟、起完迴圈且沒有任何步驟失敗才設 ready；有步驟失敗或復原中途關機就維持未就緒（Rust 是記 warn 後照樣 ready，這裡較嚴，避免 API bot barrier 等依賴「復原期間獨占」的步驟誤判）。單獨帶 `--shadow-run` 會被拒絕。
+- `--shadow-run` 的驗收證據：每個復原步驟記一行 `shadow-run 復原步驟 order=… step=… result=ok|failed|skipped_shutdown`，每個迴圈啟動記 `shadow-run 背景迴圈 loop=… restartable=… result=started`，關機 join 後每個迴圈再記 `result=joined|not_joined`；就緒時記 `shadow-run 就緒`。單獨 `--shadow-db` 不印這些。
 - P3 只接 `ports.ModeReplay`；`buildCore` 對其他 mode 一律回錯（P4 切換單才放寬）。
 - shadow 模式的資料目錄是 shadow DB 所在目錄（`RuntimeMeta.DataDir`／`BotDir`），不是正式資料目錄。`LocalFS` 的寫入類呼叫（Chmod、MkdirAll、Rename、WriteFileAtomic、Remove、OpenAppendPrivate、LockExclusive）只准落在該目錄內；`HostExec`、`ProcEnv` 與給 web push／API HTTP 用的 `c.deny` 一律回 `PortUnavailable` 並計數。
 - 開 shadow 寫池（`db.OpenShadowRW`）與 import `internal/shadow` 只准出現在 `cmd/agents-managerd-go/wire_shadow.go`：`internal/db` 的 formal-path 守門只對這個檔的完整路徑放行（raw `sql.Open` 仍不准），cmd 其他檔與正式程式碼照擋；它的入口 `openShadowPool`／`shadowReplayPorts` 只由 `buildCore`／`newRuntimeSet` 呼叫，`buildCore` 只在 `--shadow-db` 分支內呼叫（`wire_shadow_test.go`）。

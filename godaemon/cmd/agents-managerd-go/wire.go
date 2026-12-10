@@ -80,6 +80,7 @@ type core struct {
 
 	httpWait time.Duration
 	bgWait   time.Duration
+	log      *slog.Logger
 }
 
 type lifetime struct{ done <-chan struct{} }
@@ -213,6 +214,7 @@ func buildCore(opts options) (*core, error) {
 		shadowRoot: filepath.Dir(opts.shadowDB),
 		httpWait:   httpShutdownWait,
 		bgWait:     backgroundShutdownWait,
+		log:        slog.Default(),
 	}
 	if opts.shadowRun {
 		state.Startup.SetReady(false)
@@ -424,25 +426,31 @@ func (c *core) start(ctx context.Context) {
 	failed := false
 	for _, s := range steps {
 		if ctx.Err() != nil {
+			c.log.Warn("shadow-run 復原步驟", "order", s.order, "step", s.name, "result", "skipped_shutdown")
 			return
 		}
+		began := time.Now()
 		if err := s.run(ctx); err != nil {
 			failed = true
-			slog.Warn("啟動復原步驟失敗，繼續下一步", "step", s.name, "error", err)
+			c.log.Warn("shadow-run 復原步驟", "order", s.order, "step", s.name, "result", "failed", "error", err, "elapsed", time.Since(began))
+			continue
 		}
+		c.log.Info("shadow-run 復原步驟", "order", s.order, "step", s.name, "result", "ok", "elapsed", time.Since(began))
 	}
 	for _, l := range c.loops {
 		if l.restartable {
 			c.state.Background.SpawnRestartable(l.name, l.run)
-			continue
+		} else {
+			c.state.Background.Go(ctx, l.name, l.run)
 		}
-		c.state.Background.Go(ctx, l.name, l.run)
+		c.log.Info("shadow-run 背景迴圈", "loop", l.name, "restartable", l.restartable, "result", "started")
 	}
 	if failed || ctx.Err() != nil {
-		slog.Warn("啟動復原有步驟失敗，維持未就緒（寫入路由回 503）")
+		c.log.Warn("shadow-run 啟動復原有步驟失敗，維持未就緒（寫入路由回 503）")
 		return
 	}
 	c.state.Startup.SetReady(true)
+	c.log.Info("shadow-run 就緒", "steps", len(steps), "loops", len(c.loops))
 }
 
 func (c *core) shutdown(srv *http.Server) []string {
@@ -457,7 +465,16 @@ func (c *core) shutdown(srv *http.Server) []string {
 	}
 	left := c.state.Background.WaitFor(c.bgWait)
 	if len(left) > 0 {
-		slog.Warn("關機：背景工作超過期限仍在跑，放棄等待", "wait", c.bgWait, "tasks", left)
+		c.log.Warn("關機：背景工作超過期限仍在跑，放棄等待", "wait", c.bgWait, "tasks", left)
+	}
+	if c.opts.shadowRun {
+		for _, l := range c.loops {
+			result := "joined"
+			if slices.Contains(left, l.name) {
+				result = "not_joined"
+			}
+			c.log.Info("shadow-run 背景迴圈", "loop", l.name, "result", result)
+		}
 	}
 	for i := len(c.onShutdown) - 1; i >= 0; i-- {
 		c.onShutdown[i]()
