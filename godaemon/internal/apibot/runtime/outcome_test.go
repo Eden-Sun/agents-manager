@@ -25,6 +25,7 @@ func failedReason(t *testing.T, o core.TurnOutcome) string {
 }
 
 func TestMapRunnerResultHalts(t *testing.T) {
+	t.Parallel()
 	for _, k := range []runner.HaltKind{runner.HaltEndTurn, runner.HaltRefusal, runner.HaltMaxCallsReached, runner.HaltTimeLimit} {
 		if !MapRunnerResult(runner.Halt{Kind: k}, nil, false, nil).IsCompleted() {
 			t.Errorf("halt %d must complete", k)
@@ -39,6 +40,7 @@ func TestMapRunnerResultHalts(t *testing.T) {
 }
 
 func TestMapRunnerResultErrors(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name      string
 		err       error
@@ -81,6 +83,7 @@ func TestMapRunnerResultErrors(t *testing.T) {
 }
 
 func TestMapRunnerResultUsesTheSharedFormattersAndNeverTheErrorText(t *testing.T) {
+	t.Parallel()
 	status := uint16(400)
 	httpErr := modelErr(core.APIError{Code: core.CodeHTTP, Status: status, Kind: str("invalid_request_error"), Message: str("bad things"), RequestID: str("req_1")})
 	got := failedReason(t, MapRunnerResult(runner.Halt{}, httpErr, false, nil))
@@ -102,6 +105,7 @@ func TestMapRunnerResultUsesTheSharedFormattersAndNeverTheErrorText(t *testing.T
 }
 
 func TestLimitStopReasonOnlyNamesTheTwoLimits(t *testing.T) {
+	t.Parallel()
 	if LimitStopReason(runner.Halt{Kind: runner.HaltMaxCallsReached}, nil) != "max_calls" || LimitStopReason(runner.Halt{Kind: runner.HaltTimeLimit}, nil) != "time_limit" {
 		t.Fatal("limits")
 	}
@@ -111,6 +115,7 @@ func TestLimitStopReasonOnlyNamesTheTwoLimits(t *testing.T) {
 }
 
 func TestUserTurnsAreNeverRateLimitedAndTheOthersFollowTheConfig(t *testing.T) {
+	t.Parallel()
 	user, relay := str("user"), str("relay")
 	if HourlyFuseFor(user, false, 60) != 0 || HourlyFuseFor(relay, false, 60) != 60 || HourlyFuseFor(nil, false, 60) != 60 || HourlyFuseFor(user, true, 60) != 60 || HourlyFuseFor(user, false, 0) != 0 {
 		t.Fatal("hourly fuse")
@@ -118,6 +123,7 @@ func TestUserTurnsAreNeverRateLimitedAndTheOthersFollowTheConfig(t *testing.T) {
 }
 
 func TestTurnDeadlinesAreEightyFivePercentSoftAndOneTwentySecondsPastTheLimitHard(t *testing.T) {
+	t.Parallel()
 	soft, hard := TurnDeadlines(1800)
 	if soft != 1530*time.Second || hard != 1920*time.Second {
 		t.Fatalf("%v %v", soft, hard)
@@ -129,6 +135,7 @@ func TestTurnDeadlinesAreEightyFivePercentSoftAndOneTwentySecondsPastTheLimitHar
 }
 
 func TestTheHardDeadlineCancelsButKeepsWaitingForTheSameRunner(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	finished := make(chan struct{})
@@ -153,6 +160,7 @@ func TestTheHardDeadlineCancelsButKeepsWaitingForTheSameRunner(t *testing.T) {
 }
 
 func TestMapJoinResult(t *testing.T) {
+	t.Parallel()
 	if s := mapJoinResult(core.TurnFailed("x"), nil); !s.JoinedOK() || s.completion != CompletionFailed {
 		t.Fatal("failed")
 	}

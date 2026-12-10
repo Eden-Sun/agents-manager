@@ -74,6 +74,7 @@ crates/am-lifecycle/src/lifecycle/restart_hold.rs|daemon,go|@rust|@default
 daemon/src/preview.rs|daemon,go|@rust|@default
 daemon/src/preview/*|daemon,go|@rust|@default
 daemon/src/preview_proxy*.rs|daemon,go|@rust|@default
+daemon/src/runners/s6_l.rs|daemon,go|@rust|@default
 daemon/*|daemon|@rust|@default
 AGENTS.md|ops|-|scripts/lint_scope_test.sh
 crates/*.md|daemon|@rust|@default
@@ -160,11 +161,12 @@ scripts/ops/canary-baseline.tsv|ops|-|scripts/ops/destructive-canary_test.sh
 scripts/ci-changed-parts.sh|ops|-|__all__
 scripts/ci-ops-tests.py|ops|-|__all__
 scripts/ci-daemon-filters.sh|ops|-|__all__
-scripts/ci-rules.tsv|ops|-|__all__
+scripts/ci-rules.tsv|ops|-|scripts/ci-rules_test.sh,scripts/ci-changed-parts_test.sh,scripts/ci-ops-tests_test.sh,scripts/ci-pr-parts_test.sh,scripts/check_changed_daemon_fast_test.sh,scripts/check_disk_hint_test.sh,scripts/check_failed_tests_test.sh,scripts/check_pipe_grep_test.sh,scripts/wait-load_test.sh
 scripts/ci-am-base-filters.py|ops|-|__all__
 scripts/ci-crate-only-tests.py|ops|-|__all__
 scripts/ci-pr-parts.py|ops|-|__all__
 scripts/ops/destructive-canary.sh|ops|-|__all__
+scripts/gomutate/*|ops|-|scripts/go-mutation_test.sh
 scripts/*|ops|-|@default
 bin/*|ops|-|@default
 ops/*|ops|-|@default

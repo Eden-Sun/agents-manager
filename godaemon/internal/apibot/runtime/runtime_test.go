@@ -91,6 +91,7 @@ func blocking(release <-chan struct{}, out core.TurnOutcome) func(context.Contex
 }
 
 func TestGatesSerializePerKeyAndCleanUpAfterThemselves(t *testing.T) {
+	t.Parallel()
 	g := newRig(t, nil)
 	ctx := context.Background()
 	first, err := g.rt.BotGate(ctx, "b")
@@ -129,6 +130,7 @@ func TestGatesSerializePerKeyAndCleanUpAfterThemselves(t *testing.T) {
 }
 
 func TestAGateWaiterThatIsCancelledReleasesItsReference(t *testing.T) {
+	t.Parallel()
 	g := newRig(t, nil)
 	hold, _ := g.rt.AdmissionGate(context.Background(), RunKey{"b", "r"})
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
@@ -143,6 +145,7 @@ func TestAGateWaiterThatIsCancelledReleasesItsReference(t *testing.T) {
 }
 
 func TestStopProofRefusesUntilTheStartupGateIsReady(t *testing.T) {
+	t.Parallel()
 	g := newRig(t, func(c *Config) { c.Gate = NewStartupGate() })
 	if _, err := g.rt.StopProof(context.Background(), RunKey{"b", "r"}); !errors.Is(err, stop.APIUpstream) {
 		t.Fatalf("%v", err)
@@ -150,6 +153,7 @@ func TestStopProofRefusesUntilTheStartupGateIsReady(t *testing.T) {
 }
 
 func TestStopProofNeedsAStoppingRunWithNoInFlightTurn(t *testing.T) {
+	t.Parallel()
 	g := newRig(t, nil)
 	ctx := context.Background()
 	if _, err := g.rt.StopProof(ctx, RunKey{"b", "r"}); !errors.Is(err, stop.APIIdentityMismatch) {
@@ -173,6 +177,7 @@ func TestStopProofNeedsAStoppingRunWithNoInFlightTurn(t *testing.T) {
 }
 
 func TestStopProofJoinsALiveRunnerAndReportsItsCompletion(t *testing.T) {
+	t.Parallel()
 	g := newRig(t, nil)
 	g.exec("UPDATE runs SET state='stopping' WHERE id='r'")
 	g.exec("UPDATE turns SET status='failed' WHERE id='t'")
@@ -187,6 +192,7 @@ func TestStopProofJoinsALiveRunnerAndReportsItsCompletion(t *testing.T) {
 }
 
 func TestStopProofIsUnconfirmedWhenTheRunnerWillNotJoin(t *testing.T) {
+	t.Parallel()
 	g := newRig(t, nil)
 	g.exec("UPDATE runs SET state='stopping' WHERE id='r'")
 	g.exec("UPDATE turns SET status='failed' WHERE id='t'")
@@ -202,6 +208,7 @@ func TestStopProofIsUnconfirmedWhenTheRunnerWillNotJoin(t *testing.T) {
 }
 
 func TestCancelAndJoinNeedsTheStoppingRunAndTheLiveControl(t *testing.T) {
+	t.Parallel()
 	g := newRig(t, nil)
 	ctx := context.Background()
 	if _, err := g.rt.CancelAndJoin(ctx, key); !errors.Is(err, stop.APIUnconfirmed) {
@@ -222,6 +229,7 @@ func TestCancelAndJoinNeedsTheStoppingRunAndTheLiveControl(t *testing.T) {
 }
 
 func TestInterruptTurnRecordsAFailureReasonSlotAndWaitsForTheSettlement(t *testing.T) {
+	t.Parallel()
 	g := newRig(t, nil)
 	g.install(RunSpec{Task: func(ctx context.Context) (core.TurnOutcome, error) {
 		<-ctx.Done()
@@ -244,6 +252,7 @@ func TestInterruptTurnRecordsAFailureReasonSlotAndWaitsForTheSettlement(t *testi
 }
 
 func TestInterruptTurnRefusesAnUnknownOrFinishedTurn(t *testing.T) {
+	t.Parallel()
 	g := newRig(t, nil)
 	if _, err := g.rt.InterruptTurn(context.Background(), key); !errors.Is(err, stop.APIIdentityMismatch) {
 		t.Fatalf("%v", err)
@@ -258,6 +267,7 @@ func TestInterruptTurnRefusesAnUnknownOrFinishedTurn(t *testing.T) {
 }
 
 func TestLiveFollowsTheJoinStateAndHasLiveTurnFollowsTheOwner(t *testing.T) {
+	t.Parallel()
 	g := newRig(t, nil)
 	ctx := context.Background()
 	release := make(chan struct{})
@@ -276,6 +286,7 @@ func TestLiveFollowsTheJoinStateAndHasLiveTurnFollowsTheOwner(t *testing.T) {
 }
 
 func TestShutdownCancelsTheRunnerAndAnUnjoinedRunnerStaysTimedOut(t *testing.T) {
+	t.Parallel()
 	g := newRig(t, nil)
 	release := make(chan struct{})
 	defer close(release)
@@ -293,6 +304,7 @@ func TestShutdownCancelsTheRunnerAndAnUnjoinedRunnerStaysTimedOut(t *testing.T) 
 }
 
 func TestOnJoinedProofIsRetainedOnlyForACleanJoinAndNeverAfterShutdown(t *testing.T) {
+	t.Parallel()
 	g := newRig(t, nil)
 	proof := &Finalized{Revision: 3}
 	in := g.install(RunSpec{
@@ -318,6 +330,7 @@ func TestOnJoinedProofIsRetainedOnlyForACleanJoinAndNeverAfterShutdown(t *testin
 }
 
 func TestAPanickingOwnerStillExitsAndPublishesNoProof(t *testing.T) {
+	t.Parallel()
 	g := newRig(t, nil)
 	in := g.install(RunSpec{
 		Task:     func(context.Context) (core.TurnOutcome, error) { return core.TurnCompleted(), nil },
@@ -331,6 +344,7 @@ func TestAPanickingOwnerStillExitsAndPublishesNoProof(t *testing.T) {
 }
 
 func TestAPanickingRunnerJoinsAsUnconfirmed(t *testing.T) {
+	t.Parallel()
 	g := newRig(t, nil)
 	in := g.install(RunSpec{Task: func(context.Context) (core.TurnOutcome, error) { panic("boom") }})
 	state, err := in.Wait(context.Background())
@@ -340,6 +354,7 @@ func TestAPanickingRunnerJoinsAsUnconfirmed(t *testing.T) {
 }
 
 func TestInstallRefusesASecondRunnerForTheSameRunAndAStaleSameRunPrior(t *testing.T) {
+	t.Parallel()
 	g := newRig(t, nil)
 	release := make(chan struct{})
 	g.install(RunSpec{Task: blocking(release, core.TurnCompleted())})
@@ -355,6 +370,7 @@ func TestInstallRefusesASecondRunnerForTheSameRunAndAStaleSameRunPrior(t *testin
 }
 
 func TestASameRunSecondTurnReplacesTheFinalizedPriorControl(t *testing.T) {
+	t.Parallel()
 	g := newRig(t, nil)
 	in := g.install(RunSpec{
 		Task:     func(context.Context) (core.TurnOutcome, error) { return core.TurnCompleted(), nil },
@@ -381,6 +397,7 @@ func TestASameRunSecondTurnReplacesTheFinalizedPriorControl(t *testing.T) {
 }
 
 func TestNativeStartGuardIsBusyWhileAnOwnerIsLive(t *testing.T) {
+	t.Parallel()
 	g := newRig(t, nil)
 	ctx := context.Background()
 	guard, err := g.rt.NativeStartGuard(ctx, RunKey{"b", "r"})
@@ -406,6 +423,7 @@ func TestNativeStartGuardIsBusyWhileAnOwnerIsLive(t *testing.T) {
 }
 
 func TestRetentionGuardPrunesTerminalControlsAndRefusesLiveOnes(t *testing.T) {
+	t.Parallel()
 	g := newRig(t, nil)
 	ctx := context.Background()
 	release := make(chan struct{})
@@ -441,6 +459,7 @@ func cursorOf() SessionCursor {
 }
 
 func TestExplicitRetireQuarantinesThenFinishesRemovingTheCursor(t *testing.T) {
+	t.Parallel()
 	g := newRig(t, nil)
 	g.rt.PutSessionCursor(cursorOf())
 	guard, err := g.rt.ExplicitRetireGuard(context.Background(), retireCandidate())
@@ -464,6 +483,7 @@ func TestExplicitRetireQuarantinesThenFinishesRemovingTheCursor(t *testing.T) {
 }
 
 func TestExplicitRetireClearRestoresTheBotWithoutTouchingTheCursor(t *testing.T) {
+	t.Parallel()
 	g := newRig(t, nil)
 	g.rt.PutSessionCursor(cursorOf())
 	guard, err := g.rt.ExplicitRetireGuard(context.Background(), retireCandidate())
@@ -481,6 +501,7 @@ func TestExplicitRetireClearRestoresTheBotWithoutTouchingTheCursor(t *testing.T)
 }
 
 func TestExplicitRetireFinishFailsWhenTheCursorMovedUnderIt(t *testing.T) {
+	t.Parallel()
 	g := newRig(t, nil)
 	g.rt.PutSessionCursor(cursorOf())
 	guard, _ := g.rt.ExplicitRetireGuard(context.Background(), retireCandidate())
@@ -495,6 +516,7 @@ func TestExplicitRetireFinishFailsWhenTheCursorMovedUnderIt(t *testing.T) {
 }
 
 func TestExplicitRetireGuardChecksTheCursorIdentityAndTheCandidate(t *testing.T) {
+	t.Parallel()
 	g := newRig(t, nil)
 	if _, err := g.rt.ExplicitRetireGuard(context.Background(), RetireCandidate{BotID: "b"}); !errors.Is(err, RetireUnresolved) {
 		t.Fatalf("%v", err)
@@ -511,6 +533,7 @@ func TestExplicitRetireGuardChecksTheCursorIdentityAndTheCandidate(t *testing.T)
 }
 
 func TestExplicitRetireWaitsForTheOwnerToExitAndRefusesALiveRegistrySlot(t *testing.T) {
+	t.Parallel()
 	g := newRig(t, nil)
 	release := make(chan struct{})
 	g.install(RunSpec{Task: blocking(release, core.TurnCompleted()), OnJoined: func(Completion) *Finalized {
@@ -538,6 +561,7 @@ func TestExplicitRetireWaitsForTheOwnerToExitAndRefusesALiveRegistrySlot(t *test
 }
 
 func TestSessionCursorPublishNeedsTheExpectedCursor(t *testing.T) {
+	t.Parallel()
 	g := newRig(t, nil)
 	id := cursorOf().Identity
 	if !g.rt.PublishSessionCursor(nil, id, 1) {
@@ -561,6 +585,7 @@ func TestSessionCursorPublishNeedsTheExpectedCursor(t *testing.T) {
 }
 
 func TestStartupGuardIsOnlyForTheBootWindowAndIsExclusivePerRun(t *testing.T) {
+	t.Parallel()
 	g := newRig(t, nil)
 	id := cursorOf().Identity
 	if _, err := g.rt.StartupGuard(context.Background(), func() bool { return true }, id); !errors.Is(err, StartupNotStartup) {
@@ -584,6 +609,7 @@ func TestStartupGuardIsOnlyForTheBootWindowAndIsExclusivePerRun(t *testing.T) {
 }
 
 func TestStartupCursorInstallAndRollback(t *testing.T) {
+	t.Parallel()
 	g := newRig(t, nil)
 	c := cursorOf()
 	installed, already := g.rt.InstallStartupCursor(nil, c.Identity, c.Revision)
@@ -621,6 +647,7 @@ func (f *fakeSteps) RecoverAll(context.Context) string { f.calls.Add(1); return 
 func (f *fakeSteps) Prune(context.Context) string      { return f.prune }
 
 func TestStartupBarrier(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name  string
 		steps *fakeSteps
@@ -648,6 +675,7 @@ func TestStartupBarrier(t *testing.T) {
 }
 
 func TestStartupBarrierRecoversOnlyWhenThereAreAPIBots(t *testing.T) {
+	t.Parallel()
 	none, some := &fakeSteps{}, &fakeSteps{has: true}
 	NewStartupGate().Barrier(context.Background(), none)
 	NewStartupGate().Barrier(context.Background(), some)
@@ -657,6 +685,7 @@ func TestStartupBarrierRecoversOnlyWhenThereAreAPIBots(t *testing.T) {
 }
 
 func TestNotesAreTakenOnceAndTheInterruptFlagIsIndependent(t *testing.T) {
+	t.Parallel()
 	g := newRig(t, nil)
 	calls, secs, note := 5, uint64(90), "n"
 	g.rt.RecordFailReason(key, "boom")
