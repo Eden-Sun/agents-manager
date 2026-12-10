@@ -2073,7 +2073,7 @@ redactguard：含檔案內容或檔名的型別（`RFSFrame`、`PrivateFile`、`
 - `ValidateAndRender`：`deny_unknown_fields` 嚴格解碼，結論尾巴（來源、模型、未實測）由 daemon 寫死。外部文字一律框成 DATA 引用，框的反引號比原文最長那串多一個（`FenceFor`）。
 - herdr 成功後寫 `supervisor/AGM/herdr-update.last`（目錄不存在就不寫）。
 
-缺的地基與刻意不做：`claude_review.rs` 的派工與狀態路徑（`pick_target`、`default_to`、`redispatch_target`、`state_from_assignment`、`api_review`、`dispatch_to_bot`、`claude_review/triage.rs`）依賴 Go 尚無的 `changelog`、`capabilities`、`release_triage`／`release_triage_auto`、`upstream_update`、`herdr_update` 與 supervisor 交辦建立，未移植（對照表標 blocked）。binary diff 的外部行程由 `Service.Diff` 注入；設定由 `Service.Config` 注入。指紋的輸入與 Rust 同一組欄位，但未逐位元組對拍：切換到 Go 後同一版最多重新分析一次。
+缺的地基與刻意不做：`claude_review.rs` 的派工與狀態路徑（`pick_target`、`default_to`、`redispatch_target`、`state_from_assignment`、`api_review`、`dispatch_to_bot`、`claude_review/triage.rs`）依賴 Go 尚無的 `changelog`、`capabilities`、`release_triage`／`release_triage_auto`、`upstream_update`、`herdr_update` 與 supervisor 交辦建立，未移植（對照表標 blocked）。binary diff 的外部行程由 `Service.Diff` 注入；設定由 `Service.Config` 注入。指紋的輸入與 Rust 的 `json!([...]).to_string()` 逐字相同（測試以手寫的 JSON 字串比對雜湊）。
 
 ### 語音轉錄（P3-5i 段五，`internal/services/ai/voice`）
 

@@ -76,10 +76,7 @@ func parseRecord(raw []byte) (Record, error) {
 }
 
 func readRecord(ctx context.Context, files ports.LocalFS, path string) (Record, bool) {
-	raw, err := files.ReadFile(ctx, path, ledgerCap)
-	if err != nil {
-		return Record{}, false
-	}
+	raw, _ := files.ReadFile(ctx, path, ledgerCap)
 	rec, err := parseRecord(raw)
 	return rec, err == nil
 }
