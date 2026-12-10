@@ -3,6 +3,8 @@ package stateview
 import (
 	"context"
 	"fmt"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/botstatus"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/reconcile"
 	"runtime"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/cacheclock"
@@ -93,13 +95,6 @@ func RolePolicyDrifted(runtimePolicy *string, projectID, host, mode string, role
 		return *runtimePolicy != fmt.Sprintf("%s:%s:%s:%s", projectID, host, mode, r)
 	}
 	return !(mode == "parent_child" && r == "")
-}
-
-func LimitHitValue(bot db.Bot, hit *quota.LimitHit) any {
-	if hit == nil || bot.ParentBotID != nil {
-		return nil
-	}
-	return map[string]any{"until": optStr(hit.Until), "message": hit.Message, "bucket": optStr(hit.Bucket)}
 }
 
 func AsleepJSON(marker *SleepMarker, run *db.Run) any {
@@ -323,7 +318,7 @@ func (b Builder) botJSON(ctx context.Context, in botInputs) (map[string]any, err
 	urlPending := p.Host != localHost && run != nil && run.DaemonURLInjected == 0
 	name := bot.Name
 	if bot.ManagedBy == "child" {
-		name = ShortChildName(p.Label, bot.Name)
+		name = reconcile.ShortChildName(p.Label, bot.Name)
 	}
 	var createRequestID any
 	if id, ok := in.cfg.CreateRequestIDs[bot.ID]; ok {
@@ -336,7 +331,7 @@ func (b Builder) botJSON(ctx context.Context, in botInputs) (map[string]any, err
 		}
 	}
 	deferred := src.Deferred(bot.ID)
-	agentName := AgentName(p.Label, bot.ID)
+	agentName := reconcile.AgentName(p.Label, bot.ID)
 	if run != nil && run.AgentName != nil {
 		agentName = *run.AgentName
 	}
@@ -388,7 +383,7 @@ func (b Builder) botJSON(ctx context.Context, in botInputs) (map[string]any, err
 		"parent_bot_id":       optStr(bot.ParentBotID),
 		"create_request_id":   createRequestID,
 		"primary":             bot.IsPrimary == 1,
-		"limit_hit":           LimitHitValue(bot, hit),
+		"limit_hit":           botstatus.LimitHitValue(bot, hit),
 		"primary_position":    bot.PrimaryPosition,
 		"manager_use":         bot.ManagerUse == 1,
 		"track":               optStr(bot.Track),
