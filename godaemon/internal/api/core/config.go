@@ -58,6 +58,7 @@ type ConfigWriter interface {
 	DeleteProject(ctx context.Context, projectID string, held map[string]bool) error
 	DeleteBot(ctx context.Context, botID string) error
 	BotEntryJSON(ctx context.Context, projectID, botID string) *string
+	CreateBot(ctx context.Context, projectID string, b NewBotCfg) (CreatedBot, error)
 }
 
 func cfgErr(err error) *ports.LcError {
