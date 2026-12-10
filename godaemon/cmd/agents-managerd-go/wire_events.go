@@ -69,7 +69,7 @@ type eventsInputs struct {
 }
 
 var pendingEventInputs = map[string]string{
-	"BotStatus":       "地基缺口：emit_bot_status 投影（daemon/src/state.rs:719）尚無 Go 實作",
+	"BotStatus":       "#2537 已在 main（efe1a8a83）：指派 botstatus.New(Deps).Emit；Deps 的 Counts／Overlay／CacheClock／LimitHits／Flags 由 W1D／W6 的接線提供",
 	"TurnChanged":     "W1D #2529（messages.Service.TurnChanged）",
 	"Sessions":        "W6 #2525（各主機 herdr client、連線狀態）",
 	"HookProcessor":   "W1C #2520（hookproc.Processor）",
@@ -105,7 +105,7 @@ var pendingEventInputs = map[string]string{
 	"DefaultConnected":      "W1A #2518（set_default_connected）",
 	"SyncDefault":           "W1A #2518（lcaux.SyncDefaultSession）",
 	"RefreshHerdrVersion":   "W6 #2525（refresh_herdr_version）",
-	"RecoverAfterReconnect": "地基缺口：herdr_recovery::recover_after_reconnect＋publish_recovery_report 尚無 Go 實作",
+	"RecoverAfterReconnect": "#2537 已在 main（efe1a8a83）：指派 herdrrecovery.New(Deps) 的 Recover＋Publish；PassLock 用 reconcile.Runner.LockHostPass，Restarter 來自 W1A，Maintenance 為 herdr 升級／維護中旗標",
 	"ReconcileAndAutostart": "W2 #2521（messages.ReconcileAndAutostart 包 reconcile.Runner）",
 	"WantsReconcile":        "W1D #2529（messages.DetectionWantsReconcile）",
 	"RequestImmediatePass":  "W2 #2521（reconcile.Runner.RequestImmediatePass）",
