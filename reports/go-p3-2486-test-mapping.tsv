@@ -216,3 +216,5 @@ daemon/src/reconcile.rs	(新增)	TestRecoveryWaitsForOwedDeliveriesAndInterrupte
 daemon/src/reconcile.rs	(新增)	TestRecoveryIsTheRunnersStartupPass	nil 依賴 fail-closed
 daemon/src/reconcile.rs	(新增)	TestHostPassSweepsAfterTheLockedPassAndFailsClosed	sweep 只在 locked pass；無 panes 快照整輪跳過；nil 依賴 fail-closed
 daemon/src/reconcile.rs	(新增)	TestReconcileSQLMatchesTheRustSourcesVerbatim	SQL 逐字守門（含 am-base db.rs live_*／clear_sleep／ts_sql）
+daemon/src/runners/bulk_restart.rs	(新增，審查 B8)	TestAFencedScopedRequestIsCoveredOnlyByARunningBatchOfTheSameAuthority	帶 fence 的範圍請求只在同授權批次下算已涵蓋，否則排 follow-up
+daemon/src/runners/restart_intents.rs	(新增，審查 I6)	TestResumeRereadsTheIntentUnderTheBotLockAndStopsWhenThisBootNoLongerOwnsIt	resume 拿鎖後重讀 intent，已不屬本次開機（別的 boot／done／pending）就不拉起
