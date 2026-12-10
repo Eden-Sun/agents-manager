@@ -43,7 +43,7 @@ share_file_listing_waiters_are_capped_and_rejected_at_once	daemon/src/share_test
 a_share_bots_outbox_is_kept_by_the_gc_and_listed_without_a_countdown	daemon/src/share_tests/mod.rs:1435	TestShareFilesListOnlyTheTopLevelOfTheOutboxWithVersionsAndNoCountdown	partial: 分享頁清單段；主 UI outbox／keep 標記屬 P3-5d／outbox
 agm_can_neither_stop_nor_delete_a_share_bot_but_the_user_can	daemon/src/share_tests/mod.rs:1482	-	deferred: 上傳／下載／檔案列表／SVG／管理 API 範圍，非 P3-5e
 inline_only_serves_images_inline_and_sandboxed	daemon/src/share_tests/mod.rs:1516	TestInlineOnlyServesImagesInlineAndSandboxed	ported
-svg_photo_refs_are_embedded_on_the_way_out	daemon/src/share_tests/mod.rs:1560	-	deferred: 上傳／下載／檔案列表／SVG／管理 API 範圍，非 P3-5e
+svg_photo_refs_are_embedded_on_the_way_out	daemon/src/share_tests/mod.rs:1560	-	deferred: SVG 照片內嵌／檢查另單（compose、svg_response、SvgCheck）
 share_files_distinguishes_missing_outbox_from_trusted_open_and_task_failures	daemon/src/share_tests/mod.rs:1586	TestShareFilesListOnlyTheTopLevelOfTheOutboxWithVersionsAndNoCountdown,TestShareFilesDistinguishesAMissingOutboxFromAnUntrustedOne,TestAnUntrustedOutboxIsUnavailableForDownloads	ported: spawn_blocking task panic 在 Go 無對應
 one_share_cannot_consume_all_sse_slots_and_closed_streams_release_its_quota	daemon/src/share_tests/mod.rs:1627	TestOneShareCannotConsumeAllSSESlotsAndClosedStreamsReleaseItsQuota	done
 fresh_share_touch_does_not_request_a_sqlite_write_lock	daemon/src/share_tests/mod.rs:1696	TestFreshShareTouchDoesNotRequestASQLiteWriteLock	done
@@ -97,33 +97,33 @@ one_share_cannot_take_every_upload_queue_slot	crates/am-share/src/share/portal_u
 per_share_upload_permits_are_released_on_timeout	crates/am-share/src/share/portal_upload_tests.rs:575	TestPerShareUploadPermitsAreReleasedOnTimeout	ported
 the_permit_wait_is_a_failure_bound_not_a_timing_assertion	crates/am-share/src/share/portal_upload_tests.rs:610	-	n/a: Go 以 permitWait 常數 30 秒為等待上限，無對應斷言
 legacy_office_uploads_need_an_ole2_header_and_only_xls_also_takes_text_exports	crates/am-share/src/share/portal_upload_tests.rs:615	TestLegacyOfficeUploadsNeedAnOLE2HeaderAndOnlyXLSAlsoTakesTextExports	ported
-an_upload_lands_in_the_remote_inbox	crates/am-share/src/share/portal_remote_tests.rs:95	-	deferred: 上傳／下載／檔案列表／SVG／管理 API 範圍，非 P3-5e
-a_full_remote_inbox_is_507_and_writes_nothing	crates/am-share/src/share/portal_remote_tests.rs:119	-	deferred: 上傳／下載／檔案列表／SVG／管理 API 範圍，非 P3-5e
-the_remote_inbox_quota_line_matches_the_local_one	crates/am-share/src/share/portal_remote_tests.rs:133	-	deferred: 上傳／下載／檔案列表／SVG／管理 API 範圍，非 P3-5e
-a_dangling_symlink_name_is_not_written_through	crates/am-share/src/share/portal_remote_tests.rs:145	-	deferred: 上傳／下載／檔案列表／SVG／管理 API 範圍，非 P3-5e
-the_per_minute_upload_limit_is_the_same_as_local	crates/am-share/src/share/portal_remote_tests.rs:157	-	deferred: 上傳／下載／檔案列表／SVG／管理 API 範圍，非 P3-5e
-a_disconnected_host_is_a_plain_503_everywhere	crates/am-share/src/share/portal_remote_tests.rs:168	-	deferred: 上傳／下載／檔案列表／SVG／管理 API 範圍，非 P3-5e
-an_attachment_that_is_not_in_the_remote_inbox_is_a_400	crates/am-share/src/share/portal_remote_tests.rs:187	TestAnExistingLocalAttachmentIsAcceptedAndListed	partial: 本機 inbox 部分；遠端 inbox_has 走 admin.RemoteSite.InboxHas（5d 已測）
-listing_an_outbox_that_does_not_exist_yet_is_empty_not_an_error	crates/am-share/src/share/portal_remote_tests.rs:197	-	deferred: 上傳／下載／檔案列表／SVG／管理 API 範圍，非 P3-5e
-an_untrusted_remote_outbox_is_503_not_an_empty_list	crates/am-share/src/share/portal_remote_tests.rs:207	-	deferred: 上傳／下載／檔案列表／SVG／管理 API 範圍，非 P3-5e
-files_older_than_an_hour_are_listed_and_never_deleted	crates/am-share/src/share/portal_remote_tests.rs:221	-	deferred: 上傳／下載／檔案列表／SVG／管理 API 範圍，非 P3-5e
-the_remote_listing_hides_what_the_local_one_hides	crates/am-share/src/share/portal_remote_tests.rs:240	-	deferred: 上傳／下載／檔案列表／SVG／管理 API 範圍，非 P3-5e
-a_remote_download_streams_the_whole_file_with_a_content_length	crates/am-share/src/share/portal_remote_tests.rs:254	-	deferred: 上傳／下載／檔案列表／SVG／管理 API 範圍，非 P3-5e
-a_file_over_the_cap_is_413_and_a_blacklisted_head_is_404	crates/am-share/src/share/portal_remote_tests.rs:268	-	deferred: 上傳／下載／檔案列表／SVG／管理 API 範圍，非 P3-5e
-inline_images_follow_the_local_rules	crates/am-share/src/share/portal_remote_tests.rs:284	-	deferred: 上傳／下載／檔案列表／SVG／管理 API 範圍，非 P3-5e
-a_truncated_remote_file_aborts_the_connection	crates/am-share/src/share/portal_remote_tests.rs:300	-	deferred: 上傳／下載／檔案列表／SVG／管理 API 範圍，非 P3-5e
-a_client_that_hangs_up_gives_the_download_slots_back	crates/am-share/src/share/portal_remote_tests.rs:345	-	deferred: 上傳／下載／檔案列表／SVG／管理 API 範圍，非 P3-5e
-an_exhausted_host_slot_pool_is_a_429_for_downloads	crates/am-share/src/share/portal_remote_tests.rs:365	-	deferred: 上傳／下載／檔案列表／SVG／管理 API 範圍，非 P3-5e
-an_exhausted_download_slot_pool_is_a_429_for_downloads	crates/am-share/src/share/portal_remote_tests.rs:380	-	deferred: 上傳／下載／檔案列表／SVG／管理 API 範圍，非 P3-5e
-a_remote_svg_gets_its_inbox_photos_embedded	crates/am-share/src/share/portal_remote_tests.rs:394	-	deferred: 上傳／下載／檔案列表／SVG／管理 API 範圍，非 P3-5e
-a_symlinked_photo_is_not_embedded	crates/am-share/src/share/portal_remote_tests.rs:414	-	deferred: 上傳／下載／檔案列表／SVG／管理 API 範圍，非 P3-5e
-the_remote_photo_fetch_has_a_total_cap	crates/am-share/src/share/portal_remote_tests.rs:429	-	deferred: 上傳／下載／檔案列表／SVG／管理 API 範圍，非 P3-5e
-the_photo_cache_does_not_mix_two_hosts	crates/am-share/src/share/portal_remote_tests.rs:447	-	deferred: 上傳／下載／檔案列表／SVG／管理 API 範圍，非 P3-5e
-a_prefetched_source_embeds_the_same_as_the_local_folder	crates/am-share/src/share/portal_remote_tests.rs:466	-	deferred: 上傳／下載／檔案列表／SVG／管理 API 範圍，非 P3-5e
-an_unreadable_remote_svg_is_not_checked_and_not_remembered	crates/am-share/src/share/portal_remote_tests.rs:487	-	deferred: 上傳／下載／檔案列表／SVG／管理 API 範圍，非 P3-5e
-a_repoint_between_resolve_and_write_refuses_the_stale_upload	crates/am-share/src/share/portal_remote_tests.rs:509	-	deferred: 上傳／下載／檔案列表／SVG／管理 API 範圍，非 P3-5e
-a_stale_site_cannot_list_or_stream_after_the_repoint	crates/am-share/src/share/portal_remote_tests.rs:529	-	deferred: 上傳／下載／檔案列表／SVG／管理 API 範圍，非 P3-5e
-a_reconnect_refuses_the_site_resolved_before_it	crates/am-share/src/share/portal_remote_tests.rs:547	-	deferred: 上傳／下載／檔案列表／SVG／管理 API 範圍，非 P3-5e
+an_upload_lands_in_the_remote_inbox	crates/am-share/src/share/portal_remote_tests.rs:95	TestAnUploadLandsInTheRemoteInbox	ported
+a_full_remote_inbox_is_507_and_writes_nothing	crates/am-share/src/share/portal_remote_tests.rs:119	TestAFullRemoteInboxIs507AndWritesNothing	ported
+the_remote_inbox_quota_line_matches_the_local_one	crates/am-share/src/share/portal_remote_tests.rs:133	TestTheRemoteInboxQuotaLineMatchesTheLocalOne	ported
+a_dangling_symlink_name_is_not_written_through	crates/am-share/src/share/portal_remote_tests.rs:145	TestADanglingSymlinkNameIsNotWrittenThrough	ported
+the_per_minute_upload_limit_is_the_same_as_local	crates/am-share/src/share/portal_remote_tests.rs:157	TestThePerMinuteUploadLimitIsTheSameAsLocal	ported
+a_disconnected_host_is_a_plain_503_everywhere	crates/am-share/src/share/portal_remote_tests.rs:168	TestADisconnectedHostIsAPlain503Everywhere	ported
+an_attachment_that_is_not_in_the_remote_inbox_is_a_400	crates/am-share/src/share/portal_remote_tests.rs:187	TestAnAttachmentThatIsNotInTheRemoteInboxIsA400	ported
+listing_an_outbox_that_does_not_exist_yet_is_empty_not_an_error	crates/am-share/src/share/portal_remote_tests.rs:197	TestListingARemoteOutboxThatDoesNotExistYetIsEmptyNotAnError	ported
+an_untrusted_remote_outbox_is_503_not_an_empty_list	crates/am-share/src/share/portal_remote_tests.rs:207	TestAnUntrustedRemoteOutboxIs503NotAnEmptyList	ported
+files_older_than_an_hour_are_listed_and_never_deleted	crates/am-share/src/share/portal_remote_tests.rs:221	TestRemoteFilesOlderThanAnHourAreListedAndNeverDeleted	ported
+the_remote_listing_hides_what_the_local_one_hides	crates/am-share/src/share/portal_remote_tests.rs:240	TestTheRemoteListingHidesWhatTheLocalOneHides	ported
+a_remote_download_streams_the_whole_file_with_a_content_length	crates/am-share/src/share/portal_remote_tests.rs:254	TestARemoteDownloadStreamsTheWholeFileWithAContentLength	ported
+a_file_over_the_cap_is_413_and_a_blacklisted_head_is_404	crates/am-share/src/share/portal_remote_tests.rs:268	TestARemoteFileOverTheCapIs413AndABlacklistedHeadIs404	ported
+inline_images_follow_the_local_rules	crates/am-share/src/share/portal_remote_tests.rs:284	TestRemoteInlineImagesFollowTheLocalRules	ported
+a_truncated_remote_file_aborts_the_connection	crates/am-share/src/share/portal_remote_tests.rs:300	TestATruncatedRemoteFileAbortsTheConnection	ported
+a_client_that_hangs_up_gives_the_download_slots_back	crates/am-share/src/share/portal_remote_tests.rs:345	TestAClientThatHangsUpGivesTheDownloadSlotsBack	ported
+an_exhausted_host_slot_pool_is_a_429_for_downloads	crates/am-share/src/share/portal_remote_tests.rs:365	TestExhaustedHostSlotPoolsAreA429ForDownloads	ported
+an_exhausted_download_slot_pool_is_a_429_for_downloads	crates/am-share/src/share/portal_remote_tests.rs:380	TestExhaustedHostSlotPoolsAreA429ForDownloads	ported
+a_remote_svg_gets_its_inbox_photos_embedded	crates/am-share/src/share/portal_remote_tests.rs:394	-	deferred: SVG 照片內嵌／檢查另單（compose、svg_response、SvgCheck）
+a_symlinked_photo_is_not_embedded	crates/am-share/src/share/portal_remote_tests.rs:414	-	deferred: SVG 照片內嵌／檢查另單（compose、svg_response、SvgCheck）
+the_remote_photo_fetch_has_a_total_cap	crates/am-share/src/share/portal_remote_tests.rs:429	-	deferred: SVG 照片內嵌／檢查另單（compose、svg_response、SvgCheck）
+the_photo_cache_does_not_mix_two_hosts	crates/am-share/src/share/portal_remote_tests.rs:447	-	deferred: SVG 照片內嵌／檢查另單（compose、svg_response、SvgCheck）
+a_prefetched_source_embeds_the_same_as_the_local_folder	crates/am-share/src/share/portal_remote_tests.rs:466	-	deferred: SVG 照片內嵌／檢查另單（compose、svg_response、SvgCheck）
+an_unreadable_remote_svg_is_not_checked_and_not_remembered	crates/am-share/src/share/portal_remote_tests.rs:487	-	deferred: SVG 照片內嵌／檢查另單（compose、svg_response、SvgCheck）
+a_repoint_between_resolve_and_write_refuses_the_stale_upload	crates/am-share/src/share/portal_remote_tests.rs:509	TestARepointBetweenResolveAndWriteRefusesTheStaleUpload	ported
+a_stale_site_cannot_list_or_stream_after_the_repoint	crates/am-share/src/share/portal_remote_tests.rs:529	TestAStaleSiteCannotListStreamOrWriteAfterTheRepoint	ported
+a_reconnect_refuses_the_site_resolved_before_it	crates/am-share/src/share/portal_remote_tests.rs:547	TestAStaleSiteCannotListStreamOrWriteAfterTheRepoint	ported
 -	-	TestAuthorityHostAndConfiguredHost	done (Go 新增：authority_host／configured_share_host 逐分支)
 -	-	TestHistoryPagesWithBeforeAndLimit	done (Go 新增：before／limit 分頁)
 -	-	TestSendBodyShapeErrorsMatchAxumJSON	done (Go 新增：Json extractor 415/400/413/422)
@@ -133,3 +133,4 @@ a_reconnect_refuses_the_site_resolved_before_it	crates/am-share/src/share/portal
 -	-	TestALaggedReceiverResyncs	done (Go 新增：Lagged→resync)
 -	-	TestKeepAliveIsAComment	done (Go 新增：keepalive 註解框)
 -	-	TestPortalSQLAndLimitsMatchRustVerbatim	done (SQL／常數 verbatim guard)
+-	(5d 接線條件：閒置 watchdog、Close 打斷 Read)	TestAStalledRemoteStreamIsClosedByTheIdleWatchdogAndReturnsItsSlots,TestAStalledDownloadIsClosedByTheIdleWatchdog,TestADisconnectedClientClosesTheDownload,TestATruncatedSourceIsNeverPaddedAndALongerOneIsCutAtLen	go-only
