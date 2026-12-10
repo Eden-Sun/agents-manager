@@ -121,6 +121,7 @@ func TestOnlyWirePortsBuildsSideEffectingPorts(t *testing.T) {
 		{"shadow.New", "wire_shadow.go", 2},
 		{"db.NewCoreStore(", "wire.go", 1},
 		{"eventbus.NewBus(", "wire.go", 1},
+		{"eventbus.NewTurnBus(", "wire.go", 1},
 		{"intents.NewHolds(", "wire.go", 1},
 		{"appstate.Daemon(", "wire.go", 1},
 		{"events.NewWorker(", "wire_events.go", 1},
