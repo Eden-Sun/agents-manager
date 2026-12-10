@@ -20,6 +20,7 @@ type PaneRead struct {
 type Client interface {
 	Fence() ports.HostFence
 	PaneRead(ctx context.Context, pane, source string, lines uint32) (PaneRead, error)
+	ReadStyled(ctx context.Context, pane, source string, lines uint32) (string, error)
 	PaneSendKeys(ctx context.Context, pane string, keys []string) error
 	PaneSendText(ctx context.Context, pane, text string) error
 	AgentGet(ctx context.Context, target string) (*herdr.AgentInfo, error)
