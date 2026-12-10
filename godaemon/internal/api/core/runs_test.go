@@ -89,6 +89,15 @@ type fakes struct {
 	reconcile func()
 	followups map[string]map[string]any
 	followed  []string
+	start     func(bot string) error
+}
+
+func (f *fakes) StartBot(_ context.Context, bot ports.BotID) (ports.RunID, error) {
+	f.calls = append(f.calls, "start:"+bot)
+	if f.start == nil {
+		return "", nil
+	}
+	return "", f.start(bot)
 }
 
 func (f *fakes) RedirectedOpen(context.Context, string, string) (bool, error) { return false, nil }
@@ -284,7 +293,8 @@ func newEnvWith(t *testing.T, liveSeed string) *env {
 	store := openShadow(t)
 	f := &fakes{stopped: true}
 	if err := Configure(Runtime{Store: store, Stop: f, Queued: f, Withdraw: f, Abandon: f, Prompt: f, Starting: f, Drafts: f, Typist: f, Draft: f, Inbox: hookinbox.Inbox{DB: store, Clock: portstest.NewFakeClock(1_700_000_000_000)}, Hooks: f, Agents: f, Recheck: f,
-		Policy: relaypolicy.Policy{Store: store, Deputy: f}, Cluster: f, Sessions: f, Reconcile: f, Followups: f}); err != nil {
+		Policy: relaypolicy.Policy{Store: store, Deputy: f}, Cluster: f, Sessions: f, Reconcile: f, Followups: f,
+		BotPromptPorts: BotPromptPorts{Starter: f}}); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(reset)

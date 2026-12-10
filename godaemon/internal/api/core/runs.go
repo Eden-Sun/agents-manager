@@ -87,6 +87,8 @@ type Runtime struct {
 	Bots       BotLifecycle
 	Caller     func(r *http.Request) string
 	Relay      *relay.Deps
+
+	BotPromptPorts
 }
 
 var runtime atomic.Pointer[Runtime]
