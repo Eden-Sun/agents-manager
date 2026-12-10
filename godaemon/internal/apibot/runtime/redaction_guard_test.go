@@ -24,6 +24,8 @@ func TestEveryExportedTypeKeepsTheSentinelOutOfEverySurface(t *testing.T) {
 		redactguard.Exempt[SpawnPorts]("SpawnPorts", "interface with no state"),
 		redactguard.Exempt[HistoricalApplied]("HistoricalApplied", "enum"),
 		redactguard.Of[RecoveryCounts]("RecoveryCounts"),
+		redactguard.Of[ResumeProofError]("ResumeProofError"),
+		redactguard.Exempt[ResumeProofKind]("ResumeProofKind", "closed enum of package constants; no code builds it from input"),
 		redactguard.Exempt[RecoveryError]("RecoveryError", "fixed code string"),
 		redactguard.Exempt[StartupCheckpoint]("StartupCheckpoint", "enum"),
 		redactguard.Exempt[StartupRestore]("StartupRestore", "enum"),

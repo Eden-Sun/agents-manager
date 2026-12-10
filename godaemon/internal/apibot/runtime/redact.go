@@ -214,3 +214,11 @@ func (a Attachment) GoString() string { return "runtime.Attachment(<bytes>)" }
 func (a Attachment) LogValue() slog.Value { return slog.StringValue(a.String()) }
 
 func (p TurnPlan) LogValue() slog.Value { return slog.StringValue(p.String()) }
+
+func (e ResumeProofError) String() string {
+	return fmt.Sprintf("ResumeProofError { kind: %d, from: %d bytes, to: %d bytes }", e.Kind, len(e.From), len(e.To))
+}
+
+func (e ResumeProofError) GoString() string { return "runtime." + e.String() }
+
+func (e ResumeProofError) LogValue() slog.Value { return slog.StringValue(e.String()) }

@@ -172,3 +172,4 @@ daemon/src/api_bot/runtime.rs	native：startup gate 未開即拒絕	godaemon/int
 daemon/src/api_bot/runtime.rs	native：provider 初始化失敗→fail_pending_turn	godaemon/internal/apibot/runtime/spawn_test.go	TestSpawnNativeProviderInitFailureFailsThePendingTurn
 daemon/src/api_bot/runtime.rs	identity_for_turn：無法證明連續性→Unconfirmed 並釋放所有鎖	godaemon/internal/apibot/runtime/spawn_test.go	TestResumeIsUnconfirmedWhenContinuityCannotBeProven
 daemon/src/api_bot/runtime.rs	user content 形狀（附件／更新區塊／openai）	godaemon/internal/apibot/runtime/spawn_test.go	TestUserContentShapesPerProvider
+daemon/src/api_bot/native_resume.rs	resume_proof_requires_applied_and_settled_checkpoint_in_both_modes	godaemon/internal/apibot/runtime/native_resume_test.go	TestResumeProofRequiresAppliedAndSettledCheckpointInBothModes
