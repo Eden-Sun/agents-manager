@@ -508,12 +508,17 @@ function Gauge({
   const loggedOut = useLoggedOut(entry, host)
   const five = remaining(q?.five_hour)
   const seven = remaining(q?.seven_day)
+  const fable = remaining(q?.fable)
   const now = useMinuteNow()
+  const topBorder = five !== null
+    ? { edge: 'top', label: '5H', window: q?.five_hour, pct: five, mark: null }
+    : entry.kind === 'claude' && fable !== null
+      ? { edge: 'top', label: 'F', window: q?.fable, pct: fable, mark: null }
+      : null
   const borderWindows = compact ? [
-    { edge: 'top', label: '5H', window: q?.five_hour, pct: five, mark: null },
+    ...(topBorder ? [topBorder] : []),
     { edge: 'bottom', label: weekLabel(entry.kind).toUpperCase(), window: q?.seven_day, pct: seven, mark: resetMark(q?.seven_day?.resets_at, WINDOW_MS[weekLabel(entry.kind)], now) },
   ].filter((w) => w.pct !== null && Number.isFinite(w.pct)) : []
-  const fable = remaining(q?.fable)
   const argon = entry.kind === 'agy' ? remaining(q?.argon_weekly) : null
   const pool = entry.kind === 'agy' ? claudeGptPool(q?.claude_gpt_five_hour, q?.claude_gpt_weekly) : null
   const pairPool = geminiPool(entry.kind, q)
