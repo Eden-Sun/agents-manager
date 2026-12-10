@@ -19,6 +19,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/access"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/cli"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/proxy"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/server"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/webui"
@@ -56,6 +57,8 @@ func run(args []string) error {
 	port := flags.Int("port", defaultPort, "listen port on 127.0.0.1 (7788 is reserved for the Rust daemon)")
 	dataDir := flags.String("data-dir", defaultDataDir(), "directory holding config.toml")
 	upstream := flags.String("upstream", defaultUpstream, "Rust daemon base URL that receives every unregistered route")
+	shadowDB := flags.String("shadow-db", "", "absolute path of an isolated shadow copy of the database; builds the go-p3 wiring on it")
+	shadowRun := flags.Bool("shadow-run", false, "with --shadow-db: also run startup recovery and background loops against replay ports")
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
@@ -64,6 +67,9 @@ func run(args []string) error {
 	}
 	if *port < 1 || *port > 65535 {
 		return fmt.Errorf("invalid port %d", *port)
+	}
+	if *shadowRun && *shadowDB == "" {
+		return errors.New("--shadow-run needs --shadow-db")
 	}
 	web, err := webui.FS()
 	if err != nil {
@@ -77,6 +83,14 @@ func run(args []string) error {
 		return err
 	}
 	initEmitter(*upstream, os.Getenv("AM_GATEWAY_SECRET"))
+	var wired *core
+	if *shadowDB != "" {
+		exe, _ := os.Executable()
+		wired, err = buildCore(options{dataDir: *dataDir, shadowDB: *shadowDB, shadowRun: *shadowRun, mode: ports.ModeReplay, port: uint16(*port), exe: exe})
+		if err != nil {
+			return err
+		}
+	}
 
 	srv := &http.Server{
 		Addr:              net.JoinHostPort("127.0.0.1", strconv.Itoa(*port)),
@@ -88,13 +102,23 @@ func run(args []string) error {
 
 	errCh := make(chan error, 1)
 	go func() { errCh <- srv.ListenAndServe() }()
+	if wired != nil {
+		wired.start(ctx)
+	}
 	select {
 	case err := <-errCh:
+		if wired != nil {
+			wired.shutdown(nil)
+		}
 		if errors.Is(err, http.ErrServerClosed) {
 			return nil
 		}
 		return err
 	case <-ctx.Done():
+		if wired != nil {
+			wired.shutdown(srv)
+			return nil
+		}
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		return srv.Shutdown(shutdownCtx)
