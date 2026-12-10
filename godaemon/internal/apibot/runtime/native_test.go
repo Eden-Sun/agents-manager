@@ -344,6 +344,27 @@ func TestFreshSameTargetCanRetryAfterDefiniteRollback(t *testing.T) {
 	}
 }
 
+func TestExplicitRetireThatCannotBeginItsTransactionIsStorageAndLeavesNoQuarantine(t *testing.T) {
+	t.Parallel()
+	nr := newNativeRig(t)
+	err := nr.native.ExplicitRetire(db.WithWriteTxBudget(context.Background(), time.Nanosecond), "r2-bot", r2Target)
+	if !errors.Is(err, RetireStorage) {
+		t.Fatalf("a transaction that never began must be storage, got %v", err)
+	}
+	if nr.rt.ExplicitRetireQuarantined("r2-bot") {
+		t.Fatal("nothing was written, the quarantine must be cleared")
+	}
+	if nr.sessions("r2-session") != 1 {
+		t.Fatal("the session must be kept")
+	}
+	if err := nr.native.ExplicitRetire(context.Background(), "r2-bot", r2Target); err != nil {
+		t.Fatalf("the retry must succeed: %v", err)
+	}
+	if nr.sessions("r2-session") != 0 {
+		t.Fatal("the retry must retire the session")
+	}
+}
+
 func TestFreshReceiptEvidenceBoundIsEnforcedForExactTarget(t *testing.T) {
 	t.Parallel()
 	for _, history := range []int64{4095, 4096} {
