@@ -12,6 +12,8 @@ func TestEveryExportedTypeKeepsTheSentinelOutOfEverySurface(t *testing.T) {
 		redactguard.Exempt[SendKind]("SendKind", "enum"),
 		redactguard.Exempt[AttachCheck]("AttachCheck", "enum"),
 		redactguard.Exempt[InboxResult]("InboxResult", "enum"),
+		redactguard.Exempt[ListResult]("ListResult", "enum"),
+		redactguard.Exempt[ShareFile]("ShareFile", "outbox file name, size, mtime and inode version; no content or token"),
 		redactguard.Exempt[Event]("Event", "public share-page event already filtered for the share viewer; holds no token"),
 		redactguard.Exempt[Limits]("Limits", "bot ids and timestamps only"),
 		redactguard.Exempt[PerShareSlots]("PerShareSlots", "bot ids and counters only"),
