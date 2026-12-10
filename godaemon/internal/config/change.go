@@ -187,3 +187,7 @@ func configFromTree(m map[string]any) (Config, error) {
 	}
 	return Parse(buf.Bytes())
 }
+
+func Tree(c Config) (map[string]any, error) { return configTree(c) }
+
+func FromTree(m map[string]any) (Config, error) { return configFromTree(m) }

@@ -59,3 +59,4 @@ daemon/src/projection.rs	tests::(Go only)	projection.TestUpdateAndProjectClearsA
 daemon/src/projection.rs	tests::(Go only)	projection.TestACanceledCallerNeverEntersTheCriticalSection	go-only	ctx 取消時不排隊進臨界區
 daemon/src/projection.rs	tests::(Go only)	projection.TestProjectionSQLMatchesTheRustSourceVerbatim	go-only	SQL 與閘門常數逐字守門
 daemon/src/projection.rs	tests::(Go only)	tomltext.TestReinsertRestoresRemovedBlocksFromTheEarlierText	go-only	撤銷時依 id 取回被刪專案／bot 的原文（Rust removed_rows）
+daemon/src/projection.rs	(Go only)	projection.TestTheMapPortEditsTheSameConfigAndProjectsIt	go-only	ports.ConfigProjection 的 map 版轉接
