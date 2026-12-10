@@ -60,7 +60,7 @@ func (s *Store) Undo(ctx context.Context, c Change) error {
 		if err := s.reloadLocked(disk); err != nil {
 			return err
 		}
-		if !reflect.DeepEqual(old, s.cfg) {
+		if !Equal(old, s.cfg) {
 			s.hooks.AuditExternalChange(ctx, s.path, old, s.cfg)
 		}
 	}
@@ -92,10 +92,10 @@ func (s *Store) Undo(ctx context.Context, c Change) error {
 	if err := undoEnsureNoNewDuplicates(mergedTree, latest, before); err != nil {
 		return err
 	}
-	if reflect.DeepEqual(next, s.cfg) {
+	if Equal(next, s.cfg) {
 		return nil
 	}
-	if !reflect.DeepEqual(unowned(next), unowned(s.cfg)) {
+	if !Equal(unowned(next), unowned(s.cfg)) {
 		return fmt.Errorf("%w: undo changes a section Go does not own yet", ErrUnportedRewrite)
 	}
 	text, err := renderUndo(s.base, c.Base, next)
@@ -170,7 +170,7 @@ func cloneTree(m map[string]any) map[string]any {
 
 func configTree(c Config) (map[string]any, error) {
 	var buf bytes.Buffer
-	if err := toml.NewEncoder(&buf).Encode(c); err != nil {
+	if err := toml.NewEncoder(&buf).Encode(emptyAsNil(reflect.ValueOf(c)).Interface()); err != nil {
 		return nil, err
 	}
 	m := map[string]any{}

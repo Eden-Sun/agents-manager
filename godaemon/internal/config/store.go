@@ -8,7 +8,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"reflect"
 	"strings"
 	"sync"
 
@@ -147,7 +146,7 @@ func (s *Store) ChangeGuarded(ctx context.Context, edit func(*Config) error, gua
 		if err := s.reloadLocked(disk); err != nil {
 			return Change{}, err
 		}
-		if !reflect.DeepEqual(old, s.cfg) {
+		if !Equal(old, s.cfg) {
 			s.hooks.AuditExternalChange(ctx, s.path, old, s.cfg)
 		}
 	}
@@ -171,10 +170,10 @@ func (s *Store) ChangeGuarded(ctx context.Context, edit func(*Config) error, gua
 			return Change{}, err
 		}
 	}
-	if reflect.DeepEqual(next, before) {
+	if Equal(next, before) {
 		return Change{Before: before, Next: next}, nil
 	}
-	if !reflect.DeepEqual(unowned(next), unowned(before)) {
+	if !Equal(unowned(next), unowned(before)) {
 		return Change{}, fmt.Errorf("%w: edit changes a section Go does not own yet", ErrUnportedRewrite)
 	}
 	text, err := renderOwned(s.base, next)
