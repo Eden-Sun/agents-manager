@@ -293,7 +293,7 @@ pub async fn project_executors(app: &Arc<App>, project_id: &str) -> anyhow::Resu
         let quota = app.quotas.lock().await.get(&key).cloned();
         member.quota_blocked = quota.is_some_and(|q| {
             let view = crate::quota::pool_view(&bot.kind, member.model.as_deref(), &q);
-            view.exhausted(crate::quota::Bucket::FiveHour, now) || view.exhausted(crate::quota::Bucket::SevenDay, now)
+            (!crate::quota::no_five_hour(&key) && view.exhausted(crate::quota::Bucket::FiveHour, now)) || view.exhausted(crate::quota::Bucket::SevenDay, now)
         });
         if member.idle {
             let busy: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM turns t JOIN conversations c ON c.id=t.conversation_id WHERE c.bot_id=? AND t.status IN ('queued','in_flight'))")

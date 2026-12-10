@@ -178,6 +178,7 @@ pub async fn serve(config_path: Option<PathBuf>, dev_watch_all_panes: bool) -> R
     if let Err(e) = judge::settle_interrupted(&app).await {
         tracing::warn!(error = ?e, "judge shadow 的占位列收不掉");
     }
+    crate::runners::quota_claude::sync_no_five_hour(&app).await;
     if let Err(e) = quota::load_cache(&app).await {
         tracing::warn!(error = ?e, "quota cache load failed; waiting for the first probe");
     }

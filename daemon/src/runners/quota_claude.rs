@@ -212,6 +212,15 @@ pub async fn force_probe(app: &Arc<App>, host: &str, account: Option<&str>) -> R
     Ok((full, stored))
 }
 
+/// `[quota.claude] no_five_hour` 熱重載（#2500）：清單變了就把被標記 key 既有的 5h 讀數與 5h 撞限清掉。
+pub async fn sync_no_five_hour(app: &App) {
+    let cfg = app.cfg.quota_fresh().await;
+    if crate::quota::set_no_five_hour(cfg.claude.no_five_hour) {
+        let swept = crate::quota::sweep_no_five_hour(app).await;
+        tracing::info!(?swept, "[quota.claude] no_five_hour applied");
+    }
+}
+
 pub fn spawn_claude_poller(app: Arc<App>) {
     crate::background_loop::spawn_restartable(&app, "claude quota poller", {
         let app = app.clone();
@@ -221,6 +230,7 @@ pub fn spawn_claude_poller(app: Arc<App>) {
         let shutdown = app.shutdown.clone();
         sweep_stale(app.as_ref()).await;
         loop {
+            sync_no_five_hour(app.as_ref()).await;
             crate::quota::for_each_host(crate::quota::pollable_hosts(&app).await, |host| {
                 let app = app.clone();
                 async move {

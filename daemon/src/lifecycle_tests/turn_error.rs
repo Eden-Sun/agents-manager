@@ -223,6 +223,35 @@ mod quota_limit_tests {
         assert_eq!(hits(&app).await.into_iter().map(|(k, _)| k).collect::<Vec<_>>(), vec!["claude".to_string()], "補進裸 `claude`");
     }
 
+    #[tokio::test]
+    async fn a_five_hour_banner_on_an_identity_without_a_five_hour_window_is_not_recorded() {
+        let env = crate::testing::env().await;
+        let app = env.app.clone();
+        crate::quota::add_no_five_hour_for_test("t2500ultra");
+        let id = crate::config::IdentityCfg {
+            name: "t2500ultra".into(),
+            kind: "claude".into(),
+            host: None,
+            env: [("CLAUDE_CONFIG_DIR".to_string(), "/tmp/t2500ultra".to_string())].into_iter().collect(),
+            args: vec![],
+        };
+        app.tools.lock().await.insert(
+            crate::config::LOCAL_HOST.to_string(),
+            crate::tools::HostTools { tools: Default::default(), identities: Default::default(), shell_identities: vec![id], utc_offset_secs: None, herdr_cli: None, checked_at: db::now() },
+        );
+        let (bot, queued) = bot_with_a_queued_prompt(&env, crate::config::LOCAL_HOST, Some("t2500ultra")).await;
+        mark_claude_limit_hit(&app, &bot, LIMIT).await.unwrap();
+        assert_eq!(hits(&app).await, vec![], "5h 橫幅不寫撞限");
+        assert!(!owes_limit_hit(&app, &bot.id), "也不欠著");
+        assert!(hold_on(&app, &queued).await.is_none(), "排著的那一則不蓋憑據");
+        assert_eq!(crate::runners::quota::try_limit_hit_for_bot(&app, &bot).await.unwrap(), None);
+
+        mark_claude_limit_hit(&app, &bot, "You've hit your weekly limit · resets Sep 20").await.unwrap();
+        let hit = crate::runners::quota::try_limit_hit_for_bot(&app, &bot).await.unwrap().expect("週窗照擋");
+        assert_eq!(hit.bucket.as_deref(), Some("seven_day"));
+        assert_eq!(hits(&app).await.into_iter().map(|(k, _)| k).collect::<Vec<_>>(), vec!["claude:t2500ultra".to_string()]);
+    }
+
     const CODEX_LIMIT: &str = "■ You've hit your usage limit. Upgrade to Pro, or try again at Sep 19th, 2099 6:43 PM.";
 
     async fn codex_bot_with_a_queued_prompt(env: &crate::testing::Env, host: &str, identity: Option<&str>) -> (db::Bot, String) {
