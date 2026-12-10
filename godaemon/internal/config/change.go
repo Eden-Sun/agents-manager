@@ -45,7 +45,7 @@ func (s *Store) Undo(ctx context.Context, c Change) error {
 		}
 		if restored {
 			s.cfg, s.base = c.Before, c.Base
-			s.hooks.AuditWrite(s.path, c.Next, c.Before)
+			s.hooks.AuditWrite(ctx, s.path, c.Next, c.Before)
 			return nil
 		}
 		if disk, err = s.readDisk(ctx); err != nil {
@@ -61,7 +61,7 @@ func (s *Store) Undo(ctx context.Context, c Change) error {
 			return err
 		}
 		if !reflect.DeepEqual(old, s.cfg) {
-			s.hooks.AuditExternalChange(s.path, old, s.cfg)
+			s.hooks.AuditExternalChange(ctx, s.path, old, s.cfg)
 		}
 	}
 	latest, err := configTree(s.cfg)
@@ -104,7 +104,7 @@ func (s *Store) Undo(ctx context.Context, c Change) error {
 	if err := s.commitLocked(ctx, text, next); err != nil {
 		return err
 	}
-	s.hooks.AuditWrite(s.path, old, next)
+	s.hooks.AuditWrite(ctx, s.path, old, next)
 	return nil
 }
 

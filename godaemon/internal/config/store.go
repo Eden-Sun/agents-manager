@@ -148,7 +148,7 @@ func (s *Store) ChangeGuarded(ctx context.Context, edit func(*Config) error, gua
 			return Change{}, err
 		}
 		if !reflect.DeepEqual(old, s.cfg) {
-			s.hooks.AuditExternalChange(s.path, old, s.cfg)
+			s.hooks.AuditExternalChange(ctx, s.path, old, s.cfg)
 		}
 	}
 	before, err := s.fresh()
@@ -184,7 +184,7 @@ func (s *Store) ChangeGuarded(ctx context.Context, edit func(*Config) error, gua
 	if err := s.commitLocked(ctx, text, next); err != nil {
 		return Change{}, err
 	}
-	s.hooks.AuditWrite(s.path, before, next)
+	s.hooks.AuditWrite(ctx, s.path, before, next)
 	return Change{Before: before, Next: next, Base: base, Written: text}, nil
 }
 
