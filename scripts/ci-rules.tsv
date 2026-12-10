@@ -79,6 +79,8 @@ daemon/src/preview.rs|daemon,go|@rust|@default
 daemon/src/preview/*|daemon,go|@rust|@default
 daemon/src/preview_proxy*.rs|daemon,go|@rust|@default
 daemon/src/runners/s6_l.rs|daemon,go|@rust|@default
+daemon/src/state.rs|daemon,go|@rust|@default
+daemon/src/send_now_capability.rs|daemon,go|@rust|@default
 daemon/*|daemon|@rust|@default
 AGENTS.md|ops|-|scripts/lint_scope_test.sh
 crates/*.md|daemon|@rust|@default
@@ -103,6 +105,7 @@ crates/am-lifecycle/src/lifecycle/agy_busy.rs|daemon,go|@rust|@default
 crates/am-lifecycle/src/hookrecv.rs|daemon,go|@rust|@default
 crates/am-lifecycle/src/hookrecv/*|daemon,go|@rust|@default
 crates/am-base/src/kill_guard.rs|daemon,go|@rust|@default
+crates/am-base/src/cache_clock.rs|daemon,go|@rust|@default
 crates/am-base/src/supervisor_inbox.rs|daemon,go|@rust|@default
 crates/am-base/src/release_triage/rules.toml|daemon,go|@rust|@default
 crates/am-lifecycle/src/lifecycle/relay_grant.rs|daemon,go|@rust|@default
