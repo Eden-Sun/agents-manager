@@ -258,7 +258,11 @@ func TestAnUnseenLongSuffixChangeBlocksSubmitEvenWhenThePrefixMatches(t *testing
 	t.Parallel()
 	prefix := strings.Repeat("a", composerdraft.DraftShownChars)
 	d := newDraftEnv(t, "claude", true, prefix+"suffix one")
-	old := d.token()
+	busy := NotAttemptedError("r", "composer_busy", true)
+	observed := lcBody(t, d.s.d.Draft.WithDraft(bg(), d.pane, fetchRun(t, d.store, "r"), fetchBot(t, d.store, "b"), busy))
+	eq(t, observed["draft"], any(prefix))
+	old := observed["draft_token"].(string)
+	eq(t, old, d.token())
 	d.pane.composer = []string{prefix + "suffix two"}
 	_, err := d.submit(old, "submit-long")
 	eq(t, conflictReason(t, err), "draft_changed")
@@ -417,7 +421,7 @@ func TestTheCodexHookReviewBoxIsNeverSubmittedAsADraft(t *testing.T) {
 	d.pane.screen = fixture(t, "codex-0.169.1-hooks-review.txt")
 	stale := composerdraft.DraftToken("r", "pane-d", "1. Review hooks\n2. Trust all and continue\n3. Continue without trusting (hooks won't run)")
 	_, err := d.submit(stale, "review-submit")
-	eq(t, lcKind(err), ports.LcConflict, err)
+	eq(t, conflictReason(t, err), "dialog_open", "submit 要回 dialog_open")
 	eq(t, len(d.client.texts)+d.client.keyCount(), 0, "一個鍵都不按")
 	d.nothingPressed("review")
 }
