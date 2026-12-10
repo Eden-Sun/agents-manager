@@ -2053,7 +2053,7 @@ redactguard：含檔案內容或檔名的型別（`RFSFrame`、`PrivateFile`、`
 - `admin.SSHTransport{Port: *hostexec.Port}` 實作 `Transport`，接在 P3-0j 的 `hostexec` 上（同一套 SSH argv、`SSHTargetProblem`／`SSHOptsProblem` 驗證與程序群組 kill），不另寫 ssh 層。shadow／Replay 模式不建立它（W0 的 deny port 拒絕 `HostExecPort`）。
 - `Exec` 與 `Stream` 都只接遠端主機：`local` fence 在委派前就回 `PortInvalidInput`，不啟動任何行程（Rust `ssh_exec_timeout`／`ssh_exec_stdin` 對 local 同樣 bail）。
 - `Exec`：沒有 stdin 資料時 script 經 stdin 送進 `/bin/sh -s`（Rust `ssh_exec_timeout`），有資料時 script 放 argv `/bin/sh -c`、資料走 stdin（`ssh_exec_stdin`）。`timeout` 經 `ports.WithExecBudget` 當這次呼叫的預算，不被 port 的 `DefaultTimeout` 截短；`timeout<=0` 用 30 秒（Rust `SSH_EXEC_TIMEOUT`）。輸出不設上限（Rust 無上限；會有大輸出的呼叫端走 `Stream` 自己限長）。非零退出回 `PortFailed`「`ssh <主機> failed (exit status: N): <stderr|no stderr>`」，ssh 本身失敗（255）回 `PortUnavailable`；呼叫端一律當 `ErrUnavailable`，與 Rust 相同。
-- `Stream`（`hostexec.Port.Stream`，回 `*hostexec.Stream`）：script 放 argv `/bin/sh -c`，stdin 寫完就關（寫入失敗回錯並收掉行程，同 Rust）；stdout 直接是管線，不落地暫存檔；stderr 另收最多 64 KiB（Rust 管線接上不讀，遠端寫滿會卡住）。
+- `Stream`（`hostexec.Port.Stream`，回 `*hostexec.Stream`）：script 經遠端看門狗放 argv，stdin 資料寫完後寫端保留到 `Close`／ctx 取消（寫入失敗回錯並收掉行程）；stdout 直接是管線，不落地暫存檔；stderr 另收最多 64 KiB（Rust 管線接上不讀，遠端寫滿會卡住）。
   - 圍欄：送出前檢查 `Generation` 等於目前世代、主機未退役，否則 `PortConflict`／`PortNotFound`，不啟動 ssh。`local` 主機回 `PortInvalidInput`。
   - `Close`：殺掉整個程序群組（直接子行程先退出也照殺，收掉留在群組裡、還握著 stderr 的子孫）、以讀取期限打斷進行中的 `Read`、關管線並回收；stderr 讀端等不到 EOF 時直接關掉，讀 stderr 的 goroutine 一定結束。可重複呼叫。
   - 本機群組所有權：ssh 由一個 `/bin/sh` leader 啟動（leader 是程序群組 leader，ssh 是它的子行程），leader 等 ssh 結束後把退出碼經額外 fd 回報，Go 端用它判斷「已退出」與退出碼；leader 本身直到 `Close` 才 `Wait` 回收，在那之前它至少是殭屍、群組號不會被重用，所以 `Close`／ctx 對群組送訊號一定送到自己的群組；回收後不再送任何訊號。
