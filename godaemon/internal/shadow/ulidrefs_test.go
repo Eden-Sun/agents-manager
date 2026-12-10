@@ -3,6 +3,7 @@ package shadow_test
 import (
 	"context"
 	"fmt"
+	"slices"
 	"testing"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/shadow"
@@ -71,5 +72,32 @@ func TestTimestampSlackOnlyCoversWhitelistedColumnsWithinBound(t *testing.T) {
 	}
 	if rep := diffRefs(t, exp, near, true, 0); rep.RowsDiff != 2 {
 		t.Fatalf("without slack the timestamps must differ, got %+v", rep.Diffs)
+	}
+}
+
+func TestLifecyclePresetKeepsCallerListsAndDefaults(t *testing.T) {
+	mine := []string{"bots"}
+	o := shadow.WithLifecyclePreset(shadow.RunOptions{IgnoreDBTables: mine})
+	if len(mine) != 1 || mine[0] != "bots" {
+		t.Fatalf("preset must not write into the caller's slice: %v", mine)
+	}
+	if !o.RemapULIDRefs || o.TimestampSlackMS != shadow.LifecycleTimestampSlackMS {
+		t.Fatalf("preset must turn on ULID remap and the timestamp slack: %+v", o)
+	}
+	if !slices.Contains(o.IgnoreDBTables, "bots") || !slices.Contains(o.IgnoreDBTables, "supervisor_inbox") {
+		t.Fatalf("preset must keep the caller's tables and add its own: %v", o.IgnoreDBTables)
+	}
+	for _, d := range shadow.DefaultBackgroundWSEvents {
+		if !slices.Contains(o.BackgroundWSEvents, d) {
+			t.Fatalf("preset dropped default background event %s", d)
+		}
+	}
+	for _, d := range shadow.DefaultWriteTimestampFields {
+		if !slices.Contains(o.WriteTimestampWhitelist, d) {
+			t.Fatalf("preset dropped default write timestamp %s", d)
+		}
+	}
+	if shadow.WithLifecyclePreset(shadow.RunOptions{TimestampSlackMS: 50}).TimestampSlackMS != 50 {
+		t.Fatal("an explicit slack wins over the preset")
 	}
 }
