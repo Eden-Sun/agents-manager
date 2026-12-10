@@ -15,6 +15,7 @@ crates/am-supervisor/src/supervisor/roles.rs|daemon,ops,go|@rust
 crates/am-supervisor/src/supervisor/failover.rs|daemon,go|@rust
 crates/am-supervisor/src/supervisor/cli_refresh.rs|daemon,go|@rust
 crates/am-supervisor/src/supervisor/maintenance.rs|daemon,go|@rust
+crates/am-supervisor/src/supervisor/idle_sleep.rs|daemon,go|@rust
 crates/am-supervisor/src/mission/store.rs|daemon,ops|@rust
 scripts/check.sh|web,daemon,ops,ob,go|cargo_shim::
 scripts/ops/lint-shell-vars.sh|daemon,ops|herdr_shim::
