@@ -2151,4 +2151,11 @@ redactguard：含檔案內容或檔名的型別（`RFSFrame`、`PrivateFile`、`
 
 ### 未接線
 
-- portal（#2495）的檔案送出端還沒有呼叫 `EmbedLocal`／`EmbedRemote`（Rust `embed_photos`／`svg_response`）；`Deps.SvgCheck` 由組裝端以 `svgcheck.New(env, tracker).SpawnCheck` 接上。`RemindBot`（以 daemon 名義送後台訊息）由組裝端提供。
+- `Deps.SvgCheck` 由組裝端以 `svgcheck.New(env, tracker).SpawnCheck` 接上；`RemindBot`（以 daemon 名義送後台訊息）由組裝端提供。
+
+### portal 送出端（`internal/share/portal/svgembed.go`）
+
+照 Rust `portal::file`：副檔名是 `.svg`（不分大小寫）就內嵌，不論有沒有 `?inline=1`；`SiteAttachments.OpenShareFile` 在 `ShareDownload` 上掛內嵌函式，`Portal.embedSVG` 先以 `sendExact` 收齊宣告的長度（遠端仍走圍籬讀取與閒置看門狗），收完即關來源、放掉主機下載名額，再內嵌。
+- 本機（`embed_photos`）：沒有 `<image` 或查不到工作目錄就原樣送；拿不到全域名額（等 10 秒）回 503。
+- 遠端（`svg_response`）：收不齊、或收完時主機 authority 已不是現行的，回 503；否則 `EmbedRemote`。
+- 兩邊都以內嵌後的長度設 `Content-Length`（Rust 本機是拿掉 `Content-Length` 改分塊送，內容相同）；之後才套 `?inline=1` 的標頭。原檔不改。

@@ -39,6 +39,7 @@ type ShareDownload struct {
 	Body   io.Reader
 	Idle   bool
 	closer func()
+	embed  svgEmbed
 }
 
 func newDownload(name string, n uint64, head []byte, body io.Reader, idle bool, closeFn func() error) *ShareDownload {
@@ -136,6 +137,13 @@ func (p *Portal) file(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer dl.Close()
+	dl, ok = p.embedSVG(r.Context(), name, dl)
+	if !ok {
+		slog.Warn("share outbox download unavailable", "bot", botID)
+		unavailable(w)
+		return
+	}
+	defer dl.Close()
 	h := w.Header()
 	h.Set("Content-Type", outbox.MimeOf(dl.Name))
 	h.Set("Content-Disposition", outbox.ContentDisposition(dl.Name, false))
@@ -212,7 +220,9 @@ func (a SiteAttachments) OpenShareFile(ctx context.Context, botID, name string) 
 		f, err := site.Remote.OutboxStream(ctx, name, outbox.MaxBytes)
 		switch {
 		case err == nil:
-			return newDownload(name, f.Len, f.Head, f.Body, true, f.Close), FileOpened
+			dl := newDownload(name, f.Len, f.Head, f.Body, true, f.Close)
+			dl.embed = remoteSVGEmbed(site.Remote)
+			return dl, FileOpened
 		case errors.Is(err, admin.ErrFileNotFound):
 			return nil, FileNotFound
 		case errors.Is(err, admin.ErrFileTooLarge):
@@ -226,7 +236,9 @@ func (a SiteAttachments) OpenShareFile(ctx context.Context, botID, name string) 
 	f, stored, size, res := outbox.OpenShareFile(a.DataDir, botID, name)
 	switch res {
 	case outbox.ShareFileOK:
-		return newDownload(stored, uint64(size), nil, f, false, f.Close), FileOpened
+		dl := newDownload(stored, uint64(size), nil, f, false, f.Close)
+		dl.embed = a.localSVGEmbed(botID)
+		return dl, FileOpened
 	case outbox.ShareFileNotFound:
 		return nil, FileNotFound
 	case outbox.ShareFileTooLarge:
