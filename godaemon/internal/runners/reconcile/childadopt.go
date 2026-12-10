@@ -348,7 +348,7 @@ func (h *HostPass) adoptChild(ctx context.Context, st *passState, agent ports.He
 			return "", fmt.Errorf(msgChildStillActive, childName, r.ID, debugOpt(r.AgentName))
 		}
 		if err := h.write(ctx, func(q db.CoreConn) error {
-			_, err := q.ExecContext(ctx, sqlReuseChild, nil, kind, kind, kind, kind, kind, botID)
+			_, err := q.ExecContext(ctx, sqlReuseChild, agent.Cwd, kind, kind, kind, kind, kind, botID)
 			return err
 		}); err != nil {
 			return "", err
@@ -380,7 +380,7 @@ func (h *HostPass) adoptChild(ctx context.Context, st *passState, agent ports.He
 		botID = db.NewULID()
 		if err := h.write(ctx, func(q db.CoreConn) error {
 			_, err := q.ExecContext(ctx, sqlInsertChild, botID, par.ProjectID, useName, kind, childIdentity(par.Identity, par.Kind, kind),
-				nil, st.session, par.ID, db.NewULID(), now)
+				agent.Cwd, st.session, par.ID, db.NewULID(), now)
 			return err
 		}); err != nil {
 			return "", err
