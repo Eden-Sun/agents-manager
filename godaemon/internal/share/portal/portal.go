@@ -20,6 +20,10 @@ type Portal struct {
 	streams      *Semaphore
 	shareStreams *PerShareSlots
 	tokenLookups *Semaphore
+	uploads      *Semaphore
+	uploadQueue  *Semaphore
+	shareUploads *PerShareSlots
+	uploadWait   time.Duration
 	recheck      time.Duration
 	keepAlive    time.Duration
 }
@@ -31,6 +35,10 @@ func New(d Deps) *Portal {
 		streams:      NewSemaphore(MaxStreams),
 		shareStreams: NewPerShareSlots(MaxStreamsPerShare),
 		tokenLookups: NewSemaphore(MaxTokenLookups),
+		uploads:      NewSemaphore(UploadSlots),
+		uploadQueue:  NewSemaphore(UploadQueueMax),
+		shareUploads: NewPerShareSlots(UploadInflightPerShare),
+		uploadWait:   defaultUploadWait,
 		recheck:      defaultStreamRecheck,
 		keepAlive:    StreamKeepAlive,
 	}
@@ -51,6 +59,7 @@ func (p *Portal) Handler() http.Handler {
 	mux.HandleFunc("GET /s/{token}/api/messages", p.listMessages)
 	mux.HandleFunc("POST /s/{token}/api/messages", p.sendMessage)
 	mux.HandleFunc("GET /s/{token}/api/events", p.events)
+	mux.HandleFunc("POST /s/{token}/api/upload", p.upload)
 	mux.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) { notFound(w) })
 	return p.securityHeaders(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !cleanPath(r.URL.Path) {

@@ -2045,6 +2045,8 @@ redactguard：含檔案內容或檔名的型別（`RFSFrame`、`PrivateFile`、`
 - **headers**：Host／Origin 只放行 loopback 與 `[share] base_url` 的主機，其餘 403 `bad origin`；`no-store`、`no-referrer`、`nosniff`、COOP／CORP same-origin；X-Frame-Options DENY 與 CSP `frame-ancestors 'none'`，只有 200 且該 token 的 `allow_embed` 開著才放寬。
 - **送訊息**：axum `Json` extractor 的 415／400／413（64 KiB）／422 對照；crid、文字清理（tab→空白、控制字元拿掉）、8000 字、20 個附件、stored name 形狀都在扣 rate limit 前檢查；之後依序 storage full（507／不可量測 503）、附件存在（遠端走 `admin.RemoteSite.InboxHas`，本機走 `fsbound.OpenBoundFile`）、authority 鎖、組訊息（`〔分享使用者〕 ` 前綴）。
 
+- **上傳**（`POST /s/{token}/api/upload`）：先驗 token（不讀 body）、搶每分享 4 格（`upload_per_share` 429）、全站 2 格（滿了排進 64 格的隊伍最多等 60 秒，等不到 429），佔到了才扣每分鐘 40 次；之後才讀 body（上限 25 MiB＋64 KiB）。multipart 的 `file` 欄位或原始位元組＋`?name=`；檔名清理（只取最後一段、非英數換 `_`、120 字／228 位元組、outbox 黑名單）、副檔名＋內容判型（OOXML 走 `core.ValidFor`，xls 收 OLE2 或文字匯出）都在 authority 鎖之前；寫入時持 authority 鎖，本機 `inbox/` 以 `O_EXCL|O_NOFOLLOW` 建 0600 檔，配額 300 檔／200 MiB 在鎖內檢查，遠端走 `admin.RemoteSite.InboxWrite`。`Env.WriteInbox` 由 `SiteAttachments` 實作。
+
 缺的地基（以小介面先接，nil 一律 503）：
 - `Env.SendShareMessage`：送進 bot 的生命週期（啟動籠子、turn 衝突 409）。
 - `Env.ShareStatus`：側欄燈號字串。
@@ -2054,4 +2056,4 @@ redactguard：含檔案內容或檔名的型別（`RFSFrame`、`PrivateFile`、`
 - 監聽器：`CheckListen` 已移植；實際開 share listener 屬接線。
 - `Kick(botID)`：要接到 `admin.KeepDeps.Kick` 與撤銷路徑。
 
-延後：上傳、下載、檔案列表、SVG 照片內嵌（`portal_upload_tests.rs`、`portal_remote_tests.rs` 與 `share_tests` 的上傳段），對照見 `reports/go-p3-2495-test-mapping.tsv`。
+延後：檔案列表、下載（含 `?inline=1`）、SVG 照片內嵌與 `/assets/*`（`portal_remote_tests.rs` 與 `share_tests` 的下載／列表段），對照見 `reports/go-p3-2495-test-mapping.tsv`。
