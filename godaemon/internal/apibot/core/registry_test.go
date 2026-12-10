@@ -84,8 +84,10 @@ func TestRunStopJoinDistinguishesEmptyFromARealJoin(t *testing.T) {
 }
 
 func TestPanicIsTypedAsTaskPanicked(t *testing.T) {
+	deadlockGuard(t)
 	registry := NewAPIBotRegistry()
-	_, err := registry.SpawnTracked(RunTurnKey{RunID: "r_panic", TurnID: "t_panic"}, func(context.Context) (TurnOutcome, error) {
+	_, err := registry.SpawnTracked(RunTurnKey{RunID: "r_panic", TurnID: "t_panic"}, func(ctx context.Context) (TurnOutcome, error) {
+		<-ctx.Done()
 		panic("controlled simulation panic for test")
 	})
 	if err != nil {
