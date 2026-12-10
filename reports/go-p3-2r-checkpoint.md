@@ -270,3 +270,47 @@ trace 新增 8 筆 `herdr_event`（4 個 pane 開機的 idle，加上 claude 的
 
 - turns 與 messages（含補回的 user 訊息）全部一致。
 - 改壞驗紅：把 `completeInFlight` 裡的 `humanStartedPrompt` 換成 nil，就少一列 messages，`message_added` 連鎖錯位（缺 9／多 8），測試轉紅。
+
+## 段八：W1C 組出唯一的 hookproc.Processor 後重跑；引擎補兩處
+
+暫用的整合樹以 origin/go/2520 為底，併入 go/2526、2537、2540、2504。這棵樹不推。
+
+go/2539 沒有併入：它的 7c2a27a16 把 `lifecyclePollWiring` 的 `messages`／`progress`／`judge`／`peers` 收進 `runwire.Poll`，go/2520（W1C）還在用舊欄位，兩支合流後編不過，要由兩邊協調。2521、2525、2530 落後主幹太多，沒有併入。
+
+W1C 的 7545c35c9 之後，core 自己組得出 Processor（`obsHooks.runtime()` 回 nil error），不再需要 tmp 的 `zzAsks`／`zzBackground` 覆寫。剩下 12 個依賴走 fallback，都不在必要清單內：
+
+| 依賴 | 歸屬 |
+|---|---|
+| agyBusy | W1D #2539 |
+| blocked | W1A #2518 |
+| claims | W1D #2529 |
+| identities | W6 #2525 |
+| limitRecorded | #2539 |
+| noFiveHour | #2551 |
+| notices | W1B #2519 |
+| quotaIDs、quotas、reconcile | W2 #2521 |
+| relays | W1B #2519 |
+| tools | W6 #2525 |
+
+herdr 開 external 回合的路徑在 core 仍建不起來：`events.StatusPath` 要等 `pendingEventInputs` 清空，其中 `ExternalTurns` 是 `unported`。driver 沿用段七的替身（更新 `runs.agent_status` 並以 `InsertExternalTurn` 開回合）。
+
+| 組合（真接線＋替身） | diff_rate | DB |
+|---|---|---|
+| 只有 pane 替身 | 36.27%（74/204） | 67/71 |
+| ＋bot_status 投影、identities 替身 | 19.42%（40/206） | 71/71 |
+| ＋runwire `Peers.Messages` 填 `c.lcPoll.messages` | **17.96%（37/206）** | 71/71 |
+
+上一輪（W1C 之前）是 21.55%。#2540 撞限鏈（27 單位）在 W1C 的組裝下已全部對上。
+
+剩餘 37 個差異的歸屬：
+- `bot_status` 缺 22、多 10：W8 #2526。例如 Rust 的 `run.compacting_since` 有值，Go 投影的 overlay 拿不到 observe 的 compacting 狀態。按 bot 分是 shc 11、sha 5、shx 4、shg 2。
+- `turn_progress` 缺 5：W1D。`begin_external_turn` 與送達都會 arm progress，Go 未接。
+
+替身與缺口各自對應的差異：
+- 不填 identities：runs.transcript_path 錯 3、少 1 列 messages，連帶 message_added 錯位。歸 W6 #2525，`identities` 沒有實作。
+- 不填 `Peers.Messages`：Interrupt 把回合收成 failed，加「interrupted by user」系統訊息，DB 正確但 WS 的 `message_added`／`turn_updated` 各缺 1。原因是 stop.Service 經 `runwire.StartEvents` 送事件，而 `Peers.Messages` 還在 `runGaps`（標 W1D #2529）。core 已經有 `c.lcPoll.messages`，接上即可。
+
+shadow 引擎（go/2504）這一段補了兩處：
+- `DiffWSEvents` 的背景事件（例如 `quota_updated`）原本只從 Rust 端濾掉。Go 若在 hook 路徑同樣送出，就被算成 extra。現在兩邊都濾，報告另計 `actual_background_filtered`。
+- preset 的寫入時間白名單加上 `quota_cache.quota_json`。JSON 裡的 `updated_at`、`limit_hit.at` 用同一個 slack 比對；非時間欄位（例如 `until` 差一小時）仍算差異。
+- 兩處都有測試，改壞即轉紅。
