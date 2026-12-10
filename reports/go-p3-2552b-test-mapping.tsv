@@ -59,3 +59,6 @@ daemon/src/runners/quota_agy.rs	token_present／REMOTE_PRESENT_SCRIPT（無 Rust
 daemon/src/runners/quota_agy.rs	agy_identity_poller_tests::only_agy_identities_are_rechecked_and_the_cadence_is_ten_minutes	done	quota.TestOnlyAgyIdentitiesAreRecheckedAndTheCadenceIsTenMinutes（既有，grok_agy_test.go）	
 daemon/src/runners/quota_agy.rs	spawn_agy_identity_poller（排除共用預設的身份）	added	quota.TestTheIdentityPollerSkipsIdentitiesThatShareTheDefaultAndRunsTenMinutesApart	
 daemon/src/runners/quota_agy.rs	spawn_agy_login_watcher／spawn_agy_identity_poller 名稱與間隔	added	quota.TestTheLoginAndIdentityLoopsUseTheirKnownNamesAndCadences	
+crates/am-base/src/hosts.rs	HostsManager::list（local 優先、其餘依名稱）（無 Rust 測試）	added	memproc.TestTheHostListIsLocalFirstThenByNameAndKeepsDisconnectedHosts	HostStatusSource 由 W6 主機表提供（mgr.Manager 沒有列名稱的方法）
+daemon/src/app_ports_p3.rs	MemEnv::bot_ref（無 Rust 測試）	added	memproc.TestBotRefsComeFromTheBotsTableAndMarkDeletedBots	db.Fetch[db.Bot]；錯誤當沒有（Rust .ok().flatten()）
+crates/am-base/src/memstat.rs	spawn_poller（立刻取樣、每 15 秒）	added	memproc.TestTheMemstatLoopSamplesAtOnceEmitsAndStopsOnCancel	沿用既有 Service.Poll（變化判斷已有測試）
