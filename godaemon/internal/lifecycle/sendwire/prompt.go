@@ -19,6 +19,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/tuiprompts"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	sharecore "github.com/Eden-Sun/agents-manager/godaemon/internal/share/core"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/supervisorowned"
 )
 
 const (
@@ -367,11 +368,14 @@ func (r replyComposer) Compose(text string, replyJSON *string) string {
 type ownership struct{ w *Wiring }
 
 func (o ownership) OwnsBot(ctx context.Context, bot db.Bot) (bool, error) {
-	owns := o.w.ext().OwnsBot
-	if owns == nil {
-		return false, unwired("supervisor owned bots")
+	var owned *supervisorowned.Owned
+	if err := o.w.env.Store.Read(func(q db.CoreConn) (err error) {
+		owned, err = supervisorowned.Load(ctx, q)
+		return err
+	}); err != nil {
+		return false, err
 	}
-	return owns(ctx, bot)
+	return owned.Owns(bot), nil
 }
 
 type sendNowConfig struct{ w *Wiring }
