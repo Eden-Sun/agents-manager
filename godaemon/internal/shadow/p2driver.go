@@ -274,9 +274,13 @@ func (d *P2HTTPDriver) handleHTTP(ctx context.Context, env *Env, entry TraceEntr
 
 	captured.ActualStatus = rec.Code
 	captured.ActualBody = append([]byte(nil), rec.Body.Bytes()...)
-	if rec.Code == h.Status && !isOmittedBody(h.ResBody) {
+	if learnsIDs(h.Status, rec.Code, h.ResBody) {
 		env.IDs.Learn(h.ResBody, captured.ActualBody)
 	}
 	env.RecordHTTP(captured)
 	return true, nil
+}
+
+func learnsIDs(expectedStatus, actualStatus int, expectedBody json.RawMessage) bool {
+	return actualStatus == expectedStatus && !isOmittedBody(expectedBody)
 }

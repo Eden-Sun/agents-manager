@@ -68,3 +68,33 @@ func TestSSEOutEntriesAreReadInTraceOrder(t *testing.T) {
 		t.Fatal("malformed sse_out must be an error")
 	}
 }
+
+func TestIDMapOnlyPairsDistinctULIDsAtTheSamePosition(t *testing.T) {
+	cases := []struct{ name, exp, act string }{
+		{"array lengths differ", `{"ids":["01M9G2DGE2PX5CJ7G8H2SWW0VD","01M9G2DGJ295VF0P72TS21PN7P"]}`, `{"ids":["01M9G2DGE5AAAAAAAAAAAAAAAA"]}`},
+		{"actual is not a string", `{"id":"01M9G2DGE2PX5CJ7G8H2SWW0VD"}`, `{"id":5}`},
+		{"same ULID on both sides", `{"id":"01M9G2DGE2PX5CJ7G8H2SWW0VD"}`, `{"id":"01M9G2DGE2PX5CJ7G8H2SWW0VD"}`},
+		{"not ULIDs", `{"name":"alpha"}`, `{"name":"beta"}`},
+		{"actual object where an array was", `{"ids":["01M9G2DGE2PX5CJ7G8H2SWW0VD"]}`, `{"ids":{"0":"01M9G2DGE5AAAAAAAAAAAAAAAA"}}`},
+	}
+	for _, c := range cases {
+		var m IDMap
+		m.Learn([]byte(c.exp), []byte(c.act))
+		if got := m.Reverse(); len(got) != 0 {
+			t.Errorf("%s: learned %v", c.name, got)
+		}
+	}
+}
+
+func TestOnlyMatchingStatusesWithARecordedBodyTeachIDs(t *testing.T) {
+	body := json.RawMessage(`{"id":"01M9G2DGE2PX5CJ7G8H2SWW0VD"}`)
+	if !learnsIDs(200, 200, body) {
+		t.Fatal("same status with a recorded body must teach ids")
+	}
+	if learnsIDs(200, 404, body) || learnsIDs(404, 200, body) {
+		t.Fatal("a status mismatch must not teach ids")
+	}
+	if learnsIDs(200, 200, json.RawMessage(`{"omitted":true,"reason":"stream"}`)) {
+		t.Fatal("an omitted body must not teach ids")
+	}
+}
