@@ -56,3 +56,14 @@ crates/am-base/src/ledger.rs	is_project_management_actor（deputy／expert manag
 crates/am-base/src/ledger.rs	SQL	TestSQLMatchesTheRustSource	逐字守門
 crates/am-base/src/herdr.rs	PaneRead.revision（pane.read 線上格式）	TestEveryPortMethodCallsTheHerdrMethodRustUses／TestReplayHerdrReadsWritesAndEvents	done：轉接層與影子回放都帶出 revision
 crates/am-lifecycle/src/lifecycle/delivery.rs	Ready::AgentPrompt → call_timeout("agent.prompt", {target,text}, 10s)	TestEveryPortMethodCallsTheHerdrMethodRustUses／TestAgentPromptGoesThroughTheHerdrPort	done：ports.HerdrPort.AgentPrompt，參數只有 target／text
+crates/am-base/src/trust.daemon-tests-tests.rs	grok_merge_writes_what_grok_writes_and_leaves_a_trusted_folder_alone	TestGrokMergeWritesWhatGrokWritesAndLeavesATrustedFolderAlone	done（另驗其餘位元組不動）
+crates/am-base/src/trust.daemon-tests-tests.rs	grok_store_follows_grok_home	TestGrokStoreFollowsGrokHome	done
+crates/am-base/src/trust.daemon-tests-tests.rs	remote_trust_write_sets_private_umask_before_creating_directories	TestRemoteTrustWriteSetsPrivateUmaskBeforeCreatingDirectories	done
+crates/am-base/src/trust.daemon-tests-tests.rs	mark_trusted_is_atomic_and_idempotent_on_disk／mark_trusted_keeps_the_original_file_mode／mark_trusted_resolves_symlinks_and_keeps_the_symlink	TestLocalPretrustWritesOnceKeepsModeAndFollowsTheSymlink	grok 部分 done；claude／codex／agy 的合併規則不在本單
+crates/am-base/src/trust.daemon-tests-tests.rs	claude_*／codex_*／agy_* 與 concurrent_pretrusts_of_one_store_lose_nothing、canonical_resolves_symlinks…		未轉：claude／codex／agy 的信任檔不在 #2544 本單範圍（start 的 Preflight.Pretrust 缺口，已回報 lead）
+crates/am-base/src/trust.rs	REMOTE_RESOLVE_SYMLINK_SH／remote_write_script／remote_read_script	TestScriptsMatchTheRustSource	逐字守門（讀 Rust 字串常值還原跳脫後比對）
+crates/am-base/src/trust.rs	parse_remote_read	TestParseRemoteRead	新增
+crates/am-base/src/trust.rs	pretrust_bots_remote（真 /bin/sh 冒充遠端）	TestARemoteRunTrustsThePhysicalPathOverTheShellOnce	新增：pwd -P 真實路徑、已信任只跑一趟讀
+crates/am-base/src/trust.rs	pretrust_bots_remote_within 預算	TestARemoteHostThatHangsIsBoundedByTheBudget	新增
+crates/am-base/src/trust.rs	config_env（identity env＋bot env，$HOME 展開）	TestPretrustFollowsTheIdentityAndBotEnvAndSkipsOtherKinds	新增
+crates/am-lifecycle/src/lifecycle/prompt.rs	grok 信任框前預先信任（PretrustForStart）	TestGrokPretrustUsesTheTrustService	接線層

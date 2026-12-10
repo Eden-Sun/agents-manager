@@ -445,3 +445,19 @@ func TestAgentPromptGoesThroughTheHerdrPort(t *testing.T) {
 		t.Fatalf("%+v", sent)
 	}
 }
+
+func TestGrokPretrustUsesTheTrustService(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, "")
+	g := grokTrust{e.w}
+	if warns := g.PretrustForStart(testCtx, db.Bot{Kind: "claude", EnvJSON: "{}"}, "local", "/w"); warns != nil {
+		t.Fatal(warns)
+	}
+	warns := g.PretrustForStart(testCtx, db.Bot{Kind: "grok", EnvJSON: "{}"}, "m4p", "/w")
+	if len(warns) != 1 {
+		t.Fatalf("a remote pre-trust without a host home must warn, not fail the start: %v", warns)
+	}
+	if _, err := g.Home(testCtx, ports.HostFence{HostID: "m4p"}); err == nil {
+		t.Fatal("no host home hook means unwired")
+	}
+}

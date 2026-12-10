@@ -178,11 +178,35 @@ func (a agyDialogs) AgentPromptReason(kind, plain string) (string, bool) {
 type grokTrust struct{ w *Wiring }
 
 func (g grokTrust) PretrustForStart(ctx context.Context, bot db.Bot, host, cwd string) []string {
-	pretrust := g.w.ext().GrokPretrust
-	if pretrust == nil {
-		return nil
+	return g.w.Trust.PretrustGrok(ctx, bot, host, cwd)
+}
+
+func (g grokTrust) Fence(ctx context.Context, host ports.HostID) (*ports.HostFence, error) {
+	hosts := g.w.env.RT.HostRuntime
+	if hosts == nil {
+		return nil, unwired("host runtime")
 	}
-	return pretrust(ctx, bot, host, cwd)
+	return hosts.CurrentFence(ctx, host)
+}
+
+func (g grokTrust) Home(ctx context.Context, fence ports.HostFence) (string, error) {
+	home := g.w.ext().HostHome
+	if home == nil {
+		return "", unwired("remote host home")
+	}
+	return home(ctx, fence)
+}
+
+func (g grokTrust) identityEnv(ctx context.Context, host, name string) (map[string]string, bool) {
+	cfg := g.w.env.RT.ConfigReader
+	if cfg == nil {
+		return nil, false
+	}
+	id, err := cfg.Identity(ctx, ports.HostID(host), name)
+	if err != nil || id == nil {
+		return nil, false
+	}
+	return id.Env, true
 }
 
 type codexScreens struct{ w *Wiring }

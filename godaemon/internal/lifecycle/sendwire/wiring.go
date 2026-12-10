@@ -3,6 +3,7 @@ package sendwire
 import (
 	"context"
 	"errors"
+	"os"
 	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/cacheclock"
@@ -24,6 +25,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/resumegate"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/turnclose"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/trust"
 )
 
 type Env struct {
@@ -65,6 +67,7 @@ type Wiring struct {
 	ResumeGate   *resumegate.Service
 	DangerousRm  *dangerousrm.Service
 	Ledger       *ledgeringest.Service
+	Trust        *trust.Service
 	Deferred     *deferredlive.Service
 	Slash        *prompt.Slash
 	Busy         *prompt.BusySender
@@ -162,6 +165,9 @@ func Build(env Env) (*Wiring, error) {
 		return nil, err
 	}
 	w.LiveWindows = prompt.NewLiveApplyWindows(rt.Clock)
+	if w.Trust, err = trust.New(trust.Deps{LocalFS: rt.LocalFS, HostExec: rt.HostExec, Hosts: grokTrust{w}, IdentityEnv: grokTrust{w}.identityEnv, LocalHome: os.UserHomeDir, Clock: rt.Clock}); err != nil {
+		return nil, err
+	}
 	if w.Ledger, err = ledgeringest.New(ledgeringest.Deps{Store: env.Store, Events: env.Events, AutoIngest: w.ledgerAutoIngest}); err != nil {
 		return nil, err
 	}

@@ -88,7 +88,7 @@ type Ext struct {
 	ReplyCompose     func(text string, replyJSON *string) string
 	LedgerAutoIngest func(ctx context.Context) bool
 
-	GrokPretrust     func(ctx context.Context, bot db.Bot, host, cwd string) []string
+	HostHome         func(ctx context.Context, fence ports.HostFence) (string, error)
 	AgyDialog        func(screen string) (reason, label string, ok bool)
 	AgyModelUnlisted func(ctx context.Context, bot db.Bot, host, model string) bool
 	AgyImagesBegin   func(ctx context.Context, bot ports.BotID, turn ports.TurnID, conv string) error
