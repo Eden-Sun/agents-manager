@@ -26,6 +26,14 @@ func (f *turnFakes) Fence(_ context.Context, host ports.HostID) (*ports.HostFenc
 	return &ports.HostFence{HostID: host, Generation: 3}, nil
 }
 
+func (f *turnFakes) RunIfCurrent(ctx context.Context, _ ports.HostFence, fn func(context.Context) error) (bool, error) {
+	return true, fn(ctx)
+}
+
+func (f *turnFakes) IdentityKnown(host, identity string) bool {
+	return host == "m4p" && identity == "cc1"
+}
+
 func (f *turnFakes) PromptExpectRunLocked(_ context.Context, g ports.BotLockGuard, bot, _, _, run string) (ports.PromptOut, error) {
 	f.calls = append(f.calls, "locked_prompt:"+bot+":"+run+":"+map[bool]string{true: "held", false: "free"}[g.Held()])
 	return ports.PromptOut{TurnID: "tw"}, nil
@@ -41,7 +49,7 @@ func seedTurnBot(t *testing.T, c *core, extra string) {
 	if err := c.store.Write(context.Background(), func(q db.CoreConn) error {
 		_, err := q.ExecContext(context.Background(), `
 INSERT INTO projects (id, path, label, host, created_at) VALUES ('p','/p','p','m4p','t');
-INSERT INTO bots (id, project_id, name, kind, hook_token, created_at) VALUES ('b','p','b','claude','h1','t');
+INSERT INTO bots (id, project_id, name, kind, identity, hook_token, created_at) VALUES ('b','p','b','claude','cc1','h1','t');
 INSERT INTO conversations (id, bot_id, created_at) VALUES ('c','b','t');
 INSERT INTO runs (id, bot_id, state, agent_status, started_at) VALUES ('r','b','running','idle','t');
 `+extra)
@@ -110,11 +118,8 @@ func TestTheWiredTurnPortsReachTheirInputsAndFailClosedWithout(t *testing.T) {
 	if _, err := c.rt.TurnClose.TurnCloseFence(ctx, "b"); err == nil {
 		t.Fatal("an unwired fence must not look like success")
 	}
-	if err := c.rt.TurnClose.TurnCloseOK(ctx, "b", nil); err == nil {
-		t.Fatal("an unwired login prompt must not look like success")
-	}
 	f := &turnFakes{}
-	c.lcTurn.in.Start, c.lcTurn.in.Fences = f, f
+	c.lcTurn.in.Start, c.lcTurn.in.Hosts = f, f
 	if run, err := c.rt.TurnControl.StartBot(ctx, "b"); err != nil || run != "r1" {
 		t.Fatal(run, err)
 	}
@@ -201,4 +206,29 @@ func TestLifecycleTurnLoopsStartAndJoinUnderShadowRun(t *testing.T) {
 	if time.Since(begin) > 30*time.Second {
 		t.Fatal("shutdown took too long")
 	}
+}
+
+func TestTurnCloseReachesTheLoginPromptRegistry(t *testing.T) {
+	c := shadowCore(t, nil)
+	seedTurnBot(t, c, "")
+	ctx := context.Background()
+	f := &turnFakes{}
+	c.lcTurn.in.Hosts, c.lcTurn.in.Identities = f, f
+	fence, err := c.rt.TurnClose.TurnCloseFence(ctx, "b")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := c.rt.TurnClose.TurnCloseAuthFailure(ctx, "b", fence); err != nil {
+		t.Fatal(err)
+	}
+	if n, ok := c.lcTurn.loginNeed.Get("m4p", "cc1"); !ok || n.Via != "turn_auth_failure" {
+		t.Fatal(n, ok)
+	}
+	if err := c.rt.TurnClose.TurnCloseOK(ctx, "b", fence); err != nil {
+		t.Fatal(err)
+	}
+	if !c.lcTurn.loginNeed.Empty() {
+		t.Fatal("a good turn clears the marker")
+	}
+	c.state.Background.Wait()
 }
