@@ -2050,3 +2050,16 @@ redactguard：含檔案內容或檔名的型別（`RFSFrame`、`PrivateFile`、`
 - OpenAI 文字 client（Rust `openai_text::OpenAiTextClient`）未移植：`API.OpenAI` 為 nil 時回 `openai_not_configured`，不會改走 Claude。
 - 設定端點（`/api/claude-api/settings`、`/ledger`、`/balance`、`/cap`）、餘額（`claude_api_balance`）、上限（`claude_api_cap`）不在本單。
 - 已知差異：Go 的一次性 client 只連官方主機（`officialURL`），Rust 用設定的 `endpoint`；`200` 但 body 不是 JSON 時 Rust 記 `empty text`、Go 記 `response body is not a messages reply`，兩者帳本分類同為 `bad_response`。
+
+### 訊息翻譯流程（P3-5i 段三，`internal/msgtranslate`、`internal/lifecycle/judge/translate.go`）
+
+對應 `daemon/src/message_translate.rs` 的寫入側（`translate*`、`post_translate`、問卷 `translate_questions`、`post_translate_report`）。紀錄列表側（`entry.go`、`checks.go`）是先前的單。
+
+- `Service.Translate／TranslateWith／TranslateRedo`：快取命中 → 簡體本地轉換 → 負面標記 → 同一快取鍵 single-flight → 上游。上游最多兩次嘗試：本地檢查或 Jev 低於門檻就重試；`untranslated`／`partially_untranslated`／`japanese_output`／`markdown_structure` 且有 `retry_model` 時升級模型（effort 照設定），否則同模型 effort 往上一階；升級模型那一家不可用（`openai_not_configured`）退回 `claude-sonnet-5-5`。
+- 快取檔 `{data_dir}/message-translate/{sha256}.json`（0600，走 `ports.LocalFS`）：欄位順序與省略規則同 Rust serde（`CacheEntry` 的 `omitempty`），`save` 沒帶 retros 時保留舊檔的 retros。重翻 60 秒內沿用剛寫好的譯文；重翻沒過不覆蓋舊譯文。
+- 錯誤本體同 Rust `LcError`：品質沒過 422 `translate_rejected`（`reason`、`translation`、`detail`）；沒開或沒 key 409 `claude_api_not_configured`；OpenAI 沒開 409 `openai_not_configured`；其餘 502 `translate_failed: …`。
+- Jev 忠實度檢查：`judge.Service.EvaluateTranslateFidelity`（Rust `check_jev`），verdict `translate_fidelity`、遮罩後各截 6000 字、fail-open。
+- 問卷：一份一次呼叫、結構化輸出、id 與題數逐一核對，快取 `pq-{sha256}.json`。
+- 回報：10 分鐘內同一則只送一次，送給專案的 manager bot。
+
+缺的地基：`ZHConverter`（OpenCC `zh_convert` 未移植，nil＝不走本地轉換）、`Service.Use`／`MinProb`（設定解析）、`Service.Inbox`（接 `supervisor/store` 的 inbox 寫入）、HTTP 路由與 principal 判斷（`Post*` 以 `user bool` 收）。
