@@ -109,6 +109,8 @@ crates/am-lifecycle/src/lifecycle/resume_nudge.rs|daemon,go|@rust|@default
 crates/am-lifecycle/src/lifecycle/slash.rs|daemon,go|@rust|@default
 crates/am-base/src/low_priority.rs|daemon,go|@rust|@default
 crates/am-lifecycle/src/lifecycle/prompt.rs|daemon,go|@rust|@default
+crates/am-lifecycle/src/lifecycle/composer_draft.rs|daemon,go|@rust|@default
+crates/am-lifecycle/src/lifecycle/suggestion.rs|daemon,go|@rust|@default
 crates/am-base/src/attach.rs|daemon,go|@rust|@default
 crates/am-lifecycle/src/send_ports.rs|daemon,go|@rust|@default
 crates/am-lifecycle/src/codex_model_migration.rs|daemon,go|@rust|@default
