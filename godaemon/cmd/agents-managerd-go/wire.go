@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"io"
+	"io/fs"
 	"log/slog"
 	"net/http"
 	"os"
@@ -13,6 +15,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/appstate"
@@ -61,6 +64,7 @@ type core struct {
 	deny       *denyPort
 	shadowRoot string
 	shadowDir  *os.Root
+	shadowWork string
 
 	hosts     hostsWiring
 	lcRun     lifecycleRunWiring
@@ -203,20 +207,16 @@ func buildCore(opts options) (*core, error) {
 	if err != nil {
 		return nil, fmt.Errorf("開 shadow 根目錄 %s：%w", root, err)
 	}
-	dbInfo, err := shadowDBInRoot(dir, opts.shadowDB)
+	work, err := copyShadowDB(dir, opts.shadowDB)
 	if err != nil {
 		dir.Close()
 		return nil, err
 	}
-	conn, err := openShadowPool(opts.shadowDB, opts.dataDir)
+	conn, err := openShadowPool(filepath.Join(root, work, db.FileName), opts.dataDir)
 	if err != nil {
+		_ = dir.RemoveAll(work)
 		dir.Close()
 		return nil, err
-	}
-	if again, err := shadowDBInRoot(dir, opts.shadowDB); err != nil || !os.SameFile(dbInfo, again) {
-		conn.Close()
-		dir.Close()
-		return nil, fmt.Errorf("shadow 資料庫在開啟期間被換掉或逃出專用根 %s：%v", root, err)
 	}
 	store, err := db.NewCoreStore(conn)
 	if err != nil {
@@ -239,6 +239,7 @@ func buildCore(opts options) (*core, error) {
 		deny:       &denyPort{},
 		shadowRoot: root,
 		shadowDir:  dir,
+		shadowWork: work,
 		httpWait:   httpShutdownWait,
 		bgWait:     backgroundShutdownWait,
 		log:        slog.Default(),
@@ -284,19 +285,58 @@ func shadowRootOf(shadowDB, liveDataDir string) (string, error) {
 	return root, nil
 }
 
-func shadowDBInRoot(dir *os.Root, shadowDB string) (os.FileInfo, error) {
-	inRoot, err := dir.Stat(filepath.Base(shadowDB))
+func copyShadowDB(dir *os.Root, shadowDB string) (string, error) {
+	base := filepath.Base(shadowDB)
+	src, err := dir.OpenFile(base, os.O_RDONLY|syscall.O_NONBLOCK, 0)
 	if err != nil {
-		return nil, fmt.Errorf("shadow 資料庫必須經專用根 %s 解析得到：%w", dir.Name(), err)
+		return "", fmt.Errorf("shadow 資料庫必須經專用根 %s 開得到：%w", dir.Name(), err)
 	}
-	actual, err := os.Stat(shadowDB)
+	defer src.Close()
+	st, err := src.Stat()
 	if err != nil {
-		return nil, fmt.Errorf("讀 shadow 資料庫：%w", err)
+		return "", err
 	}
-	if !inRoot.Mode().IsRegular() || !os.SameFile(inRoot, actual) || db.Nlink(shadowDB, inRoot) != 1 {
-		return nil, fmt.Errorf("shadow 資料庫 %s 不是專用根 %s 內唯一硬連結的一般檔案", shadowDB, dir.Name())
+	if !st.Mode().IsRegular() || db.NlinkFile(src, st) != 1 {
+		return "", fmt.Errorf("shadow 資料庫 %s 不是專用根 %s 內唯一硬連結的一般檔案", shadowDB, dir.Name())
 	}
-	return inRoot, nil
+	for _, suffix := range []string{"-wal", "-journal"} {
+		fi, err := dir.Lstat(base + suffix)
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return "", err
+		}
+		if fi.Size() > 0 {
+			return "", fmt.Errorf("shadow 資料庫有未合併的 %s，先 checkpoint 再開：%s", suffix, shadowDB)
+		}
+	}
+	tmp, err := os.MkdirTemp(dir.Name(), ".agm-core-*")
+	if err != nil {
+		return "", fmt.Errorf("建 shadow 私有工作目錄：%w", err)
+	}
+	work := filepath.Base(tmp)
+	if err := copyInto(dir, filepath.Join(work, db.FileName), src); err != nil {
+		_ = dir.RemoveAll(work)
+		return "", fmt.Errorf("複製 shadow 資料庫到私有工作目錄：%w", err)
+	}
+	return work, nil
+}
+
+func copyInto(dir *os.Root, rel string, src io.Reader) error {
+	dst, err := dir.OpenFile(rel, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return err
+	}
+	if _, err := io.Copy(dst, src); err != nil {
+		_ = dst.Close()
+		return err
+	}
+	if err := dst.Sync(); err != nil {
+		_ = dst.Close()
+		return err
+	}
+	return dst.Close()
 }
 
 func within(p, root string) bool {
@@ -566,6 +606,7 @@ func (c *core) shutdown(srv *http.Server) []string {
 	if err := c.conn.Close(); err != nil {
 		slog.Warn("關機：shadow DB 關閉失敗", "error", err)
 	}
+	_ = c.shadowDir.RemoveAll(c.shadowWork)
 	_ = c.shadowDir.Close()
 	return left
 }
