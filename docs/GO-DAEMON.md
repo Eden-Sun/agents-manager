@@ -406,6 +406,8 @@ Rust ↔ Go 對照（`crates/am-lifecycle/src/lifecycle/screen.rs`）：
 | `am_lifecycle::ingress_ports::{TurnCommands, TurnConnOps, MessageTxOps, TurnFenceOps, QuotaCommands, SupervisorSignals, SupervisorRepo, BotOpsRepo, HandoffRepo, HandoffConnRepo, BotOpsPort, HostSidePort, ProviderPort, ApiPort, ReconcileCommands, IngressCommands}` | **P3-4n**（`internal/api/core`） | 屬 HTTP ingress 門面命令介面 |
 | `login_prompt::LoginNeeded` | **P3-4k**（`runners/quota`） | 屬記憶體登入狀態，隨 quota runner 補入；`models::ModelsCache` 已於 P3-4l-0 移入 `runners/runaux` |
 
+協調者 `ensure_env`／`merge_into_manager_project` 的 config 改寫：`responder.ConfigEnv{Config, Read, Shell}` 實作 `EnvProjector`，`EnsureRoleBotIn`／`MoveBotIn` 照 Rust `ensure_role_bot`／`adopt_into_manager_project` 改 `*config.Config`，丟進 `projection.Service.UpdateAndProject`（#2510）執行；身份查詢走 `tools.IdentitiesForHost`＋`IdentityForHost`（`Shell` 未給時只看 config 與內建身份），路徑走 `config.CanonicalPath`。
+
 ## 核心表查詢與寫入層（P3-1i，`internal/db`）
 
 全部寫入走 `CoreStore.Write`（影子寫池，禁區表守門不變），讀取走 `CoreStore.Read`。行為與 Rust 1:1，包含失敗語意：
