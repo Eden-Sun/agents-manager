@@ -6,6 +6,7 @@ import (
 )
 
 func TestRestartIntentRecoveryMatchesTheRustSourcesVerbatim(t *testing.T) {
+	t.Parallel()
 	src := readRustSource(t, "../../../../daemon/src/runners/restart_intents.rs")
 	for _, s := range []string{
 		`"` + sqlRunsAfterSource + `"`,

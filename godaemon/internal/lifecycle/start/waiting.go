@@ -328,3 +328,19 @@ func fetchBot(ctx context.Context, s *Service, id ports.BotID) (b *db.Bot, err e
 	})
 	return b, err
 }
+
+func activeRun(ctx context.Context, s *Service, bot ports.BotID) (r *db.Run, err error) {
+	err = s.read(func(q db.CoreConn) (err error) {
+		r, err = db.ActiveRun(ctx, q, bot)
+		return err
+	})
+	return r, err
+}
+
+func botHost(ctx context.Context, s *Service, bot ports.BotID) (h string, err error) {
+	err = s.read(func(q db.CoreConn) (err error) {
+		h, err = db.BotHost(ctx, q, bot)
+		return err
+	})
+	return h, err
+}

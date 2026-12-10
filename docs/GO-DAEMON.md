@@ -778,6 +778,28 @@ Go 現況：`Host.RecordStatus` 只接線；`cache_clock` 的 agy 記錄與 `sta
 
 延後的 Rust 測試（需要尚未移植的模組）：經 `hookrecv::process` 的端到端路徑（P3-2o；本單以 `SettleInterruptEchoLocked` 驗同一判斷）、額度記錄斷言（P3-2o）、`prompt` 路徑（`a_direct_prompt_at_its_insert_state_can_be_interrupted`、`a_lost_interrupt_write_does_not_wedge_the_next_prompt`、`a_tall_draft_is_a_busy_box_with_actions_not_an_unreadable_one`，P3-2l）、child 重啟六條（P3-2m）、`a_stop_left_in_stopping_is_settled_by_the_reconcile_after_a_restart` 與重啟後 `rearm_progress` 的串接（P3-2p）。
 
+## P3 啟動、重啟與等啟動的送出（P3-2m，`internal/lifecycle/start`）
+
+| Rust（`am-lifecycle`） | Go | 備註 |
+| --- | --- | --- |
+| `start.rs`：純參數（`resume_args_by_kind`、`fork_args_by_kind`、grok `--resume=-1` 判定、`claude_fresh_session_id`、`apply_agy_send_now`、`add_dir_args`…）、角色段落、遠端 stage 腳本 | `args.go`、`roles.go`、`stage.go`（腳本由 `//go:embed` 帶入，守門測試逐字比對 Rust 字面值） | |
+| `start.rs`：`context_lost`、`retire_context_lost`、`pending_fork`、`unsettled_fork`、`is_first_contact`、`fork_identity_note`、`native_resume_plan`、`stage_cross_identity_transcript*` | `Service.ContextLost`、`RetireContextLost`、`PendingFork`、`NativeResumePlan`、`IdentityConfigDir` | |
+| `start.rs`：`start_bot*`、`start_load_bot`、`start_session`、`start_insert_run`、`start_connect`、`start_fork_and_resume`、`start_pane_and_launch`、`reattach_taken_agent`、`start_finish`、`acquire_run_pane`、`close_pane_and_tab`、`close_tab_if_empty`、`StartPaneGuard` | `Service.StartBot`、`StartBotWith`、`StartBotLockedWith`、`ClosePaneAndTab`、`CloseTabIfEmpty`（其餘為套件內函式） | `agent.start` 重試 10 次、間隔 300+200·n ms，走 `ports.Clock` |
+| `start_send.rs`：`Starting`、`note_run_gone`、`withdraw_waiting_tx`、`withdraw_turn*`、`withdrawn_note`、`flush_if_running`、`flush_once_running` | `InProgress`、`NoteRunGone`、`WithdrawWaitingTx`、`WithdrawTurn`、`WithdrawTurnBySender`、`WithdrawnNote`、`FlushIfRunning`、`FlushOnceRunning` | |
+
+SQL 逐字取自 Rust（`sql.go`），`rustsource_test.go` 以字面路徑讀 `start.rs`、`start_send.rs`、`am-base/src/db.rs` 比對。
+
+組裝端要提供（`start.Deps`，任一為 nil 時 `New` 拒絕）：
+
+- `Events`（`message_added`、`turn`、通用事件；Go 尚無通用 emit 介面）、`Status`、`Queue`、`Settle`（`*runstate.Settler`）、`Messages`（`*messages.Service`）。
+- `Forks`：config 的 `fork_from`。`Naming`：config 的 `agent_name`（label slug＋id 尾 6 碼，Go 尚未移植）。
+- `Hosts`：fence、`IsCurrent`、`Home`、`target_epoch`（Go 尚未移植）、`RunIfCurrent`、本機／遠端 stdout、`ExecIfCurrent`。`Routes`：bot 的 herdr session、對應的 `HerdrClient`（`*herdr.Client` 直接滿足）、連線狀態、`watch_pane_on_session`。
+- `Identities`：身份查詢、偵測、登入快取與重驗、`ensure_claude_onboarded`（Go 尚未移植）。`Preflight`：kind 安裝檢查、claude hook 預檢、pretrust、移交拒絕、`expert_host_gate`、`launch_rev`（後兩者 Go 尚未移植）。
+- `Launcher`：`start_environment`＋`start_persona`＋`start_launch_args` 前段（pane env、受限 cage、agent md、persona 檔／codex profile、herdr skill、model／overlay、`policy_rev`）整段，回 `LaunchPlan`。這些地基（`runtime_overlay`、`restricted`、`pane_env`、`injected_args`、`install_shim`）Go 尚未移植。`daemon_url_injected`、codex `instant_interrupt`、agy send-now 與 CLI 版本紀錄由本套件做。
+- `Flags`（`[codex] instant_interrupt`、`[agy] send_now_steer`、`[claude] exclude_dynamic_system_prompt`）、`Transcripts`（本機 `transcript_stage`、`rewind::anchor`，Go 尚未移植）、`Nudges`（2l `prompt.Nudger` 的 `PriorRunEndedBusy`／`BusyBeforeRestart`／`Arm`）、`Effects`（2l `prompt.ResumeMenu.AfterStart`、`prompt.Slash.ApplyGrokStartupEffort`、codex 開機版本讀取與 notice 擷取、shim PATH 行、agy 對話複製）、`API`（api bot 原生啟動）。
+
+延後的 Rust 測試：persona／`AM_PERSONA_FILE`（屬 `Launcher`）、撞名接回後經 queue flush 與 `hookrecv` 收尾的兩條、`settle_once` 收斂（屬 `runstate.Settler`）；tab 的停止與搬移各條屬 `lifecycle/stop`。
+
 ## 行程樹與記憶體探測（`internal/memproc`，P3-1f）
 
 - 主機行程探測一律經 `ports.HostRuntime`（取 fence）與 `ports.HostExecPort`（執行）；套件本身不 `exec`，平台無關，三平台都能編。
@@ -1657,7 +1679,9 @@ shortcut: settle、park、resume、review、followup 等整句 UPDATE 與 CAS �
 
 SQL 守門：`TestTransitionSQLMatchesTheRustStoreVerbatim` 逐字比對 Rust 字面路徑；動態來源清單用 `{from}`、`{land_on}` 佔位符，佔位符本身也是 Rust 字面。
 
-非狀態轉移、留給後續單（shortcut）：`link_followup`、`amend_review_evidence`、`hold`、`clear_restart_holds`、`defer`、`defer_conflict`、`extend_quota_blocked`、`settled_without_event`、`quota_blocked_all`、`reviews`。`block_stale_queue_tx` 與 `resume_quota_blocked` 的呼叫端尚未在 Go 接線（shadow 模式，只在 Go 內提供）。
+非狀態寫入（P3-3a-4 續）：`link_followup`（`LinkFollowup`）、`amend_review_evidence`（`AmendReviewEvidence`，CAS 於 `evidence IS ?`）、`hold`（`Hold`）、`defer`（`Defer`）、`extend_quota_blocked`（`ExtendQuotaBlocked`）、`settled_without_event`（`SettledWithoutEvent`）、`quota_blocked_all`（`QuotaBlockedAll`）、`reviews`（`Reviews`，欄位以 `map[string]any` 對應 Rust 的 JSON，nullable 為 `nil`）。
+
+shortcut: `park_quota_blocked`、`resume_quota_blocked` 另有 `*On` 交易內版本供 query 層注入測試用；Go 端尚無呼叫者（shadow 模式）。
 
 ### Rust 測試對照（`store_tests/tests_crate_only.rs`、`assignment_state.rs`）
 
@@ -1675,21 +1699,44 @@ SQL 守門：`TestTransitionSQLMatchesTheRustStoreVerbatim` 逐字比對 Rust �
 | `a_decided_assignment_gets_no_stale_quota_resume_notification` | `TestASettledRowGetsNoStaleQuotaResume` |
 | `a_decided_assignment_gets_no_stale_quota_blocked_notification` | 未轉譯 |
 | `a_second_decision_on_a_settled_assignment_is_refused` | `TestReviewRefusesASecondDecisionOnASettledRow` |
-| `a_follow_up_is_a_new_assignment_linked_to_the_old_one` | `TestAFollowupIsANewLinkedAssignmentAndKeepsTheNoticeness` |
+| `a_follow_up_is_a_new_assignment_linked_to_the_old_one` | `TestAFollowupIsANewLinkedAssignmentAndKeepsTheNoticeness`、`TestLinkFollowupPointsTheOldRowAtItsContinuation` |
 | `a_followup_of_a_notice_is_still_a_notice` | `TestAFollowupIsANewLinkedAssignmentAndKeepsTheNoticeness`（`expects_review` 沿用） |
 | `two_concurrent_followups_on_one_parent_create_exactly_one_continuation` | `TestSixteenRacingFollowupsCreateExactlyOneContinuation`（16 goroutine） |
 | `a_failed_followup_rolls_back_and_leaves_no_orphan_queued_row` | `TestAFollowupIDOwnedByAnotherRowIsRefusedAndRollsBack` |
 | `settling_twice_moves_nothing_and_queues_one_event` | `TestSettlingTwiceMovesNothingAndQueuesOneEvent` |
-| `a_failed_notification_rolls_the_whole_settle_back` | 未轉譯（需注入 inbox 寫入失敗） |
+| `a_failed_notification_rolls_the_whole_settle_back` | `TestAFailedNotificationRollsTheWholeSettleBack`（query 層包住 `CoreConn` 讓 inbox 寫入失敗，外層交易回滾） |
 | `a_cancelled_assignment_is_not_resurrected_by_a_late_settle` | `TestACancelledRowIsNotResurrectedByALateSettle` |
 | `a_cancelled_assignment_gets_no_stale_completion_notification` | `TestACancelledRowIsNotResurrectedByALateSettle` |
-| `a_settled_assignment_with_no_event_is_found_by_the_sweep` | 未轉譯（`settled_without_event` 未移植） |
-| `cancelling_unknown_delivery_keeps_the_evidence_that_it_may_be_running` | 未轉譯 |
-| `every_decision_is_recorded_with_its_actor_and_evidence` | 未轉譯 |
+| `a_settled_assignment_with_no_event_is_found_by_the_sweep` | `TestASettledRowWithNoEventIsFoundBySweepUntilQueued` |
+| `cancelling_unknown_delivery_keeps_the_evidence_that_it_may_be_running` | `TestCancellingUnknownDeliveryKeepsTheEvidenceThatItMayBeRunning` |
+| `every_decision_is_recorded_with_its_actor_and_evidence` | `TestEveryDecisionIsRecordedWithItsActorAndEvidence` |
 | `set_status_reports_why_a_transition_did_not_happen`（assignment_state.rs） | `assignmentstate.TestSetStatusOnReportsWhyATransitionDidNotHappen`（3a-3 已轉） |
 | 併發 CAS | `TestSixteenRacingResumesMoveTheRowOnce`、`TestSixteenRacingSetStatusOnOnlyOneApplies`（16 goroutine，`-race`） |
 
 守門類（trigger `the_guard_*`、`guards_left_by_an_older_build_*`）屬 schema，歸 P4，不轉譯。
+
+### inbox 佇列、計數與 409 退避（P3-3a-5，`internal/supervisor/store/inbox_queue.go`）
+
+| Rust（`store.rs`） | Go | 語意 |
+|---|---|---|
+| `defer_conflict` | `DeferConflict` | 只動 `queued`；加 `busy_rounds`、不加 `attempts`，`conflict_since` 只在第一次寫 |
+| `open_assignment_count`、`awaiting_review_count`、`open_inbox_count`、`pending_count` | 同名 | `pending_count`＝未結交辦數＋未處理 inbox 數，兩句各自讀，同 Rust |
+| `mark_delivered_inbox`（Rust 僅測試用）、`defer_notify` | `MarkDeliveredInbox`、`DeferNotify` | 同一交易逐筆 UPDATE |
+| `give_up_inbox_and_notify` | `GiveUpInboxAndNotify`／`GiveUpInboxAndNotifyOn` | `delivered→gave_up` 與 `inbox_gave_up` 事件同交易；失敗一律回 `false` |
+| `pending_inbox`、`delivered_inbox`、`due_inbox`（Rust 僅測試用） | 同名，回 `[]InboxRow` | |
+| `exhausted_inbox`、`EXHAUSTED_SCAN_LIMIT`、`Exhausted` | `ExhaustedInbox`、`ExhaustedScanLimit`、`Exhausted` | 歸屬用 `ownerExpr`（＝`roles::OWNER`），樣本上限 20、總數另算 |
+| `responder_undelivered` | `ResponderUndelivered` | |
+| `delivery_critical_anywhere` | `DeliveryCriticalAnywhere` | 沿用 `deliveryCriticalAnywhereSQL` |
+
+SQL 守門：`TestTheInboxQueueSQLMatchesTheRustSourceVerbatim`。
+
+| Rust 測試（`store_tests/tests_crate_only.rs`） | Go 測試（`inbox_queue_test.go`） |
+|---|---|
+| `pending_counts_open_work_as_well_as_unhandled_news` | `TestPendingCountsOpenWorkAsWellAsUnhandledNews`（另斷言 `AwaitingReviewCount`） |
+| `notifications_are_retried_a_bounded_number_of_times_and_never_dropped` | `TestNotificationsAreRetriedABoundedNumberOfTimesAndNeverDropped` |
+| `a_patrol_claimed_event_that_routes_to_the_responder_is_the_patrols_when_it_runs_out_of_retries` | `TestAPatrolClaimedEventThatRoutesToTheResponderIsThePatrolsWhenItRunsOutOfRetries` |
+| `the_exhausted_probe_samples_a_bounded_batch_but_counts_them_all` | `TestTheExhaustedProbeSamplesABoundedBatchButCountsThemAll` |
+| （controller 測試間接覆蓋 `defer_conflict`、`give_up_inbox_and_notify`） | `TestDeferConflictCountsBusyRoundsAndKeepsTheFirstConflictTime`、`TestGiveUpMovesOnlyADeliveredEventAndNotifiesInTheSameTransaction`、`TestDeliveryCriticalAnywhereIsFalseOnAQuietStore` |
 
 
 ## P3 OpenAI Responses API 編解碼、價表與 provider（P3-4c，`internal/apibot/openai`）
@@ -1965,3 +2012,48 @@ Rust `daemon/src/lifecycle_tests/hookrecv/` 共 80 條：已轉譯 62、近似 7
 - relay 政策（`internal/relaypolicy`，對照 `daemon/src/relay_policy.rs`）：實作 `runners/relay.Policy`（PromptAllowed／PromptBasis），三種 Admission、分享助理、manager_use 停用、AGM 角色、專家跨專案、role_not_applied、specialist／deputy 依據與提示字串都照 Rust；`Deputy` 介面由 `runners/relay.Deps`（RedirectedOpen／Acting）提供。另匯出 `APIBotConsultable`、`SpecialistDispatchAllows`、`MemberDisabledBody`。
 - 依賴（小介面，組裝端接）：`HookInbox`（`hookinbox.Inbox`）、`HookSink`（喚醒 hook worker、StatusLine 單槽處理 `spawn_statusline`，Go 尚無實作）、`Typist`（`prompt.Slash` 的 SendKeys／SendTextRecorded）、`DraftReader`（`composer_draft::snapshot`，Go 尚無實作）、`Stopper`／`Abandoner`（`stop.Service`，`AbandonTurn` 對照 `poller.rs` 的 `abandon_turn`）、`QueuedSender`（`core.QueuedNow` 轉接 `queue.Service.SendQueuedNow`，`queue.QueuedPane` 的正式實作 Go 尚無）、`Withdrawer`（`start.Service`，含 `WithdrawTurnBySender`）、`Prompter`（`prompt.Orchestrator`）、`StartingPrompter`（`prompt_starting_or_queue`，Go 尚無實作）、`DraftSubmitter`（`submit_composer_draft`，Go 尚無實作）。
 
+
+## 分享 bot 的遠端檔案、位置、籠子與管理（P3-5d，`internal/share/admin`）
+
+對照 `crates/am-share/src/share/{remote_fs,site,cage,admin}.rs` 與 `share/mod.rs` 的保留標記鎖。測試對照：`reports/go-p3-5d-test-mapping.tsv`。
+
+### 段一：remote_fs（遠端檔案原語）
+
+- 腳本模板（`templates.go`）是 Rust 原始碼裡 `r#"…"#` 字面的逐字複本，`rustFormat` 照 `format!` 的具名參數展開（`{{`／`}}`、`{name}`，缺參數 panic）。`TestScriptTemplatesAreTheRustLiteralsVerbatim` 每次以字面路徑讀 `remote_fs.rs`、`am-base/src/outbox_remote.rs` 比對模板與佔位名稱；Rust 多一段腳本時 `TestRustRawLiteralCountsAreCovered` 會紅。兩檔已在 `scripts/ci-rules.tsv` 列為 `daemon,go`。
+- `am-base::outbox_remote` 的 `directory_identity_helpers`、`file_identity_helpers`、`remote_dir`、`hex_bytes` 在 Go 尚無共用版，本單以私有複本接上（`helpers.go`、`templates.go`），移植 outbox_remote 時改用共用版。`outbox` 套件新增 `WithheldName`（先轉 ASCII 小寫，對齊 Rust 呼叫端的 `to_ascii_lowercase`）、`ContentIsWithheld` 兩個匯出。
+- `ParseRFSFrames` 與各 `Parse*` 照 Rust：沒有標頭、長度不符、框後缺換行、DONE 之後還有東西一律 `ErrUnavailable`；未宣告的標籤 `ErrUntrusted`；有 `ERR` 框就依內容分 `NOTFOUND`／`EXISTS`／`FULL`／`TOOLARGE`，其餘 `ErrUntrusted`。走 Rust `ssh_exec_timeout`（回 `String`）的操作，Go 先以 `utf8lossy` 轉換再解析；走 `exec_bytes`／串流的保留原始位元組。
+- 連線：`FencedConn` 的每次 I/O 都在 `Authority.RunIfCurrent` 之內送出（對應 `HostFence::run_current`），不是當前權威就回錯，呼叫端一律當 `Unavailable`。依賴（`Authority`、`Transport`、`ConnInfo`）任一為 nil：`IsConnected` 回 false、I/O 回錯（fail closed）。`Transport` 的正式實作（ssh `/bin/sh -s`、stdin 版 `/bin/sh -c`、串流）留給接線單；測試替身真跑本機 `/bin/sh`（`HOME`／`TMPDIR` 指到暫存目錄）。
+- 名額：每台主機 4 格（`HostShareSlots`），下載串流最多 3 格（留 1 格給其他分享動作），`OutboxStream` 用 TryAcquire 回 `ErrFileBusy`；`Permit.Release` 可重複呼叫。
+- `OutboxStream` 回傳的 `Body` 每次 `Read` 都經 `Conn.Auth.RunIfCurrent`（同 Rust `body_stream`／`collect` 的 `fence.run_current`）；主機換代後再讀回 `ErrSuperseded`，失敗後一直失敗。
+- preflight：`claude --version` 走 `ExecPathTimeout`（帶 `RemotePathPrefix`），多行、空、`NOCLAUDE`、非版本各有原因字串；managed settings 只認第一行 `AM_MS=` 的 `NONE`／`FOUND`，其他（含 ssh 失敗）都拒絕。
+
+已知差異：
+- mtime／ctime 奈秒以 `int64` 存（Rust `i128`），西元 2262 年後溢位，屬現實不會出現的邊角。
+- `hexBytes` 不接受 `+f` 這種帶正號的十六進位位元組（Rust `u8::from_str_radix` 接受）；輸入來自遠端 `od`，不會出現。
+- `RemoteFile` 以 `Close()` 釋放名額與串流（Rust 靠 drop）；呼叫端必須 Close。
+
+redactguard：含檔案內容或檔名的型別（`RFSFrame`、`PrivateFile`、`ReadWithStat`、`PhotoResult`、`RemoteFile`）只印長度；其餘只帶路徑與數字，登記為 exempt。
+
+### 段二：site、cage、admin
+
+- `site.go`：`Resolve`／`ResolveIncludingDeleted` 照 Rust 回 `Local`／`Remote`／`ErrNotShareBot`／`ErrSiteUnavailable`；查詢失敗一律當 `Unavailable`（不當「不是分享 bot」）。`Store.ShareSiteRow` 用的兩段 SQL 與 `mod.rs` 的 `share_outboxes`、專案查詢、`admin.rs` 的 `UPDATE bots SET cwd` 都在 `sql.go`，由 `TestShareSQLMatchesRustVerbatim` 以字面路徑逐字比對 `site.rs`／`mod.rs`／`admin.rs`；`site.rs`、`mod.rs`、`admin.rs`、`cage.rs`、`folder.rs` 已在 `scripts/ci-rules.tsv` 列為 `daemon,go`。
+- `cage.go`：`CheckProfile`／`CheckCreate`／`PreflightConflict` 的 reason 與訊息逐字對齊；`CageEnv`、`CageSettings`、`LaunchArgs`、`SystemPrompt`、`LatestOpusIn`、`RemoteCagePath` 是純函式。`IdentityEnv` 在 bot 有 identity 但查詢未接線時回錯，不悄悄不帶 identity 啟動。
+- `prepare.go`：`Prepare`／`InstallPrompt`。本機的保留標記（`mark/unmark_share_keep`）與 bot 目錄的系統提示寫入還沒有 Go 版，經 `LocalShare` 介面接入（`CoreLocalShare` 以函式欄位接上；未接的提示安裝回錯、標記只記 warning，與 Rust 失敗時的行為相同）。
+- `admin.go`：`ReserveShareBotOn`／`FinishShareBotOn`／`ShareableBot`／`State`／`BaseURL`。遠端資料夾的 unsafe 檢查改用 `core.UnsafeRemoteFolderReason`：**一律不分大小寫**比對（Rust 以 Path 逐位元比對），因為遠端可能是 macOS 的 APFS，`~/.SSH` 就是 `~/.ssh`；比 Rust 嚴，只會多拒絕。遠端回滾只送 `rmdir`（`RemoveCreatedFolder`），從不呼叫本機 `RemoveAll`。依賴任一為 nil 都回 `LcUpstream`。
+- `core` 套件新增 `FolderBad`、`UnsafeRemoteFolderReason` 兩個匯出（`export_admin.go`）。
+
+### 段三：keep_sync_lock（保留標記鎖與補做巡邏）
+
+- `keepLock` 對應 Rust `KEEP_LOCKS`：每個 (host, bot) 一把鎖，取鎖時清掉沒人持有、也沒人在等的項目；等待可被 ctx 取消，取消時放掉引用，下一個寫入者不會卡住。
+- `setRemoteKeep`、`KeepShareOutboxes`、`DrainKeepPending`、`KeepNewRemoteShare`、`RevokeBotShare`、`RevokeProjectShares` 照 Rust 的順序：先作廢 token、再拿掉標記；主機斷線就記進 `share_keep_pending`；巡邏照 bot 的**現況**決定放或拿（不照當初排入的動作），整段持有該 (host, bot) 的鎖。`Kick`（portal 斷線）是可選的函式欄位，portal 移植前為 nil。
+- `GuardsFromBotPrincipal` 回 `(bot id, 是否擋)`：查詢失敗或 store 為 nil 一律擋（fail closed），對應 Rust 的 `Some(id)`／`Some("")`。
+
+段二／三尚未接線：`Transport` 正式實作、本機 `mark/unmark_share_keep`、bot 目錄私有檔寫入、identity env 查詢、claude 模型清單、portal `kick`，都經小介面接入，等對應單移植後接上。
+
+## P3 專家群集與派工標題（#2532，`internal/relay/expertcluster`、`internal/relay/relaytitle`）
+
+- `relaytitle.Title` 對應 `relay_title::title`：純函式，逐句（`。`／換行）跳過「你是…」與含完成字眼的句子，絕對路徑只留檔名，第一個 `#編號` 移到最前，80 字元（rune）截斷。
+- `expertcluster` 對應 `expert_cluster.rs`：純邏輯（`Group` 命名與撞名後綴、`PickBestMember`（track → menu 位置 → context（缺值當 50）→ 最近閒下來 → id）、`PickToStartMember`、`TierOf`、`ParseAutoTarget`、`ClusterKey`）與 DB 部分（`ProjectExecutors`、`SenderScope`、`DispatchableExecutors`、`MemberIdle`、`StartOneIfNeeded`、`ClaimTarget`）。`*Deps` 滿足 `runners/relay.ClusterClaimer`。
+- 依賴是小介面：`QuotaReader`（`quota.Store` 的 `Get`）、`quota.Identities`、`FiveHourRules`（`NoFiveHour(key)`，對應 `am_base::quota::no_five_hour`，含 `no_five_hour` 設定與方案 Ultra 規則）、`MenuOrder`（config 的 `[[projects]].bots` 索引）、`DeputyProbe`（`runners/relay.Deps.Acting`）、`Starter`（`lifecycle::start_bot`）。Store／Quotas／Identities／FiveHour／Deputy 缺一律回錯；Starter 缺只記 warn。
+- 自動啟動照 Rust 脫離呼叫端執行（goroutine＋`context.WithoutCancel`）。
+- 接線待辦：Go 的 `internal/quota` 還沒有 `no_five_hour`／`plan_label` 覆寫／Ultra 判定（#2500），`FiveHourRules` 的正式實作要等 quota 地基補上；resolve 路由（`resolve_cluster_target`／`resolve_auto_target`）與 prompt 路徑的 `cluster_key` 寫入在 api 層（#2502）。

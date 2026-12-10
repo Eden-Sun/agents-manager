@@ -202,6 +202,7 @@ func oldProbe() scriptedProbe {
 }
 
 func TestAKickedResetRecordsDoneAndAnnouncesTheNextWindow(t *testing.T) {
+	t.Parallel()
 	h := newKickHarness(t, kickSeed)
 	h.probes.script = []scriptedProbe{freshProbe(), freshProbe()}
 	h.k.TickHost(context.Background(), kickHost)
@@ -222,6 +223,7 @@ func TestAKickedResetRecordsDoneAndAnnouncesTheNextWindow(t *testing.T) {
 }
 
 func TestHeldPromptsAreReleasedInsteadOfKicking(t *testing.T) {
+	t.Parallel()
 	h := newKickHarness(t, kickSeed+kickHeldTurn)
 	h.probes.script = []scriptedProbe{freshProbe()}
 	h.k.TickHost(context.Background(), kickHost)
@@ -238,6 +240,7 @@ func TestHeldPromptsAreReleasedInsteadOfKicking(t *testing.T) {
 }
 
 func TestAnAuthFailureFailsTheRunOnTheFirstAttemptAndAnnounces(t *testing.T) {
+	t.Parallel()
 	h := newKickHarness(t, kickSeed, scriptedProbe{err: ProbeFail{Auth: true}})
 	h.k.TickHost(context.Background(), kickHost)
 
@@ -253,6 +256,7 @@ func TestAnAuthFailureFailsTheRunOnTheFirstAttemptAndAnnounces(t *testing.T) {
 }
 
 func TestANotResetProbeStaysPendingUntilTheLastAttempt(t *testing.T) {
+	t.Parallel()
 	h := newKickHarness(t, kickSeed, oldProbe())
 	h.k.TickHost(context.Background(), kickHost)
 
@@ -265,6 +269,7 @@ func TestANotResetProbeStaysPendingUntilTheLastAttempt(t *testing.T) {
 }
 
 func TestTheLastAttemptThatStillSeesNoResetFailsAndAnnounces(t *testing.T) {
+	t.Parallel()
 	h := newKickHarness(t, kickSeed, oldProbe())
 	ctx := context.Background()
 	key := h.key
@@ -285,6 +290,7 @@ func TestTheLastAttemptThatStillSeesNoResetFailsAndAnnounces(t *testing.T) {
 }
 
 func TestADisabledIdentityNeverProbesOrKicks(t *testing.T) {
+	t.Parallel()
 	h := newKickHarness(t, kickSeed+`INSERT INTO identity_prefs (host, kind, identity, disabled, agy_kickstart_disabled, updated_at) VALUES ('mac_builder','agy','ag0',0,1,'t');`)
 	h.k.TickHost(context.Background(), kickHost)
 
@@ -309,6 +315,7 @@ func TestUnreadablePrefsSkipTheHostInsteadOfKickingDisabledIdentities(t *testing
 }
 
 func TestALoggedOutIdentityClearsItsArmedMark(t *testing.T) {
+	t.Parallel()
 	h := newKickHarness(t, kickSeed)
 	h.tools.loggedOut[kickIdentity] = true
 	h.k.armedSet(h.key, Mark{Raw: kickOld, At: time.Date(2026, 12, 5, 2, 0, 0, 0, time.UTC)})
@@ -335,6 +342,7 @@ func kickHarnessWithIdentity(t *testing.T, seed string, ident qm.IdentityCfg, sc
 }
 
 func TestAnIdentityDisabledInItsOwnPrefsNeverProbesOrKicks(t *testing.T) {
+	t.Parallel()
 	h := newKickHarness(t, kickSeed+`INSERT INTO identity_prefs (host, kind, identity, disabled, agy_kickstart_disabled, updated_at) VALUES ('mac_builder','agy','ag0',1,0,'t');`, freshProbe())
 	h.k.TickHost(context.Background(), kickHost)
 
@@ -344,6 +352,7 @@ func TestAnIdentityDisabledInItsOwnPrefsNeverProbesOrKicks(t *testing.T) {
 }
 
 func TestTheDefaultAccountDisabledStopsAnIdentityThatSharesIt(t *testing.T) {
+	t.Parallel()
 	seed := kickSeed + `INSERT INTO identity_prefs (host, kind, identity, disabled, agy_kickstart_disabled, updated_at) VALUES ('mac_builder','agy','@default',1,0,'t');`
 
 	shared := qm.IdentityCfg{Name: kickIdentity, Kind: kickKind, Env: map[string]string{}}
@@ -362,6 +371,7 @@ func TestTheDefaultAccountDisabledStopsAnIdentityThatSharesIt(t *testing.T) {
 }
 
 func TestAKindDisabledStopsTheWholeHost(t *testing.T) {
+	t.Parallel()
 	h := newKickHarness(t, kickSeed+`INSERT INTO kind_prefs (host, kind, disabled, updated_at) VALUES ('mac_builder','agy',1,'t');`, freshProbe())
 	h.k.TickHost(context.Background(), kickHost)
 
@@ -382,6 +392,7 @@ func (kickIds) IdentityForHost(_, name string) (qm.IdentityCfg, bool) {
 func (kickIds) HostToolsDetected(string) bool { return true }
 
 func TestHeldBotsAreOnlyReleasedForTheSameHostAndQuotaKey(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	own := qm.IdentityCfg{Name: kickIdentity, Kind: kickKind, Env: map[string]string{"HOME": "/x/ag0"}}
 
@@ -402,6 +413,7 @@ func TestHeldBotsAreOnlyReleasedForTheSameHostAndQuotaKey(t *testing.T) {
 }
 
 func TestTickPrunesRowsOlderThanThirtyDays(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	h := newKickHarness(t, kickSeed)
 	if err := h.store.Write(ctx, func(q db.CoreConn) error {

@@ -164,6 +164,7 @@ func (f *cdFix) failUndelivered(c string, ago time.Duration) {
 }
 
 func TestChildDoneMissingAgentRetirementIsNotifiedOnce(t *testing.T) {
+	t.Parallel()
 	f := newCD(t, "hook", "failed")
 	f.busy("parent-busy-gone")
 	f.exec("UPDATE bots SET deleted_at=?,cwd='/tmp/child-worktree' WHERE id=?", db.Now(), f.childID)
@@ -188,6 +189,7 @@ func TestChildDoneMissingAgentRetirementIsNotifiedOnce(t *testing.T) {
 }
 
 func TestChildDoneResultNoticeTurnDoesNotEcho(t *testing.T) {
+	t.Parallel()
 	f := newCD(t, "hook", "completed")
 	f.exec("UPDATE turns SET queue_class='daemon',client_request_id='relay-result:request:r0' WHERE id=?", f.cturn)
 	f.notify(f.cturn)
@@ -198,6 +200,7 @@ func TestChildDoneResultNoticeTurnDoesNotEcho(t *testing.T) {
 }
 
 func TestChildDoneProcessedResultNoticeIsCovered(t *testing.T) {
+	t.Parallel()
 	f := newCD(t, "hook", "completed")
 	f.exec("UPDATE turns SET queue_class='daemon',client_request_id='relay-result:request:r0' WHERE id=?", f.cturn)
 	f.exec("INSERT INTO relay_requests(id,from_bot_id,to_bot_id,client_request_id,prompt_text,attachments_json,state,notice_turn_id,notified_at,created_at) VALUES('request',?,?,'key','text','[]','notified',?,?,?)", f.childID, f.parent, f.cturn, db.Now(), db.Now())
@@ -211,6 +214,7 @@ func TestChildDoneProcessedResultNoticeIsCovered(t *testing.T) {
 }
 
 func TestChildDoneResultNoticeDoesNotHideOlderTurn(t *testing.T) {
+	t.Parallel()
 	f := newCD(t, "hook", "completed")
 	f.busy("parent-busy-before-result")
 	n := f.addTurn("notification reply should not be sent")
@@ -223,6 +227,7 @@ func TestChildDoneResultNoticeDoesNotHideOlderTurn(t *testing.T) {
 }
 
 func TestChildDoneParentRequestWaitsForResultAndCovers(t *testing.T) {
+	t.Parallel()
 	f := newCD(t, "hook", "completed")
 	id := db.NewULID()
 	f.exec("INSERT INTO relay_requests(id,from_bot_id,to_bot_id,client_request_id,prompt_text,attachments_json,to_turn_id,state,created_at) VALUES(?,?,?,'key','text','[]',?,'answered',?)", id, f.parent, f.childID, f.cturn, db.Now())
@@ -251,6 +256,7 @@ func TestChildDoneParentRequestWaitsForResultAndCovers(t *testing.T) {
 }
 
 func TestChildDoneFailedResultFallsBack(t *testing.T) {
+	t.Parallel()
 	f := newCD(t, "hook", "failed")
 	f.exec("INSERT INTO relay_requests(id,from_bot_id,to_bot_id,client_request_id,prompt_text,attachments_json,to_turn_id,state,alerted_at,created_at) VALUES(?,?,?,'key','text','[]',?,'failed',?,?)", db.NewULID(), f.parent, f.childID, f.cturn, db.Now(), db.Now())
 	idle := db.Now()
@@ -267,6 +273,7 @@ func TestChildDoneFailedResultFallsBack(t *testing.T) {
 }
 
 func TestChildDoneUnknownResultDeliveryNoDuplicate(t *testing.T) {
+	t.Parallel()
 	f := newCD(t, "hook", "completed")
 	f.exec("INSERT INTO relay_requests(id,from_bot_id,to_bot_id,client_request_id,prompt_text,attachments_json,to_turn_id,state,error,alerted_at,created_at) VALUES(?,?,?,'key','text','[]',?,'failed','notification delivery unconfirmed',?,?)", db.NewULID(), f.parent, f.childID, f.cturn, db.Now(), db.Now())
 	f.busy("parent-waiting-unknown")
@@ -277,6 +284,7 @@ func TestChildDoneUnknownResultDeliveryNoDuplicate(t *testing.T) {
 }
 
 func TestChildDoneOtherTurnsReportedWhileRequestWaits(t *testing.T) {
+	t.Parallel()
 	f := newCD(t, "hook", "completed")
 	f.exec("INSERT INTO relay_requests(id,from_bot_id,to_bot_id,client_request_id,prompt_text,attachments_json,to_turn_id,state,created_at) VALUES(?,?,?,'key','text','[]',?,'answered',?)", db.NewULID(), f.parent, f.childID, f.cturn, db.Now())
 	o := f.addTurn("independent child work")
@@ -289,6 +297,7 @@ func TestChildDoneOtherTurnsReportedWhileRequestWaits(t *testing.T) {
 }
 
 func TestChildDoneHookAndFallbackNotifiedOncePerTurn(t *testing.T) {
+	t.Parallel()
 	for _, c := range [][2]string{{"hook", "completed"}, {"terminal_fallback", "completed_fallback"}} {
 		f := newCD(t, c[0], c[1])
 		f.exec("UPDATE turns SET completed_at=? WHERE id=?", iso(-10*time.Second), f.cturn)
@@ -312,6 +321,7 @@ func TestChildDoneHookAndFallbackNotifiedOncePerTurn(t *testing.T) {
 }
 
 func TestChildDoneFallbackTurnWaitsWhileChildWorking(t *testing.T) {
+	t.Parallel()
 	f := newCD(t, "terminal_fallback", "completed_fallback")
 	f.exec("UPDATE turns SET completed_at=? WHERE id=?", iso(-10*time.Second), f.cturn)
 	f.busy("parent-working-fallback")
@@ -333,6 +343,7 @@ func TestChildDoneFallbackTurnWaitsWhileChildWorking(t *testing.T) {
 }
 
 func TestChildDoneFreshFallbackTurnSettles(t *testing.T) {
+	t.Parallel()
 	f := newCD(t, "terminal_fallback", "completed_fallback")
 	f.exec("UPDATE turns SET completed_at=? WHERE id=?", db.Now(), f.cturn)
 	f.busy("parent-settle")
@@ -343,6 +354,7 @@ func TestChildDoneFreshFallbackTurnSettles(t *testing.T) {
 }
 
 func TestChildDoneNoCapturedReplyStillNotifies(t *testing.T) {
+	t.Parallel()
 	f := newCD(t, "terminal_fallback", "completed_fallback")
 	f.busy("parent-working-noreply")
 	f.exec("DELETE FROM messages WHERE turn_id=?", f.cturn)
@@ -360,6 +372,7 @@ func TestChildDoneNoCapturedReplyStillNotifies(t *testing.T) {
 }
 
 func TestChildDoneHookTurnWaitsUntilIdle(t *testing.T) {
+	t.Parallel()
 	f := newCD(t, "hook", "completed")
 	f.busy("parent-working-hook")
 	f.exec("UPDATE runs SET agent_status='working' WHERE id=?", f.childRun)
@@ -370,6 +383,7 @@ func TestChildDoneHookTurnWaitsUntilIdle(t *testing.T) {
 }
 
 func TestChildDonePaneStillBusyHoldsTheNotice(t *testing.T) {
+	t.Parallel()
 	f := newCD(t, "hook", "completed")
 	f.busy("parent-pane-busy")
 	f.deps.Activity = busyProbe(true)
@@ -385,6 +399,7 @@ func TestChildDonePaneStillBusyHoldsTheNotice(t *testing.T) {
 }
 
 func TestChildDoneParentMidTurnGetsNoticeQueued(t *testing.T) {
+	t.Parallel()
 	f := newCD(t, "terminal_fallback", "completed_fallback")
 	f.busy("parent-working")
 	f.notify(f.cturn)
@@ -394,6 +409,7 @@ func TestChildDoneParentMidTurnGetsNoticeQueued(t *testing.T) {
 }
 
 func TestChildDoneNoLiveParentRunNoSend(t *testing.T) {
+	t.Parallel()
 	f := newCD(t, "hook", "completed")
 	f.exec("UPDATE runs SET state='exited',ended_at=? WHERE id=?", db.Now(), f.parentRun)
 	f.notify(f.cturn)
@@ -404,6 +420,7 @@ func TestChildDoneNoLiveParentRunNoSend(t *testing.T) {
 }
 
 func TestChildDoneSlowParentDoesNotHoldUpAnother(t *testing.T) {
+	t.Parallel()
 	f := newCD(t, "terminal_fallback", "completed_fallback")
 	f.busy("p1-busy-sweep")
 	p2 := f.bot("parent-2", "claude")
@@ -447,6 +464,7 @@ func TestChildDoneSlowParentDoesNotHoldUpAnother(t *testing.T) {
 }
 
 func TestChildDoneSweepRecoversMissedEvent(t *testing.T) {
+	t.Parallel()
 	f := newCD(t, "terminal_fallback", "completed_fallback")
 	f.busy("parent-working-sweep")
 	if f.sweep() != 1 || f.notices() != 1 {
@@ -459,6 +477,7 @@ func TestChildDoneSweepRecoversMissedEvent(t *testing.T) {
 }
 
 func TestChildDoneSweepDoesNotBackfillOld(t *testing.T) {
+	t.Parallel()
 	f := newCD(t, "hook", "completed")
 	f.exec("UPDATE runs SET started_at=? WHERE id=?", iso(-3*time.Hour), f.parentRun)
 	f.exec("UPDATE turns SET completed_at=? WHERE id=?", iso(-2*time.Hour), f.cturn)
@@ -475,6 +494,7 @@ func (f *cdFix) relayToParent(content, sentIn string) {
 }
 
 func TestChildDoneAlreadyPromptedParentNoSecondNotice(t *testing.T) {
+	t.Parallel()
 	f := newCD(t, "hook", "completed")
 	f.relayToParent("工作完成，結果如下。", f.cturn)
 	f.notify(f.cturn)
@@ -484,6 +504,7 @@ func TestChildDoneAlreadyPromptedParentNoSecondNotice(t *testing.T) {
 }
 
 func TestChildDoneMidturnQuestionDoesNotSwallow(t *testing.T) {
+	t.Parallel()
 	f := newCD(t, "hook", "completed")
 	f.busy("parent-working-midturn")
 	f.relayToParent("請問資料庫連線字串要用 staging 還是 production？我先暫停等你回覆。", f.cturn)
@@ -494,6 +515,7 @@ func TestChildDoneMidturnQuestionDoesNotSwallow(t *testing.T) {
 }
 
 func TestChildDoneReportInAnotherTurnDoesNotCount(t *testing.T) {
+	t.Parallel()
 	f := newCD(t, "hook", "completed")
 	f.busy("parent-working-after")
 	o := f.addTurn("另一個回合的回覆")
@@ -515,6 +537,7 @@ func (f *cdFix) parentReturns() {
 }
 
 func TestChildDoneOfflineParentGetsItOnReturn(t *testing.T) {
+	t.Parallel()
 	f := newCD(t, "hook", "completed")
 	f.parentWindow(6*time.Hour, 3*time.Hour, 2*time.Hour)
 	older := f.addTurn("更早的一件事做完了，細節如下。")
@@ -534,6 +557,7 @@ func TestChildDoneOfflineParentGetsItOnReturn(t *testing.T) {
 }
 
 func TestChildDoneOfflineBackfillStopsAfterSevenDays(t *testing.T) {
+	t.Parallel()
 	f := newCD(t, "hook", "completed")
 	day := 24 * time.Hour
 	f.parentWindow(9*day, 8*day+12*time.Hour, 8*day)
@@ -549,6 +573,7 @@ func TestChildDoneOfflineBackfillStopsAfterSevenDays(t *testing.T) {
 }
 
 func TestChildDoneNewTurnDoesNotFanOut(t *testing.T) {
+	t.Parallel()
 	f := newCD(t, "hook", "completed")
 	f.busy("parent-working-near-duplicate")
 	f.notify(f.cturn)
@@ -560,6 +585,7 @@ func TestChildDoneNewTurnDoesNotFanOut(t *testing.T) {
 }
 
 func TestChildDoneUnknownBackgroundNotifiesImmediately(t *testing.T) {
+	t.Parallel()
 	f := newCD(t, "hook", "completed")
 	f.busy("parent-working-unknown-background")
 	f.notify(f.cturn)
@@ -576,6 +602,7 @@ func TestChildDoneUnknownBackgroundNotifiesImmediately(t *testing.T) {
 }
 
 func TestChildDoneAgySupplementReportsEveryReply(t *testing.T) {
+	t.Parallel()
 	f := newCD(t, "hook", "completed")
 	f.exec("UPDATE bots SET kind='agy' WHERE id=?", f.childID)
 	at := db.Now()
@@ -590,6 +617,7 @@ func TestChildDoneAgySupplementReportsEveryReply(t *testing.T) {
 }
 
 func TestChildDoneUndeliveredNoticeRetriedWithSuffix(t *testing.T) {
+	t.Parallel()
 	f := newCD(t, "hook", "completed")
 	f.busy("parent-working-retry")
 	f.notify(f.cturn)
@@ -605,6 +633,7 @@ func TestChildDoneUndeliveredNoticeRetriedWithSuffix(t *testing.T) {
 }
 
 func TestChildDoneRetryNotSuppressedAsNearDuplicate(t *testing.T) {
+	t.Parallel()
 	f := newCD(t, "hook", "completed")
 	f.busy("parent-working-retry-dup")
 	f.notify(f.cturn)
@@ -616,6 +645,7 @@ func TestChildDoneRetryNotSuppressedAsNearDuplicate(t *testing.T) {
 }
 
 func TestChildDoneRetryWaitsForCooldown(t *testing.T) {
+	t.Parallel()
 	f := newCD(t, "hook", "completed")
 	f.busy("parent-working-retry-cooldown")
 	f.notify(f.cturn)
@@ -627,6 +657,7 @@ func TestChildDoneRetryWaitsForCooldown(t *testing.T) {
 }
 
 func TestChildDoneRetrySurvivesRestart(t *testing.T) {
+	t.Parallel()
 	f := newCD(t, "hook", "completed")
 	f.busy("parent-working-retry-restart")
 	f.notify(f.cturn)
@@ -639,6 +670,7 @@ func TestChildDoneRetrySurvivesRestart(t *testing.T) {
 }
 
 func TestChildDonePendingNoticeNotFannedOut(t *testing.T) {
+	t.Parallel()
 	f := newCD(t, "hook", "completed")
 	f.busy("parent-working-pending")
 	for range 3 {
@@ -651,6 +683,7 @@ func TestChildDonePendingNoticeNotFannedOut(t *testing.T) {
 }
 
 func TestChildDoneWithdrawnNoticeNotRetried(t *testing.T) {
+	t.Parallel()
 	f := newCD(t, "hook", "completed")
 	f.busy("parent-working-withdrawn")
 	f.notify(f.cturn)
@@ -665,6 +698,7 @@ func TestChildDoneWithdrawnNoticeNotRetried(t *testing.T) {
 }
 
 func TestChildDoneUnreadableComposerRecordsAttempt(t *testing.T) {
+	t.Parallel()
 	f := newCD(t, "hook", "completed")
 	f.q.err = &ports.LcError{Kind: ports.LcConflict, Body: map[string]any{"reason": "composer_unreadable", "retryable": true, "sent": false}}
 	f.notify(f.cturn)
@@ -681,6 +715,7 @@ func TestChildDoneUnreadableComposerRecordsAttempt(t *testing.T) {
 }
 
 func TestChildDoneUnsentAttemptsStopAtLimitWithOneAlert(t *testing.T) {
+	t.Parallel()
 	f := newCD(t, "hook", "completed")
 	f.busy("parent-queue-failures")
 	b := f.base()
@@ -706,6 +741,7 @@ func TestChildDoneUnsentAttemptsStopAtLimitWithOneAlert(t *testing.T) {
 }
 
 func TestChildDoneUnconfirmedDeliveryDoesNotClaimCompletion(t *testing.T) {
+	t.Parallel()
 	f := newCD(t, "hook", "failed")
 	f.busy("parent-unconfirmed")
 	f.exec("UPDATE turns SET delivery='unknown',delivery_verified=0 WHERE id=?", f.cturn)
@@ -718,6 +754,7 @@ func TestChildDoneUnconfirmedDeliveryDoesNotClaimCompletion(t *testing.T) {
 }
 
 func TestChildDoneCombinesUnreportedTurns(t *testing.T) {
+	t.Parallel()
 	f := newCD(t, "hook", "completed")
 	f.busy("parent-combined")
 	f.exec("UPDATE runs SET agent_status='working' WHERE id=?", f.childRun)
@@ -739,6 +776,7 @@ func TestChildDoneCombinesUnreportedTurns(t *testing.T) {
 }
 
 func TestChildDoneBackgroundReportedAndAgainAfterFinish(t *testing.T) {
+	t.Parallel()
 	f := newCD(t, "hook", "completed")
 	f.busy("parent-background-reconcile")
 	f.bg.set(f.childRun, 1)
@@ -756,6 +794,7 @@ func TestChildDoneBackgroundReportedAndAgainAfterFinish(t *testing.T) {
 }
 
 func TestChildDoneWaitsForIdleAndPersists(t *testing.T) {
+	t.Parallel()
 	f := newCD(t, "hook", "completed")
 	f.busy("parent-child-idleness")
 	f.exec("UPDATE runs SET agent_status='working' WHERE id=?", f.childRun)
@@ -771,6 +810,7 @@ func TestChildDoneWaitsForIdleAndPersists(t *testing.T) {
 }
 
 func TestChildDoneSimilarResultAfterNewActivity(t *testing.T) {
+	t.Parallel()
 	f := newCD(t, "hook", "completed")
 	f.busy("parent-similar-new")
 	f.notify(f.cturn)
@@ -785,6 +825,7 @@ func TestChildDoneSimilarResultAfterNewActivity(t *testing.T) {
 }
 
 func TestChildDoneUnverifiedInflightIsNotAck(t *testing.T) {
+	t.Parallel()
 	f := newCD(t, "hook", "completed")
 	f.busy("parent-unverified")
 	f.notify(f.cturn)
@@ -799,6 +840,7 @@ func TestChildDoneUnverifiedInflightIsNotAck(t *testing.T) {
 }
 
 func TestChildDoneEarlierCreatedLaterCompletedNotLost(t *testing.T) {
+	t.Parallel()
 	f := newCD(t, "hook", "completed")
 	f.busy("parent-out-of-order")
 	e := db.NewULID()
@@ -817,6 +859,7 @@ func TestChildDoneEarlierCreatedLaterCompletedNotLost(t *testing.T) {
 }
 
 func TestChildDoneIdleWithoutTurnStillReports(t *testing.T) {
+	t.Parallel()
 	f := newCD(t, "hook", "completed")
 	f.busy("parent-no-turn")
 	f.exec("DELETE FROM messages WHERE turn_id=?", f.cturn)
@@ -830,6 +873,7 @@ func TestChildDoneIdleWithoutTurnStillReports(t *testing.T) {
 }
 
 func TestChildDoneInflightChildTurnDoesNotNotify(t *testing.T) {
+	t.Parallel()
 	f := newCD(t, "hook", "completed")
 	f.busy("parent-child-inflight")
 	cur := db.NewULID()
@@ -846,6 +890,7 @@ func TestChildDoneInflightChildTurnDoesNotNotify(t *testing.T) {
 }
 
 func TestChildDoneUnknownChildStatusDoesNotSuppress(t *testing.T) {
+	t.Parallel()
 	f := newCD(t, "hook", "completed")
 	f.busy("parent-unknown-child")
 	f.exec("UPDATE runs SET agent_status='unknown' WHERE id=?", f.childRun)
@@ -856,6 +901,7 @@ func TestChildDoneUnknownChildStatusDoesNotSuppress(t *testing.T) {
 }
 
 func TestChildDoneDeletedSourceDoesNotCancelRetry(t *testing.T) {
+	t.Parallel()
 	f := newCD(t, "hook", "completed")
 	f.busy("parent-source-deleted")
 	f.notify(f.cturn)
@@ -870,6 +916,7 @@ func TestChildDoneDeletedSourceDoesNotCancelRetry(t *testing.T) {
 }
 
 func TestChildDoneFailsClosedWithoutDeps(t *testing.T) {
+	t.Parallel()
 	if err := (&Deps{}).NotifyTurn(context.Background(), "x"); err == nil {
 		t.Fatal("nil store must fail")
 	}
@@ -895,6 +942,7 @@ func TestChildDoneFailsClosedWithoutDeps(t *testing.T) {
 }
 
 func TestChildDoneOnCompletedTurnDedupesInFlight(t *testing.T) {
+	t.Parallel()
 	f := newCD(t, "hook", "completed")
 	f.busy("parent-on-completed")
 	ctx, cancel := context.WithCancel(f.ctx)
@@ -922,6 +970,7 @@ func TestChildDoneOnCompletedTurnDedupesInFlight(t *testing.T) {
 }
 
 func TestChildDoneSQLIsVerbatim(t *testing.T) {
+	t.Parallel()
 	b, err := os.ReadFile("../../../../daemon/src/runners/child_done.rs")
 	if err != nil {
 		t.Fatal(err)

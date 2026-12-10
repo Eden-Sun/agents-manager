@@ -7,6 +7,7 @@ import (
 )
 
 func TestEveryExportedTypeKeepsTheSentinelOutOfEverySurface(t *testing.T) {
+	t.Parallel()
 	redactguard.Check(t, ".", []redactguard.Entry{
 		redactguard.Exempt[Adapter]("Adapter", "holds mutexes so it is only used through *Adapter, whose String, GoString and LogValue print the provider label only"),
 		redactguard.Of[Committed]("Committed"),

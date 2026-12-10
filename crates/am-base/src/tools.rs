@@ -822,6 +822,31 @@ pub fn read_login_expires_at(kind: &str, body: &str) -> Option<i64> {
     chrono::DateTime::parse_from_rfc3339(raw).ok().map(|dt| dt.timestamp_millis())
 }
 
+/// claude 的方案短標籤（#2500）：`planTier` 優先（`max_5x`→`Max 5x`），讀不懂就原字串；沒有 `planTier` 才看 `subscriptionType`。
+pub fn claude_plan_label(subscription: Option<&str>, tier: Option<&str>) -> Option<String> {
+    let known = |raw: &str| -> Option<&'static str> {
+        let low = raw.to_ascii_lowercase();
+        let low = low.trim_start_matches("default_").trim_start_matches("claude_");
+        Some(match low {
+            l if l.contains("ultra") => "Ultra",
+            l if l.contains("20x") => "Max 20x",
+            l if l.contains("5x") => "Max 5x",
+            "max" => "Max",
+            "pro" => "Pro",
+            "team" => "Team",
+            "team_premium" | "premium" => "Team Premium",
+            "enterprise" => "Enterprise",
+            "free" => "Free",
+            _ => return None,
+        })
+    };
+    match (tier, subscription) {
+        (Some(t), _) => Some(known(t).map_or_else(|| t.to_string(), str::to_string)),
+        (None, Some(s)) => Some(known(s).map_or_else(|| s.to_string(), str::to_string)),
+        (None, None) => None,
+    }
+}
+
 /// Anything unrecognised stays `None` ("could not tell"), never `Some(false)`.
 pub fn read_login_answer(kind: &str, body: &str) -> (Option<bool>, Option<String>, Option<String>) {
     let text = body.trim();
@@ -837,7 +862,8 @@ pub fn read_login_answer(kind: &str, body: &str) -> (Option<bool>, Option<String
             let Ok(v) = serde_json::from_str::<serde_json::Value>(&text[i..=j]) else { return (None, None, None) };
             let li = v.get("loggedIn").or_else(|| v.get("logged_in")).and_then(|x| x.as_bool());
             let account = v.get("email").and_then(|x| x.as_str()).map(str::to_string);
-            let plan = v.get("subscriptionType").and_then(|x| x.as_str()).map(str::to_string);
+            let str_of = |k: &str| v.get(k).and_then(|x| x.as_str()).map(str::trim).filter(|s| !s.is_empty());
+            let plan = claude_plan_label(str_of("subscriptionType"), str_of("planTier"));
             (li, account, plan)
         }
         "codex" => {
