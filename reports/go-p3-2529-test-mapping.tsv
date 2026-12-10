@@ -59,4 +59,3 @@ spoolreplay.Hosts	ConnectedRemotes	peer	peers.hosts	W6；root 必須來自 hosts
 spoolreplay.Processor	ProcessLocked	peer	peers.processor→hookproc.Processor	W1A／W1C
 spoolreplay.Deps	Wake	peer	peers.hookWake	W8 hook inbox worker
 spoolreplay.Deps	Instance	gap	""	spoolreplay.Deps.Instance：RuntimeMeta 沒有 instance slug
-—	domain	gap	—	lifecycle_poll.domain：W0 沒有 lifecycle_poll 領域與 core.lcPoll 欄位，wireLifecyclePoll 只回傳 wiring

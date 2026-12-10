@@ -79,11 +79,7 @@ func newPollEnv(t *testing.T) *pollEnv {
 	e.hosts.SetConnected(e.fence, "agm", true)
 	c.rt.HerdrPort = e.herdr
 	c.rt.HostRuntime = e.hosts
-	w, err := wireLifecyclePoll(c)
-	if err != nil {
-		t.Fatal(err)
-	}
-	e.w = w
+	e.w = &c.lcPoll
 	return e
 }
 
@@ -99,7 +95,7 @@ func TestLifecyclePollLeavesNoNilDependency(t *testing.T) {
 			t.Errorf("loop %s is not registered in knownLoops", l.name)
 		}
 	}
-	if !names["stuck-turn-sweeper"] || !names["hook-spool-scanner"] {
+	if len(e.c.loops) != len(names) || !names["stuck-turn-sweeper"] || !names["hook-spool-scanner"] {
 		t.Fatalf("loops = %v", names)
 	}
 	if e.c.state.Background.Unfinished() != nil && len(e.c.state.Background.Unfinished()) != 0 {

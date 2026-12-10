@@ -110,7 +110,16 @@ func pollPeerMissing(name string) {
 	}
 }
 
-func wireLifecyclePoll(c *core) (*lifecyclePollWiring, error) {
+func wireLifecyclePoll(c *core) error {
+	w, err := newLifecyclePoll(c)
+	if err != nil {
+		return err
+	}
+	c.lcPoll = *w
+	return nil
+}
+
+func newLifecyclePoll(c *core) (*lifecyclePollWiring, error) {
 	w := &lifecyclePollWiring{turns: eventbus.NewTurnBus(), peers: &pollPeers{}}
 	msgs, err := messages.New(messages.Deps{
 		Store: c.store, Bus: c.bus, Turns: w.turns, Status: pollStatus{c}, Hooks: pollMessageHooks{w},
@@ -137,9 +146,7 @@ func wireLifecyclePoll(c *core) (*lifecyclePollWiring, error) {
 		Store: c.store, Clock: c.rt.Clock, Locks: c.rt.BotLock, Files: c.rt.LocalFS, Tasks: c.rt.BgTasks,
 		Host: pollStuckHost{c: c, w: w}, House: pollHousekeeping{w},
 	})
-	life, cancel := context.WithCancel(context.Background())
-	c.onShutdown = append(c.onShutdown, cancel)
-	w.spool = spoolreplay.New(life, spoolreplay.Deps{
+	w.spool = spoolreplay.New(c.lifetime(), spoolreplay.Deps{
 		DB: c.store, FS: c.rt.LocalFS, Exec: c.rt.HostExec, Hosts: pollSpoolHosts{c: c, w: w}, Locks: c.rt.BotLock,
 		Clock: c.rt.Clock, Bg: c.rt.BgTasks, Process: pollSpoolProcessor{w}, Wake: w.wakeHookInbox,
 		DataDir: c.rt.RuntimeMeta.DataDir(),
