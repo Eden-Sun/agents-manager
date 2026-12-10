@@ -301,6 +301,100 @@
       ]
     },
     {
+      "expected": "[[projects]]\nid = \"p1\"\n\n[[projects.bots]]\nid = \"b1\"\nname = \"x\" # keep\n\n[[projects]]\nid = \"p2\"\n\n[[projects.bots]]\nid = \"b2\"\nname = \"z\"\n",
+      "name": "nested_bot_change_by_id",
+      "next": "[[projects]]\nid = \"p1\"\n\n[[projects.bots]]\nid = \"b1\"\nname = \"x\"\n\n[[projects]]\nid = \"p2\"\n\n[[projects.bots]]\nid = \"b2\"\nname = \"z\"\n",
+      "old": "[[projects]]\nid = \"p1\"\n\n[[projects.bots]]\nid = \"b1\"\nname = \"x\" # keep\n\n[[projects]]\nid = \"p2\"\n\n[[projects.bots]]\nid = \"b2\"\nname = \"y\"\n",
+      "unknown": []
+    },
+    {
+      "expected": "[[projects]]\nid = \"p1\"\n\n[[projects.bots]]\nid = \"b1\"\nname = \"x\"\n\n[[projects.bots]]\nid = \"b9\"\nname = \"n\"\n\n[[projects]]\nid = \"p2\"\n\n[[projects.bots]]\nid = \"b2\"\nname = \"y\"\n",
+      "name": "nested_bot_added_to_first_project",
+      "next": "[[projects]]\nid = \"p1\"\n\n[[projects.bots]]\nid = \"b1\"\nname = \"x\"\n\n[[projects.bots]]\nid = \"b9\"\nname = \"n\"\n\n[[projects]]\nid = \"p2\"\n\n[[projects.bots]]\nid = \"b2\"\nname = \"y\"\n",
+      "old": "[[projects]]\nid = \"p1\"\n\n[[projects.bots]]\nid = \"b1\"\nname = \"x\"\n\n[[projects]]\nid = \"p2\"\n\n[[projects.bots]]\nid = \"b2\"\nname = \"y\"\n",
+      "unknown": []
+    },
+    {
+      "expected": "[[projects]]\nid = \"p1\"\nlabel = \"a\"\n\n[[projects.bots]]\nid = \"b9\"\nname = \"n\"\n\n[[projects]]\nid = \"p2\"\n\n[[projects.bots]]\nid = \"b2\"\nname = \"y\"\n",
+      "name": "nested_bot_added_to_empty_project",
+      "next": "[[projects]]\nid = \"p1\"\nlabel = \"a\"\n\n[[projects.bots]]\nid = \"b9\"\nname = \"n\"\n\n[[projects]]\nid = \"p2\"\n\n[[projects.bots]]\nid = \"b2\"\nname = \"y\"\n",
+      "old": "[[projects]]\nid = \"p1\"\nlabel = \"a\"\n\n[[projects]]\nid = \"p2\"\n\n[[projects.bots]]\nid = \"b2\"\nname = \"y\"\n",
+      "unknown": []
+    },
+    {
+      "expected": "[[projects]]\nid = \"p1\"\n\n[[projects.bots]]\nid = \"b3\"\nname = \"w\"\n\n[[projects]]\nid = \"p2\"\n",
+      "name": "nested_bot_removed",
+      "next": "[[projects]]\nid = \"p1\"\n\n[[projects.bots]]\nid = \"b3\"\nname = \"w\"\n\n[[projects]]\nid = \"p2\"\n",
+      "old": "[[projects]]\nid = \"p1\"\n\n# first\n[[projects.bots]]\nid = \"b1\"\nname = \"x\"\n\n[projects.bots.env]\nA = \"1\"\n\n[[projects.bots]]\nid = \"b3\"\nname = \"w\"\n\n[[projects]]\nid = \"p2\"\n",
+      "unknown": []
+    },
+    {
+      "expected": "\n[[projects]]\nid = \"p2\"\n\n[[projects.bots]]\nid = \"b2\"\nname = \"y\"\n",
+      "name": "project_with_bots_removed",
+      "next": "[[projects]]\nid = \"p2\"\n\n[[projects.bots]]\nid = \"b2\"\nname = \"y\"\n",
+      "old": "[[projects]]\nid = \"p1\"\n\n[[projects.bots]]\nid = \"b1\"\nname = \"x\"\n\n[[projects]]\nid = \"p2\"\n\n[[projects.bots]]\nid = \"b2\"\nname = \"y\"\n",
+      "unknown": []
+    },
+    {
+      "expected": "[[projects]]\nid = \"p1\"\n\n[[projects.bots]]\nid = \"b1\"\nname = \"x\"\n\n[[projects]]\nid = \"p2\"\n\n[[projects.bots]]\nid = \"b2\"\nname = \"y\"\n\n[projects.bots.env]\nK = \"v\"\n",
+      "name": "project_with_bots_appended",
+      "next": "[[projects]]\nid = \"p1\"\n\n[[projects.bots]]\nid = \"b1\"\nname = \"x\"\n\n[[projects]]\nid = \"p2\"\n\n[[projects.bots]]\nid = \"b2\"\nname = \"y\"\n\n[projects.bots.env]\nK = \"v\"\n",
+      "old": "[[projects]]\nid = \"p1\"\n\n[[projects.bots]]\nid = \"b1\"\nname = \"x\"\n",
+      "unknown": []
+    },
+    {
+      "expected": "[[projects]]\nid = \"p1\"\n\n[[projects.bots]]\nid = \"b1\"\nname = \"x\"\n\n[projects.bots.env]\nA = \"1\" # c\n\n[[projects.bots]]\nid = \"b2\"\nname = \"y\"\n\n[projects.bots.env]\nA = \"2\"\nB = \"3\"\n",
+      "name": "nested_bot_env_changed",
+      "next": "[[projects]]\nid = \"p1\"\n\n[[projects.bots]]\nid = \"b1\"\nname = \"x\"\n\n[projects.bots.env]\nA = \"1\"\n\n[[projects.bots]]\nid = \"b2\"\nname = \"y\"\n\n[projects.bots.env]\nA = \"2\"\nB = \"3\"\n",
+      "old": "[[projects]]\nid = \"p1\"\n\n[[projects.bots]]\nid = \"b1\"\nname = \"x\"\n\n[projects.bots.env]\nA = \"1\" # c\n\n[[projects.bots]]\nid = \"b2\"\nname = \"y\"\n\n[projects.bots.env]\nA = \"1\"\n",
+      "unknown": []
+    },
+    {
+      "expected": "[[projects]]\nid = \"p1\"\nmode = \"expert\"\n\n[projects.role_policy.manager]\nkeep_warm = false\ncontext_tokens = 200000\n\n[projects.role_policy.advisor]\nkeep_warm = false\n\n[[projects.bots]]\nid = \"b1\"\nname = \"x\"\n",
+      "name": "role_policy_changed",
+      "next": "[[projects]]\nid = \"p1\"\nmode = \"expert\"\n\n[projects.role_policy.advisor]\nkeep_warm = false\n\n[projects.role_policy.manager]\nkeep_warm = false\ncontext_tokens = 200000\n\n[[projects.bots]]\nid = \"b1\"\nname = \"x\"\n",
+      "old": "[[projects]]\nid = \"p1\"\nmode = \"expert\"\n\n[projects.role_policy.manager]\nkeep_warm = true\n\n[[projects.bots]]\nid = \"b1\"\nname = \"x\"\n",
+      "unknown": []
+    },
+    {
+      "expected": "[[projects]]\nid = \"p1\"\n\n[[projects.bots]]\nid = \"b1\"\nname = \"z\"\nfuture = 1\ninstruction_files = [\"a\"]\n",
+      "name": "nested_bot_unknown_key_kept",
+      "next": "[[projects]]\nid = \"p1\"\n\n[[projects.bots]]\nid = \"b1\"\nname = \"z\"\n",
+      "old": "[[projects]]\nid = \"p1\"\n\n[[projects.bots]]\nid = \"b1\"\nname = \"x\"\nfuture = 1\ninstruction_files = [\"a\"]\n",
+      "unknown": [
+        "projects.0.bots.0.future",
+        "projects.0.bots.0.instruction_files"
+      ]
+    },
+    {
+      "expected": "[[projects]]\nid = \"p1\"\n\n[[projects.bots]]\nid = \"b1\"\nname = \"x\"\n\n[[projects.bots]]\nid = \"b2\"\nname = \"y\"\n",
+      "name": "nested_bot_reorder",
+      "next": "[[projects]]\nid = \"p1\"\n\n[[projects.bots]]\nid = \"b2\"\nname = \"y\"\n\n[[projects.bots]]\nid = \"b1\"\nname = \"x\"\n",
+      "old": "[[projects]]\nid = \"p1\"\n\n[[projects.bots]]\nid = \"b1\"\nname = \"x\"\n\n[[projects.bots]]\nid = \"b2\"\nname = \"y\"\n",
+      "unknown": []
+    },
+    {
+      "expected": "[[projects]]\nid = \"p1\"\nmode = \"expert\"\n\n[[projects.bots]]\nid = \"b1\"\nname = \"x\"\n\n[projects.deputy]\nbot_id = \"b1\"\nafter_sec = 180\n",
+      "name": "deputy_added",
+      "next": "[[projects]]\nid = \"p1\"\nmode = \"expert\"\n\n[projects.deputy]\nbot_id = \"b1\"\nafter_sec = 180\n\n[[projects.bots]]\nid = \"b1\"\nname = \"x\"\n",
+      "old": "[[projects]]\nid = \"p1\"\nmode = \"expert\"\n\n[[projects.bots]]\nid = \"b1\"\nname = \"x\"\n",
+      "unknown": []
+    },
+    {
+      "expected": "[[projects]]\nid = \"p1\"\n\n[[projects]]\nid = \"p2\"\n\n[[projects.bots]]\nid = \"b2\"\nname = \"y\"\n\n[[projects.bots]]\nid = \"b1\"\nname = \"x\"\n",
+      "name": "bot_moved_between_projects",
+      "next": "[[projects]]\nid = \"p1\"\n\n[[projects]]\nid = \"p2\"\n\n[[projects.bots]]\nid = \"b2\"\nname = \"y\"\n\n[[projects.bots]]\nid = \"b1\"\nname = \"x\"\n",
+      "old": "[[projects]]\nid = \"p1\"\n\n[[projects.bots]]\nid = \"b1\"\nname = \"x\" # c1\n\n[[projects]]\nid = \"p2\"\n\n[[projects.bots]]\nid = \"b2\"\nname = \"y\"\n",
+      "unknown": []
+    },
+    {
+      "expected": "# head\n[[projects]]\nid = \"p1\"\n\n[[projects.bots]]\nid = \"b1\"\nname = \"x\"\n\n# second\n[[projects]]\nid = \"p2\"\n",
+      "name": "project_reorder",
+      "next": "[[projects]]\nid = \"p2\"\n\n[[projects]]\nid = \"p1\"\n\n[[projects.bots]]\nid = \"b1\"\nname = \"x\"\n",
+      "old": "# head\n[[projects]]\nid = \"p1\"\n\n[[projects.bots]]\nid = \"b1\"\nname = \"x\"\n\n# second\n[[projects]]\nid = \"p2\"\n",
+      "unknown": []
+    },
+    {
       "expected": "a = 1\ns = \"x\\ny\\\"\"\n",
       "name": "string_escapes_new",
       "next": "a = 1\ns = \"x\\ny\\\"\"\n",
@@ -316,6 +410,20 @@
     {
       "text": "title = \"\"\"\nhi \"there\"\nnext\"\"\"\ncount = -3\nratio = 0.25\nwhole = 4.0\non = true\ntags = [\n    \"a\",\n    \"b'c\",\n]\nempty = []\nnums = [\n    1,\n    2,\n    3,\n]\ngrid = [\n    [1],\n    [],\n]\nnested_tags = [\n    true,\n    false,\n]\nopt = \"set\"\nnone_hosts = []\nquoted = \"it's\"\n\n[server]\nlisten = \"127.0.0.1:7788\"\nexternal = false\nflags = []\n\n[[hosts]]\nname = \"h1\"\nport = 22\n\n[[hosts]]\nname = \"h2\"\nport = 2200\nopts = [\n    \"-o\",\n    \"X=1\",\n]\n\n[outer.inner]\nx = 100000000000000000000.0\n",
       "variant": 1
+    }
+  ],
+  "projects": [
+    {
+      "text": "title = \"t\"\n\n[[projects]]\nid = \"p1\"\npath = \"/x\"\nlabel = \"x\"\nmode = \"parent_child\"\nhost = \"local\"\nbots = []\n",
+      "variant": 0
+    },
+    {
+      "text": "title = \"t\"\n\n[[projects]]\nid = \"p1\"\npath = \"/x\"\nlabel = \"x\"\nmode = \"parent_child\"\nhost = \"local\"\n\n[[projects.bots]]\nid = \"b1\"\nname = \"w-1\"\nkind = \"claude\"\nmanager_use = true\nargs = []\nautostart = false\ninject_hooks = true\nauto_approve = true\n",
+      "variant": 1
+    },
+    {
+      "text": "title = \"t\"\n\n[[projects]]\nid = \"p1\"\npath = \"/x\"\nlabel = \"x\"\nmode = \"expert\"\nspecialist_dispatch = false\nhost = \"mac\"\nhanded_off_to = \"box\"\n\n[projects.role_policy.advisor]\nkeep_warm = false\n\n[projects.role_policy.manager]\ncontext_tokens = 200000\nkeep_warm = true\n\n[projects.deputy]\nbot_id = \"b2\"\nafter_sec = 180\n\n[[projects.bots]]\nid = \"b1\"\nname = \"w-1\"\nkind = \"claude\"\nmanager_use = true\nargs = []\nautostart = false\ninject_hooks = true\nauto_approve = true\n\n[[projects.bots]]\nid = \"b2\"\nname = \"w-2\"\nkind = \"codex\"\nrole = \"executor\"\ntrack = \"ui\"\nmanager_use = false\nauto_low_priority = true\nmodel = \"gpt-5\"\neffort = \"high\"\nfast = true\npersona = 'p \"q\"'\nargs = [\n    \"--a\",\n    \"b\",\n]\nautostart = true\ninject_hooks = false\nauto_approve = false\nidentity = \"co1\"\nherdr_session = \"default\"\ncreate_request_id = \"r1\"\ncreate_fingerprint = \"f1\"\nfork_from = \"b1\"\nweb_search = true\nweb_fetch = true\n\n[projects.bots.runtime_override]\nhot_compact_min_pct = 50\nkeep_warm_after_min = 30\n\n[projects.bots.env]\nA = \"1\"\nB = \"x y\"\n\n[[projects]]\npath = \"/y\"\nlabel = \"y\"\nmode = \"parent_child\"\nhost = \"local\"\n\n[[projects.bots]]\nid = \"b3\"\nname = \"w-3\"\nkind = \"claude\"\nmanager_use = true\nargs = []\nautostart = false\ninject_hooks = true\nauto_approve = true\n",
+      "variant": 2
     }
   ],
   "strings": [

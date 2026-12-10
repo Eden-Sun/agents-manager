@@ -1,0 +1,12 @@
+rust_file	rust_test	go_test	status	note
+crates/am-config/src/lib.rs	tests::a_write_keeps_hand_written_comments_and_unknown_keys	config_test.TestAWriteKeepsHandWrittenCommentsAndUnknownKeys	ported	
+crates/am-config/src/lib.rs	tests::removing_and_adding_bots_only_touches_those_bots	config_test.TestRemovingAndAddingBotsOnlyTouchesThoseBots	ported	
+crates/am-config/src/lib.rs	tests::specialist_switch_defaults_on_and_retired_keys_are_ignored	config_test.TestSpecialistSwitchDefaultsOnAndRetiredKeysAreIgnored	ported	Go 不整份重寫：退役鍵留在檔案裡（Rust render_preserving 也留）
+crates/am-config/src/lib.rs	tests::unset_specialist_fields_are_not_written	config_test.TestUnsetSpecialistFieldsAreNotWritten	ported	
+crates/am-config/src/lib.rs	tests::update_preserves_external_bots_even_when_the_file_mtime_did_not_change	config_test.TestUpdatePreservesExternalBots	ported	Go 每次寫入都重讀磁碟，不看 mtime
+crates/am-config/src/lib.rs	render_preserving（巢狀陣列表）	tomltext.TestMergeMatchesRustTomlEditFixture	ported	fixture_gen 以 toml_edit 產生 13 個巢狀案例；重排三案 Go 搬段落（已知差異）
+crates/am-config/src/lib.rs	toml::to_string_pretty(ProjectCfg/BotCfg)	config_test.TestProjectsEncodeMatchesRustTomlPretty	ported	逐位元組
+crates/am-config/src/lib.rs	serde 預設與必填欄位	config_test.TestProjectAndBotDefaultsFollowRust	ported	
+crates/am-config/src/lib.rs	ProjectCfg::clear_invalid_deputy	config_test.TestClearInvalidDeputy	ported	
+crates/am-config/src/lib.rs	（無對應）	config_test.TestJSONShapedValuesAreWrittenLikeRust	go_only	json.Number 正規化
+crates/am-config/src/lib.rs	（無對應）	config_test.TestReorderingProjectsAndBotsKeepsTheirText	go_only	重排搬段落（已知差異）

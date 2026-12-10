@@ -162,6 +162,7 @@ func (s *Store) ChangeGuarded(ctx context.Context, edit func(*Config) error, gua
 	if err := edit(&next); err != nil {
 		return Change{}, err
 	}
+	canonicalProjects(&next)
 	if err := s.hooks.ValidateProjection(next); err != nil {
 		return Change{}, err
 	}
