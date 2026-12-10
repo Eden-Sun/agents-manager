@@ -76,7 +76,7 @@ func ReassignStaleApprovals(ctx context.Context, s *db.CoreStore, unavailable st
 			continue
 		}
 		owner := ownerOrDefault(e.ClaimedBy, e.Role)
-		if !ShouldReassign(ageSecs(e.CreatedAt, time.Now()), owner, unavailable) {
+		if !ShouldReassign(ageSecs(e.CreatedAt, nowTime(now)), owner, unavailable) {
 			continue
 		}
 		ok, err := reassignOne(ctx, s, e, unavailable, now)
@@ -92,6 +92,14 @@ func ReassignStaleApprovals(ctx context.Context, s *db.CoreStore, unavailable st
 		emit("supervisor_changed", map[string]any{"approvals_reassigned": moved, "to_role": store.RolePatrol.AsStr(), "reason": unavailable})
 	}
 	return moved, nil
+}
+
+func nowTime(now string) time.Time {
+	t, err := time.Parse("2006-01-02T15:04:05.000Z", now)
+	if err != nil {
+		return time.Now()
+	}
+	return t
 }
 
 func closeSettledEvent(ctx context.Context, s *db.CoreStore, id, now string) {

@@ -1945,3 +1945,10 @@ Rust `daemon/src/lifecycle_tests/hookrecv/` 共 80 條：已轉譯 62、近似 7
 - 派送／notify 的上游錯誤寫進 DB `error` 欄時照 Rust `format!("{e:?}")`：`lcDebug`（`rustdebug.go`）輸出 `Upstream("…")`、`Unavailable(Object {"k": String("v")})` 等 `LcError`＋`serde_json::Value` 的 Debug 格式（鍵排序同 BTreeMap）；非 `LcError` 一律當 `Upstream`。限制：Go 解出的 JSON 數字是 float64，整數值的浮點（Rust 端 `1.0`）會印成 `Number(1)`。
 - 與 Rust 的差異：generation 閂屬於 `Runtime` 實例（Rust 是行程全域 static），組裝層只建一個；Rust 測試專用的 panic／計數 static 不移植，改由 `Segments` 假件 panic 與 `TurnFeed` 訂閱次數驗證。
 - 接線注意（尚未接）：`RoleFaults` 正式實作（Rust `role_faults` 表）、`Maintenance.WindowHeld`（3d）、`CandidateSwitch`（`switch_candidate` 含 config 投影）、`Config` 讀 `[supervisor]`、`Turns`／`Quota` 的 lifecycle／quota 轉接、`Segments` 對 health／failover／responder／idle_sleep／keepwarm 的轉接、`TurnFeed` 對 eventbus 的轉接，以及 daemon 啟動時呼叫 `Respawn` 與各主機 `BackfillQuotaLimitsOnce`。
+
+## P3 supervisor 影子回放（P3-3g，#2506，`internal/supervisor/shadow_test.go`）
+
+- 基準由 Rust 產生：`daemon/src/supervisor_tests/shadow_fixture.rs` 用真 `App`（flow_fixture）跑場景，把場景前後整個 DB dump 成 `INSERT OR REPLACE` 文字與每一步的呼叫和開始時間，寫進 `godaemon/internal/supervisor/testdata/shadow/<場景>.json`。只有設 `AGM_SUPERVISOR_SHADOW_OUT=<目錄>` 才寫檔；remote cargo 不轉送環境變數，重產時直接在本機執行建好的 `agents_managerd-*` 測試二進位（篩 `supervisor_tests::shadow_fixture`）。
+- Go 端用 `schemaguard/fresh.sql`＋init 文字建影子 DB（`testdb.ShadowStore`），controller 的 `Now` 與 `db.SetNowFunc` 都設成該步的 Rust 開始時間，跑完用 `shadow.DiffDB`（`NormalizeNewULIDs`）比 init／Rust 終態／Go 終態。比對前把每格裡的 RFC3339 時間換成相對第一步的整數秒（`<T0+900s>`），吸收 Rust 實際耗時的毫秒差。
+- 場景：撞限停放、時間到重送、409 保險絲與一般 defer、回合完成結算、通知放棄、核准改派。Go 的 port 替身照 Rust 真 port 在該場景的結果（沒有 run 的 bot 送字回 409「bot has no active run」、無額度讀數）。Rust 的 lifecycle 送字會先替目標 bot 建 conversation 列，這張表在會送字的場景不比，改斷言新增的 conversation 恰好是 Go 送過字的 bot。
+- 尚未涵蓋：維護窗口（等 #2480 合併）、每台一次的額度回填（等 quota runners 接線）。
