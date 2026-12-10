@@ -1,10 +1,13 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
@@ -169,10 +172,74 @@ func TestBuildCoreRefusesADBThatResolvesIntoAnotherTempWorkdir(t *testing.T) {
 	if err := os.Symlink(other, opts.shadowDB); err != nil {
 		t.Fatal(err)
 	}
+	before, err := os.ReadFile(other)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if c, err := buildCore(opts); err == nil {
 		c.state.Stop()
 		c.conn.Close()
 		c.shadowDir.Close()
 		t.Fatal("a shadow db that resolves into another temp workdir must be refused")
+	}
+	assertUntouchedDB(t, other, before)
+}
+
+func assertUntouchedDB(t *testing.T, path string, before []byte) {
+	t.Helper()
+	after, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(before, after) {
+		t.Errorf("%s was modified (journal mode header %v -> %v)", path, before[18:20], after[18:20])
+	}
+	for _, suffix := range []string{"-wal", "-shm", "-journal"} {
+		if _, err := os.Lstat(path + suffix); !errors.Is(err, fs.ErrNotExist) {
+			t.Errorf("SQLite left %s%s beside a db it must not open: %v", path, suffix, err)
+		}
+	}
+}
+
+func TestBuildCoreRunsSQLiteOnlyOnAPrivateCopyNeverOnTheGivenDB(t *testing.T) {
+	opts := shadowOptions(t)
+	before, err := os.ReadFile(opts.shadowDB)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if before[18] != 1 {
+		t.Fatalf("fixture must start in rollback-journal mode, header %v", before[18:20])
+	}
+	c, err := buildCore(opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var seq int
+	var name, file string
+	if err := c.conn.QueryRow("PRAGMA database_list").Scan(&seq, &name, &file); err != nil {
+		t.Fatal(err)
+	}
+	work := filepath.Join(c.shadowRoot, c.shadowWork)
+	if filepath.Dir(file) != work || !strings.HasPrefix(c.shadowWork, ".agm-core-") {
+		t.Fatalf("the pool must sit on the private copy under %s, got %s", work, file)
+	}
+	if st, err := os.Stat(work); err != nil || st.Mode().Perm() != 0o700 {
+		t.Fatalf("the private work dir must be 0700: %v %v", st, err)
+	}
+	assertUntouchedDB(t, opts.shadowDB, before)
+	c.shutdown(nil)
+	if _, err := os.Lstat(work); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("shutdown must remove the private work dir: %v", err)
+	}
+}
+
+func TestBuildCoreRefusesAShadowDBWithAnUnmergedWAL(t *testing.T) {
+	opts := shadowOptions(t)
+	if err := os.WriteFile(opts.shadowDB+"-wal", []byte("pending"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if c, err := buildCore(opts); err == nil {
+		c.shutdown(nil)
+		t.Fatal("a shadow db with an unmerged -wal must be refused instead of copied without it")
 	}
 }

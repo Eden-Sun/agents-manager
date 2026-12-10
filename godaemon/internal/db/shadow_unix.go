@@ -14,3 +14,5 @@ func nlinkOf(_ string, fi os.FileInfo) uint64 {
 	}
 	return uint64(st.Nlink)
 }
+
+func NlinkFile(_ *os.File, fi os.FileInfo) uint64 { return nlinkOf("", fi) }

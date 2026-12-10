@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync/atomic"
+	"syscall"
 
 	apibotcore "github.com/Eden-Sun/agents-manager/godaemon/internal/apibot/core"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
@@ -161,7 +162,7 @@ func (f shadowFS) Chmod(ctx context.Context, path string, mode fs.FileMode) erro
 	if err != nil {
 		return err
 	}
-	h, err := f.dir.Open(rel)
+	h, err := f.dir.OpenFile(rel, os.O_RDONLY|syscall.O_NONBLOCK, 0)
 	if err != nil {
 		return f.confine(path, err)
 	}
@@ -183,7 +184,7 @@ func (f shadowFS) soleLink(h *os.File, path string) error {
 	if !st.Mode().IsRegular() {
 		return &fs.PathError{Op: "open", Path: path, Err: fmt.Errorf("not a regular file: %w", fs.ErrInvalid)}
 	}
-	if db.Nlink(h.Name(), st) != 1 {
+	if db.NlinkFile(h, st) != 1 {
 		return f.deny.refuse("操作與 shadow 目錄外共用 inode 的硬連結 " + path)
 	}
 	return nil
