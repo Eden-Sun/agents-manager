@@ -9,6 +9,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/agybusy"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/delivery"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/live"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/messages"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/observed"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/prompt"
@@ -61,8 +62,7 @@ type Ext struct {
 	AgyBusy  *agybusy.Tracker
 	Observed *observed.Tracker
 
-	RecoverLiveDebts func(ctx context.Context) error
-	StartBot         func(ctx context.Context, bot ports.BotID) (ports.RunID, error)
+	StartBot func(ctx context.Context, bot ports.BotID) (ports.RunID, error)
 
 	ArmProgress             func(ctx context.Context, run ports.RunID, bot ports.BotID, turn ports.TurnID)
 	ArmStall                func(ctx context.Context, run ports.RunID, bot ports.BotID, turn ports.TurnID)
@@ -81,7 +81,6 @@ type Ext struct {
 	IdentityConfigDir func(ctx context.Context, host string, identity *string) (string, error)
 	IdleWakeLocked    func(ctx context.Context, bot ports.BotID, why string) error
 	RunIfCurrent      func(ctx context.Context, fence ports.HostFence, fn func(context.Context) error) (bool, error)
-	CodexClosePicker  func(ctx context.Context, c prompt.Client, pane string) bool
 
 	APINativePromptTTL func(ctx context.Context, bot ports.BotID, text, clientRequestID string, ttlSecs int64, attachmentIDs []string, replyJSON *string) (ports.PromptOut, error)
 	APINativePrompt    func(ctx context.Context, bot ports.BotID, text, clientRequestID string) error
@@ -98,8 +97,7 @@ type Ext struct {
 	AgyModelUnlisted  func(ctx context.Context, bot db.Bot, host, model string) bool
 	AgyImagesBegin    func(ctx context.Context, bot ports.BotID, turn ports.TurnID, conv string) error
 
-	CodexLive          prompt.CodexLive
-	LiveDebt           prompt.LiveDebt
+	Models             live.ModelList
 	ObserveCodexScreen func(ctx context.Context, run db.Run, screen string)
 	CodexNotices       delivery.CodexNotices
 	CodexCwdPrompt     delivery.CodexCwdPrompt

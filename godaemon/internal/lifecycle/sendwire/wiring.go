@@ -3,7 +3,6 @@ package sendwire
 import (
 	"context"
 	"errors"
-	"sync"
 	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/cacheclock"
@@ -12,8 +11,11 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/keepwarm"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/agyinsert"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/composerdraft"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/deferredlive"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/delivery"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/lateproof"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/live"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/livedebt"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/owed"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/prompt"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/queue"
@@ -38,8 +40,7 @@ type Wiring struct {
 	env  Env
 	memo *typedMemo
 
-	gapMu sync.Mutex
-	gaps  map[string]int64
+	pace live.Pace
 
 	Delivery  delivery.Services
 	Late      *lateproof.Service
@@ -57,6 +58,8 @@ type Wiring struct {
 	Guards       *prompt.Guards
 	Nudger       *prompt.Nudger
 	LiveWindows  *prompt.LiveApplyWindows
+	LiveDebt     *livedebt.Service
+	Deferred     *deferredlive.Service
 	Slash        *prompt.Slash
 	Busy         *prompt.BusySender
 	Steerer      *prompt.Steerer
@@ -92,7 +95,7 @@ func Build(env Env) (*Wiring, error) {
 	if rt.Clock == nil || rt.BotLock == nil || rt.BgTasks == nil || rt.LocalFS == nil || rt.DBContext == nil || rt.RuntimeMeta == nil {
 		return nil, errors.New("sendwire.Build：RuntimeSet 的 Clock、BotLock、BgTasks、LocalFS、DBContext、RuntimeMeta 必填")
 	}
-	w := &Wiring{env: env, memo: &typedMemo{runs: map[ports.RunID]struct{}{}}}
+	w := &Wiring{env: env, memo: &typedMemo{runs: map[ports.RunID]struct{}{}}, pace: live.DefaultPace()}
 	var err error
 	hosts, runs, msgs := promptHosts{w}, promptRuns{w}, messageBridge{w}
 	maint, bridge := maintenance{w}, stopBridge{w}
@@ -153,11 +156,17 @@ func Build(env Env) (*Wiring, error) {
 		return nil, err
 	}
 	w.LiveWindows = prompt.NewLiveApplyWindows(rt.Clock)
+	if w.LiveDebt, err = livedebt.New(livedebt.Deps{Store: env.Store, Clock: rt.Clock, Tasks: rt.BgTasks, Status: msgs, Fast: env.Fast}); err != nil {
+		return nil, err
+	}
 	if w.Slash, err = prompt.NewSlash(prompt.SlashDeps{
 		Store: env.Store, Locks: rt.BotLock, Clock: rt.Clock, Runs: runs, Targets: runs, Memo: lazyMemo{w}, Messages: msgs,
-		Codex: codexLive{w}, Debt: liveDebt{w}, Status: msgs, Interrupt: bridge, Maintenance: maint, Agy: agyServices{w},
+		Codex: codexLive{w}, Debt: w.LiveDebt, Status: msgs, Interrupt: bridge, Maintenance: maint, Agy: agyServices{w},
 		API: apiBots{w}, Progress: watchers{w}, Windows: w.LiveWindows, Fast: env.Fast,
 	}); err != nil {
+		return nil, err
+	}
+	if w.Deferred, err = deferredlive.New(deferredlive.Deps{Apply: w.Slash, Events: env.Events, Clock: rt.Clock, Tasks: rt.BgTasks}); err != nil {
 		return nil, err
 	}
 	if w.Busy, err = prompt.NewBusySender(prompt.BusySendDeps{
@@ -220,4 +229,5 @@ func (w *Wiring) RetainRuns(active []ports.RunID) {
 func (w *Wiring) RetainBots(live []ports.BotID) {
 	w.Owed.RetainBots(live)
 	w.Nudger.RetainBots(live)
+	w.Deferred.RetainBots(live)
 }

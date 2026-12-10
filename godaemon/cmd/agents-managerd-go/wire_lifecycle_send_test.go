@@ -3,9 +3,7 @@ package main
 import (
 	"context"
 	"errors"
-	"log/slog"
 	"strings"
-	"sync"
 	"testing"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
@@ -22,11 +20,12 @@ func TestSendDomainIsBuiltOnTheSharedCore(t *testing.T) {
 	if s.send.Late != s.late {
 		t.Fatal("the send domain must use the one late-proof service")
 	}
-	found := false
+	found, debts := false, false
 	for _, r := range c.recover {
 		found = found || (r.name == "queue rearm_retries" && r.order == sendwire.RearmQueueOrder)
+		debts = debts || (r.name == "recover_live_apply_debts" && r.order == sendwire.RecoverLiveDebtsOrder)
 	}
-	if !found {
+	if !found || !debts {
 		t.Fatal("the queue re-arm must run at startup")
 	}
 	if err := c.validate(); err != nil {
@@ -66,23 +65,21 @@ INSERT INTO runs (id, bot_id, state, agent_status, pane_id, herdr_session, start
 
 func TestSendEventInputsReachTheSendServices(t *testing.T) {
 	c := shadowCore(t, nil)
-	sendNudge{c.lcSend.send}.PokeResumeNudge("nobody")
-	logged := &lockedLog{}
-	prev := slog.Default()
-	slog.SetDefault(slog.New(slog.NewTextHandler(logged, nil)))
-	t.Cleanup(func() { slog.SetDefault(prev) })
-	q := sendQueueFlush{c.lcSend.send}
-	q.DeferredLive("nobody")
-	q.DeferredLive("nobody")
-	slog.SetDefault(prev)
-	if n := strings.Count(logged.String(), "deferred live 尚未移植"); n != 1 {
-		t.Fatalf("the missing deferred live is warned once, not per request: %d\n%s", n, logged.String())
+	nudge, queue := sendNudge{c.lcSend.send}, sendQueueFlush{w: c.lcSend.send, ctx: c.lifetime()}
+	nudge.PokeResumeNudge("nobody")
+	queue.DeferredLive("nobody")
+	if left := c.state.Background.Unfinished(); len(left) != 0 {
+		t.Fatalf("an idle edge with nothing deferred must not spawn work: %v", left)
 	}
-	if n := c.lcSend.send.GapCalls(sendwire.GapDeferredLive); n != 2 {
-		t.Fatalf("dropped deferred-live requests must be counted, got %d", n)
+	if !c.lcSend.send.Deferred.Defer("nobody", []string{"fast"}, "base", "next", false) {
+		t.Fatal("deferring must be accepted")
 	}
-	if gaps := c.lcSend.gaps(); len(gaps) < 2 || !strings.Contains(gaps[0], sendwire.GapDeferredLive) {
-		t.Fatalf("the gap list must name deferred live and the unwired peers: %v", gaps)
+	queue.DeferredLive("nobody")
+	if left := c.state.Background.Unfinished(); len(left) != 1 {
+		t.Fatalf("the idle edge must schedule the deferred apply: %v", left)
+	}
+	if gaps := c.lcSend.gaps(); len(gaps) == 0 {
+		t.Fatal("unwired peers must be listed as gaps")
 	}
 	if _, armed := c.lcSend.send.Nudger.ArmedRun("nobody"); armed {
 		t.Fatal("poking a bot with no armed nudge must not arm one")
@@ -112,21 +109,4 @@ INSERT INTO turns (id, conversation_id, origin, status, delivery, created_at) VA
 	if n := c.deny.Calls(); n != 0 {
 		t.Fatalf("the shadow run reached out %d times", n)
 	}
-}
-
-type lockedLog struct {
-	mu sync.Mutex
-	b  strings.Builder
-}
-
-func (l *lockedLog) Write(p []byte) (int, error) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	return l.b.Write(p)
-}
-
-func (l *lockedLog) String() string {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	return l.b.String()
 }
