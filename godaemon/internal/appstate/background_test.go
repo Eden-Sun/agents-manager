@@ -2,6 +2,7 @@ package appstate
 
 import (
 	"context"
+	"runtime"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -155,6 +156,41 @@ func TestWaitForReportsUnfinishedTasks(t *testing.T) {
 	close(release)
 	if got := b.WaitFor(2 * time.Second); got != nil {
 		t.Fatalf("WaitFor after release = %v, want nil", got)
+	}
+}
+
+func TestWaitForLeavesNoGoroutineBehindWhenItTimesOut(t *testing.T) {
+	b := NewBackground()
+	release := make(chan struct{})
+	defer close(release)
+	b.Go(context.Background(), "stuck", func(context.Context) { <-release })
+	before := runtime.NumGoroutine()
+	const calls = 50
+	for range calls {
+		if got := b.WaitFor(time.Millisecond); len(got) != 1 || got[0] != "stuck" {
+			t.Fatalf("WaitFor = %v, want [stuck]", got)
+		}
+	}
+	if after := runtime.NumGoroutine(); after > before+5 {
+		t.Fatalf("%d timed-out WaitFor calls left %d goroutines behind", calls, after-before)
+	}
+}
+
+func TestWaitForSeesTasksStartedWhileWaiting(t *testing.T) {
+	b := NewBackground()
+	first := make(chan struct{})
+	second := make(chan struct{})
+	b.Go(context.Background(), "first", func(context.Context) { <-first })
+	go func() {
+		b.Go(context.Background(), "second", func(context.Context) { <-second })
+		close(first)
+	}()
+	if got := b.WaitFor(100 * time.Millisecond); len(got) != 1 || got[0] != "second" {
+		t.Fatalf("a task registered before the first one ended must still be waited for, got %v", got)
+	}
+	close(second)
+	if got := b.WaitFor(2 * time.Second); got != nil {
+		t.Fatalf("WaitFor after release = %v", got)
 	}
 }
 
