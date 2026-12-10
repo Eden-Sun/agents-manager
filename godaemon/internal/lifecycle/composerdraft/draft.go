@@ -276,3 +276,11 @@ func (s Service) WithDraft(ctx context.Context, p Pane, run db.Run, bot db.Bot, 
 	out.Body = body
 	return &out
 }
+
+func SameDraft(expectToken, runID, pane string, now *string) bool {
+	return sameDraftPtr(expectToken, runID, pane, now)
+}
+
+func (s Service) NotAComposer(kind string, run db.Run, read Read) *ports.LcError {
+	return s.notAComposer(kind, run, read)
+}
