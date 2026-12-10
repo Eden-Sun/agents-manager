@@ -23,7 +23,9 @@ handler 在 `godaemon/internal/api/core`：驗證、身分判斷、錯誤對應�
 - `*NotInConfig`、`*DeleteRefused`：段三刪除用（見下）。
 - 其他 error → 502 upstream。
 
-後續段會在 `ConfigWriter` 追加（同一介面，簽名會在各段 commit 定下並更新本檔）：建 bot、改 bot。
+| `CreateBot(ctx, projectID, NewBotCfg) (CreatedBot, error)` | `create_bot` 的 `update_and_project` 閉包 | 找不到專案 → `ErrNoProject`；`CreateRequestID` 非 nil 且已有同鍵條目：`CreateFingerprint` 相同 → 回 `CreatedBot{Replayed:true, BotID, Name}`（不寫），不同 → `*RequestIDReused{BotID}`。否則呼叫 `b.PickName(inConfig)`（`inConfig(name)`＝該專案 config 裡已有這名字；回 `ErrDuplicateName` 就原樣回傳），push `BotCfg{id, name, kind, role, model, effort, fast, persona, args, autostart, inject_hooks, auto_approve, identity, env, create_request_id, create_fingerprint, manager_use:true}` 並投影。驗證時身份不存在 → `ErrUnknownIdentity` |
+
+後續段會在 `ConfigWriter` 追加：改 bot（段五）。
 
 ## 其他小介面（`deps.go`）——接線單或各自擁有者實作
 
@@ -41,6 +43,8 @@ handler 在 `godaemon/internal/api/core`：驗證、身分判斷、錯誤對應�
 | `DeleteLifecycle.StopBotLocked/MarkRunExited/PurgeBotDir` | `lifecycle::stop_bot_locked`、`mark_run_exited`、`purge_bot_dir` | 包 `lifecycle/stop`、`lifecycle/queue` 既有 Service |
 | `DeleteCleanup.ScheduleRetentionAfterDelete/SweepSchedules/ClearDrafts/RevokeBotShare/RevokeProjectShares` | `api_bot`、`schedules::base::spawn_sweep`、`drafts::clear_keys`、`share::revoke_*` | |
 | `Runtime.Caller func(*http.Request) string` | `config_audit::http_caller` | 沒注入＝`"-"`；寫進 intent 的 `requested_by` |
+
+| `BotCreation`（`bots_deps.go`） | `create_bot` 用到的外部狀態 | `OpenAIConfigured`＝`openai::provider::configured`；`KindDisabled`＝`identity_prefs::kind_disabled`；`IdentityKind`＝`tools::identity_for_host`；`HostKnown`＝`app.hosts.get`；`LatestOpus`＝`share::cage::latest_opus`；`ReserveShareBot/FinishShareBot/KeepNewRemoteShare`＝`share::admin`；`AdmitIdentity`＝`identity_fence::admit`（回 release、是否進柵）；`RequestIDInConfig`＝任一專案的 bot 有這個 `create_request_id` |
 
 `api::detach` 不用介面：handler 內以 `context.WithoutCancel`＋goroutine 跑收尾，client 斷線也跑完。
 
