@@ -2,7 +2,11 @@ package sendwire
 
 import (
 	"context"
-	"log/slog"
+	"time"
+
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/live"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 )
 
 const (
@@ -33,14 +37,7 @@ func (w *Wiring) Loops() []Loop {
 
 func (w *Wiring) RecoverSteps() []Step {
 	return []Step{
-		{Order: RecoverLiveDebtsOrder, Name: "recover_live_apply_debts", Run: func(ctx context.Context) error {
-			recover := w.ext().RecoverLiveDebts
-			if recover == nil {
-				slog.Warn("go-p3 送達接線：live apply debt 復原尚未接上，略過")
-				return nil
-			}
-			return recover(ctx)
-		}},
+		{Order: RecoverLiveDebtsOrder, Name: "recover_live_apply_debts", Run: w.LiveDebt.Recover},
 		{Order: RearmKeepWarmOrder, Name: "keepwarm rearm_windows", Run: func(ctx context.Context) error {
 			_, err := w.KeepWarm.RearmWindows(ctx)
 			return err
@@ -56,20 +53,32 @@ func (w *Wiring) RecoverSteps() []Step {
 	}
 }
 
-const GapDeferredLive = "Queue.DeferredLive"
+const bootVersionDelay = time.Second
 
-func (w *Wiring) NoteGap(name string) int64 {
-	w.gapMu.Lock()
-	defer w.gapMu.Unlock()
-	if w.gaps == nil {
-		w.gaps = map[string]int64{}
+func (w *Wiring) SpawnBootVersionRead(ctx context.Context, fence *ports.HostFence, kind, botID, runID, paneID string) {
+	if kind != "codex" {
+		return
 	}
-	w.gaps[name]++
-	return w.gaps[name]
-}
-
-func (w *Wiring) GapCalls(name string) int64 {
-	w.gapMu.Lock()
-	defer w.gapMu.Unlock()
-	return w.gaps[name]
+	w.env.RT.BgTasks.Go(context.WithoutCancel(ctx), "codex-live", func(task context.Context) {
+		delay := bootVersionDelay
+		if w.env.Fast {
+			delay = time.Millisecond
+		}
+		boot := live.BootVersion{Store: w.env.Store, Delay: delay, Current: func() bool { return fence == nil || w.current(task, *fence) }}
+		live.RememberBootVersion(task, boot, kind, botID, runID, func(ctx context.Context) (string, bool) {
+			var run *db.Run
+			if err := w.env.Store.Read(func(q db.CoreConn) (err error) {
+				run, err = db.Fetch[db.Run](ctx, q, runID)
+				return err
+			}); err != nil || run == nil {
+				return "", false
+			}
+			c, err := w.clientForRun(ctx, *run)
+			if err != nil || (fence != nil && !c.fence.SameAuthority(*fence)) {
+				return "", false
+			}
+			screen, err := c.ReadVisible(ctx, paneID, liveScreenRows)
+			return screen, err == nil
+		})
+	})
 }

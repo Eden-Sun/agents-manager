@@ -1,7 +1,7 @@
 package main
 
 import (
-	"log/slog"
+	"context"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/lateproof"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/prompt"
@@ -30,9 +30,9 @@ func wireLifecycleSend(c *core) error {
 		c.lcSend.keepWarm = w.KeepWarm
 	}
 	c.events.in.Nudge = sendNudge{w}
-	c.events.in.Queue = sendQueueFlush{w}
+	c.events.in.Queue = sendQueueFlush{w: w, ctx: c.lifetime()}
 	for _, s := range w.RecoverSteps() {
-		if s.Order == sendwire.RearmQueueOrder {
+		if s.Order == sendwire.RearmQueueOrder || s.Order == sendwire.RecoverLiveDebtsOrder {
 			c.recover = append(c.recover, step{order: s.Order, name: s.Name, run: s.Run})
 		}
 	}
@@ -43,18 +43,17 @@ type sendNudge struct{ w *sendwire.Wiring }
 
 func (n sendNudge) PokeResumeNudge(bot string) { n.w.Nudger.Poke(bot) }
 
-type sendQueueFlush struct{ w *sendwire.Wiring }
+type sendQueueFlush struct {
+	w   *sendwire.Wiring
+	ctx context.Context
+}
 
 func (q sendQueueFlush) FlushQueued(bot ports.BotID) { q.w.Queue.ScheduleFlushQueued(bot) }
 
-func (q sendQueueFlush) DeferredLive(bot ports.BotID) {
-	if q.w.NoteGap(sendwire.GapDeferredLive) == 1 {
-		slog.Warn("go-p3 送達接線：deferred live 尚未移植，閒置後不會補套延後的設定（#2545）", "bot", bot)
-	}
-}
+func (q sendQueueFlush) DeferredLive(bot ports.BotID) { q.w.Deferred.Schedule(q.ctx, bot) }
 
 func (w lifecycleSendWiring) gaps() []string {
-	out := []string{sendwire.GapDeferredLive + "：Go 還沒有 deferred live（#2545）"}
+	var out []string
 	for _, name := range w.send.Missing() {
 		out = append(out, "peers."+name+" 尚未接上")
 	}

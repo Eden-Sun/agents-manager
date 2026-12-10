@@ -28,11 +28,12 @@ func TestSendDomainIsBuiltOnTheSharedCore(t *testing.T) {
 			t.Fatalf("%s is wired but still listed as pending", name)
 		}
 	}
-	found := false
+	found, debts := false, false
 	for _, r := range c.recover {
 		found = found || (r.name == "queue rearm_retries" && r.order == sendwire.RearmQueueOrder)
+		debts = debts || (r.name == "recover_live_apply_debts" && r.order == sendwire.RecoverLiveDebtsOrder)
 	}
-	if !found {
+	if !found || !debts {
 		t.Fatal("the queue re-arm must run at startup")
 	}
 	if err := c.validate(); err != nil {
@@ -74,12 +75,18 @@ func TestSendEventInputsReachTheSendServices(t *testing.T) {
 	c := shadowCore(t, nil)
 	c.events.in.Nudge.PokeResumeNudge("nobody")
 	c.events.in.Queue.DeferredLive("nobody")
-	c.events.in.Queue.DeferredLive("nobody")
-	if n := c.lcSend.send.GapCalls(sendwire.GapDeferredLive); n != 2 {
-		t.Fatalf("dropped deferred-live requests must be counted, got %d", n)
+	if left := c.state.Background.Unfinished(); len(left) != 0 {
+		t.Fatalf("an idle edge with nothing deferred must not spawn work: %v", left)
 	}
-	if gaps := c.lcSend.gaps(); len(gaps) < 2 || !strings.Contains(gaps[0], sendwire.GapDeferredLive) {
-		t.Fatalf("the gap list must name deferred live and the unwired peers: %v", gaps)
+	if !c.lcSend.send.Deferred.Defer("nobody", []string{"fast"}, "base", "next", false) {
+		t.Fatal("deferring must be accepted")
+	}
+	c.events.in.Queue.DeferredLive("nobody")
+	if left := c.state.Background.Unfinished(); len(left) != 1 {
+		t.Fatalf("the idle edge must schedule the deferred apply: %v", left)
+	}
+	if gaps := c.lcSend.gaps(); len(gaps) == 0 {
+		t.Fatal("unwired peers must be listed as gaps")
 	}
 	if _, armed := c.lcSend.send.Nudger.ArmedRun("nobody"); armed {
 		t.Fatal("poking a bot with no armed nudge must not arm one")
