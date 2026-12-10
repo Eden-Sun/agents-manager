@@ -1,0 +1,737 @@
+package relay
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"os"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
+)
+
+type fakeHerdr struct {
+	mu     sync.Mutex
+	panes  map[string]*PaneInfo
+	agents []ChildAgent
+	err    error
+}
+
+func (f *fakeHerdr) PaneGet(_ context.Context, pane string) (*PaneInfo, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.err != nil {
+		return nil, f.err
+	}
+	return f.panes[pane], nil
+}
+
+func (f *fakeHerdr) AgentList(context.Context) ([]ChildAgent, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]ChildAgent(nil), f.agents...), f.err
+}
+
+func (f *fakeHerdr) AgentListFor(ctx context.Context, _, _ string) ([]ChildAgent, bool, error) {
+	a, err := f.AgentList(ctx)
+	return a, true, err
+}
+
+type herdrAgents struct{ h *fakeHerdr }
+
+func (a herdrAgents) AgentList(ctx context.Context, host, session string) ([]ChildAgent, bool, error) {
+	return a.h.AgentListFor(ctx, host, session)
+}
+
+type fakeFence struct {
+	key     string
+	current bool
+	session *string
+	herdr   *fakeHerdr
+}
+
+func (f *fakeFence) AuthorityKey() string { return f.key }
+func (f *fakeFence) IsCurrentNow() bool   { return f.current }
+func (f *fakeFence) RunCurrent(ctx context.Context, fn func(context.Context) error) (error, bool) {
+	if !f.current {
+		return nil, false
+	}
+	return fn(ctx), true
+}
+func (f *fakeFence) SessionForBot(context.Context, string) *string { return f.session }
+func (f *fakeFence) Herdr(context.Context, string) SpawnHerdr {
+	if f.herdr == nil {
+		return nil
+	}
+	return f.herdr
+}
+
+type fakeHosts struct {
+	mu     sync.Mutex
+	fences map[string]*fakeFence
+}
+
+func (f *fakeHosts) Fence(_ context.Context, host string) SpawnFence {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if fc, ok := f.fences[host]; ok {
+		return fc
+	}
+	return nil
+}
+
+type fakeRoles struct{ deny bool }
+
+func (f fakeRoles) SpawnAuthority(context.Context, string) error {
+	if f.deny {
+		return errors.New("denied")
+	}
+	return nil
+}
+
+type pretrustCall struct {
+	Kind     string
+	Identity *string
+	Cwd      string
+}
+
+type fakeSupport struct {
+	mu         sync.Mutex
+	identities []Identity
+	models     map[string]any
+	pretrust   []pretrustCall
+	warnings   []string
+	notes      map[string]string
+	noteErr    error
+	claims     []string
+	claimErr   error
+	passes     int
+}
+
+func (f *fakeSupport) IdentitiesForHost(context.Context, string) []Identity { return f.identities }
+func (f *fakeSupport) CachedModels(_ context.Context, host, kind string, identity *string) (any, bool) {
+	k := host + "/" + kind
+	if identity != nil {
+		k += "/" + *identity
+	}
+	m, ok := f.models[k]
+	return m, ok
+}
+func (f *fakeSupport) PretrustForStart(_ context.Context, _, kind string, identity *string, _, cwd string) []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.pretrust = append(f.pretrust, pretrustCall{kind, identity, cwd})
+	return f.warnings
+}
+func (f *fakeSupport) NotePurpose(_ context.Context, _, pane, bot, _ string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.noteErr != nil {
+		return f.noteErr
+	}
+	if f.notes == nil {
+		f.notes = map[string]string{}
+	}
+	f.notes[pane] = bot
+	return nil
+}
+func (f *fakeSupport) ClaimForRun(_ context.Context, bot, run, pane string) error {
+	f.claims = append(f.claims, bot+"|"+run+"|"+pane)
+	return f.claimErr
+}
+func (f *fakeSupport) ScheduleDeferredPass(string) { f.passes++ }
+
+type spawnFix struct {
+	*env
+	herdr   *fakeHerdr
+	fence   *fakeFence
+	hosts   *fakeHosts
+	support *fakeSupport
+	parent  string
+	token   string
+	run     string
+}
+
+func newSpawn(t *testing.T) *spawnFix {
+	e := newEnv(t)
+	sess := "test"
+	h := &fakeHerdr{panes: map[string]*PaneInfo{}}
+	f := &spawnFix{env: e, herdr: h, fence: &fakeFence{key: "local#1", current: true, session: &sess, herdr: h}, support: &fakeSupport{}}
+	f.hosts = &fakeHosts{fences: map[string]*fakeFence{"local": f.fence}}
+	e.deps.Gate, e.deps.Hosts, e.deps.Roles, e.deps.Support, e.deps.Herdr = NewGate(), f.hosts, fakeRoles{}, f.support, herdrAgents{h}
+	f.parent = e.bot("parent", "claude")
+	f.token = "tok-" + f.parent
+	f.run = db.NewULID()
+	e.exec("INSERT INTO runs(id,bot_id,state,agent_status,workspace_id,pane_id,agent_name,herdr_session,started_at) VALUES(?,?,'running','idle','ws-1',?,'agent','test',?)", f.run, f.parent, "pane-"+f.parent, db.Now())
+	return f
+}
+
+func (f *spawnFix) hdr() http.Header {
+	h := http.Header{}
+	h.Set("X-AM-Bot-Token", f.token)
+	return h
+}
+
+func (f *spawnFix) begin(b SpawnBegin) SpawnResult {
+	if b.BotID == "" {
+		b.BotID = f.parent
+	}
+	return f.deps.SpawnBegin(f.ctx, f.hdr(), b)
+}
+
+func (f *spawnFix) reserve() string {
+	f.t.Helper()
+	r := f.begin(SpawnBegin{})
+	if r.Status != http.StatusOK {
+		f.t.Fatalf("begin: %v", r.Body)
+	}
+	return r.Body["permit_id"].(string)
+}
+
+func (f *spawnFix) finish(permit, pane string) SpawnResult {
+	return f.deps.SpawnFinish(f.ctx, f.hdr(), SpawnFinish{BotID: f.parent, PermitID: permit, PaneID: pane, Purpose: "login shell"})
+}
+
+func (g *Gate) age(bot, id string, d time.Duration) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if p := g.permits[bot][id]; p != nil {
+		p.at = g.now().Add(-d)
+	}
+}
+
+func (g *Gate) active(bot, id string) bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	p := g.permits[bot][id]
+	return p != nil && p.alive(g.now())
+}
+
+func TestGatePendingRotationRefusesSpawnsAndSpawnRefusesRotation(t *testing.T) {
+	g := NewGate()
+	b := "gate-test"
+	if g.Reserve(b, "before-rotation", PermitTTL, nil) != nil {
+		t.Fatal("reserve")
+	}
+	var inflight SpawnsInFlightError
+	if err := g.BeginRotation(b); !errors.As(err, &inflight) || inflight.N != 1 {
+		t.Fatal(err)
+	}
+	if g.Reserve(b, "during-failed-rotation", PermitTTL, nil) != nil {
+		t.Fatal("failed fence must be cleared")
+	}
+	g.Release(b, "before-rotation")
+	g.Release(b, "during-failed-rotation")
+	if g.BeginRotation(b) != nil {
+		t.Fatal("rotation")
+	}
+	if g.BeginRotation(b) != ErrAlreadyRotating {
+		t.Fatal("double rotation")
+	}
+	if g.Reserve(b, "during-rotation", PermitTTL, nil) == nil {
+		t.Fatal("reserve during rotation")
+	}
+	g.EndRotation(b)
+	if g.Reserve(b, "after-aborted-rotation", PermitTTL, nil) != nil {
+		t.Fatal("after abort")
+	}
+}
+
+func TestGateExpiredPermitDoesNotBlockRotation(t *testing.T) {
+	g := NewGate()
+	_ = g.Reserve("ttl", "stuck", PermitTTL, nil)
+	g.age("ttl", "stuck", PermitTTL+time.Second)
+	if g.BeginRotation("ttl") != nil || g.active("ttl", "stuck") {
+		t.Fatal("expired permit blocks")
+	}
+}
+
+func TestGatePermitBoundToOnePaneAndAbortCannotRaceFinish(t *testing.T) {
+	g := NewGate()
+	b, p := "single-pane", "one-use"
+	_ = g.Reserve(b, p, PermitTTL, nil)
+	if _, err := g.ClaimFinish(b, p, "w1:p1"); err != nil {
+		t.Fatal(err)
+	}
+	if g.Release(b, p) {
+		t.Fatal("abort raced finish")
+	}
+	if _, err := g.ClaimFinish(b, p, "w1:p2"); err != ErrFinishInProgress {
+		t.Fatal(err)
+	}
+	g.UnclaimFinish(b, p, "w1:p1")
+	if _, err := g.ClaimFinish(b, p, "w1:p2"); err != ErrFinishPaneMismatch {
+		t.Fatal(err)
+	}
+	if _, err := g.ClaimFinish(b, p, "w1:p1"); err != nil {
+		t.Fatal(err)
+	}
+	if !g.CompleteFinish(b, p, "w1:p1") {
+		t.Fatal("complete")
+	}
+	if _, err := g.ClaimFinish(b, p, "w1:p1"); err != ErrFinishMissing {
+		t.Fatal(err)
+	}
+}
+
+func TestPermitLifetimeIsBounded(t *testing.T) {
+	for in, want := range map[string]time.Duration{"": PermitTTL, "abc": PermitTTL, "30000": PermitTTL, "120000": 150 * time.Second, "999999999999": MaxPermitTTL, " +120000 ": 150 * time.Second, "-5": PermitTTL, "99999999999999999999999": PermitTTL} {
+		if got := PermitTTLFor(in); got != want {
+			t.Errorf("%q: %v want %v", in, got, want)
+		}
+	}
+}
+
+func TestRotationFenceClearsOnClose(t *testing.T) {
+	g := NewGate()
+	fc, err := BeginRotationFence(g, "b")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if g.Reserve("b", "p", PermitTTL, nil) == nil {
+		t.Fatal("fenced")
+	}
+	fc.Close()
+	fc.Close()
+	if g.Reserve("b", "p", PermitTTL, nil) != nil {
+		t.Fatal("cleared")
+	}
+	if _, err := BeginRotationFence(nil, "b"); err == nil {
+		t.Fatal("nil gate must refuse")
+	}
+}
+
+func modelSnapshot(t *testing.T) any {
+	v, err := serdejson.DecodeAny(`{"models": [
+		{"id": "gpt-6.9-astra"},
+		{"id": "gpt-6-astra", "description": "Previous generation"},
+		{"id": "preview-id", "display_name": "GPT-6.10-Astra"},
+		{"id": "gpt-99-astra", "description": "Previous generation"},
+		{"id": "gpt-7-sol"},
+		{"id": "gpt-6-luna", "description": "Previous generation"}
+	]}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return v
+}
+
+func TestSpawnModelAliasUsesLatestCurrentFamilyMember(t *testing.T) {
+	s := modelSnapshot(t)
+	for req, want := range map[string]string{"AsTrA": "preview-id", "sol": "gpt-7-sol", "gpt-6.9-astra": "", "gpt-6-luna": "", "gpt-99-astra": "", "terra": "", "unknown": "", "ſol": ""} {
+		got, err := ResolveSpawnModel(s, req)
+		if err != nil {
+			t.Fatalf("%s: %v", req, err)
+		}
+		if (got == nil) != (want == "") || (got != nil && *got != want) {
+			t.Errorf("%s: %v", req, got)
+		}
+	}
+	if _, err := ResolveSpawnModel(s, "gpt-6-astra"); err == nil || !strings.Contains(err.Error(), "preview-id") {
+		t.Fatal(err)
+	}
+	if m, err := ResolveSpawnModel(nil, "astra"); m != nil || err != nil {
+		t.Fatal("no snapshot")
+	}
+}
+
+func TestSpawnBeginChecksTheRequestedIdentityCache(t *testing.T) {
+	f := newSpawn(t)
+	f.support.identities = []Identity{{Name: "codex-test", Kind: "codex"}}
+	f.support.models = map[string]any{"local/codex/codex-test": modelSnapshot(t)}
+	call := func(model, identity string) SpawnResult {
+		return f.begin(SpawnBegin{Purpose: "agent", Kind: "codex", Identity: identity, Model: model})
+	}
+	r := call("gpt-6-astra", "codex-test")
+	if r.Status != http.StatusUnprocessableEntity || r.Body["reason"] != "previous_model_generation" || r.Body["permit_id"] != nil {
+		t.Fatal(r)
+	}
+	for _, c := range [][3]string{{"astra", "codex-test", "preview-id"}, {"gpt-6.9-astra", "codex-test", ""}, {"gpt-6-astra", "", ""}, {"", "codex-test", ""}} {
+		r := call(c[0], c[1])
+		if r.Status != http.StatusOK {
+			t.Fatal(r)
+		}
+		got, _ := r.Body["resolved_model"].(string)
+		if got != c[2] {
+			t.Fatalf("%v: %v", c, r.Body)
+		}
+		f.deps.Gate.Release(f.parent, r.Body["permit_id"].(string))
+	}
+}
+
+func TestChildCredentialIsNotIssuedForOccupiedPane(t *testing.T) {
+	f := newSpawn(t)
+	f.herdr.panes["w1:p-busy"] = &PaneInfo{}
+	f.herdr.agents = []ChildAgent{{PaneID: "w1:p-busy"}}
+	r := f.begin(SpawnBegin{Purpose: "agent", PaneID: "w1:p-busy", ChildName: "other-child"})
+	if r.Status != http.StatusConflict {
+		t.Fatal(r)
+	}
+	if n := f.str("SELECT count(*) FROM child_credentials"); *n != "0" {
+		t.Fatal(*n)
+	}
+	if f.deps.Gate.BeginRotation(f.parent) != nil {
+		t.Fatal("permit leaked")
+	}
+}
+
+func TestSpawnBeginIssuesChildCredentialForEmptyPane(t *testing.T) {
+	f := newSpawn(t)
+	cwd := "/work/tree"
+	f.herdr.panes["w1:p-new"] = &PaneInfo{Cwd: &cwd}
+	r := f.begin(SpawnBegin{Purpose: "agent", PaneID: "w1:p-new", ChildName: "kid", Kind: "agy"})
+	if r.Status != http.StatusOK || r.Body["spawn_id"] == nil || r.Body["child_token"] == nil {
+		t.Fatal(r)
+	}
+	h := f.str("SELECT token_hash FROM child_credentials WHERE spawn_id=? AND state='pending' AND pane_id='w1:p-new' AND host='local' AND herdr_session='test'", r.Body["spawn_id"])
+	if h == nil || *h != HashChildToken(r.Body["child_token"].(string)) {
+		t.Fatal("credential")
+	}
+	if len(f.support.pretrust) != 1 || f.support.pretrust[0].Cwd != cwd || f.support.pretrust[0].Kind != "agy" {
+		t.Fatal(f.support.pretrust)
+	}
+	bad := f.begin(SpawnBegin{Purpose: "agent", PaneID: "w1:p-new", ChildName: "bad name", Kind: "agy"})
+	if bad.Status != http.StatusBadRequest {
+		t.Fatal(bad)
+	}
+}
+
+func TestSpawnPretrustIdentitySelection(t *testing.T) {
+	f := newSpawn(t)
+	f.exec("UPDATE bots SET identity='cc1' WHERE id=?", f.parent)
+	f.support.identities = []Identity{{Name: "cc2", Kind: "claude"}, {Name: "ag1", Kind: "agy"}}
+	cwd := "/w"
+	f.herdr.panes["w1:p"] = &PaneInfo{ForegroundCwd: &cwd}
+	for _, c := range [][3]string{{"claude", "cc2", "cc2"}, {"claude", "ag1", "cc1"}, {"claude", "nope", "cc1"}, {"claude", "", "cc1"}, {"agy", "ag1", "ag1"}, {"agy", "", ""}, {"codex", "", ""}} {
+		f.support.pretrust = nil
+		r := f.begin(SpawnBegin{Purpose: "agent", PaneID: "w1:p", ChildName: "kid", Kind: c[0], Identity: c[1]})
+		if r.Status != http.StatusOK || len(f.support.pretrust) != 1 {
+			t.Fatalf("%v: %v", c, r)
+		}
+		got := ""
+		if p := f.support.pretrust[0].Identity; p != nil {
+			got = *p
+		}
+		if got != c[2] {
+			t.Fatalf("%v: %q", c, got)
+		}
+		f.deps.Gate.Release(f.parent, r.Body["permit_id"].(string))
+	}
+	f.support.pretrust = nil
+	r := f.begin(SpawnBegin{Purpose: "agent", PaneID: "w1:p", ChildName: "kid", Kind: "other"})
+	if r.Status != http.StatusOK || len(f.support.pretrust) != 0 {
+		t.Fatal("non-agent kind must not pretrust")
+	}
+	f.support.warnings = []string{"write failed"}
+	r = f.begin(SpawnBegin{Purpose: "agent", PaneID: "w1:p", ChildName: "kid", Kind: "agy"})
+	if r.Status != http.StatusOK {
+		t.Fatal("pretrust failure must only warn")
+	}
+}
+
+func TestFinishingASpawnForAPlainShellPaneRegistersIt(t *testing.T) {
+	f := newSpawn(t)
+	p := f.reserve()
+	f.herdr.panes["w1:p-shell"] = &PaneInfo{}
+	r := f.finish(p, "w1:p-shell")
+	if r.Status != http.StatusOK || r.Body["registered"] != true || f.support.notes["w1:p-shell"] != f.parent {
+		t.Fatal(r)
+	}
+	r = f.finish(p, "w1:p-shell")
+	if r.Status != http.StatusConflict || r.Body["reason"] != "spawn_permit_missing" {
+		t.Fatal(r)
+	}
+}
+
+func TestFinishingASpawnForAnUnknownPaneStaysFenced(t *testing.T) {
+	f := newSpawn(t)
+	p := f.reserve()
+	r := f.finish(p, "w1:p-retry")
+	if r.Status != http.StatusServiceUnavailable || r.Body["reason"] != "spawn_pane_unverified" {
+		t.Fatal(r)
+	}
+	var inflight SpawnsInFlightError
+	if !errors.As(f.deps.Gate.BeginRotation(f.parent), &inflight) {
+		t.Fatal("still fenced")
+	}
+	f.herdr.panes["w1:p-retry"] = &PaneInfo{}
+	r = f.finish(p, "w1:p-retry")
+	if r.Status != http.StatusOK {
+		t.Fatal(r)
+	}
+}
+
+func TestALongAgentStartTimeoutKeepsItsPermitUntilFinish(t *testing.T) {
+	f := newSpawn(t)
+	r := f.begin(SpawnBegin{TimeoutMs: "120000"})
+	p := r.Body["permit_id"].(string)
+	f.deps.Gate.age(f.parent, p, 100*time.Second)
+	var inflight SpawnsInFlightError
+	if err := f.deps.Gate.BeginRotation(f.parent); !errors.As(err, &inflight) || inflight.N != 1 {
+		t.Fatal(err)
+	}
+	f.herdr.panes["w1:p9"] = &PaneInfo{}
+	if r := f.finish(p, "w1:p9"); r.Status != http.StatusOK {
+		t.Fatal(r)
+	}
+	q := f.reserve()
+	f.deps.Gate.age(f.parent, q, PermitTTL+time.Second)
+	if f.deps.Gate.BeginRotation(f.parent) != nil {
+		t.Fatal("expired quick permit blocks")
+	}
+}
+
+func TestASpawnPermitCannotRegisterAPaneAfterItsHostIsRepointed(t *testing.T) {
+	f := newSpawn(t)
+	p := f.reserve()
+	f.hosts.fences["local"] = &fakeFence{key: "local#2", current: true, session: f.fence.session, herdr: f.herdr}
+	f.herdr.panes["w1:pane-7"] = &PaneInfo{}
+	r := f.finish(p, "w1:pane-7")
+	if r.Status != http.StatusConflict || r.Body["reason"] != "spawn_host_superseded" || len(f.support.notes) != 0 {
+		t.Fatal(r)
+	}
+	if f.deps.Gate.BeginRotation(f.parent) != nil {
+		t.Fatal("rejected permit must be dropped")
+	}
+}
+
+func TestSpawnFinishSupersededRunAndSessionAreRejected(t *testing.T) {
+	f := newSpawn(t)
+	p := f.reserve()
+	f.herdr.panes["w1:x"] = &PaneInfo{}
+	f.exec("UPDATE runs SET state='exited' WHERE id=?", f.run)
+	if r := f.finish(p, "w1:x"); r.Body["reason"] != "spawn_run_superseded" {
+		t.Fatal(r)
+	}
+	g := newSpawn(t)
+	p = g.reserve()
+	g.herdr.panes["w1:x"] = &PaneInfo{}
+	g.exec("UPDATE runs SET herdr_session='other' WHERE id=?", g.run)
+	if r := g.finish(p, "w1:x"); r.Body["reason"] != "spawn_session_superseded" {
+		t.Fatal(r)
+	}
+	h := newSpawn(t)
+	p = h.reserve()
+	h.herdr.panes["w1:x"] = &PaneInfo{}
+	h.support.noteErr = errors.New("db")
+	if r := h.finish(p, "w1:x"); r.Status != http.StatusServiceUnavailable || r.Body["reason"] != "pane_registration_failed" {
+		t.Fatal(r)
+	}
+	h.support.noteErr = nil
+	if r := h.finish(p, "w1:x"); r.Status != http.StatusOK {
+		t.Fatal("retry after transient failure", r)
+	}
+}
+
+func TestSpawnAuthIsFailClosed(t *testing.T) {
+	f := newSpawn(t)
+	bad := http.Header{}
+	bad.Set("X-AM-Bot-Token", "wrong")
+	if r := f.deps.SpawnBegin(f.ctx, bad, SpawnBegin{BotID: f.parent}); r.Status != http.StatusUnauthorized {
+		t.Fatal(r)
+	}
+	if r := f.deps.SpawnBegin(f.ctx, http.Header{}, SpawnBegin{BotID: f.parent}); r.Status != http.StatusUnauthorized {
+		t.Fatal(r)
+	}
+	mixed := f.hdr()
+	mixed.Set("X-AM-Child-Token", "x")
+	if r := f.deps.SpawnBegin(f.ctx, mixed, SpawnBegin{BotID: f.parent}); r.Status != http.StatusUnauthorized || r.Body["reason"] != "mixed_proof" {
+		t.Fatal(r)
+	}
+	f.exec("INSERT INTO shared_bots(bot_id,workspace,profile,created_at) VALUES(?,?,'restricted',?)", f.parent, "ws", db.Now())
+	if r := f.begin(SpawnBegin{}); r.Status != http.StatusForbidden || r.Body["reason"] != "restricted_bot" {
+		t.Fatal(r)
+	}
+	g := newSpawn(t)
+	g.deps.Gate = nil
+	if r := g.begin(SpawnBegin{}); r.Status != http.StatusServiceUnavailable {
+		t.Fatal(r)
+	}
+	h := newSpawn(t)
+	h.deps.Hosts = nil
+	if r := h.begin(SpawnBegin{}); r.Status != http.StatusConflict || r.Body["reason"] != "spawn_host_unavailable" {
+		t.Fatal(r)
+	}
+	i := newSpawn(t)
+	i.exec("UPDATE projects SET mode='expert' WHERE id=?", i.pid)
+	i.deps.Roles = nil
+	if r := i.begin(SpawnBegin{Purpose: "agent"}); r.Status != http.StatusForbidden || r.Body["reason"] != "expert_no_child" {
+		t.Fatal(r)
+	}
+	if r := i.begin(SpawnBegin{Purpose: "pane"}); r.Status != http.StatusOK {
+		t.Fatal(r)
+	}
+	j := newSpawn(t)
+	j.fence.current = false
+	if r := j.begin(SpawnBegin{}); r.Status != http.StatusConflict || r.Body["reason"] != "spawn_authority_changed" {
+		t.Fatal(r)
+	}
+	if j.deps.Gate.BeginRotation(j.parent) != nil {
+		t.Fatal("permit leaked")
+	}
+	k := newSpawn(t)
+	k.deps.Roles = fakeRoles{deny: true}
+	k.herdr.panes["w1:p"] = &PaneInfo{}
+	if r := k.begin(SpawnBegin{Purpose: "agent", PaneID: "w1:p", ChildName: "kid"}); r.Status != http.StatusForbidden {
+		t.Fatal(r)
+	}
+	l := newSpawn(t)
+	l.herdr.err = errors.New("down")
+	if r := l.begin(SpawnBegin{Purpose: "agent", PaneID: "w1:p", ChildName: "kid"}); r.Status != http.StatusConflict || r.Body["reason"] != "spawn_pane_unverified" {
+		t.Fatal(r)
+	}
+}
+
+func TestSpawnAbortAndClaim(t *testing.T) {
+	f := newSpawn(t)
+	p := f.reserve()
+	if r := f.deps.SpawnAbort(f.ctx, f.hdr(), SpawnAbort{BotID: f.parent, PermitID: p}); r.Body["released"] != true {
+		t.Fatal(r)
+	}
+	if r := f.deps.SpawnAbort(f.ctx, f.hdr(), SpawnAbort{BotID: f.parent, PermitID: p}); r.Status != http.StatusOK || r.Body["released"] != false {
+		t.Fatal(r)
+	}
+	if r := f.deps.SpawnClaim(f.ctx, f.hdr(), SpawnClaim{BotID: f.parent, ParentRunID: f.run, PaneID: " "}); r.Status != http.StatusBadRequest {
+		t.Fatal(r)
+	}
+	if r := f.deps.SpawnClaim(f.ctx, f.hdr(), SpawnClaim{BotID: f.parent, ParentRunID: f.run, PaneID: "w1:c"}); r.Status != http.StatusOK || f.support.passes != 1 || len(f.support.claims) != 1 {
+		t.Fatal(r)
+	}
+	f.support.claimErr = errors.New("db")
+	if r := f.deps.SpawnClaim(f.ctx, f.hdr(), SpawnClaim{BotID: f.parent, PaneID: "w1:c"}); r.Status != http.StatusServiceUnavailable {
+		t.Fatal(r)
+	}
+	f.deps.Support = nil
+	if r := f.deps.SpawnClaim(f.ctx, f.hdr(), SpawnClaim{BotID: f.parent, PaneID: "w1:c"}); r.Status != http.StatusServiceUnavailable {
+		t.Fatal(r)
+	}
+}
+
+func TestChildCredentialScopeExpiryAndRevocation(t *testing.T) {
+	f := newSpawn(t)
+	child := f.bot("credential-child", "claude")
+	f.exec("UPDATE bots SET managed_by='child',parent_bot_id=? WHERE id=?", f.parent, child)
+	run := db.NewULID()
+	pane := "pane-" + child
+	f.exec("INSERT INTO runs(id,bot_id,state,agent_status,pane_id,herdr_session,native_session_id,started_at) VALUES(?,?,'running','idle',?,'test','sess-1',?)", run, child, pane, db.Now())
+	sess := "sess-1"
+	f.herdr.agents = []ChildAgent{{PaneID: pane, NativeSessionID: &sess}}
+	spawn, token := db.NewULID(), "child-secret"
+	f.exec("INSERT INTO child_credentials(spawn_id,token_hash,parent_bot_id,child_name,host,herdr_session,pane_id,state,created_at,expires_at) VALUES(?,?,?,'kid','local','test',?,'pending',?,?)", spawn, HashChildToken(token), f.parent, pane, db.Now(), db.IsoIn(900))
+	auth := func() int {
+		p, s := f.deps.AuthenticateChild(f.ctx, spawn, token)
+		if p != nil {
+			if p.ChildID != child || p.ParentID != f.parent {
+				t.Fatal(p)
+			}
+			return http.StatusOK
+		}
+		return s
+	}
+	state := func() string { return *f.str("SELECT state FROM child_credentials WHERE spawn_id=?", spawn) }
+	if auth() != http.StatusConflict {
+		t.Fatal("pending")
+	}
+	if _, s := f.deps.AuthenticateChild(f.ctx, spawn, "wrong"); s != http.StatusUnauthorized {
+		t.Fatal(s)
+	}
+	if _, s := f.deps.AuthenticateChild(f.ctx, spawn, ""); s != http.StatusUnauthorized {
+		t.Fatal(s)
+	}
+	if _, s := f.deps.AuthenticateChild(f.ctx, "missing", token); s != http.StatusUnauthorized {
+		t.Fatal(s)
+	}
+	f.exec("UPDATE child_credentials SET state='active',child_bot_id=?,run_id=? WHERE spawn_id=?", child, run, spawn)
+	if auth() != http.StatusOK {
+		t.Fatal("active")
+	}
+	h := f.hdr()
+	h.Del("X-AM-Bot-Token")
+	h.Set("X-AM-Child-Spawn-Id", spawn)
+	h.Set("X-AM-Child-Token", token)
+	if r := f.deps.SpawnBegin(f.ctx, h, SpawnBegin{BotID: child, Purpose: "agent"}); r.Status != http.StatusForbidden || r.Body["reason"] != "child_scope_denied" {
+		t.Fatal(r)
+	}
+	if r := f.deps.SpawnBegin(f.ctx, h, SpawnBegin{BotID: "someone-else", Purpose: "pane"}); r.Status != http.StatusForbidden {
+		t.Fatal(r)
+	}
+	f.exec("UPDATE runs SET native_session_id=NULL WHERE id=?", run)
+	if auth() != http.StatusServiceUnavailable {
+		t.Fatal("unproven")
+	}
+	f.exec("UPDATE runs SET native_session_id='sess-1' WHERE id=?", run)
+	f.deps.Herdr = nil
+	if auth() != http.StatusServiceUnavailable {
+		t.Fatal("nil herdr must fail closed")
+	}
+	f.deps.Herdr = herdrAgents{f.herdr}
+	f.herdr.err = errors.New("down")
+	if auth() != http.StatusServiceUnavailable {
+		t.Fatal("herdr error")
+	}
+	f.herdr.err = nil
+	f.herdr.agents = []ChildAgent{{PaneID: pane, NativeSessionID: &sess}, {PaneID: pane}}
+	if auth() != http.StatusServiceUnavailable {
+		t.Fatal("ambiguous")
+	}
+	other := "sess-2"
+	f.herdr.agents = []ChildAgent{{PaneID: pane, NativeSessionID: &other}}
+	if auth() != http.StatusUnauthorized || state() != "revoked" {
+		t.Fatal("mismatch revokes")
+	}
+	f.exec("UPDATE child_credentials SET state='active' WHERE spawn_id=?", spawn)
+	f.herdr.agents = nil
+	if auth() != http.StatusUnauthorized || state() != "revoked" {
+		t.Fatal("gone revokes")
+	}
+	f.exec("UPDATE child_credentials SET state='active' WHERE spawn_id=?", spawn)
+	f.herdr.agents = []ChildAgent{{PaneID: pane, NativeSessionID: &sess}}
+	f.exec("UPDATE runs SET state='stopped' WHERE id=?", run)
+	if auth() != http.StatusUnauthorized {
+		t.Fatal("stopped run")
+	}
+	f.exec("UPDATE runs SET state='running' WHERE id=?", run)
+	f.exec("UPDATE bots SET managed_by='user',parent_bot_id=NULL WHERE id=?", child)
+	if auth() != http.StatusUnauthorized {
+		t.Fatal("unlinked")
+	}
+	f.exec("UPDATE child_credentials SET state='pending',expires_at=? WHERE spawn_id=?", db.IsoIn(-1), spawn)
+	if auth() != http.StatusUnauthorized || state() != "revoked" {
+		t.Fatal("expired")
+	}
+}
+
+func TestCredentialSpawnSQLAndConstantsAreVerbatim(t *testing.T) {
+	read := func(p string) string {
+		b, err := os.ReadFile(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	cc := read("../../../../daemon/src/child_credentials.rs")
+	for _, s := range []string{sqlChildCredential, sqlRevokePending, sqlRevokeCredential} {
+		if !strings.Contains(cc, `"`+s+`"`) {
+			t.Errorf("drifted: %s", s)
+		}
+	}
+	cs := read("../../../../daemon/src/runners/credential_spawn.rs")
+	for _, s := range []string{sqlIssueCredential, `const CODEX_MODEL_FAMILIES: [&str; 4] = ["astra", "sol", "terra", "luna"];`, "Duration::from_secs(3)", "crate::db::iso_in(900)"} {
+		if !strings.Contains(cs, s) {
+			t.Errorf("drifted: %s", s)
+		}
+	}
+	gate := read("../../../../crates/am-base/src/credential_spawn.rs")
+	for _, s := range []string{"pub const PERMIT_TTL: Duration = Duration::from_secs(60);", "pub const MAX_PERMIT_TTL: Duration = Duration::from_secs(330);", "Duration::from_secs(30)"} {
+		if !strings.Contains(gate, s) {
+			t.Errorf("drifted: %s", s)
+		}
+	}
+	if !strings.Contains(read("../../../../daemon/src/expert_peers.rs"), `"`+ExpertNoChild+`"`) {
+		t.Error("ExpertNoChild drifted")
+	}
+}

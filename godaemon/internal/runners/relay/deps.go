@@ -114,6 +114,12 @@ type Deps struct {
 	Activity   ActivityProbe
 	Background BackgroundJobs
 	Clock      ports.Clock
+
+	Gate    *Gate
+	Herdr   HerdrAgents
+	Hosts   SpawnHosts
+	Roles   SpawnRoles
+	Support SpawnSupport
 }
 
 var errMissingDeps = errors.New("relay runner: store or locks not wired")
