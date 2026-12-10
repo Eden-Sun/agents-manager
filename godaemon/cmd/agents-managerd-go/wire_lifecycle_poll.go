@@ -20,6 +20,8 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/spoolreplay"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/stuckturns"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/transcript"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/turnerror"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/lowpriority"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/pendingquestion"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 )
@@ -83,8 +85,6 @@ var pollGaps = map[string]string{
 	"stuckturns.Host.BeforeIdleClose":          "Rust unsent_draft::before_idle_close 未移植",
 	"stuckturns.Housekeeping.RetainRuns":       "idle_sleep::retain_runs（W3 supervisor）未接",
 	"stuckturns.Housekeeping.SweepChildAlerts": "Rust runners::child_alerts::sweep 未移植（lcaux 只有 AlertState）",
-	"poller.Effects.ClearTurnError":            "Rust turn_error::clear 未移植",
-	"poller.Effects.ObserveClaudeScreen":       "Rust low_priority::observe_screen 未移植",
 	"poller.Effects.ObserveCompaction":         "compacting.Tracker 單一實例未在 core",
 	"poller.Effects.CaptureUsageNotices":       "Rust capture_codex_usage_notices 未移植",
 	"poller.Observed":                          "observed.Tracker（W1C）未接",
@@ -351,9 +351,8 @@ type pollEffects struct {
 	w *lifecyclePollWiring
 }
 
-func (e pollEffects) ClearTurnError(context.Context, ports.RunID, ports.BotID) error {
-	pollGap("poller.Effects.ClearTurnError")
-	return errPollGap
+func (e pollEffects) ClearTurnError(ctx context.Context, run ports.RunID, bot ports.BotID) error {
+	return turnerror.Clear(ctx, e.c.store, e.BotStatusChanged, run, bot)
 }
 
 func (e pollEffects) ClientFor(ctx context.Context, run db.Run) (poller.Pane, error) {
@@ -364,8 +363,8 @@ func (e pollEffects) ClientFor(ctx context.Context, run db.Run) (poller.Pane, er
 	return pollPane{c: e.c, cl: cl}, nil
 }
 
-func (e pollEffects) ObserveClaudeScreen(ports.BotID, string) {
-	pollGap("poller.Effects.ObserveClaudeScreen")
+func (e pollEffects) ObserveClaudeScreen(bot ports.BotID, text string) {
+	lowpriority.ObserveScreen(string(bot), text, e.c.rt.Clock.Now())
 }
 
 func (e pollEffects) ObserveCompaction(context.Context, ports.RunID, string) bool {

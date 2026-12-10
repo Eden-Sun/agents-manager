@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/lowpriority"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -345,5 +346,36 @@ func TestJudgeQuestionPendingNeedsAnAllowedLocalTranscript(t *testing.T) {
 	run := db.Run{TranscriptPath: &path}
 	if (pollJudgeDeps{c: e.c, w: e.w}).QuestionPending(ctx, db.Bot{ID: "b"}, run, "tu1") {
 		t.Fatal("transcript roots are not wired yet, so the question must not count as pending")
+	}
+}
+
+func TestPollEffectsClearTheTurnErrorAndReadLowPriority(t *testing.T) {
+	e := newPollEnv(t)
+	ctx := context.Background()
+	if err := e.c.store.Write(ctx, func(q db.CoreConn) error {
+		_, err := q.ExecContext(ctx, "UPDATE runs SET turn_error='api_error' WHERE id='r'")
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	fx := pollEffects{c: e.c, w: e.w}
+	if err := fx.ClearTurnError(ctx, "r", "b"); err != nil {
+		t.Fatal(err)
+	}
+	var left *string
+	if err := e.c.store.Read(func(q db.CoreConn) error {
+		rows, err := q.QueryContext(ctx, "SELECT turn_error FROM runs WHERE id='r'")
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		rows.Next()
+		return rows.Scan(&left)
+	}); err != nil || left != nil {
+		t.Fatal(left, err)
+	}
+	fx.ObserveClaudeScreen("wire-lp-bot", "Continuing now at lower priority")
+	if !lowpriority.StateOf("wire-lp-bot").Active {
+		t.Fatal("low priority reading not recorded")
 	}
 }
