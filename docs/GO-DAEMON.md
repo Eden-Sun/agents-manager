@@ -2477,3 +2477,8 @@ redactguard：含檔案內容或檔名的型別（`RFSFrame`、`PrivateFile`、`
 - 消費端晚綁入口：`c.run.quota`（`ports.QuotaAccess`，呼叫當下轉給 `c.rt.QuotaAccess`）與 `c.run.limits`（W1E 的 `TurnCloseClearLimit`、W1C 的 `ClearLimitHitOlderThan`，每次呼叫才讀當下的 `c.run.quotaStore` 與 `c.run.peers`，建 core 後補接也生效）。依賴未接時一律回 `PortUnavailable`，不 panic、不當成功；`runwire.QuotaAccess` 缺 `Store`／`Ids`／`Push`／`Cleared`／`NoFiveHour` 時同樣回 `PortUnavailable`，且不先動到 store。
 - 影子邊界的測試（`wire_runners_test.go` 的 `watchedShadowCore`）在建 core 之前就開始觀測：`http.DefaultTransport` 換成拒絕並計數的 transport、live DB 逐表逐列快照、live 資料目錄快照；收尾另查 `denyPort` 次數與 `ReplayHerdr.Intents()`。直接自建 `http.Transport` 連線的程式觀測不到。
 - 其餘 runners 介面與 W2 的背景迴圈卡在別張接線單（W6 的 hostauth／tools／config、W8 的 sink、W1 各段的 lifecycle 服務、W3、W4）或 Go 尚未移植的邏輯；逐項狀態在 `reports/go-p3-2521-test-mapping.tsv`（note 欄 `blocked <單>`／`gap`）。
+## P3 地基 A 組（#2551）：claude 沒有 5 小時窗（#2500）
+
+- `[quota.claude]` 的 `no_five_hour`、`plan_label` 由 `config.QuotaCfg` 解析，`Reader.QuotaFresh` 熱重載（對應 Rust `quota_fresh`）。
+- 規則存在 `quota.Store` 上（Rust 是行程全域）：`SetClaudeQuotaRules`、`NoFiveHour`、`IgnoresHit`、`ClaudePlanOverride`、`SweepNoFiveHour`。`setInner`、`LoadCache`、`SeedLimitHit`、`RestoreLimitHit` 套用的位置與 Rust 相同；`setInner` 也照 Rust 沿用上一份的 `plan`。
+- `runners/quota.SyncNoFiveHour` 對應 `sync_no_five_hour`（啟動步驟 50 與 claude poller 每輪）；`PickLimitHit` 多一個 `ignores` 參數對應 `ignores_hit`。
