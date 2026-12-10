@@ -2121,11 +2121,12 @@ redactguard：含檔案內容或檔名的型別（`RFSFrame`、`PrivateFile`、`
 
 段二／三尚未接線：`Transport` 正式實作、本機 `mark/unmark_share_keep`、bot 目錄私有檔寫入、identity env 查詢、claude 模型清單、portal `kick`，都經小介面接入，等對應單移植後接上。
 
-### lifecycle run 接線層（go-p3 W1A，#2518，`internal/lifecycle/runwire`）
+### lifecycle run 接線（go-p3 W1A，#2518，`internal/lifecycle/runwire`＋`cmd/agents-managerd-go/wire_lifecycle_run.go`）
 
-- `Base` 放共用相依（RuntimeSet、shadow `CoreStore`、`hostauth.Manager`、`intents.Holds`／`Store`、事件匯流排）；`Peers` 是別領域服務的延遲繫結（func 欄位，nil＝未接線）。adapter 一律 `struct{ B *Base }`，呼叫時才取 peer。
-- `Build(life, base, opts)` 只建構：messages、stop（含 `Purger`）、start、poller、stuckturns、judge、live（`Runtime`／`Relay`）、spoolreplay 與 setup／lcaux 的 Deps；不起 goroutine、不連外、不寫 DB。`Run.Loops()` 回七個具名迴圈，`Run.Recover()` 回復原步驟（40 judge settle_interrupted、140 purge_deleted_bot_dirs），由 cmd 的 `wire_lifecycle_run.go` 登記。
-- 未接線回 `ErrNotWired`、Go 尚未移植回 `ErrNotPorted`，都不回成功；沒移植的遠端 kill guard 腳本是 `exit 2`。
-- start 與 stop 共用同一顆 `intents.Holds`；主機 fence 一律來自 `hostauth.Manager`，換代後舊 fence 的 `RunIfCurrent`／`ExecIfCurrent` 不執行。
-- spool 的遠端 root 只用 `hosts.RemoteRootFor`，`SpoolExec` 把輸出上限設成 256 MiB；relay 的 `ScreensFor` 讀 80 行 visible styled 快照，pane 或來源不符就拒絕。
+- 範圍：start、stop（含 `Purger`）、setup、lcaux。poller／stuckturns／messages／live／judge／spoolreplay 歸 W1D，hookproc／transcript／observed 歸 W1C。
+- `runwire.Base` 放共用相依（`*ports.RuntimeSet`、shadow `CoreStore`、`intents.Holds`／`Store`、`Authority`）；`Peers` 是別領域服務的延遲繫結（func 欄位，nil＝未接線）。adapter 一律 `struct{ B *Base }`，呼叫時才取 peer 與 ports。
+- `runwire.Build(base, opts)` 只建構，不起 goroutine、不連外、不寫 DB。`Run.Loops()`／`Run.Recover()` 由 `wireLifecycleRun` 登記進 `c.loops`／`c.recover`：迴圈 `bot-trash-gc`、復原步驟 140 `purge_deleted_bot_dirs`。
+- 還沒到位的東西一律不回成功：peer 未接線回 `ErrNotWired`、Go 尚未移植回 `ErrNotPorted`（沒移植的遠端 kill guard 腳本是 `exit 2`）、`RuntimeSet` 尚未接上的 `HostRuntime`／`Transcripts`／`ConfigReader`／`EventSink` 與 hostauth 回 `PortUnavailable`、`Maintenance` 未接時拒收新工作。
+- `wireLifecycleRun` 另外指派 `c.rt.CaptureParser`（`capture/claude`）與 `c.events.in` 的 `ChildAlerts`、`Exits`、`DefaultConnected`、`SyncDefault`。hostauth 進 core 後呼叫 `c.lcRun.auth.set`；其他領域的服務填進 `c.lcRun.peers`。尚缺的項目與負責單列在 `runGaps`。
+- start 與 stop 共用 core 的同一顆 `intents.Holds`；主機 fence 一律來自 hostauth，換代後舊 fence 的 `RunIfCurrent`／`ExecIfCurrent` 不執行。
 - 對照表：`reports/go-p3-2518-test-mapping.tsv`。

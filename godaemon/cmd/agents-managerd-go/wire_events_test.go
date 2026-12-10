@@ -108,8 +108,8 @@ func TestTurnEventsReadTheShadowDatabase(t *testing.T) {
 func TestEveryOpenEventInputIsListedWithItsOwner(t *testing.T) {
 	c := shadowCore(t, nil)
 	fields := reflect.TypeOf(c.events.in)
-	if got := len(c.events.openInputs()); got != fields.NumField() || got != len(pendingEventInputs) {
-		t.Fatalf("segment one wires no cross-domain input: open=%d fields=%d pending=%d", got, fields.NumField(), len(pendingEventInputs))
+	if got := len(c.events.openInputs()); got == 0 || got > fields.NumField() || got != len(pendingEventInputs) {
+		t.Fatalf("every open input must be listed with its owner: open=%d fields=%d pending=%d", got, fields.NumField(), len(pendingEventInputs))
 	}
 	if c.events.runtime != nil {
 		t.Fatal("the status path, close handler, worker and global loop must not exist while inputs are open")
@@ -337,10 +337,9 @@ func TestEventsRuntimeIsBuiltOnceEveryInputIsWired(t *testing.T) {
 	}
 	var names []string
 	for _, l := range c.loops {
-		if knownLoops[l.name] != "W8" {
-			t.Errorf("loop %s is not registered to W8", l.name)
+		if knownLoops[l.name] == "W8" {
+			names = append(names, l.name)
 		}
-		names = append(names, l.name)
 	}
 	if !reflect.DeepEqual(names, []string{"events-global", "hook-inbox-worker", "status-repair"}) {
 		t.Fatalf("events loops = %v", names)

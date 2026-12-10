@@ -128,7 +128,7 @@ func (r StartRoutes) SessionConnected(ctx context.Context, host string, session 
 		}
 		fence = cur
 	}
-	connected, err := r.B.RT.HostRuntime.IsConnected(ctx, *fence, session)
+	connected, err := LateHostRuntime(r).IsConnected(ctx, *fence, session)
 	return err == nil && connected
 }
 
@@ -234,6 +234,9 @@ func (p StartPrompts) AnswerForTurn(ctx context.Context, t db.Turn) (ports.Promp
 }
 
 func (p StartPrompts) MaintenanceRefusal(ctx context.Context) *ports.LcError {
+	if p.B.RT.Maintenance == nil {
+		return &ports.LcError{Kind: ports.LcUpstream, Message: "maintenance 還沒接線，先不收新的工作"}
+	}
 	return prompt.MaintenanceRefusal(ctx, p.B.RT.Maintenance, prompt.AdmissionGated)
 }
 

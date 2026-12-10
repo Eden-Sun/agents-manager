@@ -14,8 +14,7 @@ import (
 )
 
 type StopHosts struct {
-	ports.HostRuntime
-	B *Base
+	LateHostRuntime
 }
 
 var _ stop.Hosts = StopHosts{}
@@ -91,11 +90,7 @@ func (b *Base) refuseHandedOff(ctx context.Context, bot ports.BotID) error {
 	})
 }
 
-type StopTurns struct {
-	B     *Base
-	Idle  IdleObserver
-	Clock ports.Clock
-}
+type StopTurns struct{ B *Base }
 
 type IdleObserver interface {
 	Observe(run ports.RunID, agentStatus string, at ports.MonoTime)
@@ -141,11 +136,23 @@ func (t StopTurns) ClearAgyBusyForFailedTurn(ctx context.Context, turn ports.Tur
 }
 
 func (t StopTurns) ObserveIdle(run ports.RunID, agentStatus string) {
-	t.Idle.Observe(run, agentStatus, t.Clock.MonoNow())
+	if t.B.Peers.Idle == nil {
+		return
+	}
+	if idle := t.B.Peers.Idle(); idle != nil {
+		idle.Observe(run, agentStatus, t.B.RT.Clock.MonoNow())
+	}
 }
 
 func (t StopTurns) IdleFor(run ports.RunID) (time.Duration, bool) {
-	return t.Idle.IdleFor(run, t.Clock.MonoNow())
+	if t.B.Peers.Idle == nil {
+		return 0, false
+	}
+	idle := t.B.Peers.Idle()
+	if idle == nil {
+		return 0, false
+	}
+	return idle.IdleFor(run, t.B.RT.Clock.MonoNow())
 }
 
 func (t StopTurns) LocalTranscriptAllowed(ctx context.Context, bot db.Bot, path string) bool {
