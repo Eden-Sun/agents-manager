@@ -1681,7 +1681,7 @@ SQL 守門：`TestTransitionSQLMatchesTheRustStoreVerbatim` 逐字比對 Rust �
 
 非狀態寫入（P3-3a-4 續）：`link_followup`（`LinkFollowup`）、`amend_review_evidence`（`AmendReviewEvidence`，CAS 於 `evidence IS ?`）、`hold`（`Hold`）、`defer`（`Defer`）、`extend_quota_blocked`（`ExtendQuotaBlocked`）、`settled_without_event`（`SettledWithoutEvent`）、`quota_blocked_all`（`QuotaBlockedAll`）、`reviews`（`Reviews`，欄位以 `map[string]any` 對應 Rust 的 JSON，nullable 為 `nil`）。
 
-shortcut: `clear_restart_holds`、`defer_conflict` 尚未移植，留給後續單；`park_quota_blocked`、`resume_quota_blocked` 另有 `*On` 交易內版本供 query 層注入測試用；Go 端尚無呼叫者（shadow 模式）。
+shortcut: `park_quota_blocked`、`resume_quota_blocked` 另有 `*On` 交易內版本供 query 層注入測試用；Go 端尚無呼叫者（shadow 模式）。
 
 ### Rust 測試對照（`store_tests/tests_crate_only.rs`、`assignment_state.rs`）
 
@@ -1714,6 +1714,29 @@ shortcut: `clear_restart_holds`、`defer_conflict` 尚未移植，留給後續�
 | 併發 CAS | `TestSixteenRacingResumesMoveTheRowOnce`、`TestSixteenRacingSetStatusOnOnlyOneApplies`（16 goroutine，`-race`） |
 
 守門類（trigger `the_guard_*`、`guards_left_by_an_older_build_*`）屬 schema，歸 P4，不轉譯。
+
+### inbox 佇列、計數與 409 退避（P3-3a-5，`internal/supervisor/store/inbox_queue.go`）
+
+| Rust（`store.rs`） | Go | 語意 |
+|---|---|---|
+| `defer_conflict` | `DeferConflict` | 只動 `queued`；加 `busy_rounds`、不加 `attempts`，`conflict_since` 只在第一次寫 |
+| `open_assignment_count`、`awaiting_review_count`、`open_inbox_count`、`pending_count` | 同名 | `pending_count`＝未結交辦數＋未處理 inbox 數，兩句各自讀，同 Rust |
+| `mark_delivered_inbox`（Rust 僅測試用）、`defer_notify` | `MarkDeliveredInbox`、`DeferNotify` | 同一交易逐筆 UPDATE |
+| `give_up_inbox_and_notify` | `GiveUpInboxAndNotify`／`GiveUpInboxAndNotifyOn` | `delivered→gave_up` 與 `inbox_gave_up` 事件同交易；失敗一律回 `false` |
+| `pending_inbox`、`delivered_inbox`、`due_inbox`（Rust 僅測試用） | 同名，回 `[]InboxRow` | |
+| `exhausted_inbox`、`EXHAUSTED_SCAN_LIMIT`、`Exhausted` | `ExhaustedInbox`、`ExhaustedScanLimit`、`Exhausted` | 歸屬用 `ownerExpr`（＝`roles::OWNER`），樣本上限 20、總數另算 |
+| `responder_undelivered` | `ResponderUndelivered` | |
+| `delivery_critical_anywhere` | `DeliveryCriticalAnywhere` | 沿用 `deliveryCriticalAnywhereSQL` |
+
+SQL 守門：`TestTheInboxQueueSQLMatchesTheRustSourceVerbatim`。
+
+| Rust 測試（`store_tests/tests_crate_only.rs`） | Go 測試（`inbox_queue_test.go`） |
+|---|---|
+| `pending_counts_open_work_as_well_as_unhandled_news` | `TestPendingCountsOpenWorkAsWellAsUnhandledNews`（另斷言 `AwaitingReviewCount`） |
+| `notifications_are_retried_a_bounded_number_of_times_and_never_dropped` | `TestNotificationsAreRetriedABoundedNumberOfTimesAndNeverDropped` |
+| `a_patrol_claimed_event_that_routes_to_the_responder_is_the_patrols_when_it_runs_out_of_retries` | `TestAPatrolClaimedEventThatRoutesToTheResponderIsThePatrolsWhenItRunsOutOfRetries` |
+| `the_exhausted_probe_samples_a_bounded_batch_but_counts_them_all` | `TestTheExhaustedProbeSamplesABoundedBatchButCountsThemAll` |
+| （controller 測試間接覆蓋 `defer_conflict`、`give_up_inbox_and_notify`） | `TestDeferConflictCountsBusyRoundsAndKeepsTheFirstConflictTime`、`TestGiveUpMovesOnlyADeliveredEventAndNotifiesInTheSameTransaction`、`TestDeliveryCriticalAnywhereIsFalseOnAQuietStore` |
 
 
 ## P3 OpenAI Responses API 編解碼、價表與 provider（P3-4c，`internal/apibot/openai`）
