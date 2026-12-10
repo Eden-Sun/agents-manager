@@ -90,6 +90,9 @@ daemon/src/runners/events.rs|daemon,go|@rust|@default
 daemon/src/claude_session_watch.rs|daemon,go|@rust|@default
 daemon/src/runners/upstream_update.rs|daemon,go|@rust|@default
 crates/am-base/src/changelog.rs|daemon,go|@rust|@default
+crates/am-base/src/update_watch.rs|daemon,go|@rust|@default
+daemon/src/runners/update_watch.rs|daemon,go|@rust|@default
+crates/am-base/src/release_triage/ledger.rs|daemon,go|@rust|@default
 daemon/src/runners/panes.rs|daemon,go|@rust|@default
 daemon/src/runners/app_ports_p11.rs|daemon,go|@rust|@default
 daemon/src/panes.rs|daemon,go|@rust|@default
