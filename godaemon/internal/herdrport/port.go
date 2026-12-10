@@ -346,7 +346,7 @@ func paneInfo(p herdr.PaneInfo) ports.HerdrPaneInfo {
 }
 
 func paneRead(r herdr.PaneRead) ports.HerdrPaneRead {
-	return ports.HerdrPaneRead{Text: r.Text, PaneID: r.PaneID, Source: r.Source, Format: r.Format}
+	return ports.HerdrPaneRead{Text: r.Text, PaneID: r.PaneID, Source: r.Source, Format: r.Format, Truncated: r.Truncated, Revision: r.Revision}
 }
 
 func workspaceInfo(w herdr.WorkspaceInfo) ports.HerdrWorkspaceInfo {

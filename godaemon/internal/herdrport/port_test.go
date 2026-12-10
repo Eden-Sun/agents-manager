@@ -210,7 +210,7 @@ func TestEveryPortMethodCallsTheHerdrMethodRustUses(t *testing.T) {
 	}
 	read, err := p.PaneRead(ctx, fence, s, "w1:p1", ports.PaneReadVisible, 50)
 	check("pane.read", err)
-	if read.Text != "screen" || read.PaneID != "w1:p1" {
+	if read.Text != "screen" || read.PaneID != "w1:p1" || read.Truncated || read.Revision != 1 {
 		t.Fatalf("read = %+v", read)
 	}
 	_, err = p.PaneReadANSI(ctx, fence, s, "w1:p1", ports.PaneReadRecent, 50)

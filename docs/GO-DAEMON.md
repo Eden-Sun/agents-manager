@@ -141,6 +141,15 @@ Go 入口（`server.New`）對 Rust 的 URI 解析器不收的 request target �
 - `deps.P2GroupsEnv` 列出 `cclass` 時 cclass 群由 Go 回應，否則反代 Rust；`Shells`／`Login`／`Due`／`Promoter`／`ShellIDs`／`Emit`／`Projection` 尚未接（各自依賴 W2／W8 與 projection 移植），對應路由回 not wired。
 - `rt.ConfigProjection` 仍在 `pendingPorts`：Rust `projection::update_and_project`（含軟刪閘門）尚未移植。
 
+### lifecycle poll（W1D，#2529，`wire_lifecycle_poll.go`）
+
+- 建 `messages.Service`、`live.Runtime`／`live.Relay`、`judge.Service`＋`Sweeper`＋`CollisionSpawner`、`stuckturns.Service`、`poller.Service`、`spoolreplay.Replayer`；背景迴圈 `stuck-turn-sweeper`（`stuckturns.Service.SweepLoop`）。`hook-spool-scanner` 由 W1C 在 `wire_lifecycle_observe.go` 以 `loop{name: "hook-spool-scanner", run: pollSpoolScanner(c)}` 登記；`pollSpoolScanner` 在迴圈啟動時才讀 `c.lcPoll.spool`，不受領域建構順序影響。
+- adapter 一律 `poll*` 前綴；W6／W8 的服務經 `c.rt.*` 在呼叫時取（`HostRuntime`、`EventSink`、`HerdrPort`），未接時走保守預設。別張單 internal 服務（queue、relay child done、hosts、hookproc、hook inbox wake、judge config、dead panes、deferred live）收在 `lcPoll.peers`，合併時在一處填；未填時記一次 warn、不動作。
+- 尚未移植的 Rust 邏輯列在 `pollGaps`（逐方法的保守預設與原因），完整對照在 `reports/go-p3-2529-test-mapping.tsv`。保守預設的方向：不完成回合（`TryFallback` 回錯、`BeforeIdleClose` 回 `Wait`）、不放行（`KeyReady`、`LocalTranscriptAllowed` 回 false）。
+- relay 的 `ScreensFor` 讀 80 行 styled snapshot，pane／source 不符或 `Truncated` 一律拒絕（`ports.HerdrPaneRead.Truncated` 為此新增，`herdrport` 照 herdr 回傳填）。
+- `poller.TurnEchoTexts`／`StoreState`：移植 Rust `poller::turn_echo_texts`（`prompt_text` 優先、再接 `delivertext.Candidates`，SQL 逐字守門）。
+- 待 W0：`eventbus.TurnBus` 單一實例應移進 `core`（目前暫建在 `lcPoll.turns`）。
+
 ## P3 事件匯流排與 `/ws`（P3-0d，`internal/eventbus`、`internal/ws`）
 
 元件在 P3-0d；接線在 W8（#2526，`cmd/agents-managerd-go/wire_events.go`）：
