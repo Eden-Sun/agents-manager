@@ -163,3 +163,4 @@ daemon/src/api/project_relocate_tests.rs	alias_keys_and_paths_are_normalized		pe
 (go-only)		TestTheFingerprintSerializesAShareFolderObjectSortedEnvAndRawUnicodeLikeSerdeJSON	added	share_folder 物件（tag 在前）、多個 env 鍵排序、非 ASCII／跳脫字元與 serde_json 一致
 crates/am-base/src/race_point.rs	arm／hit 一次性、依 key 隔離	TestAnArmedPointRunsOnceForItsOwnKey、TestHooksAreScopedToTheirContext、TestAGateHoldsUntilReleased、TestAContextWithoutHooksIsANoOp	added	Go 版 internal/racepoint：hooks 掛在 context，無全域狀態
 (go-only)		TestABotThatKeepsAdoptingChildrenGivesUpAfterThreeTries	added	重列三次仍有新 child → 409 children_changed
+daemon/src/api/bot_config_tests.rs	restoring_a_bot_whose_project_is_deleted_is_a_conflict_not_a_502		n/a	restore 路由（不在本單）
