@@ -411,13 +411,14 @@ func TestUnknownKeysInsideTypedSectionsAreStillReported(t *testing.T) {
 	}
 }
 
-func rustSource(t *testing.T, rel string) string {
-	t.Helper()
-	b, err := os.ReadFile("../../../" + rel)
-	if err != nil {
-		t.Fatal(err)
+func rustSource(t *testing.T) func([]byte, error) string {
+	return func(b []byte, err error) string {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
 	}
-	return string(b)
 }
 
 func rustDefault(t *testing.T, src, fn string) string {
@@ -430,8 +431,8 @@ func rustDefault(t *testing.T, src, fn string) string {
 }
 
 func TestSectionDefaultsMatchRust(t *testing.T) {
-	lib := rustSource(t, "crates/am-config/src/lib.rs")
-	bot := rustSource(t, "crates/am-config/src/api_bot.rs")
+	lib := rustSource(t)(os.ReadFile("../../../crates/am-config/src/lib.rs"))
+	bot := rustSource(t)(os.ReadFile("../../../crates/am-config/src/api_bot.rs"))
 	s, p, ct, c, b := DefaultSupervisorCfg(), DefaultPanesCfg(), DefaultChangelogTranslateCfg(), defaultClaudeAPICfg(), DefaultAPIBotCfg()
 	for fn, want := range map[string]any{
 		"default_notify_interval_secs": s.NotifyIntervalSecs, "default_notify_ack_deadline_secs": s.NotifyAckDeadlineSecs,
