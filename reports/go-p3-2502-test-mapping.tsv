@@ -89,3 +89,7 @@ daemon/src/api/reply_quote_route_tests.rs	a_quote_must_point_into_this_bots_conv
 daemon/src/api/reply_quote_route_tests.rs	system_messages_and_bad_lengths_and_slash_commands_are_refused	TestReplyQuoteRefusalsMatchRust	另驗 submit_draft、空引文、空內容、時間解析失敗
 crates/am-base/src/reply_quote.rs	clean_keeps_lines_and_drops_control_characters／clean_limits_by_characters_not_bytes／only_user_and_assistant_can_be_quoted／today_is_a_clock_and_other_days_carry_the_date	TestQuoteHelpersAreAmBaseRules	compose／parse 已在 delivertext
 （Go 新增）		TestReplyQuoteSQLIsRustsWordForWord	SQL 逐字守門（daemon/src/reply_quote_route.rs）
+daemon/src/api.rs	recheck_status（路由）	TestRecheckStatusAnswersTheRunnersReportLikeRust	路由轉交 Rechecker；runner 本體（runners/recheck_status.rs＋lifecycle/recheck_status.rs）未移植，api/recheck_status_tests.rs 屬 runner 行為，待 runner 移植時對照
+daemon/src/bot_scope_matrix.rs	POST /api/bots/{id}/recheck-status UserOrAgm	TestRecheckStatusIsForTheUserAndAGMOnly	
+（Go 新增）		TestRecheckStatusErrorsKeepTheirRustShape	422 recheck_requires_terminal、404
+（Go 新增）		TestRecheckWireFieldsAreRusts	Recheck 回應欄位與 skip_serializing_if 逐字守門
