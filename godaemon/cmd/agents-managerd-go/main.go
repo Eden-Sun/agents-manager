@@ -53,6 +53,12 @@ func dispatch(args []string, stdin io.Reader, stdout, stderr io.Writer) (int, bo
 }
 
 func run(args []string) error {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	return serve(ctx, args)
+}
+
+func serve(ctx context.Context, args []string) error {
 	flags := flag.NewFlagSet("agents-managerd-go", flag.ContinueOnError)
 	port := flags.Int("port", defaultPort, "listen port on 127.0.0.1 (7788 is reserved for the Rust daemon)")
 	dataDir := flags.String("data-dir", defaultDataDir(), "directory holding config.toml")
@@ -75,14 +81,7 @@ func run(args []string) error {
 	if err != nil {
 		return err
 	}
-	up, err := proxy.New(*upstream)
-	if err != nil {
-		return err
-	}
-	if err := initAPI(*dataDir, up); err != nil {
-		return err
-	}
-	initEmitter(*upstream, os.Getenv("AM_GATEWAY_SECRET"))
+	var handler http.Handler
 	var wired *core
 	if *shadowDB != "" {
 		exe, _ := os.Executable()
@@ -90,16 +89,24 @@ func run(args []string) error {
 		if err != nil {
 			return err
 		}
+		handler = shadowHandler(web, wired.state.Startup.IsReady)
+	} else {
+		up, err := proxy.New(*upstream)
+		if err != nil {
+			return err
+		}
+		if err := initAPI(*dataDir, up); err != nil {
+			return err
+		}
+		initEmitter(*upstream, os.Getenv("AM_GATEWAY_SECRET"))
+		handler = buildHandler(web, up, access.RustState(*upstream, deps.Current().UIToken.Current))
 	}
 
 	srv := &http.Server{
 		Addr:              net.JoinHostPort("127.0.0.1", strconv.Itoa(*port)),
-		Handler:           buildHandler(web, up, access.RustState(*upstream, deps.Current().UIToken.Current)),
+		Handler:           handler,
 		ReadHeaderTimeout: 10 * time.Second,
 	}
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
-
 	errCh := make(chan error, 1)
 	go func() { errCh <- srv.ListenAndServe() }()
 	if wired != nil {
