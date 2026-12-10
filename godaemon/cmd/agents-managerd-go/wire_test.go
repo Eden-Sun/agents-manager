@@ -159,8 +159,8 @@ func TestOnlyWirePortsBuildsSideEffectingPorts(t *testing.T) {
 			}
 		}
 	}
-	if seen < 14 {
-		t.Fatalf("expected wire.go, wire_ports.go and twelve domain files, scanned %d", seen)
+	if seen < 15 {
+		t.Fatalf("expected wire.go, wire_ports.go and thirteen domain files, scanned %d", seen)
 	}
 }
 
