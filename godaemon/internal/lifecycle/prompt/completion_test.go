@@ -92,3 +92,14 @@ func TestDismissCodexCompletionPressesEscapeOnlyOnTheInlineMenu(t *testing.T) {
 		t.Fatalf("a failed key is an error: %v %v", ok, err)
 	}
 }
+
+func TestCodexDraftIsNotReadyUnderTheSecurityBanner(t *testing.T) {
+	g := newGuardEnv(t, "codex", "").g
+	banner := strings.Replace(fixture(t, "codex-0.159.3-security-setup-banner.txt"), "› Ask Codex to do anything\n", strings.SplitN(codexCompletionDraftScreen, "\n\n", 2)[0]+"\n", 1)
+	if _, open := g.AgentPromptDialogReason("codex", banner); !open || !delivery.ComposerStillHolds("codex", banner, codexCompletionDraft) {
+		t.Fatal("fixture: the banner is up and our draft is still in the box")
+	}
+	if g.CodexDraftReadyAfterEscape(banner, codexCompletionDraft) {
+		t.Fatal("Enter on the security banner would pick its option, not send the draft")
+	}
+}
