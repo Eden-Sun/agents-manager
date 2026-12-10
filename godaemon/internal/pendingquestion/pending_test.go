@@ -3,6 +3,7 @@ package pendingquestion
 import (
 	"context"
 	"errors"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -134,6 +135,7 @@ type fakeHost struct {
 	remoteMax  int64
 	localMax   int64
 	remoteCall int
+	deadline   time.Duration
 }
 
 func (f *fakeHost) BotHost(context.Context, string) (string, error) { return f.host, f.hostErr }
@@ -145,9 +147,12 @@ func (f *fakeHost) ReadLocalTail(_ context.Context, path string, max int64) (str
 	s, ok := f.local[path]
 	return s, ok
 }
-func (f *fakeHost) RemotePendingTail(_ context.Context, _ db.Bot, _ db.Run, _ string, max int64) (string, bool, error) {
+func (f *fakeHost) RemotePendingTail(ctx context.Context, _ db.Bot, _ db.Run, _ string, max int64) (string, bool, error) {
 	f.remoteCall++
 	f.remoteMax = max
+	if at, ok := ctx.Deadline(); ok {
+		f.deadline = time.Until(at)
+	}
 	return f.remote, f.remoteOK, f.remoteErr
 }
 
@@ -171,12 +176,18 @@ func TestQuestionPendingComparesTheUnansweredToolUseID(t *testing.T) {
 	if QuestionPending(ctx, local, db.Bot{ID: "b"}, db.Run{ID: "r"}, "t1") {
 		t.Fatal("no transcript path, no question")
 	}
-	if QuestionPending(ctx, &fakeHost{hostErr: errors.New("db"), allowed: true, local: map[string]string{path: log}}, db.Bot{ID: "b"}, run, "t1") {
-		t.Fatal("an unknown host is not pending")
+	for _, host := range []string{"local", "mac_builder"} {
+		unknown := &fakeHost{host: host, hostErr: errors.New("db"), allowed: true, local: map[string]string{path: log}, remote: log, remoteOK: true}
+		if QuestionPending(ctx, unknown, db.Bot{ID: "b"}, run, "t1") || unknown.remoteCall != 0 || unknown.localMax != 0 {
+			t.Fatalf("a bot whose host cannot be looked up is not pending and nothing is read: %s", host)
+		}
 	}
 	remote := &fakeHost{host: "mac_builder", remote: log, remoteOK: true}
 	if !QuestionPending(ctx, remote, db.Bot{ID: "b"}, run, "t1") || remote.remoteMax != TailBytes {
 		t.Fatal("a remote run reads the pending tail")
+	}
+	if remote.deadline <= 4*time.Second || remote.deadline > 5*time.Second {
+		t.Fatalf("the remote read is bounded by REMOTE_READ_TIMEOUT so a request never hangs on ssh: %v", remote.deadline)
 	}
 	remote.remoteErr = errors.New("ssh")
 	if QuestionPending(ctx, remote, db.Bot{ID: "b"}, run, "t1") {
@@ -185,5 +196,52 @@ func TestQuestionPendingComparesTheUnansweredToolUseID(t *testing.T) {
 	answered := &fakeHost{host: "local", allowed: true, local: map[string]string{path: log + "\n" + answer("t1")}}
 	if QuestionPending(ctx, answered, db.Bot{ID: "b"}, run, "t1") {
 		t.Fatal("an answered question is not pending")
+	}
+}
+
+func TestTheTailAndTimeoutMatchRust(t *testing.T) {
+	if TailBytes != 512*1024 || RemoteReadTimeout != 5*time.Second {
+		t.Fatalf("TAIL_BYTES is 512 KiB and REMOTE_READ_TIMEOUT is 5s: %d %v", TailBytes, RemoteReadTimeout)
+	}
+}
+
+func TestAPIRequestRecordsAfterTheQuestionDoNotHideOrAnswerIt(t *testing.T) {
+	raw, err := os.ReadFile("../../../crates/am-lifecycle/src/lifecycle/fixtures/claude_2.1.300_api_request.jsonl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	apiLog := strings.TrimSuffix(string(raw), "\n")
+	if !strings.Contains(apiLog, `"type":"api-request-shape"`) {
+		t.Fatal("fixture shape")
+	}
+	blob := func(entry string) string {
+		v, _ := serdejson.DecodeAny(entry)
+		s, _ := serdejson.MarshalString(map[string]any{"type": "api-request-blob", "hash": "h", "sessionId": "s", "message": v.(map[string]any)["message"]})
+		return s
+	}
+	all := []string{ask("t1", "還在等")}
+	for range 4 {
+		all = append(all, strings.Split(apiLog, "\n")...)
+	}
+	all = append(all, blob(answer("t1")), blob(ask("t9", "副本")))
+	log := strings.Join(all, "\n")
+	if len(log) >= TailBytes {
+		t.Fatalf("實測一回合遠小於檔尾：%d", len(log))
+	}
+	id, input, ok := PendingAskEntry(log)
+	if question(t, input, ok) != "還在等" || id != "t1" {
+		t.Fatal("題目還在等", id)
+	}
+	if _, ok := PendingAsk(log + "\n" + answer("t1")); ok {
+		t.Fatal("answered")
+	}
+}
+
+func TestNothingToShowWithoutARealQuestion(t *testing.T) {
+	if _, ok := PendingAsk(""); ok {
+		t.Fatal("empty")
+	}
+	if _, ok := PendingAsk(`{"message":{"content":[{"type":"tool_use","id":"t1","name":"AskUserQuestion","input":{}}]}}`); ok {
+		t.Fatal("bad input")
 	}
 }

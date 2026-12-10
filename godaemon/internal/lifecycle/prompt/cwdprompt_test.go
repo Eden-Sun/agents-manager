@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/delivery"
@@ -176,5 +177,21 @@ func setRunState(t *testing.T, e *cwdEnv, state string) {
 		return err
 	}); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestAnswerIfShownSettlesBeforeRereading(t *testing.T) {
+	e := newCwdEnv(t, "codex", fixture(t, "codex-0.172-cwd-fork-prompt.txt"))
+	clock := &autoClock{}
+	cp, err := NewCwdPrompt(CwdPromptDeps{Store: e.store, Clock: clock, Hosts: e.hosts, Runs: &fakeRuns{client: e.client}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.client.onEnter = func(string) string { return "• Done.\n\n› \n  gpt-5 · ~/project\n" }
+	if ok, err := cp.AnswerIfShown(context.Background(), e.run); !ok || err != nil {
+		t.Fatalf("%v %v", ok, err)
+	}
+	if got := time.Duration(clock.now); got != 600*time.Millisecond {
+		t.Fatalf("the menu needs SETTLE to close after pressing 2 before the screen is read again: slept %v", got)
 	}
 }
