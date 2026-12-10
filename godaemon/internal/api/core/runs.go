@@ -53,6 +53,7 @@ type Runtime struct {
 	Inbox    HookInbox
 	Hooks    HookSink
 	Agents   AgentsReader
+	Recheck  Rechecker
 
 	Emit       func(kind string, payload map[string]any)
 	Config     ConfigWriter
@@ -81,7 +82,7 @@ var ErrMissingDeps = errors.New("api/core: missing dependency")
 func Configure(rt Runtime) error {
 	if rt.Store == nil || rt.Stop == nil || rt.Queued == nil || rt.Withdraw == nil || rt.Abandon == nil ||
 		rt.Prompt == nil || rt.Starting == nil || rt.Drafts == nil || rt.Typist == nil || rt.Draft == nil ||
-		rt.Inbox == nil || rt.Hooks == nil || rt.Agents == nil {
+		rt.Inbox == nil || rt.Hooks == nil || rt.Agents == nil || rt.Recheck == nil {
 		return ErrMissingDeps
 	}
 	runtime.Store(&rt)
