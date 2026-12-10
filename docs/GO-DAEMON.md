@@ -1950,3 +1950,11 @@ Rust `daemon/src/lifecycle_tests/hookrecv/` 共 80 條：已轉譯 62、近似 7
 - steer（`codex_steer.rs` → `Steerer`）：插隊不建新回合，那一句記成進行中回合的補充（`sent_via=supplement`），回 `send_now: "steered"`。打字前先在 `codex_steers` 記 `pending`，同一個 request id 重送以記憶體快取（上限 1024、滿了淘汰一筆）或 DB 帳為準、不再打第二次；字不同回 409；一個字都沒進 pane 就撤掉 pending 帳。claude 2.1.281 起走 `ClaudeSteerDelivery`（`queue.SendNow.SteerDelivery`），其餘走一般送出。補記訊息或綁附件失敗回 503（`sent:true`），重送只補記。實作可直接當 `OrchestratorDeps.Steer`。
 - 插隊送出（claude send-now）：`OrchestratorDeps.SendNow` 直接用 `queue.SendNow`、`Interrupt` 用 `stop.Service`（編譯期斷言）；打字、按鍵、送達證據由 delivery 的 `SendNowServices` 提供。欠著收尾的 owed_delivery 仍未移植：run 結束、停 bot、Esc 與 hook 補帳那幾條路徑隨 P3-2o 接線。
 - 接線待辦：`queue.Gates.AcceptResumeMenu`／`WithdrawUnlessResumed` 與 `delivery.ClaudeResumeMenu` 改接本套件；`NudgeServices.QueueNudge` 接本單第三段的 `QueueForNextTurn`（`daemon` lane）；`begin_external_turn` 移植時以 `LiveApplyWindows.Match` 壓掉 live apply 自己造成的外部回合（三條 daemon 測試延後到那時轉譯）。
+
+## P3 lifecycle shadow 回放（P3-2r，#2504）
+
+- 樣本：`scripts/ops/shadow-record-lifecycle.py` 在沙盒裡跑 release 版 Rust daemon（`[golden] trace=true`）、真 herdr 與 stub agent，錄下 claude／codex／agy／grok 共 33 個 `POST /hook/{provider}`。輸出存成純文字 `godaemon/internal/lifecycle/hookproc/testdata/shadow/hooks/{trace.jsonl,init.sql,expected.sql}`，路徑換成 `/shadow-rec`，hook token 換成常數；repo 不放 sqlite 檔。
+- 回放：`TestShadowReplayOfRecordedHooks` 以 `testdb.Fresh`＋`*.sql` 組 bundle，交給 `shadow.Run`。driver 照 Rust `runners/hookrecv.rs::receive` 分流：StatusLine 拿 bot 鎖跑 `ProcessLocked`，其餘走 `hookinbox.Accept`→`ProcessFor`→`MarkDone`。中斷收尾接真 `stop.Service`，WS 走 `messages.WireMessage`／`WireTurn`，`db.SetNowFunc` 接回放時鐘。
+- 判定：殘留差異必須與 `attributedHookDiffs` 逐項相同（目前 `bot_status` ×31、`turn_progress` ×4、`quota_cache` ×1，皆為缺接線）；扣除後的 diff_rate 必須 ≤ Gate 1（5%）。原始 diff_rate 22.93%，收斂路徑見 `reports/go-p3-2r-checkpoint.md`。
+- 引擎選項（`internal/shadow/ulidrefs.go`）：`RemapULIDRefs` 依內容配對新 ULID，並改寫跨表與 WS payload 內的參照；`TimestampSlackMS` 讓白名單時間欄位（含 `_json` 內的 RFC3339 字串）在容許值內視為相等，用來吸收 Rust inbox 非同步處理造成的時間差。
+- driver 依賴 hookproc 測試裡的 fake Host，所以留在測試內；等組裝根完成後再搬進 `internal/shadow`，並接上 `cmd/shadow-replay`。
