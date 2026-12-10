@@ -1,0 +1,94 @@
+package prompt
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"testing"
+
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/delivery"
+)
+
+const codexCompletionDraft = "這是隔離的測試，請只回覆測試字樣。\n第二行測試派工輸入框。\n第三行應完整保留 $AM_OUTBOX"
+
+const codexCompletionDraftScreen = `› 這是隔離的測試，請只回覆測試字樣。
+  第二行測試派工輸入框。
+  第三行應完整保留 $AM_OUTBOX
+
+  GPT-6.2-Sol default · /tmp/am-codex-popup
+`
+
+type completionPane struct {
+	keys    [][]string
+	after   string
+	sendErr error
+	reads   []string
+}
+
+func (p *completionPane) SendKeys(_ context.Context, pane string, keys []string) error {
+	p.keys = append(p.keys, append([]string{pane}, keys...))
+	return p.sendErr
+}
+
+func (p *completionPane) ReadStyled(_ context.Context, pane, source string, lines uint32) (string, error) {
+	p.reads = append(p.reads, pane+"|"+source+"|"+string(rune('0'+lines/100)))
+	return p.after, nil
+}
+
+func TestCodexEscapeRequiresBothAClosedMenuAndTheSameDraft(t *testing.T) {
+	g := newGuardEnv(t, "codex", "").g
+	if !g.CodexDraftReadyAfterEscape(codexCompletionDraftScreen, codexCompletionDraft) {
+		t.Fatal("closed menu, same draft")
+	}
+	menu := "no matches\n\n  enter insert · esc close\n\n" + codexCompletionDraftScreen
+	if !delivery.MayPressRetrySubmit("codex", menu, codexCompletionDraft, false, false) {
+		t.Fatal("the retry submit may look at a menu screen")
+	}
+	if g.CodexDraftReadyAfterEscape(menu, codexCompletionDraft) {
+		t.Fatal("menu still open")
+	}
+	if g.CodexDraftReadyAfterEscape("›\n\n  GPT-6.2-Sol default · /tmp/am-codex-popup\n", codexCompletionDraft) {
+		t.Fatal("draft gone")
+	}
+	edited := strings.Replace(codexCompletionDraftScreen, "$AM_OUTBOX", "$OTHER", 1)
+	if g.CodexDraftReadyAfterEscape(edited, codexCompletionDraft) {
+		t.Fatal("edited draft")
+	}
+}
+
+func TestDismissCodexCompletionPressesEscapeOnlyOnTheInlineMenu(t *testing.T) {
+	ctx := context.Background()
+	g := newGuardEnv(t, "codex", "").g
+	menu := "no matches\n\n  enter insert · esc close\n\n" + codexCompletionDraftScreen
+
+	p := &completionPane{}
+	for _, c := range []struct{ kind, screen string }{{"claude", menu}, {"codex", codexCompletionDraftScreen}} {
+		if ok, err := g.DismissCodexCompletion(ctx, p, "pane", c.kind, c.screen, codexCompletionDraft); !ok || err != nil {
+			t.Fatalf("%s: nothing to dismiss is ready: %v %v", c.kind, ok, err)
+		}
+	}
+	edited := strings.Replace(menu, "$AM_OUTBOX", "$OTHER", 1)
+	if ok, err := g.DismissCodexCompletion(ctx, p, "pane", "codex", edited, codexCompletionDraft); ok || err != nil {
+		t.Fatalf("someone else's draft: no key: %v %v", ok, err)
+	}
+	if len(p.keys) != 0 || len(p.reads) != 0 {
+		t.Fatalf("%v %v", p.keys, p.reads)
+	}
+
+	p = &completionPane{after: codexCompletionDraftScreen}
+	if ok, err := g.DismissCodexCompletion(ctx, p, "pane", "codex", menu, codexCompletionDraft); !ok || err != nil {
+		t.Fatalf("%v %v", ok, err)
+	}
+	if len(p.keys) != 1 || strings.Join(p.keys[0], ",") != "pane,Escape" || len(p.reads) != 1 || p.reads[0] != "pane|"+delivery.ScanSource+"|4" {
+		t.Fatalf("one Escape then a fresh composer read: %v %v", p.keys, p.reads)
+	}
+
+	p = &completionPane{after: menu}
+	if ok, _ := g.DismissCodexCompletion(ctx, p, "pane", "codex", menu, codexCompletionDraft); ok {
+		t.Fatal("the menu did not close")
+	}
+	p = &completionPane{sendErr: errors.New("herdr")}
+	if ok, err := g.DismissCodexCompletion(ctx, p, "pane", "codex", menu, codexCompletionDraft); ok || err == nil || len(p.reads) != 0 {
+		t.Fatalf("a failed key is an error: %v %v", ok, err)
+	}
+}
