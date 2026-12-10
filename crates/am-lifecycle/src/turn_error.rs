@@ -937,12 +937,26 @@ pub async fn mark_claude_limit_hit(app: &impl TurnErrorContext, bot: &db::Bot, l
         return Ok(());
     }
     let identity = crate::quota::billing_identity(app, bot).await?;
+    if claude_five_hour_exempt(app, &bot.id, identity.as_deref(), line).await {
+        tracing::info!(bot = %bot.id, line, "5-hour limit banner on an identity without a 5-hour window; not recorded");
+        return Ok(());
+    }
     let fresh = claude_hit_is_fresh(app, &bot.id, identity.as_deref(), line).await;
     let hit = mark_limit_hit(app, bot, line, Banner::Claude).await?;
     if fresh {
         app.claude_limit_recorded(bot, &hit).await;
     }
     Ok(())
+}
+
+/// 5 小時窗的橫幅、而這個身份被設定成沒有 5 小時窗（`[quota.claude] no_five_hour`，#2500）：整則略過。
+async fn claude_five_hour_exempt(app: &impl TurnErrorContext, bot_id: &str, identity: Option<&str>, line: &str) -> bool {
+    if bucket_name(&line.to_ascii_lowercase()).as_deref() != Some("five_hour") {
+        return false;
+    }
+    let Ok(host) = db::bot_host(app.db(), bot_id).await else { return false };
+    let Ok(key) = app.resolve_key(&host, "claude", identity).await else { return false };
+    crate::quota::no_five_hour(&key)
 }
 
 /// 這則橫幅是不是**新的**撞限：持久化的那筆還在、訊息一樣、還沒到期，就是同一次撞限（重讀橫幅、重送 hook、daemon 重啟後都一樣）。

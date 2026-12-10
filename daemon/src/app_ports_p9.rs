@@ -45,7 +45,7 @@ impl QuotaAccess for App {
                 None if !key.is_empty() => (crate::config::LOCAL_HOST, key.as_str()),
                 None => return Err(PortError::InvalidInput("quota key cannot be empty".into())),
             };
-            if let Some(ref hit) = snapshot.limit_hit {
+            if let Some(hit) = snapshot.limit_hit.as_ref().filter(|h| !(h.bucket.as_deref() == Some("five_hour") && crate::quota::no_five_hour(key))) {
                 crate::webpush::spawn_quota_push(
                     &self.shared(),
                     host,

@@ -155,6 +155,13 @@ async fn still_holds(app: &impl QuotaHoldContext, bot: &db::Bot, held: &Held) ->
     if held.identity != app.billing_identity(bot).await? || crate::quota::limit_hit_expired(Some(&held.hit())) {
         return Ok(false);
     }
+    if held.hit().bucket.as_deref() == Some("five_hour") {
+        let host = db::bot_host(app.db(), &bot.id).await?;
+        let base = app.quota_base_for_host(&host, &bot.kind, held.identity.as_deref()).await;
+        if crate::quota::no_five_hour(&crate::quota::quota_key(&host, &base)) {
+            return Ok(false);
+        }
+    }
     if let Some(then) = held.target.as_deref() {
         let host = db::bot_host(app.db(), &bot.id).await?;
         if host_target(app, &host).await.is_some_and(|now| now != then) {

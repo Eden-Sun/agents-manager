@@ -43,7 +43,7 @@ pub fn pick_limit_hit(owed: Option<LimitHit>, keys: &[String], model: Option<&st
     }
     for k in keys {
         if let Some(hit) = quotas.get(k).and_then(|x| x.limit_hit.clone()) {
-            if !limit_hit_expired(Some(&hit)) && limit_hit_blocks_model(&hit, model) {
+            if !limit_hit_expired(Some(&hit)) && limit_hit_blocks_model(&hit, model) && !crate::quota::ignores_hit(k, &hit) {
                 return Some(hit);
             }
         }
@@ -749,6 +749,83 @@ mod tests {
         );
         crate::hosts::set_ssh_fake(host, |_| panic!("沒裝 codex 的主機不該被 ssh"));
         assert!(!refresh_codex(&app, host).await.unwrap(), "沒裝＝Ok(false)，不是 Err");
+    }
+
+    #[test]
+    fn a_claude_key_names_its_identity() {
+        use crate::quota::claude_identity_of_key as id;
+        assert_eq!(id("claude"), Some("cc0"));
+        assert_eq!(id("m4p/claude"), Some("cc0"));
+        assert_eq!(id("claude:cc1"), Some("cc1"));
+        assert_eq!(id("m4p/claude:cc1"), Some("cc1"));
+        assert_eq!(id("codex"), None);
+        assert_eq!(id("codex:cc1"), None);
+        assert_eq!(id("claude:"), None);
+    }
+
+    async fn claude_bot_as(app: &Arc<App>, pid: &str, identity: &str) -> crate::db::Bot {
+        let bot = crate::testing::claude_bot(app, pid, identity).await;
+        sqlx::query("UPDATE bots SET identity=? WHERE id=?").bind(identity).bind(&bot.id).execute(&app.db).await.unwrap();
+        crate::db::bot(&app.db, &bot.id).await.unwrap().unwrap()
+    }
+
+    fn claude_q(five: f64, hit: Option<&str>) -> Quota {
+        let later = |h: i64| crate::db::iso_at(chrono::Utc::now() + chrono::Duration::hours(h));
+        let mut q = codex_q("statusline", hit.map(|b| LimitHit { message: "limit".into(), until: Some(later(1)), at: crate::db::now(), bucket: Some(b.into()) }));
+        q.five_hour = Some(Window { observed_at: None, used_pct: five, resets_at: Some(later(1)) });
+        q.seven_day = Some(Window { observed_at: None, used_pct: 10.0, resets_at: Some(later(100)) });
+        q
+    }
+
+    #[tokio::test]
+    async fn an_old_five_hour_hit_never_holds_an_identity_without_a_five_hour_window() {
+        let env = crate::testing::env().await;
+        let app = env.app.clone();
+        crate::quota::add_no_five_hour_for_test("t2500q");
+        let flagged = claude_bot_as(&app, &env.project_id, "t2500q").await;
+        let plain = claude_bot_as(&app, &env.project_id, "t2500plain").await;
+        app.quotas.lock().await.insert("claude:t2500q".into(), claude_q(100.0, Some("five_hour")));
+        app.quotas.lock().await.insert("claude:t2500plain".into(), claude_q(100.0, Some("five_hour")));
+
+        assert_eq!(try_limit_hit_for_bot(&app, &flagged).await.unwrap(), None, "舊的 5h 撞限不擋");
+        assert!(try_limit_hit_for_bot(&app, &plain).await.unwrap().is_some(), "沒標記的帳號照擋");
+        let batch = limit_hits_for_bots(&app, &[flagged.clone(), plain.clone()]).await;
+        assert!(batch[0].is_none() && batch[1].is_some(), "{batch:?}");
+
+        app.quotas.lock().await.insert("claude:t2500q".into(), claude_q(10.0, Some("seven_day")));
+        assert!(try_limit_hit_for_bot(&app, &flagged).await.unwrap().is_some(), "週窗撞限照擋");
+    }
+
+    #[tokio::test]
+    async fn readings_and_hits_for_an_identity_without_a_five_hour_window_drop_the_five_hour_bucket() {
+        let env = crate::testing::env().await;
+        let app = env.app.clone();
+        crate::quota::add_no_five_hour_for_test("t2500w");
+        let later = |h: i64| crate::db::iso_at(chrono::Utc::now() + chrono::Duration::hours(h));
+
+        set(&app, LOCAL_HOST, "claude:t2500w", claude_q(42.0, Some("five_hour"))).await;
+        let stored = app.quotas.lock().await["claude:t2500w"].clone();
+        assert!(stored.five_hour.is_none(), "5h 讀數不存");
+        assert!(stored.limit_hit.is_none(), "5h 撞限不存");
+        assert_eq!(stored.seven_day.as_ref().map(|w| w.used_pct), Some(10.0), "週窗照舊");
+        let snap = crate::quota::snapshot(&app).await;
+        assert!(snap["kinds"]["claude:t2500w"]["five_hour"].is_null(), "{snap}");
+
+        assert!(!seed_limit_hit(&app, LOCAL_HOST, "claude:t2500w", &later(2), "session limit", Some("five_hour".into())).await);
+        let hit = LimitHit { message: "session limit".into(), until: Some(later(2)), at: crate::db::now(), bucket: Some("five_hour".into()) };
+        assert!(!crate::quota::restore_limit_hit(&app, LOCAL_HOST, "claude:t2500w", hit).await);
+        assert!(app.quotas.lock().await["claude:t2500w"].limit_hit.is_none());
+        assert!(seed_limit_hit(&app, LOCAL_HOST, "claude:t2500w", &later(2), "weekly limit", Some("seven_day".into())).await, "週窗照記");
+
+        set(&app, LOCAL_HOST, "claude:t2500other", claude_q(42.0, None)).await;
+        assert_eq!(app.quotas.lock().await["claude:t2500other"].five_hour.as_ref().map(|w| w.used_pct), Some(42.0), "沒標記的帳號照存 5h");
+
+        app.quotas.lock().await.insert("claude:t2500w".into(), claude_q(100.0, Some("five_hour")));
+        let swept = crate::quota::sweep_no_five_hour(&*app).await;
+        assert!(swept.contains(&"claude:t2500w".to_string()), "{swept:?}");
+        let stored = app.quotas.lock().await["claude:t2500w"].clone();
+        assert!(stored.five_hour.is_none() && stored.limit_hit.is_none(), "設定生效時清掉既有的 5h 撞限");
+        assert!(app.quotas.lock().await["claude:t2500other"].five_hour.is_some());
     }
 
     #[test]

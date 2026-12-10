@@ -586,7 +586,7 @@ pub async fn quota_state(app: &(impl crate::capabilities::Db + crate::quota::Quo
     if let Some(hit) = quota
         .limit_hit
         .clone()
-        .filter(|h| !crate::quota::limit_hit_expired(Some(h)) && crate::quota::limit_hit_blocks_model(h, model.as_deref()))
+        .filter(|h| !crate::quota::limit_hit_expired(Some(h)) && crate::quota::limit_hit_blocks_model(h, model.as_deref()) && !crate::quota::ignores_hit(&key, h))
     {
         let soonest = [&quota.five_hour, &quota.seven_day, &quota.fable]
             .into_iter()
@@ -597,6 +597,7 @@ pub async fn quota_state(app: &(impl crate::capabilities::Db + crate::quota::Quo
     }
     let critical: Vec<&crate::quota::Window> = [crate::quota::Bucket::FiveHour, crate::quota::Bucket::SevenDay]
         .into_iter()
+        .filter(|b| !(*b == crate::quota::Bucket::FiveHour && crate::quota::no_five_hour(&key)))
         .filter(|b| quota.exhausted(*b, now))
         .filter_map(|b| quota.usable_window(b, now))
         .collect();
