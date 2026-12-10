@@ -3,3 +3,5 @@ daemon/src/serve.rs	golden trace（AM_GOLDEN_TRACE=1 錄製）	TestP3ShadowScena
 crates/am-base/src/golden_record.rs	trace kind 清單（http、herdr_read、herdr_write_intent、herdr_event、transcript_snap、ws_out）	TestP3ShadowScenarioTableIsComplete	godaemon/contract/p3_shadow_test.go	已轉譯	情境必帶的 trace kind 只能取自 golden_record 會寫的種類
 godaemon/internal/shadow/shadow_test.go	TestDefaultOptionsCleanPassDraftRevFailReadmarksNowFail（Go 既有）	TestP3ShadowHarnessReplaysAndClassifiesBundles	godaemon/contract/p3_shadow_selftest_test.go	沿用	同一份合成 bundle 驗 harness：0-diff、DB 差異、缺 trace kind、等接線、沒錄製五種分類與 diff_rate 合計
 -	-	TestP3ShadowBundlesMustLiveOutsideTheRepoAndOutbox	godaemon/contract/p3_shadow_selftest_test.go	新增	bundle 帶 DB 快照，根目錄在 repo 或 outbox 內一律拒絕
+crates/am-base/src/golden_record.rs	新 ULID（Rust 與 Go 各自產生）	TestIDMapLearnsNewIDsFromParallelBodiesAndRewritesBothWays	godaemon/internal/shadow/idmap_test.go	已建	真錄製回放：依回應 body 同位置配對新 id，後續請求換成 Go id，比對前把 Go 端換回 Rust id
+daemon/src/state.rs	herdr reconcile（session.snapshot 後推 project_changed）	TestWSOutAfterHerdrSnapshotIsNotAttributedToTheNextRequest	godaemon/internal/shadow/idmap_test.go	已建	reconcile 推的事件不歸給下一個 HTTP 請求

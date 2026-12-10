@@ -78,6 +78,10 @@ P3 全表矩陣用同一支腳本跑：`RUN=TestP3 godaemon/contract/run-p2-cont
 
 錄製（Rust，在隔離環境）：用獨立的 `HOME`、設定檔與資料目錄起 `agents-managerd serve --config <隔離目錄>/config.toml`，`[server]` 的 `listen` 埠與 `herdr_session` 不得與正式 7788／正式 session 相同；設定 `AM_GOLDEN_RECORD_DIR=<套件根>/<情境名>`、`AM_GOLDEN_TRACE=1`（內容遮罩維持預設開：DB 快照與 HTTP body 用同一套摘要，回放仍一致）。起來後照情境腳本操作（腳本化的對話內容，不用日常對話），然後正常關機，才會寫出 `expected_final.sqlite3`。一個情境一個目錄，目錄下是 `current`＋`boot-*`（`init.sqlite3`、`trace.jsonl`、`expected_final.sqlite3`）。hook 經 `POST /hook/{provider}` 進 daemon，以 http 項目出現在 trace；資料庫快照裡的 hook token 是 `<sha256:…>`，回放 hook 的 driver 要自己換成已知 token。
 
+隔離環境的 herdr：Rust 起來先 ping `$HOME/.config/herdr/sessions/<herdr_session>/herdr.sock`。ping 不到、session 又不是 `default` 時，它會用 systemd user unit `herdr@<session>.service` 起 herdr。那個 unit 跑在**真的** HOME 底下，等於碰到正式環境，所以隔離錄製一定要先準備好可連的 socket。受管 bot 的 herdr shim 會拒絕 `herdr server`，起不了隔離的真 herdr。只錄 HTTP 的情境（`p2-http`）就在隔離路徑放一個假 herdr（line-delimited JSON-RPC，`ping` 回 `{"type":"pong","version":…,"protocol":…}`，其餘方法回空清單或 error）。另外在 `PATH` 最前面放 `systemctl`／`launchctl`／`herdr` 的拒絕樁，誤呼叫只會留紀錄，不會真的執行。專案與 bot 先在一次**不錄製**的啟動裡建好，再開錄製重啟。預覽代理固定綁 127.0.0.1:7800，正式機佔著時會綁不上，只記一行 ERROR，不影響錄製。要有 CLI 回合的情境，需要隔離環境裡真的 herdr server（不經 shim 的 `herdr server --session <隔離 session>`）和隔離 HOME 下已登入的 CLI 帳號。
+
+回放時，新產生的 ULID 依 Rust／Go 回應 body 的同一位置配對（`shadow.IDMap`）。後續請求的路徑與 body 先換成 Go 的 id 再送；比對前，Go 端的 HTTP body、WS 資料與 DB 欄位（含外鍵）換回 Rust 的 id。緊接在 herdr `session.snapshot` 之後的 `ws_out` 屬於 reconcile，不歸給下一個 HTTP 請求。
+
 套件根（`AM_P3_SHADOW_BUNDLES`）帶 DB 快照，必須放在 repo 與 `$AM_OUTBOX` 之外、不放 scratchpad，測試會拒絕 repo 與 outbox 內的路徑。跑法：`AM_P3_SHADOW_BUNDLES=<套件根> go test -run TestP3ShadowScenarios ./contract`；每個情境回報 `zero_diff`／`diff`（失敗並印出差異摘要）／`pending`（錄製完整、等接線）／`no_bundle`（跳過；`AM_P3_SHADOW_REQUIRE=1` 時可回放的情境缺錄製就失敗）／`incomplete_bundle`（缺必帶的 trace kind，失敗）。比對沿用 `shadow.Run`：DB 終態、`ws_out` 事件、herdr 寫入意圖與 HTTP 回應，最後輸出各情境與總計的 `diff_rate`；`AM_P3_SHADOW_REPORT=<檔案>` 另存 JSON（同樣不得在 repo／outbox 內）。接線單合併後，把該情境的等待項拿掉並補 driver。
 
 ## 接手的共通規則

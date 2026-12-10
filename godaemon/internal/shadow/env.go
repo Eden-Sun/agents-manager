@@ -118,6 +118,7 @@ type Env struct {
 	sideEffects []CapturedSideEffect
 	winMu       sync.Mutex
 	curWindow   TimeWindow
+	IDs         IDMap
 	cleanup     func()
 }
 
@@ -432,6 +433,7 @@ func Run(ctx context.Context, opts RunOptions) (Report, error) {
 		Tracker:                 tracker,
 		AppliedTSWindows:        &appliedTS,
 		NormalizedULIDs:         normULIDCounts,
+		ActualIDs:               env.IDs.Reverse(),
 	}
 
 	rep.HTTP = DiffHTTP(httpRecords, diffOpts)
