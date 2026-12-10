@@ -64,6 +64,7 @@ type Runtime struct {
 	Cleanup    DeleteCleanup
 	Creation   BotCreation
 	Patching   BotPatching
+	Bots       BotLifecycle
 	Caller     func(r *http.Request) string
 }
 

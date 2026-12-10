@@ -48,6 +48,8 @@ handler 在 `godaemon/internal/api/core`：驗證、身分判斷、錯誤對應�
 
 | `BotPatching`（`bots_patch_deps.go`） | `patch_bot` 用到的外部狀態 | `FleetOperatorOver`＝`fleet_operator_over(caller,"PATCH",["api","bots",id],target)`；`LaunchRev/StampLaunchRevIfMissing/LaunchRevStale`＝`launch_rev::of/stamp_if_missing/is_stale`；`ApplyLiveInterrupting`＝`lifecycle::apply_live_setting_interrupting`（Go 已有 `prompt.Slash.ApplyLiveSettingInterrupting`）；`IsBusyReason/DeferLive`＝`lifecycle::is_busy_reason/defer_live`；`RelabelTab`＝`relabel_tab`（handler 用 goroutine 呼叫） |
 
+| `BotLifecycle`（`lifecycle_deps.go`） | start／restart／stop | `StartBotWith/RestartBotWith/StopBot`＝`lifecycle::start_bot_with/restart_bot_with/stop_bot`（Go 已有 `lifecycle/start`、`lifecycle/stop` Service，接線包一層）；`WakeIdleSleep`＝`supervisor::idle_sleep::wake`；`APINativeStart`＝`app.api_native_start`，錯誤用 `*APIStartError{Kind,…}`；`AdmitRestart(ctx,id,opts)`＝`restart_coalesce::admit`（回 joined run id 或 finish；finish(nil)＝失敗、讓等待者重新 admit）；`ForcedRestartDone`＝`update_restart::forced_restart_done` |
+
 `api::detach` 不用介面：handler 內以 `context.WithoutCancel`＋goroutine 跑收尾，client 斷線也跑完。
 
 ## 已知 Rust 行為（照搬）
