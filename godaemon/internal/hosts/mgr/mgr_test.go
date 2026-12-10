@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"net"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -18,6 +17,8 @@ import (
 	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/herdr"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/hostauth"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/hostexec"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hosts"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 )
@@ -154,7 +155,15 @@ func serveLocalPing(t *testing.T) string {
 	return sock
 }
 
+func newTestManagerNoLoop(t *testing.T) (*Manager, *recorder) {
+	return newTestManagerWith(t, false, serveLocalPing(t), false)
+}
+
 func newTestManager(t *testing.T, sessionFail bool, local string) (*Manager, *recorder) {
+	return newTestManagerWith(t, sessionFail, local, true)
+}
+
+func newTestManagerWith(t *testing.T, sessionFail bool, local string, loop bool) (*Manager, *recorder) {
 	t.Helper()
 	bin := t.TempDir()
 	if err := os.WriteFile(filepath.Join(bin, "ssh"), []byte(fakeSSH), 0o755); err != nil {
@@ -170,16 +179,36 @@ func newTestManager(t *testing.T, sessionFail bool, local string) (*Manager, *re
 	}
 	slug := "t" + strconv.FormatInt(time.Now().UnixNano()%1000000007, 36)
 	rec := &recorder{}
-	m := New(Config{
-		LocalHome: t.TempDir(),
-		Local:     herdr.NewClient(local),
-		Slug:      slug,
-		HasSlug:   true,
-		Hooks:     rec,
-		Timing:    Timing{PingInterval: time.Hour, BackoffMin: 50 * time.Millisecond, BackoffMax: 100 * time.Millisecond, MasterUpTimeout: 5 * time.Second},
+	auth := hostauth.New(t.TempDir(), hostauth.Hooks{})
+	execPort := hostexec.New(hostexec.Config{LocalGeneration: auth.LocalGeneration(), Resolve: auth.Resolve})
+	auth.SetExec(execPort)
+	m, err := New(Config{
+		Auth:    auth,
+		Exec:    execPort,
+		SSH:     hostexec.SSH{},
+		Local:   herdr.NewClient(local),
+		Slug:    slug,
+		HasSlug: true,
+		Hooks:   rec,
+		Timing:  Timing{PingInterval: time.Hour, BackoffMin: 50 * time.Millisecond, BackoffMax: 100 * time.Millisecond, MasterUpTimeout: 5 * time.Second},
 	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	joined := make(chan struct{})
+	if loop {
+		go func() {
+			m.Run(ctx)
+			close(joined)
+		}()
+	} else {
+		close(joined)
+	}
 	t.Cleanup(func() {
+		cancel()
 		m.Shutdown()
+		<-joined
 		os.RemoveAll(hosts.ShortDir(slug, true))
 	})
 	return m, rec
@@ -448,7 +477,7 @@ func TestACancelAfterAPingSucceedsDoesNotConnect(t *testing.T) {
 func TestKillMasterDoesNotWaitForAHeldStderr(t *testing.T) {
 	m, _ := newTestManager(t, false, serveLocalPing(t))
 	r := &run{name: "held", cfg: gpuCfg(), client: herdr.NewClient(m.localSockPath("held"))}
-	mp, err := m.spawnMaster("held", exec.Command("sh", "-c", "(sleep 20 &); sleep 20"))
+	mp, err := hostexec.SSH{Program: "sh"}.StartMaster(context.Background(), "held", []string{"-c", "(sleep 20 &); sleep 20"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -458,7 +487,7 @@ func TestKillMasterDoesNotWaitForAHeldStderr(t *testing.T) {
 	if elapsed := time.Since(started); elapsed > 3*time.Second {
 		t.Fatalf("killMaster waited %v for a stderr that a grandchild still holds", elapsed)
 	}
-	if !mp.exited() {
+	if !(&run{master: mp}).masterExited() {
 		t.Fatal("the master must be reaped")
 	}
 }

@@ -2068,6 +2068,9 @@ Rust `api_bot` 的 `runner`、`adapter`、`completion`、`sweeper` 移植。Rust
 - 控制目錄 `hosts.ShortDir`（`/tmp/agents-manager-<uid>[-slug]`）與 `EnsurePrivateDir`（自己的 0700 真目錄，拒絕符號連結與他人權限）；非 unix 為 fail-closed 的 stub，ssh master 在該平台不可用。
 - `hosts/mgr.Manager`：權威交給 `hostauth`（世代、fence、Apply／Remove／Reconnect），這裡只管連線生命週期：每台一個 supervisor（退避 1s→30s）、`ssh -N -M` master（ExitOnForwardFailure、StreamLocalBindUnlink、`-L` 轉發到 `ShortDir/<name>.sock`）、herdr 經 relay 的 ping、斷線偵測（master 結束或 ping 失敗）。
 - 換設定、移除、重連一律先在 `hostauth` 作廢舊世代，再停舊 supervisor 與 master，最後才起新的；舊 supervisor 不再 kill master（ctl 路徑同名，會誤殺新 master）。
+- 組裝（#2553）：`mgr.New(Config{Auth, Exec, SSH, …})` 回 `(*Manager, error)`，三者必給。`Auth` 是 daemon 唯一的 `hostauth.Manager`（組裝端建、`SetExec` 也由組裝端做）；mgr 以 `hostauth.SetHooks` 掛 Replaced／Removed，同一個 hostauth 第二個 owner 回 `hostauth.ErrHooksTaken`，所以不會有第二個實例。ssh 一律走 `ports.SSHPort`（`StartMaster` 起 `-N -M` master、`Control` 跑 `-O exit`／`-O forward`），正式實作 `hostexec.SSH`；遠端 session 腳本走注入的 `Exec`。
+- 背景工作只有一個迴圈 `mgr.LoopName`（`host-supervisor`）：組裝端把 `Manager.Run` 掛進 core 的 loops。`Run` 之前 `Apply` 只登記主機、不連線；`Run` 開始才為每台起 supervisor，連上後的 `HostConnected` hook 也由它追蹤；ctx 取消時收掉全部 master 並等每個 worker 與 hook 結束才返回，之後不再起新連線。
+- replay／shadow：`SSH` 或 `Exec` 的 `PortMode()` 是 replay 時，mgr 不起 supervisor、不跑 ssh 與遠端腳本；主機狀態固定 `Error: mgr.ReplayError`（「shadow 模式不連主機」），`Reconnect` 回同一訊息，`ControlForward` 直接拒絕。
 - Hooks：`IsSharedHost`、`HostChanged`、`HostConnected`（post-connect，ctx 於斷線時取消）、`ForgetHostObservations`、`HostRemoved`、`SetLocalHerdrConnected`；app 層接線屬後續段。
 - 對照表：`reports/go-p3-5b-test-mapping.tsv`（第三段起的狀態以該檔為準）。
 
