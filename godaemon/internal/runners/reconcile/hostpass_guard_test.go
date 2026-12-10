@@ -185,7 +185,7 @@ func TestGuardARenameLongerThanTheHerdrLimitIsNotAttempted(t *testing.T) {
 	stranger.id = root.ws + ":p-very-long-pane-identifier"
 	pe.herdr.mu.Lock()
 	pe.herdr.panes = append(pe.herdr.panes, stranger)
-	pe.herdr.procs[stranger.id] = []ports.HerdrProcessInfo{{PID: 7, Command: "claude --name " + long + "-toolong"}}
+	pe.herdr.procs[stranger.id] = []ports.HerdrProcessInfo{{PID: i64p(7), Argv: []string{"claude", "--name", long + "-toolong"}}}
 	pe.herdr.mu.Unlock()
 	pe.herdr.setAgents(agent(long, root, "idle"), agent("", stranger, "idle"))
 	pe.hints.claim(parent, stranger.id)
