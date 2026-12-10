@@ -1,0 +1,39 @@
+# #2501 bots／projects 路由：給地基單的介面規格
+
+handler 在 `godaemon/internal/api/core`：驗證、身分判斷、錯誤對應、回應形狀、後續動作都已移植；**寫 config.toml 與投影到 DB 的那一步**定成下面的介面，由地基單（config 的 projects／bots 模型＋config→DB 投影）實作，接線時 `core.Configure(core.Runtime{…})` 注入。對照表見同目錄 `go-p3-2501-test-mapping.tsv`。
+
+## ConfigWriter（`config.go`）——地基單必做
+
+對應 Rust `projection::update_and_project`：同一個臨界區內讀 config、套變更、跑大量軟刪閘門（DB 快照）、寫檔、投影 DB；閘門擋下時 TOML 位元組與 DB 都不變。
+
+| 方法 | 對應 Rust | 行為 |
+|---|---|---|
+| `CreateProject(ctx, NewProjectCfg{ID,Path,Label,Host})` | `create_project` 的 `update_and_project` 閉包 | 已有同 path（＋host）的專案 → 回 `ErrDuplicateProject`；否則 push `ProjectCfg{mode:"parent_child", specialist_dispatch:true, …}` 並投影 |
+| `PatchProject(ctx, id, ProjectPatch)` | `patch_project` 的閉包 | 找不到 id → `ErrNoProject`。欄位 nil＝不改；`HandedOffTo`／`Deputy` 是雙層指標：外層 nil 不改、內層 nil 清除；`RolePolicy` 整份取代；`Relocate` 非 nil 時把 path 改成 `Relocate.New` |
+| `RestoreProjectPath(ctx, id, Relocation)` | relocate DB 改寫失敗後的回寫 | 把 path 改回 `Relocation.Old` |
+
+錯誤型別（handler 依此對應 HTTP，地基單照回傳即可）：
+
+- `*ProjectionRefused{Detail, Bots, Projects}` → 409 `projection_refused`（`config_written:false`，訊息尾巴由 handler 補）。
+- `config.ErrConfigChangedOnDisk`（已存在）→ 409 `config_changed_on_disk`。
+- `*ConfigInvalid{Message}` → 422 `config_invalid`。
+- `*NotInConfig`、`*DeleteRefused`：段三刪除用（見下）。
+- 其他 error → 502 upstream。
+
+後續段會在 `ConfigWriter` 追加（同一介面，簽名會在各段 commit 定下並更新本檔）：刪專案／刪 bot（`delete_from_config`）、建 bot、改 bot。
+
+## 其他小介面（`deps.go`）——接線單或各自擁有者實作
+
+| 介面 | 對應 Rust | 備註 |
+|---|---|---|
+| `Views.StateJSON` / `ViewForBot` / `HostBaseline` | `state_json`、`view_for_bot`、`host_baseline` | handler 只補 `host_baseline_*` 兩欄 |
+| `Hosts.RemoteCanonicalDir(ctx, host, path) (dir, known, err)` | `create_project` 遠端分支 | 未知 host 回 known=false |
+| `Relocator.Authorize/Prepare/RewriteDB` | `project_relocate` | `Prepare` 回傳的 `Release` 由 handler defer 呼叫 |
+| `DeputyValidator.ValidateTarget` | `deputy::validate_target` | 已有 `relay.Deps.ValidateTarget` 可包 |
+| `ProjectHooks.DetectGitHub/WithdrawDisabledSpecialists/ReconcileHost` | 專案後續動作 | 失敗只記 log |
+| `Runtime.ExpertGate(host) sync.Locker` | `expert_host_gate` | 改 mode 時持有 |
+| `Runtime.Detach(fn)` | `api::detach` | 刪除收尾不受 client 斷線影響 |
+
+## 已知 Rust 行為（照搬）
+
+- `PATCH /api/projects/{id}` 的 `handed_off_to:null`、`role_policy:null` 經 HTTP 被 serde 讀成 None＝不改（Rust 單元測試直接傳 `Some(Null)` 才會清）。Go 照 HTTP 行為。
