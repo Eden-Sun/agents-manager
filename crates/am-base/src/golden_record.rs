@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use anyhow::Context;
-use axum::body::{to_bytes, Body};
+use axum::body::{Body, Bytes};
 use axum::extract::{Request, State};
 use axum::http::{header, HeaderMap, StatusCode};
 use axum::middleware::Next;
@@ -29,6 +29,7 @@ pub const FINAL_DB_FILE: &str = "expected_final.sqlite3";
 const CURRENT_FILE: &str = "current";
 const BOOT_PREFIX: &str = "boot-";
 const MAX_BODY_BYTES: usize = 2 * 1024 * 1024;
+const MAX_SSE_PENDING_BYTES: usize = 64 * 1024;
 const REDACTED: &str = "[REDACTED]";
 
 static BOOT_SEQ: AtomicU64 = AtomicU64::new(0);
@@ -235,7 +236,7 @@ impl GoldenRecorder {
         self.append_trace(line);
     }
 
-    fn record_sse(&self, method: &str, path: &str, chunk: &[u8]) {
+    fn record_sse(&self, method: &str, path: &str, text: &str) {
         if !self.trace_on() {
             return;
         }
@@ -243,7 +244,7 @@ impl GoldenRecorder {
             let mut ph = lock_ph(&self.trace_state);
             let seq = ph.next_seq();
             let path = normalize_str(&mut ph, &mask_share_tokens(path));
-            let lines = sse_lines(&mut ph, chunk, self.redact_content);
+            let lines = sse_lines(&mut ph, text, self.redact_content);
             trace_line(seq, "sse_out", json!({"method": method, "path": path, "lines": lines}))
         };
         self.append_trace(line);
@@ -424,6 +425,7 @@ enum ColumnMask {
     Json,
     Secret,
     Content,
+    ShareLinks,
 }
 
 fn column_mask(column: &str, redact_content: bool) -> Option<ColumnMask> {
@@ -434,7 +436,7 @@ fn column_mask(column: &str, redact_content: bool) -> Option<ColumnMask> {
     } else if redact_content && is_content_key(column) {
         Some(ColumnMask::Content)
     } else {
-        None
+        Some(ColumnMask::ShareLinks)
     }
 }
 
@@ -451,6 +453,7 @@ impl ColumnMask {
             },
             ColumnMask::Secret => format!("<sha256:{}>", sha256_hex(value.as_bytes())),
             ColumnMask::Content => content_digest(value),
+            ColumnMask::ShareLinks => mask_share_tokens(value).into_owned(),
         }
     }
 }
@@ -494,11 +497,15 @@ async fn mask_all(pool: &SqlitePool, redact_content: bool) -> anyhow::Result<()>
             let rowid: i64 = row.try_get(0)?;
             let mut updates: Vec<(usize, String)> = Vec::new();
             for (i, (_, mask)) in plan.iter().enumerate() {
-                let value: Option<String> = row.try_get(i + 1)?;
+                let value: Option<String> = match row.try_get(i + 1) {
+                    Ok(v) => v,
+                    Err(_) if matches!(mask, ColumnMask::ShareLinks) => continue,
+                    Err(e) => return Err(e.into()),
+                };
                 let Some(value) = value else {
                     continue;
                 };
-                let masked = mask.apply(&value, redact_content);
+                let masked = mask_share_tokens(&mask.apply(&value, redact_content)).into_owned();
                 if masked != value {
                     updates.push((i, masked));
                 }
@@ -545,22 +552,9 @@ pub async fn http_middleware(State(rec): State<Arc<GoldenRecorder>>, req: Reques
         (req, None, Some("too_large"))
     } else {
         let (parts, body) = req.into_parts();
-        match to_bytes(body, MAX_BODY_BYTES).await {
-            Ok(bytes) => (Request::from_parts(parts, Body::from(bytes.clone())), Some(bytes), None),
-            Err(_) => {
-                let res = Response::builder().status(StatusCode::PAYLOAD_TOO_LARGE).body(Body::empty()).unwrap();
-                rec.record_http(&HttpCall {
-                    method: &method,
-                    path: &path,
-                    query: query.as_deref(),
-                    req_headers: &req_headers,
-                    req_body: BodyCapture::Omitted("too_large"),
-                    status: 413,
-                    res_headers: res.headers(),
-                    res_body: BodyCapture::Bytes(&[]),
-                });
-                return res;
-            }
+        match capture_body(body, MAX_BODY_BYTES).await {
+            Captured::Whole(bytes) => (Request::from_parts(parts, Body::from(bytes.clone())), Some(bytes), None),
+            Captured::Passthrough(body, reason) => (Request::from_parts(parts, body), None, Some(reason)),
         }
     };
 
@@ -592,8 +586,8 @@ pub async fn http_middleware(State(rec): State<Arc<GoldenRecorder>>, req: Reques
     }
 
     let (res_parts, res_body) = res.into_parts();
-    match to_bytes(res_body, MAX_BODY_BYTES).await {
-        Ok(bytes) => {
+    match capture_body(res_body, MAX_BODY_BYTES).await {
+        Captured::Whole(bytes) => {
             rec.record_http(&HttpCall {
                 method: &method,
                 path: &path,
@@ -606,7 +600,7 @@ pub async fn http_middleware(State(rec): State<Arc<GoldenRecorder>>, req: Reques
             });
             Response::from_parts(res_parts, Body::from(bytes))
         }
-        Err(_) => {
+        Captured::Passthrough(body, reason) => {
             rec.record_http(&HttpCall {
                 method: &method,
                 path: &path,
@@ -615,25 +609,90 @@ pub async fn http_middleware(State(rec): State<Arc<GoldenRecorder>>, req: Reques
                 req_body: req_cap,
                 status,
                 res_headers: &res_headers,
-                res_body: BodyCapture::Omitted("too_large"),
+                res_body: BodyCapture::Omitted(reason),
             });
-            Response::from_parts(res_parts, Body::empty())
+            Response::from_parts(res_parts, body)
         }
     }
 }
 
+enum Captured {
+    Whole(Bytes),
+    Passthrough(Body, &'static str),
+}
+
+async fn capture_body(body: Body, max: usize) -> Captured {
+    let mut stream = body.into_data_stream();
+    let mut buf: Vec<u8> = Vec::new();
+    while let Some(item) = stream.next().await {
+        match item {
+            Ok(chunk) if buf.len() + chunk.len() <= max => buf.extend_from_slice(&chunk),
+            Ok(chunk) => {
+                let head = futures::stream::iter([Ok(Bytes::from(buf)), Ok(chunk)]);
+                return Captured::Passthrough(Body::from_stream(head.chain(stream)), "too_large");
+            }
+            Err(e) => {
+                let head = futures::stream::iter([Ok(Bytes::from(buf)), Err(e)]);
+                return Captured::Passthrough(Body::from_stream(head), "body_error");
+            }
+        }
+    }
+    Captured::Whole(Bytes::from(buf))
+}
+
 fn trace_sse(rec: Arc<GoldenRecorder>, method: String, path: String, res: Response) -> Response {
     let (parts, body) = res.into_parts();
+    let mut tap = SseTap { rec, method, path, pending: Vec::new() };
     let stream = body.into_data_stream().inspect(move |item| {
         if let Ok(chunk) = item {
-            rec.record_sse(&method, &path, chunk);
+            tap.feed(chunk);
         }
     });
     Response::from_parts(parts, Body::from_stream(stream))
 }
 
-fn sse_lines(ph: &mut Placeholders, chunk: &[u8], redact_content: bool) -> Value {
-    let text = String::from_utf8_lossy(chunk);
+struct SseTap {
+    rec: Arc<GoldenRecorder>,
+    method: String,
+    path: String,
+    pending: Vec<u8>,
+}
+
+impl SseTap {
+    fn feed(&mut self, chunk: &[u8]) {
+        self.pending.extend_from_slice(chunk);
+        if let Some(end) = self.pending.iter().rposition(|b| *b == b'\n') {
+            let rest = self.pending.split_off(end + 1);
+            let done = std::mem::replace(&mut self.pending, rest);
+            self.emit(&done[..end]);
+        }
+        if self.pending.len() > MAX_SSE_PENDING_BYTES {
+            let cut = match std::str::from_utf8(&self.pending) {
+                Ok(_) => self.pending.len(),
+                Err(e) if e.error_len().is_none() && e.valid_up_to() > 0 => e.valid_up_to(),
+                Err(_) => self.pending.len(),
+            };
+            let rest = self.pending.split_off(cut);
+            let done = std::mem::replace(&mut self.pending, rest);
+            self.emit(&done);
+        }
+    }
+
+    fn emit(&self, bytes: &[u8]) {
+        self.rec.record_sse(&self.method, &self.path, &String::from_utf8_lossy(bytes));
+    }
+}
+
+impl Drop for SseTap {
+    fn drop(&mut self) {
+        if !self.pending.is_empty() {
+            let rest = std::mem::take(&mut self.pending);
+            self.emit(&rest);
+        }
+    }
+}
+
+fn sse_lines(ph: &mut Placeholders, text: &str, redact_content: bool) -> Value {
     let lines = text
         .split('\n')
         .map(|raw| {
@@ -656,15 +715,19 @@ fn sse_lines(ph: &mut Placeholders, chunk: &[u8], redact_content: bool) -> Value
 
 const SHARE_TOKEN_LEN: usize = 43;
 
+fn next_share_marker(s: &str) -> Option<(usize, usize)> {
+    ["/s/", "%2Fs%2F", "%2fs%2f", "%2Fs%2f", "%2fs%2F"].iter().filter_map(|m| s.find(m).map(|i| (i, m.len()))).min()
+}
+
 fn mask_share_tokens(s: &str) -> std::borrow::Cow<'_, str> {
-    if !s.contains("/s/") {
+    if next_share_marker(s).is_none() {
         return std::borrow::Cow::Borrowed(s);
     }
     let mut out = String::with_capacity(s.len());
     let mut rest = s;
     let mut at_start = true;
-    while let Some(idx) = rest.find("/s/") {
-        let head = idx + 3;
+    while let Some((idx, marker)) = next_share_marker(rest) {
+        let head = idx + marker;
         out.push_str(&rest[..head]);
         let tail = &rest[head..];
         let run = tail.bytes().take_while(|b| b.is_ascii_alphanumeric() || *b == b'-' || *b == b'_').count();
@@ -751,7 +814,7 @@ fn append_jsonl(path: &Path, value: &Value) -> std::io::Result<()> {
     if let Some(parent) = path.parent() {
         create_private_dir(parent)?;
     }
-    let mut line = serde_json::to_string(value).map_err(std::io::Error::other)?;
+    let mut line = mask_share_tokens(&serde_json::to_string(value).map_err(std::io::Error::other)?).into_owned();
     line.push('\n');
     let mut opts = OpenOptions::new();
     opts.create(true).append(true);
@@ -1696,5 +1759,141 @@ mod tests {
         assert!(!text.contains(token));
         assert_eq!(text.matches(&hashed).count(), 3);
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn a_synthetic_share_token_appears_nowhere_in_the_recording() {
+        let token = "ZyXwVuTsRqPoNmLkJiHgFeDcBa9876543210-_zyxwv";
+        assert_eq!(token.len(), SHARE_TOKEN_LEN);
+        let url = format!("https://x.example/s/{token}");
+        let dir = temp_dir("share-scan");
+        let live_dir = temp_dir("share-scan-live");
+        fs::create_dir_all(&live_dir).unwrap();
+        let live = test_pool(&live_dir.join("live.sqlite3")).await;
+        sqlx::query("CREATE TABLE notes (id TEXT PRIMARY KEY, body TEXT, meta_json TEXT)").execute(&live).await.unwrap();
+        sqlx::query("INSERT INTO notes VALUES ('a', ?1, ?2)")
+            .bind(format!("see {url}"))
+            .bind(json!({ "link": url }).to_string())
+            .execute(&live)
+            .await
+            .unwrap();
+        let rec = GoldenRecorder::with_trace(dir.clone(), false, true);
+        rec.arm_trace(&live).await.unwrap();
+        let res_body = json!({ "shareable": true, "url": url }).to_string();
+        rec.record_http(&HttpCall {
+            method: "GET",
+            path: "/api/bots/b/share",
+            query: Some(&format!("back=%2Fs%2F{token}")),
+            req_headers: &HeaderMap::new(),
+            req_body: BodyCapture::Bytes(url.as_bytes()),
+            status: 200,
+            res_headers: &HeaderMap::new(),
+            res_body: BodyCapture::Bytes(res_body.as_bytes()),
+        });
+        rec.record_trace("ws_out", json!({ "event": "share", "data": { "url": url } }));
+        rec.record_hook("claude", "Stop", "b", &format!("{{\"msg\":\"{url}\"}}"), &url, 0);
+        let mut tap = SseTap { rec: rec.clone(), method: "GET".into(), path: format!("/s/{token}/api/events"), pending: Vec::new() };
+        tap.feed(format!("data: {{\"url\":\"{url}\"}}\n\ndata: {url}").as_bytes());
+        drop(tap);
+        rec.snapshot_db(&live, FINAL_DB_FILE).await.unwrap();
+        let hashed = format!("<sha256:{}>", sha256_hex(sha256_hex(token.as_bytes()).as_bytes()));
+        let mut seen_hash = 0;
+        let mut files = 0;
+        for entry in fs::read_dir(&dir).unwrap() {
+            let path = entry.unwrap().path();
+            if !path.is_file() {
+                continue;
+            }
+            files += 1;
+            let bytes = fs::read(&path).unwrap();
+            assert!(!bytes.windows(token.len()).any(|w| w == token.as_bytes()), "{} leaks the share token", path.display());
+            seen_hash += String::from_utf8_lossy(&bytes).matches(&hashed).count();
+        }
+        assert!(files >= 4);
+        assert!(seen_hash >= 6);
+        live.close().await;
+        let _ = fs::remove_dir_all(&dir);
+        let _ = fs::remove_dir_all(&live_dir);
+    }
+
+    fn big_router(rec: Arc<GoldenRecorder>) -> Router {
+        Router::new()
+            .route(
+                "/upload",
+                post(|body: Body| async move { axum::body::to_bytes(body, usize::MAX).await.unwrap().len().to_string() }),
+            )
+            .route(
+                "/download",
+                get(|| async {
+                    let chunks = (0..3).map(|_| Ok::<_, std::io::Error>(Bytes::from(vec![b'x'; 1024 * 1024])));
+                    Body::from_stream(futures::stream::iter(chunks))
+                }),
+            )
+            .layer(axum::middleware::from_fn_with_state(rec, http_middleware))
+    }
+
+    #[tokio::test]
+    async fn recording_does_not_cap_unsized_uploads_or_downloads() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let dir = temp_dir("big-bodies");
+        let rec = GoldenRecorder::new(dir.clone(), true);
+        let (base, handle) = spawn(big_router(rec)).await;
+        let addr = base.trim_start_matches("http://").to_string();
+        let mut sock = tokio::net::TcpStream::connect(&addr).await.unwrap();
+        sock.write_all(format!("POST /upload HTTP/1.1\r\nHost: {addr}\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n").as_bytes()).await.unwrap();
+        let chunk = vec![b'y'; 512 * 1024];
+        for _ in 0..6 {
+            sock.write_all(format!("{:x}\r\n", chunk.len()).as_bytes()).await.unwrap();
+            sock.write_all(&chunk).await.unwrap();
+            sock.write_all(b"\r\n").await.unwrap();
+        }
+        sock.write_all(b"0\r\n\r\n").await.unwrap();
+        let mut reply = Vec::new();
+        sock.read_to_end(&mut reply).await.unwrap();
+        let reply = String::from_utf8_lossy(&reply);
+        assert!(reply.starts_with("HTTP/1.1 200"), "{reply}");
+        assert!(reply.ends_with(&(3 * 1024 * 1024).to_string()), "{reply}");
+
+        let res = reqwest::get(format!("{base}/download")).await.unwrap();
+        assert_eq!(res.status(), 200);
+        assert_eq!(res.bytes().await.unwrap().len(), 3 * 1024 * 1024);
+        handle.abort();
+
+        let lines = read_lines(&dir.join("http.jsonl"));
+        let upload = lines.iter().find(|l| l["path"] == "/upload").unwrap();
+        assert_eq!(upload["req_body"], json!({ "omitted": true, "reason": "too_large" }));
+        assert_eq!(upload["status"], 200);
+        let download = lines.iter().find(|l| l["path"] == "/download").unwrap();
+        assert_eq!(download["res_body"], json!({ "omitted": true, "reason": "too_large" }));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn sse_lines_are_reassembled_across_chunk_boundaries() {
+        let (_, dir, live_dir, live) = armed_trace("sse-split").await;
+        let rec = GoldenRecorder::with_trace(dir.clone(), false, true);
+        rec.arm_trace(&live).await.unwrap();
+        let mut tap = SseTap { rec: rec.clone(), method: "GET".into(), path: "/stream".into(), pending: Vec::new() };
+        let text = "event: msg\ndata: 中文\n\n".as_bytes();
+        let cut = text.iter().position(|b| *b == 0xe4).unwrap() + 1;
+        tap.feed(&text[..4]);
+        tap.feed(&text[4..cut]);
+        tap.feed(&text[cut..]);
+        tap.feed(b"data: tail");
+        tap.feed(&vec![b'z'; MAX_SSE_PENDING_BYTES]);
+        assert!(tap.pending.is_empty());
+        tap.feed("data: 尾".as_bytes());
+        drop(tap);
+        let raw = fs::read_to_string(dir.join(TRACE_FILE)).unwrap();
+        assert!(!raw.contains('\u{fffd}'));
+        let sse: Vec<Value> = read_lines(&dir.join(TRACE_FILE)).into_iter().filter(|l| l["kind"] == "sse_out").collect();
+        assert_eq!(sse.len(), 4);
+        assert_eq!(sse[0]["lines"], json!([{ "event": "msg" }]));
+        assert_eq!(sse[1]["lines"], json!([{ "data": "中文" }, ""]));
+        assert_eq!(sse[2]["lines"][0]["data"].as_str().unwrap().len(), "tail".len() + MAX_SSE_PENDING_BYTES);
+        assert_eq!(sse[3]["lines"], json!([{ "data": "尾" }]));
+        live.close().await;
+        let _ = fs::remove_dir_all(&dir);
+        let _ = fs::remove_dir_all(&live_dir);
     }
 }
