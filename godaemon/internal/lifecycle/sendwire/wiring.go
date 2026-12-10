@@ -57,6 +57,7 @@ type Wiring struct {
 	Busy         *prompt.BusySender
 	Steerer      *prompt.Steerer
 	Orchestrator *prompt.Orchestrator
+	DraftSubmit  *prompt.DraftSubmitter
 
 	Windows  *keepwarm.Windows
 	Cache    *cacheclock.Clock
@@ -185,6 +186,9 @@ func Build(env Env) (*Wiring, error) {
 		ResumeGate: resumeGate{w}, Grace: bridge, Draft: composerDraft{w}, Steer: w.Steerer, Delivery: deliveryExec{w},
 		SendNow: w.SendNow, Watch: watchers{w}, Images: agyImages{w},
 	}); err != nil {
+		return nil, err
+	}
+	if w.DraftSubmit, err = prompt.NewDraftSubmitter(w.Orchestrator, prompt.DraftSubmitDeps{Draft: w.Draft, Panes: draftPanes{}, Memo: lazyMemo{w}}); err != nil {
 		return nil, err
 	}
 	return w, nil

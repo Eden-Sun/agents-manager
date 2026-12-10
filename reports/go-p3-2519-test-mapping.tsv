@@ -8,5 +8,11 @@ daemon/src/app_ports_p8.rs	TurnCloseServices（fence／auth failure／turn ok／
 crates/am-lifecycle/src/lifecycle/prompt.rs	final_agent_prompt_guard（送字前最後一道）	TestFinalAgentPromptGuardIsTheLastGateBeforeTyping	驗收：delivery.Services.Guard 接到 prompt.Guards
 daemon/src/app_ports_p4send.rs	owed 六項（Owed／ResumeGate／RelayQueueDenial／agy busy／composer warning／RestartInProgress）	TestOwedSixItemsStayConservativeUntilTheirOwnersAreWired	未接的一律保留／拒絕；RestartInProgress 用同一顆 intents.Holds
 daemon/src/lifecycle_tests/messages.rs	queued_turn_wake_is_rearmed_after_restart_when_owner_read_recovers	TestQueuedTurnWakeIsRearmedAfterRestart	復原步驟 queue rearm_retries；細節斷言在 go-p3-2j 對照表
-daemon/src/main.rs	啟動復原順序與背景迴圈（keep-warm／codex-live／relay-watch）	TestLoopsStopWithTheirContextAndRecoverStepsKeepThePlanOrder	迴圈隨 ctx 結束；復原 order 30／70／110／115
+daemon/src/main.rs	啟動復原順序與背景迴圈（keep-warm）	TestLoopsStopWithTheirContextAndRecoverStepsKeepThePlanOrder	keep-warm 隨 ctx 結束；復原 order 30／70／110／115
 daemon/src/main.rs	AppState 組裝（送達領域）	TestBuildRefusesMissingFoundationsAndLeavesNoNilService	Build 缺地基就拒絕；各服務無 nil；Missing 列出未接的協作者
+crates/am-lifecycle/src/lifecycle/prompt.rs	prompt_expect_run（呼叫端已握 bot 鎖）	TestPromptExpectRunLockedRunsUnderTheCallersGuard	給 W1E keepwarm 的鎖內版本；沒有 guard 一律拒絕
+crates/am-lifecycle/src/lifecycle/slash.rs	compact（呼叫端已握 bot 鎖）	TestCompactLockedRechecksUnderTheCallersGuard	同上
+daemon/src/main.rs	AppState 組裝（送達領域接上 core）	TestSendDomainIsBuiltOnTheSharedCore	c.lcSend 無 nil、復原步驟已登記（events 的 Nudge／Queue 指派等 W8 #2526）
+daemon/src/main.rs	shadow 下未接的協作者	TestSendDomainRefusesInShadowUntilItsPeersAreWired	拒絕、不對外；之後指派的 peers 呼叫當下看得到
+daemon/src/runners/events/status.rs	resume nudge poke／queue flush 事件輸入	TestSendEventInputsReachTheSendServices	
+daemon/src/main.rs	啟動復原 rearm 佇列、關機 join	TestShadowRunRearmsTheQueueAndShutsDownClean	--shadow-run 路徑：復原步驟有跑、關機無殘留、不對外

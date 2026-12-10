@@ -8,6 +8,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/agyscreen"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/codexupdate"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/composerdraft"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/delivery"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/live"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/messages"
@@ -578,4 +579,24 @@ func (k keepWarmNote) NotePrompt(ctx context.Context, bot ports.BotID, crid stri
 		}
 	}
 	k.w.KeepWarm.NotePrompt(ctx, bot, crid)
+}
+
+type draftPanes struct{}
+
+type refusedPane struct{ err error }
+
+func (r refusedPane) ReadSnapshot(context.Context, string, string, uint32) (composerdraft.Read, error) {
+	return composerdraft.Read{}, r.err
+}
+
+func (r refusedPane) SendKeys(context.Context, string, []string) error { return r.err }
+
+func (r refusedPane) PaneSize(context.Context, string) (uint32, bool, error) { return 0, false, r.err }
+
+func (draftPanes) DraftPane(c prompt.Client) composerdraft.Pane {
+	p, err := asClient(c)
+	if err != nil {
+		return refusedPane{err: err}
+	}
+	return p
 }
