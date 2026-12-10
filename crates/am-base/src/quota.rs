@@ -60,20 +60,85 @@ async fn cache_write_lock(key: &str) -> tokio::sync::OwnedMutexGuard<()> {
     lock.lock_owned().await
 }
 
-fn no_five_hour_ids() -> &'static std::sync::RwLock<std::collections::BTreeSet<String>> {
-    static IDS: std::sync::OnceLock<std::sync::RwLock<std::collections::BTreeSet<String>>> = std::sync::OnceLock::new();
-    IDS.get_or_init(Default::default)
+#[derive(Default)]
+struct ClaudeRules {
+    no_five_hour: std::collections::BTreeSet<String>,
+    plan_label: std::collections::BTreeMap<String, String>,
+    ultra_keys: std::collections::BTreeSet<String>,
 }
 
-/// `[quota.claude] no_five_hour`：沒有 5 小時窗的 claude 身份（#2500）。回傳清單有沒有變。
-pub fn set_no_five_hour<I: IntoIterator<Item = String>>(ids: I) -> bool {
-    let next: std::collections::BTreeSet<String> = ids.into_iter().map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect();
-    let mut cur = no_five_hour_ids().write().unwrap_or_else(|e| e.into_inner());
-    if *cur == next {
+fn claude_rules() -> &'static std::sync::RwLock<ClaudeRules> {
+    static RULES: std::sync::OnceLock<std::sync::RwLock<ClaudeRules>> = std::sync::OnceLock::new();
+    RULES.get_or_init(Default::default)
+}
+
+/// `[quota.claude]` 的 `no_five_hour` 與 `plan_label`（#2500）。回傳設定有沒有變。
+pub fn set_claude_quota_rules<I: IntoIterator<Item = String>>(no_five_hour: I, plan_label: std::collections::BTreeMap<String, String>) -> bool {
+    let next: std::collections::BTreeSet<String> = no_five_hour.into_iter().map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect();
+    let labels: std::collections::BTreeMap<String, String> = plan_label
+        .into_iter()
+        .map(|(k, v)| (k.trim().to_string(), v.trim().to_string()))
+        .filter(|(k, v)| !k.is_empty() && !v.is_empty())
+        .collect();
+    let mut cur = claude_rules().write().unwrap_or_else(|e| e.into_inner());
+    if cur.no_five_hour == next && cur.plan_label == labels {
         return false;
     }
-    *cur = next;
+    cur.no_five_hour = next;
+    cur.plan_label = labels;
     true
+}
+
+/// 設定覆寫的方案標籤（`[quota.claude] plan_label`），有就以它為準。
+pub fn claude_plan_override(key: &str) -> Option<String> {
+    let id = claude_identity_of_key(key)?;
+    #[cfg(any(test, feature = "test-hooks"))]
+    if let Some(label) = plan_label_test().read().unwrap_or_else(|e| e.into_inner()).get(id) {
+        return Some(label.clone());
+    }
+    claude_rules().read().unwrap_or_else(|e| e.into_inner()).plan_label.get(id).cloned()
+}
+
+#[cfg(any(test, feature = "test-hooks"))]
+fn plan_label_test() -> &'static std::sync::RwLock<std::collections::BTreeMap<String, String>> {
+    static LABELS: std::sync::OnceLock<std::sync::RwLock<std::collections::BTreeMap<String, String>>> = std::sync::OnceLock::new();
+    LABELS.get_or_init(Default::default)
+}
+
+/// 測試用：同 [`add_no_five_hour_for_test`]，方案覆寫只加不減。
+#[cfg(any(test, feature = "test-hooks"))]
+pub fn add_plan_label_for_test(id: &str, label: &str) {
+    plan_label_test().write().unwrap_or_else(|e| e.into_inner()).insert(id.to_string(), label.to_string());
+}
+
+fn plan_is_ultra(plan: &str) -> bool {
+    plan.to_ascii_lowercase().contains("ultra")
+}
+
+fn note_claude_plan(key: &str, plan: Option<&str>) {
+    let Some(plan) = plan else { return };
+    let mut rules = claude_rules().write().unwrap_or_else(|e| e.into_inner());
+    if plan_is_ultra(plan) {
+        rules.ultra_keys.insert(key.to_string());
+    } else {
+        rules.ultra_keys.remove(key);
+    }
+}
+
+/// claude key 的整套規則：套方案覆寫、記下方案是不是 Ultra、再丟掉沒有 5 小時窗的那一桶。回傳有沒有改到。
+pub fn apply_claude_quota_rules(key: &str, q: &mut Quota) -> bool {
+    if claude_identity_of_key(key).is_none() {
+        return false;
+    }
+    let mut changed = false;
+    if let Some(label) = claude_plan_override(key) {
+        if q.plan.as_deref() != Some(label.as_str()) {
+            q.plan = Some(label);
+            changed = true;
+        }
+    }
+    note_claude_plan(key, q.plan.as_deref());
+    strip_no_five_hour(key, q) || changed
 }
 
 #[cfg(any(test, feature = "test-hooks"))]
@@ -82,7 +147,7 @@ fn no_five_hour_test_ids() -> &'static std::sync::RwLock<std::collections::BTree
     IDS.get_or_init(Default::default)
 }
 
-/// 測試用：只加不減、不受 [`set_no_five_hour`] 覆蓋（平行測試共用同一個行程）。
+/// 測試用：只加不減、不受 [`set_claude_quota_rules`] 覆蓋（平行測試共用同一個行程）。
 #[cfg(any(test, feature = "test-hooks"))]
 pub fn add_no_five_hour_for_test(id: &str) {
     no_five_hour_test_ids().write().unwrap_or_else(|e| e.into_inner()).insert(id.to_string());
@@ -97,14 +162,24 @@ pub fn claude_identity_of_key(key: &str) -> Option<&str> {
     }
 }
 
-/// 這把額度 key 屬於被標成沒有 5 小時窗的 claude 身份嗎（見 [`claude_identity_of_key`]）。
+/// 這把額度 key 屬於沒有 5 小時窗的 claude 身份嗎：設定的 `no_five_hour` 列了它（見 [`claude_identity_of_key`]），
+/// 或它的方案（覆寫優先）是 Ultra。
 pub fn no_five_hour(key: &str) -> bool {
     let Some(id) = claude_identity_of_key(key) else { return false };
     #[cfg(any(test, feature = "test-hooks"))]
     if no_five_hour_test_ids().read().unwrap_or_else(|e| e.into_inner()).contains(id) {
         return true;
     }
-    no_five_hour_ids().read().unwrap_or_else(|e| e.into_inner()).contains(id)
+    let rules = claude_rules().read().unwrap_or_else(|e| e.into_inner());
+    if rules.no_five_hour.contains(id) {
+        return true;
+    }
+    let label = rules.plan_label.get(id).cloned();
+    drop(rules);
+    match claude_plan_override(key).or(label) {
+        Some(label) => plan_is_ultra(&label),
+        None => claude_rules().read().unwrap_or_else(|e| e.into_inner()).ultra_keys.contains(key),
+    }
 }
 
 /// 這筆撞限在這把 key 上不算數：key 沒有 5 小時窗、撞的又是 `five_hour`。
@@ -125,18 +200,18 @@ pub fn strip_no_five_hour(key: &str, q: &mut Quota) -> bool {
     changed
 }
 
-/// 設定變了之後把記憶體與快取裡被標記的 key 一次清乾淨（含已存在的 5h 撞限），回傳清掉的 key。
+/// 設定變了之後把記憶體與快取裡的 claude key 照 [`apply_claude_quota_rules`] 重套一次（含清掉已存在的 5h 撞限），回傳改到的 key。
 pub async fn sweep_no_five_hour(
     app: &(impl crate::capabilities::Db + crate::capabilities::Emit + crate::quota::QuotaStaleKeys + crate::quota::QuotaTables),
 ) -> Vec<String> {
-    let keys: Vec<String> = app.quotas().lock().await.keys().filter(|k| no_five_hour(k)).cloned().collect();
+    let keys: Vec<String> = app.quotas().lock().await.keys().filter(|k| claude_identity_of_key(k).is_some()).cloned().collect();
     let mut swept = Vec::new();
     for key in keys {
         let _cache_write = cache_write_lock(&key).await;
         let out = {
             let mut quotas = app.quotas().lock().await;
             let Some(q) = quotas.get_mut(&key) else { continue };
-            if !strip_no_five_hour(&key, q) {
+            if !apply_claude_quota_rules(&key, q) {
                 continue;
             }
             q.clone()
@@ -673,7 +748,7 @@ pub async fn load_cache(app: &(impl crate::capabilities::Db + crate::quota::Quot
         }
         q.updated_at = if updated_at.trim().is_empty() { q.updated_at } else { updated_at };
         drop_unparseable_resets(&mut q, &key);
-        strip_no_five_hour(&key, &mut q);
+        apply_claude_quota_rules(&key, &mut q);
         q.host = key.split_once('/').map_or(LOCAL_HOST, |(host, _)| host).to_string();
         restored.push((key, q));
     }
@@ -1169,7 +1244,12 @@ async fn set_inner(
         }
     }
 
-    strip_no_five_hour(&key, &mut q);
+    if q.plan.is_none() {
+        if let Some(prev) = quotas.get(&key) {
+            q.plan = prev.plan.clone();
+        }
+    }
+    apply_claude_quota_rules(&key, &mut q);
     quotas.insert(key.clone(), q.clone());
     drop(quotas);
     {

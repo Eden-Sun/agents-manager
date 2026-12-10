@@ -49,6 +49,7 @@ func (s statusRecorder) BotStatusChanged(_ context.Context, bot ports.BotID) err
 }
 
 func TestEventsForwardsToTheThreePorts(t *testing.T) {
+	t.Parallel()
 	rec := &recorder{}
 	e := Events{Messages: rec, Turns: turnRecorder{recorder: rec}, Sink: statusRecorder{recorder: rec}}
 	e.EmitMessageAdded(context.Background(), "b", db.Message{ID: "m"})
@@ -67,6 +68,7 @@ func TestEventsForwardsToTheThreePorts(t *testing.T) {
 }
 
 func TestSweeperEnvReadsTheRuntime(t *testing.T) {
+	t.Parallel()
 	g := newRig(t, nil)
 	env := SweeperEnv{Runtime: g.rt, TurnTimeout: func(context.Context) uint64 { return 1800 }}
 	if env.ShuttingDown() || !env.StartupGateReady() || env.HasLiveTurn("b") || env.ExplicitRetireQuarantined("b") || env.TurnTimeoutSecs(context.Background()) != 1800 {
@@ -84,6 +86,7 @@ func TestSweeperEnvReadsTheRuntime(t *testing.T) {
 }
 
 func TestConfigKeySourceNeverExposesWhyItFailed(t *testing.T) {
+	t.Parallel()
 	read := func(_ context.Context, path string) (string, error) {
 		if path != "/key" {
 			return "", errors.New("open /secret/path: denied SENTINEL")
@@ -108,6 +111,7 @@ func TestConfigKeySourceNeverExposesWhyItFailed(t *testing.T) {
 }
 
 func TestAPIBotsBeginStopRunsUnderBothGatesAndRefusesDuringShutdown(t *testing.T) {
+	t.Parallel()
 	g := newRig(t, nil)
 	var held bool
 	bots := APIBots{Runtime: g.rt, BeginTx: func(ctx context.Context, key stop.APIRunKey, mode stop.APIBeginStopMode, shutdown <-chan struct{}) (stop.APIBeginStopResult, error) {
@@ -134,6 +138,7 @@ func TestAPIBotsBeginStopRunsUnderBothGatesAndRefusesDuringShutdown(t *testing.T
 }
 
 func TestAPIBotsStopProofAndCancelMapToTheRuntime(t *testing.T) {
+	t.Parallel()
 	g := newRig(t, nil)
 	bots := APIBots{Runtime: g.rt}
 	if _, err := bots.StopProof(context.Background(), stop.APIRunKey{BotID: "b", RunID: "r"}); !errors.Is(err, stop.APIIdentityMismatch) {

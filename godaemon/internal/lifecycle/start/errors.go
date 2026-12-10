@@ -19,3 +19,11 @@ func up(err error) *ports.LcError { return upstream(err.Error()) }
 func conflict(reason string, extra map[string]any) *ports.LcError {
 	return ports.NewLcConflict(reason, extra)
 }
+
+func hostSuperseded(botID ports.BotID, host string) *ports.LcError {
+	return conflict("host_superseded", map[string]any{"bot_id": botID, "host": host})
+}
+
+func cannotResume(botID ports.BotID, why string) *ports.LcError {
+	return conflict("cannot_resume", map[string]any{"bot_id": botID, "resumed": false, "resume_reason": why})
+}

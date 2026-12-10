@@ -360,7 +360,7 @@ AM_ALIAS cc2='CLAUDE_CONFIG_DIR=$HOME/.claude-cc2 claude --dangerously-skip-perm
         let m = parse_identity_probe(out, &kinds(&[("cc0", "claude"), ("cc1", "claude")]));
         assert_eq!(m["cc0"].logged_in, Some(true));
         assert_eq!(m["cc0"].account.as_deref(), Some("a@b.c"));
-        assert_eq!(m["cc0"].plan.as_deref(), Some("max"));
+        assert_eq!(m["cc0"].plan.as_deref(), Some("Max"));
         assert_eq!(m["cc1"].logged_in, Some(false));
         assert_eq!(m["cc1"].account, None);
     }
