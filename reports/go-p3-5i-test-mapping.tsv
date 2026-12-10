@@ -125,3 +125,15 @@ automatic_review_is_quiet_without_both_switches_and_triage_readiness	daemon/src/
 summary_use_cannot_bypass_a_disabled_triage_use_or_missing_key	daemon/src/claude_review.rs:1565	-	blocked: 派工／狀態／分診路徑依賴 Go 尚無的 changelog、capabilities、release_triage(_auto)、upstream_update、herdr_update、supervisor 交辦建立（post_assignment）與角色設定
 an_update_review_automatically_publishes_and_a_failed_publish_retries_without_spending	daemon/src/claude_review.rs:1585	-	blocked: 派工／狀態／分診路徑依賴 Go 尚無的 changelog、capabilities、release_triage(_auto)、upstream_update、herdr_update、supervisor 交辦建立（post_assignment）與角色設定
 a_herdr_api_answer_marks_the_schedule_kick_as_done	daemon/src/claude_review.rs:1637	-	blocked: 派工／狀態／分診路徑依賴 Go 尚無的 changelog、capabilities、release_triage(_auto)、upstream_update、herdr_update、supervisor 交辦建立（post_assignment）與角色設定
+voice_audio_accepts_browser_containers_without_a_duration_header	daemon/src/voice_audio.rs:445	TestVoiceAudioRecognisesBrowserContainers	partial: 只驗容器結構，MP4 用測試內合成的 box（遠端建置機的同步排除 *.mp4）；symphonia 的解封裝與 AAC 解碼（軌數、codec、時長）Go 沒有對應函式庫，Service.Validate 待接
+voice_audio_handles_streamed_webm_clusters_and_rejects_a_truncated_block	daemon/src/voice_audio.rs:452	TestVoiceAudioHandlesStreamedWebmClustersAndRejectsATruncatedBlock	ported
+voice_audio_rejects_size_duration_and_multiple_tracks	daemon/src/voice_audio.rs:468	TestVoiceAudioRejectsSizeAndEmpty	partial: 大小與空檔已移；too-long／two-tracks 需要 symphonia 的解封裝與 AAC 解碼（軌數、codec、時長）Go 沒有對應函式庫，Service.Validate 待接
+voice_audio_rejects_spoofed_and_corrupt_containers	daemon/src/voice_audio.rs:488	TestVoiceAudioRejectsSpoofedAndCorruptContainers	ported
+voice_audio_reads_opus_duration_from_packet_framing	daemon/src/voice_audio.rs:498	TestVoiceAudioReadsOpusDurationFromPacketFraming	ported
+voice_transcription_user_only_and_rejects_invalid_audio_before_admission	daemon/src/voice_transcription.rs:643	TestVoiceTranscriptionUserOnlyAndRejectsInvalidAudioBeforeAdmission	partial: principal 判定在路由層（未接線），這裡只驗 user 旗標；too-long 由測試用 Validate 回報
+voice_transcription_is_claimed_once_even_when_the_caller_drops	daemon/src/voice_transcription.rs:719	TestVoiceTranscriptionIsClaimedOnceEvenWhenTheCallerDrops	ported
+voice_transcription_explicit_upstream_errors_are_not_retried	daemon/src/voice_transcription.rs:810	TestVoiceTranscriptionExplicitUpstreamErrorsAreNotRetried	ported
+voice_transcription_names_the_http_timeout	daemon/src/voice_transcription.rs:870	TestVoiceTranscriptionNamesTheHTTPTimeout	ported
+-	daemon/src/voice_transcription.rs	TestBadUpstreamRepliesAndShutdownAreNamed	go-only: 回覆格式／關機／上傳解析／關鍵字與 SQL、常數逐字守門
+-	daemon/src/voice_transcription.rs	TestUploadParsingAndKeywords	go-only: 回覆格式／關機／上傳解析／關鍵字與 SQL、常數逐字守門
+-	daemon/src/voice_transcription.rs	TestSQLAndConstantsMatchRust	go-only: 回覆格式／關機／上傳解析／關鍵字與 SQL、常數逐字守門

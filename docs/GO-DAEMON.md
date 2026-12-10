@@ -2074,3 +2074,13 @@ redactguard：含檔案內容或檔名的型別（`RFSFrame`、`PrivateFile`、`
 - herdr 成功後寫 `supervisor/AGM/herdr-update.last`（目錄不存在就不寫）。
 
 缺的地基與刻意不做：`claude_review.rs` 的派工與狀態路徑（`pick_target`、`default_to`、`redispatch_target`、`state_from_assignment`、`api_review`、`dispatch_to_bot`、`claude_review/triage.rs`）依賴 Go 尚無的 `changelog`、`capabilities`、`release_triage`／`release_triage_auto`、`upstream_update`、`herdr_update` 與 supervisor 交辦建立，未移植（對照表標 blocked）。binary diff 的外部行程由 `Service.Diff` 注入；設定由 `Service.Config` 注入。指紋的輸入與 Rust 同一組欄位，但未逐位元組對拍：切換到 Go 後同一版最多重新分析一次。
+
+### 語音轉錄（P3-5i 段五，`internal/services/ai/voice`）
+
+對應 `daemon/src/voice_transcription.rs` 與 `voice_audio.rs` 的容器結構檢查。
+
+- `Service.Transcribe`：只收 user；上傳名額一次一件、同時只有一件轉錄；指紋＝`sha256(bot_id ‖ 0 ‖ 音訊)`。同一 `request_id` 重送回放 120 秒內的結果（含上游明確錯誤，不重打）；指紋不同回 `request_id_conflict`；結果過期後依 `voice_transcription_requests` 回 `transcription_expired`（已完成）或 `transcription_unconfirmed`。呼叫端斷線不影響背景轉錄。
+- 上游只經 `ports.APIHTTPPort`（shadow 下不會真的打出去）：multipart 欄位順序 `model`、`prompt`、`languages[]`×2、`file`、`keywords[]`；45 秒逾時回 `transcription_timeout`，其他傳輸錯誤回 `transcription_unconfirmed`；回覆上限 64 KiB。
+- `Container`：Ogg 分頁（序號、旗標、CRC）、MP4 box、WebM EBML（未知長度的 segment／cluster 補回實際長度）與 `OpusSamples`。SQL 三句與常數由測試對 Rust 原始碼逐字守門。
+
+缺的地基：Rust 用 symphonia 解封裝並解碼 AAC 來驗軌數、codec 與 60 秒上限，Go 沒有對應函式庫（要新依賴或自寫解封裝，需另行決定）。`Service.Validate` 是注入點；沒接時 `Unverified` 一律回 `audio_duration_unverified`，不放行未驗時長的音訊。另外待接線：HTTP 路由與 principal、`[openai_api].voice_input` 設定讀取、30 秒上傳逾時（路由層的讀取期限）。過期結果改為下次查詢時清掉，不另起計時工作。

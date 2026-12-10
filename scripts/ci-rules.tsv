@@ -50,6 +50,9 @@ daemon/src/api_bot/openai/fixtures/*|daemon,go|@rust|@default
 daemon/src/bot_scope_matrix.rs|daemon,go|@rust|@default
 daemon/src/claude_review_api.rs|daemon,go|@rust|@default
 daemon/src/message_translate.rs|daemon,go|@rust|@default
+daemon/src/voice_audio.rs|daemon,go|@rust|@default
+daemon/src/voice_transcription.rs|daemon,go|@rust|@default
+daemon/tests/fixtures/voice/*|daemon,go|@rust|@default
 daemon/src/runners/claude_login_expiry.rs|daemon,go|@rust|@default
 daemon/src/runners/relay_deputy.rs|daemon,go|@rust|@default
 daemon/src/runners/relay_requests.rs|daemon,go|@rust|@default
