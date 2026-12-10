@@ -75,3 +75,11 @@ daemon/src/lifecycle_tests/poller/abandon_tests.rs	a_completed_unknown_delivery_
 （Go 新增）		TestAbandonOfAnUnknownTurnIsNotFound	internal/lifecycle/stop
 （Go 新增）		TestAbandonSQLIsRustsWordForWord	SQL 與字串逐字守門（crates/am-lifecycle/src/lifecycle/poller.rs）
 （Go 新增）		TestQueuedNowHandsTheQueueItsPanes	QueuedSender 轉接；另以編譯期斷言確認 stop.Service／start.Service 符合 Stopper、Abandoner、Withdrawer
+daemon/src/relay_policy.rs	tests::a_shared_bot_cannot_be_a_relay_target	TestASharedBotCannotBeARelayTarget	internal/relaypolicy
+daemon/src/relay_policy.rs	tests::delivery_and_result_notice_allow_offline_requester	TestDeliveryAndResultNoticeAllowOfflineRequester	另驗 relay_self、requester unavailable、participant unavailable
+daemon/src/relay_policy.rs	expert_tests::expert_policy_rechecks_role_project_and_run_snapshot	TestExpertPolicyRechecksRoleProjectAndRunSnapshot	逐步斷言加上 reason
+daemon/src/relay_policy.rs	agm_cross_project_tests::agm_role_reaches_expert_projects_but_plain_bots_do_not	TestAGMRoleReachesExpertProjectsButPlainBotsDoNot	AGM 以 supervisor/store.SetEnv 登記
+（Go 新增）		TestSpecialistAndDeputyBasesAreRecordedAndTheHintNamesTheManager	relay_auth 依據與 403 提示字串
+（Go 新增）		TestAnOpenRedirectLetsDeliveryThrough	relay_deputy::redirected_open 經 Deputy 介面（runners/relay.Deps 已實作）
+（Go 新增）		TestAPIBotConsultableAndSpecialistDispatchAreRustsRules	api_bot_consultable、specialist_dispatch_allows
+（Go 新增）		TestPolicySQLIsRustsWordForWord	SQL 與訊息逐字守門（daemon/src/relay_policy.rs）
