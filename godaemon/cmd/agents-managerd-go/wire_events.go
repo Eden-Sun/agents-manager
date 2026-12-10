@@ -53,7 +53,7 @@ type eventsInputs struct {
 
 var pendingEventInputs = map[string]string{
 	"BotStatus":       "地基缺口：emit_bot_status 投影（daemon/src/state.rs:719）尚無 Go 實作",
-	"TurnChanged":     "W1A #2518（messages.Service.TurnChanged）",
+	"TurnChanged":     "W1D #2529（messages.Service.TurnChanged）",
 	"Sessions":        "W6 #2525（各主機 herdr client、連線狀態）",
 	"HookProcessor":   "W1C #2520（hookproc.Processor）",
 	"StatusProcessor": "W1C #2520（hookproc.Processor）",
@@ -61,7 +61,7 @@ var pendingEventInputs = map[string]string{
 	"DangerousRm":     "W1C #2520（dangerous_rm 狀態）",
 	"DangerousBlock":  "W1C #2520（dangerous_rm 擋下通知）",
 	"Observers":       "W3 #2522（go/2480m idlesleep ObserveStatus）",
-	"Stall":           "W1C #2520（poller 的 stall 計時）",
+	"Stall":           "W1D #2529（poller 的 stall 計時）",
 	"Nudge":           "W1B #2519（prompt 的 resume nudge）",
 	"Survey":          "W1A #2518（tuiprompts 問卷）",
 	"CodexNotice":     "W1B #2519（delivery.CodexNotices）",
@@ -72,8 +72,8 @@ var pendingEventInputs = map[string]string{
 	"FalseBlocked":    "W1C #2520（誤判 blocked 的收斂）",
 	"SessionPause":    "W2 #2521（sessionpaused）",
 	"ExternalTurns":   "W1C #2520（外部起的回合）",
-	"RemoteDrain":     "W1C #2520（spoolreplay.Replayer）",
-	"Fallback":        "W1C #2520（poller 的 fallback 計時）",
+	"RemoteDrain":     "W1D #2529（spoolreplay.Replayer）",
+	"Fallback":        "W1D #2529（poller 的 fallback 計時）",
 	"Prompt":          "W1B #2519（prompt suggestion）",
 	"Composer":        "W1B #2519（go/2470c composerdraft）",
 	"Queue":           "W1B #2519（queue.Service 的 flush／deferred live）",
