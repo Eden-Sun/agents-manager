@@ -19,15 +19,9 @@ import (
 )
 
 var pendingPorts = map[string]string{
-	"ConfigReader":       "W6",
 	"EventSink":          "W8",
 	"TurnEvents":         "W8",
-	"HostRuntime":        "W6",
-	"RunPaneReader":      "W6",
-	"StyledPaneReader":   "W6",
 	"Transcripts":        "W1C",
-	"PaneProbe":          "W6",
-	"KindProbe":          "W6",
 	"CaptureParser":      "W1A",
 	"QuotaAccess":        "W2",
 	"SystemMessages":     "W1D",
@@ -43,7 +37,6 @@ var pendingPorts = map[string]string{
 	"BotLamp":            "W3",
 	"ControllerRuntime":  "W3",
 	"CandidateSwitch":    "W3",
-	"DaemonConnection":   "W6",
 	"ConfigProjection":   "W6",
 }
 

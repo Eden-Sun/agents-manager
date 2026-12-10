@@ -6,6 +6,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/herdr"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hostauth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hosts"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hosts/mgr"
@@ -16,10 +17,12 @@ import (
 
 const seed = `
 INSERT INTO projects (id, path, label, host, created_at) VALUES ('pl','/l','l','local','t'), ('pg','/g','g','gpu','t');
+INSERT INTO projects (id, path, label, host, handed_off_to, created_at) VALUES ('ph','/h','h','local','m4p','t');
 INSERT INTO bots (id, project_id, name, kind, hook_token, herdr_session, created_at) VALUES
  ('local-plain','pl','a','claude','h1',NULL,'t'),
  ('local-adopted','pl','b','claude','h2','default','t'),
- ('remote','pg','c','claude','h3','ignored','t');
+ ('remote','pg','c','claude','h3','ignored','t'),
+ ('handed','ph','d','claude','h4',NULL,'t');
 INSERT INTO runs (id, bot_id, state, herdr_session, started_at) VALUES
  ('r-pinned','local-plain','running','pinned','t'),
  ('r-empty','local-adopted','running','','t'),
@@ -221,5 +224,53 @@ func TestFenceOfExposesGenerationAndTheConfiguredTargetEpoch(t *testing.T) {
 	local, _ := auth.Fence(context.Background(), hosts.LocalHost)
 	if _, ok := FenceOf(auth, *local).TargetEpoch(); ok {
 		t.Fatal("local has no target epoch")
+	}
+}
+
+func TestRunPaneReaderResolvesTheSessionLikeRunPaneClientAndFallsBackToAPlainRead(t *testing.T) {
+	s, _ := fixture(t)
+	h := portstest.NewFakeHerdrPort(portstest.NewCallLog())
+	h.SetScreen("p1", "plain")
+	r := PaneReader{Mode: ports.ModeReplay, Sessions: s, Herdr: h}
+	ctx := context.Background()
+	pinned := "pinned"
+	empty := ""
+	for _, c := range []struct {
+		bot     string
+		session *string
+		want    string
+		route   string
+	}{
+		{"local-plain", nil, "plain", "agents-manager"},
+		{"local-plain", &empty, "plain", "agents-manager"},
+		{"local-adopted", nil, "plain", "default"},
+		{"remote", nil, "plain", "am-remote"},
+		{"local-plain", &pinned, "<nil>", ""},
+		{"missing", nil, "<nil>", ""},
+		{"handed", nil, "<nil>", ""},
+	} {
+		before := len(h.CallsSnapshot())
+		got, err := r.ReadRunPane(ctx, c.bot, c.session, "p1", ports.PaneReadVisible, 40)
+		if err != nil || strp(got) != c.want {
+			t.Fatalf("%s/%s = %s %v", c.bot, strp(c.session), strp(got), err)
+		}
+		calls := h.CallsSnapshot()[before:]
+		if c.route == "" {
+			if len(calls) != 0 {
+				t.Fatalf("%s: unroutable session must not reach herdr: %+v", c.bot, calls)
+			}
+			continue
+		}
+		if len(calls) != 1 || calls[0].Session != c.route || calls[0].Lines != 40 {
+			t.Fatalf("%s: calls %+v", c.bot, calls)
+		}
+	}
+	h.EnqueueErr("pane.read_ansi", &herdr.HerdrError{Message: "unknown param: format"})
+	if got, err := r.ReadStyledRunPane(ctx, "local-plain", nil, "p1", ports.PaneReadVisible, 40); err != nil || strp(got) != "plain" {
+		t.Fatalf("styled fallback = %s %v", strp(got), err)
+	}
+	h.EnqueueErr("pane.read_ansi", errors.New("boom"))
+	if _, err := r.ReadStyledRunPane(ctx, "local-plain", nil, "p1", ports.PaneReadVisible, 40); err == nil {
+		t.Fatal("other styled errors surface")
 	}
 }

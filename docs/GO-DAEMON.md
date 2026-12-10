@@ -124,6 +124,15 @@ Go 入口（`server.New`）對 Rust 的 URI 解析器不收的 request target �
 - `validate()`：`<領域>Wiring` 的每個欄位不得為 nil；服務裡型別名以 `Deps` 結尾或欄位名為 `deps` 的 struct，其介面／函式／指標／map／chan 欄位不得為 nil 或 typed-nil；刻意為 nil 的路徑登記在 `allowedNil` 並寫理由。`ports.RuntimeSet` 尚未接上的欄位登記在 `pendingPorts`（值是負責的單），接上的人同時把該列刪掉；表清空後 `validate()` 才會呼叫 `RuntimeSet.Validate()`。
 - 關機順序（對照 Rust `finish_serve`）：取消生命週期 ctx → HTTP `Shutdown` 最多 20 秒，逾時 `Close` → 等背景工作最多 30 秒，逾時記下名稱後放棄 → `onShutdown` → 關 shadow 寫池。
 
+### W6 hosts／cclass（#2525，`wire_hosts.go`、`cmds_cclass.go`）
+
+- config：shadow 目錄下的 `config.toml`（第一次從正式資料目錄複製；沒有就建空檔），`config.Store`（寫）與 `config.Reader`（`rt.ConfigReader`）開同一個檔，`cclass.Runtime.Config` 與 `extaccess` 共用同一顆 store；正式 `config.toml` 不寫。
+- `hostauth.Manager` 單一實例，`SetExec(c.deny)`；`hosts/mgr` 在 P3 **不建**（`mgr.New` 自建一顆 hostauth、自己起 goroutine 與 ssh），連線狀態由 `replayConns` 回報全部未連線。復原步驟 80 `hosts-apply-config` 只把 `[[hosts]]` 套進 hostauth（記憶體）。
+- `internal/hostwire`：`Runtime`（`HostRuntime`，`session_for_run` 照 Rust port 用 host 解析）、`Connection`（`DaemonConnection`＝本機 herdr 已連）、`KindProbe`（登入 shell 探測，遠端前綴 `remote_path`；shadow 走 `c.deny` → 查不了＝放行）、`PaneReader`（`RunPaneReader`／`StyledRunPaneReader`，照 `run_pane_client`：已移交回 nil、session 對不上回 nil、styled 讀不支援 format 時退回 plain）、`Fence`（`hosts.Fence`，target epoch 在擷取時算）、`tools.Cache` 直接是 `mgr.ToolCache`。
+- `internal/extaccess`：`external_access.rs` 的移植，同時是 `cclass.ExternalAccess` 與 `preview.ExternalAccess`。shadow 模式的 `Listen`／`Interfaces`／`PreviewLoopback` 一律走 `c.deny`，復原步驟 10 `external-access-start` 以 disabled 啟動。外部連線在停用時整條關掉（含已 hijack 的連線），對應 Rust `ExternalIo`。
+- `deps.P2GroupsEnv` 列出 `cclass` 時 cclass 群由 Go 回應，否則反代 Rust；`Shells`／`Login`／`Due`／`Promoter`／`ShellIDs`／`Emit`／`Projection` 尚未接（各自依賴 W2／W8 與 projection 移植），對應路由回 not wired。
+- `rt.ConfigProjection` 仍在 `pendingPorts`：Rust `projection::update_and_project`（含軟刪閘門）尚未移植。
+
 ## P3 事件匯流排與 `/ws`（P3-0d，`internal/eventbus`、`internal/ws`）
 
 本單只有元件，**沒有接任何路由**：`GET /ws` 仍反代到 Rust。
