@@ -55,8 +55,8 @@ func (s *Store) Undo(ctx context.Context, c Change) error {
 	if c.Base == nil {
 		return ErrChangedAfterCreate
 	}
-	old := s.cfg
 	if !bytes.Equal(disk, s.base) {
+		old := s.cfg
 		if err := s.reloadLocked(disk); err != nil {
 			return err
 		}
@@ -64,6 +64,7 @@ func (s *Store) Undo(ctx context.Context, c Change) error {
 			s.hooks.AuditExternalChange(ctx, s.path, old, s.cfg)
 		}
 	}
+	reloaded := s.cfg
 	latest, err := configTree(s.cfg)
 	if err != nil {
 		return err
@@ -104,7 +105,7 @@ func (s *Store) Undo(ctx context.Context, c Change) error {
 	if err := s.commitLocked(ctx, text, next); err != nil {
 		return err
 	}
-	s.hooks.AuditWrite(ctx, s.path, old, next)
+	s.hooks.AuditWrite(ctx, s.path, reloaded, next)
 	return nil
 }
 
