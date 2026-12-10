@@ -150,7 +150,13 @@ Go 入口（`server.New`）對 Rust 的 URI 解析器不收的 request target �
 
 ## P3 事件匯流排與 `/ws`（P3-0d，`internal/eventbus`、`internal/ws`）
 
-本單只有元件，**沒有接任何路由**：`GET /ws` 仍反代到 Rust。
+元件在 P3-0d；接線在 W8（#2526，`cmd/agents-managerd-go/wire_events.go`）：
+
+- `GET /ws` 已註冊在 Go。只有「帶 `--shadow-db` 建出 `core`」且 `AM_GO_P2_GROUPS` 含 `ws` 時由 Go 的 `ws.Handler` 服務（token 驗不過就地拒絕，不再落到 Rust）；其餘情況原樣反代到 Rust。此時 Go 的 bus 上只有 Go 自己發的事件，Rust 發的不會出現，所以 `ws` 群組在 P4 切換前只供測試與 shadow 回放使用。目前只收 loopback 來源（`AllowLAN`／`Revoked` 等 W6 的 external access）。
+- `ws` 群組開著時，寫入路由的 `deps.EmitAfterCommit` 改發到 Go 的 bus（`deps.Emitter.Local`）；沒開就維持打 Rust 的 `/internal/emit`。
+- `ports.EventSink`／`ports.TurnEvents` 由 `wireEventBus` 最先接上（其他領域建構時就拿得到），包的是 `buildCore` 那一顆 `eventbus.Bus`；`Turns` 讀 shadow 寫池。`BotStatusChanged`／`TurnChanged` 在對應輸入接上前回 `PortUnavailable`。
+- `runners/events` 需要的跨領域依賴收在 `c.events.in`（`eventsInputs`，29 欄）。**由擁有該服務的領域在自己的 `wire<領域>` 裡指派**（例 W1B：`c.events.in.Queue = …`），並同時刪掉 `pendingEventInputs` 的那一列；`validate()` 兩邊都查。`bot_status` 投影（Rust `App::emit_bot_status`）目前沒有 Go 實作，登記為地基缺口。
+- `StatusPath`、`CloseHandler`、`events.Worker`、`GlobalLoop` 與它們的背景迴圈（`c.events.runtime`）要等輸入齊了才建，是 W8 第二段。
 
 | Rust 來源 | Go | 語意 |
 |---|---|---|

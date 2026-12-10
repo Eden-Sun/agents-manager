@@ -1,0 +1,4 @@
+rust_file	rust_test	status	go_test
+daemon/src/api.rs	（ws_handler 路由掛載，無對應 Rust 單元測試）	new	TestWSGoesToRustUnlessTheGroupIsOnAndTheCoreIsPublished
+daemon/src/app_ports_p0.rs	（AppEventSink／AppTurnEvents 組裝，無對應 Rust 單元測試）	new	TestEventPortsReachTheSharedBus, TestTurnEventsReadTheShadowDatabase
+daemon/src/internal_emit.rs	（Go 寫入路由的事件出口切換）	new	TestWriteRoutesEmitOnTheGoBusOnlyWhenGoServesWS
