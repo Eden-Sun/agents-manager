@@ -19,7 +19,7 @@ func (c *Controller) ApplyQuotaPolicy(ctx context.Context) (bool, error) {
 		return false, nil
 	}
 	q := c.managerQuota(ctx, sup.Identity)
-	liveness, err := ManagerLiveness(ctx, c.d.Store, *sup.BotID)
+	liveness, err := store.ManagerLiveness(ctx, c.d.Store, *sup.BotID)
 	if err != nil {
 		return false, &ports.LcError{Kind: ports.LcUpstream, Message: err.Error(), Cause: err}
 	}

@@ -29,6 +29,8 @@ crates/am-supervisor/src/supervisor/failover.rs|daemon,go|@rust|@default
 crates/am-supervisor/src/supervisor/bot_requests.rs|daemon,go|@rust|@default
 crates/am-supervisor/src/supervisor/setup.rs|daemon,go|@rust|@default
 crates/am-supervisor/src/supervisor/cli_refresh.rs|daemon,go|@rust|@default
+crates/am-supervisor/src/supervisor/maintenance.rs|daemon,go|@rust|@default
+crates/am-supervisor/src/supervisor/idle_sleep.rs|daemon,go|@rust|@default
 crates/am-supervisor/src/mission/store.rs|daemon,ops|@rust|__all__
 scripts/check.sh|web,daemon,ops,ob,go|cargo_shim::|__all__
 scripts/ops/lint-shell-vars.sh|daemon,ops|herdr_shim::|@default
@@ -49,6 +51,7 @@ docs/API.md|daemon|api_route_methods_match_documented_inventory,ws_event_docs_te
 daemon/tests/fixtures/api_bot/*|daemon|api_bot::|@default
 daemon/src/api_bot/openai/fixtures/*|daemon,go|@rust|@default
 daemon/src/bot_scope_matrix.rs|daemon,go|@rust|@default
+daemon/src/projection.rs|daemon,go|@rust|@default
 daemon/src/runners/claude_login_expiry.rs|daemon,go|@rust|@default
 daemon/src/runners/relay_deputy.rs|daemon,go|@rust|@default
 daemon/src/runners/relay_requests.rs|daemon,go|@rust|@default
@@ -68,6 +71,12 @@ daemon/src/panes.rs|daemon,go|@rust|@default
 daemon/src/runners/restart_intents.rs|daemon,go|@rust|@default
 daemon/src/intents.rs|daemon,go|@rust|@default
 daemon/src/reconcile.rs|daemon,go|@rust|@default
+daemon/src/api_bot/native_start.rs|daemon,go|@rust|@default
+daemon/src/api_bot/explicit_retirement.rs|daemon,go|@rust|@default
+daemon/src/api_bot/retention.rs|daemon,go|@rust|@default
+daemon/src/api_bot/runtime.rs|daemon,go|@rust|@default
+daemon/src/api_bot/startup_gate.rs|daemon,go|@rust|@default
+crates/am-config/src/api_bot.rs|daemon,go|@rust|@default
 daemon/src/runners/supervisor/api.rs|daemon,go|@rust|@default
 daemon/src/intents.rs|daemon,go|@rust|@default
 daemon/src/runners/app_ports_p11.rs|daemon,go|@rust|@default
@@ -76,6 +85,10 @@ daemon/src/preview.rs|daemon,go|@rust|@default
 daemon/src/preview/*|daemon,go|@rust|@default
 daemon/src/preview_proxy*.rs|daemon,go|@rust|@default
 daemon/src/runners/s6_l.rs|daemon,go|@rust|@default
+daemon/src/state.rs|daemon,go|@rust|@default
+daemon/src/send_now_capability.rs|daemon,go|@rust|@default
+daemon/src/herdr_recovery.rs|daemon,go|@rust|@default
+daemon/src/herdr_upgrade.rs|daemon,go|@rust|@default
 daemon/*|daemon|@rust|@default
 AGENTS.md|ops|-|scripts/lint_scope_test.sh
 crates/*.md|daemon|@rust|@default
@@ -100,6 +113,7 @@ crates/am-lifecycle/src/lifecycle/agy_busy.rs|daemon,go|@rust|@default
 crates/am-lifecycle/src/hookrecv.rs|daemon,go|@rust|@default
 crates/am-lifecycle/src/hookrecv/*|daemon,go|@rust|@default
 crates/am-base/src/kill_guard.rs|daemon,go|@rust|@default
+crates/am-base/src/cache_clock.rs|daemon,go|@rust|@default
 crates/am-base/src/supervisor_inbox.rs|daemon,go|@rust|@default
 crates/am-base/src/release_triage/rules.toml|daemon,go|@rust|@default
 crates/am-lifecycle/src/lifecycle/relay_grant.rs|daemon,go|@rust|@default
@@ -126,6 +140,7 @@ crates/am-share/src/share/remote_fs.rs|daemon,go|@rust|@default
 crates/am-share/src/share/site.rs|daemon,go|@rust|@default
 crates/am-share/src/share/mod.rs|daemon,go|@rust|@default
 crates/am-share/src/share/admin.rs|daemon,go|@rust|@default
+crates/am-share/src/share/portal.rs|daemon,go|@rust|@default
 crates/am-share/src/share/cage.rs|daemon,go|@rust|@default
 crates/am-share/src/share/folder.rs|daemon,go|@rust|@default
 crates/am-base/src/outbox_remote.rs|daemon,go|@rust|@default

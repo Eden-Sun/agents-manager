@@ -840,6 +840,7 @@ pub fn claude_plan_label(subscription: Option<&str>, tier: Option<&str>) -> Opti
             _ => return None,
         })
     };
+    let tier = tier.filter(|t| !t.trim().is_empty() && !t.trim().eq_ignore_ascii_case("other"));
     match (tier, subscription) {
         (Some(t), _) => Some(known(t).map_or_else(|| t.to_string(), str::to_string)),
         (None, Some(s)) => Some(known(s).map_or_else(|| s.to_string(), str::to_string)),

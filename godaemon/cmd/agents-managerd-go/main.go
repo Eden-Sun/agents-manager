@@ -19,6 +19,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/access"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/cli"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/proxy"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/server"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/webui"
@@ -29,6 +30,8 @@ const (
 	rustPort        = 7788
 	defaultUpstream = "http://127.0.0.1:7788"
 )
+
+var afterBuild func(*core)
 
 func main() {
 	if code, ok := dispatch(os.Args[1:], os.Stdin, os.Stdout, os.Stderr); ok {
@@ -52,10 +55,18 @@ func dispatch(args []string, stdin io.Reader, stdout, stderr io.Writer) (int, bo
 }
 
 func run(args []string) error {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	return serve(ctx, args)
+}
+
+func serve(ctx context.Context, args []string) error {
 	flags := flag.NewFlagSet("agents-managerd-go", flag.ContinueOnError)
 	port := flags.Int("port", defaultPort, "listen port on 127.0.0.1 (7788 is reserved for the Rust daemon)")
 	dataDir := flags.String("data-dir", defaultDataDir(), "directory holding config.toml")
 	upstream := flags.String("upstream", defaultUpstream, "Rust daemon base URL that receives every unregistered route")
+	shadowDB := flags.String("shadow-db", "", "absolute path of an isolated shadow copy of the database; builds the go-p3 wiring on it")
+	shadowRun := flags.Bool("shadow-run", false, "with --shadow-db: also run startup recovery and background loops against replay ports")
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
@@ -65,36 +76,73 @@ func run(args []string) error {
 	if *port < 1 || *port > 65535 {
 		return fmt.Errorf("invalid port %d", *port)
 	}
+	if *shadowRun && *shadowDB == "" {
+		return errors.New("--shadow-run needs --shadow-db")
+	}
 	web, err := webui.FS()
 	if err != nil {
 		return err
 	}
-	up, err := proxy.New(*upstream)
-	if err != nil {
-		return err
+	var handler http.Handler
+	var wired *core
+	if *shadowDB != "" {
+		exe, _ := os.Executable()
+		wired, err = buildCore(options{dataDir: *dataDir, shadowDB: *shadowDB, shadowRun: *shadowRun, mode: ports.ModeReplay, port: uint16(*port), exe: exe})
+		if err != nil {
+			return err
+		}
+		if afterBuild != nil {
+			afterBuild(wired)
+		}
+		handler = shadowHandler(web, wired.state.Startup.IsReady)
+	} else {
+		up, err := proxy.New(*upstream)
+		if err != nil {
+			return err
+		}
+		if err := initAPI(*dataDir, up); err != nil {
+			return err
+		}
+		initEmitter(*upstream, os.Getenv("AM_GATEWAY_SECRET"))
+		handler = buildHandler(web, up, access.RustState(*upstream, deps.Current().UIToken.Current))
 	}
-	if err := initAPI(*dataDir, up); err != nil {
-		return err
-	}
-	initEmitter(*upstream, os.Getenv("AM_GATEWAY_SECRET"))
 
 	srv := &http.Server{
 		Addr:              net.JoinHostPort("127.0.0.1", strconv.Itoa(*port)),
-		Handler:           buildHandler(web, up, access.RustState(*upstream, deps.Current().UIToken.Current)),
+		Handler:           handler,
 		ReadHeaderTimeout: 10 * time.Second,
 	}
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
-
+	ln, err := net.Listen("tcp", srv.Addr)
+	if err != nil {
+		if wired != nil {
+			wired.shutdown(nil)
+		}
+		return err
+	}
 	errCh := make(chan error, 1)
-	go func() { errCh <- srv.ListenAndServe() }()
+	go func() { errCh <- srv.Serve(ln) }()
+	if wired != nil {
+		if err := wired.start(ctx); err != nil && ctx.Err() == nil {
+			wired.shutdown(srv)
+			<-errCh
+			return err
+		}
+	}
 	select {
 	case err := <-errCh:
+		if wired != nil {
+			wired.shutdown(nil)
+		}
 		if errors.Is(err, http.ErrServerClosed) {
 			return nil
 		}
 		return err
 	case <-ctx.Done():
+		if wired != nil {
+			wired.shutdown(srv)
+			<-errCh
+			return nil
+		}
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		return srv.Shutdown(shutdownCtx)

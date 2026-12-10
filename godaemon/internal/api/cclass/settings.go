@@ -1,0 +1,255 @@
+package cclass
+
+import (
+	"context"
+	"fmt"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/access"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
+)
+
+func init() {
+	routeGet("/api/settings/time-zone", deps.UserAndBot, getTimeZone)
+	routeWrite(http.MethodPut, "/api/settings/time-zone", deps.UserOnly, putTimeZone)
+	routeGet("/api/settings/auto-update", deps.UserOnly, getAutoUpdate)
+	routeWrite(http.MethodPut, "/api/settings/auto-update", deps.UserOnly, putAutoUpdate)
+	routeGet("/api/settings/external-access", deps.UserOnly, getExternalAccess)
+	routeWrite(http.MethodPut, "/api/settings/external-access", deps.UserOnly, putExternalAccess)
+}
+
+func utcOffsetLabel(name string, now time.Time) (string, bool) {
+	name = strings.TrimSpace(name)
+	if name == "" || name == "Local" {
+		return "", false
+	}
+	loc, err := time.LoadLocation(name)
+	if err != nil {
+		return "", false
+	}
+	_, secs := now.In(loc).Zone()
+	sign := "+"
+	if secs < 0 {
+		sign, secs = "-", -secs
+	}
+	h, m := secs/3600, (secs%3600)/60
+	if m == 0 {
+		return sign + strconv.Itoa(h), true
+	}
+	return fmt.Sprintf("%s%d:%02d", sign, h, m), true
+}
+
+func validTimeZone(name string) bool {
+	_, ok := utcOffsetLabel(name, time.Unix(0, 0))
+	return ok
+}
+
+func timeZoneBody(tz string, now time.Time) map[string]any {
+	offset, _ := utcOffsetLabel(tz, now)
+	return map[string]any{"time_zone": tz, "utc_offset": offset}
+}
+
+func readConfig(rt *Runtime) (config.Config, error) {
+	if rt.Config == nil {
+		return config.Config{}, notWired("config")
+	}
+	cfg, err := rt.Config.Get()
+	if err != nil {
+		return config.Config{}, up(err)
+	}
+	return cfg, nil
+}
+
+func updateConfig(ctx context.Context, rt *Runtime, edit func(*config.Config) error) error {
+	if rt.Config == nil {
+		return notWired("config")
+	}
+	if err := rt.Config.Update(ctx, edit); err != nil {
+		return cfgErr(err)
+	}
+	return nil
+}
+
+func getTimeZone(_ context.Context, q request) (any, error) {
+	cfg, err := readConfig(q.rt)
+	if err != nil {
+		return nil, err
+	}
+	return timeZoneBody(cfg.Agents.TimeZone(), q.rt.now()), nil
+}
+
+func putTimeZone(ctx context.Context, q request) (any, error) {
+	if err := q.userOnly(); err != nil {
+		return nil, err
+	}
+	var input any
+	if err := decodeBody(q.Request, &input); err != nil {
+		return nil, err
+	}
+	tz := ""
+	if obj, ok := input.(map[string]any); ok {
+		if s, ok := obj["time_zone"].(string); ok {
+			tz = strings.TrimSpace(s)
+		}
+	}
+	if !validTimeZone(tz) {
+		return nil, badValue(map[string]any{"error": "bad_time_zone"})
+	}
+	if err := updateConfig(ctx, q.rt, func(cfg *config.Config) error {
+		cfg.Agents.UserTimeZone = &tz
+		return nil
+	}); err != nil {
+		return nil, err
+	}
+	return getTimeZone(ctx, q)
+}
+
+var autoUpdateKinds = []string{"claude", "codex", "agy", "grok"}
+
+type autoUpdateSettings struct {
+	Claude bool `json:"claude"`
+	Codex  bool `json:"codex"`
+	Agy    bool `json:"agy"`
+	Grok   bool `json:"grok"`
+}
+
+type autoUpdateChange struct {
+	Claude *bool `json:"claude"`
+	Codex  *bool `json:"codex"`
+	Agy    *bool `json:"agy"`
+	Grok   *bool `json:"grok"`
+}
+
+func isAuto(cfg config.Config, kind string) bool {
+	for _, k := range cfg.Updates.Auto {
+		if k == kind {
+			return true
+		}
+	}
+	return false
+}
+
+func getAutoUpdate(_ context.Context, q request) (any, error) {
+	cfg, err := readConfig(q.rt)
+	if err != nil {
+		return nil, err
+	}
+	return autoUpdateSettings{
+		Claude: isAuto(cfg, "claude"),
+		Codex:  isAuto(cfg, "codex"),
+		Agy:    isAuto(cfg, "agy"),
+		Grok:   isAuto(cfg, "grok"),
+	}, nil
+}
+
+func putAutoUpdate(ctx context.Context, q request) (any, error) {
+	if err := q.userOnly(); err != nil {
+		return nil, err
+	}
+	var input autoUpdateChange
+	if err := decodeBody(q.Request, &input); err != nil {
+		return nil, err
+	}
+	if err := updateConfig(ctx, q.rt, func(cfg *config.Config) error {
+		cfg.Updates.Auto = applyAutoUpdate(cfg.Updates.Auto, input)
+		return nil
+	}); err != nil {
+		return nil, err
+	}
+	return getAutoUpdate(ctx, q)
+}
+
+func applyAutoUpdate(current []string, in autoUpdateChange) []string {
+	set := map[string]bool{}
+	for _, k := range current {
+		set[k] = true
+	}
+	for k, opt := range map[string]*bool{"claude": in.Claude, "codex": in.Codex, "agy": in.Agy, "grok": in.Grok} {
+		if opt != nil {
+			set[k] = *opt
+		}
+	}
+	out := []string{}
+	for _, k := range autoUpdateKinds {
+		if set[k] {
+			out = append(out, k)
+		}
+	}
+	return out
+}
+
+func external(rt *Runtime) (ExternalAccess, error) {
+	if rt.External == nil {
+		return nil, notWired("external_access")
+	}
+	return rt.External, nil
+}
+
+func externalSettings(ctx context.Context, ea ExternalAccess) ExternalSettings {
+	s := ea.Settings(ctx)
+	if s.URLs == nil {
+		s.URLs = []string{}
+	}
+	return s
+}
+
+func getExternalAccess(ctx context.Context, q request) (any, error) {
+	if err := q.userOnly(); err != nil {
+		return nil, err
+	}
+	ea, err := external(q.rt)
+	if err != nil {
+		return nil, err
+	}
+	unlock, err := ea.Lock(ctx)
+	if err != nil {
+		return nil, up(err)
+	}
+	defer unlock()
+	return externalSettings(ctx, ea), nil
+}
+
+type externalChange struct {
+	Enabled bool `json:"enabled"`
+}
+
+func putExternalAccess(ctx context.Context, q request) (any, error) {
+	if err := q.userOnly(); err != nil {
+		return nil, err
+	}
+	var change externalChange
+	if err := decodeBody(q.Request, &change); err != nil {
+		return nil, err
+	}
+	ea, err := external(q.rt)
+	if err != nil {
+		return nil, err
+	}
+	unlock, err := ea.Lock(ctx)
+	if err != nil {
+		return nil, up(err)
+	}
+	defer unlock()
+	var result error
+	switch {
+	case !change.Enabled:
+		result = ea.Disable(ctx)
+	case ea.AllowLAN():
+	case access.IsExternal(q.Request):
+		return response{status: http.StatusForbidden}, nil
+	default:
+		result = ea.Enable(ctx)
+	}
+	s := externalSettings(ctx, ea)
+	if result != nil {
+		return response{status: http.StatusConflict, body: map[string]any{
+			"enabled": s.Enabled, "available": s.Available, "urls": s.URLs,
+			"error": "external_access_failed", "message": result.Error(),
+		}}, nil
+	}
+	return s, nil
+}

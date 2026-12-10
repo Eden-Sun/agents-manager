@@ -36,6 +36,10 @@ func lockExclusive(ctx context.Context, path string) (io.Closer, error) {
 	if err != nil {
 		return nil, err
 	}
+	return LockOpened(ctx, f, path)
+}
+
+func LockOpened(ctx context.Context, f *os.File, path string) (io.Closer, error) {
 	for {
 		err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
 		if err == nil {

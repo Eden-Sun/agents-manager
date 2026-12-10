@@ -1,0 +1,198 @@
+package botstatus
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/cacheclock"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/codexupdate"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/lcaux"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/queue"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/quota"
+)
+
+const Kind = "bot_status"
+
+type Reader interface {
+	Read(fn func(q db.CoreConn) error) error
+}
+
+type LimitHits interface {
+	TryLimitHitForBot(ctx context.Context, bot db.Bot) (*quota.LimitHit, error)
+}
+
+type SendNowFlags interface {
+	SendNowFlags(ctx context.Context) (codexInstantInterrupt, agySendNowSteer bool)
+}
+
+type Emitter interface {
+	Emit(ctx context.Context, kind string, payload any) error
+}
+
+type Deps struct {
+	Store      Reader
+	Counts     *lcaux.BackgroundCounts
+	Overlay    lcaux.RunOverlayProvider
+	CacheClock *cacheclock.Clock
+	Clock      ports.Clock
+	Flags      SendNowFlags
+	LimitHits  LimitHits
+	Hosts      ports.HostRuntime
+	Events     Emitter
+}
+
+type Projector struct {
+	d Deps
+}
+
+func New(d Deps) *Projector {
+	return &Projector{d: d}
+}
+
+var (
+	ErrBotUnreadable       = errors.New("bot_status not emitted: bot unreadable")
+	ErrActiveRunUnreadable = errors.New("bot_status not emitted: active run unreadable")
+	ErrBotHostUnreadable   = errors.New("bot_status not emitted: bot host unreadable")
+)
+
+type rows struct {
+	bot  *db.Bot
+	run  *db.Run
+	host string
+	last *cacheclock.LastTurn
+}
+
+func (p *Projector) load(ctx context.Context, botID string) (rows, error) {
+	var r rows
+	var failed error
+	err := p.d.Store.Read(func(q db.CoreConn) error {
+		bot, err := db.Fetch[db.Bot](ctx, q, botID)
+		if err != nil {
+			failed = fmt.Errorf("%w: %w", ErrBotUnreadable, err)
+			return nil
+		}
+		if bot == nil {
+			return nil
+		}
+		r.bot = bot
+		if r.run, err = db.ActiveRun(ctx, q, botID); err != nil {
+			failed = fmt.Errorf("%w: %w", ErrActiveRunUnreadable, err)
+			return nil
+		}
+		if r.host, err = db.BotHost(ctx, q, botID); err != nil {
+			failed = fmt.Errorf("%w: %w", ErrBotHostUnreadable, err)
+			return nil
+		}
+		if last, err := cacheclock.LastTurnForBot(ctx, q, botID); err == nil {
+			r.last = last
+		}
+		return nil
+	})
+	if err != nil {
+		return rows{}, fmt.Errorf("%w: %w", ErrBotUnreadable, err)
+	}
+	return r, failed
+}
+
+func (p *Projector) Payload(ctx context.Context, botID ports.BotID) (map[string]any, bool, error) {
+	r, err := p.load(ctx, botID)
+	if err != nil || r.bot == nil {
+		return nil, false, err
+	}
+	bot := *r.bot
+	return map[string]any{
+		"bot_id":        bot.ID,
+		"limit_hit":     LimitHitJSON(ctx, p.d.LimitHits, bot),
+		"run":           p.runJSON(ctx, bot, r),
+		"host":          r.host,
+		"herdr_session": optional(bot.HerdrSession),
+		"connected":     p.connected(ctx, bot, r.host),
+	}, true, nil
+}
+
+func (p *Projector) runJSON(ctx context.Context, bot db.Bot, r rows) any {
+	if r.run == nil {
+		return nil
+	}
+	run, err := lcaux.RunJSON(p.d.Counts, p.d.Clock, p.d.Overlay, r.run, &r.run.ID)
+	if err != nil || run == nil {
+		return nil
+	}
+	p.d.CacheClock.Annotate(run, bot.Kind, r.last, p.d.Clock.Now())
+	codexOn, agyOn := p.d.Flags.SendNowFlags(ctx)
+	run["send_now_supported"] = SendNowSupported(bot.Kind, *r.run, codexOn, agyOn)
+	return run
+}
+
+func SendNowSupported(kind string, run db.Run, codexOn, agyOn bool) bool {
+	var running *string
+	if v, ok := codexupdate.RunningVersionOr(run.ID, run.CliVersion); ok {
+		running = &v
+	}
+	_, refusal := queue.GateForRun(kind, run, running, codexOn, agyOn)
+	return refusal == queue.Allowed
+}
+
+func LimitHitJSON(ctx context.Context, hits LimitHits, bot db.Bot) any {
+	if bot.ParentBotID != nil {
+		return nil
+	}
+	hit, err := hits.TryLimitHitForBot(ctx, bot)
+	if err != nil {
+		slog.Debug("cannot tell whether this bot has hit its limit; limit_hit is null", "bot", bot.ID, "error", err)
+		return nil
+	}
+	return LimitHitValue(bot, hit)
+}
+
+func LimitHitValue(bot db.Bot, hit *quota.LimitHit) any {
+	if hit == nil || bot.ParentBotID != nil {
+		return nil
+	}
+	return map[string]any{"until": optional(hit.Until), "message": hit.Message, "bucket": optional(hit.Bucket)}
+}
+
+func (p *Projector) connected(ctx context.Context, bot db.Bot, host string) bool {
+	session, err := p.d.Hosts.SessionForBot(ctx, bot.ID, host)
+	if err != nil || session == nil {
+		return false
+	}
+	fence, err := p.d.Hosts.CurrentFence(ctx, host)
+	if err != nil || fence == nil {
+		return false
+	}
+	ok, err := p.d.Hosts.IsConnected(ctx, *fence, *session)
+	return err == nil && ok
+}
+
+func (p *Projector) Emit(ctx context.Context, botID ports.BotID) error {
+	payload, found, err := p.Payload(ctx, botID)
+	if err != nil {
+		slog.Warn(warning(err), "bot_id", botID, "error", err)
+		return nil
+	}
+	if !found {
+		return nil
+	}
+	return p.d.Events.Emit(ctx, Kind, payload)
+}
+
+func warning(err error) string {
+	for _, known := range []error{ErrBotUnreadable, ErrActiveRunUnreadable, ErrBotHostUnreadable} {
+		if errors.Is(err, known) {
+			return known.Error()
+		}
+	}
+	return ErrBotUnreadable.Error()
+}
+
+func optional(s *string) any {
+	if s == nil {
+		return nil
+	}
+	return *s
+}

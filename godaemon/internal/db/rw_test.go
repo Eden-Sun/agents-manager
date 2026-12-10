@@ -3,6 +3,7 @@ package db
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -532,5 +533,53 @@ func assertDatabaseIntact(t *testing.T, dir string) {
 	defer rows.Close()
 	if rows.Next() {
 		t.Fatal("foreign_key_check reported violations")
+	}
+}
+
+func TestAWriteThatNeverBeganIsTypedApartFromItsOwnFailure(t *testing.T) {
+	t.Parallel()
+	dir := makeDataDir(t, schemaguard.PinnedVersion)
+	rw := openRWForTest(t, dir)
+	ctx := testContext()
+	ran := false
+	err := WithWriteTx(WithWriteTxBudget(ctx, time.Nanosecond), rw, func(*sql.Tx) error { ran = true; return nil })
+	if ran || !errors.Is(err, ErrWriteTxBegin) || !errors.Is(err, ErrWriteTxBudget) {
+		t.Fatalf("an expired budget before BEGIN: ran=%v err=%v", ran, err)
+	}
+	cancelled, cancel := context.WithCancel(ctx)
+	cancel()
+	err = WithWriteTx(cancelled, rw, func(*sql.Tx) error { ran = true; return nil })
+	if ran || !errors.Is(err, ErrWriteTxBegin) || !errors.Is(err, context.Canceled) {
+		t.Fatalf("a cancelled caller before BEGIN: ran=%v err=%v", ran, err)
+	}
+	entered, release := make(chan struct{}), make(chan struct{})
+	held := make(chan error, 1)
+	go func() {
+		held <- WithWriteTx(ctx, rw, func(*sql.Tx) error { close(entered); <-release; return nil })
+	}()
+	<-entered
+	waiting, stop := context.WithTimeout(ctx, 50*time.Millisecond)
+	err = WithWriteTx(waiting, rw, func(*sql.Tx) error { ran = true; return nil })
+	stop()
+	close(release)
+	if herr := <-held; herr != nil {
+		t.Fatal(herr)
+	}
+	if ran || !errors.Is(err, ErrWriteTxBegin) || !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("a caller that gave up waiting for the write lane: ran=%v err=%v", ran, err)
+	}
+	boom := errors.New("boom")
+	if err := WithWriteTx(ctx, rw, func(*sql.Tx) error { return boom }); errors.Is(err, ErrWriteTxBegin) || err != boom {
+		t.Fatalf("a failure inside the transaction is not a begin failure: %v", err)
+	}
+	err = WithWriteTx(ctx, rw, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, "INSERT INTO quota_cache (key, quota_json, updated_at) VALUES ('c', '{}', 't')")
+		if err == nil {
+			err = tx.Rollback()
+		}
+		return err
+	})
+	if err == nil || errors.Is(err, ErrWriteTxBegin) {
+		t.Fatalf("a commit failure is not a begin failure: %v", err)
 	}
 }
