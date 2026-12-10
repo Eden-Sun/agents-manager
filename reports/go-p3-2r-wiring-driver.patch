@@ -1,36 +1,208 @@
 diff --git a/godaemon/cmd/agents-managerd-go/wire_ports.go b/godaemon/cmd/agents-managerd-go/wire_ports.go
-index 3c3f19eb6..2b6d93d82 100644
---- a/godaemon/cmd/agents-managerd-go/wire_ports.go
+new file mode 100644
+index 000000000..404582bbd
+--- /dev/null
 +++ b/godaemon/cmd/agents-managerd-go/wire_ports.go
-@@ -40,8 +40,10 @@ var pendingPorts = map[string]string{
- 	"ConfigProjection":   "W6",
- }
- 
+@@ -0,0 +1,193 @@
++package main
++
++import (
++	"context"
++	"io"
++	"io/fs"
++	"net/http"
++	"path/filepath"
++	"strings"
++	"sync/atomic"
++
++	apibotcore "github.com/Eden-Sun/agents-manager/godaemon/internal/apibot/core"
++	"github.com/Eden-Sun/agents-manager/godaemon/internal/localfs"
++	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
++)
++
++var pendingPorts = map[string]string{
++	"ConfigReader":       "W6",
++	"HostRuntime":        "W6",
++	"RunPaneReader":      "W6",
++	"StyledPaneReader":   "W6",
++	"PaneProbe":          "W6",
++	"KindProbe":          "W6",
++	"QuotaAccess":        "W2",
++	"SystemMessages":     "W1D",
++	"Maintenance":        "W3",
++	"SupervisorTurnOps":  "W3",
++	"SupervisorQuotaOps": "W3",
++	"JudgeOps":           "W3",
++	"HostProbes":         "W3",
++	"LocalAccountView":   "W3",
++	"IncidentState":      "W3",
++	"BotLamp":            "W3",
++	"ControllerRuntime":  "W3",
++	"CandidateSwitch":    "W3",
++	"DaemonConnection":   "W6",
++	"ConfigProjection":   "W6",
++}
++
 +var zzRuntimeHook func(*ports.RuntimeSet)
 +
- func newRuntimeSet(c *core) ports.RuntimeSet {
--	return ports.RuntimeSet{
++func newRuntimeSet(c *core) ports.RuntimeSet {
++	replayHerdr, replayLLM := shadowReplayPorts()
 +	rs := ports.RuntimeSet{
- 		Mode:        ports.ModeReplay,
- 		DBContext:   shadowDB{conn: c.conn},
- 		Clock:       shadowClock{Clock: apibotcore.NewLiveClock()},
-@@ -54,6 +56,10 @@ func newRuntimeSet(c *core) ports.RuntimeSet {
- 		LocalFS:     shadowFS{FS: localfs.New(), root: c.shadowRoot, deny: c.deny},
- 		RuntimeMeta: runtimeMeta{c: c},
- 	}
++		Mode:        ports.ModeReplay,
++		DBContext:   shadowDB{conn: c.conn},
++		Clock:       shadowClock{Clock: apibotcore.NewLiveClock()},
++		BotLock:     shadowBotLock{BotLock: c.state.BotLocks},
++		BgTasks:     shadowBgTasks{BgTasks: c.state.Background},
++		HerdrPort:   replayHerdr,
++		JudgeLLM:    replayLLM,
++		HostExec:    c.deny,
++		ProcEnv:     c.deny,
++		LocalFS:     shadowFS{FS: localfs.New(), root: c.shadowRoot, deny: c.deny},
++		RuntimeMeta: runtimeMeta{c: c},
++	}
 +	if zzRuntimeHook != nil {
 +		zzRuntimeHook(&rs)
 +	}
 +	return rs
- }
- 
- type shadowDB struct{ conn *sql.DB }
++}
++
++type shadowClock struct{ ports.Clock }
++
++func (shadowClock) PortMode() ports.Mode { return ports.ModeReplay }
++
++type shadowBotLock struct{ ports.BotLock }
++
++func (shadowBotLock) PortMode() ports.Mode { return ports.ModeReplay }
++
++type shadowBgTasks struct{ ports.BgTasks }
++
++func (shadowBgTasks) PortMode() ports.Mode { return ports.ModeReplay }
++
++type runtimeMeta struct{ c *core }
++
++func (runtimeMeta) PortMode() ports.Mode { return ports.ModeReplay }
++func (m runtimeMeta) DataDir() string    { return m.c.shadowRoot }
++func (m runtimeMeta) BotDir(botID ports.BotID) (string, error) {
++	return ports.BotDirUnder(m.c.shadowRoot, botID)
++}
++func (m runtimeMeta) ExePath() string           { return m.c.opts.exe }
++func (m runtimeMeta) ListenPort() uint16        { return m.c.opts.port }
++func (m runtimeMeta) BootID() string            { return m.c.state.BootID() }
++func (runtimeMeta) Isolated() bool              { return true }
++func (m runtimeMeta) Shutdown() <-chan struct{} { return m.c.state.Shutdown() }
++
++type denyPort struct{ calls atomic.Int64 }
++
++func (d *denyPort) refuse(what string) error {
++	d.calls.Add(1)
++	return ports.NewPortError(ports.PortUnavailable, "shadow 模式不對外："+what)
++}
++
++func (d *denyPort) Calls() int64 { return d.calls.Load() }
++
++func (*denyPort) PortMode() ports.Mode { return ports.ModeReplay }
++
++func (d *denyPort) Exec(context.Context, ports.HostFence, string, []byte) (ports.ExecResult, error) {
++	return ports.ExecResult{}, d.refuse("host exec")
++}
++
++func (d *denyPort) WritePrivateFile(context.Context, ports.HostFence, string, []byte, fs.FileMode) error {
++	return d.refuse("host write")
++}
++
++func (d *denyPort) ReadFile(context.Context, ports.HostFence, string, int64) ([]byte, error) {
++	return nil, d.refuse("host read")
++}
++
++func (d *denyPort) ExecSandboxed(context.Context, ports.SandboxSpec) (ports.ExecResult, error) {
++	return ports.ExecResult{}, d.refuse("sandbox exec")
++}
++
++func (d *denyPort) ReadEnv(context.Context, ports.HostID, int32) (map[string]string, bool, error) {
++	return nil, false, d.refuse("proc env")
++}
++
++func (d *denyPort) PostPush(context.Context, ports.PushHTTPRequest) (ports.PushHTTPResponse, error) {
++	return ports.PushHTTPResponse{}, d.refuse("web push")
++}
++
++func (d *denyPort) RoundTrip(*http.Request) (*http.Response, error) {
++	return nil, d.refuse("api http")
++}
++
++type shadowFS struct {
++	*localfs.FS
++	root string
++	deny *denyPort
++}
++
++func (shadowFS) PortMode() ports.Mode { return ports.ModeReplay }
++
++func (f shadowFS) guard(path string) error {
++	clean := filepath.Clean(path)
++	if filepath.IsAbs(clean) && (clean == f.root || strings.HasPrefix(clean, f.root+string(filepath.Separator))) {
++		return nil
++	}
++	return f.deny.refuse("寫入 shadow 目錄外的 " + path)
++}
++
++func (f shadowFS) Chmod(ctx context.Context, path string, mode fs.FileMode) error {
++	if err := f.guard(path); err != nil {
++		return err
++	}
++	return f.FS.Chmod(ctx, path, mode)
++}
++
++func (f shadowFS) MkdirAll(ctx context.Context, path string, perm fs.FileMode) error {
++	if err := f.guard(path); err != nil {
++		return err
++	}
++	return f.FS.MkdirAll(ctx, path, perm)
++}
++
++func (f shadowFS) Rename(ctx context.Context, oldPath, newPath string) error {
++	if err := f.guard(oldPath); err != nil {
++		return err
++	}
++	if err := f.guard(newPath); err != nil {
++		return err
++	}
++	return f.FS.Rename(ctx, oldPath, newPath)
++}
++
++func (f shadowFS) WriteFileAtomic(ctx context.Context, path string, data []byte, mode fs.FileMode) error {
++	if err := f.guard(path); err != nil {
++		return err
++	}
++	return f.FS.WriteFileAtomic(ctx, path, data, mode)
++}
++
++func (f shadowFS) Remove(ctx context.Context, path string) error {
++	if err := f.guard(path); err != nil {
++		return err
++	}
++	return f.FS.Remove(ctx, path)
++}
++
++func (f shadowFS) OpenAppendPrivate(ctx context.Context, path string) (ports.AppendHandle, error) {
++	if err := f.guard(path); err != nil {
++		return nil, err
++	}
++	return f.FS.OpenAppendPrivate(ctx, path)
++}
++
++func (f shadowFS) LockExclusive(ctx context.Context, path string) (io.Closer, error) {
++	if err := f.guard(path); err != nil {
++		return nil, err
++	}
++	return f.FS.LockExclusive(ctx, path)
++}
 diff --git a/godaemon/cmd/agents-managerd-go/zz_hybrid_test.go b/godaemon/cmd/agents-managerd-go/zz_hybrid_test.go
 new file mode 100644
-index 000000000..d87349ae8
+index 000000000..f148a27a5
 --- /dev/null
 +++ b/godaemon/cmd/agents-managerd-go/zz_hybrid_test.go
-@@ -0,0 +1,375 @@
+@@ -0,0 +1,426 @@
 +package main
 +
 +import (
@@ -47,24 +219,29 @@ index 000000000..d87349ae8
 +
 +	"github.com/Eden-Sun/agents-manager/godaemon/internal/agentrelay"
 +	"github.com/Eden-Sun/agents-manager/godaemon/internal/appstate"
++	"github.com/Eden-Sun/agents-manager/godaemon/internal/botstatus"
++	"github.com/Eden-Sun/agents-manager/godaemon/internal/compacting"
 +	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 +	"github.com/Eden-Sun/agents-manager/godaemon/internal/hookinbox"
-+	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/hookrecv"
 +	"github.com/Eden-Sun/agents-manager/godaemon/internal/hostexec"
 +	"github.com/Eden-Sun/agents-manager/godaemon/internal/hosts"
 +	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/agybusy"
-+	"github.com/Eden-Sun/agents-manager/godaemon/internal/compacting"
++	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/askanswers"
++	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/backgroundhook"
++	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/hookproc"
++	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/hookrecv"
 +	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/messages"
 +	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/poller"
 +	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/prompt"
 +	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/queue"
-+	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/hookproc"
++	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/runwire"
 +	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 +	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports/portstest"
 +	"github.com/Eden-Sun/agents-manager/godaemon/internal/quota"
 +	"github.com/Eden-Sun/agents-manager/godaemon/internal/shadow"
 +	"github.com/Eden-Sun/agents-manager/godaemon/internal/testdb"
 +	"github.com/Eden-Sun/agents-manager/godaemon/internal/tools"
++	"github.com/Eden-Sun/agents-manager/godaemon/internal/transcriptread"
 +)
 +
 +const zzToken = "/shadow-rec"
@@ -79,7 +256,9 @@ index 000000000..d87349ae8
 +
 +type zzGate struct{ fa *portstest.FakeHostAuthority }
 +
-+func (g zzGate) Fence(ctx context.Context, h ports.HostID) (*ports.HostFence, error) { return g.fa.Fence(ctx, h) }
++func (g zzGate) Fence(ctx context.Context, h ports.HostID) (*ports.HostFence, error) {
++	return g.fa.Fence(ctx, h)
++}
 +func (g zzGate) RunIfCurrent(ctx context.Context, f ports.HostFence, fn func(context.Context) error) (bool, error) {
 +	ok, err := g.fa.IsCurrent(ctx, f)
 +	if err != nil || !ok {
@@ -97,20 +276,38 @@ index 000000000..d87349ae8
 +	return "agm-shadow-rec", true
 +}
 +func (zzStub) ForHost(context.Context, string, string) *ports.IdentityInfo { return nil }
-+func (s zzStub) LocalHome() string                                       { return s.home }
-+func (s zzStub) Home(context.Context, ports.HostFence) (string, error)   { return s.home, nil }
-+func (zzStub) HostTools(context.Context) map[string]tools.HostTools      { return map[string]tools.HostTools{} }
-+func (zzStub) ScheduleDeferredPass(string)                               {}
++func (s zzStub) LocalHome() string                                         { return s.home }
++func (s zzStub) Home(context.Context, ports.HostFence) (string, error)     { return s.home, nil }
++func (zzStub) HostTools(context.Context) map[string]tools.HostTools {
++	return map[string]tools.HostTools{}
++}
++func (zzStub) ScheduleDeferredPass(string) {}
 +func (zzStub) ClearLimitHitForBotIfOlderThan(context.Context, db.Bot, time.Time) (bool, error) {
 +	return false, nil
 +}
 +func (zzStub) CheckClaimCollision(context.Context, hookproc.ClaimAsk) error { return nil }
-+func (zzStub) ScheduleCodexNoticeCapture(ports.BotID, ports.RunID)         {}
-+func (zzStub) IsSet(ports.RunID) bool                                      { return false }
-+func (zzStub) Forget(ports.RunID)                                          {}
-+func (zzStub) IdentityForHost(string, string) (quota.IdentityCfg, bool)    { return quota.IdentityCfg{}, false }
-+func (zzStub) HostToolsDetected(string) bool                               { return false }
-+func (zzStub) IsCurrent(*quota.Fence) bool                                 { return true }
++func (zzStub) ScheduleCodexNoticeCapture(ports.BotID, ports.RunID)          {}
++func (zzStub) IsSet(ports.RunID) bool                                       { return false }
++func (zzStub) Forget(ports.RunID)                                           {}
++func (zzStub) IdentityForHost(string, string) (quota.IdentityCfg, bool) {
++	return quota.IdentityCfg{}, false
++}
++func (zzStub) HostToolsDetected(string) bool                                      { return false }
++func (zzStub) IsCurrent(*quota.Fence) bool                                        { return true }
++func (zzStub) SendNowFlags(context.Context) (bool, bool)                          { return false, false }
++func (zzStub) TryLimitHitForBot(context.Context, db.Bot) (*quota.LimitHit, error) { return nil, nil }
++func (zzStub) PortMode() ports.Mode                                               { return ports.ModeReplay }
++func (zzStub) CurrentFence(_ context.Context, h ports.HostID) (*ports.HostFence, error) {
++	return &ports.HostFence{HostID: h, Generation: 1}, nil
++}
++func (zzStub) SessionForBot(context.Context, ports.BotID, ports.HostID) (*ports.SessionID, error) {
++	s := ports.SessionID("agm-shadow-rec")
++	return &s, nil
++}
++func (zzStub) SessionForRun(context.Context, ports.RunID) (*ports.SessionID, error) { return nil, nil }
++func (zzStub) IsConnected(context.Context, ports.HostFence, ports.SessionID) (bool, error) {
++	return true, nil
++}
 +
 +type zzDriver struct {
 +	t       *testing.T
@@ -177,6 +374,30 @@ index 000000000..d87349ae8
 +		rp.AgyBusy = func() *agybusy.Tracker { return busy }
 +		rp.Compacting = func() *compacting.Tracker { return c.lcObs.compacting }
 +	}
++	if os.Getenv("ZZ_BOTSTATUS") != "" {
++		proj := botstatus.New(botstatus.Deps{
++			Store: c.store, Counts: c.lcRun.counts, Overlay: runwire.RunOverlay{B: c.lcRun.run.Base}, CacheClock: c.lcTurn.ledger,
++			Clock: c.rt.Clock, Flags: zzStub{}, LimitHits: zzStub{}, Hosts: zzStub{}, Events: c.bus,
++		})
++		c.events.in.BotStatus = proj.Emit
++	}
++	if os.Getenv("ZZ_2540") != "" {
++		status := func(ctx context.Context, bot ports.BotID) { _ = c.events.sink.BotStatusChanged(ctx, bot) }
++		snaps := backgroundhook.New(c.rt.Clock)
++		c.lcRun.peers.HookDetails = snaps.HookDetails
++		zzBackgroundOverride = backgroundhook.NewHook(backgroundhook.Deps{
++			Snapshots: snaps, Counts: c.lcRun.counts, Status: status, Tasks: c.rt.BgTasks,
++			Services: func(context.Context, db.Run, string) uint32 { return 0 },
++		})
++		zzAskOverride = askanswers.New(askanswers.Deps{
++			Store: c.store, Sink: c.rt.EventSink, Clock: c.rt.Clock, FS: c.rt.LocalFS,
++			LocalTranscriptAllowed: func(ctx context.Context, bot db.Bot, path string) bool {
++				return transcriptread.LocalAllowedFor(ctx, c.rt.LocalFS, zzRoots2{kind: bot.Kind, home: d.root + "/home"}, path)
++			},
++			HostEpoch: func(context.Context, db.Bot) (int64, bool) { return 1, true },
++		})
++		d.t.Cleanup(func() { zzBackgroundOverride, zzAskOverride = nil, nil })
++	}
 +	if _, err := c.lcObs.hooks.runtime(); err != nil {
 +		return err
 +	}
@@ -195,8 +416,8 @@ index 000000000..d87349ae8
 +func (d *zzDriver) drain(ctx context.Context, env *shadow.Env) {
 +	evs, _ := d.c.bus.Backlog(d.lastSeq)
 +	for _, ev := range evs {
-+		if os.Getenv("ZZ_EMIT") != "" && ev.Kind == "message_added" {
-+			d.t.Logf("EMIT %s", ev.Data())
++		if os.Getenv("ZZ_EMIT") != "" && (ev.Kind == "message_added" || ev.Kind == os.Getenv("ZZ_EMIT")) {
++			d.t.Logf("EMIT %d %s", d.seen, ev.Data())
 +		}
 +		_, _ = env.Events.EmitPayload(ctx, ev.Kind, json.RawMessage(ev.Data()))
 +		d.lastSeq = ev.Seq
@@ -362,15 +583,9 @@ index 000000000..d87349ae8
 +		d.steps = append(d.steps, s)
 +	}
 +	noMask := false
-+	rep, err := shadow.Run(db.WithWriteTxBudget(context.Background(), 30*time.Second), shadow.RunOptions{
-+		BundleDir: boot, LiveDataDir: live, Driver: d, Gate1Threshold: 0.05,
-+		MaskActualDB: &noMask, IgnoreDBTables: []string{"supervisor_inbox", "supervisor_roles"}, IgnoreDBColumns: []string{"runs.agent_status_since"},
-+		BackgroundWSEvents: append(append([]string(nil), shadow.DefaultBackgroundWSEvents...), "supervisor_health"),
-+		RemapULIDRefs:      true, TimestampSlackMS: 500,
-+		WriteTimestampWhitelist: append(append([]string(nil), shadow.DefaultWriteTimestampFields...),
-+			"hook_events.received_at", "hook_events.processed_at", "turns.created_at", "turns.completed_at", "turns.started_at", "turns.updated_at",
-+			"messages.created_at", "runs.transcript_baseline_at", "conversations.updated_at", "quota_cache.updated_at", "runs.status_json", "runs.subagent_json"),
-+	})
++	rep, err := shadow.Run(db.WithWriteTxBudget(context.Background(), 30*time.Second), shadow.WithLifecyclePreset(shadow.RunOptions{
++		BundleDir: boot, LiveDataDir: live, Driver: d, Gate1Threshold: 0.05, MaskActualDB: &noMask,
++	}))
 +	if err != nil {
 +		t.Fatal(err)
 +	}
@@ -405,4 +620,50 @@ index 000000000..d87349ae8
 +	}
 +	t.Logf("hooks=%d http=%d/%d db=%d/%d ws=%d/%d diff_rate=%.4f (%d/%d)", d.hooks, rep.HTTP.TotalCompared-rep.HTTP.Diff, rep.HTTP.TotalCompared,
 +		rep.DB.RowsCompared-rep.DB.RowsDiff, rep.DB.RowsCompared, rep.WS.TotalCompared-rep.WS.Diff, rep.WS.TotalCompared, rep.DiffRate, rep.DiffUnits, rep.TotalUnits)
++}
++
++type zzRoots2 struct{ kind, home string }
++
++func (r zzRoots2) Kind() string                                   { return r.kind }
++func (r zzRoots2) IsLocal(context.Context) (bool, bool)           { return true, true }
++func (r zzRoots2) ClaudeConfigDir(context.Context) (string, bool) { return r.home + "/.claude", true }
++func (r zzRoots2) CodexHome(context.Context) (string, bool)       { return r.home + "/.codex", true }
++func (r zzRoots2) AgyHome(context.Context) (string, bool)         { return r.home, true }
+diff --git a/godaemon/cmd/agents-managerd-go/wire_lifecycle_observe.go b/godaemon/cmd/agents-managerd-go/wire_lifecycle_observe.go
+index 95e154147..d52c88f36 100644
+--- a/godaemon/cmd/agents-managerd-go/wire_lifecycle_observe.go
++++ b/godaemon/cmd/agents-managerd-go/wire_lifecycle_observe.go
+@@ -270,8 +270,8 @@ func (h *obsHooks) build() *obsRuntime {
+ 			Queue: p.queue, KeepWarm: p.keepWarm, Loss: p.loss, Nudges: p.nudges, Reconcile: p.reconcile,
+ 			Progress: c.lcPoll.progress, Claims: p.claims, Owed: p.owed, Tools: p.tools,
+ 			Quotas: p.quotas, QuotaIDs: p.quotaIDs, Limits: p.limits, Agy: w.unported, Notices: p.notices,
+-			Permission: w.unported, Asks: w.unported, LimitHits: w.unported, APIErrors: w.unported,
+-			Statusline: w.unported, Background: w.unported,
++			Permission: w.unported, Asks: zzAsks(w.unported), LimitHits: w.unported, APIErrors: w.unported,
++			Statusline: w.unported, Background: zzBackground(w.unported),
+ 		}),
+ 		Interrupts: p.interrupts, TurnClose: c.rt.TurnClose,
+ 		Compacting: w.compacting, Paused: w.paused, AgyBusy: p.agyBusy, Relays: p.relays,
+@@ -308,3 +308,22 @@ func (h *obsHooks) ClaudeWorkingReport(ctx context.Context, run db.Run) (observe
+ 	}
+ 	return rt.tracker.ClaudeWorkingReport(ctx, run)
+ }
++
++var (
++	zzAskOverride        observewire.AskAnswers
++	zzBackgroundOverride observewire.BackgroundHook
++)
++
++func zzAsks(d observewire.AskAnswers) observewire.AskAnswers {
++	if zzAskOverride != nil {
++		return zzAskOverride
++	}
++	return d
++}
++
++func zzBackground(d observewire.BackgroundHook) observewire.BackgroundHook {
++	if zzBackgroundOverride != nil {
++		return zzBackgroundOverride
++	}
++	return d
 +}
