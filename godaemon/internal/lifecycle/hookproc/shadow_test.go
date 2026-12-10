@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -27,11 +28,16 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/sessionpaused"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/shadow"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/testdb"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/transcriptread"
 )
 
-const hookSlackMS = 500
+const (
+	hookSlackMS     = 500
+	shadowRootToken = "/shadow-rec"
+)
 
 var (
+	transcriptRoots     = []string{"home/.claude/projects/-shadow", "home/.codex/sessions/2026/12/10", "home/.gemini/antigravity-cli/brain/5e69519d-3333-496d-aa7a-000000000003"}
 	noMask              = false
 	bootOnlyTables      = []string{"supervisor_inbox", "supervisor_roles"}
 	bootOnlyWSEvents    = []string{"supervisor_health"}
@@ -53,6 +59,9 @@ type hookReplay struct {
 	proc    *Processor
 	hooks   int
 	restore func()
+	root    string
+	steps   []transcriptStep
+	seen    int
 }
 
 type shadowHosts struct {
@@ -81,9 +90,49 @@ func (stopStubs) ClearAgyBusyForFailedTurn(context.Context, ports.TurnID) error 
 
 func (stopStubs) ObserveIdle(ports.RunID, string) {}
 
+type shadowTurns struct {
+	stopStubs
+	host shadowHost
+}
+
+func (t shadowTurns) LocalTranscriptAllowed(ctx context.Context, bot db.Bot, path string) bool {
+	return t.host.LocalTranscriptAllowed(ctx, bot, path)
+}
+
 type shadowHost struct {
 	*fakeHost
-	env *shadow.Env
+	env   *shadow.Env
+	root  string
+	files ports.LocalFS
+}
+
+type shadowRoots struct {
+	kind string
+	home string
+}
+
+func (r shadowRoots) Kind() string                         { return r.kind }
+func (r shadowRoots) IsLocal(context.Context) (bool, bool) { return true, true }
+func (r shadowRoots) ClaudeConfigDir(context.Context) (string, bool) {
+	return r.home + "/.claude", true
+}
+func (r shadowRoots) CodexHome(context.Context) (string, bool) { return r.home + "/.codex", true }
+func (r shadowRoots) AgyHome(context.Context) (string, bool)   { return r.home, true }
+
+func (h shadowHost) roots(bot db.Bot) shadowRoots {
+	return shadowRoots{kind: bot.Kind, home: h.root + "/home"}
+}
+
+func (h shadowHost) TranscriptAllowed(ctx context.Context, bot db.Bot, path string) bool {
+	return transcriptread.AllowedFor(ctx, h.files, h.roots(bot), path)
+}
+
+func (h shadowHost) LocalTranscriptAllowed(ctx context.Context, bot db.Bot, path string) bool {
+	return transcriptread.LocalAllowedFor(ctx, h.files, h.roots(bot), path)
+}
+
+func (h shadowHost) LocalCodexHome(_ context.Context, bot db.Bot) (string, bool) {
+	return h.roots(bot).home + "/.codex", true
 }
 
 func (h shadowHost) EmitMessageAdded(ctx context.Context, bot ports.BotID, m db.Message) {
@@ -117,12 +166,12 @@ func (d *hookReplay) init(env *shadow.Env) error {
 	d.log = &calls{}
 	d.locks = portstest.NewFakeBotLock()
 	d.host = &fakeHost{calls: d.log}
-	host := shadowHost{fakeHost: d.host, env: env}
+	host := shadowHost{fakeHost: d.host, env: env, root: d.root, files: localfs.New()}
 	ints, err := stop.New(stop.Deps{
 		Store: env.Core, Locks: d.locks, Herdr: env.Herdr, Hosts: shadowHosts{portstest.NewFakeHostRuntime(portstest.NewCallLog()), d.host},
 		Clock: env.Clock, Tasks: &portstest.FakeBgTasks{}, FS: localfs.New(), Transcripts: portstest.NewFakeTranscriptAccess(),
 		Events: host, Status: env.Events, Watches: messages.NewPaneWatches(), Queue: stopStubs{}, Runtime: stopStubs{},
-		Turns: stopStubs{}, API: stopStubs{},
+		Turns: shadowTurns{host: host}, API: stopStubs{},
 	})
 	if err != nil {
 		return err
@@ -147,6 +196,9 @@ func (d *hookReplay) Handle(ctx context.Context, env *shadow.Env, entry shadow.T
 		return false, err
 	}
 	if err := d.init(env); err != nil {
+		return false, err
+	}
+	if err := d.writeTranscripts(); err != nil {
 		return false, err
 	}
 	body, err := hookrecv.DecodeHookBody(string(h.ReqBody))
@@ -219,13 +271,9 @@ func (d *hookReplay) receive(ctx context.Context, path string, body hookrecv.Hoo
 	return `{"stored":false}`, nil
 }
 
-func shadowDB(t *testing.T, rows, path string) {
+func shadowDB(t *testing.T, seed, path string) {
 	t.Helper()
-	seed, err := os.ReadFile(rows)
-	if err != nil {
-		t.Fatal(err)
-	}
-	live, _ := testdb.Fresh(t, "PRAGMA foreign_keys=OFF;\n"+string(seed))
+	live, _ := testdb.Fresh(t, "PRAGMA foreign_keys=OFF;\n"+seed)
 	src, err := sql.Open("sqlite", "file:"+db.Path(live)+"?mode=ro")
 	if err != nil {
 		t.Fatal(err)
@@ -236,29 +284,72 @@ func shadowDB(t *testing.T, rows, path string) {
 	}
 }
 
-func hookBundle(t *testing.T, fixture string) (bundle, live string) {
+type transcriptStep struct {
+	BeforeHook int    `json:"before_hook"`
+	Path       string `json:"path"`
+	Line       string `json:"line"`
+}
+
+func fixtureText(t *testing.T, fixture, name, root string) string {
 	t.Helper()
-	dir := t.TempDir()
-	boot := filepath.Join(dir, shadow.BootDirPrefix+"hooks")
+	raw, err := os.ReadFile(filepath.Join(fixture, name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return strings.ReplaceAll(string(raw), shadowRootToken, root)
+}
+
+func hookBundle(t *testing.T, fixture string) (bundle, live string, d *hookReplay) {
+	t.Helper()
+	root := t.TempDir()
+	for _, dir := range transcriptRoots {
+		if err := os.MkdirAll(filepath.Join(root, dir), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	boot := filepath.Join(t.TempDir(), shadow.BootDirPrefix+"hooks")
 	live = t.TempDir()
 	if err := os.MkdirAll(boot, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	shadowDB(t, filepath.Join(fixture, "init.sql"), filepath.Join(boot, shadow.InitDBFile))
-	shadowDB(t, filepath.Join(fixture, "expected.sql"), filepath.Join(boot, shadow.FinalDBFile))
-	shadowDB(t, filepath.Join(fixture, "init.sql"), db.Path(live))
-	trace, err := os.ReadFile(filepath.Join(fixture, "trace.jsonl"))
-	if err != nil {
+	initRows := fixtureText(t, fixture, "init.sql", root)
+	shadowDB(t, initRows, filepath.Join(boot, shadow.InitDBFile))
+	shadowDB(t, fixtureText(t, fixture, "expected.sql", root), filepath.Join(boot, shadow.FinalDBFile))
+	shadowDB(t, initRows, db.Path(live))
+	if err := os.WriteFile(filepath.Join(boot, shadow.TraceFile), []byte(fixtureText(t, fixture, "trace.jsonl", root)), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(boot, shadow.TraceFile), trace, 0o600); err != nil {
-		t.Fatal(err)
+	d = &hookReplay{root: root}
+	for _, line := range strings.Split(strings.TrimSpace(fixtureText(t, fixture, "transcripts.jsonl", root)), "\n") {
+		var step transcriptStep
+		if err := json.Unmarshal([]byte(line), &step); err != nil {
+			t.Fatal(err)
+		}
+		d.steps = append(d.steps, step)
 	}
-	return boot, live
+	return boot, live, d
+}
+
+func (d *hookReplay) writeTranscripts() error {
+	for _, step := range d.steps {
+		if step.BeforeHook != d.seen {
+			continue
+		}
+		f, err := os.OpenFile(filepath.Join(d.root, step.Path), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+		if err != nil {
+			return err
+		}
+		_, err = f.WriteString(step.Line + "\n")
+		if err := errors.Join(err, f.Close()); err != nil {
+			return err
+		}
+	}
+	d.seen++
+	return nil
 }
 
 var attributedHookDiffs = map[string]int{
-	"ws/bot_status/missing_event":    31,
+	"ws/bot_status/missing_event":    30,
 	"ws/turn_progress/missing_event": 4,
 	"db/quota_cache/missing_row/":    1,
 }
@@ -286,8 +377,7 @@ func residualDiffs(rep shadow.Report) map[string]int {
 
 func replayHooks(t *testing.T, fixture string) (shadow.Report, *hookReplay) {
 	t.Helper()
-	bundle, live := hookBundle(t, fixture)
-	d := &hookReplay{}
+	bundle, live, d := hookBundle(t, fixture)
 	rep, err := shadow.Run(db.WithWriteTxBudget(context.Background(), 30*time.Second), shadow.RunOptions{
 		BundleDir: bundle, LiveDataDir: live, Driver: d, Gate1Threshold: 0.05,
 		MaskActualDB: &noMask, IgnoreDBTables: bootOnlyTables, IgnoreDBColumns: sqlClockColumns,
@@ -309,8 +399,8 @@ func replayHooks(t *testing.T, fixture string) (shadow.Report, *hookReplay) {
 
 func TestShadowReplayOfRecordedHooks(t *testing.T) {
 	rep, d := replayHooks(t, filepath.Join("testdata", "shadow", "hooks"))
-	if d.hooks != 31 || rep.HTTP.TotalCompared != 33 || rep.HTTP.Diff != 0 {
-		t.Fatalf("replayed %d hooks, http compared=%d diff=%d; want 31 hooks over 33 requests with no http diff", d.hooks, rep.HTTP.TotalCompared, rep.HTTP.Diff)
+	if d.hooks != 33 || rep.HTTP.TotalCompared != 35 || rep.HTTP.Diff != 0 {
+		t.Fatalf("replayed %d hooks, http compared=%d diff=%d; want 33 hooks over 35 requests with no http diff", d.hooks, rep.HTTP.TotalCompared, rep.HTTP.Diff)
 	}
 	got := residualDiffs(rep)
 	attributed := 0
