@@ -1826,7 +1826,16 @@ SQL 守門：`TestTheInboxQueueSQLMatchesTheRustSourceVerbatim`。
 | `config_undo::a_rollback_still_runs_when_no_new_duplicate_appears` | `TestRollbackStillRunsWhenNoNewDuplicateAppears` | 已移植（通用樹版） |
 | `config_undo::undo_on_disk`（`ConfigStore::undo_at`） | `TestUndoRestoresTheFileByteIdentical`、`TestUndoKeepsAConcurrentEditToAnotherOwnedKey`、`TestUndoRefusesWhenTheSameFieldWasEditedConcurrently`、`TestChangeReportsBaseAndWrittenText` | 已移植（`Store.Change`／`Store.Undo`，見下方段八）；首次寫入（檔案原本不存在）的撤銷不可達，Go 仍拒寫不存在的檔 |
 | `am-config::projected_path` | `TestProjectedPathCanonicalizesOnlyLocalExistingPaths` | 已移植（本機 symlink、缺檔回原文、遠端原文） |
-| `ConfigChangeHooks::validate_projection`（daemon `projection::app_ports_p2`） | `TestValidateProjectionBlocksTheWrite` | hook 介面已移植（`Hooks.ValidateProjection`，預設 no-op）；真正的投影驗證需要 Go 擁有 projects 與 DB，歸投影地基單 |
+| `ConfigChangeHooks::validate_projection`（daemon `projection::app_ports_p2`） | `TestValidateProjectionBlocksTheWrite`、`TestTheStoreCallsTheInjectedHooksInOrder` | 已移植：`configcheck.Hooks.ValidateProjection`＝`configcheck.Validate`（見下方段九） |
+| `app_ports_p2::the_store_calls_the_injected_hooks_in_order_and_a_refusing_hook_blocks_the_write` | `TestTheStoreCallsTheInjectedHooksInOrder`、`TestValidateProjectionBlocksTheWrite` | 已移植 |
+| `ConfigStore::update_guarded_at` 的 `guard` | `TestAGuardRunsAfterValidationAndBlocksTheWrite` | 已移植（`Store.ChangeGuarded`） |
+| `projection::hand_edited_hosts_are_validated_like_the_api_validates_them` | `configcheck.TestHandEditedHostsAreValidatedLikeTheAPIValidatesThem` | 已移植 |
+| `projection::duplicate_ids_and_names_are_refused_before_they_merge_into_one_row` | `configcheck.TestDuplicateIDsAndNamesAreRefusedBeforeTheyMergeIntoOneRow` | 已移植 |
+| `projection::rejects_invalid_project_and_bot_ids` | `configcheck.TestRejectsInvalidProjectAndBotIDs` | 已移植（只驗純函式；Rust 版經 `project_config` 與 DB） |
+| `projection::projection_rejects_reserved_env_and_nul_args_from_hand_edited_config` | `configcheck.TestProjectionRejectsReservedEnvAndNULArgsFromHandEditedConfig` | 已移植 |
+| `app_ports_p2::a_zero_ssh_port_is_refused_before_it_can_be_written` | `configcheck.TestAZeroSSHPortIsRefusedBeforeItCanBeWritten`、`TestHandEditedFileKeepsExplicitBlankSessionAndZeroPort` | 已移植 |
+| `projection::an_identity_name_is_resolved_on_the_bots_own_host` | `configcheck.TestAnIdentityNameIsResolvedOnTheBotsOwnHost` | 已移植（只驗純函式） |
+| `projection::a_host_named_local_refuses_to_project_instead_of_hijacking_the_local_host`、`a_hand_edited_option_looking_ssh_target_refuses_to_project` | `configcheck.TestAHandEditedInvalidHostRefusesEveryWriteAndLeavesTheFile` | 部分：驗證層與「檔案不動」已移植；開機投影（`project_config_at_startup`）歸投影接線單 |
 | `ConfigChangeHooks::audit_*`（daemon `config_audit`） | `TestHooksAuditExternalChangeAndWrite` | 已移植 `AuditExternalChange`、`AuditWrite`；`AuditReloadUnchanged` 未移植（Go 不追蹤 mtime）；稽核的 log 內容由注入端決定 |
 - **接線約束**：寫檔前必須先以（合併後的樹、`latest`、`before`）呼叫 `undoEnsureNoNewDuplicates`，順序對齊 Rust `ensure_no_new_duplicates`；先寫檔再檢查會留下已造成重複的設定。
 - **路徑展開**：`ProjectedPath` 只展開 `~`、`~/`（同 Rust `canonical_path`）；`$HOME/…`、`${HOME}/…` 原樣送去 canonicalize，解不開就回原字串。
@@ -1926,33 +1935,6 @@ Rust `daemon/src/lifecycle_tests/hookrecv/` 共 80 條：已轉譯 62、近似 7
 - 儲存層以 `CompletionStore` 介面注入（`DBCompletionStore` 為正式實作），測試用腳本化假實作注入 Retryable／Ambiguous／probe 序列。
 - 最終文字通道必須由 runner 任務關閉或送出，owner 才不會卡住；這個約束留給 spawn 主體段落。
 
-- **5a 已知差異**（P3-5a 段五，#2473）：
-  - inline 寫法的 `hosts = [...]` 陣列改寫成 `[[hosts]]` 時，元素內未知鍵會丟失（Rust 同）。
-  - inline 的 identity `env` 保守拒寫（`ErrUnportedRewrite`），不嘗試改寫。
-  - 缺 `herdr_session` 且沒有 `[server]` 的 hosts 檔不能編輯，直接拒寫（安全拒寫；補 `[server]` 後即可）。
-  - CRLF 檔的新增行一律用 LF。
-  - `sameLocation` 大小寫比對用 `strings.EqualFold`，偏保守（可能把僅大小寫不同的路徑視為同一個而拒開）。
-
-### 回滾與投影：Rust 測試對照（P3-5a 段六，#2473）
-
-- **undo**（`internal/config/undo.go`）：移植 `crates/am-config/src/config_undo.rs` 的通用 TOML 樹回滾，對象為 `projects`、`projects[N].bots`、`hosts`、`identities`、`build.remote.hosts`；依列鍵（id／name／host＋path／host＋user）對齊，衝突報錯指出列或欄位。
-- **重複唯一鍵檢查**：Rust 在型別化 `ConfigFile` 上做；Go 的 `Config` 尚未擁有 `projects`／`bots`，改在通用樹上做。`projects` 列缺 `host` 時視為 `local`（Rust 欄位有預設，此處為推定，待 Go 擁有 projects 時對齊）。
-- **投影路徑**（`projection.go`）：`ProjectedPath` 對齊 `am-config` 的 `projected_path`：本機取真實路徑、解不開照原文，遠端照原文。
-
-| Rust 測試／函式 | Go 測試 | 狀態 |
-|---|---|---|
-| `config_undo::restores_added_deleted_and_modified_rows_by_key` | `TestUndoRestoresAddedDeletedAndModifiedRowsByKey` | 已移植 |
-| `config_undo::conflicts_with_overlapping_changes_name_the_affected_row_or_field` | `TestUndoConflictsNameTheAffectedRowOrField` | 已移植 |
-| `config_undo::restoring_a_deleted_bot_conflicts_when_its_name_has_been_reused` | `TestUndoRestoringDeletedBotConflictsWhenItsNameWasReused` | 已移植 |
-| `config_undo::a_rollback_never_creates_a_duplicate_unique_key` | `TestRollbackNeverCreatesADuplicateUniqueKey` | 部分：只比對純函式的錯誤；Rust 版另斷言「檔案維持現狀」，Go 尚無磁碟回滾 |
-| `config_undo::a_rollback_still_runs_when_no_new_duplicate_appears` | `TestRollbackStillRunsWhenNoNewDuplicateAppears` | 已移植（通用樹版） |
-| `config_undo::undo_on_disk`（`ConfigStore::undo_at`） | — | 未移植：Go `Store` 尚無 `undo_at`，歸寫入後續單 |
-| `am-config::projected_path` | `TestProjectedPathCanonicalizesOnlyLocalExistingPaths` | 已移植（本機 symlink、缺檔回原文、遠端原文） |
-| `ConfigChangeHooks::validate_projection`（daemon `projection::app_ports_p2`） | — | 未移植：投影驗證與稽核 hook 需要 Go 擁有 projects 與 DB，歸投影地基單 |
-| `ConfigChangeHooks::audit_*`（daemon `config_audit`） | — | 未移植：同上 |
-- **接線約束**：寫檔前必須先以（合併後的樹、`latest`、`before`）呼叫 `undoEnsureNoNewDuplicates`，順序對齊 Rust `ensure_no_new_duplicates`；先寫檔再檢查會留下已造成重複的設定。
-- **路徑展開**：`ProjectedPath` 只展開 `~`、`~/`（同 Rust `canonical_path`）；`$HOME/…`、`${HOME}/…` 原樣送去 canonicalize，解不開就回原字串。
-
 ### AnthropicProvider 與報價（P3-4e 續段）
 
 | Rust | Go |
@@ -2045,3 +2027,11 @@ redactguard：含檔案內容或檔名的型別（`RFSFrame`、`PrivateFile`、`
   - 無 `AuditReloadUnchanged`（不追蹤 mtime）。
   - 首次寫入的撤銷不可達：Go 拒寫不存在的 config.toml（`renderOwned`）。
   - 撤銷後的檔案 `Base` 為 nil 而磁碟又不符時回 `ErrChangedAfterCreate`。
+
+### 投影驗證（P3-5a 段九，#2473c，`internal/configcheck`）
+
+- `Config` 新增唯讀 `Projects`（`ProjectCfg`／`BotCfg` 只含驗證與稽核要用的欄位）與 `Build`（`lease_ttl_secs`、`remote.ssh_port`）。兩者都不在擁有範圍內：編輯改到它們一律 `ErrUnportedRewrite`，寫檔時原文保留。`mode`／`host` 用指標區分「沒寫」（Rust 預設 `parent_child`／`local`）與「寫了空字串」。
+- `[[hosts]]` 明寫 `ssh_port = 0` 或 `herdr_session = ""` 時不再被換成預設值（對齊 Rust serde：只有缺鍵才補預設），交給驗證拒絕。
+- `configcheck.Validate` 逐條對齊 `daemon/src/projection.rs` 的 `check`（訊息字串相同，錯誤型別 `*Invalid`，`Error()` 帶「（config.toml 未變更）」，對應 Rust `ConfigInvalid`）；env／args 錯誤照 Rust `{e:?}` 包成 `Bad("…")`。bot 引用的身份以 `tools.MergeIdentities(…, 專案主機, shell 未知)` 解析，與 Rust `merge_identities(…, None)` 相同。
+- `Store.ChangeGuarded`＝`update_guarded_at`：`guard` 在 `ValidateProjection` 之後、寫檔之前；撤銷路徑不跑兩者。
+- 已知差異：`daemon_url` 用 Go `net/url` 判斷（Rust 為 WHATWG `url`）。實際會寫的 `http(s)://主機[:埠][/]` 兩邊一致；`http:host`（缺斜線）、埠號超過 65535 這類 WHATWG 會正規化或拒絕的寫法，Go 分別拒絕／接受。

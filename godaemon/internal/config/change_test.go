@@ -151,3 +151,106 @@ func mustRead(t *testing.T, path string) []byte {
 	}
 	return raw
 }
+
+type orderHooks struct{ calls []string }
+
+func (h *orderHooks) ValidateProjection(config.Config) error {
+	h.calls = append(h.calls, "validate")
+	return nil
+}
+
+func (h *orderHooks) AuditExternalChange(string, config.Config, config.Config) {
+	h.calls = append(h.calls, "external")
+}
+
+func (h *orderHooks) AuditWrite(string, config.Config, config.Config) {
+	h.calls = append(h.calls, "write")
+}
+
+func TestTheStoreCallsTheInjectedHooksInOrder(t *testing.T) {
+	path := scratch(t, seedText)
+	s := openStore(t, path)
+	h := &orderHooks{}
+	s.SetHooks(h)
+	if err := s.Update(context.Background(), setHerdr("changed")); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(h.calls, ",") != "validate,write" {
+		t.Fatalf("calls=%v", h.calls)
+	}
+}
+
+func TestAGuardRunsAfterValidationAndBlocksTheWrite(t *testing.T) {
+	path := scratch(t, seedText)
+	s := openStore(t, path)
+	h := &orderHooks{}
+	s.SetHooks(h)
+	refused := errors.New("bulk delete")
+	_, err := s.ChangeGuarded(context.Background(), setHerdr("changed"), func(next config.Config) error {
+		h.calls = append(h.calls, "guard:"+next.Server.HerdrSession)
+		return refused
+	})
+	if !errors.Is(err, refused) {
+		t.Fatalf("err=%v", err)
+	}
+	if strings.Join(h.calls, ",") != "validate,guard:changed" {
+		t.Fatalf("calls=%v", h.calls)
+	}
+	if string(mustRead(t, path)) != seedText {
+		t.Fatal("guard refusal still wrote the file")
+	}
+}
+
+func TestUndoRestoreAuditsTheWrittenConfigAsOld(t *testing.T) {
+	path := scratch(t, seedText)
+	s := openStore(t, path)
+	var got []string
+	s.SetHooks(auditFunc(func(old, next config.Config) { got = append(got, old.Server.HerdrSession+">"+next.Server.HerdrSession) }))
+	c, err := s.Change(context.Background(), setHerdr("shadow"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Undo(context.Background(), c); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(got, ",") != "agents-manager>shadow,shadow>agents-manager" {
+		t.Fatalf("audits=%v", got)
+	}
+}
+
+type auditFunc func(old, next config.Config)
+
+func (auditFunc) ValidateProjection(config.Config) error                   { return nil }
+func (auditFunc) AuditExternalChange(string, config.Config, config.Config) {}
+func (f auditFunc) AuditWrite(_ string, old, next config.Config)           { f(old, next) }
+
+const projectsText = "[server]\nlisten = '127.0.0.1:9'\n\n[[projects]]\nid = 'p1'\npath = '/tmp'\nlabel = 'demo'\nfuture = 1\n\n[[projects.bots]]\nid = 'b1'\nname = 'worker'\nkind = 'claude'\nmodel = 'opus'\n"
+
+func TestAnEditCannotTouchProjectsAndUndoKeepsThemByteIdentical(t *testing.T) {
+	path := scratch(t, projectsText)
+	s := openStore(t, path)
+	if err := s.Update(context.Background(), func(c *config.Config) error {
+		c.Projects[0].Label = "renamed"
+		return nil
+	}); !errors.Is(err, config.ErrUnportedRewrite) {
+		t.Fatalf("projects edit: %v", err)
+	}
+	c, err := s.Change(context.Background(), setHerdr("shadow"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(c.Written), "model = 'opus'") || !strings.Contains(string(c.Written), "future = 1") {
+		t.Fatalf("projects not preserved:\n%s", c.Written)
+	}
+	edited := strings.Replace(string(c.Written), "127.0.0.1:9", "127.0.0.1:10", 1)
+	if err := os.WriteFile(path, []byte(edited), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Undo(context.Background(), c); err != nil {
+		t.Fatal(err)
+	}
+	want := strings.Replace(projectsText, "listen = '127.0.0.1:9'\n", "listen = '127.0.0.1:10'\nherdr_session = \"agents-manager\"\n", 1)
+	if got := string(mustRead(t, path)); got != want {
+		t.Fatalf("got:\n%s\nwant:\n%s", got, want)
+	}
+}
