@@ -225,6 +225,9 @@ func TestRunIfCurrentHoldsTheGateWhileTheCallbackReadsTheManager(t *testing.T) {
 		ran, err := m.RunIfCurrent(context.Background(), f, func(ctx context.Context) error {
 			close(inside)
 			<-release
+			if !ports.HoldsFence(ctx, f) || ports.HoldsFence(context.Background(), f) {
+				return errors.New("the callback context must carry the held fence")
+			}
 			if seen, err := m.CurrentFence(ctx, "box"); err != nil || seen == nil || !seen.SameAuthority(f) {
 				return errors.New("authority changed inside the callback")
 			}
