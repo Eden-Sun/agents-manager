@@ -11,6 +11,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/appstate"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/herdr"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/observed"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 )
 
@@ -135,10 +136,12 @@ func newStatusEnv(t *testing.T, pane string) *statusEnv {
 	bg := appstate.NewBackground()
 	t.Cleanup(bg.Stop)
 	sp, err := NewStatusPath(StatusDeps{
-		Registry: reg,
-		Store:    store,
-		Sessions: &fakeSessions{client: client, hasClient: true, session: "s"},
-		Tasks:    bg,
+		Registry:    reg,
+		Store:       store,
+		Sessions:    &fakeSessions{client: client, hasClient: true, session: "s"},
+		Tasks:       bg,
+		Receipt:     &fakeReceipt{},
+		DangerousRm: fakeDangerousRm{},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -146,6 +149,19 @@ func newStatusEnv(t *testing.T, pane string) *statusEnv {
 	sp.replays = []time.Duration{time.Millisecond, 2 * time.Millisecond}
 	return &statusEnv{t: t, store: store, client: client, reg: reg, sp: sp, bg: bg, key: PaneKey{Host: LocalHost, Session: "s", Pane: pane}}
 }
+
+type fakeReceipt struct {
+	report observed.Report
+	err    error
+}
+
+func (f *fakeReceipt) ClaudeWorkingReport(context.Context, db.Run) (observed.Report, error) {
+	return f.report, f.err
+}
+
+type fakeDangerousRm struct{}
+
+func (fakeDangerousRm) OnHerdrStatus(string) {}
 
 func statusEvent(pane, status string) herdr.Event {
 	raw, _ := json.Marshal(map[string]any{"pane_id": pane, "agent": "claude", "agent_status": status})
@@ -383,6 +399,45 @@ func TestAStatusEventForAPaneWithNoRunDropsItsRegistration(t *testing.T) {
 	e.handle(statusEvent("pane-no-run", "idle"))
 	if e.pending() {
 		t.Fatal("a pane with no run has nothing to repair")
+	}
+}
+
+func TestAClaudeWorkingReportThatFailsIsRepairedNotWrittenAsWorking(t *testing.T) {
+	e := newStatusEnv(t, "p1")
+	e.store.addRun("r1", "b1", "p1", "running", "idle")
+	e.sp.d.Receipt = &fakeReceipt{err: errors.New("database is locked")}
+	e.handle(statusEvent("p1", "working"))
+	if got := e.store.status("r1"); got != "idle" || e.store.writesTried != 0 {
+		t.Fatalf("a failed receipt read wrote %q (%d writes); want no write", got, e.store.writesTried)
+	}
+	if !e.pending() {
+		t.Fatal("a failed receipt read must register the pane for repair")
+	}
+}
+
+func TestAClaudeWorkingReportWithoutAReceiptSourceIsRepairedNotWrittenAsWorking(t *testing.T) {
+	e := newStatusEnv(t, "p1")
+	e.store.addRun("r1", "b1", "p1", "running", "idle")
+	e.sp.d.Receipt = nil
+	e.handle(statusEvent("p1", "working"))
+	if got := e.store.status("r1"); got != "idle" || e.store.writesTried != 0 {
+		t.Fatalf("a missing receipt source wrote %q (%d writes); want no write", got, e.store.writesTried)
+	}
+	if !e.pending() {
+		t.Fatal("a missing receipt source must register the pane for repair")
+	}
+}
+
+func TestAStatusEventWithoutTheDangerousRmGuardIsRepairedNotWritten(t *testing.T) {
+	e := newStatusEnv(t, "p1")
+	e.store.addRun("r1", "b1", "p1", "running", "working")
+	e.sp.d.DangerousRm = nil
+	e.handle(statusEvent("p1", "idle"))
+	if got := e.store.status("r1"); got != "working" || e.store.writesTried != 0 {
+		t.Fatalf("a missing dangerous-rm guard wrote %q (%d writes); want no write", got, e.store.writesTried)
+	}
+	if !e.pending() {
+		t.Fatal("a missing dangerous-rm guard must register the pane for repair")
 	}
 }
 

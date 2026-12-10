@@ -131,6 +131,13 @@ func (s *StatusPath) try(ctx context.Context, host, session string, ev herdr.Eve
 		return
 	}
 
+	if s.d.DangerousRm == nil {
+		s.markRepair(key, &run.ID)
+		release()
+		s.replayLater(ctx, host, session, ev, key, seq, attempt)
+		return
+	}
+
 	if status == "working" && (!agentIsString || agent == "claude") {
 		switch s.claudeReport(ctx, run) {
 		case observed.ReportIdle:
@@ -149,9 +156,7 @@ func (s *StatusPath) try(ctx context.Context, host, session string, ev herdr.Eve
 		}
 	}
 
-	if s.d.DangerousRm != nil {
-		s.d.DangerousRm.OnHerdrStatus(run.ID)
-	}
+	s.d.DangerousRm.OnHerdrStatus(run.ID)
 	prev := run.AgentStatus
 	if s.d.Observers != nil {
 		s.d.Observers.ObserveAgentStatus(run.ID, status)
@@ -176,12 +181,12 @@ func (s *StatusPath) try(ctx context.Context, host, session string, ev herdr.Eve
 
 func (s *StatusPath) claudeReport(ctx context.Context, run db.Run) observed.Report {
 	if s.d.Receipt == nil {
-		return observed.NoReceipt
+		return observed.ReportUnknown
 	}
 	report, err := s.d.Receipt.ClaudeWorkingReport(ctx, run)
 	if err != nil {
-		slog.Debug("claude working report failed; treating as no receipt", "run", run.ID, "error", err)
-		return observed.NoReceipt
+		slog.Warn("claude working report failed; treating as unknown and replaying", "run", run.ID, "error", err)
+		return observed.ReportUnknown
 	}
 	return report
 }
