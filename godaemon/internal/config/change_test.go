@@ -18,9 +18,11 @@ type recordHooks struct {
 
 func (h *recordHooks) ValidateProjection(config.Config) error { return h.validateErr }
 
-func (h *recordHooks) AuditExternalChange(string, config.Config, config.Config) { h.external++ }
+func (h *recordHooks) AuditExternalChange(context.Context, string, config.Config, config.Config) {
+	h.external++
+}
 
-func (h *recordHooks) AuditWrite(path string, old, next config.Config) {
+func (h *recordHooks) AuditWrite(_ context.Context, path string, old, next config.Config) {
 	h.writes = append(h.writes, path)
 }
 
@@ -159,11 +161,11 @@ func (h *orderHooks) ValidateProjection(config.Config) error {
 	return nil
 }
 
-func (h *orderHooks) AuditExternalChange(string, config.Config, config.Config) {
+func (h *orderHooks) AuditExternalChange(context.Context, string, config.Config, config.Config) {
 	h.calls = append(h.calls, "external")
 }
 
-func (h *orderHooks) AuditWrite(string, config.Config, config.Config) {
+func (h *orderHooks) AuditWrite(context.Context, string, config.Config, config.Config) {
 	h.calls = append(h.calls, "write")
 }
 
@@ -220,9 +222,11 @@ func TestUndoRestoreAuditsTheWrittenConfigAsOld(t *testing.T) {
 
 type auditFunc func(old, next config.Config)
 
-func (auditFunc) ValidateProjection(config.Config) error                   { return nil }
-func (auditFunc) AuditExternalChange(string, config.Config, config.Config) {}
-func (f auditFunc) AuditWrite(_ string, old, next config.Config)           { f(old, next) }
+func (auditFunc) ValidateProjection(config.Config) error                                    { return nil }
+func (auditFunc) AuditExternalChange(context.Context, string, config.Config, config.Config) {}
+func (f auditFunc) AuditWrite(_ context.Context, _ string, old, next config.Config) {
+	f(old, next)
+}
 
 const projectsText = "[server]\nlisten = '127.0.0.1:9'\n\n[[projects]]\nid = 'p1'\npath = '/tmp'\nlabel = 'demo'\nfuture = 1\n\n[[projects.bots]]\nid = 'b1'\nname = 'worker'\nkind = 'claude'\nmodel = 'opus'\n"
 
