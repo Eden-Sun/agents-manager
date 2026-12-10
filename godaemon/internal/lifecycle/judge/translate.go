@@ -36,9 +36,6 @@ func TranslateRequestBody(model, source, translation string) map[string]any {
 }
 
 func (s *Service) EvaluateTranslateFidelity(ctx context.Context, cfg Config, messageID, source, translation string) *float64 {
-	if !cfg.Enabled {
-		return nil
-	}
 	botID, projectID, label, kind := "", "*", "", "claude"
 	_ = s.store.Read(func(q db.CoreConn) error {
 		var b, p, k string
@@ -53,9 +50,6 @@ func (s *Service) EvaluateTranslateFidelity(ctx context.Context, cfg Config, mes
 		}
 		return rows.Err()
 	})
-	if Gate(cfg, projectID, label, 0) != SkipNone {
-		return nil
-	}
 	maskedSource := truncate(Mask(source), translateChars)
 	maskedTranslation := truncate(Mask(translation), translateChars)
 	slot, err := s.reserve(ctx, cfg, Sample{BotID: botID, RunID: messageID, ProjectID: projectID, Kind: kind}, label, truncate(maskedTranslation, translateMatchedChars), false, TranslateFidelityVerdict)

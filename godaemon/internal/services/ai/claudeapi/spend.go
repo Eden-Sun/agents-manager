@@ -113,22 +113,13 @@ func spendProvider(l string) string {
 }
 
 func spendLine(l string) (rstime.Time, int64, bool) {
-	m, ok := spendObject(l)
-	if !ok {
-		return rstime.Time{}, 0, false
-	}
-	raw, ok := m["at"].(string)
-	if !ok {
-		return rstime.Time{}, 0, false
-	}
+	m, _ := spendObject(l)
+	raw, _ := m["at"].(string)
 	at, ok := rstime.ParseRFC3339(raw)
 	if !ok {
 		return rstime.Time{}, 0, false
 	}
-	n, ok := m["microusd"].(json.Number)
-	if !ok {
-		return rstime.Time{}, 0, false
-	}
+	n, _ := m["microusd"].(json.Number)
 	micro, err := n.Int64()
 	if err != nil {
 		return rstime.Time{}, 0, false

@@ -38,8 +38,5 @@ func (c Client) OneShotWithUsage(ctx context.Context, r OneShotRequest) (core.Re
 		failedUsage: &failed,
 	}
 	response, err := c.bounded(ctx, u, w, func(core.StreamProgress) {})
-	if err == nil {
-		failed = nil
-	}
 	return response, failed, err
 }

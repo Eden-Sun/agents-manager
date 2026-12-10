@@ -311,7 +311,7 @@ func TestRecordedBooksTheCallersClassificationAndOnlySpendsOnSuccess(t *testing.
 	req := Request{Model: "claude-haiku-5-5"}
 	good := &fakeMessages{t: t, steps: []step{
 		{out: Outcome{Text: "x", StopReason: "end_turn", Usage: usage(1_000_000, 0)}},
-		{out: Outcome{Text: "x", StopReason: "max_tokens", Usage: usage(1_000_000, 0)}},
+		{out: Outcome{Text: "x", StopReason: "max_tokens", Usage: usage(2_000_000, 0)}},
 		{err: &Error{Kind: KindServer, Status: 500}, failed: usage(9, 0)},
 	}}
 	classify := func(o Outcome) Kind {
@@ -324,7 +324,7 @@ func TestRecordedBooksTheCallersClassificationAndOnlySpendsOnSuccess(t *testing.
 		api.Recorded(bg, good, req, "changelog_translate", classify)
 	}
 	totals := api.Ledger.Snapshot(10)["totals"].(map[string]any)
-	if totals["ok"] != uint64(1) || totals["errors"] != uint64(2) || totals["input_tokens"] != uint64(2_000_009) {
+	if totals["ok"] != uint64(1) || totals["errors"] != uint64(2) || totals["input_tokens"] != uint64(3_000_009) {
 		t.Fatal(totals)
 	}
 	since, _ := rstime.ParseRFC3339("2000-01-01T00:00:00Z")
