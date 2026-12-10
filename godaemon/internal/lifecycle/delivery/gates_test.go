@@ -110,6 +110,7 @@ func TestAgyShortcutsHelpOrSurveyBeforeTypingIsDismissedNotTypedInto(t *testing.
 	r.lp.onKey = closesOn("0")
 	eq(t, r.typeText(t, "hello there", typed(ProofEchoRow)).Ready, true, "survey skipped, then typed")
 	eq(t, strings.Join(r.lp.texts, ""), "hello there", "typed")
+	eq(t, strings.Join(r.lp.keys, ","), "0", "no backspace without a stray zero")
 
 	r, _ = agyRig(t)
 	r.lp.overlay = agySurvey

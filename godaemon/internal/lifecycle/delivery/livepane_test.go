@@ -19,6 +19,10 @@ import (
 const liveRule = "─────────────────────────────────────────────"
 
 type livePane struct {
+	ops          int
+	failAt       int
+	failed       string
+	wrote        bool
 	kind         string
 	transcript   []string
 	composer     []string
@@ -174,7 +178,25 @@ func (lp *livePane) submit() {
 	}
 }
 
+func (lp *livePane) fault(name string) error {
+	lp.ops++
+	if lp.failAt > 0 && lp.ops == lp.failAt {
+		lp.failed = name
+		if name != "pane.read" && name != "sleep" {
+			lp.wrote = true
+		}
+		return errors.New(name + " failed")
+	}
+	if lp.failed == "" && name != "pane.read" && name != "sleep" {
+		lp.wrote = true
+	}
+	return nil
+}
+
 func (lp *livePane) ReadStyled(context.Context, string, string, uint32) (string, error) {
+	if err := lp.fault("pane.read"); err != nil {
+		return lp.render(), err
+	}
 	lp.reads++
 	n := lp.reads
 	if lp.readFail != nil && lp.readFail(n) {
@@ -195,6 +217,9 @@ func (lp *livePane) PaneSize(context.Context, string) (uint32, bool, error) {
 func (lp *livePane) AgentSessionBound(context.Context, string) bool { return lp.bound }
 
 func (lp *livePane) SendText(_ context.Context, _, text string) error {
+	if err := lp.fault("pane.send_text"); err != nil {
+		return err
+	}
 	for _, piece := range herdr.SplitPaste(text, 1000) {
 		lp.calls = append(lp.calls, "pane.send_text")
 		lp.texts = append(lp.texts, piece)
@@ -225,6 +250,9 @@ func (lp *livePane) SendText(_ context.Context, _, text string) error {
 func isRuneStart(b byte) bool { return b&0xC0 != 0x80 }
 
 func (lp *livePane) SendKeys(_ context.Context, _ string, keys []string) error {
+	if err := lp.fault("pane.send_keys"); err != nil {
+		return err
+	}
 	lp.calls = append(lp.calls, "pane.send_keys")
 	prev := ""
 	for _, k := range keys {
@@ -257,6 +285,9 @@ func (lp *livePane) WaitForOutput(_ context.Context, _, _ string, lines uint32, 
 func (lp *livePane) ViewportRows(context.Context, string) (*uint32, error) { return lp.rows, nil }
 
 func (lp *livePane) Prompt(_ context.Context, _, text string, _ time.Duration) error {
+	if err := lp.fault("agent.prompt"); err != nil {
+		return err
+	}
 	lp.calls = append(lp.calls, "agent.prompt")
 	lp.prompts = append(lp.prompts, text)
 	return nil
