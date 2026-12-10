@@ -268,3 +268,19 @@ func TestScopeMatrixGETTableAgreesWithRust(t *testing.T) {
 		t.Fatalf("fixture GET rows: want 318, got %d", total)
 	}
 }
+
+func TestABlankOrNonASCIIBotHeaderNeverResolvesAsTheUser(t *testing.T) {
+	rv := newResolver(t)
+	for _, raw := range []string{"", "   ", "\xffbot-a", "bot-a\x01", "機器人"} {
+		for name, h := range map[string]map[string]string{
+			"id only":       {"X-AM-Bot-Id": raw},
+			"id with token": {"X-AM-Bot-Id": raw, "X-AM-Bot-Token": botToken},
+			"id with ui":    {"X-AM-Bot-Id": raw, "X-AM-Token": uiToken},
+			"token with ui": {"X-AM-Bot-Token": raw, "X-AM-Token": uiToken},
+		} {
+			if rec := call(rv, "GET", "/api/state", h); rec.Code != http.StatusUnauthorized {
+				t.Errorf("%s with header %q: want 401, got %d", name, raw, rec.Code)
+			}
+		}
+	}
+}
