@@ -100,3 +100,18 @@ daemon/src/runners/reconcile.rs	(新增)	TestAZeroOrIncompleteRunnerFailsClosed	
 daemon/src/runners/reconcile.rs	(新增)	TestCloseJoinsPendingPasses	背景 pass 可取消可 join
 daemon/src/runners/reconcile.rs	(新增)	TestReconcileRunnerMatchesTheRustSourcesVerbatim	SQL／常數逐字守門
 -	(新增)	TestEveryExportedTypeKeepsTheSentinelOutOfEverySurface	redactguard
+daemon/src/runners/panes.rs	a_close_that_herdr_refuses_keeps_the_row_and_reports_the_failure	TestACloseThatHerdrRefusesKeepsTheRowAndReportsTheFailure	Fault::Refuse 改用 portstest EnqueueErr(pane.close)
+daemon/src/runners/panes.rs	focus_asks_herdr_for_exactly_that_pane	TestFocusAsksHerdrForExactlyThatPane	
+daemon/src/runners/panes.rs	focusing_a_pane_herdr_does_not_know_is_an_upstream_error	TestFocusingAPaneHerdrDoesNotKnowIsAnUpstreamError	portstest 假 herdr 不驗 pane 存在，以 EnqueueErr 帶 pane_not_found
+daemon/src/runners/panes.rs	(新增)	TestAServicePaneNeedsConfirmationAndAnUnverifiedOneToo	service_pane 409、unverified
+daemon/src/runners/panes.rs	(新增)	TestAVerifiedPlainShellClosesWithoutConfirmation	facts_from＋classify=shell
+daemon/src/runners/panes.rs	(新增)	TestAnAgentPaneIsNeverClosedHere	active run／herdr agent → 403 agent_pane
+daemon/src/runners/panes.rs	(新增)	TestAPaneHerdrNoLongerHasIsForgotten	herdr 沒有 → 刪列＋清草稿＋404
+daemon/src/runners/panes.rs	(新增)	TestCloseClosesAnEmptyTabAfterThePane	close_pane_and_tab 順序
+daemon/src/runners/panes.rs	(新增)	TestAdoptFillsOwnerAndPurposeButNeverOptsIntoGCSilently	adopt UPDATE 各欄
+daemon/src/runners/panes.rs	(新增)	TestAliasIsUserDisplayMetadataKeyedByIdentity	set_alias 驗證／upsert／清除／panes_changed
+daemon/src/runners/panes.rs	(新增)	TestAPaneHostThatCannotBeReachedIsReportedAsIs	client_for 錯誤原樣
+daemon/src/runners/panes.rs	(新增)	TestFactsFromFollowsTheRustRules	facts_from（daemon/src/panes.rs）
+daemon/src/runners/panes.rs	(新增)	TestAZeroOrIncompletePanesFailsClosed	nil 依賴 fail-closed
+daemon/src/runners/panes.rs	(新增)	TestPaneHandlersMatchTheRustSourcesVerbatim	SQL／文案逐字守門
+daemon/src/runners/panes.rs	list_for_project／list_all（無 Rust 測試）	-	已由 internal/api/projects panesForProject 與 internal/api/c7 移植，本段不重做

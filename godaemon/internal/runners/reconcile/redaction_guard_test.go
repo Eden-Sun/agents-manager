@@ -12,6 +12,13 @@ func TestEveryExportedTypeKeepsTheSentinelOutOfEverySurface(t *testing.T) {
 	const iface = "interface; implementations own their own redaction"
 	const runner = "holds mutexes and dependencies; only used through pointers and never logged"
 	redactguard.Check(t, ".", []redactguard.Entry{
+		redactguard.Exempt[AdoptIn]("AdoptIn", display),
+		redactguard.Exempt[PaneDeps]("PaneDeps", deps),
+		redactguard.Exempt[PaneHerdr]("PaneHerdr", iface),
+		redactguard.Exempt[PaneHosts]("PaneHosts", iface),
+		redactguard.Exempt[PaneProbe]("PaneProbe", iface),
+		redactguard.Exempt[PaneSideEffects]("PaneSideEffects", iface),
+		redactguard.Exempt[Panes]("Panes", runner),
 		redactguard.Exempt[AutostartStatus]("AutostartStatus", "closed enum of package constants"),
 		redactguard.Exempt[BackgroundJobs]("BackgroundJobs", iface),
 		redactguard.Exempt[BootRecovery]("BootRecovery", iface),
