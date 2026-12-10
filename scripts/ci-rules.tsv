@@ -48,7 +48,6 @@ docs/API.md|daemon|api_route_methods_match_documented_inventory,ws_event_docs_te
 daemon/tests/fixtures/api_bot/*|daemon|api_bot::|@default
 daemon/src/api_bot/openai/fixtures/*|daemon,go|@rust|@default
 daemon/src/bot_scope_matrix.rs|daemon,go|@rust|@default
-daemon/src/api.rs|daemon,go|@rust|@default
 daemon/src/runners/hookrecv.rs|daemon,go|@rust|@default
 daemon/src/runners/claude_login_expiry.rs|daemon,go|@rust|@default
 daemon/src/runners/relay_deputy.rs|daemon,go|@rust|@default
@@ -88,6 +87,7 @@ crates/am-lifecycle/src/lifecycle/setup.rs|daemon,go|@rust|@default
 crates/am-lifecycle/src/lifecycle/agent_md.rs|daemon,go|@rust|@default
 crates/am-lifecycle/src/lifecycle/start.rs|daemon,go|@rust|@default
 crates/am-lifecycle/src/lifecycle/start_send.rs|daemon,go|@rust|@default
+crates/am-lifecycle/src/lifecycle/poller.rs|daemon,go|@rust|@default
 crates/am-base/src/cargo_shim.rs|daemon,go|@rust|@default
 crates/am-base/src/kill_shim.rs|daemon,go|@rust|@default
 crates/am-lifecycle/src/lifecycle/agy_busy.rs|daemon,go|@rust|@default
