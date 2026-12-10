@@ -44,6 +44,7 @@ type env struct {
 	deputy *fakeDeputy
 	del    *fakeDelete
 	create *fakeCreation
+	patch  *fakePatching
 }
 
 type emitLog struct {
@@ -89,9 +90,10 @@ func newEnv(t *testing.T) *env {
 		cfg: &fakeConfig{}, views: &fakeViews{}, hooks: &fakeHooks{}, emits: &emitLog{}, reloc: &fakeRelocator{}, deputy: &fakeDeputy{}}
 	e.del = &fakeDelete{e: e, purgeOK: true}
 	e.create = &fakeCreation{identities: map[string]string{"cc1": "claude"}}
+	e.patch = &fakePatching{fleet: map[string]bool{}}
 	e.rt = &Runtime{Store: s, Emit: e.emits.emit, Config: e.cfg, Views: e.views, Projects: e.hooks, Relocator: e.reloc, Deputy: e.deputy,
 		ExpertGate: func(string) sync.Locker { return &sync.Mutex{} },
-		Locks:      portstest.NewFakeBotLock(), Guards: e.del, Intents: e.del, Lifecycle: e.del, Cleanup: e.del, Creation: e.create}
+		Locks:      portstest.NewFakeBotLock(), Guards: e.del, Intents: e.del, Lifecycle: e.del, Cleanup: e.del, Creation: e.create, Patching: e.patch}
 	return e
 }
 
@@ -152,14 +154,16 @@ func wantLc(t *testing.T, err error, kind ports.LcErrorKind, reason string) *por
 }
 
 type fakeConfig struct {
-	mu       sync.Mutex
-	created  []NewProjectCfg
-	patches  []ProjectPatch
-	restored []Relocation
-	deleted  []string
-	onDelete func(id string)
-	bots     []namedBot
-	err      error
+	mu         sync.Mutex
+	created    []NewProjectCfg
+	patches    []ProjectPatch
+	restored   []Relocation
+	deleted    []string
+	onDelete   func(id string)
+	bots       []namedBot
+	botPatches []BotPatch
+	onBotPatch func(id string, p BotPatch)
+	err        error
 }
 
 func (f *fakeConfig) CreateProject(_ context.Context, p NewProjectCfg) error {
@@ -493,3 +497,55 @@ func (f *fakeCreation) AdmitIdentity(string, string, *string) (func(), bool) {
 }
 
 func (f *fakeCreation) RequestIDInConfig(context.Context, string) bool { return false }
+
+func (f *fakeConfig) PatchBot(_ context.Context, id string, p BotPatch) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.err != nil {
+		return f.err
+	}
+	f.botPatches = append(f.botPatches, p)
+	if f.onBotPatch != nil {
+		f.onBotPatch(id, p)
+	}
+	return nil
+}
+
+type fakePatching struct {
+	fleet     map[string]bool
+	stampErr  error
+	stale     bool
+	outcome   LiveOutcome
+	applied   [][]string
+	deferOK   bool
+	relabeled chan string
+}
+
+func (f *fakePatching) FleetOperatorOver(_ context.Context, caller string, _ db.Bot) (bool, error) {
+	return f.fleet[caller], nil
+}
+
+func (f *fakePatching) LaunchRev(b db.Bot) string {
+	return "rev:" + strOr(b.Model) + ":" + strOr(b.Effort)
+}
+
+func (f *fakePatching) StampLaunchRevIfMissing(context.Context, db.Run, db.Bot) error {
+	return f.stampErr
+}
+
+func (f *fakePatching) LaunchRevStale(db.Bot, db.Run) bool { return f.stale }
+
+func (f *fakePatching) ApplyLiveInterrupting(_ context.Context, _ string, fields []string, _, _ string) (LiveOutcome, bool) {
+	f.applied = append(f.applied, fields)
+	return f.outcome, false
+}
+
+func (f *fakePatching) IsBusyReason(r string) bool { return r == "busy" }
+
+func (f *fakePatching) DeferLive(string, []string, string, string, bool) bool { return f.deferOK }
+
+func (f *fakePatching) RelabelTab(id string) {
+	if f.relabeled != nil {
+		f.relabeled <- id
+	}
+}
