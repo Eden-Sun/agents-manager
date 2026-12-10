@@ -37,7 +37,12 @@ func (c *Cache) snapshot(host string) (HostTools, bool) {
 	for k, v := range ht.Tools {
 		out.Tools[k] = v
 	}
+	out.ShellIdentities = append([]Identity(nil), ht.ShellIdentities...)
 	return out, true
+}
+
+func (c *Cache) Snapshot(host string) (HostTools, bool) {
+	return c.snapshot(host)
 }
 
 func (c *Cache) Publish(ctx context.Context, auth ports.HostAuthority, host string, ht HostTools, fence ports.HostFence) bool {
