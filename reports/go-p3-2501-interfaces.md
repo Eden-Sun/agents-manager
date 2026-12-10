@@ -25,7 +25,7 @@ handler 在 `godaemon/internal/api/core`：驗證、身分判斷、錯誤對應�
 
 | `CreateBot(ctx, projectID, NewBotCfg) (CreatedBot, error)` | `create_bot` 的 `update_and_project` 閉包 | 找不到專案 → `ErrNoProject`；`CreateRequestID` 非 nil 且已有同鍵條目：`CreateFingerprint` 相同 → 回 `CreatedBot{Replayed:true, BotID, Name}`（不寫），不同 → `*RequestIDReused{BotID}`。否則呼叫 `b.PickName(inConfig)`（`inConfig(name)`＝該專案 config 裡已有這名字；回 `ErrDuplicateName` 就原樣回傳），push `BotCfg{id, name, kind, role, model, effort, fast, persona, args, autostart, inject_hooks, auto_approve, identity, env, create_request_id, create_fingerprint, manager_use:true}` 並投影。驗證時身份不存在 → `ErrUnknownIdentity` |
 
-後續段會在 `ConfigWriter` 追加：改 bot（段五）。
+| `PatchBot(ctx, botID, BotPatch)` | `patch_bot` 的 `update_and_project` 閉包 | 只處理 config 管的 bot（child 由 handler 直接寫 DB）。找不到 → `ErrNoBot`。欄位 nil＝不改；`**T` 外層 nil 不改、內層 nil 清掉；handler 已正規化（identity／persona 空白→nil、track trim、model 已 remap、effort 已 normalize、runtime_override 已驗證）。`AutoLowPriority` 寫成 `Some(v)`；`ManagerUse` 寫入 `manager_use` |
 
 ## 其他小介面（`deps.go`）——接線單或各自擁有者實作
 
@@ -45,6 +45,8 @@ handler 在 `godaemon/internal/api/core`：驗證、身分判斷、錯誤對應�
 | `Runtime.Caller func(*http.Request) string` | `config_audit::http_caller` | 沒注入＝`"-"`；寫進 intent 的 `requested_by` |
 
 | `BotCreation`（`bots_deps.go`） | `create_bot` 用到的外部狀態 | `OpenAIConfigured`＝`openai::provider::configured`；`KindDisabled`＝`identity_prefs::kind_disabled`；`IdentityKind`＝`tools::identity_for_host`；`HostKnown`＝`app.hosts.get`；`LatestOpus`＝`share::cage::latest_opus`；`ReserveShareBot/FinishShareBot/KeepNewRemoteShare`＝`share::admin`；`AdmitIdentity`＝`identity_fence::admit`（回 release、是否進柵）；`RequestIDInConfig`＝任一專案的 bot 有這個 `create_request_id` |
+
+| `BotPatching`（`bots_patch_deps.go`） | `patch_bot` 用到的外部狀態 | `FleetOperatorOver`＝`fleet_operator_over(caller,"PATCH",["api","bots",id],target)`；`LaunchRev/StampLaunchRevIfMissing/LaunchRevStale`＝`launch_rev::of/stamp_if_missing/is_stale`；`ApplyLiveInterrupting`＝`lifecycle::apply_live_setting_interrupting`（Go 已有 `prompt.Slash.ApplyLiveSettingInterrupting`）；`IsBusyReason/DeferLive`＝`lifecycle::is_busy_reason/defer_live`；`RelabelTab`＝`relabel_tab`（handler 用 goroutine 呼叫） |
 
 `api::detach` 不用介面：handler 內以 `context.WithoutCancel`＋goroutine 跑收尾，client 斷線也跑完。
 
