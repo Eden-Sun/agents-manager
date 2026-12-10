@@ -1726,6 +1726,20 @@ shortcut: 轉移表與 `set_status_on` 只在 Go 內提供；整句 UPDATE 的�
 `SELECT *` 在 Go 端展開成 `supervisorinbox.AssignmentColumns`（與 P3-0m 同一欄位序，`ScanAssignment` 已由同一套件導出）；SQL 模板仍逐字守門，展開只替換 `SELECT *` 這一處。
 
 shortcut: settle、park、resume、review、followup 等整句 UPDATE 與 CAS 轉移尚未移植（3a-3 下一段）；`supervisor.SupervisorID` 改為 `supervisorinbox.SupervisorID`。
+### #2536 建議下一句（prompt suggestion）
+
+| Rust | Go | 說明 |
+|---|---|---|
+| `am-base::prompt_suggestion`（記憶帳 `of`／`set`／`forget`／`retain_runs`、投影 `json`、`observe_with_ports`、`observe_sweep`） | `internal/promptsuggestion`：`Store`、`Observer.{Observe, ObserveSweep}` | 不存 DB：run id → 文字的記憶帳；只在 `agent_status == "idle"` 時投影（`Store.PromptSuggestion` 滿足 `lcaux.RunOverlayProvider` 的同名方法）；內容變了才 `BotStatusChanged` |
+| `runners::prompt_suggestion::on_idle`（1.5／3.5／7／14 秒補讀） | `Observer.OnIdle`、`Observer.Forget` | 滿足 `runners/events.PromptSuggestions`；看到建議或不再 idle 就停 |
+| `lifecycle::suggestion::accept` | `prompt.SuggestionAcceptor.Accept` | 握 bot 鎖；Tab 前走 `Orchestrator.SubmitGates`，再查 run 對得上、`idle`、畫面上的建議（去空白比對）；Tab 後最多讀兩次；`same_sentence` 逐字（ASCII 接縫補一個空白）；Enter 走 `DraftSubmitter.SubmitLocked`；`NoKeySent` 且沒有回合時以 `composerdraft.Service.Clear` 補 ctrl+c 還原並標 `suggestion_restored` |
+
+注入：`SuggestionDeps{Store, Events}`（記憶帳與 bot_status 推送）；樣式讀走 `prompt.Client.ReadStyled`（`delivery.ScanSource`／`DeliverScanLines`）；Tab 與 ctrl+c 走 `DraftPanes` 給的 pane。race point `suggestion_before_tab` 走 `Service.OnRace`。
+
+與 composer_draft 的關係：接受建議就是「Tab 之後送出框裡那段」，冪等（同 `client_request_id` 回原筆）、撤回、送達簿記都沿用 `SubmitLocked`；Tab 之後框裡是別的字一律不碰（`draft_changed`）。
+
+尚未移植：HTTP `POST /bots/{id}/suggestion/accept` 與 30 秒巡邏呼叫 `ObserveSweep`（接線單）；`claude_live::parse`（suggestion_list 測試的那一條斷言待其移植）。
+
 ### 段三：observed_status 非畫面部分（`internal/lifecycle/observed`）
 
 | Rust | Go | 說明 |

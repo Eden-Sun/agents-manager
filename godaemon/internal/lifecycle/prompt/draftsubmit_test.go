@@ -28,6 +28,8 @@ type draftPane struct {
 	reads      int
 	keyErr     error
 	onEnter    func()
+	suggestion string
+	swallowTab bool
 }
 
 func (p *draftPane) render() string {
@@ -57,7 +59,10 @@ func (p *draftPane) render() string {
 		return b.String()
 	}
 	b.WriteString("────────────────────\n")
-	if len(p.composer) == 0 {
+	switch {
+	case len(p.composer) == 0 && p.suggestion != "":
+		b.WriteString("\x1b[38;5;8m❯\x1b[0m \x1b[2m" + p.suggestion + "\x1b[0m\n")
+	case len(p.composer) == 0:
 		b.WriteString("❯ \n")
 	}
 	for i, l := range p.composer {
@@ -85,7 +90,15 @@ func (p *draftPane) SendKeys(_ context.Context, _ string, keys []string) error {
 		return p.keyErr
 	}
 	p.keys = append(p.keys, keys)
-	if keys[0] == "Enter" {
+	switch keys[0] {
+	case "tab":
+		if !p.swallowTab && p.suggestion != "" && len(p.composer) == 0 {
+			p.composer = []string{p.suggestion}
+			p.suggestion = ""
+		}
+	case "ctrl+c":
+		p.composer = nil
+	case "Enter":
 		if len(p.composer) > 0 {
 			p.transcript = append(p.transcript, "❯ "+strings.Join(p.composer, " "))
 		}
