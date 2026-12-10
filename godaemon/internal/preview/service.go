@@ -83,7 +83,8 @@ type Service struct {
 
 	mu          sync.Mutex
 	unreachable map[string]time.Time
-	watched     map[string]bool
+	watched     map[string]uint64
+	watchSeq    uint64
 	ticks       map[string]uint64
 	wg          sync.WaitGroup
 }
@@ -99,7 +100,7 @@ func New(d Deps) (*Service, error) {
 		poll:        time.Second,
 		runningPoll: 5 * time.Second,
 		unreachable: map[string]time.Time{},
-		watched:     map[string]bool{},
+		watched:     map[string]uint64{},
 		ticks:       map[string]uint64{},
 	}, nil
 }
@@ -1145,7 +1146,8 @@ func (s *Service) markUnreachableOff(ctx context.Context, r Row, errText *string
 func (s *Service) isWatched(botID string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.watched[botID]
+	_, ok := s.watched[botID]
+	return ok
 }
 
 func (s *Service) watcherTicks(botID string) uint64 {
@@ -1154,25 +1156,29 @@ func (s *Service) watcherTicks(botID string) uint64 {
 	return s.ticks[botID]
 }
 
-func (s *Service) unwatch(botID string) {
+func (s *Service) unwatch(botID string, gen uint64) {
 	s.mu.Lock()
-	delete(s.watched, botID)
+	if s.watched[botID] == gen {
+		delete(s.watched, botID)
+	}
 	s.mu.Unlock()
 }
 
 func (s *Service) spawnWatcher(botID string) bool {
 	s.mu.Lock()
-	if s.watched[botID] {
+	if _, ok := s.watched[botID]; ok {
 		s.mu.Unlock()
 		return false
 	}
-	s.watched[botID] = true
+	s.watchSeq++
+	gen := s.watchSeq
+	s.watched[botID] = gen
 	s.mu.Unlock()
 	ctx := s.d.Lifetime
 	s.wg.Add(1)
 	go func() {
 		defer s.wg.Done()
-		defer s.unwatch(botID)
+		defer s.unwatch(botID, gen)
 		wait := s.poll
 		for {
 			select {
@@ -1180,7 +1186,7 @@ func (s *Service) spawnWatcher(botID string) bool {
 				return
 			case <-time.After(wait):
 			}
-			if !s.watchTick(ctx, botID, &wait) {
+			if !s.watchTick(ctx, botID, gen, &wait) {
 				return
 			}
 		}
@@ -1188,14 +1194,14 @@ func (s *Service) spawnWatcher(botID string) bool {
 	return true
 }
 
-func (s *Service) watchTick(ctx context.Context, botID string, wait *time.Duration) bool {
+func (s *Service) watchTick(ctx context.Context, botID string, gen uint64, wait *time.Duration) bool {
 	s.gate.Lock()
 	defer s.gate.Unlock()
 	if ctx.Err() != nil {
 		return false
 	}
 	if s.botIsHandedOff(ctx, botID) {
-		s.unwatch(botID)
+		s.unwatch(botID, gen)
 		return false
 	}
 	s.mu.Lock()
@@ -1219,7 +1225,7 @@ func (s *Service) watchTick(ctx context.Context, botID string, wait *time.Durati
 		}
 	}
 	if !keep {
-		s.unwatch(botID)
+		s.unwatch(botID, gen)
 		return false
 	}
 	if next == StatusRunning || next == StatusFailed {

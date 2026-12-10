@@ -133,3 +133,6 @@ preview_bind.rs	a_slot_is_taken_once_per_interval_and_forgotten_with_the_preview
 (Go 新增)	-	TestLocalProbesSeeARealListenerAndItsRelease
 (Go 新增)	-	TestNewRefusesNilDependencies
 (Go 新增)	-	TestPreviewCfgPortAndBaseFollowRust
+(Go 新增，審查退回)	-	TestForwardedHeadersFromAnUpstreamReverseProxyPassThroughLikeRust
+(Go 新增，審查退回)	-	TestTheQueryStringReachesTheUpstreamVerbatim
+(Go 新增，審查退回)	-	TestAFinishedWatchersLateCleanupNeverDropsANewerWatcher

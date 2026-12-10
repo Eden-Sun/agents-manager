@@ -1179,3 +1179,22 @@ func errBody(err error) map[string]any {
 	}
 	return nil
 }
+
+func TestAFinishedWatchersLateCleanupNeverDropsANewerWatcher(t *testing.T) {
+	r := newRig(t)
+	bot := r.runningBot("alfa")
+	r.start(bot, StartReq{})
+	r.svc.mu.Lock()
+	r.svc.watchSeq++
+	old := r.svc.watchSeq
+	r.svc.watched[bot] = old
+	r.svc.mu.Unlock()
+	r.svc.unwatch(bot, old)
+	if !r.svc.spawnWatcher(bot) {
+		t.Fatal()
+	}
+	r.svc.unwatch(bot, old)
+	if !r.svc.isWatched(bot) || r.svc.spawnWatcher(bot) {
+		t.Fatal("舊那一代的收尾清掉了新註冊的 watcher")
+	}
+}

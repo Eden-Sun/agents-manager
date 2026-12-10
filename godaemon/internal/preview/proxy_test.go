@@ -133,6 +133,7 @@ func echoUpstream(t *testing.T) uint16 {
 		_ = json.NewEncoder(w).Encode(map[string]any{
 			"path": r.RequestURI, "host": get("host"), "cookie": get("Cookie"),
 			"authorization": get("Authorization"), "origin": get("Origin"), "xff": get("X-Forwarded-For"),
+			"forwarded": get("Forwarded"), "xfh": get("X-Forwarded-Host"), "xfp": get("X-Forwarded-Proto"),
 		})
 	}))
 	t.Cleanup(srv.Close)
@@ -523,5 +524,43 @@ func TestTheProxyRefusesToShareThePortWithTheAPI(t *testing.T) {
 	p, _ := newTestProxy(t)
 	if p.Serve(context.Background(), 7788, 7788, nil) {
 		t.Fatal()
+	}
+}
+
+func proxiedSeen(t *testing.T, path string, set func(*http.Request)) map[string]any {
+	t.Helper()
+	p, ft := newTestProxy(t)
+	ft.setUpstream(echoUpstream(t))
+	openTunnel(t, p, "b1", 5173)
+	req := httptest.NewRequest(http.MethodGet, path, nil)
+	req.Header.Set("Cookie", cookieFor(t, p, "b1"))
+	set(req)
+	resp := send(p, req)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatal(resp.StatusCode)
+	}
+	var seen map[string]any
+	if err := json.NewDecoder(resp.Body).Decode(&seen); err != nil {
+		t.Fatal(err)
+	}
+	return seen
+}
+
+func TestForwardedHeadersFromAnUpstreamReverseProxyPassThroughLikeRust(t *testing.T) {
+	seen := proxiedSeen(t, "/", func(r *http.Request) {
+		r.Header.Set("Forwarded", "for=192.0.2.60;proto=https;host=agm.example.ts.net")
+		r.Header.Set("X-Forwarded-For", "192.0.2.60")
+		r.Header.Set("X-Forwarded-Host", "agm.example.ts.net")
+		r.Header.Set("X-Forwarded-Proto", "https")
+	})
+	if seen["forwarded"] != "for=192.0.2.60;proto=https;host=agm.example.ts.net" || seen["xff"] != "192.0.2.60" || seen["xfh"] != "agm.example.ts.net" || seen["xfp"] != "https" {
+		t.Fatal(seen)
+	}
+}
+
+func TestTheQueryStringReachesTheUpstreamVerbatim(t *testing.T) {
+	const path = "/cb?a=1;b=2&c=%zz&d=%E4%B8%AD"
+	if seen := proxiedSeen(t, path, func(*http.Request) {}); seen["path"] != path {
+		t.Fatal(seen["path"])
 	}
 }
