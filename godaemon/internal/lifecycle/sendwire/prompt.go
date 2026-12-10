@@ -147,12 +147,10 @@ func (a watchers) ArmLateProof(_ context.Context, run ports.RunID, bot ports.Bot
 type dangerousRm struct{ w *Wiring }
 
 func (d dangerousRm) NotifyOnce(ctx context.Context, run db.Run, rm tuiprompts.DangerousRm) {
-	if notify := d.w.ext().DangerousRmNotify; notify != nil {
-		notify(ctx, run, rm)
-		return
-	}
-	slog.Warn("go-p3 送達接線：dangerous rm 通知尚未接上", "run", run.ID)
+	d.w.DangerousRm.NotifyOnce(ctx, run, rm)
 }
+
+func (d dangerousRm) ScheduleFlushQueued(bot ports.BotID) { d.w.Queue.ScheduleFlushQueued(bot) }
 
 type agyDialogs struct{ w *Wiring }
 

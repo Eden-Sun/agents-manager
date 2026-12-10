@@ -11,6 +11,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/keepwarm"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/agyinsert"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/composerdraft"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/dangerousrm"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/deferredlive"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/delivery"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/lateproof"
@@ -61,6 +62,7 @@ type Wiring struct {
 	LiveWindows  *prompt.LiveApplyWindows
 	LiveDebt     *livedebt.Service
 	ResumeGate   *resumegate.Service
+	DangerousRm  *dangerousrm.Service
 	Deferred     *deferredlive.Service
 	Slash        *prompt.Slash
 	Busy         *prompt.BusySender
@@ -158,6 +160,9 @@ func Build(env Env) (*Wiring, error) {
 		return nil, err
 	}
 	w.LiveWindows = prompt.NewLiveApplyWindows(rt.Clock)
+	if w.DangerousRm, err = dangerousrm.New(dangerousrm.Deps{Store: env.Store, Messages: msgs, Status: msgs, Flush: dangerousRm{w}}); err != nil {
+		return nil, err
+	}
 	if w.ResumeGate, err = resumegate.New(resumegate.Deps{Store: env.Store, Clock: rt.Clock, Messages: msgs}); err != nil {
 		return nil, err
 	}

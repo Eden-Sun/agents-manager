@@ -2128,4 +2128,5 @@ redactguard：含檔案內容或檔名的型別（`RFSFrame`、`PrivateFile`、`
 - cmd：`c.events.in.Queue.DeferredLive` 改呼叫 `Deferred.Schedule`；復原步驟 30 `recover_live_apply_debts` 已登記。
 - `internal/lifecycle/resumegate`＝`resume_gate.rs`：`Decide`（純規則）、`Service.Gate`／`Check`（到期時 CAS 記 `unverified`＋系統訊息，同一交易、只寫一次）。#2487 只有 `prompt.ResumeGate`／`queue.Gates.ResumeGate` 介面，沒有實作；sendwire 的 `Wiring.ResumeGate` 現在是真的，`Ext.ResumeGate` 已拿掉。
 - `internal/supervisorowned`＝`supervisor_owned.rs`＋`projection::Owned`：`Load`、`Service.GuardBotDelete`／`GuardProjectDelete`（簽名就是 #2541 `api/core` 的 `Guards` 介面）、`Alert`。HTTP 呼叫端由 `Deps.Caller(ctx)` 給（Rust 是 task-local `HTTP_CALLER`），沒給就是 `-`。尚未接到 cmd：刪除 API 的接線歸 API 領域。
+- `internal/lifecycle/dangerousrm`＝`dangerous_rm.rs`：`Service.NotifyOnce`／`ObserveScreen`／`ForgetEnded`／`IsOpen`／`OnHerdrStatus`、`Notice`。開著的框收在實例裡（Rust 是行程全域）。sendwire 的 `Wiring.DangerousRm` 給 prompt 的閘門用；巡邏（`runners/tui_prompts` 的 `observe`／`forget_ended`）、`blocked_reason` 的 `IsOpen` 與 herdr 狀態事件的 `OnHerdrStatus` 要由各自領域從 `c.lcSend.send.DangerousRm` 接。
 - 對照表 `reports/go-p3-2545-test-mapping.tsv`。

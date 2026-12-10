@@ -14,7 +14,6 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/observed"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/prompt"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/stop"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/tuiprompts"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/quota"
 )
@@ -90,11 +89,10 @@ type Ext struct {
 	IngestUserPrompt func(ctx context.Context, relay prompt.RelaySrc, bot ports.BotID, msgID, turnID, text string)
 	OwnsBot          func(ctx context.Context, bot db.Bot) (bool, error)
 
-	DangerousRmNotify func(ctx context.Context, run db.Run, rm tuiprompts.DangerousRm)
-	GrokPretrust      func(ctx context.Context, bot db.Bot, host, cwd string) []string
-	AgyDialog         func(screen string) (reason, label string, ok bool)
-	AgyModelUnlisted  func(ctx context.Context, bot db.Bot, host, model string) bool
-	AgyImagesBegin    func(ctx context.Context, bot ports.BotID, turn ports.TurnID, conv string) error
+	GrokPretrust     func(ctx context.Context, bot db.Bot, host, cwd string) []string
+	AgyDialog        func(screen string) (reason, label string, ok bool)
+	AgyModelUnlisted func(ctx context.Context, bot db.Bot, host, model string) bool
+	AgyImagesBegin   func(ctx context.Context, bot ports.BotID, turn ports.TurnID, conv string) error
 
 	Models             live.ModelList
 	ObserveCodexScreen func(ctx context.Context, run db.Run, screen string)
