@@ -109,6 +109,7 @@ type fakeClient struct {
 	failReads map[int]bool
 	onRead    func(n int)
 	truncated bool
+	refuse    bool
 	agent     *herdr.AgentInfo
 }
 
@@ -125,7 +126,7 @@ func (c *fakeClient) PaneRead(_ context.Context, pane, source string, _ uint32) 
 	c.reads++
 	n := c.reads
 	hook := c.onRead
-	fail := c.failReads[n]
+	fail := c.failReads[n] || c.refuse
 	c.mu.Unlock()
 	if hook != nil {
 		hook(n)
@@ -137,6 +138,11 @@ func (c *fakeClient) PaneRead(_ context.Context, pane, source string, _ uint32) 
 	defer c.mu.Unlock()
 	c.calls = append(c.calls, "pane.read")
 	return PaneRead{PaneID: pane, Source: source, Text: c.screen, Truncated: c.truncated}, nil
+}
+
+func (c *fakeClient) ReadStyled(ctx context.Context, pane, source string, lines uint32) (string, error) {
+	r, err := c.PaneRead(ctx, pane, source, lines)
+	return r.Text, err
 }
 
 func (c *fakeClient) PaneSendKeys(_ context.Context, _ string, keys []string) error {
@@ -170,6 +176,12 @@ func (c *fakeClient) AgentSendKeys(_ context.Context, _ string, keys []string) e
 	c.keys = append(c.keys, keys)
 	c.calls = append(c.calls, "agent.send_keys")
 	return nil
+}
+
+func (c *fakeClient) setRefuse(v bool) {
+	c.mu.Lock()
+	c.refuse = v
+	c.mu.Unlock()
 }
 
 func (c *fakeClient) keyCount() int {
