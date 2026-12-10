@@ -1618,7 +1618,6 @@ claude 的 spinner／`extract_reply` 斷言（7 條）待 claude capture parser 
 | `Pane`（`ReadStyled`、`PaneSize`、`AgentSessionBound`） | `read_composer`／`read_styled`、`pane_size`、`agent_prompt_usable` | 組裝端以 `ports.HerdrPort` 包裝（接線單） |
 | `Host.PaneFor`、`PaneTypedMemo`、`PaneTyped`、`ProjectHostIsLocal`、`LocalTranscriptAllowed`、`CodexHome` | `client_for_run`、`pane_typed_memo`、`db::pane_typed`、`db::project`、`StuckTurnServices::local_transcript_allowed`、`codex_home` | 接線單（`stop` 已有 `LocalTranscriptAllowed`／`PaneTargetStale` 的實作可包） |
 | `DeadPanes.PaneTargetStale` | `dead_panes::pane_target_stale` | 接線單（包 `stop` 的同名函式） |
-| `PasteCheck.AgyComposerIsOurs` | `paste_check::agy_composer_is_ours` | P3-2k 後續（agy 截斷清框，`type_text` 段用） |
 | `AgyScreen.BlockingDialog` | `agy_screen::blocking_dialog`（`dialog.reason()`） | 待開 agy_screen 移植單 |
 | `AgyInsertGate.Refuses` | `agy_insert::refuses` | P3-2k 後續（`agy_insert` 其餘段） |
 | `ClaudeResumeMenu.AcceptIfShown` | `claude_resume_menu::accept_if_shown` | P3-2l |
@@ -1628,9 +1627,50 @@ claude 的 spinner／`extract_reply` 斷言（7 條）待 claude capture parser 
 時間走 `ports.Clock`（unreadable 重讀 1.6 秒、每 200 毫秒一次）。Rust `pane_settle` 的測試縮短在 Go 由測試時鐘取代。`PlanDelivery` 回 `(Plan, *Delivered)`：拒絕時 `Plan` 為零值（`Kind` 為 `PlanNone`，不是 `PlanAgentPrompt`，呼叫端誤用也不會送出）。Rust 的 anyhow 錯誤路徑在該函式內不存在，Go 不回 error。
 Rust 對應的整合測試在 `lifecycle_tests/delivery.rs`（24 條，標 DEFERRED 到 `deliver_prompt` 段）；本段測試為 Go 自寫（fake 介面），涵蓋 nil fail-closed、各 NotAttempted 原因、AgentPrompt 與 Type 分流、transcript 路徑被拒後退回回音列、unreadable 重讀。
 
-段二後續（依序）：`type_text`／`press_submit`／`confirm_submitted`／`deliver_prompt`、`composer_draft`、`agy_insert` 其餘、`evidence`、2p `late_proof`、2p 非阻擋三項。
+### P3-2k 段三：送字（`delivery/send.go`、`paste.go`、`agyscreen.go`）
 
-未移植（後續段）：`codex_home`、`read_composer`、`composer_ready`、`plan_delivery`、`type_text`、`confirm_submitted`、`deliver_prompt`；`composer_draft`、`agy_insert`（`agyinsert` 已有 Held 部分）。
+`type_text`／`press_submit`／`confirm_submitted`／`prepare_delivery`／`execute_delivery`／`deliver_prompt`／`submit_landed`／`SentProof`／`evidence` 與缺頭偵測（`paste_check`）、agy 問卷與快捷鍵辨識。pane 的寫入走 `Typist`（含 host generation 的 `Current`）。協作者同樣由 `Services` 注入：
+
+| 介面 | 對應 Rust | nil 時 |
+|---|---|---|
+| `Marker` | `remember_pane_typed`＋`db::set_pane_typed` | `pane_typed_unwritable`，不打字 |
+| `Guard` | `prompt::final_agent_prompt_guard`（P3-2l） | `host_unreadable`，不送 `agent.prompt` |
+| `AgyState` | `agy_insert::{refuse_before_typing, is_inserting, screen_refusal}` | agy 不打字 |
+| `Late` | `late_proof::{clear, note, persist_pending}` | 不留 late proof |
+| `History` | `codex_history_mark`／`codex_prompt_landed` | 只用 rollout 與畫面證據 |
+| `Store` | `db::run`（`same_session`） | transcript 證據視為讀不到 |
+
+已知差異：未移植 `unsent_draft::diagnose_box_once`（只做診斷記錄）。鎖序：本段不取鎖，呼叫端持 bot 鎖。
+
+尚未移植：`agy_insert` 其餘、組裝端接線（各介面實作、2p `late_proof` 的 `Host.Evidence`）、2p 非阻擋三項。
+
+### P3-2k 段四：輸入框草稿（`internal/lifecycle/composerdraft`）
+
+| Rust（`composer_draft.rs`） | Go | 說明 |
+|---|---|---|
+| `actions`、`shown`、`draft_token`、`same_draft`、`draft_fields`、`full_fields`、`pane_of` | `Actions`、`Shown`、`DraftToken`、`sameDraft`、`DraftFields`、`FullFields`、`PaneOf` | token 位元組與 Rust 相同（前綴＋三段 u64 BE 長度） |
+| `blocking_dialog`、`codex_model_migration::Dialog::of` | `Service.BlockingDialog`、`CodexDialog` | `prompt::agent_prompt_dialog_reason` 經 `Dialogs` 注入（P3-2l 的 `Guards.AgentPromptDialogReason`）；nil 時一律當對話框（fail-closed） |
+| `snapshot`、`read_draft`、`same_snapshot`、`composer_frame`、`with_draft`、`clear`、`refusal`、`unreadable` | `Snapshot`、`ReadDraft`、`SameSnapshot`、`frameOf`、`WithDraft`、`Clear`、`Refusal`、`Unreadable` | `WithDraft` 回新錯誤，不改原 `LcError.Body` |
+| `planned_authority_matches`、`draft_proof`、`confirm`、`own_entry`、`new_user_entries` | `PlannedAuthorityMatches`、`DraftProof`、`Confirm`、`ownEntry`、`newUserEntries` | |
+| `record_exact_text`、`clear_proof_checkpoint`、`proof_checkpoint`、`retry_exact_text` | 同名匯出 | checkpoint JSON 鍵排序與 serde_json 相同 |
+
+pane 走 `Pane`（`ReadSnapshot` 要回 pane／source／format，styled 讀不到時退回 plain 由實作負責，對照 `read_styled_snapshot`）。race point（`draft_before_clear_key`、`draft_after_clear_key`）以 `Service.OnRace` 注入，正式為 nil。
+
+`submit`／`submit_locked`／`submit_gates`／`withdraw_unsubmitted` 在 P3-2k 段六組裝到 `internal/lifecycle/prompt/draftsubmit.go`：`Orchestrator.SubmitGates`（建議下一句也用）、`DraftSubmitter.{Submit, SubmitLocked}`；`SubmitDraftError.EnterMayHaveBeenSent` 對應 Rust 的 `NoKeySent`／`EnterMayHaveBeenSent`。`DraftSubmitDeps` 注入 `composerdraft.Service`、把 `prompt.Client` 轉成 `composerdraft.Pane` 的 `DraftPanes`（組裝端提供，含 pane 寬度與 revision），以及 `PaneTypedMemo`。race point `draft_before_turn_tx`／`draft_before_enter`／`draft_after_enter` 走 `Service.OnRace`。
+
+### P3-2k 段五：agy 插話（`internal/lifecycle/agyinsert/insert.go`）
+
+| Rust（`agy_insert.rs`） | Go | 說明 |
+|---|---|---|
+| `inserting`／`Inserting`、`is_inserting`、`refuses`、`at_rest`、`screen_refusal`、`refuse_before_typing` | `Inserter.{begin, IsInserting, Refuses, atRest, ScreenRefusal, RefuseBeforeTyping}` | 實作 `delivery.AgyInsertState` 與 `delivery.AgyInsertGate` |
+| `worked_since`、`quiet_since`、`unchanged`、`admit`、`typed_by_the_user` | 同名私有方法 | SQL 逐字 |
+| `insert`、`recover`、`absorb`、`already_inserted` | `Insert`、`Recover`、`absorb`、`AlreadyInserted` | 對應 `queue.Gates.{AgyInsert, AgyRecover}` 與 P3-2l `prompt.AgyInsert` |
+| `codex_steer::{load, open_pending, record_delivery, forget_pending, text_hash, delivery_of}`（agy 用到的部分） | `loadSteer`、`Insert` 內 SQL、`forgetPending`、`TextHash`、`DeliveryOf` | 只用 DB 帳，不含 codex steer 的記憶體 memo；reply quote 先經 `messages.ParseReplyQuote` 再以 serdejson 依欄位順序輸出 |
+| `agy_screen::foreground_busy` | `agyscreen.ForegroundBusy` | |
+
+注入：`Busy`（`WaitingReportedAt` 由組裝端包 `agybusy.Tracker.WaitingOnBackground` 取 `ReportedAt`；agyinsert 不 import agybusy，因 agybusy 測試已 import agyinsert）、`Host`（collect hooks、bot host、`agy_session::last_write`、`pane_ready_for_prompt`、`client_for_run`、herdr `pane_get` 的 idle／done、`deliver_queued_prompt`、`herdr::never_applied`、狀態／訊息／回合／resync 事件、flush 重試排程）、`AgyDialog`（`agy_screen::blocking_dialog`，Go 尚未移植，nil 時 `NewInserter` 拒絕）。race point 以 `Deps.OnRace` 注入。
+
+尚未移植：`agy_screen::blocking_dialog`、`agy_session::last_write` 的實作（組裝端提供）；lifecycle_tests/agy_insert.rs 中需要 queue flush＋hookproc＋statusLine 端到端的 24 條延後到組裝後轉譯。
 SQL 字串逐字與 `store.rs` 一致，由 `TestSQLMatchesTheRustStoreVerbatim` 讀 Rust 原始碼比對（`scripts/ci-rules.tsv` 該列已加 `go`）。Rust 的 8 個 supervisors 單測轉譯（`store_tests/tests_crate_only.rs`：`the_row_is_created_once…`、`an_intent_write…`、`the_watchdog_reports…`、`switching_bumps…`、`the_last_wake_up…`、`a_stored_persona…`、`every_summary_is_kept…`、`a_failed_handoff_note…`），另加 2 個 Go 測試（備註修剪、SQL 守門）。測試的影子庫 helper `shadowStore` 放在套件內的 `_test.go`（守門禁止非測試的 `internal/testdb` 直接開 `OpenShadowRW`）。SQL 守門讀 `crates/am-supervisor/src/supervisor/store.rs` 的字面路徑（守門只認字面路徑）。
 
 ## P3 交辦狀態機（P3-3a-3 地基，`internal/supervisor/assignmentstate`）
@@ -2069,3 +2109,22 @@ redactguard：含檔案內容或檔名的型別（`RFSFrame`、`PrivateFile`、`
 - `GuardsFromBotPrincipal` 回 `(bot id, 是否擋)`：查詢失敗或 store 為 nil 一律擋（fail closed），對應 Rust 的 `Some(id)`／`Some("")`。
 
 段二／三尚未接線：`Transport` 正式實作、本機 `mark/unmark_share_keep`、bot 目錄私有檔寫入、identity env 查詢、claude 模型清單、portal `kick`，都經小介面接入，等對應單移植後接上。
+## 欠著的送達結果（owed_delivery，#2487，`internal/lifecycle/owed`）
+
+- `owed.Service`＝`owed_delivery.rs`：送達結果（`Delivered`／`DeliveredAt`）、收成 failed＋說明（`Closed`）、放回佇列（`PutBack`／`ReleaseClaim`）寫不進 DB 時記成欠著、排定時重試（1…120 秒共八次，取 bot 鎖），回錯讓呼叫端回 503 `delivery_state_uncommitted`；`SettleLocked` 只補寫記下的那一筆、從不重送。
+- 同一筆任何一次寫成就清掉舊帳；`delivered_at` 取帳上與這一次較早的那一刻。`Closed` 遇上別的路先收掉時不補說明、送達只在 `pending` 時改寫；放回佇列撞唯一名額（2067／1555）改收成 failed＋`SlotTakenNote`。`unknown` 寫成後呼叫 `LateProof.ArmAfterOwedWrite`。
+- 與 Rust 的差異：帳收在 `Service` 實例裡（Rust 是行程全域）；空 turn id 回 `ErrEmptyTurn`、不記帳；定時重試走 `Tasks`＋`Clock`（測試以假時鐘推進，Rust 測試建置直接略過）。
+- 介面：直接實作 `prompt.OwedDelivery`、`queue.Owed`（編譯期斷言），另有 `SettleOwedDeliveries`（hookproc）與 `RecordDelivery`（stop 的插隊送出補帳）。`Uncommitted`／`UncommittedAnswer`／`AsUnknown` 對應 Rust 同名函式。
+- 接線待辦：組裝端以同一個實例接 prompt、queue、hookproc 與 stop；`RetainBots` 接 bot 刪除。延後的 send-now 測試（run 結束、停 bot、Esc、hook 補帳）等 stop／hookrecv 串接。
+
+
+## 送達領域的接線（go-p3 W1B，#2519，`internal/lifecycle/sendwire`）
+
+- `sendwire.Build(Env)` 一次建好送達領域的服務並互相接上：`prompt`（Prompts／Guards／ResumeMenu／Nudger／Slash／Steerer／BusySender／Orchestrator／LiveApplyWindows）、`queue`（Service＋SendNow）、`delivery.Services`、`owed`、`agyinsert`、`composerdraft`、`lateproof`、`keepwarm`（Service／Windows／Runner），以及 `ports.TurnControl`、`ports.TurnCloseServices`、`turnclose.StatusEmitter`。`Env` 必填 `RT`（呼叫當下才讀欄位，別的領域晚接也看得到）、`Store`（shadow DB）、`BootID`、`Events`、`Holds`（與 stop／restart 同一顆 `intents.Holds`）。
+- pane 存取統一是 `paneClient`（`RT.HerdrPort`＋`HostFence`＋session），同時滿足 prompt／delivery／composerdraft／agyinsert／lateproof 的 pane 介面；拿 client 之前先過 `RefuseHandedOff`（SQL 逐字守門 `handoff.rs`）、fence 與 session 連線的前後兩次檢查（同 Rust `client_for_run`）。
+- 別的領域的協作者由 `Env.Ext()` 在呼叫當下取得（stop、messages、agybusy、observed 與一組函式掛點）。沒接的掛點一律走保守路徑：會送字或改狀態的回 `LcUpstream`「尚未接上」，閘門類視為仍在等（`ResumeGate` 保留、agy busy 視為佔用、額度是否已解除視為未解除），從不回報成功。`Wiring.Missing()` 列出還沒接的掛點。
+- `TurnControl`：帶 `ExpectedRunID` 的 `SendPrompt` 走 `Orchestrator.PromptExpectRun`、`CompactBot` 走 `Slash.Compact(expected)`，兩者都在 bot 鎖內重查 run 與進行中的回合（keepwarm 依賴這一點）；錯誤照 Rust `map_error` 轉成 `TurnError`。`delivery.Services.Guard` 接 `Guards.FinalAgentPromptGuard`，是送字前最後一道。
+- `Wiring.Loops()`：`keep-warm`（每 30 秒 `Runner.Tick`）。`Wiring.RecoverSteps()`：30 `recover_live_apply_debts`、70 `keepwarm rearm_windows`、110 `lateproof recover`、115 `queue rearm_retries`。
+- W1E（#2530）拆走 keepwarm／TurnControl／TurnCloseServices／lateproof 之後的分工：`Env.Late`、`Env.KeepWarm` 可由 turn 領域提供同一顆實例（沒給才自建）；prompt 另有鎖內版本 `Orchestrator.PromptExpectRunLocked`、`Slash.CompactLocked`（呼叫端已握 bot 鎖，不重入）給 W1E 的 keepwarm 用。
+- `cmd/agents-managerd-go/wire_lifecycle_send.go`：`c.lcSend.send`（`*sendwire.Wiring`）、`c.lcSend.late`、`c.lcSend.keepWarm`、`c.lcSend.peers`（`sendwire.Ext`，別的領域在自己的 wire 函式裡指派掛點，呼叫當下才讀）。登記 `c.events.in.Nudge`（`Nudger.Poke`）與 `c.events.in.Queue`（`ScheduleFlushQueued`；`DeferredLive` 目前是空的，Go 還沒有 deferred live 的移植）、復原步驟 115 `queue rearm_retries`。本領域不登記背景迴圈：`keep-warm` 歸 W1E，`codex-live` 在 Go 還沒有迴圈本體。`DraftSubmitter`（`submit_draft`）也在 `Wiring.DraftSubmit`。
+- 對照表 `reports/go-p3-2519-test-mapping.tsv`。
