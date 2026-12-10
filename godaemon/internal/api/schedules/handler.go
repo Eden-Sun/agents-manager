@@ -3,12 +3,10 @@ package schedules
 import (
 	"encoding/json"
 	"io"
-	"log/slog"
 	"net/http"
 	"strings"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/apierr"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/schedules"
 )
@@ -25,28 +23,13 @@ func init() {
 	deps.RouteWrite(http.MethodPost, "/api/schedules/{id}/run", group, deps.UserOnly, http.HandlerFunc(runSchedule))
 }
 
-var openStore = func(dataDir string) (*db.CoreStore, error) {
-	rw, err := db.SharedRW(dataDir)
-	if err != nil {
-		return nil, err
-	}
-	return db.NewCoreStore(rw)
-}
-
 func service(w http.ResponseWriter, r *http.Request) (*schedules.API, bool) {
-	d := deps.Current()
-	if d == nil || d.DB == nil {
+	wired := current.Load()
+	if deps.Current() == nil || wired == nil {
 		deps.Proxy(w, r)
 		return nil, false
 	}
-	store, err := openStore(d.DataDir)
-	if err != nil {
-		slog.Warn("排程 shadow 存取失敗，轉給 Rust", "error", err)
-		deps.Proxy(w, r)
-		return nil, false
-	}
-	runner := schedules.NewRunner(store, host{})
-	return schedules.NewAPI(store, runner, host{}), true
+	return wired.api, true
 }
 
 func readBody(r *http.Request) ([]byte, *apierr.Error) {
