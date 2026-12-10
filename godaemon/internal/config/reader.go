@@ -178,6 +178,7 @@ func (r *Reader) refreshHotSectionsLocked(ctx context.Context) {
 	}
 	r.cfg.Agents = parsed.Agents
 	r.cfg.Updates = parsed.Updates
+	r.cfg.Quota = parsed.Quota
 }
 
 func configToSnapshot(cfg Config) ports.ConfigSnapshot {

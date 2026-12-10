@@ -58,7 +58,7 @@ func nonBlank(s string) *string {
 	return &s
 }
 
-func PickLimitHit(owed *qm.LimitHit, keys []string, model *string, quotas map[string]qm.Quota, now time.Time) *qm.LimitHit {
+func PickLimitHit(owed *qm.LimitHit, keys []string, model *string, quotas map[string]qm.Quota, now time.Time, ignores func(key string, hit *qm.LimitHit) bool) *qm.LimitHit {
 	if owed != nil {
 		return owed
 	}
@@ -67,7 +67,7 @@ func PickLimitHit(owed *qm.LimitHit, keys []string, model *string, quotas map[st
 		if !ok || q.LimitHit == nil {
 			continue
 		}
-		if !qm.LimitHitExpired(q.LimitHit, now) && qm.LimitHitBlocksModel(q.LimitHit, model) {
+		if !qm.LimitHitExpired(q.LimitHit, now) && qm.LimitHitBlocksModel(q.LimitHit, model) && (ignores == nil || !ignores(k, q.LimitHit)) {
 			return q.LimitHit
 		}
 	}

@@ -34,6 +34,7 @@ type Store struct {
 	cache      Cache
 	emit       Emit
 	writes     *keyedLocks
+	rules      claudeRules
 }
 
 func NewStore(dataDir string, ids Identities, hosts Hosts, cache Cache, emit Emit) *Store {
@@ -165,6 +166,7 @@ func (s *Store) setInner(host, base string, q Quota, fence *Fence) bool {
 		return true
 	}
 	sanitizePercentages(&q, key)
+	s.stripNoFiveHour(key, &q)
 	var stale []string
 	if !strings.Contains(base, ":") {
 		stale = s.staleSplitKeys(host, base)
@@ -194,7 +196,9 @@ func (s *Store) setInner(host, base string, q Quota, fence *Fence) bool {
 	}
 	prev, hasPrev := s.quotas[key]
 	if q.Source == "statusline" && hasPrev {
-		if clash := guardStatuslineWindows(&prev, &q, now); clash != nil {
+		view := prev.Clone()
+		s.stripNoFiveHour(key, &view)
+		if clash := guardStatuslineWindows(&view, &q, now); clash != nil {
 			s.mu.Unlock()
 			slog.Debug("discarded a stale Claude statusline quota snapshot", "host", host, "key", key, "bucket", clash.bucket,
 				"previous_reset", clash.prevReset, "incoming_reset", clash.incomingReset)
@@ -223,6 +227,10 @@ func (s *Store) setInner(host, base string, q Quota, fence *Fence) bool {
 	if hasPrev {
 		resetPairs(&q, &prev, now)
 	}
+	if q.Plan == nil && hasPrev {
+		q.Plan = copyStr(prev.Plan)
+	}
+	s.applyClaudeQuotaRules(key, &q)
 	s.quotas[key] = q.Clone()
 	for _, old := range append([]string{key}, stale...) {
 		delete(s.stale, old)
@@ -414,6 +422,9 @@ func (s *Store) SeedLimitHit(host, base, until, message string, bucket *string) 
 		return false
 	}
 	key := QuotaKey(host, base)
+	if bucket != nil && *bucket == "five_hour" && s.NoFiveHour(key) {
+		return false
+	}
 	release := s.writes.Lock(key)
 	s.mu.Lock()
 	if q, ok := s.quotas[key]; ok && q.LimitHit != nil && !LimitHitExpired(q.LimitHit, clock()) {
@@ -452,6 +463,9 @@ func (s *Store) RestoreLimitHit(host, base string, hit LimitHit) bool {
 		return false
 	}
 	key := QuotaKey(host, base)
+	if s.IgnoresHit(key, &hit) {
+		return false
+	}
 	release := s.writes.Lock(key)
 	s.mu.Lock()
 	out, ok := s.restoreLocked(key, host, hit, clock())
@@ -536,6 +550,7 @@ func (s *Store) LoadCache(ctx context.Context) (int, error) {
 			q.UpdatedAt = row.UpdatedAt
 		}
 		dropUnparseableResets(&q, row.Key)
+		s.applyClaudeQuotaRules(row.Key, &q)
 		q.Host = LocalHost
 		if h, _, ok := strings.Cut(row.Key, "/"); ok {
 			q.Host = h

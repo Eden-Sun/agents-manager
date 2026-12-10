@@ -2340,3 +2340,9 @@ redactguard：含檔案內容或檔名的型別（`RFSFrame`、`PrivateFile`、`
 - Go 端用 `schemaguard/fresh.sql`＋init 文字建影子 DB（`testdb.ShadowStore`），controller 的 `Now` 與 `db.SetNowFunc` 都設成該步的 Rust 開始時間，跑完用 `shadow.DiffDB`（`NormalizeNewULIDs`）比 init／Rust 終態／Go 終態。比對前把每格裡的 RFC3339 時間換成相對第一步的整數秒（`<T0+900s>`），吸收 Rust 實際耗時的毫秒差。
 - 場景：撞限停放、時間到重送、409 保險絲與一般 defer、回合完成結算、通知放棄、核准改派。Go 的 port 替身照 Rust 真 port 在該場景的結果（沒有 run 的 bot 送字回 409「bot has no active run」、無額度讀數）。Rust 的 lifecycle 送字會先替目標 bot 建 conversation 列，這張表在會送字的場景不比，改斷言新增的 conversation 恰好是 Go 送過字的 bot。
 - 尚未涵蓋：維護窗口（等 #2480 合併）、每台一次的額度回填（等 quota runners 接線）。
+
+## P3 地基 A 組（#2551）：claude 沒有 5 小時窗（#2500）
+
+- `[quota.claude]` 的 `no_five_hour`、`plan_label` 由 `config.QuotaCfg` 解析，`Reader.QuotaFresh` 熱重載（對應 Rust `quota_fresh`）。
+- 規則存在 `quota.Store` 上（Rust 是行程全域）：`SetClaudeQuotaRules`、`NoFiveHour`、`IgnoresHit`、`ClaudePlanOverride`、`SweepNoFiveHour`。`setInner`、`LoadCache`、`SeedLimitHit`、`RestoreLimitHit` 套用的位置與 Rust 相同；`setInner` 也照 Rust 沿用上一份的 `plan`。
+- `runners/quota.SyncNoFiveHour` 對應 `sync_no_five_hour`（啟動步驟 50 與 claude poller 每輪）；`PickLimitHit` 多一個 `ignores` 參數對應 `ignores_hit`。
