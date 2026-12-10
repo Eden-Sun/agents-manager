@@ -182,7 +182,8 @@ func sleepCtx(ctx context.Context, d time.Duration) bool {
 func (r *Runtime) loop(ctx context.Context, generation int64) {
 	feed, cancel := r.d.Feed.Subscribe()
 	defer cancel()
-	tick := time.NewTicker(r.d.Tick)
+	sched := newTickSchedule(time.Now(), r.d.Tick)
+	tick := time.NewTimer(0)
 	defer tick.Stop()
 	r.c.Reconcile(ctx)
 	for {
@@ -212,9 +213,31 @@ func (r *Runtime) loop(ctx context.Context, generation int64) {
 				r.c.Reconcile(ctx)
 			}
 		case <-tick.C:
+			next := sched.fired(time.Now())
 			r.TickOnce(ctx)
+			tick.Reset(time.Until(next))
 		}
 	}
+}
+
+const missedTickSlack = 5 * time.Millisecond
+
+type tickSchedule struct {
+	deadline time.Time
+	period   time.Duration
+}
+
+func newTickSchedule(start time.Time, period time.Duration) *tickSchedule {
+	return &tickSchedule{deadline: start, period: period}
+}
+
+func (s *tickSchedule) fired(now time.Time) time.Time {
+	if now.After(s.deadline.Add(missedTickSlack)) {
+		s.deadline = now.Add(s.period)
+	} else {
+		s.deadline = s.deadline.Add(s.period)
+	}
+	return s.deadline
 }
 
 func (r *Runtime) HandleTurnEvent(ctx context.Context, ev TurnEvent) {
