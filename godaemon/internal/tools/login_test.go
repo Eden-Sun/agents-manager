@@ -85,7 +85,7 @@ func TestIdentityScriptDropsEnvNamesThatAreNotShellIdentifiers(t *testing.T) {
 func TestReadsClaudeAuthStatusJSON(t *testing.T) {
 	out := "AM_IDENT_BEGIN cc0\nAM_IDENT_OUT {\nAM_IDENT_OUT   \"loggedIn\": true,\nAM_IDENT_OUT   \"email\": \"a@b.c\",\nAM_IDENT_OUT   \"subscriptionType\": \"max\"\nAM_IDENT_OUT }\nAM_IDENT_RC cc0 0\nAM_IDENT_END cc0\nAM_IDENT_BEGIN cc1\nAM_IDENT_OUT {\"loggedIn\": false, \"authMethod\": \"none\"}\nAM_IDENT_RC cc1 0\nAM_IDENT_END cc1\n"
 	m := ParseIdentityProbe(out, map[string]string{"cc0": "claude", "cc1": "claude"}, "T")
-	if !eqBool(m["cc0"].LoggedIn, boolp(true)) || !eqStr(m["cc0"].Account, strp("a@b.c")) || !eqStr(m["cc0"].Plan, strp("max")) {
+	if !eqBool(m["cc0"].LoggedIn, boolp(true)) || !eqStr(m["cc0"].Account, strp("a@b.c")) || !eqStr(m["cc0"].Plan, strp("Max")) {
 		t.Fatalf("cc0: %+v", m["cc0"])
 	}
 	if !eqBool(m["cc1"].LoggedIn, boolp(false)) || m["cc1"].Account != nil {

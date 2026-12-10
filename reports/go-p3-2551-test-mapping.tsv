@@ -16,3 +16,34 @@ daemon/src/state.rs	(emit_host_changed：tools_json／identities_json 裝飾)	in
 daemon/src/state.rs	(emit_host_changed：舊 fence 一律不推)	internal/hostevents/hostevents_test.go:TestASupersededFenceEmitsNothing	Rust 無專屬測試
 crates/am-base/src/db.rs	(live_bots_on_host SQL)	internal/hostevents/hostevents_test.go:TestLiveBotsSQLMatchesRustVerbatim	SQL 逐字守門（Go 只取 b.id）
 crates/am-base/src/tools.rs	(tools 快取的唯讀快照)	internal/tools/snapshot_test.go:TestSnapshotHandsOutACopyOfTheCachedHost	tools.Cache.Snapshot 匯出；Rust 直接鎖 app.tools
+crates/am-base/src/quota_grok.daemon-tests-tests.rs	agent_start_waits_for_the_new_panes_shell_instead_of_failing_the_probe	internal/runners/quota/grok_probe_test.go:TestAgentStartWaitsForTheNewPanesShellInsteadOfFailingTheProbe	
+crates/am-base/src/quota_grok.daemon-tests-tests.rs	agent_start_keeps_the_previous_twelve_attempt_shell_ready_window	internal/runners/quota/grok_probe_test.go:TestAgentStartKeepsThePreviousTwelveAttemptShellReadyWindow	
+crates/am-base/src/quota_grok.daemon-tests-tests.rs	a_logged_out_or_recently_failed_host_is_not_probed	internal/runners/quota/grok_agy_test.go:TestGrokProbeOnlyWhenConfirmedLoggedInAndNotCoolingDown; internal/runners/quota/grok_probe_test.go:TestBackoffParksExpiresAndForgetsOnlyThatHost	退避表改成 Backoff 物件
+crates/am-base/src/quota_grok.daemon-tests-tests.rs	an_unreadable_remote_home_skips_grok_probe_and_recovers_next_poll	internal/runners/quota/grok_probe_test.go:TestAnUnreadableRemoteHomeSkipsTheGrokProbe	
+crates/am-base/src/quota_grok.daemon-tests-tests.rs	a_dropped_agent_name_is_not_a_failed_probe	internal/runners/quota/grok_probe_test.go:TestADroppedAgentNameIsNotAFailedProbe	
+crates/am-base/src/quota_grok.daemon-tests-tests.rs	the_probe_pane_is_ready_once_grok_is_up_on_it	internal/runners/quota/grok_probe_test.go:TestTheProbePaneIsReadyOnceGrokIsUpOnIt	
+crates/am-base/src/quota_grok.daemon-tests-tests.rs	weekly_limit_lands_on_seven_day	internal/quota/grokusage_test.go:TestWeeklyLimitLandsOnSevenDay	
+crates/am-base/src/quota_grok.daemon-tests-tests.rs	a_reset_already_past_belongs_to_next_year	internal/quota/grokusage_test.go:TestAResetAlreadyPastBelongsToNextYear	
+crates/am-base/src/quota_grok.daemon-tests-tests.rs	a_reset_that_just_passed_across_new_years_eve_stays_last_year	internal/quota/grokusage_test.go:TestAResetThatJustPassedAcrossNewYearsEveStaysLastYear	
+crates/am-base/src/quota_grok.daemon-tests-tests.rs	an_explicit_year_is_honoured	internal/quota/grokusage_test.go:TestAnExplicitYearIsHonoured	
+crates/am-base/src/quota_grok.daemon-tests-tests.rs	a_remote_grok_reset_uses_the_host_offset_not_the_daemon_timezone	internal/quota/grokusage_test.go:TestARemoteGrokResetUsesTheHostOffsetNotTheDaemonTimezone	
+crates/am-base/src/quota_grok.daemon-tests-tests.rs	a_remote_grok_without_a_detected_offset_keeps_usage_but_does_not_guess_reset_time	internal/quota/grokusage_test.go:TestARemoteGrokWithoutADetectedOffsetKeepsUsageButDoesNotGuessResetTime	
+crates/am-base/src/quota_grok.daemon-tests-tests.rs	the_probe_parses_a_remote_screen_with_that_hosts_offset	internal/quota/grokusage_test.go:TestTheProbeParsesARemoteScreenWithThatHostsOffset	
+crates/am-base/src/quota_grok.daemon-tests-tests.rs	an_hourly_row_would_land_on_five_hour	internal/quota/grokusage_test.go:TestAnHourlyRowWouldLandOnFiveHour	
+crates/am-base/src/quota_grok.daemon-tests-tests.rs	a_screen_without_a_bar_row_is_not_a_quota	internal/quota/grokusage_test.go:TestAScreenWithoutABarRowIsNotAQuota	
+crates/am-base/src/quota_grok.daemon-tests-tests.rs	forgetting_a_host_drops_only_its_grok_backoff	internal/runners/quota/grok_probe_test.go:TestBackoffParksExpiresAndForgetsOnlyThatHost	
+crates/am-base/src/quota_grok.daemon-tests-tests.rs	a_reset_inside_a_dst_gap_is_not_moved_to_next_year	internal/quota/grokusage_test.go:TestAResetInsideADSTGapIsNotMovedToNextYear	
+crates/am-base/src/quota_grok.daemon-tests-tests.rs	a_past_year_dst_gap_does_not_hide_a_valid_grok_reset_this_year	internal/quota/grokusage_test.go:TestAPastYearDSTGapDoesNotHideAValidGrokResetThisYear	
+crates/am-base/src/quota_grok.daemon-tests-tests.rs	a_grok_login_screen_is_not_a_usage_screen	internal/runners/quota/grok_agy_test.go:TestGrokLoginScreenMarkersAreCaseInsensitive	既有
+crates/am-base/src/quota_grok.daemon-tests-tests.rs	a_host_marked_logged_out_is_not_probed_until_it_is_seen_logged_in_again	internal/runners/quota/grok_agy_test.go:TestGrokProbeOnlyWhenConfirmedLoggedInAndNotCoolingDown	既有
+crates/am-base/src/quota_grok.daemon-tests-tests.rs	(chrono earliest：秋季重疊時刻取較早那個)	internal/quota/grokusage_test.go:TestAnAmbiguousFallBackResetTakesTheEarlierInstant	Rust 無專屬測試
+crates/am-base/src/quota_grok.daemon-tests-tests.rs	(NaiveDate／and_hms_opt 拒絕不存在的日期時間)	internal/quota/grokusage_test.go:TestAnImpossibleDateIsNotAReset	Rust 無專屬測試
+daemon/src/runners/quota_grok.rs	(refresh_grok 成功路徑：set_fenced、workspace 關閉與登記撤銷)	internal/runners/quota/grok_probe_test.go:TestAGrokProbePublishesFencedAndClosesItsWorkspace	Rust 由 an_unreadable_remote_home… 後半涵蓋
+daemon/src/runners/quota_grok.rs	(refresh_grok_if_due：登入畫面標未登入、其他失敗停放 5 分)	internal/runners/quota/grok_probe_test.go:TestALoginScreenMarksTheHostLoggedOutAndOtherFailuresPark	Rust 無專屬測試
+daemon/src/runners/quota_grok.rs	(grok_disabled／沒裝／未確認登入不探)	internal/runners/quota/grok_probe_test.go:TestGrokIsNotProbedWhenDisabledMissingOrNotLoggedIn	Rust 無專屬測試
+daemon/src/runners/quota_grok.rs	(探測 agent 名稱 amquota＋ULID 尾碼)	internal/runners/quota/grok_probe_test.go:TestGrokProbeNameTakesTheULIDTail	
+crates/am-base/src/probe_ws.rs	a_registered_workspace_is_a_probe_only_for_its_own_socket_and_a_little_past_its_end	internal/probews/probews_test.go:TestARegisteredWorkspaceIsAProbeOnlyForItsOwnSessionAndALittlePastItsEnd	key 由 (socket, ws) 改 (host, session, ws)
+crates/am-base/src/probe_ws.rs	leftovers_are_the_registered_unclosed_ids_of_that_socket_and_not_the_running_ones	internal/probews/probews_test.go:TestLeftoversAreTheRegisteredUnclosedIDsOfThatSessionAndNotTheRunningOnes	
+crates/am-base/src/probe_ws.rs	the_unclosed_set_survives_a_restart_through_the_file	internal/probews/probews_test.go:TestTheUnclosedSetSurvivesARestartThroughTheFile	檔案欄位改 host／session，與 Rust 檔不互通
+daemon/src/runners/quota.rs	the_claude_plan_label_reads_plan_tier_first_and_keeps_unknown_strings	internal/tools/plan_label_test.go:TestTheClaudePlanLabelReadsPlanTierFirstAndKeepsUnknownStrings	tools::claude_plan_label／read_login_answer（#2500）
+crates/am-base/src/tools.daemon-tests-tests.rs	reads_claude_auth_status_json	internal/tools/login_test.go:TestReadsClaudeAuthStatusJSON	期望值跟著 Rust 改成 Max
