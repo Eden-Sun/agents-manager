@@ -435,7 +435,13 @@ func (p *Proxy) forward(w http.ResponseWriter, r *http.Request, t Tunnel, origin
 			pr.Out.URL.Scheme = "http"
 			pr.Out.URL.Host = target
 			pr.Out.URL.User = nil
+			pr.Out.URL.RawQuery = pr.In.URL.RawQuery
 			pr.Out.Host = upstream
+			for _, h := range forwardedHeaders {
+				if v, ok := pr.In.Header[h]; ok {
+					pr.Out.Header[h] = append([]string(nil), v...)
+				}
+			}
 		},
 		Transport:     p.transport,
 		FlushInterval: -1,
@@ -453,6 +459,8 @@ func (p *Proxy) forward(w http.ResponseWriter, r *http.Request, t Tunnel, origin
 	}
 	rp.ServeHTTP(w, r.WithContext(ctx))
 }
+
+var forwardedHeaders = []string{"Forwarded", "X-Forwarded-For", "X-Forwarded-Host", "X-Forwarded-Proto"}
 
 func validHeaderValue(v string) bool {
 	for i := 0; i < len(v); i++ {
