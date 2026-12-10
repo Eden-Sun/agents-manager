@@ -62,6 +62,7 @@ daemon/src/runners/hookrecv.rs|daemon,go|@rust|@default
 daemon/src/supervisor_tests/shadow_fixture.rs|daemon,go|@rust|@default
 daemon/src/identity_prefs.rs|daemon,go|@rust|@default
 daemon/src/runners/claude_login_expiry.rs|daemon,go|@rust|@default
+daemon/src/runners/quota.rs|daemon,go|@rust|@default
 daemon/src/runners/relay_deputy.rs|daemon,go|@rust|@default
 daemon/src/runners/relay_requests.rs|daemon,go|@rust|@default
 daemon/src/runners/child_done.rs|daemon,go|@rust|@default
