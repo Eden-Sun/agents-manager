@@ -67,5 +67,11 @@ func TestEveryExportedTypeKeepsTheSentinelOutOfEverySurface(t *testing.T) {
 		redactguard.Exempt[HostPassDeps]("HostPassDeps", deps),
 		redactguard.Exempt[Recovery]("Recovery", runner),
 		redactguard.Exempt[HostPass]("HostPass", runner),
+		redactguard.Exempt[AutostartReviver]("AutostartReviver", runner),
+		redactguard.Exempt[ReviveDeps]("ReviveDeps", deps),
+		redactguard.Exempt[BootPass]("BootPass", iface),
+		redactguard.Exempt[ReviveHosts]("ReviveHosts", iface),
+		redactguard.Exempt[ReviveMaintenance]("ReviveMaintenance", iface),
+		redactguard.Exempt[LockedStarter]("LockedStarter", iface),
 	})
 }
