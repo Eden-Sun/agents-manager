@@ -1934,3 +1934,10 @@ Rust `daemon/src/lifecycle_tests/hookrecv/` 共 80 條：已轉譯 62、近似 7
 - native：`Install` 後才呼叫 `AdmitNativeDelivery`；失敗或 shutdown 時 `accept=false`、取消、釋放兩把 gate、等 join 後回 Unconfirmed；成功才 `accept=true` 並放行 runner。
 - 與 DB／設定／agent_md／同 run 驗證／native_resume／附件讀取有關的部分以 `SpawnPorts` 與 `TurnPlan` 注入，由接線段實作；`Plan` 一次回傳 bot／project／run 驗證後的 prompt、系統提示、限制、工具與 provider 工廠。
 - shortcut：`Plan` 把 `validated_turn` 與 limits／deps 的錯誤合併在同一次回傳，與 Rust 的先同對話檢查再算 limits 的錯誤順序略有不同（兩者都不產生副作用）。
+
+## P3 主 prompt、slash、冷恢復選單與續行提示（P3-2l，#2487，`internal/lifecycle/prompt`）
+
+- 冷恢復選單（`claude_resume_menu.rs` → `ResumeMenu`）：`AcceptIfShown`／`AcceptOn` 只在游標停在 Resume、兩次讀到的畫面（pane、來源、截斷、文字）完全相同、run／host 世代／pane session 每次按鍵前重查都仍有效時，經 `Hosts.RunIfCurrent` 按一次 Enter；任何一道不過回 `ErrColdResumePending`（`cold_resume_pending`），不重貼訊息。WARN 表（每組 run＋原因一次、上限 256、24 小時過期）、60 秒告警計時（觀測中斷 30 秒重算）與 `ops_alert` 入列（`supervisorinbox.PushInbox`，巡檢 bot 帶 `to_role=responder`）照 Rust。`AfterStart` 等空框連續 4 次穩定。介面：`Client`（pane 讀寫、`AgentGet`）、`Hosts`（`IsCurrent`、`RunIfCurrent`）、`Runs`（`ClientForRun`、`PaneTargetStale`），全部 nil 時 `NewResumeMenu` 拒絕。
+- 與 Rust 的差異：Rust 的 WARN 表與 pending 表是行程全域單例，Go 收在 `ResumeMenu` 實例裡（組裝端只建一個）；Rust `Mutex` poison 的情境 Go 不存在；淘汰同時間的項目時 Go 依鍵排序取最小（Rust HashMap 順序不定）。
+- 續行提示（`resume_nudge.rs` → `Nudger`）：`BusyBeforeRestart`／`PriorRunEndedBusy`／`Arm`／`Poke`／`CheckAt`／`WithdrawUnlessResumed` 照 Rust；候選表同樣只在記憶體。transcript 只讀本機（`transcriptread.ReadTail`，512 KiB），JSONL 每行用 `serdejson.DecodeAny` 嚴格解碼（尾端垃圾視同壞行略過）。排隊、flush 排程、身份設定目錄、撤回 queued turn 走消費端介面（`NudgeServices`、`Revoker`）；`Manual` 只給測試，關掉自動排程。
+- 接線待辦：`queue.Gates.AcceptResumeMenu`／`WithdrawUnlessResumed` 與 `delivery.ClaudeResumeMenu` 改接本套件；`NudgeServices.QueueNudge` 接本單第三段的 `QueueForNextTurn`（`daemon` lane）。
