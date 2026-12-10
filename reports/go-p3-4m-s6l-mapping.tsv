@@ -1,0 +1,134 @@
+rust_impl	rust_method	go_method	go_consumer	go_impl	status
+DeadPanesServices	maintenance_window_active	MaintenanceWindowActive			gap
+TranscriptOriginServices	started_by_the_cli_itself	StartedByTheCliItself			gap
+StuckTurnServices	retain_supervisor_runs	RetainSupervisorRuns			gap
+StuckTurnServices	sweep_child_alerts	SweepChildAlerts	lifecycle/stuckturns/service.go		consumer_only
+StuckTurnServices	sweep_child_done	SweepChildDone	lifecycle/stuckturns/service.go		consumer_only
+StuckTurnServices	local_transcript_allowed	LocalTranscriptAllowed	lifecycle/stop/service.go,lifecycle/stuckturns/service.go		consumer_only
+StuckTurnServices	codex_exact_reply	CodexExactReply	lifecycle/stuckturns/service.go		consumer_only
+StuckTurnServices	codex_home	CodexHome	lifecycle/stuckturns/service.go,lifecycle/delivery/services.go		consumer_only
+StuckTurnServices	emit_turn	EmitTurn	lifecycle/stuckturns/service.go,lifecycle/compaction/compaction.go	api/schedules/host.go,lifecycle/messages/turn.go	implemented
+SetupShareServices	cage_settings	CageSettings	lifecycle/setup/deps.go		consumer_only
+SetupShareServices	write_remote_private_file	WriteRemotePrivateFile	lifecycle/setup/deps.go		consumer_only
+IdentityAccess	identity_for_host	IdentityForHost	ports/domain.go	tools/quota_identities.go,tools/identities.go	implemented
+IdentityAccess	ensure_host_tools_detected	EnsureHostToolsDetected			gap
+IdentityAccess	cached_identity_logged_out	CachedIdentityLoggedOut			gap
+IdentityAccess	recheck_identity_login	RecheckIdentityLogin		tools/detect.go	implemented
+StartServices	lock_bot_for_start	LockBotForStart			gap
+StartServices	session_for_bot	SessionForBot	runners/relay/spawn.go,ports/herdr.go	ports/portstest/herdr.go	implemented
+StartServices	prepare_restricted_bot	PrepareRestrictedBot			gap
+StartServices	cage_environment	CageEnvironment			gap
+StartServices	install_restricted_prompt	InstallRestrictedPrompt			gap
+StartServices	restricted_launch_args	RestrictedLaunchArgs			gap
+StartServices	pane_env	PaneEnv		lifecycle/setup/paneenv.go	implemented
+StartServices	pretrust_for_start	PretrustForStart	runners/relay/spawn.go		consumer_only
+StartServices	apply_grok_startup_effort	ApplyGrokStartupEffort			gap
+StartServices	flush_once_running	FlushOnceRunning			gap
+StartServices	spawn_adopted_capture	SpawnAdoptedCapture			gap
+StartServices	watch_pane_on_session	WatchPaneOnSession	lifecycle/lcaux/default_session.go		consumer_only
+StartServices	session_connected_with_host_fence	SessionConnectedWithHostFence			gap
+StartServices	emit_lifecycle_event	EmitLifecycleEvent			gap
+TurnErrorServices	next_reset_for_bot	NextResetForBot	ports/domain.go	runners/quota/limits_bot.go,ports/portstest/domain.go	implemented
+TurnErrorServices	claude_limit_recorded	ClaudeLimitRecorded			gap
+TurnErrorServices	read_run_pane_recent_unwrapped	ReadRunPaneRecentUnwrapped			gap
+TurnErrorServices	host_utc_offset_secs	HostUtcOffsetSecs			gap
+TurnErrorServices	turn_changed	TurnChanged	lifecycle/live/relaywatch.go,ports/io.go	lifecycle/messages/turn.go,ports/portstest/io.go	implemented
+TurnErrorQuotaAccess	resolve_key	ResolveKey	ports/io.go	ports/portstest/io.go,dbview/schedules.go	implemented
+TurnErrorQuotaAccess	snapshot	Snapshot	ports/io.go	supervisor/health/snapshot.go,quota/store.go	implemented
+TurnErrorQuotaAccess	store_snapshot	StoreSnapshot	ports/io.go	ports/portstest/io.go	implemented
+QuotaHoldServices	try_limit_hit_for_bot	TryLimitHitForBot	lifecycle/queue/service.go,ports/domain.go	ports/portstest/domain.go	implemented
+QuotaHoldServices	running_model	RunningModel	lifecycle/queue/service.go,ports/domain.go	ports/portstest/domain.go	implemented
+QuotaHoldServices	billing_identity	BillingIdentity	lifecycle/queue/service.go,ports/domain.go	ports/portstest/domain.go,runners/quota/limits_bot.go	implemented
+QuotaHoldServices	limit_cleared_since	LimitClearedSince	lifecycle/queue/service.go,runners/quota/limits_bot.go	quota/store_cleared.go,runners/quota/limits_bot.go	implemented
+QuotaHoldServices	host_target	HostTarget	lifecycle/queue/service.go		consumer_only
+QuotaHoldServices	restore_limit_hit	RestoreLimitHit	lifecycle/queue/service.go	quota/store.go	implemented
+QuotaHoldServices	quota_base_for_host	QuotaBaseForHost	lifecycle/hookproc/hookproc.go,lifecycle/queue/service.go	quota/keys.go,ports/portstest/domain.go	implemented
+QuotaHoldServices	schedule_queue_flush	ScheduleQueueFlush			gap
+QuotaHoldServices	schedule_flush_retry	ScheduleFlushRetry	runners/supapi/deps.go,ports/domain.go	lifecycle/queue/timers.go,ports/portstest/domain.go	implemented
+RunStateServices	reconcile_host	ReconcileHost	runners/events/paneclose.go,lifecycle/stop/service.go	runners/reconcile/reconcile.go	implemented
+RunStateServices	finish_stop	FinishStop		lifecycle/stop/stop.go	implemented
+LiveApplyDebtContext	stamp_live_revision	StampLiveRevision			gap
+DeferredLiveContext	apply_live_setting_with_revision	ApplyLiveSettingWithRevision			gap
+GrokTranscriptServices	host_shell	HostShell			gap
+GrokTranscriptServices	grok_home_for	GrokHomeFor			gap
+GrokTranscriptServices	pids_in_pane	PidsInPane		memproc/panes.go	implemented
+GrokTranscriptServices	agy_session_load	AgySessionLoad			gap
+GrokTranscriptServices	consume_resume_session	ConsumeResumeSession			gap
+GrokTranscriptServices	agy_session_record_status	AgySessionRecordStatus			gap
+GrokTranscriptServices	emit_turn	EmitTurn	lifecycle/queue/service.go,lifecycle/stuckturns/service.go	api/schedules/host.go,lifecycle/messages/turn.go	implemented
+GrokTranscriptServices	claude_herdr_session	ClaudeHerdrSession			gap
+GrokTranscriptServices	claude_config_roots	ClaudeConfigRoots			gap
+BusySendServices	prompt_message_added	PromptMessageAdded			gap
+BusySendServices	turn_changed	TurnChanged	ports/io.go,lifecycle/live/relaywatch.go	lifecycle/messages/turn.go,eventbus/turn.go	implemented
+CodexSteerServices	plan_delivery	PlanDelivery		lifecycle/delivery/plan.go	implemented
+CodexSteerServices	execute_delivery	ExecuteDelivery			gap
+SendNowServices	prepare_delivery	PrepareDelivery	lifecycle/queue/sendnow_deliver.go		consumer_only
+SendNowServices	type_delivery_text	TypeDeliveryText	lifecycle/queue/sendnow_deliver.go		consumer_only
+SendNowServices	send_now_landed	SendNowLanded	lifecycle/queue/sendnow_deliver.go		consumer_only
+SendNowServices	confirm_send_now	ConfirmSendNow	lifecycle/queue/sendnow_deliver.go		consumer_only
+SuggestionServices	submit_gates	SubmitGates			gap
+SuggestionServices	client_for_run	ClientForRun	lifecycle/queue/queuednow.go,lifecycle/queue/service.go		consumer_only
+SuggestionServices	submit_locked	SubmitLocked			gap
+ResumeNudgeServices	identity_config_dir	IdentityConfigDir			gap
+ResumeNudgeServices	queue_nudge	QueueNudge			gap
+ResumeNudgeServices	schedule_queue_flush	ScheduleQueueFlush			gap
+ScreenServices	read_run_pane_recent_unwrapped	ReadRunPaneRecentUnwrapped			gap
+ScreenServices	insert_system_notice	InsertSystemNotice			gap
+ScreenServices	post_codex_security_banner_notice	PostCodexSecurityBannerNotice			gap
+ScreenServices	observe_codex_hook_review	ObserveCodexHookReview			gap
+ScreenServices	push_codex_security_banner_alert	PushCodexSecurityBannerAlert			gap
+ScreenServices	shadow_limit_hit	ShadowLimitHit			gap
+ScreenServices	mark_codex_limit_hit	MarkCodexLimitHit			gap
+ScreenServices	fail_in_flight_turn	FailInFlightTurn		db/coreq_lifecycle.go	implemented
+ScreenServices	apply_codex_limit_hit_quota	ApplyCodexLimitHitQuota			gap
+StopServices	lock_bot_for_stop	LockBotForStop			gap
+StopServices	notify_bot_status	NotifyBotStatus			gap
+StopServices	publish_lifecycle_event	PublishLifecycleEvent			gap
+StopServices	refresh_background_jobs	RefreshBackgroundJobs	lifecycle/stop/service.go		consumer_only
+StopServices	background_jobs_count	BackgroundJobsCount	lifecycle/stop/service.go		consumer_only
+StopServices	fail_in_flight	FailInFlight		lifecycle/stop/interruption.go	implemented
+StopServices	note_user_interrupt_of	NoteUserInterruptOf		lifecycle/stop/grace.go	implemented
+StopServices	announce_revoked	AnnounceRevoked	lifecycle/stop/service.go,runners/relay/deps.go	api/schedules/host.go,lifecycle/queue/revoke.go	implemented
+StopServices	revoke_orphaned_queued_turns	RevokeOrphanedQueuedTurns	lifecycle/stop/service.go	lifecycle/queue/revoke.go	implemented
+StopServices	stop_preview	StopPreview	lifecycle/stop/service.go		consumer_only
+StopServices	validate_workspace_path	ValidateWorkspacePath		share/core/folder.go	implemented
+StopServices	is_shared_host	IsSharedHost	lifecycle/stop/purge.go	hosts/mgr/manager.go	implemented
+QueueServices	relay_queue_denial	RelayQueueDenial	lifecycle/queue/service.go		consumer_only
+QueueServices	turn_changed	TurnChanged	lifecycle/live/relaywatch.go,ports/io.go	lifecycle/messages/turn.go,eventbus/turn.go	implemented
+QueueServices	message_added	MessageAdded	lifecycle/transcript/host.go		consumer_only
+QueueServices	bot_status_changed	BotStatusChanged	lifecycle/queue/service.go,lifecycle/poller/progress.go	shadow/env.go,eventbus/sink.go	implemented
+QueueServices	announce_revoked	AnnounceRevoked	lifecycle/stop/service.go,runners/relay/deps.go	api/schedules/host.go,lifecycle/queue/revoke.go	implemented
+QueueServices	note_run_gone	NoteRunGone	lifecycle/queue/service.go		consumer_only
+QueueServices	resume_gate	ResumeGate	lifecycle/queue/service.go		consumer_only
+QueueServices	interrupt_grace_left	InterruptGraceLeft	lifecycle/queue/service.go		consumer_only
+QueueServices	pane_ready_for_prompt	PaneReadyForPrompt	lifecycle/queue/service.go		consumer_only
+QueueServices	collect_hooks	CollectHooks			gap
+QueueServices	deliver_queued_prompt	DeliverQueuedPrompt	lifecycle/queue/service.go		consumer_only
+QueueServices	fail_in_flight	FailInFlight		lifecycle/stop/interruption.go	implemented
+QueueServices	fail_in_flight_or_owe	FailInFlightOrOwe	lifecycle/queue/service.go	lifecycle/stop/interruption.go	implemented
+QueueServices	close_owed	CloseOwed	lifecycle/queue/service.go		consumer_only
+QueueServices	put_back_owed	PutBackOwed	lifecycle/queue/service.go		consumer_only
+QueueServices	release_claim_owed	ReleaseClaimOwed	lifecycle/queue/service.go		consumer_only
+QueueServices	delivered_owed	DeliveredOwed	lifecycle/queue/service.go		consumer_only
+QueueServices	arm_stall_and_progress	ArmStallAndProgress	lifecycle/queue/service.go		consumer_only
+QueueServices	watch_late_proof	WatchLateProof	lifecycle/queue/service.go		consumer_only
+QueueServices	schedule_reconcile_settle	ScheduleReconcileSettle	lifecycle/queue/service.go		consumer_only
+OwedDeliveryServices	mark_delivery	MarkDelivery			gap
+OwedDeliveryServices	watch_late_proof_after_owed	WatchLateProofAfterOwed			gap
+OwedDeliveryServices	queue_put_back	QueuePutBack			gap
+OwedDeliveryServices	queue_release_claim	QueueReleaseClaim			gap
+OwedDeliveryServices	message_added	MessageAdded	lifecycle/transcript/host.go		consumer_only
+OwedDeliveryServices	turn_changed	TurnChanged	lifecycle/live/relaywatch.go,ports/io.go	lifecycle/messages/turn.go,eventbus/turn.go	implemented
+InterruptionServices	log_interrupted_since	LogInterruptedSince			gap
+InterruptionServices	log_interrupted_after	LogInterruptedAfter			gap
+InterruptionServices	log_shows_prompt_since	LogShowsPromptSince			gap
+RelayWatchServices	arm_progress	ArmProgress	lifecycle/lateproof/service.go,lifecycle/hookproc/hookproc.go	lifecycle/poller/progress.go	implemented
+RelayWatchServices	turn_changed	TurnChanged	lifecycle/live/relaywatch.go,ports/io.go	lifecycle/messages/turn.go,ports/portstest/io.go	implemented
+RelayWatchServices	mark_run_exited	MarkRunExited	lifecycle/live/relaywatch.go,lifecycle/lcaux/default_session.go	lifecycle/queue/runexit.go	implemented
+RelayWatchServices	sweep_dead_panes	SweepDeadPanes	lifecycle/stuckturns/service.go,lifecycle/live/relaywatch.go		consumer_only
+RelayWatchServices	spawn_relay_watch	SpawnRelayWatch			gap
+TurnEventHostServices	child_done_after_completed_turn	ChildDoneAfterCompletedTurn	lifecycle/messages/service.go		consumer_only
+TurnEventHostServices	publish_lifecycle_turn	PublishLifecycleTurn			gap
+TurnEventHostServices	ask_answers_after_fallback	AskAnswersAfterFallback			gap
+InterruptGraceHostServices	codex_interrupted_after	CodexInterruptedAfter	lifecycle/stop/service.go		consumer_only
+RestartHoldHostServices	open_restart_intents	OpenRestartIntents			gap

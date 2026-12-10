@@ -66,3 +66,4 @@ daemon/src/supervisor_tests/controller.rs	tests::an_unreadable_supervisor_row_at
 (go-only)		TestTheUserAndAnAgmRoleReachTheGoHandlers	added	使用者／AGM 角色可達；nil 依賴 503 not_wired
 (go-only)		TestAnUnconfiguredRuntimeHandsTheRequestToRust	added	未 Configure 時轉 Rust
 go-only	-	TestAClosedOrExecutingAssignmentIsNotReDecided	go-only	post_review already_closed／still_executing 分支
+(go-only)		TestFailInFlightSQLMatchesRustVerbatim	added	s6_l QueueServices fail_in_flight／fail_in_flight_or_owe 的 in-flight 查詢逐字守門（Go 在 lifecycle/stop）
