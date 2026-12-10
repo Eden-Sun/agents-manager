@@ -1789,7 +1789,13 @@ SQL 守門：`TestTransitionSQLMatchesTheRustStoreVerbatim` 逐字比對 Rust �
 | `app_ports_p2::a_zero_ssh_port_is_refused_before_it_can_be_written` | `configcheck.TestAZeroSSHPortIsRefusedBeforeItCanBeWritten`、`TestHandEditedFileKeepsExplicitBlankSessionAndZeroPort` | 已移植 |
 | `projection::an_identity_name_is_resolved_on_the_bots_own_host` | `configcheck.TestAnIdentityNameIsResolvedOnTheBotsOwnHost` | 已移植（只驗純函式） |
 | `projection::a_host_named_local_refuses_to_project_instead_of_hijacking_the_local_host`、`a_hand_edited_option_looking_ssh_target_refuses_to_project` | `configcheck.TestAHandEditedInvalidHostRefusesEveryWriteAndLeavesTheFile` | 部分：驗證層與「檔案不動」已移植；開機投影（`project_config_at_startup`）歸投影接線單 |
-| `ConfigChangeHooks::audit_*`（daemon `config_audit`） | `TestHooksAuditExternalChangeAndWrite` | 已移植 `AuditExternalChange`、`AuditWrite`；`AuditReloadUnchanged` 未移植（Go 不追蹤 mtime）；稽核的 log 內容由注入端決定 |
+| `ConfigChangeHooks::audit_*`（daemon `config_audit`） | `TestHooksAuditExternalChangeAndWrite`、`configcheck.TestExternalRewritesAndOwnWritesAreBothLogged` | 已移植：`configcheck.Hooks.AuditExternalChange`／`AuditWrite`（見下方段十）；`AuditReloadUnchanged` 未移植（Go 不追蹤 mtime） |
+| `config_audit::diff_names_removed_and_added_bots_by_id` | `configcheck.TestDiffNamesRemovedAndAddedBotsByID` | 已移植（另補沒有 id 的列 `?name`／`?path`） |
+| `config_audit::a_self_reported_caller_never_fills_the_verified_bot_slot` | `configcheck.TestASelfReportedCallerNeverFillsTheVerifiedBotSlot` | 已移植 |
+| `config_audit::a_request_without_the_headers_records_dashes` | `configcheck.TestARequestWithoutTheHeadersRecordsDashes` | 已移植（另補非可見 ASCII 標頭記 `-`、160 字截斷） |
+| `config_audit::http_caller_is_dash_outside_a_request_and_the_request_inside_one` | `configcheck.TestHTTPCallerIsDashOutsideARequestAndTheRequestInsideOne` | 已移植（task_local 改為 ctx 值） |
+| `config_audit::a_callsite_first_hit_on_another_thread_while_capturing_still_reaches_the_capture` | — | 不移植：tracing-core callsite 快取的測試輔助缺陷，slog 沒有對應機制 |
+| `projection::external_rewrites_and_own_writes_are_both_logged` | `configcheck.TestExternalRewritesAndOwnWritesAreBothLogged` | 已移植（改 Go 擁有的 `server.herdr_session` 觸發寫入；Rust 版改 `projects[0].label`，Go 不擁有 projects；不斷言呼叫位置） |
 - **接線約束**：寫檔前必須先以（合併後的樹、`latest`、`before`）呼叫 `undoEnsureNoNewDuplicates`，順序對齊 Rust `ensure_no_new_duplicates`；先寫檔再檢查會留下已造成重複的設定。
 - **路徑展開**：`ProjectedPath` 只展開 `~`、`~/`（同 Rust `canonical_path`）；`$HOME/…`、`${HOME}/…` 原樣送去 canonicalize，解不開就回原字串。
 
@@ -1924,7 +1930,7 @@ Rust `daemon/src/lifecycle_tests/hookrecv/` 共 80 條：已轉譯 62、近似 7
 - **Hook**（`hooks.go`）：`ValidateProjection`（寫檔前、每次編輯都跑，撤銷不跑）、`AuditExternalChange`（重讀發現別人改檔）、`AuditWrite`（Go 自己寫檔後）。預設 no-op。
 - **已知差異**：
   - 撤銷插回的 `hosts`／`identities` 列不從寫入前全文取原段（Rust `undo_from`），因此該列的註解與未知鍵不會回來；Go 只用 `ownedText` 重新產生。
-  - 不帶 `at`（呼叫端位置）；log 位置交給注入端。
+  - 不帶 `at`（呼叫端位置），見段十。
   - 無 `AuditReloadUnchanged`（不追蹤 mtime）。
   - 首次寫入的撤銷不可達：Go 拒寫不存在的 config.toml（`renderOwned`）。
   - 撤銷後的檔案 `Base` 為 nil 而磁碟又不符時回 `ErrChangedAfterCreate`。
@@ -1936,3 +1942,10 @@ Rust `daemon/src/lifecycle_tests/hookrecv/` 共 80 條：已轉譯 62、近似 7
 - `configcheck.Validate` 逐條對齊 `daemon/src/projection.rs` 的 `check`（訊息字串相同，錯誤型別 `*Invalid`，`Error()` 帶「（config.toml 未變更）」，對應 Rust `ConfigInvalid`）；env／args 錯誤照 Rust `{e:?}` 包成 `Bad("…")`。bot 引用的身份以 `tools.MergeIdentities(…, 專案主機, shell 未知)` 解析，與 Rust `merge_identities(…, None)` 相同。
 - `Store.ChangeGuarded`＝`update_guarded_at`：`guard` 在 `ValidateProjection` 之後、寫檔之前；撤銷路徑不跑兩者。
 - 已知差異：`daemon_url` 用 Go `net/url` 判斷（Rust 為 WHATWG `url`）。實際會寫的 `http(s)://主機[:埠][/]` 兩邊一致；`http:host`（缺斜線）、埠號超過 65535 這類 WHATWG 會正規化或拒絕的寫法，Go 分別拒絕／接受。
+
+### 寫入稽核（P3-5a 段十，#2473c，`internal/configcheck`）
+
+- `Hooks{Log, FS}` 的 `AuditExternalChange`（WARN「config.toml changed outside this daemon; reloaded before applying update」）與 `AuditWrite`（INFO「config.toml written」）對齊 `config_audit::log_external_change`／`log_write`：欄位 `http`、`bots_before/after`、`removed/added_bots`、`projects_before/after`、`removed/added_projects`、`mtime`（UTC 毫秒 RFC3339）、`size`；檔案讀不到記 `-`。`Log` 為 nil 用 `slog.Default()`，`FS` 為 nil 時 `mtime`／`size` 記 `-`。
+- `config.Hooks` 的兩個稽核方法改收 `ctx`：HTTP 呼叫端描述放在 ctx（`WithHTTPCaller`／`HTTPCaller`，沒有就是 `-`），取代 Rust `HTTP_CALLER` task_local；接線時由 auth 中介層在驗證通過後以 `DescribeRequest(r, 驗過的 bot, 驗過的 service)` 設定。
+- `DescribeRequest` 對齊 `describe_request`：標頭只取第一個值、非可見 ASCII（`HeaderValue::to_str` 失敗）記 `-`、最多 160 字；`peer` 用 `http.Request.RemoteAddr`。
+- 已知差異：不記呼叫位置（Rust `caller`／`noticed_by` 是 `#[track_caller]`）；log 為 slog 格式，清單欄位印成 `[a b]`（Rust 為 `["a", "b"]`）。
