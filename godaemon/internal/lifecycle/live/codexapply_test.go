@@ -246,3 +246,27 @@ func TestASupportedReadableEmptyComposerAllowsAVerifiedModelAndEffortApply(t *te
 func boolPtr(b bool) *bool {
 	return &b
 }
+
+func TestTheFallbackNeverTypesIntoAComposerThatIsNotEmpty(t *testing.T) {
+	idle := fixtureText(t, "codex-0.155-idle.ansi")
+	residue := strings.Replace(idle, "\x1b[2mAsk Codex to do anything", "\x1b[0m/model", 1)
+	if residue == idle {
+		t.Fatal("fixture has no placeholder to turn into a residue line")
+	}
+	tui := &scriptedTUI{reads: map[string][]readStep{"p": {
+		{text: idle}, {text: idle}, {text: idle}, {text: idle}, {text: idle},
+		{text: residue},
+	}}}
+	a := testApplier(tui)
+	bot := Settings{Model: "gpt-6-astra", Effort: "high"}
+	_, err := a.Apply(context.Background(), "p", bot, boolPtr(false), []string{"model", "effort"}, "0.164.0", "")
+	if err != ReasonOneshotResidue {
+		t.Fatalf("err = %v, want %v", err, ReasonOneshotResidue)
+	}
+	if got := tui.texts(); len(got) != 1 {
+		t.Fatalf("typed %v: only the one-line command may be typed, no menu `/model`", got)
+	}
+	if got, want := tui.keys(), []string{"key Enter"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("keys = %v, want %v", got, want)
+	}
+}
