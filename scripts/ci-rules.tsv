@@ -98,6 +98,7 @@ crates/am-base/src/cargo_shim.rs|daemon,go|@rust|@default
 crates/am-base/src/kill_shim.rs|daemon,go|@rust|@default
 crates/am-lifecycle/src/lifecycle/agy_busy.rs|daemon,go|@rust|@default
 crates/am-lifecycle/src/hookrecv.rs|daemon,go|@rust|@default
+crates/am-lifecycle/src/lifecycle/poller.rs|daemon,go|@rust|@default
 crates/am-lifecycle/src/hookrecv/*|daemon,go|@rust|@default
 crates/am-base/src/kill_guard.rs|daemon,go|@rust|@default
 crates/am-base/src/supervisor_inbox.rs|daemon,go|@rust|@default

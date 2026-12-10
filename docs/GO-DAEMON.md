@@ -120,6 +120,15 @@ Go 入口（`server.New`）對 Rust 的 URI 解析器不收的 request target �
 - `validate()`：`<領域>Wiring` 的每個欄位不得為 nil；服務裡型別名以 `Deps` 結尾或欄位名為 `deps` 的 struct，其介面／函式／指標／map／chan 欄位不得為 nil 或 typed-nil；刻意為 nil 的路徑登記在 `allowedNil` 並寫理由。`ports.RuntimeSet` 尚未接上的欄位登記在 `pendingPorts`（值是負責的單），接上的人同時把該列刪掉；表清空後 `validate()` 才會呼叫 `RuntimeSet.Validate()`。
 - 關機順序（對照 Rust `finish_serve`）：取消生命週期 ctx → HTTP `Shutdown` 最多 20 秒，逾時 `Close` → 等背景工作最多 30 秒，逾時記下名稱後放棄 → `onShutdown` → 關 shadow 寫池。
 
+### lifecycle poll（W1D，#2529，`wire_lifecycle_poll.go`）
+
+- 建 `messages.Service`、`live.Runtime`／`live.Relay`、`judge.Service`＋`Sweeper`＋`CollisionSpawner`、`stuckturns.Service`、`poller.Service`、`spoolreplay.Replayer`；背景迴圈 `stuck-turn-sweeper`（`stuckturns.Service.SweepLoop`）、`hook-spool-scanner`。
+- adapter 一律 `poll*` 前綴；W6／W8 的服務經 `c.rt.*` 在呼叫時取（`HostRuntime`、`EventSink`、`HerdrPort`），未接時走保守預設。別張單 internal 服務（queue、relay child done、hosts、hookproc、hook inbox wake、judge config、dead panes、deferred live）收在 `lcPoll.peers`，合併時在一處填；未填時記一次 warn、不動作。
+- 尚未移植的 Rust 邏輯列在 `pollGaps`（逐方法的保守預設與原因），完整對照在 `reports/go-p3-2529-test-mapping.tsv`。保守預設的方向：不完成回合（`TryFallback` 回錯、`BeforeIdleClose` 回 `Wait`）、不放行（`KeyReady`、`LocalTranscriptAllowed` 回 false）。
+- relay 的 `ScreensFor` 讀 80 行 styled snapshot，pane／source 不符或 `Truncated` 一律拒絕（`ports.HerdrPaneRead.Truncated` 為此新增，`herdrport` 照 herdr 回傳填）。
+- `poller.TurnEchoTexts`／`StoreState`：移植 Rust `poller::turn_echo_texts`（`prompt_text` 優先、再接 `delivertext.Candidates`，SQL 逐字守門）。
+- 待 W0：`lifecycle_poll` 領域與 `core.lcPoll` 欄位（目前 `wireLifecyclePoll` 回傳 wiring、未登錄 `domains`）；`eventbus.TurnBus` 單一實例應移進 `core`（目前暫建在 `lcPoll.turns`）。
+
 ## P3 事件匯流排與 `/ws`（P3-0d，`internal/eventbus`、`internal/ws`）
 
 本單只有元件，**沒有接任何路由**：`GET /ws` 仍反代到 Rust。
