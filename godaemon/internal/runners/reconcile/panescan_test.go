@@ -147,6 +147,7 @@ func (se *scanEnv) cols(stmt string, args ...any) string {
 
 func (se *scanEnv) record(panes []map[string]any, observed map[string]*paneObserved) ScanOutcome {
 	se.t.Helper()
+	time.Sleep(2 * time.Millisecond)
 	out, _, err := se.s.RecordScan(context.Background(), "local", panes, observed, db.Now())
 	if err != nil {
 		se.t.Fatal(err)
