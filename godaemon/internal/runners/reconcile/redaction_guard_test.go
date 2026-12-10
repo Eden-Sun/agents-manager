@@ -89,5 +89,11 @@ func TestEveryExportedTypeKeepsTheSentinelOutOfEverySurface(t *testing.T) {
 		redactguard.Exempt[RetireMode]("RetireMode", "closed enum of package constants"),
 		redactguard.Exempt[RetireOutcome]("RetireOutcome", "closed enum of package constants"),
 		redactguard.Exempt[RetirePane]("RetirePane", "closed enum of package constants"),
+		redactguard.Exempt[AutostartReviver]("AutostartReviver", runner),
+		redactguard.Exempt[ReviveDeps]("ReviveDeps", deps),
+		redactguard.Exempt[BootPass]("BootPass", iface),
+		redactguard.Exempt[ReviveHosts]("ReviveHosts", iface),
+		redactguard.Exempt[ReviveMaintenance]("ReviveMaintenance", iface),
+		redactguard.Exempt[LockedStarter]("LockedStarter", iface),
 	})
 }

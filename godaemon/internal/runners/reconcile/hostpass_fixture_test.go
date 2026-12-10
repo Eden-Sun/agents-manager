@@ -342,6 +342,7 @@ type runsFake struct {
 	restart   bool
 	notRecord bool
 	swept     int
+	preempt   func(runID string)
 }
 
 func (r *runsFake) HasOpenRestartForRun(context.Context, string, string, string) (bool, error) {
@@ -353,6 +354,12 @@ func (r *runsFake) ClaudeWorkingReport(context.Context, db.Run) observed.Report 
 func (r *runsFake) MarkRunExited(_ context.Context, runID, reason string) queue.RunExit {
 	if r.notRecord {
 		return queue.ExitNotRecorded
+	}
+	if r.preempt != nil {
+		r.preempt(runID)
+	}
+	if r.e.scalar("SELECT COUNT(*) FROM runs WHERE id=? AND state IN ('starting','running','stopping')", runID) == int64(0) {
+		return queue.ExitAlreadyEnded
 	}
 	r.e.exec("UPDATE runs SET state='exited', exit_reason=?, ended_at=? WHERE id=? AND state IN ('starting','running','stopping')", reason, db.Now(), runID)
 	return queue.ExitRecorded

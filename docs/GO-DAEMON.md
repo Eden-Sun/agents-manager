@@ -2738,3 +2738,15 @@ redactguard：含檔案內容或檔名的型別（`RFSFrame`、`PrivateFile`、`
 - `remotetrash` 的四段遠端腳本（`guard`／`restore`／`ids`／`gc`）以 `*.sh.tmpl` 內嵌，內容就是 Rust `format!` 字面值（`{{`、`}}`、`{name}` 寫法相同），`TestScriptsAreVerbatim` 逐字比對 `crates/am-base/src/remote_trash.rs`；改 Rust 腳本要同步這四個檔。逾時：還原 10 秒，其餘 30 秒。
 - 補還原的退避（`remote_restore_backoff`）：第一次失敗等 5 分鐘、之後加倍、上限 6 小時；滿 12 次停止自動重試並發一則 `ops_alert`（`remote_restore_gave_up`，同一台同一顆只一則）。
 - 尚未接上、需要別張票的部分：`buildslots.Pusher` 的 `Snapshot`（`/api/build-slots` 本體與 `[build]` 設定未移植）、`pretranslate.Translator`（#2469）、github issues／submodules 的 HTTP 路由、還原 API 呼叫 `RestoreFor`。
+## P3 對帳後補開與被打斷的刪除／promote 補完（P3-4i 段 F，#2513，`internal/runners/reconcile`）
+
+對照表：`reports/go-p3-2513-test-mapping.tsv`。
+
+### 補開（`autostart_revive.rs`、`runners/autostart_revive.rs` → `revive.go`）
+
+- `AutostartReviver` 實作段 E 留下的 `Reviver`：`SpawnRevive` 丟背景、不讓對帳呼叫端等；`Revive` 只在該主機開機那輪 autostart 已是 `Done`、herdr 不在維護中（讀不到維護狀態也不動）時逐顆處理。
+- 資格（`eligible`）拿 bot 鎖前後各驗一次：bot 還在、autostart、不是 child、專案沒移交、仍在這台已連線的主機、沒有 active run、最後一個 run 就是遺失的那顆且退出原因是 `agent not found during reconcile` 或 `pane gone`。
+- 同一顆 lost run 只決定一次（已有 `bot_lost:<bot>:<run>` 就不碰）；30 分鐘內 `restarted`／`failed` 滿 3 次只記 `backoff`。結果寫 supervisor inbox `bot_lost`（payload 欄位與 Rust 相同）。
+- `SweepLostByPaneGone`／`RunPaneGoneSweeper`：每 30 秒撈最近 30 分內最後一個 run 是 `exited/pane gone` 的 autostart 非 child bot，依主機交給 `SpawnRevive`。
+- 與 Rust 的差異：Rust 的 `shutdown` token 與 `background_tasks` tracker 對應 `ReviveDeps.Shutdown`（已取消就不再補開、等鎖時放棄）與 `Wait()`（等進行中的補開做完，之後不再收新的）；進行中的啟動與 DB 讀寫用 `context.WithoutCancel`，關機不會中斷已開始的啟動。`race_point` 改為測試鉤子 `beforeStart`。啟動 panic 記成 `failed` 並放鎖（Rust 的 `JoinError`）。
+- 接線條件：`ReviveDeps.Boot` 給同一個 `*Runner`（`AutostartStatus`）；`Runner` 建構需要 `Reviver`，組裝端先建 reviver 並以晚綁定的轉接物件提供 `Boot`。`LockedStarter.StartBotLocked` 必須在呼叫端已持有的 bot 鎖內啟動、不可再取同一把鎖；`RunPaneGoneSweeper` 傳 daemon 生命週期 ctx；關機順序先取消 `Shutdown` 再 `Wait()`。
