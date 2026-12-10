@@ -404,7 +404,11 @@ func ClaudeTail(ctx context.Context, site Site, roots []string, sid, recorded st
 }
 
 func claudeRemoteTail(ctx context.Context, site Site, roots []string, sid, recorded string) (string, string, bool, error) {
-	args := []string{hosts.SHQuote(claudeTailPy), hosts.SHQuote(sid), strconv.FormatInt(MaxReadBytes, 10), hosts.SHQuote(claudeLogMark), hosts.SHQuote(recorded)}
+	return claudeRemoteTailMax(ctx, site, roots, sid, recorded, MaxReadBytes)
+}
+
+func claudeRemoteTailMax(ctx context.Context, site Site, roots []string, sid, recorded string, max int64) (string, string, bool, error) {
+	args := []string{hosts.SHQuote(claudeTailPy), hosts.SHQuote(sid), strconv.FormatInt(max, 10), hosts.SHQuote(claudeLogMark), hosts.SHQuote(recorded)}
 	for _, r := range roots {
 		args = append(args, hosts.SHQuote(r))
 	}
