@@ -36,6 +36,7 @@ type fakeHerdr struct {
 	failNext   map[string]error
 	alwaysFail map[string]error
 	onWait     func()
+	stubborn   bool
 }
 
 func newFakeHerdr() *fakeHerdr { return &fakeHerdr{failNext: map[string]error{}} }
@@ -329,7 +330,7 @@ func (w *world) EnsureClaudeOnboarded(dir string) bool {
 
 func (w *world) KindInstalled(context.Context, string, string) error       { return nil }
 func (w *world) ClaudeHookWarning(context.Context, db.Bot, string) *string { return nil }
-func (w *world) RefuseHandedOff(context.Context, ports.BotID) error        { return nil }
+func (w *world) RefuseHandedOff(context.Context, ports.BotID) error        { return w.rw.handedOff }
 func (w *world) ExpertHostGate(string) sync.Locker                         { return &sync.Mutex{} }
 func (w *world) LaunchRev(db.Bot) string                                   { return "rev" }
 func (w *world) Pretrust(_ context.Context, _ db.Bot, _ string, dir string) []string {
