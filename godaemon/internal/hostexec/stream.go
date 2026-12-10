@@ -21,7 +21,11 @@ const streamStderrMax = 64 << 10
 
 var ErrStreamClosed = errors.New("remote stream closed")
 
-const streamRemote = `exec 3<&0 0</dev/null; ( ( trap '' TERM; head -c "$1" <&3; exec >&-; cat <&3 >/dev/null; kill -TERM 0; sleep 2; kill -KILL 0 ) 2>/dev/null & ) | /bin/sh -c "$2" 3<&- & exec 3<&- >/dev/null 2>&1; wait $!`
+const streamRemote = `exec 3<&0 0</dev/null; ` +
+	`( trap '' TERM; d=$$; while :; do p=$(ps -o ppid= -p "$d" | tr -d ' '); [ -n "$p" ] && [ "$p" -gt 1 ] || exit 0; ` +
+	`case $(ps -o comm= -p "$p") in *sshd*) break;; esac; d=$p; done; ` +
+	`while ps -p "$p" >/dev/null; do sleep 1; done; kill -TERM 0; sleep 2; kill -KILL 0 ) </dev/null >/dev/null 2>&1 & ` +
+	`( ( trap '' TERM; head -c "$1" <&3; exec >&-; cat <&3 >/dev/null; kill -TERM 0; sleep 2; kill -KILL 0 ) 2>/dev/null & ) | /bin/sh -c "$2" 3<&- & exec 3<&- >/dev/null 2>&1; wait $!`
 
 const streamLeader = `exec 4<&0
 "$0" "$@" <&4 3>&- 4<&- &
@@ -50,7 +54,7 @@ type Stream struct {
 	mu     sync.Mutex
 	cause  error
 	killed bool
-	reaped bool
+	sealed bool
 	inDone bool
 	eof    bool
 	stop   func() bool
@@ -170,7 +174,7 @@ func (s *Stream) abort(cause error) {
 	default:
 		s.killed = true
 	}
-	if !s.reaped {
+	if !s.sealed {
 		signalGroup(s.cmd.Process.Pid, syscall.SIGKILL)
 	}
 	s.mu.Unlock()
@@ -198,6 +202,11 @@ func (s *Stream) Read(b []byte) (int, error) {
 	return n, ports.NewPortErrorCause(ports.PortFailed, "read ssh "+s.target+": "+err.Error(), err)
 }
 
+var (
+	beforeReap = func(*Stream) {}
+	reapLeader = func(cmd *exec.Cmd) error { return cmd.Wait() }
+)
+
 func (s *Stream) Close() error {
 	s.once.Do(func() {
 		s.mu.Lock()
@@ -223,12 +232,14 @@ func (s *Stream) Close() error {
 		case <-time.After(s.reap):
 			gone = false
 		}
+		s.mu.Lock()
+		s.sealed = true
+		s.mu.Unlock()
+		beforeReap(s)
+		reap := reapLeader
 		reaped := make(chan struct{})
 		go func() {
-			_ = s.cmd.Wait()
-			s.mu.Lock()
-			s.reaped = true
-			s.mu.Unlock()
+			_ = reap(s.cmd)
 			close(reaped)
 		}()
 		select {
@@ -238,7 +249,11 @@ func (s *Stream) Close() error {
 			<-s.copied
 		}
 		_ = s.errR.Close()
-		<-reaped
+		select {
+		case <-reaped:
+		case <-time.After(s.reap):
+			gone = false
+		}
 		s.mu.Lock()
 		killed := s.killed
 		s.mu.Unlock()
