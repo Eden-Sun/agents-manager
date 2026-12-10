@@ -132,3 +132,46 @@ func TestWSSlackReachesTimestampsInsideJSONStringFields(t *testing.T) {
 		t.Fatal("the slack must not hide a different non-timestamp value inside status_json")
 	}
 }
+
+func TestBackgroundWSEventsAreDroppedOnBothSides(t *testing.T) {
+	quota := []byte(`{"host":"local","kind":"claude","quota":{"limit_hit":{"at":"2026-12-10T16:02:42.613Z"}}}`)
+	status := []byte(`{"bot_id":"b"}`)
+	rep := shadow.DiffWSEvents(
+		[]shadow.WSOutEntry{{EventKind: "quota_updated", Data: quota}, {EventKind: "bot_status", Data: status}},
+		[]shadow.CapturedWSEvent{{EventKind: "bot_status", Data: status}, {EventKind: "quota_updated", Data: quota}},
+		shadow.DiffOptions{},
+	)
+	if rep.Diff != 0 || rep.Matched != 1 || rep.BackgroundFiltered != 1 || rep.ActualBackground != 1 {
+		t.Fatalf("a background event Go also emits must be dropped on both sides: %+v", rep)
+	}
+	rep = shadow.DiffWSEvents(nil, []shadow.CapturedWSEvent{{EventKind: "bot_status", Data: status}}, shadow.DiffOptions{})
+	if rep.Diff != 1 || rep.ActualBackground != 0 {
+		t.Fatalf("a foreground extra event must still count: %+v", rep)
+	}
+}
+
+func TestLifecyclePresetSlacksTimestampsInsideQuotaJSON(t *testing.T) {
+	row := func(at, until string) string {
+		return `INSERT INTO quota_cache (key, quota_json, updated_at) VALUES ('claude', '{"limit_hit":{"at":"` + at + `","until":"` + until + `","bucket":"five_hour"},"source":"claude-limit-hit"}', '` + at + `');`
+	}
+	o := shadow.WithLifecyclePreset(shadow.RunOptions{})
+	diff := func(exp, act string) int {
+		_, initDB := testdb.Fresh(t, refsInit)
+		_, expDB := testdb.Fresh(t, refsInit+exp)
+		_, actDB := testdb.Fresh(t, refsInit+act)
+		rep, err := shadow.DiffDB(context.Background(), initDB, expDB, actDB, shadow.DiffOptions{
+			TimestampSlackMS: o.TimestampSlackMS, WriteTimestampWhitelist: o.WriteTimestampWhitelist,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return rep.RowsDiff
+	}
+	exp := row("2026-12-10T16:02:42.613Z", "2026-12-10T21:02:42.613Z")
+	if n := diff(exp, row("2026-12-10T16:02:42.611Z", "2026-12-10T21:02:42.611Z")); n != 0 {
+		t.Fatalf("a 2ms drift inside quota_json is within the preset slack, got %d", n)
+	}
+	if n := diff(exp, row("2026-12-10T16:02:42.611Z", "2026-12-10T22:02:42.611Z")); n != 1 {
+		t.Fatalf("a different reset time inside quota_json must still differ, got %d", n)
+	}
+}
