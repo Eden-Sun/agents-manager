@@ -33,6 +33,9 @@ func p2Bins(t *testing.T) bins {
 	t.Helper()
 	b := bins{os.Getenv("AM_P2_RUST_BIN"), os.Getenv("AM_P2_GO_BIN"), os.Getenv("AM_P2_DAEMON_DIR")}
 	if b.rust == "" || b.goDaemon == "" || b.daemonDir == "" {
+		if os.Getenv("AM_P2_REQUIRE") == "1" {
+			t.Fatal("AM_P2_REQUIRE=1 but AM_P2_RUST_BIN / AM_P2_GO_BIN / AM_P2_DAEMON_DIR did not reach the test (a go shim that runs tests elsewhere drops them)")
+		}
 		t.Skip("AM_P2_RUST_BIN / AM_P2_GO_BIN / AM_P2_DAEMON_DIR unset; see run-p2-contract.sh")
 	}
 	return b

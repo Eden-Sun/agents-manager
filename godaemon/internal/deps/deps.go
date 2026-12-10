@@ -3,6 +3,7 @@ package deps
 import (
 	"database/sql"
 	"net/http"
+	"slices"
 	"sync"
 	"sync/atomic"
 
@@ -88,6 +89,19 @@ var (
 	routeMux    *http.ServeMux
 	routeGroups map[string]string
 )
+
+func RegisteredGroups() []string {
+	routeMetaMu.RLock()
+	defer routeMetaMu.RUnlock()
+	var out []string
+	for _, r := range routeMeta {
+		if r.group != "" && !slices.Contains(out, r.group) {
+			out = append(out, r.group)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
 
 func IsGoOwnedRoute(r *http.Request) (bool, string, string) {
 	routeMetaMu.RLock()

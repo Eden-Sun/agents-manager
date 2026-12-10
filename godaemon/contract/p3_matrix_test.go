@@ -4,10 +4,12 @@ import (
 	"fmt"
 	"os"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/routes"
 )
 
@@ -122,5 +124,21 @@ func TestP3SharePortalSSEIsStillPending(t *testing.T) {
 		if strings.Contains(p, " /s/") {
 			t.Errorf("Go now serves %s: add the share portal (GET /s/{token}/api/events SSE) to the P3 matrix before wiring it", p)
 		}
+	}
+}
+
+func TestP3GroupsComeFromTheRouteRegistry(t *testing.T) {
+	groups := deps.RegisteredGroups()
+	for _, want := range []string{"lineage", "drafts", "prefs", "readmarks", "ledger", "outbox", "misc", "rewind", "schedules"} {
+		if !slices.Contains(groups, want) {
+			t.Errorf("registered groups %v lack %s", groups, want)
+		}
+	}
+	src, err := os.ReadFile("p3_matrix_linux_test.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(src), "var p3Groups = deps.RegisteredGroups()") {
+		t.Error("the P3 matrix must enable every registered group, not a hand-written list")
 	}
 }
