@@ -11,10 +11,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 )
 
-var (
-	ErrMissingDeps         = errors.New("turnclose: missing deps")
-	ErrLoginPromptUnported = errors.New("login_prompt on_auth_failure／on_turn_ok 尚未移植到 Go")
-)
+var ErrMissingDeps = errors.New("turnclose: missing deps")
 
 type Fences interface {
 	Fence(ctx context.Context, host ports.HostID) (*ports.HostFence, error)
@@ -103,16 +100,6 @@ func (s *Services) TurnCloseOK(ctx context.Context, botID ports.BotID, fence *po
 
 func (s *Services) TurnCloseClearLimit(ctx context.Context, botID ports.BotID) error {
 	return s.withBot(ctx, botID, func(bot db.Bot) error { return s.d.Limits.ClearLimitHitForBot(ctx, bot) })
-}
-
-type UnportedLogins struct{}
-
-func (UnportedLogins) OnAuthFailure(context.Context, db.Bot, *ports.HostFence) error {
-	return ErrLoginPromptUnported
-}
-
-func (UnportedLogins) OnTurnOK(context.Context, db.Bot, *ports.HostFence) error {
-	return ErrLoginPromptUnported
 }
 
 type BotStatusSink interface {
