@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"errors"
 	"math"
-	"reflect"
 
 	"github.com/BurntSushi/toml"
 )
@@ -271,24 +270,3 @@ func ownedBotPath(parts []string) bool {
 }
 
 const DefaultHerdrSession = defaultHerdrSession
-
-func sameWritten(a, b Config) bool {
-	return reflect.DeepEqual(withoutEmptyIdentityFields(a), withoutEmptyIdentityFields(b))
-}
-
-func withoutEmptyIdentityFields(c Config) Config {
-	ids := make([]IdentityCfg, len(c.Identities))
-	for i, id := range c.Identities {
-		if len(id.Env) == 0 {
-			id.Env = nil
-		}
-		if len(id.Args) == 0 {
-			id.Args = nil
-		}
-		ids[i] = id
-	}
-	if len(ids) > 0 {
-		c.Identities = ids
-	}
-	return c
-}
