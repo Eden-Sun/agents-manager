@@ -689,11 +689,6 @@ function Gauge({
             {quotaIdentityLabel(entry.kind, entry.identity)}
           </span>
         )}
-        {entry.kind === 'claude' && q?.plan ? (
-          <span className="quota-plan-tag" aria-hidden="true">
-            {q.plan}
-          </span>
-        ) : null}
         {headPct ? (
           <span className={`quota-compact-pct quota-head-pct ${levelOf(headPct.win)}`} title={headPct.title}>
             {headPct.text}

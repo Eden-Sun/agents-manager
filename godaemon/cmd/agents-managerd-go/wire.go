@@ -192,7 +192,7 @@ func buildCore(opts options) (*core, error) {
 	if opts.shadowDB == "" || !filepath.IsAbs(opts.shadowDB) {
 		return nil, errors.New("--shadow-db 必須是絕對路徑")
 	}
-	conn, err := db.OpenShadowRW(opts.shadowDB, opts.dataDir)
+	conn, err := openShadowPool(opts.shadowDB, opts.dataDir)
 	if err != nil {
 		return nil, err
 	}

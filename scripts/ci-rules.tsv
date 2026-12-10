@@ -75,6 +75,7 @@ crates/am-lifecycle/src/lifecycle/restart_hold.rs|daemon,go|@rust|@default
 daemon/src/preview.rs|daemon,go|@rust|@default
 daemon/src/preview/*|daemon,go|@rust|@default
 daemon/src/preview_proxy*.rs|daemon,go|@rust|@default
+daemon/src/runners/s6_l.rs|daemon,go|@rust|@default
 daemon/*|daemon|@rust|@default
 AGENTS.md|ops|-|scripts/lint_scope_test.sh
 crates/*.md|daemon|@rust|@default
