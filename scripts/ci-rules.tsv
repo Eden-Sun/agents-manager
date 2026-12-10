@@ -59,6 +59,12 @@ crates/am-base/src/credential_spawn.rs|daemon,go|@rust|@default
 daemon/src/expert_peers.rs|daemon,go|@rust|@default
 daemon/src/specialist_dispatch.rs|daemon,go|@rust|@default
 crates/am-config/src/lib.rs|daemon,go|@rust|@default
+daemon/src/runners/bulk_restart.rs|daemon,go|@rust|@default
+daemon/src/runners/reconcile.rs|daemon,go|@rust|@default
+daemon/src/runners/panes.rs|daemon,go|@rust|@default
+daemon/src/runners/restart_intents.rs|daemon,go|@rust|@default
+daemon/src/intents.rs|daemon,go|@rust|@default
+daemon/src/reconcile.rs|daemon,go|@rust|@default
 daemon/*|daemon|@rust|@default
 AGENTS.md|ops|-|scripts/lint_scope_test.sh
 crates/*.md|daemon|@rust|@default
@@ -71,6 +77,7 @@ LICENSE|-|-|@default
 .github/ISSUE_TEMPLATE/*|-|-|@default
 web/*|web|-|@default
 crates/am-base/src/herdr_shim.rs|daemon,go|@rust|@default
+crates/am-base/src/bulk_restart.rs|daemon,go|@rust|@default
 crates/am-base/src/shim_refresh.rs|daemon,go|@rust|@default
 crates/am-lifecycle/src/lifecycle/setup.rs|daemon,go|@rust|@default
 crates/am-lifecycle/src/lifecycle/agent_md.rs|daemon,go|@rust|@default
