@@ -35,7 +35,9 @@ func (d DefaultScreens) AgyShortcutsHelpOpen(s string) bool { return d.Agy.Short
 
 func (d DefaultScreens) AgyFeedbackSurveyOpen(s string) bool { return d.Agy.FeedbackSurveyOpen(s) }
 
-func (d DefaultScreens) PaneStillBusy(s string) bool { return poller.PaneStillBusy(d.ClaudeParser, s) }
+func (d DefaultScreens) PaneStillBusy(s string) bool {
+	return d.ClaudeParser == nil || poller.PaneStillBusy(d.ClaudeParser, s)
+}
 
 func (d DefaultScreens) ExtractReply(kind, s string) (string, bool) {
 	reply, ok, err := screen.ExtractReply(kind, s, d.ClaudeParser)

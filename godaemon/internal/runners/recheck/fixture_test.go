@@ -234,6 +234,7 @@ type pollers struct {
 	mu    sync.Mutex
 	next  int
 	armed map[ports.RunID]int
+	args  []string
 }
 
 func (p *pollers) Has(run ports.RunID) bool {
@@ -243,11 +244,18 @@ func (p *pollers) Has(run ports.RunID) bool {
 	return ok
 }
 
-func (p *pollers) ArmProgress(_ context.Context, run ports.RunID, _ ports.BotID, _ ports.TurnID) {
+func (p *pollers) ArmProgress(_ context.Context, run ports.RunID, bot ports.BotID, turn ports.TurnID) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.next++
 	p.armed[run] = p.next
+	p.args = append(p.args, string(run)+" "+string(bot)+" "+string(turn))
+}
+
+func (p *pollers) calls() []string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return append([]string(nil), p.args...)
 }
 
 func (p *pollers) id(run ports.RunID) (int, bool) {
@@ -296,6 +304,12 @@ func (e *echo) RestoreAgyEcho(_ context.Context, host string, _ db.Run, pane str
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	e.calls = append(e.calls, host+":"+pane)
+}
+
+func (e *echo) seen() []string {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return append([]string(nil), e.calls...)
 }
 
 type fixture struct {

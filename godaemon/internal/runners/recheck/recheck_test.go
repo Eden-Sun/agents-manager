@@ -75,6 +75,9 @@ func TestRecheckLetsTheInboxWorkerSettleAStopThatIsAlreadyStored(t *testing.T) {
 	if f.inbox.wakes == 0 {
 		t.Fatal("the wait must wake the inbox worker")
 	}
+	if f.recon.calls != 0 || f.pollers.Has("r") || len(f.client.methods()) != 0 || f.queue.take("b") != 0 {
+		t.Fatalf("while a hook is still unprocessed nothing else runs: reconcile %d, pollers %v, herdr %v", f.recon.calls, f.pollers.calls(), f.client.methods())
+	}
 	go func() {
 		time.Sleep(150 * time.Millisecond)
 		f.inbox.start(func() {
@@ -88,8 +91,8 @@ func TestRecheckLetsTheInboxWorkerSettleAStopThatIsAlreadyStored(t *testing.T) {
 	if settled["outcome"] != "idle" || settled["changed"].(map[string]any)["turn"] != true {
 		t.Fatalf("settled: %v", settled)
 	}
-	if f.turnStatus(flight) != "completed" {
-		t.Fatal("turn")
+	if f.turnStatus(flight) != "completed" || f.recon.calls != 1 {
+		t.Fatalf("turn %s, reconcile passes %d", f.turnStatus(flight), f.recon.calls)
 	}
 	after := f.rows()
 	n := 0
@@ -317,6 +320,9 @@ func TestRecheckRearmsAMissingPollerOnce(t *testing.T) {
 	f.check()
 	if again, _ := f.pollers.id("r"); again != armed || f.turnStatus(flight) != "in_flight" {
 		t.Fatal("rearm once")
+	}
+	if !slices.Equal(f.pollers.calls(), []string{"r b " + flight}) {
+		t.Fatalf("armed %v", f.pollers.calls())
 	}
 	g := newFixture(t, "claude", "working", claudeBusy)
 	g.turn("in_flight", "ok", 0)
@@ -562,5 +568,122 @@ func TestRecheckRunnerSQLIsTheRustSQLVerbatim(t *testing.T) {
 	}
 	if HookWait != 5*time.Second || ReconcileWait != 10*time.Second || LockWait != 5*time.Second || Tick != 100*time.Millisecond || DrainBudget != 4*time.Second {
 		t.Fatal("constants")
+	}
+}
+
+func TestRecheckRearmsOnlyTheRunAndTurnItStartedWith(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, "claude", "working", claudeBusy)
+	f.turn("in_flight", "ok", 0)
+	f.recon.pass = func() {
+		f.exec("UPDATE runs SET state='exited' WHERE id='r'")
+		f.exec("INSERT INTO runs(id,bot_id,state,agent_status,started_at) VALUES('r2','b','running','idle','t')")
+	}
+	if _, err := f.r.Recheck(context.Background(), "b"); !isReason(err, ports.LcConflict, "recheck_target_changed") {
+		t.Fatalf("%v", err)
+	}
+	if len(f.pollers.calls()) != 0 {
+		t.Fatalf("another run took over, nothing is armed: %v", f.pollers.calls())
+	}
+
+	g := newFixture(t, "claude", "working", claudeBusy)
+	first := g.turn("in_flight", "ok", 0)
+	g.recon.pass = func() {
+		g.exec("UPDATE turns SET status='completed', completed_at='y' WHERE id=?", first)
+		g.exec("INSERT INTO turns(id,conversation_id,run_id,origin,status,delivery,created_at) VALUES('next','c','r','web','in_flight','ok','2026-12-10T00:00:09.000Z')")
+	}
+	res := g.check()
+	if res["turn_id"] != "next" || res["changed"].(map[string]any)["turn"] != true {
+		t.Fatalf("%v", res)
+	}
+	if len(g.pollers.calls()) != 0 {
+		t.Fatalf("the turn it started with is over, the next one is not armed here: %v", g.pollers.calls())
+	}
+
+	h := newFixture(t, "claude", "working", claudeBusy)
+	gone := h.turn("in_flight", "ok", 0)
+	h.recon.pass = func() { h.exec("UPDATE turns SET status='completed', completed_at='y' WHERE id=?", gone) }
+	h.check()
+	if len(h.pollers.calls()) != 0 {
+		t.Fatalf("no turn in flight, nothing is armed: %v", h.pollers.calls())
+	}
+
+	k := newFixture(t, "claude", "working", claudeBusy)
+	k.check()
+	if len(k.pollers.calls()) != 0 {
+		t.Fatalf("without a turn nothing is armed: %v", k.pollers.calls())
+	}
+}
+
+func TestRecheckDoesNotReleaseTheQueueWhenATurnStartsWhileItLooks(t *testing.T) {
+	t.Parallel()
+	for kind, screen := range map[string]string{"claude": claudeIdle, "codex": codexIdle, "grok": grokIdle, "agy": agyIdle} {
+		f := newFixture(t, kind, "idle", screen)
+		f.turn("queued", "pending", 0)
+		f.warnings.MarkComposerWarning("r")
+		started := ""
+		f.obs.AfterFirstSample = func(context.Context, string) { started = f.turn("in_flight", "ok", 0) }
+		res := f.check()
+		if started == "" || res["outcome"] != "working" || res["reason"] != "status_unconfirmed" || res["turn_id"] != started || res["queued_scheduled"] != false {
+			t.Fatalf("%s: %v", kind, res)
+		}
+		changed := res["changed"].(map[string]any)
+		if changed["turn"] != false || changed["composer_warning"] != false {
+			t.Fatalf("%s: there was no turn before, so none changed: %v", kind, res)
+		}
+		if f.queue.take("b") != 0 || !f.warnings.ComposerWarning("r") || len(f.emits.bots) != 0 {
+			t.Fatalf("%s: a turn in flight must keep the queue and the warning", kind)
+		}
+		f.obs.AfterFirstSample = nil
+		f.exec("UPDATE turns SET status='completed', completed_at='y' WHERE id=?", started)
+		res = f.check()
+		if res["outcome"] != "idle" || res["changed"].(map[string]any)["composer_warning"] != true || res["queued_scheduled"] != true || f.queue.take("b") != 1 {
+			t.Fatalf("%s: once the turn is over the queue is released: %v", kind, res)
+		}
+	}
+}
+
+func TestRecheckDoesNotReleaseTheQueueWhileTheStoredStatusIsNotIdle(t *testing.T) {
+	t.Parallel()
+	for _, stored := range []string{"working", "blocked", "unknown"} {
+		f := newFixture(t, "codex", "idle", codexIdle)
+		f.exec("UPDATE runs SET agent_status=? WHERE id='r'", stored)
+		f.turn("queued", "pending", 0)
+		res := f.check()
+		if res["outcome"] != "working" || res["reason"] != "status_unconfirmed" || res["queued_scheduled"] != false || f.queue.take("b") != 0 {
+			t.Fatalf("%q: %v", stored, res)
+		}
+	}
+}
+
+func TestRecheckRestoresTheAgyEchoOnlyForAgyBotsWithAPane(t *testing.T) {
+	t.Parallel()
+	for kind, screen := range map[string]string{"claude": claudeIdle, "codex": codexIdle, "grok": grokIdle} {
+		f := newFixture(t, kind, "idle", screen)
+		if res := f.check(); res["outcome"] != "idle" || len(f.echo.seen()) != 0 {
+			t.Fatalf("%s: %v, echo %v", kind, res, f.echo.seen())
+		}
+	}
+	for _, pane := range []string{"NULL", "''", "'  '"} {
+		f := newFixture(t, "agy", "idle", agyIdle)
+		f.exec("UPDATE runs SET pane_id=" + pane + " WHERE id='r'")
+		f.check()
+		if len(f.echo.seen()) != 0 {
+			t.Fatalf("pane %s: echo %v", pane, f.echo.seen())
+		}
+	}
+	f := newFixture(t, "agy", "idle", agyIdle)
+	if res := f.check(); res["outcome"] != "idle" || !slices.Equal(f.echo.seen(), []string{"local:p1"}) {
+		t.Fatalf("%v, echo %v", res, f.echo.seen())
+	}
+	f = newFixture(t, "agy", "idle", agyIdle)
+	f.exec("UPDATE projects SET host='recheck-x' WHERE id='p'")
+	if res := f.check(); res["outcome"] != "idle" || !slices.Equal(f.echo.seen(), []string{"recheck-x:p1"}) {
+		t.Fatalf("%v, echo %v", res, f.echo.seen())
+	}
+	f = newFixture(t, "agy", "idle", agyIdle)
+	f.stopHook()
+	if res := f.check(); res["reason"] != "hook_activity" || !slices.Equal(f.echo.seen(), []string{"local:p1"}) {
+		t.Fatalf("the echo is restored even while hooks are unsettled: %v, echo %v", res, f.echo.seen())
 	}
 }
