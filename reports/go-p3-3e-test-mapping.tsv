@@ -62,7 +62,6 @@ daemon/src/supervisor_tests/responder.rs	a_stopped_responder_leaves_everything_p
 daemon/src/supervisor_tests/responder.rs	two_roles_approving_the_same_request_decide_it_once	-	todo	核准裁示屬 store approval，不在 responder 套件
 daemon/src/supervisor_tests/responder.rs	a_failed_inbox_write_is_retried_until_exactly_one_event_exists	health.TestAFailedInboxWriteIsRetriedUntilExactlyOneEventExists	partial	共用 health.ReportGaveUp，已由巡檢版覆蓋
 daemon/src/supervisor_tests/responder.rs	responder_gave_up_event_key_kind_and_payload_snapshot	TestTheResponderGaveUpEventKeyKindAndPayloadSnapshot	done	
-daemon/src/supervisor_tests/responder.rs	responder_files_are_replaced_not_truncated_in_place	TestDeployFilesLeavesNoTempFilesBehind（部分）	partial	見 setup 那列
 daemon/src/supervisor_tests/responder.rs	a_responder_start_over_a_stopping_run_is_a_conflict	TestAResponderStartOverAStoppingRunIsAConflict	done	
 daemon/src/supervisor_tests/responder.rs	a_bot_request_digest_quotes_the_sender_and_says_it_is_data	TestABotRequestDigestQuotesTheSenderAndSaysItIsData	done	
 daemon/src/supervisor_tests/responder.rs	the_responder_persona_is_its_own_text	-	todo	persona 文件內嵌（include_str）未移植
@@ -87,3 +86,8 @@ crates/am-supervisor/src/supervisor/mod.rs	a_later_batch_that_shares_the_last_id
 （段二審查建議）	巡檢在協調者未建立時結協調事件	TestPatrolAcksACoordinationEventOnlyWhileNoResponderIsSetUp	done	
 crates/am-supervisor/src/supervisor/responder.rs	ensure_env（欄位驗證、identity_missing、name_taken、部署、角色登記）	TestEnsureEnvRejectsBadFieldsBeforeTouchingAnything＋TestEnsureEnvDeploysTheResponderAndRecordsItsRole＋TestEnsureEnvTurnsANameClashIntoAConflictAndRecordsNothing	done	Rust 無對應單元測試，Go 補
 crates/am-supervisor/src/supervisor/responder.rs	nil fail-closed（所有入口）	TestEveryEntryPointRefusesAMissingDependencyWithoutSideEffects＋TestNotifyRefusesAMissingDependency＋TestEnsureEnvRefusesAMissingDependencyAndWritesNothing	done	
+daemon/src/supervisor_tests/responder.rs	responder_files_are_replaced_not_truncated_in_place	responder.TestResponderFilesAreReplacedNotTruncatedInPlace	done	persona.md 內容、bin/agm 逐位元組與 0755、硬連結不被原地改寫、無暫存殘留
+crates/am-supervisor/src/supervisor/roles.rs	ack（responder 存在後巡檢不能結協調者事件；沒設協調者時只放寬巡檢）	store.TestOnlyAPatrolWithoutAResponderGetsToAckResponderEvents	done	Rust 無單元測試，Go 補
+crates/am-supervisor/src/supervisor/roles.rs	ack（已結案回 already_handled；找不到回 not_found）	store.TestAHandledEventIsAlreadyHandledForEveryRole	done	Go 補
+crates/am-supervisor/src/supervisor/roles.rs	owner_or_default（claimed_by → 事件角色 → patrol）	store.TestTheOwnerFallsBackFromClaimToEventRoleToPatrol	done	Go 補
+crates/am-supervisor/src/supervisor/roles.rs	list_for（all=true 含結案、新到舊；待辦舊到新）	store.TestListForAllIncludesHandledEventsNewestFirst	done	Go 補
