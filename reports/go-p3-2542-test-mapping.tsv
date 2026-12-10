@@ -1,0 +1,14 @@
+rust_file	rust_test	go_test	status	note
+daemon/src/api/relay_from_auth_tests.rs	another_bots_token_cannot_speak_as_alfa	TestAnotherBotsTokenCannotSpeakAsAlfa	partial	403 relay_from_mismatch 已驗；「不留 turn／訊息」在段 h 路由測試補
+daemon/src/api/relay_from_auth_tests.rs	nobody_can_claim_to_be_the_daemon_over_http	TestNobodyCanClaimToBeTheDaemonOverHTTP	partial	兩種 token 皆 403 relay_from_reserved；counts 在段 h
+daemon/src/api/relay_from_auth_tests.rs	a_bot_with_its_own_token_is_a_verified_relay	TestABotWithItsOwnTokenIsAVerifiedRelay	partial	驗證結果 from=alfa；寫入 relay_from／relay_unverified=0 在段 h
+daemon/src/api/relay_from_auth_tests.rs	an_unsigned_relay_is_refused_and_writes_nothing	TestAnUnsignedRelayIsRefused	partial	403 relay_from_token_required；不寫入／不推 message_added 在段 h
+daemon/src/api/relay_from_auth_tests.rs	the_start_if_stopped_path_refuses_an_unsigned_relay_too	—	todo	段 h
+daemon/src/api/relay_from_auth_tests.rs	draft_actions_need_the_confirmed_draft_and_the_user_themself	—	todo	段 h（relay 帶 draft 400 的部分）；草稿快照本體屬 DraftSubmitter
+daemon/src/api/relay_from_auth_tests.rs	requests_to_agm_follow_the_same_rule	—	todo	段 b／h（intercept）
+daemon/src/api/relay_from_auth_tests.rs	a_present_but_unusable_token_is_a_mismatch_not_a_missing_one	TestAPresentButUnusableTokenIsAMismatchNotAMissingOne	partial	空／空白／非 UTF-8 皆 mismatch，另加控制字元與非 ASCII；counts 在段 h
+daemon/src/api/relay_from_auth_tests.rs	a_wrong_token_never_reveals_whether_the_bot_exists	TestAWrongTokenNeverRevealsWhetherTheBotExists	partial	活／不存在／已刪同為 403、不存在沒帶 400；counts 在段 h
+daemon/src/api/relay_from_auth_tests.rs	a_bot_cannot_relay_a_message_to_itself	TestABotCannotRelayAMessageToItself	partial	兩種 token 皆 400 relay_self、bravo 放行；counts 在段 h
+（Go 新增）		TestAnIDHeaderThatIsNotTheClaimIsAMismatch	done	X-AM-Bot-Id 與 claim 不符／非可見 ASCII 一律 mismatch，多值取第一個（HeaderMap::get）
+（Go 新增）		TestAnOmittedOrBlankClaimIsTheUserThemself	done	
+（Go 新增）		TestMessagesAreRustsWordForWord	done	訊息逐字守門（crates/am-supervisor/src/relay_auth.rs）
