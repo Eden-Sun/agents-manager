@@ -132,6 +132,14 @@ func WindowClosed(ctx context.Context, s *db.CoreStore, why string) int64 {
 	return n
 }
 
+var RacePoint func(point, key string)
+
+func raceHit(point, key string) {
+	if RacePoint != nil {
+		RacePoint(point, key)
+	}
+}
+
 func Release(ctx context.Context, d Deps, resource, owner string, fence int64, proof store.LeaseProof) (bool, error) {
 	held, err := store.LeaseByResource(ctx, d.Store, resource)
 	if err != nil {
@@ -154,6 +162,13 @@ func Release(ctx context.Context, d Deps, resource, owner string, fence int64, p
 	}
 	if err != nil {
 		return false, err
+	}
+	if released {
+		key := resource
+		if held.LeaseToken != nil {
+			key = *held.LeaseToken
+		}
+		raceHit("lease_release_after_mark", key)
 	}
 	if released && held.ApprovalID != nil {
 		ap, err := store.ApprovalByID(ctx, d.Store, *held.ApprovalID)
