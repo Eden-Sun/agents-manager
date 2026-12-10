@@ -6,3 +6,6 @@ rust_file	rust_test	go_test
 (Go 新增)	-	TestTunnelCloseOnAnUnknownOrMasterlessHostIsANoop
 (Go 新增)	-	TestAssembledPreviewProxyReachesTheUpstreamThroughTheSSHForwardAndDropsTheOldOneAfterAReconnect
 (Go 新增)	-	TestAssembleFailsClosedWithoutHosts
+(審查退回：api/preview 票券路由權限)	-	TestTicketRouteIsUserOnlyAndABotNeverReachesTheServiceOrRust
+(審查退回：api/preview 群組／安裝分流)	-	TestTicketRouteServesTheUserFromGoOnlyWhenItsGroupIsOpenAndTheServiceIsInstalled
+(審查退回：Assemble 只缺 Hosts 拒絕)	-	TestAssembleFailsClosedWithoutHosts
