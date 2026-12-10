@@ -91,6 +91,9 @@ func TestCodexCompletionOpenRejectsEveryNearMiss(t *testing.T) {
 		"an option whose description is blank":    {"› /fast    \n" + box, false},
 		"a plain slash row is skipped":            {"› /fast  2x speed\n  /fame  other\n" + box, true},
 		"a non-option row ends the scan":          {"› /fast  2x speed\n  fame\n" + box, false},
+		"enter/tab footer without esc close":      {"  Mentions\n\n  enter/tab insert · ↑/↓ select\n\n" + codexCompletionDraftScreen, false},
+		"a box that is not a slash command":       {"› /›  desc\n›\n  GPT-6.2-Sol default · /tmp/am-codex-popup\n", false},
+		"ansi is stripped from the whole screen":  {"no matches\x1b\n  enter insert · esc close\n\n" + codexCompletionDraftScreen, false},
 	} {
 		if got := CodexCompletionOpen(c.screen); got != c.want {
 			t.Errorf("%s: got %v", name, got)

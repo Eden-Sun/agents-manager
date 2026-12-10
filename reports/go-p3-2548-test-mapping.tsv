@@ -4,6 +4,8 @@ am-base/pending_question.rs	an_answered_question_is_not_pending	done	pendingques
 am-base/pending_question.rs	the_entry_carries_the_tool_use_id	done	pendingquestion.TestTheEntryCarriesTheToolUseID	
 am-base/pending_question.rs	a_result_for_another_tool_does_not_answer_the_question	done	pendingquestion.TestAResultForAnotherToolDoesNotAnswerTheQuestion	
 am-base/pending_question.rs	sidechain_questions_do_not_replace_or_answer_mainline_questions	done	pendingquestion.TestSidechainQuestionsDoNotReplaceOrAnswerMainlineQuestions	
+am-base/pending_question.rs	nothing_to_show_without_a_real_question	done	pendingquestion.TestNothingToShowWithoutARealQuestion	空字串與沒有 questions 鍵的 input 兩個斷言
+am-base/pending_question.rs	api_request_records_after_the_question_do_not_hide_or_answer_it	done	pendingquestion.TestAPIRequestRecordsAfterTheQuestionDoNotHideOrAnswerIt	5 個斷言全部；讀同一份 claude_2.1.300_api_request.jsonl fixture
 am-base/pending_question.rs	pending_ask_entry（空 questions、別的工具、非 assistant/user、CRLF）	added	pendingquestion.TestEmptyQuestionsAndOtherShapesAreNotPending	Rust 無對應測試，依原始碼補
 daemon/runners/pending_question_remote.rs	a_slow_or_failing_remote_read_is_none	done	pendingquestion.TestASlowOrFailingRemoteReadIsNone	逾時用 20ms（Rust 暫停時鐘）
 daemon/runners/pending_question.rs	question_pending（PendingQuestion for App）	added	pendingquestion.TestQuestionPendingComparesTheUnansweredToolUseID	Rust 無直接測試；本機／遠端／允許範圍／無路徑／主機查詢失敗／已回答
@@ -29,3 +31,5 @@ daemon/runners/codex_history.rs	impl CodexHistoryHost for App	added	codexrollout
 -	-	added	TestCodexDraftIsNotReadyUnderTheSecurityBanner	Go 新增：security-setup 橫幅上不補按 Enter，#2548 審查更正
 -	-	added	TestAnswerIfShownChecksEachGuardBeforePressingTwo	Go 新增：按 2 之前的 pane／source／fence／run id／狀態／fenced send 守門，#2548 審查更正
 -	-	added	TestTheSpawnedWorkerRetriesOnTheGivenSchedule	Go 新增：背景通知工作照 sweep 的重試排程，#2548 審查更正
+-	-	added	TestDismissCodexCompletionSettlesBeforeRereading／TestAnswerIfShownSettlesBeforeRereading	Go 新增：Escape 後 700ms、按 2 後 600ms 才重讀（非 Fast 的假時鐘），#2548 審查建議
+-	-	added	TestTheTailAndTimeoutMatchRust	Go 新增：TAIL_BYTES 512 KiB、REMOTE_READ_TIMEOUT 5s；遠端讀取的 ctx 期限另在 TestQuestionPendingComparesTheUnansweredToolUseID 斷言，#2548 審查建議

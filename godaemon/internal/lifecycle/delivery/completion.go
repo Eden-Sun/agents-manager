@@ -9,11 +9,7 @@ import (
 )
 
 func CodexCompletionOpen(screen string) bool {
-	raw := composer.Lines(composer.CodexMainConversation(screen))
-	rows := make([]string, len(raw))
-	for i, r := range raw {
-		rows[i] = composer.StripANSI(r)
-	}
+	rows := composer.Lines(composer.StripANSI(composer.CodexMainConversation(screen)))
 	idx, ok := composer.ComposerRowIdx("codex", rows)
 	if !ok {
 		return false
