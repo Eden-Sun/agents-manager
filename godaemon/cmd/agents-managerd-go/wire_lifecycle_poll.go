@@ -151,11 +151,18 @@ func newLifecyclePoll(c *core) (*lifecyclePollWiring, error) {
 		Clock: c.rt.Clock, Bg: c.rt.BgTasks, Process: pollSpoolProcessor{w}, Wake: w.wakeHookInbox,
 		DataDir: c.rt.RuntimeMeta.DataDir(),
 	})
-	c.loops = append(c.loops,
-		loop{name: "stuck-turn-sweeper", run: w.stuck.SweepLoop},
-		loop{name: "hook-spool-scanner", run: w.spool.RunScanner},
-	)
+	c.loops = append(c.loops, loop{name: "stuck-turn-sweeper", run: w.stuck.SweepLoop})
 	return w, nil
+}
+
+func pollSpoolScanner(c *core) func(context.Context) {
+	return func(ctx context.Context) {
+		if c.lcPoll.spool == nil {
+			slog.Warn("hook spool scanner: spoolreplay 沒有建起來，不掃")
+			return
+		}
+		c.lcPoll.spool.RunScanner(ctx)
+	}
 }
 
 func (w *lifecyclePollWiring) judgeConfig(ctx context.Context) judge.Config {

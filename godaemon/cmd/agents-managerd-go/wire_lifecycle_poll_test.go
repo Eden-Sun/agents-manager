@@ -95,7 +95,7 @@ func TestLifecyclePollLeavesNoNilDependency(t *testing.T) {
 			t.Errorf("loop %s is not registered in knownLoops", l.name)
 		}
 	}
-	if len(e.c.loops) != len(names) || !names["stuck-turn-sweeper"] || !names["hook-spool-scanner"] {
+	if len(e.c.loops) != len(names) || !names["stuck-turn-sweeper"] || names["hook-spool-scanner"] {
 		t.Fatalf("loops = %v", names)
 	}
 	if e.c.state.Background.Unfinished() != nil && len(e.c.state.Background.Unfinished()) != 0 {
@@ -295,6 +295,7 @@ func TestGapsAreConservativeAndListedInTheMapping(t *testing.T) {
 
 func TestLifecyclePollLoopsJoinOnShutdown(t *testing.T) {
 	e := newPollEnv(t)
+	e.c.loops = append(e.c.loops, loop{name: "hook-spool-scanner", run: pollSpoolScanner(e.c)})
 	e.c.opts.shadowRun = true
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
