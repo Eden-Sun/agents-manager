@@ -103,40 +103,6 @@ func owedAsUnknown(out ports.PromptOut, err error) (ports.PromptOut, error) {
 	return ports.PromptOut{TurnID: s("turn_id"), MessageID: s("message_id"), Delivery: delivery}, nil
 }
 
-func ManagerLiveness(ctx context.Context, s *db.CoreStore, botID string) (string, error) {
-	var out string
-	err := s.Read(func(q db.CoreConn) error {
-		run, err := db.ActiveRun(ctx, q, botID)
-		if err != nil {
-			return err
-		}
-		switch {
-		case run == nil:
-			out = "stopped"
-			return nil
-		case run.State == "starting":
-			out = "starting"
-			return nil
-		case run.State != "running":
-			out = "stopped"
-			return nil
-		case run.AgentStatus == "working" || run.AgentStatus == "blocked":
-			out = "busy"
-			return nil
-		}
-		t, err := db.InFlightTurn(ctx, q, run.ID)
-		if err != nil {
-			return err
-		}
-		out = "idle"
-		if t != nil {
-			out = "busy"
-		}
-		return nil
-	})
-	return out, err
-}
-
 func (c *Controller) Notify(ctx context.Context) {
 	sup, err := store.GetOrInit(ctx, c.d.Store)
 	if err != nil || sup.BotID == nil {
@@ -172,7 +138,7 @@ func (c *Controller) Notify(ctx context.Context) {
 		c.d.Log.Debug("supervisor notify throttled; events stay pending", "interval", cfg.NotifyIntervalSecs, "pending", len(pending))
 		return
 	}
-	if live, err := ManagerLiveness(ctx, c.d.Store, manager); err != nil || live != "idle" {
+	if live, err := store.ManagerLiveness(ctx, c.d.Store, manager); err != nil || live != "idle" {
 		return
 	}
 	ids := make([]string, len(pending))

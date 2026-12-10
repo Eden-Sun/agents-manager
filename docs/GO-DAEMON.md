@@ -1448,7 +1448,7 @@ incidents 的純測試 16 條（`supervisor/incidents.rs` 的 `mod tests`）：`
 未移植（需要 store 或 App，後續段）：
 
 - `roles.rs` 的 `migrate`（Go 不持有 schema，DDL 由 Rust 擁有到 P4）；`responder_bot`（需要 `db::bot`）、`due_for`、`list_for`、`mark_delivered`、`ack`、`coalesce_patrol`（inbox 讀寫，屬 supervisorinbox 之後的段）。
-- `watchdog::tick` 的 `manager_liveness` 實作（`runs`／`turns` 查詢）與 `start_manager`（App 內的啟動流程）由組裝端注入，尚未接線。
+- `watchdog::tick` 的 `manager_liveness` 由組裝端注入，實作是 `store.ManagerLiveness`（唯一一份，controller 與 supapi 共用，對照 `crates/am-supervisor/src/supervisor/mod.rs`）；`start_manager`（App 內的啟動流程）同樣由組裝端注入，尚未接線。
 - `snapshot` 的 `status_json`、`quota_snapshot_json`、`due_actions_snapshot`、`release_triage_health`、`timing::snapshot`、背景工作的 `LocalAccountView`：由組裝端注入，Go 端未移植。
 - `health::snapshot`、`queue_health_change`、`role_state`（DB 版）：對應 `role_state_reads_the_evidence…`、`role_state_also_reads_the_screen…`、`a_failed_health_inbox_insert…`、`a_request_queued_for_a_responder…`。
 - 依 Rust 原始碼掃描的測試（`every_kind_written_to_the_inbox_has_its_own_routing_branch`、`the_owner_definition_lives_in_exactly_one_place`）：需要 `scripts/ci-rules.tsv` 登記來源檔，兩條都是待辦：寫入端 Go 化後補上 Go 原始碼掃描，並在 `scripts/ci-rules.tsv` 登記來源檔（尚未登記，目前沒有對應測試）。
