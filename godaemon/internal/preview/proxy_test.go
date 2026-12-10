@@ -564,3 +564,12 @@ func TestTheQueryStringReachesTheUpstreamVerbatim(t *testing.T) {
 		t.Fatal(seen["path"])
 	}
 }
+
+func TestTheProxyNeverAddsForwardedHeadersOfItsOwn(t *testing.T) {
+	seen := proxiedSeen(t, "/", func(*http.Request) {})
+	for _, k := range []string{"forwarded", "xff", "xfh", "xfp"} {
+		if seen[k] != nil {
+			t.Fatalf("%s = %v", k, seen[k])
+		}
+	}
+}
