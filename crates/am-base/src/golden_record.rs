@@ -14,6 +14,7 @@ use axum::extract::{Request, State};
 use axum::http::{header, HeaderMap, StatusCode};
 use axum::middleware::Next;
 use axum::response::Response;
+use futures::StreamExt;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions};
@@ -234,6 +235,20 @@ impl GoldenRecorder {
         self.append_trace(line);
     }
 
+    fn record_sse(&self, method: &str, path: &str, chunk: &[u8]) {
+        if !self.trace_on() {
+            return;
+        }
+        let line = {
+            let mut ph = lock_ph(&self.trace_state);
+            let seq = ph.next_seq();
+            let path = normalize_str(&mut ph, &mask_share_tokens(path));
+            let lines = sse_lines(&mut ph, chunk, self.redact_content);
+            trace_line(seq, "sse_out", json!({"method": method, "path": path, "lines": lines}))
+        };
+        self.append_trace(line);
+    }
+
     fn append_trace(&self, line: Value) {
         let _ = append_jsonl(&self.dir.join(TRACE_FILE), &stamp(line));
     }
@@ -385,7 +400,7 @@ fn hook_body(ph: &mut Placeholders, call: &HookCall, redact_content: bool) -> Va
 fn http_body(ph: &mut Placeholders, call: &HttpCall, redact_content: bool) -> Value {
     json!({
         "method": call.method,
-        "path": normalize_str(ph, call.path),
+        "path": normalize_str(ph, &mask_share_tokens(call.path)),
         "query": call.query.map(|q| redact_query(ph, q)),
         "req_headers": redact_headers(ph, call.req_headers),
         "req_body": capture_to_value(ph, call.req_body, redact_content),
@@ -570,6 +585,9 @@ pub async fn http_middleware(State(rec): State<Arc<GoldenRecorder>>, req: Reques
             res_headers: &res_headers,
             res_body: BodyCapture::Omitted(reason),
         });
+        if reason == "stream" && status != StatusCode::SWITCHING_PROTOCOLS.as_u16() && rec.trace_on() {
+            return trace_sse(rec, method, path, res);
+        }
         return res;
     }
 
@@ -602,6 +620,65 @@ pub async fn http_middleware(State(rec): State<Arc<GoldenRecorder>>, req: Reques
             Response::from_parts(res_parts, Body::empty())
         }
     }
+}
+
+fn trace_sse(rec: Arc<GoldenRecorder>, method: String, path: String, res: Response) -> Response {
+    let (parts, body) = res.into_parts();
+    let stream = body.into_data_stream().inspect(move |item| {
+        if let Ok(chunk) = item {
+            rec.record_sse(&method, &path, chunk);
+        }
+    });
+    Response::from_parts(parts, Body::from_stream(stream))
+}
+
+fn sse_lines(ph: &mut Placeholders, chunk: &[u8], redact_content: bool) -> Value {
+    let text = String::from_utf8_lossy(chunk);
+    let lines = text
+        .split('\n')
+        .map(|raw| {
+            let line = raw.strip_suffix('\r').unwrap_or(raw);
+            match line.split_once(':') {
+                Some(("data", v)) => json!({ "data": redact_text_or_json(ph, v.strip_prefix(' ').unwrap_or(v), redact_content) }),
+                Some((field @ ("event" | "id" | "retry"), v)) => {
+                    let mut m = serde_json::Map::new();
+                    m.insert(field.to_string(), Value::String(normalize_str(ph, v.strip_prefix(' ').unwrap_or(v))));
+                    Value::Object(m)
+                }
+                _ if line.is_empty() => Value::String(String::new()),
+                _ if redact_content => Value::String(content_digest(line)),
+                _ => Value::String(normalize_str(ph, line)),
+            }
+        })
+        .collect();
+    Value::Array(lines)
+}
+
+const SHARE_TOKEN_LEN: usize = 43;
+
+fn mask_share_tokens(s: &str) -> std::borrow::Cow<'_, str> {
+    if !s.contains("/s/") {
+        return std::borrow::Cow::Borrowed(s);
+    }
+    let mut out = String::with_capacity(s.len());
+    let mut rest = s;
+    let mut at_start = true;
+    while let Some(idx) = rest.find("/s/") {
+        let head = idx + 3;
+        out.push_str(&rest[..head]);
+        let tail = &rest[head..];
+        let run = tail.bytes().take_while(|b| b.is_ascii_alphanumeric() || *b == b'-' || *b == b'_').count();
+        if run > 0 && ((at_start && idx == 0) || run == SHARE_TOKEN_LEN) {
+            let hash = sha256_hex(tail[..run].as_bytes());
+            out.push_str(&format!("<sha256:{}>", sha256_hex(hash.as_bytes())));
+        } else {
+            out.push_str(&tail[..run]);
+        }
+        rest = &tail[run..];
+        at_start = false;
+    }
+    out.push_str(rest);
+    std::borrow::Cow::Owned(out)
 }
 
 fn is_websocket_upgrade(headers: &HeaderMap) -> bool {
@@ -751,7 +828,7 @@ fn redact_headers(ph: &mut Placeholders, headers: &HeaderMap) -> BTreeMap<String
         let val = if is_sensitive_key(&name) {
             REDACTED.to_string()
         } else {
-            normalize_str(ph, v.to_str().unwrap_or(""))
+            normalize_str(ph, &mask_share_tokens(v.to_str().unwrap_or("")))
         };
         out.insert(name, val);
     }
@@ -763,7 +840,7 @@ fn redact_query(ph: &mut Placeholders, query: &str) -> String {
         .split('&')
         .map(|pair| match pair.split_once('=') {
             Some((k, _)) if is_sensitive_key(k) => format!("{k}={REDACTED}"),
-            Some((k, v)) => format!("{k}={}", normalize_str(ph, v)),
+            Some((k, v)) => format!("{k}={}", normalize_str(ph, &mask_share_tokens(v))),
             None => normalize_str(ph, pair),
         })
         .collect::<Vec<_>>()
@@ -1481,5 +1558,143 @@ mod tests {
         live.close().await;
         let _ = fs::remove_dir_all(&dir);
         let _ = fs::remove_dir_all(&live_dir);
+    }
+
+    async fn armed_trace(tag: &str) -> (Arc<GoldenRecorder>, PathBuf, PathBuf, SqlitePool) {
+        let dir = temp_dir(tag);
+        let live_dir = temp_dir(&format!("{tag}-live"));
+        fs::create_dir_all(&live_dir).unwrap();
+        let live = test_pool(&live_dir.join("live.sqlite3")).await;
+        sqlx::query("CREATE TABLE t (id TEXT PRIMARY KEY)").execute(&live).await.unwrap();
+        let rec = GoldenRecorder::with_trace(dir.clone(), true, true);
+        rec.arm_trace(&live).await.unwrap();
+        (rec, dir, live_dir, live)
+    }
+
+    fn sse_router(rec: Arc<GoldenRecorder>, gate: Arc<Mutex<Option<tokio::sync::oneshot::Receiver<()>>>>, dropped: Arc<Mutex<Option<tokio::sync::oneshot::Sender<()>>>>) -> Router {
+        struct OnDrop(Option<tokio::sync::oneshot::Sender<()>>);
+        impl Drop for OnDrop {
+            fn drop(&mut self) {
+                if let Some(tx) = self.0.take() {
+                    let _ = tx.send(());
+                }
+            }
+        }
+        Router::new()
+            .route(
+                "/stream",
+                get(move || {
+                    let gate = gate.lock().unwrap().take();
+                    let guard = OnDrop(dropped.lock().unwrap().take());
+                    async move {
+                        let first = futures::stream::once(async { Ok::<_, std::io::Error>(axum::body::Bytes::from_static(b"event: m\ndata: {\"text\":\"secret words\",\"n\":1}\n\n")) });
+                        let second = futures::stream::once(async move {
+                            let _guard = guard;
+                            match gate {
+                                Some(rx) => {
+                                    let _ = rx.await;
+                                }
+                                None => futures::future::pending::<()>().await,
+                            }
+                            Ok(axum::body::Bytes::from_static(b": ping\n\n"))
+                        });
+                        (StatusCode::OK, [(header::CONTENT_TYPE, "text/event-stream")], Body::from_stream(first.chain(second)))
+                    }
+                }),
+            )
+            .layer(axum::middleware::from_fn_with_state(rec, http_middleware))
+    }
+
+    #[tokio::test]
+    async fn sse_without_trace_is_passed_through_unwrapped() {
+        let dir = temp_dir("sse-plain");
+        let rec = GoldenRecorder::new(dir.clone(), true);
+        let app = Router::new()
+            .route("/stream", get(|| async { (StatusCode::OK, [(header::CONTENT_TYPE, "text/event-stream")], "data: hi\n\n") }))
+            .layer(axum::middleware::from_fn_with_state(rec, http_middleware));
+        let (base, handle) = spawn(app).await;
+        let res = reqwest::get(format!("{base}/stream")).await.unwrap();
+        assert_eq!(res.headers().get(header::CONTENT_LENGTH).and_then(|v| v.to_str().ok()), Some("10"));
+        assert_eq!(res.text().await.unwrap(), "data: hi\n\n");
+        handle.abort();
+        assert!(!dir.join(TRACE_FILE).exists());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn traced_sse_streams_each_chunk_without_buffering_and_redacts_it() {
+        let (rec, dir, live_dir, live) = armed_trace("sse-trace").await;
+        let (gate_tx, gate_rx) = tokio::sync::oneshot::channel();
+        let app = sse_router(rec, Arc::new(Mutex::new(Some(gate_rx))), Arc::new(Mutex::new(None)));
+        let (base, handle) = spawn(app).await;
+        let mut res = reqwest::get(format!("{base}/stream")).await.unwrap();
+        let first = tokio::time::timeout(std::time::Duration::from_secs(5), res.chunk()).await.expect("first event must arrive before the stream ends").unwrap().unwrap();
+        assert_eq!(&first[..], b"event: m\ndata: {\"text\":\"secret words\",\"n\":1}\n\n");
+        gate_tx.send(()).unwrap();
+        let mut rest = Vec::new();
+        while let Some(c) = res.chunk().await.unwrap() {
+            rest.extend_from_slice(&c);
+        }
+        assert_eq!(rest, b": ping\n\n");
+        handle.abort();
+        let text = fs::read_to_string(dir.join(TRACE_FILE)).unwrap();
+        assert!(!text.contains("secret words"));
+        let sse: Vec<Value> = read_lines(&dir.join(TRACE_FILE)).into_iter().filter(|l| l["kind"] == "sse_out").collect();
+        assert_eq!(sse.len(), 2);
+        assert_eq!(sse[0]["path"], "/stream");
+        assert_eq!(sse[0]["lines"][0]["event"], "m");
+        assert!(sse[0]["lines"][1]["data"]["text"].as_str().unwrap().starts_with("<redacted:len=12:sha256="));
+        assert_eq!(sse[0]["lines"][1]["data"]["n"], 1);
+        assert!(sse[1]["lines"][0].as_str().unwrap().starts_with("<redacted:len=6:sha256="));
+        live.close().await;
+        let _ = fs::remove_dir_all(&dir);
+        let _ = fs::remove_dir_all(&live_dir);
+    }
+
+    #[tokio::test]
+    async fn traced_sse_client_disconnect_still_drops_the_upstream_stream() {
+        let (rec, dir, live_dir, live) = armed_trace("sse-drop").await;
+        let (drop_tx, drop_rx) = tokio::sync::oneshot::channel();
+        let app = sse_router(rec, Arc::new(Mutex::new(None)), Arc::new(Mutex::new(Some(drop_tx))));
+        let (base, handle) = spawn(app).await;
+        let mut res = reqwest::get(format!("{base}/stream")).await.unwrap();
+        tokio::time::timeout(std::time::Duration::from_secs(5), res.chunk()).await.unwrap().unwrap().unwrap();
+        drop(res);
+        tokio::time::timeout(std::time::Duration::from_secs(5), drop_rx).await.expect("upstream stream must be dropped after the client leaves").unwrap();
+        handle.abort();
+        live.close().await;
+        let _ = fs::remove_dir_all(&dir);
+        let _ = fs::remove_dir_all(&live_dir);
+    }
+
+    #[test]
+    fn share_tokens_only_appear_as_the_hash_of_their_token_hash() {
+        let token = "AbCdEfGhIjKlMnOpQrStUvWxYz0123456789_-abcde";
+        assert_eq!(token.len(), SHARE_TOKEN_LEN);
+        let hashed = format!("<sha256:{}>", sha256_hex(sha256_hex(token.as_bytes()).as_bytes()));
+        assert_eq!(mask_share_tokens(&format!("/s/{token}/api/events")), format!("/s/{hashed}/api/events"));
+        assert_eq!(mask_share_tokens("/s/short/api/info"), format!("/s/<sha256:{}>/api/info", sha256_hex(sha256_hex(b"short").as_bytes())));
+        assert_eq!(mask_share_tokens(&format!("https://x.example/s/{token}")), format!("https://x.example/s/{hashed}"));
+        assert_eq!(mask_share_tokens("/api/hosts/s/short"), "/api/hosts/s/short");
+        assert!(matches!(mask_share_tokens("/api/bots"), std::borrow::Cow::Borrowed(_)));
+
+        let dir = temp_dir("share-token");
+        let rec = GoldenRecorder::new(dir.clone(), true);
+        let mut headers = HeaderMap::new();
+        headers.insert(header::REFERER, format!("https://x.example/s/{token}").parse().unwrap());
+        rec.record_http(&HttpCall {
+            method: "GET",
+            path: &format!("/s/{token}/api/info"),
+            query: Some(&format!("back=/s/{token}")),
+            req_headers: &headers,
+            req_body: BodyCapture::Bytes(&[]),
+            status: 200,
+            res_headers: &HeaderMap::new(),
+            res_body: BodyCapture::Bytes(b"{}"),
+        });
+        let text = fs::read_to_string(dir.join("http.jsonl")).unwrap();
+        assert!(!text.contains(token));
+        assert_eq!(text.matches(&hashed).count(), 3);
+        let _ = fs::remove_dir_all(&dir);
     }
 }
