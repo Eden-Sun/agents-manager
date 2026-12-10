@@ -1,6 +1,7 @@
 package schedules
 
 import (
+	"context"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -8,9 +9,10 @@ import (
 	"testing"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/routes"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/schedules"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/schedules/schedulestest"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/testdb"
 )
 
@@ -114,10 +116,39 @@ func TestBodyReaderLimitsAndDecodesOnce(t *testing.T) {
 
 func useShadowStore(t *testing.T) {
 	t.Helper()
-	prev := openStore
-	openStore = func(string) (*db.CoreStore, error) {
-		store, _ := testdb.ShadowStore(t, "")
-		return store, nil
+	store, _ := testdb.ShadowStore(t, "")
+	d, _ := schedulestest.Deps(context.Background())
+	host, err := schedules.NewLiveHost(d)
+	if err != nil {
+		t.Fatal(err)
 	}
-	t.Cleanup(func() { openStore = prev })
+	Configure(store, schedules.NewRunner(store, host), host)
+	t.Cleanup(Reset)
+}
+
+func TestAnEnabledGroupStillGoesToRustUntilALiveHostIsConfigured(t *testing.T) {
+	t.Setenv(deps.P2GroupsEnv, group)
+	dir, ro := testdb.Fresh(t, "")
+	up := &upstreamSpy{}
+	deps.Configure(deps.Deps{DB: ro, DataDir: dir, UIToken: auth.Fixed(handlerToken), Upstream: up})
+	t.Cleanup(deps.Reset)
+	Reset()
+	w := send(http.MethodPost, "/api/projects/p1/schedules", `{}`, "X-AM-Token", handlerToken)
+	if w.Code != http.StatusTeapot || up.hits != 1 {
+		t.Fatalf("without a live host the write must be proxied to Rust, got %d hits=%d", w.Code, up.hits)
+	}
+	if ConfiguredHost() != nil {
+		t.Fatal("no host should be configured")
+	}
+	Configure(nil, nil, nil)
+	if ConfiguredHost() != nil {
+		t.Fatal("a partial Configure must leave the group closed")
+	}
+}
+
+func TestConfiguredHostIsTheLiveHost(t *testing.T) {
+	useShadowStore(t)
+	if _, ok := ConfiguredHost().(*schedules.LiveHost); !ok {
+		t.Fatalf("configured host is %T", ConfiguredHost())
+	}
 }

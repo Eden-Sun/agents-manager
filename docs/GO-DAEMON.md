@@ -148,6 +148,17 @@ Go 入口（`server.New`）對 Rust 的 URI 解析器不收的 request target �
 - 給別的領域的接點：`c.rt.Maintenance`（schedules）、`Wiring.WindowHeld`（dead panes 的 maintenance_window_active）、`Wiring.RetainRuns`（stuck-turn housekeeping）、`Wiring.ObserveStatus`（`events.StatusObservers.ObserveIdleStatus`；同介面的 `ObserveAgentStatus` 屬 stuckturns）、`Wiring.BackfillQuotaLimits`（每台主機一次）。
 - turn 事件訂閱用 `core` 唯一的 `c.turns`（`eventbus.TurnBus`）。
 
+### schedules 接線（W9，#2535，`internal/schedules/live.go`、`cmd/agents-managerd-go/wire_schedules.go`）
+
+- `schedules.LiveHost` 是 `Host` 唯一的正式實作，由 `NewLiveHost(LiveDeps)` 建；`LiveDeps` 任一欄位為 nil 或 typed-nil 就回錯（`Missing()` 列出缺哪些），不存在半套的 host。
+- 對照 Rust：`BotLock`＝`app.bot_lock`；`Maintenance`＝`app.window_held()`（`ports.MaintenancePort`，正式實作 `supervisor/maint.WindowPort`）；`OutcomeModel`＝`outcome::ApiModel`；`Emit`＝`app.emit`（`*eventbus.Bus`）；`PushNotice`／`PushBotUnavailable`＝`webpush::spawn_schedule_push`／`spawn_schedule_bot_unavailable_push`；`RestartIdle`＝`lifecycle::restart_bot_with(StartOpts { require_idle: true, .. })`（`clear_bot_after`，鎖內再確認閒置）；`AnnounceRevoked`＝`lifecycle::announce_revoked`（`queue.Service.AnnounceRevoked`，發 `message_added`＋`turn_updated`）；`PublishPrompt`＝`prompt::publish_prompt_message`；`EmitTurn`＝`lifecycle::emit_turn`；`Kick`＝`start_send::kick`；`ScheduleFlush`＝`schedule_flush_queued`；`Dispatch`＝`base::spawn_dispatch`；`Spawn`＝`tokio::spawn`。
+- `Dispatch`、`Spawn`、`Kick` 一律跑在 daemon 生命週期 ctx（`LiveDeps.Life`，組裝端給 `c.lifetime()`），經 `appstate.Background.Go` 登記，不沿用呼叫端（HTTP 請求）的 ctx。
+- `Runner.Poll` 對照 `spawn_poller`：啟動後 5 秒（`FirstTickDelay`）跑第一輪，之後每 20 秒（`TickEvery`）；tick 失敗記 warn 繼續。組裝端以 `schedules-poller`（restartable）登記到 `c.loops`。`agy_copy_sweep` 不在本單。
+- `internal/api/schedules` 不再每個請求開 DB、建 runner：組裝端呼叫 `Configure(store, runner, host)`（三者皆非 nil 才生效）。沒 Configure 時，就算 `AM_GO_P2_GROUPS` 開了 `schedules`，寫入也一律 `deps.Proxy` 到 Rust。
+- `wireSchedules(c)`：從 `schedulesFrom(c)` 取各領域的服務；任一缺失就 `Reset()`、不登記 poller、記 info 後回 nil（群組留在 Rust），不讓 `validate()` 失敗。本單提供的來源：`Model` 在影子模式是 `schedules.Unclassified`（一律不分類、走規則，等同 Rust `ApiModel` 未啟用的分支，絕不呼叫 Claude API；非影子模式維持未接，等 claude_api 移植單接真的 `ApiModel`）；`Base` 是 `schedules.BaseNotPorted`（base-snapshot 尚未移植：照 Rust dispatch 失敗的分支讓 occurrence 留在 pending，每筆只記一次 warn，不 fork、不連外）。尚未接上的來源：`Maintenance`（W3）、`Push`（W2，轉接型別 `schedulePush` 已備）、`Queue`／`Prompts`（W1B）、`Turns`／`Starter`（W1A）。
+- `wireSchedules` 由 `domains` 的 `schedules` 項目在 `buildCore` 呼叫，結果放 `c.schedules.live`；來源沒接齊時 `live` 為 nil（`allowedNil["schedules.live"]`，在 `wire_schedules.go` 的 `init` 登記）。生命週期 ctx 用 `c.lifetime()`。
+- 守門：`TestTheShadowAssemblyHasNoPlaceholderSchedulesHost`（shadow 組裝的 host 只可能是 `*LiveHost`，`internal/api/schedules` 不得再出現佔位型別）、`TestSchedulesWritesReachGoOnlyWithALiveHost`、`TestSchedulesStaysOnRustUntilEveryHostDependencyIsWired`。
+
 ## P3 事件匯流排與 `/ws`（P3-0d，`internal/eventbus`、`internal/ws`）
 
 本單只有元件，**沒有接任何路由**：`GET /ws` 仍反代到 Rust。
@@ -1210,7 +1221,7 @@ Rust 測試（`am-base` 的 `models.daemon-tests-tests.rs` 與 `runners/models.r
 - 段五（同分支，審查修正）：`EnqueueNow` 與 `expireOne` 取得 bot 鎖後一律 `defer unlock()`（`sync.OnceFunc`，提早呼叫仍安全），PaneText 等 Host 呼叫 panic 時鎖一定釋放（`TestPanicInsideEnqueueReleasesTheBotLock`）。維護窗口、stopping、bot_busy 的等待原因改在鎖內交易寫入（對齊 Rust），`schedules_changed` 在交易後發出。
 - Host 契約：`Dispatch(ctx, occurrenceID)` 的實作必須脫離呼叫端 ctx（用 `context.WithoutCancel` 或自己的背景 ctx），因為它會在 bot 鎖與交易之後才被呼叫，呼叫端 ctx 可能已結束；`Spawn` 同理。
 - 段四（同分支）：指紋改 `serdejson.MarshalSorted`，以 Rust 產生的位元組 golden（`testdata/create_fp_rust.tsv`）比對；`PaneText` 改為 Go 的 `lifecycle/panetext`（對齊 Rust `pane_text`，Rust 測試逐條轉譯）；HTTP 寫入路由在 `internal/api/schedules`（群組 `schedules`，預設關）；讀取的 `GET /api/schedules/{id}` 與 `…/history` 仍由 c7 提供（dbview 形狀，未改）。
-- 段四 Host 正式實作（`internal/api/schedules/host.go`）：bot 鎖用 `appstate.BotLocks`，事件用 `deps.EmitAfterCommit`，`PaneText` 用 panetext。尚未接上的一律 fail-closed 或記 warn：維護窗口回 `unreadable`（排程不會送出）、`RestartIdle` 回錯、`Dispatch` 只記 warn、推播（webpush）只記 warn、`AnnounceRevoked` 只記 warn、`OutcomeModel` 為 nil（只用規則分類，Rust 用模型）。
+- 段四的佔位 host（`internal/api/schedules/host.go`、`unreadableWindow`）已由 #2535 刪除，改為下面「schedules 接線（W9）」的 `schedules.LiveHost`。
 - 段三未完成：HTTP handler 與 shadow router 路由登記（允許表 `bot_scope_matrix` 與 `routes.Register` 尚未加）；`from_base` 目前一律回 501 `base_snapshot_not_ported`；`base-snapshot`（agy 基準、`lock`、建置冷卻、sweep）；隨機區間（random window）的持久化抽籤；webpush 接線（`PushNotice`／`PushBotUnavailable` 的組裝端實作，去重已在 `webpush.claimSchedWaitNotified`）。
 
 ## P3 網頁推播（P3-5g，`internal/webpush`、`ports.PushHTTPClient`）
