@@ -93,6 +93,7 @@ crates/am-base/src/supervisor_inbox.rs|daemon,go|@rust|@default
 crates/am-base/src/release_triage/rules.toml|daemon,go|@rust|@default
 crates/am-lifecycle/src/lifecycle/relay_grant.rs|daemon,go|@rust|@default
 crates/am-lifecycle/src/lifecycle/busy_send.rs|daemon,go|@rust|@default
+crates/am-lifecycle/src/lifecycle/codex_steer.rs|daemon,go|@rust|@default
 crates/am-lifecycle/src/lifecycle/queue.rs|daemon,go|@rust|@default
 crates/am-lifecycle/src/lifecycle/claude_resume_menu.rs|daemon,go|@rust|@default
 crates/am-lifecycle/src/lifecycle/resume_nudge.rs|daemon,go|@rust|@default

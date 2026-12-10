@@ -24,26 +24,27 @@ type window struct {
 }
 
 type orchFakes struct {
-	mu         sync.Mutex
-	calls      []string
-	windows    []window
-	result     delivery.Delivered
-	resultErr  error
-	onExecute  func()
-	bindErr    error
-	apiOut     ports.PromptOut
-	apiErr     error
-	share      *string
-	ingested   []string
-	flushes    []string
-	lateProof  []string
-	armed      []string
-	resumeWait time.Duration
-	graceWait  time.Duration
-	sendNow    queue.SendNowOutcome
-	steerOut   ports.PromptOut
-	codexOn    bool
-	settleErr  error
+	mu           sync.Mutex
+	calls        []string
+	windows      []window
+	result       delivery.Delivered
+	resultErr    error
+	onExecute    func()
+	bindErr      error
+	apiOut       ports.PromptOut
+	apiErr       error
+	share        *string
+	ingested     []string
+	flushes      []string
+	lateProof    []string
+	armed        []string
+	resumeWait   time.Duration
+	graceWait    time.Duration
+	sendNow      queue.SendNowOutcome
+	steerOut     ports.PromptOut
+	codexOn      bool
+	codexVersion *string
+	settleErr    error
 }
 
 func (f *orchFakes) note(s string) {
@@ -129,12 +130,9 @@ func (f *orchFakes) ScheduleFlushQueued(ports.BotID) { f.flushes = append(f.flus
 func (f *orchFakes) ScheduleFlushRetry(_ ports.BotID, after time.Duration) {
 	f.flushes = append(f.flushes, "retry:"+after.String())
 }
-func (f *orchFakes) CodexInstantInterrupt(context.Context) bool { return f.codexOn }
-func (f *orchFakes) AgySendNowSteer(context.Context) bool       { return false }
-func (f *orchFakes) CodexRunningVersion(db.Run) *string {
-	v := "0.200.0"
-	return &v
-}
+func (f *orchFakes) CodexInstantInterrupt(context.Context) bool         { return f.codexOn }
+func (f *orchFakes) AgySendNowSteer(context.Context) bool               { return false }
+func (f *orchFakes) CodexRunningVersion(db.Run) *string                 { return f.codexVersion }
 func (f *orchFakes) Restore(context.Context, db.Run) error              { return nil }
 func (f *orchFakes) WaitingOnBackground(ports.RunID, ports.TurnID) bool { return false }
 func (f *orchFakes) Check(context.Context, db.Bot, db.Run, string) (string, time.Duration, bool) {
@@ -150,7 +148,7 @@ func (f *orchFakes) Clear(context.Context, Client, db.Run, db.Bot, string, bool)
 func (f *orchFakes) WithDraft(_ context.Context, _ Client, _ db.Run, _ db.Bot, err error) error {
 	return err
 }
-func (f *orchFakes) Steer(_ context.Context, _ Client, _ db.Run, _ db.Bot, _ db.Turn, _, _, crid string, _ queue.Mode, _ []Attachment, _ RelaySrc) (ports.PromptOut, error) {
+func (f *orchFakes) Steer(_ context.Context, _ ports.BotLockGuard, _ Client, _ db.Run, _ db.Bot, _ db.Turn, _, _, crid string, _ queue.Mode, _ []Attachment, _ RelaySrc) (ports.PromptOut, error) {
 	f.note("steer|" + crid)
 	return f.steerOut, nil
 }
@@ -210,7 +208,8 @@ func newOrchEnv(t *testing.T, kind string, seed ...string) *orchEnv {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f := &orchFakes{result: delivery.Delivered{Kind: delivery.Submitted}}
+	v := "0.200.0"
+	f := &orchFakes{result: delivery.Delivered{Kind: delivery.Submitted}, codexVersion: &v}
 	o, err := NewOrchestrator(OrchestratorDeps{Store: store, Locks: appstate.NewBotLocks(), Runs: runs, Prompts: p, Guards: g, Resume: gf,
 		Maintenance: f, Owed: sf, Interrupt: f, API: f, Ledger: f, Shares: f, Handoffs: f, Wake: f, Attach: f, Reply: f, AgyInsert: f,
 		KeepWarm: f, Busy: f, Flush: f, SendNowCfg: f, AgyBusy: f, ResumeGate: f, Grace: f, Draft: f, Steer: f, Delivery: f, SendNow: f,
