@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/delivery"
 )
@@ -101,5 +102,23 @@ func TestCodexDraftIsNotReadyUnderTheSecurityBanner(t *testing.T) {
 	}
 	if g.CodexDraftReadyAfterEscape(banner, codexCompletionDraft) {
 		t.Fatal("Enter on the security banner would pick its option, not send the draft")
+	}
+}
+
+func TestDismissCodexCompletionSettlesBeforeRereading(t *testing.T) {
+	e := newGuardEnv(t, "codex", "")
+	clock := &autoClock{}
+	g, err := NewGuards(GuardDeps{Store: e.store, Clock: clock, Hosts: e.hosts, Runs: &fakeRuns{client: e.client}, Resume: e.f, Notes: e.f, DangerousRm: e.f,
+		Agy: e.f, Grok: e.f, CwdPrompt: e.f, Codex: e.f, Composer: e.f})
+	if err != nil {
+		t.Fatal(err)
+	}
+	menu := "no matches\n\n  enter insert · esc close\n\n" + codexCompletionDraftScreen
+	p := &completionPane{after: codexCompletionDraftScreen}
+	if ok, err := g.DismissCodexCompletion(context.Background(), p, "pane", "codex", menu, codexCompletionDraft); !ok || err != nil {
+		t.Fatalf("%v %v", ok, err)
+	}
+	if got := time.Duration(clock.now); got != 700*time.Millisecond {
+		t.Fatalf("codex needs TYPE_SETTLE_MS to redraw after Escape before the composer is read again: slept %v", got)
 	}
 }
