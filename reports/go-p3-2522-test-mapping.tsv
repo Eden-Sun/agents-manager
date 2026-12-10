@@ -30,3 +30,10 @@ crates/am-supervisor/src/supervisor/mod.rs	supervisor::lock 單一實例（API �
 daemon/src/app_ports_p6.rs	缺依賴時 Build 具名拒絕	wired	TestBuildRefusesAMissingDependencyAndNamesIt
 daemon/src/app_ports_p6.rs	supapi.Runtime 與 RuntimeSet 的 supervisor ports 無 nil	wired	TestEveryAPIRuntimeFieldAndSupervisorPortIsWired
 daemon/src/serve.rs	loop 與 recover 步驟名稱／順序	wired	TestTheLoopAndRecoveryNamesAreStable
+daemon/src/app_ports_p6.rs	RunPaneReader／HostRuntime 未接上時回 PortUnavailable，接上後轉送	wired	TestTheLazyPortsFailClosedUntilTheirOwnerIsWiredThenForward
+daemon/src/app_ports_p6.rs	RuntimeSet 的十個 supervisor ports 接上且移出 pendingPorts	wired	TestSupervisorPortsAreWiredInReplayModeAndNoLongerPending
+daemon/src/serve.rs	supervisor-health／supervisor-runtime 與復原步驟 190／200 已登記	wired	TestSupervisorLoopsAndRecoveryStepsAreRegisteredUnderTheirKnownNames
+daemon/src/serve.rs	--shadow-run 下 loop 啟動並在關機期限內 join（計畫 §3 (d)）	wired	TestSupervisorLoopsStartUnderShadowRunAndJoinOnShutdown
+daemon/src/runners/supervisor/api.rs	route group off → Rust（418）、on → Go（計畫 §3 (c)）	wired	TestSupervisorRouteGroupOffGoesToRustAndOnIsServedByGo
+daemon/src/service_auth.rs	service principal 過 Access（cmd 層）	wired	TestSupervisorServicePrincipalPassesAccessOnItsScopedRoute
+daemon/src/serve.rs	關機後 supapi 路由交還 Rust	wired	TestSupervisorShutdownHandsTheRoutesBackToRust

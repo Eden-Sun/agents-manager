@@ -50,11 +50,9 @@ func TestEveryAPIRuntimeFieldAndSupervisorPortIsWired(t *testing.T) {
 	v := reflect.ValueOf(rt)
 	for i := 0; i < v.NumField(); i++ {
 		f := v.Field(i)
-		switch f.Kind() {
-		case reflect.Interface, reflect.Pointer, reflect.Func, reflect.Map:
-			if f.IsNil() {
-				t.Errorf("supapi.Runtime.%s is nil", v.Type().Field(i).Name)
-			}
+		k := f.Kind()
+		if (k == reflect.Interface || k == reflect.Pointer || k == reflect.Func || k == reflect.Map) && f.IsNil() {
+			t.Errorf("supapi.Runtime.%s is nil", v.Type().Field(i).Name)
 		}
 	}
 	set := e.host.RuntimeSet()
@@ -78,7 +76,7 @@ func TestTheLoopAndRecoveryNamesAreStable(t *testing.T) {
 	for _, l := range w.Loops() {
 		names = append(names, l.Name)
 	}
-	if !slices.Equal(names, []string{"supervisor health", "supervisor runtime"}) {
+	if !slices.Equal(names, []string{"supervisor-health", "supervisor-runtime"}) {
 		t.Fatalf("loops = %v", names)
 	}
 	steps := w.Recover()
@@ -615,7 +613,7 @@ func TestIdleSleepTouchpointARunningBotLosesItsSleepMarker(t *testing.T) {
 	e := newEnv(t)
 	e.bot("bot-r")
 	e.exec("INSERT INTO bot_sleeps (bot_id,native_session_id,idle_minutes,slept_at) VALUES ('bot-r','sid-old',90,?)", db.Now())
-	e.exec("INSERT INTO runs (id,bot_id,state,agent_status,native_session_id,started_at) VALUES ('run-r','bot-r','running','idle','sid-1',?)", db.Now())
+	e.exec("INSERT INTO runs (id,bot_id,state,agent_status,native_session_id,started_at) VALUES ('run-r','bot-r','running','idle','sid-1',?)", db.IsoIn(-600))
 	w := e.build()
 	woke, err := w.IdleSleepWake(e.ctx, "bot-r", "使用者按了啟動")
 	if err != nil || woke {
@@ -824,4 +822,32 @@ func TestTheOperationLockIsTheOneTheControllerUses(t *testing.T) {
 		t.Fatal(err)
 	}
 	unlock()
+}
+
+func TestTheLazyPortsFailClosedUntilTheirOwnerIsWiredThenForward(t *testing.T) {
+	e := newEnv(t)
+	var panes ports.RunPaneReader
+	var hostRT ports.HostRuntime
+	lp := LazyPanes{Get: func() ports.RunPaneReader { return panes }, Mode: ports.ModeReplay}
+	lh := LazyHostRuntime{Get: func() ports.HostRuntime { return hostRT }, Mode: ports.ModeReplay}
+	var pe *ports.PortError
+	if _, err := lp.ReadRunPane(e.ctx, "b", nil, "p", "", 10); !errors.As(err, &pe) || pe.Kind != ports.PortUnavailable {
+		t.Fatalf("unwired panes = %v", err)
+	}
+	if _, err := lh.CurrentFence(e.ctx, "local"); !errors.As(err, &pe) || pe.Kind != ports.PortUnavailable {
+		t.Fatalf("unwired host runtime = %v", err)
+	}
+	if _, err := lh.IsConnected(e.ctx, ports.HostFence{}, ""); err == nil {
+		t.Fatal("an unwired host runtime reported a connection state")
+	}
+	panes, hostRT = e.host.RunPaneReader, e.host.HostRuntime
+	if _, err := lp.ReadRunPane(e.ctx, "b", nil, "p", "", 10); errors.As(err, &pe) && pe.Message == "run pane reader is not wired" {
+		t.Fatalf("panes still unwired: %v", err)
+	}
+	if _, err := lh.SessionForRun(e.ctx, "run"); errors.As(err, &pe) && pe.Message == "host runtime is not wired" {
+		t.Fatalf("host runtime still unwired: %v", err)
+	}
+	if lp.PortMode() != ports.ModeReplay || lh.PortMode() != ports.ModeReplay {
+		t.Fatal("lazy ports must carry the runtime mode")
+	}
 }
