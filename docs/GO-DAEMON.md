@@ -1950,6 +1950,36 @@ Rust `daemon/src/lifecycle_tests/hookrecv/` 共 80 條：已轉譯 62、近似 7
 - shortcut：身分標記用 `*tag`（非零大小，指標相等才代表同一筆 control；零大小型別的指標可能相等）；`Install` 目前把 `OnJoined` 當成 completion owner 與 session cursor 發佈的唯一掛鉤，真正的 settle 迴圈在第二段。
 - 尚未移植：`spawn_with_dependencies_body`、`production_dependencies`、`settle_joined_completion`（含 backoff／fence／probe）、`restore_startup_cursor_body`、`startup_recovery`／`startup_abandonment`／`startup_history`、`native_start`／`native_prompt`／`native_resume`／`same_run`／`explicit_retirement`（之後各段已補，見下）。逐條 Rust 測試的狀態見 `reports/go-p3-4f-test-mapping.tsv`。
 
+### StartPreflight 正式實作（#2514，`internal/apibot/preflight`）
+
+`runtime.StartPreflight` 的正式實作；`Native.dependenciesReady` 的流程（gate、bot／project 檢查、預留門檻）仍在 `apibot/runtime`。**尚未接線**：`cmd/agents-managerd-go` 沒有建 `Native`。
+
+| Rust 來源 | Go | 語意 |
+|---|---|---|
+| `am-config/src/api_bot.rs`（`ApiBotCfg`、預設值、`validated`、`ValidatedLimits`） | `config/apibot_limits.go`（`APIBotCfg`、`DefaultAPIBotCfg`、`Validated`、`APIBotLimits`） | 邊界與錯誤訊息逐字；`[claude_api.api_bot]` 掛在 `ClaudeAPICfg.APIBot` |
+| `am-config/src/openai_api.rs`（`OpenAiApiBotCfg`、`validated`） | `config/openai.go`（`OpenAIAPIBotCfg.Validated`、`Config.OpenAIAPI`） | 沒設單回合上限＝`i64::MAX`；0 無效。只解 `enabled`／`key_file`／`api_bot`，餘額與語音欄位未移植 |
+| `runtime.rs::native_start_dependencies_ready` 的設定分支 | `Preflight.Limits` | openai：`openai_not_configured`／`api_bot_config_invalid`；claude：`api_bot_disabled`／`api_bot_turn_cost_cap_missing`／`api_bot_config_invalid` |
+| `app.hosts.get(host).is_some_and(is_connected)` | `Preflight.HostConnected`（`Hosts.Lookup`） | 沒登記或沒連線都算離線 |
+| `native_bwrap_available`、`bwrap_userns_works` | `Preflight.SandboxAvailable` → `hostexec.Port.SandboxInstalled`／`SandboxUserNamespace` | `/usr/bin/bwrap` 是一般檔且有執行位元；`--unshare-user --ro-bind / / /usr/bin/true`、空環境、5 秒；非 Linux 一律 false |
+| `production_dependencies`（`LocalTools::new`／`RemoteTools::new`）＋`ConfigKeySource`／`OpenAiConfigKeySource` | `Preflight.KeyReady` | 先驗工作目錄（`api_bot_workspace_unavailable`）才讀 key（`api_bot_key_unavailable`）；key 經 `runtime.ConfigKeySource` 取成 `runner.Secret`，檢查後立即清零 |
+| `lifecycle::start::bot_cwd` | `preflight.BotCwd` | bot 的 cwd 去空白後非空就用，否則專案路徑 |
+
+- key 不外洩：`Preflight`／`Deps` 的 `String`／`GoString`／`LogValue` 固定字串；拒絕時不記 log、不帶路徑與底層錯誤文字（測試以 sentinel 掃 log 與格式化輸出）。
+- 設定解碼：BurntSushi 會把負整數塞進無號欄位，Rust 會拒絕整份設定；`config.decode` 對兩個 `api_bot` 段的負整數回錯（`total_cap_usd` 除外，Rust 接受整數轉浮點）。
+- 已知差異：
+  - `KeyReady` 重讀一次設定（port 只傳 `StartLimits` 兩欄）。兩次讀取之間設定被改成無效時，Rust 會用舊限制建工具再因 key source 驗證失敗回 `api_bot_key_unavailable`，Go 同樣回 `api_bot_key_unavailable`。
+  - 設定讀取失敗（Rust 的 `cfg.get()` 不會失敗）：`Limits` 回 `api_bot_config_invalid`，`KeyReady` 回 `api_bot_key_unavailable`。
+  - 本機工作目錄：Rust `canonicalize`＋`File::open`＋`is_dir`；Go `Canonicalize`＋`Stat().IsDir()`，不實際開目錄（daemon 讀不了自己的工作目錄不是實際會出現的狀況）；相對路徑 Go 一律拒絕（Rust 以 daemon cwd 解析）。`LocalTools` 本體尚未移植，這裡只做建構時的檢查。
+  - key 檔上限 1 MiB（`keyfile.Store`，Rust 無上限）。
+- 接線條件：`Deps.Config` 要給完整 `config.Config`（`ports.ConfigSnapshot` 沒有 `api_bot`／`openai_api`）；`Deps.ReadKey` 用 `keyfile.Store.ReadKey`；`Deps.Sandbox` 用正式 `*hostexec.Port`；`Deps.Hosts.Lookup` 回（有登記、已連線）。
+
+#### explicit retire 的 retention 證明：批次與逾時（#2514 核對）
+
+- 批次與上限與 Rust 相同：每頁 `LIMIT 64`、以 `turn_id` 游標續讀、第 4097 筆回 `api_retention_evidence_bound`（`RetentionProve` 對 `retention.rs::prove_body`）。
+- 逾時不同：Rust 的 `begin_write` 交易沒有時間上限；Go 的 `CoreStore.Write` 有 2 秒預算（`db.writeTxBudget`）。實測 4096 筆收據（含對應 turn／message）的整個 retire（證明＋刪除＋commit）在本機非 race 建置約 0.14 秒；`-race` 下會超過，所以 `TestFreshReceiptEvidenceBoundIsEnforcedForExactTarget` 用 `db.WithWriteTxBudget` 放寬。
+- 預算在證明或刪除途中用完：`RetireStorage`、解除 quarantine、session 保留，可重試（與 Rust 的 `E::Storage` 路徑相同）。
+- **待修（`apibot/runtime/retire.go`，4f 作者的檔）**：交易開不起來（`BeginTx` 逾時或失敗，`fn` 沒被呼叫）時，Go 走到 commit 失敗的 readback 分支，回 `RetireUnconfirmed` 且 **quarantine 不解除**；Rust 在 `begin_write` 失敗時 `clear_explicit_retire` 並回 `E::Storage`。修法：記下 `fn` 是否進入過，未進入就清 quarantine 回 `RetireStorage`。
+
 ### P3-4f 第二段：完成結算（#2482）
 
 - `Runtime.Settle`＝`settle_joined_completion`：每圈先取 run admission 鎖再儲存；`ErrRetryable` 只在 owner 已不在時結束（`retireStale`）；`ErrAmbiguous` 走 probe（Applied→取得 commit、Pending→重試儲存、Stale→fence 後結束、其他→只讀輪詢直到有證明，不再重新儲存）。退避 25 ms ×3 次後 1 s 起倍增、上限 30 s，shutdown 或 ctx 取消立即結束，且等待期間不持任何鎖。
