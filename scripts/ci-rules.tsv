@@ -84,6 +84,8 @@ crates/am-base/src/bulk_restart.rs|daemon,go|@rust|@default
 crates/am-base/src/shim_refresh.rs|daemon,go|@rust|@default
 crates/am-lifecycle/src/lifecycle/setup.rs|daemon,go|@rust|@default
 crates/am-lifecycle/src/lifecycle/agent_md.rs|daemon,go|@rust|@default
+crates/am-lifecycle/src/lifecycle/start.rs|daemon,go|@rust|@default
+crates/am-lifecycle/src/lifecycle/start_send.rs|daemon,go|@rust|@default
 crates/am-base/src/cargo_shim.rs|daemon,go|@rust|@default
 crates/am-base/src/kill_shim.rs|daemon,go|@rust|@default
 crates/am-lifecycle/src/lifecycle/agy_busy.rs|daemon,go|@rust|@default
