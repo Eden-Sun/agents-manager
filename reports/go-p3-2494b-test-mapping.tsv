@@ -1,0 +1,8 @@
+rust_file	rust_test	go_test
+(Rust 無直接測試：hosts.rs forward_loopback/cancel_loopback_forward/current_generation、preview_proxy.rs RealTunnel)	-	-
+(Go 新增)	-	TestTunnelOpenForwardsAFreeLoopbackPortThroughTheMasterAndRecordsTheGeneration
+(Go 新增)	-	TestTunnelGenerationFollowsReconnectsAndIsUnknownWhileDown
+(Go 新增)	-	TestTunnelOpenRefusesUnknownDisconnectedAndLocalHosts
+(Go 新增)	-	TestTunnelCloseOnAnUnknownOrMasterlessHostIsANoop
+(Go 新增)	-	TestAssembledPreviewProxyReachesTheUpstreamThroughTheSSHForwardAndDropsTheOldOneAfterAReconnect
+(Go 新增)	-	TestAssembleFailsClosedWithoutHosts

@@ -132,6 +132,15 @@ Go 入口（`server.New`）對 Rust 的 URI 解析器不收的 request target �
 - login_prompt（`internal/lifecycle/loginprompt`，對照 `am-base/src/login_prompt.rs`＋`daemon/src/runners/login_prompt.rs`）：`Registry` 是 Rust `App.login_needed` 的記憶體帳（`(host, identity)`→`{since, via}`，不存 DB），單一實例在 `c.lcTurn.loginNeed`；host 快照要帶 `login_needed` 就呼叫 `Registry.Decorate`，身份探測翻成已登入、登入協助完成時呼叫 `Clear`／`Service.ClearAndPush`，主機改指時 `ForgetHost`。`Service.OnAuthFailure`／`OnTurnOK` 接在 `turnclose.Services` 後面：回合身份照 `quota.BillingIdentity`（run 的 `runtime_identity` 優先），標記與清除都在 `RunIfCurrent` 內（舊世代不動新世代）；agy 轉給 `AgyAuth`。tools 身份表、`host_changed`、auth 推播、重探、agy auth 走 `c.lcTurn.in`，未接時不推、不重探，只記帳。
 - late proof 的 `AppHost` 讀畫面走 `RunPaneReader`／`StyledPaneReader`，`IsScreenBusy` 用 `CaptureParser`；尚未接上時讀取回錯、parser 視為不忙。
 
+### W6 hosts／cclass（#2525，`wire_hosts.go`、`cmds_cclass.go`）
+
+- config：shadow 目錄下的 `config.toml`（第一次從正式資料目錄複製；沒有就建空檔），`config.Store`（寫）與 `config.Reader`（`rt.ConfigReader`）開同一個檔，`cclass.Runtime.Config` 與 `extaccess` 共用同一顆 store；正式 `config.toml` 不寫。
+- `hostauth.Manager` 單一實例，`SetExec(c.deny)`；`hosts/mgr` 在 P3 **不建**（`mgr.New` 自建一顆 hostauth、自己起 goroutine 與 ssh），連線狀態由 `replayConns` 回報全部未連線。復原步驟 80 `hosts-apply-config` 只把 `[[hosts]]` 套進 hostauth（記憶體）。
+- `internal/hostwire`：`Runtime`（`HostRuntime`，`session_for_run` 照 Rust port 用 host 解析）、`Connection`（`DaemonConnection`＝本機 herdr 已連）、`KindProbe`（登入 shell 探測，遠端前綴 `remote_path`；shadow 走 `c.deny` → 查不了＝放行）、`PaneReader`（`RunPaneReader`／`StyledRunPaneReader`，照 `run_pane_client`：已移交回 nil、session 對不上回 nil、styled 讀不支援 format 時退回 plain）、`Fence`（`hosts.Fence`，target epoch 在擷取時算）、`tools.Cache` 直接是 `mgr.ToolCache`。
+- `internal/extaccess`：`external_access.rs` 的移植，同時是 `cclass.ExternalAccess` 與 `preview.ExternalAccess`。shadow 模式的 `Listen`／`Interfaces`／`PreviewLoopback` 一律走 `c.deny`，復原步驟 10 `external-access-start` 以 disabled 啟動。外部連線在停用時整條關掉（含已 hijack 的連線），對應 Rust `ExternalIo`。
+- `deps.P2GroupsEnv` 列出 `cclass` 時 cclass 群由 Go 回應，否則反代 Rust；`Shells`／`Login`／`Due`／`Promoter`／`ShellIDs`／`Emit`／`Projection` 尚未接（各自依賴 W2／W8 與 projection 移植），對應路由回 not wired。
+- `rt.ConfigProjection` 仍在 `pendingPorts`：Rust `projection::update_and_project`（含軟刪閘門）尚未移植。
+
 ## P3 事件匯流排與 `/ws`（P3-0d，`internal/eventbus`、`internal/ws`）
 
 元件在 P3-0d；接線在 W8（#2526，`cmd/agents-managerd-go/wire_events.go`）：
@@ -268,7 +277,9 @@ Rust ↔ Go 對照（`crates/am-lifecycle/src/lifecycle/screen.rs`）：
 | `am_ports::HostRuntime`、`capabilities::HerdrRoutes` | `HostRuntime` | `FakeHostRuntime` | `HostFence` 與 bot/run session 路由 |
 | `am_base::hosts::HostManager` 的權威部分（`fence`、`is_current`、`claim_publish`、`home_for_fence`） | `HostAuthority`（`Fence`/`IsCurrent`/`ClaimPublish`/`Home`），正式實作 `internal/hostauth` | `FakeHostAuthority` | `Fence` 領號（`HostFence.Ticket`），`HostRuntime.CurrentFence` 不領號（`Ticket` 為 0，不能發布）；比較兩個 fence 的權威一律用 `SameAuthority`，不用 `==`。要發布觀測的呼叫端先 `Fence` 再量測，`ClaimPublish` 在持有被發布狀態的鎖內呼叫。號碼與已發布值每條連線各一份：重連沿用、換設定歸零。`Home` 遠端讀不到就回錯，不借用本機 HOME（P3-0i） |
 | `am_config::expand_home` | `config.ExpandHome`（`internal/config`，非 ports） | 純函式，表格測試 | `internal/api/lineage` 與 `internal/tools` 的私有副本已改用此函式（P3-0i）；`internal/tools` 的 `Identity` 改為 `config.IdentityCfg` 的別名，`Authority` 改用 `ports.HostAuthority`（錯誤視為非權威，fail closed） |
-| `internal/herdr` 實戰操作＋`events.subscribe` | `HerdrPort`、`HerdrSubscription`（pane/agent/workspace/tab/subscribe） | `FakeHerdrPort`、`FakeHerdrSubscription` | 支援畫面佇列（busy→idle）、錯誤佇列與鎖內有序 `CallLog` |
+| `internal/herdr` 實戰操作＋`events.subscribe` | `HerdrPort`、`HerdrSubscription`（pane/agent/workspace/tab/subscribe） | `FakeHerdrPort`、`FakeHerdrSubscription` | 支援畫面佇列（busy→idle）、錯誤佇列與鎖內有序 `CallLog` ；`HerdrProcessInfo` 照 herdr 線上格式（`argv`／`argv0`／`pid`，對應 Rust `herdr::ProcessInfo`），`Command()` 比照 Rust `argv.join(" ")`、argv 空時退回 `argv0`；shadow replay 的 `PaneProcessInfo`／`PaneShell` 都讀 Rust 錄製的 `pane.process_info`（`process_info` 包一層或不包皆可） |
+| Rust `daemon/src/app_ports_p4.rs` 的 `AppHerdrPort`（`actual_fence`／`fenced_client`） | `HerdrPort` 正式轉接層 `internal/herdrport.Port`（包 `internal/herdr.Client`） | 假 herdr socket（`herdrport/port_test.go`） | `Routes.HostClient`（主機連線，`Ping` 用）、`Routes.SessionClient`（對應 `herdr_for_host_fence`）由組裝端提供；主機沒設定 `PortNotFound`、fence 過期或 session 不是現行 `PortConflict`，都在送出前擋下；herdr 的錯誤一律 `PortUnavailable`（同 Rust `PortError::Unavailable(e.to_string())`），`Cause` 保留原錯誤，`herdr.NeverApplied` 照樣判得出；找不到的 pane／agent／workspace／tab 沿用 client 的 `nil`／`false`。只用 `IsCurrent` 判 fence、不取 authority gate：`RunIfCurrent` 回呼裡會呼叫這個 port，巢狀取讀鎖在有 writer 等待時會死鎖。`HerdrPaneInfo` 的 `Label`／`Dead`／`PID`／`ExitCode` 與 `HerdrPaneRead.TailHash` herdr 不提供，留零值 |
+| Rust `drafts::clear_shell`／`clear_keys`、`panes::announce_if_changed`、`App.pane_live`（`LiveCache`）、`shell::client_for` | `api/drafts.ClearShell`／`ClearKeys`、`reconcile.Side`（實作 `PaneSideEffects`）、`internal/panelive.Cache`、`herdrport.Hosts.ClientFor`（實作 `reconcile.PaneHosts`） | shadow DB 與假依賴 | 清草稿沿用 `put` 的清空 SQL（逐字守門），留墓碑、rev 加一、發 `draft_updated`（`client_id` 空），已空的不發；`announce_if_changed` 的指紋 SQL 逐字照 Rust，每台主機第一次只記基準，真的變了才發 `panes_changed {host}`（Go 用 FNV 取代 Rust `DefaultHasher`，指紋只在行程內比較）；`pane_live` 只快取 `ReadOnly`、`LIVE_TTL` 3 秒，`Forget` 給關 pane 用；`client_for` 照 Rust 順序拒絕：主機沒設定 `LcNotFound("host")`，沒 session／沒連上／session 沒設定 `LcUpstream`（訊息逐字），再取現行 fence 交給 `herdrport.Port`。`live_verdict` 本體留給接線單 |
 | `am_ports::{RunPaneReader, StyledRunPaneReader}` | `RunPaneReader`、`StyledRunPaneReader` | `FakeRunPaneReader` | 支援佇列回傳純文字／ANSI 畫面 |
 | 遠端 SSH／本機 shell 執行與私有檔讀寫 | `HostExecPort`（`Exec`/`WritePrivateFile`/`ReadFile`） | `FakeHostExecPort` | 對應 `hosts` SSH 與 `SetupShareServices` 寫檔；正式實作見下節（P3-0j）|
 | Rust `am_base::atomic_file`、`platform::unix` 本機寫檔、`linux_proc.rs` 的 `/proc` 讀取、`pane_probe` 的檔案讀取 | `LocalFS`（`ReadFile`/`ReadDir`/`Stat`/`Lstat`/`OpenRegular`/`OpenFollow`/`StatIdentity`/`Readlink`/`Chmod`/`Rename`/`WriteFileAtomic`/`Remove`/`OpenAppendPrivate`/`LockExclusive`） | `FakeLocalFS`（記憶體檔案系統，`Seed`/`Symlink`/`Mkdir`/`Fail`/`SetErr`/`SetData`/`SetIdentity`/`SetLinks`/`AfterRead`） | 正式實作 `internal/localfs`（直接 os）；錯誤保留 os 語意（`errors.Is(err, fs.ErrNotExist)`） |
@@ -2052,33 +2063,6 @@ Rust `daemon/src/lifecycle_tests/hookrecv/` 共 80 條：已轉譯 62、近似 7
 - 與 DB／設定／agent_md／同 run 驗證／native_resume／附件讀取有關的部分以 `SpawnPorts` 與 `TurnPlan` 注入，由接線段實作；`Plan` 一次回傳 bot／project／run 驗證後的 prompt、系統提示、限制、工具與 provider 工廠。
 - shortcut：`Plan` 把 `validated_turn` 與 limits／deps 的錯誤合併在同一次回傳，與 Rust 的先同對話檢查再算 limits 的錯誤順序略有不同（兩者都不產生副作用）。
 
-### 磁碟層回滾與 hook（P3-5a 段八，#2473c）
-
-- **`Store.Change`／`Store.Undo`**（`internal/config/change.go`）對齊 Rust `change_at`／`undo_at`：`Change` 回傳寫入前後的 `Config`、寫入前的全文（`Base`）與寫出的全文（`Written`）；無變更時 `Written` 為 nil。`Undo` 先看磁碟是否仍是 `Written`，是就還原全文（或刪掉檔案）；否則重讀、逐鍵撤銷（`undoTable`），合併後的樹先過 `undoEnsureNoNewDuplicates`，再 `renderOwned` 寫檔。
-- **接線順序**：寫檔前必須以（合併後的樹、`latest`、`before`）呼叫 `undoEnsureNoNewDuplicates`；`Undo` 已照此順序（`change.go`），撤銷路徑不跑 `ValidateProjection`（同 Rust `undo_from`）。
-- **Hook**（`hooks.go`）：`ValidateProjection`（寫檔前、每次編輯都跑，撤銷不跑）、`AuditExternalChange`（重讀發現別人改檔）、`AuditWrite`（Go 自己寫檔後）。預設 no-op。
-- **已知差異**：
-  - 撤銷插回的 `hosts`／`identities` 列不從寫入前全文取原段（Rust `undo_from`），因此該列的註解與未知鍵不會回來；Go 只用 `ownedText` 重新產生。
-  - 不帶 `at`（呼叫端位置），見段十。
-  - 無 `AuditReloadUnchanged`（不追蹤 mtime）。
-  - 首次寫入的撤銷不可達：Go 拒寫不存在的 config.toml（`renderOwned`）。
-  - 撤銷後的檔案 `Base` 為 nil 而磁碟又不符時回 `ErrChangedAfterCreate`。
-
-### 投影驗證（P3-5a 段九，#2473c，`internal/configcheck`）
-
-- `Config` 新增唯讀 `Projects`（`ProjectCfg`／`BotCfg` 只含驗證與稽核要用的欄位）與 `Build`（`lease_ttl_secs`、`remote.ssh_port`）。兩者都不在擁有範圍內：編輯改到它們一律 `ErrUnportedRewrite`，寫檔時原文保留。`mode`／`host` 用指標區分「沒寫」（Rust 預設 `parent_child`／`local`）與「寫了空字串」。
-- `[[hosts]]` 明寫 `ssh_port = 0` 或 `herdr_session = ""` 時不再被換成預設值（對齊 Rust serde：只有缺鍵才補預設），交給驗證拒絕。
-- `configcheck.Validate` 逐條對齊 `daemon/src/projection.rs` 的 `check`（訊息字串相同，錯誤型別 `*Invalid`，`Error()` 帶「（config.toml 未變更）」，對應 Rust `ConfigInvalid`）；env／args 錯誤照 Rust `{e:?}` 包成 `Bad("…")`。bot 引用的身份以 `tools.MergeIdentities(…, 專案主機, shell 未知)` 解析，與 Rust `merge_identities(…, None)` 相同。
-- `Store.ChangeGuarded`＝`update_guarded_at`：`guard` 在 `ValidateProjection` 之後、寫檔之前；撤銷路徑不跑兩者。
-- 已知差異：`daemon_url` 用 Go `net/url` 判斷（Rust 為 WHATWG `url`）。實際會寫的 `http(s)://主機[:埠][/]` 兩邊一致；`http:host`（缺斜線）、埠號超過 65535 這類 WHATWG 會正規化或拒絕的寫法，Go 分別拒絕／接受。
-
-### 寫入稽核（P3-5a 段十，#2473c，`internal/configcheck`）
-
-- `Hooks{Log, FS}` 的 `AuditExternalChange`（WARN「config.toml changed outside this daemon; reloaded before applying update」）與 `AuditWrite`（INFO「config.toml written」）對齊 `config_audit::log_external_change`／`log_write`：欄位 `http`、`bots_before/after`、`removed/added_bots`、`projects_before/after`、`removed/added_projects`、`mtime`（UTC 毫秒 RFC3339）、`size`；檔案讀不到記 `-`。`Log` 為 nil 用 `slog.Default()`，`FS` 為 nil 時 `mtime`／`size` 記 `-`。
-- `config.Hooks` 的兩個稽核方法改收 `ctx`：HTTP 呼叫端描述放在 ctx（`WithHTTPCaller`／`HTTPCaller`，沒有就是 `-`），取代 Rust `HTTP_CALLER` task_local；接線時由 auth 中介層在驗證通過後以 `DescribeRequest(r, 驗過的 bot, 驗過的 service)` 設定。
-- `DescribeRequest` 對齊 `describe_request`：標頭只取第一個值、非可見 ASCII（`HeaderValue::to_str` 失敗）記 `-`、最多 160 字；`peer` 用 `http.Request.RemoteAddr`。
-- 已知差異：不記呼叫位置（Rust `caller`／`noticed_by` 是 `#[track_caller]`）；log 為 slog 格式，清單欄位印成 `[a b]`（Rust 為 `["a", "b"]`）。
-
 ## P3 主 prompt、slash、冷恢復選單與續行提示（P3-2l，#2487，`internal/lifecycle/prompt`）
 
 - 冷恢復選單（`claude_resume_menu.rs` → `ResumeMenu`）：`AcceptIfShown`／`AcceptOn` 只在游標停在 Resume、兩次讀到的畫面（pane、來源、截斷、文字）完全相同、run／host 世代／pane session 每次按鍵前重查都仍有效時，經 `Hosts.RunIfCurrent` 按一次 Enter；任何一道不過回 `ErrColdResumePending`（`cold_resume_pending`），不重貼訊息。WARN 表（每組 run＋原因一次、上限 256、24 小時過期）、60 秒告警計時（觀測中斷 30 秒重算）與 `ops_alert` 入列（`supervisorinbox.PushInbox`，巡檢 bot 帶 `to_role=responder`）照 Rust。`AfterStart` 等空框連續 4 次穩定。介面：`Client`（pane 讀寫、`AgentGet`）、`Hosts`（`IsCurrent`、`RunIfCurrent`）、`Runs`（`ClientForRun`、`PaneTargetStale`），全部 nil 時 `NewResumeMenu` 拒絕。
@@ -2159,3 +2143,62 @@ redactguard：含檔案內容或檔名的型別（`RFSFrame`、`PrivateFile`、`
 - `wireLifecycleRun` 另外指派 `c.rt.CaptureParser`（`capture/claude`）與 `c.events.in` 的 `ChildAlerts`、`Exits`、`DefaultConnected`、`SyncDefault`。hostauth 進 core 後呼叫 `c.lcRun.auth.set`；其他領域的服務填進 `c.lcRun.peers`。尚缺的項目與負責單列在 `runGaps`。
 - start 與 stop 共用 core 的同一顆 `intents.Holds`；主機 fence 一律來自 hostauth，換代後舊 fence 的 `RunIfCurrent`／`ExecIfCurrent` 不執行。
 - 對照表：`reports/go-p3-2518-test-mapping.tsv`。
+
+## P3 剩餘 C 類路由（P3-5k，`internal/api/cclass`，#2499）
+
+- 只註冊在影子路由（P2 群 `cclass`，`cmd/agents-managerd-go` 尚未 blank import）；`Configure` 前一律轉 Rust。缺依賴的 handler 回 503 `not_wired`，不猜。
+- 權限：路由層照 `bot_scope_matrix`（`deps.UserOnly`／`deps.UserAndBot`＋`auth.Check` 的 UserOrAgm），handler 再驗一次；讀不到身份回 403 `principal_unknown`。`GET /api/settings/time-zone` bot 可讀。
+- 段一：`settings/time-zone`、`settings/auto-update`、`settings/external-access`、`POST /api/order`、`POST`／`DELETE /api/bots/update-restart`（`GET` 已在 `api/c4`）。
+  - 設定寫入走 `ConfigStore`（`config.Store` 的 `Get`／`Update`）；`config.Store` 目前只擁有 `[server]`／`[[identities]]`／`[[hosts]]`，寫 `[agents]`、`[updates]` 會回 `ErrUnportedRewrite`（502），待 5a 擴大擁有範圍。`ErrConfigChangedOnDisk` 對應 409 `config_changed_on_disk`。
+  - `external-access` 的 listener 管理在 `ExternalAccess` 介面（server 層），路由只做鎖、本機判斷（`access.IsExternal`）、409 形狀。
+  - `order` 的 config 排序走 `ports.ConfigProjection`（`projects[].id`、`projects[].bots[].id`）；`primary` 只寫 `bots.primary_position`。
+  - `update-restart` 的閒置重啟排程（`Schedule`／`RunOnce`）以 `DueRestarter` 注入（正式為 `BulkDue{reconcile.Bulk}`）。
+- 段二：`/api/hosts/{name}/shells` 系列 8 條（不含 `stream`，WS 在 `/api/` 驗證層之外）與 `DELETE /api/hosts/{name}/shell-identities/{identity}`。
+  - shell 白名單、live 複查、關閉確認在 `HostShells` 介面，登入輔助在 `LoginAssist`；路由層做 query 預設與界線（`lines` 1–2000、預設 200、`+N` 照 Rust 接受、重複參數取最後一個）、`CheckText`／`CheckKeys`、`echo=ansi` 送後回讀（讀失敗回 `{"terminal":null}`，不讓送字變成錯誤）、關閉成功才清草稿、登入回應 `Cache-Control: no-store`。
+  - shell identity 刪除：路由驗 `kind=claude`、host slug、`cc0`–`cc6`，同一台主機排隊（呼叫端離開就放棄等待）；遠端 worker 與 identity／host fence 在 `ShellIdentityDeleter`。
+- 段三：`POST /api/bots/{id}/promote`（UserOrAgm 進 handler 後仍只收使用者；body 解析錯誤先於身份檢查，同 axum 擷取順序）：先查已移交（409 `handed_off`），本體以 `Promoter` 注入並 detach（呼叫端斷線不取消）；Windows 回 422 `unsupported_on_windows`。
+- 已知差異：時區合法性用 `time.LoadLocation`（系統 tzdata），chrono-tz 認不得但系統有的別名（如 `posixrules`）Go 會接受。
+
+### 磁碟層回滾與 hook（P3-5a 段八，#2473c）
+
+- **`Store.Change`／`Store.Undo`**（`internal/config/change.go`）對齊 Rust `change_at`／`undo_at`：`Change` 回傳寫入前後的 `Config`、寫入前的全文（`Base`）與寫出的全文（`Written`）；無變更時 `Written` 為 nil。`Undo` 先看磁碟是否仍是 `Written`，是就還原全文（或刪掉檔案）；否則重讀、逐鍵撤銷（`undoTable`），合併後的樹先過 `undoEnsureNoNewDuplicates`，再 `renderOwned` 寫檔。
+- **接線順序**：寫檔前必須以（合併後的樹、`latest`、`before`）呼叫 `undoEnsureNoNewDuplicates`；`Undo` 已照此順序（`change.go`），撤銷路徑不跑 `ValidateProjection`（同 Rust `undo_from`）。
+- **Hook**（`hooks.go`）：`ValidateProjection`（寫檔前、每次編輯都跑，撤銷不跑）、`AuditExternalChange`（重讀發現別人改檔）、`AuditWrite`（Go 自己寫檔後）。預設 no-op。
+- **已知差異**：
+  - 撤銷插回的 `hosts`／`identities` 列不從寫入前全文取原段（Rust `undo_from`），因此該列的註解與未知鍵不會回來；Go 只用 `ownedText` 重新產生。
+  - 不帶 `at`（呼叫端位置），見段十。
+  - 無 `AuditReloadUnchanged`（不追蹤 mtime）。
+  - 首次寫入的撤銷不可達：Go 拒寫不存在的 config.toml（`renderOwned`）。
+  - 撤銷後的檔案 `Base` 為 nil 而磁碟又不符時回 `ErrChangedAfterCreate`。
+
+### 投影驗證（P3-5a 段九，#2473c，`internal/configcheck`）
+
+- `Config` 新增唯讀 `Projects`（`ProjectCfg`／`BotCfg` 只含驗證與稽核要用的欄位）與 `Build`（`lease_ttl_secs`、`remote.ssh_port`）。兩者都不在擁有範圍內：編輯改到它們一律 `ErrUnportedRewrite`，寫檔時原文保留。`mode`／`host` 用指標區分「沒寫」（Rust 預設 `parent_child`／`local`）與「寫了空字串」。
+- `[[hosts]]` 明寫 `ssh_port = 0` 或 `herdr_session = ""` 時不再被換成預設值（對齊 Rust serde：只有缺鍵才補預設），交給驗證拒絕。
+- `configcheck.Validate` 逐條對齊 `daemon/src/projection.rs` 的 `check`（訊息字串相同，錯誤型別 `*Invalid`，`Error()` 帶「（config.toml 未變更）」，對應 Rust `ConfigInvalid`）；env／args 錯誤照 Rust `{e:?}` 包成 `Bad("…")`。bot 引用的身份以 `tools.MergeIdentities(…, 專案主機, shell 未知)` 解析，與 Rust `merge_identities(…, None)` 相同。
+- `Store.ChangeGuarded`＝`update_guarded_at`：`guard` 在 `ValidateProjection` 之後、寫檔之前；撤銷路徑不跑兩者。
+- 已知差異：`daemon_url` 用 Go `net/url` 判斷（Rust 為 WHATWG `url`）。實際會寫的 `http(s)://主機[:埠][/]` 兩邊一致；`http:host`（缺斜線）、埠號超過 65535 這類 WHATWG 會正規化或拒絕的寫法，Go 分別拒絕／接受。
+
+### 寫入稽核（P3-5a 段十，#2473c，`internal/configcheck`）
+
+- `Hooks{Log, FS}` 的 `AuditExternalChange`（WARN「config.toml changed outside this daemon; reloaded before applying update」）與 `AuditWrite`（INFO「config.toml written」）對齊 `config_audit::log_external_change`／`log_write`：欄位 `http`、`bots_before/after`、`removed/added_bots`、`projects_before/after`、`removed/added_projects`、`mtime`（UTC 毫秒 RFC3339）、`size`；檔案讀不到記 `-`。`Log` 為 nil 用 `slog.Default()`，`FS` 為 nil 時 `mtime`／`size` 記 `-`。
+- `config.Hooks` 的兩個稽核方法改收 `ctx`：HTTP 呼叫端描述放在 ctx（`WithHTTPCaller`／`HTTPCaller`，沒有就是 `-`），取代 Rust `HTTP_CALLER` task_local；接線時由 auth 中介層在驗證通過後以 `DescribeRequest(r, 驗過的 bot, 驗過的 service)` 設定。
+- `DescribeRequest` 對齊 `describe_request`：標頭只取第一個值、非可見 ASCII（`HeaderValue::to_str` 失敗）記 `-`、最多 160 字；`peer` 用 `http.Request.RemoteAddr`。
+- 已知差異：不記呼叫位置（Rust `caller`／`noticed_by` 是 `#[track_caller]`）；log 為 slog 格式，清單欄位印成 `[a b]`（Rust 為 `["a", "b"]`）。
+
+## C 類路由的本體（P3-5k2，#2515）
+
+`api/cclass` 的介面由下列套件實作；`cmd/agents-managerd-go` 尚未接線，接線前 `cclass` 群維持轉 Rust。
+
+- `internal/runners/hostshell`（`daemon/src/shell.rs`）：host shell 的開／列／讀／送字／送鍵／關。`cclass.ShellService{*hostshell.Service}` 是 `HostShells` 的實作。
+  - 記憶體白名單（`Service` 內，重啟即空）＋`panes` 表兩份白名單；打字前一律即時複查（`LiveVerdict`），只快取 `ReadOnly` 3 秒，`Typeable` 不快取；讀不到就 409 `pane_state_unknown`。
+  - 每台主機一把開啟鎖，名額（8）檢查與登記在鎖內；等鎖時呼叫端取消即放棄。
+  - 驗證與後續輸入釘在同一個 herdr session（session 換了回 404）；pane id 被重用（workspace／tab 不同）視為不在。
+  - 依賴：`Hosts.ClientFor`（主機不存在回 `LcNotFound("host")`、沒 session／沒連線回 `LcUpstream`，訊息由接線的實作照 Rust `client_for` 給）、`Hosts.Home`、`TrackedPanes`（`*reconcile.Panes`）、`SpawnHints`（`spawnhints.Store`）、`SideEffects`（清 shell 草稿、忘掉登入輔助、喚醒 shell stream）。
+  - 接線條件：`reconcile.PaneSideEffects.ForgetLive` 要接到同一個 `hostshell.Service.ForgetLive`；正式環境只建一個 `Service`（白名單與快取在裡面）。
+  - 地基小改：`ports.HerdrPaneRead` 補 `Revision`／`Truncated`（terminal 回應要帶）；`reconcile` 匯出 `FactsFrom`、`(*Panes).CloseAndConfirm`。
+- `internal/runners/loginassist`（`crates/am-base/src/login_assist.rs`＋`daemon/src/runners/login_assist.rs`）：登入 pane 的帳、畫面解析、送 code。`*loginassist.Assist` 的 `Status`／`SubmitCode` 即 `cclass.LoginAssist`。
+  - 只認 daemon 自己開的登入 pane（`Reserve`→`Register`；`Reservation.Release` 對應 Rust 的 drop）；`(host, identity)` 同時只有一個登入流程；帳上 20 分鐘過期；shell 不在或 `created_at` 對不上就 404 並忘掉。
+  - 送 code：先驗字元、再讀畫面、查前景程序、佔位（`code_sent`）、打字、複查同一顆 CLI 還在才按 Enter，不在就 `ctrl+u` 並回 409 `not_awaiting_code`；之後每 500 毫秒讀一次、最多 8 秒。網址與 code 不進 log。
+  - 依賴：`Shells`（`*hostshell.Service`）、`Hosts.Fence`、herdr `PaneProcessInfo`、`Outcome.LoginFinished`（清 login prompt＋刷新 claude 登入到期）。接線條件：`hostshell.SideEffects.ForgetLogin` 接 `Assist.Forget`；主機重設時呼叫 `Assist.ForgetHost`；identity 登入路由（未移植）開 pane 前先 `PruneDead` 再 `Reserve`；agy 登入 watcher 每拍呼叫 `AgyAssistTick`。
+  - 已知差異：前景程序比對用 `ports.HerdrProcessInfo.Command` 以空白切開後逐段比檔名（Rust 逐一比 `argv`／`argv0`）；路徑含空白的 CLI 會對不上（fail closed，不送 code）。`ports.HerdrProcessInfo` 補 `argv` 後改回逐元素比對。

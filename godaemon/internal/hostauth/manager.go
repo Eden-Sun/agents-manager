@@ -134,6 +134,20 @@ func (m *Manager) Fence(ctx context.Context, host ports.HostID) (*ports.HostFenc
 	return &ports.HostFence{HostID: host, Generation: c.generation, Ticket: c.tickets}, nil
 }
 
+func (m *Manager) FenceForGeneration(ctx context.Context, host ports.HostID, generation uint64) (*ports.HostFence, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	c := m.currentLocked(ports.HostFence{HostID: host, Generation: generation})
+	if c == nil {
+		return nil, nil
+	}
+	c.tickets++
+	return &ports.HostFence{HostID: host, Generation: generation, Ticket: c.tickets}, nil
+}
+
 func (m *Manager) currentLocked(fence ports.HostFence) *conn {
 	c := m.conns[fence.HostID]
 	if c == nil || c.retiring || c.generation != fence.Generation {

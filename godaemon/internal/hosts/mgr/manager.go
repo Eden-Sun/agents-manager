@@ -284,8 +284,8 @@ func (m *Manager) isCurrent(ctx context.Context, r *run) bool {
 }
 
 func (m *Manager) publish(ctx context.Context, r *run) {
-	fence, err := m.auth.Fence(ctx, r.name)
-	if err != nil || fence == nil || fence.Generation != r.gen {
+	fence, err := m.auth.FenceForGeneration(ctx, r.name, r.gen)
+	if err != nil || fence == nil {
 		return
 	}
 	m.cfg.Hooks.HostChanged(ctx, *fence)
@@ -368,7 +368,7 @@ func (m *Manager) connectOnce(ctx context.Context, r *run) error {
 }
 
 func (m *Manager) ensureRemoteSession(ctx context.Context, r *run) (string, error) {
-	fence, err := m.auth.Fence(ctx, r.name)
+	fence, err := m.auth.FenceForGeneration(ctx, r.name, r.gen)
 	if err != nil {
 		return "", err
 	}

@@ -220,17 +220,28 @@ func factsFrom(shell ports.HerdrPaneShell, dump, paneID string) (memproc.PaneFac
 		return memproc.PaneFacts{}, false
 	}
 	for _, fp := range shell.ForegroundProcesses {
-		if fp.PID == int64(pid) {
+		if fp.PID != nil && *fp.PID == int64(pid) {
 			continue
 		}
 		f.ShellOnly = false
 		if f.Foreground == nil {
-			argv := fp.Command
+			argv := fp.Command()
 			f.Foreground = &argv
 		}
 		break
 	}
 	return f, true
+}
+
+func FactsFrom(shell ports.HerdrPaneShell, dump, paneID string) (memproc.PaneFacts, bool) {
+	return factsFrom(shell, dump, paneID)
+}
+
+func (p *Panes) CloseAndConfirm(ctx context.Context, fence ports.HostFence, session ports.SessionID, workspace, tab *string, paneID string) error {
+	if !p.ready() {
+		return ErrNotReady
+	}
+	return p.closeAndConfirm(ctx, fence, session, workspace, tab, paneID)
 }
 
 func (p *Panes) closeAndConfirm(ctx context.Context, fence ports.HostFence, session ports.SessionID, workspace, tab *string, paneID string) error {
