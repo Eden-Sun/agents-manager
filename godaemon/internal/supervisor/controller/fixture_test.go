@@ -130,6 +130,8 @@ func (f *fakeQuota) NextResetForBot(_ context.Context, bot string) (*string, err
 }
 
 func (f *fakeQuota) BillingIdentity(context.Context, string) (*string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	if f.identErr != nil {
 		return nil, f.identErr
 	}
