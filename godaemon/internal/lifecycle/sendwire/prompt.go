@@ -567,3 +567,15 @@ var (
 	_ queue.Interruption = stopBridge{}
 	_ prompt.Flushes     = lazyQueue{}
 )
+
+type keepWarmNote struct{ w *Wiring }
+
+func (k keepWarmNote) NotePrompt(ctx context.Context, bot ports.BotID, crid string) {
+	if other := k.w.env.KeepWarm; other != nil {
+		if kw := other(); kw != nil {
+			kw.NotePrompt(ctx, bot, crid)
+			return
+		}
+	}
+	k.w.KeepWarm.NotePrompt(ctx, bot, crid)
+}
