@@ -1955,3 +1955,18 @@ Rust `daemon/src/lifecycle_tests/hookrecv/` 共 80 條：已轉譯 62、近似 7
 
 redactguard：含檔案內容或檔名的型別（`RFSFrame`、`PrivateFile`、`ReadWithStat`、`PhotoResult`、`RemoteFile`）只印長度；其餘只帶路徑與數字，登記為 exempt。
 
+### 段二：site、cage、admin
+
+- `site.go`：`Resolve`／`ResolveIncludingDeleted` 照 Rust 回 `Local`／`Remote`／`ErrNotShareBot`／`ErrSiteUnavailable`；查詢失敗一律當 `Unavailable`（不當「不是分享 bot」）。`Store.ShareSiteRow` 用的兩段 SQL 與 `mod.rs` 的 `share_outboxes`、專案查詢、`admin.rs` 的 `UPDATE bots SET cwd` 都在 `sql.go`，由 `TestShareSQLMatchesRustVerbatim` 以字面路徑逐字比對 `site.rs`／`mod.rs`／`admin.rs`；`site.rs`、`mod.rs`、`admin.rs`、`cage.rs`、`folder.rs` 已在 `scripts/ci-rules.tsv` 列為 `daemon,go`。
+- `cage.go`：`CheckProfile`／`CheckCreate`／`PreflightConflict` 的 reason 與訊息逐字對齊；`CageEnv`、`CageSettings`、`LaunchArgs`、`SystemPrompt`、`LatestOpusIn`、`RemoteCagePath` 是純函式。`IdentityEnv` 在 bot 有 identity 但查詢未接線時回錯，不悄悄不帶 identity 啟動。
+- `prepare.go`：`Prepare`／`InstallPrompt`。本機的保留標記（`mark/unmark_share_keep`）與 bot 目錄的系統提示寫入還沒有 Go 版，經 `LocalShare` 介面接入（`CoreLocalShare` 以函式欄位接上；未接的提示安裝回錯、標記只記 warning，與 Rust 失敗時的行為相同）。
+- `admin.go`：`ReserveShareBotOn`／`FinishShareBotOn`／`ShareableBot`／`State`／`BaseURL`。遠端資料夾的 unsafe 檢查改用 `core.UnsafeRemoteFolderReason`：**一律不分大小寫**比對（Rust 以 Path 逐位元比對），因為遠端可能是 macOS 的 APFS，`~/.SSH` 就是 `~/.ssh`；比 Rust 嚴，只會多拒絕。遠端回滾只送 `rmdir`（`RemoveCreatedFolder`），從不呼叫本機 `RemoveAll`。依賴任一為 nil 都回 `LcUpstream`。
+- `core` 套件新增 `FolderBad`、`UnsafeRemoteFolderReason` 兩個匯出（`export_admin.go`）。
+
+### 段三：keep_sync_lock（保留標記鎖與補做巡邏）
+
+- `keepLock` 對應 Rust `KEEP_LOCKS`：每個 (host, bot) 一把鎖，取鎖時清掉沒人持有、也沒人在等的項目；等待可被 ctx 取消，取消時放掉引用，下一個寫入者不會卡住。
+- `setRemoteKeep`、`KeepShareOutboxes`、`DrainKeepPending`、`KeepNewRemoteShare`、`RevokeBotShare`、`RevokeProjectShares` 照 Rust 的順序：先作廢 token、再拿掉標記；主機斷線就記進 `share_keep_pending`；巡邏照 bot 的**現況**決定放或拿（不照當初排入的動作），整段持有該 (host, bot) 的鎖。`Kick`（portal 斷線）是可選的函式欄位，portal 移植前為 nil。
+- `GuardsFromBotPrincipal` 回 `(bot id, 是否擋)`：查詢失敗或 store 為 nil 一律擋（fail closed），對應 Rust 的 `Some(id)`／`Some("")`。
+
+段二／三尚未接線：`Transport` 正式實作、本機 `mark/unmark_share_keep`、bot 目錄私有檔寫入、identity env 查詢、claude 模型清單、portal `kick`，都經小介面接入，等對應單移植後接上。
