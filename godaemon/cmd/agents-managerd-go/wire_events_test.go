@@ -108,8 +108,8 @@ func TestTurnEventsReadTheShadowDatabase(t *testing.T) {
 func TestEveryOpenEventInputIsListedWithItsOwner(t *testing.T) {
 	c := shadowCore(t, nil)
 	fields := reflect.TypeOf(c.events.in)
-	if got := len(c.events.openInputs()); got != fields.NumField() || got != len(pendingEventInputs) {
-		t.Fatalf("segment one wires no cross-domain input: open=%d fields=%d pending=%d", got, fields.NumField(), len(pendingEventInputs))
+	if got := len(c.events.openInputs()); got > fields.NumField() || got != len(pendingEventInputs) {
+		t.Fatalf("every open input must be listed in pendingEventInputs: open=%d fields=%d pending=%d", got, fields.NumField(), len(pendingEventInputs))
 	}
 	if c.events.runtime != nil {
 		t.Fatal("the status path, close handler, worker and global loop must not exist while inputs are open")

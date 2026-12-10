@@ -22,7 +22,6 @@ var pendingPorts = map[string]string{
 	"HostRuntime":        "W6",
 	"RunPaneReader":      "W6",
 	"StyledPaneReader":   "W6",
-	"Transcripts":        "W1C",
 	"PaneProbe":          "W6",
 	"KindProbe":          "W6",
 	"QuotaAccess":        "W2",

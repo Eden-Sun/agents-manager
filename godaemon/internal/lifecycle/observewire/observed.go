@@ -94,7 +94,7 @@ func (c *RunClient) Read(ctx context.Context, pane, source string, lines uint32)
 	if err != nil {
 		return observed.PaneRead{}, err
 	}
-	return observed.PaneRead{Text: r.Text, PaneID: r.PaneID, Source: r.Source, Format: r.Format}, nil
+	return observed.PaneRead{Text: r.Text, PaneID: r.PaneID, Source: r.Source, Format: r.Format, Truncated: r.Truncated}, nil
 }
 
 func (c *RunClient) AgentStatus(ctx context.Context, pane string) (string, bool, error) {

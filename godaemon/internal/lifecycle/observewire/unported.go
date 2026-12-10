@@ -89,3 +89,15 @@ func (u *Unported) AgyContextWindow(context.Context) uint64 {
 	_ = u.hit("config.agy.context_window_tokens")
 	return AgyContextWindowDefault
 }
+
+func (u *Unported) OnHerdrStatus(string) { _ = u.hit("dangerous_rm::on_herdr_status") }
+
+func (u *Unported) OnBlocked(db.Run) { _ = u.hit("runners::dangerous_rm::on_blocked") }
+
+func (u *Unported) SettleFalseBlocked(context.Context, db.Run) (bool, error) {
+	return false, u.hit("observed_status::settle_false_blocked")
+}
+
+func (u *Unported) Begin(context.Context, db.Run) { _ = u.hit("poller::begin_external_turn") }
+
+func (u *Unported) Spawn(string, string) { _ = u.hit("poller::spawn_idle_transcript_sync") }
