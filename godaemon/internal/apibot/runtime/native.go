@@ -3,6 +3,7 @@ package runtime
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"sync"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
@@ -50,6 +51,12 @@ func detached[T any](n *Native, ctx context.Context, unconfirmed T, body func(co
 	n.wg.Add(1)
 	go func() {
 		defer n.wg.Done()
+		defer func() {
+			if recover() != nil {
+				slog.Error("api native lifecycle owner panicked")
+				out <- unconfirmed
+			}
+		}()
 		out <- body(context.WithoutCancel(ctx))
 	}()
 	select {
