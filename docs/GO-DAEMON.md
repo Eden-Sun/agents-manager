@@ -2504,3 +2504,12 @@ redactguard：含檔案內容或檔名的型別（`RFSFrame`、`PrivateFile`、`
   - 與 Rust 的差異：log 不記帳號目錄，只記有沒有帶。
 - `relay.StoreRoles`（`spawnroles.go`）＝`expert_peers::spawn_authority` 給 `relay.SpawnRoles` 的 store 實作：bot／專案不存在或已刪 → 無 reason 的 forbidden；child（有 parent 或 `managed_by='child'`）→ `child_cannot_spawn`；expert 專案 → `expert_no_child`；讀取失敗回一般錯誤（不是 `*SpawnDenied`），`roleAllows` 一律當不允許。HTTP 端點在 `api/c4`。
 - 本單不重做、由別的分支提供的項目：delete／promote intent 恢復（#2513）、pretrust（#2545）、`read_marks::covers`（#2552b）、`reconcile_host`（已在 main，#2486）。
+
+### lifecycle run 接線層（go-p3 W1A，#2518，`internal/lifecycle/runwire`）
+
+- `Base` 放共用相依（RuntimeSet、shadow `CoreStore`、`hostauth.Manager`、`intents.Holds`／`Store`、事件匯流排）；`Peers` 是別領域服務的延遲繫結（func 欄位，nil＝未接線）。adapter 一律 `struct{ B *Base }`，呼叫時才取 peer。
+- `Build(life, base, opts)` 只建構：messages、stop（含 `Purger`）、start、poller、stuckturns、judge、live（`Runtime`／`Relay`）、spoolreplay 與 setup／lcaux 的 Deps；不起 goroutine、不連外、不寫 DB。`Run.Loops()` 回七個具名迴圈，`Run.Recover()` 回復原步驟（40 judge settle_interrupted、140 purge_deleted_bot_dirs），由 cmd 的 `wire_lifecycle_run.go` 登記。
+- 未接線回 `ErrNotWired`、Go 尚未移植回 `ErrNotPorted`，都不回成功；沒移植的遠端 kill guard 腳本是 `exit 2`。
+- start 與 stop 共用同一顆 `intents.Holds`；主機 fence 一律來自 `hostauth.Manager`，換代後舊 fence 的 `RunIfCurrent`／`ExecIfCurrent` 不執行。
+- spool 的遠端 root 只用 `hosts.RemoteRootFor`，`SpoolExec` 把輸出上限設成 256 MiB；relay 的 `ScreensFor` 讀 80 行 visible styled 快照，pane 或來源不符就拒絕。
+- 對照表：`reports/go-p3-2518-test-mapping.tsv`。
