@@ -2073,3 +2073,11 @@ redactguard：含檔案內容或檔名的型別（`RFSFrame`、`PrivateFile`、`
 - `GuardsFromBotPrincipal` 回 `(bot id, 是否擋)`：查詢失敗或 store 為 nil 一律擋（fail closed），對應 Rust 的 `Some(id)`／`Some("")`。
 
 段二／三尚未接線：`Transport` 正式實作、本機 `mark/unmark_share_keep`、bot 目錄私有檔寫入、identity env 查詢、claude 模型清單、portal `kick`，都經小介面接入，等對應單移植後接上。
+## 欠著的送達結果（owed_delivery，#2487，`internal/lifecycle/owed`）
+
+- `owed.Service`＝`owed_delivery.rs`：送達結果（`Delivered`／`DeliveredAt`）、收成 failed＋說明（`Closed`）、放回佇列（`PutBack`／`ReleaseClaim`）寫不進 DB 時記成欠著、排定時重試（1…120 秒共八次，取 bot 鎖），回錯讓呼叫端回 503 `delivery_state_uncommitted`；`SettleLocked` 只補寫記下的那一筆、從不重送。
+- 同一筆任何一次寫成就清掉舊帳；`delivered_at` 取帳上與這一次較早的那一刻。`Closed` 遇上別的路先收掉時不補說明、送達只在 `pending` 時改寫；放回佇列撞唯一名額（2067／1555）改收成 failed＋`SlotTakenNote`。`unknown` 寫成後呼叫 `LateProof.ArmAfterOwedWrite`。
+- 與 Rust 的差異：帳收在 `Service` 實例裡（Rust 是行程全域）；空 turn id 回 `ErrEmptyTurn`、不記帳；定時重試走 `Tasks`＋`Clock`（測試以假時鐘推進，Rust 測試建置直接略過）。
+- 介面：直接實作 `prompt.OwedDelivery`、`queue.Owed`（編譯期斷言），另有 `SettleOwedDeliveries`（hookproc）與 `RecordDelivery`（stop 的插隊送出補帳）。`Uncommitted`／`UncommittedAnswer`／`AsUnknown` 對應 Rust 同名函式。
+- 接線待辦：組裝端以同一個實例接 prompt、queue、hookproc 與 stop；`RetainBots` 接 bot 刪除。延後的 send-now 測試（run 結束、停 bot、Esc、hook 補帳）等 stop／hookrecv 串接。
+
