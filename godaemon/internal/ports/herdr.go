@@ -43,11 +43,13 @@ type HerdrAgentSession struct {
 }
 
 type HerdrPaneRead struct {
-	Text     string `json:"text"`
-	TailHash string `json:"tail_hash,omitempty"`
-	PaneID   string `json:"pane_id,omitempty"`
-	Source   string `json:"source,omitempty"`
-	Format   string `json:"format,omitempty"`
+	Text      string `json:"text"`
+	TailHash  string `json:"tail_hash,omitempty"`
+	PaneID    string `json:"pane_id,omitempty"`
+	Source    string `json:"source,omitempty"`
+	Format    string `json:"format,omitempty"`
+	Revision  uint64 `json:"revision,omitempty"`
+	Truncated bool   `json:"truncated,omitempty"`
 }
 
 type HerdrLayoutPane struct {
