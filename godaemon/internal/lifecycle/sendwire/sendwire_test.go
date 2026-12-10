@@ -223,8 +223,11 @@ func TestOwedSixItemsStayConservativeUntilTheirOwnersAreWired(t *testing.T) {
 	if e.w.Owed == nil || e.w.Queue == nil {
 		t.Fatal("owed and queue must be built")
 	}
-	if wait := g.ResumeGate(testCtx, db.Bot{ID: "b"}, run, "c"); !wait.Waiting || wait.Left <= 0 {
-		t.Fatalf("an unwired resume gate must hold: %+v", wait)
+	resumed := run
+	session := "s-1"
+	resumed.ResumeSessionID, resumed.StartedAt = &session, db.Now()
+	if wait := g.ResumeGate(testCtx, db.Bot{ID: "b", Kind: "claude", InjectHooks: 1}, resumed, "c"); !wait.Waiting || wait.Left <= 0 || wait.Expected != "s-1" {
+		t.Fatalf("an unconfirmed resume must hold: %+v", wait)
 	}
 	if _, err := g.RelayQueueDenial(testCtx, "t"); err == nil {
 		t.Fatal("an unwired relay denial must fail closed")
@@ -250,9 +253,8 @@ func TestOwedSixItemsStayConservativeUntilTheirOwnersAreWired(t *testing.T) {
 	if q.LimitClearedSince(testCtx, db.Bot{ID: "b"}, time.Now()) {
 		t.Fatal("a failed limit lookup must stay held")
 	}
-	e.ext.ResumeGate = func(context.Context, db.Bot, db.Run, string) (string, time.Duration, bool) { return "", 0, false }
-	if wait := g.ResumeGate(testCtx, db.Bot{ID: "b"}, run, "c"); wait.Waiting {
-		t.Fatal("a wired resume gate decides")
+	if wait := g.ResumeGate(testCtx, db.Bot{ID: "b", Kind: "claude", InjectHooks: 1}, run, "c"); wait.Waiting {
+		t.Fatal("a run that never asked to resume is not gated")
 	}
 	if g.ClaudeWorkingReport(testCtx, run) != queue.ClaudeUnknown {
 		t.Fatal("no receipt tracker means unknown")

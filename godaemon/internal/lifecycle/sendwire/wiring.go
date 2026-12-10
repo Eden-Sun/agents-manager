@@ -19,6 +19,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/owed"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/prompt"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/queue"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/resumegate"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/turnclose"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 )
@@ -59,6 +60,7 @@ type Wiring struct {
 	Nudger       *prompt.Nudger
 	LiveWindows  *prompt.LiveApplyWindows
 	LiveDebt     *livedebt.Service
+	ResumeGate   *resumegate.Service
 	Deferred     *deferredlive.Service
 	Slash        *prompt.Slash
 	Busy         *prompt.BusySender
@@ -156,6 +158,9 @@ func Build(env Env) (*Wiring, error) {
 		return nil, err
 	}
 	w.LiveWindows = prompt.NewLiveApplyWindows(rt.Clock)
+	if w.ResumeGate, err = resumegate.New(resumegate.Deps{Store: env.Store, Clock: rt.Clock, Messages: msgs}); err != nil {
+		return nil, err
+	}
 	if w.LiveDebt, err = livedebt.New(livedebt.Deps{Store: env.Store, Clock: rt.Clock, Tasks: rt.BgTasks, Status: msgs, Fast: env.Fast}); err != nil {
 		return nil, err
 	}
@@ -196,7 +201,7 @@ func Build(env Env) (*Wiring, error) {
 		Maintenance: maint, Owed: w.Owed, Interrupt: bridge, API: apiBots{w}, Ledger: ledgerIngest{w}, Shares: shares{w},
 		Handoffs: handoffs{w}, Wake: idleWake{w}, Attach: attachments{w}, Reply: replyComposer{w}, AgyInsert: w.AgyInsert,
 		KeepWarm: keepWarmNote{w}, Busy: w.Busy, Flush: w.Queue, SendNowCfg: sendNowConfig{w}, AgyBusy: agyBusy{w},
-		ResumeGate: resumeGate{w}, Grace: bridge, Draft: composerDraft{w}, Steer: w.Steerer, Delivery: deliveryExec{w},
+		ResumeGate: w.ResumeGate, Grace: bridge, Draft: composerDraft{w}, Steer: w.Steerer, Delivery: deliveryExec{w},
 		SendNow: w.SendNow, Watch: watchers{w}, Images: agyImages{w},
 	}); err != nil {
 		return nil, err

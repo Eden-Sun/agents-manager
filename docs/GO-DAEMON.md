@@ -2126,4 +2126,5 @@ redactguard：含檔案內容或檔名的型別（`RFSFrame`、`PrivateFile`、`
 - `internal/lifecycle/deferredlive`＝`deferred_live.rs`：`Service.Defer`／`IsDeferred`／`RetainBots`／`Schedule`（idle 邊，等 1.5 秒）／`ApplyOnce`；套用走 `prompt.Slash.ApplyLiveSettingWithRevision`。忙才放回、其餘收掉，每次發 `bot_changed`。表收在實例裡。
 - sendwire 接上：`Wiring.LiveDebt`（`SlashDeps.Debt`）、`Wiring.Deferred`、`prompt.CodexLive` 直接用 `live.Applier`（畫面讀寫走 `paneClient`，辨識器＝`tuiprompts.IsCodexModelMigrationPrompt`／`delivery.ReviewOpen`／`poller.PaneStillBusy`；模型預設強度查 `Ext.Models`，沒有就空字串）。`Wiring.SpawnBootVersionRead` 是 Rust 的 `spawn_boot_version_read`（knownLoops 的 `codex-live`）：每個 codex run 啟動時一次的背景讀取，走 `BgTasks`（關機會 join），不是常駐迴圈，所以不登記 `c.loops`；由 start 的 Effects 呼叫。
 - cmd：`c.events.in.Queue.DeferredLive` 改呼叫 `Deferred.Schedule`；復原步驟 30 `recover_live_apply_debts` 已登記。
+- `internal/lifecycle/resumegate`＝`resume_gate.rs`：`Decide`（純規則）、`Service.Gate`／`Check`（到期時 CAS 記 `unverified`＋系統訊息，同一交易、只寫一次）。#2487 只有 `prompt.ResumeGate`／`queue.Gates.ResumeGate` 介面，沒有實作；sendwire 的 `Wiring.ResumeGate` 現在是真的，`Ext.ResumeGate` 已拿掉。
 - 對照表 `reports/go-p3-2545-test-mapping.tsv`。

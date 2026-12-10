@@ -207,16 +207,6 @@ func (c codexScreens) ClosePicker(ctx context.Context, client prompt.Client, pan
 	return err == nil && a.ClosePicker(ctx, pane)
 }
 
-type resumeGate struct{ w *Wiring }
-
-func (g resumeGate) Check(ctx context.Context, bot db.Bot, run db.Run, conv string) (string, time.Duration, bool) {
-	check := g.w.ext().ResumeGate
-	if check == nil {
-		return "", unwiredGateRecheck, true
-	}
-	return check(ctx, bot, run, conv)
-}
-
 type agyBusy struct{ w *Wiring }
 
 func (a agyBusy) Restore(ctx context.Context, run db.Run) error {

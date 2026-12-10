@@ -76,7 +76,6 @@ type Ext struct {
 	IsScreenBusy            func(text string) bool
 	AgyLastWrite            func(ctx context.Context, run db.Run, host string) (int64, bool)
 
-	ResumeGate        func(ctx context.Context, bot db.Bot, run db.Run, conv string) (expected string, left time.Duration, waiting bool)
 	RelayQueueDenial  func(ctx context.Context, turn ports.TurnID) (*string, error)
 	IdentityConfigDir func(ctx context.Context, host string, identity *string) (string, error)
 	IdleWakeLocked    func(ctx context.Context, bot ports.BotID, why string) error
