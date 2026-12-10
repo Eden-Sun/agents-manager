@@ -1,0 +1,402 @@
+package prompt
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"testing"
+
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/composer"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/herdr"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/delivery"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/messages"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/tuiprompts"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/testdb"
+)
+
+const autoModeScreen = " ╭──────────────────────────────────────────────────────────────────────────────╮\n │ Auto mode lets Claude handle permission prompts automatically. Claude will   │\n │ check each action against your settings and only ask when something looks    │\n │ risky.                                                                       │\n │                                                                              │\n │ ❯ Yes, set auto mode as my default permission mode                           │\n │   No, keep bypass permissions                                                │\n │                                                                              │\n │ Enter to confirm · Esc to cancel                                             │\n ╰──────────────────────────────────────────────────────────────────────────────╯\n  build | agents-manager | Opus 5 | 5h:96%\n"
+
+const grokTrustScreen = "Do you trust the contents of this directory?\n  Yes, proceed                 y\n  No, quit                      n\nGrok Build 1.0.34\n"
+
+type guardFakes struct {
+	store     *db.CoreStore
+	notes     []string
+	rmNotices map[string]bool
+	pretrust  []string
+	pickerOK  bool
+	resumeErr error
+}
+
+func (f *guardFakes) AcceptIfShown(context.Context, db.Run) (bool, error) {
+	return f.resumeErr == nil, f.resumeErr
+}
+func (f *guardFakes) Insert(_ context.Context, m messages.NewMessage) (db.Message, error) {
+	f.notes = append(f.notes, m.Content)
+	return db.Message{}, nil
+}
+func (f *guardFakes) NotifyOnce(_ context.Context, run db.Run, rm tuiprompts.DangerousRm) {
+	if f.rmNotices == nil {
+		f.rmNotices = map[string]bool{}
+	}
+	f.rmNotices[run.ID+"|"+rm.Target] = true
+}
+func (f *guardFakes) BlockingDialog(string) (string, string, bool) { return "", "", false }
+func (f *guardFakes) ToolConfirmationPending(ports.RunID) (string, string, bool) {
+	return "", "", false
+}
+func (f *guardFakes) PretrustForStart(_ context.Context, _ db.Bot, host, cwd string) []string {
+	f.pretrust = append(f.pretrust, host+"|"+cwd)
+	return nil
+}
+func (f *guardFakes) AnswerIfShown(context.Context, db.Run) (bool, error) { return false, nil }
+func (f *guardFakes) ObserveScreen(ctx context.Context, run db.Run, _ string) {
+	_ = f.store.Write(ctx, func(q db.CoreConn) error {
+		_, err := q.ExecContext(ctx, "UPDATE runs SET agent_status='blocked' WHERE id=?", run.ID)
+		return err
+	})
+}
+func (f *guardFakes) ObserveHookReview(context.Context, db.Run, string) {}
+func (f *guardFakes) ObserveBanner(ctx context.Context, run db.Run, shown bool) {
+	if shown {
+		f.notes = append(f.notes, "codex 的安全提醒橫幅擋在輸入列前面")
+	}
+}
+func (f *guardFakes) ClosePicker(context.Context, Client, string) bool { return f.pickerOK }
+func (f *guardFakes) ComposerReady(_ context.Context, _ db.Run, kind, screen string) *delivery.Delivered {
+	if delivery.CodexHasQueuedFollowup(screen) || composer.BoxStateFor(kind, screen) == composer.BoxNonEmpty {
+		return &delivery.Delivered{Kind: delivery.NotAttempted, Reason: "composer_busy", Retry: true}
+	}
+	return nil
+}
+
+type guardEnv struct {
+	store  *db.CoreStore
+	path   string
+	client *fakeClient
+	hosts  *fakeHosts
+	f      *guardFakes
+	g      *Guards
+}
+
+func newGuardEnv(t *testing.T, kind, screen string) *guardEnv {
+	t.Helper()
+	store, path := testdb.ShadowStore(t, baseSeed+"UPDATE bots SET kind='"+kind+"' WHERE id='b';"+
+		"INSERT INTO runs (id, bot_id, state, agent_status, pane_id, herdr_session, native_session_id, started_at) VALUES ('r','b','running','idle','pane','test','sess','2026-01-01T00:00:00.000Z');")
+	sess := "sess"
+	client := &fakeClient{fence: ports.HostFence{HostID: "local"}, screen: screen,
+		agent: &herdr.AgentInfo{PaneID: "pane", AgentSession: []byte(`{"kind":"id","value":"` + sess + `"}`)}}
+	hosts := &fakeHosts{}
+	f := &guardFakes{store: store, pickerOK: true}
+	g, err := NewGuards(GuardDeps{Store: store, Clock: &autoClock{}, Hosts: hosts, Runs: &fakeRuns{client: client}, Resume: f, Notes: f, DangerousRm: f,
+		Agy: f, Grok: f, CwdPrompt: f, Codex: f, Composer: f, Fast: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &guardEnv{store: store, path: path, client: client, hosts: hosts, f: f, g: g}
+}
+
+func (e *guardEnv) ready(t *testing.T) error {
+	t.Helper()
+	return e.g.PaneReadyForPrompt(context.Background(), fetchBot(t, e.store, "b"), fetchRun(t, e.store, "r"), "c")
+}
+
+func (e *guardEnv) final(t *testing.T) (string, bool) {
+	t.Helper()
+	return e.g.FinalAgentPromptGuard(context.Background(), e.client, fetchRun(t, e.store, "r"), fetchBot(t, e.store, "b"), "pane")
+}
+
+func lcBody(t *testing.T, err error) map[string]any {
+	t.Helper()
+	var lc *ports.LcError
+	if !errors.As(err, &lc) {
+		t.Fatalf("want LcError, got %v", err)
+	}
+	return lc.Body
+}
+
+func (e *guardEnv) noInput(t *testing.T) {
+	t.Helper()
+	eq(t, len(e.client.texts)+e.client.keyCount(), 0, e.client.keys, e.client.texts)
+}
+
+func TestCodexHookReviewScreenIsARetryableReasonNotComposerBusy(t *testing.T) {
+	e := newGuardEnv(t, "codex", "")
+	r, ok := e.g.AgentPromptDialogReason("codex", fixture(t, "codex-0.169.1-hooks-review.txt"))
+	eq(t, ok && r == delivery.CodexHookReviewReason, true, r)
+	_, ok = e.g.AgentPromptDialogReason("codex", "• Done.\n\n› \n  gpt-5 · ~/project\n")
+	eq(t, ok, false)
+}
+
+func TestMacosLocalNumberedMenuIsReportedWithoutSendingKeys(t *testing.T) {
+	screen := "Choose an option\n❯ 1. Example first\n  2. Example second\n"
+	e := newGuardEnv(t, "claude", screen)
+	r, ok := e.g.AgentPromptDialogReason("claude", screen)
+	eq(t, ok && r == "dialog_open", true)
+	b := lcBody(t, e.ready(t))
+	eq(t, b["reason"] == "dialog_open" && strings.Contains(b["message"].(string), "終端"), true)
+	e.noInput(t)
+}
+
+func TestTheAutoModeOfferIsAnsweredWithKeepBypassAndStillOpenIsA409(t *testing.T) {
+	e := newGuardEnv(t, "claude", autoModeScreen)
+	eq(t, lcBody(t, e.ready(t))["reason"], "dialog_open")
+	eq(t, len(e.client.keys) == 1 && strings.Join(e.client.keys[0], ",") == "Down,Enter", true, e.client.keys)
+}
+
+func TestAnUnreadableAutoModeRecheckRefusesToContinue(t *testing.T) {
+	e := newGuardEnv(t, "claude", autoModeScreen)
+	e.g.beforeAutoAnswer = func() { e.client.setRefuse(true) }
+	eq(t, lcBody(t, e.ready(t))["reason"], "pane_unreadable")
+	e.noInput(t)
+}
+
+func TestACloseAutoModeOfferDoesNotGetAStaleDownOrEnter(t *testing.T) {
+	e := newGuardEnv(t, "claude", autoModeScreen)
+	e.g.beforeAutoAnswer = func() { e.client.setScreen(settledComposer) }
+	eq(t, e.ready(t), nil)
+	e.noInput(t)
+}
+
+func TestCodexModelMigrationIsBlockedWithoutChoosingOrTyping(t *testing.T) {
+	e := newGuardEnv(t, "codex", fixture(t, "codex-0.157-model-migration.txt"))
+	b := lcBody(t, e.ready(t))
+	eq(t, b["reason"] == "dialog_open" && strings.Contains(b["message"].(string), "不替你選"), true, b)
+	eq(t, scalarString(t, e.store, "SELECT agent_status FROM runs WHERE id='r'"), "blocked")
+	e.noInput(t)
+}
+
+func TestCodexUpdateMenuIsNeverAnsweredByTypingAPromptIntoIt(t *testing.T) {
+	e := newGuardEnv(t, "codex", fixture(t, "codex-0.155-update-menu.txt"))
+	b := lcBody(t, e.ready(t))
+	msg := b["message"].(string)
+	eq(t, b["reason"] == "dialog_open" && strings.Contains(msg, "更新") && strings.Contains(msg, "Skip"), true, b)
+	e.noInput(t)
+	eq(t, scalarString(t, e.store, "SELECT agent_status FROM runs WHERE id='r'"), "blocked")
+}
+
+func TestAScrolledCodexUpdateMenuIsNeverAnsweredByAPrompt(t *testing.T) {
+	menu := fixture(t, "codex-0.155-update-menu.txt")
+	lines := strings.Split(menu, "\n")
+	i := 0
+	for i < len(lines) && !strings.HasPrefix(strings.TrimLeft(lines[i], " "), "› 1. Update now") {
+		i++
+	}
+	e := newGuardEnv(t, "codex", strings.Join(lines[i:], "\n"))
+	eq(t, lcBody(t, e.ready(t))["reason"], "dialog_open")
+	e.noInput(t)
+}
+
+func TestCodexUpdateBannerOrAQuotedMenuDoesNotBlockDelivery(t *testing.T) {
+	boxed := "╭──────╮\n│ >_ OpenAI Codex (v0.154.0) │\n╰──────╯\n\n  ✨ Update available! 0.154.0 -> 0.155.1\n  Run sh -c 'curl x/install.sh | sh' to update.\n\n› Explain this codebase\n"
+	var quoted []string
+	for _, l := range strings.Split(strings.TrimSuffix(fixture(t, "codex-0.155-update-menu.txt"), "\n"), "\n") {
+		quoted = append(quoted, "  > "+l)
+	}
+	for _, screen := range []string{boxed, "• 上次畫面長這樣：\n" + strings.Join(quoted, "\n") + "\n\n› "} {
+		e := newGuardEnv(t, "codex", screen)
+		eq(t, e.ready(t), nil, screen)
+	}
+}
+
+func TestCodexRateLimitSuggestionWaitsForAUserChoice(t *testing.T) {
+	e := newGuardEnv(t, "codex", fixture(t, "codex-0.157-rate-limit-switch.txt"))
+	b := lcBody(t, e.ready(t))
+	eq(t, b["reason"] == "dialog_open" && strings.Contains(b["message"].(string), "切換模型"), true, b)
+	e.noInput(t)
+}
+
+func TestACodexPickerThatWillNotCloseIsPickerOpen(t *testing.T) {
+	e := newGuardEnv(t, "codex", "› \n")
+	e.f.pickerOK = false
+	eq(t, lcBody(t, e.ready(t))["reason"], "picker_open")
+	eq(t, len(e.f.notes), 1)
+}
+
+func grokEnv(t *testing.T) *guardEnv {
+	e := newGuardEnv(t, "grok", grokTrustScreen)
+	exec(t, e.store, "UPDATE bots SET cwd='/repo' WHERE id='b'")
+	return e
+}
+
+func TestAGrokTrustPromptThatClosesBeforeTheAnswerGetsNoY(t *testing.T) {
+	e := grokEnv(t)
+	e.g.grokBeforeAnswer = func() { e.client.setScreen("Grok Build 1.0.34\n❯\n") }
+	eq(t, e.ready(t), nil)
+	e.noInput(t)
+}
+
+func TestAGrokTrustLookalikeOnTheSecondReadGetsNoY(t *testing.T) {
+	e := grokEnv(t)
+	e.g.grokBeforeAnswer = func() {
+		e.client.setScreen("⏺ Printed example:\nDo you trust the contents of this directory?\nYes, proceed\nNo, quit\nGrok Build 1.0.46\n")
+	}
+	_ = e.ready(t)
+	e.noInput(t)
+}
+
+func TestAnUnreadableScreenAfterGrokTrustAnswerStopsPromptDelivery(t *testing.T) {
+	e := grokEnv(t)
+	e.g.grokAfterAnswer = func() { e.client.setRefuse(true) }
+	eq(t, lcBody(t, e.ready(t))["reason"], "pane_unreadable")
+	eq(t, len(e.client.keys) == 1 && e.client.keys[0][0] == "y", true)
+	eq(t, len(e.client.texts), 0)
+}
+
+func TestAnUnreadableHostLeavesTheGrokTrustDialogAloneUntilItIsReadable(t *testing.T) {
+	e := grokEnv(t)
+	env := newStoreEnvFrom(e)
+	e.g.grokBeforeHost = func() { env.raw(t, "ALTER TABLE projects RENAME TO hidden_projects") }
+	eq(t, lcBody(t, e.ready(t))["reason"], "dialog_open")
+	env.raw(t, "ALTER TABLE hidden_projects RENAME TO projects")
+	e.noInput(t)
+	eq(t, len(e.f.pretrust), 0)
+	e.g.grokBeforeHost = nil
+	eq(t, e.ready(t) != nil, true)
+	eq(t, len(e.client.keys) == 1 && e.client.keys[0][0] == "y", true)
+	eq(t, strings.Join(e.f.pretrust, ","), "local|/repo")
+}
+
+func TestAnUnreadableProjectDirLeavesTheGrokTrustDialogAlone(t *testing.T) {
+	e := newGuardEnv(t, "grok", grokTrustScreen)
+	env := newStoreEnvFrom(e)
+	env.raw(t, "UPDATE projects SET path=X'FF00' WHERE id='p'")
+	eq(t, lcBody(t, e.ready(t))["reason"], "dialog_open")
+	e.noInput(t)
+	exec(t, e.store, "UPDATE projects SET path='/p' WHERE id='p'")
+	eq(t, e.ready(t) != nil, true)
+	eq(t, len(e.client.keys) == 1 && e.client.keys[0][0] == "y", true)
+	eq(t, strings.Join(e.f.pretrust, ","), "local|/p")
+}
+
+func TestADialogQuotedInTheComposerDoesNotBlockDelivery(t *testing.T) {
+	rule := strings.Repeat("─", 96)
+	typed := fixture(t, "claude-2.1.281-dangerous-rm.txt")
+	lines := strings.Split(strings.TrimSuffix(typed, "\n"), "\n")
+	var rest strings.Builder
+	for _, l := range lines[1:] {
+		rest.WriteString("  " + l + "\n")
+	}
+	screen := "● earlier\n\n" + rule + "\n❯ " + lines[0] + "\n" + rest.String() + rule + "\n  status\n  ⏵⏵ bypass permissions on\n"
+	e := newGuardEnv(t, "claude", screen)
+	if err := e.ready(t); err != nil {
+		r := lcBody(t, err)["reason"]
+		eq(t, r != "dangerous_rm_pending" && r != "dialog_open", true, r)
+	}
+}
+
+func TestADangerousRmPromptIsNeverTypedIntoOrAnswered(t *testing.T) {
+	e := newGuardEnv(t, "claude", fixture(t, "claude-2.1.281-dangerous-rm.txt"))
+	for range 2 {
+		b := lcBody(t, e.ready(t))
+		eq(t, b["reason"] == "dangerous_rm_pending" && b["target"] == "command substitution output", true, b)
+	}
+	e.noInput(t)
+	eq(t, len(e.f.rmNotices), 1)
+}
+
+func TestTheOnboardingThemePageIsNeedsLoginAndNothingIsPressed(t *testing.T) {
+	e := newGuardEnv(t, "claude", fixture(t, "claude-2.1.278-onboarding-theme.txt"))
+	eq(t, lcBody(t, e.ready(t))["reason"], "needs_login")
+	e.noInput(t)
+	eq(t, len(e.f.notes), 1)
+}
+
+func TestAnUnreadablePaneGuardDoesNotAuthorizeAPrompt(t *testing.T) {
+	e := newGuardEnv(t, "claude", fixture(t, "claude-2.1.281-dangerous-rm.txt"))
+	e.client.setRefuse(true)
+	b := lcBody(t, e.ready(t))
+	eq(t, b["reason"] == "composer_unreadable" && b["retryable"] == true, true)
+	e.noInput(t)
+}
+
+func TestABlankPaneIDIsUnreadableNotTypeable(t *testing.T) {
+	e := newGuardEnv(t, "claude", settledComposer)
+	exec(t, e.store, "UPDATE runs SET pane_id='  ' WHERE id='r'")
+	eq(t, lcBody(t, e.ready(t))["reason"], "pane_unreadable")
+}
+
+func TestAgentPromptPaneGuardRechecksAfterPreflight(t *testing.T) {
+	e := newGuardEnv(t, "claude", settledComposer)
+	_, ok := e.final(t)
+	eq(t, ok, true)
+	e.client.setScreen(switchModelDialog)
+	r, ok := e.final(t)
+	eq(t, !ok && r == "dialog_open", true, r)
+}
+
+func TestAgentPromptIsFencedByACodexSecurityBanner(t *testing.T) {
+	e := newGuardEnv(t, "codex", fixture(t, "codex-0.159.3-security-setup-banner.txt"))
+	r, ok := e.final(t)
+	eq(t, !ok && r == delivery.CodexBannerReason, true, r)
+	eq(t, len(e.f.notes) == 1 && strings.Contains(e.f.notes[0], "安全提醒橫幅"), true)
+	e.noInput(t)
+}
+
+func TestAgentPromptIsFencedByACodexQueuedFollowup(t *testing.T) {
+	screen := strings.ReplaceAll(fixture(t, "codex-0.171.0-queued-follow-up.txt"), `\x1b`, "\x1b")
+	eq(t, composer.BoxStateFor("codex", screen), composer.BoxEmpty)
+	e := newGuardEnv(t, "codex", screen)
+	exec(t, e.store, "UPDATE runs SET resume_session_id='session-2170' WHERE id='r'")
+	r, ok := e.final(t)
+	eq(t, !ok && r == "composer_busy", true, r)
+}
+
+func TestAgentPromptIsFencedByANonemptyCodexComposer(t *testing.T) {
+	e := newGuardEnv(t, "codex", "• PONG\n\n› UNSENT-DRAFT-2170\n\n  GPT-6.2-Sol default · /tmp/x\n")
+	exec(t, e.store, "UPDATE runs SET resume_session_id='session-2170' WHERE id='r'")
+	r, ok := e.final(t)
+	eq(t, !ok && r == "composer_busy", true, r)
+	exec(t, e.store, "UPDATE runs SET resume_session_id=NULL WHERE id='r'")
+	_, ok = e.final(t)
+	eq(t, ok, true)
+}
+
+func TestAgentPromptIsRefusedWhenHostGenerationChangesAfterClientCapture(t *testing.T) {
+	e := newGuardEnv(t, "claude", settledComposer)
+	e.hosts.bump()
+	r, ok := e.final(t)
+	eq(t, !ok && r == "host_changed", true)
+	eq(t, len(e.client.calls), 0, "a stale fence blocks final-guard RPCs")
+}
+
+func TestFinalGuardRefusesAChangedRunPaneOrSession(t *testing.T) {
+	e := newGuardEnv(t, "claude", settledComposer)
+	run := fetchRun(t, e.store, "r")
+	bot := fetchBot(t, e.store, "b")
+	exec(t, e.store, "UPDATE runs SET pane_id='other' WHERE id='r'")
+	r, _ := e.g.FinalAgentPromptGuard(context.Background(), e.client, run, bot, "pane")
+	eq(t, r, "run_changed")
+	exec(t, e.store, "UPDATE runs SET pane_id='pane' WHERE id='r'")
+	e.client.agent = &herdr.AgentInfo{PaneID: "pane", AgentSession: []byte("null")}
+	r, _ = e.g.FinalAgentPromptGuard(context.Background(), e.client, run, bot, "pane")
+	eq(t, r, "agent_session_missing")
+	e.client.agent = &herdr.AgentInfo{PaneID: "pane", AgentSession: []byte(`{"kind":"id","value":"other"}`)}
+	r, _ = e.g.FinalAgentPromptGuard(context.Background(), e.client, run, bot, "pane")
+	eq(t, r, "pane_reused")
+	e.client.agent = &herdr.AgentInfo{PaneID: "elsewhere", AgentSession: []byte(`{"kind":"id","value":"sess"}`)}
+	r, _ = e.g.FinalAgentPromptGuard(context.Background(), e.client, run, bot, "pane")
+	eq(t, r, "pane_changed")
+	e.client.agent = nil
+	r, _ = e.g.FinalAgentPromptGuard(context.Background(), e.client, run, bot, "pane")
+	eq(t, r, "agent_unreadable")
+}
+
+func TestGuardHintsMatchTheRustSource(t *testing.T) {
+	src := rustSource(t, rustDir+"prompt.rs")
+	for _, h := range []string{autoModeStuckHint, switchModelHint, choiceMenuHint, dangerousRmHint, grokTrustUnreadable, grokTrustStuckHint, codexRateLimitHint, codexPickerHint} {
+		requireSQL(t, src, h)
+	}
+	mig := rustSource(t, "../../../../crates/am-lifecycle/src/codex_model_migration.rs")
+	requireSQL(t, mig, codexMigrationHint)
+	requireSQL(t, mig, codexHookReviewHint)
+	requireSQL(t, rustSource(t, "../../../../crates/am-base/src/codex_update.rs"), codexUpdateMenuHint)
+}
+
+func newStoreEnvFrom(e *guardEnv) *storeEnv { return &storeEnv{store: e.store, path: e.path} }
+
+func TestNewGuardsRefusesNilDeps(t *testing.T) {
+	_, err := NewGuards(GuardDeps{})
+	eq(t, errors.Is(err, ErrMissingDeps), true)
+}
