@@ -60,6 +60,96 @@ async fn cache_write_lock(key: &str) -> tokio::sync::OwnedMutexGuard<()> {
     lock.lock_owned().await
 }
 
+fn no_five_hour_ids() -> &'static std::sync::RwLock<std::collections::BTreeSet<String>> {
+    static IDS: std::sync::OnceLock<std::sync::RwLock<std::collections::BTreeSet<String>>> = std::sync::OnceLock::new();
+    IDS.get_or_init(Default::default)
+}
+
+/// `[quota.claude] no_five_hour`：沒有 5 小時窗的 claude 身份（#2500）。回傳清單有沒有變。
+pub fn set_no_five_hour<I: IntoIterator<Item = String>>(ids: I) -> bool {
+    let next: std::collections::BTreeSet<String> = ids.into_iter().map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect();
+    let mut cur = no_five_hour_ids().write().unwrap_or_else(|e| e.into_inner());
+    if *cur == next {
+        return false;
+    }
+    *cur = next;
+    true
+}
+
+#[cfg(any(test, feature = "test-hooks"))]
+fn no_five_hour_test_ids() -> &'static std::sync::RwLock<std::collections::BTreeSet<String>> {
+    static IDS: std::sync::OnceLock<std::sync::RwLock<std::collections::BTreeSet<String>>> = std::sync::OnceLock::new();
+    IDS.get_or_init(Default::default)
+}
+
+/// 測試用：只加不減、不受 [`set_no_five_hour`] 覆蓋（平行測試共用同一個行程）。
+#[cfg(any(test, feature = "test-hooks"))]
+pub fn add_no_five_hour_for_test(id: &str) {
+    no_five_hour_test_ids().write().unwrap_or_else(|e| e.into_inner()).insert(id.to_string());
+}
+
+/// key 對應的 claude 身份名：`claude`／`<host>/claude` 是 `cc0`，`claude:<id>`／`<host>/claude:<id>` 是 `<id>`；不是 claude 回 `None`。
+pub fn claude_identity_of_key(key: &str) -> Option<&str> {
+    let base = key.rsplit_once('/').map_or(key, |(_, b)| b);
+    match base {
+        "claude" => Some("cc0"),
+        other => other.strip_prefix("claude:").filter(|id| !id.is_empty()),
+    }
+}
+
+/// 這把額度 key 屬於被標成沒有 5 小時窗的 claude 身份嗎（見 [`claude_identity_of_key`]）。
+pub fn no_five_hour(key: &str) -> bool {
+    let Some(id) = claude_identity_of_key(key) else { return false };
+    #[cfg(any(test, feature = "test-hooks"))]
+    if no_five_hour_test_ids().read().unwrap_or_else(|e| e.into_inner()).contains(id) {
+        return true;
+    }
+    no_five_hour_ids().read().unwrap_or_else(|e| e.into_inner()).contains(id)
+}
+
+/// 這筆撞限在這把 key 上不算數：key 沒有 5 小時窗、撞的又是 `five_hour`。
+pub fn ignores_hit(key: &str, hit: &LimitHit) -> bool {
+    hit.bucket.as_deref() == Some("five_hour") && no_five_hour(key)
+}
+
+/// 沒有 5 小時窗的 key：丟掉 5h 讀數與 5h 撞限。回傳有沒有改到。
+pub fn strip_no_five_hour(key: &str, q: &mut Quota) -> bool {
+    if !no_five_hour(key) {
+        return false;
+    }
+    let mut changed = q.five_hour.take().is_some();
+    if q.limit_hit.as_ref().is_some_and(|h| ignores_hit(key, h)) {
+        q.limit_hit = None;
+        changed = true;
+    }
+    changed
+}
+
+/// 設定變了之後把記憶體與快取裡被標記的 key 一次清乾淨（含已存在的 5h 撞限），回傳清掉的 key。
+pub async fn sweep_no_five_hour(
+    app: &(impl crate::capabilities::Db + crate::capabilities::Emit + crate::quota::QuotaStaleKeys + crate::quota::QuotaTables),
+) -> Vec<String> {
+    let keys: Vec<String> = app.quotas().lock().await.keys().filter(|k| no_five_hour(k)).cloned().collect();
+    let mut swept = Vec::new();
+    for key in keys {
+        let _cache_write = cache_write_lock(&key).await;
+        let out = {
+            let mut quotas = app.quotas().lock().await;
+            let Some(q) = quotas.get_mut(&key) else { continue };
+            if !strip_no_five_hour(&key, q) {
+                continue;
+            }
+            q.clone()
+        };
+        let stale = app.quota_stale().lock().await.contains(&key);
+        persist_cache_locked(app, &key, &out).await;
+        drop(_cache_write);
+        app.emit("quota_updated", json!({"kind": key, "host": out.host, "quota": quota_value(&out, stale)})).await;
+        swept.push(key);
+    }
+    swept
+}
+
 pub fn quota_key(host: &str, base: &str) -> String {
     if host == LOCAL_HOST {
         base.to_string()
@@ -583,6 +673,7 @@ pub async fn load_cache(app: &(impl crate::capabilities::Db + crate::quota::Quot
         }
         q.updated_at = if updated_at.trim().is_empty() { q.updated_at } else { updated_at };
         drop_unparseable_resets(&mut q, &key);
+        strip_no_five_hour(&key, &mut q);
         q.host = key.split_once('/').map_or(LOCAL_HOST, |(host, _)| host).to_string();
         restored.push((key, q));
     }
@@ -963,6 +1054,7 @@ async fn set_inner(
         return true;
     }
     sanitize_percentages(&mut q, &key);
+    strip_no_five_hour(&key, &mut q);
     let stale = if base.contains(':') { Vec::new() } else { stale_split_keys(app, host, base).await };
     let mut write_keys = vec![key.clone()];
     write_keys.extend(stale.iter().cloned());
@@ -982,7 +1074,9 @@ async fn set_inner(
     }
     if q.source == "statusline" {
         if let Some(previous) = quotas.get(&key) {
-            if let Some((bucket, previous_reset, incoming_reset)) = guard_statusline_windows(previous, &mut q, chrono::Utc::now()) {
+            let mut previous = previous.clone();
+            strip_no_five_hour(&key, &mut previous);
+            if let Some((bucket, previous_reset, incoming_reset)) = guard_statusline_windows(&previous, &mut q, chrono::Utc::now()) {
                 tracing::debug!(host, key, bucket, previous_reset, incoming_reset, "discarded a stale Claude statusline quota snapshot");
                 return true;
             }
@@ -1075,6 +1169,7 @@ async fn set_inner(
         }
     }
 
+    strip_no_five_hour(&key, &mut q);
     quotas.insert(key.clone(), q.clone());
     drop(quotas);
     {
@@ -1499,6 +1594,9 @@ pub async fn seed_limit_hit(app: &(impl crate::capabilities::Db + crate::capabil
         return false;
     }
     let key = quota_key(host, base);
+    if bucket.as_deref() == Some("five_hour") && no_five_hour(&key) {
+        return false;
+    }
     let _cache_write = cache_write_lock(&key).await;
     let mut quotas = app.quotas().lock().await;
     if let Some(hit) = quotas.get(&key).and_then(|q| q.limit_hit.as_ref()) {
@@ -1552,6 +1650,9 @@ pub async fn restore_limit_hit(app: &(impl crate::capabilities::DataDir + crate:
         return false;
     }
     let key = quota_key(host, base);
+    if ignores_hit(&key, &hit) {
+        return false;
+    }
     let _cache_write = cache_write_lock(&key).await;
     let mut quotas = app.quotas().lock().await;
     if quotas.get(&key).is_some_and(|q| q.limit_hit.is_none() && hit.bucket.is_none() && hit.until.is_none() && codex_reading_after_hit(&hit, q)) {

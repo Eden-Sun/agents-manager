@@ -500,6 +500,35 @@ pub struct ConfigFile {
     /// 黃金錄製（`[golden]`，issue #2348）：預設關；設 `record_dir`（或環境變數 `AM_GOLDEN_RECORD_DIR`）才啟用。
     #[serde(default, skip_serializing_if = "GoldenCfg::is_default")]
     pub golden: GoldenCfg,
+    /// `[quota]`：額度判讀的帳號例外（#2500）。熱重載。
+    #[serde(default, skip_serializing_if = "QuotaCfg::is_default")]
+    pub quota: QuotaCfg,
+}
+
+/// `[quota]`。
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct QuotaCfg {
+    #[serde(default, skip_serializing_if = "QuotaClaudeCfg::is_default")]
+    pub claude: QuotaClaudeCfg,
+}
+
+impl QuotaCfg {
+    pub fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
+/// `[quota.claude]`：`no_five_hour` 列出沒有 5 小時窗的 claude 身份名（`cc0`＝預設帳號），所有主機一體適用。
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct QuotaClaudeCfg {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub no_five_hour: Vec<String>,
+}
+
+impl QuotaClaudeCfg {
+    pub fn is_default(&self) -> bool {
+        self.no_five_hour.is_empty()
+    }
 }
 
 /// `[golden]`：HTTP 與 hook 黃金錄製設定（預設關）。
@@ -2545,6 +2574,13 @@ impl ConfigStore {
         g.cfg.clone()
     }
 
+    /// `[quota]` 的最新值（熱重載）。
+    pub async fn quota_fresh(&self) -> QuotaCfg {
+        let mut g = self.inner.lock().await;
+        self.refresh_hot_sections(&mut g);
+        g.cfg.quota.clone()
+    }
+
     /// `[updates]` 的最新值（CLI 自動更新設定）。
     pub async fn updates_fresh(&self) -> UpdatesCfg {
         let mut g = self.inner.lock().await;
@@ -2598,6 +2634,10 @@ impl ConfigStore {
                 if cfg.updates != g.cfg.updates {
                     tracing::info!(path = %self.path.display(), "config.toml [updates] changed on disk; using the new values");
                     g.cfg.updates = cfg.updates;
+                }
+                if cfg.quota != g.cfg.quota {
+                    tracing::info!(path = %self.path.display(), "config.toml [quota] changed on disk; using the new values");
+                    g.cfg.quota = cfg.quota;
                 }
                 if cfg.openai_api != g.cfg.openai_api {
                     tracing::info!(path = %self.path.display(), "config.toml [openai_api] changed on disk; using the new values");
@@ -3261,6 +3301,15 @@ auto_start = true   # typo for autostart
 
         assert!(unknown_keys("[[identities]]\nname = \"i\"\nkind = \"claude\"\n[identities.env]\nFOO = \"1\"\n").is_empty());
         assert!(unknown_keys("").is_empty());
+    }
+
+    #[test]
+    fn quota_claude_no_five_hour_is_a_known_key() {
+        let text = "[quota.claude]\nno_five_hour = [\"cc0\", \"cc1\"]\n";
+        assert!(unknown_keys(text).is_empty());
+        let (cfg, _) = parse_config(text).unwrap();
+        assert_eq!(cfg.quota.claude.no_five_hour, vec!["cc0", "cc1"]);
+        assert!(!toml::to_string_pretty(&ConfigFile::default()).unwrap().contains("quota"), "沒寫就不出現");
     }
 
     /// 自己以前寫過、後來移除的鍵不再每次開機警告成「打錯字」；真的打錯字的鍵照舊警告。
