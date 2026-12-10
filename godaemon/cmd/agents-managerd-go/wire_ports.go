@@ -19,8 +19,6 @@ import (
 
 var pendingPorts = map[string]string{
 	"ConfigReader":       "W6",
-	"EventSink":          "W8",
-	"TurnEvents":         "W8",
 	"HostRuntime":        "W6",
 	"RunPaneReader":      "W6",
 	"StyledPaneReader":   "W6",
