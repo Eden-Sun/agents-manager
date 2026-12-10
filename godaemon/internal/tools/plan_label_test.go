@@ -1,0 +1,34 @@
+package tools
+
+import "testing"
+
+func TestTheClaudePlanLabelReadsPlanTierFirstAndKeepsUnknownStrings(t *testing.T) {
+	s := func(v string) *string { return &v }
+	cases := []struct {
+		sub, tier *string
+		want      string
+	}{
+		{s("max"), s("max_5x"), "Max 5x"},
+		{s("max"), s("default_claude_max_20x"), "Max 20x"},
+		{s("ultra"), nil, "Ultra"},
+		{s("team"), nil, "Team"},
+		{s("max"), s("galaxy_brain"), "galaxy_brain"},
+	}
+	for _, c := range cases {
+		got := ClaudePlanLabel(c.sub, c.tier)
+		if got == nil || *got != c.want {
+			t.Errorf("ClaudePlanLabel(%v,%v) = %v, want %s", c.sub, c.tier, got, c.want)
+		}
+	}
+	if ClaudePlanLabel(nil, nil) != nil {
+		t.Error("no plan")
+	}
+	_, _, plan := ReadLoginAnswer("claude", `{"loggedIn":true,"subscriptionType":"max","planTier":"max_5x"}`)
+	if plan == nil || *plan != "Max 5x" {
+		t.Fatalf("read_login_answer plan = %v", plan)
+	}
+	_, _, plan = ReadLoginAnswer("claude", `{"loggedIn":true,"subscriptionType":"  ","planTier":""}`)
+	if plan != nil {
+		t.Fatalf("blank strings are absent: %v", plan)
+	}
+}

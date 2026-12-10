@@ -114,7 +114,7 @@ func ReadLoginAnswer(kind, body string) (*bool, *string, *string) {
 		} else if raw, ok := obj["logged_in"]; ok {
 			li = asBool(raw)
 		}
-		return li, asString(obj["email"]), asString(obj["subscriptionType"])
+		return li, asString(obj["email"]), ClaudePlanLabel(trimmedString(obj["subscriptionType"]), trimmedString(obj["planTier"]))
 	case codexKind:
 		if strings.Contains(strings.ToLower(text), "not logged in") {
 			return boolPtr(false), nil, nil
@@ -472,4 +472,63 @@ func RecordIdentityLoggedOut(ht *HostTools, name, reason, now string) bool {
 	info.Basis = strPtr(reason)
 	ht.Identities[name] = info
 	return before != identityLoginFields(info)
+}
+
+func trimmedString(raw any) *string {
+	v, ok := raw.(string)
+	if !ok {
+		return nil
+	}
+	if v = strings.TrimSpace(v); v == "" {
+		return nil
+	}
+	return &v
+}
+
+func knownClaudePlan(raw string) (string, bool) {
+	low := strings.ToLower(raw)
+	for strings.HasPrefix(low, "default_") {
+		low = strings.TrimPrefix(low, "default_")
+	}
+	for strings.HasPrefix(low, "claude_") {
+		low = strings.TrimPrefix(low, "claude_")
+	}
+	switch {
+	case strings.Contains(low, "ultra"):
+		return "Ultra", true
+	case strings.Contains(low, "20x"):
+		return "Max 20x", true
+	case strings.Contains(low, "5x"):
+		return "Max 5x", true
+	}
+	switch low {
+	case "max":
+		return "Max", true
+	case "pro":
+		return "Pro", true
+	case "team":
+		return "Team", true
+	case "team_premium", "premium":
+		return "Team Premium", true
+	case "enterprise":
+		return "Enterprise", true
+	case "free":
+		return "Free", true
+	}
+	return "", false
+}
+
+func ClaudePlanLabel(subscription, tier *string) *string {
+	raw := tier
+	if raw == nil {
+		raw = subscription
+	}
+	if raw == nil {
+		return nil
+	}
+	if label, ok := knownClaudePlan(*raw); ok {
+		return &label
+	}
+	v := *raw
+	return &v
 }
