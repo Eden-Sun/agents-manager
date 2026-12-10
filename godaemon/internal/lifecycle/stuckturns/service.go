@@ -68,20 +68,22 @@ func (s *Service) wallAt(now ports.MonoTime) time.Time {
 
 func (s *Service) RunSweeper() {
 	s.once.Do(func() {
-		s.d.Tasks.Go(context.Background(), "stuck-turn-sweeper", func(ctx context.Context) {
-			for {
-				if err := s.d.Clock.Sleep(ctx, SweepEvery); err != nil {
-					return
-				}
-				s.d.House.SweepDeadPanes(ctx)
-				s.Sweep(ctx, nil)
-				s.forgetEndedRuns(ctx)
-				s.d.House.RevokeAllOrphanedQueuedTurns(ctx)
-				s.d.House.SweepChildAlerts(ctx)
-				s.d.House.SweepChildDone(ctx)
-			}
-		})
+		s.d.Tasks.Go(context.Background(), "stuck-turn-sweeper", s.SweepLoop)
 	})
+}
+
+func (s *Service) SweepLoop(ctx context.Context) {
+	for {
+		if err := s.d.Clock.Sleep(ctx, SweepEvery); err != nil {
+			return
+		}
+		s.d.House.SweepDeadPanes(ctx)
+		s.Sweep(ctx, nil)
+		s.forgetEndedRuns(ctx)
+		s.d.House.RevokeAllOrphanedQueuedTurns(ctx)
+		s.d.House.SweepChildAlerts(ctx)
+		s.d.House.SweepChildDone(ctx)
+	}
 }
 
 func (s *Service) forgetEndedRuns(ctx context.Context) {

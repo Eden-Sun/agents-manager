@@ -3,6 +3,7 @@ package ports
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"time"
 )
 
@@ -42,11 +43,12 @@ type HerdrAgentSession struct {
 }
 
 type HerdrPaneRead struct {
-	Text     string `json:"text"`
-	TailHash string `json:"tail_hash,omitempty"`
-	PaneID   string `json:"pane_id,omitempty"`
-	Source   string `json:"source,omitempty"`
-	Format   string `json:"format,omitempty"`
+	Text      string `json:"text"`
+	TailHash  string `json:"tail_hash,omitempty"`
+	PaneID    string `json:"pane_id,omitempty"`
+	Source    string `json:"source,omitempty"`
+	Format    string `json:"format,omitempty"`
+	Truncated bool   `json:"truncated,omitempty"`
 }
 
 type HerdrLayoutPane struct {
@@ -58,10 +60,19 @@ type HerdrLayoutPane struct {
 }
 
 type HerdrProcessInfo struct {
-	PID     int64   `json:"pid"`
-	PPID    int64   `json:"ppid"`
-	Command string  `json:"command"`
-	State   *string `json:"state,omitempty"`
+	Argv  []string `json:"argv"`
+	Argv0 *string  `json:"argv0,omitempty"`
+	PID   *int64   `json:"pid,omitempty"`
+}
+
+func (p HerdrProcessInfo) Command() string {
+	if len(p.Argv) > 0 {
+		return strings.Join(p.Argv, " ")
+	}
+	if p.Argv0 != nil {
+		return *p.Argv0
+	}
+	return ""
 }
 
 type HerdrPaneShell struct {

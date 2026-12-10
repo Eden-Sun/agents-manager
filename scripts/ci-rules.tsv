@@ -65,6 +65,8 @@ daemon/src/runners/events.rs|daemon,go|@rust|@default
 daemon/src/runners/panes.rs|daemon,go|@rust|@default
 daemon/src/runners/app_ports_p11.rs|daemon,go|@rust|@default
 daemon/src/panes.rs|daemon,go|@rust|@default
+daemon/src/drafts.rs|daemon,go|@rust|@default
+daemon/src/shell.rs|daemon,go|@rust|@default
 daemon/src/runners/restart_intents.rs|daemon,go|@rust|@default
 daemon/src/intents.rs|daemon,go|@rust|@default
 daemon/src/reconcile.rs|daemon,go|@rust|@default
@@ -97,6 +99,7 @@ crates/am-base/src/cargo_shim.rs|daemon,go|@rust|@default
 crates/am-base/src/kill_shim.rs|daemon,go|@rust|@default
 crates/am-lifecycle/src/lifecycle/agy_busy.rs|daemon,go|@rust|@default
 crates/am-lifecycle/src/hookrecv.rs|daemon,go|@rust|@default
+crates/am-lifecycle/src/lifecycle/poller.rs|daemon,go|@rust|@default
 crates/am-lifecycle/src/hookrecv/*|daemon,go|@rust|@default
 crates/am-lifecycle/src/lifecycle/claude_child_log.rs|daemon,go|@rust|@default
 crates/am-lifecycle/src/lifecycle/agy_session.rs|daemon,go|@rust|@default
