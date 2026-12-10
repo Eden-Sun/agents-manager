@@ -53,6 +53,18 @@ it('Claude：沒有 5h 讀數時只畫 7d 單條', async () => {
   assert.deepEqual(names(cell, '.quota-window-name'), ['7d'])
 })
 
+it('Claude：方案名畫在帳號名旁；Ultra 沒有 5h 只畫 7d、不畫 0%', async () => {
+  const cell = await mountKind('claude', { five_hour: null, seven_day: win(40, 50), fable: null, plan: 'Ultra' })
+  assert.equal(cell.querySelector('.quota-plan-tag')?.textContent, 'Ultra')
+  assert.deepEqual(names(cell, '.quota-window-name'), ['7d'])
+  assert.ok(!cell.textContent?.includes('0%'), cell.textContent ?? '')
+})
+
+it('Claude：沒有方案就不畫方案標籤', async () => {
+  const cell = await mountKind('claude', { five_hour: win(60, 2), seven_day: win(40, 50), fable: null })
+  assert.equal(cell.querySelector('.quota-plan-tag'), null)
+})
+
 it('Claude popover：5h、7d、Fable 各自一列，沒有雙膠囊列', async () => {
   const cell = await mountKind('claude', { five_hour: win(60, 2), seven_day: win(40, 50), fable: win(80, 60) })
   await click(cell.querySelector('.quota-bars-open')!)
