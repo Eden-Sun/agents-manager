@@ -4,12 +4,12 @@ daemon/src/api_bot/runtime_tests.rs	claude_api_kind_stays_out_of_the_bot_creatio
 daemon/src/api_bot/runtime_tests.rs	native_start_prompt_dispatch_fits_one_mib_stack		PENDING seg3: spawn body (prompt, native_start/prompt, provider wiring) is not ported
 daemon/src/api_bot/runtime_tests.rs	native_start_and_prompt_dispatch_to_fake_provider		PENDING seg3: spawn body (prompt, native_start/prompt, provider wiring) is not ported
 daemon/src/api_bot/runtime_tests.rs	cap_exceeded_turn_posts_a_reason_notice_and_the_next_turn_still_runs		PENDING seg3: spawn body (prompt, native_start/prompt, provider wiring) is not ported
-daemon/src/api_bot/runtime_tests.rs	native_start_refuses_with_a_specific_reason_before_any_side_effect		PENDING seg3: spawn body (prompt, native_start/prompt, provider wiring) is not ported
+daemon/src/api_bot/runtime_tests.rs	native_start_refuses_with_a_specific_reason_before_any_side_effect	godaemon/internal/apibot/runtime/native_test.go	TestNativeStartRefusesWithASpecificReasonBeforeAnySideEffect
 daemon/src/api_bot/runtime_tests.rs	native_start_guard_preserves_unconfirmed_and_unexited_owners	godaemon/internal/apibot/runtime/runtime_test.go	TestNativeStartGuardIsBusyWhileAnOwnerIsLive
 daemon/src/api_bot/runtime_tests.rs	native_pending_real_commit_synthetic_lost_ack_does_not_dispatch_on_retry		PENDING seg3: spawn body (prompt, native_start/prompt, provider wiring) is not ported
 daemon/src/api_bot/runtime_tests.rs	native_runner_waits_for_durable_delivery_acceptance	godaemon/internal/apibot/runtime/spawn_test.go	TestSpawnNativeAdmitsDeliveryBeforeTheRunnerStarts
 daemon/src/api_bot/runtime_tests.rs	native_start_and_prompt_work_for_a_remote_host_project		PENDING seg3: spawn body (prompt, native_start/prompt, provider wiring) is not ported
-daemon/src/api_bot/runtime_tests.rs	native_fresh_start_holds_lifecycle_lock_until_new_run_is_created		PENDING seg3: spawn body (prompt, native_start/prompt, provider wiring) is not ported
+daemon/src/api_bot/runtime_tests.rs	native_fresh_start_holds_lifecycle_lock_until_new_run_is_created	godaemon/internal/apibot/runtime/native_test.go	TestNativeFreshStartRetiresThenCreatesARunUnderOneBotLock
 daemon/src/api_bot/runtime_tests.rs	native_user_router_fresh_target_start_and_prompt_dispatch		PENDING seg3: spawn body (prompt, native_start/prompt, provider wiring) is not ported
 daemon/src/api_bot/runtime_tests.rs	native_shutdown_after_delivery_commit_never_releases_runner		PENDING seg3: spawn body (prompt, native_start/prompt, provider wiring) is not ported
 daemon/src/api_bot/runtime_tests.rs	native_delivery_real_commit_synthetic_lost_ack_never_releases_runner		PENDING seg3: spawn body (prompt, native_start/prompt, provider wiring) is not ported
@@ -21,7 +21,7 @@ daemon/src/api_bot/runtime_tests.rs	native_restart_resume_rechecks_durable_proof
 daemon/src/api_bot/runtime_tests.rs	native_key_snapshot_rotates_between_provider_calls_without_exposure		PENDING seg3: spawn body (prompt, native_start/prompt, provider wiring) is not ported
 daemon/src/api_bot/runtime_tests.rs	native_key_read_fault_causes_no_reservation_or_http		PENDING seg3: spawn body (prompt, native_start/prompt, provider wiring) is not ported
 daemon/src/api_bot/runtime_tests.rs	native_second_turn_reuses_same_run_only_after_finalized_owner	godaemon/internal/apibot/runtime/spawn_test.go	TestSpawnAContinuationTurnRequiresAVerifiedProofAndTheSameCursor
-daemon/src/api_bot/runtime_tests.rs	native_preflight_disabled_refuses_fresh_before_stop_or_delete		PENDING seg3: spawn body (prompt, native_start/prompt, provider wiring) is not ported
+daemon/src/api_bot/runtime_tests.rs	native_preflight_disabled_refuses_fresh_before_stop_or_delete	godaemon/internal/apibot/runtime/native_test.go	TestNativePreflightRefusalStopsAFreshStartBeforeStopOrDelete
 daemon/src/api_bot/runtime_tests.rs	native_fresh_descriptor_gate_timeout_is_bot_scoped_and_quarantine_closed		PENDING seg3: spawn body (prompt, native_start/prompt, provider wiring) is not ported
 daemon/src/api_bot/runtime_tests.rs	native_delivery_cas_fault_cancels_and_joins_without_release	godaemon/internal/apibot/runtime/spawn_test.go	TestSpawnNativeWithAFailedDeliveryCommitCancelsBeforeAnyModelCall
 daemon/src/api_bot/runtime_tests.rs	native_key_read_failure_does_not_poison_another_bot_after_repair		PENDING seg3: spawn body (prompt, native_start/prompt, provider wiring) is not ported
@@ -117,7 +117,7 @@ daemon/src/api_bot/runtime_tests.rs	openai_api_turn_that_is_refused_with_the_key
 daemon/src/api_bot/runtime_tests.rs	openai_api_session_resumes_after_a_daemon_restart_with_its_history		PENDING seg3: spawn body (prompt, native_start/prompt, provider wiring) is not ported
 daemon/src/api_bot/runtime_tests.rs	openai_api_advisor_relay_end_to_end_delivers_exactly_one_result_notice		PENDING seg3: spawn body (prompt, native_start/prompt, provider wiring) is not ported
 daemon/src/api_bot/runtime_tests.rs	openai_api_start_prompt_tool_settle_fits_one_mib_stack		PENDING seg3: spawn body (prompt, native_start/prompt, provider wiring) is not ported
-daemon/src/api_bot/runtime_tests.rs	an_already_running_api_bot_answers_active_run_for_plain_resume_only		PENDING seg3: spawn body (prompt, native_start/prompt, provider wiring) is not ported
+daemon/src/api_bot/runtime_tests.rs	an_already_running_api_bot_answers_active_run_for_plain_resume_only	godaemon/internal/apibot/runtime/native_test.go	TestAnAlreadyRunningAPIBotAnswersActiveRunForPlainResumeOnly
 daemon/src/api_bot/runtime_tests.rs	the_native_start_endpoint_answers_409_api_run_already_active_with_the_run_id		PENDING seg3: spawn body (prompt, native_start/prompt, provider wiring) is not ported
 daemon/src/api_bot/runtime_tests.rs	each_approved_openai_model_completes_its_first_turn		PENDING seg3: spawn body (prompt, native_start/prompt, provider wiring) is not ported
 daemon/src/api_bot/runtime_tests.rs	a_pending_openai_turn_whose_provider_cannot_be_built_fails_with_a_reason_and_keeps_the_message		PENDING seg3: spawn body (prompt, native_start/prompt, provider wiring) is not ported
@@ -173,3 +173,12 @@ daemon/src/api_bot/runtime.rs	native：provider 初始化失敗→fail_pending_t
 daemon/src/api_bot/runtime.rs	identity_for_turn：無法證明連續性→Unconfirmed 並釋放所有鎖	godaemon/internal/apibot/runtime/spawn_test.go	TestResumeIsUnconfirmedWhenContinuityCannotBeProven
 daemon/src/api_bot/runtime.rs	user content 形狀（附件／更新區塊／openai）	godaemon/internal/apibot/runtime/spawn_test.go	TestUserContentShapesPerProvider
 daemon/src/api_bot/native_resume.rs	resume_proof_requires_applied_and_settled_checkpoint_in_both_modes	godaemon/internal/apibot/runtime/native_resume_test.go	TestResumeProofRequiresAppliedAndSettledCheckpointInBothModes
+daemon/src/api_bot/explicit_retirement_tests.rs	fresh_proven_unexpired_session_is_retired	godaemon/internal/apibot/runtime/native_test.go	TestFreshProvenUnexpiredSessionIsRetired
+daemon/src/api_bot/explicit_retirement_tests.rs	fresh_preserves_cost_and_public_messages	godaemon/internal/apibot/runtime/native_test.go	TestFreshPreservesCostAndPublicMessages
+daemon/src/api_bot/explicit_retirement_tests.rs	fresh_unresolved_and_wrong_target_never_deletes	godaemon/internal/apibot/runtime/native_test.go	TestFreshUnresolvedAndWrongTargetNeverDeletes
+daemon/src/api_bot/explicit_retirement_tests.rs	fresh_commit_fault_is_unconfirmed_and_does_not_choose_successor	godaemon/internal/apibot/runtime/native_test.go	TestFreshCommitFaultIsUnconfirmedAndDoesNotChooseSuccessor
+daemon/src/api_bot/explicit_retirement_tests.rs	fresh_dropped_caller_does_not_cancel_postcommit_owner	godaemon/internal/apibot/runtime/native_test.go	TestFreshDroppedCallerDoesNotCancelPostcommitOwner
+daemon/src/api_bot/explicit_retirement_tests.rs	fresh_dropped_caller_after_commit_poll_owner_finishes	godaemon/internal/apibot/runtime/native_test.go	TestFreshDroppedCallerAfterCommitPollOwnerFinishes
+daemon/src/api_bot/explicit_retirement_tests.rs	fresh_real_commit_synthetic_lost_ack_reads_exact_absence	godaemon/internal/apibot/runtime/native_test.go	TestFreshRealCommitSyntheticLostAckReadsExactAbsence
+daemon/src/api_bot/explicit_retirement_tests.rs	fresh_same_target_can_retry_after_definite_rollback	godaemon/internal/apibot/runtime/native_test.go	TestFreshSameTargetCanRetryAfterDefiniteRollback
+daemon/src/api_bot/explicit_retirement_tests.rs	fresh_receipt_evidence_bound_is_enforced_for_exact_target	godaemon/internal/apibot/runtime/native_test.go	TestFreshReceiptEvidenceBoundIsEnforcedForExactTarget
