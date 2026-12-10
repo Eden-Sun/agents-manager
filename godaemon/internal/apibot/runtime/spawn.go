@@ -97,16 +97,12 @@ func (r *Runtime) spawn(ctx context.Context, p SpawnPorts, key FullKey, native b
 		return other
 	}
 	provider, err := plan.NewProvider()
-	if err != nil {
-		if oldGate != nil {
-			oldGate()
-		}
-		return stop.APIUpstream
-	}
 	var adapter *runner.Adapter
 	var state core.State
 	if expected != nil {
-		adapter, state, err = runner.Rebind(ctx, r.store, p.Clock(), expected.Identity, expected.Revision, identity, provider, plan.SystemText, plan.Limits, plan.HTTP, plan.Tools)
+		if err == nil {
+			adapter, state, err = runner.Rebind(ctx, r.store, p.Clock(), expected.Identity, expected.Revision, identity, provider, plan.SystemText, plan.Limits, plan.HTTP, plan.Tools)
+		}
 		if err != nil {
 			if oldGate != nil {
 				r.mu.Lock()
@@ -119,6 +115,9 @@ func (r *Runtime) spawn(ctx context.Context, p SpawnPorts, key FullKey, native b
 			return busyOr(stop.APIUnconfirmed)
 		}
 	} else {
+		if err != nil {
+			return stop.APIUpstream
+		}
 		adapter, err = runner.New(ctx, r.store, p.Clock(), identity, provider, plan.SystemText, plan.Limits, plan.HTTP, plan.Tools)
 		if err != nil {
 			return stop.APIUpstream

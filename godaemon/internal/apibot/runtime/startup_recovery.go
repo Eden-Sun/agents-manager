@@ -442,55 +442,54 @@ func (rc *Recovery) RecoverPage(ctx context.Context, after *core.StartupCursor, 
 			}
 			return RecoveryPage{}, ErrRecoveryStorage
 		}
-		skip, err := rc.processOne(ctx, stored, guard, restore, &counts)
+		err = rc.processOne(ctx, stored, guard, restore, &counts)
 		guard.Release()
 		if err != nil {
 			return RecoveryPage{}, err
 		}
-		_ = skip
 	}
 	return RecoveryPage{Counts: counts, Next: page.Next}, nil
 }
 
-func (rc *Recovery) processOne(ctx context.Context, stored core.Stored, guard *StartupGuard, restore bool, counts *RecoveryCounts) (bool, error) {
+func (rc *Recovery) processOne(ctx context.Context, stored core.Stored, guard *StartupGuard, restore bool, counts *RecoveryCounts) error {
 	item := stored.Item
 	if !restore && stored.State == core.ReceiptApplied {
 		class, err := rc.classify(ctx, item)
 		if err != nil {
-			return false, err
+			return err
 		}
 		switch class {
 		case HistorySkip:
-			return true, nil
+			return nil
 		case HistoryUnresolved:
 			counts.Unresolved++
 			noteUnresolved(item, "applied_history_unresolved")
-			return true, nil
+			return nil
 		case HistoryLive:
 		}
 	}
 	status, err := rc.CheckpointStatus(ctx, item.Identity, item.Revision, guard)
 	if err != nil {
-		return false, ErrRecoveryStorage
+		return ErrRecoveryStorage
 	}
 	switch status {
 	case CheckpointUnresolved:
 		counts.Unresolved++
 		noteUnresolved(item, "checkpoint_not_settled")
-		return true, nil
+		return nil
 	case CheckpointFenced:
 		if !restore {
 			counts.Unresolved++
 			noteUnresolved(item, "checkpoint_fenced")
-			return true, nil
+			return nil
 		}
 		if stored.State == core.ReceiptPending {
 			if core.FenceStale(ctx, rc.Store, item) != nil {
-				return false, ErrRecoveryStorage
+				return ErrRecoveryStorage
 			}
 		}
 		counts.Fenced++
-		return true, nil
+		return nil
 	case CheckpointSafe:
 	}
 	key := runner.TurnKey{BotID: item.Identity.BotID, RunID: item.Identity.RunID, TurnID: item.Identity.TurnID}
@@ -505,27 +504,27 @@ func (rc *Recovery) processOne(ctx context.Context, stored core.Stored, guard *S
 		case err == nil:
 			counts.Fenced++
 		case errors.Is(err, runner.ErrRetryable):
-			return false, ErrRecoveryStorage
+			return ErrRecoveryStorage
 		case errors.Is(err, runner.ErrAmbiguous):
 			if confirmed, err = rc.confirmApplied(ctx, item, counts); err != nil {
-				return false, err
+				return err
 			}
 		default:
-			return false, ErrRecoveryStorage
+			return ErrRecoveryStorage
 		}
 	case core.ReceiptApplied:
 		if confirmed, err = rc.confirmApplied(ctx, item, counts); err != nil {
-			return false, err
+			return err
 		}
 	case core.ReceiptFenced:
 		counts.Fenced++
 	}
 	if !confirmed || !restore {
-		return false, nil
+		return nil
 	}
 	restored, err := rc.RestoreCursor(ctx, item.Identity, item.Revision, guard)
 	if err != nil {
-		return false, ErrRecoveryStorage
+		return ErrRecoveryStorage
 	}
 	switch restored {
 	case RestoreRestored:
@@ -537,7 +536,7 @@ func (rc *Recovery) processOne(ctx context.Context, stored core.Stored, guard *S
 	case RestoreUnresolved:
 		counts.Unresolved++
 	}
-	return false, nil
+	return nil
 }
 
 func (rc *Recovery) RecoverAll(ctx context.Context) error {

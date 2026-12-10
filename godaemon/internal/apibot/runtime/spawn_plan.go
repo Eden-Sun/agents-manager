@@ -22,18 +22,17 @@ type Attachment struct {
 }
 
 type TurnPlan struct {
-	OpenAI              bool
-	Model               string
-	SystemText          string
-	Prompt              string
-	Attachments         []Attachment
-	Limits              runner.Limits
-	HTTP                runner.HTTPConfig
-	Tools               runner.Tools
-	MaxCalls            int
-	TurnTimeoutSecs     uint64
-	ShutdownJoinTimeout time.Duration
-	NewProvider         func() (core.Provider, error)
+	OpenAI          bool
+	Model           string
+	SystemText      string
+	Prompt          string
+	Attachments     []Attachment
+	Limits          runner.Limits
+	HTTP            runner.HTTPConfig
+	Tools           runner.Tools
+	MaxCalls        int
+	TurnTimeoutSecs uint64
+	NewProvider     func() (core.Provider, error)
 }
 
 func (p TurnPlan) String() string { return "TurnPlan(<private>)" }

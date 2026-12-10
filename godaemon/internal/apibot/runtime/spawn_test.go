@@ -416,6 +416,45 @@ func TestResumeAcrossRunsBumpsTheGenerationAfterProvingContinuity(t *testing.T) 
 	}
 }
 
+func TestResumeProviderInitFailureWithdrawsTheProvenCursor(t *testing.T) {
+	g := newRig(t, nil)
+	g.session("t", 4, settledCheckpoint)
+	g.exec("UPDATE turns SET status='completed' WHERE id='t'")
+	g.exec("UPDATE runs SET state='exited' WHERE id='r'")
+	g.exec("INSERT INTO runs(id,bot_id,state,started_at) VALUES('r2','b','running',?)", t0)
+	g.exec("INSERT INTO turns(id,conversation_id,run_id,origin,status,delivery,created_at) VALUES('n','c','r2','web','in_flight','ok',?)", t0)
+	p := newSpawnPorts(g, &spawnProvider{})
+	p.existing = "r"
+	p.prove = func() (SessionCursor, error) {
+		return SessionCursor{Identity: core.AdapterIdentity{SessionID: "s", BotID: "b", RunID: "r", TurnID: "t", Generation: 1}, Revision: 4}, nil
+	}
+	k := FullKey{BotID: "b", RunID: "r2", TurnID: "n"}
+	if err := g.rt.Spawn(context.Background(), &failingProviderPorts{spawnPorts: p}, k); !errors.Is(err, stop.APIUnconfirmed) {
+		t.Fatalf("%v", err)
+	}
+	if cur, ok := g.rt.SessionCursorOf("b"); ok {
+		t.Fatalf("the recovered cursor must be withdrawn: %+v", cur)
+	}
+}
+
+func TestContinuationProviderInitFailureStaysBusyAndKeepsTheCursor(t *testing.T) {
+	g := newRig(t, nil)
+	p := newSpawnPorts(g, &spawnProvider{replies: []core.Response{answer("one")}})
+	if err := g.rt.Spawn(context.Background(), p, key); err != nil {
+		t.Fatal(err)
+	}
+	g.waitFinalized(key)
+	before, _ := g.rt.SessionCursorOf("b")
+	g.turn("t2", "in_flight", "ok")
+	k2 := FullKey{BotID: "b", RunID: "r", TurnID: "t2"}
+	if err := g.rt.Spawn(context.Background(), &failingProviderPorts{spawnPorts: p}, k2); !errors.Is(err, stop.APIBusy) {
+		t.Fatalf("%v", err)
+	}
+	if cur, ok := g.rt.SessionCursorOf("b"); !ok || cur != before {
+		t.Fatalf("an in-memory cursor is not withdrawn: %+v", cur)
+	}
+}
+
 func TestResumeIsUnconfirmedWhenContinuityCannotBeProven(t *testing.T) {
 	g := newRig(t, nil)
 	p := newSpawnPorts(g, &spawnProvider{})
