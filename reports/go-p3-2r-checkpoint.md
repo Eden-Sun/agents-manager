@@ -201,3 +201,39 @@ B 類用最小替身補（固定 host 世代、`LocalHome` 指向沙盒、其餘
   - `limit clearer`、`HostRuntime`、`queue`、`deferred live`、`relay child done`、`poller.Observed`、`poller.Effects.ClearTurnError`：各自的接線單。
 
 推算：#2537、#2540、W1D poller 推出、A 類登記補上後，這批樣本在真接線下應該歸零，前提是 B 類有真實例。實測待段六重跑。
+
+## 段六：#2537 bot_status 投影推出後重跑
+
+我把 origin/go/2537（ecea8000b，`internal/botstatus`）與 origin/go/2540 merge 進整合樹。只 merge 時數字不動（34.08%），原因有兩個：
+
+- `pendingEventInputs["BotStatus"]` 仍登記為地基缺口，core 沒有把 `events.in.BotStatus` 指到 `Projector.Emit`。
+- `NewHookHost` 的 `Background`／`Asks`／`LimitHits` 仍是 `w.unported`。
+
+於是在 driver 裡補上這些接線，各配置量測如下：
+
+| 配置（另含 A 類登記與 runwire peers） | diff_rate | bot_status 缺／多 |
+|---|---|---|
+| 只 merge，不接 | 34.08%（61/179） | 30／0 |
+| 接 `events.in.BotStatus = botstatus.New(…).Emit` | 32.29%（62/192） | 18／13 |
+| 再接 #2540 的 `backgroundhook.Hook`（含 `runwire.Peers.HookDetails = Snapshots.HookDetails`）與 `askanswers.Service` | 21.55%（39/181） | 6／2 |
+
+botstatus 的 `Overlay` 用 `runwire.RunOverlay`。`Hosts`、`Flags`、`LimitHits` 用替身：本機已連線、send-now 兩旗標 false、limit hit 一律 nil。
+
+**與預期（約 3.2%）不符的原因。** 3.2% 是測試假 host 的推算：原始 22.93%，扣掉 bot_status 31 單位。真接線下還有 #2540 的 turn_error 連鎖（27 單位）與 turn_progress（4 單位），bot_status 投影本身也還差下面幾筆。
+
+逐筆列出：
+
+| 差異 | 單位 | 原因 | 負責 |
+|---|---|---|---|
+| 只接 bot_status 時，shc hook 4 之後的每筆 bot_status | 23（缺 12、多 11） | Rust 在 Stop（`background_tasks:[]`）由 `background_hook.on_stop` 記下計數並多送一筆。之後 `background_jobs=0`、`background_source="hook"`、`background_tasks=[]`、`session_crons=[]`。Go core 的 `Background` 仍是 unported，overlay 的 `HookDetails` 也沒接 | #2540 已移植；待 core 登記 `Background` 與 `runwire.Peers.HookDetails` |
+| agy 的 bot_status ×3 | 3 | `run.status_json` 字串內的 `agm_state_at` 差 3ms，WS 比對沒有對 `_json` 字串套容許 | 引擎缺口，本段已修（見下） |
+| 每筆 bot_status 的 `run.agent_status_since` | 全部 | schema trigger 用 SQLite 牆鐘寫入，DB 端早已忽略，WS 端沒有 | preset 補 `IgnoreWSFields`，本段已修 |
+| shc 撞限後 3 筆 `limit_hit` 有值 | 缺 3、多 2 | Go 的 `turn_error.mark_claude_limit_hit` 在 core 未接（依賴 W2 的 `QuotaAccess`），`TryLimitHitForBot` 也沒有實作可接，hook 17 不送 bot_status，之後兩筆 `limit_hit` 為 null | #2540（turn_error 接線）＋W2 #2521（quota） |
+| 不是 hook 觸發的 Rust bot_status | 3 | 第一個 hook 之前的 shg 一筆（開機投影）；grok hook 32 後 shx、sha 各一筆 `background_jobs=0`（Rust 背景掃描迴圈） | 屬開機／背景迴圈，不應算 hook 差異；回放沒跑迴圈。待確認是哪條迴圈後列入背景過濾 |
+
+本段在 go/2504 的修正如下。修正前後都驗紅：拿掉 `_json` 解析，新測試第一個斷言就失敗。
+
+- `jsonWithinSlack`：WS payload 中，key 以 `_json` 結尾的字串欄位，解析後再套容許；非時間值不同仍判不同。新增 `TestWSSlackReachesTimestampsInsideJSONStringFields`。
+- `WithLifecyclePreset` 補 `IgnoreWSFields: run.agent_status_since`。
+
+推算：#2540 的 turn_error 與 W2 quota 接上後，bot_status 只剩 3 筆非 hook 事件。再加上 W1D 的 poller，這批樣本的真接線 diff_rate 約 3/181 ≈ 1.7%。
