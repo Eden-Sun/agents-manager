@@ -12,6 +12,7 @@ import (
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/capture/claude"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/agybusy"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/codexrollout"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/limitbanner"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/localfs"
@@ -26,6 +27,7 @@ type fbHost struct {
 	screens    map[string]string
 	columns    map[string]uint32
 	agyHold    bool
+	agyBusy    *agybusy.Tracker
 	agyText    map[string]string
 	settle     func(bot db.Bot, run db.Run, turn db.Turn) (bool, bool)
 	refresh    func(run db.Run) (db.Run, bool)
@@ -72,7 +74,12 @@ func (h *fbHost) SettleTranscript(_ context.Context, bot db.Bot, run db.Run, tur
 
 func (h *fbHost) FallbackPane(context.Context, db.Run) (FallbackPane, error) { return fbPane{h}, nil }
 
-func (h *fbHost) AgyShouldHold(context.Context, db.Run, ports.TurnID, string) bool { return h.agyHold }
+func (h *fbHost) AgyShouldHold(ctx context.Context, run db.Run, turn ports.TurnID, scr string) bool {
+	if h.agyBusy != nil {
+		return h.agyBusy.ShouldHold(ctx, run, turn, scr)
+	}
+	return h.agyHold
+}
 
 func (h *fbHost) AgyTranscript(_ context.Context, run db.Run) (string, bool) {
 	t, ok := h.agyText[run.ID]
@@ -124,6 +131,7 @@ type fbEnv struct {
 	fb      *Fallbacker
 	dataDir string
 	banners *limitbanner.Table
+	clock   *portstest.FakeClock
 }
 
 const fbSeed = `INSERT INTO projects (id, path, label, host, created_at) VALUES ('p','/p','p','local','t');`
@@ -137,6 +145,8 @@ func newFB(t *testing.T) *fbEnv {
 	e.close = portstest.NewFakeTurnCloseServices(e.calls)
 	clock := portstest.NewFakeClock(ports.UnixMillis(time.Now().UnixMilli()))
 	files := localfs.New()
+	e.clock = clock
+	e.host.agyBusy = agybusy.New(store, clock, nil)
 	e.fb = NewFallbacker(FallbackDeps{DB: store, Parser: claude.Parser{}, Banners: e.banners, Close: e.close, Host: e.host,
 		Files: files, Rollouts: codexrollout.NewScanner(files, clock), CodexHome: e.codexHome})
 	return e
