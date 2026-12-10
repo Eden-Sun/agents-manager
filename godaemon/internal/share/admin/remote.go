@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"errors"
 	"io"
 	"log/slog"
 	"strings"
@@ -236,6 +237,42 @@ func (f *RemoteFile) Close() error {
 	return nil
 }
 
+var ErrSuperseded = errors.New("host authority superseded; the share site must be re-resolved")
+
+type fencedBody struct {
+	conn *FencedConn
+	r    io.Reader
+	err  error
+}
+
+func (b *fencedBody) Read(p []byte) (int, error) {
+	if b.err != nil {
+		return 0, b.err
+	}
+	if b.conn == nil || b.conn.Auth == nil {
+		b.err = ErrSuperseded
+		return 0, b.err
+	}
+	var n int
+	var rerr error
+	ran, err := b.conn.Auth.RunIfCurrent(context.Background(), b.conn.Fence, func(context.Context) error {
+		n, rerr = b.r.Read(p)
+		return nil
+	})
+	switch {
+	case err != nil:
+		b.err = err
+		return 0, err
+	case !ran:
+		b.err = ErrSuperseded
+		return 0, b.err
+	}
+	if rerr != nil && rerr != io.EOF {
+		b.err = rerr
+	}
+	return n, rerr
+}
+
 func readStreamLine(br *bufio.Reader) []byte {
 	line := []byte{}
 	for {
@@ -350,7 +387,7 @@ func (r *RemoteSite) OutboxStream(ctx context.Context, name string, max uint64) 
 	if !r.Conn.IsCurrentNow() {
 		return fail(rc, ErrFileUnavailable)
 	}
-	return &RemoteFile{Len: n, Head: head, Body: br, Fence: r.Conn.Fence, closer: rc, permit: permit, download: download}, nil
+	return &RemoteFile{Len: n, Head: head, Body: &fencedBody{conn: r.Conn, r: br}, Fence: r.Conn.Fence, closer: rc, permit: permit, download: download}, nil
 }
 
 func (r *RemoteSite) OutboxRead(ctx context.Context, name string, max uint64) (ReadWithStat, error) {

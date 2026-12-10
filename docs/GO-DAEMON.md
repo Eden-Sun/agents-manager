@@ -1946,6 +1946,7 @@ Rust `daemon/src/lifecycle_tests/hookrecv/` 共 80 條：已轉譯 62、近似 7
 - `ParseRFSFrames` 與各 `Parse*` 照 Rust：沒有標頭、長度不符、框後缺換行、DONE 之後還有東西一律 `ErrUnavailable`；未宣告的標籤 `ErrUntrusted`；有 `ERR` 框就依內容分 `NOTFOUND`／`EXISTS`／`FULL`／`TOOLARGE`，其餘 `ErrUntrusted`。走 Rust `ssh_exec_timeout`（回 `String`）的操作，Go 先以 `utf8lossy` 轉換再解析；走 `exec_bytes`／串流的保留原始位元組。
 - 連線：`FencedConn` 的每次 I/O 都在 `Authority.RunIfCurrent` 之內送出（對應 `HostFence::run_current`），不是當前權威就回錯，呼叫端一律當 `Unavailable`。依賴（`Authority`、`Transport`、`ConnInfo`）任一為 nil：`IsConnected` 回 false、I/O 回錯（fail closed）。`Transport` 的正式實作（ssh `/bin/sh -s`、stdin 版 `/bin/sh -c`、串流）留給接線單；測試替身真跑本機 `/bin/sh`（`HOME`／`TMPDIR` 指到暫存目錄）。
 - 名額：每台主機 4 格（`HostShareSlots`），下載串流最多 3 格（留 1 格給其他分享動作），`OutboxStream` 用 TryAcquire 回 `ErrFileBusy`；`Permit.Release` 可重複呼叫。
+- `OutboxStream` 回傳的 `Body` 每次 `Read` 都經 `Conn.Auth.RunIfCurrent`（同 Rust `body_stream`／`collect` 的 `fence.run_current`）；主機換代後再讀回 `ErrSuperseded`，失敗後一直失敗。
 - preflight：`claude --version` 走 `ExecPathTimeout`（帶 `RemotePathPrefix`），多行、空、`NOCLAUDE`、非版本各有原因字串；managed settings 只認第一行 `AM_MS=` 的 `NONE`／`FOUND`，其他（含 ssh 失敗）都拒絕。
 
 已知差異：

@@ -826,3 +826,26 @@ func TestUnwiredConnFailsClosed(t *testing.T) {
 		t.Fatal("unwired home must fail")
 	}
 }
+
+func TestOutboxStreamBodyChecksTheFenceOnEveryRead(t *testing.T) {
+	r := makeTestRemoteSite(t, "host-stream-fence-1")
+	data := bytes.Repeat([]byte("0123456789"), 2000)
+	mustWrite(t, filepath.Join(r.site.Outbox, "big.txt"), data)
+	f, err := r.site.OutboxStream(bg, "big.txt", 1<<20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	buf := make([]byte, 100)
+	if n, err := f.Body.Read(buf); err != nil || n == 0 {
+		t.Fatalf("first read %d %v", n, err)
+	}
+	r.auth.current.Store(false)
+	if n, err := f.Body.Read(buf); !errors.Is(err, ErrSuperseded) || n != 0 {
+		t.Fatalf("read after supersede must fail: %d %v", n, err)
+	}
+	r.auth.current.Store(true)
+	if _, err := f.Body.Read(buf); !errors.Is(err, ErrSuperseded) {
+		t.Fatalf("a failed body stays failed: %v", err)
+	}
+}
