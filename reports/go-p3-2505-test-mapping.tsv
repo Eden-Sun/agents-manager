@@ -10,3 +10,6 @@ daemon/src/bot_scope_matrix.rs	a_plain_bot_cannot_start_or_interrupt_another_bot
 daemon/src/bot_scope_matrix.rs	an_agm_role_bot_cannot_change_user_identity_preferences	-	-	部分覆蓋	prefs 群組已在全表比對中覆蓋 bot 身分；AGM 角色 bot 的變體待 P3-4m #2492 角色接線
 daemon/src/share_tests/mod.rs	an_unpolled_sse_response_does_not_hold_the_bot_lock_and_rechecks_before_status	TestP3SharePortalSSEIsStillPending	godaemon/contract/p3_matrix_test.go	待移植	分享入口 SSE 在獨立 listener，契約目標不提供；Go 未註冊任何 /s/ 路由，守門測試在接線時提醒擴充矩陣（P3-5e #2495）
 daemon/src/share_tests/mod.rs	the_sse_recheck_fires_even_while_other_bots_keep_the_bus_busy	-	-	待移植	P3-5e #2495
+daemon/src/bot_scope_matrix.rs	bot_a_against_bot_b_matches_the_allow_table	TestP3GroupsLetGoKeepEveryRouteItServes	godaemon/contract/p3_matrix_linux_test.go	新增守門	fb-scan 退回 (1)：p3Groups 下每條 Go 已接手的矩陣路由都必須歸 Go（deps.IsGoOwnedRoute），少開群組即紅
+daemon/src/bot_scope_matrix.rs	bot_a_against_bot_b_matches_the_allow_table	TestP3GroupsComeFromTheRouteRegistry	godaemon/contract/p3_matrix_test.go	新增守門	p3Groups 由 deps.RegisteredGroups() 推導，不准手寫清單
+-	-	run-p2-contract.sh（AM_P2_REQUIRE、AGM_GO_LOCAL）	godaemon/contract/run-p2-contract.sh	新增守門	fb-scan 退回 (2)：腳本走本機 go，缺 bins 為 Fatal，輸出有 SKIP 即失敗

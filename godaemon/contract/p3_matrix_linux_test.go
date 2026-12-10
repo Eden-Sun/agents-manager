@@ -11,9 +11,11 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 )
 
-var p3Groups = append(slices.Clone(allP2Groups), "rewind", "schedules")
+var p3Groups = deps.RegisteredGroups()
 
 func p3Requests(t *testing.T, pending map[string]pendingRoute, owned map[string]bool) []Case {
 	t.Helper()
@@ -33,13 +35,40 @@ func p3Requests(t *testing.T, pending map[string]pendingRoute, owned map[string]
 			out = append(out, other)
 		}
 		key := c.Method + " " + c.Path
-		if c.Method != http.MethodGet && (owned[routeKey(c.Method, c.Path)] || pending[key].ticket == "rust-405") {
+		if owned[routeKey(c.Method, c.Path)] || c.Method != http.MethodGet && pending[key].ticket == "rust-405" {
 			user := c
 			user.Principal, user.Expect = "user", ""
 			out = append(out, user)
 		}
 	}
 	return out
+}
+
+func TestP3GroupsLetGoKeepEveryRouteItServes(t *testing.T) {
+	t.Setenv(deps.P2GroupsEnv, strings.Join(p3Groups, ","))
+	owned := goOwnedRoutes()
+	cases, err := LoadCases(fixture)
+	if err != nil {
+		t.Fatal(err)
+	}
+	checked := 0
+	for _, c := range cases {
+		if c.Principal != "bot" || !owned[routeKey(c.Method, c.Path)] {
+			continue
+		}
+		req, err := http.NewRequest(c.Method, "http://go"+c.Target, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		checked++
+		if mine, group, pattern := deps.IsGoOwnedRoute(req); !mine {
+			t.Errorf("%s %s (%s): group %q is not enabled by the P3 matrix, so every request would be forwarded to Rust", c.Method, c.Path, pattern, group)
+		}
+	}
+	if checked == 0 {
+		t.Fatal("no Go-owned route in the scope matrix")
+	}
+	t.Logf("%d Go-owned routes stay in Go with groups %v", checked, p3Groups)
 }
 
 func scrub(target Target, body []byte) string {
