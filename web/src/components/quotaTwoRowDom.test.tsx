@@ -105,3 +105,44 @@ it('AGY popover：G 與 C 各自一列雙膠囊，兩列都帶 5h／7d 晶片', 
   assert.deepEqual(rows.map((r) => names(r, '.quota-win')[0]), ['G', 'C'])
   assert.deepEqual(rows.map((r) => names(r, '.quota-pool-chip')), [['5h 12%', '7d 98%'], ['5h 34%', '7d 82%']])
 })
+
+async function withPhone(run: () => Promise<void>) {
+  const original = window.matchMedia
+  window.matchMedia = ((q: string) => ({ matches: q.includes('max-width: 640px'), media: q, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia
+  try {
+    await run()
+  } finally {
+    window.matchMedia = original
+  }
+}
+
+it('Claude 手機版：Ultra 沒有 5h 但有 Fable 時，底部仍畫兩條（上 F、下 7D）', async () => {
+  await withPhone(async () => {
+    const cell = await mountKind('claude', { five_hour: null, seven_day: win(11, 14), fable: win(60, 14), plan: 'Ultra' })
+    const meters = [...cell.querySelectorAll<HTMLElement>('.quota-border-meter')]
+    assert.equal(meters.length, 2)
+    assert.match(meters[0].getAttribute('aria-label') ?? '', /F/)
+    assert.equal(meters[0].getAttribute('aria-valuenow'), '60')
+    assert.match(meters[1].getAttribute('aria-label') ?? '', /7D/)
+    assert.equal(meters[1].getAttribute('aria-valuenow'), '11')
+  })
+})
+
+it('Claude 手機版：Ultra 的 Fable 用完（0% critical）時上條仍保留且標 critical；有 5h 時維持 5H＋7D', async () => {
+  await withPhone(async () => {
+    const ultra = await mountKind('claude', { five_hour: null, seven_day: win(11, 14), fable: win(0, 14), plan: 'Ultra' })
+    const ultraTop = ultra.querySelector<HTMLElement>('.quota-border-meter.top')
+    assert.ok(ultraTop)
+    assert.match(ultraTop.getAttribute('aria-label') ?? '', /F/)
+    assert.equal(ultraTop.getAttribute('aria-valuenow'), '0')
+    assert.ok(ultraTop.classList.contains('critical'))
+  })
+  await unmountAll()
+  await withPhone(async () => {
+    const regular = await mountKind('claude', { five_hour: win(55, 2), seven_day: win(40, 50), fable: win(80, 60) })
+    const meters = [...regular.querySelectorAll<HTMLElement>('.quota-border-meter')]
+    assert.equal(meters.length, 2)
+    assert.match(meters[0].getAttribute('aria-label') ?? '', /5H/)
+    assert.match(meters[1].getAttribute('aria-label') ?? '', /7D/)
+  })
+})

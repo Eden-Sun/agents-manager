@@ -508,12 +508,17 @@ function Gauge({
   const loggedOut = useLoggedOut(entry, host)
   const five = remaining(q?.five_hour)
   const seven = remaining(q?.seven_day)
+  const fable = remaining(q?.fable)
   const now = useMinuteNow()
+  const topBorder = five !== null
+    ? { edge: 'top', label: '5H', window: q?.five_hour, pct: five, mark: null }
+    : entry.kind === 'claude' && fable !== null
+      ? { edge: 'top', label: 'F', window: q?.fable, pct: fable, mark: null }
+      : null
   const borderWindows = compact ? [
-    { edge: 'top', label: '5H', window: q?.five_hour, pct: five, mark: null },
+    ...(topBorder ? [topBorder] : []),
     { edge: 'bottom', label: weekLabel(entry.kind).toUpperCase(), window: q?.seven_day, pct: seven, mark: resetMark(q?.seven_day?.resets_at, WINDOW_MS[weekLabel(entry.kind)], now) },
   ].filter((w) => w.pct !== null && Number.isFinite(w.pct)) : []
-  const fable = remaining(q?.fable)
   const argon = entry.kind === 'agy' ? remaining(q?.argon_weekly) : null
   const pool = entry.kind === 'agy' ? claudeGptPool(q?.claude_gpt_five_hour, q?.claude_gpt_weekly) : null
   const pairPool = geminiPool(entry.kind, q)
@@ -535,7 +540,10 @@ function Gauge({
   const claudeExpiry =
     entry.kind === 'claude' ? claudeExpiryState(expiryMap[entry.identity ?? 'cc0'], now) : null
   let windows: WindowBar[]
-  if (compact && seven !== null) {
+  const dual = compact && seven !== null && entry.kind === 'claude' && five === null && fable !== null
+  if (dual) {
+    windows = [windowBar('7d', seven, q?.seven_day, q?.updated_at), windowBar('F', fable, q?.fable, q?.updated_at)]
+  } else if (compact && seven !== null) {
     const shown: WindowBar = windowBar(weekLabel(entry.kind), seven, q?.seven_day, q?.updated_at)
     const rivals: WindowBar[] = []
     if (five !== null && (q?.five_hour?.low || q?.five_hour?.critical)) {
@@ -626,7 +634,7 @@ function Gauge({
       return back && w.resetsAt ? [{ name: w.name, back, resetsAt: w.resetsAt, win: w, owner }] : []
     }),
   )
-  const headPct = compact ? headPctOf(windows[0], now, hit, t) : null
+  const headPct = compact && !dual ? headPctOf(windows[0], now, hit, t) : null
   const resetLine = compact ? null : resetLineOf(countdownRows, t)
   const resetLineLevel = countdownRows.some((r) => r.win.critical) ? 'crit' : countdownRows.some((r) => r.win.low) ? 'warn' : ''
   const uncapped = !compact && noFiveHourCap(entry.kind, q)
@@ -714,7 +722,7 @@ function Gauge({
             </span>
           ) : null}
           {windows.map((w) => {
-            const back = resetBadge(w.pct, w.resetsAt, now, resetRule(spanKey(w)))
+            const back = dual ? null : resetBadge(w.pct, w.resetsAt, now, resetRule(spanKey(w)))
             const soon = back ? null : soonLabel(spanKey(w), w.resetsAt, now)
             return (
             <span key={w.name} className={`quota-compact-win ${levelOf(w)}`}>

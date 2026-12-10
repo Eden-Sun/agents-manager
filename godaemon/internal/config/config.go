@@ -28,6 +28,7 @@ type Config struct {
 	ReleaseTriage ReleaseTriageCfg `toml:"release_triage"`
 	Judge         JudgeCfg         `toml:"judge"`
 	ClaudeAPI     ClaudeAPICfg     `toml:"claude_api"`
+	OpenAIAPI     OpenAICfg        `toml:"openai_api"`
 	Agents        AgentsConfig     `toml:"agents"`
 	Codex         CodexCfg         `toml:"codex"`
 	Claude        ClaudeCfg        `toml:"claude"`
@@ -43,41 +44,6 @@ type BuildCfg struct {
 
 type BuildRemoteCfg struct {
 	SSHPort *uint16 `toml:"ssh_port,omitempty"`
-}
-
-type ProjectCfg struct {
-	ID          *string  `toml:"id,omitempty"`
-	Path        string   `toml:"path"`
-	Label       string   `toml:"label"`
-	Mode        *string  `toml:"mode,omitempty"`
-	Host        *string  `toml:"host,omitempty"`
-	HandedOffTo *string  `toml:"handed_off_to,omitempty"`
-	Bots        []BotCfg `toml:"bots,omitempty"`
-}
-
-func (p ProjectCfg) ModeOrDefault() string {
-	if p.Mode == nil {
-		return "parent_child"
-	}
-	return *p.Mode
-}
-
-func (p ProjectCfg) HostOrDefault() string {
-	if p.Host == nil {
-		return localHost
-	}
-	return *p.Host
-}
-
-type BotCfg struct {
-	ID       *string           `toml:"id,omitempty"`
-	Name     string            `toml:"name"`
-	Kind     string            `toml:"kind"`
-	Role     *string           `toml:"role,omitempty"`
-	Track    *string           `toml:"track,omitempty"`
-	Identity *string           `toml:"identity,omitempty"`
-	Env      map[string]string `toml:"env,omitempty"`
-	Args     []string          `toml:"args,omitempty"`
 }
 
 type IdentityCfg struct {
@@ -256,6 +222,7 @@ func (j JudgeCfg) ToPort() ports.JudgeConfig {
 func DefaultConfig() Config {
 	return Config{
 		ClaudeAPI: defaultClaudeAPICfg(),
+		OpenAIAPI: defaultOpenAICfg(),
 		Server: ServerCfg{
 			Listen:       defaultListen,
 			HerdrSession: defaultHerdrSession,
@@ -317,6 +284,12 @@ func decode(raw []byte) (Config, error) {
 		} `toml:"hosts"`
 	}
 	if _, err := toml.Decode(string(raw), &required); err != nil {
+		return Config{}, err
+	}
+	if err := projectDefaults(raw, &cfg); err != nil {
+		return Config{}, err
+	}
+	if err := rejectNegativeAPIBot(raw); err != nil {
 		return Config{}, err
 	}
 	for _, id := range required.Identities {

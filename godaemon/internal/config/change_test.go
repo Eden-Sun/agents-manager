@@ -230,14 +230,20 @@ func (f auditFunc) AuditWrite(_ context.Context, _ string, old, next config.Conf
 
 const projectsText = "[server]\nlisten = '127.0.0.1:9'\n\n[[projects]]\nid = 'p1'\npath = '/tmp'\nlabel = 'demo'\nfuture = 1\n\n[[projects.bots]]\nid = 'b1'\nname = 'worker'\nkind = 'claude'\nmodel = 'opus'\n"
 
-func TestAnEditCannotTouchProjectsAndUndoKeepsThemByteIdentical(t *testing.T) {
+func TestAProjectsEditKeepsUnknownKeysAndUndoRestoresTheEditedText(t *testing.T) {
 	path := scratch(t, projectsText)
 	s := openStore(t, path)
 	if err := s.Update(context.Background(), func(c *config.Config) error {
 		c.Projects[0].Label = "renamed"
 		return nil
-	}); !errors.Is(err, config.ErrUnportedRewrite) {
+	}); err != nil {
 		t.Fatalf("projects edit: %v", err)
+	}
+	if got := string(mustRead(t, path)); !strings.Contains(got, "label = \"renamed\"") || !strings.Contains(got, "future = 1") || !strings.Contains(got, "model = 'opus'") {
+		t.Fatalf("projects edit lost text:\n%s", got)
+	}
+	if err := os.WriteFile(path, []byte(projectsText), 0o600); err != nil {
+		t.Fatal(err)
 	}
 	c, err := s.Change(context.Background(), setHerdr("shadow"))
 	if err != nil {
@@ -254,6 +260,8 @@ func TestAnEditCannotTouchProjectsAndUndoKeepsThemByteIdentical(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := strings.Replace(projectsText, "listen = '127.0.0.1:9'\n", "listen = '127.0.0.1:10'\nherdr_session = \"agents-manager\"\n", 1)
+	want = strings.Replace(want, "future = 1\n", "future = 1\nmode = \"parent_child\"\nhost = \"local\"\n", 1)
+	want = strings.Replace(want, "model = 'opus'\n", "model = 'opus'\nmanager_use = true\nargs = []\nautostart = false\ninject_hooks = true\nauto_approve = true\n", 1)
 	if got := string(mustRead(t, path)); got != want {
 		t.Fatalf("got:\n%s\nwant:\n%s", got, want)
 	}
