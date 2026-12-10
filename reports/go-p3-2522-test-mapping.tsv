@@ -1,0 +1,32 @@
+rust_file	rust_test	status	go_test
+daemon/src/app_ports_p6.rs	SupervisorTurnOps::prompt_relayed／prompt_relayed_queueable／revoke_queued_turn／schedule_flush_retry（無 Rust 測試，接線）	wired	TestTurnsReachThePromptOrchestratorAndFailClosedWhenUnwired
+daemon/src/app_ports_p6.rs	SupervisorTurnOps::blocking_quota_hit	wired	TestBlockingQuotaHitLoadsTheBotFromTheShadowDBAndAsksTheQueue
+daemon/src/app_ports_p6.rs	SupervisorTurnOps::start_bot_locked_with／stop_bot_locked_if_idle（持鎖才可呼叫）	wired	TestStartAndStopUnderTheBotLockNeedAHeldGuard
+daemon/src/app_ports_p6.rs	SupervisorTurnOps::insert_message	wired	TestInsertMessageCarriesEveryFieldAndReturnsTheStoredRow
+daemon/src/app_ports_p6.rs	SupervisorQuotaOps（next_reset_for_bot／quota_reading／seed_limit_hit／billing_identity／limit_cleared_since／quota_recently_held）	wired	TestTheQuotaAdapterReadsTheStoreAndTheBotServices
+daemon/src/app_ports_p6.rs	SupervisorQuotaOps::quota_snapshot	not_ported	TestTheQuotaAdapterReadsTheStoreAndTheBotServices（回 ErrNotPorted；缺型別化全鍵快照）
+daemon/src/app_ports_p6.rs	JudgeOps／HostProbes::process_dump／is_share_bot／LocalAccountView 背景工作讀數	wired	TestTheJudgeAndProbeAdaptersReachTheirSources
+daemon/src/app_ports_p6.rs	HostProbes::deploy_behind／release_triage_health_probe／due_actions_snapshot／primary_keep_warm_tick、BotLamp、responder notify／watchdog、coalesce_patrol、supervisor start／stop／assign／status、setup ensure_env／persona	not_ported	TestWhatIsNotPortedNeverReportsSuccess
+crates/am-supervisor/src/supervisor/setup.rs	persona_body／agm dir／write_file（0644 atomic）	wired	TestSetupWritesThroughTheLocalFSAndCutsThePersonaHeader
+crates/am-config/src/lib.rs	[supervisor] 預設值（config.Reader 尚無此段）	wired	TestTheDefaultsMatchTheRustConfigAndFailoverSources
+crates/am-supervisor/src/supervisor/store.rs	inbox（SELECT 逐字）	ported	TestTheInboxReadAndPruneSQLMatchesTheRustSourceVerbatim
+crates/am-supervisor/src/supervisor/store.rs	inbox 新到舊與 limit	ported	TestInboxListsTheNewestEventsFirstAndHonoursTheLimit
+crates/am-supervisor/src/supervisor/store.rs	prune_handled_events	ported	TestPruneDeletesOnlyOldHandledLogEventsAndKeepsTheBaselineDedupeKeys
+daemon/src/runners/supervisor/api.rs	inbox／open_inbox_count 讀取接線	wired	TestReadsComeFromTheShadowDB
+daemon/src/intents.rs	intent_failed 寫進 supervisor inbox（intents.SupervisorInbox）	wired	TestIntentFailuresLandInTheSupervisorInbox
+daemon/src/runners/supervisor/api.rs	lease_token_mismatch 字串 → 403（計畫 §3 粗體條件）	wired	TestAWrongLeaseTokenIsA403LeaseTokenMismatchAndTheLeaseIsUntouched
+daemon/src/service_auth.rs	service principal 過 Access：允許表內的 supervisor 路由通過、ops-alerts 與表外路由 403（計畫 §3 粗體條件；Rust 允許表本來就不含 ops-alerts）	wired	TestAServicePrincipalPassesAccessOnItsScopedSupervisorRoutesOnly
+crates/am-supervisor/src/supervisor/idle_sleep.rs	接點：prompt 用 WakeLocked	wired	TestIdleSleepTouchpointPromptWakesASleepingBotUnderTheCallersLock
+crates/am-supervisor/src/supervisor/idle_sleep.rs	接點：restart／啟動清睡眠標記	wired	TestIdleSleepTouchpointARunningBotLosesItsSleepMarker
+crates/am-supervisor/src/supervisor/idle_sleep.rs	接點：events ObserveStatus、s6 RetainRuns	wired	TestIdleSleepTouchpointStatusObservationsAndRunRetentionAreExposed
+crates/am-supervisor/src/supervisor/idle_sleep.rs	接點：tick 段接到背景 spawner	wired	TestIdleSleepTouchpointTheTickSegmentIsWiredToTheBackgroundSpawner
+daemon/src/runners/supervisor/runtime.rs	tick_once 各段經 LoopController 執行，未移植段具名略過	wired	TestTheTickRunsThroughTheLoopControllerAndNamesWhatItSkips
+daemon/src/runners/supervisor/runtime.rs	watchdog 段（start_manager 接上才跑）	wired	TestTheWatchdogSegmentRunsOnceAManagerStarterIsWired
+daemon/src/runners/supervisor/runtime.rs	controller loop 依 generation 啟動、關機 join	wired	TestTheControllerLoopStartsForTheStoredGenerationAndJoinsOnShutdown
+daemon/src/runners/supervisor/health.rs	health loop：incident 開／收、取消即停	ported	TestTheHealthLoopOpensAnIncidentForAFailingClassifierAndStopsOnCancel
+daemon/src/runners/supervisor/health.rs	health 指紋改變才排 health_changed	ported	TestTheHealthLoopQueuesOneHealthChangeWhenASnapshotSourceIsWired
+daemon/src/app_ports_p6.rs	turn 事件訂閱與落後回報	wired	TestTheTurnFeedForwardsDoneEventsAndReportsLag
+crates/am-supervisor/src/supervisor/mod.rs	supervisor::lock 單一實例（API 與 controller 共用）	wired	TestTheOperationLockIsTheOneTheControllerUses
+daemon/src/app_ports_p6.rs	缺依賴時 Build 具名拒絕	wired	TestBuildRefusesAMissingDependencyAndNamesIt
+daemon/src/app_ports_p6.rs	supapi.Runtime 與 RuntimeSet 的 supervisor ports 無 nil	wired	TestEveryAPIRuntimeFieldAndSupervisorPortIsWired
+daemon/src/serve.rs	loop 與 recover 步驟名稱／順序	wired	TestTheLoopAndRecoveryNamesAreStable

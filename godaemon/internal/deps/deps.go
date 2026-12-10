@@ -27,6 +27,7 @@ const (
 	UserAndBot
 	UserAndProxiedBot
 	SelfAuthenticated
+	UserBotAndService
 )
 
 var current atomic.Pointer[Deps]
@@ -159,6 +160,8 @@ func gate(a Access, h http.Handler) http.Handler {
 	switch a {
 	case UserAndBot:
 		return auth.Require(auth.User, auth.Bot)(h)
+	case UserBotAndService:
+		return auth.Require(auth.User, auth.Bot, auth.Service)(h)
 	case UserOnly, UserAndProxiedBot, SelfAuthenticated:
 		return auth.Require(auth.User)(h)
 	}

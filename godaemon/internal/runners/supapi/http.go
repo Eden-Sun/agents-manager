@@ -25,14 +25,14 @@ const maxBody = 2 << 20
 type handlerFunc func(ctx context.Context, rt *Runtime, r *http.Request) (map[string]any, error)
 
 func init() {
-	deps.RouteGroup("/api/supervisor", group, deps.UserAndBot, serve(getSupervisor))
-	deps.RouteGroup("/api/supervisor/health", group, deps.UserAndBot, serve(getHealth))
+	deps.RouteGroup("/api/supervisor", group, deps.UserBotAndService, serve(getSupervisor))
+	deps.RouteGroup("/api/supervisor/health", group, deps.UserBotAndService, serve(getHealth))
 	deps.RouteGroup("/api/supervisor/handoff", group, deps.UserAndBot, serve(getHandoff))
 	deps.RouteGroup("/api/supervisor/inbox", group, deps.UserAndBot, serve(getInbox))
-	deps.RouteGroup("/api/supervisor/state", group, deps.UserAndBot, serve(getSanitizedState))
+	deps.RouteGroup("/api/supervisor/state", group, deps.UserBotAndService, serve(getSanitizedState))
 	deps.RouteGroup("/api/supervisor/persona", group, deps.UserAndBot, serve(getPersona))
 	deps.RouteGroup("/api/supervisor/build-inputs", group, deps.UserAndBot, serve(getBuildInputs))
-	deps.RouteGroup("/api/supervisor/maintenance/safety", group, deps.UserAndBot, serve(getMaintenanceSafety))
+	deps.RouteGroup("/api/supervisor/maintenance/safety", group, deps.UserBotAndService, serve(getMaintenanceSafety))
 	deps.RouteWrite(http.MethodPut, "/api/supervisor/handoff", group, deps.UserAndBot, serve(putHandoff))
 	deps.RouteWrite(http.MethodPost, "/api/supervisor/inbox/{id}/ack", group, deps.UserAndBot, serve(postInboxAck))
 	deps.RouteWrite(http.MethodPost, "/api/supervisor/ops-alerts", group, deps.UserAndBot, serve(postOpsAlert))
@@ -47,8 +47,8 @@ func init() {
 	deps.RouteWrite(http.MethodPost, "/api/supervisor/approvals", group, deps.UserAndBot, serve(postApproval))
 	deps.RouteWrite(http.MethodPost, "/api/supervisor/approvals/{id}/decide", group, deps.UserAndBot, serve(postApprovalDecision))
 	deps.RouteWrite(http.MethodPost, "/api/supervisor/leases/{resource}/acquire", group, deps.UserAndBot, serve(postLeaseAcquire))
-	deps.RouteWrite(http.MethodPost, "/api/supervisor/leases/{resource}/renew", group, deps.UserAndBot, serve(postLeaseRenew))
-	deps.RouteWrite(http.MethodPost, "/api/supervisor/leases/{resource}/release", group, deps.UserAndBot, serve(postLeaseRelease))
+	deps.RouteWrite(http.MethodPost, "/api/supervisor/leases/{resource}/renew", group, deps.UserBotAndService, serve(postLeaseRenew))
+	deps.RouteWrite(http.MethodPost, "/api/supervisor/leases/{resource}/release", group, deps.UserBotAndService, serve(postLeaseRelease))
 }
 
 func serve(h handlerFunc) http.Handler {
