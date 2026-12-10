@@ -4,8 +4,10 @@ import (
 	"context"
 	"fmt"
 	"path/filepath"
+	"strings"
 	"time"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/bottrash"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/codexrollout"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/poller"
@@ -176,10 +178,18 @@ func (t StopTrash) inner() stop.Trash {
 }
 
 func (t StopTrash) MoveIn(ctx context.Context, bot ports.BotID, kind stop.TrashKind, path string) (string, bool, error) {
-	if in := t.inner(); in != nil {
-		return in.MoveIn(ctx, bot, kind, path)
+	if err := ctx.Err(); err != nil {
+		return "", false, err
 	}
-	return "", false, ErrNotPorted
+	if t.B.RT.Mode != ports.ModeLive && !within(t.B.DataDir, path) {
+		return "", false, ports.NewPortError(ports.PortUnavailable, "shadow 模式不搬資料目錄以外的 "+path)
+	}
+	return bottrash.MoveInKind(t.B.DataDir, bot, string(kind), path)
+}
+
+func within(root, path string) bool {
+	root, path = filepath.Clean(root), filepath.Clean(path)
+	return filepath.IsAbs(path) && strings.HasPrefix(path, root+string(filepath.Separator))
 }
 
 func (t StopTrash) AttachmentsDir(bot ports.BotID) string {
@@ -211,9 +221,7 @@ func (t StopTrash) ValidateWorkspace(ctx context.Context, workspace string) (str
 }
 
 func (t StopTrash) GC(ctx context.Context) {
-	if in := t.inner(); in != nil {
-		in.GC(ctx)
-	}
+	bottrash.Sweep(ctx, t.B.Store, t.B.DataDir)
 }
 
 func (t StopTrash) IsSharedHost(ctx context.Context, host ports.HostID) bool {

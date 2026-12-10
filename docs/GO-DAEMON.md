@@ -2130,3 +2130,9 @@ redactguard：含檔案內容或檔名的型別（`RFSFrame`、`PrivateFile`、`
 - `wireLifecycleRun` 另外指派 `c.rt.CaptureParser`（`capture/claude`）與 `c.events.in` 的 `ChildAlerts`、`Exits`、`DefaultConnected`、`SyncDefault`。hostauth 進 core 後呼叫 `c.lcRun.auth.set`；其他領域的服務填進 `c.lcRun.peers`。尚缺的項目與負責單列在 `runGaps`。
 - start 與 stop 共用 core 的同一顆 `intents.Holds`；主機 fence 一律來自 hostauth，換代後舊 fence 的 `RunIfCurrent`／`ExecIfCurrent` 不執行。
 - 對照表：`reports/go-p3-2518-test-mapping.tsv`。
+
+### lifecycle run 補移植（go-p3 #2549）
+
+- `internal/bottrash`：Rust `bot_trash` 的本機回收區（`bots-trash/<id>.<毫秒>`、`<id>.<kind>.<毫秒>`）。搬入、還原、過期與總量上限兩道清理、`*.deleting` 殘骸回收；目錄操作都走 `internal/fsbound` 的 fd 綁定呼叫，不跟隨符號連結。只有 unix 有實作。
+- `runwire.StopTrash` 的 `MoveIn`／`GC` 直接用它；非 Live 模式拒絕搬資料目錄以外的路徑（share workspace 在 shadow 下不會被搬走）。
+- 對照表：`reports/go-p3-2549-test-mapping.tsv`。

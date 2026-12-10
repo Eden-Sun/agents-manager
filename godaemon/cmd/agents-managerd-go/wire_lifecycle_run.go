@@ -33,7 +33,6 @@ var runGaps = map[string]string{
 	"peers.Prompt":        "W1B #2519：prompt.Orchestrator／Prompts／Nudger",
 	"peers.StopAPIBots":   "W4 #2523：apibot runtime",
 	"peers.StartHerdr":    "W6 #2525：start.HerdrClient 用 herdr.* 型別，shadow 的 ReplayHerdr 接不上",
-	"peers.Trash":         "地基缺口：Rust bot_trash（move_in／gc_once）尚無 Go 實作",
 	"peers.StartLauncher": "地基缺口：Rust start 的 Launcher（pane_env、cage、persona）、fork_from、child_reconcile_safety 尚無 Go 編排",
 	"setup hooks":         "地基缺口：codex／grok／agy hook 安裝與遠端 kill guard 尚無 Go 實作",
 	"agy-images-collect":  "地基缺口：Rust agy_images_collect 尚無 Go 實作，迴圈不登記",

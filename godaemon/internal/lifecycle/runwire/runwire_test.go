@@ -4,12 +4,14 @@ import (
 	"context"
 	"errors"
 	"os"
+	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/bottrash"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hosts"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/messages"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/stop"
@@ -336,8 +338,31 @@ func TestStopTrashAttachmentsDirIsUnderTheDataDir(t *testing.T) {
 	if got := (StopTrash{B: e.b}).AttachmentsDir("b"); got != e.b.DataDir+"/attachments/b" {
 		t.Errorf("dir = %q", got)
 	}
-	if _, _, err := (StopTrash{B: e.b}).MoveIn(e.ctx, "b", stop.TrashKind("workspace"), "/x"); err == nil {
-		t.Error("沒移植的回收區回成功")
+	trash := StopTrash{B: e.b}
+	outside := filepath.Join(t.TempDir(), "ws")
+	if err := os.MkdirAll(outside, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if _, moved, err := trash.MoveIn(e.ctx, "b", stop.TrashShareWorkspace, outside); err == nil || moved {
+		t.Errorf("shadow 模式把資料目錄外的工作區搬走了：%v %v", moved, err)
+	}
+	if _, err := os.Stat(outside); err != nil {
+		t.Errorf("資料目錄外的工作區不見了：%v", err)
+	}
+	dir := filepath.Join(e.b.DataDir, "bots", "b")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	to, moved, err := trash.MoveIn(e.ctx, "b", stop.TrashBotDir, dir)
+	if err != nil || !moved || !strings.HasPrefix(to, bottrash.Root(e.b.DataDir)) {
+		t.Fatalf("MoveIn = %q %v %v", to, moved, err)
+	}
+	if _, moved, err := trash.MoveIn(e.ctx, "b", stop.TrashBotDir, dir); err != nil || moved {
+		t.Errorf("不存在的目錄 = %v %v", moved, err)
+	}
+	trash.GC(e.ctx)
+	if _, err := os.Stat(to); err != nil {
+		t.Errorf("沒過期的那一份被清了：%v", err)
 	}
 }
 
