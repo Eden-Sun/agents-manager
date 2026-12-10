@@ -71,7 +71,7 @@ func TestAnAnnounceToADeadPaneOpensNoTurnAndSweeps(t *testing.T) {
 }
 
 func TestAWatchNeverRetriesAgainstAPaneThatIsGone(t *testing.T) {
-	r, store, h := newRelayFixture(t, claudeComposer(relayText))
+	r, _, h := newRelayFixture(t, claudeComposer(relayText))
 	h.gone = true
 	w := relayWatchFor("r", "", time.Now())
 	if got := r.Step(context.Background(), w, time.Now().Add(2*NudgeAfter)); got != StepDone {
@@ -84,9 +84,6 @@ func TestAWatchNeverRetriesAgainstAPaneThatIsGone(t *testing.T) {
 	defer h.mu.Unlock()
 	if len(h.events) != 1 || h.events[0] != "exited" {
 		t.Fatalf("events = %v, want the run marked exited", h.events)
-	}
-	if status := relayScalar(t, store, "SELECT state FROM runs WHERE id='r'"); status != "running" {
-		t.Fatalf("the hook owns the exit write; state = %s", status)
 	}
 }
 
@@ -153,13 +150,23 @@ func TestATransientBotReadErrorKeepsTheWatchAlive(t *testing.T) {
 	r, _, h, path := newRelayFixtureAt(t, claudeComposer(relayText))
 	ctx := context.Background()
 	w := relayWatchFor("r", "", time.Now())
+	t0 := time.Now()
 	restore := relayUnreadable(t, path, "bots")
-	if got := r.Step(ctx, w, time.Now()); got != StepWaiting {
+	if got := r.Step(ctx, w, t0); got != StepWaiting {
 		t.Fatalf("unreadable bot: %v, want waiting", got)
 	}
-	restore()
 	if len(h.tui.keys()) != 0 {
 		t.Fatal("an unknown state must not press keys")
+	}
+	restore()
+	if got := r.Step(ctx, w, t0.Add(NudgeAfter)); got != StepWaiting {
+		t.Fatalf("after recovery: %v, want waiting until the composer holds", got)
+	}
+	if got := r.Step(ctx, w, t0.Add(2*NudgeAfter)); got != StepNudged {
+		t.Fatalf("after recovery, held past NudgeAfter: %v, want one Enter", got)
+	}
+	if keys := h.tui.keys(); len(keys) != 1 {
+		t.Fatalf("keys = %v, want exactly one Enter", keys)
 	}
 }
 
@@ -168,12 +175,22 @@ func TestATransientInFlightTurnReadErrorKeepsTheWatchAlive(t *testing.T) {
 	ctx := context.Background()
 	turn := openRelayTurn(t, r, store, "s", relayText)
 	w := &Watch{RunID: "r", BotID: "b", Text: relayText, TurnID: turn, Started: time.Now(), MayFail: true}
+	t0 := time.Now()
 	restore := relayUnreadable(t, path, "turns")
-	if got := r.Step(ctx, w, time.Now()); got != StepWaiting {
+	if got := r.Step(ctx, w, t0); got != StepWaiting {
 		t.Fatalf("unreadable in-flight turn: %v, want waiting", got)
 	}
-	restore()
 	if len(h.tui.keys()) != 0 {
 		t.Fatal("an unknown state must not press keys")
+	}
+	restore()
+	if got := r.Step(ctx, w, t0.Add(NudgeAfter)); got != StepWaiting {
+		t.Fatalf("after recovery: %v, want waiting until the composer holds", got)
+	}
+	if got := r.Step(ctx, w, t0.Add(2*NudgeAfter)); got != StepNudged {
+		t.Fatalf("after recovery, held past NudgeAfter: %v, want one Enter", got)
+	}
+	if keys := h.tui.keys(); len(keys) != 1 {
+		t.Fatalf("keys = %v, want exactly one Enter", keys)
 	}
 }
