@@ -93,3 +93,18 @@ func strOr(p *string) string {
 }
 
 func nonEmpty(p *string) bool { return p != nil && *p != "" }
+
+func scanCount(ctx context.Context, q db.CoreConn, stmt string, args ...any) (int64, error) {
+	rows, err := q.QueryContext(ctx, stmt, args...)
+	if err != nil {
+		return 0, err
+	}
+	defer rows.Close()
+	var n int64
+	if rows.Next() {
+		if err := rows.Scan(&n); err != nil {
+			return 0, err
+		}
+	}
+	return n, rows.Err()
+}
