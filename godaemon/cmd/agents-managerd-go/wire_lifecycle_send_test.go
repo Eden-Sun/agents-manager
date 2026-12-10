@@ -65,7 +65,15 @@ INSERT INTO runs (id, bot_id, state, agent_status, pane_id, herdr_session, start
 func TestSendEventInputsReachTheSendServices(t *testing.T) {
 	c := shadowCore(t, nil)
 	sendNudge{c.lcSend.send}.PokeResumeNudge("nobody")
-	sendQueueFlush{c.lcSend.send}.DeferredLive("nobody")
+	q := sendQueueFlush{c.lcSend.send}
+	q.DeferredLive("nobody")
+	q.DeferredLive("nobody")
+	if n := c.lcSend.send.GapCalls(sendwire.GapDeferredLive); n != 2 {
+		t.Fatalf("dropped deferred-live requests must be counted, got %d", n)
+	}
+	if gaps := c.lcSend.gaps(); len(gaps) < 2 || !strings.Contains(gaps[0], sendwire.GapDeferredLive) {
+		t.Fatalf("the gap list must name deferred live and the unwired peers: %v", gaps)
+	}
 	if _, armed := c.lcSend.send.Nudger.ArmedRun("nobody"); armed {
 		t.Fatal("poking a bot with no armed nudge must not arm one")
 	}

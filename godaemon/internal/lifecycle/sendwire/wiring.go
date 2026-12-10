@@ -3,6 +3,7 @@ package sendwire
 import (
 	"context"
 	"errors"
+	"sync"
 	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/cacheclock"
@@ -36,6 +37,9 @@ type Env struct {
 type Wiring struct {
 	env  Env
 	memo *typedMemo
+
+	gapMu sync.Mutex
+	gaps  map[string]int64
 
 	Delivery  delivery.Services
 	Late      *lateproof.Service
