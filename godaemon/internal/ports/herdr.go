@@ -22,6 +22,8 @@ type HerdrPaneInfo struct {
 	PID         *int64  `json:"pid,omitempty"`
 	ExitCode    *int32  `json:"exit_code,omitempty"`
 	Agent       *string `json:"agent,omitempty"`
+
+	ForegroundCwd *string `json:"foreground_cwd,omitempty"`
 }
 
 type HerdrAgentInfo struct {

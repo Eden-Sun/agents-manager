@@ -2,6 +2,7 @@ package ports
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/herdr"
@@ -47,5 +48,22 @@ func TestHerdrAgentInfoDecodesTheHerdrWireFormat(t *testing.T) {
 	}
 	if back["agent"] != "codex" || back["agent_status"] != "working" || back["cwd"] != "/repo/proj" || back["kind"] != nil || back["status"] != nil {
 		t.Fatalf("%s", out)
+	}
+}
+
+func TestHerdrPaneInfoCarriesTheForegroundCwd(t *testing.T) {
+	var with, without HerdrPaneInfo
+	if err := json.Unmarshal([]byte(`{"id":"w1:p1","cwd":"/home/u","foreground_cwd":"/home/u/project"}`), &with); err != nil {
+		t.Fatal(err)
+	}
+	if with.ForegroundCwd == nil || *with.ForegroundCwd != "/home/u/project" || with.Cwd != "/home/u" {
+		t.Fatalf("%+v", with)
+	}
+	if err := json.Unmarshal([]byte(`{"id":"w1:p1","cwd":"/home/u"}`), &without); err != nil || without.ForegroundCwd != nil {
+		t.Fatalf("a pane without the field keeps it unset: %+v %v", without, err)
+	}
+	raw, err := json.Marshal(without)
+	if err != nil || strings.Contains(string(raw), "foreground_cwd") {
+		t.Fatalf("%s %v", raw, err)
 	}
 }
