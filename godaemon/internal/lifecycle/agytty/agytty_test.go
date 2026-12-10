@@ -23,7 +23,7 @@ func pid(n int64) *int64 { return &n }
 
 func TestTTYNamesAreAcceptedOnlyAsDeviceStyleNames(t *testing.T) {
 	t.Parallel()
-	for tty, want := range map[string]bool{"ttys002": true, "pts/12": true, "?": false, "??": false, "": false, "pts/1;rm": false, "pts/1 x": false, "$(id)": false} {
+	for tty, want := range map[string]bool{"ttys002": true, "pts/12": true, "?": false, "??": false, "": false, "pts/1;rm": false, "pts/1 x": false, "$(id)": false, "ttyé1": false, "pts/１": false, "ttyΩ": false} {
 		if ValidTTY(tty) != want {
 			t.Fatalf("ValidTTY(%q) = %v", tty, !want)
 		}
@@ -67,6 +67,9 @@ func TestOnlyASingleAgyForegroundProcessYieldsAPid(t *testing.T) {
 	check([]herdr.ProcessInfo{proc([]string{"agy"}, nil)}, 0, false, "沒有 pid 不做")
 	check([]herdr.ProcessInfo{proc([]string{"agy"}, pid(0))}, 0, false, "pid 0")
 	check(nil, 0, false, "empty")
+	for _, name := range []string{"notagy", "/x/agy.js", "/opt/xagy", "agy2"} {
+		check([]herdr.ProcessInfo{proc([]string{name}, pid(9))}, 0, false, name+" is not agy")
+	}
 	argv0 := "/opt/agy"
 	check([]herdr.ProcessInfo{{Argv0: &argv0, Pid: pid(7)}}, 7, true, "argv0 when argv is empty")
 }
@@ -174,7 +177,7 @@ func TestRestoreEchoWalksDiscoverThenRestoreOnTheBotsHost(t *testing.T) {
 		{"restore says skip", agy, []ports.ExecResult{{Stdout: "pts/3 agy"}, {Stdout: "skip"}}, nil, Skip, 2},
 		{"restore exits non-zero", agy, []ports.ExecResult{{Stdout: "pts/3 agy"}, {Stdout: "failed", ExitCode: 1}}, nil, Failed, 2},
 		{"restore errors", agy, []ports.ExecResult{{Stdout: "pts/3 agy"}}, []error{nil, errors.New("ssh")}, Failed, 2},
-		{"ps exits non-zero", agy, []ports.ExecResult{{ExitCode: 1}}, nil, Skip, 1},
+		{"ps exits non-zero", agy, []ports.ExecResult{{Stdout: "pts/3 agy", ExitCode: 1}}, nil, Skip, 1},
 		{"ps errors", agy, nil, []error{errors.New("ssh")}, Failed, 1},
 		{"no tty", agy, []ports.ExecResult{{Stdout: "?? agy"}}, nil, Skip, 1},
 		{"not agy any more", agy, []ports.ExecResult{{Stdout: "pts/3 /bin/bash"}}, nil, Skip, 1},

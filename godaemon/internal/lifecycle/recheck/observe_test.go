@@ -225,6 +225,14 @@ func TestAPaneThatIsGoneOrNotOursIsNotRead(t *testing.T) {
 	}
 
 	e = newEnv(t, "claude", herdr.StatusIdle, claudeIdle, "")
+	e.client.states[0].info.PaneID = "p9"
+	got, err = e.observe(t, "claude")
+	wantFinding(t, got, err, Unreadable, "pane_identity_unconfirmed")
+	if slices.Contains(e.client.calls, "pane.read") {
+		t.Fatalf("herdr answered for another pane; the screen must not be read: %v", e.client.calls)
+	}
+
+	e = newEnv(t, "claude", herdr.StatusIdle, claudeIdle, "")
 	e.client.states = append(e.client.states, paneState{})
 	got, err = e.observe(t, "claude")
 	wantFinding(t, got, err, Working, "activity_changed")
@@ -318,9 +326,9 @@ func TestAFailedReadIsUnavailableAndAMovedTargetIsAConflict(t *testing.T) {
 	if _, err := e.observe(t, "claude"); !isTargetChanged(err) {
 		t.Fatalf("stale fence: %v", err)
 	}
-	e = newEnv(t, "claude", herdr.StatusIdle, claudeIdle, "")
-	run := e.run(t)
 	for _, q := range []string{"UPDATE runs SET terminal_id='other' WHERE id='r'", "UPDATE runs SET pane_id='p9' WHERE id='r'", "UPDATE runs SET state='stopping' WHERE id='r'", "DELETE FROM runs WHERE id='r'"} {
+		e = newEnv(t, "claude", herdr.StatusIdle, claudeIdle, "")
+		run := e.run(t)
 		e.exec(t, q)
 		if _, err := e.obs.Observe(context.Background(), Bot{ID: "b", Kind: "claude"}, run); !isTargetChanged(err) {
 			t.Fatalf("%s: %v", q, err)

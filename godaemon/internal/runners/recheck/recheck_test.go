@@ -22,6 +22,9 @@ func TestRecheckStatusReadsFourTerminalComposers(t *testing.T) {
 		if res["outcome"] != "idle" || res["changed"].(map[string]any)["status"] != false {
 			t.Fatalf("%s: %v", kind, res)
 		}
+		if want := map[bool]int{true: 1, false: 0}[kind == "agy"]; len(f.echo.calls) != want {
+			t.Fatalf("%s: echo restore is for agy only: %v", kind, f.echo.calls)
+		}
 		f.assertNoKeys()
 	}
 }
@@ -74,6 +77,9 @@ func TestRecheckLetsTheInboxWorkerSettleAStopThatIsAlreadyStored(t *testing.T) {
 	}
 	if f.inbox.wakes == 0 {
 		t.Fatal("the wait must wake the inbox worker")
+	}
+	if f.recon.calls != 0 || f.queue.take("b") != 0 {
+		t.Fatal("while hooks are still pending the usual flows must not run")
 	}
 	go func() {
 		time.Sleep(150 * time.Millisecond)
@@ -562,5 +568,46 @@ func TestRecheckRunnerSQLIsTheRustSQLVerbatim(t *testing.T) {
 	}
 	if HookWait != 5*time.Second || ReconcileWait != 10*time.Second || LockWait != 5*time.Second || Tick != 100*time.Millisecond || DrainBudget != 4*time.Second {
 		t.Fatal("constants")
+	}
+}
+
+func TestRecheckDowngradesAnIdleReadWhenATurnOpensMeanwhile(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, "claude", "idle", claudeIdle)
+	var flight string
+	f.obs.AfterFirstSample = func(context.Context, string) { flight = f.turn("in_flight", "ok", 0) }
+	res := f.check()
+	if res["outcome"] != "working" || res["reason"] != "status_unconfirmed" || res["turn_id"] != flight {
+		t.Fatalf("a turn that opened during the read keeps the bot busy: %v", res)
+	}
+	if res["changed"].(map[string]any)["turn"] != false {
+		t.Fatalf("without a turn before, changed.turn stays false: %v", res)
+	}
+	if f.queue.take("b") != 0 || res["queued_scheduled"] != false {
+		t.Fatal("no flush while a turn is open")
+	}
+}
+
+func TestRecheckRearmsOnlyTheSameRunAndTurn(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, "claude", "working", claudeBusy)
+	f.turn("in_flight", "ok", 0)
+	f.recon.pass = func() {
+		f.exec("UPDATE runs SET state='exited' WHERE id='r'")
+		f.exec("INSERT INTO runs(id,bot_id,state,agent_status,pane_id,terminal_id,started_at) VALUES('r2','b','running','working','p1','terminal-r','t')")
+	}
+	f.r.Recheck(context.Background(), "b")
+	if f.pollers.Has("r") || f.pollers.Has("r2") {
+		t.Fatal("a replaced run is not rearmed")
+	}
+	g := newFixture(t, "claude", "working", claudeBusy)
+	first := g.turn("in_flight", "ok", 0)
+	g.recon.pass = func() {
+		g.exec("UPDATE turns SET status='completed', completed_at='y' WHERE id=?", first)
+		g.turn("in_flight", "ok", 0)
+	}
+	g.r.Recheck(context.Background(), "b")
+	if g.pollers.Has("r") {
+		t.Fatal("a poller is armed only for the turn recheck saw")
 	}
 }
