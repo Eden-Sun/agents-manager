@@ -43,6 +43,7 @@ type env struct {
 	reloc  *fakeRelocator
 	deputy *fakeDeputy
 	del    *fakeDelete
+	create *fakeCreation
 }
 
 type emitLog struct {
@@ -87,9 +88,10 @@ func newEnv(t *testing.T) *env {
 	e := &env{t: t, ctx: context.Background(), store: s, conn: rw, live: live, path: shadow,
 		cfg: &fakeConfig{}, views: &fakeViews{}, hooks: &fakeHooks{}, emits: &emitLog{}, reloc: &fakeRelocator{}, deputy: &fakeDeputy{}}
 	e.del = &fakeDelete{e: e, purgeOK: true}
+	e.create = &fakeCreation{identities: map[string]string{"cc1": "claude"}}
 	e.rt = &Runtime{Store: s, Emit: e.emits.emit, Config: e.cfg, Views: e.views, Projects: e.hooks, Relocator: e.reloc, Deputy: e.deputy,
 		ExpertGate: func(string) sync.Locker { return &sync.Mutex{} },
-		Locks:      portstest.NewFakeBotLock(), Guards: e.del, Intents: e.del, Lifecycle: e.del, Cleanup: e.del}
+		Locks:      portstest.NewFakeBotLock(), Guards: e.del, Intents: e.del, Lifecycle: e.del, Cleanup: e.del, Creation: e.create}
 	return e
 }
 
@@ -156,6 +158,7 @@ type fakeConfig struct {
 	restored []Relocation
 	deleted  []string
 	onDelete func(id string)
+	bots     []namedBot
 	err      error
 }
 
@@ -215,6 +218,45 @@ func (f *fakeConfig) DeleteBot(_ context.Context, id string) error {
 func (f *fakeConfig) BotEntryJSON(context.Context, string, string) *string {
 	s := `{"name":"entry"}`
 	return &s
+}
+
+func (f *fakeConfig) CreateBot(_ context.Context, pid string, b NewBotCfg) (CreatedBot, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.err != nil {
+		return CreatedBot{}, f.err
+	}
+	if pid != "p1" {
+		return CreatedBot{}, ErrNoProject
+	}
+	if b.CreateRequestID != nil {
+		for _, prev := range f.bots {
+			if prev.CreateRequestID != nil && *prev.CreateRequestID == *b.CreateRequestID {
+				if *prev.CreateFingerprint == *b.CreateFingerprint {
+					return CreatedBot{Replayed: true, BotID: prev.ID, Name: prev.name}, nil
+				}
+				return CreatedBot{}, &RequestIDReused{BotID: prev.ID}
+			}
+		}
+	}
+	name, err := b.PickName(func(n string) bool {
+		for _, x := range f.bots {
+			if x.name == n {
+				return true
+			}
+		}
+		return false
+	})
+	if err != nil {
+		return CreatedBot{}, err
+	}
+	f.bots = append(f.bots, namedBot{b, name})
+	return CreatedBot{BotID: b.ID, Name: name}, nil
+}
+
+type namedBot struct {
+	NewBotCfg
+	name string
 }
 
 type fakeViews struct{}
@@ -407,3 +449,47 @@ func (f *fakeDelete) RevokeBotShare(_ context.Context, id string) error {
 	return f.shareErr
 }
 func (f *fakeDelete) RevokeProjectShares(context.Context, string) error { return f.shareErr }
+
+type fakeCreation struct {
+	openAIOK   bool
+	disabled   map[string]bool
+	identities map[string]string
+	reserved   []string
+	finished   []bool
+	admitted   bool
+	released   int
+}
+
+func (f *fakeCreation) OpenAIConfigured(context.Context) (string, bool) {
+	return "openai.enabled = false", f.openAIOK
+}
+
+func (f *fakeCreation) KindDisabled(_ context.Context, host, kind string) bool {
+	return f.disabled[host+"/"+kind]
+}
+
+func (f *fakeCreation) IdentityKind(_ context.Context, _ string, name string) (string, bool) {
+	k, ok := f.identities[name]
+	return k, ok
+}
+
+func (f *fakeCreation) HostKnown(_ context.Context, host string) bool { return host == "known" }
+
+func (f *fakeCreation) LatestOpus(context.Context, *string) string { return "claude-opus-5-5" }
+
+func (f *fakeCreation) ReserveShareBot(_ context.Context, _, botID, profile string, folder ShareFolder, replay bool) (ShareWorkspace, error) {
+	f.reserved = append(f.reserved, profile+":"+folder.Kind+":"+folder.Name+folder.Path)
+	return ShareWorkspace{Workspace: "ws-" + botID}, nil
+}
+
+func (f *fakeCreation) FinishShareBot(_ context.Context, _, _ string, _ ShareWorkspace, created bool) {
+	f.finished = append(f.finished, created)
+}
+
+func (f *fakeCreation) KeepNewRemoteShare(context.Context, string) {}
+
+func (f *fakeCreation) AdmitIdentity(string, string, *string) (func(), bool) {
+	return func() { f.released++ }, f.admitted
+}
+
+func (f *fakeCreation) RequestIDInConfig(context.Context, string) bool { return false }
