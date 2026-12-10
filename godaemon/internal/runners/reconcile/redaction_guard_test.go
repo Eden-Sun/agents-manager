@@ -47,6 +47,7 @@ func TestEveryExportedTypeKeepsTheSentinelOutOfEverySurface(t *testing.T) {
 		redactguard.Exempt[RunnerDeps]("RunnerDeps", deps),
 		redactguard.Exempt[Scope]("Scope", display),
 		redactguard.Exempt[Skip]("Skip", "closed enum with a count; no input text"),
+		redactguard.Exempt[Side]("Side", runner),
 		redactguard.Exempt[Skipped]("Skipped", display),
 		redactguard.Exempt[StartupRecovery]("StartupRecovery", iface),
 		redactguard.Exempt[SupervisorLock]("SupervisorLock", iface),
