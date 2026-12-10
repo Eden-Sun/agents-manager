@@ -2482,3 +2482,4 @@ redactguard：含檔案內容或檔名的型別（`RFSFrame`、`PrivateFile`、`
 - `[quota.claude]` 的 `no_five_hour`、`plan_label` 由 `config.QuotaCfg` 解析，`Reader.QuotaFresh` 熱重載（對應 Rust `quota_fresh`）。
 - 規則存在 `quota.Store` 上（Rust 是行程全域）：`SetClaudeQuotaRules`、`NoFiveHour`、`IgnoresHit`、`ClaudePlanOverride`、`SweepNoFiveHour`。`setInner`、`LoadCache`、`SeedLimitHit`、`RestoreLimitHit` 套用的位置與 Rust 相同；`setInner` 也照 Rust 沿用上一份的 `plan`。
 - `runners/quota.SyncNoFiveHour` 對應 `sync_no_five_hour`（啟動步驟 50 與 claude poller 每輪）；`PickLimitHit` 多一個 `ignores` 參數對應 `ignores_hit`。
+- `internal/hostevents` 對應 `state::emit_host_changed`／`emit_daemon_status`／`hosts_json`：在 `RunIfCurrent` 閘內依序推 `host_changed`、`daemon_status`、該主機每顆 live bot 的 `bot_status`；舊 fence 什麼都不推。`tools_json`（agy `quota_error`）、`identities_json`（`login_needed`）、`baseline`、`claude_login_expires_at` 是可選的注入函式，來源還沒移植時就照 Rust「沒有記錄」的樣子輸出。`tools.Cache.Snapshot` 是唯讀複本。

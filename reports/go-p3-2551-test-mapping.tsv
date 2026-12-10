@@ -10,3 +10,9 @@ crates/am-base/src/quota.rs	(set_inner 的 statusline guard 用 strip 過的上�
 crates/am-config/src/lib.rs	quota_claude_no_five_hour_is_a_known_key	internal/config/quota_test.go:TestQuotaClaudeSectionParsesLikeRust	
 crates/am-config/src/lib.rs	(quota_fresh 熱重載)	internal/config/quota_test.go:TestQuotaFreshHotReloadsAndReturnsACopy	Rust 無專屬測試
 daemon/src/runners/quota_claude.rs	(sync_no_five_hour)	internal/runners/quota/claude_rules_test.go:TestSyncNoFiveHourSweepsOnlyWhenTheRulesChanged	Rust 無專屬測試
+daemon/src/state.rs	(emit_host_changed：payload 欄位、fence 閘內推 host_changed→daemon_status→live bots 的 bot_status)	internal/hostevents/hostevents_test.go:TestHostChangedCarriesTheRustSnapshotThenDaemonStatusThenEveryLiveBot	Rust 無專屬測試；shell_identities 照 serde IdentityCfg 形狀（host 未設省略、env/args 不為 null）
+daemon/src/state.rs	(emit_host_changed：沒偵測過工具時不帶 tools 段；baseline／claude_login_expires_at 有才帶)	internal/hostevents/hostevents_test.go:TestAnUndetectedHostOmitsToolsAndOptionalSectionsAppearOnlyWhenPresent	Rust 無專屬測試
+daemon/src/state.rs	(emit_host_changed：tools_json／identities_json 裝飾)	internal/hostevents/hostevents_test.go:TestDecoratorsReplaceThePlainToolsAndIdentities	quota_agy::tools_json、login_prompt::identities_json 本體在 B 組／#2530
+daemon/src/state.rs	(emit_host_changed：舊 fence 一律不推)	internal/hostevents/hostevents_test.go:TestASupersededFenceEmitsNothing	Rust 無專屬測試
+crates/am-base/src/db.rs	(live_bots_on_host SQL)	internal/hostevents/hostevents_test.go:TestLiveBotsSQLMatchesRustVerbatim	SQL 逐字守門（Go 只取 b.id）
+crates/am-base/src/tools.rs	(tools 快取的唯讀快照)	internal/tools/snapshot_test.go:TestSnapshotHandsOutACopyOfTheCachedHost	tools.Cache.Snapshot 匯出；Rust 直接鎖 app.tools
