@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"slices"
 	"sync"
 	"time"
 
@@ -350,4 +351,35 @@ func cachedPath(c *Cache, host, kind string) string {
 		return *p
 	}
 	return ""
+}
+
+func (c *Cache) ShellIdentities(host string) ([]Identity, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	ht, ok := c.hosts[host]
+	if !ok {
+		return nil, false
+	}
+	return slices.Clone(ht.ShellIdentities), true
+}
+
+func (c *Cache) HerdrCLI(host string) *string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if ht, ok := c.hosts[host]; ok {
+		return ht.HerdrCLI
+	}
+	return nil
+}
+
+func (c *Cache) SetHerdrCLI(host string, cli *string, current func() bool) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if !current() {
+		return false
+	}
+	if ht, ok := c.hosts[host]; ok {
+		ht.HerdrCLI = cli
+	}
+	return true
 }
