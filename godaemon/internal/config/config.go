@@ -35,6 +35,13 @@ type Config struct {
 	Updates       UpdatesCfg       `toml:"updates"`
 	Build         BuildCfg         `toml:"build"`
 	Projects      []ProjectCfg     `toml:"projects,omitempty"`
+
+	Supervisor         SupervisorCfg         `toml:"supervisor"`
+	Panes              PanesCfg              `toml:"panes"`
+	ChangelogTranslate ChangelogTranslateCfg `toml:"changelog_translate"`
+	Ledger             LedgerCfg             `toml:"ledger"`
+	Share              ShareCfg              `toml:"share"`
+	Preview            PreviewCfg            `toml:"preview"`
 }
 
 type BuildCfg struct {
@@ -223,8 +230,11 @@ func (j JudgeCfg) ToPort() ports.JudgeConfig {
 
 func DefaultConfig() Config {
 	return Config{
-		ClaudeAPI: defaultClaudeAPICfg(),
-		OpenAIAPI: defaultOpenAICfg(),
+		Supervisor:         DefaultSupervisorCfg(),
+		Panes:              DefaultPanesCfg(),
+		ChangelogTranslate: DefaultChangelogTranslateCfg(),
+		ClaudeAPI:          defaultClaudeAPICfg(),
+		OpenAIAPI:          defaultOpenAICfg(),
 		Server: ServerCfg{
 			Listen:       defaultListen,
 			HerdrSession: defaultHerdrSession,
@@ -271,6 +281,9 @@ func Parse(raw []byte) (Config, error) {
 }
 
 func decode(raw []byte) (Config, error) {
+	if err := checkUnsigned(raw); err != nil {
+		return Config{}, err
+	}
 	cfg := DefaultConfig()
 	if _, err := toml.Decode(string(raw), &cfg); err != nil {
 		return Config{}, err
@@ -294,6 +307,7 @@ func decode(raw []byte) (Config, error) {
 	if err := rejectNegativeAPIBot(raw); err != nil {
 		return Config{}, err
 	}
+	cfg.Supervisor.clamp()
 	for _, id := range required.Identities {
 		if id.Name == nil {
 			return Config{}, errors.New("missing field `name`")
