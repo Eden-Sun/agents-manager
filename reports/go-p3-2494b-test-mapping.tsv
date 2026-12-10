@@ -4,3 +4,5 @@ rust_file	rust_test	go_test
 (Go 新增)	-	TestTunnelGenerationFollowsReconnectsAndIsUnknownWhileDown
 (Go 新增)	-	TestTunnelOpenRefusesUnknownDisconnectedAndLocalHosts
 (Go 新增)	-	TestTunnelCloseOnAnUnknownOrMasterlessHostIsANoop
+(Go 新增)	-	TestAssembledPreviewProxyReachesTheUpstreamThroughTheSSHForwardAndDropsTheOldOneAfterAReconnect
+(Go 新增)	-	TestAssembleFailsClosedWithoutHosts

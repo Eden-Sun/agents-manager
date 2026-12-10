@@ -36,6 +36,26 @@ esac
 case "$*" in
   *"-O "*)
     if [ -n "$AM_MGR_SSH_LOG" ]; then echo "$*" >> "$AM_MGR_SSH_LOG"; fi
+    if [ -n "$AM_MGR_FWD_DIR" ]; then
+      key=$(printf '%s' "$fwd" | tr ':' '_')
+      case "$*" in
+        *"-O forward "*)
+          AM_MGR_HELPER=forward AM_MGR_FWD="$fwd" AM_MGR_READY="$AM_MGR_FWD_DIR/$key.ready" "$AM_MGR_TEST_BIN" -test.run='^TestMgrHelperForward$' </dev/null >/dev/null 2>&1 &
+          echo $! > "$AM_MGR_FWD_DIR/$key.pid"
+          i=0
+          while [ ! -e "$AM_MGR_FWD_DIR/$key.ready" ]; do
+            i=$((i+1)); if [ $i -gt 200 ]; then exit 255; fi
+            sleep 0.05
+          done ;;
+        *"-O cancel "*)
+          if [ -f "$AM_MGR_FWD_DIR/$key.pid" ]; then kill "$(cat "$AM_MGR_FWD_DIR/$key.pid")"; fi
+          rm -f "$AM_MGR_FWD_DIR/$key.pid" "$AM_MGR_FWD_DIR/$key.ready" ;;
+        *"-O exit "*)
+          for f in "$AM_MGR_FWD_DIR"/*.pid; do
+            if [ -f "$f" ]; then kill "$(cat "$f")"; rm -f "$f"; fi
+          done ;;
+      esac
+    fi
     exit 0 ;;
   *"/bin/sh -s"*)
     cat >/dev/null
