@@ -8,6 +8,7 @@ import (
 )
 
 func TestFirstUpgradePreservesCustomBotPersonaAndEmbeddedBaseline(t *testing.T) {
+	t.Parallel()
 	s := shadowStore(t, "")
 	ctx := context.Background()
 	mustGet(t, ctx, s)

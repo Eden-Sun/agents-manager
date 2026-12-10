@@ -262,8 +262,10 @@ func (s *Service) CloseTurn(ctx context.Context, bot ports.BotID, run ports.RunI
 	return s.close(context.WithoutCancel(ctx), bot, pending{runID: run, turnID: turn, note: note})
 }
 
+const inFlightOfRunSQL = "SELECT t.id, c.bot_id FROM turns t JOIN conversations c ON c.id=t.conversation_id WHERE t.run_id=? AND t.status='in_flight'"
+
 func (s *Service) inFlightOfRun(ctx context.Context, run ports.RunID) (turn, bot string, found bool, err error) {
-	found, err = s.queryRow(ctx, "SELECT t.id, c.bot_id FROM turns t JOIN conversations c ON c.id=t.conversation_id WHERE t.run_id=? AND t.status='in_flight'", []any{run}, &turn, &bot)
+	found, err = s.queryRow(ctx, inFlightOfRunSQL, []any{run}, &turn, &bot)
 	return turn, bot, found, err
 }
 

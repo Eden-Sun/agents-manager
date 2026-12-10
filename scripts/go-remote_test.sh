@@ -1,0 +1,125 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+ROOT="$(pwd)"
+tmp="$(mktemp -d "${TMPDIR:-/tmp}/am-go-remote.XXXXXX")"
+trap '/bin/rm -rf "$tmp"' EXIT
+fail=0
+unset -f ssh 2>/dev/null || true
+bad() { printf 'FAIL: %s\n' "$*" >&2; fail=1; }
+
+mkdir -p "$tmp/fake" "$tmp/remote" "$tmp/home"
+cat >"$tmp/fake/ssh" <<EOF
+#!/usr/bin/env bash
+printf '%s\n' "\$*" >> "$tmp/ssh.log"
+[ -z "\${FAKE_SSH_FAIL:-}" ] || { echo "ssh: connect to host: Connection timed out" >&2; exit 255; }
+while [ "\$#" -gt 0 ]; do
+    case "\$1" in
+        -o) shift 2 ;;
+        *) break ;;
+    esac
+done
+shift
+cd "$tmp/remote"
+exec env HOME="$tmp/remote" bash -c "\$*"
+EOF
+chmod +x "$tmp/fake/ssh"
+sysbin="$(dirname "$(command -v tar)")"
+
+repo="$tmp/repo"
+mkdir -p "$repo/scripts" "$repo/godaemon/assets" "$repo/docs"
+cp scripts/go-remote.sh scripts/check.sh "$repo/scripts/"
+(
+    cd "$repo"
+    git init -q
+    git config user.email t@example.invalid
+    git config user.name t
+    printf 'ignored.txt\n' >.gitignore
+    printf 'package x\n' >godaemon/x.go
+    printf 'tracked\n' >godaemon/tracked.txt
+    printf 'gone\n' >godaemon/gone.txt
+    printf 'png\n' >godaemon/assets/logo.png
+    printf 'png\n' >docs/shot.png
+    git add -A
+    git commit -qm init
+    printf 'dirty\n' >godaemon/tracked.txt
+    rm godaemon/gone.txt
+    printf 'new\n' >godaemon/untracked.txt
+    printf 'secret\n' >ignored.txt
+)
+
+gr() {
+    rc=0
+    (cd "$repo" && env -u AGM_GO_REMOTE_SSH_OPTS PATH="$tmp/fake:${AM_CANARY_DIR:+$AM_CANARY_DIR:}$sysbin:/usr/bin:/bin" HOME="$tmp/home" AM_AGENT_NAME="t/x" AGM_GO_REMOTE_ENV="$tmp/none.env" AGM_GO_REMOTE=u@h "$@") >"$tmp/out" 2>"$tmp/err" || rc=$?
+}
+
+mkdir -p "$tmp/remote/agm-ci/stale" "$tmp/remote/agm-ci/fresh"
+touch -d '2 days ago' "$tmp/remote/agm-ci/stale"
+gr bash scripts/go-remote.sh sh -c 'pwd; cat tracked.txt; echo to-stderr >&2; exit 7'
+[ "$rc" = 7 ] || bad "遠端指令的結束碼要原樣帶回，want 7 got $rc"
+grep -q 'agm-ci/t_x-[0-9a-f]\{12\}/godaemon$' "$tmp/out" || bad "要在遠端 agm-ci/<agent>-<雜湊>/godaemon 下執行：$(cat "$tmp/out")"
+grep -qx dirty "$tmp/out" || bad "要送工作樹的未提交改動，不是 HEAD"
+grep -qx to-stderr "$tmp/err" || bad "stderr 要原樣帶回"
+d="$(ls -d "$tmp"/remote/agm-ci/t_x-*)"
+[ -f "$d/godaemon/untracked.txt" ] || bad "未追蹤未忽略的檔要送"
+[ -f "$d/godaemon/assets/logo.png" ] || bad "godaemon/ 內的媒體檔要送"
+[ ! -e "$d/ignored.txt" ] || bad "被忽略的檔不送"
+[ ! -e "$d/godaemon/gone.txt" ] || bad "已刪除的追蹤檔不送"
+[ ! -e "$d/docs/shot.png" ] || bad "godaemon/ 以外的媒體檔不送"
+[ ! -e "$tmp/remote/agm-ci/stale" ] || bad "超過 24 小時的 agm-ci 目錄要清掉"
+[ -d "$tmp/remote/agm-ci/fresh" ] || bad "24 小時內的別人目錄不可清"
+grep -q -- '-o BatchMode=yes -o ConnectTimeout=10' "$tmp/ssh.log" || bad "ssh 要帶 BatchMode 與 ConnectTimeout 10"
+
+touch "$d/marker"
+gr bash scripts/go-remote.sh --no-sync sh -c 'ls ../marker'
+[ "$rc" = 0 ] || bad "--no-sync 要沿用上次同步的目錄，rc=$rc $(cat "$tmp/err")"
+gr bash scripts/go-remote.sh sh -c 'test ! -e ../marker'
+[ "$rc" = 0 ] || bad "同步前要先清掉舊目錄"
+[ "$(ls -d "$tmp"/remote/agm-ci/t_x-* | wc -l)" = 1 ] || bad "同一棵工作樹要固定一個目錄"
+
+gr env FAKE_SSH_FAIL=1 bash scripts/go-remote.sh go version
+[ "$rc" = 75 ] || bad "連不上要 exit 75，got $rc"
+grep -q '連不上' "$tmp/err" || bad "連不上要說明原因"
+
+gr env AGM_GO_REMOTE= bash scripts/go-remote.sh go version
+[ "$rc" = 3 ] || bad "沒設定 AGM_GO_REMOTE 要 exit 3，got $rc"
+
+printf "AGM_GO_REMOTE=cfg@host\nAGM_GO_REMOTE_SSH_OPTS='-o ControlPath=/x/cm'\n" >"$tmp/cfg.env"
+: >"$tmp/ssh.log"
+gr env AGM_GO_REMOTE= AGM_GO_REMOTE_ENV="$tmp/cfg.env" bash scripts/go-remote.sh --probe
+[ "$rc" = 0 ] || bad "設定檔裡的 AGM_GO_REMOTE 要生效，rc=$rc"
+grep -q -- '-o ControlPath=/x/cm cfg@host' "$tmp/ssh.log" || bad "設定檔裡的 ssh 參數與主機要帶上：$(cat "$tmp/ssh.log")"
+
+mkdir -p "$tmp/remote/.local/go/bin"
+for t in go staticcheck exhaustive; do
+    printf '#!/bin/sh\necho "remote %s $*" >> "%s/calls.log"\n' "$t" "$tmp" >"$tmp/remote/.local/go/bin/$t"
+    chmod +x "$tmp/remote/.local/go/bin/$t"
+done
+for t in go gofmt; do
+    printf '#!/bin/sh\necho "local %s $*" >> "%s/calls.log"\n' "$t" "$tmp" >"$tmp/fake/$t"
+    chmod +x "$tmp/fake/$t"
+done
+gr env CHECK_MAX_LOAD=0 CHECK_LOAD_TIMEOUT=1 bash scripts/check.sh go
+[ "$rc" = 0 ] || { bad "遠端可用時 check.sh go 要成功，rc=$rc"; cat "$tmp/out" "$tmp/err" >&2; }
+grep -q '走遠端建置機' "$tmp/out" || bad "走遠端要印一行說明"
+grep -q '不等本機負載' "$tmp/out" || bad "走遠端時不跑本機負載閘"
+grep -qx 'local gofmt -l .' "$tmp/calls.log" || bad "gofmt 留在本機"
+for want in 'remote go vet ./...' 'remote staticcheck ./...' 'remote exhaustive ./...' 'remote go build ./...' 'remote go test -race -count=1 ./...' 'remote go install honnef.co/go/tools/cmd/staticcheck@v0.8.2' 'remote go install github.com/nishanths/exhaustive/cmd/exhaustive@v0.18.0'; do
+    grep -qxF "$want" "$tmp/calls.log" || bad "遠端要跑：$want"
+done
+[ "$(grep -c '^remote go build' "$tmp/calls.log")" = 3 ] || bad "三平台 build 都要走遠端"
+if grep -q '^local go \(vet\|build\|test\)' "$tmp/calls.log"; then bad "走遠端時本機不應再跑 vet／build／test"; fi
+
+rm -f "$tmp/calls.log"
+for t in staticcheck exhaustive; do
+    printf '#!/bin/sh\necho "local %s $*" >> "%s/calls.log"\n' "$t" "$tmp" >"$tmp/fake/$t"
+    chmod +x "$tmp/fake/$t"
+done
+gr env FAKE_SSH_FAIL=1 bash scripts/check.sh go
+[ "$rc" = 0 ] || { bad "連不上時要退回本機並成功，rc=$rc"; cat "$tmp/out" "$tmp/err" >&2; }
+grep -q '退回本機' "$tmp/out" || bad "連不上要印一行退回本機的說明"
+grep -qx 'local go test -race -count=1 ./...' "$tmp/calls.log" || bad "退回本機要在本機跑 go test"
+if grep -q '^remote' "$tmp/calls.log"; then bad "連不上時不應碰遠端"; fi
+
+if [ "$fail" = 0 ]; then echo "go-remote_test: ok"; fi
+exit "$fail"

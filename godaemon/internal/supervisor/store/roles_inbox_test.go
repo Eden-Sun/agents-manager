@@ -6,6 +6,7 @@ import (
 )
 
 func TestRoleInboxSQLMatchesTheRustFilesVerbatim(t *testing.T) {
+	t.Parallel()
 	roles := readRust(t, "../../../../crates/am-supervisor/src/supervisor/roles.rs")
 	storeRS := readRust(t, "../../../../crates/am-supervisor/src/supervisor/store.rs")
 	for name, frag := range map[string]string{

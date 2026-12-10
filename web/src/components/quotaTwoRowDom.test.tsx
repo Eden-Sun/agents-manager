@@ -53,6 +53,22 @@ it('Claude：沒有 5h 讀數時只畫 7d 單條', async () => {
   assert.deepEqual(names(cell, '.quota-window-name'), ['7d'])
 })
 
+it('Claude：方案名不畫在晶片上，點開才看到；Ultra 沒有 5h 只畫 7d、不畫 0%', async () => {
+  const cell = await mountKind('claude', { five_hour: null, seven_day: win(40, 50), fable: null, plan: 'Ultra' })
+  assert.ok(!cell.textContent?.includes('Ultra'), cell.textContent ?? '')
+  assert.deepEqual(names(cell, '.quota-window-name'), ['7d'])
+  assert.ok(!cell.textContent?.includes('0%'), cell.textContent ?? '')
+  await click(cell.querySelector('.quota-bars-open')!)
+  const pop = document.querySelector<HTMLElement>('.quota-pop')!
+  assert.equal(pop.querySelector('.quota-plan')?.textContent, 'Ultra')
+})
+
+it('Claude：沒有方案時點開也不畫方案', async () => {
+  const cell = await mountKind('claude', { five_hour: win(60, 2), seven_day: win(40, 50), fable: null })
+  await click(cell.querySelector('.quota-bars-open')!)
+  assert.equal(document.querySelector('.quota-pop .quota-plan'), null)
+})
+
 it('Claude popover：5h、7d、Fable 各自一列，沒有雙膠囊列', async () => {
   const cell = await mountKind('claude', { five_hour: win(60, 2), seven_day: win(40, 50), fable: win(80, 60) })
   await click(cell.querySelector('.quota-bars-open')!)

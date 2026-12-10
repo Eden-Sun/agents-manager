@@ -210,14 +210,17 @@ func TestOwnedArraysEditInPlaceAndUnownedTextSurvives(t *testing.T) {
 	}
 }
 
-func TestReorderedArrayOfTablesIsRefused(t *testing.T) {
-	path := scratch(t, "[[hosts]]\nname = 'a'\nssh = 'x'\n[[hosts]]\nname = 'b'\nssh = 'y'\n")
-	err := openStore(t, path).Update(context.Background(), func(c *config.Config) error {
+func TestReorderedArrayOfTablesMovesTheBlocksWithTheirComments(t *testing.T) {
+	path := scratch(t, "[[hosts]]\nname = 'a'\nssh = 'x' # a\nherdr_session = 's'\nremote_path = ''\n\n# b\n[[hosts]]\nname = 'b'\nssh = 'y'\nherdr_session = 's'\nremote_path = ''\n")
+	if err := openStore(t, path).Update(context.Background(), func(c *config.Config) error {
 		c.Hosts[0], c.Hosts[1] = c.Hosts[1], c.Hosts[0]
 		return nil
-	})
-	if !errors.Is(err, config.ErrUnportedRewrite) {
-		t.Fatalf("want refusal, got %v", err)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	want := "# b\n[[hosts]]\nname = 'b'\nssh = 'y'\nherdr_session = 's'\nremote_path = ''\n[[hosts]]\nname = 'a'\nssh = 'x' # a\nherdr_session = 's'\nremote_path = ''\n"
+	if got := string(mustRead(t, path)); !strings.HasPrefix(got, want) {
+		t.Fatalf("got:\n%s\nwant prefix:\n%s", got, want)
 	}
 }
 

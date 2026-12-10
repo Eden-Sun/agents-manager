@@ -106,15 +106,7 @@ export function ClaudeLoginAssist({ host, paneId }: { host: string; paneId: stri
         </div>
       ) : device ? (
         <>
-          {status?.url ? (
-            <a className="btn primary login-assist-open" href={status.url} target="_blank" rel="noopener noreferrer">
-              {t('打開登入網站')}
-            </a>
-          ) : (
-            <button type="button" className="btn primary login-assist-open" disabled>
-              {t('打開登入網站')}
-            </button>
-          )}
+          <LoginUrlActions url={status?.url ?? null} />
           <DeviceCode code={status?.device_code ?? null} />
           <div className="login-assist-hint" role="status">
             {loginHint(phase, code)}
@@ -122,15 +114,7 @@ export function ClaudeLoginAssist({ host, paneId }: { host: string; paneId: stri
         </>
       ) : (
         <>
-          {status?.url ? (
-            <a className="btn primary login-assist-open" href={status.url} target="_blank" rel="noopener noreferrer">
-              {t('打開登入網站')}
-            </a>
-          ) : (
-            <button type="button" className="btn primary login-assist-open" disabled>
-              {t('打開登入網站')}
-            </button>
-          )}
+          <LoginUrlActions url={status?.url ?? null} />
           <form
             className="login-assist-form"
             onSubmit={(e) => {
@@ -169,6 +153,46 @@ function dropShellKeyboard() {
   if (typeof window === 'undefined' || !window.matchMedia?.('(pointer: coarse)').matches) return
   const el = document.activeElement
   if (el instanceof HTMLElement && el.closest('.shell-pane')) el.blur()
+}
+
+function LoginUrlActions({ url }: { url: string | null }) {
+  const t = useT()
+  const [copied, setCopied] = useState<{ url: string; state: 'ok' | 'fail' } | null>(null)
+  const copyState = url && copied?.url === url ? copied.state : 'idle'
+
+  useEffect(() => {
+    if (copyState !== 'ok') return
+    const timer = setTimeout(() => setCopied(null), 2000)
+    return () => clearTimeout(timer)
+  }, [copyState, url])
+
+  return (
+    <div className="login-assist-url-actions">
+      {url ? (
+        <a className="btn primary login-assist-open" href={url} target="_blank" rel="noopener noreferrer">
+          {t('打開登入網站')}
+        </a>
+      ) : (
+        <button type="button" className="btn primary login-assist-open" disabled>
+          {t('打開登入網站')}
+        </button>
+      )}
+      <button
+        type="button"
+        className="btn login-assist-copy-url"
+        disabled={!url}
+        onClick={() => {
+          if (!url) return
+          void copyText(url).then(
+            (ok) => setCopied({ url, state: ok ? 'ok' : 'fail' }),
+            () => setCopied({ url, state: 'fail' }),
+          )
+        }}
+      >
+        {copyState === 'ok' ? t('已複製') : copyState === 'fail' ? t('複製失敗') : t('複製網址')}
+      </button>
+    </div>
+  )
 }
 
 function DeviceCode({ code }: { code: string | null }) {

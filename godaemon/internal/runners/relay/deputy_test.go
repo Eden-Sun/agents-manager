@@ -76,6 +76,7 @@ func lcReason(err error) (any, any) {
 }
 
 func TestPatchEnforcesTheMinimumThreshold(t *testing.T) {
+	t.Parallel()
 	if d, err := ParsePatch(decode(t, "null")); err != nil || d != nil {
 		t.Fatalf("null = %v %v", d, err)
 	}
@@ -108,6 +109,7 @@ func TestPatchEnforcesTheMinimumThreshold(t *testing.T) {
 }
 
 func TestOnlyAdvisorsAndSpecialistsOfAnExpertProjectCanBeDeputy(t *testing.T) {
+	t.Parallel()
 	f := newDeputyFx(t)
 	cfg := func(id string) DeputyCfg { return DeputyCfg{BotID: id, AfterSec: 180} }
 	if err := f.deps.ValidateTarget(f.ctx, f.pid, true, cfg(f.deputy)); err != nil {
@@ -139,6 +141,7 @@ func TestOnlyAdvisorsAndSpecialistsOfAnExpertProjectCanBeDeputy(t *testing.T) {
 }
 
 func TestWaitingRequestsMoveToTheDeputyOnlyWhenTheManagerIsBusyAndTheDeputyIsFree(t *testing.T) {
+	t.Parallel()
 	f := newDeputyFx(t)
 	old := f.request(120*time.Second, "k-old")
 	young := f.request(5*time.Second, "k-young")
@@ -175,6 +178,7 @@ func TestWaitingRequestsMoveToTheDeputyOnlyWhenTheManagerIsBusyAndTheDeputyIsFre
 }
 
 func TestAMissingOrInvalidDeputyRedirectsNothing(t *testing.T) {
+	t.Parallel()
 	f := newDeputyFx(t)
 	id := f.request(600*time.Second, "k")
 	f.status(f.manager, "working")
@@ -191,6 +195,7 @@ func TestAMissingOrInvalidDeputyRedirectsNothing(t *testing.T) {
 }
 
 func TestRedirectedRequestsMakeTheDeputyActingWithDispatchRightsButNotStopOrManager(t *testing.T) {
+	t.Parallel()
 	f := newDeputyFx(t)
 	id := f.request(600*time.Second, "k")
 	if f.deps.Acting(f.ctx, f.deputy) {
@@ -245,6 +250,7 @@ func mustConn(e *env) db.CoreConn {
 }
 
 func TestTheDigestListsWhoAskedAndWhatTheDeputyAnswered(t *testing.T) {
+	t.Parallel()
 	s := func(v string) *string { return &v }
 	text := ComposeDigest([]DigestRow{
 		{ID: "r1", From: s("asker"), Text: "請幫忙看一下", State: "notified", Reply: s("已看過，沒問題\n可以合併")},
@@ -265,6 +271,7 @@ func TestTheDigestListsWhoAskedAndWhatTheDeputyAnswered(t *testing.T) {
 }
 
 func TestDigestIsSentOnceTheManagerIsIdleAndNeverTwice(t *testing.T) {
+	t.Parallel()
 	f := newDeputyFx(t)
 	id := f.request(600*time.Second, "k")
 	f.status(f.manager, "working")
@@ -322,6 +329,7 @@ func (l *fakeLedger) DigestLines(_ context.Context, pid, dep string) ([]string, 
 }
 
 func TestRedirectAndDigestCarryTheLedgerAndALedgerFailureDoesNotBlock(t *testing.T) {
+	t.Parallel()
 	f := newDeputyFx(t)
 	led := &fakeLedger{lines: []string{"【副已完成且已回覆】", "- L1 x"}}
 	f.deps.Ledger = led
@@ -355,6 +363,7 @@ func TestRedirectAndDigestCarryTheLedgerAndALedgerFailureDoesNotBlock(t *testing
 }
 
 func TestDeputyWithoutTurnOpsQueuesNothingAndMarksNothing(t *testing.T) {
+	t.Parallel()
 	f := newDeputyFx(t)
 	f.deps.Turns = nil
 	id := f.request(600*time.Second, "k")
@@ -374,6 +383,7 @@ func TestDeputyWithoutTurnOpsQueuesNothingAndMarksNothing(t *testing.T) {
 }
 
 func TestDeputySQLMatchesTheRustFileVerbatim(t *testing.T) {
+	t.Parallel()
 	src, err := os.ReadFile("../../../../daemon/src/runners/relay_deputy.rs")
 	if err != nil {
 		t.Fatal(err)

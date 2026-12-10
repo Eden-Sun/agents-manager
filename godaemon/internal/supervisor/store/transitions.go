@@ -101,7 +101,7 @@ func (e *FollowupIDTaken) Error() string {
 	return fmt.Sprintf("client_request_id %s already belongs to another assignment (%s)", e.ClientRequestID, e.AssignmentID)
 }
 
-func decisionStatus(decision string) (string, bool) {
+func DecisionStatus(decision string) (string, bool) {
 	switch decision {
 	case "accept":
 		return "completed", true
@@ -159,25 +159,32 @@ func MarkDelivered(ctx context.Context, s *db.CoreStore, id, turnID, delivery st
 func MarkUndeliverable(ctx context.Context, s *db.CoreStore, id, why, eventKey string, payload map[string]any) (bool, error) {
 	var moved bool
 	err := s.Write(ctx, func(q db.CoreConn) error {
-		r, err := assignmentstate.SetStatusOn(ctx, q, id, assignmentstate.Queued, assignmentstate.Blocked, why)
-		if err != nil {
-			return err
-		}
-		if r.Outcome != assignmentstate.Applied {
-			return nil
-		}
-		moved = true
-		if _, err := q.ExecContext(ctx, markUndeliverableFields, why, db.Now(), id); err != nil {
-			return err
-		}
-		bot, err := targetBot(ctx, q, id)
-		if err != nil {
-			return err
-		}
-		_, _, err = supervisorinbox.PushInboxTx(ctx, q, eventKey, "assignment_undeliverable", &id, &bot, nil, payload)
+		var err error
+		moved, err = MarkUndeliverableOn(ctx, q, id, why, eventKey, payload)
 		return err
 	})
-	return moved, err
+	if err != nil {
+		return false, err
+	}
+	return moved, nil
+}
+
+func MarkUndeliverableOn(ctx context.Context, q db.CoreConn, id, why, eventKey string, payload map[string]any) (bool, error) {
+	r, err := assignmentstate.SetStatusOn(ctx, q, id, assignmentstate.Queued, assignmentstate.Blocked, why)
+	if err != nil || r.Outcome != assignmentstate.Applied {
+		return false, err
+	}
+	if _, err := q.ExecContext(ctx, markUndeliverableFields, why, db.Now(), id); err != nil {
+		return false, err
+	}
+	bot, err := targetBot(ctx, q, id)
+	if err != nil {
+		return false, err
+	}
+	if _, _, err := supervisorinbox.PushInboxTx(ctx, q, eventKey, "assignment_undeliverable", &id, &bot, nil, payload); err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
 func BlockStaleQueue(ctx context.Context, q db.CoreConn, id, why string) (bool, error) {
@@ -255,59 +262,76 @@ func withNotice(payload map[string]any) map[string]any {
 func ParkQuotaBlocked(ctx context.Context, s *db.CoreStore, id, resumeAt, why, eventKey string, payload map[string]any) (Settled, error) {
 	var out Settled
 	err := s.Write(ctx, func(q db.CoreConn) error {
-		stmt := strings.Replace(parkQuotaBlocked, "{from}", supervisorinbox.SQLList(assignmentstate.SourcesFor("quota_blocked")), 1)
-		n, err := execRows(ctx, q, stmt, resumeAt, why, db.Now(), id)
-		if err != nil || n == 0 {
-			return err
-		}
-		out.Moved = true
-		rows, err := q.QueryContext(ctx, selectTargetAndTurn, id)
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		if !rows.Next() {
-			return rows.Err()
-		}
-		var bot string
-		var turn *string
-		if err := rows.Scan(&bot, &turn); err != nil {
-			return err
-		}
-		_, inserted, err := supervisorinbox.PushInboxTx(ctx, q, eventKey, "assignment_quota_blocked", &id, &bot, turn, payload)
-		out.EventNew = inserted
+		var err error
+		out, err = ParkQuotaBlockedOn(ctx, q, id, resumeAt, why, eventKey, payload)
 		return err
 	})
-	return out, err
+	if err != nil {
+		return Settled{}, err
+	}
+	return out, nil
+}
+
+func ParkQuotaBlockedOn(ctx context.Context, q db.CoreConn, id, resumeAt, why, eventKey string, payload map[string]any) (Settled, error) {
+	stmt := strings.Replace(parkQuotaBlocked, "{from}", supervisorinbox.SQLList(assignmentstate.SourcesFor("quota_blocked")), 1)
+	n, err := execRows(ctx, q, stmt, resumeAt, why, db.Now(), id)
+	if err != nil || n == 0 {
+		return Settled{}, err
+	}
+	rows, err := q.QueryContext(ctx, selectTargetAndTurn, id)
+	if err != nil {
+		return Settled{}, err
+	}
+	defer rows.Close()
+	if !rows.Next() {
+		return Settled{}, rows.Err()
+	}
+	var bot string
+	var turn *string
+	if err := rows.Scan(&bot, &turn); err != nil {
+		return Settled{}, err
+	}
+	_, inserted, err := supervisorinbox.PushInboxTx(ctx, q, eventKey, "assignment_quota_blocked", &id, &bot, turn, payload)
+	if err != nil {
+		return Settled{}, err
+	}
+	return Settled{Moved: true, EventNew: inserted}, nil
 }
 
 func ResumeQuotaBlocked(ctx context.Context, s *db.CoreStore, id, eventKey string, payload map[string]any) (Settled, error) {
 	var out Settled
 	err := s.Write(ctx, func(q db.CoreConn) error {
-		r, err := assignmentstate.SetStatusOn(ctx, q, id, assignmentstate.QuotaBlocked, assignmentstate.Queued, "額度回來，重新排隊")
-		if err != nil {
-			return err
-		}
-		if r.Outcome != assignmentstate.Applied {
-			return nil
-		}
-		out.Moved = true
-		if _, err := q.ExecContext(ctx, resumeQuotaBlockedFields, db.Now(), id); err != nil {
-			return err
-		}
-		bot, err := targetBot(ctx, q, id)
-		if err != nil {
-			return err
-		}
-		_, inserted, err := supervisorinbox.PushInboxTx(ctx, q, eventKey, "assignment_quota_resumed", &id, &bot, nil, payload)
-		out.EventNew = inserted
+		var err error
+		out, err = ResumeQuotaBlockedOn(ctx, q, id, eventKey, payload)
 		return err
 	})
-	return out, err
+	if err != nil {
+		return Settled{}, err
+	}
+	return out, nil
+}
+
+func ResumeQuotaBlockedOn(ctx context.Context, q db.CoreConn, id, eventKey string, payload map[string]any) (Settled, error) {
+	r, err := assignmentstate.SetStatusOn(ctx, q, id, assignmentstate.QuotaBlocked, assignmentstate.Queued, "額度回來，重新排隊")
+	if err != nil || r.Outcome != assignmentstate.Applied {
+		return Settled{}, err
+	}
+	if _, err := q.ExecContext(ctx, resumeQuotaBlockedFields, db.Now(), id); err != nil {
+		return Settled{}, err
+	}
+	bot, err := targetBot(ctx, q, id)
+	if err != nil {
+		return Settled{}, err
+	}
+	_, inserted, err := supervisorinbox.PushInboxTx(ctx, q, eventKey, "assignment_quota_resumed", &id, &bot, nil, payload)
+	if err != nil {
+		return Settled{}, err
+	}
+	return Settled{Moved: true, EventNew: inserted}, nil
 }
 
 func Review(ctx context.Context, s *db.CoreStore, id, decision, actor, source string, reason, evidence, followupID *string) (*supervisorinbox.Assignment, error) {
-	to, ok := decisionStatus(decision)
+	to, ok := DecisionStatus(decision)
 	if !ok {
 		return nil, nil
 	}
@@ -340,7 +364,7 @@ func Review(ctx context.Context, s *db.CoreStore, id, decision, actor, source st
 }
 
 func ReviewWithFollowup(ctx context.Context, s *db.CoreStore, id, expectStatus, decision, actor, source string, reason, evidence *string, followup *FollowupSpec) (*Decided, error) {
-	to, ok := decisionStatus(decision)
+	to, ok := DecisionStatus(decision)
 	if !ok {
 		return nil, nil
 	}

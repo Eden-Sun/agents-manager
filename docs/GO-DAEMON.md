@@ -778,6 +778,28 @@ Go 現況：`Host.RecordStatus` 只接線；`cache_clock` 的 agy 記錄與 `sta
 
 延後的 Rust 測試（需要尚未移植的模組）：經 `hookrecv::process` 的端到端路徑（P3-2o；本單以 `SettleInterruptEchoLocked` 驗同一判斷）、額度記錄斷言（P3-2o）、`prompt` 路徑（`a_direct_prompt_at_its_insert_state_can_be_interrupted`、`a_lost_interrupt_write_does_not_wedge_the_next_prompt`、`a_tall_draft_is_a_busy_box_with_actions_not_an_unreadable_one`，P3-2l）、child 重啟六條（P3-2m）、`a_stop_left_in_stopping_is_settled_by_the_reconcile_after_a_restart` 與重啟後 `rearm_progress` 的串接（P3-2p）。
 
+## P3 啟動、重啟與等啟動的送出（P3-2m，`internal/lifecycle/start`）
+
+| Rust（`am-lifecycle`） | Go | 備註 |
+| --- | --- | --- |
+| `start.rs`：純參數（`resume_args_by_kind`、`fork_args_by_kind`、grok `--resume=-1` 判定、`claude_fresh_session_id`、`apply_agy_send_now`、`add_dir_args`…）、角色段落、遠端 stage 腳本 | `args.go`、`roles.go`、`stage.go`（腳本由 `//go:embed` 帶入，守門測試逐字比對 Rust 字面值） | |
+| `start.rs`：`context_lost`、`retire_context_lost`、`pending_fork`、`unsettled_fork`、`is_first_contact`、`fork_identity_note`、`native_resume_plan`、`stage_cross_identity_transcript*` | `Service.ContextLost`、`RetireContextLost`、`PendingFork`、`NativeResumePlan`、`IdentityConfigDir` | |
+| `start.rs`：`start_bot*`、`start_load_bot`、`start_session`、`start_insert_run`、`start_connect`、`start_fork_and_resume`、`start_pane_and_launch`、`reattach_taken_agent`、`start_finish`、`acquire_run_pane`、`close_pane_and_tab`、`close_tab_if_empty`、`StartPaneGuard` | `Service.StartBot`、`StartBotWith`、`StartBotLockedWith`、`ClosePaneAndTab`、`CloseTabIfEmpty`（其餘為套件內函式） | `agent.start` 重試 10 次、間隔 300+200·n ms，走 `ports.Clock` |
+| `start_send.rs`：`Starting`、`note_run_gone`、`withdraw_waiting_tx`、`withdraw_turn*`、`withdrawn_note`、`flush_if_running`、`flush_once_running` | `InProgress`、`NoteRunGone`、`WithdrawWaitingTx`、`WithdrawTurn`、`WithdrawTurnBySender`、`WithdrawnNote`、`FlushIfRunning`、`FlushOnceRunning` | |
+
+SQL 逐字取自 Rust（`sql.go`），`rustsource_test.go` 以字面路徑讀 `start.rs`、`start_send.rs`、`am-base/src/db.rs` 比對。
+
+組裝端要提供（`start.Deps`，任一為 nil 時 `New` 拒絕）：
+
+- `Events`（`message_added`、`turn`、通用事件；Go 尚無通用 emit 介面）、`Status`、`Queue`、`Settle`（`*runstate.Settler`）、`Messages`（`*messages.Service`）。
+- `Forks`：config 的 `fork_from`。`Naming`：config 的 `agent_name`（label slug＋id 尾 6 碼，Go 尚未移植）。
+- `Hosts`：fence、`IsCurrent`、`Home`、`target_epoch`（Go 尚未移植）、`RunIfCurrent`、本機／遠端 stdout、`ExecIfCurrent`。`Routes`：bot 的 herdr session、對應的 `HerdrClient`（`*herdr.Client` 直接滿足）、連線狀態、`watch_pane_on_session`。
+- `Identities`：身份查詢、偵測、登入快取與重驗、`ensure_claude_onboarded`（Go 尚未移植）。`Preflight`：kind 安裝檢查、claude hook 預檢、pretrust、移交拒絕、`expert_host_gate`、`launch_rev`（後兩者 Go 尚未移植）。
+- `Launcher`：`start_environment`＋`start_persona`＋`start_launch_args` 前段（pane env、受限 cage、agent md、persona 檔／codex profile、herdr skill、model／overlay、`policy_rev`）整段，回 `LaunchPlan`。這些地基（`runtime_overlay`、`restricted`、`pane_env`、`injected_args`、`install_shim`）Go 尚未移植。`daemon_url_injected`、codex `instant_interrupt`、agy send-now 與 CLI 版本紀錄由本套件做。
+- `Flags`（`[codex] instant_interrupt`、`[agy] send_now_steer`、`[claude] exclude_dynamic_system_prompt`）、`Transcripts`（本機 `transcript_stage`、`rewind::anchor`，Go 尚未移植）、`Nudges`（2l `prompt.Nudger` 的 `PriorRunEndedBusy`／`BusyBeforeRestart`／`Arm`）、`Effects`（2l `prompt.ResumeMenu.AfterStart`、`prompt.Slash.ApplyGrokStartupEffort`、codex 開機版本讀取與 notice 擷取、shim PATH 行、agy 對話複製）、`API`（api bot 原生啟動）。
+
+延後的 Rust 測試：persona／`AM_PERSONA_FILE`（屬 `Launcher`）、撞名接回後經 queue flush 與 `hookrecv` 收尾的兩條、`settle_once` 收斂（屬 `runstate.Settler`）；tab 的停止與搬移各條屬 `lifecycle/stop`。
+
 ## 行程樹與記憶體探測（`internal/memproc`，P3-1f）
 
 - 主機行程探測一律經 `ports.HostRuntime`（取 fence）與 `ports.HostExecPort`（執行）；套件本身不 `exec`，平台無關，三平台都能編。
@@ -1628,9 +1650,9 @@ shortcut: settle、park、resume、review、followup 等整句 UPDATE 與 CAS �
 `Host` 介面（`ClientFor`、`Evidence`、`BoxEmpty`、`HasHookActivity`、`IsScreenBusy`、`EmitTurn`、`ArmStall`、`ArmProgress`）把 delivery 段二（`evidence`、`read_composer`、`typed_tail`）與 poller 的 `has_hook_activity`／`arm_stall` 留給組裝端接線；`Look` 的證據判斷、`SameSession` 已走 `delivery` 套件。
 ## config.toml 寫入（P3-5a，`internal/config/store.go`、`owned.go`、`internal/tomltext`）
 
-- **擁有範圍（欄位級）**：`owned.go` 的 `Owned`。`[server]` 只認 `listen`、`external_access`、`herdr_session`、`data_dir`、`push_subject`；`[[hosts]]` 只認 Go `HostCfg` 的八個鍵；`[[identities]]` 只認 `name`、`kind`、`host`、`env`、`args`，`identities.env` 的子鍵全部屬於 Go。其餘（`projects`、`build` 等）一律不動。
+- **擁有範圍（欄位級）**：`owned.go` 的 `Owned`。`[server]` 只認 `listen`、`external_access`、`herdr_session`、`data_dir`、`push_subject`；`[[hosts]]` 只認 Go `HostCfg` 的八個鍵；`[[identities]]` 只認 `name`、`kind`、`host`、`env`、`args`，`identities.env` 的子鍵全部屬於 Go。`[[projects]]`／`[[projects.bots]]` 見下方 P3-5l 一節；其餘（`build` 等）一律不動。
 - **未知鍵**：以 BurntSushi `Undecoded` 算出（同 Rust `Keep::unknown_in`），未知鍵與未知子表（`future_key`、`[server.extra]`）原樣保留，註解保留。
-- **拒寫（`ErrUnportedRewrite`，檔案不動）**：`[server]` 為 inline 寫法（舊檔有同名鍵與新表衝突）；陣列表重新排序；dotted key；BOM；編輯改到 Go 未擁有的段落；合併後重新解析的整份 Config 與編輯後不相等；舊檔不存在或無法解析。
+- **拒寫（`ErrUnportedRewrite`，檔案不動）**：`[server]` 為 inline 寫法（舊檔有同名鍵與新表衝突）；陣列表重新排序而同組元素之間夾著別的表；dotted key；BOM；編輯改到 Go 未擁有的段落；合併後重新解析的整份 Config 與編輯後不相等；舊檔不存在或無法解析。
 - **整份重寫**：不做。Rust 會整份重寫的條件（舊檔無法解析、合併後驗證失敗）Go 一律改為拒寫，因為 Go 未擁有全部段落，重寫會丟資料。
 - **預設鍵**：缺少的已知鍵會被補上（例如 `herdr_session`）。以 fixture `judge_change_adds_missing_server_default` 證明 Rust 的合併程式同樣會補，故 Go 一致。`ssh_port = 22`、`shared_session = false`、空 `ssh_opts`、空 `hosts`／`identities` 則省略。
 - **符號連結**：寫入目標先 canonicalize（同 Rust `resolve_write_target`），讀、寫、`.lock` 都用實際路徑，連結本身保留、不換成一般檔。解析後與正式 `~/.config/agents-manager/config.toml` 同位置（含大小寫不分，為保守一律比對）即拒開（`ErrLivePath`）；比對目錄時用 `os.SameFile`。macOS 大小寫測試在 `store_darwin_test.go`，尚未在 Mac 實跑。
@@ -1657,7 +1679,9 @@ shortcut: settle、park、resume、review、followup 等整句 UPDATE 與 CAS �
 
 SQL 守門：`TestTransitionSQLMatchesTheRustStoreVerbatim` 逐字比對 Rust 字面路徑；動態來源清單用 `{from}`、`{land_on}` 佔位符，佔位符本身也是 Rust 字面。
 
-非狀態轉移、留給後續單（shortcut）：`link_followup`、`amend_review_evidence`、`hold`、`clear_restart_holds`、`defer`、`defer_conflict`、`extend_quota_blocked`、`settled_without_event`、`quota_blocked_all`、`reviews`。`block_stale_queue_tx` 與 `resume_quota_blocked` 的呼叫端尚未在 Go 接線（shadow 模式，只在 Go 內提供）。
+非狀態寫入（P3-3a-4 續）：`link_followup`（`LinkFollowup`）、`amend_review_evidence`（`AmendReviewEvidence`，CAS 於 `evidence IS ?`）、`hold`（`Hold`）、`defer`（`Defer`）、`extend_quota_blocked`（`ExtendQuotaBlocked`）、`settled_without_event`（`SettledWithoutEvent`）、`quota_blocked_all`（`QuotaBlockedAll`）、`reviews`（`Reviews`，欄位以 `map[string]any` 對應 Rust 的 JSON，nullable 為 `nil`）。
+
+shortcut: `park_quota_blocked`、`resume_quota_blocked` 另有 `*On` 交易內版本供 query 層注入測試用；Go 端尚無呼叫者（shadow 模式）。
 
 ### Rust 測試對照（`store_tests/tests_crate_only.rs`、`assignment_state.rs`）
 
@@ -1673,23 +1697,63 @@ SQL 守門：`TestTransitionSQLMatchesTheRustStoreVerbatim` 逐字比對 Rust �
 | `a_quota_block_parks_and_then_resumes_with_a_fresh_crid` | `TestAQuotaBlockParksThenResumesAndEachNoticeLandsOnce`（fresh crid 屬 controller，未轉譯） |
 | `parking_twice_does_not_wake_agm_twice` | `TestAQuotaBlockParksThenResumesAndEachNoticeLandsOnce` |
 | `a_decided_assignment_gets_no_stale_quota_resume_notification` | `TestASettledRowGetsNoStaleQuotaResume` |
-| `a_decided_assignment_gets_no_stale_quota_blocked_notification` | 未轉譯 |
+| `a_decided_assignment_gets_no_stale_quota_blocked_notification` | `TestADecidedAssignmentGetsNoStaleQuotaBlockedNotification`（`parity_test.go`） |
 | `a_second_decision_on_a_settled_assignment_is_refused` | `TestReviewRefusesASecondDecisionOnASettledRow` |
-| `a_follow_up_is_a_new_assignment_linked_to_the_old_one` | `TestAFollowupIsANewLinkedAssignmentAndKeepsTheNoticeness` |
+| `a_follow_up_is_a_new_assignment_linked_to_the_old_one` | `TestAFollowupIsANewLinkedAssignmentAndKeepsTheNoticeness`、`TestLinkFollowupPointsTheOldRowAtItsContinuation` |
 | `a_followup_of_a_notice_is_still_a_notice` | `TestAFollowupIsANewLinkedAssignmentAndKeepsTheNoticeness`（`expects_review` 沿用） |
 | `two_concurrent_followups_on_one_parent_create_exactly_one_continuation` | `TestSixteenRacingFollowupsCreateExactlyOneContinuation`（16 goroutine） |
 | `a_failed_followup_rolls_back_and_leaves_no_orphan_queued_row` | `TestAFollowupIDOwnedByAnotherRowIsRefusedAndRollsBack` |
 | `settling_twice_moves_nothing_and_queues_one_event` | `TestSettlingTwiceMovesNothingAndQueuesOneEvent` |
-| `a_failed_notification_rolls_the_whole_settle_back` | 未轉譯（需注入 inbox 寫入失敗） |
+| `a_failed_notification_rolls_the_whole_settle_back` | `TestAFailedNotificationRollsTheWholeSettleBack`（query 層包住 `CoreConn` 讓 inbox 寫入失敗，外層交易回滾） |
 | `a_cancelled_assignment_is_not_resurrected_by_a_late_settle` | `TestACancelledRowIsNotResurrectedByALateSettle` |
 | `a_cancelled_assignment_gets_no_stale_completion_notification` | `TestACancelledRowIsNotResurrectedByALateSettle` |
-| `a_settled_assignment_with_no_event_is_found_by_the_sweep` | 未轉譯（`settled_without_event` 未移植） |
-| `cancelling_unknown_delivery_keeps_the_evidence_that_it_may_be_running` | 未轉譯 |
-| `every_decision_is_recorded_with_its_actor_and_evidence` | 未轉譯 |
+| `a_settled_assignment_with_no_event_is_found_by_the_sweep` | `TestASettledRowWithNoEventIsFoundBySweepUntilQueued` |
+| `cancelling_unknown_delivery_keeps_the_evidence_that_it_may_be_running` | `TestCancellingUnknownDeliveryKeepsTheEvidenceThatItMayBeRunning` |
+| `every_decision_is_recorded_with_its_actor_and_evidence` | `TestEveryDecisionIsRecordedWithItsActorAndEvidence` |
 | `set_status_reports_why_a_transition_did_not_happen`（assignment_state.rs） | `assignmentstate.TestSetStatusOnReportsWhyATransitionDidNotHappen`（3a-3 已轉） |
 | 併發 CAS | `TestSixteenRacingResumesMoveTheRowOnce`、`TestSixteenRacingSetStatusOnOnlyOneApplies`（16 goroutine，`-race`） |
 
 守門類（trigger `the_guard_*`、`guards_left_by_an_older_build_*`）屬 schema，歸 P4，不轉譯。
+
+### inbox 佇列、計數與 409 退避（P3-3a-5，`internal/supervisor/store/inbox_queue.go`）
+
+| Rust（`store.rs`） | Go | 語意 |
+|---|---|---|
+| `defer_conflict` | `DeferConflict` | 只動 `queued`；加 `busy_rounds`、不加 `attempts`，`conflict_since` 只在第一次寫 |
+| `open_assignment_count`、`awaiting_review_count`、`open_inbox_count`、`pending_count` | 同名 | `pending_count`＝未結交辦數＋未處理 inbox 數，兩句各自讀，同 Rust |
+| `mark_delivered_inbox`（Rust 僅測試用）、`defer_notify` | `MarkDeliveredInbox`、`DeferNotify` | 同一交易逐筆 UPDATE |
+| `give_up_inbox_and_notify` | `GiveUpInboxAndNotify`／`GiveUpInboxAndNotifyOn` | `delivered→gave_up` 與 `inbox_gave_up` 事件同交易；失敗一律回 `false` |
+| `pending_inbox`、`delivered_inbox`、`due_inbox`（Rust 僅測試用） | 同名，回 `[]InboxRow` | |
+| `exhausted_inbox`、`EXHAUSTED_SCAN_LIMIT`、`Exhausted` | `ExhaustedInbox`、`ExhaustedScanLimit`、`Exhausted` | 歸屬用 `ownerExpr`（＝`roles::OWNER`），樣本上限 20、總數另算 |
+| `responder_undelivered` | `ResponderUndelivered` | |
+| `delivery_critical_anywhere` | `DeliveryCriticalAnywhere` | 沿用 `deliveryCriticalAnywhereSQL` |
+
+SQL 守門：`TestTheInboxQueueSQLMatchesTheRustSourceVerbatim`。
+
+| Rust 測試（`store_tests/tests_crate_only.rs`） | Go 測試（`inbox_queue_test.go`） |
+|---|---|
+| `pending_counts_open_work_as_well_as_unhandled_news` | `TestPendingCountsOpenWorkAsWellAsUnhandledNews`（另斷言 `AwaitingReviewCount`） |
+| `notifications_are_retried_a_bounded_number_of_times_and_never_dropped` | `TestNotificationsAreRetriedABoundedNumberOfTimesAndNeverDropped` |
+| `a_patrol_claimed_event_that_routes_to_the_responder_is_the_patrols_when_it_runs_out_of_retries` | `TestAPatrolClaimedEventThatRoutesToTheResponderIsThePatrolsWhenItRunsOutOfRetries` |
+| `the_exhausted_probe_samples_a_bounded_batch_but_counts_them_all` | `TestTheExhaustedProbeSamplesABoundedBatchButCountsThemAll` |
+| （controller 測試間接覆蓋 `defer_conflict`、`give_up_inbox_and_notify`） | `TestDeferConflictCountsBusyRoundsAndKeepsTheFirstConflictTime`、`TestGiveUpMovesOnlyADeliveredEventAndNotifiesInTheSameTransaction`、`TestDeliveryCriticalAnywhereIsFalseOnAQuietStore` |
+
+### 列表讀取、事件清理與收尾（P3-3a-6，`internal/supervisor/store/reads.go`）
+
+| Rust（`store.rs`） | Go | 語意 |
+|---|---|---|
+| `inbox` | `store.Inbox` | 最新在前，帶 limit（`supapi.Reads.Inbox` 的實作來源） |
+| `open_inbox`、`ack_inbox`（Rust 僅測試用） | `store.OpenInbox`、`store.AckInbox` | 未 ack 的最舊在前；ack 不分角色（角色版是 `AckRole`） |
+| `prune_handled_events`、`PRUNE_HANDLED_AFTER_SECS`、`PRUNABLE_KINDS` | `store.PruneHandledEvents`、`PruneHandledAfterSecs`、`PrunableKinds` | 只刪 handled 且超過 60 天的流水帳三類；`ops_alert:daemon:host_baseline:*` 例外保留 |
+| `approvals`、`approval_by_request` | `store.Approvals`、`store.ApprovalByRequest` | |
+| `approval_decisions`、`approval_decisions_for` | `store.ApprovalDecisions`、`store.ApprovalDecisionsFor` | 回 `map[approval_id][]map[string]any`，每筆加 `at`；非 JSON 或無 `approval_id` 的列略過 |
+| `leases` | `store.Leases` | 依 resource 排序 |
+| `incidents` | `health.Incidents` | 與 `OpenIncident`／`ResolveIncident` 同套件 |
+| `decision_status` | `store.DecisionStatus` | 原本的私有函式改匯出 |
+
+已在他處的：`clear_restart_holds`（`lease.go`，P3-3d）、`defer_conflict`（P3-3a-5）、`block_stale_queue_tx`（`BlockStaleQueue`）、`delivery_critical_*_sql`（`query.go` 私有）、`assignments_idle_since`／`assignments_undelivered_since`（`health/probes.go`，只取探針欄位）、`create_approval_*` 各變體（`CreateApproval` 以 `ApprovalRequest` 欄位與 `notify` 參數涵蓋）、`resolve_incident_notifying`／`open_incident_notifying`（`health/incident_db.go`）。未移植：`migrate`（P4 schema 接手單）；Rust 僅測試用的 `insert_assignment`、`decide_approval` 以 `InsertAssignmentLinked`、`DecideApprovalFrom` 代替。
+
+SQL 守門：`TestTheReadSQLMatchesTheRustSourceVerbatim`（含兩個常數）、health 的 `sqlIncidents`。`store_tests` 全部 75 條的對照見 `reports/go-p3-3a-test-mapping.tsv`：67 條已轉、1 條部分（fresh crid 屬 controller）、7 條屬 P4 schema。
 
 
 ## P3 OpenAI Responses API 編解碼、價表與 provider（P3-4c，`internal/apibot/openai`）
@@ -1775,12 +1839,27 @@ SQL 守門：`TestTransitionSQLMatchesTheRustStoreVerbatim` 逐字比對 Rust �
 | `config_undo::restores_added_deleted_and_modified_rows_by_key` | `TestUndoRestoresAddedDeletedAndModifiedRowsByKey` | 已移植 |
 | `config_undo::conflicts_with_overlapping_changes_name_the_affected_row_or_field` | `TestUndoConflictsNameTheAffectedRowOrField` | 已移植 |
 | `config_undo::restoring_a_deleted_bot_conflicts_when_its_name_has_been_reused` | `TestUndoRestoringDeletedBotConflictsWhenItsNameWasReused` | 已移植 |
-| `config_undo::a_rollback_never_creates_a_duplicate_unique_key` | `TestRollbackNeverCreatesADuplicateUniqueKey` | 部分：只比對純函式的錯誤；Rust 版另斷言「檔案維持現狀」，Go 尚無磁碟回滾 |
+| `config_undo::a_rollback_never_creates_a_duplicate_unique_key` | `TestRollbackNeverCreatesADuplicateUniqueKey` | 部分：只比對純函式的錯誤。磁碟回滾已由段八的 `Store.Undo` 提供（寫檔前先跑 `undoEnsureNoNewDuplicates`，拒絕時不寫檔）；Rust 版「檔案維持現狀」的整段斷言要撤銷 `projects`，Go 要到 projects 可寫（#2510 段一）才能照搬 |
 | `config_undo::a_rollback_still_runs_when_no_new_duplicate_appears` | `TestRollbackStillRunsWhenNoNewDuplicateAppears` | 已移植（通用樹版） |
-| `config_undo::undo_on_disk`（`ConfigStore::undo_at`） | — | 未移植：Go `Store` 尚無 `undo_at`，歸寫入後續單 |
+| `config_undo::undo_on_disk`（`ConfigStore::undo_at`） | `TestUndoRestoresTheFileByteIdentical`、`TestUndoKeepsAConcurrentEditToAnotherOwnedKey`、`TestUndoRefusesWhenTheSameFieldWasEditedConcurrently`、`TestChangeReportsBaseAndWrittenText` | 已移植（`Store.Change`／`Store.Undo`，見下方段八）；首次寫入（檔案原本不存在）的撤銷不可達，Go 仍拒寫不存在的檔 |
 | `am-config::projected_path` | `TestProjectedPathCanonicalizesOnlyLocalExistingPaths` | 已移植（本機 symlink、缺檔回原文、遠端原文） |
-| `ConfigChangeHooks::validate_projection`（daemon `projection::app_ports_p2`） | — | 未移植：投影驗證與稽核 hook 需要 Go 擁有 projects 與 DB，歸投影地基單 |
-| `ConfigChangeHooks::audit_*`（daemon `config_audit`） | — | 未移植：同上 |
+| `ConfigChangeHooks::validate_projection`（daemon `projection::app_ports_p2`） | `TestValidateProjectionBlocksTheWrite`、`TestTheStoreCallsTheInjectedHooksInOrder` | 已移植：`configcheck.Hooks.ValidateProjection`＝`configcheck.Validate`（見下方段九） |
+| `app_ports_p2::the_store_calls_the_injected_hooks_in_order_and_a_refusing_hook_blocks_the_write` | `TestTheStoreCallsTheInjectedHooksInOrder`、`TestValidateProjectionBlocksTheWrite` | 已移植 |
+| `ConfigStore::update_guarded_at` 的 `guard` | `TestAGuardRunsAfterValidationAndBlocksTheWrite` | 已移植（`Store.ChangeGuarded`） |
+| `projection::hand_edited_hosts_are_validated_like_the_api_validates_them` | `configcheck.TestHandEditedHostsAreValidatedLikeTheAPIValidatesThem` | 已移植 |
+| `projection::duplicate_ids_and_names_are_refused_before_they_merge_into_one_row` | `configcheck.TestDuplicateIDsAndNamesAreRefusedBeforeTheyMergeIntoOneRow` | 已移植 |
+| `projection::rejects_invalid_project_and_bot_ids` | `configcheck.TestRejectsInvalidProjectAndBotIDs` | 已移植（只驗純函式；Rust 版經 `project_config` 與 DB） |
+| `projection::projection_rejects_reserved_env_and_nul_args_from_hand_edited_config` | `configcheck.TestProjectionRejectsReservedEnvAndNULArgsFromHandEditedConfig` | 已移植 |
+| `app_ports_p2::a_zero_ssh_port_is_refused_before_it_can_be_written` | `configcheck.TestAZeroSSHPortIsRefusedBeforeItCanBeWritten`、`TestHandEditedFileKeepsExplicitBlankSessionAndZeroPort` | 已移植 |
+| `projection::an_identity_name_is_resolved_on_the_bots_own_host` | `configcheck.TestAnIdentityNameIsResolvedOnTheBotsOwnHost` | 已移植（只驗純函式） |
+| `projection::a_host_named_local_refuses_to_project_instead_of_hijacking_the_local_host`、`a_hand_edited_option_looking_ssh_target_refuses_to_project` | `configcheck.TestAHandEditedInvalidHostRefusesEveryWriteAndLeavesTheFile` | 部分：驗證層與「檔案不動」已移植；開機投影（`project_config_at_startup`）歸投影接線單 |
+| `ConfigChangeHooks::audit_*`（daemon `config_audit`） | `TestHooksAuditExternalChangeAndWrite`、`configcheck.TestExternalRewritesAndOwnWritesAreBothLogged` | 已移植：`configcheck.Hooks.AuditExternalChange`／`AuditWrite`（見下方段十）；`AuditReloadUnchanged` 未移植（Go 不追蹤 mtime） |
+| `config_audit::diff_names_removed_and_added_bots_by_id` | `configcheck.TestDiffNamesRemovedAndAddedBotsByID` | 已移植（另補沒有 id 的列 `?name`／`?path`） |
+| `config_audit::a_self_reported_caller_never_fills_the_verified_bot_slot` | `configcheck.TestASelfReportedCallerNeverFillsTheVerifiedBotSlot` | 已移植 |
+| `config_audit::a_request_without_the_headers_records_dashes` | `configcheck.TestARequestWithoutTheHeadersRecordsDashes` | 已移植（另補非可見 ASCII 標頭記 `-`、160 字截斷） |
+| `config_audit::http_caller_is_dash_outside_a_request_and_the_request_inside_one` | `configcheck.TestHTTPCallerIsDashOutsideARequestAndTheRequestInsideOne` | 已移植（task_local 改為 ctx 值） |
+| `config_audit::a_callsite_first_hit_on_another_thread_while_capturing_still_reaches_the_capture` | — | 不移植：tracing-core callsite 快取的測試輔助缺陷，slog 沒有對應機制 |
+| `projection::external_rewrites_and_own_writes_are_both_logged` | `configcheck.TestExternalRewritesAndOwnWritesAreBothLogged` | 已移植（改 Go 擁有的 `server.herdr_session` 觸發寫入；Rust 版改 `projects[0].label`，Go 不擁有 projects；不斷言呼叫位置） |
 - **接線約束**：寫檔前必須先以（合併後的樹、`latest`、`before`）呼叫 `undoEnsureNoNewDuplicates`，順序對齊 Rust `ensure_no_new_duplicates`；先寫檔再檢查會留下已造成重複的設定。
 - **路徑展開**：`ProjectedPath` 只展開 `~`、`~/`（同 Rust `canonical_path`）；`$HOME/…`、`${HOME}/…` 原樣送去 canonicalize，解不開就回原字串。
 
@@ -1869,7 +1948,37 @@ Rust `daemon/src/lifecycle_tests/hookrecv/` 共 80 條：已轉譯 62、近似 7
 - registry：`core.ErrIdentityMismatch`、`TurnOutcome`／`RunStopJoin` 的唯讀存取。`StopAndJoinRun` 的 admission 約束由 `Runtime.StopProof` 負責（先持 bot＋run 鎖才呼叫，NoLiveRunner 才有意義）。
 - 原因字串一律由 `core.FormatHTTPFailureReason`／`FormatStreamAbortReason`／固定代碼組成，不用 `err.Error()`；外來錯誤一律是 `api_invalid_request`。
 - shortcut：身分標記用 `*tag`（非零大小，指標相等才代表同一筆 control；零大小型別的指標可能相等）；`Install` 目前把 `OnJoined` 當成 completion owner 與 session cursor 發佈的唯一掛鉤，真正的 settle 迴圈在第二段。
-- 尚未移植：`spawn_with_dependencies_body`、`production_dependencies`、`settle_joined_completion`（含 backoff／fence／probe）、`restore_startup_cursor_body`、`startup_recovery`／`startup_abandonment`／`startup_history`、`native_start`／`native_prompt`／`native_resume`／`same_run`／`explicit_retirement`。逐條 Rust 測試的狀態見 `reports/go-p3-4f-test-mapping.tsv`（`PENDING segN` 為待移植）。
+- 尚未移植：`spawn_with_dependencies_body`、`production_dependencies`、`settle_joined_completion`（含 backoff／fence／probe）、`restore_startup_cursor_body`、`startup_recovery`／`startup_abandonment`／`startup_history`、`native_start`／`native_prompt`／`native_resume`／`same_run`／`explicit_retirement`（之後各段已補，見下）。逐條 Rust 測試的狀態見 `reports/go-p3-4f-test-mapping.tsv`。
+
+### StartPreflight 正式實作（#2514，`internal/apibot/preflight`）
+
+`runtime.StartPreflight` 的正式實作；`Native.dependenciesReady` 的流程（gate、bot／project 檢查、預留門檻）仍在 `apibot/runtime`。**尚未接線**：`cmd/agents-managerd-go` 沒有建 `Native`。
+
+| Rust 來源 | Go | 語意 |
+|---|---|---|
+| `am-config/src/api_bot.rs`（`ApiBotCfg`、預設值、`validated`、`ValidatedLimits`） | `config/apibot_limits.go`（`APIBotCfg`、`DefaultAPIBotCfg`、`Validated`、`APIBotLimits`） | 邊界與錯誤訊息逐字；`[claude_api.api_bot]` 掛在 `ClaudeAPICfg.APIBot` |
+| `am-config/src/openai_api.rs`（`OpenAiApiBotCfg`、`validated`） | `config/openai.go`（`OpenAIAPIBotCfg.Validated`、`Config.OpenAIAPI`） | 沒設單回合上限＝`i64::MAX`；0 無效。只解 `enabled`／`key_file`／`api_bot`，餘額與語音欄位未移植 |
+| `runtime.rs::native_start_dependencies_ready` 的設定分支 | `Preflight.Limits` | openai：`openai_not_configured`／`api_bot_config_invalid`；claude：`api_bot_disabled`／`api_bot_turn_cost_cap_missing`／`api_bot_config_invalid` |
+| `app.hosts.get(host).is_some_and(is_connected)` | `Preflight.HostConnected`（`Hosts.Lookup`） | 沒登記或沒連線都算離線 |
+| `native_bwrap_available`、`bwrap_userns_works` | `Preflight.SandboxAvailable` → `hostexec.Port.SandboxInstalled`／`SandboxUserNamespace` | `/usr/bin/bwrap` 是一般檔且有執行位元；`--unshare-user --ro-bind / / /usr/bin/true`、空環境、5 秒；非 Linux 一律 false |
+| `production_dependencies`（`LocalTools::new`／`RemoteTools::new`）＋`ConfigKeySource`／`OpenAiConfigKeySource` | `Preflight.KeyReady` | 先驗工作目錄（`api_bot_workspace_unavailable`）才讀 key（`api_bot_key_unavailable`）；key 經 `runtime.ConfigKeySource` 取成 `runner.Secret`，檢查後立即清零 |
+| `lifecycle::start::bot_cwd` | `preflight.BotCwd` | bot 的 cwd 去空白後非空就用，否則專案路徑 |
+
+- key 不外洩：`Preflight`／`Deps` 的 `String`／`GoString`／`LogValue` 固定字串；拒絕時不記 log、不帶路徑與底層錯誤文字（測試以 sentinel 掃 log 與格式化輸出）。
+- 設定解碼：BurntSushi 會把負整數塞進無號欄位，Rust 會拒絕整份設定；`config.decode` 對兩個 `api_bot` 段的負整數回錯（`total_cap_usd` 除外，Rust 接受整數轉浮點）。
+- 已知差異：
+  - `KeyReady` 重讀一次設定（port 只傳 `StartLimits` 兩欄）。兩次讀取之間設定被改成無效時，Rust 會用舊限制建工具再因 key source 驗證失敗回 `api_bot_key_unavailable`，Go 同樣回 `api_bot_key_unavailable`。
+  - 設定讀取失敗（Rust 的 `cfg.get()` 不會失敗）：`Limits` 回 `api_bot_config_invalid`，`KeyReady` 回 `api_bot_key_unavailable`。
+  - 本機工作目錄：Rust `canonicalize`＋`File::open`＋`is_dir`；Go `Canonicalize`＋`Stat().IsDir()`，不實際開目錄（daemon 讀不了自己的工作目錄不是實際會出現的狀況）；相對路徑 Go 一律拒絕（Rust 以 daemon cwd 解析）。`LocalTools` 本體尚未移植，這裡只做建構時的檢查。
+  - key 檔上限 1 MiB（`keyfile.Store`，Rust 無上限）。
+- 接線條件：`Deps.Config` 要給完整 `config.Config`（`ports.ConfigSnapshot` 沒有 `api_bot`／`openai_api`）；`Deps.ReadKey` 用 `keyfile.Store.ReadKey`；`Deps.Sandbox` 用正式 `*hostexec.Port`；`Deps.Hosts.Lookup` 回（有登記、已連線）。
+
+#### explicit retire 的 retention 證明：批次與逾時（#2514 核對）
+
+- 批次與上限與 Rust 相同：每頁 `LIMIT 64`、以 `turn_id` 游標續讀、第 4097 筆回 `api_retention_evidence_bound`（`RetentionProve` 對 `retention.rs::prove_body`）。
+- 逾時不同：Rust 的 `begin_write` 交易沒有時間上限；Go 的 `CoreStore.Write` 有 2 秒預算（`db.writeTxBudget`）。實測 4096 筆收據（含對應 turn／message）的整個 retire（證明＋刪除＋commit）在本機非 race 建置約 0.14 秒；`-race` 下會超過，所以 `TestFreshReceiptEvidenceBoundIsEnforcedForExactTarget` 用 `db.WithWriteTxBudget` 放寬。
+- 預算在證明或刪除途中用完：`RetireStorage`、解除 quarantine、session 保留，可重試（與 Rust 的 `E::Storage` 路徑相同）。
+- **待修（`apibot/runtime/retire.go`，4f 作者的檔）**：交易開不起來（`BeginTx` 逾時或失敗，`fn` 沒被呼叫）時，Go 走到 commit 失敗的 readback 分支，回 `RetireUnconfirmed` 且 **quarantine 不解除**；Rust 在 `begin_write` 失敗時 `clear_explicit_retire` 並回 `E::Storage`。修法：記下 `fn` 是否進入過，未進入就清 quarantine 回 `RetireStorage`。
 
 ### P3-4f 第二段：完成結算（#2482）
 
@@ -1878,33 +1987,6 @@ Rust `daemon/src/lifecycle_tests/hookrecv/` 共 80 條：已轉譯 62、近似 7
 - `OwnerOnJoined` 是 `own_ticket_inner` 的結算後段：取 note、結算、發 message／turn 事件、狀態回 idle、依序補 compaction／模型切換／失敗／上限／時限通知；只有「乾淨 join＋游標已發佈＋非 shutdown」才回 `Finalized`。`PublishOnlyOnJoined` 對應沒有 owner 的路徑（只發佈 session 游標）。
 - 儲存層以 `CompletionStore` 介面注入（`DBCompletionStore` 為正式實作），測試用腳本化假實作注入 Retryable／Ambiguous／probe 序列。
 - 最終文字通道必須由 runner 任務關閉或送出，owner 才不會卡住；這個約束留給 spawn 主體段落。
-
-- **5a 已知差異**（P3-5a 段五，#2473）：
-  - inline 寫法的 `hosts = [...]` 陣列改寫成 `[[hosts]]` 時，元素內未知鍵會丟失（Rust 同）。
-  - inline 的 identity `env` 保守拒寫（`ErrUnportedRewrite`），不嘗試改寫。
-  - 缺 `herdr_session` 且沒有 `[server]` 的 hosts 檔不能編輯，直接拒寫（安全拒寫；補 `[server]` 後即可）。
-  - CRLF 檔的新增行一律用 LF。
-  - `sameLocation` 大小寫比對用 `strings.EqualFold`，偏保守（可能把僅大小寫不同的路徑視為同一個而拒開）。
-
-### 回滾與投影：Rust 測試對照（P3-5a 段六，#2473）
-
-- **undo**（`internal/config/undo.go`）：移植 `crates/am-config/src/config_undo.rs` 的通用 TOML 樹回滾，對象為 `projects`、`projects[N].bots`、`hosts`、`identities`、`build.remote.hosts`；依列鍵（id／name／host＋path／host＋user）對齊，衝突報錯指出列或欄位。
-- **重複唯一鍵檢查**：Rust 在型別化 `ConfigFile` 上做；Go 的 `Config` 尚未擁有 `projects`／`bots`，改在通用樹上做。`projects` 列缺 `host` 時視為 `local`（Rust 欄位有預設，此處為推定，待 Go 擁有 projects 時對齊）。
-- **投影路徑**（`projection.go`）：`ProjectedPath` 對齊 `am-config` 的 `projected_path`：本機取真實路徑、解不開照原文，遠端照原文。
-
-| Rust 測試／函式 | Go 測試 | 狀態 |
-|---|---|---|
-| `config_undo::restores_added_deleted_and_modified_rows_by_key` | `TestUndoRestoresAddedDeletedAndModifiedRowsByKey` | 已移植 |
-| `config_undo::conflicts_with_overlapping_changes_name_the_affected_row_or_field` | `TestUndoConflictsNameTheAffectedRowOrField` | 已移植 |
-| `config_undo::restoring_a_deleted_bot_conflicts_when_its_name_has_been_reused` | `TestUndoRestoringDeletedBotConflictsWhenItsNameWasReused` | 已移植 |
-| `config_undo::a_rollback_never_creates_a_duplicate_unique_key` | `TestRollbackNeverCreatesADuplicateUniqueKey` | 部分：只比對純函式的錯誤；Rust 版另斷言「檔案維持現狀」，Go 尚無磁碟回滾 |
-| `config_undo::a_rollback_still_runs_when_no_new_duplicate_appears` | `TestRollbackStillRunsWhenNoNewDuplicateAppears` | 已移植（通用樹版） |
-| `config_undo::undo_on_disk`（`ConfigStore::undo_at`） | — | 未移植：Go `Store` 尚無 `undo_at`，歸寫入後續單 |
-| `am-config::projected_path` | `TestProjectedPathCanonicalizesOnlyLocalExistingPaths` | 已移植（本機 symlink、缺檔回原文、遠端原文） |
-| `ConfigChangeHooks::validate_projection`（daemon `projection::app_ports_p2`） | — | 未移植：投影驗證與稽核 hook 需要 Go 擁有 projects 與 DB，歸投影地基單 |
-| `ConfigChangeHooks::audit_*`（daemon `config_audit`） | — | 未移植：同上 |
-- **接線約束**：寫檔前必須先以（合併後的樹、`latest`、`before`）呼叫 `undoEnsureNoNewDuplicates`，順序對齊 Rust `ensure_no_new_duplicates`；先寫檔再檢查會留下已造成重複的設定。
-- **路徑展開**：`ProjectedPath` 只展開 `~`、`~/`（同 Rust `canonical_path`）；`$HOME/…`、`${HOME}/…` 原樣送去 canonicalize，解不開就回原字串。
 
 ### AnthropicProvider 與報價（P3-4e 續段）
 
@@ -1926,6 +2008,12 @@ Rust `daemon/src/lifecycle_tests/hookrecv/` 共 80 條：已轉譯 62、近似 7
 - `RecoverAll`＝逐頁恢復（不安裝游標、任何 unresolved／fenced 即失敗）後 `AbandonAll`：每個 run 取 guard，單一交易內驗證可放棄（無其他活 run、無 pending receipt、無已有回覆的在途 turn）、收尾 reserved attempt 與 turn、把 run 設 exited／`api_restart_abandoned`；有任何殘留回 `api_startup_unresolved`。
 - `RecoverySteps` 把上述接成 `StartupGate.Barrier` 的 `StartupSteps`；`Prune` 先看是否被未 applied 的過期 receipt 擋住（`api_startup_retention_unresolved`）。
 - 未移植：`startup_gate_tests` 中依賴 `App` 整機的測試（1 MiB 堆疊、fake dependencies、port 預設值），留給 spawn／wiring 段。
+
+### P3-4f：explicit retire 與 retention 證明（#2482）
+
+- `Native.ExplicitRetire`／`retireLocked` 對 `explicit_retirement.rs`；`RetentionProve` 對 `retention.rs::prove_body`（每頁 `LIMIT 64`、`turn_id` 游標、第 4097 筆回 `api_retention_evidence_bound`）。scan_once 在 `retention_scan.go`（#2516）。
+- 寫入交易開不起來（排不到寫入通道、`BeginTx` 失敗或逾時，交易函式沒有執行）：`CoreStore.Write`／`db.WithWriteTx` 回的錯誤包 `db.ErrWriteTxBegin`，與交易內失敗、commit 失敗分開。retire 遇到它就解除 quarantine 並回 `RetireStorage`（對 Rust `begin_write` 失敗時先 `clear_explicit_retire` 再回 `E::Storage`）；commit 失敗才走 readback（session 還在就保留 quarantine 回 unconfirmed）。
+- 逾時：Rust 的寫入交易沒有時間上限，Go 有 2 秒預算（`db.WithWriteTxBudget` 可調）。4096 筆收據的整個 retire 在非 race 建置約 0.14 秒；預算在證明途中用完回 `RetireStorage`、解除 quarantine、session 保留。
 
 ### P3-4f 第四段：spawn 主體（#2482）
 
@@ -1950,3 +2038,161 @@ Rust `daemon/src/lifecycle_tests/hookrecv/` 共 80 條：已轉譯 62、近似 7
 - steer（`codex_steer.rs` → `Steerer`）：插隊不建新回合，那一句記成進行中回合的補充（`sent_via=supplement`），回 `send_now: "steered"`。打字前先在 `codex_steers` 記 `pending`，同一個 request id 重送以記憶體快取（上限 1024、滿了淘汰一筆）或 DB 帳為準、不再打第二次；字不同回 409；一個字都沒進 pane 就撤掉 pending 帳。claude 2.1.281 起走 `ClaudeSteerDelivery`（`queue.SendNow.SteerDelivery`），其餘走一般送出。補記訊息或綁附件失敗回 503（`sent:true`），重送只補記。實作可直接當 `OrchestratorDeps.Steer`。
 - 插隊送出（claude send-now）：`OrchestratorDeps.SendNow` 直接用 `queue.SendNow`、`Interrupt` 用 `stop.Service`（編譯期斷言）；打字、按鍵、送達證據由 delivery 的 `SendNowServices` 提供。欠著收尾的 owed_delivery 仍未移植：run 結束、停 bot、Esc 與 hook 補帳那幾條路徑隨 P3-2o 接線。
 - 接線待辦：`queue.Gates.AcceptResumeMenu`／`WithdrawUnlessResumed` 與 `delivery.ClaudeResumeMenu` 改接本套件；`NudgeServices.QueueNudge` 接本單第三段的 `QueueForNextTurn`（`daemon` lane）；`begin_external_turn` 移植時以 `LiveApplyWindows.Match` 壓掉 live apply 自己造成的外部回合（三條 daemon 測試延後到那時轉譯）。
+## 分享 bot 的遠端檔案、位置、籠子與管理（P3-5d，`internal/share/admin`）
+
+對照 `crates/am-share/src/share/{remote_fs,site,cage,admin}.rs` 與 `share/mod.rs` 的保留標記鎖。測試對照：`reports/go-p3-5d-test-mapping.tsv`。
+
+### 段一：remote_fs（遠端檔案原語）
+
+- 腳本模板（`templates.go`）是 Rust 原始碼裡 `r#"…"#` 字面的逐字複本，`rustFormat` 照 `format!` 的具名參數展開（`{{`／`}}`、`{name}`，缺參數 panic）。`TestScriptTemplatesAreTheRustLiteralsVerbatim` 每次以字面路徑讀 `remote_fs.rs`、`am-base/src/outbox_remote.rs` 比對模板與佔位名稱；Rust 多一段腳本時 `TestRustRawLiteralCountsAreCovered` 會紅。兩檔已在 `scripts/ci-rules.tsv` 列為 `daemon,go`。
+- `am-base::outbox_remote` 的 `directory_identity_helpers`、`file_identity_helpers`、`remote_dir`、`hex_bytes` 在 Go 尚無共用版，本單以私有複本接上（`helpers.go`、`templates.go`），移植 outbox_remote 時改用共用版。`outbox` 套件新增 `WithheldName`（先轉 ASCII 小寫，對齊 Rust 呼叫端的 `to_ascii_lowercase`）、`ContentIsWithheld` 兩個匯出。
+- `ParseRFSFrames` 與各 `Parse*` 照 Rust：沒有標頭、長度不符、框後缺換行、DONE 之後還有東西一律 `ErrUnavailable`；未宣告的標籤 `ErrUntrusted`；有 `ERR` 框就依內容分 `NOTFOUND`／`EXISTS`／`FULL`／`TOOLARGE`，其餘 `ErrUntrusted`。走 Rust `ssh_exec_timeout`（回 `String`）的操作，Go 先以 `utf8lossy` 轉換再解析；走 `exec_bytes`／串流的保留原始位元組。
+- 連線：`FencedConn` 的每次 I/O 都在 `Authority.RunIfCurrent` 之內送出（對應 `HostFence::run_current`），不是當前權威就回錯，呼叫端一律當 `Unavailable`。依賴（`Authority`、`Transport`、`ConnInfo`）任一為 nil：`IsConnected` 回 false、I/O 回錯（fail closed）。`Transport` 的正式實作（ssh `/bin/sh -s`、stdin 版 `/bin/sh -c`、串流）留給接線單；測試替身真跑本機 `/bin/sh`（`HOME`／`TMPDIR` 指到暫存目錄）。
+- 名額：每台主機 4 格（`HostShareSlots`），下載串流最多 3 格（留 1 格給其他分享動作），`OutboxStream` 用 TryAcquire 回 `ErrFileBusy`；`Permit.Release` 可重複呼叫。
+- `OutboxStream` 回傳的 `Body` 每次 `Read` 都經 `Conn.Auth.RunIfCurrent`（同 Rust `body_stream`／`collect` 的 `fence.run_current`）；主機換代後再讀回 `ErrSuperseded`，失敗後一直失敗。
+- preflight：`claude --version` 走 `ExecPathTimeout`（帶 `RemotePathPrefix`），多行、空、`NOCLAUDE`、非版本各有原因字串；managed settings 只認第一行 `AM_MS=` 的 `NONE`／`FOUND`，其他（含 ssh 失敗）都拒絕。
+
+已知差異：
+- mtime／ctime 奈秒以 `int64` 存（Rust `i128`），西元 2262 年後溢位，屬現實不會出現的邊角。
+- `hexBytes` 不接受 `+f` 這種帶正號的十六進位位元組（Rust `u8::from_str_radix` 接受）；輸入來自遠端 `od`，不會出現。
+- `RemoteFile` 以 `Close()` 釋放名額與串流（Rust 靠 drop）；呼叫端必須 Close。
+
+redactguard：含檔案內容或檔名的型別（`RFSFrame`、`PrivateFile`、`ReadWithStat`、`PhotoResult`、`RemoteFile`）只印長度；其餘只帶路徑與數字，登記為 exempt。
+
+### 段二：site、cage、admin
+
+- `site.go`：`Resolve`／`ResolveIncludingDeleted` 照 Rust 回 `Local`／`Remote`／`ErrNotShareBot`／`ErrSiteUnavailable`；查詢失敗一律當 `Unavailable`（不當「不是分享 bot」）。`Store.ShareSiteRow` 用的兩段 SQL 與 `mod.rs` 的 `share_outboxes`、專案查詢、`admin.rs` 的 `UPDATE bots SET cwd` 都在 `sql.go`，由 `TestShareSQLMatchesRustVerbatim` 以字面路徑逐字比對 `site.rs`／`mod.rs`／`admin.rs`；`site.rs`、`mod.rs`、`admin.rs`、`cage.rs`、`folder.rs` 已在 `scripts/ci-rules.tsv` 列為 `daemon,go`。
+- `cage.go`：`CheckProfile`／`CheckCreate`／`PreflightConflict` 的 reason 與訊息逐字對齊；`CageEnv`、`CageSettings`、`LaunchArgs`、`SystemPrompt`、`LatestOpusIn`、`RemoteCagePath` 是純函式。`IdentityEnv` 在 bot 有 identity 但查詢未接線時回錯，不悄悄不帶 identity 啟動。
+- `prepare.go`：`Prepare`／`InstallPrompt`。本機的保留標記（`mark/unmark_share_keep`）與 bot 目錄的系統提示寫入還沒有 Go 版，經 `LocalShare` 介面接入（`CoreLocalShare` 以函式欄位接上；未接的提示安裝回錯、標記只記 warning，與 Rust 失敗時的行為相同）。
+- `admin.go`：`ReserveShareBotOn`／`FinishShareBotOn`／`ShareableBot`／`State`／`BaseURL`。遠端資料夾的 unsafe 檢查改用 `core.UnsafeRemoteFolderReason`：**一律不分大小寫**比對（Rust 以 Path 逐位元比對），因為遠端可能是 macOS 的 APFS，`~/.SSH` 就是 `~/.ssh`；比 Rust 嚴，只會多拒絕。遠端回滾只送 `rmdir`（`RemoveCreatedFolder`），從不呼叫本機 `RemoveAll`。依賴任一為 nil 都回 `LcUpstream`。
+- `core` 套件新增 `FolderBad`、`UnsafeRemoteFolderReason` 兩個匯出（`export_admin.go`）。
+
+### 段三：keep_sync_lock（保留標記鎖與補做巡邏）
+
+- `keepLock` 對應 Rust `KEEP_LOCKS`：每個 (host, bot) 一把鎖，取鎖時清掉沒人持有、也沒人在等的項目；等待可被 ctx 取消，取消時放掉引用，下一個寫入者不會卡住。
+- `setRemoteKeep`、`KeepShareOutboxes`、`DrainKeepPending`、`KeepNewRemoteShare`、`RevokeBotShare`、`RevokeProjectShares` 照 Rust 的順序：先作廢 token、再拿掉標記；主機斷線就記進 `share_keep_pending`；巡邏照 bot 的**現況**決定放或拿（不照當初排入的動作），整段持有該 (host, bot) 的鎖。`Kick`（portal 斷線）是可選的函式欄位，portal 移植前為 nil。
+- `GuardsFromBotPrincipal` 回 `(bot id, 是否擋)`：查詢失敗或 store 為 nil 一律擋（fail closed），對應 Rust 的 `Some(id)`／`Some("")`。
+
+段二／三尚未接線：`Transport` 正式實作、本機 `mark/unmark_share_keep`、bot 目錄私有檔寫入、identity env 查詢、claude 模型清單、portal `kick`，都經小介面接入，等對應單移植後接上。
+## 欠著的送達結果（owed_delivery，#2487，`internal/lifecycle/owed`）
+
+- `owed.Service`＝`owed_delivery.rs`：送達結果（`Delivered`／`DeliveredAt`）、收成 failed＋說明（`Closed`）、放回佇列（`PutBack`／`ReleaseClaim`）寫不進 DB 時記成欠著、排定時重試（1…120 秒共八次，取 bot 鎖），回錯讓呼叫端回 503 `delivery_state_uncommitted`；`SettleLocked` 只補寫記下的那一筆、從不重送。
+- 同一筆任何一次寫成就清掉舊帳；`delivered_at` 取帳上與這一次較早的那一刻。`Closed` 遇上別的路先收掉時不補說明、送達只在 `pending` 時改寫；放回佇列撞唯一名額（2067／1555）改收成 failed＋`SlotTakenNote`。`unknown` 寫成後呼叫 `LateProof.ArmAfterOwedWrite`。
+- 與 Rust 的差異：帳收在 `Service` 實例裡（Rust 是行程全域）；空 turn id 回 `ErrEmptyTurn`、不記帳；定時重試走 `Tasks`＋`Clock`（測試以假時鐘推進，Rust 測試建置直接略過）。
+- 介面：直接實作 `prompt.OwedDelivery`、`queue.Owed`（編譯期斷言），另有 `SettleOwedDeliveries`（hookproc）與 `RecordDelivery`（stop 的插隊送出補帳）。`Uncommitted`／`UncommittedAnswer`／`AsUnknown` 對應 Rust 同名函式。
+- 接線待辦：組裝端以同一個實例接 prompt、queue、hookproc 與 stop；`RetainBots` 接 bot 刪除。延後的 send-now 測試（run 結束、停 bot、Esc、hook 補帳）等 stop／hookrecv 串接。
+
+
+## P3 supervisor controller（P3-3f，#2491，`internal/supervisor/controller`）
+
+- `Controller`（`deps.go`）＝Rust `supervisor/controller.rs` 的各段：`Dispatch`（角色、撞限、維護窗口三道閘；409 退避與「輪數上限 20／30 分鐘」兩條保險絲；`LcError` 種類對應與 Rust match 相同）、`BlockStaleQueues`（撤回排隊 turn＋blocked＋`assignment_undeliverable` 同一交易）、`DrainQueue`、`ResumeQuotaBlocked`／`BackfillQuotaLimits`／`parkQuota`、`OnTurnDone`／`LateReplyForTurn`／`Reconcile`（結算、遲到回覆、補事件）、`Notify`／`RecoverUnacked`（巡檢摘要、`delivery_state_uncommitted` 綁 turn、放棄後喚醒另一角色）、`ApplyQuotaPolicy`。
+- 外部依賴走小介面，`New` 缺任何一個回 `ErrMissingDeps`（列出缺項）：`Turns`（prompt、撤回排隊 turn、`BlockingQuotaHit`）、`Quota`（撞限讀數、身份、回填、模型）、`Judge`（`ShadowSettled`、`StuckSweep`）、`Maintenance`（`WindowHeld`，讀不到即 fail closed）、`RoleFaults`、`CandidateSwitch`（Rust `runtime::switch_candidate`）、`Config`（`[supervisor]` 的 notify 與佇列等待設定）、`Emit`、`OpLock`（Rust 全域 `supervisor::lock`）。
+- `Runtime`（`runtime.go`）＝Rust `runners/supervisor/runtime.rs`：`Spawn` 以 generation 閂保證同一 generation 只有一個迴圈（結束時 CAS 放閂），迴圈內 panic 以 1／2／5／15／30 秒退避重啟、generation 不變；`current()` 讀不到每 2 秒重試、讀到較新 generation 即退休；訂閱 `TurnFeed`，`Lagged` 時 `Reconcile`；`TickOnce` 的段序與 Rust 相同，每段先看 ctx（取消後不再進下一段）、以 `policy.Recorder` 記 `tick:<段>`／`tick:_total`，並以原子旗標拒絕重入；拍點照 tokio `interval`＋`MissedTickBehavior::Delay`：迴圈起來第一拍立即觸發，準時的拍沿原格點，遲到超過 5ms 的拍之後從當下重算一個週期（`tickSchedule`，每拍結束後 `Timer.Reset`，不用會補拍的 `Ticker`）；`Respawn` 讀不到 supervisor 列時 2／5／15／60 秒重試；`BackfillQuotaLimitsOnce` 每台主機一次、失敗 30 秒後重跑。所有背景 goroutine 由 `Wait` join。roles 分類／合併、failover、responder notify／watchdog、watchdog、idle_sleep、primary_keep_warm 經 `Segments` 介面注入。
+- SQL 逐字守門：`TestControllerSQLMatchesTheRustControllerVerbatim` 讀 `crates/am-supervisor/src/supervisor/controller.rs`（`scripts/ci-rules.tsv` 該列含 `go`）；store 端的派送／通知 SQL 用 3a 合入的 `assignment_writes.go`／`inbox_queue.go`（逐字守門在該兩檔的測試）。
+- 測試對照：`reports/go-p3-3f-test-mapping.tsv`。Rust 以 `ALTER TABLE` 改名或 `make_table_unreadable`／`race_point` 製造讀取失敗的幾條，在 shadow DB（authorizer 禁 DDL）改以整數欄塞文字、假介面回錯或 seed trigger＋故障表切換注入；做不到的列為 not_ported／partial。
+- 派送／notify 的上游錯誤寫進 DB `error` 欄時照 Rust `format!("{e:?}")`：`lcDebug`（`rustdebug.go`）輸出 `Upstream("…")`、`Unavailable(Object {"k": String("v")})` 等 `LcError`＋`serde_json::Value` 的 Debug 格式（鍵排序同 BTreeMap）；非 `LcError` 一律當 `Upstream`。限制：Go 解出的 JSON 數字是 float64，整數值的浮點（Rust 端 `1.0`）會印成 `Number(1)`。
+- 與 Rust 的差異：generation 閂屬於 `Runtime` 實例（Rust 是行程全域 static），組裝層只建一個；Rust 測試專用的 panic／計數 static 不移植，改由 `Segments` 假件 panic 與 `TurnFeed` 訂閱次數驗證。
+- 接線注意（尚未接）：`RoleFaults` 正式實作（Rust `role_faults` 表）、`Maintenance.WindowHeld`（3d）、`CandidateSwitch`（`switch_candidate` 含 config 投影）、`Config` 讀 `[supervisor]`、`Turns`／`Quota` 的 lifecycle／quota 轉接、`Segments` 對 health／failover／responder／idle_sleep／keepwarm 的轉接、`TurnFeed` 對 eventbus 的轉接，以及 daemon 啟動時呼叫 `Respawn` 與各主機 `BackfillQuotaLimitsOnce`。
+
+### 磁碟層回滾與 hook（P3-5a 段八，#2473c）
+
+- **`Store.Change`／`Store.Undo`**（`internal/config/change.go`）對齊 Rust `change_at`／`undo_at`：`Change` 回傳寫入前後的 `Config`、寫入前的全文（`Base`）與寫出的全文（`Written`）；無變更時 `Written` 為 nil。`Undo` 先看磁碟是否仍是 `Written`，是就還原全文（或刪掉檔案）；否則重讀、逐鍵撤銷（`undoTable`），合併後的樹先過 `undoEnsureNoNewDuplicates`，再 `renderOwned` 寫檔。
+- **接線順序**：寫檔前必須以（合併後的樹、`latest`、`before`）呼叫 `undoEnsureNoNewDuplicates`；`Undo` 已照此順序（`change.go`），撤銷路徑不跑 `ValidateProjection`（同 Rust `undo_from`）。
+- **撤銷的稽核與記憶體**（fb-scan 退回修正）：合併路徑先重讀磁碟，設定有變才記一次 `AuditExternalChange`（只改註解不記）；撤銷寫檔的 `AuditWrite` 以**重讀後**的設定為舊值（同 Rust `update_guarded_inner` 的 `g.cfg`），外部改動不會在寫入稽核再記一次。兩條路徑撤銷後記憶體設定都等於磁碟；`Written` 為 nil 的 `Change` 撤銷時不碰磁碟直接返回。測試：`TestUndoAfterAnExternalBotAddAuditsItOnceAndTheWriteWithoutIt`、`TestUndoRestoreUpdatesTheMemoryConfig`、`TestACommentOnlyExternalEditIsNotAuditedAsAChange`、`TestUndoingAChangeThatWroteNothingReturnsAtOnce`；邊界值（`lease_ttl_secs` 10／86400、env 128 筆與 8192 位元組、specialist 的 `track` 只有空白、稽核差異同一顆 bot 只算一次）在 `configcheck/bounds_test.go`。
+- **Hook**（`hooks.go`）：`ValidateProjection`（寫檔前、每次編輯都跑，撤銷不跑）、`AuditExternalChange`（重讀發現別人改檔）、`AuditWrite`（Go 自己寫檔後）。預設 no-op。
+- **已知差異**：
+  - 撤銷插回的 `hosts`／`identities` 列不從寫入前全文取原段（Rust `undo_from`），因此該列的註解與未知鍵不會回來；Go 只用 `ownedText` 重新產生。
+  - 不帶 `at`（呼叫端位置），見段十。
+  - 無 `AuditReloadUnchanged`（不追蹤 mtime）。
+  - 首次寫入的撤銷不可達：Go 拒寫不存在的 config.toml（`renderOwned`）。
+  - 撤銷後的檔案 `Base` 為 nil 而磁碟又不符時回 `ErrChangedAfterCreate`。
+
+### 投影驗證（P3-5a 段九，#2473c，`internal/configcheck`）
+
+- `Config` 新增唯讀 `Projects`（`ProjectCfg`／`BotCfg` 只含驗證與稽核要用的欄位）與 `Build`（`lease_ttl_secs`、`remote.ssh_port`）。`Build` 不在擁有範圍內：編輯改到它一律 `ErrUnportedRewrite`，寫檔時原文保留；`Projects` 自 P3-5l 起可寫。`mode`／`host` 用指標區分「沒寫」（Rust 預設 `parent_child`／`local`）與「寫了空字串」。
+- `[[hosts]]` 明寫 `ssh_port = 0` 或 `herdr_session = ""` 時不再被換成預設值（對齊 Rust serde：只有缺鍵才補預設），交給驗證拒絕。
+- `configcheck.Validate` 逐條對齊 `daemon/src/projection.rs` 的 `check`（訊息字串相同，錯誤型別 `*Invalid`，`Error()` 帶「（config.toml 未變更）」，對應 Rust `ConfigInvalid`）；env／args 錯誤照 Rust `{e:?}` 包成 `Bad("…")`。bot 引用的身份以 `tools.MergeIdentities(…, 專案主機, shell 未知)` 解析，與 Rust `merge_identities(…, None)` 相同。
+- `Store.ChangeGuarded`＝`update_guarded_at`：`guard` 在 `ValidateProjection` 之後、寫檔之前；撤銷路徑不跑兩者。
+- 已知差異：`daemon_url` 用 Go `net/url` 判斷（Rust 為 WHATWG `url`）。實際會寫的 `http(s)://主機[:埠][/]` 兩邊一致；`http:host`（缺斜線）、埠號超過 65535 這類 WHATWG 會正規化或拒絕的寫法，Go 分別拒絕／接受。
+
+### 寫入稽核（P3-5a 段十，#2473c，`internal/configcheck`）
+
+- `Hooks{Log, FS}` 的 `AuditExternalChange`（WARN「config.toml changed outside this daemon; reloaded before applying update」）與 `AuditWrite`（INFO「config.toml written」）對齊 `config_audit::log_external_change`／`log_write`：欄位 `http`、`bots_before/after`、`removed/added_bots`、`projects_before/after`、`removed/added_projects`、`mtime`（UTC 毫秒 RFC3339）、`size`；檔案讀不到記 `-`。`Log` 為 nil 用 `slog.Default()`，`FS` 為 nil 時 `mtime`／`size` 記 `-`。
+- `config.Hooks` 的兩個稽核方法改收 `ctx`：HTTP 呼叫端描述放在 ctx（`WithHTTPCaller`／`HTTPCaller`，沒有就是 `-`），取代 Rust `HTTP_CALLER` task_local；接線時由 auth 中介層在驗證通過後以 `DescribeRequest(r, 驗過的 bot, 驗過的 service)` 設定。
+- `DescribeRequest` 對齊 `describe_request`：標頭只取第一個值、非可見 ASCII（`HeaderValue::to_str` 失敗）記 `-`、最多 160 字；`peer` 用 `http.Request.RemoteAddr`。
+- 已知差異：不記呼叫位置（Rust `caller`／`noticed_by` 是 `#[track_caller]`）；log 為 slog 格式，清單欄位印成 `[a b]`（Rust 為 `["a", "b"]`）。
+
+## P3 剩餘 C 類路由（P3-5k，`internal/api/cclass`，#2499）
+
+- 只註冊在影子路由（P2 群 `cclass`，`cmd/agents-managerd-go` 尚未 blank import）；`Configure` 前一律轉 Rust。缺依賴的 handler 回 503 `not_wired`，不猜。
+- 權限：路由層照 `bot_scope_matrix`（`deps.UserOnly`／`deps.UserAndBot`＋`auth.Check` 的 UserOrAgm），handler 再驗一次；讀不到身份回 403 `principal_unknown`。`GET /api/settings/time-zone` bot 可讀。
+- 段一：`settings/time-zone`、`settings/auto-update`、`settings/external-access`、`POST /api/order`、`POST`／`DELETE /api/bots/update-restart`（`GET` 已在 `api/c4`）。
+  - 設定寫入走 `ConfigStore`（`config.Store` 的 `Get`／`Update`）；`config.Store` 目前只擁有 `[server]`／`[[identities]]`／`[[hosts]]`，寫 `[agents]`、`[updates]` 會回 `ErrUnportedRewrite`（502），待 5a 擴大擁有範圍。`ErrConfigChangedOnDisk` 對應 409 `config_changed_on_disk`。
+  - `external-access` 的 listener 管理在 `ExternalAccess` 介面（server 層），路由只做鎖、本機判斷（`access.IsExternal`）、409 形狀。
+  - `order` 的 config 排序走 `ports.ConfigProjection`（`projects[].id`、`projects[].bots[].id`）；`primary` 只寫 `bots.primary_position`。
+  - `update-restart` 的閒置重啟排程（`Schedule`／`RunOnce`）以 `DueRestarter` 注入（正式為 `BulkDue{reconcile.Bulk}`）。
+- 段二：`/api/hosts/{name}/shells` 系列 8 條（不含 `stream`，WS 在 `/api/` 驗證層之外）與 `DELETE /api/hosts/{name}/shell-identities/{identity}`。
+  - shell 白名單、live 複查、關閉確認在 `HostShells` 介面，登入輔助在 `LoginAssist`；路由層做 query 預設與界線（`lines` 1–2000、預設 200、`+N` 照 Rust 接受、重複參數取最後一個）、`CheckText`／`CheckKeys`、`echo=ansi` 送後回讀（讀失敗回 `{"terminal":null}`，不讓送字變成錯誤）、關閉成功才清草稿、登入回應 `Cache-Control: no-store`。
+  - shell identity 刪除：路由驗 `kind=claude`、host slug、`cc0`–`cc6`，同一台主機排隊（呼叫端離開就放棄等待）；遠端 worker 與 identity／host fence 在 `ShellIdentityDeleter`。
+- 段三：`POST /api/bots/{id}/promote`（UserOrAgm 進 handler 後仍只收使用者；body 解析錯誤先於身份檢查，同 axum 擷取順序）：先查已移交（409 `handed_off`），本體以 `Promoter` 注入並 detach（呼叫端斷線不取消）；Windows 回 422 `unsupported_on_windows`。
+- 已知差異：時區合法性用 `time.LoadLocation`（系統 tzdata），chrono-tz 認不得但系統有的別名（如 `posixrules`）Go 會接受。
+## 分享入口 portal 與 SSE（P3-5e，`internal/share/portal`）
+
+移植 `crates/am-share/src/share/portal.rs` 的分享入口：`GET /s/{token}`、`/api/info`、`/api/messages`（GET 歷史、POST 送訊息）、`/api/events`（SSE）與全站 fallback 404。`Portal.Handler()` 回傳整包 `http.Handler`，外層一律套 security headers。
+
+- **token**：先 `core.TokenShapeOK`，形狀不對直接 404、不進 DB；形狀對才搶 8 格查詢名額，滿了 503（不排隊）；DB 錯 503。開／關／錯的 token 一律同一個 404 body。
+- **authority 鎖**：讀寫 bot 狀態前先拿 `Locks.LockBot`，鎖內重新解析 token 必須仍指向同一顆 bot，否則 404；送訊息在 bot_for 之後、組訊息之前再過一次，撤銷前已通過查詢的訊息不會落地。
+- **可見性**：歷史與 SSE 共用逐字 `VISIBLE_SQL`；SSE 的 user 訊息用 `ShownToShare`、assistant 訊息用同一段 SQL 問 DB，查詢錯就當看不到、不送。輸出只留 `attachments,by,created_at,id,role,text`。
+- **SSE**：每分享 4 條（429）、全域 32 條（503＋Retry-After 10）、每分鐘 30 次連線。串流不持有 bot 鎖；每個事件、pending status、kick、Lagged 與 30 秒重查（不被別顆 bot 的 bus 事件重設）都重新拿 authority 鎖，撤銷就結束串流。請求 ctx 結束時 `stream.Close` 釋放 eventbus receiver、kick 訂閱與兩種名額（`-race` 測試覆蓋）。
+- **headers**：Host／Origin 只放行 loopback 與 `[share] base_url` 的主機，其餘 403 `bad origin`；`no-store`、`no-referrer`、`nosniff`、COOP／CORP same-origin；X-Frame-Options DENY 與 CSP `frame-ancestors 'none'`，只有 200 且該 token 的 `allow_embed` 開著才放寬。
+- **送訊息**：axum `Json` extractor 的 415／400／413（64 KiB）／422 對照；crid、文字清理（tab→空白、控制字元拿掉）、8000 字、20 個附件、stored name 形狀都在扣 rate limit 前檢查；之後依序 storage full（507／不可量測 503）、附件存在（遠端走 `admin.RemoteSite.InboxHas`，本機走 `fsbound.OpenBoundFile`）、authority 鎖、組訊息（`〔分享使用者〕 ` 前綴）。
+
+- **上傳**（`POST /s/{token}/api/upload`）：先驗 token（不讀 body）、搶每分享 4 格（`upload_per_share` 429）、全站 2 格（滿了排進 64 格的隊伍最多等 60 秒，等不到 429），佔到了才扣每分鐘 40 次；之後才讀 body（上限 25 MiB＋64 KiB）。multipart 的 `file` 欄位或原始位元組＋`?name=`；檔名清理（只取最後一段、非英數換 `_`、120 字／228 位元組、outbox 黑名單）、副檔名＋內容判型（OOXML 走 `core.ValidFor`，xls 收 OLE2 或文字匯出）都在 authority 鎖之前；寫入時持 authority 鎖，本機 `inbox/` 以 `O_EXCL|O_NOFOLLOW` 建 0600 檔，配額 300 檔／200 MiB 在鎖內檢查，遠端走 `admin.RemoteSite.InboxWrite`。`Env.WriteInbox` 由 `SiteAttachments` 實作。
+- **檔案列表**（`GET /s/{token}/api/files`）：每分享「進行中＋排隊」4 趟（超過立刻 429 `list_per_share`）、單趟鎖排隊最多 60 秒；輪到才重驗 authority 鎖、驗完就放（I/O 不持鎖）。本機用 `outbox.OpenShareDir`＋`outbox.ScanChecked`（嚴格、只列最上層一般檔、帶 inode 版本；任何一步讀不了 503，目錄還沒建是空清單），遠端走 `RemoteSite.OutboxList`。回應只給 `name,size,modified_at,version`，不給倒數；SVG 檢查經 `Deps.SvgCheck`（nil 就略過）。
+- **下載**（`GET /s/{token}/api/files/{name}`）：驗完 authority 鎖就放；檔名含 `/`、`\`、開頭 `.`、控制字元一律 404；每分享 2、全站 8 格名額（滿了 429 `download`），活到 body 送完或連線中斷。本機走 `outbox.OpenShareFile`（只認單一檔名、fd 綁定開檔、64 MiB 上限 413、檔頭黑名單 404、不可信目錄 503），遠端走 `RemoteSite.OutboxStream`（主機名額用完 429）。body 由 `sendExact` 送：只送宣告的長度，提早 EOF／讀取錯誤就 `http.ErrAbortHandler` 中斷連線、不補零；遠端每塊重設 `TimeoutStreamIdle`（60 秒）閒置 watchdog，逾時與 client 斷線都呼叫 `Close()`（`Transport.Stream` 的 `Close` 必須能打斷進行中的 `Read`）。`?inline=1` 只對 svg／png／jpg／gif／webp 改成 inline＋正確 MIME＋`InlineImageCSP`。SVG 照片內嵌不在這裡（另一張單）。
+
+缺的地基（以小介面先接，nil 一律 503）：
+- `Env.SendShareMessage`：送進 bot 的生命週期（啟動籠子、turn 衝突 409）。
+- `Env.ShareStatus`：側欄燈號字串。
+- `Env.StorageFull`：分享預算 `budget::is_full`。
+- `Env.ShareBaseURL`：`[share] base_url` 設定。
+- `Deps.Page`：嵌入的 `web/dist/share.html`；沒接時回 placeholder。`/assets/*` 也還沒接。
+- 監聽器：`CheckListen` 已移植；實際開 share listener 屬接線。
+- `Deps.SvgCheck`：`svg_check::spawn_check` 的背景檢查與提醒（`core.SvgTracker` 已移植，排程與送提醒還沒接）。
+- `Kick(botID)`：要接到 `admin.KeepDeps.Kick` 與撤銷路徑。
+
+延後：SVG 照片內嵌與 `/assets/*`（`portal_remote_tests.rs` 與 `share_tests` 的下載／列表段），對照見 `reports/go-p3-2495-test-mapping.tsv`。
+
+## P3 herdr 重連復原（#2537，`internal/herdrrecovery`）
+
+- 鎖：`Deps.PassLock` 必須是 reconcile 用的那一顆 `*reconcile.Runner`（全行程只建一顆；`Runner.LockHostPass` 與 `ReconcileHost`／延後與事件觸發的 reconcile 共用同一把 host pass 鎖，對齊 Rust `reconcile::host_pass_lock`），不得另做一張鎖表。`passlock_test.go` 有編譯期斷言與「復原與 reconcile 互相排隊」測試。
+- 不重入：`LockHostPass` 回傳帶標記的 ctx，`Recover` 用它呼叫 `Restarter`；`Restarter` 的實作若在這個 ctx 上再拿同一把鎖，`hostLock` 回 `reconcile.ErrHostPassReentry`（記為該顆 failed），不會死鎖。Restarter 的正式實作不應再取這把鎖。
+- fence：`Deps.Authority.IsCurrent(fence)` 在開頭、backoff 之後、每次重啟之前各查一次。開頭不是現行（或查詢失敗）回 nil、不取鎖；backoff 之後回 report、`skipped=host_fence_stale`（不算一次嘗試）；重啟途中則停止其餘重啟，已接回的照列，`skipped=host_fence_stale`。
+## 專案與 bot 的可寫模型、config→DB 投影（P3-5l，#2510）
+
+### 段一：`[[projects]]`／`[[projects.bots]]` 可寫（`internal/config/projects.go`、`internal/tomltext`）
+
+- `ProjectCfg`／`BotCfg`／`DeputyCfg` 的欄位、順序與省略規則逐欄對齊 Rust am-config：`tomltext.Encode` 的輸出與 `toml::to_string_pretty` 逐位元組相同（fixture `projects` 三個變體，`TestProjectsEncodeMatchesRustTomlPretty`）。缺鍵時的預設照 serde：`mode = "parent_child"`、`host = "local"`、`specialist_dispatch`／`manager_use`／`inject_hooks`／`auto_approve` 為 true、`deputy.after_sec = 180`；`path`、`label`、bot 的 `name`、`kind`、`deputy.bot_id` 缺了載入失敗（`missing field`）。
+- 與 Rust 相同：任何一次寫入都會把每個專案與 bot 的必寫鍵補齊（`mode`、`host`、`manager_use`、`args = []`、`autostart`、`inject_hooks`、`auto_approve`），沒有 bot 的專案寫 `bots = []`。
+- 擁有範圍：`owned.go` 的 `Owned` 多了 `projects`（十個專案鍵、`deputy` 兩個鍵、`role_policy` 與 `bots.runtime_override` 整棵、`bots.env` 的子鍵、二十四個 bot 鍵）。其餘鍵（打錯字、新版欄位、退役的 `executor_pool`／`executor_grants`／`pool_entry`／`instruction_files`）是未知鍵，連註解原樣保留；刪掉的專案或 bot 連同它的註解與未知鍵一起拿掉。
+- 巢狀陣列表：`tomltext` 的掃描把 `[[projects.bots]]` 掛在所屬的 `[[projects]]` 元素底下，逐個專案各自比對（依 `id`、`name`＋`host`、`label`＋`path`、`name`、`label`），所以 bot 不會跨專案配對。新增的表帶著新文字裡的前置空行（同 toml_edit 的 decor）；新的子表插在同前綴兄弟表之後（`[projects.role_policy.advisor]` 接在 `…manager` 後），沒有兄弟就接在該元素最後（`[projects.deputy]` 在 bot 之後）。fixture 的十三個巢狀案例由 `testdata/fixture_gen`（Rust toml_edit）產生。
+- 重新排序：同一組元素在檔案裡相鄰時，整段（含前面的註解與未知鍵）照新順序搬動。**與 Rust 的差異**：Rust 這時合併後重新解析不等於目標，退回整份重寫（註解與未知鍵全失）；Go 不能整份重寫（未擁有全部段落），改成搬段落、註解留著。同組元素之間夾著別的表仍拒寫。
+- JSON 形狀的值（`role_policy`、`runtime_override`）：`config.JSONValue` 把 `json.Number`、`int` 等整數正規化成 `int64`（同 BurntSushi 解碼結果），`nil` 值的鍵拿掉；呼叫端解 JSON 要用 `UseNumber`，否則整數會以 float 寫出（`200000.0`）。空的 `bots`／`args`／`env`／`role_policy` 一律正規化成 nil，`Store.ChangeGuarded` 在 `edit` 之後、比對之前套用（`canonicalProjects`），所以呼叫端給空 slice 或 nil 都一樣。
+- `ProjectCfg.ClearInvalidDeputy` 對齊 Rust `clear_invalid_deputy`；`NewProject`／`NewBot` 帶 Rust `Default` 的值。
+
+### 段二：config→DB 投影（`internal/projection`）
+
+- `Service{Config, Store, Owned, Log, NewID, NewToken}` 對齊 `daemon/src/projection.rs`：`ProjectAtStartup(ctx, allowBulk)`＝`project_config_at_startup`、`UpdateAndProject(ctx, f)`＝`update_and_project`、`DeleteFromConfig(ctx, target)`＝`delete_from_config`（回傳 `Deleting`）。三者共用一個行程內臨界區（Rust `PROJECTION` mutex）；等待臨界區時 ctx 取消就放棄，進去之後的撤銷用 `context.WithoutCancel`。
+- 流程同 Rust `write_then_project`：`ChangeGuarded`（編輯＋`normalize`，guard＝位置判重＋刪除閘）→ 一個寫交易投影 → 失敗就 `Store.Undo`。`normalize` 補 id、trim host 的 `ssh`／`herdr_session`、`ClearInvalidDeputy`。
+- 只寫 shadow DB：全部經 `db.CoreStore.Write`。SQL 常數（upsert 專案／bot、補對話、軟刪、讓出位置與名字、窗口內已刪 bot）與閘門常數由 `TestProjectionSQLMatchesTheRustSourceVerbatim` 對 `daemon/src/projection.rs` 逐字守門（`scripts/ci-rules.tsv` 已把該檔對到 go）。`db.LiveBots`／`db.LiveProjects` 的排序同 am-base。
+- 刪除閘：一次最多少 1 顆 bot、3 個專案或三成；60 秒窗口內已軟刪的 bot 併計；`AM_ALLOW_BULK_DELETE=1`（`BulkDeleteAllowedByEnv`）只放行開機那一次的專案門檻，不放行 bot；supervisor 名下的 bot（`Owned.Owns`）任何情況都不軟刪。拒絕時回 `*ProjectionRefused{Detail, Bots, Projects, SupervisorChildren, BotLimitExceeded}` 並呼叫 `OwnedSource.OpsAlert`（`supervisor_bot_removal_refused`／`projection_removal_refused`）。訊息字串同 Rust。
+- 錯誤對應：`Err`＝`projection_err`（409 `projection_refused`，帶 `config_written:false`、`bots`、`projects`）、`CfgErr`＝`cfg_err`（409 `config_changed_on_disk`、400 `config_invalid`、其餘 502）、`DeleteErr`＝`delete_in_config`（409 `not_in_config`／`delete_refused`）。
+- 撤銷時取回原文：`tomltext.Reinsert`＋`config.renderUndo` 對齊 Rust `removed_rows`。撤銷要插回的專案或 bot（依 `id`）已不在檔案裡時，先從寫入前的全文取它原本的整段（註解、未知鍵）放回，再照常合併。
+- `[[identities]]` 空的 `env`／`args` 與缺鍵視為相同（寫回後比對用），否則有 identity 的檔案改 projects 會被當成需要整份重寫。
+- 接線待辦（P3-2 之後）：`OwnedSource` 由 supervisor 的 `load_owned` 與 `ops_alert` 實作；開機呼叫 `ProjectAtStartup(ctx, BulkDeleteAllowedByEnv())`；config store 要先 `SetHooks(configcheck.Hooks{…})`。
+- 已知差異：告警與 log 不帶呼叫位置；`runaux.CanonicalModel`／`config.NormalizeEffort` 取代 Rust 的同名正規化。
+
+### 段三：給其他套件用的介面
+
+- `projection.Port{Service, Mode}` 實作 `ports.ConfigProjection`（`UpdateAndProject(ctx, fn func(cfg map[string]any) error)`）：map 是 `config.Tree` 的結果，鍵名就是 TOML 鍵（`projects[i].bots[j].name`…），改完由 `config.FromTree` 轉回再走同一條 `Service.UpdateAndProject`，刪除閘與撤銷都相同。
+- `internal/api/core`（#2501）的 `ConfigWriter{CreateProject, PatchProject, RestoreProjectPath}` 是用例層介面，參數是 core 自己的型別（`NewProjectCfg`、`ProjectPatch`、`Relocation`），錯誤也是 core 自己的 `*ProjectionRefused`／`*ConfigInvalid`／`*NotInConfig`／`*DeleteRefused`。本套件不匯入 core（方向相反），接線時要一層薄轉接：三個方法各自呼叫 `Service.UpdateAndProject(ctx, func(*config.Config) error)` 改 `Projects`，再把 `*projection.ProjectionRefused`（同名欄位 `Detail`／`Bots`／`Projects`）、`*configcheck.Invalid`、`*projection.NotInConfig`、`*projection.DeleteRefused` 轉成 core 的型別；`config.ErrConfigChangedOnDisk` 兩邊是同一個值，不用轉。core 的 `cfgErr`／`projectionErr` 與本套件的 `CfgErr`／`Err` 產生相同的回應本文，擇一使用即可。

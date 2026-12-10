@@ -29,6 +29,7 @@ func rc(id, status string, expires *string) qm.ResetCredit {
 }
 
 func TestOnlyCreditsExpiringWithin24hAreDue(t *testing.T) {
+	t.Parallel()
 	m := map[string]qm.Quota{
 		"mac_builder/codex:co0": codexQuota(
 			rc("soon", "available", sp(at(23))),
@@ -46,6 +47,7 @@ func TestOnlyCreditsExpiringWithin24hAreDue(t *testing.T) {
 }
 
 func TestStaleAndNonCodexReadingsAreIgnoredAndAnIDIsListedOnce(t *testing.T) {
+	t.Parallel()
 	c := rc("a", "available", sp(at(3)))
 	m := map[string]qm.Quota{
 		"codex":     codexQuota(c),
@@ -60,6 +62,7 @@ func TestStaleAndNonCodexReadingsAreIgnoredAndAnIDIsListedOnce(t *testing.T) {
 }
 
 func TestMessageNamesTheCreditIdentityAndHowToUseIt(t *testing.T) {
+	t.Parallel()
 	d := Due{Key: "mac_builder/codex:co0", ID: "x", Title: sp("Full reset"), ExpiresAt: testNow.Add(17 * time.Hour)}
 	m := CreditExpiryMessage(d, testNow)
 	if !strings.Contains(m, "『Full reset』12/02 11:00 (+8) 到期") {
@@ -71,6 +74,7 @@ func TestMessageNamesTheCreditIdentityAndHowToUseIt(t *testing.T) {
 }
 
 func TestLabelForEveryKeyShape(t *testing.T) {
+	t.Parallel()
 	cases := map[string]string{
 		"mac_builder/codex:co0": "co0 @mac_builder",
 		"codex":                 "codex",
@@ -99,6 +103,7 @@ func (f *fakeAlerts) PushCreditExpiring(_ context.Context, eventKey, _, text str
 }
 
 func TestEachCreditIsPushedOnceEvenAcrossTicks(t *testing.T) {
+	t.Parallel()
 	clock := portstest.NewFakeClock(testNow.UnixMilli())
 	quotas := map[string]qm.Quota{
 		"mac_builder/codex:co0": codexQuota(rc("c1", "available", sp(at(20))), rc("c2", "available", sp(at(60)))),

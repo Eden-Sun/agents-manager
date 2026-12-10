@@ -212,12 +212,12 @@ pub async fn force_probe(app: &Arc<App>, host: &str, account: Option<&str>) -> R
     Ok((full, stored))
 }
 
-/// `[quota.claude] no_five_hour` 熱重載（#2500）：清單變了就把被標記 key 既有的 5h 讀數與 5h 撞限清掉。
+/// `[quota.claude]` 熱重載（#2500）：`no_five_hour`／`plan_label` 變了就把 claude key 重套一次（方案覆寫、清掉沒有 5h 的讀數與撞限）。
 pub async fn sync_no_five_hour(app: &App) {
     let cfg = app.cfg.quota_fresh().await;
-    if crate::quota::set_no_five_hour(cfg.claude.no_five_hour) {
+    if crate::quota::set_claude_quota_rules(cfg.claude.no_five_hour, cfg.claude.plan_label) {
         let swept = crate::quota::sweep_no_five_hour(app).await;
-        tracing::info!(?swept, "[quota.claude] no_five_hour applied");
+        tracing::info!(?swept, "[quota.claude] applied");
     }
 }
 

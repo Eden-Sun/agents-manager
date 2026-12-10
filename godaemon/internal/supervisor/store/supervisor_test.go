@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"strings"
 	"testing"
@@ -25,6 +26,7 @@ func mustGet(t *testing.T, ctx context.Context, s *db.CoreStore) *Supervisor {
 }
 
 func TestTheRowIsCreatedOnceAndReadBackTheSame(t *testing.T) {
+	t.Parallel()
 	s, ctx := shadow(t)
 	a := mustGet(t, ctx, s)
 	b := mustGet(t, ctx, s)
@@ -40,6 +42,7 @@ func TestTheRowIsCreatedOnceAndReadBackTheSame(t *testing.T) {
 }
 
 func TestAnIntentWriteThatMatchesNoRowIsAnError(t *testing.T) {
+	t.Parallel()
 	s, ctx := shadow(t)
 	mustGet(t, ctx, s)
 	if err := SetDesiredRunning(ctx, s, true); err != nil {
@@ -58,6 +61,7 @@ func TestAnIntentWriteThatMatchesNoRowIsAnError(t *testing.T) {
 }
 
 func TestTheWatchdogReportsGivingUpOnceAndARecoveryReArmsIt(t *testing.T) {
+	t.Parallel()
 	s, ctx := shadow(t)
 	mustGet(t, ctx, s)
 	if err := SetDesiredRunning(ctx, s, true); err != nil {
@@ -113,6 +117,7 @@ func TestTheWatchdogReportsGivingUpOnceAndARecoveryReArmsIt(t *testing.T) {
 }
 
 func TestSwitchingBumpsTheGenerationAndSpendsTheBudget(t *testing.T) {
+	t.Parallel()
 	s, ctx := shadow(t)
 	mustGet(t, ctx, s)
 	until := "2099-01-01T00:00:00Z"
@@ -137,6 +142,7 @@ func TestSwitchingBumpsTheGenerationAndSpendsTheBudget(t *testing.T) {
 }
 
 func TestTheLastWakeUpIsRememberedAcrossReads(t *testing.T) {
+	t.Parallel()
 	s, ctx := shadow(t)
 	if mustGet(t, ctx, s).LastNotifyAt != nil {
 		t.Fatal("never woken yet")
@@ -151,6 +157,7 @@ func TestTheLastWakeUpIsRememberedAcrossReads(t *testing.T) {
 }
 
 func TestAStoredPersonaIsNeverOverwrittenByTheEmbeddedDefault(t *testing.T) {
+	t.Parallel()
 	s, ctx := shadow(t)
 	sup := mustGet(t, ctx, s)
 	if sup.PersonaVersion != 0 || sup.PersonaText != nil {
@@ -204,6 +211,7 @@ func TestAStoredPersonaIsNeverOverwrittenByTheEmbeddedDefault(t *testing.T) {
 }
 
 func TestEverySummaryIsKeptAsAVersionedNote(t *testing.T) {
+	t.Parallel()
 	s, ctx := shadow(t)
 	mustGet(t, ctx, s)
 	if v, err := SetSummary(ctx, s, "第一版"); err != nil || v != 1 {
@@ -240,6 +248,7 @@ func countHandoffNotes(t *testing.T, ctx context.Context, s *db.CoreStore) int {
 }
 
 func TestAFailedHandoffNoteWriteDoesNotCommitTheSummaryVersion(t *testing.T) {
+	t.Parallel()
 	const failSecondNote = "CREATE TRIGGER fail_handoff_note BEFORE INSERT ON supervisor_notes WHEN NEW.kind='handoff' AND NEW.version=2 BEGIN SELECT RAISE(ABORT, 'injected note failure'); END;"
 	s := shadowStore(t, failSecondNote)
 	ctx := context.Background()
@@ -263,19 +272,29 @@ func TestAFailedHandoffNoteWriteDoesNotCommitTheSummaryVersion(t *testing.T) {
 }
 
 func TestHandoffNotesKeepOnlyTheMostRecent(t *testing.T) {
+	t.Parallel()
 	s, ctx := shadow(t)
 	mustGet(t, ctx, s)
-	for i := int64(0); i < HandoffNotesKept+5; i++ {
-		if _, err := SetSummary(ctx, s, "版本"); err != nil {
-			t.Fatal(err)
+	for n := int64(1); n <= HandoffNotesKept+5; n++ {
+		if v, err := SetSummary(ctx, s, fmt.Sprintf("第%d版", n)); err != nil || v != n {
+			t.Fatalf("version = %d, %v", v, err)
 		}
 	}
 	if n := countHandoffNotes(t, ctx, s); int64(n) != HandoffNotesKept {
 		t.Fatalf("notes = %d, want %d", n, HandoffNotesKept)
 	}
+	bodies := queryStrings(t, s, `SELECT body FROM supervisor_notes WHERE kind='handoff' ORDER BY version`)
+	last := fmt.Sprintf("第%d版", HandoffNotesKept+5)
+	if len(bodies) == 0 || bodies[0] != "第6版" || bodies[len(bodies)-1] != last {
+		t.Fatalf("the oldest five were pruned: %v", bodies)
+	}
+	if sum := mustGet(t, ctx, s).Summary; sum == nil || *sum != last {
+		t.Fatalf("the current summary is untouched: %v", sum)
+	}
 }
 
 func TestSQLMatchesTheRustStoreVerbatim(t *testing.T) {
+	t.Parallel()
 	src, err := os.ReadFile("../../../../crates/am-supervisor/src/supervisor/store.rs")
 	if err != nil {
 		t.Fatal(err)
