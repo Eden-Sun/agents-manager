@@ -18,7 +18,7 @@ func convBot(conv string) string {
 	return "b"
 }
 
-func (e *env) message(t *testing.T, id, conv, role, content, created string, extra string) {
+func (e *tenv) message(t *testing.T, id, conv, role, content, created string, extra string) {
 	t.Helper()
 	if err := e.store.Write(context.Background(), func(q db.CoreConn) error {
 		_, err := q.ExecContext(context.Background(), "INSERT OR IGNORE INTO conversations (id, bot_id, created_at) VALUES (?, ?, 't')", conv, convBot(conv))
@@ -36,7 +36,7 @@ func (e *env) message(t *testing.T, id, conv, role, content, created string, ext
 }
 
 func TestAQuotedPromptCarriesTheResolvedQuote(t *testing.T) {
-	e := newEnv(t)
+	e := newTEnv(t)
 	e.f.tz = "Asia/Taipei"
 	e.message(t, "ma", "c", "assistant", "先把 API 拆開", "2026-12-04T01:54:00Z", "")
 	w := e.do(http.MethodPost, "/api/bots/b/prompt", `{"text":"好","reply_quote":{"message_id":"ma","quote":"  先把\tAPI\u0007 拆開 "}}`, asUser)
@@ -51,7 +51,7 @@ func TestAQuotedPromptCarriesTheResolvedQuote(t *testing.T) {
 }
 
 func TestReplyQuoteRefusalsMatchRust(t *testing.T) {
-	e := newEnv(t)
+	e := newTEnv(t)
 	e.message(t, "ms", "c", "system", "note", "2026-12-04T01:54:00Z", "")
 	e.message(t, "mb", "c", "assistant", "   ", "2026-12-04T01:54:00Z", "")
 	e.message(t, "mr", "c", "user", "x", "2026-12-04T01:54:00Z", "rewound_at='t'")

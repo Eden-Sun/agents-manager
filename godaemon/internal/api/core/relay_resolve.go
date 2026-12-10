@@ -74,12 +74,8 @@ func checkRelayPolicy(ctx context.Context, rt *Runtime, from, to string) error {
 	return nil
 }
 
-func forbidden(body map[string]any) *ports.LcError {
+func forbiddenBody(body map[string]any) *ports.LcError {
 	return &ports.LcError{Kind: ports.LcForbidden, Body: body}
-}
-
-func notFound(what string) *ports.LcError {
-	return &ports.LcError{Kind: ports.LcNotFound, Message: what}
 }
 
 func upstreamErr(err error) *ports.LcError {
@@ -94,12 +90,12 @@ func resolveRelayTarget(w http.ResponseWriter, r *http.Request, rt *Runtime) {
 	}
 	p := principal(r)
 	if p.Kind != auth.Bot {
-		writeErr(w, bad("relay resolution requires a bot principal"))
+		writeTurnErr(w, bad("relay resolution requires a bot principal"))
 		return
 	}
 	out, err := resolveTarget(r.Context(), rt, p.BotID, *q["target"])
 	if err != nil {
-		writeErr(w, err)
+		writeTurnErr(w, err)
 		return
 	}
 	apierr.JSON(w, http.StatusOK, out)
@@ -212,7 +208,7 @@ func resolveNamedTarget(ctx context.Context, rt *Runtime, sender, target string)
 	}
 	switch {
 	case len(rows) == 0 && denied != nil:
-		return nil, forbidden(denied)
+		return nil, forbiddenBody(denied)
 	case len(rows) == 0:
 		return nil, &ports.LcError{Kind: ports.LcNotFoundValue, Body: map[string]any{"error": "not_found", "what": "relay target", "message": relayChildPendingMessage}}
 	case len(rows) != 1:
@@ -303,7 +299,7 @@ func senderScope(ctx context.Context, rt *Runtime, sender string) (*db.Bot, *exp
 		return nil, nil, upstreamErr(err)
 	}
 	if scope == nil {
-		return nil, nil, forbidden(map[string]any{"error": "forbidden", "reason": "cluster_manager_only"})
+		return nil, nil, forbiddenBody(map[string]any{"error": "forbidden", "reason": "cluster_manager_only"})
 	}
 	return from, scope, nil
 }
@@ -344,7 +340,7 @@ func resolveClusterTarget(ctx context.Context, rt *Runtime, sender, name string)
 	}
 	cluster := full.Restricted(*scope)
 	if len(cluster.Members) == 0 {
-		return nil, forbidden(map[string]any{"error": "forbidden", "reason": "cluster_not_dispatchable", "message": "這個群集沒有你可以直接派工的執行者：請改送管理者"})
+		return nil, forbiddenBody(map[string]any{"error": "forbidden", "reason": "cluster_not_dispatchable", "message": "這個群集沒有你可以直接派工的執行者：請改送管理者"})
 	}
 	if m := cluster.PickBest(nil); m != nil {
 		return clusterReply(ctx, rt, sender, m.ID, name, true)
@@ -364,7 +360,7 @@ func resolveClusterTarget(ctx context.Context, rt *Runtime, sender, name string)
 		}
 	}
 	if chosen == "" {
-		return nil, forbidden(map[string]any{"error": "member_not_dispatchable", "message": "群集沒有可派工的成員：成員可能已停用或額度不足", "sent": false})
+		return nil, forbiddenBody(map[string]any{"error": "member_not_dispatchable", "message": "群集沒有可派工的成員：成員可能已停用或額度不足", "sent": false})
 	}
 	return clusterReply(ctx, rt, sender, chosen, name, false)
 }
@@ -419,7 +415,7 @@ func resolveAutoTarget(ctx context.Context, rt *Runtime, sender, selector string
 		chosen = minID(members, dispatchable)
 	}
 	if chosen == "" {
-		return nil, forbidden(map[string]any{"error": "member_not_dispatchable", "message": "沒有可派工的成員：成員可能已停用或額度不足", "sent": false})
+		return nil, forbiddenBody(map[string]any{"error": "member_not_dispatchable", "message": "沒有可派工的成員：成員可能已停用或額度不足", "sent": false})
 	}
 	return clusterReply(ctx, rt, sender, chosen, cluster, false)
 }

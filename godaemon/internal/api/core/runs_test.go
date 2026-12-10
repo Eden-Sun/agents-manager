@@ -33,7 +33,7 @@ import (
 )
 
 const (
-	uiToken    = "ui-token-for-core-tests-0123456789abcdef"
+	tUIToken   = "ui-token-for-core-tests-0123456789abcdef"
 	plainToken = "bot-token-plain-0123456789abcdef0123"
 	agmToken   = "bot-token-agm-0123456789abcdef012345"
 )
@@ -234,7 +234,7 @@ func (f *fakes) SubmitComposerDraft(_ context.Context, bot, expect, crid string)
 	return f.prompted("submit-draft", bot, "", crid, nil, prompt.RelaySrc{}, false, &expect)
 }
 
-type env struct {
+type tenv struct {
 	h     http.Handler
 	up    *upstream
 	f     *fakes
@@ -310,45 +310,43 @@ func openShadow(t *testing.T) *db.CoreStore {
 	return store
 }
 
-func newEnv(t *testing.T) *env {
+func newTEnv(t *testing.T) *tenv {
 	t.Helper()
-	return newEnvWith(t, "")
+	return newTEnvWith(t, "")
 }
 
-func newEnvWith(t *testing.T, liveSeed string) *env {
+func newTEnvWith(t *testing.T, liveSeed string) *tenv {
 	t.Helper()
 	t.Setenv(deps.P2GroupsEnv, Group)
 	up := &upstream{}
-	deps.Configure(deps.Deps{DB: openAuthDB(t, liveSeed), UIToken: auth.Fixed(uiToken), Upstream: up})
+	deps.Configure(deps.Deps{DB: openAuthDB(t, liveSeed), UIToken: auth.Fixed(tUIToken), Upstream: up})
 	t.Cleanup(deps.Reset)
 	store := openShadow(t)
 	f := &fakes{stopped: true}
-	if err := Configure(Runtime{Store: store, Stop: f, Queued: f, Withdraw: f, Abandon: f, Prompt: f, Starting: f, Drafts: f, Typist: f, Draft: f, Inbox: hookinbox.Inbox{DB: store, Clock: portstest.NewFakeClock(1_700_000_000_000)}, Hooks: f, Agents: f, Recheck: f,
+	Configure(Runtime{Store: store, Stop: f, Queued: f, Withdraw: f, Abandon: f, Prompt: f, Starting: f, Drafts: f, Typist: f, Draft: f, Inbox: hookinbox.Inbox{DB: store, Clock: portstest.NewFakeClock(1_700_000_000_000)}, Hooks: f, Agents: f, Recheck: f,
 		Relay: relaypolicy.Policy{Store: store, Deputy: f}, Cluster: f, Sessions: f, Reconcile: f, Followups: f, Starter: f,
-		Intercept: f, Requests: &expectreq.Store{DB: store, Locks: relay.NewLocks()}, APICap: f, APIStart: f, APIPrompt: f}); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(reset)
-	return &env{h: routes.Handler(http.NotFoundHandler()), up: up, f: f, store: store}
+		Intercept: f, Requests: &expectreq.Store{DB: store, Locks: relay.NewLocks()}, APICap: f, APIStart: f, APIPrompt: f})
+	t.Cleanup(Reset)
+	return &tenv{h: routes.Handler(http.NotFoundHandler()), up: up, f: f, store: store}
 }
 
 var (
-	asUser  = []string{"X-AM-Token", uiToken}
+	asUser  = []string{"X-AM-Token", tUIToken}
 	asPlain = []string{"X-AM-Bot-Id", "plain", "X-AM-Bot-Token", plainToken}
 	asAGM   = []string{"X-AM-Bot-Id", "agm", "X-AM-Bot-Token", agmToken}
 )
 
-func (e *env) do(method, path, body string, headers []string) *httptest.ResponseRecorder {
+func (e *tenv) do(method, path, body string, headers []string) *httptest.ResponseRecorder {
 	return e.serve(e.req(method, path, body, headers))
 }
 
-func (e *env) serve(r *http.Request) *httptest.ResponseRecorder {
+func (e *tenv) serve(r *http.Request) *httptest.ResponseRecorder {
 	w := httptest.NewRecorder()
 	e.h.ServeHTTP(w, r)
 	return w
 }
 
-func (e *env) req(method, path, body string, headers []string) *http.Request {
+func (e *tenv) req(method, path, body string, headers []string) *http.Request {
 	r := httptest.NewRequest(method, path, strings.NewReader(body))
 	r.Host = "127.0.0.1"
 	if body != "" {
@@ -367,26 +365,15 @@ func want(t *testing.T, w *httptest.ResponseRecorder, status int, body string) {
 	}
 }
 
-func (e *env) calls(t *testing.T, want string) {
+func (e *tenv) calls(t *testing.T, want string) {
 	t.Helper()
 	if got := strings.Join(e.f.calls, ","); got != want {
 		t.Fatalf("calls = %q, want %q", got, want)
 	}
 }
 
-func TestStopAnswers200WhenARunWasStoppedAnd204OtherwiseLikeRust(t *testing.T) {
-	e := newEnv(t)
-	want(t, e.do(http.MethodPost, "/api/bots/b/stop", "", asUser), http.StatusOK, `{}`)
-	e.f.stopped = false
-	w := e.do(http.MethodPost, "/api/bots/b/stop", "", asUser)
-	if w.Code != http.StatusNoContent || w.Body.Len() != 0 {
-		t.Fatalf("got %d %q", w.Code, w.Body)
-	}
-	e.calls(t, "stop:b,stop:b")
-}
-
 func TestInterruptTakesAnOptionalTurnID(t *testing.T) {
-	e := newEnv(t)
+	e := newTEnv(t)
 	want(t, e.do(http.MethodPost, "/api/bots/b/interrupt", "", asUser), http.StatusOK, `{}`)
 	want(t, e.do(http.MethodPost, "/api/bots/b/interrupt", `{"turn_id":"t1"}`, asUser), http.StatusOK, `{}`)
 	want(t, e.do(http.MethodPost, "/api/bots/b/interrupt", `{}`, asUser), http.StatusOK, `{}`)
@@ -394,7 +381,7 @@ func TestInterruptTakesAnOptionalTurnID(t *testing.T) {
 }
 
 func TestABodyGoCannotMirrorIsLeftToRust(t *testing.T) {
-	e := newEnv(t)
+	e := newTEnv(t)
 	w := e.do(http.MethodPost, "/api/bots/b/interrupt", `{"turn_id":1}`, asUser)
 	if w.Code != http.StatusTeapot || len(e.up.hits) != 1 {
 		t.Fatalf("got %d, hits %v", w.Code, e.up.hits)
@@ -403,7 +390,7 @@ func TestABodyGoCannotMirrorIsLeftToRust(t *testing.T) {
 }
 
 func TestAbortNeedsBothExpectedIDsOrNeither(t *testing.T) {
-	e := newEnv(t)
+	e := newTEnv(t)
 	e.f.abort = stop.AbortResult{Aborted: []ports.TurnID{"t1"}}
 	w := e.do(http.MethodPost, "/api/bots/b/abort", "", asUser)
 	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"aborted":["t1"]`) {
@@ -418,7 +405,7 @@ func TestAbortNeedsBothExpectedIDsOrNeither(t *testing.T) {
 }
 
 func TestSendQueuedNowIsUserOnlyAndAnswersSent(t *testing.T) {
-	e := newEnv(t)
+	e := newTEnv(t)
 	want(t, e.do(http.MethodPost, "/api/bots/b/send-queued-now", `{"expect_run_id":"r1"}`, asUser), http.StatusOK, `{"sent":true}`)
 	w := e.do(http.MethodPost, "/api/bots/b/send-queued-now", "", asAGM)
 	if w.Code != http.StatusForbidden {
@@ -428,9 +415,8 @@ func TestSendQueuedNowIsUserOnlyAndAnswersSent(t *testing.T) {
 }
 
 func TestUserOrAgmRoutesRefuseAPlainBotAndAdmitTheAGM(t *testing.T) {
-	e := newEnv(t)
+	e := newTEnv(t)
 	for _, c := range []struct{ plain, agm string }{
-		{"/api/bots/plain/stop", "/api/bots/agm/stop"},
 		{"/api/bots/plain/interrupt", "/api/bots/agm/interrupt"},
 		{"/api/bots/plain/abort", "/api/bots/agm/abort"},
 	} {
@@ -444,14 +430,14 @@ func TestUserOrAgmRoutesRefuseAPlainBotAndAdmitTheAGM(t *testing.T) {
 	if w := e.do(http.MethodPost, "/api/turns/tq/abandon", "", asPlain); w.Code != http.StatusForbidden {
 		t.Fatalf("plain abandon = %d %s", w.Code, w.Body)
 	}
-	e.calls(t, "stop:agm,interrupt:agm:-,abort:agm:-")
+	e.calls(t, "interrupt:agm:-,abort:agm:-")
 	if len(e.up.hits) != 0 {
 		t.Fatalf("reached Rust: %v", e.up.hits)
 	}
 }
 
 func TestWithdrawByTheUserRestoresTheTextAndBySenderOnlyMarksIt(t *testing.T) {
-	e := newEnv(t)
+	e := newTEnv(t)
 	e.f.withdrawn = start.WithdrawnPrompt{Text: "hello"}
 	want(t, e.do(http.MethodPost, "/api/turns/tq/withdraw", "", asUser), http.StatusOK, `{"attachments":[],"text":"hello"}`)
 	want(t, e.do(http.MethodPost, "/api/turns/tq/withdraw", "", asPlain), http.StatusOK, `{"withdrawn":true}`)
@@ -462,7 +448,7 @@ func TestWithdrawByTheUserRestoresTheTextAndBySenderOnlyMarksIt(t *testing.T) {
 }
 
 func TestLifecycleErrorsKeepTheRustResponseShape(t *testing.T) {
-	e := newEnv(t)
+	e := newTEnv(t)
 	cases := []struct {
 		err    error
 		status int
@@ -478,37 +464,40 @@ func TestLifecycleErrorsKeepTheRustResponseShape(t *testing.T) {
 		want(t, e.do(http.MethodPost, "/api/turns/tq/abandon", "", asUser), c.status, c.body)
 	}
 	e.f.err = &ports.LcError{Kind: ports.LcUnavailable, Body: map[string]any{"error": "busy"}}
-	w := e.do(http.MethodPost, "/api/bots/b/stop", "", asUser)
+	w := e.do(http.MethodPost, "/api/bots/b/interrupt", "", asUser)
 	if w.Code != http.StatusServiceUnavailable || w.Header().Get("Retry-After") != "10" {
 		t.Fatalf("got %d retry=%q", w.Code, w.Header().Get("Retry-After"))
 	}
 	e.f.err = &ports.LcError{Kind: ports.LcUnavailable, Body: map[string]any{"retry_after_secs": float64(0)}}
-	if w := e.do(http.MethodPost, "/api/bots/b/stop", "", asUser); w.Header().Get("Retry-After") != "1" {
+	if w := e.do(http.MethodPost, "/api/bots/b/interrupt", "", asUser); w.Header().Get("Retry-After") != "1" {
 		t.Fatalf("retry floor = %q", w.Header().Get("Retry-After"))
 	}
 }
 
 func TestAnUnconfiguredRuntimeLeavesEveryRouteToRust(t *testing.T) {
-	e := newEnv(t)
-	reset()
-	w := e.do(http.MethodPost, "/api/bots/b/stop", "", asUser)
+	e := newTEnv(t)
+	Reset()
+	w := e.do(http.MethodPost, "/api/bots/b/interrupt", "", asUser)
 	if w.Code != http.StatusTeapot || len(e.up.hits) != 1 {
 		t.Fatalf("got %d hits %v", w.Code, e.up.hits)
 	}
 }
 
 func TestTheGroupIsOffByDefault(t *testing.T) {
-	e := newEnv(t)
+	e := newTEnv(t)
 	t.Setenv(deps.P2GroupsEnv, "")
-	w := e.do(http.MethodPost, "/api/bots/b/stop", "", asUser)
+	w := e.do(http.MethodPost, "/api/bots/b/interrupt", "", asUser)
 	if w.Code != http.StatusTeapot || len(e.f.calls) != 0 {
 		t.Fatalf("got %d calls %v", w.Code, e.f.calls)
 	}
 }
 
-func TestConfigureRefusesNilDeps(t *testing.T) {
-	if !errors.Is(Configure(Runtime{}), ErrMissingDeps) {
-		t.Fatal("nil deps must be refused")
+func TestARuntimeWithoutTheTurnsDepsLeavesTheseRoutesToRust(t *testing.T) {
+	e := newTEnv(t)
+	Configure(Runtime{Store: e.store})
+	w := e.do(http.MethodPost, "/api/bots/b/interrupt", "", asUser)
+	if w.Code != http.StatusTeapot || len(e.up.hits) != 1 || len(e.f.calls) != 0 {
+		t.Fatalf("got %d hits %v calls %v", w.Code, e.up.hits, e.f.calls)
 	}
 }
 

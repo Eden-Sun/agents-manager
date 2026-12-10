@@ -110,10 +110,6 @@ func validateRequestID(label, s string) (string, error) {
 	return t, nil
 }
 
-func badValue(body map[string]any) *ports.LcError {
-	return &ports.LcError{Kind: ports.LcBadValue, Body: body}
-}
-
 func botKindRole(ctx context.Context, s *db.CoreStore, id string) (kind, role *string, err error) {
 	err = s.Read(func(q db.CoreConn) error {
 		rows, err := q.QueryContext(ctx, botKindRoleSQL, id)
@@ -173,7 +169,7 @@ func promptBot(w http.ResponseWriter, r *http.Request, rt *Runtime) {
 	}
 	out, err := runPrompt(r.Context(), rt, r.Header, principal(r), r.PathValue("id"), b, attachments, quote)
 	if err != nil {
-		writeErr(w, err)
+		writeTurnErr(w, err)
 		return
 	}
 	apierr.JSON(w, out.status, out.body)

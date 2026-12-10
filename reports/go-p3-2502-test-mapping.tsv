@@ -1,7 +1,7 @@
 rust_file	rust_test	go_test	note
 daemon/src/api/interrupt_route_tests.rs	an_unreadable_arrival_snapshot_is_a_retryable_503_without_esc	TestLifecycleErrorsKeepTheRustResponseShape	503 body 與 Retry-After 由 handler 原樣轉出；讀不到抵達快照不按 Esc 的判斷在 stop.InterruptTurn（internal/lifecycle/stop/interruption_test.go）
 daemon/src/api/withdraw_turn_tests.rs	withdrawing_an_awaits_idle_turn_returns_its_text_and_attachment_ids	TestWithdrawByTheUserRestoresTheTextAndBySenderOnlyMarksIt	回應形狀在此驗；撤回本身在 start.WithdrawTurn（internal/lifecycle/start/waiting_test.go）
-（Go 新增）		TestStopAnswers200WhenARunWasStoppedAnd204OtherwiseLikeRust	stop_bot
+（Go 新增）		seg6_test.go 的 stopBotRoute 測試	stop_bot：#2542 對齊 go/2501 時路由重複，由 go/2501 的 stopBotRoute 為準（同樣 200 {}／204、脫離 context），本分支那份刪除
 （Go 新增）		TestInterruptTakesAnOptionalTurnID	interrupt_bot 的 Option<Json<InterruptBody>>
 （Go 新增）		TestABodyGoCannotMirrorIsLeftToRust	axum 拒收訊息交 Rust 產生
 （Go 新增）		TestAbortNeedsBothExpectedIDsOrNeither	abort_bot 的 AbortQuery
@@ -10,7 +10,7 @@ daemon/src/api/withdraw_turn_tests.rs	withdrawing_an_awaits_idle_turn_returns_it
 （Go 新增）		TestLifecycleErrorsKeepTheRustResponseShape	LcError::into_response 各型
 （Go 新增）		TestAnUnconfiguredRuntimeLeavesEveryRouteToRust	
 （Go 新增）		TestTheGroupIsOffByDefault	群組 core 預設關閉
-（Go 新增）		TestConfigureRefusesNilDeps	
+（Go 新增）		TestARuntimeWithoutTheTurnsDepsLeavesTheseRoutesToRust	對齊 go/2501 的平鋪 Configure（不回錯）：turns 依賴缺任一就轉 Rust（turnsReady）
 daemon/src/api/prompt_route_tests.rs	an_unsendable_prompt_is_http_422_with_a_machine_readable_body	TestLifecycleRefusalsKeepTheirStatusAndBody	422 body 原樣轉出；判斷在 lifecycle/prompt
 daemon/src/api/prompt_route_tests.rs	a_dispatcher_withdraws_only_its_own_verified_queued_turn	TestOnlyTheVerifiedSenderMayWithdrawItsQueuedRelay	lifecycle/start（waiting_test.go）；路由層見 TestWithdrawByTheUserRestoresTheTextAndBySenderOnlyMarksIt
 daemon/src/api/prompt_route_tests.rs	external_notice_prefixes_and_state_projection_keep_writer_lanes	TestAnExternalChildDonePrefixStillOccupiesTheUserQueueSlot	lifecycle/prompt；state 投影不在本單

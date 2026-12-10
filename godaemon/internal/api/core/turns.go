@@ -17,7 +17,7 @@ func withdrawTurn(w http.ResponseWriter, r *http.Request, rt *Runtime) {
 	turn := r.PathValue("id")
 	if p := principal(r); p.Kind == auth.Bot {
 		if err := rt.Withdraw.WithdrawTurnBySender(r.Context(), turn, p.BotID); err != nil {
-			writeErr(w, err)
+			writeTurnErr(w, err)
 			return
 		}
 		apierr.JSON(w, http.StatusOK, map[string]any{"withdrawn": true})
@@ -25,7 +25,7 @@ func withdrawTurn(w http.ResponseWriter, r *http.Request, rt *Runtime) {
 	}
 	restored, err := rt.Withdraw.WithdrawTurn(r.Context(), turn)
 	if err != nil {
-		writeErr(w, err)
+		writeTurnErr(w, err)
 		return
 	}
 	attachments := restored.Attachments
@@ -37,7 +37,7 @@ func withdrawTurn(w http.ResponseWriter, r *http.Request, rt *Runtime) {
 
 func abandonTurn(w http.ResponseWriter, r *http.Request, rt *Runtime) {
 	if err := rt.Abandon.AbandonTurn(r.Context(), r.PathValue("id")); err != nil {
-		writeErr(w, err)
+		writeTurnErr(w, err)
 		return
 	}
 	apierr.JSON(w, http.StatusOK, map[string]any{})

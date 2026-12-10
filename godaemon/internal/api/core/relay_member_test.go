@@ -28,7 +28,7 @@ type noFiveHour struct{}
 
 func (noFiveHour) NoFiveHour(string) bool { return false }
 
-func memberEnv(t *testing.T, senderRole string, switchOn bool) (*env, *Runtime) {
+func memberEnv(t *testing.T, senderRole string, switchOn bool) (*tenv, *Runtime) {
 	e := resolveEnv(t)
 	on := 0
 	if switchOn {
@@ -37,7 +37,7 @@ func memberEnv(t *testing.T, senderRole string, switchOn bool) (*env, *Runtime) 
 	e.exec(t, "UPDATE projects SET mode='expert', specialist_dispatch=? WHERE id='p'", on)
 	e.exec(t, "INSERT INTO bots (id, project_id, name, kind, hook_token, created_at, managed_by, role) VALUES ('mgr','p','start-manager','claude','hm','t','user',?), ('wk','p','start-worker','claude','hw','t','user','executor')", senderRole)
 	e.exec(t, "INSERT INTO runs (id, bot_id, state, agent_status, pane_id, agent_name, started_at, runtime_role_policy) VALUES ('rm','mgr','running','idle','pm','am','t',?)", "p:local:expert:"+senderRole)
-	rt := runtime.Load()
+	rt := current.Load()
 	rt.Cluster = &expertcluster.Deps{Store: e.store, Quotas: noQuotas{}, Identities: noIdentities{}, FiveHour: noFiveHour{}, Deputy: &relay.Deps{Store: e.store, Locks: relay.NewLocks()}}
 	e.f.start = func(bot string) error {
 		e.exec(t, "INSERT INTO runs (id, bot_id, state, agent_status, pane_id, agent_name, started_at) VALUES ('r-'||?, ?, 'running', 'idle', 'p-'||?, 'a-'||?, 't')", bot, bot, bot, bot)

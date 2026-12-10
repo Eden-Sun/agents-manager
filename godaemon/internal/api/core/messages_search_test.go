@@ -36,7 +36,7 @@ type searchOut struct {
 	} `json:"bots"`
 }
 
-func (e *env) search(t *testing.T, query string) searchOut {
+func (e *tenv) search(t *testing.T, query string) searchOut {
 	t.Helper()
 	w := e.do(http.MethodGet, "/api/search/messages?"+query, "", asUser)
 	var out searchOut
@@ -47,7 +47,7 @@ func (e *env) search(t *testing.T, query string) searchOut {
 }
 
 func TestSearchKeepsLiveBotsAheadOfDeletedOnes(t *testing.T) {
-	e := newEnvWith(t, searchSeed)
+	e := newTEnvWith(t, searchSeed)
 	ids := func(o searchOut) string {
 		var s []string
 		for _, b := range o.Bots {
@@ -68,7 +68,7 @@ func TestSearchKeepsLiveBotsAheadOfDeletedOnes(t *testing.T) {
 }
 
 func TestSearchSnippetIsTheLastWrittenHitWhenTimestampsTie(t *testing.T) {
-	e := newEnvWith(t, searchSeed)
+	e := newTEnvWith(t, searchSeed)
 	out := e.search(t, "q=tiehit")
 	if out.Bots[0].Hits != 2 || !strings.Contains(out.Bots[0].Snippet, "後寫的") {
 		t.Fatalf("%+v", out)
@@ -79,7 +79,7 @@ func TestLikeWildcardsTypedByTheUserAreLiteral(t *testing.T) {
 	if likeEscape("100%") != `100\%` || likeEscape("a_b") != `a\_b` || likeEscape(`c:\path`) != `c:\\path` || likeEscape("plain") != "plain" {
 		t.Fatal("escape")
 	}
-	e := newEnvWith(t, searchSeed)
+	e := newTEnvWith(t, searchSeed)
 	out := e.search(t, "q=100%25")
 	if len(out.Bots) != 1 || out.Bots[0].Hits != 1 || out.Bots[0].Snippet != "100% done" {
 		t.Fatalf("%+v", out)
@@ -87,7 +87,7 @@ func TestLikeWildcardsTypedByTheUserAreLiteral(t *testing.T) {
 }
 
 func TestAnEmptyNeedleAnswersNothingAndBadQueriesGoToRust(t *testing.T) {
-	e := newEnvWith(t, searchSeed)
+	e := newTEnvWith(t, searchSeed)
 	want(t, e.do(http.MethodGet, "/api/search/messages?q=%20%20", "", asUser), http.StatusOK, `{"bots":[],"q":""}`)
 	for _, q := range []string{"q=x&limit=abc", "q=x&q=y", "q=x&limit="} {
 		if w := e.do(http.MethodGet, "/api/search/messages?"+q, "", asUser); w.Code != http.StatusTeapot {

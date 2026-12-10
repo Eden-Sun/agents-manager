@@ -14,7 +14,7 @@ import (
 
 var _ FollowupViewer = (*relay.Deps)(nil)
 
-func (e *env) request(t *testing.T, id, from, to, state, prompt string, extra string) {
+func (e *tenv) request(t *testing.T, id, from, to, state, prompt string, extra string) {
 	t.Helper()
 	e.exec(t, "INSERT INTO relay_requests(id,from_bot_id,to_bot_id,client_request_id,prompt_text,attachments_json,state,created_at) VALUES(?,?,?,'k-'||?,?,'[]',?,?)",
 		id, from, to, id, prompt, state, time.Now().UTC().Format("2006-01-02T15:04:05.000Z"))
@@ -23,7 +23,7 @@ func (e *env) request(t *testing.T, id, from, to, state, prompt string, extra st
 	}
 }
 
-func (e *env) requests(t *testing.T, query string, headers []string) []map[string]any {
+func (e *tenv) requests(t *testing.T, query string, headers []string) []map[string]any {
 	t.Helper()
 	w := e.do(http.MethodGet, "/api/relay-requests"+query, "", headers)
 	if w.Code != http.StatusOK {

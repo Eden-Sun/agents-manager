@@ -3,26 +3,21 @@ package core
 import (
 	"context"
 	"errors"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/relay/expectreq"
 	"net/http"
 	"strconv"
-	"sync/atomic"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/apierr"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumjson"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/start"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/stop"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/relay"
 )
 
 const Group = "core"
 
 type Stopper interface {
-	StopBot(ctx context.Context, bot ports.BotID) (bool, error)
 	InterruptTurn(ctx context.Context, bot ports.BotID, expect *ports.TurnID) error
 	AbortTurns(ctx context.Context, bot ports.BotID, target *stop.AbortTarget) (stop.AbortResult, error)
 }
@@ -40,54 +35,15 @@ type Abandoner interface {
 	AbandonTurn(ctx context.Context, turn ports.TurnID) error
 }
 
-type Runtime struct {
-	Store     *db.CoreStore
-	Stop      Stopper
-	Queued    QueuedSender
-	Withdraw  Withdrawer
-	Abandon   Abandoner
-	Prompt    Prompter
-	Starting  StartingPrompter
-	Drafts    DraftSubmitter
-	Typist    Typist
-	Draft     DraftReader
-	Inbox     HookInbox
-	Hooks     HookSink
-	Agents    AgentsReader
-	Recheck   Rechecker
-	Relay     relay.Policy
-	Cluster   ClusterSource
-	Sessions  HostSessions
-	Reconcile HostReconciler
-	Followups FollowupViewer
-	Starter   MemberStarter
-	Intercept Interceptor
-	Requests  *expectreq.Store
-	APICap    APICap
-	APIStart  APIStarter
-	APIPrompt APIPrompter
+func (rt *Runtime) turnsReady() bool {
+	return rt.Store != nil && rt.Stop != nil && rt.Queued != nil && rt.Withdraw != nil && rt.Abandon != nil &&
+		rt.Prompt != nil && rt.Starting != nil && rt.Drafts != nil && rt.Typist != nil && rt.Draft != nil &&
+		rt.Inbox != nil && rt.Hooks != nil && rt.Agents != nil && rt.Recheck != nil &&
+		rt.Relay != nil && rt.Cluster != nil && rt.Sessions != nil && rt.Reconcile != nil && rt.Followups != nil && rt.Starter != nil &&
+		rt.Intercept != nil && rt.Requests != nil && rt.APICap != nil && rt.APIStart != nil && rt.APIPrompt != nil
 }
-
-var runtime atomic.Pointer[Runtime]
-
-var ErrMissingDeps = errors.New("api/core: missing dependency")
-
-func Configure(rt Runtime) error {
-	if rt.Store == nil || rt.Stop == nil || rt.Queued == nil || rt.Withdraw == nil || rt.Abandon == nil ||
-		rt.Prompt == nil || rt.Starting == nil || rt.Drafts == nil || rt.Typist == nil || rt.Draft == nil ||
-		rt.Inbox == nil || rt.Hooks == nil || rt.Agents == nil || rt.Recheck == nil ||
-		rt.Relay == nil || rt.Cluster == nil || rt.Sessions == nil || rt.Reconcile == nil || rt.Followups == nil || rt.Starter == nil ||
-		rt.Intercept == nil || rt.Requests == nil || rt.APICap == nil || rt.APIStart == nil || rt.APIPrompt == nil {
-		return ErrMissingDeps
-	}
-	runtime.Store(&rt)
-	return nil
-}
-
-func reset() { runtime.Store(nil) }
 
 func init() {
-	deps.RouteWrite(http.MethodPost, "/api/bots/{id}/stop", Group, deps.UserAndBot, ready(stopBot))
 	deps.RouteWrite(http.MethodPost, "/api/bots/{id}/interrupt", Group, deps.UserAndBot, ready(interruptBot))
 	deps.RouteWrite(http.MethodPost, "/api/bots/{id}/abort", Group, deps.UserAndBot, ready(abortBot))
 	deps.RouteWrite(http.MethodPost, "/api/bots/{id}/send-queued-now", Group, deps.UserOnly, ready(sendQueuedNow))
@@ -95,8 +51,8 @@ func init() {
 
 func ready(h func(http.ResponseWriter, *http.Request, *Runtime)) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		rt := runtime.Load()
-		if rt == nil {
+		rt := current.Load()
+		if rt == nil || !rt.turnsReady() {
 			deps.Proxy(w, r)
 			return
 		}
@@ -104,7 +60,7 @@ func ready(h func(http.ResponseWriter, *http.Request, *Runtime)) http.Handler {
 	})
 }
 
-func writeErr(w http.ResponseWriter, err error) {
+func writeTurnErr(w http.ResponseWriter, err error) {
 	var lc *ports.LcError
 	if !errors.As(err, &lc) {
 		apierr.Upstream(err).Write(w)
@@ -147,8 +103,6 @@ func asInt(v any) (int64, bool) {
 	return 0, false
 }
 
-func bad(msg string) *ports.LcError { return &ports.LcError{Kind: ports.LcBad, Message: msg} }
-
 func optionalBody(r *http.Request, fields map[string]axumjson.Field) (present, ok bool) {
 	if r.Header.Get("Content-Type") == "" {
 		return false, true
@@ -161,19 +115,6 @@ func principal(r *http.Request) auth.Principal {
 	return p
 }
 
-func stopBot(w http.ResponseWriter, r *http.Request, rt *Runtime) {
-	had, err := rt.Stop.StopBot(context.WithoutCancel(r.Context()), r.PathValue("id"))
-	if err != nil {
-		writeErr(w, err)
-		return
-	}
-	if !had {
-		w.WriteHeader(http.StatusNoContent)
-		return
-	}
-	apierr.JSON(w, http.StatusOK, map[string]any{})
-}
-
 func interruptBot(w http.ResponseWriter, r *http.Request, rt *Runtime) {
 	var turn *string
 	if _, ok := optionalBody(r, map[string]axumjson.Field{"turn_id": {Dst: &turn}}); !ok {
@@ -181,7 +122,7 @@ func interruptBot(w http.ResponseWriter, r *http.Request, rt *Runtime) {
 		return
 	}
 	if err := rt.Stop.InterruptTurn(r.Context(), r.PathValue("id"), turn); err != nil {
-		writeErr(w, err)
+		writeTurnErr(w, err)
 		return
 	}
 	apierr.JSON(w, http.StatusOK, map[string]any{})
@@ -197,12 +138,12 @@ func abortBot(w http.ResponseWriter, r *http.Request, rt *Runtime) {
 	case hasRun && hasTurn && runID[0] != "" && turnID[0] != "":
 		target = &stop.AbortTarget{RunID: runID[0], TurnID: turnID[0]}
 	default:
-		writeErr(w, bad("expected_run_id and expected_turn_id must be given together"))
+		writeTurnErr(w, bad("expected_run_id and expected_turn_id must be given together"))
 		return
 	}
 	out, err := rt.Stop.AbortTurns(r.Context(), r.PathValue("id"), target)
 	if err != nil {
-		writeErr(w, err)
+		writeTurnErr(w, err)
 		return
 	}
 	apierr.JSON(w, http.StatusOK, out)
@@ -215,7 +156,7 @@ func sendQueuedNow(w http.ResponseWriter, r *http.Request, rt *Runtime) {
 		return
 	}
 	if err := rt.Queued.SendQueuedNow(r.Context(), r.PathValue("id"), expect); err != nil {
-		writeErr(w, err)
+		writeTurnErr(w, err)
 		return
 	}
 	apierr.JSON(w, http.StatusOK, map[string]any{"sent": true})

@@ -69,7 +69,7 @@ func failed(id, reason string) *promptReply {
 }
 
 func botUserOnly() *ports.LcError {
-	return forbidden(map[string]any{"error": "forbidden", "reason": "user_only"})
+	return forbiddenBody(map[string]any{"error": "forbidden", "reason": "user_only"})
 }
 
 func visibleHeader(h http.Header, name string) *string {
@@ -132,7 +132,7 @@ func apiKindGate(ctx context.Context, rt *Runtime, to *db.Bot, p auth.Principal,
 		return err
 	}
 	if dispatch && !advisor {
-		return forbidden(map[string]any{"error": "member_not_dispatchable", "message": fmt.Sprintf("%s 是 %s（純 API 模型），只接受顧問請教，或母子模式下同專案頂層 bot 的請教（--expect-result）", to.Name, to.Kind), "sent": false})
+		return forbiddenBody(map[string]any{"error": "member_not_dispatchable", "message": fmt.Sprintf("%s 是 %s（純 API 模型），只接受顧問請教，或母子模式下同專案頂層 bot 的請教（--expect-result）", to.Name, to.Kind), "sent": false})
 	}
 	if dispatch && advisor && !b.expectResult {
 		return bad("api_native_prompt_unsupported: advisor requires expect_result")
@@ -293,7 +293,7 @@ func clusterTarget(ctx context.Context, rt *Runtime, sender, id, name string) (*
 		return nil, upstreamErr(err)
 	}
 	if scope == nil {
-		return nil, forbidden(map[string]any{"error": "forbidden", "reason": "cluster_manager_only"})
+		return nil, forbiddenBody(map[string]any{"error": "forbidden", "reason": "cluster_manager_only"})
 	}
 	var key *string
 	found := false
@@ -334,7 +334,7 @@ func clusterTarget(ctx context.Context, rt *Runtime, sender, id, name string) (*
 		return nil, bad("target is not a member of that cluster")
 	}
 	if !scope.Allows(id) {
-		return nil, forbidden(map[string]any{"error": "forbidden", "reason": "cluster_not_dispatchable"})
+		return nil, forbiddenBody(map[string]any{"error": "forbidden", "reason": "cluster_not_dispatchable"})
 	}
 	return key, nil
 }

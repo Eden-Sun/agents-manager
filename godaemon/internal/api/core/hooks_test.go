@@ -23,7 +23,7 @@ func stopHook(bot, promptID string) string {
 	return `{"bot_id":"` + bot + `","provider":"claude","payload":{"hook_event_name":"Stop","session_id":"s1","prompt_id":"` + promptID + `"},"received_at":"2026-09-17T12:00:00.000Z"}`
 }
 
-func (e *env) hook(provider, body, token string) (int, string) {
+func (e *tenv) hook(provider, body, token string) (int, string) {
 	headers := []string{}
 	if token != "" {
 		headers = []string{"X-AM-Bot-Token", token}
@@ -32,7 +32,7 @@ func (e *env) hook(provider, body, token string) (int, string) {
 	return w.Code, strings.TrimSpace(w.Body.String())
 }
 
-func (e *env) inboxRows(t *testing.T) int64 {
+func (e *tenv) inboxRows(t *testing.T) int64 {
 	t.Helper()
 	var n int64
 	if err := e.store.Read(func(q db.CoreConn) error {
@@ -50,7 +50,7 @@ func (e *env) inboxRows(t *testing.T) int64 {
 }
 
 func TestTheHookEndpointDoesNotRevealWhetherABotIDExists(t *testing.T) {
-	e := newEnv(t)
+	e := newTEnv(t)
 	var seen []string
 	for _, c := range [][2]string{{"b", "wrong"}, {"gone", "wrong"}, {"gone", ""}, {"no-such-bot", "wrong"}} {
 		code, body := e.hook("claude", stopHook(c[0], "p1"), c[1])
@@ -71,7 +71,7 @@ func TestTheHookEndpointDoesNotRevealWhetherABotIDExists(t *testing.T) {
 }
 
 func TestAPersistedHookIsInTheDatabaseBeforeThe200ComesBack(t *testing.T) {
-	e := newEnv(t)
+	e := newTEnv(t)
 	for i := 0; i < 3; i++ {
 		code, body := e.hook("claude", stopHook("b", "p1"), "tok")
 		want := `{"stored":false}`
@@ -95,7 +95,7 @@ func TestAPersistedHookIsInTheDatabaseBeforeThe200ComesBack(t *testing.T) {
 }
 
 func TestAHookFromAnotherProviderIsA409NamingBoth(t *testing.T) {
-	e := newEnv(t)
+	e := newTEnv(t)
 	code, body := e.hook("claude", strings.Replace(stopHook("cx", "p1"), `"provider":"claude"`, `"provider":"Claude"`, 1), "tok-cx")
 	if code != http.StatusConflict || body != `{"bot_kind":"codex","error":"provider_mismatch","provider":"claude"}` {
 		t.Fatalf("%d %s", code, body)
@@ -106,7 +106,7 @@ func TestAHookFromAnotherProviderIsA409NamingBoth(t *testing.T) {
 }
 
 func TestStatuslineStaysFireAndForget(t *testing.T) {
-	e := newEnv(t)
+	e := newTEnv(t)
 	body := `{"bot_id":"b","provider":"claude","payload":{"hook_event_name":"StatusLine","status_line":"…"},"received_at":"2026-09-17T12:00:00.000Z"}`
 	if code, out := e.hook("claude", body, "tok"); code != http.StatusOK || out != `{}` {
 		t.Fatalf("%d %s", code, out)
@@ -118,12 +118,10 @@ func TestStatuslineStaysFireAndForget(t *testing.T) {
 }
 
 func TestAHookThatCannotBePersistedIsNotAnsweredWith200(t *testing.T) {
-	e := newEnv(t)
-	rt := *runtime.Load()
+	e := newTEnv(t)
+	rt := *current.Load()
 	rt.Inbox = failingInbox{}
-	if err := Configure(rt); err != nil {
-		t.Fatal(err)
-	}
+	Configure(rt)
 	if code, body := e.hook("claude", stopHook("b", "p1"), "tok"); code != http.StatusServiceUnavailable || body != `{"error":"not persisted"}` {
 		t.Fatalf("%d %s", code, body)
 	}
@@ -131,7 +129,7 @@ func TestAHookThatCannotBePersistedIsNotAnsweredWith200(t *testing.T) {
 }
 
 func TestAHookBodyGoCannotMirrorGoesToRustAndNeedsNoUIToken(t *testing.T) {
-	e := newEnv(t)
+	e := newTEnv(t)
 	for _, body := range []string{`{"provider":"claude"}`, `not json`, `{"bot_id":1}`} {
 		if code, _ := e.hook("claude", body, "tok"); code != http.StatusTeapot {
 			t.Fatalf("%s: %d", body, code)
@@ -152,7 +150,7 @@ func TestTheHookBotReadMatchesTheSchema(t *testing.T) {
 			t.Fatalf("hookrecv.rs no longer has %s", want)
 		}
 	}
-	e := newEnv(t)
+	e := newTEnv(t)
 	if b := readHookBot(context.Background(), e.store, "gone"); !b.Found || !b.Deleted || b.Kind != "claude" || b.Token != "tok" {
 		t.Fatalf("%+v", b)
 	}

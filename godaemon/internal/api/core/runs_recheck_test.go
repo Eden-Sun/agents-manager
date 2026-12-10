@@ -10,7 +10,7 @@ import (
 )
 
 func TestRecheckStatusAnswersTheRunnersReportLikeRust(t *testing.T) {
-	e := newEnv(t)
+	e := newTEnv(t)
 	turn, secs, restart := "t1", int64(42), "restart"
 	e.f.recheck = RecheckResult{RunID: "r1", Outcome: "background", Reason: "background_work", TurnID: &turn,
 		Changed: RecheckChanges{Turn: true}, Before: RecheckStatus{"running", "working"}, After: RecheckStatus{"running", "idle"},
@@ -24,7 +24,7 @@ func TestRecheckStatusAnswersTheRunnersReportLikeRust(t *testing.T) {
 }
 
 func TestRecheckStatusIsForTheUserAndAGMOnly(t *testing.T) {
-	e := newEnv(t)
+	e := newTEnv(t)
 	if w := e.do(http.MethodPost, "/api/bots/b/recheck-status", "", asPlain); w.Code != http.StatusForbidden {
 		t.Fatalf("plain: %d %s", w.Code, w.Body)
 	}
@@ -35,7 +35,7 @@ func TestRecheckStatusIsForTheUserAndAGMOnly(t *testing.T) {
 }
 
 func TestRecheckStatusErrorsKeepTheirRustShape(t *testing.T) {
-	e := newEnv(t)
+	e := newTEnv(t)
 	for _, c := range []struct {
 		err  error
 		code int

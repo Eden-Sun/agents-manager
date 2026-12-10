@@ -9,7 +9,7 @@ import (
 )
 
 func TestKeysAreCheckedLikeShellCheckKeysBeforeAnythingIsSent(t *testing.T) {
-	e := newEnv(t)
+	e := newTEnv(t)
 	cases := []struct{ body, want string }{
 		{`{"keys":[]}`, `keys must not be empty`},
 		{`{"keys":[` + strings.TrimSuffix(strings.Repeat(`"a",`, 65), ",") + `]}`, `too many keys (65, max 64)`},
@@ -28,7 +28,7 @@ func TestKeysAreCheckedLikeShellCheckKeysBeforeAnythingIsSent(t *testing.T) {
 }
 
 func TestTextIsBoundedAndAnswersTheRecordedMessage(t *testing.T) {
-	e := newEnv(t)
+	e := newTEnv(t)
 	want(t, e.do(http.MethodPost, "/api/bots/b/text", `{"text":"`+strings.Repeat("x", maxTextBytes+1)+`"}`, asUser), http.StatusBadRequest,
 		`{"error":"bad_request","message":"text is too long (262145 bytes, max 262144)"}`)
 	want(t, e.do(http.MethodPost, "/api/bots/b/text", `{"text":"hi"}`, asUser), http.StatusOK, `{}`)
@@ -38,7 +38,7 @@ func TestTextIsBoundedAndAnswersTheRecordedMessage(t *testing.T) {
 }
 
 func TestKeysTextAndDraftAreUserOnlyAndOddBodiesGoToRust(t *testing.T) {
-	e := newEnv(t)
+	e := newTEnv(t)
 	for _, c := range []struct{ method, path, body string }{
 		{http.MethodPost, "/api/bots/agm/keys", `{"keys":["a"]}`},
 		{http.MethodPost, "/api/bots/agm/text", `{"text":"a"}`},
@@ -64,7 +64,7 @@ func TestKeysTextAndDraftAreUserOnlyAndOddBodiesGoToRust(t *testing.T) {
 }
 
 func TestComposerDraftReturnsTheSnapshotOrTheLifecycleRefusal(t *testing.T) {
-	e := newEnv(t)
+	e := newTEnv(t)
 	want(t, e.do(http.MethodGet, "/api/bots/b/composer-draft", "", asUser), http.StatusOK, `{"draft":"hi","token":"tok"}`)
 	e.f.err = &ports.LcError{Kind: ports.LcNotFound, Message: "run"}
 	want(t, e.do(http.MethodGet, "/api/bots/b/composer-draft", "", asUser), http.StatusNotFound, `{"error":"not_found","what":"run"}`)

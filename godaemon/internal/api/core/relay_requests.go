@@ -88,7 +88,7 @@ func listRelayRequests(w http.ResponseWriter, r *http.Request, rt *Runtime) {
 	}
 	active := is(q["active"], "1")
 	if active && (q["from"] == nil || *q["from"] == "") {
-		writeErr(w, badValue(map[string]any{"error": "bad_request", "reason": "active_requires_from"}))
+		writeTurnErr(w, badValue(map[string]any{"error": "bad_request", "reason": "active_requires_from"}))
 		return
 	}
 	cfg := relay.FollowCfgFromEnv()
@@ -116,7 +116,7 @@ func listRelayRequests(w http.ResponseWriter, r *http.Request, rt *Runtime) {
 		return res.Err()
 	})
 	if err != nil {
-		writeErr(w, upstreamErr(err))
+		writeTurnErr(w, upstreamErr(err))
 		return
 	}
 	out := make([]map[string]any, 0, len(rows))

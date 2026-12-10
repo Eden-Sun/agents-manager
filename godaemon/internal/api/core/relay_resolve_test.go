@@ -11,7 +11,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/relay/expertcluster"
 )
 
-func (e *env) exec(t *testing.T, stmt string, args ...any) {
+func (e *tenv) exec(t *testing.T, stmt string, args ...any) {
 	t.Helper()
 	if err := e.store.Write(context.Background(), func(q db.CoreConn) error {
 		_, err := q.ExecContext(context.Background(), stmt, args...)
@@ -21,20 +21,20 @@ func (e *env) exec(t *testing.T, stmt string, args ...any) {
 	}
 }
 
-func resolveEnv(t *testing.T) *env {
-	e := newEnv(t)
+func resolveEnv(t *testing.T) *tenv {
+	e := newTEnv(t)
 	e.exec(t, "INSERT INTO bots (id, project_id, name, kind, hook_token, created_at, managed_by) VALUES ('plain', 'p', 'plain', 'claude', 'hp', 't', 'user')")
 	return e
 }
 
-func (e *env) remoteRun(t *testing.T, bot, agent, pane string) {
+func (e *tenv) remoteRun(t *testing.T, bot, agent, pane string) {
 	t.Helper()
 	e.exec(t, "INSERT OR IGNORE INTO projects (id, path, label, host, created_at) VALUES ('rp-'||?, '/remote/'||?, 'remote', 'mac_builder', 't')", bot, bot)
 	e.exec(t, "INSERT INTO bots (id, project_id, name, kind, hook_token, created_at, managed_by) VALUES (?, 'rp-'||?, ?, 'claude', 'h'||?, 't', 'user')", bot, bot, bot, bot)
 	e.exec(t, "INSERT INTO runs (id, bot_id, state, agent_status, pane_id, agent_name, started_at) VALUES ('run-'||?, ?, 'running', 'idle', ?, ?, 't')", bot, bot, pane, agent)
 }
 
-func (e *env) resolve(target string, headers []string) (int, string) {
+func (e *tenv) resolve(target string, headers []string) (int, string) {
 	w := e.do(http.MethodGet, "/api/relay/resolve?target="+target, "", headers)
 	return w.Code, strings.TrimSpace(w.Body.String())
 }

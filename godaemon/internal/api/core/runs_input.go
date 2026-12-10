@@ -108,11 +108,11 @@ func keysBot(w http.ResponseWriter, r *http.Request, rt *Runtime) {
 		return
 	}
 	if refusal != nil {
-		writeErr(w, refusal)
+		writeTurnErr(w, refusal)
 		return
 	}
 	if err := rt.Typist.SendKeys(r.Context(), r.PathValue("id"), keys, expect); err != nil {
-		writeErr(w, err)
+		writeTurnErr(w, err)
 		return
 	}
 	apierr.JSON(w, http.StatusOK, map[string]any{})
@@ -135,12 +135,12 @@ func textBot(w http.ResponseWriter, r *http.Request, rt *Runtime) {
 		return
 	}
 	if len(text) > maxTextBytes {
-		writeErr(w, bad(fmt.Sprintf("text is too long (%d bytes, max %d)", len(text), maxTextBytes)))
+		writeTurnErr(w, bad(fmt.Sprintf("text is too long (%d bytes, max %d)", len(text), maxTextBytes)))
 		return
 	}
 	m, err := rt.Typist.SendTextRecorded(r.Context(), r.PathValue("id"), text, enterOn, expect, recordOn)
 	if err != nil {
-		writeErr(w, err)
+		writeTurnErr(w, err)
 		return
 	}
 	if !recordOn {
@@ -169,7 +169,7 @@ func optionalBool(raw json.RawMessage, def bool) (bool, bool) {
 func composerDraft(w http.ResponseWriter, r *http.Request, rt *Runtime) {
 	out, err := rt.Draft.ComposerDraft(r.Context(), r.PathValue("id"))
 	if err != nil {
-		writeErr(w, err)
+		writeTurnErr(w, err)
 		return
 	}
 	apierr.JSON(w, http.StatusOK, out)

@@ -46,7 +46,7 @@ func init() {
 func recheckStatus(w http.ResponseWriter, r *http.Request, rt *Runtime) {
 	out, err := rt.Recheck.Recheck(context.WithoutCancel(r.Context()), r.PathValue("id"))
 	if err != nil {
-		writeErr(w, err)
+		writeTurnErr(w, err)
 		return
 	}
 	apierr.JSON(w, http.StatusOK, out)

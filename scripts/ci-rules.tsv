@@ -104,6 +104,8 @@ daemon/src/state.rs|daemon,go|@rust|@default
 daemon/src/send_now_capability.rs|daemon,go|@rust|@default
 daemon/src/herdr_recovery.rs|daemon,go|@rust|@default
 daemon/src/herdr_upgrade.rs|daemon,go|@rust|@default
+daemon/src/role_policy.rs|daemon,go|@rust|@default
+daemon/src/primary_order.rs|daemon,go|@rust|@default
 daemon/*|daemon|@rust|@default
 AGENTS.md|ops|-|scripts/lint_scope_test.sh
 crates/*.md|daemon|@rust|@default
@@ -115,6 +117,7 @@ LICENSE|-|-|@default
 .gitignore|-|-|@default
 .github/ISSUE_TEMPLATE/*|-|-|@default
 web/*|web|-|@default
+crates/am-base/src/bot_input.rs|daemon,go|@rust|@default
 crates/am-base/src/herdr_shim.rs|daemon,go|@rust|@default
 crates/am-base/src/bulk_restart.rs|daemon,go|@rust|@default
 crates/am-base/src/shim_refresh.rs|daemon,go|@rust|@default
@@ -134,6 +137,7 @@ crates/am-lifecycle/src/lifecycle/unsent_draft.rs|daemon,go|@rust|@default
 crates/am-base/src/pending_question.rs|daemon,go|@rust|@default
 crates/am-lifecycle/src/turn_error.rs|daemon,go|@rust|@default
 crates/am-lifecycle/src/hookrecv/*|daemon,go|@rust|@default
+crates/am-lifecycle/src/handoff.rs|daemon,go|@rust|@default
 crates/am-base/src/kill_guard.rs|daemon,go|@rust|@default
 crates/am-base/src/cache_clock.rs|daemon,go|@rust|@default
 crates/am-base/src/supervisor_inbox.rs|daemon,go|@rust|@default

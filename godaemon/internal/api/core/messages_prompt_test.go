@@ -11,7 +11,7 @@ import (
 )
 
 func TestAUserPromptGoesToTheLifecycleAndAnswersItsOutcome(t *testing.T) {
-	e := newEnv(t)
+	e := newTEnv(t)
 	e.f.out = ports.PromptOut{TurnID: "t1", MessageID: "m1", Delivery: "ok"}
 	want(t, e.do(http.MethodPost, "/api/bots/b/prompt", `{"text":"hi","client_request_id":" c1 ","attachments":["a1","a2"]}`, asUser),
 		http.StatusOK, `{"turn_id":"t1","message_id":"m1","delivery":"ok"}`)
@@ -22,7 +22,7 @@ func TestAUserPromptGoesToTheLifecycleAndAnswersItsOutcome(t *testing.T) {
 }
 
 func TestTheFlagsPickTheSameLifecycleEntryAsRust(t *testing.T) {
-	e := newEnv(t)
+	e := newTEnv(t)
 	for _, body := range []string{
 		`{"text":"x","client_request_id":"c","queue_if_busy":true}`,
 		`{"text":"x","client_request_id":"c","queue_if_busy":true,"send_now":true}`,
@@ -46,7 +46,7 @@ func TestTheFlagsPickTheSameLifecycleEntryAsRust(t *testing.T) {
 }
 
 func TestARequestRustWouldRefuseNeverReachesTheLifecycle(t *testing.T) {
-	e := newEnv(t)
+	e := newTEnv(t)
 	cases := []struct{ path, body, want string }{
 		{"/api/bots/b/prompt", `{"text":"x","client_request_id":"a b"}`, `{"error":"bad_request","message":"client_request_id must be 1..=200 chars of [A-Za-z0-9._:-]"}`},
 		{"/api/bots/b/prompt", `{"text":"x","client_request_id":"a\nb"}`, `{"error":"bad_request","message":"client_request_id must be 1..=200 chars of [A-Za-z0-9._:-]"}`},
@@ -75,7 +75,7 @@ func TestARequestRustWouldRefuseNeverReachesTheLifecycle(t *testing.T) {
 }
 
 func TestAnAdvisorAPIBotMayQueueOrStartButAPlainOneMayNot(t *testing.T) {
-	e := newEnv(t)
+	e := newTEnv(t)
 	if w := e.do(http.MethodPost, "/api/bots/adv/prompt", `{"text":"x","client_request_id":"c","queue_if_busy":true}`, asUser); w.Code != http.StatusOK {
 		t.Fatalf("advisor = %d %s", w.Code, w.Body)
 	}
@@ -83,7 +83,7 @@ func TestAnAdvisorAPIBotMayQueueOrStartButAPlainOneMayNot(t *testing.T) {
 }
 
 func TestCacheTTLIsValidatedAndAPIBotOnly(t *testing.T) {
-	e := newEnv(t)
+	e := newTEnv(t)
 	for _, raw := range []string{"2h", "", "3600", "1H"} {
 		want(t, e.do(http.MethodPost, "/api/bots/api/prompt", `{"text":"x","cache_ttl":"`+raw+`"}`, asUser), http.StatusBadRequest,
 			`{"allowed":["5m","1h"],"error":"bad_request","reason":"cache_ttl_invalid"}`)
@@ -104,7 +104,7 @@ func TestCacheTTLIsValidatedAndAPIBotOnly(t *testing.T) {
 }
 
 func TestLifecycleRefusalsKeepTheirStatusAndBody(t *testing.T) {
-	e := newEnv(t)
+	e := newTEnv(t)
 	e.f.err = &ports.LcError{Kind: ports.LcUnprocessable, Body: map[string]any{"error": "delivery_unprovable", "reason": "prompt_too_long_to_prove", "sent": false}}
 	want(t, e.do(http.MethodPost, "/api/bots/b/prompt", `{"text":"x"}`, asUser), http.StatusUnprocessableEntity,
 		`{"error":"delivery_unprovable","reason":"prompt_too_long_to_prove","sent":false}`)
@@ -117,7 +117,7 @@ func TestLifecycleRefusalsKeepTheirStatusAndBody(t *testing.T) {
 }
 
 func TestShareReplyVisibleMarksOnlyAShareBotsReply(t *testing.T) {
-	e := newEnv(t)
+	e := newTEnv(t)
 	e.f.out = ports.PromptOut{TurnID: "t", MessageID: "m-share", Delivery: "ok"}
 	e.do(http.MethodPost, "/api/bots/share/prompt", `{"text":"x","share_reply_visible":true}`, asUser)
 	e.f.out.MessageID = "m-plain"
@@ -146,7 +146,7 @@ func TestShareReplyVisibleMarksOnlyAShareBotsReply(t *testing.T) {
 }
 
 func TestBodiesRustWouldRejectStayWithRust(t *testing.T) {
-	e := newEnv(t)
+	e := newTEnv(t)
 	for _, c := range []struct {
 		body    string
 		headers []string
@@ -165,7 +165,7 @@ func TestBodiesRustWouldRejectStayWithRust(t *testing.T) {
 }
 
 func TestTheBotKindReadMatchesTheSchema(t *testing.T) {
-	e := newEnv(t)
+	e := newTEnv(t)
 	kind, role, err := botKindRole(context.Background(), e.store, "adv")
 	if err != nil || kind == nil || *kind != "claude-api" || role == nil || *role != "advisor" {
 		t.Fatalf("kind=%v role=%v err=%v", kind, role, err)

@@ -68,7 +68,7 @@ func ensureRelayMemberReady(ctx context.Context, rt *Runtime, sender, target str
 		return notFound("relay sender")
 	}
 	if to.ManagerUse == 0 {
-		return forbidden(map[string]any{"error": "member_not_dispatchable", "message": fmt.Sprintf("%s 未啟動，且無法自動啟動：成員已停用（manager_use=false）", to.Name), "sent": false})
+		return forbiddenBody(map[string]any{"error": "member_not_dispatchable", "message": fmt.Sprintf("%s 未啟動，且無法自動啟動：成員已停用（manager_use=false）", to.Name), "sent": false})
 	}
 	var project *db.Project
 	if err := rt.Store.Read(func(q db.CoreConn) (err error) {

@@ -36,9 +36,9 @@ var (
 	asMgr  = []string{"X-AM-Bot-Id", "mgr", "X-AM-Bot-Token", mgrToken}
 )
 
-func promptEnv(t *testing.T) *env {
+func promptEnv(t *testing.T) *tenv {
 	t.Helper()
-	e := newEnvWith(t, promptBots)
+	e := newTEnvWith(t, promptBots)
 	e.exec(t, promptBots)
 	e.exec(t, "INSERT INTO bots (id, project_id, name, kind, hook_token, created_at, managed_by) VALUES ('agm', 'p', 'agm', 'claude', ?, 't', 'user')", agmToken)
 	e.exec(t, "INSERT INTO supervisor_roles (role, bot_id, created_at, updated_at) VALUES ('responder', 'agm', 't', 't')")
@@ -49,7 +49,7 @@ func promptEnv(t *testing.T) *env {
 	return e
 }
 
-func expertPromptEnv(t *testing.T) *env {
+func expertPromptEnv(t *testing.T) *tenv {
 	e := promptEnv(t)
 	e.exec(t, "UPDATE projects SET mode='expert' WHERE id='p'")
 	e.exec(t, "UPDATE bots SET role='advisor', model='claude-opus-5-5' WHERE id='adv'")
@@ -247,7 +247,7 @@ func TestClaudeAPIAdvisorRefusesAttachmentsAndNonExpectResult(t *testing.T) {
 	want(t, e.do(http.MethodPost, "/api/bots/adv/prompt", `{"text":"consult","client_request_id":"c2","expect_result":true,"attachments":["att-1"]}`, asMgr), http.StatusBadRequest, `{"error":"bad_request","message":"api_native_prompt_unsupported"}`)
 }
 
-func requestRow(t *testing.T, e *env, id string) (string, *string) {
+func requestRow(t *testing.T, e *tenv, id string) (string, *string) {
 	t.Helper()
 	var state string
 	var errText *string
@@ -369,7 +369,7 @@ func TestAResultRequestRequiresABotPrincipal(t *testing.T) {
 	}
 }
 
-func (e *env) count(t *testing.T, stmt string, args ...any) int {
+func (e *tenv) count(t *testing.T, stmt string, args ...any) int {
 	t.Helper()
 	var n int
 	if err := e.store.Read(func(q db.CoreConn) error {
@@ -410,7 +410,7 @@ func TestTheSameAuthenticatedRequestIDQueuesOnlyOnce(t *testing.T) {
 func TestTheFirstRequestHoldsTheLockAndRespectsATerminalState(t *testing.T) {
 	for _, terminal := range []string{"failed", "delivered"} {
 		e := promptEnv(t)
-		rt := runtime.Load()
+		rt := current.Load()
 		locks := relay.NewLocks()
 		rt.Requests.Locks = locks
 		rt.Requests.AfterInsert = func(ctx context.Context, crid string) {
@@ -436,7 +436,7 @@ func TestTheFirstRequestHoldsTheLockAndRespectsATerminalState(t *testing.T) {
 	}
 }
 
-func (e *env) lastRequest(t *testing.T) string {
+func (e *tenv) lastRequest(t *testing.T) string {
 	t.Helper()
 	var id string
 	if err := e.store.Read(func(q db.CoreConn) error {
@@ -498,7 +498,7 @@ func TestRetryingAClusterRequestAfterItMovedReturnsTheOriginal(t *testing.T) {
 	e.exec(t, "INSERT INTO bots (id, project_id, name, kind, hook_token, created_at, managed_by, role, model) VALUES ('w1','p','w1','claude','h1','t','user','executor','claude-haiku-5-5'), ('w2','p','w2','claude','h2w','t','user','executor','claude-haiku-5-5')")
 	e.exec(t, "UPDATE bots SET model='claude-haiku-5-5' WHERE id='mgr'")
 	e.exec(t, "INSERT INTO runs (id, bot_id, state, agent_status, pane_id, agent_name, started_at, runtime_role_policy) VALUES ('rm','mgr','running','idle','pm','am','t','p:local:expert:manager'), ('r1','w1','running','working','p1','a1','t','p:local:expert:executor'), ('r2','w2','running','working','p2','a2','t','p:local:expert:executor')")
-	rt := runtime.Load()
+	rt := current.Load()
 	cl := &expertcluster.Deps{Store: e.store, Quotas: noQuotas{}, Identities: noIdentities{}, FiveHour: noFiveHour{}, Deputy: &relay.Deps{Store: e.store, Locks: relay.NewLocks()}}
 	rt.Cluster = cl
 	send := func(text string) (int, map[string]any) {
@@ -558,7 +558,7 @@ func rustAPI(t *testing.T) string {
 func TestAStoppedMemberIsStartedAndTheRelayRequestIsPersisted(t *testing.T) {
 	e := expertPromptEnv(t)
 	e.exec(t, "INSERT INTO bots (id, project_id, name, kind, hook_token, created_at, managed_by, role) VALUES ('wk','p','start-worker','claude','hw','t','user','executor')")
-	runtime.Load().Cluster = &expertcluster.Deps{Store: e.store, Quotas: noQuotas{}, Identities: noIdentities{}, FiveHour: noFiveHour{}, Deputy: &relay.Deps{Store: e.store, Locks: relay.NewLocks()}}
+	current.Load().Cluster = &expertcluster.Deps{Store: e.store, Quotas: noQuotas{}, Identities: noIdentities{}, FiveHour: noFiveHour{}, Deputy: &relay.Deps{Store: e.store, Locks: relay.NewLocks()}}
 	e.f.start = func(bot string) error {
 		e.exec(t, "INSERT INTO runs (id, bot_id, state, agent_status, pane_id, agent_name, started_at) VALUES ('r-wk', ?, 'running', 'idle', 'p-wk', 'a-wk', 't')", bot)
 		return nil
