@@ -2,6 +2,7 @@ package maint
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -166,6 +167,7 @@ func TestTheGateTellsNoWindowFromAWindowItCannotRead(t *testing.T) {
 	if _, err := deps(s).Acquire(ctx, acquireReq("restart", "ops", a)); err != nil {
 		t.Fatal(err)
 	}
+	fence := scalarString(t, s, "SELECT CAST(fence AS TEXT) FROM supervisor_leases WHERE resource='restart'")
 	h, u := WindowHeldNow(ctx, s)
 	if h == nil || u != nil || h.Owner != "ops" || h.Resource != "restart" {
 		t.Fatalf("a held restart window must fence: held=%+v unreadable=%+v", h, u)
@@ -174,14 +176,51 @@ func TestTheGateTellsNoWindowFromAWindowItCannotRead(t *testing.T) {
 	if det["reason"] != "maintenance_window" || det["held_by"] != "ops" || det["sent"] != false {
 		t.Fatalf("409 detail: %v", det)
 	}
-	execSQL(t, s, "UPDATE supervisor_leases SET expires_at='not a time' WHERE resource='restart'")
-	h, u = WindowHeldNow(ctx, s)
-	if h != nil || u == nil || u.Resource != "restart" {
-		t.Fatalf("an unreadable expiry must fail closed: held=%+v unreadable=%+v", h, u)
+	mustHold := func(why string) {
+		t.Helper()
+		if h, u := WindowHeldNow(ctx, s); h == nil || u != nil {
+			t.Fatalf("%s: held=%+v unreadable=%+v", why, h, u)
+		}
 	}
-	ud := UnreadableDetail(u)
+	mustBeUnreadableIn := func(ctx context.Context, why, contains string) {
+		t.Helper()
+		h, u := WindowHeldNow(ctx, s)
+		if h != nil || u == nil || u.Resource != "restart" || u.Error == "" || !strings.Contains(u.Error, contains) {
+			t.Fatalf("%s: held=%+v unreadable=%+v", why, h, u)
+		}
+		if until, pu := DispatchPaused(ctx, s); until != nil || pu == nil {
+			t.Fatalf("%s: dispatch must read the same gate: until=%v unreadable=%+v", why, until, pu)
+		}
+	}
+	mustBeUnreadable := func(why, contains string) { t.Helper(); mustBeUnreadableIn(ctx, why, contains) }
+
+	broken, cancel := context.WithCancel(ctx)
+	cancel()
+	mustBeUnreadableIn(broken, "a failed lease read must fail closed, not count as no window", "")
+	ud := UnreadableDetail(func() *ports.WindowUnreadable { _, u := WindowHeldNow(broken, s); return u }())
 	if ud["reason"] != "maintenance_state_unavailable" || ud["sent"] != false || ud["retry_after_secs"] != ports.UnreadableRetrySecs {
 		t.Fatalf("503 detail: %v", ud)
+	}
+	if _, ok := ud["held_by"]; ok {
+		t.Fatalf("an unreadable window must not invent a holder: %v", ud)
+	}
+	mustHold("once reads recover the window is judged again")
+
+	execSQL(t, s, "UPDATE supervisor_leases SET fence='corrupt' WHERE resource='restart'")
+	mustBeUnreadable("a row that cannot be decoded is unreadable", "")
+	execSQL(t, s, "UPDATE supervisor_leases SET fence=CAST(? AS INTEGER) WHERE resource='restart'", fence)
+	mustHold("repairing the row restores the window")
+
+	for _, bad := range []any{nil, "not-a-time"} {
+		execSQL(t, s, "UPDATE supervisor_leases SET expires_at=? WHERE resource='restart'", bad)
+		mustBeUnreadable(fmt.Sprintf("expires_at=%v is unreadable", bad), "expires_at")
+	}
+	execSQL(t, s, "UPDATE supervisor_leases SET released_at=? WHERE resource='restart'", db.Now())
+	if h, u := WindowHeldNow(ctx, s); h != nil || u != nil {
+		t.Fatalf("a released lease is no window: held=%+v unreadable=%+v", h, u)
+	}
+	if until, pu := DispatchPaused(ctx, s); until != nil || pu != nil {
+		t.Fatalf("a released lease must not pause dispatch: until=%v unreadable=%+v", until, pu)
 	}
 }
 
@@ -203,19 +242,52 @@ func TestARetriedAcquireWithTheSameRequestIDGetsTheSameLeaseBack(t *testing.T) {
 	ctx := context.Background()
 	d := deps(s)
 	a := approvedFor(t, s, "ops", "rebuild")
-	rid := "req-retry"
-	req := acquireReq("rebuild", "ops", a)
-	req.RequestID = &rid
-	first, err := d.Acquire(ctx, req)
+	withRID := func(rid *string) AcquireRequest {
+		req := acquireReq("rebuild", "ops", a)
+		req.RequestID = rid
+		return req
+	}
+	rid := "req-secret-1"
+	first, err := d.Acquire(ctx, withRID(&rid))
 	if err != nil {
 		t.Fatal(err)
 	}
-	again, err := d.Acquire(ctx, req)
+	if _, ok := first["replayed"]; ok {
+		t.Fatalf("the first acquire is not a replay: %v", first)
+	}
+	again, err := d.Acquire(ctx, withRID(&rid))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if again["replayed"] != true || leaseFence(t, again) != leaseFence(t, first) || leaseToken(t, again) != leaseToken(t, first) {
 		t.Fatalf("a retry must get the same lease back: first=%v again=%v", first, again)
+	}
+	exp := func(out map[string]any) string { return deref(out["lease"].(map[string]any)["expires_at"].(*string)) }
+	if exp(again) != exp(first) {
+		t.Fatalf("a replay must not extend the lease: first=%s again=%s", exp(first), exp(again))
+	}
+	if got := scalarString(t, s, "SELECT CAST(fence AS TEXT) FROM supervisor_leases WHERE resource='rebuild'"); got != "1" {
+		t.Fatalf("a replay must not bump the fence: %s", got)
+	}
+
+	other := "req-other"
+	for _, r := range []*string{&other, nil} {
+		_, err := d.Acquire(ctx, withRID(r))
+		if got := conflictReason(t, err); got != "lease_held" {
+			t.Fatalf("request_id=%v must not get the lease back: reason=%q err=%v", r, got, err)
+		}
+	}
+	blank := "   "
+	if _, err := d.Acquire(ctx, withRID(&blank)); err == nil || err.(*Error).Kind != "bad" {
+		t.Fatalf("a blank request_id is a bad request: %v", err)
+	}
+
+	if ok, err := store.ReleaseLease(ctx, s, "rebuild", "ops", 1); err != nil || !ok {
+		t.Fatalf("release: ok=%v err=%v", ok, err)
+	}
+	_, err = d.Acquire(ctx, withRID(&rid))
+	if got := conflictReason(t, err); got != "approval_already_used" {
+		t.Fatalf("a released lease cannot be rescued by its request_id: reason=%q err=%v", got, err)
 	}
 }
 
@@ -273,5 +345,31 @@ func TestAWorkingBotBlocksTheWindowAndAnEmptyBoxIsSafe(t *testing.T) {
 	_, err = d.Acquire(ctx, acquireReq("rebuild", "ops", a))
 	if got := conflictReason(t, err); got != "not_idle" {
 		t.Fatalf("a working bot must block: reason=%q err=%v", got, err)
+	}
+}
+
+func TestAcquireRefusesBadRequestsBeforeTouchingTheApproval(t *testing.T) {
+	s := shadowStore(t, "")
+	ctx := context.Background()
+	d := deps(s)
+	a := approvedFor(t, s, "ops", "restart")
+	noIdle := acquireReq("restart", "ops", a)
+	noIdle.RequireIdle = false
+	unknown := acquireReq("reboot", "ops", a)
+	badCommit := acquireReq("restart", "ops", a)
+	c := "not-a-sha"
+	badCommit.Commit = &c
+	for name, req := range map[string]AcquireRequest{"restart without the idle check": noIdle, "unknown resource": unknown, "malformed commit": badCommit} {
+		out, err := d.Acquire(ctx, req)
+		e, ok := err.(*Error)
+		if !ok || e.Kind != "bad" || out != nil {
+			t.Fatalf("%s must be a bad request: out=%v err=%v", name, out, err)
+		}
+	}
+	if got := scalarString(t, s, "SELECT status FROM supervisor_approvals WHERE id=?", a); got != "approved" {
+		t.Fatalf("a refused request must leave the approval untouched: %s", got)
+	}
+	if got := scalarString(t, s, "SELECT COUNT(*) FROM supervisor_leases"); got != "0" {
+		t.Fatalf("a refused request must not take a lease: %s", got)
 	}
 }

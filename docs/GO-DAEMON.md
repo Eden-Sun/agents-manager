@@ -1454,6 +1454,36 @@ incidents 的純測試 16 條（`supervisor/incidents.rs` 的 `mod tests`）：`
 - 依 Rust 原始碼掃描的測試（`every_kind_written_to_the_inbox_has_its_own_routing_branch`、`the_owner_definition_lives_in_exactly_one_place`）：需要 `scripts/ci-rules.tsv` 登記來源檔，兩條都是待辦：寫入端 Go 化後補上 Go 原始碼掃描，並在 `scripts/ci-rules.tsv` 登記來源檔（尚未登記，目前沒有對應測試）。
 - `incidents::the_remote_retry_schedule_is_minutes_not_seconds` 測的是 `shim_refresh::REMOTE_RETRY_WAITS`，不屬於本段，留給 shim_refresh 的單。
 
+## P3 維護窗口、核准接手與閒置回收（P3-3d，`internal/supervisor/maint`、`internal/supervisor/idlesleep`）
+
+維護窗口是 daemon 全域的入場閘門（派工、新 prompt、排隊 flush 三條都讀它），讀的是真的 supervisor store，讀不到一律 fail closed。閒置回收只在有正面證據時停 bot：鎖內重判、先寫標記再停、讀不到就不收。逐條測試對照在 `reports/go-p3-3d-test-mapping.tsv`（done 111、partial 10、owed 3）。
+
+| Rust（`am-supervisor/src/supervisor/`） | Go | 語意與轉譯範圍 |
+|---|---|---|
+| `maintenance::window_held`、`dispatch_paused`、`WindowHeld::refusal`、`WindowUnreadable::refusal` | `WindowHeldNow`、`DispatchPaused`、`HeldDetail`（409 `maintenance_window`）、`UnreadableDetail`（503 `maintenance_state_unavailable`）、`WindowPort`（實作 `ports.MaintenancePort`） | 三態：有窗口、沒有窗口、讀不到。讀租約出錯、列解不開（`fence` 非整數）、沒放掉卻沒有讀得懂的 `expires_at`（NULL 或不是時間）都回 unreadable；讀取恢復後重新判斷。409／503 的 body 與 Rust 原文一致，503 不帶 `held_by`／`expires_at` |
+| `maintenance::release`、`release_restart_on_startup`、`window_closed` | `Release`、`ReleaseRestartOnStartup`、`WindowClosed` | token 驗證、強制釋放、核准標 consumed、窗口結束清 restart holds；`RacePoint("lease_release_after_mark", key)` 對應 Rust 的 race_point（key 為租約 token，無 token 時為 resource） |
+| `maintenance::acquire`（含 `request_id` 重送） | `Deps.Acquire`、`AcquireRequest` | 先驗 `request_id`（空白、超過 200 字 → bad）、resource、commit（`ValidCommit`）與 restart 不得跳過 idle 檢查，再碰核准。重送只在 owner、核准、commit 與 `request_hash` 都相同且租約仍握著時回同一張租約（同 fence、同 token、不延長 `expires_at`）；別的或沒帶 `request_id` → `lease_held`；已還掉或過期 → `approval_already_used` |
+| `maintenance::safety`、`escalation_for`、`held_leases`、`behind_code_commits`、`behind_escalates` | `Deps.Safety`、`Deps.EscalationFor`、`Deps.HeldLeases`、`BehindEscalates` | 升級（縮小封鎖面）條件與 Rust 相同：使用者按升級、等滿門檻，或線上 binary 落後 origin/main 至少 3 個**動到程式碼**的 commit（`ports.DeployBehindInfo.CodeCommits`，對應 `GET /api/deploy/status` 的 `code_commits`；總落後數 `Behind` 不算）。讀不到落後數時當 0、不升級；結果快取 60 秒 |
+| `maintenance` 的常數與輔助（`RESOURCES`、`EXCLUSIVE`、`escalate_after_secs`、`valid_commit`、`lease_deadline`、`request_hash`、`exclude_from_quiet`） | `maintenance_helpers.go` | 常數以 `TestMaintenanceConstantsMatchTheRustSource` 讀 Rust 原始碼守門 |
+| `nr_relay` 申請者身份 | `TryRequesterBotID` | 只認穩定 bot id（軟刪除不算），顯示名稱與 agent 名不是身份 |
+| `failover` | `ResponderUnavailable`、`ShouldReassign`、`ReassignStaleApprovals`、`ReassignAfterSecs` | SQL 逐字守門 `TestReassignSQLMatchesTheRustFailoverVerbatim` |
+| `cli_refresh` | `RefreshCLI`、`InstallExecutable`、`Status`、`RefreshWith`、`ConfiguredRoleDirs`、`ShortHash` | 以暫存檔加 rename 寫入，讀的一方只看得到完整、0755 的執行檔 |
+| `idle_sleep`（`decide`、`candidates`、`sleep_one`、`wake`、`sweep`、`tick`） | `idlesleep.Decide`、`Deps.Candidates`、`Deps.Wake`／`WakeLocked`、`Deps.Tick`、`BackgroundProcs`、`ObserveStatus`／`RetainRuns`、`AllAsleep`／`AsleepJSON` | 跳過理由的順序與 code 逐字對齊；查詢 SQL 讀 Rust 原始碼守門；`AM_IDLE_SLEEP_MINUTES` 同 Rust |
+
+### 已知差異
+
+- **閒置 sweep 逾時或關機**：Rust 的 `select!` drop 掉 round future，round 立刻停止。Go 無法強停 goroutine，所以 `runSweepTask` 會先取消 round 的 context，再最多等 `sweepJoinLimit`（30 秒）讓它結束。guard 由跑 round 的 goroutine 結束時釋放，所以 round 不理取消時 guard 會一直握著，下一輪 sweep 不會與舊 round 重疊，代價是 sweep 暫停到舊 round 返回為止。
+- **落後數快取**：Rust 在 `cfg(test)` 下固定回 0；Go 改由 `Deps.CodeCommits` 注入，未注入時讀 `HostProbes.DeployBehind` 並快取 60 秒。
+- **讀不到的模擬方式**：shadow 寫池禁 DDL，無法像 Rust 的 `fault::break_lease_reads` 改表名。maint 以已取消的 ctx 讓讀租約失敗；idlesleep 以關閉 store 模擬「某張表讀不到」，粒度比 Rust 粗（兩張表分別壞掉的情境無法重現，對照表標 partial）。
+- **`supervisorLock`**：Rust 用 `super::lock()`（supervisor 全域 async 鎖）；Go 目前是 `maint` 套件內的 `sync.Mutex`，只包住 acquire。其他 supervisor 寫入路徑接上 Go 後要改共用同一把鎖。
+
+### 接線備註（尚未切）
+
+- `HostProbes.DeployBehind` 目前只有 `portstest` 的假實作；正式版要讀 deploy status 並填 `CodeCommits`，沒接之前升級只看等待時間與使用者升級。
+- `api/schedules` 的 `Maintenance()` 仍回固定 unreadable；正式組裝時換成 `maint.WindowPort{Store: …}`。`lifecycle/queue` 的 `Maintenance` 欄位也由組裝層注入同一個實作。
+- idlesleep 的三條 owed（restart 清標記、prompt 進來時叫醒）等 lifecycle 的 restart／stop／prompt 接 `WakeLocked`；`events.handle_status` 先記狀態再寫的路徑等 events 單。
+- `GET /api/supervisor/cli` 路由與 `cli_refresh` 的 API 接線待 API 單。
+
 ## P3 倒回（P3-5h，`internal/rewind` 錨點、`internal/runners/rewind`、`internal/api/rewind`）
 
 先前文件沒有 rewind 段；本段是 P3-5h 移植時新增的。
