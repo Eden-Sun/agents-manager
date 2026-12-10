@@ -1950,3 +1950,14 @@ Rust `daemon/src/lifecycle_tests/hookrecv/` 共 80 條：已轉譯 62、近似 7
 - steer（`codex_steer.rs` → `Steerer`）：插隊不建新回合，那一句記成進行中回合的補充（`sent_via=supplement`），回 `send_now: "steered"`。打字前先在 `codex_steers` 記 `pending`，同一個 request id 重送以記憶體快取（上限 1024、滿了淘汰一筆）或 DB 帳為準、不再打第二次；字不同回 409；一個字都沒進 pane 就撤掉 pending 帳。claude 2.1.281 起走 `ClaudeSteerDelivery`（`queue.SendNow.SteerDelivery`），其餘走一般送出。補記訊息或綁附件失敗回 503（`sent:true`），重送只補記。實作可直接當 `OrchestratorDeps.Steer`。
 - 插隊送出（claude send-now）：`OrchestratorDeps.SendNow` 直接用 `queue.SendNow`、`Interrupt` 用 `stop.Service`（編譯期斷言）；打字、按鍵、送達證據由 delivery 的 `SendNowServices` 提供。欠著收尾的 owed_delivery 仍未移植：run 結束、停 bot、Esc 與 hook 補帳那幾條路徑隨 P3-2o 接線。
 - 接線待辦：`queue.Gates.AcceptResumeMenu`／`WithdrawUnlessResumed` 與 `delivery.ClaudeResumeMenu` 改接本套件；`NudgeServices.QueueNudge` 接本單第三段的 `QueueForNextTurn`（`daemon` lane）；`begin_external_turn` 移植時以 `LiveApplyWindows.Match` 壓掉 live apply 自己造成的外部回合（三條 daemon 測試延後到那時轉譯）。
+
+## P3 剩餘 C 類路由（P3-5k，`internal/api/cclass`，#2499）
+
+- 只註冊在影子路由（P2 群 `cclass`，`cmd/agents-managerd-go` 尚未 blank import）；`Configure` 前一律轉 Rust。缺依賴的 handler 回 503 `not_wired`，不猜。
+- 權限：路由層照 `bot_scope_matrix`（`deps.UserOnly`／`deps.UserAndBot`＋`auth.Check` 的 UserOrAgm），handler 再驗一次；讀不到身份回 403 `principal_unknown`。`GET /api/settings/time-zone` bot 可讀。
+- 段一：`settings/time-zone`、`settings/auto-update`、`settings/external-access`、`POST /api/order`、`POST`／`DELETE /api/bots/update-restart`（`GET` 已在 `api/c4`）。
+  - 設定寫入走 `ConfigStore`（`config.Store` 的 `Get`／`Update`）；`config.Store` 目前只擁有 `[server]`／`[[identities]]`／`[[hosts]]`，寫 `[agents]`、`[updates]` 會回 `ErrUnportedRewrite`（502），待 5a 擴大擁有範圍。`ErrConfigChangedOnDisk` 對應 409 `config_changed_on_disk`。
+  - `external-access` 的 listener 管理在 `ExternalAccess` 介面（server 層），路由只做鎖、本機判斷（`access.IsExternal`）、409 形狀。
+  - `order` 的 config 排序走 `ports.ConfigProjection`（`projects[].id`、`projects[].bots[].id`）；`primary` 只寫 `bots.primary_position`。
+  - `update-restart` 的閒置重啟排程（`Schedule`／`RunOnce`）以 `DueRestarter` 注入（正式為 `BulkDue{reconcile.Bulk}`）。
+- 已知差異：時區合法性用 `time.LoadLocation`（系統 tzdata），chrono-tz 認不得但系統有的別名（如 `posixrules`）Go 會接受。
