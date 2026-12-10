@@ -1668,7 +1668,7 @@ Rust 對應的整合測試在 `lifecycle_tests/delivery.rs`（24 條，標 DEFER
 
 pane 走 `Pane`（`ReadSnapshot` 要回 pane／source／format，styled 讀不到時退回 plain 由實作負責，對照 `read_styled_snapshot`）。race point（`draft_before_clear_key`、`draft_after_clear_key`）以 `Service.OnRace` 注入，正式為 nil。
 
-尚未移植：`submit`／`submit_locked`／`submit_gates`／`withdraw_unsubmitted`（依賴 P3-2l `prompt` 的維護窗口、撤回、冪等答覆、resume gate、`pane_ready_for_prompt` 與 `owed_delivery`），待 #2487 合併後在 `prompt` 端組裝；對應 lifecycle_tests 的 submit 類測試一併延後。
+`submit`／`submit_locked`／`submit_gates`／`withdraw_unsubmitted` 在 P3-2k 段六組裝到 `internal/lifecycle/prompt/draftsubmit.go`：`Orchestrator.SubmitGates`（建議下一句也用）、`DraftSubmitter.{Submit, SubmitLocked}`；`SubmitDraftError.EnterMayHaveBeenSent` 對應 Rust 的 `NoKeySent`／`EnterMayHaveBeenSent`。`DraftSubmitDeps` 注入 `composerdraft.Service`、把 `prompt.Client` 轉成 `composerdraft.Pane` 的 `DraftPanes`（組裝端提供，含 pane 寬度與 revision），以及 `PaneTypedMemo`。race point `draft_before_turn_tx`／`draft_before_enter`／`draft_after_enter` 走 `Service.OnRace`。
 
 ### P3-2k 段五：agy 插話（`internal/lifecycle/agyinsert/insert.go`）
 
