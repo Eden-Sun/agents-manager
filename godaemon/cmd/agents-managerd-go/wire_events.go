@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"log/slog"
 	"net/http"
 	"reflect"
 	"sort"
@@ -10,13 +11,18 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/eventbus"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/hookinbox"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/hookrecv"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/routes"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/events"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ws"
 )
 
-const wsGroup = "ws"
+const (
+	wsGroup        = "ws"
+	defaultSession = "default"
+)
 
 type eventsInputs struct {
 	BotStatus   func(ctx context.Context, bot ports.BotID) error
@@ -49,6 +55,17 @@ type eventsInputs struct {
 	Transcript      events.IdleTranscriptSync
 	Exits           events.RunExiter
 	Reconcile       events.HostReconciler
+	RunSessions     events.RunSessions
+
+	MainSession           func() string
+	MainConnected         func(ctx context.Context, up bool)
+	DefaultConnected      func(ctx context.Context, up bool)
+	SyncDefault           func(ctx context.Context) error
+	RefreshHerdrVersion   func(ctx context.Context, host string)
+	RecoverAfterReconnect func(ctx context.Context, host, session string)
+	ReconcileAndAutostart func(ctx context.Context, host string, autostart bool)
+	WantsReconcile        func(ctx context.Context, host, session string, data map[string]any) bool
+	RequestImmediatePass  func(host string)
 }
 
 var pendingEventInputs = map[string]string{
@@ -81,6 +98,17 @@ var pendingEventInputs = map[string]string{
 	"Transcript":      "W1C #2520（閒置時同步 transcript）",
 	"Exits":           "W1A #2518（runstate.Settler）",
 	"Reconcile":       "W2 #2521（reconcile.Runner）",
+	"RunSessions":     "W6 #2525（Rust App::session_for_run：run.herdr_session，空的退回 session_for_bot）",
+
+	"MainSession":           "W6 #2525（[server].herdr_session）",
+	"MainConnected":         "W6 #2525（app.connected＋emit_daemon_status）",
+	"DefaultConnected":      "W1A #2518（set_default_connected）",
+	"SyncDefault":           "W1A #2518（lcaux.SyncDefaultSession）",
+	"RefreshHerdrVersion":   "W6 #2525（refresh_herdr_version）",
+	"RecoverAfterReconnect": "地基缺口：herdr_recovery::recover_after_reconnect＋publish_recovery_report 尚無 Go 實作",
+	"ReconcileAndAutostart": "W2 #2521（messages.ReconcileAndAutostart 包 reconcile.Runner）",
+	"WantsReconcile":        "W1D #2529（messages.DetectionWantsReconcile）",
+	"RequestImmediatePass":  "W2 #2521（reconcile.Runner.RequestImmediatePass）",
 }
 
 type eventsWiring struct {
@@ -93,7 +121,155 @@ type eventsWiring struct {
 	runtime  *eventsRuntime
 }
 
-type eventsRuntime struct{}
+type eventsRuntime struct {
+	c           *core
+	statusLines *events.StatusLines
+	status      *events.StatusPath
+	closer      *events.CloseHandler
+	global      *events.Global
+	worker      *events.Worker
+}
+
+type botStatusEmitter struct{ c *core }
+
+func (e botStatusEmitter) EmitBotStatus(ctx context.Context, bot string) {
+	if err := e.c.events.sink.BotStatusChanged(ctx, bot); err != nil {
+		slog.Warn("bot_status not emitted", "bot", bot, "error", err)
+	}
+}
+
+type projectChanges struct{ c *core }
+
+func (p projectChanges) ProjectChanged(ctx context.Context) {
+	if err := p.c.bus.Emit(ctx, eventbus.KindProjectChanged, map[string]any{}); err != nil {
+		slog.Warn("project_changed not emitted", "error", err)
+	}
+}
+
+func buildEventsRuntime(c *core) (*eventsRuntime, error) {
+	in := c.events.in
+	store := events.Store{S: c.store}
+	status, err := events.NewStatusPath(events.StatusDeps{
+		Registry:       c.events.registry,
+		Store:          store,
+		Sessions:       in.Sessions,
+		Tasks:          c.rt.BgTasks,
+		Receipt:        in.Receipt,
+		DangerousRm:    in.DangerousRm,
+		DangerousBlock: in.DangerousBlock,
+		Observers:      in.Observers,
+		Emitter:        botStatusEmitter{c},
+		Stall:          in.Stall,
+		Nudge:          in.Nudge,
+		Survey:         in.Survey,
+		CodexNotice:    in.CodexNotice,
+		ChildAlerts:    in.ChildAlerts,
+		CodexMigration: in.CodexMigration,
+		BlockedReasons: in.BlockedReasons,
+		CodexQuestions: in.CodexQuestions,
+		FalseBlocked:   in.FalseBlocked,
+		SessionPause:   in.SessionPause,
+		ExternalTurns:  in.ExternalTurns,
+		RemoteDrain:    in.RemoteDrain,
+		Fallback:       in.Fallback,
+		Prompt:         in.Prompt,
+		Composer:       in.Composer,
+		Queue:          in.Queue,
+		Restart:        in.Restart,
+		Transcript:     in.Transcript,
+	})
+	if err != nil {
+		return nil, err
+	}
+	closer, err := events.NewCloseHandler(events.CloseDeps{
+		Registry:  c.events.registry,
+		Store:     store,
+		Sessions:  in.Sessions,
+		Runs:      in.RunSessions,
+		Exits:     in.Exits,
+		Projects:  projectChanges{c},
+		Reconcile: in.Reconcile,
+		Tasks:     c.rt.BgTasks,
+	})
+	if err != nil {
+		return nil, err
+	}
+	global, err := events.NewGlobal(events.GlobalDeps{
+		Close:                 closer,
+		Sessions:              in.Sessions,
+		Tasks:                 c.rt.BgTasks,
+		Lifetime:              c.lifetime(),
+		MainConnected:         in.MainConnected,
+		DefaultConnected:      in.DefaultConnected,
+		SyncDefault:           in.SyncDefault,
+		RefreshHerdrVersion:   in.RefreshHerdrVersion,
+		RecoverAfterReconnect: in.RecoverAfterReconnect,
+		ReconcileAndAutostart: in.ReconcileAndAutostart,
+		WantsReconcile:        in.WantsReconcile,
+		RequestImmediatePass:  in.RequestImmediatePass,
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &eventsRuntime{
+		c:           c,
+		statusLines: events.NewStatusLines(c.rt.BotLock, in.StatusProcessor, c.rt.BgTasks),
+		status:      status,
+		closer:      closer,
+		global:      global,
+		worker:      events.NewWorker(hookinbox.Inbox{DB: c.store, Clock: c.rt.Clock}, in.HookProcessor),
+	}, nil
+}
+
+func (r *eventsRuntime) SubmitStatusLine(body hookrecv.HookBody) {
+	r.statusLines.Submit(r.c.lifetime(), body)
+}
+
+func (r *eventsRuntime) WatchPane(host, session, pane string) {
+	r.c.events.registry.WatchPane(r.c.lifetime(), events.PaneWatch{
+		Key:      events.PaneKey{Host: host, Session: session, Pane: pane},
+		Sessions: r.c.events.in.Sessions,
+		Hooks:    r.status,
+	})
+}
+
+func (r *eventsRuntime) SpawnGlobal(host, session string) {
+	loop := events.GlobalLoop{
+		Host:     host,
+		Session:  session,
+		Role:     events.RoleFor(host, session, r.c.events.in.MainSession()),
+		Sessions: r.c.events.in.Sessions,
+		Hooks:    r.global,
+	}
+	r.c.events.registry.StartGlobal(r.c.lifetime(), host, session, loop.Run)
+}
+
+func (r *eventsRuntime) SpawnGlobalForHost(ctx context.Context, host string) {
+	session, ok := r.c.events.in.Sessions.SessionFor(ctx, host)
+	if !ok {
+		slog.Warn("cannot start global subscription without a configured session", "host", host)
+		return
+	}
+	r.SpawnGlobal(host, session)
+}
+
+func (r *eventsRuntime) runGlobal(ctx context.Context) {
+	main := r.c.events.in.MainSession()
+	r.SpawnGlobalForHost(ctx, events.LocalHost)
+	if main != defaultSession {
+		r.SpawnGlobal(events.LocalHost, defaultSession)
+	}
+	<-ctx.Done()
+	r.c.events.registry.StopAll()
+}
+
+func (r *eventsRuntime) loops() []loop {
+	return []loop{
+		{name: "events-global", run: r.runGlobal},
+		{name: "hook-inbox-worker", restartable: true, run: r.worker.Run},
+		{name: "status-repair", run: r.status.RunRepairLoop},
+	}
+}
 
 type shadowSink struct{ *eventbus.Sink }
 
@@ -133,6 +309,15 @@ func wireEvents(c *core) error {
 		return err
 	}
 	c.events.ws = handler
+	if len(c.events.openInputs()) > 0 {
+		return nil
+	}
+	runtime, err := buildEventsRuntime(c)
+	if err != nil {
+		return err
+	}
+	c.events.runtime = runtime
+	c.loops = append(c.loops, runtime.loops()...)
 	return nil
 }
 
