@@ -19,3 +19,5 @@ func killProc(cmd *exec.Cmd) {
 	_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
 	_ = cmd.Process.Kill()
 }
+
+var signalGroup = func(pgid int, sig syscall.Signal) { _ = syscall.Kill(-pgid, sig) }
