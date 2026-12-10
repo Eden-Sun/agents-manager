@@ -19,13 +19,12 @@ import (
 const maxForwardedSockPath = 100
 
 type run struct {
-	name     string
-	cfg      hosts.HostCfg
-	gen      uint64
-	ctx      context.Context
-	cancel   context.CancelFunc
-	client   *herdr.Client
-	launched bool
+	name   string
+	cfg    hosts.HostCfg
+	gen    uint64
+	ctx    context.Context
+	cancel context.CancelFunc
+	client *herdr.Client
 
 	mu        sync.Mutex
 	master    ports.SSHMaster
