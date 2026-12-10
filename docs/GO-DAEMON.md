@@ -180,8 +180,11 @@ Go 入口（`server.New`）對 Rust 的 URI 解析器不收的 request target �
   - 連外與碰機器都走 port：上游版本的 HTTP 走 `ports.APIHTTPPort`（P3 固定是 `c.deny`，所以 claude／herdr／grok 在 shadow 下一律是「查不到上游」的 error 快照）、`<kind> --version` 與 `grok update` 走 `c.rt.HostExec`、`upstream-update.last.json` 與 `auto-update-attempts.json` 走 `c.rt.LocalFS`（只能寫 shadow 目錄）。
   - 還沒有 Go 實作、以輸入欄位留口的：codex releases 快取（`CodexChangelog`）、agy manifest（`AgyLatest`）、`cli_update::start`（`CLIUpdate`）、`agy_install::install`（`AgyInstall`）、changelog 翻譯觸發（`ChangelogDetected`）。
   - 已移植但沒有呼叫端：`Runner.RefreshNow`（停用／啟用 kind 後重算）、`Runner.Items`（`GET /api/upstream-updates` 的內容）、`PlanPrelogin`／`Prelogins.With`（登入前更新；claude／codex 的安裝要等 `cli_update`）。`update_chain.rs`（更新鏈 API 與開機恢復）未移植。
-- codex 更新通知的判定（`codexupdate.ParsePrompt`／`Decide`）已移植；用它的 update watcher 巡邏還沒移植。
-- 還沒接的：`herdr_recovery`（重連復原；`internal/herdrrecovery` 已在 main，`RecoverAfterReconnect` 的組裝等 `PassLock`／`Restarter`／`Maintenance` 的提供者）。尚未移植的：update watcher。
+- update watcher（#2538）：`internal/updatewatch`，對照 `am-base/update_watch.rs` 與 `daemon/src/runners/update_watch.rs`。迴圈名 `update-watcher`（每 30 秒）：讀每個 running claude／codex／grok／agy run 的畫面交給觀察者（`ObserveRunScreen`），claude／codex 再比磁碟版本、上游目標與畫面提示決定 `runs.update_notice`（`UPDATE … AND update_notice IS ?` 逐字，搶輸就留新值）。
+  - 磁碟版本以 `<kind>@<host>` 快取 300 秒並綁 host fence：換了連線（generation 變）就重讀，讀的途中 host 換掉就丟棄；探測走 `c.rt.HostExec`（shadow 下被 `c.deny` 擋，等於「讀不到磁碟版本」）。畫面走 `c.rt.RunPaneReader`（W6 未接前每輪只清帳、不觀察）。
+  - claude 的上游目標取 upstream update 的快照（`Watch.LatestTargetForHost`），codex 取 `release_triage` 最大版本。
+  - 每輪依 active run／live bot 清 per-run／per-bot 帳：`codexupdate.RetainRuns` 由接線直接呼叫，其餘交 `RetainRunState`／`RetainBotState`；列舉 active run 失敗的那一輪不清。
+- 還沒接的：`herdr_recovery`（重連復原；`internal/herdrrecovery` 已在 main，`RecoverAfterReconnect` 的組裝等 `PassLock`／`Restarter`／`Maintenance` 的提供者）。
 
 | Rust 來源 | Go | 語意 |
 |---|---|---|
