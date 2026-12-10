@@ -3,6 +3,8 @@ package core
 import (
 	"context"
 	"errors"
+	"os"
+	"strings"
 	"testing"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
@@ -169,5 +171,20 @@ func TestLifecycleWorkWhoseHandlerIsDroppedStillFinishes(t *testing.T) {
 		if c.point == "restart_after_stop" && (bots.forcedDone != 1 || *bots.finished[0] != "r-new" || e.emits.kinds()[0] != "bot_changed") {
 			t.Fatalf("restart bookkeeping after the drop: forced=%d finished=%v emits=%v", bots.forcedDone, bots.finished, e.emits.kinds())
 		}
+	}
+}
+
+func TestRacePointNamesMatchRust(t *testing.T) {
+	api, err := os.ReadFile("../../../../daemon/src/api.rs")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []racepoint.Point{pointDeleteAfterIntent, pointDeleteBotAfterDecided, pointDeleteProjectBeforeLock, pointDeleteProjectAfterCommit} {
+		if p == "" || !strings.Contains(string(api), `race_point::hit("`+string(p)+`"`) {
+			t.Errorf("drifted from Rust: %q", p)
+		}
+	}
+	if pointDetachDone != "detach_done" {
+		t.Error(pointDetachDone)
 	}
 }
