@@ -2056,7 +2056,9 @@ redactguard：含檔案內容或檔名的型別（`RFSFrame`、`PrivateFile`、`
 - `Stream`（`hostexec.Port.Stream`，回 `*hostexec.Stream`）：script 放 argv `/bin/sh -c`，stdin 寫完就關（寫入失敗回錯並收掉行程，同 Rust）；stdout 直接是管線，不落地暫存檔；stderr 另收最多 64 KiB（Rust 管線接上不讀，遠端寫滿會卡住）。
   - 圍欄：送出前檢查 `Generation` 等於目前世代、主機未退役，否則 `PortConflict`／`PortNotFound`，不啟動 ssh。`local` 主機回 `PortInvalidInput`。
   - `Close`：殺掉整個程序群組（直接子行程先退出也照殺，收掉留在群組裡、還握著 stderr 的子孫）、以讀取期限打斷進行中的 `Read`、關管線並回收；stderr 讀端等不到 EOF 時直接關掉，讀 stderr 的 goroutine 一定結束。可重複呼叫。
-  - 遠端回收：沒有 stdin 資料時（現有呼叫端都是）遠端命令包一層看門狗：script 在背景跑、另一個行程讀 ssh 的 stdin，stdin 一結束（`Close`／ctx 關掉本機寫端，或 ssh 連線斷掉）就 `kill -TERM 0` 收掉遠端整個 session 的行程群；script 自己結束時看門狗不等 stdin 直接退出並帶回退出碼。帶 stdin 資料的串流照 Rust 寫完就關 stdin，沒有遠端看門狗（shortcut：目前沒有呼叫端帶資料）。
+  - 本機群組所有權：ssh 由一個 `/bin/sh` leader 啟動（leader 是程序群組 leader，ssh 是它的子行程），leader 等 ssh 結束後把退出碼經額外 fd 回報，Go 端用它判斷「已退出」與退出碼；leader 本身直到 `Close` 才 `Wait` 回收，在那之前它至少是殭屍、群組號不會被重用，所以 `Close`／ctx 對群組送訊號一定送到自己的群組；回收後不再送任何訊號。
+  - 遠端回收：遠端命令一律包一層看門狗（不論有無 stdin 資料）：看門狗是脫離前景的背景行程，先用 `head -c <長度>` 把 stdin 資料交給 script（資料送完 script 讀到 EOF），之後繼續讀 ssh 的 stdin；本機 stdin 寫端在 `Close`／ctx 取消時才關（資料 EOF 與取消分開），ssh 斷線也一樣讓它讀到 EOF，接著對自己的程序群組（sshd 為這條命令開的 session）送 `TERM`、2 秒後送 `KILL`（看門狗自己忽略 `TERM`）。看門狗活到串流結束，script 的直屬 shell 先退出、後代仍握著輸出也收得到；script 自己結束時包裝層直接帶退出碼離開，不等 stdin。
+  - 與 Rust 的差異：遠端 script 提早關掉 stdin 時，剩下的資料由看門狗讀掉，大資料不再因此回「write stdin」錯（Rust 會）；ssh 本身先結束時仍回 write stdin 錯。
   - stdout EOF 後 `Close` 等命令退出最多 `ReapTimeout`；逾時被強殺回 `PortFailed`「still running … after stdout ended, killed」，不當成功（呼叫端主動 `Close`／ctx 取消在 EOF 前殺掉的才不算失敗）。被打斷的 `Read` 回錯，不會看起來像正常結束，之後的 `Read` 回 `hostexec.ErrStreamClosed`。這是 5d 接線條件：`fencedBody.Read` 持有主機 authority gate，`Close` 打斷後 retire（重連／repoint）才拿得到寫鎖。
   - `ctx`：取消或到期同樣殺行程並讓 `Read` 回 `PortUnavailable`（`Cause` 為 `context.Canceled`／`DeadlineExceeded`）。`ctx` 管整條串流的生命週期（Rust 靠 drop），呼叫端要傳涵蓋整段下載的 ctx（請求 ctx），不能傳只涵蓋開啟階段的短 ctx。
   - 結束：stdout 讀到 EOF 回 `io.EOF`（同 Rust `Ok(0)`，長度由呼叫端比對）；遠端的退出碼與 stderr 由 `Close` 回報（Rust 不檢查）：255 回 `PortUnavailable`，其他非零回 `PortFailed`；由 `Close`／ctx 主動殺掉的不算失敗。

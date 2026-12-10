@@ -101,7 +101,7 @@ func TestStreamRunsArgvScriptFeedsStdinAndStreamsStdout(t *testing.T) {
 	}
 	argv, _ := os.ReadFile(h.argvLog)
 	lines := strings.Split(strings.TrimSuffix(string(argv), "\n"), "\n")
-	if got, want := lines[len(lines)-1], "/bin/sh -c "+hosts.SHQuote(script); got != want {
+	if got, want := lines[len(lines)-1], streamCommand(script, []byte("abc")); got != want {
 		t.Fatalf("remote command = %q, want %q", got, want)
 	}
 	if got := lines[len(lines)-2]; got != "user@gpu" {
@@ -286,8 +286,8 @@ func TestStreamRefusesTheLocalHostAndACanceledContext(t *testing.T) {
 }
 
 func TestStreamStdinWriteFailureIsAnErrorAndLeavesNothingRunning(t *testing.T) {
-	h := newHarness(t, writeFakeSSH(t, fakeSSHOK), nil)
-	_, err := h.p.Stream(context.Background(), gpuFence(), "exec 0<&-; printf early", bytes.Repeat([]byte{7}, 8<<20))
+	h := newHarness(t, writeFakeSSH(t, fakeSSHRefused), nil)
+	_, err := h.p.Stream(context.Background(), gpuFence(), "true", bytes.Repeat([]byte{7}, 8<<20))
 	if portKind(err) != ports.PortFailed || !strings.Contains(err.Error(), "write stdin") {
 		t.Fatalf("err=%v kind=%v", err, portKind(err))
 	}
@@ -433,5 +433,98 @@ func TestStreamRemoteWatchdogLetsANormalCommandFinishOnItsOwn(t *testing.T) {
 	}
 	if time.Since(started) > 2*time.Second {
 		t.Fatalf("a finished command must not wait for stdin EOF: %v", time.Since(started))
+	}
+}
+
+func TestStreamCancelStopsTheRemoteCommandWithOrWithoutStdinData(t *testing.T) {
+	needSetsid(t)
+	for _, stdin := range [][]byte{nil, []byte("payload")} {
+		h := newHarness(t, writeFakeSSH(t, fakeSSHD), nil)
+		pidFile := filepath.Join(t.TempDir(), "pid")
+		ctx, cancel := context.WithCancel(context.Background())
+		s, err := h.p.Stream(ctx, gpuFence(), "cat >/dev/null; echo $$ > "+hosts.SHQuote(pidFile)+"; exec sleep 300", stdin)
+		if err != nil {
+			t.Fatal(err)
+		}
+		pid := readPid(t, pidFile)
+		t.Cleanup(func() { _ = syscall.Kill(pid, syscall.SIGKILL) })
+		cancel()
+		_ = s.Close()
+		waitDead(t, pid)
+	}
+}
+
+func TestStreamStdinDataReachesTheRemoteScriptThenEnds(t *testing.T) {
+	needSetsid(t)
+	h := newHarness(t, writeFakeSSH(t, fakeSSHD), nil)
+	s, err := h.p.Stream(context.Background(), gpuFence(), "wc -c | tr -d ' '", bytes.Repeat([]byte{7}, 300000))
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := io.ReadAll(s)
+	if err != nil || strings.TrimSpace(string(out)) != "300000" {
+		t.Fatalf("out=%q err=%v", out, err)
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestStreamCloseStopsRemoteDescendantsThatOutliveTheScript(t *testing.T) {
+	needSetsid(t)
+	for name, script := range map[string]string{
+		"holds stdout": "sh -c 'echo $$ > PID; exec sleep 300' &",
+		"ignores TERM": "sh -c 'trap \"\" TERM; echo $$ > PID; while :; do sleep 1; done' &",
+	} {
+		h := newHarness(t, writeFakeSSH(t, fakeSSHD), nil)
+		pidFile := filepath.Join(t.TempDir(), "pid")
+		s, err := h.p.Stream(context.Background(), gpuFence(), strings.ReplaceAll(script, "PID", pidFile), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		pid := readPid(t, pidFile)
+		t.Cleanup(func() { _ = syscall.Kill(pid, syscall.SIGKILL) })
+		time.Sleep(200 * time.Millisecond)
+		if !alive(pid) {
+			t.Fatalf("%s: descendant died before Close", name)
+		}
+		ch := blockedRead(s)
+		_ = s.Close()
+		awaitRead(t, ch)
+		waitDead(t, pid)
+	}
+}
+
+func TestStreamNeverSignalsAGroupItNoLongerOwns(t *testing.T) {
+	h := newHarness(t, writeFakeSSH(t, fakeSSHOK), nil)
+	var sent []int
+	prev := signalGroup
+	signalGroup = func(pgid int, sig syscall.Signal) {
+		if syscall.Kill(pgid, 0) != nil {
+			t.Errorf("signalled group %d after its leader was reaped", pgid)
+		}
+		sent = append(sent, pgid)
+		prev(pgid, sig)
+	}
+	t.Cleanup(func() { signalGroup = prev })
+	s, err := h.p.Stream(context.Background(), gpuFence(), "printf ok", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out, err := io.ReadAll(s); err != nil || string(out) != "ok" {
+		t.Fatalf("out=%q err=%v", out, err)
+	}
+	<-s.exited
+	time.Sleep(100 * time.Millisecond)
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if len(sent) == 0 || sent[0] != s.cmd.Process.Pid {
+		t.Fatalf("Close must signal its own group: %v", sent)
+	}
+	n := len(sent)
+	s.abort(errors.New("late"))
+	if len(sent) != n {
+		t.Fatalf("signalled after the leader was reaped: %v", sent)
 	}
 }
