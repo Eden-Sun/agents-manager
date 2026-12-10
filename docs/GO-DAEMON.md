@@ -1671,6 +1671,20 @@ Rust 對應的整合測試在 `lifecycle_tests/delivery.rs`（24 條，標 DEFER
 pane 走 `Pane`（`ReadSnapshot` 要回 pane／source／format，styled 讀不到時退回 plain 由實作負責，對照 `read_styled_snapshot`）。race point（`draft_before_clear_key`、`draft_after_clear_key`）以 `Service.OnRace` 注入，正式為 nil。
 
 尚未移植：`submit`／`submit_locked`／`submit_gates`／`withdraw_unsubmitted`（依賴 P3-2l `prompt` 的維護窗口、撤回、冪等答覆、resume gate、`pane_ready_for_prompt` 與 `owed_delivery`），待 #2487 合併後在 `prompt` 端組裝；對應 lifecycle_tests 的 submit 類測試一併延後。
+
+### P3-2k 段五：agy 插話（`internal/lifecycle/agyinsert/insert.go`）
+
+| Rust（`agy_insert.rs`） | Go | 說明 |
+|---|---|---|
+| `inserting`／`Inserting`、`is_inserting`、`refuses`、`at_rest`、`screen_refusal`、`refuse_before_typing` | `Inserter.{begin, IsInserting, Refuses, atRest, ScreenRefusal, RefuseBeforeTyping}` | 實作 `delivery.AgyInsertState` 與 `delivery.AgyInsertGate` |
+| `worked_since`、`quiet_since`、`unchanged`、`admit`、`typed_by_the_user` | 同名私有方法 | SQL 逐字 |
+| `insert`、`recover`、`absorb`、`already_inserted` | `Insert`、`Recover`、`absorb`、`AlreadyInserted` | 對應 `queue.Gates.{AgyInsert, AgyRecover}` 與 P3-2l `prompt.AgyInsert` |
+| `codex_steer::{load, open_pending, record_delivery, forget_pending, text_hash, delivery_of}`（agy 用到的部分） | `loadSteer`、`Insert` 內 SQL、`forgetPending`、`TextHash`、`DeliveryOf` | 只用 DB 帳，不含 codex steer 的記憶體 memo；reply quote 先經 `messages.ParseReplyQuote` 再以 serdejson 依欄位順序輸出 |
+| `agy_screen::foreground_busy` | `agyscreen.ForegroundBusy` | |
+
+注入：`Busy`（`WaitingReportedAt` 由組裝端包 `agybusy.Tracker.WaitingOnBackground` 取 `ReportedAt`；agyinsert 不 import agybusy，因 agybusy 測試已 import agyinsert）、`Host`（collect hooks、bot host、`agy_session::last_write`、`pane_ready_for_prompt`、`client_for_run`、herdr `pane_get` 的 idle／done、`deliver_queued_prompt`、`herdr::never_applied`、狀態／訊息／回合／resync 事件、flush 重試排程）、`AgyDialog`（`agy_screen::blocking_dialog`，Go 尚未移植，nil 時 `NewInserter` 拒絕）。race point 以 `Deps.OnRace` 注入。
+
+尚未移植：`agy_screen::blocking_dialog`、`agy_session::last_write` 的實作（組裝端提供）；lifecycle_tests/agy_insert.rs 中需要 queue flush＋hookproc＋statusLine 端到端的 24 條延後到組裝後轉譯。
 SQL 字串逐字與 `store.rs` 一致，由 `TestSQLMatchesTheRustStoreVerbatim` 讀 Rust 原始碼比對（`scripts/ci-rules.tsv` 該列已加 `go`）。Rust 的 8 個 supervisors 單測轉譯（`store_tests/tests_crate_only.rs`：`the_row_is_created_once…`、`an_intent_write…`、`the_watchdog_reports…`、`switching_bumps…`、`the_last_wake_up…`、`a_stored_persona…`、`every_summary_is_kept…`、`a_failed_handoff_note…`），另加 2 個 Go 測試（備註修剪、SQL 守門）。測試的影子庫 helper `shadowStore` 放在套件內的 `_test.go`（守門禁止非測試的 `internal/testdb` 直接開 `OpenShadowRW`）。SQL 守門讀 `crates/am-supervisor/src/supervisor/store.rs` 的字面路徑（守門只認字面路徑）。
 
 ## P3 交辦狀態機（P3-3a-3 地基，`internal/supervisor/assignmentstate`）
