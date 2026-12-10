@@ -793,6 +793,41 @@ func (h *FakeHerdrPort) TabRename(ctx context.Context, fence ports.HostFence, se
 	return nil
 }
 
+func (h *FakeHerdrPort) WorkspaceClose(ctx context.Context, fence ports.HostFence, session ports.SessionID, workspaceID string) error {
+	if err := ctxErr(ctx); err != nil {
+		return err
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.recordLocked(RecordedHerdrCall{Method: "workspace.close", Fence: fence, Session: session, Target: workspaceID})
+	if err := h.popErrLocked("workspace.close"); err != nil {
+		return err
+	}
+	delete(h.workspaces, workspaceID)
+	for id, p := range h.panes {
+		if p.WorkspaceID == workspaceID {
+			delete(h.panes, id)
+		}
+	}
+	return nil
+}
+
+func (h *FakeHerdrPort) EnsureProbeSession(ctx context.Context, fence ports.HostFence) (ports.SessionID, error) {
+	if err := ctxErr(ctx); err != nil {
+		return "", err
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.recordLocked(RecordedHerdrCall{Method: "probe_session.ensure", Fence: fence, Session: ports.ProbeSession})
+	if fence.HostID != ports.ProbeSessionHost {
+		return "", ports.NewPortError(ports.PortInvalidInput, "the probe session only exists on the local host")
+	}
+	if err := h.popErrLocked("probe_session.ensure"); err != nil {
+		return "", err
+	}
+	return ports.ProbeSession, nil
+}
+
 func (h *FakeHerdrPort) TabClose(ctx context.Context, fence ports.HostFence, session ports.SessionID, tabID string) (bool, error) {
 	if err := ctxErr(ctx); err != nil {
 		return false, err
