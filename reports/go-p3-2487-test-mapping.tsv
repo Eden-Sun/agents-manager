@@ -240,7 +240,7 @@ daemon/src/lifecycle_tests/prompt.rs	a_run_that_ends_while_a_send_now_is_owed_an
 daemon/src/lifecycle_tests/prompt.rs	an_esc_after_an_owed_send_now_interrupts_the_message_claude_is_working_on		延後：interrupt_turn 經 owed 帳（P3-2o 接線）
 daemon/src/lifecycle_tests/owed_delivery.rs	a_typed_prompt_whose_delivery_write_is_lost_is_not_reported_as_delivered	TestATypedPromptWhoseDeliveryWriteIsLostIsNotReportedAsDelivered	經 owed 層直接驗；auto_resend=0 寫死在打字前屬 prompt 送達路徑
 daemon/src/lifecycle_tests/owed_delivery.rs	a_typed_but_unprovable_prompt_keeps_its_no_resend_evidence_through_a_lost_write	TestATypedButUnprovablePromptKeepsItsNoResendEvidenceThroughALostWrite	grok 多行判讀屬 delivery，以 unverified 紀錄直接驗
-daemon/src/lifecycle_tests/owed_delivery.rs	retrying_the_same_request_never_types_it_again_and_answers_once_the_write_lands	TestRetryingTheSameRequestNeverTypesItAgainAndAnswersOnceTheWriteLands	同 request id 冪等路徑由 prompt 的 UncommittedAnswer 接；此處驗補寫與送達時間
+daemon/src/lifecycle_tests/owed_delivery.rs	retrying_the_same_request_never_types_it_again_and_answers_once_the_write_lands	TestRetryingTheSameRequestNeverTypesItAgainAndAnswersOnceTheWriteLands＋TestOnlyAnInFlightTurnStillPendingAnswersUncommitted	DB 壞著時同一 crid 重問 UncommittedAnswer 回 503（同 turn、delivery=ok）；寫成後 in_flight＋ok 回 nil（拿到 ok）；非 in_flight／delivery 已寫的反例回 nil；補寫與送達時間。打字次數歸 prompt 編排。突變驗證：拿掉 Delivery 或 Status 任一條件皆紅
 daemon/src/lifecycle_tests/owed_delivery.rs	a_restart_in_the_partial_state_converges_to_unknown_without_a_second_send		延後：rearm_progress（P3-2p）
 daemon/src/lifecycle_tests/owed_delivery.rs	an_agent_blocked_refusal_whose_fail_write_is_lost_is_not_a_plain_failed	TestAnAgentBlockedRefusalWhoseFailWriteIsLostIsNotAPlainFailed	agent.prompt 拒收屬 delivery，直接以 Closed 驗
 daemon/src/lifecycle_tests/owed_delivery.rs	the_startup_recovery_settles_this_processs_owed_result_instead_of_taking_it_for_an_orphan		延後：rearm_progress 與 progress poller（P3-2p）
@@ -260,3 +260,8 @@ crates/am-lifecycle/src/lifecycle/owed_delivery.rs	an_owed_delivery_reads_as_unk
 （Go 新增）		TestAnEmptyTurnIsRefusedBeforeAnyWrite	零值 sentinel
 （Go 新增）		TestNewRefusesNilDeps	
 （Go 新增）		TestOwedSQLMatchesTheRustSource	逐字 SQL 守門
+（Go 新增）		TestClosingATurnAnotherPathAlreadySettledLeavesItsDeliveryAlone	守 only_pending：別的路已收掉的 turn，Closed 不蓋掉 delivery（拿掉 onlyPendingSQL 即紅）
+（Go 新增）		TestALaterOwedWriteForTheSameTurnReplacesTheEarlierOne	守 record 去重只留最後一筆（拿掉 DeleteFunc 即紅）
+（Go 新增）		TestAnOwedReleaseIsRetriedAsAReleaseAndAPutBackAsAPutBack	假 Queue 區分 PutBack／ReleaseClaim，欠著的重試照原種類（互換即紅）
+（Go 新增）		TestTheTimedRetryWaitsForTheBotLock	定時重試要拿 bot 鎖（拿掉 LockBot 即紅）
+（Go 新增）		TestOwedWritesOutliveTheCallersContext	補寫與第一次寫都 WithoutCancel（拿掉任一即紅）

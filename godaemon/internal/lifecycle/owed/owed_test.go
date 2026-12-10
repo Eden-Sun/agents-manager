@@ -53,6 +53,7 @@ type fakes struct {
 	armed    []string
 	turns    []string
 	messages []string
+	queued   []string
 }
 
 func (f *fakes) ArmAfterOwedWrite(_ context.Context, run ports.RunID, _ ports.BotID, turn ports.TurnID) {
@@ -60,14 +61,20 @@ func (f *fakes) ArmAfterOwedWrite(_ context.Context, run ports.RunID, _ ports.Bo
 	defer f.mu.Unlock()
 	f.armed = append(f.armed, run+"|"+turn)
 }
-func (f *fakes) PutBack(ctx context.Context, _ ports.BotID, _ string, turn ports.TurnID, _, _ string) error {
+func (f *fakes) requeue(ctx context.Context, call string, turn ports.TurnID) error {
+	f.mu.Lock()
+	f.queued = append(f.queued, call+":"+turn)
+	f.mu.Unlock()
 	return f.store.Write(ctx, func(q db.CoreConn) error {
 		_, err := q.ExecContext(ctx, "UPDATE turns SET status='queued', run_id=NULL WHERE id=? AND status='in_flight'", turn)
 		return err
 	})
 }
-func (f *fakes) ReleaseClaim(ctx context.Context, bot ports.BotID, turn ports.TurnID, _ string) error {
-	return f.PutBack(ctx, bot, "", turn, "", "")
+func (f *fakes) PutBack(ctx context.Context, _ ports.BotID, _ string, turn ports.TurnID, _, _ string) error {
+	return f.requeue(ctx, "putback", turn)
+}
+func (f *fakes) ReleaseClaim(ctx context.Context, _ ports.BotID, turn ports.TurnID, _ string) error {
+	return f.requeue(ctx, "release", turn)
 }
 func (f *fakes) EmitTurn(_ context.Context, turn ports.TurnID) {
 	f.mu.Lock()
@@ -84,6 +91,7 @@ func (f *fakes) TurnChanged(context.Context, ports.TurnID) error                
 func (f *fakes) Begin(context.Context, ports.BotID, ports.TurnID, string) error { return nil }
 
 type env struct {
+	locks *appstate.BotLocks
 	s     *Service
 	f     *fakes
 	store *db.CoreStore
@@ -101,7 +109,8 @@ func newEnv(t *testing.T) *env {
 	})
 	f := &fakes{store: store}
 	marker := &lazyMarker{}
-	s, err := New(Deps{Store: store, Locks: appstate.NewBotLocks(), Clock: clock, Tasks: tasks, Marker: marker, LateProof: f, Queue: f, Events: f})
+	locks := appstate.NewBotLocks()
+	s, err := New(Deps{Store: store, Locks: locks, Clock: clock, Tasks: tasks, Marker: marker, LateProof: f, Queue: f, Events: f})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -110,7 +119,7 @@ func newEnv(t *testing.T) *env {
 		t.Fatal(err)
 	}
 	marker.p = p
-	return &env{s: s, f: f, store: store, clock: clock}
+	return &env{locks: locks, s: s, f: f, store: store, clock: clock}
 }
 
 func (e *env) exec(t *testing.T, q string, args ...any) {
@@ -218,12 +227,124 @@ func TestRetryingTheSameRequestNeverTypesItAgainAndAnswersOnceTheWriteLands(t *t
 	sentAt := "2026-09-16T12:00:00.000Z"
 	eq(t, e.s.DeliveredAt(testCtx, "b", "t", submitted(), sentAt) != nil, true)
 	eq(t, e.s.SettleLocked(testCtx, "b") != nil, true, "DB 還壞著")
+	again := e.s.UncommittedAnswer(e.turn(t, "t"), "m")
+	if again == nil {
+		t.Fatal("DB 還壞著：同一個 crid 重問仍是 503")
+	}
+	eq(t, again.Body["turn_id"], any("t"), "重問指向同一個 turn")
+	eq(t, again.Body["delivery"], any("ok"))
 	e.heal(t)
 	eq(t, e.s.SettleLocked(testCtx, "b"), error(nil))
 	tr := e.turn(t, "t")
 	eq(t, tr.Status+"|"+tr.Delivery, "in_flight|ok")
 	eq(t, tr.DeliveryVerified, int64(1))
 	eq(t, *tr.DeliveredAt, sentAt, "送達時間是送出的那一刻")
+	eq(t, e.s.UncommittedAnswer(tr, "m") == nil, true, "DB 好了：同一個 crid 重問拿到寫好的 ok，不是 503")
+}
+
+func TestOnlyAnInFlightTurnStillPendingAnswersUncommitted(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	e.lose(t)
+	eq(t, e.s.Delivered(testCtx, "b", "t", submitted()) != nil, true)
+	tr := e.turn(t, "t")
+	eq(t, e.s.UncommittedAnswer(tr, "m") != nil, true, "in_flight＋pending＝503")
+	for _, status := range []string{"queued", "completed", "failed", "interrupted"} {
+		other := tr
+		other.Status = status
+		eq(t, e.s.UncommittedAnswer(other, "m") == nil, true, status+"：不是 in_flight 就不回 503，即使帳還欠著")
+	}
+	for _, delivery := range []string{"ok", "unverified", "unknown", "failed"} {
+		other := tr
+		other.Delivery = delivery
+		eq(t, e.s.UncommittedAnswer(other, "m") == nil, true, delivery+"：送達已寫就不回 503")
+	}
+	eq(t, e.s.Owes("b"), 1)
+}
+
+func TestClosingATurnAnotherPathAlreadySettledLeavesItsDeliveryAlone(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	e.exec(t, "UPDATE turns SET status='completed', delivery='ok', delivery_verified=1 WHERE id='t'")
+	applied, err := e.s.Closed(testCtx, "b", "t", "failed", "agent_blocked")
+	eq(t, err, error(nil))
+	eq(t, applied, false)
+	tr := e.turn(t, "t")
+	eq(t, tr.Status+"|"+tr.Delivery, "completed|ok", "只改還 pending 的送達")
+	eq(t, len(e.notes(t, "t")), 0)
+}
+
+func TestALaterOwedWriteForTheSameTurnReplacesTheEarlierOne(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	e.lose(t)
+	eq(t, e.s.Delivered(testCtx, "b", "t", submitted()) != nil, true)
+	_, err := e.s.Closed(testCtx, "b", "t", "failed", "agent_blocked")
+	eq(t, err != nil, true)
+	eq(t, e.s.Owes("b"), 1, "同一個 turn 只留一筆")
+	answer, _ := e.s.Answer("t")
+	eq(t, answer, "failed", "留下的是最後那筆")
+}
+
+func TestAnOwedReleaseIsRetriedAsAReleaseAndAPutBackAsAPutBack(t *testing.T) {
+	t.Parallel()
+	for _, call := range []string{"release", "putback"} {
+		e := newEnv(t)
+		e.exec(t, "INSERT INTO refuse_requeue_on VALUES (1)")
+		var err error
+		if call == "release" {
+			err = e.s.ReleaseClaim(testCtx, "b", "t", "2026-09-16T12:05:00.000Z")
+		} else {
+			err = e.s.PutBack(testCtx, "b", "c", "t", "login", "wait")
+		}
+		eq(t, err != nil, true)
+		e.exec(t, "DELETE FROM refuse_requeue_on")
+		eq(t, e.s.SettleLocked(testCtx, "b"), error(nil))
+		e.f.mu.Lock()
+		got := strings.Join(e.f.queued, ",")
+		e.f.mu.Unlock()
+		eq(t, got, call+":t,"+call+":t", call)
+		eq(t, e.turn(t, "t").Status, "queued")
+	}
+}
+
+func TestTheTimedRetryWaitsForTheBotLock(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	e.lose(t)
+	eq(t, e.s.Delivered(testCtx, "b", "t", submitted()) != nil, true)
+	e.heal(t)
+	guard, err := e.locks.LockBot(testCtx, "b")
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.clock.BlockUntilWaiters(1)
+	e.clock.Advance(time.Second)
+	time.Sleep(200 * time.Millisecond)
+	eq(t, e.s.Owes("b"), 1, "bot 鎖被佔著：定時重試不補")
+	eq(t, e.turn(t, "t").Delivery, "pending")
+	guard.Unlock()
+	deadline := time.Now().Add(20 * time.Second)
+	for e.s.Owes("b") > 0 && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	eq(t, e.s.Owes("b"), 0, "放鎖後補上")
+	eq(t, e.turn(t, "t").Delivery, "ok")
+}
+
+func TestOwedWritesOutliveTheCallersContext(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	e.lose(t)
+	eq(t, e.s.Delivered(testCtx, "b", "t", submitted()) != nil, true)
+	e.heal(t)
+	gone, cancel := context.WithCancel(testCtx)
+	cancel()
+	eq(t, e.s.SettleLocked(gone, "b"), error(nil), "補寫不跟著呼叫端取消")
+	eq(t, e.turn(t, "t").Delivery, "ok")
+	e.exec(t, "UPDATE turns SET delivery='pending', delivery_verified=0 WHERE id='t'")
+	eq(t, e.s.Delivered(gone, "b", "t", submitted()), error(nil), "第一次寫也不跟著取消")
+	eq(t, e.turn(t, "t").Delivery, "ok")
 }
 
 func TestAnAgentBlockedRefusalWhoseFailWriteIsLostIsNotAPlainFailed(t *testing.T) {
