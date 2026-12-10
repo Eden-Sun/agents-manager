@@ -67,6 +67,13 @@ func execN(ctx context.Context, q db.CoreConn, stmt string, args ...any) (int64,
 	return res.RowsAffected()
 }
 
+func nullable(p *string) any {
+	if p == nil {
+		return nil
+	}
+	return *p
+}
+
 func (d *Deps) read(fn func(q db.CoreConn) error) error { return d.Store.Read(fn) }
 
 func (d *Deps) write(ctx context.Context, fn func(q db.CoreConn) error) error {
