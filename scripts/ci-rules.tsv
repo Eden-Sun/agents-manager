@@ -88,8 +88,6 @@ daemon/src/api_bot/prompt.rs|daemon,go|@rust|@default
 daemon/src/api_bot/startup_gate.rs|daemon,go|@rust|@default
 crates/am-config/src/api_bot.rs|daemon,go|@rust|@default
 daemon/src/runners/supervisor/api.rs|daemon,go|@rust|@default
-daemon/src/intents.rs|daemon,go|@rust|@default
-daemon/src/runners/app_ports_p11.rs|daemon,go|@rust|@default
 crates/am-lifecycle/src/lifecycle/restart_hold.rs|daemon,go|@rust|@default
 daemon/src/preview.rs|daemon,go|@rust|@default
 daemon/src/preview/*|daemon,go|@rust|@default
@@ -122,6 +120,8 @@ crates/am-base/src/cargo_shim.rs|daemon,go|@rust|@default
 crates/am-base/src/kill_shim.rs|daemon,go|@rust|@default
 crates/am-lifecycle/src/lifecycle/agy_busy.rs|daemon,go|@rust|@default
 crates/am-lifecycle/src/hookrecv.rs|daemon,go|@rust|@default
+crates/am-lifecycle/src/lifecycle/poller.rs|daemon,go|@rust|@default
+crates/am-lifecycle/src/lifecycle/limit_banner.rs|daemon,go|@rust|@default
 crates/am-lifecycle/src/hookrecv/*|daemon,go|@rust|@default
 crates/am-base/src/kill_guard.rs|daemon,go|@rust|@default
 crates/am-base/src/cache_clock.rs|daemon,go|@rust|@default
