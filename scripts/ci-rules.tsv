@@ -122,6 +122,7 @@ crates/am-lifecycle/src/lifecycle/agy_busy.rs|daemon,go|@rust|@default
 crates/am-lifecycle/src/hookrecv.rs|daemon,go|@rust|@default
 crates/am-lifecycle/src/lifecycle/poller.rs|daemon,go|@rust|@default
 crates/am-lifecycle/src/lifecycle/limit_banner.rs|daemon,go|@rust|@default
+crates/am-lifecycle/src/lifecycle/unsent_draft.rs|daemon,go|@rust|@default
 crates/am-lifecycle/src/hookrecv/*|daemon,go|@rust|@default
 crates/am-base/src/kill_guard.rs|daemon,go|@rust|@default
 crates/am-base/src/cache_clock.rs|daemon,go|@rust|@default
