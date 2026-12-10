@@ -2279,3 +2279,11 @@ redactguard：含檔案內容或檔名的型別（`RFSFrame`、`PrivateFile`、`
 - `POST /hook/{provider}`：與 Rust 一樣在 `/api` 認證層之外、靠 `X-AM-Bot-Token` 對 body 的 `bot_id` 自證（`deps.SelfAuthenticated`：仍受群組開關、child 憑證轉 Rust 與 Rust 就緒檢查，但不套 auth middleware）。判斷用 `hookrecv.AdmitHook`：讀 bot 失敗視同不存在（401）、已刪 410、provider 不符 409 並帶 `bot_kind`／`provider`；StatusLine 交 `HookSink.OfferStatusline` 回 200 `{}`；其餘寫進 `hook_events`（`hookinbox.Inbox`）完成才回 200 `{"stored":…}`，寫入失敗 503。
 - 依賴（小介面，組裝端接）：`HookInbox`（`hookinbox.Inbox`）、`HookSink`（喚醒 hook worker、StatusLine 單槽處理 `spawn_statusline`，Go 尚無實作）、`Typist`（`prompt.Slash` 的 SendKeys／SendTextRecorded）、`DraftReader`（`composer_draft::snapshot`，Go 尚無實作）、`Stopper`／`Abandoner`（`stop.Service`，`AbandonTurn` 對照 `poller.rs` 的 `abandon_turn`）、`QueuedSender`（`core.QueuedNow` 轉接 `queue.Service.SendQueuedNow`，`queue.QueuedPane` 的正式實作 Go 尚無）、`Withdrawer`（`start.Service`，含 `WithdrawTurnBySender`）、`Prompter`（`prompt.Orchestrator`）、`StartingPrompter`（`prompt_starting_or_queue`，Go 尚無實作）、`DraftSubmitter`（`submit_composer_draft`，Go 尚無實作）。
 
+
+## P3 專家群集與派工標題（#2532，`internal/relay/expertcluster`、`internal/relay/relaytitle`）
+
+- `relaytitle.Title` 對應 `relay_title::title`：純函式，逐句（`。`／換行）跳過「你是…」與含完成字眼的句子，絕對路徑只留檔名，第一個 `#編號` 移到最前，80 字元（rune）截斷。
+- `expertcluster` 對應 `expert_cluster.rs`：純邏輯（`Group` 命名與撞名後綴、`PickBestMember`（track → menu 位置 → context（缺值當 50）→ 最近閒下來 → id）、`PickToStartMember`、`TierOf`、`ParseAutoTarget`、`ClusterKey`）與 DB 部分（`ProjectExecutors`、`SenderScope`、`DispatchableExecutors`、`MemberIdle`、`StartOneIfNeeded`、`ClaimTarget`）。`*Deps` 滿足 `runners/relay.ClusterClaimer`。
+- 依賴是小介面：`QuotaReader`（`quota.Store` 的 `Get`）、`quota.Identities`、`FiveHourRules`（`NoFiveHour(key)`，對應 `am_base::quota::no_five_hour`，含 `no_five_hour` 設定與方案 Ultra 規則）、`MenuOrder`（config 的 `[[projects]].bots` 索引）、`DeputyProbe`（`runners/relay.Deps.Acting`）、`Starter`（`lifecycle::start_bot`）。Store／Quotas／Identities／FiveHour／Deputy 缺一律回錯；Starter 缺只記 warn。
+- 自動啟動照 Rust 脫離呼叫端執行（goroutine＋`context.WithoutCancel`）。
+- 接線待辦：Go 的 `internal/quota` 還沒有 `no_five_hour`／`plan_label` 覆寫／Ultra 判定（#2500），`FiveHourRules` 的正式實作要等 quota 地基補上；resolve 路由（`resolve_cluster_target`／`resolve_auto_target`）與 prompt 路徑的 `cluster_key` 寫入在 api 層（#2502）。
