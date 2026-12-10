@@ -10,24 +10,24 @@ import (
 
 func TestNativeStartAndRetireSQLMatchTheRustSourcesVerbatim(t *testing.T) {
 	read := func(path string) string {
-		b, err := os.ReadFile("../../../../daemon/src/api_bot/" + path)
+		b, err := os.ReadFile(path)
 		if err != nil {
 			t.Fatal(err)
 		}
 		return string(b)
 	}
 	for file, sqls := range map[string]map[string]string{
-		"native_start.rs": {
+		"../../../../daemon/src/api_bot/native_start.rs": {
 			"sqlStartActiveRun": sqlStartActiveRun,
 			"sqlStartSession":   sqlStartSession,
 			"sqlStartInsertRun": sqlStartInsertRun,
 			"sqlStartRunExists": sqlStartRunExists,
 		},
-		"explicit_retirement.rs": {
+		"../../../../daemon/src/api_bot/explicit_retirement.rs": {
 			"sqlRetireCandidate": sqlRetireCandidate,
 			"sqlSessionExists":   sqlSessionExists,
 		},
-		"retention.rs": {
+		"../../../../daemon/src/api_bot/retention.rs": {
 			"sqlHasReceipt":  sqlHasReceipt,
 			"sqlReceiptPage": sqlReceiptPage,
 		},
