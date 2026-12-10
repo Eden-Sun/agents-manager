@@ -1639,9 +1639,9 @@ claude 的 spinner／`extract_reply` 斷言（7 條）待 claude capture parser 
 時間走 `ports.Clock`（unreadable 重讀 1.6 秒、每 200 毫秒一次）。Rust `pane_settle` 的測試縮短在 Go 由測試時鐘取代。`PlanDelivery` 回 `(Plan, *Delivered)`：拒絕時 `Plan` 為零值（`Kind` 為 `PlanNone`，不是 `PlanAgentPrompt`，呼叫端誤用也不會送出）。Rust 的 anyhow 錯誤路徑在該函式內不存在，Go 不回 error。
 Rust 對應的整合測試在 `lifecycle_tests/delivery.rs`（24 條，標 DEFERRED 到 `deliver_prompt` 段）；本段測試為 Go 自寫（fake 介面），涵蓋 nil fail-closed、各 NotAttempted 原因、AgentPrompt 與 Type 分流、transcript 路徑被拒後退回回音列、unreadable 重讀。
 
-### P3-2k 段三：送字（`delivery/send.go`、`paste.go`、`agyscreen.go`）
+### P3-2k 段三：送字（`delivery/send.go`、`paste.go`）
 
-`type_text`／`press_submit`／`confirm_submitted`／`prepare_delivery`／`execute_delivery`／`deliver_prompt`／`submit_landed`／`SentProof`／`evidence` 與缺頭偵測（`paste_check`）、agy 問卷與快捷鍵辨識。pane 的寫入走 `Typist`（含 host generation 的 `Current`）。協作者同樣由 `Services` 注入：
+`type_text`／`press_submit`／`confirm_submitted`／`prepare_delivery`／`execute_delivery`／`deliver_prompt`／`submit_landed`／`SentProof`／`evidence` 與缺頭偵測（`paste_check`）。agy 問卷、快捷鍵說明與多餘的 0 由 `internal/agyscreen` 的 `FeedbackSurveyOpen`（呼叫 `FeedbackSurveySpan`）、`ShortcutsHelpOpen`、`StrayZeroAfter` 判斷（對照 `agy_screen.rs`），送字與插話共用同一份。pane 的寫入走 `Typist`（含 host generation 的 `Current`）。協作者同樣由 `Services` 注入：
 
 | 介面 | 對應 Rust | nil 時 |
 |---|---|---|
@@ -1652,7 +1652,7 @@ Rust 對應的整合測試在 `lifecycle_tests/delivery.rs`（24 條，標 DEFER
 | `History` | `codex_history_mark`／`codex_prompt_landed` | 只用 rollout 與畫面證據 |
 | `Store` | `db::run`（`same_session`） | transcript 證據視為讀不到 |
 
-已知差異：未移植 `unsent_draft::diagnose_box_once`（只做診斷記錄）。鎖序：本段不取鎖，呼叫端持 bot 鎖。
+已知差異：未移植 `unsent_draft::diagnose_box_once`（只做診斷記錄）。`DismissCodexCompletion` 按 Escape 後的判斷匯出為 `CodexDraftReadyAfterEscape`（對照 Rust 檔內測試 `codex_escape_requires_both_a_closed_menu_and_the_same_draft`）。鎖序：本段不取鎖，呼叫端持 bot 鎖。
 
 尚未移植：`agy_insert` 其餘、組裝端接線（各介面實作、2p `late_proof` 的 `Host.Evidence`）、2p 非阻擋三項。
 
@@ -1668,7 +1668,7 @@ Rust 對應的整合測試在 `lifecycle_tests/delivery.rs`（24 條，標 DEFER
 
 pane 走 `Pane`（`ReadSnapshot` 要回 pane／source／format，styled 讀不到時退回 plain 由實作負責，對照 `read_styled_snapshot`）。race point（`draft_before_clear_key`、`draft_after_clear_key`）以 `Service.OnRace` 注入，正式為 nil。
 
-`submit`／`submit_locked`／`submit_gates`／`withdraw_unsubmitted` 在 P3-2k 段六組裝到 `internal/lifecycle/prompt/draftsubmit.go`：`Orchestrator.SubmitGates`（建議下一句也用）、`DraftSubmitter.{Submit, SubmitLocked}`；`SubmitDraftError.EnterMayHaveBeenSent` 對應 Rust 的 `NoKeySent`／`EnterMayHaveBeenSent`。`DraftSubmitDeps` 注入 `composerdraft.Service`、把 `prompt.Client` 轉成 `composerdraft.Pane` 的 `DraftPanes`（組裝端提供，含 pane 寬度與 revision），以及 `PaneTypedMemo`。race point `draft_before_turn_tx`／`draft_before_enter`／`draft_after_enter` 走 `Service.OnRace`。
+`submit`／`submit_locked`／`submit_gates`／`withdraw_unsubmitted` 在 P3-2k 段六組裝到 `internal/lifecycle/prompt/draftsubmit.go`：`Orchestrator.SubmitGates`（建議下一句也用）、`DraftSubmitter.{Submit, SubmitLocked}`；`SubmitDraftError.EnterMayHaveBeenSent` 對應 Rust 的 `NoKeySent`／`EnterMayHaveBeenSent`。`DraftSubmitDeps` 注入 `composerdraft.Service`（`Store`、`Files`、`Clock`、`Host` 缺一 `NewDraftSubmitter` 回 `ErrMissingDeps`）、把 `prompt.Client` 轉成 `composerdraft.Pane` 的 `DraftPanes`（組裝端提供，含 pane 寬度與 revision），以及 `PaneTypedMemo`。race point `draft_before_turn_tx`／`draft_before_enter`／`draft_after_enter` 走 `Service.OnRace`。
 
 ### P3-2k 段五：agy 插話（`internal/lifecycle/agyinsert/insert.go`）
 

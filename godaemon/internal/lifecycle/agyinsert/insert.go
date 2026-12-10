@@ -139,10 +139,10 @@ func (in *Inserter) Refuses(run ports.RunID, screen string) (string, bool) {
 }
 
 func (in *Inserter) ScreenRefusal(run ports.RunID, screen string) (string, bool) {
-	if deliv.AgyShortcutsHelpOpen(screen) {
+	if agyscreen.ShortcutsHelpOpen(screen) {
 		return "shortcuts_help_open", true
 	}
-	if deliv.AgyFeedbackSurveyOpen(screen) {
+	if agyscreen.FeedbackSurveyOpen(screen) {
 		return "feedback_survey_open", true
 	}
 	if reason, ok := in.d.AgyDialog(screen); ok {
