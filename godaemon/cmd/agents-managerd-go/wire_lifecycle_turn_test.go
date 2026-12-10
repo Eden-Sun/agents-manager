@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/loginprompt"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/turnports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 )
 
@@ -29,6 +31,8 @@ func (f *turnFakes) Fence(_ context.Context, host ports.HostID) (*ports.HostFenc
 func (f *turnFakes) RunIfCurrent(ctx context.Context, _ ports.HostFence, fn func(context.Context) error) (bool, error) {
 	return true, fn(ctx)
 }
+
+func (f *turnFakes) ClearLimitHitForBot(context.Context, db.Bot) error { return nil }
 
 func (f *turnFakes) IdentityKnown(host, identity string) bool {
 	return host == "m4p" && identity == "cc1"
@@ -85,16 +89,16 @@ func TestLifecycleTurnIsWiredIntoTheRuntimeSet(t *testing.T) {
 
 func TestTurnInputsTableCatchesBothKindsOfDrift(t *testing.T) {
 	c := shadowCore(t, nil)
-	c.lcTurn.in.Start = &turnFakes{}
+	c.lcTurn.in.Limits = &turnFakes{}
 	got := c.lcTurn.inputProblems()
-	if len(got) != 1 || got[0] != "lcTurn.in.Start 已接上，請把它從 pendingTurnInputs 移除（原登記 W1A #2518（start.Service））" {
+	if len(got) != 1 || got[0] != "lcTurn.in.Limits 已接上，請把它從 pendingTurnInputs 移除（原登記 "+pendingTurnInputs["Limits"]+"）" {
 		t.Fatal(got)
 	}
-	saved := pendingTurnInputs["Stop"]
-	delete(pendingTurnInputs, "Stop")
-	defer func() { pendingTurnInputs["Stop"] = saved }()
-	c.lcTurn.in.Start = nil
-	if got := c.lcTurn.inputProblems(); len(got) != 1 || got[0] != "lcTurn.in.Stop 是 nil，也沒登記在 pendingTurnInputs" {
+	saved := pendingTurnInputs["AuthPush"]
+	delete(pendingTurnInputs, "AuthPush")
+	defer func() { pendingTurnInputs["AuthPush"] = saved }()
+	c.lcTurn.in.Limits = nil
+	if got := c.lcTurn.inputProblems(); len(got) != 1 || got[0] != "lcTurn.in.AuthPush 是 nil，也沒登記在 pendingTurnInputs" {
 		t.Fatal(got)
 	}
 }
@@ -103,6 +107,12 @@ func TestTheWiredTurnPortsReachTheirInputsAndFailClosedWithout(t *testing.T) {
 	c := shadowCore(t, nil)
 	seedTurnBot(t, c, "")
 	ctx := context.Background()
+	if c.lcTurn.in.Start != turnports.Starter(c.lcRun.start) || c.lcTurn.in.Stop != turnports.Stopper(c.lcRun.stop) ||
+		c.lcTurn.in.Interrupts != turnports.Interrupter(c.lcRun.stop) || c.lcTurn.in.Hosts != loginprompt.HostGate(c.hosts.auth) ||
+		c.lcTurn.in.Identities != loginprompt.KnownIdentities(c.hosts.tools) {
+		t.Fatal("start／stop come from c.lcRun, the host gate and identities from c.hosts")
+	}
+	c.lcTurn.in.Start, c.lcTurn.in.Hosts = nil, nil
 	var te *ports.TurnError
 	if _, err := c.rt.TurnControl.StartBot(ctx, "b"); !errors.As(err, &te) || te.Kind != ports.TurnFailed {
 		t.Fatal(err)
@@ -219,4 +229,18 @@ func TestTurnCloseReachesTheLoginPromptRegistry(t *testing.T) {
 		t.Fatal("a good turn clears the marker")
 	}
 	c.state.Background.Wait()
+}
+
+func TestTheKeepWarmAndLateProofInstancesAreOwnedByLcTurnAndHandedToLcSend(t *testing.T) {
+	c := shadowCore(t, nil)
+	sh := c.lcTurn.shared()
+	if sh.Windows == nil || sh.Ledger == nil || sh.KeepWarm == nil || sh.Runner == nil || sh.Late == nil {
+		t.Fatal(sh)
+	}
+	if sh.Windows != c.lcTurn.windows || sh.Ledger != c.lcTurn.ledger || sh.KeepWarm != c.lcTurn.keepWarm || sh.Runner != c.lcTurn.warmTick || sh.Late != c.lcTurn.lateProof {
+		t.Fatal("shared() must hand out the instances lcTurn itself drives")
+	}
+	if c.lcSend.late != sh.Late || c.lcSend.send.Late != sh.Late {
+		t.Fatal("the send domain must use lcTurn's late proof service, not build its own")
+	}
 }

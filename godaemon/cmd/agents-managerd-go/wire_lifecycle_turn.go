@@ -33,16 +33,11 @@ type turnInputs struct {
 }
 
 var pendingTurnInputs = map[string]string{
-	"Start":      "W1A #2518（start.Service）",
-	"Stop":       "W1A #2518（stop.Service）",
-	"Interrupts": "W1A #2518（stop.Service.InterruptTurn）",
-	"Hosts":      "W6 #2525（hostauth.Manager 的 Fence、RunIfCurrent）",
 	"Limits":     "W2 #2521（runners/quota.ClearLimitHitForBot）",
-	"Watchdogs":  "W1D #2539（poller 的 ArmStall／ArmProgress）",
-	"Identities": "W6 #2525（tools 快取：這台主機有沒有這個身份，Rust app.tools[host].identities）",
+	"Watchdogs":  "W1D #2539（poller 的 ArmStall 尚無 Go 實作；ArmProgress 在 c.lcPoll.progress）",
 	"HostEvents": "W6 #2525（emit_host_changed，app_ports_p13）",
 	"AuthPush":   "W2 #2521（webpush spawn_auth_push／clear_auth_push／clear_auth_push_all_kinds）",
-	"Recheck":    "W6 #2525（tools.RecheckIdentityLogin，fenced）",
+	"Recheck":    "W6 #2525（tools.RecheckIdentityLogin 要 tools.Deps：Exec／Auth／Config／Cache，core 還沒有這組）",
 	"AgyAuth":    "W2 #2521（runners/agy_auth on_turn_auth_failure）",
 }
 
@@ -61,8 +56,33 @@ type lifecycleTurnWiring struct {
 	warmTick  *keepwarm.Runner
 }
 
+type turnShared struct {
+	Windows  *keepwarm.Windows
+	Ledger   *cacheclock.Clock
+	KeepWarm *keepwarm.Service
+	Runner   *keepwarm.Runner
+	Late     *lateproof.Service
+}
+
+func (w *lifecycleTurnWiring) shared() turnShared {
+	return turnShared{Windows: w.windows, Ledger: w.ledger, KeepWarm: w.keepWarm, Runner: w.warmTick, Late: w.lateProof}
+}
+
+func (w *lifecycleTurnWiring) takeOtherDomains(c *core) {
+	if r := c.lcRun; r.start != nil && r.stop != nil {
+		w.in.Start, w.in.Stop, w.in.Interrupts = r.start, r.stop, r.stop
+	}
+	if c.hosts.auth != nil {
+		w.in.Hosts = c.hosts.auth
+	}
+	if c.hosts.tools != nil {
+		w.in.Identities = c.hosts.tools
+	}
+}
+
 func wireLifecycleTurn(c *core) error {
 	w := &c.lcTurn
+	w.takeOtherDomains(c)
 	slots, rt := turnSlots{c}, rtSlots{c}
 	control, err := turnports.NewControl(turnports.ControlDeps{Mode: c.rt.Mode, Start: slots, Stop: slots, Interrupts: slots, Prompts: slots, Slash: slots})
 	if err != nil {
@@ -92,6 +112,7 @@ func wireLifecycleTurn(c *core) error {
 	w.ledger = cacheclock.New(w.windows, c.rt.Clock)
 	w.keepWarm = keepwarm.New(keepwarm.Deps{DB: c.rt.DBContext, Turns: warmTurns, Messages: rt, Events: c.rt.EventSink, Clock: c.rt.Clock, Windows: w.windows, Ledger: w.ledger})
 	w.warmTick = keepwarm.NewRunner(c.rt.Clock, c.rt.BgTasks, c.state.Shutdown(), w.keepWarm.Sweep)
+	c.lcSend.late = w.lateProof
 	c.rt.TurnControl = control
 	c.rt.TurnClose = turnClose
 	c.recover = append(c.recover,
