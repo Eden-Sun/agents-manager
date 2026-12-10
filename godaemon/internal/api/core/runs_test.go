@@ -1,0 +1,321 @@
+package core
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"strings"
+	"testing"
+
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/start"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/stop"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/routes"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/schemaguard"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/testdb"
+)
+
+const (
+	uiToken    = "ui-token-for-core-tests-0123456789abcdef"
+	plainToken = "bot-token-plain-0123456789abcdef0123"
+	agmToken   = "bot-token-agm-0123456789abcdef012345"
+)
+
+const authSeed = `
+INSERT INTO projects (id, path, label, created_at) VALUES ('p', '/tmp/p', 'p', '2026-01-01T00:00:00Z');
+INSERT INTO bots (id, project_id, name, kind, hook_token, created_at, managed_by) VALUES
+  ('b', 'p', 'target', 'claude', 'bot-token-target-0123456789abcdef01', '2026-01-01T00:00:00Z', 'user'),
+  ('plain', 'p', 'plain', 'claude', '%s', '2026-01-01T00:00:00Z', 'user'),
+  ('agm', 'p', 'agm', 'claude', '%s', '2026-01-01T00:00:00Z', 'user');
+INSERT INTO supervisor_roles (role, bot_id, created_at, updated_at) VALUES ('responder', 'agm', 't', 't');
+INSERT INTO conversations (id, bot_id, created_at) VALUES ('c', 'b', 't');
+INSERT INTO turns (id, conversation_id, origin, status, delivery, client_request_id, created_at)
+  VALUES ('tq', 'c', 'web', 'queued', 'pending', 'crid-q', 't');
+INSERT INTO messages (id, conversation_id, turn_id, role, content, source, created_at, relay_from, relay_unverified)
+  VALUES ('mq', 'c', 'tq', 'user', 'queued text', 'web', 't', 'plain', 0);
+`
+
+type upstream struct{ hits []string }
+
+func (u *upstream) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Path == "/api/healthz" {
+		_, _ = w.Write([]byte(`{"ok":true}`))
+		return
+	}
+	u.hits = append(u.hits, r.Method+" "+r.URL.Path)
+	w.WriteHeader(http.StatusTeapot)
+}
+
+type fakes struct {
+	calls     []string
+	err       error
+	stopped   bool
+	withdrawn start.WithdrawnPrompt
+	abort     stop.AbortResult
+}
+
+func (f *fakes) StopBot(_ context.Context, bot ports.BotID) (bool, error) {
+	f.calls = append(f.calls, "stop:"+bot)
+	return f.stopped, f.err
+}
+func (f *fakes) InterruptTurn(_ context.Context, bot ports.BotID, expect *ports.TurnID) error {
+	turn := "-"
+	if expect != nil {
+		turn = *expect
+	}
+	f.calls = append(f.calls, "interrupt:"+bot+":"+turn)
+	return f.err
+}
+func (f *fakes) AbortTurns(_ context.Context, bot ports.BotID, target *stop.AbortTarget) (stop.AbortResult, error) {
+	t := "-"
+	if target != nil {
+		t = target.RunID + "/" + target.TurnID
+	}
+	f.calls = append(f.calls, "abort:"+bot+":"+t)
+	return f.abort, f.err
+}
+func (f *fakes) SendQueuedNow(_ context.Context, bot ports.BotID, expect *ports.RunID) error {
+	run := "-"
+	if expect != nil {
+		run = *expect
+	}
+	f.calls = append(f.calls, "queued-now:"+bot+":"+run)
+	return f.err
+}
+func (f *fakes) WithdrawTurn(_ context.Context, turn ports.TurnID) (start.WithdrawnPrompt, error) {
+	f.calls = append(f.calls, "withdraw:"+turn)
+	return f.withdrawn, f.err
+}
+func (f *fakes) WithdrawTurnBySender(_ context.Context, turn ports.TurnID, sender string) error {
+	f.calls = append(f.calls, "withdraw-by:"+turn+":"+sender)
+	return f.err
+}
+func (f *fakes) AbandonTurn(_ context.Context, turn ports.TurnID) error {
+	f.calls = append(f.calls, "abandon:"+turn)
+	return f.err
+}
+
+type env struct {
+	h  http.Handler
+	up *upstream
+	f  *fakes
+}
+
+func openAuthDB(t *testing.T) *sql.DB {
+	t.Helper()
+	dir := t.TempDir()
+	fresh, err := os.ReadFile("../../schemaguard/fresh.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rw, err := sql.Open("sqlite", "file:"+db.Path(dir)+"?_pragma=busy_timeout(10000)&_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rw.SetMaxOpenConns(1)
+	seed := fmt.Sprintf("PRAGMA user_version = %d;\n", schemaguard.PinnedVersion) + fmt.Sprintf(authSeed, plainToken, agmToken)
+	if _, err := rw.Exec(string(fresh) + seed); err != nil {
+		t.Fatal(err)
+	}
+	rw.Close()
+	ro, err := db.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { ro.Close() })
+	return ro
+}
+
+func newEnv(t *testing.T) *env {
+	t.Helper()
+	t.Setenv(deps.P2GroupsEnv, Group)
+	up := &upstream{}
+	deps.Configure(deps.Deps{DB: openAuthDB(t), UIToken: auth.Fixed(uiToken), Upstream: up})
+	t.Cleanup(deps.Reset)
+	store, _ := testdb.ShadowStore(t, "")
+	f := &fakes{stopped: true}
+	if err := Configure(Runtime{Store: store, Stop: f, Queued: f, Withdraw: f, Abandon: f}); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(reset)
+	return &env{h: routes.Handler(http.NotFoundHandler()), up: up, f: f}
+}
+
+var (
+	asUser  = []string{"X-AM-Token", uiToken}
+	asPlain = []string{"X-AM-Bot-Id", "plain", "X-AM-Bot-Token", plainToken}
+	asAGM   = []string{"X-AM-Bot-Id", "agm", "X-AM-Bot-Token", agmToken}
+)
+
+func (e *env) do(method, path, body string, headers []string) *httptest.ResponseRecorder {
+	r := httptest.NewRequest(method, path, strings.NewReader(body))
+	r.Host = "127.0.0.1"
+	if body != "" {
+		r.Header.Set("Content-Type", "application/json")
+	}
+	for i := 0; i+1 < len(headers); i += 2 {
+		r.Header.Set(headers[i], headers[i+1])
+	}
+	w := httptest.NewRecorder()
+	e.h.ServeHTTP(w, r)
+	return w
+}
+
+func want(t *testing.T, w *httptest.ResponseRecorder, status int, body string) {
+	t.Helper()
+	if w.Code != status || strings.TrimSpace(w.Body.String()) != body {
+		t.Fatalf("got %d %s, want %d %s", w.Code, w.Body, status, body)
+	}
+}
+
+func (e *env) calls(t *testing.T, want string) {
+	t.Helper()
+	if got := strings.Join(e.f.calls, ","); got != want {
+		t.Fatalf("calls = %q, want %q", got, want)
+	}
+}
+
+func TestStopAnswers200WhenARunWasStoppedAnd204OtherwiseLikeRust(t *testing.T) {
+	e := newEnv(t)
+	want(t, e.do(http.MethodPost, "/api/bots/b/stop", "", asUser), http.StatusOK, `{}`)
+	e.f.stopped = false
+	w := e.do(http.MethodPost, "/api/bots/b/stop", "", asUser)
+	if w.Code != http.StatusNoContent || w.Body.Len() != 0 {
+		t.Fatalf("got %d %q", w.Code, w.Body)
+	}
+	e.calls(t, "stop:b,stop:b")
+}
+
+func TestInterruptTakesAnOptionalTurnID(t *testing.T) {
+	e := newEnv(t)
+	want(t, e.do(http.MethodPost, "/api/bots/b/interrupt", "", asUser), http.StatusOK, `{}`)
+	want(t, e.do(http.MethodPost, "/api/bots/b/interrupt", `{"turn_id":"t1"}`, asUser), http.StatusOK, `{}`)
+	want(t, e.do(http.MethodPost, "/api/bots/b/interrupt", `{}`, asUser), http.StatusOK, `{}`)
+	e.calls(t, "interrupt:b:-,interrupt:b:t1,interrupt:b:-")
+}
+
+func TestABodyGoCannotMirrorIsLeftToRust(t *testing.T) {
+	e := newEnv(t)
+	w := e.do(http.MethodPost, "/api/bots/b/interrupt", `{"turn_id":1}`, asUser)
+	if w.Code != http.StatusTeapot || len(e.up.hits) != 1 {
+		t.Fatalf("got %d, hits %v", w.Code, e.up.hits)
+	}
+	e.calls(t, "")
+}
+
+func TestAbortNeedsBothExpectedIDsOrNeither(t *testing.T) {
+	e := newEnv(t)
+	e.f.abort = stop.AbortResult{Aborted: []ports.TurnID{"t1"}}
+	w := e.do(http.MethodPost, "/api/bots/b/abort", "", asUser)
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"aborted":["t1"]`) {
+		t.Fatalf("got %d %s", w.Code, w.Body)
+	}
+	want(t, e.do(http.MethodPost, "/api/bots/b/abort?expected_run_id=r", "", asUser), http.StatusBadRequest,
+		`{"error":"bad_request","message":"expected_run_id and expected_turn_id must be given together"}`)
+	want(t, e.do(http.MethodPost, "/api/bots/b/abort?expected_run_id=r&expected_turn_id=", "", asUser), http.StatusBadRequest,
+		`{"error":"bad_request","message":"expected_run_id and expected_turn_id must be given together"}`)
+	e.do(http.MethodPost, "/api/bots/b/abort?expected_run_id=r&expected_turn_id=t", "", asUser)
+	e.calls(t, "abort:b:-,abort:b:r/t")
+}
+
+func TestSendQueuedNowIsUserOnlyAndAnswersSent(t *testing.T) {
+	e := newEnv(t)
+	want(t, e.do(http.MethodPost, "/api/bots/b/send-queued-now", `{"expect_run_id":"r1"}`, asUser), http.StatusOK, `{"sent":true}`)
+	w := e.do(http.MethodPost, "/api/bots/b/send-queued-now", "", asAGM)
+	if w.Code != http.StatusForbidden {
+		t.Fatalf("agm got %d %s", w.Code, w.Body)
+	}
+	e.calls(t, "queued-now:b:r1")
+}
+
+func TestUserOrAgmRoutesRefuseAPlainBotAndAdmitTheAGM(t *testing.T) {
+	e := newEnv(t)
+	for _, c := range []struct{ plain, agm string }{
+		{"/api/bots/plain/stop", "/api/bots/agm/stop"},
+		{"/api/bots/plain/interrupt", "/api/bots/agm/interrupt"},
+		{"/api/bots/plain/abort", "/api/bots/agm/abort"},
+	} {
+		if w := e.do(http.MethodPost, c.plain, "", asPlain); w.Code != http.StatusForbidden {
+			t.Fatalf("plain bot %s = %d %s", c.plain, w.Code, w.Body)
+		}
+		if w := e.do(http.MethodPost, c.agm, "", asAGM); w.Code != http.StatusOK {
+			t.Fatalf("agm %s = %d %s", c.agm, w.Code, w.Body)
+		}
+	}
+	if w := e.do(http.MethodPost, "/api/turns/tq/abandon", "", asPlain); w.Code != http.StatusForbidden {
+		t.Fatalf("plain abandon = %d %s", w.Code, w.Body)
+	}
+	e.calls(t, "stop:agm,interrupt:agm:-,abort:agm:-")
+	if len(e.up.hits) != 0 {
+		t.Fatalf("reached Rust: %v", e.up.hits)
+	}
+}
+
+func TestWithdrawByTheUserRestoresTheTextAndBySenderOnlyMarksIt(t *testing.T) {
+	e := newEnv(t)
+	e.f.withdrawn = start.WithdrawnPrompt{Text: "hello"}
+	want(t, e.do(http.MethodPost, "/api/turns/tq/withdraw", "", asUser), http.StatusOK, `{"attachments":[],"text":"hello"}`)
+	want(t, e.do(http.MethodPost, "/api/turns/tq/withdraw", "", asPlain), http.StatusOK, `{"withdrawn":true}`)
+	if w := e.do(http.MethodPost, "/api/turns/tq/withdraw", "", asAGM); w.Code != http.StatusForbidden {
+		t.Fatalf("a bot that did not send it = %d %s", w.Code, w.Body)
+	}
+	e.calls(t, "withdraw:tq,withdraw-by:tq:plain")
+}
+
+func TestLifecycleErrorsKeepTheRustResponseShape(t *testing.T) {
+	e := newEnv(t)
+	cases := []struct {
+		err    error
+		status int
+		body   string
+	}{
+		{&ports.LcError{Kind: ports.LcNotFound, Message: "turn"}, http.StatusNotFound, `{"error":"not_found","what":"turn"}`},
+		{ports.NewLcConflict("turn is not waiting in the queue", map[string]any{"turn_id": "tq"}), http.StatusConflict, `{"error":"conflict","reason":"turn is not waiting in the queue","turn_id":"tq"}`},
+		{&ports.LcError{Kind: ports.LcUpstream, Message: "db down"}, http.StatusBadGateway, `{"error":"upstream","message":"db down"}`},
+		{errors.New("plain"), http.StatusBadGateway, `{"error":"upstream","message":"plain"}`},
+	}
+	for _, c := range cases {
+		e.f.err = c.err
+		want(t, e.do(http.MethodPost, "/api/turns/tq/abandon", "", asUser), c.status, c.body)
+	}
+	e.f.err = &ports.LcError{Kind: ports.LcUnavailable, Body: map[string]any{"error": "busy"}}
+	w := e.do(http.MethodPost, "/api/bots/b/stop", "", asUser)
+	if w.Code != http.StatusServiceUnavailable || w.Header().Get("Retry-After") != "10" {
+		t.Fatalf("got %d retry=%q", w.Code, w.Header().Get("Retry-After"))
+	}
+	e.f.err = &ports.LcError{Kind: ports.LcUnavailable, Body: map[string]any{"retry_after_secs": float64(0)}}
+	if w := e.do(http.MethodPost, "/api/bots/b/stop", "", asUser); w.Header().Get("Retry-After") != "1" {
+		t.Fatalf("retry floor = %q", w.Header().Get("Retry-After"))
+	}
+}
+
+func TestAnUnconfiguredRuntimeLeavesEveryRouteToRust(t *testing.T) {
+	e := newEnv(t)
+	reset()
+	w := e.do(http.MethodPost, "/api/bots/b/stop", "", asUser)
+	if w.Code != http.StatusTeapot || len(e.up.hits) != 1 {
+		t.Fatalf("got %d hits %v", w.Code, e.up.hits)
+	}
+}
+
+func TestTheGroupIsOffByDefault(t *testing.T) {
+	e := newEnv(t)
+	t.Setenv(deps.P2GroupsEnv, "")
+	w := e.do(http.MethodPost, "/api/bots/b/stop", "", asUser)
+	if w.Code != http.StatusTeapot || len(e.f.calls) != 0 {
+		t.Fatalf("got %d calls %v", w.Code, e.f.calls)
+	}
+}
+
+func TestConfigureRefusesNilDeps(t *testing.T) {
+	if !errors.Is(Configure(Runtime{}), ErrMissingDeps) {
+		t.Fatal("nil deps must be refused")
+	}
+}

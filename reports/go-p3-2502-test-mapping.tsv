@@ -1,0 +1,13 @@
+rust_file	rust_test	go_test	note
+daemon/src/api/interrupt_route_tests.rs	an_unreadable_arrival_snapshot_is_a_retryable_503_without_esc	TestLifecycleErrorsKeepTheRustResponseShape	503 body 與 Retry-After 由 handler 原樣轉出；讀不到抵達快照不按 Esc 的判斷在 stop.InterruptTurn（internal/lifecycle/stop/interruption_test.go）
+daemon/src/api/withdraw_turn_tests.rs	withdrawing_an_awaits_idle_turn_returns_its_text_and_attachment_ids	TestWithdrawByTheUserRestoresTheTextAndBySenderOnlyMarksIt	回應形狀在此驗；撤回本身在 start.WithdrawTurn（internal/lifecycle/start/waiting_test.go）
+（Go 新增）		TestStopAnswers200WhenARunWasStoppedAnd204OtherwiseLikeRust	stop_bot
+（Go 新增）		TestInterruptTakesAnOptionalTurnID	interrupt_bot 的 Option<Json<InterruptBody>>
+（Go 新增）		TestABodyGoCannotMirrorIsLeftToRust	axum 拒收訊息交 Rust 產生
+（Go 新增）		TestAbortNeedsBothExpectedIDsOrNeither	abort_bot 的 AbortQuery
+（Go 新增）		TestSendQueuedNowIsUserOnlyAndAnswersSent	send_queued_now_bot（require_user）
+（Go 新增）		TestUserOrAgmRoutesRefuseAPlainBotAndAdmitTheAGM	bot_scope_matrix：stop／interrupt／abort／abandon 為 user_or_agm
+（Go 新增）		TestLifecycleErrorsKeepTheRustResponseShape	LcError::into_response 各型
+（Go 新增）		TestAnUnconfiguredRuntimeLeavesEveryRouteToRust	
+（Go 新增）		TestTheGroupIsOffByDefault	群組 core 預設關閉
+（Go 新增）		TestConfigureRefusesNilDeps	
