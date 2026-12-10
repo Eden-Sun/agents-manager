@@ -37,9 +37,11 @@ func sweepDue(last *time.Time, now time.Time) bool {
 	return elapsed < 0 || elapsed >= time.Duration(sweepEverySecs)*time.Second
 }
 
+var sweepJoinLimit = 30 * time.Second
+
 func runSweepTask(ctx context.Context, g *sweepGuard, round func(context.Context), timeout time.Duration) bool {
-	defer g.release()
 	if ctx.Err() != nil {
+		g.release()
 		return false
 	}
 	rctx, cancel := context.WithTimeout(ctx, timeout)
@@ -47,6 +49,7 @@ func runSweepTask(ctx context.Context, g *sweepGuard, round func(context.Context
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
+		defer g.release()
 		defer func() {
 			if r := recover(); r != nil {
 				slog.Error("idle sweep round panicked", "panic", r)
@@ -57,18 +60,19 @@ func runSweepTask(ctx context.Context, g *sweepGuard, round func(context.Context
 	select {
 	case <-done:
 		return false
-	case <-ctx.Done():
-		return false
 	case <-rctx.Done():
-		select {
-		case <-done:
-			return false
-		default:
-		}
-		if ctx.Err() != nil {
-			return false
-		}
-		slog.Warn("idle sweep round timed out; cancelling this round and retrying later", "timeout_seconds", int64(timeout/time.Second))
-		return true
 	}
+	timedOut := ctx.Err() == nil
+	cancel()
+	join := time.NewTimer(sweepJoinLimit)
+	defer join.Stop()
+	select {
+	case <-done:
+	case <-join.C:
+		slog.Warn("idle sweep round ignored cancellation; its guard stays held until it returns", "join_limit_seconds", int64(sweepJoinLimit/time.Second))
+	}
+	if timedOut {
+		slog.Warn("idle sweep round timed out; cancelling this round and retrying later", "timeout_seconds", int64(timeout/time.Second))
+	}
+	return timedOut
 }

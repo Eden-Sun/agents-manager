@@ -2,6 +2,7 @@ package idlesleep
 
 import (
 	"context"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -46,21 +47,50 @@ func TestIdleSweepReleasesItsGuardWhenTheRoundReturnsEarly(t *testing.T) {
 	}
 }
 
-func TestIdleSweepCancelsAStuckRoundAndReleasesItsGuard(t *testing.T) {
+func TestIdleSweepJoinsATimedOutRoundBeforeReleasingItsGuard(t *testing.T) {
 	g := freshGuard(t)
-	started := make(chan struct{})
-	block := make(chan struct{})
-	t.Cleanup(func() { close(block) })
-	timedOut := runSweepTask(context.Background(), g, func(context.Context) {
-		close(started)
-		<-block
+	var finished atomic.Bool
+	timedOut := runSweepTask(context.Background(), g, func(rctx context.Context) {
+		<-rctx.Done()
+		time.Sleep(20 * time.Millisecond)
+		finished.Store(true)
 	}, 50*time.Millisecond)
-	<-started
 	if !timedOut {
 		t.Fatal("the stuck sweep was not reported as timed out")
 	}
+	if !finished.Load() {
+		t.Fatal("the timed-out round was abandoned instead of joined")
+	}
 	if sweeping.Load() || takeSweepGuard() == nil {
 		t.Fatal("timeout left the guard set")
+	}
+}
+
+func TestIdleSweepKeepsItsGuardWhileARoundIgnoresCancellation(t *testing.T) {
+	g := freshGuard(t)
+	prev := sweepJoinLimit
+	sweepJoinLimit = 20 * time.Millisecond
+	t.Cleanup(func() { sweepJoinLimit = prev })
+	block := make(chan struct{})
+	done := make(chan struct{})
+	timedOut := runSweepTask(context.Background(), g, func(context.Context) {
+		defer close(done)
+		<-block
+	}, 30*time.Millisecond)
+	if !timedOut {
+		t.Fatal("the stuck sweep was not reported as timed out")
+	}
+	if takeSweepGuard() != nil {
+		t.Fatal("a round still running must keep the guard so the next sweep cannot overlap it")
+	}
+	close(block)
+	<-done
+	deadline := time.Now().Add(time.Second)
+	for sweeping.Load() {
+		if time.Now().After(deadline) {
+			t.Fatal("the guard was not released after the stuck round returned")
+		}
+		time.Sleep(time.Millisecond)
 	}
 }
 
