@@ -1,0 +1,13 @@
+rust_file	rust_test	go_test	note
+daemon/src/app_ports_p9.rs	app_implements_quota_access_contract	TestQuotaAccessResolvesKeysLikeRust; TestQuotaAccessStoresSnapshotsInTheShadowCacheAndPushesTheLimitHit; TestQuotaAccessRejectsMalformedKeysAndRestoresHits	adapter runwire.QuotaAccess（ports.QuotaAccess）；should_probe 不在 Go 介面
+daemon/src/app_ports_p9.rs	store_snapshot: five_hour hit on a no_five_hour key is not pushed	TestQuotaAccessSkipsTheFiveHourPushForIdentitiesWithoutThatWindow	adapter；NoFiveHour 由接線注入，Go 尚未移植 quota::no_five_hour（#2500）＝gap
+crates/am-base/src/hosts.rs	HostFence::is_current（quota fence）	TestQuotaHostsFollowsTheHostGeneration	adapter runwire.QuotaHosts（quota.Hosts）
+daemon/src/shell.rs	client_for／session_for_host／session_connected	TestReconcileHostAdaptersReadTheAuthorityAndSessions	adapter runwire.HostState／PassHosts／PaneHosts／HostNames（reconcile）；host→session 來源由 W6 提供
+crates/am-base/src/hosts.rs	run_current／is_current_now／authority_key（task 54）	TestSpawnFenceCallbackDoesNotReenterTheGateWhileAWriterQueues	adapter runwire.SpawnHosts（relay.SpawnHosts／SpawnFence／SpawnHerdr）；RunIfCurrent 回呼內不重入 gate、writer 排隊不死鎖
+daemon/src/runners/credential_spawn.rs	client.agent_list（child credential）	TestSpawnHostsListsAgentsWithTheirNativeSession	adapter runwire.SpawnHosts.AgentList（relay.HerdrAgents）；ports.HerdrPaneInfo 缺 foreground_cwd＝gap
+daemon/src/runners/restart_intents.rs	intents store／restart_hold	TestIntentStoreAndHoldsReachTheRealIntentsTables	adapter runwire.IntentStore／RestartHold（reconcile.IntentStore／RestartHold）
+daemon/src/app_ports_p8.rs	spawn_hints_for_host（for_host＋claims_for_session）	TestSpawnHintsMergeHintsWithSessionClaims	adapter runwire.SpawnHints（reconcile.SpawnHintStore）
+crates/am-base/src/tools.rs	cached_path／identities_for_host／identity_for_host	TestToolsAdapterReadsTheDetectionCacheLikeRust	adapter runwire.Tools（quota.KickTools、runaux.ToolLookup、relay identities）；tools.Cache 缺匯出的讀取方法＝gap（W6）
+daemon/src/identity_prefs.rs	kind_disabled／identity_disabled	TestKindPrefsReadTheShadowPrefsTables; TestPrefsSQLMatchesRustVerbatim	adapter runwire.KindPrefs（runaux.KindPrefs）；SQL 逐字守門
+daemon/src/runners/agy_kickstart.rs	announce_done／announce_failed／schedule_flush_queued	TestKickAndExpiryNotifiersForwardToTheBusAndPush	adapter runwire.KickNotify（quota.KickNotifier）
+daemon/src/runners/claude_login_expiry.rs	spawn_login_expiry_push／clear_login_expiry_push	TestKickAndExpiryNotifiersForwardToTheBusAndPush	adapter runwire.LoginExpiryPush（quota.LoginExpiryPush）
