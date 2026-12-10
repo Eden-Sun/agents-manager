@@ -1,0 +1,116 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
+)
+
+func refused(err error) bool {
+	var pe *ports.PortError
+	return errors.As(err, &pe)
+}
+
+func TestShadowWritesCannotEscapeTheRootThroughASymlink(t *testing.T) {
+	c := shadowCore(t, nil)
+	fsys := c.rt.LocalFS
+	ctx := context.Background()
+	root := c.shadowRoot
+	outside := t.TempDir()
+	victim := filepath.Join(outside, "victim")
+	if err := os.WriteFile(victim, []byte("keep"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(root, "esc")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(victim, filepath.Join(root, "link")); err != nil {
+		t.Fatal(err)
+	}
+	before := c.deny.Calls()
+	if err := fsys.WriteFileAtomic(ctx, filepath.Join(root, "esc", "planted"), []byte("x"), 0o600); err == nil {
+		t.Error("WriteFileAtomic followed a symlink out of the shadow root")
+	}
+	if err := fsys.MkdirAll(ctx, filepath.Join(root, "esc", "sub", "dir"), 0o700); err == nil {
+		t.Error("MkdirAll followed a symlink out of the shadow root")
+	}
+	if h, err := fsys.OpenAppendPrivate(ctx, filepath.Join(root, "esc", "log")); err == nil {
+		h.Close()
+		t.Error("OpenAppendPrivate followed a symlink out of the shadow root")
+	}
+	if l, err := fsys.LockExclusive(ctx, filepath.Join(root, "esc", "lock")); err == nil {
+		l.Close()
+		t.Error("LockExclusive followed a symlink out of the shadow root")
+	}
+	if err := fsys.Chmod(ctx, filepath.Join(root, "link"), 0o600); err == nil {
+		t.Error("Chmod followed a symlink out of the shadow root")
+	}
+	if err := fsys.Remove(ctx, filepath.Join(root, "esc", "victim")); err == nil {
+		t.Error("Remove reached through a symlink out of the shadow root")
+	}
+	if err := os.WriteFile(filepath.Join(root, "inside"), []byte("y"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := fsys.Rename(ctx, filepath.Join(root, "inside"), filepath.Join(root, "esc", "moved")); err == nil {
+		t.Error("Rename moved a file out of the shadow root through a symlink")
+	}
+	if err := fsys.WriteFileAtomic(ctx, filepath.Join(root, "..", filepath.Base(outside), "planted"), []byte("x"), 0o600); !refused(err) {
+		t.Errorf("a .. path out of the root must be refused by the port, got %v", err)
+	}
+	if c.deny.Calls() == before {
+		t.Error("escapes must be counted as refused calls")
+	}
+	entries, err := os.ReadDir(outside)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 1 {
+		t.Fatalf("nothing may be created outside the shadow root, found %v", entries)
+	}
+	if got, _ := os.ReadFile(victim); string(got) != "keep" {
+		t.Fatal("the outside file was changed")
+	}
+	if st, _ := os.Stat(victim); st.Mode().Perm() != 0o644 {
+		t.Fatalf("the outside file's mode was changed: %v", st.Mode())
+	}
+	if err := fsys.MkdirAll(ctx, filepath.Join(root, "ok", "nested"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := fsys.WriteFileAtomic(ctx, filepath.Join(root, "ok", "nested", "f"), []byte("z"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.ReadFile(filepath.Join(root, "ok", "nested", "f")); err != nil || string(got) != "z" {
+		t.Fatalf("a write inside the root must still work: %q %v", got, err)
+	}
+}
+
+func TestTheShadowRootIsADedicatedResolvedTempSubdir(t *testing.T) {
+	opts := shadowOptions(t)
+	root, err := shadowRootOf(opts.shadowDB, opts.dataDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resolved, _ := filepath.EvalSymlinks(filepath.Dir(opts.shadowDB)); root != resolved {
+		t.Fatalf("root = %s, want the resolved %s", root, resolved)
+	}
+	if _, err := shadowRootOf(filepath.Join(os.TempDir(), "agm-shadow.sqlite3"), opts.dataDir); err == nil {
+		t.Error("the temp dir itself is shared, not a dedicated shadow root")
+	}
+	if err := os.MkdirAll(filepath.Join(opts.dataDir, "sub"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := shadowRootOf(filepath.Join(opts.dataDir, "sub", "db.sqlite3"), opts.dataDir); err == nil {
+		t.Error("a root inside the live data dir must be refused")
+	}
+	alias := filepath.Join(t.TempDir(), "alias")
+	if err := os.Symlink(opts.dataDir, alias); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := shadowRootOf(filepath.Join(alias, "db.sqlite3"), opts.dataDir); err == nil {
+		t.Error("a symlink alias of the live data dir must be refused after resolution")
+	}
+}

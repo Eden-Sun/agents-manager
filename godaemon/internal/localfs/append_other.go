@@ -17,3 +17,8 @@ func openAppendPrivate(string) (*os.File, error) {
 func lockExclusive(context.Context, string) (io.Closer, error) {
 	return nil, ports.NewPortError(ports.PortUnavailable, "unsupported_on_windows: spool directory lock")
 }
+
+func LockOpened(_ context.Context, f *os.File, _ string) (io.Closer, error) {
+	_ = f.Close()
+	return nil, ports.NewPortError(ports.PortUnavailable, "unsupported_on_windows: spool directory lock")
+}
