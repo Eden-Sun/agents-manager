@@ -78,6 +78,7 @@ func (g *rig) stoppedHistory() {
 }
 
 func TestHistoricalAppliedReceiptsAreCheckedWithoutWrites(t *testing.T) {
+	t.Parallel()
 	g := newRig(t, nil)
 	g.stoppedHistory()
 	rc := g.recovery(false)
@@ -104,6 +105,7 @@ func TestHistoricalAppliedReceiptsAreCheckedWithoutWrites(t *testing.T) {
 }
 
 func TestSupersededReceiptInAStoppingRunDoesNotQuarantine(t *testing.T) {
+	t.Parallel()
 	g := newRig(t, nil)
 	g.setRun("stopping")
 	g.turn("a", "completed", "ok")
@@ -122,6 +124,7 @@ func TestSupersededReceiptInAStoppingRunDoesNotQuarantine(t *testing.T) {
 }
 
 func TestRunningRunWithAFailedOwnerAndOnlyUnknownAttemptsDoesNotQuarantine(t *testing.T) {
+	t.Parallel()
 	g := newRig(t, nil)
 	g.setRun("running")
 	g.turn("a", "completed", "ok")
@@ -142,6 +145,7 @@ func TestRunningRunWithAFailedOwnerAndOnlyUnknownAttemptsDoesNotQuarantine(t *te
 }
 
 func TestRecoveryRefusesAfterStartupReadyAndBadBounds(t *testing.T) {
+	t.Parallel()
 	g := newRig(t, nil)
 	if err := g.recovery(true).RecoverAll(context.Background()); RecoveryCode(err) != "api_startup_not_exclusive" {
 		t.Fatalf("%v", err)
@@ -152,6 +156,7 @@ func TestRecoveryRefusesAfterStartupReadyAndBadBounds(t *testing.T) {
 }
 
 func TestAbandonmentRefusesARunWithAPendingReceiptOrAnAnsweredTurn(t *testing.T) {
+	t.Parallel()
 	g := newRig(t, nil)
 	g.setRun("running")
 	g.turn("t", "in_flight", "pending")
@@ -171,6 +176,7 @@ func TestAbandonmentRefusesARunWithAPendingReceiptOrAnAnsweredTurn(t *testing.T)
 }
 
 func TestAbandonmentClosesAnUnansweredRunAndItsTurns(t *testing.T) {
+	t.Parallel()
 	g := newRig(t, nil)
 	if err := g.recovery(false).AbandonAll(context.Background()); err != nil {
 		t.Fatalf("%v", err)
@@ -190,6 +196,7 @@ func liveOwnerFixture(g *rig, receiptState string) core.AdapterIdentity {
 }
 
 func TestRestoreInstallsTheCursorOnceAndIsIdempotent(t *testing.T) {
+	t.Parallel()
 	g := newRig(t, nil)
 	id := liveOwnerFixture(g, "applied")
 	rc := g.recovery(false)
@@ -207,6 +214,7 @@ func TestRestoreInstallsTheCursorOnceAndIsIdempotent(t *testing.T) {
 }
 
 func TestRestoreFencesWhenADifferentCursorIsAlreadyInstalled(t *testing.T) {
+	t.Parallel()
 	g := newRig(t, nil)
 	liveOwnerFixture(g, "applied")
 	other := cursorOf()
@@ -222,6 +230,7 @@ func TestRestoreFencesWhenADifferentCursorIsAlreadyInstalled(t *testing.T) {
 }
 
 func TestRestoreRaceWithACursorChangeFencesAndLeavesTheNewCursor(t *testing.T) {
+	t.Parallel()
 	g := newRig(t, nil)
 	liveOwnerFixture(g, "applied")
 	rc := g.recovery(false)
@@ -240,6 +249,7 @@ func TestRestoreRaceWithACursorChangeFencesAndLeavesTheNewCursor(t *testing.T) {
 }
 
 func TestRestoreIsUnresolvedWhenTheCheckpointIsNotSettled(t *testing.T) {
+	t.Parallel()
 	g := newRig(t, nil)
 	liveOwnerFixture(g, "applied")
 	g.exec("UPDATE api_bot_sessions SET checkpoint_json=?", pendingAPICheckpt)
@@ -253,6 +263,7 @@ func TestRestoreIsUnresolvedWhenTheCheckpointIsNotSettled(t *testing.T) {
 }
 
 func TestPendingReceiptIsConsumedDuringRecovery(t *testing.T) {
+	t.Parallel()
 	g := newRig(t, nil)
 	g.setRun("running")
 	g.turn("t", "in_flight", "ok")
@@ -268,6 +279,7 @@ func TestPendingReceiptIsConsumedDuringRecovery(t *testing.T) {
 }
 
 func TestOrphanReceiptWithoutAnOwnerIsFencedNotApplied(t *testing.T) {
+	t.Parallel()
 	g := newRig(t, nil)
 	g.setRun("running")
 	g.turn("t", "in_flight", "pending")
@@ -284,6 +296,7 @@ func TestOrphanReceiptWithoutAnOwnerIsFencedNotApplied(t *testing.T) {
 }
 
 func TestStartupGuardBusyCountsAsUnresolved(t *testing.T) {
+	t.Parallel()
 	g := newRig(t, nil)
 	liveOwnerFixture(g, "applied")
 	g.rt.hasDeps.Store(false)
@@ -295,6 +308,7 @@ func TestStartupGuardBusyCountsAsUnresolved(t *testing.T) {
 }
 
 func TestBarrierRunsRecoveryThenPruneAndOpensTheGate(t *testing.T) {
+	t.Parallel()
 	g := newRig(t, nil)
 	g.setRun("stopped")
 	g.exec("DELETE FROM api_bot_sessions")
@@ -317,6 +331,7 @@ func TestBarrierRunsRecoveryThenPruneAndOpensTheGate(t *testing.T) {
 }
 
 func TestPruneIsBlockedByAnUnappliedReceiptOnAnExpiredSession(t *testing.T) {
+	t.Parallel()
 	g := newRig(t, nil)
 	g.setRun("stopped")
 	g.turn("t", "failed", "ok")
@@ -342,6 +357,7 @@ func settledState(provider *string, mutate func(*core.State)) *core.State {
 }
 
 func TestStartupContextSettled(t *testing.T) {
+	t.Parallel()
 	openaiID := openai.ID
 	toolUse := func(role, typ, key, id string) core.Message {
 		return core.Message{Role: role, Content: []any{map[string]any{"type": typ, key: id, "content": "ok"}}}

@@ -14,6 +14,7 @@ func newAssignment(crid string, ownership []string) NewAssignment {
 }
 
 func TestOneClientRequestIDIsOneAssignment(t *testing.T) {
+	t.Parallel()
 	s := shadowStore(t, "")
 	ctx := context.Background()
 	mustGet(t, ctx, s)
@@ -41,6 +42,7 @@ func TestOneClientRequestIDIsOneAssignment(t *testing.T) {
 }
 
 func TestAReplayedSourceTurnIsTheSameRequest(t *testing.T) {
+	t.Parallel()
 	s := shadowStore(t, "")
 	ctx := context.Background()
 	mustGet(t, ctx, s)
@@ -100,6 +102,7 @@ func TestOpenAndUnsettledKeepTheWriteOrderWithinOneMillisecond(t *testing.T) {
 }
 
 func TestTheListIsNewestFirstAndPagesWithACursor(t *testing.T) {
+	t.Parallel()
 	s := shadowStore(t, "")
 	ctx := context.Background()
 	mustGet(t, ctx, s)
@@ -134,6 +137,7 @@ func TestTheListIsNewestFirstAndPagesWithACursor(t *testing.T) {
 }
 
 func TestSetTurnErrorRecordsTheReason(t *testing.T) {
+	t.Parallel()
 	s := shadowStore(t, "")
 	ctx := context.Background()
 	mustGet(t, ctx, s)
@@ -181,6 +185,7 @@ func setStatusFixture(t *testing.T, s *db.CoreStore, id, status string) {
 }
 
 func TestFilterOpenAndFilterOneSelectByState(t *testing.T) {
+	t.Parallel()
 	s := shadowStore(t, "")
 	ctx := context.Background()
 	mustGet(t, ctx, s)
@@ -218,6 +223,7 @@ func TestFilterOpenAndFilterOneSelectByState(t *testing.T) {
 }
 
 func TestListWithOpenKeepsEveryUnsettledRowPastThePage(t *testing.T) {
+	t.Parallel()
 	s := shadowStore(t, "")
 	ctx := context.Background()
 	mustGet(t, ctx, s)

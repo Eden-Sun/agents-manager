@@ -106,6 +106,7 @@ type domain struct {
 }
 
 var domains = []domain{
+	{"eventbus", wireEventBus},
 	{"hosts", wireHosts},
 	{"lifecycle_run", wireLifecycleRun},
 	{"lifecycle_observe", wireLifecycleObserve},
@@ -122,7 +123,9 @@ var domains = []domain{
 	{"events", wireEvents},
 }
 
-var allowedNil = map[string]string{}
+var allowedNil = map[string]string{
+	"events.runtime": "StatusPath、CloseHandler、Worker、GlobalLoop 要等 pendingEventInputs 清空才建得起來；清空後 wireEvents 一定會建，測試 TestEventsRuntimeIsBuiltOnceEveryInputIsWired 守這條",
+}
 
 var knownLoops = map[string]string{
 	"late-proof-sweep":        "W1E",
@@ -234,6 +237,7 @@ func (c *core) validate() error {
 	for _, w := range c.wirings() {
 		problems = append(problems, nilFields(reflect.ValueOf(w.value), w.name, true)...)
 	}
+	problems = append(problems, c.events.inputProblems()...)
 	problems = append(problems, c.validateSchedule()...)
 	if len(problems) == 0 {
 		return nil

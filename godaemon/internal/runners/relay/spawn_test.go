@@ -212,6 +212,7 @@ func (g *Gate) active(bot, id string) bool {
 }
 
 func TestGatePendingRotationRefusesSpawnsAndSpawnRefusesRotation(t *testing.T) {
+	t.Parallel()
 	g := NewGate()
 	b := "gate-test"
 	if g.Reserve(b, "before-rotation", PermitTTL, nil) != nil {
@@ -242,6 +243,7 @@ func TestGatePendingRotationRefusesSpawnsAndSpawnRefusesRotation(t *testing.T) {
 }
 
 func TestGateExpiredPermitDoesNotBlockRotation(t *testing.T) {
+	t.Parallel()
 	g := NewGate()
 	_ = g.Reserve("ttl", "stuck", PermitTTL, nil)
 	g.age("ttl", "stuck", PermitTTL+time.Second)
@@ -251,6 +253,7 @@ func TestGateExpiredPermitDoesNotBlockRotation(t *testing.T) {
 }
 
 func TestGatePermitBoundToOnePaneAndAbortCannotRaceFinish(t *testing.T) {
+	t.Parallel()
 	g := NewGate()
 	b, p := "single-pane", "one-use"
 	_ = g.Reserve(b, p, PermitTTL, nil)
@@ -279,6 +282,7 @@ func TestGatePermitBoundToOnePaneAndAbortCannotRaceFinish(t *testing.T) {
 }
 
 func TestPermitLifetimeIsBounded(t *testing.T) {
+	t.Parallel()
 	for in, want := range map[string]time.Duration{"": PermitTTL, "abc": PermitTTL, "30000": PermitTTL, "120000": 150 * time.Second, "999999999999": MaxPermitTTL, " +120000 ": 150 * time.Second, "-5": PermitTTL, "99999999999999999999999": PermitTTL} {
 		if got := PermitTTLFor(in); got != want {
 			t.Errorf("%q: %v want %v", in, got, want)
@@ -287,6 +291,7 @@ func TestPermitLifetimeIsBounded(t *testing.T) {
 }
 
 func TestRotationFenceClearsOnClose(t *testing.T) {
+	t.Parallel()
 	g := NewGate()
 	fc, err := BeginRotationFence(g, "b")
 	if err != nil {
@@ -321,6 +326,7 @@ func modelSnapshot(t *testing.T) any {
 }
 
 func TestSpawnModelAliasUsesLatestCurrentFamilyMember(t *testing.T) {
+	t.Parallel()
 	s := modelSnapshot(t)
 	for req, want := range map[string]string{"AsTrA": "preview-id", "sol": "gpt-7-sol", "gpt-6.9-astra": "", "gpt-6-luna": "", "gpt-99-astra": "", "terra": "", "unknown": "", "ſol": ""} {
 		got, err := ResolveSpawnModel(s, req)
@@ -340,6 +346,7 @@ func TestSpawnModelAliasUsesLatestCurrentFamilyMember(t *testing.T) {
 }
 
 func TestSpawnBeginChecksTheRequestedIdentityCache(t *testing.T) {
+	t.Parallel()
 	f := newSpawn(t)
 	f.support.identities = []Identity{{Name: "codex-test", Kind: "codex"}}
 	f.support.models = map[string]any{"local/codex/codex-test": modelSnapshot(t)}
@@ -364,6 +371,7 @@ func TestSpawnBeginChecksTheRequestedIdentityCache(t *testing.T) {
 }
 
 func TestChildCredentialIsNotIssuedForOccupiedPane(t *testing.T) {
+	t.Parallel()
 	f := newSpawn(t)
 	f.herdr.panes["w1:p-busy"] = &PaneInfo{}
 	f.herdr.agents = []ChildAgent{{PaneID: "w1:p-busy"}}
@@ -380,6 +388,7 @@ func TestChildCredentialIsNotIssuedForOccupiedPane(t *testing.T) {
 }
 
 func TestSpawnBeginIssuesChildCredentialForEmptyPane(t *testing.T) {
+	t.Parallel()
 	f := newSpawn(t)
 	cwd := "/work/tree"
 	f.herdr.panes["w1:p-new"] = &PaneInfo{Cwd: &cwd}
@@ -401,6 +410,7 @@ func TestSpawnBeginIssuesChildCredentialForEmptyPane(t *testing.T) {
 }
 
 func TestSpawnPretrustIdentitySelection(t *testing.T) {
+	t.Parallel()
 	f := newSpawn(t)
 	f.exec("UPDATE bots SET identity='cc1' WHERE id=?", f.parent)
 	f.support.identities = []Identity{{Name: "cc2", Kind: "claude"}, {Name: "ag1", Kind: "agy"}}
@@ -434,6 +444,7 @@ func TestSpawnPretrustIdentitySelection(t *testing.T) {
 }
 
 func TestFinishingASpawnForAPlainShellPaneRegistersIt(t *testing.T) {
+	t.Parallel()
 	f := newSpawn(t)
 	p := f.reserve()
 	f.herdr.panes["w1:p-shell"] = &PaneInfo{}
@@ -448,6 +459,7 @@ func TestFinishingASpawnForAPlainShellPaneRegistersIt(t *testing.T) {
 }
 
 func TestFinishingASpawnForAnUnknownPaneStaysFenced(t *testing.T) {
+	t.Parallel()
 	f := newSpawn(t)
 	p := f.reserve()
 	r := f.finish(p, "w1:p-retry")
@@ -466,6 +478,7 @@ func TestFinishingASpawnForAnUnknownPaneStaysFenced(t *testing.T) {
 }
 
 func TestALongAgentStartTimeoutKeepsItsPermitUntilFinish(t *testing.T) {
+	t.Parallel()
 	f := newSpawn(t)
 	r := f.begin(SpawnBegin{TimeoutMs: "120000"})
 	p := r.Body["permit_id"].(string)
@@ -486,6 +499,7 @@ func TestALongAgentStartTimeoutKeepsItsPermitUntilFinish(t *testing.T) {
 }
 
 func TestASpawnPermitCannotRegisterAPaneAfterItsHostIsRepointed(t *testing.T) {
+	t.Parallel()
 	f := newSpawn(t)
 	p := f.reserve()
 	f.hosts.fences["local"] = &fakeFence{key: "local#2", current: true, session: f.fence.session, herdr: f.herdr}
@@ -500,6 +514,7 @@ func TestASpawnPermitCannotRegisterAPaneAfterItsHostIsRepointed(t *testing.T) {
 }
 
 func TestSpawnFinishSupersededRunAndSessionAreRejected(t *testing.T) {
+	t.Parallel()
 	f := newSpawn(t)
 	p := f.reserve()
 	f.herdr.panes["w1:x"] = &PaneInfo{}
@@ -528,6 +543,7 @@ func TestSpawnFinishSupersededRunAndSessionAreRejected(t *testing.T) {
 }
 
 func TestSpawnAuthIsFailClosed(t *testing.T) {
+	t.Parallel()
 	f := newSpawn(t)
 	bad := http.Header{}
 	bad.Set("X-AM-Bot-Token", "wrong")
@@ -587,6 +603,7 @@ func TestSpawnAuthIsFailClosed(t *testing.T) {
 }
 
 func TestSpawnAbortAndClaim(t *testing.T) {
+	t.Parallel()
 	f := newSpawn(t)
 	p := f.reserve()
 	if r := f.deps.SpawnAbort(f.ctx, f.hdr(), SpawnAbort{BotID: f.parent, PermitID: p}); r.Body["released"] != true {
@@ -612,6 +629,7 @@ func TestSpawnAbortAndClaim(t *testing.T) {
 }
 
 func TestChildCredentialScopeExpiryAndRevocation(t *testing.T) {
+	t.Parallel()
 	f := newSpawn(t)
 	child := f.bot("credential-child", "claude")
 	f.exec("UPDATE bots SET managed_by='child',parent_bot_id=? WHERE id=?", f.parent, child)
@@ -706,6 +724,7 @@ func TestChildCredentialScopeExpiryAndRevocation(t *testing.T) {
 }
 
 func TestCredentialSpawnSQLAndConstantsAreVerbatim(t *testing.T) {
+	t.Parallel()
 	read := func(p string) string {
 		b, err := os.ReadFile(p)
 		if err != nil {

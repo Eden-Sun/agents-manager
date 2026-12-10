@@ -10,6 +10,7 @@ import (
 )
 
 func TestTheClaimIsTakenOnceAndATerminalRowCannotBeClaimedAgain(t *testing.T) {
+	t.Parallel()
 	store, _ := testdb.ShadowStore(t, "")
 	ctx := context.Background()
 	now := tm(t, "2026-12-05T10:00:20.000Z")
@@ -62,6 +63,7 @@ func TestTheClaimIsTakenOnceAndATerminalRowCannotBeClaimedAgain(t *testing.T) {
 }
 
 func TestPruneKeepsRowsNewerThanThirtyDays(t *testing.T) {
+	t.Parallel()
 	store, _ := testdb.ShadowStore(t, "")
 	ctx := context.Background()
 	now := tm(t, "2026-12-05T10:00:00.000Z")
@@ -92,6 +94,7 @@ func TestPruneKeepsRowsNewerThanThirtyDays(t *testing.T) {
 }
 
 func TestSettleRecordsTheErrorAndLoadRowMissingIsNone(t *testing.T) {
+	t.Parallel()
 	store, _ := testdb.ShadowStore(t, "")
 	ctx := context.Background()
 	now := tm(t, "2026-12-05T10:00:20.000Z")
