@@ -56,7 +56,7 @@ web/bun.lock|web|-
 web/index.html|web|-
 web/package.json|web|-
 crates/am-base/src/agy_remote/tests.rs|daemon|@rust
-crates/am-base/src/agy_screen.rs|daemon|@rust
+crates/am-base/src/agy_screen.rs|daemon,go|@rust
 crates/am-base/src/agy_support.rs|daemon,go|@rust
 Cargo.toml|daemon|@rust
 Cargo.lock|daemon|@rust

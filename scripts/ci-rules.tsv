@@ -76,6 +76,11 @@ daemon/src/preview.rs|daemon,go|@rust|@default
 daemon/src/preview/*|daemon,go|@rust|@default
 daemon/src/preview_proxy*.rs|daemon,go|@rust|@default
 daemon/src/runners/s6_l.rs|daemon,go|@rust|@default
+daemon/src/lifecycle_tests/agy_tests.rs|daemon,go|@rust|@default
+daemon/src/lifecycle_tests/grok_hook.rs|daemon,go|@rust|@default
+daemon/src/runners/codex_async_question.rs|daemon,go|@rust|@default
+daemon/src/runners/codex_model_migration.rs|daemon,go|@rust|@default
+daemon/src/lifecycle_tests/codex_model_migration.rs|daemon,go|@rust|@default
 daemon/*|daemon|@rust|@default
 AGENTS.md|ops|-|scripts/lint_scope_test.sh
 crates/*.md|daemon|@rust|@default
@@ -86,6 +91,7 @@ reports/go-p3-*-test-mapping.tsv|-|-|@default
 LICENSE|-|-|@default
 .gitignore|-|-|@default
 .github/ISSUE_TEMPLATE/*|-|-|@default
+web/src/lib/__fixtures__/codex-0.163*|web,go|-|@default
 web/*|web|-|@default
 crates/am-base/src/herdr_shim.rs|daemon,go|@rust|@default
 crates/am-base/src/bulk_restart.rs|daemon,go|@rust|@default
@@ -103,16 +109,12 @@ crates/am-lifecycle/src/lifecycle/agy_hook.rs|daemon,go|@rust|@default
 crates/am-lifecycle/src/lifecycle/grok_hook.rs|daemon,go|@rust|@default
 crates/am-base/src/codex_hook.rs|daemon,go|@rust|@default
 crates/am-base/src/codex_kill_guard.rs|daemon,go|@rust|@default
-daemon/src/lifecycle_tests/agy_tests.rs|daemon,go|@rust|@default
-daemon/src/lifecycle_tests/grok_hook.rs|daemon,go|@rust|@default
 crates/am-base/src/attach.rs|daemon,go|@rust|@default
 crates/am-base/src/attach.daemon-tests-tests.rs|daemon,go|@rust|@default
 crates/am-lifecycle/src/blocked_reason.rs|daemon,go|@rust|@default
+crates/am-base/src/agy_screen.rs|daemon,go|@rust|@default
 crates/am-base/src/codex_async_question.rs|daemon,go|@rust|@default
-daemon/src/runners/codex_async_question.rs|daemon,go|@rust|@default
 crates/am-lifecycle/src/codex_model_migration.rs|daemon,go|@rust|@default
-daemon/src/runners/codex_model_migration.rs|daemon,go|@rust|@default
-daemon/src/lifecycle_tests/codex_model_migration.rs|daemon,go|@rust|@default
 crates/am-base/src/cargo_shim.rs|daemon,go|@rust|@default
 crates/am-base/src/kill_shim.rs|daemon,go|@rust|@default
 crates/am-lifecycle/src/lifecycle/agy_busy.rs|daemon,go|@rust|@default

@@ -249,9 +249,23 @@ func TestTheScreenStateIsReadFromTheRealScreens(t *testing.T) {
 	}
 }
 
+var sharedFixtures = map[string]string{
+	"codex-0.163-async-collapsed.txt":                "../../../web/src/lib/__fixtures__/codex-0.163-async-collapsed.txt",
+	"codex-0.163-async-expanded.txt":                 "../../../web/src/lib/__fixtures__/codex-0.163-async-expanded.txt",
+	"codex-0.163-async-expanded-of2.txt":             "../../../web/src/lib/__fixtures__/codex-0.163-async-expanded-of2.txt",
+	"codex-0.163-async-free-text.txt":                "../../../web/src/lib/__fixtures__/codex-0.163-async-free-text.txt",
+	"codex-0.163-async-other-typed.txt":              "../../../web/src/lib/__fixtures__/codex-0.163-async-other-typed.txt",
+	"codex-0.163.0-macos-collapsed.txt":              "../../../web/src/lib/__fixtures__/codex-0.163.0-macos-collapsed.txt",
+	"codex-0.163.0-macos-expanded.txt":               "../../../web/src/lib/__fixtures__/codex-0.163.0-macos-expanded.txt",
+	"codex-0.163.0-macos-expanded-of2-synthetic.txt": "../../../web/src/lib/__fixtures__/codex-0.163.0-macos-expanded-of2-synthetic.txt",
+	"codex-async-quoted-hints.txt":                   "../../../web/src/lib/__fixtures__/codex-async-quoted-hints.txt",
+	"codex-async-unrelated-footer.txt":               "../../../web/src/lib/__fixtures__/codex-async-unrelated-footer.txt",
+	"codex-async-ordinary-menu.txt":                  "../../../web/src/lib/__fixtures__/codex-async-ordinary-menu.txt",
+	"codex-async-control-hint-nonqueue.txt":          "../../../web/src/lib/__fixtures__/codex-async-control-hint-nonqueue.txt",
+}
+
 func TestSharedFrontendFixturesHaveTheSameAsyncScreenStates(t *testing.T) {
-	const root = "../../../web/src/lib/__fixtures__/"
-	raw, err := os.ReadFile(root + "codex-async-screen-cases.json")
+	raw, err := os.ReadFile("../../../web/src/lib/__fixtures__/codex-async-screen-cases.json")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -262,11 +276,15 @@ func TestSharedFrontendFixturesHaveTheSameAsyncScreenStates(t *testing.T) {
 			Count    int  `json:"count"`
 		} `json:"expected"`
 	}
-	if err := json.Unmarshal(raw, &cases); err != nil || len(cases) == 0 {
-		t.Fatal(err)
+	if err := json.Unmarshal(raw, &cases); err != nil || len(cases) != len(sharedFixtures) {
+		t.Fatalf("cases = %d, fixtures = %d, %v", len(cases), len(sharedFixtures), err)
 	}
 	for _, c := range cases {
-		text, err := os.ReadFile(root + c.File)
+		path, ok := sharedFixtures[c.File]
+		if !ok {
+			t.Fatalf("新的共用 fixture %s 要加進 sharedFixtures", c.File)
+		}
+		text, err := os.ReadFile(path)
 		if err != nil {
 			t.Fatal(err)
 		}
