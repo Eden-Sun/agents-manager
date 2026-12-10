@@ -10,3 +10,4 @@ crates/am-lifecycle/src/lifecycle/poller.rs	（has_hook_activity，SQL 逐字）
 crates/am-lifecycle/src/lifecycle/late_proof.rs	（look 經 AppHost 走到 Submitted）	lateproof.TestTheHostDrivesAWatchToPromotion	done	
 crates/am-lifecycle/src/lifecycle/late_proof.rs	（client_for_run／read_composer／pane_read visible）	lateproof.TestTheHostReadsThePaneThroughTheRunReaders	done	
 crates/am-lifecycle/src/lifecycle/late_proof.rs	（is_screen_busy、emit_turn、arm_stall、arm_progress 轉送）	lateproof.TestTheHostForwardsBusyScreensTurnEventsAndWatchdogs	partial	arm_stall 的 stall watchdog 本體 Go 未移植（poller，W1A）
+cmd/agents-managerd-go	（W1E 接線完成定義）	TestLifecycleTurnIsWiredIntoTheRuntimeSet、TestTurnInputsTableCatchesBothKindsOfDrift、TestTheWiredTurnPortsReachTheirInputsAndFailClosedWithout、TestTheWiredKeepWarmRechecksUnderTheDaemonBotLock、TestTheLateProofHostReadsThroughTheRuntimeSet、TestLifecycleTurnLoopsStartAndJoinUnderShadowRun	done	計畫 §3 共同驗收 (a)(b)(d)(e)；W1E 無路由群組
