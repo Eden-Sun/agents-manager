@@ -64,7 +64,7 @@ func loadFrom(ctx context.Context, files ports.LocalFS, path string) map[Key]str
 		return out
 	}
 	for _, e := range entries {
-		out[Key{e.Socket, e.WorkspaceID}] = struct{}{}
+		out[Key(e)] = struct{}{}
 	}
 	return out
 }
@@ -72,7 +72,7 @@ func loadFrom(ctx context.Context, files ports.LocalFS, path string) map[Key]str
 func saveTo(ctx context.Context, files ports.LocalFS, path string, set map[Key]struct{}) {
 	entries := make([]entry, 0, len(set))
 	for k := range set {
-		entries = append(entries, entry{k.Socket, k.WorkspaceID})
+		entries = append(entries, entry(k))
 	}
 	sort.Slice(entries, func(i, j int) bool {
 		if entries[i].Socket != entries[j].Socket {
