@@ -27,7 +27,6 @@ var pendingPorts = map[string]string{
 	"Transcripts":        "W1C",
 	"PaneProbe":          "W6",
 	"KindProbe":          "W6",
-	"CaptureParser":      "W1A",
 	"QuotaAccess":        "W2",
 	"SystemMessages":     "W1A",
 	"Maintenance":        "W3",
