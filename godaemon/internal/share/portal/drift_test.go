@@ -29,7 +29,8 @@ func TestPortalSQLAndLimitsMatchRustVerbatim(t *testing.T) {
 	for name, want := range map[string]string{
 		"MAX_TEXT_CHARS": "8000", "MESSAGES_PER_MIN": "10", "MAX_ATTACHMENTS": "20",
 		"MAX_STREAMS": "32", "MAX_STREAMS_PER_SHARE": "4", "MAX_TOKEN_LOOKUPS": "8",
-		"STORED_NAME_MAX_BYTES": "255",
+		"STORED_NAME_MAX_BYTES": "255", "UPLOADS_PER_MIN": "40", "INBOX_MAX_FILES": "300", "UPLOAD_SLOTS": "2",
+		"UPLOAD_INFLIGHT_PER_SHARE": "4", "UPLOAD_QUEUE_MAX": "64", "ULID_PREFIX_BYTES": "27",
 	} {
 		re := regexp.MustCompile(`const ` + name + `: usize = ([0-9_]+);`)
 		m := re.FindStringSubmatch(src)
