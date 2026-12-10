@@ -233,6 +233,17 @@ func factsFrom(shell ports.HerdrPaneShell, dump, paneID string) (memproc.PaneFac
 	return f, true
 }
 
+func FactsFrom(shell ports.HerdrPaneShell, dump, paneID string) (memproc.PaneFacts, bool) {
+	return factsFrom(shell, dump, paneID)
+}
+
+func (p *Panes) CloseAndConfirm(ctx context.Context, fence ports.HostFence, session ports.SessionID, workspace, tab *string, paneID string) error {
+	if !p.ready() {
+		return ErrNotReady
+	}
+	return p.closeAndConfirm(ctx, fence, session, workspace, tab, paneID)
+}
+
 func (p *Panes) closeAndConfirm(ctx context.Context, fence ports.HostFence, session ports.SessionID, workspace, tab *string, paneID string) error {
 	_ = p.deps.Herdr.PaneClose(ctx, fence, session, paneID)
 	if workspace != nil && tab != nil && strings.TrimSpace(*workspace) != "" && strings.TrimSpace(*tab) != "" {
