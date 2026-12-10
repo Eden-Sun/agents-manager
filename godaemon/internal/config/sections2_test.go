@@ -2,6 +2,7 @@ package config
 
 import (
 	"math"
+	"os"
 	"reflect"
 	"strings"
 	"testing"
@@ -155,8 +156,8 @@ func TestHostBaselineUnknownKeysAutoAndBadValuesLoadWithOneWarningEach(t *testin
 }
 
 func TestBatchTwoDefaultsMatchRust(t *testing.T) {
-	lib := rustSource(t, "crates/am-config/src/lib.rs")
-	oa := rustSource(t, "crates/am-config/src/openai_api.rs")
+	lib := rustSource(t)(os.ReadFile("../../../crates/am-config/src/lib.rs"))
+	oa := rustSource(t)(os.ReadFile("../../../crates/am-config/src/openai_api.rs"))
 	d := DefaultOpenAICfg()
 	for _, lit := range []string{
 		"\"" + d.KeyFile + "\".into()", "\"" + d.ConsoleStateFile + "\".into()",
