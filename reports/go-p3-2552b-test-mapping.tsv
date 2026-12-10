@@ -32,3 +32,14 @@ crates/am-base/src/quota_agy.rs	kick_flags_all_come_before_the_prompt_flag	done	
 crates/am-base/src/quota_agy.rs	kick_outcome／models_sign_in_required／tail	added	quotaagy.TestKickOutcomeAndModelsSignIn	Rust 無直接測試
 crates/am-base/src/quota_agy.daemon-tests-tests.rs	a_keychain_item_counts_as_logged_in_and_logout_deletes_it	out_of_scope	-	登出／token_present，不在 #2552b
 crates/am-base/src/quota_agy.daemon-tests-tests.rs	a_host_without_agy_is_not_probed_and_not_an_error／gemini_five_hour_and_weekly_windows_share_one_key_and_failed_probe_keeps_the_old_reading／retired_agy_claude_gpt_cache_is_purged_on_load_and_cannot_be_saved_again	out_of_scope	-	refresh_agy 與 quota 快取，屬 #2551
+crates/am-base/src/probe_ws.rs	a_registered_workspace_is_a_probe_only_for_its_own_socket_and_a_little_past_its_end	done	probews.TestARegisteredWorkspaceIsAProbeOnlyForItsOwnSocketAndALittlePastItsEnd	全域 static 改為 Registry 實例；Drop 改為 Register 回傳的 release
+crates/am-base/src/probe_ws.rs	leftovers_are_the_registered_unclosed_ids_of_that_socket_and_not_the_running_ones	done	probews.TestLeftoversAreTheRegisteredUnclosedIDsOfThatSocketAndNotTheRunningOnes	
+crates/am-base/src/probe_ws.rs	the_unclosed_set_survives_a_restart_through_the_file	done	probews.TestTheUnclosedSetSurvivesARestartThroughTheFile	寫檔走 ports.LocalFS.WriteFileAtomic（0600）
+crates/am-base/src/probe_ws.rs	init（開機載回上一輪未關）	added	probews.TestInitLoadsLastRunsUnclosedAndRegistrationsPersist	
+crates/am-base/src/quota_claude.daemon-tests-tests.rs	probe_workspace::a_finished_probe_closes_its_workspace	done	quota.TestAFinishedProbeClosesItsWorkspace	run_probe_pane 是 claude 的包裝（#2551）；這裡直接測 RunMarkedPane，done 函式換成同標記的簡化版
+crates/am-base/src/quota_claude.daemon-tests-tests.rs	probe_workspace::a_failed_rpc_still_closes_its_workspace	done	quota.TestAFailedRPCStillClosesItsWorkspace	
+crates/am-base/src/quota_claude.daemon-tests-tests.rs	probe_workspace::a_timed_out_probe_closes_its_workspace	done	quota.TestATimedOutProbeClosesItsWorkspace	
+crates/am-base/src/quota_claude.daemon-tests-tests.rs	probe_workspace::an_unreadable_probe_screen_does_not_retype_the_command	done	quota.TestAnUnreadableProbeScreenDoesNotRetypeTheCommand	
+crates/am-base/src/quota_claude.daemon-tests-tests.rs	probe_workspace::a_dropped_probe_closes_its_workspace	done	quota.TestADroppedProbeClosesItsWorkspace	future 被丟掉＝ctx 取消；defer 以 WithoutCancel 補關
+crates/am-base/src/quota_claude.daemon-tests-tests.rs	probe_workspace::a_leftover_from_a_failed_close_is_swept_by_the_next_probe_by_id	done	quota.TestALeftoverFromAFailedCloseIsSweptByTheNextProbeByID	
+crates/am-base/src/quota_claude.rs	run_marked_pane 重打（最多三次、5 秒沒看到 begin）	added	quota.TestASwallowedCommandIsRetypedAtMostTwiceMore	Rust 無直接測試
