@@ -96,21 +96,6 @@ func TestTurnCloseServicesPassFailuresThrough(t *testing.T) {
 	}
 }
 
-func TestUnportedLoginsRefuseInsteadOfPretendingSuccess(t *testing.T) {
-	rec := &recorder{}
-	store, _ := open(t)
-	svc, err := NewServices(ServicesDeps{Mode: ports.ModeReplay, Store: store, Fences: rec, Logins: UnportedLogins{}, Limits: rec})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := svc.TurnCloseAuthFailure(ctx, "b", nil); !errors.Is(err, ErrLoginPromptUnported) {
-		t.Fatal(err)
-	}
-	if err := svc.TurnCloseOK(ctx, "b", nil); !errors.Is(err, ErrLoginPromptUnported) {
-		t.Fatal(err)
-	}
-}
-
 func TestTurnCloseServicesRefuseMissingDeps(t *testing.T) {
 	rec := &recorder{}
 	var typedNil *recorder

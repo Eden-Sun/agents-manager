@@ -11,6 +11,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/keepwarm"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/lateproof"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/loginprompt"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/prompt"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/turnclose"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/turnports"
@@ -24,10 +25,14 @@ type turnInputs struct {
 	Prompts    turnports.Prompter
 	Slash      turnports.Compactor
 	Locked     turnports.LockedSender
-	Fences     turnclose.Fences
+	Hosts      loginprompt.HostGate
 	Limits     turnclose.LimitClearer
-	Logins     turnclose.Logins
 	Watchdogs  lateproof.Watchdogs
+	Identities loginprompt.KnownIdentities
+	HostEvents loginprompt.HostEvents
+	AuthPush   loginprompt.AuthPush
+	Recheck    loginprompt.Recheck
+	AgyAuth    loginprompt.AgyAuth
 }
 
 var pendingTurnInputs = map[string]string{
@@ -37,10 +42,14 @@ var pendingTurnInputs = map[string]string{
 	"Prompts":    "W1B #2519（prompt.Orchestrator）",
 	"Slash":      "W1B #2519（prompt.Slash）",
 	"Locked":     "W1B #2519（prompt 的 PromptExpectRunLocked／CompactLocked）",
-	"Fences":     "W6 #2525（hostauth.Manager.Fence）",
+	"Hosts":      "W6 #2525（hostauth.Manager 的 Fence、RunIfCurrent）",
 	"Limits":     "W2 #2521（runners/quota.ClearLimitHitForBot）",
-	"Logins":     "W1E #2530（login_prompt 移植中）",
 	"Watchdogs":  "W1D #2539（poller 的 ArmStall／ArmProgress）",
+	"Identities": "W6 #2525（tools 快取：這台主機有沒有這個身份，Rust app.tools[host].identities）",
+	"HostEvents": "W6 #2525（emit_host_changed，app_ports_p13）",
+	"AuthPush":   "W2 #2521（webpush spawn_auth_push／clear_auth_push／clear_auth_push_all_kinds）",
+	"Recheck":    "W6 #2525（tools.RecheckIdentityLogin，fenced）",
+	"AgyAuth":    "W2 #2521（runners/agy_auth on_turn_auth_failure）",
 }
 
 type lifecycleTurnWiring struct {
@@ -48,6 +57,8 @@ type lifecycleTurnWiring struct {
 	control   *turnports.Control
 	warmTurns *turnports.KeepWarm
 	turnClose *turnclose.Services
+	logins    *loginprompt.Service
+	loginNeed *loginprompt.Registry
 	lateHost  *lateproof.AppHost
 	lateProof *lateproof.Service
 	windows   *keepwarm.Windows
@@ -67,7 +78,13 @@ func wireLifecycleTurn(c *core) error {
 	if err != nil {
 		return err
 	}
-	turnClose, err := turnclose.NewServices(turnclose.ServicesDeps{Mode: c.rt.Mode, Store: c.store, Fences: slots, Logins: slots, Limits: slots})
+	w.loginNeed = loginprompt.NewRegistry()
+	logins, err := loginprompt.New(loginprompt.Deps{Store: c.store, Registry: w.loginNeed, Hosts: slots, Identities: slots, Events: slots, Push: slots, Recheck: slots, Agy: slots, Tasks: c.rt.BgTasks, Lifetime: c.lifetime()})
+	if err != nil {
+		return err
+	}
+	w.logins = logins
+	turnClose, err := turnclose.NewServices(turnclose.ServicesDeps{Mode: c.rt.Mode, Store: c.store, Fences: slots, Logins: logins, Limits: slots})
 	if err != nil {
 		return err
 	}
@@ -253,10 +270,62 @@ func (s turnSlots) CompactLocked(ctx context.Context, g ports.BotLockGuard, bot 
 }
 
 func (s turnSlots) Fence(ctx context.Context, host ports.HostID) (*ports.HostFence, error) {
-	if f := s.in().Fences; f != nil {
+	if f := s.in().Hosts; f != nil {
 		return f.Fence(ctx, host)
 	}
 	return nil, unwiredTurn("host fence")
+}
+
+func (s turnSlots) RunIfCurrent(ctx context.Context, fence ports.HostFence, fn func(context.Context) error) (bool, error) {
+	if f := s.in().Hosts; f != nil {
+		return f.RunIfCurrent(ctx, fence, fn)
+	}
+	return false, unwiredTurn("host gate")
+}
+
+func (s turnSlots) IdentityKnown(host, identity string) bool {
+	f := s.in().Identities
+	return f != nil && f.IdentityKnown(host, identity)
+}
+
+func (s turnSlots) HostChanged(ctx context.Context, fence ports.HostFence) {
+	if f := s.in().HostEvents; f != nil {
+		f.HostChanged(ctx, fence)
+		return
+	}
+	slog.Warn("host_changed is not wired; snapshot not pushed", "host", fence.HostID)
+}
+
+func (s turnSlots) SpawnAuthPush(ctx context.Context, host, kind, identity string) {
+	if f := s.in().AuthPush; f != nil {
+		f.SpawnAuthPush(ctx, host, kind, identity)
+	}
+}
+
+func (s turnSlots) ClearAuthPush(host, kind, identity string) {
+	if f := s.in().AuthPush; f != nil {
+		f.ClearAuthPush(host, kind, identity)
+	}
+}
+
+func (s turnSlots) ClearAuthPushAllKinds(host, identity string) {
+	if f := s.in().AuthPush; f != nil {
+		f.ClearAuthPushAllKinds(host, identity)
+	}
+}
+
+func (s turnSlots) RecheckIdentityLogin(ctx context.Context, host, identity string, fence ports.HostFence) {
+	if f := s.in().Recheck; f != nil {
+		f.RecheckIdentityLogin(ctx, host, identity, fence)
+	}
+}
+
+func (s turnSlots) OnTurnAuthFailure(ctx context.Context, bot db.Bot, fence ports.HostFence) {
+	if f := s.in().AgyAuth; f != nil {
+		f.OnTurnAuthFailure(ctx, bot, fence)
+		return
+	}
+	slog.Warn("agy auth is not wired; logout not recorded", "bot", bot.Name)
 }
 
 func (s turnSlots) ClearLimitHitForBot(ctx context.Context, bot db.Bot) error {
@@ -264,20 +333,6 @@ func (s turnSlots) ClearLimitHitForBot(ctx context.Context, bot db.Bot) error {
 		return f.ClearLimitHitForBot(ctx, bot)
 	}
 	return unwiredTurn("limit clearer")
-}
-
-func (s turnSlots) OnAuthFailure(ctx context.Context, bot db.Bot, fence *ports.HostFence) error {
-	if f := s.in().Logins; f != nil {
-		return f.OnAuthFailure(ctx, bot, fence)
-	}
-	return unwiredTurn("login prompt")
-}
-
-func (s turnSlots) OnTurnOK(ctx context.Context, bot db.Bot, fence *ports.HostFence) error {
-	if f := s.in().Logins; f != nil {
-		return f.OnTurnOK(ctx, bot, fence)
-	}
-	return unwiredTurn("login prompt")
 }
 
 func (s turnSlots) ArmStall(ctx context.Context, run ports.RunID, bot ports.BotID, turn ports.TurnID) {
