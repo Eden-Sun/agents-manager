@@ -57,6 +57,7 @@ daemon/src/runners/credential_spawn.rs|daemon,go|@rust|@default
 daemon/src/child_credentials.rs|daemon,go|@rust|@default
 crates/am-base/src/credential_spawn.rs|daemon,go|@rust|@default
 daemon/src/expert_peers.rs|daemon,go|@rust|@default
+daemon/src/supervisor_owned.rs|daemon,go|@rust|@default
 daemon/src/specialist_dispatch.rs|daemon,go|@rust|@default
 crates/am-config/src/lib.rs|daemon,go|@rust|@default
 daemon/src/runners/bulk_restart.rs|daemon,go|@rust|@default
@@ -101,6 +102,7 @@ crates/am-lifecycle/src/handoff.rs|daemon,go|@rust|@default
 crates/am-base/src/launch_rev.rs|daemon,go|@rust|@default
 crates/am-lifecycle/src/lifecycle/live_apply_debt.rs|daemon,go|@rust|@default
 crates/am-lifecycle/src/lifecycle/resume_gate.rs|daemon,go|@rust|@default
+crates/am-lifecycle/src/projection.rs|daemon,go|@rust|@default
 crates/am-lifecycle/src/hookrecv/*|daemon,go|@rust|@default
 crates/am-base/src/kill_guard.rs|daemon,go|@rust|@default
 crates/am-base/src/supervisor_inbox.rs|daemon,go|@rust|@default

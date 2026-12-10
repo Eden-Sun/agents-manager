@@ -29,3 +29,12 @@ daemon/src/lifecycle_tests/resume_gate.rs	a_pane_waiting_on_a_human_does_not_bur
 daemon/src/lifecycle_tests/resume_gate.rs	a_queued_prompt_waits_until_the_resumed_session_is_confirmed 等七條整條流程測試		未轉：要 hookrecv SessionStart＋queue flush＋prompt 整條（跨領域），待接線完成後由影子回放／整合測試補
 crates/am-lifecycle/src/lifecycle/resume_gate.rs	give_up_waiting SQL 與說明文字	TestSQLAndNoteMatchTheRustSource	逐字守門
 daemon/src/lifecycle_tests/resume_gate.rs	sendwire 接上真的閘門	TestOwedSixItemsStayConservativeUntilTheirOwnersAreWired	接線層：未確認的 resume 會等、沒要求接回不擋
+daemon/src/supervisor_owned.rs	the_delete_api_refuses_an_agm_bot_unless_confirmed_and_records_who_asked	TestTheDeleteGuardRefusesAnAgmBotUnlessConfirmedAndRecordsWhoAsked	閘門層 done（409 body、角色、沒刪、ops_alert 帶呼叫端、帶 confirm 放行）；config 沒動與 delete intent 記呼叫端屬刪除 API（#2541），未轉
+daemon/src/supervisor_owned.rs	a_deleted_bots_dir_is_recoverable_on_restore		未轉：bot_trash／restore API，不屬本模組
+daemon/src/supervisor_owned.rs	the_delete_api_refuses_the_agm_project_unless_confirmed	TestTheDeleteGuardRefusesTheAgmProjectUnlessConfirmed	閘門層 done；config 沒動與確認後真的刪屬刪除 API
+daemon/src/supervisor_owned.rs	a_project_holding_an_agm_child_is_refused_too	TestAProjectHoldingAnAgmChildIsRefusedToo	done
+daemon/src/supervisor_owned.rs	an_ordinary_project_is_not_affected_by_the_guard	TestAnOrdinaryProjectIsNotAffectedByTheGuard	閘門層 done；真的刪掉屬刪除 API
+daemon/src/supervisor_owned.rs	each_refused_bot_gets_its_own_alert_within_the_same_hour	TestEachRefusedBotGetsItsOwnAlertWithinTheSameHour	done
+daemon/src/supervisor_owned.rs	（無 Rust 測試）不存在／已刪／非 AGM 的 bot 放過	TestMissingDeletedAndUnownedBotsPass	新增
+daemon/src/supervisor_owned.rs	load 的角色標籤、alert 的 dedupe 鍵（去控制字元與冒號、80 字）	TestRolesAndTheAlertKey	新增
+daemon/src/supervisor_owned.rs	SQL 與文案	TestSQLAndWordingMatchTheRustSource	逐字守門
