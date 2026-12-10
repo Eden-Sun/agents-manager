@@ -1822,7 +1822,7 @@ SQL 守門：`TestTheInboxQueueSQLMatchesTheRustSourceVerbatim`。
 | `config_undo::restores_added_deleted_and_modified_rows_by_key` | `TestUndoRestoresAddedDeletedAndModifiedRowsByKey` | 已移植 |
 | `config_undo::conflicts_with_overlapping_changes_name_the_affected_row_or_field` | `TestUndoConflictsNameTheAffectedRowOrField` | 已移植 |
 | `config_undo::restoring_a_deleted_bot_conflicts_when_its_name_has_been_reused` | `TestUndoRestoringDeletedBotConflictsWhenItsNameWasReused` | 已移植 |
-| `config_undo::a_rollback_never_creates_a_duplicate_unique_key` | `TestRollbackNeverCreatesADuplicateUniqueKey` | 部分：只比對純函式的錯誤；Rust 版另斷言「檔案維持現狀」，Go 尚無磁碟回滾 |
+| `config_undo::a_rollback_never_creates_a_duplicate_unique_key` | `TestRollbackNeverCreatesADuplicateUniqueKey` | 部分：只比對純函式的錯誤。磁碟回滾已由段八的 `Store.Undo` 提供（寫檔前先跑 `undoEnsureNoNewDuplicates`，拒絕時不寫檔）；Rust 版「檔案維持現狀」的整段斷言要撤銷 `projects`，Go 要到 projects 可寫（#2510 段一）才能照搬 |
 | `config_undo::a_rollback_still_runs_when_no_new_duplicate_appears` | `TestRollbackStillRunsWhenNoNewDuplicateAppears` | 已移植（通用樹版） |
 | `config_undo::undo_on_disk`（`ConfigStore::undo_at`） | `TestUndoRestoresTheFileByteIdentical`、`TestUndoKeepsAConcurrentEditToAnotherOwnedKey`、`TestUndoRefusesWhenTheSameFieldWasEditedConcurrently`、`TestChangeReportsBaseAndWrittenText` | 已移植（`Store.Change`／`Store.Undo`，見下方段八）；首次寫入（檔案原本不存在）的撤銷不可達，Go 仍拒寫不存在的檔 |
 | `am-config::projected_path` | `TestProjectedPathCanonicalizesOnlyLocalExistingPaths` | 已移植（本機 symlink、缺檔回原文、遠端原文） |
@@ -2045,6 +2045,7 @@ redactguard：含檔案內容或檔名的型別（`RFSFrame`、`PrivateFile`、`
 
 - **`Store.Change`／`Store.Undo`**（`internal/config/change.go`）對齊 Rust `change_at`／`undo_at`：`Change` 回傳寫入前後的 `Config`、寫入前的全文（`Base`）與寫出的全文（`Written`）；無變更時 `Written` 為 nil。`Undo` 先看磁碟是否仍是 `Written`，是就還原全文（或刪掉檔案）；否則重讀、逐鍵撤銷（`undoTable`），合併後的樹先過 `undoEnsureNoNewDuplicates`，再 `renderOwned` 寫檔。
 - **接線順序**：寫檔前必須以（合併後的樹、`latest`、`before`）呼叫 `undoEnsureNoNewDuplicates`；`Undo` 已照此順序（`change.go`），撤銷路徑不跑 `ValidateProjection`（同 Rust `undo_from`）。
+- **撤銷的稽核與記憶體**（fb-scan 退回修正）：合併路徑先重讀磁碟，設定有變才記一次 `AuditExternalChange`（只改註解不記）；撤銷寫檔的 `AuditWrite` 以**重讀後**的設定為舊值（同 Rust `update_guarded_inner` 的 `g.cfg`），外部改動不會在寫入稽核再記一次。兩條路徑撤銷後記憶體設定都等於磁碟；`Written` 為 nil 的 `Change` 撤銷時不碰磁碟直接返回。測試：`TestUndoAfterAnExternalBotAddAuditsItOnceAndTheWriteWithoutIt`、`TestUndoRestoreUpdatesTheMemoryConfig`、`TestACommentOnlyExternalEditIsNotAuditedAsAChange`、`TestUndoingAChangeThatWroteNothingReturnsAtOnce`；邊界值（`lease_ttl_secs` 10／86400、env 128 筆與 8192 位元組、specialist 的 `track` 只有空白、稽核差異同一顆 bot 只算一次）在 `configcheck/bounds_test.go`。
 - **Hook**（`hooks.go`）：`ValidateProjection`（寫檔前、每次編輯都跑，撤銷不跑）、`AuditExternalChange`（重讀發現別人改檔）、`AuditWrite`（Go 自己寫檔後）。預設 no-op。
 - **已知差異**：
   - 撤銷插回的 `hosts`／`identities` 列不從寫入前全文取原段（Rust `undo_from`），因此該列的註解與未知鍵不會回來；Go 只用 `ownedText` 重新產生。
