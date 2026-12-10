@@ -115,17 +115,26 @@ func (p *Projector) Payload(ctx context.Context, botID ports.BotID) (map[string]
 }
 
 func (p *Projector) runJSON(ctx context.Context, bot db.Bot, r rows) any {
-	if r.run == nil {
+	return RunValue(ctx, p.d, bot, r.run, r.last)
+}
+
+func RunValue(ctx context.Context, d Deps, bot db.Bot, run *db.Run, last *cacheclock.LastTurn) any {
+	if run == nil {
 		return nil
 	}
-	run, err := lcaux.RunJSON(p.d.Counts, p.d.Clock, p.d.Overlay, r.run, &r.run.ID)
-	if err != nil || run == nil {
+	out, err := lcaux.RunJSON(d.Counts, d.Clock, d.Overlay, run, &run.ID)
+	if err != nil || out == nil {
 		return nil
 	}
-	p.d.CacheClock.Annotate(run, bot.Kind, r.last, p.d.Clock.Now())
-	codexOn, agyOn := p.d.Flags.SendNowFlags(ctx)
-	run["send_now_supported"] = SendNowSupported(bot.Kind, *r.run, codexOn, agyOn)
-	return run
+	if d.CacheClock != nil {
+		d.CacheClock.Annotate(out, bot.Kind, last, d.Clock.Now())
+	}
+	codexOn, agyOn := false, false
+	if d.Flags != nil {
+		codexOn, agyOn = d.Flags.SendNowFlags(ctx)
+	}
+	out["send_now_supported"] = SendNowSupported(bot.Kind, *run, codexOn, agyOn)
+	return out
 }
 
 func SendNowSupported(kind string, run db.Run, codexOn, agyOn bool) bool {
@@ -157,15 +166,22 @@ func LimitHitValue(bot db.Bot, hit *quota.LimitHit) any {
 }
 
 func (p *Projector) connected(ctx context.Context, bot db.Bot, host string) bool {
-	session, err := p.d.Hosts.SessionForBot(ctx, bot.ID, host)
+	return Connected(ctx, p.d.Hosts, bot, host)
+}
+
+func Connected(ctx context.Context, hosts ports.HostRuntime, bot db.Bot, host string) bool {
+	if hosts == nil {
+		return false
+	}
+	session, err := hosts.SessionForBot(ctx, bot.ID, host)
 	if err != nil || session == nil {
 		return false
 	}
-	fence, err := p.d.Hosts.CurrentFence(ctx, host)
+	fence, err := hosts.CurrentFence(ctx, host)
 	if err != nil || fence == nil {
 		return false
 	}
-	ok, err := p.d.Hosts.IsConnected(ctx, *fence, *session)
+	ok, err := hosts.IsConnected(ctx, *fence, *session)
 	return err == nil && ok
 }
 

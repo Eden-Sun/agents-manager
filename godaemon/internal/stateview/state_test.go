@@ -1,6 +1,7 @@
 package stateview
 
 import (
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/reconcile"
 	"sort"
 	"strings"
 	"testing"
@@ -174,7 +175,7 @@ func TestTheStateDocumentHasRustsFieldSet(t *testing.T) {
 		t.Fatalf("project defaults = %v %v", project["specialist_dispatch"], project["role_policy"])
 	}
 	b := botByID(t, st, bot)
-	if jsonText(t, b["args"]) != "[]" || jsonText(t, b["env"]) != "{}" || b["agent_name"] != AgentName("p", bot) {
+	if jsonText(t, b["args"]) != "[]" || jsonText(t, b["env"]) != "{}" || b["agent_name"] != reconcile.AgentName("p", bot) {
 		t.Fatalf("bot defaults = %v %v %v", b["args"], b["env"], b["agent_name"])
 	}
 }
