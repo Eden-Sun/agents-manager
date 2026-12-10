@@ -22,10 +22,10 @@ daemon/src/runners/events.rs	a_failed_reconcile_after_resubscribing_is_retried_o
 daemon/src/runners/events.rs	a_watcher_whose_liveness_read_fails_keeps_watching	TestWatcherWhoseLivenessReadFailsKeepsWatchingUntilTheRunEnds	ported	
 daemon/src/runners/events.rs	a_watcher_that_exits_on_its_own_takes_the_panes_status_state_with_it	TestForgetWatcherClearsOnlyItsOwnGeneration	ported	
 daemon/src/runners/events.rs	a_watcher_that_leaves_because_the_host_is_unreachable_keeps_the_panes_status_state	TestWatcherThatLeavesBecauseTheHostIsUnreachableKeepsThePaneState	ported	
-daemon/src/runners/events.rs	a_workspace_close_whose_reads_fail_is_retried_until_it_converges		todo	status 寫入路徑／repair／pane 狀態（下一段）
+daemon/src/runners/events.rs	a_workspace_close_whose_reads_fail_is_retried_until_it_converges	TestAWorkspaceCloseWhoseReadsFailIsRetriedUntilItConverges	ported	CloseHandler.CloseWorkspace：重試在同一個 Tasks.Go 任務內進行（取消 ctx 即停、Wait 可 join）
 daemon/src/runners/events.rs	a_resubscribed_pane_watcher_catches_up_on_the_status_it_missed	TestResubscribedWatcherCatchesUpOnTheStatusItMissed	ported	
 daemon/src/runners/events.rs	a_watcher_whose_first_subscribe_failed_catches_up_once_it_connects	TestResubscribedWatcherCatchesUpOnTheStatusItMissed	ported	同一情境（首次訂閱失敗後接上再重讀）
-daemon/src/runners/events.rs	a_failed_workspace_binding_clear_is_retried		todo	status 寫入路徑／repair／pane 狀態（下一段）
+daemon/src/runners/events.rs	a_failed_workspace_binding_clear_is_retried	TestAFailedWorkspaceBindingClearIsRetried	ported	清綁定寫失敗後重試；成功才 ProjectChanged
 daemon/src/runners/events.rs	a_stale_replay_that_gets_the_pane_after_a_newer_event_writes_nothing	TestAStaleReplayThatGetsThePaneAfterANewerEventWritesNothing	ported	
 daemon/src/runners/events.rs	a_codex_unknown_event_is_preserved_while_starting_and_folded_when_running	TestACodexUnknownIsKeptWhileStartingAndFoldedWhenRunning	ported	
 daemon/src/runners/events.rs	a_blocked_to_idle_transition_arms_fallback_when_turn_is_in_flight	TestBlockedToIdleWithAnInFlightTurnArmsTheFallback	ported	in-flight 判斷用假 store；SQL 層由 DB 單覆蓋
@@ -33,8 +33,8 @@ daemon/src/runners/events.rs	a_status_value_herdr_adds_later_is_stored_as_unknow
 daemon/src/runners/events.rs	a_status_write_that_fails_is_replayed_until_it_lands	TestAStatusWriteThatFailsIsReplayedUntilItLands	ported	DB trigger 改為假 store 回錯
 daemon/src/runners/events.rs	an_agent_detected_in_a_quota_probe_workspace_does_not_schedule_a_reconcile		todo	status 寫入路徑／repair／pane 狀態（下一段）
 daemon/src/runners/events.rs	an_unnamed_agent_detected_is_renamed_and_adopted_by_the_reconcile_it_triggers		todo	status 寫入路徑／repair／pane 狀態（下一段）
-daemon/src/runners/events.rs	a_pane_close_whose_run_lookup_fails_is_retried_and_keeps_the_watcher		todo	status 寫入路徑／repair／pane 狀態（下一段）
-daemon/src/runners/events.rs	a_closed_pane_leaves_nothing_behind_in_the_process_wide_tables		todo	status 寫入路徑／repair／pane 狀態（下一段）
+daemon/src/runners/events.rs	a_pane_close_whose_run_lookup_fails_is_retried_and_keeps_the_watcher	TestAPaneCloseWhoseRunLookupFailsIsRetriedAndKeepsTheWatcher	ported	CloseHandler.ClosePane：讀不到 run 時不拆 watcher，重試收斂後才 Unwatch
+daemon/src/runners/events.rs	a_closed_pane_leaves_nothing_behind_in_the_process_wide_tables	TestAClosedPaneLeavesNothingBehindInTheRegistry	ported	Go 的 status seq／pane lock 放在 Registry；收掉 pane 時 ForgetPaneState
 daemon/src/runners/events.rs	a_status_write_that_outlasts_the_replay_is_repaired_without_a_new_event	TestAStatusWriteThatOutlastsTheReplayIsRepairedWithoutANewEvent	ported	
 daemon/src/runners/events.rs	a_repair_writes_what_herdr_says_now_not_the_stale_event	TestARepairWritesWhatHerdrSaysNowNotTheStaleEvent	ported	
 daemon/src/runners/events.rs	a_pending_repair_is_dropped_once_its_run_is_gone	TestAPendingRepairIsDroppedOnceItsRunIsGone	ported	
@@ -62,3 +62,10 @@ daemon/src/runners/events.rs		TestLeavingBlockedForgetsItsReasonAndChildAlerts	p
 daemon/src/runners/events.rs		TestAGrokBlockedSchedulesTheCodexNotice	ported	
 daemon/src/runners/events.rs	Rust 條件分支對照	TestAWorkingToIdleOnARemoteHostDrainsItsBot / TestALocalWorkingToIdleDoesNotDrain	ported	
 daemon/src/runners/events.rs	Rust 條件分支對照	TestWorkingToIdleArmsTheFallbackAndFlushesTheQueue / TestAnIdleTransitionWithoutATurnOnlyFlushesTheQueue	ported	
+daemon/src/runners/events.rs	(新增) claude working 的 receipt 讀取失敗不寫 working（fail-closed，走修復）	TestAClaudeWorkingReportThatFailsIsRepairedNotWrittenAsWorking	ported	statuspath.go claudeReport：error → ReportUnknown（比照 Rust poller.rs unwrap_or(Unknown)）
+daemon/src/runners/events.rs	(新增) Receipt 為 nil 不寫 working（fail-closed，走修復）	TestAClaudeWorkingReportWithoutAReceiptSourceIsRepairedNotWrittenAsWorking	ported	守門依賴缺席＝Unknown，不 no-op 放行
+daemon/src/runners/events.rs	(新增) DangerousRm 為 nil 不寫狀態（fail-closed，走修復）	TestAStatusEventWithoutTheDangerousRmGuardIsRepairedNotWritten	ported	守門依賴缺席＝Unknown；接線時必須提供 DangerousRm
+daemon/src/runners/events.rs	(新增) pane 關閉時 exit 記不下來：watcher 留著、稍後重試	TestAPaneCloseThatCannotRecordItsExitKeepsTheWatcherUntilItCan	ported	MarkRunExited 回 notRecorded 即不收斂
+daemon/src/runners/events.rs	(新增) 收掉的 child pane 稍後補跑 reconcile（Rust spawn 2s）	TestAChildPaneCloseReconcilesItsHostAfterTheDelay	ported	重試在任務內；reconcile 用 WithoutCancel 的獨立任務（2s）
+daemon/src/runners/events.rs	(新增) 關閉重試可取消、可 join（Rust 用 tokio spawn 無法取消）	TestACloseRetryStopsWhenItsContextEnds	ported	Rust 只能 spawn 後放著；Go 依任務要求可取消、Wait 可 join
+daemon/src/runners/events.rs	(新增) CloseHandler 缺必要依賴時不建立（fail-closed）	TestNewCloseHandlerFailsClosedWithoutItsRequiredDependencies	ported	
