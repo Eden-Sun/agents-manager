@@ -178,7 +178,7 @@ func (lp *livePane) ReadStyled(context.Context, string, string, uint32) (string,
 	lp.reads++
 	n := lp.reads
 	if lp.readFail != nil && lp.readFail(n) {
-		return "", errors.New("pane read failed")
+		return lp.render(), errors.New("pane read failed")
 	}
 	lp.calls = append(lp.calls, "pane.read")
 	screen := lp.render()
