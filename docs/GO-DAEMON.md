@@ -152,8 +152,8 @@ Go 入口（`server.New`）對 Rust 的 URI 解析器不收的 request target �
 
 元件在 P3-0d；接線在 W8（#2526，`cmd/agents-managerd-go/wire_events.go`）：
 
-- `GET /ws` 已註冊在 Go。只有「帶 `--shadow-db` 建出 `core`」且 `AM_GO_P2_GROUPS` 含 `ws` 時由 Go 的 `ws.Handler` 服務（token 驗不過就地拒絕，不再落到 Rust）；其餘情況原樣反代到 Rust。此時 Go 的 bus 上只有 Go 自己發的事件，Rust 發的不會出現，所以 `ws` 群組在 P4 切換前只供測試與 shadow 回放使用。目前只收 loopback 來源（`AllowLAN`／`Revoked` 等 W6 的 external access）。
-- `ws` 群組開著時，寫入路由的 `deps.EmitAfterCommit` 改發到 Go 的 bus（`deps.Emitter.Local`）；沒開就維持打 Rust 的 `/internal/emit`。
+- `GET /ws` 已註冊在 Go（`serveWS`）。只有 `core.publishWS()` 交出 `ws.Handler` 且 `AM_GO_P2_GROUPS` 含 `ws` 時由 Go 服務（token 驗不過就地拒絕，不再落到 Rust）；其餘情況原樣反代到 Rust。**目前的執行檔沒有任何路徑呼叫 `publishWS()`**：`--shadow-db` 的 listener 只用隔離 handler（W0，不掛正式路由表、不設 emitter），非 shadow 模式不建 `core`，所以 `/ws` 一律到 Rust；`publishWS()` 留給 P4 把 `core` 掛上正式路由表時呼叫，在那之前只有測試會走到。Go 的 bus 上只有 Go 自己發的事件，Rust 發的不會出現。目前只收 loopback 來源（`AllowLAN`／`Revoked` 等 W6 的 external access）。
+- `publishWS()` 時 `ws` 群組開著，寫入路由的 `deps.EmitAfterCommit` 才改發到 Go 的 bus（`deps.Emitter.Local`）；沒開就維持打 Rust 的 `/internal/emit`。
 - `ports.EventSink`／`ports.TurnEvents` 由 `wireEventBus` 最先接上（其他領域建構時就拿得到），包的是 `buildCore` 那一顆 `eventbus.Bus`；`Turns` 讀 shadow 寫池。`BotStatusChanged`／`TurnChanged` 在對應輸入接上前回 `PortUnavailable`。
 - `runners/events` 需要的跨領域依賴收在 `c.events.in`（`eventsInputs`，29 欄）。**由擁有該服務的領域在自己的 `wire<領域>` 裡指派**（例 W1B：`c.events.in.Queue = …`），並同時刪掉 `pendingEventInputs` 的那一列；`validate()` 兩邊都查。`bot_status` 投影（Rust `App::emit_bot_status`）目前沒有 Go 實作，登記為地基缺口。
 - `c.events.in` 目前 39 欄（29 個服務介面＋10 個函式：主 session 名稱、連線旗標、default session 同步、herdr 版本刷新、重連復原、reconcile 三個）。全部接上後 `wireEvents` 才建 `c.events.runtime`：`StatusPath`、`CloseHandler`、`events.Global`（`GlobalHooks` 的實作）、`StatusLines` 與**唯一的** `events.Worker`，並登記三個迴圈 `events-global`、`hook-inbox-worker`（可重啟）、`status-repair`。輸入沒齊時 runtime 是 nil、迴圈不登記。
