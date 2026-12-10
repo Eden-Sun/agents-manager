@@ -114,3 +114,65 @@ func TestTheShadowRootIsADedicatedResolvedTempSubdir(t *testing.T) {
 		t.Error("a symlink alias of the live data dir must be refused after resolution")
 	}
 }
+
+func TestShadowWritesRefuseAHardLinkSharedWithAnOutsideFile(t *testing.T) {
+	c := shadowCore(t, nil)
+	fsys := c.rt.LocalFS
+	ctx := context.Background()
+	victim := filepath.Join(t.TempDir(), "victim")
+	if err := os.WriteFile(victim, []byte("keep"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(c.shadowRoot, "hard")
+	if err := os.Link(victim, link); err != nil {
+		t.Skipf("no hard links here: %v", err)
+	}
+	if err := fsys.Chmod(ctx, link, 0o600); !refused(err) {
+		t.Errorf("Chmod on a hard link shared with an outside file must be refused, got %v", err)
+	}
+	if h, err := fsys.OpenAppendPrivate(ctx, link); !refused(err) {
+		if h != nil {
+			h.Close()
+		}
+		t.Errorf("append to a shared hard link must be refused, got %v", err)
+	}
+	if l, err := fsys.LockExclusive(ctx, link); !refused(err) {
+		if l != nil {
+			l.Close()
+		}
+		t.Errorf("lock on a shared hard link must be refused, got %v", err)
+	}
+	if got, _ := os.ReadFile(victim); string(got) != "keep" {
+		t.Fatalf("the outside file's content was changed: %q", got)
+	}
+	if st, _ := os.Stat(victim); st.Mode().Perm() != 0o644 {
+		t.Fatalf("the outside file's mode was changed: %v", st.Mode())
+	}
+	own := filepath.Join(c.shadowRoot, "own")
+	if err := os.WriteFile(own, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := fsys.Chmod(ctx, own, 0o600); err != nil {
+		t.Fatalf("Chmod on a sole-link file inside the root must still work: %v", err)
+	}
+	if err := fsys.Chmod(ctx, c.shadowRoot, 0o700); err != nil {
+		t.Fatalf("Chmod on a directory inside the root must still work: %v", err)
+	}
+}
+
+func TestBuildCoreRefusesADBThatResolvesIntoAnotherTempWorkdir(t *testing.T) {
+	opts := shadowOptions(t)
+	other := filepath.Join(t.TempDir(), "agm.sqlite3")
+	if err := os.Rename(opts.shadowDB, other); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(other, opts.shadowDB); err != nil {
+		t.Fatal(err)
+	}
+	if c, err := buildCore(opts); err == nil {
+		c.state.Stop()
+		c.conn.Close()
+		c.shadowDir.Close()
+		t.Fatal("a shadow db that resolves into another temp workdir must be refused")
+	}
+}

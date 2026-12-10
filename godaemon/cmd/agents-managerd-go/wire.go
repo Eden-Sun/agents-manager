@@ -203,10 +203,20 @@ func buildCore(opts options) (*core, error) {
 	if err != nil {
 		return nil, fmt.Errorf("開 shadow 根目錄 %s：%w", root, err)
 	}
+	dbInfo, err := shadowDBInRoot(dir, opts.shadowDB)
+	if err != nil {
+		dir.Close()
+		return nil, err
+	}
 	conn, err := openShadowPool(opts.shadowDB, opts.dataDir)
 	if err != nil {
 		dir.Close()
 		return nil, err
+	}
+	if again, err := shadowDBInRoot(dir, opts.shadowDB); err != nil || !os.SameFile(dbInfo, again) {
+		conn.Close()
+		dir.Close()
+		return nil, fmt.Errorf("shadow 資料庫在開啟期間被換掉或逃出專用根 %s：%v", root, err)
 	}
 	store, err := db.NewCoreStore(conn)
 	if err != nil {
@@ -272,6 +282,21 @@ func shadowRootOf(shadowDB, liveDataDir string) (string, error) {
 		return "", fmt.Errorf("shadow 根目錄 %s 不得與正式資料目錄 %s 重疊", root, live)
 	}
 	return root, nil
+}
+
+func shadowDBInRoot(dir *os.Root, shadowDB string) (os.FileInfo, error) {
+	inRoot, err := dir.Stat(filepath.Base(shadowDB))
+	if err != nil {
+		return nil, fmt.Errorf("shadow 資料庫必須經專用根 %s 解析得到：%w", dir.Name(), err)
+	}
+	actual, err := os.Stat(shadowDB)
+	if err != nil {
+		return nil, fmt.Errorf("讀 shadow 資料庫：%w", err)
+	}
+	if !inRoot.Mode().IsRegular() || !os.SameFile(inRoot, actual) || db.Nlink(shadowDB, inRoot) != 1 {
+		return nil, fmt.Errorf("shadow 資料庫 %s 不是專用根 %s 內唯一硬連結的一般檔案", shadowDB, dir.Name())
+	}
+	return inRoot, nil
 }
 
 func within(p, root string) bool {
