@@ -886,7 +886,7 @@ SQL 逐字取自 Rust（`sql.go`），`rustsource_test.go` 以字面路徑讀 `s
 ### svg_check 的已知差異
 
 - `mtime`／`ctime` 以 `int64` 奈秒傳入（Rust 為 `i128`）：可表示 1678–2262 年；之外的時間戳在 Go 端會截斷。檔案系統實際不會有這個範圍的時間戳。
-- `check_file`、`spawn_check` 未移植：需要 outbox 讀檔（`remote_site`、`share_file_read_with_limit`）、`turns` 去重查詢與 `remind_bot`（以 daemon 名義送後台訊息）。Go 端目前只有純函式與 `SvgTracker`；接線留給 portal／outbox 單。
+- `check_file`、`spawn_check` 已移植到 `internal/share/svgcheck`（#2511，見「分享 bot 的 SVG 照片內嵌與背景檢查」）。
 - `PlanCheck` 的大小以 `*int64` 表示（nil＝Rust 的 `size` 缺欄位，即 -1）。
 - 接線時必須保留 4 MiB 上限：`CheckSVG` 本身不限大小，超過 `SvgMaxCheckBytes` 的檔呼叫端要跳過（Rust `check_file` 同此規則；`PlanCheck` 只負責不重複排隊）。查不完不如不查。
 
@@ -2132,3 +2132,23 @@ redactguard：含檔案內容或檔名的型別（`RFSFrame`、`PrivateFile`、`
 - `Kick(botID)`：要接到 `admin.KeepDeps.Kick` 與撤銷路徑。
 
 延後：SVG 照片內嵌與 `/assets/*`（`portal_remote_tests.rs` 與 `share_tests` 的下載／列表段），對照見 `reports/go-p3-2495-test-mapping.tsv`。
+
+## 分享 bot 的 SVG 照片內嵌與背景檢查（#2511，`internal/share/compose`、`internal/share/svgcheck`）
+
+對照 `crates/am-share/src/share/{compose,svg_check,remote_io}.rs` 與 am-base `outbox.rs` 的 `share_file_read_with_limit`。測試對照：`reports/go-p3-2511-test-mapping.tsv`；三個 Rust 檔已在 `scripts/ci-rules.tsv` 列為 `daemon,go`。
+
+- `compose`：`EmbedWith`／`Embed`／`WantsEmbed`／`SafeRel`／`ReferencedRels`／`IsCached`，掃描、href 改寫、`unescape`、`percent_decode`、`safe_rel`、兩個候選路徑、快取（鍵含 scope／inode／大小／mtime 奈秒，64 MiB FIFO；讀取階段失敗不快取、`not_found` 與壞圖要快取）與所有上限（每張 40 MiB、16 張、32 次嘗試、單張 URI 4 MiB、整份 24 MiB、8192×6144 像素、單邊 16384、解碼配置 256 MiB）逐條照 Rust，失敗理由字串相同。`PhotoSource` 有三個實作：`LocalSource`（`fsbound.OpenBoundFile`：O_NOFOLLOW、擋硬連結）、`PrefetchedSource`（scope＝`authority\0workspace`）、記錄用來源。`Slots`＝`COMPOSE_SLOTS`（1 格，等 `ComposeWait` 10 秒）。
+- `EmbedLocal`（送出端用：沒資料夾或沒有 `<image` 原樣、拿不到名額回 `LocalBusy`）與 `EmbedRemote`（`photo_stats` → 跳過已快取與超過 40 MiB 的 → `photo_fetch` 每張 40 MiB、合計 64 MiB，抓取失敗全標 `read_failed`）。
+- `svgcheck`：`Checker.CheckFile`／`Checker.SpawnCheck`；`SpawnCheck` 的簽名就是 portal `Deps.SvgCheck`（`func(botID string, files []core.SvgListFile)`），以方法值接上。讀檔走 `OutboxReader`：遠端 `RemoteSite.OutboxRead`，本機或不是分享 bot 時走新的 `outbox.ShareFileReadWithLimit`（必須只有一段、owner uid、fstat 超過上限即拒、withheld 回 not found），site 查不到當 unavailable。`AlreadySentIn` 照 Rust 的 SQL，查詢失敗當作已送。`TooLarge` 不 forget，其他讀檔錯誤與提醒失敗會 forget，下次清單再查。
+
+### 已知差異
+
+- 影像編解碼用 Go 標準庫＋`golang.org/x/image`（`draw.CatmullRom`、`webp`），不是 Rust `image` crate：縮圖尺寸（`resize_dimensions` 的四捨五入）、EXIF 方向（JPEG APP1／PNG eXIf／WebP VP8X EXIF，II／MM，tag 0x112 型別 3 數量 1，值上限 255）、有透明才 PNG、JPEG 品質 85 都照 Rust，但輸出位元組不同（重取樣與 JPEG 編碼器不同），測試只斷言語意（尺寸、MIME、理由、快取與次數）。
+- Go 的 `x/image/webp` 不解動畫 WebP，Rust 取第一格；Go 會標 `decode_failed`（較嚴）。
+- 解碼配置上限以 `DecodeConfig` 的色彩模型估每像素位元組；Go 把 8 位元灰階＋透明 PNG 當 NRGBA（4 位元組，Rust 是 2），只會更早拒絕。
+- 遠端 authority 用 `HostID#Generation`（Go 的 `HostFence` 沒有 Rust `authority_scope` 的連線指標）；同名主機重新指向後 generation 會變，快取一樣隔離。
+- 解碼次數計數器是套件層級（Rust 是 thread-local）；相關測試不平行。
+
+### 未接線
+
+- portal（#2495）的檔案送出端還沒有呼叫 `EmbedLocal`／`EmbedRemote`（Rust `embed_photos`／`svg_response`）；`Deps.SvgCheck` 由組裝端以 `svgcheck.New(env, tracker).SpawnCheck` 接上。`RemindBot`（以 daemon 名義送後台訊息）由組裝端提供。
