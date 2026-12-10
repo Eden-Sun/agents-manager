@@ -27,3 +27,11 @@ HostShell::run	daemon/src/preview/remote.rs:28	TestHostShellRunsOnTheRemoteHostW
 env_for／fallback_env／env_for_bot／remote_env	daemon/src/preview.rs:300	TestLiveEnvsPickTheSessionOfTheRunTheBotOrTheManager; TestLiveEnvsRefuseWhenTheSessionIsUnknownOrDown; TestLiveEnvsRemoteIsTheSSHShellOfThatHost	done
 App::allow_lan／[preview] 設定	daemon/src/state.rs:321	TestLiveSettingsFollowExternalAccessAndTheConfig	partial: Go config 尚無 [preview]／[share] 區段（地基缺口）
 preview_changed 事件	daemon/src/preview.rs	TestLiveEventsPublishOnTheBusEvenAfterTheRequestIsGone	done（取代佔位 api/schedules.host）
+serve.rs：portal 用 App::bot_lock／subscribe（單一實例）	daemon/src/app_ports_p10.rs:128	TestSharePortalUsesTheSameBotLocksBusAndStoreAsTheCore	done（接線條件：portal 的 BotLocks 與 queue 同一顆）
+serve.rs：share outbox keeper 不在啟動路徑上 await（#1286）	daemon/src/serve.rs:346	TestShareAndPreviewLoopsNeverBlockStartupAndJoinOnShutdown	done（接線條件；四條 W5 迴圈 30 秒內 join）
+site::resolve（本機分享 bot）	crates/am-share/src/share/site.rs:200	TestShareSiteResolvesALocalShareBotFromTheShadowDB	done（shadow DB）
+shadow 不對外（denyPort）	-	TestShareTransportReachesTheShadowHostExecPortAndIsRefused; TestShareAdaptersFailClosedUntilTheirSourcesAreWired; TestShareRemoveAllStaysInsideTheShadowRoot; TestPreviewEnvsRefuseUnknownSessionsAndNeverLeaveTheShadow; TestPreviewProxyIsClosedUntilExternalAccessIsWired	done（Go 接線專屬）
+share portal router	crates/am-share/src/share/portal.rs:1395	TestSharePortalHandlerAnswersFromGo	done
+preview ticket 路由群組切換	daemon/src/preview_proxy.rs	TestPreviewTicketRouteIsServedByTheWiredServiceWhenItsGroupIsOpen	done
+preview::reconcile_all（啟動步驟 180）	daemon/src/serve.rs:248	TestPreviewRecoveryStepSitsInItsSlot	done
+preview_changed 經 core 的 bus	daemon/src/preview.rs	TestPreviewEventsLandOnTheCoreBus	done

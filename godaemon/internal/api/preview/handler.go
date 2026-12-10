@@ -56,6 +56,10 @@ func Configure(rt Runtime) error {
 	return nil
 }
 
+func Install(a *Assembled) {
+	current.Store(a)
+}
+
 func Reset() {
 	current.Store(nil)
 }

@@ -2117,3 +2117,10 @@ redactguard：含檔案內容或檔名的型別（`RFSFrame`、`PrivateFile`、`
 - `config` 沒有 `[share]`（`base_url`、`folders_root`、`listen`）與 `[preview]`（`proxy_port`、`public_base_url`）：`ShareConfig`、`BaseURLs`、`LiveSettings.Cfg` 沒有來源。
 - 本機行程探測：Rust `linux_proc::listen_fpn`／`cwd_fpn` 與 `ps` 的對應（`preview.LocalProbe`）Go 尚無匯出實作；`memproc.NativeProbe.Listen` 只有 listen，缺 cwd 與命令列。
 - portal 的下載路由、SVG 內嵌、`svg_check`、遠端主機的 budget 仍未移植。
+
+### cmd 接線（`wire_share.go`、`wire_preview.go`）
+
+- `wireShare` 建 `admin.Store`、`Conns`、`LiveSiteEnv`、`AdminDeps`／`PrepareDeps`／`KeepDeps`、`portal.LiveEnv` 與 `portal.Portal`；portal 用 `core` 的 `BotLocks`、`Bus`、shadow store（都是 W0 那一顆）。資料目錄一律是 shadow 根目錄；`RemoveAll` 只准刪 shadow 根目錄底下的路徑。
+- `wirePreview` 建 `LiveEnvs`、`LiveSettings`、`Proxy`、`Service`，以 `apipreview.Install` 掛上 ticket 路由（關機時 `Reset`），登記啟動步驟 180 `preview reconcile_all`。
+- 迴圈：`share-portal-listener`（沒有 `[share] listen` 就只等關機）、`share-budget-ticker`（先補做欠著的保留標記再重量）、`share-outbox-keeper`（只是迴圈，不在啟動路徑上）、`preview-watcher`（等關機後 join 服務自己的 watcher）。
+- 別的領域還沒放上 `core` 的來源，集中成檔案開頭的一行 accessor，現在回 nil、adapter 一律 fail closed：`shareAuthority`／`shareLinks`／`shareIdentityLookup`／`previewAccess`／`previewLan`／`previewTunnels`（W6）、`shareModelLister`（W2）、`sharePrompts`／`shareBotLinks`（W1）、`shareStreams`／`shareSettings`／`previewCfg`／`previewProbe`／`shareInstance`（地基）。對方合併後改那一行即可。
