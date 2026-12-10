@@ -47,6 +47,7 @@ docs/goals/agm-responder-persona.md|daemon|supervisor_tests::responder::,supervi
 docs/API.md|daemon|api_route_methods_match_documented_inventory,ws_event_docs_tests::|@default
 daemon/tests/fixtures/api_bot/*|daemon|api_bot::|@default
 daemon/src/api_bot/openai/fixtures/*|daemon,go|@rust|@default
+daemon/src/agy_live.rs|daemon,go|@rust|@default
 daemon/src/bot_scope_matrix.rs|daemon,go|@rust|@default
 daemon/src/identity_prefs.rs|daemon,go|@rust|@default
 daemon/src/runners/claude_login_expiry.rs|daemon,go|@rust|@default
@@ -104,7 +105,7 @@ crates/am-base/src/kill_shim.rs|daemon,go|@rust|@default
 crates/am-lifecycle/src/lifecycle/agy_busy.rs|daemon,go|@rust|@default
 crates/am-lifecycle/src/hookrecv.rs|daemon,go|@rust|@default
 crates/am-lifecycle/src/turn_error.rs|daemon,go|@rust|@default
-daemon/src/agy_live.rs|daemon,go|@rust|@default
+crates/am-lifecycle/src/lifecycle/observed_status.rs|daemon,go|@rust|@default
 crates/am-base/src/claude_live.rs|daemon,go|@rust|@default
 crates/am-base/src/child_runtime.rs|daemon,go|@rust|@default
 crates/am-lifecycle/src/lifecycle/api_error_nudge.rs|daemon,go|@rust|@default

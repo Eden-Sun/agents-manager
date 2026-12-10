@@ -82,10 +82,11 @@ type idleSeen struct {
 }
 
 type Tracker struct {
-	d     Deps
-	mu    sync.Mutex
-	owned map[string]owner
-	idle  map[ports.RunID]idleSeen
+	d             Deps
+	mu            sync.Mutex
+	owned         map[string]owner
+	idle          map[ports.RunID]idleSeen
+	beforeMenuCAS func(run string)
 }
 
 func New(d Deps) *Tracker {
