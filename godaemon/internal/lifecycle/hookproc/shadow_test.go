@@ -22,6 +22,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/hookrecv"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/messages"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/stop"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/turnclose"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/localfs"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports/portstest"
@@ -175,6 +176,12 @@ func (d *hookReplay) init(env *shadow.Env) error {
 }
 
 func (d *hookReplay) Handle(ctx context.Context, env *shadow.Env, entry shadow.TraceEntry) (bool, error) {
+	if entry.Kind == "herdr_event" {
+		if err := d.init(env); err != nil {
+			return false, err
+		}
+		return d.paneStatus(ctx, env, entry)
+	}
 	if entry.Kind != "http" {
 		return false, nil
 	}
@@ -218,6 +225,60 @@ func (d *hookReplay) Handle(ctx context.Context, env *shadow.Env, entry shadow.T
 			return false, err
 		}
 		d.hooks++
+	}
+	return true, nil
+}
+
+func (d *hookReplay) paneStatus(ctx context.Context, env *shadow.Env, entry shadow.TraceEntry) (bool, error) {
+	ev, err := entry.AsHerdrEvent()
+	if err != nil || ev.Event != "pane.agent_status_changed" {
+		return false, err
+	}
+	var data struct {
+		Pane   string `json:"pane_id"`
+		Status string `json:"agent_status"`
+	}
+	if err := json.Unmarshal(ev.Data, &data); err != nil {
+		return false, err
+	}
+	var opened *string
+	var bot string
+	err = env.Core.Write(ctx, func(q db.CoreConn) error {
+		runID, found, err := scalar[string](ctx, q, "SELECT id FROM runs WHERE pane_id = ? AND state = 'running'", data.Pane)
+		if err != nil || !found {
+			return err
+		}
+		run, err := db.Fetch[db.Run](ctx, q, runID)
+		if err != nil || run == nil || run.AgentStatus == data.Status {
+			return err
+		}
+		if _, err := q.ExecContext(ctx, "UPDATE runs SET agent_status = ? WHERE id = ?", data.Status, run.ID); err != nil {
+			return err
+		}
+		if data.Status != "working" {
+			return nil
+		}
+		active, err := db.InFlightTurn(ctx, q, run.ID)
+		if err != nil || active != nil {
+			return err
+		}
+		conv, found, err := scalar[string](ctx, q, "SELECT id FROM conversations WHERE bot_id = ?", run.BotID)
+		if err != nil || !found {
+			return err
+		}
+		id := db.NewULID()
+		if err := turnclose.InsertExternalTurn(ctx, q, id, conv, run.ID, nil); err != nil {
+			return err
+		}
+		opened, bot = &id, run.BotID
+		return nil
+	})
+	if err != nil {
+		return false, err
+	}
+	if opened != nil {
+		d.log.add("BeginExternalTurn %s", bot)
+		shadowHost{fakeHost: d.host, env: env}.EmitTurn(ctx, ports.TurnID(*opened))
 	}
 	return true, nil
 }
@@ -336,8 +397,8 @@ func (d *hookReplay) writeTranscripts() error {
 }
 
 var attributedHookDiffs = map[string]int{
-	"ws/bot_status/missing_event":    30,
-	"ws/turn_progress/missing_event": 4,
+	"ws/bot_status/missing_event":    46,
+	"ws/turn_progress/missing_event": 5,
 	"db/quota_cache/missing_row/":    1,
 }
 
@@ -383,8 +444,8 @@ func replayHooks(t *testing.T, fixture string) (shadow.Report, *hookReplay) {
 
 func TestShadowReplayOfRecordedHooks(t *testing.T) {
 	rep, d := replayHooks(t, filepath.Join("testdata", "shadow", "hooks"))
-	if d.hooks != 33 || rep.HTTP.TotalCompared != 35 || rep.HTTP.Diff != 0 {
-		t.Fatalf("replayed %d hooks, http compared=%d diff=%d; want 33 hooks over 35 requests with no http diff", d.hooks, rep.HTTP.TotalCompared, rep.HTTP.Diff)
+	if d.hooks != 34 || rep.HTTP.TotalCompared != 36 || rep.HTTP.Diff != 0 {
+		t.Fatalf("replayed %d hooks, http compared=%d diff=%d; want 34 hooks over 36 requests with no http diff", d.hooks, rep.HTTP.TotalCompared, rep.HTTP.Diff)
 	}
 	got := residualDiffs(rep)
 	attributed := 0

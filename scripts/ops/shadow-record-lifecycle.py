@@ -75,6 +75,12 @@ def scenarios(root):
                         background_tasks=[], session_crons=[], effort={"level": "high"}, permission_mode="bypassPermissions")),
         ("claude", dict(c, hook_event_name="Stop", prompt_id="cp-6", last_assistant_message="背景工作已完成。", stop_hook_active=False,
                         background_tasks=[], session_crons=[], effort={"level": "high"}, permission_mode="bypassPermissions")),
+        ("herdr", ("claude", "working!")),
+        ("herdr", ("claude", "idle")),
+        ("herdr", ("claude", "working")),
+        ("claude", dict(c, hook_event_name="Stop", prompt_id="cp-7", last_assistant_message="CI 紅在 lint，已修好。", stop_hook_active=False,
+                        background_tasks=[], session_crons=[], effort={"level": "high"}, permission_mode="bypassPermissions")),
+        ("herdr", ("claude", "idle")),
         ("codex", dict(x, hook_event_name="UserPromptSubmit", prompt="檢查 lint", turn_id="xt-1")),
         ("codex", dict(x, hook_event_name="Stop", turn_id="xt-1", last_assistant_message="lint 沒有問題。", stop_hook_active=False)),
         ("codex", dict(x, hook_event_name="Stop", turn_id="xt-2", last_assistant_message="再次確認。", stop_hook_active=True)),
@@ -122,6 +128,11 @@ def with_transcripts(root, hooks):
     agy_tp = f"{root}/home/.gemini/antigravity-cli/brain/{SIDS['agy']}/transcript.jsonl"
     out, seen = [], set()
     for provider, payload in hooks:
+        if provider == "herdr":
+            if payload == ("claude", "working"):
+                out.append(("file", (rel_of(root, claude_tp), claude_line("user", "cp-7", "幫我看 CI 為什麼紅"))))
+            out.append((provider, payload))
+            continue
         ev = payload.get("hook_event_name") or payload.get("hookEventName") or payload.get("type")
         pid = payload.get("prompt_id")
         lines = []
@@ -130,6 +141,11 @@ def with_transcripts(root, hooks):
         elif provider == "claude" and ev == "Stop" and (pid, ev) not in seen:
             if pid == "cp-5":
                 lines.append((claude_tp, claude_line("user", pid, "看一下 git log")))
+            if pid == "cp-7":
+                lines.append((claude_tp, claude_line("assistant", pid, payload["last_assistant_message"])))
+                seen.add((pid, ev))
+                out.append((provider, payload))
+                continue
             if pid == "cp-6":
                 lines.append((claude_tp, claude_line("user", pid, "<task-notification>背景工作結束</task-notification>", origin="task-notification")))
             lines.append((claude_tp, claude_line("assistant", pid, payload["last_assistant_message"])))
@@ -236,6 +252,10 @@ class Sandbox:
         with urllib.request.urlopen(req, timeout=10) as r:
             r.read()
 
+    def external_turn_open(self, run):
+        with self.db() as con:
+            return con.execute("SELECT COUNT(*) FROM turns WHERE run_id = ? AND origin = 'external' AND status = 'in_flight'", (run,)).fetchone()[0] > 0
+
     def pending_hooks(self):
         with self.db() as con:
             return con.execute("SELECT COUNT(*) FROM hook_events WHERE processed_at IS NULL AND attempts = 0").fetchone()[0]
@@ -312,6 +332,17 @@ def main():
                 with open(sb.root / payload[0], "a") as f:
                     f.write(line + "\n")
                 files.append({"before_hook": hook_no, "path": payload[0], "line": line.replace(str(sb.root), ROOT_TOKEN)})
+                continue
+            if provider == "herdr":
+                kind, state = payload
+                prime = state.endswith("!")
+                state = state.rstrip("!")
+                pane = panes[[k for _, k in KINDS].index(kind)]
+                rep = subprocess.run([sb.herdr_bin, "--session", SESSION, "pane", "report-agent", "--source", "shadow-rec", "--agent", kind, "--state", state, pane["pane_id"]], env=sb.env(), capture_output=True, text=True, timeout=30)
+                print("report-agent", state, rep.returncode, rep.stdout.strip()[:200], rep.stderr.strip()[:200], flush=True)
+                if state == "working" and not prime:
+                    wait_for(lambda: sb.external_turn_open(run_id(kind)), 30, "external turn opened")
+                time.sleep(1)
                 continue
             hook_no += 1
             sb.post(provider, bot_of[provider], tokens[bot_of[provider]], payload)
