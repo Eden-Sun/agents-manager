@@ -483,3 +483,5 @@ func isKindMsg(err error, kind ports.LcErrorKind, msg string) bool {
 	var lc *ports.LcError
 	return errors.As(err, &lc) && lc.Kind == kind && lc.Message == msg
 }
+
+var _ core.Rechecker = (*Runner)(nil)
