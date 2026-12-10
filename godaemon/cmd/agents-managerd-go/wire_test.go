@@ -117,9 +117,11 @@ func TestOnlyWirePortsBuildsSideEffectingPorts(t *testing.T) {
 		file string
 		max  int
 	}{
-		{"db.OpenShadowRW(", "wire.go", 1},
+		{"db.OpenShadowRW(", "wire_shadow.go", 1},
+		{"shadow.New", "wire_shadow.go", 2},
 		{"db.NewCoreStore(", "wire.go", 1},
 		{"eventbus.NewBus(", "wire.go", 1},
+		{"eventbus.NewTurnBus(", "wire.go", 1},
 		{"intents.NewHolds(", "wire.go", 1},
 		{"appstate.Daemon(", "wire.go", 1},
 		{"events.NewWorker(", "wire_events.go", 1},
@@ -159,8 +161,8 @@ func TestOnlyWirePortsBuildsSideEffectingPorts(t *testing.T) {
 			}
 		}
 	}
-	if seen < 16 {
-		t.Fatalf("expected wire.go, wire_ports.go and fourteen domain files, scanned %d", seen)
+	if seen < 17 {
+		t.Fatalf("expected wire.go, wire_ports.go, wire_shadow.go and fourteen domain files, scanned %d", seen)
 	}
 }
 

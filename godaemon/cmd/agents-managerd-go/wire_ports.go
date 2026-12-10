@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"database/sql"
 	"io"
 	"io/fs"
 	"net/http"
@@ -11,10 +10,8 @@ import (
 	"sync/atomic"
 
 	apibotcore "github.com/Eden-Sun/agents-manager/godaemon/internal/apibot/core"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/localfs"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/shadow"
 )
 
 var pendingPorts = map[string]string{
@@ -43,26 +40,21 @@ var pendingPorts = map[string]string{
 }
 
 func newRuntimeSet(c *core) ports.RuntimeSet {
+	replayHerdr, replayLLM := shadowReplayPorts()
 	return ports.RuntimeSet{
 		Mode:        ports.ModeReplay,
 		DBContext:   shadowDB{conn: c.conn},
 		Clock:       shadowClock{Clock: apibotcore.NewLiveClock()},
 		BotLock:     shadowBotLock{BotLock: c.state.BotLocks},
 		BgTasks:     shadowBgTasks{BgTasks: c.state.Background},
-		HerdrPort:   shadow.NewReplayHerdr(nil, nil),
-		JudgeLLM:    shadow.NewReplayLLM(),
+		HerdrPort:   replayHerdr,
+		JudgeLLM:    replayLLM,
 		HostExec:    c.deny,
 		ProcEnv:     c.deny,
 		LocalFS:     shadowFS{FS: localfs.New(), root: c.shadowRoot, deny: c.deny},
 		RuntimeMeta: runtimeMeta{c: c},
 	}
 }
-
-type shadowDB struct{ conn *sql.DB }
-
-func (shadowDB) PortMode() ports.Mode { return ports.ModeReplay }
-func (d shadowDB) DB() *sql.DB        { return d.conn }
-func (d shadowDB) IsShadow() bool     { return db.IsShadow(d.conn) }
 
 type shadowClock struct{ ports.Clock }
 
