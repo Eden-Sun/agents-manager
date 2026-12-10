@@ -1,0 +1,14 @@
+rust_file	rust_test	go_test
+(task 66：am-config HostCfg 必填 name／ssh，serde 缺欄位報錯)	-	TestParseRejectsAHostWithoutNameOrSSHLikeRust
+(task 62：hosts.rs authority gate／reconnect)	-	TestReconnectWaitsForARunningCallbackOnTheOldGeneration
+(task 62：hosts.rs fence_for_generation)	-	TestFenceForGenerationOnlyIssuesATicketForThatGeneration
+(task 62：Reconnect 回的 fence 不帶 ticket)	-	TestReconnectReturnsNoTicketSoHostChangedMustTakeAFenceFirst
+(Rust 無直接測試：herdr_version.rs refresh_with_fence 的 tools 寫入)	-	TestHerdrCLIIsOnlyWrittenForAKnownHostAndACurrentFenceLikeRust
+(Rust 無直接測試：state.rs session_for_bot)	-	TestSessionForBotMirrorsRustSessionForBot
+(Rust 無直接測試：app_ports_p3.rs HostRuntime::session_for_run)	-	TestSessionForRunPrefersTheStoredSessionThenTheHostLikeTheRustPort
+(Rust 無直接測試：app_ports_p3.rs HostRuntime::is_connected／port_conn、state.rs session_connected)	-	TestIsConnectedChecksTheFenceThenTheSession
+(Rust 無直接測試：state.rs bot_connected、app_ports_p6.rs DaemonConnection)	-	TestBotConnectedAndDaemonConnected
+(Go 新增)	-	TestUnwiredRuntimeFailsInsteadOfPanicking
+(Go 新增)	-	TestAdaptersCarryTheirMode
+(Rust 無直接測試：lifecycle/start.rs ensure_kind_installed、kind_probe.rs probe_command)	-	TestKindProbeRunsTheLoginShellProbeWithTheRemotePathPrefix
+(Rust 無直接測試：hosts.rs HostFence::target_epoch)	-	TestFenceOfExposesGenerationAndTheConfiguredTargetEpoch
