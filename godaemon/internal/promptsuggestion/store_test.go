@@ -94,10 +94,14 @@ type clock struct {
 	*portstest.FakeClock
 	slept []time.Duration
 	on    func(n int)
+	cut   error
 }
 
 func (c *clock) Sleep(_ context.Context, d time.Duration) error {
 	c.slept = append(c.slept, d)
+	if c.cut != nil {
+		return c.cut
+	}
 	c.Advance(d)
 	if c.on != nil {
 		c.on(len(c.slept))
@@ -367,4 +371,54 @@ func TestAnUnreadableStyledSweepChangesNothing(t *testing.T) {
 	got, set := f.o.Store.Of("r")
 	eq(t, set && got == "留著", true, "讀不到不等於建議消失")
 	eq(t, f.ev.count(), 0, "nothing pushed")
+}
+
+func TestOnIdleStopsWhenTheWaitIsCutOrTheRunStopsRunning(t *testing.T) {
+	t.Parallel()
+	f := newFx(t)
+	f.reader.set("pane-s", suggestionScreen("補一句"))
+	f.clock.cut = context.Canceled
+	f.o.OnIdle(f.run())
+	eq(t, len(f.clock.slept), 1, "a cut wait ends the burst")
+	eq(t, f.reader.reads, 0, "nothing is read after a cut wait")
+
+	g := newFx(t)
+	g.reader.set("pane-s", typedScreen(""))
+	g.clock.on = func(n int) {
+		if n == 2 {
+			g.exec("UPDATE runs SET state='stopping' WHERE id='r'")
+		}
+	}
+	g.o.OnIdle(g.run())
+	eq(t, len(g.clock.slept), 2, "a run that stopped running ends the burst though it still reads idle")
+}
+
+func TestTheObserverForgetsARunOnRequest(t *testing.T) {
+	t.Parallel()
+	f := newFx(t)
+	f.o.Store.Set("r", ptr("甲"))
+	f.o.Forget("r")
+	_, set := f.o.Store.Of("r")
+	eq(t, set, false, "forgotten")
+	eq(t, f.ev.count(), 0, "the caller pushes the status itself")
+}
+
+func TestABlankPaneIsNeverReadAndAStoppedRunIsForgottenByTheSweep(t *testing.T) {
+	t.Parallel()
+	f := newFx(t)
+	f.exec("UPDATE runs SET pane_id=' ' WHERE id='r'")
+	f.reader.set(" ", suggestionScreen("甲"))
+	has, ok := f.o.Observe(context.Background(), f.run())
+	eq(t, has || ok, false, "a blank pane id is no pane")
+	eq(t, f.reader.reads, 0, "a blank pane id is not read")
+
+	g := newFx(t)
+	g.o.Store.Set("r", ptr("乙"))
+	g.reader.set("pane-s", suggestionScreen("乙"))
+	g.exec("UPDATE runs SET state='stopping' WHERE id='r'")
+	g.o.ObserveSweep(context.Background(), g.run(), typedScreen("乙"), g.reader, "pane-s")
+	_, set := g.o.Store.Of("r")
+	eq(t, set, false, "a run that is not running forgets though it reads idle")
+	eq(t, g.reader.reads, 0, "and its pane is not read")
+	eq(t, g.ev.count(), 1, "the web is told once")
 }
