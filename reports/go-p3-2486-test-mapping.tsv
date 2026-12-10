@@ -218,3 +218,6 @@ daemon/src/reconcile.rs	(新增)	TestHostPassSweepsAfterTheLockedPassAndFailsClo
 daemon/src/reconcile.rs	(新增)	TestReconcileSQLMatchesTheRustSourcesVerbatim	SQL 逐字守門（含 am-base db.rs live_*／clear_sleep／ts_sql）
 daemon/src/runners/bulk_restart.rs	(新增，審查 B8)	TestAFencedScopedRequestIsCoveredOnlyByARunningBatchOfTheSameAuthority	帶 fence 的範圍請求只在同授權批次下算已涵蓋，否則排 follow-up
 daemon/src/runners/restart_intents.rs	(新增，審查 I6)	TestResumeRereadsTheIntentUnderTheBotLockAndStopsWhenThisBootNoLongerOwnsIt	resume 拿鎖後重讀 intent，已不屬本次開機（別的 boot／done／pending）就不拉起
+daemon/src/reconcile.rs	(新增，審查退回)	TestAnAdoptedChildRecordsThePaneCwdAndAReuseFollowsItsCurrentCwd	adopt_child 新增／重用都寫 agent.cwd（COALESCE 保留舊值）
+daemon/src/reconcile.rs	(新增，審查退回)	TestAStrangerAdoptedThroughThePassCarriesItsCwd	對帳認領陌生 agent 帶 cwd
+crates/am-base/src/herdr.rs	(新增，審查退回)	TestHerdrAgentInfoDecodesTheHerdrWireFormat	ports.HerdrAgentInfo 用真實 herdr JSON（agent／agent_status／cwd）解碼，與 internal/herdr.AgentInfo 一致

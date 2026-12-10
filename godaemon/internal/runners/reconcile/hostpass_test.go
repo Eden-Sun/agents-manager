@@ -685,3 +685,55 @@ func TestAChildWhoseRunEndedButWhoseAgentIsStillListedIsKept(t *testing.T) {
 		t.Fatal("the agent is still there, so the child is not retired and gets a run again")
 	}
 }
+
+func withCwd(a ports.HerdrAgentInfo, cwd string) ports.HerdrAgentInfo {
+	a.Cwd = &cwd
+	return a
+}
+
+func TestAnAdoptedChildRecordsThePaneCwdAndAReuseFollowsItsCurrentCwd(t *testing.T) {
+	pe := newPassEnv(t)
+	ws, _ := pe.herdr.workspace()
+	pane := pe.herdr.tab(ws)
+	parent := pe.bot("alfa", "claude", "p-local")
+	par := *pe.botRow(parent)
+	first := withCwd(withSession(agent("alfa-kid", pane, "idle"), "native-kid"), "/repo/start")
+	kid, err := pe.pass.adoptChild(context.Background(), pe.st(), first, "alfa-kid", par, "kid", "claude")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := opt(pe.botRow(kid).Cwd); got != "/repo/start" {
+		t.Fatal("a new child takes the pane's cwd", got)
+	}
+	pe.exec("UPDATE runs SET state='exited' WHERE bot_id=?", kid)
+	moved := withCwd(first, "/repo/moved")
+	again, err := pe.pass.adoptChild(context.Background(), pe.st(), moved, "alfa-kid", par, "kid", "claude")
+	if err != nil || again != kid {
+		t.Fatal("the native identity is reused", again, err)
+	}
+	if got := opt(pe.botRow(kid).Cwd); got != "/repo/moved" {
+		t.Fatal("a reused child follows the pane's current cwd", got)
+	}
+	pe.exec("UPDATE runs SET state='exited' WHERE bot_id=?", kid)
+	unknown := first
+	unknown.Cwd = nil
+	if _, err := pe.pass.adoptChild(context.Background(), pe.st(), unknown, "alfa-kid", par, "kid", "claude"); err != nil {
+		t.Fatal(err)
+	}
+	if got := opt(pe.botRow(kid).Cwd); got != "/repo/moved" {
+		t.Fatal("an unknown cwd keeps the last one", got)
+	}
+}
+
+func TestAStrangerAdoptedThroughThePassCarriesItsCwd(t *testing.T) {
+	pe := newPassEnv(t)
+	_, root := pe.herdr.workspace()
+	parent := pe.bot("alfa", "claude", "p-local")
+	pe.hints.claim(parent, root.id)
+	pe.herdr.setAgents(withCwd(agent("unrelated-display", root, "idle"), "/tmp/p"))
+	pe.mustReconcile()
+	kids := pe.children()
+	if len(kids) != 1 || opt(kids[0].Cwd) != "/tmp/p" {
+		t.Fatal(kids)
+	}
+}
