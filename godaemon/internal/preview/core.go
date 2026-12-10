@@ -2,6 +2,7 @@ package preview
 
 import (
 	"fmt"
+	"os"
 	"path/filepath"
 	"slices"
 	"sort"
@@ -470,6 +471,17 @@ func ParseDevScript(raw string) (string, bool) {
 	}
 	dev = strings.TrimFunc(dev, isRustWhitespace)
 	return dev, dev != ""
+}
+
+func readDevScript(dir string) (string, bool) {
+	b, err := os.ReadFile(joinPath(dir, "package.json"))
+	if err != nil {
+		return "", false
+	}
+	if !utf8Valid(b) {
+		return "", false
+	}
+	return ParseDevScript(string(b))
 }
 
 func RunCommand(devScript *string, kind string, allowLAN bool, port uint16) string {

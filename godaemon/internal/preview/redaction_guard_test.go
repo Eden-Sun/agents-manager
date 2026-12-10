@@ -24,5 +24,13 @@ func TestEveryExportedTypeKeepsTheSentinelOutOfEverySurface(t *testing.T) {
 		redactguard.Exempt[Next]("Next", notSecret),
 		redactguard.Exempt[Rechecks]("Rechecks", "bot id 與時間戳"),
 		redactguard.Exempt[RemoteEnv]("RemoteEnv", notSecret),
+		redactguard.Of[Envs]("Envs"),
+		redactguard.Of[Events]("Events"),
+		redactguard.Of[Settings]("Settings"),
+		redactguard.Exempt[PreviewCfg]("PreviewCfg", "proxy port 與公開網址，非憑證"),
+		redactguard.Exempt[Row]("Row", notSecret),
+		redactguard.Exempt[StartReq]("StartReq", notSecret),
+		redactguard.Of[Deps]("Deps"),
+		redactguard.Exempt[Service]("Service", "只有 bot id、時間戳與計數；票與 session token 只在 Proxy"),
 	})
 }
