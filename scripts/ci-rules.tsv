@@ -144,6 +144,7 @@ crates/am-lifecycle/src/send_ports.rs|daemon,go|@rust|@default
 crates/am-lifecycle/src/codex_model_migration.rs|daemon,go|@rust|@default
 crates/am-base/src/codex_update.rs|daemon,go|@rust|@default
 crates/am-base/src/hosts.rs|daemon,go|@rust|@default
+crates/am-base/src/quota_claude.rs|daemon,go|@rust|@default
 crates/am-lifecycle/src/lifecycle/turn_controller.rs|daemon,go|@rust|@default
 crates/am-lifecycle/src/lifecycle/fence.rs|daemon,go|@rust|@default
 crates/am-lifecycle/src/tui_prompts.rs|daemon,go|@rust|@default

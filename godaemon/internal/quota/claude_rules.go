@@ -170,3 +170,15 @@ func (s *Store) SweepNoFiveHour() []string {
 	}
 	return swept
 }
+
+func (s *Store) KeysWithSource(source string) map[string]struct{} {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := map[string]struct{}{}
+	for k, q := range s.quotas {
+		if q.Source == source {
+			out[k] = struct{}{}
+		}
+	}
+	return out
+}
