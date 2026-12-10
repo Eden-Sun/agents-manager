@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -21,6 +22,8 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/routes"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/events"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/tools"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/upstreamupdate"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ws"
 )
 
@@ -77,6 +80,16 @@ type eventsInputs struct {
 	DefaultIsUp       func() bool
 	ClaudeIdentities  func(ctx context.Context, host string) []string
 	IdentityConfigDir func(ctx context.Context, host, identity string) (string, error)
+
+	HostTools          func(host string) (tools.HostTools, bool)
+	KindDisabled       func(ctx context.Context, host, kind string) bool
+	HerdrServerVersion func(ctx context.Context, host string) (string, bool)
+	CodexChangelog     func(ctx context.Context) (string, error)
+	AgyLatest          func(ctx context.Context) (string, error)
+	AutoUpdateKinds    func(ctx context.Context) []string
+	ChangelogDetected  func(ctx context.Context, event map[string]any)
+	CLIUpdate          func(ctx context.Context, host, kind, target string) error
+	AgyInstall         func(ctx context.Context, host string) (string, error)
 }
 
 var pendingEventInputs = map[string]string{
@@ -126,6 +139,16 @@ var pendingEventInputs = map[string]string{
 	"DefaultIsUp":       "W1A #2518（default_connected 旗標）",
 	"ClaudeIdentities":  "W6 #2525（tools.IdentitiesForHost 取 kind=claude 的名稱）",
 	"IdentityConfigDir": "W1A #2518（lifecycle::identity_config_dir；空字串＝預設身分）",
+
+	"HostTools":          "W6 #2525（tools.Cache 的每台主機快照）",
+	"KindDisabled":       "W1A #2518（identity_prefs::kind_disabled）",
+	"HerdrServerVersion": "W6 #2525（連線中主機最後一次 pong 的版本）",
+	"CodexChangelog":     "地基缺口：changelog::fetch_changelog（codex releases 快取）尚無 Go 實作",
+	"AgyLatest":          "地基缺口：agy_install::latest_version 尚無 Go 實作",
+	"AutoUpdateKinds":    "W6 #2525（cfg.updates_fresh().auto）",
+	"ChangelogDetected":  "地基缺口：changelog_translate::kick_detected 尚無 Go 實作",
+	"CLIUpdate":          "地基缺口：cli_update::start 尚無 Go 實作（衝突回 upstreamupdate.ErrInstallBusy）",
+	"AgyInstall":         "地基缺口：agy_install::install 尚無 Go 實作（忙碌回 upstreamupdate.ErrInstallBusy）",
 }
 
 type statusInputs struct {
@@ -164,6 +187,87 @@ type eventsRuntime struct {
 	worker      *events.Worker
 	titles      *events.TitlePoller
 	sessions    *claudesessionwatch.Watcher
+	upstream    *upstreamupdate.Runner
+}
+
+func (c *core) hostExec(ctx context.Context, host, script string) (ports.ExecResult, error) {
+	fence, ok := c.events.in.HostFence(ctx, host)
+	if !ok {
+		return ports.ExecResult{}, errors.New("主機不存在或連線中斷")
+	}
+	return c.rt.HostExec.Exec(ctx, fence, script, nil)
+}
+
+func (c *core) installedVersion(ctx context.Context, host, kind string) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, upstreamupdate.VersionTimeout)
+	defer cancel()
+	res, err := c.hostExec(ctx, host, upstreamupdate.InstalledVersionScript(kind))
+	if err != nil {
+		return "", err
+	}
+	return upstreamupdate.ParseInstalledVersion(kind, res.Stdout)
+}
+
+func (c *core) emitUpstream(ctx context.Context, kind string, payload map[string]any) {
+	if err := c.bus.Emit(ctx, kind, payload); err != nil {
+		slog.Warn("upstream_update not emitted", "error", err)
+	}
+}
+
+type upstreamInstaller struct{ c *core }
+
+func (u upstreamInstaller) CLIUpdate(ctx context.Context, host, kind, target string) error {
+	return u.c.events.in.CLIUpdate(ctx, host, kind, target)
+}
+
+func (u upstreamInstaller) AgyInstall(ctx context.Context, host string) (string, error) {
+	return u.c.events.in.AgyInstall(ctx, host)
+}
+
+func (u upstreamInstaller) GrokUpdate(ctx context.Context, host string) error {
+	return upstreamupdate.GrokExec{Exec: u.c.hostExec}.Update(ctx, host, host == events.LocalHost)
+}
+
+func (u upstreamInstaller) DetectVersion(_ context.Context, host, kind string) (string, bool) {
+	ht, ok := u.c.events.in.HostTools(host)
+	if !ok || ht.Tools[kind].Version == nil {
+		return "", false
+	}
+	return *ht.Tools[kind].Version, true
+}
+
+func (c *core) hostNames(ctx context.Context) []string {
+	hosts := c.events.in.Hosts(ctx)
+	out := make([]string, len(hosts))
+	for i, h := range hosts {
+		out[i] = h.Name
+	}
+	return out
+}
+
+func buildUpstreamRunner(c *core) (*upstreamupdate.Runner, error) {
+	in := c.events.in
+	return upstreamupdate.NewRunner(&upstreamupdate.Runner{
+		Watch: &upstreamupdate.Watch{},
+		Emit:  c.emitUpstream,
+		Live: upstreamupdate.Live{
+			Store:              c.store,
+			Fetch:              upstreamupdate.HTTPFetch{RT: c.deny, Delays: upstreamupdate.HTTPRetryDelays}.Get,
+			CodexChangelog:     in.CodexChangelog,
+			AgyLatest:          in.AgyLatest,
+			HostNames:          c.hostNames,
+			KindDisabled:       in.KindDisabled,
+			Tools:              in.HostTools,
+			InstalledVersion:   c.installedVersion,
+			HerdrServerVersion: in.HerdrServerVersion,
+		},
+		Last:         upstreamupdate.FileLast{FS: c.rt.LocalFS, Path: upstreamupdate.LastPath(c.rt.RuntimeMeta.DataDir())},
+		Attempts:     upstreamupdate.Attempts{FS: c.rt.LocalFS, Path: upstreamupdate.AttemptsPath(c.rt.RuntimeMeta.DataDir())},
+		Installer:    upstreamInstaller{c},
+		AutoKinds:    in.AutoUpdateKinds,
+		KindDisabled: in.KindDisabled,
+		KickDetected: in.ChangelogDetected,
+	})
 }
 
 func (c *core) hostScript(ctx context.Context, host, script string) (string, error) {
@@ -288,10 +392,15 @@ func buildEventsRuntime(c *core) (*eventsRuntime, error) {
 	if err != nil {
 		return nil, err
 	}
+	upstream, err := buildUpstreamRunner(c)
+	if err != nil {
+		return nil, err
+	}
 	return &eventsRuntime{
 		c:           c,
 		titles:      titles,
 		sessions:    sessions,
+		upstream:    upstream,
 		statusLines: events.NewStatusLines(c.rt.BotLock, in.StatusProcessor, c.rt.BgTasks),
 		status:      status,
 		closer:      closer,
@@ -349,6 +458,7 @@ func (r *eventsRuntime) loops() []loop {
 		{name: "status-repair", run: r.status.RunRepairLoop},
 		{name: "title-poller", restartable: true, run: r.titles.Run},
 		{name: "claude-session-watch", restartable: true, run: r.sessions.Run},
+		{name: "upstream-update", restartable: true, run: r.upstream.Run},
 	}
 }
 
