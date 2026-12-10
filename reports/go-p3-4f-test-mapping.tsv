@@ -86,35 +86,12 @@ daemon/src/api_bot/explicit_retirement_tests.rs	fresh_dropped_caller_after_commi
 daemon/src/api_bot/explicit_retirement_tests.rs	fresh_real_commit_synthetic_lost_ack_reads_exact_absence	godaemon/internal/apibot/runtime/native_test.go	TestFreshRealCommitSyntheticLostAckReadsExactAbsence
 daemon/src/api_bot/explicit_retirement_tests.rs	fresh_same_target_can_retry_after_definite_rollback	godaemon/internal/apibot/runtime/native_test.go	TestFreshSameTargetCanRetryAfterDefiniteRollback
 daemon/src/api_bot/explicit_retirement_tests.rs	fresh_receipt_evidence_bound_is_enforced_for_exact_target	godaemon/internal/apibot/runtime/native_test.go	TestFreshReceiptEvidenceBoundIsEnforcedForExactTarget
-daemon/src/api_bot/retention_tests.rs	r2_retention_removes_expired_proven_session		PENDING scan_once：Go 實作在 go/2516 retention_scan.go，見 #2533（疊在 go/2516）的 scan_once 轉譯
 daemon/src/api_bot/retention_tests.rs	r2_inconsistent_and_unresolved_evidence_never_prunes	godaemon/internal/apibot/runtime/retire_proof_test.go	TestRetireProofInconsistentAndUnresolvedEvidenceNeverPrunes（prove 層，經 ExplicitRetire＋直接驗 reason；scan 層見 #2533（疊在 go/2516）的 scan_once 轉譯）
-daemon/src/api_bot/retention_tests.rs	r2_scoped_ledger_preserves_other_attempts_and_hold		PENDING scan_once 刪除範圍：見 #2533（疊在 go/2516）的 scan_once 轉譯；ExplicitRetire 的同範圍見 TestFreshPreservesCostAndPublicMessages
-daemon/src/api_bot/retention_tests.rs	r2_no_api_does_not_read_private_tables		PENDING scan_once：見 #2533（疊在 go/2516）的 scan_once 轉譯
-daemon/src/api_bot/retention_tests.rs	r2_commit_error_is_not_reported_as_success		PENDING scan_once：見 #2533（疊在 go/2516）的 scan_once 轉譯；ExplicitRetire 的 commit 失敗見 TestFreshCommitFaultIsUnconfirmedAndDoesNotChooseSuccessor
 daemon/src/api_bot/retention_tests.rs	r2_more_than_4096_receipts_is_retained	godaemon/internal/apibot/runtime/native_test.go	TestFreshReceiptEvidenceBoundIsEnforcedForExactTarget（prove 層 4096 筆上限；scan 層見 #2533（疊在 go/2516）的 scan_once 轉譯）
 daemon/src/api_bot/retention_tests.rs	r2_applied_history_is_validated_and_ordered	godaemon/internal/apibot/runtime/retire_proof_test.go	TestRetireProofAppliedHistoryIsValidatedAndOrdered（prove 層；另加 R2 兩筆同 revision、R6 缺 owner receipt；scan 層見 #2533（疊在 go/2516）的 scan_once 轉譯）
-daemon/src/api_bot/retention_tests.rs	r2_keyset_crosses_pages_and_does_not_touch_cli		PENDING scan_once keyset：見 #2533（疊在 go/2516）的 scan_once 轉譯
-daemon/src/api_bot/retention_tests.rs	r2_retention_waits_for_lifecycle_bot_lock		PENDING scan_once：見 #2533（疊在 go/2516）的 scan_once 轉譯
-daemon/src/api_bot/retention_tests.rs	r2_scanner_fits_one_mib_stack		N/A Go：goroutine 堆疊會成長，沒有 1 MiB 堆疊守門
-daemon/src/api_bot/retention_tests.rs	r2_soft_delete_child_enqueues_postcommit_scan		PENDING #2523：soft_delete_child 與 post-commit 掃描排程未接線
-daemon/src/api_bot/retention_tests.rs	r2_child_delete_route_enqueues_postcommit_scan		PENDING #2523：DELETE /api/bots 觸發掃描未接線
-daemon/src/api_bot/retention_tests.rs	r2_ingress_retire_enqueues_only_for_retired		PENDING #2523：retire_child 觸發掃描未接線
-daemon/src/api_bot/retention_tests.rs	r2_decided_delete_intent_recovery_enqueues_scan		PENDING #2523：delete_intents 觸發掃描未接線
-daemon/src/api_bot/retention_tests.rs	r2_uncommitted_child_delete_intent_does_not_enqueue_scan		PENDING #2523：delete intent 接線
-daemon/src/api_bot/retention_tests.rs	r2_user_bot_and_project_routes_enqueue_after_projection		PENDING #2523：bot／project 刪除路由接線
 daemon/src/api_bot/retention_tests.rs	r2_exactly_4096_receipts_can_be_proven	godaemon/internal/apibot/runtime/native_test.go	TestFreshReceiptEvidenceBoundIsEnforcedForExactTarget（4095 歷史＋owner＝4096 筆可刪；scan 層見 #2533（疊在 go/2516）的 scan_once 轉譯）
-daemon/src/api_bot/retention_tests.rs	r2_proof_read_error_preserves_session_and_receipt		PENDING scan_once：見 #2533（疊在 go/2516）的 scan_once 轉譯
-daemon/src/api_bot/retention_tests.rs	r2_closed_startup_gate_never_prunes		PENDING scan_once：見 #2533（疊在 go/2516）的 scan_once 轉譯
-daemon/src/api_bot/retention_tests.rs	r2_changed_expiry_or_restore_invalidates_candidate_fence		PENDING scan_once candidate fence（retention_delete_on）：見 #2533（疊在 go/2516）的 scan_once 轉譯
 daemon/src/api_bot/retention_tests.rs	r2_proof_rejects_duplicate_assistant_and_wrong_owner	godaemon/internal/apibot/runtime/retire_proof_test.go	TestRetireProofRejectsDuplicateAssistantAndWrongOwner（prove 層；另加 owner turn 沒有 receipt、owner run 不符；scan 層見 #2533（疊在 go/2516）的 scan_once 轉譯）
-daemon/src/api_bot/retention_tests.rs	r2_failed_first_scan_is_retried_after_storage_repair		PENDING scan_once：見 #2533（疊在 go/2516）的 scan_once 轉譯
-daemon/src/api_bot/retention_tests.rs	r2_hourly_ticker_scans_only_after_first_hour		PENDING #2523：spawn_retention_ticker 背景 ticker 接線
-daemon/src/api_bot/retention_tests.rs	r2_unresolved_receipt_retains_all_ledger_and_message_data		PENDING scan_once：見 #2533（疊在 go/2516）的 scan_once 轉譯；ExplicitRetire 拒刪不動帳本見 runProofCases（session 與 receipt 筆數不變）
-daemon/src/api_bot/retention_tests.rs	r2_project_route_cleans_child_adopted_after_snapshot		PENDING #2523：project 刪除路由接線
 daemon/src/api_bot/retention_tests.rs	r2_failed_turn_with_assistant_is_not_deletable	godaemon/internal/apibot/runtime/retire_proof_test.go	TestRetireProofInconsistentAndUnresolvedEvidenceNeverPrunes/failed_outcome_with_an_assistant（prove 層；scan 層見 #2533（疊在 go/2516）的 scan_once 轉譯）
-daemon/src/api_bot/retention_tests.rs	r2_bot_kind_read_error_fails_closed		PENDING scan_once：見 #2533（疊在 go/2516）的 scan_once 轉譯
 daemon/src/api_bot/retention_tests.rs	r2_history_identity_and_mixed_pending_preserve_session	godaemon/internal/apibot/runtime/retire_proof_test.go	TestRetireProofHistoryIdentityAndMixedPendingPreserveSession（prove 層；另加 fenced 與「別的 bot 自洽歷史」；scan 層見 #2533（疊在 go/2516）的 scan_once 轉譯）
-daemon/src/api_bot/retention_tests.rs	r2_project_intent_recovery_soft_deletes_live_child		PENDING #2523：delete_project intent 接線
-daemon/src/api_bot/retention_tests.rs	r2_uncommitted_project_intent_does_not_enqueue_scan		PENDING #2523：delete_project intent 接線
 godaemon/internal/db/rw.go	(go-only：開交易失敗與 commit 失敗分開)	godaemon/internal/db/rw_test.go	TestAWriteThatNeverBeganIsTypedApartFromItsOwnFailure
 daemon/src/api_bot/explicit_retirement.rs	(begin_write 失敗：clear_explicit_retire 後回 E::Storage)	godaemon/internal/apibot/runtime/native_test.go	TestExplicitRetireThatCannotBeginItsTransactionIsStorageAndLeavesNoQuarantine、TestExplicitRetireBlockedBySQLiteBusyDoesNotQuarantineLaterStarts
