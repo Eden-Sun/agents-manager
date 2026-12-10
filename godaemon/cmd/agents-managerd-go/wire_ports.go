@@ -29,8 +29,6 @@ var pendingPorts = map[string]string{
 	"QuotaAccess":        "W2",
 	"SystemMessages":     "W1D",
 	"Maintenance":        "W3",
-	"TurnClose":          "W1E",
-	"TurnControl":        "W1E",
 	"SupervisorTurnOps":  "W3",
 	"SupervisorQuotaOps": "W3",
 	"JudgeOps":           "W3",
