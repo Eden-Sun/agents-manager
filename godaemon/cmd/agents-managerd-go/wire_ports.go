@@ -27,8 +27,6 @@ var pendingPorts = map[string]string{
 	"KindProbe":        "W6",
 	"QuotaAccess":      "W2",
 	"SystemMessages":   "W1D",
-	"TurnClose":        "W1E",
-	"TurnControl":      "W1E",
 	"DaemonConnection": "W6",
 	"ConfigProjection": "W6",
 }

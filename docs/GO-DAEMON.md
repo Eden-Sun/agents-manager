@@ -171,6 +171,15 @@ Go 入口（`server.New`）對 Rust 的 URI 解析器不收的 request target �
 - 尚未接（等前面的單進 main）：`hook-spool-scanner` 迴圈（建構函式在 W1D #2529）、#2540 的服務（`obsUnported2540` 七項目前回 `observewire.Unported`）、真 core 回放守門（錄製樣本在 #2504）。
 - 對照表：`reports/go-p3-2520-test-mapping.tsv`。
 
+## P3 接線 W1E：lifecycle turn（`wire_lifecycle_turn.go`，#2530）
+
+- `c.rt.TurnControl`＝`turnports.Control`（照 Rust `AppTurnControl` 分派到 start／stop／prompt／slash，錯誤照 `map_error`）；`c.rt.TurnClose`＝`turnclose.Services`。
+- keepwarm 的 TurnControl 是 `turnports.KeepWarm`：取 daemon 的 bot 鎖後重查 run 的在飛回合與 bot 的排隊回合，有就回 `TurnBusy`，沒有才用 prompt 的 `PromptExpectRunLocked`／`CompactLocked` 在同一把鎖內送（task 42）。
+- `keepwarm.Windows`、`cacheclock.Clock` 單一實例在這裡建（`c.lcTurn.windows`／`ledger`），其他領域讀這兩個欄位，不另建。
+- 別的領域提供的服務走 `c.lcTurn.in`（`turnInputs`）：沒接上的欄位登記在 `pendingTurnInputs`（值是負責的單），接上的人同時刪掉那一列；未接時代理一律回 `PortUnavailable`（ArmStall／ArmProgress 只記 warn），不回成功。
+- 復原步驟：70 `keepwarm rearm_windows`、110 `lateproof recover`。迴圈：`keep-warm`（每 30 秒 `Runner.Tick`；Rust 由 supervisor 控制迴圈驅動，Go 由這條迴圈驅動，W3 不要再呼叫）、`late-proof-sweep`（每 15 秒）。
+- late proof 的 `AppHost` 讀畫面走 `RunPaneReader`／`StyledPaneReader`，`IsScreenBusy` 用 `CaptureParser`；尚未接上時讀取回錯、parser 視為不忙。
+
 ## P3 事件匯流排與 `/ws`（P3-0d，`internal/eventbus`、`internal/ws`）
 
 元件在 P3-0d；接線在 W8（#2526，`cmd/agents-managerd-go/wire_events.go`）：
