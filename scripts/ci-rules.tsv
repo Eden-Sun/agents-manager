@@ -101,6 +101,7 @@ daemon/src/herdr_recovery.rs|daemon,go|@rust|@default
 daemon/src/herdr_upgrade.rs|daemon,go|@rust|@default
 daemon/src/role_policy.rs|daemon,go|@rust|@default
 daemon/src/api.rs|daemon,go|@rust|@default
+daemon/src/primary_order.rs|daemon,go|@rust|@default
 daemon/*|daemon|@rust|@default
 AGENTS.md|ops|-|scripts/lint_scope_test.sh
 crates/*.md|daemon|@rust|@default
