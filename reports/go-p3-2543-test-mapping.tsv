@@ -1,0 +1,3 @@
+rust_file	rust_test	go_test	note
+crates/am-base/src/composer_parse.rs	read_styled_snapshot（無 Rust 測試）	TestReadStyledSnapshotKeepsTheWholeAnsiRead	Go 新增：ansi 讀取原樣回整份 PaneRead（含 revision、truncated）
+crates/am-base/src/composer_parse.rs	read_styled_snapshot（無 Rust 測試）	TestReadStyledSnapshotFallsBackToThePlainReadOnlyWhenAnsiIsUnsupported	Go 新增：只有 format 不支援才退回純文字讀取
