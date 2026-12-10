@@ -8,6 +8,7 @@ import (
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/identityfence"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/runaux"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
@@ -24,7 +25,10 @@ const (
           WHERE role='responder' AND (persona_text IS NULL OR persona_text='')`
 )
 
-var ErrNameTaken = errors.New("name-taken")
+var (
+	ErrNameTaken  = errors.New("name-taken")
+	ErrBotMissing = errors.New("missing")
+)
 
 type RoleBotPick struct {
 	ProjectIDs   []*string
@@ -43,14 +47,15 @@ type RoleBotPick struct {
 type EnvProjector interface {
 	IdentityConfigured(ctx context.Context, host, identity string) bool
 	CanonicalPath(path string) (string, error)
-	AdoptIntoManagerProject(ctx context.Context, botID string) (*string, error)
 	EnsureRoleBot(ctx context.Context, pick RoleBotPick) (projectID, botID string, err error)
+	MoveBotToProject(ctx context.Context, botID, toProjectID, dropEmptyAtPath string) (moved bool, err error)
 }
 
 type EnvDeps struct {
 	Store      *db.CoreStore
 	FS         ports.LocalFS
 	Projector  EnvProjector
+	Emit       func(event string, payload map[string]any)
 	DataDir    string
 	Port       int
 	PersonaDoc string
@@ -132,7 +137,7 @@ func DeployResponderFiles(ctx context.Context, fsys ports.LocalFS, dir string, p
 const setCwdSQL = "UPDATE bots SET cwd=? WHERE id=?"
 
 func EnsureEnv(ctx context.Context, d EnvDeps, req EnvRequest) (EnvResult, error) {
-	if unwired(d.Store, d.FS, d.Projector) || d.DataDir == "" || d.PersonaDoc == "" || len(d.CLI) == 0 {
+	if unwired(d.Store, d.FS, d.Projector, d.Emit) || d.DataDir == "" || d.PersonaDoc == "" || len(d.CLI) == 0 {
 		return EnvResult{}, ErrUnwired
 	}
 	s := d.Store
@@ -153,6 +158,9 @@ func EnsureEnv(ctx context.Context, d EnvDeps, req EnvRequest) (EnvResult, error
 	if effort == "" {
 		return EnvResult{}, bad("effort must not be empty")
 	}
+	if release := identityfence.Admit("local", "claude", &identity); release != nil {
+		defer release()
+	}
 	if !d.Projector.IdentityConfigured(ctx, "local", identity) {
 		return EnvResult{}, ports.NewLcConflict("responder identity is not configured on this host", map[string]any{"reason": "identity_missing", "identity": identity})
 	}
@@ -170,7 +178,7 @@ func EnsureEnv(ctx context.Context, d EnvDeps, req EnvRequest) (EnvResult, error
 	}
 	var adopted *string
 	if row.BotID != nil {
-		if adopted, err = d.Projector.AdoptIntoManagerProject(ctx, *row.BotID); err != nil {
+		if adopted, err = adoptIntoManagerProject(ctx, d, *row.BotID); err != nil {
 			return EnvResult{}, err
 		}
 	}
@@ -193,11 +201,8 @@ func EnsureEnv(ctx context.Context, d EnvDeps, req EnvRequest) (EnvResult, error
 	if err != nil {
 		return EnvResult{}, upstream(err)
 	}
-	if err := s.Write(ctx, func(q db.CoreConn) error {
-		_, err := q.ExecContext(ctx, setCwdSQL, path, botID)
-		return err
-	}); err != nil {
-		return EnvResult{}, upstream(err)
+	if err := setCwd(ctx, s, botID, path); err != nil {
+		return EnvResult{}, err
 	}
 	deployed, err := DeployResponderFiles(ctx, d.FS, dir, d.Port, d.DataDir, botID, manager.BotID, personaText, d.CLI)
 	if err != nil {
@@ -216,4 +221,62 @@ func EnsureEnv(ctx context.Context, d EnvDeps, req EnvRequest) (EnvResult, error
 		return EnvResult{}, upstream(err)
 	}
 	return EnvResult{ProjectID: projectID, BotID: botID, Deployed: deployed}, nil
+}
+
+func setCwd(ctx context.Context, s *db.CoreStore, botID, cwd string) error {
+	if err := s.Write(ctx, func(q db.CoreConn) error {
+		_, err := q.ExecContext(ctx, setCwdSQL, cwd, botID)
+		return err
+	}); err != nil {
+		return upstream(err)
+	}
+	return nil
+}
+
+func MergeIntoManagerProject(ctx context.Context, d EnvDeps) (*string, error) {
+	if unwired(d.Store, d.Projector, d.Emit) || d.DataDir == "" {
+		return nil, ErrUnwired
+	}
+	row, err := store.GetRole(ctx, d.Store, store.RoleResponder)
+	if err != nil {
+		return nil, upstream(err)
+	}
+	if row.BotID == nil {
+		return nil, nil
+	}
+	return adoptIntoManagerProject(ctx, d, *row.BotID)
+}
+
+func adoptIntoManagerProject(ctx context.Context, d EnvDeps, botID string) (*string, error) {
+	sup, err := store.GetOrInit(ctx, d.Store)
+	if err != nil {
+		return nil, upstream(err)
+	}
+	if sup.ProjectID == nil {
+		return nil, nil
+	}
+	manager := *sup.ProjectID
+	dir := Dir(d.DataDir)
+	cwd, err := d.Projector.CanonicalPath(dir)
+	if err != nil {
+		cwd = dir
+	}
+	moved, err := d.Projector.MoveBotToProject(ctx, botID, manager, cwd)
+	if errors.Is(err, ErrBotMissing) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, upstream(err)
+	}
+	if err := setCwd(ctx, d.Store, botID, cwd); err != nil {
+		return nil, err
+	}
+	if err := store.SetRoleEnv(ctx, d.Store, store.RoleResponder, botID, manager, cwd); err != nil {
+		return nil, upstream(err)
+	}
+	if moved {
+		slog.Info("AGM 協調者併回巡檢的專案（工作目錄仍然分開）", "bot", botID, "project", manager, "cwd", cwd)
+		d.Emit("bot_changed", map[string]any{"bot_id": botID})
+	}
+	return &manager, nil
 }
