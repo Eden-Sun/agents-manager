@@ -312,6 +312,8 @@ func decode(raw []byte) (Config, error) {
 			Kind *string `toml:"kind"`
 		} `toml:"identities"`
 		Hosts []struct {
+			Name         *string `toml:"name"`
+			SSH          *string `toml:"ssh"`
 			SSHPort      *int64  `toml:"ssh_port"`
 			HerdrSession *string `toml:"herdr_session"`
 		} `toml:"hosts"`
@@ -325,6 +327,14 @@ func decode(raw []byte) (Config, error) {
 		}
 		if id.Kind == nil {
 			return Config{}, errors.New("missing field `kind`")
+		}
+	}
+	for _, h := range required.Hosts {
+		if h.Name == nil {
+			return Config{}, errors.New("missing field `name`")
+		}
+		if h.SSH == nil {
+			return Config{}, errors.New("missing field `ssh`")
 		}
 	}
 	switch cfg.Agents.ModelMode {
