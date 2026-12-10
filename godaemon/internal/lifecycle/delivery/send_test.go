@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/agyscreen"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 )
@@ -246,11 +247,11 @@ func TestCodexCompletionMenusAreDetectedOnlyAboveTheLiveComposer(t *testing.T) {
 
 func TestAgySurveyAndShortcutScreens(t *testing.T) {
 	survey := "How's the CLI experience so far?\n[1] Good [2] Fine [3] Bad\n[0] Skip\n? for shortcuts\n"
-	eq(t, AgyFeedbackSurveyOpen(survey), true, "open")
-	eq(t, AgyFeedbackSurveyOpen(survey+"> typed\n"), false, "scrolled past")
+	eq(t, agyscreen.FeedbackSurveyOpen(survey), true, "open")
+	eq(t, agyscreen.FeedbackSurveyOpen(survey+"> typed\n"), false, "scrolled past")
 	help := "Keyboard shortcuts\n  a\nkeyboard: esc close\n"
-	eq(t, AgyShortcutsHelpOpen(help), true, "help")
-	eq(t, AgyShortcutsHelpOpen("Keyboard shortcuts\n"), false, "quoted")
+	eq(t, agyscreen.ShortcutsHelpOpen(help), true, "help")
+	eq(t, agyscreen.ShortcutsHelpOpen("Keyboard shortcuts\n"), false, "quoted")
 	eq(t, ClaudeSurveyTakesDigits("codex", "1", ""), false, "claude only")
 }
 

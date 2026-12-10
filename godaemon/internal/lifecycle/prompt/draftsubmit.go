@@ -39,7 +39,7 @@ type DraftSubmitter struct {
 }
 
 func NewDraftSubmitter(o *Orchestrator, d DraftSubmitDeps) (*DraftSubmitter, error) {
-	if o == nil || d.Draft.Store == nil || d.Draft.Files == nil || d.Panes == nil || d.Memo == nil {
+	if o == nil || d.Draft.Store == nil || d.Draft.Files == nil || d.Draft.Clock == nil || d.Draft.Host == nil || d.Panes == nil || d.Memo == nil {
 		return nil, ErrMissingDeps
 	}
 	return &DraftSubmitter{o: o, d: d}, nil

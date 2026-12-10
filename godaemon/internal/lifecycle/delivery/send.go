@@ -8,6 +8,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/agyscreen"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/composer"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/codexrollout"
@@ -256,11 +257,15 @@ func (s Services) DismissCodexCompletion(ctx context.Context, p Typist, pane, ki
 	if err != nil {
 		return false, err
 	}
-	return !CodexCompletionOpen(after) && !codexDialogOpen(after) && ComposerStillHolds("codex", after, text), nil
+	return CodexDraftReadyAfterEscape(after, text), nil
 }
 
-func (s Services) mayPressRetrySubmit(kind, screen, text string) bool {
-	return s.boxStateTyped(kind, screen, text) == composer.BoxNonEmpty &&
+func CodexDraftReadyAfterEscape(screen, text string) bool {
+	return !CodexCompletionOpen(screen) && !codexDialogOpen(screen) && ComposerStillHolds("codex", screen, text)
+}
+
+func (s Services) mayPressRetrySubmit(kind, screen, text string, positiveEvidence, pressedAgain bool) bool {
+	return !pressedAgain && !positiveEvidence && s.boxStateTyped(kind, screen, text) == composer.BoxNonEmpty &&
 		!panetext.InvisibleReviewNotice(screen) && ComposerStillHolds(kind, screen, text)
 }
 
@@ -276,7 +281,7 @@ func (s Services) RetrySubmitReady(ctx context.Context, p Typist, kind, text str
 	if err != nil {
 		return false, err
 	}
-	if !s.mayPressRetrySubmit(kind, screen, text) {
+	if !s.mayPressRetrySubmit(kind, screen, text, false, false) {
 		return false, nil
 	}
 	return s.DismissCodexCompletion(ctx, p, t.Pane, kind, screen, text)
@@ -387,10 +392,10 @@ func (s Services) dismissAgySurvey(ctx context.Context, p Typist, pane, typed st
 	if err = s.settle(ctx, TypeSettleMS); err != nil {
 		return
 	}
-	if screen, err = ReadComposer(ctx, p, pane); err != nil || AgyFeedbackSurveyOpen(screen) {
+	if screen, err = ReadComposer(ctx, p, pane); err != nil || agyscreen.FeedbackSurveyOpen(screen) {
 		return screen, err == nil, err
 	}
-	if !AgyStrayZeroAfter(screen, typed) {
+	if !agyscreen.StrayZeroAfter(screen, typed) {
 		return
 	}
 	if err = p.SendKeys(ctx, pane, []string{"backspace"}); err != nil {
@@ -478,13 +483,13 @@ func (s Services) TypeText(ctx context.Context, p Typist, run db.Run, bot db.Bot
 				return refused(reason), nil
 			}
 		}
-		if AgyShortcutsHelpOpen(before) {
+		if agyscreen.ShortcutsHelpOpen(before) {
 			if err := p.SendKeys(ctx, pane, []string{"esc"}); err != nil {
 				return Typing{}, err
 			}
 			return refused("shortcuts_help_open"), nil
 		}
-		if AgyFeedbackSurveyOpen(before) {
+		if agyscreen.FeedbackSurveyOpen(before) {
 			screen, open, err := s.dismissAgySurvey(ctx, p, pane, "")
 			if err != nil {
 				return Typing{}, err
@@ -513,10 +518,10 @@ func (s Services) TypeText(ctx context.Context, p Typist, run db.Run, bot db.Bot
 		return Typing{}, err
 	}
 	inserting := agy && s.AgyState.IsInserting(run.ID)
-	if inserting && (AgyShortcutsHelpOpen(seen) || AgyFeedbackSurveyOpen(seen)) {
+	if inserting && (agyscreen.ShortcutsHelpOpen(seen) || agyscreen.FeedbackSurveyOpen(seen)) {
 		return done(unproven("screen_changed_after_typing")), nil
 	}
-	if agy && AgyShortcutsHelpOpen(seen) {
+	if agy && agyscreen.ShortcutsHelpOpen(seen) {
 		if err := p.SendKeys(ctx, pane, []string{"esc"}); err != nil {
 			return Typing{}, err
 		}
@@ -525,7 +530,7 @@ func (s Services) TypeText(ctx context.Context, p Typist, run db.Run, bot db.Bot
 		}
 		return refused("shortcuts_help_open"), nil
 	}
-	if agy && AgyFeedbackSurveyOpen(seen) {
+	if agy && agyscreen.FeedbackSurveyOpen(seen) {
 		screen, open, err := s.dismissAgySurvey(ctx, p, pane, text)
 		if err != nil {
 			return Typing{}, err
@@ -730,7 +735,7 @@ poll:
 		case state == composer.BoxNonEmpty && panetext.InvisibleReviewNotice(now):
 			slog.Warn("claude is asking to review a prompt it cleaned of invisible characters; not pressing Enter", "run", run.ID, "bot", bot.Name)
 			return unproven("invisible_chars_review"), nil
-		case state == composer.BoxNonEmpty && !pressedAgain && s.mayPressRetrySubmit(bot.Kind, now, text):
+		case state == composer.BoxNonEmpty && s.mayPressRetrySubmit(bot.Kind, now, text, false, pressedAgain):
 			ok, err := s.DismissCodexCompletion(ctx, p, t.Pane, bot.Kind, now, text)
 			if err != nil {
 				return Delivered{}, err

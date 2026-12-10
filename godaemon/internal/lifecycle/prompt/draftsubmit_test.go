@@ -453,3 +453,19 @@ func TestSubmitGatesRefuseBeforeAnyRead(t *testing.T) {
 		eq(t, lcKind(err), ports.LcBad, blank)
 	}
 }
+
+func TestADraftSubmitterNeedsAClockAndAHost(t *testing.T) {
+	e := newOrchEnv(t, "claude", "")
+	full := composerdraft.Service{Store: e.store, Files: localfs.New(), Clock: &autoClock{}, Host: draftHost{}, Dialogs: draftDialogs{}}
+	pane := &draftPane{kind: "claude"}
+	if _, err := NewDraftSubmitter(e.o, DraftSubmitDeps{Draft: full, Panes: pane, Memo: memo{}}); err != nil {
+		t.Fatal(err)
+	}
+	noClock, noHost := full, full
+	noClock.Clock, noHost.Host = nil, nil
+	for name, svc := range map[string]composerdraft.Service{"clock": noClock, "host": noHost} {
+		if _, err := NewDraftSubmitter(e.o, DraftSubmitDeps{Draft: svc, Panes: pane, Memo: memo{}}); !errors.Is(err, ErrMissingDeps) {
+			t.Fatalf("%s: %v", name, err)
+		}
+	}
+}
