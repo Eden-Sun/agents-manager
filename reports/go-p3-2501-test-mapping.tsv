@@ -1,0 +1,9 @@
+rust_file	rust_test	go_test	status	note
+crates/am-base/src/bot_input.rs	tests::a_model_that_would_be_read_as_a_flag_or_split_into_several_args_is_refused	TestAModelThatWouldBeReadAsAFlagOrSplitIntoSeveralArgsIsRefused	ported	
+crates/am-base/src/bot_input.rs	tests::new_dir_name_is_a_single_plain_path_segment	TestNewDirNameIsASinglePlainPathSegment	ported	
+crates/am-base/src/bot_input.rs	tests::env_may_not_set_daemon_owned_or_malformed_variables	TestEnvMayNotSetDaemonOwnedOrMalformedVariables	ported	
+crates/am-base/src/bot_input.rs	tests::labels_and_paths_are_shaped_before_they_reach_herdr_or_the_filesystem	TestLabelsAndPathsAreShapedBeforeTheyReachHerdrOrTheFilesystem	ported	
+(go-only)		TestEnvErrorsNameTheFirstKeyInSortedOrder	added	Rust 走 BTreeMap（鍵排序），Go map 需先排序才會報同一個鍵
+(go-only)		TestCheckIsDirRefusesFilesAndMissingPaths	added	check_is_dir 錯誤字串
+daemon/src/role_policy.rs	tests::role_values_are_checked_and_unknown_fields_refused	TestRoleValuesAreCheckedAndUnknownFieldsRefused	ported	field="" 的 message 是 serdejson 錯誤字串，與 serde 不同（只比 reason／field）
+daemon/src/role_policy.rs	tests::bot_override_uses_the_kind_window_and_ttl	TestBotOverrideUsesTheKindWindowAndTTL	ported	
