@@ -14,6 +14,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/agybusy"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/codexrollout"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/compaction"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/limitbanner"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/localfs"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
@@ -28,10 +29,11 @@ type fbHost struct {
 	columns    map[string]uint32
 	agyHold    bool
 	agyBusy    *agybusy.Tracker
+	recorder   compaction.Recorder
+	warmAt     *time.Time
 	agyText    map[string]string
 	settle     func(bot db.Bot, run db.Run, turn db.Turn) (bool, bool)
 	refresh    func(run db.Run) (db.Run, bool)
-	notes      map[string]string
 	shadow     []string
 	marked     []string
 	turns      []ports.TurnID
@@ -86,10 +88,25 @@ func (h *fbHost) AgyTranscript(_ context.Context, run db.Run) (string, bool) {
 	return t, ok
 }
 
-func (h *fbHost) CodexScreenNote(_ context.Context, bot ports.BotID, _ string, duration string) (string, bool, error) {
-	n, ok := h.notes[string(bot)]
-	return strings.ReplaceAll(n, "{d}", duration), ok, nil
+func (h *fbHost) CodexScreenNote(ctx context.Context, bot ports.BotID, conversation, duration string) (string, bool, error) {
+	return h.recorder.CodexScreenNote(ctx, bot, conversation, duration)
 }
+
+type recorderHost struct{ h *fbHost }
+
+func (r recorderHost) LocalTranscriptAllowed(context.Context, db.Bot, string) bool { return false }
+
+func (r recorderHost) LastWarmCompactAt(context.Context, ports.BotID) (*time.Time, error) {
+	return r.h.warmAt, nil
+}
+
+func (r recorderHost) EmitMessageAdded(context.Context, ports.BotID, db.Message) {}
+
+func (r recorderHost) EmitTurn(context.Context, ports.TurnID) {}
+
+func (r recorderHost) ScheduleFlushQueued(ports.BotID) {}
+
+func (r recorderHost) EmitBotStatus(context.Context, ports.BotID) {}
 
 func (h *fbHost) MarkCodexLimitHit(_ context.Context, bot db.Bot, line string) error {
 	h.marked = append(h.marked, "codex:"+bot.ID+":"+line)
@@ -140,13 +157,14 @@ func newFB(t *testing.T) *fbEnv {
 	t.Helper()
 	store, _ := testdb.ShadowStore(t, fbSeed)
 	e := &fbEnv{t: t, ctx: context.Background(), store: store, dataDir: t.TempDir(), banners: limitbanner.NewTable(),
-		host: &fbHost{screens: map[string]string{}, columns: map[string]uint32{}, agyText: map[string]string{}, notes: map[string]string{}}}
+		host: &fbHost{screens: map[string]string{}, columns: map[string]uint32{}, agyText: map[string]string{}}}
 	e.calls = portstest.NewCallLog()
 	e.close = portstest.NewFakeTurnCloseServices(e.calls)
 	clock := portstest.NewFakeClock(ports.UnixMillis(time.Now().UnixMilli()))
 	files := localfs.New()
 	e.clock = clock
 	e.host.agyBusy = agybusy.New(store, clock, nil)
+	e.host.recorder = compaction.Recorder{DB: store, Clock: clock, Files: localfs.New(), Host: recorderHost{e.host}}
 	e.fb = NewFallbacker(FallbackDeps{DB: store, Parser: claude.Parser{}, Banners: e.banners, Close: e.close, Host: e.host,
 		Files: files, Rollouts: codexrollout.NewScanner(files, clock), CodexHome: e.codexHome})
 	return e
@@ -193,6 +211,12 @@ func (e *fbEnv) aTurn(bot, run, status string) string {
 	e.exec("INSERT INTO turns (id, conversation_id, run_id, origin, status, delivery, prompt_text, created_at) VALUES (?,?,?,'web',?,'ok','派工',?)", id, e.conv(bot), run, status, db.Now())
 	time.Sleep(time.Millisecond)
 	return id
+}
+
+func (e *fbEnv) insertMessage(conv string, turn *string, role, content, source string) {
+	e.t.Helper()
+	e.exec("INSERT INTO messages (id, conversation_id, turn_id, role, content, source, incomplete, created_at) VALUES (?,?,?,?,?,?,0,?)", db.NewULID(), conv, turn, role, content, source, db.Now())
+	time.Sleep(time.Millisecond)
 }
 
 func (e *fbEnv) setScreen(bot, text string) {
