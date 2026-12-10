@@ -1,0 +1,12 @@
+rust_file	rust_test	go_test	status	note
+daemon/src/app_ports_p4.rs	（AppTurnControl 六個方法，Rust 無單元測試）	turnports.TestControlRoutesEachOperationLikeAppTurnControl	done	Go 補；send_prompt／queue_notice 無 id 時補 ULID：TestASendWithoutARequestIDGetsAFreshOne
+daemon/src/app_ports_p4.rs	（map_error，Rust 無單元測試）	turnports.TestLifecycleErrorsMapToTurnErrorsLikeRust	done	Go 補；非 LcError 對到 TurnFailed（Rust 型別上不會出現）
+reports/task-go-p3.md	（task 42：keepwarm TurnControl 在 bot 鎖內重查）	turnports.TestKeepWarmRechecksInFlightAndQueuedTurnsInsideTheBotLock	partial	用 LockedSender 假件；prompt 的 PromptExpectRunLocked／CompactLocked 尚未提供（W1B）
+reports/task-go-p3.md	（task 42 其餘分支）	turnports.TestKeepWarmRefusesWhenATurnIsInFlightOrQueued、TestKeepWarmSendsUnderTheBotLockWhenNothingIsInFlightOrQueued、TestKeepWarmNeedsThePlannedRunAndMapsSenderErrors	done	
+daemon/src/app_ports_p8.rs	（impl TurnCloseServices for App，Rust 無單元測試）	turnclose.TestTurnCloseServicesReachTheBotRowAndItsHost、TestTurnCloseServicesPassFailuresThrough	done	Go 補
+daemon/src/runners/login_prompt.rs	（on_auth_failure／on_turn_ok）	turnclose.TestUnportedLoginsRefuseInsteadOfPretendingSuccess	todo	login_prompt 與 login_needed 狀態未移植；接線先放 UnportedLogins 回錯誤
+crates/am-lifecycle/src/lifecycle/delivery.rs	（evidence，Rust 無單元測試）	lateproof.TestEvidenceCountsEchoRowsWithoutStylingAndTranscriptEntriesAfterTheOffset	done	Go 補
+crates/am-lifecycle/src/lifecycle/poller.rs	（has_hook_activity，SQL 逐字）	lateproof.TestHookActivityIgnoresSessionStartPromptSubmitAndNotifications、TestHookActivityCountsANonJSONBodyButNotOnlyIgnoredKinds	done	Rust 間接覆蓋：lifecycle_tests/stuck_turns.rs recent_hook_activity_keeps_an_idle_reported_turn_open（stuck 端屬 W1A）
+crates/am-lifecycle/src/lifecycle/late_proof.rs	（look 經 AppHost 走到 Submitted）	lateproof.TestTheHostDrivesAWatchToPromotion	done	
+crates/am-lifecycle/src/lifecycle/late_proof.rs	（client_for_run／read_composer／pane_read visible）	lateproof.TestTheHostReadsThePaneThroughTheRunReaders	done	
+crates/am-lifecycle/src/lifecycle/late_proof.rs	（is_screen_busy、emit_turn、arm_stall、arm_progress 轉送）	lateproof.TestTheHostForwardsBusyScreensTurnEventsAndWatchdogs	partial	arm_stall 的 stall watchdog 本體 Go 未移植（poller，W1A）
