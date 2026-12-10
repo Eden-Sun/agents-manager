@@ -71,6 +71,10 @@ def scenarios(root):
         ("claude", dict(c, hook_event_name="Interrupt", reason="stop", source="user", via="terminal", prompt_id="cp-3", effort={"level": "high"}, permission_mode="bypassPermissions")),
         ("claude", dict(c, hook_event_name="UserPromptSubmit", prompt="再試一次", prompt_id="cp-4", permission_mode="bypassPermissions")),
         ("claude", dict(c, hook_event_name="StopFailure", error="rate_limit", last_assistant_message="You've hit your 5-hour limit · resets 3pm (UTC)", prompt_id="cp-4", effort={"level": "high"})),
+        ("claude", dict(c, hook_event_name="Stop", prompt_id="cp-5", last_assistant_message="最近三個 commit 都在修測試。", stop_hook_active=False,
+                        background_tasks=[], session_crons=[], effort={"level": "high"}, permission_mode="bypassPermissions")),
+        ("claude", dict(c, hook_event_name="Stop", prompt_id="cp-6", last_assistant_message="背景工作已完成。", stop_hook_active=False,
+                        background_tasks=[], session_crons=[], effort={"level": "high"}, permission_mode="bypassPermissions")),
         ("codex", dict(x, hook_event_name="UserPromptSubmit", prompt="檢查 lint", turn_id="xt-1")),
         ("codex", dict(x, hook_event_name="Stop", turn_id="xt-1", last_assistant_message="lint 沒有問題。", stop_hook_active=False)),
         ("codex", dict(x, hook_event_name="Stop", turn_id="xt-2", last_assistant_message="再次確認。", stop_hook_active=True)),
@@ -89,6 +93,59 @@ def scenarios(root):
         ("grok", dict(g, hookEventName="stop", reason="cancelled", promptId="gp-2", lastAssistantMessage="", stopHookActive=False)),
         ("grok", dict(g, hookEventName="stop", reason="end_turn", promptId="gp-3", lastAssistantMessage="第二輪完成。", stopHookActive=False)),
     ]
+    return with_transcripts(root, out)
+
+
+def rel_of(root, path):
+    return path[len(root) + 1:]
+
+
+def claude_line(kind, prompt_id, text, origin="human", at="2026-12-10T00:00:00.000Z"):
+    base = {"parentUuid": None, "isSidechain": False, "promptId": prompt_id, "uuid": f"{prompt_id}-{kind}", "timestamp": at,
+            "userType": "external", "entrypoint": "cli", "cwd": "/shadow-rec/work/p", "sessionId": SIDS["claude"], "version": "2.1.341"}
+    if kind == "user":
+        return dict(base, type="user", message={"role": "user", "content": text}, permissionMode="bypassPermissions",
+                    origin={"kind": origin}, promptSource="typed", turnOrigin=origin, turnPromptId=prompt_id)
+    return dict(base, type="assistant", message={"role": "assistant", "type": "message", "model": "claude-opus-5-5",
+                                                 "content": [{"type": "text", "text": text}], "stop_reason": "end_turn"})
+
+
+def codex_line(role, text):
+    kind = "input_text" if role == "user" else "output_text"
+    return {"timestamp": "2026-12-10T00:00:00.000Z", "type": "response_item",
+            "payload": {"type": "message", "role": role, "content": [{"type": kind, "text": text}]}}
+
+
+def with_transcripts(root, hooks):
+    claude_tp = f"{root}/home/.claude/projects/-shadow/{SIDS['claude']}.jsonl"
+    codex_tp = f"{root}/home/.codex/sessions/2026/12/10/rollout-{SIDS['codex']}.jsonl"
+    agy_tp = f"{root}/home/.gemini/antigravity-cli/brain/{SIDS['agy']}/transcript.jsonl"
+    out, seen = [], set()
+    for provider, payload in hooks:
+        ev = payload.get("hook_event_name") or payload.get("hookEventName") or payload.get("type")
+        pid = payload.get("prompt_id")
+        lines = []
+        if provider == "claude" and ev == "UserPromptSubmit":
+            lines.append((claude_tp, claude_line("user", pid, payload["prompt"])))
+        elif provider == "claude" and ev == "Stop" and (pid, ev) not in seen:
+            if pid == "cp-5":
+                lines.append((claude_tp, claude_line("user", pid, "看一下 git log")))
+            if pid == "cp-6":
+                lines.append((claude_tp, claude_line("user", pid, "<task-notification>背景工作結束</task-notification>", origin="task-notification")))
+            lines.append((claude_tp, claude_line("assistant", pid, payload["last_assistant_message"])))
+        elif provider == "codex" and ev == "UserPromptSubmit":
+            lines.append((codex_tp, codex_line("user", payload["prompt"])))
+        elif provider == "codex" and ev == "Stop" and payload.get("last_assistant_message") and not payload.get("stop_hook_active"):
+            lines.append((codex_tp, codex_line("assistant", payload["last_assistant_message"])))
+        elif provider == "agy" and ev == "PreInvocation":
+            lines.append((agy_tp, {"type": "USER_INPUT", "content": f"<USER_REQUEST>{payload['lastUserInput']}</USER_REQUEST>"}))
+        elif provider == "agy" and ev == "Stop" and payload.get("fullyIdle") and payload.get("lastAssistantMessage"):
+            lines.append((agy_tp, {"type": "PLANNER_RESPONSE", "content": {"response": payload["lastAssistantMessage"]}}))
+        if provider == "claude" and ev == "Stop":
+            seen.add((pid, ev))
+        for path, line in lines:
+            out.append(("file", (rel_of(root, path), line)))
+        out.append((provider, payload))
     return out
 
 
@@ -246,7 +303,17 @@ def main():
         time.sleep(5)
         tokens = sb.tokens()
         bot_of = {k: b for b, k in KINDS}
+        for d in (".claude/projects/-shadow", ".codex/sessions/2026/12/10", f".gemini/antigravity-cli/brain/{SIDS['agy']}"):
+            (sb.home / d).mkdir(parents=True, exist_ok=True)
+        files, hook_no = [], 0
         for provider, payload in scenarios(str(sb.root)):
+            if provider == "file":
+                line = json.dumps(payload[1], ensure_ascii=False).replace(ROOT_TOKEN, str(sb.root))
+                with open(sb.root / payload[0], "a") as f:
+                    f.write(line + "\n")
+                files.append({"before_hook": hook_no, "path": payload[0], "line": line.replace(str(sb.root), ROOT_TOKEN)})
+                continue
+            hook_no += 1
             sb.post(provider, bot_of[provider], tokens[bot_of[provider]], payload)
             wait_for(lambda: sb.pending_hooks() == 0, 30, "hooks processed")
             time.sleep(0.5)
@@ -258,6 +325,7 @@ def main():
         root = str(sb.root)
         trace = (boot / "trace.jsonl").read_text().replace(root, ROOT_TOKEN)
         (out / "trace.jsonl").write_text(trace)
+        (out / "transcripts.jsonl").write_text("".join(json.dumps(f, ensure_ascii=False) + "\n" for f in files))
         (out / "init.sql").write_text(rows_sql(boot / "init.sqlite3", root))
         (out / "expected.sql").write_text(rows_sql(boot / "expected_final.sqlite3", root))
         print(f"wrote {out} ({len(trace.splitlines())} trace lines)")
