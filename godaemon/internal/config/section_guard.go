@@ -16,7 +16,8 @@ var rustUnsignedNames = map[reflect.Kind]string{
 	reflect.Uint:   "usize",
 }
 
-var rustUsizeFields = map[string]bool{"APIBotCfg.MaxCheckpointBytes": true, "APIBotCfg.MaxToolOutputBytes": true}
+var rustUsizeFields = map[string]bool{"APIBotCfg.MaxCheckpointBytes": true, "APIBotCfg.MaxToolOutputBytes": true,
+	"OpenAIAPIBotCfg.MaxCheckpointBytes": true, "OpenAIAPIBotCfg.MaxToolOutputBytes": true}
 
 func checkUnsigned(raw []byte) error {
 	var tree map[string]any

@@ -536,6 +536,7 @@ func TestNegativeIntoUnsignedIsRejectedInNestedTables(t *testing.T) {
 		"[claude_api.groups.translate]\nmax_per_hour = -3\n": "invalid value: integer `-3`, expected u32",
 		"[claude_api.api_bot]\nmax_checkpoint_bytes = -1\n":  "invalid value: integer `-1`, expected usize",
 		"[claude_api.api_bot]\nmax_tool_output_bytes = -2\n": "invalid value: integer `-2`, expected usize",
+		"[openai_api.api_bot]\nmax_checkpoint_bytes = -4\n":  "invalid value: integer `-4`, expected usize",
 		"[preview]\nproxy_port = -1\n":                       "invalid value: integer `-1`, expected u16",
 	} {
 		if _, err := Parse([]byte(text)); err == nil || err.Error() != "parse config.toml: "+want {
