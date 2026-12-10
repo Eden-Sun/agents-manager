@@ -86,7 +86,7 @@ type Ext struct {
 	Attachments      prompt.Attachments
 	AttachTx         prompt.AttachTx
 	ReplyCompose     func(text string, replyJSON *string) string
-	IngestUserPrompt func(ctx context.Context, relay prompt.RelaySrc, bot ports.BotID, msgID, turnID, text string)
+	LedgerAutoIngest func(ctx context.Context) bool
 	OwnsBot          func(ctx context.Context, bot db.Bot) (bool, error)
 
 	GrokPretrust     func(ctx context.Context, bot db.Bot, host, cwd string) []string

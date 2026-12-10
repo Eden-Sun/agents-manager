@@ -15,6 +15,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/deferredlive"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/delivery"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/lateproof"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/ledgeringest"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/live"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/livedebt"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/owed"
@@ -63,6 +64,7 @@ type Wiring struct {
 	LiveDebt     *livedebt.Service
 	ResumeGate   *resumegate.Service
 	DangerousRm  *dangerousrm.Service
+	Ledger       *ledgeringest.Service
 	Deferred     *deferredlive.Service
 	Slash        *prompt.Slash
 	Busy         *prompt.BusySender
@@ -160,6 +162,9 @@ func Build(env Env) (*Wiring, error) {
 		return nil, err
 	}
 	w.LiveWindows = prompt.NewLiveApplyWindows(rt.Clock)
+	if w.Ledger, err = ledgeringest.New(ledgeringest.Deps{Store: env.Store, Events: env.Events, AutoIngest: w.ledgerAutoIngest}); err != nil {
+		return nil, err
+	}
 	if w.DangerousRm, err = dangerousrm.New(dangerousrm.Deps{Store: env.Store, Messages: msgs, Status: msgs, Flush: dangerousRm{w}}); err != nil {
 		return nil, err
 	}
@@ -180,7 +185,7 @@ func Build(env Env) (*Wiring, error) {
 		return nil, err
 	}
 	if w.Busy, err = prompt.NewBusySender(prompt.BusySendDeps{
-		Store: env.Store, Prompts: w.Prompts, Ledger: ledgerIngest{w}, Attach: attachments{w}, Owned: ownership{w},
+		Store: env.Store, Prompts: w.Prompts, Ledger: w.Ledger, Attach: attachments{w}, Owned: ownership{w},
 	}); err != nil {
 		return nil, err
 	}
@@ -203,7 +208,7 @@ func Build(env Env) (*Wiring, error) {
 	w.Runner = keepwarm.NewRunner(rt.Clock, rt.BgTasks, rt.RuntimeMeta.Shutdown(), w.KeepWarm.Sweep)
 	if w.Orchestrator, err = prompt.NewOrchestrator(prompt.OrchestratorDeps{
 		Store: env.Store, Locks: rt.BotLock, Runs: runs, Prompts: w.Prompts, Guards: w.Guards, Resume: w.Resume,
-		Maintenance: maint, Owed: w.Owed, Interrupt: bridge, API: apiBots{w}, Ledger: ledgerIngest{w}, Shares: shares{w},
+		Maintenance: maint, Owed: w.Owed, Interrupt: bridge, API: apiBots{w}, Ledger: w.Ledger, Shares: shares{w},
 		Handoffs: handoffs{w}, Wake: idleWake{w}, Attach: attachments{w}, Reply: replyComposer{w}, AgyInsert: w.AgyInsert,
 		KeepWarm: keepWarmNote{w}, Busy: w.Busy, Flush: w.Queue, SendNowCfg: sendNowConfig{w}, AgyBusy: agyBusy{w},
 		ResumeGate: w.ResumeGate, Grace: bridge, Draft: composerDraft{w}, Steer: w.Steerer, Delivery: deliveryExec{w},

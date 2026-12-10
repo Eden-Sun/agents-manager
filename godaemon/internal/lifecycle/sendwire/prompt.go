@@ -280,12 +280,9 @@ func (a apiBots) APINativePrompt(ctx context.Context, bot ports.BotID, text, cri
 	return send(ctx, bot, text, crid)
 }
 
-type ledgerIngest struct{ w *Wiring }
-
-func (l ledgerIngest) IngestUserPrompt(ctx context.Context, relay prompt.RelaySrc, bot ports.BotID, msgID, turnID, text string) {
-	if ingest := l.w.ext().IngestUserPrompt; ingest != nil {
-		ingest(ctx, relay, bot, msgID, turnID, text)
-	}
+func (w *Wiring) ledgerAutoIngest(ctx context.Context) bool {
+	auto := w.ext().LedgerAutoIngest
+	return auto != nil && auto(ctx)
 }
 
 type shares struct{ w *Wiring }

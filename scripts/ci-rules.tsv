@@ -104,6 +104,7 @@ crates/am-lifecycle/src/lifecycle/live_apply_debt.rs|daemon,go|@rust|@default
 crates/am-lifecycle/src/lifecycle/resume_gate.rs|daemon,go|@rust|@default
 crates/am-lifecycle/src/projection.rs|daemon,go|@rust|@default
 crates/am-lifecycle/src/dangerous_rm.rs|daemon,go|@rust|@default
+crates/am-base/src/ledger.rs|daemon,go|@rust|@default
 crates/am-lifecycle/src/hookrecv/*|daemon,go|@rust|@default
 crates/am-base/src/kill_guard.rs|daemon,go|@rust|@default
 crates/am-base/src/supervisor_inbox.rs|daemon,go|@rust|@default
