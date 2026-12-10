@@ -25,6 +25,9 @@ const liveTarget = `(substr(?1, 1, 6) = 'shell:'
 	           WHERE substr(?1, 1, 4) = 'bot:' AND b.id = substr(?1, 5) AND b.deleted_at IS NULL AND p.deleted_at IS NULL)
 	OR EXISTS (SELECT 1 FROM projects p WHERE substr(?1, 1, 6) = 'group:' AND p.id = substr(?1, 7) AND p.deleted_at IS NULL))`
 
+const clearDraftSQL = `UPDATE composer_drafts SET text = '', rev = rev + 1, updated_at = ? WHERE key = ? AND text <> ''
+             RETURNING key, text, rev, updated_at`
+
 var afterNoop = func() {}
 
 func isASCIIAlnum(c rune) bool {
@@ -68,9 +71,7 @@ func putInTx(ctx context.Context, tx *sql.Tx, key, text, now string) (*draft, bo
 	var written *draft
 	var err error
 	if text == "" {
-		written, err = scanDraft(tx.QueryRowContext(ctx,
-			`UPDATE composer_drafts SET text = '', rev = rev + 1, updated_at = ? WHERE key = ? AND text <> ''
-			 RETURNING key, text, rev, updated_at`, now, key))
+		written, err = scanDraft(tx.QueryRowContext(ctx, clearDraftSQL, now, key))
 	} else {
 		written, err = scanDraft(tx.QueryRowContext(ctx,
 			`INSERT INTO composer_drafts (key, text, rev, updated_at) SELECT ?1, ?2, 1, ?3 WHERE `+liveTarget+`
