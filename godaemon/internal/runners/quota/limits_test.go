@@ -9,6 +9,7 @@ import (
 )
 
 func TestModelOfRunPrefersTheRunThenTheBotAndBlankIsNone(t *testing.T) {
+	t.Parallel()
 	botModel := "gpt-bot"
 	bot := db.Bot{Model: &botModel}
 	runModel := "gpt-run"
@@ -43,6 +44,7 @@ func quotaWithHit(h *qm.LimitHit) qm.Quota {
 }
 
 func TestPickLimitHitOwedWinsThenLiveHitsInKeyOrder(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 12, 5, 9, 30, 0, 0, time.UTC)
 	owed := hitWithUntil("2026-12-05T10:00:00.000Z", nil)
 	live := hitWithUntil("2026-12-05T10:00:00.000Z", nil)
@@ -60,6 +62,7 @@ func TestPickLimitHitOwedWinsThenLiveHitsInKeyOrder(t *testing.T) {
 }
 
 func TestPickLimitHitIgnoresExpiredAndOtherModelBuckets(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 12, 5, 9, 30, 0, 0, time.UTC)
 	expired := hitWithUntil("2026-12-05T09:00:00.000Z", nil)
 	if got := PickLimitHit(nil, []string{"k"}, nil, map[string]qm.Quota{"k": quotaWithHit(expired)}, now); got != nil {
@@ -75,6 +78,7 @@ func TestPickLimitHitIgnoresExpiredAndOtherModelBuckets(t *testing.T) {
 }
 
 func TestBaseFromIdentitiesSharesTheDefaultOnlyWhenItDoes(t *testing.T) {
+	t.Parallel()
 	co0 := "co0"
 	cc1 := "cc1"
 	ids := []qm.IdentityCfg{

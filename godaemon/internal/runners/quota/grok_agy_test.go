@@ -7,6 +7,7 @@ import (
 )
 
 func TestGrokProbeOnlyWhenConfirmedLoggedInAndNotCoolingDown(t *testing.T) {
+	t.Parallel()
 	yes, no := true, false
 	if !ShouldProbeGrok(&yes, false) {
 		t.Fatal("logged in and idle must probe")
@@ -20,6 +21,7 @@ func TestGrokProbeOnlyWhenConfirmedLoggedInAndNotCoolingDown(t *testing.T) {
 }
 
 func TestGrokLoginScreenMarkersAreCaseInsensitive(t *testing.T) {
+	t.Parallel()
 	for _, screen := range []string{"Please SIGN IN TO GROK first", "waiting for approval…", "Run `grok login` to continue", "you are not authenticated"} {
 		if !IsGrokLoginScreen(screen) {
 			t.Fatalf("%q must be a login screen", screen)
@@ -31,6 +33,7 @@ func TestGrokLoginScreenMarkersAreCaseInsensitive(t *testing.T) {
 }
 
 func TestSupersededDetectionRetriesBrieflyThenReusesTheConcurrentPublish(t *testing.T) {
+	t.Parallel()
 	retries := 0
 	waited := time.Duration(0)
 	reused := false
@@ -56,6 +59,7 @@ func TestSupersededDetectionRetriesBrieflyThenReusesTheConcurrentPublish(t *test
 }
 
 func TestSupersededDetectionThatNeverPublishesGivesUpWithoutBackoff(t *testing.T) {
+	t.Parallel()
 	retries := 0
 	step := SupersededNextStep(retries, false)
 	for step == SupersededRetry {
@@ -71,6 +75,7 @@ func TestSupersededDetectionThatNeverPublishesGivesUpWithoutBackoff(t *testing.T
 }
 
 func TestARealFailureStillBacksOffForFifteenMinutes(t *testing.T) {
+	t.Parallel()
 	if !AgyStartsBackoff(false) {
 		t.Fatal("a real failure must back off")
 	}
@@ -80,12 +85,14 @@ func TestARealFailureStillBacksOffForFifteenMinutes(t *testing.T) {
 }
 
 func TestAuthFailureMarksLoggedOutAndOtherFailuresCoolDown(t *testing.T) {
+	t.Parallel()
 	if IdentityFailPlanOf(true) != IdentityMarkLoggedOut || IdentityFailPlanOf(false) != IdentityCooldown {
 		t.Fatal("auth failure must mark logged out, others must cool down")
 	}
 }
 
 func TestOnlyAgyIdentitiesAreRecheckedAndTheCadenceIsTenMinutes(t *testing.T) {
+	t.Parallel()
 	ids := []Identity{{"ag1", "agy"}, {"cc1", "claude"}, {"ag2", "agy"}, {"cx1", "codex"}}
 	if got := AgyIdentityNames(ids); !reflect.DeepEqual(got, []string{"ag1", "ag2"}) {
 		t.Fatalf("got %v", got)

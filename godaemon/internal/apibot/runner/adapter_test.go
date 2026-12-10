@@ -63,6 +63,7 @@ func mustSave(t *testing.T, a *Adapter, s core.State) {
 }
 
 func TestSingleFreshReservationArmsOneShotPermit(t *testing.T) {
+	t.Parallel()
 	f := newAdapterFixture(t)
 	f.prov.push(resp([]any{textBlock("ok")}, "end_turn"), nil)
 	f.prov.push(resp([]any{textBlock("ok")}, "end_turn"), nil)
@@ -92,6 +93,7 @@ func TestSingleFreshReservationArmsOneShotPermit(t *testing.T) {
 }
 
 func TestFullHashMismatchBlocksTheSend(t *testing.T) {
+	t.Parallel()
 	f := newAdapterFixture(t)
 	f.prov.push(resp([]any{textBlock("Wire ok")}, "end_turn"), nil)
 	s := userState("Wire content", true)
@@ -109,6 +111,7 @@ func TestFullHashMismatchBlocksTheSend(t *testing.T) {
 }
 
 func TestFailClosedQuoteProviderProvesZeroSends(t *testing.T) {
+	t.Parallel()
 	f := newAdapterFixture(t)
 	f.prov.quote.reserve = func(core.QuotedRequest) (core.ReservationQuote, error) {
 		return core.ReservationQuote{}, &core.QuoteError{Kind: core.QuoteUnapproved}
@@ -127,6 +130,7 @@ func TestFailClosedQuoteProviderProvesZeroSends(t *testing.T) {
 }
 
 func TestDBFailureLeavesZeroSendsAndNoAttempt(t *testing.T) {
+	t.Parallel()
 	f := newAdapterFixture(t)
 	f.exec("UPDATE runs SET state='stopped' WHERE id='r'")
 	s := userState("Hello DB fail", true)
@@ -139,6 +143,7 @@ func TestDBFailureLeavesZeroSendsAndNoAttempt(t *testing.T) {
 }
 
 func TestUntrustedUsageRoutesThroughReservedCost(t *testing.T) {
+	t.Parallel()
 	f := newAdapterFixture(t)
 	f.prov.quote.reserve = func(core.QuotedRequest) (core.ReservationQuote, error) {
 		return core.ReservationQuote{ReservedMicrousd: 10_000, PricingVersion: "v1"}, nil
@@ -159,6 +164,7 @@ func TestUntrustedUsageRoutesThroughReservedCost(t *testing.T) {
 }
 
 func TestInvalidResponseContentAfterSuccessIsRecordedAndClearsPending(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		label   string
 		content []any
@@ -213,6 +219,7 @@ func asRunError(err error, target **RunError) bool {
 }
 
 func TestUntrustedUsageResponseIsRecordedWithDetailedReason(t *testing.T) {
+	t.Parallel()
 	f := newAdapterFixture(t)
 	detail := "cache_creation 細項總和 150 != 100"
 	f.prov.usageBad = &detail
@@ -249,6 +256,7 @@ func TestUntrustedUsageResponseIsRecordedWithDetailedReason(t *testing.T) {
 }
 
 func TestDefinitiveRejectionSettlesPendingMarkerButServerErrorStaysUnknown(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		status  uint16
 		state   string
@@ -272,6 +280,7 @@ func TestDefinitiveRejectionSettlesPendingMarkerButServerErrorStaysUnknown(t *te
 }
 
 func TestMidStreamErrorEventLeavesTheAttemptUnknownAndPending(t *testing.T) {
+	t.Parallel()
 	for _, kind := range []string{"overloaded_error", "rate_limit_error", "invalid_request_error"} {
 		f := newAdapterFixture(t)
 		k := kind
@@ -293,6 +302,7 @@ func TestMidStreamErrorEventLeavesTheAttemptUnknownAndPending(t *testing.T) {
 }
 
 func TestDefinitiveRejectionCovers4xx429529ButNotTimeoutsOr5xx(t *testing.T) {
+	t.Parallel()
 	p := newFakeProvider()
 	http := func(status uint16) error { return &core.APIError{Code: core.CodeHTTP, Status: status} }
 	for _, status := range []uint16{400, 413, 529} {
@@ -318,6 +328,7 @@ func TestDefinitiveRejectionCovers4xx429529ButNotTimeoutsOr5xx(t *testing.T) {
 }
 
 func TestCheckpointBytesLimitEnforcedFailClosed(t *testing.T) {
+	t.Parallel()
 	limits := testLimits()
 	limits.MaxCheckpointBytes = 200
 	f := newAdapterFixtureWith(t, newFakeProvider(), limits)
@@ -328,6 +339,7 @@ func TestCheckpointBytesLimitEnforcedFailClosed(t *testing.T) {
 }
 
 func TestForgedResponsesAndAssistantContentAreRejectedWithZeroRecord(t *testing.T) {
+	t.Parallel()
 	f := newAdapterFixture(t)
 	f.prov.push(resp([]any{textBlock("Real wire response")}, "end_turn"), nil)
 	s := userState("Test forged check", true)
@@ -357,6 +369,7 @@ func TestForgedResponsesAndAssistantContentAreRejectedWithZeroRecord(t *testing.
 }
 
 func TestSettledResponseIsRecordedOnceWithDurationAndStopReason(t *testing.T) {
+	t.Parallel()
 	f := newAdapterFixture(t)
 	f.prov.push(resp([]any{textBlock("done")}, "end_turn"), nil)
 	s := userState("go", false)
@@ -382,6 +395,7 @@ func TestSettledResponseIsRecordedOnceWithDurationAndStopReason(t *testing.T) {
 }
 
 func TestContinuationTurnAndToolPendingFencing(t *testing.T) {
+	t.Parallel()
 	f := newAdapterFixture(t)
 	s := userState("Run tool", false)
 	s.ToolPending = ptr("call_1")
@@ -428,6 +442,7 @@ type modelMismatchProvider struct{ *fakeProvider }
 func (p *modelMismatchProvider) CheckpointMatchesModel(*core.State) bool { return false }
 
 func TestRebindFreezesSystemAndMigratesOldCheckpoints(t *testing.T) {
+	t.Parallel()
 	f := newAdapterFixture(t)
 	f.exec("DELETE FROM api_bot_sessions")
 	if _, err := New(context.Background(), f.store, newClock(), testIdentity(), f.prov, "FrozenOriginalSystem", testLimits(), testHTTP(), nil); err != nil {
@@ -456,6 +471,7 @@ func TestRebindFreezesSystemAndMigratesOldCheckpoints(t *testing.T) {
 }
 
 func TestTotalCapEnforcedInAdapterSave(t *testing.T) {
+	t.Parallel()
 	f := newAdapterFixture(t)
 	limits := testLimits()
 	limits.TotalCapUSD = ptr(1.0)
@@ -480,6 +496,7 @@ func TestTotalCapEnforcedInAdapterSave(t *testing.T) {
 }
 
 func TestANewSessionCheckpointIsTaggedV2AndStaysTagged(t *testing.T) {
+	t.Parallel()
 	f := newAdapterFixture(t)
 	_, _, first := f.storedCheckpoint()
 	if first["provider"] != "anthropic" || first["v"] != json.Number("2") {
@@ -509,6 +526,7 @@ func TestANewSessionCheckpointIsTaggedV2AndStaysTagged(t *testing.T) {
 }
 
 func TestAnUntaggedLegacyCheckpointResumesAsClaudeAndIsSavedBackUntagged(t *testing.T) {
+	t.Parallel()
 	f := newAdapterFixture(t)
 	legacy := `{"messages":[{"role":"user","content":"old"},{"role":"assistant","content":[{"type":"text","text":"hi"}]}],"responses":[{"id":"msg_old","model":"claude-opus-5-5","content":[{"type":"text","text":"hi"}],"stop_reason":"end_turn","usage":{"input_tokens":1,"output_tokens":1}}],"api_pending":false,"tool_pending":null,"completed_tool_ids":[],"system":"sys"}`
 	f.exec("UPDATE api_bot_sessions SET checkpoint_json=? WHERE id='s'", legacy)
@@ -539,6 +557,7 @@ func TestAnUntaggedLegacyCheckpointResumesAsClaudeAndIsSavedBackUntagged(t *test
 }
 
 func TestResumingACheckpointOfAnotherOrUnknownProviderIsRefusedBeforeAnyDurableChange(t *testing.T) {
+	t.Parallel()
 	for _, tag := range []string{`"v":2,"provider":"openai"`, `"v":2,"provider":"nope"`, `"v":3,"provider":"anthropic"`, `"provider":"anthropic"`} {
 		t.Run(tag, func(t *testing.T) {
 			f := newAdapterFixture(t)
@@ -577,6 +596,7 @@ func (f *adapterFixture) attempts() []map[string]any {
 }
 
 func TestAnOpenAISessionIsTaggedAndBookedUnderOpenAI(t *testing.T) {
+	t.Parallel()
 	f := newAdapterFixture(t)
 	f.exec("DELETE FROM api_bot_sessions")
 	f.prov.quote.reserve = func(core.QuotedRequest) (core.ReservationQuote, error) {
@@ -611,6 +631,7 @@ func TestAnOpenAISessionIsTaggedAndBookedUnderOpenAI(t *testing.T) {
 }
 
 func TestAnExhaustedOpenAICapRefusesTheReservationWithANamedReason(t *testing.T) {
+	t.Parallel()
 	f := newAdapterFixture(t)
 	f.exec("DELETE FROM api_bot_sessions")
 	op := openaiProvider()
@@ -639,6 +660,7 @@ func TestAnExhaustedOpenAICapRefusesTheReservationWithANamedReason(t *testing.T)
 }
 
 func TestRebindingWithAnotherProviderThanTheSessionsIsRefusedBeforeAnyDurableChange(t *testing.T) {
+	t.Parallel()
 	f := newAdapterFixture(t)
 	next := f.handOver("t2")
 	if _, _, err := f.rebind(testIdentity(), 0, next, openaiProvider()); err == nil {
@@ -654,6 +676,7 @@ func TestRebindingWithAnotherProviderThanTheSessionsIsRefusedBeforeAnyDurableCha
 }
 
 func TestCheckpointTooLargeLogLineHasReasonAndNumbersAndNeverThePrompt(t *testing.T) {
+	t.Parallel()
 	limits := testLimits()
 	limits.MaxCheckpointBytes = 64
 	f := newAdapterFixtureWith(t, newFakeProvider(), limits)
@@ -672,6 +695,7 @@ func TestCheckpointTooLargeLogLineHasReasonAndNumbersAndNeverThePrompt(t *testin
 }
 
 func TestStaleRevisionFenceAndRealWriteFailureGetTheirOwnReasons(t *testing.T) {
+	t.Parallel()
 	f := newAdapterFixture(t)
 	f.exec("UPDATE api_bot_sessions SET revision = revision + 1 WHERE id = 's'")
 	s := userState("a", false)
@@ -692,6 +716,7 @@ func TestStaleRevisionFenceAndRealWriteFailureGetTheirOwnReasons(t *testing.T) {
 }
 
 func TestTurnCapTooSmallRefusesBeforeSendWithTheNamedReason(t *testing.T) {
+	t.Parallel()
 	limits := testLimits()
 	limits.MaxTurnMicrousd = 1
 	f := newAdapterFixtureWith(t, newFakeProvider(), limits)
@@ -708,6 +733,7 @@ func TestTurnCapTooSmallRefusesBeforeSendWithTheNamedReason(t *testing.T) {
 }
 
 func TestEffortAutoLowersWhenTheTurnCostPassesTheThreshold(t *testing.T) {
+	t.Parallel()
 	limits := testLimits()
 	limits.AutoLowerEffortTurnCostMicrousd = ptr(int64(400))
 	f := newAdapterFixtureWith(t, newFakeProvider(), limits)
@@ -734,6 +760,7 @@ func TestEffortAutoLowersWhenTheTurnCostPassesTheThreshold(t *testing.T) {
 }
 
 func TestProgressFramesCarryIdsAndAnIncreasingRevision(t *testing.T) {
+	t.Parallel()
 	f := newAdapterFixture(t)
 	var mu sync.Mutex
 	var frames []map[string]any
@@ -754,6 +781,7 @@ func TestProgressFramesCarryIdsAndAnIncreasingRevision(t *testing.T) {
 }
 
 func TestConcurrentSavesAreSerializedAndOnlyOneCompleteGetsThePermit(t *testing.T) {
+	t.Parallel()
 	f := newAdapterFixture(t)
 	var wg sync.WaitGroup
 	var ok atomic.Int32
@@ -792,6 +820,7 @@ func TestConcurrentSavesAreSerializedAndOnlyOneCompleteGetsThePermit(t *testing.
 }
 
 func TestCancelledCompleteStillRecordsTheUnknownAttempt(t *testing.T) {
+	t.Parallel()
 	f := newAdapterFixture(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	f.prov.onSend = func(context.Context) { cancel() }
@@ -808,6 +837,7 @@ func TestCancelledCompleteStillRecordsTheUnknownAttempt(t *testing.T) {
 }
 
 func TestEachProviderHasItsOwnTotalCap(t *testing.T) {
+	t.Parallel()
 	f := newAdapterFixture(t)
 	f.exec("DELETE FROM api_bot_sessions")
 	reserve := func(core.QuotedRequest) (core.ReservationQuote, error) {

@@ -1,0 +1,86 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+usage() {
+    cat >&2 <<'EOF'
+用法：scripts/go-remote.sh [--probe | --sync-only | --no-sync] [--] <指令> [參數…]
+  把目前工作樹（已追蹤＋未提交＋未追蹤未忽略；godaemon/ 以外的圖片字型等媒體檔不送）送到遠端建置機，在遠端 godaemon/ 下執行指令，原樣帶回輸出與結束碼。
+  --probe      只測試連線（連得上 exit 0）
+  --sync-only  只同步工作樹，不執行指令
+  --no-sync    不重送，直接用上次同步的目錄執行
+設定：AGM_GO_REMOTE（user@host）、AGM_GO_REMOTE_SSH_OPTS（額外 ssh 參數）；
+  或寫在 repo 外的 ${AGM_GO_REMOTE_ENV:-~/.config/agents-manager/go-remote.env}（不存在就當沒設定）。
+結束碼：3 未設定 AGM_GO_REMOTE；75 遠端連不上；其餘為遠端指令的結束碼。
+EOF
+}
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+conf="${AGM_GO_REMOTE_ENV:-$HOME/.config/agents-manager/go-remote.env}"
+if [ -f "$conf" ]; then
+    # shellcheck disable=SC1090
+    . "$conf"
+fi
+
+mode=run
+case "${1:-}" in
+    --probe) mode=probe; shift ;;
+    --sync-only) mode=sync; shift ;;
+    --no-sync) mode=nosync; shift ;;
+    -h | --help) usage; exit 0 ;;
+esac
+[ "${1:-}" = -- ] && shift
+if [ "$mode" = run ] || [ "$mode" = nosync ]; then
+    [ "$#" -gt 0 ] || { usage; exit 2; }
+fi
+
+remote="${AGM_GO_REMOTE:-}"
+if [ -z "$remote" ]; then
+    echo "go-remote: 未設定 AGM_GO_REMOTE（user@host），也沒有 ${conf}" >&2
+    exit 3
+fi
+read -r -a ssh_opts <<<"${AGM_GO_REMOTE_SSH_OPTS:-}"
+rssh() { ssh -o BatchMode=yes -o ConnectTimeout=10 "${ssh_opts[@]}" "$remote" "$@"; }
+
+if ! remote_zstd="$(rssh 'command -v zstd >/dev/null 2>&1 && echo yes || echo no' </dev/null)"; then
+    echo "go-remote: 遠端建置機連不上（ssh BatchMode、ConnectTimeout 10 失敗）" >&2
+    exit 75
+fi
+[ "$mode" = probe ] && exit 0
+
+owner="${AM_AGENT_NAME:-${USER:-$(id -un)}}"
+owner="${owner//[^A-Za-z0-9._-]/_}"
+hash="$(printf '%s' "$ROOT" | { sha256sum 2>/dev/null || shasum -a 256; } | cut -c1-12)"
+dir="agm-ci/${owner}-${hash}"
+
+if [ "$mode" = run ] || [ "$mode" = sync ]; then
+    if [ "$remote_zstd" = yes ] && command -v zstd >/dev/null 2>&1; then
+        pack=(zstd -1 -T0 -q) unpack="zstd -dqc"
+    else
+        pack=(gzip -1) unpack="gzip -dc"
+    fi
+    (
+        cd "$ROOT"
+        git ls-files -co --exclude-standard -z |
+            while IFS= read -r -d '' f; do
+                case "$f" in
+                    godaemon/*) ;;
+                    *.png | *.jpg | *.jpeg | *.gif | *.webp | *.ico | *.icns | *.pdf | *.mp4 | *.woff | *.woff2 | *.ttf) continue ;;
+                esac
+                if [ -e "$f" ] || [ -L "$f" ]; then printf '%s\0' "$f"; fi
+            done |
+            tar --null -T - -cf - | "${pack[@]}"
+    ) | rssh "mkdir -p ~/agm-ci && find ~/agm-ci -mindepth 1 -maxdepth 1 -type d -mmin +1440 ! -name '${owner}-${hash}' -exec rm -rf {} + ; rm -rf ~/'${dir}' && mkdir -p ~/'${dir}' && ${unpack} | tar -xf - -C ~/'${dir}'" || {
+        rc=$?
+        echo "go-remote: 送檔到遠端 ~/${dir} 失敗（rc=${rc}）" >&2
+        exit "$rc"
+    }
+fi
+[ "$mode" = sync ] && exit 0
+
+cmd="$(printf '%q ' "$@")"
+rssh bash -s <<EOF
+cd ~/'${dir}/godaemon' || { echo "go-remote: 遠端沒有 ~/${dir}（先不帶 --no-sync 同步一次）" >&2; exit 2; }
+touch ~/'${dir}'
+export PATH="\$HOME/.local/go/bin:\$HOME/go/bin:\$PATH"
+exec ${cmd} </dev/null
+EOF

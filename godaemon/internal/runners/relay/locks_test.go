@@ -7,6 +7,7 @@ import (
 )
 
 func TestKeyedLocksSerializeOneKeyAndForgetIdleKeys(t *testing.T) {
+	t.Parallel()
 	l := NewLocks()
 	unlock, ok := l.TryLock("a")
 	if !ok {
