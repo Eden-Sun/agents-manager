@@ -115,6 +115,7 @@ type fixture struct {
 	t     *testing.T
 	ctx   context.Context
 	store *db.CoreStore
+	path  string
 	pane  *fakePane
 	host  *fakeHost
 	c     *Checker
@@ -130,8 +131,8 @@ INSERT INTO messages (id, conversation_id, turn_id, role, content, source, incom
 `
 
 func newFixture(t *testing.T, comp []string, swallow bool) *fixture {
-	store, _ := testdb.ShadowStore(t, seed)
-	f := &fixture{t: t, ctx: context.Background(), store: store, pane: &fakePane{composer: comp, swallow: swallow}}
+	store, path := testdb.ShadowStore(t, seed)
+	f := &fixture{t: t, ctx: context.Background(), store: store, path: path, pane: &fakePane{composer: comp, swallow: swallow}}
 	f.host = &fakeHost{pane: f.pane}
 	f.c = New(Deps{DB: store, Host: f.host, Echo: func(ctx context.Context, turn ports.TurnID) ([]string, error) {
 		var out []string

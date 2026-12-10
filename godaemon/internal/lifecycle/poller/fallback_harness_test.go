@@ -149,14 +149,15 @@ type fbEnv struct {
 	dataDir string
 	banners *limitbanner.Table
 	clock   *portstest.FakeClock
+	path    string
 }
 
 const fbSeed = `INSERT INTO projects (id, path, label, host, created_at) VALUES ('p','/p','p','local','t');`
 
 func newFB(t *testing.T) *fbEnv {
 	t.Helper()
-	store, _ := testdb.ShadowStore(t, fbSeed)
-	e := &fbEnv{t: t, ctx: context.Background(), store: store, dataDir: t.TempDir(), banners: limitbanner.NewTable(),
+	store, path := testdb.ShadowStore(t, fbSeed)
+	e := &fbEnv{t: t, ctx: context.Background(), store: store, path: path, dataDir: t.TempDir(), banners: limitbanner.NewTable(),
 		host: &fbHost{screens: map[string]string{}, columns: map[string]uint32{}, agyText: map[string]string{}}}
 	e.calls = portstest.NewCallLog()
 	e.close = portstest.NewFakeTurnCloseServices(e.calls)
