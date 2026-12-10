@@ -2,10 +2,12 @@ package core
 
 import (
 	"context"
+	"net/http"
 	"sync"
 	"sync/atomic"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/relay"
 )
 
@@ -55,7 +57,12 @@ type Runtime struct {
 	Deputy     DeputyValidator
 	Projects   ProjectHooks
 	ExpertGate func(host string) sync.Locker
-	Detach     func(fn func())
+	Locks      ports.BotLock
+	Guards     DeleteGuards
+	Intents    DeleteIntents
+	Lifecycle  DeleteLifecycle
+	Cleanup    DeleteCleanup
+	Caller     func(r *http.Request) string
 }
 
 var current atomic.Pointer[Runtime]
