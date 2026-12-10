@@ -195,10 +195,20 @@ func TestAssembledPreviewProxyReachesTheUpstreamThroughTheSSHForwardAndDropsTheO
 }
 
 func TestAssembleFailsClosedWithoutHosts(t *testing.T) {
-	if _, err := apipreview.Assemble(apipreview.Runtime{Access: openAccess{}}); err == nil {
-		t.Fatal()
+	m, _ := mgr.NewTestManager(t, false, mgr.ServeLocalPing(t))
+	lifetime, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	full := apipreview.Runtime{Hosts: m, Access: openAccess{}, Store: previewStore(t, 1), Envs: noEnvs{}, Events: noEvents{}, Settings: plainSettings{}, Lifetime: lifetime}
+	if a, err := apipreview.Assemble(full); err != nil || a == nil {
+		t.Fatalf("every dependency present must assemble: %v", err)
 	}
-	if err := apipreview.Configure(apipreview.Runtime{}); err == nil || apipreview.Current() != nil {
-		t.Fatal()
+	noHosts := full
+	noHosts.Hosts = nil
+	if a, err := apipreview.Assemble(noHosts); err == nil || a != nil {
+		t.Fatal("only Hosts missing must fail closed")
+	}
+	t.Cleanup(apipreview.Reset)
+	if err := apipreview.Configure(noHosts); err == nil || apipreview.Current() != nil {
+		t.Fatal("a failed Configure must leave nothing installed")
 	}
 }
