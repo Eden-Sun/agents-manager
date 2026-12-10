@@ -98,6 +98,9 @@ func TestThePeriodicSweepTellsTheParentAboutAChildWhoseBlockedEdgeWasMissed(t *t
 	if got := sweep(); got != 1 {
 		t.Fatalf("got %d", got)
 	}
+	if state.IsWorking("kid") {
+		t.Fatal("同步跑完要放掉認領，否則這個 run 之後的提醒都被擋掉")
+	}
 	if got := alertsIn(t, store, conv); got != 1 {
 		t.Fatalf("DB 恢復、對帳寫成 blocked 之後，parent 最終收到一次，got %d", got)
 	}
@@ -151,5 +154,56 @@ func TestTheSweepSpawnsOneWorkerPerBlockedChildAndHoldsItsWorkingMark(t *testing
 	jobs[0]()
 	if state.IsWorking("kid") {
 		t.Fatal("the mark is released when the worker ends")
+	}
+}
+
+type unreadableHerdr struct{ ports.HerdrPort }
+
+func (unreadableHerdr) PaneRead(context.Context, ports.HostFence, ports.SessionID, string, ports.PaneReadSource, uint32) (ports.HerdrPaneRead, error) {
+	return ports.HerdrPaneRead{}, fmt.Errorf("pane.read refused")
+}
+
+type sleepLog struct {
+	*portstest.FakeClock
+	mu    sync.Mutex
+	slept []time.Duration
+}
+
+func (c *sleepLog) Sleep(_ context.Context, d time.Duration) error {
+	c.mu.Lock()
+	c.slept = append(c.slept, d)
+	c.mu.Unlock()
+	return nil
+}
+
+func TestTheSpawnedWorkerRetriesOnTheGivenSchedule(t *testing.T) {
+	ctx := context.Background()
+	store := openTestCoreStore(t, "")
+	seedProjectBotConv(t, store, "p1", "/tmp/p1", "parent", "p", "claude", "user", nil, nil)
+	seedProjectBotConv(t, store, "p1", "/tmp/p1", "kid", "kid", "claude", "child", strPtr("parent"), nil)
+	if err := store.Write(ctx, func(q db.CoreConn) error {
+		pr := db.NewRun("r-parent", "parent", "running", "2026-10-02T09:00:00.000Z")
+		pr.PaneID = strPtr("pane-parent")
+		if err := db.Insert(ctx, q, &pr); err != nil {
+			return err
+		}
+		r := db.NewRun("r-kid", "kid", "running", "2026-10-02T09:00:00.000Z")
+		r.PaneID = strPtr("pane-kid")
+		r.AgentStatus = "blocked"
+		return db.Insert(ctx, q, &r)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	hostRun := portstest.NewFakeHostRuntime(nil)
+	hostRun.SetFence("local", ports.HostFence{HostID: "local", Generation: 1})
+	hostRun.SetRunSession("r-kid", "am")
+	clock := &sleepLog{FakeClock: portstest.NewFakeClock(0)}
+	deps := AlertDeps{Store: store, State: NewAlertState(), Clock: clock, Herdr: unreadableHerdr{portstest.NewFakeHerdrPort(nil)}, HostRun: hostRun}
+	retry := []time.Duration{3 * time.Second, 7 * time.Second}
+	if got := SweepChildAlerts(ctx, deps, retry, func(f func()) { f() }); got != 1 {
+		t.Fatalf("got %d", got)
+	}
+	if len(clock.slept) != 2 || clock.slept[0] != retry[0] || clock.slept[1] != retry[1] {
+		t.Fatalf("the spawned worker keeps telling on the sweep's retry schedule: %v", clock.slept)
 	}
 }

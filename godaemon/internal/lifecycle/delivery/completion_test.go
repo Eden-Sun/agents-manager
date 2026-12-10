@@ -67,3 +67,67 @@ func TestComposerStillHoldsTheSameDraftOnly(t *testing.T) {
 		t.Fatal("empty box")
 	}
 }
+
+func TestCodexCompletionOpenRejectsEveryNearMiss(t *testing.T) {
+	const box = "› /fa\n  GPT-6.2-Sol default · /tmp/am-codex-popup\n"
+	filler := func(n int) string { return strings.Repeat("  item\n", n) }
+	for name, c := range map[string]struct {
+		screen string
+		want   bool
+	}{
+		"enter insert footer without esc close":   {"no matches\n\n  enter insert\n\n" + codexCompletionDraftScreen, false},
+		"esc close without the enter insert lead": {"no matches\n\n  press esc close\n\n" + codexCompletionDraftScreen, false},
+		"enter insert with an App row":            {"› Mail  [App] read mail\n↓\n  enter insert · esc close\n\n" + codexCompletionDraftScreen, true},
+		"enter insert with a Plugin row":          {"› Lint  [Plugin] lint it\n↓\n  enter insert · esc close\n\n" + codexCompletionDraftScreen, true},
+		"enter insert looks only two rows up":     {"no matches\n  b\n  a\n  enter insert · esc close\n\n" + codexCompletionDraftScreen, false},
+		"enter insert sees the second row":        {"no matches\n  a\n  enter insert · esc close\n\n" + codexCompletionDraftScreen, true},
+		"enter/tab with up-down select alone":     {"  path\n\n  enter/tab insert · esc close · ↑/↓ select\n\n" + codexCompletionDraftScreen, true},
+		"enter/tab with Mentions alone":           {"  Mentions\n  path\n\n  enter/tab insert · esc close\n\n" + codexCompletionDraftScreen, true},
+		"enter/tab with no matches alone":         {"  no matches\n  path\n\n  enter/tab insert · esc close\n\n" + codexCompletionDraftScreen, true},
+		"enter/tab with neither":                  {"  path\n\n  enter/tab insert · esc close\n\n" + codexCompletionDraftScreen, false},
+		"enter/tab sees the sixteenth row":        {"  Mentions\n" + filler(15) + "  enter/tab insert · esc close\n\n" + codexCompletionDraftScreen, true},
+		"enter/tab stops after sixteen rows":      {"  Mentions\n" + filler(16) + "  enter/tab insert · esc close\n\n" + codexCompletionDraftScreen, false},
+		"a typed prefix with a space":             {"› /fa st  2x speed\n› /fa st\n  GPT-6.2-Sol default · /tmp/am-codex-popup\n", false},
+		"an option whose description is blank":    {"› /fast    \n" + box, false},
+		"a plain slash row is skipped":            {"› /fast  2x speed\n  /fame  other\n" + box, true},
+		"a non-option row ends the scan":          {"› /fast  2x speed\n  fame\n" + box, false},
+	} {
+		if got := CodexCompletionOpen(c.screen); got != c.want {
+			t.Errorf("%s: got %v", name, got)
+		}
+	}
+}
+
+func TestComposerStillHoldsOurFoldedPaste(t *testing.T) {
+	sent := strings.Repeat("長", 1200)
+	screen := "› [Pasted Content 1200 chars]\n\n  GPT-6.2-Sol default · /tmp/am-codex-popup\n"
+	if !ComposerStillHolds("codex", screen, sent) {
+		t.Fatal("codex folded our paste into a chip of the same length")
+	}
+	if ComposerStillHolds("codex", strings.Replace(screen, "1200", "1199", 1), sent) {
+		t.Fatal("a chip of another length is someone else's paste")
+	}
+}
+
+func TestMayPressRetrySubmitNeedsAllFourConditions(t *testing.T) {
+	if !MayPressRetrySubmit("codex", codexCompletionDraftScreen, codexCompletionDraft, false, false) {
+		t.Fatal("baseline: our draft still in the box, no evidence, not pressed again")
+	}
+	if MayPressRetrySubmit("codex", codexCompletionDraftScreen, codexCompletionDraft, false, true) {
+		t.Fatal("already pressed Enter again: never a second Enter")
+	}
+	if MayPressRetrySubmit("codex", codexCompletionDraftScreen, codexCompletionDraft, true, false) {
+		t.Fatal("positive evidence the prompt went: no Enter")
+	}
+	claudeBox := "────────\n❯ 清過的字\n────────\n"
+	if !MayPressRetrySubmit("claude", claudeBox+"  ? for shortcuts\n", "清過的字", false, false) {
+		t.Fatal("claude baseline")
+	}
+	if MayPressRetrySubmit("claude", claudeBox+"  Removed 1 invisible character · review and press Enter to send\n", "清過的字", false, false) {
+		t.Fatal("the invisible-character review notice is the user's call")
+	}
+	edited := strings.Replace(codexCompletionDraftScreen, "$AM_OUTBOX", "$OTHER", 1)
+	if MayPressRetrySubmit("codex", edited, codexCompletionDraft, false, false) {
+		t.Fatal("a box holding a different draft is not ours to send")
+	}
+}
