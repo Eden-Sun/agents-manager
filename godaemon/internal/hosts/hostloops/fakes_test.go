@@ -16,6 +16,7 @@ type fakeHosts struct {
 	mu        sync.Mutex
 	names     []string
 	connected map[string]bool
+	fenceErr  map[string]bool
 }
 
 func (h *fakeHosts) Names() []string {
@@ -25,6 +26,12 @@ func (h *fakeHosts) Names() []string {
 }
 
 func (h *fakeHosts) Fence(_ context.Context, host string) (*ports.HostFence, error) {
+	h.mu.Lock()
+	broken := h.fenceErr[host]
+	h.mu.Unlock()
+	if broken {
+		return nil, errors.New("fence down")
+	}
 	if !slices.Contains(h.Names(), host) {
 		return nil, nil
 	}
@@ -139,12 +146,14 @@ type fakeExec struct {
 	mu   sync.Mutex
 	out  func(host string) (ports.ExecResult, error)
 	runs []string
+	cmds []string
 }
 
 func (*fakeExec) PortMode() ports.Mode { return ports.ModeLive }
 func (e *fakeExec) Exec(_ context.Context, f ports.HostFence, cmd string, _ []byte) (ports.ExecResult, error) {
 	e.mu.Lock()
 	e.runs = append(e.runs, f.HostID)
+	e.cmds = append(e.cmds, cmd)
 	out := e.out
 	e.mu.Unlock()
 	if out == nil {
@@ -171,7 +180,7 @@ type env struct {
 
 func newEnv(names ...string) *env {
 	rec := &recorder{}
-	e := &env{rec: rec, hosts: &fakeHosts{names: names, connected: map[string]bool{}}, det: &fakeDetector{rec: rec},
+	e := &env{rec: rec, hosts: &fakeHosts{names: names, connected: map[string]bool{}, fenceErr: map[string]bool{}}, det: &fakeDetector{rec: rec},
 		al: fakeAliases{cached: map[string][]tools.Identity{}, now: map[string][]tools.Identity{}, rec: rec}, exec: &fakeExec{}}
 	e.hooks, _ = NewHooks(fakeEvents{rec}, &fakeAfter{rec: rec})
 	e.set, _ = New(Deps{Hosts: e.hosts, Detector: e.det, DetectHooks: e.hooks, Aliases: e.al, Versions: fakeVersions{rec: rec, hang: map[string]bool{}},
