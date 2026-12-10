@@ -189,6 +189,10 @@ func verifiedBotID(ctx context.Context, s *db.CoreStore, in Proof) (*string, err
 	return &id, nil
 }
 
+func VerifiedBotID(ctx context.Context, s *db.CoreStore, in Proof) (*string, error) {
+	return verifiedBotID(ctx, s, in)
+}
+
 func badProof() error {
 	return forbidden("bot_proof_mismatch", "帶了 X-AM-Bot-Id 就要附上那顆 bot 自己的 X-AM-Bot-Token；對不上不會退回使用者權限")
 }
