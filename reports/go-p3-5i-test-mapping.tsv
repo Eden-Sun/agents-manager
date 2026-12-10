@@ -1,14 +1,19 @@
 rust_test	rust_file:line	go_test	status
-microusd_pricing_and_bad_spend_lines_are_skipped	daemon/src/claude_api.rs:1130	TestMicroUSDPricingPerModel（定價）	partial: spend.jsonl 讀寫與壞行略過留後續段
-a_call_needs_both_switches_and_a_key_and_is_recorded	daemon/src/claude_api.rs:1175	-	deferred: 兩層開關、用途表與 key 讀取（後續段）
-failures_are_classified_recorded_and_never_retried	daemon/src/claude_api.rs:1207	TestCompleteClassifiesFailuresWithoutLeakingTheKey（分類）	partial: 帳本記錄與「不重試」計數留後續段
-complete_at_least_applies_the_larger_timeout_but_never_shrinks_the_configured_one	daemon/src/claude_api.rs:1238	-	deferred: complete_at_least 入口（後續段）
-empty_or_refused_replies_are_errors_not_successes	daemon/src/claude_api.rs:1252	TestCompleteClassifiesFailuresWithoutLeakingTheKey/refusal、empty_text	ported
-the_translate_use_keeps_its_old_section_and_ignores_the_master_switch	daemon/src/claude_api.rs:1264	-	deferred: 用途設定表（後續段）
-message_translate_auto_switch_defaults_on_and_persists	daemon/src/claude_api.rs:1283	-	deferred: 設定寫入（後續段）
+microusd_pricing_and_bad_spend_lines_are_skipped	daemon/src/claude_api.rs:1130	TestMicroUSDPricingAndBadSpendLinesAreSkipped	ported
+a_call_needs_both_switches_and_a_key_and_is_recorded	daemon/src/claude_api.rs:1175	TestACallNeedsBothSwitchesAndAKeyAndIsRecorded	ported: 開關與 key 由 Settings／Keys 介面給；PUT needs_key 屬設定端點（另單）
+failures_are_classified_recorded_and_never_retried	daemon/src/claude_api.rs:1207	TestFailuresAreClassifiedRecordedAndNeverRetried、TestCompleteClassifiesFailuresWithoutLeakingTheKey	ported
+complete_at_least_applies_the_larger_timeout_but_never_shrinks_the_configured_one	daemon/src/claude_api.rs:1238	TestCompleteAtLeastAppliesTheLargerTimeoutButNeverShrinksTheConfiguredOne	ported
+empty_or_refused_replies_are_errors_not_successes	daemon/src/claude_api.rs:1252	TestEmptyOrRefusedRepliesAreErrorsNotSuccesses	ported
+the_translate_use_keeps_its_old_section_and_ignores_the_master_switch	daemon/src/claude_api.rs:1264	TestTheLegacyTranslateUseIgnoresTheMasterSwitch	partial: 呼叫端已轉；設定寫入與 [changelog_translate] 投影屬設定地基（另單）
+message_translate_auto_switch_defaults_on_and_persists	daemon/src/claude_api.rs:1283	-	deferred: [claude_api] uses／groups 設定解析與寫入（設定地基，另單）
 fable_5_2_is_priced_8_40_and_older_fable_stays_10_50	daemon/src/claude_api.rs:1299	TestFable52IsPricedEightFortyAndOlderFableStaysTenFifty	ported
 cache_read_uses_each_models_official_multiplier	daemon/src/claude_api.rs:1309	TestCacheReadUsesEachModelsOfficialMultiplier	ported
-settings_are_per_group_and_the_old_per_use_fields_still_read_and_write	daemon/src/claude_api.rs:1321	-	deferred: 設定端點（後續段）
-settings_never_return_the_key_and_reject_bad_input	daemon/src/claude_api.rs:1362	-	deferred: 設定端點（後續段）
+settings_are_per_group_and_the_old_per_use_fields_still_read_and_write	daemon/src/claude_api.rs:1321	-	deferred: 設定端點 /api/claude-api/settings（另單）
+settings_never_return_the_key_and_reject_bad_input	daemon/src/claude_api.rs:1362	-	deferred: 設定端點 /api/claude-api/settings（另單）
 request_body_has_no_sampling_params_and_debug_hides_the_key	daemon/src/claude_api.rs:1389	TestRequestBodyHasNoSamplingParamsAndSortedKeys、TestRequestDebugHidesTheKey	ported
-a_zero_hourly_limit_is_unlimited_saves_and_hot_reloads	daemon/src/claude_api.rs:1409	-	deferred: 每小時名額（後續段）
+a_zero_hourly_limit_is_unlimited_saves_and_hot_reloads	daemon/src/claude_api.rs:1409	TestAZeroHourlyLimitIsUnlimitedAndTheHourWindowSlides	partial: 名額已轉；設定儲存與熱重載屬設定地基（另單）
+-	daemon/src/claude_api.rs	TestAFailedCallBooksTheUsageTheErrorBodyCarried、TestTheHTTPClientReadsUsageFromAFailedBody	go-only: task-go-p3「Complete 失敗時從 body 取 usage 記帳」
+-	daemon/src/claude_api.rs	TestOverridesBadEffortsAndOpenAIRouting	go-only: complete_with_timeout_model 的 effort／model 覆寫與 OpenAI 分流（Rust 由 message_translate 測試間接涵蓋）
+-	daemon/src/claude_api.rs	TestTheLedgerKeepsTheNewestRowsAndRunningTotals	go-only: Ledger 上限 200 與 snapshot 形狀
+-	daemon/src/claude_api.rs	TestRecordedBooksTheCallersClassificationAndOnlySpendsOnSuccess	go-only: complete_recorded
+-	daemon/src/claude_api.rs	TestAnOversizedSpendFileIsTrimmedToTheLastNinetyDays	go-only: trim_spend
