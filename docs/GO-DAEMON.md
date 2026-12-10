@@ -2239,6 +2239,7 @@ Rust `daemon/src/lifecycle_tests/hookrecv/` 共 80 條：已轉譯 62、近似 7
     - DB 寫成 `表.欄`；`_json` 欄位內寫 `表.欄.鍵路徑`，例 `runs.status_json.agm_state_at`。
     - WS 寫 `ws.<kind>.<payload 路徑>`，例 `ws.bot_status.run.subagent_json.at`。
     - 不在清單上的時間欄位，差距在容許值內仍算差異。
+    - 推導時間用 `DerivedTimestamps`：只有在兩邊相對同層 `From` 欄位的位移相同、且位移在 `Offsets` 內時才放寬。preset 用它處理 `limit_hit.until`：只在保底分支（`at`＋5 小時或 7 天）放寬；有讀數時 `until` 是上游的 `resets_at`，差距仍算差異。
   - 背景 WS 事件兩邊都濾掉。lifecycle／hook 回放一律用 `shadow.WithLifecyclePreset(RunOptions{…})` 套同一組比對選項（ULID 改寫、500ms 容許、開機背景表與事件、hook 寫入時間白名單），contract 情境 harness 與 hookproc 回放不各自列。
 - driver 依賴 hookproc 測試裡的 fake Host，所以留在測試內；等組裝根完成後再搬進 `internal/shadow`，並接上 `cmd/shadow-replay`。
 

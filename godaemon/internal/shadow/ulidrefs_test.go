@@ -169,7 +169,7 @@ func TestLifecyclePresetSlacksTimestampsInsideQuotaJSON(t *testing.T) {
 		_, expDB := testdb.Fresh(t, refsInit+exp)
 		_, actDB := testdb.Fresh(t, refsInit+act)
 		rep, err := shadow.DiffDB(context.Background(), initDB, expDB, actDB, shadow.DiffOptions{
-			TimestampSlackMS: o.TimestampSlackMS, WriteTimestampWhitelist: o.WriteTimestampWhitelist,
+			TimestampSlackMS: o.TimestampSlackMS, WriteTimestampWhitelist: o.WriteTimestampWhitelist, DerivedTimestamps: o.DerivedTimestamps,
 		})
 		if err != nil {
 			t.Fatal(err)
@@ -212,5 +212,65 @@ func TestSlackOnlyCoversWhitelistedPaths(t *testing.T) {
 	}
 	if n := diff(base, drift, "ws.bot_status.last_api_at"); n == 0 {
 		t.Fatalf("the whitelist matches the full path, not the bare key, got %d", n)
+	}
+}
+
+func TestDBSlackSkipsColumnsOutsideTheWhitelist(t *testing.T) {
+	ids := [2]string{"01M9FT0000000000000000000A", "01M9FT0000000000000000000B"}
+	replies := [2]string{"first", "second"}
+	exp := refsSeed(ids, replies, [2]string{"2026-12-10T00:00:01.000Z", "2026-12-10T00:00:05.000Z"})
+	near := refsSeed(ids, replies, [2]string{"2026-12-10T00:00:01.400Z", "2026-12-10T00:00:05.000Z"})
+	_, initDB := testdb.Fresh(t, refsInit)
+	_, expDB := testdb.Fresh(t, exp)
+	_, actDB := testdb.Fresh(t, near)
+	rep, err := shadow.DiffDB(context.Background(), initDB, expDB, actDB, shadow.DiffOptions{
+		RemapULIDRefs: true, TimestampSlackMS: 500,
+		WriteTimestampWhitelist: []string{"turns.created_at"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rep.RowsDiff != 1 || rep.Diffs[0].Table != "messages" || rep.Diffs[0].Column != "created_at" {
+		t.Fatalf("messages.created_at is not whitelisted, a 400ms drift must differ while turns.created_at is slacked: %+v", rep.Diffs)
+	}
+}
+
+func TestSlackSkipsTimestampsInArraysOutsideTheWhitelist(t *testing.T) {
+	ev := func(at string) []byte { return []byte(`{"bot_id":"b","run":{"seen":["` + at + `"]}}`) }
+	diff := func(list ...string) int {
+		return shadow.DiffWSEvents(
+			[]shadow.WSOutEntry{{EventKind: "bot_status", Data: ev("2026-12-10T16:00:00.000Z")}},
+			[]shadow.CapturedWSEvent{{EventKind: "bot_status", Data: ev("2026-12-10T16:00:00.300Z")}},
+			shadow.DiffOptions{TimestampSlackMS: 500, WriteTimestampWhitelist: list},
+		).Diff
+	}
+	if n := diff("ws.bot_status.run.last_api_at"); n == 0 {
+		t.Fatal("a 300ms drift inside an array outside the whitelist must differ")
+	}
+	if n := diff("ws.bot_status.run.seen"); n != 0 {
+		t.Fatalf("the whitelisted array path takes the slack, got %d", n)
+	}
+}
+
+func TestLimitUntilSlacksOnlyWhenDerivedFromTheHitTime(t *testing.T) {
+	ev := func(at, until string) []byte {
+		return []byte(`{"bot_id":"b","limit_hit":{"at":"` + at + `","until":"` + until + `"}}`)
+	}
+	o := shadow.WithLifecyclePreset(shadow.RunOptions{})
+	diff := func(exp, act []byte) int {
+		return shadow.DiffWSEvents(
+			[]shadow.WSOutEntry{{EventKind: "bot_status", Data: exp}},
+			[]shadow.CapturedWSEvent{{EventKind: "bot_status", Data: act}},
+			shadow.DiffOptions{TimestampSlackMS: o.TimestampSlackMS, WriteTimestampWhitelist: []string{"ws.bot_status.limit_hit.at"}, DerivedTimestamps: o.DerivedTimestamps},
+		).Diff
+	}
+	if n := diff(ev("2026-12-10T16:02:42.613Z", "2026-12-10T21:02:42.613Z"), ev("2026-12-10T16:02:42.611Z", "2026-12-10T21:02:42.611Z")); n != 0 {
+		t.Fatalf("the at+5h fallback until moves with the hit time and takes the slack, got %d", n)
+	}
+	if n := diff(ev("2026-12-10T16:02:42.613Z", "2026-12-17T16:02:42.613Z"), ev("2026-12-10T16:02:42.611Z", "2026-12-17T16:02:42.611Z")); n != 0 {
+		t.Fatalf("the at+7d fallback until takes the slack, got %d", n)
+	}
+	if n := diff(ev("2026-12-10T16:02:42.613Z", "2026-12-10T19:00:00.000Z"), ev("2026-12-10T16:02:42.611Z", "2026-12-10T19:00:00.300Z")); n == 0 {
+		t.Fatal("an upstream resets_at until is not a write time, a 300ms drift must differ")
 	}
 }
