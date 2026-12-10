@@ -31,24 +31,11 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/transcriptread"
 )
 
-const (
-	hookSlackMS     = 500
-	shadowRootToken = "/shadow-rec"
-)
+const shadowRootToken = "/shadow-rec"
 
 var (
-	transcriptRoots     = []string{"home/.claude/projects/-shadow", "home/.codex/sessions/2026/12/10", "home/.gemini/antigravity-cli/brain/5e69519d-3333-496d-aa7a-000000000003"}
-	noMask              = false
-	bootOnlyTables      = []string{"supervisor_inbox", "supervisor_roles"}
-	bootOnlyWSEvents    = []string{"supervisor_health"}
-	sqlClockColumns     = []string{"runs.agent_status_since"}
-	hookWriteTimestamps = []string{
-		"hook_events.received_at", "hook_events.processed_at",
-		"turns.created_at", "turns.completed_at", "turns.started_at", "turns.updated_at",
-		"messages.created_at", "runs.transcript_baseline_at",
-		"conversations.updated_at", "quota_cache.updated_at",
-		"runs.status_json", "runs.subagent_json",
-	}
+	transcriptRoots = []string{"home/.claude/projects/-shadow", "home/.codex/sessions/2026/12/10", "home/.gemini/antigravity-cli/brain/5e69519d-3333-496d-aa7a-000000000003"}
+	noMask          = false
 )
 
 type hookReplay struct {
@@ -378,13 +365,10 @@ func residualDiffs(rep shadow.Report) map[string]int {
 func replayHooks(t *testing.T, fixture string) (shadow.Report, *hookReplay) {
 	t.Helper()
 	bundle, live, d := hookBundle(t, fixture)
-	rep, err := shadow.Run(db.WithWriteTxBudget(context.Background(), 30*time.Second), shadow.RunOptions{
+	rep, err := shadow.Run(db.WithWriteTxBudget(context.Background(), 30*time.Second), shadow.WithLifecyclePreset(shadow.RunOptions{
 		BundleDir: bundle, LiveDataDir: live, Driver: d, Gate1Threshold: 0.05,
-		MaskActualDB: &noMask, IgnoreDBTables: bootOnlyTables, IgnoreDBColumns: sqlClockColumns,
-		BackgroundWSEvents: append(append([]string(nil), shadow.DefaultBackgroundWSEvents...), bootOnlyWSEvents...),
-		RemapULIDRefs:      true, TimestampSlackMS: hookSlackMS,
-		WriteTimestampWhitelist: append(append([]string(nil), shadow.DefaultWriteTimestampFields...), hookWriteTimestamps...),
-	})
+		MaskActualDB: &noMask,
+	}))
 	if err != nil {
 		t.Fatal(err)
 	}

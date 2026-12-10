@@ -58,7 +58,7 @@ python3 scripts/ops/shadow-record-lifecycle.py --out <dir> \
 
 | # | 差異 | 數量 | 歸因 | 收斂路徑 |
 |---|---|---|---|---|
-| 1 | WS `bot_status` 缺 | 31 | 缺接線：Go 沒有 bot_status 投影（`ReplayEventSink.BotStatusChanged` 是空的），測試的 Host 也只記錄不送 | 移植 Rust `bot_status` 投影（run＋快取＋撞限＋背景工作），接到 `eventbus.Sink.BotStatus`，回放 Host 改走它 |
+| 1 | WS `bot_status` 缺 | 30 | 缺接線：Go 沒有 bot_status 投影（`ReplayEventSink.BotStatusChanged` 是空的），測試的 Host 也只記錄不送 | 移植 Rust `bot_status` 投影（run＋快取＋撞限＋背景工作），接到 `eventbus.Sink.BotStatus`，回放 Host 改走它 |
 | 2 | WS `turn_progress` 缺 | 4 | 缺接線：`Host.ArmProgress` 是假的，`lifecycle/poller` 沒接 | 回放接上 `poller.Progress` 與回放時鐘 |
 | 3 | DB `quota_cache` 缺一列（claude 撞 5 小時限） | 1 | 缺接線：`Host.MarkClaudeLimitHit` 是假的 | 接上 `quota` 的 limit-hit 寫入（P3 quota 段） |
 | — | `runs.agent_status_since` | 1 | 已知差異（不計入）：schema trigger `runs_agent_status_since` 用 SQLite `strftime('now')`，兩邊都是牆鐘，回放無法重現 | 不收斂；`IgnoreDBColumns` 明列 |
@@ -79,10 +79,125 @@ python3 scripts/ops/shadow-record-lifecycle.py --out <dir> \
 1. 移植 `bot_status` 投影並接進回放：扣掉 31 單位後剩 5/157 = 3.2%，原始值就過 Gate 1。
 2. 接 `poller` 的 `turn_progress` 與 quota limit-hit：歸零。
 3. 等 P3 組裝根（正式的 `hookproc.Host`／`stop` 依賴）完成後，把 driver 從測試搬進 `internal/shadow`，掛上 `cmd/shadow-replay --driver lifecycle`，讓正式 golden bundle 也能直接回放。目前 driver 依賴 hookproc 測試裡的 fake Host，所以留在測試內。
-4. 補 transcript 路徑樣本：錄製時先把 `crates/am-lifecycle/src/lifecycle/fixtures` 的 claude 2.1.300／grok 1.0.46 transcript 放進沙盒 HOME，回放時把 `/shadow-rec` 換成暫存目錄。這樣可覆蓋 Stop 缺文字時的 transcript 補讀；本輪未做。
+4. transcript 路徑樣本：已完成（見下節）。
 
 ## 沒做到的
 
-- 原始 diff_rate 仍是 22.93%，Gate 1 要等收斂路徑第 1 步完成才會過。
-- transcript 補讀路徑、codex rollout 與 agy brain 檔的讀取不在這份樣本裡（見收斂路徑第 4 步）。
+- 原始 diff_rate 仍未過 Gate 1（測試假 host 20.71%，真接線 34.08%），要等 #2537、#2540、W1D poller。
 - 錄製腳本需要本機有 release 版 Rust daemon 與真 herdr，CI 不重錄，只回放已提交的 fixture。
+
+## transcript 讀取路徑（段四）
+
+錄製沙盒現在照 CLI 的寫入順序，把 transcript 檔寫進 Rust 允許的 roots：
+
+- claude：`~/.claude/projects/-shadow/<sid>.jsonl`，格式照 2.1.341 的 user／assistant 行。
+- codex：`~/.codex/sessions/2026/12/10/rollout-*.jsonl` 的 `response_item`。
+- agy：`~/.gemini/antigravity-cli/brain/<sid>/` 的 `USER_INPUT`／`PLANNER_RESPONSE`。
+- grok：Rust 沒有 roots，兩邊都拒收，維持現狀。
+
+另加兩個沒有 submit 的 claude Stop。它們在 transcript 裡的起源分別是 human 與 `<task-notification>`。
+
+每一步寫入另存成 `transcripts.jsonl`，欄位為 `before_hook`、`path`（相對沙盒根）、`line`（含 `/shadow-rec` 佔位）。回放時，在第 n 個 hook 之前寫入 `before_hook == n` 的行；佔位換成暫存根目錄。
+
+回放 Host 的 `TranscriptAllowed`、`LocalTranscriptAllowed`、`LocalCodexHome` 改用真的 `transcriptread.AllowedFor`／`LocalAllowedFor`，roots 對齊 Rust `trusted_roots_for`。`stop.Service` 的 `TurnSupport.LocalTranscriptAllowed` 也接同一個判斷。
+
+| 量測（測試假 host） | 值 |
+|---|---|
+| hook | 33（HTTP 35/35） |
+| DB | 66 列，65 一致 |
+| WS | 68 筆，34 一致 |
+| 原始 diff_rate | 20.71%（35/169） |
+| 歸因後 | 0%（bot_status×30、turn_progress×4、quota_cache×1） |
+
+- Rust 這輪讀了 13 次 transcript（`transcript_snap` read_tail）。
+- 兩邊的 `runs.transcript_path` 都對齊。
+- 改壞驗紅：Go 拒收 transcript 路徑時，多出 3 列 `runs.transcript_path` 差異，測試轉紅。
+- 兩個外部回合（cp-5、cp-6）的 user 訊息，Rust 與 Go 都沒有補。原因：補讀只在 `completeInFlight` 處理「external 且沒有 user 文字」的進行中回合時才觸發，而這兩個 Stop 前面沒有 submit，走的是 `insertCompletedExternal`。要覆蓋補讀，需要另錄「external 回合已開（例如 herdr 偵測）、Stop 才到」的情境，這一段沒做。
+
+## 真接線回放（段五，臨時整合樹，不 push）
+
+整合樹以 origin/main a52fafb3a 為底，依序合入：
+
+| 分支 | 合入的 head |
+|---|---|
+| go/2517 | 8341e2187 |
+| go/2518 | 94959e76b |
+| go/2519 | 76f83d67c |
+| go/2520 | 61eabe4f7 |
+| go/2529 | f2cbe7a8e |
+| go/2530 | 35d33095f |
+| go/2526 | c6c6a31bb |
+| go/2504 | 段四 |
+
+衝突處理：
+
+- 2519、2530：`docs/GO-DAEMON.md`、`scripts/ci-rules.tsv` 取聯集。
+- 2519／2520 的 `wire_events.go` `pendingEventInputs`：取兩邊都還列著的 key。
+- 2520 的 reconcile／`HerdrProcessInfo`：取 2520（對齊 main 的 Argv 版）。
+- 2517 新版的 `wire_ports.go`：取 2517。
+
+合完 `go build ./...`、`go vet` 通過。driver 原始碼另存在 `reports/go-p3-2r-wiring-driver.patch`，套在整合樹的 `cmd/agents-managerd-go` 即可重跑。
+
+### 組裝結果：`buildCore` 組不出 `hookproc.Processor`
+
+`buildCore` 本身會成功：`validate` 放行，因為缺口都登記在 `pendingPorts`／`pendingEventInputs`。但 `lcObs.hooks.runtime()` 回「lifecycle observe 尚未接齊」，缺 24 個 peer。缺口如下，這份就是各接線單的待辦。
+
+**A. 服務已在 core 裡、只差登記到 `obsPeers`（9 項）**
+
+這 9 項型別都相容，我在 driver 裡直接指派就能通過編譯。
+
+| peer | 已存在的實例 | 該由誰登記 |
+|---|---|---|
+| interrupts | `c.lcRun.stop` | W1A #2518 |
+| background | `c.lcRun.counts` | W1A #2518 |
+| alerts | `c.lcRun.alerts` | W1A #2518 |
+| loss | `c.lcRun.start` | W1A #2518 |
+| keepWarm | `c.lcTurn.keepWarm` | W1E #2530 |
+| cacheClock | `c.lcTurn.ledger` | W1E #2530 |
+| queue | `c.lcSend.send.Queue` | W1B #2519 |
+| nudges | `c.lcSend.send.Nudger` | W1B #2519 |
+| owed | `c.lcSend.send.Owed` | W1B #2519 |
+
+同一類的還有 `runwire.Peers`：Messages、Poller、Queue、Prompt、AgyBusy、Compacting 都已有實例，但 `lcRun.peers` 沒接。`runGaps` 把 `peers.Messages` 記在 W1D #2529。沒接時，中斷的 `message_added`、`turn_updated` 不會送出，量測上多 2 單位。
+
+**B. core 裡沒有實例（15 項）**
+
+| peer | 負責單 | 備註 |
+|---|---|---|
+| hosts、sessions、identities、hostHomes、tools、`rt.PaneProbe` | W6 #2525 | hostauth.Manager、各主機 session、identities、tools 快取都還沒進 core |
+| reconcile、limits、quotas、quotaIDs | W2 #2521 | `reconcile.Runner`、`quota.Store` 單一實例、`ClearLimitHitForBotIfOlderThan` |
+| claims | W1D #2529 | `judge.CollisionSpawner` 沒有 `CheckClaimCollision`，要 adapter |
+| agyBusy | W1D #2539 | `agybusy.Tracker` 單一實例 |
+| notices | W1B #2519 | `delivery.CodexNotices` 沒有 `ScheduleCodexNoticeCapture`，要 adapter |
+| relays | W1B #2519 | `agentrelay.Store` 單一實例 |
+| blocked | W1A #2518 回報的地基缺口 | pending_question 的 blocked reason 表 |
+
+### 補齊後量測
+
+B 類用最小替身補（固定 host 世代、`LocalHome` 指向沙盒、其餘 no-op），A 類與 runwire peers 用 core 裡的真實例。clock、herdr 透過 `newRuntimeSet` 的臨時 hook 換成回放版；這個 hook 只在整合樹裡。
+
+| 量測 | 值 |
+|---|---|
+| hook | 35（HTTP 35/35） |
+| DB | 66 列，61 一致 |
+| WS | 78 筆，22 一致 |
+| diff_rate | 34.08%（61/179） |
+| runwire peers 不接時 | 35.20%（63/179） |
+
+| 差異 | 單位 | 根因 | 負責單 |
+|---|---|---|---|
+| WS `bot_status` 缺 | 30 | `BotStatus` 投影沒接（"bot status projection is not wired"） | #2537 |
+| WS `turn_progress` 缺 | 4 | poller progress 沒有被 hook 端啟動 | W1D #2529 |
+| DB `quota_cache` 缺 | 1 | claude limit-hit 寫入 | #2540 |
+| DB turns×2 列、messages×2 列 | 4 | `turn_error.mark_claude_limit_hit` 未移植。cp-4 回合沒標 failed、系統訊息沒寫；cp-5 的 Stop 於是收掉 cp-4 的回合 | #2540 |
+| WS `message_added` 缺 10／多 9、`turn_updated` 缺 2／多 1 | 22 | 同上的連鎖：少一則系統訊息後，claude 對話後續每則 `seq` 都少 1（逐筆比對過，內容相同、只差 seq） | #2540 |
+
+不產生差異、但正式跑會出事的缺口：
+
+- `runners.ask_answers.after_turn_end` 回「not ported」，35 個 hook 裡有 10 個的 `ProcessFor` 因此回錯（每個 claude／agy Stop）。正式 inbox worker 會把它們當失敗重試。負責單 #2540。
+- 只記 log、走保守預設的缺口：
+  - `runners.background_hook.on_stop`、`claude_live/agy_live.adopt_statusline_model`：#2540。
+  - `config.agy.context_window_tokens`：#2534。
+  - `limit clearer`、`HostRuntime`、`queue`、`deferred live`、`relay child done`、`poller.Observed`、`poller.Effects.ClearTurnError`：各自的接線單。
+
+推算：#2537、#2540、W1D poller 推出、A 類登記補上後，這批樣本在真接線下應該歸零，前提是 B 類有真實例。實測待段六重跑。
