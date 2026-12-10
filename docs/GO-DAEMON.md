@@ -2041,3 +2041,13 @@ redactguard：含檔案內容或檔名的型別（`RFSFrame`、`PrivateFile`、`
 - 介面：直接實作 `prompt.OwedDelivery`、`queue.Owed`（編譯期斷言），另有 `SettleOwedDeliveries`（hookproc）與 `RecordDelivery`（stop 的插隊送出補帳）。`Uncommitted`／`UncommittedAnswer`／`AsUnknown` 對應 Rust 同名函式。
 - 接線待辦：組裝端以同一個實例接 prompt、queue、hookproc 與 stop；`RetainBots` 接 bot 刪除。延後的 send-now 測試（run 結束、停 bot、Esc、hook 補帳）等 stop／hookrecv 串接。
 
+
+## P3 supervisor controller（P3-3f，#2491，`internal/supervisor/controller`）
+
+- `Controller`（`deps.go`）＝Rust `supervisor/controller.rs` 的各段：`Dispatch`（角色、撞限、維護窗口三道閘；409 退避與「輪數上限 20／30 分鐘」兩條保險絲；`LcError` 種類對應與 Rust match 相同）、`BlockStaleQueues`（撤回排隊 turn＋blocked＋`assignment_undeliverable` 同一交易）、`DrainQueue`、`ResumeQuotaBlocked`／`BackfillQuotaLimits`／`parkQuota`、`OnTurnDone`／`LateReplyForTurn`／`Reconcile`（結算、遲到回覆、補事件）、`Notify`／`RecoverUnacked`（巡檢摘要、`delivery_state_uncommitted` 綁 turn、放棄後喚醒另一角色）、`ApplyQuotaPolicy`。
+- 外部依賴走小介面，`New` 缺任何一個回 `ErrMissingDeps`（列出缺項）：`Turns`（prompt、撤回排隊 turn、`BlockingQuotaHit`）、`Quota`（撞限讀數、身份、回填、模型）、`Judge`（`ShadowSettled`、`StuckSweep`）、`Maintenance`（`WindowHeld`，讀不到即 fail closed）、`RoleFaults`、`CandidateSwitch`（Rust `runtime::switch_candidate`）、`Config`（`[supervisor]` 的 notify 與佇列等待設定）、`Emit`、`OpLock`（Rust 全域 `supervisor::lock`）。
+- `Runtime`（`runtime.go`）＝Rust `runners/supervisor/runtime.rs`：`Spawn` 以 generation 閂保證同一 generation 只有一個迴圈（結束時 CAS 放閂），迴圈內 panic 以 1／2／5／15／30 秒退避重啟、generation 不變；`current()` 讀不到每 2 秒重試、讀到較新 generation 即退休；訂閱 `TurnFeed`，`Lagged` 時 `Reconcile`；`TickOnce` 的段序與 Rust 相同，每段先看 ctx（取消後不再進下一段）、以 `policy.Recorder` 記 `tick:<段>`／`tick:_total`，並以原子旗標拒絕重入；`Respawn` 讀不到 supervisor 列時 2／5／15／60 秒重試；`BackfillQuotaLimitsOnce` 每台主機一次、失敗 30 秒後重跑。所有背景 goroutine 由 `Wait` join。roles 分類／合併、failover、responder notify／watchdog、watchdog、idle_sleep、primary_keep_warm 經 `Segments` 介面注入。
+- SQL 逐字守門：`TestControllerSQLMatchesTheRustControllerVerbatim` 讀 `crates/am-supervisor/src/supervisor/controller.rs`（`scripts/ci-rules.tsv` 該列含 `go`）；store 端新增的派送／通知 SQL 由 `store.TestControllerSQLMatchesTheRustStoreVerbatim` 守 `store.rs`。
+- 測試對照：`reports/go-p3-3f-test-mapping.tsv`。Rust 以 `ALTER TABLE` 改名或 `make_table_unreadable`／`race_point` 製造讀取失敗的幾條，在 shadow DB（authorizer 禁 DDL）改以整數欄塞文字、假介面回錯或 seed trigger＋故障表切換注入；做不到的列為 not_ported／partial。
+- 與 Rust 的差異：generation 閂屬於 `Runtime` 實例（Rust 是行程全域 static），組裝層只建一個；Rust 測試專用的 panic／計數 static 不移植，改由 `Segments` 假件 panic 與 `TurnFeed` 訂閱次數驗證。
+- 接線注意（尚未接）：`RoleFaults` 正式實作（Rust `role_faults` 表）、`Maintenance.WindowHeld`（3d）、`CandidateSwitch`（`switch_candidate` 含 config 投影）、`Config` 讀 `[supervisor]`、`Turns`／`Quota` 的 lifecycle／quota 轉接、`Segments` 對 health／failover／responder／idle_sleep／keepwarm 的轉接、`TurnFeed` 對 eventbus 的轉接，以及 daemon 啟動時呼叫 `Respawn` 與各主機 `BackfillQuotaLimitsOnce`。
