@@ -230,7 +230,7 @@ func TestShareFileListingWaitersAreCappedAndRejectedAtOnce(t *testing.T) {
 	}
 	time.Sleep(100 * time.Millisecond)
 	for _, ch := range burst {
-		if ch != nil && len(ch) != 0 {
+		if len(ch) != 0 {
 			t.Fatal("排進去的不能在第一趟放行之前就結束")
 		}
 	}
