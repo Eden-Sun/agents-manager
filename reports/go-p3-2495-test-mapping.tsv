@@ -134,3 +134,4 @@ a_reconnect_refuses_the_site_resolved_before_it	crates/am-share/src/share/portal
 -	-	TestKeepAliveIsAComment	done (Go 新增：keepalive 註解框)
 -	-	TestPortalSQLAndLimitsMatchRustVerbatim	done (SQL／常數 verbatim guard)
 -	(5d 接線條件：閒置 watchdog、Close 打斷 Read)	TestAStalledRemoteStreamIsClosedByTheIdleWatchdogAndReturnsItsSlots,TestAStalledDownloadIsClosedByTheIdleWatchdog,TestADisconnectedClientClosesTheDownload,TestATruncatedSourceIsNeverPaddedAndALongerOneIsCutAtLen	go-only
+-	-	TestALaggedReceiverWhoseShareWasRevokedEndsInsteadOfResyncing	done (Go 新增：lagged 後先重驗，撤銷即結束)

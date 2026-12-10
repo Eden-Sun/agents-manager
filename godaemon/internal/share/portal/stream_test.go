@@ -43,8 +43,15 @@ func (s *sse) close() {
 	s.resp.Body.Close()
 }
 
-func (s *sse) next(t *testing.T, within time.Duration) (string, string, bool) {
-	t.Helper()
+type sseRead int
+
+const (
+	sseEvent sseRead = iota
+	sseEOF
+	sseTimeout
+)
+
+func (s *sse) read(within time.Duration) (string, string, sseRead) {
 	type ev struct{ name, data string }
 	ch := make(chan *ev, 1)
 	go func() {
@@ -72,14 +79,50 @@ func (s *sse) next(t *testing.T, within time.Duration) (string, string, bool) {
 	select {
 	case v := <-ch:
 		if v == nil {
-			return "", "", false
+			return "", "", sseEOF
 		}
-		return v.name, v.data, true
+		return v.name, v.data, sseEvent
 	case <-time.After(within):
 		s.close()
 		<-ch
-		return "", "", false
+		return "", "", sseTimeout
 	}
+}
+
+func (s *sse) next(t *testing.T, within time.Duration) (string, string) {
+	t.Helper()
+	name, data, got := s.read(within)
+	switch got {
+	case sseEOF:
+		t.Fatal("stream ended while an event was expected")
+	case sseTimeout:
+		t.Fatalf("no event within %v", within)
+	case sseEvent:
+	}
+	return name, data
+}
+
+func (s *sse) ended(t *testing.T, within time.Duration) {
+	t.Helper()
+	name, data, got := s.read(within)
+	switch got {
+	case sseEvent:
+		t.Fatalf("stream sent %s %s instead of ending", name, data)
+	case sseTimeout:
+		t.Fatalf("server did not end the stream within %v", within)
+	case sseEOF:
+	}
+}
+
+func nextWithin(t *testing.T, st *stream, within time.Duration) (Event, bool) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(bg, within)
+	defer cancel()
+	ev, ok := st.Next(ctx, nil)
+	if !ok && ctx.Err() != nil {
+		t.Fatalf("Next neither emitted nor ended within %v", within)
+	}
+	return ev, ok
 }
 
 func waitFor(t *testing.T, cond func() bool) {
@@ -109,7 +152,7 @@ func TestTheEventStreamOnlyPushesTheEndUserAndTheBot(t *testing.T) {
 	if st != 200 || s.resp.Header.Get("Content-Type") != "text/event-stream" {
 		t.Fatal(st)
 	}
-	if name, data, _ := s.next(t, 5*time.Second); name != "status" || data != `{"status":"offline"}` {
+	if name, data := s.next(t, 5*time.Second); name != "status" || data != `{"status":"offline"}` {
 		t.Fatal(name, data)
 	}
 	e.emitMessage(other, "x1", "user", SharePrefix+"別人的", sp(ShareSender))
@@ -121,7 +164,7 @@ func TestTheEventStreamOnlyPushesTheEndUserAndTheBot(t *testing.T) {
 	hidden := e.addMessage(id, nil, "assistant", "回主人的", nil)
 	e.emitMessage(id, hidden, "assistant", "回主人的", nil)
 	e.emitMessage(id, "x5", "user", SharePrefix+"終端使用者", sp(ShareSender))
-	name, data, _ := s.next(t, 5*time.Second)
+	name, data := s.next(t, 5*time.Second)
 	var m map[string]any
 	_ = json.Unmarshal([]byte(data), &m)
 	if name != "message" || m["text"] != "終端使用者" || m["by"] != "share" || strings.Contains(data, "SECRET") {
@@ -130,16 +173,16 @@ func TestTheEventStreamOnlyPushesTheEndUserAndTheBot(t *testing.T) {
 	e.addMessage(id, nil, "user", SharePrefix+"再問", sp(ShareSender))
 	shown := e.addMessage(id, nil, "assistant", "回分享者的", nil)
 	e.emitMessage(id, shown, "assistant", "回分享者的", nil)
-	if name, data, _ := s.next(t, 5*time.Second); name != "message" || !strings.Contains(data, "回分享者的") {
+	if name, data := s.next(t, 5*time.Second); name != "message" || !strings.Contains(data, "回分享者的") {
 		t.Fatal(name, data)
 	}
 	e.bus.Emit(bg, eventbus.KindMessagesRewound, map[string]any{"bot_id": id})
-	if name, data, _ := s.next(t, 5*time.Second); name != "resync" || data != "{}" {
+	if name, data := s.next(t, 5*time.Second); name != "resync" || data != "{}" {
 		t.Fatal(name, data)
 	}
 	e.fake.status.Store(sp("working"))
 	e.bus.Emit(bg, eventbus.KindBotStatus, map[string]any{"bot_id": id, "status": "working", "secret": "x"})
-	if name, data, _ := s.next(t, 5*time.Second); name != "status" || data != `{"status":"working"}` {
+	if name, data := s.next(t, 5*time.Second); name != "status" || data != `{"status":"working"}` {
 		t.Fatal(name, data)
 	}
 }
@@ -207,7 +250,7 @@ func TestARevokedTokenCannotEmitThePendingSSEStatus(t *testing.T) {
 	if _, err := core.DisableShare(bg, e.store, id); err != nil {
 		t.Fatal(err)
 	}
-	if ev, ok := s.Next(bg, nil); ok {
+	if ev, ok := nextWithin(t, s, 3*time.Second); ok {
 		t.Fatal(ev)
 	}
 }
@@ -222,7 +265,7 @@ func TestARevokedTokenCannotEmitAQueuedSSEBusEvent(t *testing.T) {
 	if _, err := core.DisableShare(bg, e.store, id); err != nil {
 		t.Fatal(err)
 	}
-	if ev, ok := s.Next(bg, nil); ok {
+	if ev, ok := nextWithin(t, s, 3*time.Second); ok {
 		t.Fatal(ev)
 	}
 }
@@ -257,7 +300,7 @@ func TestAnUnpolledStreamRechecksBeforeStatus(t *testing.T) {
 	if _, err := core.DisableShare(bg, e.store, id); err != nil {
 		t.Fatal(err)
 	}
-	if ev, ok := s.Next(bg, nil); ok {
+	if ev, ok := nextWithin(t, s, 3*time.Second); ok {
 		t.Fatal("status 送出前要重新檢查", ev)
 	}
 }
@@ -271,7 +314,7 @@ func TestTheSSERecheckFiresEvenWhileOtherBotsKeepTheBusBusy(t *testing.T) {
 	if st != 200 {
 		t.Fatal(st)
 	}
-	if name, _, _ := s.next(t, 5*time.Second); name != "status" {
+	if name, _ := s.next(t, 5*time.Second); name != "status" {
 		t.Fatal(name)
 	}
 	stop := make(chan struct{})
@@ -288,15 +331,16 @@ func TestTheSSERecheckFiresEvenWhileOtherBotsKeepTheBusBusy(t *testing.T) {
 			}
 		}
 	}()
-	e.exec("UPDATE bot_shares SET token = NULL WHERE bot_id = ?", id)
-	if _, _, ok := s.next(t, 5*time.Second); ok {
-		t.Fatal("stream must end after revocation even while the bus is busy")
+	if _, err := core.DisableShare(bg, e.store, id); err != nil {
+		t.Fatal(err)
 	}
+	s.ended(t, 3*time.Second)
 	waitFor(t, func() bool { return e.portal.shareStreams.Active(id) == 0 })
 }
 
 func TestAKickEndsAStreamWhoseShareWasRevoked(t *testing.T) {
 	e := newEnv(t)
+	e.portal.recheck = time.Hour
 	id, token := e.shareBot("kicked", core.ProfileRestricted)
 	s, _ := e.openSSE(token)
 	s.next(t, 5*time.Second)
@@ -304,9 +348,7 @@ func TestAKickEndsAStreamWhoseShareWasRevoked(t *testing.T) {
 		t.Fatal(err)
 	}
 	Kick(id)
-	if _, _, ok := s.next(t, 5*time.Second); ok {
-		t.Fatal("kick must end the stream")
-	}
+	s.ended(t, 3*time.Second)
 	waitFor(t, func() bool { return e.portal.streams.InUse() == 0 })
 }
 
@@ -321,6 +363,23 @@ func TestALaggedReceiverResyncs(t *testing.T) {
 	ev, ok := s.Next(bg, nil)
 	if !ok || ev.Name != "resync" || string(ev.Wire()) != "event: resync\ndata: {}\n\n" {
 		t.Fatal(ev, ok)
+	}
+}
+
+func TestALaggedReceiverWhoseShareWasRevokedEndsInsteadOfResyncing(t *testing.T) {
+	e := newEnv(t)
+	e.portal.recheck = time.Hour
+	id, token := e.shareBot("lag-revoked", core.ProfileRestricted)
+	s := e.portal.newStream(token, id, nil, nil, false)
+	defer s.Close()
+	if _, err := core.DisableShare(bg, e.store, id); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 1100; i++ {
+		e.bus.Emit(bg, eventbus.KindBotStatus, map[string]any{"bot_id": "other"})
+	}
+	if ev, ok := nextWithin(t, s, 3*time.Second); ok {
+		t.Fatal("lagged 之後要先重驗，撤銷了就結束而不是 resync", ev)
 	}
 }
 
