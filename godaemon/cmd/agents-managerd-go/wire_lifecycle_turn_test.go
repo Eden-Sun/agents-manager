@@ -4,11 +4,11 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/prompt"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 )
 
@@ -34,15 +34,7 @@ func (f *turnFakes) IdentityKnown(host, identity string) bool {
 	return host == "m4p" && identity == "cc1"
 }
 
-func (f *turnFakes) PromptExpectRunLocked(_ context.Context, g ports.BotLockGuard, bot, _, _, run string) (ports.PromptOut, error) {
-	f.calls = append(f.calls, "locked_prompt:"+bot+":"+run+":"+map[bool]string{true: "held", false: "free"}[g.Held()])
-	return ports.PromptOut{TurnID: "tw"}, nil
-}
-
-func (f *turnFakes) CompactLocked(_ context.Context, _ ports.BotLockGuard, bot string, _ *string) (prompt.LoginOut, error) {
-	f.calls = append(f.calls, "locked_compact:"+bot)
-	return prompt.LoginOut{}, nil
-}
+const recheckBusy = "a turn is in flight or queued"
 
 func seedTurnBot(t *testing.T, c *core, extra string) {
 	t.Helper()
@@ -132,15 +124,15 @@ func TestTheWiredTurnPortsReachTheirInputsAndFailClosedWithout(t *testing.T) {
 	}
 }
 
-func TestTheWiredKeepWarmRechecksUnderTheDaemonBotLock(t *testing.T) {
+func TestTheWiredKeepWarmReachesTheRealSlashAndRechecksUnderTheDaemonBotLock(t *testing.T) {
 	c := shadowCore(t, nil)
 	seedTurnBot(t, c, "")
-	f := &turnFakes{}
-	c.lcTurn.in.Locked = f
 	ctx := context.Background()
 	run := ports.RunID("r")
-	if turn, err := c.lcTurn.warmTurns.SendPrompt(ctx, ports.PromptRequest{BotID: "b", Text: "w", ExpectedRunID: &run}); err != nil || turn != "tw" {
-		t.Fatal(turn, err)
+	err := c.lcTurn.warmTurns.CompactBot(ctx, "b", &run)
+	var te *ports.TurnError
+	if !errors.As(err, &te) || te.Message == recheckBusy || !strings.Contains(te.Message, `"reason"`) {
+		t.Fatalf("an idle bot must reach prompt.Slash.CompactLocked and come back with its own refusal, got %v", err)
 	}
 	guard, err := c.state.BotLocks.LockBot(ctx, "b")
 	if err != nil {
@@ -160,12 +152,8 @@ func TestTheWiredKeepWarmRechecksUnderTheDaemonBotLock(t *testing.T) {
 		t.Fatal(err)
 	}
 	guard.Unlock()
-	var te *ports.TurnError
-	if err := <-done; !errors.As(err, &te) || te.Kind != ports.TurnBusy {
+	if err := <-done; !errors.As(err, &te) || te.Kind != ports.TurnBusy || te.Message != recheckBusy {
 		t.Fatal(err)
-	}
-	if !slices.Equal(f.calls, []string{"locked_prompt:b:r:held"}) {
-		t.Fatal(f.calls)
 	}
 }
 

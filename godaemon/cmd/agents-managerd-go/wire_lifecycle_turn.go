@@ -22,9 +22,6 @@ type turnInputs struct {
 	Start      turnports.Starter
 	Stop       turnports.Stopper
 	Interrupts turnports.Interrupter
-	Prompts    turnports.Prompter
-	Slash      turnports.Compactor
-	Locked     turnports.LockedSender
 	Hosts      loginprompt.HostGate
 	Limits     turnclose.LimitClearer
 	Watchdogs  lateproof.Watchdogs
@@ -39,9 +36,6 @@ var pendingTurnInputs = map[string]string{
 	"Start":      "W1A #2518（start.Service）",
 	"Stop":       "W1A #2518（stop.Service）",
 	"Interrupts": "W1A #2518（stop.Service.InterruptTurn）",
-	"Prompts":    "W1B #2519（prompt.Orchestrator）",
-	"Slash":      "W1B #2519（prompt.Slash）",
-	"Locked":     "W1B #2519（prompt 的 PromptExpectRunLocked／CompactLocked）",
 	"Hosts":      "W6 #2525（hostauth.Manager 的 Fence、RunIfCurrent）",
 	"Limits":     "W2 #2521（runners/quota.ClearLimitHitForBot）",
 	"Watchdogs":  "W1D #2539（poller 的 ArmStall／ArmProgress）",
@@ -206,6 +200,20 @@ type turnSlots struct{ c *core }
 
 func (s turnSlots) in() *turnInputs { return &s.c.lcTurn.in }
 
+func (s turnSlots) orchestrator() *prompt.Orchestrator {
+	if w := s.c.lcSend.send; w != nil {
+		return w.Orchestrator
+	}
+	return nil
+}
+
+func (s turnSlots) slash() *prompt.Slash {
+	if w := s.c.lcSend.send; w != nil {
+		return w.Slash
+	}
+	return nil
+}
+
 func (s turnSlots) StartBot(ctx context.Context, bot ports.BotID) (ports.RunID, error) {
 	if f := s.in().Start; f != nil {
 		return f.StartBot(ctx, bot)
@@ -228,42 +236,42 @@ func (s turnSlots) InterruptTurn(ctx context.Context, bot ports.BotID, expect *p
 }
 
 func (s turnSlots) Prompt(ctx context.Context, bot, text, crid string) (ports.PromptOut, error) {
-	if f := s.in().Prompts; f != nil {
+	if f := s.orchestrator(); f != nil {
 		return f.Prompt(ctx, bot, text, crid)
 	}
 	return ports.PromptOut{}, unwiredTurn("prompt")
 }
 
 func (s turnSlots) PromptExpectRun(ctx context.Context, bot, text, crid, run string) (ports.PromptOut, error) {
-	if f := s.in().Prompts; f != nil {
+	if f := s.orchestrator(); f != nil {
 		return f.PromptExpectRun(ctx, bot, text, crid, run)
 	}
 	return ports.PromptOut{}, unwiredTurn("prompt")
 }
 
 func (s turnSlots) PromptFromAPIQueueIfBusy(ctx context.Context, bot, text, crid string, attachments []string, relay prompt.RelaySrc, sendNow bool, clearDraft *string) (ports.PromptOut, error) {
-	if f := s.in().Prompts; f != nil {
+	if f := s.orchestrator(); f != nil {
 		return f.PromptFromAPIQueueIfBusy(ctx, bot, text, crid, attachments, relay, sendNow, clearDraft)
 	}
 	return ports.PromptOut{}, unwiredTurn("prompt")
 }
 
 func (s turnSlots) Compact(ctx context.Context, bot string, run *string) (prompt.LoginOut, error) {
-	if f := s.in().Slash; f != nil {
+	if f := s.slash(); f != nil {
 		return f.Compact(ctx, bot, run)
 	}
 	return prompt.LoginOut{}, unwiredTurn("compact")
 }
 
 func (s turnSlots) PromptExpectRunLocked(ctx context.Context, g ports.BotLockGuard, bot, text, crid, run string) (ports.PromptOut, error) {
-	if f := s.in().Locked; f != nil {
+	if f := s.orchestrator(); f != nil {
 		return f.PromptExpectRunLocked(ctx, g, bot, text, crid, run)
 	}
 	return ports.PromptOut{}, unwiredTurn("locked prompt")
 }
 
 func (s turnSlots) CompactLocked(ctx context.Context, g ports.BotLockGuard, bot string, run *string) (prompt.LoginOut, error) {
-	if f := s.in().Locked; f != nil {
+	if f := s.slash(); f != nil {
 		return f.CompactLocked(ctx, g, bot, run)
 	}
 	return prompt.LoginOut{}, unwiredTurn("locked compact")
