@@ -99,11 +99,7 @@ func (c *paneClient) PaneSize(ctx context.Context, pane string) (uint32, bool, e
 }
 
 func (c *paneClient) Prompt(ctx context.Context, target, text string, timeout time.Duration) error {
-	p, ok := c.herdr().(AgentPrompter)
-	if !ok {
-		return unwired("herdr agent.prompt")
-	}
-	return p.AgentPrompt(ctx, c.fence, c.session, target, text, timeout)
+	return c.herdr().AgentPrompt(ctx, c.fence, c.session, target, text, timeout)
 }
 
 func (c *paneClient) agent(ctx context.Context, target string) (*ports.HerdrAgentInfo, error) {
@@ -206,10 +202,6 @@ func (c *paneClient) executionTarget(ctx context.Context, run db.Run) (string, e
 		return "", ports.NewLcConflict("pane_reused", map[string]any{"run_id": run.ID, "pane_id": target, "sent": false})
 	}
 	return target, nil
-}
-
-type AgentPrompter interface {
-	AgentPrompt(ctx context.Context, fence ports.HostFence, session ports.SessionID, target, text string, timeout time.Duration) error
 }
 
 func (w *Wiring) current(ctx context.Context, fence ports.HostFence) bool {

@@ -257,6 +257,10 @@ func (p *Port) AgentSendKeys(ctx context.Context, fence ports.HostFence, session
 	return do(p, ctx, fence, session, func(c *herdr.Client) error { return c.AgentSendKeys(target, keys) })
 }
 
+func (p *Port) AgentPrompt(ctx context.Context, fence ports.HostFence, session ports.SessionID, target, text string, timeout time.Duration) error {
+	return do(p, ctx, fence, session, func(c *herdr.Client) error { return c.AgentPrompt(target, text, timeout) })
+}
+
 func (p *Port) WorkspaceList(ctx context.Context, fence ports.HostFence, session ports.SessionID) ([]ports.HerdrWorkspaceInfo, error) {
 	return call(p, ctx, fence, session, func(c *herdr.Client) ([]ports.HerdrWorkspaceInfo, error) {
 		ws, err := c.WorkspaceList()
@@ -346,7 +350,7 @@ func paneInfo(p herdr.PaneInfo) ports.HerdrPaneInfo {
 }
 
 func paneRead(r herdr.PaneRead) ports.HerdrPaneRead {
-	return ports.HerdrPaneRead{Text: r.Text, PaneID: r.PaneID, Source: r.Source, Format: r.Format}
+	return ports.HerdrPaneRead{Text: r.Text, Revision: r.Revision, PaneID: r.PaneID, Source: r.Source, Format: r.Format}
 }
 
 func workspaceInfo(w herdr.WorkspaceInfo) ports.HerdrWorkspaceInfo {

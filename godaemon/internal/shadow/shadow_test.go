@@ -153,12 +153,13 @@ func TestReplayClockDeterministicAdvanceAndTimers(t *testing.T) {
 func TestReplayHerdrReadsWritesAndEvents(t *testing.T) {
 	reads := []shadow.HerdrRPCEntry{
 		{Method: "ping", OK: true, Result: json.RawMessage(`{"version":"0.9.99"}`)},
-		{Method: "pane.read", OK: true, Result: json.RawMessage(`{"text":"hello screen"}`)},
+		{Method: "pane.read", OK: true, Result: json.RawMessage(`{"text":"hello screen","revision":7}`)},
 		{Method: "pane.get", OK: false, Error: "pane gone"},
 	}
 	writes := []shadow.HerdrRPCEntry{
 		{Method: "workspace.create", IsWrite: true, OK: true, Result: json.RawMessage(`{"workspace_id":"ws1","pane_id":"p1","label":"main"}`)},
 		{Method: "pane.send_keys", IsWrite: true, OK: true, Result: json.RawMessage(`{"ok":true}`)},
+		{Method: "agent.prompt", IsWrite: true, OK: true, Result: json.RawMessage(`{"ok":true}`)},
 	}
 	h := shadow.NewReplayHerdr(reads, writes)
 	if h.PortMode() != ports.ModeReplay {
@@ -173,7 +174,7 @@ func TestReplayHerdrReadsWritesAndEvents(t *testing.T) {
 		t.Fatalf("unexpected pong: %+v err=%v", pong, err)
 	}
 	pr, err := h.PaneRead(ctx, fence, "s1", "p1", ports.PaneReadVisible, 50)
-	if err != nil || pr.Text != "hello screen" {
+	if err != nil || pr.Text != "hello screen" || pr.Revision != 7 {
 		t.Fatalf("unexpected pane read: %+v err=%v", pr, err)
 	}
 	if _, err := h.PaneGet(ctx, fence, "s1", "p1"); err == nil {
@@ -187,8 +188,11 @@ func TestReplayHerdrReadsWritesAndEvents(t *testing.T) {
 	if err := h.PaneSendKeys(ctx, fence, "s1", "p1", []string{"Enter"}); err != nil {
 		t.Fatalf("PaneSendKeys failed: %v", err)
 	}
+	if err := h.AgentPrompt(ctx, fence, "s1", "p1", "hello", time.Second); err != nil {
+		t.Fatalf("AgentPrompt failed: %v", err)
+	}
 	intents := h.Intents()
-	if len(intents) != 2 || intents[0].Method != "workspace.create" || intents[1].Method != "pane.send_keys" {
+	if len(intents) != 3 || intents[0].Method != "workspace.create" || intents[1].Method != "pane.send_keys" || intents[2].Method != "agent.prompt" {
 		t.Fatalf("unexpected intents: %+v", intents)
 	}
 

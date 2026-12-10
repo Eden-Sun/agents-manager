@@ -148,7 +148,7 @@ func wireReplies(method string, _ map[string]any) (any, *[2]string) {
 		return map[string]any{"layout": map[string]any{"panes": []any{map[string]any{"pane_id": "w1:p1", "rect": map[string]any{"width": 120, "height": 40}}}}}, nil
 	case "pane.process_info":
 		return map[string]any{"process_info": map[string]any{"shell_pid": 500, "foreground_processes": []any{map[string]any{"argv": []string{"codex", "--model", "sol"}, "argv0": "codex", "pid": 501}}}}, nil
-	case "pane.wait_for_output", "pane.send_text", "pane.send_keys", "pane.close", "pane.focus", "pane.rename", "agent.send_keys", "tab.rename", "tab.close":
+	case "pane.wait_for_output", "pane.send_text", "pane.send_keys", "pane.close", "pane.focus", "pane.rename", "agent.send_keys", "agent.prompt", "tab.rename", "tab.close":
 		return map[string]any{"ok": true}, nil
 	case "pane.split":
 		return map[string]any{"pane": paneWire()}, nil
@@ -210,7 +210,7 @@ func TestEveryPortMethodCallsTheHerdrMethodRustUses(t *testing.T) {
 	}
 	read, err := p.PaneRead(ctx, fence, s, "w1:p1", ports.PaneReadVisible, 50)
 	check("pane.read", err)
-	if read.Text != "screen" || read.PaneID != "w1:p1" {
+	if read.Text != "screen" || read.PaneID != "w1:p1" || read.Revision != 1 {
 		t.Fatalf("read = %+v", read)
 	}
 	_, err = p.PaneReadANSI(ctx, fence, s, "w1:p1", ports.PaneReadRecent, 50)
@@ -275,6 +275,13 @@ func TestEveryPortMethodCallsTheHerdrMethodRustUses(t *testing.T) {
 	_, err = p.AgentWaitReady(ctx, fence, s, "claude", "a", []string{"idle"}, 1000)
 	check("agent.wait", err)
 	check("agent.send_keys", p.AgentSendKeys(ctx, fence, s, "a", []string{"Escape"}))
+	check("agent.prompt", p.AgentPrompt(ctx, fence, s, "w1:p1", "hello", 10*time.Second))
+	f.mu.Lock()
+	sent := f.params[len(f.params)-1]
+	f.mu.Unlock()
+	if len(sent) != 2 || sent["target"] != "w1:p1" || sent["text"] != "hello" {
+		t.Fatalf("agent.prompt params = %v", sent)
+	}
 	ws, err := p.WorkspaceList(ctx, fence, s)
 	check("workspace.list", err)
 	if len(ws) != 1 || ws[0].ID != "w1" || ws[0].Label != "proj" {

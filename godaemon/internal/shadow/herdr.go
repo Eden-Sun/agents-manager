@@ -475,6 +475,11 @@ func (h *ReplayHerdr) AgentSendKeys(ctx context.Context, fence ports.HostFence, 
 	return err
 }
 
+func (h *ReplayHerdr) AgentPrompt(ctx context.Context, fence ports.HostFence, session ports.SessionID, target, text string, _ time.Duration) error {
+	_, _, err := h.recordWrite(ctx, fence, session, "agent.prompt", map[string]any{"target": target, "text": text})
+	return err
+}
+
 func (h *ReplayHerdr) WorkspaceList(ctx context.Context, _ ports.HostFence, _ ports.SessionID) ([]ports.HerdrWorkspaceInfo, error) {
 	entry, err := h.popRead(ctx, "workspace.list")
 	if err != nil {

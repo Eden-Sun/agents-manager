@@ -45,6 +45,7 @@ type HerdrAgentSession struct {
 
 type HerdrPaneRead struct {
 	Text     string `json:"text"`
+	Revision uint64 `json:"revision,omitempty"`
 	TailHash string `json:"tail_hash,omitempty"`
 	PaneID   string `json:"pane_id,omitempty"`
 	Source   string `json:"source,omitempty"`
@@ -152,6 +153,7 @@ type HerdrPort interface {
 	AgentWait(ctx context.Context, fence HostFence, session SessionID, target string, until []string, timeoutMS uint64) (HerdrAgentInfo, error)
 	AgentWaitReady(ctx context.Context, fence HostFence, session SessionID, kind, target string, until []string, timeoutMS uint64) (HerdrAgentInfo, error)
 	AgentSendKeys(ctx context.Context, fence HostFence, session SessionID, target string, keys []string) error
+	AgentPrompt(ctx context.Context, fence HostFence, session SessionID, target, text string, timeout time.Duration) error
 
 	WorkspaceList(ctx context.Context, fence HostFence, session SessionID) ([]HerdrWorkspaceInfo, error)
 	WorkspaceGet(ctx context.Context, fence HostFence, session SessionID, workspaceID string) (*HerdrWorkspaceInfo, error)

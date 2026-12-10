@@ -424,3 +424,24 @@ func TestBootVersionReadIsJoinedAndOnlyForCodex(t *testing.T) {
 		t.Fatal("a superseded host fence must not record anything")
 	}
 }
+
+func TestAgentPromptGoesThroughTheHerdrPort(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, "")
+	c, err := e.w.clientForRun(testCtx, e.run(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Prompt(testCtx, "pane", "hello", time.Second); err != nil {
+		t.Fatal(err)
+	}
+	var sent []portstest.RecordedHerdrCall
+	for _, call := range e.herdr.CallsSnapshot() {
+		if call.Method == "agent.prompt" {
+			sent = append(sent, call)
+		}
+	}
+	if len(sent) != 1 || sent[0].Target != "pane" || sent[0].Text != "hello" {
+		t.Fatalf("%+v", sent)
+	}
+}

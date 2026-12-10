@@ -54,3 +54,5 @@ daemon/src/lifecycle_tests/prompt.rs	daemon_turns_are_never_ingested_as_user_com
 daemon/src/lifecycle_tests/prompt.rs	a_user_prompt_to_the_management_bot_is_ingested_and_announced	TestAUserPromptToTheManagementBotIsIngestedAndAnnounced	done
 crates/am-base/src/ledger.rs	is_project_management_actor（deputy／expert manager／parent_child 頂層）	TestOnlyTheProjectManagementEntryIsIngested	新增
 crates/am-base/src/ledger.rs	SQL	TestSQLMatchesTheRustSource	逐字守門
+crates/am-base/src/herdr.rs	PaneRead.revision（pane.read 線上格式）	TestEveryPortMethodCallsTheHerdrMethodRustUses／TestReplayHerdrReadsWritesAndEvents	done：轉接層與影子回放都帶出 revision
+crates/am-lifecycle/src/lifecycle/delivery.rs	Ready::AgentPrompt → call_timeout("agent.prompt", {target,text}, 10s)	TestEveryPortMethodCallsTheHerdrMethodRustUses／TestAgentPromptGoesThroughTheHerdrPort	done：ports.HerdrPort.AgentPrompt，參數只有 target／text

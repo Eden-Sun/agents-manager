@@ -681,6 +681,16 @@ func (h *FakeHerdrPort) AgentSendKeys(ctx context.Context, fence ports.HostFence
 	return h.popErrLocked("agent.send_keys")
 }
 
+func (h *FakeHerdrPort) AgentPrompt(ctx context.Context, fence ports.HostFence, session ports.SessionID, target, text string, _ time.Duration) error {
+	if err := ctxErr(ctx); err != nil {
+		return err
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.recordLocked(RecordedHerdrCall{Method: "agent.prompt", Fence: fence, Session: session, Target: target, Text: text})
+	return h.popErrLocked("agent.prompt")
+}
+
 func (h *FakeHerdrPort) WorkspaceList(ctx context.Context, fence ports.HostFence, session ports.SessionID) ([]ports.HerdrWorkspaceInfo, error) {
 	if err := ctxErr(ctx); err != nil {
 		return nil, err
