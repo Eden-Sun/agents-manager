@@ -35,3 +35,21 @@ crates/am-base/src/codex_async_question.rs	a_title_must_match_in_full_not_as_a_s
 crates/am-base/src/codex_async_question.rs	an_expanded_panel_matches_questions_by_their_text	godaemon/internal/codexasync/parse_test.go	TestAnExpandedPanelMatchesQuestionsByTheirText	-
 daemon/src/runners/codex_async_question.rs	the_reason_names_the_question	godaemon/internal/codexasync/parse_test.go	TestTheReasonNamesTheQuestion	另補 0 題時只講題數
 -	-	godaemon/internal/codexasync/parse_test.go	TestEdgeParsingMatchesRust	Go 自補：Rust usize 解析接受前導 +、serde 整行解析拒絕尾端垃圾、as_u64 拒絕浮點
+daemon/src/runners/codex_async_question.rs	the_collapsed_prompt_without_a_rollout_still_says_there_is_a_question	godaemon/internal/codexasync/observe_test.go	TestTheCollapsedPromptWithoutARolloutStillSaysThereIsAQuestion	blocked_reason 改讀 Observer.Reason；pane.send_keys 斷言省略：Observer 無送鍵介面
+daemon/src/runners/codex_async_question.rs	only_blocked_codex_runs_are_observed	godaemon/internal/codexasync/observe_test.go	TestOnlyBlockedCodexRunsAreObserved	-
+-	-	godaemon/internal/codexasync/observe_test.go	TestTheRolloutNamesTheQuestionAndAnUnchangedReasonIsNotReEmitted	Go 自補：snapshot／observe_now／remote::observe 單飛的分支（Rust 無對應測試）
+-	-	godaemon/internal/codexasync/observe_test.go	TestWithoutALiveSessionTheTitleMustBeOnScreen	Go 自補：snapshot／observe_now／remote::observe 單飛的分支（Rust 無對應測試）
+-	-	godaemon/internal/codexasync/observe_test.go	TestARunThatChangedDuringTheReadIsLeftAlone	Go 自補：snapshot／observe_now／remote::observe 單飛的分支（Rust 無對應測試）
+-	-	godaemon/internal/codexasync/observe_test.go	TestARemoteRunIsObservedOffThePatrolOnceAtATimeAndRereadsTheScreen	Go 自補：snapshot／observe_now／remote::observe 單飛的分支（Rust 無對應測試）
+-	-	godaemon/internal/codexasync/observe_test.go	TestRetainAndForgetDropReasons	Go 自補：snapshot／observe_now／remote::observe 單飛的分支（Rust 無對應測試）
+-	-	godaemon/internal/codexasync/observe_test.go	TestObserverConstantsMatchRust	Go 自補：snapshot／observe_now／remote::observe 單飛的分支（Rust 無對應測試）
+daemon/src/runners/codex_async_question_remote.rs	macos_local_rollout_reader_bounds_the_tail_and_rejects_escape_paths	-	-	PENDING W8 #2526：本機 rollout 路徑查找與檔尾上限在 Rollouts.LocalTail 背後
+daemon/src/runners/codex_async_question_remote.rs	outer_deadline_and_caller_cancellation_leave_negative_cache_before_ssh_finishes	-	-	PENDING W8 #2526：遠端 rollout 讀取（SSH tail.py、20 秒快取、單飛、身分 CODEX_HOME）在 Rollouts.RemotePending 背後，codexasync 不持有 SSH
+daemon/src/runners/codex_async_question_remote.rs	a_run_started_without_an_identity_does_not_switch_to_the_new_configured_identity	-	-	PENDING W8 #2526：遠端 rollout 讀取（SSH tail.py、20 秒快取、單飛、身分 CODEX_HOME）在 Rollouts.RemotePending 背後，codexasync 不持有 SSH
+daemon/src/runners/codex_async_question_remote.rs	remote_home_uses_that_hosts_identity_then_bot_override	-	-	PENDING W8 #2526：遠端 rollout 讀取（SSH tail.py、20 秒快取、單飛、身分 CODEX_HOME）在 Rollouts.RemotePending 背後，codexasync 不持有 SSH
+daemon/src/runners/codex_async_question_remote.rs	the_delta_reads_whole_lines_from_the_offset_and_resumes_at_next	-	-	N/A codexasync：rollout_read 增量讀取屬 prompt_cache 的 context 讀數，不在三個事件輸入範圍
+daemon/src/runners/codex_async_question_remote.rs	a_shrunk_or_replaced_file_is_read_from_the_start	-	-	N/A codexasync：rollout_read 增量讀取屬 prompt_cache 的 context 讀數，不在三個事件輸入範圍
+daemon/src/runners/codex_async_question_remote.rs	a_delta_never_reads_more_than_the_cap_and_keeps_line_alignment	-	-	N/A codexasync：rollout_read 增量讀取屬 prompt_cache 的 context 讀數，不在三個事件輸入範圍
+daemon/src/runners/codex_async_question_remote.rs	a_bad_offset_or_a_bad_channel_is_none_not_a_guess	-	-	N/A codexasync：rollout_read 增量讀取屬 prompt_cache 的 context 讀數，不在三個事件輸入範圍
+daemon/src/runners/codex_async_question_remote.rs	a_first_context_read_transfers_at_most_the_context_cap	-	-	N/A codexasync：rollout_read 增量讀取屬 prompt_cache 的 context 讀數，不在三個事件輸入範圍
+daemon/src/runners/codex_async_question_remote.rs	the_legacy_tail_without_offset_is_unchanged	-	-	N/A codexasync：rollout_read 增量讀取屬 prompt_cache 的 context 讀數，不在三個事件輸入範圍
