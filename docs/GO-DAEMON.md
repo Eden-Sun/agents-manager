@@ -1950,3 +1950,11 @@ Rust `daemon/src/lifecycle_tests/hookrecv/` 共 80 條：已轉譯 62、近似 7
 - steer（`codex_steer.rs` → `Steerer`）：插隊不建新回合，那一句記成進行中回合的補充（`sent_via=supplement`），回 `send_now: "steered"`。打字前先在 `codex_steers` 記 `pending`，同一個 request id 重送以記憶體快取（上限 1024、滿了淘汰一筆）或 DB 帳為準、不再打第二次；字不同回 409；一個字都沒進 pane 就撤掉 pending 帳。claude 2.1.281 起走 `ClaudeSteerDelivery`（`queue.SendNow.SteerDelivery`），其餘走一般送出。補記訊息或綁附件失敗回 503（`sent:true`），重送只補記。實作可直接當 `OrchestratorDeps.Steer`。
 - 插隊送出（claude send-now）：`OrchestratorDeps.SendNow` 直接用 `queue.SendNow`、`Interrupt` 用 `stop.Service`（編譯期斷言）；打字、按鍵、送達證據由 delivery 的 `SendNowServices` 提供。欠著收尾的 owed_delivery 仍未移植：run 結束、停 bot、Esc 與 hook 補帳那幾條路徑隨 P3-2o 接線。
 - 接線待辦：`queue.Gates.AcceptResumeMenu`／`WithdrawUnlessResumed` 與 `delivery.ClaudeResumeMenu` 改接本套件；`NudgeServices.QueueNudge` 接本單第三段的 `QueueForNextTurn`（`daemon` lane）；`begin_external_turn` 移植時以 `LiveApplyWindows.Match` 壓掉 live apply 自己造成的外部回合（三條 daemon 測試延後到那時轉譯）。
+## 欠著的送達結果（owed_delivery，#2487，`internal/lifecycle/owed`）
+
+- `owed.Service`＝`owed_delivery.rs`：送達結果（`Delivered`／`DeliveredAt`）、收成 failed＋說明（`Closed`）、放回佇列（`PutBack`／`ReleaseClaim`）寫不進 DB 時記成欠著、排定時重試（1…120 秒共八次，取 bot 鎖），回錯讓呼叫端回 503 `delivery_state_uncommitted`；`SettleLocked` 只補寫記下的那一筆、從不重送。
+- 同一筆任何一次寫成就清掉舊帳；`delivered_at` 取帳上與這一次較早的那一刻。`Closed` 遇上別的路先收掉時不補說明、送達只在 `pending` 時改寫；放回佇列撞唯一名額（2067／1555）改收成 failed＋`SlotTakenNote`。`unknown` 寫成後呼叫 `LateProof.ArmAfterOwedWrite`。
+- 與 Rust 的差異：帳收在 `Service` 實例裡（Rust 是行程全域）；空 turn id 回 `ErrEmptyTurn`、不記帳；定時重試走 `Tasks`＋`Clock`（測試以假時鐘推進，Rust 測試建置直接略過）。
+- 介面：直接實作 `prompt.OwedDelivery`、`queue.Owed`（編譯期斷言），另有 `SettleOwedDeliveries`（hookproc）與 `RecordDelivery`（stop 的插隊送出補帳）。`Uncommitted`／`UncommittedAnswer`／`AsUnknown` 對應 Rust 同名函式。
+- 接線待辦：組裝端以同一個實例接 prompt、queue、hookproc 與 stop；`RetainBots` 接 bot 刪除。延後的 send-now 測試（run 結束、停 bot、Esc、hook 補帳）等 stop／hookrecv 串接。
+
