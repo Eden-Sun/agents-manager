@@ -40,20 +40,24 @@ type Abandoner interface {
 }
 
 type Runtime struct {
-	Store    *db.CoreStore
-	Stop     Stopper
-	Queued   QueuedSender
-	Withdraw Withdrawer
-	Abandon  Abandoner
-	Prompt   Prompter
-	Starting StartingPrompter
-	Drafts   DraftSubmitter
-	Typist   Typist
-	Draft    DraftReader
-	Inbox    HookInbox
-	Hooks    HookSink
-	Agents   AgentsReader
-	Recheck  Rechecker
+	Store     *db.CoreStore
+	Stop      Stopper
+	Queued    QueuedSender
+	Withdraw  Withdrawer
+	Abandon   Abandoner
+	Prompt    Prompter
+	Starting  StartingPrompter
+	Drafts    DraftSubmitter
+	Typist    Typist
+	Draft     DraftReader
+	Inbox     HookInbox
+	Hooks     HookSink
+	Agents    AgentsReader
+	Recheck   Rechecker
+	Policy    relay.Policy
+	Cluster   ClusterSource
+	Sessions  HostSessions
+	Reconcile HostReconciler
 
 	Emit       func(kind string, payload map[string]any)
 	Config     ConfigWriter
@@ -82,7 +86,8 @@ var ErrMissingDeps = errors.New("api/core: missing dependency")
 func Configure(rt Runtime) error {
 	if rt.Store == nil || rt.Stop == nil || rt.Queued == nil || rt.Withdraw == nil || rt.Abandon == nil ||
 		rt.Prompt == nil || rt.Starting == nil || rt.Drafts == nil || rt.Typist == nil || rt.Draft == nil ||
-		rt.Inbox == nil || rt.Hooks == nil || rt.Agents == nil || rt.Recheck == nil {
+		rt.Inbox == nil || rt.Hooks == nil || rt.Agents == nil || rt.Recheck == nil ||
+		rt.Policy == nil || rt.Cluster == nil || rt.Sessions == nil || rt.Reconcile == nil {
 		return ErrMissingDeps
 	}
 	runtime.Store(&rt)
