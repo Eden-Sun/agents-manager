@@ -395,6 +395,41 @@
       "unknown": []
     },
     {
+      "expected": "[judge]\nmodel = 'x'  # c\n\n[agents]\nmodel_mode = \"claude\"\n\n[updates]\nauto = [\n    \"a\",\n]\n",
+      "name": "append_table_after_table",
+      "next": "[judge]\nmodel = \"x\"\n\n[agents]\nmodel_mode = \"claude\"\n\n[updates]\nauto = [\n    \"a\",\n]\n",
+      "old": "[judge]\nmodel = 'x'  # c\n",
+      "unknown": []
+    },
+    {
+      "expected": "[judge]\nmodel = 'x'\n\n[agents]\nmodel_mode = \"claude\"\n",
+      "name": "append_table_after_table_no_trailing_newline",
+      "next": "[judge]\nmodel = \"x\"\n\n[agents]\nmodel_mode = \"claude\"\n",
+      "old": "[judge]\nmodel = 'x'",
+      "unknown": []
+    },
+    {
+      "expected": "[judge]\nmodel = 'x'\n\n[agents]\nmodel_mode = \"claude\"\n\n",
+      "name": "append_table_after_blank_tail",
+      "next": "[judge]\nmodel = \"x\"\n\n[agents]\nmodel_mode = \"claude\"\n",
+      "old": "[judge]\nmodel = 'x'\n\n",
+      "unknown": []
+    },
+    {
+      "expected": "[judge]\nmodel = 'x'\n\n[agents]\nmodel_mode = \"claude\"\n\n# tail\n",
+      "name": "append_table_before_trailing_comment",
+      "next": "[judge]\nmodel = \"x\"\n\n[agents]\nmodel_mode = \"claude\"\n",
+      "old": "[judge]\nmodel = 'x'\n\n# tail\n",
+      "unknown": []
+    },
+    {
+      "expected": "a = 1\n[agents]\nk = 1\n\n",
+      "name": "append_first_table_after_blank_root",
+      "next": "a = 1\n[agents]\nk = 1\n",
+      "old": "a = 1\n\n",
+      "unknown": []
+    },
+    {
       "expected": "a = 1\ns = \"x\\ny\\\"\"\n",
       "name": "string_escapes_new",
       "next": "a = 1\ns = \"x\\ny\\\"\"\n",
