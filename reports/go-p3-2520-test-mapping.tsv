@@ -1,0 +1,63 @@
+interface	method	rust_source	go_impl	go_test	status	note
+ports.CaptureParser	*	crates/am-base/src/capture/claude.rs PARSER	observewire/capture.go captureParser	TestCaptureParserCarriesTheRuntimeModeAndTheClaudeRules	wired	port 沒有 kind 參數；codex／agy／grok 的分派在消費端 poller.Screens／screen.ExtractReply，adapter 只把 claude.Parser 換成 RuntimeSet 的 mode
+ports.TranscriptAccess	LocalCodexRolloutPath	daemon/src/app_ports_p4.rs AppCodexRolloutAccess::local_rollout_path	observewire/transcripts.go	TestLocalCodexRolloutPathFindsTheSessionLogAndTheRemoteReadIsRefused	wired	
+ports.TranscriptAccess	RemoteCodexRolloutRead	daemon/src/runners/codex_async_question_remote.rs rollout_read	observewire/transcripts.go	TestLocalCodexRolloutPathFindsTheSessionLogAndTheRemoteReadIsRefused	gap	Go 未移植 codex_async_question_remote；回 PortUnavailable
+ports.TranscriptAccess	ReadSessionTranscript	(Rust 無對應)	observewire/transcripts.go	TestLocalCodexRolloutPathFindsTheSessionLogAndTheRemoteReadIsRefused	gap	Go port 多出的方法，無呼叫端；回 PortUnavailable
+transcriptread.Roots	Kind	daemon/src/app_ports_p5.rs AppTranscriptRoots	observewire/roots.go botRoots	TestRootsResolveBotEnvOverIdentityOverTheDefault	wired	
+transcriptread.Roots	IsLocal	daemon/src/app_ports_p5.rs AppTranscriptRoots	observewire/roots.go botRoots	TestRootsResolveBotEnvOverIdentityOverTheDefault	wired	
+transcriptread.Roots	ClaudeConfigDir	daemon/src/app_ports_p5.rs AppTranscriptRoots	observewire/roots.go botRoots	TestRootsResolveBotEnvOverIdentityOverTheDefault	wired	
+transcriptread.Roots	CodexHome	daemon/src/app_ports_p5.rs AppTranscriptRoots	observewire/roots.go botRoots	TestRootsResolveBotEnvOverIdentityOverTheDefault	wired	
+transcriptread.Roots	AgyHome	daemon/src/app_ports_p5.rs agy_home_of	observewire/roots.go	TestRootsResolveBotEnvOverIdentityOverTheDefault	partial	遠端主機要 hosts cached_home（hostauth.Manager 沒有只讀快取的入口）；未提供時拒絕
+observed.Client	Fence/Read/AgentStatus	daemon/src/state.rs herdr_for_run + HerdrClient	observewire/observed.go RunClient	TestRunClientReadsThroughTheHerdrPortWithTheRunsFenceAndSession	wired	ports.HerdrPaneRead 沒有 truncated 欄位，PaneRead.Truncated 恆為 false（task 100 地基）
+observed.Host	ClientFor	daemon/src/state.rs herdr_for_run／session_for_run	observewire/observed.go	TestRunClientReadsThroughTheHerdrPortWithTheRunsFenceAndSession	wired	
+observed.Host	RunIfCurrent	hosts.run_if_current	observewire/observed.go	TestObservedHostForwardsBlockedReasonsAndChildAlerts	wired	hostauth.Manager
+observed.Host	TargetEpoch	crates/am-base/src/hosts.rs HostFence::target_epoch	observewire/observed.go TargetEpoch	TestTargetEpochIsOnlyKnownForACurrentRemoteFence	wired	
+observed.Host	BotStatusChanged	App::emit_bot_status	observewire/observed.go	TestTheObservedTrackerSettlesAStaleRunThroughTheRealAdapters	wired	ports.EventSink
+observed.Host	ScheduleFlushQueued	TurnCommands::schedule_flush_queued	observewire/observed.go	TestTheObservedTrackerSettlesAStaleRunThroughTheRealAdapters	forward	W1B queue.Service
+observed.Host	KnownBackgroundJobs	background_jobs::known	observewire/observed.go	TestObservedHostForwardsBlockedReasonsAndChildAlerts	wired	lcaux.BackgroundCounts
+observed.Host	BlockedReasonSet/ForgetBlockedReason	crate::blocked_reason::of／forget	observewire/observed.go	TestObservedHostForwardsBlockedReasonsAndChildAlerts	forward	W8 runners/events BlockedReasons（Go 尚無實作型別）
+observed.Host	ForgetChildAlerts	crate::child_alerts::forget	observewire/observed.go	TestObservedHostForwardsBlockedReasonsAndChildAlerts	forward	lcaux.AlertState.Forget
+observed.Screen	IsScreenBusy/StillBusy/PaneAwaitsInput	lifecycle/poller.rs is_screen_busy、capture::claude::PARSER、pane_awaits_input	observewire/observed.go observedScreen	TestABusyClaudeFooterBlocksTheSettleThroughTheRealScreenRules	wired	
+observed.Screen	ComposerVisible/ComposerStatusRows/ActiveStatusRow	crates/am-base/src/capture/claude.rs composer_visible／composer_status_rows／active_status_row	capture/claude/composer.go	TestComposerVisibleOnlyForTheBottomBox,TestComposerStatusRowsSplitsTheZoneAboveAndTheFooterBelow,TestComposerStatusRowsRefusesAnUnframedOrForeignBox,TestActiveStatusRowNeedsALiveMarkerNearTheLeftEdge	wired	本單新移植三個函式
+transcript.Host	MessageAdded/TurnUpdated	lifecycle::emit_turn、publish_prompt_message	observewire/transcript.go	TestTranscriptHostEmitsTheStoredMessageAndTheTurn	forward	W1A messages.Service
+transcript.Host	ConsumeResume	crates/am-lifecycle/src/hookrecv.rs consume_resume_session	observewire/transcript.go	TestConsumeResumeVerifiesOrReportsTheLostContext	wired	ContextLost／RetireContextLost→start.Service；flush→queue；poke→prompt.Nudger
+transcript.Host	SiteFor	lifecycle/grok_transcript.rs／agy_session.rs Site::of	observewire/transcript.go	TestTranscriptHostResolvesSitesHomesAndRoots	wired	遠端未連線的判斷交給 HostExec 失敗（hostauth 沒有 connected 狀態）
+transcript.Host	GrokHome	daemon/src/app_ports_p4obs.rs grok_home_for	observewire/transcript.go	TestTranscriptHostResolvesSitesHomesAndRoots	wired	
+transcript.Host	AgyHome	lifecycle/agy_session.rs Site::of	observewire/transcript.go	TestTranscriptHostResolvesSitesHomesAndRoots	wired	
+transcript.Host	ClaudeRoots	daemon/src/runners/claude_child_log.rs config_roots	observewire/transcript.go	TestTranscriptHostResolvesSitesHomesAndRoots	wired	
+transcript.Host	HerdrSession	daemon/src/runners/claude_child_log.rs herdr_session	observewire/transcript.go	TestHerdrSessionComesFromTheClaudeAgentBoundToThePane	wired	
+transcript.Host	PanePIDs	daemon/src/app_ports_p4obs.rs pids_in_pane	observewire/transcript.go	TestPanePIDsComeFromTheProcessDump	wired	ports.PaneProbe + memproc.PidsInPane
+transcript.Host	EchoTexts	lifecycle/poller.rs turn_echo_texts	observewire/transcript.go	TestTranscriptHostEmitsTheStoredMessageAndTheTurn	ported	直接呼叫 poller.TurnEchoTexts（#2539，main）
+transcript.Host	RecordRuntime	lifecycle/claude_child_log.rs record_runtime	observewire/transcript.go	TestRecordRuntimeWritesTheModelTheTranscriptShows	partial	child bot 需 child_runtime::follow（Go 未移植）：未跟上就不寫，與 Rust follow 失敗同路徑
+transcript.Host	RecordStatus	lifecycle/agy_session.rs record_status	observewire/transcript.go	TestRecordStatusEstimatesTheAgyContextFromTheTranscript,TestLastAssistantAtIsTheNewestAssistantRowWithATimestamp	partial	視窗大小要 [agy] context_window_tokens（ConfigReader 沒有）：暫用 Rust 預設 1048576
+hookproc.Host	LocalTranscriptAllowed/TranscriptAllowed	daemon/src/app_ports_p5.rs transcript_allowed／local_transcript_allowed	observewire/hook.go	TestTranscriptAllowedOnlyUnderTheBotsOwnRoots	wired	
+hookproc.Host	LastWarmCompactAt	keepwarm	observewire/hook.go	TestHookHostReachesTheSinkTheQuotaStoreAndTheHostGate	forward	keepwarm.Service
+hookproc.Host	EmitMessageAdded/EmitTurn	TurnCommands::emit_message_added／emit_turn	observewire/hook.go	TestHookHostReachesTheSinkTheQuotaStoreAndTheHostGate	forward	W1A messages.Service
+hookproc.Host	ScheduleFlushQueued	TurnCommands::schedule_flush_queued	observewire/hook.go	TestHookHostReachesTheSinkTheQuotaStoreAndTheHostGate	forward	W1B queue.Service
+hookproc.Host	EmitBotStatus/Emit	capabilities::BotStatusEmit／Emit	observewire/hook.go	TestHookHostReachesTheSinkTheQuotaStoreAndTheHostGate	wired	ports.EventSink；payload 用 serdejson 排序輸出
+hookproc.Host	ObservePermissionNotification	lifecycle/poller.rs observe_claude_permission_notification	observewire/hook.go	TestUnportedPathsRefuseInsteadOfReportingSuccess	gap	Go 未移植
+hookproc.Host	AfterTurnEnd	daemon/src/runners/ask_answers.rs after_turn_end	observewire/hook.go	TestUnportedPathsRefuseInsteadOfReportingSuccess	gap	Go 未移植（task 50，歸 runners）
+hookproc.Host	CheckClaimCollision	judge::collision::check_claim	observewire/hook.go	TestHookHostReachesTheSinkTheQuotaStoreAndTheHostGate	forward	W1A judge.Service.CheckClaim（要 cfg＋CollisionDeps）
+hookproc.Host	AdmittedHostFence	ProviderPort::admitted_host_fence	observewire/hook.go	TestHookHostReachesTheSinkTheQuotaStoreAndTheHostGate	wired	hostauth.Manager.Fence
+hookproc.Host	TargetEpoch	HostFence::target_epoch	observewire/hook.go	TestHookHostReachesTheSinkTheQuotaStoreAndTheHostGate	wired	
+hookproc.Host	MarkClaudeLimitHit/MarkAgyLimitHit	crate::turn_error::mark_claude_limit_hit／mark_agy_limit_hit	observewire/hook.go	TestUnportedPathsRefuseInsteadOfReportingSuccess	gap	Go 未移植 turn_error
+hookproc.Host	SettleOwedDeliveries	TurnCommands::settle_owed_deliveries	observewire/hook.go	TestHookHostReachesTheSinkTheQuotaStoreAndTheHostGate	forward	W1B owed（go/2487c）
+hookproc.Host	ContextLost/RetireContextLost	TurnCommands::context_lost／retire_context_lost	observewire/hook.go	TestHookHostReachesTheSinkTheQuotaStoreAndTheHostGate	forward	W1A start.Service
+hookproc.Host	PokeResumeNudge	TurnCommands::poke_resume_nudge	observewire/hook.go	TestHookHostReachesTheSinkTheQuotaStoreAndTheHostGate	forward	W1B prompt.Nudger.Poke
+hookproc.Host	AfterAPIStopFailure	lifecycle::api_error_nudge::after_stop_failure	observewire/hook.go	TestUnportedPathsRefuseInsteadOfReportingSuccess	gap	Go 未移植
+hookproc.Host	ScheduleDeferredPass	ReconcileCommands::schedule_deferred_pass	observewire/hook.go	TestHookHostReachesTheSinkTheQuotaStoreAndTheHostGate	forward	W2 reconcile.Runner
+hookproc.Host	AdoptStatuslineModel	claude_live／agy_live adopt_statusline_model	observewire/hook.go	TestUnportedPathsRefuseInsteadOfReportingSuccess	gap	Go 未移植
+hookproc.Host	HostTools	tools::ToolsTable	observewire/hook.go		forward	W6 tools.Cache（沒有匯出整張表的方法）
+hookproc.Host	IdentityForRun	runners::quota identity_for_run	observewire/hook.go	TestHookHostReachesTheSinkTheQuotaStoreAndTheHostGate	wired	runners/quota.IdentityForRun
+hookproc.Host	QuotaBaseForHost	quota::quota_base_for_host	observewire/hook.go	TestHookHostReachesTheSinkTheQuotaStoreAndTheHostGate	wired	quota.QuotaBaseForHost
+hookproc.Host	SetQuota	quota::set	observewire/hook.go	TestSetQuotaLandsInTheQuotaStore	wired	quota.Store.Set
+hookproc.Host	AgyContextWindow	cfg.agy.context_window_tokens	observewire/hook.go	TestUnportedPathsRefuseInsteadOfReportingSuccess	gap	ConfigReader 沒有 [agy]；回 Rust 預設 1048576
+hookproc.Host	RunIfCurrent	hosts.run_if_current	observewire/hook.go	TestObservedHostForwardsBlockedReasonsAndChildAlerts	wired	hostauth.Manager
+hookproc.Host	ArmProgress	TurnCommands::arm_progress	observewire/hook.go	TestHookHostReachesTheSinkTheQuotaStoreAndTheHostGate	forward	W1A poller.Service
+hookproc.Host	BackgroundStop	daemon/src/runners/background_hook.rs on_stop	observewire/hook.go	TestUnportedPathsRefuseInsteadOfReportingSuccess	gap	Go 未移植（hook snapshot＋refine_services）
+hookproc.Host	ScheduleCodexNoticeCapture	TurnCommands::schedule_codex_notice_capture	observewire/hook.go	TestHookHostReachesTheSinkTheQuotaStoreAndTheHostGate	forward	W8 runners/events CodexNoticeCapture
+hookproc.Host	ClearLimitHitOlderThan	runners::quota::clear_limit_hit_for_bot_if_older_than	observewire/hook.go	TestHookHostReachesTheSinkTheQuotaStoreAndTheHostGate	forward	W2 runners/quota.ClearLimitHitForBotIfOlderThan（ClearDeps）
+hookproc.Host	LocalCodexHome	daemon/src/runners/hookrecv.rs local_codex_home	observewire/hook.go	TestHookHostReachesTheSinkTheQuotaStoreAndTheHostGate	wired	
+cmd wire	wireLifecycleObserve	plan §2.1／§2.2	cmd/agents-managerd-go/wire_lifecycle_observe.go	TestObserveWiringOwnsTheCaptureParserAndItsTrackers,TestObserveWiringBuildsOneTrackerSetPerCore	partial	已接 rt.CaptureParser、rt.Transcripts 與 compacting／sessionpaused／agy Compactions／observed.Screen／Unported；c.events.in 的輸入等 W8 #2526、hook-spool-scanner 等 W1D #2529
+cmd wire	obsHooks.runtime	plan §3 W1C	cmd/agents-managerd-go/wire_lifecycle_observe.go	TestObserveRuntimeRefusesUntilEveryHardDependencyIsAssigned,TestObserveRuntimeIsBuiltOnceWithNoNilDependency	partial	唯一的 hookproc.Processor／observed.Tracker／transcript.Env；必要依賴缺任一即拒收。#2540 七項仍回 Unported，真 core 回放守門等 #2504 樣本與前面的單進 main
+cmd wire	obsHooks.resolve／Missing	plan §3 W1C	cmd/agents-managerd-go/wire_lifecycle_observe_peers.go	TestObserveMissingListsEveryStandInWithItsOwner,TestEveryObservePeerHasAnOwnerNote	partial	協作者只經 c.lcObs.peers 指派；未指派走保守替身並列入 Missing()

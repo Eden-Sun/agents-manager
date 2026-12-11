@@ -41,20 +41,24 @@ func AnsiUnsupported(err error) bool {
 	return errors.As(err, &herrv) && strings.Contains(strings.ToLower(herrv.Message), "format")
 }
 
-func ReadStyled(c *herdr.Client, pane, source string, lines uint32) (string, error) {
+func ReadStyledSnapshot(c *herdr.Client, pane, source string, lines uint32) (herdr.PaneRead, error) {
 	r, err := c.PaneReadANSI(pane, source, lines)
 	if err == nil {
 		if r.Format != "ansi" && shouldWarnPlainForANSI(pane) {
 			slog.Warn("asked herdr for a styled read and got plain text; placeholders will read as busy", "pane", pane, "format", r.Format)
 		}
-		return r.Text, nil
+		return r, nil
 	}
 	if !AnsiUnsupported(err) {
-		return "", err
+		return herdr.PaneRead{}, err
 	}
 	if shouldWarnPlainForANSI(pane) {
 		slog.Warn("herdr has no styled pane.read; using the plain read", "pane", pane, "error", err)
 	}
-	plain, err := c.PaneRead(pane, source, lines)
-	return plain.Text, err
+	return c.PaneRead(pane, source, lines)
+}
+
+func ReadStyled(c *herdr.Client, pane, source string, lines uint32) (string, error) {
+	r, err := ReadStyledSnapshot(c, pane, source, lines)
+	return r.Text, err
 }

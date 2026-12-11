@@ -79,7 +79,7 @@ func TestFreshVisibleIsUnknownWhenThePaneIsMissingOrTheReadFails(t *testing.T) {
 }
 
 type readCall struct {
-	host          ports.HostID
+	fence         ports.HostFence
 	session, pane string
 	source        ports.PaneReadSource
 	lines         uint32
@@ -91,7 +91,7 @@ type sessionHerdr struct {
 }
 
 func (h *sessionHerdr) PaneRead(_ context.Context, fence ports.HostFence, session ports.SessionID, pane string, src ports.PaneReadSource, lines uint32) (ports.HerdrPaneRead, error) {
-	h.calls = append(h.calls, readCall{fence.HostID, session, pane, src, lines})
+	h.calls = append(h.calls, readCall{fence, session, pane, src, lines})
 	return ports.HerdrPaneRead{Text: "screen of " + session}, nil
 }
 
@@ -102,7 +102,7 @@ func TestTwoRunsOnTheSamePaneNameReadThroughTheirOwnSessions(t *testing.T) {
 		if r.HerdrSession == nil {
 			return Pane{}, false
 		}
-		return Pane{Fence: ports.HostFence{HostID: "h-" + r.ID}, Session: *r.HerdrSession}, true
+		return Pane{Fence: fenceOf(r.ID), Session: *r.HerdrSession}, true
 	}}
 	pane, a, b := "w1:p1", "sA", "sB"
 	for _, r := range []db.Run{{ID: "cur", PaneID: &pane, HerdrSession: &a}, {ID: "old", PaneID: &pane, HerdrSession: &b}} {
@@ -110,11 +110,15 @@ func TestTwoRunsOnTheSamePaneNameReadThroughTheirOwnSessions(t *testing.T) {
 			t.Fatalf("%s 讀自己的 session：%q", r.ID, txt)
 		}
 	}
-	want := []readCall{{"h-cur", "sA", "w1:p1", ports.PaneReadVisible, 80}, {"h-old", "sB", "w1:p1", ports.PaneReadVisible, 80}}
+	want := []readCall{{fenceOf("cur"), "sA", "w1:p1", ports.PaneReadVisible, 80}, {fenceOf("old"), "sB", "w1:p1", ports.PaneReadVisible, 80}}
 	if len(h.calls) != 2 || h.calls[0] != want[0] || h.calls[1] != want[1] {
 		t.Fatalf("依 run 的 fence、session、pane 讀 visible 80 行：%+v", h.calls)
 	}
 	if _, ok := st.FreshVisible(ctx, db.Run{ID: "nopane", HerdrSession: &a}); ok || len(h.calls) != 2 {
 		t.Fatal("沒有 pane 的 run 不讀")
 	}
+}
+
+func fenceOf(runID string) ports.HostFence {
+	return ports.HostFence{HostID: "h-" + runID, Generation: 7, Ticket: 42}
 }
