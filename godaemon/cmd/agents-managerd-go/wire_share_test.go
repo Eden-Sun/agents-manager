@@ -158,10 +158,14 @@ func TestShareAndPreviewLoopsNeverBlockStartupAndJoinOnShutdown(t *testing.T) {
 	if !slices.Equal(names, want) {
 		t.Fatalf("W5 loops = %v", names)
 	}
+	var w5Steps []string
 	for _, s := range c.recover {
-		if strings.Contains(s.name, "keep") || strings.Contains(s.name, "outbox") {
-			t.Fatalf("the outbox keeper must be a loop, never a startup step: %q", s.name)
+		if strings.HasPrefix(s.name, "share") || strings.HasPrefix(s.name, "preview") || strings.Contains(s.name, "outbox") {
+			w5Steps = append(w5Steps, s.name)
 		}
+	}
+	if !slices.Equal(w5Steps, []string{"preview reconcile_all"}) {
+		t.Fatalf("the outbox keeper must be a loop, never a startup step; W5 startup steps = %q", w5Steps)
 	}
 	block := make(chan struct{})
 	c.share.keep.Kick = func(string) { <-block }
