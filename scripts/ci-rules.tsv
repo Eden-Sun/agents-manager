@@ -139,6 +139,7 @@ crates/am-lifecycle/src/hookrecv/*|daemon,go|@rust|@default
 crates/am-lifecycle/src/handoff.rs|daemon,go|@rust|@default
 crates/am-base/src/kill_guard.rs|daemon,go|@rust|@default
 crates/am-base/src/cache_clock.rs|daemon,go|@rust|@default
+crates/am-base/src/kids_cache.rs|daemon,go|@rust|@default
 crates/am-base/src/supervisor_inbox.rs|daemon,go|@rust|@default
 crates/am-base/src/release_triage/rules.toml|daemon,go|@rust|@default
 crates/am-lifecycle/src/lifecycle/relay_grant.rs|daemon,go|@rust|@default
