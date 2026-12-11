@@ -9,7 +9,7 @@ daemon/src/lifecycle_tests/slash.rs	compact_with_a_stale_expected_run_types_noth
 daemon/src/lifecycle_tests/slash.rs	synthetic_codex_compact_records_the_sent_command_before_fallback／claude_api_compact_verifies_idle_and_active_run／agy_compact_refuses_non_empty_composer_and_sends_when_empty	-	lifecycle 行為已在 internal/lifecycle/prompt/slash_test.go；route 層不重驗
 crates/am-lifecycle/src/lifecycle/suggestion_list_tests.rs	（全部）	-	收下建議的判讀在 internal/lifecycle/prompt/suggestion_test.go、suggestionlist_test.go；route 層只驗參數與權限
 -	-	TestKeepWarmSkipLeavesBodiesRustWouldRejectToRust	go_only：缺 skip、型別不符、null、非物件、截斷、無 Content-Type 一律轉 Rust（axum Json 拒絕文字由 Rust 產生）
--	-	TestCompactAndKeepWarmAreForTheUserAndAGMOnly	go_only：user_or_agm（policy_table）對 compact 與 keep-warm/skip
+-	-	TestCompactAndKeepWarmAreForTheUserAndAGMOnly	go_only：user_or_agm（policy_table 的 compact、keep-warm/skip 兩列，對照 api.rs BotRoutePolicy::UserOrAgm）：一般 bot 對自己呼叫也回 403 {"error":"forbidden","reason":"user_only"} 且不呼叫依賴，打別顆 bot 同樣 403，AGM 200
 -	-	TestAcceptSuggestionPassesTheSentenceRunAndRequestID	go_only：client_request_id 去空白、缺／空白／null 時換新 ULID、expect_run_id null 為 None
 -	-	TestAcceptSuggestionRefusesABadRequestIDBeforeTouchingThePane	go_only：request_id::validate 的 400 訊息逐字、200 字上限；驗證先於依賴檢查（未接線也回 400）
 -	-	TestTheSlashRoutesAnswerNotWiredUntilAssembled	go_only：四條路由未接依賴回 503 not_wired（Retry-After 10）
