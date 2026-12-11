@@ -169,9 +169,19 @@ fn inner(args: HookArgs) {
         return;
     }
 
+    if args.provider == "muse"
+        && (crate::muse_hook::is_background_thread(std::env::var("MUSE_THREAD_ID").ok().as_deref(), std::env::var("MUSE_SESSION_ID").ok().as_deref())
+            || crate::muse_hook::is_oversized_llm_call(&text, truncated))
+    {
+        return;
+    }
     let mut payload = parse_payload(&text);
     if args.provider == "agy" {
         enrich_agy_payload(&mut payload, &args.event);
+    }
+    if args.provider == "muse" {
+        let dir = crate::muse_hook::data_dir(std::env::var("XDG_DATA_HOME").ok().as_deref(), crate::home::dir().as_deref());
+        crate::muse_hook::enrich(&mut payload, dir.as_deref());
     }
     let run_id = std::env::var("AM_RUN_ID").ok();
     let body = hook_body(&args.bot, &args.provider, payload, &now_rfc3339(), truncated, run_id.as_deref());

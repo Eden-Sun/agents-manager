@@ -626,6 +626,14 @@ pub fn classify(provider: &str, p: &Value) -> HookKind {
                 other => HookKind::Ignore(format!("agy event `{other}`")),
             }
         }
+        "muse" => {
+            let mut q = p.clone();
+            crate::muse_hook::normalize(&mut q);
+            match q.get("hook_event_name").and_then(Value::as_str).unwrap_or("") {
+                "SessionStart" | "Stop" | "StopFailure" | "Interrupt" => classify("claude", &q),
+                other => HookKind::Ignore(other.to_string()),
+            }
+        }
         other => HookKind::Ignore(format!("unknown provider {other}")),
     }
 }
@@ -633,6 +641,10 @@ pub fn classify(provider: &str, p: &Value) -> HookKind {
 #[cfg(all(test, not(feature = "test-hooks")))]
 #[path = "hookrecv_tests/classify_tests.rs"]
 mod classify_tests;
+
+#[cfg(all(test, not(feature = "test-hooks")))]
+#[path = "hookrecv_tests/muse_tests.rs"]
+mod muse_tests;
 
 /// SPEC §6.7, executed under the per-bot lock.
 #[allow(dead_code)]
@@ -1579,7 +1591,7 @@ async fn submit_predates_turn(
         return Ok(true);
     }
     Ok(sqlx::query_scalar(
-        "SELECT EXISTS(SELECT 1 FROM hook_events e WHERE e.bot_id=? AND e.provider='claude'
+        "SELECT EXISTS(SELECT 1 FROM hook_events e WHERE e.bot_id=? AND e.provider IN ('claude','muse')
             AND julianday(e.received_at)>julianday(?)
             AND json_extract(e.body_json,'$.run_id')=?
             AND json_extract(e.body_json,'$.payload.hook_event_name') IN ('UserPromptSubmit','Stop','StopFailure')
@@ -1881,7 +1893,7 @@ async fn process_locked_for_with_outcome<H: HookHost>(
 
     match kind {
         HookKind::Ignore(why) => {
-            if provider == "claude" && why == "UserPromptSubmit" && admitted.is_some() {
+            if matches!(provider.as_str(), "claude" | "muse") && why == "UserPromptSubmit" && admitted.is_some() {
                 if let (Some(run), Some(fence)) = (&run, &admitted_fence) {
                     Box::pin(async {
                         let submitted = fence.run_current(Box::pin(open_terminal_submit(app, run, &conv, body, event_id)))
@@ -1900,7 +1912,7 @@ async fn process_locked_for_with_outcome<H: HookHost>(
                     }).await?;
                 }
             }
-            if provider == "claude" && why == "UserPromptSubmit" {
+            if matches!(provider.as_str(), "claude" | "muse") && why == "UserPromptSubmit" {
                 if let (Some(r), Some(prompt)) = (&run, body.payload.get("prompt_id").and_then(Value::as_str).map(str::trim).filter(|p| !p.is_empty())) {
                     if let Some(t) = db::in_flight_turn(app.db(), &r.id).await? {
                         lifecycle::remember_prompt(&bot.id, &r.id, &t.id, prompt);

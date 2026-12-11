@@ -2,6 +2,7 @@
 # 子 agent 的 pane（帶 AM_CHILD_OF）繼承的是母 bot 的身份：不送、也不 spool（#1004 本機、#1031 遠端）。
 [ -z "${AM_CHILD_OF:-}" ] || exit 0
 PROVIDER="$1"; BOT="$2"; TOKEN="$3"; shift 3
+[ "$PROVIDER" != "muse" ] || [ -z "${MUSE_THREAD_ID:-}" ] || [ -z "${MUSE_SESSION_ID:-}" ] || [ "$MUSE_THREAD_ID" = "$MUSE_SESSION_ID" ] || exit 0
 LIMIT=1048576
 DIR="$HOME/__AM_REMOTE_ROOT__/bots/$BOT"
 # spool 裡是完整的 hook payload（prompt、工具輸入、回覆）：目錄 0700、檔案 0600，不交給那台機器的
@@ -419,7 +420,7 @@ try:
     if not isinstance(p,dict):
         raise SystemExit
     provider=sys.argv[1]
-    if provider=="claude":
+    if provider in ("claude","muse"):
         event=p.get("hook_event_name")
         if event=="SessionStart":
             print("session")

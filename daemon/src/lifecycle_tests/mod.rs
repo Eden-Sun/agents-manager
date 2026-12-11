@@ -58,6 +58,7 @@ mod actor_runtime_eval_prototype;
 mod herdr_review_tests;
 mod live_apply_debt;
 mod messages;
+mod muse_args;
 mod pane_typed_memo_tests;
 mod purge_dirs_tests;
 mod restart_hold;

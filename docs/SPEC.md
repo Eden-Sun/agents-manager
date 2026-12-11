@@ -587,6 +587,12 @@ daemon 本來把它釘成 `claude-md`、再由 `bots.instruction_files` 逐顆�
 
 **grok**：沒有每次啟動的注入旗標，改用全域 hooks 檔 + env 分派，見 §12.2。
 
+**muse**（Meta Muse Code，#2561，實測見 `reports/muse-cli-probe.md` §3）：每次啟動帶 `-c 'hooks=<JSON>'`（`muse_hook::hook_args`），只影響這次執行、不改使用者的 `~/.config/muse/settings.json`。格式與 Claude Code 相同（`{事件: [{hooks: [{type:"command", command, timeout:5}]}]}`）；本機指令是 `agents-managerd hook muse --bot … --port … --data-dir …`，遠端是 `hook.sh muse <bot> -`。
+- 訂閱 `SessionStart`、`UserPromptSubmit`、`Stop`、`StopFailure`、`Notification`、`Interrupt`（muse 要求 `async: true`）、`SessionEnd`；本機另訂 `PostLLMCall`。工具、子 agent、`PreLLMCall` 等事件不訂閱。
+- payload 欄位與 claude 同名，只有回合 id 叫 `turn_id`：進收件匣前（`hook_inbox::accept`，HTTP／spool／遠端都經過）補 `prompt_id`＝`turn_id`，`PostLLMCall` 只留 `model`、`usage`。分類沿用 claude：`SessionStart`→綁 `native_session_id`、主線 `Stop`→收回合並以 `last_assistant_message` 為回覆、`StopFailure`→失敗收尾、`Interrupt`→中斷在飛回合（以 `prompt_id` 認回合）、`UserPromptSubmit`→終端送出開外部回合（與 claude 同一條）；`Notification`（`question_prompt`）、`SessionEnd`、`PostLLMCall` 只進收件匣。等待回答的 `blocked` 由 herdr 判讀（實測正確）。
+- 背景 agent（reminder 等）的事件與主線同一個 `session_id`，但 hook 行程的 `MUSE_THREAD_ID` 不等於 `MUSE_SESSION_ID`：本機 `hook_cmd` 與遠端 `hook.sh` 都直接丟掉、不送。超過 stdin 上限被截斷的 `PostLLMCall` 整則丟掉。
+- `transcript_path` 一律是 null，daemon 不讀 claude 格式的 transcript。本機 `Stop` 由 hook 子行程讀 `${XDG_DATA_HOME:-~/.local/share}/muse/sessions/YYYY/MM/DD/<session>/session.jsonl` 尾端，找 `run_id`＝`turn_id` 的 `run.started` 記錄，把 prompt 放進 `agm_user_text`（與遠端 claude `hook.sh` 帶的同一個鍵）。shortcut：遠端 muse 的 `Stop` 不帶使用者原文（`hook.sh` 不讀 session log），回覆照收；要補時在 `hook.sh` 加同樣的讀取。
+
 hook 身份是 **per-bot**（`bot_id` + `bots.hook_token`），daemon 解析該 bot 目前的 active Run：對帳收養會產生新 `run_id`，但存活的 agent 仍持有啟動時的參數。
 hook body 另外帶 `run_id`＝這個 CLI 行程 pane env 的 `AM_RUN_ID`（本機 `hook_cmd`、遠端 `hook.sh` 都帶；沒有就不帶／空字串），
 **只給世代圍籬用**（下面），不拿來找 run。
@@ -983,10 +989,10 @@ Jev 不負責回合收尾、額度記帳或競態判斷；這些依 run、turn�
 - **D1 私有 receipt schema（#1944）**：schema 70／`b87dfcf444f07cd0` 只有 additive `api_bot_join_receipts` 與 pending 索引。D2a 已接上真 join 後的私有 writer，但 production dependencies 仍為 None，因此目前正式入口不會寫 receipt。Payload Debug 遮蔽正文；receipt 隨私有 session retention 或 owner 刪除 cascade 刪除，沒有反向刪除既有表或成本 ledger。舊 binary 的版本 fence 拒絕 schema 70；回退須使用升版前完整 DB 備份，不得只降 user_version。D3 startup recovery 還沒接，不可啟用。
 
 
-### 4.4 hook 子命令（`agents-managerd hook claude|codex|grok|agy`）最低契約
+### 4.4 hook 子命令（`agents-managerd hook claude|codex|grok|agy|muse`）最低契約
 
 1. wall-clock ≤ 3 秒；**永遠 exit 0、stdout 空**——唯一的例外是 §4.4c 的 PreToolUse 守門「要擋」時印的那一行決策 JSON。
-2. stdin（claude、grok、agy、codex Stop）上限 1 MiB，超過截斷標 `truncated`；codex legacy notify 相容接收 argv 最後一個。
+2. stdin（claude、grok、agy、muse、codex Stop）上限 1 MiB，超過截斷標 `truncated`；codex legacy notify 相容接收 argv 最後一個。
 3. POST `http://127.0.0.1:<port>/hook/<provider>`（寫死 IPv4 loopback、`NO_PROXY=127.0.0.1`、連線逾時 300 ms、總逾時 2 秒），header `X-AM-Bot-Token`，
    body `{bot_id, provider, payload, received_at, run_id?}`（`run_id`＝行程 env 的 `AM_RUN_ID`，只給 §4.1 的世代圍籬用）。
 4. 失敗（連不上、逾時，或非 2xx，含 daemon 寫不進收件匣時的 503；409 `provider_mismatch` 與 410 `bot deleted` 是永久拒絕，不 spool）→ `O_APPEND` 追加一行到
@@ -4605,7 +4611,7 @@ statusLine 只在狀態改變時送，值是 0／false 的欄位會省略。
 
 ## 12b. muse 支援（Meta Muse Code，#2561）
 
-第一階段只有 kind 管線：`muse` 在 `config::KINDS` 裡，可建立／`agm hire --kind muse`，啟動走 herdr `agent.start` 的 `kind: "muse"`。
+第一階段是 kind 管線與 hook：`muse` 在 `config::KINDS` 裡，可建立／`agm hire --kind muse`，啟動走 herdr `agent.start` 的 `kind: "muse"`。
 
 - **啟動參數**：一律帶 `--disable-sandbox --contributor-mode on`（這台的 bubblewrap sandbox 起不來；使用者 2026-12-11 裁示 muse 用貢獻者模式，明寫不靠預設）；`auto_approve` 開著再加 `--trust-workspace --approval-mode never`。不用 `--yolo`（它另外開 async questions）。有設定就帶 `--model <id>`、`--reasoning-effort <e>`（`minimal`～`max`）。有 session id 時 `resume <id>`（子命令，排最前面）。pane env 帶 `MUSE_NO_AUTO_UPDATE=1`。
 - **persona 與 AG Man 規則**：muse 1.4.28 沒有系統提示旗標。完整 persona 寫進 bot 目錄的 `persona.md`（同 claude），pane env 的 `TBH_EVAL_APPEND_SYSTEM_PROMPT_FILE` 指向它，muse 把內容接在系統提示後面（exec 與 TUI 實測）。寫不進去就拒絕啟動。這是 muse 的內部變數，升版後要重驗。
@@ -4613,7 +4619,8 @@ statusLine 只在狀態改變時送，值是 0／false 的欄位會省略。
 - **終端快照判讀**（`capture::muse`，1.4.28 實錄 fixture；畫面特徵見 `reports/muse-tui-probe.md`）：忙碌＝框上方第一列頂格內容列是 `◇/◈/◆ … (<經過時間> · esc to interrupt)`、`… — running (<經過時間>)` 或 `Compacting context (<經過時間>)`（含回覆後的 `Double checking`），併入 `pane_still_busy`；攔路畫面 `blocked`＝信任提示、登入選單、提問面板（框上方）、權限確認（取代輸入框）、`/model`／`/effort`／`/hud` 選單（框下方），此時 `box_state`＝`Unready`、`pane_awaits_input`＝否；輸入框的灰字佔位與參數提示不算草稿（帶樣式讀看顏色；純文字讀只認得已知的三句佔位字串，參數提示會算成草稿）；`pane_awaits_input`＝沒有攔路畫面且框為空。信任／登入畫面只在它是畫面最後一段時才算（回覆裡引用同樣字串不算）。送字後要隔 ≥300 ms 再送 Enter（緊接的 Enter 被當成貼上的換行或被吞掉，slash 指令亦同），一次 Enter 即送出。
 - **派送**：muse 一律走「daemon 自己打字」的路徑（不走 herdr `agent.prompt`，它的送字與 Enter 間隔無法由 daemon 保證）：`delivery::submit_gap("muse")`＝300 ms，字進框確認後再等這段才按送出鍵；送達證據是回音列（`❯ <原文>`，`Proof::EchoRow`），攔路畫面時 `box_state`＝`Unready` 不打字、可重試。`agent_prompt_dialog_reason("muse")`：登入選單＝`needs_login`、框下選單＝`picker_open`、其餘攔路畫面＝`dialog_open`。
 - **狀態列欄位**：啟動一律帶 `-c tui.hud.context=true -c tui.hud.quota=true -c tui.hud.session_id=true`（`setup::muse_hud_args`，單次覆寫、不寫 `settings.json`），狀態列才有 `ctx N%`、`5h N% · week N%`（都是**已用**）與 `session <uuid>`。
-- **尚未支援**：hook（回合狀態只靠 herdr 的 agent 狀態與終端快照）、models API、額度、fork。補上後改寫本節。
+- **hook**：每次啟動以 `-c hooks=<JSON>` 注入，回合開收、中斷與 session 綁定見 §4.1 的 muse 段。
+- **尚未支援**：models API、額度、fork。補上後改寫本節。
 - **身分（多帳號，`muse_identity.rs`）**：muse 沒有專屬的設定目錄變數，身分＝`XDG_CONFIG_HOME=<身分目錄>`（憑證在 `<身分目錄>/muse/auth.json`；AG Man 不讀也不複製這個檔），要分開 session 存放再加 `XDG_DATA_HOME`。`[[identities]] kind = "muse"` 的 `env` 寫這兩個 key（建議 `XDG_CONFIG_HOME = "$HOME/.muse-<名>"`）；`pane_identity::config_dir_var("muse")` 是 `XDG_CONFIG_HOME`，沒設＝預設帳號（`~/.config`）。`$AM_IDENTITIES` 的格式是 `muse/<名稱>:XDG_CONFIG_HOME=<路徑>[,XDG_DATA_HOME=<路徑>]`（只有 muse 身分列這兩個 key），`herdr agent start --kind muse --identity <名>` 由 shim 帶進子 pane；沒帶 `--identity` 的 muse→muse 子 agent 沿用母 pane 的帳號目錄，母 bot 不是 muse 時用預設帳號。
   - **影子目錄**（`muse_identity::SHADOW_FN_SH`，比照 agy 的影子家目錄 §16.8）：`XDG_CONFIG_HOME`／`XDG_DATA_HOME` 也會改掉 muse 子行程（git、gh…）找設定的位置，所以身分目錄裡只有 `muse/` 是自己的，真目錄（`~/.config`、`~/.local/share`）的其餘每一項都用 symlink 連回去。bot 啟動、身分登入／登出、shim 開子 agent 時補齊；只補缺的連結，不動已存在的檔案。限制：補齊之後才在真目錄新增的項目要到下一次啟動才連進來；子行程在身分目錄新建的設定不會回寫到真目錄。身分目錄**不可**放在真目錄（`~/.config`、`~/.local/share`）底下：真目錄的每一項都會連進身分目錄，放在裡面就繞出迴圈，建議 `$HOME/.muse-<名>`。兩處同時補同一個身分時用 `ln -sn`：後到的不跟著已建好的連結進到真目錄，連結已在就當成功，真的建不出來才算失敗。
 - **環境隔離**：muse 會把 `CLAUDE_CONFIG_DIR`／`CODEX_HOME`（沒設時是 `~/.claude`、`~/.codex`）讀成 foreign personal context（別家 CLI 的個人規則與 skill）。三層都關：pane env 不帶那兩個變數（`muse_identity::isolate_pane_env`，身分與 bot 自己的 env 寫了也拿掉）；啟動 muse 前對 pane 送一行 `unset CLAUDE_CONFIG_DIR CODEX_HOME`（pane 的 shell 可能從 herdr server 繼承到）；啟動旗標最前面帶 `-c context.foreign_personal_rules=false -c context.foreign_personal_skills=false`（擋預設目錄那條路；1.4.28 實測值要是布林，`/settings` 的「Personal rules／skills fallback」就是這兩項）。其他 `AM_*` 照常注入。

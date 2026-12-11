@@ -58,6 +58,7 @@ const REMOTE_HOOK_SH_TEMPLATE: &str = r#"#!/bin/sh
 # 子 agent 的 pane（帶 AM_CHILD_OF）繼承的是母 bot 的身份：不送、也不 spool（#1004 本機、#1031 遠端）。
 [ -z "${AM_CHILD_OF:-}" ] || exit 0
 PROVIDER="$1"; BOT="$2"; TOKEN="$3"; shift 3
+[ "$PROVIDER" != "muse" ] || [ -z "${MUSE_THREAD_ID:-}" ] || [ -z "${MUSE_SESSION_ID:-}" ] || [ "$MUSE_THREAD_ID" = "$MUSE_SESSION_ID" ] || exit 0
 LIMIT=1048576
 DIR="$HOME/__AM_REMOTE_ROOT__/bots/$BOT"
 # spool 裡是完整的 hook payload（prompt、工具輸入、回覆）：目錄 0700、檔案 0600，不交給那台機器的
@@ -475,7 +476,7 @@ try:
     if not isinstance(p,dict):
         raise SystemExit
     provider=sys.argv[1]
-    if provider=="claude":
+    if provider in ("claude","muse"):
         event=p.get("hook_event_name")
         if event=="SessionStart":
             print("session")
@@ -936,7 +937,7 @@ pub async fn injected_args(app: &(impl crate::capabilities::Cfg + crate::capabil
                 }
                 vec![]
             }
-            "muse" => vec![],
+            "muse" => crate::muse_hook::hook_args(&shell_join(&[paths.hook_sh, "muse".into(), bot.id.clone(), REMOTE_TOKEN_SLOT.into()]), false),
             other => anyhow::bail!("unknown bot kind {other}"),
         };
         out.extend(hook_args);
@@ -1019,7 +1020,7 @@ pub async fn injected_args(app: &(impl crate::capabilities::Cfg + crate::capabil
             }
             vec![]
         }
-        "muse" => vec![],
+        "muse" => crate::muse_hook::hook_args(&shell_join(&hook_cmd_parts(app, bot, "muse")), true),
         other => anyhow::bail!("unknown bot kind {other}"),
     };
     out.extend(hook_args);
@@ -2441,6 +2442,24 @@ mod remote_hook_tests {
     }
 
     const STOP: &str = r#"{"hook_event_name":"Stop","session_id":"s-1","transcript_path":"/tmp/t.jsonl","stop_hook_active":false}"#;
+
+    #[test]
+    fn muse_background_thread_events_are_not_spooled_and_the_main_stop_wakes_idle() {
+        let sb = Sandbox::new(true);
+        let stop = r#"{"hook_event_name":"Stop","session_id":"ms-1","turn_id":"t1","stop_hook_active":false,"last_assistant_message":"ok"}"#;
+        assert!(sb.run_with_env(&["muse", &sb.bot, "-"], stop, &[("MUSE_SESSION_ID", "ms-1"), ("MUSE_THREAD_ID", "bg-thread")]).1);
+        assert_eq!(sb.read("hook-spool.jsonl"), "", "背景 agent 的事件不送");
+        assert!(sb.run_with_env(&["muse", &sb.bot, "-"], stop, &[("MUSE_SESSION_ID", "ms-1"), ("MUSE_THREAD_ID", "ms-1")]).1);
+        let spool = sb.read("hook-spool.jsonl");
+        let events: Vec<serde_json::Value> = spool.lines().map(|line| serde_json::from_str(line).unwrap()).collect();
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0]["provider"], "muse");
+        assert_eq!(events[0]["payload"]["turn_id"], "t1");
+        let calls = sb.wait_calls(1);
+        assert_eq!(calls.len(), 1);
+        assert!(calls[0].contains("--state idle "));
+        assert!(calls[0].contains("--agent-session-id ms-1"));
+    }
 
     #[test]
     fn macos_local_codex_stop_reads_large_stdin_and_reports_the_native_session() {

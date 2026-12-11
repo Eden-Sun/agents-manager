@@ -21,6 +21,7 @@ mod grok_limit_hit_success_tests;
 mod handoff_lookup_tests;
 mod host_unreadable_replay_tests;
 mod interrupt_hook_tests;
+mod muse_hook_tests;
 mod prompt_pairing_tests;
 mod resume_tests;
 mod spool_claim_window_tests;

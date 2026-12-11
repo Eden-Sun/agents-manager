@@ -2154,7 +2154,7 @@ env 前綴跟登入是同一段程式算出來的——少帶 `CLAUDE_CONFIG_DIR
 |---|---|---|
 | `name` | string | 暱稱：1–32 字、允許 CJK，不可含 `@ , : ;`；空白只能是單一個半形空白、夾在中間（頭尾、連續、tab／換行不行，2026-09-19）；專案內唯一（重複 409 `bot name already in use in this project`）。執行中也可改，不影響 herdr |
 | `agent_name` | string（唯讀） | herdr 內的 agent 名：有 active Run 時是實際啟動的名稱，否則是下次會用的 `<project slug>-<bot id 尾 6 碼>` |
-| `kind` | `claude` \| `codex` \| `grok` \| `agy` \| `muse` | 其他值 400 `kind must be claude, codex, grok, agy or muse`。`muse`＝Meta Muse Code（SPEC §12b，目前只有啟動路徑）。`agy`＝Google Antigravity CLI（SPEC §12a），單一身份；本機與遠端主機都能跑（遠端見 SPEC §12a.12，主機沒裝 agy 時啟動回 400 並指向安裝入口） |
+| `kind` | `claude` \| `codex` \| `grok` \| `agy` \| `muse` | 其他值 400 `kind must be claude, codex, grok, agy or muse`。`muse`＝Meta Muse Code（SPEC §12b，目前有啟動路徑與 hook）。`agy`＝Google Antigravity CLI（SPEC §12a），單一身份；本機與遠端主機都能跑（遠端見 SPEC §12a.12，主機沒裝 agy 時啟動回 400 並指向安裝入口） |
 | `model` | string \| null | `null` = CLI 自己決定；不做白名單驗證，空白字串正規化成 `null` |
 | `effort` | string \| null | 依 kind 驗證，其他值 400。claude `low\|medium\|high\|xhigh\|max`；grok `low\|medium\|high\|xhigh`；**agy 沒有獨立的強度**（強度包在模型 slug 裡，`gemini-3.1-pro-high`／`-low`；帶 `effort` 一律 400）；codex `none\|minimal\|low\|medium\|high\|xhigh\|max\|ultra` |
 | `fast` | bool | §12.2 |
@@ -2389,7 +2389,7 @@ child 還原後不立即建立 run；daemon 給它十分鐘讓父 bot 在原 pan
 
 舊版 shim 的相容報備入口，使用 per-bot `X-AM-Bot-Token` 與表單 `bot_id`、`to_agent`、`to_bot_id?`、`to_run_id?`、`delivery_id?`、`text`。daemon 必須在寄件者 host／session 找到唯一的收件 run，並以當前 relay 政策授權；目標無法確認或權限不足回 403，身分不符回 401，bot ID 與 run 不符回 400，授權資料不可讀回 503。新版 shim 使用 `GET /api/relay/resolve` 與 `POST /api/bots/{id}/prompt`，不直接送字。
 
-### 10.6 hook 端點 `POST /hook/{claude|codex|grok|agy}`
+### 10.6 hook 端點 `POST /hook/{claude|codex|grok|agy|muse}`
 body `{bot_id, provider, payload, received_at, truncated?, run_id?}`，header `X-AM-Bot-Token`。`run_id` 是送出這則 hook 的 CLI 行程
 啟動時的 `AM_RUN_ID`；只用來判世代（`--resume` 前後兩個行程回報同一個 session，SPEC「世代圍籬」），缺了就只看 session。
 **`200` ＝ 事件已經寫進 `hook_events` 並 commit**（不是「已經處理完」，配對由 worker 背景做；SPEC §4.4b）；
@@ -2398,6 +2398,7 @@ body `{bot_id, provider, payload, received_at, truncated?, run_id?}`，header `X
 StatusLine 例外：不進收件匣，照舊 fire-and-forget 回 200。grok 的 `payload` 是 stdin JSON（`hookEventName`、`sessionId`、`promptId`、
 `transcriptPath`、`lastAssistantMessage`、`reason`、`stopHookActive`）；`reason ≠ end_turn` 與 `session_end` 忽略，`session_start` 只回填 `native_session_id`（SPEC §12.3）。
 agy 的 `payload` 是 stdin JSON（camelCase：`conversationId`、`transcriptPath`、`terminationReason`、`error`、`fullyIdle`…）再加 hook 子行程補的 `hookEventName`（`SessionStart`／`PreInvocation`／`Stop`／`state`；agy 自己不帶事件名）與 `Stop` 的 `lastAssistantMessage`／`lastUserMessage`（讀 transcript）。`state`（statusLine，snake_case）跟 StatusLine 一樣不進收件匣。分類見 SPEC §12a.3。
+muse 的 `payload` 是 stdin JSON，欄位與 claude 同名（`hook_event_name`、`session_id`、`turn_id`、`prompt`、`last_assistant_message`、`stop_hook_active`、`notification_type`；`transcript_path` 為 null）；寫進收件匣前補 `prompt_id`＝`turn_id`，`PostLLMCall` 只留 `hook_event_name`、`session_id`、`turn_id`、`prompt_id`、`model`、`usage`。本機 `Stop` 另帶 hook 子行程從 session log 讀出的 `agm_user_text`。分類見 SPEC §4.1 的 muse 段。
 
 ## 11. daemon 實例
 

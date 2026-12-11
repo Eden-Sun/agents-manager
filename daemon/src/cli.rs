@@ -31,7 +31,7 @@ pub enum Cmd {
     },
     /// Hook callback invoked by the agent CLI. Always exits 0 with empty stdout.
     Hook {
-        /// claude | codex | grok | agy (claude, grok and agy deliver the payload on stdin, codex via argv)
+        /// claude | codex | grok | agy | muse (all but legacy codex notify deliver the payload on stdin)
         provider: String,
         #[arg(long)]
         bot: String,

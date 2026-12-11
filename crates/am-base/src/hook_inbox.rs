@@ -206,6 +206,15 @@ impl Accepted {
 /// 重送（同 `dedupe_key`）走 `INSERT OR IGNORE`：不是錯誤，也不會變成第二列——呼叫端照樣回 200，
 /// 因為那則事件的確已經在收件匣裡。
 pub async fn accept(pool: &SqlitePool, body: &HookBody, source: Source) -> Result<Accepted> {
+    let normalized;
+    let body = if body.provider == "muse" {
+        let mut b = body.clone();
+        crate::muse_hook::normalize(&mut b.payload);
+        normalized = b;
+        &normalized
+    } else {
+        body
+    };
     let key = dedupe_key(body);
     if let (Some(legacy_key), Some(discriminator)) = (legacy_dedupe_key(body), event_discriminator(body)) {
         let old_body: Option<String> = sqlx::query_scalar(
@@ -410,6 +419,28 @@ mod tests {
         assert_eq!(accept(&p, &b, Source::Spool).await.unwrap(), Accepted::Duplicate);
         let n: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM hook_events").fetch_one(&p).await.unwrap();
         assert_eq!(n, 1);
+    }
+
+    #[tokio::test]
+    async fn muse_events_are_stored_claude_shaped_and_llm_calls_slimmed() {
+        let p = pool().await;
+        let mut stop = body_with_payload(json!({"hook_event_name": "Stop", "session_id": "s1", "turn_id": "t1"}), "2026-12-11T08:00:00Z");
+        stop.provider = "muse".into();
+        let mut call = body_with_payload(
+            json!({"hook_event_name": "PostLLMCall", "session_id": "s1", "turn_id": "t1", "model": "m", "usage": {"input_tokens": 3}, "messages": ["big"], "options": {"x": 1}}),
+            "2026-12-11T08:00:01Z",
+        );
+        call.provider = "muse".into();
+        accept(&p, &stop, Source::Http).await.unwrap();
+        accept(&p, &call, Source::Remote).await.unwrap();
+        let rows: Vec<String> = sqlx::query_scalar("SELECT body_json FROM hook_events ORDER BY received_at").fetch_all(&p).await.unwrap();
+        let stored: Vec<serde_json::Value> = rows.iter().map(|r| serde_json::from_str(r).unwrap()).collect();
+        assert_eq!(stored[0]["payload"]["prompt_id"], "t1");
+        assert_eq!(stored[1]["payload"], json!({"hook_event_name": "PostLLMCall", "session_id": "s1", "turn_id": "t1", "prompt_id": "t1", "model": "m", "usage": {"input_tokens": 3}}));
+        let claude = body_with_payload(json!({"hook_event_name": "Stop", "session_id": "s2", "turn_id": "t2"}), "2026-12-11T08:00:02Z");
+        accept(&p, &claude, Source::Http).await.unwrap();
+        let raw: String = sqlx::query_scalar("SELECT body_json FROM hook_events WHERE provider='claude'").fetch_one(&p).await.unwrap();
+        assert!(serde_json::from_str::<serde_json::Value>(&raw).unwrap()["payload"].get("prompt_id").is_none());
     }
 
     /// 兩則**不同**的事件不可以被去重併成一則。
