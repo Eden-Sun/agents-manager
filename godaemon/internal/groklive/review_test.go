@@ -214,3 +214,25 @@ func TestFollowChildWithNothingToFollowDoesNotTouchTheDB(t *testing.T) {
 func fenceOf(runID string) ports.HostFence {
 	return ports.HostFence{HostID: "h-" + runID, Generation: 7, Ticket: 42}
 }
+
+func TestTheReReadScreenNotTheHintIsWritten(t *testing.T) {
+	f, ctx := newSessFx(t), context.Background()
+	hint := footer("Grok 4.9 (high)")
+	SyncRuntime(ctx, f.st, "kid", "rk", "w1:p1", &hint)
+	if len(f.herdr.calls) != 1 || f.runtime(t, "rk") != "grok-4.7/low" {
+		t.Fatalf("寫重讀的 4.7/low，不寫 hint 的 4.9/high：%s %+v", f.runtime(t, "rk"), f.herdr.calls)
+	}
+}
+
+func TestARejectedReReadNeverFallsBackToTheHint(t *testing.T) {
+	f, ctx := newSessFx(t), context.Background()
+	hint := footer("Grok 4.9 (high)")
+	SyncRuntime(ctx, f.st, "kid", "rk", "w1:p9", &hint)
+	b, err := f.st.Bot(ctx, "kid")
+	if err != nil || b == nil {
+		t.Fatal(err)
+	}
+	if len(f.herdr.calls) != 0 || f.runtime(t, "rk") != "<nil>/<nil>" || s(b.Model) != "grok-4.6" || s(b.Effort) != "high" || len(f.status) != 0 {
+		t.Fatalf("pane 不符就不寫：run %s bot %s/%s status %v", f.runtime(t, "rk"), s(b.Model), s(b.Effort), f.status)
+	}
+}
