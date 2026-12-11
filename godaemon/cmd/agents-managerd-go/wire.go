@@ -136,6 +136,7 @@ var domains = []domain{
 var allowedNil = map[string]string{
 	"events.project": "bot_status 投影要等 pendingStatusInputs 清空、rt.HostRuntime（W6）接上才建得起來；齊了 wireEvents 一定會建，測試 TestBotStatusProjectionIsBuiltFromTheInstancesOtherDomainsHandIn 守這條",
 	"events.runtime": "StatusPath、CloseHandler、Worker、GlobalLoop 要等 bot_status 投影建好、pendingEventInputs 清空才建得起來；清空後 wireEvents 一定會建，測試 TestEventsRuntimeIsBuiltOnceEveryInputIsWired 守這條",
+	"run.quotaStore": "W6 #2525：quota.Store 要 hostauth 的 fence 與 tools 的身份；runnersPeersOf 未給齊前不建、reset-credit-expiry 不登錄",
 }
 
 var knownLoops = map[string]string{

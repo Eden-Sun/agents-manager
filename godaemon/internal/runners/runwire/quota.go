@@ -28,11 +28,30 @@ type QuotaAccess struct {
 
 var _ ports.QuotaAccess = (*QuotaAccess)(nil)
 
-func (a *QuotaAccess) PortMode() ports.Mode { return a.Mode }
+func (a *QuotaAccess) PortMode() ports.Mode {
+	if a == nil {
+		return ports.ModeReplay
+	}
+	return a.Mode
+}
+
+func quotaUnwired(what string) error {
+	return ports.NewPortError(ports.PortUnavailable, "quota access: "+what+" is not wired")
+}
+
+func (a *QuotaAccess) store() error {
+	if a == nil || a.Store == nil {
+		return quotaUnwired("the quota store")
+	}
+	return nil
+}
 
 func (a *QuotaAccess) ResolveKey(ctx context.Context, host, provider string, identity *string) (ports.QuotaKey, error) {
 	if err := ctx.Err(); err != nil {
 		return "", err
+	}
+	if a == nil || a.Ids == nil {
+		return "", quotaUnwired("the identity source")
 	}
 	base, err := qm.ResolveQuotaBase(a.Ids, host, provider, identity)
 	if err != nil {
@@ -43,6 +62,9 @@ func (a *QuotaAccess) ResolveKey(ctx context.Context, host, provider string, ide
 
 func (a *QuotaAccess) Snapshot(ctx context.Context, key ports.QuotaKey) (*ports.QuotaSnapshot, error) {
 	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if err := a.store(); err != nil {
 		return nil, err
 	}
 	q, ok := a.Store.Get(key)
@@ -66,8 +88,17 @@ func (a *QuotaAccess) StoreSnapshot(ctx context.Context, key ports.QuotaKey, sna
 	case !cut:
 		host, base = hosts.LocalHost, key
 	}
+	if err := a.store(); err != nil {
+		return err
+	}
 	if hit := snapshot.LimitHit; hit != nil {
 		fiveHour := hit.Bucket != nil && *hit.Bucket == "five_hour"
+		switch {
+		case a.Push == nil:
+			return quotaUnwired("the limit-hit push")
+		case fiveHour && a.NoFiveHour == nil:
+			return quotaUnwired("the no_five_hour rule")
+		}
 		if !(fiveHour && a.NoFiveHour(key)) {
 			a.Push.SpawnQuotaPush(ctx, host, base, hit.Bucket, hit.Until, key)
 		}
@@ -80,6 +111,9 @@ func (a *QuotaAccess) RecordLimitHit(ctx context.Context, key ports.QuotaKey, hi
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	if err := a.store(); err != nil {
+		return err
+	}
 	host, base := splitKey(key)
 	a.Store.RestoreLimitHit(host, base, qm.LimitHit{Message: hit.Message, Until: hit.Until, At: hit.At, Bucket: hit.Bucket})
 	return nil
@@ -88,6 +122,12 @@ func (a *QuotaAccess) RecordLimitHit(ctx context.Context, key ports.QuotaKey, hi
 func (a *QuotaAccess) ClearLimit(ctx context.Context, key ports.QuotaKey) error {
 	if err := ctx.Err(); err != nil {
 		return err
+	}
+	if err := a.store(); err != nil {
+		return err
+	}
+	if a.Cleared == nil {
+		return quotaUnwired("the limit-cleared push")
 	}
 	host, base := splitKey(key)
 	a.Store.ClearLimitHit(host, base)
