@@ -36,19 +36,19 @@ type turnInputs struct {
 }
 
 var pendingTurnInputs = map[string]string{
-	"Start":      "W1A #2518（start.Service）",
-	"Stop":       "W1A #2518（stop.Service）",
+	"Start":      "W1A #2518（start.Service；進 main 後 W1E 取 c.lcRun.start）",
+	"Stop":       "W1A #2518（stop.Service；進 main 後 W1E 取 c.lcRun.stop）",
 	"Interrupts": "W1A #2518（stop.Service.InterruptTurn）",
-	"Prompts":    "W1B #2519（prompt.Orchestrator）",
+	"Prompts":    "W1B #2519（prompt.Orchestrator；進 main 後 W1E 改讀 c.lcSend.send）",
 	"Slash":      "W1B #2519（prompt.Slash）",
 	"Locked":     "W1B #2519（prompt 的 PromptExpectRunLocked／CompactLocked）",
 	"Hosts":      "W6 #2525（hostauth.Manager 的 Fence、RunIfCurrent）",
 	"Limits":     "W2 #2521（runners/quota.ClearLimitHitForBot）",
-	"Watchdogs":  "W1D #2539（poller 的 ArmStall／ArmProgress）",
-	"Identities": "W6 #2525（tools 快取：這台主機有沒有這個身份，Rust app.tools[host].identities）",
+	"Watchdogs":  "W1D #2539（poller 的 ArmStall 尚無 Go 實作；ArmProgress 在 c.lcPoll.progress）",
+	"Identities": "W6 #2525（core 的 tools.Cache 單一實例；IdentityKnown 已在 tools 套件）",
 	"HostEvents": "W6 #2525（emit_host_changed，app_ports_p13）",
 	"AuthPush":   "W2 #2521（webpush spawn_auth_push／clear_auth_push／clear_auth_push_all_kinds）",
-	"Recheck":    "W6 #2525（tools.RecheckIdentityLogin，fenced）",
+	"Recheck":    "W6 #2525（tools.RecheckIdentityLogin 要 tools.Deps：Exec／Auth／Config／Cache，core 還沒有這組）",
 	"AgyAuth":    "W2 #2521（runners/agy_auth on_turn_auth_failure）",
 }
 
@@ -65,6 +65,18 @@ type lifecycleTurnWiring struct {
 	ledger    *cacheclock.Clock
 	keepWarm  *keepwarm.Service
 	warmTick  *keepwarm.Runner
+}
+
+type turnShared struct {
+	Windows  *keepwarm.Windows
+	Ledger   *cacheclock.Clock
+	KeepWarm *keepwarm.Service
+	Runner   *keepwarm.Runner
+	Late     *lateproof.Service
+}
+
+func (w *lifecycleTurnWiring) shared() turnShared {
+	return turnShared{Windows: w.windows, Ledger: w.ledger, KeepWarm: w.keepWarm, Runner: w.warmTick, Late: w.lateProof}
 }
 
 func wireLifecycleTurn(c *core) error {
