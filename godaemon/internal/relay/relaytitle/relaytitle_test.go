@@ -98,3 +98,9 @@ func TestConstantsMatchRust(t *testing.T) {
 		}
 	}
 }
+
+func TestAPathEndsAtTheFirstPunctuationNotAtTheEndOfTheText(t *testing.T) {
+	if got := shortenPaths("修 /x/y.go，再看 /a/b.rs 跟其他"); got != "修 y.go，再看 b.rs 跟其他" {
+		t.Fatal(got)
+	}
+}
