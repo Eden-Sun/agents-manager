@@ -44,7 +44,7 @@ type harness struct {
 
 func writeFakeSSH(t *testing.T, body string) string {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "ssh")
+	path := filepath.Join(t.TempDir(), "fake-sshd")
 	if err := os.WriteFile(path, []byte(body), 0o700); err != nil {
 		t.Fatal(err)
 	}

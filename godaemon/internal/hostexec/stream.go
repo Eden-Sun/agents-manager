@@ -22,9 +22,12 @@ const streamStderrMax = 64 << 10
 var ErrStreamClosed = errors.New("remote stream closed")
 
 const streamRemote = `exec 3<&0 0</dev/null; ` +
-	`( trap '' TERM; d=$$; while :; do p=$(ps -o ppid= -p "$d" | tr -d ' '); [ -n "$p" ] && [ "$p" -gt 1 ] || exit 0; ` +
-	`case $(ps -o comm= -p "$p") in *sshd*) break;; esac; d=$p; done; ` +
-	`while ps -p "$p" >/dev/null; do sleep 1; done; kill -TERM 0; sleep 2; kill -KILL 0 ) </dev/null >/dev/null 2>&1 & ` +
+	`info() { n= q=; if [ -r /proc/$1/status ]; then while read -r k v; do case $k in Name:) n=$v;; PPid:) q=$v; break;; esac; done </proc/$1/status; ` +
+	`else q=$(ps -o ppid= -p "$1" | tr -d ' '); n=$(ps -o comm= -p "$1"); fi; }; ` +
+	`alive() { if [ -d /proc/$$ ]; then [ -d /proc/$1 ]; else ps -p "$1" >/dev/null; fi; }; ` +
+	`info $$; while :; do p=$q; [ -n "$p" ] && [ "$p" -gt 1 ] || { echo "stream: no sshd ancestor, connection gone" >&2; exit 1; }; ` +
+	`info "$p"; case $n in *sshd*|*dropbear*) break;; esac; done; ` +
+	`( trap '' TERM; while alive "$p"; do sleep 1; done; kill -TERM 0; sleep 2; kill -KILL 0 ) </dev/null >/dev/null 2>&1 & ` +
 	`( ( trap '' TERM; head -c "$1" <&3; exec >&-; cat <&3 >/dev/null; kill -TERM 0; sleep 2; kill -KILL 0 ) 2>/dev/null & ) | /bin/sh -c "$2" 3<&- & exec 3<&- >/dev/null 2>&1; wait $!`
 
 const streamLeader = `exec 4<&0
@@ -74,7 +77,7 @@ func (p *Port) Stream(ctx context.Context, fence ports.HostFence, script string,
 		return nil, err
 	}
 	target := entry.Cfg.SSH
-	cmd := exec.Command("/bin/sh", append([]string{"-c", streamLeader, p.cfg.SSHBinary}, sshArgv(entry, streamCommand(script, stdin))...)...)
+	cmd := exec.Command("/bin/sh", append([]string{"-c", streamLeader, p.cfg.SSHBinary, "-o", "ControlMaster=no", "-o", "ControlPath=none"}, sshArgv(entry, streamCommand(script, stdin))...)...)
 	if err := setupProc(cmd); err != nil {
 		return nil, ports.NewPortErrorCause(ports.PortUnavailable, "stream: "+err.Error(), err)
 	}
@@ -209,6 +212,26 @@ var (
 
 func (s *Stream) Close() error {
 	s.once.Do(func() {
+		deadline := time.Now().Add(s.reap)
+		wait := func(ch <-chan struct{}) bool {
+			select {
+			case <-ch:
+				return true
+			default:
+			}
+			left := time.Until(deadline)
+			if left <= 0 {
+				return false
+			}
+			t := time.NewTimer(left)
+			defer t.Stop()
+			select {
+			case <-ch:
+				return true
+			case <-t.C:
+				return false
+			}
+		}
 		s.mu.Lock()
 		stop := s.stop
 		eof := s.eof
@@ -216,22 +239,10 @@ func (s *Stream) Close() error {
 		if stop != nil {
 			stop()
 		}
-		late := false
-		if eof {
-			select {
-			case <-s.exited:
-			case <-time.After(s.reap):
-				late = true
-			}
-		}
+		late := eof && !wait(s.exited)
 		s.abort(ErrStreamClosed)
 		_ = s.out.Close()
-		gone := true
-		select {
-		case <-s.exited:
-		case <-time.After(s.reap):
-			gone = false
-		}
+		gone := wait(s.exited)
 		s.mu.Lock()
 		s.sealed = true
 		s.mu.Unlock()
@@ -242,26 +253,22 @@ func (s *Stream) Close() error {
 			_ = reap(s.cmd)
 			close(reaped)
 		}()
-		select {
-		case <-s.copied:
-		case <-time.After(s.reap):
+		if !wait(s.copied) {
 			_ = s.errR.Close()
 			<-s.copied
 		}
 		_ = s.errR.Close()
-		select {
-		case <-reaped:
-		case <-time.After(s.reap):
+		if !wait(reaped) {
 			gone = false
 		}
 		s.mu.Lock()
 		killed := s.killed
 		s.mu.Unlock()
 		switch {
-		case !gone:
-			s.result = ports.NewPortError(ports.PortFailed, "ssh "+s.target+": process did not exit after kill")
 		case late:
 			s.result = ports.NewPortError(ports.PortFailed, fmt.Sprintf("ssh %s: still running %v after stdout ended, killed", s.target, s.reap))
+		case !gone:
+			s.result = ports.NewPortError(ports.PortFailed, "ssh "+s.target+": process did not exit after kill")
 		case !killed:
 			s.result = s.exitError()
 		}

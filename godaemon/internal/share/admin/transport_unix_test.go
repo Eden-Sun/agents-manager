@@ -43,7 +43,7 @@ type sshWorld struct {
 func newSSHWorld(t *testing.T, body string, tune func(*hostexec.Config)) sshWorld {
 	t.Helper()
 	home := t.TempDir()
-	bin := filepath.Join(t.TempDir(), "ssh")
+	bin := filepath.Join(t.TempDir(), "fake-sshd")
 	if err := os.WriteFile(bin, []byte(body), 0o700); err != nil {
 		t.Fatal(err)
 	}

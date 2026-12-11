@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -296,14 +297,14 @@ func TestStreamStdinWriteFailureIsAnErrorAndLeavesNothingRunning(t *testing.T) {
 func TestStreamStalledStdinWriteIsBoundedByTheContext(t *testing.T) {
 	h := newHarness(t, writeFakeSSH(t, fakeSSHOK), nil)
 	pidFile := filepath.Join(t.TempDir(), "pid")
-	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 	started := time.Now()
 	_, err := h.p.Stream(ctx, gpuFence(), "echo $$ > "+hosts.SHQuote(pidFile)+"; exec sleep 30", bytes.Repeat([]byte{7}, 8<<20))
 	if !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("err=%v", err)
 	}
-	if time.Since(started) > 5*time.Second {
+	if time.Since(started) > 6*time.Second {
 		t.Fatalf("stalled stdin took %v", time.Since(started))
 	}
 	waitDead(t, readPid(t, pidFile))
@@ -320,7 +321,10 @@ wait $!
 
 const fakeSSHExec = `#!/bin/sh
 for a; do last=$a; done
-eval "exec $last"
+exec 4<&0 5>&1 >/dev/null
+eval "exec $last" <&4 >&5 4<&- 5>&- &
+exec 4<&- 5>&-
+wait $!
 `
 
 func needSetsid(t *testing.T) {
@@ -529,32 +533,120 @@ func TestStreamNeverSignalsAGroupItNoLongerOwns(t *testing.T) {
 	}
 }
 
-func writeFakeSSHD(t *testing.T) string {
+func waitFile(t *testing.T, path string) {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "sshd-fake")
-	if err := os.WriteFile(path, []byte(fakeSSHD), 0o700); err != nil {
-		t.Fatal(err)
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		if _, err := os.Stat(path); err == nil {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
-	return path
+	t.Fatalf("%s never appeared", path)
 }
 
-func TestStreamCancelStopsARemoteThatHasNotReadItsStdinData(t *testing.T) {
+func TestStreamCancelAfterTheWatchdogIsReadyStopsARemoteThatHasNotReadItsStdinData(t *testing.T) {
 	needSetsid(t)
-	h := newHarness(t, writeFakeSSHD(t), nil)
+	h := newHarness(t, writeFakeSSH(t, fakeSSHD), nil)
 	dir := t.TempDir()
 	pidFile, marker := filepath.Join(dir, "pid"), filepath.Join(dir, "marker")
-	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
+	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	_, err := h.p.Stream(ctx, gpuFence(), "echo $$ > "+hosts.SHQuote(pidFile)+"; sleep 4; touch "+hosts.SHQuote(marker)+"; cat >/dev/null", bytes.Repeat([]byte{7}, 4<<20))
-	if !errors.Is(err, context.DeadlineExceeded) {
+	go func() {
+		defer cancel()
+		for end := time.Now().Add(5 * time.Second); time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
+			if _, err := os.Stat(pidFile); err == nil {
+				return
+			}
+		}
+	}()
+	_, err := h.p.Stream(ctx, gpuFence(), "echo $$ > "+hosts.SHQuote(pidFile)+"; sleep 3; touch "+hosts.SHQuote(marker)+"; cat >/dev/null", bytes.Repeat([]byte{7}, 4<<20))
+	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("err=%v", err)
 	}
 	pid := readPid(t, pidFile)
 	t.Cleanup(func() { _ = syscall.Kill(pid, syscall.SIGKILL) })
 	waitDead(t, pid)
-	time.Sleep(4500 * time.Millisecond)
+	time.Sleep(3500 * time.Millisecond)
 	if _, err := os.Stat(marker); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("the remote kept running after cancel: %v", err)
+	}
+}
+
+const fakeSSHDSlowStart = `#!/bin/sh
+for a; do last=$a; done
+exec 4<&0
+setsid /bin/sh -c ': > "$DETACHED"; sleep 1; : > "$STARTED"; eval "$0"' "$last" <&4 2>/dev/null &
+exec 4<&-
+wait $!
+`
+
+func TestStreamCancelBeforeTheWatchdogIsReadyNeverStartsTheRemoteScript(t *testing.T) {
+	needSetsid(t)
+	dir := t.TempDir()
+	detached, started, pidFile := filepath.Join(dir, "detached"), filepath.Join(dir, "started"), filepath.Join(dir, "pid")
+	t.Setenv("DETACHED", detached)
+	t.Setenv("STARTED", started)
+	h := newHarness(t, writeFakeSSH(t, fakeSSHDSlowStart), nil)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go func() {
+		defer cancel()
+		for end := time.Now().Add(5 * time.Second); time.Now().Before(end); time.Sleep(5 * time.Millisecond) {
+			if _, err := os.Stat(detached); err == nil {
+				return
+			}
+		}
+	}()
+	_, err := h.p.Stream(ctx, gpuFence(), "echo $$ > "+hosts.SHQuote(pidFile)+"; exec sleep 300", bytes.Repeat([]byte{7}, 4<<20))
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("err=%v", err)
+	}
+	if _, err := os.Stat(started); err == nil {
+		t.Fatal("the fake sshd started the remote before the cancel; the test did not cover the window")
+	}
+	waitFile(t, started)
+	time.Sleep(1500 * time.Millisecond)
+	if b, err := os.ReadFile(pidFile); err == nil {
+		pid, _ := strconv.Atoi(strings.TrimSpace(string(b)))
+		_ = syscall.Kill(pid, syscall.SIGKILL)
+		t.Fatal("the remote script ran although its connection was already gone")
+	}
+}
+
+const fakeSSHConfigDump = `#!/bin/sh
+exec ssh -G -F "$SSH_CFG" "$@"
+`
+
+func TestStreamForcesADedicatedSSHConnectionOverAConfiguredControlMaster(t *testing.T) {
+	if _, err := exec.LookPath("ssh"); err != nil {
+		t.Skip("ssh not available")
+	}
+	cfg := filepath.Join(t.TempDir(), "ssh_config")
+	if err := os.WriteFile(cfg, []byte("Host *\n ControlMaster auto\n ControlPath /tmp/agm-cm-%C\n ControlPersist yes\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("SSH_CFG", cfg)
+	h := newHarness(t, writeFakeSSH(t, fakeSSHConfigDump), nil)
+	s, err := h.p.Stream(context.Background(), gpuFence(), "true", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := io.ReadAll(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Close(); err != nil {
+		t.Fatalf("ssh -G: %v", err)
+	}
+	var control []string
+	for _, l := range strings.Split(string(out), "\n") {
+		if strings.HasPrefix(l, "control") {
+			control = append(control, l)
+		}
+	}
+	if !slices.Contains(control, "controlmaster false") || slices.ContainsFunc(control, func(l string) bool { return strings.HasPrefix(l, "controlpath ") }) {
+		t.Fatalf("stream must neither become nor use a ControlMaster: %q", control)
 	}
 }
 
@@ -606,6 +698,40 @@ func TestStreamCloseGivesUpOnAStuckReapWithinItsDeadline(t *testing.T) {
 	case err = <-done:
 	case <-time.After(3 * time.Second):
 		t.Fatal("Close waited past its deadline for a stuck reap")
+	}
+	if portKind(err) != ports.PortFailed || !strings.Contains(err.Error(), "did not exit") {
+		t.Fatalf("a stuck reap must be reported: %v", err)
+	}
+}
+
+func TestStreamCloseSharesOneDeadlineAcrossItsWaits(t *testing.T) {
+	needSetsid(t)
+	const reap = 300 * time.Millisecond
+	h := newHarness(t, writeFakeSSH(t, fakeSSHOK), func(c *Config) { c.ReapTimeout = reap })
+	release := make(chan struct{})
+	prev := reapLeader
+	reapLeader = func(cmd *exec.Cmd) error {
+		<-release
+		return cmd.Wait()
+	}
+	t.Cleanup(func() {
+		close(release)
+		reapLeader = prev
+	})
+	pidFile := filepath.Join(t.TempDir(), "pid")
+	s, err := h.p.Stream(context.Background(), gpuFence(), "setsid sh -c 'echo $$ > "+pidFile+"; exec sleep 30' </dev/null >/dev/null &", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pid := readPid(t, pidFile)
+	t.Cleanup(func() { _ = syscall.Kill(pid, syscall.SIGKILL) })
+	if out, err := io.ReadAll(s); err != nil || len(out) != 0 {
+		t.Fatalf("out=%q err=%v", out, err)
+	}
+	started := time.Now()
+	err = s.Close()
+	if took := time.Since(started); took > reap+150*time.Millisecond {
+		t.Fatalf("Close took %v with stderr held elsewhere and a stuck reap, want about %v in total", took, reap)
 	}
 	if portKind(err) != ports.PortFailed || !strings.Contains(err.Error(), "did not exit") {
 		t.Fatalf("a stuck reap must be reported: %v", err)
