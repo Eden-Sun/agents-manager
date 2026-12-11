@@ -66,7 +66,7 @@ func TestComparisonOptionsCarriesEveryComparisonField(t *testing.T) {
 	}
 
 	run.WriteTimestampWhitelist = nil
-	if wl := run.ComparisonOptions().WriteTimestampWhitelist; len(wl) == 0 || !slices.Equal(wl, shadow.RunOptions{}.ComparisonOptions().WriteTimestampWhitelist) {
+	if wl := run.ComparisonOptions().WriteTimestampWhitelist; len(wl) == 0 || !slices.Equal(wl, slices.Sorted(slices.Values(shadow.DefaultWriteTimestampFields))) {
 		t.Errorf("an empty whitelist must fall back to the default write-timestamp fields, got %v", wl)
 	}
 
