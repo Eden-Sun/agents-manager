@@ -192,20 +192,33 @@ func IsShortCall(method string, params any) bool {
 	return true
 }
 
-const RemotePy = `import socket,sys
+const RemotePy = `import os,select,socket,sys
 p=sys.argv[1]
-for line in sys.stdin:
+pend=b""
+def more():
+    c=os.read(0,1<<16)
+    if not c:
+        sys.exit(0)
+    return c
+while True:
+    while b"\n" not in pend:
+        pend+=more()
+    line,pend=pend.split(b"\n",1)
     s=socket.socket(socket.AF_UNIX)
     s.connect(p)
-    s.sendall(line.encode())
+    s.sendall(line+b"\n")
     buf=b""
     while not buf.endswith(b"\n"):
-        c=s.recv(1<<20)
-        if not c:
-            break
-        buf+=c
+        r=select.select([s,0],[],[])[0]
+        if 0 in r:
+            pend+=more()
+        if s in r:
+            c=s.recv(1<<20)
+            if not c:
+                break
+            buf+=c
     s.close()
-    sys.stdout.write(buf.decode())
+    sys.stdout.buffer.write(buf)
     sys.stdout.flush()
 `
 

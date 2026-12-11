@@ -228,6 +228,24 @@ func TestHostConnectedRunsTheRustOrderAndQueuesDetectAndTighten(t *testing.T) {
 	}
 }
 
+func TestHostConnectedCanceledBeforeStartupBecameReadyNeverAutostarts(t *testing.T) {
+	t.Parallel()
+	e := newEnv("gpu")
+	ctx, cancel := context.WithCancel(context.Background())
+	e.hooks, _ = NewHooks(fakeEvents{e.rec}, &fakeAfter{rec: e.rec})
+	e.hooks.HostConnected(ctx, "gpu")
+	if got := e.rec.all(); !slices.Contains(got, "autostart gpu reconciled") {
+		t.Fatalf("a live job autostarts: %v", got)
+	}
+	f := newEnv("gpu")
+	f.hooks, _ = NewHooks(fakeEvents{f.rec}, &fakeAfter{rec: f.rec})
+	cancel()
+	f.hooks.HostConnected(ctx, "gpu")
+	if got := f.rec.all(); !slices.Equal(got, []string{"reconcile", "rearm", "before-detect", "before-tighten", "after-tighten", "startup"}) {
+		t.Fatalf("startup answered ready but the job was already canceled: no autostart: %v", got)
+	}
+}
+
 func TestAHostWhoseSweepFailedStaysOwedUntilItSucceeds(t *testing.T) {
 	t.Parallel()
 	e := newEnv("owed")

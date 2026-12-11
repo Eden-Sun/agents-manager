@@ -144,3 +144,22 @@ func TestHostConnectedCanceledBeforeStartupIsReadyNeverAutostarts(t *testing.T) 
 		t.Fatal("a host-connected job canceled while waiting for startup must not autostart")
 	}
 }
+
+func TestHostConnectedCanceledThenReadyNeverAutostarts(t *testing.T) {
+	c := shadowCore(t, nil)
+	p := c.hosts.conns.peers
+	var autostarts int
+	p.Autostart = func(context.Context, string, bool) { autostarts++ }
+	for i := 0; i < 64; i++ {
+		c.state.Startup.SetReady(false)
+		ctx, cancel := context.WithCancel(context.Background())
+		p.AfterTighten = func(context.Context, string) {
+			cancel()
+			c.state.Startup.SetReady(true)
+		}
+		c.hosts.conns.hooks.HostConnected(ctx, "gpu")
+	}
+	if autostarts != 0 {
+		t.Fatalf("a job canceled before startup turned ready autostarted %d/64 times", autostarts)
+	}
+}
