@@ -1,6 +1,7 @@
 def cell: tostring | gsub("\\|"; "\\|") | gsub("\n"; " ");
 def row($xs): "| " + ($xs | map(cell) | join(" | ")) + " |";
 def table($head; $rows): ([row($head), row($head | map("---"))] + ($rows | map(row(.)))) | join("\n");
+def minutes: if type == "number" then (. / 60 | floor) else "?" end;
 def num($d): if . == null then "—" else (. * $d | round / $d | tostring) end;
 def pct: if . == null then "未量測" else (. * 10000 | round / 100 | tostring) + "%" end;
 def tree_rows: map([.branch, (.sha // "—"), .status]);
@@ -138,7 +139,7 @@ def mark: if . == "通過" then "✅ 通過" elif . == "待簽核" then "🟡 �
      + "\n\n報告樹：基底 `\(.ref)`＝`\(.base_sha)`，程式樹指紋 `\(.program_tree)`。\n\n"
      + (if (.merges | length) == 0 then "報告樹沒有疊加分支。" else table(["報告樹分支", "commit", "結果"]; .merges | tree_rows) end)
      + "\n\n基底須是同一個完整 SHA，且受測程式樹（godaemon 下排除 *_test.go 與 testdata 的所有檔案）指紋相同才計分；任何一邊疊加了帶執行期程式的分支，指紋就不同。"
-     + "\n\n時長 \((.soak.duration_seconds // 0) / 60 | floor) 分（暖機 \((.soak.warmup_seconds // 0) / 60 | floor) 分不計）；錄製 \((.soak.fixtures // []) | join("、") | if . == "" then "無" else . end)，每輪重放 \(.soak.replay_requests_per_cycle // 0) 個請求、跑了 \(.soak.replay_cycles // 0) 輪；並發讀取路由 \(.soak.read_routes // 0) 條；總請求 \(.soak.requests // 0)（轉給假 Rust 上游 \(.soak.upstream_calls // 0)），狀態碼 \((.soak.statuses // {}) | to_entries | map("\(.key)×\(.value)") | join("、") | if . == "" then "無" else . end)；關機 \(.soak.shutdown_seconds | num(10)) 秒。"
+     + "\n\n時長 \(.soak.duration_seconds | minutes) 分（暖機 \(.soak.warmup_seconds | minutes) 分不計）；錄製 \((.soak.fixtures // []) | join("、") | if . == "" then "無" else . end)，每輪重放 \(.soak.replay_requests_per_cycle // 0) 個請求、跑了 \(.soak.replay_cycles // 0) 輪；並發讀取路由 \(.soak.read_routes // 0) 條；總請求 \(.soak.requests // 0)（轉給假 Rust 上游 \(.soak.upstream_calls // 0)），狀態碼 \((.soak.statuses // {}) | to_entries | map("\(.key)×\(.value)") | join("、") | if . == "" then "無" else . end)；關機 \(.soak.shutdown_seconds | num(10)) 秒。"
      + (if (.soak.run_error // "") != "" then "\n\ndaemon 結束錯誤：\(.soak.run_error)" else "" end)
      + (if ((.soak.checks // []) | length) == 0 then "\n\n沒有檢查結果。" else "\n\n" + table(["檢查", "數值", "門檻", "結果", "規則"]; .soak.checks | map([.name, "\(.value | num(100)) \(.unit)", "\(.limit | num(100)) \(.unit)", (if .pass then "✅" else "❌" end), .rule])) end)
      + (if ((.soak.samples // []) | length) == 0 then "" else "\n\n時間序列（抽樣）：\n\n" + table(["秒", "goroutine", "RSS MiB", "heap MiB", "fd", "DB MiB", "請求", "錯誤", "卡住"];
