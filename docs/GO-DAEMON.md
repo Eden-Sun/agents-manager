@@ -160,6 +160,17 @@ Go 入口（`server.New`）對 Rust 的 URI 解析器不收的 request target �
 - `wireSchedules` 由 `domains` 的 `schedules` 項目在 `buildCore` 呼叫，結果放 `c.schedules.live`；來源沒接齊時 `live` 為 nil（`allowedNil["schedules.live"]`，在 `wire_schedules.go` 的 `init` 登記）。生命週期 ctx 用 `c.lifetime()`。
 - 守門：`TestTheShadowAssemblyHasNoPlaceholderSchedulesHost`（shadow 組裝的 host 只可能是 `*LiveHost`，`internal/api/schedules` 不得再出現佔位型別）、`TestSchedulesWritesReachGoOnlyWithALiveHost`、`TestSchedulesStaysOnRustUntilEveryHostDependencyIsWired`。
 
+### lifecycle observe 接線（go-p3 W1C，#2520，`cmd/agents-managerd-go/wire_lifecycle_observe*.go`、`internal/lifecycle/observewire`）
+
+- `wireLifecycleObserve` 指派 `c.rt.CaptureParser`、`c.rt.Transcripts`（`observewire.RootDeps`：transcript 白名單與 codex／agy／claude home），並在 `c.lcObs` 建唯一的 `compacting.Tracker`、`sessionpaused.Tracker`、agy `Compactions`、`observed.Screen`、`observewire.Unported`。
+- core 只有一顆 `hookproc.Processor`（連同 `observed.Tracker`、`transcript.Env`），由 `c.lcObs.hooks`（`obsHooks.runtime()`）在第一次呼叫時建好並快取；入口是 `ProcessFor`、`ProcessLocked`、`ClaudeWorkingReport`。
+- 協作者一律經 `c.lcObs.peers`（`obsPeers`，呼叫當下才讀）：別的領域在自己的 wire 函式裡持鎖指派 `c.lcObs.peers.<欄位>`，型別見 `internal/lifecycle/observewire`。本領域不讀別的領域的 core 欄位，也不另建它們的實例。
+- 必要依賴（`obsRequired`：`queue`、`nudges`、`owed`、`keepWarm`、`cacheClock`、`loss`、`interrupts`、`background`、`alerts`、`messages`、`progress`、`rt.EventSink`、`rt.TurnClose`、`rt.PaneProbe`）缺任一項時 runtime 不建，三個入口都回 `errObsNotWired` 並列出缺項，不建半套。
+- 其餘走保守替身：沒有 host 權威就視為未連線；reconcile、撞單、codex notice 擷取、blocked reason 不做事；quota identities 一律未知；`quota.Store`、`agybusy.Tracker`、`agentrelay.Store` 在單一實例指派前由 observe 各建一顆暫用（每個 core 一顆，只寫 shadow DB；送達端看不到）。transcript 的回合 echo 比對直接用 `poller.TurnEchoTexts`。用到替身的項目列在 `lifecycleObserveWiring.Missing()`，負責單寫在 `obsFallbackNotes`。
+- `wireLifecycleObserve` 也把 `c.events.in` 的 `HookProcessor`、`StatusProcessor`、`Receipt` 指向 `c.lcObs.hooks`（W8 的 hook inbox worker、statusline、status path 都經同一顆 runtime）；`rt.EventSink` 由 W8 `wireEventBus` 指派，shadow 組裝的拒絕訊息不再列它。
+- 尚未接（等前面的單進 main）：`hook-spool-scanner` 迴圈（建構函式在 W1D #2529）、#2540 的服務（`obsUnported2540` 七項目前回 `observewire.Unported`）、真 core 回放守門（錄製樣本在 #2504）。
+- 對照表：`reports/go-p3-2520-test-mapping.tsv`。
+
 ## P3 事件匯流排與 `/ws`（P3-0d，`internal/eventbus`、`internal/ws`）
 
 元件在 P3-0d；接線在 W8（#2526，`cmd/agents-managerd-go/wire_events.go`）：
@@ -2214,6 +2225,24 @@ Rust `daemon/src/lifecycle_tests/hookrecv/` 共 80 條：已轉譯 62、近似 7
 - steer（`codex_steer.rs` → `Steerer`）：插隊不建新回合，那一句記成進行中回合的補充（`sent_via=supplement`），回 `send_now: "steered"`。打字前先在 `codex_steers` 記 `pending`，同一個 request id 重送以記憶體快取（上限 1024、滿了淘汰一筆）或 DB 帳為準、不再打第二次；字不同回 409；一個字都沒進 pane 就撤掉 pending 帳。claude 2.1.281 起走 `ClaudeSteerDelivery`（`queue.SendNow.SteerDelivery`），其餘走一般送出。補記訊息或綁附件失敗回 503（`sent:true`），重送只補記。實作可直接當 `OrchestratorDeps.Steer`。
 - 插隊送出（claude send-now）：`OrchestratorDeps.SendNow` 直接用 `queue.SendNow`、`Interrupt` 用 `stop.Service`（編譯期斷言）；打字、按鍵、送達證據由 delivery 的 `SendNowServices` 提供。欠著收尾的 owed_delivery 仍未移植：run 結束、停 bot、Esc 與 hook 補帳那幾條路徑隨 P3-2o 接線。
 - 接線待辦：`queue.Gates.AcceptResumeMenu`／`WithdrawUnlessResumed` 與 `delivery.ClaudeResumeMenu` 改接本套件；`NudgeServices.QueueNudge` 接本單第三段的 `QueueForNextTurn`（`daemon` lane）；`begin_external_turn` 移植時以 `LiveApplyWindows.Match` 壓掉 live apply 自己造成的外部回合（三條 daemon 測試延後到那時轉譯）。
+
+## P3 lifecycle shadow 回放（P3-2r，#2504）
+
+- 樣本：`scripts/ops/shadow-record-lifecycle.py` 在沙盒裡跑 release 版 Rust daemon（`[golden] trace=true`）、真 herdr 與 stub agent，錄下 claude／codex／agy／grok 共 36 個 `POST /hook/{provider}`，另用 `herdr pane report-agent` 回報 pane 狀態，覆蓋 herdr 開 external 回合、Stop 從 transcript 補回 user prompt 的路徑；沙盒 HOME 的 transcript roots（claude projects、codex sessions、agy brain）照 CLI 順序逐步寫入，Rust 才會收 `transcript_path` 並讀檔。輸出存成純文字 `godaemon/internal/lifecycle/hookproc/testdata/shadow/hooks/{trace.jsonl,init.sql,expected.sql,transcripts.jsonl}`；`transcripts.jsonl` 每行是 `{before_hook, path, line}`，回放在第 n 個 hook 前把 `before_hook == n` 的行附加到暫存根下的 `path`，路徑換成 `/shadow-rec`，hook token 換成常數；repo 不放 sqlite 檔。
+- 回放：`TestShadowReplayOfRecordedHooks` 以 `testdb.Fresh`＋`*.sql` 組 bundle，交給 `shadow.Run`。driver 收到 `herdr_event` 時，用替身更新 `runs.agent_status`，並在轉 working 時以 `turnclose.InsertExternalTurn` 開回合（Go 的 StatusStore 與 `ExternalTurns.Begin` 未接）。hook 照 Rust `runners/hookrecv.rs::receive` 分流：StatusLine 拿 bot 鎖跑 `ProcessLocked`，其餘走 `hookinbox.Accept`→`ProcessFor`→`MarkDone`。transcript 判斷接真 `transcriptread.AllowedFor`／`LocalAllowedFor`（roots 對齊 Rust `trusted_roots_for`），中斷收尾接真 `stop.Service`，WS 走 `messages.WireMessage`／`WireTurn`，`db.SetNowFunc` 接回放時鐘。
+- 判定：殘留差異必須與 `attributedHookDiffs` 逐項相同（目前 `bot_status` ×46、`turn_progress` ×5、`quota_cache` ×1，皆為缺接線）；扣除後的 diff_rate 必須 ≤ Gate 1（5%）。原始 diff_rate 26.53%；臨時整合 W0–W1E／W8 的真接線量測與缺口清單也在收斂路徑見 `reports/go-p3-2r-checkpoint.md`。
+- 引擎選項（`internal/shadow/ulidrefs.go`）：
+  - `RemapULIDRefs` 依內容配對新 ULID，並改寫跨表與 WS payload 內的參照。
+    - 配對簽章裡，JSON 欄位先正規化鍵序；尚未配對的新 ULID 視為萬用值，讓 turns↔hook_events 這種互相參照也配得上。
+    - 內容配不上的剩餘列，只有兩邊各剩一筆時才配對。其餘保持 missing／extra，不按位置硬配。
+  - `TimestampSlackMS` 只對 `WriteTimestampWhitelist` 列出的完整路徑放寬，用來吸收 Rust inbox 非同步處理造成的時間差。
+    - DB 寫成 `表.欄`；`_json` 欄位內寫 `表.欄.鍵路徑`，例 `runs.status_json.agm_state_at`。
+    - WS 寫 `ws.<kind>.<payload 路徑>`，例 `ws.bot_status.run.subagent_json.at`。
+    - 不在清單上的時間欄位，差距在容許值內仍算差異。
+    - 推導時間用 `DerivedTimestamps`：只有在兩邊相對同層 `From` 欄位的位移相同、且位移在 `Offsets` 內時才放寬。preset 用它處理 `limit_hit.until`：只在保底分支（`at`＋5 小時或 7 天）放寬；有讀數時 `until` 是上游的 `resets_at`，差距仍算差異。
+  - 背景 WS 事件兩邊都濾掉。lifecycle／hook 回放一律用 `shadow.WithLifecyclePreset(RunOptions{…})` 套同一組比對選項（ULID 改寫、500ms 容許、開機背景表與事件、hook 寫入時間白名單），contract 情境 harness 與 hookproc 回放不各自列。
+- driver 依賴 hookproc 測試裡的 fake Host，所以留在測試內；等組裝根完成後再搬進 `internal/shadow`，並接上 `cmd/shadow-replay`。
+
 ## 分享 bot 的遠端檔案、位置、籠子與管理（P3-5d，`internal/share/admin`）
 
 對照 `crates/am-share/src/share/{remote_fs,site,cage,admin}.rs` 與 `share/mod.rs` 的保留標記鎖。測試對照：`reports/go-p3-5d-test-mapping.tsv`。

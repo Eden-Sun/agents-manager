@@ -61,6 +61,7 @@ daemon/src/api.rs|daemon,go|@rust|@default
 daemon/src/runners/hookrecv.rs|daemon,go|@rust|@default
 daemon/src/supervisor_tests/shadow_fixture.rs|daemon,go|@rust|@default
 daemon/src/identity_prefs.rs|daemon,go|@rust|@default
+crates/am-lifecycle/src/lifecycle/recheck_status.rs|daemon,go|@rust|@default
 daemon/src/runners/claude_login_expiry.rs|daemon,go|@rust|@default
 daemon/src/runners/quota.rs|daemon,go|@rust|@default
 daemon/src/runners/relay_deputy.rs|daemon,go|@rust|@default
@@ -146,6 +147,8 @@ crates/am-lifecycle/src/turn_error.rs|daemon,go|@rust|@default
 crates/am-lifecycle/src/handoff.rs|daemon,go|@rust|@default
 crates/am-lifecycle/src/hookrecv/*|daemon,go|@rust|@default
 crates/am-lifecycle/src/handoff.rs|daemon,go|@rust|@default
+crates/am-lifecycle/src/lifecycle/claude_child_log.rs|daemon,go|@rust|@default
+crates/am-lifecycle/src/lifecycle/agy_session.rs|daemon,go|@rust|@default
 crates/am-base/src/kill_guard.rs|daemon,go|@rust|@default
 crates/am-base/src/cache_clock.rs|daemon,go|@rust|@default
 crates/am-base/src/supervisor_inbox.rs|daemon,go|@rust|@default

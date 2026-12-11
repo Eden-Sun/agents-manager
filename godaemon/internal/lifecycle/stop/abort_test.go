@@ -140,3 +140,43 @@ func TestATargetedAbortRefusesWhenTheTargetChanged(t *testing.T) {
 		t.Fatal(out, err)
 	}
 }
+
+func (e *env) abortRows() string {
+	return e.str("SELECT group_concat(r, ';') FROM (SELECT id||' '||status||' '||delivery AS r FROM turns UNION ALL SELECT 'message '||id||' '||content FROM messages ORDER BY 1)")
+}
+
+func TestUnlockingFromTheNoticeOnlyTouchesTheDiagnosedTurn(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	e.turn("first", "completed")
+	second := e.turn("second", "in_flight")
+	e.unknownTurn("other")
+	before := e.abortRows()
+	for _, target := range []AbortTarget{{RunID: "r", TurnID: "first"}, {RunID: "another-run", TurnID: ports.TurnID(second)}} {
+		_, err := e.s.AbortTurns(bg, "b", &target)
+		if body := reason(t, err, ports.LcConflict); body["reason"] != "abort_target_changed" {
+			t.Fatal(body)
+		}
+	}
+	if e.abortRows() != before || e.h.total() != 0 {
+		t.Fatalf("a refused abort writes nothing and sends nothing: %d", e.h.total())
+	}
+	if _, err := e.s.AbortTurns(bg, "b", &AbortTarget{RunID: "r", TurnID: ports.TurnID(second)}); err != nil {
+		t.Fatal(err)
+	}
+	if e.status(second) != "failed" || e.delivery("other") != "unknown" {
+		t.Fatal(e.status(second), e.delivery("other"))
+	}
+	sent := false
+	e.h.mu.Lock()
+	for _, c := range e.h.calls {
+		sent = sent || strings.Contains(c, "send_keys")
+	}
+	e.h.mu.Unlock()
+	if !sent {
+		t.Fatal("the targeted abort sends keys")
+	}
+	if _, err := e.s.AbortTurns(bg, "b", nil); err != nil || e.delivery("other") != "failed" {
+		t.Fatal(err, e.delivery("other"))
+	}
+}

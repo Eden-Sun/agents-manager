@@ -206,6 +206,9 @@ type RunOptions struct {
 	WriteTimestampWhitelist []string
 	DisableTimestampWindows bool
 	NormalizeNewULIDs       *bool
+	RemapULIDRefs           bool
+	TimestampSlackMS        int64
+	DerivedTimestamps       []DerivedTimestamp
 	Gate1Threshold          float64
 	StartTime               time.Time
 }
@@ -311,6 +314,29 @@ func computeEntryWindow(entry TraceEntry, prevAnchorMS int64) TimeWindow {
 	return TimeWindow{Seq: entry.Seq, StartMS: entry.TSMs, EndMS: entry.TSMs, Source: "point"}
 }
 
+func (opts RunOptions) ComparisonOptions() DiffOptions {
+	var whitelist []string
+	if !opts.DisableTimestampWindows {
+		if len(opts.WriteTimestampWhitelist) > 0 {
+			whitelist = normalizeList(opts.WriteTimestampWhitelist)
+		} else {
+			whitelist = normalizeList(DefaultWriteTimestampFields)
+		}
+	}
+	return DiffOptions{
+		IgnoreDBColumns:         opts.IgnoreDBColumns,
+		IgnoreDBTables:          opts.IgnoreDBTables,
+		IgnoreWSFields:          opts.IgnoreWSFields,
+		BackgroundWSEvents:      opts.BackgroundWSEvents,
+		RedactContent:           opts.RedactContent,
+		WriteTimestampWhitelist: whitelist,
+		DisableTimestampWindows: opts.DisableTimestampWindows,
+		RemapULIDRefs:           opts.RemapULIDRefs,
+		TimestampSlackMS:        opts.TimestampSlackMS,
+		DerivedTimestamps:       opts.DerivedTimestamps,
+	}
+}
+
 func Run(ctx context.Context, opts RunOptions) (Report, error) {
 	bundle, err := LoadBundle(opts.BundleDir)
 	if err != nil {
@@ -407,35 +433,24 @@ func Run(ctx context.Context, opts RunOptions) (Report, error) {
 	}
 
 	httpRecords := env.CapturedHTTPs()
-	var activeWhitelist []string
-	if !opts.DisableTimestampWindows {
-		if len(opts.WriteTimestampWhitelist) > 0 {
-			activeWhitelist = normalizeList(opts.WriteTimestampWhitelist)
-		} else {
-			activeWhitelist = normalizeList(DefaultWriteTimestampFields)
-		}
-	}
-
-	diffOpts := DiffOptions{
-		IgnoreDBColumns:         opts.IgnoreDBColumns,
-		IgnoreDBTables:          opts.IgnoreDBTables,
-		IgnoreWSFields:          opts.IgnoreWSFields,
-		BackgroundWSEvents:      opts.BackgroundWSEvents,
-		FilterUnattributedWS:    filterUnattributed,
-		HTTPRecords:             httpRecords,
-		HandledWindows:          handledWindows,
-		RedactContent:           opts.RedactContent,
-		MaskActualDB:            maskActual,
-		WriteTimestampWhitelist: activeWhitelist,
-		DisableTimestampWindows: opts.DisableTimestampWindows,
-		NormalizeNewULIDs:       normULIDs,
-		Tracker:                 tracker,
-		AppliedTSWindows:        &appliedTS,
-		NormalizedULIDs:         normULIDCounts,
-	}
+	diffOpts := opts.ComparisonOptions()
+	activeWhitelist := diffOpts.WriteTimestampWhitelist
+	diffOpts.FilterUnattributedWS = filterUnattributed
+	diffOpts.HTTPRecords = httpRecords
+	diffOpts.HandledWindows = handledWindows
+	diffOpts.MaskActualDB = maskActual
+	diffOpts.NormalizeNewULIDs = normULIDs
+	diffOpts.Tracker = tracker
+	diffOpts.AppliedTSWindows = &appliedTS
+	diffOpts.NormalizedULIDs = normULIDCounts
 
 	rep.HTTP = DiffHTTP(httpRecords, diffOpts)
 
+	if opts.RemapULIDRefs && normULIDs {
+		if diffOpts.refs, err = prepareULIDRefs(ctx, initDB, expectedDB, env.DB, diffOpts); err != nil {
+			return rep, fmt.Errorf("pair new ulids: %w", err)
+		}
+	}
 	dbRep, err := DiffDB(ctx, initDB, expectedDB, env.DB, diffOpts)
 	if err != nil {
 		return rep, fmt.Errorf("diff db: %w", err)

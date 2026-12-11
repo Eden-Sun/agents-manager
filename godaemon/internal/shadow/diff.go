@@ -162,6 +162,7 @@ type WSDiffReport struct {
 	Actual               int            `json:"actual"`
 	BackgroundFiltered   int            `json:"background_filtered"`
 	BackgroundKinds      map[string]int `json:"background_kinds,omitempty"`
+	ActualBackground     int            `json:"actual_background_filtered"`
 	UnattributedFiltered int            `json:"unattributed_filtered"`
 	UnattributedKinds    map[string]int `json:"unattributed_kinds,omitempty"`
 	TotalCompared        int            `json:"total_compared"`
@@ -237,6 +238,10 @@ type DiffOptions struct {
 	Tracker                 *MaskTracker
 	AppliedTSWindows        *[]AppliedTimestampWindow
 	NormalizedULIDs         map[string]int
+	RemapULIDRefs           bool
+	TimestampSlackMS        int64
+	DerivedTimestamps       []DerivedTimestamp
+	refs                    *ulidRefs
 }
 
 type dbColumn struct {
@@ -435,6 +440,14 @@ func DiffDB(ctx context.Context, initDB, expectedDB, actualDB *sql.DB, opts Diff
 	actSet := toStringSet(actTables)
 	initSet := toStringSet(initTables)
 
+	refs := opts.refs
+	if refs == nil && opts.RemapULIDRefs && opts.NormalizeNewULIDs && initDB != nil {
+		refs, err = buildULIDRefs(ctx, initDB, expectedDB, actualDB, allTables, ignoreColSet, ignoreTblSet, tsSet)
+		if err != nil {
+			return rep, err
+		}
+	}
+
 	for _, table := range allTables {
 		if ignoreTblSet[strings.ToLower(table)] {
 			if expSet[table] {
@@ -491,6 +504,8 @@ func DiffDB(ctx context.Context, initDB, expectedDB, actualDB *sql.DB, opts Diff
 			}
 		}
 
+		expRows = refs.apply(table, commonCols, expRows, true)
+		actRows = refs.apply(table, commonCols, actRows, false)
 		if opts.NormalizeNewULIDs && initRows != nil {
 			expRows, actRows = remapNewULIDRows(table, commonCols, initRows, expRows, actRows, ignoreColSet, tsSet, opts.NormalizedULIDs)
 		}
@@ -527,7 +542,8 @@ func DiffDB(ctx context.Context, initDB, expectedDB, actualDB *sql.DB, opts Diff
 				}
 				ev := er[col.Name]
 				av := ar[col.Name]
-				if !cellValuesEqual(table, col.Name, ev, av, tsSet, opts.HandledWindows, opts.AppliedTSWindows) {
+				if !cellValuesEqual(table, col.Name, ev, av, tsSet, opts.HandledWindows, opts.AppliedTSWindows) &&
+					!(ev.Valid && av.Valid && cellWithinSlack(ev.String, av.String, table+"."+col.Name, opts.slackRules(tsSet))) {
 					rowDiff = true
 					rep.Diffs = append(rep.Diffs, DBDiffEntry{
 						Table:    table,
@@ -775,6 +791,15 @@ func DiffWSEvents(expected []WSOutEntry, actual []CapturedWSEvent, opts DiffOpti
 		filteredExp = append(filteredExp, expWithWin{ev: ev, win: win})
 	}
 	rep.Expected = len(filteredExp)
+	var keptAct []CapturedWSEvent
+	for _, a := range actual {
+		if bgSet[strings.ToLower(a.EventKind)] {
+			rep.ActualBackground++
+			continue
+		}
+		keptAct = append(keptAct, a)
+	}
+	actual = keptAct
 
 	type normWS struct {
 		kind string
@@ -785,11 +810,13 @@ func DiffWSEvents(expected []WSOutEntry, actual []CapturedWSEvent, opts DiffOpti
 	expNorms := make([]normWS, len(filteredExp))
 	for i, item := range filteredExp {
 		n, s := prepareJSON(item.ev.Data, false, opts.RedactContent, ignoreMap, nil)
+		n = opts.refs.substitute(n, true)
 		expNorms[i] = normWS{kind: item.ev.EventKind, norm: n, str: s, win: item.win}
 	}
 	actNorms := make([]normWS, len(actual))
 	for i, a := range actual {
-		n, s := prepareJSON(a.Data, true, opts.RedactContent, ignoreMap, opts.Tracker)
+		n, s := prepareJSON(a.Data, opts.MaskActualDB, opts.RedactContent, ignoreMap, opts.Tracker)
+		n = opts.refs.substitute(n, false)
 		actNorms[i] = normWS{kind: a.EventKind, norm: n, str: s}
 	}
 
@@ -807,7 +834,8 @@ func DiffWSEvents(expected []WSOutEntry, actual []CapturedWSEvent, opts DiffOpti
 		if recordTS {
 			applied = opts.AppliedTSWindows
 		}
-		return jsonValuesEqual(e.norm, a.norm, "ws."+e.kind, tsSet, windows, applied)
+		return jsonValuesEqual(e.norm, a.norm, "ws."+e.kind, tsSet, windows, applied) ||
+			opts.TimestampSlackMS > 0 && jsonWithinSlack(e.norm, a.norm, "ws."+e.kind, opts.slackRules(tsSet))
 	}
 
 	m, n := len(expNorms), len(actNorms)
@@ -988,8 +1016,8 @@ func FormatSummary(rep Report) string {
 	if len(rep.DB.IgnoredTables) > 0 {
 		fmt.Fprintf(&b, "  db_ignored_tables: %s\n", strings.Join(rep.DB.IgnoredTables, ", "))
 	}
-	fmt.Fprintf(&b, "  ws:    expected=%d actual=%d matched=%d diff=%d background_filtered=%d unattributed_filtered=%d\n",
-		rep.WS.Expected, rep.WS.Actual, rep.WS.Matched, rep.WS.Diff, rep.WS.BackgroundFiltered, rep.WS.UnattributedFiltered)
+	fmt.Fprintf(&b, "  ws:    expected=%d actual=%d matched=%d diff=%d background_filtered=%d actual_background_filtered=%d unattributed_filtered=%d\n",
+		rep.WS.Expected, rep.WS.Actual, rep.WS.Matched, rep.WS.Diff, rep.WS.BackgroundFiltered, rep.WS.ActualBackground, rep.WS.UnattributedFiltered)
 	if len(rep.WS.BackgroundKinds) > 0 {
 		fmt.Fprintf(&b, "  ws_background_kinds: %s\n", formatCountMap(rep.WS.BackgroundKinds))
 	}

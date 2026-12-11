@@ -1,0 +1,15 @@
+rust_file	rust_test	go_test
+daemon/src/runners/hookrecv.rs	receive（StatusLine 不進 inbox、回 {}；其餘 accept 回 stored）	TestShadowReplayOfRecordedHooks（http 36/36 一致）
+daemon/src/runners/hookrecv.rs	spawn_statusline（拿 bot 鎖 process_locked）	TestShadowReplayOfRecordedHooks（agy state 兩則、runs.status_json）
+daemon/src/runners/hook_inbox.rs	逐 bot 排空：process_for→mark_done	TestShadowReplayOfRecordedHooks（hook_events 31 列 processed_at、dedupe_key）
+crates/am-lifecycle/src/lifecycle/hookrecv	claude UserPromptSubmit／Stop／重複 Stop／stop_hook_active／Notification／PreCompact／PostCompact／SessionStart compact／SubagentStop／Interrupt／StopFailure rate_limit	TestShadowReplayOfRecordedHooks（turns、messages、runs.subagent_json）
+crates/am-lifecycle/src/lifecycle/hookrecv	codex UserPromptSubmit／Stop／stop_hook_active／agent-turn-complete	TestShadowReplayOfRecordedHooks
+crates/am-lifecycle/src/lifecycle/hookrecv	agy SessionStart／PreInvocation／Stop 未閒置／Stop fullyIdle／Stop ERROR 額度	TestShadowReplayOfRecordedHooks
+crates/am-lifecycle/src/lifecycle/hookrecv	grok session_start／stop end_turn／stop cancelled	TestShadowReplayOfRecordedHooks
+crates/am-lifecycle/src/lifecycle/stop	terminal_interrupted_locked（使用者中斷收尾、interrupted by user）	TestShadowReplayOfRecordedHooks（接真 stop.Service）
+crates/am-base/src/golden_record.rs	trace＋init／expected_final 錄製格式	scripts/ops/shadow-record-lifecycle.py＋testdata/shadow/hooks
+（shadow 引擎）	新 ULID 跨表參照配對	TestRemapULIDRefsPairsRowsAcrossTables
+（shadow 引擎）	非同步寫入時間容許值	TestTimestampSlackOnlyCoversWhitelistedColumnsWithinBound
+crates/am-base/src/transcript_read.rs	trusted_roots_for／allowed（本機路徑須在既有 root 下）	TestShadowReplayOfRecordedHooks（runs.transcript_path 三家一致；拒收時多 3 列驗紅）
+crates/am-lifecycle/src/hookrecv.rs＋lifecycle/interrupt_grace.rs	hook 處理讀 transcript tail（read_tail，13 次）	TestShadowReplayOfRecordedHooks（transcripts.jsonl 逐 hook 重建）
+daemon/src/runners/events.rs＋crates/am-lifecycle/src/lifecycle/poller.rs	pane 轉 working 且無進行中回合→begin_external_turn；Stop 時 humanStartedPrompt 從 transcript 補 user prompt	TestShadowReplayOfRecordedHooks（cp-7 補回訊息一致；拿掉補讀即缺一列驗紅）
