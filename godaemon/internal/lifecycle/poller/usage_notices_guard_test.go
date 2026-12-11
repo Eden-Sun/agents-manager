@@ -18,6 +18,7 @@ type faultyNoticeHost struct {
 	noticeHost
 	lines     *[]uint32
 	paneErr   error
+	noClient  bool
 	readErr   error
 	insertErr error
 }
@@ -25,6 +26,9 @@ type faultyNoticeHost struct {
 func (h faultyNoticeHost) FallbackPane(ctx context.Context, run db.Run) (FallbackPane, error) {
 	if h.paneErr != nil {
 		return nil, h.paneErr
+	}
+	if h.noClient {
+		return nil, nil
 	}
 	p, _ := h.noticeHost.FallbackPane(ctx, run)
 	return faultyPane{FallbackPane: p, err: h.readErr, lines: h.lines}, nil
@@ -266,5 +270,38 @@ func TestTheCaptureReadsTheLast200UnwrappedLines(t *testing.T) {
 	}
 	if !slices.Equal(lines, []uint32{200}) {
 		t.Fatalf("lines = %v", lines)
+	}
+}
+
+func TestARunWithoutAHerdrClientIsSkippedQuietly(t *testing.T) {
+	e := newFB(t)
+	bot, run, turn := e.limitTurn("codex", limitScreen)
+	if err := e.captureWith(faultyNoticeHost{noticeHost: e.plainHost(), noClient: true}, bot, run, nil); err != nil {
+		t.Fatalf("no Herdr client for this run is not an error: %v", err)
+	}
+	if e.status(turn) != "in_flight" || len(e.host.marked) != 0 || len(e.host.shadow) != 0 {
+		t.Fatal("no client: nothing marked", e.status(turn), e.host.marked, e.host.shadow)
+	}
+	if n := e.one("SELECT COUNT(*) FROM messages WHERE role='system'"); n != "0" {
+		t.Fatal("no client: no notice", n)
+	}
+}
+
+func TestAnInFlightReadErrorKeepsTheFirstSightingForTheRetry(t *testing.T) {
+	e := newFB(t)
+	bot, run, turn := e.limitTurn("codex", limitScreen)
+	e.rawExec("UPDATE turns SET resend_count='not-a-number' WHERE id='" + turn + "'")
+	if err := e.capture(bot, run, nil); err == nil {
+		t.Fatal("a turn that cannot be scanned must surface")
+	}
+	if n := e.one("SELECT COUNT(*) FROM messages WHERE role='system'"); n != "0" || len(e.host.marked) != 0 {
+		t.Fatal("nothing written or marked before the turn is read", n, e.host.marked)
+	}
+	e.exec("UPDATE turns SET resend_count=0 WHERE id=?", turn)
+	if err := e.capture(bot, run, nil); err != nil {
+		t.Fatal(err)
+	}
+	if e.status(turn) != "failed" || len(e.host.marked) != 1 {
+		t.Fatal("the retry on the same screen still closes the turn", e.status(turn), e.host.marked)
 	}
 }

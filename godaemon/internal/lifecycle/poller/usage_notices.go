@@ -54,6 +54,9 @@ func CaptureCodexUsageNotices(ctx context.Context, d NoticeDeps, botID ports.Bot
 	if err != nil {
 		return err
 	}
+	if client == nil {
+		return nil
+	}
 	read, err := client.Read(ctx, *run.PaneID, ports.PaneReadRecentUnwrapped, 200)
 	if err != nil {
 		return err

@@ -176,6 +176,9 @@ func (f *Fallbacker) fromPane(ctx context.Context, bot db.Bot, run db.Run, turn 
 	if err != nil {
 		return false, fmt.Errorf("no Herdr session is available for run `%s`: %w", run.ID, err)
 	}
+	if client == nil {
+		return false, fmt.Errorf("no Herdr session is available for run `%s`", run.ID)
+	}
 	read, err := client.Read(ctx, paneID, ports.PaneReadRecentUnwrapped, 200)
 	if err != nil {
 		return false, err
