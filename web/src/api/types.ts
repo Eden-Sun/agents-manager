@@ -776,7 +776,11 @@ export interface PatchBotResult {
 export const EFFORT_OPTIONS = ['low', 'medium', 'high', 'xhigh'] as const
 export const CLAUDE_EFFORT_OPTIONS = ['low', 'medium', 'high', 'xhigh', 'max'] as const
 export const CODEX_EFFORT_OPTIONS = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'] as const
-export const MUSE_EFFORT_OPTIONS = ['minimal', 'low', 'medium', 'high', 'xhigh'] as const
+export const MUSE_EFFORT_OPTIONS = ['minimal', 'low', 'medium', 'high', 'xhigh', 'max'] as const
+export const MUSE_SPARK_12_EFFORT_OPTIONS = ['minimal', 'low', 'medium', 'high', 'xhigh'] as const
+export function museEffortsFor(model: string | null | undefined): readonly string[] {
+  return model === 'muse-spark-1.2' ? MUSE_SPARK_12_EFFORT_OPTIONS : MUSE_EFFORT_OPTIONS
+}
 export const OPENAI_API_EFFORT_OPTIONS = ['none', 'low', 'medium', 'high', 'xhigh', 'max'] as const
 export const OPENAI_API_NO_NONE_EFFORT_OPTIONS = ['low', 'medium', 'high', 'xhigh', 'max'] as const
 export function openAiApiEffortsFor(model: string | null | undefined): readonly string[] {

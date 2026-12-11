@@ -3,7 +3,7 @@ import { isApiKind } from './kindMeta'
 import type { ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import type { BotKind, ModelInfo, ModelsMeta, PatchBotInput } from '../api/types'
-import { CLAUDE_EFFORT_OPTIONS, CODEX_EFFORT_OPTIONS, EFFORT_OPTIONS, FAST_TIER, HIDDEN_MODELS, MODEL_OPTIONS, MUSE_EFFORT_OPTIONS, openAiApiEffortsFor, agyModelAllowed, canonicalModel, effortLabel } from '../api/types'
+import { CLAUDE_EFFORT_OPTIONS, CODEX_EFFORT_OPTIONS, EFFORT_OPTIONS, FAST_TIER, HIDDEN_MODELS, MODEL_OPTIONS, museEffortsFor, openAiApiEffortsFor, agyModelAllowed, canonicalModel, effortLabel } from '../api/types'
 import { compareGptModels, formatGptModelLabel } from '../lib/gptModel'
 import { buildAgyFamilyOrder, compareAgyModels, formatAgyEffortLabel, formatAgyModelLabel } from '../lib/agyModel'
 import { agyEffortOf, agyGroupMembers, agyGroupOf, groupAgyModels, pickAgyVariant } from '../lib/agyModelGroup'
@@ -22,20 +22,18 @@ function staticModels(kind: BotKind): ModelInfo[] {
   const efforts =
     kind === 'agy'
       ? []
-      : kind === 'muse'
-        ? [...MUSE_EFFORT_OPTIONS]
-        : kind === 'grok'
-          ? [...EFFORT_OPTIONS]
-          : kind === 'codex'
-            ? [...CODEX_EFFORT_OPTIONS]
-            : [...CLAUDE_EFFORT_OPTIONS]
+      : kind === 'grok'
+        ? [...EFFORT_OPTIONS]
+        : kind === 'codex'
+          ? [...CODEX_EFFORT_OPTIONS]
+          : [...CLAUDE_EFFORT_OPTIONS]
   return MODEL_OPTIONS[kind].map((id, i) => ({
     id,
     display_name: id,
     description: '',
-    is_default: kind === 'muse' ? false : kind === 'openai-api' ? id.includes('astra') : i === 0,
+    is_default: kind === 'muse' ? id === 'muse-wonder-1.0' : kind === 'openai-api' ? id.includes('astra') : i === 0,
     default_effort: kind === 'claude-api' || kind === 'muse' ? 'high' : kind === 'openai-api' ? 'medium' : null,
-    efforts: kind === 'openai-api' ? [...openAiApiEffortsFor(id)] : efforts,
+    efforts: kind === 'openai-api' ? [...openAiApiEffortsFor(id)] : kind === 'muse' ? [...museEffortsFor(id)] : efforts,
     service_tiers: kind === 'claude-api' ? [{ id: 'fast', name: 'fast', description: t('speed=fast（單價 2 倍）') }] : [],
   }))
 }

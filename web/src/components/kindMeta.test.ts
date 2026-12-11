@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { apiProvider, isApiKind, KIND_LABEL } from './kindMeta'
 import { shortModel } from '../lib/shortModel'
 import { parseModelSeries } from '../lib/modelSeries'
-import { CREATABLE_KINDS, MODEL_OPTIONS, MUSE_EFFORT_OPTIONS, openAiApiEffortsFor } from '../api/types'
+import { CREATABLE_KINDS, MODEL_OPTIONS, museEffortsFor, openAiApiEffortsFor } from '../api/types'
 import { cliLoginCommand } from '../lib/quotaLogin'
 
 test('isApiKind：claude-api 與 openai-api 是 API kind；CLI kind 不是', () => {
@@ -37,9 +37,10 @@ test('shortModel：openai-api 留下版本與名稱（gpt-6.2-astra → 6.2-astr
   assert.equal(shortModel('openai-api', 'gpt-6.2-sol'), '6.2-sol')
 })
 
-test('muse kind：5 個模型、minimal~xhigh 強度、去 muse- 前綴縮寫、muse login 指令', () => {
+test('muse kind：5 個模型、預設 muse-wonder-1.0、minimal~max（spark-1.2 無 max）、去 muse- 前綴縮寫、muse login 指令', () => {
   assert.deepEqual([...MODEL_OPTIONS.muse], ['muse-wonder-1.0', 'muse-ember-1.1', 'muse-ember-1.0', 'muse-spark-1.3', 'muse-spark-1.2'])
-  assert.deepEqual([...MUSE_EFFORT_OPTIONS], ['minimal', 'low', 'medium', 'high', 'xhigh'])
+  assert.deepEqual([...museEffortsFor('muse-wonder-1.0')], ['minimal', 'low', 'medium', 'high', 'xhigh', 'max'])
+  assert.deepEqual([...museEffortsFor('muse-spark-1.2')], ['minimal', 'low', 'medium', 'high', 'xhigh'])
   assert.equal(shortModel('muse', 'muse-spark-1.3'), 'spark-1.3')
   assert.equal(shortModel('muse', 'muse-wonder-1.0'), 'wonder-1.0')
   assert.equal(cliLoginCommand('muse', {}), 'muse login')
