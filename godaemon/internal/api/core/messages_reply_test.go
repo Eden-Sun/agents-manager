@@ -154,3 +154,15 @@ func TestAFarFutureQuoteUsesChronoTzsLastOffset(t *testing.T) {
 		}
 	}
 }
+
+func TestTheSameDayCheckAlsoUsesChronoTzForNow(t *testing.T) {
+	loc, err := time.LoadLocation("America/New_York")
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := time.Date(2100, 7, 1, 3, 0, 0, 0, time.UTC)
+	now := time.Date(2100, 7, 1, 4, 30, 0, 0, time.UTC)
+	if got := whenLabel(at, now, loc); got != "22:00" {
+		t.Fatal(got)
+	}
+}
