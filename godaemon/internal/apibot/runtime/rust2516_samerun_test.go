@@ -233,6 +233,7 @@ func TestSameRunStopWaitsForRebindHandoverBeforeCAS(t *testing.T) {
 				return err
 			})
 			pending16(t, cancelled, "cancel before the runner joins")
+			g.waitCancelSignal("r")
 			runnerRelease()
 			if err := result16(t, cancelled, "cancel and join"); err != nil {
 				t.Fatal(err)

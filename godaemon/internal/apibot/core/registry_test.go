@@ -535,3 +535,29 @@ func TestPanicLogsOnlyTheValueTypeNotTheValue(t *testing.T) {
 		t.Fatalf("log leaked the panic value: %s", out)
 	}
 }
+
+func TestCancelSignalledReportsOnlyALiveSlotWhoseContextWasCancelled(t *testing.T) {
+	registry := NewAPIBotRegistry()
+	release := make(chan struct{})
+	ticket, err := registry.SpawnTracked(RunTurnKey{RunID: "r1", TurnID: "t1"}, func(ctx context.Context) (TurnOutcome, error) {
+		<-release
+		return TurnCancelled(), nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if registry.CancelSignalled("r1") || registry.CancelSignalled("missing") {
+		t.Fatal("nothing was cancelled yet")
+	}
+	ticket.Cancel()
+	if !registry.CancelSignalled("r1") {
+		t.Fatal("a cancelled live slot reports the signal")
+	}
+	close(release)
+	if _, err := ticket.Join(); err != nil {
+		t.Fatal(err)
+	}
+	if registry.CancelSignalled("r1") {
+		t.Fatal("a joined slot is gone")
+	}
+}

@@ -158,6 +158,7 @@ func TestIdleStopProofDrainsSpawnPausedAfterOwnerWritesBeforeRegistry(t *testing
 	if !g.rt.Live(context.Background(), key16) {
 		t.Fatal("the tracked runner stays live until its gate is released")
 	}
+	g.waitCancelSignal("r")
 	releaseRunner()
 	if err := result16(t, proof, "stop proof"); err != nil {
 		t.Fatal(err)

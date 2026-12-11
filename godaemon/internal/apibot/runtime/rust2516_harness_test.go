@@ -230,6 +230,11 @@ func (g *rig16) waitProof(k FullKey) {
 	})
 }
 
+func (g *rig16) waitCancelSignal(run string) {
+	g.t.Helper()
+	waitFor(g.t, "runner cancel signal", func() bool { return g.rt.registry.CancelSignalled(run) })
+}
+
 func (g *rig16) waitOwnerExit(k FullKey) {
 	g.t.Helper()
 	waitFor(g.t, "owner exit", func() bool {
