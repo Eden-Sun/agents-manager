@@ -473,6 +473,9 @@ func TestACwdPromptFallsThroughToTheDialogPassWhenNotAnswered(t *testing.T) {
 		if g.tr.IsOpen(id) || g.run(id).AgentStatus != "idle" {
 			t.Fatal(name, "the dialog pass still runs and closes the episode")
 		}
+		if n := g.takeFlushes(bot); n != 1 {
+			t.Fatal(name, "only the episode close flushes the queue, not the failed answer:", n)
+		}
 	}
 }
 
