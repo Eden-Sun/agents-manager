@@ -428,3 +428,13 @@ func (m *Manager) ControlForward(ctx context.Context, name, op string, local, re
 	}
 	return runControl(ctx, entry.Cfg, ctl, []string{"-O", op, "-L", fmt.Sprintf("127.0.0.1:%d:127.0.0.1:%d", local, remote)}, 10*time.Second, name, op)
 }
+
+func (m *Manager) WaitFor(ctx context.Context, name string) (bool, string, bool) {
+	m.mu.Lock()
+	r := m.runs[name]
+	m.mu.Unlock()
+	if r == nil {
+		return false, "", false
+	}
+	return m.waitForConnection(ctx, r)
+}

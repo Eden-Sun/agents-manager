@@ -27,6 +27,12 @@ var p2Groups = map[string][]string{
 	"drafts": {
 		"PUT /api/drafts/{key}",
 	},
+	"hostcrud": {
+		"POST /api/hosts",
+		"DELETE /api/hosts/{name}",
+		"POST /api/hosts/{name}/reconnect",
+		"POST /api/hosts/{name}/tools/refresh",
+	},
 	"prefs": {
 		"PUT /api/identities/{name}/disabled",
 		"PUT /api/identities/{name}/agy-kickstart",
