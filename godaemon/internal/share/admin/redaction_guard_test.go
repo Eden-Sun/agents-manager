@@ -10,6 +10,14 @@ const pathsOnly = "carries share paths, host names and stat numbers only; no cre
 
 func TestEveryExportedTypeKeepsTheSentinelOutOfEverySurface(t *testing.T) {
 	redactguard.Check(t, ".", []redactguard.Entry{
+		redactguard.Exempt[HostFences]("HostFences", "interface"),
+		redactguard.Exempt[HostLinks]("HostLinks", "interface"),
+		redactguard.Exempt[IdentityLookup]("IdentityLookup", "interface"),
+		redactguard.Exempt[ModelLister]("ModelLister", "interface"),
+		redactguard.Exempt[Conns]("Conns", "dependency wiring: interfaces and funcs only"),
+		redactguard.Exempt[LiveSiteEnv]("LiveSiteEnv", "dependency wiring: database handle, interfaces and the data dir path"),
+		redactguard.Exempt[LiveIdentities]("LiveIdentities", "dependency wiring: interface only"),
+		redactguard.Exempt[LiveModels]("LiveModels", "dependency wiring: interface only"),
 		redactguard.Of[RFSFrame]("RFSFrame"),
 		redactguard.Of[PrivateFile]("PrivateFile"),
 		redactguard.Of[ReadWithStat]("ReadWithStat"),

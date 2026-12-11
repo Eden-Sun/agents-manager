@@ -207,7 +207,6 @@ GET	/api/bots/{id}/preview/ticket	P3-5j #2494
 PUT	/api/bots/{id}/preview/ticket	P3-5j #2494	
 PATCH	/api/bots/{id}/preview/ticket	P3-5j #2494	
 DELETE	/api/bots/{id}/preview/ticket	P3-5j #2494	
-POST	/api/bots/{id}/preview/ticket	P3-5j #2494	
 POST	/api/panes/{id}/adopt	P3-4i #2486	
 GET	/api/bots/{id}/base-snapshot	P3-5f #2459	
 POST	/api/bots/{id}/base-snapshot	P3-5f #2459	

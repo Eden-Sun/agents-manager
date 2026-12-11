@@ -294,7 +294,7 @@ type Identities interface {
 	LocalIdentityEnv(ctx context.Context, identity string) map[string]string
 }
 
-var errIdentitiesNotWired = errors.New("identity env lookup is not wired")
+var errIdentitiesNotWired = errors.New("not_wired: identity env lookup")
 
 func IdentityEnv(ctx context.Context, ids Identities, identity *string) (map[string]string, error) {
 	if identity == nil || trimUnicode(*identity) == "" {
@@ -303,7 +303,11 @@ func IdentityEnv(ctx context.Context, ids Identities, identity *string) (map[str
 	if ids == nil {
 		return nil, errIdentitiesNotWired
 	}
-	return ids.LocalIdentityEnv(ctx, *identity), nil
+	env := ids.LocalIdentityEnv(ctx, *identity)
+	if env == nil {
+		return nil, errIdentitiesNotWired
+	}
+	return env, nil
 }
 
 func lcMessage(err error) string {

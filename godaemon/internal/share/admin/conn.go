@@ -34,7 +34,7 @@ type FencedConn struct {
 	Info  ConnInfo
 }
 
-var errConnNotWired = errors.New("share host connection is not wired")
+var errConnNotWired = errors.New("not_wired: share host connection")
 
 func (c *FencedConn) Name() string { return c.Fence.HostID }
 
