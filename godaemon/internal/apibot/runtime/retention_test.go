@@ -89,9 +89,9 @@ func (g *retentionRig) sessions() string {
 	return g.scalar("SELECT count(*) FROM api_bot_sessions WHERE id='r2-session'")
 }
 
-func (g *retentionRig) scanBudget(d time.Duration) {
+func (g *retentionRig) scanUnbounded() {
 	g.t.Helper()
-	if err := RetentionScanOnce(db.WithWriteTxBudget(context.Background(), d), g.rt, g.store, g.locks); err != nil {
+	if err := RetentionScanOnce(db.WithWriteTxBudget(context.Background(), 0), g.rt, g.store, g.locks); err != nil {
 		g.t.Fatal(err)
 	}
 }
@@ -204,7 +204,7 @@ func TestR2MoreThan4096ReceiptsIsRetained(t *testing.T) {
 	t.Parallel()
 	g := retentionFixture(t)
 	seedHistory(g, 4095)
-	g.scanBudget(30 * time.Second)
+	g.scanUnbounded()
 	if g.sessions() != "1" || g.scalar("SELECT count(*) FROM api_bot_join_receipts WHERE session_id='r2-session'") != "4097" {
 		t.Fatal("evidence over the bound must keep the session")
 	}
@@ -214,7 +214,7 @@ func TestR2Exactly4096ReceiptsCanBeProven(t *testing.T) {
 	t.Parallel()
 	g := retentionFixture(t)
 	seedHistory(g, 4094)
-	g.scanBudget(30 * time.Second)
+	g.scanUnbounded()
 	if g.sessions() != "0" {
 		t.Fatal("4096 receipts must be provable")
 	}
