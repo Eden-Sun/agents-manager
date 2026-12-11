@@ -172,25 +172,27 @@ type RecordedHerdrCall struct {
 }
 
 type FakeHerdrPort struct {
-	mu          sync.Mutex
-	log         *CallLog
-	pong        ports.HerdrPong
-	screens     map[string]string
-	screenQueue map[string][]ports.HerdrPaneRead
-	ansiScreens map[string]string
-	panes       map[string]ports.HerdrPaneInfo
-	agents      map[string]ports.HerdrAgentInfo
-	layouts     map[string]ports.HerdrLayoutPane
-	procs       map[string][]ports.HerdrProcessInfo
-	shells      map[string]ports.HerdrPaneShell
-	viewports   map[string]uint32
-	workspaces  map[string]ports.HerdrWorkspaceInfo
-	tabs        map[string]ports.HerdrTabInfo
-	waitOK      bool
-	sub         *FakeHerdrSubscription
-	calls       []RecordedHerdrCall
-	nextErrs    map[string][]error
-	defaultErr  error
+	mu           sync.Mutex
+	log          *CallLog
+	pong         ports.HerdrPong
+	screens      map[string]string
+	screenQueue  map[string][]ports.HerdrPaneRead
+	ansiScreens  map[string]string
+	panes        map[string]ports.HerdrPaneInfo
+	agents       map[string]ports.HerdrAgentInfo
+	layouts      map[string]ports.HerdrLayoutPane
+	procs        map[string][]ports.HerdrProcessInfo
+	shells       map[string]ports.HerdrPaneShell
+	viewports    map[string]uint32
+	workspaces   map[string]ports.HerdrWorkspaceInfo
+	workspaceSeq int
+	wsPaneSeq    int
+	tabs         map[string]ports.HerdrTabInfo
+	waitOK       bool
+	sub          *FakeHerdrSubscription
+	calls        []RecordedHerdrCall
+	nextErrs     map[string][]error
+	defaultErr   error
 }
 
 func NewFakeHerdrPort(log *CallLog) *FakeHerdrPort {
@@ -726,8 +728,10 @@ func (h *FakeHerdrPort) WorkspaceCreate(ctx context.Context, fence ports.HostFen
 	if err := h.popErrLocked("workspace.create"); err != nil {
 		return ports.HerdrWorkspaceInfo{}, ports.HerdrPaneInfo{}, err
 	}
-	w := ports.HerdrWorkspaceInfo{ID: fmt.Sprintf("ws-%d", len(h.workspaces)+1), Label: label}
-	p := ports.HerdrPaneInfo{ID: fmt.Sprintf("pane-ws-%d", len(h.panes)+1), WorkspaceID: w.ID, Cwd: cwd}
+	h.workspaceSeq = max(h.workspaceSeq, len(h.workspaces)) + 1
+	h.wsPaneSeq = max(h.wsPaneSeq, len(h.panes)) + 1
+	w := ports.HerdrWorkspaceInfo{ID: fmt.Sprintf("ws-%d", h.workspaceSeq), Label: label}
+	p := ports.HerdrPaneInfo{ID: fmt.Sprintf("pane-ws-%d", h.wsPaneSeq), WorkspaceID: w.ID, Cwd: cwd}
 	if h.workspaces == nil {
 		h.workspaces = make(map[string]ports.HerdrWorkspaceInfo)
 	}
