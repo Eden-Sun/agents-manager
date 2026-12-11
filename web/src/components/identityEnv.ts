@@ -75,12 +75,14 @@ const HOME_VAR: Partial<Record<BotKind, string>> = {
   codex: 'CODEX_HOME',
   grok: 'GROK_HOME',
   agy: 'HOME',
+  muse: 'XDG_CONFIG_HOME',
 }
 
 const DEFAULT_HOME_DIR: Partial<Record<BotKind, string>> = {
   claude: '$HOME/.claude',
   codex: '$HOME/.codex',
   grok: '$HOME/.grok',
+  muse: '$HOME/.config',
 }
 
 export function suggestedIdentityDir(kind: BotKind, name: string): string {

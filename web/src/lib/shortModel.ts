@@ -11,6 +11,7 @@ export function shortModel(kind: string, model: string | null): string | null {
   if (!model) return null
   if (kind === 'codex' || kind === 'openai-api') return formatGptShortModel(model)
   if (kind === 'agy') return model.replace(/^gemini-/, '').replace(AGY_EFFORT_SUFFIX, '')
+  if (kind === 'muse') return model.replace(/^muse-/, '')
   if (kind !== 'claude' && kind !== 'claude-api') return model
   const clean = model.replace(/\[[^\]]+\]$/, '')
   const m = /^(?:claude-)?(fable|opus|sonnet|haiku)(?:-(\d+)(?:[.-](\d+))?(?:-\d{8})?)?$/i.exec(clean)
