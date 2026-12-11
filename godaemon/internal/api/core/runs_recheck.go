@@ -31,7 +31,7 @@ type RecheckResult struct {
 	BackgroundJobs  uint32         `json:"background_jobs"`
 	BackgroundSecs  *int64         `json:"background_secs"`
 	BackgroundStuck bool           `json:"background_stuck"`
-	ScreenSummary   []string       `json:"screen_summary,omitempty"`
+	ScreenSummary   *[]string      `json:"screen_summary,omitempty"`
 	Suggest         *string        `json:"suggest,omitempty"`
 }
 

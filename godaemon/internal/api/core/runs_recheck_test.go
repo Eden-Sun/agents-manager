@@ -14,13 +14,16 @@ func TestRecheckStatusAnswersTheRunnersReportLikeRust(t *testing.T) {
 	turn, secs, restart := "t1", int64(42), "restart"
 	e.f.recheck = RecheckResult{RunID: "r1", Outcome: "background", Reason: "background_work", TurnID: &turn,
 		Changed: RecheckChanges{Turn: true}, Before: RecheckStatus{"running", "working"}, After: RecheckStatus{"running", "idle"},
-		BackgroundJobs: 2, BackgroundSecs: &secs, ScreenSummary: []string{"a"}, Suggest: &restart}
+		BackgroundJobs: 2, BackgroundSecs: &secs, ScreenSummary: &[]string{"a"}, Suggest: &restart}
 	want(t, e.do(http.MethodPost, "/api/bots/b/recheck-status", "", asUser), http.StatusOK,
 		`{"run_id":"r1","outcome":"background","reason":"background_work","turn_id":"t1","changed":{"status":false,"turn":true,"composer_warning":false},"before":{"state":"running","agent_status":"working"},"after":{"state":"running","agent_status":"idle"},"queued_scheduled":false,"background_jobs":2,"background_secs":42,"background_stuck":false,"screen_summary":["a"],"suggest":"restart"}`)
 	e.f.recheck = RecheckResult{RunID: "r1", Outcome: "idle", Reason: "empty_composer"}
 	want(t, e.do(http.MethodPost, "/api/bots/b/recheck-status", "", asUser), http.StatusOK,
 		`{"run_id":"r1","outcome":"idle","reason":"empty_composer","turn_id":null,"changed":{"status":false,"turn":false,"composer_warning":false},"before":{"state":"","agent_status":""},"after":{"state":"","agent_status":""},"queued_scheduled":false,"background_jobs":0,"background_secs":null,"background_stuck":false}`)
-	e.calls(t, "recheck:b:true,recheck:b:true")
+	e.f.recheck = RecheckResult{RunID: "r1", Outcome: "unreadable", Reason: "missing_composer", ScreenSummary: &[]string{}}
+	want(t, e.do(http.MethodPost, "/api/bots/b/recheck-status", "", asUser), http.StatusOK,
+		`{"run_id":"r1","outcome":"unreadable","reason":"missing_composer","turn_id":null,"changed":{"status":false,"turn":false,"composer_warning":false},"before":{"state":"","agent_status":""},"after":{"state":"","agent_status":""},"queued_scheduled":false,"background_jobs":0,"background_secs":null,"background_stuck":false,"screen_summary":[]}`)
+	e.calls(t, "recheck:b:true,recheck:b:true,recheck:b:true")
 }
 
 func TestRecheckStatusIsForTheUserAndAGMOnly(t *testing.T) {
