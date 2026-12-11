@@ -244,7 +244,7 @@ func (s *Dismisser) clearStrayZero(ctx context.Context, run db.Run, t *target, s
 	}
 	s.d.Race(ctx, "survey_before_backspace", run.ID)
 	again, ok := t.read(ctx)
-	if !ok || again.Text != r.Text || !s.targetIsCurrent(ctx, t) {
+	if !ok || !t.authentic(again) || again.Text != r.Text || !s.targetIsCurrent(ctx, t) {
 		s.warnGiveUp(run, ReasonScreenChanged)
 		return 0, false
 	}

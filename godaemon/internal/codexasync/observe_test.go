@@ -19,11 +19,19 @@ const observeSeed = `INSERT INTO projects (id, path, label, host, created_at) VA
 const collapsedOne = "• Working (39s • esc to interrupt)\n• Queued follow-up inputs\n  ? 1 question · 7s\n    shift+← to answer\n› Ask Codex to do anything\n"
 
 type fakeSessions struct {
-	mu   sync.Mutex
-	live map[string][]string
+	mu     sync.Mutex
+	live   map[string][]string
+	onLive func()
 }
 
 func (f *fakeSessions) LiveSession(_ context.Context, _ db.Run, pane string) (string, bool) {
+	f.mu.Lock()
+	on := f.onLive
+	f.onLive = nil
+	f.mu.Unlock()
+	if on != nil {
+		on()
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	q := f.live[pane]
@@ -263,6 +271,23 @@ func TestAFailedRolloutReadDegradesToTheQuestionCount(t *testing.T) {
 	g.tasks.Wait()
 	if r, _ := g.o.Reason(remote.ID); r != "codex 有 1 題非同步提問等你回答（終端按 shift+← 展開）" {
 		t.Fatal("a failed remote read must not use partial questions:", r)
+	}
+}
+
+func TestARunThatChangedAfterTheScreenReadGetsNoReason(t *testing.T) {
+	for name, change := range map[string]string{
+		"state":      "UPDATE runs SET state='stopping' WHERE id=?",
+		"pane":       "UPDATE runs SET pane_id='pane-moved' WHERE id=?",
+		"started_at": "UPDATE runs SET started_at='2099-01-01T00:00:00Z' WHERE id=?",
+	} {
+		g := newObserveRig(t)
+		run := g.blockedRun("async-x", "codex", "p", "pane-async-x")
+		g.panes.SetPlain("pane-async-x", collapsedOne)
+		g.sessions.onLive = func() { g.exec(change, run.ID) }
+		g.o.Observe(g.ctx, run)
+		if _, ok := g.o.Reason(run.ID); ok || g.emitted() != 0 {
+			t.Fatal(name, "a run that changed after the read must not get a reason or a status event")
+		}
 	}
 }
 

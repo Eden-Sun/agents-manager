@@ -54,6 +54,8 @@ type fakeHerdr struct {
 	revision map[string]uint64
 	failRead bool
 	truncate bool
+	forge    herdr.PaneRead
+	sleeps   []string
 	reads    int
 	keys     [][]string
 	onKeys   func(keys []string)
@@ -85,6 +87,12 @@ func (c fakeClient) PaneRead(_ context.Context, pane, source string, _ uint32) (
 	}
 	c.h.reads++
 	r := herdr.PaneRead{PaneID: pane, Source: source, Format: "plain", Text: c.h.screens[pane], Revision: c.h.revision[pane], Truncated: c.h.truncate}
+	if c.h.forge.PaneID != "" {
+		r.PaneID = c.h.forge.PaneID
+	}
+	if c.h.forge.Source != "" {
+		r.Source = c.h.forge.Source
+	}
 	n, on := c.h.reads, c.h.onRead
 	c.h.mu.Unlock()
 	if on != nil {
@@ -96,6 +104,7 @@ func (c fakeClient) PaneRead(_ context.Context, pane, source string, _ uint32) (
 func (c fakeClient) PaneSendKeys(_ context.Context, _ string, keys []string) error {
 	c.h.mu.Lock()
 	c.h.keys = append(c.h.keys, keys)
+	c.h.sleeps = append(c.h.sleeps, "key:"+strings.Join(keys, "+"))
 	on := c.h.onKeys
 	c.h.mu.Unlock()
 	if on != nil {
@@ -106,17 +115,39 @@ func (c fakeClient) PaneSendKeys(_ context.Context, _ string, keys []string) err
 
 func (c fakeClient) SocketPath() string { return c.socket }
 
-type fakeRoutes struct{ h *fakeHerdr }
+type fakeRoutes struct {
+	h       *fakeHerdr
+	mu      sync.Mutex
+	session string
+	socket  string
+}
 
-func (r fakeRoutes) SessionForRun(_ context.Context, run db.Run) (string, bool) {
+func (r *fakeRoutes) reroute(session, socket string) {
+	r.mu.Lock()
+	r.session, r.socket = session, socket
+	r.mu.Unlock()
+}
+
+func (r *fakeRoutes) SessionForRun(_ context.Context, run db.Run) (string, bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.session != "" {
+		return r.session, true
+	}
 	if run.HerdrSession != nil && *run.HerdrSession != "" {
 		return *run.HerdrSession, true
 	}
 	return "default", true
 }
 
-func (r fakeRoutes) ClientForSession(_ context.Context, host, session string) (Client, bool) {
-	return fakeClient{h: r.h, socket: "/tmp/herdr-" + host + "-" + session + ".sock"}, true
+func (r *fakeRoutes) ClientForSession(_ context.Context, host, session string) (Client, bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	socket := "/tmp/herdr-" + host + "-" + session + ".sock"
+	if r.socket != "" {
+		socket = r.socket
+	}
+	return fakeClient{h: r.h, socket: socket}, true
 }
 
 type rig struct {
@@ -125,6 +156,7 @@ type rig struct {
 	store  *db.CoreStore
 	raw    *sql.DB
 	herdr  *fakeHerdr
+	routes *fakeRoutes
 	s      *Dismisser
 	run    db.Run
 	pane   string
@@ -144,9 +176,10 @@ func newRig(t *testing.T) *rig {
 	t.Cleanup(func() { raw.Close() })
 	g := &rig{t: t, ctx: context.Background(), store: store, raw: raw, herdr: &fakeHerdr{screens: map[string]string{}, revision: map[string]uint64{}},
 		hooks: map[string]func(){}, giveUp: map[string]bool{}}
+	g.routes = &fakeRoutes{h: g.herdr}
 	g.s, err = New(Deps{
 		Store:  store,
-		Routes: fakeRoutes{g.herdr},
+		Routes: g.routes,
 		FirstGiveUp: func(runID, reason string) bool {
 			g.mu.Lock()
 			defer g.mu.Unlock()
@@ -157,7 +190,11 @@ func newRig(t *testing.T) *rig {
 			g.giveUp[k] = true
 			return true
 		},
-		Sleep: func(context.Context, time.Duration) {},
+		Sleep: func(_ context.Context, d time.Duration) {
+			g.herdr.mu.Lock()
+			g.herdr.sleeps = append(g.herdr.sleeps, "sleep:"+d.String())
+			g.herdr.mu.Unlock()
+		},
 		Race: func(_ context.Context, point, runID string) {
 			g.mu.Lock()
 			fn := g.hooks[point+"\x00"+runID]
@@ -661,5 +698,105 @@ func TestAnAgySurveySeenOnlyInATruncatedFirstReadGetsNoZero(t *testing.T) {
 	g.afterReads(map[int]func(){1: func() { g.herdr.mu.Lock(); g.herdr.truncate = false; g.herdr.mu.Unlock() }})
 	if g.dismiss() || len(g.herdr.pressed()) != 0 {
 		t.Fatal(g.herdr.pressed())
+	}
+}
+
+func (g *rig) setForge(pane, source string) {
+	g.herdr.mu.Lock()
+	g.herdr.forge = herdr.PaneRead{PaneID: pane, Source: source}
+	g.herdr.mu.Unlock()
+}
+
+func (g *rig) setTruncate() {
+	g.herdr.mu.Lock()
+	g.herdr.truncate = true
+	g.herdr.mu.Unlock()
+}
+
+func strayScreens(t *testing.T) (empty func(minute string) string, stray func(minute string) string) {
+	base := fixture(t, "claude-2.1.332-survey-stray-zero.txt")
+	stray = func(minute string) string { return strings.ReplaceAll(base, "rst 2h 39m", "rst 2h "+minute+"m") }
+	empty = func(minute string) string { return strings.ReplaceAll(stray(minute), "❯\u00a00", "❯\u00a0") }
+	return empty, stray
+}
+
+func TestAnUnauthenticFinalReadBeforeTheStrayZeroBackspaceSendsNoBackspace(t *testing.T) {
+	for name, spoil := range map[string]func(g *rig){
+		"truncated":    func(g *rig) { g.setTruncate() },
+		"foreign pane": func(g *rig) { g.setForge("pane-other", "") },
+		"wrong source": func(g *rig) { g.setForge("", "recent") },
+	} {
+		g := newRig(t)
+		empty, stray := strayScreens(t)
+		g.herdr.set(g.pane, empty("39"))
+		g.arm("survey_after_zero", func() { g.herdr.set(g.pane, stray("39")) })
+		g.arm("survey_before_backspace", func() { spoil(g) })
+		g.dismiss()
+		if got := g.herdr.pressed(); !reflect.DeepEqual(got, keys("0")) {
+			t.Fatal(name, got)
+		}
+	}
+}
+
+func TestAStrayZeroScreenThatChangesBetweenTheTwoBackspaceReadsGetsNoBackspace(t *testing.T) {
+	g := newRig(t)
+	empty, stray := strayScreens(t)
+	g.herdr.set(g.pane, empty("39"))
+	g.arm("survey_after_zero", func() { g.herdr.set(g.pane, stray("39")) })
+	g.arm("survey_before_backspace", func() { g.herdr.set(g.pane, stray("38")) })
+	g.dismiss()
+	eqKeys(t, g.herdr.pressed(), keys("0"))
+}
+
+func TestASurveyReplacedByAnotherActionableSurveyGetsNoZero(t *testing.T) {
+	g := newRig(t)
+	empty, _ := strayScreens(t)
+	g.herdr.set(g.pane, empty("39"))
+	g.arm("survey_before_first_key", func() { g.herdr.set(g.pane, empty("38")) })
+	if g.dismiss() || len(g.herdr.pressed()) != 0 {
+		t.Fatal("a different actionable survey frame is not the one that was approved", g.herdr.pressed())
+	}
+}
+
+func TestTheFirstZeroWaitsTheMountGraceFirst(t *testing.T) {
+	g := newRig(t)
+	g.arm("survey_after_zero", func() { g.herdr.set(g.pane, idleClaude) })
+	if !g.dismiss() {
+		t.Fatal("dismissed")
+	}
+	g.herdr.mu.Lock()
+	got := append([]string(nil), g.herdr.sleeps...)
+	g.herdr.mu.Unlock()
+	if len(got) < 2 || got[0] != "sleep:"+MountGrace.String() || got[1] != "key:0" {
+		t.Fatal(got)
+	}
+}
+
+func TestEachRouteComponentChangeBeforeTheFirstKeySendsNoZero(t *testing.T) {
+	const socket = "/tmp/herdr-local-test.sock"
+	for name, mutate := range map[string]func(g *rig){
+		"run no longer running": func(g *rig) { g.exec("UPDATE runs SET state='stopping' WHERE id=?", g.run.ID) },
+		"transcript replaced":   func(g *rig) { g.exec("UPDATE runs SET transcript_path='/other.jsonl' WHERE id=?", g.run.ID) },
+		"host moved, same socket": func(g *rig) {
+			g.routes.reroute("", socket)
+			g.exec("UPDATE projects SET host='m4p' WHERE id='p'")
+		},
+		"route session changed, same socket": func(g *rig) { g.routes.reroute("other-session", socket) },
+		"run herdr session changed, same route": func(g *rig) {
+			g.routes.reroute("test", socket)
+			g.exec("UPDATE runs SET herdr_session='default' WHERE id=?", g.run.ID)
+		},
+		"socket rerouted": func(g *rig) { g.routes.reroute("", "/tmp/other.sock") },
+	} {
+		t.Run(name, func(t *testing.T) { noKeyAfterRace(t, mutate) })
+	}
+}
+
+func TestAPatrolSnapshotWithAStalePaneGetsNoZeroOnTheNewPane(t *testing.T) {
+	g := newRig(t)
+	g.exec("UPDATE runs SET pane_id='pane-new' WHERE id=?", g.run.ID)
+	g.herdr.set("pane-new", fixture(t, "claude-2.1.281-feedback-survey.txt"))
+	if g.dismiss() || len(g.herdr.pressed()) != 0 {
+		t.Fatal("the run the patrol saw is not the run in the database")
 	}
 }
