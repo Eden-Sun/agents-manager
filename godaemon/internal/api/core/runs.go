@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"errors"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/kidscache"
 	"net/http"
 	"strconv"
 	"sync"
@@ -69,6 +70,8 @@ type Runtime struct {
 	Patching   BotPatching
 	Bots       BotLifecycle
 	Caller     func(r *http.Request) string
+
+	Statuslines kidscache.StatuslineReader
 }
 
 var runtime atomic.Pointer[Runtime]
