@@ -144,3 +144,54 @@ func TestAdmitRestartKeysByOptions(t *testing.T) {
 	}
 	f(ptr("r"))
 }
+
+func mustLead(t *testing.T, tb *Table, waits chan string, admit func() (*string, func(*string)), msg string) {
+	t.Helper()
+	type res struct {
+		j *string
+		f func(*string)
+	}
+	ch := make(chan res, 1)
+	go func() {
+		j, f := admit()
+		ch <- res{j, f}
+	}()
+	select {
+	case <-waits:
+		t.Fatal(msg)
+	case r := <-ch:
+		if r.j != nil || r.f == nil {
+			t.Fatal(msg)
+		}
+		r.f(ptr("own"))
+	}
+}
+
+func TestTheSameKindOfRestartOnAnotherBotIsNotCoalesced(t *testing.T) {
+	tb, waits := newObserved()
+	_, f := tb.Admit("a", "k")
+	t.Cleanup(func() { f(ptr("run-a")) })
+	mustLead(t, tb, waits, func() (*string, func(*string)) { return tb.Admit("b", "k") }, "別顆 bot 同種重啟各做各的")
+}
+
+func TestAdmitRestartOnAnotherBotWithTheSameOptionsIsNotCoalesced(t *testing.T) {
+	tb, waits := newObserved()
+	opts := ports.StartOpts{ResumeNative: true}
+	_, f := tb.AdmitRestart("a", opts)
+	t.Cleanup(func() { f(ptr("run-a")) })
+	mustLead(t, tb, waits, func() (*string, func(*string)) { return tb.AdmitRestart("b", opts) }, "別顆 bot 同選項各做各的")
+}
+
+func TestRestartsDifferingOnlyInExpectedRunOrForkSessionAreNotCoalesced(t *testing.T) {
+	for name, pair := range map[string][2]ports.StartOpts{
+		"expected_restart_run": {{ResumeRequired: true, ExpectedRestartRun: ptr("r1")}, {ResumeRequired: true, ExpectedRestartRun: ptr("r2")}},
+		"fork_session":         {{ForkSession: ptr("s1")}, {ForkSession: ptr("s2")}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			tb, waits := newObserved()
+			_, f := tb.AdmitRestart("b", pair[0])
+			t.Cleanup(func() { f(ptr("run-1")) })
+			mustLead(t, tb, waits, func() (*string, func(*string)) { return tb.AdmitRestart("b", pair[1]) }, "只差 "+name+" 是另一件事，不合併")
+		})
+	}
+}
