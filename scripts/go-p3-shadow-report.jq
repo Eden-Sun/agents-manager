@@ -122,8 +122,11 @@ def mark: if . == "通過" then "✅ 通過" elif . == "待簽核" then "🟡 �
   ([["起關（TestP3ReportSnapshot）", .core_tables.snapshot], ["1 小時壓測（TestP3Soak）", .core_tables.soak]] | map(
     .[0] as $label | .[1] as $t |
     if $t == null then "- \($label)：未量測"
-    else "- \($label)：" + ($t | map("\(.db) \(.tables) 表、變動 \(.changed | length)" + (if (.error // "") != "" then "（錯誤：\(.error)）" else "" end)) | join("；"))
-      + ($t | map(.db as $d | .changed[] | "\n  - \($d).\(.table)：\(.before.rows // "—") 列→\(.after.rows // "—") 列、雜湊 \(.before.hash // "—")→\(.after.hash // "—")") | join("")) end) | join("\n")),
+    elif ($t | type) != "array" then "- \($label)：證據缺欄位（core_tables 不是陣列）"
+    else "- \($label)：" + ($t | map(if type != "object" then "證據缺欄位（不是物件）"
+        else "\(.db // "?") \(.tables // "?") 表、" + (if (.changed | type) == "array" then "變動 \(.changed | length)" else "證據缺欄位（changed）" end)
+          + (if (.error // "") != "" then "（錯誤：\(.error)）" else "" end) end) | join("；"))
+      + ($t | map(objects | select((.changed | type) == "array") | (.db // "?") as $d | .changed[] | objects | "\n  - \($d).\(.table // "?")：\(.before.rows? // "—") 列→\(.after.rows? // "—") 列、雜湊 \(.before.hash? // "—")→\(.after.hash? // "—")") | join("")) end) | join("\n")),
   "",
   "## P4 風險清單",
   "",

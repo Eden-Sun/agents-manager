@@ -178,6 +178,18 @@ gate_and_render() {
     jq -r -f "$ROOT/scripts/go-p3-shadow-report.jq" "$1"
 }
 
+publish_report() {
+    local report=$1 dir=$2 md json
+    md=$(mktemp "$dir/.go-p3-shadow-report.md.XXXXXX") || return 1
+    json=$(mktemp "$dir/.go-p3-shadow-report.json.XXXXXX") || { rm -f "$md"; return 1; }
+    if gate_and_render "$report" >"$md" && [ -s "$md" ] && jq -e . "$report" >"$json"; then
+        chmod 644 "$md" "$json"
+        mv -f "$json" "$dir/go-p3-shadow-report.json" && mv -f "$md" "$dir/go-p3-shadow-report.md" && return 0
+    fi
+    rm -f "$md" "$json"
+    return 1
+}
+
 go_events_for() {
     local log=$1 pkg=$2
     jq -c --arg pkg "$pkg" 'select((.Package // "") | endswith($pkg)) | select(.Test != null and (.Action == "pass" or .Action == "fail" or .Action == "skip")) | {test: .Test, status: .Action}' "$log" 2>/dev/null |
@@ -428,8 +440,7 @@ main() {
         -f "$ROOT/scripts/go-p3-shadow-report-build.jq" >"$report"
 
     mkdir -p "$out_dir"
-    cp "$report" "$out_dir/go-p3-shadow-report.json"
-    gate_and_render "$report" >"$out_dir/go-p3-shadow-report.md"
+    publish_report "$report" "$out_dir" || { echo "報告產生失敗，保留原本的報告" >&2; exit 1; }
     jq -r '.summary | to_entries[] | "\(.key)\t\(.value)"' "$report"
     echo "寫入：$out_dir/go-p3-shadow-report.md、$out_dir/go-p3-shadow-report.json" >&2
 }

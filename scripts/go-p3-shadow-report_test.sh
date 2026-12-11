@@ -145,6 +145,27 @@ shared=$(jq -c '.merges += [{"branch":"origin/go/2505","sha":"cccccccccccccccccc
 [ "$(SOAK_IN=$shared build null | gate 3)" = "通過" ] || bad "a shared non-queue overlay at the same SHA still scores"
 [ "$(MERGES_IN=$(jq -c '.[1].sha = "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"' <<<"$default_merges") SOAK_IN=$shared build null | gate 3)" = "未達" ] || bad "a shared non-queue overlay at another SHA fails gate 3"
 r3() { SOAK_IN=$1 build null | ready "零核心表寫入（1 小時壓測）"; }
+for mut in 'del(.core_tables[].changed)' '.core_tables[1].changed = "x"' '.core_tables[1] = 7' '.core_tables = "x"'; do
+    m=$(jq -c "$mut" <<<"$soak_ok")
+    md=$(render <<<"$(SOAK_IN=$m build null)") || { bad "markdown must render with malformed core-table evidence: $mut"; continue; }
+    grep -q '證據缺欄位' <<<"$md" || bad "markdown names the missing evidence field: $mut"
+    grep -q '^| 3 1 小時隔離壓測：無 goroutine 洩漏、無死鎖、記憶體穩定 | ❌ 未達 |' <<<"$md" || bad "markdown shows gate 3 未達: $mut"
+done
+md=$(render <<<"$(SNAPSHOT_IN=$(jq -c 'del(.core_tables[1].changed)' <<<"$default_snapshot") build "$zero")") || bad "markdown must render with a startup snapshot missing changed"
+grep -q '零核心表寫入（起關） | ⚪ 未量測' <<<"$md" || bad "markdown shows the startup core-table row as 未量測"
+
+pub="$tmp/pub"
+mkdir -p "$pub"
+printf 'old md\n' >"$pub/go-p3-shadow-report.md"
+printf '{"old":true}\n' >"$pub/go-p3-shadow-report.json"
+printf '{"summary":1}\n' >"$tmp/broken.json"
+publish_report "$tmp/broken.json" "$pub" 2>/dev/null && bad "publish_report must fail when rendering fails"
+[ "$(cat "$pub/go-p3-shadow-report.md")" = "old md" ] && [ "$(jq -c . "$pub/go-p3-shadow-report.json")" = '{"old":true}' ] || bad "a failed render must keep the old report intact"
+[ "$(find "$pub" -name '.go-p3-shadow-report*' | wc -l)" = 0 ] || bad "a failed render leaves no temp files"
+SOAK_IN=$soak_ok build null >"$tmp/good.json"
+publish_report "$tmp/good.json" "$pub" || bad "publish_report succeeds on a good report"
+grep -q '^# go-p3 影子驗收報告' "$pub/go-p3-shadow-report.md" && jq -e '.gate' "$pub/go-p3-shadow-report.json" >/dev/null || bad "publish_report replaces both files on success"
+
 risk() { SOAK_IN=$1 build null | jq -r '.p4_risks[] | select(.risk == "shadow 期間寫入核心表") | .status'; }
 for mut in 'del(.core_tables[].changed)' 'del(.core_tables[1].changed)' '.core_tables[1].changed = null' '.core_tables[1].changed = "none"' \
     'del(.core_tables[1])' '.core_tables[1].tables = 0' 'del(.core_tables[1].tables)' '.core_tables[1].tables = "3"' '.core_tables = [.core_tables[0], 7]' '.core_tables += [7]'; do
