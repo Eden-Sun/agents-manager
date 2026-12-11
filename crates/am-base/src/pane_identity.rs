@@ -16,6 +16,7 @@ pub fn config_dir_var(kind: &str) -> Option<&'static str> {
         "codex" => Some("CODEX_HOME"),
         "grok" => Some("GROK_HOME"),
         "agy" => Some("HOME"),
+        "muse" => Some("XDG_CONFIG_HOME"),
         _ => None,
     }
 }
