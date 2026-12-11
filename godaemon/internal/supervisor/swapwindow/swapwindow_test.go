@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/supervisor/maint"
@@ -185,5 +186,105 @@ func TestALiveApprovalIsSupersededWithoutLookingAtAnOlderGiveBack(t *testing.T) 
 	}
 	if approval(t, s, live).Status != "superseded" {
 		t.Fatal("活的那張被取代")
+	}
+}
+
+func heldErr(kind, reason string, approvalID any, withID bool) error {
+	lease := map[string]any{"held": true}
+	if withID {
+		lease["approval_id"] = approvalID
+	}
+	return &maint.Error{Kind: kind, Detail: map[string]any{"reason": reason, "lease": lease}}
+}
+
+func TestHeldByApprovalNeedsAConflictAboutAHeldLease(t *testing.T) {
+	if !HeldByApproval(heldErr("conflict", "lease_held", "A", true), "A") {
+		t.Fatal("對照：同一張握著")
+	}
+	if HeldByApproval(heldErr("upstream", "lease_held", "A", true), "A") {
+		t.Fatal("不是 conflict 不算")
+	}
+	if HeldByApproval(heldErr("conflict", "not_idle", "A", true), "A") {
+		t.Fatal("原因不是 lease_held 不算")
+	}
+}
+
+func TestAnEmptyQueryIDNeverMatchesALeaseWhoseApprovalIDWasNotReadAsAString(t *testing.T) {
+	var nilID *string
+	for name, err := range map[string]error{
+		"缺欄":          heldErr("conflict", "lease_held", nil, false),
+		"nil *string": heldErr("conflict", "lease_held", nilID, true),
+		"數字":          heldErr("conflict", "lease_held", 42, true),
+	} {
+		if HeldByApproval(err, "") {
+			t.Errorf("%s：讀不到字串就不算同一張", name)
+		}
+	}
+	if !HeldByApproval(heldErr("conflict", "lease_held", "", true), "") || !HeldByApproval(heldErr("conflict", "lease_held", ptr(""), true), "") {
+		t.Fatal("確實讀到空字串時照比對")
+	}
+}
+
+func ptr(s string) *string { return &s }
+
+func grant(t *testing.T, s *db.CoreStore, requester, purpose, commit, expires string) string {
+	t.Helper()
+	ctx := context.Background()
+	reason := "x"
+	a, err := store.CreateApproval(ctx, s, store.ApprovalRequest{Requester: requester, Purpose: purpose, Scope: "s", TargetCommit: &commit, ExpiresAt: &expires, RequesterUnverified: true}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.DecideApprovalFrom(ctx, s, a.Approval.ID, "pending", "approved", actor, &reason, nil); err != nil {
+		t.Fatal(err)
+	}
+	return a.Approval.ID
+}
+
+func TestOnlyTheOwnersLiveRestartApprovalIsReusedOrSuperseded(t *testing.T) {
+	s, _ := testdb.ShadowStore(t, "")
+	future := db.IsoIn(3600)
+	others := map[string]string{
+		"別的 owner":   grant(t, s, "someone", "restart", "aaaaaaa1", future),
+		"別的 purpose": grant(t, s, "ops", "rebuild", "aaaaaaa1", future),
+	}
+	expired := grant(t, s, "ops", "restart", "aaaaaaa1", db.IsoIn(-60))
+	exec(t, s, "UPDATE supervisor_approvals SET expires_at=? WHERE id=?", db.IsoIn(-60), expired)
+	others["已過期"] = expired
+	id := approvalFor(t, s, "aaaaaaa1")
+	for name, other := range others {
+		if id == other {
+			t.Fatalf("%s 的核准不能沿用", name)
+		}
+		if st := approval(t, s, other).Status; st != "approved" {
+			t.Fatalf("%s 的核准不能被取代：%s", name, st)
+		}
+	}
+}
+
+func TestAGiveBackExactly900SecondsAgoNoLongerCarries(t *testing.T) {
+	s, _ := testdb.ShadowStore(t, "")
+	ctx := context.Background()
+	a := approvalFor(t, s, "aaaaaaa1")
+	consume(t, s, a, maint.ReleasedReason, 0)
+	exec(t, s, "UPDATE supervisor_approvals SET updated_at='2026-12-11T10:00:00.000Z' WHERE id=?", a)
+	if w, err := givenBackWait(ctx, s, "ops", actor, "2026-12-11T10:14:59.000Z", "0000000running"); err != nil || w == nil {
+		t.Fatalf("899 秒還是同一次部署：%v %v", w, err)
+	}
+	if w, err := givenBackWait(ctx, s, "ops", actor, "2026-12-11T10:15:00.000Z", "0000000running"); err != nil || w != nil {
+		t.Fatalf("剛好 900 秒就不接續：%v %v", w, err)
+	}
+}
+
+func TestTheAutomaticApprovalLivesSixHours(t *testing.T) {
+	s, _ := testdb.ShadowStore(t, "")
+	before := time.Now()
+	a := approval(t, s, approvalFor(t, s, "aaaaaaa1"))
+	exp, err := time.Parse(time.RFC3339Nano, *a.ExpiresAt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d := exp.Sub(before); d < 6*time.Hour-time.Minute || d > 6*time.Hour+time.Minute {
+		t.Fatalf("核准活 6 小時，實際 %v", d)
 	}
 }

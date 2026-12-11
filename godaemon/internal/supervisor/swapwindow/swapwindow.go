@@ -15,7 +15,10 @@ const (
 )
 
 func ApprovalFor(ctx context.Context, s *db.CoreStore, owner, commit, actor, runningSHA string) (string, error) {
-	now := db.Now()
+	return approvalForAt(ctx, s, owner, commit, actor, runningSHA, db.Now(), db.IsoIn(ApprovalTTLSecs))
+}
+
+func approvalForAt(ctx context.Context, s *db.CoreStore, owner, commit, actor, runningSHA, now, expires string) (string, error) {
 	var live *store.Approval
 	if err := s.Read(func(q db.CoreConn) error {
 		var err error
@@ -39,7 +42,6 @@ func ApprovalFor(ctx context.Context, s *db.CoreStore, owner, commit, actor, run
 		carried = w
 	}
 	scope := "例行自動部署換版 " + commit + "（daemon-swap 自動核准）"
-	expires := db.IsoIn(ApprovalTTLSecs)
 	rid := "auto-deploy-restart-" + db.NewULID()
 	var supersedes *string
 	if live != nil {
@@ -122,13 +124,14 @@ func HeldByApproval(err error, approvalID string) bool {
 	lease, _ := e.Detail["lease"].(map[string]any)
 	held, _ := lease["held"].(bool)
 	var id string
+	read := false
 	switch v := lease["approval_id"].(type) {
 	case string:
-		id = v
+		id, read = v, true
 	case *string:
 		if v != nil {
-			id = *v
+			id, read = *v, true
 		}
 	}
-	return held && id == approvalID
+	return held && read && id == approvalID
 }
