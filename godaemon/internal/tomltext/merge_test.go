@@ -66,3 +66,13 @@ func unindexed(paths []string) []string {
 	}
 	return out
 }
+
+func TestNewTableAfterReorderedArrayLandsAfterTheRewrittenRun(t *testing.T) {
+	old := "[[p]]\nid = \"1\"\n\n[[p]]\nid = \"2\"\n"
+	next := "[[p]]\nid = \"2\"\n\n[[p]]\nid = \"1\"\n\n[judge]\nn = 1\n"
+	got, err := Merge(old, next, func(string) bool { return true })
+	want := "[[p]]\nid = \"2\"\n[[p]]\nid = \"1\"\n\n[judge]\nn = 1\n"
+	if err != nil || got != want {
+		t.Fatalf("%v\n got %q\nwant %q", err, got, want)
+	}
+}

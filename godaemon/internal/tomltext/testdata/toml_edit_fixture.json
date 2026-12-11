@@ -367,6 +367,55 @@
       "unknown": []
     },
     {
+      "expected": "[a]\ny = 1\nm = 3\n\n[a.x]\nm = 1\n\n[s.a]\nm = 1\n\n[t]\nm = 1\n",
+      "name": "new_tables_skip_deleted_sibling_anchors",
+      "next": "[a]\ny = 1\nm = 3\n\n[a.x]\nm = 1\n\n[s.a]\nm = 1\n\n[t]\nm = 1\n",
+      "old": "[a]\ny = 1\n\n# c s.sub\n[s.sub]\nz = 2\n\n# c a.b.c\n[a.b.c]\ny = 2\n",
+      "unknown": []
+    },
+    {
+      "expected": "r = 1\n\n[agents]\ny = 1\nn = 2\n\n[t]\ny = 1\nq = 2\n\n[agents.projects]\nx = 1\nm = 3\n\n[s.b]\nm = 1\n",
+      "name": "new_subtable_after_deleted_subtree_goes_last",
+      "next": "r = 1\n\n[s.b]\nm = 1\n\n[t]\ny = 1\nq = 2\n\n[agents]\ny = 1\nn = 2\n\n[agents.projects]\nx = 1\nm = 3\n",
+      "old": "r = 1\n\n[agents]\ny = 1\n\n# c s.a\n[s.a]\nx = 1\n\n[t]\ny = 1\n\n[agents.projects]\nx = 1\n",
+      "unknown": []
+    },
+    {
+      "expected": "[a]\ny = 2\n\n[a.b.c]\nq = 3\n\n[s.a]\nm = 1\n",
+      "name": "new_grandchild_follows_existing_grandparent",
+      "next": "[a]\ny = 2\n\n[a.b.c]\nq = 3\n\n[s.a]\nm = 1\n",
+      "old": "[a]\ny = 2\n# c s.sub\n[s.sub]\nz = 2\n",
+      "unknown": []
+    },
+    {
+      "expected": "w = 2\n\n[s.b]\nm = 1\n\n[a.x]\nq = 2\n",
+      "name": "new_tables_follow_dfs_not_file_order",
+      "next": "w = 2\n\n[a.x]\nq = 2\n\n[s.b]\nm = 1\n",
+      "old": "[s.sub]\nx = 3\n",
+      "unknown": []
+    },
+    {
+      "expected": "[a]\nn = 1\n\n[s]\nk = 2\n[b]\nm = 1\n",
+      "name": "parent_header_after_child_moves_parent_last",
+      "next": "[b]\nm = 1\n\n[a]\nn = 1\n\n[s]\nk = 2\n",
+      "old": "[s.b]\nz = 1\n\n[a.x]\nk = 3\n\n[s]\nk = 2\n",
+      "unknown": []
+    },
+    {
+      "expected": "[a.x]\nx = 3\n\n[a.y]\nm = 1\n\n[[p]]\nid = \"1\"\n\n[[p.bots]]\nid = \"b\"\n\n[t]\nx = 2\n\n[judge]\nn = 1\n",
+      "name": "new_tables_after_array_of_tables",
+      "next": "[a.x]\nx = 3\n\n[a.y]\nm = 1\n\n[[p]]\nid = \"1\"\n\n[[p.bots]]\nid = \"b\"\n\n[t]\nx = 2\n\n[judge]\nn = 1\n",
+      "old": "[a.x]\nx = 3\n\n[[p]]\nid = \"1\"\n\n[[p.bots]]\nid = \"b\"\n\n[t]\nx = 2\n",
+      "unknown": []
+    },
+    {
+      "expected": "[a.b]\nk = 1\nm = 2\n",
+      "name": "empty_parent_in_next_stays_implicit",
+      "next": "[a]\n\n[a.b]\nk = 1\nm = 2\n",
+      "old": "[a.b]\nk = 1\n",
+      "unknown": []
+    },
+    {
       "expected": "title = 1\n[[hosts]]\nid = \"n\"\n",
       "name": "aot_empty_old_add",
       "next": "title = 1\n[[hosts]]\nid = \"n\"\n",
