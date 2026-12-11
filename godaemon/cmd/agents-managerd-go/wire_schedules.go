@@ -85,7 +85,7 @@ func schedulesModeProblem(mode ports.Mode, src schedulesSources) string {
 		marked bool
 	}{
 		{"Starter", src.Starter, true}, {"Queue", src.Queue, true}, {"Prompts", src.Prompts, true},
-		{"Turns", src.Turns, false}, {"Maintenance", src.Maintenance, false}, {"Push", src.Push, false},
+		{"Push", src.Push, true}, {"Turns", src.Turns, false}, {"Maintenance", src.Maintenance, false},
 		{"Model", src.Model, false}, {"Base", src.Base, false},
 	} {
 		m, ok := f.v.(ports.ModeMarker)
@@ -93,7 +93,7 @@ func schedulesModeProblem(mode ports.Mode, src schedulesSources) string {
 		case ok && m.PortMode() != mode:
 			return f.name + " 的 PortMode 是 " + string(m.PortMode()) + "，RuntimeSet 是 " + string(mode)
 		case !ok && f.marked && mode != ports.ModeLive:
-			return f.name + " 沒有標 PortMode，非 live 模式不接（會對真 pane 重啟或送鍵）"
+			return f.name + " 沒有標 PortMode，非 live 模式不接（會對真 pane 重啟、送鍵或對使用者送推播）"
 		}
 	}
 	return ""
