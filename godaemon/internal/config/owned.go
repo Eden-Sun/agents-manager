@@ -130,14 +130,21 @@ func unowned(c Config) Config {
 }
 
 func unknownKeys(raw []byte) (map[string]bool, error) {
+	text, _, dropped, err := exactCase(raw)
+	if err != nil {
+		return nil, err
+	}
 	var c Config
-	md, err := toml.Decode(string(raw), &c)
+	md, err := toml.Decode(text, &c)
 	if err != nil {
 		return nil, err
 	}
 	out := map[string]bool{}
 	for _, k := range md.Undecoded() {
 		out[strings.Join(k, ".")] = true
+	}
+	for _, k := range dropped {
+		out[k] = true
 	}
 	return out, nil
 }

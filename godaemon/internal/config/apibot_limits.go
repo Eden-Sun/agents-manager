@@ -3,8 +3,6 @@ package config
 import (
 	"fmt"
 	"math"
-
-	"github.com/BurntSushi/toml"
 )
 
 type APIBotCfg struct {
@@ -146,26 +144,4 @@ func (c APIBotCfg) Validated(globalEnabled bool) (*APIBotLimits, error) {
 		ClearToolUsesClearAtLeast:       c.ClearToolUsesClearAtLeast,
 		AutoLowerEffortTurnCostMicrousd: lower,
 	}, nil
-}
-
-func rejectNegativeAPIBot(raw []byte) error {
-	var doc struct {
-		ClaudeAPI struct {
-			APIBot map[string]any `toml:"api_bot"`
-		} `toml:"claude_api"`
-		OpenAIAPI struct {
-			APIBot map[string]any `toml:"api_bot"`
-		} `toml:"openai_api"`
-	}
-	if _, err := toml.Decode(string(raw), &doc); err != nil {
-		return err
-	}
-	for _, section := range []map[string]any{doc.ClaudeAPI.APIBot, doc.OpenAIAPI.APIBot} {
-		for key, value := range section {
-			if n, ok := value.(int64); ok && n < 0 && key != "total_cap_usd" {
-				return fmt.Errorf("invalid value: integer `%d`, expected an unsigned integer for api_bot.%s", n, key)
-			}
-		}
-	}
-	return nil
 }

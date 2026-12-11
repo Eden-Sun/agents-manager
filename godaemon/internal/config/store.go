@@ -50,7 +50,7 @@ func OpenShadowStore(ctx context.Context, path string, lfs ports.LocalFS) (*Stor
 		return nil, err
 	}
 	if base != nil {
-		cfg, err := Parse(base)
+		cfg, err := parseFile(base)
 		if err != nil {
 			return nil, err
 		}
@@ -196,7 +196,7 @@ func (s *Store) reloadLocked(disk []byte) error {
 	if len(bytes.TrimSpace(disk)) == 0 {
 		return fmt.Errorf("config.toml changed on disk but is blank; keeping the in-memory config")
 	}
-	cfg, err := Parse(disk)
+	cfg, err := parseFile(disk)
 	if err != nil {
 		return fmt.Errorf("config.toml changed on disk and could not be re-read: %w", err)
 	}
