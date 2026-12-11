@@ -558,8 +558,9 @@ func (s *Store) LoadCache(ctx context.Context) (int, error) {
 	return len(keep), nil
 }
 
-func (s *Store) Snapshot(hosts []string) map[string]any {
+func (s *Store) Readings() (map[string]Quota, map[string]bool) {
 	s.mu.Lock()
+	defer s.mu.Unlock()
 	q := make(map[string]Quota, len(s.quotas))
 	for k, v := range s.quotas {
 		q[k] = v.Clone()
@@ -568,7 +569,11 @@ func (s *Store) Snapshot(hosts []string) map[string]any {
 	for k := range s.stale {
 		stale[k] = true
 	}
-	s.mu.Unlock()
+	return q, stale
+}
+
+func (s *Store) Snapshot(hosts []string) map[string]any {
+	q, stale := s.Readings()
 	now := clock()
 	flag := func(key string, x Quota) bool { return ReadingIsStale(&x, stale[key], now) }
 	m := map[string]any{}

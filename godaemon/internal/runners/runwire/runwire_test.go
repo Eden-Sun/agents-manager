@@ -448,3 +448,38 @@ func TestSpawnHintsMergeHintsWithSessionClaims(t *testing.T) {
 		t.Fatalf("after consume = %v", got)
 	}
 }
+
+func TestQuotaAccessWithoutItsDependenciesReportsUnavailableInsteadOfPanicking(t *testing.T) {
+	unavailable := func(what string, err error) {
+		t.Helper()
+		var pe *ports.PortError
+		if !errors.As(err, &pe) || pe.Kind != ports.PortUnavailable {
+			t.Fatalf("%s: want PortUnavailable, got %v", what, err)
+		}
+	}
+	bucket := "five_hour"
+	hit := ports.LimitHit{Message: "m", Until: future(), At: qm.NowString(), Bucket: &bucket}
+	for name, a := range map[string]*QuotaAccess{"nil adapter": nil, "no store": {Mode: ports.ModeReplay}} {
+		_, err := a.ResolveKey(ctx, "local", "claude", nil)
+		unavailable(name+" ResolveKey", err)
+		snap, err := a.Snapshot(ctx, "claude")
+		if snap != nil {
+			t.Fatalf("%s: an unwired snapshot must not look like a reading: %+v", name, snap)
+		}
+		unavailable(name+" Snapshot", err)
+		unavailable(name+" StoreSnapshot", a.StoreSnapshot(ctx, "claude", ports.QuotaSnapshot{}))
+		unavailable(name+" RecordLimitHit", a.RecordLimitHit(ctx, "claude", hit))
+		unavailable(name+" ClearLimit", a.ClearLimit(ctx, "claude"))
+	}
+	full, push, _ := quotaAccess(t, never)
+	partial := *full
+	partial.Push, partial.NoFiveHour, partial.Cleared = nil, nil, nil
+	unavailable("hit without push", partial.StoreSnapshot(ctx, "claude", ports.QuotaSnapshot{LimitHit: &hit, UpdatedAt: qm.NowString()}))
+	unavailable("clear without push clearer", partial.ClearLimit(ctx, "claude"))
+	if got, _ := full.Snapshot(ctx, "claude"); got != nil {
+		t.Fatalf("a refused write must not reach the store: %+v", got)
+	}
+	if len(push.pushed) != 0 || len(push.cleared) != 0 {
+		t.Fatalf("a refused write must not push: %v %v", push.pushed, push.cleared)
+	}
+}

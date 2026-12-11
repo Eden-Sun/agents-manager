@@ -1,13 +1,32 @@
 package main
 
 import (
+	"context"
+	"log/slog"
+	"time"
+
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/intents"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/promptcache"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/quota"
+	rq "github.com/Eden-Sun/agents-manager/godaemon/internal/runners/quota"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/relay"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/runaux"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/runwire"
 )
+
+const creditExpiryLoopName = "reset-credit-expiry"
+
+type runnersPeers struct {
+	quotaIDs    quota.Identities
+	quotaHosts  quota.Hosts
+	quotaPush   rq.QuotaPushClearer
+	judgeNoter  rq.ClearedNoter
+	creditEvery time.Duration
+}
+
+var runnersPeersOf = func(*core) runnersPeers { return runnersPeers{} }
 
 type runnersWiring struct {
 	intents     *intents.Store
@@ -19,10 +38,19 @@ type runnersWiring struct {
 	relayLocks  *relay.Locks
 	spawnGate   *relay.Gate
 	quotaCache  quota.SQLCache
+	quotaStore  *quota.Store
+	quota       lateQuota
+	limits      lateLimits
 }
 
 func wireRunners(c *core) error {
 	store := &intents.Store{Core: c.store, Inbox: intents.SupervisorInbox{}}
+	peers := runnersPeersOf(c)
+	cache := quota.SQLCache{DB: c.conn}
+	var quotas *quota.Store
+	if peers.quotaIDs != nil && peers.quotaHosts != nil {
+		quotas = quota.NewStore(c.shadowRoot, peers.quotaIDs, peers.quotaHosts, cache, nil)
+	}
 	c.run = runnersWiring{
 		intents:     store,
 		intentStore: runwire.IntentStore{Store: store},
@@ -32,7 +60,133 @@ func wireRunners(c *core) error {
 		promptCache: promptcache.New(c.rt.Clock),
 		relayLocks:  relay.NewLocks(),
 		spawnGate:   relay.NewGate(),
-		quotaCache:  quota.SQLCache{DB: c.conn},
+		quotaCache:  cache,
+		quotaStore:  quotas,
+		quota:       lateQuota{rt: &c.rt},
+		limits:      lateLimits{store: c.store, quotas: quotas, peers: peers},
+	}
+	if quotas != nil {
+		every := peers.creditEvery
+		if every <= 0 {
+			every = rq.CreditExpiryEvery
+		}
+		alerts := rq.InboxCreditAlerts{Store: c.store}
+		c.loops = append(c.loops, loop{name: creditExpiryLoopName, run: func(ctx context.Context) {
+			rq.RunCreditExpiryTicker(ctx, c.rt.Clock, every, quotas.Readings, alerts, func(key, id string, err error) {
+				slog.Warn("reset credit expiry: pushing the alert failed", "key", key, "credit", id, "error", err)
+			})
+		}})
 	}
 	return nil
+}
+
+func runnersUnwired(what string) error {
+	return ports.NewPortError(ports.PortUnavailable, "runners: "+what+" is not wired")
+}
+
+type lateQuota struct{ rt *ports.RuntimeSet }
+
+var _ ports.QuotaAccess = lateQuota{}
+
+func (lateQuota) PortMode() ports.Mode { return ports.ModeReplay }
+
+func (q lateQuota) access() (ports.QuotaAccess, error) {
+	if q.rt == nil || q.rt.QuotaAccess == nil {
+		return nil, runnersUnwired("RuntimeSet.QuotaAccess")
+	}
+	return q.rt.QuotaAccess, nil
+}
+
+func (q lateQuota) ResolveKey(ctx context.Context, host, provider string, identity *string) (ports.QuotaKey, error) {
+	a, err := q.access()
+	if err != nil {
+		return "", err
+	}
+	return a.ResolveKey(ctx, host, provider, identity)
+}
+
+func (q lateQuota) Snapshot(ctx context.Context, key ports.QuotaKey) (*ports.QuotaSnapshot, error) {
+	a, err := q.access()
+	if err != nil {
+		return nil, err
+	}
+	return a.Snapshot(ctx, key)
+}
+
+func (q lateQuota) StoreSnapshot(ctx context.Context, key ports.QuotaKey, snapshot ports.QuotaSnapshot) error {
+	a, err := q.access()
+	if err != nil {
+		return err
+	}
+	return a.StoreSnapshot(ctx, key, snapshot)
+}
+
+func (q lateQuota) RecordLimitHit(ctx context.Context, key ports.QuotaKey, hit ports.LimitHit) error {
+	a, err := q.access()
+	if err != nil {
+		return err
+	}
+	return a.RecordLimitHit(ctx, key, hit)
+}
+
+func (q lateQuota) ClearLimit(ctx context.Context, key ports.QuotaKey) error {
+	a, err := q.access()
+	if err != nil {
+		return err
+	}
+	return a.ClearLimit(ctx, key)
+}
+
+type lateLimits struct {
+	store  *db.CoreStore
+	quotas *quota.Store
+	peers  runnersPeers
+}
+
+func (l lateLimits) deps() (rq.ClearDeps, error) {
+	switch {
+	case l.quotas == nil:
+		return rq.ClearDeps{}, runnersUnwired("the quota store")
+	case l.peers.quotaPush == nil:
+		return rq.ClearDeps{}, runnersUnwired("the limit-cleared push")
+	case l.peers.judgeNoter == nil:
+		return rq.ClearDeps{}, runnersUnwired("the judge clear note")
+	}
+	return rq.ClearDeps{DB: l.store, Quotas: l.quotas, Push: l.peers.quotaPush, Judge: l.peers.judgeNoter, Ids: l.peers.quotaIDs}, nil
+}
+
+func (l lateLimits) bot(ctx context.Context, id ports.BotID) (db.Bot, error) {
+	var bot *db.Bot
+	err := l.store.Read(func(q db.CoreConn) error {
+		var err error
+		bot, err = db.Fetch[db.Bot](ctx, q, id)
+		return err
+	})
+	if err != nil {
+		return db.Bot{}, err
+	}
+	if bot == nil {
+		return db.Bot{}, ports.NewPortError(ports.PortNotFound, "bot "+id+" not found")
+	}
+	return *bot, nil
+}
+
+func (l lateLimits) TurnCloseClearLimit(ctx context.Context, id ports.BotID) error {
+	d, err := l.deps()
+	if err != nil {
+		return err
+	}
+	bot, err := l.bot(ctx, id)
+	if err != nil {
+		return err
+	}
+	return rq.ClearLimitHitForBot(ctx, d, bot)
+}
+
+func (l lateLimits) ClearLimitHitOlderThan(ctx context.Context, bot db.Bot, success time.Time) (bool, error) {
+	d, err := l.deps()
+	if err != nil {
+		return false, err
+	}
+	return rq.ClearLimitHitForBotIfOlderThan(ctx, d, bot, success)
 }

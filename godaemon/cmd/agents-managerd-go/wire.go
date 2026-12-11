@@ -132,7 +132,9 @@ var domains = []domain{
 	{"events", wireEvents},
 }
 
-var allowedNil = map[string]string{}
+var allowedNil = map[string]string{
+	"run.quotaStore": "W6 #2525：quota.Store 要 hostauth 的 fence 與 tools 的身份；runnersPeersOf 未給齊前不建、reset-credit-expiry 不登錄",
+}
 
 var knownLoops = map[string]string{
 	"late-proof-sweep":        "W1E",

@@ -18,7 +18,7 @@ daemon/src/app_ports_p9.rs	ports.QuotaAccess、quota.Store（c.run 的單一實�
 daemon/src/state.rs	emit_host_changed（quota.HostChangedEmitter）	-	gap（W6 領域）：Go 沒有 emit_host_changed 的 host 快照組裝；hosts/mgr.Hooks.HostChanged 仍是 NopHooks
 daemon/src/runners/agy_kickstart.rs	quota.KickProbes（probe_identity／local_kick／pane_kick）、loop agy-kickstart	-	gap：quota_agy::probe_identity、quota_claude::run_marked_pane、kick 腳本 Go 未移植；AgyKickstart.Tick 的 60 秒 loop 等這三項
 daemon/src/runners/quota_claude.rs	loops quota-codex／quota-claude／quota-grok／quota-agy poller、agy-login-watcher、agy-identity-poller	-	gap：四支 quota poller 與 agy_auth／login watcher 在 Go 沒有實作（runners/quota 只有 kickstart、登入到期、撞限、reset credit）
-daemon/src/runners/reset_credit_expiry.rs	loop reset-credit-expiry（RunCreditExpiryTicker）	-	blocked：需要 quota.Store（W6）；alerts＝quota.InboxCreditAlerts 已有
+daemon/src/runners/reset_credit_expiry.rs	loop reset-credit-expiry（RunCreditExpiryTicker）	-	wired（runnersPeersOf 給齊 W6 的 quotaIDs／quotaHosts 才登錄）：TestRunnersCreditExpiryLoopTicksIntoTheShadowCopyAndJoinsOnShutdown 驗 tick 寫 shadow inbox、取消後 join；未給齊時 0 個 W2 迴圈
 crates/am-base/src/memstat.rs	memproc.BotDirectory／HostSource、loop memstat	-	blocked W6：PaneProbe、HostRuntime、hostexec；BotDirectory（db.Fetch[db.Bot]）待寫
 daemon/src/runners/models_refresh.rs	runaux.Models／Refresher、loop models-refresh	-	blocked W6（ToolLookup）；runaux.AgyPanePort（agy models 在 pane 上跑）＝gap，同 run_marked_pane
 daemon/src/webpush.rs	webpush.Deps：ReadMarksChecker、ResetSnoozeReader、MessageTranslator、BlockedTextProvider、PushWorthEvaluator；loops webpush-incident／main／extra	-	PushWorth→lifecycle/judge.EvaluatePushWorth（W1D）；BlockedText→W1；gap：read_marks::covers、reset_offer_snooze::load、訊息翻譯服務 Go 未移植；PushSubject 要 config（W6）；Tasks 必須非 nil 才不阻塞（task 87）
