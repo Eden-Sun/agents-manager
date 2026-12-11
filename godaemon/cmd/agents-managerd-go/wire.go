@@ -23,6 +23,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/eventbus"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/intents"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/lcaux"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 )
 
@@ -63,6 +64,7 @@ type core struct {
 	turns      *eventbus.TurnBus
 	holds      *intents.Holds
 	claudeLive *claudelive.Baselines
+	bgCounts   *lcaux.BackgroundCounts
 	deny       *denyPort
 	shadowRoot string
 	shadowDir  *os.Root
@@ -82,6 +84,7 @@ type core struct {
 	api       apiWiring
 	schedules schedulesWiring
 	events    eventsWiring
+	livesweep livesweepWiring
 
 	loops      []loop
 	recover    []step
@@ -133,6 +136,7 @@ var domains = []domain{
 	{"api", wireAPI},
 	{"schedules", wireSchedules},
 	{"events", wireEvents},
+	{"livesweep", wireLivesweep},
 }
 
 var allowedNil = map[string]string{
@@ -259,6 +263,7 @@ func buildCore(opts options) (*core, error) {
 		state.Startup.SetReady(false)
 	}
 	c.rt = newRuntimeSet(c)
+	c.bgCounts = lcaux.NewBackgroundCounts(c.rt.Clock)
 	for _, d := range domains {
 		if err := d.wire(c); err != nil {
 			return fail(fmt.Errorf("wire %s: %w", d.name, err))
@@ -394,6 +399,7 @@ func (c *core) wirings() []wiring {
 		{"api", c.api},
 		{"schedules", c.schedules},
 		{"events", c.events},
+		{"livesweep", c.livesweep},
 	}
 }
 
