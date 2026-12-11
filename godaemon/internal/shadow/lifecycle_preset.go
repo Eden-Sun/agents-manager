@@ -18,7 +18,7 @@ var (
 		"runs.status_json.agm_state_at", "runs.subagent_json.at",
 		"ws.turn_updated.turn.created_at", "ws.turn_updated.turn.completed_at", "ws.turn_updated.turn.started_at",
 		"ws.message_added.message.created_at",
-		"ws.bot_status.run.last_api_at", "ws.bot_status.run.status_json.agm_state_at", "ws.bot_status.run.subagent_json.at",
+		"ws.bot_status.limit_hit.at", "ws.bot_status.run.last_api_at", "ws.bot_status.run.status_json.agm_state_at", "ws.bot_status.run.subagent_json.at",
 	}
 )
 
