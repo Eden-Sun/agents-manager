@@ -2452,3 +2452,15 @@ redactguard：含檔案內容或檔名的型別（`RFSFrame`、`PrivateFile`、`
 - W1E（#2530）拆走 keepwarm／TurnControl／TurnCloseServices／lateproof 之後的分工：`Env.Late`、`Env.KeepWarm` 可由 turn 領域提供同一顆實例（沒給才自建）；prompt 另有鎖內版本 `Orchestrator.PromptExpectRunLocked`、`Slash.CompactLocked`（呼叫端已握 bot 鎖，不重入）給 W1E 的 keepwarm 用。
 - `cmd/agents-managerd-go/wire_lifecycle_send.go`：`c.lcSend.send`（`*sendwire.Wiring`）、`c.lcSend.late`、`c.lcSend.keepWarm`、`c.lcSend.peers`（`sendwire.Ext`，別的領域在自己的 wire 函式裡指派掛點，呼叫當下才讀）。備好 events 輸入的轉接 `sendNudge`（`Nudger.Poke`）與 `sendQueueFlush`（`ScheduleFlushQueued`；`DeferredLive` 目前是空的，Go 還沒有 deferred live 的移植），指派到 `c.events.in.Nudge`／`Queue` 等 W8（#2526）的 events 接線進 main 再接；登記復原步驟 115 `queue rearm_retries`。本領域不登記背景迴圈：`keep-warm` 歸 W1E，`codex-live` 在 Go 還沒有迴圈本體。`DraftSubmitter`（`submit_draft`）也在 `Wiring.DraftSubmit`。
 - 對照表 `reports/go-p3-2519-test-mapping.tsv`。
+
+## autostart 補開（P3-4i-F，#2513，`internal/runners/autorevive`）
+
+對照 Rust `daemon/src/autostart_revive.rs` 與 `daemon/src/runners/autostart_revive.rs`。`Reviver` 實作 `reconcile.Reviver`：對帳一輪（pass 鎖已放開）交來的遺失 run 丟到 `appstate.Background` 背景一顆一顆補開，不卡對帳呼叫端。
+
+- 只在該主機開機那一輪 autostart 跑完（`reconcile.Runner.AutostartStatus` 為 `AutostartDone`）後才動；herdr 維護中、或讀不到維護狀態都不動。
+- 資格（`EligibleLostBot`）在拿 bot 鎖前後各驗一次：bot 未刪、autostart、非 child、專案未移交、在這台主機且主機連著、沒有 active run、最後一個 run 就是交來的那顆且退出原因是 `agent not found during reconcile` 或 `pane gone`。
+- 同一顆 lost run 只決定一次（`bot_lost:<bot>:<run>` 已有就跳過）；30 分鐘內已有 3 次 `restarted`／`failed` 就只回報 `backoff`、先放鎖不啟動。啟動走 `StartBotLockedWith`（帶握著的 bot 鎖），panic 記成 `failed`。每次決定推一則 `bot_lost`（`outcome`、`reason` slug、`lost_run_id`、`error`）。
+- 關機開始後 `SpawnRevive` 不再排；在 bot 鎖上等的補開隨 Background 的 context 取消放棄，不寫決定。
+- `RunPaneGoneSweeper`：先等 30 秒、之後每 30 秒撈最近 30 分鐘內最後一個 run 是 `exited/pane gone` 的 autostart 非 child、未移交 bot 交給 `SpawnRevive`；登記名稱 `autostart-pane-gone`（`knownLoops` 已列 W2），交給 `SpawnRestartable`。
+- `BeforeStart` 是測試掛點（Rust `race_point autostart_revive_before_start`），正式接線不設。
+- 未接線：`reconcile.NewRunner` 在 main 上尚無正式呼叫端，等它接線時一起把 `Reviver`（`Locks`、`Starter`、`MaintenanceActive`、`HostConnected`、`Autostart`）綁上。對照表 `reports/go-p3-2513-test-mapping.tsv`（21 條全數轉譯）。
