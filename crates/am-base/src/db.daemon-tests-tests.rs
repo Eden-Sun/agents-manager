@@ -189,6 +189,53 @@
             .unwrap()
     }
 
+    #[tokio::test]
+    async fn opening_a_v123_db_widens_the_bots_kind_check_to_muse_once() {
+        const V123: &str = "CHECK (kind IN ('claude','codex','grok','agy','claude-api','openai-api'))";
+        const V124: &str = "CHECK (kind IN ('claude','codex','grok','agy','muse','claude-api','openai-api'))";
+        let dir = tmp_dir();
+        let path = dir.join("v123.sqlite3");
+        let opts = SqliteConnectOptions::from_str(&format!("sqlite://{}", path.display()))
+            .unwrap()
+            .create_if_missing(true)
+            .foreign_keys(true)
+            .journal_mode(sqlx::sqlite::SqliteJournalMode::Wal);
+        let old = SqlitePoolOptions::new().max_connections(1).connect_with(opts).await.unwrap();
+        assert!(SCHEMA.contains(V124));
+        for stmt in SCHEMA.replace(V124, V123).split(";\n") {
+            let s = stmt.trim();
+            if !s.is_empty() {
+                sqlx::query(s).execute(&old).await.unwrap();
+            }
+        }
+        sqlx::query("INSERT INTO projects (id, path, label, host, created_at) VALUES ('p1','/tmp/p','p','local','2026-12-01T00:00:00Z')").execute(&old).await.unwrap();
+        sqlx::query("INSERT INTO bots (id, project_id, name, kind, hook_token, created_at) VALUES ('b1','p1','old','openai-api','tok','2026-12-01T00:00:00Z')").execute(&old).await.unwrap();
+        assert!(
+            sqlx::query("INSERT INTO bots (id, project_id, name, kind, hook_token, created_at) VALUES ('b2','p1','x','muse','tok','2026-12-01T00:00:00Z')").execute(&old).await.is_err(),
+            "the v123 CHECK refuses muse"
+        );
+        sqlx::query("PRAGMA user_version = 123").execute(&old).await.unwrap();
+        old.close().await;
+
+        let current = open(&path).await.expect("a v123 DB must open");
+        sqlx::query("INSERT INTO bots (id, project_id, name, kind, hook_token, created_at) VALUES ('b2','p1','new','muse','tok','2026-12-01T00:00:00Z')")
+            .execute(&current)
+            .await
+            .expect("the widened CHECK accepts muse");
+        let kept: Vec<(String, String)> = sqlx::query_as("SELECT id, kind FROM bots ORDER BY id").fetch_all(&current).await.unwrap();
+        assert_eq!(kept, [("b1".into(), "openai-api".into()), ("b2".into(), "muse".into())]);
+        assert_eq!(sqlx::query_scalar::<_, i64>("PRAGMA user_version").fetch_one(&current).await.unwrap(), SCHEMA_VERSION);
+        crate::runners::am_base_tests::check_drift(&current).await.expect("the widened table must match schema_guard");
+        let bots_sql = |pool: SqlitePool| async move { sqlx::query_scalar::<_, String>("SELECT sql FROM sqlite_master WHERE type='table' AND name='bots'").fetch_one(&pool).await.unwrap() };
+        let first = bots_sql(current.clone()).await;
+        assert_eq!(first.matches("'muse'").count(), 1, "{first}");
+        current.close().await;
+
+        let again = open(&path).await.expect("the widened DB reopens");
+        assert_eq!(bots_sql(again.clone()).await, first, "a second open leaves the table definition alone");
+        assert_eq!(sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM bots").fetch_one(&again).await.unwrap(), 2);
+    }
+
     /// A three-kind pre-agy DB widens in place to the current CHECK without cascading rows.
     /// Both agy and claude-api become storable; integrity/FKs and the schema pin stay valid on reopen.
     #[tokio::test]
