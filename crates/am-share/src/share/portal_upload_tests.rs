@@ -17,8 +17,18 @@ async fn fixture() -> (tt::Env, String, Portal<tt::App>, SocketAddr, reqwest::Cl
     fixture_with(UPLOAD_QUEUE_WAIT).await
 }
 
-/// `upload_wait`：名額滿了排隊等多久。
 async fn fixture_with(upload_wait: Duration) -> (tt::Env, String, Portal<tt::App>, SocketAddr, reqwest::Client) {
+    fixture_recorded(upload_wait, None).await
+}
+
+fn recorder(tag: &str) -> Arc<am_base::golden_record::GoldenRecorder> {
+    let dir = am_base::test_dirs::scratch_dir(tag);
+    let _ = std::fs::remove_dir_all(&dir);
+    am_base::golden_record::GoldenRecorder::new(dir, true)
+}
+
+/// `upload_wait`：名額滿了排隊等多久；`rec`：外層裝上錄製 middleware（分享 listener 開錄製時的樣子）。
+async fn fixture_recorded(upload_wait: Duration, rec: Option<Arc<am_base::golden_record::GoldenRecorder>>) -> (tt::Env, String, Portal<tt::App>, SocketAddr, reqwest::Client) {
     let e = tt::env().await;
     let root = tt::scratch_dir("am-share-upload-root");
     let root = root.to_string_lossy().into_owned();
@@ -44,7 +54,7 @@ async fn fixture_with(upload_wait: Duration) -> (tt::Env, String, Portal<tt::App
         share_streams: Arc::new(PerShareSlots::new(MAX_STREAMS_PER_SHARE)),
         token_lookups: Arc::new(Semaphore::new(MAX_TOKEN_LOOKUPS)),
     };
-    let addr = serve(router_with_state(state.clone())).await;
+    let addr = serve(with_golden(router_with_state(state.clone()), rec)).await;
     (e, token, state, addr, client())
 }
 
@@ -125,8 +135,17 @@ async fn response_status(stream: &mut tokio::net::TcpStream) -> u16 {
 
 #[tokio::test]
 async fn issue_823_rejects_an_invalid_token_before_polling_the_upload_body() {
+    rejects_an_invalid_token_before_polling(None).await;
+}
+
+#[tokio::test]
+async fn issue_823_rejects_an_invalid_token_before_polling_the_upload_body_while_recording() {
+    rejects_an_invalid_token_before_polling(Some(recorder("am-share-823-token-rec"))).await;
+}
+
+async fn rejects_an_invalid_token_before_polling(rec: Option<Arc<am_base::golden_record::GoldenRecorder>>) {
     let e = tt::env().await;
-    let addr = serve(router(e.app.clone())).await;
+    let addr = serve(with_golden(router(e.app.clone()), rec)).await;
     let mut request = partial_upload(addr, "/s/not-a-token/api/upload?name=x.txt").await;
     assert_eq!(
         response_status(&mut request).await,
@@ -137,7 +156,16 @@ async fn issue_823_rejects_an_invalid_token_before_polling_the_upload_body() {
 /// 名額滿了的第三個排隊等；等不到（測試 300ms）才 429，而且一樣沒讀 body。
 #[tokio::test]
 async fn issue_823_holds_both_upload_permits_until_body_read_and_rejects_a_third_unread() {
-    let (_e, token, state, addr, _client) = fixture().await;
+    holds_both_permits_and_rejects_a_third_unread(None).await;
+}
+
+#[tokio::test]
+async fn issue_823_holds_both_upload_permits_and_rejects_a_third_unread_while_recording() {
+    holds_both_permits_and_rejects_a_third_unread(Some(recorder("am-share-823-permit-rec"))).await;
+}
+
+async fn holds_both_permits_and_rejects_a_third_unread(rec: Option<Arc<am_base::golden_record::GoldenRecorder>>) {
+    let (_e, token, state, addr, _client) = fixture_recorded(UPLOAD_QUEUE_WAIT, rec).await;
     let first = partial_upload(addr, &format!("/s/{token}/api/upload?name=x.txt")).await;
     let second = partial_upload(addr, &format!("/s/{token}/api/upload?name=x.txt")).await;
     tokio::time::timeout(PERMIT_WAIT, async {

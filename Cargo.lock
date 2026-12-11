@@ -152,6 +152,8 @@ dependencies = [
  "dirs 5.0.1",
  "flate2",
  "futures",
+ "http-body",
+ "http-body-util",
  "libc",
  "mime_guess",
  "rand 0.8.8",
