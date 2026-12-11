@@ -479,3 +479,50 @@ func TestACallInsideTheHeldFenceDoesNotTakeItAgain(t *testing.T) {
 		t.Fatalf("methods = %v", f.methods())
 	}
 }
+
+func TestEveryKeyAndCloseEntryReportsAnExpiredFenceAndSendsNothing(t *testing.T) {
+	cases := []struct {
+		name string
+		call func(p *Port, ctx context.Context, fence ports.HostFence) error
+	}{
+		{"PaneSendText", func(p *Port, ctx context.Context, fence ports.HostFence) error {
+			return p.PaneSendText(ctx, fence, "s1", "w1:p1", "hi")
+		}},
+		{"PaneSendKeys", func(p *Port, ctx context.Context, fence ports.HostFence) error {
+			return p.PaneSendKeys(ctx, fence, "s1", "w1:p1", []string{"Enter"})
+		}},
+		{"AgentSendKeys", func(p *Port, ctx context.Context, fence ports.HostFence) error {
+			return p.AgentSendKeys(ctx, fence, "s1", "a", []string{"Escape"})
+		}},
+		{"PaneClose", func(p *Port, ctx context.Context, fence ports.HostFence) error {
+			return p.PaneClose(ctx, fence, "s1", "w1:p1")
+		}},
+		{"TabClose", func(p *Port, ctx context.Context, fence ports.HostFence) error {
+			closed, err := p.TabClose(ctx, fence, "s1", "w1:t1")
+			if closed {
+				return errors.New("an expired fence reported the tab as closed")
+			}
+			return err
+		}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			f := &fakeHerdr{reply: wireReplies}
+			p, fence := newPort(t, f)
+			a := p.Authority.(*fakeAuthority)
+			a.expired = true
+			before := len(f.methods())
+			err := tc.call(p, context.Background(), fence)
+			var pe *ports.PortError
+			if !errors.As(err, &pe) || pe.Kind != ports.PortConflict || pe.Message != "host `local` fence expired" {
+				t.Fatalf("expired fence = %v", err)
+			}
+			if a.runs != 1 {
+				t.Fatalf("the call takes the fence once: runs=%d", a.runs)
+			}
+			if got := f.methods(); len(got) != before {
+				t.Fatalf("an expired fence sends nothing: %v", got[before:])
+			}
+		})
+	}
+}
