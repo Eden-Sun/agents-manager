@@ -10,7 +10,6 @@ POST	/api/services/daemon-swap/restart-window	unassigned	未列入任何 P3 單
 GET	/api/judge/shadow	unassigned	邏輯在 P3-2h／2h2（已關），缺路由接線
 POST	/api/judge/collision-check	unassigned	邏輯在 P3-2h／2h2（已關），缺路由接線
 POST	/api/services/daemon-swap/probe/{id}	unassigned	未列入任何 P3 單
-GET	/api/bots/{id}/terminal	P3-4n-b #2502	
 POST	/api/bots/{id}/terminal	P3-4n-b #2502	
 PUT	/api/bots/{id}/terminal	P3-4n-b #2502	
 PATCH	/api/bots/{id}/terminal	P3-4n-b #2502	
@@ -111,12 +110,10 @@ PUT	/api/bots/{id}/low-priority	P3-4n-b #2502
 PATCH	/api/bots/{id}/low-priority	P3-4n-b #2502	
 DELETE	/api/bots/{id}/low-priority	P3-4n-b #2502	
 GET	/api/bots/{id}/compact	P3-4n-b #2502	
-POST	/api/bots/{id}/compact	P3-4n-b #2502	
 PUT	/api/bots/{id}/compact	P3-4n-b #2502	
 PATCH	/api/bots/{id}/compact	P3-4n-b #2502	
 DELETE	/api/bots/{id}/compact	P3-4n-b #2502	
 GET	/api/bots/{id}/keep-warm/skip	P3-4n-b #2502	
-POST	/api/bots/{id}/keep-warm/skip	P3-4n-b #2502	
 PUT	/api/bots/{id}/keep-warm/skip	P3-4n-b #2502	
 PATCH	/api/bots/{id}/keep-warm/skip	P3-4n-b #2502	
 DELETE	/api/bots/{id}/keep-warm/skip	P3-4n-b #2502	
@@ -134,7 +131,6 @@ PUT	/api/projects/{id}/issues	P3-4n-a #2501
 PATCH	/api/projects/{id}/issues	P3-4n-a #2501	
 DELETE	/api/projects/{id}/issues	P3-4n-a #2501	
 POST	/api/hosts/{name}/shells/{pane_id}/keys	P3-5k #2499	host_shells／shell_identity_delete
-GET	/api/bots/{id}/pending-question	P3-4n-b #2502	
 POST	/api/bots/{id}/pending-question	P3-4n-b #2502	
 PUT	/api/bots/{id}/pending-question	P3-4n-b #2502	
 PATCH	/api/bots/{id}/pending-question	P3-4n-b #2502	
@@ -387,8 +383,6 @@ POST	/api/supervisor/herdr-maintenance/end	P3-4m #2492
 POST	/api/services/herdr-upgrade/notify	unassigned	未列入任何 P3 單
 GET	/api/quota	unassigned	P1 B5 #2370 已關但 cmd 未接（Go 端轉發）
 GET	/api/bots/{id}/prompt	P3-4n-b #2502	
-GET	/api/relay-requests	unassigned	邏輯在 P3-4j #2485（已關），缺路由接線
-GET	/api/relay/resolve	unassigned	邏輯在 P3-4j #2485（已關），缺路由接線
 POST	/api/pane-authorize	P3-4i #2486	
 PUT	/api/bots/{id}/prompt	P3-4n-b #2502	
 PATCH	/api/bots/{id}/prompt	P3-4n-b #2502	
@@ -398,7 +392,6 @@ PUT	/api/bots/{id}/text	P3-4n-b #2502
 PATCH	/api/bots/{id}/text	P3-4n-b #2502	
 DELETE	/api/bots/{id}/text	P3-4n-b #2502	
 GET	/api/bots/{id}/suggestion/accept	P3-4n-b #2502	
-POST	/api/bots/{id}/suggestion/accept	P3-4n-b #2502	
 PUT	/api/bots/{id}/suggestion/accept	P3-4n-b #2502	
 PATCH	/api/bots/{id}/suggestion/accept	P3-4n-b #2502	
 DELETE	/api/bots/{id}/suggestion/accept	P3-4n-b #2502	

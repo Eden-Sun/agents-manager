@@ -96,8 +96,7 @@ var ErrMissingDeps = errors.New("api/core: missing dependency")
 func Configure(rt Runtime) error {
 	if rt.Store == nil || rt.Stop == nil || rt.Queued == nil || rt.Withdraw == nil || rt.Abandon == nil ||
 		rt.Prompt == nil || rt.Starting == nil || rt.Drafts == nil || rt.Typist == nil || rt.Draft == nil ||
-		rt.Inbox == nil || rt.Hooks == nil || rt.Agents == nil || rt.Recheck == nil ||
-		rt.Policy == nil || rt.Cluster == nil || rt.Sessions == nil || rt.Reconcile == nil || rt.Followups == nil {
+		rt.Inbox == nil || rt.Hooks == nil || rt.Agents == nil || rt.Recheck == nil {
 		return ErrMissingDeps
 	}
 	runtime.Store(&rt)

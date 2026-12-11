@@ -40,6 +40,8 @@ func TestCoreRoutesAnswerNotWiredWhileTheirPortsAreMissing(t *testing.T) {
 		{http.MethodGet, "/api/state", "", "stateview.Sources"},
 		{http.MethodPost, "/api/bots/b1/stop", "{}", "Stopper"},
 		{http.MethodPost, "/api/bots/b1/recheck-status", "", "Rechecker"},
+		{http.MethodPost, "/api/bots/b1/compact", "{}", "compact"},
+		{http.MethodPost, "/api/bots/b1/keep-warm/skip", `{"skip":true}`, "keep_warm"},
 		{http.MethodPost, "/api/projects", `{"path":` + jsonString(t, t.TempDir()) + `}`, "projects"},
 		{http.MethodPost, "/api/projects", `{"path":"/srv/app","host":"m4p"}`, "projects"},
 	} {
@@ -58,6 +60,17 @@ func TestCoreRoutesAnswerNotWiredWhileTheirPortsAreMissing(t *testing.T) {
 		if w.Code != http.StatusServiceUnavailable || body["error"] != "unavailable" || body["reason"] != "not_wired" ||
 			body["what"] != c.what || body["retryable"] != false || w.Header().Get("Retry-After") == "" {
 			t.Errorf("%s %s %s: want 503 not_wired for %s, got %d %s", c.method, c.path, c.body, c.what, w.Code, w.Body.String())
+		}
+	}
+	for _, path := range []string{"/api/relay/resolve?target=bot:b1", "/api/relay-requests?from=b1"} {
+		forwarded = nil
+		r := httptest.NewRequest(http.MethodGet, "http://127.0.0.1"+path, nil)
+		r.Header.Set("X-AM-Token", coreRouteToken)
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, r)
+		want := "GET " + strings.SplitN(path, "?", 2)[0]
+		if w.Code != http.StatusTeapot || len(forwarded) != 1 || forwarded[0] != want {
+			t.Errorf("%s stays with Rust while its relay view ports are unwired, got %d %v", path, w.Code, forwarded)
 		}
 	}
 	for _, c := range []struct{ path, form string }{
