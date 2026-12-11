@@ -42,9 +42,6 @@ func TestCodexEscapeRequiresBothAClosedMenuAndTheSameDraft(t *testing.T) {
 		t.Fatal("closed menu, same draft")
 	}
 	menu := "no matches\n\n  enter insert · esc close\n\n" + codexCompletionDraftScreen
-	if !delivery.MayPressRetrySubmit("codex", menu, codexCompletionDraft, false, false) {
-		t.Fatal("the retry submit may look at a menu screen")
-	}
 	if g.CodexDraftReadyAfterEscape(menu, codexCompletionDraft) {
 		t.Fatal("menu still open")
 	}

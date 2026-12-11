@@ -17,7 +17,7 @@ daemon/lifecycle_tests/child_alerts.rs	the_periodic_sweep_tells_the_parent_about
 daemon/runners/child_alerts.rs	sweep（非測試模式開背景工作、Working 標記跟著工作走）	added	lcaux.TestTheSweepSpawnsOneWorkerPerBlockedChildAndHoldsItsWorkingMark	Rust 測試模式同步跑、不測 spawn 分支，依原始碼補
 daemon/lifecycle_tests/child_alerts.rs	an_alert_that_failed_in_transport_is_retold_once_after_the_cooldown	out_of_scope	-	要真佇列 flush_queued_locked、#562 短上限與 parent 畫面輸入，屬 delivery／queue 移植；sweep 只呼叫既有 KeepTelling，其判斷由 lcaux.TestAlertNextAttemptAndDBQueries 覆蓋
 daemon/lifecycle_tests/child_alerts.rs	an_alert_the_user_withdrew_is_not_retold_for_that_episode	out_of_scope	-	要 lifecycle::withdraw_turn（不在本單）；撤回判定 LastAlertSent 的 Withdrawn 分支由既有測試覆蓋
-am-lifecycle/lifecycle/delivery.rs	codex_completion_footers_above_the_current_composer_are_detected	done	delivery.TestCodexCompletionFootersAboveTheCurrentComposerAreDetected	9 個斷言全部（兩種 popup 各 2＋5）
+am-lifecycle/lifecycle/delivery.rs	codex_completion_footers_above_the_current_composer_are_detected	done	delivery.TestCodexCompletionFootersAboveTheCurrentComposerAreDetected（main 版）＋delivery.TestCodexCompletionOpenMatchesFootersAndDescribedPrefixCommands	9 個斷言全部（兩種 popup 各 2＋5）
 am-lifecycle/lifecycle/delivery.rs	codex_escape_requires_both_a_closed_menu_and_the_same_draft	done	prompt.TestCodexEscapeRequiresBothAClosedMenuAndTheSameDraft	5 個斷言全部；may_press_retry_submit 一併移植為 delivery.MayPressRetrySubmit
 am-lifecycle/lifecycle/delivery.rs	composer_still_holds（test_seams）	added	delivery.TestComposerStillHoldsTheSameDraftOnly	
 am-lifecycle/lifecycle/delivery.rs	dismiss_codex_completion	added	prompt.TestDismissCodexCompletionPressesEscapeOnlyOnTheInlineMenu	Rust 無直接測試；非 codex／沒選單直接 true、別人的草稿不按鍵、Escape 一次後以 recent_unwrapped 400 列重讀、按鍵失敗回錯誤
@@ -27,7 +27,7 @@ am-lifecycle/lifecycle/codex_cwd_prompt.rs	answer_if_shown	added	prompt.TestAnsw
 daemon/runners/codex_history.rs	impl CodexHistoryHost for App	added	codexrollout.TestTheHistoryHostAdaptsTheDaemonServices	Rust 無測試；codex_program 無快取路徑時退回 codex
 -	-	added	TestCodexCompletionOpenRejectsEveryNearMiss	Go 新增：補全選單 footer／標籤／掃描上限／前綴／描述的反例，#2548 審查更正
 -	-	added	TestComposerStillHoldsOurFoldedPaste	Go 新增：codex 摺疊貼上分支，#2548 審查更正
--	-	added	TestMayPressRetrySubmitNeedsAllFourConditions	Go 新增：補按 Enter 的四個條件，含已補按過不再按，#2548 審查更正
+-	-	added	TestMayPressRetrySubmitNeedsAllFourConditions	Go 新增：補按 Enter 的四個條件，含已補按過不再按、補全選單畫面仍可補按，#2548 審查更正；改測 main 的 Services.mayPressRetrySubmit
 -	-	added	TestCodexDraftIsNotReadyUnderTheSecurityBanner	Go 新增：security-setup 橫幅上不補按 Enter，#2548 審查更正
 -	-	added	TestAnswerIfShownChecksEachGuardBeforePressingTwo	Go 新增：按 2 之前的 pane／source／fence／run id／狀態／fenced send 守門，#2548 審查更正
 -	-	added	TestTheSpawnedWorkerRetriesOnTheGivenSchedule	Go 新增：背景通知工作照 sweep 的重試排程，#2548 審查更正
