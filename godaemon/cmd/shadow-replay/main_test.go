@@ -121,3 +121,89 @@ VALUES ('` + botID + `', '` + projID + `', 'b2', 'claude', '[]', '{}', '<sha256:
 		t.Fatalf("unexpected CLI report: %+v", rep)
 	}
 }
+
+func TestShadowReplayServesBuildSlotsFromTheShadowCopyOnly(t *testing.T) {
+	t.Setenv("AM_BUILD_MAX_CONCURRENT", "")
+	os.Unsetenv("AM_BUILD_MAX_CONCURRENT")
+	const alive = `INSERT INTO build_slots (holder, token, bot_id, purpose, host, status, since, last_seen, expires_at) VALUES ('alive', 'tok-a', NULL, 'test', 'local', 'held', '2026-12-08T00:00:00.000Z', '2026-12-08T00:00:00.000Z', '2099-01-01T00:00:00.000Z');`
+	const dead = `INSERT INTO build_slots (holder, token, bot_id, purpose, host, status, since, last_seen, expires_at) VALUES ('dead', 'tok-d', NULL, 'test', 'local', 'held', '2026-12-07T00:00:00.000Z', '2026-12-07T00:00:00.000Z', '2026-12-07T00:03:00.000Z');`
+	tokSum := sha256.Sum256([]byte("tok-a"))
+	initDir, _ := testdb.Fresh(t, alive+dead)
+	finalDir, _ := testdb.Fresh(t, strings.Replace(alive, "'tok-a'", "'<sha256:"+hex.EncodeToString(tokSum[:])+">'", 1))
+	liveDir, liveDB := testdb.Fresh(t, alive+dead)
+
+	bundleDir := filepath.Join(t.TempDir(), "boot-1796723800000-10-0")
+	if err := os.MkdirAll(bundleDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, pair := range [][2]string{
+		{db.Path(initDir), filepath.Join(bundleDir, shadow.InitDBFile)},
+		{db.Path(finalDir), filepath.Join(bundleDir, shadow.FinalDBFile)},
+	} {
+		raw, err := os.ReadFile(pair[0])
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(pair[1], raw, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	resBody := `{"active":1,"cargo_jobs":2,"lease_ttl_secs":180,"max_concurrent":2,` +
+		`"remote":{"checked_at":null,"enabled":false,"hosts":[],"reason":null,"remote_reachable":null,"target":null},"remote_runs":[],` +
+		`"slots":[{"bot_id":null,"expires_at":"2099-01-01T00:00:00.000Z","holder":"alive","host":"local","last_seen":"2026-12-08T00:00:00.000Z","purpose":"test","since":"2026-12-08T00:00:00.000Z","status":"held"}],` +
+		`"test_threads":8,"total_active":1,"total_waiting":0}`
+	line, err := json.Marshal(map[string]any{
+		"seq": 1, "kind": "http", "ts_ms": 1796723801000, "pid": 10,
+		"method": "GET", "path": "/api/build-slots",
+		"req_headers": map[string]any{"x-am-token": "[REDACTED]"},
+		"status":      200, "res_body": json.RawMessage(resBody),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(bundleDir, shadow.TraceFile), append(line, '\n'), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, c := range []struct {
+		groups   string
+		wantCode int
+	}{{"build", 0}, {"drafts", 1}} {
+		jsonOut := filepath.Join(t.TempDir(), "report.json")
+		var stdout, stderr bytes.Buffer
+		code := run(context.Background(), []string{"--bundle", bundleDir, "--live-data-dir", liveDir, "--p2-groups", c.groups, "--strict", "--json-out", jsonOut}, &stdout, &stderr)
+		rawRep, err := os.ReadFile(jsonOut)
+		if err != nil {
+			t.Fatal(code, err, stderr.String())
+		}
+		var rep shadow.Report
+		if err := json.Unmarshal(rawRep, &rep); err != nil {
+			t.Fatal(err)
+		}
+		if code != c.wantCode {
+			t.Fatalf("groups %s: exit %d, want %d; %s", c.groups, code, c.wantCode, rawRep)
+		}
+		if c.groups == "build" && (rep.HTTP.GoOwned != 1 || rep.HTTP.Handled != 1 || rep.HTTP.Matched != 1 || rep.HTTP.UnexpectedSkipped != 0 || !rep.ZeroDiff || len(rep.DB.Diffs) != 0) {
+			t.Fatalf("Go serves the GET with Rust's body and reaps only the shadow copy's expired slot: %s", rawRep)
+		}
+		if c.groups != "build" && rep.HTTP.Handled != 0 {
+			t.Fatalf("with the build group off the request is not Go's: %s", rawRep)
+		}
+	}
+	var holders []string
+	rows, err := liveDB.Query("SELECT holder FROM build_slots ORDER BY holder")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var h string
+		if err := rows.Scan(&h); err != nil {
+			t.Fatal(err)
+		}
+		holders = append(holders, h)
+	}
+	if strings.Join(holders, ",") != "alive,dead" {
+		t.Fatal("the live database keeps its expired slot:", holders)
+	}
+}

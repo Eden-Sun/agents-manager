@@ -14,6 +14,7 @@ import (
 	"github.com/BurntSushi/toml"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/cmd/remotecargo"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
 )
 
 const (
@@ -101,7 +102,7 @@ func ParseBuild(raw []byte) (Build, error) {
 
 func resolveMaxConcurrent(env string, haveEnv bool, file int) uint64 {
 	if haveEnv {
-		if n, err := strconv.ParseUint(strings.TrimSpace(env), 10, 64); err == nil && n >= 1 {
+		if n, ok := parseUsize(strings.TrimSpace(env)); ok && n >= 1 {
 			return n
 		}
 	}
@@ -109,6 +110,14 @@ func resolveMaxConcurrent(env string, haveEnv bool, file int) uint64 {
 		return uint64(file)
 	}
 	return defaultMaxConcurrent
+}
+
+func parseUsize(s string) (uint64, bool) {
+	if rest, ok := strings.CutPrefix(s, "+"); ok && rest != "" && rest[0] != '+' {
+		s = rest
+	}
+	n, err := strconv.ParseUint(s, 10, strconv.IntSize)
+	return n, err == nil
 }
 
 func (b Build) EffectiveMaxConcurrent() uint64 {
@@ -180,7 +189,10 @@ func (c *ConfigFile) Fresh() Build {
 	}
 	if err == nil {
 		var b Build
-		if b, err = ParseBuild(raw); err == nil {
+		if _, err = config.Parse(raw); err == nil {
+			b, err = ParseBuild(raw)
+		}
+		if err == nil {
 			c.last, c.bad = b, ""
 			return b
 		}

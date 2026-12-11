@@ -2,13 +2,14 @@ package remotecargo
 
 import (
 	"bytes"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
 )
 
 const legacyHealthFile = "remote-cargo-health.json"
@@ -92,16 +93,11 @@ func parseHealthFile(path string) (health, bool) {
 	if err != nil {
 		return health{}, false
 	}
-	var f struct {
-		Reachable *bool   `json:"reachable"`
-		CheckedAt *string `json:"checked_at"`
-		Target    *string `json:"target"`
-		Reason    *string `json:"reason"`
-	}
-	if json.Unmarshal(raw, &f) != nil || f.Reachable == nil || f.CheckedAt == nil || f.Target == nil {
+	var h health
+	if serdejson.Unmarshal(raw, &h) != nil {
 		return health{}, false
 	}
-	return health{Reachable: *f.Reachable, CheckedAt: *f.CheckedAt, Target: *f.Target, Reason: f.Reason}, true
+	return h, true
 }
 
 func ReadHealth(dataDir, target string) (Health, bool) {

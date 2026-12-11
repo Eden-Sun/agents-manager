@@ -14,6 +14,7 @@ import (
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/cmd/remotecargo"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/testdb"
 )
 
@@ -282,7 +283,10 @@ func TestBuildConfigClampsAndRejectsLikeRust(t *testing.T) {
 		haveEnv bool
 		file    int
 		want    uint64
-	}{{"18446744073709551615", true, 2, 18446744073709551615}, {"4", true, 2, 4}, {" 5 ", true, 2, 5}, {"0", true, 3, 3}, {"x", true, 3, 3}, {"", false, 0, 2}, {"9", false, 3, 3}} {
+	}{{"18446744073709551615", true, 2, 18446744073709551615}, {"4", true, 2, 4}, {" 5 ", true, 2, 5}, {"0", true, 3, 3}, {"x", true, 3, 3}, {"", false, 0, 2}, {"9", false, 3, 3},
+		{"+7", true, 2, 7}, {" +7\n", true, 2, 7}, {"+", true, 3, 3}, {"++7", true, 3, 3}, {"-7", true, 3, 3}, {"-0", true, 3, 3}, {"+0", true, 3, 3},
+		{"7_0", true, 3, 3}, {"0x7", true, 3, 3}, {"7.0", true, 3, 3}, {"+18446744073709551615", true, 2, 18446744073709551615}, {"18446744073709551616", true, 3, 3}, {"+18446744073709551616", true, 3, 3},
+		{"\u3000+8\u00a0", true, 3, 8}, {"\xff", true, 3, 3}} {
 		if got := resolveMaxConcurrent(c.env, c.haveEnv, c.file); got != c.want {
 			t.Errorf("%+v: %d", c, got)
 		}
@@ -540,5 +544,138 @@ func TestTheShadowSnapshotNeverRunsTheLockingCountScript(t *testing.T) {
 	row := v["remote"].(map[string]any)["hosts"].([]any)[0].(map[string]any)
 	if row["active"] != nil || row["waiting"] != nil {
 		t.Fatal("shadow reports the remote counts as unknown", row)
+	}
+}
+
+func TestAHotReloadParsesTheWholeFileLikeRust(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.toml")
+	c := ConfigAt(path)
+	if err := os.WriteFile(path, []byte("[build]\nmax_concurrent = 7\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if b := c.Fresh(); b.MaxConcurrent != 7 {
+		t.Fatal(b)
+	}
+	if err := os.WriteFile(path, []byte("[build]\nmax_concurrent = 9\n\n[agents]\nuser_time_zone = 5\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if b := c.Fresh(); b.MaxConcurrent != 7 {
+		t.Fatal("a type error in another section fails parse_config and keeps the in-memory [build]", b)
+	}
+	if err := os.WriteFile(path, []byte("[build]\nmax_concurrent = 9\n\n[agents]\nuser_time_zone = \"UTC\"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if b := c.Fresh(); b.MaxConcurrent != 9 {
+		t.Fatal(b)
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if b := c.Fresh(); b.MaxConcurrent != 9 {
+		t.Fatal("a deleted file has no mtime and keeps the in-memory [build] like Rust", b)
+	}
+}
+
+func TestTheLeaseTTLBoundsAreInclusive(t *testing.T) {
+	for _, ok := range []int{minLeaseTTLSecs, maxLeaseTTLSecs} {
+		if b := parse(t, fmt.Sprintf("[build]\nlease_ttl_secs = %d\n", ok)); b.LeaseTTLSecs != int64(ok) {
+			t.Fatal(b)
+		}
+	}
+	for _, bad := range []int{9, 86401} {
+		if _, err := ParseBuild([]byte(fmt.Sprintf("[build]\nlease_ttl_secs = %d\n", bad))); err == nil {
+			t.Errorf("%d must be rejected", bad)
+		}
+	}
+}
+
+func TestStatusListsSlotsBySinceWithNullsKept(t *testing.T) {
+	s := newSnap(t, DefaultBuild(), nil)
+	if err := s.Store.Write(bg, func(q db.CoreConn) error {
+		_, err := q.ExecContext(bg, `INSERT INTO build_slots (holder, token, bot_id, purpose, host, status, since, last_seen, expires_at) VALUES
+			('z-third', 't1', NULL, NULL, 'local', 'waiting', '2099-01-03T00:00:00.000Z', '2099-01-03T00:00:00.000Z', NULL),
+			('m-first', 't2', 'b9', 'test', 'local', 'held', '2099-01-01T00:00:00.000Z', '2099-01-01T00:00:00.000Z', '2099-01-01T00:05:00.000Z'),
+			('a-second', 't3', NULL, 'test', 'local', 'waiting', '2099-01-02T00:00:00.000Z', '2099-01-02T00:00:00.000Z', NULL)`)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	v, err := s.Status(bg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := serdejson.MarshalSorted(v["slots"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `[{"bot_id":"b9","expires_at":"2099-01-01T00:05:00.000Z","holder":"m-first","host":"local","last_seen":"2099-01-01T00:00:00.000Z","purpose":"test","since":"2099-01-01T00:00:00.000Z","status":"held"},` +
+		`{"bot_id":null,"expires_at":null,"holder":"a-second","host":"local","last_seen":"2099-01-02T00:00:00.000Z","purpose":"test","since":"2099-01-02T00:00:00.000Z","status":"waiting"},` +
+		`{"bot_id":null,"expires_at":null,"holder":"z-third","host":"local","last_seen":"2099-01-03T00:00:00.000Z","purpose":null,"since":"2099-01-03T00:00:00.000Z","status":"waiting"}]`
+	if string(raw) != want {
+		t.Fatalf("got  %s\nwant %s", raw, want)
+	}
+}
+
+func TestStatusReapsAHeldSlotExpiringExactlyNow(t *testing.T) {
+	at := time.Date(2099, 1, 1, 0, 0, 0, 0, time.UTC)
+	defer db.SetNowFunc(func() time.Time { return at })()
+	s := newSnap(t, DefaultBuild(), nil)
+	if err := s.Store.Write(bg, func(q db.CoreConn) error {
+		_, err := q.ExecContext(bg, `INSERT INTO build_slots (holder, token, bot_id, purpose, host, status, since, last_seen, expires_at) VALUES
+			('edge', 't1', NULL, 'test', 'local', 'held', '2098-01-01T00:00:00.000Z', '2098-01-01T00:00:00.000Z', '2099-01-01T00:00:00.000Z'),
+			('next', 't2', NULL, 'test', 'local', 'held', '2098-01-01T00:00:00.000Z', '2098-01-01T00:00:00.000Z', '2099-01-01T00:00:00.001Z')`)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	v, err := s.Status(bg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sl := v["slots"].([]any); len(sl) != 1 || sl[0].(map[string]any)["holder"] != "next" {
+		t.Fatal("expires_at <= now is reaped, one millisecond later is kept", sl)
+	}
+}
+
+func TestAHealthRecordWithoutAReasonReportsNull(t *testing.T) {
+	s := newSnap(t, twoRemoteHosts(t, "noreason-a", "noreason-b"), func(remotecargo.BuildTarget, string) (uint64, uint64, error) { return 0, 0, nil })
+	body := `{"reachable":true,"checked_at":"2026-01-01T00:00:00.000Z","target":"me@noreason-a:22"}`
+	if err := os.WriteFile(filepath.Join(s.DataDir, "remote-cargo-health.json"), []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	v := snapshot(t, s)
+	r := v["remote"].(map[string]any)
+	if reason, ok := r["reason"]; !ok || reason != nil || r["remote_reachable"] != true {
+		t.Fatal("a reachable record has no reason and Rust reports null", r)
+	}
+	if reason, ok := host(v, 0)["reason"]; !ok || reason != nil {
+		t.Fatal(host(v, 0))
+	}
+}
+
+func TestTheProbeCacheKeyIncludesTheRemoteRoot(t *testing.T) {
+	var probes atomic.Int64
+	s := newSnap(t, parse(t, "[build.remote]\nenabled = true\nuser = \"me\"\nhost = \"root-a\"\nremote_root = \"r1\"\n"), func(remotecargo.BuildTarget, string) (uint64, uint64, error) {
+		probes.Add(1)
+		return 1, 0, nil
+	})
+	snapshot(t, s)
+	s.Config = func() Build {
+		return parse(t, "[build.remote]\nenabled = true\nuser = \"me\"\nhost = \"root-a\"\nremote_root = \"r2\"\n")
+	}
+	snapshot(t, s)
+	if probes.Load() != 2 {
+		t.Fatalf("another remote_root on the same target is another pool, got %d probes", probes.Load())
+	}
+}
+
+func TestASameMachineHostIsRecognisedAfterTrimming(t *testing.T) {
+	for _, h := range []string{" local ", "\tlocalhost", "127.0.0.1\n"} {
+		if !isSameMachine(h) {
+			t.Errorf("%q is this machine", h)
+		}
+	}
+	if isSameMachine("local1") {
+		t.Fatal("local1 is not this machine")
 	}
 }

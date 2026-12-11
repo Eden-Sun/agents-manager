@@ -81,3 +81,37 @@ func TestAHealthFileMissingARequiredFieldFallsBackToTheLegacyFile(t *testing.T) 
 		}
 	}
 }
+
+func TestAHealthFileSerdeRejectsFallsBackToTheLegacyFile(t *testing.T) {
+	dir := t.TempDir()
+	target := "u@h:22"
+	if err := os.WriteFile(filepath.Join(dir, legacyHealthFile), []byte(`{"reachable":false,"checked_at":"legacy","target":"u@h:22"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, bad := range []string{
+		`{"target":"u@h:22","reachable":false,"reachable":true,"checked_at":"new"}`,
+		"{\"target\":\"u@h:22\",\"reachable\":true,\"checked_at\":\"new\",\"reason\":\"a\xffb\"}",
+		`{"target":"u@h:22","reachable":true,"checked_at":"new","reason":"\ud800"}`,
+		`{"target":"u@h:22","reachable":null,"checked_at":"new"}`,
+		`{"Target":"u@h:22","reachable":true,"checked_at":"new"}`,
+		`{"target":"u@h:22","reachable":true,"checked_at":"new"} {}`,
+	} {
+		if err := os.WriteFile(healthTargetPath(dir, target), []byte(bad), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if h, ok := ReadHealth(dir, target); !ok || h.Reachable || h.CheckedAt != "legacy" {
+			t.Errorf("%q is unreadable to serde and falls back to the legacy file, got %+v %v", bad, h, ok)
+		}
+	}
+	for _, good := range []string{
+		`{"target":"u@h:22","reachable":true,"checked_at":"new","reason":null}`,
+		`{"target":"u@h:22","reachable":true,"checked_at":"new","extra":1,"extra":2,"Reason":"x"}`,
+	} {
+		if err := os.WriteFile(healthTargetPath(dir, target), []byte(good), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if h, ok := ReadHealth(dir, target); !ok || !h.Reachable || h.CheckedAt != "new" || h.Reason != nil {
+			t.Errorf("%q is read like serde, got %+v %v", good, h, ok)
+		}
+	}
+}
