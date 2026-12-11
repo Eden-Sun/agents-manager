@@ -213,7 +213,11 @@ func abortBot(w http.ResponseWriter, r *http.Request, rt *Runtime) {
 		writeErr(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, out)
+	aborted := out.Aborted
+	if aborted == nil {
+		aborted = []ports.TurnID{}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"aborted": aborted, "keys_sent": out.KeysSent, "key_error": out.KeyError})
 }
 
 func sendQueuedNow(w http.ResponseWriter, r *http.Request, rt *Runtime) {
