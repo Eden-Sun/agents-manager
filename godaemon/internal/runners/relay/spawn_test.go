@@ -110,6 +110,9 @@ type fakeSupport struct {
 	claims     []string
 	claimErr   error
 	passes     int
+	immediate  int
+	hosts      map[string]string
+	purposes   map[string]string
 }
 
 func (f *fakeSupport) IdentitiesForHost(context.Context, string) []Identity { return f.identities }
@@ -127,16 +130,16 @@ func (f *fakeSupport) PretrustForStart(_ context.Context, _, kind string, identi
 	f.pretrust = append(f.pretrust, pretrustCall{kind, identity, cwd})
 	return f.warnings
 }
-func (f *fakeSupport) NotePurpose(_ context.Context, _, pane, bot, _ string) error {
+func (f *fakeSupport) NotePurpose(_ context.Context, host, pane, bot, purpose string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.noteErr != nil {
 		return f.noteErr
 	}
 	if f.notes == nil {
-		f.notes = map[string]string{}
+		f.notes, f.hosts, f.purposes = map[string]string{}, map[string]string{}, map[string]string{}
 	}
-	f.notes[pane] = bot
+	f.notes[pane], f.hosts[pane], f.purposes[pane] = bot, host, purpose
 	return nil
 }
 func (f *fakeSupport) ClaimForRun(_ context.Context, bot, run, pane string) error {
@@ -144,6 +147,7 @@ func (f *fakeSupport) ClaimForRun(_ context.Context, bot, run, pane string) erro
 	return f.claimErr
 }
 func (f *fakeSupport) ScheduleDeferredPass(string) { f.passes++ }
+func (f *fakeSupport) RequestImmediatePass(string) { f.immediate++ }
 
 type spawnFix struct {
 	*env

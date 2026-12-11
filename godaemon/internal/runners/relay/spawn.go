@@ -54,6 +54,7 @@ type SpawnSupport interface {
 	NotePurpose(ctx context.Context, host, pane, botID, purpose string) error
 	ClaimForRun(ctx context.Context, botID, parentRun, pane string) error
 	ScheduleDeferredPass(host string)
+	RequestImmediatePass(host string)
 }
 
 type SpawnResult struct {
