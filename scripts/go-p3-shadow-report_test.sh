@@ -45,10 +45,10 @@ default_events='{"X":"W1D #2529（說明）","Y":"地基缺口：沒有"}'
 default_snapshot='{"build_ok":true,"start_ok":true,"shutdown_left":null,"deny_calls":0,"wiring_missing":{"a.x":["P","Q"],"a.y":["P","Q"]},"build_error":"open /home/u/x.db: token=abc","core_tables":[{"db":"shadow_source","tables":3,"changed":[]},{"db":"live","tables":3,"changed":[]}]}'
 pass_matrix='[{"test":"TestP3ScopeMatrixAgreesWithRust","status":"pass"},{"test":"TestP3WebSocketMatrixAgreesWithRust","status":"pass"},{"test":"TestP3SSEMatrixAgreesWithRust","status":"pass"}]'
 default_queue='[{"branch":"origin/go/1","ticket":"#1","wire":"W0","status":"in_main"},{"branch":"origin/go/2","ticket":"#2","wire":"W8","status":"next"}]'
-default_merges='[{"branch":"origin/go/2","sha":"bbb2222","status":"merged","conflicts":[]},{"branch":"origin/go/2505","sha":"ccc3333","status":"merged","conflicts":[]}]'
+default_merges='[{"branch":"origin/go/2","sha":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","status":"merged","conflicts":[]},{"branch":"origin/go/2505","sha":"cccccccccccccccccccccccccccccccccccccccc","status":"merged","conflicts":[]}]'
 default_ledger='{"source":"t","rows":[{"gap":"a、b","ticket":"#1","owner":"x","items":2,"tickets":["#1"],"open":true},{"gap":"c","ticket":"#2","owner":"y","items":1,"tickets":["#2"],"open":false}]}'
 build() {
-    jq -n --arg generated t --arg ref r --arg base_sha aaa1111 --arg mode integration --arg main_sha aaa1111 \
+    jq -n --arg generated t --arg ref r --arg base_sha "${BASE_IN:-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa}" --arg program_tree "${PT_IN:-1111111111111111111111111111111111111111111111111111111111111111}" --arg mode integration --arg main_sha "${MAIN_IN:-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa}" \
         --argjson merges "${MERGES_IN:-$default_merges}" --argjson first_errors '[]' --argjson queue "${QUEUE_IN:-$default_queue}" --argjson soak "${SOAK_IN:-null}" \
         --argjson has_core "${HAS_CORE_IN:-1}" --argjson has_scenarios 1 --argjson has_sup 1 --argjson go_rc 0 \
         --argjson ports '{"A":"W6"}' --argjson events "${EVENTS_IN:-$default_events}" \
@@ -125,23 +125,36 @@ render <<<"$(build "$zero")" | grep -q '^## P4 風險清單$' || bad "markdown P
 [ "$(jq -r '.startup.build_error' <<<"$r")" = "open <path>: <redacted>" ] || bad "paths and tokens are scrubbed: $(jq -r .startup.build_error <<<"$r")"
 [ "$(MERGES_IN='[{"branch":"b","status":"conflict","conflicts":["x.go"]}]' build "$zero" | jq -r '.missing_branches | join(",")')" = "b" ] || bad "conflicting branches are listed as missing"
 
-soak_ok='{"base_ref":"origin/main","base_sha":"aaa1111","fixture_ref":"origin/go/2504","merges":[{"branch":"origin/go/2","sha":"bbb2222","status":"merged","conflicts":[]},{"branch":"origin/go/2504","sha":"ddd4444","status":"merged","conflicts":[]}],"go_test_exit":0,"duration_seconds":3600,"warmup_seconds":300,"requests":5,"replay_cycles":3,"replay_requests_per_cycle":2,"read_routes":1,"pass":true,"checks":[{"name":"g","value":1,"limit":50,"pass":true,"unit":"個","rule":"r"},{"name":"核心表零寫入","value":0,"limit":0,"pass":true,"unit":"表","rule":"t"}],"core_tables":[{"db":"live","tables":3,"changed":[]}],"samples":[{"t":0,"goroutines":1,"rss":1,"heap_inuse":1,"fds":1,"db_bytes":1,"requests":1,"errors":0,"stalls":0}],"fixtures":["shadow/hooks"],"statuses":{"200":5},"error_samples":["GET /x: dial 127.0.0.1:9 refused"],"shutdown_seconds":1}'
+soak_ok='{"base_ref":"origin/main","base_sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","program_tree":"1111111111111111111111111111111111111111111111111111111111111111","fixture_ref":"origin/go/2504","merges":[{"branch":"origin/go/2","sha":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","status":"merged","conflicts":[]},{"branch":"origin/go/2504","sha":"dddddddddddddddddddddddddddddddddddddddd","status":"merged","conflicts":[]}],"go_test_exit":0,"duration_seconds":3600,"warmup_seconds":300,"requests":5,"replay_cycles":3,"replay_requests_per_cycle":2,"read_routes":1,"pass":true,"checks":[{"name":"g","value":1,"limit":50,"pass":true,"unit":"個","rule":"r"},{"name":"核心表零寫入","value":0,"limit":0,"pass":true,"unit":"表","rule":"t"}],"core_tables":[{"db":"shadow_source","tables":3,"changed":[]},{"db":"live","tables":3,"changed":[]}],"samples":[{"t":0,"goroutines":1,"rss":1,"heap_inuse":1,"fds":1,"db_bytes":1,"requests":1,"errors":0,"stalls":0}],"fixtures":["shadow/hooks"],"statuses":{"200":5},"error_samples":["GET /x: dial 127.0.0.1:9 refused"],"shutdown_seconds":1}'
 s3() { SOAK_IN=$1 build null | gate 3; }
 [ "$(build null | gate 3)" = "未達" ] || bad "no soak output fails gate 3"
 [ "$(EVENTS_IN=null build null | jq -r '.readiness[1].status, .summary.pending_event_inputs' | tr '\n' ,)" = "未量測,未量測," ] || bad "a missing pendingEventInputs table is not a pass"
 [ "$(s3 "$soak_ok")" = "通過" ] || bad "a passing 1h soak on the report tree passes gate 3: $(SOAK_IN=$soak_ok build null | jq -c .soak_problems)"
 [ "$(SOAK_IN=$soak_ok build null | ready "零核心表寫入（1 小時壓測）")" = "通過" ] || bad "soak core tables"
 for mut in '.duration_seconds = 600' '.pass = false | .checks[0].pass = false' '.checks[0].pass = false' '.go_test_exit = 1' 'del(.go_test_exit)' \
-    'del(.base_sha)' '.base_sha = "fff9999"' '.merges[0].sha = "eee5555"' '.merges = [.merges[1]]' '.merges[0].status = "conflict"' \
-    '.checks = [.checks[0]]' '.fixtures = []' '.replay_cycles = 0' '.requests = 0' '.run_error = "x"' '.checks = []'; do
+    'del(.base_sha)' '.base_sha = "ffffffffffffffffffffffffffffffffffffffff"' '.merges[0].sha = "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"' '.merges = [.merges[1]]' '.merges[0].status = "conflict"' \
+    '.checks = [.checks[0]]' '.fixtures = []' '.base_sha = "aaaaaaa"' '.base_sha = "a"' 'del(.program_tree)' '.program_tree = "2222222222222222222222222222222222222222222222222222222222222222"' 'del(.core_tables)' '.core_tables = []' '.core_tables = [.core_tables[0]]' '.core_tables[0].changed = [{"table":"bots"}]' '.core_tables[1].error = "x"' '.replay_requests_per_cycle = 0' 'del(.replay_requests_per_cycle)' '.replay_cycles = 0' '.requests = 0' '.run_error = "x"' '.checks = []'; do
     [ "$(s3 "$(jq -c "$mut" <<<"$soak_ok")")" = "未達" ] || bad "soak mutation must fail gate 3: $mut"
 done
+[ "$(BASE_IN=ffffffffffffffffffffffffffffffffffffffff SOAK_IN=$soak_ok build null | gate 3)" = "未達" ] || bad "a new report base fails gate 3"
+[ "$(BASE_IN=ffffffffffffffffffffffffffffffffffffffff SOAK_IN=$soak_ok build null | ready "零核心表寫入（1 小時壓測）")" = "未量測" ] || bad "an old-base soak must not pass core-table readiness"
+[ "$(PT_IN=2222222222222222222222222222222222222222222222222222222222222222 SOAK_IN=$soak_ok build null | ready "零核心表寫入（1 小時壓測）")" = "未量測" ] || bad "a different program tree must not pass core-table readiness"
+[ "$(BASE_IN=aaaaaaa SOAK_IN=$(jq -c '.base_sha = "aaaaaaa"' <<<"$soak_ok") build null | gate 3)" = "未達" ] || bad "a short base SHA on both sides is not accepted"
+[ "$(MERGES_IN=$(jq -c '.[0].sha = "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"' <<<"$default_merges") SOAK_IN=$soak_ok build null | gate 3)" = "未達" ] || bad "a shared overlay at another SHA fails gate 3"
+shared=$(jq -c '.merges += [{"branch":"origin/go/2505","sha":"cccccccccccccccccccccccccccccccccccccccc","status":"merged"}]' <<<"$soak_ok")
+[ "$(SOAK_IN=$shared build null | gate 3)" = "通過" ] || bad "a shared non-queue overlay at the same SHA still scores"
+[ "$(MERGES_IN=$(jq -c '.[1].sha = "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"' <<<"$default_merges") SOAK_IN=$shared build null | gate 3)" = "未達" ] || bad "a shared non-queue overlay at another SHA fails gate 3"
+out=$(MAIN_IN=eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee SOAK_IN=$soak_ok build null)
+[ "$(gate 3 <<<"$out")" = "通過" ] || bad "a soak pinned to the report base still scores"
+jq -r '.summary.soak' <<<"$out" | grep -q '通過僅適用基底 aaaaaaaaaaaa，最新 main eeeeeeeeeeee 未量測' || bad "pinned-base summary: $(jq -r .summary.soak <<<"$out")"
+render <<<"$out" | grep -q '^> ⚠️ 通過僅適用基底' || bad "markdown warns that the pass only covers the pinned base"
+[ "$(SOAK_IN=$soak_ok build null | jq -r '.stale_note')" = null ] || bad "no stale note when base is main"
 [ "$(SOAK_IN=$soak_ok build null | jq -r '.soak.error_samples[0]')" = "GET /x: dial <addr>:9 refused" ] || bad "soak error samples are scrubbed"
 md=$(render <<<"$(SOAK_IN=$soak_ok build null)")
 grep -q '^| g | 1 個 | 50 個 | ✅ | r |$' <<<"$md" || bad "soak checks table"
 grep -q '^| 壓測樹分支 | commit | 結果 |$' <<<"$md" && grep -q '^| 報告樹分支 | commit | 結果 |$' <<<"$md" || bad "markdown lists both trees"
-grep -q '基底 `origin/main`＝`aaa1111`' <<<"$md" || bad "markdown names the soak base"
-failed_soak='{"base_ref":"origin/main","base_sha":"aaa1111","fixture_ref":"origin/go/2504","merges":[],"pass":false,"go_test_exit":null,"run_error":"整合樹的 daemon 沒有 --shadow-db","duration_seconds":0,"checks":[],"samples":[]}'
+grep -q '基底 `origin/main`＝`aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa`' <<<"$md" || bad "markdown names the soak base"
+failed_soak='{"base_ref":"origin/main","base_sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","fixture_ref":"origin/go/2504","merges":[],"pass":false,"go_test_exit":null,"run_error":"整合樹的 daemon 沒有 --shadow-db","duration_seconds":0,"checks":[],"samples":[]}'
 md=$(render <<<"$(SOAK_IN=$failed_soak build null)") || bad "a failed soak JSON must still render"
 grep -q '關機 — 秒' <<<"$md" || bad "null shutdown_seconds renders as —"
 grep -q '不計分' <<<"$md" || bad "failed soak is not scored"
@@ -191,6 +204,23 @@ MD
 got=$(AM_P3_UNPORTED_LEDGER="$tmp/ledger.md" AM_P3_TICKET_STATES='{"#11":"CLOSED","#12":"CLOSED","#13":"OPEN"}' unported_ledger | jq -c '.rows | map([.items, .tickets, .open])')
 [ "$got" = '[[3,["#11"],false],[1,["#12","#13"],true],[1,[],true]]' ] || bad "unported_ledger: $got"
 [ "$(AM_P3_UNPORTED_LEDGER="$tmp/none.md" unported_ledger 2>/dev/null)" = null ] || bad "an unreadable ledger is null"
+
+fp="$tmp/fp"
+git init -q "$fp"
+(
+    cd "$fp"
+    git config user.email t@example.invalid
+    git config user.name t
+    mkdir -p godaemon/x/testdata
+    echo 'package x' >godaemon/x/a.go
+    git add . && git commit -q -m base
+)
+fp0=$(program_tree "$fp")
+(cd "$fp" && echo 'package x' >godaemon/x/a_test.go && echo t >godaemon/x/testdata/t.jsonl && echo n >notgo.md && git add . && git commit -q -m tests)
+[ "$(program_tree "$fp")" = "$fp0" ] || bad "test-only and testdata changes keep the program tree fingerprint"
+(cd "$fp" && echo 'func F() {}' >>godaemon/x/a.go && git commit -qam runtime)
+[ "$(program_tree "$fp")" != "$fp0" ] || bad "a runtime Go change alters the program tree fingerprint"
+[ "${#fp0}" = 64 ] || bad "program_tree is a full sha256"
 
 pt="$tmp/pt"
 mkdir -p "$pt/godaemon/cmd/agents-managerd-go" "$pt/godaemon/contract"

@@ -80,6 +80,12 @@ union_resolve() {
     done
 }
 
+program_tree() {
+    local lines
+    lines=$(git -C "$1" ls-tree -r HEAD -- godaemon) || return 1
+    awk -F'\t' '$2 !~ /_test\.go$/ && $2 !~ /\/testdata\//' <<<"$lines" | sha256sum | cut -c1-64
+}
+
 p3_base() { echo "${AM_P3_REPORT_BASE:-origin/main}"; }
 
 in_main() {
@@ -231,7 +237,7 @@ assemble_tree() {
         [ -n "${seen[$b]:-}" ] && continue
         seen[$b]=1
         local sha status files="" cf=()
-        sha=$(git rev-parse --short "$b" 2>/dev/null || echo "")
+        sha=$(git rev-parse "$b" 2>/dev/null || echo "")
         if [ -z "$sha" ]; then
             status=missing
         elif [ -n "${skip[$b]:-}" ]; then
@@ -400,8 +406,8 @@ main() {
     local report="$work/report.json"
     jq -n \
         --arg generated "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
-        --arg ref "$base_ref" --arg base_sha "$(git rev-parse --short "$base_ref")" --arg mode "$([ -n "$ref" ] && echo ref || echo integration)" \
-        --arg main_sha "$(git rev-parse --short origin/main)" \
+        --arg ref "$base_ref" --arg base_sha "$(git rev-parse "$base_ref")" --arg program_tree "$(program_tree "$int")" --arg mode "$([ -n "$ref" ] && echo ref || echo integration)" \
+        --arg main_sha "$(git rev-parse origin/main)" \
         --argjson merges "$MERGES" --argjson first_errors "$first_errors" --argjson queue "$(queue_json)" \
         --argjson soak "$(soak_input "$out_dir")" \
         --argjson has_core "$HAS_CORE" --argjson has_scenarios "$HAS_SCENARIOS" --argjson has_sup "$has_supervisor_shadow" \

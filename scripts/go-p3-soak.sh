@@ -52,8 +52,8 @@ soak_main() {
         AM_P3_REPORT_EXTRA="$fixture_ref" assemble_tree "$int"
     fi
     local tree
-    tree=$(jq -n --arg base_ref "$base_ref" --arg base_sha "$(git rev-parse --short "$base_ref")" --arg fixture_ref "$fixture_ref" --argjson merges "$MERGES" \
-        '{base_ref: $base_ref, base_sha: $base_sha, fixture_ref: $fixture_ref, merges: $merges}')
+    tree=$(jq -n --arg base_ref "$base_ref" --arg base_sha "$(git rev-parse "$base_ref")" --arg program_tree "$(program_tree "$int")" --arg fixture_ref "$fixture_ref" --argjson merges "$MERGES" \
+        '{base_ref: $base_ref, base_sha: $base_sha, program_tree: $program_tree, fixture_ref: $fixture_ref, merges: $merges}')
     local cmd="$int/godaemon/cmd/agents-managerd-go"
     if ! grep -qs -- '"shadow-run"' "$cmd/main.go"; then
         jq -n --argjson tree "$tree" '$tree + {pass: false, go_test_exit: null, run_error: "整合樹的 daemon 沒有 --shadow-db／--shadow-run（W0 #2517 還沒合進來）", duration_seconds: 0, checks: [], samples: []}' >"$work/soak.json"
