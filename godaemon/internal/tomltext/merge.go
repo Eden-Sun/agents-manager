@@ -46,8 +46,15 @@ func Merge(old, next string, owned func(path string) bool) (string, error) {
 		if ot.parent != nil || ot.aot {
 			continue
 		}
-		if nd.find(ot.name) == nil && owned(ot.name) {
+		if nd.find(ot.name) != nil || !owned(ot.name) {
+			continue
+		}
+		if !ot.holdsUnowned(owned) {
 			edits = append(edits, edit{ot.prefixStart, od.elemEnd(ot), ""})
+			continue
+		}
+		if err := mergeElement(od, nd, ot, &table{name: ot.name}, ot.name, owned, &edits); err != nil {
+			return "", err
 		}
 	}
 	for _, name := range groupNames(od, nd) {
@@ -376,6 +383,15 @@ func insertEntry(ot *table, od, nd *doc, ne entry) edit {
 		return edit{0, 0, line}
 	}
 	return edit{ot.headerEnd, ot.headerEnd, line}
+}
+
+func (t *table) holdsUnowned(owned func(string) bool) bool {
+	for _, e := range t.entries {
+		if !owned(joinPath(t.name, e.key)) {
+			return true
+		}
+	}
+	return false
 }
 
 func rendersBefore(src string, edits []edit, i int) bool {
