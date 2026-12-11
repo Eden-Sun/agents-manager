@@ -110,7 +110,7 @@ func (d queueDelivery) ClientForRun(ctx context.Context, run db.Run) (queue.RunC
 }
 
 func (d queueDelivery) DeliverQueuedPrompt(ctx context.Context, client queue.RunClient, run db.Run, bot db.Bot, text string, waitedForLog bool) (queue.Delivered, error) {
-	c, err := asClient(client)
+	c, err := d.w.own(client)
 	if err != nil {
 		return queue.Delivered{}, err
 	}
@@ -118,7 +118,7 @@ func (d queueDelivery) DeliverQueuedPrompt(ctx context.Context, client queue.Run
 }
 
 func (d queueDelivery) ReadVisible(ctx context.Context, client queue.RunClient, pane string, lines int) (string, error) {
-	c, err := asClient(client)
+	c, err := d.w.own(client)
 	if err != nil {
 		return "", err
 	}
@@ -126,7 +126,7 @@ func (d queueDelivery) ReadVisible(ctx context.Context, client queue.RunClient, 
 }
 
 func (d queueDelivery) ExecutionTarget(ctx context.Context, client queue.RunClient, run db.Run, _ db.Bot) (string, error) {
-	c, err := asClient(client)
+	c, err := d.w.own(client)
 	if err != nil {
 		return "", err
 	}
@@ -134,7 +134,7 @@ func (d queueDelivery) ExecutionTarget(ctx context.Context, client queue.RunClie
 }
 
 func (d queueDelivery) AgentSendKeys(ctx context.Context, client queue.RunClient, target string, keys []string) error {
-	c, err := asClient(client)
+	c, err := d.w.own(client)
 	if err != nil {
 		return err
 	}
@@ -275,7 +275,7 @@ func typedOf(t queue.Typed) (delivery.Ready, error) {
 }
 
 func (s sendNowServices) PrepareDelivery(ctx context.Context, client queue.RunClient, run db.Run, bot db.Bot, text string, plan queue.Plan, submitSendNow bool) (queue.Ready, *queue.Delivered) {
-	c, err := asClient(client)
+	c, err := s.w.own(client)
 	p, ok := plan.(delivery.Plan)
 	if err != nil || !ok {
 		return nil, &queue.Delivered{Kind: queue.NotAttempted, Reason: "host_unreadable", Retry: true}
@@ -291,7 +291,7 @@ func (s sendNowServices) PrepareDelivery(ctx context.Context, client queue.RunCl
 }
 
 func (s sendNowServices) TypeDeliveryText(ctx context.Context, client queue.RunClient, run db.Run, bot db.Bot, text string, ready queue.Ready) (queue.Typing, error) {
-	c, err := asClient(client)
+	c, err := s.w.own(client)
 	if err != nil {
 		return queue.Typing{}, err
 	}
@@ -307,7 +307,7 @@ func (s sendNowServices) TypeDeliveryText(ctx context.Context, client queue.RunC
 }
 
 func (s sendNowServices) PressSubmit(ctx context.Context, client queue.RunClient, typed queue.Typed) error {
-	c, err := asClient(client)
+	c, err := s.w.own(client)
 	if err != nil {
 		return err
 	}
@@ -319,7 +319,7 @@ func (s sendNowServices) PressSubmit(ctx context.Context, client queue.RunClient
 }
 
 func (s sendNowServices) RetrySubmitReady(ctx context.Context, client queue.RunClient, kind, text string, typed queue.Typed) (bool, error) {
-	c, err := asClient(client)
+	c, err := s.w.own(client)
 	if err != nil {
 		return false, err
 	}
@@ -331,7 +331,7 @@ func (s sendNowServices) RetrySubmitReady(ctx context.Context, client queue.RunC
 }
 
 func (s sendNowServices) SendNowLanded(ctx context.Context, client queue.RunClient, run db.Run, bot db.Bot, text string, typed queue.Typed) queue.Landed {
-	c, err := asClient(client)
+	c, err := s.w.own(client)
 	if err != nil {
 		return queue.Landed{Kind: queue.LandedUnknown}
 	}
@@ -351,7 +351,7 @@ func (s sendNowServices) SendNowLanded(ctx context.Context, client queue.RunClie
 }
 
 func (s sendNowServices) ConfirmSendNow(ctx context.Context, client queue.RunClient, run db.Run, bot db.Bot, text string, typed queue.Typed) (queue.Delivered, error) {
-	c, err := asClient(client)
+	c, err := s.w.own(client)
 	if err != nil {
 		return queue.Delivered{}, err
 	}

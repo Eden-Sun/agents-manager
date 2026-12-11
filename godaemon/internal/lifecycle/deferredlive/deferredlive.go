@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -40,18 +41,24 @@ type Pending struct {
 	SingleField bool
 }
 
+type inFlight struct {
+	Pending
+	gen uint64
+}
+
 type Service struct {
 	d        Deps
 	mu       sync.Mutex
+	gen      uint64
 	pending  map[string]Pending
-	applying map[string]Pending
+	applying map[string]inFlight
 }
 
 func New(d Deps) (*Service, error) {
-	if d.Apply == nil || d.Events == nil || d.Clock == nil || d.Tasks == nil {
+	if missing(d.Apply, d.Events, d.Clock, d.Tasks) {
 		return nil, ErrMissingDeps
 	}
-	return &Service{d: d, pending: map[string]Pending{}, applying: map[string]Pending{}}, nil
+	return &Service{d: d, pending: map[string]Pending{}, applying: map[string]inFlight{}}, nil
 }
 
 func IsBusyReason(reason string) bool {
@@ -75,7 +82,7 @@ func (s *Service) Defer(botID string, fields []string, baseline, target string, 
 	}
 	p, queued := s.pending[botID]
 	a, applying := s.applying[botID]
-	if incompatible(p, queued) || incompatible(a, applying) {
+	if incompatible(p, queued) || incompatible(a.Pending, applying) {
 		return false
 	}
 	if !queued {
@@ -91,9 +98,12 @@ func (s *Service) Defer(botID string, fields []string, baseline, target string, 
 	return true
 }
 
-func (s *Service) requeue(botID string, queued Pending) {
+func (s *Service) requeue(botID string, gen uint64, queued Pending) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if cur, ok := s.applying[botID]; !ok || cur.gen != gen {
+		return
+	}
 	delete(s.applying, botID)
 	newer, ok := s.pending[botID]
 	if !ok {
@@ -139,24 +149,27 @@ func (s *Service) take(botID string) (Pending, bool) {
 	return p, ok
 }
 
-func (s *Service) takeForApply(botID string) (Pending, bool) {
+func (s *Service) takeForApply(botID string) (Pending, uint64, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if _, busy := s.applying[botID]; busy {
-		return Pending{}, false
+		return Pending{}, 0, false
 	}
 	p, ok := s.pending[botID]
 	if !ok {
-		return Pending{}, false
+		return Pending{}, 0, false
 	}
 	delete(s.pending, botID)
-	s.applying[botID] = Pending{Fields: slices.Clone(p.Fields), BaselineRev: p.BaselineRev, TargetRev: p.TargetRev, SingleField: p.SingleField}
-	return p, true
+	s.gen++
+	s.applying[botID] = inFlight{Pending: Pending{Fields: slices.Clone(p.Fields), BaselineRev: p.BaselineRev, TargetRev: p.TargetRev, SingleField: p.SingleField}, gen: s.gen}
+	return p, s.gen, true
 }
 
-func (s *Service) finish(botID string) {
+func (s *Service) finish(botID string, gen uint64) {
 	s.mu.Lock()
-	delete(s.applying, botID)
+	if cur, ok := s.applying[botID]; ok && cur.gen == gen {
+		delete(s.applying, botID)
+	}
 	s.mu.Unlock()
 }
 
@@ -173,7 +186,7 @@ func (s *Service) Schedule(ctx context.Context, botID string) {
 }
 
 func (s *Service) ApplyOnce(ctx context.Context, botID string) (prompt.LiveApplyOutcome, bool) {
-	queued, ok := s.takeForApply(botID)
+	queued, gen, ok := s.takeForApply(botID)
 	if !ok {
 		return prompt.LiveApplyOutcome{}, false
 	}
@@ -182,15 +195,15 @@ func (s *Service) ApplyOnce(ctx context.Context, botID string) (prompt.LiveApply
 	busy := outcome.Kind == prompt.LiveFailed && IsBusyReason(outcome.Reason)
 	switch {
 	case busy:
-		s.requeue(botID, queued)
+		s.requeue(botID, gen, queued)
 	case outcome.Kind == prompt.LiveBookkeepingPending:
-		s.finish(botID)
+		s.finish(botID, gen)
 		slog.Warn("deferred live apply is waiting for DB-only bookkeeping", "bot", botID, "fields", fields, "reason", outcome.Reason)
 	case outcome.Kind == prompt.LiveFailed:
-		s.finish(botID)
+		s.finish(botID, gen)
 		slog.Info("deferred live apply failed; the restart badge stays", "bot", botID, "fields", fields, "reason", outcome.Reason)
 	default:
-		s.finish(botID)
+		s.finish(botID, gen)
 	}
 	if err := s.d.Events.Emit(ctx, "bot_changed", map[string]any{"bot_id": botID}); err != nil {
 		slog.Warn("could not emit bot_changed", "bot", botID, "error", err)
@@ -199,4 +212,17 @@ func (s *Service) ApplyOnce(ctx context.Context, botID string) (prompt.LiveApply
 		s.Schedule(ctx, botID)
 	}
 	return outcome, true
+}
+
+func missing(vs ...any) bool {
+	for _, v := range vs {
+		if v == nil {
+			return true
+		}
+		r := reflect.ValueOf(v)
+		if k := r.Kind(); (k == reflect.Pointer || k == reflect.Map || k == reflect.Func || k == reflect.Chan || k == reflect.Interface || k == reflect.Slice) && r.IsNil() {
+			return true
+		}
+	}
+	return false
 }

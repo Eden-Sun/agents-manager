@@ -52,12 +52,12 @@ func (r promptRuns) ClientForRun(ctx context.Context, run db.Run) (prompt.Client
 }
 
 func (r promptRuns) PaneTargetStale(ctx context.Context, c prompt.Client, run db.Run) bool {
-	p, err := asClient(c)
+	p, err := r.w.own(c)
 	return err != nil || p.targetStale(ctx, run)
 }
 
 func (r promptRuns) ExecutionTarget(ctx context.Context, c prompt.Client, run db.Run, _ db.Bot) (string, error) {
-	p, err := asClient(c)
+	p, err := r.w.own(c)
 	if err != nil {
 		return "", err
 	}
@@ -426,7 +426,7 @@ func (s sendNowConfig) CodexRunningVersion(run db.Run) *string {
 type composerDraft struct{ w *Wiring }
 
 func (d composerDraft) Clear(ctx context.Context, c prompt.Client, run db.Run, bot db.Bot, expect string, interrupting bool) error {
-	p, err := asClient(c)
+	p, err := d.w.own(c)
 	if err != nil {
 		return err
 	}
@@ -434,7 +434,7 @@ func (d composerDraft) Clear(ctx context.Context, c prompt.Client, run db.Run, b
 }
 
 func (d composerDraft) WithDraft(ctx context.Context, c prompt.Client, run db.Run, bot db.Bot, cause error) error {
-	p, err := asClient(c)
+	p, err := d.w.own(c)
 	if err != nil {
 		return cause
 	}
@@ -444,7 +444,7 @@ func (d composerDraft) WithDraft(ctx context.Context, c prompt.Client, run db.Ru
 type deliveryExec struct{ w *Wiring }
 
 func (d deliveryExec) PlanDelivery(ctx context.Context, c prompt.Client, run db.Run, bot db.Bot, deliver string, sendNowActive bool) (delivery.Plan, *delivery.Delivered, error) {
-	p, err := asClient(c)
+	p, err := d.w.own(c)
 	if err != nil {
 		return delivery.Plan{}, nil, err
 	}
@@ -453,7 +453,7 @@ func (d deliveryExec) PlanDelivery(ctx context.Context, c prompt.Client, run db.
 }
 
 func (d deliveryExec) ExecuteDelivery(ctx context.Context, c prompt.Client, run db.Run, bot db.Bot, deliver string, plan delivery.Plan) (delivery.Delivered, error) {
-	p, err := asClient(c)
+	p, err := d.w.own(c)
 	if err != nil {
 		return delivery.Delivered{}, err
 	}
@@ -526,7 +526,7 @@ func (p paneScreens) SendKey(ctx context.Context, pane, key string) error {
 }
 
 func (w *Wiring) applier(c prompt.Client) (*live.Applier, error) {
-	p, err := asClient(c)
+	p, err := w.own(c)
 	if err != nil {
 		return nil, err
 	}
@@ -616,7 +616,7 @@ func (k keepWarmNote) NotePrompt(ctx context.Context, bot ports.BotID, crid stri
 	k.w.KeepWarm.NotePrompt(ctx, bot, crid)
 }
 
-type draftPanes struct{}
+type draftPanes struct{ w *Wiring }
 
 type refusedPane struct{ err error }
 
@@ -628,8 +628,8 @@ func (r refusedPane) SendKeys(context.Context, string, []string) error { return 
 
 func (r refusedPane) PaneSize(context.Context, string) (uint32, bool, error) { return 0, false, r.err }
 
-func (draftPanes) DraftPane(c prompt.Client) composerdraft.Pane {
-	p, err := asClient(c)
+func (d draftPanes) DraftPane(c prompt.Client) composerdraft.Pane {
+	p, err := d.w.own(c)
 	if err != nil {
 		return refusedPane{err: err}
 	}

@@ -55,7 +55,7 @@ func (h agyInsertHost) PaneAgentIdle(ctx context.Context, run db.Run, pane strin
 }
 
 func (h agyInsertHost) DeliverQueued(ctx context.Context, pane agyinsert.Pane, run db.Run, bot db.Bot, text string) (delivery.Delivered, error) {
-	c, err := asClient(pane)
+	c, err := h.w.own(pane)
 	if err != nil {
 		return delivery.Delivered{}, err
 	}

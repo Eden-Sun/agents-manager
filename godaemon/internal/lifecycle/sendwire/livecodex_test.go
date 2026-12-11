@@ -1,7 +1,9 @@
 package sendwire
 
 import (
+	"context"
 	"errors"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -106,5 +108,66 @@ func TestBootVersionReadSkipsAMissingRunAndAStaleFenceWithoutReadingThePane(t *t
 	}
 	if n := e.count(t, "SELECT COUNT(*) FROM runs WHERE id='r' AND cli_version = '0.200.0'"); n != 1 {
 		t.Fatal("the boot screen version must be recorded")
+	}
+}
+
+func TestAClientFromAnotherWiringIsRefusedWithoutTouchingEitherPane(t *testing.T) {
+	t.Parallel()
+	a, b := newEnv(t, ""), newEnv(t, "")
+	foreign, err := b.w.clientForRun(testCtx, b.run(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := len(b.herdr.CallsSnapshot())
+	c := codexLive{a.w}
+	if err := c.SendResume(testCtx, foreign, "pane"); err == nil {
+		t.Fatal("resume must refuse another wiring's client")
+	}
+	if err := c.InterruptForApply(testCtx, foreign, "pane"); err == nil {
+		t.Fatal("interrupt must refuse another wiring's client")
+	}
+	if _, err := c.ApplyFastDuringTurn(testCtx, foreign, "pane", live.Settings{}, nil); err == nil {
+		t.Fatal("apply-fast must refuse another wiring's client")
+	}
+	if _, err := c.Apply(testCtx, foreign, "pane", live.Settings{}, nil, nil, "", ""); err == nil {
+		t.Fatal("apply must refuse another wiring's client")
+	}
+	if (codexScreens{a.w}).ClosePicker(testCtx, foreign, "pane") {
+		t.Fatal("another wiring's client cannot close a picker")
+	}
+	if _, err := (promptRuns{a.w}).ExecutionTarget(testCtx, foreign, db.Run{}, db.Bot{}); err == nil {
+		t.Fatal("every send path must refuse another wiring's client")
+	}
+	if got := b.herdr.CallsSnapshot()[before:]; len(got) != 0 {
+		t.Fatalf("the other wiring's herdr must see nothing: %+v", got)
+	}
+	if got := a.herdr.CallsSnapshot(); len(got) != 0 {
+		t.Fatalf("this wiring's herdr must see nothing: %+v", got)
+	}
+}
+
+type countingTasks struct {
+	ports.BgTasks
+	n atomic.Int32
+}
+
+func (c *countingTasks) Go(ctx context.Context, name string, fn func(context.Context)) {
+	c.n.Add(1)
+	c.BgTasks.Go(ctx, name, fn)
+}
+
+func TestBootVersionReadStartsNoTaskForANonCodexRun(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, "")
+	tasks := &countingTasks{BgTasks: e.w.env.RT.BgTasks}
+	e.w.env.RT.BgTasks = tasks
+	e.w.SpawnBootVersionRead(testCtx, nil, "claude", "b", "r", "pane")
+	if n := tasks.n.Load(); n != 0 {
+		t.Fatalf("a non-codex run must not start a background read: %d", n)
+	}
+	e.w.SpawnBootVersionRead(testCtx, nil, "codex", "b", "r", "pane")
+	tasks.BgTasks.(interface{ Wait() }).Wait()
+	if n := tasks.n.Load(); n != 1 {
+		t.Fatalf("a codex run starts exactly one: %d", n)
 	}
 }

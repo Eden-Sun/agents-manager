@@ -83,7 +83,8 @@ func (e *env) count(t *testing.T, q string) int64 {
 func (e *env) typed() int {
 	n := 0
 	for _, c := range e.herdr.CallsSnapshot() {
-		if strings.Contains(c.Method, "Send") || strings.Contains(c.Method, "Prompt") {
+		switch c.Method {
+		case "pane.send_text", "pane.send_keys", "agent.send_keys", "agent.prompt", "pane.shell":
 			n++
 		}
 	}
