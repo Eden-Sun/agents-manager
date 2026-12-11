@@ -142,28 +142,41 @@ func TestTheTailScriptIsTheRustOne(t *testing.T) {
 }
 
 type fakeHosts struct {
-	connected, current bool
+	connected, current, noFence bool
+	remotePath                  string
+	isCurrentCalls              int
 }
 
-func (fakeHosts) Fence(_ context.Context, host string) (ports.HostFence, bool, error) {
-	return ports.HostFence{HostID: ports.HostID(host), Generation: 1}, true, nil
+func (h fakeHosts) Fence(_ context.Context, host string) (ports.HostFence, bool, error) {
+	return ports.HostFence{HostID: ports.HostID(host), Generation: 1}, !h.noFence, nil
 }
-func (h fakeHosts) Connected(context.Context, ports.HostFence) bool { return h.connected }
-func (h fakeHosts) IsCurrent(context.Context, ports.HostFence) bool { return h.current }
+func (h fakeHosts) RemotePath(context.Context, ports.HostFence) string { return h.remotePath }
+func (h fakeHosts) Connected(context.Context, ports.HostFence) bool    { return h.connected }
+func (h *fakeHosts) IsCurrent(context.Context, ports.HostFence) bool {
+	h.isCurrentCalls++
+	return h.current
+}
 
 type fakeExec struct {
 	mu   sync.Mutex
 	cmds []string
 	out  string
 	err  error
+	res  ports.ExecResult
+	hook func(ctx context.Context)
 }
 
 func (*fakeExec) PortMode() ports.Mode { return ports.ModeReplay }
-func (f *fakeExec) Exec(_ context.Context, _ ports.HostFence, cmd string, _ []byte) (ports.ExecResult, error) {
+func (f *fakeExec) Exec(ctx context.Context, _ ports.HostFence, cmd string, _ []byte) (ports.ExecResult, error) {
 	f.mu.Lock()
-	defer f.mu.Unlock()
 	f.cmds = append(f.cmds, cmd)
-	return ports.ExecResult{Stdout: f.out}, f.err
+	res, hook := f.res, f.hook
+	res.Stdout = f.out
+	f.mu.Unlock()
+	if hook != nil {
+		hook(ctx)
+	}
+	return res, f.err
 }
 func (*fakeExec) WritePrivateFile(context.Context, ports.HostFence, string, []byte, os.FileMode) error {
 	return nil
