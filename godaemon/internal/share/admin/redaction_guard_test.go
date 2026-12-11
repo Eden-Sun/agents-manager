@@ -23,6 +23,7 @@ func TestEveryExportedTypeKeepsTheSentinelOutOfEverySurface(t *testing.T) {
 		redactguard.Exempt[ShareSite]("ShareSite", pathsOnly),
 		redactguard.Exempt[SiteRow]("SiteRow", pathsOnly),
 		redactguard.Exempt[FencedConn]("FencedConn", pathsOnly),
+		redactguard.Exempt[RemoteBudget]("RemoteBudget", "dependency wiring: site env only"),
 		redactguard.Exempt[SSHTransport]("SSHTransport", "dependency wiring: host exec port only"),
 		redactguard.Exempt[Permit]("Permit", "semaphore handle only"),
 		redactguard.Exempt[Semaphore]("Semaphore", "semaphore handle only"),
