@@ -83,3 +83,9 @@ func deliveryCriticalExceptSQL() string {
 func deliveryCriticalForBotSQL() string {
 	return "SELECT t.id FROM turns t JOIN conversations c ON c.id = t.conversation_id\n          WHERE c.bot_id = ? AND (" + deliveryCriticalPredicate + ") LIMIT 1"
 }
+
+func FirstApproval(ctx context.Context, q db.CoreConn, stmt string, args ...any) (*Approval, error) {
+	return queryFirst[Approval](ctx, q, stmt, args...)
+}
+
+func TsSQL(col string) string { return tsSQL(col) }
