@@ -1126,6 +1126,21 @@ svg_check 以同樣方式對拍：Rust `check_bytes` 的原檔（編譯成獨立
 
 `hookproc` 一次只持有一顆 bot 的鎖。`RelayAnnounce` 會改收件 bot 的訊息，但**不拿收件者的鎖**（同 Rust）：改寫帶 `relay_from IS NULL` 條件，拿第二把 bot 鎖反而會跟反向的 announce 互卡。`Host` 的方法幾乎都在 bot 鎖內被呼叫（`Interrupts` 的 `*Locked` 方法也是），實作端一律不得 `LockBot`（Go 的鎖不可重入）；`ScheduleFlushQueued`、`ScheduleCodexNoticeCapture`、`AfterAPIStopFailure`、`PokeResumeNudge`、`ScheduleDeferredPass` 必須只排程、不在呼叫端的 goroutine 裡等鎖。
 
+### API 斷線續行提示與畫面錯誤擷取（#2447，`internal/lifecycle/apierrnudge`、`turnerror.Capture`）
+
+| Rust | Go |
+|---|---|
+| `turn_error::capture`、`last_turn` | `turnerror.Capture`（宿主動作走 `turnerror.CaptureHost`：讀窗格、echo 文字、codex 部分回覆、claude／agy 撞限標記、清 agy busy、事件） |
+| `api_error_nudge::{is_transient, summary, nudge_text, CRID_PREFIX, WAIT, CAPTURE_DELAYS}` | `apierrnudge.{IsTransient, Summary, NudgeText, CRIDPrefix, Wait, CaptureDelays}` |
+| `api_error_nudge` 的 `armed`／`handled`／`pending` 全域表、`retain_bots`、`pending_capture`、`cancel` | `apierrnudge.State`（每個 `Service` 一份，葉鎖） |
+| `after_stop_failure`、`capture_after_stop_failure`、`arm`、`schedule`、`verdict`、`check` | `apierrnudge.Service`；DB 讀取在 `Facts`，`Wire` 組裝 `turnerror.Capture`、`BotLock`、`Clock`、`QueueNudge` |
+
+行為與 Rust 相同：標記、訊息、收回合在同一個寫交易，寫不進去整筆不留、下次再擷取；撞限標記失敗在交易提交與事件送出之後才回錯。`Wire` 送續行提示前沒有 conversation 就建一筆（`turnerror.EnsureConversation`，同 `db::conversation_id`），寄件者是 `agentrelay.DaemonSender`。
+
+待接線：`hookproc.Host.AfterAPIStopFailure` 與 `stop.Runtime.CancelAPIErrorNudge` 接到 `Service` 的同名方法；Rust `interrupt_grace` 的 `cancel`、`lifecycle::retain_bots` 的 `retain_bots`、poller 擷取後的 `arm` 分別接 `Service.Cancel`、`State.RetainBots`、`Service.Arm`。`Wire.HoldOf` 接 `stop.Service.HoldOf`。`State.Arm` 本身不看 bot 種類與錯誤是否暫時性，只能經 `Service.Arm` 呼叫。
+
+已轉譯的 Rust 測試：`lifecycle_tests/api_error_nudge.rs` 四條（`wire_test.go`，真 DB），`lifecycle_tests/turn_error.rs` 裡直接呼叫 `capture` 的五條與 `last_turn` 同毫秒那條（`turnerror/capture_test.go`），`api_error_nudge` 的 `pure_tests` 兩條；`api_error_stop_failure_tests.rs` 見 `reports/go-p3-2447-hookrecv-test-mapping.tsv`。新增 Rust 無對應的守門：非本 run／未在跑／無窗格／讀不到畫面／沒有錯誤列／同一則已記，都不寫不送；只有 codex 抽部分回覆、已有回覆不補；撞限標記依 bot 種類；讀表失敗回錯、任一寫入失敗整筆不留也不送事件；擷取在鎖取不到或已被較新的 StopFailure 取代時立即停、不重試；等待到期前取消就不送。
+
 ## P3 額度 runner 純邏輯（P3-4k，`internal/runners/quota`）
 
 本單只移植**不碰 App、DB、herdr、主機 fence** 的純邏輯；狀態與 I/O 的 runner 迴圈留待後續單（見「未移植」）。
