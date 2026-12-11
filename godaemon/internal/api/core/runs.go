@@ -87,6 +87,7 @@ type Runtime struct {
 	Bots       BotLifecycle
 	Caller     func(r *http.Request) string
 	Relay      *relay.Deps
+	Attach     AttachmentFiles
 }
 
 var runtime atomic.Pointer[Runtime]
