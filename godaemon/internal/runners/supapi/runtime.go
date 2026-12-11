@@ -54,6 +54,28 @@ type Loop struct {
 	panicDelay []time.Duration
 	enter      func(generation int64)
 	readFailed func()
+	retired    func(generation int64)
+	after      func(d time.Duration) <-chan time.Time
+	retryEnded func()
+}
+
+func (l *Loop) wait(ctx context.Context, d time.Duration) bool {
+	if l.after != nil {
+		select {
+		case <-ctx.Done():
+			return false
+		case <-l.after(d):
+			return true
+		}
+	}
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-ctx.Done():
+		return false
+	case <-t.C:
+		return true
+	}
 }
 
 func (l *Loop) tickEvery() time.Duration {
@@ -94,7 +116,12 @@ func (l *Loop) Spawn(generation int64) {
 		return
 	}
 	l.Spawner.Go(context.Background(), controllerName, func(ctx context.Context) {
-		defer LiveGeneration.CompareAndSwap(generation, -1)
+		defer func() {
+			LiveGeneration.CompareAndSwap(generation, -1)
+			if l.retired != nil {
+				l.retired(generation)
+			}
+		}()
 		l.restartLoop(ctx, generation)
 	})
 }
@@ -227,12 +254,8 @@ func (l *Loop) RespawnWith(ctx context.Context, delays []time.Duration) {
 	slog.Warn("cannot read the supervisor row at startup; the AGM controller will be retried in the background", "error", err)
 	l.Spawner.SpawnRestartable(startupRetryName, func(ctx context.Context) {
 		for attempt := 0; ; attempt++ {
-			t := time.NewTimer(delays[min(attempt, len(delays)-1)])
-			select {
-			case <-ctx.Done():
-				t.Stop()
+			if !l.wait(ctx, delays[min(attempt, len(delays)-1)]) {
 				return
-			case <-t.C:
 			}
 			sup, err := store.GetOrInit(ctx, l.Store)
 			if err != nil {
@@ -242,6 +265,9 @@ func (l *Loop) RespawnWith(ctx context.Context, delays []time.Duration) {
 			slog.Info("supervisor row readable again; starting the AGM controller", "attempt", attempt)
 			if sup.BotID != nil {
 				l.Spawn(sup.Generation)
+			}
+			if l.retryEnded != nil {
+				l.retryEnded()
 			}
 			return
 		}

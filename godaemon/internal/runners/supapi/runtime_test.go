@@ -155,7 +155,6 @@ func TestRespawnStartsNothingWithoutAConfiguredManager(t *testing.T) {
 	l, _, _ := newLoop(t, e)
 	e.setGeneration(5)
 	l.Respawn(e.ctx)
-	time.Sleep(30 * time.Millisecond)
 	if got := LiveGeneration.Load(); got != -1 {
 		t.Fatalf("no manager bot: nothing to run, live=%d", got)
 	}

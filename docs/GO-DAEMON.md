@@ -160,6 +160,15 @@ Go 入口（`server.New`）對 Rust 的 URI 解析器不收的 request target �
 - `wireSchedules` 由 `domains` 的 `schedules` 項目在 `buildCore` 呼叫，結果放 `c.schedules.live`；來源沒接齊時 `live` 為 nil（`allowedNil["schedules.live"]`，在 `wire_schedules.go` 的 `init` 登記）。生命週期 ctx 用 `c.lifetime()`。
 - 守門：`TestTheShadowAssemblyHasNoPlaceholderSchedulesHost`（shadow 組裝的 host 只可能是 `*LiveHost`，`internal/api/schedules` 不得再出現佔位型別）、`TestSchedulesWritesReachGoOnlyWithALiveHost`、`TestSchedulesStaysOnRustUntilEveryHostDependencyIsWired`。
 
+## P3 supervisor 路由與 runtime（P3-4m，#2492，`internal/runners/supapi`）
+
+- 對應 Rust `runners/supervisor/{api,runtime}.rs` 與 `runners/s6_l.rs`：HTTP 路由（讀、寫、manage、assign、approvals、persona、validate）與 controller 迴圈 `Loop`、模型切換 `Switch`。
+- `Loop` 時間常數與 Rust 逐字一致：tick 10s（第一拍立即觸發）、generation 讀取失敗重試 2s、啟動讀不到 supervisor 列時依 `RespawnRetry`（2s／5s／15s／60s，之後停在最後一個）重試、panic 重啟表 1s／2s／5s／15s／30s（Rust `am-base::background_loop`）；`consts_guard_test.go` 直接讀 Rust 原始碼比對。
+- `LiveGeneration` 是單一 latch：同一 generation 只跑一條迴圈；舊代退場只 `CompareAndSwap` 清自己的值，不清新代的。沒有管理者 bot 時（含啟動重試路徑）不起迴圈。
+- `step` 先收 turn 事件再看 tick（Rust 為 `select!` 隨機公平）；事件持續不斷時 tick 會延後，實務事件量不到。Rust 關機等 30 秒後強制中止迴圈，Go 不能強制中止 goroutine，`Tick`／`Reconcile` 等被呼叫端都要認 ctx。
+- `Switch.SwitchCandidate`：未設定 → 409 `not_configured`；非 idle／stopped → 409 `busy`；冷卻過期先清 fallback 預算；預算用完且仍在冷卻 → `waiting_quota` 並存 `quota_reset_at`。不認得的候選名退回 fable。`RecordModel` 失敗不切換（同時寫 model 與 effort）；`ApplyLiveSetting` 回 true 等於 Rust `apply_live_setting(...).is_none()`；沒套上且仍 idle 時重查 liveness 再重啟，`StopBot` 失敗不中止，`StartManager` 失敗交給看門狗。
+- `LoopController.Tick` 由 `supwire.LoopCtl` 接到 `controller.Runtime.TickOnce`（W3，#2522）。
+
 ## P3 事件匯流排與 `/ws`（P3-0d，`internal/eventbus`、`internal/ws`）
 
 元件在 P3-0d；接線在 W8（#2526，`cmd/agents-managerd-go/wire_events.go`）：
