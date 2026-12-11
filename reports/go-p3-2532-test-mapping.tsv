@@ -38,3 +38,9 @@ daemon/src/expert_cluster.rs	(new)	added: no_five_hour／Ultra key 不看 5h，7
 daemon/src/expert_cluster.rs	(new)	added	TestShortModelSanitizeAndJSON
 daemon/src/expert_cluster.rs	(new)	added	TestMissingDepsAreRefused
 daemon/src/expert_cluster.rs	(new)	added: SQL 逐字守門	TestSQLIsVerbatim
+daemon/src/expert_cluster.rs	(new)	added: SenderScope 三分支的 parent_bot_id IS NULL（#2532 審查）	TestAChildBotNeverGetsADispatchScope
+daemon/src/expert_cluster.rs	(new)	added: DispatchableExecutors 的專案未刪除、未移交（#2532 審查）	TestADeletedOrHandedOffProjectHasNoDispatchableExecutors
+daemon/src/expert_cluster.rs	(new)	added: ClaimTarget 的 key.project_id 須等於派出者現在的專案（#2532 審查）	TestASenderMovedToAnotherProjectCannotClaimItsOldCluster
+daemon/src/expert_cluster.rs	(new)	added: PickToStartMember 的 manager_use（#2532 審查）	TestPickToStartSkipsMembersTheManagerMayNotUse
+daemon/src/expert_cluster.rs	(new)	added: StartOneIfNeeded 有閒置成員就不啟動（#2532 審查）	TestAClusterWithAnIdleMemberStartsNoOne
+daemon/src/expert_cluster.rs	(new)	added: MemberIdle 的 manager_use 與 quota_blocked（#2532 審查）	TestMemberIdleRequiresManagerUseAndUnblockedQuota
