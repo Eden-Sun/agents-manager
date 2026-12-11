@@ -569,6 +569,59 @@ mod api_tests {
         prompt(&app, &bot_id, "第一行\n第二行", "crid-hist-disabled").await.unwrap();
         assert_eq!(stub.opens.load(std::sync::atomic::Ordering::Relaxed), 0, "設定關掉就不開");
     }
+    async fn prompt_route(env: &tt::Env, kind: &str) -> Plan {
+        let app = env.app.clone();
+        let (bot_id, _, run_id) = idle_bot(env, kind).await;
+        sqlx::query("UPDATE runs SET pane_typed=0 WHERE id=?").bind(&run_id).execute(&app.db).await.unwrap();
+        env.herdr.set_agent("api-bot", "pane-api", true);
+        env.herdr.live_pane("pane-api", tt::LivePane { width: Some(120), no_spinner: true, ..Default::default() });
+        let bot = db::bot(&app.db, &bot_id).await.unwrap().unwrap();
+        let run = db::run(&app.db, &run_id).await.unwrap().unwrap();
+        let client = crate::herdr::HerdrClient::new(env.dir.join("data/herdr.sock"));
+        plan_delivery(&app, &client, &run, &bot, "Reply with PONG please", false, false).await.unwrap().unwrap()
+    }
+    /// muse 把緊接在文字後的 Enter 當成貼上：`agent.prompt` 的間隔 daemon 管不到，所以就算它可用，muse 也要自己打字。
+    #[tokio::test]
+    async fn a_muse_prompt_is_typed_even_when_agent_prompt_is_usable() {
+        let claude = tt::env().await;
+        assert!(matches!(prompt_route(&claude, "claude").await, Plan::AgentPrompt { .. }), "同樣的 pane 上 claude 走 agent.prompt");
+        let muse = tt::env().await;
+        let plan = prompt_route(&muse, "muse").await;
+        assert!(matches!(plan, Plan::Type { .. }), "{plan:?}");
+    }
+    /// 送字到按 Enter 至少隔 150 ms（muse 1.4.28 實測：≤50 ms 的 Enter 變成換行或被吞掉）。
+    #[tokio::test]
+    async fn a_muse_prompt_waits_before_pressing_enter() {
+        let env = tt::env().await;
+        let app = env.app.clone();
+        let (bot_id, _conv, _run) = idle_bot(&env, "muse").await;
+        env.herdr.live_pane("pane-api", tt::LivePane { width: Some(120), no_spinner: true, ..Default::default() });
+        let calls = env.herdr.calls.clone();
+        let seen = |method: &'static str| {
+            let calls = calls.clone();
+            async move {
+                let deadline = std::time::Instant::now() + Duration::from_secs(20);
+                loop {
+                    if calls.lock().unwrap().iter().any(|(m, _)| m == method) {
+                        return std::time::Instant::now();
+                    }
+                    assert!(std::time::Instant::now() < deadline, "{method} 沒有發生");
+                    tokio::time::sleep(Duration::from_millis(2)).await;
+                }
+            }
+        };
+        let watch = tokio::spawn({
+            let (typed, pressed) = (seen("pane.send_text"), seen("pane.send_keys"));
+            async move {
+                let typed = typed.await;
+                pressed.await.duration_since(typed)
+            }
+        });
+        let out = prompt(&app, &bot_id, "Reply with PONG please", "crid-muse-gap").await.unwrap();
+        let gap = watch.await.unwrap();
+        assert_eq!(env.herdr.calls_to("pane.send_keys")[0]["keys"], json!(["Enter"]), "{out:?}");
+        assert!(gap >= Duration::from_millis(150), "送字後 {gap:?} 就按了 Enter");
+    }
     fn waits(env: &tt::Env) -> Vec<Value> {
         env.herdr.calls_to("pane.wait_for_output")
     }

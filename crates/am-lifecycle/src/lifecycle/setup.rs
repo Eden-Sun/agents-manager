@@ -828,6 +828,11 @@ pub async fn install_shim(app: &(impl crate::capabilities::DataDir + crate::host
     }
 }
 
+/// muse 的狀態列預設不畫 context、額度與 session id；啟動時單次打開（不寫 `settings.json`），終端快照才讀得到。
+pub fn muse_hud_args() -> Vec<String> {
+    ["context", "quota", "session_id"].iter().flat_map(|field| ["-c".to_string(), format!("tui.hud.{field}=true")]).collect()
+}
+
 /// 權限參數一律照 `auto_approve` 明講，開新對話、resume、fork、子 agent 重啟都走這一份。
 ///
 /// codex 0.160.0 起 `resume` 會恢復這段對話上次存下的權限（openai/codex#49160：在 session 裡用
@@ -836,11 +841,6 @@ pub async fn install_shim(app: &(impl crate::capabilities::DataDir + crate::host
 /// workspace）。所以沒開 auto_approve 的 codex 也要帶非 yolo 的 sandbox。用 `-c` 不用 `-s`：
 /// 使用者在 bot 參數裡自己寫的 `-s` 比 `-c` 優先，也不會撞 clap 的「旗標重複」。approval policy 不碰，
 /// 照使用者的 config.toml。
-/// muse 的狀態列預設不畫 context、額度與 session id；啟動時單次打開（不寫 `settings.json`），終端快照才讀得到。
-pub fn muse_hud_args() -> Vec<String> {
-    ["context", "quota", "session_id"].iter().flat_map(|field| ["-c".to_string(), format!("tui.hud.{field}=true")]).collect()
-}
-
 pub fn permission_args(kind: &str, auto_approve: bool) -> Vec<String> {
     match (kind, auto_approve) {
         ("claude", true) => vec!["--dangerously-skip-permissions".into()],
