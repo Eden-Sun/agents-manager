@@ -103,7 +103,7 @@ func (s Store) ActiveRunID(ctx context.Context, botID string) (string, bool) {
 
 func (s Store) ReadVisible(ctx context.Context, runID, paneID string, lines uint32) (string, bool) {
 	run, err := s.Run(ctx, runID)
-	if err != nil || run == nil {
+	if err != nil || run == nil || run.PaneID == nil || *run.PaneID != paneID {
 		return "", false
 	}
 	p, ok := s.PaneFor(ctx, *run)
