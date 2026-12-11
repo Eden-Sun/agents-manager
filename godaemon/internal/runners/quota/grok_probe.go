@@ -25,8 +25,8 @@ const (
 var ErrGrokNotLoggedIn = errors.New("grok is not logged in on this host")
 
 type ProbeClient struct {
-	Herdr   ProbeHerdr
-	Session ports.SessionID
+	Herdr  ProbeHerdr
+	Socket string
 }
 
 type GrokDeps struct {
@@ -170,15 +170,14 @@ func (d GrokDeps) RefreshGrok(ctx context.Context, host string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	key := probews.Key{Host: fence.HostID, Session: pc.Session, WorkspaceID: ws.WorkspaceID}
-	release := d.Probes.Register(ctx, key)
+	release := d.Probes.Register(ctx, pc.Socket, ws.WorkspaceID)
 	closeProbe := func() {
-		release()
+		defer release()
 		if err := c.WorkspaceClose(ws.WorkspaceID); err != nil {
 			slog.Warn("grok quota probe workspace not closed", "workspace", ws.WorkspaceID, "error", err)
 			return
 		}
-		d.Probes.Closed(context.WithoutCancel(ctx), key)
+		d.Probes.Closed(context.WithoutCancel(ctx), pc.Socket, ws.WorkspaceID)
 	}
 	defer closeProbe()
 

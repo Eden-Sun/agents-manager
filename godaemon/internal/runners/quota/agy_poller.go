@@ -8,10 +8,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/hosts"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	qm "github.com/Eden-Sun/agents-manager/godaemon/internal/quota"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/quotaagy"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/tools"
 )
 
@@ -75,20 +74,20 @@ type AgyRefreshFail struct {
 func (f *AgyRefreshFail) Error() string { return f.Err.Error() }
 func (f *AgyRefreshFail) Unwrap() error { return f.Err }
 
+type AgyIdentityProber interface {
+	IdentityProbe(ctx context.Context, host string, fence ports.HostFence, exe, home string, idn qm.IdentityCfg) ([]KeyedQuota, error)
+}
+
 type AgyDeps struct {
 	Fence        func(ctx context.Context, host string) (*ports.HostFence, error)
 	IsCurrent    func(ctx context.Context, fence ports.HostFence) bool
 	RunIfCurrent func(ctx context.Context, fence ports.HostFence, fn func(context.Context) error) (bool, error)
-	IsLocal      func(fence ports.HostFence) bool
 	Tools        interface {
 		Snapshot(host string) (tools.HostTools, bool)
 	}
 	Detect             func(ctx context.Context, host string) error
 	Home               func(ctx context.Context, fence ports.HostFence) (string, error)
-	Client             func(ctx context.Context, fence ports.HostFence) (MarkedClient, error)
-	Label              func(ctx context.Context, host string) string
-	Pane               MarkedPane
-	LocalSh            func(script string, timeout time.Duration) (hosts.LocalRun, error)
+	Probes             AgyIdentityProber
 	Identities         func(ctx context.Context, host string) []tools.Identity
 	KindDisabled       func(ctx context.Context, host string) bool
 	DisabledIdentities func(ctx context.Context, host string) []string
@@ -100,22 +99,12 @@ type AgyDeps struct {
 	SetLoggedInQuiet    func(ctx context.Context, host string, fence ports.HostFence, loggedIn bool) bool
 	RecordIdentityLogin func(ctx context.Context, host, name string, fence ports.HostFence, loggedIn bool) bool
 	EmitHostChanged     func(ctx context.Context, fence ports.HostFence)
-	TokenPresent        func(ctx context.Context, fence ports.HostFence) *bool
-	Recheck             func(ctx context.Context, host, name string)
-	Errors              *AgyProbeErrors
+	Errors              *quotaagy.ProbeErrors
 	Backoff             *FencedCooldowns
 	AuthDenied          *FencedCooldowns
 	Locks               ProbeLocks
 	Sleep               func(ctx context.Context, d time.Duration) error
 	Now                 func() time.Time
-	ProbeTimeout        time.Duration
-}
-
-func (d AgyDeps) timeout() time.Duration {
-	if d.ProbeTimeout > 0 {
-		return d.ProbeTimeout
-	}
-	return AgyProbeTimeout
 }
 
 func (d AgyDeps) sleep(ctx context.Context, dur time.Duration) error {
@@ -149,95 +138,6 @@ func (d AgyDeps) agyState(host string) (installed bool, loggedIn *bool, ok bool)
 	return t.Installed, t.LoggedIn, true
 }
 
-func (d AgyDeps) paneRun(ctx context.Context, host string, fence ports.HostFence, cmd string, timeout time.Duration, what string) (MarkedRun[AgyPaneResult], error) {
-	c, err := d.Client(ctx, fence)
-	if err != nil {
-		return MarkedRun[AgyPaneResult]{}, AgyFail("not_connected", err.Error())
-	}
-	home, err := d.Home(ctx, fence)
-	if err != nil {
-		return MarkedRun[AgyPaneResult]{}, AgyFail("pane", err.Error())
-	}
-	if !d.IsCurrent(ctx, fence) {
-		return MarkedRun[AgyPaneResult]{}, AgyFail("superseded", fmt.Sprintf("host `%s` changed before its %s", host, what))
-	}
-	run, err := RunMarkedPane(ctx, d.Pane, c, home, d.Label(ctx, host), nil, cmd, timeout, AgyPaneBegin, AgyPaneDoneOf, func(s string) bool { return AgyAuthRequired(AgyAfterBegin(s)) })
-	if err != nil {
-		return run, AgyFail("pane", fmt.Sprintf("could not run the %s pane on %s: %v", what, host, err))
-	}
-	if !d.IsCurrent(ctx, fence) {
-		return run, AgyFail("superseded", fmt.Sprintf("host `%s` was reconnected/reconfigured during the %s", host, what))
-	}
-	return run, nil
-}
-
-func (d AgyDeps) PaneProbe(ctx context.Context, host string, fence ports.HostFence, exe string, env map[string]string) ([]KeyedQuota, error) {
-	run, err := d.paneRun(ctx, host, fence, AgyPaneProbeCommand(&exe, env), d.timeout(), "agy quota probe")
-	if err != nil {
-		return nil, err
-	}
-	switch run.Outcome {
-	case MarkedDone:
-		return AgyReadUsage(host, &run.Found.RC, run.Found.Text)
-	case MarkedEarly:
-		return nil, agyAuthFail
-	case MarkedTimedOut:
-		return nil, AgyProbeTimeoutFailure(host, int(d.timeout().Seconds()), AgyAfterBegin(run.Screen))
-	}
-	return nil, AgyFail("pane", "unknown pane outcome")
-}
-
-func (d AgyDeps) PaneKick(ctx context.Context, host string, fence ports.HostFence, exe string, env map[string]string, model *string) error {
-	run, err := d.paneRun(ctx, host, fence, AgyPaneKickCommand(&exe, env, model), KickTimeout, "agy 7d kick-start")
-	if err != nil {
-		return err
-	}
-	switch run.Outcome {
-	case MarkedDone:
-		return AgyKickOutcome(false, run.Found.RC == 0, run.Found.Text)
-	case MarkedEarly:
-		return agyAuthFail
-	case MarkedTimedOut:
-		return AgyFail("timeout", fmt.Sprintf("agy 7d kick-start on %s timed out", host))
-	}
-	return nil
-}
-
-func (d AgyDeps) LocalKick(_ context.Context, exe string, env map[string]string, model *string) error {
-	run, err := d.LocalSh(AgyKickScript(&exe, env, model), KickTimeout)
-	if err != nil {
-		return AgyFail("timeout", err.Error())
-	}
-	ok := run.Status != nil && run.Status.Success()
-	return AgyKickOutcome(run.TimedOut, ok, string(run.Stdout)+string(run.Stderr))
-}
-
-func (d AgyDeps) localProbe(host string, env map[string]string, exe string) ([]KeyedQuota, error) {
-	run, err := d.LocalSh(AgyProbeScript(&exe, env), d.timeout())
-	if err != nil {
-		return nil, AgyFail("timeout", err.Error())
-	}
-	return AgyReadLocalRun(host, run.TimedOut, string(run.Stdout), string(run.Stderr), int(d.timeout().Seconds()))
-}
-
-func AgyIdentityEnv(idn qm.IdentityCfg, home string) map[string]string {
-	env := map[string]string{}
-	for k, v := range idn.Env {
-		if tools.ValidEnvName(k) {
-			env[k] = config.ExpandHome(v, home)
-		}
-	}
-	return env
-}
-
-func (d AgyDeps) IdentityProbe(ctx context.Context, host string, fence ports.HostFence, exe, home string, idn qm.IdentityCfg) ([]KeyedQuota, error) {
-	env := AgyIdentityEnv(idn, home)
-	if d.IsLocal(fence) {
-		return d.localProbe(host, env, exe)
-	}
-	return d.PaneProbe(ctx, host, fence, exe, env)
-}
-
 func (d AgyDeps) RecordProbeResult(ctx context.Context, host string, fence ports.HostFence, result error) {
 	key := qm.QuotaKey(host, "agy")
 	changed := false
@@ -253,7 +153,7 @@ func (d AgyDeps) RecordProbeResult(ctx context.Context, host string, fence ports
 			changed = d.Errors.Set(host, nil) || changed
 			changed = d.SetLoggedInQuiet(ctx, host, fence, false) || changed
 		case errors.As(result, &pf):
-			changed = d.Errors.Set(host, &AgyProbeError{Reason: pf.Reason, Message: pf.Message, At: qm.FormatTime(d.Now())}) || changed
+			changed = d.Errors.Set(host, &quotaagy.ProbeError{Reason: pf.Reason, Message: pf.Message, At: qm.FormatTime(d.Now())}) || changed
 		}
 		return nil
 	})
@@ -301,13 +201,7 @@ func (d AgyDeps) refreshWithFence(ctx context.Context, host string, fence ports.
 	if !ok {
 		return false, nil
 	}
-	var rows []KeyedQuota
-	var err error
-	if d.IsLocal(fence) {
-		rows, err = d.localProbe(host, nil, exe)
-	} else {
-		rows, err = d.PaneProbe(ctx, host, fence, exe, nil)
-	}
+	rows, err := d.Probes.IdentityProbe(ctx, host, fence, exe, "", qm.IdentityCfg{Kind: "agy"})
 	if err != nil {
 		var pf ProbeFail
 		_ = errors.As(err, &pf)
@@ -445,7 +339,7 @@ func (d AgyDeps) OnIdentityLoggedIn(ctx context.Context, host, name string) {
 }
 
 func (d AgyDeps) probeIdentity(ctx context.Context, host string, fence ports.HostFence, exe, home string, idn tools.Identity, base, backoffKey string) bool {
-	rows, err := d.IdentityProbe(ctx, host, fence, exe, home, qm.IdentityCfg{Name: idn.Name, Kind: idn.Kind, Env: idn.Env})
+	rows, err := d.Probes.IdentityProbe(ctx, host, fence, exe, home, qm.IdentityCfg{Name: idn.Name, Kind: idn.Kind, Env: idn.Env})
 	if err == nil {
 		if len(rows) > 0 {
 			if d.Store.SetFenced(host, base, rows[0].Quota, qmFence(fence)) != nil {
@@ -531,49 +425,34 @@ func (d AgyDeps) PollOnce(ctx context.Context, hosts []string) {
 	})
 }
 
-func (d AgyDeps) LoginWatchOnce(ctx context.Context, host string) {
-	installed, li, ok := d.agyState(host)
-	if !ok || !installed || li == nil {
-		return
-	}
-	f, err := d.Fence(ctx, host)
-	if err != nil || f == nil {
-		return
-	}
-	key := qm.QuotaKey(host, "agy")
-	var perr error
-	switch {
-	case !*li:
-		if d.AuthDenied.Active(key, *f) {
-			return
-		}
-		if p := d.TokenPresent(ctx, *f); p == nil || !*p {
-			return
-		}
-		_, perr = d.refreshGated(ctx, host)
-	default:
-		if _, has := d.Store.Get(key); has {
-			return
-		}
-		_, perr = d.RefreshIfDue(ctx, host)
-	}
-	if perr != nil {
-		slog.Warn("agy quota probe after login failed", "host", host, "error", perr)
-	}
+type AgyLoginRefresh struct{ Deps AgyDeps }
+
+var (
+	_ AgyRefresh   = AgyLoginRefresh{}
+	_ AgyToolState = AgyLoginRefresh{}
+)
+
+func (r AgyLoginRefresh) AgyState(_ context.Context, host string) (bool, *bool, bool) {
+	return r.Deps.agyState(host)
 }
 
-func (d AgyDeps) RecheckIdentities(ctx context.Context, hosts []string) {
-	for _, host := range hosts {
-		var ids []Identity
-		for _, i := range d.Identities(ctx, host) {
-			if !qm.IdentitySharesDefault(i.Kind, i.Env) {
-				ids = append(ids, Identity{Name: i.Name, Kind: i.Kind})
-			}
-		}
-		for _, name := range AgyIdentityNames(ids) {
-			d.Recheck(ctx, host, name)
-		}
-	}
+func (r AgyLoginRefresh) AuthDeniedActive(key string, fence ports.HostFence) bool {
+	return r.Deps.AuthDenied.Active(key, fence)
+}
+
+func (r AgyLoginRefresh) QuotaPresent(key string) bool {
+	_, ok := r.Deps.Store.Get(key)
+	return ok
+}
+
+func (r AgyLoginRefresh) RefreshGated(ctx context.Context, host string) error {
+	_, err := r.Deps.refreshGated(ctx, host)
+	return err
+}
+
+func (r AgyLoginRefresh) RefreshIfDue(ctx context.Context, host string) error {
+	_, err := r.Deps.RefreshIfDue(ctx, host)
+	return err
 }
 
 func every(ctx context.Context, first, period time.Duration, fn func()) {
@@ -589,17 +468,5 @@ func every(ctx context.Context, first, period time.Duration, fn func()) {
 }
 
 func (d AgyDeps) Run(ctx context.Context, hosts func(ctx context.Context) []string) {
-	every(ctx, 0, qm.AgyPoll, func() { d.PollOnce(ctx, hosts(ctx)) })
-}
-
-func (d AgyDeps) RunLoginWatcher(ctx context.Context, hosts func(ctx context.Context) []string) {
-	every(ctx, AgyLoginWatch, AgyLoginWatch, func() {
-		for _, h := range hosts(ctx) {
-			d.LoginWatchOnce(ctx, h)
-		}
-	})
-}
-
-func (d AgyDeps) RunIdentityPoller(ctx context.Context, hosts func(ctx context.Context) []string) {
-	every(ctx, AgyIdentityRecheck, AgyIdentityRecheck, func() { d.RecheckIdentities(ctx, hosts(ctx)) })
+	every(ctx, 0, quotaagy.AgyPoll, func() { d.PollOnce(ctx, hosts(ctx)) })
 }
