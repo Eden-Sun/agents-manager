@@ -752,14 +752,29 @@ pub async fn pane_ready_for_prompt(app: &impl LcHost, bot: &db::Bot, run: &db::R
         Some(_) => Some(client_for_run(app, run).await.map_err(|_| pane_guard_retry(run, "pane_unreadable"))?),
         None => None,
     };
-    let mut screen = match (pane, client.as_ref()) {
+    let screen = match (pane, client.as_ref()) {
         (Some(pane), Some(client)) => read_guard_screen(client, pane, run, "composer_unreadable").await?,
         _ => String::new(),
     };
 
+    let client = client.as_deref();
+    match bot.kind.as_str() {
+        "claude" => claude_pane_ready(app, bot, run, conv, pane, client, screen).await,
+        "agy" => agy_pane_ready(app, bot, run, conv, screen).await,
+        "grok" => grok_pane_ready(app, bot, run, conv, pane, client, screen).await,
+        "codex" => codex_pane_ready(app, bot, run, conv, pane, client, screen).await,
+        _ => Ok(()),
+    }
+}
+
+fn claude_pane_ready<'a>(app: &'a impl LcHost, bot: &'a db::Bot, run: &'a db::Run, conv: &'a str, pane: Option<&'a str>, client: Option<&'a HerdrClient>, screen: String) -> impl std::future::Future<Output = LcResult<()>> + 'a {
+    Box::pin(claude_pane_ready_body(app, bot, run, conv, pane, client, screen))
+}
+
+async fn claude_pane_ready_body(app: &impl LcHost, bot: &db::Bot, run: &db::Run, conv: &str, pane: Option<&str>, client: Option<&HerdrClient>, mut screen: String) -> LcResult<()> {
     if bot.kind == "claude" && crate::tui_prompts::cold_resume_choice(&screen).is_some() {
         super::claude_resume_menu::accept_if_shown(app, run).await.map_err(|_| pane_guard_retry(run, super::claude_resume_menu::PENDING))?;
-        if let (Some(pane), Some(client)) = (pane, client.as_ref()) {
+        if let (Some(pane), Some(client)) = (pane, client) {
             screen = read_guard_screen(client, pane, run, "composer_unreadable").await?;
         }
     }
@@ -774,7 +789,7 @@ pub async fn pane_ready_for_prompt(app: &impl LcHost, bot: &db::Bot, run: &db::R
         return Err(LcError::conflict("needs_login", json!({"run_id": run.id, "identity": identity, "message": hint})));
     }
     if bot.kind == "claude" {
-        if let (Some(pane), Some(client)) = (pane, client.as_ref()) {
+        if let (Some(pane), Some(client)) = (pane, client) {
             if let Some(rm) = crate::tui_prompts::dangerous_rm_prompt(&screen) {
                 app.dangerous_rm_notify_once(run, &rm).await;
                 return Err(LcError::conflict(
@@ -827,6 +842,14 @@ pub async fn pane_ready_for_prompt(app: &impl LcHost, bot: &db::Bot, run: &db::R
             return Err(LcError::conflict("dialog_open", json!({"run_id": run.id, "message": "claude 正在等待選單選擇，請到終端處理後再送。"})));
         }
     }
+    Ok(())
+}
+
+fn agy_pane_ready<'a>(app: &'a impl LcHost, bot: &'a db::Bot, run: &'a db::Run, conv: &'a str, screen: String) -> impl std::future::Future<Output = LcResult<()>> + 'a {
+    Box::pin(agy_pane_ready_body(app, bot, run, conv, screen))
+}
+
+async fn agy_pane_ready_body(app: &impl LcHost, bot: &db::Bot, run: &db::Run, conv: &str, screen: String) -> LcResult<()> {
     if bot.kind == "agy" {
         let dialog = crate::agy_screen::blocking_dialog(&screen).or_else(|| {
             super::agy_busy::tool_confirmation_pending(&run.id).then_some(crate::agy_screen::AgyDialog::Permission)
@@ -837,8 +860,16 @@ pub async fn pane_ready_for_prompt(app: &impl LcHost, bot: &db::Bot, run: &db::R
             return Err(LcError::conflict(dialog.reason(), json!({"run_id": run.id, "message": hint})));
         }
     }
+    Ok(())
+}
+
+fn grok_pane_ready<'a>(app: &'a impl LcHost, bot: &'a db::Bot, run: &'a db::Run, conv: &'a str, pane: Option<&'a str>, client: Option<&'a HerdrClient>, screen: String) -> impl std::future::Future<Output = LcResult<()>> + 'a {
+    Box::pin(grok_pane_ready_body(app, bot, run, conv, pane, client, screen))
+}
+
+async fn grok_pane_ready_body(app: &impl LcHost, bot: &db::Bot, run: &db::Run, conv: &str, pane: Option<&str>, client: Option<&HerdrClient>, screen: String) -> LcResult<()> {
     if bot.kind == "grok" && crate::tui_prompts::is_grok_trust_dialog(&screen) {
-        if let (Some(pane), Some(client)) = (pane, client.as_ref()) {
+        if let (Some(pane), Some(client)) = (pane, client) {
             #[cfg(feature = "test-hooks")]
             super::race_point::hit("grok_trust_before_host", &bot.id).await;
             let authority = async {
@@ -885,8 +916,16 @@ pub async fn pane_ready_for_prompt(app: &impl LcHost, bot: &db::Bot, run: &db::R
             }
         }
     }
+    Ok(())
+}
+
+fn codex_pane_ready<'a>(app: &'a impl LcHost, bot: &'a db::Bot, run: &'a db::Run, conv: &'a str, pane: Option<&'a str>, client: Option<&'a HerdrClient>, screen: String) -> impl std::future::Future<Output = LcResult<()>> + 'a {
+    Box::pin(codex_pane_ready_body(app, bot, run, conv, pane, client, screen))
+}
+
+async fn codex_pane_ready_body(app: &impl LcHost, bot: &db::Bot, run: &db::Run, conv: &str, pane: Option<&str>, client: Option<&HerdrClient>, mut screen: String) -> LcResult<()> {
     if bot.kind == "codex" {
-        if let (Some(pane), Some(client)) = (pane, client.as_ref()) {
+        if let (Some(pane), Some(client)) = (pane, client) {
             if super::codex_cwd_prompt::prompt_open(&screen) {
                 super::codex_cwd_prompt::answer_if_shown(app, run).await.map_err(|_| pane_guard_retry(run, super::codex_cwd_prompt::REASON))?;
                 screen = read_guard_screen(client, pane, run, "composer_unreadable").await?;
@@ -1232,6 +1271,24 @@ async fn prompt_gate_run_body(app: &impl LcHost, bot: &db::Bot, bot_id: &str, co
 }
 
 #[allow(clippy::too_many_arguments)]
+fn queue_while_busy<'a>(app: &'a impl LcHost, bot_id: &'a str, conv: &'a str, text: &'a str, deliver: &'a str, client_request_id: &'a str, relay: RelaySrc<'a>, files: &'a [crate::attach::Attachment], awaits_idle: bool, retry: Option<Duration>) -> impl std::future::Future<Output = LcResult<PromptOut>> + 'a {
+    Box::pin(queue_while_busy_body(app, bot_id, conv, text, deliver, client_request_id, relay, files, awaits_idle, retry))
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn queue_while_busy_body(app: &impl LcHost, bot_id: &str, conv: &str, text: &str, deliver: &str, client_request_id: &str, relay: RelaySrc<'_>, files: &[crate::attach::Attachment], awaits_idle: bool, retry: Option<Duration>) -> LcResult<PromptOut> {
+    let out = if awaits_idle {
+        queued_with_snapshot(app, bot_id, conv, super::busy_send::queue_awaiting_idle(app, conv, bot_id, text, deliver, client_request_id, relay, files).await).await?
+    } else {
+        queue_for_next_turn(app, conv, bot_id, text, deliver, client_request_id, relay).await?
+    };
+    if let Some(delay) = retry {
+        schedule_flush_retry(app, bot_id, delay);
+    }
+    Ok(out)
+}
+
+#[allow(clippy::too_many_arguments)]
 fn prompt_gate_send<'a>(app: &'a impl LcHost, bot: &'a db::Bot, bot_id: &'a str, conv: &'a str, text: &'a str, deliver: &'a str, client_request_id: &'a str, relay: RelaySrc<'a>, files: &'a [crate::attach::Attachment], run: &'a db::Run, want_send_now: bool, queue_if_busy: bool, queue_awaits_idle: bool) -> impl std::future::Future<Output = LcResult<GateStep<(Option<db::Turn>, Option<&'static str>, bool, Option<send_now::Mode>)>>> + 'a {
     Box::pin(prompt_gate_send_body(app, bot, bot_id, conv, text, deliver, client_request_id, relay, files, run, want_send_now, queue_if_busy, queue_awaits_idle))
 }
@@ -1263,7 +1320,7 @@ async fn prompt_gate_send_body(app: &impl LcHost, bot: &db::Bot, bot_id: &str, c
         Some(t) if send_now_ok => Some(t),
         Some(t) => {
             if queue_if_busy {
-                return queue_for_next_turn(app, &conv, bot_id, text, &deliver, client_request_id, relay).await.map(|o| GateStep::Stop(Gated::Done(o)));
+                return queue_while_busy(app, bot_id, conv, text, deliver, client_request_id, relay, files, false, None).await.map(|o| GateStep::Stop(Gated::Done(o)));
             }
             let mut detail = json!({"turn_id": t.id});
             if let Some(r) = refused {
@@ -1282,14 +1339,8 @@ async fn prompt_gate_send_body(app: &impl LcHost, bot: &db::Bot, bot_id: &str, c
         (true, None, false) => Some("idle"),
     };
     if let super::resume_gate::Gate::Waiting { expected, left } = super::resume_gate::check(app, &bot, &run, &conv).await {
-        if queue_awaits_idle {
-            let out = queued_with_snapshot(app, bot_id, &conv, super::busy_send::queue_awaiting_idle(app, &conv, bot_id, text, &deliver, client_request_id, relay, &files).await).await?;
-            schedule_flush_retry(app, bot_id, left);
-            return Ok(GateStep::Stop(Gated::Done(out)));
-        }
-        if queue_if_busy {
-            let out = queue_for_next_turn(app, &conv, bot_id, text, &deliver, client_request_id, relay).await?;
-            schedule_flush_retry(app, bot_id, left);
+        if queue_awaits_idle || queue_if_busy {
+            let out = queue_while_busy(app, bot_id, conv, text, deliver, client_request_id, relay, files, queue_awaits_idle, Some(left)).await?;
             return Ok(GateStep::Stop(Gated::Done(out)));
         }
         return Err(LcError::conflict(
@@ -1300,13 +1351,7 @@ async fn prompt_gate_send_body(app: &impl LcHost, bot: &db::Bot, bot_id: &str, c
     let users_own = queue_awaits_idle && relay.from.is_none();
     if queue_if_busy && !users_own {
         if let Some(wait) = super::interrupt_grace::hold(app, &bot, &run, &conv).await {
-            if queue_awaits_idle {
-                let out = queued_with_snapshot(app, bot_id, &conv, super::busy_send::queue_awaiting_idle(app, &conv, bot_id, text, &deliver, client_request_id, relay, &files).await).await?;
-                schedule_flush_retry(app, bot_id, wait);
-                return Ok(GateStep::Stop(Gated::Done(out)));
-            }
-            let out = queue_for_next_turn(app, &conv, bot_id, text, &deliver, client_request_id, relay).await?;
-            schedule_flush_retry(app, bot_id, wait);
+            let out = queue_while_busy(app, bot_id, conv, text, deliver, client_request_id, relay, files, queue_awaits_idle, Some(wait)).await?;
             return Ok(GateStep::Stop(Gated::Done(out)));
         }
     }

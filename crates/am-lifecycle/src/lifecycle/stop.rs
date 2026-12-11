@@ -109,26 +109,65 @@ async fn stop_locked_body(
     host_fence: Option<&crate::hosts::HostFence>,
     notified_idle_at: Option<&str>,
 ) -> LcResult<bool> {
+    let p = match stop_prepare(app, bot_id, for_restart, only_if_idle, refuse_background_jobs, host_fence).await? {
+        StopPrep::Finished(stopped) => return Ok(stopped),
+        StopPrep::Ready(p) => p,
+    };
+    stop_prepared(app, bot_id, &p.bot, &p.run, &p.host, &p.client, &p.target, for_restart, only_if_idle, host_fence, notified_idle_at).await
+}
+
+struct StopTarget {
+    bot: db::Bot,
+    run: db::Run,
+    host: String,
+    client: HerdrClient,
+    target: String,
+}
+
+enum StopPrep {
+    Finished(bool),
+    Ready(Box<StopTarget>),
+}
+
+fn stop_prepare<'a>(
+    app: &'a impl StopContext,
+    bot_id: &'a str,
+    for_restart: bool,
+    only_if_idle: bool,
+    refuse_background_jobs: bool,
+    host_fence: Option<&'a crate::hosts::HostFence>,
+) -> impl std::future::Future<Output = LcResult<StopPrep>> + 'a {
+    Box::pin(stop_prepare_body(app, bot_id, for_restart, only_if_idle, refuse_background_jobs, host_fence))
+}
+
+async fn stop_prepare_body(
+    app: &impl StopContext,
+    bot_id: &str,
+    for_restart: bool,
+    only_if_idle: bool,
+    refuse_background_jobs: bool,
+    host_fence: Option<&crate::hosts::HostFence>,
+) -> LcResult<StopPrep> {
     let bot = db::bot(app.db(), bot_id).await.map_err(up)?.ok_or_else(|| LcError::NotFound("bot".into()))?;
     app.refuse_handed_off(bot_id).await?;
     if crate::config::is_api_kind(&bot.kind) {
-        return stop_api_bot(app, &bot, for_restart, only_if_idle, refuse_background_jobs).await;
+        return stop_api_bot(app, &bot, for_restart, only_if_idle, refuse_background_jobs).await.map(StopPrep::Finished);
     }
     let Some(run) = db::active_run(app.db(), bot_id).await.map_err(up)? else {
         match host_fence {
             Some(fence) => {
                 #[cfg(feature = "test-hooks")]
                 super::race_point::hit("restart_before_no_run_preview_cleanup", bot_id).await;
-                if !app.stop_preview(bot_id, Some(fence)).await {
+                if !stop_preview(app, bot_id, Some(fence)).await {
                     tracing::warn!(bot = %bot.name, host = %fence.conn().name, reason = "superseded", "skipped preview cleanup because the scoped host authority changed");
                     return Err(LcError::conflict("host_superseded", json!({"bot_id": bot_id, "host": fence.conn().name})));
                 }
             }
             None => {
-                let _ = app.stop_preview(bot_id, None).await;
+                let _ = stop_preview(app, bot_id, None).await;
             }
         }
-        return Ok(false);
+        return Ok(StopPrep::Finished(false));
     };
     let host = db::bot_host(app.db(), bot_id).await.map_err(up)?;
     #[cfg(feature = "test-hooks")]
@@ -157,6 +196,40 @@ async fn stop_locked_body(
         }
     }
 
+    Ok(StopPrep::Ready(Box::new(StopTarget { bot, run, host, client, target })))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn stop_prepared<'a>(
+    app: &'a impl StopContext,
+    bot_id: &'a str,
+    bot: &'a db::Bot,
+    run: &'a db::Run,
+    host: &'a str,
+    client: &'a HerdrClient,
+    target: &'a str,
+    for_restart: bool,
+    only_if_idle: bool,
+    host_fence: Option<&'a crate::hosts::HostFence>,
+    notified_idle_at: Option<&'a str>,
+) -> impl std::future::Future<Output = LcResult<bool>> + 'a {
+    Box::pin(stop_prepared_body(app, bot_id, bot, run, host, client, target, for_restart, only_if_idle, host_fence, notified_idle_at))
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn stop_prepared_body(
+    app: &impl StopContext,
+    bot_id: &str,
+    bot: &db::Bot,
+    run: &db::Run,
+    host: &str,
+    client: &HerdrClient,
+    target: &str,
+    for_restart: bool,
+    only_if_idle: bool,
+    host_fence: Option<&crate::hosts::HostFence>,
+    notified_idle_at: Option<&str>,
+) -> LcResult<bool> {
     let (moved, withdrawn) = if only_if_idle {
         (admit_idle_stop_with_notice(app.db(), &run.id, bot_id, for_restart, notified_idle_at).await.map_err(up)?, Vec::new())
     } else {
@@ -179,8 +252,8 @@ async fn stop_locked_body(
         }
     }
     app.notify_bot_status(bot_id).await;
-    signal_stop(app, &bot, &run, &host, &client, &target, host_fence).await?;
-    let outcome = confirm_stopped(&bot, &run, &client, &target).await;
+    signal_stop(app, bot, run, host, client, target, host_fence).await?;
+    let outcome = confirm_stopped(bot, run, client, target).await;
     if matches!(outcome, StopOutcome::StillAlive | StopOutcome::Unknown) {
         if outcome == StopOutcome::StillAlive {
             back_to_running(app, &run.id).await;
@@ -196,7 +269,11 @@ async fn stop_locked_body(
     {
         super::race_point::hit("stop_before_stopped", bot_id).await;
     }
-    record_stopped(app, &bot, &run, &host, for_restart).await
+    record_stopped(app, bot, run, host, for_restart).await
+}
+
+fn stop_preview<'a>(app: &'a impl StopContext, bot_id: &'a str, fence: Option<&'a crate::hosts::HostFence>) -> impl std::future::Future<Output = bool> + 'a {
+    Box::pin(app.stop_preview(bot_id, fence))
 }
 
 fn signal_stop<'a>(
@@ -221,16 +298,7 @@ async fn signal_stop_body(
     host_fence: Option<&crate::hosts::HostFence>,
 ) -> LcResult<()> {
     let bot_id = bot.id.as_str();
-    let stop_signal = async {
-        if let Err(e) = app.fail_in_flight(&run.id, "run stopped by user").await {
-            return Err(turn_unwritable(app, bot_id, &run.id, "停", e).await);
-        }
-        for _ in 0..2 {
-            let _ = client.agent_send_keys(target, &["ctrl+c".to_string()]).await;
-            tokio::time::sleep(pane_settle(Duration::from_millis(500))).await;
-        }
-        Ok(())
-    };
+    let stop_signal = send_stop_keys(app, bot_id, run, client, target);
     let stop_signal = match host_fence {
         Some(fence) => app.hosts().run_if_current(fence, stop_signal).await,
         None => Some(stop_signal.await),
@@ -247,13 +315,28 @@ async fn signal_stop_body(
 
     match host_fence {
         Some(fence) => {
-            if !app.stop_preview(bot_id, Some(fence)).await {
+            if !stop_preview(app, bot_id, Some(fence)).await {
                 tracing::info!(bot = %bot.name, host = %host, "skipped preview cleanup after the scoped host authority was superseded");
             }
         }
         None => {
-            let _ = app.stop_preview(bot_id, None).await;
+            let _ = stop_preview(app, bot_id, None).await;
         }
+    }
+    Ok(())
+}
+
+fn send_stop_keys<'a>(app: &'a impl StopContext, bot_id: &'a str, run: &'a db::Run, client: &'a HerdrClient, target: &'a str) -> impl std::future::Future<Output = LcResult<()>> + Send + 'a {
+    Box::pin(send_stop_keys_body(app, bot_id, run, client, target))
+}
+
+async fn send_stop_keys_body(app: &impl StopContext, bot_id: &str, run: &db::Run, client: &HerdrClient, target: &str) -> LcResult<()> {
+    if let Err(e) = app.fail_in_flight(&run.id, "run stopped by user").await {
+        return Err(turn_unwritable(app, bot_id, &run.id, "停", e).await);
+    }
+    for _ in 0..2 {
+        let _ = client.agent_send_keys(target, &["ctrl+c".to_string()]).await;
+        tokio::time::sleep(pane_settle(Duration::from_millis(500))).await;
     }
     Ok(())
 }
