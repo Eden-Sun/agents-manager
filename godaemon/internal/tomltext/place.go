@@ -72,18 +72,22 @@ type placer struct {
 	owned  func(string) bool
 	last   *table
 	out    []placement
+	err    error
 }
 
-func placements(od, nd *doc, owned func(string) bool) []placement {
+func placements(od, nd *doc, owned func(string) bool) ([]placement, error) {
 	p := &placer{od: od, nd: nd, owned: owned}
 	p.visit(od.tree(), nd.tree(), nil)
-	return p.out
+	return p.out, p.err
 }
 
 func (p *placer) visit(o, w *pnode, path []string) {
 	name := strings.Join(path, ".")
 	switch {
 	case o != nil && o.aot:
+		if w != nil && !w.aot {
+			p.err = ErrUnsupported
+		}
 		for _, e := range o.elems {
 			p.last = e.tbl
 			for _, k := range e.kids {

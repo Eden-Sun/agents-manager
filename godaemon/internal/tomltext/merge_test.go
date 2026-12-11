@@ -2,6 +2,7 @@ package tomltext
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"slices"
 	"strconv"
@@ -65,6 +66,15 @@ func unindexed(paths []string) []string {
 		out = append(out, strings.Join(keep, "."))
 	}
 	return out
+}
+
+func TestArrayOfTablesBecomingATableIsUnsupported(t *testing.T) {
+	old := "[[p]]\nid = \"1\"\n\n[t]\nk = 1\n"
+	for _, next := range []string{"[p]\nm = 1\n\n[t]\nk = 1\n", "[t]\nk = 1\n\n[p.x]\nk = 1\n", "[p]\nm = 1\n\n[p.x]\nk = 1\n"} {
+		if got, err := Merge(old, next, func(string) bool { return true }); !errors.Is(err, ErrUnsupported) {
+			t.Errorf("%q: got %q, %v", next, got, err)
+		}
+	}
 }
 
 func TestNewTableAfterReorderedArrayLandsAfterTheRewrittenRun(t *testing.T) {
