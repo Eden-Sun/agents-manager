@@ -15,6 +15,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/start"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/stop"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/relay"
 )
 
 const Group = "core"
@@ -69,6 +70,7 @@ type Runtime struct {
 	Patching   BotPatching
 	Bots       BotLifecycle
 	Caller     func(r *http.Request) string
+	Relay      *relay.Deps
 }
 
 var runtime atomic.Pointer[Runtime]

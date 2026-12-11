@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/agentrelay"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/lcaux"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/queue"
@@ -120,6 +121,12 @@ type Deps struct {
 	Hosts   SpawnHosts
 	Roles   SpawnRoles
 	Support SpawnSupport
+
+	Mode     ports.Mode
+	Watch    AnnounceWatch
+	Sessions HostSessions
+	Relays   *agentrelay.Store
+	Emit     func(kind string, payload map[string]any)
 }
 
 var errMissingDeps = errors.New("relay runner: store or locks not wired")
