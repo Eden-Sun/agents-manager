@@ -20,7 +20,7 @@ func TestSweepObservesOnlyRunningClaudeRunsWithAPaneAndRetainsAllActive(t *testi
 		{ID: "r3", BotID: "c", State: "starting", PaneID: &pane},
 	}
 	for _, r := range runs {
-		w.runs[r.ID] = &db.Run{ID: r.ID, BotID: r.BotID}
+		w.runs[r.ID] = &db.Run{ID: r.ID, BotID: r.BotID, PaneID: r.PaneID}
 	}
 	w.screens["c"], w.screens["x"] = screen, screen
 	b.StartFresh("gone")

@@ -81,7 +81,11 @@ func (b *Baselines) Observe(ctx context.Context, d ObserveDeps, run db.Run, scre
 		return
 	}
 	defer unlock()
-	text, ok := d.FreshVisible(ctx, run)
+	cur, err := d.Run(ctx, run.ID)
+	if err != nil || cur == nil || cur.PaneID == nil || run.PaneID == nil || *cur.PaneID != *run.PaneID {
+		return
+	}
+	text, ok := d.FreshVisible(ctx, *cur)
 	if !ok {
 		return
 	}
@@ -108,10 +112,6 @@ func (b *Baselines) Observe(ctx context.Context, d ObserveDeps, run db.Run, scre
 		}
 	}
 	baseline := seen
-	cur, err := d.Run(ctx, run.ID)
-	if err != nil || cur == nil {
-		return
-	}
 	model := differs(seen.Model, cur.RuntimeModel)
 	effort := differs(seen.Effort, cur.RuntimeEffort)
 	var botModel, botEffort *string
