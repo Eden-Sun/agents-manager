@@ -2108,7 +2108,7 @@ pub fn is_spinner_glyph(c: char) -> bool {
 pub fn pane_still_busy(screen: &str) -> bool {
     let screen = crate::composer_parse::codex_main_conversation(screen);
     let screen = screen.as_ref();
-    crate::capture::claude::PARSER.still_busy(screen) || screen.lines().any(is_codex_working_line)
+    crate::capture::claude::PARSER.still_busy(screen) || screen.lines().any(is_codex_working_line) || crate::capture::muse::still_busy(screen)
 }
 
 /// codex 的狀態列：`•|◦ {header} ({elapsed} • esc to interrupt)`，後面可能再接 ` · {訊息}`。0.171 workspace 開啟時

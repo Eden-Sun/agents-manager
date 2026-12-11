@@ -1,0 +1,21 @@
+
+  Muse Code 1.4.28
+
+❯ Run exactly this shell command and report output: echo probe > b.txt && cat b.txt
+
+◆ Running your command now.
+
+◇ Calling tools (14s · esc to interrupt)
+
+───────────────────────────────────────────────────────────────────────────────────────────────────────
+Would you like to run the following command?
+
+  $ echo probe > b.txt && cat b.txt
+  Stage 1/2
+  Current argv: ["echo","probe"]
+
+⟩ 1. Allow this stage once (y)
+  2. Abort the entire command (esc)
+Change approval defaults in /permissions
+───────────────────────────────────────────────────────────────────────────────────────────────────────
+  muse-ember-1.1 · low · /t/c/s/1/scratchpad/ws · Launch overrides · ctx 4% · 5h 7% · week 2%
