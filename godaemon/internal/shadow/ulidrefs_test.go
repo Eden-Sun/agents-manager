@@ -168,9 +168,7 @@ func TestLifecyclePresetSlacksTimestampsInsideQuotaJSON(t *testing.T) {
 		_, initDB := testdb.Fresh(t, refsInit)
 		_, expDB := testdb.Fresh(t, refsInit+exp)
 		_, actDB := testdb.Fresh(t, refsInit+act)
-		rep, err := shadow.DiffDB(context.Background(), initDB, expDB, actDB, shadow.DiffOptions{
-			TimestampSlackMS: o.TimestampSlackMS, WriteTimestampWhitelist: o.WriteTimestampWhitelist, DerivedTimestamps: o.DerivedTimestamps,
-		})
+		rep, err := shadow.DiffDB(context.Background(), initDB, expDB, actDB, o.ComparisonOptions())
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -185,6 +183,12 @@ func TestLifecyclePresetSlacksTimestampsInsideQuotaJSON(t *testing.T) {
 	}
 	if n := diff(exp, row("2026-12-10T16:02:42.611Z", "2026-12-10T22:02:42.611Z")); n != 1 {
 		t.Fatalf("a different reset time inside quota_json must still differ, got %d", n)
+	}
+	if n := diff(row("2026-12-10T16:02:42.613Z", "2026-12-17T16:02:42.613Z"), row("2026-12-10T16:02:42.611Z", "2026-12-17T16:02:42.611Z")); n != 0 {
+		t.Fatalf("the at+7d fallback until inside quota_json takes the slack, got %d", n)
+	}
+	if n := diff(row("2026-12-10T16:02:42.613Z", "2026-12-10T21:02:42.614Z"), row("2026-12-10T16:02:42.611Z", "2026-12-10T21:02:42.612Z")); n != 1 {
+		t.Fatalf("an until at at+5h+1ms on both sides is not a fallback, its drift must differ, got %d", n)
 	}
 }
 
@@ -261,7 +265,7 @@ func TestLimitUntilSlacksOnlyWhenDerivedFromTheHitTime(t *testing.T) {
 		return shadow.DiffWSEvents(
 			[]shadow.WSOutEntry{{EventKind: "bot_status", Data: exp}},
 			[]shadow.CapturedWSEvent{{EventKind: "bot_status", Data: act}},
-			shadow.DiffOptions{TimestampSlackMS: o.TimestampSlackMS, WriteTimestampWhitelist: []string{"ws.bot_status.limit_hit.at"}, DerivedTimestamps: o.DerivedTimestamps},
+			o.ComparisonOptions(),
 		).Diff
 	}
 	if n := diff(ev("2026-12-10T16:02:42.613Z", "2026-12-10T21:02:42.613Z"), ev("2026-12-10T16:02:42.611Z", "2026-12-10T21:02:42.611Z")); n != 0 {
@@ -272,5 +276,11 @@ func TestLimitUntilSlacksOnlyWhenDerivedFromTheHitTime(t *testing.T) {
 	}
 	if n := diff(ev("2026-12-10T16:02:42.613Z", "2026-12-10T19:00:00.000Z"), ev("2026-12-10T16:02:42.611Z", "2026-12-10T19:00:00.300Z")); n == 0 {
 		t.Fatal("an upstream resets_at until is not a write time, a 300ms drift must differ")
+	}
+	if n := diff(ev("2026-12-10T16:02:42.613Z", "2026-12-10T21:02:42.614Z"), ev("2026-12-10T16:02:42.611Z", "2026-12-10T21:02:42.612Z")); n == 0 {
+		t.Fatal("an until at at+5h+1ms on both sides is not a fallback, its drift must differ")
+	}
+	if n := diff(ev("2026-12-10T16:02:42.613Z", "2026-12-17T16:02:42.614Z"), ev("2026-12-10T16:02:42.611Z", "2026-12-17T16:02:42.612Z")); n == 0 {
+		t.Fatal("an until at at+7d+1ms on both sides is not a fallback, its drift must differ")
 	}
 }
