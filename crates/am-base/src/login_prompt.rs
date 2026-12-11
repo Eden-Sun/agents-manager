@@ -106,6 +106,7 @@ pub fn is_auth_failure_line(kind: &str, text: &str) -> bool {
     match kind {
         "claude" => is_not_logged_in_line(text),
         "codex" => is_codex_auth_failure_line(text),
+        "muse" => crate::muse_identity::is_auth_failure_line(text),
         _ => false,
     }
 }

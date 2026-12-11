@@ -109,6 +109,11 @@ pub fn valid_device_code(code: &str) -> bool {
     (4..=24).contains(&code.len()) && code.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
 }
 
+/// 裝置碼流程的 kind：到登入網站輸入（或確認）畫面上的碼，不貼回終端。
+pub fn is_device_flow(kind: &str) -> bool {
+    matches!(kind, "codex" | "muse")
+}
+
 pub fn parse_device_screen(text: &str) -> LoginScreen {
     let lines: Vec<&str> = text.lines().map(|l| l.trim_end_matches('\r').trim()).collect();
     let mut out = LoginScreen::default();

@@ -395,10 +395,33 @@ AM_ALIAS cc2='CLAUDE_CONFIG_DIR=$HOME/.claude-cc2 claude --dangerously-skip-perm
         assert_eq!(m["cx"].reason.as_deref(), Some("auth status 指令失敗（exit code 127）"));
     }
 
+    /// muse（#2561）：登入／登出走 `muse login`／`muse logout`（device code，不開瀏覽器），帳號目錄是身分的 `XDG_CONFIG_HOME`；
+    /// 探測問 `muse usage --json`，stderr 併進來（未登入那句印在 stderr），而且不能觸發 launcher 的背景更新。
+    #[test]
+    fn muse_login_logout_and_probe_run_under_the_identity_dir_without_auto_update() {
+        let env: BTreeMap<String, String> = [("XDG_CONFIG_HOME".to_string(), "/h/.muse-m1".to_string())].into();
+        assert_eq!(identity_login_command("muse", &env).as_deref(), Some("env XDG_CONFIG_HOME='/h/.muse-m1' MUSE_NO_AUTO_UPDATE=1 muse login"));
+        assert_eq!(identity_logout_command("muse", &env).as_deref(), Some("env XDG_CONFIG_HOME='/h/.muse-m1' MUSE_NO_AUTO_UPDATE=1 muse logout"));
+        assert_eq!(identity_login_command("muse", &BTreeMap::new()).as_deref(), Some("MUSE_NO_AUTO_UPDATE=1 muse login"));
+        assert_eq!(login_probe_args("muse", "mac_builder"), Some(&["usage", "--json"][..]));
+        assert_eq!(login_probe_stderr("muse"), "2>&1");
+        let sh = identity_probe_sh(&[probe("m1", "muse", &[("XDG_CONFIG_HOME", "/h/.muse-m1")])]);
+        assert!(sh.contains("XDG_CONFIG_HOME='/h/.muse-m1'; export XDG_CONFIG_HOME;"), "{sh}");
+        assert!(sh.contains("MUSE_NO_AUTO_UPDATE=1 '") && sh.contains("'usage' '--json' 2>&1 </dev/null"), "{sh}");
+        assert_eq!(read_login_answer("muse", "muse usage: not logged in: run `muse login` first").0, Some(false));
+        assert_eq!(read_login_answer("muse", r#"{"allowance":{"tier":"Muse Code Everyday Usage"},"schemaVersion":1}"#).0, Some(true));
+        assert_eq!(read_login_answer("muse", "connection reset").0, None);
+        assert!(PROBE_SH.contains("for k in claude codex grok agy muse; do") && PROBE_SH.contains("AM_LOGIN muse 1"), "工具探測要含 muse");
+        assert!(PROBE_SH.contains("MUSE_NO_AUTO_UPDATE=1 \"$p\" --version"), "讀版本不能觸發背景更新");
+        assert!(crate::login_prompt::is_auth_failure_line("muse", "not logged in: run `muse login` first"));
+        assert!(!crate::login_prompt::is_auth_failure_line("claude", "not logged in: run `muse login` first"));
+        assert!(crate::login_assist::is_device_flow("muse") && !crate::login_assist::is_device_flow("claude"));
+    }
+
     /// claude 例外（見 [`claude_is_not_asked_over_ssh`]）；其餘每種 CLI 都要有一條 ssh 問法。
     #[test]
     fn every_other_kind_has_a_login_question() {
-        for k in crate::config::KINDS.iter().filter(|k| !matches!(**k, "claude" | "agy" | "muse")) {
+        for k in crate::config::KINDS.iter().filter(|k| !matches!(**k, "claude" | "agy")) {
             assert!(login_status_args(k).is_some(), "{k} has no login status command");
         }
         assert!(login_status_args("nope").is_none());

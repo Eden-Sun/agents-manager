@@ -553,6 +553,71 @@ mod pane_env_tests {
         assert_eq!(e["FOO"], json!("kept"));
         assert_eq!(pane_env(&env.app, &bot, "box", "run-1", "proj-alfa", None).await.unwrap()["AM_OUTBOX"], remote_want, "遠端也不留自訂的假路徑");
     }
+    /// muse（#2561）：pane 不帶 claude／codex 的帳號目錄（bot 自己的 env 寫了也拿掉），關掉 launcher 自動更新；`AM_*` 與其他 env 照常。
+    /// 別的 kind 不受影響。
+    #[tokio::test]
+    async fn a_muse_pane_is_isolated_and_follows_its_identity_dir() {
+        let env = tt::env().await;
+        let bot = tt::claude_bot(&env.app, &env.project_id, "muse-env").await;
+        let set = |kind: &'static str| {
+            let (app, id) = (env.app.clone(), bot.id.clone());
+            async move {
+                sqlx::query("UPDATE bots SET env_json = ? WHERE id = ?")
+                    .bind(r#"{"CLAUDE_CONFIG_DIR":"/h/.claude-cc1","CODEX_HOME":"/h/.codex-co1","XDG_CONFIG_HOME":"/h/.muse-m1","FOO":"kept"}"#)
+                    .bind(&id)
+                    .execute(app.db())
+                    .await
+                    .unwrap();
+                let mut bot = db::bot(app.db(), &id).await.unwrap().unwrap();
+                bot.kind = kind.into();
+                bot
+            }
+        };
+        let muse = set("muse").await;
+        let e = pane_env(&env.app, &muse, LOCAL_HOST, "run-1", "proj-muse", None).await.unwrap();
+        assert!(e.get("CLAUDE_CONFIG_DIR").is_none() && e.get("CODEX_HOME").is_none(), "{e}");
+        assert_eq!(e["MUSE_NO_AUTO_UPDATE"], json!("1"));
+        assert_eq!((&e["XDG_CONFIG_HOME"], &e["FOO"], &e["AM_KIND"]), (&json!("/h/.muse-m1"), &json!("kept"), &json!("muse")));
+        assert_eq!(e["AM_BOT_ID"], json!(muse.id));
+        let project = db::project(env.app.db(), &env.project_id).await.unwrap().unwrap();
+        let args = crate::lifecycle::setup::injected_args(&env.app, &muse, &project, &e).await.unwrap();
+        assert_eq!(args.iter().filter(|a| *a == "--contributor-mode").count(), 1, "contributor mode 只帶一次：{args:?}");
+        assert!(args.windows(2).any(|w| w == ["--contributor-mode", "on"]), "{args:?}");
+        assert_eq!(args[0], "-c", "{args:?}");
+        for key in ["context.foreign_personal_rules=false", "context.foreign_personal_skills=false"] {
+            assert!(args.contains(&key.to_string()), "{args:?}");
+        }
+
+        let dir = env.dir.join("muse-m1");
+        let dir_s = dir.to_string_lossy().into_owned();
+        env.app
+            .cfg
+            .update(|cfg| {
+                cfg.identities = vec![crate::config::IdentityCfg {
+                    name: "m1".into(),
+                    kind: "muse".into(),
+                    host: None,
+                    env: [("XDG_CONFIG_HOME".to_string(), dir_s.clone())].into(),
+                    args: vec![],
+                }];
+                Ok(())
+            })
+            .await
+            .unwrap();
+        sqlx::query("UPDATE bots SET identity = 'm1', env_json = '{}' WHERE id = ?").bind(&muse.id).execute(env.app.db()).await.unwrap();
+        let mut with_identity = db::bot(env.app.db(), &muse.id).await.unwrap().unwrap();
+        with_identity.kind = "muse".into();
+        let e = pane_env(&env.app, &with_identity, LOCAL_HOST, "run-1", "proj-muse", None).await.unwrap();
+        assert_eq!(e["XDG_CONFIG_HOME"], json!(dir_s), "身分＝XDG_CONFIG_HOME");
+        assert!(e["AM_IDENTITIES"].as_str().unwrap().contains(&format!("muse/m1:XDG_CONFIG_HOME={dir_s}")), "{e}");
+        assert!(dir.join("muse").is_dir(), "啟動時補好身分的影子目錄");
+        assert!(!dir.join("muse/auth.json").exists(), "不複製任何憑證");
+
+        let claude = set("claude").await;
+        let e = pane_env(&env.app, &claude, LOCAL_HOST, "run-1", "proj-muse", None).await.unwrap();
+        assert_eq!(e["CLAUDE_CONFIG_DIR"], json!("/h/.claude-cc1"));
+        assert!(e.get("MUSE_NO_AUTO_UPDATE").is_none(), "{e}");
+    }
     #[tokio::test]
     async fn bot_api_token_is_reserved_and_independent_of_hook_installation() {
         let env = tt::env().await;

@@ -199,8 +199,9 @@ pub fn pick_sections(all: &[Section], from: Option<&str>, to: &str) -> Vec<Secti
 /// **磁碟上**的版本；跑著的 process 可能還是舊的，`update_watch` 靠這個差判斷有更新。
 pub async fn installed_version(app: &impl crate::hosts::HostsAccess, host: &str, kind: &str) -> Result<String> {
     let script = format!(
-        "{}; printf 'AM_VER=%s\\n' \"$([ -n \"$p\" ] && \"$p\" --version 2>/dev/null </dev/null | head -1 | tr -d '\\r')\"",
-        crate::tools::login_abs_sh(kind).trim_end()
+        "{}; printf 'AM_VER=%s\\n' \"$([ -n \"$p\" ] && {} \"$p\" --version 2>/dev/null </dev/null | head -1 | tr -d '\\r')\"",
+        crate::tools::login_abs_sh(kind).trim_end(),
+        crate::muse_identity::VERSION_ENV_PREFIX
     );
     let out = if host == LOCAL_HOST {
         crate::hosts::sh_local_stdout(&script, VERSION_TIMEOUT, &format!("`{kind} --version`")).await?

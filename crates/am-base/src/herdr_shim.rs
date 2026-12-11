@@ -395,6 +395,22 @@ am_real_home() {
     printf '%s' "$_h"
 }
 
+am_xdg_shadow() {
+    [ -n "$1" ] && [ -n "$2" ] && [ "$1" != "$2" ] || return 0
+    ( umask 077; mkdir -p "$1/$3" ) || return 1
+    [ -d "$2" ] || return 0
+    _sd=$(cd "$1" 2>/dev/null && pwd -P) || return 1
+    [ "$_sd" != "$(cd "$2" 2>/dev/null && pwd -P)" ] || return 0
+    for _sp in "$2"/.[!.]* "$2"/..?* "$2"/*; do
+        [ -e "$_sp" ] || [ -L "$_sp" ] || continue
+        _sn=${_sp##*/}
+        [ "$_sn" != "$3" ] || continue
+        if [ -d "$_sp" ] && [ "$(cd "$_sp" 2>/dev/null && pwd -P)" = "$_sd" ]; then continue; fi
+        [ -e "$1/$_sn" ] || [ -L "$1/$_sn" ] || ln -s "$_sp" "$1/$_sn" || return 1
+    done
+    return 0
+}
+
 am_identity_find() {
     _want="$1/$2"
     _rest=${AM_IDENTITIES:-}
@@ -722,6 +738,7 @@ am_agent_start() {
             codex) _idacct=CODEX_HOME ;;
             grok) _idacct=GROK_HOME ;;
             agy) _idacct=HOME ;;
+            muse) _idacct=XDG_CONFIG_HOME ;;
         esac
         if am_is_builtin_default "$_ik" "$_idn"; then
             _h=$(am_real_home) || {
@@ -746,6 +763,19 @@ am_agent_start() {
         set -- "$@" --model gemini-3.8-flash-low
         _has_model=1
         printf 'agents-manager: agy 子 agent 沒指定模型，用最低強度 `gemini-3.8-flash-low`\n' >&2
+    fi
+    if [ "${_kind:-${AM_KIND:-}}" = "muse" ]; then
+        [ "$_stop" = 1 ] || set -- "$@" --
+        _stop=1
+        case " $* " in
+            *" --disable-sandbox "*) ;;
+            *) set -- "$@" --disable-sandbox ;;
+        esac
+        case " $* " in
+            *" --contributor-mode"*) ;;
+            *) set -- "$@" --contributor-mode on ;;
+        esac
+        set -- "$@" -c context.foreign_personal_rules=false -c context.foreign_personal_skills=false
     fi
     # 沒指定模型的子 agent 會跑 CLI 的預設（claude 現在是 fable），跟母 bot 明明選的 opus 對不上，
     # 側欄就多出一顆「claude-fable-5-1」看不懂的。母 bot 的模型／強度在 AM_MODEL / AM_EFFORT，
@@ -969,6 +999,7 @@ am_reexport_env_before_start() {
     # $4 是這次開的子 agent 全名（herdr 登錄的那個名字，am_child_name 算出來的）：有的話 `$AM_AGENT_NAME`
     # 換成它，不再是母 bot 的名字（#1952）。沒有（不是 `agent start` 帶名字的呼叫）就照母 pane 的值。
     _child_name=$4
+    _ckind=${5:-}
     [ -n "$_pane" ] || return 0
     _body=""
     _line=""
@@ -981,6 +1012,7 @@ export AM_CHILD_TOKEN='${_AM_CHILD_TOKEN}'
     for _k in $AM_RESERVED_ENV_KEYS AM_INSTANCE AM_DATA_DIR; do
         case "$_k" in AM_CHILD_SPAWN_ID|AM_CHILD_TOKEN) [ -z "${_AM_CHILD_SPAWN_ID:-}" ] || continue ;; esac
         [ -z "$_acct_key" ] || [ "$_k" != "$_acct_key" ] || continue
+        case "$_ckind:$_k" in muse:CLAUDE_CONFIG_DIR | muse:CODEX_HOME) continue ;; esac
         eval "_v=\${$_k:-}"
         [ "$_k" != AM_AGENT_NAME ] || [ -z "$_child_name" ] || _v=$_child_name
         [ -n "$_v" ] || continue
@@ -1002,6 +1034,43 @@ export AM_CHILD_TOKEN='${_AM_CHILD_TOKEN}'
 "
             _line="${_line}unset $_acct_key; "
         fi
+    fi
+    if [ "$_ckind" = muse ]; then
+        _mh=""
+        if [ -n "$_acct_key" ]; then
+            _mh=$(am_real_home) || _mh=""
+            _mc=$(am_kv_get "$_acct_kv" XDG_CONFIG_HOME)
+            _md=$(am_kv_get "$_acct_kv" XDG_DATA_HOME)
+            if [ -n "$_mh" ]; then
+                [ -z "$_mc" ] || am_xdg_shadow "$_mc" "$_mh/.config" muse || printf 'agents-manager: 補不齊 muse 身分目錄 %s 的連結，子行程可能讀不到 git／gh 的設定\n' "$_mc" >&2
+                [ -z "$_md" ] || am_xdg_shadow "$_md" "$_mh/.local/share" muse || printf 'agents-manager: 補不齊 muse 身分目錄 %s 的連結\n' "$_md" >&2
+            fi
+        elif [ "${AM_KIND:-}" = muse ]; then
+            _mc=${XDG_CONFIG_HOME:-}
+            _md=${XDG_DATA_HOME:-}
+            if [ -n "$_mc" ]; then
+                _esc=$(printf '%s' "$_mc" | sed "s/'/'\\\\''/g")
+                _body="${_body}export XDG_CONFIG_HOME='$_esc'
+"
+                _line="${_line}export XDG_CONFIG_HOME='$_esc'; "
+            fi
+        else
+            _md=""
+        fi
+        if [ -n "$_md" ]; then
+            _esc=$(printf '%s' "$_md" | sed "s/'/'\\\\''/g")
+            _body="${_body}export XDG_DATA_HOME='$_esc'
+"
+            _line="${_line}export XDG_DATA_HOME='$_esc'; "
+        elif [ -n "$_acct_key" ]; then
+            _body="${_body}unset XDG_DATA_HOME
+"
+            _line="${_line}unset XDG_DATA_HOME; "
+        fi
+        _body="${_body}unset CLAUDE_CONFIG_DIR CODEX_HOME
+export MUSE_NO_AUTO_UPDATE=1
+"
+        _line="${_line}unset CLAUDE_CONFIG_DIR CODEX_HOME; export MUSE_NO_AUTO_UPDATE=1; "
     fi
     _v=$(am_child_of_value)
     if [ -n "$_v" ]; then

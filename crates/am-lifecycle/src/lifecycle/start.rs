@@ -2085,6 +2085,11 @@ async fn start_pane_and_launch_body(app: &impl StartContext, bot: &db::Bot, proj
             tracing::warn!(bot = %bot.name, pane = %pane_id, error = %e, "could not prepend the herdr shim to the pane PATH");
         }
     }
+    if bot.kind == crate::muse_identity::KIND && cfg!(unix) {
+        if let Err(e) = client.pane_send_text(&pane_id, &crate::muse_identity::pane_unset_line()).await {
+            tracing::warn!(bot = %bot.name, pane = %pane_id, error = %e, "could not unset foreign CLI account dirs before starting muse");
+        }
+    }
     let mut started = false;
     #[cfg(feature = "test-hooks")]
     let mut first_agent_start = true;

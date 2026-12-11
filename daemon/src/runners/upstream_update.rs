@@ -96,7 +96,7 @@ async fn detect_version(app: &Arc<App>, host: &str, kind: &str) -> Option<String
 
 async fn auto_install_one(app: &Arc<App>, host: &str, kind: &str, target: &str) {
     match kind {
-        "claude" | "codex" => {
+        "claude" | "codex" | "muse" => {
             let res = crate::cli_update::start(
                 app,
                 &axum::http::HeaderMap::new(),
@@ -206,6 +206,7 @@ pub async fn fetch_latest(kind: &str) -> Result<String> {
         "codex" => changelog::feed_url("codex").expect("codex Releases source").0,
         "herdr" => HERDR_RELEASES_API,
         "grok" => GROK_STABLE_URL,
+        "muse" => crate::muse_identity::CHANNEL_URL,
         _ => return Err(anyhow!("{kind} 沒有上游版本來源")),
     };
     let client = reqwest::Client::builder().user_agent("agents-manager")
@@ -217,6 +218,7 @@ pub async fn fetch_latest(kind: &str) -> Result<String> {
     match kind {
         "claude" => npm_latest(&raw),
         "grok" => grok_latest(&raw),
+        "muse" => crate::muse_identity::latest(&raw),
         _ => herdr_latest(&raw),
     }
 }
@@ -405,7 +407,7 @@ pub struct PreloginResult {
     pub reason: String,
 }
 
-const PRELOGIN_KINDS: [&str; 4] = ["claude", "codex", "grok", "agy"];
+const PRELOGIN_KINDS: [&str; 5] = ["claude", "codex", "grok", "agy", "muse"];
 const PRELOGIN_TIMEOUT: Duration = Duration::from_secs(300);
 const CLI_POLL: Duration = Duration::from_secs(2);
 
@@ -534,7 +536,7 @@ async fn install_for_login(app: &Arc<App>, host: &str, kind: &str, target: &str)
 
 async fn install_once(app: &Arc<App>, host: &str, kind: &str, target: &str) -> Result<Option<String>, LoginInstallError> {
     match kind {
-        "claude" | "codex" => {
+        "claude" | "codex" | "muse" => {
             let v = crate::cli_update::start(app, &axum::http::HeaderMap::new(), host, Some(kind), Some(target), Arc::new(crate::cli_update::Real))
                 .await
                 .map_err(|e| match e {

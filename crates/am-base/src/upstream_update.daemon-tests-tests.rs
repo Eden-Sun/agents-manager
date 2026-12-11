@@ -171,7 +171,7 @@
 
     impl Fake {
         fn new(claude: Result<&str, &str>, codex: Result<&str, &str>, claude_disk: &str, codex_disk: &str) -> Self {
-            let up = [("claude", claude), ("codex", codex), ("herdr", Ok("0.9.3")), ("grok", Ok("1.0.46")), ("agy", Ok("1.4.5"))]
+            let up = [("claude", claude), ("codex", codex), ("herdr", Ok("0.9.3")), ("grok", Ok("1.0.46")), ("agy", Ok("1.4.5")), ("muse", Ok("1.4.28"))]
                 .into_iter()
                 .map(|(k, r)| (k.to_string(), r.map(str::to_string).map_err(str::to_string)))
                 .collect();
@@ -181,6 +181,7 @@
                 ("herdr".to_string(), "herdr 0.9.3".to_string()),
                 ("grok".to_string(), "grok 1.0.46 (2765805b9442)".to_string()),
                 ("agy".to_string(), "1.4.5".to_string()),
+                ("muse".to_string(), "Muse Code 1.4.28 (1.4.28-R10562.1)".to_string()),
             ]
             .into_iter()
             .collect();
@@ -242,7 +243,7 @@
         let c = of(&evs, "claude").unwrap();
         assert_eq!(c["has_update"], false);
         assert!(c["notify"].is_null());
-        assert_eq!(w2.snapshot().await.len(), 5);
+        assert_eq!(w2.snapshot().await.len(), 6);
     }
 
     #[test]
@@ -382,9 +383,9 @@
         let last = e.dir.join(LAST_FILE);
         let src = Fake::new(Ok("2.1.283"), Err("GitHub HTTP 403 rate limit"), "2.1.283", "codex-cli 0.157.0");
         tick(&e.app, &w, &src, &last, &[]).await;
-        assert_eq!(*src.calls.lock().unwrap(), 5, "claude、codex、herdr、grok、agy 各問一次");
+        assert_eq!(*src.calls.lock().unwrap(), 6, "claude、codex、herdr、grok、agy、muse 各問一次");
         tick(&e.app, &w, &src, &last, &[]).await;
-        assert_eq!(*src.calls.lock().unwrap(), 6, "claude、herdr、grok、agy 用快取，只有失敗的 codex 重問");
+        assert_eq!(*src.calls.lock().unwrap(), 7, "claude、herdr、grok、agy、muse 用快取，只有失敗的 codex 重問");
     }
 
     /// 抓不到要講：從正常變成抓不到推一次 `error`，一直抓不到不刷屏，恢復後沒事。

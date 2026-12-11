@@ -105,7 +105,7 @@ pub use am_base::{
     memproc,
     memstat,
     models,
-    muse,
+    muse, muse_identity,
     outbox,
     outbox_remote,
     pane_identity,

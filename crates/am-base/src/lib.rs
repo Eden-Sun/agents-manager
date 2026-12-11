@@ -81,6 +81,7 @@ pub mod memproc;
 pub mod memstat;
 pub mod models;
 pub mod muse;
+pub mod muse_identity;
 pub mod outbox;
 pub mod outbox_delete;
 pub mod outbox_remote;

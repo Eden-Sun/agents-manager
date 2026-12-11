@@ -104,6 +104,7 @@ async fn read_screen(app: &Arc<App>, host: &str, pane_id: &str, kind: &str) -> L
     Ok(match kind {
         "codex" => parse_device_screen(text),
         "agy" => parse_agy_screen(text),
+        "muse" => crate::muse_identity::parse_login_screen(text),
         _ => parse_screen(text),
     })
 }
@@ -177,7 +178,7 @@ async fn target(app: &Arc<App>, host: &str, pane_id: &str) -> LcResult<Target> {
 pub async fn status(app: &Arc<App>, host: &str, pane_id: &str) -> LcResult<Value> {
     let t = target(app, host, pane_id).await?;
     let screen = read_screen(app, host, pane_id, &t.kind).await?;
-    let device = t.kind == "codex";
+    let device = crate::login_assist::is_device_flow(&t.kind);
     Ok(json!({
         "host": host,
         "pane_id": pane_id,
@@ -229,7 +230,7 @@ pub async fn submit_code(app: &Arc<App>, host: &str, pane_id: &str, code: &str) 
         return Err(LcError::Bad("code 只能有英數字與 _ . ~ # : / + = % -，最長 1024 字".into()));
     }
     let t = target(app, host, pane_id).await?;
-    if t.kind == "codex" {
+    if crate::login_assist::is_device_flow(&t.kind) {
         return Err(LcError::conflict(
             "login_code_not_used",
             json!({"sent": false, "message": "這個身份用裝置碼登入：到登入網站輸入畫面上的碼就好，不需要貼回終端"}),

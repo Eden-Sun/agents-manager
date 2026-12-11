@@ -226,6 +226,7 @@ fn install_lock(kind: &str) -> Option<&'static str> {
     match kind {
         "codex" => Some(CODEX_INSTALL_LOCK),
         "claude" => Some(CLAUDE_INSTALL_LOCK),
+        "muse" => Some(crate::muse_identity::INSTALL_LOCK),
         _ => None,
     }
 }
@@ -239,12 +240,17 @@ fn install_command(kind: &str, target: &str) -> Option<String> {
     match kind {
         "codex" => Some(CODEX_INSTALL.to_string()),
         "claude" => claude_install_command(target),
+        "muse" => Some(crate::muse_identity::INSTALL_COMMAND.to_string()),
         _ => None,
     }
 }
 
 fn supported_kind(kind: &str) -> bool {
-    matches!(kind, "codex" | "claude")
+    matches!(kind, "codex" | "claude" | "muse")
+}
+
+fn install_timeout(kind: &str) -> Duration {
+    if kind == "muse" { crate::muse_identity::INSTALL_TIMEOUT } else { INSTALL_TIMEOUT }
 }
 
 fn verify_durable_kind(
@@ -323,9 +329,9 @@ impl Runner for Real {
             })?;
             let script = locked_script(lock, &command);
             if host == crate::config::LOCAL_HOST {
-                local_sh(&script, INSTALL_TIMEOUT).await.map_err(classify_install_error)
+                local_sh(&script, install_timeout(kind)).await.map_err(classify_install_error)
             } else {
-                fence.conn().ssh_exec_path_timeout(&script, INSTALL_TIMEOUT).await.map_err(|e| {
+                fence.conn().ssh_exec_path_timeout(&script, install_timeout(kind)).await.map_err(|e| {
                     classify_install_error(format!("在 {host} 安裝失敗（逾時的話那台的安裝可能還在跑）：{}", tail(&format!("{e:#}"))))
                 })
             }
@@ -581,9 +587,10 @@ pub async fn start_chained(
     let kind = match kind.map(str::trim) {
         Some("codex") => "codex",
         Some("claude") => "claude",
+        Some("muse") => "muse",
         other => {
             return Err(LcError::Bad(format!(
-                "kind 目前只收 claude 或 codex，收到 `{}`",
+                "kind 目前只收 claude、codex 或 muse，收到 `{}`",
         other.unwrap_or(""))))
         }
     };
@@ -596,6 +603,7 @@ pub async fn start_chained(
     };
     let current_target = match kind {
         "claude" => crate::upstream_update::latest_target_for_host(app, kind, host).await,
+        "muse" => crate::upstream_update::behind_target_for_host(app, kind, host).await,
         _ => match pending_target(app, host).await {
             Ok(Some(t)) => Some(t),
             Ok(None) => crate::upstream_update::behind_target_for_host(app, kind, host).await,
@@ -2675,6 +2683,39 @@ mod tests {
             .1;
         assert_eq!(result["restart_required"], true);
         assert!(result["restart"].is_null());
+    }
+
+    /// muse（#2561）：換版只由 AG Man 跑 `MUSE_SYNC_UPDATE=1 muse --version`（要蓋掉 bot 環境的 `MUSE_NO_AUTO_UPDATE=1`），
+    /// 目標取上游快照裡這台落後的那一版；裝好接著開那台 muse 的重啟批次。確認框的版本對不上快照就不裝。
+    #[tokio::test]
+    async fn muse_install_runs_the_sync_update_against_the_snapshot_target() {
+        assert_eq!(install_command("muse", "1.5.0").as_deref(), Some("MUSE_NO_AUTO_UPDATE=0 MUSE_SYNC_UPDATE=1 muse --version"));
+        assert_eq!(install_lock("muse"), Some("$HOME/.agents-manager-muse-install.lock"));
+        assert!(supported_kind("muse"));
+        assert!(install_timeout("muse") > install_timeout("codex"), "muse 一次下載約 450 MB");
+        let env = crate::testing::env().await;
+        let status = crate::upstream_update::build_status(
+            "muse",
+            &Ok("1.5.0".into()),
+            &[("local".into(), Ok("Muse Code 1.4.28 (1.4.28-R10562.1)".into()))], None,
+        );
+        assert!(status.has_update && status.hosts[0].installed_version.as_deref() == Some("1.4.28"), "{status:?}");
+        let text = crate::upstream_update::notice_text(&status);
+        assert!(text.contains("1.5.0") && text.contains("1.4.28") && text.contains("MUSE_SYNC_UPDATE=1"), "{text}");
+        crate::upstream_update::set_snapshot_for_test(&env.app.upstream_watch, status).await;
+
+        let stale = start(&env.app, &HeaderMap::new(), "local", Some("muse"), Some("1.4.99"), Fake::new(&[], Ok(""))).await;
+        assert!(matches!(stale, Err(LcError::Conflict(_))), "確認框的版本不是快照的目標就不裝");
+
+        let fake = Fake::new(&["Muse Code 1.4.28 (1.4.28-R10562.1)", "Muse Code 1.5.0 (1.5.0-R10700.1)"], Ok("Muse Code updated"));
+        let started = start(&env.app, &HeaderMap::new(), "local", Some("muse"), Some("1.5.0"), fake.clone()).await.expect("muse 安裝要被接受");
+        assert_eq!(started["kind"], "muse");
+        assert!(crate::testing::eventually!(running_list(&env.app).await.is_empty()), "安裝流程完成");
+        assert_eq!(fake.installs(), 1);
+        let result = row_status(&env.app, started["update_id"].as_str().unwrap()).await.1;
+        assert_eq!(result["ok"], true, "{result}");
+        assert_eq!((result["from"].as_str(), result["to"].as_str()), (Some("1.4.28"), Some("1.5.0")), "{result}");
+        assert_eq!(fake.restarts(), [("muse".to_string(), "local".to_string())], "裝好接著重啟那台閒置的 muse");
     }
 
     #[tokio::test]

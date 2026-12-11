@@ -43,7 +43,7 @@ pub const GROK_UPDATE_COMMAND: &str = "grok update";
 /// agy（issue #1908）：官方 manifest `<AGY_MANIFEST_BASE>/<platform>.json` 給 `{version, url, sha512}`，沒有 npm／GitHub releases。
 /// 升級走 `POST /api/hosts/{name}/agy/install`（manifest＋sha512＋`mv`，絕不跑 `install.sh`／`agy install`／`agy update`）。
 pub const AGY_MANIFEST_BASE: &str = "https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests";
-pub const KINDS: [&str; 5] = ["claude", "codex", "herdr", "grok", "agy"];
+pub const KINDS: [&str; 6] = ["claude", "codex", "herdr", "grok", "agy", "muse"];
 /// 巡邏間隔：重比磁碟版本（claude 自己下載完之後通知要消失）。
 pub const SWEEP: Duration = Duration::from_secs(600);
 /// 上游結果的有效期；抓失敗的不快取，下一輪（10 分鐘後）再試。
@@ -100,6 +100,7 @@ pub fn source_url(kind: &str) -> &'static str {
         "herdr" => HERDR_RELEASES_PAGE,
         "grok" => GROK_STABLE_URL,
         "agy" => AGY_MANIFEST_BASE,
+        "muse" => crate::muse_identity::CHANNEL_URL,
         _ => NPM_CLAUDE_PAGE,
     }
 }
@@ -286,6 +287,12 @@ pub fn notice_text(status: &UpstreamStatus) -> String {
             .collect();
         return format!("agy 上游有新版 {latest}（{}）：到設定頁「更新檢查」按更新（官方 manifest＋sha512 驗證，不跑 install.sh）；跑著的 agy bot 不會被打斷，重啟才會換版", behind.join("、"));
     }
+    if status.kind == "muse" {
+        let behind: Vec<String> = status.hosts.iter().filter(|h| h.behind && h.in_use)
+            .map(|h| format!("{} 磁碟上是 {}", h.host, h.installed_version.as_deref().unwrap_or("?")))
+            .collect();
+        return format!("muse 上游有新版 {latest}（{}）：由 AG Man 安裝（`{}`，下載約 450 MB）；跑著的 muse bot 不會自己換版，裝好後重啟才換", behind.join("、"), crate::muse_identity::INSTALL_COMMAND);
+    }
     if status.kind != "claude" {
         let behind: Vec<String> = status.hosts.iter().filter(|h| h.behind && h.in_use)
             .map(|h| format!("{} 磁碟上是 {}", h.host, h.installed_version.as_deref().unwrap_or("?")))
@@ -318,6 +325,7 @@ pub fn error_text(status: &UpstreamStatus) -> String {
         "claude" => "npm registry",
         "grok" => "x.ai 的 grok 發佈位置",
         "agy" => "agy 官方 manifest",
+        "muse" => "muse-stable channel",
         _ => "GitHub releases",
     };
     format!("查 {} 上游最新版失敗（{from}）：{}", status.kind, status.error.as_deref().unwrap_or("未知原因"))

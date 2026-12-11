@@ -31,7 +31,7 @@ Vite proxy 要把 `/api`、`/ws`（含 upgrade）、`/hook` 轉到 daemon。prox
 | A | `/hosts/{name}/shells`、`…/shells/{pane_id}/terminal`、`text`、`keys`、`…/{pane_id}` | 只有網頁 | User principal；Bot／service principal 403 `user_only`；text／keys／close 只認白名單 pane（daemon 自己開的、或 `panes` 表的 shell／service），跑 agent 的 pane 403、有 listen port 的唯讀（`shell::registered`） | shell metadata／畫面可能含使用者資料；寫入可操作主機 pane | 維持 |
 | A | `GET /hosts/{name}/gh`、`GET /hosts/{name}/baseline/{plan,backups}`、`POST /hosts/{name}/baseline/{apply,restore}`、`DELETE /hosts/{name}/shell-identities/{identity}` | 只有網頁 | User principal；Bot／service principal 403 `user_only` | 操作 daemon 使用者的遠端 SSH、GitHub 或主機 shell 身份 | 維持 User-only |
 | A | `POST /hosts/{name}/gh/{login,cancel}`、`POST /hosts/{name}/identities/{identity}/{login,logout}`、`POST /hosts/{name}/tools/{refresh,install}`、`POST /hosts/{name}/reconnect`、`POST /hosts/{name}/agy/{logout,install}`、`POST /hosts/{name}/kinds/{kind}/logout` | 網頁、AGM 角色 | User principal 或已登記 AGM 角色；一般 Bot → 403 `user_only` | 操作遠端主機的連線、工具偵測／安裝或 CLI 登入態 | 維持 UserOrAgm |
-| A | `POST /hosts/{name}/cli-update` | 只有網頁（確認框之後） | UI token；帶 `X-AM-Bot-Id` 或 `X-AM-Bot-Token` 一律 403 `ui_only`；指令寫死、同一台 409 | 安裝該主機共用的 Claude 或 Codex CLI；Codex 安裝後 scoped restart，Claude 留待使用者另按「重啟套用」 | 維持（網頁已有確認框） |
+| A | `POST /hosts/{name}/cli-update` | 只有網頁（確認框之後） | UI token；帶 `X-AM-Bot-Id` 或 `X-AM-Bot-Token` 一律 403 `ui_only`；指令寫死、同一台 409 | 安裝該主機共用的 Claude、Codex 或 Muse CLI；Codex／Muse 安裝後 scoped restart，Claude 留待使用者另按「重啟套用」 | 維持（網頁已有確認框） |
 | A | `POST /hosts/{name}/herdr-update` | 只有網頁（確認框之後） | UI token；帶 Bot headers 一律 403 `ui_only`；只收 local、同時只跑一個 | 換 herdr binary、重啟這顆 daemon 的 herdr server（所有 bot 中斷約 1 分鐘，子 agent 結束） | 維持（網頁已有確認框） |
 | A | `POST /hosts/{name}/herdr-integration` | 只有網頁（設定頁「更新檢查」確認框之後） | UI token；帶 Bot headers 一律 403 `ui_only`；`name` 只收 claude／codex／antigravity-cli／grok、沒裝的（grok／antigravity-cli 且已登入除外）與已最新的 409、同一台同時只跑一個 | 在該主機跑 `herdr integration install <name>`，改那台的 agent hook 設定（`~/.claude`、`~/.codex` 等） | 維持 User-only |
 | A | `POST /bots/{id}/prompt`、`/text`、`/keys` | 網頁、`scripts/remote-loop-test.sh`、`scripts/hook-timing-test.sh`；Bot pane 內的 `agm`／shim | 網頁與測試腳本用 User `X-AM-Token`；Bot 用成對 Bot headers；`relay_from` 不能覆蓋已驗身份；寫給 AGM 的排進 inbox | 驅動任一顆 agent | 網頁維持 User；Bot principal 按 caller 身份驗證 |
@@ -419,7 +419,7 @@ A 組與 `git/push` 標「待裁示」的原因：這幾支唯一的呼叫端是
 | POST | `/api/hosts/{name}/reconnect` | User-only；一般 Bot → 403 `user_only`；已登記 AGM 角色略過共用 fence，仍受既有路由／資源權限限制 |
 | POST | `/api/hosts/{name}/shells` | User-only；Bot 與 AGM role 均 → 403 `user_only`；Service 依明列 path scope（本路徑未授權） |
 | POST | `/api/hosts/{name}/shells/{pane_id}/keys` | User-only；Bot 與 AGM role 均 → 403 `user_only`；Service 依明列 path scope（本路徑未授權） |
-| GET | `/api/hosts/{name}/shells/{pane_id}/login` | User-only；Bot 與 AGM role 均 → 403 `user_only`；Service 依明列 path scope（本路徑未授權）。只服務 daemon 為 claude／codex／agy 身份登入開的 pane（見 §「手機版登入協助」），其餘 404 |
+| GET | `/api/hosts/{name}/shells/{pane_id}/login` | User-only；Bot 與 AGM role 均 → 403 `user_only`；Service 依明列 path scope（本路徑未授權）。只服務 daemon 為 claude／codex／agy／muse 身份登入開的 pane（muse 與 codex 同為 `flow:"device"`）（見 §「手機版登入協助」），其餘 404 |
 | POST | `/api/hosts/{name}/shells/{pane_id}/login/code` | User-only；Bot 與 AGM role 均 → 403 `user_only`；Service 依明列 path scope（本路徑未授權） |
 | POST | `/api/hosts/{name}/shells/{pane_id}/text` | User-only；Bot 與 AGM role 均 → 403 `user_only`；Service 依明列 path scope（本路徑未授權） |
 | POST | `/api/hosts/{name}/tools/install` | User-only；一般 Bot → 403 `user_only`；已登記 AGM 角色略過共用 fence，仍受既有路由／資源權限限制 |
@@ -1940,7 +1940,7 @@ Project 可在另一台機器，daemon 透過 SSH 轉發連遠端 herdr。`host`
 | HEAD | `/api/hosts/{name}/shells/{pane_id}/stream?source=visible&format=ansi&token=…` | WebSocket 推送畫面，見下方「畫面推送」。認證同 `/ws`：Origin 必須本機、只收 UI token（query `token`）；帶 bot／service／child 憑證 401 |
 | POST | `/api/hosts/{name}/shells/{pane_id}/text` | User-only；Bot 與 AGM role 均 → 403 `user_only`；Service 依明列 path scope（本路徑未授權） |
 | POST | `/api/hosts/{name}/shells/{pane_id}/keys` | User-only；Bot 與 AGM role 均 → 403 `user_only`；Service 依明列 path scope（本路徑未授權） |
-| GET | `/api/hosts/{name}/shells/{pane_id}/login` | User-only；Bot 與 AGM role 均 → 403 `user_only`；Service 依明列 path scope（本路徑未授權）。只服務 daemon 為 claude／codex／agy 身份登入開的 pane（見 §「手機版登入協助」），其餘 404 |
+| GET | `/api/hosts/{name}/shells/{pane_id}/login` | User-only；Bot 與 AGM role 均 → 403 `user_only`；Service 依明列 path scope（本路徑未授權）。只服務 daemon 為 claude／codex／agy／muse 身份登入開的 pane（muse 與 codex 同為 `flow:"device"`）（見 §「手機版登入協助」），其餘 404 |
 | POST | `/api/hosts/{name}/shells/{pane_id}/login/code` | User-only；Bot 與 AGM role 均 → 403 `user_only`；Service 依明列 path scope（本路徑未授權） |
 | DELETE | `/api/hosts/{name}/shells/{pane_id}[?confirm=true]` | `pane.close`（分頁空了一起收）。記憶體清單裡的直接關；清單沒有就照 `panes` 表關，規則同 `POST /api/panes/{id}/close`：`confirm` 沒帶＝false，服務 pane 或讀不到事實時回 `409 {"reason":"service_pane","pane":{…含 kind／listen_ports／read_only},"unverified":bool}`，agent／active run 403；兩邊都沒有 404 |
 
@@ -2704,13 +2704,13 @@ issue #719 階段 3a／3b，SPEC §16.7。三條都只給使用者（Bot、AGM r
 - 舊 daemon 沒有 `herdr` 欄位，前端一律當未知。
 
 ### 12.7a header 安裝 CLI 更新 `POST /api/hosts/{name}/cli-update`
-`{"kind":"codex","target_version":"0.157.0"}` 或 `{"kind":"claude","target_version":"2.1.284"}`。請求只由使用者在 header 確認框送出，daemon 不會背景自動安裝。Codex 沿用該主機「需安裝」通知的目標與官方安裝指令（只有成功確認那台沒有 run 帶通知時，才改用 `GET /api/upstream-updates` 快照裡那台落後時的目標）；Claude 目標綁定 `GET /api/upstream-updates` 的 fleet 共同目標（上游版與各主機已安裝版的最大值），在該主機跑固定指令 `claude install <target_version>`。安裝前若讀到版本已等於目標就不重裝；若快照落後、磁碟版已高於目標，也不降版，而以實際版更新通知與 fleet 快照。實際執行 Claude 安裝時，安裝後讀版本必須精確等於目標；Codex 可到達或超過目標。成功後 Claude 只把該主機 run 的持續通知改成「已安裝，重啟套用」，不自動重啟；Codex 保留既有的 scoped restart（僅該主機、該 kind）。SPEC §6.9。
+`{"kind":"codex","target_version":"0.157.0"}`、`{"kind":"claude","target_version":"2.1.284"}` 或 `{"kind":"muse","target_version":"1.5.0"}`（muse：目標取上游快照這台落後的那一版，指令是 `MUSE_NO_AUTO_UPDATE=0 MUSE_SYNC_UPDATE=1 muse --version`，鎖 `$HOME/.agents-manager-muse-install.lock`，逾時 15 分鐘，裝完比照 codex 重啟；SPEC §12b）。請求只由使用者在 header 確認框送出，daemon 不會背景自動安裝。Codex 沿用該主機「需安裝」通知的目標與官方安裝指令（只有成功確認那台沒有 run 帶通知時，才改用 `GET /api/upstream-updates` 快照裡那台落後時的目標）；Claude 目標綁定 `GET /api/upstream-updates` 的 fleet 共同目標（上游版與各主機已安裝版的最大值），在該主機跑固定指令 `claude install <target_version>`。安裝前若讀到版本已等於目標就不重裝；若快照落後、磁碟版已高於目標，也不降版，而以實際版更新通知與 fleet 快照。實際執行 Claude 安裝時，安裝後讀版本必須精確等於目標；Codex 可到達或超過目標。成功後 Claude 只把該主機 run 的持續通知改成「已安裝，重啟套用」，不自動重啟；Codex 保留既有的 scoped restart（僅該主機、該 kind）。SPEC §6.9。
 
 ```json
 202 {"update_id":"01M4…","host":"local","kind":"codex","target_version":"0.157.0","started":true}
 ```
 - 403 `{"reason":"ui_only"}`：帶 `X-AM-Bot-Id` 或 `X-AM-Bot-Token`（bot 身份）一律拒絕——換掉的是所有 codex bot 共用的 binary。
-- 400：`kind` 不是 `codex`／`claude`、沒帶或看不懂 `target_version`；404：不認得的主機。
+- 400：`kind` 不是 `codex`／`claude`／`muse`、沒帶或看不懂 `target_version`；404：不認得的主機。
 - 409 `{"reason":"stale_target","host","kind","target_version","current_target","message"}`：帶的版本不是 daemon 眼中那台現在的目標
   （Codex 取該主機 pending notice，Claude 取 fleet 快照；`null`＝沒有待安裝目標）。什麼都不跑，重開確認框再按。
 - 503 `{"reason":"pending_target_unavailable","retryable":true,"retry_after_secs":5,"message","detail"}`：Codex 的 active-run、bot 或 bot-host DB 讀取失敗，daemon 無法確認 pending notice；不使用快照 fallback，也不開始安裝。稍後重試。
@@ -3080,7 +3080,7 @@ prompt 要求保留 markdown 結構，程式碼區塊、行內 code、路徑、�
 跟 `update_notice`（磁碟已是新版、重啟套用）不同：這是**上游有、磁碟上還沒有**（claude 還沒自己下載、codex 還沒裝），重啟換不到任何東西。
 
 - 唯讀、不觸發抓取，回最近一輪巡邏（每 10 分鐘；daemon 啟動後約 1 分鐘第一輪）的快照；第一輪還沒跑完是 `{"items":[]}`。
-- `kind`：`claude`、`codex`、`herdr`（herdr 2026-10-01 加入，給 header 的 herdr 一鍵更新徽章用）、`grok`（#761，只提示、沒有安裝端點；`POST /hosts/{name}/cli-update` 仍只收 claude／codex）、`agy`（#1908，通知＋使用者確認後升級，升級端點是 `POST /hosts/{name}/agy/install`，不是 `cli-update`）。
+- `kind`：`claude`、`codex`、`herdr`（herdr 2026-10-01 加入，給 header 的 herdr 一鍵更新徽章用）、`grok`（#761，只提示、沒有安裝端點；`POST /hosts/{name}/cli-update` 只收 claude／codex／muse）、`agy`（#1908，通知＋使用者確認後升級，升級端點是 `POST /hosts/{name}/agy/install`，不是 `cli-update`）、`muse`（#2561，上游是 muse-stable channel，升級走 `cli-update`）。
 - grok：上游是 `https://storage.googleapis.com/grok-build-public-artifacts/cli/stable`（純文字版本號；`source_url` 同它），取不到或內容不是乾淨的 `x.y.z`（HTML 錯誤頁、預發布、build metadata）一律是 `error`、`latest_version:null`；磁碟版本是 `grok --version` 的版本（`(commit)` 後綴不算）；`target_version` 等於上游版，`text` 列落後的主機並寫 `grok update`。
 - agy：上游是官方 manifest（`…/manifests/<platform>.json` 的 `version`，與 `POST /hosts/{name}/agy/install` 同一個來源、同一套 url／sha512 形狀驗證；`source_url` 是 manifest 位置）。只問 `linux_amd64`、`darwin_arm64` 兩個參考平台，取**較小**的版本（某平台 manifest 還沒跟上時，不讓另一個已升上去的平台永遠算落後）；一個平台失敗就用另一個，兩個都失敗才是 `error`、`latest_version:null`。磁碟版本是那台 `agy --version`；`target_version` 等於上游版，`text` 列落後的主機並指向設定頁「更新檢查」的更新。落後的主機照 codex 的規則通知一次、有確認框，daemon 不會背景自動升級。`agy/install` 成功後快照立刻改成該主機的新版（推一則 `notify:null` 的 `upstream_update`），不等下一輪巡邏。
 - 上游：claude `https://registry.npmjs.org/@anthropic-ai/claude-code/latest` 的 `version`；codex 沿用 `/api/changelog` 那份 GitHub releases 快取，取最大的正式版（濾掉 draft／prerelease）；herdr 問 `https://api.github.com/repos/herdrdev/herdr/releases`，同樣取數值最大的正式版（`source_url` 是 `https://github.com/herdrdev/herdr/releases`）。成功的結果快取 1 小時；失敗不快取，下一輪再試。

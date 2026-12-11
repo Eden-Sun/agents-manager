@@ -143,7 +143,7 @@ for k in claude codex grok agy muse; do
   p=$(am_abs "$k")
   printf 'AM_PATH %s %s\n' "$k" "$p"
   if [ -n "$p" ]; then
-    v=$( "$p" --version 2>/dev/null </dev/null | head -1 | tr -d '\r' )
+    v=$( MUSE_NO_AUTO_UPDATE=1 "$p" --version 2>/dev/null </dev/null | head -1 | tr -d '\r' )
     printf 'AM_VER %s %s\n' "$k" "$v"
   fi
 done
@@ -166,7 +166,7 @@ GH="${GROK_HOME:-$HOME/.grok}"
 if [ -s "$GH/auth.json" ] && grep -Eq '"[^"]+"[[:space:]]*:[[:space:]]*("[^"]+"|\{)' "$GH/auth.json" 2>/dev/null; then printf 'AM_LOGIN grok 1\n'; else printf 'AM_LOGIN grok 0\n'; fi
 # agy 的憑證：Linux 是 600 的檔案；macOS 放 login Keychain（service `gemini`、account `antigravity`），沒有那個檔。
 if [ -s "$HOME/.gemini/antigravity-cli/antigravity-oauth-token" ] || { command -v security >/dev/null 2>&1 && security find-generic-password -s gemini -a antigravity >/dev/null 2>&1; }; then printf 'AM_LOGIN agy 1\n'; else printf 'AM_LOGIN agy 0\n'; fi
-if [ -s "$HOME/.config/muse/auth.json" ]; then printf 'AM_LOGIN muse 1\n'; else printf 'AM_LOGIN muse 0\n'; fi
+if [ -s "${XDG_CONFIG_HOME:-$HOME/.config}/muse/auth.json" ]; then printf 'AM_LOGIN muse 1\n'; else printf 'AM_LOGIN muse 0\n'; fi
 "#, alias_sh!());
 
 /// `AM_TZ +0800` → 28800。不是 `±HHMM` 就是 None。
@@ -431,13 +431,14 @@ pub fn login_status_args(kind: &str) -> Option<&'static [&'static str]> {
         "codex" => Some(&["login", "status"]),
         "grok" => Some(&["models"]),
         "agy" => Some(&["models"]),
+        "muse" => Some(crate::muse_identity::LOGIN_STATUS_ARGS),
         _ => None,
     }
 }
 
 /// 登入狀態探測要怎麼處理 stderr：agy 把「Please sign in」印在 stderr（未登入時 stdout 是空的），要併進來才讀得到。
 pub fn login_probe_stderr(kind: &str) -> &'static str {
-    if kind == "agy" {
+    if matches!(kind, "agy" | "muse") {
         "2>&1"
     } else {
         "2>/dev/null"
@@ -464,6 +465,7 @@ pub fn identity_login_command(kind: &str, env: &BTreeMap<String, String>) -> Opt
         "codex" => "codex login --device-auth",
         "grok" => "grok login",
         "agy" => "agy",
+        "muse" => crate::muse_identity::LOGIN_COMMAND,
         _ => return None,
     };
     Some(with_identity_env(login, env))
@@ -477,6 +479,7 @@ pub fn identity_logout_command(kind: &str, env: &BTreeMap<String, String>) -> Op
         "codex" => "codex logout",
         "grok" => "grok logout",
         "agy" => "sh -c 'rm -f \"$HOME/.gemini/antigravity-cli/antigravity-oauth-token\"'",
+        "muse" => crate::muse_identity::LOGOUT_COMMAND,
         _ => return None,
     };
     Some(with_identity_env(logout, env))
@@ -627,7 +630,7 @@ pub async fn recheck_identity_login_fenced<H: ToolsEnv>(app: &Arc<H>, host: &str
             script.push_str(&format!("export {k}={}\n", sh_quote(&crate::config::expand_home(v, &home))));
         }
     }
-    script.push_str(&format!("{} {} {} </dev/null", sh_quote(&bin), args.iter().map(|a| sh_quote(a)).collect::<Vec<_>>().join(" "), login_probe_stderr(&idn.kind)));
+    script.push_str(&format!("{} {} {} {} </dev/null", crate::muse_identity::VERSION_ENV_PREFIX, sh_quote(&bin), args.iter().map(|a| sh_quote(a)).collect::<Vec<_>>().join(" "), login_probe_stderr(&idn.kind)));
     let out = if host == LOCAL_HOST {
         run_local(&script, Duration::from_secs(20)).await.ok()?
     } else {
@@ -795,7 +798,7 @@ pub fn identity_probe_sh(items: &[IdentityProbe]) -> String {
             s.push_str(&format!(" {k}={}; export {k};", sh_quote(v)));
         }
         s.push_str(" __AM_IDENT_BODY=$( ");
-        s.push_str(&format!(" {}", sh_quote(&it.bin)));
+        s.push_str(&format!(" {} {}", crate::muse_identity::VERSION_ENV_PREFIX, sh_quote(&it.bin)));
         for a in args {
             s.push(' ');
             s.push_str(&sh_quote(a));
@@ -900,6 +903,7 @@ pub fn read_login_answer(kind: &str, body: &str) -> (Option<bool>, Option<String
             }
             (None, None, None)
         }
+        "muse" => (crate::muse_identity::read_login_answer(text), None, None),
         _ => (None, None, None),
     }
 }

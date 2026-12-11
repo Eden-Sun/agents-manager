@@ -22,7 +22,12 @@ fn identity_entry(i: &IdentityCfg, home: &str) -> Option<String> {
         return None;
     }
     let mut kvs = Vec::new();
-    for key in ACCOUNT_KEYS.into_iter().chain((i.kind == "agy").then_some("HOME")) {
+    let own: &[&str] = match i.kind.as_str() {
+        "agy" => &["HOME"],
+        "muse" => &crate::muse_identity::ACCOUNT_KEYS,
+        _ => &[],
+    };
+    for key in ACCOUNT_KEYS.into_iter().chain(own.iter().copied()) {
         let Some(raw) = i.env.get(key) else { continue };
         let value = expand_home(raw, home);
         if value.is_empty() {
@@ -106,6 +111,20 @@ mod tests {
     fn only_agy_identities_list_home() {
         let line = identities_env(&[ident("ag2", "agy", &[("HOME", "$HOME/.agy-ag2")]), ident("cc9", "claude", &[("HOME", "/x")])], "/home/u");
         assert_eq!(line, "agy/ag2:HOME=/home/u/.agy-ag2;claude/cc9");
+    }
+
+    /// muse 的身分是 `XDG_CONFIG_HOME`（另可有 `XDG_DATA_HOME`）：只有 muse 身分把這兩個 key 列進清單。
+    #[test]
+    fn only_muse_identities_list_the_xdg_dirs() {
+        let line = identities_env(
+            &[
+                ident("m0", "muse", &[]),
+                ident("m1", "muse", &[("XDG_CONFIG_HOME", "$HOME/.muse-m1"), ("XDG_DATA_HOME", "~/.muse-m1-data"), ("META_API_KEY", "secret")]),
+                ident("cc9", "claude", &[("XDG_CONFIG_HOME", "/x")]),
+            ],
+            "/home/u",
+        );
+        assert_eq!(line, "muse/m0;muse/m1:XDG_CONFIG_HOME=/home/u/.muse-m1,XDG_DATA_HOME=/home/u/.muse-m1-data;claude/cc9");
     }
 
     #[test]

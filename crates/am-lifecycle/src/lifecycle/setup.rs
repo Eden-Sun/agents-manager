@@ -861,8 +861,9 @@ pub async fn injected_args(app: &(impl crate::capabilities::Cfg + crate::capabil
     }
     let restricted = app.caged_workspace(&bot.id).await?;
     let mut out = if restricted.is_some() { Vec::new() } else { permission_args(&bot.kind, bot.auto_approve != 0) };
-    if bot.kind == "muse" {
+    if bot.kind == crate::muse_identity::KIND {
         out.extend(muse_hud_args());
+        out.splice(0..0, crate::muse_identity::launch_args());
     }
     if bot.inject_hooks == 0 && restricted.is_none() {
         return Ok(out);
@@ -1267,6 +1268,11 @@ pub async fn pane_env_for_fence(
                     tracing::warn!(host, identity = idn, error = %e, "agy shadow HOME could not be prepared");
                 }
             }
+            if bot.kind == crate::muse_identity::KIND {
+                if let Err(e) = crate::muse_identity::ensure_shadow(fence, &id.env, &home).await {
+                    tracing::warn!(host, identity = idn, error = %e, "muse shadow XDG dirs could not be prepared");
+                }
+            }
         }
     }
     let identities = crate::tools::identities_for_host(app, host).await;
@@ -1276,6 +1282,9 @@ pub async fn pane_env_for_fence(
     }
     for (k, v) in super::runtime_overlay::overlay_for(app.as_ref(), bot).await?.env {
         env.insert(k, json!(v));
+    }
+    if bot.kind == crate::muse_identity::KIND {
+        crate::muse_identity::isolate_pane_env(&mut env);
     }
     let mode = crate::db::project(app.db(), &bot.project_id).await?.ok_or_else(|| anyhow::anyhow!("project missing while preparing pane environment"))?.mode;
     env.insert("AM_PROJECT_MODE".into(), json!(mode));

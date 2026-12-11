@@ -4885,6 +4885,11 @@ async fn identity_auth(app: Arc<App>, name: String, identity: String, logout: bo
             tracing::warn!(host = %name, identity = %identity, error = %e, "agy shadow HOME could not be prepared");
         }
     }
+    if idn.kind == crate::muse_identity::KIND {
+        if let Err(e) = crate::muse_identity::ensure_shadow(&fence, &idn.env, &home).await {
+            tracing::warn!(host = %name, identity = %identity, error = %e, "muse shadow XDG dirs could not be prepared");
+        }
+    }
     let command = if logout {
         crate::tools::identity_logout_command(&idn.kind, &env)
             .ok_or_else(|| LcError::Bad(format!("kind {} 沒有登出指令", idn.kind)))?
@@ -4892,7 +4897,7 @@ async fn identity_auth(app: Arc<App>, name: String, identity: String, logout: bo
         crate::tools::identity_login_command(&idn.kind, &env)
             .ok_or_else(|| LcError::Bad(format!("kind {} 沒有登入指令", idn.kind)))?
     };
-    let login_reservation = if !logout && matches!(idn.kind.as_str(), "claude" | "codex" | "agy") {
+    let login_reservation = if !logout && matches!(idn.kind.as_str(), "claude" | "codex" | "agy" | "muse") {
         crate::runners::login_assist::prune_dead(&app, &name, &identity).await;
         Some(crate::runners::login_assist::reserve(&app, &name, &identity)?)
     } else {

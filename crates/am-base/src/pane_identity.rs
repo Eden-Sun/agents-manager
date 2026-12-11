@@ -77,6 +77,7 @@ fn default_dir(kind: &str) -> Option<&'static str> {
         "claude" => Some("~/.claude"),
         "codex" => Some("~/.codex"),
         "agy" => Some("~"),
+        "muse" => Some("~/.config"),
         _ => None,
     }
 }

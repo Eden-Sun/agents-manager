@@ -386,7 +386,7 @@ esac"#, calls.display()));
             ("CLAUDE_CODE_CHILD_SESSION", "空字串：daemon 用來洗掉它自己環境裡的 claude 標記；herdr server 開的子 pane 本來就沒有"),
             ("CLAUDECODE", "同上"),
             ("AGY_CLI_DISABLE_AUTO_UPDATE", "只給 agy bot 自己的 pane；agy 的 child agent 是第二階段（設計 #16），到時候要傳"),
-            ("MUSE_NO_AUTO_UPDATE", "只給 muse bot 自己的 pane；muse 的 child agent 還沒有 shim 支援"),
+            ("MUSE_NO_AUTO_UPDATE", "不照母 pane 的值傳：shim 開 muse 子 agent 時自己設（`am_reexport_env_before_start`），別的 kind 的子 agent 不需要"),
             ("AM_IDENTITIES", "只給母 pane 的 shim 查 `agent start --identity <名>`；子 agent 不能再開子 agent，不往下傳（issue #1775）"),
         ];
         let listed: Vec<&str> = super::SHIM_SH
@@ -1060,6 +1060,98 @@ esac"#, calls.display()));
         let (_, text) = s.sourced_env();
         assert!(text.contains("export CLAUDE_CONFIG_DIR='/h/.claude-cc1'"), "{text}");
         assert!(!text.contains("unset CLAUDE_CONFIG_DIR"), "{text}");
+    }
+
+    /// muse 子 agent（#2561）：母 pane 是 claude 身份時，`CLAUDE_CONFIG_DIR`／`CODEX_HOME` 不帶進去還要 unset（muse 會把它們讀成
+    /// foreign personal context）；其他 `AM_*` 照常；關掉 launcher 的自動更新；旗標比照 daemon 的啟動參數補 `--disable-sandbox`、
+    /// `--contributor-mode on`（使用者 2026-12-11 裁示）與兩個 context 開關。
+    #[test]
+    fn a_muse_child_drops_the_foreign_account_dirs_and_gets_the_same_flags_as_a_daemon_start() {
+        let s = Sandbox::new();
+        let log = s.dir.join("sendtext.log");
+        let env = [
+            ("AM_AGENT_NAME", "p-1"),
+            ("AM_BOT_ID", "b1"),
+            ("AM_KIND", "claude"),
+            ("AM_HOOK_TOKEN", "tok"),
+            ("AM_PORT", "7788"),
+            ("CLAUDE_CONFIG_DIR", "/h/.claude-cc1"),
+            ("CODEX_HOME", "/h/.codex-co1"),
+            ("XDG_CONFIG_HOME", "/h/.unrelated-xdg"),
+            ("AM_TEST_SENDTEXT_LOG", log.to_str().unwrap()),
+            ("TMPDIR", s.dir.to_str().unwrap()),
+        ];
+        let (out, _) = s.run(&env, &["agent", "start", "kid", "--kind", "muse", "--pane", "w1:p9"]);
+        assert_eq!(
+            out,
+            ["agent", "start", "p-1-kid", "--kind", "muse", "--pane", "w1:p9", "--", "--disable-sandbox", "--contributor-mode", "on", "-c", "context.foreign_personal_rules=false", "-c", "context.foreign_personal_skills=false"]
+        );
+        let (_, text) = s.sourced_env();
+        assert!(text.contains("unset CLAUDE_CONFIG_DIR CODEX_HOME"), "{text}");
+        assert!(!text.contains("export CLAUDE_CONFIG_DIR") && !text.contains("export CODEX_HOME"), "{text}");
+        assert!(text.contains("export MUSE_NO_AUTO_UPDATE=1"), "{text}");
+        assert!(text.contains("export AM_BOT_ID='b1'"), "其他 AM_* 照常：{text}");
+        assert!(!text.contains("XDG_CONFIG_HOME"), "母 bot 不是 muse，它的 XDG_CONFIG_HOME 不是 muse 身分：{text}");
+
+        let (out, _) = s.run(&env, &["agent", "start", "kid2", "--kind", "muse", "--pane", "w1:p9", "--", "--contributor-mode", "off", "--disable-sandbox"]);
+        assert_eq!(out.iter().filter(|a| *a == "--contributor-mode").count(), 1, "使用者自己寫了就不重複補：{out:?}");
+        assert_eq!(out.iter().filter(|a| *a == "--disable-sandbox").count(), 1, "{out:?}");
+        assert!(out.contains(&"off".to_string()) && !out.contains(&"on".to_string()), "{out:?}");
+
+        std::fs::remove_file(&log).unwrap();
+        let (out, _) = s.run(&env, &["agent", "start", "kid3", "--kind", "claude", "--pane", "w1:p9"]);
+        assert!(!out.iter().any(|a| a.contains("contributor") || a.contains("foreign_personal") || a.contains("sandbox")), "別的 kind 不補：{out:?}");
+        let (_, text) = s.sourced_env();
+        assert!(text.contains("export CLAUDE_CONFIG_DIR='/h/.claude-cc1'") && !text.contains("MUSE_NO_AUTO_UPDATE"), "別的 kind 照舊：{text}");
+    }
+
+    /// `--identity m1`：`XDG_CONFIG_HOME`（與 `XDG_DATA_HOME`）照身分走，身分目錄補成影子目錄（`muse/` 是自己的）；
+    /// 身分沒有 `XDG_DATA_HOME` 就 unset。沒帶 `--identity` 的 muse→muse 沿用母 pane 的帳號目錄。
+    #[test]
+    fn a_muse_identity_start_exports_its_xdg_dirs_and_prepares_the_shadow() {
+        let s = Sandbox::new();
+        let log = s.dir.join("sendtext.log");
+        let (m1, m2, data) = (s.dir.join("muse-m1"), s.dir.join("muse-m2"), s.dir.join("muse-m2-data"));
+        let ids = format!("muse/m1:XDG_CONFIG_HOME={};muse/m2:XDG_CONFIG_HOME={},XDG_DATA_HOME={}", m1.display(), m2.display(), data.display());
+        let env = [
+            ("AM_AGENT_NAME", "p-1"),
+            ("AM_KIND", "muse"),
+            ("XDG_CONFIG_HOME", m2.to_str().unwrap()),
+            ("XDG_DATA_HOME", data.to_str().unwrap()),
+            ("AM_IDENTITIES", ids.as_str()),
+            ("AM_TEST_SENDTEXT_LOG", log.to_str().unwrap()),
+            ("TMPDIR", s.dir.to_str().unwrap()),
+        ];
+        let (out, err, rc) = s.run_full(&env, &["agent", "start", "kid", "--pane", "w1:p9", "--identity", "m1"]);
+        assert_eq!(rc, 0, "{err}");
+        assert!(!out.contains(&"--identity".to_string()), "{out:?}");
+        let (_, text) = s.sourced_env();
+        assert!(text.contains(&format!("export XDG_CONFIG_HOME='{}'", m1.display())), "{text}");
+        assert!(text.contains("unset XDG_DATA_HOME"), "m1 沒有自己的 data 目錄，母 pane 的不能帶過去：{text}");
+        assert!(!text.contains("muse-m2"), "{text}");
+        assert!(m1.join("muse").is_dir(), "身分自己的 muse 目錄要建好");
+
+        std::fs::remove_file(&log).unwrap();
+        s.run(&env, &["agent", "start", "kid2", "--pane", "w1:p9", "--identity=m2"]);
+        let (_, text) = s.sourced_env();
+        assert!(text.contains(&format!("export XDG_CONFIG_HOME='{}'", m2.display())), "{text}");
+        assert!(text.contains(&format!("export XDG_DATA_HOME='{}'", data.display())) && !text.contains("unset XDG_DATA_HOME"), "{text}");
+        assert!(data.join("muse").is_dir());
+
+        std::fs::remove_file(&log).unwrap();
+        s.run(&env, &["agent", "start", "kid3", "--pane", "w1:p9"]);
+        let (_, text) = s.sourced_env();
+        assert!(text.contains(&format!("export XDG_CONFIG_HOME='{}'", m2.display())), "沒帶 --identity 沿用母 pane 的帳號：{text}");
+        assert!(text.contains(&format!("export XDG_DATA_HOME='{}'", data.display())), "{text}");
+
+        let (out, err, rc) = s.run_full(&env, &["agent", "start", "kid4", "--pane", "w1:p9", "--identity", "nope"]);
+        assert_eq!(rc, 2, "{err}");
+        assert!(out.is_empty() && err.contains("m1") && err.contains("m2"), "{err}");
+    }
+
+    #[test]
+    fn the_shim_carries_the_same_shadow_function_as_the_daemon() {
+        assert!(super::SHIM_SH.contains(crate::muse_identity::SHADOW_FN_SH));
     }
 
     /// 這台沒有那個身份：exit 2、不呼叫 herdr、不送任何東西進 pane，stderr 列出這台同 kind 可用的身份。
