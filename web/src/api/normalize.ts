@@ -271,8 +271,9 @@ function toLoginNeeded(raw: unknown): { since: string; via: string } | null {
 
 export function toToolMap(raw: unknown): ToolMap {
   const root = isRec(raw) ? raw : {}
-  const one = (v: unknown): ToolStatus => {
-    if (!isRec(v)) return TOOL_UNKNOWN
+  const hasReportedTools = Object.keys(root).length > 0
+  const one = (v: unknown, absent?: ToolStatus): ToolStatus => {
+    if (!isRec(v)) return absent ?? TOOL_UNKNOWN
     const li = pick(v, 'logged_in')
     const qe = pick(v, 'quota_error')
     const reason = isRec(qe) ? str(pick(qe, 'reason')) : ''
@@ -285,7 +286,8 @@ export function toToolMap(raw: unknown): ToolMap {
     }
   }
   const out = {} as ToolMap
-  for (const k of BOT_KINDS) out[k] = one(root[k])
+  const missingMuse: ToolStatus = { installed: false, path: null, version: null, logged_in: null }
+  for (const k of BOT_KINDS) out[k] = one(root[k], k === 'muse' && hasReportedTools ? missingMuse : undefined)
   out['claude-api'] = { installed: true, path: null, version: null, logged_in: null }
   out['openai-api'] = { installed: true, path: null, version: null, logged_in: null }
   return out

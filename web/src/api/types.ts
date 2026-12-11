@@ -811,7 +811,16 @@ export const MODEL_OPTIONS: Record<BotKind, readonly string[]> = {
     'gemini-3.8-flash-high',
     'gemini-3.8-flash-low',
   ],
-  muse: ['muse-wonder-1.0', 'muse-ember-1.1', 'muse-ember-1.0', 'muse-spark-1.3', 'muse-spark-1.2'],
+  muse: [
+    'muse-wonder-1.0',
+    'muse-wonder-1.0-contributor',
+    'muse-ember-1.1',
+    'muse-ember-1.0',
+    'muse-spark-1.3',
+    'muse-spark-1.3-contributor',
+    'muse-spark-1.2',
+    'muse-spark-1.2-contributor',
+  ],
 }
 
 export const HIDDEN_MODELS: readonly string[] = ['gpt-5.5', 'gpt-5.6-sol', 'gpt-5.6-terra', 'gpt-5.6-luna']
