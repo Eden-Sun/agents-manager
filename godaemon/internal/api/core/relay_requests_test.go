@@ -81,9 +81,11 @@ func TestRelayRequestQueryOnlyShowsCallersParticipation(t *testing.T) {
 
 func TestActiveListNeedsFromAndOnlyShowsTheSendersOpenWork(t *testing.T) {
 	e := resolveEnv(t)
-	w := e.do(http.MethodGet, "/api/relay-requests?active=1", "", asPlain)
-	if w.Code != http.StatusBadRequest || strings.TrimSpace(w.Body.String()) != `{"error":"bad_request","reason":"active_requires_from"}` {
-		t.Fatalf("%d %s", w.Code, w.Body)
+	for _, qs := range []string{"?active=1", "?active=1&from="} {
+		w := e.do(http.MethodGet, "/api/relay-requests"+qs, "", asPlain)
+		if w.Code != http.StatusBadRequest || strings.TrimSpace(w.Body.String()) != `{"error":"bad_request","reason":"active_requires_from"}` {
+			t.Fatalf("%s: %d %s", qs, w.Code, w.Body)
+		}
 	}
 	e.request(t, "pend", "plain", "b", "pending", "你是 X 的執行者。#2309 接著做 /home/u/wt/task.md", "")
 	e.request(t, "done", "plain", "b", "answered", "done", "answered_at='t'")
@@ -210,9 +212,9 @@ func TestRelayRequestsSQLIsRustsWordForWord(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := regexp.MustCompile(`\\\n\s*`).ReplaceAllString(string(src), "")
-	for _, q := range []string{relayViaChain,
-		strings.TrimSuffix(relayRowsHead, "WHERE (? IS NULL OR r.from_bot_id=? OR r.to_bot_id=? OR (?=1 AND "),
-		"WHERE (? IS NULL OR r.from_bot_id=? OR r.to_bot_id=? OR (?=1 AND {via_chain}" + relayRowsFrom + "{via_chain}" + relayRowsTo + "{}" + relayRowsTail} {
+	for _, q := range []string{`let via_chain = "` + relayViaChain + `";`,
+		`"` + strings.TrimSuffix(relayRowsHead, "WHERE (? IS NULL OR r.from_bot_id=? OR r.to_bot_id=? OR (?=1 AND "),
+		"WHERE (? IS NULL OR r.from_bot_id=? OR r.to_bot_id=? OR (?=1 AND {via_chain}" + relayRowsFrom + "{via_chain}" + relayRowsTo + "{}" + relayRowsTail + `",`} {
 		if !strings.Contains(s, q) {
 			t.Fatalf("api.rs no longer has %q", q)
 		}

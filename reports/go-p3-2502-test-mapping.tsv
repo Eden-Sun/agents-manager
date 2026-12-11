@@ -112,3 +112,4 @@ daemon/src/api/relay_result_api_tests.rs	active_rows_leave_out_notified_past_the
 daemon/src/api/relay_result_api_tests.rs	active_list_keeps_a_notified_request_whose_target_is_still_working	TestActiveListKeepsANotifiedRequestWhoseTargetIsStillWorking	followup 狀態判定在 runners/relay.Deps.FollowupView（FollowupViewer 介面），這裡用假的 waiting／ended
 daemon/src/api/relay_result_api_tests.rs	relay_made_during_a_relayed_turn_records_its_origin_and_shows_for_the_first_sender（列表部分）	TestRelayRequestRowsCarryEveryRustField	origin 鏈與 origin_from_bot_id；寫入 origin 屬 prompt relay 路徑
 （Go 新增）		TestRelayRequestsSQLIsRustsWordForWord	CTE SQL（含 ts_sql 展開）逐字守門
+-	-	TestEveryResolvePathAppliesTheRelayPolicy	go_only：bot:<id>、群集、auto 三條路徑都過 relay 政策（#2502 段一到十審查必改 6）
