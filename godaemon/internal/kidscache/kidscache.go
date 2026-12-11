@@ -1,10 +1,16 @@
 package kidscache
 
 import (
+	"context"
 	"fmt"
 	"math"
 	"sort"
 	"strings"
+	"time"
+
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/cacheclock"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/rstime"
 )
 
 type Kid struct {
@@ -72,4 +78,81 @@ func state(k Kid) string {
 		return "cache 已冷"
 	}
 	return "cache 不明"
+}
+
+type RunView struct {
+	ID          string
+	AgentStatus string
+	StatusSince *string
+}
+
+type StatuslineReader interface {
+	StatuslineAt(runID string) *string
+}
+
+func NewKid(name, kind string, run *RunView, last *cacheclock.LastTurn, statusline *string, now time.Time) Kid {
+	if run == nil {
+		return Kid{Name: name, Status: "stopped"}
+	}
+	status := run.AgentStatus
+	at := cacheclock.Derive(kind, &status, run.StatusSince, last, statusline, rstime.Time{Instant: now}.ISOMillis())
+	var idle *int64
+	if at != nil {
+		if t, ok := rstime.ParseRFC3339(*at); ok {
+			i := max(int64(now.Sub(t.Instant)/time.Second), 0)
+			idle = &i
+		}
+	}
+	var warm *int64
+	if ttl, ok := cacheclock.TTLSecs(kind); ok && idle != nil {
+		w := ttl - *idle
+		warm = &w
+	}
+	return Kid{Name: name, Status: run.AgentStatus, WarmSecs: warm, IdleSecs: idle, NeverCools: cacheclock.NeverCools(kind)}
+}
+
+func TextFor(ctx context.Context, q db.CoreConn, clock StatuslineReader, botID string, now time.Time) (string, error) {
+	bots, err := db.LiveBots(ctx, q)
+	if err != nil {
+		return "", err
+	}
+	active, err := db.AllActiveRuns(ctx, q)
+	if err != nil {
+		return "", err
+	}
+	runs := make(map[string]db.Run, len(active))
+	for _, r := range active {
+		if _, ok := runs[r.BotID]; !ok {
+			runs[r.BotID] = r
+		}
+	}
+	lastTurns, err := cacheclock.LastTurnsByBot(ctx, q)
+	if err != nil {
+		return "", err
+	}
+	var kids []Kid
+	for _, b := range bots {
+		if b.ParentBotID == nil || *b.ParentBotID != botID {
+			continue
+		}
+		name := b.Name
+		var view *RunView
+		var line *string
+		if r, ok := runs[b.ID]; ok {
+			delete(runs, b.ID)
+			if r.AgentName != nil {
+				name = *r.AgentName
+			}
+			view = &RunView{ID: r.ID, AgentStatus: r.AgentStatus, StatusSince: r.AgentStatusSince}
+			if clock != nil {
+				line = clock.StatuslineAt(r.ID)
+			}
+		}
+		var last *cacheclock.LastTurn
+		if lt, ok := lastTurns[b.ID]; ok {
+			last = &lt
+		}
+		kids = append(kids, NewKid(name, b.Kind, view, last, line, now))
+	}
+	return Render(kids), nil
 }
