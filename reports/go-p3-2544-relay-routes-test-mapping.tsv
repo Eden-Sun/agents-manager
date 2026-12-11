@@ -24,4 +24,10 @@ daemon/src/api/relay_pane_host_tests.rs	an_unreadable_bot_host_is_a_retryable_er
 （Go 新增）		TestRelayRoutesServeTheRustBytesInShadowMode	六條路由 HTTP 位元組；影子 DB 有寫、正式 DB 無寫
 （Go 新增）		TestRelayRoutesHandAxumRejectionsToRust	axum Form 拒收或解析不同的請求與 child 憑證轉 Rust、不碰任何 port
 （Go 新增）		TestRelayRoutesStayInRustUnlessEveryPortIsShadowMarked	未接／未標 PortMode／標 live／缺 Gate 時整條轉 Rust、零 port 呼叫、零寫入
+（Go 新增）		TestRelayAnnounceReadsTheToBotIDFieldNotTheRunID	HTTP 層 to_bot_id／to_run_id 各讀各的欄位，帶錯 to_bot_id 回 400 relay_recipient_mismatch（審查存活 1）
+（Go 新增）		TestRelaySpawnBeginPassesTheModelFieldThrough	HTTP 層 model 欄位送到 codex 模型解析：別名回 resolved_model、上一代回 422、未帶不查（審查存活 2）
+（Go 新增）		TestRelayFormContentTypeIsTheFirstHeaderOnly	多個 Content-Type 只看第一個：text/plain 在前轉 Rust、form 在前照收（審查存活 7）
+（Go 新增）		TestAnUnresolvedAnnounceNotesTheHandoffDirect	resolve 回 None 時呼叫 note_handoff_direct，空白 text 不呼叫（審查存活 3）
+（Go 新增）		TestAHostWithoutASessionLeavesTheTargetUnverified	session_for_host 回 None 時回 403 relay_target_unverified（審查存活 4）
+（Go 新增）		TestAnEmptyHookTokenNeverMatchesAMissingTokenHeader	hook_token 為空且未帶／帶空 token 時 announce 與 pane 都 401（審查存活 5，認證邊界）
 daemon/src/runners/credential_spawn.rs	（spawn 邏輯測試）	internal/runners/relay/spawn_test.go	#2485 已翻譯，本單只加路由
