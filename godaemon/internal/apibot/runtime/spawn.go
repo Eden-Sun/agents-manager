@@ -87,9 +87,6 @@ func (r *Runtime) spawn(ctx context.Context, p SpawnPorts, key FullKey, native b
 			return stop.APIBusy
 		}
 	}
-	if plan.Deferred != nil {
-		return plan.Deferred
-	}
 	if native {
 		if _, err := plan.NewProvider(); err != nil {
 			return p.FailPendingTurn(ctx, key, err)

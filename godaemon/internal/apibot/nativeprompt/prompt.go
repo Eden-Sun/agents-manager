@@ -1,4 +1,4 @@
-package spawnwire
+package nativeprompt
 
 import (
 	"context"
@@ -11,32 +11,36 @@ import (
 )
 
 type PromptAPI struct {
-	Native *runtime.Native
+	Prompter *runtime.Prompter
 }
 
 var _ prompt.APIBot = PromptAPI{}
 
 func (PromptAPI) String() string { return "PromptAPI(<ports>)" }
 
-func (PromptAPI) GoString() string { return "spawnwire.PromptAPI(<ports>)" }
+func (PromptAPI) GoString() string { return "nativeprompt.PromptAPI(<ports>)" }
 
 func (PromptAPI) LogValue() slog.Value { return slog.StringValue("PromptAPI(<ports>)") }
 
 func (a PromptAPI) APINativePromptTTL(ctx context.Context, bot ports.BotID, text, clientRequestID string, ttlSecs int64, attachmentIDs []string, replyJSON *string) (ports.PromptOut, error) {
-	out, err := a.Native.Prompt(ctx, bot, text, clientRequestID, ttlSecs, attachmentIDs, replyJSON)
-	if err == nil {
-		return out, nil
+	out, err := a.Prompter.Prompt(ctx, bot, text, clientRequestID, ttlSecs, attachmentIDs, replyJSON)
+	if err != nil {
+		return ports.PromptOut{}, mapError(err)
 	}
+	return out, nil
+}
+
+func mapError(err error) *prompt.APIPromptError {
 	var pe *runtime.PromptError
 	if !errors.As(err, &pe) {
-		return ports.PromptOut{}, &prompt.APIPromptError{Kind: prompt.APIPromptUnconfirmed}
+		return &prompt.APIPromptError{Kind: prompt.APIPromptUnconfirmed}
 	}
 	switch pe.Kind {
 	case runtime.PromptRefused:
-		return ports.PromptOut{}, &prompt.APIPromptError{Kind: prompt.APIPromptRefused, Reason: pe.Reason}
+		return &prompt.APIPromptError{Kind: prompt.APIPromptRefused, Reason: pe.Reason}
 	case runtime.PromptModelChanged:
-		return ports.PromptOut{}, &prompt.APIPromptError{Kind: prompt.APIPromptModelChanged, From: pe.From, To: pe.To}
+		return &prompt.APIPromptError{Kind: prompt.APIPromptModelChanged, From: pe.From, To: pe.To}
 	case runtime.PromptUnconfirmed:
 	}
-	return ports.PromptOut{}, &prompt.APIPromptError{Kind: prompt.APIPromptUnconfirmed}
+	return &prompt.APIPromptError{Kind: prompt.APIPromptUnconfirmed}
 }

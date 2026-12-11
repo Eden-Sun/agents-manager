@@ -19,6 +19,8 @@ func TestEveryExportedTypeKeepsTheSentinelOutOfEverySurface(t *testing.T) {
 		redactguard.Of[PromptError]("PromptError"),
 		redactguard.Of[PromptAttachment]("PromptAttachment"),
 		redactguard.Exempt[PromptAttachments]("PromptAttachments", "interface with no state"),
+		redactguard.Exempt[NativeSpawner]("NativeSpawner", "interface with no state"),
+		redactguard.Exempt[Prompter]("Prompter", "holds its ports by value and is only used through *Prompter, whose String, GoString and LogValue print nothing but its type"),
 		redactguard.Of[PromptDeps]("PromptDeps"),
 		redactguard.Of[StartLimits]("StartLimits"),
 		redactguard.Exempt[StartPreflight]("StartPreflight", "interface with no state"),

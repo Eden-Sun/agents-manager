@@ -3,7 +3,6 @@ package runtime
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -77,12 +76,14 @@ func promptRefused(reason string) *PromptError {
 
 type PromptAttachment struct {
 	ID   string
+	Name string
 	MIME string
 	Size int64
+	Path string
 }
 
 func (a PromptAttachment) String() string {
-	return fmt.Sprintf("PromptAttachment { id: %d bytes, mime: %d bytes, size: %d }", len(a.ID), len(a.MIME), a.Size)
+	return fmt.Sprintf("PromptAttachment { id: %d bytes, name: %d bytes, mime: %d bytes, size: %d, path: %d bytes }", len(a.ID), len(a.Name), len(a.MIME), a.Size, len(a.Path))
 }
 
 func (a PromptAttachment) GoString() string { return "runtime." + a.String() }
@@ -91,14 +92,20 @@ func (a PromptAttachment) LogValue() slog.Value { return slog.StringValue(a.Stri
 
 type PromptAttachments interface {
 	Resolve(ctx context.Context, bot string, ids []string) ([]PromptAttachment, error)
-	BindTx(ctx context.Context, q db.CoreConn, messageID string, ids []string) error
+	BindTx(ctx context.Context, q db.CoreConn, messageID string, items []PromptAttachment) error
 }
+
+type NativeSpawner interface {
+	SpawnNative(ctx context.Context, key FullKey) error
+}
+
+var _ NativeSpawner = (*Production)(nil)
 
 type PromptDeps struct {
 	Maintenance ports.MaintenancePort
 	Attachments PromptAttachments
 	Compose     func(text string, replyJSON *string) string
-	Ports       SpawnPorts
+	Spawner     NativeSpawner
 	Publish     func(ctx context.Context, bot, messageID string)
 }
 
@@ -109,7 +116,7 @@ func (PromptDeps) GoString() string { return "runtime.PromptDeps(<ports>)" }
 func (PromptDeps) LogValue() slog.Value { return slog.StringValue("PromptDeps(<ports>)") }
 
 func (d PromptDeps) ready() bool {
-	return d.Maintenance != nil && d.Attachments != nil && d.Compose != nil && d.Ports != nil && d.Publish != nil
+	return d.Maintenance != nil && d.Attachments != nil && d.Compose != nil && d.Spawner != nil && d.Publish != nil
 }
 
 type promptOut struct {
@@ -117,19 +124,36 @@ type promptOut struct {
 	err error
 }
 
-func (n *Native) Prompt(ctx context.Context, bot, text, crid string, cacheTTLSecs int64, attachments []string, replyJSON *string) (ports.PromptOut, error) {
-	if !n.ready() || !n.deps.Prompt.ready() {
-		return ports.PromptOut{}, errPromptUnconfirmed
+var ErrPrompterNotReady = errors.New("api native prompt is missing a dependency")
+
+type Prompter struct {
+	n *Native
+	d PromptDeps
+}
+
+func NewPrompter(n *Native, d PromptDeps) (*Prompter, error) {
+	if !n.ready() || !d.ready() {
+		return nil, ErrPrompterNotReady
 	}
-	res := detached(n, ctx, promptOut{err: errPromptUnconfirmed}, func(ctx context.Context) promptOut {
-		out, err := n.promptBody(ctx, bot, text, crid, cacheTTLSecs, attachments, replyJSON)
+	return &Prompter{n: n, d: d}, nil
+}
+
+func (*Prompter) String() string { return "Prompter(<ports>)" }
+
+func (*Prompter) GoString() string { return "runtime.Prompter(<ports>)" }
+
+func (*Prompter) LogValue() slog.Value { return slog.StringValue("Prompter(<ports>)") }
+
+func (p *Prompter) Prompt(ctx context.Context, bot, text, crid string, cacheTTLSecs int64, attachments []string, replyJSON *string) (ports.PromptOut, error) {
+	res := detached(p.n, ctx, promptOut{err: errPromptUnconfirmed}, func(ctx context.Context) promptOut {
+		out, err := p.promptBody(ctx, bot, text, crid, cacheTTLSecs, attachments, replyJSON)
 		return promptOut{out: out, err: err}
 	})
 	return res.out, res.err
 }
 
-func (n *Native) windowOpen(ctx context.Context) bool {
-	held, unreadable, err := n.deps.Prompt.Maintenance.WindowHeld(ctx)
+func (p *Prompter) windowOpen(ctx context.Context) bool {
+	held, unreadable, err := p.d.Maintenance.WindowHeld(ctx)
 	return err == nil && held == nil && unreadable == nil
 }
 
@@ -140,8 +164,9 @@ type promptExisting struct {
 
 var errPromptReplay = errors.New("api native prompt replay")
 
-func (n *Native) promptBody(ctx context.Context, bot, text, crid string, cacheTTLSecs int64, attachments []string, replyJSON *string) (ports.PromptOut, error) {
-	rt, d := n.deps.Runtime, n.deps.Prompt
+func (p *Prompter) promptBody(ctx context.Context, bot, text, crid string, cacheTTLSecs int64, attachments []string, replyJSON *string) (ports.PromptOut, error) {
+	n, d := p.n, p.d
+	rt := n.deps.Runtime
 	none := ports.PromptOut{}
 	sent := d.Compose(text, replyJSON)
 	if cacheTTLSecs != 3600 {
@@ -150,6 +175,7 @@ func (n *Native) promptBody(ctx context.Context, bot, text, crid string, cacheTT
 	if !rt.Ready() || rt.ShuttingDown() || strings.TrimSpace(text) == "" || strings.TrimSpace(crid) == "" {
 		return none, errPromptUnconfirmed
 	}
+	var resolved []PromptAttachment
 	if len(attachments) > 0 {
 		items, err := d.Attachments.Resolve(ctx, bot, attachments)
 		if err != nil {
@@ -170,6 +196,7 @@ func (n *Native) promptBody(ctx context.Context, bot, text, crid string, cacheTT
 				return none, promptRefused("attachment too large")
 			}
 		}
+		resolved = items
 	}
 	lock, err := n.acquire(ctx, bot)
 	if err != nil {
@@ -179,7 +206,7 @@ func (n *Native) promptBody(ctx context.Context, bot, text, crid string, cacheTT
 	if rt.ExplicitRetireQuarantined(bot) {
 		return none, errPromptUnconfirmed
 	}
-	maintenanceOpen := n.windowOpen(ctx)
+	maintenanceOpen := p.windowOpen(ctx)
 	now := db.Now()
 	var replay ports.PromptOut
 	var refusal *PromptError
@@ -242,7 +269,7 @@ func (n *Native) promptBody(ctx context.Context, bot, text, crid string, cacheTT
 		if _, err := q.ExecContext(ctx, sqlPromptInsertMsg, message, conversation, turn, text, replyJSON, now); err != nil {
 			return errPromptUnconfirmed
 		}
-		if len(attachments) > 0 && d.Attachments.BindTx(ctx, q, message, attachments) != nil {
+		if len(resolved) > 0 && d.Attachments.BindTx(ctx, q, message, resolved) != nil {
 			return errPromptUnconfirmed
 		}
 		if rt.ShuttingDown() {
@@ -268,10 +295,10 @@ func (n *Native) promptBody(ctx context.Context, bot, text, crid string, cacheTT
 		return none, errPromptUnconfirmed
 	}
 	rt.race("api_native_prompt_after_pending_commit", crid)
-	if !n.windowOpen(ctx) || rt.ShuttingDown() {
+	if !p.windowOpen(ctx) || rt.ShuttingDown() {
 		return none, errPromptUnconfirmed
 	}
-	if !rt.Ready() || rt.SpawnNative(ctx, d.Ports, FullKey{BotID: bot, RunID: run, TurnID: turn}) != nil {
+	if !rt.Ready() || d.Spawner.SpawnNative(ctx, FullKey{BotID: bot, RunID: run, TurnID: turn}) != nil {
 		return none, errPromptUnconfirmed
 	}
 	d.Publish(ctx, bot, message)
@@ -318,17 +345,7 @@ func promptReplayOn(ctx context.Context, q db.CoreConn, bot, conversation, text,
 	if stored.Valid != (replyJSON != nil) || (replyJSON != nil && stored.String != *replyJSON) {
 		return "", errPromptUnconfirmed
 	}
-	var listed []struct {
-		ID string `json:"id"`
-	}
-	if rows[0].attachments.Valid && json.Unmarshal([]byte(rows[0].attachments.String), &listed) != nil {
-		listed = nil
-	}
-	ids := make([]string, 0, len(listed))
-	for _, a := range listed {
-		ids = append(ids, a.ID)
-	}
-	if !slices.Equal(ids, attachments) {
+	if !slices.Equal(storedAttachmentIDs(rows[0].attachments), attachments) {
 		return "", errPromptUnconfirmed
 	}
 	if ex.delivery != "ok" || ex.status != "completed" || !ex.run.Valid {

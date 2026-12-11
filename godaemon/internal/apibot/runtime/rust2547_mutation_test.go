@@ -6,7 +6,6 @@ import (
 	"testing"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/stop"
 )
 
 func (g *rig16) replaySeed() {
@@ -33,7 +32,11 @@ func TestNativePromptReplayOfACompletedRequestIDChecksEveryRecordedField(t *test
 	}{
 		"same request":            {ok: true},
 		"same reply":              {change: []string{"UPDATE messages SET reply_quote_json='" + reply + "' WHERE id='user-msg'"}, reply: &reply, ok: true},
-		"same attachments":        {change: []string{`UPDATE messages SET attachments_json='[{"id":"a1"}]' WHERE id='user-msg'`}, attachments: []string{"a1"}, ok: true},
+		"same attachments":        {change: []string{`UPDATE messages SET attachments_json='[{"id":"a1","name":"a1.png","mime":"image/png","size":10,"path":"/fixture/a1.png"}]' WHERE id='user-msg'`}, attachments: []string{"a1"}, ok: true},
+		"attachment only an id":   {change: []string{`UPDATE messages SET attachments_json='[{"id":"a1"}]' WHERE id='user-msg'`}, attachments: []string{"a1"}},
+		"attachment name null":    {change: []string{`UPDATE messages SET attachments_json='[{"id":"a1","name":null,"mime":"image/png","size":10,"path":"/fixture/a1.png"}]' WHERE id='user-msg'`}, attachments: []string{"a1"}},
+		"attachment no path":      {change: []string{`UPDATE messages SET attachments_json='[{"id":"a1","name":"a1.png","mime":"image/png","size":10}]' WHERE id='user-msg'`}, attachments: []string{"a1"}},
+		"attachment size string":  {change: []string{`UPDATE messages SET attachments_json='[{"id":"a1","name":"a1.png","mime":"image/png","size":"10","path":"/fixture/a1.png"}]' WHERE id='user-msg'`}, attachments: []string{"a1"}},
 		"different text":          {text: "different"},
 		"different prompt text":   {change: []string{"UPDATE turns SET prompt_text='other' WHERE id='done'"}},
 		"not a web message":       {change: []string{"UPDATE messages SET source='hook' WHERE id='user-msg'"}},
@@ -41,7 +44,7 @@ func TestNativePromptReplayOfACompletedRequestIDChecksEveryRecordedField(t *test
 		"reply missing now":       {change: []string{"UPDATE messages SET reply_quote_json='" + reply + "' WHERE id='user-msg'"}},
 		"reply added now":         {reply: &reply},
 		"reply differs":           {change: []string{"UPDATE messages SET reply_quote_json='" + reply + "' WHERE id='user-msg'"}, reply: &other},
-		"attachments dropped":     {change: []string{`UPDATE messages SET attachments_json='[{"id":"a1"}]' WHERE id='user-msg'`}},
+		"attachments dropped":     {change: []string{`UPDATE messages SET attachments_json='[{"id":"a1","name":"a1.png","mime":"image/png","size":10,"path":"/fixture/a1.png"}]' WHERE id='user-msg'`}},
 		"attachments added":       {attachments: []string{"a1"}},
 		"delivery not ok":         {change: []string{"UPDATE turns SET delivery='unknown' WHERE id='done'"}},
 		"turn not completed":      {change: []string{"DELETE FROM messages", "DELETE FROM turns", "INSERT INTO turns(id,conversation_id,run_id,origin,status,delivery,client_request_id,prompt_text,created_at) VALUES('done','c','run','web','failed','ok','crid','fixture','2026-01-01T00:00:00.000Z')", "INSERT INTO messages(id,conversation_id,turn_id,role,content,source,created_at) VALUES('user-msg','c','done','user','fixture','web','2026-01-01T00:00:00.000Z')", "INSERT INTO messages(id,conversation_id,turn_id,role,content,source,created_at) VALUES('reply-msg','c','done','assistant','answer','transcript','2026-01-01T00:00:00.000Z')"}},
@@ -176,25 +179,5 @@ func TestFreshTargetIsUnavailableWithoutALiveAPIBotOrRuntime(t *testing.T) {
 	g.exec("UPDATE api_bot_sessions SET expires_at=?", db.IsoIn(3600))
 	if got, _ := g.native.FreshTarget(context.Background(), "api"); got != FreshUnavailable {
 		t.Fatal("a handed-off project is unavailable", got)
-	}
-}
-
-type deferredPorts struct{ *dbPorts }
-
-func (d deferredPorts) Plan(ctx context.Context, key FullKey, native bool) (TurnPlan, error) {
-	plan, err := d.dbPorts.Plan(ctx, key, native)
-	plan.Deferred = stop.APIUpstream
-	return plan, err
-}
-
-func TestSpawnReturnsAPlanDeferredErrorBeforeAnyRunnerWrite(t *testing.T) {
-	t.Parallel()
-	g := newRig16(t, seed16)
-	prov := answers("unused")
-	if err := g.rt.Spawn(context.Background(), deferredPorts{g.ports(prov)}, key16); !errors.Is(err, stop.APIUpstream) {
-		t.Fatal(err)
-	}
-	if prov.sends.Load() != 0 || g.rt.RegistryActive("r") || g.rt.ControlCount() != 0 {
-		t.Fatal("a deferred plan error installs nothing")
 	}
 }

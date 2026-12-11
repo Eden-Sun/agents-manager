@@ -29,7 +29,6 @@ type NativeDeps struct {
 	Stopper   BotStopper
 	Preflight StartPreflight
 	Hooks     NativeHooks
-	Prompt    PromptDeps
 }
 
 type Native struct {

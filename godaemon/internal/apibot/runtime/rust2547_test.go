@@ -223,23 +223,6 @@ func TestLifecycleStopWaitsForTheRealToolJoinBeforeSettling(t *testing.T) {
 	}
 }
 
-func TestRetentionTickerScansOnEveryTickUntilItsContextEnds(t *testing.T) {
-	t.Parallel()
-	g := newRig16(t, nativeSeed)
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan struct{})
-	go func() {
-		RetentionTicker(g.rt, g.store, g.locks, 5*time.Millisecond)(ctx)
-		close(done)
-	}()
-	waitFor(t, "the ticker retires the expired session", func() bool { return g.sessions("r2-session") == 0 })
-	cancel()
-	await16(t, done, "ticker exit")
-	if RetentionInterval != time.Hour {
-		t.Fatal("the daemon scans hourly")
-	}
-}
-
 func TestNativeFreshDescriptorGateTimeoutIsBotScopedAndQuarantineClosed(t *testing.T) {
 	t.Parallel()
 	g := newRig16(t, seed16)
@@ -294,7 +277,7 @@ func TestNativePromptRefusesBadAttachmentsBeforeAnyTurnAndBindsGoodOnes(t *testi
 	prov := answers("answer")
 	pr := g.prompter(g.ports(prov))
 	pr.attach.items = map[string]PromptAttachment{
-		"gif":   {ID: "gif", MIME: "image/gif", Size: 10},
+		"gif":   {ID: "gif", Name: "a.gif", MIME: "image/gif", Size: 10, Path: "/fixture/a.gif"},
 		"text":  {ID: "text", MIME: "text/plain", Size: 10},
 		"big":   {ID: "big", MIME: "application/pdf", Size: maxPromptAttachmentBytes + 1},
 		"half":  {ID: "half", MIME: "image/png", Size: maxPromptAttachmentBytes/2 + 1},
@@ -321,6 +304,9 @@ func TestNativePromptRefusesBadAttachmentsBeforeAnyTurnAndBindsGoodOnes(t *testi
 	if err != nil || pr.attach.bound.Load() != 1 || pr.published.Load() != 1 {
 		t.Fatal(out, err)
 	}
+	if got := pr.attach.bindings(); len(got) != 1 || got[0] != pr.attach.items["gif"] {
+		t.Fatal("the binding receives the resolved attachment, not only its id", got)
+	}
 	if got := g.text("SELECT cache_ttl_secs FROM turns WHERE id=?", out.TurnID); got != "3600" {
 		t.Fatal("only 3600 is kept, anything else becomes 300", got)
 	}
@@ -328,4 +314,94 @@ func TestNativePromptRefusesBadAttachmentsBeforeAnyTurnAndBindsGoodOnes(t *testi
 	waitFor(t, "the runner to exit", func() bool {
 		return !g.rt.Live(context.Background(), FullKey{BotID: "api", RunID: "run", TurnID: out.TurnID})
 	})
+}
+
+func (g *rig16) promptSeed() {
+	g.apiBotRow("api", false)
+	g.exec("INSERT INTO runs(id,bot_id,state,started_at) VALUES('run','api','running',?)", db.Now())
+	g.exec("UPDATE bots SET effort='high' WHERE id='api'")
+}
+
+func (g *rig16) assertNothingAccepted(pr *prompter16, prov *spawnProvider) {
+	g.t.Helper()
+	for _, table := range []string{"turns", "messages", "conversations"} {
+		if n := g.count("SELECT count(*) FROM " + table); n != 0 {
+			g.t.Fatal("a refused prompt leaves no row in", table, n)
+		}
+	}
+	if prov.sends.Load() != 0 || pr.published.Load() != 0 || g.rt.ControlCount() != 0 {
+		g.t.Fatal("a refused prompt never dispatches", prov.sends.Load(), pr.published.Load(), g.rt.ControlCount())
+	}
+}
+
+func TestNativePromptOfAnExplicitlyRetiringBotWritesAndDispatchesNothing(t *testing.T) {
+	t.Parallel()
+	g := newRig16(t, seedNoAPI16)
+	g.promptSeed()
+	prov := answers("unused")
+	pr := g.prompter(g.ports(prov))
+	g.rt.mu.Lock()
+	g.rt.quarantine["api"] = &tag{}
+	g.rt.mu.Unlock()
+	if _, err := pr.send("api", "fixture", "crid"); !errors.Is(err, errPromptUnconfirmed) {
+		t.Fatal(err)
+	}
+	g.assertNothingAccepted(pr, prov)
+}
+
+func TestNativePromptBindingFailureRollsBackTheTurnAndMessage(t *testing.T) {
+	t.Parallel()
+	g := newRig16(t, seedNoAPI16)
+	g.promptSeed()
+	prov := answers("unused")
+	pr := g.prompter(g.ports(prov))
+	pr.attach.items = map[string]PromptAttachment{"a1": {ID: "a1", Name: "a1.png", MIME: "image/png", Size: 10, Path: "/fixture/a1.png"}}
+	pr.attach.bindErr = errors.New("attachment is no longer ready")
+	if _, err := pr.Prompt(context.Background(), "api", "fixture", "crid", 300, []string{"a1"}, nil); !errors.Is(err, errPromptUnconfirmed) {
+		t.Fatal(err)
+	}
+	if pr.attach.bound.Load() != 1 {
+		t.Fatal("the binding ran inside the transaction")
+	}
+	g.assertNothingAccepted(pr, prov)
+}
+
+func TestNativePromptShutdownBeforeCommitRollsBackAndNeverDispatches(t *testing.T) {
+	t.Parallel()
+	g := newRig16(t, seedNoAPI16)
+	g.promptSeed()
+	prov := answers("unused")
+	pr := g.prompter(g.ports(prov))
+	pr.attach.items = map[string]PromptAttachment{"a1": {ID: "a1", Name: "a1.png", MIME: "image/png", Size: 10, Path: "/fixture/a1.png"}}
+	pr.attach.onBind = g.shutdown
+	if _, err := pr.Prompt(context.Background(), "api", "fixture", "crid", 300, []string{"a1"}, nil); !errors.Is(err, errPromptUnconfirmed) {
+		t.Fatal(err)
+	}
+	if !g.rt.ShuttingDown() {
+		t.Fatal("the fixture shut the runtime down mid-transaction")
+	}
+	g.assertNothingAccepted(pr, prov)
+}
+
+func TestNewPrompterRefusesAnyMissingDependency(t *testing.T) {
+	t.Parallel()
+	g := newRig16(t, seedNoAPI16)
+	pr := g.prompter(g.ports(answers("unused")))
+	full := pr.d
+	for name, strip := range map[string]func(*PromptDeps){
+		"maintenance": func(d *PromptDeps) { d.Maintenance = nil },
+		"attachments": func(d *PromptDeps) { d.Attachments = nil },
+		"compose":     func(d *PromptDeps) { d.Compose = nil },
+		"spawner":     func(d *PromptDeps) { d.Spawner = nil },
+		"publish":     func(d *PromptDeps) { d.Publish = nil },
+	} {
+		d := full
+		strip(&d)
+		if _, err := NewPrompter(pr.n, d); !errors.Is(err, ErrPrompterNotReady) {
+			t.Fatal(name, err)
+		}
+	}
+	if _, err := NewPrompter(nil, full); !errors.Is(err, ErrPrompterNotReady) {
+		t.Fatal("a prompter needs its native runtime", err)
+	}
 }

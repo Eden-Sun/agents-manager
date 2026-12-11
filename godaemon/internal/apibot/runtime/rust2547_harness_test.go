@@ -2,6 +2,7 @@ package runtime
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"sync"
 	"sync/atomic"
@@ -72,8 +73,12 @@ func (w *window16) WindowHeld(context.Context) (*ports.WindowHeld, *ports.Window
 }
 
 type attachments16 struct {
-	items map[string]PromptAttachment
-	bound atomic.Int32
+	items   map[string]PromptAttachment
+	bound   atomic.Int32
+	mu      sync.Mutex
+	got     []PromptAttachment
+	bindErr error
+	onBind  func()
 }
 
 func (a *attachments16) Resolve(_ context.Context, _ string, ids []string) ([]PromptAttachment, error) {
@@ -88,13 +93,56 @@ func (a *attachments16) Resolve(_ context.Context, _ string, ids []string) ([]Pr
 	return out, nil
 }
 
-func (a *attachments16) BindTx(context.Context, db.CoreConn, string, []string) error {
+func (a *attachments16) BindTx(ctx context.Context, q db.CoreConn, message string, items []PromptAttachment) error {
 	a.bound.Add(1)
-	return nil
+	a.mu.Lock()
+	a.got = items
+	a.mu.Unlock()
+	if _, err := q.ExecContext(ctx, "UPDATE messages SET attachments_json=? WHERE id=?", attachmentsJSON16(items), message); err != nil {
+		return err
+	}
+	if a.onBind != nil {
+		a.onBind()
+	}
+	return a.bindErr
+}
+
+func (a *attachments16) bindings() []PromptAttachment {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.got
+}
+
+func attachmentsJSON16(items []PromptAttachment) string {
+	type row struct {
+		ID   string `json:"id"`
+		Name string `json:"name"`
+		MIME string `json:"mime"`
+		Size int64  `json:"size"`
+		Path string `json:"path"`
+	}
+	rows := make([]row, 0, len(items))
+	for _, a := range items {
+		rows = append(rows, row(a))
+	}
+	out, err := json.Marshal(rows)
+	if err != nil {
+		panic(err)
+	}
+	return string(out)
+}
+
+type spawnVia16 struct {
+	rt *Runtime
+	p  SpawnPorts
+}
+
+func (s spawnVia16) SpawnNative(ctx context.Context, key FullKey) error {
+	return s.rt.SpawnNative(ctx, s.p, key)
 }
 
 type prompter16 struct {
-	*Native
+	*Prompter
 	window    *window16
 	attach    *attachments16
 	published atomic.Int32
@@ -103,20 +151,27 @@ type prompter16 struct {
 
 func (g *rig16) prompter(p SpawnPorts) *prompter16 {
 	g.t.Helper()
+	return g.prompterOn(spawnVia16{g.rt, p})
+}
+
+func (g *rig16) prompterOn(spawner NativeSpawner) *prompter16 {
+	g.t.Helper()
 	pr := &prompter16{window: &window16{}, attach: &attachments16{items: map[string]PromptAttachment{}}}
 	native, err := NewNative(NativeDeps{Runtime: g.rt, Store: g.store, Locks: g.locks, Stopper: g.stopper, Preflight: g.pre,
 		Hooks: NativeHooks{PendingLostAck: func(crid string) bool {
 			_, ok := pr.lostAck.LoadAndDelete(crid)
 			return ok
-		}},
-		Prompt: PromptDeps{Maintenance: pr.window, Attachments: pr.attach, Ports: p,
-			Compose: func(text string, _ *string) string { return text },
-			Publish: func(context.Context, string, string) { pr.published.Add(1) }}})
+		}}})
 	if err != nil {
 		g.t.Fatal(err)
 	}
-	pr.Native = native
 	g.t.Cleanup(native.Close)
+	pr.Prompter, err = NewPrompter(native, PromptDeps{Maintenance: pr.window, Attachments: pr.attach, Spawner: spawner,
+		Compose: func(text string, _ *string) string { return text },
+		Publish: func(context.Context, string, string) { pr.published.Add(1) }})
+	if err != nil {
+		g.t.Fatal(err)
+	}
 	return pr
 }
 
