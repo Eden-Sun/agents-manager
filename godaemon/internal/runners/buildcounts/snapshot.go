@@ -36,13 +36,8 @@ func ShadowProbe(remotecargo.BuildTarget, string) (uint64, uint64, error) {
 
 var SlotLock sync.Mutex
 
-type Store interface {
-	Read(fn func(q db.CoreConn) error) error
-	Write(ctx context.Context, fn func(q db.CoreConn) error) error
-}
-
 type Snapshotter struct {
-	Store   Store
+	Store   *db.CoreStore
 	Lock    sync.Locker
 	Config  func() Build
 	DataDir string
@@ -50,7 +45,7 @@ type Snapshotter struct {
 	Probe   Probe
 }
 
-func New(store Store, dataDir, configPath, home string) *Snapshotter {
+func New(store *db.CoreStore, dataDir, configPath, home string) *Snapshotter {
 	return &Snapshotter{Store: store, Lock: &SlotLock, Config: ConfigAt(configPath).Fresh, DataDir: dataDir, Home: home, Probe: SSHProbe}
 }
 
