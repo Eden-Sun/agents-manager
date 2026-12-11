@@ -23,7 +23,7 @@ type AfterConnect interface {
 	BeforeDetect(ctx context.Context, host string)
 	BeforeTighten(ctx context.Context, host string)
 	AfterTighten(ctx context.Context, host string)
-	WaitStartupReady(ctx context.Context)
+	WaitStartupReady(ctx context.Context) error
 	Autostart(ctx context.Context, host string, reconciled bool)
 }
 
@@ -85,6 +85,8 @@ func (h *Hooks) HostConnected(ctx context.Context, host string) {
 		h.loops.TightenSoon(host)
 	}
 	h.after.AfterTighten(ctx, host)
-	h.after.WaitStartupReady(ctx)
+	if h.after.WaitStartupReady(ctx) != nil {
+		return
+	}
 	h.after.Autostart(ctx, host, reconciled)
 }

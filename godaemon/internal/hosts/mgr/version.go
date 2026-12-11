@@ -31,7 +31,10 @@ func (m *Manager) RefreshVersion(ctx context.Context, name string, fence ports.H
 	connected := st.Connected
 	before := m.VersionSummary(name, connected, tools.HerdrCLI(name))
 	if c := m.Client(name); c != nil {
-		_, _ = c.Ping()
+		_, _ = c.PingContext(ctx)
+	}
+	if ctx.Err() != nil {
+		return false
 	}
 	current := func() bool {
 		ok, err := m.auth.IsCurrent(ctx, fence)

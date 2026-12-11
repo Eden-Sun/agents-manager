@@ -248,6 +248,9 @@ func (m *Manager) StatusOf(name string) (Status, bool) {
 }
 
 func (m *Manager) Reconnect(ctx context.Context, name string) (connected bool, errMsg string, ok bool) {
+	if m.replay && name == hosts.LocalHost {
+		return false, ReplayError, true
+	}
 	if name == hosts.LocalHost {
 		ok := m.pingLocal()
 		m.cfg.Hooks.SetLocalHerdrConnected(ok)
