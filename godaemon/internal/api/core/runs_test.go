@@ -88,11 +88,13 @@ type fakes struct {
 	scope     *expertcluster.Scope
 	reconcile func()
 	followups map[string]map[string]any
+	followed  []string
 }
 
 func (f *fakes) RedirectedOpen(context.Context, string, string) (bool, error) { return false, nil }
 func (f *fakes) Acting(context.Context, string) bool                          { return false }
 func (f *fakes) FollowupView(_ context.Context, id, _, _ string, turn, notified *string, _ relay.FollowCfg) map[string]any {
+	f.followed = append(f.followed, id)
 	if turn == nil || notified == nil {
 		return nil
 	}

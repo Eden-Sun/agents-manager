@@ -92,7 +92,12 @@ func listRelayRequests(w http.ResponseWriter, r *http.Request, rt *Runtime) {
 		return
 	}
 	cfg := relay.FollowCfgFromEnv()
-	cutoff := time.Now().UTC().Add(-time.Duration(cfg.WindowSec) * time.Second).Format("2006-01-02T15:04:05.000Z")
+	now := time.Now()
+	cutoff, ok := relay.WindowCutoff(now, cfg)
+	if _, later := relay.ShiftSecs(now, cfg.WindowSec); !ok || !later {
+		deps.Proxy(w, r)
+		return
+	}
 	ctx := r.Context()
 	var rows []relayRequestRow
 	err := rt.Store.Read(func(cq db.CoreConn) error {

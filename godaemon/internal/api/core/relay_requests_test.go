@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"os"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -240,5 +241,45 @@ func TestOnlyNotifiedRequestsCarryAFollowup(t *testing.T) {
 		if got := r["followup"] != nil; got != (r["id"] == "notified") {
 			t.Fatalf("%v: followup %v", r["id"], r["followup"])
 		}
+	}
+	if !slices.Equal(e.f.followed, []string{"notified"}) {
+		t.Fatalf("followup looked up for %v", e.f.followed)
+	}
+}
+
+func TestAFollowupWindowPastTimeDurationKeepsTheWorkingNotifiedRequest(t *testing.T) {
+	e := resolveEnv(t)
+	t.Setenv("AM_RELAY_FOLLOWUP_SEC", "9223372037")
+	e.exec(t, "INSERT INTO runs(id,bot_id,state,agent_status,pane_id,agent_name,started_at) VALUES('rk','b','running','working','pk','keep','t')")
+	e.exec(t, "INSERT INTO conversations (id, bot_id, created_at) VALUES ('cb', 'b', 't')")
+	e.exec(t, "INSERT INTO turns(id,conversation_id,origin,status,delivery,created_at) VALUES ('tk','cb','web','completed','ok','t'), ('tq','cb','web','completed','ok','t')")
+	e.request(t, "kept", "plain", "b", "notified", "x", "to_run_id='rk', to_turn_id='tk', created_at='"+ago(15*time.Minute)+"', notified_at='"+ago(10*time.Minute)+"'")
+	e.request(t, "ancient", "plain", "b", "notified", "x", "to_run_id='rk', to_turn_id='tq', created_at='1700-01-01T00:00:00.000Z', notified_at='1700-01-01T00:00:00.000Z'")
+	e.f.followups = map[string]map[string]any{"kept": {"state": "waiting"}, "ancient": {"state": "waiting"}}
+	rows := e.requests(t, "?active=1&from=plain", asPlain)
+	if len(rows) != 1 || rows[0]["id"] != "kept" || rows[0]["phase"] != "running" {
+		t.Fatalf("%v", rows)
+	}
+	if len(e.up.hits) != 0 {
+		t.Fatalf("proxied %v", e.up.hits)
+	}
+}
+
+func TestAFollowupWindowChronoCannotRepresentIsLeftToRust(t *testing.T) {
+	e := resolveEnv(t)
+	t.Setenv("AM_RELAY_FOLLOWUP_SEC", "8000000000000")
+	e.requests(t, "?from=plain", asPlain)
+	if len(e.up.hits) != 0 {
+		t.Fatalf("8e12 s is still inside chrono's range: %v", e.up.hits)
+	}
+	for _, v := range []string{"8300000000000", "9223372036854776"} {
+		t.Setenv("AM_RELAY_FOLLOWUP_SEC", v)
+		hits := len(e.up.hits)
+		if w := e.do(http.MethodGet, "/api/relay-requests?from=plain", "", asPlain); w.Code != http.StatusTeapot || len(e.up.hits) != hits+1 {
+			t.Fatalf("%s: %d %v", v, w.Code, e.up.hits)
+		}
+	}
+	if w := e.do(http.MethodGet, "/api/relay-requests?active=1", "", asPlain); w.Code != http.StatusBadRequest {
+		t.Fatalf("active_requires_from comes first: %d", w.Code)
 	}
 }
