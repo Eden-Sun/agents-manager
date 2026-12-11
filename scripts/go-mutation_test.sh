@@ -114,6 +114,30 @@ out="$(AGM_GO_MUTATION_SLOTS_DIR="$T/slots" AGM_GO_MUTATION_SLOT_COUNT=1 "$M" --
 if [ "$rc" = 0 ]; then ok "拿到 heavy 名額後整個工作照跑"; else bad "slot free rc=$rc: $out"; fi
 exec 7>&-
 
+cat >"$R/godaemon/gate/leak_test.go" <<'EOF'
+package gate
+
+import (
+	"os"
+	"os/exec"
+	"testing"
+)
+
+func TestLeavesAChildBehind(t *testing.T) {
+	f := os.Getenv("LEAK_PIDS")
+	if f == "" {
+		return
+	}
+	if err := exec.Command("sh", "-c", "sleep 30 </dev/null >/dev/null 2>&1 & echo $! >>\"$LEAK_PIDS\"").Run(); err != nil {
+		t.Fatal(err)
+	}
+}
+EOF
+out="$(LEAK_PIDS="$T/leak.pids" AGM_GO_MUTATION_SLOTS_DIR="$T/slots" AGM_GO_MUTATION_SLOT_COUNT=1 "$M" --timeout 30 gate/strong.go 2>&1)" && rc=0 || rc=$?
+if [ "$rc" = 0 ] && [ -s "$T/leak.pids" ] && flock -n "$T/lock" true && flock -n "$T/slots/heavy.1" true; then ok "測試留下的子行程不持有變異鎖與 heavy 名額"; else bad "殘留子行程卡住鎖 rc=$rc: $out"; fi
+xargs kill <"$T/leak.pids" 2>/dev/null || true
+rm "$R/godaemon/gate/leak_test.go"
+
 cat >>"$R/godaemon/gate/gate_test.go" <<'EOF'
 
 func TestBroken(t *testing.T) { t.Fatal("broken") }
