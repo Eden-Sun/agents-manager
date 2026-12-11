@@ -278,3 +278,28 @@ func TestShortModelSanitizeAndJSON(t *testing.T) {
 		t.Fatal("names_by_bot")
 	}
 }
+
+func TestPickBestTieBreakersMatchRust(t *testing.T) {
+	mk := func(id string, ctx *float64) Member {
+		x := m(id, "claude-haiku-4-5", "", "")
+		x.Idle, x.ContextPct, x.Since = true, ctx, sp("2026-11-02T01:00:00Z")
+		return x
+	}
+	if idOf(PickBestMember([]Member{mk("a", fp(0.0)), mk("b", fp(math.Copysign(0, -1)))}, nil)) != "b" {
+		t.Fatal("context 比較照 f64::total_cmp：-0.0 小於 0.0")
+	}
+	if idOf(PickBestMember([]Member{mk("b", fp(20)), mk("a", fp(20))}, nil)) != "a" {
+		t.Fatal("完全平手依 id 由小到大")
+	}
+	stopped := mk("a", fp(1))
+	stopped.Running = false
+	if idOf(PickBestMember([]Member{stopped, mk("b", fp(90))}, nil)) != "b" {
+		t.Fatal("Idle 但沒在跑的成員不能挑")
+	}
+	if idOf(PickBestMember([]Member{mk("a", nil), mk("b", fp(25))}, nil)) != "b" {
+		t.Fatal("未知 context 當 50，輸給 25%")
+	}
+	if idOf(PickBestMember([]Member{mk("b", fp(75)), mk("a", nil)}, nil)) != "a" {
+		t.Fatal("未知 context 當 50，勝過 75%")
+	}
+}
