@@ -1,0 +1,38 @@
+package apierrnudge
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/testdb"
+)
+
+const factsSeed = `
+INSERT INTO projects (id, path, label, host, created_at) VALUES ('p1','/p1','p1','local','t');
+INSERT INTO bots (id, project_id, name, kind, hook_token, created_at) VALUES ('b1','p1','hooky','claude','h1','t');
+INSERT INTO runs (id, bot_id, state, agent_status, pane_id, started_at, turn_error) VALUES ('r1','b1','running','idle','w1:p1','t','API Error: Connection lost mid-response.');
+INSERT INTO conversations (id, bot_id, created_at) VALUES ('c1','b1','t');
+INSERT INTO turns (id, conversation_id, run_id, origin, status, delivery, created_at) VALUES ('t0','c1','r1','web','failed','ok','2026-01-01T00:00:00Z');
+INSERT INTO turns (id, conversation_id, run_id, origin, status, delivery, created_at, client_request_id) VALUES ('t1','c1','r1','web','failed','ok','2026-01-01T00:00:01Z','api-error-nudge:t0');
+`
+
+func TestFactsReadTheLatestTurnAndTheVerdictInputs(t *testing.T) {
+	store, _ := testdb.ShadowStore(t, factsSeed)
+	hold := time.Unix(1, 0)
+	f := Facts{DB: store, HoldOf: func(string) *time.Time { return &hold }}
+	arm, err := f.ArmFacts(context.Background(), "b1", "r1")
+	if err != nil || arm == nil {
+		t.Fatal(arm, err)
+	}
+	if arm.BotKind != "claude" || arm.BotName != "hooky" || arm.TurnID != "t1" || arm.CRID == nil || *arm.CRID != "api-error-nudge:t0" || arm.TurnError == nil {
+		t.Fatalf("%+v", arm)
+	}
+	in, err := f.VerdictInput(context.Background(), "b1", Armed{RunID: "r1", TurnID: "t1"})
+	if err != nil || in.Run == nil || in.Run.ID != "r1" || in.InFlight || in.Queued != 0 || in.LastTurnID == nil || *in.LastTurnID != "t1" || in.HoldAt != &hold {
+		t.Fatalf("%+v %v", in, err)
+	}
+	if none, err := f.ArmFacts(context.Background(), "nope", "r1"); err != nil || none != nil {
+		t.Fatal(none, err)
+	}
+}
