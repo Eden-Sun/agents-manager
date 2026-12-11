@@ -220,3 +220,13 @@ func TestJudgeKeysStayInJudgeWhenAgentsHeaderIsInsertedRightAfterIt(t *testing.T
 		t.Fatalf("%q", text)
 	}
 }
+
+func TestServerFollowsProjectsWithoutBlankLineLikeRust(t *testing.T) {
+	old := "[[projects]]\nid = \"p1\"\nlabel = \"x\"\npath = \"/srv/p\"\n"
+	path := scratch(t, old)
+	text := update(t, path, func(c *config.Config) error { c.Server.Listen = "0.0.0.0:1"; return nil })
+	want := old + "mode = \"parent_child\"\nhost = \"local\"\nbots = []\n[server]\nlisten = \"0.0.0.0:1\"\nherdr_session = \"agents-manager\"\n"
+	if text != want {
+		t.Fatalf("got  %q\nwant %q", text, want)
+	}
+}
