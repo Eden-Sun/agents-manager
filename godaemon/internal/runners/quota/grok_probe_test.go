@@ -10,10 +10,13 @@ import (
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/herdr"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports/portstest"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/probews"
 	qm "github.com/Eden-Sun/agents-manager/godaemon/internal/quota"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/tools"
 )
+
+const grokTestSocket = "/run/herdr/m4p.sock"
 
 const grokUsageScreen = "Weekly limit (SuperGrok)\n  ████░░  14%\n  Resets: September 12, 2027 16:28"
 
@@ -115,10 +118,10 @@ func grokFixture(t *testing.T) (*GrokDeps, *fakeProbeHerdr, *fakeGrokStore, *boo
 		Detect:        func(context.Context, string) error { t.Error("already detected"); return nil },
 		MarkLoggedOut: func(string) { *loggedOut = true },
 		Client: func(context.Context, ports.HostFence) (ProbeClient, error) {
-			return ProbeClient{Herdr: h, Session: "agents-manager"}, nil
+			return ProbeClient{Herdr: h, Socket: grokTestSocket}, nil
 		},
 		Label:   func(context.Context, string) string { return GrokProbeLabel },
-		Probes:  probews.New(context.Background(), nil, "", time.Now),
+		Probes:  probews.New(portstest.NewFakeClock(0), portstest.NewFakeLocalFS(nil)),
 		Store:   store,
 		Locks:   NewHostProbeLocks(),
 		Backoff: NewBackoff(time.Now),
@@ -235,7 +238,7 @@ func TestAGrokProbePublishesFencedAndClosesItsWorkspace(t *testing.T) {
 	if strings.Join(h.sent, ",") != "/usage,Enter" {
 		t.Fatalf("keys %v", h.sent)
 	}
-	if len(h.closed) != 1 || len(d.Probes.Leftovers("m4p", "agents-manager")) != 0 {
+	if len(h.closed) != 1 || len(d.Probes.Leftovers(grokTestSocket)) != 0 || d.Probes.IsOurs("/run/herdr/other.sock", h.closed[0]) {
 		t.Fatalf("workspace closed and deregistered: %v", h.closed)
 	}
 }

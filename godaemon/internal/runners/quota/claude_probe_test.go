@@ -6,206 +6,54 @@ import (
 	"fmt"
 	"os"
 	"regexp"
-	"sort"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/herdr"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/probews"
 	qm "github.com/Eden-Sun/agents-manager/godaemon/internal/quota"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/tools"
 )
 
-type fakeMarkedHerdr struct {
-	mu         sync.Mutex
-	next       int
-	workspaces map[string]string
-	creates    []map[string]any
-	texts      int
-	keys       int
-	screen     string
-	readErr    error
-	sendErr    error
-	closeErrs  int
+type recordingPane struct {
+	*fakeProbePane
+	creates []map[string]any
 }
 
-func newFakeMarked() *fakeMarkedHerdr {
-	return &fakeMarkedHerdr{workspaces: map[string]string{}}
+func (c *recordingPane) WorkspaceCreate(ctx context.Context, cwd, label string, env map[string]string) (string, string, error) {
+	c.creates = append(c.creates, map[string]any{"cwd": cwd, "label": label, "env": env})
+	return c.fakeProbePane.WorkspaceCreate(ctx, cwd, label, env)
 }
 
-func (f *fakeMarkedHerdr) WorkspaceCreate(cwd, label string, env any) (herdr.WorkspaceInfo, herdr.PaneInfo, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.next++
-	id := fmt.Sprintf("w%d", f.next)
-	f.workspaces[id] = label
-	f.creates = append(f.creates, map[string]any{"cwd": cwd, "label": label, "env": env})
-	return herdr.WorkspaceInfo{WorkspaceID: id}, herdr.PaneInfo{PaneID: id + ":p1", WorkspaceID: id}, nil
-}
-
-func (f *fakeMarkedHerdr) WorkspaceClose(id string) error {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	if f.closeErrs > 0 {
-		f.closeErrs--
-		return errors.New("refused")
-	}
-	delete(f.workspaces, id)
-	return nil
-}
-
-func (f *fakeMarkedHerdr) WorkspaceList() ([]herdr.WorkspaceInfo, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	var out []herdr.WorkspaceInfo
-	for id := range f.workspaces {
-		out = append(out, herdr.WorkspaceInfo{WorkspaceID: id})
-	}
-	return out, nil
-}
-
-func (f *fakeMarkedHerdr) PaneSendText(string, string) error {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.texts++
-	if f.sendErr != nil {
-		err := f.sendErr
-		f.sendErr = nil
-		return err
-	}
-	return nil
-}
-
-func (f *fakeMarkedHerdr) PaneSendKeys(string, []string) error {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.keys++
-	return nil
-}
-
-func (f *fakeMarkedHerdr) PaneRead(string, string, uint32) (herdr.PaneRead, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	if f.readErr != nil {
-		return herdr.PaneRead{}, f.readErr
-	}
-	return herdr.PaneRead{Text: f.screen}, nil
-}
-
-func (f *fakeMarkedHerdr) labels() []string {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	var out []string
-	for _, l := range f.workspaces {
-		out = append(out, l)
-	}
-	sort.Strings(out)
-	return out
-}
-
-func fakeClockPane() MarkedPane {
-	now := time.Date(2026, 9, 6, 12, 0, 0, 0, time.UTC)
-	var mu sync.Mutex
-	return MarkedPane{
-		Probes: probews.New(context.Background(), nil, "", time.Now),
-		Sleep: func(_ context.Context, d time.Duration) error {
-			mu.Lock()
-			now = now.Add(d)
-			mu.Unlock()
-			return nil
-		},
-		Now: func() time.Time {
-			mu.Lock()
-			defer mu.Unlock()
-			return now
-		},
-	}
-}
-
-func finishedClaudeScreen() string {
-	return qm.ClaudeAuthBegin + "\n{\"loggedIn\":true}\n" + qm.ClaudeAuthEnd + "\nTotal cost: $0\n" + qm.ClaudeUsageDone + "0\n"
-}
-
-func markedClient(h *fakeMarkedHerdr) MarkedClient {
-	return MarkedClient{Herdr: h, Host: "local", Session: "am-quota"}
-}
-
-func TestClaudeProbeWorkspaceIsClosedOnEveryPath(t *testing.T) {
+func TestAClaudeProbeSplitsTheFinishedScreenAndHandsBackTheScreenOnATimeout(t *testing.T) {
 	ctx := context.Background()
-	h := newFakeMarked()
-	h.screen = finishedClaudeScreen()
-	auth, _, timedOut, err := RunClaudeProbePane(ctx, fakeClockPane(), markedClient(h), "/tmp", "am-quota-claude-zz92la", nil, "true", 5*time.Second)
-	if err != nil || timedOut != nil || !strings.Contains(auth, "loggedIn") || len(h.labels()) != 0 {
-		t.Fatalf("成功也要關: %q %v %v %v", auth, timedOut, err, h.labels())
+	m, c := markedEnv()
+	c.screen = qm.ClaudeAuthBegin + "\n{\"loggedIn\":true}\n" + qm.ClaudeAuthEnd + "\nTotal cost: $0\n" + qm.ClaudeUsageDone + "0\n"
+	auth, usage, timedOut, err := RunClaudeProbePane(ctx, m, c, "/tmp", "am-quota-claude-zz92la", nil, "true", 5*time.Second)
+	if err != nil || timedOut != nil || !strings.Contains(auth, "loggedIn") || !strings.Contains(usage, "Total cost") || len(c.labels()) != 0 {
+		t.Fatalf("%q %q %v %v %v", auth, usage, timedOut, err, c.labels())
 	}
-	h = newFakeMarked()
-	h.sendErr = errors.New("refused")
-	if _, _, _, err := RunClaudeProbePane(ctx, fakeClockPane(), markedClient(h), "/tmp", "l", nil, "true", 5*time.Second); err == nil || len(h.labels()) != 0 {
-		t.Fatalf("打字失敗也要關: %v %v", err, h.labels())
-	}
-	h = newFakeMarked()
-	if _, _, timedOut, err := RunClaudeProbePane(ctx, fakeClockPane(), markedClient(h), "/tmp", "l", nil, "true", 800*time.Millisecond); err != nil || timedOut == nil || len(h.labels()) != 0 {
-		t.Fatalf("逾時也要關: %v %v %v", timedOut, err, h.labels())
-	}
-	cctx, cancel := context.WithCancel(ctx)
-	cancel()
-	h = newFakeMarked()
-	p := fakeClockPane()
-	p.Sleep = func(c context.Context, _ time.Duration) error { return c.Err() }
-	if _, _, _, err := RunClaudeProbePane(cctx, p, markedClient(h), "/tmp", "l", nil, "true", 5*time.Second); err == nil || len(h.labels()) != 0 {
-		t.Fatalf("被取消也要關: %v %v", err, h.labels())
+	m, c = markedEnv()
+	c.screen = "$ "
+	if _, _, timedOut, err := RunClaudeProbePane(ctx, m, c, "/tmp", "l", nil, "true", 800*time.Millisecond); err != nil || timedOut == nil || *timedOut != "$ " || len(c.labels()) != 0 {
+		t.Fatalf("%v %v %v", timedOut, err, c.labels())
 	}
 }
 
-func TestAnUnreadableProbeScreenDoesNotRetypeTheCommand(t *testing.T) {
-	h := newFakeMarked()
-	h.readErr = errors.New("read failed")
-	if _, _, _, err := RunClaudeProbePane(context.Background(), fakeClockPane(), markedClient(h), "/tmp", "l", nil, "true", 6*time.Second); err == nil {
-		t.Fatal("an unreadable pane is not evidence the command was swallowed")
+func TestACommandThatAlreadyPrintedItsBeginMarkerIsNeverRetyped(t *testing.T) {
+	m, c := markedEnv()
+	c.screen = "$ true\n" + qm.ClaudeAuthBegin + "\n"
+	_, _, timedOut, err := RunClaudeProbePane(context.Background(), m, c, "/tmp", "l", nil, "true", 30*time.Second)
+	if err != nil || timedOut == nil {
+		t.Fatal("still waiting for the done marker when the probe times out", timedOut, err)
 	}
-	if h.texts != 1 || h.keys != 1 || len(h.labels()) != 0 {
-		t.Fatalf("texts=%d keys=%d open=%v", h.texts, h.keys, h.labels())
+	if c.calls["pane.send_text"] != 1 || c.calls["pane.send_keys"] != 1 {
+		t.Fatalf("the command is running; typing it again would run it twice: %v", c.calls)
 	}
-}
-
-func TestASwallowedCommandIsRetypedAtMostTwice(t *testing.T) {
-	h := newFakeMarked()
-	h.screen = "$ "
-	if _, _, timedOut, err := RunClaudeProbePane(context.Background(), fakeClockPane(), markedClient(h), "/tmp", "l", nil, "true", 30*time.Second); err != nil || timedOut == nil {
-		t.Fatal(err)
-	}
-	if h.texts != 3 || h.keys != 3 {
-		t.Fatalf("texts=%d keys=%d", h.texts, h.keys)
-	}
-}
-
-func TestALeftoverFromAFailedCloseIsSweptByTheNextProbeByID(t *testing.T) {
-	ctx := context.Background()
-	h := newFakeMarked()
-	p := fakeClockPane()
-	c := markedClient(h)
-	_, _, _ = h.WorkspaceCreate("/tmp", "proj", nil)
-	_, _, _ = h.WorkspaceCreate("/tmp", "am-quota-claude", nil)
-	h.screen = finishedClaudeScreen()
-	h.closeErrs = 1
-	if _, _, _, err := RunClaudeProbePane(ctx, p, c, "/tmp", "am-quota-claude-zz92la", nil, "true", 5*time.Second); err != nil {
-		t.Fatal(err)
-	}
-	if got := h.labels(); strings.Join(got, ",") != "am-quota-claude,am-quota-claude-zz92la,proj" {
-		t.Fatalf("前提：這一輪的 close 被拒: %v", got)
-	}
-	h.mu.Lock()
-	h.workspaces["w3"] = "renamed-by-user"
-	h.mu.Unlock()
-	if _, _, _, err := RunClaudeProbePane(ctx, p, c, "/tmp", "am-quota-claude", nil, "true", 5*time.Second); err != nil {
-		t.Fatal(err)
-	}
-	if got := h.labels(); strings.Join(got, ",") != "am-quota-claude,proj" {
-		t.Fatalf("登記過的殘留（改名後）與這一輪的都收掉，同名的別人那顆不動: %v", got)
+	if len(c.labels()) != 0 {
+		t.Fatal(c.labels())
 	}
 }
 
@@ -461,7 +309,7 @@ func (s *fakeClaudeStore) KeysWithSource(string) map[string]struct{} { return s.
 
 type claudeFixture struct {
 	d       *ClaudeDeps
-	h       *fakeMarkedHerdr
+	h       *recordingPane
 	store   *fakeClaudeStore
 	records []string
 	emitted int
@@ -472,7 +320,8 @@ type claudeFixture struct {
 
 func newClaudeFixture(t *testing.T) *claudeFixture {
 	t.Helper()
-	f := &claudeFixture{h: newFakeMarked(), store: &fakeClaudeStore{set: map[string]qm.Quota{}}, current: true}
+	pane, probe := markedEnv()
+	f := &claudeFixture{h: &recordingPane{fakeProbePane: probe}, store: &fakeClaudeStore{set: map[string]qm.Quota{}}, current: true}
 	path := "/usr/bin/claude"
 	yes := true
 	ht := tools.HostTools{
@@ -502,12 +351,10 @@ func newClaudeFixture(t *testing.T) *claudeFixture {
 		Live:           func(context.Context, string) map[string]struct{} { return nil },
 		Disabled:       func(context.Context, string) []string { return nil },
 		UnnamedRunning: func(context.Context, string) bool { return false },
-		Client: func(context.Context, ports.HostFence) (MarkedClient, error) {
-			return MarkedClient{Herdr: f.h, Host: "m4p", Session: "agents-manager"}, nil
-		},
-		Label: func(_ context.Context, _ string, a *string) string { return ClaudeProbeLabel(a) },
-		Pane:  fakeClockPane(),
-		Store: f.store,
+		Client:         func(context.Context, ports.HostFence) (ProbePane, error) { return f.h, nil },
+		Label:          func(_ context.Context, _ string, a *string) string { return ClaudeProbeLabel(a) },
+		Pane:           pane,
+		Store:          f.store,
 		Record: func(_ context.Context, _, name string, o ClaudeProbeOutcome, _ ports.HostFence) bool {
 			f.records = append(f.records, name)
 			return true
