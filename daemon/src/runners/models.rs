@@ -193,6 +193,18 @@ async fn agy_models_via_pane(app: &Arc<App>, host: &str, exe: &str, home: Option
     })
 }
 
+const MUSE_CLI_TIMEOUT: Duration = Duration::from_secs(30);
+
+pub async fn muse_cli(app: &Arc<App>, host: &str, config_home: Option<&str>, args: &str) -> Result<String> {
+    let exe = crate::tools::cached_path(app, host, "muse").await.unwrap_or_else(|| "muse".into());
+    let script = crate::muse::cli_script(&exe, config_home, args);
+    if host == LOCAL_HOST {
+        return crate::hosts::sh_local_stdout(&script, MUSE_CLI_TIMEOUT, "`muse`").await;
+    }
+    let conn = app.hosts.get(host).await.ok_or_else(|| anyhow!("unknown host `{host}`"))?;
+    conn.ssh_exec_path_timeout(&script, MUSE_CLI_TIMEOUT).await
+}
+
 pub async fn fetch(app: &Arc<App>, host: &str, kind: &str, identity: Option<&str>) -> Result<Value> {
     if crate::identity_prefs::kind_disabled(&app.db, host, kind).await {
         bail!("kind `{kind}` is disabled on host `{host}`");
@@ -249,6 +261,18 @@ pub async fn fetch(app: &Arc<App>, host: &str, kind: &str, identity: Option<&str
             ("static", claude_static_models(global.as_deref(), &per_model, default_model.as_deref()))
         }
         "agy" => agy_model_list(app, host, identity).await?,
+        "muse" => {
+            let home = identity_home_dir(app, host, identity, "muse", crate::muse::CONFIG_HOME_VAR).await?;
+            let text = muse_cli(app, host, home.as_deref(), "exec --list-models").await?;
+            let m = crate::muse::models_from_text(&text);
+            if m.is_empty() {
+                if crate::muse::not_logged_in(&text) {
+                    bail!("muse is not logged in on host `{host}`");
+                }
+                bail!("could not parse `muse exec --list-models` output:\n{}", text.trim());
+            }
+            ("muse-cli", m)
+        }
         other => bail!("unknown kind `{other}`"),
     };
     Ok(json!({

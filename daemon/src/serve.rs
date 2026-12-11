@@ -285,6 +285,7 @@ pub async fn serve(config_path: Option<PathBuf>, dev_watch_all_panes: bool) -> R
     runners::background_stuck::spawn(app.clone());
     crate::runners::quota_claude::spawn_claude_poller(app.clone());
     runners::quota_grok::spawn_grok_poller(app.clone());
+    runners::quota_muse::spawn_muse_poller(app.clone());
     runners::quota_agy::spawn_agy_poller(app.clone());
     runners::quota_agy::spawn_agy_login_watcher(app.clone());
     runners::quota_agy::spawn_agy_identity_poller(app.clone());
