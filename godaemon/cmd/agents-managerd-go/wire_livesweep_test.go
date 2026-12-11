@@ -151,6 +151,22 @@ func TestGrokAndAgyReadsCarryTheRunsHerdrSession(t *testing.T) {
 	}
 }
 
+func TestGrokAndAgyDoNotReadAPaneThatIsNotTheRuns(t *testing.T) {
+	c, _ := liveSweepCore(t)
+	r := &sessionReads{}
+	c.rt.RunPaneReader = r
+	s := c.livesweep.observer
+	if _, ok := s.Grok.ReadVisible(context.Background(), "rc", "other", 60); ok {
+		t.Fatal("grok：pane 不是這個 run 的就不讀")
+	}
+	if _, ok := s.Agy.Read(context.Background(), "rc", "other", "recent", 1000); ok {
+		t.Fatal("agy：pane 不是這個 run 的就不讀")
+	}
+	if _, ok := s.Agy.Read(context.Background(), "nope", "pc", "visible", 60); ok || len(r.got) != 0 {
+		t.Fatalf("找不到 run 就不讀：%v", r.got)
+	}
+}
+
 func TestLiveSweepAndIdleSleepShareOneBackgroundCounts(t *testing.T) {
 	c, _ := liveSweepCore(t)
 	if c.bgCounts == nil || c.livesweep.observer.Jobs.Counts != c.bgCounts {
