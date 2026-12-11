@@ -99,6 +99,8 @@ type Registry struct {
 	seq      map[PaneKey]uint64
 	nextSeq  uint64
 	locks    map[PaneKey]*sync.Mutex
+	live     map[*task]struct{}
+	closing  bool
 }
 
 func NewRegistry() *Registry {
@@ -108,6 +110,7 @@ func NewRegistry() *Registry {
 		gens:     map[PaneKey]uint64{},
 		seq:      map[PaneKey]uint64{},
 		locks:    map[PaneKey]*sync.Mutex{},
+		live:     map[*task]struct{}{},
 	}
 }
 
@@ -183,11 +186,31 @@ func (r *Registry) Unwatch(key PaneKey) {
 	}
 }
 
-func (r *Registry) StartGlobal(parent context.Context, host, session string, run func(ctx context.Context)) {
-	key := [2]string{host, session}
+func (r *Registry) admitLocked(parent context.Context) (*task, context.Context, bool) {
+	if r.closing {
+		return nil, nil, false
+	}
 	ctx, cancel := context.WithCancel(parent)
 	t := &task{cancel: cancel, done: make(chan struct{})}
+	r.live[t] = struct{}{}
+	return t, ctx, true
+}
+
+func (r *Registry) finish(t *task) {
 	r.mu.Lock()
+	delete(r.live, t)
+	r.mu.Unlock()
+	close(t.done)
+}
+
+func (r *Registry) StartGlobal(parent context.Context, host, session string, run func(ctx context.Context)) {
+	key := [2]string{host, session}
+	r.mu.Lock()
+	t, ctx, ok := r.admitLocked(parent)
+	if !ok {
+		r.mu.Unlock()
+		return
+	}
 	old := r.global[key]
 	r.global[key] = t
 	r.mu.Unlock()
@@ -196,7 +219,7 @@ func (r *Registry) StartGlobal(parent context.Context, host, session string, run
 		<-old.done
 	}
 	go func() {
-		defer close(t.done)
+		defer r.finish(t)
 		run(ctx)
 	}()
 }
@@ -230,12 +253,10 @@ func agentStatusEvent(pane string, info *herdr.PaneInfo) (herdr.Event, bool) {
 
 func (r *Registry) StopAll() {
 	r.mu.Lock()
-	tasks := make([]*task, 0, len(r.global)+len(r.watchers))
-	for key, t := range r.global {
-		tasks = append(tasks, t)
-		delete(r.global, key)
-	}
-	for _, t := range r.watchers {
+	r.closing = true
+	clear(r.global)
+	tasks := make([]*task, 0, len(r.live))
+	for t := range r.live {
 		tasks = append(tasks, t)
 	}
 	r.mu.Unlock()
