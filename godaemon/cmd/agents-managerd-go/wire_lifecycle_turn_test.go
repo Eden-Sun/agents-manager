@@ -30,6 +30,8 @@ func (f *turnFakes) RunIfCurrent(ctx context.Context, _ ports.HostFence, fn func
 	return true, fn(ctx)
 }
 
+func (f *turnFakes) ClearLimitHitForBot(context.Context, db.Bot) error { return nil }
+
 func (f *turnFakes) IdentityKnown(host, identity string) bool {
 	return host == "m4p" && identity == "cc1"
 }
@@ -93,16 +95,16 @@ func TestLifecycleTurnIsWiredIntoTheRuntimeSet(t *testing.T) {
 
 func TestTurnInputsTableCatchesBothKindsOfDrift(t *testing.T) {
 	c := shadowCore(t, nil)
-	c.lcTurn.in.Start = &turnFakes{}
+	c.lcTurn.in.Limits = &turnFakes{}
 	got := c.lcTurn.inputProblems()
-	if len(got) != 1 || got[0] != "lcTurn.in.Start 已接上，請把它從 pendingTurnInputs 移除（原登記 W1A #2518（start.Service））" {
+	if len(got) != 1 || got[0] != "lcTurn.in.Limits 已接上，請把它從 pendingTurnInputs 移除（原登記 "+pendingTurnInputs["Limits"]+"）" {
 		t.Fatal(got)
 	}
-	saved := pendingTurnInputs["Stop"]
-	delete(pendingTurnInputs, "Stop")
-	defer func() { pendingTurnInputs["Stop"] = saved }()
-	c.lcTurn.in.Start = nil
-	if got := c.lcTurn.inputProblems(); len(got) != 1 || got[0] != "lcTurn.in.Stop 是 nil，也沒登記在 pendingTurnInputs" {
+	saved := pendingTurnInputs["AuthPush"]
+	delete(pendingTurnInputs, "AuthPush")
+	defer func() { pendingTurnInputs["AuthPush"] = saved }()
+	c.lcTurn.in.Limits = nil
+	if got := c.lcTurn.inputProblems(); len(got) != 1 || got[0] != "lcTurn.in.AuthPush 是 nil，也沒登記在 pendingTurnInputs" {
 		t.Fatal(got)
 	}
 }
@@ -231,4 +233,15 @@ func TestTurnCloseReachesTheLoginPromptRegistry(t *testing.T) {
 		t.Fatal("a good turn clears the marker")
 	}
 	c.state.Background.Wait()
+}
+
+func TestTheKeepWarmAndLateProofInstancesAreOwnedByLcTurn(t *testing.T) {
+	c := shadowCore(t, nil)
+	sh := c.lcTurn.shared()
+	if sh.Windows == nil || sh.Ledger == nil || sh.KeepWarm == nil || sh.Runner == nil || sh.Late == nil {
+		t.Fatal(sh)
+	}
+	if sh.Windows != c.lcTurn.windows || sh.Ledger != c.lcTurn.ledger || sh.KeepWarm != c.lcTurn.keepWarm || sh.Runner != c.lcTurn.warmTick || sh.Late != c.lcTurn.lateProof {
+		t.Fatal("shared() must hand out the instances lcTurn itself drives")
+	}
 }
