@@ -72,7 +72,6 @@ type eventsInputs struct {
 	DefaultConnected      func(ctx context.Context, up bool)
 	SyncDefault           func(ctx context.Context) error
 	RefreshHerdrVersion   func(ctx context.Context, host string)
-	RecoverAfterReconnect func(ctx context.Context, host, session string)
 	ReconcileAndAutostart func(ctx context.Context, host string, autostart bool)
 	WantsReconcile        func(ctx context.Context, host, session string, data map[string]any) bool
 	RequestImmediatePass  func(host string)
@@ -135,7 +134,6 @@ var pendingEventInputs = map[string]string{
 	"DefaultConnected":      "W1A #2518（set_default_connected）",
 	"SyncDefault":           "W1A #2518（lcaux.SyncDefaultSession）",
 	"RefreshHerdrVersion":   "W6 #2525（refresh_herdr_version）",
-	"RecoverAfterReconnect": "#2537 已在 main（efe1a8a83）：指派 herdrrecovery.New(Deps) 的 Recover＋Publish；PassLock 用 reconcile.Runner.LockHostPass，Restarter 來自 W1A，Maintenance 為 herdr 升級／維護中旗標",
 	"ReconcileAndAutostart": "W2 #2521（messages.ReconcileAndAutostart 包 reconcile.Runner）",
 	"WantsReconcile":        "W1D #2529（messages.DetectionWantsReconcile）",
 	"RequestImmediatePass":  "W2 #2521（reconcile.Runner.RequestImmediatePass）",
@@ -179,14 +177,16 @@ var pendingStatusInputs = map[string]string{
 }
 
 type eventsWiring struct {
-	in       eventsInputs
-	status   statusInputs
-	project  *botstatus.Projector
-	sink     *eventbus.Sink
-	turns    *eventbus.Turns
-	registry *events.Registry
-	ws       *ws.Handler
-	runtime  *eventsRuntime
+	in        eventsInputs
+	recovery  recoveryInputs
+	reconnect *reconnectRecovery
+	status    statusInputs
+	project   *botstatus.Projector
+	sink      *eventbus.Sink
+	turns     *eventbus.Turns
+	registry  *events.Registry
+	ws        *ws.Handler
+	runtime   *eventsRuntime
 }
 
 type eventsRuntime struct {
@@ -424,7 +424,7 @@ func buildEventsRuntime(c *core) (*eventsRuntime, error) {
 		DefaultConnected:      in.DefaultConnected,
 		SyncDefault:           in.SyncDefault,
 		RefreshHerdrVersion:   in.RefreshHerdrVersion,
-		RecoverAfterReconnect: in.RecoverAfterReconnect,
+		RecoverAfterReconnect: c.events.reconnect.Recover,
 		ReconcileAndAutostart: in.ReconcileAndAutostart,
 		WantsReconcile:        in.WantsReconcile,
 		RequestImmediatePass:  in.RequestImmediatePass,
@@ -550,6 +550,7 @@ func wireEventBus(c *core) error {
 	c.rt.EventSink = shadowSink{c.events.sink}
 	c.rt.TurnEvents = shadowTurns{c.events.turns}
 	c.events.registry = events.NewRegistry()
+	c.events.reconnect = &reconnectRecovery{c: c}
 	return nil
 }
 
@@ -624,7 +625,8 @@ func pendingProblems(in any, path, table string, pending map[string]string) []st
 
 func (w *eventsWiring) inputProblems() []string {
 	problems := pendingProblems(w.in, "events.in", "pendingEventInputs", pendingEventInputs)
-	return append(problems, pendingProblems(w.status, "events.status", "pendingStatusInputs", pendingStatusInputs)...)
+	problems = append(problems, pendingProblems(w.status, "events.status", "pendingStatusInputs", pendingStatusInputs)...)
+	return append(problems, pendingProblems(w.recovery, "events.recovery", "pendingRecoveryInputs", pendingRecoveryInputs)...)
 }
 
 var liveWS atomic.Pointer[ws.Handler]
