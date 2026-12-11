@@ -74,6 +74,7 @@ function sortModels(kind: BotKind, models: ModelInfo[]): ModelInfo[] {
       .sort((a, b) => compareAgyModels(a.m.id, b.m.id, familyOrder) || a.i - b.i)
       .map((x) => x.m)
   }
+  if (kind === 'muse') return models
   const want = MODEL_OPTIONS[kind] ?? []
   const rank = (id: string) => {
     const at = want.indexOf(canonicalModel(kind, id))

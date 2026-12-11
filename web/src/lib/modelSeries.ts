@@ -4,6 +4,7 @@ import {
   CLAUDE_EFFORT_OPTIONS,
   CODEX_EFFORT_OPTIONS,
   EFFORT_OPTIONS,
+  museEffortsFor,
   openAiApiEffortsFor,
 } from '../api/types'
 import { modelMatches, stripModelContext } from './modelMatches'
@@ -95,17 +96,19 @@ export function ensureCurrentModel(
         ? defaultModel.efforts
         : kind === 'openai-api'
           ? [...openAiApiEffortsFor(model)]
-          : kind === 'grok'
-            ? [...EFFORT_OPTIONS]
-            : kind === 'codex'
-              ? [...CODEX_EFFORT_OPTIONS]
-              : [...CLAUDE_EFFORT_OPTIONS]
+          : kind === 'muse'
+            ? [...museEffortsFor(model)]
+            : kind === 'grok'
+              ? [...EFFORT_OPTIONS]
+              : kind === 'codex'
+                ? [...CODEX_EFFORT_OPTIONS]
+                : [...CLAUDE_EFFORT_OPTIONS]
   const missingItem: ModelInfo = {
     id: model,
     display_name: model,
     description: '',
     is_default: false,
-    default_effort: defaultModel?.default_effort ?? null,
+    default_effort: defaultModel?.default_effort ?? (kind === 'muse' ? 'high' : null),
     efforts: defaultEfforts,
     service_tiers: [],
   }
