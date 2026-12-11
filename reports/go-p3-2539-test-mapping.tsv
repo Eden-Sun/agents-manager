@@ -79,13 +79,13 @@ unsent_draft.rs	a_verified_turn_is_closed_as_before_without_reading_the_screen	p
 unsent_draft.rs	an_unreadable_composer_waits_for_its_rounds_then_alerts_once	done	
 unsent_draft.rs	a_long_codex_dispatch_is_recovered_with_one_durable_enter	done	
 unsent_draft.rs	an_unknown_turn_with_an_empty_composer_fails_and_releases_the_queued_turn	pending	stuckturns 收尾＋queue 放行下一則，需接線後在 stuckturns 驗
-am-base/pending_question.rs	an_unanswered_question_is_read_from_the_transcript	done	
-am-base/pending_question.rs	an_answered_question_is_not_pending	done	
-am-base/pending_question.rs	the_entry_carries_the_tool_use_id	done	
-am-base/pending_question.rs	a_result_for_another_tool_does_not_answer_the_question	done	
-am-base/pending_question.rs	sidechain_questions_do_not_replace_or_answer_mainline_questions	done	
-am-base/pending_question.rs	nothing_to_show_without_a_real_question	done	
-am-base/pending_question.rs	api_request_records_after_the_question_do_not_hide_or_answer_it	done	
+am-base/pending_question.rs	an_unanswered_question_is_read_from_the_transcript	done	由 #2548 的 pendingquestion/pending_test.go 承接（本單實作已刪）
+am-base/pending_question.rs	an_answered_question_is_not_pending	done	由 #2548 的 pendingquestion/pending_test.go 承接（本單實作已刪）
+am-base/pending_question.rs	the_entry_carries_the_tool_use_id	done	由 #2548 的 pendingquestion/pending_test.go 承接（本單實作已刪）
+am-base/pending_question.rs	a_result_for_another_tool_does_not_answer_the_question	done	由 #2548 的 pendingquestion/pending_test.go 承接（本單實作已刪）
+am-base/pending_question.rs	sidechain_questions_do_not_replace_or_answer_mainline_questions	done	由 #2548 的 pendingquestion/pending_test.go 承接（本單實作已刪）
+am-base/pending_question.rs	nothing_to_show_without_a_real_question	done	由 #2548 的 pendingquestion/pending_test.go 承接（本單實作已刪）
+am-base/pending_question.rs	api_request_records_after_the_question_do_not_hide_or_answer_it	done	由 #2548 的 pendingquestion/pending_test.go 承接（本單實作已刪）
 am-base/low_priority.rs	only_claude_has_the_command_and_auto_defaults_to_executor_only	done	
 am-base/low_priority.rs	screen_strings_map_to_readings_and_the_last_line_wins	done	
 am-base/low_priority.rs	the_toggle_follows_the_state_and_expires_with_the_window	done	
