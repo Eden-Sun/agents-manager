@@ -30,7 +30,8 @@ func getStatus(w http.ResponseWriter, r *http.Request) {
 		deps.Proxy(w, r)
 		return
 	}
-	s := buildcounts.NewShadow(store, d.DataDir, config.PathIn(d.DataDir), os.Getenv("HOME"))
+	home, hasHome := os.LookupEnv("HOME")
+	s := buildcounts.NewShadow(store, d.DataDir, config.PathIn(d.DataDir), home, hasHome)
 	s.Probe = probe
 	v, err := s.Snapshot(r.Context())
 	if err != nil {
