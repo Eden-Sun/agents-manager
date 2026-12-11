@@ -302,12 +302,16 @@ func (f *fakeHooks) WithdrawDisabledSpecialists(_ context.Context, id string) {
 func (f *fakeHooks) ReconcileHost(context.Context, string) error { return nil }
 
 type fakeRelocator struct {
+	callers  []*string
 	authErr  error
 	rewrite  error
 	released int
 }
 
-func (f *fakeRelocator) Authorize(context.Context, *string) error { return f.authErr }
+func (f *fakeRelocator) Authorize(_ context.Context, caller *string) error {
+	f.callers = append(f.callers, caller)
+	return f.authErr
+}
 
 func (f *fakeRelocator) Prepare(_ context.Context, _ string, raw string) (*Relocation, error) {
 	return &Relocation{Old: "/old", New: raw, Host: "local", Label: "P1", Home: "/home", Release: func() { f.released++ }}, nil
