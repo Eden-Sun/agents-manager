@@ -59,9 +59,10 @@ type fakeHost struct {
 	hostErr   error
 	allowed   bool
 	home      string
+	paneErr   error
 }
 
-func (h *fakeHost) PaneFor(context.Context, db.Run) (Pane, error) { return h.pane, nil }
+func (h *fakeHost) PaneFor(context.Context, db.Run) (Pane, error) { return h.pane, h.paneErr }
 func (h *fakeHost) PaneTypedMemo(ports.RunID) bool                { return h.memo }
 func (h *fakeHost) PaneTyped(context.Context, ports.RunID) (bool, error) {
 	return h.typed, h.typedErr
