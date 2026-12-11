@@ -224,3 +224,20 @@ func TestAGMTextFilesAreWrittenWithFixedMode0644(t *testing.T) {
 		}
 	}
 }
+
+func TestDeployingIntoAnEmptyOrRelativeDirWritesNothing(t *testing.T) {
+	cwd := t.TempDir()
+	t.Chdir(cwd)
+	ctx := context.Background()
+	for _, dir := range []string{"", "supervisor/AGM"} {
+		if _, err := DeployFiles(ctx, localfs.New(), DeployInput{Dir: dir, Port: 1, BotID: "patrol", Persona: "p", CLI: []byte("x")}); err == nil {
+			t.Fatalf("patrol dir %q must be refused", dir)
+		}
+		if _, err := DeployResponderFiles(ctx, localfs.New(), dir, 1, "/data", "resp", nil, "p", []byte("x")); err == nil {
+			t.Fatalf("responder dir %q must be refused", dir)
+		}
+	}
+	if entries, err := os.ReadDir(cwd); err != nil || len(entries) != 0 {
+		t.Fatalf("nothing may land in the working directory: %v %v", entries, err)
+	}
+}

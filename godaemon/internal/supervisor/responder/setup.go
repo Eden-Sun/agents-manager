@@ -98,6 +98,9 @@ func runtimeBytes(in DeployInput) ([]byte, error) {
 }
 
 func DeployFiles(ctx context.Context, fsys ports.LocalFS, in DeployInput) (Deployed, error) {
+	if err := deployDir(in.Dir); err != nil {
+		return Deployed{}, err
+	}
 	if err := fsys.MkdirAll(ctx, filepath.Join(in.Dir, "bin"), 0o755); err != nil {
 		return Deployed{}, err
 	}
@@ -123,6 +126,13 @@ func DeployFiles(ctx context.Context, fsys ports.LocalFS, in DeployInput) (Deplo
 		return Deployed{}, err
 	}
 	return Deployed{Cwd: in.Dir, AgmCLI: "deployed"}, nil
+}
+
+func deployDir(dir string) error {
+	if !filepath.IsAbs(dir) {
+		return bad("deploy dir must be an absolute path, got " + strconv.Quote(dir))
+	}
+	return nil
 }
 
 func WriteRuntimeJSON(ctx context.Context, fsys ports.LocalFS, in DeployInput) error {

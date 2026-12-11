@@ -332,3 +332,25 @@ func TestTheNotifyCRIDIgnoresOrderButNotMembersOrAttempts(t *testing.T) {
 		t.Error(got)
 	}
 }
+
+func TestThePatrolNotifiesAndMarksOnlyItsOwnEvents(t *testing.T) {
+	e := newEnv(t, "")
+	e.configureResponder()
+	e.exec("INSERT INTO runs (id,bot_id,state,agent_status,started_at) VALUES ('r-p','patrol','running','idle',?)", isoAt(e.c.now()))
+	own := e.push("incident:I1:opened", "incident_opened", nil, map[string]any{})
+	other := e.push("incident:I2:opened", "incident_opened", nil, map[string]any{})
+	e.classify()
+	e.exec("UPDATE supervisor_inbox SET role='responder', claimed_by=NULL WHERE id=?", other)
+
+	e.c.Notify(e.ctx)
+
+	if len(e.turns.relayed) != 1 {
+		t.Fatalf("one digest: %d", len(e.turns.relayed))
+	}
+	if e.num("SELECT COUNT(*) FROM supervisor_inbox WHERE id='"+own+"' AND state='delivered'") != 1 {
+		t.Fatal("the patrol's own event is delivered")
+	}
+	if e.num("SELECT COUNT(*) FROM supervisor_inbox WHERE id='"+other+"' AND state='pending' AND notify_turn_id IS NULL") != 1 {
+		t.Fatal("the responder's event stays pending and unbound")
+	}
+}

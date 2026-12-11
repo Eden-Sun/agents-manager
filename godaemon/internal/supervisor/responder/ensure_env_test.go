@@ -246,3 +246,14 @@ func TestAnIdentityDeleteWaitsUntilEnsureEnvHasFinishedWriting(t *testing.T) {
 		t.Fatal("ensure_env 結束後刪除要拿得到鎖")
 	}
 }
+
+func TestMergeIntoManagerProjectRefusesAnEmptyDataDir(t *testing.T) {
+	d, p, ctx := envDeps(t)
+	d.DataDir = ""
+	if _, err := MergeIntoManagerProject(ctx, d); !errors.Is(err, ErrUnwired) {
+		t.Fatalf("an empty data dir is unwired: %v", err)
+	}
+	if len(p.picks) != 0 {
+		t.Fatal("未接線不可以動 config")
+	}
+}
