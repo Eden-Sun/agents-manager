@@ -776,6 +776,7 @@ export interface PatchBotResult {
 export const EFFORT_OPTIONS = ['low', 'medium', 'high', 'xhigh'] as const
 export const CLAUDE_EFFORT_OPTIONS = ['low', 'medium', 'high', 'xhigh', 'max'] as const
 export const CODEX_EFFORT_OPTIONS = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'] as const
+export const MUSE_EFFORT_OPTIONS = ['minimal', 'low', 'medium', 'high', 'xhigh'] as const
 export const OPENAI_API_EFFORT_OPTIONS = ['none', 'low', 'medium', 'high', 'xhigh', 'max'] as const
 export const OPENAI_API_NO_NONE_EFFORT_OPTIONS = ['low', 'medium', 'high', 'xhigh', 'max'] as const
 export function openAiApiEffortsFor(model: string | null | undefined): readonly string[] {
@@ -806,7 +807,7 @@ export const MODEL_OPTIONS: Record<BotKind, readonly string[]> = {
     'gemini-3.8-flash-high',
     'gemini-3.8-flash-low',
   ],
-  muse: [],
+  muse: ['muse-wonder-1.0', 'muse-ember-1.1', 'muse-ember-1.0', 'muse-spark-1.3', 'muse-spark-1.2'],
 }
 
 export const HIDDEN_MODELS: readonly string[] = ['gpt-5.5', 'gpt-5.6-sol', 'gpt-5.6-terra', 'gpt-5.6-luna']

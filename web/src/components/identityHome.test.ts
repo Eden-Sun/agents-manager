@@ -8,6 +8,7 @@ test('建議的目錄：每個 CLI 用自己的目錄變數，名稱接在後面
   assert.equal(suggestedIdentityEnvText('codex', 'work'), 'CODEX_HOME=$HOME/.codex-work')
   assert.equal(suggestedIdentityEnvText('grok', 'g2'), 'GROK_HOME=$HOME/.grok-g2')
   assert.equal(suggestedIdentityEnvText('agy', 'a1'), 'HOME=$HOME/.agy-a1')
+  assert.equal(suggestedIdentityEnvText('muse', 'm1'), 'XDG_CONFIG_HOME=$HOME/.muse-m1')
   assert.equal(suggestedIdentityEnvText('claude-api', 'x'), '')
 })
 

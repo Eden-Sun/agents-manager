@@ -33,7 +33,7 @@ const CLI_LOGIN: Record<BotKind, string> = {
   codex: 'codex login --device-auth',
   grok: 'grok login',
   agy: 'AGY_CLI_DISABLE_AUTO_UPDATE=true agy',
-  muse: 'muse',
+  muse: 'muse login',
   'claude-api': '',
   'openai-api': '',
 }
@@ -57,4 +57,5 @@ function shellQuote(v: string): string {
 }
 
 export const CODEX_LOGIN_GUIDE = msg('終端會印出登入網址和一次性碼：用手機或任何裝置打開網址、輸入那組碼就好，不用貼回終端。')
+export const MUSE_LOGIN_GUIDE = msg('終端會印出登入網址和確認碼：用手機或任何裝置打開網址、完成核准就好，不用貼回終端。')
 export const AGY_LOGIN_GUIDE = msg('agy 的 TUI 會引導登入：SSH 底下它會印出一個授權網址，在瀏覽器完成授權後，把授權碼貼回那個終端。登好後輸入 /quit 離開。')

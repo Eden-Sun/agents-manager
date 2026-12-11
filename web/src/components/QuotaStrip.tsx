@@ -33,7 +33,7 @@ import { claudeExpiryState, formatExpiryTime } from '../lib/claudeLoginExpiry'
 import { useAgyMissing } from './agyInstallState'
 import { creditRows, creditUrgent, fmtCreditDate, fmtCreditIn, nearestCreditLeft } from '../lib/resetCredits'
 import { RULE_5H, RULE_WEEKLY, fmtLeft, fmtLeftLong, msUntil, resetBadge } from '../lib/quotaReset'
-import { CODEX_LOGIN_GUIDE, cliLoginCommand, identityEnv, shouldUseIdentityLogin } from '../lib/quotaLogin'
+import { CODEX_LOGIN_GUIDE, MUSE_LOGIN_GUIDE, cliLoginCommand, identityEnv, shouldUseIdentityLogin } from '../lib/quotaLogin'
 import './quotaLimitHit.css'
 import { carriedOverAt } from '../lib/quotaWindowAge'
 import { noFiveHourCap, projectNoFiveHour } from '../lib/quotaNoFiveHour'
@@ -236,7 +236,7 @@ function collectEntries(quotaAll: QuotaMap, identities: Identity[], host: string
     push(entry)
   }
 
-  for (const kind of ['codex', 'grok', 'agy'] as const) {
+  for (const kind of ['codex', 'grok', 'agy', 'muse'] as const) {
     if (kind in quota) push({ key: kind, kind, identity: null })
   }
 
@@ -803,20 +803,21 @@ function StripDisableToggle({ entry, host }: { entry: QuotaEntry; host: string }
 
 function PopLogin({ entry, host }: { entry: QuotaEntry; host: string }) {
   const t = useT()
-  return entry.kind === 'codex' ? (
-    <CodexShellLogin host={host} identity={entry.identity} />
+  return entry.kind === 'codex' || entry.kind === 'muse' ? (
+    <DeviceShellLogin kind={entry.kind} host={host} identity={entry.identity} />
   ) : (
     <QuotaLoginSlash kind={entry.kind} host={host} hostLabel={hostLabel(host, t)} identity={entry.identity} />
   )
 }
 
-function CodexShellLogin({ host, identity }: { host: string; identity: string | null }) {
+function DeviceShellLogin({ kind, host, identity }: { kind: 'codex' | 'muse'; host: string; identity: string | null }) {
   const t = useT()
-  const command = useStore((s) => cliLoginCommand('codex', identityEnv(s, host, 'codex', identity)))
+  const command = useStore((s) => cliLoginCommand(kind, identityEnv(s, host, kind, identity)))
   if (shouldUseIdentityLogin(identity)) {
-    return <IdentityCliLogin kind="codex" host={host} hostLabel={hostLabel(host, t)} identity={identity} />
+    return <IdentityCliLogin kind={kind} host={host} hostLabel={hostLabel(host, t)} identity={identity} />
   }
-  return <QuotaLoginShell host={host} hostLabel={hostLabel(host, t)} kind="codex" command={command} guide={t.tr(CODEX_LOGIN_GUIDE)} />
+  const guide = kind === 'muse' ? t.tr(MUSE_LOGIN_GUIDE) : t.tr(CODEX_LOGIN_GUIDE)
+  return <QuotaLoginShell host={host} hostLabel={hostLabel(host, t)} kind={kind} command={command} guide={guide} />
 }
 
 function blockedLine(hit: QuotaLimitHit, t: ReturnType<typeof useT>): string {
