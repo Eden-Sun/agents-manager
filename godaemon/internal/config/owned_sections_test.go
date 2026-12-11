@@ -183,3 +183,23 @@ func TestReleaseTriageKeepsGhBinAndProjectIDs(t *testing.T) {
 		t.Fatalf("%q", text)
 	}
 }
+
+func TestAgentsHeaderGoesAboveAnExistingAgentsProjectsTable(t *testing.T) {
+	cases := []struct{ seed, want string }{
+		{
+			"[agents.projects]\n\"/srv/p\" = 'AGENTS.md'\n",
+			"[agents]\nmodel_mode = \"claude\"\n[agents.projects]\n\"/srv/p\" = 'AGENTS.md'\n\n[server]\nlisten = \"127.0.0.1:9999\"\nherdr_session = \"agents-manager\"\n",
+		},
+		{
+			"# c\n[agents.projects]\n\"/srv/p\" = 'AGENTS.md'\n\n[server]\nlisten = \"a\"\n",
+			"[agents]\nmodel_mode = \"claude\"\n# c\n[agents.projects]\n\"/srv/p\" = 'AGENTS.md'\n\n[server]\nlisten = \"127.0.0.1:9999\"\nherdr_session = \"agents-manager\"\n",
+		},
+	}
+	for _, c := range cases {
+		path := scratch(t, c.seed)
+		text := update(t, path, func(c *config.Config) error { c.Server.Listen = "127.0.0.1:9999"; return nil })
+		if text != c.want {
+			t.Errorf("seed %q\ngot:\n%q\nwant:\n%q", c.seed, text, c.want)
+		}
+	}
+}
