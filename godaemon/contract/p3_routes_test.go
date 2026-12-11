@@ -81,13 +81,63 @@ func daemonImports(t *testing.T, dir string, wantName string) []string {
 	return slices.Compact(out)
 }
 
+var routeRegistration = regexp.MustCompile(`deps\.Route(Group|Write)?\(|routes\.Register\(http\.Method`)
+
+func registersRoutes(t *testing.T, importPath string) bool {
+	t.Helper()
+	_, rel, ok := strings.Cut(importPath, "/godaemon/")
+	if !ok {
+		t.Fatalf("unexpected import path %s", importPath)
+	}
+	files, err := filepath.Glob(filepath.Join("..", rel, "*.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(files) == 0 {
+		t.Fatalf("no Go files for %s", importPath)
+	}
+	for _, f := range files {
+		if strings.HasSuffix(f, "_test.go") {
+			continue
+		}
+		src, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if routeRegistration.Match(src) {
+			return true
+		}
+	}
+	return false
+}
+
+func TestP3ContractRouteDetectionSeesEveryRegistrar(t *testing.T) {
+	for _, path := range []string{
+		"github.com/Eden-Sun/agents-manager/godaemon/internal/api/c1",
+		"github.com/Eden-Sun/agents-manager/godaemon/internal/api/outbox",
+		"github.com/Eden-Sun/agents-manager/godaemon/internal/server",
+	} {
+		if !registersRoutes(t, path) {
+			t.Errorf("%s registers routes but was not detected", path)
+		}
+	}
+	for _, path := range []string{
+		"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/events",
+		"github.com/Eden-Sun/agents-manager/godaemon/internal/deps",
+	} {
+		if registersRoutes(t, path) {
+			t.Errorf("%s registers no routes but was detected", path)
+		}
+	}
+}
+
 func TestP3ContractLinksEveryRoutePackageOfTheGoDaemon(t *testing.T) {
 	src, err := os.ReadFile("p3_routes_test.go")
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, path := range daemonImports(t, daemonDir, "main") {
-		if !strings.Contains(path, "/internal/api/") && !strings.Contains(path, "/internal/cmd/") && !strings.Contains(path, "/internal/runners/") && !strings.HasSuffix(path, "/internal/server") {
+		if !registersRoutes(t, path) {
 			continue
 		}
 		if !strings.Contains(string(src), "_ "+strconv.Quote(path)) {
