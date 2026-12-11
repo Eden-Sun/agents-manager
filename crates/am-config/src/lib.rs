@@ -3199,6 +3199,9 @@ mod v40_tests {
         assert!(normalize_effort("grok", Some("max")).is_err());
         assert!(normalize_effort("agy", Some("high")).is_err(), "agy 的 effort 在模型 slug 裡，沒有獨立旗標");
         assert_eq!(normalize_effort("agy", None).unwrap(), None);
+        assert_eq!(crate::efforts_for_kind("muse"), ["minimal", "low", "medium", "high", "xhigh", "max"]);
+        assert_eq!(normalize_effort("muse", Some("XHigh")).unwrap(), Some("xhigh".into()));
+        assert!(normalize_effort("muse", Some("ultra")).is_err() && normalize_effort("muse", Some("none")).is_err());
         assert_eq!(normalize_effort("codex", Some("xhigh")).unwrap(), Some("xhigh".into()));
         assert_eq!(normalize_effort("codex", Some("none")).unwrap(), Some("none".into()));
         assert!(normalize_effort("codex", Some("turbo")).is_err());
