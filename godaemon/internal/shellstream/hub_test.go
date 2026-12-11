@@ -129,8 +129,9 @@ func fakeObserve(t *testing.T, body string) string {
 }
 
 type env struct {
-	hub *Hub
-	src *fakeSource
+	hub    *Hub
+	src    *fakeSource
+	cancel context.CancelFunc
 }
 
 func newEnv(t *testing.T, program string) env {
@@ -138,7 +139,7 @@ func newEnv(t *testing.T, program string) env {
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
 	src := &fakeSource{program: program, screens: map[string]string{}}
-	return env{hub: NewHub(Options{Source: src, Background: ctx}), src: src}
+	return env{hub: NewHub(Options{Source: src, Background: ctx}), src: src, cancel: cancel}
 }
 
 func snapshotOnly(t *testing.T) env { return newEnv(t, "/bin/false") }

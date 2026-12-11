@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -143,20 +144,32 @@ func TestABroadcastHoldsSixteenFramesBeforeAWatcherLags(t *testing.T) {
 }
 
 type scripted struct {
-	msgs   chan herdr.ObserveMsg
-	closed chan struct{}
-	once   sync.Once
+	msgs     chan herdr.ObserveMsg
+	closed   chan struct{}
+	once     sync.Once
+	hold     bool
+	closing  chan struct{}
+	release  chan struct{}
+	returned atomic.Bool
 }
 
-func newScripted() *scripted {
-	return &scripted{msgs: make(chan herdr.ObserveMsg), closed: make(chan struct{})}
+func newScripted(hold bool) *scripted {
+	return &scripted{msgs: make(chan herdr.ObserveMsg), closed: make(chan struct{}), hold: hold, closing: make(chan struct{}, 1), release: make(chan struct{})}
 }
 
 func (s *scripted) Next() (herdr.ObserveMsg, bool) {
 	select {
 	case m, ok := <-s.msgs:
+		if !ok {
+			s.returned.Store(true)
+		}
 		return m, ok
 	case <-s.closed:
+		if s.hold {
+			s.closing <- struct{}{}
+			<-s.release
+		}
+		s.returned.Store(true)
 		return nil, false
 	}
 }
@@ -169,6 +182,7 @@ type rig struct {
 	sleeps chan time.Duration
 	mu     sync.Mutex
 	clock  time.Time
+	hold   bool
 }
 
 func newRig(t *testing.T, allowSleeps int) *rig {
@@ -187,12 +201,16 @@ func newRig(t *testing.T, allowSleeps int) *rig {
 			return r.clock
 		},
 		StartObserve: func(herdr.ObserveCmd) (observer, error) {
-			s := newScripted()
+			s := newScripted(r.hold)
 			r.starts <- s
 			return s, nil
 		},
-		Sleep: func(_ context.Context, d time.Duration) bool {
+		Sleep: func(ctx context.Context, d time.Duration) bool {
 			r.sleeps <- d
+			if allowSleeps < 0 {
+				<-ctx.Done()
+				return false
+			}
 			slept++
 			return slept <= allowSleeps
 		},
@@ -323,4 +341,113 @@ func TestALaggedSocketIsResentFromTheFullFrameWithoutDuplicates(t *testing.T) {
 	if s := read(); s != 22 {
 		t.Fatalf("重送過的幀不能再送一次: %d", s)
 	}
+}
+
+func TestTheLastWatcherLeavingDuringTheRestartBackoffEndsTheWorkerAtOnce(t *testing.T) {
+	r := newRig(t, -1)
+	k := Key{Host: "local", PaneID: "p1", Cols: 80, Rows: 24}
+	j := r.hub.attach(k)
+	s := recv(t, r.starts, "observe")
+	s.msgs <- full()
+	if nextFrame(t, j.sub, 5*time.Second) == nil {
+		t.Fatal("frame")
+	}
+	close(s.msgs)
+	recv(t, r.sleeps, "給過幀後結束要退避重開")
+	j.sub.leave()
+	recv(t, j.entry.done, "退避等待要吃串流的 ctx，最後一位離開就結束")
+	select {
+	case <-r.starts:
+		t.Fatal("離開後不能再重開 observe")
+	default:
+	}
+}
+
+func TestTheObserveReaderGoroutineReturnsBeforeTheWorkerEnds(t *testing.T) {
+	r := newRig(t, 0)
+	r.hold = true
+	k := Key{Host: "local", PaneID: "p1", Cols: 80, Rows: 24}
+	j := r.hub.attach(k)
+	s := recv(t, r.starts, "observe")
+	s.msgs <- full()
+	if nextFrame(t, j.sub, 5*time.Second) == nil {
+		t.Fatal("frame")
+	}
+	j.sub.leave()
+	recv(t, s.closing, "離開要關 observe，讀取 goroutine 從 Next 醒來")
+	select {
+	case <-j.entry.done:
+		t.Fatal("讀取 goroutine 還卡在 Next，worker 不能先結束")
+	case <-time.After(300 * time.Millisecond):
+	}
+	close(s.release)
+	recv(t, j.entry.done, "讀取 goroutine 返回後 worker 結束")
+	if !s.returned.Load() {
+		t.Fatal("worker 結束時讀取 goroutine 要已返回")
+	}
+}
+
+func TestCancellingTheHubClosesASnapshotStreamWhoseReadIsInFlight(t *testing.T) {
+	e := snapshotOnly(t)
+	e.src.setScreen("p1", "x")
+	k := Key{Host: "local", PaneID: "p1", Cols: 80, Rows: 24}
+	j := e.hub.attach(k)
+	if nextFrame(t, j.sub, 3*time.Second) == nil {
+		t.Fatal("first")
+	}
+	g := newGate()
+	e.withGates(nil, g)
+	recv(t, g.entered, "下一拍要讀")
+	e.cancel()
+	if err := recv(t, g.left, "Hub 取消要取消在途讀取"); !errors.Is(err, context.Canceled) {
+		t.Fatal(err)
+	}
+	if _, st, ok := next(j.sub, 5*time.Second); !ok || st != recvClosed {
+		t.Fatalf("Hub 取消是關串流，不是送錯誤: %v %v", st, ok)
+	}
+	recv(t, j.entry.done, "worker 要結束")
+	if e.has(k) {
+		t.Fatal("登記要拿掉")
+	}
+}
+
+func TestCancellingTheHubClosesAnIdleSnapshotStream(t *testing.T) {
+	e := snapshotOnly(t)
+	e.src.setScreen("p1", "x")
+	k := Key{Host: "local", PaneID: "p1", Cols: 80, Rows: 24}
+	j := e.hub.attach(k)
+	if nextFrame(t, j.sub, 3*time.Second) == nil {
+		t.Fatal("first")
+	}
+	e.cancel()
+	if _, st, ok := next(j.sub, 5*time.Second); !ok || st != recvClosed {
+		t.Fatalf("Hub 取消是關串流，不是送錯誤: %v %v", st, ok)
+	}
+	recv(t, j.entry.done, "worker 要結束")
+	if e.has(k) {
+		t.Fatal("登記要拿掉")
+	}
+}
+
+func TestTheLastWatcherLeavingDuringTheWakeDelayEndsTheWorkerAtOnce(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	src := &fakeSource{program: "/bin/false", screens: map[string]string{"p1": "x"}}
+	delaying := make(chan time.Duration, 8)
+	h := NewHub(Options{Source: src, Background: ctx, Sleep: func(ctx context.Context, d time.Duration) bool {
+		delaying <- d
+		<-ctx.Done()
+		return false
+	}})
+	k := Key{Host: "local", PaneID: "p1", Cols: 80, Rows: 24}
+	j := h.attach(k)
+	if nextFrame(t, j.sub, 3*time.Second) == nil {
+		t.Fatal("first")
+	}
+	h.Wake("local", "p1")
+	if d := recv(t, delaying, "喚醒後先等一拍"); d != 50*time.Millisecond {
+		t.Fatalf("喚醒後等 50ms: %v", d)
+	}
+	j.sub.leave()
+	recv(t, j.entry.done, "喚醒等待要吃串流的 ctx，最後一位離開就結束")
 }
