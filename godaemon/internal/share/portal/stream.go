@@ -10,6 +10,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/eventbus"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/share/admin"
 )
 
 type Event struct {
@@ -78,6 +79,14 @@ func (s *stream) stillValid(ctx context.Context) bool {
 	return true
 }
 
+func (p *Portal) status(ctx context.Context, botID string) string {
+	status, err := p.d.Env.ShareStatus(ctx, botID)
+	if err != nil {
+		return "unknown"
+	}
+	return status
+}
+
 func statusEvent(status string) Event {
 	b, _ := serdejson.MarshalSorted(map[string]any{"status": status})
 	return Event{Name: "status", Data: string(b)}
@@ -91,7 +100,7 @@ func (s *stream) Next(ctx context.Context, keepAlive <-chan time.Time) (Event, b
 			return Event{}, false
 		}
 		defer g.Unlock()
-		return statusEvent(s.p.d.Env.ShareStatus(ctx, s.botID)), true
+		return statusEvent(s.p.status(ctx, s.botID)), true
 	}
 	for {
 		ev, wake, err := s.rx.Poll()
@@ -196,7 +205,7 @@ func (s *stream) mapEvent(ctx context.Context, ev eventbus.WsEvent) (Event, bool
 	case eventbus.KindMessagesRewound:
 		return Event{Name: "resync", Data: "{}"}, true
 	case eventbus.KindBotStatus:
-		return statusEvent(s.p.d.Env.ShareStatus(ctx, s.botID)), true
+		return statusEvent(s.p.status(ctx, s.botID)), true
 	}
 	return Event{}, false
 }
@@ -247,6 +256,12 @@ func (p *Portal) events(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	g.Unlock()
+	if _, err := p.d.Env.ShareStatus(r.Context(), botID); errors.Is(err, admin.ErrNotWired) {
+		slot.Release()
+		shareSlot.Release()
+		notWired(w, "bot links")
+		return
+	}
 	if p.d.Bus == nil {
 		slot.Release()
 		shareSlot.Release()

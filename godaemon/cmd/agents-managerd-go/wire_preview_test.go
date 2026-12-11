@@ -12,6 +12,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/preview"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/routes"
 )
@@ -89,11 +90,37 @@ func TestPreviewTicketRouteIsServedByTheWiredServiceWhenItsGroupIsOpen(t *testin
 	if code, body := ticket(); code != http.StatusServiceUnavailable || !strings.Contains(body, `"reason":"not_wired"`) {
 		t.Fatalf("%d %s", code, body)
 	}
-	c.preview.sources.access = struct{ preview.ExternalAccess }{}
-	c.preview.sources.tunnels = struct{ preview.TunnelOps }{}
-	c.preview.sources.cfg = func(context.Context) preview.PreviewCfg { return preview.PreviewCfg{} }
+	wireExec(t, c, "INSERT INTO projects (id, path, label, host, created_at) VALUES ('p1','/w','p','m4p','t')")
+	wireExec(t, c, "INSERT INTO bots (id, project_id, name, kind, hook_token, created_at) VALUES ('b1','p1','b1','claude','tok','t')")
+	wireExec(t, c, "INSERT INTO bot_previews (bot_id, host, port, dir, status, started_at, updated_at, source) VALUES ('b1','m4p',5173,'/w','running','t','t','attached')")
+	wire := func(skip string) {
+		c.preview.sources = previewSources{}
+		c.rt.HostRuntime = nil
+		if skip != "external access" {
+			c.preview.sources.access = struct{ preview.ExternalAccess }{}
+		}
+		if skip != "preview tunnels" {
+			c.preview.sources.tunnels = struct{ preview.TunnelOps }{}
+		}
+		if skip != "preview settings" {
+			c.preview.sources.cfg = func(context.Context) preview.PreviewCfg { return preview.PreviewCfg{} }
+		}
+		if skip != "host runtime" {
+			c.rt.HostRuntime = struct{ ports.HostRuntime }{}
+		}
+		if skip != "process probe" {
+			c.preview.sources.probe = struct{ preview.LocalProbe }{}
+		}
+	}
+	for _, missing := range []string{"external access", "preview tunnels", "preview settings", "host runtime", "process probe"} {
+		wire(missing)
+		if code, body := ticket(); code != http.StatusServiceUnavailable || !strings.Contains(body, `"reason":"not_wired"`) || !strings.Contains(body, `"what":"`+missing+`"`) {
+			t.Fatalf("only %s missing: a running remote preview must not be ticketed, got %d %s", missing, code, body)
+		}
+	}
+	wire("")
 	if code, body := ticket(); code != http.StatusConflict || !strings.Contains(body, "preview_not_running") {
-		t.Fatalf("%d %s", code, body)
+		t.Fatalf("every source wired, no forward registered in shadow: %d %s", code, body)
 	}
 	c.shutdown(nil)
 	if apipreview.Current() != nil {

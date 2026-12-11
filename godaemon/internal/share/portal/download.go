@@ -30,6 +30,7 @@ const (
 	FileNotFound
 	FileTooLarge
 	FileBusy
+	FileNotWired
 )
 
 type ShareDownload struct {
@@ -127,6 +128,9 @@ func (p *Portal) file(w http.ResponseWriter, r *http.Request) {
 	case FileBusy:
 		tooMany(w, 5, "download")
 		return
+	case FileNotWired:
+		notWired(w, "share host")
+		return
 	case FileUnavailable:
 		slog.Warn("share outbox download unavailable", "bot", botID)
 		unavailable(w)
@@ -214,6 +218,8 @@ func (a SiteAttachments) OpenShareFile(ctx context.Context, botID, name string) 
 	site, err := admin.Resolve(ctx, a.Sites, botID)
 	switch {
 	case errors.Is(err, admin.ErrNotShareBot):
+	case errors.Is(err, admin.ErrNotWired):
+		return nil, FileNotWired
 	case err != nil:
 		return nil, FileUnavailable
 	case site.Remote != nil:

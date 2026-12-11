@@ -28,6 +28,7 @@ type ShareConfig interface {
 
 type HostConns interface {
 	HostConn(ctx context.Context, host string) (*FencedConn, bool)
+	RemoteWired() error
 }
 
 type AdminDeps struct {
@@ -41,9 +42,24 @@ type AdminDeps struct {
 	Canonicalize func(path string) (string, error)
 }
 
+var ErrNotWired = core.ErrNotWired
+
 var errAdminNotWired = errors.New("share admin dependencies are not wired")
 
 func dbErr(err error) error { return upstream("share store: " + err.Error()) }
+
+func NotWired(what string) *ports.LcError {
+	return &ports.LcError{Kind: ports.LcUnavailable, Message: "not_wired: " + what, Body: map[string]any{
+		"error": "unavailable", "reason": "not_wired", "what": what, "retryable": false,
+	}}
+}
+
+func cfgErr(err error) error {
+	if errors.Is(err, ErrNotWired) {
+		return NotWired("share settings")
+	}
+	return upstream(err.Error())
+}
 
 func ShareBase(raw *string) (string, bool) {
 	if raw == nil {
@@ -91,11 +107,11 @@ func NotShareable(id string) error {
 
 func shareBaseOf(ctx context.Context, d AdminDeps) (string, bool, error) {
 	if d.Cfg == nil {
-		return "", false, upstream(errAdminNotWired.Error())
+		return "", false, NotWired("share settings")
 	}
 	raw, err := d.Cfg.ShareBaseURL(ctx)
 	if err != nil {
-		return "", false, upstream(err.Error())
+		return "", false, cfgErr(err)
 	}
 	b, ok := ShareBase(raw)
 	return b, ok, nil
@@ -176,7 +192,7 @@ func ReserveShareBot(ctx context.Context, d AdminDeps, botID, profile string, fo
 	case "new":
 		rootCfg, err := d.Cfg.FoldersRoot(ctx)
 		if err != nil {
-			return "", false, upstream(err.Error())
+			return "", false, cfgErr(err)
 		}
 		root := core.FolderRoot(rootCfg, d.Home)
 		p, err := core.CreateNewFolder(root, folder.Name, d.Home, d.DataDir)
@@ -223,6 +239,9 @@ func ReserveRemoteShareBot(ctx context.Context, d AdminDeps, host, botID, profil
 	if d.Store == nil || d.Cfg == nil || d.Hosts == nil {
 		return "", false, upstream(errAdminNotWired.Error())
 	}
+	if err := d.Hosts.RemoteWired(); err != nil {
+		return "", false, NotWired(strings.TrimPrefix(err.Error(), "not_wired: "))
+	}
 	conn, ok := d.Hosts.HostConn(ctx, host)
 	if !ok || conn == nil {
 		return "", false, unreachable()
@@ -241,7 +260,7 @@ func ReserveRemoteShareBot(ctx context.Context, d AdminDeps, host, botID, profil
 	inst, hasInst := conn.Instance()
 	rootCfg, err := d.Cfg.FoldersRoot(ctx)
 	if err != nil {
-		return "", false, upstream(err.Error())
+		return "", false, cfgErr(err)
 	}
 	var ws string
 	created := false

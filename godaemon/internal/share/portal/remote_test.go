@@ -166,6 +166,7 @@ func (r *remoteSites) HostConn(_ context.Context, host string) (*admin.FencedCon
 }
 func (*remoteSites) LocalOutbox(string) (string, bool) { return "", false }
 func (*remoteSites) Instance() (string, bool)          { return "", false }
+func (*remoteSites) RemoteWired() error                { return nil }
 
 type remote struct {
 	*env

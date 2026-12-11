@@ -264,6 +264,7 @@ func (f fakeSites) ShareSiteRow(context.Context, string, bool) (*admin.SiteRow, 
 func (fakeSites) HostConn(context.Context, string) (*admin.FencedConn, bool) { return nil, false }
 func (fakeSites) LocalOutbox(string) (string, bool)                          { return "", false }
 func (fakeSites) Instance() (string, bool)                                   { return "", false }
+func (fakeSites) RemoteWired() error                                         { return nil }
 
 func TestOutboxReaderRoutesBySite(t *testing.T) {
 	ctx := context.Background()

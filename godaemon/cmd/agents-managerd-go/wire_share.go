@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net"
 	"net/http"
@@ -33,7 +34,7 @@ type shareWiring struct {
 	portal     *portal.Portal
 }
 
-var errShareSeam = errors.New("not_wired")
+var errShareSeam = admin.ErrNotWired
 
 type shareSources struct {
 	local      admin.CoreLocalShare
@@ -157,9 +158,12 @@ func (s shareConfig) FoldersRoot(context.Context) (*string, error) {
 
 type shareBotLinks struct{ c *core }
 
-func (l shareBotLinks) BotConnected(ctx context.Context, botID string) bool {
+func (l shareBotLinks) BotConnected(ctx context.Context, botID string) (bool, error) {
 	links := l.c.share.sources.botLinks
-	return links != nil && links.BotConnected(ctx, botID)
+	if links == nil {
+		return false, fmt.Errorf("%w: bot links", errShareSeam)
+	}
+	return links.BotConnected(ctx, botID)
 }
 
 type sharePrompts struct{ c *core }
@@ -170,6 +174,19 @@ func (p sharePrompts) PromptShare(ctx context.Context, botID, composed, crid, to
 		return ports.PromptOut{}, errShareSeam
 	}
 	return prompts.PromptShare(ctx, botID, composed, crid, token)
+}
+
+func (c *core) shareRemoteMissing() string {
+	src := c.share.sources
+	switch {
+	case src.authority == nil:
+		return "host authority"
+	case src.links == nil:
+		return "host links"
+	case src.instance == nil:
+		return "share instance"
+	}
+	return ""
 }
 
 func (c *core) shareInstance() (string, bool) {
@@ -213,6 +230,7 @@ func wireShare(c *core) error {
 		IO:       admin.SSHTransport{Port: c.rt.HostExec},
 		Links:    shareLinks{c},
 		Instance: c.shareInstance,
+		Missing:  c.shareRemoteMissing,
 	}
 	site := admin.LiveSiteEnv{Store: store, Conns: conns, DataDir: c.shadowRoot}
 	local := admin.CoreLocalShare{
@@ -275,12 +293,23 @@ func wireShare(c *core) error {
 		portalDeps: pdeps,
 		portal:     portal.New(pdeps),
 	}
+	listener := c.sharePortalListener
+	if c.rt.Mode != ports.ModeLive {
+		listener = c.sharePortalSealed
+	}
 	c.loops = append(c.loops,
-		loop{name: "share-portal-listener", run: c.sharePortalListener},
+		loop{name: "share-portal-listener", run: listener},
 		loop{name: "share-budget-ticker", run: c.shareBudgetTicker},
 		loop{name: "share-outbox-keeper", run: c.shareOutboxKeeper},
 	)
 	return nil
+}
+
+func (c *core) sharePortalSealed(ctx context.Context) {
+	if cfg, ok := c.shareSettings(); ok && cfg.listen != nil && strings.TrimSpace(*cfg.listen) != "" {
+		slog.Info("share portal not started: shadow mode never binds", "listen", *cfg.listen)
+	}
+	<-ctx.Done()
 }
 
 func (c *core) sharePortalListener(ctx context.Context) {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"sync"
 	"time"
 
@@ -19,6 +20,10 @@ const (
 )
 
 var ErrUnavailable = errors.New("share sandbox usage is unavailable")
+
+var ErrNotWired = errors.New("not_wired")
+
+var errRemoteQuota = fmt.Errorf("%w: %w: remote share quota", ErrUnavailable, ErrNotWired)
 
 type Measured struct {
 	WorkspaceBytes uint64
@@ -112,7 +117,7 @@ func placeOf(ctx context.Context, s *db.CoreStore, dataDir, botID string) (Place
 		return Place{}, false, nil
 	}
 	if host != localHost {
-		return Place{}, false, ErrUnavailable
+		return Place{}, false, errRemoteQuota
 	}
 	dir, _ := outbox.DirFor(dataDir, botID)
 	return Place{Workspace: workspace, Outbox: dir}, true, nil

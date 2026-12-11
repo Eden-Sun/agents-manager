@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
@@ -16,7 +17,7 @@ type BaseURLs interface {
 }
 
 type BotLinks interface {
-	BotConnected(ctx context.Context, botID string) bool
+	BotConnected(ctx context.Context, botID string) (bool, error)
 }
 
 type SharePrompts interface {
@@ -67,9 +68,12 @@ func (e LiveEnv) ShareBaseURL(ctx context.Context) *string {
 	return &b
 }
 
-func (e LiveEnv) ShareStatus(ctx context.Context, botID string) string {
+func (e LiveEnv) ShareStatus(ctx context.Context, botID string) (string, error) {
+	if e.Links == nil {
+		return "", fmt.Errorf("%w: bot links", admin.ErrNotWired)
+	}
 	if e.Store == nil {
-		return "unknown"
+		return "unknown", nil
 	}
 	var run *db.Run
 	if err := e.Store.Read(func(q db.CoreConn) error {
@@ -77,9 +81,13 @@ func (e LiveEnv) ShareStatus(ctx context.Context, botID string) string {
 		run = r
 		return err
 	}); err != nil {
-		return "unknown"
+		return "unknown", nil
 	}
-	return Lamp(e.Links != nil && e.Links.BotConnected(ctx, botID), run)
+	connected, err := e.Links.BotConnected(ctx, botID)
+	if err != nil {
+		return "", err
+	}
+	return Lamp(connected, run), nil
 }
 
 func (e LiveEnv) StorageFull(ctx context.Context, botID string) (bool, error) {
@@ -91,11 +99,14 @@ func (e LiveEnv) StorageFull(ctx context.Context, botID string) (bool, error) {
 
 func (e LiveEnv) SendShareMessage(ctx context.Context, botID, composed, crid, token string) SendOutcome {
 	if e.Prompts == nil {
-		return SendOutcome{Kind: SendFailed, Detail: "share prompt path is not wired"}
+		return SendOutcome{Kind: SendNotWired, Detail: "share prompts"}
 	}
 	out, err := e.Prompts.PromptShare(ctx, botID, composed, crid, token)
 	if err == nil {
 		return SendOutcome{Kind: SendAccepted, MessageID: out.MessageID, Delivery: out.Delivery}
+	}
+	if errors.Is(err, admin.ErrNotWired) {
+		return SendOutcome{Kind: SendNotWired, Detail: "share prompts"}
 	}
 	var lc *ports.LcError
 	if errors.As(err, &lc) && lc.Kind == ports.LcNotFound {

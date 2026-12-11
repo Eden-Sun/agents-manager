@@ -113,6 +113,10 @@ func unavailable(w http.ResponseWriter) {
 	writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": "unavailable"})
 }
 
+func notWired(w http.ResponseWriter, what string) {
+	writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": "unavailable", "reason": "not_wired", "what": what, "retryable": false})
+}
+
 func tooMany(w http.ResponseWriter, wait uint64, what string) {
 	w.Header().Set("Retry-After", strconv.FormatUint(wait, 10))
 	writeJSON(w, http.StatusTooManyRequests, map[string]any{"error": "rate_limited", "what": what, "retry_after_s": wait})

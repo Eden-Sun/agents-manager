@@ -5,6 +5,7 @@ package core
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -204,7 +205,7 @@ func TestANonLocalHostFailsClosed(t *testing.T) {
 	if _, err := raw.Exec("UPDATE projects SET host = 'remote-a' WHERE id = 'p1'"); err != nil {
 		t.Fatal(err)
 	}
-	if full, err := IsFull(ctx, s, data, "r1"); err != ErrUnavailable || full {
+	if full, err := IsFull(ctx, s, data, "r1"); !errors.Is(err, ErrUnavailable) || !errors.Is(err, ErrNotWired) || full {
 		t.Fatalf("a remote host is not measured here, so it fails closed: %v %v", full, err)
 	}
 }
