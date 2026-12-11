@@ -237,7 +237,7 @@ func (o *Observer) Observe(ctx context.Context, bot Bot, run db.Run) (Observed, 
 		out.BackgroundJobs = background
 	}
 	if finding.Reason == "missing_composer" {
-		out.ScreenSummary = TailSummary(plain)
+		out.ScreenSummary = append([]string{}, TailSummary(plain)...)
 	}
 	return out, nil
 }

@@ -169,6 +169,16 @@ func TestDraftsAndPermissionPromptsAreReportedAsTheyAre(t *testing.T) {
 	}
 }
 
+func TestABlankAgyScreenKeepsAnEmptySummary(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, "agy", herdr.StatusIdle, "   ", "")
+	got, err := e.observe(t, "agy")
+	wantFinding(t, got, err, Unreadable, "missing_composer")
+	if got.ScreenSummary == nil || len(got.ScreenSummary) != 0 {
+		t.Fatalf("summary %#v", got.ScreenSummary)
+	}
+}
+
 func TestADeadTUIShowsTheLastRowsWithoutControlCharacters(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, "agy", herdr.StatusIdle, agyDead, "")
