@@ -2,3 +2,6 @@ rust_file	rust_test	status	go_test
 crates/am-supervisor/src/supervisor/bot_requests.rs	verified_bot_id（task 98：header 存在但空白／非可見 ASCII 不降級）	ported	supapi.TestABlankOrNonASCIIBotHeaderIsAPresentEmptyProofNeverAMissingOne、supapi.TestAnUnprovableBotHeaderCannotAckAsTheUser、auth.TestABlankOrNonASCIIBotHeaderNeverResolvesAsTheUser
 daemon/src/runners/supervisor/api.rs	inbox role 解析（task 101：ParseRole ok=false 拒絕）	ported	supapi.TestAnInboxRoleThatDoesNotParseIsRefused
 daemon/src/runners/hookrecv.rs	receive 的 hook_inbox::accept（durable 寫入）	go_only	main.TestTheAPIHookInboxWritesTheSharedShadowStore（401／409／503 判定在 go/2502 api/core hooks.go，合併後補路由層驗收）
+(go)	wireAPI 組裝 api/core Runtime：Views／Relocator／ProjectHooks 用 #2541 真實作、共用 store／BotLock／hook 收件匣	go_only	main.TestTheAPICoreRuntimeUsesTheRealViewsRelocatorAndProjectHooks
+(go)	未接的 api/core 介面一律回 PortUnavailable、不回成功	go_only	main.TestEveryUnwiredAPIPortRefusesWithUnavailable、main.TestTheStateViewRefusesUntilItsSourcesAreWired
+(go)	api/core 的 Emit 進共用 eventbus	go_only	main.TestAPICoreEventsReachTheSharedBus

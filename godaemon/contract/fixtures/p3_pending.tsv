@@ -15,7 +15,6 @@ POST	/api/bots/{id}/terminal	P3-4n-b #2502
 PUT	/api/bots/{id}/terminal	P3-4n-b #2502	
 PATCH	/api/bots/{id}/terminal	P3-4n-b #2502	
 DELETE	/api/bots/{id}/terminal	P3-4n-b #2502	
-GET	/api/bots/{id}/composer-draft	P3-4n-b #2502	
 POST	/api/bots/{id}/composer-draft	P3-4n-b #2502	
 PUT	/api/bots/{id}/composer-draft	P3-4n-b #2502	
 PATCH	/api/bots/{id}/composer-draft	P3-4n-b #2502	
@@ -40,7 +39,6 @@ PUT	/api/bots/{id}/local-image	rust-405	Rust 沒有這個方法，授權層先�
 PATCH	/api/bots/{id}/local-image	rust-405	Rust 沒有這個方法，授權層先回應
 DELETE	/api/bots/{id}/local-image	rust-405	Rust 沒有這個方法，授權層先回應
 GET	/api/bots/{id}/abort	P3-4n-b #2502	
-POST	/api/bots/{id}/abort	P3-4n-b #2502	
 PUT	/api/bots/{id}/abort	P3-4n-b #2502	
 PATCH	/api/bots/{id}/abort	P3-4n-b #2502	
 DELETE	/api/bots/{id}/abort	P3-4n-b #2502	
@@ -127,8 +125,6 @@ DELETE	/api/bots/{id}/keep-warm/skip	P3-4n-b #2502
 GET	/api/bots/{id}	P3-4n-a #2501	
 POST	/api/bots/{id}	P3-4n-a #2501	
 PUT	/api/bots/{id}	P3-4n-a #2501	
-PATCH	/api/bots/{id}	P3-4n-a #2501	
-DELETE	/api/bots/{id}	P3-4n-a #2501	
 GET	/api/supervisor/ops-alerts	P3-4m #2492	
 PUT	/api/supervisor/ops-alerts	P3-4m #2492	
 PATCH	/api/supervisor/ops-alerts	P3-4m #2492	
@@ -176,8 +172,6 @@ DELETE	/api/bots/{id}/rewind	rust-405	Rust 沒有這個方法，授權層先回�
 GET	/api/projects/{id}	P3-4n-a #2501	
 POST	/api/projects/{id}	P3-4n-a #2501	
 PUT	/api/projects/{id}	P3-4n-a #2501	
-PATCH	/api/projects/{id}	P3-4n-a #2501	
-DELETE	/api/projects/{id}	P3-4n-a #2501	
 GET	/api/projects/{id}/git/pull	P3-4n-a #2501	
 POST	/api/projects/{id}/git/pull	P3-4n-a #2501	
 PUT	/api/projects/{id}/git/pull	P3-4n-a #2501	
@@ -240,11 +234,9 @@ PUT	/api/bots/{id}/recheck-status	P3-4n-b #2502
 PATCH	/api/bots/{id}/recheck-status	P3-4n-b #2502	
 DELETE	/api/bots/{id}/recheck-status	P3-4n-b #2502	
 GET	/api/bots/{id}/restart	P3-4n-a #2501	
-POST	/api/bots/{id}/restart	P3-4n-a #2501	
 PUT	/api/bots/{id}/restart	P3-4n-a #2501	
 PATCH	/api/bots/{id}/restart	P3-4n-a #2501	
 DELETE	/api/bots/{id}/restart	P3-4n-a #2501	
-GET	/api/state	unassigned	核心入口，未列入任何 P3 單
 POST	/api/release-triage/verdicts	unassigned	邏輯在 P3-4l #2451（已關），缺路由接線
 POST	/api/hosts/{name}/gh/cancel	P3-5b #2481	
 POST	/build-slots/acquire	unassigned	未列入任何 P3 單
@@ -299,7 +291,6 @@ POST	/api/projects/{id}/panes	rust-405	Rust 沒有這個方法，授權層先回
 PUT	/api/projects/{id}/panes	rust-405	Rust 沒有這個方法，授權層先回應
 PATCH	/api/projects/{id}/panes	rust-405	Rust 沒有這個方法，授權層先回應
 DELETE	/api/projects/{id}/panes	rust-405	Rust 沒有這個方法，授權層先回應
-POST	/api/projects	P3-4n-a #2501	
 GET	/api/supervisor/responder	P3-4m #2492	
 GET	/api/bots/{id}/fork	P3-4n-a #2501	
 POST	/api/bots/{id}/fork	P3-4n-a #2501	
@@ -308,7 +299,6 @@ PATCH	/api/bots/{id}/fork	P3-4n-a #2501
 DELETE	/api/bots/{id}/fork	P3-4n-a #2501	
 GET	/api/mem/processes	unassigned	邏輯在 P3-1f #2426（已關），缺路由接線
 GET	/api/bots/{id}/stop	P3-4n-a #2501	
-POST	/api/bots/{id}/stop	P3-4n-a #2501	
 PUT	/api/bots/{id}/stop	P3-4n-a #2501	
 PATCH	/api/bots/{id}/stop	P3-4n-a #2501	
 DELETE	/api/bots/{id}/stop	P3-4n-a #2501	
@@ -343,9 +333,7 @@ GET	/api/hosts/{name}/shells/{pane_id}/stream	P3-5k #2499	host_shells／shell_id
 GET	/ws	unassigned	internal/ws 已在 P3-0d #2416 完成但未接正式路由
 POST	/api/hosts/{name}/gh/login	P3-5b #2481	
 POST	/api/bots/restart-idle	P3-5k #2499	update_restart
-GET	/api/search/messages	P3-4n-b #2502	
 GET	/api/bots/{id}/interrupt	P3-4n-b #2502	
-POST	/api/bots/{id}/interrupt	P3-4n-b #2502	
 PUT	/api/bots/{id}/interrupt	P3-4n-b #2502	
 PATCH	/api/bots/{id}/interrupt	P3-4n-b #2502	
 DELETE	/api/bots/{id}/interrupt	P3-4n-b #2502	
@@ -370,7 +358,6 @@ PUT	/api/bots/{id}/outbox	rust-405	Rust 沒有這個方法，授權層先回應
 PATCH	/api/bots/{id}/outbox	rust-405	Rust 沒有這個方法，授權層先回應
 DELETE	/api/bots/{id}/outbox	rust-405	Rust 沒有這個方法，授權層先回應
 DELETE	/api/hosts/{name}/shells/{pane_id}	P3-5k #2499	host_shells／shell_identity_delete
-POST	/hook/{provider}	P3-2o #2447	
 POST	/build-slots/release	unassigned	未列入任何 P3 單
 POST	/api/hosts/{name}/herdr-update	P3-5b #2481	
 GET	/api/supervisor/cli	P3-4m #2492	
@@ -408,7 +395,6 @@ POST	/api/supervisor/responder/stop	P3-4m #2492
 PUT	/api/supervisor/responder/stop	P3-4m #2492	
 PATCH	/api/supervisor/responder/stop	P3-4m #2492	
 DELETE	/api/supervisor/responder/stop	P3-4m #2492	
-POST	/api/turns/{id}/withdraw	P3-4n-b #2502	
 POST	/api/supervisor/herdr-maintenance/end	P3-4m #2492	
 POST	/api/services/herdr-upgrade/notify	unassigned	未列入任何 P3 單
 GET	/api/quota	unassigned	P1 B5 #2370 已關但 cmd 未接（Go 端轉發）
@@ -416,12 +402,10 @@ GET	/api/bots/{id}/prompt	P3-4n-b #2502
 GET	/api/relay-requests	unassigned	邏輯在 P3-4j #2485（已關），缺路由接線
 GET	/api/relay/resolve	unassigned	邏輯在 P3-4j #2485（已關），缺路由接線
 POST	/api/pane-authorize	P3-4i #2486	
-POST	/api/bots/{id}/prompt	P3-4n-b #2502	
 PUT	/api/bots/{id}/prompt	P3-4n-b #2502	
 PATCH	/api/bots/{id}/prompt	P3-4n-b #2502	
 DELETE	/api/bots/{id}/prompt	P3-4n-b #2502	
 GET	/api/bots/{id}/text	P3-4n-b #2502	
-POST	/api/bots/{id}/text	P3-4n-b #2502	
 PUT	/api/bots/{id}/text	P3-4n-b #2502	
 PATCH	/api/bots/{id}/text	P3-4n-b #2502	
 DELETE	/api/bots/{id}/text	P3-4n-b #2502	
@@ -458,16 +442,13 @@ PUT	/api/bots/{id}/api_fresh_target	P3-4f #2482
 PATCH	/api/bots/{id}/api_fresh_target	P3-4f #2482	
 DELETE	/api/bots/{id}/api_fresh_target	P3-4f #2482	
 GET	/api/bots/{id}/start	P3-4n-a #2501	
-POST	/api/bots/{id}/start	P3-4n-a #2501	
 PUT	/api/bots/{id}/start	P3-4n-a #2501	
 PATCH	/api/bots/{id}/start	P3-4n-a #2501	
 DELETE	/api/bots/{id}/start	P3-4n-a #2501	
 POST	/api/hosts	P3-5b #2481	
 POST	/api/hosts/{name}/cli-update	P3-5b #2481	
 POST	/api/update-chain	P3-5k #2499	update_restart
-POST	/api/turns/{id}/abandon	P3-4n-b #2502	
 GET	/api/projects/{id}/bots	P3-4n-a #2501	
-POST	/api/projects/{id}/bots	P3-4n-a #2501	
 PUT	/api/projects/{id}/bots	P3-4n-a #2501	
 PATCH	/api/projects/{id}/bots	P3-4n-a #2501	
 DELETE	/api/projects/{id}/bots	P3-4n-a #2501	
@@ -496,12 +477,10 @@ PUT	/api/bots/{id}/read	rust-405	Rust 沒有這個方法，授權層先回應
 PATCH	/api/bots/{id}/read	rust-405	Rust 沒有這個方法，授權層先回應
 DELETE	/api/bots/{id}/read	rust-405	Rust 沒有這個方法，授權層先回應
 GET	/api/bots/{id}/keys	P3-4n-b #2502	
-POST	/api/bots/{id}/keys	P3-4n-b #2502	
 PUT	/api/bots/{id}/keys	P3-4n-b #2502	
 PATCH	/api/bots/{id}/keys	P3-4n-b #2502	
 DELETE	/api/bots/{id}/keys	P3-4n-b #2502	
 GET	/api/bots/{id}/send-queued-now	P3-4n-b #2502	
-POST	/api/bots/{id}/send-queued-now	P3-4n-b #2502	
 PUT	/api/bots/{id}/send-queued-now	P3-4n-b #2502	
 PATCH	/api/bots/{id}/send-queued-now	P3-4n-b #2502	
 DELETE	/api/bots/{id}/send-queued-now	P3-4n-b #2502	
