@@ -147,8 +147,14 @@ func collect(reads []mdRead) AgentMD {
 	return out
 }
 
-func (d Deps) LoadAgentMD(ctx context.Context, project db.Project, skipAgentsMDIn *string) AgentMD {
-	agents := d.agentsConfig(ctx)
+func (d Deps) LoadAgentMD(ctx context.Context, project db.Project, skipAgentsMDIn *string) (AgentMD, error) {
+	if d.Config == nil {
+		return AgentMD{}, ports.NewPortError(ports.PortUnavailable, "ConfigReader 還沒接線")
+	}
+	agents, err := d.Config.AgentsFresh(ctx)
+	if err != nil {
+		return AgentMD{}, err
+	}
 	out := d.loadDocuments(ctx, project, agents, skipAgentsMDIn)
 	section := timeZoneSection(agents.TimeZone(), d.Clock.Now())
 	if body := strings.TrimSpace(out.Text); body != "" {
@@ -156,7 +162,7 @@ func (d Deps) LoadAgentMD(ctx context.Context, project db.Project, skipAgentsMDI
 	} else {
 		out.Text = section
 	}
-	return out
+	return out, nil
 }
 
 func (d Deps) loadDocuments(ctx context.Context, project db.Project, agents ports.AgentsConfig, skipAgentsMDIn *string) AgentMD {

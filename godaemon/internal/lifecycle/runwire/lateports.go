@@ -2,10 +2,12 @@ package runwire
 
 import (
 	"context"
+	"log/slog"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hostexec"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/codexrollout"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/queue"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/transcriptread"
 )
@@ -237,14 +239,14 @@ func (b *Base) localTranscriptAllowed(ctx context.Context, bot db.Bot, path stri
 	return transcriptread.LocalAllowedFor(ctx, b.RT.LocalFS, roots, path)
 }
 
-func (b *Base) markRunExited(ctx context.Context, runID, reason string) bool {
+func (b *Base) markRunExited(ctx context.Context, runID, reason string) queue.RunExit {
 	if f := b.Peers.MarkRunExited; f != nil {
-		f(ctx, runID, reason)
-		return true
+		return f(ctx, runID, reason)
 	}
 	if q, err := use(b.Peers.Queue); err == nil {
-		q.MarkRunExited(ctx, runID, reason)
-		return true
+		exit, _ := q.MarkRunExited(ctx, runID, reason)
+		return exit
 	}
-	return false
+	slog.Warn("run exit not recorded: queue 還沒接線", "run", runID, "reason", reason)
+	return queue.ExitNotRecorded
 }

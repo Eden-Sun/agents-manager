@@ -110,8 +110,14 @@ func TestTurnEventsReadTheShadowDatabase(t *testing.T) {
 func TestEveryOpenEventInputIsListedWithItsOwner(t *testing.T) {
 	c := shadowCore(t, nil)
 	fields := reflect.TypeOf(c.events.in)
-	if got := len(c.events.openInputs()); got != fields.NumField() || got != len(pendingEventInputs) {
-		t.Fatalf("segment one wires no cross-domain input: open=%d fields=%d pending=%d", got, fields.NumField(), len(pendingEventInputs))
+	runInputs := []string{"ChildAlerts", "DefaultConnected", "Exits", "SyncDefault"}
+	if got := len(c.events.openInputs()); got != fields.NumField()-len(runInputs) || got != len(pendingEventInputs) {
+		t.Fatalf("only W1A's inputs are wired so far: open=%d fields=%d pending=%d", got, fields.NumField(), len(pendingEventInputs))
+	}
+	for _, name := range runInputs {
+		if slices.Contains(c.events.openInputs(), name) {
+			t.Fatalf("events.in.%s must be wired by W1A", name)
+		}
 	}
 	if got := openFields(c.events.status); len(got) != reflect.TypeOf(c.events.status).NumField() || len(got) != len(pendingStatusInputs) {
 		t.Fatalf("no domain hands the bot_status projection its inputs yet: open=%v pending=%d", got, len(pendingStatusInputs))

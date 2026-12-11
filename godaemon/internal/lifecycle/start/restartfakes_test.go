@@ -20,6 +20,7 @@ type restartWorld struct {
 	intentSeq    int
 	intentErr    error
 	beforeStop   func()
+	hostGen      uint64
 	beforeGrace  func()
 	stopErr      error
 	alive        bool

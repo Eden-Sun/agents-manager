@@ -6,15 +6,18 @@ crates/am-lifecycle/src/handoff.rs	refuse	ported	TestRefuseHandedOffTextMatchesR
 crates/am-lifecycle/src/lifecycle/dead_panes.rs	pane_gone	ported	-	stop.Service.PaneGone；呼叫端（relay watch）在 W1D
 daemon/src/serve.rs	bots-trash gc 迴圈	wired	TestLifecycleRunRegistersItsLoopAndRecoveryStep、TestLoopsAndRecoverySteps、TestLoopsStopWhenTheContextEnds	迴圈已登記；回收區本體見 gap
 daemon/src/serve.rs	purge_deleted_bot_dirs（步驟 140）	wired	TestLifecycleRunRegistersItsLoopAndRecoveryStep、TestLifecycleRunRecoveryStepRunsOnTheShadowDB	
-daemon/src/runners/child_alerts.rs	on_child_blocked	wired	TestOnChildBlockedMarksTheChildWorkingUntilTheAlertSettles、TestLifecycleRunIsWiredIntoTheCore	events.in.ChildAlerts
-daemon/src/state.rs	set_default_connected／sync_default_session	wired	TestDefaultConnectedIsSharedWithTheSyncDeps、TestLifecycleRunFailsClosedWhileOtherDomainsAreMissing	events.in.DefaultConnected／SyncDefault
-crates/am-lifecycle/src/lifecycle/run_exit.rs	mark_run_exited（events.in.Exits）	wired	TestLifecycleRunFailsClosedWhileOtherDomainsAreMissing、TestUnwiredPeersFailClosedAndWiredPeersForward	本體在 queue（W1B），未接線回 notRecorded
+daemon/src/runners/child_alerts.rs	on_child_blocked	wired	TestOnChildBlockedMarksTheChildWorkingUntilTheAlertSettles、TestLifecycleRunIsWiredIntoTheCore、TestEventsInputsFromTheRunDomainAreWired	events.in.ChildAlerts
+daemon/src/state.rs	set_default_connected／sync_default_session	wired	TestDefaultConnectedIsSharedWithTheSyncDeps、TestLifecycleRunFailsClosedWhileOtherDomainsAreMissing、TestEventsInputsFromTheRunDomainAreWired	events.in.DefaultConnected／SyncDefault
+crates/am-lifecycle/src/lifecycle/run_exit.rs	mark_run_exited（events.in.Exits）	wired	TestRunExitsReportTheQueueOutcomeToTheEventsDomain、TestRunExitsReportAFailedWriteAsNotRecorded、TestUnwiredPeersFailClosedAndWiredPeersForward	本體在 queue（W1B），未接線回 notRecorded
 plan §4 共同驗收 (a)	Deps 無 nil	wired	TestLifecycleRunIsWiredIntoTheCore、TestBuildLeavesNoDependencyNil、TestBuildRefusesAnIncompleteBase	core.validate() 通過
-plan §4 task 116	主機換代護欄	partial	TestStartHostsRefuseAStaleGeneration	adapter 層已驗；startLocked 整條路徑待 start.HerdrClient 有 shadow 實作（W6）
+plan §4 task 116	主機換代護欄	partial	TestStartHostsRefuseAStaleGeneration、TestARestartWhoseHostIsReplacedDuringTheStopDoesNotStartAgain	adapter 層已驗；startLocked 整條路徑待 start.HerdrClient 有 shadow 實作（W6）
 plan §4 task 91	claude LiveActivity 注入 parser	wired	TestLifecycleRunIsWiredIntoTheCore	c.rt.CaptureParser＝capture/claude，pendingPorts 已刪；captureByKind superseded（消費端按 kind 分派）
 plan §4	RestartInProgress 與 start 的 hold 同一顆	wired	TestRestartInProgressReadsTheSameHoldsStartTakes	
+plan §4	run／send 共用 queue、prompt、nudger、stop、start	wired	TestRunAndSendDomainsShareTheSameServices	
+crates/am-lifecycle/src/lifecycle/start.rs	restart_child_in_pane 不被呼叫端取消	ported	TestAChildRestartFinishesAfterTheCallerCancelsMidCtrlC、TestAStubbornChildGetsItsRunBackEvenWhenTheCallerCancels、TestAChildRestartRetriesItsStartAfterTheCallerCancels	
+crates/am-lifecycle/src/agent_md.rs	load（W4 AgentMD）	wired	TestAPIBotPeersAreBoundToTheLifecycleRunDomain、TestLoadAgentMDRefusesWithoutTheAgentsConfig	ConfigReader 未接回 PortUnavailable
 plan §4 共同驗收 (b)	adapter 穿到真實作	wired	TestStartIntentsWriteTheShadowDB、TestInboxAdaptersWriteSupervisorNotes、TestEventsReachTheSink	
-plan §4	未接線／未移植／ports 未到位不得回成功	wired	TestUnwiredPeersFailClosedAndWiredPeersForward、TestPendingPortsFailClosedUntilTheyAreWired、TestStopTrashAttachmentsDirIsUnderTheDataDir	
+plan §4	未接線／未移植／ports 未到位不得回成功	wired	TestUnwiredPeersFailClosedAndWiredPeersForward、TestPendingPortsFailClosedUntilTheyAreWired、TestStopTrashAttachmentsDirIsUnderTheDataDir、TestUnwiredDependenciesFailAsPortUnavailable、TestLoadAgentMDRefusesWithoutTheAgentsConfig	
 plan §4 task 64／49／65／76／100	observation 狀態機、Unwatch ctx.Err()、spool root／MaxOutput、relay ScreensFor	moved	-	領域拆給 W1C（#2520）／W1D（#2529）
 crates/am-base/src/bot_trash.rs	move_in／gc_once	gap	-	Go 未移植；StopTrash 回 ErrNotPorted
 crates/am-lifecycle/src/lifecycle/setup.rs	codex／grok／agy hook 安裝、遠端 kill guard	gap	-	Go 未移植；回 ErrNotPorted，guard 腳本 fail-closed（exit 2）

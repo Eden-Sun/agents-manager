@@ -10,8 +10,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hosts"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/messages"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/queue"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/stop"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 )
@@ -303,9 +305,11 @@ func TestUnwiredPeersFailClosedAndWiredPeersForward(t *testing.T) {
 
 	fa := &fakeAPIBots{}
 	e.b.Peers.StopAPIBots = func() stop.APIBots { return fa }
-	e.b.Peers.MarkRunExited = func(context.Context, ports.RunID, string) {}
-	if (&Run{Base: e.b}).MarkRunExited(e.ctx, "r", "x") {
-		t.Error("接線後 MarkRunExited 還回報沒記錄")
+	for exit, notRecorded := range map[queue.RunExit]bool{queue.ExitRecorded: false, queue.ExitTurnOwed: false, queue.ExitAlreadyEnded: false, queue.ExitNotRecorded: true} {
+		e.b.Peers.MarkRunExited = func(context.Context, ports.RunID, string) queue.RunExit { return exit }
+		if got := (&Run{Base: e.b}).MarkRunExited(e.ctx, "r", "x"); got != notRecorded {
+			t.Errorf("exit %v：notRecorded = %v", exit, got)
+		}
 	}
 	if !api.RecoveryReady() {
 		t.Error("接線後 RecoveryReady 沒轉送")
@@ -403,5 +407,25 @@ func TestDefaultConnectedIsSharedWithTheSyncDeps(t *testing.T) {
 	r.SetDefaultConnected(e.ctx, true)
 	if !r.DefaultConnected.Get() {
 		t.Error("SetDefaultConnected 沒寫到同一顆旗標")
+	}
+}
+
+func TestUnwiredDependenciesFailAsPortUnavailable(t *testing.T) {
+	b := &Base{RT: &ports.RuntimeSet{}, Peers: &Peers{}}
+	ctx := context.Background()
+	unavailable := &ports.PortError{Kind: ports.PortUnavailable}
+	_, cfg := LateConfig{B: b}.AgentsFresh(ctx)
+	_, hr := LateHostRuntime{B: b}.CurrentFence(ctx, LocalHost)
+	_, _, tr := LateTranscripts{B: b}.ReadSessionTranscript(ctx, "b", "claude", "s", nil, 1)
+	_, ev := LateEvents{B: b}.Emit(ctx, ports.EventEnvelope{})
+	_, au := LateAuthority{}.Fence(ctx, LocalHost)
+	_, _, child := StartChildOps{B: b}.ClientForRun(ctx, db.Run{})
+	for name, err := range map[string]error{"ConfigReader": cfg, "HostRuntime": hr, "Transcripts": tr, "EventSink": ev, "hostauth": au, "StartChildOps": child} {
+		if !errors.Is(err, unavailable) {
+			t.Errorf("%s 未接線要回 PortUnavailable：%v", name, err)
+		}
+	}
+	if !errors.Is(child, ErrNotWired) {
+		t.Errorf("StartChildOps 未接線要仍可用 ErrNotWired 判斷：%v", child)
 	}
 }

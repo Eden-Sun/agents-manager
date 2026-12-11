@@ -75,6 +75,7 @@ func (s *Service) RestartChildInPaneWith(ctx context.Context, botID ports.BotID,
 	if run.AgentName != nil {
 		agent = *run.AgentName
 	}
+	ctx = context.WithoutCancel(ctx)
 	if err := s.d.ChildSafety.RecordRetirementGrace(ctx, botID); err != nil {
 		return "", upstream("cannot record child restart grace: " + err.Error())
 	}

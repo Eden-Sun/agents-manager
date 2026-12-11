@@ -161,7 +161,8 @@ func wireAPIBot(c *core) error {
 		if c.lcRun.run == nil {
 			return "", stop.APIUpstream
 		}
-		return c.lcRun.run.Setup.LoadAgentMD(ctx, project, nil).Text, nil
+		md, err := c.lcRun.run.Setup.LoadAgentMD(ctx, project, nil)
+		return md.Text, err
 	}
 	if c.lcRun.peers != nil {
 		c.lcRun.peers.StopAPIBots = func() stop.APIBots { return c.apibot.stop }

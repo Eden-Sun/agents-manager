@@ -55,7 +55,7 @@ type Peers struct {
 	CaptureUsageNotices func(ctx context.Context, bot ports.BotID, run ports.RunID) error
 	TryFallback         func(ctx context.Context, run ports.RunID, expected *ports.TurnID) (bool, error)
 
-	MarkRunExited     func(ctx context.Context, runID, reason string)
+	MarkRunExited     func(ctx context.Context, runID, reason string) queue.RunExit
 	DismissCompletion func(ctx context.Context, pane, kind, screen, text string) (bool, error)
 
 	EmitDaemonStatus           func(ctx context.Context)

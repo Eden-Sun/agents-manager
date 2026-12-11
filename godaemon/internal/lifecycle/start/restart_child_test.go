@@ -203,3 +203,70 @@ func TestOnlyAChildRestartsInItsPane(t *testing.T) {
 	}
 	noInterrupt(t, e)
 }
+
+func cancelOn(e *env, method string, nth int) context.Context {
+	ctx, cancel := context.WithCancel(context.Background())
+	e.t.Cleanup(cancel)
+	seen := 0
+	e.sw.herdr.onCall = func(m string) {
+		if m == method {
+			seen++
+			if seen == nth {
+				cancel()
+			}
+		}
+	}
+	return ctx
+}
+
+func TestAChildRestartFinishesAfterTheCallerCancelsMidCtrlC(t *testing.T) {
+	e := newEnv(t, "")
+	e.autoClock()
+	kid, run := e.botWithRun("child", "claude", "idle")
+	ctx := cancelOn(e, "agent.send_keys", 1)
+	got, err := e.svc.RestartChildInPane(ctx, kid.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ctx.Err() == nil || e.runState(run) != "stopped" || e.runState(got) != "running" {
+		t.Fatal(ctx.Err(), e.runState(run), e.runState(got))
+	}
+	if strings.Count(strings.Join(e.sw.herdr.methods(), ","), "agent.send_keys") != 2 {
+		t.Fatal(e.sw.herdr.methods())
+	}
+}
+
+func TestAStubbornChildGetsItsRunBackEvenWhenTheCallerCancels(t *testing.T) {
+	e := newEnv(t, "")
+	e.autoClock()
+	kid, run := e.botWithRun("child", "claude", "idle")
+	e.sw.herdr.stubborn = true
+	ctx := cancelOn(e, "agent.send_keys", 1)
+	if _, err := e.svc.RestartChildInPane(ctx, kid.ID); lcKind(err) != ports.LcUpstream {
+		t.Fatal(err)
+	}
+	if r := e.activeRun(kid.ID); r == nil || r.ID != run || r.State != "running" {
+		t.Fatal(r)
+	}
+	if e.seen("back_to_running:"+run) != 1 {
+		t.Fatal(e.events)
+	}
+}
+
+func TestAChildRestartRetriesItsStartAfterTheCallerCancels(t *testing.T) {
+	e := newEnv(t, "")
+	e.autoClock()
+	kid, run := e.botWithRun("child", "claude", "idle")
+	e.sw.herdr.failNext["agent.start"] = &herdr.HerdrError{Code: "x", Message: "pane is not an available shell"}
+	ctx := cancelOn(e, "agent.start", 1)
+	got, err := e.svc.RestartChildInPane(ctx, kid.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if e.runState(run) != "stopped" || e.runState(got) != "running" {
+		t.Fatal(e.runState(run), e.runState(got))
+	}
+	if strings.Count(strings.Join(e.sw.herdr.methods(), ","), "agent.start") != 2 {
+		t.Fatal(e.sw.herdr.methods())
+	}
+}
