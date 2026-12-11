@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"sync/atomic"
 	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
@@ -34,6 +35,7 @@ type Options struct {
 	InstallLocalShim func(ctx context.Context, botDir string, names []string) (string, error)
 	RoleOverlayEnv   func(ctx context.Context, bot db.Bot) (map[string]string, error)
 	InterruptHook    func(ctx context.Context, host string) bool
+	DefaultFlag      *atomic.Bool
 }
 
 type Loop struct {
@@ -75,11 +77,15 @@ func Build(b *Base, opts Options) (*Run, error) {
 	if opts.ReadDB == nil {
 		return nil, errors.New("runwire：Options.ReadDB 必填（setup 讀專案與籠子）")
 	}
+	flag := opts.DefaultFlag
+	if flag == nil {
+		flag = new(atomic.Bool)
+	}
 	r := &Run{
 		Base:             b,
 		Watches:          messages.NewPaneWatches(),
 		AlertState:       lcaux.NewAlertState(),
-		DefaultConnected: &DefaultConnected{},
+		DefaultConnected: &DefaultConnected{v: flag},
 		Overlay:          RunOverlay{B: b},
 		Inbox:            InboxPusher{B: b},
 	}

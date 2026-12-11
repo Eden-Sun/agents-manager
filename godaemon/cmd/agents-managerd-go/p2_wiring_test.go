@@ -92,6 +92,21 @@ var p2Groups = map[string][]string{
 		"POST /build-slots/renew",
 		"POST /build-slots/release",
 	},
+	"cclass": {
+		"PUT /api/settings/time-zone",
+		"PUT /api/settings/auto-update",
+		"PUT /api/settings/external-access",
+		"POST /api/bots/{id}/promote",
+		"DELETE /api/hosts/{name}/shell-identities/{identity}",
+		"POST /api/order",
+		"POST /api/hosts/{name}/shells",
+		"DELETE /api/hosts/{name}/shells/{pane_id}",
+		"POST /api/hosts/{name}/shells/{pane_id}/text",
+		"POST /api/hosts/{name}/shells/{pane_id}/login/code",
+		"POST /api/hosts/{name}/shells/{pane_id}/keys",
+		"POST /api/bots/update-restart",
+		"DELETE /api/bots/update-restart",
+	},
 	"misc": {
 		"PUT /api/model-mode",
 		"GET /api/fs/dirs",
@@ -158,7 +173,7 @@ INSERT INTO attachments(id,bot_id,name,mime,size,local_path,agent_path,host,stat
 	return do, names
 }
 
-var p2Fill = strings.NewReplacer("{claim_id}", "c1", "{item_id}", "i1", "{key}", "bot:b1", "{name}", "cc0", "{kind}", "claude")
+var p2Fill = strings.NewReplacer("{claim_id}", "c1", "{item_id}", "i1", "{key}", "bot:b1", "{name}", "cc0", "{kind}", "claude", "{pane_id}", "w1-p1", "{identity}", "cc1")
 
 func p2Target(route string) (string, string) {
 	method, pattern, _ := strings.Cut(route, " ")
