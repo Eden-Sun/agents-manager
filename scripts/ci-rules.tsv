@@ -68,6 +68,7 @@ crates/am-lifecycle/src/lifecycle/recheck_status.rs|daemon,go|@rust|@default
 daemon/src/relay_policy.rs|daemon,go|@rust|@default
 daemon/src/reply_quote_route.rs|daemon,go|@rust|@default
 daemon/src/runners/recheck_status.rs|daemon,go|@rust|@default
+daemon/src/runners/pending_question.rs|daemon,go|@rust|@default
 daemon/src/runners/claude_login_expiry.rs|daemon,go|@rust|@default
 daemon/src/runners/quota.rs|daemon,go|@rust|@default
 daemon/src/runners/relay_deputy.rs|daemon,go|@rust|@default

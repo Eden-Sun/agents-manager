@@ -64,6 +64,11 @@ type Runtime struct {
 	Reconcile HostReconciler
 	Followups FollowupViewer
 
+	PendingLocal  PendingTranscripts
+	PendingRemote PendingRemoteTail
+	CodexAsync    CodexAsyncSnapshots
+	Jev           JevHints
+
 	Emit       func(kind string, payload map[string]any)
 	Config     ConfigWriter
 	Views      Views
