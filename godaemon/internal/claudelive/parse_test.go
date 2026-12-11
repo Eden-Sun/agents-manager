@@ -17,8 +17,6 @@ const auto = "❯ /effort auto\n  ⎿  Effort level set to auto\n"
 
 func p(s string) *string { return &s }
 
-func same(a, b *string) bool { return a == nil && b == nil || a != nil && b != nil && *a == *b }
-
 func expect(t *testing.T, got Switch, model, effort *string, msg string) {
 	t.Helper()
 	if !same(got.Model, model) || !same(got.Effort, effort) {
