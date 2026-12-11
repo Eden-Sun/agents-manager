@@ -477,10 +477,10 @@ const models = (): Record<BotKind, Rec[]> => ({
     { id: 'claude-sonnet-5-5-high', display_name: 'claude-sonnet-5-5-high', description: '', is_default: false, default_effort: null, efforts: [], service_tiers: [] },
   ],
   muse: [
-    { id: 'muse-wonder-1.0', display_name: 'muse-wonder-1.0', description: '', is_default: false, default_effort: 'high', efforts: ['minimal', 'low', 'medium', 'high', 'xhigh'], service_tiers: [] },
-    { id: 'muse-ember-1.1', display_name: 'muse-ember-1.1', description: '', is_default: false, default_effort: 'high', efforts: ['minimal', 'low', 'medium', 'high', 'xhigh'], service_tiers: [] },
-    { id: 'muse-ember-1.0', display_name: 'muse-ember-1.0', description: '', is_default: false, default_effort: 'high', efforts: ['minimal', 'low', 'medium', 'high', 'xhigh'], service_tiers: [] },
-    { id: 'muse-spark-1.3', display_name: 'muse-spark-1.3', description: '', is_default: false, default_effort: 'high', efforts: ['minimal', 'low', 'medium', 'high', 'xhigh'], service_tiers: [] },
+    { id: 'muse-wonder-1.0', display_name: 'muse-wonder-1.0', description: '', is_default: true, default_effort: 'high', efforts: ['minimal', 'low', 'medium', 'high', 'xhigh', 'max'], service_tiers: [] },
+    { id: 'muse-ember-1.1', display_name: 'muse-ember-1.1', description: '', is_default: false, default_effort: 'high', efforts: ['minimal', 'low', 'medium', 'high', 'xhigh', 'max'], service_tiers: [] },
+    { id: 'muse-ember-1.0', display_name: 'muse-ember-1.0', description: '', is_default: false, default_effort: 'high', efforts: ['minimal', 'low', 'medium', 'high', 'xhigh', 'max'], service_tiers: [] },
+    { id: 'muse-spark-1.3', display_name: 'muse-spark-1.3', description: '', is_default: false, default_effort: 'high', efforts: ['minimal', 'low', 'medium', 'high', 'xhigh', 'max'], service_tiers: [] },
     { id: 'muse-spark-1.2', display_name: 'muse-spark-1.2', description: '', is_default: false, default_effort: 'high', efforts: ['minimal', 'low', 'medium', 'high', 'xhigh'], service_tiers: [] },
   ],
   'openai-api': [
