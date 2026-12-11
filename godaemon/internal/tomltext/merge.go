@@ -25,6 +25,7 @@ func Merge(old, next string, owned func(path string) bool) (string, error) {
 	}
 	var edits []edit
 	var appended []string
+	var headers []int
 	if err := mergeTable(od, nd, od.tables[0], nd.tables[0], "", owned, &edits); err != nil {
 		return "", err
 	}
@@ -41,8 +42,12 @@ func Merge(old, next string, owned func(path string) bool) (string, error) {
 				continue
 			}
 			text := nd.src[nt.headerStart:nd.elemEnd(nt)]
-			if child := od.firstChild(nt.name); child != nil {
-				edits = append(edits, headerBeforeChild(child.prefixStart, text))
+			if child := od.firstChild(nt.keys); child != nil {
+				if !strings.HasSuffix(text, "\n") {
+					text += "\n"
+				}
+				headers = append(headers, len(edits))
+				edits = append(edits, edit{child.prefixStart, child.prefixStart, text})
 				continue
 			}
 			appended = append(appended, text)
@@ -63,6 +68,11 @@ func Merge(old, next string, owned func(path string) bool) (string, error) {
 	for _, name := range groupNames(od, nd) {
 		if err := mergeGroup(od, nd, name, owned, &edits); err != nil {
 			return "", err
+		}
+	}
+	for _, i := range headers {
+		if rendersBefore(old, edits[:i], edits[i].start) {
+			edits[i].text = "\n" + edits[i].text
 		}
 	}
 	if len(appended) > 0 {
@@ -415,23 +425,24 @@ func appendTables(old string, tabled bool, blocks []string, edits []edit) edit {
 	return edit{pos, pos, b.String()}
 }
 
-func (d *doc) firstChild(name string) *table {
+func (d *doc) firstChild(keys []string) *table {
 	for _, t := range d.tables[1:] {
-		if t.parent == nil && strings.HasPrefix(t.name, name+".") {
+		if t.parent == nil && len(t.keys) > len(keys) && slices.Equal(t.keys[:len(keys)], keys) {
 			return t
 		}
 	}
 	return nil
 }
 
-func headerBeforeChild(pos int, text string) edit {
-	if !strings.HasSuffix(text, "\n") {
-		text += "\n"
+func rendersBefore(src string, edits []edit, pos int) bool {
+	var before []edit
+	for _, e := range edits {
+		if e.end <= pos {
+			before = append(before, e)
+		}
 	}
-	if pos > 0 {
-		text = "\n" + text
-	}
-	return edit{pos, pos, text}
+	text, err := applyRaw(src[:pos], before)
+	return err != nil || strings.TrimSpace(text) != ""
 }
 
 func insertionFor(src string, pos int, line string) string {

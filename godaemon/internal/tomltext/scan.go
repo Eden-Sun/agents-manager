@@ -17,6 +17,7 @@ type entry struct {
 
 type table struct {
 	name        string
+	keys        []string
 	aot         bool
 	root        bool
 	parent      *table
@@ -210,7 +211,7 @@ func parseHeader(src string, lineStart, q int) (*table, int, error) {
 	if err != nil {
 		return nil, 0, err
 	}
-	return &table{name: strings.Join(keys, "."), aot: aot, headerStart: lineStart, headerEnd: end, bodyEnd: end}, end, nil
+	return &table{name: strings.Join(keys, "."), keys: keys, aot: aot, headerStart: lineStart, headerEnd: end, bodyEnd: end}, end, nil
 }
 
 func parseKeyPath(src string, p int) ([]string, int, error) {
