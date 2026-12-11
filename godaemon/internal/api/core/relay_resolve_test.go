@@ -205,3 +205,19 @@ func TestResolveSQLIsRustsWordForWord(t *testing.T) {
 		}
 	}
 }
+
+func TestEveryResolvePathAppliesTheRelayPolicy(t *testing.T) {
+	e := resolveEnv(t)
+	e.remoteRun(t, "blocked", "agents-manager-blocked-rly", "pane-blocked")
+	e.exec(t, "UPDATE projects SET mode='expert' WHERE id='rp-blocked'")
+	e.exec(t, "UPDATE bots SET role='executor' WHERE id='blocked'")
+	all := expertcluster.ScopeAll()
+	e.f.scope = &all
+	e.f.clusters = []expertcluster.Cluster{{Name: "haiku", Members: []expertcluster.Member{member("blocked", true, true), member("cx", false, true)}}}
+	const denied = `{"error":"forbidden","reason":"expert_cross_project"}`
+	for _, target := range []string{"bot:blocked", "bot:cluster:haiku", "bot:auto:cheap"} {
+		if code, body := e.resolve(target, asPlain); code != http.StatusForbidden || body != denied {
+			t.Fatalf("%s: %d %s", target, code, body)
+		}
+	}
+}
