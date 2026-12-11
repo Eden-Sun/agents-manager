@@ -67,7 +67,7 @@ func OpenReader(ctx context.Context, path string, lfs ports.LocalFS) (*Reader, e
 	if err != nil {
 		return nil, fmt.Errorf("read %s: %w", path, err)
 	}
-	cfg, err := Parse(raw)
+	cfg, err := parseFile(raw)
 	if err != nil {
 		return nil, err
 	}
@@ -171,7 +171,7 @@ func (r *Reader) refreshHotSectionsLocked(ctx context.Context) {
 		slog.Warn("config.toml changed on disk but is blank; keeping in-memory [agents]", "path", r.path)
 		return
 	}
-	parsed, err := Parse(raw)
+	parsed, err := parseFile(raw)
 	if err != nil {
 		slog.Warn("config.toml changed on disk but failed to parse; keeping in-memory [agents]", "path", r.path, "error", err)
 		return
