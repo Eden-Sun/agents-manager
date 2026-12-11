@@ -887,3 +887,64 @@ func TestAFollowupWindowPastTimeDurationStillWaits(t *testing.T) {
 		t.Fatalf("view = %v, want until %s", v, want)
 	}
 }
+
+func TestFollowUntilKeepsChronosLeapSecond(t *testing.T) {
+	for _, c := range []struct {
+		in     string
+		window int64
+		want   string
+	}{
+		{"2016-12-31T23:59:60Z", 1, "2017-01-01T00:00:00.000Z"},
+		{"2016-12-31T23:59:60.250Z", 1, "2017-01-01T00:00:00.250Z"},
+		{"2016-12-31T23:59:60Z", 0, "2016-12-31T23:59:60.000Z"},
+		{"2016-12-31T23:59:60Z", 9223372037, "2309-04-12T23:47:16.000Z"},
+		{"2016-12-31T23:59:59Z", 1, "2017-01-01T00:00:00.000Z"},
+	} {
+		if got, parsed, ok := FollowUntil(c.in, c.window); !parsed || !ok || got != c.want {
+			t.Errorf("%s + %d: %q %v %v, want %s", c.in, c.window, got, parsed, ok, c.want)
+		}
+	}
+	if _, parsed, ok := FollowUntil("2026-12-11T00:00:00Z", 8250000000000); !parsed || ok {
+		t.Fatal("past chrono's last year")
+	}
+	if _, parsed, _ := FollowUntil("not a time", 1); parsed {
+		t.Fatal("unparsable")
+	}
+}
+
+func TestTheFollowupViewOfALeapSecondNoticeMatchesChrono(t *testing.T) {
+	t.Parallel()
+	f := newFollowFx(t, -5*time.Second, -3*time.Second)
+	leap := "2016-12-31T23:59:60Z"
+	if v := f.deps.FollowupView(f.ctx, f.id, f.p.a, f.p.b, &f.t0, &leap, FollowCfg{WindowSec: 1}); v["until"] != "2017-01-01T00:00:00.000Z" {
+		t.Fatalf("view = %v", v)
+	}
+}
+
+func TestTheSweepSendsAFollowupUnderAWindowPastTimeDuration(t *testing.T) {
+	t.Parallel()
+	f := newFollowFx(t, -5*time.Second, -3*time.Second)
+	f.own("completed", -2*time.Second, ptrS("背景任務完成"))
+	notified := f.str("SELECT notified_at FROM relay_requests WHERE id=?", f.id)
+	n, _ := time.Parse(time.RFC3339Nano, *notified)
+	want := time.Unix(n.Unix()+9223372037, int64(n.Nanosecond())).UTC().Format("2006-01-02T15:04:05.000Z")
+	f.deps.followupSweep(f.ctx, FollowCfg{WindowSec: 9223372037})
+	got := f.list()
+	if len(got) != 1 || !strings.Contains(got[0].content, "背景任務完成") || !strings.Contains(got[0].content, "直到目標開始新工作或 "+want+"。") {
+		t.Fatalf("want until %s: %+v", want, got)
+	}
+}
+
+func TestAFollowupWhoseUntilChronoCannotRepresentFailsAtTheNotice(t *testing.T) {
+	t.Parallel()
+	f := newFollowFx(t, -5*time.Second, -3*time.Second)
+	f.own("completed", -2*time.Second, ptrS("背景任務完成"))
+	cfg := FollowCfg{WindowSec: 8250000000000}
+	f.deps.followupSweep(f.ctx, cfg)
+	if err := f.deps.followup(f.ctx, f.id, cfg); err == nil || !strings.Contains(err.Error(), "outside chrono's range") {
+		t.Fatalf("err = %v", err)
+	}
+	if got := f.list(); len(got) != 0 || f.prompter.n() != 0 {
+		t.Fatalf("no notice: %+v", got)
+	}
+}

@@ -53,6 +53,22 @@ func ShiftSecs(t time.Time, secs int64) (time.Time, bool) {
 	return out, !out.Before(chronoMin) && !out.After(chronoMax)
 }
 
+func FollowUntil(notifiedAt string, windowSec int64) (until string, parsed, ok bool) {
+	t, parsed := rstime.ParseRFC3339(notifiedAt)
+	if !parsed {
+		return "", false, false
+	}
+	if t.Leap && windowSec == 0 {
+		return t.ISOMillis(), true, true
+	}
+	secs := windowSec
+	if t.Leap {
+		secs--
+	}
+	out, ok := ShiftSecs(t.Instant, secs)
+	return isoMillis(out), true, ok
+}
+
 func WindowCutoff(now time.Time, cfg FollowCfg) (string, bool) {
 	t, ok := ShiftSecs(now, -cfg.WindowSec)
 	return isoMillis(t), ok
@@ -543,8 +559,7 @@ func (d *Deps) FollowupView(ctx context.Context, id, from, to string, turn, noti
 	if !ok {
 		return nil
 	}
-	n, _ := parseTS(*notifiedAt)
-	until, ok := ShiftSecs(n, cfg.WindowSec)
+	until, _, ok := FollowUntil(*notifiedAt, cfg.WindowSec)
 	if !ok {
 		return nil
 	}
@@ -559,7 +574,7 @@ func (d *Deps) FollowupView(ctx context.Context, id, from, to string, turn, noti
 	case age > cfg.WindowSec:
 		state = "expired"
 	}
-	return map[string]any{"state": state, "notices": 1 + scan.Notices, "until": isoMillis(until)}
+	return map[string]any{"state": state, "notices": 1 + scan.Notices, "until": until}
 }
 
 func (d *Deps) followupSweep(ctx context.Context, cfg FollowCfg) {
@@ -727,15 +742,13 @@ func (d *Deps) followup(ctx context.Context, id string, cfg FollowCfg) error {
 	} else if answer == "" {
 		return nil
 	}
-	n, ok := parseTS(notifiedAt)
-	if !ok {
+	until, parsed, ok := FollowUntil(notifiedAt, cfg.WindowSec)
+	if !parsed {
 		return fmt.Errorf("relay followup: notified_at %q is not RFC 3339", notifiedAt)
 	}
-	untilAt, ok := ShiftSecs(n, cfg.WindowSec)
 	if !ok {
 		return fmt.Errorf("relay followup: %s plus %d s is outside chrono's range", notifiedAt, cfg.WindowSec)
 	}
-	until := isoMillis(untilAt)
 	text := fmt.Sprintf("[daemon 請求結果通知（後續，第 %d 則，最終：否），不是新請求] request_id=%s\n%s\n仍會追蹤目標接續的回合，直到目標開始新工作或 %s。\n\n%s", seq, id, answer, until, lcaux.NoticeEnd)
 	if d.Prompter == nil {
 		return errPrompterMissing
