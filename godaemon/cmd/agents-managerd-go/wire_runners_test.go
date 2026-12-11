@@ -350,8 +350,10 @@ func TestRunnersLateBoundQuotaAndLimitClearerAreUnavailableUntilWired(t *testing
 	}
 	unavailable("ClearLimitHitOlderThan", err)
 	orphan := quota.NewStore(c.shadowRoot, stubQuotaIDs{}, stubQuotaHosts{}, c.run.quotaCache, nil)
-	unavailable("clearer without push", lateLimits{store: c.store, quotas: orphan, peers: runnersPeers{judgeNoter: peers}}.TurnCloseClearLimit(ctx, "a"))
-	unavailable("clearer without judge", lateLimits{store: c.store, quotas: orphan, peers: runnersPeers{quotaPush: peers}}.TurnCloseClearLimit(ctx, "a"))
+	c.run.quotaStore, c.run.peers = orphan, runnersPeers{judgeNoter: peers}
+	unavailable("clearer without push", c.run.limits.TurnCloseClearLimit(ctx, "a"))
+	c.run.peers = runnersPeers{quotaPush: peers}
+	unavailable("clearer without judge", c.run.limits.TurnCloseClearLimit(ctx, "a"))
 	if len(peers.cleared) != 0 || len(peers.noted) != 0 {
 		t.Fatalf("an unwired clearer must not push or note: %v %v", peers.cleared, peers.noted)
 	}
@@ -394,5 +396,42 @@ func TestRunnersLateBoundQuotaAndLimitClearerReachTheOneQuotaStoreOnceWired(t *t
 	var pe *ports.PortError
 	if !errors.As(unknown, &pe) || pe.Kind != ports.PortNotFound {
 		t.Fatalf("an unknown bot = %v", unknown)
+	}
+}
+
+func TestRunnersLimitClearerReadsItsPeersAtCallTimeSoALaterWiringTakesEffect(t *testing.T) {
+	withRunnersPeers(t, runnersPeers{quotaIDs: stubQuotaIDs{}, quotaHosts: stubQuotaHosts{}})
+	c := shadowCore(t, nil)
+	ctx := context.Background()
+	raw := shadowRaw(t, c)
+	if _, err := raw.Exec("INSERT INTO projects (id, path, label, host, created_at) VALUES ('p','/p','p','local','t')"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := raw.Exec("INSERT INTO bots (id, project_id, name, kind, hook_token, created_at) VALUES ('a','p','alfa','codex','h1','t')"); err != nil {
+		t.Fatal(err)
+	}
+	until := time.Now().UTC().Add(time.Hour).Format(time.RFC3339)
+	bucket := "seven_day"
+	c.run.quotaStore.Set("local", "codex", quota.Quota{UpdatedAt: quota.NowString(), SevenDay: &quota.Window{UsedPct: 100}})
+	c.run.quotaStore.RestoreLimitHit("local", "codex", quota.LimitHit{Message: "limit", Until: &until, At: quota.NowString(), Bucket: &bucket})
+	err := c.run.limits.TurnCloseClearLimit(ctx, "a")
+	var pe *ports.PortError
+	if !errors.As(err, &pe) || pe.Kind != ports.PortUnavailable {
+		t.Fatalf("before push and judge are wired: %v", err)
+	}
+	late := &recordingPeers{}
+	c.run.peers.quotaPush, c.run.peers.judgeNoter = late, late
+	if err := c.run.limits.TurnCloseClearLimit(ctx, "a"); err != nil {
+		t.Fatalf("wiring push and judge after the core was built must take effect: %v", err)
+	}
+	if q, _ := c.run.quotaStore.Get("codex"); q.LimitHit != nil {
+		t.Fatalf("the late-wired clearer must clear the one quota store: %+v", q.LimitHit)
+	}
+	if !slices.Equal(late.cleared, []string{"codex"}) || !slices.Equal(late.noted, []string{"a"}) {
+		t.Fatalf("push cleared %v, judge noted %v", late.cleared, late.noted)
+	}
+	cleared, err := c.run.limits.ClearLimitHitOlderThan(ctx, db.Bot{ID: "a", ProjectID: "p", Kind: "codex"}, time.Now())
+	if err != nil || cleared {
+		t.Fatalf("nothing left to clear: %v, %v", cleared, err)
 	}
 }
