@@ -56,11 +56,21 @@ type MgrVersions struct {
 	Cache mgr.ToolCache
 }
 
-func (v MgrVersions) ProbeCLI(ctx context.Context, _ string, fence ports.HostFence) *string {
+func (v MgrVersions) offline(host string) bool {
+	return host != hosts.LocalHost && v.Mgr.Replay()
+}
+
+func (v MgrVersions) ProbeCLI(ctx context.Context, host string, fence ports.HostFence) *string {
+	if v.offline(host) {
+		return nil
+	}
 	return tools.ProbeHerdrCLI(ctx, v.Exec, fence)
 }
 
 func (v MgrVersions) Refresh(ctx context.Context, host string, fence ports.HostFence, cli *string) bool {
+	if v.offline(host) {
+		return false
+	}
 	return v.Mgr.RefreshVersion(ctx, host, fence, cli, v.Cache)
 }
 

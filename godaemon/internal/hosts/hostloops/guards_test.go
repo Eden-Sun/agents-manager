@@ -135,3 +135,49 @@ func TestMgrHostsReadsTheLocalFlagAndTheConnectionStatus(t *testing.T) {
 type replayExec struct{ ports.HostExecPort }
 
 func (replayExec) PortMode() ports.Mode { return ports.ModeReplay }
+
+type modeSSH struct {
+	ports.SSHPort
+	mode ports.Mode
+}
+
+func (s modeSSH) PortMode() ports.Mode { return s.mode }
+
+func TestTheVersionPollerHonorsTheManagersReplayMode(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name     string
+		ssh      ports.Mode
+		mgrExecs func(live *fakeExec, auth *hostauth.Manager) ports.HostExecPort
+	}{
+		{"ssh replay, exec live", ports.ModeReplay, func(live *fakeExec, _ *hostauth.Manager) ports.HostExecPort { return live }},
+		{"ssh live, exec replay", ports.ModeLive, func(_ *fakeExec, auth *hostauth.Manager) ports.HostExecPort {
+			return replayExec{hostexec.New(hostexec.Config{LocalGeneration: auth.LocalGeneration(), Resolve: auth.Resolve})}
+		}},
+	} {
+		auth := hostauth.New(t.TempDir(), hostauth.Hooks{})
+		live := &fakeExec{}
+		m, err := mgr.New(mgr.Config{Auth: auth, Exec: c.mgrExecs(live, auth), SSH: modeSSH{mode: c.ssh}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		auth.Apply([]hosts.HostCfg{{Name: "gpu", SSH: "gpu.invalid", SSHPort: 22, HerdrSession: "s"}})
+		e := newEnv()
+		e.set.d.Hosts = MgrHosts{Mgr: m, Auth: auth, Local: func() bool { return true }}
+		e.set.d.Versions = MgrVersions{Mgr: m, Exec: live, Cache: tools.NewCache()}
+		e.set.RefreshVersions(context.Background())
+		gpu, err := auth.Fence(context.Background(), "gpu")
+		if err != nil || gpu == nil {
+			t.Fatal(gpu, err)
+		}
+		live.mu.Lock()
+		runs := slices.Clone(live.runs)
+		live.mu.Unlock()
+		if slices.Contains(runs, gpu.HostID) {
+			t.Fatalf("%s: replay must not probe the remote host through a live exec: %v", c.name, runs)
+		}
+		if len(runs) == 0 {
+			t.Fatalf("%s: the local host is still probed", c.name)
+		}
+	}
+}
