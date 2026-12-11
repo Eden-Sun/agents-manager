@@ -28,6 +28,9 @@ func TestObserveWiringOwnsTheCaptureParserAndItsTrackers(t *testing.T) {
 	if c.rt.CaptureParser == nil || c.rt.CaptureParser.PortMode() != ports.ModeReplay {
 		t.Fatalf("the capture parser must be wired in the runtime set's mode, got %v", c.rt.CaptureParser)
 	}
+	if c.rt.TurnClose == nil || c.rt.TurnClose != ports.TurnCloseServices(c.lcTurn.turnClose) {
+		t.Fatalf("the hook processor must close turns through W1E's turnclose.Services, got %v", c.rt.TurnClose)
+	}
 	if c.events.in.HookProcessor != c.lcObs.hooks || c.events.in.StatusProcessor != c.lcObs.hooks || c.events.in.Receipt != c.lcObs.hooks {
 		t.Fatal("events must reach the one hookproc.Processor and observed.Tracker through lcObs.hooks")
 	}
@@ -87,9 +90,12 @@ func TestObserveRuntimeRefusesUntilEveryHardDependencyIsAssigned(t *testing.T) {
 	if c.rt.EventSink == nil {
 		t.Fatal("W8 assigns rt.EventSink in the shadow assembly")
 	}
+	if c.rt.TurnClose == nil {
+		t.Fatal("W1E assigns rt.TurnClose in the shadow assembly")
+	}
 	open := []string{
 		"queue", "nudges", "owed", "keepWarm", "cacheClock", "loss", "interrupts", "background", "alerts",
-		"messages", "progress", "rt.TurnClose", "rt.PaneProbe",
+		"messages", "progress", "rt.PaneProbe",
 	}
 	if want := "缺 " + strings.Join(open, "、"); !strings.Contains(err.Error(), want) {
 		t.Errorf("the refusal must name exactly the open dependencies %q: %v", want, err)
@@ -123,7 +129,7 @@ func TestObserveMissingListsEveryStandInWithItsOwner(t *testing.T) {
 		"agyBusy", "alerts", "apiErrors", "asks", "background", "backgroundHook", "blocked", "cacheClock", "child", "claims",
 		"hostHomes", "hosts", "identities", "interrupts", "keepWarm", "limitHits", "limits", "loss", "messages",
 		"notices", "nudges", "owed", "permission", "progress", "queue", "quotaIDs", "quotas", "reconcile", "relays",
-		"remoteHomes", "rt.PaneProbe", "rt.TurnClose", "sessions", "statusline", "tools",
+		"remoteHomes", "rt.PaneProbe", "sessions", "statusline", "tools",
 	}
 	if !reflect.DeepEqual(missing, want) {
 		t.Fatalf("Missing() = %v, want %v", missing, want)
