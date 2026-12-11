@@ -54,6 +54,10 @@ type Runtime struct {
 	Hooks     HookSink
 	Agents    AgentsReader
 	Recheck   Rechecker
+	KeepWarm  KeepWarmSkipper
+	Compact   Compactor
+	Suggest   SuggestionAccepter
+	Terminal  TerminalSource
 	Policy    relay.Policy
 	Cluster   ClusterSource
 	Sessions  HostSessions
