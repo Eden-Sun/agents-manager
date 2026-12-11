@@ -52,7 +52,6 @@ daemon/tests/fixtures/api_bot/*|daemon|api_bot::|@default
 daemon/src/api_bot/openai/fixtures/*|daemon,go|@rust|@default
 daemon/src/bot_scope_matrix.rs|daemon,go|@rust|@default
 daemon/src/projection.rs|daemon,go|@rust|@default
-daemon/src/api.rs|daemon,go|@rust|@default
 daemon/src/runners/hookrecv.rs|daemon,go|@rust|@default
 daemon/src/supervisor_tests/shadow_fixture.rs|daemon,go|@rust|@default
 daemon/src/relay_policy.rs|daemon,go|@rust|@default
