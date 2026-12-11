@@ -10,7 +10,6 @@ func file(text string) *WorkerFile {
 	return &WorkerFile{Text: &text, Regular: true, Mode: 0o600, UID: uint32(os.Geteuid()), Nlink: 1}
 }
 
-
 func TestLocalBashAndM4pZshCandidatesAreStrictAndBytePreserving(t *testing.T) {
 	bashBody := "CLAUDE_CONFIG_DIR=$HOME/.claude-cc1 claude --dangerously-skip-permissions"
 	originalBash := "# keep\nexport PATH=\"$PATH:$HOME/tools\" # keep PATH comment\nexport PS1='\\u@\\h:\\w\\$ '\nalias ll='ls -alF' # keep alias comment\nalias gst=\"git status\" # keep double quote alias\nalias cc2='claude'\nalias cc1='" + bashBody + "'\n"
