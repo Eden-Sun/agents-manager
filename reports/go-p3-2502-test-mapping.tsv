@@ -113,3 +113,6 @@ daemon/src/api/relay_result_api_tests.rs	active_list_keeps_a_notified_request_wh
 daemon/src/api/relay_result_api_tests.rs	relay_made_during_a_relayed_turn_records_its_origin_and_shows_for_the_first_sender（列表部分）	TestRelayRequestRowsCarryEveryRustField	origin 鏈與 origin_from_bot_id；寫入 origin 屬 prompt relay 路徑
 （Go 新增）		TestRelayRequestsSQLIsRustsWordForWord	CTE SQL（含 ts_sql 展開）逐字守門
 -	-	TestEveryResolvePathAppliesTheRelayPolicy	go_only：bot:<id>、群集、auto 三條路徑都過 relay 政策（#2502 段一到十審查必改 6）
+-	-	TestAnUnavailablePolicyAbortsNameResolutionEvenWithAnAllowedCandidate	go_only：候選中有一個 relay 政策回 Unavailable 就整個 502，不退回其他候選（審查建議項）
+-	-	TestARunningMemberFoundByNameIsOneCandidate	go_only：running 與同專案成員兩段候選依 bot id 去重（審查建議項）
+-	-	TestOnlyNotifiedRequestsCarryAFollowup	go_only：只有 notified 的請求查 followup（審查建議項）

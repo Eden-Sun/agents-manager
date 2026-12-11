@@ -9,6 +9,7 @@ import (
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/relay/expertcluster"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/relay"
 )
 
 func (e *env) exec(t *testing.T, stmt string, args ...any) {
@@ -219,5 +220,45 @@ func TestEveryResolvePathAppliesTheRelayPolicy(t *testing.T) {
 		if code, body := e.resolve(target, asPlain); code != http.StatusForbidden || body != denied {
 			t.Fatalf("%s: %d %s", target, code, body)
 		}
+	}
+}
+
+type relayStub struct {
+	relay.Policy
+	deny map[string]error
+}
+
+func (s relayStub) PromptAllowed(ctx context.Context, from, to string, a relay.Admission) error {
+	if err, ok := s.deny[to]; ok {
+		return err
+	}
+	return s.Policy.PromptAllowed(ctx, from, to, a)
+}
+
+func (e *env) stubRelay(deny map[string]error) {
+	rt := *runtime.Load()
+	rt.Policy = relayStub{Policy: rt.Policy, deny: deny}
+	runtime.Store(&rt)
+}
+
+func TestAnUnavailablePolicyAbortsNameResolutionEvenWithAnAllowedCandidate(t *testing.T) {
+	e := resolveEnv(t)
+	e.remoteRun(t, "amb1", "agents-manager-xhost-amb", "pane-amb-1")
+	e.remoteRun(t, "amb2", "agents-manager-xhost-amb", "pane-amb-2")
+	e.stubRelay(map[string]error{"amb2": &relay.PolicyError{Kind: relay.DenyUnavailable, Reason: "db down"}})
+	if code, body := e.resolve("agents-manager-xhost-amb", asPlain); code != http.StatusBadGateway {
+		t.Fatalf("%d %s", code, body)
+	}
+	e.stubRelay(map[string]error{"amb2": &relay.PolicyError{Kind: relay.DenyDenied, Reason: "nope"}})
+	if code, body := e.resolve("agents-manager-xhost-amb", asPlain); code != http.StatusOK || body != `{"to_agent":"agents-manager-xhost-amb","to_bot_id":"amb1","to_run_id":"run-amb1"}` {
+		t.Fatalf("%d %s", code, body)
+	}
+}
+
+func TestARunningMemberFoundByNameIsOneCandidate(t *testing.T) {
+	e := resolveEnv(t)
+	e.exec(t, "INSERT INTO runs (id, bot_id, state, agent_status, pane_id, agent_name, herdr_session, started_at) VALUES ('ra', 'api', 'running', 'idle', 'pa', 'am-api', 'test', 't')")
+	if code, body := e.resolve("api", asPlain); code != http.StatusOK || body != `{"to_agent":"am-api","to_bot_id":"api","to_run_id":"ra"}` {
+		t.Fatalf("%d %s", code, body)
 	}
 }

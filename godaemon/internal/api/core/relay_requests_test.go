@@ -227,3 +227,18 @@ func TestRelayRequestsSQLIsRustsWordForWord(t *testing.T) {
 		t.Fatal("ts_sql changed")
 	}
 }
+
+func TestOnlyNotifiedRequestsCarryAFollowup(t *testing.T) {
+	e := resolveEnv(t)
+	e.exec(t, "INSERT INTO conversations (id, bot_id, created_at) VALUES ('cb', 'b', 't')")
+	e.exec(t, "INSERT INTO turns(id,conversation_id,origin,status,delivery,created_at) VALUES ('answered','cb','web','completed','ok','t'), ('notified','cb','web','completed','ok','t')")
+	for _, state := range []string{"answered", "notified"} {
+		e.request(t, state, "plain", "b", state, state, "to_turn_id='"+state+"', notified_at='t'")
+	}
+	e.f.followups = map[string]map[string]any{"answered": {"state": "ended"}, "notified": {"state": "ended"}}
+	for _, r := range e.requests(t, "?from=plain", asPlain) {
+		if got := r["followup"] != nil; got != (r["id"] == "notified") {
+			t.Fatalf("%v: followup %v", r["id"], r["followup"])
+		}
+	}
+}
