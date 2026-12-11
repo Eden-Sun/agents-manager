@@ -32,6 +32,7 @@ import (
 	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/cmd/remotecargo"
 	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/cmd/statusline"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/routes"
+	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/runners/supapi"
 	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/server"
 )
 

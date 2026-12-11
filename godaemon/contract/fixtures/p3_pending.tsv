@@ -6,10 +6,7 @@ POST	/api/bots/{id}/credential/rotate	P3-4n-a #2501
 PUT	/api/bots/{id}/credential/rotate	P3-4n-a #2501	
 PATCH	/api/bots/{id}/credential/rotate	P3-4n-a #2501	
 DELETE	/api/bots/{id}/credential/rotate	P3-4n-a #2501	
-GET	/api/supervisor	P3-4m #2492	
 POST	/api/services/daemon-swap/restart-window	unassigned	未列入任何 P3 單
-GET	/api/supervisor/persona	P3-4m #2492	
-PUT	/api/supervisor/persona	P3-4m #2492	
 GET	/api/judge/shadow	unassigned	邏輯在 P3-2h／2h2（已關），缺路由接線
 POST	/api/judge/collision-check	unassigned	邏輯在 P3-2h／2h2（已關），缺路由接線
 POST	/api/services/daemon-swap/probe/{id}	unassigned	未列入任何 P3 單
@@ -23,7 +20,6 @@ POST	/api/bots/{id}/composer-draft	P3-4n-b #2502
 PUT	/api/bots/{id}/composer-draft	P3-4n-b #2502	
 PATCH	/api/bots/{id}/composer-draft	P3-4n-b #2502	
 DELETE	/api/bots/{id}/composer-draft	P3-4n-b #2502	
-POST	/api/supervisor/approvals	P3-4m #2492	
 POST	/api/hosts/{name}/identities/{identity}/login	P3-5b #2481	
 POST	/api/hosts/{name}/identities/{identity}/recheck	P3-5b #2481	
 DELETE	/api/hosts/{name}/shell-identities/{identity}	P3-5k #2499	host_shells／shell_identity_delete
@@ -134,7 +130,6 @@ PUT	/api/bots/{id}	P3-4n-a #2501
 PATCH	/api/bots/{id}	P3-4n-a #2501	
 DELETE	/api/bots/{id}	P3-4n-a #2501	
 GET	/api/supervisor/ops-alerts	P3-4m #2492	
-POST	/api/supervisor/ops-alerts	P3-4m #2492	
 PUT	/api/supervisor/ops-alerts	P3-4m #2492	
 PATCH	/api/supervisor/ops-alerts	P3-4m #2492	
 DELETE	/api/supervisor/ops-alerts	P3-4m #2492	
@@ -156,18 +151,15 @@ PUT	/api/quota/reset-credit/snooze	P3-4k #2450
 DELETE	/api/quota/reset-credit/snooze	P3-4k #2450	
 POST	/api/quota/probe	P3-4k #2450	
 GET	/api/supervisor/approvals/{id}/decide	P3-4m #2492	
-POST	/api/supervisor/approvals/{id}/decide	P3-4m #2492	
 PUT	/api/supervisor/approvals/{id}/decide	P3-4m #2492	
 PATCH	/api/supervisor/approvals/{id}/decide	P3-4m #2492	
 DELETE	/api/supervisor/approvals/{id}/decide	P3-4m #2492	
 POST	/relay/pane	unassigned	邏輯在 P3-4j #2485（已關），缺路由接線
 POST	/relay/kids	unassigned	邏輯在 P3-4j #2485（已關），缺路由接線
 GET	/api/supervisor/setup	P3-4m #2492	
-POST	/api/supervisor/setup	P3-4m #2492	
 PUT	/api/supervisor/setup	P3-4m #2492	
 PATCH	/api/supervisor/setup	P3-4m #2492	
 DELETE	/api/supervisor/setup	P3-4m #2492	
-GET	/api/supervisor/inbox	P3-4m #2492	
 GET	/api/models	unassigned	邏輯在 P3-4l #2451（已關），缺路由接線
 POST	/api/build/remote/test	unassigned	未列入任何 P3 單
 POST	/api/hosts/{name}/tools/refresh	P3-5b #2481	
@@ -186,7 +178,6 @@ POST	/api/projects/{id}	P3-4n-a #2501
 PUT	/api/projects/{id}	P3-4n-a #2501	
 PATCH	/api/projects/{id}	P3-4n-a #2501	
 DELETE	/api/projects/{id}	P3-4n-a #2501	
-POST	/api/supervisor/inbox/{id}/ack	P3-4m #2492	
 GET	/api/projects/{id}/git/pull	P3-4n-a #2501	
 POST	/api/projects/{id}/git/pull	P3-4n-a #2501	
 PUT	/api/projects/{id}/git/pull	P3-4n-a #2501	
@@ -201,10 +192,7 @@ POST	/api/supervisor/responder/start	P3-4m #2492
 PUT	/api/supervisor/responder/start	P3-4m #2492	
 PATCH	/api/supervisor/responder/start	P3-4m #2492	
 DELETE	/api/supervisor/responder/start	P3-4m #2492	
-GET	/api/supervisor/maintenance/safety	P3-4m #2492	
-GET	/api/supervisor/build-inputs	P3-4m #2492	
 GET	/api/supervisor/assignments/{id}/review	P3-4m #2492	
-POST	/api/supervisor/assignments/{id}/review	P3-4m #2492	
 PUT	/api/supervisor/assignments/{id}/review	P3-4m #2492	
 PATCH	/api/supervisor/assignments/{id}/review	P3-4m #2492	
 DELETE	/api/supervisor/assignments/{id}/review	P3-4m #2492	
@@ -258,9 +246,7 @@ PATCH	/api/bots/{id}/restart	P3-4n-a #2501
 DELETE	/api/bots/{id}/restart	P3-4n-a #2501	
 GET	/api/state	unassigned	核心入口，未列入任何 P3 單
 POST	/api/release-triage/verdicts	unassigned	邏輯在 P3-4l #2451（已關），缺路由接線
-POST	/api/supervisor/leases/{resource}/renew	P3-4m #2492	
 POST	/api/hosts/{name}/gh/cancel	P3-5b #2481	
-POST	/api/supervisor/persona/adopt-embedded	P3-4m #2492	
 POST	/build-slots/acquire	unassigned	未列入任何 P3 單
 POST	/api/hosts/{name}/identities/{identity}/logout	P3-5b #2481	
 POST	/api/hosts/{name}/agy/logout	P3-5b #2481	
@@ -289,9 +275,7 @@ POST	/api/bots/{id}/promote	P3-5k #2499
 PUT	/api/bots/{id}/promote	P3-5k #2499	
 PATCH	/api/bots/{id}/promote	P3-5k #2499	
 DELETE	/api/bots/{id}/promote	P3-5k #2499	
-GET	/api/supervisor/handoff	P3-4m #2492	
 POST	/api/supervisor/handoff	P3-4m #2492	
-PUT	/api/supervisor/handoff	P3-4m #2492	
 PATCH	/api/supervisor/handoff	P3-4m #2492	
 DELETE	/api/supervisor/handoff	P3-4m #2492	
 GET	/api/bots/{id}/restore	P3-4n-a #2501	
@@ -331,7 +315,6 @@ DELETE	/api/bots/{id}/stop	P3-4n-a #2501
 POST	/relay/spawn/finish	unassigned	邏輯在 P3-4j #2485（已關），缺路由接線
 POST	/relay/spawn/claim	unassigned	邏輯在 P3-4j #2485（已關），缺路由接線
 GET	/api/supervisor/start	P3-4m #2492	
-POST	/api/supervisor/start	P3-4m #2492	
 PUT	/api/supervisor/start	P3-4m #2492	
 PATCH	/api/supervisor/start	P3-4m #2492	
 DELETE	/api/supervisor/start	P3-4m #2492	
@@ -348,7 +331,6 @@ POST	/api/bots/{id}/pane/move-to-tab	P3-4n-a #2501
 PUT	/api/bots/{id}/pane/move-to-tab	P3-4n-a #2501	
 PATCH	/api/bots/{id}/pane/move-to-tab	P3-4n-a #2501	
 DELETE	/api/bots/{id}/pane/move-to-tab	P3-4n-a #2501	
-POST	/api/supervisor/leases/{resource}/release	P3-4m #2492	
 POST	/api/deploy/now	unassigned	未列入任何 P3 單
 POST	/api/mem/processes/kill	unassigned	邏輯在 P3-1f #2426（已關），缺路由接線
 GET	/api/changelog	unassigned	邏輯在 P3-4l #2451（已關），缺路由接線
@@ -370,7 +352,6 @@ DELETE	/api/bots/{id}/interrupt	P3-4n-b #2502
 GET	/api/mem/processes/pane	unassigned	邏輯在 P3-1f #2426（已關），缺路由接線
 GET	/api/hosts/{name}/shells/{pane_id}/terminal	P3-5k #2499	host_shells／shell_identity_delete
 GET	/api/supervisor/stop	P3-4m #2492	
-POST	/api/supervisor/stop	P3-4m #2492	
 PUT	/api/supervisor/stop	P3-4m #2492	
 PATCH	/api/supervisor/stop	P3-4m #2492	
 DELETE	/api/supervisor/stop	P3-4m #2492	
@@ -421,7 +402,6 @@ PUT	/api/projects/{id}/github/refresh	P3-4n-a #2501
 PATCH	/api/projects/{id}/github/refresh	P3-4n-a #2501	
 DELETE	/api/projects/{id}/github/refresh	P3-4n-a #2501	
 DELETE	/api/identities/{name}	P3-5a #2473	設定寫入層
-POST	/api/supervisor/leases/{resource}/acquire	P3-4m #2492	
 POST	/api/panes/{id}/close	P3-4i #2486	
 GET	/api/supervisor/responder/stop	P3-4m #2492	
 POST	/api/supervisor/responder/stop	P3-4m #2492	
@@ -486,14 +466,12 @@ POST	/api/hosts	P3-5b #2481
 POST	/api/hosts/{name}/cli-update	P3-5b #2481	
 POST	/api/update-chain	P3-5k #2499	update_restart
 POST	/api/turns/{id}/abandon	P3-4n-b #2502	
-POST	/api/supervisor/assignments	P3-4m #2492	
 GET	/api/projects/{id}/bots	P3-4n-a #2501	
 POST	/api/projects/{id}/bots	P3-4n-a #2501	
 PUT	/api/projects/{id}/bots	P3-4n-a #2501	
 PATCH	/api/projects/{id}/bots	P3-4n-a #2501	
 DELETE	/api/projects/{id}/bots	P3-4n-a #2501	
 GET	/api/supervisor/fallback	P3-4m #2492	
-POST	/api/supervisor/fallback	P3-4m #2492	
 PUT	/api/supervisor/fallback	P3-4m #2492	
 PATCH	/api/supervisor/fallback	P3-4m #2492	
 DELETE	/api/supervisor/fallback	P3-4m #2492	
@@ -505,7 +483,6 @@ POST	/api/projects/{id}/submodules	P3-4n-a #2501
 PUT	/api/projects/{id}/submodules	P3-4n-a #2501	
 PATCH	/api/projects/{id}/submodules	P3-4n-a #2501	
 DELETE	/api/projects/{id}/submodules	P3-4n-a #2501	
-GET	/api/supervisor/state	P3-4m #2492	
 GET	/api/supervisor/responder/setup	P3-4m #2492	
 POST	/api/supervisor/responder/setup	P3-4m #2492	
 PUT	/api/supervisor/responder/setup	P3-4m #2492	
@@ -518,7 +495,6 @@ GET	/api/bots/{id}/read	rust-405	Rust 沒有這個方法，授權層先回應
 PUT	/api/bots/{id}/read	rust-405	Rust 沒有這個方法，授權層先回應
 PATCH	/api/bots/{id}/read	rust-405	Rust 沒有這個方法，授權層先回應
 DELETE	/api/bots/{id}/read	rust-405	Rust 沒有這個方法，授權層先回應
-GET	/api/supervisor/health	P3-4m #2492	
 GET	/api/bots/{id}/keys	P3-4n-b #2502	
 POST	/api/bots/{id}/keys	P3-4n-b #2502	
 PUT	/api/bots/{id}/keys	P3-4n-b #2502	
