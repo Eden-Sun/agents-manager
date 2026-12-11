@@ -131,3 +131,21 @@ func TestAPICoreEventsReachTheSharedBus(t *testing.T) {
 
 func dbBot() db.Bot { return db.Bot{ID: "b", Kind: "claude"} }
 func dbRun() db.Run { return db.Run{ID: "r", BotID: "b", State: "running"} }
+
+type configuredStateSources struct{ apiStateSources }
+
+func (configuredStateSources) Config(context.Context) (stateview.Config, error) {
+	return stateview.Config{}, nil
+}
+
+func TestTheStateViewPastAWiredConfigStillRefusesInsteadOfPanicking(t *testing.T) {
+	c := shadowCore(t, nil)
+	v := stateview.Views{Builder: stateview.Builder{Store: c.store, Sources: configuredStateSources{}}, Baseline: apiUnwired{}}
+	defer func() {
+		if r := recover(); r != nil {
+			t.Fatalf("an unwired state source panicked once Config succeeded: %v", r)
+		}
+	}()
+	_, err := v.StateJSON(context.Background())
+	wantPortUnavailable(t, "StateJSON past Config", err, "stateview.Sources")
+}
