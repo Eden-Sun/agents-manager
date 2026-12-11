@@ -347,6 +347,12 @@ exec 4<&-
 wait $!
 `
 
+const fakeSSHDHoldsChannel = `#!/bin/sh
+for a; do last=$a; done
+exec 4<&0
+setsid /bin/sh -c "$last" <&4 4<&- | cat
+`
+
 const fakeSSHExec = `#!/bin/sh
 for a; do last=$a; done
 exec 4<&0 5>&1 >/dev/null
@@ -508,7 +514,7 @@ func TestStreamCloseStopsRemoteDescendantsThatOutliveTheScript(t *testing.T) {
 		"holds stdout": "sh -c 'echo $$ > PID; exec sleep 300' &",
 		"ignores TERM": "sh -c 'trap \"\" TERM; echo $$ > PID; while :; do sleep 1; done' &",
 	} {
-		h := newHarness(t, writeFakeSSH(t, fakeSSHD), nil)
+		h := newHarness(t, writeFakeSSH(t, fakeSSHDHoldsChannel), nil)
 		pidFile := filepath.Join(t.TempDir(), "pid")
 		s, err := h.p.Stream(context.Background(), gpuFence(), strings.ReplaceAll(script, "PID", pidFile), nil)
 		if err != nil {
