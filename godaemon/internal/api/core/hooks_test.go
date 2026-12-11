@@ -157,3 +157,14 @@ func TestTheHookBotReadMatchesTheSchema(t *testing.T) {
 		t.Fatalf("%+v", b)
 	}
 }
+
+func TestAnOversizedHookBodyGoesToRustUnread(t *testing.T) {
+	e := newEnv(t)
+	body := stopHook("b", "p1") + strings.Repeat(" ", maxHookBodySize)
+	if code, _ := e.hook("claude", body, "tok"); code != http.StatusTeapot {
+		t.Fatalf("oversized hook = %d", code)
+	}
+	if n := e.inboxRows(t); n != 0 {
+		t.Fatalf("oversized hook reached the inbox: %d rows", n)
+	}
+}

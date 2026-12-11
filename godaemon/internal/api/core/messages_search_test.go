@@ -135,3 +135,24 @@ func TestSearchSQLIsRustsWordForWord(t *testing.T) {
 		t.Fatal("searchMessagesSQL drifted from daemon/src/api.rs search_messages")
 	}
 }
+
+func TestLowercasingFollowsRustForDottedIAndSigmaBetweenLetters(t *testing.T) {
+	if got := string(lowerString("İ")); got != "i̇" {
+		t.Fatalf("dotted I: %q", got)
+	}
+	if got := string(lowerString("AΣB")); got != "aσb" {
+		t.Fatalf("sigma between letters: %q", got)
+	}
+	if got := string(lowerString("AΣ")); got != "aς" {
+		t.Fatalf("final sigma: %q", got)
+	}
+}
+
+func TestAHaystackShorterThanTheNeedleIsNotAMatch(t *testing.T) {
+	if startsWithCI([]rune("ab"), []rune("abc")) {
+		t.Fatal("short haystack matched")
+	}
+	if !startsWithCI([]rune("ABC"), []rune("abc")) {
+		t.Fatal("case-insensitive prefix missed")
+	}
+}

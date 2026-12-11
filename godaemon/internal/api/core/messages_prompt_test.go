@@ -176,3 +176,9 @@ func TestTheBotKindReadMatchesTheSchema(t *testing.T) {
 		t.Fatalf("missing bot: %v %v", kind, err)
 	}
 }
+
+func TestABotWithoutAKindIsNeverRefusedForItsKind(t *testing.T) {
+	if err := apiKindRefusal(nil, nil, promptIn{}, []string{"a.png"}); err != nil {
+		t.Fatal(err)
+	}
+}
