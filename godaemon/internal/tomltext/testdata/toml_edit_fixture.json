@@ -416,6 +416,20 @@
       "unknown": []
     },
     {
+      "expected": "[[p]]\nid = \"3\"\n\n[[p.bots]]\nid = \"b3\"\n\n[s]\nn = 3\n",
+      "name": "new_table_after_trailing_array_of_tables",
+      "next": "[[p]]\nid = \"3\"\n\n[[p.bots]]\nid = \"b3\"\n\n[s]\nn = 3\n",
+      "old": "[[p]]\nid = \"3\"\n\n[[p.bots]]\nid = \"b3\"\n",
+      "unknown": []
+    },
+    {
+      "expected": "[server]\nlisten = 'x'\n\n[[projects]]\nid = \"p1\"\n\n[[projects.bots]]\nid = \"b1\"\n\n[[projects]]\nid = \"p2\"\n\n[[projects.bots]]\nid = \"b2\"\n\n[judge]\nenabled = true\n\n[agents]\nmodel_mode = \"claude\"\n# tail\n",
+      "name": "judge_added_after_trailing_projects_and_bots",
+      "next": "[server]\nlisten = \"x\"\n\n[[projects]]\nid = \"p1\"\n\n[[projects.bots]]\nid = \"b1\"\n\n[[projects]]\nid = \"p2\"\n\n[[projects.bots]]\nid = \"b2\"\n\n[judge]\nenabled = true\n\n[agents]\nmodel_mode = \"claude\"\n",
+      "old": "[server]\nlisten = 'x'\n\n[[projects]]\nid = \"p1\"\n\n[[projects.bots]]\nid = \"b1\"\n\n[[projects]]\nid = \"p2\"\n\n[[projects.bots]]\nid = \"b2\"\n# tail\n",
+      "unknown": []
+    },
+    {
       "expected": "title = 1\n[[hosts]]\nid = \"n\"\n",
       "name": "aot_empty_old_add",
       "next": "title = 1\n[[hosts]]\nid = \"n\"\n",

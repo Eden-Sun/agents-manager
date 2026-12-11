@@ -83,6 +83,8 @@ fn main() {
         ("parent_header_after_child_moves_parent_last", "[s.b]\nz = 1\n\n[a.x]\nk = 3\n\n[s]\nk = 2\n", "[b]\nm = 1\n\n[a]\nn = 1\n\n[s]\nk = 2\n", vec![]),
         ("new_tables_after_array_of_tables", "[a.x]\nx = 3\n\n[[p]]\nid = \"1\"\n\n[[p.bots]]\nid = \"b\"\n\n[t]\nx = 2\n", "[a.x]\nx = 3\n\n[a.y]\nm = 1\n\n[[p]]\nid = \"1\"\n\n[[p.bots]]\nid = \"b\"\n\n[t]\nx = 2\n\n[judge]\nn = 1\n", vec![]),
         ("empty_parent_in_next_stays_implicit", "[a.b]\nk = 1\n", "[a]\n\n[a.b]\nk = 1\nm = 2\n", vec![]),
+        ("new_table_after_trailing_array_of_tables", "[[p]]\nid = \"3\"\n\n[[p.bots]]\nid = \"b3\"\n", "[[p]]\nid = \"3\"\n\n[[p.bots]]\nid = \"b3\"\n\n[s]\nn = 3\n", vec![]),
+        ("judge_added_after_trailing_projects_and_bots", "[server]\nlisten = 'x'\n\n[[projects]]\nid = \"p1\"\n\n[[projects.bots]]\nid = \"b1\"\n\n[[projects]]\nid = \"p2\"\n\n[[projects.bots]]\nid = \"b2\"\n# tail\n", "[server]\nlisten = \"x\"\n\n[[projects]]\nid = \"p1\"\n\n[[projects.bots]]\nid = \"b1\"\n\n[[projects]]\nid = \"p2\"\n\n[[projects.bots]]\nid = \"b2\"\n\n[judge]\nenabled = true\n\n[agents]\nmodel_mode = \"claude\"\n", vec![]),
         ("aot_empty_old_add", "title = 1\n", "title = 1\n[[hosts]]\nid = \"n\"\n", vec![]),
         ("aot_child_table_change", "[[identities]]\nname = \"x\"\n[identities.env]\nA = \"1\"\n", "[[identities]]\nname = \"x\"\n[identities.env]\nA = \"2\"\n", vec![]),
         ("aot_child_table_key_added", "[[identities]]\nname = \"x\"\n[identities.env]\nA = \"1\"\n", "[[identities]]\nname = \"x\"\n[identities.env]\nA = \"1\"\nB = \"2\"\n", vec![]),

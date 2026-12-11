@@ -56,7 +56,10 @@ func Merge(old, next string, owned func(path string) bool) (string, error) {
 		}
 	}
 	first := len(edits)
-	pls := placements(od, nd, owned)
+	pls, err := placements(od, nd, owned)
+	if err != nil {
+		return "", err
+	}
 	for _, pl := range pls {
 		edits = append(edits, placeEdit(od, nd, pl))
 	}
