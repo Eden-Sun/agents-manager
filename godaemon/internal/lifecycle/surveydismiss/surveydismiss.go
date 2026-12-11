@@ -210,7 +210,7 @@ func (s *Dismisser) dismissAgy(ctx context.Context, run db.Run) bool {
 		return false
 	}
 	again, ok := t.read(ctx)
-	if !ok || !agySurveyOpen(again.Text) || !s.targetIsCurrent(ctx, t) {
+	if !ok || !t.authentic(again) || !agySurveyOpen(again.Text) || !s.targetIsCurrent(ctx, t) {
 		return false
 	}
 	if err := t.client.PaneSendKeys(ctx, t.pane, []string{"0"}); err != nil {
@@ -218,7 +218,7 @@ func (s *Dismisser) dismissAgy(ctx context.Context, run db.Run) bool {
 		return false
 	}
 	s.d.Sleep(ctx, s.d.PaneSettle(Settle))
-	if after, ok := t.read(ctx); ok && strayZeroAfter(after.Text, "") {
+	if after, ok := t.read(ctx); ok && t.authentic(after) && strayZeroAfter(after.Text, "") && s.targetIsCurrent(ctx, t) {
 		if err := t.client.PaneSendKeys(ctx, t.pane, []string{"backspace"}); err != nil {
 			slog.Warn("agy 回饋問卷：輸入列留下的 0 清不掉", "run", run.ID, "error", err)
 		}

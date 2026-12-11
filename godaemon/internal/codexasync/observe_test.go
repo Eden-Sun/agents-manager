@@ -41,6 +41,7 @@ type fakeRollouts struct {
 	mu      sync.Mutex
 	local   map[string]string
 	remote  []AsyncQuestion
+	failed  bool
 	block   chan struct{}
 	remotes int
 }
@@ -60,7 +61,7 @@ func (f *fakeRollouts) RemotePending(context.Context, db.Bot, db.Run, string, st
 	if block != nil {
 		<-block
 	}
-	return f.remote, f.remote != nil
+	return f.remote, f.remote != nil && !f.failed
 }
 
 type observeRig struct {
@@ -241,6 +242,27 @@ func TestARemoteRunIsObservedOffThePatrolOnceAtATimeAndRereadsTheScreen(t *testi
 	g.tasks.Wait()
 	if r, _ := g.o.Reason(run.ID); !strings.Contains(r, "1 題非同步提問") {
 		t.Fatal("a session change between the two reads drops the rollout questions:", r)
+	}
+}
+
+func TestAFailedRolloutReadDegradesToTheQuestionCount(t *testing.T) {
+	g := newObserveRig(t)
+	local := g.blockedRun("async-lf", "codex", "p", "pane-async-lf")
+	g.sessions.live["pane-async-lf"] = []string{"sess-lf"}
+	g.panes.SetPlain("pane-async-lf", "• Stale?\n"+collapsedOne)
+	g.o.Observe(g.ctx, local)
+	if r, _ := g.o.Reason(local.ID); r != "codex 有 1 題非同步提問等你回答（終端按 shift+← 展開）" {
+		t.Fatal("an unreadable local rollout says only the count:", r)
+	}
+	remote := g.blockedRun("async-rf", "codex", "pr", "pane-async-rf")
+	g.sessions.live["pane-async-rf"] = []string{"sess-rf"}
+	g.rollouts.remote = []AsyncQuestion{q("c1", "Stale?")}
+	g.rollouts.failed = true
+	g.panes.EnqueuePlain("pane-async-rf", "• Stale?\n"+collapsedOne, "• Stale?\n"+collapsedOne)
+	g.o.Observe(g.ctx, remote)
+	g.tasks.Wait()
+	if r, _ := g.o.Reason(remote.ID); r != "codex 有 1 題非同步提問等你回答（終端按 shift+← 展開）" {
+		t.Fatal("a failed remote read must not use partial questions:", r)
 	}
 }
 
