@@ -4,9 +4,12 @@ import (
 	"context"
 	"log/slog"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/herdrshim"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/supapi"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/supervisor/controller"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/supervisor/health"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/supervisor/supwire"
 )
 
@@ -31,8 +34,8 @@ func wireSupervisor(c *core) error {
 		},
 		DataDir:     c.shadowRoot,
 		EmbeddedCLI: herdrshim.AgmShim(),
-		Supervisor:  supwire.DefaultSupervisorConfig,
-		Thresholds:  supwire.DefaultThresholds,
+		Supervisor:  func() controller.Config { return supervisorControllerCfg(supervisorCfg(c)) },
+		Thresholds:  func() health.Thresholds { return supervisorThresholds(supervisorCfg(c)) },
 	})
 	if err != nil {
 		return err
@@ -48,4 +51,25 @@ func wireSupervisor(c *core) error {
 	supapi.Configure(w.APIRuntime())
 	c.onShutdown = append(c.onShutdown, supapi.Reset)
 	return nil
+}
+
+func supervisorCfg(c *core) config.SupervisorCfg {
+	cfg, err := config.Load(c.rt.RuntimeMeta.DataDir())
+	if err != nil {
+		return config.DefaultSupervisorCfg()
+	}
+	return cfg.Supervisor
+}
+
+func supervisorControllerCfg(s config.SupervisorCfg) controller.Config {
+	return controller.Config{
+		NotifyIntervalSecs:      s.NotifyIntervalSecs,
+		NotifyAckDeadlineSecs:   s.NotifyAckDeadlineSecs,
+		NotifyMaxAttempts:       s.NotifyMaxAttempts,
+		AssignmentQueueWaitSecs: s.AssignmentQueueWaitSecs,
+	}
+}
+
+func supervisorThresholds(s config.SupervisorCfg) health.Thresholds {
+	return health.NewThresholds(int64(s.HostDisconnectedSecs), int64(s.BotStoppedSecs), int64(s.AssignmentStalledSecs), s.NotifyMaxAttempts, supwire.ApprovalStalledAfterSecs)
 }

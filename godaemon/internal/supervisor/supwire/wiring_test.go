@@ -398,7 +398,7 @@ func TestTheDefaultsMatchTheRustConfigAndFailoverSources(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(failover), "pub const STALLED_AFTER_SECS: i64 = 1800;") || approvalStalledAfterSecs != 1800 {
+	if !strings.Contains(string(failover), "pub const STALLED_AFTER_SECS: i64 = 1800;") || ApprovalStalledAfterSecs != 1800 {
 		t.Error("STALLED_AFTER_SECS drifted")
 	}
 	c := DefaultSupervisorConfig()
