@@ -251,3 +251,14 @@ func TestOmittedTableKeepsItsHeaderUnknownKeysAndComments(t *testing.T) {
 		}
 	}
 }
+
+func TestOmittedTableKeepsAnUnknownKeyWrittenAfterAnOwnedOne(t *testing.T) {
+	path := scratch(t, "[codex]\nstop_hook = true\nfuture = 'a' # keep\n")
+	text := update(t, path, func(c *config.Config) error { c.Codex.StopHook = false; return nil })
+	if !strings.HasPrefix(text, "[codex]\nfuture = 'a' # keep\n") {
+		t.Fatalf("%q", text)
+	}
+	if again, _ := openStore(t, path).Get(); again.Codex.StopHook {
+		t.Fatalf("stop_hook came back:\n%s", text)
+	}
+}

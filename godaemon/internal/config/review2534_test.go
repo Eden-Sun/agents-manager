@@ -31,6 +31,9 @@ func TestMiscasedKeysStayUnknownAndKeepDefaultsLikeRust(t *testing.T) {
 			g, ok := c.ClaudeAPI.Groups["translate"]
 			return ok && g.MaxPerHour == nil
 		}},
+		{"hosts = [{name = \"h\", ssh = \"u@x\", SSH_PORT = 23}]\n", "hosts.SSH_PORT", func(c Config) bool {
+			return len(c.Hosts) == 1 && c.Hosts[0].SSHPort == 22
+		}},
 		{"[server]\nListen = \"1.2.3.4:9\"\n", "server.Listen", func(c Config) bool { return c.Server.Listen == DefaultConfig().Server.Listen }},
 	}
 	for _, c := range cases {
