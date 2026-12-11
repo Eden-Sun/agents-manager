@@ -2,6 +2,7 @@ package herdr
 
 import (
 	"bufio"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -190,13 +191,17 @@ func (c *Client) Call(method string, params any) (json.RawMessage, error) {
 }
 
 func (c *Client) CallTimeout(method string, params any, timeout time.Duration) (json.RawMessage, error) {
+	return c.callContext(context.Background(), method, params, timeout)
+}
+
+func (c *Client) callContext(ctx context.Context, method string, params any, timeout time.Duration) (json.RawMessage, error) {
 	id := c.nextID()
 	line, err := json.Marshal(map[string]any{"id": id, "method": method, "params": params})
 	if err != nil {
 		return nil, err
 	}
 	deadline := time.Now().Add(timeout)
-	buf, err := c.exchangeRouted(append(line, '\n'), id, method, params, timeout, deadline)
+	buf, err := c.exchangeRouted(ctx, append(line, '\n'), id, method, params, timeout, deadline)
 	if err != nil {
 		return nil, err
 	}
@@ -213,7 +218,7 @@ func (c *Client) CallTimeout(method string, params any, timeout time.Duration) (
 	return resp.Result, nil
 }
 
-func (c *Client) exchangeRouted(line []byte, id, method string, params any, timeout time.Duration, deadline time.Time) (string, error) {
+func (c *Client) exchangeRouted(ctx context.Context, line []byte, id, method string, params any, timeout time.Duration, deadline time.Time) (string, error) {
 	c.cfgMu.Lock()
 	relay := c.relay
 	c.cfgMu.Unlock()
@@ -222,7 +227,7 @@ func (c *Client) exchangeRouted(line []byte, id, method string, params any, time
 		if remaining <= 0 {
 			return "", timedOut(method, timeout)
 		}
-		got := relay.Exchange(string(line), id, remaining)
+		got := relay.Exchange(ctx, string(line), id, remaining)
 		if got.TimedOut {
 			return "", timedOut(method, timeout)
 		}
@@ -230,10 +235,10 @@ func (c *Client) exchangeRouted(line []byte, id, method string, params any, time
 			return got.Line, got.Err
 		}
 	}
-	return c.exchange(line, method, timeout, deadline)
+	return c.exchange(ctx, line, method, timeout, deadline)
 }
 
-func (c *Client) exchange(line []byte, method string, timeout time.Duration, deadline time.Time) (string, error) {
+func (c *Client) exchange(ctx context.Context, line []byte, method string, timeout time.Duration, deadline time.Time) (string, error) {
 	remaining := time.Until(deadline)
 	if remaining <= 0 {
 		return "", timedOut(method, timeout)
@@ -249,17 +254,26 @@ func (c *Client) exchange(line []byte, method string, timeout time.Duration, dea
 	if err := conn.SetDeadline(deadline); err != nil {
 		return "", err
 	}
+	stop := context.AfterFunc(ctx, func() { _ = conn.SetDeadline(time.Unix(1, 0)) })
+	defer stop()
 	if _, err := conn.Write(line); err != nil {
-		return "", mapTimeout(err, method, timeout)
+		return "", ctxOr(ctx, mapTimeout(err, method, timeout))
 	}
 	buf, err := bufio.NewReader(conn).ReadString('\n')
 	if err != nil && !(errors.Is(err, io.EOF) && buf != "") {
 		if errors.Is(err, io.EOF) {
 			return "", fmt.Errorf("herdr closed connection without a response (%s)", method)
 		}
-		return "", mapTimeout(err, method, timeout)
+		return "", ctxOr(ctx, mapTimeout(err, method, timeout))
 	}
 	return buf, nil
+}
+
+func ctxOr(ctx context.Context, err error) error {
+	if cerr := ctx.Err(); cerr != nil {
+		return cerr
+	}
+	return err
 }
 
 func mapTimeout(err error, method string, timeout time.Duration) error {
@@ -309,13 +323,20 @@ func fieldOr(v json.RawMessage, field string) json.RawMessage {
 }
 
 func (c *Client) Ping() (Pong, error) {
+	return c.PingContext(context.Background())
+}
+
+func (c *Client) PingContext(ctx context.Context) (Pong, error) {
 	var p Pong
-	v, err := c.Call("ping", map[string]any{})
+	v, err := c.callContext(ctx, "ping", map[string]any{}, defaultCallTimeout)
 	if err == nil {
 		err = json.Unmarshal(v, &p)
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if cerr := ctx.Err(); cerr != nil {
+		return Pong{}, cerr
+	}
 	if err != nil {
 		c.lastPong = nil
 		return Pong{}, err

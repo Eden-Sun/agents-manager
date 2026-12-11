@@ -145,8 +145,8 @@ func (h hostConnHooks) AfterTighten(ctx context.Context, host string) {
 	call("AfterTighten", h.p.AfterTighten, ctx, host)
 }
 
-func (h hostConnHooks) WaitStartupReady(ctx context.Context) {
-	_ = h.c.state.Startup.WaitReady(ctx)
+func (h hostConnHooks) WaitStartupReady(ctx context.Context) error {
+	return h.c.state.Startup.WaitReady(ctx)
 }
 
 func (h hostConnHooks) Autostart(ctx context.Context, host string, reconciled bool) {

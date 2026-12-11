@@ -245,11 +245,12 @@ func (a *fakeAfter) queued(step string) {
 func (a *fakeAfter) BeforeDetect(context.Context, string)  { a.queued("before-detect") }
 func (a *fakeAfter) BeforeTighten(context.Context, string) { a.queued("before-tighten") }
 func (a *fakeAfter) AfterTighten(context.Context, string)  { a.queued("after-tighten") }
-func (a *fakeAfter) WaitStartupReady(context.Context) {
+func (a *fakeAfter) WaitStartupReady(context.Context) error {
 	a.rec.add("startup")
 	if a.startup != nil {
 		<-a.startup
 	}
+	return nil
 }
 func (a *fakeAfter) Autostart(_ context.Context, host string, reconciled bool) {
 	if reconciled {

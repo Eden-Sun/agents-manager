@@ -1,6 +1,7 @@
 package herdr
 
 import (
+	"context"
 	"encoding/json"
 	"net"
 	"strings"
@@ -30,7 +31,7 @@ func TestOneRelayCarriesManyRequestsInOrder(t *testing.T) {
 	defer relay.Close()
 	for i := 0; i < 20; i++ {
 		id := "r" + string(rune('a'+i))
-		got := relay.Exchange(reqLine(id, "pane.read"), id, 5*time.Second)
+		got := relay.Exchange(context.Background(), reqLine(id, "pane.read"), id, 5*time.Second)
 		if !got.Sent || got.Err != nil {
 			t.Fatalf("request %d did not get an answer: %+v", i, got)
 		}
@@ -43,11 +44,11 @@ func TestOneRelayCarriesManyRequestsInOrder(t *testing.T) {
 func TestARelayThatCannotStartIsNotSentAndPaused(t *testing.T) {
 	relay := NewRelay([]string{"/nonexistent/herdr-relay-binary"})
 	defer relay.Close()
-	if got := relay.Exchange(reqLine("a", "ping"), "a", time.Second); got.Sent {
+	if got := relay.Exchange(context.Background(), reqLine("a", "ping"), "a", time.Second); got.Sent {
 		t.Fatal("a relay that cannot start must be NotSent")
 	}
 	start := time.Now()
-	if got := relay.Exchange(reqLine("b", "ping"), "b", time.Second); got.Sent {
+	if got := relay.Exchange(context.Background(), reqLine("b", "ping"), "b", time.Second); got.Sent {
 		t.Fatal("a paused relay must be NotSent")
 	}
 	if time.Since(start) >= 500*time.Millisecond {
@@ -58,7 +59,7 @@ func TestARelayThatCannotStartIsNotSentAndPaused(t *testing.T) {
 func TestAFirstBadAnswerIsNotSentSoTheCallerCanFallBack(t *testing.T) {
 	relay := NewRelay([]string{"sh", "-c", "while read l; do echo not-json; done"})
 	defer relay.Close()
-	if got := relay.Exchange(reqLine("c", "ping"), "c", 2*time.Second); got.Sent {
+	if got := relay.Exchange(context.Background(), reqLine("c", "ping"), "c", 2*time.Second); got.Sent {
 		t.Fatal("a relay that never proved itself must return NotSent")
 	}
 }
@@ -237,5 +238,43 @@ func (c *Client) relayClose() {
 	c.cfgMu.Unlock()
 	if r != nil {
 		r.Close()
+	}
+}
+
+func TestAPingCutShortThroughTheRelayNeverRecordsTheLatePong(t *testing.T) {
+	asked := make(chan struct{})
+	release := make(chan struct{})
+	answered := make(chan struct{})
+	sock := fakeServer(t, func(conn net.Conn, req fakeReq) {
+		defer close(answered)
+		close(asked)
+		<-release
+		replyOK(conn, req.ID, map[string]any{"version": "0.9.1", "protocol": 22})
+	})
+	client := NewClient("/nonexistent/herdr.sock")
+	client.SetRelay(localRelay(sock))
+	defer client.relayClose()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	returned := make(chan error, 1)
+	go func() {
+		_, err := client.PingContext(ctx)
+		returned <- err
+	}()
+	<-asked
+	cancel()
+	select {
+	case err := <-returned:
+		if err == nil {
+			t.Fatal("a canceled ping reports an error")
+		}
+	case <-time.After(5 * time.Second):
+		close(release)
+		t.Fatal("cancel must stop a ping already waiting on the relay")
+	}
+	close(release)
+	<-answered
+	if _, ok := client.LastPong(); ok {
+		t.Fatal("a pong that arrives after the cancel must not be recorded")
 	}
 }

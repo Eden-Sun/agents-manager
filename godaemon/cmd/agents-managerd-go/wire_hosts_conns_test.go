@@ -52,6 +52,9 @@ func TestShadowHostConnsNeverReachOut(t *testing.T) {
 	if _, msg, ok := m.Reconnect(ctx, "gpu"); !ok || msg != mgr.ReplayError {
 		t.Fatalf("reconnect %q %v", msg, ok)
 	}
+	if connected, msg, ok := m.Reconnect(ctx, hosts.LocalHost); !ok || connected || msg != mgr.ReplayError {
+		t.Fatalf("local reconnect %v %q %v", connected, msg, ok)
+	}
 	c.hosts.conns.loops.RefreshVersions(ctx)
 	cancel()
 	<-joined
@@ -124,5 +127,20 @@ func TestHostConnectedCallsThePeersInTheRustOrder(t *testing.T) {
 	}
 	if got := p.missing(); !slices.Equal(got, []string{"peers.Identities", "peers.Events"}) {
 		t.Fatalf("missing %v", got)
+	}
+}
+
+func TestHostConnectedCanceledBeforeStartupIsReadyNeverAutostarts(t *testing.T) {
+	c := shadowCore(t, nil)
+	p := c.hosts.conns.peers
+	c.state.Startup.SetReady(false)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	var autostarted bool
+	p.AfterTighten = func(context.Context, string) { cancel() }
+	p.Autostart = func(context.Context, string, bool) { autostarted = true }
+	c.hosts.conns.hooks.HostConnected(ctx, "gpu")
+	if autostarted {
+		t.Fatal("a host-connected job canceled while waiting for startup must not autostart")
 	}
 }
