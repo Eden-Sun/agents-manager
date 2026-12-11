@@ -158,12 +158,12 @@ mod tests {
 
     #[test]
     fn the_request_carries_no_bot_or_project_identity() {
-        let body = request_body("jev-1.13.0", "grok", "You hit your weekly limit.", "screen", true);
+        let body = request_body("jev-1.14.0", "grok", "You hit your weekly limit.", "screen", true);
         let state = body["state"].as_object().unwrap();
         let mut keys: Vec<_> = state.keys().cloned().collect();
         keys.sort();
         assert_eq!(keys, ["agent", "composer_idle", "needle", "screen"]);
-        assert_eq!(body["model"], "jev-1.13.0");
+        assert_eq!(body["model"], "jev-1.14.0");
     }
 
     #[cfg(unix)]
@@ -193,7 +193,7 @@ mod tests {
             async move {
                 let auth = headers.get("authorization").and_then(|v| v.to_str().ok()).unwrap_or_default().to_string();
                 log.lock().unwrap().push((auth, body));
-                (StatusCode::from_u16(status).unwrap(), axum::Json(json!({"model": "jev-1.13.0", "answers": {"is_live_ui": {"type": "noul", "noul": 0.07}}, "usage": {"input_tokens": 812}})))
+                (StatusCode::from_u16(status).unwrap(), axum::Json(json!({"model": "jev-1.14.0", "answers": {"is_live_ui": {"type": "noul", "noul": 0.07}}, "usage": {"input_tokens": 812}})))
             }
         });
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -503,7 +503,7 @@ mod tests {
                         for k in body["questions"].as_object().unwrap().keys() {
                             answers.insert(k.clone(), json!({"type": "noul", "noul": by_key.get(k).copied().unwrap_or(0.05)}));
                         }
-                        (StatusCode::OK, axum::Json(json!({"model": "jev-1.13.0", "answers": answers, "usage": {"input_tokens": 321}})))
+                        (StatusCode::OK, axum::Json(json!({"model": "jev-1.14.0", "answers": answers, "usage": {"input_tokens": 321}})))
                     }
                 }
             }
@@ -731,7 +731,7 @@ mod tests {
         assert!(hint["note"].as_str().unwrap().contains("只是建議，不會自動動作"));
         assert_eq!(hint["threshold"], 0.7);
         assert_eq!(hint["margin"], 0.15);
-        assert_eq!(hint["model"], "jev-1.13.0");
+        assert_eq!(hint["model"], "jev-1.14.0");
         assert_eq!(hint["questions"], json!([{"index": 0, "scores": [0.91, 0.08], "suggested": 0}]));
         let _ = get(&rig).await;
 
@@ -911,7 +911,7 @@ pub mod report {
                 (
                     StatusCode::from_u16(status).unwrap(),
                     axum::Json(json!({
-                        "model": "jev-1.13.0",
+                        "model": "jev-1.14.0",
                         "answers": {
                             "claims_verified": {"type": "noul", "noul": claims},
                             "asks_parent_action": {"type": "noul", "noul": asks}
@@ -1208,7 +1208,7 @@ mod tests {
             let log = log.clone();
             async move {
                 log.lock().unwrap().push(body);
-                (StatusCode::OK, axum::Json(json!({"model": "jev-1.13.0", "answers": {"blocked_by_dialog": {"type": "noul", "noul": p}}, "usage": {"input_tokens": 700}})))
+                (StatusCode::OK, axum::Json(json!({"model": "jev-1.14.0", "answers": {"blocked_by_dialog": {"type": "noul", "noul": p}}, "usage": {"input_tokens": 700}})))
             }
         });
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -1455,7 +1455,7 @@ mod tests {
                     Mode::Status(code) => (StatusCode::from_u16(code).unwrap(), axum::Json(json!({"error": "no"}))),
                     Mode::Noul(p) => (
                         StatusCode::OK,
-                        axum::Json(json!({"model": "jev-1.13.0", "answers": {"same_work": {"type": "noul", "noul": p}}, "usage": {"input_tokens": 400}})),
+                        axum::Json(json!({"model": "jev-1.14.0", "answers": {"same_work": {"type": "noul", "noul": p}}, "usage": {"input_tokens": 400}})),
                     ),
                 }
             }
@@ -1479,7 +1479,7 @@ mod tests {
                 release.acquire().await.unwrap().forget();
                 (
                     StatusCode::OK,
-                    axum::Json(json!({"model": "jev-1.13.0", "answers": {"same_work": {"type": "noul", "noul": 0.8}}, "usage": {"input_tokens": 400}})),
+                    axum::Json(json!({"model": "jev-1.14.0", "answers": {"same_work": {"type": "noul", "noul": 0.8}}, "usage": {"input_tokens": 400}})),
                 )
             }
         });
@@ -2117,7 +2117,7 @@ mod tests {
             async move {
                 log.lock().unwrap().push(body);
                 g.acquire().await.unwrap().forget();
-                axum::Json(json!({"model": "jev-1.13.0", "answers": {"same_work": {"type": "noul", "noul": p}}, "usage": {"input_tokens": 400}}))
+                axum::Json(json!({"model": "jev-1.14.0", "answers": {"same_work": {"type": "noul", "noul": p}}, "usage": {"input_tokens": 400}}))
             }
         });
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();

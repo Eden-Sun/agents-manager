@@ -2101,7 +2101,7 @@ mod tests {
                 let idx = calls.fetch_add(1, Ordering::SeqCst);
                 let p = probs.lock().unwrap().get(idx).copied().unwrap_or(1.0);
                 axum::Json(json!({
-                    "model": "jev-1.13.0",
+                    "model": "jev-1.14.0",
                     "answers": {
                         "is_faithful": {
                             "noul": p,

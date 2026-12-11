@@ -729,7 +729,7 @@ mod remote_tests {
                 for k in body["questions"].as_object().unwrap().keys() {
                     answers.insert(k.clone(), json!({"type": "noul", "noul": if k.ends_with("_a") { 0.9 } else { 0.05 }}));
                 }
-                axum::Json(json!({"model": "jev-1.13.0", "answers": answers, "usage": {"input_tokens": 10}}))
+                axum::Json(json!({"model": "jev-1.14.0", "answers": answers, "usage": {"input_tokens": 10}}))
             }
         });
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();

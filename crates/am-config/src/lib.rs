@@ -1030,7 +1030,7 @@ fn default_judge_endpoint() -> String {
     "https://api.typesafe.ai/v1/systemone".into()
 }
 fn default_judge_model() -> String {
-    "jev-1.13.0".into()
+    "jev-1.14.0".into()
 }
 fn default_judge_timeout_ms() -> u64 {
     3000

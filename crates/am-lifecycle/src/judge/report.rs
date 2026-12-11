@@ -314,8 +314,8 @@ mod tests {
 
     #[test]
     fn the_request_is_the_two_measured_questions_and_nothing_else() {
-        let body = request_body("jev-1.13.0", "cargo test 通過。commit abcdef1。");
-        assert_eq!(body["model"], "jev-1.13.0");
+        let body = request_body("jev-1.14.0", "cargo test 通過。commit abcdef1。");
+        assert_eq!(body["model"], "jev-1.14.0");
         let state = body["state"].as_object().unwrap();
         assert_eq!(state.keys().cloned().collect::<Vec<_>>(), ["report"]);
         let mut qs: Vec<_> = body["questions"].as_object().unwrap().keys().cloned().collect();

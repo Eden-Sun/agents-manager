@@ -1132,7 +1132,7 @@ UI 標籤：`hook` 不標；`terminal_fallback` 或 `incomplete = 1` 標「終�
 ```json
 "jev_options": {
   "ledger_id": "01M…",            // judge_shadow 那一列
-  "model": "jev-1.13.0",
+  "model": "jev-1.14.0",
   "suggested_by": "jev", "source_label": "Jev 建議", "suggestion_only": true,   // 來源標記（#1912）：網頁要明講這是 Jev 的建議、只是建議
   "note": "🤖 Jev 建議（TypeSafe 型別判斷，只是建議，不會自動動作）",
   "threshold": 0.7,               // 最高分要 ≥ 這個值

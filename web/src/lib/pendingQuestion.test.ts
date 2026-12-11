@@ -75,7 +75,7 @@ const JEV_RAW = [
   { question: '要哪些？', multiSelect: true, options: [{ label: 'A' }, { label: 'B' }] },
   { question: '部署到哪？', options: [{ label: 'staging' }, { label: 'prod' }, { label: 'canary' }] },
 ]
-const jevOpts = (questions: unknown[]) => ({ ledger_id: 'L1', model: 'jev-1.13.0', threshold: 0.7, margin: 0.15, questions })
+const jevOpts = (questions: unknown[]) => ({ ledger_id: 'L1', model: 'jev-1.14.0', threshold: 0.7, margin: 0.15, questions })
 
 test('Jev 建議掛到對應那題的對應選項，分數原樣', () => {
   const got = toPendingQuestions(JEV_RAW, jevOpts([

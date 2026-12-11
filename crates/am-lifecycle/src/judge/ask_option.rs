@@ -556,8 +556,8 @@ mod pure_tests {
                 AskedOption { label: "公網".into(), description: "".into() },
             ],
         };
-        let body = request_body("jev-1.13.0", "請走內網", std::slice::from_ref(&q));
-        assert_eq!(body["model"], "jev-1.13.0");
+        let body = request_body("jev-1.14.0", "請走內網", std::slice::from_ref(&q));
+        assert_eq!(body["model"], "jev-1.14.0");
         let mut keys: Vec<_> = body["questions"].as_object().unwrap().keys().cloned().collect();
         keys.sort();
         assert_eq!(keys, ["q2_a", "q2_b"], "題號從 1 起、保留原位置；字母從 a 起");

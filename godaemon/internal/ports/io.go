@@ -38,7 +38,7 @@ const (
 	DefaultModelMode                    = "claude"
 	DefaultJudgeKeyFile                 = "~/.config/typesafe/api-key"
 	DefaultJudgeEndpoint                = "https://api.typesafe.ai/v1/systemone"
-	DefaultJudgeModel                   = "jev-1.13.0"
+	DefaultJudgeModel                   = "jev-1.14.0"
 	DefaultJudgeTimeoutMS        uint64 = 3000
 	DefaultJudgeMaxPerHour       uint32 = 60
 	DefaultJudgeTranslateMinProb        = 0.5

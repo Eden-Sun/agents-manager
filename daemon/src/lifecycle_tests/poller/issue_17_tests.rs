@@ -1232,7 +1232,7 @@ async fn judge_on(f: &Fixture) -> Arc<std::sync::Mutex<Vec<Value>>> {
         let log = log.clone();
         async move {
             log.lock().unwrap().push(body);
-            axum::Json(json!({"model": "jev-1.13.0", "answers": {"is_live_ui": {"type": "noul", "noul": 0.93}}, "usage": {"input_tokens": 300}}))
+            axum::Json(json!({"model": "jev-1.14.0", "answers": {"is_live_ui": {"type": "noul", "noul": 0.93}}, "usage": {"input_tokens": 300}}))
         }
     });
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
