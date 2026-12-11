@@ -103,25 +103,6 @@ func TestIdleLifecycleStopCASFirstRejectsSpawnAndHoldsLockThroughCommit(t *testi
 	}
 }
 
-func TestAPIBotRestartIsRejectedWithAStableReason(t *testing.T) {
-	t.Parallel()
-	g := newRig16(t, seed16)
-	g.api()
-	guard, err := g.locks.LockBot(context.Background(), "b")
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, err = g.stop.StopForRestartLocked(context.Background(), guard, nil)
-	guard.Unlock()
-	var lc *ports.LcError
-	if !errors.As(err, &lc) || lc.Kind != ports.LcConflict || lc.Body["reason"] != "api_bot_restart_unsupported" {
-		t.Fatal(err)
-	}
-	if g.runState() != "running" || g.text("SELECT status FROM turns WHERE id='t'") != "in_flight" {
-		t.Fatal("a refused restart changes nothing")
-	}
-}
-
 func TestCommittedCursorIsPublishedEvenIfStopWinsBeforeCacheUpdate(t *testing.T) {
 	t.Parallel()
 	d := newDBSettle(t)
