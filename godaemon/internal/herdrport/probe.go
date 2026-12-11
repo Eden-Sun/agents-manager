@@ -48,6 +48,14 @@ func (p *Port) WorkspaceClose(ctx context.Context, fence ports.HostFence, sessio
 	return do(p, ctx, fence, session, func(c *herdr.Client) error { return c.WorkspaceClose(workspaceID) })
 }
 
+func (p *Port) ProbeSocket(ctx context.Context, fence ports.HostFence, session ports.SessionID) (string, error) {
+	c, err := p.client(ctx, fence, session)
+	if err != nil {
+		return "", err
+	}
+	return c.Socket(), nil
+}
+
 func (p *Port) EnsureProbeSession(ctx context.Context, fence ports.HostFence) (ports.SessionID, error) {
 	if fence.HostID != ports.ProbeSessionHost {
 		return "", ports.NewPortError(ports.PortInvalidInput, "the probe session only exists on the local host")

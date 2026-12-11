@@ -11,6 +11,7 @@ import (
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/herdr"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/quota"
 )
 
 type probeEnv struct {
@@ -167,5 +168,27 @@ func TestTheProbeServerIsStartedWithTheCommandRustUses(t *testing.T) {
 	cmd := probeServerCommand()
 	if !reflect.DeepEqual(cmd.Args, []string{"/bin/sh", "-lc", "exec herdr --session am-quota server"}) || cmd.Stdin != nil || cmd.Stdout != nil || cmd.Stderr != nil {
 		t.Fatal(cmd.Args)
+	}
+}
+
+var _ quota.ProbeSockets = (*Port)(nil)
+
+func TestTheProbeSocketIsTheSessionClientsOwnSocketPath(t *testing.T) {
+	e := newProbeEnv(t, 0)
+	ctx := context.Background()
+	c, _ := e.p.Routes.SessionClient("local", ports.ProbeSession)
+	got, err := e.p.ProbeSocket(ctx, e.fence, ports.ProbeSession)
+	if err != nil || got == "" || got != c.Socket() {
+		t.Fatal("probe workspaces are keyed by the socket the client dials, as Rust keys them", got, err)
+	}
+	if _, err := e.p.ProbeSocket(ctx, e.fence, "other"); portKind(t, err) != ports.PortConflict {
+		t.Fatal("a session without a route has no socket", err)
+	}
+	e.a.stale = true
+	if _, err := e.p.ProbeSocket(ctx, e.fence, ports.ProbeSession); portKind(t, err) != ports.PortConflict {
+		t.Fatal("stale fence", err)
+	}
+	if len(e.f.methods()) != 0 {
+		t.Fatal("resolving a socket path sends nothing", e.f.methods())
 	}
 }
