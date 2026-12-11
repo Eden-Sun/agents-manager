@@ -3,6 +3,7 @@ package goneburst
 import (
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 	"testing"
 	"time"
@@ -18,19 +19,37 @@ func TestASpansReadErrorIsNotOK(t *testing.T) {
 	}
 }
 
-func TestANonUTF8MaintenanceTextMakesTheWindowsUnreadable(t *testing.T) {
-	for name, q := range map[string]string{
-		"關窗 note": "INSERT INTO supervisor_notes (supervisor_id, kind, body, created_at) VALUES ('s','herdr_maintenance_end', CAST(X'7B226F70656E65645F6174223A2261FF227D' AS TEXT), 'm')",
-		"現存窗口":    "INSERT INTO herdr_maintenance (id, opened_at, until, opened_by, reason) VALUES (1, CAST(X'61FF' AS TEXT), 'z', 'p', 'r')",
-	} {
-		t.Run(name, func(t *testing.T) {
-			s, _ := newStore(t)
-			s.exec(t, "INSERT INTO supervisor_notes (supervisor_id, kind, body, created_at) VALUES ('s','herdr_maintenance_end','{\"opened_at\":\"b\",\"until\":\"c\"}','m')")
-			s.exec(t, q)
-			if sp, ok := s.Spans(context.Background(), ""); ok {
-				t.Fatalf("Rust 解碼 String 失敗整批回 None，全波當作維護中：%v", sp)
-			}
-		})
+func TestAnyMaintenanceColumnThatIsNotUTF8TextMakesTheWindowsUnreadable(t *testing.T) {
+	win := map[string]string{"opened_at": "'a'", "until": "'z'", "opened_by": "'p'", "reason": "'r'"}
+	note := map[string]string{"body": `'{"opened_at":"b","until":"c"}'`, "created_at": "'m'"}
+	bad := map[string]func(good string) string{
+		"非 UTF-8": func(string) string { return "CAST(X'61FF' AS TEXT)" },
+		"BLOB":    func(good string) string { return "CAST(" + good + " AS BLOB)" },
+	}
+	for _, col := range []string{"opened_at", "until", "opened_by", "reason", "body", "created_at"} {
+		for kind, mk := range bad {
+			t.Run(col+"/"+kind, func(t *testing.T) {
+				s, _ := newStore(t)
+				w, n := maps.Clone(win), maps.Clone(note)
+				if _, ok := w[col]; ok {
+					w[col] = mk(w[col])
+				} else {
+					n[col] = mk(n[col])
+				}
+				s.exec(t, "INSERT INTO supervisor_notes (supervisor_id, kind, body, created_at) VALUES ('s','herdr_maintenance_end','{\"opened_at\":\"x\",\"until\":\"y\"}','l')")
+				s.exec(t, "INSERT INTO herdr_maintenance (id, opened_at, until, opened_by, reason) VALUES (1,"+w["opened_at"]+","+w["until"]+","+w["opened_by"]+","+w["reason"]+")")
+				s.exec(t, "INSERT INTO supervisor_notes (supervisor_id, kind, body, created_at) VALUES ('s','herdr_maintenance_end',"+n["body"]+","+n["created_at"]+")")
+				if sp, ok := s.Spans(context.Background(), ""); ok {
+					t.Fatalf("Rust 以 sqlx 解 String：非 TEXT 或非 UTF-8 整批回 None，全波當作維護中：%v", sp)
+				}
+			})
+		}
+	}
+	s, _ := newStore(t)
+	s.exec(t, "INSERT INTO herdr_maintenance (id, opened_at, until, opened_by, reason) VALUES (1,'a','z','p','r')")
+	s.exec(t, "INSERT INTO supervisor_notes (supervisor_id, kind, body, created_at) VALUES ('s','herdr_maintenance_end','{\"opened_at\":\"b\",\"until\":\"c\"}','m')")
+	if sp, ok := s.Spans(context.Background(), ""); !ok || len(sp) != 2 {
+		t.Fatalf("全是 TEXT 時照常讀：%v %v", sp, ok)
 	}
 }
 
@@ -147,5 +166,13 @@ func TestTheSameBotAtTheSameEventTimeKeepsTheFirstRun(t *testing.T) {
 	tb.RecordAt(k, Gone{BotID: "a", RunID: "a2", Seen: T}, T)
 	if got := runs(tb.m[k].exits); !slices.Equal(got, []string{"a1"}) {
 		t.Fatalf("同時間同一顆不換：%v", got)
+	}
+}
+
+func TestANullReasonStillReadsTheWindow(t *testing.T) {
+	s, _ := newStore(t)
+	s.exec(t, "INSERT INTO herdr_maintenance (id, opened_at, until, opened_by, reason) VALUES (1,'a','z','p',NULL)")
+	if sp, ok := s.Spans(context.Background(), ""); !ok || len(sp) != 1 || sp[0] != (Span{From: "a", To: "z"}) {
+		t.Fatalf("reason 是 Option<String>，NULL 照常讀：%v %v", sp, ok)
 	}
 }
