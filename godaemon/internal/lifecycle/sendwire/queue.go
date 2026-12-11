@@ -28,10 +28,7 @@ func (g queueGates) AcceptResumeMenu(ctx context.Context, run db.Run) (bool, err
 }
 
 func (g queueGates) ResumeGate(ctx context.Context, bot db.Bot, run db.Run, conv string) queue.ResumeWait {
-	expected, left, waiting, err := resumeGate(g).Check(ctx, bot, run, conv)
-	if err != nil {
-		return queue.ResumeWait{Waiting: true, Left: unwiredGateRecheck}
-	}
+	expected, left, waiting := resumeGate(g).Check(ctx, bot, run, conv)
 	return queue.ResumeWait{Waiting: waiting, Expected: expected, Left: left}
 }
 

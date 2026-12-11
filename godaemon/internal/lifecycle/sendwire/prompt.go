@@ -206,24 +206,26 @@ func (c codexScreens) ClosePicker(ctx context.Context, client prompt.Client, pan
 
 type resumeGate struct{ w *Wiring }
 
-func (g resumeGate) Check(ctx context.Context, bot db.Bot, run db.Run, conv string) (string, time.Duration, bool, error) {
+func (g resumeGate) Check(ctx context.Context, bot db.Bot, run db.Run, conv string) (string, time.Duration, bool) {
 	check := g.w.ext().ResumeGate
 	if check == nil {
-		return "", 0, false, unwired("resume gate")
+		return "", unwiredGateRecheck, true
 	}
-	expected, left, waiting := check(ctx, bot, run, conv)
-	return expected, left, waiting, nil
+	return check(ctx, bot, run, conv)
 }
 
-type interruptGrace struct{ w *Wiring }
-
-func (g interruptGrace) Hold(ctx context.Context, bot db.Bot, run db.Run, conv string) (time.Duration, bool, error) {
-	s := g.w.ext().Stop
-	if s == nil {
-		return 0, false, unwired("stop service")
+func (g resumeGate) Wired() error {
+	if g.w.ext().ResumeGate == nil {
+		return unwired("resume gate")
 	}
-	wait, held := s.Hold(ctx, bot, run, conv)
-	return wait, held, nil
+	return nil
+}
+
+func (b stopBridge) Wired() error {
+	if b.w.ext().Stop == nil {
+		return unwired("stop service")
+	}
+	return nil
 }
 
 type agyBusy struct{ w *Wiring }

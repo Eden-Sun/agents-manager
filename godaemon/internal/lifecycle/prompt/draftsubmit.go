@@ -93,11 +93,7 @@ func (o *Orchestrator) SubmitGates(ctx context.Context, botID string, bot db.Bot
 	if inFlight != nil {
 		return db.Run{}, lcConflict("a turn is already in flight", map[string]any{"turn_id": inFlight.ID})
 	}
-	expected, left, waiting, err := o.d.ResumeGate.Check(ctx, bot, *run, conv)
-	if err != nil {
-		return db.Run{}, err
-	}
-	if waiting {
+	if expected, left, waiting := o.d.ResumeGate.Check(ctx, bot, *run, conv); waiting {
 		return db.Run{}, lcConflict("resume_unverified", map[string]any{"run_id": run.ID, "session_id": expected, "retry_after_s": max(int64(left/time.Second), 1)})
 	}
 	if err := o.d.Guards.PaneReadyForPrompt(ctx, bot, *run, conv); err != nil {
@@ -161,6 +157,9 @@ func (s *DraftSubmitter) markPaneTyped(ctx context.Context, runID string) error 
 
 func (s *DraftSubmitter) SubmitLocked(ctx context.Context, botID, expectToken, clientRequestID string) (ports.PromptOut, *SubmitDraftError) {
 	o := s.o
+	if err := o.d.ResumeGate.Wired(); err != nil {
+		return ports.PromptOut{}, noKey(err)
+	}
 	if err := o.d.Interrupt.SettleLocked(ctx, ports.BotID(botID), stop.EvidenceNothing); err != nil {
 		slog.Warn("上一次打斷欠著的收尾還是寫不進去", "bot", botID, "error", err)
 	}

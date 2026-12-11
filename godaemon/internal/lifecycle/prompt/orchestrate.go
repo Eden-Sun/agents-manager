@@ -126,11 +126,13 @@ type AgyBusy interface {
 }
 
 type ResumeGate interface {
-	Check(ctx context.Context, bot db.Bot, run db.Run, conv string) (expected string, left time.Duration, waiting bool, err error)
+	Check(ctx context.Context, bot db.Bot, run db.Run, conv string) (expected string, left time.Duration, waiting bool)
+	Wired() error
 }
 
 type InterruptGrace interface {
-	Hold(ctx context.Context, bot db.Bot, run db.Run, conv string) (time.Duration, bool, error)
+	Hold(ctx context.Context, bot db.Bot, run db.Run, conv string) (time.Duration, bool)
+	Wired() error
 }
 
 type ComposerDraft interface {
@@ -346,7 +348,25 @@ func (o *Orchestrator) PromptExpectRunLocked(ctx context.Context, guard ports.Bo
 	return o.innerLocked(ctx, guard, req, nil)
 }
 
+func (o *Orchestrator) gatesWired(req PromptRequest) error {
+	if err := o.d.ResumeGate.Wired(); err != nil {
+		return err
+	}
+	if heldByGrace(req) {
+		return o.d.Grace.Wired()
+	}
+	return nil
+}
+
+func heldByGrace(req PromptRequest) bool {
+	usersOwn := req.QueueAwaitsIdle && req.Relay.From == nil
+	return req.QueueIfBusy && !usersOwn
+}
+
 func (o *Orchestrator) innerLocked(ctx context.Context, guard ports.BotLockGuard, req PromptRequest, shareToken *string) (ports.PromptOut, error) {
+	if err := o.gatesWired(req); err != nil {
+		return ports.PromptOut{}, err
+	}
 	if shareToken != nil {
 		valid, err := o.d.Shares.ResolveShareToken(ctx, *shareToken)
 		if err != nil {
@@ -631,24 +651,15 @@ func (o *Orchestrator) gateSend(ctx context.Context, req PromptRequest, pre preG
 		}
 		label = &l
 	}
-	expected, left, waiting, err := o.d.ResumeGate.Check(ctx, bot, run, pre.conv)
-	if err != nil {
-		return sendGate{}, nil, err
-	}
-	if waiting {
+	if expected, left, waiting := o.d.ResumeGate.Check(ctx, bot, run, pre.conv); waiting {
 		if req.QueueAwaitsIdle || req.QueueIfBusy {
 			done, err := o.queueAndRetry(ctx, req, pre, left)
 			return sendGate{}, done, err
 		}
 		return sendGate{}, nil, lcConflict("resume_unverified", map[string]any{"run_id": run.ID, "session_id": expected, "retry_after_s": max(int64(left/time.Second), 1)})
 	}
-	usersOwn := req.QueueAwaitsIdle && req.Relay.From == nil
-	if req.QueueIfBusy && !usersOwn {
-		wait, held, err := o.d.Grace.Hold(ctx, bot, run, pre.conv)
-		if err != nil {
-			return sendGate{}, nil, err
-		}
-		if held {
+	if heldByGrace(req) {
+		if wait, held := o.d.Grace.Hold(ctx, bot, run, pre.conv); held {
 			done, err := o.queueAndRetry(ctx, req, pre, wait)
 			return sendGate{}, done, err
 		}

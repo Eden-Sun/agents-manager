@@ -187,7 +187,7 @@ func Build(env Env) (*Wiring, error) {
 		Maintenance: maint, Owed: w.Owed, Interrupt: bridge, API: apiBots{w}, Ledger: ledgerIngest{w}, Shares: shares{w},
 		Handoffs: handoffs{w}, Wake: idleWake{w}, Attach: attachments{w}, Reply: replyComposer{w}, AgyInsert: w.AgyInsert,
 		KeepWarm: keepWarmNote{w}, Busy: w.Busy, Flush: w.Queue, SendNowCfg: sendNowConfig{w}, AgyBusy: agyBusy{w},
-		ResumeGate: resumeGate{w}, Grace: interruptGrace{w}, Draft: composerDraft{w}, Steer: w.Steerer, Delivery: deliveryExec{w},
+		ResumeGate: resumeGate{w}, Grace: bridge, Draft: composerDraft{w}, Steer: w.Steerer, Delivery: deliveryExec{w},
 		SendNow: w.SendNow, Watch: watchers{w}, Images: agyImages{w},
 	}); err != nil {
 		return nil, err
