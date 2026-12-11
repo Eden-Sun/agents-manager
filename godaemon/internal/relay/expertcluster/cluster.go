@@ -167,11 +167,17 @@ func ctxOr50(m Member) float64 {
 	return *m.ContextPct
 }
 
+func totalOrderKey(f float64) int64 {
+	i := int64(math.Float64bits(f))
+	return i ^ int64(uint64(i>>63)>>1)
+}
+
 func cmpFloat(a, b float64) int {
+	ka, kb := totalOrderKey(a), totalOrderKey(b)
 	switch {
-	case a < b:
+	case ka < kb:
 		return -1
-	case a > b:
+	case ka > kb:
 		return 1
 	}
 	return 0
