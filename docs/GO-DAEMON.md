@@ -2572,3 +2572,9 @@ redactguard：含檔案內容或檔名的型別（`RFSFrame`、`PrivateFile`、`
 - 子 agent 原 pane 重啟（`RestartChildInPane`）在開始改動（記 grace）後改用 `context.WithoutCancel`：呼叫端取消不會中斷 Ctrl+C、等退出、`BackToRunning` 或新 run 的 `agent.start` 重試，照 Rust 一路收尾。
 - start 與 stop 共用 core 的同一顆 `intents.Holds`；主機 fence 一律來自 hostauth，換代後舊 fence 的 `RunIfCurrent`／`ExecIfCurrent` 不執行。
 - 對照表：`reports/go-p3-2518-test-mapping.tsv`。
+
+### W5 分享與預覽接線（#2524）
+
+分享 portal、管理與 keep 使用同一個 shadow store、BotLocks 與 event bus。下載、附件、SVG 檢查與 SSH 串流沿用 share/portal、share/svgcheck 和 share/admin.SSHTransport。預覽服務登記步驟 180 reconcile_all 與 preview-watcher；preview 群組的 ticket 路由在缺少外部存取、隧道或設定時回 503、reason 為 not_wired。
+
+組裝時可晚綁分享的主機世代與連線、instance、分享設定與頁面、身分與模型、bot 連線、送訊、SVG 提醒、額度通知，以及本機 keep 標記與 prompt 安裝。預覽的外部存取與 LAN 開關、隧道、設定、本機行程探測也由來源領域提供。只有提供 listen 設定才啟動分享監聽；outbox keeper 在背景執行。遠端分享額度計量仍待移植。

@@ -14,7 +14,7 @@ import (
 const TimeoutExecDefault = 30 * time.Second
 
 type SSHTransport struct {
-	Port *hostexec.Port
+	Port ports.HostExecPort
 }
 
 var _ Transport = SSHTransport{}
@@ -48,7 +48,13 @@ func (t SSHTransport) Stream(ctx context.Context, fence ports.HostFence, script 
 	if t.Port == nil {
 		return nil, errConnNotWired
 	}
-	s, err := t.Port.Stream(ctx, fence, script, stdin)
+	streamer, ok := t.Port.(interface {
+		Stream(context.Context, ports.HostFence, string, []byte) (*hostexec.Stream, error)
+	})
+	if !ok {
+		return nil, errConnNotWired
+	}
+	s, err := streamer.Stream(ctx, fence, script, stdin)
 	if err != nil {
 		return nil, err
 	}

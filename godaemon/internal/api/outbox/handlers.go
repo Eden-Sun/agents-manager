@@ -83,9 +83,9 @@ func file(w http.ResponseWriter, r *http.Request) bool {
 	if !ok {
 		return false
 	}
+	defer f.Close()
 	size, ok := outbox.DownloadSize(f)
 	if !ok {
-		f.Close()
 		return false
 	}
 	inlineQ := r.URL.Query().Get("inline")
@@ -100,8 +100,9 @@ func file(w http.ResponseWriter, r *http.Request) bool {
 		h.Set("Content-Security-Policy", "sandbox; default-src 'none'")
 	}
 	w.WriteHeader(http.StatusOK)
-	_, _ = io.CopyN(w, f, size)
-	f.Close()
+	if _, err := io.CopyN(w, f, size); err != nil {
+		panic(http.ErrAbortHandler)
+	}
 	return true
 }
 
