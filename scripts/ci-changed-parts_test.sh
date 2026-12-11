@@ -66,9 +66,9 @@ check "daemon ops" "ops/host-baseline/baseline.toml"
 check "daemon ops" "scripts/project-cargo.sh"
 check "daemon ops" "scripts/ops/host-baseline-sync-mac-verify.sh"
 check "web daemon" "web/src/lib/outboxList.ts"
-check "web daemon" "web/src/lib/__fixtures__/codex-async-screen-cases.json"
-check "web daemon" "web/src/lib/__fixtures__/codex-async-ordinary-menu.txt"
-check "web" "web/src/lib/__fixtures__/other.json"
+check "web daemon go" "web/src/lib/__fixtures__/codex-async-screen-cases.json"
+check "web daemon go" "web/src/lib/__fixtures__/codex-async-ordinary-menu.txt"
+check "web go" "web/src/lib/__fixtures__/other.json"
 
 scanned=0
 while IFS=$'\t' read -r file p; do
