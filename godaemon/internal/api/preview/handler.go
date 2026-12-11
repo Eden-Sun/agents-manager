@@ -10,7 +10,6 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hosts/mgr"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	pv "github.com/Eden-Sun/agents-manager/godaemon/internal/preview"
 )
 
@@ -76,12 +75,7 @@ func serveTicket(w http.ResponseWriter, r *http.Request) {
 	}
 	out, err := a.Service.Ticket(r.Context(), r.PathValue("id"), r.Header, r.Host)
 	if err != nil {
-		var lc *ports.LcError
-		if errors.As(err, &lc) {
-			(&apierr.Error{Status: lc.HTTPStatus(), Body: lc.Body}).Write(w)
-			return
-		}
-		apierr.Upstream(err).Write(w)
+		writeErr(w, err)
 		return
 	}
 	apierr.JSON(w, http.StatusOK, out)

@@ -22,6 +22,8 @@ const (
 	seed     = `
 INSERT INTO projects (id, path, label, created_at) VALUES ('p1', '/tmp/p1', 'p1', '2026-01-01T00:00:00Z');
 INSERT INTO bots (id, project_id, name, kind, hook_token, created_at, managed_by) VALUES ('b1', 'p1', 'b1', 'claude', '` + botToken + `', '2026-01-01T00:00:00Z', 'user');
+INSERT INTO projects (id, path, label, created_at) VALUES ('p2', '/tmp/p2', 'p2', '2026-01-01T00:00:00Z');
+INSERT INTO bots (id, project_id, name, kind, hook_token, created_at, managed_by) VALUES ('b2', 'p2', 'b2', 'claude', 'other-bot-token-0123456789abcdef', '2026-01-01T00:00:00Z', 'user');
 `
 	ticketPath = "/api/bots/b1/preview/ticket"
 )
