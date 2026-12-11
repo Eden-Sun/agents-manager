@@ -110,6 +110,7 @@ func wireLifecycleTurn(c *core) error {
 	w.ledger = cacheclock.New(w.windows, c.rt.Clock)
 	w.keepWarm = keepwarm.New(keepwarm.Deps{DB: c.rt.DBContext, Turns: warmTurns, Messages: rt, Events: rt, Clock: c.rt.Clock, Windows: w.windows, Ledger: w.ledger})
 	w.warmTick = keepwarm.NewRunner(c.rt.Clock, c.rt.BgTasks, c.state.Shutdown(), w.keepWarm.Sweep)
+	c.lcObs.peers.bindTurn(w.ledger, w.keepWarm)
 	c.rt.TurnControl = control
 	c.rt.TurnClose = turnClose
 	c.recover = append(c.recover,

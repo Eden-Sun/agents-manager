@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -94,7 +95,7 @@ func TestObserveRuntimeRefusesUntilEveryHardDependencyIsAssigned(t *testing.T) {
 		t.Fatal("W1E assigns rt.TurnClose in the shadow assembly")
 	}
 	open := []string{
-		"queue", "nudges", "owed", "keepWarm", "cacheClock", "loss", "interrupts", "background", "alerts",
+		"queue", "nudges", "owed", "loss", "interrupts", "background", "alerts",
 		"messages", "progress", "rt.PaneProbe",
 	}
 	if want := "缺 " + strings.Join(open, "、"); !strings.Contains(err.Error(), want) {
@@ -126,8 +127,8 @@ func TestObserveMissingListsEveryStandInWithItsOwner(t *testing.T) {
 	}
 	missing := c.lcObs.Missing()
 	want := []string{
-		"agyBusy", "alerts", "apiErrors", "asks", "background", "backgroundHook", "blocked", "cacheClock", "child", "claims",
-		"hostHomes", "hosts", "identities", "interrupts", "keepWarm", "limitHits", "limits", "loss", "messages",
+		"agyBusy", "alerts", "apiErrors", "asks", "background", "backgroundHook", "blocked", "child", "claims",
+		"hostHomes", "hosts", "identities", "interrupts", "limitHits", "limits", "loss", "messages",
 		"notices", "nudges", "owed", "permission", "progress", "queue", "quotaIDs", "quotas", "reconcile", "relays",
 		"remoteHomes", "rt.PaneProbe", "sessions", "statusline", "tools",
 	}
@@ -141,6 +142,60 @@ func TestObserveMissingListsEveryStandInWithItsOwner(t *testing.T) {
 	}
 	if c.deny.Calls() != 0 {
 		t.Fatalf("resolving reached the outside world %d times", c.deny.Calls())
+	}
+}
+
+func TestObserveTakesTheTurnDomainsCacheClockAndKeepWarm(t *testing.T) {
+	c := shadowCore(t, nil)
+	ledger, warm := c.lcTurn.ledger, c.lcTurn.keepWarm
+	if ledger == nil || warm == nil {
+		t.Fatal("W1E must build the one cache clock and keep-warm service")
+	}
+	r := c.lcObs.hooks.resolve()
+	if r.cacheClock != ledger || r.keepWarm != observewire.WarmCompacts(warm) {
+		t.Fatalf("observe must use W1E's instances, got cacheClock=%p keepWarm=%v", r.cacheClock, r.keepWarm)
+	}
+	for _, name := range c.lcObs.Missing() {
+		if name == "cacheClock" || name == "keepWarm" {
+			t.Errorf("%s is handed in by W1E but still listed as missing", name)
+		}
+	}
+	if !slices.Contains(obsRequired, "cacheClock") || !slices.Contains(obsRequired, "keepWarm") {
+		t.Fatalf("cacheClock and keepWarm must stay hard dependencies: %v", obsRequired)
+	}
+
+	full := shadowCore(t, nil)
+	bindEveryObservePeer(t, full)
+	full.lcObs.peers.bindTurn(full.lcTurn.ledger, full.lcTurn.keepWarm)
+	rt, err := full.lcObs.hooks.runtime()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rt.processor.CacheClock != full.lcTurn.ledger {
+		t.Fatal("the hook processor must record statuslines on the clock keep-warm reads")
+	}
+
+	for _, name := range []string{"cacheClock", "keepWarm"} {
+		t.Run("without "+name, func(t *testing.T) {
+			c := shadowCore(t, nil)
+			bindEveryObservePeer(t, c)
+			c.lcObs.peers.bindTurn(c.lcTurn.ledger, c.lcTurn.keepWarm)
+			p := c.lcObs.peers
+			p.mu.Lock()
+			if name == "cacheClock" {
+				p.cacheClock = nil
+			} else {
+				p.keepWarm = nil
+			}
+			p.mu.Unlock()
+			_, err := c.lcObs.hooks.runtime()
+			if !errors.Is(err, errObsNotWired) || !strings.HasSuffix(err.Error(), "\n缺 "+name) {
+				t.Fatalf("pulling %s must refuse with exactly it named, got %v", name, err)
+			}
+			if c.lcObs.hooks.rt != nil {
+				t.Fatal("a partial runtime was built")
+			}
+		})
 	}
 }
 
