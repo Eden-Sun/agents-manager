@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/appstate"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/claudelive"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/eventbus"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/intents"
@@ -61,6 +62,7 @@ type core struct {
 	bus        *eventbus.Bus
 	turns      *eventbus.TurnBus
 	holds      *intents.Holds
+	claudeLive *claudelive.Baselines
 	deny       *denyPort
 	shadowRoot string
 	shadowDir  *os.Root
@@ -244,6 +246,7 @@ func buildCore(opts options) (*core, error) {
 		conn:       conn,
 		store:      store,
 		bus:        eventbus.NewBus(),
+		claudeLive: claudelive.NewBaselines(),
 		turns:      eventbus.NewTurnBus(),
 		holds:      intents.NewHolds(),
 		deny:       &denyPort{},
