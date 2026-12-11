@@ -153,7 +153,7 @@ func wireReplies(method string, _ map[string]any) (any, *[2]string) {
 	case "pane.get":
 		return map[string]any{"pane": paneWire()}, nil
 	case "pane.read":
-		return map[string]any{"read": map[string]any{"pane_id": "w1:p1", "source": "visible", "format": "text", "text": "screen", "revision": 1, "truncated": false}}, nil
+		return map[string]any{"read": map[string]any{"pane_id": "w1:p1", "source": "visible", "format": "text", "text": "screen", "revision": 1, "truncated": true}}, nil
 	case "pane.layout":
 		return map[string]any{"layout": map[string]any{"panes": []any{map[string]any{"pane_id": "w1:p1", "rect": map[string]any{"width": 120, "height": 40}}}}}, nil
 	case "pane.process_info":
@@ -220,7 +220,7 @@ func TestEveryPortMethodCallsTheHerdrMethodRustUses(t *testing.T) {
 	}
 	read, err := p.PaneRead(ctx, fence, s, "w1:p1", ports.PaneReadVisible, 50)
 	check("pane.read", err)
-	if read.Text != "screen" || read.PaneID != "w1:p1" {
+	if read.Text != "screen" || read.PaneID != "w1:p1" || read.Revision != 1 || !read.Truncated {
 		t.Fatalf("read = %+v", read)
 	}
 	_, err = p.PaneReadANSI(ctx, fence, s, "w1:p1", ports.PaneReadRecent, 50)
