@@ -3,6 +3,7 @@ package schedules_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -12,6 +13,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/messages"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/prompt"
 	lcq "github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/queue"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/schedules"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/schedules/schedulestest"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/testdb"
@@ -67,7 +69,7 @@ func TestLiveHostForwardsEveryCallToItsService(t *testing.T) {
 		"emit schedules_changed map[id:s1]",
 		"push s1 o1 success",
 		"push-unavailable " + (&schedules.Schedule{CodeNo: 3}).Code() + " n bot_stopped p1 s1 o1",
-		"restart b1",
+		fmt.Sprintf("restart b1 %+v", ports.StartOpts{RequireIdle: true}),
 		"revoked t1 b1",
 		"prompt b1 m1",
 		"turn t2",
@@ -79,12 +81,6 @@ func TestLiveHostForwardsEveryCallToItsService(t *testing.T) {
 		t.Fatalf("calls:\n%s", strings.Join(got, "\n"))
 	}
 	for i := range want {
-		if i == 3 {
-			if !strings.HasPrefix(got[i], "restart b1 ") {
-				t.Fatalf("call %d = %q", i, got[i])
-			}
-			continue
-		}
 		if got[i] != want[i] {
 			t.Fatalf("call %d = %q, want %q", i, got[i], want[i])
 		}

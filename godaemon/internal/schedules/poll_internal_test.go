@@ -54,3 +54,30 @@ func TestPollerTimingMatchesRust(t *testing.T) {
 		t.Fatalf("first=%v every=%v", FirstTickDelay, TickEvery)
 	}
 }
+
+func TestRunnerPollWaitsFiveSecondsFirstThenTwentyBetweenTicks(t *testing.T) {
+	r, _, _ := newRunner(t, "")
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	var waits []time.Duration
+	prev := pollWait
+	pollWait = func(ctx context.Context, d time.Duration) bool {
+		waits = append(waits, d)
+		if len(waits) == 3 {
+			cancel()
+			return false
+		}
+		return true
+	}
+	defer func() { pollWait = prev }()
+	r.Poll(ctx)
+	want := []time.Duration{FirstTickDelay, TickEvery, TickEvery}
+	if len(waits) != len(want) {
+		t.Fatalf("waits = %v", waits)
+	}
+	for i := range want {
+		if waits[i] != want[i] {
+			t.Fatalf("waits = %v, want %v", waits, want)
+		}
+	}
+}

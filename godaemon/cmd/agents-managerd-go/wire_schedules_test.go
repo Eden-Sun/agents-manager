@@ -18,6 +18,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/routes"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/schedules"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/schedules/schedulestest"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/testdb"
 )
 
 func fakeSchedulesSources(t *testing.T) {
@@ -173,5 +174,43 @@ func TestShadowSchedulesSourcesNeverClassifyAndKeepFromBasePending(t *testing.T)
 	c.rt.Mode = ports.ModeLive
 	if schedulesFrom(c).Model != nil {
 		t.Fatal("outside shadow mode the model stays unwired until the Claude API port lands")
+	}
+}
+
+type liveStarter struct{ schedules.Starter }
+
+func (liveStarter) PortMode() ports.Mode { return ports.ModeLive }
+
+type unmarkedQueue struct{ schedules.QueueOps }
+
+func TestShadowSchedulesRefusesSourcesThatAreNotReplayAndResetsTheGroup(t *testing.T) {
+	t.Cleanup(apischedules.Reset)
+	for name, edit := range map[string]func(*schedulesSources){
+		"live starter":   func(s *schedulesSources) { s.Starter = liveStarter{s.Starter} },
+		"unmarked queue": func(s *schedulesSources) { s.Queue = unmarkedQueue{s.Queue} },
+		"missing source": func(s *schedulesSources) { s.Prompts = nil },
+	} {
+		prev := schedulesFrom
+		schedulesFrom = func(c *core) schedulesSources {
+			d, _ := schedulestest.Deps(context.Background())
+			src := schedulesSources{Maintenance: d.Maintenance, Model: d.Model, Push: d.Push, Queue: d.Queue, Turns: d.Turns, Prompts: d.Prompts, Starter: d.Starter, Base: d.Base}
+			edit(&src)
+			return src
+		}
+		store, _ := testdb.ShadowStore(t, "")
+		d, _ := schedulestest.Deps(context.Background())
+		host, err := schedules.NewLiveHost(d)
+		if err != nil {
+			t.Fatal(err)
+		}
+		apischedules.Configure(store, schedules.NewRunner(store, host), host)
+		c := shadowCore(t, nil)
+		schedulesFrom = prev
+		if c.schedules.live != nil || hasLoop(c, "schedules-poller") {
+			t.Fatalf("%s: the group must stay on Rust", name)
+		}
+		if apischedules.ConfiguredHost() != nil {
+			t.Fatalf("%s: a refused wiring must reset an earlier Configure", name)
+		}
 	}
 }

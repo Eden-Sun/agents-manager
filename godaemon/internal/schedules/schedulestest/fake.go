@@ -94,6 +94,8 @@ type rulesOnly struct{}
 
 func (rulesOnly) Classify(string) (string, bool) { return "", false }
 
+func (r *Recorder) PortMode() ports.Mode { return ports.ModeReplay }
+
 func Deps(life context.Context) (schedules.LiveDeps, *Recorder) {
 	r := &Recorder{}
 	return schedules.LiveDeps{

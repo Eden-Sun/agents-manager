@@ -65,11 +65,38 @@ func wireSchedules(c *core) error {
 		c.schedules = schedulesWiring{}
 		return nil
 	}
+	if problem := schedulesModeProblem(c.rt.Mode, src); problem != "" {
+		apischedules.Reset()
+		slog.Warn("schedules 群組維持轉 Rust：來源的模式與 RuntimeSet 不一致", "reason", problem)
+		c.schedules = schedulesWiring{}
+		return nil
+	}
 	runner := schedules.NewRunner(c.store, host)
 	apischedules.Configure(c.store, runner, host)
 	c.loops = append(c.loops, loop{name: "schedules-poller", restartable: true, run: runner.Poll})
 	c.schedules = schedulesWiring{live: &schedulesLive{runner: runner, host: host}}
 	return nil
+}
+
+func schedulesModeProblem(mode ports.Mode, src schedulesSources) string {
+	for _, f := range []struct {
+		name   string
+		v      any
+		marked bool
+	}{
+		{"Starter", src.Starter, true}, {"Queue", src.Queue, true}, {"Prompts", src.Prompts, true},
+		{"Turns", src.Turns, false}, {"Maintenance", src.Maintenance, false}, {"Push", src.Push, false},
+		{"Model", src.Model, false}, {"Base", src.Base, false},
+	} {
+		m, ok := f.v.(ports.ModeMarker)
+		switch {
+		case ok && m.PortMode() != mode:
+			return f.name + " 的 PortMode 是 " + string(m.PortMode()) + "，RuntimeSet 是 " + string(mode)
+		case !ok && f.marked && mode != ports.ModeLive:
+			return f.name + " 沒有標 PortMode，非 live 模式不接（會對真 pane 重啟或送鍵）"
+		}
+	}
+	return ""
 }
 
 type schedulePush struct{ svc *webpush.Service }
