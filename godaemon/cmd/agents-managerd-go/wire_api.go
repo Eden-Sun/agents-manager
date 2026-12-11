@@ -33,8 +33,7 @@ func wireAPI(c *core) error {
 		Views:     stateview.Views{Builder: stateview.Builder{Store: c.store, Sources: apiStateSources{}}, Baseline: u},
 		Relocator: projectrelocate.Relocator{Store: c.store, Locks: c.rt.BotLock, LocalHome: apiLocalHome},
 		Projects:  projecthooks.Hooks{Store: c.store},
-		Stop:      u, Queued: u, Withdraw: u, Abandon: u, Prompt: u, Starting: u, Drafts: u, Typist: u, Draft: u, Hooks: u,
-		Config: u, Hosts: u,
+		Stop:      u, Queued: u, Withdraw: u, Abandon: u, Prompt: u, Starting: u, Drafts: u, Typist: u, Draft: u, Hooks: apiHookSink{events: c.statusLineSubmitter},
 	}
 	return apicore.Configure(c.api.runtime)
 }
@@ -86,7 +85,34 @@ func (c *core) apiEmit(kind string, payload map[string]any) {
 }
 
 func apiPortMissing(what string) error {
-	return &ports.PortError{Kind: ports.PortUnavailable, Message: "go-p3 W7：api/core 的 " + what + " 尚未接上"}
+	return &ports.LcError{Kind: ports.LcUnavailable, Message: "go-p3 W7：api/core 的 " + what + " 尚未接上", Body: map[string]any{
+		"error": "unavailable", "reason": "not_wired", "what": what, "retryable": false,
+	}}
+}
+
+type statusLineSubmitter interface {
+	SubmitStatusLine(hookrecv.HookBody)
+}
+
+func (c *core) statusLineSubmitter() statusLineSubmitter {
+	if c.events.runtime == nil {
+		return nil
+	}
+	return c.events.runtime
+}
+
+type apiHookSink struct {
+	events func() statusLineSubmitter
+}
+
+func (apiHookSink) WakeInbox() {}
+
+func (s apiHookSink) OfferStatusline(body hookrecv.HookBody) {
+	if sub := s.events(); sub != nil {
+		sub.SubmitStatusLine(body)
+		return
+	}
+	slog.Warn("statusline hook dropped: the events runtime is not built yet", "bot", body.BotID, "provider", body.Provider)
 }
 
 type apiUnwired struct{}
@@ -132,29 +158,4 @@ func (apiUnwired) SendTextRecorded(context.Context, string, string, bool, *strin
 }
 func (apiUnwired) ComposerDraft(context.Context, string) (map[string]any, error) {
 	return nil, apiPortMissing("DraftReader")
-}
-func (apiUnwired) WakeInbox()                        {}
-func (apiUnwired) OfferStatusline(hookrecv.HookBody) {}
-func (apiUnwired) CreateProject(context.Context, apicore.NewProjectCfg) error {
-	return apiPortMissing("ConfigWriter")
-}
-func (apiUnwired) PatchProject(context.Context, string, apicore.ProjectPatch) error {
-	return apiPortMissing("ConfigWriter")
-}
-func (apiUnwired) RestoreProjectPath(context.Context, string, apicore.Relocation) error {
-	return apiPortMissing("ConfigWriter")
-}
-func (apiUnwired) DeleteProject(context.Context, string, map[string]bool) error {
-	return apiPortMissing("ConfigWriter")
-}
-func (apiUnwired) DeleteBot(context.Context, string) error              { return apiPortMissing("ConfigWriter") }
-func (apiUnwired) BotEntryJSON(context.Context, string, string) *string { return nil }
-func (apiUnwired) CreateBot(context.Context, string, apicore.NewBotCfg) (apicore.CreatedBot, error) {
-	return apicore.CreatedBot{}, apiPortMissing("ConfigWriter")
-}
-func (apiUnwired) PatchBot(context.Context, string, apicore.BotPatch) error {
-	return apiPortMissing("ConfigWriter")
-}
-func (apiUnwired) RemoteCanonicalDir(context.Context, string, string) (string, bool, error) {
-	return "", false, apiPortMissing("Hosts")
 }

@@ -3,13 +3,12 @@ package main
 import (
 	"context"
 	"errors"
+	"os"
 	"strings"
 	"testing"
 
-	apicore "github.com/Eden-Sun/agents-manager/godaemon/internal/api/core"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hookinbox"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/hookrecv"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/prompt"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/projecthooks"
@@ -34,19 +33,23 @@ func TestTheAPICoreRuntimeUsesTheRealViewsRelocatorAndProjectHooks(t *testing.T)
 	if !ok || r.Store != c.store || r.Locks != c.rt.BotLock || r.LocalHome == nil {
 		t.Fatalf("relocator %T %+v", rt.Relocator, r)
 	}
+	if home, err := os.UserHomeDir(); err != nil || home == "" || r.LocalHome() != home {
+		t.Fatalf("relocator home %q, want the user's home %q (%v)", r.LocalHome(), home, err)
+	}
+	if rt.Config != nil || rt.Hosts != nil {
+		t.Fatalf("an unwired config writer or host prober stays nil so the handlers answer not_wired: %T %T", rt.Config, rt.Hosts)
+	}
 	if h, ok := rt.Projects.(projecthooks.Hooks); !ok || h.Store != c.store {
 		t.Fatalf("project hooks %T", rt.Projects)
-	}
-	if err := apicore.Configure(rt); err != nil {
-		t.Fatalf("the assembled runtime satisfies Configure: %v", err)
 	}
 }
 
 func wantPortUnavailable(t *testing.T, name string, err error, what string) {
 	t.Helper()
-	var pe *ports.PortError
-	if !errors.As(err, &pe) || pe.Kind != ports.PortUnavailable || !strings.Contains(pe.Message, what) {
-		t.Fatalf("%s: want %s unavailable, got %v", name, what, err)
+	var lc *ports.LcError
+	if !errors.As(err, &lc) || lc.Kind != ports.LcUnavailable || lc.Body["reason"] != "not_wired" || lc.Body["what"] != what ||
+		lc.Body["error"] != "unavailable" || lc.Body["retryable"] != false {
+		t.Fatalf("%s: want %s not_wired, got %#v", name, what, err)
 	}
 }
 
@@ -81,15 +84,7 @@ func TestEveryUnwiredAPIPortRefusesWithUnavailable(t *testing.T) {
 		"SendKeys":            {u.SendKeys(ctx, "b", nil, nil), "Typist"},
 		"SendTextRecorded":    {func() error { _, err := u.SendTextRecorded(ctx, "b", "x", true, nil, true); return err }(), "Typist"},
 		"ComposerDraft":       {func() error { _, err := u.ComposerDraft(ctx, "b"); return err }(), "DraftReader"},
-		"CreateProject":       {u.CreateProject(ctx, apicore.NewProjectCfg{}), "ConfigWriter"},
-		"PatchProject":        {u.PatchProject(ctx, "p", apicore.ProjectPatch{}), "ConfigWriter"},
-		"RestoreProjectPath":  {u.RestoreProjectPath(ctx, "p", apicore.Relocation{}), "ConfigWriter"},
-		"DeleteProject":       {u.DeleteProject(ctx, "p", nil), "ConfigWriter"},
-		"DeleteBot":           {u.DeleteBot(ctx, "b"), "ConfigWriter"},
-		"CreateBot":           {func() error { _, err := u.CreateBot(ctx, "p", apicore.NewBotCfg{}); return err }(), "ConfigWriter"},
-		"PatchBot":            {u.PatchBot(ctx, "b", apicore.BotPatch{}), "ConfigWriter"},
-		"RemoteCanonicalDir":  {func() error { _, _, err := u.RemoteCanonicalDir(ctx, "h", "/p"); return err }(), "Hosts"},
-		"Baseline":            {func() error { _, err := u.Baseline(ctx); return err }(), "BaselineSource"},
+		"Baseline":            {func() error { _, err := u.Baseline(ctx); return err }(), "stateview.BaselineSource"},
 		"Sources.Config":      {func() error { _, err := s.Config(ctx); return err }(), "stateview.Sources"},
 		"Sources.Previews":    {func() error { _, err := s.Previews(ctx); return err }(), "stateview.Sources"},
 		"Sources.RunValue":    {func() error { _, err := s.RunValue(ctx, dbBot(), nil, nil); return err }(), "stateview.Sources"},
@@ -97,11 +92,6 @@ func TestEveryUnwiredAPIPortRefusesWithUnavailable(t *testing.T) {
 	} {
 		wantPortUnavailable(t, name, c.err, c.what)
 	}
-	if u.BotEntryJSON(ctx, "p", "b") != nil {
-		t.Fatal("an unwired config has no bot entry")
-	}
-	u.WakeInbox()
-	u.OfferStatusline(hookrecv.HookBody{})
 	if s.Connected() || s.BotConnected(ctx, dbBot(), "local") || s.LaunchStale(dbBot(), dbRun()) || s.Deferred("b") || s.LocalShimStale("b", true) {
 		t.Fatal("unwired state sources never claim a connection, staleness or a deferral")
 	}
@@ -116,7 +106,7 @@ func TestTheStateViewRefusesUntilItsSourcesAreWired(t *testing.T) {
 	_, err := c.api.runtime.Views.StateJSON(ctx)
 	wantPortUnavailable(t, "StateJSON", err, "stateview.Sources")
 	_, err = c.api.runtime.Views.HostBaseline(ctx)
-	wantPortUnavailable(t, "HostBaseline", err, "BaselineSource")
+	wantPortUnavailable(t, "HostBaseline", err, "stateview.BaselineSource")
 }
 
 func TestAPICoreEventsReachTheSharedBus(t *testing.T) {

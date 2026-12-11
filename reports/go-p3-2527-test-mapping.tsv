@@ -3,5 +3,7 @@ crates/am-supervisor/src/supervisor/bot_requests.rs	verified_bot_id（task 98：
 daemon/src/runners/supervisor/api.rs	inbox role 解析（task 101：ParseRole ok=false 拒絕）	ported	supapi.TestAnInboxRoleThatDoesNotParseIsRefused
 daemon/src/runners/hookrecv.rs	receive 的 hook_inbox::accept（durable 寫入）	go_only	main.TestTheAPIHookInboxWritesTheSharedShadowStore（401／409／503 判定在 go/2502 api/core hooks.go，合併後補路由層驗收）
 (go)	wireAPI 組裝 api/core Runtime：Views／Relocator／ProjectHooks 用 #2541 真實作、共用 store／BotLock／hook 收件匣	go_only	main.TestTheAPICoreRuntimeUsesTheRealViewsRelocatorAndProjectHooks
-(go)	未接的 api/core 介面一律回 PortUnavailable、不回成功	go_only	main.TestEveryUnwiredAPIPortRefusesWithUnavailable、main.TestTheStateViewRefusesUntilItsSourcesAreWired、main.TestTheStateViewPastAWiredConfigStillRefusesInsteadOfPanicking
+(go)	未接的 api/core 介面一律回 LcUnavailable not_wired、不回成功；Config／Hosts 留 nil 走 handler 守門	go_only	main.TestEveryUnwiredAPIPortRefusesWithUnavailable、main.TestTheStateViewRefusesUntilItsSourcesAreWired、main.TestTheStateViewPastAWiredConfigStillRefusesInsteadOfPanicking
 (go)	api/core 的 Emit 進共用 eventbus	go_only	main.TestAPICoreEventsReachTheSharedBus
+(go)	core 群組啟用時 /api/state、stop、POST /api/projects（本機／遠端）由 Go 回 503 not_wired，不轉 Rust、不回 502／404	go_only	main.TestCoreRoutesAnswerNotWiredWhileTheirPortsAreMissing
+daemon/src/runners/hookrecv.rs	receive 的 statusline 分流交給 status 處理	go_only	main.TestTheHookSinkLooksUpTheEventsRuntimeAtCallTime、main.TestAStatusLineIsHandedToTheEventsRuntime、main.TestAStatusLineWithoutAnEventsRuntimeIsLoggedNotSilentlyDropped

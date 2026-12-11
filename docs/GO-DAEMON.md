@@ -2159,7 +2159,9 @@ Rust `daemon/src/lifecycle_tests/hookrecv/` 共 80 條：已轉譯 62、近似 7
 ### api/core 接線（W7，#2527，`wire_api.go`）
 
 - `wireAPI` 組 `api/core.Runtime` 並呼叫 `Configure`：`Store`＝共用 shadow store，`Inbox`＝`hookinbox.Inbox`，`Locks`＝`c.rt.BotLock`，`Emit` 發到 `c.bus`；`Views`＝`stateview.Views`、`Relocator`＝`projectrelocate.Relocator`（`LocalHome` 用使用者家目錄，`FleetOperators`／`Remote` 未接走保守路徑）、`Projects`＝`projecthooks.Hooks`（Relay／GitHub／Reconcile 未接）。
-- 尚未有實作的介面由 `apiUnwired`／`apiStateSources` 頂著，一律回 `PortUnavailable`「尚未接上」，不回成功：ConfigWriter、Hosts、Abandoner、DraftSubmitter、QueuedSender、StartingPrompter、Stopper、Withdrawer、Prompter、Typist、DraftReader、HookSink（無回傳值的兩個方法不動作）、`stateview.Sources`（`/api/state` 第一步讀設定即回 unavailable；布林類一律回「未連線、不陳舊、不延後」，`PolicyRevNow` 回未知）、`BaselineSource`。
+- `Configure` 必填但尚未有實作的介面由 `apiUnwired`／`apiStateSources` 頂著，一律回 `LcError{LcUnavailable}`，body 與 api/core 的 `notWired()` 同形（`error=unavailable`、`reason=not_wired`、`what`、`retryable=false`），HTTP 為 503＋`Retry-After`，不回成功、不回 502：Abandoner、DraftSubmitter、QueuedSender、StartingPrompter、Stopper、Withdrawer、Prompter、Typist、DraftReader、`stateview.Sources`（`/api/state` 第一步讀設定即回 not_wired；布林類一律回「未連線、不陳舊、不延後」，`PolicyRevNow` 回未知）、`BaselineSource`。
+- `Configure` 不要求的 ConfigWriter（`Config`）、Hosts 不給替身、留 nil：handler 既有的 nil 守門直接回 503 not_wired（`what=projects` 等）。給替身會讓錯誤走 `cfgErr`→`up()` 變成 502，`RemoteCanonicalDir` 的 `known=false` 還會被誤報成 404 host。
+- HookSink（`apiHookSink`）：`OfferStatusline` 在收到 hook 當下才查 `c.events.runtime`（`wireAPI` 早於 `wireEvents`，events runtime 要等 pendingEventInputs 清空才建），有就交給 `SubmitStatusLine`，沒有就 `slog.Warn` 記下丟掉的那筆，不靜默。`WakeInbox` 不動作：hook 已寫進 durable 收件匣，events worker 每 5 秒（`hookPollEvery`）輪詢，少了喚醒只是延遲，不會漏。
 
 ### apibot 接線（W4，#2523，`wire_apibot.go`）
 
