@@ -21,8 +21,10 @@ const lastTurnTemplate = `SELECT c.bot_id, t.status, t.completed_at,
                             AND k.status IN ('in_flight','completed','completed_fallback')) AS mk,
                         (SELECT MAX(m.created_at) FROM messages m
                           WHERE m.conversation_id = c.id AND m.role = 'system' AND {note}) AS w)), '') AS kept_warm_at,
-       (SELECT NULLIF(MAX(m.created_at), '') FROM messages m WHERE m.conversation_id = c.id AND m.role = 'system' AND {manual_note}
-          AND m.created_at > t.created_at) AS compacted_at,
+       COALESCE((SELECT NULLIF(MAX(m.created_at), '') FROM messages m WHERE m.conversation_id = c.id AND m.role = 'system' AND {manual_note}
+          AND m.created_at > t.created_at),
+         CASE WHEN t.status IN ('completed','completed_fallback') AND EXISTS(SELECT 1 FROM messages u WHERE u.turn_id = t.id AND u.role = 'user'
+           AND (trim(u.content) = '/compact' OR trim(u.content) LIKE '/compact %')) THEN t.completed_at END) AS compacted_at,
        (SELECT NULLIF(MAX(m.created_at), '') FROM messages m WHERE m.conversation_id = c.id AND m.role = 'system' AND {system_note}
           AND m.created_at > t.created_at) AS system_compacted_at,
        t.cache_ttl_secs AS cache_ttl_secs,

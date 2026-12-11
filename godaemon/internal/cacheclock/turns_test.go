@@ -12,7 +12,7 @@ const bareSchema = `CREATE TABLE conversations (id TEXT PRIMARY KEY, bot_id TEXT
 CREATE TABLE turns (id TEXT PRIMARY KEY, conversation_id TEXT NOT NULL, status TEXT NOT NULL,
                     created_at TEXT NOT NULL, completed_at TEXT, client_request_id TEXT, delivery TEXT NOT NULL DEFAULT 'pending', cache_ttl_secs INTEGER NOT NULL DEFAULT 300);
 CREATE TABLE messages (id TEXT PRIMARY KEY, conversation_id TEXT NOT NULL, role TEXT NOT NULL,
-                       content TEXT NOT NULL, created_at TEXT NOT NULL);
+                       content TEXT NOT NULL, created_at TEXT NOT NULL, turn_id TEXT);
 CREATE TABLE keep_warm_skip (bot_id TEXT PRIMARY KEY, since TEXT NOT NULL);
 INSERT INTO conversations VALUES ('c','b');`
 
@@ -58,7 +58,7 @@ func TestSQLLastTurnSkipsQueuedAndPicksTheNewest(t *testing.T) {
 CREATE TABLE turns (id TEXT PRIMARY KEY, conversation_id TEXT NOT NULL, status TEXT NOT NULL,
                     created_at TEXT NOT NULL, completed_at TEXT, client_request_id TEXT, delivery TEXT NOT NULL DEFAULT 'pending', cache_ttl_secs INTEGER NOT NULL DEFAULT 300);
 CREATE TABLE messages (id TEXT PRIMARY KEY, conversation_id TEXT NOT NULL, role TEXT NOT NULL,
-                       content TEXT NOT NULL, created_at TEXT NOT NULL);
+                       content TEXT NOT NULL, created_at TEXT NOT NULL, turn_id TEXT);
 CREATE TABLE keep_warm_skip (bot_id TEXT PRIMARY KEY, since TEXT NOT NULL);
 CREATE TABLE bots (id TEXT PRIMARY KEY, deleted_at TEXT);
 INSERT INTO bots VALUES ('b1',NULL),('b7','2026-10-04T09:00:00.000Z');
@@ -84,7 +84,7 @@ INSERT INTO turns (id, conversation_id, status, created_at, completed_at, client
   ('k6a','c6','completed','2026-10-04T10:58:00.000Z','2026-10-04T10:59:00.000Z','keep-warm:a'),
   ('t10','c6','completed','2026-10-04T12:00:00.000Z','2026-10-04T12:01:00.000Z',NULL),
   ('k6b','c6','completed','2026-10-04T12:58:00.000Z','2026-10-04T12:59:00.000Z','keep-warm:b');
-INSERT INTO messages VALUES ('m1','c2','system','主力 cache 到點壓縮：cache 年齡已 115 分鐘','2026-10-04T11:55:00.000Z'),
+INSERT INTO messages (id, conversation_id, role, content, created_at) VALUES ('m1','c2','system','主力 cache 到點壓縮：cache 年齡已 115 分鐘','2026-10-04T11:55:00.000Z'),
                             ('m2','c1','assistant','主力熱壓：不是系統訊息','2026-10-04T11:59:00.000Z'),
                             ('m3','c5','system','主力熱壓：cache 年齡已 111 分鐘','2026-10-04T11:45:00.000Z'),
                             ('m4','c6','system','主力熱壓：cache 年齡已 111 分鐘','2026-10-04T11:45:00.000Z');`)
@@ -156,7 +156,7 @@ func TestSQLCompactionStopsTheCountdownUntilANewTurn(t *testing.T) {
 	execSQL(t, conn, `INSERT INTO turns (id, conversation_id, status, created_at, completed_at, client_request_id) VALUES
   ('t0','c','completed','2026-10-04T10:00:00.000Z','2026-10-04T10:05:00.000Z',NULL),
   ('k','c','completed','2026-10-04T11:30:00.000Z','2026-10-04T11:31:00.000Z','keep-warm:a');
-INSERT INTO messages VALUES ('m1','c','system','手動 /compact：200K tokens → 摘要 10K tokens','2026-10-04T11:00:00.000Z');`)
+INSERT INTO messages (id, conversation_id, role, content, created_at) VALUES ('m1','c','system','手動 /compact：200K tokens → 摘要 10K tokens','2026-10-04T11:00:00.000Z');`)
 	last := lastOf(t, conn, "b")
 	if last.CompactedAt == nil || *last.CompactedAt != "2026-10-04T11:00:00.000Z" {
 		t.Fatalf("compacted_at：%v", last.CompactedAt)
@@ -196,7 +196,7 @@ func TestSQLAWarmCompactionNoteStopsTheCountdownToo(t *testing.T) {
 	conn := bareDB(t)
 	execSQL(t, conn, `INSERT INTO turns (id, conversation_id, status, created_at, completed_at, client_request_id) VALUES
   ('t0','c','completed','2026-10-04T10:00:00.000Z','2026-10-04T10:05:00.000Z',NULL);
-INSERT INTO messages VALUES ('m1','c','system','主力熱壓：cache 年齡已 58 分鐘，自動送出 /compact（熱壓）','2026-10-04T11:00:00.000Z');`)
+INSERT INTO messages (id, conversation_id, role, content, created_at) VALUES ('m1','c','system','主力熱壓：cache 年齡已 58 分鐘，自動送出 /compact（熱壓）','2026-10-04T11:00:00.000Z');`)
 	last := lastOf(t, conn, "b")
 	if last.CompactedAt == nil || *last.CompactedAt != "2026-10-04T11:00:00.000Z" {
 		t.Fatalf("熱壓 compacted_at：%v", last.CompactedAt)
@@ -213,7 +213,7 @@ func TestSQLSystemCompactionMovesTheClockWithoutStoppingTheCountdown(t *testing.
 	conn := bareDB(t)
 	execSQL(t, conn, `INSERT INTO turns (id, conversation_id, status, created_at, completed_at, client_request_id) VALUES
   ('t0','c','completed','2026-10-04T10:00:00.000Z','2026-10-04T10:05:00.000Z',NULL);
-INSERT INTO messages VALUES ('m1','c','system','Claude 閒置壓縮：200K tokens → 摘要 10K tokens','2026-10-04T11:00:00.000Z');`)
+INSERT INTO messages (id, conversation_id, role, content, created_at) VALUES ('m1','c','system','Claude 閒置壓縮：200K tokens → 摘要 10K tokens','2026-10-04T11:00:00.000Z');`)
 	last := lastOf(t, conn, "b")
 	if last.CompactedAt != nil {
 		t.Fatal("系統壓縮不是 compacted")
@@ -242,7 +242,7 @@ func TestSQLAnInTurnAutoCompactionCountsFromTheTurnEnd(t *testing.T) {
 		conn := bareDB(t)
 		execSQL(t, conn, fmt.Sprintf(`INSERT INTO turns (id, conversation_id, status, created_at, completed_at, client_request_id) VALUES
   ('t1','c','completed','2026-10-04T11:00:00.000Z','2026-10-04T11:00:10.022Z',NULL);
-INSERT INTO messages VALUES ('m1','c','system','%s','2026-10-04T11:00:10.000Z');`, note))
+INSERT INTO messages (id, conversation_id, role, content, created_at) VALUES ('m1','c','system','%s','2026-10-04T11:00:10.000Z');`, note))
 		last := lastOf(t, conn, "b")
 		if last.CompactedAt != nil {
 			t.Fatalf("%s：不是 compacted", note)
@@ -295,5 +295,24 @@ func TestSQLUserTurnThenSameMillisecondKeepWarmReplyKeepsTheBadge(t *testing.T) 
 	last := lastOf(t, conn, "b")
 	if last.KeepWarmRepliedAt == nil || *last.KeepWarmRepliedAt != "2026-10-04T11:01:00.000Z" {
 		t.Fatalf("保溫回覆應保留徽章：%v", last.KeepWarmRepliedAt)
+	}
+}
+
+func TestSQLACompactCommandTurnWithoutANoteCountsAsCompaction(t *testing.T) {
+	conn := bareDB(t)
+	execSQL(t, conn, `INSERT INTO turns (id, conversation_id, status, created_at, completed_at, client_request_id) VALUES
+  ('t0','c','completed','2026-10-04T10:00:00.000Z','2026-10-04T10:05:00.000Z',NULL),
+  ('t1','c','completed','2026-10-04T11:00:00.000Z','2026-10-04T11:00:30.000Z',NULL);
+INSERT INTO messages (id, conversation_id, role, content, created_at, turn_id) VALUES
+  ('u1','c','user',' /compact ','2026-10-04T11:00:00.000Z','t1');`)
+	if last := lastOf(t, conn, "b"); last.CompactedAt == nil || *last.CompactedAt != "2026-10-04T11:00:30.000Z" {
+		t.Fatalf("agy 的 /compact 回合要算壓縮：%v", last.CompactedAt)
+	}
+	execSQL(t, conn, `INSERT INTO turns (id, conversation_id, status, created_at, completed_at, client_request_id) VALUES
+  ('t2','c','completed','2026-10-04T11:10:00.000Z','2026-10-04T11:12:00.000Z',NULL);
+INSERT INTO messages (id, conversation_id, role, content, created_at, turn_id) VALUES
+  ('u2','c','user','/compactness 是什麼','2026-10-04T11:10:00.000Z','t2');`)
+	if last := lastOf(t, conn, "b"); last.CompactedAt != nil {
+		t.Fatalf("不是 /compact 指令的回合不算壓縮：%v", *last.CompactedAt)
 	}
 }

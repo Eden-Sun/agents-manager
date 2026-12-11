@@ -269,8 +269,10 @@ static LAST_TURN_SQL: LazyLock<String> = LazyLock::new(|| {
                             AND k.status IN ('in_flight','completed','completed_fallback')) AS mk,
                         (SELECT MAX(m.created_at) FROM messages m
                           WHERE m.conversation_id = c.id AND m.role = 'system' AND {note}) AS w)), '') AS kept_warm_at,
-       (SELECT NULLIF(MAX(m.created_at), '') FROM messages m WHERE m.conversation_id = c.id AND m.role = 'system' AND {manual_note}
-          AND m.created_at > t.created_at) AS compacted_at,
+       COALESCE((SELECT NULLIF(MAX(m.created_at), '') FROM messages m WHERE m.conversation_id = c.id AND m.role = 'system' AND {manual_note}
+          AND m.created_at > t.created_at),
+         CASE WHEN t.status IN ('completed','completed_fallback') AND EXISTS(SELECT 1 FROM messages u WHERE u.turn_id = t.id AND u.role = 'user'
+           AND (trim(u.content) = '/compact' OR trim(u.content) LIKE '/compact %')) THEN t.completed_at END) AS compacted_at,
        (SELECT NULLIF(MAX(m.created_at), '') FROM messages m WHERE m.conversation_id = c.id AND m.role = 'system' AND {system_note}
           AND m.created_at > t.created_at) AS system_compacted_at,
        t.cache_ttl_secs AS cache_ttl_secs,
@@ -415,7 +417,7 @@ mod tests {
              CREATE TABLE turns (id TEXT PRIMARY KEY, conversation_id TEXT NOT NULL, status TEXT NOT NULL,
                                  created_at TEXT NOT NULL, completed_at TEXT, client_request_id TEXT, delivery TEXT NOT NULL DEFAULT 'pending', cache_ttl_secs INTEGER NOT NULL DEFAULT 300);
              CREATE TABLE messages (id TEXT PRIMARY KEY, conversation_id TEXT NOT NULL, role TEXT NOT NULL,
-                                    content TEXT NOT NULL, created_at TEXT NOT NULL);
+                                    content TEXT NOT NULL, created_at TEXT NOT NULL, turn_id TEXT);
              CREATE TABLE keep_warm_skip (bot_id TEXT PRIMARY KEY, since TEXT NOT NULL);
              CREATE TABLE bots (id TEXT PRIMARY KEY, deleted_at TEXT);
              INSERT INTO bots VALUES ('b1',NULL),('b7','2026-10-04T09:00:00.000Z');
@@ -442,7 +444,7 @@ mod tests {
                ('k6a','c6','completed','2026-10-04T10:58:00.000Z','2026-10-04T10:59:00.000Z','keep-warm:a'),
                ('t10','c6','completed','2026-10-04T12:00:00.000Z','2026-10-04T12:01:00.000Z',NULL),
                ('k6b','c6','completed','2026-10-04T12:58:00.000Z','2026-10-04T12:59:00.000Z','keep-warm:b');
-             INSERT INTO messages VALUES ('m1','c2','system','主力 cache 到點壓縮：cache 年齡已 115 分鐘','2026-10-04T11:55:00.000Z'),
+             INSERT INTO messages (id, conversation_id, role, content, created_at) VALUES ('m1','c2','system','主力 cache 到點壓縮：cache 年齡已 115 分鐘','2026-10-04T11:55:00.000Z'),
                                         ('m2','c1','assistant','主力熱壓：不是系統訊息','2026-10-04T11:59:00.000Z'),
                                         ('m3','c5','system','主力熱壓：cache 年齡已 111 分鐘','2026-10-04T11:45:00.000Z'),
                                         ('m4','c6','system','主力熱壓：cache 年齡已 111 分鐘','2026-10-04T11:45:00.000Z');",
@@ -476,7 +478,7 @@ mod tests {
              CREATE TABLE turns (id TEXT PRIMARY KEY, conversation_id TEXT NOT NULL, status TEXT NOT NULL,
                                  created_at TEXT NOT NULL, completed_at TEXT, client_request_id TEXT, delivery TEXT NOT NULL DEFAULT 'pending', cache_ttl_secs INTEGER NOT NULL DEFAULT 300);
              CREATE TABLE messages (id TEXT PRIMARY KEY, conversation_id TEXT NOT NULL, role TEXT NOT NULL,
-                                    content TEXT NOT NULL, created_at TEXT NOT NULL);
+                                    content TEXT NOT NULL, created_at TEXT NOT NULL, turn_id TEXT);
              CREATE TABLE keep_warm_skip (bot_id TEXT PRIMARY KEY, since TEXT NOT NULL);
              INSERT INTO conversations VALUES ('c','b');",
         )
@@ -502,6 +504,38 @@ mod tests {
         assert_eq!((last.status.as_str(), last.completed_at.as_deref()), ("failed", Some("2026-10-04T11:02:00.000Z")));
     }
 
+    #[tokio::test]
+    async fn a_compact_command_turn_without_a_note_stops_the_countdown() {
+        let pool = bare_pool().await;
+        sqlx::query(
+            "INSERT INTO turns (id, conversation_id, status, created_at, completed_at, client_request_id) VALUES
+               ('t0','c','completed','2026-10-04T10:00:00.000Z','2026-10-04T10:05:00.000Z',NULL),
+               ('t1','c','completed','2026-10-04T11:00:00.000Z','2026-10-04T11:00:30.000Z',NULL);
+             INSERT INTO messages (id, conversation_id, role, content, created_at, turn_id) VALUES
+               ('u1','c','user',' /compact ','2026-10-04T11:00:00.000Z','t1');",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        let last = last_turn_for_bot(&pool, "b").await.unwrap().unwrap();
+        assert_eq!(last.compacted_at.as_deref(), Some("2026-10-04T11:00:30.000Z"));
+        let mut run = serde_json::json!({"id": "r-agy-compact", "agent_status": "idle"});
+        annotate(&mut run, "agy", Some(&last));
+        assert_eq!(run["cache_compacted"], true, "agy 的 /compact 不留系統說明，回合本身就是壓縮的記號");
+
+        sqlx::query(
+            "INSERT INTO turns (id, conversation_id, status, created_at, completed_at, client_request_id) VALUES
+               ('t2','c','completed','2026-10-04T11:10:00.000Z','2026-10-04T11:12:00.000Z',NULL);
+             INSERT INTO messages (id, conversation_id, role, content, created_at, turn_id) VALUES
+               ('u2','c','user','/compactness 是什麼','2026-10-04T11:10:00.000Z','t2');",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        let last = last_turn_for_bot(&pool, "b").await.unwrap().unwrap();
+        assert_eq!(last.compacted_at, None, "不是 /compact 指令的回合不算壓縮");
+    }
+
     /// 手動 `/compact` 與熱壓：壓縮晚於最後一次活動 → 倒數停（`cache_compacted`）；壓縮後有新回合 → 恢復；codex 不帶。
     #[tokio::test]
     async fn compaction_stops_the_countdown_until_a_new_turn() {
@@ -510,7 +544,7 @@ mod tests {
             "INSERT INTO turns (id, conversation_id, status, created_at, completed_at, client_request_id) VALUES
                ('t0','c','completed','2026-10-04T10:00:00.000Z','2026-10-04T10:05:00.000Z',NULL),
                ('k','c','completed','2026-10-04T11:30:00.000Z','2026-10-04T11:31:00.000Z','keep-warm:a');
-             INSERT INTO messages VALUES ('m1','c','system','手動 /compact：200K tokens → 摘要 10K tokens','2026-10-04T11:00:00.000Z');",
+             INSERT INTO messages (id, conversation_id, role, content, created_at) VALUES ('m1','c','system','手動 /compact：200K tokens → 摘要 10K tokens','2026-10-04T11:00:00.000Z');",
         )
         .execute(&pool)
         .await
@@ -546,7 +580,7 @@ mod tests {
         sqlx::query(
             "INSERT INTO turns (id, conversation_id, status, created_at, completed_at, client_request_id) VALUES
                ('t0','c','completed','2026-10-04T10:00:00.000Z','2026-10-04T10:05:00.000Z',NULL);
-             INSERT INTO messages VALUES ('m1','c','system','主力熱壓：cache 年齡已 58 分鐘，自動送出 /compact（熱壓）','2026-10-04T11:00:00.000Z');",
+             INSERT INTO messages (id, conversation_id, role, content, created_at) VALUES ('m1','c','system','主力熱壓：cache 年齡已 58 分鐘，自動送出 /compact（熱壓）','2026-10-04T11:00:00.000Z');",
         )
         .execute(&pool)
         .await
@@ -565,7 +599,7 @@ mod tests {
         sqlx::query(
             "INSERT INTO turns (id, conversation_id, status, created_at, completed_at, client_request_id) VALUES
                ('t0','c','completed','2026-10-04T10:00:00.000Z','2026-10-04T10:05:00.000Z',NULL);
-             INSERT INTO messages VALUES ('m1','c','system','Claude 閒置壓縮：200K tokens → 摘要 10K tokens','2026-10-04T11:00:00.000Z');",
+             INSERT INTO messages (id, conversation_id, role, content, created_at) VALUES ('m1','c','system','Claude 閒置壓縮：200K tokens → 摘要 10K tokens','2026-10-04T11:00:00.000Z');",
         )
         .execute(&pool)
         .await
@@ -587,7 +621,7 @@ mod tests {
             sqlx::query(&format!(
                 "INSERT INTO turns (id, conversation_id, status, created_at, completed_at, client_request_id) VALUES
                    ('t1','c','completed','2026-10-04T11:00:00.000Z','2026-10-04T11:00:10.022Z',NULL);
-                 INSERT INTO messages VALUES ('m1','c','system','{note}','2026-10-04T11:00:10.000Z');"
+                 INSERT INTO messages (id, conversation_id, role, content, created_at) VALUES ('m1','c','system','{note}','2026-10-04T11:00:10.000Z');"
             ))
             .execute(&pool)
             .await
