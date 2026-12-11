@@ -5,16 +5,7 @@ import (
 	"testing"
 )
 
-const codexCompletionDraft = "這是隔離的測試，請只回覆測試字樣。\n第二行測試派工輸入框。\n第三行應完整保留 $AM_OUTBOX"
-
-const codexCompletionDraftScreen = `› 這是隔離的測試，請只回覆測試字樣。
-  第二行測試派工輸入框。
-  第三行應完整保留 $AM_OUTBOX
-
-  GPT-6.2-Sol default · /tmp/am-codex-popup
-`
-
-func TestCodexCompletionFootersAboveTheCurrentComposerAreDetected(t *testing.T) {
+func TestCodexCompletionOpenMatchesFootersAndDescribedPrefixCommands(t *testing.T) {
 	for _, popup := range []string{
 		"no matches\n\n  \x1b[2menter insert · esc close\x1b[0m\n\n",
 		"  Mentions\n  path\n  no matches\n\n  enter/tab insert · esc close · ↑/↓ select · ←/→ filter\n\n",
@@ -113,24 +104,28 @@ func TestComposerStillHoldsOurFoldedPaste(t *testing.T) {
 }
 
 func TestMayPressRetrySubmitNeedsAllFourConditions(t *testing.T) {
-	if !MayPressRetrySubmit("codex", codexCompletionDraftScreen, codexCompletionDraft, false, false) {
+	if !mayPress("codex", codexCompletionDraftScreen, codexCompletionDraft, false, false) {
 		t.Fatal("baseline: our draft still in the box, no evidence, not pressed again")
 	}
-	if MayPressRetrySubmit("codex", codexCompletionDraftScreen, codexCompletionDraft, false, true) {
+	if mayPress("codex", codexCompletionDraftScreen, codexCompletionDraft, false, true) {
 		t.Fatal("already pressed Enter again: never a second Enter")
 	}
-	if MayPressRetrySubmit("codex", codexCompletionDraftScreen, codexCompletionDraft, true, false) {
+	if mayPress("codex", codexCompletionDraftScreen, codexCompletionDraft, true, false) {
 		t.Fatal("positive evidence the prompt went: no Enter")
 	}
 	claudeBox := "────────\n❯ 清過的字\n────────\n"
-	if !MayPressRetrySubmit("claude", claudeBox+"  ? for shortcuts\n", "清過的字", false, false) {
+	if !mayPress("claude", claudeBox+"  ? for shortcuts\n", "清過的字", false, false) {
 		t.Fatal("claude baseline")
 	}
-	if MayPressRetrySubmit("claude", claudeBox+"  Removed 1 invisible character · review and press Enter to send\n", "清過的字", false, false) {
+	if mayPress("claude", claudeBox+"  Removed 1 invisible character · review and press Enter to send\n", "清過的字", false, false) {
 		t.Fatal("the invisible-character review notice is the user's call")
 	}
+	menu := "no matches\n\n  enter insert · esc close\n\n" + codexCompletionDraftScreen
+	if !mayPress("codex", menu, codexCompletionDraft, false, false) {
+		t.Fatal("the retry submit may look at a menu screen")
+	}
 	edited := strings.Replace(codexCompletionDraftScreen, "$AM_OUTBOX", "$OTHER", 1)
-	if MayPressRetrySubmit("codex", edited, codexCompletionDraft, false, false) {
+	if mayPress("codex", edited, codexCompletionDraft, false, false) {
 		t.Fatal("a box holding a different draft is not ours to send")
 	}
 }
