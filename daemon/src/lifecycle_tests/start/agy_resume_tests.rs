@@ -195,3 +195,27 @@ async fn an_agy_start_stages_the_full_persona_beside_the_bot_and_points_the_pane
     let pane_env = format!("{:?}", e.herdr.calls.lock().unwrap());
     assert!(pane_env.contains("AM_PERSONA_FILE") && pane_env.contains(&file.to_string_lossy().into_owned()), "pane env 指向那個檔");
 }
+
+#[tokio::test]
+async fn a_muse_start_carries_its_flags_and_points_the_pane_at_the_staged_persona() {
+    let e = env().await;
+    let bot = claude_bot(&e.app, &e.project_id, "muse-persona").await;
+    sqlx::query("UPDATE bots SET kind='muse', model='muse-spark-1.3', effort='high', auto_approve=1, persona='MUSE-PERSONA-TAG' WHERE id=?").bind(&bot.id).execute(e.app.db()).await.unwrap();
+
+    start_bot(&e.app, &bot.id).await.unwrap();
+
+    let args = last_args(&e);
+    assert_eq!(e.herdr.calls_to("agent.start").last().unwrap()["kind"], "muse");
+    for pair in [["--approval-mode", "never"], ["--contributor-mode", "off"], ["--model", "muse-spark-1.3"], ["--reasoning-effort", "high"]] {
+        assert!(args.windows(2).any(|w| w == pair), "{pair:?} in {args:?}");
+    }
+    assert!(args.contains(&"--trust-workspace".to_string()) && args.contains(&"--disable-sandbox".to_string()) && !args.contains(&"--yolo".to_string()), "{args:?}");
+    assert!(!args.iter().any(|a| a.contains("MUSE-PERSONA-TAG")), "{args:?}");
+    let file = e.app.data_dir.join("bots").join(&bot.id).join("persona.md");
+    let full = std::fs::read_to_string(&file).expect("the full persona is staged beside the bot");
+    assert!(full.contains("需要開子任務或平行工作時") && full.contains("MUSE-PERSONA-TAG"), "AG Man 規則與人設都在檔裡");
+    let env_of = |method: &str| e.herdr.calls_to(method).into_iter().find_map(|p| p.get("env").cloned());
+    let pane_env = env_of("tab.create").or_else(|| env_of("pane.split")).or_else(|| env_of("workspace.create")).expect("a pane was created with env");
+    assert_eq!(pane_env[MUSE_PERSONA_ENV], file.to_string_lossy().as_ref(), "{pane_env}");
+    assert_eq!(pane_env["MUSE_NO_AUTO_UPDATE"], "1", "{pane_env}");
+}

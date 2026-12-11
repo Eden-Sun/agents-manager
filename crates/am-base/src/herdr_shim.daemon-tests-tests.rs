@@ -382,10 +382,11 @@ esac"#, calls.display()));
     /// 下一個新增 pane 環境變數的人不改 shim 就會在這裡紅。
     #[test]
     fn every_env_key_the_daemon_injects_reaches_child_panes_or_is_deliberately_left_out() {
-        const LEFT_OUT: [(&str, &str); 4] = [
+        const LEFT_OUT: [(&str, &str); 5] = [
             ("CLAUDE_CODE_CHILD_SESSION", "空字串：daemon 用來洗掉它自己環境裡的 claude 標記；herdr server 開的子 pane 本來就沒有"),
             ("CLAUDECODE", "同上"),
             ("AGY_CLI_DISABLE_AUTO_UPDATE", "只給 agy bot 自己的 pane；agy 的 child agent 是第二階段（設計 #16），到時候要傳"),
+            ("MUSE_NO_AUTO_UPDATE", "只給 muse bot 自己的 pane；muse 的 child agent 還沒有 shim 支援"),
             ("AM_IDENTITIES", "只給母 pane 的 shim 查 `agent start --identity <名>`；子 agent 不能再開子 agent，不往下傳（issue #1775）"),
         ];
         let listed: Vec<&str> = super::SHIM_SH

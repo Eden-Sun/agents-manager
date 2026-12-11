@@ -842,7 +842,8 @@ pub fn permission_args(kind: &str, auto_approve: bool) -> Vec<String> {
         ("codex", true) => vec!["--yolo".into()],
         ("grok", true) => vec!["--always-approve".into()],
         ("agy", true) => vec!["--dangerously-skip-permissions".into()],
-        ("muse", true) => vec!["--yolo".into()],
+        ("muse", true) => ["--trust-workspace", "--disable-sandbox", "--approval-mode", "never", "--contributor-mode", "off"].map(String::from).to_vec(),
+        ("muse", false) => ["--disable-sandbox", "--contributor-mode", "off"].map(String::from).to_vec(),
         ("codex", false) => vec!["-c".into(), "sandbox_mode=\"workspace-write\"".into()],
         _ => Vec::new(),
     }
@@ -1238,6 +1239,9 @@ pub async fn pane_env_for_fence(
     env.insert("CLAUDECODE".into(), json!(""));
     if bot.kind == "agy" {
         env.insert("AGY_CLI_DISABLE_AUTO_UPDATE".into(), json!("true"));
+    }
+    if bot.kind == "muse" {
+        env.insert("MUSE_NO_AUTO_UPDATE".into(), json!("1"));
     }
     if bot.kind == "claude" {
         for (k, v) in CLAUDE_RETRY_WATCHDOG_ENV {
@@ -1700,7 +1704,7 @@ pub fn model_args(bot: &db::Bot) -> Vec<String> {
     if let Some(m) = bot.model.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
         let m = crate::models::canonical_model(&bot.kind, m);
         match bot.kind.as_str() {
-            "claude" => out.extend(["--model".to_string(), m.to_string()]),
+            "claude" | "muse" => out.extend(["--model".to_string(), m.to_string()]),
             "codex" | "grok" => out.extend(["-m".to_string(), m.to_string()]),
             "agy" => out.extend(["--model".to_string(), crate::models::agy_model_with_effort(m, bot.effort.as_deref())]),
             _ => {}
@@ -1709,7 +1713,7 @@ pub fn model_args(bot: &db::Bot) -> Vec<String> {
     if let Some(e) = bot.effort.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
         match bot.kind.as_str() {
             "claude" => out.extend(["--effort".to_string(), e.to_lowercase()]),
-            "grok" => out.extend(["--reasoning-effort".to_string(), e.to_lowercase()]),
+            "grok" | "muse" => out.extend(["--reasoning-effort".to_string(), e.to_lowercase()]),
             "codex" => out.extend(["-c".to_string(), format!("model_reasoning_effort=\"{}\"", e.to_lowercase())]),
             _ => {}
         }
@@ -1928,9 +1932,10 @@ mod model_args_tests {
     fn agy_takes_its_permission_flag_and_a_model_slug_but_no_effort_or_fast() {
         assert_eq!(super::permission_args("agy", true), vec!["--dangerously-skip-permissions"]);
         assert!(super::permission_args("agy", false).is_empty(), "沒開 auto_approve 就不帶，agy 自己的 toolPermission 照預設");
-        assert_eq!(super::permission_args("muse", true), vec!["--yolo"]);
-        assert!(super::permission_args("muse", false).is_empty());
-        assert!(model_args(&bot("muse", Some("m"), None, true)).is_empty(), "muse 的模型旗標等探勘結果");
+        assert_eq!(super::permission_args("muse", true), vec!["--trust-workspace", "--disable-sandbox", "--approval-mode", "never", "--contributor-mode", "off"]);
+        assert_eq!(super::permission_args("muse", false), vec!["--disable-sandbox", "--contributor-mode", "off"]);
+        assert_eq!(model_args(&bot("muse", Some("muse-spark-1.3"), Some("XHigh"), true)), vec!["--model", "muse-spark-1.3", "--reasoning-effort", "xhigh"]);
+        assert!(super::persona_args(&bot("muse", None, None, false), "x", None, None).is_empty(), "muse 的 persona 走 pane env 指到的檔");
         assert_eq!(model_args(&bot("agy", Some("gemini-3.8-flash-high"), None, true)), vec!["--model", "gemini-3.8-flash-high"]);
         assert_eq!(model_args(&bot("agy", Some("claude-opus-5-5-high"), None, true)), vec!["--model", "claude-opus-5-5-high"]);
         assert_eq!(model_args(&bot("agy", Some("claude-opus-5-5"), Some("high"), true)), vec!["--model", "claude-opus-5-5-high"], "摺疊後模型與強度分開存，啟動組回");

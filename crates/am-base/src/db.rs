@@ -41,7 +41,7 @@ CREATE TABLE IF NOT EXISTS projects (
 CREATE UNIQUE INDEX IF NOT EXISTS projects_host_path_live ON projects(host, path) WHERE deleted_at IS NULL;
 CREATE TABLE IF NOT EXISTS bots (
   id TEXT PRIMARY KEY, project_id TEXT NOT NULL REFERENCES projects(id),
-  name TEXT NOT NULL, kind TEXT NOT NULL CHECK (kind IN ('claude','codex','grok','agy','claude-api','openai-api')),
+  name TEXT NOT NULL, kind TEXT NOT NULL CHECK (kind IN ('claude','codex','grok','agy','muse','claude-api','openai-api')),
   model TEXT,
   effort TEXT,
   fast INTEGER NOT NULL DEFAULT 0,
@@ -787,6 +787,7 @@ pub const SCHEMA_HISTORY: &[(i64, &str)] = &[
     (122, "36796fca992a8709"),
     // agy 插隊送出（issue #2341，2026-12-07）：`runs.agy_send_now`，啟動時帶了 send-immediately 的 run 記 1。
     (123, "f99c843d890fa4fa"),
+    (124, "9521558589b200d2"),
 ];
 pub const SCHEMA_VERSION: i64 = SCHEMA_HISTORY[SCHEMA_HISTORY.len() - 1].0;
 
@@ -1244,7 +1245,8 @@ async fn widen_bots_kind_check(conn: &mut sqlx::SqliteConnection) -> Result<()> 
     const OLD: &str = "CHECK (kind IN ('claude','codex','grok'))";
     const FOUR: &str = "CHECK (kind IN ('claude','codex','grok','agy'))";
     const FIVE: &str = "CHECK (kind IN ('claude','codex','grok','agy','claude-api'))";
-    const NEW: &str = "CHECK (kind IN ('claude','codex','grok','agy','claude-api','openai-api'))";
+    const SIX: &str = "CHECK (kind IN ('claude','codex','grok','agy','claude-api','openai-api'))";
+    const NEW: &str = "CHECK (kind IN ('claude','codex','grok','agy','muse','claude-api','openai-api'))";
     let sql: Option<String> = sqlx::query_scalar("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'bots'").fetch_optional(&mut *conn).await?;
     let Some(sql) = sql else { return Ok(()) };
     if sql.contains(NEW) {
@@ -1253,7 +1255,9 @@ async fn widen_bots_kind_check(conn: &mut sqlx::SqliteConnection) -> Result<()> 
     if !sql.contains("CHECK (kind IN") && !sql.contains("CHECK(kind IN") {
         return Ok(());
     }
-    let previous = if sql.contains(FIVE) {
+    let previous = if sql.contains(SIX) {
+        SIX
+    } else if sql.contains(FIVE) {
         FIVE
     } else if sql.contains(FOUR) {
         FOUR

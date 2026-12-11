@@ -1027,6 +1027,9 @@ fn cannot_resume(bot_id: &str, why: &str) -> LcError {
 }
 
 /// 分出新 session 的參數。claude、grok 是 `--resume <id> --fork-session`；codex 的 `fork` 跟 `resume`
+/// muse 1.4.28 沒有系統提示旗標；這個環境變數指到的檔會接在系統提示後面（exec 與 TUI 實測，#2561）。
+pub const MUSE_PERSONA_ENV: &str = "TBH_EVAL_APPEND_SYSTEM_PROMPT_FILE";
+
 /// 一樣是子命令，要排最前面（三家 CLI 的 help 2026-09-14 實測）。
 pub fn fork_args_by_kind(kind: &str, session_id: &str) -> Result<Vec<String>, &'static str> {
     if session_id.trim().is_empty() {
@@ -1499,6 +1502,7 @@ async fn stage_persona(
             super::agent_md::install_agy_persona(app, bot, project, shim_dir, &full).await;
             StagedPersona::NotNeeded
         }
+        "muse" => staged(super::agent_md::install_persona(app, bot, project, shim_dir, &full_persona()).await),
         _ => StagedPersona::NotNeeded,
     }
 }
@@ -1750,6 +1754,11 @@ async fn start_environment_body(app: &impl StartContext, bot: &db::Bot, project:
     if bot.kind == "agy" && restricted.is_none() {
         if let (Some(path), Some(map)) = (super::agent_md::persona_path(shim_dir.as_deref()), env.as_object_mut()) {
             map.insert("AM_PERSONA_FILE".into(), serde_json::json!(path));
+        }
+    }
+    if bot.kind == "muse" && restricted.is_none() {
+        if let (Some(path), Some(map)) = (super::agent_md::persona_path(shim_dir.as_deref()), env.as_object_mut()) {
+            map.insert(MUSE_PERSONA_ENV.into(), serde_json::json!(path));
         }
     }
     if agent_md.cli_docs_disabled() {

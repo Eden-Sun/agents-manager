@@ -4607,9 +4607,10 @@ statusLine 只在狀態改變時送，值是 0／false 的欄位會省略。
 
 第一階段只有 kind 管線：`muse` 在 `config::KINDS` 裡，可建立／`agm hire --kind muse`，啟動走 herdr `agent.start` 的 `kind: "muse"`。
 
-- **啟動參數**：`auto_approve` 開著帶 `--yolo`（關審核與 sandbox、信任工作目錄），關著不帶任何權限旗標；有 session id 時 `resume <id>`（子命令，排最前面）。模型、強度、persona 尚未帶旗標，muse 用自己的預設。
+- **啟動參數**：一律帶 `--disable-sandbox --contributor-mode off`（這台的 bubblewrap sandbox 起不來；contributor mode 預設開）；`auto_approve` 開著再加 `--trust-workspace --approval-mode never`。不用 `--yolo`（它另外開 async questions）。有設定就帶 `--model <id>`、`--reasoning-effort <e>`（`minimal`～`max`）。有 session id 時 `resume <id>`（子命令，排最前面）。pane env 帶 `MUSE_NO_AUTO_UPDATE=1`。
+- **persona 與 AG Man 規則**：muse 1.4.28 沒有系統提示旗標。完整 persona 寫進 bot 目錄的 `persona.md`（同 claude），pane env 的 `TBH_EVAL_APPEND_SYSTEM_PROMPT_FILE` 指向它，muse 把內容接在系統提示後面（exec 與 TUI 實測）。寫不進去就拒絕啟動。這是 muse 的內部變數，升版後要重驗。
 - **安裝與登入探測**：`PROBE_SH` 找 `muse` 的絕對路徑與 `--version`；`~/.config/muse/auth.json` 非空＝已登入。安裝指令 `curl -fsSL https://dev.meta.ai/install.sh | bash`。
-- **尚未支援**：hook（回合狀態只靠 herdr 的 agent 狀態與終端快照）、models API、額度、上游更新、fork、多帳號身份、子 agent 的 shim 補旗標。這些等 `reports/muse-cli-probe.md` 的實測結果再補，補上後改寫本節。
+- **尚未支援**：hook（回合狀態只靠 herdr 的 agent 狀態與終端快照）、models API、額度、上游更新、fork、多帳號身份、子 agent 的 shim 補旗標。補上後改寫本節。
 
 ## 13. 專案設定
 
