@@ -1,0 +1,20 @@
+rust_file	rust_test	go_test	note
+daemon/src/api/bot_config_tests.rs	get_terminal_reads_ansi_only_when_asked_and_refuses_it_for_detection	TestGetTerminalReadsThePaneLikeRust	三種 source 的 ansi 讀取標 format、文字版不帶 format、預設不向 herdr 要 ansi（PaneRead／PaneReadANSI 分流）
+daemon/src/api/bot_config_tests.rs	get_terminal_reads_ansi_only_when_asked_and_refuses_it_for_detection（拒絕部分）	TestGetTerminalRefusesBadParametersBeforeReachingHerdr	format=ansi＋source=detection 與 format=html 回 400，訊息逐字
+daemon/src/api/per_principal_auth_tests.rs	bot_path_resources_are_scoped_to_the_authenticated_bot（GET /api/bots/{bot}/terminal）	TestGetTerminalIsScopedToTheCallingBot	範圍判定在 auth.Middleware（policy_table）；此處驗 handler 掛在同一條路由上
+daemon/src/api/per_principal_auth_tests.rs	registered_agm_roles_are_still_denied_on_browser_state_routes（suggestion/accept）	TestAcceptSuggestionIsTheUsersOwnAndOddBodiesGoToRust	AGM 與一般 bot 都 403，不碰 pane
+daemon/src/api/per_principal_auth_tests.rs	ui_only_routes_have_one_strict_central_bot_policy（suggestion/accept）	TestAcceptSuggestionIsTheUsersOwnAndOddBodiesGoToRust	central policy 在 internal/auth/policy_table.go（policyUserOnly）
+crates/am-base/src/primary_keep_warm.daemon-tests-tests.rs	skip_route_only_accepts_a_primary_claude	TestKeepWarmSkipAnswersTheSkipLikeRust	route 層：回應 {"keep_warm_skip":bool}、not_primary 400、bot 404 原樣轉出；判定本身在 keepwarm.TestSkipRouteOnlyAcceptsAPrimaryClaude（internal/keepwarm/service_test.go）
+daemon/src/lifecycle_tests/slash.rs	compact_with_a_stale_expected_run_types_nothing	TestCompactSendsWithoutAnExpectedRunLikeRust	route 一律傳 None（Go nil）；stale run 行為在 prompt.TestCompactWithAStaleExpectedRunTypesNothing
+daemon/src/lifecycle_tests/slash.rs	synthetic_codex_compact_records_the_sent_command_before_fallback／claude_api_compact_verifies_idle_and_active_run／agy_compact_refuses_non_empty_composer_and_sends_when_empty	-	lifecycle 行為已在 internal/lifecycle/prompt/slash_test.go；route 層不重驗
+crates/am-lifecycle/src/lifecycle/suggestion_list_tests.rs	（全部）	-	收下建議的判讀在 internal/lifecycle/prompt/suggestion_test.go、suggestionlist_test.go；route 層只驗參數與權限
+-	-	TestKeepWarmSkipLeavesBodiesRustWouldRejectToRust	go_only：缺 skip、型別不符、null、非物件、截斷、無 Content-Type 一律轉 Rust（axum Json 拒絕文字由 Rust 產生）
+-	-	TestCompactAndKeepWarmAreForTheUserAndAGMOnly	go_only：user_or_agm（policy_table）對 compact 與 keep-warm/skip
+-	-	TestAcceptSuggestionPassesTheSentenceRunAndRequestID	go_only：client_request_id 去空白、缺／空白／null 時換新 ULID、expect_run_id null 為 None
+-	-	TestAcceptSuggestionRefusesABadRequestIDBeforeTouchingThePane	go_only：request_id::validate 的 400 訊息逐字、200 字上限；驗證先於依賴檢查（未接線也回 400）
+-	-	TestTheSlashRoutesAnswerNotWiredUntilAssembled	go_only：四條路由未接依賴回 503 not_wired（Retry-After 10）
+-	-	TestGetTerminalClampsLinesAndKeepsTheLastRepeatedParameter	go_only：lines 照 u32::from_str（單一前導 +、溢位或負數回預設 200）再 clamp(1,2000)；重複參數取最後一個（HashMap 反序列化）
+-	-	TestGetTerminalErrorsFollowRustsOrder	go_only：run 404 → pane 404 → 參數 400 → 無 herdr session 502 → 讀取錯誤 502；空字串 pane_id 照 Rust 視為有 pane
+-	-	TestGetTerminalLeavesTheSizeNullWhenHerdrCannotSay	go_only：pane_size 查不到或錯誤時 columns／rows 為 null
+-	-	TestGetTerminalSendsAnUnparsableQueryToRust	go_only：url.ParseQuery 失敗（壞 % 跳脫、分號）轉 Rust，不自行猜 form_urlencoded 的寬鬆解析
+-	-	TestS11HandlersMatchRustsSource	go_only：api.rs 四個 handler 的關鍵行逐字守門
