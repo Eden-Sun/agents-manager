@@ -75,7 +75,7 @@ gr bash scripts/go-remote.sh --no-sync sh -c 'ls ../marker'
 [ "$rc" = 0 ] || bad "--no-sync 要沿用上次同步的目錄，rc=$rc $(cat "$tmp/err")"
 gr bash scripts/go-remote.sh sh -c 'test ! -e ../marker'
 [ "$rc" = 0 ] || bad "同步前要先清掉舊目錄"
-[ "$(ls -d "$tmp"/remote/agm-ci/t_x-* | wc -l)" = 1 ] || bad "同一棵工作樹要固定一個目錄"
+[ "$(ls -d "$tmp"/remote/agm-ci/t_x-* | wc -l | tr -d " ")" = 1 ] || bad "同一棵工作樹要固定一個目錄"
 
 gr env FAKE_SSH_FAIL=1 bash scripts/go-remote.sh go version
 [ "$rc" = 75 ] || bad "連不上要 exit 75，got $rc"
