@@ -124,3 +124,17 @@ func TestARefreshThatCannotReadKeepsTheOldCount(t *testing.T) {
 		t.Fatalf("讀不到就回 false、不改舊帳：%v %d", ok, got)
 	}
 }
+
+func TestReconcileTakesTheRunIDAndTheStatusEventTheBotID(t *testing.T) {
+	d, emitted, svc := fixture()
+	*svc = 1
+	var reconciled []string
+	d.Reconcile = func(runID string, n uint32) uint32 { reconciled = append(reconciled, runID); return n }
+	d.Observe(context.Background(), db.Run{ID: "run-A", BotID: "bot-B"}, "claude", twoShells, "p")
+	if len(reconciled) != 1 || reconciled[0] != "run-A" || len(*emitted) != 1 || (*emitted)[0] != "bot-B" {
+		t.Fatalf("以 run 對帳、以 bot 推狀態：%v %v", reconciled, *emitted)
+	}
+	if got, _ := d.Counts.Known("run-A"); got != 1 {
+		t.Fatalf("兩個背景工作扣一個服務記 1：%d", got)
+	}
+}
