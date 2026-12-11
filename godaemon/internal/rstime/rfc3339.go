@@ -139,3 +139,34 @@ func parseOffset(s string) (time.Duration, bool) {
 	}
 	return sign * (time.Duration(hours)*time.Hour + time.Duration(minutes)*time.Minute), true
 }
+
+func (t Time) naive() (day, sod, frac int64) {
+	whole, nanos := t.Split()
+	day = whole / 86400
+	if whole%86400 < 0 {
+		day--
+	}
+	return day, whole - day*86400, int64(nanos)
+}
+
+func (t Time) SecsSince(earlier Time) int64 {
+	ad, as, af := t.naive()
+	bd, bs, bf := earlier.naive()
+	secs := as - bs
+	switch {
+	case as > bs && bf >= 1e9:
+		secs++
+	case as < bs && af >= 1e9:
+		secs--
+	}
+	frac := af - bf
+	carry := frac / 1e9
+	if frac%1e9 < 0 {
+		carry--
+	}
+	total, nanos := (ad-bd)*86400+secs+carry, frac-carry*1e9
+	if total < 0 && nanos > 0 {
+		total++
+	}
+	return total
+}

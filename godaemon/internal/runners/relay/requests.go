@@ -108,18 +108,11 @@ func relayAllowedParamsSQL() string {
 }
 
 func secsSince(ts string, now time.Time) (int64, bool) {
-	t, ok := parseTS(ts)
+	t, ok := rstime.ParseRFC3339(ts)
 	if !ok {
 		return 0, false
 	}
-	d, ns := now.Unix()-t.Unix(), now.Nanosecond()-t.Nanosecond()
-	switch {
-	case d > 0 && ns < 0:
-		d--
-	case d < 0 && ns > 0:
-		d++
-	}
-	return d, true
+	return rstime.Time{Instant: now}.SecsSince(t), true
 }
 
 type sender struct {

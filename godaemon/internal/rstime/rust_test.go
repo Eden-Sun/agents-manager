@@ -56,6 +56,17 @@ func TestMatchesTheRustFixture(t *testing.T) {
 			if ok == null || (ok && (got.Instant.UnixMilli() != want.MS || got.ISOMillis() != want.ISO || sec != want.Sec || nanos != want.Nanos)) {
 				t.Errorf("%q: %v %d.%d %s, want %s", c.In, ok, sec, nanos, got.ISOMillis(), c.Want)
 			}
+		case "since":
+			var want int64
+			if err := json.Unmarshal(c.Want, &want); err != nil {
+				t.Fatal(err)
+			}
+			ts, now, _ := strings.Cut(c.In, "|")
+			a, aok := ParseRFC3339(ts)
+			b, bok := ParseRFC3339(now)
+			if got := b.SecsSince(a); !aok || !bok || got != want {
+				t.Errorf("%q: %d, want %d", c.In, got, want)
+			}
 		case "tz":
 			var want int
 			if err := json.Unmarshal(c.Want, &want); err != nil {
@@ -83,7 +94,7 @@ func TestMatchesTheRustFixture(t *testing.T) {
 			t.Fatal(c.Group)
 		}
 	}
-	if seen["rfc3339"] < 45 || seen["add"] < 50 || seen["version"] < 20 || seen["relaxed"] < 55 || seen["tz"] < 40 {
+	if seen["rfc3339"] < 45 || seen["add"] < 50 || seen["version"] < 20 || seen["relaxed"] < 55 || seen["tz"] < 40 || seen["since"] < 15 {
 		t.Fatal(seen)
 	}
 }
