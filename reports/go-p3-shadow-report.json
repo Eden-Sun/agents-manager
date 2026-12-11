@@ -1,25 +1,25 @@
 {
-  "generated_at": "2026-12-11T02:38:12Z",
+  "generated_at": "2026-12-11T03:31:21Z",
   "mode": "integration",
-  "ref": "f9fa671d1",
-  "base_sha": "f9fa671d1",
-  "main": "89f140b6e",
+  "ref": "origin/main",
+  "base_sha": "0afca584bc6344db29e6a516fad60dd3a14e098b",
+  "main": "0afca584bc6344db29e6a516fad60dd3a14e098b",
   "merges": [
     {
       "branch": "origin/go/2526",
-      "sha": "c8506de73",
+      "sha": "c8506de7345bb9cf22cab4f10d47ab9c9f6ef01a",
       "status": "merged",
       "conflicts": []
     },
     {
       "branch": "origin/go/2505",
-      "sha": "c62ac5b07",
+      "sha": "d06c93bf722fda4cadaf7035518cc57b011de37a",
       "status": "merged",
       "conflicts": []
     },
     {
       "branch": "origin/go/2528",
-      "sha": "b07f46283",
+      "sha": "b07f46283c4173bae4aa0b52873ea7c3561977b3",
       "status": "conflict",
       "conflicts": [
         "docs/GO-DAEMON.md",
@@ -30,6 +30,7 @@
         "godaemon/cmd/agents-managerd-go/wire_test.go",
         "godaemon/contract/p3_matrix_linux_test.go",
         "godaemon/contract/p3_matrix_test.go",
+        "godaemon/contract/p3_routes_test.go",
         "godaemon/contract/run-p2-contract.sh",
         "reports/go-p3-2505-test-mapping.tsv"
       ]
@@ -4227,7 +4228,22 @@
     "go_test_exit": 0,
     "run_error": null
   },
-  "soak_problems": [],
+  "program_tree": "849f2c803a69c6fef3221eeeceb6cfc87d5299b24304d1417e0bf574fc391e4d",
+  "soak_problems": [
+    "origin/go/2526 版本不同（壓測 c8506de73、報告 c8506de7345b）",
+    "合流佇列分支 origin/go/2526 沒以同一 SHA 進壓測樹",
+    "壓測 JSON 沒有受測程式樹指紋",
+    "壓測基底 SHA 不是完整 40 碼：f9fa671d1",
+    "壓測整合樹有分支沒合進或 SHA 不完整"
+  ],
+  "soak_version_problems": [
+    "origin/go/2526 版本不同（壓測 c8506de73、報告 c8506de7345b）",
+    "合流佇列分支 origin/go/2526 沒以同一 SHA 進壓測樹",
+    "壓測 JSON 沒有受測程式樹指紋",
+    "壓測基底 SHA 不是完整 40 碼：f9fa671d1",
+    "壓測整合樹有分支沒合進或 SHA 不完整"
+  ],
+  "stale_note": null,
   "go_test_exit": 0,
   "first_build_errors": [],
   "build_errors": [],
@@ -5053,7 +5069,7 @@
     "build_ok": true,
     "build_error": null,
     "start_ok": true,
-    "start_seconds": 0.003987262,
+    "start_seconds": 0.000104943,
     "loops": [],
     "known_loops": 55,
     "known_loops_by_owner": [
@@ -5160,8 +5176,8 @@
     },
     {
       "item": "3 1 小時隔離壓測：無 goroutine 洩漏、無死鎖、記憶體穩定",
-      "status": "通過",
-      "detail": "壓測 60 分、請求 1294343、基底 f9fa671d1、各項門檻都過且版本與報告樹一致"
+      "status": "未達",
+      "detail": "壓測 60 分、請求 1294343、基底 f9fa671d1；不計分：origin/go/2526 版本不同（壓測 c8506de73、報告 c8506de7345b）；合流佇列分支 origin/go/2526 沒以同一 SHA 進壓測樹；壓測 JSON 沒有受測程式樹指紋；壓測基底 SHA 不是完整 40 碼：f9fa671d1；壓測整合樹有分支沒合進或 SHA 不完整"
     }
   ],
   "readiness": [
@@ -5207,8 +5223,8 @@
     },
     {
       "item": "零核心表寫入（1 小時壓測）",
-      "status": "通過",
-      "detail": "shadow_source 79 表、變動 0；live 79 表、變動 0"
+      "status": "未量測",
+      "detail": "壓測版本與報告樹不符，不採信：origin/go/2526 版本不同（壓測 c8506de73、報告 c8506de7345b）；合流佇列分支 origin/go/2526 沒以同一 SHA 進壓測樹；壓測 JSON 沒有受測程式樹指紋；壓測基底 SHA 不是完整 40 碼：f9fa671d1；壓測整合樹有分支沒合進或 SHA 不完整"
     }
   ],
   "missing_branches": [
@@ -5229,8 +5245,8 @@
     },
     {
       "risk": "壓測結果未綁定受測版本或未過",
-      "status": "已解",
-      "evidence": "壓測 60 分、請求 1294343、基底 f9fa671d1、各項門檻都過且版本與報告樹一致",
+      "status": "未解",
+      "evidence": "壓測 60 分、請求 1294343、基底 f9fa671d1；不計分：origin/go/2526 版本不同（壓測 c8506de73、報告 c8506de7345b）；合流佇列分支 origin/go/2526 沒以同一 SHA 進壓測樹；壓測 JSON 沒有受測程式樹指紋；壓測基底 SHA 不是完整 40 碼：f9fa671d1；壓測整合樹有分支沒合進或 SHA 不完整",
       "owner": "#2546"
     },
     {
@@ -5247,8 +5263,8 @@
     },
     {
       "risk": "shadow 期間寫入核心表",
-      "status": "已解",
-      "evidence": "shadow_source 79 表、變動 0；live 79 表、變動 0；shadow_source 79 表、變動 0；live 79 表、變動 0",
+      "status": "未量測",
+      "evidence": "shadow_source 79 表、變動 0；live 79 表、變動 0；壓測版本與報告樹不符，不採信：origin/go/2526 版本不同（壓測 c8506de73、報告 c8506de7345b）；合流佇列分支 origin/go/2526 沒以同一 SHA 進壓測樹；壓測 JSON 沒有受測程式樹指紋；壓測基底 SHA 不是完整 40 碼：f9fa671d1；壓測整合樹有分支沒合進或 SHA 不完整",
       "owner": "#2517"
     },
     {
@@ -5278,9 +5294,9 @@
     "supervisor_scenarios": "6/6",
     "loops": "0/55",
     "recover_steps": 0,
-    "soak": "通過（60 分）",
-    "gate2": "1/5",
-    "p4_risks_open": 5,
+    "soak": "不計分（60 分）",
+    "gate2": "0/5",
+    "p4_risks_open": 7,
     "merge_conflicts": 1,
     "build_break_excluded": 0
   }

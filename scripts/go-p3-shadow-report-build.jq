@@ -6,8 +6,15 @@ def sanitize:
   else . end;
 def status_of($tests; $re): ([$tests[] | select(.test | test($re))] | .[0].status) // "not_run";
 def owner_of: ((capture("^(?<o>[^（(：]+)") | .o)? // .) | sub("\\s+$"; "");
-def merged_set($fixture): [.[]? | select((.status // "") | startswith("merged")) | select(.branch != $fixture) | "\(.branch)@\(.sha)"] | sort;
-def same_sha($a; $b): ($a // "") != "" and ($b // "") != "" and (($a | startswith($b)) or ($b | startswith($a)));
+def full_sha: type == "string" and test("^[0-9a-f]{40}$");
+def core_evidence:
+  if . == null or (type != "array") or length == 0 then ["缺逐表證據（core_tables）"]
+  else
+    ([(["shadow_source", "live"] - map(.db))[] | "逐表證據缺 \(.)"])
+    + [.[] | select((.error // "") != "") | "逐表比對錯誤：\(.db)"]
+    + [.[] | select((.tables // 0) <= 0) | "逐表證據沒有表：\(.db)"]
+    + [.[] | select((.changed // [] | length) > 0) | "核心表內容有變動：\(.db) \(.changed | map(.table) | join("、"))"]
+  end;
 def tables_verdict:
   if . == null or length == 0 then "未量測"
   elif any(.[]; (.error // "") != "") then "未量測"
@@ -32,15 +39,22 @@ def tables_verdict:
 | (status_of($matrix_tests; "^TestP3WebSocketMatrixAgreesWithRust$")) as $ws
 | (status_of($matrix_tests; "^TestP3SSEMatrixAgreesWithRust$")) as $sse
 | (status_of($matrix_tests; "^TestP3SharePortalSSEIsStillPending$")) as $sse_pending
-| ([$queue[]? | select(.status == "next") | .branch]) as $queue_next
-| ($merges | map(select(.branch as $b | $queue_next | index($b))) | merged_set("")) as $report_queue_set
-| (if $soak == null then null else
-    ($soak.fixture_ref // "") as $fx
-    | (($soak.merges // []) | merged_set($fx)) as $soak_set
-    | ([
-        (if ($soak.base_sha // "") == "" then "壓測 JSON 沒有基底 SHA，無法核對受測版本" elif same_sha($soak.base_sha; $base_sha) | not then "壓測基底 \($soak.base_sha) ≠ 報告基底 \($base_sha)" else empty end),
-        (if ($soak.base_sha // "") != "" and $soak_set != $report_queue_set then "疊加分支不同：壓測 \($soak_set | join("、") | if . == "" then "無" else . end)；報告 \($report_queue_set | join("、") | if . == "" then "無" else . end)" else empty end),
-        (if ($soak.merges // []) | any(.[]; (.sha // "") == "" or ((.status // "") | startswith("merged") | not)) then "壓測整合樹有分支沒合進或沒有 SHA" else empty end),
+| ($base_sha | full_sha) as $base_full
+| (if $soak == null then [] else [
+    (if ($soak.base_sha // "") == "" then "壓測 JSON 沒有基底 SHA，無法核對受測版本"
+     elif ($soak.base_sha | full_sha | not) then "壓測基底 SHA 不是完整 40 碼：\($soak.base_sha)"
+     elif ($base_full | not) then "報告基底 SHA 不是完整 40 碼：\($base_sha)"
+     elif $soak.base_sha != $base_sha then "壓測基底 \($soak.base_sha[0:12]) ≠ 報告基底 \($base_sha[0:12])" else empty end),
+    (if ($soak.program_tree // "") == "" then "壓測 JSON 沒有受測程式樹指紋" elif $program_tree == "" then "報告樹沒有程式樹指紋"
+     elif $soak.program_tree != $program_tree then "受測程式樹不同（壓測 \($soak.program_tree[0:12])、報告 \($program_tree[0:12])）：兩邊疊加的分支帶不同的執行期程式" else empty end),
+    (([$queue[]? | select(.status == "next") | .branch]) as $next
+      | $merges[] | select(.branch as $b | $next | index($b)) | select((.status // "") | startswith("merged")) | . as $r
+      | select([($soak.merges // [])[] | select(.branch == $r.branch and .sha == $r.sha)] | length == 0) | "合流佇列分支 \(.branch) 沒以同一 SHA 進壓測樹"),
+    ([($soak.merges // [])[] as $m | $merges[] | select(.branch == $m.branch and .sha != $m.sha) | "\(.branch) 版本不同（壓測 \(($m.sha // "?")[0:12])、報告 \((.sha // "?")[0:12])）"] | .[]),
+    (if $merges | any(.[]; (.status // "") | startswith("merged")) and any(.[]; ((.status // "") | startswith("merged")) and ((.sha // "") | full_sha | not)) then "報告整合樹有分支 SHA 不完整" else empty end),
+    (if ($soak.merges // []) | any(.[]; ((.sha // "") | full_sha | not) or ((.status // "") | startswith("merged") | not)) then "壓測整合樹有分支沒合進或 SHA 不完整" else empty end)
+  ] | unique end) as $soak_version_problems
+| (if $soak == null then null else ($soak_version_problems + [
         (if $soak.go_test_exit == null then "沒有 go test 結束碼" elif $soak.go_test_exit != 0 then "go test 結束碼 \($soak.go_test_exit)" else empty end),
         (if ($soak.duration_seconds // 0) < 3600 then "未滿 1 小時" else empty end),
         (if ($soak.checks // []) | length == 0 then "沒有檢查結果" else empty end),
@@ -48,9 +62,11 @@ def tables_verdict:
         (($soak.checks // []) | map(select(.pass | not) | "未過：" + .name) | .[]),
         (if $soak.pass != true then "壓測自評未過" else empty end),
         (if ($soak.requests // 0) <= 0 then "沒有負載" else empty end),
-        (if (($soak.fixtures // []) | length) == 0 or ($soak.replay_cycles // 0) <= 0 then "沒有錄製重放" else empty end),
+        (if (($soak.fixtures // []) | length) == 0 or ($soak.replay_cycles // 0) <= 0 or ($soak.replay_requests_per_cycle // 0) <= 0 then "沒有錄製重放（錄製、輪數與每輪請求數都須 > 0）" else empty end),
+        ($soak.core_tables | core_evidence | .[]),
         (if ($soak.run_error // "") != "" then "daemon 結束錯誤" else empty end)
       ] | unique) end) as $soak_problems
+| (if $soak != null and ($soak_problems | length) == 0 and $base_sha != $main_sha then "通過僅適用基底 \($base_sha[0:12])，最新 main \($main_sha[0:12]) 未量測" else null end) as $stale_note
 | ($sup_tests | map(select(.status == "pass")) | length) as $sup_pass
 | ((($ledger // {}).rows // null)) as $ledger_rows
 | (if $ledger_rows == null then null else ($ledger_rows | map(select(.open))) end) as $ledger_open
@@ -63,7 +79,10 @@ def tables_verdict:
     merges: $merges,
     queue: $queue,
     soak: (if $soak == null then null else ($soak | .error_samples = ((.error_samples // []) | map(sanitize)) | .run_error = ((.run_error // null) | sanitize)) end),
+    program_tree: $program_tree,
     soak_problems: $soak_problems,
+    soak_version_problems: $soak_version_problems,
+    stale_note: $stale_note,
     go_test_exit: $go_rc,
     first_build_errors: ($first_errors | map(.first |= map(sanitize))),
     build_errors: ($build_errors | map(.first |= map(sanitize))),
@@ -161,8 +180,8 @@ def tables_verdict:
     {item: "3 1 小時隔離壓測：無 goroutine 洩漏、無死鎖、記憶體穩定",
      status: (if $soak == null then "未達" elif ($soak_problems | length) == 0 then "通過" else "未達" end),
      detail: (if $soak == null then "尚無壓測產出：跑 scripts/go-p3-soak.sh"
-              else "壓測 \((($soak.duration_seconds // 0) / 60) | floor) 分、請求 \($soak.requests // 0)、基底 \($soak.base_sha // "?")"
-                + (if ($soak_problems | length) == 0 then "、各項門檻都過且版本與報告樹一致" else "；不計分：" + ($soak_problems | join("；")) end) end)}
+              else "壓測 \((($soak.duration_seconds // 0) / 60) | floor) 分、請求 \($soak.requests // 0)、基底 \(($soak.base_sha // "?")[0:12])"
+                + (if ($soak_problems | length) == 0 then "、各項門檻都過且版本與報告樹一致" + (if $stale_note then "；" + $stale_note else "" end) else "；不計分：" + ($soak_problems | join("；")) end) end)}
   ]
 | .readiness = [
     {item: "RuntimeSet ports 全接", status: (if .wiring.pending_ports == null then "未量測" elif (.wiring.pending_ports | length) == 0 then "通過" else "未達" end),
@@ -178,8 +197,8 @@ def tables_verdict:
      detail: (if .startup.measured | not then "snapshot 未產出" else "迴圈 \(.startup.loops | length)/\(.startup.known_loops)、復原步驟 \(.startup.recover_steps | length)、shutdown 殘留 \(.startup.shutdown_left | length)、denyPort 呼叫 \(.startup.deny_calls // "?")" end)},
     {item: "零核心表寫入（起關）", status: (.core_tables.snapshot | tables_verdict),
      detail: (if .core_tables.selftest != "pass" then "逐表雜湊自測（TestP3TableSumsDetectSameSizeUpdate）\(.core_tables.selftest)，不採信" elif .core_tables.snapshot == null then "snapshot 未產出" else (.core_tables.snapshot | map("\(.db) \(.tables) 表、變動 \(.changed | length)" + (if (.error // "") != "" then "（\(.error | sanitize)）" else "" end)) | join("；")) end)},
-    {item: "零核心表寫入（1 小時壓測）", status: (.core_tables.soak | tables_verdict),
-     detail: (if .core_tables.soak == null then "壓測 JSON 沒有逐表比對" else (.core_tables.soak | map("\(.db) \(.tables) 表、變動 \(.changed | length)") | join("；")) end)}
+    {item: "零核心表寫入（1 小時壓測）", status: (if ($soak_version_problems | length) > 0 then "未量測" else (.core_tables.soak | tables_verdict) end),
+     detail: (if ($soak_version_problems | length) > 0 then "壓測版本與報告樹不符，不採信：" + ($soak_version_problems | join("；")) elif .core_tables.soak == null then "壓測 JSON 沒有逐表比對" else (.core_tables.soak | map("\(.db) \(.tables) 表、變動 \(.changed | length)") | join("；")) end)}
   ]
 | .missing_branches = ($merges | map(select(.status == "conflict" or .status == "build_break" or .status == "missing")) | map(.branch))
 | . as $r
@@ -211,7 +230,7 @@ def tables_verdict:
     supervisor_scenarios: "\($sup_pass)/6",
     loops: "\(.startup.loops | length)/\(.startup.known_loops)",
     recover_steps: (.startup.recover_steps | length),
-    soak: (if $soak == null then null else "\(if ($soak_problems | length) == 0 then "通過" else "不計分" end)（\((($soak.duration_seconds // 0) / 60) | floor) 分）" end),
+    soak: (if $soak == null then null else "\(if ($soak_problems | length) == 0 then "通過" else "不計分" end)（\((($soak.duration_seconds // 0) / 60) | floor) 分）" + (if $stale_note then "：" + $stale_note else "" end) end),
     gate2: "\(.gate | map(select(.status == "通過")) | length)/\(.gate | length)",
     p4_risks_open: (.p4_risks | map(select(.status != "已解")) | length),
     merge_conflicts: ($merges | map(select(.status == "conflict")) | length),

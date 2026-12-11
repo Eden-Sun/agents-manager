@@ -1,6 +1,6 @@
 # go-p3 影子驗收報告（P3-6c）
 
-由 `scripts/go-p3-shadow-report.sh` 產生，重跑會整份覆寫。產生時間 2026-12-11T02:38:12Z（UTC），模式 integration，基底 `f9fa671d1`＝`f9fa671d1`（main `89f140b6e`）。
+由 `scripts/go-p3-shadow-report.sh` 產生，重跑會整份覆寫。產生時間 2026-12-11T03:31:21Z（UTC），模式 integration，基底 `origin/main`＝`0afca584bc6344db29e6a516fad60dd3a14e098b`（main `0afca584bc6344db29e6a516fad60dd3a14e098b`）。
 
 ## 總覽
 
@@ -19,9 +19,9 @@
 | 3g supervisor 場景通過 | 6/6 |
 | 登記迴圈／knownLoops | 0/55 |
 | 復原步驟 | 0 |
-| 1 小時壓測 | 通過（60 分） |
-| Gate 2 通過項 | 1/5 |
-| P4 風險未解 | 5 |
+| 1 小時壓測 | 不計分（60 分） |
+| Gate 2 通過項 | 0/5 |
+| P4 風險未解 | 7 |
 | 合併衝突分支 | 1 |
 | 編譯不過而排除的分支 | 0 |
 
@@ -33,7 +33,7 @@
 | 1b 權限矩陣：WS 0 差異 | ⚪ 未量測 | 未執行：需 Rust 測試二進位，產法見 (3) |
 | 1c 權限矩陣：分享 SSE 0 差異 | ⚪ 未量測 | 分享 SSE 仍待接（TestP3SharePortalSSEIsStillPending 通過），SSE 矩陣尚未實測 |
 | 2 全套影子回放 DB 終態 0 差異（或已簽核非決定性差異 < 0.5%） | ❌ 未達 | 情境 0：；無 diff_rate（none） |
-| 3 1 小時隔離壓測：無 goroutine 洩漏、無死鎖、記憶體穩定 | ✅ 通過 | 壓測 60 分、請求 1294343、基底 f9fa671d1、各項門檻都過且版本與報告樹一致 |
+| 3 1 小時隔離壓測：無 goroutine 洩漏、無死鎖、記憶體穩定 | ❌ 未達 | 壓測 60 分、請求 1294343、基底 f9fa671d1；不計分：origin/go/2526 版本不同（壓測 c8506de73、報告 c8506de7345b）；合流佇列分支 origin/go/2526 沒以同一 SHA 進壓測樹；壓測 JSON 沒有受測程式樹指紋；壓測基底 SHA 不是完整 40 碼：f9fa671d1；壓測整合樹有分支沒合進或 SHA 不完整 |
 
 ### 就緒檢核（Gate 2 的前置）
 
@@ -47,7 +47,7 @@
 | 3g supervisor 六場景 | ✅ 通過 | 6/6 通過 |
 | --shadow-db／--shadow-run 起關 | ✅ 通過 | 迴圈 0/55、復原步驟 0、shutdown 殘留 0、denyPort 呼叫 0 |
 | 零核心表寫入（起關） | ✅ 通過 | shadow_source 79 表、變動 0；live 79 表、變動 0 |
-| 零核心表寫入（1 小時壓測） | ✅ 通過 | shadow_source 79 表、變動 0；live 79 表、變動 0 |
+| 零核心表寫入（1 小時壓測） | ⚪ 未量測 | 壓測版本與報告樹不符，不採信：origin/go/2526 版本不同（壓測 c8506de73、報告 c8506de7345b）；合流佇列分支 origin/go/2526 沒以同一 SHA 進壓測樹；壓測 JSON 沒有受測程式樹指紋；壓測基底 SHA 不是完整 40 碼：f9fa671d1；壓測整合樹有分支沒合進或 SHA 不完整 |
 
 ⚠️ 整合樹缺 1 條分支（origin/go/2528），上表與下文的接線數字不含它們；「通過」可能只是那些分支的缺口沒被量到。
 
@@ -77,9 +77,9 @@
 
 | 分支 | commit | 結果 | 衝突檔 |
 | --- | --- | --- | --- |
-| origin/go/2526 | c8506de73 | merged | — |
-| origin/go/2505 | c62ac5b07 | merged | — |
-| origin/go/2528 | b07f46283 | conflict | docs/GO-DAEMON.md、godaemon/cmd/agents-managerd-go/main.go、godaemon/cmd/agents-managerd-go/wire.go、godaemon/cmd/agents-managerd-go/wire_events.go、godaemon/cmd/agents-managerd-go/wire_ports.go、godaemon/cmd/agents-managerd-go/wire_test.go、godaemon/contract/p3_matrix_linux_test.go、godaemon/contract/p3_matrix_test.go、godaemon/contract/run-p2-contract.sh、reports/go-p3-2505-test-mapping.tsv |
+| origin/go/2526 | c8506de7345bb9cf22cab4f10d47ab9c9f6ef01a | merged | — |
+| origin/go/2505 | d06c93bf722fda4cadaf7035518cc57b011de37a | merged | — |
+| origin/go/2528 | b07f46283c4173bae4aa0b52873ea7c3561977b3 | conflict | docs/GO-DAEMON.md、godaemon/cmd/agents-managerd-go/main.go、godaemon/cmd/agents-managerd-go/wire.go、godaemon/cmd/agents-managerd-go/wire_events.go、godaemon/cmd/agents-managerd-go/wire_ports.go、godaemon/cmd/agents-managerd-go/wire_test.go、godaemon/contract/p3_matrix_linux_test.go、godaemon/contract/p3_matrix_test.go、godaemon/contract/p3_routes_test.go、godaemon/contract/run-p2-contract.sh、reports/go-p3-2505-test-mapping.tsv |
 
 `merged_union`：衝突只在非 Go 檔，以 union 自動解；`conflict`：動到 Go 檔，整條略過；`build_break`：合得進但整合樹編譯不過（基底與 main 語意衝突），第二輪排除。這兩種分支的數字都不在報告內。Go 測試結束碼 0。
 
@@ -210,7 +210,7 @@ Go 已接手 56／共 676，pending 620（`TestP3PendingListCoversEveryUnportedR
 
 ## (6) --shadow-db／--shadow-run 起關
 
-buildCore 成功；start 完成（0.004 秒）；shutdown 剩 0 個未結束；denyPort 呼叫 0。
+buildCore 成功；start 完成（0 秒）；shutdown 剩 0 個未結束；denyPort 呼叫 0。
 
 登記迴圈 0／knownLoops 55：無。
 
@@ -244,33 +244,33 @@ shadow 來源快照與 live 資料目錄 DB，在啟動前與關機後逐表比�
 | --- | --- | --- | --- |
 | 權限矩陣未全量：scope／WS／分享 SSE | 未量測 | 1a 權限矩陣：bot_scope_matrix：未量測；1b 權限矩陣：WS 0 差異：未量測；1c 權限矩陣：分享 SSE 0 差異：未量測 | #2505 |
 | 影子回放未達 0 差異、或只量到可回放情境（假綠） | 未解 | 0/0 零差異；pending 0、無錄製 0 | #2528 |
-| 壓測結果未綁定受測版本或未過 | 已解 | 壓測 60 分、請求 1294343、基底 f9fa671d1、各項門檻都過且版本與報告樹一致 | #2546 |
+| 壓測結果未綁定受測版本或未過 | 未解 | 壓測 60 分、請求 1294343、基底 f9fa671d1；不計分：origin/go/2526 版本不同（壓測 c8506de73、報告 c8506de7345b）；合流佇列分支 origin/go/2526 沒以同一 SHA 進壓測樹；壓測 JSON 沒有受測程式樹指紋；壓測基底 SHA 不是完整 40 碼：f9fa671d1；壓測整合樹有分支沒合進或 SHA 不完整 | #2546 |
 | RuntimeSet 接線缺口 | 未解 | W1A 1、W1C 1、W1D 1、W1E 2、W2 1、W3 10、W6 8 | 各接線單 |
 | 未移植 Rust 邏輯（#2544） | 未解 | 未關 16/19 列（約 66 項），負責單 #2511、#2520、#2525、#2529、#2530、#2531、#2532、#2534、#2535、#2536、#2538、#2539、#2540、#2541、#2542、#2543 | #2544 |
-| shadow 期間寫入核心表 | 已解 | shadow_source 79 表、變動 0；live 79 表、變動 0；shadow_source 79 表、變動 0；live 79 表、變動 0 | #2517 |
+| shadow 期間寫入核心表 | 未量測 | shadow_source 79 表、變動 0；live 79 表、變動 0；壓測版本與報告樹不符，不採信：origin/go/2526 版本不同（壓測 c8506de73、報告 c8506de7345b）；合流佇列分支 origin/go/2526 沒以同一 SHA 進壓測樹；壓測 JSON 沒有受測程式樹指紋；壓測基底 SHA 不是完整 40 碼：f9fa671d1；壓測整合樹有分支沒合進或 SHA 不完整 | #2517 |
 | 整合樹缺分支，數字不含其缺口 | 未解 | origin/go/2528 | #2517 合流佇列 |
 | supervisor 六場景未全過 | 已解 | 6/6 通過 | #2506 |
 
 ## (8) 1 小時隔離壓測（Gate 2 第 3 項）
 
-判定：計分（版本與報告樹一致、go test 結束碼 0、檢查全過）。
+判定：不計分：origin/go/2526 版本不同（壓測 c8506de73、報告 c8506de7345b）；合流佇列分支 origin/go/2526 沒以同一 SHA 進壓測樹；壓測 JSON 沒有受測程式樹指紋；壓測基底 SHA 不是完整 40 碼：f9fa671d1；壓測整合樹有分支沒合進或 SHA 不完整。
 
-受測版本（壓測樹）：基底 `origin/main`＝`f9fa671d1`，錄製來源 `origin/go/2504`，go test 結束碼 0。
+受測版本（壓測樹）：基底 `origin/main`＝`f9fa671d1`，程式樹指紋 `未記錄`，錄製來源 `origin/go/2504`，go test 結束碼 0。
 
 | 壓測樹分支 | commit | 結果 |
 | --- | --- | --- |
 | origin/go/2526 | c8506de73 | merged |
 | origin/go/2504 | d75da3e32 | merged |
 
-報告樹：基底 `f9fa671d1`＝`f9fa671d1`。
+報告樹：基底 `origin/main`＝`0afca584bc6344db29e6a516fad60dd3a14e098b`，程式樹指紋 `849f2c803a69c6fef3221eeeceb6cfc87d5299b24304d1417e0bf574fc391e4d`。
 
 | 報告樹分支 | commit | 結果 |
 | --- | --- | --- |
-| origin/go/2526 | c8506de73 | merged |
-| origin/go/2505 | c62ac5b07 | merged |
-| origin/go/2528 | b07f46283 | conflict |
+| origin/go/2526 | c8506de7345bb9cf22cab4f10d47ab9c9f6ef01a | merged |
+| origin/go/2505 | d06c93bf722fda4cadaf7035518cc57b011de37a | merged |
+| origin/go/2528 | b07f46283c4173bae4aa0b52873ea7c3561977b3 | conflict |
 
-兩棵樹的基底與合流佇列分支須一致才計分；錄製來源與報告樹另合的 go/2505、go/2528 不比對。
+基底須是同一個完整 SHA，且受測程式樹（godaemon 下排除 *_test.go 與 testdata 的所有檔案）指紋相同才計分；任何一邊疊加了帶執行期程式的分支，指紋就不同。
 
 時長 60 分（暖機 5 分不計）；錄製 shadow/hooks，每輪重放 36 個請求、跑了 8884 輪；並發讀取路由 17 條；總請求 1294343（轉給假 Rust 上游 0），狀態碼 503×1294343；關機 0 秒。
 

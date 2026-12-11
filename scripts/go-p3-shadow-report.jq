@@ -11,6 +11,7 @@ def mark: if . == "通過" then "✅ 通過" elif . == "待簽核" then "🟡 �
   "",
   "由 `scripts/go-p3-shadow-report.sh` 產生，重跑會整份覆寫。產生時間 \(.generated_at)（UTC），模式 \(.mode)，基底 `\(.ref)`＝`\(.base_sha)`（main `\(.main)`）。",
   "",
+  (if .stale_note then "> ⚠️ \(.stale_note)。\n" else empty end),
   "## 總覽",
   "",
   table(["項目", "數字"]; .summary | to_entries | map([({pending_ports: "pendingPorts 剩餘", pending_event_inputs: "pendingEventInputs 剩餘", wiring_missing: "Wiring.Missing() 剩餘（去重）", unported: "未移植計數（Go 符號掃描）", unported_ledger: "#2544 未移植 Rust 邏輯", p4_risks_open: "P4 風險未解", soak: "1 小時壓測", routes_go: "Go 已接手路由", routes_pending: "pending 路由", matrix: "6a 權限矩陣", shadow_zero_diff: "6b 零差異情境", diff_rate: "6b diff_rate", supervisor_scenarios: "3g supervisor 場景通過", loops: "登記迴圈／knownLoops", recover_steps: "復原步驟", gate2: "Gate 2 通過項", merge_conflicts: "合併衝突分支", build_break_excluded: "編譯不過而排除的分支"}[.key] // .key), (.value // "—")])),
@@ -132,11 +133,11 @@ def mark: if . == "通過" then "✅ 通過" elif . == "待簽核" then "🟡 �
   "",
   (if .soak == null then "尚無產出。`scripts/go-p3-soak.sh` 跑完會寫 `reports/go-p3-soak.json`，重跑本報告就會帶進來。" else
     ("判定：\(if (.soak_problems | length) == 0 then "計分（版本與報告樹一致、go test 結束碼 0、檢查全過）" else "不計分：" + (.soak_problems | join("；")) end)。"
-     + "\n\n受測版本（壓測樹）：基底 `\(.soak.base_ref // "?")`＝`\(.soak.base_sha // "未記錄")`，錄製來源 `\(.soak.fixture_ref // "—")`，go test 結束碼 \(.soak.go_test_exit // "未記錄")。\n\n"
+     + "\n\n受測版本（壓測樹）：基底 `\(.soak.base_ref // "?")`＝`\(.soak.base_sha // "未記錄")`，程式樹指紋 `\(.soak.program_tree // "未記錄")`，錄製來源 `\(.soak.fixture_ref // "—")`，go test 結束碼 \(.soak.go_test_exit // "未記錄")。\n\n"
      + (if ((.soak.merges // []) | length) == 0 then "壓測樹沒有疊加分支。" else table(["壓測樹分支", "commit", "結果"]; .soak.merges | tree_rows) end)
-     + "\n\n報告樹：基底 `\(.ref)`＝`\(.base_sha)`。\n\n"
+     + "\n\n報告樹：基底 `\(.ref)`＝`\(.base_sha)`，程式樹指紋 `\(.program_tree)`。\n\n"
      + (if (.merges | length) == 0 then "報告樹沒有疊加分支。" else table(["報告樹分支", "commit", "結果"]; .merges | tree_rows) end)
-     + "\n\n兩棵樹的基底與合流佇列分支須一致才計分；錄製來源與報告樹另合的 go/2505、go/2528 不比對。"
+     + "\n\n基底須是同一個完整 SHA，且受測程式樹（godaemon 下排除 *_test.go 與 testdata 的所有檔案）指紋相同才計分；任何一邊疊加了帶執行期程式的分支，指紋就不同。"
      + "\n\n時長 \((.soak.duration_seconds // 0) / 60 | floor) 分（暖機 \((.soak.warmup_seconds // 0) / 60 | floor) 分不計）；錄製 \((.soak.fixtures // []) | join("、") | if . == "" then "無" else . end)，每輪重放 \(.soak.replay_requests_per_cycle // 0) 個請求、跑了 \(.soak.replay_cycles // 0) 輪；並發讀取路由 \(.soak.read_routes // 0) 條；總請求 \(.soak.requests // 0)（轉給假 Rust 上游 \(.soak.upstream_calls // 0)），狀態碼 \((.soak.statuses // {}) | to_entries | map("\(.key)×\(.value)") | join("、") | if . == "" then "無" else . end)；關機 \(.soak.shutdown_seconds | num(10)) 秒。"
      + (if (.soak.run_error // "") != "" then "\n\ndaemon 結束錯誤：\(.soak.run_error)" else "" end)
      + (if ((.soak.checks // []) | length) == 0 then "\n\n沒有檢查結果。" else "\n\n" + table(["檢查", "數值", "門檻", "結果", "規則"]; .soak.checks | map([.name, "\(.value | num(100)) \(.unit)", "\(.limit | num(100)) \(.unit)", (if .pass then "✅" else "❌" end), .rule])) end)
