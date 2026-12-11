@@ -183,12 +183,21 @@ func (liveStarter) PortMode() ports.Mode { return ports.ModeLive }
 
 type unmarkedQueue struct{ schedules.QueueOps }
 
+type unmarkedStarter struct{ schedules.Starter }
+
+type unmarkedPrompts struct{ schedules.PromptPublisher }
+
+type unmarkedPush struct{ schedules.Pusher }
+
 func TestShadowSchedulesRefusesSourcesThatAreNotReplayAndResetsTheGroup(t *testing.T) {
 	t.Cleanup(apischedules.Reset)
 	for name, edit := range map[string]func(*schedulesSources){
-		"live starter":   func(s *schedulesSources) { s.Starter = liveStarter{s.Starter} },
-		"unmarked queue": func(s *schedulesSources) { s.Queue = unmarkedQueue{s.Queue} },
-		"missing source": func(s *schedulesSources) { s.Prompts = nil },
+		"live starter":     func(s *schedulesSources) { s.Starter = liveStarter{s.Starter} },
+		"unmarked queue":   func(s *schedulesSources) { s.Queue = unmarkedQueue{s.Queue} },
+		"unmarked starter": func(s *schedulesSources) { s.Starter = unmarkedStarter{s.Starter} },
+		"unmarked prompts": func(s *schedulesSources) { s.Prompts = unmarkedPrompts{s.Prompts} },
+		"unmarked push":    func(s *schedulesSources) { s.Push = unmarkedPush{s.Push} },
+		"missing source":   func(s *schedulesSources) { s.Prompts = nil },
 	} {
 		prev := schedulesFrom
 		schedulesFrom = func(c *core) schedulesSources {

@@ -156,7 +156,7 @@ Go 入口（`server.New`）對 Rust 的 URI 解析器不收的 request target �
 - `Runner.Poll` 對照 `spawn_poller`：啟動後 5 秒（`FirstTickDelay`）跑第一輪，之後每 20 秒（`TickEvery`）；tick 失敗記 warn 繼續。組裝端以 `schedules-poller`（restartable）登記到 `c.loops`。`agy_copy_sweep` 不在本單。
 - `internal/api/schedules` 不再每個請求開 DB、建 runner：組裝端呼叫 `Configure(store, runner, host)`（三者皆非 nil 才生效）。沒 Configure 時，就算 `AM_GO_P2_GROUPS` 開了 `schedules`，寫入也一律 `deps.Proxy` 到 Rust。
 - `wireSchedules(c)`：從 `schedulesFrom(c)` 取各領域的服務；任一缺失就 `Reset()`、不登記 poller、記 info 後回 nil（群組留在 Rust），不讓 `validate()` 失敗。本單提供的來源：`Model` 在影子模式是 `schedules.Unclassified`（一律不分類、走規則，等同 Rust `ApiModel` 未啟用的分支，絕不呼叫 Claude API；非影子模式維持未接，等 claude_api 移植單接真的 `ApiModel`）；`Base` 是 `schedules.BaseNotPorted`（base-snapshot 尚未移植：照 Rust dispatch 失敗的分支讓 occurrence 留在 pending，每筆只記一次 warn，不 fork、不連外）。尚未接上的來源：`Maintenance`（W3）、`Push`（W2，轉接型別 `schedulePush` 已備）、`Queue`／`Prompts`（W1B）、`Turns`／`Starter`（W1A）。
-- 模式守門：`NewLiveHost` 成功後 `schedulesModeProblem` 比對來源與 `c.rt.Mode`：有標 `PortMode` 的來源模式要一致；非 live 模式下 `Starter`／`Queue`／`Prompts` 必須標 `PortMode`（沒標視同正式實作，會對真 pane 重啟或送鍵）。不一致就 `Reset()`、群組留在 Rust、記 warn。
+- 模式守門：`NewLiveHost` 成功後 `schedulesModeProblem` 比對來源與 `c.rt.Mode`：有標 `PortMode` 的來源模式要一致；非 live 模式下 `Starter`／`Queue`／`Prompts`／`Push` 必須標 `PortMode`（沒標視同正式實作，會對真 pane 重啟、送鍵或對使用者送真推播）。不一致就 `Reset()`、群組留在 Rust、記 warn。
 - `wireSchedules` 由 `domains` 的 `schedules` 項目在 `buildCore` 呼叫，結果放 `c.schedules.live`；來源沒接齊時 `live` 為 nil（`allowedNil["schedules.live"]`，在 `wire_schedules.go` 的 `init` 登記）。生命週期 ctx 用 `c.lifetime()`。
 - 守門：`TestTheShadowAssemblyHasNoPlaceholderSchedulesHost`（shadow 組裝的 host 只可能是 `*LiveHost`，`internal/api/schedules` 不得再出現佔位型別）、`TestSchedulesWritesReachGoOnlyWithALiveHost`、`TestSchedulesStaysOnRustUntilEveryHostDependencyIsWired`。
 
