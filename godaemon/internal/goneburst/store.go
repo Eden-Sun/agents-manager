@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/rstime"
@@ -66,6 +67,10 @@ func (s Store) Spans(ctx context.Context, since string) ([]Span, bool) {
 				rows.Close()
 				return err
 			}
+			if err := textCols(opened, until, by.String, reason.String); err != nil {
+				rows.Close()
+				return err
+			}
 			spans = append(spans, Span{From: opened, To: until})
 		}
 		if err := errors.Join(rows.Err(), rows.Close()); err != nil {
@@ -80,6 +85,9 @@ func (s Store) Spans(ctx context.Context, since string) ([]Span, bool) {
 		for rows.Next() {
 			var body, closedAt string
 			if err := rows.Scan(&body, &closedAt); err != nil {
+				return err
+			}
+			if err := textCols(body, closedAt); err != nil {
 				return err
 			}
 			v, _ := serdejson.DecodeAny(body)
@@ -117,6 +125,17 @@ func (s Store) Push(ctx context.Context, host string, wave []Gone) error {
 	slog.Warn("several agents vanished at once; ops_alert queued", "host", host, "count", len(wave))
 	if s.Emit != nil {
 		s.Emit(ctx, "supervisor_changed", map[string]any{"ops_alert": key})
+	}
+	return nil
+}
+
+var errNotUTF8 = errors.New("text column is not valid UTF-8")
+
+func textCols(cols ...string) error {
+	for _, c := range cols {
+		if !utf8.ValidString(c) {
+			return errNotUTF8
+		}
 	}
 	return nil
 }
