@@ -223,3 +223,73 @@ func TestPolicySQLIsRustsWordForWord(t *testing.T) {
 		}
 	}
 }
+
+func TestAnOpenRedirectOnlyAdmitsADelivery(t *testing.T) {
+	e := newEnv(t)
+	e.exec("UPDATE projects SET mode='expert' WHERE id='p'")
+	e.bot("exec", "p", "executor")
+	e.bot("adv", "p", "advisor")
+	e.run("adv", "p:local:expert:advisor")
+	e.dep.open = true
+	e.ok("adv", "exec", relay.AdmitDeliver)
+	e.deny("adv", "exec", relay.AdmitNewRequest, "executor 只接受 manager 派工，請改送給管理者 （未指定）")
+}
+
+func TestADisabledAdvisorOrSpecialistIsAMemberTheManagerCannotReach(t *testing.T) {
+	e := newEnv(t)
+	e.exec("UPDATE projects SET mode='expert' WHERE id='p'")
+	e.bot("boss", "p", "manager")
+	e.run("boss", "p:local:expert:manager")
+	for _, r := range []string{"advisor", "specialist", "executor"} {
+		e.bot(r, "p", r)
+		e.ok("boss", r, relay.AdmitNewRequest)
+		e.exec("UPDATE bots SET manager_use=0 WHERE id=?", r)
+		if k, _, _ := kindOf(e.p.PromptAllowed(bg, "boss", r, relay.AdmitNewRequest)); k != relay.DenyMemberDisabled {
+			t.Fatalf("%s: kind=%d", r, k)
+		}
+	}
+}
+
+func TestCrossProjectExpertRelaysNeedATopLevelFrontOnTheExpertSide(t *testing.T) {
+	e := newEnv(t)
+	e.exec("INSERT INTO projects(id,path,label,host,created_at,mode) VALUES ('x','/tmp/x','x','local','t','expert'), ('y','/tmp/y','y','local','t','expert')")
+	e.bot("xfront", "x", "manager")
+	e.bot("xworker", "x", "executor")
+	e.bot("yfront", "y", "manager")
+	e.run("xfront", "x:local:expert:manager")
+	e.run("xworker", "x:local:expert:executor")
+	e.ok("xfront", "a", relay.AdmitNewRequest)
+	e.ok("a", "xfront", relay.AdmitNewRequest)
+	e.ok("xfront", "yfront", relay.AdmitNewRequest)
+	e.deny("xworker", "a", relay.AdmitNewRequest, "expert_cross_project")
+	e.deny("xworker", "yfront", relay.AdmitNewRequest, "expert_cross_project")
+	e.exec("UPDATE bots SET parent_bot_id='xworker', managed_by='child' WHERE id='xfront'")
+	e.deny("xfront", "a", relay.AdmitNewRequest, "expert_cross_project")
+	e.deny("a", "xfront", relay.AdmitNewRequest, "expert_cross_project")
+}
+
+func TestOnlyTheOwnParentIsDirectFamily(t *testing.T) {
+	e := newEnv(t)
+	e.exec("UPDATE projects SET mode='expert' WHERE id='p'")
+	e.bot("adv", "p", "advisor")
+	e.bot("kid", "p", "executor")
+	e.bot("other", "p", "executor")
+	e.exec("UPDATE bots SET parent_bot_id='adv', managed_by='child' WHERE id='kid'")
+	e.ok("kid", "adv", relay.AdmitNewRequest)
+	e.deny("kid", "other", relay.AdmitDeliver, "executor 只接受 manager 派工，請改送給管理者 （未指定）")
+	e.deny("kid", "other", relay.AdmitNewRequest, "role_not_applied")
+}
+
+func TestSpecialistDispatchOnlyReachesExecutors(t *testing.T) {
+	e := newEnv(t)
+	e.exec("UPDATE projects SET mode='expert', specialist_dispatch=1 WHERE id='p'")
+	e.bot("spec", "p", "specialist")
+	e.bot("spec2", "p", "specialist")
+	e.run("spec", "p:local:expert:specialist")
+	e.deny("spec", "spec2", relay.AdmitNewRequest, "specialist 只接受 manager 派工，請改送給管理者 （未指定）")
+	r := func(s string) *string { return &s }
+	ex := &db.Project{ID: "p", Mode: "expert", SpecialistDispatch: 1}
+	if SpecialistDispatchAllows(ex, &db.Bot{ProjectID: "p", Role: r("specialist")}, &db.Bot{ProjectID: "p", Role: r("specialist")}) {
+		t.Fatal("specialist to specialist")
+	}
+}
