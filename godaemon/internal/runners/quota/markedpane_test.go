@@ -224,6 +224,21 @@ func TestASwallowedCommandIsRetypedAtMostTwiceMore(t *testing.T) {
 	}
 }
 
+func TestACommandWhoseBeginMarkerIsOnScreenIsNotRetypedWhileItRuns(t *testing.T) {
+	m, c := markedEnv()
+	c.screen = "$ true\n" + testBegin + "\n"
+	out, err := run(context.Background(), m, c, testLabel, 30*time.Second)
+	if err != nil || out.Kind != MarkedTimedOut || out.Screen != c.screen {
+		t.Fatal(out, err)
+	}
+	if c.calls["pane.send_text"] != 1 || c.calls["pane.send_keys"] != 1 {
+		t.Fatalf("the command started; waiting past the retype window must not press Enter again: %v", c.calls)
+	}
+	if len(c.labels()) != 0 {
+		t.Fatal("the timed-out workspace is closed")
+	}
+}
+
 func TestALeftoverFromAFailedCloseIsSweptByTheNextProbeByID(t *testing.T) {
 	ctx := context.Background()
 	m, c := markedEnv()
