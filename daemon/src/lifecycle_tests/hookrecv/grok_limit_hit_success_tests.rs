@@ -284,3 +284,35 @@ async fn a_remote_host_keeps_it() {
     let _ = process_locked(&e.app, &Stop::ok().body(&bot)).await;
     assert!(still_hit(&e, &key).await);
 }
+
+fn claude_stop(bot: &str, reply: &str) -> HookBody {
+    HookBody {
+        bot_id: bot.to_string(),
+        provider: "claude".into(),
+        payload: serde_json::json!({"hook_event_name": "Stop", "session_id": SESSION, "prompt_id": db::ulid(), "last_assistant_message": reply}),
+        received_at: Some(at(1)),
+        truncated: false,
+        run_id: None,
+    }
+}
+
+#[tokio::test]
+async fn a_claude_turn_sent_after_the_hit_and_answered_clears_it() {
+    let e = crate::testing::env().await;
+    let (bot, _run) = grok_bot(&e, &e.project_id, Some(300)).await;
+    sqlx::query("UPDATE bots SET kind = 'claude' WHERE id = ?").bind(&bot).execute(&e.app.db).await.unwrap();
+    e.app.quotas.lock().await.insert(quota_key("local", "claude"), hit(600));
+    let _ = process_locked(&e.app, &claude_stop(&bot, "好")).await;
+    assert!(!still_hit(&e, "claude").await, "撞限之後送出的回合答完，清");
+
+    e.app.quotas.lock().await.insert(quota_key("local", "claude"), hit(600));
+    let (spanning, _) = grok_bot(&e, &e.project_id, Some(900)).await;
+    sqlx::query("UPDATE bots SET kind = 'claude' WHERE id = ?").bind(&spanning).execute(&e.app.db).await.unwrap();
+    let _ = process_locked(&e.app, &claude_stop(&spanning, "好")).await;
+    assert!(still_hit(&e, "claude").await, "回合跨過撞限，不清");
+
+    let (failed, _) = grok_bot(&e, &e.project_id, Some(300)).await;
+    sqlx::query("UPDATE bots SET kind = 'claude' WHERE id = ?").bind(&failed).execute(&e.app.db).await.unwrap();
+    let _ = process_locked(&e.app, &claude_stop(&failed, "You've hit your Fable limit · resets 6am (UTC)")).await;
+    assert!(still_hit(&e, "claude").await, "回覆是撞限橫幅，不清");
+}

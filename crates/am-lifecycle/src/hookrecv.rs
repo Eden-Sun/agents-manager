@@ -1373,16 +1373,23 @@ async fn recent_fallback_turn(app: &impl crate::capabilities::Db, run_id: &str, 
 ///   不看前序回合、不看整個 run：已知殘餘風險是舊回合（被備援收掉）的晚到 Stop 被當成新回合的 Stop，AGM 已接受（SPEC §12.7）。
 /// - `hit.at`、`delivered_at` 是 daemon 的時鐘，`received_at` 是 hook 所在機器的：只認本機，遠端一律不清。
 /// - 回覆要非空，而且不是撞限／API 錯誤的字（`is_quota_exhaustion`、畫面的撞限行、`Turn failed:`／`API error` 開頭）。
+/// - claude 同一套（2026-12-11：cc0 一批 bot 收到 Fable 撞限橫幅後照樣跑完幾百個回合，撞限卻擋到原本的重置時間）；
+///   遠端的 claude 不比 hook 機器的時鐘，觸發時間改用 daemon 收到的當下。
 async fn grok_success_at(app: &impl HookHost, bot: &db::Bot, run: &db::Run, assistant: &str, received_at: Option<&str>) -> Option<chrono::DateTime<chrono::Utc>> {
-    if bot.kind != "grok" || assistant.trim().is_empty() || grok_reply_is_failure(assistant) {
+    let claude = bot.kind == "claude";
+    if !(claude || bot.kind == "grok") || assistant.trim().is_empty() || grok_reply_is_failure(assistant) {
         return None;
     }
     let parse = |t: &str| chrono::DateTime::parse_from_rfc3339(t).ok().map(|t| t.with_timezone(&chrono::Utc));
-    let fired = parse(received_at?)?;
-    if fired > chrono::Utc::now() + chrono::Duration::seconds(5) {
+    let local = db::bot_host(app.db(), &bot.id).await.ok()? == crate::config::LOCAL_HOST;
+    let fired = if local {
+        parse(received_at?)?
+    } else if claude && received_at.is_some() {
+        chrono::Utc::now()
+    } else {
         return None;
-    }
-    if !matches!(db::bot_host(app.db(), &bot.id).await, Ok(h) if h == crate::config::LOCAL_HOST) {
+    };
+    if fired > chrono::Utc::now() + chrono::Duration::seconds(5) {
         return None;
     }
     let turn = db::in_flight_turn(app.db(), &run.id).await.ok().flatten()?;
@@ -1859,7 +1866,7 @@ async fn process_locked_for_with_outcome<H: HookHost>(
         }
     }
 
-    if provider == "grok" && admitted.is_some() {
+    if matches!(provider.as_str(), "grok" | "claude") && admitted.is_some() {
         if let (HookKind::TurnComplete { assistant: Some(a), .. }, Some(r)) = (&kind, run.as_ref()) {
             if let Some(success_at) = grok_success_at(app, &bot, r, a, body.received_at.as_deref()).await {
                 app.clear_limit_hit_for_bot_if_older_than(&bot, success_at).await;
