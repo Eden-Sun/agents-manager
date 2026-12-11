@@ -44,7 +44,6 @@ type obsPeers struct {
 	alerts      observewire.ChildAlerts
 	messages    observewire.MessageEvents
 	progress    observewire.ProgressArmer
-	echoes      observewire.TurnEchoes
 	interrupts  hookproc.Interrupts
 	quotaIDs    quota.Identities
 	quotas      *quota.Store
@@ -72,7 +71,6 @@ type obsResolved struct {
 	alerts     observewire.ChildAlerts
 	messages   observewire.MessageEvents
 	progress   observewire.ProgressArmer
-	echoes     observewire.TurnEchoes
 	interrupts hookproc.Interrupts
 	quotaIDs   quota.Identities
 	quotas     *quota.Store
@@ -100,7 +98,6 @@ var obsFallbackNotes = map[string]string{
 	"alerts":         "W1A #2518：child alerts 未指派",
 	"messages":       "W1D #2529：messages.Service 未指派",
 	"progress":       "W1D #2529：poller.Service（ArmProgress）未指派",
-	"echoes":         "W1D #2529：poller.TurnEchoTexts 未指派，回合 echo 比對回 Unported",
 	"reconcile":      "W2 #2521：reconcile.Runner.ScheduleDeferredPass 未指派，暫不排延後 pass",
 	"claims":         "W1D #2529：judge.CollisionSpawner 缺 CheckClaimCollision 介面，暫不查撞單",
 	"limits":         "W1D #2529：judge 的 NoteCleared 未指派，清撞限後不通知 judge",
@@ -141,7 +138,7 @@ func (h *obsHooks) resolve() obsResolved {
 		hosts: p.hosts, sessions: p.sessions, hostHomes: p.hostHomes, tools: p.tools, queue: p.queue,
 		keepWarm: p.keepWarm, loss: p.loss, nudges: p.nudges, reconcile: p.reconcile, claims: p.claims,
 		owed: p.owed, limits: p.limits, notices: p.notices, background: p.background, blocked: p.blocked,
-		alerts: p.alerts, messages: p.messages, progress: p.progress, echoes: p.echoes,
+		alerts: p.alerts, messages: p.messages, progress: p.progress,
 		interrupts: p.interrupts, quotaIDs: p.quotaIDs, quotas: p.quotas,
 		agyBusy: p.agyBusy, relays: p.relays, cacheClock: p.cacheClock, missing: map[string]string{},
 	}
@@ -182,10 +179,6 @@ func (h *obsHooks) resolve() obsResolved {
 		if open {
 			gap(name)
 		}
-	}
-	if r.echoes == nil {
-		gap("echoes")
-		r.echoes = c.lcObs.unported
 	}
 	if r.reconcile == nil {
 		gap("reconcile")

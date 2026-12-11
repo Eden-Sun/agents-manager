@@ -76,10 +76,6 @@ func (u *Unported) Follow(context.Context, ports.BotID, *string, *string) error 
 	return u.hit("child_runtime.follow")
 }
 
-func (u *Unported) TurnEchoTexts(context.Context, ports.TurnID) ([]string, error) {
-	return nil, u.hit("poller.turn_echo_texts")
-}
-
 func (u *Unported) CachedHome(context.Context, string) (string, bool) {
 	_ = u.hit("hosts.cached_home")
 	return "", false

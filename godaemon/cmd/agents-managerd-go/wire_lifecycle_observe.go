@@ -137,7 +137,7 @@ func (h *obsHooks) transcriptDeps(r obsResolved) observewire.TranscriptDeps {
 	return observewire.TranscriptDeps{
 		Clients: h.clients(r), Roots: *w.roots, Homes: r.hostHomes, Exec: c.rt.HostExec, Probe: c.rt.PaneProbe,
 		Sink: c.rt.EventSink, Messages: r.messages, Loss: r.loss, Queue: r.queue, Nudges: r.nudges,
-		Echoes: r.echoes, Child: w.unported, CacheClock: r.cacheClock, Agy: w.unported,
+		Child: w.unported, CacheClock: r.cacheClock, Agy: w.unported,
 	}
 }
 

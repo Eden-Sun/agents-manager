@@ -108,7 +108,7 @@ func TestObserveMissingListsEveryStandInWithItsOwner(t *testing.T) {
 	missing := c.lcObs.Missing()
 	want := []string{
 		"agyBusy", "alerts", "apiErrors", "asks", "background", "backgroundHook", "blocked", "cacheClock", "child", "claims",
-		"echoes", "hostHomes", "hosts", "identities", "interrupts", "keepWarm", "limitHits", "limits", "loss", "messages",
+		"hostHomes", "hosts", "identities", "interrupts", "keepWarm", "limitHits", "limits", "loss", "messages",
 		"notices", "nudges", "owed", "permission", "progress", "queue", "quotaIDs", "quotas", "reconcile", "relays",
 		"remoteHomes", "rt.EventSink", "rt.PaneProbe", "rt.TurnClose", "sessions", "statusline", "tools",
 	}
@@ -152,7 +152,6 @@ func bindEveryObservePeer(t *testing.T, c *core) {
 	p.alerts = struct{ observewire.ChildAlerts }{}
 	p.messages = struct{ observewire.MessageEvents }{}
 	p.progress = struct{ observewire.ProgressArmer }{}
-	p.echoes = struct{ observewire.TurnEchoes }{}
 	p.interrupts = struct{ hookproc.Interrupts }{}
 	p.quotaIDs = struct{ quota.Identities }{}
 	p.quotas = &quota.Store{}
