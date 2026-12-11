@@ -43,7 +43,7 @@ func (l *lockFake) LockBot(_ context.Context, bot ports.BotID) (ports.BotLockGua
 }
 
 type readCall struct {
-	host          ports.HostID
+	fence         ports.HostFence
 	session, pane string
 	source        ports.PaneReadSource
 	lines         uint32
@@ -58,7 +58,7 @@ type sessionHerdr struct {
 }
 
 func (h *sessionHerdr) PaneRead(_ context.Context, fence ports.HostFence, session ports.SessionID, pane string, src ports.PaneReadSource, lines uint32) (ports.HerdrPaneRead, error) {
-	h.calls = append(h.calls, readCall{fence.HostID, session, pane, src, lines, h.lock.held})
+	h.calls = append(h.calls, readCall{fence, session, pane, src, lines, h.lock.held})
 	return ports.HerdrPaneRead{Text: h.screens[session]}, nil
 }
 
@@ -76,7 +76,7 @@ func newSessFx(t *testing.T) *sessFx {
 	f.herdr = &sessionHerdr{lock: f.lock, screens: map[string]string{"sA": footer("Grok 4.7 (low)"), "sB": footer("Grok 4.8 (high)")}}
 	f.st = Store{DB: store, Locks: f.lock, Herdr: f.herdr,
 		PaneFor: func(_ context.Context, r db.Run) (Pane, bool) {
-			return Pane{Fence: ports.HostFence{HostID: "h-" + r.ID}, Session: *r.HerdrSession}, r.HerdrSession != nil
+			return Pane{Fence: fenceOf(r.ID), Session: *r.HerdrSession}, r.HerdrSession != nil
 		},
 		Emit:     func(context.Context, string, map[string]any) {},
 		EmitStat: func(_ context.Context, id string) { f.status = append(f.status, id) }}
@@ -95,7 +95,7 @@ func (f *sessFx) runtime(t *testing.T, id string) string {
 func TestTwoRunsOnTheSamePaneIDReadThroughTheirOwnSessions(t *testing.T) {
 	f, ctx := newSessFx(t), context.Background()
 	SyncRuntime(ctx, f.st, "usr", "ru", "w1:p1", nil)
-	want := readCall{"h-ru", "sB", "w1:p1", ports.PaneReadVisible, 60, true}
+	want := readCall{fenceOf("ru"), "sB", "w1:p1", ports.PaneReadVisible, 60, true}
 	if len(f.herdr.calls) != 1 || f.herdr.calls[0] != want {
 		t.Fatalf("鎖內依 run 的 session 讀 visible 60 行：%+v", f.herdr.calls)
 	}
@@ -209,4 +209,8 @@ func TestFollowChildWithNothingToFollowDoesNotTouchTheDB(t *testing.T) {
 	if err := f.st.FollowChild(ctx, "kid", nil, nil); err != nil {
 		t.Fatalf("兩個都 nil 在碰 DB 前就回：%v", err)
 	}
+}
+
+func fenceOf(runID string) ports.HostFence {
+	return ports.HostFence{HostID: "h-" + runID, Generation: 7, Ticket: 42}
 }
