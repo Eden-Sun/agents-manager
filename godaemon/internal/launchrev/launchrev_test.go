@@ -143,3 +143,71 @@ INSERT INTO runs (id, bot_id, state, agent_status, started_at, live_rev) VALUES 
 		t.Fatal(got)
 	}
 }
+
+type faultConn struct {
+	db.CoreConn
+	execErr, queryErr error
+	query             string
+}
+
+func (f faultConn) ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error) {
+	if f.execErr != nil {
+		return nil, f.execErr
+	}
+	return f.CoreConn.ExecContext(ctx, query, args...)
+}
+
+func (f faultConn) QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error) {
+	if f.queryErr != nil {
+		return nil, f.queryErr
+	}
+	if f.query != "" {
+		query = f.query
+	}
+	return f.CoreConn.QueryContext(ctx, query, args...)
+}
+
+func TestStampErrorsAreReturnedAndNeverReportAStamp(t *testing.T) {
+	t.Parallel()
+	store, _ := testdb.ShadowStore(t, `
+INSERT INTO projects (id, path, label, host, created_at) VALUES ('p','/p','p','local','t');
+INSERT INTO bots (id, project_id, name, kind, hook_token, created_at) VALUES ('b','p','rev','claude','h1','t');
+INSERT INTO runs (id, bot_id, state, agent_status, started_at) VALUES ('r','b','running','idle','t');`)
+	boom := errors.New("boom")
+	for name, conn := range map[string]func(db.CoreConn) db.CoreConn{
+		"exec":  func(q db.CoreConn) db.CoreConn { return faultConn{CoreConn: q, execErr: boom} },
+		"query": func(q db.CoreConn) db.CoreConn { return faultConn{CoreConn: q, queryErr: boom} },
+		"scan": func(q db.CoreConn) db.CoreConn {
+			return faultConn{CoreConn: q, query: "SELECT 'not a number' WHERE ? IS NOT NULL"}
+		},
+	} {
+		var stamped bool
+		var got error
+		_ = store.Write(testCtx, func(q db.CoreConn) error {
+			stamped, got = StampLiveRevision(testCtx, conn(q), "r")
+			return nil
+		})
+		if got == nil || stamped || errors.Is(got, sql.ErrNoRows) {
+			t.Fatalf("%s: a failed stamp must return its own error and no stamp: stamped=%v err=%v", name, stamped, got)
+		}
+	}
+	_ = store.Write(testCtx, func(q db.CoreConn) error {
+		if err := Stamp(testCtx, faultConn{CoreConn: q, execErr: boom}, "r", "x"); !errors.Is(err, boom) {
+			t.Fatalf("stamp must return the exec error, got %v", err)
+		}
+		if stamped, err := StampLiveRevision(testCtx, q, "gone"); stamped || !errors.Is(err, sql.ErrNoRows) {
+			t.Fatalf("a missing run is never stamped: %v %v", stamped, err)
+		}
+		return nil
+	})
+	if got := scalar(t, store, "SELECT COALESCE(launch_rev,'-') FROM runs WHERE id='r'"); got.String != "-" {
+		t.Fatalf("nothing may be stamped: %q", got.String)
+	}
+}
+
+func TestANullEnvHashesLikeAnEmptyOne(t *testing.T) {
+	t.Parallel()
+	if Of(db.Bot{ArgsJSON: "[]", EnvJSON: "null"}) != Of(db.Bot{ArgsJSON: "[]", EnvJSON: "{}"}) {
+		t.Fatal("a null env must hash like an empty map, as Rust's unwrap_or_default does")
+	}
+}

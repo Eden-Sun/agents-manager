@@ -268,6 +268,12 @@ func (h *FakeHerdrPort) EnqueueErr(method string, errs ...error) {
 	h.mu.Unlock()
 }
 
+func (h *FakeHerdrPort) SetANSIScreen(paneID, text string) {
+	h.mu.Lock()
+	h.ansiScreens[paneID] = text
+	h.mu.Unlock()
+}
+
 func (h *FakeHerdrPort) SetErr(err error) {
 	h.mu.Lock()
 	h.defaultErr = err
