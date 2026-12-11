@@ -72,7 +72,8 @@ func wireSchedules(c *core) error {
 		return nil
 	}
 	runner := schedules.NewRunner(c.store, host)
-	apischedules.Configure(c.store, runner, host)
+	base, _ := src.Base.(*schedules.BaseService)
+	apischedules.ConfigureWithBase(c.store, runner, host, base)
 	c.loops = append(c.loops, loop{name: "schedules-poller", restartable: true, run: runner.Poll})
 	c.schedules = schedulesWiring{live: &schedulesLive{runner: runner, host: host}}
 	return nil
