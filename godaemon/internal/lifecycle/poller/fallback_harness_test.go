@@ -28,6 +28,7 @@ type fbHost struct {
 	screens    map[string]string
 	columns    map[string]uint32
 	agyHold    bool
+	noClient   bool
 	agyBusy    *agybusy.Tracker
 	recorder   compaction.Recorder
 	warmAt     *time.Time
@@ -74,7 +75,12 @@ func (h *fbHost) SettleTranscript(_ context.Context, bot db.Bot, run db.Run, tur
 	return false, false
 }
 
-func (h *fbHost) FallbackPane(context.Context, db.Run) (FallbackPane, error) { return fbPane{h}, nil }
+func (h *fbHost) FallbackPane(context.Context, db.Run) (FallbackPane, error) {
+	if h.noClient {
+		return nil, nil
+	}
+	return fbPane{h}, nil
+}
 
 func (h *fbHost) AgyShouldHold(ctx context.Context, run db.Run, turn ports.TurnID, scr string) bool {
 	if h.agyBusy != nil {

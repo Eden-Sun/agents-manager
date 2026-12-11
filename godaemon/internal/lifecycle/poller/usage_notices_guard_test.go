@@ -305,3 +305,17 @@ func TestAnInFlightReadErrorKeepsTheFirstSightingForTheRetry(t *testing.T) {
 		t.Fatal("the retry on the same screen still closes the turn", e.status(turn), e.host.marked)
 	}
 }
+
+func TestTryFallbackWithoutAHerdrClientIsAnError(t *testing.T) {
+	e := newFB(t)
+	_, run, turn := e.limitTurn("codex", limitScreen)
+	e.host.noClient = true
+	tid := ports.TurnID(turn)
+	ok, err := e.fb.TryFallback(e.ctx, ports.RunID(run), &tid)
+	if ok || err == nil || err.Error() != "no Herdr session is available for run `"+run+"`" {
+		t.Fatalf("no client = %v %v", ok, err)
+	}
+	if e.status(turn) != "in_flight" || len(e.host.marked) != 0 {
+		t.Fatal("nothing settled without a client", e.status(turn), e.host.marked)
+	}
+}
