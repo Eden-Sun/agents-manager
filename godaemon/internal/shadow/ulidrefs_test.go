@@ -190,6 +190,9 @@ func TestLifecyclePresetSlacksTimestampsInsideQuotaJSON(t *testing.T) {
 	if n := diff(row("2026-12-10T16:02:42.613Z", "2026-12-10T21:02:42.614Z"), row("2026-12-10T16:02:42.611Z", "2026-12-10T21:02:42.612Z")); n != 1 {
 		t.Fatalf("an until at at+5h+1ms on both sides is not a fallback, its drift must differ, got %d", n)
 	}
+	if n := diff(exp, row("2026-12-10T16:02:42.613Z", "2026-12-10T21:02:42.614Z")); n != 1 {
+		t.Fatalf("expected at+5h but actual at+5h+1ms is not the same fallback, its 1ms drift must differ, got %d", n)
+	}
 }
 
 func TestSlackOnlyCoversWhitelistedPaths(t *testing.T) {
@@ -282,5 +285,8 @@ func TestLimitUntilSlacksOnlyWhenDerivedFromTheHitTime(t *testing.T) {
 	}
 	if n := diff(ev("2026-12-10T16:02:42.613Z", "2026-12-17T16:02:42.614Z"), ev("2026-12-10T16:02:42.611Z", "2026-12-17T16:02:42.612Z")); n == 0 {
 		t.Fatal("an until at at+7d+1ms on both sides is not a fallback, its drift must differ")
+	}
+	if n := diff(ev("2026-12-10T16:02:42.613Z", "2026-12-10T21:02:42.613Z"), ev("2026-12-10T16:02:42.613Z", "2026-12-10T21:02:42.614Z")); n == 0 {
+		t.Fatal("expected at+5h but actual at+5h+1ms is not the same fallback, its 1ms drift must differ")
 	}
 }
