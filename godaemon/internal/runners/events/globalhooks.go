@@ -31,6 +31,7 @@ type GlobalDeps struct {
 type Global struct {
 	d     GlobalDeps
 	delay time.Duration
+	sleep func(context.Context, time.Duration) bool
 }
 
 var _ GlobalHooks = (*Global)(nil)
@@ -52,7 +53,7 @@ func NewGlobal(d GlobalDeps) (*Global, error) {
 	case d.ReconcileAndAutostart == nil || d.WantsReconcile == nil || d.RequestImmediatePass == nil:
 		return nil, errors.New("global hooks: reconcile hooks are required")
 	}
-	return &Global{d: d, delay: agentDetectedReconcileDelay}, nil
+	return &Global{d: d, delay: agentDetectedReconcileDelay, sleep: sleep}, nil
 }
 
 func (g *Global) SetConnected(ctx context.Context, role Role, up bool) {
@@ -100,7 +101,7 @@ func (g *Global) Handle(ctx context.Context, host, session string, ev herdr.Even
 		return
 	}
 	g.d.Tasks.Go(g.d.Lifetime, "agent-detected-reconcile", func(task context.Context) {
-		if sleep(task, g.delay) {
+		if g.sleep(task, g.delay) {
 			g.d.RequestImmediatePass(host)
 		}
 	})
