@@ -82,6 +82,7 @@ type soakResult struct {
 	ShutdownSeconds float64          `json:"shutdown_seconds"`
 	RunError        string           `json:"run_error,omitempty"`
 	Samples         []soakSample     `json:"samples"`
+	CoreTables      []p3CoreTables   `json:"core_tables"`
 	Checks          []soakCheck      `json:"checks"`
 	Pass            bool             `json:"pass"`
 }
@@ -179,6 +180,9 @@ func soakMedian(xs []float64) float64 {
 	}
 	s := slices.Clone(xs)
 	sort.Float64s(s)
+	if len(s)%2 == 0 {
+		return (s[len(s)/2-1] + s[len(s)/2]) / 2
+	}
 	return s[len(s)/2]
 }
 
@@ -214,6 +218,17 @@ func soakJudge(res *soakResult) {
 	add(soakCheck{Name: "shadow DB 成長", Value: soakMedian(dl) - soakMedian(df), Limit: 64, Unit: "MiB", Rule: "DB＋WAL 最後 10% 中位數 − 最前 10% 中位數 ≤ 64 MiB"})
 	add(soakCheck{Name: "請求錯誤", Value: float64(res.Errors), Limit: 0, Unit: "次", Rule: "連線錯誤與 Go 自己回的 5xx（502／503 以外）＝ 0"})
 	add(soakCheck{Name: "卡住（疑似死鎖）", Value: float64(res.Stalls), Limit: 0, Unit: "次", Rule: "單一請求超過 30 秒沒回 ＝ 0，且關機在 60 秒內結束"})
+	changed := 0
+	for _, ct := range res.CoreTables {
+		changed += len(ct.Changed)
+		if ct.Error != "" {
+			changed++
+		}
+	}
+	if len(res.CoreTables) == 0 {
+		changed++
+	}
+	add(soakCheck{Name: "核心表零寫入", Value: float64(changed), Limit: 0, Unit: "表", Rule: "shadow 來源快照與 live 資料目錄 DB 逐表 rowcount＋max(rowid)＋內容雜湊，啟動前與關機後相同（量不到算 1）"})
 	add(soakCheck{Name: "負載有跑", Value: float64(res.Requests), Limit: 1, Unit: "次", Rule: "總請求數 ≥ 1（≥ 判定）"})
 	res.Pass = true
 	for i := range res.Checks {
@@ -281,6 +296,12 @@ func TestP3Soak(t *testing.T) {
 		t.Fatal(err)
 	}
 	src.Close()
+	watched := []struct{ label, path string }{{"shadow_source", shadowPath}, {"live", db.Path(dataDir)}}
+	befores := make([]map[string]p3TableSum, len(watched))
+	beforeErrs := make([]error, len(watched))
+	for i, w := range watched {
+		befores[i], beforeErrs[i] = p3TableSums(w.path)
+	}
 
 	var upstreamCalls atomic.Int64
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -466,6 +487,9 @@ loop:
 	res.AfterGoroutines = runtime.NumGoroutine()
 	res.Cycles, res.Requests, res.Errors, res.Stalls = cycles.Load(), requests.Load(), errs.Load(), stalls.Load()
 	res.UpstreamCalls = upstreamCalls.Load()
+	for i, w := range watched {
+		res.CoreTables = append(res.CoreTables, p3CompareTables(w.label, befores[i], beforeErrs[i], w.path))
+	}
 	soakJudge(&res)
 	if res.RunError != "" {
 		res.Pass = false

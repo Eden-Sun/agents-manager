@@ -79,6 +79,65 @@ union_resolve() {
     done
 }
 
+in_main() {
+    git merge-base --is-ancestor "$1" origin/main 2>/dev/null && return 0
+    local tree
+    tree=$(git merge-tree --write-tree origin/main "$1" 2>/dev/null) || return 1
+    [ "$tree" = "$(git rev-parse 'origin/main^{tree}')" ]
+}
+
+ledger_rows() {
+    awk -F'|' 'NF >= 5 && $0 ~ /^[[:space:]]*\|/ {
+            gap = $2; ticket = $3; owner = $4
+            gsub(/^[[:space:]]+|[[:space:]]+$/, "", gap); gsub(/^[[:space:]]+|[[:space:]]+$/, "", ticket); gsub(/^[[:space:]]+|[[:space:]]+$/, "", owner)
+            if (gap == "缺口" || gap ~ /^:?-+:?$/ || gap == "") next
+            printf "%s\t%s\t%s\n", gap, ticket, owner
+        }' |
+        jq -Rn '[inputs | split("\t") | {gap: .[0], ticket: .[1], owner: .[2],
+            items: (.[0] | gsub("（[^）]*）|\\([^)]*\\)"; "") | [splits("、")] | map(select(test("\\S"))) | length),
+            tickets: ([.[1] | scan("#[0-9]+")] | unique)}]'
+}
+
+ticket_open() {
+    if [ -n "${AM_P3_TICKET_STATES:-}" ]; then
+        [ "$(jq -r --arg n "$1" '.[$n] // "OPEN"' <<<"$AM_P3_TICKET_STATES")" != CLOSED ]
+        return
+    fi
+    local st
+    st=$(gh issue view "${1#\#}" --json state -q .state) || return 2
+    [ "$st" != CLOSED ]
+}
+
+unported_ledger() {
+    local body source rows
+    if [ -n "${AM_P3_UNPORTED_LEDGER:-}" ]; then
+        body=$(cat "$AM_P3_UNPORTED_LEDGER") || { echo null; return 0; }
+        source="AM_P3_UNPORTED_LEDGER"
+    elif body=$(gh issue view 2544 --json body -q .body 2>/dev/null) && [ -n "$body" ]; then
+        source="issue #2544"
+    else
+        echo null
+        return 0
+    fi
+    rows=$(ledger_rows <<<"$body")
+    [ "$(jq length <<<"$rows")" -gt 0 ] || { echo null; return 0; }
+    local -A state=()
+    local t rc
+    for t in $(jq -r '.[].tickets[]' <<<"$rows" | sort -u); do
+        rc=0
+        ticket_open "$t" || rc=$?
+        case $rc in
+            0) state[$t]=OPEN ;;
+            1) state[$t]=CLOSED ;;
+            *) echo null; return 0 ;;
+        esac
+    done
+    local states='{}'
+    for t in "${!state[@]}"; do states=$(jq -c --arg k "$t" --arg v "${state[$t]}" '.[$k] = $v' <<<"$states"); done
+    jq -c --arg source "$source" --argjson st "$states" \
+        '{source: $source, rows: map(. + {open: ((.tickets | length) == 0 or any(.tickets[]; $st[.] != "CLOSED"))})}' <<<"$rows"
+}
+
 DEFAULT_QUEUE="2517:W0 2526:W8 2518:W1A 2519:W1B 2530:W1E 2535:W9 2523:W4 2520:W1C 2529:W1D 2525:W6 2537:- 2527:W7 2521:W2 2522:W3 2524:W5"
 
 queue_status() {
@@ -89,7 +148,7 @@ queue_status() {
         b="origin/go/$n"
         if ! git rev-parse -q --verify "$b" >/dev/null; then
             status=missing
-        elif git merge-base --is-ancestor "$b" origin/main; then
+        elif in_main "$b"; then
             status=in_main
         elif [ "$taken" -lt "$depth" ]; then
             status=next
@@ -161,7 +220,7 @@ assemble_tree() {
     local -a order=()
     while IFS=$'\t' read -r b _ _ st; do [ "$st" = next ] && order+=("$b"); done < <(queue_status)
     for b in $extra; do
-        git merge-base --is-ancestor "$b" origin/main 2>/dev/null || order+=("$b")
+        in_main "$b" || order+=("$b")
     done
     local -A seen=()
     for b in "${order[@]}"; do
@@ -192,15 +251,19 @@ assemble_tree() {
 }
 
 prepare_tree() {
-    local int=$1 cmd="$1/godaemon/cmd/agents-managerd-go"
+    local int=$1 cmd="$1/godaemon/cmd/agents-managerd-go" contract="$1/godaemon/contract"
     HAS_CORE=0 HAS_SCENARIOS=0
-    if [ -f "$cmd/wire.go" ] && grep -q '^func buildCore' "$cmd/wire.go"; then
+    if [ -f "$cmd/wire.go" ] && grep -q '^func buildCore' "$cmd/wire.go" && grep -qs '^func shadowOptions' "$cmd"/*_test.go; then
         HAS_CORE=1
-        cp "$ROOT/godaemon/cmd/agents-managerd-go/p3report_snapshot_test.go" "$cmd/"
+        cp "$ROOT/godaemon/cmd/agents-managerd-go/p3report_snapshot_test.go" "$ROOT/godaemon/cmd/agents-managerd-go/p3tables_test.go" "$cmd/"
+    else
+        rm -f "$cmd/p3report_snapshot_test.go"
     fi
-    if grep -qs '^var shadowScenarios' "$int/godaemon/contract/p3_shadow_test.go"; then
+    if grep -qs '^var shadowScenarios' "$contract/p3_shadow_test.go"; then
         HAS_SCENARIOS=1
-        cp "$ROOT/godaemon/contract/p3report_snapshot_test.go" "$int/godaemon/contract/"
+        cp "$ROOT/godaemon/contract/p3report_snapshot_test.go" "$contract/"
+    else
+        rm -f "$contract/p3report_snapshot_test.go"
     fi
 }
 
@@ -272,7 +335,7 @@ main() {
         [ "$sup_tree" = "$int" ] && pkgs+=(./internal/supervisor)
         go_rc=0
         run_go "$int" "$log" -tags p3report \
-            -run 'TestP3ReportSnapshot|TestP3ReportScenarioTable|TestP3PendingListCoversEveryUnportedRoute|TestP3ScopeMatrixAgreesWithRust|TestP3WebSocketMatrixAgreesWithRust|TestShadowReplay' \
+            -run 'TestP3ReportSnapshot|TestP3TableSumsDetectSameSizeUpdate|TestP3ReportScenarioTable|TestP3PendingListCoversEveryUnportedRoute|TestP3ScopeMatrixAgreesWithRust|TestP3WebSocketMatrixAgreesWithRust|TestP3SSEMatrixAgreesWithRust|TestP3SharePortalSSEIsStillPending|TestShadowReplay' \
             "${pkgs[@]}" || go_rc=$?
         [ -n "$ref" ] || [ "$attempt" = 2 ] && break
         local -a breakers=()
@@ -303,7 +366,7 @@ main() {
         matrix_source=AM_P3_MATRIX_LOG
     fi
     local matrix_tests matrix_out
-    matrix_tests=$(go_events_for "$matrix_log" /contract | jq -c '[.[] | select(.test | test("^TestP3(ScopeMatrix|WebSocketMatrix)"))]')
+    matrix_tests=$(go_events_for "$matrix_log" /contract | jq -c '[.[] | select(.test | test("^TestP3(ScopeMatrix|WebSocketMatrix|SSEMatrix|SharePortalSSE)"))]')
     matrix_out=$(go_output_for /contract "$matrix_log" | grep -E 'requests; Go answered|diffs \(|AM_P2_RUST_BIN' | head -20 || true)
 
     local shadow_json='null' shadow_source=none
@@ -320,6 +383,8 @@ main() {
         fi
     fi
 
+    local table_selftest
+    table_selftest=$(go_events_for "$log" agents-managerd-go | jq -r '[.[] | select(.test == "TestP3TableSumsDetectSameSizeUpdate") | .status] | .[0] // "not_run"')
     local sup_tests
     sup_tests=$(go_events_for "$sup_log" /internal/supervisor | jq -c '[.[] | select(.test | test("^TestShadowReplay"))]')
 
@@ -331,7 +396,7 @@ main() {
     local report="$work/report.json"
     jq -n \
         --arg generated "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
-        --arg ref "$base_ref" --arg mode "$([ -n "$ref" ] && echo ref || echo integration)" \
+        --arg ref "$base_ref" --arg base_sha "$(git rev-parse --short "$base_ref")" --arg mode "$([ -n "$ref" ] && echo ref || echo integration)" \
         --arg main_sha "$(git rev-parse --short origin/main)" \
         --argjson merges "$MERGES" --argjson first_errors "$first_errors" --argjson queue "$(queue_json)" \
         --argjson soak "$(soak_input "$out_dir")" \
@@ -339,6 +404,7 @@ main() {
         --argjson go_rc "$go_rc" \
         --argjson ports "$ports_tsv" --argjson events "$events_tsv" \
         --argjson unported "$(unported_counts "$int/godaemon")" \
+        --argjson ledger "$(unported_ledger)" --arg table_selftest "$table_selftest" \
         --argjson routes "$(pending_routes "$int/godaemon/contract/fixtures/p3_pending.tsv")" \
         --arg routes_line "$routes_line" \
         --argjson snapshot "${snapshot:-null}" \

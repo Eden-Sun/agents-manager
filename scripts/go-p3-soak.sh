@@ -44,17 +44,21 @@ soak_main() {
     P3_WORK=$work P3_KEEP=$keep
     trap cleanup EXIT
 
-    git worktree add -q --detach "$int" "${ref:-origin/main}"
+    local base_ref=${ref:-origin/main} fixture_ref=""
+    git worktree add -q --detach "$int" "$base_ref"
     MERGES='[]'
     if [ -z "$ref" ]; then
-        local fixture_ref=${AM_P3_SOAK_FIXTURE_REF:-origin/go/2504}
+        fixture_ref=${AM_P3_SOAK_FIXTURE_REF:-origin/go/2504}
         AM_P3_REPORT_EXTRA="$fixture_ref" assemble_tree "$int"
     fi
+    local tree
+    tree=$(jq -n --arg base_ref "$base_ref" --arg base_sha "$(git rev-parse --short "$base_ref")" --arg fixture_ref "$fixture_ref" --argjson merges "$MERGES" \
+        '{base_ref: $base_ref, base_sha: $base_sha, fixture_ref: $fixture_ref, merges: $merges}')
     local cmd="$int/godaemon/cmd/agents-managerd-go"
     if ! grep -qs -- '"shadow-run"' "$cmd/main.go"; then
-        jq -n --argjson merges "$MERGES" '{pass: false, run_error: "整合樹的 daemon 沒有 --shadow-db／--shadow-run（W0 #2517 還沒合進來）", merges: $merges, duration_seconds: 0, checks: [], samples: []}' >"$work/soak.json"
+        jq -n --argjson tree "$tree" '$tree + {pass: false, go_test_exit: null, run_error: "整合樹的 daemon 沒有 --shadow-db／--shadow-run（W0 #2517 還沒合進來）", duration_seconds: 0, checks: [], samples: []}' >"$work/soak.json"
     else
-        cp "$ROOT/godaemon/cmd/agents-managerd-go/p3soak_test.go" "$cmd/"
+        cp "$ROOT/godaemon/cmd/agents-managerd-go/p3soak_test.go" "$ROOT/godaemon/cmd/agents-managerd-go/p3tables_test.go" "$cmd/"
         local -a fixtures=()
         [ -f "$int/godaemon/$HOOK_FIXTURE/trace.jsonl" ] && fixtures+=("../../$HOOK_FIXTURE")
         local extra
@@ -90,10 +94,10 @@ soak_main() {
         local line
         line=$(go_output_for agents-managerd-go "$log" | sed -n 's/^P3SOAK //p' | head -1)
         if [ -n "$line" ]; then
-            jq --argjson merges "$MERGES" --argjson rc "$rc" '. + {merges: $merges, go_test_exit: $rc}' <<<"$line" >"$work/soak.json"
+            jq --argjson tree "$tree" --argjson rc "$rc" '. + $tree + {go_test_exit: $rc}' <<<"$line" >"$work/soak.json"
         else
-            jq -n --argjson merges "$MERGES" --argjson rc "$rc" --argjson build "$(build_errors "$log")" \
-                '{pass: false, run_error: "壓測沒有產出（go test 結束碼 \($rc)）", build_errors: $build, merges: $merges, duration_seconds: 0, checks: [], samples: []}' >"$work/soak.json"
+            jq -n --argjson tree "$tree" --argjson rc "$rc" --argjson build "$(build_errors "$log")" \
+                '$tree + {pass: false, go_test_exit: $rc, run_error: "壓測沒有產出（go test 結束碼 \($rc)）", build_errors: $build, duration_seconds: 0, checks: [], samples: []}' >"$work/soak.json"
         fi
     fi
     mkdir -p "$out_dir"

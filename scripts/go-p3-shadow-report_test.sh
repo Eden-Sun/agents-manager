@@ -42,40 +42,109 @@ got=$(pending_routes "$tmp/p.tsv" | jq -c .)
 [ "$got" = '{"total":3,"by_ticket":[{"ticket":"P3-1 #1","count":2},{"ticket":"rust-405","count":1}]}' ] || bad "pending_routes: $got"
 
 default_events='{"X":"W1D #2529（說明）","Y":"地基缺口：沒有"}'
+default_snapshot='{"build_ok":true,"start_ok":true,"shutdown_left":null,"deny_calls":0,"wiring_missing":{"a.x":["P","Q"],"a.y":["P","Q"]},"build_error":"open /home/u/x.db: token=abc","core_tables":[{"db":"shadow_source","tables":3,"changed":[]},{"db":"live","tables":3,"changed":[]}]}'
+pass_matrix='[{"test":"TestP3ScopeMatrixAgreesWithRust","status":"pass"},{"test":"TestP3WebSocketMatrixAgreesWithRust","status":"pass"},{"test":"TestP3SSEMatrixAgreesWithRust","status":"pass"}]'
+default_queue='[{"branch":"origin/go/1","ticket":"#1","wire":"W0","status":"in_main"},{"branch":"origin/go/2","ticket":"#2","wire":"W8","status":"next"}]'
+default_merges='[{"branch":"origin/go/2","sha":"bbb2222","status":"merged","conflicts":[]},{"branch":"origin/go/2505","sha":"ccc3333","status":"merged","conflicts":[]}]'
+default_ledger='{"source":"t","rows":[{"gap":"a、b","ticket":"#1","owner":"x","items":2,"tickets":["#1"],"open":true},{"gap":"c","ticket":"#2","owner":"y","items":1,"tickets":["#2"],"open":false}]}'
 build() {
-    jq -n --arg generated t --arg ref r --arg mode integration --arg main_sha m \
-        --argjson merges "${MERGES_IN:-[]}" --argjson first_errors '[]' --argjson queue '[]' --argjson soak "${SOAK_IN:-null}" \
-        --argjson has_core 1 --argjson has_scenarios 1 --argjson has_sup 1 --argjson go_rc 0 \
+    jq -n --arg generated t --arg ref r --arg base_sha aaa1111 --arg mode integration --arg main_sha aaa1111 \
+        --argjson merges "${MERGES_IN:-$default_merges}" --argjson first_errors '[]' --argjson queue "${QUEUE_IN:-$default_queue}" --argjson soak "${SOAK_IN:-null}" \
+        --argjson has_core "${HAS_CORE_IN:-1}" --argjson has_scenarios 1 --argjson has_sup 1 --argjson go_rc 0 \
         --argjson ports '{"A":"W6"}' --argjson events "${EVENTS_IN:-$default_events}" \
-        --argjson unported '[]' --argjson routes null --arg routes_line "10 routes: Go 4, pending 6" \
-        --argjson snapshot '{"build_ok":true,"start_ok":true,"shutdown_left":null,"deny_calls":0,"wiring_missing":{"a.x":["P","Q"],"a.y":["P","Q"]},"build_error":"open /home/u/x.db: token=abc"}' \
+        --argjson unported '[]' --argjson ledger "${LEDGER_IN:-$default_ledger}" --arg table_selftest "${SELFTEST_IN:-pass}" \
+        --argjson routes null --arg routes_line "10 routes: Go 4, pending 6" \
+        --argjson snapshot "${SNAPSHOT_IN:-$default_snapshot}" \
         --argjson scenarios '[{"name":"s1","runnable":true},{"name":"s2","runnable":true}]' \
-        --argjson matrix_tests '[{"test":"TestP3ScopeMatrixAgreesWithRust","status":"pass"},{"test":"TestP3WebSocketMatrixAgreesWithRust","status":"pass"}]' \
+        --argjson matrix_tests "${MATRIX_IN:-$pass_matrix}" \
         --arg matrix_out "" --arg matrix_source integration \
         --argjson shadow "$1" --arg shadow_source AM_P3_SHADOW_REPORT \
         --argjson sup_tests '[]' --argjson sup_build_failed false --arg sup_ref r --argjson sup_rc 0 --argjson build_errors '[]' \
         -f scripts/go-p3-shadow-report-build.jq
 }
-zero='{"scenarios":[{"name":"s1","status":"zero_diff"},{"name":"s2","status":"zero_diff"}],"diff_rate":0}'
+render() { jq -r -f scripts/go-p3-shadow-report.jq; }
+gate() { jq -r --arg i "$1" '.gate[] | select(.item | startswith($i)) | .status'; }
+ready() { jq -r --arg i "$1" '.readiness[] | select(.item | startswith($i)) | .status'; }
+zero='{"scenarios":[{"name":"s1","status":"zero_diff","report":{"diff_units":0,"total_units":40}},{"name":"s2","status":"zero_diff","report":{"diff_units":0,"total_units":60}}],"diff_rate":0,"diff_units":0,"total_units":100}'
 small='{"scenarios":[{"name":"s1","status":"zero_diff"},{"name":"s2","status":"diff"}],"diff_rate":0.004}'
+edge='{"scenarios":[{"name":"s1","status":"zero_diff"},{"name":"s2","status":"diff"}],"diff_rate":0.005}'
 big='{"scenarios":[{"name":"s1","status":"zero_diff"},{"name":"s2","status":"diff"}],"diff_rate":0.02}'
-[ "$(build "$zero" | jq -r '.gate[0].status, .gate[1].status' | tr '\n' ,)" = "通過,通過," ] || bad "all zero_diff and both matrices pass"
-[ "$(build "$small" | jq -r '.gate[1].status')" = "待簽核" ] || bad "diff under 0.5% waits for sign-off"
-[ "$(build "$big" | jq -r '.gate[1].status')" = "未達" ] || bad "diff over 0.5% fails"
-[ "$(build null | jq -r '.gate[1].status, .shadow.scenarios[0].status' | tr '\n' ,)" = "未達,no_bundle," ] || bad "no recording is not a pass"
+[ "$(build "$zero" | jq -r '.gate[].status' | tr '\n' ,)" = "通過,通過,通過,通過,未達," ] || bad "all zero_diff and all three matrices pass: $(build "$zero" | jq -c '[.gate[].status]')"
+[ "$(build "$small" | gate 2)" = "待簽核" ] || bad "diff under 0.5% waits for sign-off"
+[ "$(build "$edge" | gate 2)" = "未達" ] || bad "diff of exactly 0.5% fails"
+[ "$(build "$big" | gate 2)" = "未達" ] || bad "diff over 0.5% fails"
+[ "$(build null | jq -r '(.gate[] | select(.item | startswith("2")) | .status), .shadow.scenarios[0].status' | tr '\n' ,)" = "未達,no_bundle," ] || bad "no recording is not a pass"
+
 r=$(build "$zero")
+[ "$(jq -r '.shadow.scenarios | map("\(.name):\(.diff_units)/\(.total_units)=\(.diff_rate)") | join(",")' <<<"$r")" = "s1:0/40=0,s2:0/60=0" ] || bad "per-scenario units: $(jq -c .shadow.scenarios <<<"$r")"
+md=$(render <<<"$r")
+grep -q '^| s1 | zero_diff | 0 | 40 | 0% | 是 | — |$' <<<"$md" || bad "per-scenario units row in markdown"
+grep -q '^| s1 | no_bundle | 未量測 | 未量測 | 未量測 | 是 | — |$' <<<"$(build null | render)" || bad "unreplayed scenarios show 未量測"
+
+for ws in fail skip; do
+    m=$(jq -c --arg s "$ws" 'map(if .test == "TestP3WebSocketMatrixAgreesWithRust" then .status = $s else . end)' <<<"$pass_matrix")
+    out=$(MATRIX_IN=$m build "$zero")
+    [ "$(gate 1a <<<"$out")" = "通過" ] && [ "$(gate 1b <<<"$out")" != "通過" ] || bad "scope pass + ws $ws must not pass 1b: $(jq -c '[.gate[].status]' <<<"$out")"
+    [ "$(jq -r '.p4_risks[0].status' <<<"$out")" != "已解" ] || bad "ws $ws leaves the matrix risk open"
+done
+m='[{"test":"TestP3ScopeMatrixAgreesWithRust","status":"pass"},{"test":"TestP3WebSocketMatrixAgreesWithRust","status":"pass"},{"test":"TestP3SharePortalSSEIsStillPending","status":"pass"}]'
+out=$(MATRIX_IN=$m build "$zero")
+[ "$(gate 1c <<<"$out")" = "未量測" ] || bad "pending share SSE is not a pass: $(gate 1c <<<"$out")"
+jq -r '.gate[] | select(.item | startswith("1c")) | .detail' <<<"$out" | grep -q 'SSE 仍待接' || bad "pending share SSE detail"
+render <<<"$out" | grep -q '分享 SSE 矩陣 `not_run`' || bad "markdown names the SSE matrix status"
+[ "$(MATRIX_IN='[]' build "$zero" | gate 1a)" = "未量測" ] || bad "a matrix that did not run is 未量測"
+
+[ "$(SNAPSHOT_IN=$(jq -c '.deny_calls = 1' <<<"$default_snapshot") build "$zero" | ready "--shadow-db")" = "未達" ] || bad "one denyPort call fails startup readiness"
+[ "$(SNAPSHOT_IN=$(jq -c '.shutdown_left = ["x"]' <<<"$default_snapshot") build "$zero" | ready "--shadow-db")" = "未達" ] || bad "a loop left after shutdown fails startup readiness"
+[ "$(build "$zero" | ready "--shadow-db")" = "通過" ] || bad "clean startup passes"
+
+out=$(HAS_CORE_IN=0 SNAPSHOT_IN=null build "$zero")
+[ "$(jq -r '.summary.pending_ports, .summary.wiring_missing' <<<"$out" | tr '\n' ,)" = "未量測,未量測," ] || bad "no W0/snapshot must be 未量測: $(jq -c .summary <<<"$out")"
+[ "$(ready RuntimeSet <<<"$out"),$(ready 各領域 <<<"$out"),$(ready "--shadow-db" <<<"$out"),$(ready "零核心表寫入（起關）" <<<"$out")" = "未量測,未量測,未量測,未量測" ] || bad "no W0/snapshot readiness: $(jq -c '[.readiness[].status]' <<<"$out")"
+md=$(render <<<"$out")
+grep -q 'pendingPorts（`wire_ports.go`）未量測' <<<"$md" || bad "markdown pendingPorts 未量測"
+grep -q '剩 0' <<<"$md" && bad "markdown must not say 剩 0 without a snapshot"
+out=$(SNAPSHOT_IN='{"build_ok":false,"build_error":"x"}' build "$zero")
+[ "$(ready 各領域 <<<"$out")" = "未量測" ] || bad "a failed buildCore leaves Wiring.Missing unmeasured"
+
+changed=$(jq -c '.core_tables[1].changed = [{"table":"bots","before":{"rows":2,"hash":"a"},"after":{"rows":2,"hash":"b"}}]' <<<"$default_snapshot")
+[ "$(SNAPSHOT_IN=$changed build "$zero" | ready "零核心表寫入（起關）")" = "未達" ] || bad "a changed core table fails"
+render <<<"$(SNAPSHOT_IN=$changed build "$zero")" | grep -q 'live.bots：2 列→2 列、雜湊 a→b' || bad "markdown lists the changed table"
+[ "$(SNAPSHOT_IN=$(jq -c '.core_tables[0].error = "after: boom"' <<<"$default_snapshot") build "$zero" | ready "零核心表寫入（起關）")" = "未量測" ] || bad "a table checksum error is 未量測"
+[ "$(SELFTEST_IN=fail build "$zero" | ready "零核心表寫入（起關）")" = "未量測" ] || bad "a failed checksum self-test is not trusted"
+[ "$(build "$zero" | ready "零核心表寫入（起關）")" = "通過" ] || bad "unchanged core tables pass"
+
+[ "$(build "$zero" | jq -r '.summary.unported_ledger')" = "1/2 列未關" ] || bad "ledger summary"
+[ "$(build "$zero" | ready "#2544")" = "未達" ] || bad "an open #2544 row fails"
+[ "$(LEDGER_IN=null build "$zero" | ready "#2544")" = "未量測" ] || bad "no ledger is 未量測"
+[ "$(build "$zero" | jq -r '.p4_risks | length')" -ge 8 ] || bad "P4 risk list"
+render <<<"$(build "$zero")" | grep -q '^## P4 風險清單$' || bad "markdown P4 risk section"
+
 [ "$(jq -r '.summary.wiring_missing, .summary.routes_pending, .summary.routes_go' <<<"$r" | tr '\n' ,)" = "2,6,4," ] || bad "summary numbers: $(jq -c .summary <<<"$r")"
 [ "$(jq -r '.wiring.pending_event_inputs_by_owner | map(.owner) | join(",")' <<<"$r")" = "W1D #2529,地基缺口" ] || bad "event input owners"
 [ "$(jq -r '.startup.build_error' <<<"$r")" = "open <path>: <redacted>" ] || bad "paths and tokens are scrubbed: $(jq -r .startup.build_error <<<"$r")"
 [ "$(MERGES_IN='[{"branch":"b","status":"conflict","conflicts":["x.go"]}]' build "$zero" | jq -r '.missing_branches | join(",")')" = "b" ] || bad "conflicting branches are listed as missing"
-soak_ok='{"duration_seconds":3600,"warmup_seconds":300,"requests":5,"pass":true,"checks":[{"name":"g","value":1,"limit":50,"pass":true,"unit":"個","rule":"r"}],"samples":[{"t":0,"goroutines":1,"rss":1,"heap_inuse":1,"fds":1,"db_bytes":1,"requests":1,"errors":0,"stalls":0}],"fixtures":[],"statuses":{"200":5},"error_samples":["GET /x: dial 127.0.0.1:9 refused"],"shutdown_seconds":1}'
-[ "$(build null | jq -r '.gate[2].status')" = "未達" ] || bad "no soak output fails gate 3"
+
+soak_ok='{"base_ref":"origin/main","base_sha":"aaa1111","fixture_ref":"origin/go/2504","merges":[{"branch":"origin/go/2","sha":"bbb2222","status":"merged","conflicts":[]},{"branch":"origin/go/2504","sha":"ddd4444","status":"merged","conflicts":[]}],"go_test_exit":0,"duration_seconds":3600,"warmup_seconds":300,"requests":5,"replay_cycles":3,"replay_requests_per_cycle":2,"read_routes":1,"pass":true,"checks":[{"name":"g","value":1,"limit":50,"pass":true,"unit":"個","rule":"r"},{"name":"核心表零寫入","value":0,"limit":0,"pass":true,"unit":"表","rule":"t"}],"core_tables":[{"db":"live","tables":3,"changed":[]}],"samples":[{"t":0,"goroutines":1,"rss":1,"heap_inuse":1,"fds":1,"db_bytes":1,"requests":1,"errors":0,"stalls":0}],"fixtures":["shadow/hooks"],"statuses":{"200":5},"error_samples":["GET /x: dial 127.0.0.1:9 refused"],"shutdown_seconds":1}'
+s3() { SOAK_IN=$1 build null | gate 3; }
+[ "$(build null | gate 3)" = "未達" ] || bad "no soak output fails gate 3"
 [ "$(EVENTS_IN=null build null | jq -r '.readiness[1].status, .summary.pending_event_inputs' | tr '\n' ,)" = "未量測,未量測," ] || bad "a missing pendingEventInputs table is not a pass"
-[ "$(SOAK_IN=$soak_ok build null | jq -r '.gate[2].status')" = "通過" ] || bad "a passing 1h soak passes gate 3"
-[ "$(SOAK_IN=$(jq -c '.duration_seconds = 600' <<<"$soak_ok") build null | jq -r '.gate[2].status')" = "未達" ] || bad "a short soak does not count"
-[ "$(SOAK_IN=$(jq -c '.pass = false | .checks[0].pass = false' <<<"$soak_ok") build null | jq -r '.gate[2].status')" = "未達" ] || bad "a failed check fails gate 3"
+[ "$(s3 "$soak_ok")" = "通過" ] || bad "a passing 1h soak on the report tree passes gate 3: $(SOAK_IN=$soak_ok build null | jq -c .soak_problems)"
+[ "$(SOAK_IN=$soak_ok build null | ready "零核心表寫入（1 小時壓測）")" = "通過" ] || bad "soak core tables"
+for mut in '.duration_seconds = 600' '.pass = false | .checks[0].pass = false' '.checks[0].pass = false' '.go_test_exit = 1' 'del(.go_test_exit)' \
+    'del(.base_sha)' '.base_sha = "fff9999"' '.merges[0].sha = "eee5555"' '.merges = [.merges[1]]' '.merges[0].status = "conflict"' \
+    '.checks = [.checks[0]]' '.fixtures = []' '.replay_cycles = 0' '.requests = 0' '.run_error = "x"' '.checks = []'; do
+    [ "$(s3 "$(jq -c "$mut" <<<"$soak_ok")")" = "未達" ] || bad "soak mutation must fail gate 3: $mut"
+done
 [ "$(SOAK_IN=$soak_ok build null | jq -r '.soak.error_samples[0]')" = "GET /x: dial <addr>:9 refused" ] || bad "soak error samples are scrubbed"
-jq -r -f scripts/go-p3-shadow-report.jq <<<"$(SOAK_IN=$soak_ok build null)" | grep -q '^| g | 1 個 | 50 個 | ✅ | r |$' || bad "soak checks table"
+md=$(render <<<"$(SOAK_IN=$soak_ok build null)")
+grep -q '^| g | 1 個 | 50 個 | ✅ | r |$' <<<"$md" || bad "soak checks table"
+grep -q '^| 壓測樹分支 | commit | 結果 |$' <<<"$md" && grep -q '^| 報告樹分支 | commit | 結果 |$' <<<"$md" || bad "markdown lists both trees"
+grep -q '基底 `origin/main`＝`aaa1111`' <<<"$md" || bad "markdown names the soak base"
+failed_soak='{"base_ref":"origin/main","base_sha":"aaa1111","fixture_ref":"origin/go/2504","merges":[],"pass":false,"go_test_exit":null,"run_error":"整合樹的 daemon 沒有 --shadow-db","duration_seconds":0,"checks":[],"samples":[]}'
+md=$(render <<<"$(SOAK_IN=$failed_soak build null)") || bad "a failed soak JSON must still render"
+grep -q '關機 — 秒' <<<"$md" || bad "null shutdown_seconds renders as —"
+grep -q '不計分' <<<"$md" || bad "failed soak is not scored"
 
 repo="$tmp/repo"
 git init -q "$repo"
@@ -86,19 +155,53 @@ git init -q "$repo"
     git commit -q --allow-empty -m base
     git update-ref refs/remotes/origin/main HEAD
     git update-ref refs/remotes/origin/go/1 HEAD
-    git commit -q --allow-empty -m a
+    echo a >a && git add a && git commit -q -m a
     git update-ref refs/remotes/origin/go/2 HEAD
     git update-ref refs/remotes/origin/go/3 HEAD
     git update-ref refs/remotes/origin/go/4 HEAD
+    git checkout -q --detach refs/remotes/origin/main
+    echo w0 >w0 && git add w0 && git commit -q -m w0
+    git update-ref refs/remotes/origin/go/5 HEAD
+    git checkout -q --detach refs/remotes/origin/main
+    echo m >m && git add m && git commit -q -m m
+    git cherry-pick refs/remotes/origin/go/5 >/dev/null
+    git update-ref refs/remotes/origin/main HEAD
 )
+got=$(cd "$repo" && AM_P3_REPORT_QUEUE="5:W0 2:W8" queue_status | cut -f4 | tr '\n' ,)
+[ "$got" = "in_main,next," ] || bad "a branch rebased into main counts as in_main: $got"
 got=$(cd "$repo" && AM_P3_REPORT_QUEUE="1:W0 2:W8 9:W1 3 4:W2" queue_status | cut -f2,3,4 | tr '\t\n' ':,')
 [ "$got" = "1:W0:in_main,2:W8:next,9:W1:missing,3:-:waiting,4:W2:waiting," ] || bad "queue_status: $got"
 got=$(cd "$repo" && AM_P3_REPORT_DEPTH=2 AM_P3_REPORT_QUEUE="1 2 3" queue_status | cut -f4 | tr '\n' ,)
 [ "$got" = "in_main,next,next," ] || bad "queue depth: $got"
 
-md=$(jq -r -f scripts/go-p3-shadow-report.jq <<<"$r")
+md=$(render <<<"$r")
 grep -q '^| pendingPorts 剩餘 | 1 |$' <<<"$md" || bad "markdown overview row"
 grep -q '✅ 通過' <<<"$md" || bad "markdown gate marks"
+
+cat >"$tmp/ledger.md" <<'MD'
+說明文字 | 不是表格
+| 缺口 | 負責單 | 負責人 |
+|---|---|---|
+| a、b（含 c、d）、e | #11 | p |
+| f | #12、#13 | q |
+| g | 本表下方新單 | r |
+MD
+got=$(AM_P3_UNPORTED_LEDGER="$tmp/ledger.md" AM_P3_TICKET_STATES='{"#11":"CLOSED","#12":"CLOSED","#13":"OPEN"}' unported_ledger | jq -c '.rows | map([.items, .tickets, .open])')
+[ "$got" = '[[3,["#11"],false],[1,["#12","#13"],true],[1,[],true]]' ] || bad "unported_ledger: $got"
+[ "$(AM_P3_UNPORTED_LEDGER="$tmp/none.md" unported_ledger 2>/dev/null)" = null ] || bad "an unreadable ledger is null"
+
+pt="$tmp/pt"
+mkdir -p "$pt/godaemon/cmd/agents-managerd-go" "$pt/godaemon/contract"
+touch "$pt/godaemon/cmd/agents-managerd-go/p3report_snapshot_test.go" "$pt/godaemon/contract/p3report_snapshot_test.go"
+prepare_tree "$pt"
+[ "$HAS_CORE$HAS_SCENARIOS" = 00 ] || bad "prepare_tree without deps: $HAS_CORE$HAS_SCENARIOS"
+[ -e "$pt/godaemon/cmd/agents-managerd-go/p3report_snapshot_test.go" ] && bad "prepare_tree must drop the in-tree snapshot probe without W0"
+[ -e "$pt/godaemon/contract/p3report_snapshot_test.go" ] && bad "prepare_tree must drop the in-tree scenario probe without go/2528"
+printf 'package main\nfunc buildCore(o options) {}\n' >"$pt/godaemon/cmd/agents-managerd-go/wire.go"
+printf 'package main\nfunc shadowOptions(t any) {}\n' >"$pt/godaemon/cmd/agents-managerd-go/wire_test.go"
+printf 'package contract\nvar shadowScenarios = 1\n' >"$pt/godaemon/contract/p3_shadow_test.go"
+prepare_tree "$pt"
+[ "$HAS_CORE$HAS_SCENARIOS" = 11 ] && [ -s "$pt/godaemon/cmd/agents-managerd-go/p3tables_test.go" ] && [ -s "$pt/godaemon/contract/p3report_snapshot_test.go" ] || bad "prepare_tree copies probes when deps exist"
 
 # shellcheck source=scripts/go-p3-soak.sh
 . scripts/go-p3-soak.sh
