@@ -435,9 +435,13 @@ const SHELLS: &[&str] = &[
 ];
 
 /// 已知的 agent CLI 行程名；它們自己開的 port 不算伺服器 pane 的 port（見 [`PaneFacts::listen_pids`]）。
-const AGENT_CLIS: &[&str] = &["claude", "codex", "grok", "agy"];
+const AGENT_CLIS: &[&str] = &["claude", "codex", "grok", "agy", "muse"];
 /// agent CLI 有些是 node／bun 腳本：`node /…/bin/claude` 的行程名是 `node`，要看第一個非旗標的參數。
 const SCRIPT_RUNNERS: &[&str] = &["node", "bun", "deno"];
+
+fn is_agent_cli_name(name: &str) -> bool {
+    AGENT_CLIS.contains(&name) || name.starts_with("muse-bin-")
+}
 
 /// 這個行程是不是 agent CLI 本身（看行程名，不看 argv 子字串）。`node next dev`、`python -m http.server` 這類 dev server 不是。
 pub(crate) fn is_agent_cli(argv: &str) -> bool {
@@ -446,11 +450,11 @@ pub(crate) fn is_agent_cli(argv: &str) -> bool {
         base.strip_suffix(".js").or_else(|| base.strip_suffix(".mjs")).unwrap_or(base).to_string()
     };
     let exe = name(exe_name(argv));
-    if AGENT_CLIS.contains(&exe.as_str()) {
+    if is_agent_cli_name(&exe) {
         return true;
     }
     SCRIPT_RUNNERS.contains(&exe.as_str())
-        && argv.split_whitespace().skip(1).find(|a| !a.starts_with('-')).is_some_and(|script| AGENT_CLIS.contains(&name(script).as_str()))
+        && argv.split_whitespace().skip(1).find(|a| !a.starts_with('-')).is_some_and(|script| is_agent_cli_name(&name(script)))
 }
 
 /// 以 herdr 報的 shell pid 為根，沿 `ps -A` 的 ppid 樹把**全部子孫**算進這顆 pane（§6.5e 的 GC 守門）。
@@ -1114,6 +1118,21 @@ mod tests {
             assert!(is_agent_cli(yes), "{yes}");
         }
         for no in ["node next dev", "python3 -m http.server", "vim agy.txt", "node server.js --name claude", "-zsh", "/usr/bin/agyd", "node"] {
+            assert!(!is_agent_cli(no), "{no}");
+        }
+    }
+
+    #[test]
+    fn muse_bin_versioned_executable_is_recognised_as_agent_cli() {
+        for yes in [
+            "muse",
+            "muse-bin-1.4.28-R10562.1",
+            "/home/u/.local/bin/muse-bin-1.4.28-R10562.1",
+            "node /x/bin/muse-bin-1.4.28-R10562.1",
+        ] {
+            assert!(is_agent_cli(yes), "{yes}");
+        }
+        for no in ["muse-bin", "muse-binfoo", "xmuse-bin-1.4.28", "claude-bin-1.4.28", "codex-bin-1.4.28", "node muse-bin"] {
             assert!(!is_agent_cli(no), "{no}");
         }
     }
