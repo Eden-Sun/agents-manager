@@ -207,6 +207,45 @@ func TestAFailedExactTextCorrectionIsRetriedFromTheCheckpoint(t *testing.T) {
 	}
 }
 
+func TestAFailedExactTextWriteKeepsTheCheckpointAndTheOldText(t *testing.T) {
+	t.Parallel()
+	for name, trigger := range map[string]string{
+		"message update fails": "BEFORE UPDATE OF content ON messages",
+		"turn update fails":    "BEFORE UPDATE OF prompt_text ON turns",
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := newFx(t, "claude", "screen text")
+			path := withLog(t, f)
+			cp := ProofCheckpoint(delivery.Proof{Kind: delivery.ProofTranscript, Format: delivery.LogClaude, Path: path, SessionID: "sess-d"}, 0)
+			f.seedTurn("screen text", cp)
+			exact := "transcript original text"
+			if err := writeFile(path, userLine(exact)+"\n"); err != nil {
+				t.Fatal(err)
+			}
+			f.rawExec("CREATE TRIGGER am_test_reject_correction " + trigger + " BEGIN SELECT RAISE(ABORT, 'injected correction failure'); END")
+			if err := f.svc.RetryExactText(context.Background(), f.turn()); err == nil {
+				t.Fatal("a failed correction write must be reported")
+			}
+			if err := f.svc.RecordExactText(context.Background(), "t1", "m1", exact); err == nil {
+				t.Fatal("RecordExactText must return the write failure")
+			}
+			turn := f.turn()
+			eq(t, f.message(), "screen text", "message rolled back")
+			eq(t, *turn.PromptText, "screen text", "prompt_text untouched")
+			eq(t, turn.ComposerDraftProof != nil, true, "the checkpoint survives a failed write")
+			f.rawExec("DROP TRIGGER am_test_reject_correction")
+			if err := f.svc.RetryExactText(context.Background(), f.turn()); err != nil {
+				t.Fatal(err)
+			}
+			turn = f.turn()
+			eq(t, f.message(), exact, "message corrected on retry")
+			eq(t, *turn.PromptText, exact, "prompt_text corrected on retry")
+			eq(t, turn.ComposerDraftProof == nil, true, "checkpoint cleared")
+		})
+	}
+}
+
 func TestRetryAfterAFailedCorrectionPicksOursOutOfTwoNewMessages(t *testing.T) {
 	t.Parallel()
 	draft := "重試時要挑出的本則"
