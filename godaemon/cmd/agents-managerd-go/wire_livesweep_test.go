@@ -4,6 +4,8 @@ import (
 	"context"
 	"crypto/sha256"
 	"database/sql"
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -177,3 +179,78 @@ func TestLiveSweepAndIdleSleepShareOneBackgroundCounts(t *testing.T) {
 		t.Fatalf("idlesleep 讀的是同一份：%d %v", n, ok)
 	}
 }
+
+type argReads struct {
+	ports.RunPaneReader
+	got  []string
+	text string
+	err  error
+}
+
+func (r *argReads) ReadRunPane(_ context.Context, bot ports.BotID, sess *ports.SessionID, pane string, src ports.PaneReadSource, lines uint32) (*string, error) {
+	s := "<nil>"
+	if sess != nil {
+		s = string(*sess)
+	}
+	r.got = append(r.got, fmt.Sprintf("%s/%s/%s/%s/%d", bot, s, pane, src, lines))
+	t := r.text
+	return &t, r.err
+}
+
+func TestEveryLiveReadPassesTheRunsBotSessionPaneSourceAndLines(t *testing.T) {
+	c, _ := liveSweepCore(t)
+	r := &argReads{text: "x"}
+	c.rt.RunPaneReader = r
+	o, ctx := c.livesweep.observer, context.Background()
+	pane := "pc"
+	o.Grok.ReadVisible(ctx, "rc", "pc", 60)
+	o.Agy.Read(ctx, "rc", "pc", "recent", 1000)
+	o.Claude.FreshVisible(ctx, db.Run{ID: "rc", BotID: "c", PaneID: &pane, HerdrSession: ptrStr("test")})
+	want := []string{"c/test/pc/visible/60", "c/test/pc/recent/1000", "c/test/pc/visible/80"}
+	if fmt.Sprint(r.got) != fmt.Sprint(want) {
+		t.Fatalf("讀取實參：%v want %v", r.got, want)
+	}
+}
+
+func TestALiveReadOfARunWithANullPaneOrAReaderErrorFails(t *testing.T) {
+	c, _ := liveSweepCore(t)
+	r := &argReads{text: "x", err: errors.New("herdr down")}
+	c.rt.RunPaneReader = r
+	o, ctx := c.livesweep.observer, context.Background()
+	if _, ok := o.Agy.Read(ctx, "rc", "pc", "recent", 1000); ok {
+		t.Fatal("reader 回錯時就算有文字也不算讀到")
+	}
+	if err := c.store.Write(ctx, func(q db.CoreConn) error {
+		_, err := q.ExecContext(ctx, "UPDATE runs SET pane_id = NULL WHERE id = 'rc'")
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	r.err, r.got = nil, nil
+	if _, ok := o.Grok.ReadVisible(ctx, "rc", "pc", 60); ok || len(r.got) != 0 {
+		t.Fatalf("pane 為 NULL 的 run 不讀：%v", r.got)
+	}
+}
+
+func TestTheLiveLockExcludesAnotherHolderOfTheSameBot(t *testing.T) {
+	c, _ := liveSweepCore(t)
+	if c.rt.BotLock == nil {
+		c.rt.BotLock = appstate.NewBotLocks()
+	}
+	unlock, err := c.livesweep.observer.Grok.LockBot(context.Background(), "c")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if g, ok := c.rt.BotLock.TryLockBot("c"); ok {
+		g.Unlock()
+		t.Fatal("持鎖時同一顆 bot 拿不到鎖")
+	}
+	unlock()
+	g, ok := c.rt.BotLock.TryLockBot("c")
+	if !ok {
+		t.Fatal("放鎖後拿得到")
+	}
+	g.Unlock()
+}
+
+func ptrStr(s string) *string { return &s }
