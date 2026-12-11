@@ -227,17 +227,9 @@ func (s *Set) RefreshVersions(ctx context.Context) {
 			defer wg.Done()
 			pctx, cancel := context.WithTimeout(ctx, budget)
 			defer cancel()
-			done := make(chan struct{})
-			go func() {
-				defer close(done)
-				s.refreshVersion(pctx, name)
-			}()
-			select {
-			case <-done:
-			case <-pctx.Done():
-				if ctx.Err() == nil {
-					slog.Warn("herdr version probe ran past its budget; skipped this round", "host", name)
-				}
+			s.refreshVersion(pctx, name)
+			if ctx.Err() == nil && errors.Is(pctx.Err(), context.DeadlineExceeded) {
+				slog.Warn("herdr version probe ran past its budget; skipped this round", "host", name)
 			}
 		}()
 	}
@@ -250,5 +242,8 @@ func (s *Set) refreshVersion(ctx context.Context, host string) {
 		return
 	}
 	cli := s.d.Versions.ProbeCLI(ctx, host, *fence)
+	if ctx.Err() != nil {
+		return
+	}
 	s.d.Versions.Refresh(ctx, host, *fence, cli)
 }
