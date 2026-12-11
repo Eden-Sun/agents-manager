@@ -39,7 +39,7 @@ if [ -z "$remote" ]; then
     exit 3
 fi
 read -r -a ssh_opts <<<"${AGM_GO_REMOTE_SSH_OPTS:-}"
-rssh() { ssh -o BatchMode=yes -o ConnectTimeout=10 "${ssh_opts[@]}" "$remote" "$@"; }
+rssh() { ssh -o BatchMode=yes -o ConnectTimeout=10 ${ssh_opts[@]+"${ssh_opts[@]}"} "$remote" "$@"; }
 
 if ! remote_zstd="$(rssh 'command -v zstd >/dev/null 2>&1 && echo yes || echo no' </dev/null)"; then
     echo "go-remote: 遠端建置機連不上（ssh BatchMode、ConnectTimeout 10 失敗）" >&2
