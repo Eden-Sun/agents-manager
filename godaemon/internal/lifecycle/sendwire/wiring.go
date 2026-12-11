@@ -3,6 +3,7 @@ package sendwire
 import (
 	"context"
 	"errors"
+	"reflect"
 	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/cacheclock"
@@ -88,11 +89,11 @@ func (w *Wiring) Missing() []string { return w.ext().Missing() }
 func (w *Wiring) PaneTypedMemo() *typedMemo { return w.memo }
 
 func Build(env Env) (*Wiring, error) {
-	if env.RT == nil || env.Store == nil || env.BootID == "" || env.Events == nil || env.Holds == nil {
+	if env.BootID == "" || absent(env.RT, env.Store, env.Events, env.Holds) {
 		return nil, errors.New("sendwire.Build：RT、Store、BootID、Events、Holds 必填")
 	}
 	rt := env.RT
-	if rt.Clock == nil || rt.BotLock == nil || rt.BgTasks == nil || rt.LocalFS == nil || rt.DBContext == nil || rt.RuntimeMeta == nil {
+	if absent(rt.Clock, rt.BotLock, rt.BgTasks, rt.LocalFS, rt.DBContext, rt.RuntimeMeta) {
 		return nil, errors.New("sendwire.Build：RuntimeSet 的 Clock、BotLock、BgTasks、LocalFS、DBContext、RuntimeMeta 必填")
 	}
 	w := &Wiring{env: env, memo: &typedMemo{runs: map[ports.RunID]struct{}{}}, pace: live.DefaultPace()}
@@ -205,6 +206,19 @@ func Build(env Env) (*Wiring, error) {
 		return nil, err
 	}
 	return w, nil
+}
+
+func absent(vs ...any) bool {
+	for _, v := range vs {
+		if v == nil {
+			return true
+		}
+		r := reflect.ValueOf(v)
+		if k := r.Kind(); (k == reflect.Pointer || k == reflect.Map || k == reflect.Func || k == reflect.Chan || k == reflect.Interface || k == reflect.Slice) && r.IsNil() {
+			return true
+		}
+	}
+	return false
 }
 
 func (w *Wiring) RunKeepWarm(ctx context.Context) {

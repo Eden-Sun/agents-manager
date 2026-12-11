@@ -39,6 +39,17 @@ type env struct {
 
 func newEnv(t *testing.T, seed string) *env {
 	t.Helper()
+	e, in := buildEnv(t, seed)
+	w, err := Build(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.w = w
+	return e
+}
+
+func buildEnv(t *testing.T, seed string) (*env, Env) {
+	t.Helper()
 	store, _ := testdb.ShadowStore(t, baseSeed+seed)
 	log := portstest.NewCallLog()
 	e := &env{store: store, herdr: portstest.NewFakeHerdrPort(log), hosts: portstest.NewFakeHostRuntime(log), holds: intents.NewHolds()}
@@ -51,12 +62,7 @@ func newEnv(t *testing.T, seed string) *env {
 		HostRuntime: e.hosts, HerdrPort: e.herdr, LocalFS: portstest.NewFakeLocalFS(log), BgTasks: &portstest.FakeBgTasks{},
 		RuntimeMeta: portstest.NewFakeRuntimeMeta(t.TempDir()), Maintenance: &portstest.FakeMaintenancePort{}, SystemMessages: portstest.NewFakeSystemMessageWriter(log),
 	}
-	w, err := Build(Env{RT: rt, Store: store, BootID: "boot", Events: eventbus.NewBus(), Holds: e.holds, Ext: func() Ext { return e.ext }, Fast: true})
-	if err != nil {
-		t.Fatal(err)
-	}
-	e.w = w
-	return e
+	return e, Env{RT: rt, Store: store, BootID: "boot", Events: eventbus.NewBus(), Holds: e.holds, Ext: func() Ext { return e.ext }, Fast: true}
 }
 
 func (e *env) count(t *testing.T, q string) int64 {
