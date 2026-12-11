@@ -16,7 +16,7 @@ pub fn is_box_bottom(row: &str) -> bool {
 /// The marker glyph a kind's composer row starts with.
 fn composer_glyph(kind: &str) -> Option<char> {
     match kind {
-        "claude" | "grok" => Some('❯'),
+        "claude" | "grok" | "muse" => Some('❯'),
         "codex" => Some('›'),
         "agy" => Some('>'),
         _ => None,
@@ -140,7 +140,7 @@ fn xterm256_rgb(n: u8) -> (u8, u8, u8) {
     }
 }
 
-fn luma((r, g, b): (u8, u8, u8)) -> f32 {
+pub(crate) fn luma((r, g, b): (u8, u8, u8)) -> f32 {
     0.2126 * f32::from(r) + 0.7152 * f32::from(g) + 0.0722 * f32::from(b)
 }
 
@@ -156,6 +156,10 @@ pub fn is_hint_cell(cell: &Cell, marker: Option<&Cell>) -> bool {
         return false;
     }
     (luma(fg) - bg_l).abs() / marker_contrast < 0.6
+}
+
+fn hint_cell(kind: &str, cell: &Cell, marker: Option<&Cell>) -> bool {
+    is_hint_cell(cell, marker) || (kind == "muse" && crate::capture::muse::is_hint_cell(cell, marker))
 }
 
 pub fn strip_ansi(row: &str) -> String {
@@ -379,7 +383,7 @@ pub(crate) fn locate_composer(kind: &str, lines: &[&str], drop_particles: bool, 
         (i < end && cells[i].ch == glyph).then(|| ComposerRow {
             idx,
             boxed,
-            after_glyph: cells[i + 1..end].iter().map(|c| (c.ch, is_hint_cell(c, marker.as_ref()))).collect(),
+            after_glyph: cells[i + 1..end].iter().map(|c| (c.ch, hint_cell(kind, c, marker.as_ref()))).collect(),
             marker,
         })
     })
@@ -405,6 +409,9 @@ pub fn is_agy_placeholder(text: &str) -> bool {
 }
 
 pub fn box_state_within(kind: &str, screen: &str, tail: usize) -> BoxState {
+    if kind == "muse" {
+        return crate::capture::muse::box_state(screen);
+    }
     let scoped = if kind == "codex" { codex_main_conversation(screen) } else { Cow::Borrowed(screen) };
     let screen = scoped.as_ref();
     let lines: Vec<&str> = screen.lines().collect();
@@ -450,7 +457,7 @@ pub(crate) fn marker_row_content(kind: &str, c: &ComposerRow, particles: bool) -
     if matches!(content.first(), Some((' ' | '\u{a0}', _))) {
         content.remove(0);
     }
-    if c.boxed || particles || kind == "claude" || kind == "agy" {
+    if c.boxed || particles || matches!(kind, "claude" | "agy" | "muse") {
         while matches!(content.last(), Some((ch, _)) if ch.is_whitespace()) {
             content.pop();
         }
@@ -520,7 +527,7 @@ pub fn plain_without_hints(kind: &str, screen: &str) -> String {
             let row: String = cells
                 .iter()
                 .enumerate()
-                .map(|(i, x)| if i > at && (is_hint_cell(x, c.marker.as_ref()) || is_ph) { ' ' } else { x.ch })
+                .map(|(i, x)| if i > at && (hint_cell(kind, x, c.marker.as_ref()) || is_ph) { ' ' } else { x.ch })
                 .collect();
             plain[c.idx] = if c.boxed { row } else { row.trim_end().to_string() };
             plain.drain(c.idx + 1..c.idx + 1 + n);
@@ -583,7 +590,7 @@ pub fn strip_grok_decor(line: &str) -> String {
 /// Prompt-echo prefix per CLI; single source for `after_last_prompt_echo` / `last_prompt_echo_text`.
 pub fn prompt_echo_prefix(kind: &str) -> Option<&'static str> {
     match kind {
-        "claude" | "grok" => Some("❯ "),
+        "claude" | "grok" | "muse" => Some("❯ "),
         "codex" => Some("› "),
         "agy" => Some("> "),
         _ => None,
@@ -596,6 +603,9 @@ pub fn prompt_echo_prefix(kind: &str) -> Option<&'static str> {
 pub fn pane_awaits_input(kind: &str, text: &str) -> bool {
     if kind == "claude" {
         return crate::capture::claude::PARSER.awaits_input(text);
+    }
+    if kind == "muse" {
+        return crate::capture::muse::awaits_input(text);
     }
     let Some(marker) = prompt_echo_prefix(kind).and_then(|p| p.trim_end().chars().next()) else { return false };
     text.lines().rev().take(12).any(|l| {
@@ -652,6 +662,9 @@ fn continuation_body(kind: &str, raw: &str, trimmed: String) -> String {
 }
 
 fn composer_text_rows(kind: &str, screen: &str, keep_blank_rows: bool, tail: Option<usize>) -> Option<String> {
+    if kind == "muse" && crate::capture::muse::box_state(screen) == BoxState::Unready {
+        return None;
+    }
     let plain = plain_without_hints(kind, screen);
     let screen = plain.as_str();
     let marker = prompt_echo_prefix(kind)?.trim_end();
@@ -686,6 +699,9 @@ fn composer_text_rows(kind: &str, screen: &str, keep_blank_rows: bool, tail: Opt
         let row = undecorate_for(kind, line);
         let body = if n == 0 { row[marker.len()..].trim().to_string() } else { continuation_body(kind, line, row) };
         if n > 0 && ((body.is_empty() && !keep_blank_rows) || is_box_rule(&body) || is_box_bottom(&body)) {
+            break;
+        }
+        if n > 0 && kind == "muse" && out[0].starts_with('/') {
             break;
         }
         out.push(body);

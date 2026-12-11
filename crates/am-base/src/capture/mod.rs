@@ -5,6 +5,7 @@
 //! file; lifecycle code should continue to ask this trait the same five questions.
 
 pub mod claude;
+pub mod muse;
 
 /// Provider-specific terminal capture behavior: the frozen am-ports parser boundary (pure text in, values out;
 /// no file, host or `App` access). Kept under its old name so `use crate::capture::Capture` call sites are unchanged.
