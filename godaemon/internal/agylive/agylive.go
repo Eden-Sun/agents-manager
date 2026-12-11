@@ -213,7 +213,7 @@ func Record(ctx context.Context, d Deps, runID, seen string) bool {
 
 func (l *Live) SyncRuntime(ctx context.Context, d SyncDeps, botID, runID, paneID, hint string) {
 	run, err := d.Run(ctx, runID)
-	if err != nil || run == nil {
+	if err != nil || run == nil || run.PaneID == nil || *run.PaneID != paneID {
 		return
 	}
 	l.applyCompaction(ctx, d, runID, hint)
