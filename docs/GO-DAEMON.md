@@ -2006,7 +2006,7 @@ Rust `daemon/src/lifecycle_tests/hookrecv/` 共 80 條：已轉譯 62、近似 7
 #### explicit retire 的 retention 證明：批次與逾時（#2514 核對）
 
 - 批次與上限與 Rust 相同：每頁 `LIMIT 64`、以 `turn_id` 游標續讀、第 4097 筆回 `api_retention_evidence_bound`（`RetentionProve` 對 `retention.rs::prove_body`）。
-- 逾時：Rust 的 `begin_write` 交易沒有時間上限。Go 的寫入交易預算掛在每個 DB 的寫入通道上，預設 2 秒（`db.writeTxBudget`），`db.SetWriteTxBudget(db, d)` 可改，`d<=0` 不設上限（與 Rust 相同）；`db.WithWriteTxBudget(ctx, d)` 仍可逐次覆寫。預設保留 2 秒是為了 Go 與 Rust 同寫一個檔時不讓 Go 的長交易卡住 Rust（見 P2-0a 壓測）；Go 成為唯一寫入者後由接線改成 0。建置機實測 4096 筆收據（上限）的整輪 retention（證明＋刪除＋commit）：非 race 36–58 ms，`-race` 2.0–2.7 秒，所以只有 race 測試要用 `db.WithWriteTxBudget` 放寬。
+- 逾時：Rust 的 `begin_write` 交易沒有時間上限。Go 的寫入交易預算掛在每個 DB 的寫入通道上，預設 2 秒（`db.writeTxBudget`），`db.SetWriteTxBudget(db, d)` 可改，`d<=0` 不設上限（與 Rust 相同）；`db.WithWriteTxBudget(ctx, d)` 仍可逐次覆寫。預設保留 2 秒是為了 Go 與 Rust 同寫一個檔時不讓 Go 的長交易卡住 Rust（見 P2-0a 壓測）；Go 成為唯一寫入者後由接線改成 0。建置機實測 4096 筆收據（上限）的整輪 retention（證明＋刪除＋commit）：非 race 36–58 ms，`-race` 2.0–2.7 秒，所以只有 race 測試要用 `db.WithWriteTxBudget` 放寬。超過預算時錯誤只可解開到 `db.ErrWriteTxBudget` 與 `context.DeadlineExceeded`，交易內回的錯誤只留文字：期限到時 `database/sql` 自己回滾並丟掉 driver 的回滾錯誤，回滾是否成功無從確認，不能讓呼叫端把交易內的延後哨兵當成無害結果。
 - 預算在證明或刪除途中用完：`RetireStorage`、解除 quarantine、session 保留，可重試（與 Rust 的 `E::Storage` 路徑相同）。
 - **待修（`apibot/runtime/retire.go`，4f 作者的檔）**：交易開不起來（`BeginTx` 逾時或失敗，`fn` 沒被呼叫）時，Go 走到 commit 失敗的 readback 分支，回 `RetireUnconfirmed` 且 **quarantine 不解除**；Rust 在 `begin_write` 失敗時 `clear_explicit_retire` 並回 `E::Storage`。修法：記下 `fn` 是否進入過，未進入就清 quarantine 回 `RetireStorage`。
 

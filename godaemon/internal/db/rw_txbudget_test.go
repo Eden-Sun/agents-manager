@@ -3,6 +3,7 @@ package db
 import (
 	"context"
 	"database/sql"
+	"database/sql/driver"
 	"errors"
 	"fmt"
 	"testing"
@@ -181,3 +182,51 @@ func TestANonPositiveWriteBudgetMeansNoDeadline(t *testing.T) {
 		t.Fatal("all unlimited writes commit")
 	}
 }
+
+var errDriverRollback = errors.New("driver rollback failed")
+
+type rollbackFailDriver struct{ entered chan struct{} }
+
+func (d *rollbackFailDriver) Open(string) (driver.Conn, error) { return &rollbackFailConn{d: d}, nil }
+
+type rollbackFailConn struct{ d *rollbackFailDriver }
+
+func (c *rollbackFailConn) Prepare(string) (driver.Stmt, error) { return nil, errors.New("unused") }
+func (c *rollbackFailConn) Close() error                        { return nil }
+func (c *rollbackFailConn) Begin() (driver.Tx, error)           { return rollbackFailTx{c.d}, nil }
+
+type rollbackFailTx struct{ d *rollbackFailDriver }
+
+func (tx rollbackFailTx) Commit() error { return nil }
+func (tx rollbackFailTx) Rollback() error {
+	close(tx.d.entered)
+	return errDriverRollback
+}
+
+func TestADeadlineRollbackThatFailsInsideTheDriverDoesNotSurfaceTheTransactionsSentinel(t *testing.T) {
+	t.Parallel()
+	drv := &rollbackFailDriver{entered: make(chan struct{})}
+	fake := sql.OpenDB(connectorFor(drv))
+	t.Cleanup(func() { fake.Close() })
+	deferred := errors.New("api retention deferred")
+	err := WithWriteTx(WithWriteTxBudget(context.Background(), 50*time.Millisecond), fake, func(*sql.Tx) error {
+		select {
+		case <-drv.entered:
+		case <-time.After(5 * time.Second):
+			t.Error("database/sql never rolled back at the deadline")
+		}
+		return deferred
+	})
+	if errors.Is(err, deferred) {
+		t.Fatal("an unconfirmed deadline rollback must not look like the benign sentinel:", err)
+	}
+	if !errors.Is(err, ErrWriteTxBudget) || !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatal("still a budget error:", err)
+	}
+}
+
+type driverConnector struct{ d driver.Driver }
+
+func connectorFor(d driver.Driver) driver.Connector                    { return driverConnector{d} }
+func (c driverConnector) Connect(context.Context) (driver.Conn, error) { return c.d.Open("") }
+func (c driverConnector) Driver() driver.Driver                        { return c.d }

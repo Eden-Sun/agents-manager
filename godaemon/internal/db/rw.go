@@ -244,7 +244,7 @@ func txContext(ctx context.Context, budget time.Duration) (context.Context, cont
 
 func budgetErr(ctx, txctx context.Context, err error) error {
 	if ctx.Err() == nil && errors.Is(txctx.Err(), context.DeadlineExceeded) {
-		return fmt.Errorf("%w: %w", ErrWriteTxBudget, err)
+		return fmt.Errorf("%w: %w（交易內錯誤：%v）", ErrWriteTxBudget, txctx.Err(), err)
 	}
 	return err
 }
