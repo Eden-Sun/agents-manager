@@ -21,6 +21,40 @@ type fakeSource struct {
 	geoms    int
 	observes int
 	geomErr  error
+	lines    []uint32
+	geomGate *gate
+	readGate *gate
+}
+
+type gate struct {
+	pass    chan struct{}
+	entered chan struct{}
+	left    chan error
+}
+
+func newGate() *gate {
+	return &gate{pass: make(chan struct{}), entered: make(chan struct{}, 64), left: make(chan error, 64)}
+}
+
+func (g *gate) wait(ctx context.Context) error {
+	if g == nil {
+		return nil
+	}
+	g.entered <- struct{}{}
+	select {
+	case <-g.pass:
+		g.left <- nil
+		return nil
+	case <-ctx.Done():
+		g.left <- ctx.Err()
+		return ctx.Err()
+	}
+}
+
+func (f *fakeSource) gates() (*gate, *gate) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.geomGate, f.readGate
 }
 
 func (f *fakeSource) setScreen(pane, text string) {
@@ -45,10 +79,16 @@ func (f *fakeSource) ObserveCmd(_ context.Context, _, pane string, cols, rows ui
 	return herdr.LocalObserveCmd(f.program, "/nonexistent/herdr.sock", pane, cols, rows), nil
 }
 
-func (f *fakeSource) ReadQuick(_ context.Context, _, pane string, _ uint32) (string, error) {
+func (f *fakeSource) ReadQuick(ctx context.Context, _, pane string, lines uint32) (string, error) {
+	if _, g := f.gates(); g != nil {
+		if err := g.wait(ctx); err != nil {
+			return "", err
+		}
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.reads++
+	f.lines = append(f.lines, lines)
 	s, ok := f.screens[pane]
 	if !ok {
 		return "", &ports.LcError{Kind: ports.LcNotFound, Message: "shell"}
@@ -59,7 +99,12 @@ func (f *fakeSource) ReadQuick(_ context.Context, _, pane string, _ uint32) (str
 	return s, nil
 }
 
-func (f *fakeSource) GeometryChecked(_ context.Context, _, pane string) (*uint32, *uint32, error) {
+func (f *fakeSource) GeometryChecked(ctx context.Context, _, pane string) (*uint32, *uint32, error) {
+	if g, _ := f.gates(); g != nil {
+		if err := g.wait(ctx); err != nil {
+			return nil, nil, err
+		}
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.geoms++
@@ -135,6 +180,14 @@ func snapText(f *Frame) string {
 		return s.Text
 	}
 	return fmt.Sprintf("<not a snapshot: %#v>", f.Body)
+}
+
+func (e env) bare(k Key) *entry {
+	e.hub.mu.Lock()
+	defer e.hub.mu.Unlock()
+	en := e.hub.newEntry(k)
+	e.hub.entries[k] = en
+	return en
 }
 
 func (e env) has(k Key) bool {
@@ -379,15 +432,15 @@ func TestACooldownDoesNotOutliveItsHubOrSixtySeconds(t *testing.T) {
 	if snapshotOnly(t).hub.cooling("local") {
 		t.Fatal("新的 Hub 不繼承舊的冷卻")
 	}
-	now := time.Now()
-	clock := &now
-	h := NewHub(Options{Source: &fakeSource{}, Now: func() time.Time { return *clock }})
+	base := time.Unix(1_000_000, 0)
+	clock := base
+	h := NewHub(Options{Source: &fakeSource{}, Now: func() time.Time { return clock }})
 	h.startCooldown("local")
-	*clock = now.Add(observeCooldown - time.Millisecond)
+	clock = base.Add(60*time.Second - time.Nanosecond)
 	if !h.cooling("local") {
 		t.Fatal("60 秒內還在冷卻")
 	}
-	*clock = now.Add(observeCooldown)
+	clock = base.Add(60 * time.Second)
 	if h.cooling("local") {
 		t.Fatal("滿 60 秒就再試 observe")
 	}
@@ -430,9 +483,9 @@ func TestAnObserveClientFailureEndsTheStreamWithItsCode(t *testing.T) {
 func TestALateWatcherGetsTheFullFrameBeforeTheLaterDeltas(t *testing.T) {
 	e := snapshotOnly(t)
 	k := Key{Host: "local", PaneID: "w-replay", Cols: 80, Rows: 24}
-	e.hub.entries[k] = &entry{subs: map[*sub]struct{}{}, wake: make(chan struct{}, 1)}
-	e.hub.publish(k, Raw{Full: true, Cols: 80, Rows: 24, Bytes: []byte("A")})
-	e.hub.publish(k, Raw{Cols: 80, Rows: 24, Bytes: []byte("B")})
+	en := e.bare(k)
+	e.hub.publish(en, Raw{Full: true, Cols: 80, Rows: 24, Bytes: []byte("A")})
+	e.hub.publish(en, Raw{Cols: 80, Rows: 24, Bytes: []byte("B")})
 	j := e.hub.join(k)
 	if j.spawn {
 		t.Fatal("spawn")
@@ -444,8 +497,8 @@ func TestALateWatcherGetsTheFullFrameBeforeTheLaterDeltas(t *testing.T) {
 	if fmt.Sprint(got) != "[A B]" {
 		t.Fatalf("完整幀在前，差異接在後: %v", got)
 	}
-	e.hub.publish(k, Raw{Full: true, Cols: 80, Rows: 24, Bytes: []byte("C")})
-	if r := e.hub.replayOf(k); len(r) != 1 || r[0].Seq != 3 {
+	e.hub.publish(en, Raw{Full: true, Cols: 80, Rows: 24, Bytes: []byte("C")})
+	if r := e.hub.replayOf(en); len(r) != 1 || r[0].Seq != 3 {
 		t.Fatalf("新的完整幀清掉舊回放: %#v", r)
 	}
 }
@@ -453,15 +506,15 @@ func TestALateWatcherGetsTheFullFrameBeforeTheLaterDeltas(t *testing.T) {
 func TestADeltaBeforeAnyFullFrameIsDropped(t *testing.T) {
 	e := snapshotOnly(t)
 	k := Key{Host: "local", PaneID: "w-delta", Cols: 80, Rows: 24}
-	e.hub.entries[k] = &entry{subs: map[*sub]struct{}{}, wake: make(chan struct{}, 1)}
-	if e.hub.publish(k, Raw{Cols: 80, Rows: 24, Bytes: []byte("orphan")}) {
+	en := e.bare(k)
+	if e.hub.publish(en, Raw{Cols: 80, Rows: 24, Bytes: []byte("orphan")}) {
 		t.Fatal("over")
 	}
-	if len(e.hub.replayOf(k)) != 0 {
+	if len(e.hub.replayOf(en)) != 0 {
 		t.Fatal("沒有基準的差異要丟掉")
 	}
-	e.hub.publish(k, Raw{Full: true, Cols: 80, Rows: 24, Bytes: []byte("A")})
-	if r := e.hub.replayOf(k); len(r) != 1 || r[0].Seq != 1 {
+	e.hub.publish(en, Raw{Full: true, Cols: 80, Rows: 24, Bytes: []byte("A")})
+	if r := e.hub.replayOf(en); len(r) != 1 || r[0].Seq != 1 {
 		t.Fatalf("丟掉的差異不佔 seq: %#v", r)
 	}
 }
@@ -469,20 +522,20 @@ func TestADeltaBeforeAnyFullFrameIsDropped(t *testing.T) {
 func TestTheReplayOverflowAsksForARestart(t *testing.T) {
 	e := snapshotOnly(t)
 	k := Key{Host: "local", PaneID: "w-over", Cols: 80, Rows: 24}
-	e.hub.entries[k] = &entry{subs: map[*sub]struct{}{}, wake: make(chan struct{}, 1)}
-	if e.hub.publish(k, Raw{Full: true, Bytes: make([]byte, replayMaxBytes)}) {
+	en := e.bare(k)
+	if e.hub.publish(en, Raw{Full: true, Bytes: make([]byte, 256*1024)}) {
 		t.Fatal("剛好上限不算超過")
 	}
-	if !e.hub.publish(k, Raw{Bytes: []byte("x")}) {
+	if !e.hub.publish(en, Raw{Bytes: []byte("x")}) {
 		t.Fatal("位元組超過上限要重開")
 	}
-	e.hub.publish(k, Raw{Full: true})
-	for i := 1; i < replayMaxFrames; i++ {
-		if e.hub.publish(k, Raw{}) {
+	e.hub.publish(en, Raw{Full: true})
+	for i := 1; i < 1024; i++ {
+		if e.hub.publish(en, Raw{}) {
 			t.Fatalf("第 %d 幀還沒超過", i+1)
 		}
 	}
-	if !e.hub.publish(k, Raw{}) {
+	if !e.hub.publish(en, Raw{}) {
 		t.Fatal("幀數超過上限要重開")
 	}
 }
@@ -490,11 +543,11 @@ func TestTheReplayOverflowAsksForARestart(t *testing.T) {
 func TestASlowWatcherIsToldItLaggedAndKeepsTheNewestFrames(t *testing.T) {
 	e := snapshotOnly(t)
 	k := Key{Host: "local", PaneID: "w-lag", Cols: 80, Rows: 24}
-	e.hub.entries[k] = &entry{subs: map[*sub]struct{}{}, wake: make(chan struct{}, 1)}
+	en := e.bare(k)
 	j := e.hub.join(k)
-	e.hub.publish(k, Raw{Full: true})
-	for range broadcastCap + 3 {
-		e.hub.publish(k, Raw{})
+	e.hub.publish(en, Raw{Full: true})
+	for range 16 + 3 {
+		e.hub.publish(en, Raw{})
 	}
 	if _, st, ok := j.sub.poll(); !ok || st != recvLagged {
 		t.Fatalf("先告知掉幀: %v %v", st, ok)

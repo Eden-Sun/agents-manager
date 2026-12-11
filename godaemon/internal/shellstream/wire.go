@@ -154,12 +154,12 @@ func ErrorCode(err error) string {
 }
 
 func ParseSize(text string) (uint32, uint32, bool) {
-	var obj map[string]json.RawMessage
-	if serdejson.UnmarshalString(text, &obj) != nil {
+	v, err := serdejson.DecodeAny(text)
+	obj, ok := v.(map[string]any)
+	if err != nil || !ok {
 		return 0, 0, false
 	}
-	var typ string
-	if raw, ok := obj["type"]; !ok || len(raw) == 0 || raw[0] != '"' || json.Unmarshal(raw, &typ) != nil || typ != "size" {
+	if typ, ok := obj["type"].(string); !ok || typ != "size" {
 		return 0, 0, false
 	}
 	cols, ok1 := sizeField(obj["cols"])
@@ -170,16 +170,17 @@ func ParseSize(text string) (uint32, uint32, bool) {
 	return cols, rows, true
 }
 
-func sizeField(raw json.RawMessage) (uint32, bool) {
-	if len(raw) == 0 {
+func sizeField(v any) (uint32, bool) {
+	num, ok := v.(json.Number)
+	if !ok || num == "" {
 		return 0, false
 	}
-	for _, c := range raw {
+	for _, c := range num {
 		if c < '0' || c > '9' {
 			return 0, false
 		}
 	}
-	n, err := strconv.ParseUint(string(raw), 10, 32)
+	n, err := strconv.ParseUint(string(num), 10, 32)
 	if err != nil || n < 1 || n > sizeMax {
 		return 0, false
 	}

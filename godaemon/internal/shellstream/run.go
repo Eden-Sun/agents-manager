@@ -1,6 +1,7 @@
 package shellstream
 
 import (
+	"context"
 	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/herdr"
@@ -14,23 +15,24 @@ const (
 	outcomeFallback
 )
 
-func (h *Hub) sleep(d time.Duration) bool {
+func sleepCtx(ctx context.Context, d time.Duration) bool {
 	t := time.NewTimer(d)
 	defer t.Stop()
 	select {
 	case <-t.C:
 		return true
-	case <-h.o.Background.Done():
+	case <-ctx.Done():
 		return false
 	}
 }
 
-func (h *Hub) run(k Key, wake chan struct{}) {
+func (h *Hub) run(e *entry) {
+	k := e.key
 	if !h.cooling(k.Host) {
 		backoff := restartMin
 	observe:
 		for {
-			out, lived := h.observeOnce(k, wake)
+			out, lived := h.observeOnce(e)
 			switch out {
 			case outcomeStop:
 				return
@@ -40,11 +42,11 @@ func (h *Hub) run(k Key, wake chan struct{}) {
 				} else {
 					backoff = min(backoff*2, restartMax)
 				}
-				if !h.sleep(backoff) {
-					h.shutdown(k)
+				if !h.o.Sleep(e.ctx, backoff) {
+					h.shutdown(e)
 					return
 				}
-				if !h.keepAlive(k) {
+				if !h.keepAlive(e) {
 					return
 				}
 			case outcomeFallback:
@@ -54,14 +56,14 @@ func (h *Hub) run(k Key, wake chan struct{}) {
 			}
 		}
 	}
-	h.snapshot(k, wake)
+	h.snapshot(e)
 }
 
-func (h *Hub) observeOnce(k Key, wake chan struct{}) (outcome, time.Duration) {
-	ctx := h.o.Background
+func (h *Hub) observeOnce(e *entry) (outcome, time.Duration) {
+	k, ctx := e.key, e.ctx
 	cmd, err := h.o.Source.ObserveCmd(ctx, k.Host, k.PaneID, k.Cols, k.Rows)
 	if err != nil {
-		h.fail(k, ErrorCode(err))
+		h.failOrStop(e, err)
 		return outcomeStop, 0
 	}
 	stream, err := h.o.StartObserve(cmd)
@@ -74,6 +76,8 @@ func (h *Hub) observeOnce(k Key, wake chan struct{}) (outcome, time.Duration) {
 	defer func() {
 		close(done)
 		stream.Close()
+		for range msgs {
+		}
 	}()
 	go func() {
 		defer close(msgs)
@@ -105,33 +109,33 @@ func (h *Hub) observeOnce(k Key, wake chan struct{}) (outcome, time.Duration) {
 				return outcomeFallback, 0
 			}
 			got = true
-			if h.publish(k, Raw{Full: f.Full, Cols: f.Width, Rows: f.Height, Bytes: f.Bytes}) {
+			if h.publish(e, Raw{Full: f.Full, Cols: f.Width, Rows: f.Height, Bytes: f.Bytes}) {
 				return outcomeRestart, lived()
 			}
-			if !h.keepAlive(k) {
+			if !h.keepAlive(e) {
 				return outcomeStop, 0
 			}
-		case <-wake:
-			if !h.keepAlive(k) {
+		case <-e.wake:
+			if !h.keepAlive(e) {
 				return outcomeStop, 0
 			}
 		case <-ticker.C:
-			if !h.keepAlive(k) {
+			if !h.keepAlive(e) {
 				return outcomeStop, 0
 			}
 			if _, _, err := h.o.Source.GeometryChecked(ctx, k.Host, k.PaneID); err != nil {
-				h.fail(k, ErrorCode(err))
+				h.failOrStop(e, err)
 				return outcomeStop, 0
 			}
 		case <-ctx.Done():
-			h.shutdown(k)
+			h.shutdown(e)
 			return outcomeStop, 0
 		}
 	}
 }
 
-func (h *Hub) snapshot(k Key, wake chan struct{}) {
-	ctx := h.o.Background
+func (h *Hub) snapshot(e *entry) {
+	k, ctx := e.key, e.ctx
 	var cadence Cadence
 	var lastText, lastFP *uint64
 	var cols, rows *uint32
@@ -139,7 +143,7 @@ func (h *Hub) snapshot(k Key, wake chan struct{}) {
 	for {
 		text, err := h.o.Source.ReadQuick(ctx, k.Host, k.PaneID, streamLines)
 		if err != nil {
-			h.fail(k, ErrorCode(err))
+			h.failOrStop(e, err)
 			return
 		}
 		textFP := Fingerprint(text, nil, nil)
@@ -147,7 +151,7 @@ func (h *Hub) snapshot(k Key, wake chan struct{}) {
 		if textChanged || checked == nil || h.o.Now().Sub(*checked) >= geometryEvery {
 			c, r, err := h.o.Source.GeometryChecked(ctx, k.Host, k.PaneID)
 			if err != nil {
-				h.fail(k, ErrorCode(err))
+				h.failOrStop(e, err)
 				return
 			}
 			cols, rows = c, r
@@ -158,28 +162,28 @@ func (h *Hub) snapshot(k Key, wake chan struct{}) {
 		changed := lastFP == nil || *lastFP != fp
 		if changed {
 			lastFP, lastText = &fp, &textFP
-			h.publish(k, Snapshot{Text: text, Cols: cols, Rows: rows})
+			h.publish(e, Snapshot{Text: text, Cols: cols, Rows: rows})
 		}
 		cadence.Observe(changed)
-		if !h.keepAlive(k) {
+		if !h.keepAlive(e) {
 			return
 		}
 		t := time.NewTimer(cadence.Delay())
 		woke := false
 		select {
 		case <-t.C:
-		case <-wake:
+		case <-e.wake:
 			woke = true
 		case <-ctx.Done():
 			t.Stop()
-			h.shutdown(k)
+			h.shutdown(e)
 			return
 		}
 		t.Stop()
 		if woke {
 			cadence.Reset()
-			if !h.sleep(Fast) {
-				h.shutdown(k)
+			if !h.o.Sleep(ctx, Fast) {
+				h.shutdown(e)
 				return
 			}
 		}

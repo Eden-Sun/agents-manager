@@ -83,6 +83,7 @@ func TestSizeMessagesAreCheckedAndOutOfRangeOnesAreIgnored(t *testing.T) {
 		`{"type":"size","cols":120,"rows":40}`:                   {120, 40},
 		` { "rows" : 1 , "type" : "size" , "cols" : 500 } `:      {500, 1},
 		`{"type":"size","cols":7,"rows":9,"cols":120,"x":[1,2]}`: {120, 9},
+		`{"type":"size","cols":80,"rows":24,"extra":1e308}`:      {80, 24},
 	}
 	for in, want := range ok {
 		c, r, good := ParseSize(in)
@@ -91,6 +92,9 @@ func TestSizeMessagesAreCheckedAndOutOfRangeOnesAreIgnored(t *testing.T) {
 		}
 	}
 	for _, in := range []string{
+		`{"type":"size","cols":80,"rows":24,"extra":1e999}`,
+		`{"type":"size","cols":80,"rows":24,"extra":-1e999}`,
+		`{"type":"size","cols":80,"rows":24,"extra":[{"n":1e400}]}`,
 		`{"type":"size","cols":0,"rows":40}`,
 		`{"type":"size","cols":501,"rows":40}`,
 		`{"type":"size","cols":"80","rows":24}`,
