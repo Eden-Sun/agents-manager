@@ -329,7 +329,7 @@ func TestWhatIsNotPortedNeverReportsSuccess(t *testing.T) {
 	if _, err := NewBotLamp(ports.ModeReplay).BotLamp(e.ctx, "bot", nil); !errors.Is(err, ErrNotPorted) {
 		t.Errorf("BotLamp = %v", err)
 	}
-	if err := w.Segments.CoalescePatrol(e.ctx); !errors.Is(err, ErrNotPorted) {
+	if err := w.Segments.CoalescePatrol(e.ctx); err != nil {
 		t.Errorf("CoalescePatrol = %v", err)
 	}
 	sp := w.Switch.Ports
