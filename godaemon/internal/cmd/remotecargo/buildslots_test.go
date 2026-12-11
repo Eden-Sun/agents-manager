@@ -61,3 +61,23 @@ func TestReadHealthFallsBackToTheLegacyFileOnlyForTheSameTarget(t *testing.T) {
 		t.Fatal("the per-target file wins", h, ok)
 	}
 }
+
+func TestAHealthFileMissingARequiredFieldFallsBackToTheLegacyFile(t *testing.T) {
+	dir := t.TempDir()
+	target := "u@h:22"
+	for _, partial := range []string{`{"target":"u@h:22"}`, `{"target":"u@h:22","reachable":true}`, `{"target":"u@h:22","checked_at":"x"}`, `{"reachable":true,"checked_at":"x"}`} {
+		if err := os.WriteFile(healthTargetPath(dir, target), []byte(partial), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		_ = os.Remove(filepath.Join(dir, legacyHealthFile))
+		if h, ok := ReadHealth(dir, target); ok {
+			t.Fatalf("%s alone is unknown, got %+v", partial, h)
+		}
+		if err := os.WriteFile(filepath.Join(dir, legacyHealthFile), []byte(`{"reachable":true,"checked_at":"legacy","target":"u@h:22"}`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if h, ok := ReadHealth(dir, target); !ok || !h.Reachable || h.CheckedAt != "legacy" {
+			t.Fatalf("%s falls back to the legacy file, got %+v %v", partial, h, ok)
+		}
+	}
+}

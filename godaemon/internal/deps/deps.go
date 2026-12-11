@@ -82,6 +82,7 @@ type registeredRoute struct {
 	method  string
 	pattern string
 	group   string
+	access  Access
 }
 
 var (
@@ -102,6 +103,17 @@ func RegisteredGroups() []string {
 	}
 	slices.Sort(out)
 	return out
+}
+
+func AccessOf(method, pattern string) (Access, bool) {
+	routeMetaMu.RLock()
+	defer routeMetaMu.RUnlock()
+	for _, r := range routeMeta {
+		if r.method == method && r.pattern == pattern {
+			return r.access, true
+		}
+	}
+	return 0, false
 }
 
 func IsGoOwnedRoute(r *http.Request) (bool, string, string) {
@@ -126,7 +138,7 @@ func IsGoOwnedRoute(r *http.Request) (bool, string, string) {
 func register(method, pattern, group string, write bool, a Access, h http.Handler) {
 	routeMetaMu.Lock()
 	full := method + " " + pattern
-	routeMeta = append(routeMeta, registeredRoute{method: method, pattern: pattern, group: group})
+	routeMeta = append(routeMeta, registeredRoute{method: method, pattern: pattern, group: group, access: a})
 	if routeMux == nil {
 		routeMux = http.NewServeMux()
 		routeGroups = make(map[string]string)

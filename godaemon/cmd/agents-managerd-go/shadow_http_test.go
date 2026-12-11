@@ -154,6 +154,9 @@ func TestShadowHandlerRefusesWritesUntilRecoveryFinishesAndNeverForwards(t *test
 	if code, body := do(http.MethodGet, "/api/bots"); code != http.StatusServiceUnavailable || body != shadowUnwiredBody {
 		t.Fatalf("unwired read = %d %s", code, body)
 	}
+	if code, body := do(http.MethodGet, "/api/build-slots"); code != http.StatusServiceUnavailable || body != shadowUnwiredBody {
+		t.Fatalf("shadow never reaches the build-slot probe = %d %s", code, body)
+	}
 	if code, _ := do(http.MethodGet, "/"); code != http.StatusOK {
 		t.Fatalf("static index = %d", code)
 	}

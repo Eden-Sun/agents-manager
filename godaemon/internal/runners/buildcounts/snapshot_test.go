@@ -34,6 +34,9 @@ func twoRemoteHosts(t *testing.T, first, second string) Build {
 
 func newSnap(t *testing.T, cfg Build, probe Probe) *Snapshotter {
 	t.Helper()
+	cacheMu.Lock()
+	cache = map[string]cached{}
+	cacheMu.Unlock()
 	store, _ := testdb.ShadowStore(t, "")
 	return &Snapshotter{Store: store, Lock: &sync.Mutex{}, Config: func() Build { return cfg }, DataDir: t.TempDir(), Home: t.TempDir(), Probe: probe}
 }
@@ -216,7 +219,7 @@ func TestStatusReapsExpiredHeldSlotsAndReportsTheBuildConfig(t *testing.T) {
 			t.Fatal("dead holder listed")
 		}
 	}
-	if v["max_concurrent"] != 3 || v["cargo_jobs"] != 4 || v["test_threads"] != maxTestThreads || v["lease_ttl_secs"] != int64(60) {
+	if v["max_concurrent"] != uint64(3) || v["cargo_jobs"] != 4 || v["test_threads"] != maxTestThreads || v["lease_ttl_secs"] != int64(60) {
 		t.Fatal(v)
 	}
 	r := v["remote"].(map[string]any)
@@ -278,8 +281,8 @@ func TestBuildConfigClampsAndRejectsLikeRust(t *testing.T) {
 		env     string
 		haveEnv bool
 		file    int
-		want    int
-	}{{"4", true, 2, 4}, {" 5 ", true, 2, 5}, {"0", true, 3, 3}, {"x", true, 3, 3}, {"", false, 0, 2}, {"9", false, 3, 3}} {
+		want    uint64
+	}{{"18446744073709551615", true, 2, 18446744073709551615}, {"4", true, 2, 4}, {" 5 ", true, 2, 5}, {"0", true, 3, 3}, {"x", true, 3, 3}, {"", false, 0, 2}, {"9", false, 3, 3}} {
 		if got := resolveMaxConcurrent(c.env, c.haveEnv, c.file); got != c.want {
 			t.Errorf("%+v: %d", c, got)
 		}
@@ -309,6 +312,25 @@ func TestAFreshConfigKeepsTheLastGoodBuildWhenTheFileBreaks(t *testing.T) {
 	}
 	if b := c.Fresh(); b.MaxConcurrent != 1 {
 		t.Fatal(b)
+	}
+	if err := os.WriteFile(path, []byte(" \n\t\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if b := c.Fresh(); b.MaxConcurrent != 1 {
+		t.Fatal("a blank file keeps the in-memory [build] like Rust refresh_hot_sections", b)
+	}
+}
+
+func TestAnOverflowingEnvMaxConcurrentStaysPositiveInTheStatus(t *testing.T) {
+	t.Setenv(envMaxConcurrent, "18446744073709551615")
+	s := newSnap(t, DefaultBuild(), nil)
+	v, err := s.Status(bg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := json.Marshal(v["max_concurrent"])
+	if err != nil || string(raw) != "18446744073709551615" {
+		t.Fatal(string(raw), err)
 	}
 }
 
@@ -352,19 +374,16 @@ func TestAutoPoolSizeFallsBackToTheLocalBuildMaxAndAbsoluteRootsAreKept(t *testi
 
 func TestProbeResultsExpireAfterFiveSeconds(t *testing.T) {
 	var probes atomic.Int64
-	at := time.Unix(1_000_000, 0)
-	prev := now
-	now = func() time.Time { return at }
-	t.Cleanup(func() { now = prev })
+	at := fakeClock(t)
 	cfg := parse(t, "[build.remote]\nenabled = true\nuser = \"me\"\nhost = \"cache-ttl\"\n")
 	s := newSnap(t, cfg, func(remotecargo.BuildTarget, string) (uint64, uint64, error) { probes.Add(1); return 1, 0, nil })
 	snapshot(t, s)
-	at = at.Add(5*time.Second - time.Millisecond)
+	*at = at.Add(5*time.Second - time.Millisecond)
 	snapshot(t, s)
 	if probes.Load() != 1 {
 		t.Fatal("cached within 5s", probes.Load())
 	}
-	at = at.Add(time.Millisecond)
+	*at = at.Add(time.Millisecond)
 	snapshot(t, s)
 	if probes.Load() != 2 {
 		t.Fatal("re-probed at 5s", probes.Load())
@@ -390,5 +409,136 @@ func TestCountsAreOnlyAttachedToTheRowOfTheSameTarget(t *testing.T) {
 	}
 	if _, ok := row["active"]; ok || v["total_active"] != 0.0 || v["total_waiting"] != 0.0 {
 		t.Fatal("a row whose target changed under us gets no counts", row, v["total_active"], v["total_waiting"])
+	}
+}
+
+func fakeClock(t *testing.T) *time.Time {
+	at := time.Unix(2_000_000, 0)
+	prev := now
+	now = func() time.Time { return at }
+	t.Cleanup(func() { now = prev })
+	return &at
+}
+
+func TestAFailedProbeIsCachedLikeASuccessfulOne(t *testing.T) {
+	at := fakeClock(t)
+	var probes atomic.Int64
+	cfg := parse(t, "[build.remote]\nenabled = true\nuser = \"me\"\nhost = \"cache-fail\"\n")
+	s := newSnap(t, cfg, func(remotecargo.BuildTarget, string) (uint64, uint64, error) {
+		probes.Add(1)
+		return 0, 0, errors.New("down")
+	})
+	if v := snapshot(t, s); host(v, 0)["active"] != nil {
+		t.Fatal(host(v, 0))
+	}
+	*at = at.Add(CacheFor - time.Millisecond)
+	snapshot(t, s)
+	if probes.Load() != 1 {
+		t.Fatal("a failure is cached for 5s too", probes.Load())
+	}
+	*at = at.Add(time.Millisecond)
+	snapshot(t, s)
+	if probes.Load() != 2 {
+		t.Fatal("a cached failure expires at 5s", probes.Load())
+	}
+}
+
+func TestAProbeIsAbandonedAfterTwoAndAHalfSeconds(t *testing.T) {
+	fakeClock(t)
+	fire := make(chan time.Time)
+	var waited []time.Duration
+	prev := after
+	after = func(d time.Duration) <-chan time.Time { waited = append(waited, d); return fire }
+	t.Cleanup(func() { after = prev })
+	release := make(chan struct{})
+	started := make(chan struct{})
+	cfg := parse(t, "[build.remote]\nenabled = true\nuser = \"me\"\nhost = \"slow-probe\"\n")
+	s := newSnap(t, cfg, func(remotecargo.BuildTarget, string) (uint64, uint64, error) {
+		close(started)
+		<-release
+		return 9, 9, nil
+	})
+	got := make(chan map[string]any, 1)
+	go func() {
+		v, err := s.Snapshot(bg)
+		if err != nil {
+			t.Error(err)
+		}
+		got <- v
+	}()
+	<-started
+	select {
+	case <-got:
+		t.Fatal("the snapshot waits for the probe until the deadline")
+	default:
+	}
+	fire <- time.Time{}
+	v := <-got
+	close(release)
+	row := v["remote"].(map[string]any)["hosts"].([]any)[0].(map[string]any)
+	if row["active"] != nil || v["total_active"] != uint64(0) {
+		t.Fatal("an abandoned probe is null", row, v["total_active"])
+	}
+	if len(waited) != 1 || waited[0] != 2500*time.Millisecond {
+		t.Fatal("2s limit plus 500ms grace", waited)
+	}
+}
+
+func TestTheSSHProbeUsesTheTwoSecondLimit(t *testing.T) {
+	var limit time.Duration
+	prev := slotCounts
+	slotCounts = func(_ remotecargo.BuildTarget, _ string, d time.Duration) (uint64, uint64, error) {
+		limit = d
+		return 1, 2, nil
+	}
+	t.Cleanup(func() { slotCounts = prev })
+	cfg := parse(t, "[build.remote]\nenabled = true\nuser = \"me\"\nhost = \"ssh-limit\"\n")
+	if a, w, err := SSHProbe(cfg.Remote.Targets()[0], t.TempDir()); err != nil || a != 1 || w != 2 || limit != 2*time.Second {
+		t.Fatal(a, w, err, limit)
+	}
+}
+
+func TestEveryRemoteHostIsProbedConcurrently(t *testing.T) {
+	fakeClock(t)
+	var arrived sync.WaitGroup
+	arrived.Add(2)
+	both := make(chan struct{})
+	go func() { arrived.Wait(); close(both) }()
+	s := newSnap(t, twoRemoteHosts(t, "par-a", "par-b"), func(remotecargo.BuildTarget, string) (uint64, uint64, error) {
+		arrived.Done()
+		select {
+		case <-both:
+			return 1, 0, nil
+		case <-time.After(10 * time.Second):
+			return 0, 0, errors.New("the other host was never probed at the same time")
+		}
+	})
+	v := snapshot(t, s)
+	if host(v, 0)["active"] != 1.0 || host(v, 1)["active"] != 1.0 {
+		t.Fatal(host(v, 0), host(v, 1))
+	}
+}
+
+func TestTheShadowSnapshotNeverRunsTheLockingCountScript(t *testing.T) {
+	prev := slotCounts
+	slotCounts = func(remotecargo.BuildTarget, string, time.Duration) (uint64, uint64, error) {
+		t.Error("shadow must not flock the remote .slots/.queue")
+		return 0, 0, nil
+	}
+	t.Cleanup(func() { slotCounts = prev })
+	store, _ := testdb.ShadowStore(t, "")
+	cfgPath := filepath.Join(t.TempDir(), "config.toml")
+	if err := os.WriteFile(cfgPath, []byte("[build.remote]\nenabled = true\nuser = \"me\"\nhost = \"shadow-host\"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s := NewShadow(store, t.TempDir(), cfgPath, t.TempDir())
+	s.Lock = &sync.Mutex{}
+	v, err := s.Snapshot(bg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	row := v["remote"].(map[string]any)["hosts"].([]any)[0].(map[string]any)
+	if row["active"] != nil || row["waiting"] != nil {
+		t.Fatal("shadow reports the remote counts as unknown", row)
 	}
 }
