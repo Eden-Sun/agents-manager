@@ -179,16 +179,12 @@ PUT	/api/bots/{id}/preview/ticket	P3-5j #2494
 PATCH	/api/bots/{id}/preview/ticket	P3-5j #2494	
 DELETE	/api/bots/{id}/preview/ticket	P3-5j #2494	
 POST	/api/panes/{id}/adopt	P3-4i #2486	
-GET	/api/bots/{id}/base-snapshot	P3-5f #2459	
-POST	/api/bots/{id}/base-snapshot	P3-5f #2459	
-PUT	/api/bots/{id}/base-snapshot	P3-5f #2459	
-PATCH	/api/bots/{id}/base-snapshot	P3-5f #2459	
-DELETE	/api/bots/{id}/base-snapshot	P3-5f #2459	
-GET	/api/bots/{id}/base-snapshot/build	P3-5f #2459	
-POST	/api/bots/{id}/base-snapshot/build	P3-5f #2459	
-PUT	/api/bots/{id}/base-snapshot/build	P3-5f #2459	
-PATCH	/api/bots/{id}/base-snapshot/build	P3-5f #2459	
-DELETE	/api/bots/{id}/base-snapshot/build	P3-5f #2459	
+POST	/api/bots/{id}/base-snapshot	rust-405	Rust 沒有這個方法，授權層先回應
+PATCH	/api/bots/{id}/base-snapshot	rust-405	Rust 沒有這個方法，授權層先回應
+GET	/api/bots/{id}/base-snapshot/build	rust-405	Rust 沒有這個方法，授權層先回應
+PUT	/api/bots/{id}/base-snapshot/build	rust-405	Rust 沒有這個方法，授權層先回應
+PATCH	/api/bots/{id}/base-snapshot/build	rust-405	Rust 沒有這個方法，授權層先回應
+DELETE	/api/bots/{id}/base-snapshot/build	rust-405	Rust 沒有這個方法，授權層先回應
 GET	/api/bots/{id}/member	P3-4n-a #2501	
 POST	/api/bots/{id}/member	P3-4n-a #2501	
 PUT	/api/bots/{id}/member	P3-4n-a #2501	

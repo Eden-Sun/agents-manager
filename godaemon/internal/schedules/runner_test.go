@@ -29,6 +29,8 @@ type fakeHost struct {
 	flushes     []string
 	dispatched  []string
 	restarts    []string
+	deferSpawn  bool
+	deferred    []func(ctx context.Context)
 }
 
 func newFakeHost() *fakeHost {
@@ -75,7 +77,13 @@ func (h *fakeHost) ScheduleFlush(botID string)                { h.flushes = appe
 func (h *fakeHost) Dispatch(_ context.Context, occID string) {
 	h.dispatched = append(h.dispatched, occID)
 }
-func (h *fakeHost) Spawn(_ string, fn func(ctx context.Context)) { fn(context.Background()) }
+func (h *fakeHost) Spawn(_ string, fn func(ctx context.Context)) {
+	if h.deferSpawn {
+		h.deferred = append(h.deferred, fn)
+		return
+	}
+	fn(context.Background())
+}
 
 func newRunner(t *testing.T, seed string) (*Runner, *db.CoreStore, *fakeHost) {
 	t.Helper()

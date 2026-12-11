@@ -69,26 +69,26 @@ tests.rs	scheduled_due_is_not_consumed_or_merged_while_a_dry_run_is_open	TestSch
 tests.rs	dry_run_never_retries_and_never_sends_failure_notices	TestDryRunNeverRetriesAndNeverSendsFailureNotices	移植（段三 dry-run）
 tests.rs	random_window_materializes_once_and_stores_the_next_draw_on_the_following_day	TestRandomWindowMaterializesOnceAndStoresTheNextDrawOnTheFollowingDay	移植（段四 runner＋schedcore 隨機抽籤）
 tests.rs	random_window_create_rejects_bad_ranges_with_a_code_and_stores_the_draw	TestRandomWindowCreateRejectsBadRangesWithACodeAndStoresTheDraw	移植（段四 API create）
-tests.rs	lock_query_and_clear_round_trip	-	未移植：依賴 runner（enqueue、turns 佇列、lifecycle）或 api／base（App、LcError、agy 基準快照），段二／段三
-tests.rs	only_codex_and_agy_bots_can_lock	-	未移植：依賴 runner（enqueue、turns 佇列、lifecycle）或 api／base（App、LcError、agy 基準快照），段二／段三
-tests.rs	an_agy_base_is_a_frozen_copy_and_each_run_forks_a_new_conversation	-	未移植：依賴 runner（enqueue、turns 佇列、lifecycle）或 api／base（App、LcError、agy 基準快照），段二／段三
-tests.rs	an_agy_base_whose_copy_is_gone_fails_without_running_in_the_old_context	-	未移植：依賴 runner（enqueue、turns 佇列、lifecycle）或 api／base（App、LcError、agy 基準快照），段二／段三
-tests.rs	a_fresh_agy_gets_a_seed_message_before_its_base_is_locked	-	未移植：依賴 runner（enqueue、turns 佇列、lifecycle）或 api／base（App、LcError、agy 基準快照），段二／段三
-tests.rs	agy_copies_are_removed_once_replaced_and_when_the_bot_is_deleted	-	未移植：依賴 runner（enqueue、turns 佇列、lifecycle）或 api／base（App、LcError、agy 基準快照），段二／段三
-tests.rs	two_saves_for_the_same_agy_bot_build_one_base	-	未移植：依賴 runner（enqueue、turns 佇列、lifecycle）或 api／base（App、LcError、agy 基準快照），段二／段三
-tests.rs	an_agy_that_never_answers_the_seed_times_out_with_a_clear_reason	-	未移植：依賴 runner（enqueue、turns 佇列、lifecycle）或 api／base（App、LcError、agy 基準快照），段二／段三
-tests.rs	turning_on_from_base_builds_the_missing_base	-	未移植：依賴 runner（enqueue、turns 佇列、lifecycle）或 api／base（App、LcError、agy 基準快照），段二／段三
-tests.rs	only_the_user_and_the_expert_manager_may_use_it	-	未移植：依賴 runner（enqueue、turns 佇列、lifecycle）或 api／base（App、LcError、agy 基準快照），段二／段三
-tests.rs	the_runner_forks_the_base_before_sending	-	未移植：依賴 runner（enqueue、turns 佇列、lifecycle）或 api／base（App、LcError、agy 基準快照），段二／段三
-tests.rs	a_busy_bot_waits_and_is_not_restarted	TestABusyBotWaitsAndIsNotRestarted	部分：非 from_base 的忙碌等待已覆蓋（排隊綁定、不重啟）；from_base 的 fork 分派與 bot_busy 等待留 base 段
-tests.rs	a_due_occurrence_waits_while_building_and_fails_only_inside_the_build_cooldown	-	未移植：依賴 runner（enqueue、turns 佇列、lifecycle）或 api／base（App、LcError、agy 基準快照），段二／段三
-tests.rs	a_failed_build_is_retried_on_demand_only_after_the_cooldown	-	未移植：依賴 runner（enqueue、turns 佇列、lifecycle）或 api／base（App、LcError、agy 基準快照），段二／段三
-tests.rs	a_missing_base_is_built_on_demand_and_the_due_run_waits_then_forks	-	未移植：依賴 runner（enqueue、turns 佇列、lifecycle）或 api／base（App、LcError、agy 基準快照），段二／段三
-tests.rs	a_deleted_rollout_file_fails_with_its_own_code	-	未移植：依賴 runner（enqueue、turns 佇列、lifecycle）或 api／base（App、LcError、agy 基準快照），段二／段三
-tests.rs	a_failed_fork_restart_retries_while_the_schedule_allows_it	-	未移植：依賴 runner（enqueue、turns 佇列、lifecycle）或 api／base（App、LcError、agy 基準快照），段二／段三
-tests.rs	a_failure_before_sending_still_records_the_runner	-	未移植：依賴 runner（enqueue、turns 佇列、lifecycle）或 api／base（App、LcError、agy 基準快照），段二／段三
-tests.rs	without_the_option_nothing_forks	-	未移植：依賴 runner（enqueue、turns 佇列、lifecycle）或 api／base（App、LcError、agy 基準快照），段二／段三
-tests.rs	from_base_needs_a_codex_or_agy_bot_to_turn_on	-	未移植：依賴 runner（enqueue、turns 佇列、lifecycle）或 api／base（App、LcError、agy 基準快照），段二／段三
+tests.rs	lock_query_and_clear_round_trip	TestBaseLockQueryAndClearRoundTrip; TestBaseSnapshotRoundTripForTheUser	移植（base_service_test、api/schedules/base_handler_test）
+tests.rs	only_codex_and_agy_bots_can_lock	TestOnlyCodexAndAgyBotsCanLockAndAgyIsNotPortedYet	移植（claude 400；agy 因複本未移植改斷言 501）
+tests.rs	an_agy_base_is_a_frozen_copy_and_each_run_forks_a_new_conversation	-	未移植：agy 基準（clone_conversation／record_copy／種子訊息／sweep_copies）尚未移植；Go 目前對 agy 鎖基準回 501、無 session 的 agy 建立直接失敗並說明（TestOnlyCodexAndAgyBotsCanLockAndAgyIsNotPortedYet）
+tests.rs	an_agy_base_whose_copy_is_gone_fails_without_running_in_the_old_context	-	未移植：agy 基準（clone_conversation／record_copy／種子訊息／sweep_copies）尚未移植；Go 目前對 agy 鎖基準回 501、無 session 的 agy 建立直接失敗並說明（TestOnlyCodexAndAgyBotsCanLockAndAgyIsNotPortedYet）
+tests.rs	a_fresh_agy_gets_a_seed_message_before_its_base_is_locked	-	未移植：agy 基準（clone_conversation／record_copy／種子訊息／sweep_copies）尚未移植；Go 目前對 agy 鎖基準回 501、無 session 的 agy 建立直接失敗並說明（TestOnlyCodexAndAgyBotsCanLockAndAgyIsNotPortedYet）
+tests.rs	agy_copies_are_removed_once_replaced_and_when_the_bot_is_deleted	-	未移植：agy 基準（clone_conversation／record_copy／種子訊息／sweep_copies）尚未移植；Go 目前對 agy 鎖基準回 501、無 session 的 agy 建立直接失敗並說明（TestOnlyCodexAndAgyBotsCanLockAndAgyIsNotPortedYet）
+tests.rs	two_saves_for_the_same_agy_bot_build_one_base	TestConcurrentBuildsForOneBotShareOneLock; TestABuildThatFindsTheBaseAlreadyLockedUnderTheLockDoesNothing	部分：同 bot 一把鎖與鎖內重查以 codex 驗證；agy 種子未移植
+tests.rs	an_agy_that_never_answers_the_seed_times_out_with_a_clear_reason	-	未移植：agy 基準（clone_conversation／record_copy／種子訊息／sweep_copies）尚未移植；Go 目前對 agy 鎖基準回 501、無 session 的 agy 建立直接失敗並說明（TestOnlyCodexAndAgyBotsCanLockAndAgyIsNotPortedYet）
+tests.rs	turning_on_from_base_builds_the_missing_base	TestTurningOnFromBaseBuildsTheMissingBase; TestSavingDoesNotWaitForTheBaseBuild	移植（等待改為注入 wait／延後 spawn，不用固定 sleep）
+tests.rs	only_the_user_and_the_expert_manager_may_use_it	TestOnlyTheUserAndTheExpertManagerMayUseTheBaseSnapshot	移植（走真 auth middleware；非 expert manager 已由 auth/exceptions_test 覆蓋）
+tests.rs	the_runner_forks_the_base_before_sending	TestTheRunnerForksTheBaseBeforeSending; TestAStoppedBotIsStartedFromTheBaseWithoutRequireIdle	移植（fork 參數改斷言 StartOpts；bot_sleeps 清除屬 lifecycle restart）
+tests.rs	a_busy_bot_waits_and_is_not_restarted	TestABusyBotWaitsAndIsNotRestarted; TestABusyBotWaitsForItsBaseForkAndIsNotRestarted	移植（from_base 分支在 base_service_test）
+tests.rs	a_due_occurrence_waits_while_building_and_fails_only_inside_the_build_cooldown	TestADueOccurrenceWaitsWhileBuildingAndFailsOnlyInsideTheBuildCooldown	移植
+tests.rs	a_failed_build_is_retried_on_demand_only_after_the_cooldown	TestAFailedBuildIsRetriedOnDemandOnlyAfterTheCooldown	移植（時鐘注入 BuildTracker.now）
+tests.rs	a_missing_base_is_built_on_demand_and_the_due_run_waits_then_forks	TestAMissingBaseIsBuiltOnDemandAndTheDueRunWaitsThenForks	移植
+tests.rs	a_deleted_rollout_file_fails_with_its_own_code	TestADeletedRolloutFileFailsWithItsOwnCode; TestAnExistingRolloutFileOrARemoteHostIsNotChecked	移植（另補反例）
+tests.rs	a_failed_fork_restart_retries_while_the_schedule_allows_it	TestAFailedForkRestartRetriesWhileTheScheduleAllowsIt; TestAStaleFailIsIgnored	移植
+tests.rs	a_failure_before_sending_still_records_the_runner	TestAFailureBeforeSendingStillRecordsTheRunner	移植
+tests.rs	without_the_option_nothing_forks	TestWithoutTheOptionNothingForks	移植
+tests.rs	from_base_needs_a_codex_or_agy_bot_to_turn_on	TestFromBaseNeedsACodexOrAgyBotToTurnOn; TestPatchAndRebindOntoACodexBotBuildTheBaseAndRefuseClaude	移植（另補 Patch／Rebind）
 tests.rs	new_bindings_must_be_dedicated_but_existing_ones_keep_running	TestCreateRefusesANonDedicatedBot	部分：新綁定需專屬已移植；既有排程照跑由 runner 段二覆蓋
 tests.rs	rebinding_or_changing_the_bot_needs_a_dedicated_target	TestRebindingOrChangingTheBotNeedsADedicatedTarget	移植（段三 rebind）
 tests.rs	a_dedicated_bot_can_be_shared_by_several_schedules	TestSchedulesOnOneDedicatedBotAreShared	移植（段三 API create）

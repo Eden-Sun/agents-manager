@@ -223,3 +223,58 @@ func TestShadowSchedulesRefusesSourcesThatAreNotReplayAndResetsTheGroup(t *testi
 		}
 	}
 }
+
+type unusedLife struct{}
+
+func (unusedLife) StartBotWith(context.Context, ports.BotID, ports.StartOpts) (ports.RunID, error) {
+	return "", ports.NewLcConflict("unused", nil)
+}
+
+func (unusedLife) RestartBotWith(context.Context, ports.BotID, ports.StartOpts) (ports.RunID, error) {
+	return "", ports.NewLcConflict("unused", nil)
+}
+
+func TestSchedulesWiresABaseServiceOnlyWhenTheSourceIsOne(t *testing.T) {
+	t.Cleanup(apischedules.Reset)
+	c := shadowCore(t, nil)
+	t.Setenv(deps.P2GroupsEnv, "schedules")
+	hits := 0
+	deps.Configure(deps.Deps{DB: c.conn, DataDir: c.opts.dataDir, UIToken: auth.Fixed(p2Token), Upstream: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/healthz" {
+			_, _ = w.Write([]byte(`{"ok":true}`))
+			return
+		}
+		hits++
+		w.WriteHeader(http.StatusTeapot)
+	})})
+	t.Cleanup(deps.Reset)
+	get := func() int {
+		r := httptest.NewRequest(http.MethodGet, "http://127.0.0.1/api/bots/nope/base-snapshot", nil)
+		r.Header.Set("X-AM-Token", p2Token)
+		w := httptest.NewRecorder()
+		routes.Handler(http.NotFoundHandler()).ServeHTTP(w, r)
+		return w.Code
+	}
+	fakeSchedulesSources(t)
+	c.loops = nil
+	if err := wireSchedules(c); err != nil {
+		t.Fatal(err)
+	}
+	if code := get(); code != http.StatusTeapot || hits != 1 {
+		t.Fatalf("a non-BaseService source keeps base-snapshot on Rust: %d hits=%d", code, hits)
+	}
+	prev := schedulesFrom
+	t.Cleanup(func() { schedulesFrom = prev })
+	schedulesFrom = func(c *core) schedulesSources {
+		src := prev(c)
+		src.Base = schedules.NewBaseService(c.store, unusedLife{})
+		return src
+	}
+	c.loops = nil
+	if err := wireSchedules(c); err != nil {
+		t.Fatal(err)
+	}
+	if code := get(); code != http.StatusNotFound || hits != 1 {
+		t.Fatalf("a BaseService source serves base-snapshot in Go: %d hits=%d", code, hits)
+	}
+}

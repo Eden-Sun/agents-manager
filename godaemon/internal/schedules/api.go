@@ -93,6 +93,22 @@ type API struct {
 	store  *db.CoreStore
 	runner *Runner
 	host   Host
+	base   *BaseService
+}
+
+func (a *API) SetBase(b *BaseService) { a.base = b }
+
+func (a *API) requireBase(ctx context.Context, q db.CoreConn, botID string) *apierr.Error {
+	if a.base == nil {
+		return baseNotPorted()
+	}
+	return RequireKindTx(ctx, q, botID)
+}
+
+func (a *API) ensureBase(botID, projectID string) {
+	if a.base != nil {
+		a.base.SpawnEnsure(botID, projectID)
+	}
 }
 
 func NewAPI(store *db.CoreStore, runner *Runner, host Host) *API {
@@ -231,8 +247,9 @@ func (a *API) Create(ctx context.Context, projectID string, in CreateInput) (*Sc
 			return errAbort
 		}
 		if in.FromBase {
-			apiErr = baseNotPorted()
-			return errAbort
+			if apiErr = a.requireBase(ctx, q, in.BotID); apiErr != nil {
+				return errAbort
+			}
 		}
 		s := &Schedule{
 			ID: db.NewULID(), ProjectID: projectID, BotID: in.BotID, Name: strings.TrimSpace(in.Name), Prompt: in.Prompt,
@@ -261,6 +278,9 @@ func (a *API) Create(ctx context.Context, projectID string, in CreateInput) (*Sc
 	}
 	if err != nil {
 		return nil, dbErr(err)
+	}
+	if out.FromBase == 1 {
+		a.ensureBase(out.BotID, projectID)
 	}
 	a.announce(ctx, projectID, out.ID)
 	return out, nil
@@ -455,6 +475,7 @@ func (a *API) Patch(ctx context.Context, key string, in PatchInput) (map[string]
 	now := time.Now().UTC()
 	nowS := db.Now()
 	var revoked *Withdrawn
+	var patched *Schedule
 	var out map[string]any
 	var apiErr *apierr.Error
 	err := a.store.Write(ctx, func(q db.CoreConn) error {
@@ -533,8 +554,9 @@ func (a *API) Patch(ctx context.Context, key string, in PatchInput) (map[string]
 			}
 		}
 		if fromBase && (botChanged || (in.FromBase != nil && *in.FromBase)) {
-			apiErr = baseNotPorted()
-			return errAbort
+			if apiErr = a.requireBase(ctx, q, botID); apiErr != nil {
+				return errAbort
+			}
 		}
 		mode, specJSON := cur.Mode, cur.SpecJSON
 		spec := schedcore.Spec{}
@@ -596,6 +618,7 @@ func (a *API) Patch(ctx context.Context, key string, in PatchInput) (map[string]
 		if err != nil || s == nil {
 			return err
 		}
+		patched = s
 		out, err = a.withOpen(ctx, q, s)
 		return err
 	})
@@ -608,6 +631,9 @@ func (a *API) Patch(ctx context.Context, key string, in PatchInput) (map[string]
 	unlock()
 	if revoked != nil {
 		a.host.AnnounceRevoked(ctx, revoked.TurnID, revoked.Revoked)
+	}
+	if patched != nil && patched.FromBase == 1 {
+		a.ensureBase(patched.BotID, patched.ProjectID)
 	}
 	a.announce(ctx, head.ProjectID, head.ID)
 	return out, nil
@@ -836,10 +862,14 @@ func (a *API) Rebind(ctx context.Context, projectID string, ids []string, botID 
 		bots[s.BotID] = true
 		heads = append(heads, *s)
 	}
+	needsBase := false
 	for _, h := range heads {
 		if h.FromBase == 1 && h.BotID != botID {
-			return nil, baseNotPorted()
+			needsBase = true
 		}
+	}
+	if needsBase && a.base == nil {
+		return nil, baseNotPorted()
 	}
 	lockIDs := make([]string, 0, len(bots))
 	for b := range bots {
@@ -883,8 +913,9 @@ func (a *API) Rebind(ctx context.Context, projectID string, ids []string, botID 
 				continue
 			}
 			if cur.FromBase == 1 {
-				apiErr = baseNotPorted()
-				return errAbort
+				if apiErr = a.requireBase(ctx, q, botID); apiErr != nil {
+					return errAbort
+				}
 			}
 			open, err := OpenOccurrence(ctx, q, cur.ID)
 			if err != nil {
@@ -917,6 +948,9 @@ func (a *API) Rebind(ctx context.Context, projectID string, ids []string, botID 
 	}
 	for _, w := range revokes {
 		a.host.AnnounceRevoked(ctx, w.TurnID, w.Revoked)
+	}
+	if needsBase {
+		a.ensureBase(botID, projectID)
 	}
 	for _, id := range ids {
 		a.announce(ctx, projectID, id)

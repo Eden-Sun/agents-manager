@@ -94,6 +94,9 @@ var p2Groups = map[string][]string{
 		"PATCH /api/schedules/{id}",
 		"DELETE /api/schedules/{id}",
 		"POST /api/schedules/{id}/run",
+		"PUT /api/bots/{id}/base-snapshot",
+		"DELETE /api/bots/{id}/base-snapshot",
+		"POST /api/bots/{id}/base-snapshot/build",
 	},
 	"build": {
 		"POST /build-slots/acquire",
