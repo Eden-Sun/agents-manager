@@ -106,7 +106,7 @@ INSERT INTO turns (id, conversation_id, origin, status, delivery, created_at) VA
 	if left := c.shutdown(nil); len(left) != 0 {
 		t.Fatalf("shutdown left %v running", left)
 	}
-	if n := c.deny.Calls(); n != 0 {
+	if n := c.deny.Calls() - c.deny.CallsFor(previewLoopbackRefusal); n != 0 {
 		t.Fatalf("the shadow run reached out %d times", n)
 	}
 }

@@ -22,7 +22,6 @@ PATCH	/api/bots/{id}/composer-draft	P3-4n-b #2502
 DELETE	/api/bots/{id}/composer-draft	P3-4n-b #2502	
 POST	/api/hosts/{name}/identities/{identity}/login	P3-5b #2481	
 POST	/api/hosts/{name}/identities/{identity}/recheck	P3-5b #2481	
-DELETE	/api/hosts/{name}/shell-identities/{identity}	P3-5k #2499	host_shells／shell_identity_delete
 POST	/api/bots/{id}/scratchpad	rust-405	Rust 沒有這個方法，授權層先回應
 PUT	/api/bots/{id}/scratchpad	rust-405	Rust 沒有這個方法，授權層先回應
 PATCH	/api/bots/{id}/scratchpad	rust-405	Rust 沒有這個方法，授權層先回應
@@ -44,14 +43,6 @@ POST	/api/bots/{id}/abort	P3-4n-b #2502
 PUT	/api/bots/{id}/abort	P3-4n-b #2502	
 PATCH	/api/bots/{id}/abort	P3-4n-b #2502	
 DELETE	/api/bots/{id}/abort	P3-4n-b #2502	
-GET	/api/settings/time-zone	P3-5k #2499	
-PUT	/api/settings/time-zone	P3-5k #2499	
-GET	/api/settings/auto-update	P3-5k #2499	
-PUT	/api/settings/auto-update	P3-5k #2499	
-GET	/api/settings/external-access	P3-5k #2499	
-PUT	/api/settings/external-access	P3-5k #2499	
-POST	/api/bots/update-restart	P3-5k #2499	
-DELETE	/api/bots/update-restart	P3-5k #2499	
 GET	/api/codex/stop-hook	unassigned	未列入任何 P3 單
 POST	/api/codex/stop-hook/trust	unassigned	未列入任何 P3 單
 GET	/api/push/vapid-key	unassigned	webpush 邏輯在 P3-5g #2453（已關），缺路由接線
@@ -140,7 +131,6 @@ POST	/api/projects/{id}/issues	P3-4n-a #2501
 PUT	/api/projects/{id}/issues	P3-4n-a #2501	
 PATCH	/api/projects/{id}/issues	P3-4n-a #2501	
 DELETE	/api/projects/{id}/issues	P3-4n-a #2501	
-POST	/api/hosts/{name}/shells/{pane_id}/keys	P3-5k #2499	host_shells／shell_identity_delete
 GET	/api/bots/{id}/pending-question	P3-4n-b #2502	
 POST	/api/bots/{id}/pending-question	P3-4n-b #2502	
 PUT	/api/bots/{id}/pending-question	P3-4n-b #2502	
@@ -270,7 +260,6 @@ GET	/api/upstream-updates	unassigned	邏輯在 P3-4l #2451（已關），缺路�
 GET	/api/integration-updates	unassigned	邏輯在 P3-4l #2451（已關），缺路由接線
 POST	/api/hosts/{name}/herdr-integration	P3-5b #2481	
 GET	/api/bots/{id}/promote	P3-5k #2499	
-POST	/api/bots/{id}/promote	P3-5k #2499	
 PUT	/api/bots/{id}/promote	P3-5k #2499	
 PATCH	/api/bots/{id}/promote	P3-5k #2499	
 DELETE	/api/bots/{id}/promote	P3-5k #2499	
@@ -282,7 +271,6 @@ POST	/api/bots/{id}/restore	P3-4n-a #2501
 PUT	/api/bots/{id}/restore	P3-4n-a #2501	
 PATCH	/api/bots/{id}/restore	P3-4n-a #2501	
 DELETE	/api/bots/{id}/restore	P3-4n-a #2501	
-POST	/api/order	P3-5k #2499	
 POST	/api/bots/{id}/outbox/file	rust-405	Rust 沒有這個方法，授權層先回應
 PUT	/api/bots/{id}/outbox/file	rust-405	Rust 沒有這個方法，授權層先回應
 PATCH	/api/bots/{id}/outbox/file	rust-405	Rust 沒有這個方法，授權層先回應
@@ -338,7 +326,6 @@ POST	/api/changelog/translation	P3-5i #2469
 POST	/relay/announce	P3-relay #2544	Go handler 在 api/core（核心群組），api/core 接進 cmd 前仍轉 Rust
 POST	/internal/emit	go-404	Go 入口一律 404、不轉發
 POST	/api/build/remote/install-toolchain	unassigned	未列入任何 P3 單
-GET	/api/hosts/{name}/shells/{pane_id}/stream	P3-5k #2499	host_shells／shell_identity_delete
 GET	/ws	unassigned	internal/ws 已在 P3-0d #2416 完成但未接正式路由
 POST	/api/hosts/{name}/gh/login	P3-5b #2481	
 POST	/api/bots/restart-idle	P3-5k #2499	update_restart
@@ -349,7 +336,6 @@ PUT	/api/bots/{id}/interrupt	P3-4n-b #2502
 PATCH	/api/bots/{id}/interrupt	P3-4n-b #2502	
 DELETE	/api/bots/{id}/interrupt	P3-4n-b #2502	
 GET	/api/mem/processes/pane	unassigned	邏輯在 P3-1f #2426（已關），缺路由接線
-GET	/api/hosts/{name}/shells/{pane_id}/terminal	P3-5k #2499	host_shells／shell_identity_delete
 GET	/api/supervisor/stop	P3-4m #2492	
 PUT	/api/supervisor/stop	P3-4m #2492	
 PATCH	/api/supervisor/stop	P3-4m #2492	
@@ -368,7 +354,6 @@ POST	/api/bots/{id}/outbox	rust-405	Rust 沒有這個方法，授權層先回應
 PUT	/api/bots/{id}/outbox	rust-405	Rust 沒有這個方法，授權層先回應
 PATCH	/api/bots/{id}/outbox	rust-405	Rust 沒有這個方法，授權層先回應
 DELETE	/api/bots/{id}/outbox	rust-405	Rust 沒有這個方法，授權層先回應
-DELETE	/api/hosts/{name}/shells/{pane_id}	P3-5k #2499	host_shells／shell_identity_delete
 POST	/hook/{provider}	P3-2o #2447	
 POST	/build-slots/release	unassigned	未列入任何 P3 單
 POST	/api/hosts/{name}/herdr-update	P3-5b #2481	
@@ -429,8 +414,6 @@ POST	/api/bots/{id}/suggestion/accept	P3-4n-b #2502
 PUT	/api/bots/{id}/suggestion/accept	P3-4n-b #2502	
 PATCH	/api/bots/{id}/suggestion/accept	P3-4n-b #2502	
 DELETE	/api/bots/{id}/suggestion/accept	P3-4n-b #2502	
-GET	/api/hosts/{name}/shells	P3-5k #2499	host_shells／shell_identity_delete
-POST	/api/hosts/{name}/shells	P3-5k #2499	host_shells／shell_identity_delete
 GET	/api/bots/{id}/api_fresh_target	P3-4f #2482	
 POST	/api/bots/{id}/voice/transcriptions	P3-5i #2469	
 GET	/api/bots/{id}/voice/transcriptions	P3-5i #2469	
@@ -474,9 +457,6 @@ GET	/api/supervisor/fallback	P3-4m #2492
 PUT	/api/supervisor/fallback	P3-4m #2492	
 PATCH	/api/supervisor/fallback	P3-4m #2492	
 DELETE	/api/supervisor/fallback	P3-4m #2492	
-POST	/api/hosts/{name}/shells/{pane_id}/text	P3-5k #2499	host_shells／shell_identity_delete
-GET	/api/hosts/{name}/shells/{pane_id}/login	P3-5k #2499	host_shells／shell_identity_delete
-POST	/api/hosts/{name}/shells/{pane_id}/login/code	P3-5k #2499	host_shells／shell_identity_delete
 GET	/api/projects/{id}/submodules	P3-4n-a #2501	
 POST	/api/projects/{id}/submodules	P3-4n-a #2501	
 PUT	/api/projects/{id}/submodules	P3-4n-a #2501	

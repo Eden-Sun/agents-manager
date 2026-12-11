@@ -225,6 +225,11 @@ func TestSupervisorHealthKeepsHostAndGuardIncidentsUntilAReadableSourceShowsThem
 	both := []string{health.KindHostDisconnected, health.KindRemoteGuardPending}
 	slices.Sort(both)
 	hl := c.sup.w.Health
+	if hl.Hosts == nil || hl.Guards == nil {
+		t.Fatal("the hosts wiring supplies the host list and guard pending sources")
+	}
+	wiredHosts, wiredGuards := hl.Hosts, hl.Guards
+	hl.Hosts, hl.Guards = nil, nil
 
 	hl.Pass(ctx)
 	if got := open(); !slices.Equal(got, both) {
@@ -250,6 +255,17 @@ func TestSupervisorHealthKeepsHostAndGuardIncidentsUntilAReadableSourceShowsThem
 	hl.Pass(ctx)
 	if got := open(); len(got) != 0 {
 		t.Fatalf("a valid empty guard snapshot resolves the guard incident, got %v", got)
+	}
+
+	for kind, resource := range watched {
+		if _, _, err := health.OpenIncident(ctx, c.store, kind, resource, "degraded", map[string]any{}, false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	hl.Hosts, hl.Guards = wiredHosts, wiredGuards
+	hl.Pass(ctx)
+	if got := open(); len(got) != 0 {
+		t.Fatalf("the hosts wiring's readable sources have no m4p outage or pending guard, got %v", got)
 	}
 }
 

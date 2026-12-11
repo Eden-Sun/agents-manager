@@ -57,6 +57,21 @@ var p2Groups = map[string][]string{
 		"DELETE /api/schedules/{id}",
 		"POST /api/schedules/{id}/run",
 	},
+	"cclass": {
+		"PUT /api/settings/time-zone",
+		"PUT /api/settings/auto-update",
+		"PUT /api/settings/external-access",
+		"POST /api/bots/{id}/promote",
+		"DELETE /api/hosts/{name}/shell-identities/{identity}",
+		"POST /api/order",
+		"POST /api/hosts/{name}/shells",
+		"DELETE /api/hosts/{name}/shells/{pane_id}",
+		"POST /api/hosts/{name}/shells/{pane_id}/text",
+		"POST /api/hosts/{name}/shells/{pane_id}/login/code",
+		"POST /api/hosts/{name}/shells/{pane_id}/keys",
+		"POST /api/bots/update-restart",
+		"DELETE /api/bots/update-restart",
+	},
 	"misc": {
 		"PUT /api/model-mode",
 		"GET /api/fs/dirs",
@@ -101,7 +116,7 @@ INSERT INTO attachments(id,bot_id,name,mime,size,local_path,agent_path,host,stat
 	})})
 	t.Cleanup(deps.Reset)
 	handler := routes.Handler(http.NotFoundHandler())
-	fill := strings.NewReplacer("{claim_id}", "c1", "{item_id}", "i1", "{key}", "bot:b1", "{name}", "cc0", "{kind}", "claude")
+	fill := strings.NewReplacer("{claim_id}", "c1", "{item_id}", "i1", "{key}", "bot:b1", "{name}", "cc0", "{kind}", "claude", "{pane_id}", "w1-p1", "{identity}", "cc1")
 	do := func(groups, route, token string) (int, []string) {
 		t.Setenv(deps.P2GroupsEnv, groups)
 		seen = nil
