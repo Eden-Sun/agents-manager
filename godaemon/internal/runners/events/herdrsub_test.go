@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strconv"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -478,4 +479,38 @@ func TestStopAllWaitsForAPaneWatcherAConcurrentUnwatchIsStillDraining(t *testing
 	if r.HasWatcher(late) {
 		t.Fatal("WatchPane after StopAll must not register a new watcher")
 	}
+}
+
+func (r *Registry) liveCount() int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return len(r.live)
+}
+
+func awaitNoLiveTasks(t *testing.T, r *Registry, what string) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for r.liveCount() != 0 {
+		if time.Now().After(deadline) {
+			t.Fatalf("%s: %d finished tasks are still tracked", what, r.liveCount())
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
+func TestFinishedTasksLeaveTheTrackingSetSoPaneWatchersDoNotPileUp(t *testing.T) {
+	r := NewRegistry()
+	for i := range 20 {
+		key := PaneKey{Host: LocalHost, Session: "s", Pane: "gone-" + strconv.Itoa(i)}
+		r.WatchPane(context.Background(), PaneWatch{Key: key, Sessions: &fakeSessions{}, Hooks: newRecHooks()})
+	}
+	awaitNoLiveTasks(t, r, "pane watchers whose host went away")
+
+	key := PaneKey{Host: LocalHost, Session: "s", Pane: "p"}
+	r.WatchPane(context.Background(), PaneWatch{Key: key, Sessions: &slowExitSessions{}, Hooks: newRecHooks()})
+	r.Unwatch(key)
+	r.StartGlobal(context.Background(), LocalHost, "s", func(ctx context.Context) { <-ctx.Done() })
+	r.StartGlobal(context.Background(), LocalHost, "s", func(ctx context.Context) { <-ctx.Done() })
+	r.StopGlobal(LocalHost, "s")
+	awaitNoLiveTasks(t, r, "Unwatch, a replaced global loop and StopGlobal")
 }
