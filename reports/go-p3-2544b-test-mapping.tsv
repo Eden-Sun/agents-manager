@@ -19,3 +19,10 @@ api.rs	GET /api/build-slots（user_only、群組關閉轉 Rust）	TestTheUserGet
 am-config lib.rs slot_pool_tests	a_hot_pool_on_this_machine_shares_its_slot_names_with_native_cargo	TestAHotPoolOnThisMachineSharesItsSlotNamesWithNativeCargo
 am-config lib.rs slot_pool_tests	a_remote_host_elsewhere_or_a_disabled_pool_gates_nothing_locally	TestARemoteHostElsewhereOrADisabledPoolGatesNothingLocally
 am-config lib.rs slot_pool_tests	auto_pool_size_falls_back_to_the_local_build_max_and_absolute_roots_are_kept	TestAutoPoolSizeFallsBackToTheLocalBuildMaxAndAbsoluteRootsAreKept
+am-config lib.rs	resolve_build_max_concurrent（trim().parse::<usize>()：正號、無效字串、溢位）	TestBuildConfigClampsAndRejectsLikeRust
+am-config lib.rs	refresh_hot_sections（整份 parse_config、刪檔保留記憶體值）	TestAHotReloadParsesTheWholeFileLikeRust
+am-config lib.rs	lease_ttl_secs 10..=86400（兩端含）	TestTheLeaseTTLBoundsAreInclusive
+build_scheduler.rs	status（ORDER BY since、NULL 欄位保留 null、expires_at <= now 回收）	TestStatusListsSlotsBySinceWithNullsKept／TestStatusReapsAHeldSlotExpiringExactlyNow
+build_counts.rs	remote 健康欄（無 reason 回 null）、快取 key 含 remote_root、同機判斷去空白	TestAHealthRecordWithoutAReasonReportsNull／TestTheProbeCacheKeyIncludesTheRemoteRoot／TestASameMachineHostIsRecognisedAfterTrimming
+remote_health.rs	read（serde_json 嚴格解碼：重複欄位、0xFF、孤立代理改讀舊檔）	TestAHealthFileSerdeRejectsFallsBackToTheLegacyFile
+（影子入口）	shadow-replay --p2-groups build 回放 GET /api/build-slots	TestShadowReplayServesBuildSlotsFromTheShadowCopyOnly
