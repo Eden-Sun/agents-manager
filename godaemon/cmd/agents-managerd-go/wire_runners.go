@@ -41,6 +41,7 @@ type runnersWiring struct {
 	quotaStore  *quota.Store
 	quota       lateQuota
 	limits      lateLimits
+	peers       runnersPeers
 }
 
 func wireRunners(c *core) error {
@@ -63,7 +64,8 @@ func wireRunners(c *core) error {
 		quotaCache:  cache,
 		quotaStore:  quotas,
 		quota:       lateQuota{rt: &c.rt},
-		limits:      lateLimits{store: c.store, quotas: quotas, peers: peers},
+		limits:      lateLimits{store: c.store, run: &c.run},
+		peers:       peers,
 	}
 	if quotas != nil {
 		every := peers.creditEvery
@@ -138,21 +140,24 @@ func (q lateQuota) ClearLimit(ctx context.Context, key ports.QuotaKey) error {
 }
 
 type lateLimits struct {
-	store  *db.CoreStore
-	quotas *quota.Store
-	peers  runnersPeers
+	store *db.CoreStore
+	run   *runnersWiring
 }
 
 func (l lateLimits) deps() (rq.ClearDeps, error) {
+	if l.run == nil {
+		return rq.ClearDeps{}, runnersUnwired("the runners wiring")
+	}
+	quotas, peers := l.run.quotaStore, l.run.peers
 	switch {
-	case l.quotas == nil:
+	case quotas == nil:
 		return rq.ClearDeps{}, runnersUnwired("the quota store")
-	case l.peers.quotaPush == nil:
+	case peers.quotaPush == nil:
 		return rq.ClearDeps{}, runnersUnwired("the limit-cleared push")
-	case l.peers.judgeNoter == nil:
+	case peers.judgeNoter == nil:
 		return rq.ClearDeps{}, runnersUnwired("the judge clear note")
 	}
-	return rq.ClearDeps{DB: l.store, Quotas: l.quotas, Push: l.peers.quotaPush, Judge: l.peers.judgeNoter, Ids: l.peers.quotaIDs}, nil
+	return rq.ClearDeps{DB: l.store, Quotas: quotas, Push: peers.quotaPush, Judge: peers.judgeNoter, Ids: peers.quotaIDs}, nil
 }
 
 func (l lateLimits) bot(ctx context.Context, id ports.BotID) (db.Bot, error) {
