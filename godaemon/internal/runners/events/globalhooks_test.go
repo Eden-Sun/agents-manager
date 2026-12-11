@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -29,6 +30,12 @@ func (l *globalLog) add(s string) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.calls = append(l.calls, s)
+}
+
+func (l *globalLog) has(s string) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return slices.Contains(l.calls, s)
 }
 
 func (l *globalLog) take() []string {
@@ -183,18 +190,35 @@ func TestPaneAndWorkspaceEventsStillReachTheCloseHandler(t *testing.T) {
 func TestWorkStartedByAnEventOutlivesTheSubscriptionThatDeliveredIt(t *testing.T) {
 	t.Parallel()
 	g, log, env := newGlobalEnv(t)
-	g.delay = 20 * time.Millisecond
+	release := make(chan struct{})
+	waited := make(chan time.Duration, 1)
+	g.sleep = func(ctx context.Context, d time.Duration) bool {
+		waited <- d
+		select {
+		case <-release:
+			return true
+		case <-ctx.Done():
+			return false
+		}
+	}
+	env.h.delays = fastDelays(100_000, time.Millisecond)
 	env.store.addRun("r1", "b1", "p1", "w1")
 	env.exits.refused = true
 	subscription, drop := context.WithCancel(context.Background())
 	g.Handle(subscription, "far", "s", globalEvent("pane.agent_detected", map[string]any{"pane_id": "p9"}))
 	g.Handle(subscription, LocalHost, "s", closeEvent("pane.closed", "pane_id", "p1"))
 	g.Established(subscription, "far", "s", Role{}, false)
+	eventually(t, "the refused pane close to be attempted", func() bool { return env.exits.callCount() >= 1 })
+	if d := <-waited; d != g.delay {
+		t.Fatalf("the agent-detected pass must wait the reconcile delay %v, waited %v", g.delay, d)
+	}
+	eventually(t, "the version refresh to run", func() bool { return log.has("version:far") })
 	drop()
 	first := env.exits.callCount()
 	env.exits.mu.Lock()
 	env.exits.refused = false
 	env.exits.mu.Unlock()
+	close(release)
 	got := settled(t, env, log)
 	if !reflect.DeepEqual(got, []string{"wants:far/s/", "reconcile:far:autostart=up", "version:far", "pass:far"}) && !reflect.DeepEqual(got, []string{"wants:far/s/", "version:far", "reconcile:far:autostart=up", "pass:far"}) {
 		t.Fatalf("the delayed pass and the version refresh must survive the dropped subscription, got %v", got)
