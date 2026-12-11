@@ -182,8 +182,12 @@ func (m *Manager) startMaster(ctx context.Context, r *run, remoteSock string) er
 
 func (m *Manager) killMaster(r *run) {
 	r.client.SetRelay(nil)
+	if m.replay {
+		m.killOwnMaster(r)
+		return
+	}
 	ctl := m.ctlPath(r.name)
-	if _, err := os.Stat(ctl); err == nil && !m.replay {
+	if _, err := os.Stat(ctl); err == nil {
 		octx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		args := append(m.sshCtl(r.cfg, ctl), "-O", "exit", r.cfg.SSH)
 		_, _ = m.cfg.SSH.Control(octx, args)

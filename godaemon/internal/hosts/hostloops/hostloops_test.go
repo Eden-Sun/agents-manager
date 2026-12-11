@@ -160,12 +160,53 @@ func TestAHungHostProbeDoesNotDelayAHealthyHost(t *testing.T) {
 	}
 }
 
+func TestAVersionRoundReturnsOnlyAfterEveryWorkerAndNeverRefreshesLate(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name   string
+		budget time.Duration
+		cancel bool
+	}{{"shutdown", time.Hour, true}, {"budget", 50 * time.Millisecond, false}} {
+		e := newEnv("gpu")
+		v := fakeVersions{rec: e.rec, stuck: make(chan struct{}), release: make(chan struct{})}
+		e.set.d.Versions = v
+		e.set.d.VersionBudget = c.budget
+		ctx, cancel := context.WithCancel(context.Background())
+		returned := make(chan struct{})
+		go func() {
+			e.set.RefreshVersions(ctx)
+			close(returned)
+		}()
+		<-v.stuck
+		if c.cancel {
+			cancel()
+		} else {
+			time.Sleep(3 * c.budget)
+		}
+		select {
+		case <-returned:
+			t.Fatalf("%s: the round returned while its worker was still probing", c.name)
+		case <-time.After(100 * time.Millisecond):
+		}
+		close(v.release)
+		<-returned
+		cancel()
+		if got := e.rec.all(); len(got) != 0 {
+			t.Fatalf("%s: a probe that outlived its round must not refresh: %v", c.name, got)
+		}
+	}
+}
+
 func TestHostConnectedRunsTheRustOrderAndQueuesDetectAndTighten(t *testing.T) {
 	t.Parallel()
 	e := newEnv("gpu")
+	e.hooks, _ = NewHooks(fakeEvents{e.rec}, &fakeAfter{rec: e.rec, set: e.set})
+	e.hooks.Attach(e.set)
 	e.hooks.HostConnected(context.Background(), "gpu")
-	if got := e.rec.all(); !slices.Equal(got, []string{"reconcile", "rearm", "followups", "startup", "autostart gpu reconciled"}) {
-		t.Fatal(got)
+	if got := e.rec.all(); !slices.Equal(got, []string{"reconcile", "rearm",
+		"before-detect detect= tighten=", "before-tighten detect=gpu tighten=", "after-tighten detect=gpu tighten=gpu",
+		"startup", "autostart gpu reconciled"}) {
+		t.Fatalf("events/hook replay, then detect, then purge/shim, then tighten, then guard, all before startup and autostart: %v", got)
 	}
 	if !slices.Equal(e.set.detects.take(), []string{"gpu"}) || !slices.Equal(e.set.tightens.take(), []string{"gpu"}) {
 		t.Fatal("connect queues one detection and one permission sweep")
@@ -174,7 +215,7 @@ func TestHostConnectedRunsTheRustOrderAndQueuesDetectAndTighten(t *testing.T) {
 	after := &fakeAfter{rec: f.rec, failRec: true}
 	f.hooks, _ = NewHooks(fakeEvents{f.rec}, after)
 	f.hooks.HostConnected(context.Background(), "gpu")
-	if got := f.rec.all(); !slices.Equal(got, []string{"reconcile", "followups", "startup", "autostart gpu unreconciled"}) {
+	if got := f.rec.all(); !slices.Equal(got, []string{"reconcile", "before-detect", "before-tighten", "after-tighten", "startup", "autostart gpu unreconciled"}) {
 		t.Fatalf("a failed reconcile skips the relay rearm and tells autostart: %v", got)
 	}
 	f.hooks.SetLocalHerdrConnected(true)
