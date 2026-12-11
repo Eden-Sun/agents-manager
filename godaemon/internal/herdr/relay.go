@@ -2,6 +2,7 @@ package herdr
 
 import (
 	"bufio"
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -57,7 +58,7 @@ func (r *Relay) failed(err error) RelayExchange {
 	return notSent(err)
 }
 
-func (r *Relay) Exchange(line, expectID string, timeout time.Duration) RelayExchange {
+func (r *Relay) Exchange(ctx context.Context, line, expectID string, timeout time.Duration) RelayExchange {
 	select {
 	case r.busy <- struct{}{}:
 	default:
@@ -96,6 +97,9 @@ func (r *Relay) Exchange(line, expectID string, timeout time.Duration) RelayExch
 		default:
 			err = fmt.Errorf("herdr relay answered out of order (expected id %s)", expectID)
 		}
+	case <-ctx.Done():
+		r.drop()
+		return RelayExchange{Sent: true, Err: ctx.Err()}
 	case <-timer.C:
 		r.drop()
 		if !r.proven {
