@@ -12,6 +12,9 @@ import (
 	"path/filepath"
 	"strings"
 	"syscall"
+
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/fsbound"
+	"golang.org/x/sys/unix"
 )
 
 type FileVersion struct {
@@ -148,10 +151,40 @@ type Staged struct {
 	DestIdentity   *FileIdentity
 }
 
-func (s *Staged) Undo() {
-	for i := len(s.Created) - 1; i >= 0; i-- {
-		_ = os.RemoveAll(s.Created[i])
+func transcriptParts(path string) (config string, parts []string, err error) {
+	cwd := filepath.Dir(path)
+	projects := filepath.Dir(cwd)
+	if filepath.Base(projects) != "projects" {
+		return "", nil, errors.New("目的目錄不是 projects/<cwd>")
 	}
+	config = filepath.Dir(projects)
+	if config == projects {
+		return "", nil, errors.New("目的 projects 沒有帳號根目錄")
+	}
+	return config, []string{"projects", filepath.Base(cwd)}, nil
+}
+
+func (s *Staged) Undo() {
+	config, parts, err := transcriptParts(s.Dest)
+	if err != nil {
+		return
+	}
+	parent, err := fsbound.OpenBoundDir(config, parts, nil)
+	if err != nil {
+		return
+	}
+	defer parent.Close()
+	for i := len(s.Created) - 1; i >= 0; i-- {
+		_ = fsbound.RemoveTreeIn(parent, filepath.Base(s.Created[i]))
+	}
+}
+
+func openSource(src string) (*os.File, error) {
+	config, parts, err := transcriptParts(src)
+	if err != nil {
+		return nil, err
+	}
+	return fsbound.OpenBoundFile(config, append(parts, filepath.Base(src)), nil)
 }
 
 func StageTranscript(src, destDir, sessionID string, tmpID func() string) (*Staged, error) {
@@ -160,13 +193,16 @@ func StageTranscript(src, destDir, sessionID string, tmpID func() string) (*Stag
 	if !IsClaudeTranscript(src) {
 		return nil, refuse("transcript_copy_failed", map[string]any{"message": "來源不是 projects/<cwd>/<id>.jsonl 的一般檔"})
 	}
-	if filepath.Base(filepath.Dir(destDir)) != "projects" {
-		return nil, refuse("transcript_copy_failed", map[string]any{"message": "目的目錄不是 projects/<cwd>"})
+	config, parts, err := transcriptParts(dest)
+	if err != nil {
+		return nil, refuse("transcript_copy_failed", map[string]any{"message": err.Error()})
 	}
-	if err := os.MkdirAll(destDir, 0o700); err != nil {
+	destFd, err := fsbound.CreatePrivateBoundDirs(config, parts)
+	if err != nil {
 		return nil, copyErr(err)
 	}
-	from, err := os.OpenFile(src, os.O_RDONLY|syscall.O_NOFOLLOW, 0)
+	defer destFd.Close()
+	from, err := openSource(src)
 	if err != nil {
 		return nil, copyErr(err)
 	}
@@ -176,28 +212,42 @@ func StageTranscript(src, destDir, sessionID string, tmpID func() string) (*Stag
 		return nil, copyErr(err)
 	}
 	staged.SourceIdentity = &sid
-	if existing, err := os.OpenFile(dest, os.O_RDONLY|syscall.O_NOFOLLOW, 0); err == nil {
+	destName := filepath.Base(dest)
+	existing, err := fsbound.OpenEntry(destFd, destName)
+	switch {
+	case err == nil:
 		defer existing.Close()
-		sm, _ := from.Stat()
-		dm, _ := existing.Stat()
-		did, _ := fileIdentity(existing)
+		sm, err := from.Stat()
+		if err != nil {
+			return nil, copyErr(err)
+		}
+		dm, err := existing.Stat()
+		if err != nil {
+			return nil, copyErr(err)
+		}
+		did, err := fileIdentity(existing)
+		if err != nil {
+			return nil, copyErr(err)
+		}
 		if did == sid {
 			return staged, nil
 		}
 		if sm.Size() == dm.Size() {
-			if ok, err := IsPrefixOf(from, existing); err != nil {
+			ok, err := IsPrefixOf(from, existing)
+			if err != nil {
 				return nil, copyErr(err)
-			} else if ok {
+			}
+			if ok {
 				return staged, nil
 			}
 		}
 		return nil, refuse("transcript_exists", map[string]any{"path": dest})
-	} else if !errors.Is(err, os.ErrNotExist) {
+	case !fsbound.IsNotExist(err):
 		return nil, copyErr(err)
 	}
-	tmp := filepath.Join(destDir, ".promote-"+tmpID()+".tmp")
+	tmp := ".promote-" + tmpID() + ".tmp"
 	copied := func() error {
-		to, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL|syscall.O_NOFOLLOW, 0o600)
+		to, err := fsbound.CreateNewFileIn(destFd, tmp, 0o600)
 		if err != nil {
 			return err
 		}
@@ -208,20 +258,20 @@ func StageTranscript(src, destDir, sessionID string, tmpID func() string) (*Stag
 		if err := to.Sync(); err != nil {
 			return err
 		}
-		if err := os.Link(tmp, dest); err != nil {
+		if err := fsbound.LinkIn(destFd, tmp, destName); err != nil {
 			return err
 		}
-		return os.Remove(tmp)
+		return fsbound.UnlinkIn(destFd, tmp)
 	}()
 	if copied != nil {
-		_ = os.Remove(tmp)
-		if errors.Is(copied, os.ErrExist) {
+		_ = fsbound.UnlinkIn(destFd, tmp)
+		if errors.Is(copied, unix.EEXIST) {
 			return nil, refuse("transcript_exists", map[string]any{"path": dest})
 		}
 		return nil, copyErr(copied)
 	}
 	staged.Created = append(staged.Created, dest)
-	d, err := os.OpenFile(dest, os.O_RDONLY|syscall.O_NOFOLLOW, 0)
+	d, err := fsbound.OpenEntry(destFd, destName)
 	if err != nil {
 		return nil, copyErr(err)
 	}
@@ -233,52 +283,120 @@ func StageTranscript(src, destDir, sessionID string, tmpID func() string) (*Stag
 	staged.DestIdentity = &did
 	stem := strings.TrimSuffix(filepath.Base(src), ".jsonl")
 	cs := filepath.Join(filepath.Dir(src), stem)
-	cd := filepath.Join(destDir, stem)
+	sourceIsDir := false
 	if st, err := os.Lstat(cs); err == nil && st.IsDir() {
-		if _, err := os.Lstat(cd); errors.Is(err, os.ErrNotExist) {
-			if copyDirPrivate(cs, cd) == nil {
-				staged.Created = append(staged.Created, cd)
-			} else {
-				_ = os.RemoveAll(cd)
-			}
+		sourceIsDir = true
+	}
+	destExists := false
+	if f, err := fsbound.OpenDirEntry(destFd, stem); err == nil {
+		f.Close()
+		destExists = true
+	} else if f, err := fsbound.OpenEntry(destFd, stem); err == nil {
+		f.Close()
+		destExists = true
+	}
+	if sourceIsDir && !destExists {
+		cd := filepath.Join(destDir, stem)
+		if err := copyDirPrivate(cs, cd, tmpID); err == nil {
+			staged.Created = append(staged.Created, cd)
+		} else {
+			_ = fsbound.RemoveTreeIn(destFd, stem)
 		}
 	}
 	return staged, nil
 }
 
-func copyDirPrivate(src, dst string) error {
-	return filepath.WalkDir(src, func(p string, d os.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		rel, _ := filepath.Rel(src, p)
-		target := filepath.Join(dst, rel)
+func companionParts(path string) (string, []string, error) {
+	config, parts, err := transcriptParts(path)
+	if err != nil {
+		return "", nil, err
+	}
+	return config, append(parts, filepath.Base(path)), nil
+}
+
+func copyDirPrivate(src, dest string, tmpID func() string) error {
+	if st, err := os.Lstat(src); err != nil || !st.IsDir() {
+		return errors.New("companion source is not a real directory")
+	}
+	sc, sp, err := companionParts(src)
+	if err != nil {
+		return err
+	}
+	dc, dp, err := companionParts(dest)
+	if err != nil {
+		return err
+	}
+	srcFd, err := fsbound.OpenBoundDir(sc, sp, nil)
+	if err != nil {
+		return err
+	}
+	defer srcFd.Close()
+	destFd, err := fsbound.CreatePrivateBoundDirs(dc, dp)
+	if err != nil {
+		return err
+	}
+	defer destFd.Close()
+	return copyBoundDir(srcFd, destFd, tmpID)
+}
+
+func copyBoundDir(src, dest *os.File, tmpID func() string) error {
+	var entries []fsbound.BoundEntry
+	if _, err := fsbound.ReadDirBound(src, func(e fsbound.BoundEntry) bool { entries = append(entries, e); return true }); err != nil {
+		return err
+	}
+	for _, e := range entries {
 		switch {
-		case d.IsDir():
-			return os.Mkdir(target, 0o700)
-		case d.Type().IsRegular():
-			in, err := os.OpenFile(p, os.O_RDONLY|syscall.O_NOFOLLOW, 0)
+		case e.IsDir:
+			sc, err := fsbound.OpenDirEntry(src, e.Name)
 			if err != nil {
 				return err
 			}
-			defer in.Close()
-			out, err := os.OpenFile(target, os.O_WRONLY|os.O_CREATE|os.O_EXCL|syscall.O_NOFOLLOW, 0o600)
+			dc, err := fsbound.CreateDirEntry(dest, e.Name, 0o700)
+			if err != nil {
+				sc.Close()
+				return err
+			}
+			err = copyBoundDir(sc, dc, tmpID)
+			sc.Close()
+			dc.Close()
 			if err != nil {
 				return err
 			}
-			defer out.Close()
-			_, err = io.Copy(out, in)
-			return err
+		case e.IsFile:
+			from, err := fsbound.OpenEntry(src, e.Name)
+			if err != nil {
+				return err
+			}
+			tmp := "." + e.Name + ".stage-" + tmpID()
+			err = func() error {
+				out, err := fsbound.CreateNewFileIn(dest, tmp, 0o600)
+				if err != nil {
+					return err
+				}
+				defer out.Close()
+				if _, err := io.Copy(out, from); err != nil {
+					return err
+				}
+				if err := out.Sync(); err != nil {
+					return err
+				}
+				return fsbound.RenameNoreplaceIn(dest, tmp, e.Name)
+			}()
+			from.Close()
+			if err != nil {
+				_ = fsbound.UnlinkIn(dest, tmp)
+				return err
+			}
 		}
-		return nil
-	})
+	}
+	return nil
 }
 
 func FinalizeStagedTranscript(src, dest, sessionID string, sourceIdentity, stagedIdentity *FileIdentity, tmpID func() string) error {
 	if !IsClaudeTranscript(src) || strings.TrimSuffix(filepath.Base(src), ".jsonl") != sessionID {
 		return refuse("transcript_copy_failed", map[string]any{"message": "最終來源不是預期 session 的一般 transcript"})
 	}
-	source, err := os.OpenFile(src, os.O_RDONLY|syscall.O_NOFOLLOW, 0)
+	source, err := openSource(src)
 	if err != nil {
 		return copyErr(err)
 	}
@@ -290,11 +408,17 @@ func FinalizeStagedTranscript(src, dest, sessionID string, sourceIdentity, stage
 	if sourceIdentity != nil && *sourceIdentity != before.Identity {
 		return refuse("transcript_copy_failed", map[string]any{"message": "來源 transcript 身份在 staging 後改變"})
 	}
-	destDir := filepath.Dir(dest)
-	if filepath.Base(filepath.Dir(destDir)) != "projects" {
-		return refuse("transcript_copy_failed", map[string]any{"message": "目的目錄不是 projects/<cwd>"})
+	config, parts, err := transcriptParts(dest)
+	if err != nil {
+		return refuse("transcript_copy_failed", map[string]any{"message": err.Error()})
 	}
-	existing, err := os.OpenFile(dest, os.O_RDONLY|syscall.O_NOFOLLOW, 0)
+	destFd, err := fsbound.OpenBoundDir(config, parts, nil)
+	if err != nil {
+		return copyErr(err)
+	}
+	defer destFd.Close()
+	destName := filepath.Base(dest)
+	existing, err := fsbound.OpenEntry(destFd, destName)
 	if err != nil {
 		return copyErr(err)
 	}
@@ -329,7 +453,11 @@ func FinalizeStagedTranscript(src, dest, sessionID string, sourceIdentity, stage
 		if err := ValidateCompleteTranscript(source); err != nil {
 			return copyErr(err)
 		}
-		if v, err := fileVersion(source); err != nil || v != before {
+		v, err := fileVersion(source)
+		if err != nil {
+			return copyErr(err)
+		}
+		if v != before {
 			return refuse("transcript_copy_failed", map[string]any{"message": "來源 transcript 在最終驗證期間仍有變動"})
 		}
 		return nil
@@ -340,14 +468,16 @@ func FinalizeStagedTranscript(src, dest, sessionID string, sourceIdentity, stage
 	if current != *stagedIdentity {
 		return refuse("transcript_copy_failed", map[string]any{"message": "staged transcript 身份在 promote 後改變"})
 	}
-	if ok, err := IsPrefixOf(existing, source); err != nil {
+	ok, err := IsPrefixOf(existing, source)
+	if err != nil {
 		return copyErr(err)
-	} else if !ok {
+	}
+	if !ok {
 		return refuse("transcript_copy_failed", map[string]any{"message": "staged transcript 與來源內容分岔，拒絕覆寫"})
 	}
-	tmp := filepath.Join(destDir, ".promote-final-"+tmpID()+".tmp")
+	tmp := ".promote-final-" + tmpID() + ".tmp"
 	err = func() error {
-		out, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL|syscall.O_NOFOLLOW, 0o600)
+		out, err := fsbound.CreateNewFileIn(destFd, tmp, 0o600)
 		if err != nil {
 			return err
 		}
@@ -360,7 +490,7 @@ func FinalizeStagedTranscript(src, dest, sessionID string, sourceIdentity, stage
 			return err
 		}
 		out.Close()
-		staged, err := os.OpenFile(tmp, os.O_RDONLY|syscall.O_NOFOLLOW, 0)
+		staged, err := fsbound.OpenEntry(destFd, tmp)
 		if err != nil {
 			return err
 		}
@@ -368,44 +498,58 @@ func FinalizeStagedTranscript(src, dest, sessionID string, sourceIdentity, stage
 		if err := ValidateCompleteTranscript(staged); err != nil {
 			return err
 		}
-		if v, err := fileVersion(source); err != nil || v != before {
+		if v, err := fileVersion(source); err != nil {
+			return err
+		} else if v != before {
 			return errors.New("source transcript changed during final copy")
 		}
-		now, err := os.OpenFile(src, os.O_RDONLY|syscall.O_NOFOLLOW, 0)
+		now, err := openSource(src)
 		if err != nil {
 			return err
 		}
 		v, err := fileVersion(now)
 		now.Close()
-		if err != nil || v != before {
+		if err != nil {
+			return err
+		}
+		if v != before {
 			return errors.New("source transcript path changed during final copy")
 		}
-		cur, err := os.OpenFile(dest, os.O_RDONLY|syscall.O_NOFOLLOW, 0)
+		cur, err := fsbound.OpenEntry(destFd, destName)
 		if err != nil {
 			return err
 		}
 		ci, err := fileIdentity(cur)
 		cur.Close()
-		if err != nil || ci != *stagedIdentity {
-			return errors.New("staged transcript identity changed before publish")
-		}
-		if err := os.Rename(tmp, dest); err != nil {
+		if err != nil {
 			return err
 		}
-		pub, err := os.OpenFile(dest, os.O_RDONLY|syscall.O_NOFOLLOW, 0)
+		if ci != *stagedIdentity {
+			return errors.New("staged transcript identity changed before publish")
+		}
+		if err := fsbound.RenameIn(destFd, tmp, destName); err != nil {
+			return err
+		}
+		pub, err := fsbound.OpenEntry(destFd, destName)
 		if err != nil {
 			return err
 		}
 		pi, err := fileIdentity(pub)
 		pub.Close()
-		si, err2 := fileIdentity(staged)
-		if err != nil || err2 != nil || pi != si {
+		if err != nil {
+			return err
+		}
+		si, err := fileIdentity(staged)
+		if err != nil {
+			return err
+		}
+		if pi != si {
 			return errors.New("final transcript publication could not be verified")
 		}
 		return nil
 	}()
 	if err != nil {
-		_ = os.Remove(tmp)
+		_ = fsbound.UnlinkIn(destFd, tmp)
 		return copyErr(err)
 	}
 	return nil
