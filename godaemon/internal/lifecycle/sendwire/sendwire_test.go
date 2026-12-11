@@ -11,6 +11,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/eventbus"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/intents"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/prompt"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/queue"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports/portstest"
@@ -368,5 +369,65 @@ func TestQueuedTurnWakeIsRearmedAfterRestart(t *testing.T) {
 	}
 	if !ran {
 		t.Fatal("the recover steps must re-arm the queue")
+	}
+}
+
+func TestAMissingResumeGateRefusesEveryPromptBeforeAnyWrite(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, "")
+	messages, turns := e.count(t, "SELECT COUNT(*) FROM messages"), e.count(t, "SELECT COUNT(*) FROM turns")
+	o := e.w.Orchestrator
+	for name, send := range map[string]func() error{
+		"plain": func() error { _, err := o.Prompt(testCtx, "b", "hi", "keep-warm:plain"); return err },
+		"queue_if_busy_awaits_idle": func() error {
+			_, err := o.PromptFromAPIQueueIfBusy(testCtx, "b", "hi", "keep-warm:api", nil, prompt.RelaySrc{}, false, nil)
+			return err
+		},
+		"relayed_queueable": func() error {
+			from := "other"
+			_, err := o.PromptRelayedQueueable(testCtx, "b", "hi", "keep-warm:relay", &from, ports.QueueClassDaemonNotice)
+			return err
+		},
+	} {
+		err := send()
+		var lc *ports.LcError
+		if !errors.As(err, &lc) || lc.Kind != ports.LcUpstream || !strings.Contains(lc.Message, "resume gate") {
+			t.Fatalf("%s: want the resume gate reported unwired, got %v", name, err)
+		}
+	}
+	if m, n := e.count(t, "SELECT COUNT(*) FROM messages"), e.count(t, "SELECT COUNT(*) FROM turns"); m != messages || n != turns {
+		t.Fatalf("messages %d→%d turns %d→%d", messages, m, turns, n)
+	}
+	if e.typed() != 0 {
+		t.Fatalf("nothing may reach the pane: %+v", e.herdr.CallsSnapshot())
+	}
+}
+
+func TestAMissingStartServiceNeverReportsAStart(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, "")
+	run, err := e.w.TurnControl.StartBot(testCtx, "b")
+	if run != "" || turnKind(err) == "" || !strings.Contains(err.Error(), "start service") {
+		t.Fatalf("run=%q err=%v", run, err)
+	}
+	e.ext.StartBot = func(context.Context, ports.BotID) (ports.RunID, error) { return "r-new", nil }
+	if run, err := e.w.TurnControl.StartBot(testCtx, "b"); run != "r-new" || err != nil {
+		t.Fatalf("a wired start is passed through: %q %v", run, err)
+	}
+}
+
+func TestAMissingStopServiceRefusesAQueueableRelayBeforeAnyWrite(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, "")
+	e.ext.ResumeGate = func(context.Context, db.Bot, db.Run, string) (string, time.Duration, bool) { return "", 0, false }
+	turns := e.count(t, "SELECT COUNT(*) FROM turns")
+	from := "other"
+	_, err := e.w.Orchestrator.PromptRelayedQueueable(testCtx, "b", "hi", "keep-warm:grace", &from, ports.QueueClassDaemonNotice)
+	var lc *ports.LcError
+	if !errors.As(err, &lc) || lc.Kind != ports.LcUpstream || !strings.Contains(lc.Message, "stop service") {
+		t.Fatalf("want the stop service reported unwired, got %v", err)
+	}
+	if n := e.count(t, "SELECT COUNT(*) FROM turns"); n != turns || e.typed() != 0 {
+		t.Fatalf("turns %d→%d typed %d", turns, n, e.typed())
 	}
 }

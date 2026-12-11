@@ -135,11 +135,11 @@ func (f *orchFakes) AgySendNowSteer(context.Context) bool               { return
 func (f *orchFakes) CodexRunningVersion(db.Run) *string                 { return f.codexVersion }
 func (f *orchFakes) Restore(context.Context, db.Run) error              { return nil }
 func (f *orchFakes) WaitingOnBackground(ports.RunID, ports.TurnID) bool { return false }
-func (f *orchFakes) Check(context.Context, db.Bot, db.Run, string) (string, time.Duration, bool) {
-	return "sess-expected", f.resumeWait, f.resumeWait > 0
+func (f *orchFakes) Check(context.Context, db.Bot, db.Run, string) (string, time.Duration, bool, error) {
+	return "sess-expected", f.resumeWait, f.resumeWait > 0, nil
 }
-func (f *orchFakes) Hold(context.Context, db.Bot, db.Run, string) (time.Duration, bool) {
-	return f.graceWait, f.graceWait > 0
+func (f *orchFakes) Hold(context.Context, db.Bot, db.Run, string) (time.Duration, bool, error) {
+	return f.graceWait, f.graceWait > 0, nil
 }
 func (f *orchFakes) Clear(context.Context, Client, db.Run, db.Bot, string, bool) error {
 	f.note("draft.clear")
@@ -809,4 +809,20 @@ func TestPromptExpectRunLockedRunsUnderTheCallersGuard(t *testing.T) {
 	e.noDelivery(t)
 	_, err = e.o.PromptExpectRunLocked(bg(), nil, "b", "any updates", "keep-warm:anchor-b", "rb")
 	eq(t, lcKind(err), ports.LcNotFound)
+	other, err := locks.LockBot(bg(), "other")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer other.Unlock()
+	released, err := appstate.NewBotLocks().LockBot(bg(), "b")
+	if err != nil {
+		t.Fatal(err)
+	}
+	released.Unlock()
+	for _, g := range []ports.BotLockGuard{other, released} {
+		_, err = e.o.PromptExpectRunLocked(bg(), g, "b", "any updates", "keep-warm:anchor-c", "rb")
+		eq(t, lcKind(err), ports.LcUpstream)
+	}
+	eq(t, e.turns(t), int64(0))
+	e.noDelivery(t)
 }

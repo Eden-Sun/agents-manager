@@ -16,3 +16,6 @@ daemon/src/main.rs	AppState 組裝（送達領域接上 core）	TestSendDomainIs
 daemon/src/main.rs	shadow 下未接的協作者	TestSendDomainRefusesInShadowUntilItsPeersAreWired	拒絕、不對外；之後指派的 peers 呼叫當下看得到
 daemon/src/runners/events/status.rs	resume nudge poke／queue flush 事件輸入	TestSendEventInputsReachTheSendServices	
 daemon/src/main.rs	啟動復原 rearm 佇列、關機 join	TestShadowRunRearmsTheQueueAndShutsDownClean	--shadow-run 路徑：復原步驟有跑、關機無殘留、不對外
+-	缺 ResumeGate 時一般與可排隊送出都在寫入前回尚未接上（Go 接線專有，Rust 恆有 resume gate）	TestAMissingResumeGateRefusesEveryPromptBeforeAnyWrite	無新訊息、回合、送鍵
+-	缺 stop 時可排隊 relay 不進排隊寫入（Go 接線專有）	TestAMissingStopServiceRefusesAQueueableRelayBeforeAnyWrite	
+-	缺 StartBot 不回報啟動成功（Go 接線專有）	TestAMissingStartServiceNeverReportsAStart	

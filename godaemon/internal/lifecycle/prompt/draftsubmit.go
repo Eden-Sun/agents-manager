@@ -93,7 +93,11 @@ func (o *Orchestrator) SubmitGates(ctx context.Context, botID string, bot db.Bot
 	if inFlight != nil {
 		return db.Run{}, lcConflict("a turn is already in flight", map[string]any{"turn_id": inFlight.ID})
 	}
-	if expected, left, waiting := o.d.ResumeGate.Check(ctx, bot, *run, conv); waiting {
+	expected, left, waiting, err := o.d.ResumeGate.Check(ctx, bot, *run, conv)
+	if err != nil {
+		return db.Run{}, err
+	}
+	if waiting {
 		return db.Run{}, lcConflict("resume_unverified", map[string]any{"run_id": run.ID, "session_id": expected, "retry_after_s": max(int64(left/time.Second), 1)})
 	}
 	if err := o.d.Guards.PaneReadyForPrompt(ctx, bot, *run, conv); err != nil {

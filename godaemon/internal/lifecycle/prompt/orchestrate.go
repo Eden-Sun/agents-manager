@@ -126,11 +126,11 @@ type AgyBusy interface {
 }
 
 type ResumeGate interface {
-	Check(ctx context.Context, bot db.Bot, run db.Run, conv string) (expected string, left time.Duration, waiting bool)
+	Check(ctx context.Context, bot db.Bot, run db.Run, conv string) (expected string, left time.Duration, waiting bool, err error)
 }
 
 type InterruptGrace interface {
-	Hold(ctx context.Context, bot db.Bot, run db.Run, conv string) (time.Duration, bool)
+	Hold(ctx context.Context, bot db.Bot, run db.Run, conv string) (time.Duration, bool, error)
 }
 
 type ComposerDraft interface {
@@ -328,6 +328,9 @@ func (o *Orchestrator) inner(ctx context.Context, req PromptRequest, shareToken 
 func (o *Orchestrator) PromptExpectRunLocked(ctx context.Context, guard ports.BotLockGuard, bot, text, crid, expectedRun string) (ports.PromptOut, error) {
 	if guard == nil || bot == "" {
 		return ports.PromptOut{}, lcNotFound("bot")
+	}
+	if err := ownLock(guard, bot); err != nil {
+		return ports.PromptOut{}, err
 	}
 	req := PromptRequest{BotID: bot, Text: text, ClientRequestID: crid, Relay: DaemonSystemRelay(), ExpectedRun: &expectedRun}
 	row, err := readBot(ctx, o.d.Store, bot)
@@ -628,7 +631,11 @@ func (o *Orchestrator) gateSend(ctx context.Context, req PromptRequest, pre preG
 		}
 		label = &l
 	}
-	if expected, left, waiting := o.d.ResumeGate.Check(ctx, bot, run, pre.conv); waiting {
+	expected, left, waiting, err := o.d.ResumeGate.Check(ctx, bot, run, pre.conv)
+	if err != nil {
+		return sendGate{}, nil, err
+	}
+	if waiting {
 		if req.QueueAwaitsIdle || req.QueueIfBusy {
 			done, err := o.queueAndRetry(ctx, req, pre, left)
 			return sendGate{}, done, err
@@ -637,7 +644,11 @@ func (o *Orchestrator) gateSend(ctx context.Context, req PromptRequest, pre preG
 	}
 	usersOwn := req.QueueAwaitsIdle && req.Relay.From == nil
 	if req.QueueIfBusy && !usersOwn {
-		if wait, held := o.d.Grace.Hold(ctx, bot, run, pre.conv); held {
+		wait, held, err := o.d.Grace.Hold(ctx, bot, run, pre.conv)
+		if err != nil {
+			return sendGate{}, nil, err
+		}
+		if held {
 			done, err := o.queueAndRetry(ctx, req, pre, wait)
 			return sendGate{}, done, err
 		}

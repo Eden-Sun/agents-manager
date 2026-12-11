@@ -3,7 +3,9 @@ package main
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
@@ -65,9 +67,17 @@ INSERT INTO runs (id, bot_id, state, agent_status, pane_id, herdr_session, start
 func TestSendEventInputsReachTheSendServices(t *testing.T) {
 	c := shadowCore(t, nil)
 	sendNudge{c.lcSend.send}.PokeResumeNudge("nobody")
+	logged := &lockedLog{}
+	prev := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(logged, nil)))
+	t.Cleanup(func() { slog.SetDefault(prev) })
 	q := sendQueueFlush{c.lcSend.send}
 	q.DeferredLive("nobody")
 	q.DeferredLive("nobody")
+	slog.SetDefault(prev)
+	if n := strings.Count(logged.String(), "deferred live 尚未移植"); n != 1 {
+		t.Fatalf("the missing deferred live is warned once, not per request: %d\n%s", n, logged.String())
+	}
 	if n := c.lcSend.send.GapCalls(sendwire.GapDeferredLive); n != 2 {
 		t.Fatalf("dropped deferred-live requests must be counted, got %d", n)
 	}
@@ -102,4 +112,21 @@ INSERT INTO turns (id, conversation_id, origin, status, delivery, created_at) VA
 	if n := c.deny.Calls(); n != 0 {
 		t.Fatalf("the shadow run reached out %d times", n)
 	}
+}
+
+type lockedLog struct {
+	mu sync.Mutex
+	b  strings.Builder
+}
+
+func (l *lockedLog) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.Write(p)
+}
+
+func (l *lockedLog) String() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.String()
 }

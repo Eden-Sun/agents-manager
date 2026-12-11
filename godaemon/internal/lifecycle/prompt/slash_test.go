@@ -659,5 +659,26 @@ func TestCompactLockedRechecksUnderTheCallersGuard(t *testing.T) {
 	eq(t, conflictReason(t, err), "superseded_run")
 	_, err = e.s.CompactLocked(testCtx, nil, "b", &runA)
 	eq(t, lcKind(err), ports.LcNotFound)
+	other, err := appstate.NewBotLocks().LockBot(testCtx, "other")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer other.Unlock()
+	released, err := appstate.NewBotLocks().LockBot(testCtx, "b")
+	if err != nil {
+		t.Fatal(err)
+	}
+	released.Unlock()
+	runB := "r2"
+	for _, g := range []ports.BotLockGuard{other, released} {
+		_, err = e.s.CompactLocked(testCtx, g, "b", &runB)
+		eq(t, lcKind(err), ports.LcUpstream)
+	}
 	eq(t, len(e.client.texts)+e.client.keyCount(), 0)
+	if _, err := e.s.CompactLocked(testCtx, guard, "b", &runB); err != nil {
+		t.Fatalf("the bot's own held lock compacts: %v", err)
+	}
+	if len(e.client.texts)+e.client.keyCount() == 0 {
+		t.Fatal("the own-lock path must reach the pane")
+	}
 }
