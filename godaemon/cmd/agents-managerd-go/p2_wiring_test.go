@@ -16,6 +16,26 @@ import (
 )
 
 var p2Groups = map[string][]string{
+	"core": {
+		"DELETE /api/bots/{id}",
+		"DELETE /api/projects/{id}",
+		"PATCH /api/bots/{id}",
+		"PATCH /api/projects/{id}",
+		"POST /api/bots/{id}/abort",
+		"POST /api/bots/{id}/interrupt",
+		"POST /api/bots/{id}/keys",
+		"POST /api/bots/{id}/prompt",
+		"POST /api/bots/{id}/restart",
+		"POST /api/bots/{id}/send-queued-now",
+		"POST /api/bots/{id}/start",
+		"POST /api/bots/{id}/stop",
+		"POST /api/bots/{id}/text",
+		"POST /api/projects",
+		"POST /api/projects/{id}/bots",
+		"POST /api/turns/{id}/abandon",
+		"POST /api/turns/{id}/withdraw",
+		"POST /hook/{provider}",
+	},
 	"lineage": {
 		"POST /api/projects/{id}/lineage",
 		"POST /api/projects/{id}/lineage/advance",

@@ -2156,6 +2156,11 @@ Rust `daemon/src/lifecycle_tests/hookrecv/` 共 80 條：已轉譯 62、近似 7
 - shortcut：身分標記用 `*tag`（非零大小，指標相等才代表同一筆 control；零大小型別的指標可能相等）；`Install` 目前把 `OnJoined` 當成 completion owner 與 session cursor 發佈的唯一掛鉤，真正的 settle 迴圈在第二段。
 - 尚未移植：`spawn_with_dependencies_body`、`production_dependencies`、`settle_joined_completion`（含 backoff／fence／probe）、`restore_startup_cursor_body`、`startup_recovery`／`startup_abandonment`／`startup_history`、`native_start`／`native_prompt`／`native_resume`／`same_run`／`explicit_retirement`（之後各段已補，見下）。逐條 Rust 測試的狀態見 `reports/go-p3-4f-test-mapping.tsv`。
 
+### api/core 接線（W7，#2527，`wire_api.go`）
+
+- `wireAPI` 組 `api/core.Runtime` 並呼叫 `Configure`：`Store`＝共用 shadow store，`Inbox`＝`hookinbox.Inbox`，`Locks`＝`c.rt.BotLock`，`Emit` 發到 `c.bus`；`Views`＝`stateview.Views`、`Relocator`＝`projectrelocate.Relocator`（`LocalHome` 用使用者家目錄，`FleetOperators`／`Remote` 未接走保守路徑）、`Projects`＝`projecthooks.Hooks`（Relay／GitHub／Reconcile 未接）。
+- 尚未有實作的介面由 `apiUnwired`／`apiStateSources` 頂著，一律回 `PortUnavailable`「尚未接上」，不回成功：ConfigWriter、Hosts、Abandoner、DraftSubmitter、QueuedSender、StartingPrompter、Stopper、Withdrawer、Prompter、Typist、DraftReader、HookSink（無回傳值的兩個方法不動作）、`stateview.Sources`（`/api/state` 第一步讀設定即回 unavailable；布林類一律回「未連線、不陳舊、不延後」，`PolicyRevNow` 回未知）、`BaselineSource`。
+
 ### apibot 接線（W4，#2523，`wire_apibot.go`）
 
 - `c.apibot`：`StartupGate`、`Runtime`、`Recovery`、`turnenv.Env`、`preflight.Preflight`、`Production`（正式 `SpawnPorts`）、`Native`、`runner.Sweeper`、`Retention`、給 lifecycle stop 用的 `APIBots`（`c.apibot.stop`，由 W1A 的 lifecycle run 取用）。
