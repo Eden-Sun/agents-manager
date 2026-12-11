@@ -95,6 +95,10 @@
   --cluster-kind-color: var(--kind-agy);
 }
 
+.bot-cluster-card.kind-muse {
+  --cluster-kind-color: var(--kind-muse);
+}
+
 .bot-cluster-card.manager-disabled > .bot-cluster-row > .bot-cluster-main {
   opacity: 0.3;
 }

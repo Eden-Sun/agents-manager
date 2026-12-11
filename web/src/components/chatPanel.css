@@ -277,6 +277,10 @@
   background: #5c636b;
 }
 
+.kind-mark.muse {
+  background: var(--kind-muse);
+}
+
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) .kind-mark.claude {
     background: #e0b483;
@@ -966,6 +970,10 @@
     --head-kind: var(--kind-grok);
   }
 
+  .mobile-kind-icon.muse ~ .mobile-bot-model {
+    --head-kind: var(--kind-muse);
+  }
+
   .mobile-bot-version > .mobile-bot-model {
     color: color-mix(in srgb, var(--head-kind, var(--text)) 72%, var(--text));
     font-weight: 600;
@@ -998,6 +1006,10 @@
 
   .mobile-kind-icon.grok {
     color: var(--kind-grok);
+  }
+
+  .mobile-kind-icon.muse {
+    color: var(--kind-muse);
   }
 
   .bot-head > .spacer {

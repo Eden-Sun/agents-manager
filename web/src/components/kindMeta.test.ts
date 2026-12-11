@@ -8,7 +8,9 @@ import { CREATABLE_KINDS, MODEL_OPTIONS, openAiApiEffortsFor } from '../api/type
 test('isApiKind：claude-api 與 openai-api 是 API kind；CLI kind 不是', () => {
   assert.equal(isApiKind('claude-api'), true)
   assert.equal(isApiKind('openai-api'), true)
-  for (const k of ['claude', 'codex', 'grok', 'agy']) assert.equal(isApiKind(k), false, k)
+  for (const k of ['claude', 'codex', 'grok', 'agy', 'muse']) assert.equal(isApiKind(k), false, k)
+  assert.equal(KIND_LABEL.muse, 'muse')
+  assert.ok(CREATABLE_KINDS.includes('muse'))
   assert.equal(isApiKind(null), false)
   assert.equal(isApiKind(undefined), false)
 })

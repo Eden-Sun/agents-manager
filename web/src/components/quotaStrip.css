@@ -243,6 +243,10 @@
   color: var(--kind-agy);
 }
 
+.quota-hp.muse .quota-kind {
+  color: var(--kind-muse);
+}
+
 .quota-hp.focused.claude .quota-kind {
   color: var(--kind-claude);
 }
@@ -257,6 +261,10 @@
 
 .quota-hp.focused.agy .quota-kind {
   color: var(--kind-agy);
+}
+
+.quota-hp.focused.muse .quota-kind {
+  color: var(--kind-muse);
 }
 
 .quota-hp.focused .quota-identity {
@@ -757,6 +765,10 @@
 
 .quota-pop-head .quota-kind.agy {
   color: var(--kind-agy);
+}
+
+.quota-pop-head .quota-kind.muse {
+  color: var(--kind-muse);
 }
 
 .quota-plan {

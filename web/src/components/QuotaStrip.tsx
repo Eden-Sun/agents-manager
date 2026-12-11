@@ -9,7 +9,7 @@ import type { QuotaFitState } from '../lib/quotaLayout'
 import { measureQuotaAvail, measureQuotaRow } from '../lib/quotaMeasure'
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import type { BotKind, Identity, KindQuota, QuotaLimitHit, QuotaMap, QuotaResetCredits, QuotaWindow } from '../api/types'
-import { LOCAL_HOST, quotaKey } from '../api/types'
+import { BOT_KINDS, LOCAL_HOST, quotaKey } from '../api/types'
 import { identityPrefKey, kindPrefKey } from '../api'
 import { identitiesOfHost, identityStatusOfHost, quotaClaimantsOf, toolsOfHost, useStore } from '../store/store'
 import { useT } from '../lib/i18n'
@@ -42,7 +42,7 @@ import './quotaStrip.css'
 import { useUserTimeZone } from '../lib/userTime'
 
 const EMPTY_EXPIRY: Record<string, number> = {}
-const QUERYABLE: BotKind[] = ['claude', 'codex', 'grok', 'agy']
+const QUERYABLE: readonly BotKind[] = BOT_KINDS
 
 type QuotaEntry = { key: string; fullKey: string; kind: BotKind; identity: string | null }
 

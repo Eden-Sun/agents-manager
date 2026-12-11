@@ -126,4 +126,4 @@ export function sharedHomeWith(
   return { names, defaultAccount }
 }
 
-export const IDENTITY_KINDS: readonly BotKind[] = ['claude', 'codex', 'grok', 'agy']
+export const IDENTITY_KINDS: readonly BotKind[] = ['claude', 'codex', 'grok', 'agy', 'muse']

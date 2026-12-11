@@ -399,6 +399,7 @@ const TOOLS_ALL_OK: Record<BotKind, MockTool> = {
   codex: { installed: true, path: '/opt/homebrew/bin/codex', version: '0.68.0', logged_in: true },
   grok: { installed: true, path: '/Users/me/.local/bin/grok', version: '1.0.13', logged_in: null },
   agy: { installed: true, path: '/Users/me/.local/bin/agy', version: '1.2.16', logged_in: null },
+  muse: { installed: true, path: '/Users/me/.local/bin/muse', version: '1.0.0', logged_in: null },
   'claude-api': { installed: true, path: null, version: null, logged_in: null },
   'openai-api': { installed: true, path: null, version: null, logged_in: null },
 }
@@ -475,6 +476,7 @@ const models = (): Record<BotKind, Rec[]> => ({
     { id: 'claude-sonnet-5-5-medium', display_name: 'claude-sonnet-5-5-medium', description: '', is_default: false, default_effort: null, efforts: [], service_tiers: [] },
     { id: 'claude-sonnet-5-5-high', display_name: 'claude-sonnet-5-5-high', description: '', is_default: false, default_effort: null, efforts: [], service_tiers: [] },
   ],
+  muse: [],
   'openai-api': [
     { id: 'gpt-6.2-astra', display_name: 'GPT-6.2 Astra', description: '', is_default: true, default_effort: 'medium', efforts: ['low', 'medium', 'high', 'xhigh', 'max'], service_tiers: [] },
     { id: 'gpt-6.2-sol', display_name: 'GPT-6.2 Sol', description: '', is_default: false, default_effort: 'medium', efforts: ['low', 'medium', 'high', 'xhigh', 'max'], service_tiers: [] },
@@ -581,6 +583,7 @@ export class MockTransport implements Transport {
     codex: { ...TOOLS_ALL_OK.codex, logged_in: false },
     grok: { installed: false, path: null, version: null, logged_in: null },
     agy: { ...TOOLS_ALL_OK.agy, logged_in: true },
+    muse: { installed: false, path: null, version: null, logged_in: null },
     'claude-api': { ...TOOLS_ALL_OK['claude-api'] },
     'openai-api': { ...TOOLS_ALL_OK['openai-api'] },
   }
@@ -2362,7 +2365,7 @@ export class MockTransport implements Transport {
       connected: false,
       error: null,
       disconnected_since: now(),
-      tools: { claude: { ...TOOLS_ALL_OK.claude }, codex: { ...TOOLS_ALL_OK.codex }, grok: { installed: false, path: null, version: null, logged_in: null }, agy: { installed: false, path: null, version: null, logged_in: null }, 'claude-api': { ...TOOLS_ALL_OK['claude-api'] }, 'openai-api': { ...TOOLS_ALL_OK['openai-api'] } },
+      tools: { claude: { ...TOOLS_ALL_OK.claude }, codex: { ...TOOLS_ALL_OK.codex }, grok: { installed: false, path: null, version: null, logged_in: null }, agy: { installed: false, path: null, version: null, logged_in: null }, muse: { installed: false, path: null, version: null, logged_in: null }, 'claude-api': { ...TOOLS_ALL_OK['claude-api'] }, 'openai-api': { ...TOOLS_ALL_OK['openai-api'] } },
       identities: {
         ...Object.fromEntries(
           this.identities.map((i) => [

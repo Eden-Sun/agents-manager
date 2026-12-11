@@ -5,7 +5,7 @@ import { herdrDropBannerHidden, herdrState, onboardingModel, type HerdrState } f
 
 const missing: ToolStatus = { installed: false, path: null, version: null, logged_in: null }
 const tool = (logged_in: boolean | null): ToolStatus => ({ installed: true, path: '/bin/x', version: '1.0.0', logged_in })
-const tools = (o: Partial<ToolMap> = {}): ToolMap => ({ claude: missing, codex: missing, grok: missing, agy: missing, 'claude-api': missing, 'openai-api': missing, ...o })
+const tools = (o: Partial<ToolMap> = {}): ToolMap => ({ claude: missing, codex: missing, grok: missing, agy: missing, muse: missing, 'claude-api': missing, 'openai-api': missing, ...o })
 const base = { identities: {} as IdentityStatusMap, herdr: 'ok' as HerdrState, projectCount: 1 }
 
 test('一個 CLI 都沒裝：要顯示，下一步是裝 CLI，沒有任何一種就緒', () => {
@@ -13,7 +13,7 @@ test('一個 CLI 都沒裝：要顯示，下一步是裝 CLI，沒有任何一�
   assert.equal(m.needed, true)
   assert.equal(m.anyReady, false)
   assert.equal(m.next, 'cli')
-  assert.deepEqual(m.rows.map((r) => r.state), ['missing', 'missing', 'missing', 'missing'])
+  assert.deepEqual(m.rows.map((r) => r.state), ['missing', 'missing', 'missing', 'missing', 'missing'])
 })
 
 test('已安裝但未登入不算就緒；登入後才進到「新增 Project」', () => {
@@ -55,19 +55,19 @@ test('缺 herdr＋有 CLI：下一步是 herdr，沒裝的 CLI 收進選用', ()
   const m = onboardingModel({ ...base, tools: tools({ claude: tool(true), codex: tool(false) }), herdr: 'missing', projectCount: 0 })
   assert.equal(m.next, 'herdr')
   assert.deepEqual(m.rows.map((r) => r.kind), ['claude', 'codex'])
-  assert.deepEqual(m.optional.map((r) => r.kind), ['grok', 'agy'])
+  assert.deepEqual(m.optional.map((r) => r.kind), ['grok', 'agy', 'muse'])
 })
 
-test('缺 herdr＋沒 CLI：下一步仍是 herdr，四種 CLI 都列出來給人挑', () => {
+test('缺 herdr＋沒 CLI：下一步仍是 herdr，五種 CLI 都列出來給人挑', () => {
   const m = onboardingModel({ ...base, tools: tools(), herdr: 'missing', projectCount: 0 })
   assert.equal(m.next, 'herdr')
-  assert.equal(m.rows.length, 4)
+  assert.equal(m.rows.length, 5)
   assert.equal(m.optional.length, 0)
 })
 
 test('herdr 狀態：Windows 分沒裝／太舊／連不上／還在查，其他平台只看有沒有連上', () => {
   const cli = (cli_version: string | null, server_version: string | null = null) => ({ ...UNKNOWN_HERDR, cli_version, server_version })
-  const unchecked = tools({ claude: TOOL_UNKNOWN, codex: TOOL_UNKNOWN, grok: TOOL_UNKNOWN, agy: TOOL_UNKNOWN })
+  const unchecked = tools({ claude: TOOL_UNKNOWN, codex: TOOL_UNKNOWN, grok: TOOL_UNKNOWN, agy: TOOL_UNKNOWN, muse: TOOL_UNKNOWN })
   const win = { platform: 'windows', connected: false, tools: tools() }
   assert.equal(herdrState({ ...win, herdr: cli(null) }), 'missing')
   assert.equal(herdrState({ ...win, herdr: cli(null), tools: unchecked }), 'checking')

@@ -33,6 +33,7 @@ const CLI_LOGIN: Record<BotKind, string> = {
   codex: 'codex login --device-auth',
   grok: 'grok login',
   agy: 'AGY_CLI_DISABLE_AUTO_UPDATE=true agy',
+  muse: 'muse',
   'claude-api': '',
   'openai-api': '',
 }

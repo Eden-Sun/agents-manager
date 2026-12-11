@@ -95,9 +95,9 @@ export function ToolBadges({ host, tools }: { host: string; tools: ToolMap }) {
     <span className="tool-badges" aria-label={t('{host} 的 agent CLI', { host: hostLabel(host) })}>
       {BOT_KINDS.map((k) => {
         const info = tools[k]
-        const state = !info.installed ? 'missing' : info.logged_in === false ? 'nologin' : 'ok'
+        const state = !info?.installed ? 'missing' : info.logged_in === false ? 'nologin' : 'ok'
         const label = k === 'agy' ? t('agy（預設帳號）') : k
-        const title = !info.installed
+        const title = !info?.installed
           ? t('{kind}：未安裝', { kind: label })
           : t('{kind}：已安裝{version}{path}{login}', {
               kind: label,
