@@ -45,7 +45,7 @@ func kickFail(pf *quotaagy.ProbeFail) error {
 	if pf.AuthRequired {
 		return ProbeFail{Auth: true}
 	}
-	return ProbeFail{Message: pf.Message}
+	return ProbeFail{Reason: pf.Reason, Message: pf.Message}
 }
 
 func keyed(rows []quotaagy.Row) []KeyedQuota {
