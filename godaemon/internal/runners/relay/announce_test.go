@@ -504,11 +504,11 @@ func TestRelayPaneAuthAndUnrecordedPurpose(t *testing.T) {
 	}
 }
 
-func TestRelayRoutesRefuseUnmarkedOrMismatchedPortsOutsideLive(t *testing.T) {
+func TestRelayRoutesOnlyAcceptAFullyWiredReplaySet(t *testing.T) {
 	f := newSpawn(t)
 	full := func() *Deps {
 		d := *f.deps
-		d.Mode, d.Watch, d.Sessions, d.Relays = ports.ModeReplay, replayWatch{}, replaySessions{}, agentrelay.New(portstest.NewFakeClock(0))
+		d.Mode, d.Watch, d.Sessions, d.Relays, d.Policy = ports.ModeReplay, replayWatch{}, replaySessions{}, agentrelay.New(portstest.NewFakeClock(0)), &fakePolicy{}
 		d.Hosts, d.Support, d.Herdr = replayHosts{f.hosts}, replaySupport{f.support}, nil
 		return &d
 	}
@@ -520,14 +520,26 @@ func TestRelayRoutesRefuseUnmarkedOrMismatchedPortsOutsideLive(t *testing.T) {
 		t.Fatal("nil deps accepted")
 	}
 	for name, mutate := range map[string]func(*Deps){
-		"unmarked hosts":   func(d *Deps) { d.Hosts = f.hosts },
-		"unmarked support": func(d *Deps) { d.Support = f.support },
-		"unmarked herdr":   func(d *Deps) { d.Herdr = herdrAgents{f.herdr} },
-		"live watch":       func(d *Deps) { d.Watch = liveWatch{} },
-		"no mode":          func(d *Deps) { d.Mode = "" },
-		"no relays":        func(d *Deps) { d.Relays = nil },
-		"no sessions":      func(d *Deps) { d.Sessions = nil },
-		"no gate":          func(d *Deps) { d.Gate = nil },
+		"unmarked hosts":    func(d *Deps) { d.Hosts = f.hosts },
+		"unmarked support":  func(d *Deps) { d.Support = f.support },
+		"unmarked herdr":    func(d *Deps) { d.Herdr = herdrAgents{f.herdr} },
+		"unmarked sessions": func(d *Deps) { d.Sessions = fakeSessions{} },
+		"live watch":        func(d *Deps) { d.Watch = liveWatch{} },
+		"no mode":           func(d *Deps) { d.Mode = "" },
+		"live mode":         func(d *Deps) { d.Mode = ports.ModeLive },
+		"live mode, live ports": func(d *Deps) {
+			d.Mode, d.Watch, d.Hosts, d.Support, d.Sessions = ports.ModeLive, liveWatch{}, f.hosts, f.support, fakeSessions{}
+		},
+		"no store":    func(d *Deps) { d.Store = nil },
+		"no locks":    func(d *Deps) { d.Locks = nil },
+		"no gate":     func(d *Deps) { d.Gate = nil },
+		"no policy":   func(d *Deps) { d.Policy = nil },
+		"no roles":    func(d *Deps) { d.Roles = nil },
+		"no hosts":    func(d *Deps) { d.Hosts = nil },
+		"no support":  func(d *Deps) { d.Support = nil },
+		"no watch":    func(d *Deps) { d.Watch = nil },
+		"no sessions": func(d *Deps) { d.Sessions = nil },
+		"no relays":   func(d *Deps) { d.Relays = nil },
 	} {
 		d := full()
 		mutate(d)
@@ -535,10 +547,48 @@ func TestRelayRoutesRefuseUnmarkedOrMismatchedPortsOutsideLive(t *testing.T) {
 			t.Errorf("%s: accepted", name)
 		}
 	}
-	d := full()
-	d.Mode, d.Hosts, d.Support, d.Watch, d.Sessions = ports.ModeLive, f.hosts, f.support, liveWatch{}, fakeSessions{}
-	if p := d.RouteProblem(); p != "" {
-		t.Fatalf("live mode with unmarked ports: %s", p)
+}
+
+func TestRevokingAnExpiredPendingCredentialNeverTouchesAnotherState(t *testing.T) {
+	f := newSpawn(t)
+	for _, state := range []string{"pending", "active", "revoked", "consumed"} {
+		id := "spawn-" + state
+		f.exec("INSERT INTO child_credentials(spawn_id,token_hash,parent_bot_id,child_name,host,herdr_session,pane_id,state,created_at,expires_at) VALUES(?,?,?,'kid','local','test','p',?,?,?)",
+			id, HashChildToken("t"), f.parent, state, db.Now(), db.IsoIn(-1))
+		if err := f.deps.exec(f.ctx, sqlRevokePending, id); err != nil {
+			t.Fatal(err)
+		}
+		want := state
+		if state == "pending" {
+			want = "revoked"
+		}
+		if got := *f.str("SELECT state FROM child_credentials WHERE spawn_id=?", id); got != want {
+			t.Errorf("%s became %s, want %s", state, got, want)
+		}
+	}
+}
+
+func TestARestrictedShareBotCannotReportPanesOrAnnounce(t *testing.T) {
+	f := newAnnounce(t)
+	f.flow()
+	f.exec("INSERT INTO shared_bots(bot_id,profile,workspace,created_at) VALUES('w1','restricted','/tmp/cage',?)", db.Now())
+	sup := &fakeSupport{}
+	f.deps.Support = sup
+	h := http.Header{}
+	h.Set("X-AM-Bot-Token", "tok-w1")
+	want := `{"error":"forbidden","reason":"restricted_bot"}`
+	if r := f.deps.RelayPane(f.ctx, h, RelayPane{BotID: "w1", PaneID: "w1-9", Purpose: "x"}); r.Status != 403 || body(t, r) != want {
+		t.Fatalf("pane: %d %s", r.Status, body(t, r))
+	}
+	if r := f.announce("w2", "caged"); r.Status != 403 || body(t, r) != want {
+		t.Fatalf("announce: %d %s", r.Status, body(t, r))
+	}
+	if len(sup.notes) != 0 || sup.immediate != 0 || f.hooks.n() != 0 || len(f.watch.resolved) != 0 || f.claimed("relay-run-w2", "caged") {
+		t.Fatal("a restricted bot reached a port")
+	}
+	f.exec("UPDATE shared_bots SET profile='trusted' WHERE bot_id='w1'")
+	if r := f.deps.RelayPane(f.ctx, h, RelayPane{BotID: "w1", PaneID: "w1-9", Purpose: "x"}); r.Status != 200 {
+		t.Fatalf("a trusted share bot reports panes: %d %s", r.Status, body(t, r))
 	}
 }
 
