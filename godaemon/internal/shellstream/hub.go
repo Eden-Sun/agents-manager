@@ -24,6 +24,7 @@ type Options struct {
 	Background   context.Context
 	StartObserve func(herdr.ObserveCmd) (observer, error)
 	Now          func() time.Time
+	Sleep        func(ctx context.Context, d time.Duration) bool
 	Warn         func(msg string, args ...any)
 }
 
@@ -40,6 +41,10 @@ type event struct {
 }
 
 type entry struct {
+	key         Key
+	ctx         context.Context
+	cancel      context.CancelFunc
+	done        chan struct{}
 	subs        map[*sub]struct{}
 	replay      []*Frame
 	replayBytes int
@@ -65,6 +70,9 @@ func NewHub(o Options) *Hub {
 	if o.Now == nil {
 		o.Now = time.Now
 	}
+	if o.Sleep == nil {
+		o.Sleep = sleepCtx
+	}
 	if o.Warn == nil {
 		o.Warn = func(string, ...any) {}
 	}
@@ -88,19 +96,16 @@ func (h *Hub) Wake(host, paneID string) {
 	}
 }
 
-func (h *Hub) wakeKey(k Key) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	if e, ok := h.entries[k]; ok {
-		notify(e.wake)
-	}
-}
-
 type joined struct {
 	replay []*Frame
 	sub    *sub
-	wake   chan struct{}
+	entry  *entry
 	spawn  bool
+}
+
+func (h *Hub) newEntry(k Key) *entry {
+	ctx, cancel := context.WithCancel(h.o.Background)
+	return &entry{key: k, ctx: ctx, cancel: cancel, done: make(chan struct{}), subs: map[*sub]struct{}{}, wake: make(chan struct{}, 1)}
 }
 
 func (h *Hub) join(k Key) joined {
@@ -108,30 +113,40 @@ func (h *Hub) join(k Key) joined {
 	defer h.mu.Unlock()
 	e, ok := h.entries[k]
 	if !ok {
-		e = &entry{subs: map[*sub]struct{}{}, wake: make(chan struct{}, 1)}
+		e = h.newEntry(k)
 		h.entries[k] = e
 	}
 	s := &sub{hub: h, owner: e, signal: make(chan struct{}, 1)}
 	e.subs[s] = struct{}{}
 	notify(e.wake)
-	return joined{replay: append([]*Frame(nil), e.replay...), sub: s, wake: e.wake, spawn: !ok}
+	return joined{replay: append([]*Frame(nil), e.replay...), sub: s, entry: e, spawn: !ok}
 }
 
 func (h *Hub) attach(k Key) joined {
 	j := h.join(k)
 	if j.spawn {
-		go h.run(k, j.wake)
+		go func() {
+			defer close(j.entry.done)
+			h.run(j.entry)
+		}()
 	}
 	return j
 }
 
-func (h *Hub) publish(k Key, body Body) bool {
+func (h *Hub) dropLocked(e *entry) {
+	if cur, ok := h.entries[e.key]; ok && cur == e {
+		delete(h.entries, e.key)
+	}
+	e.cancel()
+}
+
+func (h *Hub) publish(e *entry, body Body) bool {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	e, ok := h.entries[k]
-	if !ok {
-		return false
-	}
+	return h.publishLocked(e, body)
+}
+
+func (h *Hub) publishLocked(e *entry, body Body) bool {
 	f := &Frame{Seq: e.seq + 1, Body: body}
 	if f.isFull() {
 		e.replay, e.replayBytes = nil, 0
@@ -148,50 +163,47 @@ func (h *Hub) publish(k Key, body Body) bool {
 	return over
 }
 
-func (h *Hub) replayOf(k Key) []*Frame {
+func (h *Hub) replayOf(e *entry) []*Frame {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if e, ok := h.entries[k]; ok {
-		return append([]*Frame(nil), e.replay...)
-	}
-	return nil
+	return append([]*Frame(nil), e.replay...)
 }
 
-func (h *Hub) keepAlive(k Key) bool {
+func (h *Hub) keepAlive(e *entry) bool {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if e, ok := h.entries[k]; ok && len(e.subs) > 0 {
+	if len(e.subs) > 0 {
 		return true
 	}
-	delete(h.entries, k)
+	h.dropLocked(e)
 	return false
 }
 
-func (h *Hub) fail(k Key, code string) {
+func (h *Hub) fail(e *entry, code string) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	e, ok := h.entries[k]
-	if !ok {
-		return
-	}
-	delete(h.entries, k)
+	h.dropLocked(e)
 	for s := range e.subs {
 		s.push(event{code: code}, true)
 	}
 }
 
-func (h *Hub) shutdown(k Key) {
+func (h *Hub) shutdown(e *entry) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	e, ok := h.entries[k]
-	if !ok {
-		return
-	}
-	delete(h.entries, k)
+	h.dropLocked(e)
 	for s := range e.subs {
 		s.closed = true
 		notify(s.signal)
 	}
+}
+
+func (h *Hub) failOrStop(e *entry, err error) {
+	if e.ctx.Err() != nil {
+		h.shutdown(e)
+		return
+	}
+	h.fail(e, ErrorCode(err))
 }
 
 func (h *Hub) cooling(host string) bool {
@@ -266,6 +278,9 @@ func (s *sub) leave() {
 	defer s.hub.mu.Unlock()
 	delete(s.owner.subs, s)
 	s.closed = true
+	if len(s.owner.subs) == 0 {
+		s.hub.dropLocked(s.owner)
+	}
 }
 
 func (h *Hub) Watching(k Key) bool {

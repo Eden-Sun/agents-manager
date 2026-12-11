@@ -90,10 +90,7 @@ func (h *Hub) Serve(ctx context.Context, conn *websocket.Conn, host, paneID stri
 	k := Key{Host: host, PaneID: paneID, Cols: cols, Rows: rows}
 	j := h.attach(k)
 	s := j.sub
-	defer func() {
-		s.leave()
-		h.wakeKey(k)
-	}()
+	defer func() { s.leave() }()
 	var sent uint64
 	if !sendFrames(j.replay, &sent) {
 		return
@@ -116,7 +113,7 @@ func (h *Hub) Serve(ctx context.Context, conn *websocket.Conn, host, paneID stri
 				}
 			case recvLagged:
 				var resent uint64
-				if !sendFrames(h.replayOf(k), &resent) {
+				if !sendFrames(h.replayOf(s.owner), &resent) {
 					return
 				}
 				sent = max(sent, resent)
@@ -135,12 +132,11 @@ func (h *Hub) Serve(ctx context.Context, conn *websocket.Conn, host, paneID stri
 			if !ok || (c == cols && r == rows) {
 				continue
 			}
-			old, oldSub := k, s
+			oldSub := s
 			k, cols, rows = Key{Host: host, PaneID: paneID, Cols: c, Rows: r}, c, r
 			j := h.attach(k)
 			s = j.sub
 			oldSub.leave()
-			h.wakeKey(old)
 			sent = 0
 			if !sendFrames(j.replay, &sent) {
 				return
