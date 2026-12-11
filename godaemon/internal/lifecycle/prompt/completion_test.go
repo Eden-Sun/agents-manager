@@ -105,6 +105,21 @@ func TestCodexDraftIsNotReadyUnderTheSecurityBanner(t *testing.T) {
 	}
 }
 
+func TestDismissCodexCompletionSendsNoEscapeIntoAPromptDialog(t *testing.T) {
+	g := newGuardEnv(t, "codex", "").g
+	screen := fixture(t, "codex-0.171.0-workspace-approval.txt") + "\nno matches\n\n  enter insert · esc close\n\n" + codexCompletionDraftScreen
+	if reason, open := g.AgentPromptDialogReason("codex", screen); !open || reason != "dialog_open" || !delivery.CodexCompletionOpen(screen) || !delivery.ComposerStillHolds("codex", screen, codexCompletionDraft) {
+		t.Fatal("fixture: the menu is open over our draft while the approval dialog is also on screen")
+	}
+	p := &completionPane{after: codexCompletionDraftScreen}
+	if ok, err := g.DismissCodexCompletion(context.Background(), p, "pane", "codex", screen, codexCompletionDraft); ok || err != nil {
+		t.Fatalf("Escape is the approval dialog's \"No\": %v %v", ok, err)
+	}
+	if len(p.keys) != 0 || len(p.reads) != 0 {
+		t.Fatalf("no key and no reread: %v %v", p.keys, p.reads)
+	}
+}
+
 func TestDismissCodexCompletionSettlesBeforeRereading(t *testing.T) {
 	e := newGuardEnv(t, "codex", "")
 	clock := &autoClock{}
