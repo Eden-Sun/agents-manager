@@ -136,6 +136,13 @@ func NewSlash(d SlashDeps) (*Slash, error) {
 func lcNotFound(what string) *ports.LcError {
 	return &ports.LcError{Kind: ports.LcNotFound, Message: what}
 }
+func ownLock(guard ports.BotLockGuard, bot string) *ports.LcError {
+	if !guard.Held() || string(guard.BotID()) != bot {
+		return lcUpstream("bot lock is not held for " + bot)
+	}
+	return nil
+}
+
 func lcUpstream(msg string) *ports.LcError {
 	return &ports.LcError{Kind: ports.LcUpstream, Message: msg}
 }
@@ -911,6 +918,9 @@ func (s *Slash) Compact(ctx context.Context, botID string, expectedRunID *string
 func (s *Slash) CompactLocked(ctx context.Context, guard ports.BotLockGuard, botID string, expectedRunID *string) (LoginOut, error) {
 	if guard == nil || botID == "" {
 		return LoginOut{}, lcNotFound("bot")
+	}
+	if err := ownLock(guard, botID); err != nil {
+		return LoginOut{}, err
 	}
 	bot, err := readBot(ctx, s.d.Store, botID)
 	if err != nil {
