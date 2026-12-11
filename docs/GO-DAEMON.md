@@ -2399,3 +2399,12 @@ redactguard：含檔案內容或檔名的型別（`RFSFrame`、`PrivateFile`、`
   - `ctx`：取消或到期同樣殺行程並讓 `Read` 回 `PortUnavailable`（`Cause` 為 `context.Canceled`／`DeadlineExceeded`）。`ctx` 管整條串流的生命週期（Rust 靠 drop），呼叫端要傳涵蓋整段下載的 ctx（請求 ctx），不能傳只涵蓋開啟階段的短 ctx。
   - 結束：stdout 讀到 EOF 回 `io.EOF`（同 Rust `Ok(0)`，長度由呼叫端比對）；遠端的退出碼與 stderr 由 `Close` 回報（Rust 不檢查）：255 回 `PortUnavailable`，其他非零回 `PortFailed`；由 `Close`／ctx 主動殺掉的不算失敗。
 - 已知差異：Rust `ssh_exec` 忽略 script 寫入失敗，Go 在退出碼 0 但 stdin 沒寫完時回錯（`hostexec` 既有行為）；`sh -s` 正常會讀完 script，實際不會出現。
+
+## P3 接線 W2：runners（#2521，`internal/runners/runwire`、`cmd/agents-managerd-go/wire_runners.go`）
+
+- `runwire` 只做轉接：把 runners 各消費端宣告的小介面接到既有正式實作，依賴以消費端小介面收（`Authority`＝`*hostauth.Manager`、`HostSessions`、`ToolsView`、`SpawnHerdrPort`＝`ports.HerdrPort` 的子集、webpush 的幾個方法），不自己建任何 port。
+- 已有的 adapter：`QuotaAccess`（`ports.QuotaAccess`，對應 Rust `AppQuotaAccess`）、`QuotaHosts`、`HostState`／`PassHosts`／`PaneHosts`／`HostNames`、`IntentStore`／`RestartHold`、`SpawnHints`、`SpawnHosts`（relay 的 `SpawnHosts`／`SpawnFence`／`SpawnHerdr`／`HerdrAgents`）、`Tools`（`KickTools`、`ToolLookup`、relay 的身份清單）、`KindPrefs`、`KickNotify`、`LoginExpiryPush`。
+- `SpawnFence.RunCurrent` 的回呼內只用 `IsCurrentNow`（查旗標、不取 authority gate）；回呼內再呼叫 `RunCurrent` 會在有 writer 排隊時死鎖，禁止。
+- `QuotaAccess.NoFiveHour` 由接線注入：Rust `quota::no_five_hour`（`[quota.claude]` 的 `no_five_hour`／`plan_label`、Ultra 方案）Go 還沒有，補上前不得把 `QuotaAccess` 接進 `RuntimeSet`。
+- `wire_runners.go` 目前只建不依賴其他領域的單一實例：`c.run.intents`（`FailureInbox` 已接）、`intentStore`、`restartHold`（共用 `c.holds`）、`kindPrefs`、`modelsCache`、`promptCache`、`relayLocks`、`spawnGate`、`quotaCache`（shadow 寫池）。其他領域要用就讀 `c.run.<欄位>`，不要另建。
+- 其餘 runners 介面與 W2 的背景迴圈卡在別張接線單（W6 的 hostauth／tools／config、W8 的 sink、W1 各段的 lifecycle 服務、W3、W4）或 Go 尚未移植的邏輯；逐項狀態在 `reports/go-p3-2521-test-mapping.tsv`（note 欄 `blocked <單>`／`gap`）。
