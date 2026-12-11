@@ -1,4 +1,4 @@
-package translate
+package msgtranslate
 
 import (
 	"strings"
@@ -24,17 +24,8 @@ func TestBuildRetryRequest(t *testing.T) {
 	}
 }
 
-func TestEnglishRatio(t *testing.T) {
-	if !IsMostlyEnglish("This sentence is clearly written in plain English words.") {
-		t.Fatal("english")
-	}
-	if IsMostlyEnglish("這是一段中文 with few words") {
-		t.Fatal("chinese")
-	}
+func TestProseStats(t *testing.T) {
 	if l, c := ProseStats("abc `code` 中文 ```\nxyz\n```"); l != 3 || c != 2 {
 		t.Fatal(l, c)
-	}
-	if len(CacheKey("a", "b")) != 64 {
-		t.Fatal("key")
 	}
 }

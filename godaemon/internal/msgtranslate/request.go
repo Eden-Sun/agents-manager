@@ -1,9 +1,6 @@
-package translate
+package msgtranslate
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
-	"path/filepath"
 	"strings"
 )
 
@@ -45,20 +42,6 @@ func CleanReply(text string) string {
 	return strings.TrimSpace(strings.ReplaceAll(strings.ReplaceAll(t, "<source>", ""), "</source>", ""))
 }
 
-func CacheKey(id, content string) string {
-	h := sha256.New()
-	h.Write([]byte(PromptVersion))
-	h.Write([]byte{0})
-	h.Write([]byte(id))
-	h.Write([]byte{0})
-	h.Write([]byte(content))
-	return hex.EncodeToString(h.Sum(nil))
-}
-
-func CachePath(dataDir, key string) string {
-	return filepath.Join(dataDir, CacheDir, key+".json")
-}
-
 func RejectionBody(reason string, translation *string, detail any) map[string]any {
 	v := map[string]any{"error": "translate_rejected", "reason": reason}
 	if translation != nil && strings.TrimSpace(*translation) != "" {
@@ -68,4 +51,45 @@ func RejectionBody(reason string, translation *string, detail any) map[string]an
 		v["detail"] = detail
 	}
 	return v
+}
+
+func ProseStats(text string) (int, int) {
+	var prose strings.Builder
+	rest := text
+	for {
+		i := strings.Index(rest, "```")
+		if i < 0 {
+			break
+		}
+		prose.WriteString(rest[:i])
+		prose.WriteByte(' ')
+		if j := strings.Index(rest[i+3:], "```"); j >= 0 {
+			rest = rest[i+3+j+3:]
+		} else {
+			rest = ""
+		}
+	}
+	prose.WriteString(rest)
+	latin, cjk := 0, 0
+	for _, line := range strings.Split(prose.String(), "\n") {
+		for n, tok := range strings.Split(line, "`") {
+			if n%2 == 1 {
+				continue
+			}
+			for _, w := range strings.Fields(tok) {
+				if strings.HasPrefix(w, "http://") || strings.HasPrefix(w, "https://") {
+					continue
+				}
+				for _, c := range w {
+					switch {
+					case (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z'):
+						latin++
+					case (c >= 0x3040 && c <= 0x30FF) || (c >= 0x3400 && c <= 0x9FFF) || (c >= 0xAC00 && c <= 0xD7AF):
+						cjk++
+					}
+				}
+			}
+		}
+	}
+	return latin, cjk
 }

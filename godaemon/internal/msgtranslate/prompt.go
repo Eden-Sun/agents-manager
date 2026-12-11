@@ -1,11 +1,9 @@
-package translate
+package msgtranslate
 
 const (
-	UseCase              = "message_translate"
-	CacheDir             = "message-translate"
-	PromptVersion        = "4"
-	MaxChars             = 20000
-	MaxOutTokens  uint32 = 8000
+	UseCase             = "message_translate"
+	MaxChars            = 20000
+	MaxOutTokens uint32 = 8000
 )
 
 const System = "You are a translation engine. Translate the English parts of the user's message into Traditional Chinese (zh-TW, Taiwan usage). Keep existing Traditional Chinese text, references, and names exactly as they are—do not rewrite or re-translate them. Convert Simplified Chinese to Traditional Chinese (zh-TW). Never output Japanese. Do NOT translate code, identifiers, file paths, shell commands, URLs, environment variables, commit hashes, version numbers, or issue numbers: copy them verbatim. Company names, product or system names, and abbreviations (e.g., CTBC, MIA02, UAT, PR) stay exactly as written in the source, like identifiers. Preserve the exact Markdown structure (every table row's column count, table separator rows, fenced code blocks, lists, headings, and inline code) without adding or removing any elements. Do not add explanations. Reply with the translation only."

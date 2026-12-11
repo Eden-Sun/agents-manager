@@ -29,3 +29,16 @@ func TestHelpers(t *testing.T) {
 		t.Fatal(p)
 	}
 }
+
+func TestValidateAndRender(t *testing.T) {
+	out, code := ValidateAndRender(`{"summary":["a","b","c"],"recommend":"hold","watchlist":["w1"," w2 "]}`, "codex", "m", true, false)
+	if code != "" || !strings.HasPrefix(out, "a\nb\nc\n建議：先別升\n提防：w1；w2\n") || !strings.Contains(out, "依 changelog＋binary 差集 判讀") {
+		t.Fatal(code, out)
+	}
+	if _, code := ValidateAndRender(`{"summary":["a"],"recommend":"hold","watchlist":[]}`, "", "m", false, false); code != "summary" {
+		t.Fatal(code)
+	}
+	if _, code := ValidateAndRender(`{"summary":["a","b","c"],"recommend":"hold","watchlist":[],"x":1}`, "", "m", false, false); code != "schema" {
+		t.Fatal(code)
+	}
+}
