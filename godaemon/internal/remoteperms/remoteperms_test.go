@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hosts"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
@@ -117,15 +118,23 @@ func (h fakeHosts) Fence(_ context.Context, host string) (ports.HostFence, bool,
 
 type fakeExec struct {
 	ports.HostExecPort
-	calls int
-	res   ports.ExecResult
-	err   error
+	calls  int
+	res    ports.ExecResult
+	err    error
+	cmd    string
+	budget time.Duration
+	ran    chan struct{}
 }
 
 func (f *fakeExec) PortMode() ports.Mode { return ports.ModeLive }
 
-func (f *fakeExec) Exec(_ context.Context, _ ports.HostFence, _ string, _ []byte) (ports.ExecResult, error) {
+func (f *fakeExec) Exec(ctx context.Context, _ ports.HostFence, cmd string, _ []byte) (ports.ExecResult, error) {
 	f.calls++
+	f.cmd = cmd
+	f.budget, _ = ports.ExecBudget(ctx)
+	if f.ran != nil {
+		f.ran <- struct{}{}
+	}
 	return f.res, f.err
 }
 
@@ -215,4 +224,84 @@ func TestTheScriptIsTheRustOneVerbatim(t *testing.T) {
 	if !strings.Contains(string(raw), "const RETRY_EVERY: std::time::Duration = std::time::Duration::from_secs(300);") || RetryEvery.Seconds() != 300 {
 		t.Fatal("retry interval drifted")
 	}
+}
+
+func TestTightenRunsTheRootScriptUnderTheSSHExecBudgetAndCountsEachDirectory(t *testing.T) {
+	x := &fakeExec{res: ports.ExecResult{Stdout: " AM_TIGHTENED \nAM_TIGHTENED\nnoise\nAM_TIGHTEN_FAILED\r\n"}}
+	tt := New(Deps{Hosts: fakeHosts{connected: true}, Exec: x, Root: func() string { return ".config/agents-manager/instances/x" }})
+	got, err := tt.Tighten(context.Background(), "remote")
+	if err != nil || got != (Tightened{Tightened: 2, Failed: 1}) {
+		t.Fatalf("got %+v %v", got, err)
+	}
+	if x.cmd != Script(".config/agents-manager/instances/x") || !strings.HasPrefix(x.cmd, "B=\"$HOME/.config/agents-manager/instances/x/bots\"") {
+		t.Fatalf("cmd = %q", x.cmd)
+	}
+	if x.budget != 30*time.Second {
+		t.Fatalf("budget = %v, want the 30 s ssh_exec limit", x.budget)
+	}
+	x.res = ports.ExecResult{ExitCode: 2, Stderr: "boom"}
+	if _, err := tt.Tighten(context.Background(), "remote"); err == nil || !strings.Contains(err.Error(), "boom") {
+		t.Fatalf("a failed exit carries stderr: %v", err)
+	}
+}
+
+func TestThePollerRetriesOnlyOwedHostsOnEachTickAndStopsWithTheContext(t *testing.T) {
+	x := &fakeExec{err: errors.New("ssh: connection reset"), ran: make(chan struct{}, 4)}
+	tt := newT(fakeHosts{connected: true}, x, false)
+	tt.RunOnce(context.Background(), "owed")
+	wait(t, x.ran, "the first sweep")
+	ctx, cancel := context.WithCancel(context.Background())
+	tick := make(chan time.Time)
+	done := make(chan struct{})
+	go func() {
+		tt.pollOn(ctx, tick)
+		close(done)
+	}()
+	x.err, x.res = nil, ports.ExecResult{Stdout: "AM_TIGHTENED\n"}
+	send(t, tick, "the first tick")
+	wait(t, x.ran, "the owed host is retried on a tick")
+	send(t, tick, "the second tick")
+	cancel()
+	wait(t, done, "the poller stops with its context")
+	if x.calls != 2 || owes(tt, "owed") {
+		t.Fatalf("calls=%d owed=%v: one retry clears the host and a cleared host is not retried", x.calls, owes(tt, "owed"))
+	}
+}
+
+func wait[T any](t *testing.T, ch <-chan T, what string) {
+	t.Helper()
+	select {
+	case <-ch:
+	case <-time.After(5 * time.Second):
+		t.Fatalf("%s never happened", what)
+	}
+}
+
+func send(t *testing.T, ch chan<- time.Time, what string) {
+	t.Helper()
+	select {
+	case ch <- time.Time{}:
+	case <-time.After(5 * time.Second):
+		t.Fatalf("%s was never taken", what)
+	}
+}
+
+func TestPollRetriesOwedHostsOnItsOwnTickerEveryFiveMinutes(t *testing.T) {
+	x := &fakeExec{err: errors.New("ssh: connection reset"), ran: make(chan struct{}, 64)}
+	tt := newT(fakeHosts{connected: true}, x, false)
+	if tt.every != RetryEvery {
+		t.Fatalf("the poller ticks every %v, want %v", tt.every, RetryEvery)
+	}
+	tt.RunOnce(context.Background(), "owed")
+	wait(t, x.ran, "the first sweep")
+	tt.every = time.Millisecond
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		tt.Poll(ctx)
+		close(done)
+	}()
+	wait(t, x.ran, "a retry on the poller's own ticker")
+	cancel()
+	wait(t, done, "Poll stops with its context")
 }

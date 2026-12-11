@@ -28,12 +28,13 @@ type Deps struct {
 }
 
 type Tightener struct {
-	d    Deps
-	mu   sync.Mutex
-	owed map[string]bool
+	d     Deps
+	every time.Duration
+	mu    sync.Mutex
+	owed  map[string]bool
 }
 
-func New(d Deps) *Tightener { return &Tightener{d: d, owed: map[string]bool{}} }
+func New(d Deps) *Tightener { return &Tightener{d: d, every: RetryEvery, owed: map[string]bool{}} }
 
 type Tightened struct {
 	Tightened int
@@ -57,13 +58,17 @@ func (t *Tightener) RetryOwed(ctx context.Context) {
 }
 
 func (t *Tightener) Poll(ctx context.Context) {
-	tick := time.NewTicker(RetryEvery)
+	tick := time.NewTicker(t.every)
 	defer tick.Stop()
+	t.pollOn(ctx, tick.C)
+}
+
+func (t *Tightener) pollOn(ctx context.Context, tick <-chan time.Time) {
 	for {
 		select {
 		case <-ctx.Done():
 			return
-		case <-tick.C:
+		case <-tick:
 			t.RetryOwed(ctx)
 		}
 	}
