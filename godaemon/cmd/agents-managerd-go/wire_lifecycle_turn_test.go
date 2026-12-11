@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -320,7 +321,35 @@ func TestTheTurnDomainReadsTheEventPortsWhenCalledAndFailsClosedWithout(t *testi
 func TestEveryUnwiredTurnSlotFailsClosedWithoutPanicking(t *testing.T) {
 	c := shadowCore(t, nil)
 	c.lcTurn.in = turnInputs{}
-	s := turnSlots{c}
+	assertTurnSlotsFailClosed(t, turnSlots{c})
+}
+
+func TestATypedNilTurnInputIsUnwiredWhenCalledAndReportedAtStartup(t *testing.T) {
+	c := shadowCore(t, nil)
+	typedNil := reflect.Zero(reflect.TypeOf((*turnSlots)(nil)))
+	fields := reflect.TypeOf(turnInputs{})
+	for i := 0; i < fields.NumField(); i++ {
+		name := fields.Field(i).Name
+		if !typedNil.Type().Implements(fields.Field(i).Type) {
+			t.Fatalf("(*turnSlots)(nil) cannot stand in for lcTurn.in.%s", name)
+		}
+		c.lcTurn.in = turnInputs{}
+		reflect.ValueOf(&c.lcTurn.in).Elem().Field(i).Set(typedNil)
+		t.Run(name, func(t *testing.T) {
+			assertTurnSlotsFailClosed(t, turnSlots{c})
+			want := "lcTurn.in." + name + " 接到 typed nil（nil 指標包成介面），呼叫時一律當未接；請接真的實例或保持 nil"
+			if got := c.lcTurn.inputProblems(); !slices.Equal(got, []string{want}) {
+				t.Fatalf("inputProblems = %v", got)
+			}
+			if err := c.validate(); err == nil || !strings.Contains(err.Error(), want) {
+				t.Fatalf("core.validate must refuse a typed nil input, got %v", err)
+			}
+		})
+	}
+}
+
+func assertTurnSlotsFailClosed(t *testing.T, s turnSlots) {
+	t.Helper()
 	ctx := context.Background()
 	run := "r"
 	fence := ports.HostFence{HostID: "m4p", Generation: 1}
@@ -370,12 +399,8 @@ func TestEveryUnwiredTurnSlotFailsClosedWithoutPanicking(t *testing.T) {
 	s.ArmProgress(ctx, "r", "b", "t")
 }
 
-func TestATypedNilTurnInputCountsAsUnwiredAndAStaleTableEntryIsReported(t *testing.T) {
+func TestAStaleTurnInputTableEntryIsReported(t *testing.T) {
 	c := shadowCore(t, nil)
-	c.lcTurn.in.Start = (*turnFakes)(nil)
-	if got := c.lcTurn.inputProblems(); len(got) != 0 {
-		t.Fatalf("a typed nil input must still count as pending, got %v", got)
-	}
 	pendingTurnInputs["NoSuchInput"] = "test"
 	defer delete(pendingTurnInputs, "NoSuchInput")
 	if got := c.lcTurn.inputProblems(); len(got) != 1 || got[0] != "pendingTurnInputs 登記了不存在的欄位 NoSuchInput" {

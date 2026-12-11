@@ -199,6 +199,12 @@ func (w *lifecycleTurnWiring) inputProblems() []string {
 			problems = append(problems, "lcTurn.in."+name+" 是 nil，也沒登記在 pendingTurnInputs")
 		}
 	}
+	v := reflect.ValueOf(w.in)
+	for i := 0; i < v.NumField(); i++ {
+		if isTypedNil(v.Field(i)) {
+			problems = append(problems, "lcTurn.in."+v.Type().Field(i).Name+" 接到 typed nil（nil 指標包成介面），呼叫時一律當未接；請接真的實例或保持 nil")
+		}
+	}
 	t := reflect.TypeOf(w.in)
 	for name, owner := range pendingTurnInputs {
 		if _, ok := t.FieldByName(name); !ok {
@@ -210,6 +216,10 @@ func (w *lifecycleTurnWiring) inputProblems() []string {
 	return problems
 }
 
+func wiredInput(v any) bool {
+	return v != nil && !isTypedNil(reflect.ValueOf(&v).Elem())
+}
+
 func unwiredTurn(what string) error {
 	return ports.NewPortError(ports.PortUnavailable, what+" is not wired")
 }
@@ -219,77 +229,77 @@ type turnSlots struct{ c *core }
 func (s turnSlots) in() *turnInputs { return &s.c.lcTurn.in }
 
 func (s turnSlots) StartBot(ctx context.Context, bot ports.BotID) (ports.RunID, error) {
-	if f := s.in().Start; f != nil {
+	if f := s.in().Start; wiredInput(f) {
 		return f.StartBot(ctx, bot)
 	}
 	return "", unwiredTurn("start")
 }
 
 func (s turnSlots) StopBot(ctx context.Context, bot ports.BotID) (bool, error) {
-	if f := s.in().Stop; f != nil {
+	if f := s.in().Stop; wiredInput(f) {
 		return f.StopBot(ctx, bot)
 	}
 	return false, unwiredTurn("stop")
 }
 
 func (s turnSlots) InterruptTurn(ctx context.Context, bot ports.BotID, expect *ports.TurnID) error {
-	if f := s.in().Interrupts; f != nil {
+	if f := s.in().Interrupts; wiredInput(f) {
 		return f.InterruptTurn(ctx, bot, expect)
 	}
 	return unwiredTurn("interrupt")
 }
 
 func (s turnSlots) Prompt(ctx context.Context, bot, text, crid string) (ports.PromptOut, error) {
-	if f := s.in().Prompts; f != nil {
+	if f := s.in().Prompts; wiredInput(f) {
 		return f.Prompt(ctx, bot, text, crid)
 	}
 	return ports.PromptOut{}, unwiredTurn("prompt")
 }
 
 func (s turnSlots) PromptExpectRun(ctx context.Context, bot, text, crid, run string) (ports.PromptOut, error) {
-	if f := s.in().Prompts; f != nil {
+	if f := s.in().Prompts; wiredInput(f) {
 		return f.PromptExpectRun(ctx, bot, text, crid, run)
 	}
 	return ports.PromptOut{}, unwiredTurn("prompt")
 }
 
 func (s turnSlots) PromptFromAPIQueueIfBusy(ctx context.Context, bot, text, crid string, attachments []string, relay prompt.RelaySrc, sendNow bool, clearDraft *string) (ports.PromptOut, error) {
-	if f := s.in().Prompts; f != nil {
+	if f := s.in().Prompts; wiredInput(f) {
 		return f.PromptFromAPIQueueIfBusy(ctx, bot, text, crid, attachments, relay, sendNow, clearDraft)
 	}
 	return ports.PromptOut{}, unwiredTurn("prompt")
 }
 
 func (s turnSlots) Compact(ctx context.Context, bot string, run *string) (prompt.LoginOut, error) {
-	if f := s.in().Slash; f != nil {
+	if f := s.in().Slash; wiredInput(f) {
 		return f.Compact(ctx, bot, run)
 	}
 	return prompt.LoginOut{}, unwiredTurn("compact")
 }
 
 func (s turnSlots) PromptExpectRunLocked(ctx context.Context, g ports.BotLockGuard, bot, text, crid, run string) (ports.PromptOut, error) {
-	if f := s.in().Locked; f != nil {
+	if f := s.in().Locked; wiredInput(f) {
 		return f.PromptExpectRunLocked(ctx, g, bot, text, crid, run)
 	}
 	return ports.PromptOut{}, unwiredTurn("locked prompt")
 }
 
 func (s turnSlots) CompactLocked(ctx context.Context, g ports.BotLockGuard, bot string, run *string) (prompt.LoginOut, error) {
-	if f := s.in().Locked; f != nil {
+	if f := s.in().Locked; wiredInput(f) {
 		return f.CompactLocked(ctx, g, bot, run)
 	}
 	return prompt.LoginOut{}, unwiredTurn("locked compact")
 }
 
 func (s turnSlots) Fence(ctx context.Context, host ports.HostID) (*ports.HostFence, error) {
-	if f := s.in().Hosts; f != nil {
+	if f := s.in().Hosts; wiredInput(f) {
 		return f.Fence(ctx, host)
 	}
 	return nil, unwiredTurn("host fence")
 }
 
 func (s turnSlots) RunIfCurrent(ctx context.Context, fence ports.HostFence, fn func(context.Context) error) (bool, error) {
-	if f := s.in().Hosts; f != nil {
+	if f := s.in().Hosts; wiredInput(f) {
 		return f.RunIfCurrent(ctx, fence, fn)
 	}
 	return false, unwiredTurn("host gate")
@@ -297,11 +307,11 @@ func (s turnSlots) RunIfCurrent(ctx context.Context, fence ports.HostFence, fn f
 
 func (s turnSlots) IdentityKnown(host, identity string) bool {
 	f := s.in().Identities
-	return f != nil && f.IdentityKnown(host, identity)
+	return wiredInput(f) && f.IdentityKnown(host, identity)
 }
 
 func (s turnSlots) HostChanged(ctx context.Context, fence ports.HostFence) {
-	if f := s.in().HostEvents; f != nil {
+	if f := s.in().HostEvents; wiredInput(f) {
 		f.HostChanged(ctx, fence)
 		return
 	}
@@ -309,31 +319,31 @@ func (s turnSlots) HostChanged(ctx context.Context, fence ports.HostFence) {
 }
 
 func (s turnSlots) SpawnAuthPush(ctx context.Context, host, kind, identity string) {
-	if f := s.in().AuthPush; f != nil {
+	if f := s.in().AuthPush; wiredInput(f) {
 		f.SpawnAuthPush(ctx, host, kind, identity)
 	}
 }
 
 func (s turnSlots) ClearAuthPush(host, kind, identity string) {
-	if f := s.in().AuthPush; f != nil {
+	if f := s.in().AuthPush; wiredInput(f) {
 		f.ClearAuthPush(host, kind, identity)
 	}
 }
 
 func (s turnSlots) ClearAuthPushAllKinds(host, identity string) {
-	if f := s.in().AuthPush; f != nil {
+	if f := s.in().AuthPush; wiredInput(f) {
 		f.ClearAuthPushAllKinds(host, identity)
 	}
 }
 
 func (s turnSlots) RecheckIdentityLogin(ctx context.Context, host, identity string, fence ports.HostFence) {
-	if f := s.in().Recheck; f != nil {
+	if f := s.in().Recheck; wiredInput(f) {
 		f.RecheckIdentityLogin(ctx, host, identity, fence)
 	}
 }
 
 func (s turnSlots) OnTurnAuthFailure(ctx context.Context, bot db.Bot, fence ports.HostFence) {
-	if f := s.in().AgyAuth; f != nil {
+	if f := s.in().AgyAuth; wiredInput(f) {
 		f.OnTurnAuthFailure(ctx, bot, fence)
 		return
 	}
@@ -341,14 +351,14 @@ func (s turnSlots) OnTurnAuthFailure(ctx context.Context, bot db.Bot, fence port
 }
 
 func (s turnSlots) ClearLimitHitForBot(ctx context.Context, bot db.Bot) error {
-	if f := s.in().Limits; f != nil {
+	if f := s.in().Limits; wiredInput(f) {
 		return f.ClearLimitHitForBot(ctx, bot)
 	}
 	return unwiredTurn("limit clearer")
 }
 
 func (s turnSlots) ArmStall(ctx context.Context, run ports.RunID, bot ports.BotID, turn ports.TurnID) {
-	if f := s.in().Watchdogs; f != nil {
+	if f := s.in().Watchdogs; wiredInput(f) {
 		f.ArmStall(ctx, run, bot, turn)
 		return
 	}
@@ -356,7 +366,7 @@ func (s turnSlots) ArmStall(ctx context.Context, run ports.RunID, bot ports.BotI
 }
 
 func (s turnSlots) ArmProgress(ctx context.Context, run ports.RunID, bot ports.BotID, turn ports.TurnID) {
-	if f := s.in().Watchdogs; f != nil {
+	if f := s.in().Watchdogs; wiredInput(f) {
 		f.ArmProgress(ctx, run, bot, turn)
 		return
 	}
