@@ -180,6 +180,10 @@ func TestKeepWarmTurnControlRefusesWhenATurnIsAlreadyInFlight(t *testing.T) {
 	if turnKind(err) != ports.TurnBusy {
 		t.Fatalf("want busy, got %v", err)
 	}
+	var lc *ports.LcError
+	if !errors.As(err, &lc) || lc.Body["turn_id"] != "busy" {
+		t.Fatalf("busy must come from the in-flight turn itself, got %v", err)
+	}
 	if n := e.count(t, "SELECT COUNT(*) FROM turns"); n != 1 || e.typed() != 0 {
 		t.Fatalf("turns=%d typed=%d", n, e.typed())
 	}
