@@ -181,3 +181,22 @@ func TestTheVersionPollerHonorsTheManagersReplayMode(t *testing.T) {
 		}
 	}
 }
+
+func TestAReplayExecNeverProbesTheLocalHost(t *testing.T) {
+	t.Parallel()
+	auth := hostauth.New(t.TempDir(), hostauth.Hooks{})
+	inner := &fakeExec{}
+	m, err := mgr.New(mgr.Config{Auth: auth, Exec: replayExec{inner}, SSH: modeSSH{mode: ports.ModeReplay}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := newEnv()
+	e.set.d.Hosts = MgrHosts{Mgr: m, Auth: auth, Local: func() bool { return true }}
+	e.set.d.Versions = MgrVersions{Mgr: m, Exec: replayExec{inner}, Cache: tools.NewCache()}
+	e.set.RefreshVersions(context.Background())
+	inner.mu.Lock()
+	defer inner.mu.Unlock()
+	if len(inner.runs) != 0 {
+		t.Fatalf("a replay exec must not run the local herdr probe: %v", inner.runs)
+	}
+}
