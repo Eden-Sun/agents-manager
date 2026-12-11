@@ -964,7 +964,7 @@ func TestGCRechecksTheLivePaneBeforeClosing(t *testing.T) {
 	for name, breakIt := range map[string]func(se *scanEnv){
 		"a foreground program appeared": func(se *scanEnv) {
 			pid := int64(401)
-			se.herdr.shells["w1:pGC"] = ports.HerdrPaneShell{ShellPID: &pid, ForegroundProcesses: []ports.HerdrProcessInfo{{PID: 999, Command: "vim"}}}
+			se.herdr.shells["w1:pGC"] = ports.HerdrPaneShell{ShellPID: &pid, ForegroundProcesses: []ports.HerdrProcessInfo{{PID: i64p(999), Argv: []string{"vim"}}}}
 		},
 		"a listen port appeared":     func(se *scanEnv) { se.probe.ports = []uint16{3000} },
 		"the process tree is gone":   func(se *scanEnv) { se.probe.dump = "" },
