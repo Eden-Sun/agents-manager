@@ -133,3 +133,24 @@ func TestAQuotedMessageTimeIsReadTheWayChronoReadsIt(t *testing.T) {
 		}
 	}
 }
+
+func TestAFarFutureQuoteUsesChronoTzsLastOffset(t *testing.T) {
+	for _, c := range []struct{ tz, created, when string }{
+		{"America/New_York", "+12026-07-01 12:00:00 UTC", "+12026-07-01 07:00"},
+		{"America/New_York", "2100-07-01 12:00:00Z", "2100-07-01 07:00"},
+		{"America/New_York", "2099-07-01 12:00:00Z", "2099-07-01 08:00"},
+		{"America/New_York", "2099-11-01 05:59:59Z", "2099-11-01 01:59"},
+		{"America/New_York", "2099-11-01 06:00:00Z", "2099-11-01 01:00"},
+		{"Australia/Sydney", "2100-07-01 12:00:00Z", "2100-07-01 23:00"},
+		{"Australia/Sydney", "2099-07-01 12:00:00Z", "2099-07-01 22:00"},
+	} {
+		e := newEnv(t)
+		e.f.tz = c.tz
+		e.message(t, "m", "c", "assistant", "x", c.created, "")
+		w := e.do(http.MethodPost, "/api/bots/b/prompt", `{"text":"好","reply_quote":{"message_id":"m","quote":"x"}}`, asUser)
+		want := `{"message_id":"m","who":"assistant","when":"` + c.when + `","quote":"x"}`
+		if w.Code != http.StatusOK || len(e.f.relays) != 1 || e.f.relays[0].ReplyJSON == nil || *e.f.relays[0].ReplyJSON != want {
+			t.Fatalf("%s %s: %d %s %v", c.tz, c.created, w.Code, w.Body, e.f.relays)
+		}
+	}
+}

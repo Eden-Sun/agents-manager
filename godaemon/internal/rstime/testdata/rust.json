@@ -1537,5 +1537,205 @@
     "group": "relaxed",
     "in": "-99999999999999999999-01-01 00:00:00Z",
     "want": null
+  },
+  {
+    "group": "tz",
+    "in": "America/New_York|2026-07-01T12:00:00Z",
+    "want": -14400
+  },
+  {
+    "group": "tz",
+    "in": "America/New_York|2099-07-01T12:00:00Z",
+    "want": -14400
+  },
+  {
+    "group": "tz",
+    "in": "America/New_York|2099-11-01T05:59:59Z",
+    "want": -14400
+  },
+  {
+    "group": "tz",
+    "in": "America/New_York|2099-11-01T06:00:00Z",
+    "want": -18000
+  },
+  {
+    "group": "tz",
+    "in": "America/New_York|2099-12-31T23:59:59Z",
+    "want": -18000
+  },
+  {
+    "group": "tz",
+    "in": "America/New_York|2100-01-01T00:00:00Z",
+    "want": -18000
+  },
+  {
+    "group": "tz",
+    "in": "America/New_York|2100-07-01T12:00:00Z",
+    "want": -18000
+  },
+  {
+    "group": "tz",
+    "in": "America/New_York|2101-03-15T12:00:00Z",
+    "want": -18000
+  },
+  {
+    "group": "tz",
+    "in": "America/New_York|+12026-07-01T12:00:00Z",
+    "want": -18000
+  },
+  {
+    "group": "tz",
+    "in": "America/New_York|-0500-07-01T12:00:00Z",
+    "want": -17762
+  },
+  {
+    "group": "tz",
+    "in": "Australia/Sydney|2026-07-01T12:00:00Z",
+    "want": 36000
+  },
+  {
+    "group": "tz",
+    "in": "Australia/Sydney|2099-07-01T12:00:00Z",
+    "want": 36000
+  },
+  {
+    "group": "tz",
+    "in": "Australia/Sydney|2099-11-01T05:59:59Z",
+    "want": 39600
+  },
+  {
+    "group": "tz",
+    "in": "Australia/Sydney|2099-11-01T06:00:00Z",
+    "want": 39600
+  },
+  {
+    "group": "tz",
+    "in": "Australia/Sydney|2099-12-31T23:59:59Z",
+    "want": 39600
+  },
+  {
+    "group": "tz",
+    "in": "Australia/Sydney|2100-01-01T00:00:00Z",
+    "want": 39600
+  },
+  {
+    "group": "tz",
+    "in": "Australia/Sydney|2100-07-01T12:00:00Z",
+    "want": 39600
+  },
+  {
+    "group": "tz",
+    "in": "Australia/Sydney|2101-03-15T12:00:00Z",
+    "want": 39600
+  },
+  {
+    "group": "tz",
+    "in": "Australia/Sydney|+12026-07-01T12:00:00Z",
+    "want": 39600
+  },
+  {
+    "group": "tz",
+    "in": "Australia/Sydney|-0500-07-01T12:00:00Z",
+    "want": 36292
+  },
+  {
+    "group": "tz",
+    "in": "Europe/London|2026-07-01T12:00:00Z",
+    "want": 3600
+  },
+  {
+    "group": "tz",
+    "in": "Europe/London|2099-07-01T12:00:00Z",
+    "want": 3600
+  },
+  {
+    "group": "tz",
+    "in": "Europe/London|2099-11-01T05:59:59Z",
+    "want": 0
+  },
+  {
+    "group": "tz",
+    "in": "Europe/London|2099-11-01T06:00:00Z",
+    "want": 0
+  },
+  {
+    "group": "tz",
+    "in": "Europe/London|2099-12-31T23:59:59Z",
+    "want": 0
+  },
+  {
+    "group": "tz",
+    "in": "Europe/London|2100-01-01T00:00:00Z",
+    "want": 0
+  },
+  {
+    "group": "tz",
+    "in": "Europe/London|2100-07-01T12:00:00Z",
+    "want": 0
+  },
+  {
+    "group": "tz",
+    "in": "Europe/London|2101-03-15T12:00:00Z",
+    "want": 0
+  },
+  {
+    "group": "tz",
+    "in": "Europe/London|+12026-07-01T12:00:00Z",
+    "want": 0
+  },
+  {
+    "group": "tz",
+    "in": "Europe/London|-0500-07-01T12:00:00Z",
+    "want": -75
+  },
+  {
+    "group": "tz",
+    "in": "Asia/Taipei|2026-07-01T12:00:00Z",
+    "want": 28800
+  },
+  {
+    "group": "tz",
+    "in": "Asia/Taipei|2099-07-01T12:00:00Z",
+    "want": 28800
+  },
+  {
+    "group": "tz",
+    "in": "Asia/Taipei|2099-11-01T05:59:59Z",
+    "want": 28800
+  },
+  {
+    "group": "tz",
+    "in": "Asia/Taipei|2099-11-01T06:00:00Z",
+    "want": 28800
+  },
+  {
+    "group": "tz",
+    "in": "Asia/Taipei|2099-12-31T23:59:59Z",
+    "want": 28800
+  },
+  {
+    "group": "tz",
+    "in": "Asia/Taipei|2100-01-01T00:00:00Z",
+    "want": 28800
+  },
+  {
+    "group": "tz",
+    "in": "Asia/Taipei|2100-07-01T12:00:00Z",
+    "want": 28800
+  },
+  {
+    "group": "tz",
+    "in": "Asia/Taipei|2101-03-15T12:00:00Z",
+    "want": 28800
+  },
+  {
+    "group": "tz",
+    "in": "Asia/Taipei|+12026-07-01T12:00:00Z",
+    "want": 28800
+  },
+  {
+    "group": "tz",
+    "in": "Asia/Taipei|-0500-07-01T12:00:00Z",
+    "want": 29160
   }
 ]

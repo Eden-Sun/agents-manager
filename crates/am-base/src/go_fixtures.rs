@@ -34,6 +34,13 @@ fn rstime_fixture_matches_chrono_and_parse_version() {
     check("rstime/testdata/rust.json", |group, input| match group {
         "rfc3339" => crate::db::parse_ts(input)
             .map_or(Value::Null, instant),
+        "tz" => {
+            use chrono::{Offset, TimeZone};
+            let (zone, at) = input.split_once('|').unwrap();
+            let tz: chrono_tz::Tz = zone.parse().unwrap();
+            let at: chrono::DateTime<chrono::Utc> = at.parse().unwrap();
+            json!(tz.offset_from_utc_datetime(&at.naive_utc()).fix().local_minus_utc())
+        }
         "relaxed" => input.parse::<chrono::DateTime<chrono::Utc>>().map_or(Value::Null, instant),
         "add" => {
             let (base, nanos) = input.split_once('|').unwrap();

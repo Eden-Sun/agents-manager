@@ -64,9 +64,9 @@ func whoForRole(role string) (string, bool) {
 }
 
 func whenLabel(at, now time.Time, loc *time.Location) string {
-	local := at.In(loc)
+	local := rstime.InChronoTz(at, loc)
 	ly, lm, ld := local.Date()
-	ny, nm, nd := now.In(loc).Date()
+	ny, nm, nd := rstime.InChronoTz(now, loc).Date()
 	if ly == ny && lm == nm && ld == nd {
 		return local.Format("15:04")
 	}

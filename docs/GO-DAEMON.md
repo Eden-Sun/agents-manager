@@ -227,7 +227,7 @@ Go 入口（`server.New`）對 Rust 的 URI 解析器不收的 request target �
 
 ## P3 時間／版本解析與 codex 讀數（`internal/rstime`、`internal/promptcache`，P3-1b）
 
-- Rust 會解析的時間字串一律用 `rstime.ParseRFC3339`（對齊 chrono `parse_from_rfc3339`：接受小寫 `t`／`z`、空格分隔、`:60` 閏秒、`U+2212`；拒絕單位數欄位、逗號小數、24 小時以上的偏移）。Rust 用 `str::parse::<DateTime<Utc>>()`（chrono 的 `parse_rfc3339_relaxed`）解析的地方改用 `rstime.ParseRelaxed`：另外接受欄位間空白、單位數欄位、`+0000`／`+08 00` 偏移、`UTC`（不分大小寫）、帶正負號的多位數年份。版本字串一律用 `rstime.ParseVersion`（對齊 `changelog::parse_version`，各段可帶 `+`）。
+- Rust 會解析的時間字串一律用 `rstime.ParseRFC3339`（對齊 chrono `parse_from_rfc3339`：接受小寫 `t`／`z`、空格分隔、`:60` 閏秒、`U+2212`；拒絕單位數欄位、逗號小數、24 小時以上的偏移）。Rust 用 `str::parse::<DateTime<Utc>>()`（chrono 的 `parse_rfc3339_relaxed`）解析的地方改用 `rstime.ParseRelaxed`：另外接受欄位間空白、單位數欄位、`+0000`／`+08 00` 偏移、`UTC`（不分大小寫）、帶正負號的多位數年份。Rust 用 `chrono_tz::Tz` 換算當地時間的地方改用 `rstime.InChronoTz`：chrono-tz 0.10.4 只預先算到 2099 年的轉換，2100-01-01 UTC 起固定用最後一段的偏移（例：America/New_York 一律 EST、Australia/Sydney 一律夏令），Go 的時區規則則會無限延伸。系統 tzdata 與 chrono-tz 內建版本的規則差異（例：2026f 的 Casablanca、加拿大西部）不在此對齊。版本字串一律用 `rstime.ParseVersion`（對齊 `changelog::parse_version`，各段可帶 `+`）。
 - 對照 fixture `godaemon/internal/{rstime,promptcache}/testdata/rust.json`（rstime 的 `relaxed` 群組對照 chrono 的 relaxed 解析） 由 Go 測試與 `crates/am-base/src/go_fixtures.rs` 各自斷言；加案例時只寫 `group`／`in`，Rust 測試的失敗訊息會印出重產的整份檔案。
 - 遮罩後的 `status_json` 用 `serdejson.Marshal` 輸出，fixture 逐位元組比對。
 

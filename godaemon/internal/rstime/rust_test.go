@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	_ "time/tzdata"
 )
 
 func TestMatchesTheRustFixture(t *testing.T) {
@@ -55,6 +56,20 @@ func TestMatchesTheRustFixture(t *testing.T) {
 			if ok == null || (ok && (got.Instant.UnixMilli() != want.MS || got.ISOMillis() != want.ISO || sec != want.Sec || nanos != want.Nanos)) {
 				t.Errorf("%q: %v %d.%d %s, want %s", c.In, ok, sec, nanos, got.ISOMillis(), c.Want)
 			}
+		case "tz":
+			var want int
+			if err := json.Unmarshal(c.Want, &want); err != nil {
+				t.Fatal(err)
+			}
+			zone, in, _ := strings.Cut(c.In, "|")
+			loc, err := time.LoadLocation(zone)
+			if err != nil {
+				t.Fatal(err)
+			}
+			at, ok := ParseRelaxed(in)
+			if _, got := InChronoTz(at.Instant, loc).Zone(); !ok || got != want {
+				t.Errorf("%q: offset %d, want %d", c.In, got, want)
+			}
 		case "version":
 			var want []uint64
 			if err := json.Unmarshal(c.Want, &want); err != nil {
@@ -68,7 +83,7 @@ func TestMatchesTheRustFixture(t *testing.T) {
 			t.Fatal(c.Group)
 		}
 	}
-	if seen["rfc3339"] < 45 || seen["add"] < 50 || seen["version"] < 20 || seen["relaxed"] < 55 {
+	if seen["rfc3339"] < 45 || seen["add"] < 50 || seen["version"] < 20 || seen["relaxed"] < 55 || seen["tz"] < 40 {
 		t.Fatal(seen)
 	}
 }
