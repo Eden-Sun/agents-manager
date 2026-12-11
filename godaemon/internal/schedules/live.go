@@ -119,7 +119,7 @@ func (h *LiveHost) PaneText(kind, prompt string) (string, bool) {
 }
 
 func (h *LiveHost) RestartIdle(ctx context.Context, botID string) (string, error) {
-	run, err := h.d.Starter.RestartBotWith(ctx, ports.BotID(botID), ports.StartOpts{})
+	run, err := h.d.Starter.RestartBotWith(ctx, ports.BotID(botID), ports.StartOpts{RequireIdle: true})
 	return string(run), err
 }
 
@@ -157,15 +157,22 @@ func (r *Runner) Poll(ctx context.Context) {
 	poll(ctx, r.Tick, FirstTickDelay, TickEvery)
 }
 
+var pollWait = func(ctx context.Context, d time.Duration) bool {
+	t := time.NewTimer(d)
+	select {
+	case <-ctx.Done():
+		t.Stop()
+		return false
+	case <-t.C:
+		return true
+	}
+}
+
 func poll(ctx context.Context, tick func(context.Context) error, first, every time.Duration) {
 	delay := first
 	for {
-		t := time.NewTimer(delay)
-		select {
-		case <-ctx.Done():
-			t.Stop()
+		if !pollWait(ctx, delay) {
 			return
-		case <-t.C:
 		}
 		if err := tick(ctx); err != nil {
 			slog.Warn("schedules tick failed", "error", err)

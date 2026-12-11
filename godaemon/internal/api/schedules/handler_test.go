@@ -152,3 +152,28 @@ func TestConfiguredHostIsTheLiveHost(t *testing.T) {
 		t.Fatalf("configured host is %T", ConfiguredHost())
 	}
 }
+
+func TestConfigureWithAnyPartMissingClosesTheGroup(t *testing.T) {
+	store, _ := testdb.ShadowStore(t, "")
+	d, _ := schedulestest.Deps(context.Background())
+	host, err := schedules.NewLiveHost(d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	runner := schedules.NewRunner(store, host)
+	t.Cleanup(Reset)
+	for name, configure := range map[string]func(){
+		"store":  func() { Configure(nil, runner, host) },
+		"runner": func() { Configure(store, nil, host) },
+		"host":   func() { Configure(store, runner, nil) },
+	} {
+		Configure(store, runner, host)
+		if ConfiguredHost() == nil {
+			t.Fatal("a complete Configure opens the group")
+		}
+		configure()
+		if ConfiguredHost() != nil {
+			t.Fatalf("Configure without %s must close the group", name)
+		}
+	}
+}
