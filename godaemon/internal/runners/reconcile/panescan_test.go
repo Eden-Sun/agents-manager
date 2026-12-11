@@ -989,6 +989,66 @@ func TestGCRechecksTheLivePaneBeforeClosing(t *testing.T) {
 	}
 }
 
+type listenProbe struct {
+	*fakeProbe
+	err     error
+	unknown bool
+}
+
+func (p listenProbe) ListenPorts(context.Context, ports.HostID, []int32) ([]uint16, bool, error) {
+	return nil, !p.unknown, p.err
+}
+
+func closeCalls(se *scanEnv) int {
+	n := 0
+	for _, c := range se.herdr.CallsSnapshot() {
+		if c.Method == "pane.close" {
+			n++
+		}
+	}
+	return n
+}
+
+func TestAPaneWhoseListenPortsCannotBeLookedUpIsNotClosed(t *testing.T) {
+	ctx := context.Background()
+	for name, probe := range map[string]listenProbe{
+		"the lookup failed":        {err: errors.New("lsof timed out")},
+		"the lookup has no answer": {unknown: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			se := newScanEnv(t)
+			se.idleShell("w1:pGC", 401)
+			probe.fakeProbe = se.probe
+			se.p.deps.Probe = probe
+			closed, err := se.s.GCPanes(ctx, "local")
+			if err != nil || closed != 0 || se.rows("w1:pGC") != 1 {
+				t.Fatal("not knowing whether it listens is not the same as knowing it does not", closed, err)
+			}
+			if closeCalls(se) != 0 || len(se.side.drafts) != 0 || len(se.side.announced) != 0 {
+				t.Fatal("nothing is sent to herdr and nothing is cleaned up", closeCalls(se), se.side.drafts, se.side.announced)
+			}
+		})
+	}
+}
+
+func TestAClosedPaneWhoseRowCouldNotBeDeletedKeepsItsDraft(t *testing.T) {
+	se := newScanEnv(t)
+	se.idleShell("w1:pGC", 401)
+	if _, err := se.raw.Exec("CREATE TRIGGER keep_pane_rows BEFORE DELETE ON panes BEGIN SELECT RAISE(ABORT, 'row is pinned'); END"); err != nil {
+		t.Fatal(err)
+	}
+	closed, err := se.s.GCPanes(context.Background(), "local")
+	if err != nil || closed != 0 {
+		t.Fatal("a pane whose row is still there was not cleaned up, so it is not counted", closed, err)
+	}
+	if closeCalls(se) != 1 || se.rows("w1:pGC") != 1 {
+		t.Fatal("premise: herdr closed the pane and the delete was refused", closeCalls(se), se.rows("w1:pGC"))
+	}
+	if len(se.side.drafts) != 0 || len(se.side.announced) != 0 {
+		t.Fatal("the draft belongs to a row that still exists", se.side.drafts, se.side.announced)
+	}
+}
+
 func TestAPaneWhoseOutputSignalNeverMovedIsNotIdleItIsUnmeasured(t *testing.T) {
 	se := newScanEnv(t)
 	old, later := "2026-09-01T01:00:00.000Z", "2026-09-01T05:00:00.000Z"
