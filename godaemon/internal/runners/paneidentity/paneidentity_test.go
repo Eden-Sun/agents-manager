@@ -9,7 +9,9 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
@@ -245,6 +247,26 @@ type fakeHosts struct {
 	current    []bool
 	currentErr error
 	asked      int
+	gate       sync.RWMutex
+	mu         sync.Mutex
+	superseded bool
+}
+
+func (h *fakeHosts) reconnect() {
+	h.gate.Lock()
+	defer h.gate.Unlock()
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.superseded = true
+}
+
+func (h *fakeHosts) RunIfCurrent(ctx context.Context, fence ports.HostFence, fn func(context.Context) error) (bool, error) {
+	h.gate.RLock()
+	defer h.gate.RUnlock()
+	if ok, err := h.IsCurrent(ctx, fence); err != nil || !ok {
+		return false, err
+	}
+	return true, fn(ctx)
 }
 
 func (h *fakeHosts) Fence(context.Context, ports.HostID) (*ports.HostFence, error) {
@@ -252,7 +274,12 @@ func (h *fakeHosts) Fence(context.Context, ports.HostID) (*ports.HostFence, erro
 }
 
 func (h *fakeHosts) IsCurrent(context.Context, ports.HostFence) (bool, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
 	h.asked++
+	if h.superseded {
+		return false, nil
+	}
 	if h.currentErr != nil {
 		return false, h.currentErr
 	}
@@ -265,14 +292,18 @@ func (h *fakeHosts) IsCurrent(context.Context, ports.HostFence) (bool, error) {
 func (h *fakeHosts) Home(context.Context, ports.HostFence) (string, error) { return h.home, h.homeErr }
 
 type fixedProcEnv struct {
-	reads int
-	pids  []int64
-	env   map[string]string
-	none  bool
+	reads  int
+	pids   []int64
+	env    map[string]string
+	none   bool
+	onRead func()
 }
 
 func (p *fixedProcEnv) EnvOf(_ context.Context, _ string, pid int64) (map[string]string, bool) {
 	p.reads++
+	if p.onRead != nil {
+		p.onRead()
+	}
 	p.pids = append(p.pids, pid)
 	return p.env, !p.none
 }
@@ -293,10 +324,14 @@ func (i *fakeIdentities) IdentitiesForHost(context.Context, string) []config.Ide
 type fakeAdmit struct {
 	asked    []string
 	released int
+	waiting  func()
 }
 
 func (a *fakeAdmit) Admit(_ context.Context, host, kind, identity string) (func(), bool) {
 	a.asked = append(a.asked, host+"/"+kind+"/"+identity)
+	if a.waiting != nil {
+		a.waiting()
+	}
 	if strings.TrimSpace(identity) == "" {
 		return nil, false
 	}
@@ -453,6 +488,43 @@ func TestReplacingAHostReprobesAChildWithTheSamePaneID(t *testing.T) {
 	}
 	if e.runIdentity() != "cc1" || len(e.events.status) != 1 {
 		t.Fatal("a run that already carries an identity is not restamped")
+	}
+}
+
+func TestAHostReplacedWhileTheWriteWaitsForAdmissionCannotOvertakeIt(t *testing.T) {
+	e := newSyncEnv(t)
+	replaced := make(chan struct{})
+	overtook := false
+	e.admit.waiting = func() {
+		go func() {
+			e.hosts.reconnect()
+			close(replaced)
+		}()
+		select {
+		case <-replaced:
+			overtook = true
+		case <-time.After(200 * time.Millisecond):
+		}
+	}
+	e.sync()
+	if overtook {
+		t.Fatalf("the host moved to its next generation between the currency check and the writes; the stale probe then wrote bot=%s run=%v", e.identity(), e.runIdentity())
+	}
+	<-replaced
+	if e.identity() != "cc2" || e.runIdentity() != "cc2" || e.due() {
+		t.Fatal("the writes finished under the generation they were checked against", e.identity(), e.runIdentity())
+	}
+}
+
+func TestAProbeThatFinishesAfterItsHostWasReplacedWritesNothing(t *testing.T) {
+	e := newSyncEnv(t)
+	e.proc.onRead = e.hosts.reconnect
+	e.sync()
+	if e.identity() != "cc1" || e.runIdentity() != nil || len(e.admit.asked) != 0 || len(e.events.kinds) != 0 || len(e.events.status) != 0 {
+		t.Fatal("a superseded probe must not stamp the run or the bot", e.identity(), e.runIdentity(), e.admit.asked)
+	}
+	if !e.due() {
+		t.Fatal("the replacement host still has to be sampled")
 	}
 }
 

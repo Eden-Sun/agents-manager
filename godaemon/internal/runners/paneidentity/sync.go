@@ -24,6 +24,7 @@ var ErrNotReady = errors.New("pane identity dependencies are incomplete")
 type Hosts interface {
 	Fence(ctx context.Context, host ports.HostID) (*ports.HostFence, error)
 	IsCurrent(ctx context.Context, fence ports.HostFence) (bool, error)
+	RunIfCurrent(ctx context.Context, fence ports.HostFence, fn func(context.Context) error) (bool, error)
 	Home(ctx context.Context, fence ports.HostFence) (string, error)
 }
 
@@ -165,7 +166,12 @@ func (s *Service) SyncChildIdentity(ctx context.Context, host string, bot db.Bot
 		return
 	}
 	same := name == "" || (bot.Identity != nil && *bot.Identity == name)
-	if !s.current(ctx, *fence) || !s.persist(ctx, host, bot, paneID, name, same) {
+	persisted := false
+	ran, err := s.deps.Hosts.RunIfCurrent(ctx, *fence, func(ctx context.Context) error {
+		persisted = s.persist(ctx, host, bot, paneID, name, same)
+		return nil
+	})
+	if err != nil || !ran || !persisted {
 		return
 	}
 	completed = probes.Mark(host, bot.ID, paneID, token)
