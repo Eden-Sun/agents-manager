@@ -1,0 +1,61 @@
+interface	method	status	go_impl	note
+messages.Deps	Store/Bus/Clock/Tasks	wired	c.store、c.bus、rt.Clock、rt.BgTasks	
+messages.Deps	Turns	wired_temp	eventbus.NewTurnBus（lcPoll.turns）	lifecycle_poll.turnBus：應由 W0 放進 core 的單一實例
+messages.BotStatus	BotStatusChanged	wired	rt.EventSink.BotStatusChanged	rt.EventSink 仍在 pendingPorts（W8），未接時回 PortUnavailable
+messages.Hooks	ChildDoneAfterCompletedTurn	peer	peers.childDone→runners/relay.Deps.OnCompletedTurn	W2
+messages.Hooks	ScheduleFlushQueued	peer	peers.queue→queue.Service	W1B
+messages.Hooks	ScheduleDeferredLive	peer	peers.deferred	Rust deferred_live::schedule_deferred_live；Go 尚無實作
+messages.AgentLister	AgentList	has_impl	rt.HerdrPort	消費端在 W8 events
+messages.Reconciler	*	peer	runners/reconcile.Runner	消費端在 W8 events；W2 提供
+messages.ProbeWorkspaces	IsProbeWorkspace	gap	—	Rust quota_claude 探測工作區；消費端在 W8
+live.Emitter	BotChanged	wired	c.bus Emit bot_changed	
+live.Emitter	BotStatus	wired	rt.EventSink.BotStatusChanged	
+live.RelayHooks	LockBot	wired	rt.BotLock	
+live.RelayHooks	EmitMessageAdded	wired	messages.Service.EmitMessageAdded	
+live.RelayHooks	TurnChanged	wired	messages.Service.EmitTurn	
+live.RelayHooks	ArmProgress	wired	poller.Service.ArmProgress	
+live.RelayHooks	MarkRunExited	peer	peers.queue→queue.Service.MarkRunExited	W1B
+live.RelayHooks	SweepDeadPanes	peer	peers.deadPanes	Rust dead_panes::sweep；W2／W8
+live.RelayHooks	PaneGone	wired	pollPaneGone（rt.HerdrPort PaneGet／AgentGet／AgentList）	照 Rust dead_panes::pane_gone＋pane_id_reused
+live.RelayHooks	ScreensFor	wired	pollScreens（rt.HerdrPort，80 行 styled，拒 truncated／pane／source 不符）	task 100
+live.RelayHooks	DismissCompletion	gap	—	live.RelayHooks.DismissCompletion：Rust delivery::dismiss_codex_completion 未移植
+live.RelayHooks	SessionForHost	peer	peers.hosts	W6
+live.RelayHooks	IsSlashCommand	wired	transcript.IsSlashCommand	
+judge.Deps	Emit	wired	c.bus	
+judge.AskDeps/CollisionDeps	KeyReady	gap	恆 false	judge.KeyReady：services/ai 的 key 狀態未接
+judge.PendingQuestion	QuestionPending	gap	恆 false	judge.QuestionPending：Rust pending_question::question_pending 未移植
+judge.ReportDeps	InsertSystemMessage	wired	messages.Service.Insert（role/source=system）	
+judge.StuckDeps	ReadPane	wired	rt.HerdrPort.PaneRead（visible 60）	
+judge.Spawner	Go	has_impl	appstate.State	
+judge.Config	—	peer	peers.judgeConfig	未接時 Config{}＝停用
+judge.HostFence	*	has_impl	hosts.Fence	W6
+stuckturns.Host	EmitTurn	wired	messages.Service.EmitTurn	
+stuckturns.Host	EmitMessageAdded	wired	messages.Service.EmitMessageAdded	
+stuckturns.Host	FlushQueuedLocked	peer	peers.queue	W1B
+stuckturns.Host	LocalTranscriptAllowed	gap	恆 false	stuckturns.Host.LocalTranscriptAllowed：transcriptread.Roots 的 App 實作未移植（stop／hookproc／delivery 共用）
+stuckturns.Host	CodexExactReply	gap	—	stuckturns.Host.CodexExactReply：codexrollout.CodexHistoryHost 未接
+stuckturns.Host	CodexHome	gap	—	stuckturns.Host.CodexHome：Rust lifecycle::codex_home 未移植
+stuckturns.Host	TurnEchoTexts	wired	poller.TurnEchoTexts（新移植 turn_echo_texts，SQL 逐字守門）	
+stuckturns.Host	AgyHolds	gap	回錯＝這輪不收	stuckturns.Host.AgyHolds：unsent_draft::read_screen＋agy_busy::should_hold 未移植
+stuckturns.Host	BeforeIdleClose	gap	Wait＋錯	stuckturns.Host.BeforeIdleClose：unsent_draft::before_idle_close 未移植
+stuckturns.Housekeeping	SweepDeadPanes	peer	peers.deadPanes	
+stuckturns.Housekeeping	RetainRuns	gap	—	stuckturns.Housekeeping.RetainRuns：idle_sleep::retain_runs（W3）
+stuckturns.Housekeeping	RevokeAllOrphanedQueuedTurns	peer	peers.queue	
+stuckturns.Housekeeping	SweepChildAlerts	gap	—	stuckturns.Housekeeping.SweepChildAlerts：runners::child_alerts::sweep 未移植
+stuckturns.Housekeeping	SweepChildDone	peer	peers.childDone→relay.Deps.ChildDoneSweep	Rust 另有 relay_requests／relay_deputy／ledger_reminders sweep，Go 未移植
+poller.State	*	wired	poller.StoreState（新）	
+poller.Screen	*	has_impl	poller.Screens{Parser: rt.CaptureParser}	rt.CaptureParser 仍在 pendingPorts（W1A）
+poller.Observed	*	gap	no-op	poller.Observed：observed.Tracker（W1C）
+poller.Fallback	TryFallback	gap	false＋錯	poller.Fallback.TryFallback：Rust poller::try_fallback 未移植
+poller.Effects	ClearTurnError	gap	回錯	poller.Effects.ClearTurnError：Rust turn_error::clear 未移植
+poller.Effects	ClientFor	wired	pollPane（rt.HostRuntime fence／session＋rt.HerdrPort）	
+poller.Effects	ObserveClaudeScreen	gap	no-op	poller.Effects.ObserveClaudeScreen：low_priority::observe_screen 未移植
+poller.Effects	ObserveCompaction	gap	false	poller.Effects.ObserveCompaction：compacting.Tracker 單一實例未在 core
+poller.Effects	BotStatusChanged	wired	rt.EventSink	
+poller.Effects	CaptureUsageNotices	gap	回錯	poller.Effects.CaptureUsageNotices：capture_codex_usage_notices 未移植
+poller.Effects	Emit	wired	c.bus	
+spoolreplay.Hosts	Fence	wired	rt.HostRuntime.CurrentFence	
+spoolreplay.Hosts	ConnectedRemotes	peer	peers.hosts	W6；root 必須來自 hosts.RemoteRootFor（spoolreplay 內部已用）
+spoolreplay.Processor	ProcessLocked	peer	peers.processor→hookproc.Processor	W1A／W1C
+spoolreplay.Deps	Wake	peer	peers.hookWake	W8 hook inbox worker
+spoolreplay.Deps	Instance	gap	""	spoolreplay.Deps.Instance：RuntimeMeta 沒有 instance slug
