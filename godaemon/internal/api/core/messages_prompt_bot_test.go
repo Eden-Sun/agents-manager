@@ -602,7 +602,7 @@ func TestAPlainSignedRelayStillPassesTheRelayPolicy(t *testing.T) {
 	e.calls(t, "")
 }
 
-func clusterPromptEnv(t *testing.T) *tenv {
+func clusterPromptEnv(t *testing.T) *env {
 	e := promptEnv(t)
 	all := expertcluster.ScopeAll()
 	e.f.scope = &all
@@ -610,7 +610,7 @@ func clusterPromptEnv(t *testing.T) *tenv {
 	return e
 }
 
-func sendToCluster(t *testing.T, e *tenv, crid string) (int, map[string]any) {
+func sendToCluster(t *testing.T, e *env, crid string) (int, map[string]any) {
 	t.Helper()
 	w := e.do(http.MethodPost, "/api/bots/b/prompt", `{"text":"work","client_request_id":"`+crid+`","expect_result":true,"cluster":"haiku"}`, asAlfa)
 	return w.Code, decode(t, w.Body.String())
