@@ -457,6 +457,9 @@ func (m *Manager) ensureRemoteSession(ctx context.Context, r *run) (string, erro
 	if fence == nil {
 		return "", fmt.Errorf("host %s is no longer configured", r.name)
 	}
+	if fence.Generation != r.gen {
+		return "", fmt.Errorf("host %s moved to a newer connection", r.name)
+	}
 	hostFence := ports.HostFence{HostID: fence.HostID, Generation: fence.Generation}
 	if _, err := m.auth.RecordSession(ctx, hostFence, "", netip.Addr{}); err != nil {
 		return "", err
