@@ -25,10 +25,10 @@ import (
 
 const (
 	harnessSeed = `INSERT INTO projects (id,path,label,host,created_at) VALUES ('p1','/tmp','P1','local','2026-01-01T00:00:00.000Z');`
-	uiToken     = "ui-core-token"
+	coreUIToken = "ui-core-token"
 )
 
-type env struct {
+type coreEnv struct {
 	t      *testing.T
 	ctx    context.Context
 	store  *db.CoreStore
@@ -64,7 +64,7 @@ func (l *emitLog) kinds() []string {
 	return append([]string(nil), l.all...)
 }
 
-func newEnv(t *testing.T) *env {
+func newCoreEnv(t *testing.T) *coreEnv {
 	t.Helper()
 	live, ro := testdb.Fresh(t, harnessSeed)
 	_ = ro.Close()
@@ -86,7 +86,7 @@ func newEnv(t *testing.T) *env {
 	if err != nil {
 		t.Fatal(err)
 	}
-	e := &env{t: t, ctx: context.Background(), store: s, conn: rw, live: live, path: shadow,
+	e := &coreEnv{t: t, ctx: context.Background(), store: s, conn: rw, live: live, path: shadow,
 		cfg: &fakeConfig{}, views: &fakeViews{}, hooks: &fakeHooks{}, emits: &emitLog{}, reloc: &fakeRelocator{}, deputy: &fakeDeputy{}}
 	e.del = &fakeDelete{e: e, purgeOK: true}
 	e.create = &fakeCreation{identities: map[string]string{"cc1": "claude"}}
@@ -97,18 +97,18 @@ func newEnv(t *testing.T) *env {
 	return e
 }
 
-func (e *env) exec(stmt string, args ...any) {
+func (e *coreEnv) exec(stmt string, args ...any) {
 	e.t.Helper()
 	if _, err := e.conn.Exec(stmt, args...); err != nil {
 		e.t.Fatalf("%s: %v", stmt, err)
 	}
 }
 
-func (e *env) bot(id, name, token string) {
+func (e *coreEnv) bot(id, name, token string) {
 	e.exec("INSERT INTO bots (id,project_id,name,kind,hook_token,created_at) VALUES (?,'p1',?,'claude',?,?)", id, name, token, db.Now())
 }
 
-func (e *env) agm() string {
+func (e *coreEnv) agm() string {
 	id := db.NewULID()
 	e.bot(id, "AGM", "agm-tok")
 	if _, err := store.GetOrInit(e.ctx, e.store); err != nil {
@@ -123,12 +123,12 @@ func (e *env) agm() string {
 	return id
 }
 
-func (e *env) call(p auth.Principal, h handlerFunc, method, path, body string) (map[string]any, error) {
+func (e *coreEnv) call(p auth.Principal, h handlerFunc, method, path, body string) (map[string]any, error) {
 	e.t.Helper()
 	return e.callCtx(context.Background(), p, h, method, path, body)
 }
 
-func (e *env) callCtx(base context.Context, p auth.Principal, h handlerFunc, method, path, body string) (map[string]any, error) {
+func (e *coreEnv) callCtx(base context.Context, p auth.Principal, h handlerFunc, method, path, body string) (map[string]any, error) {
 	r := httptest.NewRequestWithContext(base, method, path, strings.NewReader(body))
 	if body != "" {
 		r.Header.Set("Content-Type", "application/json")
@@ -340,15 +340,15 @@ func (u *upstreamSpy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusTeapot)
 }
 
-func routedEnv(t *testing.T) (*env, *upstreamSpy) {
+func routedEnv(t *testing.T) (*coreEnv, *upstreamSpy) {
 	t.Helper()
-	e := newEnv(t)
+	e := newCoreEnv(t)
 	t.Setenv(deps.P2GroupsEnv, group)
 	up := &upstreamSpy{}
-	deps.Configure(deps.Deps{DB: e.conn, DataDir: e.live, UIToken: auth.Fixed(uiToken), Upstream: up})
+	deps.Configure(deps.Deps{DB: e.conn, DataDir: e.live, UIToken: auth.Fixed(coreUIToken), Upstream: up})
 	t.Cleanup(deps.Reset)
-	Configure(*e.rt)
-	t.Cleanup(Reset)
+	runtime.Store(e.rt)
+	t.Cleanup(reset)
 	return e, up
 }
 
@@ -374,14 +374,14 @@ func botHeaders(id, token string) http.Header {
 
 func userHeaders() http.Header {
 	h := http.Header{}
-	h.Set("X-AM-Token", uiToken)
+	h.Set("X-AM-Token", coreUIToken)
 	return h
 }
 
 func asService() auth.Principal { return auth.Principal{Kind: auth.Service, ServiceID: "svc"} }
 
 type fakeDelete struct {
-	e           *env
+	e           *coreEnv
 	mu          sync.Mutex
 	guardErr    error
 	beginErr    error

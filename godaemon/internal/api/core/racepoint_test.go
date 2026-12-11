@@ -3,6 +3,8 @@ package core
 import (
 	"context"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"strings"
 	"testing"
@@ -43,7 +45,7 @@ func (d *dropped) run(t *testing.T, call func(ctx context.Context) error) {
 }
 
 func TestABotDeleteWhoseHandlerIsDroppedAfterTheDecisionStillFinishes(t *testing.T) {
-	e := newEnv(t)
+	e := newCoreEnv(t)
 	e.userBot("b1", "alfa")
 	e.childBot("k1", "b1")
 	d := dropAt(pointDeleteBotAfterDecided, "b1")
@@ -57,7 +59,7 @@ func TestABotDeleteWhoseHandlerIsDroppedAfterTheDecisionStillFinishes(t *testing
 }
 
 func TestAProjectDeleteWhoseHandlerIsDroppedAfterTheDecisionStillFinishes(t *testing.T) {
-	e := newEnv(t)
+	e := newCoreEnv(t)
 	e.userBot("b1", "alfa")
 	e.childBot("k1", "b1")
 	d := dropAt(pointDeleteProjectAfterCommit, "p1")
@@ -70,12 +72,12 @@ func TestAProjectDeleteWhoseHandlerIsDroppedAfterTheDecisionStillFinishes(t *tes
 	}
 }
 
-func (e *env) adoptChild(id string) {
+func (e *coreEnv) adoptChild(id string) {
 	e.exec("INSERT INTO bots (id,project_id,name,kind,hook_token,managed_by,parent_bot_id,created_at) VALUES (?,'p1',?,'claude','tok','child','b1',?)", id, id, db.Now())
 }
 
 func TestAChildAdoptedAfterTheSnapshotIsSoftDeletedWithTheProject(t *testing.T) {
-	e := newEnv(t)
+	e := newCoreEnv(t)
 	e.userBot("b1", "alfa")
 	ctx, hooks := racepoint.With(context.Background())
 	hooks.Arm(pointDeleteAfterIntent, "p1", func(context.Context) { e.adoptChild("late") })
@@ -88,7 +90,7 @@ func TestAChildAdoptedAfterTheSnapshotIsSoftDeletedWithTheProject(t *testing.T) 
 }
 
 func TestAChildAdoptedBeforeTheLocksAreTakenJoinsTheSnapshot(t *testing.T) {
-	e := newEnv(t)
+	e := newCoreEnv(t)
 	e.userBot("b1", "alfa")
 	ctx, hooks := racepoint.With(context.Background())
 	hooks.Arm(pointDeleteProjectBeforeLock, "p1", func(context.Context) { e.adoptChild("early") })
@@ -108,7 +110,7 @@ func TestAChildAdoptedBeforeTheLocksAreTakenJoinsTheSnapshot(t *testing.T) {
 }
 
 func TestABotThatKeepsAdoptingChildrenGivesUpAfterThreeTries(t *testing.T) {
-	e := newEnv(t)
+	e := newCoreEnv(t)
 	e.userBot("b1", "alfa")
 	ctx, hooks := racepoint.With(context.Background())
 	var arm func(n int)
@@ -154,8 +156,8 @@ func TestLifecycleWorkWhoseHandlerIsDroppedStillFinishes(t *testing.T) {
 	for _, c := range []struct {
 		point racepoint.Point
 		h     handlerFunc
-	}{{"start_before_running", startBotRoute}, {"restart_after_stop", restartBotRoute}, {"stop_before_stopped", stopBotRoute}} {
-		e := newEnv(t)
+	}{{"start_before_running", startBotRoute}, {"restart_after_stop", restartBotRoute}} {
+		e := newCoreEnv(t)
 		e.userBot("b1", "alfa")
 		e.newRun("r-new", "b1", "")
 		bots := &blockingBots{fakeBots: fakeBots{runID: "r-new"}, point: c.point}
@@ -186,5 +188,28 @@ func TestRacePointNamesMatchRust(t *testing.T) {
 	}
 	if pointDetachDone != "detach_done" {
 		t.Error(pointDetachDone)
+	}
+}
+
+type ctxStopper struct {
+	fakes
+	seen []error
+}
+
+func (s *ctxStopper) StopBot(ctx context.Context, bot ports.BotID) (bool, error) {
+	s.seen = append(s.seen, ctx.Err())
+	return true, nil
+}
+
+func TestAStopWhoseClientIsGoneStillRunsUncancelled(t *testing.T) {
+	s := &ctxStopper{}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	r := httptest.NewRequest(http.MethodPost, "/api/bots/b1/stop", nil).WithContext(ctx)
+	r.SetPathValue("id", "b1")
+	w := httptest.NewRecorder()
+	stopBot(w, r, &Runtime{Stop: s})
+	if len(s.seen) != 1 || s.seen[0] != nil || w.Code != http.StatusOK {
+		t.Fatalf("the stop must not see the client's cancellation: %v %d", s.seen, w.Code)
 	}
 }

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"strconv"
+	"sync"
 	"sync/atomic"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/apierr"
@@ -51,6 +52,24 @@ type Runtime struct {
 	Draft    DraftReader
 	Inbox    HookInbox
 	Hooks    HookSink
+
+	Emit       func(kind string, payload map[string]any)
+	Config     ConfigWriter
+	Views      Views
+	Hosts      Hosts
+	Relocator  Relocator
+	Deputy     DeputyValidator
+	Projects   ProjectHooks
+	ExpertGate func(host string) sync.Locker
+	Locks      ports.BotLock
+	Guards     DeleteGuards
+	Intents    DeleteIntents
+	Lifecycle  DeleteLifecycle
+	Cleanup    DeleteCleanup
+	Creation   BotCreation
+	Patching   BotPatching
+	Bots       BotLifecycle
+	Caller     func(r *http.Request) string
 }
 
 var runtime atomic.Pointer[Runtime]

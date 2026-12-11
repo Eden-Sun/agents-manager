@@ -56,13 +56,13 @@ func (f *fakeBots) AdmitRestart(context.Context, string, ports.StartOpts) (*stri
 
 func (f *fakeBots) ForcedRestartDone(context.Context, string) { f.forcedDone++ }
 
-func (e *env) lifecycle() *fakeBots {
+func (e *coreEnv) lifecycle() *fakeBots {
 	f := &fakeBots{runID: "r-new"}
 	e.rt.Bots = f
 	return f
 }
 
-func (e *env) newRun(id, botID, extra string) {
+func (e *coreEnv) newRun(id, botID, extra string) {
 	e.exec("INSERT INTO runs (id,bot_id,state,agent_status,started_at) VALUES (?,?,'running','idle','2026-01-01T00:00:00.000Z')", id, botID)
 	if extra != "" {
 		e.exec("UPDATE runs SET "+extra+" WHERE id=?", id)
@@ -125,7 +125,7 @@ func TestResumeOptionsFollowTheQuery(t *testing.T) {
 }
 
 func TestStartReportsTheResumeOutcome(t *testing.T) {
-	e := newEnv(t)
+	e := newCoreEnv(t)
 	f := e.lifecycle()
 	e.userBot("b1", "alfa")
 	e.newRun("r-new", "b1", "native_session_id='s-9', resume_outcome='verified'")
@@ -154,7 +154,7 @@ func TestStartReportsTheResumeOutcome(t *testing.T) {
 }
 
 func TestAnIdleSleepingBotIsWokenInsteadOfStarted(t *testing.T) {
-	e := newEnv(t)
+	e := newCoreEnv(t)
 	f := e.lifecycle()
 	e.userBot("b1", "alfa")
 	f.woke = true
@@ -165,7 +165,7 @@ func TestAnIdleSleepingBotIsWokenInsteadOfStarted(t *testing.T) {
 }
 
 func TestAChildIsNeverStartedOrRestartedHere(t *testing.T) {
-	e := newEnv(t)
+	e := newCoreEnv(t)
 	e.lifecycle()
 	e.userBot("b1", "alfa")
 	e.childBot("k1", "b1")
@@ -179,7 +179,7 @@ func TestAChildIsNeverStartedOrRestartedHere(t *testing.T) {
 }
 
 func TestRestartCoalescesAndChecksTheExpectedRun(t *testing.T) {
-	e := newEnv(t)
+	e := newCoreEnv(t)
 	f := e.lifecycle()
 	e.userBot("b1", "alfa")
 	e.newRun("r-new", "b1", "")
@@ -209,22 +209,8 @@ func TestRestartCoalescesAndChecksTheExpectedRun(t *testing.T) {
 	}
 }
 
-func TestStopAnswers204WhenNothingWasRunning(t *testing.T) {
-	e := newEnv(t)
-	f := e.lifecycle()
-	_, err := e.call(user, stopBotRoute, "POST", "/api/bots/b1/stop", "")
-	if err != errNoContent {
-		t.Fatal(err)
-	}
-	f.stopHad = true
-	out, err := e.call(user, stopBotRoute, "POST", "/api/bots/b1/stop", "")
-	if err != nil || len(out) != 0 {
-		t.Fatal(out, err)
-	}
-}
-
 func TestAPIBotsStartNativelyAndOnlyTheUserStartsFresh(t *testing.T) {
-	e := newEnv(t)
+	e := newCoreEnv(t)
 	f := e.lifecycle()
 	e.exec("INSERT INTO bots (id,project_id,name,kind,hook_token,managed_by,created_at) VALUES ('ab','p1','ab','claude-api','t','user','2026-01-01T00:00:00.000Z')")
 	f.apiRes = APIStartResult{RunID: "ar", Resumed: true}
@@ -268,10 +254,9 @@ func TestAPIBotsStartNativelyAndOnlyTheUserStartsFresh(t *testing.T) {
 
 func TestStopOverHTTPIs204AndAPlainBotIsRefused(t *testing.T) {
 	e, up := routedEnv(t)
-	cur := *current.Load()
-	f := &fakeBots{}
-	cur.Bots = f
-	Configure(cur)
+	cur := *runtime.Load()
+	cur.Stop = &fakes{}
+	runtime.Store(&cur)
 	if w := send(http.MethodPost, "/api/bots/b1/stop", "", userHeaders()); w.Code != http.StatusNoContent || w.Body.Len() != 0 {
 		t.Fatalf("%d %q", w.Code, w.Body)
 	}

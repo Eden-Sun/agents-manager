@@ -8,7 +8,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 )
 
-func (e *env) add(body string) (map[string]any, error) {
+func (e *coreEnv) add(body string) (map[string]any, error) {
 	return e.call(user, postBot, "POST", "/api/projects/p1/bots", body)
 }
 
@@ -43,7 +43,7 @@ func TestNextFreeNameBumpsTheSuffixOnCharBoundaries(t *testing.T) {
 }
 
 func TestBotCreateRefusesFlagLikeModelsReservedEnvAndControlCharacters(t *testing.T) {
-	e := newEnv(t)
+	e := newCoreEnv(t)
 	for _, body := range []string{
 		`{"name":"m1","kind":"claude","model":"--dangerously-skip-permissions"}`,
 		`{"name":"m2","kind":"codex","model":"-c"}`,
@@ -80,7 +80,7 @@ func TestBotCreateRefusesFlagLikeModelsReservedEnvAndControlCharacters(t *testin
 }
 
 func TestDeprecatedModelsAreRemappedAtCreateAndTheResponseSaysSo(t *testing.T) {
-	e := newEnv(t)
+	e := newCoreEnv(t)
 	out, err := e.add(`{"name":"old-codex","kind":"codex","model":"gpt-5.6-luna"}`)
 	if err != nil {
 		t.Fatal(err)
@@ -100,7 +100,7 @@ func TestDeprecatedModelsAreRemappedAtCreateAndTheResponseSaysSo(t *testing.T) {
 }
 
 func TestOpenAIAPIBotIsCreatedOnlyWhenConfiguredAndWithItsOwnModels(t *testing.T) {
-	e := newEnv(t)
+	e := newCoreEnv(t)
 	_, err := e.add(`{"name":"oa","kind":"openai-api"}`)
 	lc := wantLc(t, err, ports.LcConflict, "openai_not_configured")
 	if lc.Body["message"] != "OpenAI 未啟用或未設定金鑰" {
@@ -134,7 +134,7 @@ func TestOpenAIAPIBotIsCreatedOnlyWhenConfiguredAndWithItsOwnModels(t *testing.T
 }
 
 func TestNamesIdentitiesAndRolesFollowTheProject(t *testing.T) {
-	e := newEnv(t)
+	e := newCoreEnv(t)
 	e.bot("b-x", "taken", "t")
 	_, err := e.add(`{"name":"taken","kind":"claude"}`)
 	wantLc(t, err, ports.LcConflict, "bot name already in use")
@@ -164,7 +164,7 @@ func TestNamesIdentitiesAndRolesFollowTheProject(t *testing.T) {
 }
 
 func TestAClientRequestIDReplaysTheSameRequestAndRefusesADifferentOne(t *testing.T) {
-	e := newEnv(t)
+	e := newCoreEnv(t)
 	body := `{"name":"cc1-1","name_auto":true,"kind":"claude","client_request_id":"req-1"}`
 	first, err := e.add(body)
 	if err != nil {
@@ -190,7 +190,7 @@ func TestAClientRequestIDReplaysTheSameRequestAndRefusesADifferentOne(t *testing
 }
 
 func TestShareProfilesReserveAFolderAndGuardTheirFields(t *testing.T) {
-	e := newEnv(t)
+	e := newCoreEnv(t)
 	_, err := e.add(`{"name":"s1","kind":"claude","share_profile":"trusted"}`)
 	wantLc(t, err, ports.LcBadValue, "confirm_trusted_required")
 	_, err = e.add(`{"name":"s2","kind":"codex","share_profile":"restricted"}`)
