@@ -31,6 +31,16 @@ func (fakeFences) Fence(_ context.Context, host ports.HostID) (*ports.HostFence,
 	return &ports.HostFence{HostID: host, Generation: 1}, nil
 }
 
+type fencelessFences struct {
+	fakeFences
+	fences *atomic.Int64
+}
+
+func (f fencelessFences) Fence(context.Context, ports.HostID) (*ports.HostFence, error) {
+	f.fences.Add(1)
+	return nil, errors.New("no fence for this host")
+}
+
 type fakeHostLinks struct{}
 
 func (fakeHostLinks) Connected(string) bool    { return true }
@@ -162,7 +172,25 @@ func TestShareRemoteSiteNeedsEveryHostSourceAndTellsADefaultInstanceFromAMissing
 			t.Fatalf("only share settings missing (%s): no remote probe may run before the settings check, got %d host execs", profile, n)
 		}
 	}
+	fences := &atomic.Int64{}
+	c.share.sources.authority = fencelessFences{fakeFences{home: "/home/test"}, fences}
+	for _, profile := range []string{sharecore.ProfileRestricted, sharecore.ProfileTrusted} {
+		before := c.deny.Calls()
+		_, _, err := admin.ReserveRemoteShareBot(wireCtx, c.share.admin, "m4p", "nb", profile, sharecore.ShareFolderIn{Kind: "new", Name: "x"}, false)
+		var lc *ports.LcError
+		if !errors.As(err, &lc) || lc.Kind != ports.LcUnavailable || lc.Body["reason"] != "not_wired" || lc.Body["what"] != "share settings" {
+			t.Fatalf("only share settings missing, host without a fence (%s): 503 not_wired share settings, got %v", profile, err)
+		}
+		if n, x := fences.Load(), c.deny.Calls()-before; n != 0 || x != 0 {
+			t.Fatalf("only share settings missing (%s): no host lookup before the settings check, got %d fence reads, %d host execs", profile, n, x)
+		}
+	}
 	c.share.sources.settings = func() (shareSettings, bool) { return shareSettings{}, true }
+	_, _, err := admin.ReserveRemoteShareBot(wireCtx, c.share.admin, "m4p", "nb", sharecore.ProfileTrusted, sharecore.ShareFolderIn{Kind: "new", Name: "x"}, false)
+	if lc := (*ports.LcError)(nil); !errors.As(err, &lc) || lc.Body["reason"] != "share_host_unreachable" || fences.Load() != 1 {
+		t.Fatalf("control: settings wired, a host without a fence is 409 share_host_unreachable after one fence read, got %v (%d reads)", err, fences.Load())
+	}
+	c.share.sources.authority = fakeFences{home: "/home/test"}
 	before := c.deny.Calls()
 	if _, _, err := admin.ReserveRemoteShareBot(wireCtx, c.share.admin, "m4p", "nb", sharecore.ProfileRestricted, sharecore.ShareFolderIn{Kind: "new", Name: "x"}, false); err == nil || isNotWired(err, "share settings") {
 		t.Fatalf("settings wired: the restricted reservation goes on to the remote preflight, got %v", err)
