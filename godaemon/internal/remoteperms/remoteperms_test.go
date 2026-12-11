@@ -138,8 +138,8 @@ func (f *fakeExec) Exec(ctx context.Context, _ ports.HostFence, cmd string, _ []
 	return f.res, f.err
 }
 
-func newT(h fakeHosts, x *fakeExec, shadow bool) *Tightener {
-	return New(Deps{Hosts: h, Exec: x, Root: func() string { return hosts.RemoteRoot }, Shadow: shadow})
+func newT(h fakeHosts, x *fakeExec, mode ports.Mode) *Tightener {
+	return New(Deps{Hosts: h, Exec: x, Root: func() string { return hosts.RemoteRoot }, Mode: mode})
 }
 
 func owes(t *Tightener, host string) bool {
@@ -153,7 +153,7 @@ func owes(t *Tightener, host string) bool {
 
 func TestAHostWhoseSweepFailedStaysOwedUntilItSucceeds(t *testing.T) {
 	x := &fakeExec{err: errors.New("ssh: connection reset")}
-	tt := newT(fakeHosts{connected: true}, x, false)
+	tt := newT(fakeHosts{connected: true}, x, ports.ModeLive)
 	ctx := context.Background()
 	tt.RunOnce(ctx, "owed")
 	if !owes(tt, "owed") {
@@ -183,7 +183,7 @@ func TestLocalDisconnectedOrUnknownHostsAreSkippedWithoutSSH(t *testing.T) {
 		"unknown":      {connected: true, missing: true},
 	} {
 		x := &fakeExec{res: ports.ExecResult{Stdout: "AM_TIGHTEN_FAILED\n"}}
-		tt := newT(h, x, false)
+		tt := newT(h, x, ports.ModeLive)
 		tt.RunOnce(context.Background(), "h")
 		if x.calls != 0 || owes(tt, "h") {
 			t.Errorf("%s: calls=%d owed=%v", name, x.calls, owes(tt, "h"))
@@ -191,18 +191,27 @@ func TestLocalDisconnectedOrUnknownHostsAreSkippedWithoutSSH(t *testing.T) {
 	}
 }
 
-func TestShadowModeNeverRunsSSH(t *testing.T) {
+func TestOnlyAnExplicitlyLiveTightenerRunsSSH(t *testing.T) {
+	ctx := context.Background()
 	x := &fakeExec{res: ports.ExecResult{Stdout: "AM_TIGHTEN_FAILED\n"}}
-	tt := newT(fakeHosts{connected: true}, x, true)
-	tt.RunOnce(context.Background(), "remote")
-	tt.RetryOwed(context.Background())
-	if x.calls != 0 || owes(tt, "remote") {
-		t.Fatalf("shadow mode ran ssh %d times, owed=%v", x.calls, owes(tt, "remote"))
+	zero := New(Deps{Hosts: fakeHosts{connected: true}, Exec: x, Root: func() string { return hosts.RemoteRoot }})
+	zero.RunOnce(ctx, "remote")
+	zero.RetryOwed(ctx)
+	if x.calls != 0 || owes(zero, "remote") {
+		t.Fatalf("zero-value Deps ran ssh %d times, owed=%v", x.calls, owes(zero, "remote"))
 	}
-	live := newT(fakeHosts{connected: true}, x, false)
-	live.RunOnce(context.Background(), "remote")
+	for _, mode := range []ports.Mode{ports.ModeReplay, "shadow", "Live"} {
+		tt := newT(fakeHosts{connected: true}, x, mode)
+		tt.RunOnce(ctx, "remote")
+		tt.RetryOwed(ctx)
+		if x.calls != 0 || owes(tt, "remote") {
+			t.Fatalf("mode %q ran ssh %d times, owed=%v", mode, x.calls, owes(tt, "remote"))
+		}
+	}
+	live := newT(fakeHosts{connected: true}, x, ports.ModeLive)
+	live.RunOnce(ctx, "remote")
 	if x.calls != 1 {
-		t.Fatal("the same host runs ssh outside shadow mode")
+		t.Fatal("the same host runs ssh once declared live")
 	}
 }
 
@@ -228,7 +237,7 @@ func TestTheScriptIsTheRustOneVerbatim(t *testing.T) {
 
 func TestTightenRunsTheRootScriptUnderTheSSHExecBudgetAndCountsEachDirectory(t *testing.T) {
 	x := &fakeExec{res: ports.ExecResult{Stdout: " AM_TIGHTENED \nAM_TIGHTENED\nnoise\nAM_TIGHTEN_FAILED\r\n"}}
-	tt := New(Deps{Hosts: fakeHosts{connected: true}, Exec: x, Root: func() string { return ".config/agents-manager/instances/x" }})
+	tt := New(Deps{Hosts: fakeHosts{connected: true}, Exec: x, Root: func() string { return ".config/agents-manager/instances/x" }, Mode: ports.ModeLive})
 	got, err := tt.Tighten(context.Background(), "remote")
 	if err != nil || got != (Tightened{Tightened: 2, Failed: 1}) {
 		t.Fatalf("got %+v %v", got, err)
@@ -247,7 +256,7 @@ func TestTightenRunsTheRootScriptUnderTheSSHExecBudgetAndCountsEachDirectory(t *
 
 func TestThePollerRetriesOnlyOwedHostsOnEachTickAndStopsWithTheContext(t *testing.T) {
 	x := &fakeExec{err: errors.New("ssh: connection reset"), ran: make(chan struct{}, 4)}
-	tt := newT(fakeHosts{connected: true}, x, false)
+	tt := newT(fakeHosts{connected: true}, x, ports.ModeLive)
 	tt.RunOnce(context.Background(), "owed")
 	wait(t, x.ran, "the first sweep")
 	ctx, cancel := context.WithCancel(context.Background())
@@ -288,7 +297,7 @@ func send(t *testing.T, ch chan<- time.Time, what string) {
 
 func TestPollRetriesOwedHostsOnItsOwnTickerEveryFiveMinutes(t *testing.T) {
 	x := &fakeExec{err: errors.New("ssh: connection reset"), ran: make(chan struct{}, 64)}
-	tt := newT(fakeHosts{connected: true}, x, false)
+	tt := newT(fakeHosts{connected: true}, x, ports.ModeLive)
 	if tt.every != RetryEvery {
 		t.Fatalf("the poller ticks every %v, want %v", tt.every, RetryEvery)
 	}
