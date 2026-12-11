@@ -265,14 +265,14 @@ func TestAFollowupWindowPastTimeDurationKeepsTheWorkingNotifiedRequest(t *testin
 	}
 }
 
-func TestAFollowupWindowChronoCannotRepresentIsLeftToRust(t *testing.T) {
+func TestOnlyACutoffChronoCannotRepresentIsLeftToRust(t *testing.T) {
 	e := resolveEnv(t)
-	t.Setenv("AM_RELAY_FOLLOWUP_SEC", "8000000000000")
+	t.Setenv("AM_RELAY_FOLLOWUP_SEC", "8250000000000")
 	e.requests(t, "?from=plain", asPlain)
 	if len(e.up.hits) != 0 {
-		t.Fatalf("8e12 s is still inside chrono's range: %v", e.up.hits)
+		t.Fatalf("the -259406 cutoff is inside chrono's range and an empty list needs no until: %v", e.up.hits)
 	}
-	for _, v := range []string{"8300000000000", "9223372036854776"} {
+	for _, v := range []string{"8400000000000", "9223372036854776"} {
 		t.Setenv("AM_RELAY_FOLLOWUP_SEC", v)
 		hits := len(e.up.hits)
 		if w := e.do(http.MethodGet, "/api/relay-requests?from=plain", "", asPlain); w.Code != http.StatusTeapot || len(e.up.hits) != hits+1 {
@@ -281,5 +281,22 @@ func TestAFollowupWindowChronoCannotRepresentIsLeftToRust(t *testing.T) {
 	}
 	if w := e.do(http.MethodGet, "/api/relay-requests?active=1", "", asPlain); w.Code != http.StatusBadRequest {
 		t.Fatalf("active_requires_from comes first: %d", w.Code)
+	}
+}
+
+func TestANotifiedRowWhoseUntilChronoCannotRepresentIsLeftToRust(t *testing.T) {
+	e := resolveEnv(t)
+	t.Setenv("AM_RELAY_FOLLOWUP_SEC", "8250000000000")
+	e.exec(t, "INSERT INTO conversations (id, bot_id, created_at) VALUES ('cb', 'b', 't')")
+	e.exec(t, "INSERT INTO turns(id,conversation_id,origin,status,delivery,created_at) VALUES ('t1','cb','web','completed','ok','t'), ('t2','cb','web','completed','ok','t')")
+	e.request(t, "noturn", "plain", "b", "notified", "x", "notified_at='"+ago(10*time.Minute)+"'")
+	e.request(t, "answered", "plain", "b", "answered", "x", "to_turn_id='t1', notified_at='"+ago(10*time.Minute)+"'")
+	e.requests(t, "?from=plain", asPlain)
+	if len(e.up.hits) != 0 {
+		t.Fatalf("Rust computes no until for these rows: %v", e.up.hits)
+	}
+	e.request(t, "late", "plain", "b", "notified", "x", "to_turn_id='t2', notified_at='"+ago(10*time.Minute)+"'")
+	if w := e.do(http.MethodGet, "/api/relay-requests?from=plain", "", asPlain); w.Code != http.StatusTeapot || len(e.up.hits) != 1 {
+		t.Fatalf("%d %v", w.Code, e.up.hits)
 	}
 }

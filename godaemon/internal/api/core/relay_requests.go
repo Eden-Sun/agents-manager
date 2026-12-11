@@ -92,9 +92,8 @@ func listRelayRequests(w http.ResponseWriter, r *http.Request, rt *Runtime) {
 		return
 	}
 	cfg := relay.FollowCfgFromEnv()
-	now := time.Now()
-	cutoff, ok := relay.WindowCutoff(now, cfg)
-	if _, later := relay.ShiftSecs(now, cfg.WindowSec); !ok || !later {
+	cutoff, ok := relay.WindowCutoff(time.Now(), cfg)
+	if !ok {
 		deps.Proxy(w, r)
 		return
 	}
@@ -123,6 +122,15 @@ func listRelayRequests(w http.ResponseWriter, r *http.Request, rt *Runtime) {
 	if err != nil {
 		writeErr(w, upstreamErr(err))
 		return
+	}
+	for _, x := range rows {
+		if x.state != "notified" || x.toTurn == nil || x.notifiedAt == nil {
+			continue
+		}
+		if _, parsed, ok := relay.FollowUntil(*x.notifiedAt, cfg.WindowSec); parsed && !ok {
+			deps.Proxy(w, r)
+			return
+		}
 	}
 	out := make([]map[string]any, 0, len(rows))
 	for _, x := range rows {
