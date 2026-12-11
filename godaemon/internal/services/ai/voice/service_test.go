@@ -49,24 +49,13 @@ func openStore(t *testing.T) (SQLStore, *sql.DB) {
 	return SQLStore{DB: rw}, rw
 }
 
-func validator(b []byte) (AudioFormat, error) {
-	if string(b) == "too-long" {
-		return nil, AudioTooLong
-	}
-	f, _, err := Sniff(b)
-	if err != nil {
-		return nil, err
-	}
-	return f, nil
-}
-
 func newService(t *testing.T, port ports.APIHTTPPort) (*Service, *sql.DB) {
 	store, rw := openStore(t)
 	return &Service{
 		Runtime:  NewRuntime(),
 		Store:    store,
 		HTTP:     port,
-		Validate: validator,
+		Validate: ValidateFormat,
 		Endpoint: func(context.Context) (string, string, error) {
 			return "http://127.0.0.1:9/v1/audio/transcriptions", "sk-test-voice", nil
 		},
@@ -115,7 +104,7 @@ func TestRejectsInvalidAudioBeforeAdmission(t *testing.T) {
 		{nil, http.StatusBadRequest, "empty_audio"},
 		{[]byte("not-audio"), http.StatusUnsupportedMediaType, "unsupported_audio_format"},
 		{audio[:len(audio)-1], http.StatusBadRequest, "invalid_audio"},
-		{[]byte("too-long"), http.StatusUnprocessableEntity, "audio_too_long"},
+		{fixture(t, "too-long.ogg"), http.StatusUnprocessableEntity, "audio_too_long"},
 		{make([]byte, MaxAudioBytes+1), http.StatusRequestEntityTooLarge, "audio_too_large"},
 	} {
 		r := transcribe(s, testID, c.audio)

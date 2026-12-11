@@ -2,17 +2,36 @@ package voice
 
 import (
 	"bytes"
+	"compress/gzip"
+	"encoding/base64"
+	"io"
 	"math/bits"
+	"strings"
 	"testing"
 )
 
 func fixture(t *testing.T, name string) []byte {
 	t.Helper()
-	b, ok := fixtures[name]
+	if b, ok := fixtures[name]; ok {
+		return append([]byte(nil), b...)
+	}
+	packed, ok := packedFixtures[name]
 	if !ok {
 		t.Fatal(name)
 	}
-	return append([]byte(nil), b...)
+	z, err := gzip.NewReader(base64.NewDecoder(base64.StdEncoding, strings.NewReader(packed)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := io.ReadAll(z)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}
+
+func validate(b []byte) (Format, error) {
+	return ValidateAudio(b)
 }
 
 func sniff(b []byte) (Format, error) {
@@ -22,7 +41,7 @@ func sniff(b []byte) (Format, error) {
 
 func TestAudioAcceptsBrowserContainersWithoutADurationHeader(t *testing.T) {
 	for name, want := range map[string]Format{"short.webm": FormatWebm, "fragmented.mp4": FormatMp4, "short.ogg": FormatOgg} {
-		if f, err := sniff(fixture(t, name)); err != nil || f != want {
+		if f, err := validate(fixture(t, name)); err != nil || f != want {
 			t.Fatal(name, f, err)
 		}
 	}
@@ -41,26 +60,31 @@ func TestAudioHandlesStreamedWebmClustersAndRejectsATruncatedBlock(t *testing.T)
 		audio[i] = 0xff
 	}
 	audio[cluster] = 0xff >> (width - 1)
-	f, patched, err := Sniff(audio)
-	if err != nil || f != FormatWebm {
+	if f, err := validate(audio); err != nil || f != FormatWebm {
 		t.Fatal(f, err)
 	}
-	if bytes.Equal(patched, audio) {
+	_, patched, _ := Sniff(audio)
+	if bytes.Equal(patched, audio) || audio[cluster] != 0xff>>(width-1) {
 		t.Fatal("unknown-size cluster must be patched into a copy")
 	}
-	if audio[cluster] != 0xff>>(width-1) {
-		t.Fatal("input mutated")
-	}
-	if _, err := sniff(audio[:len(audio)-1]); err != AudioInvalid {
+	if _, err := validate(audio[:len(audio)-1]); err != AudioInvalid {
 		t.Fatal(err)
 	}
 }
 
-func TestAudioRejectsSizeAndEmpty(t *testing.T) {
-	if _, err := sniff(make([]byte, MaxAudioBytes+1)); err != AudioTooLarge {
+func TestAudioRejectsSizeDurationAndMultipleTracks(t *testing.T) {
+	for _, name := range []string{"too-long.webm", "too-long.mp4", "too-long.ogg"} {
+		if _, err := validate(fixture(t, name)); err != AudioTooLong {
+			t.Fatal(name, err)
+		}
+	}
+	if _, err := validate(fixture(t, "two-tracks.webm")); err != AudioUnsupported {
 		t.Fatal(err)
 	}
-	if _, err := sniff(nil); err != AudioEmpty {
+	if _, err := validate(make([]byte, MaxAudioBytes+1)); err != AudioTooLarge {
+		t.Fatal(err)
+	}
+	if _, err := validate(nil); err != AudioEmpty {
 		t.Fatal(err)
 	}
 	if _, err := sniff(append([]byte("OggS"), make([]byte, MaxAudioBytes-4)...)); err == AudioTooLarge {
@@ -69,20 +93,20 @@ func TestAudioRejectsSizeAndEmpty(t *testing.T) {
 }
 
 func TestAudioRejectsSpoofedAndCorruptContainers(t *testing.T) {
-	if _, err := sniff([]byte("audio/webm")); err != AudioUnsupported {
+	if _, err := validate([]byte("audio/webm")); err != AudioUnsupported {
 		t.Fatal(err)
 	}
 	mp4 := fixture(t, "fragmented.mp4")
-	if _, err := sniff(mp4[:len(mp4)-1]); err != AudioInvalid {
+	if _, err := validate(mp4[:len(mp4)-1]); err != AudioInvalid {
 		t.Fatal(err)
 	}
 	ogg := fixture(t, "short.ogg")
-	if _, err := sniff(ogg[:len(ogg)-1]); err != AudioInvalid {
+	if _, err := validate(ogg[:len(ogg)-1]); err != AudioInvalid {
 		t.Fatal(err)
 	}
 	corrupted := append([]byte(nil), ogg...)
 	corrupted[len(corrupted)-1] ^= 1
-	if _, err := sniff(corrupted); err != AudioInvalid {
+	if _, err := validate(corrupted); err != AudioInvalid {
 		t.Fatal(err)
 	}
 }

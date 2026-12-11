@@ -2515,3 +2515,18 @@ redactguard：含檔案內容或檔名的型別（`RFSFrame`、`PrivateFile`、`
 - 子 agent 原 pane 重啟（`RestartChildInPane`）在開始改動（記 grace）後改用 `context.WithoutCancel`：呼叫端取消不會中斷 Ctrl+C、等退出、`BackToRunning` 或新 run 的 `agent.start` 重試，照 Rust 一路收尾。
 - start 與 stop 共用 core 的同一顆 `intents.Holds`；主機 fence 一律來自 hostauth，換代後舊 fence 的 `RunIfCurrent`／`ExecIfCurrent` 不執行。
 - 對照表：`reports/go-p3-2518-test-mapping.tsv`。
+
+## P3 語音轉寫（P3-5i，#2469，`internal/services/ai/voice`）
+
+- `voice_transcription.rs` 的服務層（輸入檢查、單一上傳槽、結果快取與重播、上游請求與回應分類、`voice_transcriptions` 落地）在 `service.go`、`admissions.go`、`upstream.go`、`input.go`、`store_sql.go`；HTTP 走 `ports.APIHTTPPort`。路由 handler 尚未移植。
+- `voice_audio.rs` 的容器檢查在 `audio.go`（嗅探、Ogg 頁 CRC、MP4 box、WebM 串流 cluster 補長度）。時長檢查在 `demux*.go`，`ValidateAudio`／`ValidateFormat` 是服務預設的 `Validate`。
+- 時長改成純解封裝，不引入第三方庫：
+  - MP4：讀 `moov/trak` 的 `tkhd` 軌號、`mdhd` timescale、`stsd` 的 `mp4a`＋`esds`（OTI 0x40／0x66–0x68，AudioSpecificConfig 的 AOT 必須是 AAC-LC、取樣率、frameLengthFlag 決定 1024／960）。樣本來自 `stts`／`stsz`／`stsc`／`stco`／`co64` 與分段的 `trex`／`tfhd`／`tfdt`／`trun`。
+  - Ogg：Opus 從 lacing 組回封包，第一包必須是 `OpusHead`，略過 `OpusTags`。
+  - WebM：讀 `Info` 的 TimestampScale、`Tracks`、`Cluster` 的 SimpleBlock／BlockGroup（含 BlockDuration、DefaultDuration 與四種 lacing）。
+  - Ogg 與 WebM 都用 `OpusSamples` 逐包累計。
+- 單軌、codec、包數上限（Opus 24100、AAC 6100）、60 秒（樣本數與時間跨度兩者）與 Empty／Invalid／Unsupported／TooLong／DurationUnverified 的分類照 Rust 順序。
+- 已知差異：
+  - 不解碼 AAC，所以驗不出 AAC 負載本身損壞，只擋空樣本與超出檔案範圍的樣本。Rust 經 symphonia 解碼時會回 `invalid_audio`；Go 會放行，交由上游轉寫回錯。
+  - Segment 之後的多餘頂層元素直接略過。
+- 測試：`audio_test.go` 逐條轉譯 Rust 五條 voice_audio 測試，七個 fixture 內嵌在 `fixtures_test.go`（原始位元組）與 `fixtures_packed_test.go`（gzip＋base64）。這樣不放 testdata，避免觸發全樹檢查，也避開遠端同步過濾 `.mp4`。`demux_test.go` 自建 MP4（含分段）、WebM、Ogg 來驗各守門。
