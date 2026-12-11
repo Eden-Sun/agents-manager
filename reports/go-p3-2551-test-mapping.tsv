@@ -250,3 +250,5 @@ daemon/src/panes.rs	(record_scan：只有環境讀到的擁有者才算孤兒)	i
 daemon/src/runners/pane_identity.rs	(run_current 涵蓋 admission 與寫入)	internal/runners/paneidentity/paneidentity_test.go:TestAHostReplacedWhileTheWriteWaitsForAdmissionCannotOvertakeIt; internal/runners/paneidentity/paneidentity_test.go:TestAProbeThatFinishesAfterItsHostWasReplacedWritesNothing	Rust 無專屬測試
 daemon/src/panes.rs	(gc：監聽埠查不到就不關)	internal/runners/reconcile/panescan_test.go:TestAPaneWhoseListenPortsCannotBeLookedUpIsNotClosed	Rust 無專屬測試
 daemon/src/panes.rs	(gc：刪列失敗不清草稿、不計入已關)	internal/runners/reconcile/panescan_test.go:TestAClosedPaneWhoseRowCouldNotBeDeletedKeepsItsDraft	Rust 無專屬測試
+-	(HerdrProbeClients 沒接 socket 解析器)	internal/runners/quota/herdrprobe_test.go:TestProbeClientsWithoutASocketResolverRefuseBeforeTouchingHerdr	Go 新增
+-	(agy 探測失敗的 reason 傳到呼叫端)	internal/runners/quota/agyprobes_reason_test.go:TestAFailedIdentityProbeKeepsItsReasonForTheCaller	Go 新增
