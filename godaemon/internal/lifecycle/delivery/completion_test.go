@@ -5,16 +5,7 @@ import (
 	"testing"
 )
 
-const codexCompletionDraft = "這是隔離的測試，請只回覆測試字樣。\n第二行測試派工輸入框。\n第三行應完整保留 $AM_OUTBOX"
-
-const codexCompletionDraftScreen = `› 這是隔離的測試，請只回覆測試字樣。
-  第二行測試派工輸入框。
-  第三行應完整保留 $AM_OUTBOX
-
-  GPT-6.2-Sol default · /tmp/am-codex-popup
-`
-
-func TestCodexCompletionFootersAboveTheCurrentComposerAreDetected(t *testing.T) {
+func TestCodexCompletionOpenNeedsTheHighlightedCommandToStartWithTheTypedPrefix(t *testing.T) {
 	for _, popup := range []string{
 		"no matches\n\n  \x1b[2menter insert · esc close\x1b[0m\n\n",
 		"  Mentions\n  path\n  no matches\n\n  enter/tab insert · esc close · ↑/↓ select · ←/→ filter\n\n",
