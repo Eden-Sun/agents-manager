@@ -5,7 +5,7 @@ ROOT="$(pwd)"
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/am-check-go-part.XXXXXX")"
 trap '/bin/rm -rf "$tmp"' EXIT
 fail=0
-sysbin="$(dirname "$(command -v dirname)")"
+sysbin="$(dirname "$(command -v dirname)"):/bin"
 
 realgo="$(command -v go || true)"
 [ -n "$realgo" ] || realgo="$HOME/.local/go/bin/go"
