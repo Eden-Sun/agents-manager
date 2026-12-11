@@ -497,6 +497,9 @@ func TestEveryKeyAndCloseEntryReportsAnExpiredFenceAndSendsNothing(t *testing.T)
 		{"PaneClose", func(p *Port, ctx context.Context, fence ports.HostFence) error {
 			return p.PaneClose(ctx, fence, "s1", "w1:p1")
 		}},
+		{"WorkspaceClose", func(p *Port, ctx context.Context, fence ports.HostFence) error {
+			return p.WorkspaceClose(ctx, fence, "s1", "w1")
+		}},
 		{"TabClose", func(p *Port, ctx context.Context, fence ports.HostFence) error {
 			closed, err := p.TabClose(ctx, fence, "s1", "w1:t1")
 			if closed {
