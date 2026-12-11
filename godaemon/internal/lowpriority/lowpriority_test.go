@@ -225,3 +225,21 @@ func TestParseUntilReadsClockTimesAsTheNextLocalOccurrence(t *testing.T) {
 		}
 	}
 }
+
+func TestParseUntilFollowsDaylightSavingLikeChronoEarliest(t *testing.T) {
+	ny, err := time.LoadLocation("America/New_York")
+	if err != nil {
+		t.Skip(err)
+	}
+	springNow := time.Date(2026, 3, 8, 0, 30, 0, 0, ny)
+	if got, ok := parseUntilIn("2:30", springNow, ny); ok || got != nil {
+		t.Fatalf("a wall time skipped by the spring change has no deadline: %v", got)
+	}
+	if got, ok := parseUntilIn("3:30", springNow, ny); !ok || *got != "2026-03-08T07:30:00.000Z" {
+		t.Fatalf("after the gap = %v", got)
+	}
+	fallNow := time.Date(2026, 11, 1, 0, 0, 0, 0, ny)
+	if got, ok := parseUntilIn("1:30 AM", fallNow, ny); !ok || *got != "2026-11-01T05:30:00.000Z" {
+		t.Fatalf("a repeated wall time takes the earlier instant (EDT): %v", got)
+	}
+}

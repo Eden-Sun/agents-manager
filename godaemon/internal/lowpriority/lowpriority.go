@@ -196,6 +196,10 @@ func ObserveScreen(bot, screen string, now time.Time) (Reading, bool) {
 }
 
 func ParseUntil(text string, now time.Time) (*string, bool) {
+	return parseUntilIn(text, now, time.Local)
+}
+
+func parseUntilIn(text string, now time.Time, loc *time.Location) (*string, bool) {
 	t := asciiLower(strings.TrimSpace(text))
 	clock, meridiem, pm := t, false, false
 	if rest, ok := strings.CutSuffix(t, "pm"); ok {
@@ -226,12 +230,31 @@ func ParseUntil(text string, now time.Time) (*string, bool) {
 	if m > 59 {
 		return nil, false
 	}
-	local := now.In(time.Local)
-	at := time.Date(local.Year(), local.Month(), local.Day(), int(h), int(m), 0, 0, time.Local)
+	local := now.In(loc)
+	at, ok := earliestLocal(local.Year(), local.Month(), local.Day(), int(h), int(m), loc)
+	if !ok {
+		return nil, false
+	}
 	if !at.After(now) {
 		at = at.Add(24 * time.Hour)
 	}
 	return isoAt(at), true
+}
+
+func earliestLocal(y int, mo time.Month, d, h, m int, loc *time.Location) (time.Time, bool) {
+	wall := time.Date(y, mo, d, h, m, 0, 0, time.UTC)
+	var best time.Time
+	found := false
+	for _, probe := range []time.Duration{-24 * time.Hour, 24 * time.Hour} {
+		_, off := wall.Add(probe).In(loc).Zone()
+		c := wall.Add(-time.Duration(off) * time.Second)
+		cy, cmo, cd := c.In(loc).Date()
+		ch, cm, _ := c.In(loc).Clock()
+		if cy == y && cmo == mo && cd == d && ch == h && cm == m && (!found || c.Before(best)) {
+			best, found = c, true
+		}
+	}
+	return best, found
 }
 
 func LetsThrough(bot string, bucket *string, now string) bool {
