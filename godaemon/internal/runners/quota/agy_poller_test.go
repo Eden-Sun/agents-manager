@@ -221,6 +221,9 @@ func TestAnAgyProbeThatTimesOutKeepsLoggedInAndReportsWhyUntilItRecovers(t *test
 	if !has || e.Reason != "timeout" || !strings.Contains(e.Message, "m4p") || e.At == "" || f.emitted != 1 {
 		t.Fatal(e, f.emitted)
 	}
+	if f.h.calls["pane.send_text"] != 1 || f.h.calls["pane.send_keys"] != 1 {
+		t.Fatalf("agy printed its begin marker, so the command is running and is not typed again while waiting: %v", f.h.calls)
+	}
 	f.h.screen = agyScreen(agyUsageJSON, 0)
 	if ok, err := f.d.RefreshAgy(context.Background(), "m4p"); !ok || err != nil {
 		t.Fatal(ok, err)
