@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"log/slog"
+	"sync"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/herdrshim"
@@ -14,10 +15,12 @@ import (
 )
 
 type supervisorWiring struct {
-	w *supwire.Wiring
+	w        *supwire.Wiring
+	settings *supervisorSettings
 }
 
 func wireSupervisor(c *core) error {
+	settings := &supervisorSettings{dataDir: c.rt.RuntimeMeta.DataDir(), last: config.DefaultSupervisorCfg()}
 	w, err := supwire.Build(supwire.Config{
 		Sources:     supwire.Sources{Store: c.store, Mode: c.rt.Mode, Clock: c.rt.Clock},
 		Locks:       c.rt.BotLock,
@@ -34,13 +37,13 @@ func wireSupervisor(c *core) error {
 		},
 		DataDir:     c.shadowRoot,
 		EmbeddedCLI: herdrshim.AgmShim(),
-		Supervisor:  func() controller.Config { return supervisorControllerCfg(supervisorCfg(c)) },
-		Thresholds:  func() health.Thresholds { return supervisorThresholds(supervisorCfg(c)) },
+		Supervisor:  func() controller.Config { return supervisorControllerCfg(settings.get()) },
+		Thresholds:  func() health.Thresholds { return supervisorThresholds(settings.get()) },
 	})
 	if err != nil {
 		return err
 	}
-	c.sup = supervisorWiring{w: w}
+	c.sup = supervisorWiring{w: w, settings: settings}
 	w.AssignPorts(&c.rt)
 	for _, l := range w.Loops() {
 		c.loops = append(c.loops, loop{name: l.Name, restartable: l.Restartable, run: l.Run})
@@ -53,12 +56,27 @@ func wireSupervisor(c *core) error {
 	return nil
 }
 
-func supervisorCfg(c *core) config.SupervisorCfg {
-	cfg, err := config.Load(c.rt.RuntimeMeta.DataDir())
+type supervisorSettings struct {
+	dataDir string
+	mu      sync.Mutex
+	last    config.SupervisorCfg
+	failing string
+}
+
+func (s *supervisorSettings) get() config.SupervisorCfg {
+	cfg, err := config.Load(s.dataDir)
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	if err != nil {
-		return config.DefaultSupervisorCfg()
+		if err.Error() != s.failing {
+			s.failing = err.Error()
+			slog.Warn("supervisor settings kept the last readable [supervisor]", "error", err)
+		}
+		return s.last
 	}
-	return cfg.Supervisor
+	s.failing = ""
+	s.last = cfg.Supervisor
+	return s.last
 }
 
 func supervisorControllerCfg(s config.SupervisorCfg) controller.Config {

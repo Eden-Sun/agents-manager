@@ -209,6 +209,8 @@ func Build(cfg Config) (*Wiring, error) {
 
 func (w *Wiring) FailureInbox() intents.FailureInbox { return intents.SupervisorInbox{} }
 
+func (w *Wiring) ControllerConfig() controller.Config { return w.cfg.Supervisor() }
+
 func (w *Wiring) APIRuntime() supapi.Runtime {
 	return supapi.Runtime{
 		Store:       w.cfg.Store,

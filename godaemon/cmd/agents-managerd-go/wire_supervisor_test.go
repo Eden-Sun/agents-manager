@@ -3,18 +3,23 @@ package main
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 	"testing/fstest"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/intents"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/routes"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/supervisor/controller"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/supervisor/health"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/supervisor/supwire"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/supervisorinbox"
@@ -275,5 +280,100 @@ func TestSupervisorInboxIsReadFromTheShadowDBOnlyBehindTheRouteGroupAndTheShadow
 	shadow.ServeHTTP(rec, req)
 	if rec.Code != http.StatusServiceUnavailable || rec.Body.String() != shadowUnwiredBody || *hits != 0 {
 		t.Fatalf("the --shadow-db listener must stay isolated (W0 #2517), got %d %s hits=%d", rec.Code, rec.Body, *hits)
+	}
+}
+
+func writeSupervisorConfig(t *testing.T, c *core, body string) {
+	t.Helper()
+	if err := os.WriteFile(filepath.Join(c.rt.RuntimeMeta.DataDir(), "config.toml"), []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestSupervisorThresholdsFollowTheConfigSupervisorSection(t *testing.T) {
+	c := shadowCore(t, nil)
+	if got, want := c.sup.w.Health.Thresholds(), supwire.DefaultThresholds(); got != want {
+		t.Fatalf("without config thresholds = %+v, want defaults %+v", got, want)
+	}
+	writeSupervisorConfig(t, c, "[supervisor]\nhost_disconnected_secs = 11\nbot_stopped_secs = 22\nassignment_stalled_secs = 33\nnotify_max_attempts = 7\n")
+	got := c.sup.w.Health.Thresholds()
+	want := health.NewThresholds(11, 22, 33, 7, supwire.ApprovalStalledAfterSecs)
+	if got != want {
+		t.Fatalf("thresholds = %+v, want %+v", got, want)
+	}
+	if got, want := c.sup.w.ControllerConfig(), supervisorControllerCfg(config.SupervisorCfg{NotifyIntervalSecs: 600, NotifyAckDeadlineSecs: 1800, NotifyMaxAttempts: 7, AssignmentQueueWaitSecs: 1800}); got != want {
+		t.Fatalf("controller config = %+v, want %+v", got, want)
+	}
+	writeSupervisorConfig(t, c, "[supervisor]\nnotify_max_attempts = 0\n")
+	if got := c.sup.w.Health.Thresholds().NotifyMaxAttempts; got != 1 {
+		t.Fatalf("notify_max_attempts = 0 must clamp to 1 like the sending path, got %d", got)
+	}
+}
+
+func TestSupervisorControllerConfigMapsEveryControllerField(t *testing.T) {
+	got := supervisorControllerCfg(config.SupervisorCfg{NotifyIntervalSecs: 1, NotifyAckDeadlineSecs: 2, NotifyMaxAttempts: 3, AssignmentQueueWaitSecs: 4})
+	want := controller.Config{NotifyIntervalSecs: 1, NotifyAckDeadlineSecs: 2, NotifyMaxAttempts: 3, AssignmentQueueWaitSecs: 4}
+	if got != want {
+		t.Fatalf("controller config = %+v, want %+v", got, want)
+	}
+	if def := supervisorControllerCfg(config.DefaultSupervisorCfg()); def != supwire.DefaultSupervisorConfig() {
+		t.Fatalf("defaults drifted: config %+v vs supwire %+v", def, supwire.DefaultSupervisorConfig())
+	}
+}
+
+func TestSupervisorSettingsKeepTheLastReadableSectionWhenConfigBreaks(t *testing.T) {
+	c := shadowCore(t, nil)
+	s := c.sup.settings
+	if got := s.get(); got != config.DefaultSupervisorCfg() {
+		t.Fatalf("without config = %+v, want defaults", got)
+	}
+	writeSupervisorConfig(t, c, "[supervisor]\nnotify_interval_secs = 42\n")
+	if got := s.get().NotifyIntervalSecs; got != 42 {
+		t.Fatalf("notify_interval_secs = %d, want 42", got)
+	}
+	writeSupervisorConfig(t, c, "[supervisor\nnotify_interval_secs = 9\n")
+	if got := s.get().NotifyIntervalSecs; got != 42 {
+		t.Fatalf("a broken config must keep the last readable value, got %d", got)
+	}
+	if got := c.sup.w.Health.Thresholds(); got != supervisorThresholds(s.get()) {
+		t.Fatalf("health must read the same settings, got %+v", got)
+	}
+	writeSupervisorConfig(t, c, "[supervisor]\nnotify_interval_secs = 43\n")
+	if got := s.get().NotifyIntervalSecs; got != 43 {
+		t.Fatalf("after the fix notify_interval_secs = %d, want 43", got)
+	}
+}
+
+func TestSupervisorSettingsFallBackToDefaultsWhenConfigIsBrokenFromTheStart(t *testing.T) {
+	c := shadowCore(t, nil)
+	writeSupervisorConfig(t, c, "[supervisor\n")
+	if got := c.sup.settings.get(); got != config.DefaultSupervisorCfg() {
+		t.Fatalf("broken from the start = %+v, want defaults", got)
+	}
+	if got := c.sup.w.ControllerConfig(); got != supwire.DefaultSupervisorConfig() {
+		t.Fatalf("controller config = %+v, want defaults", got)
+	}
+}
+
+func TestSupervisorSettingsWarnOncePerDistinctConfigError(t *testing.T) {
+	c := shadowCore(t, nil)
+	var buf strings.Builder
+	prev := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&buf, nil)))
+	t.Cleanup(func() { slog.SetDefault(prev) })
+	count := func() int { return strings.Count(buf.String(), "kept the last readable") }
+	writeSupervisorConfig(t, c, "[supervisor\n")
+	for range 3 {
+		c.sup.settings.get()
+	}
+	if got := count(); got != 1 {
+		t.Fatalf("one broken config polled 3 times logged %d warnings, want 1", got)
+	}
+	writeSupervisorConfig(t, c, "[supervisor]\nnotify_interval_secs = 1\n")
+	c.sup.settings.get()
+	writeSupervisorConfig(t, c, "[supervisor\n")
+	c.sup.settings.get()
+	if got := count(); got != 2 {
+		t.Fatalf("breaking the config again after a fix logged %d warnings in total, want 2", got)
 	}
 }
