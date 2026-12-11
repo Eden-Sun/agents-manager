@@ -31,6 +31,7 @@ type world struct {
 	settles  []string
 	forkFrom map[ports.BotID]string
 	sw       *startWorld
+	rw       *restartWorld
 }
 
 func (w *world) log(s string) {
@@ -72,6 +73,9 @@ func (w *world) RevokeOrphanedQueuedTurns(_ context.Context, bot ports.BotID, wh
 	return nil
 }
 func (w *world) RevokeQueuedTurn(ctx context.Context, turn ports.TurnID, why string) (bool, error) {
+	if w.rw.revoke != nil {
+		return w.rw.revoke(turn)
+	}
 	var revoked *queue.Revoked
 	if err := w.store.Write(ctx, func(q db.CoreConn) (err error) {
 		revoked, err = queue.RevokeQueuedTurnTx(ctx, q, turn, why)
@@ -111,13 +115,14 @@ type env struct {
 func newEnv(t *testing.T, seed string) *env {
 	t.Helper()
 	store, _ := testdb.ShadowStore(t, baseSeed+seed)
-	w := &world{t: t, store: store, forkFrom: map[ports.BotID]string{}, sw: &startWorld{herdr: newFakeHerdr(), identities: map[string]*ports.IdentityInfo{}, loggedOut: map[string]bool{}, recheck: map[string]*bool{}}}
+	w := &world{t: t, store: store, forkFrom: map[ports.BotID]string{}, sw: &startWorld{herdr: newFakeHerdr(), identities: map[string]*ports.IdentityInfo{}, loggedOut: map[string]bool{}, recheck: map[string]*bool{}}, rw: newRestartWorld()}
 	tasks := appstate.NewBackground()
 	t.Cleanup(tasks.Stop)
 	svc, err := New(Deps{
 		Store: store, Locks: appstate.NewBotLocks(), Clock: portstest.NewFakeClock(0), Tasks: tasks,
 		Events: w, Status: w, Queue: w, Settle: w, Messages: w, Forks: w, Naming: w,
 		Hosts: w, Routes: w, Identities: w, Preflight: w, Launcher: w, Flags: w, Transcripts: w, Nudges: w, Effects: w, API: w,
+		Jobs: w, Intents: w, Holds: w, Stopper: w, Exits: w, Child: w, ChildSafety: w, Prompts: w, Sends: w,
 	})
 	if err != nil {
 		t.Fatal(err)

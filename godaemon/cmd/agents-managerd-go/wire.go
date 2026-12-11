@@ -116,6 +116,7 @@ type domain struct {
 }
 
 var domains = []domain{
+	{"eventbus", wireEventBus},
 	{"hosts", wireHosts},
 	{"lifecycle_run", wireLifecycleRun},
 	{"lifecycle_observe", wireLifecycleObserve},
@@ -132,7 +133,11 @@ var domains = []domain{
 	{"events", wireEvents},
 }
 
-var allowedNil = map[string]string{}
+var allowedNil = map[string]string{
+	"events.project": "bot_status 投影要等 pendingStatusInputs 清空、rt.HostRuntime（W6）接上才建得起來；齊了 wireEvents 一定會建，測試 TestBotStatusProjectionIsBuiltFromTheInstancesOtherDomainsHandIn 守這條",
+	"events.runtime": "StatusPath、CloseHandler、Worker、GlobalLoop 要等 bot_status 投影建好、pendingEventInputs 清空才建得起來；清空後 wireEvents 一定會建，測試 TestEventsRuntimeIsBuiltOnceEveryInputIsWired 守這條",
+	"run.quotaStore": "W6 #2525：quota.Store 要 hostauth 的 fence 與 tools 的身份；runnersPeersOf 未給齊前不建、reset-credit-expiry 不登錄",
+}
 
 var knownLoops = map[string]string{
 	"late-proof-sweep":        "W1E",
@@ -164,7 +169,8 @@ var knownLoops = map[string]string{
 	"build-counts-push":       "W2",
 	"webpush-incident":        "W2",
 	"webpush-main":            "W2",
-	"webpush-extra":           "W2",
+	"webpush-new-models":      "W2",
+	"webpush-reset-credits":   "W2",
 	"message-pretranslate":    "W2",
 	"supervisor-health":       "W3",
 	"supervisor-runtime":      "W3",
@@ -357,6 +363,7 @@ func (c *core) validate() error {
 	for _, w := range c.wirings() {
 		problems = append(problems, nilFields(reflect.ValueOf(w.value), w.name, true)...)
 	}
+	problems = append(problems, c.events.inputProblems()...)
 	problems = append(problems, c.validateSchedule()...)
 	if len(problems) == 0 {
 		return nil

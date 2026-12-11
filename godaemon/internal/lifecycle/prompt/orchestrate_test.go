@@ -141,6 +141,7 @@ func (f *orchFakes) Check(context.Context, db.Bot, db.Run, string) (string, time
 func (f *orchFakes) Hold(context.Context, db.Bot, db.Run, string) (time.Duration, bool) {
 	return f.graceWait, f.graceWait > 0
 }
+func (f *orchFakes) Wired() error { return nil }
 func (f *orchFakes) Clear(context.Context, Client, db.Run, db.Bot, string, bool) error {
 	f.note("draft.clear")
 	return nil
@@ -791,4 +792,38 @@ func TestTheResumeNudgeIsQueuedOnTheDaemonNoticeLane(t *testing.T) {
 	}
 	eq(t, scalarString(t, e.store, "SELECT status || '|' || queue_class || '|' || prompt_text FROM turns WHERE id=?", turn), "queued|"+string(ports.QueueClassDaemonNotice)+"|"+NudgeText)
 	eq(t, scalarString(t, e.store, "SELECT relay_from FROM messages WHERE turn_id=?", turn), "daemon")
+}
+
+func TestPromptExpectRunLockedRunsUnderTheCallersGuard(t *testing.T) {
+	t.Parallel()
+	e := newOrchEnv(t, "claude", "UPDATE runs SET state='exited', ended_at='2026-01-01T00:00:01.000Z' WHERE id='r';"+
+		"INSERT INTO runs (id, bot_id, state, agent_status, pane_id, herdr_session, started_at) VALUES ('rb','b','running','idle','pane','test','2026-01-01T00:00:02.000Z');")
+	locks := appstate.NewBotLocks()
+	guard, err := locks.LockBot(bg(), "b")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer guard.Unlock()
+	_, err = e.o.PromptExpectRunLocked(bg(), guard, "b", "any updates", "keep-warm:anchor-a", "r")
+	eq(t, conflictReason(t, err), "superseded_run")
+	eq(t, e.turns(t), int64(0))
+	e.noDelivery(t)
+	_, err = e.o.PromptExpectRunLocked(bg(), nil, "b", "any updates", "keep-warm:anchor-b", "rb")
+	eq(t, lcKind(err), ports.LcNotFound)
+	other, err := locks.LockBot(bg(), "other")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer other.Unlock()
+	released, err := appstate.NewBotLocks().LockBot(bg(), "b")
+	if err != nil {
+		t.Fatal(err)
+	}
+	released.Unlock()
+	for _, g := range []ports.BotLockGuard{other, released} {
+		_, err = e.o.PromptExpectRunLocked(bg(), g, "b", "any updates", "keep-warm:anchor-c", "rb")
+		eq(t, lcKind(err), ports.LcUpstream)
+	}
+	eq(t, e.turns(t), int64(0))
+	e.noDelivery(t)
 }

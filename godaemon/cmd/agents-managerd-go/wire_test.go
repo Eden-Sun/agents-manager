@@ -56,8 +56,8 @@ func TestCoreValidatesInShadowMode(t *testing.T) {
 	if err := c.validate(); err != nil {
 		t.Fatal(err)
 	}
-	if n := len(c.wirings()); n != len(domains) {
-		t.Fatalf("every domain needs its wiring struct checked: %d wirings, %d domains", n, len(domains))
+	if n := len(c.wirings()); n != len(domains)-1 {
+		t.Fatalf("every domain but the shared event bus needs its wiring struct checked: %d wirings, %d domains", n, len(domains))
 	}
 	if !c.rt.DBContext.IsShadow() || c.rt.Mode != ports.ModeReplay {
 		t.Fatalf("core must sit on the shadow pool in replay mode, got shadow=%v mode=%s", c.rt.DBContext.IsShadow(), c.rt.Mode)
@@ -125,6 +125,7 @@ func TestOnlyWirePortsBuildsSideEffectingPorts(t *testing.T) {
 		{"intents.NewHolds(", "wire.go", 1},
 		{"appstate.Daemon(", "wire.go", 1},
 		{"events.NewWorker(", "wire_events.go", 1},
+		{"botstatus.New(", "wire_events.go", 1},
 		{"hostauth.New(", "wire_hosts.go", 1},
 		{"config.OpenShadowStore(", "wire_hosts.go", 1},
 		{"herdr.New", "wire_ports.go", 1},

@@ -1409,12 +1409,19 @@ pub async fn spawn_listener<H: PortalEnv>(app: &Arc<H>, main_port: u16) {
         }
     };
     tracing::info!(%addr, "share portal listening");
-    let router = router(app.clone());
+    let router = with_golden(router(app.clone()), am_base::golden_record::trace_recorder().cloned());
     tokio::spawn(async move {
         if let Err(e) = axum::serve(listener, router).await {
             tracing::error!(error = %e, "share portal stopped");
         }
     });
+}
+
+fn with_golden(router: Router, rec: Option<Arc<am_base::golden_record::GoldenRecorder>>) -> Router {
+    match rec {
+        Some(rec) => router.layer(axum::middleware::from_fn_with_state(rec, am_base::golden_record::http_middleware)),
+        None => router,
+    }
 }
 
 pub fn check_listen(listen: &str, main_port: u16) -> Result<std::net::SocketAddr, String> {
@@ -1434,3 +1441,6 @@ mod ooxml;
 #[cfg(test)]
 #[path = "portal_upload_tests.rs"]
 mod upload_tests;
+#[cfg(test)]
+#[path = "portal_golden_tests.rs"]
+mod golden_tests;

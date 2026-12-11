@@ -53,3 +53,11 @@ svg_check.rs	spawn_check	TestSpawnCheckRunsInTheBackground
 svg_check.rs	read_outbox_file	TestOutboxReaderRoutesBySite／TestMapRemoteErrors
 outbox.rs	share_file_read_with_limit	TestShareFileReadWithLimitReadsOneTopLevelFile
 outbox.rs	open_share_outbox_entry（rel 必須一段、owner、符號／硬連結、withheld）	TestShareFileReadWithLimitRefuses
+portal.rs	file＋embed_photos（.svg 不論 inline 都內嵌、長度、原檔不改）	TestSvgPhotoRefsAreEmbeddedOnTheWayOut
+portal.rs	file（只有 .svg 走內嵌）	TestOnlySvgDownloadsAreComposed
+portal.rs	embed_photos／svg_response 失敗 → unavailable	TestAComposeFailureIsUnavailableAndClosesTheSource
+share_tests/mod.rs	compose_waits_for_the_global_slot（portal 層）	TestTheLocalEmbedderWaitsForTheGlobalSlot
+remote_io.rs	collect（收完檢查 fence.is_current_now）	TestARemoteEmbedderRefusesAStaleHost
+portal_remote_tests.rs	a_remote_svg_gets_its_inbox_photos_embedded	TestARemoteShareDownloadEmbedsItsInboxPhotos
+remote_io.rs	collect（embed_remote 之前釋放兩個 permit、關來源）	TestTheRemoteSourceAndHostSlotsAreReleasedBeforeEmbedding
+portal.rs	embed_photos（查不到 folder 回原 SVG，不等 compose 名額）	TestASvgWithoutAWorkspaceIsSentAsIsEvenWhenTheComposeSlotIsTaken

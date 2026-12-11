@@ -3,6 +3,7 @@ package schedules
 import (
 	"context"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
@@ -14,6 +15,7 @@ import (
 )
 
 type fakeHost struct {
+	mu          sync.Mutex
 	panicPane   bool
 	lock        *portstest.FakeBotLock
 	maint       *portstest.FakeMaintenancePort
@@ -37,10 +39,18 @@ func (h *fakeHost) BotLock() ports.BotLock             { return h.lock }
 func (h *fakeHost) Maintenance() ports.MaintenancePort { return h.maint }
 func (h *fakeHost) OutcomeModel() schedcore.Model      { return nil }
 func (h *fakeHost) Emit(_ context.Context, kind string, _ map[string]any) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
 	h.events = append(h.events, kind)
 }
-func (h *fakeHost) PushNotice(_ context.Context, t Transition) { h.notices = append(h.notices, t) }
+func (h *fakeHost) PushNotice(_ context.Context, t Transition) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.notices = append(h.notices, t)
+}
 func (h *fakeHost) PushBotUnavailable(_ context.Context, _ Schedule, occID, reason string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
 	h.unavailable = append(h.unavailable, occID+":"+reason)
 }
 func (h *fakeHost) PaneText(_ string, prompt string) (string, bool) {

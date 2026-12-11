@@ -1,0 +1,55 @@
+rust_file	rust_test	go
+crates/am-lifecycle/src/lifecycle/suggestion.rs	same_sentence_tests::a_wrapped_suggestion_is_the_same_sentence	prompt:TestAWrappedSuggestionIsTheSameSentence
+crates/am-lifecycle/src/lifecycle/suggestion.rs	same_sentence_tests::a_whitespace_only_edit_is_another_sentence	prompt:TestAWhitespaceOnlyEditIsAnotherSentence
+crates/am-lifecycle/src/lifecycle/suggestion_list_tests.rs	claude_290_suggestion_list_reads_like_the_same_screen_without_it	PARTIAL:prompt:TestClaude290SuggestionListReadsLikeTheSameScreenWithoutIt（其餘斷言全在；claude_live::parse 一條待 claude_live 移植）
+crates/am-lifecycle/src/lifecycle/suggestion_list_tests.rs	indented_reply_rows_above_the_box_are_not_a_suggestion_list	prompt:TestIndentedReplyRowsAboveTheBoxAreNotASuggestionList
+crates/am-base/src/prompt_suggestion/tests.rs	the_store_reports_changes_and_forgets	promptsuggestion:TestTheStoreReportsChangesAndForgets
+crates/am-base/src/prompt_suggestion/tests.rs	the_projection_only_carries_it_while_idle	promptsuggestion:TestTheProjectionOnlyCarriesItWhileIdle
+crates/am-base/src/prompt_suggestion/tests.rs	observing_a_styled_screen_publishes_the_suggestion_and_follows_it	PARTIAL:promptsuggestion:TestObservingAStyledScreenPublishesTheSuggestionAndFollowsIt（/api/state 與 bot_status 事件的 run JSON 由 lcaux.RunJSON 經 RunOverlayProvider 投影，待接線；這裡斷言投影值與 BotStatusChanged 次數）
+crates/am-base/src/prompt_suggestion/tests.rs	it_is_null_for_other_kinds_and_busy_runs	promptsuggestion:TestItIsNullForOtherKindsAndBusyRuns
+daemon/src/lifecycle_tests/suggestion.rs	accepting_presses_tab_then_enter_and_records_one_web_turn	prompt:TestAcceptingPressesTabThenEnterAndRecordsOneWebTurn
+daemon/src/lifecycle_tests/suggestion.rs	a_retry_with_the_same_request_id_does_not_press_again	prompt:TestARetryWithTheSameRequestIDDoesNotPressAgain
+daemon/src/lifecycle_tests/suggestion.rs	a_changed_suggestion_is_refused_without_any_key	prompt:TestAChangedSuggestionIsRefusedWithoutAnyKey
+daemon/src/lifecycle_tests/suggestion.rs	a_gone_suggestion_is_refused_without_any_key_and_shows_a_typed_draft	prompt:TestAGoneSuggestionIsRefusedWithoutAnyKeyAndShowsATypedDraft
+daemon/src/lifecycle_tests/suggestion.rs	the_gates_refuse_before_tab	prompt:TestTheSuggestionGatesRefuseBeforeTab
+daemon/src/lifecycle_tests/suggestion.rs	a_busy_run_cannot_accept_a_stale_suggestion	prompt:TestABusyRunCannotAcceptAStaleSuggestion
+daemon/src/lifecycle_tests/suggestion.rs	a_tab_the_cli_ignores_is_reported_and_never_followed_by_enter	prompt:TestATabTheCLIIgnoresIsReportedAndNeverFollowedByEnter
+daemon/src/lifecycle_tests/suggestion.rs	a_box_that_holds_something_else_after_tab_is_left_alone	prompt:TestABoxThatHoldsSomethingElseAfterTabIsLeftAlone
+daemon/src/lifecycle_tests/suggestion.rs	when_enter_is_refused_after_tab_the_accepted_text_is_cleared_again	prompt:TestWhenEnterIsRefusedAfterTabTheAcceptedTextIsClearedAgain
+daemon/src/lifecycle_tests/suggestion.rs	the_restore_never_clears_text_that_is_not_the_accepted_suggestion	prompt:TestTheRestoreNeverClearsTextThatIsNotTheAcceptedSuggestion
+daemon/src/lifecycle_tests/suggestion.rs	pre_enter_db_failure_clears_accepted_draft_and_leaves_no_turn	PARTIAL:prompt:TestPreEnterFailureClearsAcceptedDraftAndLeavesNoTurn（斷言全在；影子庫禁 CREATE TRIGGER，改在 draft_before_turn_tx 開維護窗口，走同一條 NoKeySent 撤回＋ctrl+c 還原路徑，而非 INSERT 失敗）
+daemon/src/lifecycle_tests/suggestion.rs	post_enter_delivery_failure_never_clears_composer_or_interrupts_turn	prompt:TestPostEnterDeliveryFailureNeverClearsComposerOrInterruptsTurn（斷言全在；以 Owed.Delivered 失敗代替 trigger）
+（Go 自寫）	runners/prompt_suggestion.rs on_idle（Rust 無單測）	promptsuggestion:TestOnIdleRereadsOnTheBurstScheduleUntilItSeesOne
+（Go 自寫）	prompt_suggestion::observe_sweep（Rust 無單測）	promptsuggestion:TestTheSweepReadsStyledOnlyWhenTheComposerHasText
+（Go 自寫）	prompt_suggestion::observe_with_ports 讀不到	promptsuggestion:TestAnUnreadablePaneChangesNothing
+（Go 自寫）	SQL 逐字守門	prompt:TestDraftAndSuggestionSQLMatchesRust
+（Go 自寫）	建構子	prompt:TestASuggestionAcceptorNeedsItsCollaborators
+（Go 自寫）	審查守門（#2536 變異存活補測）	prompt:TestAnUnreadableTurnCountCountsAsOwnedAndNeverPressesCtrlC
+（Go 自寫）	審查守門（#2536 變異存活補測）	prompt:TestAReadableZeroTurnCountIsNotOwned
+（Go 自寫）	審查守門（#2536 變異存活補測）	prompt:TestAWrapBetweenASCIIAndCJKAddsNoSpace
+（Go 自寫）	審查守門（#2536 變異存活補測）	prompt:TestASuggestionAcceptorNeedsEachCollaborator
+（Go 自寫）	審查守門（#2536 變異存活補測）	prompt:TestSquashAndSameSentenceEdges
+（Go 自寫）	審查守門（#2536 變異存活補測）	prompt:TestAcceptRefusesBeforeAnyKeyOnEveryEarlyGate
+（Go 自寫）	審查守門（#2536 變異存活補測）	prompt:TestAcceptRefusesWhenTheBotCannotBeRead
+（Go 自寫）	審查守門（#2536 變異存活補測）	prompt:TestAcceptNeedsTheBotLock
+（Go 自寫）	審查守門（#2536 變異存活補測）	prompt:TestTheWebIsToldWhenTheRememberedSuggestionChanges
+（Go 自寫）	審查守門（#2536 變異存活補測）	prompt:TestARefusedTabKeyStopsEverything
+（Go 自寫）	審查守門（#2536 變異存活補測）	prompt:TestAfterTabTheBoxIsReadTwiceAtMost
+（Go 自寫）	審查守門（#2536 變異存活補測）	prompt:TestAnUnreadableBoxAfterTabIsReportedWithTabSent
+（Go 自寫）	審查守門（#2536 變異存活補測）	prompt:TestASleepCutShortAfterTabStops
+（Go 自寫）	審查守門（#2536 變異存活補測）	prompt:TestAnInFlightOrRecordedTurnIsOwnedSoTheBoxIsNotCleared
+（Go 自寫）	審查守門（#2536 變異存活補測）	prompt:TestEachReadAfterTabWaitsSevenHundredMilliseconds
+（Go 自寫）	審查守門（#2536 變異存活補測）	prompt:TestAnErrorAfterEnterNeverClearsTheBoxEvenWithoutATurn
+（Go 自寫）	審查守門（#2536 變異存活補測）	prompt:TestASuggestionThatDiffersOnlyInSpacingIsTabbedButNeverEntered
+（Go 自寫）	審查守門（#2536 變異存活補測）	prompt:TestAGoneSuggestionOverABoxThatIsNotAComposerCarriesNoDraft
+（Go 自寫）	審查守門（#2536 變異存活補測）	prompt:TestAcceptSettlesWhatIsOwedFirstAndCarriesOnWhenThatFails
+（Go 自寫）	審查守門（#2536 變異存活補測）	prompt:TestAcceptStopsBeforeAnyKeyWhenTheRetryLookupOrTheConversationCannotBeRead
+（Go 自寫）	審查守門（#2536 變異存活補測）	prompt:TestCleanupAnnotatesEveryErrorShape
+（Go 自寫）	審查守門（#2536 變異存活補測）	promptsuggestion:TestTheLastBurstWaitsUntilFourteenSeconds
+（Go 自寫）	審查守門（#2536 變異存活補測）	promptsuggestion:TestOnIdleStopsWhenTheRunIsGone
+（Go 自寫）	審查守門（#2536 變異存活補測）	promptsuggestion:TestLeavingIdleForgetsAndTellsTheWebOnlyIfSomethingWasForgotten
+（Go 自寫）	審查守門（#2536 變異存活補測）	promptsuggestion:TestNoPaneOrNoScreenIsNotASuggestion
+（Go 自寫）	審查守門（#2536 變異存活補測）	promptsuggestion:TestAnUnreadableStyledSweepChangesNothing
+（Go 自寫）	審查守門（#2536 變異存活補測）	promptsuggestion:TestOnIdleStopsWhenTheWaitIsCutOrTheRunStopsRunning
+（Go 自寫）	審查守門（#2536 變異存活補測）	promptsuggestion:TestTheObserverForgetsARunOnRequest
+（Go 自寫）	審查守門（#2536 變異存活補測）	promptsuggestion:TestABlankPaneIsNeverReadAndAStoppedRunIsForgottenByTheSweep

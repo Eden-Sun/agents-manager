@@ -9,6 +9,7 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/schemaguard"
@@ -58,17 +59,32 @@ var ErrWriteTxBudget = errors.New("寫入交易超過時間上限")
 
 var ErrWriteTxBegin = errors.New("寫入交易開不起來")
 
+var ErrWriteTxRollback = errors.New("寫入交易回滾失敗")
+
 type writeTxBudgetKey struct{}
 
 func WithWriteTxBudget(ctx context.Context, d time.Duration) context.Context {
 	return context.WithValue(ctx, writeTxBudgetKey{}, d)
 }
 
-func writeTxBudgetOf(ctx context.Context) time.Duration {
+func writeTxBudgetOf(ctx context.Context, lane *writeLane) time.Duration {
 	if d, ok := ctx.Value(writeTxBudgetKey{}).(time.Duration); ok {
 		return d
 	}
-	return writeTxBudget
+	return time.Duration(lane.budget.Load())
+}
+
+func SetWriteTxBudget(db *sql.DB, d time.Duration) {
+	laneFor(db).budget.Store(int64(d))
+}
+
+type rollbackHookKey struct{}
+
+func rollbackOf(ctx context.Context, tx *sql.Tx) error {
+	if hook, ok := ctx.Value(rollbackHookKey{}).(func(*sql.Tx) error); ok {
+		return hook(tx)
+	}
+	return tx.Rollback()
 }
 
 var rwDriver = &sqlite.Driver{}
@@ -138,7 +154,7 @@ func OpenRW(dataDir string) (*sql.DB, error) {
 		return nil, fmt.Errorf("開啟寫入資料庫：%w", err)
 	}
 	db.SetMaxOpenConns(maxWriteConns)
-	ctx, cancel := context.WithTimeout(context.Background(), openTimeout)
+	ctx, cancel := openContext()
 	defer cancel()
 	if err := db.PingContext(ctx); err != nil {
 		db.Close()
@@ -154,12 +170,18 @@ func OpenRW(dataDir string) (*sql.DB, error) {
 type writeLane struct {
 	sem    chan struct{}
 	nextAt time.Time
+	budget atomic.Int64
 }
 
 var lanes sync.Map
 
 func laneFor(db *sql.DB) *writeLane {
-	v, _ := lanes.LoadOrStore(db, &writeLane{sem: make(chan struct{}, 1)})
+	if v, ok := lanes.Load(db); ok {
+		return v.(*writeLane)
+	}
+	fresh := &writeLane{sem: make(chan struct{}, 1)}
+	fresh.budget.Store(int64(writeTxBudget))
+	v, _ := lanes.LoadOrStore(db, fresh)
 	return v.(*writeLane)
 }
 
@@ -194,7 +216,7 @@ func commitWrite(ctx context.Context, db *sql.DB, fn func(*sql.Tx) error) error 
 	}
 	defer func() { lane.nextAt = time.Now().Add(writeYield) }()
 
-	txctx, cancel := context.WithTimeout(ctx, writeTxBudgetOf(ctx))
+	txctx, cancel := txContext(ctx, writeTxBudgetOf(ctx, lane))
 	defer cancel()
 	tx, err := db.BeginTx(txctx, nil)
 	if err != nil {
@@ -202,6 +224,9 @@ func commitWrite(ctx context.Context, db *sql.DB, fn func(*sql.Tx) error) error 
 	}
 	defer func() { _ = tx.Rollback() }()
 	if err := fn(tx); err != nil {
+		if rerr := rollbackOf(ctx, tx); rerr != nil && !errors.Is(rerr, sql.ErrTxDone) {
+			return fmt.Errorf("%w: %w（交易內錯誤：%v）", ErrWriteTxRollback, rerr, err)
+		}
 		return budgetErr(ctx, txctx, err)
 	}
 	if err := tx.Commit(); err != nil {
@@ -210,11 +235,39 @@ func commitWrite(ctx context.Context, db *sql.DB, fn func(*sql.Tx) error) error 
 	return nil
 }
 
-func budgetErr(ctx, txctx context.Context, err error) error {
-	if ctx.Err() == nil && errors.Is(txctx.Err(), context.DeadlineExceeded) {
-		return fmt.Errorf("%w: %w", ErrWriteTxBudget, err)
+var errBudgetFired = errors.New("write tx budget fired")
+
+func txContext(ctx context.Context, budget time.Duration) (context.Context, context.CancelFunc) {
+	if budget > 0 {
+		return context.WithTimeoutCause(ctx, budget, errBudgetFired)
 	}
-	return err
+	return context.WithCancel(ctx)
+}
+
+type budgetError struct {
+	inner  error
+	driver *sqlite.Error
+}
+
+func (e *budgetError) Error() string {
+	return fmt.Sprintf("%v: %v（交易內錯誤：%v）", ErrWriteTxBudget, context.DeadlineExceeded, e.inner)
+}
+
+func (e *budgetError) Unwrap() []error {
+	out := []error{ErrWriteTxBudget, context.DeadlineExceeded}
+	if e.driver != nil {
+		out = append(out, e.driver)
+	}
+	return out
+}
+
+func budgetErr(_, txctx context.Context, err error) error {
+	if !errors.Is(context.Cause(txctx), errBudgetFired) {
+		return err
+	}
+	be := &budgetError{inner: err}
+	errors.As(err, &be.driver)
+	return be
 }
 
 func SQLiteExtendedCode(err error) int {

@@ -9,7 +9,6 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/apierr"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumjson"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
@@ -202,7 +201,7 @@ func promptBot(w http.ResponseWriter, r *http.Request, rt *Runtime) {
 		writeErr(w, err)
 		return
 	}
-	apierr.JSON(w, http.StatusOK, out)
+	writeJSON(w, http.StatusOK, out)
 }
 
 func promptAsUser(ctx context.Context, rt *Runtime, id string, b promptIn, attachments []string) (ports.PromptOut, error) {

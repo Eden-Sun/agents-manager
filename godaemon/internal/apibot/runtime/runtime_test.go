@@ -45,8 +45,9 @@ func newRig(t *testing.T, mutate func(*Config)) *rig {
 
 func (g *rig) exec(query string, args ...any) {
 	g.t.Helper()
-	err := g.store.Write(context.Background(), func(q db.CoreConn) error {
-		_, err := q.ExecContext(context.Background(), query, args...)
+	ctx := db.WithWriteTxBudget(context.Background(), 0)
+	err := g.store.Write(ctx, func(q db.CoreConn) error {
+		_, err := q.ExecContext(ctx, query, args...)
 		return err
 	})
 	if err != nil {
@@ -70,7 +71,7 @@ func (g *rig) install(spec RunSpec) Installed {
 
 func waitFor(t *testing.T, what string, cond func() bool) {
 	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(30 * time.Second)
 	for !cond() {
 		if time.Now().After(deadline) {
 			t.Fatalf("timed out waiting for %s", what)

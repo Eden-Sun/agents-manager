@@ -306,19 +306,45 @@ func (h *ReplayHerdr) PaneSize(ctx context.Context, _ ports.HostFence, _ ports.S
 }
 
 func (h *ReplayHerdr) PaneProcessInfo(ctx context.Context, _ ports.HostFence, _ ports.SessionID, _ string) ([]ports.HerdrProcessInfo, error) {
-	entry, err := h.popRead(ctx, "pane.process_info")
+	shell, err := h.paneProcessInfo(ctx)
 	if err != nil {
 		return nil, err
 	}
-	return unmarshalResult[[]ports.HerdrProcessInfo](entry, "processes")
+	if shell.ForegroundProcesses == nil {
+		return []ports.HerdrProcessInfo{}, nil
+	}
+	return shell.ForegroundProcesses, nil
 }
 
 func (h *ReplayHerdr) PaneShell(ctx context.Context, _ ports.HostFence, _ ports.SessionID, _ string) (ports.HerdrPaneShell, error) {
-	entry, err := h.popRead(ctx, "pane.shell")
+	return h.paneProcessInfo(ctx)
+}
+
+func (h *ReplayHerdr) paneProcessInfo(ctx context.Context) (ports.HerdrPaneShell, error) {
+	entry, err := h.popRead(ctx, "pane.process_info")
 	if err != nil {
 		return ports.HerdrPaneShell{}, err
 	}
-	return unmarshalResult[ports.HerdrPaneShell](entry, "")
+	return decodeProcessInfo(entry)
+}
+
+func decodeProcessInfo(entry HerdrRPCEntry) (ports.HerdrPaneShell, error) {
+	var out ports.HerdrPaneShell
+	if len(entry.Result) == 0 || string(entry.Result) == "null" {
+		return out, nil
+	}
+	info := entry.Result
+	var wrapper map[string]json.RawMessage
+	if err := json.Unmarshal(info, &wrapper); err != nil {
+		return out, ports.NewPortError(ports.PortInvalidInput, fmt.Sprintf("decode herdr result for %q", entry.Method))
+	}
+	if inner, ok := wrapper["process_info"]; ok {
+		info = inner
+	}
+	if err := json.Unmarshal(info, &out); err != nil {
+		return ports.HerdrPaneShell{}, ports.NewPortError(ports.PortInvalidInput, fmt.Sprintf("decode herdr result for %q", entry.Method))
+	}
+	return out, nil
 }
 
 func (h *ReplayHerdr) PaneWaitForOutput(ctx context.Context, _ ports.HostFence, _ ports.SessionID, _ string, _ ports.PaneReadSource, _ uint32, _ string, _ time.Duration) (bool, error) {
@@ -489,6 +515,21 @@ func (h *ReplayHerdr) WorkspaceCreate(ctx context.Context, fence ports.HostFence
 	ws := ports.HerdrWorkspaceInfo{ID: out.WorkspaceID, Label: out.Label}
 	pane := ports.HerdrPaneInfo{ID: out.PaneID, WorkspaceID: out.WorkspaceID, TabID: out.TabID, Label: out.Label, Cwd: cwd}
 	return ws, pane, nil
+}
+
+func (h *ReplayHerdr) WorkspaceClose(ctx context.Context, fence ports.HostFence, session ports.SessionID, workspaceID string) error {
+	_, _, err := h.recordWrite(ctx, fence, session, "workspace.close", map[string]any{"workspace_id": workspaceID})
+	return err
+}
+
+func (h *ReplayHerdr) EnsureProbeSession(ctx context.Context, fence ports.HostFence) (ports.SessionID, error) {
+	if fence.HostID != ports.ProbeSessionHost {
+		return "", ports.NewPortError(ports.PortInvalidInput, "the probe session only exists on the local host")
+	}
+	if _, _, err := h.recordWrite(ctx, fence, ports.ProbeSession, "probe_session.ensure", map[string]any{"session": ports.ProbeSession}); err != nil {
+		return "", err
+	}
+	return ports.ProbeSession, nil
 }
 
 func (h *ReplayHerdr) TabList(ctx context.Context, _ ports.HostFence, _ ports.SessionID, _ string) ([]ports.HerdrTabInfo, error) {

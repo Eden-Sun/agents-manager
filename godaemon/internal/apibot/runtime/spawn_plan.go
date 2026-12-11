@@ -3,6 +3,7 @@ package runtime
 import (
 	"context"
 	"encoding/base64"
+	"io"
 	"strconv"
 	"strings"
 	"time"
@@ -155,6 +156,12 @@ func (t timedTools) Execute(ctx context.Context, call core.ToolCall) (string, bo
 		})
 	}()
 	return out, ok
+}
+
+func CloseTools(t runner.Tools) {
+	if c, ok := t.(io.Closer); ok && c != nil {
+		_ = c.Close()
+	}
 }
 
 func (t timedTools) String() string { return "timedTools(<private>)" }

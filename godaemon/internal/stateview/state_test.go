@@ -1,0 +1,190 @@
+package stateview
+
+import (
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/reconcile"
+	"sort"
+	"strings"
+	"testing"
+
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/quota"
+)
+
+func sp(s string) *string { return &s }
+
+func TestPreExpertRunsInPlainProjectsAreNotRolePending(t *testing.T) {
+	if RolePolicyDrifted(nil, "p", "local", "parent_child", nil) {
+		t.Fatal("plain project, no role, no recorded policy")
+	}
+	if !RolePolicyDrifted(nil, "p", "local", "expert", nil) {
+		t.Fatal("expert project without a recorded policy")
+	}
+	if !RolePolicyDrifted(nil, "p", "local", "parent_child", sp("executor")) {
+		t.Fatal("a role without a recorded policy")
+	}
+	if RolePolicyDrifted(sp("p:local:expert:executor"), "p", "local", "expert", sp("executor")) {
+		t.Fatal("matching recorded policy")
+	}
+	if !RolePolicyDrifted(sp("p:local:parent_child:"), "p", "local", "expert", nil) {
+		t.Fatal("recorded policy from another mode")
+	}
+}
+
+func TestActiveRemoteRunWithoutDaemonURLIsPendingUntilRestarted(t *testing.T) {
+	e := newEnv(t)
+	bot := e.bot("p", "remote-pending")
+	e.exec("UPDATE projects SET host='remote' WHERE id='p'")
+	run := e.run(bot)
+	b := botsOf(e.state())[0]
+	if b["daemon_url_pending"] != true || b["role_pending"] != true || b["policy_pending"] != false {
+		t.Fatalf("pending flags = %v %v %v", b["daemon_url_pending"], b["role_pending"], b["policy_pending"])
+	}
+	e.exec("UPDATE runs SET daemon_url_injected=1 WHERE id=?", run)
+	if b := botsOf(e.state())[0]; b["daemon_url_pending"] != false {
+		t.Fatalf("daemon_url_pending after injection = %v", b["daemon_url_pending"])
+	}
+}
+
+func TestEachBotsRunLampAndQueuedTurnAreStillItsOwn(t *testing.T) {
+	e := newEnv(t)
+	running := e.bot("p", "running")
+	run := e.run(running)
+	queued := e.bot("p", "queued")
+	e.bot("p", "idle")
+	e.exec("INSERT INTO conversations (id, bot_id, created_at) VALUES ('conv-q',?,'2026-09-15T00:00:00.000Z')", queued)
+	e.exec("INSERT INTO turns (id, conversation_id, origin, status, delivery, prompt_text, created_at) VALUES ('turn-q','conv-q','web','queued','pending','等著','2026-09-15T00:00:01.000Z')")
+	by := func(st map[string]any, name string) map[string]any {
+		for _, b := range botsOf(st) {
+			if b["name"] == name {
+				return b
+			}
+		}
+		t.Fatalf("no bot %s", name)
+		return nil
+	}
+	st := e.state()
+	if r, _ := by(st, "running")["run"].(map[string]any); r == nil || r["id"] != run {
+		t.Fatalf("running.run = %v", by(st, "running")["run"])
+	}
+	if by(st, "running")["lamp"] != "idle" || by(st, "running")["queued_turn"] != nil {
+		t.Fatalf("running = %v %v", by(st, "running")["lamp"], by(st, "running")["queued_turn"])
+	}
+	qt, _ := by(st, "queued")["queued_turn"].(map[string]any)
+	if qt == nil || qt["id"] != "turn-q" {
+		t.Fatalf("queued.queued_turn = %v", by(st, "queued")["queued_turn"])
+	}
+	if by(st, "queued")["run"] != nil || by(st, "queued")["lamp"] != "offline" {
+		t.Fatalf("queued = %v %v", by(st, "queued")["run"], by(st, "queued")["lamp"])
+	}
+	if by(st, "idle")["run"] != nil || by(st, "idle")["queued_turn"] != nil {
+		t.Fatal("idle has neither run nor queued turn")
+	}
+	e.src.connected = false
+	st = e.state()
+	if by(st, "running")["lamp"] != "disconnected" || by(st, "idle")["lamp"] != "disconnected" {
+		t.Fatalf("lamps while herdr is down = %v %v", by(st, "running")["lamp"], by(st, "idle")["lamp"])
+	}
+}
+
+func TestTheQueuedTurnJSONHidesThePromptAndInternalLaneFields(t *testing.T) {
+	e := newEnv(t)
+	queued := e.bot("p", "queued")
+	e.exec("INSERT INTO conversations (id, bot_id, created_at) VALUES ('conv-q',?,'2026-09-15T00:00:00.000Z')", queued)
+	e.exec("INSERT INTO turns (id, conversation_id, origin, status, delivery, prompt_text, created_at, queue_class) VALUES ('turn-r','conv-q','web','queued','pending','後到','2026-09-15T00:00:02.000Z','relay')")
+	e.exec("INSERT INTO turns (id, conversation_id, origin, status, delivery, prompt_text, created_at, queue_class) VALUES ('turn-u','conv-q','web','queued','pending','先送','2026-09-15T00:00:03.000Z','user')")
+	got := jsonText(t, botByID(t, e.state(), queued)["queued_turn"])
+	want := `{"auto_resend":1,"awaits_idle":0,"awaits_start":0,"client_request_id":null,"completed_at":null,"conversation_id":"conv-q","created_at":"2026-09-15T00:00:03.000Z","delivery":"pending","delivery_verified":1,"id":"turn-u","native_session_id":null,"native_turn_id":null,"origin":"web","run_id":null,"start_error":null,"status":"queued"}`
+	if got != want {
+		t.Fatalf("queued_turn =\n%s\nwant\n%s", got, want)
+	}
+}
+
+func TestConfigIsReadOncePerStateWhateverTheHostCount(t *testing.T) {
+	e := newEnv(t)
+	for i := 0; i < 5; i++ {
+		e.run(e.bot("p", "cfg"+string(rune('0'+i))))
+	}
+	e.src.configCalls.Store(0)
+	e.state()
+	if n := e.src.configCalls.Load(); n != 1 {
+		t.Fatalf("config reads per state = %d, want 1", n)
+	}
+}
+
+func TestStateProjectsAShortNameForLegacyChildrenWithoutRewritingTheDatabase(t *testing.T) {
+	e := newEnv(t)
+	e.exec("UPDATE projects SET label='智選hub' WHERE id='p'")
+	parent := e.bot("p", "parent")
+	child := e.bot("p", "legacy")
+	e.exec("UPDATE bots SET name='hub-dgs9j9-sheet', managed_by='child', parent_bot_id=?, inject_hooks=0 WHERE id=?", parent, child)
+	if got := botByID(t, e.state(), child)["name"]; got != "sheet" {
+		t.Fatalf("projected name = %v", got)
+	}
+	var stored string
+	if err := e.store.Read(func(q db.CoreConn) error {
+		r, err := q.QueryContext(e.ctx, "SELECT name FROM bots WHERE id=?", child)
+		if err != nil {
+			return err
+		}
+		defer r.Close()
+		r.Next()
+		return r.Scan(&stored)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if stored != "hub-dgs9j9-sheet" {
+		t.Fatalf("stored name = %s", stored)
+	}
+}
+
+func TestAChildBotIsAlwaysNullEvenWhenItsKeyIsHit(t *testing.T) {
+	e := newEnv(t)
+	parent := e.bot("p", "parent")
+	child := e.bot("p", "child")
+	e.exec("UPDATE bots SET parent_bot_id=?, managed_by='child' WHERE id=?", parent, child)
+	until := "2099-01-01T00:00:00.000Z"
+	hit := quota.LimitHit{Message: "usage limit", Until: &until}
+	e.src.limitHits = map[string]quota.LimitHit{parent: hit, child: hit}
+	st := e.state()
+	if botByID(t, st, child)["limit_hit"] != nil {
+		t.Fatal("a child bot never carries limit_hit")
+	}
+	got := jsonText(t, botByID(t, st, parent)["limit_hit"])
+	if got != `{"bucket":null,"message":"usage limit","until":"2099-01-01T00:00:00.000Z"}` {
+		t.Fatalf("top-level limit_hit = %s", got)
+	}
+}
+
+func TestTheStateDocumentHasRustsFieldSet(t *testing.T) {
+	e := newEnv(t)
+	bot := e.bot("p", "shape")
+	st := e.state()
+	top := []string{"cli_updates", "codex_reset", "connected", "daemon_seq", "default_connected", "deploy_wait", "herdr_session", "herdr_updates", "hosts", "identities", "platform", "projects", "restart_batch", "update_chains"}
+	if got := strings.Join(keys(st), ","); got != strings.Join(top, ",") {
+		t.Fatalf("top keys = %s", got)
+	}
+	project := st["projects"].([]any)[0].(map[string]any)
+	if got := strings.Join(keys(project), ","); got != "bots,deputy,github,handed_off_to,host,id,label,mode,path,role_policy,specialist_dispatch,workspace_id" {
+		t.Fatalf("project keys = %s", got)
+	}
+	want := "agent_name,args,asleep,auto_approve,auto_low_priority,autostart,cluster,create_request_id,cwd,daemon_url_pending,effort,env,fast,herdr_session,id,identity,inject_hooks,kind,lamp,limit_hit,live_apply_deferred,low_priority,managed_by,manager_use,model,name,needs_restart,parent_bot_id,persona,policy_pending,preview,primary,primary_position,project_id,queued_turn,read_mark,role,role_pending,run,runtime_override,runtime_role_policy,scheduled,share_enabled,share_profile,track,unread"
+	if got := strings.Join(keys(botByID(t, st, bot)), ","); got != want {
+		t.Fatalf("bot keys =\n%s\nwant\n%s", got, want)
+	}
+	if project["specialist_dispatch"] != true || jsonText(t, project["role_policy"]) != "{}" {
+		t.Fatalf("project defaults = %v %v", project["specialist_dispatch"], project["role_policy"])
+	}
+	b := botByID(t, st, bot)
+	if jsonText(t, b["args"]) != "[]" || jsonText(t, b["env"]) != "{}" || b["agent_name"] != reconcile.AgentName("p", bot) {
+		t.Fatalf("bot defaults = %v %v %v", b["args"], b["env"], b["agent_name"])
+	}
+}
+
+func keys(m map[string]any) []string {
+	out := make([]string, 0, len(m))
+	for k := range m {
+		out = append(out, k)
+	}
+	sort.Strings(out)
+	return out
+}

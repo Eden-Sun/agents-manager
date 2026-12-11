@@ -3,7 +3,6 @@ package core
 import (
 	"net/http"
 
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/apierr"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 )
@@ -20,7 +19,7 @@ func withdrawTurn(w http.ResponseWriter, r *http.Request, rt *Runtime) {
 			writeErr(w, err)
 			return
 		}
-		apierr.JSON(w, http.StatusOK, map[string]any{"withdrawn": true})
+		writeJSON(w, http.StatusOK, map[string]any{"withdrawn": true})
 		return
 	}
 	restored, err := rt.Withdraw.WithdrawTurn(r.Context(), turn)
@@ -32,7 +31,7 @@ func withdrawTurn(w http.ResponseWriter, r *http.Request, rt *Runtime) {
 	if attachments == nil {
 		attachments = []string{}
 	}
-	apierr.JSON(w, http.StatusOK, map[string]any{"text": restored.Text, "attachments": attachments})
+	writeJSON(w, http.StatusOK, map[string]any{"text": restored.Text, "attachments": attachments})
 }
 
 func abandonTurn(w http.ResponseWriter, r *http.Request, rt *Runtime) {
@@ -40,5 +39,5 @@ func abandonTurn(w http.ResponseWriter, r *http.Request, rt *Runtime) {
 		writeErr(w, err)
 		return
 	}
-	apierr.JSON(w, http.StatusOK, map[string]any{})
+	writeJSON(w, http.StatusOK, map[string]any{})
 }

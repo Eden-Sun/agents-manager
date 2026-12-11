@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/apibot/openai"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/apibot/runner"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/apibot/runtime"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/apibot/tools"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
@@ -28,6 +29,10 @@ const (
 )
 
 var ErrNotReady = errors.New("api bot preflight is missing a dependency")
+
+var snapshotKey = func(ctx context.Context, source runner.KeySource) (*runner.Secret, error) {
+	return source.Snapshot(ctx)
+}
 
 type Hosts interface {
 	Lookup(ctx context.Context, host string) (known, connected bool)
@@ -137,7 +142,7 @@ func (p *Preflight) KeyReady(ctx context.Context, bot db.Bot, project db.Project
 		KeyFile: func(context.Context) string { return keyFile },
 		Read:    p.d.ReadKey,
 	}
-	secret, err := source.Snapshot(ctx)
+	secret, err := snapshotKey(ctx, source)
 	if err != nil {
 		return reasonKeyUnavailable
 	}

@@ -1,0 +1,35 @@
+rust_file	rust_test	status	go_test	note
+am-base/pending_question.rs	an_unanswered_question_is_read_from_the_transcript	done	pendingquestion.TestAnUnansweredQuestionIsReadFromTheTranscript	題目與第二個選項 label 兩個斷言
+am-base/pending_question.rs	an_answered_question_is_not_pending	done	pendingquestion.TestAnAnsweredQuestionIsNotPending	
+am-base/pending_question.rs	the_entry_carries_the_tool_use_id	done	pendingquestion.TestTheEntryCarriesTheToolUseID	
+am-base/pending_question.rs	a_result_for_another_tool_does_not_answer_the_question	done	pendingquestion.TestAResultForAnotherToolDoesNotAnswerTheQuestion	
+am-base/pending_question.rs	sidechain_questions_do_not_replace_or_answer_mainline_questions	done	pendingquestion.TestSidechainQuestionsDoNotReplaceOrAnswerMainlineQuestions	
+am-base/pending_question.rs	nothing_to_show_without_a_real_question	done	pendingquestion.TestNothingToShowWithoutARealQuestion	空字串與沒有 questions 鍵的 input 兩個斷言
+am-base/pending_question.rs	api_request_records_after_the_question_do_not_hide_or_answer_it	done	pendingquestion.TestAPIRequestRecordsAfterTheQuestionDoNotHideOrAnswerIt	5 個斷言全部；讀同一份 claude_2.1.300_api_request.jsonl fixture
+am-base/pending_question.rs	pending_ask_entry（空 questions、別的工具、非 assistant/user、CRLF）	added	pendingquestion.TestEmptyQuestionsAndOtherShapesAreNotPending	Rust 無對應測試，依原始碼補
+daemon/runners/pending_question_remote.rs	a_slow_or_failing_remote_read_is_none	done	pendingquestion.TestASlowOrFailingRemoteReadIsNone	逾時用 20ms（Rust 暫停時鐘）
+daemon/runners/pending_question.rs	question_pending（PendingQuestion for App）	added	pendingquestion.TestQuestionPendingComparesTheUnansweredToolUseID	Rust 無直接測試；本機／遠端／允許範圍／無路徑／主機查詢失敗／已回答
+daemon/lifecycle_tests/claude_child_log.rs	pending_tail_uses_live_herdr_session	done	transcript.TestPendingTailUsesLiveHerdrSession	pending_tail 部分的四個斷言全部保留；前段 cache_key_parts 三個斷言屬 pending_question_remote::tail（GET pending-question 的快取，不在本單）
+daemon/lifecycle_tests/claude_child_log.rs	a_recorded_path_must_sit_under_a_roots_projects_dir	done	transcript.TestARecordedPathMustSitUnderARootsProjectsDir	10 個斷言全部
+claude_child_log.rs	pending_tail_for_session（recorded 的 stem 是本 session 卻不在 roots 下就不讀；別 session 的 recorded 不傳）	added	transcript.TestAForgedRecordedPathOfTheLiveSessionIsNotRead／TestPendingTailWithoutALiveSessionOrRootsReadsNothing／TestFileStemMatchesRustPath	依原始碼補
+am-base/key_file.rs	read_key（judge key readiness：ask_option.rs:373、collision.rs:295 以 read_key 成敗判定）	added	judge.TestKeyReadyIsReadKeySucceedingForTheJudgeKeyFile	read_key 本身的語意由既有 keyfile.Store.ReadKey 與其測試負責
+daemon/lifecycle_tests/child_alerts.rs	the_periodic_sweep_tells_the_parent_about_a_child_whose_blocked_edge_was_missed	done	lcaux.TestThePeriodicSweepTellsTheParentAboutAChildWhoseBlockedEdgeWasMissed	7 個斷言全部；投遞改由寫真 turns／messages 的假 delivery（Rust 走真 prompt_relayed_queueable）
+daemon/runners/child_alerts.rs	sweep（非測試模式開背景工作、Working 標記跟著工作走）	added	lcaux.TestTheSweepSpawnsOneWorkerPerBlockedChildAndHoldsItsWorkingMark	Rust 測試模式同步跑、不測 spawn 分支，依原始碼補
+daemon/lifecycle_tests/child_alerts.rs	an_alert_that_failed_in_transport_is_retold_once_after_the_cooldown	out_of_scope	-	要真佇列 flush_queued_locked、#562 短上限與 parent 畫面輸入，屬 delivery／queue 移植；sweep 只呼叫既有 KeepTelling，其判斷由 lcaux.TestAlertNextAttemptAndDBQueries 覆蓋
+daemon/lifecycle_tests/child_alerts.rs	an_alert_the_user_withdrew_is_not_retold_for_that_episode	out_of_scope	-	要 lifecycle::withdraw_turn（不在本單）；撤回判定 LastAlertSent 的 Withdrawn 分支由既有測試覆蓋
+am-lifecycle/lifecycle/delivery.rs	codex_completion_footers_above_the_current_composer_are_detected	done	delivery.TestCodexCompletionFootersAboveTheCurrentComposerAreDetected（main 版）＋delivery.TestCodexCompletionOpenMatchesFootersAndDescribedPrefixCommands	9 個斷言全部（兩種 popup 各 2＋5）
+am-lifecycle/lifecycle/delivery.rs	codex_escape_requires_both_a_closed_menu_and_the_same_draft	done	prompt.TestCodexEscapeRequiresBothAClosedMenuAndTheSameDraft	5 個斷言全部；may_press_retry_submit 由 main 的 delivery.Services.mayPressRetrySubmit 承接（斷言移到 delivery.TestMayPressRetrySubmitNeedsAllFourConditions）
+am-lifecycle/lifecycle/delivery.rs	composer_still_holds（test_seams）	added	delivery.TestComposerStillHoldsTheSameDraftOnly	
+am-lifecycle/lifecycle/delivery.rs	dismiss_codex_completion	added	prompt.TestDismissCodexCompletionPressesEscapeOnlyOnTheInlineMenu	Rust 無直接測試；非 codex／沒選單直接 true、別人的草稿不按鍵、Escape 一次後以 recent_unwrapped 400 列重讀、按鍵失敗回錯誤
+am-lifecycle/lifecycle/codex_cwd_prompt.rs	the_prompt_is_a_retryable_dialog_not_composer_busy	done	prompt.TestTheCwdPromptIsARetryableDialogNotComposerBusy	
+am-lifecycle/lifecycle/codex_cwd_prompt.rs	the_real_fork_prompt_from_m4p_is_open／a_narrow_scrolled_resume_prompt_with_a_wrapped_footer_is_open／a_colored_prompt_is_open／the_prompt_quoted_above_a_live_composer_is_not_open／a_heading_without_the_footer_is_not_open／other_codex_menus_are_not_this_prompt	done	delivery.TestTheRealForkCwdPromptAndANarrowResumePromptAreOpen 等（既有）	prompt_open 已在 delivery.CwdPromptOpen
+am-lifecycle/lifecycle/codex_cwd_prompt.rs	answer_if_shown	added	prompt.TestAnswerIfShownPressesTwoThenRereads／TestAnswerIfShownLeavesOtherScreensAndKindsAlone／TestAnswerIfShownRefusesWhenTheScreenOrRunMoved	Rust 無直接測試；只按 2、按前讀兩次、截斷／兩次畫面不同／run 換 pane／主機換代／按後仍開都回 pending
+daemon/runners/codex_history.rs	impl CodexHistoryHost for App	added	codexrollout.TestTheHistoryHostAdaptsTheDaemonServices	Rust 無測試；codex_program 無快取路徑時退回 codex
+-	-	added	TestCodexCompletionOpenRejectsEveryNearMiss	Go 新增：補全選單 footer／標籤／掃描上限／前綴／描述的反例，#2548 審查更正
+-	-	added	TestComposerStillHoldsOurFoldedPaste	Go 新增：codex 摺疊貼上分支，#2548 審查更正
+-	-	added	TestMayPressRetrySubmitNeedsAllFourConditions	Go 新增：補按 Enter 的四個條件，含已補按過不再按、補全選單畫面仍可補按，#2548 審查更正；改測 main 的 Services.mayPressRetrySubmit
+-	-	added	TestCodexDraftIsNotReadyUnderTheSecurityBanner	Go 新增：security-setup 橫幅上不補按 Enter，#2548 審查更正
+-	-	added	TestAnswerIfShownChecksEachGuardBeforePressingTwo	Go 新增：按 2 之前的 pane／source／fence／run id／狀態／fenced send 守門，#2548 審查更正
+-	-	added	TestTheSpawnedWorkerRetriesOnTheGivenSchedule	Go 新增：背景通知工作照 sweep 的重試排程，#2548 審查更正
+-	-	added	TestDismissCodexCompletionSettlesBeforeRereading／TestAnswerIfShownSettlesBeforeRereading	Go 新增：Escape 後 700ms、按 2 後 600ms 才重讀（非 Fast 的假時鐘），#2548 審查建議
+-	-	added	TestTheTailAndTimeoutMatchRust	Go 新增：TAIL_BYTES 512 KiB、REMOTE_READ_TIMEOUT 5s；遠端讀取的 ctx 期限另在 TestQuestionPendingComparesTheUnansweredToolUseID 斷言，#2548 審查建議

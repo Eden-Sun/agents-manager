@@ -1,0 +1,247 @@
+package core
+
+import (
+	"errors"
+	"net/http"
+	"os"
+	"strings"
+	"testing"
+
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
+)
+
+func (e *coreEnv) patchAs(p auth.Principal, id, body string) (map[string]any, error) {
+	return e.call(p, patchBotRoute, "PATCH", "/api/bots/"+id, body)
+}
+
+func (e *coreEnv) col(id, column string) *string {
+	e.t.Helper()
+	var v *string
+	if err := e.conn.QueryRow("SELECT CAST("+column+" AS TEXT) FROM bots WHERE id=?", id).Scan(&v); err != nil {
+		e.t.Fatal(err)
+	}
+	return v
+}
+
+func TestPatchSQLMatchesRustVerbatim(t *testing.T) {
+	api, err := os.ReadFile("../../../../daemon/src/api.rs")
+	if err != nil {
+		t.Fatal(err)
+	}
+	order, err := os.ReadFile("../../../../daemon/src/primary_order.rs")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, stmt := range map[string]string{"descends": botDescendsSQL, "unprojected_primary": unprojectedPrimarySet, "api_bot_session": apiBotSessionSQL,
+		"unprojected_update": strings.Replace(unprojectedUpdateSQL, "%s", "{}", 1)} {
+		if !strings.Contains(string(api), stmt) {
+			t.Errorf("%s drifted from api.rs", name)
+		}
+	}
+	for name, stmt := range map[string]string{"pin": pinSQL, "unpin": unpinSQL} {
+		if !strings.Contains(string(order), stmt) {
+			t.Errorf("%s drifted from primary_order.rs", name)
+		}
+	}
+}
+
+func TestBotPatchRefusesFlagLikeModelsReservedEnvAndControlCharacters(t *testing.T) {
+	e := newCoreEnv(t)
+	e.userBot("b1", "ok")
+	for _, body := range []string{`{"model":"--model"}`, `{"env":{"AM_RUN_ID":"x"}}`, `{"env":{"PATH":"a\u0007"}}`, `{"name":"bell\u0007"}`,
+		`{"args":["a\u0000"]}`, `{"env":{"BAD NAME":"1"}}`, `{"role":"boss"}`} {
+		_, err := e.patchAs(user, "b1", body)
+		wantLc(t, err, ports.LcBad, "")
+	}
+	if len(e.cfg.botPatches) != 0 {
+		t.Fatal("nothing written")
+	}
+	if _, err := e.patchAs(user, "b1", `{"model":"","env":{"CLAUDE_CONFIG_DIR":"$HOME/.claude-x"}}`); err != nil {
+		t.Fatal(err)
+	}
+	p := e.cfg.botPatches[0]
+	if p.Model == nil || *p.Model != nil || (*p.Env)["CLAUDE_CONFIG_DIR"] != "$HOME/.claude-x" {
+		t.Fatalf("an empty model clears it: %+v", p)
+	}
+	_, err := e.patchAs(user, "b1", `{"model":3}`)
+	if br, ok := err.(*bodyRejection); !ok || br.status != http.StatusUnprocessableEntity {
+		t.Fatalf("%T %v", err, err)
+	}
+}
+
+func TestPatchRemapsDeprecatedModelsAndKeepsAnExactVersion(t *testing.T) {
+	e := newCoreEnv(t)
+	e.userBot("b1", "c")
+	out, err := e.patchAs(user, "b1", `{"model":"opus"}`)
+	if err != nil || out["remapped"].(map[string]any)["model"].(map[string]any)["to"] != "claude-opus-5-5" || **e.cfg.botPatches[0].Model != "claude-opus-5-5" {
+		t.Fatalf("%v %v", out, err)
+	}
+	out, _ = e.patchAs(user, "b1", `{"model":"claude-opus-4-1"}`)
+	if _, has := out["remapped"]; has {
+		t.Fatal(out)
+	}
+}
+
+func TestOpenAIAPIBotPatchFollowsPerModelEfforts(t *testing.T) {
+	e := newCoreEnv(t)
+	e.exec("INSERT INTO bots (id,project_id,name,kind,hook_token,managed_by,model,effort,created_at) VALUES ('oa','p1','oa','openai-api','t','user','gpt-6-luna','none','2026-01-01T00:00:00.000Z')")
+	_, err := e.patchAs(user, "oa", `{"model":"gpt-6.2-astra"}`)
+	wantLc(t, err, ports.LcBadValue, "api_bot_effort_unsupported_for_model")
+	_, err = e.patchAs(user, "oa", `{"model":"claude-opus-5-5"}`)
+	wantLc(t, err, ports.LcBadValue, "api_bot_model_unsupported")
+	if _, err := e.patchAs(user, "oa", `{"model":"gpt-6.2-astra","effort":"low"}`); err != nil {
+		t.Fatal(err)
+	}
+	e.exec("UPDATE bots SET model='gpt-6.2-astra', effort='low' WHERE id='oa'")
+	out, err := e.patchAs(user, "oa", `{"model":null}`)
+	if err != nil || **e.cfg.botPatches[1].Model != "gpt-6.2-astra" || out["needs_restart"] != false {
+		t.Fatalf("null falls back to the kind's default model: %v %v", out, err)
+	}
+}
+
+func TestOnlyTheUserOrAFleetOperatorTouchesEnvAndOnlyTheUserTouchesIdentityAndRole(t *testing.T) {
+	e := newCoreEnv(t)
+	e.userBot("b1", "target")
+	e.exec("UPDATE bots SET env_json='{\"KEEP\":\"1\"}' WHERE id='b1'")
+	e.bot("op", "operator", "t")
+	_, err := e.patchAs(asBot("op"), "b1", `{"env":{}}`)
+	wantLc(t, err, ports.LcForbidden, "user_only")
+	e.patch.fleet["op"] = true
+	_, err = e.patchAs(asBot("op"), "b1", `{"env_merge":{"PATH":"/x","CLAUDE_CODE_MAX_OUTPUT_TOKENS":"9"}}`)
+	lc := wantLc(t, err, ports.LcForbidden, "env_key_forbidden")
+	if keys := lc.Body["keys"].([]string); len(keys) != 1 || keys[0] != "PATH" {
+		t.Fatal(keys)
+	}
+	if _, err := e.patchAs(asBot("op"), "b1", `{"env_merge":{"KEEP":null,"CLAUDE_CODE_MAX_OUTPUT_TOKENS":"9"}}`); err != nil {
+		t.Fatal(err)
+	}
+	if env := *e.cfg.botPatches[0].Env; len(env) != 1 || env["CLAUDE_CODE_MAX_OUTPUT_TOKENS"] != "9" {
+		t.Fatalf("a removal is always allowed: %v", env)
+	}
+	_, err = e.patchAs(user, "b1", `{"env":{},"env_merge":{}}`)
+	wantLc(t, err, ports.LcBad, "")
+	for _, body := range []string{`{"identity":"cc1"}`, `{"role":"executor"}`, `{"manager_use":false}`, `{"track":"x"}`, `{"auto_low_priority":true}`} {
+		_, err := e.patchAs(asBot("op"), "b1", body)
+		wantLc(t, err, ports.LcForbidden, "user_only")
+	}
+	agm := e.agm()
+	_, err = e.patchAs(asBot(agm), "b1", `{"persona":"x"}`)
+	wantLc(t, err, ports.LcForbidden, "user_only")
+	e.childBot("k1", agm)
+	if _, err := e.patchAs(asBot(agm), "k1", `{"persona":"x"}`); err != nil {
+		t.Fatalf("an AGM role may tune its own child: %v", err)
+	}
+}
+
+func TestRolesTracksAndNamesAreChecked(t *testing.T) {
+	e := newCoreEnv(t)
+	e.userBot("b1", "alfa")
+	e.userBot("b2", "bravo")
+	_, err := e.patchAs(user, "b1", `{"role":"specialist"}`)
+	wantLc(t, err, ports.LcBadValue, "")
+	if _, err := e.patchAs(user, "b1", `{"role":"specialist","track":" ui "}`); err != nil {
+		t.Fatal(err)
+	}
+	if p := e.cfg.botPatches[0]; **p.Track != "ui" || **p.Role != "specialist" {
+		t.Fatalf("%+v", p)
+	}
+	_, err = e.patchAs(user, "b1", `{"name":"bravo"}`)
+	wantLc(t, err, ports.LcConflict, "bot name already in use in this project")
+	e.cfg.err = ErrNoBot
+	_, err = e.patchAs(user, "b1", `{"name":"charlie"}`)
+	wantLc(t, err, ports.LcNotFound, "")
+	_, err = e.patchAs(user, "nope", `{"model":"x"}`)
+	wantLc(t, err, ports.LcNotFound, "")
+}
+
+func TestAChildBotIsPatchedInTheDBDirectly(t *testing.T) {
+	e := newCoreEnv(t)
+	e.userBot("b1", "alfa")
+	e.childBot("k1", "b1")
+	out, err := e.patchAs(user, "k1", `{"model":" gpt-6-luna ","fast":true,"env":{"B":"2","A":"1"},"args":["-x"],"track":" ","runtime_override":{"keep_warm":false}}`)
+	if err != nil || out["needs_restart"] != false {
+		t.Fatalf("%v %v", out, err)
+	}
+	if *e.col("k1", "model") != "gpt-6-luna" || *e.col("k1", "fast") != "1" || *e.col("k1", "env_json") != `{"A":"1","B":"2"}` ||
+		*e.col("k1", "args_json") != `["-x"]` || e.col("k1", "track") != nil || *e.col("k1", "runtime_override_json") != `{"keep_warm":false}` {
+		t.Fatal("columns")
+	}
+	if len(e.cfg.botPatches) != 0 {
+		t.Fatal("a child has no config entry")
+	}
+	_, err = e.patchAs(user, "k1", `{"role":"manager"}`)
+	wantLc(t, err, ports.LcBad, "")
+	_, err = e.patchAs(user, "k1", `{"auto_low_priority":true}`)
+	wantLc(t, err, ports.LcBad, "")
+	if _, err := e.patchAs(user, "k1", `{"primary":true}`); err != nil || *e.col("k1", "is_primary") != "1" {
+		t.Fatal(err)
+	}
+}
+
+func TestPrimaryIsDBOnlyAndNeverRidesAlongAConfigWrite(t *testing.T) {
+	e := newCoreEnv(t)
+	e.userBot("b1", "alfa")
+	_, err := e.patchAs(user, "b1", `{"primary":true,"name":"x"}`)
+	wantLc(t, err, ports.LcBad, "")
+	out, err := e.patchAs(user, "b1", `{"primary":true}`)
+	if err != nil || out["needs_restart"] != false || *e.col("b1", "is_primary") != "1" || *e.col("b1", "primary_position") == "0" || len(e.cfg.botPatches) != 0 {
+		t.Fatalf("%v %v", out, err)
+	}
+}
+
+func TestARunningBotGetsALiveApplyOrIsToldToRestart(t *testing.T) {
+	e := newCoreEnv(t)
+	e.userBot("b1", "alfa")
+	e.running("b1")
+	e.patch.outcome = LiveOutcome{Kind: LiveApplied}
+	out, err := e.patchAs(user, "b1", `{"model":"claude-opus-4-1"}`)
+	if err != nil || out["needs_restart"] != false || e.patch.applied[0][0] != "model" {
+		t.Fatalf("%v %v", out, err)
+	}
+	if la := out["live_apply"].(map[string]any); la["applied"] != true || la["reason"] != nil {
+		t.Fatal(la)
+	}
+	e.patch.outcome = LiveOutcome{Kind: LiveFailed, Reason: "busy"}
+	e.patch.deferOK = true
+	out, _ = e.patchAs(user, "b1", `{"effort":"high"}`)
+	if la := out["live_apply"].(map[string]any); la["deferred"] != true || out["needs_restart"] != false {
+		t.Fatal(out)
+	}
+	e.patch.stale = true
+	out, _ = e.patchAs(user, "b1", `{"persona":"p"}`)
+	if out["needs_restart"] != true || out["live_apply"] != nil {
+		t.Fatal(out)
+	}
+	e.patch.stampErr = errors.New("db locked")
+	_, err = e.patchAs(user, "b1", `{"model":"x"}`)
+	lc := wantLc(t, err, ports.LcUnavailable, "launch_revision_baseline_failed")
+	if lc.Body["config_unchanged"] != true || lc.Body["retry_after_secs"] != 5 {
+		t.Fatal(lc.Body)
+	}
+}
+
+func TestRuntimeOverrideIsValidatedAndClearable(t *testing.T) {
+	e := newCoreEnv(t)
+	e.userBot("b1", "alfa")
+	_, err := e.patchAs(user, "b1", `{"runtime_override":{"keep_warm_after_min":99}}`)
+	wantLc(t, err, ports.LcBadValue, "invalid_runtime_policy")
+	if _, err := e.patchAs(user, "b1", `{"runtime_override":null}`); err != nil {
+		t.Fatal(err)
+	}
+	if ro := e.cfg.botPatches[0].RuntimeOverride; ro == nil || *ro != nil {
+		t.Fatalf("null clears: %v", ro)
+	}
+}
+
+func TestAPlainBotIsRefusedOnBotPatch(t *testing.T) {
+	e, up := routedEnv(t)
+	e.bot("b-plain", "plain", "plain-tok")
+	e.userBot("b1", "alfa")
+	if w := send(http.MethodPatch, "/api/bots/b1", `{"model":"x"}`, botHeaders("b-plain", "plain-tok")); w.Code != http.StatusForbidden {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+	if up.hits != 0 {
+		t.Fatal(up.hits)
+	}
+}

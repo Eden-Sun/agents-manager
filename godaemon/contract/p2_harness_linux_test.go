@@ -2,6 +2,7 @@ package contract
 
 import (
 	"bufio"
+	"bytes"
 	"encoding/binary"
 	"encoding/json"
 	"fmt"
@@ -32,6 +33,9 @@ func p2Bins(t *testing.T) bins {
 	t.Helper()
 	b := bins{os.Getenv("AM_P2_RUST_BIN"), os.Getenv("AM_P2_GO_BIN"), os.Getenv("AM_P2_DAEMON_DIR")}
 	if b.rust == "" || b.goDaemon == "" || b.daemonDir == "" {
+		if os.Getenv("AM_P2_REQUIRE") == "1" {
+			t.Fatal("AM_P2_REQUIRE=1 but AM_P2_RUST_BIN / AM_P2_GO_BIN / AM_P2_DAEMON_DIR did not reach the test (a go shim that runs tests elsewhere drops them)")
+		}
 		t.Skip("AM_P2_RUST_BIN / AM_P2_GO_BIN / AM_P2_DAEMON_DIR unset; see run-p2-contract.sh")
 	}
 	return b
@@ -133,6 +137,14 @@ func startGo(t *testing.T, b bins, rust Target, groups []string) (Target, *recor
 		rec.mu.Lock()
 		rec.seen = append(rec.seen, r.Method+" "+r.URL.Path)
 		rec.mu.Unlock()
+		body, err := io.ReadAll(r.Body)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		r.Body = io.NopCloser(bytes.NewReader(body))
+		r.GetBody = func() (io.ReadCloser, error) { return io.NopCloser(bytes.NewReader(body)), nil }
+		r.Header.Set("Idempotency-Key", "contract")
 		forward.ServeHTTP(w, r)
 	}))
 	t.Cleanup(tap.Close)
@@ -162,6 +174,8 @@ func startGo(t *testing.T, b bins, rust Target, groups []string) (Target, *recor
 		}
 		if raw, _ := os.ReadFile(log); strings.Contains(string(raw), "WS emit") {
 			t.Errorf("Go daemon reported emit trouble:\n%s", raw)
+		} else if t.Failed() {
+			t.Logf("Go daemon log:\n%s", raw)
 		}
 	})
 	waitFor(t, exited, log, func() bool {
@@ -189,6 +203,7 @@ func send(t *testing.T, target Target, c Case) reply {
 	if err != nil {
 		t.Fatal(err)
 	}
+	req.Header.Set("Idempotency-Key", "contract")
 	client := &http.Client{Timeout: 30 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	res, err := client.Do(req)
 	if err != nil {

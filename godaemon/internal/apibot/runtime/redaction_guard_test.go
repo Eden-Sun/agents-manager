@@ -71,5 +71,10 @@ func TestEveryExportedTypeKeepsTheSentinelOutOfEverySurface(t *testing.T) {
 		redactguard.Of[StopProof]("StopProof"),
 		redactguard.Of[SweeperEnv]("SweeperEnv"),
 		redactguard.Of[TakenNotes]("TakenNotes"),
+		redactguard.Of[Production]("Production"),
+		redactguard.Of[ProductionDeps]("ProductionDeps"),
+		redactguard.Of[Retention]("Retention"),
+		redactguard.Exempt[TurnEnv]("TurnEnv", "interface with no state"),
+		redactguard.Of[TurnLimits]("TurnLimits"),
 	})
 }

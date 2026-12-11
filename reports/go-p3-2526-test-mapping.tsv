@@ -1,0 +1,11 @@
+rust_file	rust_test	status	go_test
+daemon/src/api.rs	（ws_handler 路由掛載，無對應 Rust 單元測試）	new	TestWSGoesToRustUnlessTheGroupIsOnAndTheCoreIsPublished
+daemon/src/app_ports_p0.rs	（AppEventSink／AppTurnEvents 組裝，無對應 Rust 單元測試）	new	TestEventPortsReachTheSharedBus, TestTurnEventsReadTheShadowDatabase
+daemon/src/internal_emit.rs	（Go 寫入路由的事件出口切換）	new	TestWriteRoutesEmitOnTheGoBusOnlyWhenGoServesWS
+daemon/src/runners/events.rs	（UPDATE runs SET agent_status／UPDATE projects SET workspace_id = NULL 逐字）	new	TestStoreSQLMatchesTheRustSourcesVerbatim
+daemon/src/runners/events.rs	（清 workspace 綁定的 host 與 handed_off_to IS NULL 條件、status／child 讀寫；無對應 Rust 單元測試）	new	TestStoreReadsAndWritesWhatTheStatusAndClosePathsNeed
+daemon/src/runners/events.rs	global_loop：連線旗標、重連復原、default sync／reconcile 的順序（無對應 Rust 單元測試）	new	TestConnectionFlagsFollowTheRoleOfTheSubscription, TestEstablishedRunsRecoveryBeforeReconcileAndOnlyForTheMainSession
+daemon/src/runners/events.rs	handle_global 的 pane_agent_detected 分支（無對應 Rust 單元測試）	new	TestAgentDetectionSyncsDefaultOrRequestsAPassOnlyOnTheHostsOwnSession, TestAPassRequestedAfterDetectionIsDroppedAtShutdown
+daemon/src/runners/events.rs	retry_pane_close／延遲 reconcile 是 detached spawn（task 103）	new	TestWorkStartedByAnEventOutlivesTheSubscriptionThatDeliveredIt
+daemon/src/serve.rs	spawn_global／hook_inbox::spawn_worker／spawn_status_repair 的啟動與關機 join	new	TestEventsRuntimeIsBuiltOnceEveryInputIsWired
+daemon/src/state.rs	（App::emit_bot_status 的組裝：limit_hit、background_jobs、compacting_since、connected 各自的來源；無對應 Rust 單元測試，payload 本體的對照在 #2537 的 internal/botstatus）	new	TestBotStatusProjectionIsBuiltFromTheInstancesOtherDomainsHandIn, TestEventsRuntimeWaitsForTheBotStatusProjection

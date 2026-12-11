@@ -3,6 +3,7 @@ package deps
 import (
 	"database/sql"
 	"net/http"
+	"slices"
 	"sync"
 	"sync/atomic"
 
@@ -26,6 +27,7 @@ const (
 	UserAndBot
 	UserAndProxiedBot
 	SelfAuthenticated
+	UserBotAndService
 )
 
 var current atomic.Pointer[Deps]
@@ -89,6 +91,19 @@ var (
 	routeGroups map[string]string
 )
 
+func RegisteredGroups() []string {
+	routeMetaMu.RLock()
+	defer routeMetaMu.RUnlock()
+	var out []string
+	for _, r := range routeMeta {
+		if r.group != "" && !slices.Contains(out, r.group) {
+			out = append(out, r.group)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
 func IsGoOwnedRoute(r *http.Request) (bool, string, string) {
 	routeMetaMu.RLock()
 	mux := routeMux
@@ -145,6 +160,8 @@ func gate(a Access, h http.Handler) http.Handler {
 	switch a {
 	case UserAndBot:
 		return auth.Require(auth.User, auth.Bot)(h)
+	case UserBotAndService:
+		return auth.Require(auth.User, auth.Bot, auth.Service)(h)
 	case UserOnly, UserAndProxiedBot, SelfAuthenticated:
 		return auth.Require(auth.User)(h)
 	}

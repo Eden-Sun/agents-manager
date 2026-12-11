@@ -316,3 +316,30 @@ async fn a_claude_turn_sent_after_the_hit_and_answered_clears_it() {
     let _ = process_locked(&e.app, &claude_stop(&failed, "You've hit your Fable limit · resets 6am (UTC)")).await;
     assert!(still_hit(&e, "claude").await, "回覆是撞限橫幅，不清");
 }
+
+#[tokio::test]
+async fn a_fable_hit_is_cleared_only_by_a_bot_running_fable() {
+    let e = crate::testing::env().await;
+    let fable_hit = || {
+        let mut q = hit(600);
+        q.limit_hit.as_mut().unwrap().bucket = Some("fable".into());
+        q
+    };
+    let claude_bot = |model: Option<&'static str>| {
+        let e = &e;
+        async move {
+            let (bot, _) = grok_bot(e, &e.project_id, Some(300)).await;
+            sqlx::query("UPDATE bots SET kind = 'claude', model = ? WHERE id = ?").bind(model).bind(&bot).execute(&e.app.db).await.unwrap();
+            bot
+        }
+    };
+    for model in [Some("claude-opus-5-5"), None] {
+        e.app.quotas.lock().await.insert(quota_key("local", "claude"), fable_hit());
+        let bot = claude_bot(model).await;
+        let _ = process_locked(&e.app, &claude_stop(&bot, "好")).await;
+        assert!(still_hit(&e, "claude").await, "{model:?} 的成功說不出 Fable 恢復了沒");
+    }
+    let bot = claude_bot(Some("claude-fable-5-2")).await;
+    let _ = process_locked(&e.app, &claude_stop(&bot, "好")).await;
+    assert!(!still_hit(&e, "claude").await, "跑 Fable 的 bot 成功才清");
+}

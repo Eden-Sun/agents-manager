@@ -9,7 +9,6 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/apierr"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hookinbox"
@@ -91,12 +90,12 @@ func receiveHook(w http.ResponseWriter, r *http.Request, rt *Runtime) {
 			slog.Warn("hook from another provider; ignored", "bot", body.BotID, "kind", bot.Kind, "provider", provider)
 			out["bot_kind"], out["provider"] = bot.Kind, provider
 		}
-		apierr.JSON(w, adm.Status, out)
+		writeJSON(w, adm.Status, out)
 		return
 	case hookrecv.RouteStatusLine:
 		body.Provider = provider
 		rt.Hooks.OfferStatusline(body)
-		apierr.JSON(w, http.StatusOK, map[string]any{})
+		writeJSON(w, http.StatusOK, map[string]any{})
 		return
 	case hookrecv.RouteStore:
 	}
@@ -104,11 +103,11 @@ func receiveHook(w http.ResponseWriter, r *http.Request, rt *Runtime) {
 	accepted, err := rt.Inbox.Accept(context.WithoutCancel(r.Context()), body, hookinbox.SourceHTTP)
 	if status := hookrecv.PersistStatus(err); status != http.StatusOK {
 		slog.Error("hook not persisted; telling the sender to spool it", "bot", body.BotID, "error", err)
-		apierr.JSON(w, status, map[string]any{"error": "not persisted"})
+		writeJSON(w, status, map[string]any{"error": "not persisted"})
 		return
 	}
 	rt.Hooks.WakeInbox()
-	apierr.JSON(w, http.StatusOK, map[string]any{"stored": accepted == hookinbox.Stored})
+	writeJSON(w, http.StatusOK, map[string]any{"stored": accepted == hookinbox.Stored})
 }
 
 func asciiLower(s string) string {

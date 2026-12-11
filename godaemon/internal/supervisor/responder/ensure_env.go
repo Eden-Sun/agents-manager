@@ -107,6 +107,9 @@ func EffectivePersona(ctx context.Context, s *db.CoreStore, embedded string) (st
 }
 
 func DeployResponderFiles(ctx context.Context, fsys ports.LocalFS, dir string, port int, dataDir, botID string, managerID *string, personaText string, cli []byte) (Deployed, error) {
+	if err := deployDir(dir); err != nil {
+		return Deployed{}, err
+	}
 	if err := fsys.MkdirAll(ctx, filepath.Join(dir, "bin"), 0o755); err != nil {
 		return Deployed{}, err
 	}

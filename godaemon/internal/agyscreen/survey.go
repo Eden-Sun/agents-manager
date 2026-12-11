@@ -79,3 +79,39 @@ func FeedbackSurveySpan(screen string) (top, bottom int, ok bool) {
 	}
 	return 0, 0, false
 }
+
+const shortcutsTailLines = 24
+
+func FeedbackSurveyOpen(screen string) bool {
+	_, _, ok := FeedbackSurveySpan(screen)
+	return ok
+}
+
+func ShortcutsHelpOpen(screen string) bool {
+	var lines []string
+	for _, l := range composer.Lines(screen) {
+		if strings.TrimSpace(l) != "" {
+			lines = append(lines, l)
+		}
+	}
+	footer := false
+	for _, l := range lines[max(len(lines)-3, 0):] {
+		if n := feedbackNorm(l); strings.HasPrefix(n, "keyboard:") && strings.Contains(n, "esc close") {
+			footer = true
+		}
+	}
+	if !footer {
+		return false
+	}
+	for _, l := range lines[max(len(lines)-shortcutsTailLines, 0):] {
+		if feedbackNorm(l) == "keyboard shortcuts" {
+			return true
+		}
+	}
+	return false
+}
+
+func StrayZeroAfter(screen, typed string) bool {
+	c, ok := composer.ComposerTextWhole("agy", screen)
+	return ok && c == typed+"0"
+}

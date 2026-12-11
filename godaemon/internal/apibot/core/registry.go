@@ -100,9 +100,10 @@ func (j *registryJoin) wait() (TurnOutcome, error) {
 }
 
 type activeSlot struct {
-	turnID string
-	cancel context.CancelFunc
-	join   *registryJoin
+	turnID    string
+	cancel    context.CancelFunc
+	cancelled <-chan struct{}
+	join      *registryJoin
 }
 
 type registryState struct {
@@ -162,7 +163,7 @@ func (r *APIBotRegistry) SpawnTracked(key RunTurnKey, task func(context.Context)
 		res = joinResult{outcome: outcome, err: err}
 	}()
 
-	st.slots[key.RunID] = &activeSlot{turnID: key.TurnID, cancel: cancel, join: join}
+	st.slots[key.RunID] = &activeSlot{turnID: key.TurnID, cancel: cancel, cancelled: ctx.Done(), join: join}
 	return &RunTicket{cancel: cancel, join: join}, nil
 }
 
@@ -171,6 +172,19 @@ func (r *APIBotRegistry) IsActive(runID string) bool {
 	defer r.state.mu.Unlock()
 	_, ok := r.state.slots[runID]
 	return ok
+}
+
+func (r *APIBotRegistry) CancelSignalled(runID string) bool {
+	slot, ok := r.lookup(runID)
+	if !ok {
+		return false
+	}
+	select {
+	case <-slot.cancelled:
+		return true
+	default:
+		return false
+	}
 }
 
 func (r *APIBotRegistry) CancelAndJoin(runID string) (TurnOutcome, error) {

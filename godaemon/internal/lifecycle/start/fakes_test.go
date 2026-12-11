@@ -36,6 +36,8 @@ type fakeHerdr struct {
 	failNext   map[string]error
 	alwaysFail map[string]error
 	onWait     func()
+	onCall     func(method string)
+	stubborn   bool
 }
 
 func newFakeHerdr() *fakeHerdr { return &fakeHerdr{failNext: map[string]error{}} }
@@ -47,6 +49,9 @@ func (h *fakeHerdr) id(prefix string) string {
 
 func (h *fakeHerdr) record(method string, params map[string]any) error {
 	h.calls = append(h.calls, herdrCall{method, params})
+	if h.onCall != nil {
+		h.onCall(method)
+	}
 	if err, ok := h.failNext[method]; ok {
 		delete(h.failNext, method)
 		return err
@@ -257,29 +262,32 @@ func (h *fakeHerdr) occupy(name, pane, terminal, kind, session string) {
 }
 
 type startWorld struct {
-	herdr       *fakeHerdr
-	identities  map[string]*ports.IdentityInfo
-	loggedOut   map[string]bool
-	recheck     map[string]*bool
-	onboarded   []string
-	stdout      string
-	flags       StartFlags
-	launchErr   error
-	pretrusted  []string
-	afterStart  func(runID string)
-	nudgeArmed  []string
-	priorBusy   *string
-	detectCalls int
-	detectErr   error
-	afterDetect map[string]*ports.IdentityInfo
+	beforeInsert func()
+	herdr        *fakeHerdr
+	identities   map[string]*ports.IdentityInfo
+	loggedOut    map[string]bool
+	recheck      map[string]*bool
+	onboarded    []string
+	stdout       string
+	flags        StartFlags
+	launchErr    error
+	pretrusted   []string
+	afterStart   func(runID string)
+	nudgeArmed   []string
+	priorBusy    *string
+	detectCalls  int
+	detectErr    error
+	afterDetect  map[string]*ports.IdentityInfo
 }
 
 func (w *world) Fence(_ context.Context, host string) (*ports.HostFence, error) {
 	return &ports.HostFence{HostID: host, Generation: 1}, nil
 }
-func (w *world) IsCurrent(context.Context, ports.HostFence) (bool, error) { return true, nil }
-func (w *world) Home(context.Context, ports.HostFence) (string, error)    { return "/home/u", nil }
-func (w *world) TargetEpoch(context.Context, string) *int64               { return nil }
+func (w *world) IsCurrent(_ context.Context, f ports.HostFence) (bool, error) {
+	return w.rw.hostGen == 0 || f.Generation == w.rw.hostGen, nil
+}
+func (w *world) Home(context.Context, ports.HostFence) (string, error) { return "/home/u", nil }
+func (w *world) TargetEpoch(context.Context, string) *int64            { return nil }
 func (w *world) RunIfCurrent(_ context.Context, _ ports.HostFence, fn func() error) (bool, error) {
 	return true, fn()
 }
@@ -328,7 +336,7 @@ func (w *world) EnsureClaudeOnboarded(dir string) bool {
 
 func (w *world) KindInstalled(context.Context, string, string) error       { return nil }
 func (w *world) ClaudeHookWarning(context.Context, db.Bot, string) *string { return nil }
-func (w *world) RefuseHandedOff(context.Context, ports.BotID) error        { return nil }
+func (w *world) RefuseHandedOff(context.Context, ports.BotID) error        { return w.rw.handedOff }
 func (w *world) ExpertHostGate(string) sync.Locker                         { return &sync.Mutex{} }
 func (w *world) LaunchRev(db.Bot) string                                   { return "rev" }
 func (w *world) Pretrust(_ context.Context, _ db.Bot, _ string, dir string) []string {
@@ -345,11 +353,20 @@ func (w *world) Prepare(_ context.Context, req LaunchRequest) (LaunchPlan, error
 
 func (w *world) StartFlags(context.Context) (StartFlags, error) { return w.sw.flags, nil }
 
-func (w *world) StageLocal(context.Context, string, string, string) string { return "" }
-func (w *world) HasClaudeShape(string) bool                                { return true }
-func (w *world) RewindAnchor(context.Context, string)                      {}
+func (w *world) StageLocal(_ context.Context, _, transcript, _ string) string {
+	w.rw.staged = append(w.rw.staged, transcript)
+	return ""
+}
+func (w *world) HasClaudeShape(string) bool           { return true }
+func (w *world) RewindAnchor(context.Context, string) {}
 
-func (w *world) PriorRunEndedBusy(context.Context, db.Bot, bool) *string { return w.sw.priorBusy }
+func (w *world) PriorRunEndedBusy(context.Context, db.Bot, bool) *string {
+	if hook := w.sw.beforeInsert; hook != nil {
+		w.sw.beforeInsert = nil
+		hook()
+	}
+	return w.sw.priorBusy
+}
 func (w *world) BusyBeforeRestart(context.Context, db.Bot, bool) *string { return nil }
 func (w *world) Arm(_ context.Context, _ db.Bot, runID, busy string) {
 	w.sw.nudgeArmed = append(w.sw.nudgeArmed, runID+":"+busy)

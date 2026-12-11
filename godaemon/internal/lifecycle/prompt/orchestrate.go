@@ -127,10 +127,12 @@ type AgyBusy interface {
 
 type ResumeGate interface {
 	Check(ctx context.Context, bot db.Bot, run db.Run, conv string) (expected string, left time.Duration, waiting bool)
+	Wired() error
 }
 
 type InterruptGrace interface {
 	Hold(ctx context.Context, bot db.Bot, run db.Run, conv string) (time.Duration, bool)
+	Wired() error
 }
 
 type ComposerDraft interface {
@@ -322,6 +324,49 @@ func (o *Orchestrator) inner(ctx context.Context, req PromptRequest, shareToken 
 		return ports.PromptOut{}, lcUp(err)
 	}
 	defer guard.Unlock()
+	return o.innerLocked(ctx, guard, req, shareToken)
+}
+
+func (o *Orchestrator) PromptExpectRunLocked(ctx context.Context, guard ports.BotLockGuard, bot, text, crid, expectedRun string) (ports.PromptOut, error) {
+	if guard == nil || bot == "" {
+		return ports.PromptOut{}, lcNotFound("bot")
+	}
+	if err := ownLock(guard, bot); err != nil {
+		return ports.PromptOut{}, err
+	}
+	req := PromptRequest{BotID: bot, Text: text, ClientRequestID: crid, Relay: DaemonSystemRelay(), ExpectedRun: &expectedRun}
+	row, err := readBot(ctx, o.d.Store, bot)
+	if err != nil {
+		return ports.PromptOut{}, lcUpstream("bot_kind_unconfirmed")
+	}
+	if row == nil {
+		return ports.PromptOut{}, lcNotFound("bot")
+	}
+	if kinds.IsAPI(row.Kind) {
+		return o.apiPrompt(ctx, req, nil)
+	}
+	return o.innerLocked(ctx, guard, req, nil)
+}
+
+func (o *Orchestrator) gatesWired(req PromptRequest) error {
+	if err := o.d.ResumeGate.Wired(); err != nil {
+		return err
+	}
+	if heldByGrace(req) {
+		return o.d.Grace.Wired()
+	}
+	return nil
+}
+
+func heldByGrace(req PromptRequest) bool {
+	usersOwn := req.QueueAwaitsIdle && req.Relay.From == nil
+	return req.QueueIfBusy && !usersOwn
+}
+
+func (o *Orchestrator) innerLocked(ctx context.Context, guard ports.BotLockGuard, req PromptRequest, shareToken *string) (ports.PromptOut, error) {
+	if err := o.gatesWired(req); err != nil {
+		return ports.PromptOut{}, err
+	}
 	if shareToken != nil {
 		valid, err := o.d.Shares.ResolveShareToken(ctx, *shareToken)
 		if err != nil {
@@ -613,8 +658,7 @@ func (o *Orchestrator) gateSend(ctx context.Context, req PromptRequest, pre preG
 		}
 		return sendGate{}, nil, lcConflict("resume_unverified", map[string]any{"run_id": run.ID, "session_id": expected, "retry_after_s": max(int64(left/time.Second), 1)})
 	}
-	usersOwn := req.QueueAwaitsIdle && req.Relay.From == nil
-	if req.QueueIfBusy && !usersOwn {
+	if heldByGrace(req) {
 		if wait, held := o.d.Grace.Hold(ctx, bot, run, pre.conv); held {
 			done, err := o.queueAndRetry(ctx, req, pre, wait)
 			return sendGate{}, done, err

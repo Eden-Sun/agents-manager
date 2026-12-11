@@ -5,6 +5,7 @@ package hostexec
 import (
 	"errors"
 	"os/exec"
+	"syscall"
 )
 
 func setupProc(cmd *exec.Cmd) error {
@@ -16,3 +17,5 @@ func killProc(cmd *exec.Cmd) {
 		_ = cmd.Process.Kill()
 	}
 }
+
+var signalGroup = func(pgid int, sig syscall.Signal) {}

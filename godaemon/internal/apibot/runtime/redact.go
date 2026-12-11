@@ -272,3 +272,29 @@ func (h NativeHooks) String() string { return "NativeHooks" }
 func (h NativeHooks) GoString() string { return "runtime.NativeHooks" }
 
 func (h NativeHooks) LogValue() slog.Value { return slog.StringValue("NativeHooks") }
+
+func (p Production) String() string { return "Production(<ports>)" }
+
+func (p Production) GoString() string { return "runtime.Production(<ports>)" }
+
+func (p Production) LogValue() slog.Value { return slog.StringValue(p.String()) }
+
+func (d ProductionDeps) String() string { return "ProductionDeps(<ports>)" }
+
+func (d ProductionDeps) GoString() string { return "runtime.ProductionDeps(<ports>)" }
+
+func (d ProductionDeps) LogValue() slog.Value { return slog.StringValue(d.String()) }
+
+func (t Retention) String() string { return "Retention(<ports>)" }
+
+func (t Retention) GoString() string { return "runtime.Retention(<ports>)" }
+
+func (t Retention) LogValue() slog.Value { return slog.StringValue(t.String()) }
+
+func (l TurnLimits) String() string {
+	return fmt.Sprintf("TurnLimits { max_api_calls_per_turn: %d, turn_timeout_secs: %d, max_output_tokens: %d }", l.MaxAPICallsPerTurn, l.TurnTimeoutSecs, l.MaxOutputTokens)
+}
+
+func (l TurnLimits) GoString() string { return "runtime." + l.String() }
+
+func (l TurnLimits) LogValue() slog.Value { return slog.StringValue(l.String()) }

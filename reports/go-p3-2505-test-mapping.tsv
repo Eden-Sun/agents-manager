@@ -1,0 +1,15 @@
+rust_file	rust_test	go_test	go_file	status	note
+daemon/src/bot_scope_matrix.rs	bot_a_against_bot_b_matches_the_allow_table	TestP3ScopeMatrixAgreesWithRust	godaemon/contract/p3_matrix_test.go	已轉譯	全表 bot／child／none 三種身分＋使用者 GET 與 Go 已移植寫入路由；Rust 與 Go（前置 Rust）逐條比狀態碼與錯誤 body（遮罩各實例的 bot id／token／路徑）
+daemon/src/bot_scope_matrix.rs	the_committed_contract_fixture_matches_the_allow_table	TestP3PendingListCoversEveryUnportedRoute	godaemon/contract/p3_matrix_test.go	已轉譯	Rust 守 fixture 與允許表一致；Go 守每條路由不是 Go 已註冊就是列在 fixtures/p3_pending.tsv 並附單號
+daemon/src/bot_scope_matrix.rs	serve_a_contract_target	startRust	godaemon/contract/p2_harness_linux_test.go	沿用	P2 harness 啟動兩顆隔離 Rust（direct／behind），Go 前置 behind，只寫 behind 的暫存 DB
+daemon/src/api/per_principal_auth_tests.rs	websocket_upgrade_rejects_mixed_bot_and_user_credentials	TestP3WebSocketMatrixAgreesWithRust	godaemon/contract/p3_matrix_test.go	已轉譯	/ws 與 shells/{pane_id}/stream：14 種路徑別名 × 13 種憑證組合（含 Origin），Rust 與 Go 握手狀態碼逐條一致，並斷言只有使用者本人 /ws 能 101
+daemon/src/bot_scope_matrix.rs	a_bot_cannot_publish_a_share_reply_with_its_prompt	-	-	待移植	P3-5d #2493（share 管理面）
+daemon/src/bot_scope_matrix.rs	the_user_may_flag_a_share_reply	-	-	待移植	P3-5d #2493
+daemon/src/bot_scope_matrix.rs	a_plain_bot_cannot_withdraw_or_abandon_its_own_turn	-	-	待移植	P3-4n-b #2502（turns 路由）
+daemon/src/bot_scope_matrix.rs	a_plain_bot_cannot_start_or_interrupt_another_bot_through_prompt	-	-	待移植	P3-4n-b #2502（prompt 路由）
+daemon/src/bot_scope_matrix.rs	an_agm_role_bot_cannot_change_user_identity_preferences	-	-	部分覆蓋	prefs 群組已在全表比對中覆蓋 bot 身分；AGM 角色 bot 的變體待 P3-4m #2492 角色接線
+daemon/src/share_tests/mod.rs	an_unpolled_sse_response_does_not_hold_the_bot_lock_and_rechecks_before_status	TestP3SharePortalSSEIsStillPending	godaemon/contract/p3_matrix_test.go	待移植	分享入口 SSE 在獨立 listener，契約目標不提供；Go 未註冊任何 /s/ 路由，守門測試在接線時提醒擴充矩陣（P3-5e #2495）
+daemon/src/share_tests/mod.rs	the_sse_recheck_fires_even_while_other_bots_keep_the_bus_busy	-	-	待移植	P3-5e #2495
+daemon/src/bot_scope_matrix.rs	bot_a_against_bot_b_matches_the_allow_table	TestP3GroupsLetGoKeepEveryRouteItServes	godaemon/contract/p3_matrix_linux_test.go	新增守門	fb-scan 退回 (1)：p3Groups 下每條 Go 已接手的矩陣路由都必須歸 Go（deps.IsGoOwnedRoute），少開群組即紅
+daemon/src/bot_scope_matrix.rs	bot_a_against_bot_b_matches_the_allow_table	TestP3GroupsComeFromTheRouteRegistry	godaemon/contract/p3_matrix_test.go	新增守門	p3Groups 由 deps.RegisteredGroups() 推導，不准手寫清單
+-	-	run-p2-contract.sh（AM_P2_REQUIRE、AGM_GO_LOCAL）	godaemon/contract/run-p2-contract.sh	新增守門	fb-scan 退回 (2)：腳本走本機 go，缺 bins 為 Fatal，輸出有 SKIP 即失敗

@@ -62,6 +62,7 @@ type ObserveSources struct {
 	RemoteShimStale  map[string]string
 	GuardPending     []GuardPending
 	RoleFault        func(role store.Role) RoleFaultView
+	Blind            []string
 }
 
 func encodeDetail(m map[string]any) string {
@@ -76,6 +77,7 @@ func Observe(ctx context.Context, s *db.CoreStore, src ObserveSources, t Thresho
 	var p Probed
 	out := &p.Seen
 	fail := func(kind string) { p.Failed = append(p.Failed, kind) }
+	p.Failed = append(p.Failed, src.Blind...)
 
 	for _, h := range src.Hosts {
 		if !h.Connected {

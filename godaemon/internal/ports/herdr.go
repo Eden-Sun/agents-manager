@@ -3,6 +3,7 @@ package ports
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"time"
 )
 
@@ -21,6 +22,8 @@ type HerdrPaneInfo struct {
 	PID         *int64  `json:"pid,omitempty"`
 	ExitCode    *int32  `json:"exit_code,omitempty"`
 	Agent       *string `json:"agent,omitempty"`
+
+	ForegroundCwd *string `json:"foreground_cwd,omitempty"`
 }
 
 type HerdrAgentInfo struct {
@@ -43,11 +46,13 @@ type HerdrAgentSession struct {
 }
 
 type HerdrPaneRead struct {
-	Text     string `json:"text"`
-	TailHash string `json:"tail_hash,omitempty"`
-	PaneID   string `json:"pane_id,omitempty"`
-	Source   string `json:"source,omitempty"`
-	Format   string `json:"format,omitempty"`
+	Text      string `json:"text"`
+	TailHash  string `json:"tail_hash,omitempty"`
+	PaneID    string `json:"pane_id,omitempty"`
+	Source    string `json:"source,omitempty"`
+	Format    string `json:"format,omitempty"`
+	Revision  uint64 `json:"revision,omitempty"`
+	Truncated bool   `json:"truncated,omitempty"`
 }
 
 type HerdrLayoutPane struct {
@@ -59,10 +64,19 @@ type HerdrLayoutPane struct {
 }
 
 type HerdrProcessInfo struct {
-	PID     int64   `json:"pid"`
-	PPID    int64   `json:"ppid"`
-	Command string  `json:"command"`
-	State   *string `json:"state,omitempty"`
+	Argv  []string `json:"argv"`
+	Argv0 *string  `json:"argv0,omitempty"`
+	PID   *int64   `json:"pid,omitempty"`
+}
+
+func (p HerdrProcessInfo) Command() string {
+	if len(p.Argv) > 0 {
+		return strings.Join(p.Argv, " ")
+	}
+	if p.Argv0 != nil {
+		return *p.Argv0
+	}
+	return ""
 }
 
 type HerdrPaneShell struct {
@@ -113,6 +127,11 @@ type HostAuthority interface {
 	Home(ctx context.Context, fence HostFence) (string, error)
 }
 
+const (
+	ProbeSession     SessionID = "am-quota"
+	ProbeSessionHost HostID    = "local"
+)
+
 type HerdrPort interface {
 	ModeMarker
 	Ping(ctx context.Context, fence HostFence) (HerdrPong, error)
@@ -146,6 +165,8 @@ type HerdrPort interface {
 	WorkspaceList(ctx context.Context, fence HostFence, session SessionID) ([]HerdrWorkspaceInfo, error)
 	WorkspaceGet(ctx context.Context, fence HostFence, session SessionID, workspaceID string) (*HerdrWorkspaceInfo, error)
 	WorkspaceCreate(ctx context.Context, fence HostFence, session SessionID, cwd, label string, env map[string]string) (HerdrWorkspaceInfo, HerdrPaneInfo, error)
+	WorkspaceClose(ctx context.Context, fence HostFence, session SessionID, workspaceID string) error
+	EnsureProbeSession(ctx context.Context, fence HostFence) (SessionID, error)
 
 	TabList(ctx context.Context, fence HostFence, session SessionID, workspaceID string) ([]HerdrTabInfo, error)
 	TabCreate(ctx context.Context, fence HostFence, session SessionID, workspaceID, cwd, label string, env map[string]string) (HerdrPaneInfo, error)
