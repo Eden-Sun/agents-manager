@@ -3825,7 +3825,7 @@ export function identityStatusOfHost(state: StoreState, host: string): IdentityS
 export function missingTools(state: StoreState): { host: string; kind: BotKind }[] {
   const out: { host: string; kind: BotKind }[] = []
   const scan = (host: string, tools: ToolMap) => {
-    for (const k of BOT_KINDS) if (!tools[k].installed) out.push({ host, kind: k })
+    for (const k of BOT_KINDS) if (!tools[k]?.installed) out.push({ host, kind: k })
   }
   scan('local', state.localTools)
   for (const h of state.hosts) if (h.connected) scan(h.name, h.tools)

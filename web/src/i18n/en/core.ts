@@ -33,6 +33,7 @@ export default {
   'codex · OpenAI 的 CLI（GPT 模型，標誌是 OpenAI 的）': 'codex · OpenAI\'s CLI (GPT models; the logo is OpenAI\'s)',
   'grok · xAI 的 CLI（Grok 模型）': 'grok · xAI\'s CLI (Grok models)',
   'agy · Google Antigravity CLI（Gemini 模型）': 'agy · Google Antigravity CLI (Gemini models)',
+  'muse · Meta Muse Code CLI（Muse 模型）': 'muse · Meta Muse Code CLI (Muse models)',
   '{name} {n} 分頁 {bytes}': { one: '{name} {n} tab {bytes}', other: '{name} {n} tabs {bytes}' },
   '在 {label} 新增': 'Add in {label}',
   '新增 Bot': 'Add Bot',

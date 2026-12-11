@@ -610,7 +610,7 @@ function uniqueBotName(kind: BotKind, projectId: string, bots: { project_id: str
 }
 
 function defaultKindForProject(projectId: string, tools: ReturnType<typeof toolsOfHost>, bots: { project_id: string; kind: BotKind }[]): BotKind {
-  const installed = BOT_KINDS.filter((k) => tools[k].installed)
+  const installed = BOT_KINDS.filter((k) => tools[k]?.installed)
   try {
     const stored = localStorage.getItem(lastKindKey(projectId)) as BotKind | null
     if (stored && installed.includes(stored)) return stored
@@ -829,7 +829,7 @@ export function NewBotForm({ onDone, initialProjectId, onCreated, scheduler, def
         <span>Kind</span>
         <div className="opt-group kinds" role="radiogroup" aria-label="kind">
           {CREATABLE_KINDS.map((k) => {
-            const missing = isApiKind(k) ? false : !tools[k].installed
+            const missing = isApiKind(k) ? false : !tools[k]?.installed
             const reason = missing ? t('{host} 尚未安裝 {kind}', { host: host === 'local' ? t('本機') : host, kind: k }) : k
             return (
               <span key={k} className="opt-wrap">

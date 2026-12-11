@@ -35,7 +35,7 @@ export function herdrState(i: { platform: string; connected: boolean; herdr: Her
   if (herdrTooOldForWindows(i.herdr)) return 'old'
   if (i.connected) return 'ok'
   if (i.herdr.cli_version) return 'down'
-  const detected = BOT_KINDS.some((k) => !i.tools[k].installed || i.tools[k].path !== null)
+  const detected = BOT_KINDS.some((k) => !i.tools[k]?.installed || i.tools[k]?.path !== null)
   return detected ? 'missing' : 'checking'
 }
 

@@ -31,7 +31,7 @@ const btn = (root: ParentNode, text: string) => [...root.querySelectorAll('butto
 const row = (kind: string) => document.querySelector(`.onb-row[data-kind="${kind}"]`)!
 const step = (id: string) => document.querySelector(`.onb-step[data-step="${id}"]`)!
 const none = { installed: false, path: null, version: null, logged_in: null }
-const fresh = (over: Partial<ToolMap> = {}): ToolMap => ({ claude: none, codex: none, grok: none, agy: none, 'claude-api': none, 'openai-api': none, ...over })
+const fresh = (over: Partial<ToolMap> = {}): ToolMap => ({ claude: none, codex: none, grok: none, agy: none, muse: none, 'claude-api': none, 'openai-api': none, ...over })
 
 type MockInternals = { localTools: ToolMap; localIdentityStatus: Record<string, unknown> }
 const internals = sharedMock as unknown as MockInternals
@@ -52,7 +52,7 @@ async function setLocal(tools: ToolMap, projects = false) {
 it('一個 CLI 都沒裝：四列都是未安裝＋安裝鈕，下一步引導先裝 CLI', async () => {
   await setLocal(fresh())
   await mount(<OnboardingBanner compact={false} />)
-  for (const k of ['claude', 'codex', 'grok', 'agy']) assert.equal(row(k).getAttribute('data-state'), 'missing', k)
+  for (const k of ['claude', 'codex', 'grok', 'agy', 'muse']) assert.equal(row(k).getAttribute('data-state'), 'missing', k)
   assert.equal(step('herdr').getAttribute('data-state'), 'done')
   assert.equal(step('cli').getAttribute('data-state'), 'now')
   assert.match(document.body.textContent ?? '', /還沒有可用的 agent CLI/)
@@ -264,7 +264,7 @@ it('已有可用的 CLI：沒裝的收在「其他 CLI（選用）」，預設�
     assert.equal(document.querySelector('.onb-head h2')?.textContent, '還差一步：安裝 herdr')
     const more = document.querySelector<HTMLDetailsElement>('.onb-more')!
     assert.equal(more.open, false)
-    assert.deepEqual([...more.querySelectorAll('.onb-row')].map((r) => r.getAttribute('data-kind')), ['codex', 'grok', 'agy'])
+    assert.deepEqual([...more.querySelectorAll('.onb-row')].map((r) => r.getAttribute('data-kind')), ['codex', 'grok', 'agy', 'muse'])
     assert.equal(document.querySelector('.onb')?.textContent?.includes('✗'), false)
     assert.equal(btn(document.body, '新增 Project'), undefined)
   } finally {

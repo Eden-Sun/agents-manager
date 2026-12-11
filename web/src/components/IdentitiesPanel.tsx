@@ -14,7 +14,7 @@ import { CopyLocalIdentitiesDialogDeferred } from './deferred'
 import './identitiesPanel.css'
 
 
-const SWITCHABLE_KINDS: readonly BotKind[] = ['claude', 'codex', 'grok', 'agy']
+const SWITCHABLE_KINDS: readonly BotKind[] = BOT_KINDS
 const LAST_TAB_KEY = 'agm.identities.host-tab'
 const FRESH_MS = 6000
 

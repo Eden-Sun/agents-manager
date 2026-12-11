@@ -85,6 +85,12 @@
   color: var(--kind-agy);
 }
 
+.kind-tag.muse {
+  background: #fdebf3;
+  border-color: #f5b8d6;
+  color: var(--kind-muse);
+}
+
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) .kind-tag.claude,
   :root:not([data-theme="light"]) .kind-tag.claude-api {
@@ -110,6 +116,12 @@
     background: #1b2638;
     border-color: #2f4a7a;
     color: var(--kind-agy);
+  }
+
+  :root:not([data-theme="light"]) .kind-tag.muse {
+    background: #36192a;
+    border-color: #6b2d4f;
+    color: var(--kind-muse);
   }
 }
 
@@ -137,6 +149,12 @@
   background: #1b2638;
   border-color: #2f4a7a;
   color: var(--kind-agy);
+}
+
+:root[data-theme="dark"] .kind-tag.muse {
+  background: #36192a;
+  border-color: #6b2d4f;
+  color: var(--kind-muse);
 }
 
 .kind-display {

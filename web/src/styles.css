@@ -858,6 +858,7 @@ button:disabled {
   --kind-codex: #10a37f;
   --kind-grok: #7c5cff;
   --kind-agy: #1a73e8;
+  --kind-muse: #d9468f;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -866,6 +867,7 @@ button:disabled {
     --kind-codex: #19c39c;
     --kind-grok: #9b83ff;
     --kind-agy: #7aa7ff;
+    --kind-muse: #f472b6;
   }
 }
 
@@ -874,6 +876,7 @@ button:disabled {
   --kind-codex: #19c39c;
   --kind-grok: #9b83ff;
   --kind-agy: #7aa7ff;
+  --kind-muse: #f472b6;
 }
 
 .bot-actions {
