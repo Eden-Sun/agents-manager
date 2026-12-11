@@ -2602,3 +2602,10 @@ redactguard：含檔案內容或檔名的型別（`RFSFrame`、`PrivateFile`、`
 - sendwire 接上：`Wiring.LiveDebt`（`SlashDeps.Debt`）、`Wiring.Deferred`、`prompt.CodexLive` 直接用 `live.Applier`（畫面讀寫走 `paneClient`，辨識器＝`tuiprompts.IsCodexModelMigrationPrompt`／`delivery.ReviewOpen`／`poller.PaneStillBusy`；模型預設強度查 `Ext.Models`，沒有就空字串）。`Wiring.SpawnBootVersionRead` 是 Rust 的 `spawn_boot_version_read`（knownLoops 的 `codex-live`）：每個 codex run 啟動時一次的背景讀取，走 `BgTasks`（關機會 join），不是常駐迴圈，所以不登記 `c.loops`；由 start 的 Effects 呼叫。
 - cmd：`c.events.in.Queue.DeferredLive` 改呼叫 `Deferred.Schedule`；復原步驟 30 `recover_live_apply_debts` 已登記。
 - 對照表 `reports/go-p3-2545-test-mapping.tsv`。
+
+## P3 建置名額快照（#2544，`internal/runners/buildcounts`、`internal/api/buildslots`）
+
+- `GET /api/build-slots`（user_only，P2 群組 `build`，預設關閉時轉 Rust）：照 Rust `build_scheduler::status`＋`build_counts::enrich`。先在建置名額鎖內收掉過期的 held 列，再列 `build_slots`，補 `max_concurrent`／`cargo_jobs`／`test_threads`／`lease_ttl_secs`、`remote`（每台的最後健康結論）、`remote.hosts[].active／waiting`、`remote_runs`、`total_active／total_waiting`。DB 錯誤回 502 upstream。
+- `[build]` 每次請求重讀 config.toml（同 Rust `build_fresh`）：讀不了或解析失敗沿用上一次成功的值並只記一次 WARN；檔案不存在用預設。`max_concurrent` 可被 `AM_BUILD_MAX_CONCURRENT` 覆寫（看不懂或 0 不採用），`cargo_jobs` 0→2、超過 256 夾到 256，`test_threads` 夾到 256，`lease_ttl_secs` 超出 10..=86400 視為解析失敗。`[build.remote]` 的展開、target 名稱、數名額腳本、遠端呼叫登錄與健康檔沿用 `internal/cmd/remotecargo`（`ParseBuildRemote`、`SlotCounts`、`ListRemoteRuns`、`ReadHealth`）。
+- 每台的數名額探測最多 2 秒（再寬限 0.5 秒），結果（含失敗與逾時的 `null`）以 `target|remote_root` 快取 5 秒；讀不到的那台是 `null`、不算進合計，也不擋回應。指到本機熱池（`local`／`127.0.0.1`／`localhost`，且有 `$HOME`）的第一台扣掉本機 held 數（不低於 0），之後同機的不再扣。
+- `buildcounts.Snapshotter.Snapshot` 即 `buildslots.Pusher` 的 `Snapshot`（#2552 B 組）；`buildcounts.SlotLock` 是要與 acquire／sweeper 共用的那把建置名額鎖，接線時傳同一把。測試對照：`reports/go-p3-2544b-test-mapping.tsv`。

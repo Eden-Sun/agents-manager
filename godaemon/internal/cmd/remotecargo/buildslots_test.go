@@ -1,0 +1,63 @@
+//go:build unix
+
+package remotecargo
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+)
+
+func TestSlotCountsOnTheLocalRunnerCountsHeldLocks(t *testing.T) {
+	root := t.TempDir()
+	for _, d := range []string{".slots", ".queue"} {
+		if err := os.MkdirAll(filepath.Join(root, d), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(root, ".slots", "0"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	b, err := ParseBuildRemote([]byte("[build.remote]\nenabled = true\nhost = \"local\"\nremote_root = \"" + root + "//\"\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ts := b.Targets()
+	if len(ts) != 1 || !ts[0].IsLocal() || ts[0].Label() != "local" {
+		t.Fatal(ts)
+	}
+	if a, w, err := SlotCounts(ts[0], t.TempDir(), 5*time.Second); err != nil || a != 0 || w != 0 {
+		t.Fatal("an unlocked slot file is free", a, w, err)
+	}
+	f, err := os.Open(filepath.Join(root, ".slots", "0"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if err := lockFile(f, lockEX); err != nil {
+		t.Fatal(err)
+	}
+	if a, w, err := SlotCounts(ts[0], t.TempDir(), 5*time.Second); err != nil || a != 1 || w != 0 {
+		t.Fatal("a held slot lock is one running build", a, w, err)
+	}
+}
+
+func TestReadHealthFallsBackToTheLegacyFileOnlyForTheSameTarget(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, legacyHealthFile), []byte(`{"reachable":true,"checked_at":"x","target":"u@h:22"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if h, ok := ReadHealth(dir, "u@h:22"); !ok || !h.Reachable {
+		t.Fatal(h, ok)
+	}
+	if _, ok := ReadHealth(dir, "u@other:22"); ok {
+		t.Fatal("another target's legacy record is not this one's")
+	}
+	if err := recordHealth(dir, health{Reachable: false, CheckedAt: "y", Target: "u@h:22"}); err != nil {
+		t.Fatal(err)
+	}
+	if h, ok := ReadHealth(dir, "u@h:22"); !ok || h.Reachable {
+		t.Fatal("the per-target file wins", h, ok)
+	}
+}

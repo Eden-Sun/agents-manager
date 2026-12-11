@@ -377,7 +377,6 @@ POST	/api/supervisor/cli	P3-4m #2492
 PUT	/api/supervisor/cli	P3-4m #2492	
 PATCH	/api/supervisor/cli	P3-4m #2492	
 DELETE	/api/supervisor/cli	P3-4m #2492	
-GET	/api/build-slots	unassigned	未列入任何 P3 單
 GET	/api/judge/settings	unassigned	邏輯在 P3-2h／2h2（已關），缺路由接線
 PUT	/api/judge/settings	unassigned	邏輯在 P3-2h／2h2（已關），缺路由接線
 GET	/api/openai-api/settings	P3-5i #2469	
