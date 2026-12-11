@@ -1,0 +1,4 @@
+rust_file	rust_test	status	go_test
+crates/am-supervisor/src/supervisor/bot_requests.rs	verified_bot_id（task 98：header 存在但空白／非可見 ASCII 不降級）	ported	supapi.TestABlankOrNonASCIIBotHeaderIsAPresentEmptyProofNeverAMissingOne、supapi.TestAnUnprovableBotHeaderCannotAckAsTheUser、auth.TestABlankOrNonASCIIBotHeaderNeverResolvesAsTheUser
+daemon/src/runners/supervisor/api.rs	inbox role 解析（task 101：ParseRole ok=false 拒絕）	ported	supapi.TestAnInboxRoleThatDoesNotParseIsRefused
+daemon/src/runners/hookrecv.rs	receive 的 hook_inbox::accept（durable 寫入）	go_only	main.TestTheAPIHookInboxWritesTheSharedShadowStore（401／409／503 判定在 go/2502 api/core hooks.go，合併後補路由層驗收）
