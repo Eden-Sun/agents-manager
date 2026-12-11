@@ -491,3 +491,28 @@ func TestKillMasterDoesNotWaitForAHeldStderr(t *testing.T) {
 		t.Fatal("the master must be reaped")
 	}
 }
+
+func TestWaitForReportsTheRunOfAnAppliedHostAndUnknownHostsAreNotOk(t *testing.T) {
+	m, _ := newTestManager(t, false, serveLocalPing(t))
+	if _, _, ok := m.WaitFor(context.Background(), "gpu"); ok {
+		t.Fatal("a host without a run is not ok")
+	}
+	m.Apply([]hosts.HostCfg{gpuCfg()})
+	connected, errMsg, ok := m.WaitFor(context.Background(), "gpu")
+	if !ok || !connected || errMsg != "" {
+		t.Fatalf("connected=%v err=%q ok=%v", connected, errMsg, ok)
+	}
+	m.Remove("gpu")
+	if _, _, ok := m.WaitFor(context.Background(), "gpu"); ok {
+		t.Fatal("a removed host is not ok")
+	}
+}
+
+func TestWaitForSurfacesTheConnectError(t *testing.T) {
+	m, _ := newTestManager(t, true, serveLocalPing(t))
+	m.Apply([]hosts.HostCfg{gpuCfg()})
+	connected, errMsg, ok := m.WaitFor(context.Background(), "gpu")
+	if !ok || connected || !strings.Contains(errMsg, "herdr missing") {
+		t.Fatalf("connected=%v err=%q ok=%v", connected, errMsg, ok)
+	}
+}
