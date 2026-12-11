@@ -53,8 +53,11 @@ type fakeHerdr struct {
 	screens  map[string]string
 	revision map[string]uint64
 	failRead bool
+	truncate bool
+	reads    int
 	keys     [][]string
 	onKeys   func(keys []string)
+	onRead   func(n int)
 }
 
 func (h *fakeHerdr) set(pane, text string) {
@@ -76,11 +79,18 @@ type fakeClient struct {
 
 func (c fakeClient) PaneRead(_ context.Context, pane, source string, _ uint32) (herdr.PaneRead, error) {
 	c.h.mu.Lock()
-	defer c.h.mu.Unlock()
 	if c.h.failRead {
+		c.h.mu.Unlock()
 		return herdr.PaneRead{}, errors.New("refused")
 	}
-	return herdr.PaneRead{PaneID: pane, Source: source, Format: "plain", Text: c.h.screens[pane], Revision: c.h.revision[pane]}, nil
+	c.h.reads++
+	r := herdr.PaneRead{PaneID: pane, Source: source, Format: "plain", Text: c.h.screens[pane], Revision: c.h.revision[pane], Truncated: c.h.truncate}
+	n, on := c.h.reads, c.h.onRead
+	c.h.mu.Unlock()
+	if on != nil {
+		on(n)
+	}
+	return r, nil
 }
 
 func (c fakeClient) PaneSendKeys(_ context.Context, _ string, keys []string) error {
@@ -527,5 +537,129 @@ func TestConstantsMatchRust(t *testing.T) {
 	}
 	if Settle != 700*time.Millisecond || MountGrace != 900*time.Millisecond || MaxStrayCleanups != 2 {
 		t.Fatal("constants")
+	}
+}
+
+func (g *rig) afterReads(hooks map[int]func()) {
+	g.herdr.mu.Lock()
+	g.herdr.onRead = func(n int) {
+		if fn := hooks[n]; fn != nil {
+			fn()
+		}
+	}
+	g.herdr.mu.Unlock()
+}
+
+func (g *rig) movePane(pane string) func() {
+	return func() { g.exec("UPDATE runs SET pane_id=? WHERE id=?", pane, g.run.ID) }
+}
+
+func (g *rig) agy(screen string) {
+	g.exec("UPDATE bots SET kind='agy' WHERE id='survey'")
+	g.herdr.set(g.pane, screen)
+}
+
+const agyStray = " Gemini 4 Neon\n" + agyRule + "\n> 0\n" + agyRule + "\n? for shortcuts\n"
+
+func TestAnAuthorityChangeAfterTheFinalSurveyReadSendsNoZero(t *testing.T) {
+	g := newRig(t)
+	g.afterReads(map[int]func(){2: g.movePane("pane-replaced")})
+	if g.dismiss() || len(g.herdr.pressed()) != 0 {
+		t.Fatal("the check after the final read refuses the 0")
+	}
+}
+
+func TestAnAuthorityThatChangedAndCameBackBeforeTheFinalReadSendsNoZero(t *testing.T) {
+	g := newRig(t)
+	g.arm("survey_before_first_key", g.movePane("pane-replaced"))
+	g.afterReads(map[int]func(){2: g.movePane(g.pane)})
+	if g.dismiss() || len(g.herdr.pressed()) != 0 {
+		t.Fatal("the check before the final read refuses the 0")
+	}
+}
+
+func TestAnAuthorityChangeBeforeTheStrayZeroBackspaceSendsNoBackspace(t *testing.T) {
+	g := newRig(t)
+	stray := fixture(t, "claude-2.1.332-survey-stray-zero.txt")
+	g.herdr.set(g.pane, strings.ReplaceAll(stray, "❯\u00a00", "❯\u00a0"))
+	g.arm("survey_after_zero", func() { g.herdr.set(g.pane, stray) })
+	g.arm("survey_before_backspace", g.movePane("pane-replaced"))
+	g.dismiss()
+	eqKeys(t, g.herdr.pressed(), keys("0"))
+}
+
+func TestAnAuthorityChangeAfterTheZeroSkipsTheSecondStage(t *testing.T) {
+	g := newRig(t)
+	g.arm("survey_after_zero", g.movePane("pane-replaced"))
+	g.afterReads(map[int]func(){4: g.movePane(g.pane)})
+	if !g.dismiss() {
+		t.Fatal("the first 0 was authorized")
+	}
+	eqKeys(t, g.herdr.pressed(), keys("0"))
+}
+
+func TestAnAuthorityChangeAroundTheFinalSecondStageReadSendsNoEnter(t *testing.T) {
+	for name, set := range map[string]func(g *rig){
+		"after the final read": func(g *rig) { g.afterReads(map[int]func(){5: g.movePane("pane-replaced")}) },
+		"changed and came back": func(g *rig) {
+			g.arm("survey_before_enter", g.movePane("pane-replaced"))
+			g.afterReads(map[int]func(){5: g.movePane(g.pane)})
+		},
+	} {
+		g := newRig(t)
+		set(g)
+		if !g.dismiss() {
+			t.Fatal(name, "the first 0 was authorized")
+		}
+		eqKeys(t, g.herdr.pressed(), keys("0"))
+	}
+}
+
+func TestAnAgySurveyThatClosedOrMovedBetweenReadsGetsNoZero(t *testing.T) {
+	for name, hook := range map[string]func(g *rig) func(){
+		"closed":    func(g *rig) func() { return func() { g.herdr.set(g.pane, agyStray) } },
+		"truncated": func(g *rig) func() { return func() { g.herdr.mu.Lock(); g.herdr.truncate = true; g.herdr.mu.Unlock() } },
+		"moved":     func(g *rig) func() { return g.movePane("pane-replaced") },
+	} {
+		g := newRig(t)
+		g.agy(agySurvey)
+		g.afterReads(map[int]func(){map[string]int{"closed": 1, "truncated": 1, "moved": 2}[name]: hook(g)})
+		if g.dismiss() || len(g.herdr.pressed()) != 0 {
+			t.Fatal(name, g.herdr.pressed())
+		}
+	}
+}
+
+func TestAnAgyStrayZeroOnAReplacedOrForeignPaneGetsNoBackspace(t *testing.T) {
+	for name, after := range map[string]func(g *rig){
+		"pane replaced": func(g *rig) { g.movePane("pane-replaced")() },
+		"truncated read": func(g *rig) {
+			g.herdr.mu.Lock()
+			g.herdr.truncate = true
+			g.herdr.mu.Unlock()
+		},
+	} {
+		g := newRig(t)
+		g.agy(agySurvey)
+		g.herdr.onKeys = func(k []string) {
+			if k[0] == "0" {
+				g.herdr.set(g.pane, agyStray)
+				after(g)
+			}
+		}
+		if !g.dismiss() {
+			t.Fatal(name, "the 0 was authorized")
+		}
+		eqKeys(t, g.herdr.pressed(), keys("0"))
+	}
+}
+
+func TestAnAgySurveySeenOnlyInATruncatedFirstReadGetsNoZero(t *testing.T) {
+	g := newRig(t)
+	g.agy(agySurvey)
+	g.herdr.truncate = true
+	g.afterReads(map[int]func(){1: func() { g.herdr.mu.Lock(); g.herdr.truncate = false; g.herdr.mu.Unlock() }})
+	if g.dismiss() || len(g.herdr.pressed()) != 0 {
+		t.Fatal(g.herdr.pressed())
 	}
 }

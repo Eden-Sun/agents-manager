@@ -178,7 +178,10 @@ func (o *Observer) pendingFor(ctx context.Context, bot db.Bot, run db.Run, sessi
 		return nil
 	}
 	if host != localHost {
-		qs, _ := o.d.Rollouts.RemotePending(ctx, bot, run, host, session)
+		qs, ok := o.d.Rollouts.RemotePending(ctx, bot, run, host, session)
+		if !ok {
+			return nil
+		}
 		return qs
 	}
 	log, ok := o.d.Rollouts.LocalTail(ctx, bot, session)

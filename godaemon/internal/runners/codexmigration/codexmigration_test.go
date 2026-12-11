@@ -3,6 +3,7 @@ package codexmigration
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"os"
 	"slices"
 	"strings"
@@ -13,6 +14,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/appstate"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/messages"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports/portstest"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/testdb"
 )
@@ -42,9 +44,22 @@ func (m storeMessages) Insert(ctx context.Context, n messages.NewMessage) (out d
 	return out, err
 }
 
-type cwdNever struct{ calls int }
+type cwdFake struct {
+	locks    *appstate.BotLocks
+	answer   bool
+	err      error
+	calls    int
+	unlocked int
+}
 
-func (c *cwdNever) AnswerIfShown(context.Context, db.Run) (bool, error) { c.calls++; return false, nil }
+func (c *cwdFake) AnswerIfShown(_ context.Context, run db.Run) (bool, error) {
+	c.calls++
+	if guard, ok := c.locks.TryLockBot(ports.BotID(run.BotID)); ok {
+		c.unlocked++
+		guard.Unlock()
+	}
+	return c.answer, c.err
+}
 
 type rig struct {
 	t       *testing.T
@@ -56,6 +71,9 @@ type rig struct {
 	mu      sync.Mutex
 	flushes map[string]int
 	emits   map[string]int
+	locks   *appstate.BotLocks
+	cwd     *cwdFake
+	changed map[string]int
 	childs  []string
 	forgets []string
 }
@@ -69,16 +87,18 @@ func newRig(t *testing.T) *rig {
 	}
 	raw.SetMaxOpenConns(1)
 	t.Cleanup(func() { raw.Close() })
-	g := &rig{t: t, ctx: context.Background(), store: store, raw: raw, panes: portstest.NewFakeRunPaneReader(), flushes: map[string]int{}, emits: map[string]int{}}
+	g := &rig{t: t, ctx: context.Background(), store: store, raw: raw, panes: portstest.NewFakeRunPaneReader(), flushes: map[string]int{}, emits: map[string]int{},
+		locks: appstate.NewBotLocks(), changed: map[string]int{}}
+	g.cwd = &cwdFake{locks: g.locks}
 	g.tr, err = New(g.ctx, Deps{
 		Store:             store,
 		Panes:             g.panes,
-		Locks:             appstate.NewBotLocks(),
+		Locks:             g.locks,
 		Tasks:             &portstest.FakeBgTasks{},
 		Messages:          storeMessages{store},
-		CwdPrompt:         &cwdNever{},
+		CwdPrompt:         g.cwd,
 		EmitBotStatus:     func(_ context.Context, bot string) { g.mu.Lock(); g.emits[bot]++; g.mu.Unlock() },
-		BotStatusChanged:  func(context.Context, string) {},
+		BotStatusChanged:  func(_ context.Context, bot string) { g.mu.Lock(); g.changed[bot]++; g.mu.Unlock() },
 		OnChildBlocked:    func(run db.Run) { g.mu.Lock(); g.childs = append(g.childs, run.ID); g.mu.Unlock() },
 		ChildAlertsForget: func(bot string) { g.mu.Lock(); g.forgets = append(g.forgets, bot); g.mu.Unlock() },
 		FlushQueued:       func(bot string) { g.mu.Lock(); g.flushes[bot]++; g.mu.Unlock() },
@@ -389,6 +409,82 @@ func TestObserveReadsThePaneAndSkipsNonCodexBots(t *testing.T) {
 	g.tr.Observe(g.ctx, g.run(cl))
 	if g.tr.IsOpen(cl) || g.run(cl).AgentStatus != "idle" {
 		t.Fatal("non-codex bot must be ignored")
+	}
+}
+
+func (g *rig) openEpisode(bot string) string {
+	g.t.Helper()
+	g.panes.SetPlain("pane-"+bot, fixture(g.t, "codex-0.157-model-migration.txt"))
+	id := g.fakeRun(bot)
+	g.observe(id, fixture(g.t, "codex-0.157-model-migration.txt"))
+	if !g.tr.IsOpen(id) {
+		g.t.Fatal("episode")
+	}
+	g.panes.SetPlain("pane-"+bot, fixture(g.t, "codex-0.172-cwd-fork-prompt.txt"))
+	g.takeFlushes(bot)
+	return id
+}
+
+func TestAShownCwdPromptIsAnsweredUnderTheBotLockAndReleasesTheQueue(t *testing.T) {
+	g := newRig(t)
+	bot := g.codexBot("codex-cwd")
+	id := g.openEpisode(bot)
+	g.cwd.answer = true
+	g.tr.Observe(g.ctx, g.run(id))
+	if g.cwd.calls != 1 || g.cwd.unlocked != 0 {
+		t.Fatal("answered once while holding the bot lock", g.cwd.calls, g.cwd.unlocked)
+	}
+	if g.changed[bot] != 1 || g.takeFlushes(bot) != 1 || !g.tr.IsOpen(id) {
+		t.Fatal("an answered prompt reports status, flushes the queue and skips the dialog pass", g.changed[bot], g.tr.IsOpen(id))
+	}
+	if guard, ok := g.locks.TryLockBot(ports.BotID(bot)); !ok {
+		t.Fatal("the bot lock is released")
+	} else {
+		guard.Unlock()
+	}
+}
+
+func TestACwdPromptFallsThroughToTheDialogPassWhenNotAnswered(t *testing.T) {
+	for name, set := range map[string]func(g *rig, bot string) func(){
+		"lock busy": func(g *rig, bot string) func() {
+			guard, _ := g.locks.TryLockBot(ports.BotID(bot))
+			g.cwd.answer = true
+			return guard.Unlock
+		},
+		"not answered": func(g *rig, _ string) func() { return func() {} },
+		"answer error": func(g *rig, _ string) func() {
+			g.cwd.answer, g.cwd.err = true, errors.New("pane gone")
+			return func() {}
+		},
+	} {
+		g := newRig(t)
+		bot := g.codexBot("codex-cwd")
+		id := g.openEpisode(bot)
+		release := set(g, bot)
+		g.tr.Observe(g.ctx, g.run(id))
+		release()
+		wantCalls := 1
+		if name == "lock busy" {
+			wantCalls = 0
+		}
+		if g.cwd.calls != wantCalls || g.changed[bot] != 0 {
+			t.Fatal(name, "calls", g.cwd.calls, "status", g.changed[bot])
+		}
+		if g.tr.IsOpen(id) || g.run(id).AgentStatus != "idle" {
+			t.Fatal(name, "the dialog pass still runs and closes the episode")
+		}
+	}
+}
+
+func TestAScreenWithoutTheCwdPromptNeverAsksToAnswerIt(t *testing.T) {
+	g := newRig(t)
+	bot := g.codexBot("codex-cwd")
+	id := g.openEpisode(bot)
+	g.panes.SetPlain("pane-"+bot, idle)
+	g.cwd.answer = true
+	g.tr.Observe(g.ctx, g.run(id))
+	if g.cwd.calls != 0 || g.tr.IsOpen(id) {
+		t.Fatal(g.cwd.calls, g.tr.IsOpen(id))
 	}
 }
 
