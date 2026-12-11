@@ -1,6 +1,7 @@
 package delivery
 
 import (
+	"context"
 	"strings"
 	"testing"
 )
@@ -127,5 +128,30 @@ func TestMayPressRetrySubmitNeedsAllFourConditions(t *testing.T) {
 	edited := strings.Replace(codexCompletionDraftScreen, "$AM_OUTBOX", "$OTHER", 1)
 	if mayPress("codex", edited, codexCompletionDraft, false, false) {
 		t.Fatal("a box holding a different draft is not ours to send")
+	}
+}
+
+type countingTypist struct {
+	*fakeTypist
+	reads int
+}
+
+func (c *countingTypist) ReadStyled(ctx context.Context, pane, source string, lines uint32) (string, error) {
+	c.reads++
+	return c.fakeTypist.ReadStyled(ctx, pane, source, lines)
+}
+
+func TestServicesDismissCodexCompletionSendsNoEscapeIntoAPromptDialog(t *testing.T) {
+	screen := rustFixture(t, "codex-0.171.0-workspace-approval.txt") + "\nno matches\n\n  enter insert · esc close\n\n" + codexCompletionDraftScreen
+	if !codexDialogOpen(screen) || !CodexCompletionOpen(screen) || !ComposerStillHolds("codex", screen, codexCompletionDraft) {
+		t.Fatal("fixture: the menu is open over our draft while the approval dialog is also on screen")
+	}
+	p := &countingTypist{fakeTypist: &fakeTypist{}}
+	ok, err := sendServices(&fakeLate{}).DismissCodexCompletion(context.Background(), p, "pane", "codex", screen, codexCompletionDraft)
+	if ok || err != nil {
+		t.Fatalf("Escape is the approval dialog's \"No\": %v %v", ok, err)
+	}
+	if len(p.keys) != 0 || p.reads != 0 {
+		t.Fatalf("no key and no reread: %v %d", p.keys, p.reads)
 	}
 }
