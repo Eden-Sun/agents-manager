@@ -4603,6 +4603,14 @@ statusLine 只在狀態改變時送，值是 0／false 的欄位會省略。
   沒有進行中的回合就不接：存著的是已經結束那一回合的狀態，不該擋住下一則排隊訊息。
 - **閒置收起**：agy 停機前重讀一次背景工作數，有就不收；這次讀不到也不收、下一輪再看。一鍵重啟維持 §6.9（讀不到不擋，#767）。
 
+## 12b. muse 支援（Meta Muse Code，#2561）
+
+第一階段只有 kind 管線：`muse` 在 `config::KINDS` 裡，可建立／`agm hire --kind muse`，啟動走 herdr `agent.start` 的 `kind: "muse"`。
+
+- **啟動參數**：`auto_approve` 開著帶 `--yolo`（關審核與 sandbox、信任工作目錄），關著不帶任何權限旗標；有 session id 時 `resume <id>`（子命令，排最前面）。模型、強度、persona 尚未帶旗標，muse 用自己的預設。
+- **安裝與登入探測**：`PROBE_SH` 找 `muse` 的絕對路徑與 `--version`；`~/.config/muse/auth.json` 非空＝已登入。安裝指令 `curl -fsSL https://dev.meta.ai/install.sh | bash`。
+- **尚未支援**：hook（回合狀態只靠 herdr 的 agent 狀態與終端快照）、models API、額度、上游更新、fork、多帳號身份、子 agent 的 shim 補旗標。這些等 `reports/muse-cli-probe.md` 的實測結果再補，補上後改寫本節。
+
 ## 13. 專案設定
 
 點選側欄專案標題開啟專案設定；專案群組聊天與群組任務畫面已移除。既有 `messages.group_id` 欄位留在 SQLite 以相容舊資料，daemon 不再讀寫或輸出此欄位。

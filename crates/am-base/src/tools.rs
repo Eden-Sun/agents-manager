@@ -139,7 +139,7 @@ am_abs() {
   case "$_p" in /*) ;; *) _p="" ;; esac
   printf '%s' "$_p"
 }
-for k in claude codex grok agy; do
+for k in claude codex grok agy muse; do
   p=$(am_abs "$k")
   printf 'AM_PATH %s %s\n' "$k" "$p"
   if [ -n "$p" ]; then
@@ -166,6 +166,7 @@ GH="${GROK_HOME:-$HOME/.grok}"
 if [ -s "$GH/auth.json" ] && grep -Eq '"[^"]+"[[:space:]]*:[[:space:]]*("[^"]+"|\{)' "$GH/auth.json" 2>/dev/null; then printf 'AM_LOGIN grok 1\n'; else printf 'AM_LOGIN grok 0\n'; fi
 # agy 的憑證：Linux 是 600 的檔案；macOS 放 login Keychain（service `gemini`、account `antigravity`），沒有那個檔。
 if [ -s "$HOME/.gemini/antigravity-cli/antigravity-oauth-token" ] || { command -v security >/dev/null 2>&1 && security find-generic-password -s gemini -a antigravity >/dev/null 2>&1; }; then printf 'AM_LOGIN agy 1\n'; else printf 'AM_LOGIN agy 0\n'; fi
+if [ -s "$HOME/.config/muse/auth.json" ]; then printf 'AM_LOGIN muse 1\n'; else printf 'AM_LOGIN muse 0\n'; fi
 "#, alias_sh!());
 
 /// `AM_TZ +0800` → 28800。不是 `±HHMM` 就是 None。
@@ -1401,6 +1402,7 @@ elif command -v brew >/dev/null 2>&1; then brew install codex; \
 else echo \"codex needs npm or Homebrew: install Node.js (https://nodejs.org) or Homebrew (https://brew.sh) first\" >&2; exit 1; fi'",
         ),
         "grok" => Some("curl -fsSL https://x.ai/cli/install.sh | bash"),
+        "muse" => Some("curl -fsSL https://dev.meta.ai/install.sh | bash"),
         _ => None,
     }
 }
@@ -1415,6 +1417,7 @@ pub fn install_prompt(kind: &str) -> Option<String> {
             "codex login --device-auth",
         ),
         "grok" => ("xAI Grok CLI", "官方安裝腳本", "grok login"),
+        "muse" => ("Meta Muse Code", "官方安裝腳本", "muse login"),
         _ => return None,
     };
     Some(format!(
