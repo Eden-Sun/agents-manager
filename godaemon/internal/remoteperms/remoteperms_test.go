@@ -1,0 +1,218 @@
+package remoteperms
+
+import (
+	"context"
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"testing"
+
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/hosts"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
+)
+
+func runScript(t *testing.T, home, path string) string {
+	t.Helper()
+	cmd := exec.Command("/bin/sh", "-c", Script(hosts.RemoteRoot))
+	cmd.Env = []string{"HOME=" + home, "PATH=" + path}
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("one chmod failure never fails the whole sweep: %v", err)
+	}
+	return string(out)
+}
+
+func modeOf(t *testing.T, p string) os.FileMode {
+	t.Helper()
+	info, err := os.Stat(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return info.Mode().Perm()
+}
+
+func fakeChmod(t *testing.T, home, body string) string {
+	t.Helper()
+	bin := filepath.Join(home, "bin")
+	if err := os.MkdirAll(bin, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(bin, "chmod"), []byte(body), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return bin + ":/usr/bin:/bin"
+}
+
+func TestASweepTightensDirectoriesThatWereLeftWideOpen(t *testing.T) {
+	home := t.TempDir()
+	bots := filepath.Join(home, hosts.RemoteRoot, "bots")
+	old := filepath.Join(bots, "b-old")
+	spool := filepath.Join(old, "hook-spool.jsonl")
+	if err := os.MkdirAll(old, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(spool, []byte("{\"payload\":\"secret\"}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for p, m := range map[string]os.FileMode{spool: 0o644, old: 0o755, bots: 0o755} {
+		if err := os.Chmod(p, m); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := Count(runScript(t, home, "/usr/bin:/bin")); got != (Tightened{Tightened: 1}) {
+		t.Fatalf("count = %+v", got)
+	}
+	if modeOf(t, bots) != 0o700 || modeOf(t, old) != 0o700 || modeOf(t, spool) != 0o600 {
+		t.Fatalf("modes %o %o %o", modeOf(t, bots), modeOf(t, old), modeOf(t, spool))
+	}
+	if raw, _ := os.ReadFile(spool); string(raw) != "{\"payload\":\"secret\"}\n" {
+		t.Fatal("only permissions change")
+	}
+}
+
+func TestADirectoryWhoseChmodFailsIsReportedAsFailed(t *testing.T) {
+	home := t.TempDir()
+	bad := filepath.Join(home, hosts.RemoteRoot, "bots", "b-bad")
+	if err := os.MkdirAll(bad, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(bad, "hook-spool.jsonl"), []byte("x\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	path := fakeChmod(t, home, "#!/bin/sh\necho 'chmod: Read-only file system' >&2\nexit 1\n")
+	if got := Count(runScript(t, home, path)); got != (Tightened{Failed: 1}) {
+		t.Fatalf("count = %+v", got)
+	}
+}
+
+func TestABotsRootChmodFailureIsReportedAsFailed(t *testing.T) {
+	home := t.TempDir()
+	old := filepath.Join(home, hosts.RemoteRoot, "bots", "b-old")
+	if err := os.MkdirAll(old, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(old, "hook-spool.jsonl"), []byte("secret\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	path := fakeChmod(t, home, "#!/bin/sh\ncase \"$2\" in */bots) exit 1 ;; esac\nexec /bin/chmod \"$@\"\n")
+	if got := Count(runScript(t, home, path)); got != (Tightened{Failed: 1}) {
+		t.Fatalf("a bots root that stays open is a failure so the retry runs: %+v", got)
+	}
+}
+
+func TestAHostWithNoBotDirectoryIsNotAnError(t *testing.T) {
+	if out := runScript(t, t.TempDir(), "/usr/bin:/bin"); strings.TrimSpace(out) != "" {
+		t.Fatalf("out = %q", out)
+	}
+}
+
+type fakeHosts struct{ local, connected, missing bool }
+
+func (h fakeHosts) Fence(_ context.Context, host string) (ports.HostFence, bool, bool, bool) {
+	return ports.HostFence{HostID: ports.HostID(host), Generation: 1}, h.local, h.connected, !h.missing
+}
+
+type fakeExec struct {
+	ports.HostExecPort
+	calls int
+	res   ports.ExecResult
+	err   error
+}
+
+func (f *fakeExec) PortMode() ports.Mode { return ports.ModeLive }
+
+func (f *fakeExec) Exec(_ context.Context, _ ports.HostFence, _ string, _ []byte) (ports.ExecResult, error) {
+	f.calls++
+	return f.res, f.err
+}
+
+func newT(h fakeHosts, x *fakeExec, shadow bool) *Tightener {
+	return New(Deps{Hosts: h, Exec: x, Root: func() string { return hosts.RemoteRoot }, Shadow: shadow})
+}
+
+func owes(t *Tightener, host string) bool {
+	for _, h := range t.Owed() {
+		if h == host {
+			return true
+		}
+	}
+	return false
+}
+
+func TestAHostWhoseSweepFailedStaysOwedUntilItSucceeds(t *testing.T) {
+	x := &fakeExec{err: errors.New("ssh: connection reset")}
+	tt := newT(fakeHosts{connected: true}, x, false)
+	ctx := context.Background()
+	tt.RunOnce(ctx, "owed")
+	if !owes(tt, "owed") {
+		t.Fatal("a failed sweep is owed")
+	}
+	x.err, x.res = nil, ports.ExecResult{Stdout: "AM_TIGHTENED\n"}
+	tt.RetryOwed(ctx)
+	if owes(tt, "owed") {
+		t.Fatal("a tightened host is no longer owed")
+	}
+	x.res = ports.ExecResult{Stdout: "AM_TIGHTENED\nAM_TIGHTEN_FAILED\n"}
+	tt.RunOnce(ctx, "owed")
+	if !owes(tt, "owed") {
+		t.Fatal("one failed directory keeps the host owed")
+	}
+	x.res = ports.ExecResult{Stdout: "AM_TIGHTENED\n", ExitCode: 1}
+	tt.RunOnce(ctx, "exit")
+	if !owes(tt, "exit") {
+		t.Fatal("a non-zero exit is a failure like ssh_exec")
+	}
+}
+
+func TestLocalDisconnectedOrUnknownHostsAreSkippedWithoutSSH(t *testing.T) {
+	for name, h := range map[string]fakeHosts{
+		"local":        {local: true, connected: true},
+		"disconnected": {},
+		"unknown":      {connected: true, missing: true},
+	} {
+		x := &fakeExec{res: ports.ExecResult{Stdout: "AM_TIGHTEN_FAILED\n"}}
+		tt := newT(h, x, false)
+		tt.RunOnce(context.Background(), "h")
+		if x.calls != 0 || owes(tt, "h") {
+			t.Errorf("%s: calls=%d owed=%v", name, x.calls, owes(tt, "h"))
+		}
+	}
+}
+
+func TestShadowModeNeverRunsSSH(t *testing.T) {
+	x := &fakeExec{res: ports.ExecResult{Stdout: "AM_TIGHTEN_FAILED\n"}}
+	tt := newT(fakeHosts{connected: true}, x, true)
+	tt.RunOnce(context.Background(), "remote")
+	tt.RetryOwed(context.Background())
+	if x.calls != 0 || owes(tt, "remote") {
+		t.Fatalf("shadow mode ran ssh %d times, owed=%v", x.calls, owes(tt, "remote"))
+	}
+	live := newT(fakeHosts{connected: true}, x, false)
+	live.RunOnce(context.Background(), "remote")
+	if x.calls != 1 {
+		t.Fatal("the same host runs ssh outside shadow mode")
+	}
+}
+
+func TestTheScriptIsTheRustOneVerbatim(t *testing.T) {
+	raw, err := os.ReadFile("../../../daemon/src/remote_perms.rs")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := regexp.MustCompile(`(?s)pub\(crate\) fn tighten_script\(root: &str\) -> String \{\s*format!\(\s*"(.*?)"\s*\)\s*\}`).FindSubmatch(raw)
+	if m == nil {
+		t.Fatal("tighten_script not found in the Rust source")
+	}
+	body := regexp.MustCompile(`\\\n\s*`).ReplaceAllString(string(m[1]), "")
+	body = strings.NewReplacer(`\\`, `\`, `\n`, "\n", `\"`, `"`).Replace(body)
+	body = strings.ReplaceAll(body, "{root}", "ROOT")
+	if got := Script("ROOT"); got != body {
+		t.Fatalf("script drifted from Rust\ngo:\n%s\nrust:\n%s", got, body)
+	}
+	if !strings.Contains(string(raw), "const RETRY_EVERY: std::time::Duration = std::time::Duration::from_secs(300);") || RetryEvery.Seconds() != 300 {
+		t.Fatal("retry interval drifted")
+	}
+}

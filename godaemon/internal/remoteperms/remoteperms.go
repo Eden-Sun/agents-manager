@@ -21,9 +21,10 @@ type Hosts interface {
 }
 
 type Deps struct {
-	Hosts Hosts
-	Exec  ports.HostExecPort
-	Root  func() string
+	Hosts  Hosts
+	Exec   ports.HostExecPort
+	Root   func() string
+	Shadow bool
 }
 
 type Tightener struct {
@@ -88,6 +89,9 @@ func (t *Tightener) RunOnce(ctx context.Context, host string) {
 }
 
 func (t *Tightener) Tighten(ctx context.Context, host string) (Tightened, error) {
+	if t.d.Shadow {
+		return Tightened{}, nil
+	}
 	fence, local, connected, ok := t.d.Hosts.Fence(ctx, host)
 	if !ok || local || !connected {
 		return Tightened{}, nil
