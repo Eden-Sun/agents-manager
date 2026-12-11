@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -101,9 +102,27 @@ func TestReplayModeNeverTouchesSSHOrRemoteExec(t *testing.T) {
 	exec := &denyExec{}
 	ssh := &countingSSH{mode: ports.ModeReplay}
 	rec := &recorder{}
-	m, err := New(Config{Auth: auth, Exec: exec, SSH: ssh, Hooks: rec, Slug: "replay", HasSlug: true})
+	m, err := New(Config{Auth: auth, Exec: exec, SSH: ssh, Hooks: rec, Slug: "replay-" + strconv.Itoa(os.Getpid()), HasSlug: true})
 	if err != nil {
 		t.Fatal(err)
+	}
+	owned := []string{m.ctlPath("gpu"), m.localSockPath("gpu")}
+	if err := os.MkdirAll(filepath.Dir(owned[0]), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(filepath.Dir(owned[0])) })
+	for _, p := range owned {
+		if err := os.WriteFile(p, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	untouched := func(step string) {
+		t.Helper()
+		for _, p := range owned {
+			if _, err := os.Stat(p); err != nil {
+				t.Fatalf("%s removed a path replay never created: %s", step, p)
+			}
+		}
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	joined := make(chan struct{})
@@ -116,22 +135,31 @@ func TestReplayModeNeverTouchesSSHOrRemoteExec(t *testing.T) {
 	if st, ok := m.StatusOf("gpu"); !ok || st.Connected || st.Error != ReplayError {
 		t.Fatalf("status %+v %v", st, ok)
 	}
+	start := time.Now()
 	if connected, msg, ok := m.Reconnect(context.Background(), "gpu"); !ok || connected || msg != ReplayError {
 		t.Fatalf("reconnect %v %q %v", connected, msg, ok)
 	}
+	if time.Since(start) > 200*time.Millisecond {
+		t.Fatal("replay reconnect answers at once, without the connection wait")
+	}
+	canceled, stop := context.WithCancel(context.Background())
+	stop()
+	if connected, msg, ok := m.Reconnect(canceled, "gpu"); !ok || connected || msg != ReplayError {
+		t.Fatalf("a canceled replay reconnect still answers the fixed error: %v %q %v", connected, msg, ok)
+	}
+	if _, _, ok := m.Reconnect(context.Background(), "nope"); ok {
+		t.Fatal("an unknown host is not found")
+	}
+	untouched("Reconnect")
 	if err := m.ControlForward(context.Background(), "gpu", "cancel", 1, 2); err == nil {
 		t.Fatal("replay must refuse port forwarding")
 	}
-	if err := os.MkdirAll(filepath.Dir(m.ctlPath("gpu")), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(m.ctlPath("gpu"), nil, 0o600); err != nil {
-		t.Fatal(err)
-	}
 	m.Remove("gpu")
-	_ = os.Remove(m.ctlPath("gpu"))
+	untouched("Remove")
+	m.Apply([]hosts.HostCfg{gpuCfg()})
 	cancel()
 	<-joined
+	untouched("Shutdown")
 	if len(ssh.calls()) != 0 || exec.calls != 0 || rec.count(func(r *recorder) int { return r.connected }) != 0 {
 		t.Fatalf("replay touched ssh %v or exec %d", ssh.calls(), exec.calls)
 	}

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io/fs"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -121,8 +122,10 @@ func (a fakeAliases) Poll(_ context.Context, host string, _ ports.HostFence) ([]
 }
 
 type fakeVersions struct {
-	rec  *recorder
-	hang map[string]bool
+	rec     *recorder
+	hang    map[string]bool
+	stuck   chan struct{}
+	release chan struct{}
 }
 
 func (v fakeVersions) ProbeCLI(ctx context.Context, host string, _ ports.HostFence) *string {
@@ -130,14 +133,15 @@ func (v fakeVersions) ProbeCLI(ctx context.Context, host string, _ ports.HostFen
 		<-ctx.Done()
 		return nil
 	}
+	if v.release != nil {
+		v.stuck <- struct{}{}
+		<-v.release
+	}
 	cli := "herdr 0.9.2"
 	return &cli
 }
 
 func (v fakeVersions) Refresh(ctx context.Context, host string, _ ports.HostFence, cli *string) bool {
-	if ctx.Err() != nil {
-		return false
-	}
 	v.rec.add("refresh " + host + " " + *cli)
 	return true
 }
@@ -215,6 +219,7 @@ type fakeAfter struct {
 	rec     *recorder
 	failRec bool
 	startup chan struct{}
+	set     *Set
 }
 
 func (a *fakeAfter) Reconcile(context.Context, string) error {
@@ -225,7 +230,21 @@ func (a *fakeAfter) Reconcile(context.Context, string) error {
 	return nil
 }
 func (a *fakeAfter) RearmRelay(context.Context, string) { a.rec.add("rearm") }
-func (a *fakeAfter) Followups(context.Context, string)  { a.rec.add("followups") }
+func (a *fakeAfter) queued(step string) {
+	if a.set == nil {
+		a.rec.add(step)
+		return
+	}
+	peek := func(q *jobQueue) string {
+		q.mu.Lock()
+		defer q.mu.Unlock()
+		return strings.Join(q.queue, ",")
+	}
+	a.rec.add(step + " detect=" + peek(a.set.detects) + " tighten=" + peek(a.set.tightens))
+}
+func (a *fakeAfter) BeforeDetect(context.Context, string)  { a.queued("before-detect") }
+func (a *fakeAfter) BeforeTighten(context.Context, string) { a.queued("before-tighten") }
+func (a *fakeAfter) AfterTighten(context.Context, string)  { a.queued("after-tighten") }
 func (a *fakeAfter) WaitStartupReady(context.Context) {
 	a.rec.add("startup")
 	if a.startup != nil {

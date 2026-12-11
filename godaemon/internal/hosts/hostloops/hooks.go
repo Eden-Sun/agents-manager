@@ -20,7 +20,9 @@ type HostEvents interface {
 type AfterConnect interface {
 	Reconcile(ctx context.Context, host string) error
 	RearmRelay(ctx context.Context, host string)
-	Followups(ctx context.Context, host string)
+	BeforeDetect(ctx context.Context, host string)
+	BeforeTighten(ctx context.Context, host string)
+	AfterTighten(ctx context.Context, host string)
 	WaitStartupReady(ctx context.Context)
 	Autostart(ctx context.Context, host string, reconciled bool)
 }
@@ -74,11 +76,15 @@ func (h *Hooks) HostConnected(ctx context.Context, host string) {
 	if reconciled {
 		h.after.RearmRelay(ctx, host)
 	}
-	h.after.Followups(ctx, host)
+	h.after.BeforeDetect(ctx, host)
 	if h.loops != nil {
 		h.loops.Detect(host)
+	}
+	h.after.BeforeTighten(ctx, host)
+	if h.loops != nil {
 		h.loops.TightenSoon(host)
 	}
+	h.after.AfterTighten(ctx, host)
 	h.after.WaitStartupReady(ctx)
 	h.after.Autostart(ctx, host, reconciled)
 }

@@ -183,6 +183,8 @@ func (m *Manager) goTracked(fn func()) {
 
 func (m *Manager) Authority() *hostauth.Manager { return m.auth }
 
+func (m *Manager) Replay() bool { return m.replay }
+
 func (m *Manager) ctlPath(name string) string {
 	return filepath.Join(hosts.ShortDir(m.cfg.Slug, m.cfg.HasSlug), name+".ctl")
 }
@@ -254,6 +256,12 @@ func (m *Manager) Reconnect(ctx context.Context, name string) (connected bool, e
 		}
 		st, _ := m.StatusOf(hosts.LocalHost)
 		return ok, st.Error, true
+	}
+	if m.replay {
+		if _, ok := m.auth.Resolve(name); !ok {
+			return false, "", false
+		}
+		return false, ReplayError, true
 	}
 	fence, ok := m.auth.Reconnect(name)
 	if !ok {
