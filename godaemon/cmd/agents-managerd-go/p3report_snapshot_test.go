@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 	"unsafe"
+
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 )
 
 type p3Missing interface{ Missing() []string }
@@ -41,6 +43,7 @@ type p3Snapshot struct {
 	StartSeconds     float64             `json:"start_seconds"`
 	ShutdownLeft     []string            `json:"shutdown_left"`
 	DenyCalls        int64               `json:"deny_calls"`
+	CoreTables       []p3CoreTables      `json:"core_tables"`
 }
 
 func p3Readable(v reflect.Value) reflect.Value {
@@ -92,6 +95,17 @@ func TestP3ReportSnapshot(t *testing.T) {
 	}()
 	opts := shadowOptions(t)
 	opts.shadowRun = true
+	watched := []struct{ label, path string }{{"shadow_source", opts.shadowDB}, {"live", db.Path(opts.dataDir)}}
+	befores := make([]map[string]p3TableSum, len(watched))
+	beforeErrs := make([]error, len(watched))
+	for i, w := range watched {
+		befores[i], beforeErrs[i] = p3TableSums(w.path)
+	}
+	defer func() {
+		for i, w := range watched {
+			snap.CoreTables = append(snap.CoreTables, p3CompareTables(w.label, befores[i], beforeErrs[i], w.path))
+		}
+	}()
 	c, err := buildCore(opts)
 	if err != nil {
 		snap.BuildError = err.Error()
