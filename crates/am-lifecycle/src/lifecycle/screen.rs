@@ -260,6 +260,9 @@ pub fn after_last_prompt_echo(kind: &str, lines: &[&str]) -> usize {
     if kind == "claude" {
         return crate::capture::claude::prompt_echo_row(lines).map(|i| i + 1).unwrap_or(0);
     }
+    if kind == "muse" {
+        return crate::capture::muse::prompt_echo_row(lines).map(|i| i + 1).unwrap_or(0);
+    }
     let banner = if kind == "codex" { codex_inline_banner(lines) } else { None };
     lines
         .iter()
@@ -1137,6 +1140,9 @@ pub fn clean_screen(kind: &str, text: &str) -> Option<String> {
     if kind == "claude" && crate::tui_prompts::cold_resume_choice(text).is_some() {
         return None;
     }
+    if kind == "muse" {
+        return None;
+    }
     let scoped = if kind == "codex" { crate::composer_parse::codex_main_conversation(text) } else { std::borrow::Cow::Borrowed(text) };
     let text = scoped.as_ref();
     let text_without_survey = if kind == "claude" { without_feedback_survey(text) } else { std::borrow::Cow::Borrowed(text) };
@@ -1261,6 +1267,9 @@ pub fn extract_reply(kind: &str, text: &str) -> Option<String> {
     let text = scoped.as_ref();
     if kind == "claude" {
         return crate::capture::claude::PARSER.extract_reply(&without_feedback_survey(text));
+    }
+    if kind == "muse" {
+        return crate::capture::muse::extract_reply(text);
     }
     let marker = match kind {
         "codex" => "• ",

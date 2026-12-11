@@ -277,7 +277,7 @@ pub async fn arm_progress(app: &impl LcHost, run_id: &str, bot_id: &str, turn_id
             if agent_status != "blocked" {
                 grok_scanned = false;
             }
-            if agent_status == "blocked" || !pane_awaits_input(&bot.kind, &read.text) {
+            if agent_status == "blocked" || !(pane_awaits_input(&bot.kind, &read.text) || muse_styled_awaits_input(&client, &bot.kind, &pane).await) {
                 quiet = 0;
                 continue;
             }
@@ -462,6 +462,12 @@ pub fn live_reply(kind: &str, text: &str) -> Option<String> {
 pub const ACTIVITY_MAX: usize = crate::capture::ACTIVITY_MAX;
 
 pub use am_base::composer_parse::pane_awaits_input;
+
+/// muse 的佔位字只有顏色能跟草稿分開：純文字讀判不出空輸入框時，再讀一次帶樣式的畫面。
+async fn muse_styled_awaits_input(client: &HerdrClient, kind: &str, pane: &str) -> bool {
+    kind == "muse"
+        && crate::composer_parse::read_styled_snapshot(client, pane, "recent_unwrapped", 160).await.is_ok_and(|read| pane_awaits_input(kind, &read.text))
+}
 /// 空 composer 靜止幾輪才算等輸入。herdr 說閒著且畫面印過東西 → 14 秒（2026-09-06 grok 卡 working
 /// 的安全網）；herdr 說 working 或這回合什麼都沒印過 → 63 秒（2026-09-13 GROK 還在想就被關）。
 pub fn idle_threshold(said_something: bool, agent_status: &str) -> u32 {

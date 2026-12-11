@@ -116,10 +116,33 @@ pub fn is_hint_cell(cell: &Cell, marker: Option<&Cell>) -> bool {
     }
 }
 
-/// 空輸入框輪換的佔位提示（1.4.28 的 `file-mentions`／`shell-mode`／`image-paste`）。純文字讀看不到灰字，只能認字串；
-/// 帶樣式的讀法不靠這張表。
-const PLACEHOLDERS: [&str; 3] =
-    ["Type @ to search and insert workspace file paths", "Start a message with ! to run a shell command yourself", "Paste an image with Ctrl+V"];
+/// 空輸入框輪換的佔位提示（1.4.28 binary 裡 tips 表的全部 23 句）。純文字讀看不到灰字，只能認字串，換版就可能漏；
+/// 帶樣式的讀法不靠這張表，判回合結束的路徑（poller 的閒置網）在純文字判不出時會改讀帶樣式的畫面。
+const PLACEHOLDERS: [&str; 23] = [
+    "Type @ to search and insert workspace file paths",
+    "Start a message with ! to run a shell command yourself",
+    "Paste an image with Ctrl+V",
+    "Press Alt+V to dictate instead of typing",
+    "Tab queues or steers while a run is active",
+    "Press ? on an empty composer to see keyboard shortcuts",
+    "Press Ctrl+O to expand collapsed tool output",
+    "/side asks a quick question without touching this thread",
+    "/fork branches the conversation from the latest point",
+    "/goal pins a session objective with a progress bar",
+    "/resume reopens a past session (--last for the latest)",
+    "Ask to 'use a workflow' to fan out parallel agents on big tasks",
+    "Say 'use a workflow' to fan out agents on big tasks",
+    "Ask to monitor a running build or log and get pinged on changes",
+    "/agent opens the subagent command center",
+    "/tasks shows workflows, subagents and terminals in one place",
+    "/loop 10m <prompt> schedules a recurring prompt",
+    "Ctrl+B sends the selected task to the background queue",
+    "/skills browses ready-made skills for repeatable procedures",
+    "/plugins marketplace installs new commands and skills",
+    "/effort adjusts reasoning depth vs speed",
+    "/usage shows this session's token usage",
+    "/export saves the conversation to a text file",
+];
 
 fn is_placeholder(text: &str) -> bool {
     let t = text.trim();
@@ -153,6 +176,41 @@ pub fn box_state(screen: &str) -> BoxState {
 /// 輸入框是空的 `❯`、而且沒有攔路畫面。回合進行中也成立（活動列在框外），要搭配 [`still_busy`] 用。
 pub fn awaits_input(screen: &str) -> bool {
     box_state(screen) == BoxState::Empty
+}
+
+/// 對話區裡使用者這回合的回音列（第 0 欄的 `❯ <內容>`）。輸入框那一列（空的、草稿或佔位字）在框裡，不算。
+pub fn prompt_echo_row(lines: &[&str]) -> Option<usize> {
+    let plain: Vec<String> = lines.iter().map(|l| strip_ansi(l).trim_end().to_string()).collect();
+    let end = frame(&plain).map_or(plain.len(), |(top, _)| top);
+    (0..end).rev().find(|&i| plain[i].strip_prefix("❯ ").is_some_and(|rest| !rest.trim().is_empty()))
+}
+
+/// `◆` 開頭但不是回覆文字的列：活動列、工具紀錄（`· ctrl+o` 結尾、`— failed`＋下一列 `└`）、回合收尾與狀態通知。
+fn is_event_row(row: &str, next: Option<&str>) -> bool {
+    is_working_line(row)
+        || row.ends_with("· ctrl+o")
+        || next.is_some_and(|n| n.trim_start().starts_with('└'))
+        || ["◆ Worked for ", "◆ Context compacted", "◆ Queued input", "◆ Interrupted"].iter().any(|p| row.starts_with(p))
+}
+
+/// 最後一則回音之後、框以上的最後一段回覆文字（`◆ <文字>` 與它的縮排續行）。
+pub fn extract_reply(screen: &str) -> Option<String> {
+    let lines = plain_lines(screen);
+    let refs: Vec<&str> = lines.iter().map(String::as_str).collect();
+    let end = frame(&lines).map_or(lines.len(), |(top, _)| top);
+    let body = &refs[prompt_echo_row(&refs).map_or(0, |i| i + 1).min(end)..end];
+    let at = (0..body.len()).rev().find(|&i| body[i].starts_with("◆ ") && !is_event_row(body[i], body.get(i + 1).copied()))?;
+    let mut out = vec![body[at]["◆ ".len()..].trim().to_string()];
+    for line in &body[at + 1..] {
+        match line.strip_prefix("  ") {
+            Some(rest) => out.push(rest.to_string()),
+            None if line.is_empty() => out.push(String::new()),
+            None => break,
+        }
+    }
+    let text = out.join("\n");
+    let text = text.trim();
+    (!text.is_empty()).then(|| text.to_string())
 }
 
 #[cfg(test)]
@@ -350,5 +408,43 @@ mod tests {
         assert_eq!(composer_text("muse", fx!("idle-placeholder.ansi")), None);
         assert_eq!(composer_text("muse", fx!("approval.txt")), None, "確認框開著時，上面的回音列不是草稿");
         assert_eq!(composer_text("muse", fx!("question.txt")), None);
+    }
+
+    #[test]
+    fn every_rotating_tip_reads_as_an_empty_composer_in_plain_text() {
+        let frame = |row: &str| format!("◆ Hi.\n\n────────\n{row}\n────────\n  muse-ember-1.1 · low\n");
+        for tip in PLACEHOLDERS {
+            assert!(awaits_input(&frame(&format!("❯ {tip}"))), "{tip}");
+        }
+        assert!(awaits_input(&frame("❯ Paste an image with Ctrl+V — file paths and URLs work too")));
+        assert!(awaits_input(&frame("❯ Ask to monitor a running build or log and get pinged on changes")), "2026-12-11 實機 w17:p1EC");
+    }
+
+    #[test]
+    fn an_unknown_tip_is_empty_in_the_styled_reading_only() {
+        let row = "\u{1b}[0m\u{1b}[38;2;90;160;255m❯ \u{1b}[0m\u{1b}[38;2;103;108;116mA tip a later version adds\u{1b}[0m";
+        let styled = format!("◆ Hi.\n\n────────\n{row}\n────────\n  muse-ember-1.1 · low\n");
+        assert!(awaits_input(&styled));
+        assert!(!awaits_input(&strip_ansi(&styled)), "純文字讀不到灰字，只能當草稿");
+    }
+
+    #[test]
+    fn the_composer_row_is_never_the_prompt_echo() {
+        let screen = "❯ do the thing\n\n◆ Done it.\n  Second line.\n\n◆ Worked for 15m 49s · 10:39 PM · 11/Dec\n\n────────\n❯ Ask to monitor a running build or log and get pinged on changes\n────────\n  muse-ember-1.1 · high\n";
+        let lines: Vec<&str> = screen.lines().collect();
+        assert_eq!(prompt_echo_row(&lines), Some(0));
+        assert_eq!(extract_reply(screen).as_deref(), Some("Done it.\nSecond line."));
+        assert_eq!(prompt_echo_row(&["────────", "❯ Paste an image with Ctrl+V", "────────", "  muse-ember-1.1"]), None);
+    }
+
+    #[test]
+    fn the_reply_is_the_last_text_block_not_a_tool_or_closing_row() {
+        assert_eq!(extract_reply(fx!("worked.txt")).as_deref(), Some("Green and apple."));
+        assert_eq!(extract_reply(fx!("tool-running.txt")), None, "回音之後還沒有文字");
+        let failed = "❯ go\n\n◆ Starting.\n\n◆ Ran (x) & echo y — failed\n  └ unmanaged shell backgrounding is not allowed\n\n◆ Ran 2 commands · a · b ✗ · 3.1s · ctrl+o\n\n◆ Edited a.rs (+1 −1) · ctrl+o\n\n◆ Thinking (5s · esc to interrupt)\n\n────────\n❯\n────────\n  muse-ember-1.1\n";
+        assert_eq!(extract_reply(failed).as_deref(), Some("Starting."));
+        let paragraphs = "❯ go\n\n◆ First.\n\n  Second paragraph.\n\n◆ Worked for 2s · 1:00 PM · 11/Dec\n\n────────\n❯\n────────\n  muse-ember-1.1\n";
+        assert_eq!(extract_reply(paragraphs).as_deref(), Some("First.\n\nSecond paragraph."));
+        assert_eq!(extract_reply("❯ go\n\n◆ Interrupted · Report issues with /feedback\n\n────────\n❯\n────────\n  m\n"), None);
     }
 }
