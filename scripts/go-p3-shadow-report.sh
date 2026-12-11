@@ -179,15 +179,30 @@ gate_and_render() {
 }
 
 publish_report() {
-    local report=$1 dir=$2 md json
+    local report=$1 dir=$2 md json old=""
+    local dst_md="$dir/go-p3-shadow-report.md" dst_json="$dir/go-p3-shadow-report.json"
     md=$(mktemp "$dir/.go-p3-shadow-report.md.XXXXXX") || return 1
     json=$(mktemp "$dir/.go-p3-shadow-report.json.XXXXXX") || { rm -f "$md"; return 1; }
-    if gate_and_render "$report" >"$md" && [ -s "$md" ] && jq -e . "$report" >"$json"; then
-        chmod 644 "$md" "$json"
-        mv -f "$json" "$dir/go-p3-shadow-report.json" && mv -f "$md" "$dir/go-p3-shadow-report.md" && return 0
+    if ! gate_and_render "$report" >"$md" || ! [ -s "$md" ] || ! jq -e . "$report" >"$json"; then
+        rm -f "$md" "$json"
+        return 1
     fi
-    rm -f "$md" "$json"
-    return 1
+    chmod 644 "$md" "$json"
+    if [ -e "$dst_json" ]; then
+        old=$(mktemp "$dir/.go-p3-shadow-report.json.old.XXXXXX") || { rm -f "$md" "$json"; return 1; }
+        cp -p "$dst_json" "$old" || { rm -f "$md" "$json" "$old"; return 1; }
+    fi
+    if ! mv -fT "$json" "$dst_json"; then
+        rm -f "$md" "$json" "$old"
+        return 1
+    fi
+    if ! mv -fT "$md" "$dst_md"; then
+        if [ -n "$old" ]; then mv -fT "$old" "$dst_json"; else rm -f "$dst_json"; fi
+        rm -f "$md"
+        return 1
+    fi
+    rm -f "$old"
+    return 0
 }
 
 go_events_for() {

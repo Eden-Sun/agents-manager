@@ -163,7 +163,33 @@ publish_report "$tmp/broken.json" "$pub" 2>/dev/null && bad "publish_report must
 [ "$(cat "$pub/go-p3-shadow-report.md")" = "old md" ] && [ "$(jq -c . "$pub/go-p3-shadow-report.json")" = '{"old":true}' ] || bad "a failed render must keep the old report intact"
 [ "$(find "$pub" -name '.go-p3-shadow-report*' | wc -l)" = 0 ] || bad "a failed render leaves no temp files"
 SOAK_IN=$soak_ok build null >"$tmp/good.json"
+cp "$pub/go-p3-shadow-report.md" "$tmp/old.md"
+cp "$pub/go-p3-shadow-report.json" "$tmp/old.json"
+keeps_old() {
+    cmp -s "$pub/go-p3-shadow-report.md" "$tmp/old.md" && cmp -s "$pub/go-p3-shadow-report.json" "$tmp/old.json" &&
+        [ "$(find "$pub" -name '.go-p3-shadow-report*' | wc -l)" = 0 ]
+}
+(gate_and_render() { :; }; ! publish_report "$tmp/good.json" "$pub") || bad "a renderer that prints nothing must fail the publish"
+keeps_old || bad "an empty render keeps both old files byte for byte and leaves no temp files"
+(
+    mv() { if [ "${*: -1}" = "$pub/go-p3-shadow-report.md" ] && [ "${MV_FAIL_MD:-1}" = 1 ]; then return 1; fi; command mv "$@"; }
+    ! publish_report "$tmp/good.json" "$pub"
+) || bad "a failed Markdown replace must fail the publish"
+keeps_old || bad "a failed second replace restores the old JSON so both old files stay byte for byte"
+(
+    mv() { if [ "${*: -1}" = "$pub/go-p3-shadow-report.json" ]; then return 1; fi; command mv "$@"; }
+    ! publish_report "$tmp/good.json" "$pub"
+) || bad "a failed JSON replace must fail the publish"
+keeps_old || bad "a failed first replace keeps both old files"
+fresh="$tmp/fresh"
+mkdir -p "$fresh"
+(
+    mv() { if [ "${*: -1}" = "$fresh/go-p3-shadow-report.md" ]; then return 1; fi; command mv "$@"; }
+    ! publish_report "$tmp/good.json" "$fresh"
+) || bad "a failed first publish must fail"
+[ -z "$(ls -A "$fresh")" ] || bad "a failed first publish leaves no half report: $(ls -A "$fresh")"
 publish_report "$tmp/good.json" "$pub" || bad "publish_report succeeds on a good report"
+[ "$(find "$pub" -name '.go-p3-shadow-report*' | wc -l)" = 0 ] || bad "a successful publish leaves no temp or backup files"
 grep -q '^# go-p3 影子驗收報告' "$pub/go-p3-shadow-report.md" && jq -e '.gate' "$pub/go-p3-shadow-report.json" >/dev/null || bad "publish_report replaces both files on success"
 
 risk() { SOAK_IN=$1 build null | jq -r '.p4_risks[] | select(.risk == "shadow 期間寫入核心表") | .status'; }
