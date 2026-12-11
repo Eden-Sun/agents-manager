@@ -57,6 +57,11 @@ var p2Groups = map[string][]string{
 		"DELETE /api/schedules/{id}",
 		"POST /api/schedules/{id}/run",
 	},
+	"build": {
+		"POST /build-slots/acquire",
+		"POST /build-slots/renew",
+		"POST /build-slots/release",
+	},
 	"misc": {
 		"PUT /api/model-mode",
 		"GET /api/fs/dirs",
@@ -101,20 +106,12 @@ INSERT INTO attachments(id,bot_id,name,mime,size,local_path,agent_path,host,stat
 	})})
 	t.Cleanup(deps.Reset)
 	handler := routes.Handler(http.NotFoundHandler())
-	fill := strings.NewReplacer("{claim_id}", "c1", "{item_id}", "i1", "{key}", "bot:b1", "{name}", "cc0", "{kind}", "claude")
 	do := func(groups, route, token string) (int, []string) {
 		t.Setenv(deps.P2GroupsEnv, groups)
 		seen = nil
-		method, pattern, _ := strings.Cut(route, " ")
-		id := "p1"
-		if strings.HasPrefix(pattern, "/api/bots/") {
-			id = "b1"
-		}
-		if strings.HasPrefix(pattern, "/api/attachments/") {
-			id = "att1"
-		}
-		target := fill.Replace(strings.ReplaceAll(pattern, "{id}", id))
-		if strings.HasSuffix(pattern, "/outbox/file") || strings.HasSuffix(pattern, "/local-image") {
+		method, path := p2Target(route)
+		target := path
+		if strings.HasSuffix(path, "/outbox/file") || strings.HasSuffix(path, "/local-image") {
 			target += "?path=a.png"
 		}
 		r := httptest.NewRequest(method, "http://127.0.0.1"+target, nil)
@@ -131,9 +128,35 @@ INSERT INTO attachments(id,bot_id,name,mime,size,local_path,agent_path,host,stat
 	return do, names
 }
 
+var p2Fill = strings.NewReplacer("{claim_id}", "c1", "{item_id}", "i1", "{key}", "bot:b1", "{name}", "cc0", "{kind}", "claude")
+
+func p2Target(route string) (string, string) {
+	method, pattern, _ := strings.Cut(route, " ")
+	id := "p1"
+	if strings.HasPrefix(pattern, "/api/bots/") {
+		id = "b1"
+	}
+	if strings.HasPrefix(pattern, "/api/attachments/") {
+		id = "att1"
+	}
+	return method, p2Fill.Replace(strings.ReplaceAll(pattern, "{id}", id))
+}
+
 func forwardedOnly(route string, code int, seen []string) bool {
-	method, _, _ := strings.Cut(route, " ")
-	return code == http.StatusTeapot && len(seen) == 1 && strings.HasPrefix(seen[0], method+" /api/")
+	method, path := p2Target(route)
+	return code == http.StatusTeapot && len(seen) == 1 && seen[0] == method+" "+path
+}
+
+func TestForwardedOnlyNeedsTheExactExpandedPath(t *testing.T) {
+	route := "POST /build-slots/acquire"
+	for _, seen := range [][]string{{"POST /unrelated"}, {"POST /build-slots/release"}, {"GET /build-slots/acquire"}, {"GET /api/healthz"}, {"POST /build-slots/acquire", "POST /build-slots/acquire"}} {
+		if forwardedOnly(route, http.StatusTeapot, seen) {
+			t.Errorf("%v accepted as forwarding %s", seen, route)
+		}
+	}
+	if !forwardedOnly(route, http.StatusTeapot, []string{"POST /build-slots/acquire"}) || !forwardedOnly("DELETE /api/bots/{id}/outbox/file", http.StatusTeapot, []string{"DELETE /api/bots/b1/outbox/file"}) {
+		t.Fatal("the exact expanded path must pass")
+	}
 }
 
 func TestEveryRegisteredWriteRouteBelongsToExactlyOneP2Group(t *testing.T) {

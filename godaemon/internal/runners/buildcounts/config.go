@@ -6,7 +6,7 @@ import (
 	"io/fs"
 	"log/slog"
 	"os"
-	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -137,6 +137,10 @@ func isSameMachine(host string) bool {
 	return false
 }
 
+func (b Build) SameMachineSlotPool(home string) (string, uint64, bool) {
+	return b.sameMachineSlotPool(b.EffectiveMaxConcurrent(), home)
+}
+
 func (b Build) sameMachineSlotPool(buildMax uint64, home string) (string, uint64, bool) {
 	for _, t := range b.Remote.Targets() {
 		if !isSameMachine(t.Host()) {
@@ -152,13 +156,55 @@ func (b Build) sameMachineSlotPool(buildMax uint64, home string) (string, uint64
 		if n == 0 {
 			return "", 0, false
 		}
-		root := t.RemoteRoot()
-		if !filepath.IsAbs(root) {
-			root = filepath.Join(home, root)
-		}
-		return filepath.Join(root, ".slots"), n, true
+		return pathJoin(pathJoin(home, t.RemoteRoot()), ".slots"), n, true
 	}
 	return "", 0, false
+}
+
+func pathJoin(base, p string) string {
+	return joinFor(runtime.GOOS, base, p)
+}
+
+func joinFor(goos, base, p string) string {
+	if goos != "windows" {
+		switch {
+		case strings.HasPrefix(p, "/") || base == "":
+			return p
+		case strings.HasSuffix(base, "/"):
+			return base + p
+		}
+		return base + "/" + p
+	}
+	switch {
+	case base == "" || winPrefix(p) != "":
+		return p
+	case p != "" && isWinSep(p[0]):
+		return winPrefix(base) + p
+	case isWinSep(base[len(base)-1]) || (len(base) == 2 && winPrefix(base) == base && base[1] == ':'):
+		return base + p
+	}
+	return base + `\` + p
+}
+
+func isWinSep(c byte) bool { return c == '\\' || c == '/' }
+
+func winPrefix(p string) string {
+	if len(p) >= 2 && p[1] == ':' && ('a' <= p[0]|0x20 && p[0]|0x20 <= 'z') {
+		return p[:2]
+	}
+	if len(p) < 2 || !isWinSep(p[0]) || !isWinSep(p[1]) {
+		return ""
+	}
+	end, seps := 2, 0
+	for end < len(p) {
+		if isWinSep(p[end]) {
+			if seps++; seps == 2 {
+				break
+			}
+		}
+		end++
+	}
+	return p[:end]
 }
 
 var errBlankConfig = errors.New("config.toml 是空白的")
