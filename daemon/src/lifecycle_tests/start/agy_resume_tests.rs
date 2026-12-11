@@ -206,7 +206,7 @@ async fn a_muse_start_carries_its_flags_and_points_the_pane_at_the_staged_person
 
     let args = last_args(&e);
     assert_eq!(e.herdr.calls_to("agent.start").last().unwrap()["kind"], "muse");
-    for pair in [["--approval-mode", "never"], ["--contributor-mode", "off"], ["--model", "muse-spark-1.3"], ["--reasoning-effort", "high"]] {
+    for pair in [["--approval-mode", "never"], ["--contributor-mode", "on"], ["--model", "muse-spark-1.3"], ["--reasoning-effort", "high"]] {
         assert!(args.windows(2).any(|w| w == pair), "{pair:?} in {args:?}");
     }
     assert!(args.contains(&"--trust-workspace".to_string()) && args.contains(&"--disable-sandbox".to_string()) && !args.contains(&"--yolo".to_string()), "{args:?}");
