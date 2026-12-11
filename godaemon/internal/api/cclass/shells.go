@@ -234,6 +234,7 @@ func hostShellText(ctx context.Context, q request) (any, error) {
 	if err := sh.SendText(ctx, host, pane, b.Text, enter); err != nil {
 		return nil, err
 	}
+	wakeStream(q.rt, host, pane)
 	return echoAfterSend(ctx, q.rt, sh, host, pane, echoWanted(q.Request)), nil
 }
 
@@ -260,6 +261,7 @@ func hostShellKeys(ctx context.Context, q request) (any, error) {
 	if err := sh.SendKeys(ctx, host, pane, b.Keys); err != nil {
 		return nil, err
 	}
+	wakeStream(q.rt, host, pane)
 	return echoAfterSend(ctx, q.rt, sh, host, pane, echoWanted(q.Request)), nil
 }
 

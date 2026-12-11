@@ -19,6 +19,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/appstate"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/eventbus"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/shellstream"
 )
 
 const (
@@ -43,6 +44,7 @@ type Options struct {
 	PingEvery      time.Duration
 	SendTimeout    time.Duration
 	MaxConnections int
+	ShellStream    *shellstream.Hub
 }
 
 type Handler struct {
