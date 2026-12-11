@@ -20,6 +20,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/eventbus"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/extaccess"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hostauth"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/hosts"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hosts/hostloops"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hostwire"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
@@ -266,8 +267,12 @@ func (c *core) guardPending(context.Context) ([]health.GuardPending, error) {
 type hostEvents struct{ c *core }
 
 func (e hostEvents) IsSharedHost(_ context.Context, host string) bool {
-	unwired("IsSharedHost", host)
-	return false
+	cfg, err := e.c.hosts.cfg.Get()
+	if err != nil {
+		slog.Warn("shared host flag unreadable", "host", host, "error", err)
+		return false
+	}
+	return hosts.FlaggedIn(hostwire.HostCfgs(cfg.Hosts), host)
 }
 
 func (e hostEvents) HostChanged(ctx context.Context, fence ports.HostFence) {
@@ -279,6 +284,7 @@ func (e hostEvents) BaselineDetected(_ context.Context, host string, _ ports.Hos
 }
 
 func (e hostEvents) ForgetHostObservations(_ context.Context, host string) {
+	e.c.hosts.tools.Forget(host)
 	e.c.hosts.guards.SetHost(host, nil)
 }
 

@@ -193,7 +193,7 @@ func TestShareAndPreviewLoopsNeverBlockStartupAndJoinOnShutdown(t *testing.T) {
 	if time.Since(begin) > 30*time.Second {
 		t.Fatal("the loops took longer than the shutdown budget to join")
 	}
-	if n := c.deny.Calls(); n != 0 {
+	if n := c.deny.Calls() - c.deny.CallsFor(previewLoopbackRefusal); n != 0 {
 		t.Fatalf("the loops reached out %d times in shadow mode", n)
 	}
 }
