@@ -181,7 +181,7 @@ func TestABotOrRunThatVanishedBeforeTheReReadIsLeftAlone(t *testing.T) {
 	for name, v := range map[string]*vanishing{"bot": {noBot: true}, "run": {noRun: true}} {
 		f, ctx := newScopeFx(t), context.Background()
 		v.Store = f.st
-		NewBaselines().Observe(ctx, v, db.Run{ID: "rk", BotID: "kid"}, screen)
+		NewBaselines().Observe(ctx, v, db.Run{ID: "rk", BotID: "kid", PaneID: ptr("w1:p1")}, screen)
 		if v.writes != 0 || len(f.status) != 0 {
 			t.Fatalf("%s 消失就不寫：%d %v", name, v.writes, f.status)
 		}
@@ -223,5 +223,61 @@ func TestClearChildEffortClearsOnlyTheNamedChild(t *testing.T) {
 	}
 	if f.botCols(t, "kid") != "opus/<nil>" || f.botCols(t, "kid2") != "opus/max" {
 		t.Fatalf("只清這顆：%s %s", f.botCols(t, "kid"), f.botCols(t, "kid2"))
+	}
+}
+
+func TestAStaleSnapshotWhosePaneChangedOrRunVanishedIsNeitherReadNorWritten(t *testing.T) {
+	for name, change := range map[string]string{
+		"pane 換掉": "UPDATE runs SET pane_id = 'w1:p2' WHERE id = 'rk'",
+		"pane 清空": "UPDATE runs SET pane_id = NULL WHERE id = 'rk'",
+		"run 已刪除": "DELETE FROM runs WHERE id = 'rk'",
+	} {
+		t.Run(name, func(t *testing.T) {
+			f, ctx := newScopeFx(t), context.Background()
+			h := &screenHerdr{&sessionHerdr{}}
+			f.st.Herdr = h
+			f.st.PaneFor = func(_ context.Context, r db.Run) (Pane, bool) {
+				return Pane{Fence: fenceOf(r.ID), Session: *r.HerdrSession}, r.HerdrSession != nil
+			}
+			snap, err := f.st.Run(ctx, "rk")
+			if err != nil || snap == nil {
+				t.Fatal(err)
+			}
+			if err := f.st.DB.Write(ctx, func(q db.CoreConn) error {
+				_, err := q.ExecContext(ctx, change)
+				return err
+			}); err != nil {
+				t.Fatal(err)
+			}
+			NewBaselines().Observe(ctx, f.st, *snap, screen)
+			if len(h.calls) != 0 || len(f.changed) != 0 || len(f.status) != 0 || f.botCols(t, "kid") != "opus/max" {
+				t.Fatalf("不讀不寫：reads %+v changed %v status %v bot %s", h.calls, f.changed, f.status, f.botCols(t, "kid"))
+			}
+			if name != "run 已刪除" && f.runCols(t, "rk") != "opus/max" {
+				t.Fatalf("run 不動：%s", f.runCols(t, "rk"))
+			}
+		})
+	}
+}
+
+type screenHerdr struct{ *sessionHerdr }
+
+func (h *screenHerdr) PaneRead(ctx context.Context, fence ports.HostFence, session ports.SessionID, pane string, src ports.PaneReadSource, lines uint32) (ports.HerdrPaneRead, error) {
+	_, _ = h.sessionHerdr.PaneRead(ctx, fence, session, pane, src, lines)
+	return ports.HerdrPaneRead{Text: screen}, nil
+}
+
+func TestAMatchingSnapshotReadsTheCurrentRunAndWrites(t *testing.T) {
+	f, ctx := newScopeFx(t), context.Background()
+	h := &screenHerdr{&sessionHerdr{}}
+	f.st.Herdr = h
+	f.st.PaneFor = func(_ context.Context, r db.Run) (Pane, bool) {
+		return Pane{Fence: fenceOf(r.ID), Session: *r.HerdrSession}, r.HerdrSession != nil
+	}
+	snap, _ := f.st.Run(ctx, "rk")
+	snap.HerdrSession = ptr("stale")
+	NewBaselines().Observe(ctx, f.st, *snap, screen)
+	if len(h.calls) != 1 || h.calls[0].session != "sA" || f.runCols(t, "rk") == "opus/max" {
+		t.Fatalf("讀現存 run 的 session 並寫入：%+v %s", h.calls, f.runCols(t, "rk"))
 	}
 }

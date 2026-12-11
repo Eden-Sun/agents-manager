@@ -27,7 +27,8 @@ func (w *world) bot(id, managedBy string, model, effort *string) {
 }
 
 func (w *world) run(id, bot string) db.Run {
-	r := &db.Run{ID: id, BotID: bot}
+	pane := "w1:p1"
+	r := &db.Run{ID: id, BotID: bot, PaneID: &pane}
 	w.runs[id] = r
 	return *r
 }
