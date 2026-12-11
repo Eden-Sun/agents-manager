@@ -66,10 +66,10 @@ inner() {
     take_slot "$wait"
     MUT_TMP="$(mktemp -d)"
     trap 'rm -rf "${MUT_TMP:?}"' EXIT
-    (cd "$ROOT/scripts/gomutate" && GOFLAGS= go build -o "$MUT_TMP/gomutate" .)
+    (cd "$ROOT/scripts/gomutate" && GOFLAGS= go build -o "$MUT_TMP/gomutate" .) 8>&- 9>&-
     export GOMAXPROCS="${AGM_GO_MUTATION_PROCS:-4}"
     set +e
-    nice -n 19 "$MUT_TMP/gomutate" "$@"
+    nice -n 19 "$MUT_TMP/gomutate" "$@" 8>&- 9>&-
     local rc=$?
     set -e
     return "$rc"
