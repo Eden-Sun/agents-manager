@@ -23,3 +23,5 @@ crates/am-lifecycle/src/lifecycle/recheck_status.rs	observe_inner	TestHookActivi
 crates/am-lifecycle/src/lifecycle/recheck_status.rs	composer_warning 系列	TestComposerWarningsMarkClearAndRetain	Go 新增：mark 只有第一次回 true、retain、clear
 crates/am-lifecycle/src/lifecycle/recheck_status.rs	clear_composer_warning_after_delivery	TestADeliveryClearsTheWarningOfItsRunAndEmitsOnce	Go 新增：沒有警示不查 DB、只清該 run 並 emit 一次
 crates/am-lifecycle/src/lifecycle/recheck_status.rs	SQL	TestObserveSQLIsTheRustSQLVerbatim	hook_pending、last_hook、run-of-turn SQL 逐字；常數與 200 行 visible 讀取
+daemon/src/api/recheck_status_tests.rs	unlocking_from_the_notice_only_touches_the_diagnosed_turn	TestUnlockingFromTheNoticeOnlyTouchesTheDiagnosedTurn	done（internal/lifecycle/stop/abort_test.go，對 Service.AbortTurns；只給 run 或只給 turn 的 400 在 api/core/runs_test.go 的 abort 路由測試已斷言）
+daemon/src/api/recheck_status_tests.rs	the_stored_hold_check_agrees_with_the_poller_and_writes_nothing	TestTheStoredHoldCheckAgreesWithThePollerAndWritesNothing	done（internal/lifecycle/agybusy/stored_hold_test.go）
