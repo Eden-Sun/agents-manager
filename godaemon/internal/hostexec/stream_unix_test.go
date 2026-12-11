@@ -13,7 +13,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -41,19 +41,31 @@ func readPid(t *testing.T, path string) int {
 	return 0
 }
 
-var confirmedDead sync.Map
+var killPid = func(pid int) { _ = syscall.Kill(pid, syscall.SIGKILL) }
 
-func killOnCleanup(t *testing.T, pid int) {
+type pidGuard struct {
+	pid  int
+	gone atomic.Bool
+}
+
+func killOnCleanup(t *testing.T, pid int) *pidGuard {
 	t.Helper()
 	if pid <= 1 {
 		t.Fatalf("refusing to signal pid %d", pid)
 	}
+	g := &pidGuard{pid: pid}
 	t.Cleanup(func() {
-		if owner, ok := confirmedDead.LoadAndDelete(pid); ok && owner == t {
-			return
+		if !g.gone.Load() {
+			killPid(pid)
 		}
-		_ = syscall.Kill(pid, syscall.SIGKILL)
 	})
+	return g
+}
+
+func (g *pidGuard) waitDead(t *testing.T) {
+	t.Helper()
+	waitDead(t, g.pid)
+	g.gone.Store(true)
 }
 
 func waitDead(t *testing.T, pid int) {
@@ -61,7 +73,6 @@ func waitDead(t *testing.T, pid int) {
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
 		if !alive(pid) {
-			confirmedDead.Store(pid, t)
 			return
 		}
 		time.Sleep(10 * time.Millisecond)
@@ -422,7 +433,7 @@ func TestStreamCloseStopsTheRemoteCommandInItsOwnSession(t *testing.T) {
 		t.Fatal(err)
 	}
 	pid := readPid(t, pidFile)
-	killOnCleanup(t, pid)
+	guard := killOnCleanup(t, pid)
 	remote, err1 := syscall.Getpgid(pid)
 	local, err2 := syscall.Getpgid(s.cmd.Process.Pid)
 	if err1 != nil || err2 != nil || remote == local {
@@ -433,7 +444,7 @@ func TestStreamCloseStopsTheRemoteCommandInItsOwnSession(t *testing.T) {
 		t.Fatalf("Close: %v", err)
 	}
 	awaitRead(t, ch)
-	waitDead(t, pid)
+	guard.waitDead(t)
 }
 
 func TestStreamRemoteWatchdogLetsANormalCommandFinishOnItsOwn(t *testing.T) {
@@ -468,10 +479,10 @@ func TestStreamCancelStopsTheRemoteCommandWithOrWithoutStdinData(t *testing.T) {
 			t.Fatal(err)
 		}
 		pid := readPid(t, pidFile)
-		killOnCleanup(t, pid)
+		guard := killOnCleanup(t, pid)
 		cancel()
 		_ = s.Close()
-		waitDead(t, pid)
+		guard.waitDead(t)
 	}
 }
 
@@ -504,7 +515,7 @@ func TestStreamCloseStopsRemoteDescendantsThatOutliveTheScript(t *testing.T) {
 			t.Fatal(err)
 		}
 		pid := readPid(t, pidFile)
-		killOnCleanup(t, pid)
+		guard := killOnCleanup(t, pid)
 		time.Sleep(200 * time.Millisecond)
 		if !alive(pid) {
 			t.Fatalf("%s: descendant died before Close", name)
@@ -512,7 +523,7 @@ func TestStreamCloseStopsRemoteDescendantsThatOutliveTheScript(t *testing.T) {
 		ch := blockedRead(s)
 		_ = s.Close()
 		awaitRead(t, ch)
-		waitDead(t, pid)
+		guard.waitDead(t)
 	}
 }
 
@@ -582,8 +593,8 @@ func TestStreamCancelAfterTheWatchdogIsReadyStopsARemoteThatHasNotReadItsStdinDa
 		t.Fatalf("err=%v", err)
 	}
 	pid := readPid(t, pidFile)
-	killOnCleanup(t, pid)
-	waitDead(t, pid)
+	guard := killOnCleanup(t, pid)
+	guard.waitDead(t)
 	time.Sleep(3500 * time.Millisecond)
 	if _, err := os.Stat(marker); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("the remote kept running after cancel: %v", err)
@@ -751,5 +762,32 @@ func TestStreamCloseSharesOneDeadlineAcrossItsWaits(t *testing.T) {
 	}
 	if portKind(err) != ports.PortFailed || !strings.Contains(err.Error(), "did not exit") {
 		t.Fatalf("a stuck reap must be reported: %v", err)
+	}
+}
+
+func TestKillOnCleanupSkipsEveryRegistrationWhoseExitWasConfirmed(t *testing.T) {
+	c := exec.Command("/bin/sh", "-c", "exit 0")
+	if err := c.Run(); err != nil {
+		t.Fatal(err)
+	}
+	pid := c.Process.Pid
+	var sent []int
+	prev := killPid
+	killPid = func(p int) { sent = append(sent, p) }
+	t.Cleanup(func() { killPid = prev })
+	t.Run("same pid registered twice", func(t *testing.T) {
+		first, second := killOnCleanup(t, pid), killOnCleanup(t, pid)
+		first.waitDead(t)
+		second.waitDead(t)
+	})
+	if len(sent) != 0 {
+		t.Fatalf("signalled %v after both registrations confirmed the exit", sent)
+	}
+	t.Run("only one confirmed", func(t *testing.T) {
+		killOnCleanup(t, pid).waitDead(t)
+		killOnCleanup(t, pid)
+	})
+	if len(sent) != 1 || sent[0] != pid {
+		t.Fatalf("the unconfirmed registration must still clean up exactly once: %v", sent)
 	}
 }

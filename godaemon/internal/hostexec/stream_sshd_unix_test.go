@@ -110,8 +110,8 @@ func TestStreamCancelStopsTheRemoteEvenWhenTheHostHasAControlMaster(t *testing.T
 		t.Fatalf("err=%v", err)
 	}
 	pid := readPid(t, pidFile)
-	killOnCleanup(t, pid)
-	waitDead(t, pid)
+	guard := killOnCleanup(t, pid)
+	guard.waitDead(t)
 	time.Sleep(3500 * time.Millisecond)
 	if _, err := os.Stat(marker); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("the remote kept running after cancel over a shared connection: %v", err)
