@@ -54,7 +54,7 @@ gr() {
 }
 
 mkdir -p "$tmp/remote/agm-ci/stale" "$tmp/remote/agm-ci/fresh"
-touch -d '2 days ago' "$tmp/remote/agm-ci/stale"
+touch -t "$(date -v-2d +%Y%m%d%H%M 2>/dev/null || date -d '2 days ago' +%Y%m%d%H%M)" "$tmp/remote/agm-ci/stale"
 gr bash scripts/go-remote.sh sh -c 'pwd; cat tracked.txt; echo to-stderr >&2; exit 7'
 [ "$rc" = 7 ] || bad "遠端指令的結束碼要原樣帶回，want 7 got $rc"
 grep -q 'agm-ci/t_x-[0-9a-f]\{12\}/godaemon$' "$tmp/out" || bad "要在遠端 agm-ci/<agent>-<雜湊>/godaemon 下執行：$(cat "$tmp/out")"
@@ -75,7 +75,7 @@ gr bash scripts/go-remote.sh --no-sync sh -c 'ls ../marker'
 [ "$rc" = 0 ] || bad "--no-sync 要沿用上次同步的目錄，rc=$rc $(cat "$tmp/err")"
 gr bash scripts/go-remote.sh sh -c 'test ! -e ../marker'
 [ "$rc" = 0 ] || bad "同步前要先清掉舊目錄"
-[ "$(ls -d "$tmp"/remote/agm-ci/t_x-* | wc -l)" = 1 ] || bad "同一棵工作樹要固定一個目錄"
+[ "$(ls -d "$tmp"/remote/agm-ci/t_x-* | wc -l | tr -d " ")" = 1 ] || bad "同一棵工作樹要固定一個目錄"
 
 gr env FAKE_SSH_FAIL=1 bash scripts/go-remote.sh go version
 [ "$rc" = 75 ] || bad "連不上要 exit 75，got $rc"

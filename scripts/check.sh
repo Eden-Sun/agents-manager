@@ -472,7 +472,10 @@ check_go() {
         echo "go: 改動沒有影響任何 Go 套件，略過 go test"
         return 0
     fi
-    mapfile -t targets <<<"$pkgs"
+    targets=()
+    while IFS= read -r t; do
+        if [ -n "$t" ]; then targets+=("$t"); fi
+    done <<<"$pkgs"
     step "go: go test -race -count=1 ${targets[*]}"
     gorun go test -race -count=1 "${targets[@]}"
 }
