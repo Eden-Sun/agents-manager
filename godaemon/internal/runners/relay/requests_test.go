@@ -12,6 +12,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/lcaux"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/rstime"
 )
 
 type reqFx struct {
@@ -946,5 +947,39 @@ func TestAFollowupWhoseUntilChronoCannotRepresentFailsAtTheNotice(t *testing.T) 
 	}
 	if got := f.list(); len(got) != 0 || f.prompter.n() != 0 {
 		t.Fatalf("no notice: %+v", got)
+	}
+}
+
+func TestALeapSecondNoticeAgesLikeChrono(t *testing.T) {
+	base := time.Date(2016, 12, 31, 12, 35, 1, 0, time.UTC)
+	for _, c := range []struct {
+		ts   string
+		now  time.Time
+		want int64
+	}{
+		{"2016-12-31T12:34:60Z", base, 2},
+		{"2016-12-31T23:59:60+08:00", time.Date(2016, 12, 31, 16, 0, 10, 0, time.UTC), 11},
+		{"2016-12-31T12:34:60Z", time.Date(2017, 1, 5, 12, 35, 0, 0, time.UTC), 432001},
+		{"2016-12-31T23:59:60Z", time.Date(2017, 1, 1, 0, 0, 5, 0, time.UTC), 5},
+		{"2016-12-31T12:34:60Z", time.Date(2016, 12, 31, 12, 34, 58, 0, time.UTC), -2},
+	} {
+		if got, ok := secsSince(c.ts, c.now); !ok || got != c.want {
+			t.Errorf("%s at %s: %d, want %d", c.ts, c.now.Format(time.RFC3339), got, c.want)
+		}
+	}
+}
+
+func TestALeapSecondNoticeExpiresWhenChronoSaysItIsPastTheWindow(t *testing.T) {
+	t.Parallel()
+	now := time.Now().UTC()
+	if now.Hour() == 0 && now.Minute() < 3 {
+		t.Skip("the leap label two minutes back would fall on the previous UTC day")
+	}
+	leap := now.Add(-2*time.Minute).Format("2006-01-02T15:04:") + "60Z"
+	f := newFollowFx(t, -5*time.Second, -3*time.Second)
+	at, _ := rstime.ParseRFC3339(leap)
+	age := rstime.Time{Instant: time.Now()}.SecsSince(at)
+	if v := f.deps.FollowupView(f.ctx, f.id, f.p.a, f.p.b, &f.t0, &leap, FollowCfg{WindowSec: age - 1}); v["state"] != "expired" {
+		t.Fatalf("age %d, window %d: %v", age, age-1, v)
 	}
 }
