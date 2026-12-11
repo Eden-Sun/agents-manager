@@ -119,16 +119,17 @@ func (h herdrFake) PaneRead(_ context.Context, _ ports.HostFence, _ ports.Sessio
 
 func TestReadVisibleIsUnknownWhenThePaneIsMissingOrTheReadFails(t *testing.T) {
 	ctx := context.Background()
-	pane := func(ok bool) func(context.Context, string) (Pane, bool) {
-		return func(context.Context, string) (Pane, bool) { return Pane{}, ok }
+	s, _ := newDBStore(t)
+	pane := func(ok bool) func(context.Context, db.Run) (Pane, bool) {
+		return func(context.Context, db.Run) (Pane, bool) { return Pane{}, ok }
 	}
-	if txt, ok := (Store{Herdr: herdrFake{text: "x"}, PaneFor: pane(true)}).ReadVisible(ctx, "r", "p", 60); !ok || txt != "x" {
+	if txt, ok := (Store{DB: s.DB, Herdr: herdrFake{text: "x"}, PaneFor: pane(true)}).ReadVisible(ctx, "r", "w1:p1", 60); !ok || txt != "x" {
 		t.Fatal("讀得到就回畫面")
 	}
-	if _, ok := (Store{Herdr: herdrFake{err: errors.New("gone")}, PaneFor: pane(true)}).ReadVisible(ctx, "r", "p", 60); ok {
+	if _, ok := (Store{DB: s.DB, Herdr: herdrFake{err: errors.New("gone")}, PaneFor: pane(true)}).ReadVisible(ctx, "r", "w1:p1", 60); ok {
 		t.Fatal("讀失敗不算讀到")
 	}
-	if _, ok := (Store{Herdr: herdrFake{text: "x"}, PaneFor: pane(false)}).ReadVisible(ctx, "r", "p", 60); ok {
+	if _, ok := (Store{DB: s.DB, Herdr: herdrFake{text: "x"}, PaneFor: pane(false)}).ReadVisible(ctx, "r", "w1:p1", 60); ok {
 		t.Fatal("找不到 pane 不算讀到")
 	}
 }
