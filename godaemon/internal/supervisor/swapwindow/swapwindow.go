@@ -14,11 +14,13 @@ const (
 	DeployStaleSecs int64 = 15 * 60
 )
 
+var lookupDone = func() {}
+
 func ApprovalFor(ctx context.Context, s *db.CoreStore, owner, commit, actor, runningSHA string) (string, error) {
-	return approvalForAt(ctx, s, owner, commit, actor, runningSHA, db.Now(), db.IsoIn(ApprovalTTLSecs))
+	return approvalForAt(ctx, s, owner, commit, actor, runningSHA, db.Now())
 }
 
-func approvalForAt(ctx context.Context, s *db.CoreStore, owner, commit, actor, runningSHA, now, expires string) (string, error) {
+func approvalForAt(ctx context.Context, s *db.CoreStore, owner, commit, actor, runningSHA, now string) (string, error) {
 	var live *store.Approval
 	if err := s.Read(func(q db.CoreConn) error {
 		var err error
@@ -41,6 +43,8 @@ func approvalForAt(ctx context.Context, s *db.CoreStore, owner, commit, actor, r
 		}
 		carried = w
 	}
+	lookupDone()
+	expires := db.IsoIn(ApprovalTTLSecs)
 	scope := "例行自動部署換版 " + commit + "（daemon-swap 自動核准）"
 	rid := "auto-deploy-restart-" + db.NewULID()
 	var supersedes *string

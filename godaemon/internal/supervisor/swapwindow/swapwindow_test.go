@@ -288,3 +288,16 @@ func TestTheAutomaticApprovalLivesSixHours(t *testing.T) {
 		t.Fatalf("核准活 6 小時，實際 %v", d)
 	}
 }
+
+func TestTheSixHourExpiryIsTakenWhenTheApprovalIsCreatedNotBeforeTheLookups(t *testing.T) {
+	s, _ := testdb.ShadowStore(t, "")
+	clock := time.Date(2026, 12, 11, 10, 0, 0, 0, time.UTC)
+	t.Cleanup(db.SetNowFunc(func() time.Time { return clock }))
+	prev := lookupDone
+	lookupDone = func() { clock = clock.Add(1500 * time.Millisecond) }
+	t.Cleanup(func() { lookupDone = prev })
+	a := approval(t, s, approvalFor(t, s, "aaaaaaa1"))
+	if *a.ExpiresAt != "2026-12-11T16:00:01.500Z" || a.CreatedAt != "2026-12-11T10:00:01.500Z" {
+		t.Fatalf("到期＝建立當下＋6 小時：created %s expires %s", a.CreatedAt, *a.ExpiresAt)
+	}
+}
