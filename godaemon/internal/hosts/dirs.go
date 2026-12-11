@@ -181,3 +181,19 @@ func ParseMakeDir(out string) (MakeDirOutcome, error) {
 	}
 	return MakeDirOutcome{Path: path}, nil
 }
+
+func RemoteListDirs(run func(script string) (string, error), path string, hasPath, hidden bool) (DirListing, error) {
+	out, err := run(DirListScript(path, hasPath, hidden))
+	if err != nil {
+		return DirListing{}, err
+	}
+	return ParseDirListing(out, hidden)
+}
+
+func RemoteMakeDir(run func(script string) (string, error), parent, name string) (MakeDirOutcome, error) {
+	out, err := run(MakeDirScript(parent, name))
+	if err != nil {
+		return MakeDirOutcome{}, err
+	}
+	return ParseMakeDir(out)
+}
