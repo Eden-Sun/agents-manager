@@ -112,6 +112,11 @@ fn main() {
         ("append_table_before_trailing_comment", "[judge]\nmodel = 'x'\n\n# tail\n", "[judge]\nmodel = \"x\"\n\n[agents]\nmodel_mode = \"claude\"\n", vec![]),
         ("append_first_table_after_blank_root", "a = 1\n\n", "a = 1\n[agents]\nk = 1\n", vec![]),
         ("string_escapes_new", "a = 1\n", "a = 1\ns = \"x\\ny\\\"\"\n", vec![]),
+        ("header_only_table_at_eof_no_newline_gains_key", "[s]", "[s]\nn = 1\n", vec![]),
+        ("judge_header_at_eof_no_newline_enabled", "[server]\nlisten = 'x'\n\n[[projects]]\nid = \"p1\"\n\n[judge]", "[server]\nlisten = \"x\"\n\n[[projects]]\nid = \"p1\"\n\n[judge]\nenabled = true\n", vec![]),
+        ("eof_no_newline_new_table_and_subtable", "[[p]]\nid = \"1\"", "[[p]]\nid = \"1\"\n\n[t]\nk = 1\n\n[t.c]\nq = 2\n", vec![]),
+        ("eof_no_newline_two_new_tables", "[s]\nx = 1", "[s]\nx = 1\n\n[t]\nk = 1\n\n[u]\nq = 2\n", vec![]),
+        ("new_table_between_array_of_tables_elements", "[[p]]\nid = \"b0\"\n\n[s]\nx = 1\n\n[[p]]\nid = \"c1\"\n", "[[p]]\nid = \"b0\"\n\n[[p]]\nid = \"c1\"\n\n[s]\nx = 1\n\n[c]\nm = 1\n", vec![]),
     ];
     let merged: Vec<J> = cases
         .iter()

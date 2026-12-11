@@ -624,6 +624,41 @@
       "next": "a = 1\ns = \"x\\ny\\\"\"\n",
       "old": "a = 1\n",
       "unknown": []
+    },
+    {
+      "expected": "[s]\nn = 1\n",
+      "name": "header_only_table_at_eof_no_newline_gains_key",
+      "next": "[s]\nn = 1\n",
+      "old": "[s]",
+      "unknown": []
+    },
+    {
+      "expected": "[server]\nlisten = 'x'\n\n[[projects]]\nid = \"p1\"\n\n[judge]\nenabled = true\n",
+      "name": "judge_header_at_eof_no_newline_enabled",
+      "next": "[server]\nlisten = \"x\"\n\n[[projects]]\nid = \"p1\"\n\n[judge]\nenabled = true\n",
+      "old": "[server]\nlisten = 'x'\n\n[[projects]]\nid = \"p1\"\n\n[judge]",
+      "unknown": []
+    },
+    {
+      "expected": "[[p]]\nid = \"1\"\n\n[t]\nk = 1\n\n[t.c]\nq = 2\n",
+      "name": "eof_no_newline_new_table_and_subtable",
+      "next": "[[p]]\nid = \"1\"\n\n[t]\nk = 1\n\n[t.c]\nq = 2\n",
+      "old": "[[p]]\nid = \"1\"",
+      "unknown": []
+    },
+    {
+      "expected": "[s]\nx = 1\n\n[t]\nk = 1\n\n[u]\nq = 2\n",
+      "name": "eof_no_newline_two_new_tables",
+      "next": "[s]\nx = 1\n\n[t]\nk = 1\n\n[u]\nq = 2\n",
+      "old": "[s]\nx = 1",
+      "unknown": []
+    },
+    {
+      "expected": "[[p]]\nid = \"b0\"\n\n[s]\nx = 1\n\n[c]\nm = 1\n\n[[p]]\nid = \"c1\"\n",
+      "name": "new_table_between_array_of_tables_elements",
+      "next": "[[p]]\nid = \"b0\"\n\n[[p]]\nid = \"c1\"\n\n[s]\nx = 1\n\n[c]\nm = 1\n",
+      "old": "[[p]]\nid = \"b0\"\n\n[s]\nx = 1\n\n[[p]]\nid = \"c1\"\n",
+      "unknown": []
     }
   ],
   "pretty": [
