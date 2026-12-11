@@ -28,6 +28,8 @@ func (u *upstreamSpy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusTeapot)
 }
 
+const botSeed = "INSERT INTO projects(id,path,label,created_at) VALUES('p1','/test/p1','p1','t');\nINSERT INTO bots(id,project_id,name,kind,hook_token,created_at) VALUES('b1','p1','b1','claude','bot-token','t');\n"
+
 func configure(t *testing.T, groups string, open func(string) (*db.CoreStore, error)) *upstreamSpy {
 	t.Helper()
 	prevOpen, prevProbe := openStore, probe
@@ -37,7 +39,7 @@ func configure(t *testing.T, groups string, open func(string) (*db.CoreStore, er
 	}
 	t.Cleanup(func() { openStore, probe = prevOpen, prevProbe })
 	t.Setenv(deps.P2GroupsEnv, groups)
-	dir, ro := testdb.Fresh(t, "")
+	dir, ro := testdb.Fresh(t, botSeed)
 	up := &upstreamSpy{}
 	deps.Configure(deps.Deps{DB: ro, DataDir: dir, UIToken: auth.Fixed(token), Upstream: up})
 	t.Cleanup(deps.Reset)
@@ -80,7 +82,25 @@ func TestTheUserGetsTheBuildSlotSnapshot(t *testing.T) {
 
 func TestABotCannotReadTheBuildSlots(t *testing.T) {
 	up := configure(t, group, shadow(t))
-	if w := get("X-AM-Bot-Id", "b1", "X-AM-Bot-Token", "bot-token"); w.Code == http.StatusOK || up.hits != 0 {
+	if w := get("X-AM-Bot-Id", "b1", "X-AM-Bot-Token", "wrong"); w.Code != http.StatusUnauthorized {
+		t.Fatal("a bad bot token is unauthorized", w.Code)
+	}
+	if w := get("X-AM-Bot-Id", "b1", "X-AM-Bot-Token", "bot-token"); w.Code != http.StatusForbidden || up.hits != 0 {
+		t.Fatal("an authenticated bot is forbidden on a user-only route", w.Code, up.hits, w.Body.String())
+	}
+}
+
+func TestWithoutADatabaseTheHandlerGoesToRust(t *testing.T) {
+	up := configure(t, group, func(string) (*db.CoreStore, error) {
+		t.Fatal("no store is opened without a database")
+		return nil, nil
+	})
+	d := *deps.Current()
+	d.DB = nil
+	deps.Configure(d)
+	w := httptest.NewRecorder()
+	getStatus(w, httptest.NewRequest(http.MethodGet, "/api/build-slots", nil))
+	if w.Code != http.StatusTeapot || up.hits != 1 {
 		t.Fatal(w.Code, up.hits)
 	}
 }
