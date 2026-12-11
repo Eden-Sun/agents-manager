@@ -16,6 +16,7 @@ const resetNotice = "• You have 1 usage limit reset available. Run /usage to u
 
 type faultyNoticeHost struct {
 	noticeHost
+	lines     *[]uint32
 	paneErr   error
 	readErr   error
 	insertErr error
@@ -26,7 +27,7 @@ func (h faultyNoticeHost) FallbackPane(ctx context.Context, run db.Run) (Fallbac
 		return nil, h.paneErr
 	}
 	p, _ := h.noticeHost.FallbackPane(ctx, run)
-	return faultyPane{FallbackPane: p, err: h.readErr}, nil
+	return faultyPane{FallbackPane: p, err: h.readErr, lines: h.lines}, nil
 }
 
 func (h faultyNoticeHost) InsertSystemNotice(ctx context.Context, conv, notice string) error {
@@ -38,10 +39,14 @@ func (h faultyNoticeHost) InsertSystemNotice(ctx context.Context, conv, notice s
 
 type faultyPane struct {
 	FallbackPane
-	err error
+	err   error
+	lines *[]uint32
 }
 
 func (p faultyPane) Read(ctx context.Context, pane string, source ports.PaneReadSource, lines uint32) (ports.HerdrPaneRead, error) {
+	if p.lines != nil {
+		*p.lines = append(*p.lines, lines)
+	}
 	if p.err != nil {
 		return ports.HerdrPaneRead{}, p.err
 	}
@@ -249,5 +254,17 @@ func TestANewBannerWithNothingInFlightIsStillMarkedOnce(t *testing.T) {
 	}
 	if len(e.host.marked) != 1 || len(e.host.shadow) != 1 {
 		t.Fatal("a new limit notice marks the account even with no turn in flight", e.host.marked, e.host.shadow)
+	}
+}
+
+func TestTheCaptureReadsTheLast200UnwrappedLines(t *testing.T) {
+	e := newFB(t)
+	bot, run, _ := e.limitTurn("codex", limitScreen)
+	var lines []uint32
+	if err := e.captureWith(faultyNoticeHost{noticeHost: e.plainHost(), lines: &lines}, bot, run, nil); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(lines, []uint32{200}) {
+		t.Fatalf("lines = %v", lines)
 	}
 }

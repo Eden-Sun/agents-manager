@@ -185,6 +185,9 @@ func TestTheShapeReportsNoneForMissingParts(t *testing.T) {
 		{"no glyph here\n", "glyph_row=none from_bottom=none glyph_in_tail=false edge_col=none"},
 		{"› typed\n", "edge_col=none"},
 		{"› ab │\n│ x\nplain\n", "glyph_row=0 from_bottom=3 glyph_in_tail=true edge_col=5 edge_rows_in_tail=2"},
+		{"row\n› last\n", "glyph_row=1 from_bottom=1"},
+		{"[Pasted Content 10 chars]\n", "folded_chars=10 "},
+		{"[Pasted Content +5 chars]\n", "folded_chars=none"},
 	}
 	for _, c := range cases {
 		if got := boxShape("codex", c.screen, "s", composer.BoxNonEmpty); !strings.Contains(got, c.want) {
