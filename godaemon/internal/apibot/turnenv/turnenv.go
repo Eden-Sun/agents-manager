@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"sync"
 	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/apibot/core"
@@ -125,7 +126,7 @@ func (e *Env) Tools(ctx context.Context, bot db.Bot, project db.Project, limits 
 		if err != nil {
 			return nil, err
 		}
-		return toolSet{run: local.Execute}, nil
+		return &toolSet{run: local.Execute, close: local.Close}, nil
 	}
 	host, ok := e.d.Remote(ctx, project.Host)
 	if !ok || host.Connected == nil {
@@ -138,7 +139,7 @@ func (e *Env) Tools(ctx context.Context, bot db.Bot, project db.Project, limits 
 	if err != nil {
 		return nil, err
 	}
-	return toolSet{run: remote.Execute}, nil
+	return &toolSet{run: remote.Execute}, nil
 }
 
 func (e *Env) KeySource(openai bool) runner.KeySource {
@@ -180,10 +181,22 @@ func (e *Env) ReadAttachment(ctx context.Context, id string) (string, []byte, er
 }
 
 type toolSet struct {
-	run func(ctx context.Context, call tools.Call) (string, error)
+	run   func(ctx context.Context, call tools.Call) (string, error)
+	close func() error
+	once  sync.Once
+	err   error
 }
 
-func (t toolSet) Execute(ctx context.Context, call core.ToolCall) (string, bool) {
+func (t *toolSet) Close() error {
+	t.once.Do(func() {
+		if t.close != nil {
+			t.err = t.close()
+		}
+	})
+	return t.err
+}
+
+func (t *toolSet) Execute(ctx context.Context, call core.ToolCall) (string, bool) {
 	input, _ := call.Input.(map[string]any)
 	out, err := t.run(ctx, tools.Call{Name: call.Name, Input: input})
 	if err != nil {

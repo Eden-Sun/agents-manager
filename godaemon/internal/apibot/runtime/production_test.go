@@ -43,6 +43,18 @@ type fakeEnv struct {
 	attachErr  error
 	attachRead []string
 	toolCalls  int
+	opened     int
+	closed     atomic.Int32
+}
+
+type closingTools struct {
+	noTools
+	env *fakeEnv
+}
+
+func (c *closingTools) Close() error {
+	c.env.closed.Add(1)
+	return nil
 }
 
 func (e *fakeEnv) Limits(context.Context, bool) (*TurnLimits, string) { return e.limits, e.refusal }
@@ -52,7 +64,8 @@ func (e *fakeEnv) Tools(context.Context, db.Bot, db.Project, TurnLimits) (runner
 	if e.toolsErr != nil {
 		return nil, e.toolsErr
 	}
-	return noTools{}, nil
+	e.opened++
+	return &closingTools{env: e}, nil
 }
 
 func (e *fakeEnv) KeySource(bool) runner.KeySource { return e.key }
@@ -230,6 +243,44 @@ func TestProductionPlanFailsClosedWhenADependencyIsUnavailable(t *testing.T) {
 		if _, err := pr.ports().Plan(context.Background(), key, true); !errors.Is(err, stop.APIUpstream) {
 			t.Errorf("%s: %v", name, err)
 		}
+		if got := int(pr.env.closed.Load()); got != pr.env.opened {
+			t.Errorf("%s: opened %d tool sets, closed %d", name, pr.env.opened, got)
+		}
+	}
+}
+
+func TestProductionPlanHandsItsToolsToTheCallerOnlyOnSuccess(t *testing.T) {
+	pr := newProdRig(t)
+	plan, err := pr.ports().Plan(context.Background(), key, false)
+	if err != nil || pr.env.opened != 1 || pr.env.closed.Load() != 0 {
+		t.Fatalf("a planned turn keeps its tools open: %v opened %d closed %d", err, pr.env.opened, pr.env.closed.Load())
+	}
+	CloseTools(plan.Tools)
+	if pr.env.closed.Load() != 1 {
+		t.Fatal("CloseTools must reach the tool set")
+	}
+}
+
+func TestProductionSpawnClosesTheToolsWhenTheTurnEnds(t *testing.T) {
+	pr := newProdRig(t)
+	if err := pr.prod.Spawn(context.Background(), key); err != nil {
+		t.Fatal(err)
+	}
+	pr.waitJoined(key)
+	if pr.env.opened != 1 || pr.env.closed.Load() != 1 {
+		t.Fatalf("opened %d closed %d after the turn joined", pr.env.opened, pr.env.closed.Load())
+	}
+}
+
+func TestProductionSpawnClosesTheToolsWhenItFailsAfterPlanning(t *testing.T) {
+	pr := newProdRig(t)
+	pr.exec("UPDATE bots SET kind='openai-api', model='gpt-6.2-sol' WHERE id='b'")
+	pr.attach(`[{"id":"a1","name":"x.png","mime":"image/png","size":3,"path":"/x.png"}]`)
+	if err := pr.prod.Spawn(context.Background(), key); !errors.Is(err, stop.APIUpstream) {
+		t.Fatalf("an openai turn with attachments must be refused after planning: %v", err)
+	}
+	if pr.env.opened != 1 || pr.env.closed.Load() != 1 {
+		t.Fatalf("opened %d closed %d after a refused spawn", pr.env.opened, pr.env.closed.Load())
 	}
 }
 

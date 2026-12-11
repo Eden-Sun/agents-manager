@@ -75,6 +75,12 @@ func (r *Runtime) spawn(ctx context.Context, p SpawnPorts, key FullKey, native b
 	if err != nil {
 		return err
 	}
+	handed := false
+	defer func() {
+		if !handed {
+			CloseTools(plan.Tools)
+		}
+	}()
 	if prior != nil {
 		same, err := p.SameConversation(ctx, prior.Proof.Identity.TurnID, key, native)
 		if err != nil || !same {
@@ -149,7 +155,7 @@ func (r *Runtime) spawn(ctx context.Context, p SpawnPorts, key FullKey, native b
 		return busyOr(stop.APIUpstream)
 	}
 	r.race("api_run_spawn_after_owner_writes", key.RunID)
-	return r.install(ctx, p, key, native, prior, plan, identity, expected, adapter, state, modelSwitch, gates)
+	return r.install(ctx, p, key, native, prior, plan, identity, expected, adapter, state, modelSwitch, gates, &handed)
 }
 
 func (r *Runtime) identityForTurn(ctx context.Context, p SpawnPorts, key FullKey) (core.AdapterIdentity, *SessionCursor, func(), error) {
@@ -220,7 +226,7 @@ func (r *Runtime) identityForTurn(ctx context.Context, p SpawnPorts, key FullKey
 	return core.AdapterIdentity{SessionID: proven.Identity.SessionID, BotID: key.BotID, RunID: key.RunID, TurnID: key.TurnID, Generation: proven.Identity.Generation + 1}, &c, oldRelease, nil
 }
 
-func (r *Runtime) install(ctx context.Context, p SpawnPorts, key FullKey, native bool, prior *PriorRef, plan TurnPlan, identity core.AdapterIdentity, expected *SessionCursor, adapter *runner.Adapter, state core.State, modelSwitch *string, gates *onceFunc) error {
+func (r *Runtime) install(ctx context.Context, p SpawnPorts, key FullKey, native bool, prior *PriorRef, plan TurnPlan, identity core.AdapterIdentity, expected *SessionCursor, adapter *runner.Adapter, state core.State, modelSwitch *string, gates *onceFunc, handed *bool) error {
 	finalText := make(chan string, 1)
 	var releaseCh, acceptCh chan bool
 	if native {
@@ -246,6 +252,7 @@ func (r *Runtime) install(ctx context.Context, p SpawnPorts, key FullKey, native
 	if err != nil {
 		return stop.APIBusy
 	}
+	*handed = true
 	runner.SetRunAgentStatus(ctx, r.store, p.Events(), key.BotID, key.RunID, "working")
 	if !native {
 		r.race("api_run_spawn_after_registry", key.RunID)
@@ -277,6 +284,7 @@ func (r *Runtime) install(ctx context.Context, p SpawnPorts, key FullKey, native
 
 func (r *Runtime) turnTask(key FullKey, plan TurnPlan, adapter *runner.Adapter, state core.State, tools runner.Tools, modelSwitch *string, finalText chan<- string, release <-chan bool) func(context.Context) (core.TurnOutcome, error) {
 	return func(ctx context.Context) (core.TurnOutcome, error) {
+		defer CloseTools(plan.Tools)
 		defer close(finalText)
 		if release != nil {
 			select {

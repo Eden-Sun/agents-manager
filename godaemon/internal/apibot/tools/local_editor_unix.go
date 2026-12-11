@@ -258,6 +258,10 @@ func (e *localEditor) execute(in map[string]any) (string, error) {
 	return "updated", nil
 }
 
+const listBatch = 256
+
+var readDirBatch = func(f *os.File, n int) ([]string, error) { return f.Readdirnames(n) }
+
 func listLocalDir(dir *os.File) (string, error) {
 	fd, err := unix.Openat(int(dir.Fd()), ".", unix.O_RDONLY|unix.O_DIRECTORY|unix.O_CLOEXEC|unix.O_NOFOLLOW, 0)
 	if err != nil {
@@ -265,16 +269,23 @@ func listLocalDir(dir *os.File) (string, error) {
 	}
 	listing := os.NewFile(uintptr(fd), dir.Name())
 	defer listing.Close()
-	names, err := listing.Readdirnames(-1)
-	if err != nil {
-		return "", errors.New("directory could not be read")
-	}
+	var names []string
 	total := 0
-	for i, name := range names {
-		names[i] = lossyUTF8([]byte(name))
-		total += len(names[i]) + 1
-		if total > maxOutput {
-			return "", errors.New("directory output limit exceeded")
+	for {
+		batch, err := readDirBatch(listing, listBatch)
+		for _, name := range batch {
+			name = lossyUTF8([]byte(name))
+			total += len(name) + 1
+			if total > maxOutput {
+				return "", errors.New("directory output limit exceeded")
+			}
+			names = append(names, name)
+		}
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			return "", errors.New("directory could not be read")
 		}
 	}
 	sort.Strings(names)

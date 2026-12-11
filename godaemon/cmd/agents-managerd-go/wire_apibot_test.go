@@ -12,6 +12,7 @@ import (
 
 	apibotrt "github.com/Eden-Sun/agents-manager/godaemon/internal/apibot/runtime"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/hostauth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hostexec"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hosts"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/stop"
@@ -236,20 +237,95 @@ func TestAPIBotAdaptersReachTheRealImplementations(t *testing.T) {
 }
 
 type apibotFakeAuthority struct {
-	current bool
-	fence   *ports.HostFence
+	known, current, connected bool
 }
 
 func (a *apibotFakeAuthority) Resolve(host ports.HostID) (hostexec.HostEntry, bool) {
-	return hostexec.HostEntry{Cfg: hosts.HostCfg{RemotePath: "/srv/" + host}}, host == "m4p"
+	return hostexec.HostEntry{Cfg: hosts.HostCfg{RemotePath: "/srv/" + host}, Generation: 7}, a.known && host == "m4p"
 }
 
-func (a *apibotFakeAuthority) CurrentFence(context.Context, ports.HostID) (*ports.HostFence, error) {
-	return a.fence, nil
+func (a *apibotFakeAuthority) IsCurrent(_ context.Context, fence ports.HostFence) (bool, error) {
+	return a.current && fence.Generation == 7, nil
 }
 
-func (a *apibotFakeAuthority) IsCurrent(context.Context, ports.HostFence) (bool, error) {
-	return a.current, nil
+func (a *apibotFakeAuthority) ConnectedAt(fence ports.HostFence) bool {
+	return a.connected && fence.Generation == 7
+}
+
+type apibotRealAuthority struct {
+	*hostauth.Manager
+	live      map[ports.HostFence]bool
+	onResolve func()
+}
+
+func (a *apibotRealAuthority) Resolve(host ports.HostID) (hostexec.HostEntry, bool) {
+	entry, ok := a.Manager.Resolve(host)
+	if hook := a.onResolve; hook != nil {
+		a.onResolve = nil
+		hook()
+	}
+	return entry, ok
+}
+
+func (a *apibotRealAuthority) ConnectedAt(fence ports.HostFence) bool {
+	return a.live[ports.HostFence{HostID: fence.HostID, Generation: fence.Generation}]
+}
+
+func (a *apibotRealAuthority) markLive(t *testing.T, host string) uint64 {
+	t.Helper()
+	entry, ok := a.Manager.Resolve(host)
+	if !ok {
+		t.Fatalf("%s is not registered", host)
+	}
+	a.live[ports.HostFence{HostID: host, Generation: entry.Generation}] = true
+	return entry.Generation
+}
+
+func newAPIBotRealAuthority(t *testing.T, c *core, remotePath string) (*apibotRealAuthority, apibotSources) {
+	t.Helper()
+	auth := &apibotRealAuthority{Manager: hostauth.New("", hostauth.Hooks{}), live: map[ports.HostFence]bool{}}
+	auth.Apply([]hosts.HostCfg{{Name: "m4p", SSH: "u@m4p", RemotePath: remotePath}})
+	peers := &apibotPeers{Auth: func() apibotAuthority { return auth }}
+	return auth, apibotSources{c: c, peers: peers}
+}
+
+func TestAPIBotRemoteHostRegisteredButNotConnectedIsOffline(t *testing.T) {
+	c := shadowCore(t, nil)
+	ctx := context.Background()
+	auth, src := newAPIBotRealAuthority(t, c, "/srv/m4p")
+	if known, connected := src.Lookup(ctx, "m4p"); !known || connected {
+		t.Fatalf("a host hostauth only registered (no live connection) = known %v connected %v, want known and offline", known, connected)
+	}
+	auth.markLive(t, "m4p")
+	if known, connected := src.Lookup(ctx, "m4p"); !known || !connected {
+		t.Fatalf("after its connection of the current generation is up = %v, %v", known, connected)
+	}
+}
+
+func TestAPIBotRemoteHostReplacedDuringLookupKeepsOneGeneration(t *testing.T) {
+	c := shadowCore(t, nil)
+	ctx := context.Background()
+	auth, src := newAPIBotRealAuthority(t, c, "/srv/old")
+	oldGen := auth.markLive(t, "m4p")
+	var newGen uint64
+	auth.onResolve = func() {
+		auth.Apply([]hosts.HostCfg{{Name: "m4p", SSH: "u@m4p", RemotePath: "/srv/new"}})
+		newGen = auth.markLive(t, "m4p")
+	}
+	remote, ok := src.remote(ctx, "m4p")
+	if !ok || newGen == 0 || newGen == oldGen {
+		t.Fatalf("the replacement did not happen mid-lookup: ok=%v old=%d new=%d", ok, oldGen, newGen)
+	}
+	if remote.RemotePath != "/srv/old" || remote.Fence.Generation != oldGen {
+		t.Fatalf("path %q with fence generation %d mixes two generations (old %d, new %d)", remote.RemotePath, remote.Fence.Generation, oldGen, newGen)
+	}
+	if remote.Connected() {
+		t.Fatal("a superseded generation must not count as connected even though the new one is up")
+	}
+	fresh, ok := src.remote(ctx, "m4p")
+	if !ok || fresh.RemotePath != "/srv/new" || fresh.Fence.Generation != newGen || !fresh.Connected() {
+		t.Fatalf("a fresh lookup must see the new generation whole: %+v gen %d ok %v", fresh.RemotePath, fresh.Fence.Generation, ok)
+	}
 }
 
 type apibotFakeMessages struct{ got []string }
@@ -298,15 +374,19 @@ func TestAPIBotPeersFailClosedUntilTheirOwnersWireThem(t *testing.T) {
 	auth := &apibotFakeAuthority{}
 	peers.Auth = func() apibotAuthority { return auth }
 	if known, _ := src.Lookup(ctx, "m4p"); known {
-		t.Fatal("a host without a current fence must stay unknown")
+		t.Fatal("a host hostauth cannot resolve must stay unknown")
 	}
-	auth.fence = &ports.HostFence{}
+	auth.known = true
 	if known, connected := src.Lookup(ctx, "m4p"); !known || connected {
-		t.Fatalf("a fenced host that is no longer current = %v, %v", known, connected)
+		t.Fatalf("a registered host that is no longer current = %v, %v", known, connected)
 	}
 	auth.current = true
+	if known, connected := src.Lookup(ctx, "m4p"); !known || connected {
+		t.Fatalf("a current host without a live connection = %v, %v", known, connected)
+	}
+	auth.connected = true
 	remote, ok := src.remote(ctx, "m4p")
-	if !ok || remote.RemotePath != "/srv/m4p" || !remote.Connected() {
+	if !ok || remote.RemotePath != "/srv/m4p" || remote.Fence.Generation != 7 || !remote.Connected() {
 		t.Fatalf("remote host through the late-bound authority = %+v, %v", remote, ok)
 	}
 	if known, _ := src.Lookup(ctx, "elsewhere"); known {
