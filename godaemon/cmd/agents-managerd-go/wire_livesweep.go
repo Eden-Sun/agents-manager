@@ -45,7 +45,7 @@ func (l liveIO) readForRun(ctx context.Context, runID, paneID string, source por
 		var err error
 		run, err = db.Fetch[db.Run](ctx, q, runID)
 		return err
-	}); err != nil || run == nil {
+	}); err != nil || run == nil || run.PaneID == nil || *run.PaneID != paneID {
 		return "", false
 	}
 	return l.read(ctx, run.BotID, run.HerdrSession, paneID, source, lines)
