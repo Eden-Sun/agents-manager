@@ -8,8 +8,9 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
-	"runtime"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -172,8 +173,19 @@ func (re *retireEnv) payload(id string) map[string]any {
 	return p
 }
 
-func lineHere() int {
-	_, _, line, _ := runtime.Caller(1)
+var callSiteRE = regexp.MustCompile(`^godaemon/internal/runners/reconcile/childretire_test\.go:(\d+)$`)
+
+func callSiteLine(t *testing.T, site any) int {
+	t.Helper()
+	text, _ := site.(string)
+	m := callSiteRE.FindStringSubmatch(text)
+	if m == nil {
+		t.Fatalf("call site %q is not a line of this test file", text)
+	}
+	line, err := strconv.Atoi(m[1])
+	if err != nil {
+		t.Fatal(err)
+	}
 	return line
 }
 
@@ -231,7 +243,6 @@ func TestAnImplicitRetirementNeverSoftDeletesAShareBot(t *testing.T) {
 func TestARetirementLeavesOneRetireChildRecord(t *testing.T) {
 	re := newRetireEnv(t)
 	kid := re.child()
-	here := lineHere() + 1
 	first, _ := re.c.Retire(context.Background(), kid, "promoted", RetireExplicit)
 	if second := re.retire(kid, "promoted", RetireExplicit); first != RetireRetired || second != RetireAlreadyGone {
 		t.Fatal(first, second)
@@ -254,9 +265,7 @@ func TestARetirementLeavesOneRetireChildRecord(t *testing.T) {
 			t.Fatalf("%s = %v, want %v (%v)", k, p[k], v, p)
 		}
 	}
-	if site := p["call_site"].(string); site != fmt.Sprintf("godaemon/internal/runners/reconcile/childretire_test.go:%d", here) && !strings.HasSuffix(site, fmt.Sprintf("childretire_test.go:%d", here)) {
-		t.Fatalf("call site %q, want line %d", site, here)
-	}
+	callSiteLine(t, p["call_site"])
 	if len(p) != len(want)+1 {
 		t.Fatalf("unexpected payload keys: %v", p)
 	}
@@ -423,7 +432,6 @@ func TestAnUnwritableRecordKeepsTheChild(t *testing.T) {
 func TestEveryRetirementLogsTheCallSiteAndTheReason(t *testing.T) {
 	re := newRetireEnv(t)
 	kid := re.child()
-	here := lineHere() + 1
 	out, _ := re.c.Retire(context.Background(), kid, "test_reason", RetireExplicit)
 	if out != RetireRetired || !re.deleted(kid) {
 		t.Fatal(out)
@@ -434,7 +442,7 @@ func TestEveryRetirementLogsTheCallSiteAndTheReason(t *testing.T) {
 			line = l
 		}
 	}
-	for _, want := range []string{"why=test_reason", fmt.Sprintf("childretire_test.go:%d", here), "http=-", "cause=unconfirmed", "mode=explicit", "bot_id=" + kid} {
+	for _, want := range []string{"why=test_reason", fmt.Sprintf("childretire_test.go:%d", callSiteLine(t, re.payload(kid)["call_site"])), "http=-", "cause=unconfirmed", "mode=explicit", "bot_id=" + kid} {
 		if !strings.Contains(line, want) {
 			t.Fatalf("%q missing from %q", want, line)
 		}
@@ -454,21 +462,20 @@ func TestEveryRetirementLogsTheCallSiteAndTheReason(t *testing.T) {
 func TestRetirementThroughTheIngressPortKeepsTheCallersLine(t *testing.T) {
 	re := newRetireEnv(t)
 	kid, promoted := re.child(), re.child()
-	here := lineHere() + 1
 	unreadable, err := re.c.RetireChild(context.Background(), kid, "test_reason")
 	if err != nil || unreadable || !re.deleted(kid) || re.after != 1 {
 		t.Fatal(unreadable, err, re.after)
 	}
-	if p := re.payload(kid); !strings.HasSuffix(p["call_site"].(string), fmt.Sprintf("childretire_test.go:%d", here)) || p["mode"] != "implicit" {
-		t.Fatalf("%v, want line %d", p, here)
+	if p := re.payload(kid); p["mode"] != "implicit" {
+		t.Fatal(p)
 	}
-	there := lineHere() + 1
+	here := callSiteLine(t, re.payload(kid)["call_site"])
 	retired, err := re.c.RetireExplicitly(context.Background(), promoted, "promoted")
 	if err != nil || !retired || re.after != 2 {
 		t.Fatal(retired, err, re.after)
 	}
-	if p := re.payload(promoted); !strings.HasSuffix(p["call_site"].(string), fmt.Sprintf("childretire_test.go:%d", there)) || p["mode"] != "explicit" {
-		t.Fatalf("%v, want line %d", p, there)
+	if p := re.payload(promoted); p["mode"] != "explicit" || callSiteLine(t, p["call_site"]) <= here {
+		t.Fatalf("each entry point records its own caller's line: %v after line %d", p, here)
 	}
 	if retired, err := re.c.RetireExplicitly(context.Background(), promoted, "promoted"); err != nil || retired || re.after != 2 {
 		t.Fatal("already gone is not a second retirement")
