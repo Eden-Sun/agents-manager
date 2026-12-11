@@ -36,9 +36,9 @@ func (s *Segments) log() *slog.Logger {
 	return slog.Default()
 }
 
-func (s *Segments) skip(segment, rust string) {
+func (s *Segments) skip(segment, missing string) {
 	if _, seen := s.skipped.LoadOrStore(segment, struct{}{}); !seen {
-		s.log().Warn("supervisor tick segment is skipped: it is not ported to the Go daemon yet", "segment", segment, "rust", rust)
+		s.log().Warn("supervisor tick segment is skipped: the Go daemon cannot run it yet", "segment", segment, "missing", missing)
 	}
 }
 
@@ -82,7 +82,9 @@ func (s *Segments) ReassignStaleApprovals(ctx context.Context, responderUnavaila
 	}
 }
 
-func (s *Segments) ResponderNotify(context.Context) { s.skip("responder_notify", "responder::notify") }
+func (s *Segments) ResponderNotify(context.Context) {
+	s.skip("responder_notify", "responder.Notify upstream (quota, prompter, login probe) is not wired")
+}
 
 func (s *Segments) Watchdog(ctx context.Context) {
 	if s.Dog == nil || s.Dog.StartManager == nil {
@@ -93,7 +95,7 @@ func (s *Segments) Watchdog(ctx context.Context) {
 }
 
 func (s *Segments) ResponderWatchdog(context.Context) {
-	s.skip("responder_watchdog", "responder::watchdog_tick")
+	s.skip("responder_watchdog", "responder.WatchdogTick upstream (lifecycle, quota) is not wired")
 }
 
 func (s *Segments) IdleSleep(ctx context.Context) {

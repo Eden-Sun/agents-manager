@@ -31,12 +31,12 @@ import (
 func TestBuildRefusesAMissingDependencyAndNamesIt(t *testing.T) {
 	e := newEnv(t)
 	cfg := e.cfg
-	cfg.Locks, cfg.TurnBus, cfg.Supervisor = nil, nil, nil
+	cfg.Locks, cfg.TurnBus, cfg.Supervisor, cfg.EmbeddedCLI = nil, nil, nil, ""
 	_, err := Build(cfg)
 	if !errors.Is(err, ErrMissingConfig) {
 		t.Fatalf("Build = %v", err)
 	}
-	for _, name := range []string{"Locks", "TurnBus", "Supervisor"} {
+	for _, name := range []string{"Locks", "TurnBus", "Supervisor", "EmbeddedCLI"} {
 		if !strings.Contains(err.Error(), name) {
 			t.Errorf("error does not name %s: %v", name, err)
 		}
@@ -331,9 +331,6 @@ func TestWhatIsNotPortedNeverReportsSuccess(t *testing.T) {
 	}
 	if err := w.Segments.CoalescePatrol(e.ctx); !errors.Is(err, ErrNotPorted) {
 		t.Errorf("CoalescePatrol = %v", err)
-	}
-	if err := w.Recover()[0].Run(e.ctx); !errors.Is(err, ErrNotPorted) {
-		t.Errorf("cli refresh without the embedded script = %v", err)
 	}
 	sp := w.Switch.Ports
 	if err := sp.StartManager(e.ctx, "note"); err == nil {

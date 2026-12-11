@@ -16,6 +16,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/supervisor/idlesleep"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/supervisor/maint"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/supervisor/policy"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/supervisor/responder"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/supervisor/rolefaults"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/supervisor/store"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/supervisorinbox"
@@ -47,7 +48,6 @@ type Config struct {
 	DataDir     string
 	PersonaDoc  string
 	EmbeddedCLI string
-	RoleDirs    maint.DefaultDirs
 
 	Supervisor  func() controller.Config
 	Thresholds  func() health.Thresholds
@@ -75,6 +75,7 @@ func (c Config) missing() []string {
 	check("Spawner", c.Spawner == nil)
 	check("Emit", c.Emit == nil)
 	check("DataDir", c.DataDir == "")
+	check("EmbeddedCLI", c.EmbeddedCLI == "")
 	check("Supervisor", c.Supervisor == nil)
 	check("Thresholds", c.Thresholds == nil)
 	return out
@@ -256,11 +257,8 @@ func (w *Wiring) Recover() []Step {
 }
 
 func (w *Wiring) refreshCLI(ctx context.Context) error {
-	if w.cfg.EmbeddedCLI == "" {
-		return notPorted("embedded agm CLI (supervisor::cli_refresh needs the script text)")
-	}
-	dirs := maint.ConfiguredRoleDirs(ctx, w.cfg.Store, w.cfg.RoleDirs)
-	for _, r := range maint.RefreshWith(ctx, w.cfg.Store, w.cfg.FS, dirs, w.cfg.EmbeddedCLI) {
+	defaults := maint.DefaultDirs{Patrol: Setup{DataDir: w.cfg.DataDir}.AgmDir(), Responder: responder.Dir(w.cfg.DataDir)}
+	for _, r := range maint.RefreshWith(ctx, w.cfg.Store, w.cfg.FS, maint.ConfiguredRoleDirs(ctx, w.cfg.Store, defaults), w.cfg.EmbeddedCLI) {
 		slog.Info("supervisor CLI refresh", "result", r)
 	}
 	return nil

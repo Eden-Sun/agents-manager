@@ -131,7 +131,15 @@ func TestSupervisorLoopsAndRecoveryStepsAreRegisteredUnderTheirKnownNames(t *tes
 
 func TestSupervisorLoopsStartUnderShadowRunAndJoinOnShutdown(t *testing.T) {
 	c := shadowCore(t, func(o *options) { o.shadowRun = true })
-	c.start(context.Background())
+	if err := c.start(context.Background()); err != nil {
+		t.Fatalf("shadow-run must boot with the supervisor recovery steps: %v", err)
+	}
+	if !c.state.Startup.IsReady() {
+		t.Fatal("shadow-run must be ready once the recovery steps pass")
+	}
+	if running := c.state.Background.Unfinished(); !slices.Contains(running, "supervisor-health") {
+		t.Fatalf("running loops = %v", running)
+	}
 	if left := c.shutdown(nil); len(left) != 0 {
 		t.Fatalf("shutdown left %v running", left)
 	}
