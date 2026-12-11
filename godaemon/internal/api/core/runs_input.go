@@ -9,7 +9,6 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/apierr"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumjson"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
@@ -115,7 +114,7 @@ func keysBot(w http.ResponseWriter, r *http.Request, rt *Runtime) {
 		writeErr(w, err)
 		return
 	}
-	apierr.JSON(w, http.StatusOK, map[string]any{})
+	writeJSON(w, http.StatusOK, map[string]any{})
 }
 
 func textBot(w http.ResponseWriter, r *http.Request, rt *Runtime) {
@@ -144,14 +143,14 @@ func textBot(w http.ResponseWriter, r *http.Request, rt *Runtime) {
 		return
 	}
 	if !recordOn {
-		apierr.JSON(w, http.StatusOK, map[string]any{})
+		writeJSON(w, http.StatusOK, map[string]any{})
 		return
 	}
 	var id any
 	if m != nil {
 		id = m.ID
 	}
-	apierr.JSON(w, http.StatusOK, map[string]any{"message_id": id})
+	writeJSON(w, http.StatusOK, map[string]any{"message_id": id})
 }
 
 func optionalBool(raw json.RawMessage, def bool) (bool, bool) {
@@ -172,5 +171,5 @@ func composerDraft(w http.ResponseWriter, r *http.Request, rt *Runtime) {
 		writeErr(w, err)
 		return
 	}
-	apierr.JSON(w, http.StatusOK, out)
+	writeJSON(w, http.StatusOK, out)
 }

@@ -8,7 +8,6 @@ import (
 	"sync"
 	"sync/atomic"
 
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/apierr"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumjson"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
@@ -109,7 +108,7 @@ func ready(h func(http.ResponseWriter, *http.Request, *Runtime)) http.Handler {
 func writeErr(w http.ResponseWriter, err error) {
 	var lc *ports.LcError
 	if !errors.As(err, &lc) {
-		apierr.Upstream(err).Write(w)
+		writeJSON(w, http.StatusBadGateway, map[string]any{"error": "upstream", "message": err.Error()})
 		return
 	}
 	status := lc.HTTPStatus()
@@ -120,7 +119,7 @@ func writeErr(w http.ResponseWriter, err error) {
 	case ports.LcBad:
 		body = map[string]any{"error": "bad_request", "message": lc.Message}
 	case ports.LcUpstream:
-		body = map[string]any{"error": "upstream", "message": lc.Error()}
+		body = map[string]any{"error": "upstream", "message": upstreamMessage(lc)}
 	case ports.LcUnavailable:
 		retry := int64(10)
 		if v, ok := asInt(body["retry_after_secs"]); ok {
@@ -132,7 +131,14 @@ func writeErr(w http.ResponseWriter, err error) {
 	if body == nil {
 		body = map[string]any{}
 	}
-	apierr.JSON(w, status, body)
+	writeJSON(w, status, body)
+}
+
+func upstreamMessage(lc *ports.LcError) string {
+	if lc.Message == "" && lc.Cause != nil {
+		return lc.Cause.Error()
+	}
+	return lc.Message
 }
 
 func asInt(v any) (int64, bool) {
@@ -173,7 +179,7 @@ func stopBot(w http.ResponseWriter, r *http.Request, rt *Runtime) {
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
-	apierr.JSON(w, http.StatusOK, map[string]any{})
+	writeJSON(w, http.StatusOK, map[string]any{})
 }
 
 func interruptBot(w http.ResponseWriter, r *http.Request, rt *Runtime) {
@@ -186,7 +192,7 @@ func interruptBot(w http.ResponseWriter, r *http.Request, rt *Runtime) {
 		writeErr(w, err)
 		return
 	}
-	apierr.JSON(w, http.StatusOK, map[string]any{})
+	writeJSON(w, http.StatusOK, map[string]any{})
 }
 
 func abortBot(w http.ResponseWriter, r *http.Request, rt *Runtime) {
@@ -207,7 +213,7 @@ func abortBot(w http.ResponseWriter, r *http.Request, rt *Runtime) {
 		writeErr(w, err)
 		return
 	}
-	apierr.JSON(w, http.StatusOK, out)
+	writeJSON(w, http.StatusOK, out)
 }
 
 func sendQueuedNow(w http.ResponseWriter, r *http.Request, rt *Runtime) {
@@ -220,5 +226,5 @@ func sendQueuedNow(w http.ResponseWriter, r *http.Request, rt *Runtime) {
 		writeErr(w, err)
 		return
 	}
-	apierr.JSON(w, http.StatusOK, map[string]any{"sent": true})
+	writeJSON(w, http.StatusOK, map[string]any{"sent": true})
 }
