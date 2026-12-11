@@ -62,16 +62,59 @@ func (h herdrFake) PaneRead(context.Context, ports.HostFence, ports.SessionID, s
 
 func TestFreshVisibleIsUnknownWhenThePaneIsMissingOrTheReadFails(t *testing.T) {
 	ctx := context.Background()
+	pane := "p"
+	withPaneRun := db.Run{ID: "r", PaneID: &pane}
 	withPane := func(ok bool) func(context.Context, db.Run) (Pane, bool) {
-		return func(context.Context, db.Run) (Pane, bool) { return Pane{PaneID: "p"}, ok }
+		return func(context.Context, db.Run) (Pane, bool) { return Pane{}, ok }
 	}
-	if txt, ok := (Store{Herdr: herdrFake{text: "x"}, PaneFor: withPane(true)}).FreshVisible(ctx, db.Run{}); !ok || txt != "x" {
+	if txt, ok := (Store{Herdr: herdrFake{text: "x"}, PaneFor: withPane(true)}).FreshVisible(ctx, withPaneRun); !ok || txt != "x" {
 		t.Fatal("讀得到就回畫面")
 	}
-	if _, ok := (Store{Herdr: herdrFake{err: errors.New("gone")}, PaneFor: withPane(true)}).FreshVisible(ctx, db.Run{}); ok {
+	if _, ok := (Store{Herdr: herdrFake{err: errors.New("gone")}, PaneFor: withPane(true)}).FreshVisible(ctx, withPaneRun); ok {
 		t.Fatal("讀失敗不算讀到")
 	}
-	if _, ok := (Store{Herdr: herdrFake{text: "x"}, PaneFor: withPane(false)}).FreshVisible(ctx, db.Run{}); ok {
+	if _, ok := (Store{Herdr: herdrFake{text: "x"}, PaneFor: withPane(false)}).FreshVisible(ctx, withPaneRun); ok {
 		t.Fatal("找不到 pane 不算讀到")
+	}
+}
+
+type readCall struct {
+	host          ports.HostID
+	session, pane string
+	source        ports.PaneReadSource
+	lines         uint32
+}
+
+type sessionHerdr struct {
+	ports.HerdrPort
+	calls []readCall
+}
+
+func (h *sessionHerdr) PaneRead(_ context.Context, fence ports.HostFence, session ports.SessionID, pane string, src ports.PaneReadSource, lines uint32) (ports.HerdrPaneRead, error) {
+	h.calls = append(h.calls, readCall{fence.HostID, session, pane, src, lines})
+	return ports.HerdrPaneRead{Text: "screen of " + session}, nil
+}
+
+func TestTwoRunsOnTheSamePaneNameReadThroughTheirOwnSessions(t *testing.T) {
+	ctx := context.Background()
+	h := &sessionHerdr{}
+	st := Store{Herdr: h, PaneFor: func(_ context.Context, r db.Run) (Pane, bool) {
+		if r.HerdrSession == nil {
+			return Pane{}, false
+		}
+		return Pane{Fence: ports.HostFence{HostID: "h-" + r.ID}, Session: *r.HerdrSession}, true
+	}}
+	pane, a, b := "w1:p1", "sA", "sB"
+	for _, r := range []db.Run{{ID: "cur", PaneID: &pane, HerdrSession: &a}, {ID: "old", PaneID: &pane, HerdrSession: &b}} {
+		if txt, ok := st.FreshVisible(ctx, r); !ok || txt != "screen of "+*r.HerdrSession {
+			t.Fatalf("%s 讀自己的 session：%q", r.ID, txt)
+		}
+	}
+	want := []readCall{{"h-cur", "sA", "w1:p1", ports.PaneReadVisible, 80}, {"h-old", "sB", "w1:p1", ports.PaneReadVisible, 80}}
+	if len(h.calls) != 2 || h.calls[0] != want[0] || h.calls[1] != want[1] {
+		t.Fatalf("依 run 的 fence、session、pane 讀 visible 80 行：%+v", h.calls)
+	}
+	if _, ok := st.FreshVisible(ctx, db.Run{ID: "nopane", HerdrSession: &a}); ok || len(h.calls) != 2 {
+		t.Fatal("沒有 pane 的 run 不讀")
 	}
 }

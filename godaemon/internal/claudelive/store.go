@@ -10,7 +10,6 @@ import (
 type Pane struct {
 	Fence   ports.HostFence
 	Session ports.SessionID
-	PaneID  string
 }
 
 type Store struct {
@@ -31,11 +30,14 @@ func (s Store) LockBot(ctx context.Context, botID string) (func(), error) {
 }
 
 func (s Store) FreshVisible(ctx context.Context, run db.Run) (string, bool) {
+	if run.PaneID == nil {
+		return "", false
+	}
 	p, ok := s.PaneFor(ctx, run)
 	if !ok {
 		return "", false
 	}
-	r, err := s.Herdr.PaneRead(ctx, p.Fence, p.Session, p.PaneID, ports.PaneReadVisible, 80)
+	r, err := s.Herdr.PaneRead(ctx, p.Fence, p.Session, *run.PaneID, ports.PaneReadVisible, 80)
 	if err != nil {
 		return "", false
 	}
