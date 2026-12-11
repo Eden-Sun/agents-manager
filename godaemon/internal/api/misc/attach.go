@@ -44,6 +44,11 @@ func readAttachmentForPreview(ctx context.Context, ro *sql.DB, dataDir, id strin
 	return mime, data, generated, nil
 }
 
+func ReadAttachment(ctx context.Context, ro *sql.DB, dataDir, id string) (mime string, data []byte, err error) {
+	mime, data, _, err = readAttachmentForPreview(ctx, ro, dataDir, id)
+	return mime, data, err
+}
+
 func stripPathPrefix(base, target string) (string, bool) {
 	cb := filepath.Clean(base)
 	if cb == "" {
