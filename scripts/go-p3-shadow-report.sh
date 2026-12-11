@@ -9,6 +9,7 @@ usage() {
     中還沒進 main 的下 AM_P3_REPORT_DEPTH 張（預設 1），再合 AM_P3_REPORT_EXTRA（預設 origin/go/2505 origin/go/2528）。
     3g supervisor 六場景另在 AM_P3_REPORT_SUPERVISOR_REF（預設 origin/go/2506）自己的樹跑（它的基底與 main 的 store 重複宣告，合不進整合樹）。
     衝突只在非 Go 檔（文件、tsv）時以 union 自動解；動到 Go 檔的衝突整條略過並列出衝突檔。
+  AM_P3_REPORT_BASE 可把基底釘在某個 commit（預設 origin/main），用來對齊既有壓測 JSON 的受測基底。
   帶 --ref：直接用那個 ref，不合併。
   Go 測試走 AM_P3_REPORT_GO（預設整合樹的 scripts/go-remote.sh go）。
   6a 矩陣要 Rust 測試二進位：AM_P3_MATRIX_LOG 指向 `run-p2-contract.sh -json` 的輸出時採用它，否則標未執行。
@@ -79,11 +80,14 @@ union_resolve() {
     done
 }
 
+p3_base() { echo "${AM_P3_REPORT_BASE:-origin/main}"; }
+
 in_main() {
-    git merge-base --is-ancestor "$1" origin/main 2>/dev/null && return 0
-    local tree
-    tree=$(git merge-tree --write-tree origin/main "$1" 2>/dev/null) || return 1
-    [ "$tree" = "$(git rev-parse 'origin/main^{tree}')" ]
+    local base tree
+    base=$(p3_base)
+    git merge-base --is-ancestor "$1" "$base" 2>/dev/null && return 0
+    tree=$(git merge-tree --write-tree "$base" "$1" 2>/dev/null) || return 1
+    [ "$tree" = "$(git rev-parse "$base^{tree}")" ]
 }
 
 ledger_rows() {
@@ -279,7 +283,7 @@ build_breakers() {
             cat "$int/godaemon/$p"/*.go 2>/dev/null | grep -oE '"github\.com/[^/"]+/[^/"]+/godaemon/[^"]+"' | sed -E 's#^"github\.com/[^/]+/[^/]+/godaemon/##; s#"$##' | sort -u)
     done
     jq -r '.[] | select(.status == "merged" or .status == "merged_union") | .branch' <<<"$MERGES" | while read -r b; do
-        [ -n "$(git diff --name-only "origin/main...$b" -- "${dirs[@]}" | grep -E '\.go$' | grep -v '_test\.go$')" ] && echo "$b" || true
+        [ -n "$(git diff --name-only "$(p3_base)...$b" -- "${dirs[@]}" | grep -E '\.go$' | grep -v '_test\.go$')" ] && echo "$b" || true
     done
 }
 
@@ -309,7 +313,7 @@ main() {
     P3_WORK=$work P3_KEEP=$keep
     trap cleanup EXIT
 
-    local base_ref=${ref:-origin/main}
+    local base_ref=${ref:-$(p3_base)}
     local sup_tree=$int sup_ref=${ref:-${AM_P3_REPORT_SUPERVISOR_REF:-origin/go/2506}}
     local has_supervisor_shadow=0
     if [ -z "$ref" ]; then

@@ -169,6 +169,8 @@ git init -q "$repo"
 )
 got=$(cd "$repo" && AM_P3_REPORT_QUEUE="5:W0 2:W8" queue_status | cut -f4 | tr '\n' ,)
 [ "$got" = "in_main,next," ] || bad "a branch rebased into main counts as in_main: $got"
+got=$(cd "$repo" && AM_P3_REPORT_BASE=refs/remotes/origin/go/1 AM_P3_REPORT_QUEUE="5:W0 1:-" queue_status | cut -f4 | tr '\n' ,)
+[ "$got" = "next,in_main," ] || bad "AM_P3_REPORT_BASE pins the base for in_main: $got"
 got=$(cd "$repo" && AM_P3_REPORT_QUEUE="1:W0 2:W8 9:W1 3 4:W2" queue_status | cut -f2,3,4 | tr '\t\n' ':,')
 [ "$got" = "1:W0:in_main,2:W8:next,9:W1:missing,3:-:waiting,4:W2:waiting," ] || bad "queue_status: $got"
 got=$(cd "$repo" && AM_P3_REPORT_DEPTH=2 AM_P3_REPORT_QUEUE="1 2 3" queue_status | cut -f4 | tr '\n' ,)

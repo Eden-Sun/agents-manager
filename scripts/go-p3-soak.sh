@@ -44,7 +44,7 @@ soak_main() {
     P3_WORK=$work P3_KEEP=$keep
     trap cleanup EXIT
 
-    local base_ref=${ref:-origin/main} fixture_ref=""
+    local base_ref=${ref:-$(p3_base)} fixture_ref=""
     git worktree add -q --detach "$int" "$base_ref"
     MERGES='[]'
     if [ -z "$ref" ]; then
