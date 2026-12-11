@@ -82,8 +82,11 @@ test('agy 顯示 Gemini 的 5h／7d，忽略舊 Claude/GPT key，popover 保留�
   await until(() => document.querySelector('.quota-pop') !== null, 'popover 開啟')
   const detail = [...document.querySelectorAll('.quota-pop-row')].find((r) => r.querySelector('.quota-kind.agy'))!
   const text = detail.textContent ?? ''
-  assert.deepEqual([...detail.querySelectorAll('.quota-pop-line:not(.limit-hit) > .quota-win')].map((n) => n.textContent?.replace(/[⏱📅]/gu, '').trim()), ['G'])
-  assert.match(detail.querySelector('.quota-pool-line')?.textContent ?? '', /5h 12%.*7d 98%/s, 'G 的晶片照 5h、7d 順序')
+  const poolRows = [...detail.querySelectorAll('.quota-pool-group .quota-pool-win')]
+  assert.equal(poolRows.length, 2, 'G 在 popover 拆成 5h 與 7d 兩行')
+  assert.deepEqual(poolRows.map((r) => r.querySelector('.quota-pool-tag')?.textContent), ['5h', '7d'])
+  assert.deepEqual(poolRows.map((r) => r.querySelector('.quota-bar-pct')?.textContent), ['12', '98'])
+  assert.ok(poolRows.every((r) => /\d/.test(r.querySelector('.quota-reset')?.textContent ?? '')), '5h 與 7d 各顯示自己的倒數')
   assert.doesNotMatch(text, /Claude\+GPT|C\+G/)
   assert.match(text, /CLI 回報額度上限/)
 })
@@ -116,10 +119,10 @@ test('agy 有 Gemini 4 Argon 週額度時晶片多一條血條（標籤 Ar，剩
 const notStartedWindow = { used_pct: 0, resets_at: null, low: false, critical: false, observed_at: null }
 const poolSidebar = () => [...document.querySelector<HTMLElement>('.quota-hp.agy')!.querySelectorAll('.quota-window')].find((w) => w.querySelector('.quota-window-name')?.textContent === 'C')!
 const poolNums = (c: Element) => [...c.querySelectorAll('.quota-pool-num')].map((n) => n.textContent)
-async function openPoolRow() {
+async function openPoolGroup(label: 'G' | 'C') {
   await click(document.querySelector<HTMLElement>('.quota-hp.agy')!.querySelector('.quota-bars-open')!)
   await until(() => document.querySelector('.quota-pop') !== null, 'popover 開啟')
-  return [...document.querySelectorAll<HTMLElement>('.quota-pool-line')].find((r) => (r.querySelector('.quota-win')?.textContent ?? '').endsWith('C'))!
+  return [...document.querySelectorAll<HTMLElement>('.quota-pool-group')].find((g) => g.querySelector('.quota-pool-lead:not(.ghost)')?.textContent === label)!
 }
 
 test('agy C 5h < 7d：側欄 C 列是上下貼合雙軌、數字上 34 下 82（堆疊、無 /），兩窗各一黑點、方向各自', { timeout: 30_000 }, async () => {
@@ -153,26 +156,30 @@ test('agy C 兩窗都未開始：雙軌實綠滿格、無黑點、側欄數字 1
   assert.equal(c.querySelector('.quota-pool-nums')?.textContent, '100')
   assert.deepEqual([...c.querySelectorAll<HTMLElement>('.quota-pool-fill')].map((f) => f.style.width), ['100%', '100%'])
   assert.equal(c.querySelectorAll('.quota-pool-half.marked').length, 0, '尚未開始不畫黑點')
-  const row = await openPoolRow()
+  await click(document.querySelector<HTMLElement>('.quota-hp.agy')!.querySelector('.quota-bars-open')!)
+  await until(() => document.querySelector('.quota-pop') !== null, 'popover 開啟')
+  const row = [...document.querySelectorAll<HTMLElement>('.quota-pool-line')].find((r) => (r.querySelector('.quota-win')?.textContent ?? '').endsWith('C'))!
   assert.equal(row.querySelector('.quota-pool-full')?.textContent, '100%')
-  assert.equal(row.querySelectorAll('.quota-pool-chip').length, 0, '尚未開始不顯示晶片')
   assert.match(row.textContent ?? '', /尚未開始/)
   assert.equal(row.querySelectorAll('.quota-pool-stem').length, 0)
 })
 
-test('agy C popover：5h 與 7d 兩顆晶片同時呈現，最右是瓶頸窗的倒數，無底註', { timeout: 30_000 }, async () => {
+test('agy C popover：5h 與 7d 各自一列，皆顯示條、百分比與倒數，無底註', { timeout: 30_000 }, async () => {
   await mountAgyWith({ claude_gpt_five_hour: quotaWindow(60, 4), claude_gpt_weekly: quotaWindow(40, 100) })
-  const row = await openPoolRow()
-  assert.deepEqual([...row.querySelectorAll('.quota-pool-chip')].map((x) => x.textContent), ['5h 60%', '7d 40%'])
-  assert.equal(row.querySelectorAll('.quota-pool-half').length, 2)
-  assert.ok(row.querySelector('.quota-pool-half.five.marked') && row.querySelector('.quota-pool-half.week.marked'), '兩窗各一黑點')
-  const title = row.getAttribute('title') ?? ''
+  const group = await openPoolGroup('C')
+  const rows = [...group.querySelectorAll<HTMLElement>('.quota-pool-win')]
+  assert.equal(rows.length, 2)
+  assert.deepEqual(rows.map((r) => r.querySelector('.quota-pool-tag')?.textContent), ['5h', '7d'])
+  assert.deepEqual(rows.map((r) => r.querySelector('.quota-bar-pct')?.textContent), ['60', '40'])
+  assert.ok(rows.every((r) => r.querySelector('.quota-bar-mark') !== null), '兩窗各一進度線')
+  const title = group.getAttribute('title') ?? ''
   assert.match(title, /C＝Claude 與 GPT 模型的獨立額度池，不扣 Gemini 額度/)
   assert.match(title, /Claude·GPT 5 小時 剩餘 60%，.* 重置/)
   assert.match(title, /Claude·GPT 每週 剩餘 40%，.* 重置/)
   const notes = [...document.querySelectorAll('.quota-pop-note')].map((n) => n.textContent ?? '')
   assert.ok(!notes.some((n) => n.includes('C＝Claude')), notes.join(' | '))
-  assert.match(row.querySelector('.quota-reset')?.textContent ?? '', /\d/, '最右是倒數')
+  assert.match(rows[0].querySelector('.quota-reset')?.textContent ?? '', /小時|分/, '5h 顯示自己的倒數')
+  assert.match(rows[1].querySelector('.quota-reset')?.textContent ?? '', /天/, '7d 顯示自己的倒數')
 })
 
 test('agy C 5h 與 7d 剩餘相等：兩窗皆 50，側欄 50/50', { timeout: 30_000 }, async () => {

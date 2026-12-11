@@ -92,7 +92,7 @@ it('AGY：Gemini 5h／7d 合併成 G 雙膠囊，Claude/GPT 另起 C 雙膠囊�
   assert.equal(c.querySelectorAll('.quota-pool-half').length, 2)
 })
 
-it('AGY popover：G 與 C 各自一列雙膠囊，兩列都帶 5h／7d 晶片', async () => {
+it('AGY popover：G 與 C 已開始時各自拆成 5h／7d 兩列，各顯示百分比與重置倒數', async () => {
   const cell = await mountKind('agy', {
     five_hour: win(12, 4),
     seven_day: win(98, 100),
@@ -101,9 +101,11 @@ it('AGY popover：G 與 C 各自一列雙膠囊，兩列都帶 5h／7d 晶片', 
   })
   await click(cell.querySelector('.quota-bars-open')!)
   const pop = document.querySelector<HTMLElement>('.quota-pop')!
-  const rows = [...pop.querySelectorAll<HTMLElement>('.quota-pool-line')]
-  assert.deepEqual(rows.map((r) => names(r, '.quota-win')[0]), ['G', 'C'])
-  assert.deepEqual(rows.map((r) => names(r, '.quota-pool-chip')), [['5h 12%', '7d 98%'], ['5h 34%', '7d 82%']])
+  const groups = [...pop.querySelectorAll<HTMLElement>('.quota-pool-group')]
+  assert.deepEqual(groups.map((g) => g.querySelector('.quota-pool-lead:not(.ghost)')?.textContent), ['G', 'C'])
+  assert.deepEqual(groups.map((g) => names(g, '.quota-pool-tag')), [['5h', '7d'], ['5h', '7d']])
+  assert.deepEqual(groups.map((g) => names(g, '.quota-bar-pct')), [['12', '98'], ['34', '82']])
+  assert.ok(groups.every((g) => [...g.querySelectorAll('.quota-reset')].every((r) => /\d/.test(r.textContent ?? ''))))
 })
 
 async function withPhone(run: () => Promise<void>) {
