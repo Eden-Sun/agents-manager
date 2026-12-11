@@ -284,3 +284,66 @@ func TestABlankOrNonASCIIBotHeaderNeverResolvesAsTheUser(t *testing.T) {
 		}
 	}
 }
+
+var unicodeSpaceEdges = []string{" ", "　", " ", "\u0085", "\x7f"}
+
+func TestABotIDOrTokenEdgedWithUnicodeSpaceIs401(t *testing.T) {
+	rv := newResolver(t)
+	if rec := call(rv, "GET", "/api/state", botHeaders("bot-a", botToken)); rec.Code != http.StatusOK {
+		t.Fatalf("the clean credential must resolve: %d", rec.Code)
+	}
+	for _, sp := range unicodeSpaceEdges {
+		for name, h := range map[string]map[string]string{
+			"id before":    botHeaders(sp+"bot-a", botToken),
+			"id after":     botHeaders("bot-a"+sp, botToken),
+			"token before": botHeaders("bot-a", sp+botToken),
+			"token after":  botHeaders("bot-a", botToken+sp),
+		} {
+			if rec := call(rv, "GET", "/api/state", h); rec.Code != http.StatusUnauthorized {
+				t.Errorf("%s %q: want 401, got %d", name, sp, rec.Code)
+			}
+		}
+	}
+}
+
+func TestAServiceIDOrTokenEdgedWithUnicodeSpaceIs401(t *testing.T) {
+	rv := newResolver(t)
+	svc := func(id, tok string) map[string]string {
+		return map[string]string{"X-AM-Service-Id": id, "X-AM-Service-Token": tok}
+	}
+	if rec := call(rv, "GET", "/api/supervisor/state", svc("daemon-swap", svcToken)); rec.Code != http.StatusOK {
+		t.Fatalf("the clean service credential must resolve: %d", rec.Code)
+	}
+	for _, sp := range unicodeSpaceEdges {
+		for name, h := range map[string]map[string]string{
+			"id before":    svc(sp+"daemon-swap", svcToken),
+			"id after":     svc("daemon-swap"+sp, svcToken),
+			"token before": svc("daemon-swap", sp+svcToken),
+			"token after":  svc("daemon-swap", svcToken+sp),
+		} {
+			if rec := call(rv, "GET", "/api/supervisor/state", h); rec.Code != http.StatusUnauthorized {
+				t.Errorf("%s %q: want 401, got %d", name, sp, rec.Code)
+			}
+		}
+	}
+}
+
+func TestASCIISpaceAroundACredentialIsStillTrimmed(t *testing.T) {
+	rv := newResolver(t)
+	if rec := call(rv, "GET", "/api/state", botHeaders("\tbot-a ", " "+botToken+"\t")); rec.Code != http.StatusOK {
+		t.Fatalf("ASCII space and tab are trimmed like Rust str::trim: %d", rec.Code)
+	}
+}
+
+func TestAStoredCredentialWithANonVisibleByteCanNeverBePresented(t *testing.T) {
+	rv := newResolverWith(t, `
+INSERT INTO bots (id, project_id, name, kind, hook_token, created_at) VALUES
+  ('bot-d', 'pa', 'd', 'claude', 'del-token-0123456789abcdef' || char(127), '2026-01-01T00:00:00Z'),
+  ('bot-n', 'pa', 'n', 'claude', 'nbsp-token-0123456789abcdef' || char(160), '2026-01-01T00:00:00Z');
+`)
+	for id, tok := range map[string]string{"bot-d": "del-token-0123456789abcdef\x7f", "bot-n": "nbsp-token-0123456789abcdef "} {
+		if rec := call(rv, "GET", "/api/state", botHeaders(id, tok)); rec.Code != http.StatusUnauthorized {
+			t.Errorf("%s with its exact stored token: want 401 like Rust to_str, got %d", id, rec.Code)
+		}
+	}
+}
