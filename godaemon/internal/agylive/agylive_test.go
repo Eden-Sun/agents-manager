@@ -414,17 +414,18 @@ func (h *herdrFake) PaneRead(_ context.Context, _ ports.HostFence, _ ports.Sessi
 func TestStoreReadPassesTheSourceAndAFailedReadIsUnknown(t *testing.T) {
 	ctx := context.Background()
 	h := &herdrFake{}
-	st := Store{Herdr: h, PaneFor: func(context.Context, string) (Pane, bool) { return Pane{}, true }}
-	if txt, ok := st.Read(ctx, "r", "p", "recent", BannerLines); !ok || txt != "x" || h.source != ports.PaneReadSource("recent") {
+	st := newFx(t).st
+	st.Herdr, st.PaneFor = h, func(context.Context, db.Run) (Pane, bool) { return Pane{}, true }
+	if txt, ok := st.Read(ctx, "rk", "w1:p1", "recent", BannerLines); !ok || txt != "x" || h.source != ports.PaneReadSource("recent") {
 		t.Fatalf("%q %v %q", txt, ok, h.source)
 	}
 	h.err = errors.New("gone")
-	if _, ok := st.Read(ctx, "r", "p", "visible", 60); ok {
+	if _, ok := st.Read(ctx, "rk", "w1:p1", "visible", 60); ok {
 		t.Fatal("讀失敗不算讀到")
 	}
-	st.PaneFor = func(context.Context, string) (Pane, bool) { return Pane{}, false }
+	st.PaneFor = func(context.Context, db.Run) (Pane, bool) { return Pane{}, false }
 	h.err = nil
-	if _, ok := st.Read(ctx, "r", "p", "visible", 60); ok {
+	if _, ok := st.Read(ctx, "rk", "w1:p1", "visible", 60); ok {
 		t.Fatal("找不到 pane 不算讀到")
 	}
 }

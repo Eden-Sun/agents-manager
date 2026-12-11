@@ -16,7 +16,7 @@ type Store struct {
 	DB       *db.CoreStore
 	Locks    ports.BotLock
 	Herdr    ports.HerdrPort
-	PaneFor  func(ctx context.Context, paneID string) (Pane, bool)
+	PaneFor  func(ctx context.Context, run db.Run) (Pane, bool)
 	Emit     func(ctx context.Context, kind string, payload map[string]any)
 	EmitStat func(ctx context.Context, botID string)
 }
@@ -103,8 +103,12 @@ func (s Store) ActiveRunID(ctx context.Context, botID string) (string, bool) {
 	return r.ID, true
 }
 
-func (s Store) Read(ctx context.Context, _ string, paneID, source string, lines uint32) (string, bool) {
-	p, ok := s.PaneFor(ctx, paneID)
+func (s Store) Read(ctx context.Context, runID, paneID, source string, lines uint32) (string, bool) {
+	run, err := s.Run(ctx, runID)
+	if err != nil || run == nil || run.PaneID == nil || *run.PaneID != paneID {
+		return "", false
+	}
+	p, ok := s.PaneFor(ctx, *run)
 	if !ok {
 		return "", false
 	}
