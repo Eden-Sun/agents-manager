@@ -56,6 +56,14 @@ func TestCoreRoutesAnswerNotWiredWhileTheirPortsAreMissing(t *testing.T) {
 			t.Errorf("%s %s %s: want 503 not_wired for %s, got %d %s", c.method, c.path, c.body, c.what, w.Code, w.Body.String())
 		}
 	}
+	forwarded = nil
+	r := httptest.NewRequest(http.MethodPost, "http://127.0.0.1/relay/announce", strings.NewReader("bot_id=b1"))
+	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	w := httptest.NewRecorder()
+	handler.ServeHTTP(w, r)
+	if w.Code != http.StatusTeapot || len(forwarded) != 1 || forwarded[0] != "POST /relay/announce" {
+		t.Errorf("relay routes stay with Rust while api.runtime.Relay is unassembled, got %d %v", w.Code, forwarded)
+	}
 }
 
 func jsonString(t *testing.T, s string) string {

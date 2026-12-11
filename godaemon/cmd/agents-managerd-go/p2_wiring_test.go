@@ -35,6 +35,12 @@ var p2Groups = map[string][]string{
 		"POST /api/turns/{id}/abandon",
 		"POST /api/turns/{id}/withdraw",
 		"POST /hook/{provider}",
+		"POST /relay/announce",
+		"POST /relay/pane",
+		"POST /relay/spawn/abort",
+		"POST /relay/spawn/begin",
+		"POST /relay/spawn/claim",
+		"POST /relay/spawn/finish",
 	},
 	"lineage": {
 		"POST /api/projects/{id}/lineage",
