@@ -25,6 +25,7 @@ const (
 
 type ProbeFail struct {
 	Auth    bool
+	Reason  string
 	Message string
 }
 
