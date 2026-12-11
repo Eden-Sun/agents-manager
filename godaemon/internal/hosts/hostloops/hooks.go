@@ -85,7 +85,7 @@ func (h *Hooks) HostConnected(ctx context.Context, host string) {
 		h.loops.TightenSoon(host)
 	}
 	h.after.AfterTighten(ctx, host)
-	if h.after.WaitStartupReady(ctx) != nil {
+	if h.after.WaitStartupReady(ctx) != nil || ctx.Err() != nil {
 		return
 	}
 	h.after.Autostart(ctx, host, reconciled)

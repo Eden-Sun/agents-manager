@@ -13,3 +13,5 @@ daemon/src/runners/background_tracking_tests.rs	herdr_version_poller_is_tracked_
 （Go 新增）	app_ports_p3 host_connected	TestHostConnectedRunsTheRustOrderAndQueuesDetectAndTighten	Rust 無直接測試
 （Go 新增）	SQL／腳本／常數	TestTheTightenScriptIsTheRustScriptVerbatim	tighten 腳本逐字、四個輪詢間隔與 45 秒上限
 （Go 新增，段一）	hosts/mgr 組裝	internal/hosts/mgr/wiring_test.go 三條、internal/hostauth TestHooksBelongToOneOwner	唯一 hostauth、replay 不碰 ssh／exec、Run 前不連線且 join；既有 19 條 mgr 測試斷言不變
+（Go 新增，退回修正）	herdr_relay REMOTE_PY	TestACutShortExchangeLeavesNeitherTheLocalNorTheRemoteRelayBehind	取消／期限／relay 逾時後本機行程與遠端 python 都在 5 秒內消失；遠端 relay 等回應時同時看 stdin EOF（Rust 的 REMOTE_PY 只 recv，ssh 斷線後會卡住）
+（Go 新增，退回修正）	app_ports_p3 host_connected	TestHostConnectedCanceledBeforeStartupBecameReadyNeverAutostarts、TestHostConnectedCanceledThenReadyNeverAutostarts	取消先於 startup ready：WaitReady 回 nil 也不 autostart
