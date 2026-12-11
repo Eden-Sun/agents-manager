@@ -194,6 +194,10 @@ func TestAgentsHeaderGoesAboveAnExistingAgentsProjectsTable(t *testing.T) {
 			"# c\n[agents.projects]\n\"/srv/p\" = 'AGENTS.md'\n\n[server]\nlisten = \"a\"\n",
 			"[agents]\nmodel_mode = \"claude\"\n# c\n[agents.projects]\n\"/srv/p\" = 'AGENTS.md'\n\n[server]\nlisten = \"127.0.0.1:9999\"\nherdr_session = \"agents-manager\"\n",
 		},
+		{
+			"['agents.extra']\nq = 1\n\n# c\n[agents.projects]\n\"/srv/p\" = 'AGENTS.md'\n",
+			"['agents.extra']\nq = 1\n\n[agents]\nmodel_mode = \"claude\"\n\n# c\n[agents.projects]\n\"/srv/p\" = 'AGENTS.md'\n\n[server]\nlisten = \"127.0.0.1:9999\"\nherdr_session = \"agents-manager\"\n",
+		},
 	}
 	for _, c := range cases {
 		path := scratch(t, c.seed)

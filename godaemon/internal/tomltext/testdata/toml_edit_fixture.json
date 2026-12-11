@@ -262,6 +262,34 @@
       "unknown": []
     },
     {
+      "expected": "['agents.extra']\nq = 1\n\n[agents]\nm = \"c\"\n\n# c\n[agents.projects]\n\"/p\" = 'A'\n",
+      "name": "implicit_parent_after_quoted_dotted_table",
+      "next": "[agents]\nm = \"c\"\n\n[agents.projects]\n\"/p\" = \"A\"\n\n['agents.extra']\nq = 1\n",
+      "old": "['agents.extra']\nq = 1\n\n# c\n[agents.projects]\n\"/p\" = 'A'\n",
+      "unknown": []
+    },
+    {
+      "expected": "r = 1\n\n[agents]\nm = \"c\"\n[agents.projects]\n\"/p\" = 'A'\n",
+      "name": "implicit_parent_at_start_with_root_key",
+      "next": "r = 1\n\n[agents]\nm = \"c\"\n\n[agents.projects]\n\"/p\" = \"A\"\n",
+      "old": "[agents.projects]\n\"/p\" = 'A'\n",
+      "unknown": []
+    },
+    {
+      "expected": "r = 1\n\n[agents]\nm = \"c\"\n# c\n[agents.projects]\n\"/p\" = 'A'\n",
+      "name": "implicit_parent_comment_start_with_root_key",
+      "next": "r = 1\n\n[agents]\nm = \"c\"\n\n[agents.projects]\n\"/p\" = \"A\"\n",
+      "old": "# c\n[agents.projects]\n\"/p\" = 'A'\n",
+      "unknown": []
+    },
+    {
+      "expected": "[agents]\nm = \"c\"\n\n[agents.projects]\n\"/p\" = 'A'\n",
+      "name": "implicit_parent_root_key_removed",
+      "next": "[agents]\nm = \"c\"\n\n[agents.projects]\n\"/p\" = \"A\"\n",
+      "old": "a = 1\n\n[agents.projects]\n\"/p\" = 'A'\n",
+      "unknown": []
+    },
+    {
       "expected": "title = 1\n[[hosts]]\nid = \"n\"\n",
       "name": "aot_empty_old_add",
       "next": "title = 1\n[[hosts]]\nid = \"n\"\n",
