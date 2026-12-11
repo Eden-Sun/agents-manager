@@ -30,6 +30,7 @@ func joinRetentionLoop(t *testing.T, done <-chan struct{}) {
 }
 
 func TestR2HourlyTickerScansOnlyAfterFirstHour(t *testing.T) {
+	t.Parallel()
 	g := retentionBase(t, 1)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -49,6 +50,7 @@ func TestR2HourlyTickerScansOnlyAfterFirstHour(t *testing.T) {
 }
 
 func TestRetentionLoopStopsWithItsContextWithoutScanning(t *testing.T) {
+	t.Parallel()
 	g := retentionBase(t, 1)
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
@@ -60,6 +62,7 @@ func TestRetentionLoopStopsWithItsContextWithoutScanning(t *testing.T) {
 }
 
 func TestRetentionTickRetriesAfterStorageIsRepaired(t *testing.T) {
+	t.Parallel()
 	g := retentionBase(t, 1)
 	loop := &Retention{Runtime: g.rt, Store: g.store, Locks: g.locks, Clock: portstest.NewFakeClock(1_700_000_000_000)}
 	g.ddl("ALTER TABLE messages RENAME TO r2_missing_messages")

@@ -17,10 +17,33 @@ import (
 const rwPragmas = "?_pragma=busy_timeout(10000)&_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)"
 
 var (
-	templateOnce sync.Once
-	template     []byte
-	templateErr  error
+	templateMu sync.Mutex
+	template   []byte
 )
+
+func loadTemplate() ([]byte, error) {
+	templateMu.Lock()
+	defer templateMu.Unlock()
+	if template != nil {
+		return template, nil
+	}
+	built, err := buildTemplate()
+	if err != nil {
+		return nil, err
+	}
+	template = built
+	return template, nil
+}
+
+func seedInto(path, seed string) error {
+	rw, err := sql.Open("sqlite", "file:"+path+rwPragmas)
+	if err != nil {
+		return err
+	}
+	rw.SetMaxOpenConns(1)
+	_, err = rw.Exec(seed)
+	return errors.Join(err, rw.Close())
+}
 
 func init() { db.SetOpenBudget(0) }
 
@@ -52,23 +75,15 @@ func buildTemplate() ([]byte, error) {
 
 func Fresh(t *testing.T, seed string) (string, *sql.DB) {
 	t.Helper()
-	templateOnce.Do(func() { template, templateErr = buildTemplate() })
-	if templateErr != nil {
-		t.Fatal(templateErr)
-	}
-	dir := t.TempDir()
-	if err := os.WriteFile(db.Path(dir), template, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	rw, err := sql.Open("sqlite", "file:"+db.Path(dir)+rwPragmas)
+	tpl, err := loadTemplate()
 	if err != nil {
 		t.Fatal(err)
 	}
-	rw.SetMaxOpenConns(1)
-	if _, err := rw.Exec(seed); err != nil {
+	dir := t.TempDir()
+	if err := os.WriteFile(db.Path(dir), tpl, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := rw.Close(); err != nil {
+	if err := seedInto(db.Path(dir), seed); err != nil {
 		t.Fatal(err)
 	}
 	ro, err := db.Open(dir)

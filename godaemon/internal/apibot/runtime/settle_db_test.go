@@ -128,6 +128,7 @@ func (d *dbSettle) mustHaveSettled(got *Settled) {
 }
 
 func TestSettleDBRecoversFromARolledBackCommit(t *testing.T) {
+	t.Parallel()
 	for name, at := range map[string]int{"first retry": 1, "after the short retries": CompletionMaxAttempts} {
 		t.Run(name, func(t *testing.T) {
 			d := newDBSettle(t)
@@ -139,6 +140,7 @@ func TestSettleDBRecoversFromARolledBackCommit(t *testing.T) {
 }
 
 func TestSettleDBBackoffKeepsTheReceiptAndAStopWins(t *testing.T) {
+	t.Parallel()
 	d := newDBSettle(t)
 	d.ddl(blockReply)
 	d.onFailure(CompletionMaxAttempts, func() {
@@ -165,6 +167,7 @@ func TestSettleDBBackoffKeepsTheReceiptAndAStopWins(t *testing.T) {
 }
 
 func TestSettleDBStoppedOwnerWithAPrunedSessionExitsWithoutRecreatingState(t *testing.T) {
+	t.Parallel()
 	d := newDBSettle(t)
 	d.ddl(blockReply)
 	d.onFailure(CompletionMaxAttempts, func() {
@@ -180,6 +183,7 @@ func TestSettleDBStoppedOwnerWithAPrunedSessionExitsWithoutRecreatingState(t *te
 }
 
 func TestSettleDBShutdownKeepsThePendingReceipt(t *testing.T) {
+	t.Parallel()
 	d := newDBSettle(t)
 	d.ddl(blockReply)
 	d.onFailure(CompletionMaxAttempts, d.shutdown)
@@ -195,6 +199,7 @@ func TestSettleDBShutdownKeepsThePendingReceipt(t *testing.T) {
 }
 
 func TestSettleDBAmbiguousBeforeAnyWriteRetriesTheWriterOnce(t *testing.T) {
+	t.Parallel()
 	d := newDBSettle(t)
 	d.store.loseBefore = true
 	d.mustHaveSettled(d.settle())
@@ -204,6 +209,7 @@ func TestSettleDBAmbiguousBeforeAnyWriteRetriesTheWriterOnce(t *testing.T) {
 }
 
 func TestSettleDBUnreadableProofNeverCallsTheWriterAgain(t *testing.T) {
+	t.Parallel()
 	d := newDBSettle(t)
 	d.store.loseBefore = true
 	d.ddl("ALTER TABLE api_bot_join_receipts RENAME TO hidden_join_receipts")
@@ -220,6 +226,7 @@ func TestSettleDBUnreadableProofNeverCallsTheWriterAgain(t *testing.T) {
 }
 
 func TestSettleDBLostCommitAckRecoversReadOnly(t *testing.T) {
+	t.Parallel()
 	d := newDBSettle(t)
 	d.store.loseAfter = func() { d.ddl("ALTER TABLE api_bot_join_receipts RENAME TO hidden_join_receipts") }
 	reached := false
