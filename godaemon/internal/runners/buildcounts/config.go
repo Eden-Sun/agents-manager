@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"log/slog"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -127,21 +128,28 @@ func isSameMachine(host string) bool {
 	return false
 }
 
-func (b Build) hasSameMachinePool() bool {
+func (b Build) sameMachineSlotPool(buildMax int, home string) (string, int, bool) {
 	for _, t := range b.Remote.Targets() {
 		if !isSameMachine(t.Host()) {
 			continue
 		}
 		if !b.Remote.Enabled {
-			return false
+			return "", 0, false
 		}
 		n := t.MaxConcurrent()
 		if n == 0 {
-			n = b.EffectiveMaxConcurrent()
+			n = buildMax
 		}
-		return n != 0
+		if n == 0 {
+			return "", 0, false
+		}
+		root := t.RemoteRoot()
+		if !filepath.IsAbs(root) {
+			root = filepath.Join(home, root)
+		}
+		return filepath.Join(root, ".slots"), n, true
 	}
-	return false
+	return "", 0, false
 }
 
 type ConfigFile struct {

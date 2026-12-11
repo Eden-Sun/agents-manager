@@ -47,6 +47,8 @@ type cached struct {
 	c  *counts
 }
 
+var now = time.Now
+
 var (
 	cacheMu sync.Mutex
 	cache   = map[string]cached{}
@@ -61,7 +63,7 @@ func countsOf(t remotecargo.BuildTarget, dataDir string, probe Probe) *counts {
 	cacheMu.Lock()
 	hit, ok := cache[key]
 	cacheMu.Unlock()
-	if ok && time.Since(hit.at) < CacheFor {
+	if ok && now().Sub(hit.at) < CacheFor {
 		return hit.c
 	}
 	done := make(chan *counts, 1)
@@ -81,7 +83,7 @@ func countsOf(t remotecargo.BuildTarget, dataDir string, probe Probe) *counts {
 	case <-timer.C:
 	}
 	cacheMu.Lock()
-	cache[key] = cached{at: time.Now(), c: c}
+	cache[key] = cached{at: now(), c: c}
 	cacheMu.Unlock()
 	return c
 }
@@ -178,7 +180,10 @@ func (s *Snapshotter) remoteJSON(r remotecargo.BuildRemote) map[string]any {
 func (s *Snapshotter) Enrich(v map[string]any) {
 	cfg := s.Config()
 	targets := s.enabledTargets(cfg.Remote)
-	localPool := s.Home != "" && cfg.hasSameMachinePool()
+	localPool := false
+	if s.Home != "" {
+		_, _, localPool = cfg.sameMachineSlotPool(cfg.EffectiveMaxConcurrent(), s.Home)
+	}
 	results := make([]*counts, len(targets))
 	var wg sync.WaitGroup
 	for i, t := range targets {
