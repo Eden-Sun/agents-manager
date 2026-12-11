@@ -57,7 +57,10 @@ type MgrVersions struct {
 }
 
 func (v MgrVersions) offline(host string) bool {
-	return host != hosts.LocalHost && v.Mgr.Replay()
+	if host == hosts.LocalHost {
+		return v.Exec.PortMode() == ports.ModeReplay
+	}
+	return v.Mgr.Replay()
 }
 
 func (v MgrVersions) ProbeCLI(ctx context.Context, host string, fence ports.HostFence) *string {
