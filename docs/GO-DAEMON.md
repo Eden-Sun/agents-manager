@@ -161,7 +161,8 @@ Go 入口（`server.New`）對 Rust 的 URI 解析器不收的 request target �
 - `events.Store`（`internal/runners/events/store.go`）是 `StatusStore`／`CloseStore` 的正式實作，寫入的兩句 SQL 與 child 判斷逐字對 `daemon/src/runners/events.rs`，`LiveBotsOnHost` 對 `am-base` 的 `live_bots_on_host`（Go 只取 id）。
 - 由事件引發、要活過該次訂閱的工作一律掛在 daemon 生命週期（`c.lifetime()`，關機時才取消）：pane／workspace 關閉的重試、agent 偵測後延遲 2 秒的 reconcile、herdr 版本刷新、`runtime.SubmitStatusLine`（不收 ctx，呼叫端無從傳入請求 ctx）、`runtime.WatchPane`、`runtime.SpawnGlobal`。
 - 給別的領域用的入口：`c.events.runtime.SubmitStatusLine(body)`（W7 的 statusline hook）、`WatchPane(host, session, pane)`（start／reconcile）、`SpawnGlobalForHost(ctx, host)`（W6 host supervisor 連上遠端主機時）。本機主 session 與 default session 的訂閱由 `events-global` 迴圈啟動，關機時 `Registry.StopAll()` 等所有訂閱與 pane watcher 結束。
-- 還沒接的：`herdr_recovery`（重連復原；`internal/herdrrecovery` 已在 main，`RecoverAfterReconnect` 的組裝等 `PassLock`／`Restarter`／`Maintenance` 的提供者）。尚未移植的：title poller（`spawn_title_poller`）、update watcher、upstream update、claude session watch。
+- herdr 重連復原（#2537 的 `internal/herdrrecovery`）：`cmd/agents-managerd-go/wire_herdrrecovery.go` 把 `GlobalDeps.RecoverAfterReconnect` 接成 `reconnectRecovery.Recover`，只處理本機主 session 的重連，跨重連共用一顆 `Guard`（互斥），有報告就 `Publish`。提供者列在 `pendingRecoveryInputs`：`Authority`（W6）、`PassLock`（W2，`reconcile.Runner.LockHostPass`）、`Restarter`（W1A）、`Maintenance`（W6）；四項有任一未接時重連復原不動作。
+- 尚未移植的：title poller（`spawn_title_poller`）、update watcher、upstream update、claude session watch。
 
 | Rust 來源 | Go | 語意 |
 |---|---|---|

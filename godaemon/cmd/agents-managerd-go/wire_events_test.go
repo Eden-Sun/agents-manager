@@ -494,7 +494,6 @@ func fillEventInputs(t *testing.T, c *core) *eventsStub {
 	c.events.in.DefaultConnected = func(context.Context, bool) {}
 	c.events.in.SyncDefault = func(context.Context) error { return nil }
 	c.events.in.RefreshHerdrVersion = func(context.Context, string) {}
-	c.events.in.RecoverAfterReconnect = func(context.Context, string, string) {}
 	c.events.in.ReconcileAndAutostart = func(context.Context, string, bool) {}
 	c.events.in.WantsReconcile = func(context.Context, string, string, map[string]any) bool { return false }
 	c.events.in.RequestImmediatePass = func(string) {}
