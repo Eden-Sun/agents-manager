@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -313,5 +314,74 @@ func TestTheTurnDomainReadsTheEventPortsWhenCalledAndFailsClosedWithout(t *testi
 	c.lcTurn.lateHost.EmitTurn(ctx, "t9")
 	if !slices.Equal(f.calls, []string{"publish:b", "emit:k", "status:b", "turn:t9"}) {
 		t.Fatal("the late proof host must publish through the port wired after it was built", f.calls)
+	}
+}
+
+func TestEveryUnwiredTurnSlotFailsClosedWithoutPanicking(t *testing.T) {
+	c := shadowCore(t, nil)
+	c.lcTurn.in = turnInputs{}
+	s := turnSlots{c}
+	ctx := context.Background()
+	run := "r"
+	fence := ports.HostFence{HostID: "m4p", Generation: 1}
+	unavailable := func(name string, err error) {
+		t.Helper()
+		var pe *ports.PortError
+		if !errors.As(err, &pe) || pe.Kind != ports.PortUnavailable {
+			t.Errorf("%s without its input = %v, want PortUnavailable", name, err)
+		}
+	}
+	_, err := s.StartBot(ctx, "b")
+	unavailable("StartBot", err)
+	_, err = s.StopBot(ctx, "b")
+	unavailable("StopBot", err)
+	unavailable("InterruptTurn", s.InterruptTurn(ctx, "b", nil))
+	_, err = s.Prompt(ctx, "b", "x", "c")
+	unavailable("Prompt", err)
+	_, err = s.PromptExpectRun(ctx, "b", "x", "c", run)
+	unavailable("PromptExpectRun", err)
+	_, err = s.PromptFromAPIQueueIfBusy(ctx, "b", "x", "c", nil, prompt.RelaySrc{}, false, nil)
+	unavailable("PromptFromAPIQueueIfBusy", err)
+	_, err = s.Compact(ctx, "b", &run)
+	unavailable("Compact", err)
+	_, err = s.PromptExpectRunLocked(ctx, nil, "b", "x", "c", run)
+	unavailable("PromptExpectRunLocked", err)
+	_, err = s.CompactLocked(ctx, nil, "b", &run)
+	unavailable("CompactLocked", err)
+	_, err = s.Fence(ctx, "m4p")
+	unavailable("Fence", err)
+	ran := false
+	_, err = s.RunIfCurrent(ctx, fence, func(context.Context) error { ran = true; return nil })
+	unavailable("RunIfCurrent", err)
+	if ran {
+		t.Error("RunIfCurrent without a host gate must not run the callback")
+	}
+	unavailable("ClearLimitHitForBot", s.ClearLimitHitForBot(ctx, db.Bot{ID: "b"}))
+	if s.IdentityKnown("m4p", "cc1") {
+		t.Error("IdentityKnown without its input must be false")
+	}
+	s.HostChanged(ctx, fence)
+	s.SpawnAuthPush(ctx, "m4p", "claude", "cc1")
+	s.ClearAuthPush("m4p", "claude", "cc1")
+	s.ClearAuthPushAllKinds("m4p", "cc1")
+	s.RecheckIdentityLogin(ctx, "m4p", "cc1", fence)
+	s.OnTurnAuthFailure(ctx, db.Bot{ID: "b"}, fence)
+	s.ArmStall(ctx, "r", "b", "t")
+	s.ArmProgress(ctx, "r", "b", "t")
+}
+
+func TestATypedNilTurnInputCountsAsUnwiredAndAStaleTableEntryIsReported(t *testing.T) {
+	c := shadowCore(t, nil)
+	c.lcTurn.in.Start = (*turnFakes)(nil)
+	if got := c.lcTurn.inputProblems(); len(got) != 0 {
+		t.Fatalf("a typed nil input must still count as pending, got %v", got)
+	}
+	pendingTurnInputs["NoSuchInput"] = "test"
+	defer delete(pendingTurnInputs, "NoSuchInput")
+	if got := c.lcTurn.inputProblems(); len(got) != 1 || got[0] != "pendingTurnInputs 登記了不存在的欄位 NoSuchInput" {
+		t.Fatal(got)
+	}
+	if err := c.validate(); err == nil || !strings.Contains(err.Error(), "NoSuchInput") {
+		t.Fatalf("core.validate must surface turn input drift, got %v", err)
 	}
 }
