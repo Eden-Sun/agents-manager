@@ -181,7 +181,7 @@ func buildTemplate(t *testing.T) []byte {
 	return out
 }
 
-func shadowStore(t *testing.T) *db.CoreStore {
+func shadowStore(t *testing.T) (*db.CoreStore, string) {
 	t.Helper()
 	templateOnce.Do(func() { template = buildTemplate(t) })
 	live := t.TempDir()
@@ -198,12 +198,13 @@ func shadowStore(t *testing.T) *db.CoreStore {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return store
+	return store, path
 }
 
 type fx struct {
 	t     *testing.T
 	store *db.CoreStore
+	path  string
 	svc   Service
 	pane  *fakePane
 	run   db.Run
@@ -212,8 +213,8 @@ type fx struct {
 
 func newFx(t *testing.T, kind string, composer ...string) *fx {
 	t.Helper()
-	store := shadowStore(t)
-	f := &fx{t: t, store: store, pane: &fakePane{id: "pane-d", kind: kind, composer: composer}}
+	store, path := shadowStore(t)
+	f := &fx{t: t, store: store, path: path, pane: &fakePane{id: "pane-d", kind: kind, composer: composer}}
 	f.exec("UPDATE bots SET kind=? WHERE id='b'", kind)
 	f.svc = Service{Store: store, Files: localfs.New(), Clock: autoClock{portstest.NewFakeClock(0)}, Host: fakeHost{local: true, allowed: true}, Dialogs: fakeDialogs{}}
 	f.reload()
@@ -227,6 +228,23 @@ func (f *fx) exec(q string, args ...any) {
 		return err
 	}); err != nil {
 		f.t.Fatal(err)
+	}
+}
+
+func (f *fx) rawExec(q string) {
+	f.t.Helper()
+	rawExec(f.t, f.path, q)
+}
+
+func rawExec(t *testing.T, path, q string) {
+	t.Helper()
+	raw, err := sql.Open("sqlite", "file:"+path+"?_pragma=busy_timeout(10000)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer raw.Close()
+	if _, err := raw.Exec(q); err != nil {
+		t.Fatal(err)
 	}
 }
 

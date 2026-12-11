@@ -2,6 +2,7 @@ package prompt
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"os"
@@ -203,6 +204,18 @@ func (d *draftEnv) nothingPressed(msg string) {
 	eq(d.t, d.turns(d.t), int64(0), msg+": no turn")
 }
 
+func rawExec(t *testing.T, path, q string) {
+	t.Helper()
+	raw, err := sql.Open("sqlite", "file:"+path+"?_pragma=busy_timeout(10000)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer raw.Close()
+	if _, err := raw.Exec(q); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func userEntry(text string) string {
 	b, _ := json.Marshal(map[string]any{"type": "user", "message": map[string]any{"role": "user", "content": text}})
 	return string(b)
@@ -341,6 +354,45 @@ func TestAnEnterHerdrRefusedWithdrawsTheTurn(t *testing.T) {
 }
 
 func TestAFailedExactTextCorrectionIsRetryableAndNeverReportsSuccess(t *testing.T) {
+	t.Parallel()
+	d := newDraftEnv(t, "claude", true, "screen text")
+	token := d.token()
+	exact := "transcript original text"
+	d.logOnEnter(userEntry(exact))
+	rawExec(t, d.path, `CREATE TRIGGER am_test_reject_draft_correction BEFORE UPDATE OF content ON messages
+		WHEN NEW.content = 'transcript original text'
+		BEGIN SELECT RAISE(ABORT, 'injected correction failure'); END`)
+	_, err := d.submit(token, "correction-retry")
+	var lc *ports.LcError
+	if !errors.As(err, &lc) || lc.Kind != ports.LcUpstream {
+		t.Fatalf("failed correction write must not be a normal success: %v", err)
+	}
+	messageAdded := func() int {
+		n := 0
+		for _, ev := range d.sf.events {
+			if ev.kind == "message_added" {
+				n++
+			}
+		}
+		return n
+	}
+	eq(t, messageAdded(), 0, "an uncorrected message is not published")
+	eq(t, d.userMessage(), "screen text", "the failed write left the message alone")
+	eq(t, scalarInt(t, d.store, "SELECT COUNT(*) FROM turns WHERE composer_draft_proof IS NOT NULL"), int64(1), "the checkpoint survives for the retry")
+	rawExec(t, d.path, "DROP TRIGGER am_test_reject_draft_correction")
+	retried, err := d.submit(token, "correction-retry")
+	if err != nil {
+		t.Fatal(err)
+	}
+	eq(t, retried.Delivery, "ok")
+	eq(t, d.userMessage(), exact)
+	eq(t, scalarString(t, d.store, "SELECT prompt_text FROM turns WHERE id=?", retried.TurnID), exact)
+	eq(t, scalarInt(t, d.store, "SELECT COUNT(*) FROM turns WHERE id=? AND composer_draft_proof IS NULL", retried.TurnID), int64(1), "checkpoint cleared")
+	eq(t, d.turns(t), int64(1))
+	eq(t, len(d.pane.keys), 1, "retry must not press Enter again")
+}
+
+func TestABlankTranscriptMessageLeavesTheCorrectionRetryable(t *testing.T) {
 	t.Parallel()
 	d := newDraftEnv(t, "claude", true, "screen text")
 	token := d.token()
