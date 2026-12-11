@@ -122,3 +122,29 @@ func TestAPIRequestRecordsAfterTheQuestionDoNotHideOrAnswerIt(t *testing.T) {
 		t.Fatal("answered")
 	}
 }
+
+func withNull(e string, set func(v map[string]any)) string {
+	var v map[string]any
+	_ = json.Unmarshal([]byte(e), &v)
+	set(v)
+	b, _ := json.Marshal(v)
+	return string(b)
+}
+
+func TestANullFieldIsNotAString(t *testing.T) {
+	nullType := withNull(ask("toolu_1", "要用哪個？"), func(v map[string]any) { v["type"] = nil })
+	id, input, ok := PendingAskEntry(nullType)
+	if !ok || id != "toolu_1" || question(t, input)["question"] != "要用哪個？" {
+		t.Fatalf("a null outer type still reads the content: %q %v %v", id, input, ok)
+	}
+	noID := withNull(ask("", "缺 id"), func(v map[string]any) {
+		v["message"].(map[string]any)["content"].([]any)[0].(map[string]any)["id"] = nil
+	})
+	nullAnswer := withNull(answer(""), func(v map[string]any) {
+		v["message"].(map[string]any)["content"].([]any)[0].(map[string]any)["tool_use_id"] = nil
+	})
+	id, _, ok = PendingAskEntry(lines(noID, nullAnswer))
+	if !ok || id != "" {
+		t.Fatalf("a null tool_use_id does not answer a question without an id: %q %v", id, ok)
+	}
+}
