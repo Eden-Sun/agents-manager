@@ -96,6 +96,10 @@ func writeServeErr(w http.ResponseWriter, err error) {
 }
 
 func up(err error) *ports.LcError {
+	var lc *ports.LcError
+	if errors.As(err, &lc) && lc.Kind == ports.LcUpstream {
+		return &ports.LcError{Kind: ports.LcUpstream, Message: upstreamMessage(lc)}
+	}
 	return &ports.LcError{Kind: ports.LcUpstream, Message: err.Error()}
 }
 

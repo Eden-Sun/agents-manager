@@ -7,7 +7,6 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/apierr"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 )
 
@@ -153,13 +152,13 @@ func searchMessages(w http.ResponseWriter, r *http.Request) {
 		needle = strings.TrimSpace(*q["q"])
 	}
 	if needle == "" {
-		apierr.JSON(w, http.StatusOK, map[string]any{"q": "", "bots": []any{}})
+		writeJSON(w, http.StatusOK, map[string]any{"q": "", "bots": []any{}})
 		return
 	}
 	limit = min(max(limit, 1), 1000)
 	rows, err := deps.DB().QueryContext(r.Context(), searchMessagesSQL, "%"+likeEscape(needle)+"%", limit)
 	if err != nil {
-		apierr.Upstream(err).Write(w)
+		writeErr(w, err)
 		return
 	}
 	defer rows.Close()
@@ -170,14 +169,14 @@ func searchMessages(w http.ResponseWriter, r *http.Request) {
 		var deleted bool
 		var hits int64
 		if err := rows.Scan(&bot, &deleted, &hits, &newest); err != nil {
-			apierr.Upstream(err).Write(w)
+			writeErr(w, err)
 			return
 		}
 		bots = append(bots, map[string]any{"bot_id": bot, "bot_deleted": deleted, "hits": hits, "snippet": snippetAround(newest, lower, 90)})
 	}
 	if err := rows.Err(); err != nil {
-		apierr.Upstream(err).Write(w)
+		writeErr(w, err)
 		return
 	}
-	apierr.JSON(w, http.StatusOK, map[string]any{"q": needle, "bots": bots})
+	writeJSON(w, http.StatusOK, map[string]any{"q": needle, "bots": bots})
 }
