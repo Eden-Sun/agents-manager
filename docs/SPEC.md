@@ -4611,6 +4611,8 @@ statusLine 只在狀態改變時送，值是 0／false 的欄位會省略。
 - **persona 與 AG Man 規則**：muse 1.4.28 沒有系統提示旗標。完整 persona 寫進 bot 目錄的 `persona.md`（同 claude），pane env 的 `TBH_EVAL_APPEND_SYSTEM_PROMPT_FILE` 指向它，muse 把內容接在系統提示後面（exec 與 TUI 實測）。寫不進去就拒絕啟動。這是 muse 的內部變數，升版後要重驗。
 - **安裝與登入探測**：`PROBE_SH` 找 `muse` 的絕對路徑與 `--version`；`~/.config/muse/auth.json` 非空＝已登入。安裝指令 `curl -fsSL https://dev.meta.ai/install.sh | bash`。
 - **終端快照判讀**（`capture::muse`，1.4.28 實錄 fixture；畫面特徵見 `reports/muse-tui-probe.md`）：忙碌＝框上方第一列頂格內容列是 `◇/◈/◆ … (<經過時間> · esc to interrupt)`、`… — running (<經過時間>)` 或 `Compacting context (<經過時間>)`（含回覆後的 `Double checking`），併入 `pane_still_busy`；攔路畫面 `blocked`＝信任提示、登入選單、提問面板（框上方）、權限確認（取代輸入框）、`/model`／`/effort`／`/hud` 選單（框下方），此時 `box_state`＝`Unready`、`pane_awaits_input`＝否；輸入框的灰字佔位與參數提示不算草稿，但純文字讀分不出來（一律 `NonEmpty`），判空要帶樣式讀。送字後要隔 ≥300 ms 再送 Enter（緊接的 Enter 被當成貼上的換行或被吞掉，slash 指令亦同），一次 Enter 即送出。
+- **派送**：muse 一律走「daemon 自己打字」的路徑（不走 herdr `agent.prompt`，它的送字與 Enter 間隔無法由 daemon 保證）：`delivery::submit_gap("muse")`＝300 ms，字進框確認後再等這段才按送出鍵；送達證據是回音列（`❯ <原文>`，`Proof::EchoRow`），攔路畫面時 `box_state`＝`Unready` 不打字、可重試。`agent_prompt_dialog_reason("muse")`：登入選單＝`needs_login`、框下選單＝`picker_open`、其餘攔路畫面＝`dialog_open`。
+- **狀態列欄位**：啟動一律帶 `-c tui.hud.context=true -c tui.hud.quota=true -c tui.hud.session_id=true`（`setup::muse_hud_args`，單次覆寫、不寫 `settings.json`），狀態列才有 `ctx N%`、`5h N% · week N%`（都是**已用**）與 `session <uuid>`。
 - **尚未支援**：hook（回合狀態只靠 herdr 的 agent 狀態與終端快照）、models API、額度、上游更新、fork、多帳號身份、子 agent 的 shim 補旗標。補上後改寫本節。
 
 ## 13. 專案設定

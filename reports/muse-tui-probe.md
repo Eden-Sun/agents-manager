@@ -562,6 +562,13 @@ Change approval defaults in /permissions
 
 `composer_parse` 的共用入口已認得 `"muse"`：`prompt_echo_prefix`、`pane_awaits_input`、`box_state`／`box_state_within`、`composer_text*`、`plain_without_hints`。
 
+派送與啟動（R9 的前提、R10）：
+- `delivery::submit_gap("muse")`＝300 ms：字進框確認後、按送出鍵前等這段（`type_text` 結尾）。muse 一律走 daemon 自己打字的路徑，不走 herdr `agent.prompt`；送達證據是回音列（`Proof::EchoRow`）。
+- `agent_prompt_dialog_reason("muse")`：登入＝`needs_login`、框下選單＝`picker_open`、信任／提問／權限確認＝`dialog_open`。
+- `setup::muse_hud_args()`：啟動帶 `-c tui.hud.context=true -c tui.hud.quota=true -c tui.hud.session_id=true`，接在 `injected_args` 的權限旗標之後。
+
+沒驗證：herdr `agent.prompt` 對 muse 的送字與 Enter 間隔（daemon 不讓非認領的 pane 走這條路，無法實測），所以才固定走打字路徑；整條派送也還沒有對真的 muse bot 跑過端對端。
+
 還沒做：R7／R8（回合結束證據、回覆擷取）、R9（狀態列解析）、R10／R11（送出與切模型的流程）要等 `feat/muse-kind` 的 kind 與 lifecycle 落地後接；`blocked` 目前只有判讀，沒有接到啟動流程（自動過信任畫面）與 `agent_status`。
 
 ## 13. 給後續階段的提醒

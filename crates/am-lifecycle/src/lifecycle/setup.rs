@@ -836,6 +836,11 @@ pub async fn install_shim(app: &(impl crate::capabilities::DataDir + crate::host
 /// workspace）。所以沒開 auto_approve 的 codex 也要帶非 yolo 的 sandbox。用 `-c` 不用 `-s`：
 /// 使用者在 bot 參數裡自己寫的 `-s` 比 `-c` 優先，也不會撞 clap 的「旗標重複」。approval policy 不碰，
 /// 照使用者的 config.toml。
+/// muse 的狀態列預設不畫 context、額度與 session id；啟動時單次打開（不寫 `settings.json`），終端快照才讀得到。
+pub fn muse_hud_args() -> Vec<String> {
+    ["context", "quota", "session_id"].iter().flat_map(|field| ["-c".to_string(), format!("tui.hud.{field}=true")]).collect()
+}
+
 pub fn permission_args(kind: &str, auto_approve: bool) -> Vec<String> {
     match (kind, auto_approve) {
         ("claude", true) => vec!["--dangerously-skip-permissions".into()],
@@ -856,6 +861,9 @@ pub async fn injected_args(app: &(impl crate::capabilities::Cfg + crate::capabil
     }
     let restricted = app.caged_workspace(&bot.id).await?;
     let mut out = if restricted.is_some() { Vec::new() } else { permission_args(&bot.kind, bot.auto_approve != 0) };
+    if bot.kind == "muse" {
+        out.extend(muse_hud_args());
+    }
     if bot.inject_hooks == 0 && restricted.is_none() {
         return Ok(out);
     }
@@ -1936,6 +1944,7 @@ mod model_args_tests {
         assert_eq!(super::permission_args("muse", false), vec!["--disable-sandbox", "--contributor-mode", "on"]);
         assert_eq!(model_args(&bot("muse", Some("muse-spark-1.3"), Some("XHigh"), true)), vec!["--model", "muse-spark-1.3", "--reasoning-effort", "xhigh"]);
         assert!(super::persona_args(&bot("muse", None, None, false), "x", None, None).is_empty(), "muse 的 persona 走 pane env 指到的檔");
+        assert_eq!(super::muse_hud_args(), vec!["-c", "tui.hud.context=true", "-c", "tui.hud.quota=true", "-c", "tui.hud.session_id=true"]);
         assert_eq!(model_args(&bot("agy", Some("gemini-3.8-flash-high"), None, true)), vec!["--model", "gemini-3.8-flash-high"]);
         assert_eq!(model_args(&bot("agy", Some("claude-opus-5-5-high"), None, true)), vec!["--model", "claude-opus-5-5-high"]);
         assert_eq!(model_args(&bot("agy", Some("claude-opus-5-5"), Some("high"), true)), vec!["--model", "claude-opus-5-5-high"], "摺疊後模型與強度分開存，啟動組回");
