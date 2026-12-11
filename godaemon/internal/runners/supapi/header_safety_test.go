@@ -10,11 +10,22 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/supervisorinbox"
 )
 
-var unusableBotHeaders = []string{"", "   ", "\xffpatrol", "patrol\x01", "巡檢"}
+var unusableBotHeaders = []string{"", "   ", "\xffpatrol", "patrol\x01", "patrol\x7f", "patrol\u00a0", "巡檢"}
 
 func TestABlankOrNonASCIIBotHeaderIsAPresentEmptyProofNeverAMissingOne(t *testing.T) {
 	e := newEnv(t)
-	for _, raw := range unusableBotHeaders {
+	for raw, want := range map[string]string{
+		"":             "",
+		"   ":          "   ",
+		"\xffpatrol":   "",
+		"patrol\x01":   "",
+		"patrol\x7f":   "",
+		"patrol\u00a0": "",
+		"\u3000patrol": "",
+		"巡檢":           "",
+		"patrol~":      "patrol~",
+		"\tpatrol ":    "\tpatrol ",
+	} {
 		r := httptest.NewRequest(http.MethodGet, "/", nil)
 		r.Header.Set("X-AM-Bot-Id", raw)
 		r.Header.Set("X-AM-Bot-Token", raw)
@@ -22,8 +33,8 @@ func TestABlankOrNonASCIIBotHeaderIsAPresentEmptyProofNeverAMissingOne(t *testin
 		if p.BotIDHeader == nil || p.TokenHeader == nil {
 			t.Fatalf("header %q present must give a non-nil proof field", raw)
 		}
-		if raw != "   " && (*p.BotIDHeader != "" || *p.TokenHeader != "") && !visibleASCII(raw) {
-			t.Fatalf("header %q is not visible ASCII and must read as empty, got %q", raw, *p.BotIDHeader)
+		if *p.BotIDHeader != want || *p.TokenHeader != want {
+			t.Fatalf("header %q: want proof %q, got id %q token %q", raw, want, *p.BotIDHeader, *p.TokenHeader)
 		}
 		id, err := responder.VerifiedBotID(e.ctx, e.store, p)
 		if id != nil || err == nil {

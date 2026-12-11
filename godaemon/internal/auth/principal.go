@@ -95,8 +95,8 @@ func (rv Resolver) Resolve(r *http.Request) (Principal, *Rejection) {
 }
 
 func (rv Resolver) resolveService(h http.Header) (Principal, *Rejection) {
-	id := strings.TrimSpace(h.Get(headerServiceID))
-	token := strings.TrimSpace(h.Get(headerServiceTok))
+	id := headerText(h, headerServiceID)
+	token := headerText(h, headerServiceTok)
 	if id == "" || token == "" {
 		return Principal{}, unauthorized()
 	}
@@ -108,8 +108,8 @@ func (rv Resolver) resolveService(h http.Header) (Principal, *Rejection) {
 }
 
 func (rv Resolver) resolveBot(h http.Header) (Principal, *Rejection) {
-	id := strings.TrimSpace(h.Get(headerBotID))
-	token := strings.TrimSpace(h.Get(headerBotToken))
+	id := headerText(h, headerBotID)
+	token := headerText(h, headerBotToken)
 	if id == "" || token == "" {
 		return Principal{}, unauthorized()
 	}
@@ -165,4 +165,14 @@ func unauthorized() *Rejection {
 
 func unavailable() *Rejection {
 	return &Rejection{Status: http.StatusServiceUnavailable}
+}
+
+func headerText(h http.Header, key string) string {
+	raw := h.Get(key)
+	for i := 0; i < len(raw); i++ {
+		if c := raw[i]; c != '\t' && (c < 0x20 || c > 0x7e) {
+			return ""
+		}
+	}
+	return strings.TrimSpace(raw)
 }
