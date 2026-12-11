@@ -4390,6 +4390,8 @@ Grok 撞限的回合不以 `end_turn` 收尾。`hookrecv` 對通過世代圍籬�
 - 回覆非空，且不是撞限或 API 錯誤的字（`is_quota_exhaustion`、畫面的撞限行 `grok_limit_hit_line`、`Turn failed`／`API error` 開頭）。
 - 清的是 active run 身份那一格（`billing_identity` ＋ `quota_base_for_host`）；Codex 與其他 provider 不走這條路。
 
+**Claude 也適用（2026-12-11）**：claude 的成功 Stop 走同一條（同樣的 in-flight 回合、`hit.at < delivered_at`、回覆不是撞限橫幅）。起因：cc0 一批 bot 收到「You've hit your Fable limit」後照樣跑完幾百個回合，撞限卻掛到原本的重置時間、額度格一直顯示被擋。遠端主機的 claude 不比 hook 機器的時鐘，觸發時間改用 daemon 收到 Stop 的當下；grok 仍只認本機。
+
 **已知可能誤清（接受的殘餘風險）**：Grok 的 Stop 帶的 `promptId` 沒有在送出時存下來，歸屬靠「同 run 唯一 in-flight 回合」；舊回合被備援收掉、新回合送出後它的真 Stop 才觸發時，會被當成新回合的 Stop（`received_at` 也晚於新回合的 `delivered_at`），可能清掉仍有效的撞限；同身份的其他 bot 並行時也可能。這不是嚴格保證。恢復機制：撞限若仍在，下一次失敗的回合會經 `turn_error` 重新記下 hit（本節不保證只影響一個回合）。
 
 已知邊界（刻意接受的取捨，[#1872](https://github.com/Eden-Sun/agents-manager/issues/1872)）：
