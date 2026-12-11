@@ -478,10 +478,13 @@ const models = (): Record<BotKind, Rec[]> => ({
   ],
   muse: [
     { id: 'muse-wonder-1.0', display_name: 'muse-wonder-1.0', description: '', is_default: true, default_effort: 'high', efforts: ['minimal', 'low', 'medium', 'high', 'xhigh', 'max'], service_tiers: [] },
+    { id: 'muse-wonder-1.0-contributor', display_name: 'muse-wonder-1.0-contributor', description: '', is_default: false, default_effort: 'high', efforts: ['minimal', 'low', 'medium', 'high', 'xhigh', 'max'], service_tiers: [] },
     { id: 'muse-ember-1.1', display_name: 'muse-ember-1.1', description: '', is_default: false, default_effort: 'high', efforts: ['minimal', 'low', 'medium', 'high', 'xhigh', 'max'], service_tiers: [] },
     { id: 'muse-ember-1.0', display_name: 'muse-ember-1.0', description: '', is_default: false, default_effort: 'high', efforts: ['minimal', 'low', 'medium', 'high', 'xhigh', 'max'], service_tiers: [] },
     { id: 'muse-spark-1.3', display_name: 'muse-spark-1.3', description: '', is_default: false, default_effort: 'high', efforts: ['minimal', 'low', 'medium', 'high', 'xhigh', 'max'], service_tiers: [] },
+    { id: 'muse-spark-1.3-contributor', display_name: 'muse-spark-1.3-contributor', description: '', is_default: false, default_effort: 'high', efforts: ['minimal', 'low', 'medium', 'high', 'xhigh', 'max'], service_tiers: [] },
     { id: 'muse-spark-1.2', display_name: 'muse-spark-1.2', description: '', is_default: false, default_effort: 'high', efforts: ['minimal', 'low', 'medium', 'high', 'xhigh'], service_tiers: [] },
+    { id: 'muse-spark-1.2-contributor', display_name: 'muse-spark-1.2-contributor', description: '', is_default: false, default_effort: 'high', efforts: ['minimal', 'low', 'medium', 'high', 'xhigh'], service_tiers: [] },
   ],
   'openai-api': [
     { id: 'gpt-6.2-astra', display_name: 'GPT-6.2 Astra', description: '', is_default: true, default_effort: 'medium', efforts: ['low', 'medium', 'high', 'xhigh', 'max'], service_tiers: [] },
