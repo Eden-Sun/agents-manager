@@ -10,6 +10,7 @@ import (
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/herdr"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/hosts"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 )
 
@@ -20,12 +21,14 @@ const (
 	TailBytes          uint64 = 8 * 1024 * 1024
 	ContextReadTimeout        = 5 * time.Second
 	defaultCodexHome          = "~/.codex"
+	OutputLimit               = int64(TailBytes) + 64
 )
 
 type Hosts interface {
 	Fence(ctx context.Context, host string) (ports.HostFence, bool, error)
 	Connected(ctx context.Context, fence ports.HostFence) bool
 	IsCurrent(ctx context.Context, fence ports.HostFence) bool
+	RemotePath(ctx context.Context, fence ports.HostFence) string
 }
 
 type Deps struct {
@@ -117,8 +120,9 @@ func (r *Reader) RolloutRead(ctx context.Context, bot db.Bot, run db.Run, host, 
 	if offset != nil {
 		from = *offset
 	}
-	res, err := r.d.Exec.Exec(ctx, fence, DeltaScript(home, session, from, capBytes), nil)
-	if err != nil || ctx.Err() != nil {
+	script := hosts.RemotePathPrefix(r.d.Hosts.RemotePath(ctx, fence)) + DeltaScript(home, session, from, capBytes)
+	res, err := r.d.Exec.Exec(ports.WithExecOutputLimit(ctx, OutputLimit), fence, script, nil)
+	if err != nil || ctx.Err() != nil || res.ExitCode != 0 || res.StdoutTruncated {
 		return nil, false
 	}
 	if !r.d.Hosts.IsCurrent(ctx, fence) || !r.current(ctx, bot, run, host, session) {
