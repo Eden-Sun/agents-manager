@@ -8,6 +8,10 @@ import (
 
 func TestEveryExportedTypeKeepsTheSentinelOutOfEverySurface(t *testing.T) {
 	redactguard.Check(t, ".", []redactguard.Entry{
+		redactguard.Exempt[BaseURLs]("BaseURLs", "interface"),
+		redactguard.Exempt[BotLinks]("BotLinks", "interface"),
+		redactguard.Exempt[SharePrompts]("SharePrompts", "interface"),
+		redactguard.Exempt[LiveEnv]("LiveEnv", "dependency bundle; tokens never stored"),
 		redactguard.Exempt[SendOutcome]("SendOutcome", "message id, delivery mode and send-path error text; no token or message content"),
 		redactguard.Exempt[SendKind]("SendKind", "enum"),
 		redactguard.Exempt[AttachCheck]("AttachCheck", "enum"),

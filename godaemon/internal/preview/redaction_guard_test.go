@@ -9,6 +9,19 @@ import (
 func TestEveryExportedTypeKeepsTheSentinelOutOfEverySurface(t *testing.T) {
 	const notSecret = "只有路徑、port、pid、狀態等非憑證欄位"
 	redactguard.Check(t, ".", []redactguard.Entry{
+		redactguard.Of[LocalHerdr]("LocalHerdr"),
+		redactguard.Of[LocalProbe]("LocalProbe"),
+		redactguard.Of[ShellExec]("ShellExec"),
+		redactguard.Of[ShellHosts]("ShellHosts"),
+		redactguard.Of[Sessions]("Sessions"),
+		redactguard.Of[LanSwitch]("LanSwitch"),
+		redactguard.Of[EventEmitter]("EventEmitter"),
+		redactguard.Exempt[LocalEnv]("LocalEnv", "介面、主機世代、session 名與 pid，非憑證"),
+		redactguard.Exempt[HostShell]("HostShell", "介面與主機名，非憑證"),
+		redactguard.Exempt[LocalShell]("LocalShell", "只有介面"),
+		redactguard.Exempt[LiveEnvs]("LiveEnvs", "介面與管理 session 名，非憑證"),
+		redactguard.Exempt[LiveSettings]("LiveSettings", "介面與函式"),
+		redactguard.Exempt[LiveEvents]("LiveEvents", "只有介面"),
 		redactguard.Of[Proxy]("Proxy"),
 		redactguard.Of[Env]("Env"),
 		redactguard.Of[RemoteShell]("RemoteShell"),

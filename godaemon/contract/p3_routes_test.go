@@ -22,6 +22,7 @@ import (
 	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/misc"
 	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/outbox"
 	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/prefs"
+	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/preview"
 	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/projects"
 	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/readmarks"
 	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/rewind"

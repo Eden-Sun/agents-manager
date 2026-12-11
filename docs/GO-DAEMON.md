@@ -2399,3 +2399,9 @@ redactguard：含檔案內容或檔名的型別（`RFSFrame`、`PrivateFile`、`
   - `ctx`：取消或到期同樣殺行程並讓 `Read` 回 `PortUnavailable`（`Cause` 為 `context.Canceled`／`DeadlineExceeded`）。`ctx` 管整條串流的生命週期（Rust 靠 drop），呼叫端要傳涵蓋整段下載的 ctx（請求 ctx），不能傳只涵蓋開啟階段的短 ctx。
   - 結束：stdout 讀到 EOF 回 `io.EOF`（同 Rust `Ok(0)`，長度由呼叫端比對）；遠端的退出碼與 stderr 由 `Close` 回報（Rust 不檢查）：255 回 `PortUnavailable`，其他非零回 `PortFailed`；由 `Close`／ctx 主動殺掉的不算失敗。
 - 已知差異：Rust `ssh_exec` 忽略 script 寫入失敗，Go 在退出碼 0 但 stdin 沒寫完時回錯（`hostexec` 既有行為）；`sh -s` 正常會讀完 script，實際不會出現。
+
+### W5 分享與預覽接線（#2524）
+
+分享 portal、管理與 keep 使用同一個 shadow store、BotLocks 與 event bus。下載、附件、SVG 檢查與 SSH 串流沿用 share/portal、share/svgcheck 和 share/admin.SSHTransport。預覽服務登記步驟 180 reconcile_all 與 preview-watcher；preview 群組的 ticket 路由在缺少外部存取、隧道或設定時回 503、reason 為 not_wired。
+
+組裝時可晚綁分享的主機世代與連線、instance、分享設定與頁面、身分與模型、bot 連線、送訊、SVG 提醒、額度通知，以及本機 keep 標記與 prompt 安裝。預覽的外部存取與 LAN 開關、隧道、設定、本機行程探測也由來源領域提供。只有提供 listen 設定才啟動分享監聽；outbox keeper 在背景執行。遠端分享額度計量仍待移植。
