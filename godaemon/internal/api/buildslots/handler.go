@@ -1,6 +1,8 @@
 package buildslots
 
 import (
+	"context"
+	"database/sql"
 	"log/slog"
 	"net/http"
 	"os"
@@ -18,12 +20,20 @@ func init() {
 	deps.RouteGroup("/api/build-slots", group, deps.UserOnly, http.HandlerFunc(getStatus))
 }
 
-var openStore = func(dataDir string) (*db.CoreStore, error) {
+type formalStore struct{ rw *sql.DB }
+
+func (s formalStore) Read(fn func(q db.CoreConn) error) error { return fn(s.rw) }
+
+func (s formalStore) Write(ctx context.Context, fn func(q db.CoreConn) error) error {
+	return db.WithWriteTx(ctx, s.rw, func(tx *sql.Tx) error { return fn(tx) })
+}
+
+var openStore = func(dataDir string) (buildcounts.Store, error) {
 	rw, err := db.SharedRW(dataDir)
 	if err != nil {
 		return nil, err
 	}
-	return db.NewCoreStore(rw)
+	return formalStore{rw}, nil
 }
 
 var probe buildcounts.Probe = buildcounts.SSHProbe
@@ -36,7 +46,7 @@ func getStatus(w http.ResponseWriter, r *http.Request) {
 	}
 	store, err := openStore(d.DataDir)
 	if err != nil {
-		slog.Warn("建置名額 shadow 存取失敗，轉給 Rust", "error", err)
+		slog.Warn("建置名額寫入池開不起來，轉給 Rust", "error", err)
 		deps.Proxy(w, r)
 		return
 	}

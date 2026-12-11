@@ -3,6 +3,7 @@ package buildcounts
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"sync"
 	"time"
 
@@ -21,14 +22,27 @@ const (
 
 type Probe func(t remotecargo.BuildTarget, dataDir string) (uint64, uint64, error)
 
+var slotCounts = remotecargo.SlotCounts
+
 func SSHProbe(t remotecargo.BuildTarget, dataDir string) (uint64, uint64, error) {
-	return remotecargo.SlotCounts(t, dataDir, ProbeLimit)
+	return slotCounts(t, dataDir, ProbeLimit)
+}
+
+var errShadowProbe = errors.New("shadow 不對建置主機數名額")
+
+func ShadowProbe(remotecargo.BuildTarget, string) (uint64, uint64, error) {
+	return 0, 0, errShadowProbe
 }
 
 var SlotLock sync.Mutex
 
+type Store interface {
+	Read(fn func(q db.CoreConn) error) error
+	Write(ctx context.Context, fn func(q db.CoreConn) error) error
+}
+
 type Snapshotter struct {
-	Store   *db.CoreStore
+	Store   Store
 	Lock    sync.Locker
 	Config  func() Build
 	DataDir string
@@ -36,8 +50,14 @@ type Snapshotter struct {
 	Probe   Probe
 }
 
-func New(store *db.CoreStore, dataDir, configPath, home string) *Snapshotter {
+func New(store Store, dataDir, configPath, home string) *Snapshotter {
 	return &Snapshotter{Store: store, Lock: &SlotLock, Config: ConfigAt(configPath).Fresh, DataDir: dataDir, Home: home, Probe: SSHProbe}
+}
+
+func NewShadow(store *db.CoreStore, dataDir, configPath, home string) *Snapshotter {
+	s := New(store, dataDir, configPath, home)
+	s.Probe = ShadowProbe
+	return s
 }
 
 type counts struct{ active, waiting uint64 }
@@ -47,7 +67,10 @@ type cached struct {
 	c  *counts
 }
 
-var now = time.Now
+var (
+	now   = time.Now
+	after = time.After
+)
 
 var (
 	cacheMu sync.Mutex
@@ -75,12 +98,10 @@ func countsOf(t remotecargo.BuildTarget, dataDir string, probe Probe) *counts {
 		}
 		done <- &counts{a, w}
 	}()
-	timer := time.NewTimer(ProbeLimit + probeGrace)
-	defer timer.Stop()
 	var c *counts
 	select {
 	case c = <-done:
-	case <-timer.C:
+	case <-after(ProbeLimit + probeGrace):
 	}
 	cacheMu.Lock()
 	cache[key] = cached{at: now(), c: c}

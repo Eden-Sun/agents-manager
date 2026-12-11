@@ -99,19 +99,19 @@ func ParseBuild(raw []byte) (Build, error) {
 	return Build{MaxConcurrent: int(maxc), CargoJobs: int(used), TestThreads: int(threads), LeaseTTLSecs: ttl, Remote: remote}, nil
 }
 
-func resolveMaxConcurrent(env string, haveEnv bool, file int) int {
+func resolveMaxConcurrent(env string, haveEnv bool, file int) uint64 {
 	if haveEnv {
 		if n, err := strconv.ParseUint(strings.TrimSpace(env), 10, 64); err == nil && n >= 1 {
-			return int(n)
+			return n
 		}
 	}
 	if file >= 1 {
-		return file
+		return uint64(file)
 	}
 	return defaultMaxConcurrent
 }
 
-func (b Build) EffectiveMaxConcurrent() int {
+func (b Build) EffectiveMaxConcurrent() uint64 {
 	env, ok := os.LookupEnv(envMaxConcurrent)
 	return resolveMaxConcurrent(env, ok, b.MaxConcurrent)
 }
@@ -128,7 +128,7 @@ func isSameMachine(host string) bool {
 	return false
 }
 
-func (b Build) sameMachineSlotPool(buildMax int, home string) (string, int, bool) {
+func (b Build) sameMachineSlotPool(buildMax uint64, home string) (string, uint64, bool) {
 	for _, t := range b.Remote.Targets() {
 		if !isSameMachine(t.Host()) {
 			continue
@@ -136,7 +136,7 @@ func (b Build) sameMachineSlotPool(buildMax int, home string) (string, int, bool
 		if !b.Remote.Enabled {
 			return "", 0, false
 		}
-		n := t.MaxConcurrent()
+		n := uint64(t.MaxConcurrent())
 		if n == 0 {
 			n = buildMax
 		}
@@ -151,6 +151,8 @@ func (b Build) sameMachineSlotPool(buildMax int, home string) (string, int, bool
 	}
 	return "", 0, false
 }
+
+var errBlankConfig = errors.New("config.toml 是空白的")
 
 type ConfigFile struct {
 	path string
@@ -172,6 +174,9 @@ func (c *ConfigFile) Fresh() Build {
 	raw, err := os.ReadFile(c.path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return c.last
+	}
+	if err == nil && strings.TrimSpace(string(raw)) == "" {
+		err = errBlankConfig
 	}
 	if err == nil {
 		var b Build

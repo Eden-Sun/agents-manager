@@ -92,11 +92,16 @@ func parseHealthFile(path string) (health, bool) {
 	if err != nil {
 		return health{}, false
 	}
-	var h health
-	if json.Unmarshal(raw, &h) != nil {
+	var f struct {
+		Reachable *bool   `json:"reachable"`
+		CheckedAt *string `json:"checked_at"`
+		Target    *string `json:"target"`
+		Reason    *string `json:"reason"`
+	}
+	if json.Unmarshal(raw, &f) != nil || f.Reachable == nil || f.CheckedAt == nil || f.Target == nil {
 		return health{}, false
 	}
-	return h, true
+	return health{Reachable: *f.Reachable, CheckedAt: *f.CheckedAt, Target: *f.Target, Reason: f.Reason}, true
 }
 
 func ReadHealth(dataDir, target string) (Health, bool) {

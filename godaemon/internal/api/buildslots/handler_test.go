@@ -12,6 +12,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/routes"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/buildcounts"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/testdb"
 )
 
@@ -30,7 +31,7 @@ func (u *upstreamSpy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 const botSeed = "INSERT INTO projects(id,path,label,created_at) VALUES('p1','/test/p1','p1','t');\nINSERT INTO bots(id,project_id,name,kind,hook_token,created_at) VALUES('b1','p1','b1','claude','bot-token','t');\n"
 
-func configure(t *testing.T, groups string, open func(string) (*db.CoreStore, error)) *upstreamSpy {
+func configure(t *testing.T, groups string, open func(string) (buildcounts.Store, error)) *upstreamSpy {
 	t.Helper()
 	prevOpen, prevProbe := openStore, probe
 	openStore = open
@@ -46,8 +47,8 @@ func configure(t *testing.T, groups string, open func(string) (*db.CoreStore, er
 	return up
 }
 
-func shadow(t *testing.T) func(string) (*db.CoreStore, error) {
-	return func(string) (*db.CoreStore, error) {
+func shadow(t *testing.T) func(string) (buildcounts.Store, error) {
+	return func(string) (buildcounts.Store, error) {
 		store, _ := testdb.ShadowStore(t, "")
 		return store, nil
 	}
@@ -91,7 +92,7 @@ func TestABotCannotReadTheBuildSlots(t *testing.T) {
 }
 
 func TestWithoutADatabaseTheHandlerGoesToRust(t *testing.T) {
-	up := configure(t, group, func(string) (*db.CoreStore, error) {
+	up := configure(t, group, func(string) (buildcounts.Store, error) {
 		t.Fatal("no store is opened without a database")
 		return nil, nil
 	})
@@ -110,8 +111,26 @@ func TestWithTheGroupOffOrNoStoreTheRequestGoesToRust(t *testing.T) {
 	if w := get("X-AM-Token", token); w.Code != http.StatusTeapot || up.hits != 1 {
 		t.Fatal("group off", w.Code, up.hits)
 	}
-	up = configure(t, group, func(string) (*db.CoreStore, error) { return nil, errors.New("no db") })
+	up = configure(t, group, func(string) (buildcounts.Store, error) { return nil, errors.New("no db") })
 	if w := get("X-AM-Token", token); w.Code != http.StatusTeapot || up.hits != 1 {
 		t.Fatal("no store", w.Code, up.hits)
+	}
+}
+
+func TestTheRealWritePoolServesTheSnapshotWhenTheGroupIsOn(t *testing.T) {
+	up := configure(t, group, openStore)
+	t.Cleanup(func() { db.CloseSharedRW(deps.Current().DataDir) })
+	if w := get("X-AM-Token", token); w.Code != http.StatusOK || up.hits != 0 {
+		t.Fatal("group on is served by Go", w.Code, up.hits, w.Body.String())
+	}
+	t.Setenv(deps.P2GroupsEnv, "")
+	if w := get("X-AM-Token", token); w.Code != http.StatusTeapot || up.hits != 1 {
+		t.Fatal("group off goes to Rust", w.Code, up.hits)
+	}
+}
+
+func TestTheRouteIsRegisteredUserOnly(t *testing.T) {
+	if a, ok := deps.AccessOf(http.MethodGet, "/api/build-slots"); !ok || a != deps.UserOnly {
+		t.Fatal(a, ok)
 	}
 }
