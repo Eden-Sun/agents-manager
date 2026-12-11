@@ -57,7 +57,8 @@ mkdir -p "$tmp/remote/agm-ci/stale" "$tmp/remote/agm-ci/fresh"
 touch -d '2 days ago' "$tmp/remote/agm-ci/stale"
 gr bash scripts/go-remote.sh sh -c 'pwd; cat tracked.txt; echo to-stderr >&2; exit 7'
 [ "$rc" = 7 ] || bad "遠端指令的結束碼要原樣帶回，want 7 got $rc"
-grep -q 'agm-ci/t_x-[0-9a-f]\{12\}/godaemon$' "$tmp/out" || bad "要在遠端 agm-ci/<agent>-<雜湊>/godaemon 下執行：$(cat "$tmp/out")"
+grep -q 'agm-ci/w/1\.d/godaemon$' "$tmp/out" || bad "要在固定名額路徑 agm-ci/w/<k>.d/godaemon 下執行，Go 快取鍵才不隨工作樹變：$(cat "$tmp/out")"
+[ "$(readlink "$tmp/remote/agm-ci/w/1.d")" = "$(ls -d "$tmp"/remote/agm-ci/t_x-*)" ] || bad "名額路徑要指向這棵工作樹的同步目錄"
 grep -qx dirty "$tmp/out" || bad "要送工作樹的未提交改動，不是 HEAD"
 grep -qx to-stderr "$tmp/err" || bad "stderr 要原樣帶回"
 d="$(ls -d "$tmp"/remote/agm-ci/t_x-*)"
@@ -76,6 +77,9 @@ gr bash scripts/go-remote.sh --no-sync sh -c 'ls ../marker'
 gr bash scripts/go-remote.sh sh -c 'test ! -e ../marker'
 [ "$rc" = 0 ] || bad "同步前要先清掉舊目錄"
 [ "$(ls -d "$tmp"/remote/agm-ci/t_x-* | wc -l)" = 1 ] || bad "同一棵工作樹要固定一個目錄"
+(cd "$tmp/remote/agm-ci/w" && exec 9>1.lock && flock -n 9 && cd "$repo" && env -u AGM_GO_REMOTE_SSH_OPTS PATH="$tmp/fake:${AM_CANARY_DIR:+$AM_CANARY_DIR:}$sysbin:/usr/bin:/bin" HOME="$tmp/home" AM_AGENT_NAME="t/x" AGM_GO_REMOTE_ENV="$tmp/none.env" AGM_GO_REMOTE=u@h bash scripts/go-remote.sh --no-sync sh -c pwd) >"$tmp/out" 2>"$tmp/err" || bad "名額 1 被占用時要能執行：$(cat "$tmp/err")"
+grep -q 'agm-ci/w/2\.d/godaemon$' "$tmp/out" || bad "名額 1 被占用時要改用下一個名額：$(cat "$tmp/out")"
+[ -d "$tmp/remote/agm-ci/w" ] || bad "固定名額目錄不可被 24 小時清理刪掉"
 
 gr env FAKE_SSH_FAIL=1 bash scripts/go-remote.sh go version
 [ "$rc" = 75 ] || bad "連不上要 exit 75，got $rc"
