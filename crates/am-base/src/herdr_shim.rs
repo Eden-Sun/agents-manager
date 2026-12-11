@@ -406,7 +406,7 @@ am_xdg_shadow() {
         _sn=${_sp##*/}
         [ "$_sn" != "$3" ] || continue
         if [ -d "$_sp" ] && [ "$(cd "$_sp" 2>/dev/null && pwd -P)" = "$_sd" ]; then continue; fi
-        [ -e "$1/$_sn" ] || [ -L "$1/$_sn" ] || ln -s "$_sp" "$1/$_sn" || return 1
+        [ -e "$1/$_sn" ] || [ -L "$1/$_sn" ] || ln -sn "$_sp" "$1/$_sn" 2>/dev/null || [ -L "$1/$_sn" ] || return 1
     done
     return 0
 }
