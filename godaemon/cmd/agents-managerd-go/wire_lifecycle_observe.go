@@ -59,6 +59,9 @@ func wireLifecycleObserve(c *core) error {
 		peers:          peers,
 		hooks:          &obsHooks{c: c},
 	}
+	c.events.in.HookProcessor = c.lcObs.hooks
+	c.events.in.StatusProcessor = c.lcObs.hooks
+	c.events.in.Receipt = c.lcObs.hooks
 	return nil
 }
 

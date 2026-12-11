@@ -110,13 +110,13 @@ func TestTurnEventsReadTheShadowDatabase(t *testing.T) {
 func TestEveryOpenEventInputIsListedWithItsOwner(t *testing.T) {
 	c := shadowCore(t, nil)
 	fields := reflect.TypeOf(c.events.in)
-	runInputs := []string{"ChildAlerts", "DefaultConnected", "Exits", "SyncDefault"}
-	if got := len(c.events.openInputs()); got != fields.NumField()-len(runInputs) || got != len(pendingEventInputs) {
-		t.Fatalf("only W1A's inputs are wired so far: open=%d fields=%d pending=%d", got, fields.NumField(), len(pendingEventInputs))
+	wired := []string{"ChildAlerts", "DefaultConnected", "Exits", "SyncDefault", "HookProcessor", "StatusProcessor", "Receipt"}
+	if got := len(c.events.openInputs()); got != fields.NumField()-len(wired) || got != len(pendingEventInputs) {
+		t.Fatalf("only W1A's and lifecycle observe's inputs are wired so far: open=%d fields=%d pending=%d", got, fields.NumField(), len(pendingEventInputs))
 	}
-	for _, name := range runInputs {
+	for _, name := range wired {
 		if slices.Contains(c.events.openInputs(), name) {
-			t.Fatalf("events.in.%s must be wired by W1A", name)
+			t.Fatalf("events.in.%s must be wired by W1A or lifecycle observe", name)
 		}
 	}
 	if got := openFields(c.events.status); len(got) != reflect.TypeOf(c.events.status).NumField() || len(got) != len(pendingStatusInputs) {

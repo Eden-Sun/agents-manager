@@ -28,6 +28,14 @@ func TestObserveWiringOwnsTheCaptureParserAndItsTrackers(t *testing.T) {
 	if c.rt.CaptureParser == nil || c.rt.CaptureParser.PortMode() != ports.ModeReplay {
 		t.Fatalf("the capture parser must be wired in the runtime set's mode, got %v", c.rt.CaptureParser)
 	}
+	if c.events.in.HookProcessor != c.lcObs.hooks || c.events.in.StatusProcessor != c.lcObs.hooks || c.events.in.Receipt != c.lcObs.hooks {
+		t.Fatal("events must reach the one hookproc.Processor and observed.Tracker through lcObs.hooks")
+	}
+	for _, name := range []string{"HookProcessor", "StatusProcessor", "Receipt"} {
+		if _, pending := pendingEventInputs[name]; pending {
+			t.Errorf("events.in.%s is wired but still listed in pendingEventInputs", name)
+		}
+	}
 	if c.rt.Transcripts == nil || c.rt.Transcripts.PortMode() != ports.ModeReplay {
 		t.Fatalf("transcript access must be wired in the runtime set's mode, got %v", c.rt.Transcripts)
 	}
@@ -76,10 +84,15 @@ func TestObserveRuntimeRefusesUntilEveryHardDependencyIsAssigned(t *testing.T) {
 	if !reflect.DeepEqual(obsRequired, required) {
 		t.Fatalf("obsRequired = %v, want %v", obsRequired, required)
 	}
-	for _, name := range required {
-		if !strings.Contains(err.Error(), name) {
-			t.Errorf("the refusal does not name the open dependency %s: %v", name, err)
-		}
+	if c.rt.EventSink == nil {
+		t.Fatal("W8 assigns rt.EventSink in the shadow assembly")
+	}
+	open := []string{
+		"queue", "nudges", "owed", "keepWarm", "cacheClock", "loss", "interrupts", "background", "alerts",
+		"messages", "progress", "rt.TurnClose", "rt.PaneProbe",
+	}
+	if want := "缺 " + strings.Join(open, "、"); !strings.Contains(err.Error(), want) {
+		t.Errorf("the refusal must name exactly the open dependencies %q: %v", want, err)
 	}
 	bindEveryObservePeer(t, c)
 	c.rt.TurnClose = nil
@@ -110,7 +123,7 @@ func TestObserveMissingListsEveryStandInWithItsOwner(t *testing.T) {
 		"agyBusy", "alerts", "apiErrors", "asks", "background", "backgroundHook", "blocked", "cacheClock", "child", "claims",
 		"hostHomes", "hosts", "identities", "interrupts", "keepWarm", "limitHits", "limits", "loss", "messages",
 		"notices", "nudges", "owed", "permission", "progress", "queue", "quotaIDs", "quotas", "reconcile", "relays",
-		"remoteHomes", "rt.EventSink", "rt.PaneProbe", "rt.TurnClose", "sessions", "statusline", "tools",
+		"remoteHomes", "rt.PaneProbe", "rt.TurnClose", "sessions", "statusline", "tools",
 	}
 	if !reflect.DeepEqual(missing, want) {
 		t.Fatalf("Missing() = %v, want %v", missing, want)
