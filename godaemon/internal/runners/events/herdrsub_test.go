@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -368,5 +369,37 @@ func TestStatusSequenceNeverRepeatsAfterTheKeyIsForgotten(t *testing.T) {
 	second := r.NextStatusSeq(key)
 	if second <= first {
 		t.Fatalf("seq after forget = %d; want > %d so a stale replay never matches", second, first)
+	}
+}
+
+type slowExitSessions struct {
+	Sessions
+	left atomic.Int32
+}
+
+func (s *slowExitSessions) Client(ctx context.Context, _, _ string) (Client, bool) {
+	<-ctx.Done()
+	time.Sleep(100 * time.Millisecond)
+	s.left.Add(1)
+	return nil, false
+}
+
+func TestStopAllReturnsOnlyAfterEveryGlobalLoopAndPaneWatcherHasReturned(t *testing.T) {
+	r := NewRegistry()
+	var globals atomic.Int32
+	slowGlobal := func(ctx context.Context) {
+		<-ctx.Done()
+		time.Sleep(100 * time.Millisecond)
+		globals.Add(1)
+	}
+	r.StartGlobal(context.Background(), LocalHost, "s", slowGlobal)
+	r.StartGlobal(context.Background(), "m4p", "s", slowGlobal)
+	sessions := &slowExitSessions{}
+	for _, pane := range []string{"p1", "p2"} {
+		r.WatchPane(context.Background(), PaneWatch{Key: PaneKey{Host: LocalHost, Session: "s", Pane: pane}, Sessions: sessions, Hooks: newRecHooks()})
+	}
+	r.StopAll()
+	if g, w := globals.Load(), sessions.left.Load(); g != 2 || w != 2 {
+		t.Fatalf("StopAll returned with %d/2 global loops and %d/2 pane watchers finished", g, w)
 	}
 }
