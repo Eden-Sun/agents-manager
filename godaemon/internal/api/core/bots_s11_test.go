@@ -157,8 +157,9 @@ func TestCompactAndKeepWarmAreForTheUserAndAGMOnly(t *testing.T) {
 	e, f := s11Env(t)
 	for _, c := range []struct{ path, body string }{{"/compact", ""}, {"/keep-warm/skip", `{"skip":true}`}} {
 		if w := e.do(http.MethodPost, "/api/bots/b"+c.path, c.body, asPlain); w.Code != http.StatusForbidden {
-			t.Fatalf("plain %s: %d %s", c.path, w.Code, w.Body)
+			t.Fatalf("plain on another bot %s: %d %s", c.path, w.Code, w.Body)
 		}
+		want(t, e.do(http.MethodPost, "/api/bots/plain"+c.path, c.body, asPlain), http.StatusForbidden, `{"error":"forbidden","reason":"user_only"}`)
 		if w := e.do(http.MethodPost, "/api/bots/agm"+c.path, c.body, asAGM); w.Code != http.StatusOK {
 			t.Fatalf("agm %s: %d %s", c.path, w.Code, w.Body)
 		}
