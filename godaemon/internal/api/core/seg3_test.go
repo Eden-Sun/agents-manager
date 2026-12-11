@@ -12,19 +12,19 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 )
 
-func (e *env) userBot(id, name string) {
+func (e *coreEnv) userBot(id, name string) {
 	e.exec("INSERT INTO bots (id,project_id,name,kind,hook_token,managed_by,created_at) VALUES (?,'p1',?,'claude','t','user',?)", id, name, db.Now())
 }
 
-func (e *env) childBot(id, parent string) {
+func (e *coreEnv) childBot(id, parent string) {
 	e.exec("INSERT INTO bots (id,project_id,name,kind,hook_token,managed_by,parent_bot_id,created_at) VALUES (?,'p1',?,'claude','t','child',?,?)", id, id, parent, db.Now())
 }
 
-func (e *env) running(botID string) {
+func (e *coreEnv) running(botID string) {
 	e.exec("INSERT INTO runs (id,bot_id,state,agent_status,started_at) VALUES (?,?,'running','idle',?)", "r-"+botID, botID, db.Now())
 }
 
-func (e *env) deletedAt(botID string) bool {
+func (e *coreEnv) deletedAt(botID string) bool {
 	e.t.Helper()
 	var at *string
 	if err := e.conn.QueryRow("SELECT deleted_at FROM bots WHERE id=?", botID).Scan(&at); err != nil {
@@ -33,7 +33,7 @@ func (e *env) deletedAt(botID string) bool {
 	return at != nil
 }
 
-func (e *env) runState(botID string) string {
+func (e *coreEnv) runState(botID string) string {
 	e.t.Helper()
 	var s string
 	if err := e.conn.QueryRow("SELECT state FROM runs WHERE bot_id=?", botID).Scan(&s); err != nil {
@@ -63,7 +63,7 @@ func TestDeleteSQLMatchesRustVerbatim(t *testing.T) {
 }
 
 func TestARefusedDeleteStopsAndRemovesNothing(t *testing.T) {
-	e := newEnv(t)
+	e := newCoreEnv(t)
 	e.userBot("b1", "alfa")
 	e.childBot("k1", "b1")
 	e.running("b1")
@@ -85,7 +85,7 @@ func TestARefusedDeleteStopsAndRemovesNothing(t *testing.T) {
 }
 
 func TestDeletingABotRemovesItsChildrenDeepestFirst(t *testing.T) {
-	e := newEnv(t)
+	e := newCoreEnv(t)
 	e.userBot("b1", "alfa")
 	e.childBot("k1", "b1")
 	e.childBot("k2", "k1")
@@ -118,7 +118,7 @@ func TestDeletingABotRemovesItsChildrenDeepestFirst(t *testing.T) {
 }
 
 func TestAChildSoftDeleteFailureAfterTheDecisionDoesNotStrandTheParentRun(t *testing.T) {
-	e := newEnv(t)
+	e := newCoreEnv(t)
 	e.userBot("b1", "alfa")
 	e.childBot("k1", "b1")
 	e.running("b1")
@@ -137,7 +137,7 @@ func TestAChildSoftDeleteFailureAfterTheDecisionDoesNotStrandTheParentRun(t *tes
 }
 
 func TestAFailedStopEndsTheRunButKeepsTheDir(t *testing.T) {
-	e := newEnv(t)
+	e := newCoreEnv(t)
 	e.userBot("b1", "alfa")
 	e.running("b1")
 	e.del.stopErr = errors.New("host down")
@@ -151,7 +151,7 @@ func TestAFailedStopEndsTheRunButKeepsTheDir(t *testing.T) {
 	if e.runState("b1") != "exited" || e.del.has("purge:b1") || !e.del.has("exited:r-b1") {
 		t.Fatal(e.del.events)
 	}
-	e2 := newEnv(t)
+	e2 := newCoreEnv(t)
 	e2.userBot("b1", "alfa")
 	e2.running("b1")
 	e2.del.stopKeeps = true
@@ -162,7 +162,7 @@ func TestAFailedStopEndsTheRunButKeepsTheDir(t *testing.T) {
 }
 
 func TestDeletingABotRefusesHandoffsUnknownBotsAndAnUnrecordedIntent(t *testing.T) {
-	e := newEnv(t)
+	e := newCoreEnv(t)
 	_, err := e.call(user, deleteBotRoute, "DELETE", "/api/bots/nope", "")
 	wantLc(t, err, ports.LcNotFound, "")
 	e.userBot("b1", "alfa")
@@ -181,7 +181,7 @@ func TestDeletingABotRefusesHandoffsUnknownBotsAndAnUnrecordedIntent(t *testing.
 }
 
 func TestABotCannotDeleteTheLastExpertManagerOrConfirmWithoutARole(t *testing.T) {
-	e := newEnv(t)
+	e := newCoreEnv(t)
 	agm := e.agm()
 	e.exec("UPDATE projects SET mode='expert' WHERE id='p1'")
 	e.userBot("m1", "boss")
@@ -209,7 +209,7 @@ func TestABotCannotDeleteTheLastExpertManagerOrConfirmWithoutARole(t *testing.T)
 }
 
 func TestDeletingAProjectRefusesRunningBotsAndHandoffs(t *testing.T) {
-	e := newEnv(t)
+	e := newCoreEnv(t)
 	e.userBot("b1", "alfa")
 	e.running("b1")
 	_, err := e.call(user, deleteProjectRoute, "DELETE", "/api/projects/p1", "")
@@ -225,7 +225,7 @@ func TestDeletingAProjectRefusesRunningBotsAndHandoffs(t *testing.T) {
 }
 
 func TestDeletingAProjectSoftDeletesChildrenAndPurgesUserBotDirs(t *testing.T) {
-	e := newEnv(t)
+	e := newCoreEnv(t)
 	e.userBot("b1", "alfa")
 	e.childBot("k1", "b1")
 	e.cfg.onDelete = func(string) { e.exec("UPDATE bots SET deleted_at=? WHERE managed_by='user'", db.Now()) }
@@ -239,7 +239,7 @@ func TestDeletingAProjectSoftDeletesChildrenAndPurgesUserBotDirs(t *testing.T) {
 	if !slices.Equal(e.del.drafts, []string{"group:p1", "bot:b1", "bot:k1"}) {
 		t.Fatal(e.del.drafts)
 	}
-	e2 := newEnv(t)
+	e2 := newCoreEnv(t)
 	e2.userBot("b2", "beta")
 	e2.del.purgeOK = false
 	e2.cfg.onDelete = func(string) { e2.exec("UPDATE bots SET deleted_at=? WHERE managed_by='user'", db.Now()) }
@@ -250,7 +250,7 @@ func TestDeletingAProjectSoftDeletesChildrenAndPurgesUserBotDirs(t *testing.T) {
 }
 
 func TestAChildThatFailsToSoftDeleteDoesNotStrandItsSiblings(t *testing.T) {
-	e := newEnv(t)
+	e := newCoreEnv(t)
 	e.userBot("b1", "alfa")
 	for _, k := range []string{"k1", "k2", "k3"} {
 		e.childBot(k, "b1")
@@ -267,7 +267,7 @@ func TestAChildThatFailsToSoftDeleteDoesNotStrandItsSiblings(t *testing.T) {
 }
 
 func TestDeletingAProjectTheTomlNoLongerHasIsRefused(t *testing.T) {
-	e := newEnv(t)
+	e := newCoreEnv(t)
 	e.cfg.err = &NotInConfig{Message: "project p1 is not in config.toml"}
 	_, err := e.call(user, deleteProjectRoute, "DELETE", "/api/projects/p1", "")
 	wantLc(t, err, ports.LcConflict, "not_in_config")

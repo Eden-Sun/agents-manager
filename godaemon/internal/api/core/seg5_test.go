@@ -11,11 +11,11 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 )
 
-func (e *env) patchAs(p auth.Principal, id, body string) (map[string]any, error) {
+func (e *coreEnv) patchAs(p auth.Principal, id, body string) (map[string]any, error) {
 	return e.call(p, patchBotRoute, "PATCH", "/api/bots/"+id, body)
 }
 
-func (e *env) col(id, column string) *string {
+func (e *coreEnv) col(id, column string) *string {
 	e.t.Helper()
 	var v *string
 	if err := e.conn.QueryRow("SELECT CAST("+column+" AS TEXT) FROM bots WHERE id=?", id).Scan(&v); err != nil {
@@ -47,7 +47,7 @@ func TestPatchSQLMatchesRustVerbatim(t *testing.T) {
 }
 
 func TestBotPatchRefusesFlagLikeModelsReservedEnvAndControlCharacters(t *testing.T) {
-	e := newEnv(t)
+	e := newCoreEnv(t)
 	e.userBot("b1", "ok")
 	for _, body := range []string{`{"model":"--model"}`, `{"env":{"AM_RUN_ID":"x"}}`, `{"env":{"PATH":"a\u0007"}}`, `{"name":"bell\u0007"}`,
 		`{"args":["a\u0000"]}`, `{"env":{"BAD NAME":"1"}}`, `{"role":"boss"}`} {
@@ -71,7 +71,7 @@ func TestBotPatchRefusesFlagLikeModelsReservedEnvAndControlCharacters(t *testing
 }
 
 func TestPatchRemapsDeprecatedModelsAndKeepsAnExactVersion(t *testing.T) {
-	e := newEnv(t)
+	e := newCoreEnv(t)
 	e.userBot("b1", "c")
 	out, err := e.patchAs(user, "b1", `{"model":"opus"}`)
 	if err != nil || out["remapped"].(map[string]any)["model"].(map[string]any)["to"] != "claude-opus-5-5" || **e.cfg.botPatches[0].Model != "claude-opus-5-5" {
@@ -84,7 +84,7 @@ func TestPatchRemapsDeprecatedModelsAndKeepsAnExactVersion(t *testing.T) {
 }
 
 func TestOpenAIAPIBotPatchFollowsPerModelEfforts(t *testing.T) {
-	e := newEnv(t)
+	e := newCoreEnv(t)
 	e.exec("INSERT INTO bots (id,project_id,name,kind,hook_token,managed_by,model,effort,created_at) VALUES ('oa','p1','oa','openai-api','t','user','gpt-6-luna','none','2026-01-01T00:00:00.000Z')")
 	_, err := e.patchAs(user, "oa", `{"model":"gpt-6.2-astra"}`)
 	wantLc(t, err, ports.LcBadValue, "api_bot_effort_unsupported_for_model")
@@ -101,7 +101,7 @@ func TestOpenAIAPIBotPatchFollowsPerModelEfforts(t *testing.T) {
 }
 
 func TestOnlyTheUserOrAFleetOperatorTouchesEnvAndOnlyTheUserTouchesIdentityAndRole(t *testing.T) {
-	e := newEnv(t)
+	e := newCoreEnv(t)
 	e.userBot("b1", "target")
 	e.exec("UPDATE bots SET env_json='{\"KEEP\":\"1\"}' WHERE id='b1'")
 	e.bot("op", "operator", "t")
@@ -135,7 +135,7 @@ func TestOnlyTheUserOrAFleetOperatorTouchesEnvAndOnlyTheUserTouchesIdentityAndRo
 }
 
 func TestRolesTracksAndNamesAreChecked(t *testing.T) {
-	e := newEnv(t)
+	e := newCoreEnv(t)
 	e.userBot("b1", "alfa")
 	e.userBot("b2", "bravo")
 	_, err := e.patchAs(user, "b1", `{"role":"specialist"}`)
@@ -156,7 +156,7 @@ func TestRolesTracksAndNamesAreChecked(t *testing.T) {
 }
 
 func TestAChildBotIsPatchedInTheDBDirectly(t *testing.T) {
-	e := newEnv(t)
+	e := newCoreEnv(t)
 	e.userBot("b1", "alfa")
 	e.childBot("k1", "b1")
 	out, err := e.patchAs(user, "k1", `{"model":" gpt-6-luna ","fast":true,"env":{"B":"2","A":"1"},"args":["-x"],"track":" ","runtime_override":{"keep_warm":false}}`)
@@ -180,7 +180,7 @@ func TestAChildBotIsPatchedInTheDBDirectly(t *testing.T) {
 }
 
 func TestPrimaryIsDBOnlyAndNeverRidesAlongAConfigWrite(t *testing.T) {
-	e := newEnv(t)
+	e := newCoreEnv(t)
 	e.userBot("b1", "alfa")
 	_, err := e.patchAs(user, "b1", `{"primary":true,"name":"x"}`)
 	wantLc(t, err, ports.LcBad, "")
@@ -191,7 +191,7 @@ func TestPrimaryIsDBOnlyAndNeverRidesAlongAConfigWrite(t *testing.T) {
 }
 
 func TestARunningBotGetsALiveApplyOrIsToldToRestart(t *testing.T) {
-	e := newEnv(t)
+	e := newCoreEnv(t)
 	e.userBot("b1", "alfa")
 	e.running("b1")
 	e.patch.outcome = LiveOutcome{Kind: LiveApplied}
@@ -222,7 +222,7 @@ func TestARunningBotGetsALiveApplyOrIsToldToRestart(t *testing.T) {
 }
 
 func TestRuntimeOverrideIsValidatedAndClearable(t *testing.T) {
-	e := newEnv(t)
+	e := newCoreEnv(t)
 	e.userBot("b1", "alfa")
 	_, err := e.patchAs(user, "b1", `{"runtime_override":{"keep_warm_after_min":99}}`)
 	wantLc(t, err, ports.LcBadValue, "invalid_runtime_policy")

@@ -12,7 +12,7 @@ import (
 )
 
 func TestStateIsTheUsersSnapshotOrTheCallersOwnView(t *testing.T) {
-	e := newEnv(t)
+	e := newCoreEnv(t)
 	out, err := e.call(user, getState, "GET", "/api/state", "")
 	if err != nil {
 		t.Fatal(err)
@@ -32,7 +32,7 @@ func TestStateIsTheUsersSnapshotOrTheCallersOwnView(t *testing.T) {
 }
 
 func TestCreatingAProjectCanonicalizesTheLocalPathAndDerivesTheLabel(t *testing.T) {
-	e := newEnv(t)
+	e := newCoreEnv(t)
 	dir := t.TempDir()
 	out, err := e.call(user, postProject, "POST", "/api/projects", `{"path":"`+dir+`/","host":"  "}`)
 	if err != nil {
@@ -52,7 +52,7 @@ func TestCreatingAProjectCanonicalizesTheLocalPathAndDerivesTheLabel(t *testing.
 }
 
 func TestCreatingAProjectRefusesBadInputBeforeWriting(t *testing.T) {
-	e := newEnv(t)
+	e := newCoreEnv(t)
 	dir := t.TempDir()
 	for _, c := range []struct{ body, msg string }{
 		{`{"path":"relative/x"}`, "project path must be absolute (or start with ~/)"},
@@ -73,7 +73,7 @@ func TestCreatingAProjectRefusesBadInputBeforeWriting(t *testing.T) {
 }
 
 func TestADuplicateProjectAndAProjectionRefusalAreConflicts(t *testing.T) {
-	e := newEnv(t)
+	e := newCoreEnv(t)
 	dir := t.TempDir()
 	e.cfg.err = ErrDuplicateProject
 	_, err := e.call(user, postProject, "POST", "/api/projects", `{"path":"`+dir+`"}`)
@@ -102,7 +102,7 @@ func TestADuplicateProjectAndAProjectionRefusalAreConflicts(t *testing.T) {
 }
 
 func TestPatchRenamesTheProjectAndRejectsABlankLabel(t *testing.T) {
-	e := newEnv(t)
+	e := newCoreEnv(t)
 	if _, err := e.call(user, patchProject, "PATCH", "/api/projects/p1", `{"label":"  改過的名字  "}`); err != nil {
 		t.Fatal(err)
 	}
@@ -117,7 +117,7 @@ func TestPatchRenamesTheProjectAndRejectsABlankLabel(t *testing.T) {
 }
 
 func TestPatchHandsAProjectOffAndAnHTTPNullLeavesItAlone(t *testing.T) {
-	e := newEnv(t)
+	e := newCoreEnv(t)
 	if _, err := e.call(user, patchProject, "PATCH", "/api/projects/p1", `{"handed_off_to":" agm-host "}`); err != nil {
 		t.Fatal(err)
 	}
@@ -138,7 +138,7 @@ func TestPatchHandsAProjectOffAndAnHTTPNullLeavesItAlone(t *testing.T) {
 }
 
 func TestOnlyTheUserSetsModeManagerPolicyDeputyOrDispatch(t *testing.T) {
-	e := newEnv(t)
+	e := newCoreEnv(t)
 	agm := e.agm()
 	for _, body := range []string{`{"mode":"expert"}`, `{"manager_bot_id":"x"}`, `{"role_policy":{}}`, `{"deputy":null}`, `{"specialist_dispatch":false}`} {
 		_, err := e.call(asBot(agm), patchProject, "PATCH", "/api/projects/p1", body)
@@ -156,7 +156,7 @@ func TestOnlyTheUserSetsModeManagerPolicyDeputyOrDispatch(t *testing.T) {
 }
 
 func TestRolePolicyIsValidatedPerRole(t *testing.T) {
-	e := newEnv(t)
+	e := newCoreEnv(t)
 	_, err := e.call(user, patchProject, "PATCH", "/api/projects/p1", `{"role_policy":{"boss":{}}}`)
 	lc := wantLc(t, err, ports.LcBadValue, "invalid_role_policy")
 	if lc.Body["role"] != "boss" {
@@ -175,7 +175,7 @@ func TestRolePolicyIsValidatedPerRole(t *testing.T) {
 }
 
 func TestDeputyIsParsedValidatedAndClearable(t *testing.T) {
-	e := newEnv(t)
+	e := newCoreEnv(t)
 	if _, err := e.call(user, patchProject, "PATCH", "/api/projects/p1", `{"deputy":{"bot_id":" b9 ","after_sec":120}}`); err != nil {
 		t.Fatal(err)
 	}
@@ -193,7 +193,7 @@ func TestDeputyIsParsedValidatedAndClearable(t *testing.T) {
 }
 
 func TestModeChangesWithdrawSpecialistsAndReportRunningBots(t *testing.T) {
-	e := newEnv(t)
+	e := newCoreEnv(t)
 	e.bot("b-run", "runner", "t")
 	e.exec("INSERT INTO runs (id,bot_id,state,agent_status,started_at) VALUES ('r1','b-run','running','idle',?)", db.Now())
 	out, err := e.call(user, patchProject, "PATCH", "/api/projects/p1", `{"mode":"expert"}`)
@@ -212,7 +212,7 @@ func TestModeChangesWithdrawSpecialistsAndReportRunningBots(t *testing.T) {
 }
 
 func TestARelocationWhoseDBRewriteFailsPutsTheOldPathBack(t *testing.T) {
-	e := newEnv(t)
+	e := newCoreEnv(t)
 	e.reloc.rewrite = errors.New("db locked")
 	_, err := e.call(user, patchProject, "PATCH", "/api/projects/p1", `{"path":"/new"}`)
 	lc := wantLc(t, err, ports.LcUpstream, "")
@@ -261,7 +261,7 @@ func TestTheUserReachesTheGoHandlersAndAnUnconfiguredRuntimeForwards(t *testing.
 	if w.Code != http.StatusBadRequest {
 		t.Fatalf("bad JSON = %d %s", w.Code, w.Body)
 	}
-	Reset()
+	reset()
 	w = send(http.MethodGet, "/api/state", "", userHeaders())
 	if w.Code != http.StatusTeapot || up.hits != 1 {
 		t.Fatalf("unconfigured runtime must hand the request to Rust: %d hits=%d", w.Code, up.hits)

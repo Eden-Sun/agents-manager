@@ -2,12 +2,7 @@ package core
 
 import (
 	"context"
-	"net/http"
-	"sync"
-	"sync/atomic"
 
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/relay"
 )
 
@@ -45,35 +40,4 @@ type ProjectHooks interface {
 	DetectGitHub(ctx context.Context, projectID string)
 	WithdrawDisabledSpecialists(ctx context.Context, projectID string)
 	ReconcileHost(ctx context.Context, host string) error
-}
-
-type Runtime struct {
-	Store      *db.CoreStore
-	Emit       func(kind string, payload map[string]any)
-	Config     ConfigWriter
-	Views      Views
-	Hosts      Hosts
-	Relocator  Relocator
-	Deputy     DeputyValidator
-	Projects   ProjectHooks
-	ExpertGate func(host string) sync.Locker
-	Locks      ports.BotLock
-	Guards     DeleteGuards
-	Intents    DeleteIntents
-	Lifecycle  DeleteLifecycle
-	Cleanup    DeleteCleanup
-	Creation   BotCreation
-	Patching   BotPatching
-	Bots       BotLifecycle
-	Caller     func(r *http.Request) string
-}
-
-var current atomic.Pointer[Runtime]
-
-func Configure(rt Runtime) {
-	current.Store(&rt)
-}
-
-func Reset() {
-	current.Store(nil)
 }

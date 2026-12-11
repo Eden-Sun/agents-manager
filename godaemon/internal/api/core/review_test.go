@@ -15,7 +15,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports/portstest"
 )
 
-func (e *env) hideTable(name string) func() {
+func (e *coreEnv) hideTable(name string) func() {
 	e.t.Helper()
 	raw, err := sql.Open("sqlite", "file:"+e.path)
 	if err != nil {
@@ -37,7 +37,7 @@ func (e *env) hideTable(name string) func() {
 	return show
 }
 
-func (e *env) markDeletedOnConfigWrite() {
+func (e *coreEnv) markDeletedOnConfigWrite() {
 	e.cfg.onDelete = func(id string) {
 		if id == "p1" {
 			e.exec("UPDATE bots SET deleted_at=? WHERE project_id='p1' AND managed_by='user' AND deleted_at IS NULL", db.Now())
@@ -49,7 +49,7 @@ func (e *env) markDeletedOnConfigWrite() {
 }
 
 func TestAnUnreadableRunStateRefusesTheDeleteBeforeAnythingIsDecided(t *testing.T) {
-	e := newEnv(t)
+	e := newCoreEnv(t)
 	e.userBot("b1", "alfa")
 	e.running("b1")
 	show := e.hideTable("runs")
@@ -62,7 +62,7 @@ func TestAnUnreadableRunStateRefusesTheDeleteBeforeAnythingIsDecided(t *testing.
 }
 
 func TestAFailedStopThatCannotReadTheRunKeepsTheDir(t *testing.T) {
-	e := newEnv(t)
+	e := newCoreEnv(t)
 	e.markDeletedOnConfigWrite()
 	e.userBot("b1", "alfa")
 	e.running("b1")
@@ -84,7 +84,7 @@ func TestAFailedStopThatCannotReadTheRunKeepsTheDir(t *testing.T) {
 }
 
 func TestAStopWhoseResultCannotBeReadBackKeepsTheDir(t *testing.T) {
-	e := newEnv(t)
+	e := newCoreEnv(t)
 	e.markDeletedOnConfigWrite()
 	e.userBot("b1", "alfa")
 	e.running("b1")
@@ -102,7 +102,7 @@ func TestAStopWhoseResultCannotBeReadBackKeepsTheDir(t *testing.T) {
 }
 
 func TestARemoteProjectDeleteReadsItsHostBeforeDecidingAndNeverPurgesLocally(t *testing.T) {
-	e := newEnv(t)
+	e := newCoreEnv(t)
 	e.childBot("kid", "nobody")
 	e.exec("UPDATE projects SET host='remote1' WHERE id='p1'")
 	show := e.hideTable("projects")
@@ -122,7 +122,7 @@ func TestARemoteProjectDeleteReadsItsHostBeforeDecidingAndNeverPurgesLocally(t *
 }
 
 func TestDeletingAProjectRevokesItsShareCapabilities(t *testing.T) {
-	e := newEnv(t)
+	e := newCoreEnv(t)
 	e.markDeletedOnConfigWrite()
 	e.userBot("b1", "alfa")
 	if _, err := e.call(user, deleteProjectRoute, "DELETE", "/api/projects/p1", ""); err != nil {
@@ -150,7 +150,7 @@ func TestChildrenThatKeepChangingRefuseBothDeletesAfterThreeTries(t *testing.T) 
 		h    handlerFunc
 		path string
 	}{{deleteBotRoute, "/api/bots/b1"}, {deleteProjectRoute, "/api/projects/p1"}} {
-		e := newEnv(t)
+		e := newCoreEnv(t)
 		e.userBot("b1", "alfa")
 		locks := &churningLocks{BotLock: portstest.NewFakeBotLock()}
 		locks.adopt = func(n int) { e.childBot("churn-"+string(rune('a'+n)), "b1") }
@@ -164,7 +164,7 @@ func TestChildrenThatKeepChangingRefuseBothDeletesAfterThreeTries(t *testing.T) 
 }
 
 func TestTwoDeletesAtOnceEachRemoveOnlyTheirOwnBot(t *testing.T) {
-	e := newEnv(t)
+	e := newCoreEnv(t)
 	e.markDeletedOnConfigWrite()
 	for _, id := range []string{"a", "b", "c", "d"} {
 		e.userBot(id, id)
@@ -191,7 +191,7 @@ func TestTwoDeletesAtOnceEachRemoveOnlyTheirOwnBot(t *testing.T) {
 
 func TestAProjectDeleteAndAParentDeleteNeverDeadlock(t *testing.T) {
 	for round := 0; round < 10; round++ {
-		e := newEnv(t)
+		e := newCoreEnv(t)
 		e.markDeletedOnConfigWrite()
 		e.userBot("zz-parent", "alfa")
 		e.childBot("aa-child", "zz-parent")
@@ -218,7 +218,7 @@ func TestAProjectDeleteAndAParentDeleteNeverDeadlock(t *testing.T) {
 
 func TestAProjectDeleteNeverRemovesABotThatJustStarted(t *testing.T) {
 	for round := 0; round < 10; round++ {
-		e := newEnv(t)
+		e := newCoreEnv(t)
 		e.markDeletedOnConfigWrite()
 		e.userBot("b1", "alfa")
 		start := make(chan struct{})
@@ -261,7 +261,7 @@ func TestAProjectDeleteNeverRemovesABotThatJustStarted(t *testing.T) {
 }
 
 func TestTheDecisionIsMadeBeforeTheStopSoALaterTomlChangeCannotStrandTheBot(t *testing.T) {
-	e := newEnv(t)
+	e := newCoreEnv(t)
 	e.markDeletedOnConfigWrite()
 	e.userBot("b1", "alfa")
 	e.userBot("b2", "bravo")
@@ -276,7 +276,7 @@ func TestTheDecisionIsMadeBeforeTheStopSoALaterTomlChangeCannotStrandTheBot(t *t
 }
 
 func TestAProjectDeleteReleasesTheBotLocksBeforeAnnouncingIt(t *testing.T) {
-	e := newEnv(t)
+	e := newCoreEnv(t)
 	e.markDeletedOnConfigWrite()
 	e.userBot("b1", "alfa")
 	free := false
@@ -295,7 +295,7 @@ func TestAProjectDeleteReleasesTheBotLocksBeforeAnnouncingIt(t *testing.T) {
 }
 
 func TestProjectCreateRefusesRelativePathsFilesAndControlCharactersAndTrimsTheLabel(t *testing.T) {
-	e := newEnv(t)
+	e := newCoreEnv(t)
 	dir := t.TempDir()
 	file := dir + "/f"
 	if err := writeFile(file); err != nil {
@@ -337,7 +337,7 @@ func TestProjectCreateRefusesRelativePathsFilesAndControlCharactersAndTrimsTheLa
 }
 
 func TestABusyClaudeDefersOneFieldAndAsksForRestartOnASecond(t *testing.T) {
-	e := newEnv(t)
+	e := newCoreEnv(t)
 	e.userBot("b1", "alfa")
 	e.running("b1")
 	e.patch.outcome = LiveOutcome{Kind: LiveFailed, Reason: "busy"}
@@ -354,7 +354,7 @@ func TestABusyClaudeDefersOneFieldAndAsksForRestartOnASecond(t *testing.T) {
 }
 
 func TestALiveApplyWithAFailedRuntimeWriteIsNotReportedAsApplied(t *testing.T) {
-	e := newEnv(t)
+	e := newCoreEnv(t)
 	e.userBot("b1", "alfa")
 	e.running("b1")
 	e.patch.outcome = LiveOutcome{Kind: LiveBookkeepingPending, Reason: "runtime write failed"}
@@ -369,7 +369,7 @@ func TestALiveApplyWithAFailedRuntimeWriteIsNotReportedAsApplied(t *testing.T) {
 }
 
 func TestLiveApplyIsComparedAgainstTheRevisionTakenBeforeThePatch(t *testing.T) {
-	e := newEnv(t)
+	e := newCoreEnv(t)
 	e.userBot("b1", "alfa")
 	e.exec("UPDATE bots SET model='claude-sonnet-4-5' WHERE id='b1'")
 	e.running("b1")
@@ -390,7 +390,7 @@ func TestLiveApplyIsComparedAgainstTheRevisionTakenBeforeThePatch(t *testing.T) 
 func writeFile(path string) error { return os.WriteFile(path, []byte("x"), 0o600) }
 
 func TestTheFingerprintSerializesAShareFolderObjectSortedEnvAndRawUnicodeLikeSerdeJSON(t *testing.T) {
-	e := newEnv(t)
+	e := newCoreEnv(t)
 	if _, err := e.add(`{"name":"r1","kind":"claude","share_profile":"restricted","share_folder":{"name":"資料夾","kind":"new"},"client_request_id":"req-s"}`); err != nil {
 		t.Fatal(err)
 	}
@@ -408,7 +408,7 @@ func TestTheFingerprintSerializesAShareFolderObjectSortedEnvAndRawUnicodeLikeSer
 }
 
 func TestASecondDeleteOfAnAlreadyDeletedProjectDoesNotAbandonTheCleanupStillOwed(t *testing.T) {
-	e := newEnv(t)
+	e := newCoreEnv(t)
 	e.markDeletedOnConfigWrite()
 	e.userBot("b1", "alfa")
 	e.del.shareErr = errors.New("share store down")

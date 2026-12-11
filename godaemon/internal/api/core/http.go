@@ -8,7 +8,6 @@ import (
 	"log/slog"
 	"mime"
 	"net/http"
-	"strconv"
 	"strings"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
@@ -33,20 +32,20 @@ func write(method, pattern string, h handlerFunc) {
 
 func serve(h handlerFunc) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		rt := current.Load()
+		rt := runtime.Load()
 		if rt == nil {
 			deps.Proxy(w, r)
 			return
 		}
 		p, ok := auth.FromContext(r.Context())
 		if !ok {
-			writeLc(w, &ports.LcError{Kind: ports.LcForbidden, Body: map[string]any{"error": "forbidden", "reason": "principal_unknown"}})
+			writeErr(w, &ports.LcError{Kind: ports.LcForbidden, Body: map[string]any{"error": "forbidden", "reason": "principal_unknown"}})
 			return
 		}
 		ctx := withPrincipal(r.Context(), p)
 		out, err := h(ctx, rt, r.WithContext(ctx))
 		if err != nil {
-			writeErr(w, err)
+			writeServeErr(w, err)
 			return
 		}
 		writeJSON(w, http.StatusOK, out)
@@ -78,7 +77,7 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 
 var errNoContent = errors.New("no content")
 
-func writeErr(w http.ResponseWriter, err error) {
+func writeServeErr(w http.ResponseWriter, err error) {
 	if errors.Is(err, errNoContent) {
 		w.WriteHeader(http.StatusNoContent)
 		return
@@ -90,54 +89,10 @@ func writeErr(w http.ResponseWriter, err error) {
 	}
 	var lc *ports.LcError
 	if errors.As(err, &lc) {
-		writeLc(w, lc)
+		writeErr(w, lc)
 		return
 	}
-	writeLc(w, up(err))
-}
-
-func writeLc(w http.ResponseWriter, e *ports.LcError) {
-	switch e.Kind {
-	case ports.LcNotFound:
-		writeJSON(w, http.StatusNotFound, map[string]any{"error": "not_found", "what": e.Message})
-	case ports.LcBad:
-		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "bad_request", "message": e.Message})
-	case ports.LcUpstream:
-		writeJSON(w, http.StatusBadGateway, map[string]any{"error": "upstream", "message": e.Message})
-	case ports.LcUnavailable:
-		retry := int64(10)
-		if n, ok := asInt64(e.Body["retry_after_secs"]); ok {
-			retry = max(n, 1)
-		}
-		w.Header().Set("Retry-After", strconv.FormatInt(retry, 10))
-		writeJSON(w, http.StatusServiceUnavailable, nonNilBody(e.Body))
-	case ports.LcNotFoundValue, ports.LcConflict, ports.LcBadValue, ports.LcUnprocessable, ports.LcForbidden, ports.LcUncommitted:
-		writeJSON(w, e.HTTPStatus(), nonNilBody(e.Body))
-	default:
-		writeJSON(w, e.HTTPStatus(), nonNilBody(e.Body))
-	}
-}
-
-func nonNilBody(b map[string]any) map[string]any {
-	if b == nil {
-		return map[string]any{}
-	}
-	return b
-}
-
-func asInt64(v any) (int64, bool) {
-	switch n := v.(type) {
-	case int:
-		return int64(n), true
-	case int64:
-		return n, true
-	case uint32:
-		return int64(n), true
-	case json.Number:
-		i, err := n.Int64()
-		return i, err == nil
-	}
-	return 0, false
+	writeErr(w, up(err))
 }
 
 func up(err error) *ports.LcError {
@@ -146,14 +101,6 @@ func up(err error) *ports.LcError {
 
 func upMsg(message string) *ports.LcError {
 	return &ports.LcError{Kind: ports.LcUpstream, Message: message}
-}
-
-func bad(message string) *ports.LcError {
-	return &ports.LcError{Kind: ports.LcBad, Message: message}
-}
-
-func badValue(body map[string]any) *ports.LcError {
-	return &ports.LcError{Kind: ports.LcBadValue, Body: body}
 }
 
 func notFound(what string) *ports.LcError {

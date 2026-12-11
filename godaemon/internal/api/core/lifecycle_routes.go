@@ -23,7 +23,6 @@ const (
 func init() {
 	write(http.MethodPost, "/api/bots/{id}/start", startBotRoute)
 	write(http.MethodPost, "/api/bots/{id}/restart", restartBotRoute)
-	write(http.MethodPost, "/api/bots/{id}/stop", stopBotRoute)
 }
 
 type startQuery struct {
@@ -294,28 +293,4 @@ func restartBotRoute(ctx context.Context, rt *Runtime, r *http.Request) (map[str
 		rt.Bots.ForcedRestartDone(bg, id)
 		return body, nil
 	})
-}
-
-func stopBotRoute(ctx context.Context, rt *Runtime, r *http.Request) (map[string]any, error) {
-	if err := lifecycleReady(rt); err != nil {
-		return nil, err
-	}
-	id := r.PathValue("id")
-	out, err := detach(ctx, id, func(bg context.Context) (map[string]any, error) {
-		had, err := rt.Bots.StopBot(bg, id)
-		if err != nil {
-			return nil, err
-		}
-		if !had {
-			return nil, nil
-		}
-		return map[string]any{}, nil
-	})
-	if err != nil {
-		return nil, err
-	}
-	if out == nil {
-		return nil, errNoContent
-	}
-	return out, nil
 }

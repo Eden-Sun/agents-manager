@@ -9,7 +9,7 @@ import (
 
 func TestRuntimeOverrideAndEnvMergeNeedAFleetOperator(t *testing.T) {
 	for _, body := range []string{`{"runtime_override":{"keep_warm":false}}`, `{"env_merge":{"CLAUDE_CODE_MAX_OUTPUT_TOKENS":"9"}}`} {
-		e := newEnv(t)
+		e := newCoreEnv(t)
 		e.userBot("b1", "target")
 		e.bot("op", "operator", "t")
 		_, err := e.patchAs(asBot("op"), "b1", body)
@@ -29,7 +29,7 @@ func TestRuntimeOverrideAndEnvMergeNeedAFleetOperator(t *testing.T) {
 
 func TestEachAGMTunableFieldNeedsARoleAndTheCallersOwnTree(t *testing.T) {
 	for _, body := range []string{`{"args":["-x"]}`, `{"autostart":true}`, `{"inject_hooks":true}`, `{"auto_approve":true}`, `{"primary":true}`, `{"persona":"x"}`} {
-		e := newEnv(t)
+		e := newCoreEnv(t)
 		e.userBot("b1", "target")
 		e.bot("plain", "plain", "t")
 		e.childBot("pk", "plain")
@@ -49,7 +49,7 @@ func TestEachAGMTunableFieldNeedsARoleAndTheCallersOwnTree(t *testing.T) {
 }
 
 func TestAProjectDeleteStopsAtItsGuard(t *testing.T) {
-	e := newEnv(t)
+	e := newCoreEnv(t)
 	e.del.guardErr = conflict("supervisor_owned", map[string]any{"project_id": "p1"})
 	_, err := e.call(user, deleteProjectRoute, "DELETE", "/api/projects/p1", "")
 	wantLc(t, err, ports.LcConflict, "supervisor_owned")
@@ -66,7 +66,7 @@ func TestAProjectDeleteStopsAtItsGuard(t *testing.T) {
 }
 
 func TestRelocationIsAuthorizedForTheCallingBot(t *testing.T) {
-	e := newEnv(t)
+	e := newCoreEnv(t)
 	agm := e.agm()
 	if _, err := e.call(asBot(agm), patchProject, "PATCH", "/api/projects/p1", `{"path":"/new"}`); err != nil {
 		t.Fatal(err)
@@ -80,7 +80,7 @@ func TestRelocationIsAuthorizedForTheCallingBot(t *testing.T) {
 }
 
 func TestOnlyAnAGMRoleBotHandsAProjectOff(t *testing.T) {
-	e := newEnv(t)
+	e := newCoreEnv(t)
 	e.bot("b-plain", "plain", "t")
 	_, err := e.call(asBot("b-plain"), patchProject, "PATCH", "/api/projects/p1", `{"handed_off_to":"agm-host"}`)
 	wantLc(t, err, ports.LcForbidden, "user_only")
@@ -104,7 +104,7 @@ func TestAForkSessionMustBePlainBeforeItReachesTheCLI(t *testing.T) {
 			t.Fatalf("%q: %q", sess, lc.Message)
 		}
 	}
-	e := newEnv(t)
+	e := newCoreEnv(t)
 	f := e.lifecycle()
 	e.userBot("b1", "alfa")
 	_, err := e.call(user, startBotRoute, "POST", "/api/bots/b1/start?resume=fork&session=a%20b", "")
