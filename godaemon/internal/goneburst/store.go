@@ -3,13 +3,14 @@ package goneburst
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
+	"log/slog"
 	"strings"
 	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/rstime"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/supervisorinbox"
 )
 
@@ -81,10 +82,10 @@ func (s Store) Spans(ctx context.Context, since string) ([]Span, bool) {
 			if err := rows.Scan(&body, &closedAt); err != nil {
 				return err
 			}
-			var v map[string]any
-			_ = json.Unmarshal([]byte(body), &v)
-			opened, ok1 := v["opened_at"].(string)
-			until, ok2 := v["until"].(string)
+			v, _ := serdejson.DecodeAny(body)
+			m, _ := v.(map[string]any)
+			opened, ok1 := m["opened_at"].(string)
+			until, ok2 := m["until"].(string)
 			if !ok1 || !ok2 {
 				continue
 			}
@@ -110,7 +111,11 @@ func (s Store) Push(ctx context.Context, host string, wave []Gone) error {
 	if err != nil {
 		return err
 	}
-	if inserted && s.Emit != nil {
+	if !inserted {
+		return nil
+	}
+	slog.Warn("several agents vanished at once; ops_alert queued", "host", host, "count", len(wave))
+	if s.Emit != nil {
 		s.Emit(ctx, "supervisor_changed", map[string]any{"ops_alert": key})
 	}
 	return nil
