@@ -121,6 +121,7 @@ func Diagnose(cx Context, first, last Sample, plain string, s Screens) Finding {
 		return found(Draft, "unsent_draft")
 	case composer.BoxUnready:
 		return found(Unreadable, "missing_composer")
+	case composer.BoxEmpty:
 	}
 	if cx.Turn != nil {
 		return found(TurnOpen, "turn_unconfirmed")

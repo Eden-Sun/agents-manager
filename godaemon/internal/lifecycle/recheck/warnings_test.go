@@ -6,6 +6,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/testdb"
 )
 
@@ -53,3 +54,10 @@ func TestADeliveryClearsTheWarningOfItsRunAndEmitsOnce(t *testing.T) {
 		t.Fatalf("emits %v", e.bots)
 	}
 }
+
+var (
+	_ interface {
+		MarkComposerWarning(run ports.RunID) bool
+	} = (*ComposerWarnings)(nil)
+	_ interface{ ComposerWarning(runID string) bool } = (*ComposerWarnings)(nil)
+)

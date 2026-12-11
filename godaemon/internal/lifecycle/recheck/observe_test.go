@@ -135,6 +135,18 @@ func TestAgyLiveStateDecidesBeforeTheScreen(t *testing.T) {
 	if _, err := e.observe(t, "agy"); !isKind(err, ports.LcUpstream) {
 		t.Fatalf("a stored hold that cannot be read is an upstream error: %v", err)
 	}
+	e = newEnv(t, "agy", herdr.StatusIdle, agyIdle, "")
+	e.agy.held, e.agy.err = true, errBoom
+	got, err = e.observe(t, "agy")
+	wantFinding(t, got, err, Idle, "empty_composer")
+	for kind, screen := range map[string]string{"claude": claudeIdle, "codex": codexIdle, "grok": grokIdle} {
+		e = newEnv(t, kind, herdr.StatusIdle, screen, flight)
+		e.agy.held, e.agy.err = true, errBoom
+		got, err = e.observe(t, kind)
+		if err != nil || got.Finding != (Finding{TurnOpen, "turn_unconfirmed"}) {
+			t.Fatalf("%s: the agy hold is not asked for other kinds: %+v %v", kind, got, err)
+		}
+	}
 }
 
 func TestDraftsAndPermissionPromptsAreReportedAsTheyAre(t *testing.T) {
@@ -228,6 +240,57 @@ func TestAPaneThatIsGoneOrNotOursIsNotRead(t *testing.T) {
 	e.client.states = append(e.client.states, paneState{})
 	got, err = e.observe(t, "claude")
 	wantFinding(t, got, err, Working, "activity_changed")
+
+	e = newEnv(t, "claude", herdr.StatusIdle, claudeIdle, "")
+	e.client.states[0].info.PaneID = "p2"
+	got, err = e.observe(t, "claude")
+	wantFinding(t, got, err, Unreadable, "pane_identity_unconfirmed")
+	if slices.Contains(e.client.calls, "pane.read") {
+		t.Fatalf("read a pane that herdr reports under another id: %v", e.client.calls)
+	}
+
+	e = newEnv(t, "claude", herdr.StatusIdle, claudeIdle, "")
+	other := paneOf("claude", herdr.StatusIdle, claudeIdle)
+	other.info.PaneID = "p2"
+	e.client.states = append(e.client.states, other)
+	got, err = e.observe(t, "claude")
+	wantFinding(t, got, err, Unreadable, "pane_identity_unconfirmed")
+
+	e = newEnv(t, "claude", herdr.StatusIdle, claudeIdle, "")
+	e.client.states[0].agent.PaneID = "p2"
+	got, err = e.observe(t, "claude")
+	wantFinding(t, got, err, Unreadable, "pane_identity_unconfirmed")
+}
+
+func TestOnlyTheSecondSampleChangingIsStillActivity(t *testing.T) {
+	t.Parallel()
+	for name, mutate := range map[string]func(*paneState, *env){
+		"format":   func(p *paneState, _ *env) { p.screen.Format = "ansi" },
+		"text":     func(p *paneState, _ *env) { p.screen.Text = agyIdle + "\n" },
+		"revision": func(p *paneState, _ *env) { p.screen.Revision = 2 },
+		"status":   func(p *paneState, _ *env) { p.info.AgentStatus = status(herdr.StatusWorking) },
+		"live state": func(_ *paneState, e *env) {
+			e.obs.AfterFirstSample = func(context.Context, string) {
+				e.agy.mu.Lock()
+				defer e.agy.mu.Unlock()
+				e.agy.live["r"] = agybusy.LiveState{AgentState: "idle"}
+			}
+		},
+	} {
+		e := newEnv(t, "agy", herdr.StatusIdle, agyIdle, "")
+		second := paneOf("agy", herdr.StatusIdle, agyIdle)
+		mutate(&second, e)
+		e.client.states = append(e.client.states, second)
+		got, err := e.observe(t, "agy")
+		if err != nil || got.Finding != (Finding{Working, "activity_changed"}) {
+			t.Errorf("%s: %+v %v", name, got, err)
+		}
+	}
+	e := newEnv(t, "agy", herdr.StatusIdle, agyIdle, "")
+	e.agy.live["r"] = agybusy.LiveState{AgentState: "idle"}
+	e.client.states = append(e.client.states, paneOf("agy", herdr.StatusIdle, agyIdle))
+	got, err := e.observe(t, "agy")
+	wantFinding(t, got, err, Idle, "empty_composer")
 }
 
 func TestPaneIdentityMatchesTheRunsTerminalAndSession(t *testing.T) {
@@ -318,14 +381,26 @@ func TestAFailedReadIsUnavailableAndAMovedTargetIsAConflict(t *testing.T) {
 	if _, err := e.observe(t, "claude"); !isTargetChanged(err) {
 		t.Fatalf("stale fence: %v", err)
 	}
-	e = newEnv(t, "claude", herdr.StatusIdle, claudeIdle, "")
-	run := e.run(t)
-	for _, q := range []string{"UPDATE runs SET terminal_id='other' WHERE id='r'", "UPDATE runs SET pane_id='p9' WHERE id='r'", "UPDATE runs SET state='stopping' WHERE id='r'", "DELETE FROM runs WHERE id='r'"} {
-		e.exec(t, q)
-		if _, err := e.obs.Observe(context.Background(), Bot{ID: "b", Kind: "claude"}, run); !isTargetChanged(err) {
-			t.Fatalf("%s: %v", q, err)
+	for _, q := range []string{"UPDATE runs SET terminal_id='other' WHERE id='r'", "UPDATE runs SET terminal_id=NULL WHERE id='r'",
+		"UPDATE runs SET pane_id='p9' WHERE id='r'", "UPDATE runs SET pane_id=NULL WHERE id='r'",
+		"UPDATE runs SET state='stopping' WHERE id='r'", "UPDATE runs SET state='exited' WHERE id='r'", "DELETE FROM runs WHERE id='r'"} {
+		for _, when := range []string{"before the read", "while reading"} {
+			e = newEnv(t, "claude", herdr.StatusIdle, claudeIdle, "")
+			run := e.run(t)
+			if when == "before the read" {
+				e.exec(t, q)
+			} else {
+				e.obs.AfterFirstSample = func(context.Context, string) { e.exec(t, q) }
+			}
+			if _, err := e.obs.Observe(context.Background(), Bot{ID: "b", Kind: "claude"}, run); !isTargetChanged(err) {
+				t.Fatalf("%s %s: %v", q, when, err)
+			}
 		}
 	}
+	e = newEnv(t, "claude", herdr.StatusIdle, claudeIdle, "")
+	e.obs.AfterFirstSample = func(context.Context, string) { e.exec(t, "UPDATE runs SET agent_status='working' WHERE id='r'") }
+	got, err := e.observe(t, "claude")
+	wantFinding(t, got, err, Idle, "empty_composer")
 	e = newEnv(t, "claude", herdr.StatusIdle, claudeIdle, "")
 	e.obs.SampleGap, e.obs.ReadDeadline = time.Second, 20*time.Millisecond
 	if _, err := e.observe(t, "claude"); !isUnavailable(err) {
