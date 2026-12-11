@@ -2515,3 +2515,10 @@ redactguard：含檔案內容或檔名的型別（`RFSFrame`、`PrivateFile`、`
 - 子 agent 原 pane 重啟（`RestartChildInPane`）在開始改動（記 grace）後改用 `context.WithoutCancel`：呼叫端取消不會中斷 Ctrl+C、等退出、`BackToRunning` 或新 run 的 `agent.start` 重試，照 Rust 一路收尾。
 - start 與 stop 共用 core 的同一顆 `intents.Holds`；主機 fence 一律來自 hostauth，換代後舊 fence 的 `RunIfCurrent`／`ExecIfCurrent` 不執行。
 - 對照表：`reports/go-p3-2518-test-mapping.tsv`。
+
+## P3 建置名額快照（#2544，`internal/runners/buildcounts`、`internal/api/buildslots`）
+
+- `GET /api/build-slots`（user_only，P2 群組 `build`，預設關閉時轉 Rust）：照 Rust `build_scheduler::status`＋`build_counts::enrich`。先在建置名額鎖內收掉過期的 held 列，再列 `build_slots`，補 `max_concurrent`／`cargo_jobs`／`test_threads`／`lease_ttl_secs`、`remote`（每台的最後健康結論）、`remote.hosts[].active／waiting`、`remote_runs`、`total_active／total_waiting`。DB 錯誤回 502 upstream。
+- `[build]` 每次請求重讀 config.toml（同 Rust `build_fresh`）：讀不了或解析失敗沿用上一次成功的值並只記一次 WARN；檔案不存在用預設。`max_concurrent` 可被 `AM_BUILD_MAX_CONCURRENT` 覆寫（看不懂或 0 不採用），`cargo_jobs` 0→2、超過 256 夾到 256，`test_threads` 夾到 256，`lease_ttl_secs` 超出 10..=86400 視為解析失敗。`[build.remote]` 的展開、target 名稱、數名額腳本、遠端呼叫登錄與健康檔沿用 `internal/cmd/remotecargo`（`ParseBuildRemote`、`SlotCounts`、`ListRemoteRuns`、`ReadHealth`）。
+- 每台的數名額探測最多 2 秒（再寬限 0.5 秒），結果（含失敗與逾時的 `null`）以 `target|remote_root` 快取 5 秒；讀不到的那台是 `null`、不算進合計，也不擋回應。指到本機熱池（`local`／`127.0.0.1`／`localhost`，且有 `$HOME`）的第一台扣掉本機 held 數（不低於 0），之後同機的不再扣。
+- `buildcounts.Snapshotter.Snapshot` 即 `buildslots.Pusher` 的 `Snapshot`（#2552 B 組）；`buildcounts.SlotLock` 是要與 acquire／sweeper 共用的那把建置名額鎖，接線時傳同一把。測試對照：`reports/go-p3-2544b-test-mapping.tsv`。

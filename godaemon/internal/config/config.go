@@ -245,6 +245,10 @@ func DefaultConfig() Config {
 	}
 }
 
+func PathIn(dataDir string) string {
+	return filepath.Join(dataDir, fileName)
+}
+
 func Load(dataDir string) (Config, error) {
 	path := filepath.Join(dataDir, fileName)
 	raw, err := os.ReadFile(path)
