@@ -37,9 +37,15 @@ func Merge(old, next string, owned func(path string) bool) (string, error) {
 		}
 		ot := od.find(nt.name)
 		if ot == nil {
-			if owned(nt.name) {
-				appended = append(appended, nd.src[nt.headerStart:nd.elemEnd(nt)])
+			if !owned(nt.name) {
+				continue
 			}
+			text := nd.src[nt.headerStart:nd.elemEnd(nt)]
+			if child := od.firstChild(nt.name); child != nil {
+				edits = append(edits, headerBeforeChild(child.prefixStart, text))
+				continue
+			}
+			appended = append(appended, text)
 			continue
 		}
 		if err := mergeElement(od, nd, ot, nt, nt.name, owned, &edits); err != nil {
@@ -407,6 +413,25 @@ func appendTables(old string, tabled bool, blocks []string, edits []edit) edit {
 		}
 	}
 	return edit{pos, pos, b.String()}
+}
+
+func (d *doc) firstChild(name string) *table {
+	for _, t := range d.tables[1:] {
+		if t.parent == nil && strings.HasPrefix(t.name, name+".") {
+			return t
+		}
+	}
+	return nil
+}
+
+func headerBeforeChild(pos int, text string) edit {
+	if !strings.HasSuffix(text, "\n") {
+		text += "\n"
+	}
+	if pos > 0 {
+		text = "\n" + text
+	}
+	return edit{pos, pos, text}
 }
 
 func insertionFor(src string, pos int, line string) string {

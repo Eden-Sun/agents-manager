@@ -241,6 +241,27 @@
       "unknown": []
     },
     {
+      "expected": "a = 1\n\n[agents]\nm = \"c\"\n\n# c\n[agents.projects]\n\"/p\" = 'A'\n\n[s]\nx = 1\n",
+      "name": "implicit_parent_header_before_child",
+      "next": "a = 1\n\n[agents]\nm = \"c\"\n\n[agents.projects]\n\"/p\" = \"A\"\n\n[s]\nx = 1\n",
+      "old": "a = 1\n\n# c\n[agents.projects]\n\"/p\" = 'A'\n\n[s]\nx = 1\n",
+      "unknown": []
+    },
+    {
+      "expected": "[agents]\nm = \"c\"\n[agents.projects]\n\"/p\" = 'A'\n",
+      "name": "implicit_parent_at_start",
+      "next": "[agents]\nm = \"c\"\n\n[agents.projects]\n\"/p\" = \"A\"\n",
+      "old": "[agents.projects]\n\"/p\" = 'A'\n",
+      "unknown": []
+    },
+    {
+      "expected": "[s]\nx = 1\n\n[a]\nm = 1\n\n[a.b]\nk = 1\n\n[t]\ny = 1\n\n[a.c]\nk = 2\n",
+      "name": "implicit_parent_children_apart",
+      "next": "[s]\nx = 1\n\n[a]\nm = 1\n\n[a.b]\nk = 1\n\n[a.c]\nk = 2\n\n[t]\ny = 1\n",
+      "old": "[s]\nx = 1\n\n[a.b]\nk = 1\n\n[t]\ny = 1\n\n[a.c]\nk = 2\n",
+      "unknown": []
+    },
+    {
       "expected": "title = 1\n[[hosts]]\nid = \"n\"\n",
       "name": "aot_empty_old_add",
       "next": "title = 1\n[[hosts]]\nid = \"n\"\n",
