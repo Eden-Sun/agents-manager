@@ -135,7 +135,7 @@ type ScanDeps struct {
 	Hosts     ScanHosts
 	Footprint func(ctx context.Context, host, session string) (PaneCover, error)
 	Owned     func(ctx context.Context, host string) (PaneCover, bool, error)
-	IsProbe   func(ctx context.Context, host, workspaceID string) bool
+	IsOurs    func(ctx context.Context, host, session, workspaceID string) bool
 	Inbox     PaneInbox
 	Settings  func(ctx context.Context) PaneSettings
 	Clock     ports.Clock
@@ -149,7 +149,7 @@ type PaneScan struct {
 }
 
 func NewPaneScan(deps ScanDeps) (*PaneScan, error) {
-	if !deps.Panes.ready() || deps.Herdr == nil || deps.Hosts == nil || deps.Footprint == nil || deps.Owned == nil || deps.IsProbe == nil ||
+	if !deps.Panes.ready() || deps.Herdr == nil || deps.Hosts == nil || deps.Footprint == nil || deps.Owned == nil || deps.IsOurs == nil ||
 		deps.Inbox == nil || deps.Settings == nil || deps.Clock == nil {
 		return nil, ErrNotReady
 	}
@@ -284,7 +284,7 @@ func (s *PaneScan) ScanSnapshot(ctx context.Context, host string, snapshot json.
 	all, _ := snapshotPanes(snapshot)
 	panes := make([]map[string]any, 0, len(all))
 	for _, p := range all {
-		if ws, ok := paneStr(p, "workspace_id"); ok && s.deps.IsProbe(ctx, host, ws) {
+		if ws, ok := paneStr(p, "workspace_id"); ok && s.deps.IsOurs(ctx, host, session, ws) {
 			continue
 		}
 		if handedOff != nil && handedOff.CoversPane(p) {

@@ -10,160 +10,14 @@ import (
 	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/herdr"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/probews"
 	qm "github.com/Eden-Sun/agents-manager/godaemon/internal/quota"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/tools"
 )
 
-type MarkedHerdr interface {
-	WorkspaceCreate(cwd, label string, env any) (herdr.WorkspaceInfo, herdr.PaneInfo, error)
-	WorkspaceClose(workspaceID string) error
-	WorkspaceList() ([]herdr.WorkspaceInfo, error)
-	PaneSendText(paneID, text string) error
-	PaneSendKeys(paneID string, keys []string) error
-	PaneRead(paneID, source string, lines uint32) (herdr.PaneRead, error)
-}
-
-type MarkedClient struct {
-	Herdr   MarkedHerdr
-	Host    ports.HostID
-	Session ports.SessionID
-}
-
-type MarkedOutcome int
-
-const (
-	MarkedDone MarkedOutcome = iota
-	MarkedEarly
-	MarkedTimedOut
-)
-
-type MarkedRun[T any] struct {
-	Outcome MarkedOutcome
-	Found   T
-	Screen  string
-}
-
-type MarkedPane struct {
-	Probes *probews.Registry
-	Sleep  func(ctx context.Context, d time.Duration) error
-	Now    func() time.Time
-}
-
-func (m MarkedPane) sleep(ctx context.Context, d time.Duration) error {
-	if m.Sleep != nil {
-		return m.Sleep(ctx, d)
-	}
-	return sleepCtx(ctx, d)
-}
-
-func (m MarkedPane) now() time.Time {
-	if m.Now != nil {
-		return m.Now()
-	}
-	return time.Now()
-}
-
-func (m MarkedPane) SweepProbes(ctx context.Context, c MarkedClient, what string) {
-	ours := m.Probes.Leftovers(c.Host, c.Session)
-	if len(ours) == 0 {
-		return
-	}
-	list, err := c.Herdr.WorkspaceList()
-	if err != nil {
-		slog.Debug("claude probe: could not list workspaces to sweep leftovers", "error", err)
-		return
-	}
-	for _, id := range ours {
-		key := probews.Key{Host: c.Host, Session: c.Session, WorkspaceID: id}
-		present := false
-		for _, w := range list {
-			if w.WorkspaceID == id {
-				present = true
-				break
-			}
-		}
-		if !present {
-			m.Probes.Closed(ctx, key)
-			continue
-		}
-		if err := c.Herdr.WorkspaceClose(id); err != nil {
-			slog.Warn("claude probe left behind not closed", "workspace", id, "what", what, "error", err)
-			continue
-		}
-		m.Probes.Closed(ctx, key)
-		slog.Info("closed a claude quota probe left behind", "workspace", id, "what", what)
-	}
-}
-
-func (m MarkedPane) sendLine(ctx context.Context, c MarkedHerdr, paneID, line string) error {
-	if err := c.PaneSendText(paneID, line); err != nil {
-		return err
-	}
-	if err := m.sleep(ctx, 200*time.Millisecond); err != nil {
-		return err
-	}
-	return c.PaneSendKeys(paneID, []string{"Enter"})
-}
-
-func RunMarkedPane[T any](ctx context.Context, m MarkedPane, c MarkedClient, cwd, label string, env map[string]string, cmd string, timeout time.Duration, begin string, done func(string) (T, bool), early func(string) bool) (MarkedRun[T], error) {
-	var zero MarkedRun[T]
-	m.SweepProbes(ctx, c, "leftover")
-	ws, pane, err := c.Herdr.WorkspaceCreate(cwd, label, env)
-	if err != nil {
-		return zero, err
-	}
-	key := probews.Key{Host: c.Host, Session: c.Session, WorkspaceID: ws.WorkspaceID}
-	release := m.Probes.Register(ctx, key)
-	defer func() {
-		release()
-		if err := c.Herdr.WorkspaceClose(ws.WorkspaceID); err != nil {
-			slog.Warn("claude quota probe workspace not closed", "workspace", ws.WorkspaceID, "error", err)
-			return
-		}
-		m.Probes.Closed(context.WithoutCancel(ctx), key)
-	}()
-	paneID := pane.PaneID
-	if err := m.sleep(ctx, 700*time.Millisecond); err != nil {
-		return zero, err
-	}
-	sends := 1
-	sentAt := m.now()
-	if err := m.sendLine(ctx, c.Herdr, paneID, cmd); err != nil {
-		return zero, err
-	}
-	deadline := m.now().Add(timeout)
-	last := ""
-	for m.now().Before(deadline) {
-		if err := m.sleep(ctx, 700*time.Millisecond); err != nil {
-			return zero, err
-		}
-		r, err := c.Herdr.PaneRead(paneID, "recent_unwrapped", 400)
-		if err != nil {
-			return zero, err
-		}
-		last = r.Text
-		if found, ok := done(last); ok {
-			return MarkedRun[T]{Outcome: MarkedDone, Found: found}, nil
-		}
-		if early(last) {
-			return MarkedRun[T]{Outcome: MarkedEarly, Screen: last}, nil
-		}
-		if sends < 3 && !strings.Contains(last, begin) && m.now().Sub(sentAt) > 5*time.Second {
-			slog.Debug("quota probe pane swallowed the command; retyping", "label", label, "sends", sends)
-			_ = m.sendLine(ctx, c.Herdr, paneID, cmd)
-			sends++
-			sentAt = m.now()
-		}
-	}
-	return MarkedRun[T]{Outcome: MarkedTimedOut, Screen: last}, nil
-}
-
 type claudeSplit struct{ auth, usage string }
 
-func RunClaudeProbePane(ctx context.Context, m MarkedPane, c MarkedClient, cwd, label string, env map[string]string, cmd string, timeout time.Duration) (string, string, *string, error) {
+func RunClaudeProbePane(ctx context.Context, m MarkedPane, c ProbePane, cwd, label string, env map[string]string, cmd string, timeout time.Duration) (string, string, *string, error) {
 	r, err := RunMarkedPane(ctx, m, c, cwd, label, env, cmd, timeout, qm.ClaudeAuthBegin, func(s string) (claudeSplit, bool) {
 		a, u, ok := qm.SplitClaudeProbeOutput(s)
 		return claudeSplit{a, u}, ok
@@ -171,8 +25,8 @@ func RunClaudeProbePane(ctx context.Context, m MarkedPane, c MarkedClient, cwd, 
 	if err != nil {
 		return "", "", nil, err
 	}
-	if r.Outcome == MarkedDone {
-		return r.Found.auth, r.Found.usage, nil, nil
+	if r.Kind == MarkedDone {
+		return r.Value.auth, r.Value.usage, nil, nil
 	}
 	return "", "", &r.Screen, nil
 }
@@ -211,7 +65,7 @@ type ClaudeDeps struct {
 	Live           func(ctx context.Context, host string) map[string]struct{}
 	Disabled       func(ctx context.Context, host string) []string
 	UnnamedRunning func(ctx context.Context, host string) bool
-	Client         func(ctx context.Context, fence ports.HostFence) (MarkedClient, error)
+	Client         func(ctx context.Context, fence ports.HostFence) (ProbePane, error)
 	Label          func(ctx context.Context, host string, account *string) string
 	Pane           MarkedPane
 	Store          interface {
@@ -476,7 +330,7 @@ func (d ClaudeDeps) SweepStale(ctx context.Context, hosts []string) {
 		if err != nil {
 			continue
 		}
-		d.Pane.SweepProbes(ctx, c, "stale")
+		d.Pane.SweepLeftovers(ctx, c, "stale")
 	}
 }
 
