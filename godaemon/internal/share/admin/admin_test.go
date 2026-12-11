@@ -54,6 +54,7 @@ func (e *testEnv) HostConn(_ context.Context, host string) (*FencedConn, bool) {
 }
 func (e *testEnv) LocalOutbox(botID string) (string, bool) { return "/local/outbox/" + botID, true }
 func (e *testEnv) Instance() (string, bool)                { return "", false }
+func (e *testEnv) RemoteWired() error                      { return nil }
 func (e *testEnv) ShareBaseURL(context.Context) (*string, error) {
 	return e.base, nil
 }

@@ -16,6 +16,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/share/admin"
 )
 
 func (p *Portal) page(w http.ResponseWriter, r *http.Request) {
@@ -62,7 +63,12 @@ func (p *Portal) info(w http.ResponseWriter, r *http.Request) {
 	case !found:
 		notFound(w)
 	default:
-		writeJSON(w, http.StatusOK, map[string]any{"bot_name": name, "status": p.d.Env.ShareStatus(r.Context(), botID)})
+		status, err := p.d.Env.ShareStatus(r.Context(), botID)
+		if errors.Is(err, admin.ErrNotWired) {
+			notWired(w, "bot links")
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"bot_name": name, "status": status})
 	}
 }
 
@@ -169,7 +175,12 @@ func (p *Portal) listMessages(w http.ResponseWriter, r *http.Request) {
 		unavailable(w)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"bot_name": name, "status": p.d.Env.ShareStatus(ctx, botID), "messages": msgs, "has_more": hasMore})
+	status, err := p.d.Env.ShareStatus(ctx, botID)
+	if errors.Is(err, admin.ErrNotWired) {
+		notWired(w, "bot links")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"bot_name": name, "status": status, "messages": msgs, "has_more": hasMore})
 }
 
 type sendIn struct {
@@ -328,6 +339,9 @@ func (p *Portal) sendMessage(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	full, err := p.d.Env.StorageFull(ctx, botID)
 	switch {
+	case errors.Is(err, admin.ErrNotWired):
+		notWired(w, "remote share quota")
+		return
 	case err != nil:
 		unavailable(w)
 		return
@@ -339,6 +353,9 @@ func (p *Portal) sendMessage(w http.ResponseWriter, r *http.Request) {
 	case AttachAllPresent:
 	case AttachMissing:
 		bad(w, "unknown_attachment", "附件不存在（請重新上傳）")
+		return
+	case AttachNotWired:
+		notWired(w, "share host")
 		return
 	case AttachUnavailable:
 		unavailable(w)
@@ -370,6 +387,8 @@ func (p *Portal) sendMessage(w http.ResponseWriter, r *http.Request) {
 	case SendConflict:
 		slog.Info("share message not accepted", "bot", botID, "detail", out.Detail)
 		writeJSON(w, http.StatusConflict, map[string]any{"error": "not_accepted", "message": "上一則還在等回覆，等它回完再送"})
+	case SendNotWired:
+		notWired(w, out.Detail)
 	case SendFailed:
 		slog.Warn("share message failed", "bot", botID, "error", out.Detail)
 		unavailable(w)

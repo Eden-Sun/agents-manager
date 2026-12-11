@@ -16,7 +16,7 @@ func (f baseFn) ShareBaseURL(context.Context) (*string, error) { return f() }
 
 type linkFn func(string) bool
 
-func (f linkFn) BotConnected(_ context.Context, id string) bool { return f(id) }
+func (f linkFn) BotConnected(_ context.Context, id string) (bool, error) { return f(id), nil }
 
 type promptFn func(botID, composed, crid, token string) (ports.PromptOut, error)
 
@@ -79,21 +79,25 @@ func TestLiveEnvShareStatusReadsTheActiveRunFromTheShadowDB(t *testing.T) {
 	e := newEnv(t)
 	e.exec("INSERT INTO bots (id, project_id, name, kind, hook_token, created_at) VALUES ('b1','p1','b1','claude','tok','t')")
 	le := liveEnv(e)
+	le.Links = nil
+	if got, err := le.ShareStatus(bg, "b1"); !errors.Is(err, admin.ErrNotWired) || got != "" {
+		t.Fatalf("no bot links wired must be not_wired, never a disconnected lamp: %q %v", got, err)
+	}
 	up := true
 	le.Links = linkFn(func(id string) bool { return up && id == "b1" })
-	if got := le.ShareStatus(bg, "b1"); got != "offline" {
+	if got, _ := le.ShareStatus(bg, "b1"); got != "offline" {
 		t.Fatalf("no run: %q", got)
 	}
 	e.exec("INSERT INTO runs (id, bot_id, state, agent_status, started_at) VALUES ('r1','b1','running','working','t')")
-	if got := le.ShareStatus(bg, "b1"); got != "working" {
+	if got, _ := le.ShareStatus(bg, "b1"); got != "working" {
 		t.Fatalf("running: %q", got)
 	}
 	up = false
-	if got := le.ShareStatus(bg, "b1"); got != "disconnected" {
+	if got, _ := le.ShareStatus(bg, "b1"); got != "disconnected" {
 		t.Fatalf("down: %q", got)
 	}
 	le.Store = nil
-	if got := le.ShareStatus(bg, "b1"); got != "unknown" {
+	if got, _ := le.ShareStatus(bg, "b1"); got != "unknown" {
 		t.Fatalf("unwired: %q", got)
 	}
 }
@@ -101,8 +105,8 @@ func TestLiveEnvShareStatusReadsTheActiveRunFromTheShadowDB(t *testing.T) {
 func TestLiveEnvSendShareMessageMapsThePromptOutcome(t *testing.T) {
 	e := newEnv(t)
 	le := liveEnv(e)
-	if out := le.SendShareMessage(bg, "b1", "hi", "share:c1", "tok"); out.Kind != SendFailed {
-		t.Fatalf("unwired must fail, got %+v", out)
+	if out := le.SendShareMessage(bg, "b1", "hi", "share:c1", "tok"); out.Kind != SendNotWired {
+		t.Fatalf("unwired must be not_wired, got %+v", out)
 	}
 	var seen []string
 	var ret error

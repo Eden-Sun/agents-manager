@@ -12,7 +12,7 @@ import (
 )
 
 type Assembled struct {
-	Ready   func() bool
+	Missing func() string
 	Proxy   *pv.Proxy
 	Service *pv.Service
 }
@@ -37,8 +37,12 @@ func init() {
 
 func serveTicket(w http.ResponseWriter, r *http.Request) {
 	a := current.Load()
-	if a == nil || a.Ready == nil || !a.Ready() {
-		apierr.JSON(w, http.StatusServiceUnavailable, map[string]string{"reason": "not_wired"})
+	if a == nil || a.Missing == nil {
+		apierr.JSON(w, http.StatusServiceUnavailable, map[string]string{"error": "unavailable", "reason": "not_wired", "what": "preview service"})
+		return
+	}
+	if what := a.Missing(); what != "" {
+		apierr.JSON(w, http.StatusServiceUnavailable, map[string]string{"error": "unavailable", "reason": "not_wired", "what": what})
 		return
 	}
 	out, err := a.Service.Ticket(r.Context(), r.PathValue("id"), r.Header, r.Host)

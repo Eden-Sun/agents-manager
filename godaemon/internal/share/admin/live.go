@@ -3,6 +3,7 @@ package admin
 import (
 	"context"
 	"errors"
+	"fmt"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hosts"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/outbox"
@@ -24,6 +25,19 @@ type Conns struct {
 	IO       Transport
 	Links    HostLinks
 	Instance func() (string, bool)
+	Missing  func() string
+}
+
+func (c Conns) RemoteWired() error {
+	if c.Auth == nil || c.IO == nil || c.Links == nil || c.Instance == nil {
+		return fmt.Errorf("%w: share host connection", ErrNotWired)
+	}
+	if c.Missing != nil {
+		if what := c.Missing(); what != "" {
+			return fmt.Errorf("%w: %s", ErrNotWired, what)
+		}
+	}
+	return nil
 }
 
 type connInfo struct {
@@ -66,6 +80,8 @@ func (e LiveSiteEnv) ShareSiteRow(ctx context.Context, botID string, includeDele
 func (e LiveSiteEnv) HostConn(ctx context.Context, host string) (*FencedConn, bool) {
 	return e.Conns.HostConn(ctx, host)
 }
+
+func (e LiveSiteEnv) RemoteWired() error { return e.Conns.RemoteWired() }
 
 func (e LiveSiteEnv) LocalOutbox(botID string) (string, bool) {
 	return outbox.DirFor(e.DataDir, botID)

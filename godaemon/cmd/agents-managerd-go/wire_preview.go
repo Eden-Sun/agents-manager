@@ -78,9 +78,15 @@ func (a previewAccess) Enabled() bool {
 	return lan != nil && lan.Enabled()
 }
 
-type previewTunnels struct{ c *core }
+type previewTunnels struct {
+	c      *core
+	sealed bool
+}
 
 func (t previewTunnels) Open(ctx context.Context, host string, remote uint16) (uint16, uint64, error) {
+	if t.sealed {
+		return 0, 0, t.c.deny.refuse("preview SSH forward")
+	}
 	ops := t.c.preview.sources.tunnels
 	if ops == nil {
 		return 0, 0, errShareSeam
@@ -89,6 +95,9 @@ func (t previewTunnels) Open(ctx context.Context, host string, remote uint16) (u
 }
 
 func (t previewTunnels) Close(ctx context.Context, host string, local, remote uint16) {
+	if t.sealed {
+		return
+	}
 	if ops := t.c.preview.sources.tunnels; ops != nil {
 		ops.Close(ctx, host, local, remote)
 	}
@@ -205,6 +214,23 @@ func (h previewHerdr) TabClose(ctx context.Context, f ports.HostFence, s ports.S
 	return h.c.rt.HerdrPort.TabClose(ctx, f, s, tabID)
 }
 
+func (c *core) previewTicketMissing() string {
+	src := c.preview.sources
+	switch {
+	case src.access == nil:
+		return "external access"
+	case src.tunnels == nil:
+		return "preview tunnels"
+	case src.cfg == nil:
+		return "preview settings"
+	case c.rt.HostRuntime == nil:
+		return "host runtime"
+	case src.probe == nil:
+		return "process probe"
+	}
+	return ""
+}
+
 func wirePreview(c *core) error {
 	hosts := previewHosts{previewSessions{c}, shareLinks{c}}
 	envs := preview.LiveEnvs{
@@ -217,7 +243,7 @@ func wirePreview(c *core) error {
 	}
 	settings := preview.LiveSettings{Access: previewAccess{c}, Cfg: c.previewCfg}
 	events := preview.LiveEvents{Sink: &eventbus.Sink{Bus: c.bus}}
-	proxy, err := preview.NewProxy(previewTunnels{c}, previewAccess{c})
+	proxy, err := preview.NewProxy(previewTunnels{c: c, sealed: c.rt.Mode != ports.ModeLive}, previewAccess{c})
 	if err != nil {
 		return err
 	}
@@ -234,10 +260,7 @@ func wirePreview(c *core) error {
 	}
 	svc.EnableRemoteAttach()
 	c.preview = previewWiring{sources: c.preview.sources, envs: envs, settings: settings, events: events, proxy: proxy, service: svc}
-	assembled := &apipreview.Assembled{Proxy: proxy, Service: svc, Ready: func() bool {
-		src := c.preview.sources
-		return src.access != nil && src.tunnels != nil && src.cfg != nil
-	}}
+	assembled := &apipreview.Assembled{Proxy: proxy, Service: svc, Missing: c.previewTicketMissing}
 	apipreview.Install(assembled)
 	c.onShutdown = append(c.onShutdown, func() { apipreview.Reset(assembled) })
 	c.recover = append(c.recover, step{order: 180, name: "preview reconcile_all", run: func(ctx context.Context) error {

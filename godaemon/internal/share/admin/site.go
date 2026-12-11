@@ -63,6 +63,7 @@ type SiteEnv interface {
 	HostConn(ctx context.Context, host string) (*FencedConn, bool)
 	LocalOutbox(botID string) (string, bool)
 	Instance() (string, bool)
+	RemoteWired() error
 }
 
 func Resolve(ctx context.Context, env SiteEnv, botID string) (ShareSite, error) {
@@ -88,6 +89,9 @@ func resolveInner(ctx context.Context, env SiteEnv, botID string, includeDeleted
 	if row.Host == hosts.LocalHost {
 		ob, ok := env.LocalOutbox(botID)
 		return ShareSite{Local: &LocalSite{Workspace: row.Workspace, Outbox: ob, HasOutbox: ok}}, nil
+	}
+	if err := env.RemoteWired(); err != nil {
+		return ShareSite{}, err
 	}
 	conn, ok := env.HostConn(ctx, row.Host)
 	if !ok || conn == nil || !conn.IsConnected() {

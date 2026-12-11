@@ -62,8 +62,8 @@ func TestShareSiteResolvesALocalShareBotFromTheShadowDB(t *testing.T) {
 	if _, err := admin.Resolve(wireCtx, c.share.site, "nope"); !errors.Is(err, admin.ErrNotShareBot) {
 		t.Fatalf("%v", err)
 	}
-	if got := c.share.env.ShareStatus(wireCtx, "b1"); got != "disconnected" {
-		t.Fatalf("with no herdr link wired the lamp is disconnected, got %q", got)
+	if got, err := c.share.env.ShareStatus(wireCtx, "b1"); !errors.Is(err, admin.ErrNotWired) || got != "" {
+		t.Fatalf("with no herdr link wired the lamp is not_wired, never disconnected: %q %v", got, err)
 	}
 	if full, err := c.share.env.StorageFull(wireCtx, "b1"); err != nil || full {
 		t.Fatalf("%v %v", full, err)
@@ -98,14 +98,14 @@ func TestShareAdaptersFailClosedUntilTheirSourcesAreWired(t *testing.T) {
 	if _, ok := c.share.conns.HostConn(wireCtx, "m4p"); ok {
 		t.Fatal("no host authority yet: no conn")
 	}
-	if _, err := admin.BaseURL(wireCtx, c.share.admin); err == nil {
-		t.Fatal("no [share] config yet: the base url is an error, not empty")
+	if _, err := admin.BaseURL(wireCtx, c.share.admin); !isNotWired(err, "share settings") {
+		t.Fatalf("no [share] config yet: the base url must be 503 not_wired, got %v", err)
 	}
 	if c.share.env.ShareBaseURL(wireCtx) != nil {
 		t.Fatal("no base")
 	}
-	if out := c.share.env.SendShareMessage(wireCtx, "b1", "hi", "share:c", "tok"); out.Kind != portal.SendFailed {
-		t.Fatalf("an unwired prompt path must fail, got %+v", out)
+	if out := c.share.env.SendShareMessage(wireCtx, "b1", "hi", "share:c", "tok"); out.Kind != portal.SendNotWired {
+		t.Fatalf("an unwired prompt path must be not_wired, got %+v", out)
 	}
 	name := "cc1"
 	if env, err := admin.IdentityEnv(wireCtx, c.share.ids, &name); err == nil || len(env) != 0 {
@@ -196,7 +196,7 @@ func TestShareAndPreviewLoopsNeverBlockStartupAndJoinOnShutdown(t *testing.T) {
 
 func TestSharePromptsAndSettingsBindAfterAssembly(t *testing.T) {
 	c := shadowCore(t, nil)
-	if out := c.share.env.SendShareMessage(wireCtx, "b", "text", "request", "token"); out.Kind != portal.SendFailed || out.Detail != "not_wired" {
+	if out := c.share.env.SendShareMessage(wireCtx, "b", "text", "request", "token"); out.Kind != portal.SendNotWired {
 		t.Fatal(out)
 	}
 	c.share.sources.prompts = latePrompt(func(_ context.Context, bot, text, request, token string) (ports.PromptOut, error) {

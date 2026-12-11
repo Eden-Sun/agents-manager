@@ -19,6 +19,7 @@ const (
 	SendNotFound
 	SendConflict
 	SendFailed
+	SendNotWired
 )
 
 type SendOutcome struct {
@@ -34,11 +35,12 @@ const (
 	AttachUnavailable AttachCheck = iota
 	AttachAllPresent
 	AttachMissing
+	AttachNotWired
 )
 
 type Env interface {
 	ShareBaseURL(ctx context.Context) *string
-	ShareStatus(ctx context.Context, botID string) string
+	ShareStatus(ctx context.Context, botID string) (string, error)
 	StorageFull(ctx context.Context, botID string) (bool, error)
 	CheckAttachments(ctx context.Context, botID string, names []string) AttachCheck
 	WriteInbox(ctx context.Context, botID, stored string, data []byte) InboxResult
@@ -79,6 +81,8 @@ func (a SiteAttachments) CheckAttachments(ctx context.Context, botID string, nam
 	site, err := admin.Resolve(ctx, a.Sites, botID)
 	switch {
 	case errors.Is(err, admin.ErrNotShareBot):
+	case errors.Is(err, admin.ErrNotWired):
+		return AttachNotWired
 	case err != nil:
 		return AttachUnavailable
 	case site.Remote != nil && len(names) > 0:
@@ -129,6 +133,8 @@ func (a SiteAttachments) WriteInbox(ctx context.Context, botID, stored string, d
 	site, err := admin.Resolve(ctx, a.Sites, botID)
 	switch {
 	case errors.Is(err, admin.ErrNotShareBot):
+	case errors.Is(err, admin.ErrNotWired):
+		return InboxNotWired
 	case err != nil:
 		return InboxUnavailable
 	case site.Remote != nil:

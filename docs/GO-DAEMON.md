@@ -2575,6 +2575,9 @@ redactguard：含檔案內容或檔名的型別（`RFSFrame`、`PrivateFile`、`
 
 ### W5 分享與預覽接線（#2524）
 
-分享 portal、管理與 keep 使用同一個 shadow store、BotLocks 與 event bus。下載、附件、SVG 檢查與 SSH 串流沿用 share/portal、share/svgcheck 和 share/admin.SSHTransport。預覽服務登記步驟 180 reconcile_all 與 preview-watcher；preview 群組的 ticket 路由在缺少外部存取、隧道或設定時回 503、reason 為 not_wired。
+分享 portal、管理與 keep 使用同一個 shadow store、BotLocks 與 event bus。下載、附件、SVG 檢查與 SSH 串流沿用 share/portal、share/svgcheck 和 share/admin.SSHTransport。預覽服務登記步驟 180 reconcile_all 與 preview-watcher；preview-watcher 收尾時等在途的 watcher 結束。preview 群組的 ticket 路由依票真正需要的來源判斷：外部存取、隧道、預覽設定、主機 runtime（主機世代）、本機行程探測任一未接就回 503 `{"error":"unavailable","reason":"not_wired","what":…}`，不核發票（LAN 開關不影響票，與 Rust 相同）。
 
 組裝時可晚綁分享的主機世代與連線、instance、分享設定與頁面、身分與模型、bot 連線、送訊、SVG 提醒、額度通知，以及本機 keep 標記與 prompt 安裝。預覽的外部存取與 LAN 開關、隧道、設定、本機行程探測也由來源領域提供。只有提供 listen 設定才啟動分享監聽；outbox keeper 在背景執行。遠端分享額度計量仍待移植。
+
+- 影子模式（runtime mode 不是 live）在組裝時就封住對外：share-portal-listener 換成不 bind 的版本（即使 listen 設定合法），預覽隧道的 Open 由 shadow 拒絕、Close 不呼叫來源，晚綁的隧道來源完全不會被呼叫。
+- 正式來源未接一律回 503 not_wired（`what` 指出缺哪個來源），不回預設值、502 或一般 503：遠端分享站台缺主機世代（host authority）、主機連線（host links）或 instance 來源時，`admin.Resolve` 回 `admin.ErrNotWired`，portal 檔案列表／下載／上傳／附件檢查回 `what: share host`；instance 來源已接且回「無 instance」才代表確認用預設根目錄。分享設定未接時 `admin.BaseURL` 等回 LcUnavailable not_wired（已接但沒設 base_url 仍是 Rust 的 409 share_not_configured）。bot 連線未接時 info／messages／events 回 `what: bot links`；送訊來源未接回 `what: share prompts`；遠端分享 bot 送訊息時因額度計量未移植回 `what: remote share quota`（Rust 會經 ssh 實量）。

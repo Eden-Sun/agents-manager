@@ -37,11 +37,11 @@ type fakeEnv struct {
 }
 
 func (f *fakeEnv) ShareBaseURL(context.Context) *string { return f.base.Load() }
-func (f *fakeEnv) ShareStatus(context.Context, string) string {
+func (f *fakeEnv) ShareStatus(context.Context, string) (string, error) {
 	if s := f.status.Load(); s != nil {
-		return *s
+		return *s, nil
 	}
-	return "offline"
+	return "offline", nil
 }
 func (f *fakeEnv) StorageFull(context.Context, string) (bool, error) {
 	if f.fullErr.Load() {
@@ -202,3 +202,4 @@ type siteEnv struct{ admin.Store }
 func (siteEnv) HostConn(context.Context, string) (*admin.FencedConn, bool) { return nil, false }
 func (siteEnv) LocalOutbox(string) (string, bool)                          { return "", false }
 func (siteEnv) Instance() (string, bool)                                   { return "", false }
+func (siteEnv) RemoteWired() error                                         { return nil }

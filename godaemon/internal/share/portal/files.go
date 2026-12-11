@@ -34,6 +34,7 @@ const (
 	ListUnavailable ListResult = iota
 	ListOK
 	ListNotFound
+	ListNotWired
 )
 
 type listLock struct {
@@ -124,6 +125,9 @@ func (p *Portal) files(w http.ResponseWriter, r *http.Request) {
 	case ListNotFound:
 		notFound(w)
 		return
+	case ListNotWired:
+		notWired(w, "share host")
+		return
 	case ListUnavailable:
 		slog.Warn("share outbox listing unavailable", "bot", botID)
 		unavailable(w)
@@ -162,6 +166,8 @@ func (a SiteAttachments) ListShareFiles(ctx context.Context, botID string, now u
 	site, err := admin.Resolve(ctx, a.Sites, botID)
 	switch {
 	case errors.Is(err, admin.ErrNotShareBot):
+	case errors.Is(err, admin.ErrNotWired):
+		return nil, ListNotWired
 	case err != nil:
 		return nil, ListUnavailable
 	case site.Remote != nil:
