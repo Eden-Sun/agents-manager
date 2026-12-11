@@ -65,6 +65,8 @@ fn main() {
         ("implicit_parent_at_start_with_root_key", "[agents.projects]\n\"/p\" = 'A'\n", "r = 1\n\n[agents]\nm = \"c\"\n\n[agents.projects]\n\"/p\" = \"A\"\n", vec![]),
         ("implicit_parent_comment_start_with_root_key", "# c\n[agents.projects]\n\"/p\" = 'A'\n", "r = 1\n\n[agents]\nm = \"c\"\n\n[agents.projects]\n\"/p\" = \"A\"\n", vec![]),
         ("implicit_parent_root_key_removed", "a = 1\n\n[agents.projects]\n\"/p\" = 'A'\n", "[agents]\nm = \"c\"\n\n[agents.projects]\n\"/p\" = \"A\"\n", vec![]),
+        ("implicit_parent_root_key_and_prior_table_removed", "a = 1\n\n['agents.extra']\nq = 1\n\n[agents.projects]\nx = 1\n", "[agents]\nm = 1\n\n[agents.projects]\nx = 1\n", vec![]),
+        ("implicit_parents_children_reversed", "[b.y]\nk = 1\n\n[a.x]\nk = 2\n", "[a]\nm = 1\n\n[a.x]\nk = 2\n\n[b]\nn = 1\n\n[b.y]\nk = 1\n", vec![]),
         ("aot_empty_old_add", "title = 1\n", "title = 1\n[[hosts]]\nid = \"n\"\n", vec![]),
         ("aot_child_table_change", "[[identities]]\nname = \"x\"\n[identities.env]\nA = \"1\"\n", "[[identities]]\nname = \"x\"\n[identities.env]\nA = \"2\"\n", vec![]),
         ("aot_child_table_key_added", "[[identities]]\nname = \"x\"\n[identities.env]\nA = \"1\"\n", "[[identities]]\nname = \"x\"\n[identities.env]\nA = \"1\"\nB = \"2\"\n", vec![]),

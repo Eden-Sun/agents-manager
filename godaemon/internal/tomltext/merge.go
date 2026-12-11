@@ -71,7 +71,7 @@ func Merge(old, next string, owned func(path string) bool) (string, error) {
 		}
 	}
 	for _, i := range headers {
-		if rendersBefore(old, edits[:i], edits[i].start) {
+		if rendersBefore(old, edits, i) {
 			edits[i].text = "\n" + edits[i].text
 		}
 	}
@@ -434,10 +434,11 @@ func (d *doc) firstChild(keys []string) *table {
 	return nil
 }
 
-func rendersBefore(src string, edits []edit, pos int) bool {
+func rendersBefore(src string, edits []edit, i int) bool {
+	pos := edits[i].start
 	var before []edit
-	for _, e := range edits {
-		if e.end <= pos {
+	for j, e := range edits {
+		if e.end <= pos && (e.start < pos || j < i) {
 			before = append(before, e)
 		}
 	}

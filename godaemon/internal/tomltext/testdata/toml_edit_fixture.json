@@ -290,6 +290,20 @@
       "unknown": []
     },
     {
+      "expected": "[agents]\nm = 1\n\n[agents.projects]\nx = 1\n",
+      "name": "implicit_parent_root_key_and_prior_table_removed",
+      "next": "[agents]\nm = 1\n\n[agents.projects]\nx = 1\n",
+      "old": "a = 1\n\n['agents.extra']\nq = 1\n\n[agents.projects]\nx = 1\n",
+      "unknown": []
+    },
+    {
+      "expected": "[b]\nn = 1\n[b.y]\nk = 1\n\n[a]\nm = 1\n\n[a.x]\nk = 2\n",
+      "name": "implicit_parents_children_reversed",
+      "next": "[a]\nm = 1\n\n[a.x]\nk = 2\n\n[b]\nn = 1\n\n[b.y]\nk = 1\n",
+      "old": "[b.y]\nk = 1\n\n[a.x]\nk = 2\n",
+      "unknown": []
+    },
+    {
       "expected": "title = 1\n[[hosts]]\nid = \"n\"\n",
       "name": "aot_empty_old_add",
       "next": "title = 1\n[[hosts]]\nid = \"n\"\n",
