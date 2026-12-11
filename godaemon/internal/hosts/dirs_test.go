@@ -94,10 +94,13 @@ func TestParseMakeDirOutcomes(t *testing.T) {
 	if got, err := ParseMakeDir("AM_EXISTS=1\n"); err != nil || !got.Exists {
 		t.Fatalf("exists: %+v %v", got, err)
 	}
-	if _, err := ParseMakeDir("AM_ERR=cannot create directory\n"); err == nil {
-		t.Fatal("error line must fail")
+	if _, err := ParseMakeDir("AM_ERR=forbidden directory\n"); err == nil || !strings.Contains(err.Error(), "forbidden") {
+		t.Fatalf("error line must fail with its reason: %v", err)
 	}
 	if _, err := ParseMakeDir(""); err == nil {
 		t.Fatal("no path must fail")
+	}
+	if _, err := ParseMakeDir("garbage\n"); err == nil {
+		t.Fatal("output without a known line must fail")
 	}
 }
