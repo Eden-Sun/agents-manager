@@ -106,6 +106,7 @@ type relayWatch struct {
 }
 
 func (w relayWatch) Resolve(ctx context.Context, _, toRunID string) (*db.Run, error) {
+	w.log.add("resolve " + toRunID)
 	var r *db.Run
 	err := w.s.Read(func(q db.CoreConn) error {
 		var err error
@@ -114,23 +115,38 @@ func (w relayWatch) Resolve(ctx context.Context, _, toRunID string) (*db.Run, er
 	})
 	return r, err
 }
-func (relayWatch) NoteHandoffDirect(context.Context, string, string) {}
-func (relayWatch) SenderTurnAt(context.Context, string, string) (string, bool, error) {
+func (w relayWatch) NoteHandoffDirect(_ context.Context, from, to string) {
+	w.log.add("handoff " + from + " " + to)
+}
+func (w relayWatch) SenderTurnAt(_ context.Context, bot, _ string) (string, bool, error) {
+	w.log.add("sender_turn " + bot)
 	return "", false, nil
 }
 func (w relayWatch) OnResolvedAnnounce(_ context.Context, from, _, text string, run *db.Run) {
 	w.log.add("watch " + from + " " + run.ID + " " + text)
 }
 
-type relaySessions struct{ marked }
+type relaySessions struct {
+	marked
+	log *portLog
+}
 
-func (relaySessions) SessionForHost(context.Context, string) (string, bool) { return "test", true }
+func (s relaySessions) SessionForHost(_ context.Context, host string) (string, bool) {
+	s.log.add("session " + host)
+	return "test", true
+}
 
 type relayRig struct {
 	e    *coreEnv
 	up   *upstreamSpy
 	log  *portLog
 	deps *relay.Deps
+}
+
+func (l *portLog) since(n int) string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return strings.Join(l.calls[n:], "; ")
 }
 
 func newRelayRig(t *testing.T, mode ports.Mode) *relayRig {
@@ -140,7 +156,7 @@ func newRelayRig(t *testing.T, mode ports.Mode) *relayRig {
 	h := relayHerdr{log: log, panes: map[string]*relay.PaneInfo{"w1-5": {Cwd: ptrTo("/tmp/p1")}}}
 	d := &relay.Deps{Store: e.store, Locks: relay.NewLocks(), Gate: relay.NewGate(), Mode: mode,
 		Hosts: relayHosts{marked{mode}, log, h}, Support: relaySupport{marked{mode}, log}, Roles: allowRoles{},
-		Watch: relayWatch{marked{mode}, log, e.store}, Sessions: relaySessions{marked{mode}},
+		Watch: relayWatch{marked{mode}, log, e.store}, Sessions: relaySessions{marked{mode}, log},
 		Relays: agentrelay.New(portstest.NewFakeClock(0)), Policy: allowPolicy{}}
 	e.rt.Relay = d
 	e.bot("b1", "alfa", "tok-b1")
@@ -230,22 +246,34 @@ func TestRelayRoutesServeTheRustBytesInShadowMode(t *testing.T) {
 		token string
 		code  int
 		body  string
+		ports string
 	}{
-		{"/relay/pane", url.Values{"bot_id": {"b1"}, "pane_id": {"w1-9"}}, "nope", 401, `{"error":"unknown bot or bad token"}`},
-		{"/relay/pane", url.Values{"bot_id": {"b1"}, "pane_id": {"w1-9"}, "purpose": {" build "}}, "tok-b1", 200, `{"pane_id":"w1-9","purpose":" build "}`},
-		{"/relay/announce", url.Values{"bot_id": {"b1"}, "text": {"x"}}, "", 401, `{"error":"unknown bot or bad token"}`},
-		{"/relay/announce", url.Values{"bot_id": {"b1"}, "to_agent": {"AGM"}, "text": {"x"}}, "tok-b1", 403, `{"error":"relay_target_unverified","message":"無法確認目標 bot，請使用 bot ID"}`},
-		{"/relay/announce", url.Values{"bot_id": {"b1"}, "to_agent": {"bot:b2"}, "delivery_id": {"d1"}, "text": {"hi"}}, "tok-b1", 200, `{"to_pane_id":"w1-2"}`},
-		{"/relay/spawn/claim", url.Values{"bot_id": {"b1"}, "pane_id": {" "}}, "tok-b1", 400, `{"error":"herdr did not identify the started pane","reason":"pane_id_missing"}`},
-		{"/relay/spawn/claim", url.Values{"bot_id": {"b1"}, "parent_run_id": {"r1"}, "pane_id": {"w1-7"}}, "tok-b1", 200, `{"claimed":true,"pane_id":"w1-7"}`},
-		{"/relay/spawn/abort", url.Values{"bot_id": {"b1"}, "permit_id": {"none"}}, "tok-b1", 200, `{"released":false}`},
-		{"/relay/spawn/abort", url.Values{"bot_id": {"b1"}, "permit_id": {"none"}}, "tok-b2", 401, `{"error":"unknown bot or bad token","reason":"bad_bot_proof"}`},
-		{"/relay/spawn/finish", url.Values{"bot_id": {"b1"}, "permit_id": {"none"}, "pane_id": {"w1-5"}}, "tok-b1", 409, `{"error":"spawn permit is missing; rotation safety is unknown","reason":"spawn_permit_missing"}`},
+		{"/relay/pane", url.Values{"bot_id": {"b1"}, "pane_id": {"w1-9"}}, "nope", 401, `{"error":"unknown bot or bad token"}`, ""},
+		{"/relay/pane", url.Values{"bot_id": {"b1"}, "pane_id": {"w1-9"}, "purpose": {" build "}}, "tok-b1", 200, `{"pane_id":"w1-9","purpose":" build "}`, "note local w1-9 b1 build; immediate local"},
+		{"/relay/announce", url.Values{"bot_id": {"b1"}, "text": {"x"}}, "", 401, `{"error":"unknown bot or bad token"}`, ""},
+		{"/relay/announce", url.Values{"bot_id": {"b1"}, "to_agent": {"AGM"}, "text": {"x"}}, "tok-b1", 403, `{"error":"relay_target_unverified","message":"無法確認目標 bot，請使用 bot ID"}`, "session local"},
+		{"/relay/announce", url.Values{"bot_id": {"b1"}, "to_agent": {"bot:b2"}, "delivery_id": {"d1"}, "text": {"hi"}}, "tok-b1", 200, `{"to_pane_id":"w1-2"}`, "session local; session local; resolve r2; sender_turn b1; watch b1 r2 hi"},
+		{"/relay/announce", url.Values{"bot_id": {"b1"}, "to_agent": {"bot:b2"}, "delivery_id": {"d1"}, "text": {"hi"}}, "tok-b1", 200, `{"to_pane_id":"w1-2"}`, "session local; session local; resolve r2; sender_turn b1"},
+		{"/relay/spawn/claim", url.Values{"bot_id": {"b1"}, "pane_id": {" "}}, "tok-b1", 400, `{"error":"herdr did not identify the started pane","reason":"pane_id_missing"}`, ""},
+		{"/relay/spawn/claim", url.Values{"bot_id": {"b1"}, "parent_run_id": {"r1"}, "pane_id": {"w1-7"}}, "tok-b1", 200, `{"claimed":true,"pane_id":"w1-7"}`, "claim b1 r1 w1-7; deferred local"},
+		{"/relay/spawn/abort", url.Values{"bot_id": {"b1"}, "permit_id": {"none"}}, "tok-b1", 200, `{"released":false}`, ""},
+		{"/relay/spawn/abort", url.Values{"bot_id": {"b1"}, "permit_id": {"none"}}, "tok-b2", 401, `{"error":"unknown bot or bad token","reason":"bad_bot_proof"}`, ""},
+		{"/relay/spawn/finish", url.Values{"bot_id": {"b1"}, "permit_id": {"none"}, "pane_id": {"w1-5"}}, "tok-b1", 409, `{"error":"spawn permit is missing; rotation safety is unknown","reason":"spawn_permit_missing"}`, ""},
 	}
 	for _, c := range cases {
+		n := g.log.n()
 		code, body := g.post(c.path, c.form, c.token)
 		if code != c.code || body != c.body {
 			t.Errorf("%s %v: got %d %s, want %d %s", c.path, c.form, code, body, c.code, c.body)
+		}
+		if got := g.log.since(n); got != c.ports {
+			t.Errorf("%s %v: port calls %q, want %q", c.path, c.form, got, c.ports)
+		}
+	}
+	for _, ct := range []string{formType + "; charset=UTF-8", formType + "x"} {
+		w := formPost("/relay/pane", ct, "bot_id=b1&pane_id=w1-8", tok("tok-b1"))
+		if w.Code != 200 || w.Body.String() != `{"pane_id":"w1-8","purpose":""}` {
+			t.Errorf("%q starts with the form type, so axum accepts it: %d %s", ct, w.Code, w.Body.String())
 		}
 	}
 	code, body := g.post("/relay/spawn/begin", url.Values{"bot_id": {"b1"}, "purpose": {"agent"}, "pane_id": {"w1-5"}, "child_name": {"alfa-kid"}, "kind": {"claude"}}, "tok-b1")
@@ -282,6 +310,14 @@ func TestRelayRoutesHandAxumRejectionsToRust(t *testing.T) {
 		{"/relay/pane", "", "bot_id=b1&pane_id=p"},
 		{"/relay/pane", "application/json", "bot_id=b1&pane_id=p"},
 		{"/relay/pane", "text/plain; charset=utf-8", "bot_id=b1&pane_id=p"},
+		{"/relay/pane", "APPLICATION/X-WWW-FORM-URLENCODED", "bot_id=b1&pane_id=p"},
+		{"/relay/pane", "Application/x-www-form-urlencoded", "bot_id=b1&pane_id=p"},
+		{"/relay/pane", formType + "; x=\xc3\xa9", "bot_id=b1&pane_id=p"},
+		{"/relay/pane", formType + "; x=\x01", "bot_id=b1&pane_id=p"},
+		{"/relay/pane", "text/plain, " + formType, "bot_id=b1&pane_id=p"},
+		{"/relay/pane", formType, "bot_id=b1&pane_id=p&x=%ff"},
+		{"/relay/pane", formType, "bot_id=b1&pane_id=p&%ff=1"},
+		{"/relay/pane", formType, "bot_id=b1&pane_id=p&\xff=1"},
 		{"/relay/pane", formType, "bot_id=b1"},
 		{"/relay/pane", formType, "bot_id=b1&pane_id=p&pane_id=q"},
 		{"/relay/pane", formType, "bot_id=b1&pane_id=%zz"},
@@ -320,6 +356,20 @@ func TestRelayRoutesStayInRustUnlessEveryPortIsShadowMarked(t *testing.T) {
 		"live-marked support": func(g *relayRig) { g.deps.Support = relaySupport{marked{ports.ModeLive}, g.log} },
 		"live-marked watch":   func(g *relayRig) { g.deps.Watch = relayWatch{marked{ports.ModeLive}, g.log, g.e.store} },
 		"no gate":             func(g *relayRig) { g.deps.Gate = nil },
+		"no policy":           func(g *relayRig) { g.deps.Policy = nil },
+		"no roles":            func(g *relayRig) { g.deps.Roles = nil },
+		"no watch":            func(g *relayRig) { g.deps.Watch = nil },
+		"no locks":            func(g *relayRig) { g.deps.Locks = nil },
+		"no sessions":         func(g *relayRig) { g.deps.Sessions = nil },
+		"no relays":           func(g *relayRig) { g.deps.Relays = nil },
+		"unmarked sessions":   func(g *relayRig) { g.deps.Sessions = unmarkedSessions{g.deps.Sessions} },
+		"live mode": func(g *relayRig) {
+			g.deps.Mode = ports.ModeLive
+			g.deps.Hosts = relayHosts{marked{ports.ModeLive}, g.log, g.deps.Hosts.(relayHosts).h}
+			g.deps.Support = relaySupport{marked{ports.ModeLive}, g.log}
+			g.deps.Watch = relayWatch{marked{ports.ModeLive}, g.log, g.e.store}
+			g.deps.Sessions = relaySessions{marked{ports.ModeLive}, g.log}
+		},
 	} {
 		g := newRelayRig(t, ports.ModeReplay)
 		setup(g)
@@ -344,3 +394,23 @@ func TestRelayRoutesStayInRustUnlessEveryPortIsShadowMarked(t *testing.T) {
 }
 
 type unmarkedHosts struct{ relay.SpawnHosts }
+
+type unmarkedSessions struct{ relay.HostSessions }
+
+func TestARestrictedShareBotIsRefusedBeforeAnyPort(t *testing.T) {
+	g := newRelayRig(t, ports.ModeReplay)
+	g.e.exec("INSERT INTO shared_bots(bot_id,profile,workspace,created_at) VALUES('b1','restricted','/tmp/cage',?)", db.Now())
+	for path, form := range map[string]url.Values{
+		"/relay/pane":        {"bot_id": {"b1"}, "pane_id": {"w1-9"}},
+		"/relay/announce":    {"bot_id": {"b1"}, "to_agent": {"bot:b2"}, "delivery_id": {"d"}, "text": {"hi"}},
+		"/relay/spawn/claim": {"bot_id": {"b1"}, "pane_id": {"w1-7"}},
+	} {
+		code, body := g.post(path, form, "tok-b1")
+		if code != 403 || !strings.Contains(body, `"reason":"restricted_bot"`) {
+			t.Errorf("%s: %d %s", path, code, body)
+		}
+	}
+	if g.log.n() != 0 {
+		t.Fatalf("a restricted bot reached a port: %v", g.log.calls)
+	}
+}

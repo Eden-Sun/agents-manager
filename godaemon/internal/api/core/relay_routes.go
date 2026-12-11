@@ -3,9 +3,10 @@ package core
 import (
 	"bytes"
 	"io"
-	"mime"
 	"net/http"
 	"net/url"
+	"slices"
+	"strings"
 	"unicode/utf8"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
@@ -50,16 +51,21 @@ func decodeForm(r *http.Request, fields ...formField) bool {
 	if err != nil || len(raw) > maxBody {
 		return false
 	}
-	if mt, _, err := mime.ParseMediaType(r.Header.Get("Content-Type")); err != nil || mt != "application/x-www-form-urlencoded" {
+	if !axumFormContentType(r.Header) {
 		return false
 	}
 	vals, err := url.ParseQuery(string(raw))
 	if err != nil {
 		return false
 	}
+	for k, vs := range vals {
+		if !utf8.ValidString(k) || slices.ContainsFunc(vs, func(v string) bool { return !utf8.ValidString(v) }) {
+			return false
+		}
+	}
 	for _, f := range fields {
 		vs := vals[f.name]
-		if len(vs) > 1 || len(vs) == 0 && f.req != nil || len(vs) == 1 && !utf8.ValidString(vs[0]) {
+		if len(vs) > 1 || len(vs) == 0 && f.req != nil {
 			return false
 		}
 		switch {
@@ -72,6 +78,19 @@ func decodeForm(r *http.Request, fields ...formField) bool {
 		}
 	}
 	return true
+}
+
+func axumFormContentType(h http.Header) bool {
+	vs := h.Values("Content-Type")
+	if len(vs) == 0 {
+		return false
+	}
+	for i := 0; i < len(vs[0]); i++ {
+		if c := vs[0][i]; c != '\t' && (c < 0x20 || c > 0x7e) {
+			return false
+		}
+	}
+	return strings.HasPrefix(vs[0], "application/x-www-form-urlencoded")
 }
 
 func writeResult(w http.ResponseWriter, res relay.SpawnResult) {

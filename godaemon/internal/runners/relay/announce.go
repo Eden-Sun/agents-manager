@@ -43,12 +43,12 @@ type RelayAnnounce struct {
 type RelayPane struct{ BotID, PaneID, Purpose string }
 
 func (d *Deps) RouteProblem() string {
-	if d == nil || d.Store == nil || d.Locks == nil || d.Gate == nil || d.Hosts == nil || d.Support == nil ||
-		d.Watch == nil || d.Sessions == nil || d.Relays == nil {
+	if d == nil || d.Store == nil || d.Locks == nil || d.Gate == nil || d.Policy == nil || d.Roles == nil ||
+		d.Hosts == nil || d.Support == nil || d.Watch == nil || d.Sessions == nil || d.Relays == nil {
 		return "relay 路由的依賴沒接齊"
 	}
-	if d.Mode == "" {
-		return "relay 路由沒標 Mode"
+	if d.Mode != ports.ModeReplay {
+		return "relay 路由在 go-p3 只接影子（replay）模式，Mode 是 " + string(d.Mode)
 	}
 	for _, f := range []struct {
 		name string
@@ -57,12 +57,8 @@ func (d *Deps) RouteProblem() string {
 		if f.v == nil {
 			continue
 		}
-		m, ok := f.v.(ports.ModeMarker)
-		switch {
-		case ok && m.PortMode() != d.Mode:
-			return f.name + " 的 PortMode 是 " + string(m.PortMode()) + "，relay 路由是 " + string(d.Mode)
-		case !ok && d.Mode != ports.ModeLive:
-			return f.name + " 沒有標 PortMode，非 live 模式不接（會碰真 pane、真 herdr 或正式家目錄）"
+		if m, ok := f.v.(ports.ModeMarker); !ok || m.PortMode() != ports.ModeReplay {
+			return f.name + " 沒有標 replay 的 PortMode（會碰真 pane、真 herdr 或正式家目錄）"
 		}
 	}
 	return ""

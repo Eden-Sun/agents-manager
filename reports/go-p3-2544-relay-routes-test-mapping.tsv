@@ -14,7 +14,12 @@ daemon/src/api/relay_pane_host_tests.rs	an_unreadable_bot_host_is_a_retryable_er
 （Go 新增）		TestAnnounceAuthAndEarlyExitsMatchRust	401／mismatch／無 delivery_id／空白 text／重複 delivery_id
 （Go 新增）		TestAnnounceCarriesTheShimAckAndReplyToIntoTheRoleQueue	ack 解析與 via=herdr_shim
 （Go 新增）		TestRelayPaneAuthAndUnrecordedPurpose	note_purpose 失敗回 recorded:false、不排 reconcile
-（Go 新增）		TestRelayRoutesRefuseUnmarkedOrMismatchedPortsOutsideLive	影子守門 RouteProblem
+（Go 新增）		TestRelayRoutesOnlyAcceptAFullyWiredReplaySet	影子守門 RouteProblem：每個依賴缺件、非 replay 模式、未標或標錯 PortMode
+（Go 新增）		TestRevokingAnExpiredPendingCredentialNeverTouchesAnotherState	sqlRevokePending 只改 pending 那一列
+（Go 新增）		TestARestrictedShareBotCannotReportPanesOrAnnounce	refuses_bot_principal（pane／announce）
+（Go 新增）		TestARestrictedShareBotIsRefusedBeforeAnyPort	HTTP 層：受限分享 bot 403 且零 port 呼叫
+（Go 新增）		TestAWatchThatResolvesAnotherBotsRunIsARecipientMismatch	relay_run 與收件 bot 不符
+（Go 新增）		TestRelayTargetFollowsTheSendersOwnHerdrSession	寄件者自己的 herdr_session 優先、空字串照用
 （Go 新增）		TestRelayTargetSQLIsVerbatim	relay_target_run SQL 逐字
 （Go 新增）		TestRelayRoutesServeTheRustBytesInShadowMode	六條路由 HTTP 位元組；影子 DB 有寫、正式 DB 無寫
 （Go 新增）		TestRelayRoutesHandAxumRejectionsToRust	axum Form 拒收或解析不同的請求與 child 憑證轉 Rust、不碰任何 port
