@@ -276,6 +276,16 @@ func Load(dataDir string) (Config, error) {
 	if err != nil {
 		return Config{}, fmt.Errorf("parse %s: %w", path, err)
 	}
+	WarnHostBaselineOnce(cfg)
+	return cfg, nil
+}
+
+func parseFile(raw []byte) (Config, error) {
+	cfg, err := Parse(raw)
+	if err != nil {
+		return Config{}, err
+	}
+	WarnHostBaselineOnce(cfg)
 	return cfg, nil
 }
 
@@ -287,12 +297,17 @@ func Parse(raw []byte) (Config, error) {
 	return cfg, nil
 }
 
-func decode(raw []byte) (Config, error) {
-	if err := checkUnsigned(raw); err != nil {
+func decode(original []byte) (Config, error) {
+	text, tree, _, err := exactCase(original)
+	if err != nil {
 		return Config{}, err
 	}
+	if err := checkUnsigned(tree); err != nil {
+		return Config{}, err
+	}
+	raw := []byte(text)
 	cfg := DefaultConfig()
-	if _, err := toml.Decode(string(raw), &cfg); err != nil {
+	if _, err := toml.Decode(text, &cfg); err != nil {
 		return Config{}, err
 	}
 	var required struct {
@@ -309,9 +324,6 @@ func decode(raw []byte) (Config, error) {
 		return Config{}, err
 	}
 	if err := projectDefaults(raw, &cfg); err != nil {
-		return Config{}, err
-	}
-	if err := rejectNegativeAPIBot(raw); err != nil {
 		return Config{}, err
 	}
 	cfg.Supervisor.clamp()
