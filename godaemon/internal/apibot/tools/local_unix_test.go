@@ -5,6 +5,7 @@ package tools
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -291,5 +292,32 @@ func TestLocalBashRejectsUnavailableIsolationAndNeverRunsHostShell(t *testing.T)
 	}
 	if statErr == nil {
 		t.Fatalf("a refused command must not run on the host: %v", err)
+	}
+}
+
+func TestLocalEditorStopsReadingADirectoryOnceItPassesTheOutputLimit(t *testing.T) {
+	dir := t.TempDir()
+	const files = 6 * listBatch
+	for i := range files {
+		name := fmt.Sprintf("%04d-%s", i, strings.Repeat("n", 95))
+		if err := os.WriteFile(filepath.Join(dir, name), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	batches, read := 0, 0
+	prev := readDirBatch
+	readDirBatch = func(f *os.File, n int) ([]string, error) {
+		names, err := prev(f, n)
+		batches++
+		read += len(names)
+		return names, err
+	}
+	t.Cleanup(func() { readDirBatch = prev })
+	l := newLocalFor(t, dir, &fakeSandbox{})
+	if _, err := edit(t, l, map[string]any{"command": "view", "path": "."}); err == nil || err.Error() != "directory output limit exceeded" {
+		t.Fatalf("an oversize directory = %v", err)
+	}
+	if batches != 1 || read >= files {
+		t.Fatalf("read %d entries in %d batches; the listing must stop at the first batch past %d bytes", read, batches, maxOutput)
 	}
 }

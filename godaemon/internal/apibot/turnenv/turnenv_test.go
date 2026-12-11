@@ -3,8 +3,11 @@ package turnenv
 import (
 	"context"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
+	goruntime "runtime"
+	"runtime/debug"
 	"testing"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/apibot/core"
@@ -202,4 +205,42 @@ func TestEveryExportedTypeKeepsTheSentinelOutOfEverySurface(t *testing.T) {
 		redactguard.Of[Env]("Env"),
 		redactguard.Of[RemoteHost]("RemoteHost"),
 	})
+}
+
+func TestLocalToolsReleaseTheirWorkspaceDescriptorOnClose(t *testing.T) {
+	if goruntime.GOOS != "linux" {
+		t.Skip("counts descriptors through /proc/self/fd")
+	}
+	defer debug.SetGCPercent(debug.SetGCPercent(-1))
+	r := newRig(t)
+	ctx := context.Background()
+	limits, _ := r.env.Limits(ctx, false)
+	project := db.Project{ID: "p", Host: "local", Path: t.TempDir()}
+	count := func() int {
+		entries, err := os.ReadDir("/proc/self/fd")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(entries)
+	}
+	before := count()
+	for range 128 {
+		set, err := r.env.Tools(ctx, db.Bot{}, project, *limits)
+		if err != nil {
+			t.Fatal(err)
+		}
+		closer, ok := set.(io.Closer)
+		if !ok {
+			t.Fatal("local tools must expose Close")
+		}
+		if err := closer.Close(); err != nil {
+			t.Fatal(err)
+		}
+		if err := closer.Close(); err != nil {
+			t.Fatalf("a second Close must be a no-op: %v", err)
+		}
+	}
+	if after := count(); after > before {
+		t.Fatalf("descriptors grew from %d to %d over 128 closed tool sets", before, after)
+	}
 }

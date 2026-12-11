@@ -28,7 +28,7 @@ var apibotGaps = map[string]string{
 	"peers.Stop":     "W1A #2518：stop.Service 進 core 後指派；未接前 StopBotLocked／BeginStop 一律回 upstream",
 	"peers.AgentMD":  "W1A #2518：lifecycle setup 的 LoadAgentMD；未接前組系統提示回 upstream、回合不送出",
 	"peers.Messages": "W1D #2529：messages.Service；未接前 message_added 不送",
-	"peers.Auth":     "W6 #2525：hostauth.Manager；未接前遠端專案一律視為未登記",
+	"peers.Auth":     "W6 #2525：hostauth.Manager（Resolve／IsCurrent）＋hosts/mgr 的實際連線狀態（ConnectedAt：該世代的 run 已連線）；未接前遠端專案一律視為未登記",
 	"config":         "W6 #2525：config shadow store 進 core 後改讀 store；現在每次讀 shadow 目錄的 config.toml",
 	"sandbox":        "shadow 的 HostExec 是 denyPort，沒有 SandboxExecPort：本機工具與沙箱偵測一律拒絕",
 	"web defaults":   "#2534／#2510：config 的 projects[].bots 沒有 web_search／web_fetch，預設一律 false",
@@ -38,8 +38,8 @@ var apibotGaps = map[string]string{
 
 type apibotAuthority interface {
 	Resolve(host ports.HostID) (hostexec.HostEntry, bool)
-	CurrentFence(ctx context.Context, host ports.HostID) (*ports.HostFence, error)
 	IsCurrent(ctx context.Context, fence ports.HostFence) (bool, error)
+	ConnectedAt(fence ports.HostFence) bool
 }
 
 type apibotPeers struct {
@@ -257,7 +257,7 @@ func (s apibotSources) attachment(ctx context.Context, id string) (string, []byt
 	return apimisc.ReadAttachment(ctx, s.c.conn, s.c.rt.RuntimeMeta.DataDir(), id)
 }
 
-func (s apibotSources) remote(ctx context.Context, host string) (turnenv.RemoteHost, bool) {
+func (s apibotSources) remote(_ context.Context, host string) (turnenv.RemoteHost, bool) {
 	if s.peers.Auth == nil {
 		return turnenv.RemoteHost{}, false
 	}
@@ -269,14 +269,10 @@ func (s apibotSources) remote(ctx context.Context, host string) (turnenv.RemoteH
 	if !ok {
 		return turnenv.RemoteHost{}, false
 	}
-	fence, err := auth.CurrentFence(ctx, host)
-	if err != nil || fence == nil {
-		return turnenv.RemoteHost{}, false
-	}
-	pinned := *fence
+	pinned := ports.HostFence{HostID: host, Generation: entry.Generation}
 	return turnenv.RemoteHost{Fence: pinned, RemotePath: entry.Cfg.RemotePath, Connected: func() bool {
 		current, err := auth.IsCurrent(s.c.lifetime(), pinned)
-		return err == nil && current
+		return err == nil && current && auth.ConnectedAt(pinned)
 	}}, true
 }
 

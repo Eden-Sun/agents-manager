@@ -232,8 +232,15 @@ func (t *turnPorts) Plan(ctx context.Context, key FullKey, _ bool) (TurnPlan, er
 	}
 	tools, err := d.Env.Tools(ctx, f.bot, f.project, *limits)
 	if err != nil || tools == nil {
+		CloseTools(tools)
 		return TurnPlan{}, stop.APIUpstream
 	}
+	handed := false
+	defer func() {
+		if !handed {
+			CloseTools(tools)
+		}
+	}()
 	if f.bot.Effort == nil {
 		return TurnPlan{}, stop.APIUpstream
 	}
@@ -328,6 +335,7 @@ func (t *turnPorts) Plan(ctx context.Context, key FullKey, _ bool) (TurnPlan, er
 		plan.Attachments = append(plan.Attachments, Attachment{MIME: mime, Bytes: data})
 	}
 	t.botCwd, t.path, t.planned = f.bot.Cwd, f.project.Path, true
+	handed = true
 	return plan, nil
 }
 
