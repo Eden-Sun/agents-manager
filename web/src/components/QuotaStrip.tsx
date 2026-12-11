@@ -457,13 +457,6 @@ function geminiPool(kind: BotKind, q: KindQuota | null): ClaudeGptPool | null {
   return claudeGptPool(q?.five_hour, q?.seven_day)
 }
 
-function earlierWindow(...ws: (QuotaWindow | null | undefined)[]): QuotaWindow | null {
-  return ws.reduce<QuotaWindow | null>((best, w) => {
-    if (!w?.resets_at) return best
-    return best?.resets_at && Date.parse(best.resets_at) <= Date.parse(w.resets_at) ? best : w
-  }, null)
-}
-
 function moreUrgent(w: WindowBar, best: WindowBar): boolean {
   const rank = (x: WindowBar) => (x.critical ? 2 : x.low ? 1 : 0)
   if (rank(w) !== rank(best)) return rank(w) > rank(best)
@@ -935,7 +928,6 @@ function PopPool({
   pool,
   now,
   hit,
-  reset,
   title,
 }: {
   icon: string
@@ -943,37 +935,66 @@ function PopPool({
   pool: ClaudeGptPool
   now: number
   hit: boolean
-  reset: QuotaWindow | null
   title: string
 }) {
   const t = useT()
-  const left = msUntil(reset?.resets_at, now)
-  const chip = (tag: PoolTag, p: PoolWindow | null) => (
-    <span className={`quota-pool-chip ${p ? levelOf(p) : 'nodata'}`}>{`${tag} ${p ? `${fmtPct(p.pct, hit)}%` : '—'}`}</span>
-  )
-  return (
-    <div className="quota-pop-line quota-pool-line" title={title}>
-      <span className="quota-win">
-        <span className="quota-ico" aria-hidden="true">
-          {icon}
+  if (pool.notStarted) {
+    return (
+      <div className="quota-pop-line quota-pool-line" title={title}>
+        <span className="quota-win">
+          <span className="quota-ico" aria-hidden="true">
+            {icon}
+          </span>
+          {label}
         </span>
-        {label}
-      </span>
-      <PoolRail pool={pool} now={now} />
-      {pool.notStarted ? (
+        <PoolRail pool={pool} now={now} />
         <span className="quota-pool-full">{fmtPct(pool.pct, hit)}%</span>
-      ) : (
-        <span className="quota-pool-chips">
-          {chip('5h', pool.five)}
-          {chip('7d', pool.week)}
+        <span className="quota-reset">
+          <span className="quota-ico" aria-hidden="true">
+            ↻
+          </span>
+          {t('尚未開始')}
         </span>
-      )}
-      <span className="quota-reset" title={reset?.resets_at ? t('重置時刻 {time}', { time: fmtTime(reset.resets_at) }) : undefined}>
-        <span className="quota-ico" aria-hidden="true">
-          ↻
-        </span>
-        {pool.notStarted ? t('尚未開始') : left === null ? '—' : fmtLeftLong(left)}
-      </span>
+      </div>
+    )
+  }
+  const rows: { tag: PoolTag; p: PoolWindow }[] = []
+  if (pool.five) rows.push({ tag: '5h', p: pool.five })
+  if (pool.week) rows.push({ tag: '7d', p: pool.week })
+  return (
+    <div className="quota-pool-group" title={title}>
+      {rows.map(({ tag, p }, i) => {
+        const w = p.window
+        const left = msUntil(w.resets_at, now)
+        const notStarted = w.used_pct === 0 && !w.resets_at
+        return (
+          <div key={tag} className="quota-pop-line quota-pool-win">
+            <span className="quota-win">
+              <span className="quota-ico" aria-hidden="true">
+                {i === 0 ? icon : ''}
+              </span>
+              <span className={i === 0 ? 'quota-pool-lead' : 'quota-pool-lead ghost'} aria-hidden={i > 0 || undefined}>
+                {label}
+              </span>
+              <span className="quota-pool-tag">{tag}</span>
+            </span>
+            <Bar
+              pct={p.pct}
+              low={p.low}
+              critical={p.critical}
+              mark={resetMark(w.resets_at, WINDOW_MS[tag], now)}
+              markTitle={left === null ? undefined : t('{name} 還有 {back} 重置', { name: tag, back: fmtLeft(left) })}
+              hit={hit}
+            />
+            <span className="quota-reset" title={w.resets_at ? t('重置時刻 {time}', { time: fmtTime(w.resets_at) }) : undefined}>
+              <span className="quota-ico" aria-hidden="true">
+                ↻
+              </span>
+              {notStarted ? t('尚未開始') : left === null ? '—' : fmtLeftLong(left)}
+            </span>
+          </div>
+        )
+      })}
     </div>
   )
 }
@@ -1104,7 +1125,6 @@ function PopRow({ entry, host }: { entry: QuotaEntry; host: string }) {
                 pool={pairPool}
                 now={now}
                 hit={Boolean(q?.limit_hit)}
-                reset={earlierWindow(q?.five_hour, q?.seven_day)}
                 title={pairTitle(q?.five_hour, q?.seven_day, Boolean(q?.limit_hit), t)}
               />
             ) : (
@@ -1126,7 +1146,6 @@ function PopRow({ entry, host }: { entry: QuotaEntry; host: string }) {
                 pool={pool}
                 now={now}
                 hit={Boolean(q?.limit_hit)}
-                reset={pool.window}
                 title={[
                   t('C＝Claude 與 GPT 模型的獨立額度池，不扣 Gemini 額度'),
                   poolLine(t('Claude·GPT 5 小時'), q?.claude_gpt_five_hour, Boolean(q?.limit_hit), t),

@@ -575,37 +575,24 @@
   min-width: 40px;
 }
 
-.quota-pool-chips {
-  display: inline-flex;
-  flex: none;
-  gap: 4px;
+.quota-pool-group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
 }
 
-.quota-pool-chip {
-  flex: none;
-  padding: 0 5px;
-  border-radius: 3px;
-  background: var(--bg-sunken);
-  font-size: 10.5px;
-  font-weight: 700;
-  line-height: 15px;
-  white-space: nowrap;
-  font-family: var(--font-mono);
-  font-variant-numeric: tabular-nums;
-  color: var(--text-dim);
+.quota-pool-lead {
+  display: inline-block;
+  width: 1em;
+  margin-right: 4px;
+  font-weight: 600;
 }
 
-.quota-pool-chip.warn {
-  color: var(--warn);
-  background: color-mix(in srgb, var(--warn) 16%, transparent);
+.quota-pool-lead.ghost {
+  visibility: hidden;
 }
 
-.quota-pool-chip.crit {
-  color: var(--danger);
-  background: color-mix(in srgb, var(--danger) 16%, transparent);
-}
-
-.quota-pool-chip.nodata {
+.quota-pool-tag {
   color: var(--text-faint);
 }
 
