@@ -12,6 +12,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hostexec"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/poller"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/resumecontext"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/setup"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/transcript"
@@ -43,10 +44,6 @@ type HostHomes interface {
 	Home(ctx context.Context, fence ports.HostFence) (string, error)
 }
 
-type TurnEchoes interface {
-	TurnEchoTexts(ctx context.Context, turn ports.TurnID) ([]string, error)
-}
-
 type ChildRuntime interface {
 	Follow(ctx context.Context, bot ports.BotID, model, effort *string) error
 }
@@ -66,7 +63,6 @@ type TranscriptDeps struct {
 	Loss       ContextLoss
 	Queue      QueueFlusher
 	Nudges     ResumeNudges
-	Echoes     TurnEchoes
 	Child      ChildRuntime
 	CacheClock *cacheclock.Clock
 	Agy        AgyWindow
@@ -326,7 +322,7 @@ func (h transcriptHost) PanePIDs(ctx context.Context, run transcript.RunRow) ([]
 }
 
 func (h transcriptHost) EchoTexts(ctx context.Context, turnID string) ([]string, error) {
-	return h.d.Echoes.TurnEchoTexts(ctx, turnID)
+	return poller.TurnEchoTexts(ctx, h.d.Clients.Store, turnID)
 }
 
 func (h transcriptHost) RecordRuntime(ctx context.Context, bot transcript.BotRow, row transcript.RunRow, text string) {
