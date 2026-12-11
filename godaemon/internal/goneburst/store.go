@@ -56,18 +56,19 @@ func (s Store) Who(ctx context.Context, runID string) (Who, bool) {
 func (s Store) Spans(ctx context.Context, since string) ([]Span, bool) {
 	var spans []Span
 	err := s.DB.Read(func(q db.CoreConn) error {
-		rows, err := q.QueryContext(ctx, "SELECT opened_at, until, opened_by, reason FROM herdr_maintenance WHERE id = 1")
+		rows, err := q.QueryContext(ctx, "SELECT opened_at, until, opened_by, reason, typeof(opened_at), typeof(until), typeof(opened_by), typeof(reason) FROM herdr_maintenance WHERE id = 1")
 		if err != nil {
 			return err
 		}
 		for rows.Next() {
 			var opened, until string
 			var by, reason sql.NullString
-			if err := rows.Scan(&opened, &until, &by, &reason); err != nil {
+			var tOpened, tUntil, tBy, tReason string
+			if err := rows.Scan(&opened, &until, &by, &reason, &tOpened, &tUntil, &tBy, &tReason); err != nil {
 				rows.Close()
 				return err
 			}
-			if err := textCols(opened, until, by.String, reason.String); err != nil {
+			if err := errors.Join(textTypes(tOpened, tUntil, tBy, tReason), textCols(opened, until, by.String, reason.String)); err != nil {
 				rows.Close()
 				return err
 			}
@@ -76,18 +77,18 @@ func (s Store) Spans(ctx context.Context, since string) ([]Span, bool) {
 		if err := errors.Join(rows.Err(), rows.Close()); err != nil {
 			return err
 		}
-		rows, err = q.QueryContext(ctx, "SELECT body, created_at FROM supervisor_notes WHERE kind IN (?, ?, ?) AND created_at >= ? ORDER BY created_at LIMIT ?",
+		rows, err = q.QueryContext(ctx, "SELECT body, created_at, typeof(body), typeof(created_at) FROM supervisor_notes WHERE kind IN (?, ?, ?) AND created_at >= ? ORDER BY created_at LIMIT ?",
 			CloseNotes[0], CloseNotes[1], CloseNotes[2], since, MaxCloseNotes)
 		if err != nil {
 			return err
 		}
 		defer rows.Close()
 		for rows.Next() {
-			var body, closedAt string
-			if err := rows.Scan(&body, &closedAt); err != nil {
+			var body, closedAt, tBody, tClosed string
+			if err := rows.Scan(&body, &closedAt, &tBody, &tClosed); err != nil {
 				return err
 			}
-			if err := textCols(body, closedAt); err != nil {
+			if err := errors.Join(textTypes(tBody, tClosed), textCols(body, closedAt)); err != nil {
 				return err
 			}
 			v, _ := serdejson.DecodeAny(body)
@@ -135,6 +136,17 @@ func textCols(cols ...string) error {
 	for _, c := range cols {
 		if !utf8.ValidString(c) {
 			return errNotUTF8
+		}
+	}
+	return nil
+}
+
+var errNotText = errors.New("column is not stored as TEXT")
+
+func textTypes(types ...string) error {
+	for _, t := range types {
+		if t != "text" && t != "null" {
+			return errNotText
 		}
 	}
 	return nil
