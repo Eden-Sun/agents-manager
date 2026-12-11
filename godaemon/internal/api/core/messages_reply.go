@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"strings"
 	"time"
 	_ "time/tzdata"
@@ -13,6 +14,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/messages"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/rstime"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
 )
 
@@ -68,7 +70,11 @@ func whenLabel(at, now time.Time, loc *time.Location) string {
 	if ly == ny && lm == nm && ld == nd {
 		return local.Format("15:04")
 	}
-	return local.Format("2006-01-02 15:04")
+	year := fmt.Sprintf("%04d", ly)
+	if ly < 0 || ly > 9999 {
+		year = fmt.Sprintf("%+05d", ly)
+	}
+	return year + local.Format("-01-02 15:04")
 }
 
 func decodeReplyQuote(raw json.RawMessage) (*[2]string, bool) {
@@ -132,9 +138,13 @@ func resolveReply(ctx context.Context, rt *Runtime, bot string, in *[2]string, t
 	if !ok || strings.TrimFunc(content, unicode.IsSpace) == "" {
 		return nil, refuseReply("reply_target_not_quotable")
 	}
-	at, err := time.Parse(time.RFC3339Nano, created)
-	if err != nil {
+	parsed, ok := rstime.ParseRelaxed(created)
+	if !ok {
 		return nil, refuseReply("reply_target_not_quotable")
+	}
+	at := parsed.Instant
+	if parsed.Leap {
+		at = at.Add(-time.Second)
 	}
 	out, err := serdejson.MarshalString(messages.ReplyQuote{MessageID: in[0], Who: who, When: whenLabel(at, now, rt.location(ctx)), Quote: quote})
 	if err != nil {

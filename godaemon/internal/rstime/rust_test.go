@@ -28,7 +28,7 @@ func TestMatchesTheRustFixture(t *testing.T) {
 		seen[c.Group]++
 		null := string(c.Want) == "null"
 		switch c.Group {
-		case "rfc3339", "add":
+		case "rfc3339", "add", "relaxed":
 			var want struct {
 				MS    int64  `json:"ms"`
 				ISO   string `json:"iso"`
@@ -39,7 +39,11 @@ func TestMatchesTheRustFixture(t *testing.T) {
 				t.Fatal(err)
 			}
 			in, delta, _ := strings.Cut(c.In, "|")
-			got, ok := ParseRFC3339(in)
+			parse := ParseRFC3339
+			if c.Group == "relaxed" {
+				parse = ParseRelaxed
+			}
+			got, ok := parse(in)
 			if ok && c.Group == "add" {
 				nanos, err := strconv.ParseInt(delta, 10, 64)
 				if err != nil {
@@ -64,7 +68,7 @@ func TestMatchesTheRustFixture(t *testing.T) {
 			t.Fatal(c.Group)
 		}
 	}
-	if seen["rfc3339"] < 45 || seen["add"] < 50 || seen["version"] < 20 {
+	if seen["rfc3339"] < 45 || seen["add"] < 50 || seen["version"] < 20 || seen["relaxed"] < 55 {
 		t.Fatal(seen)
 	}
 }

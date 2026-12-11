@@ -227,8 +227,8 @@ Go 入口（`server.New`）對 Rust 的 URI 解析器不收的 request target �
 
 ## P3 時間／版本解析與 codex 讀數（`internal/rstime`、`internal/promptcache`，P3-1b）
 
-- Rust 會解析的時間字串一律用 `rstime.ParseRFC3339`（對齊 chrono `parse_from_rfc3339`：接受小寫 `t`／`z`、空格分隔、`:60` 閏秒、`U+2212`；拒絕單位數欄位、逗號小數、24 小時以上的偏移）。版本字串一律用 `rstime.ParseVersion`（對齊 `changelog::parse_version`，各段可帶 `+`）。
-- 對照 fixture `godaemon/internal/{rstime,promptcache}/testdata/rust.json` 由 Go 測試與 `crates/am-base/src/go_fixtures.rs` 各自斷言；加案例時只寫 `group`／`in`，Rust 測試的失敗訊息會印出重產的整份檔案。
+- Rust 會解析的時間字串一律用 `rstime.ParseRFC3339`（對齊 chrono `parse_from_rfc3339`：接受小寫 `t`／`z`、空格分隔、`:60` 閏秒、`U+2212`；拒絕單位數欄位、逗號小數、24 小時以上的偏移）。Rust 用 `str::parse::<DateTime<Utc>>()`（chrono 的 `parse_rfc3339_relaxed`）解析的地方改用 `rstime.ParseRelaxed`：另外接受欄位間空白、單位數欄位、`+0000`／`+08 00` 偏移、`UTC`（不分大小寫）、帶正負號的多位數年份。版本字串一律用 `rstime.ParseVersion`（對齊 `changelog::parse_version`，各段可帶 `+`）。
+- 對照 fixture `godaemon/internal/{rstime,promptcache}/testdata/rust.json`（rstime 的 `relaxed` 群組對照 chrono 的 relaxed 解析） 由 Go 測試與 `crates/am-base/src/go_fixtures.rs` 各自斷言；加案例時只寫 `group`／`in`，Rust 測試的失敗訊息會印出重產的整份檔案。
 - 遮罩後的 `status_json` 用 `serdejson.Marshal` 輸出，fixture 逐位元組比對。
 
 組裝端契約：

@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"os"
 	"strings"
@@ -106,5 +107,29 @@ func TestReplyQuoteSQLIsRustsWordForWord(t *testing.T) {
 	}
 	if !strings.Contains(string(src), replyTargetSQL) {
 		t.Fatal("reply_quote_route.rs no longer has the target query")
+	}
+}
+
+func TestAQuotedMessageTimeIsReadTheWayChronoReadsIt(t *testing.T) {
+	e := newEnv(t)
+	e.f.tz = "Asia/Taipei"
+	for i, c := range []struct{ created, when string }{
+		{"2026-12-04 01:54:00+00:00", "2026-12-04 09:54"},
+		{"2026-12-04 01:54:00.123+0000", "2026-12-04 09:54"},
+		{"2026-12-04 01:54:00 UTC", "2026-12-04 09:54"},
+		{"2026-12-04 09:54:00 −08:00", "2026-12-05 01:54"},
+		{"2016-12-31 15:59:60.5Z", "2016-12-31 23:59"},
+		{"+12026-12-04 01:54:00Z", "+12026-12-04 09:54"},
+	} {
+		id := fmt.Sprintf("m%d", i)
+		e.message(t, id, "c", "assistant", "x", c.created, "")
+		w := e.do(http.MethodPost, "/api/bots/b/prompt", `{"text":"好","reply_quote":{"message_id":"`+id+`","quote":"x"}}`, asUser)
+		if w.Code != http.StatusOK || len(e.f.relays) != i+1 {
+			t.Fatalf("%s: %d %s", c.created, w.Code, w.Body)
+		}
+		want := `{"message_id":"` + id + `","who":"assistant","when":"` + c.when + `","quote":"x"}`
+		if got := e.f.relays[i].ReplyJSON; got == nil || *got != want {
+			t.Fatalf("%s: reply = %v", c.created, *got)
+		}
 	}
 }

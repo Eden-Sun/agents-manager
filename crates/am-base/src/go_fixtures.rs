@@ -34,6 +34,7 @@ fn rstime_fixture_matches_chrono_and_parse_version() {
     check("rstime/testdata/rust.json", |group, input| match group {
         "rfc3339" => crate::db::parse_ts(input)
             .map_or(Value::Null, instant),
+        "relaxed" => input.parse::<chrono::DateTime<chrono::Utc>>().map_or(Value::Null, instant),
         "add" => {
             let (base, nanos) = input.split_once('|').unwrap();
             instant(crate::db::parse_ts(base).unwrap() + chrono::Duration::nanoseconds(nanos.parse().unwrap()))
