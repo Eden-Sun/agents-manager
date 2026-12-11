@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"reflect"
 	"slices"
 	"strings"
 	"time"
@@ -116,7 +117,16 @@ func (PromptDeps) GoString() string { return "runtime.PromptDeps(<ports>)" }
 func (PromptDeps) LogValue() slog.Value { return slog.StringValue("PromptDeps(<ports>)") }
 
 func (d PromptDeps) ready() bool {
-	return d.Maintenance != nil && d.Attachments != nil && d.Compose != nil && d.Spawner != nil && d.Publish != nil
+	return d.Compose != nil && d.Publish != nil && !nilPort(d.Maintenance) && !nilPort(d.Attachments) && !nilPort(d.Spawner)
+}
+
+func nilPort(p any) bool {
+	if p == nil {
+		return true
+	}
+	v := reflect.ValueOf(p)
+	k := v.Kind()
+	return (k == reflect.Ptr || k == reflect.Interface || k == reflect.Map || k == reflect.Func || k == reflect.Chan || k == reflect.Slice) && v.IsNil()
 }
 
 type promptOut struct {

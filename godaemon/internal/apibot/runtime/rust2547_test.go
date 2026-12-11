@@ -405,3 +405,30 @@ func TestNewPrompterRefusesAnyMissingDependency(t *testing.T) {
 		t.Fatal("a prompter needs its native runtime", err)
 	}
 }
+
+func TestNewPrompterRefusesATypedNilPort(t *testing.T) {
+	t.Parallel()
+	for name, strip := range map[string]func(*PromptDeps){
+		"production spawner": func(d *PromptDeps) { var prod *Production; d.Spawner = prod },
+		"maintenance":        func(d *PromptDeps) { d.Maintenance = (*window16)(nil) },
+		"attachments":        func(d *PromptDeps) { d.Attachments = (*attachments16)(nil) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			g := newRig16(t, seedNoAPI16)
+			g.promptSeed()
+			prov := answers("unused")
+			pr := g.prompter(g.ports(prov))
+			d := pr.d
+			strip(&d)
+			before := g.count("SELECT count(*) FROM turns")
+			got, err := NewPrompter(pr.n, d)
+			if !errors.Is(err, ErrPrompterNotReady) || got != nil {
+				t.Fatal("a typed nil port is a missing dependency", got, err)
+			}
+			if g.count("SELECT count(*) FROM turns") != before || g.count("SELECT count(*) FROM turns WHERE delivery='pending'") != 0 || prov.sends.Load() != 0 {
+				t.Fatal("a refused prompter leaves no pending turn")
+			}
+		})
+	}
+}

@@ -35,6 +35,8 @@ func TestNativePromptReplayOfACompletedRequestIDChecksEveryRecordedField(t *test
 		"same attachments":        {change: []string{`UPDATE messages SET attachments_json='[{"id":"a1","name":"a1.png","mime":"image/png","size":10,"path":"/fixture/a1.png"}]' WHERE id='user-msg'`}, attachments: []string{"a1"}, ok: true},
 		"attachment only an id":   {change: []string{`UPDATE messages SET attachments_json='[{"id":"a1"}]' WHERE id='user-msg'`}, attachments: []string{"a1"}},
 		"attachment name null":    {change: []string{`UPDATE messages SET attachments_json='[{"id":"a1","name":null,"mime":"image/png","size":10,"path":"/fixture/a1.png"}]' WHERE id='user-msg'`}, attachments: []string{"a1"}},
+		"attachment no mime":      {change: []string{`UPDATE messages SET attachments_json='[{"id":"a1","name":"a1.png","size":10,"path":"/fixture/a1.png"}]' WHERE id='user-msg'`}, attachments: []string{"a1"}},
+		"attachment no size":      {change: []string{`UPDATE messages SET attachments_json='[{"id":"a1","name":"a1.png","mime":"image/png","path":"/fixture/a1.png"}]' WHERE id='user-msg'`}, attachments: []string{"a1"}},
 		"attachment no path":      {change: []string{`UPDATE messages SET attachments_json='[{"id":"a1","name":"a1.png","mime":"image/png","size":10}]' WHERE id='user-msg'`}, attachments: []string{"a1"}},
 		"attachment size string":  {change: []string{`UPDATE messages SET attachments_json='[{"id":"a1","name":"a1.png","mime":"image/png","size":"10","path":"/fixture/a1.png"}]' WHERE id='user-msg'`}, attachments: []string{"a1"}},
 		"different text":          {text: "different"},
