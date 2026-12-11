@@ -23,6 +23,7 @@ type Authority interface {
 type Port struct {
 	Authority Authority
 	Routes    Routes
+	Probe     ProbeServer
 }
 
 var _ ports.HerdrPort = (*Port)(nil)
