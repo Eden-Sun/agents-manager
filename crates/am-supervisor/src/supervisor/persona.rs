@@ -46,7 +46,7 @@ pub fn upgrade_available(stored_hash: &str, seed_hash: Option<&str>, embedded_ha
 /// question from whether it is urgent enough to restart anything.
 ///
 /// Kept in sync with the real `include_str!` sites by the test below.
-pub const BUILD_INPUTS: [&str; 9] = [
+pub const BUILD_INPUTS: [&str; 10] = [
     "daemon",
     "crates",
     "web",
@@ -56,6 +56,7 @@ pub const BUILD_INPUTS: [&str; 9] = [
     "docs/goals/agm-responder-persona.md",
     "scripts/agm.py",
     "godaemon/internal/eventbus/testdata/ws_frames.json",
+    ":(exclude)crates/am-base/src/go_fixtures.rs",
 ];
 
 /// What `GET /api/supervisor/build-inputs` answers.
@@ -211,6 +212,24 @@ mod tests {
             found.iter().any(|f| f == "docs/goals/agm-supervisor-persona.md"),
             "the persona should still be embedded; if that changed, update BUILD_INPUTS and this test. found: {found:?}"
         );
+    }
+
+    #[test]
+    fn excluded_build_inputs_are_test_only_modules() {
+        let repo = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .ancestors()
+            .find(|p| p.join("daemon/Cargo.toml").is_file())
+            .expect("crate manifest directory is under the workspace");
+        let excluded: Vec<&str> = BUILD_INPUTS.iter().filter_map(|p| p.strip_prefix(":(exclude)")).collect();
+        assert!(!excluded.is_empty());
+        for f in excluded {
+            let path = std::path::Path::new(f);
+            let stem = path.file_stem().unwrap().to_str().unwrap();
+            let lib = std::fs::read_to_string(repo.join(path.with_file_name("lib.rs"))).unwrap();
+            let lines: Vec<&str> = lib.lines().map(str::trim).collect();
+            let at = lines.iter().position(|l| *l == format!("mod {stem};")).unwrap_or_else(|| panic!("{f}: mod {stem}; not found"));
+            assert!(at > 0 && lines[at - 1] == "#[cfg(test)]", "{f} is excluded from BUILD_INPUTS but is not a #[cfg(test)] module");
+        }
     }
 
     #[test]
