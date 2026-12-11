@@ -2,18 +2,22 @@ package main
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"slices"
 	"strings"
 	"testing"
+	"testing/fstest"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/intents"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/routes"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/supervisor/health"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/supervisor/supwire"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/supervisorinbox"
 )
 
 func init() {
@@ -191,5 +195,85 @@ func TestSupervisorShutdownHandsTheRoutesBackToRust(t *testing.T) {
 	c.shutdown(nil)
 	if w := send(http.MethodGet, "/api/supervisor/build-inputs", userHeader()); w.Code != http.StatusTeapot || *hits != 1 {
 		t.Fatalf("after shutdown = %d hits=%d, want Rust", w.Code, *hits)
+	}
+}
+
+func TestSupervisorHealthKeepsHostAndGuardIncidentsUntilAReadableSourceShowsThemGone(t *testing.T) {
+	c := shadowCore(t, nil)
+	ctx := context.Background()
+	watched := map[string]string{health.KindHostDisconnected: "m4p", health.KindRemoteGuardPending: "m4p/bot-1"}
+	for kind, resource := range watched {
+		if _, _, err := health.OpenIncident(ctx, c.store, kind, resource, "degraded", map[string]any{}, false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	open := func() []string {
+		t.Helper()
+		incs, err := health.OpenIncidents(ctx, c.store)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var kinds []string
+		for _, inc := range incs {
+			if watched[inc.Kind] != "" {
+				kinds = append(kinds, inc.Kind)
+			}
+		}
+		slices.Sort(kinds)
+		return kinds
+	}
+	both := []string{health.KindHostDisconnected, health.KindRemoteGuardPending}
+	slices.Sort(both)
+	hl := c.sup.w.Health
+
+	hl.Pass(ctx)
+	if got := open(); !slices.Equal(got, both) {
+		t.Fatalf("with no host or guard source wired the incidents must stay open, got %v", got)
+	}
+
+	hl.Hosts = func(context.Context) ([]health.HostLink, error) { return nil, errors.New("hosts unreadable") }
+	hl.Guards = func(context.Context) ([]health.GuardPending, error) { return nil, errors.New("guards unreadable") }
+	hl.Pass(ctx)
+	if got := open(); !slices.Equal(got, both) {
+		t.Fatalf("an unreadable source must not resolve its incidents, got %v", got)
+	}
+
+	hl.Hosts = func(context.Context) ([]health.HostLink, error) {
+		return []health.HostLink{{Name: "m4p", Connected: true}}, nil
+	}
+	hl.Pass(ctx)
+	if got := open(); !slices.Equal(got, []string{health.KindRemoteGuardPending}) {
+		t.Fatalf("a readable host list without the outage resolves only the host incident, got %v", got)
+	}
+
+	hl.Guards = func(context.Context) ([]health.GuardPending, error) { return []health.GuardPending{}, nil }
+	hl.Pass(ctx)
+	if got := open(); len(got) != 0 {
+		t.Fatalf("a valid empty guard snapshot resolves the guard incident, got %v", got)
+	}
+}
+
+func TestSupervisorInboxIsReadFromTheShadowDBOnlyBehindTheRouteGroupAndTheShadowListenerStaysIsolated(t *testing.T) {
+	c := shadowCore(t, nil)
+	ctx := context.Background()
+	if _, _, err := supervisorinbox.PushInbox(ctx, c.store, "w3-shadow-probe", "ops_alert", nil, nil, nil, map[string]any{"probe": "w3-shadow-row"}); err != nil {
+		t.Fatal(err)
+	}
+	send, hits := supRouted(t, c)
+	t.Setenv(deps.P2GroupsEnv, "supervisor")
+	w := send(http.MethodGet, "/api/supervisor/inbox", userHeader())
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "w3-shadow-row") || *hits != 0 {
+		t.Fatalf("group on = %d %s hits=%d, want the shadow DB row served by Go", w.Code, w.Body, *hits)
+	}
+
+	shadow := shadowHandler(fstest.MapFS{"index.html": {Data: []byte("<html>")}}, func() bool { return true })
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "/api/supervisor/inbox", nil)
+	req.Host = "127.0.0.1:7791"
+	req.RemoteAddr = "127.0.0.1:40000"
+	req.Header.Set("X-AM-Token", supUIToken)
+	shadow.ServeHTTP(rec, req)
+	if rec.Code != http.StatusServiceUnavailable || rec.Body.String() != shadowUnwiredBody || *hits != 0 {
+		t.Fatalf("the --shadow-db listener must stay isolated (W0 #2517), got %d %s hits=%d", rec.Code, rec.Body, *hits)
 	}
 }

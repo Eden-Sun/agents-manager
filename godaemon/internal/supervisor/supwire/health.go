@@ -25,8 +25,8 @@ type HealthLoop struct {
 	Clock      ports.Clock
 	Faults     *rolefaults.Table
 	Incidents  *IncidentState
-	Hosts      func(ctx context.Context) []health.HostLink
-	Guards     func(ctx context.Context) []health.GuardPending
+	Hosts      func(ctx context.Context) ([]health.HostLink, error)
+	Guards     func(ctx context.Context) ([]health.GuardPending, error)
 	Thresholds func() health.Thresholds
 	Snapshot   func(ctx context.Context) (map[string]any, error)
 	DataDir    string
@@ -66,12 +66,8 @@ func (h *HealthLoop) Run(ctx context.Context) {
 
 func (h *HealthLoop) sources(ctx context.Context) health.ObserveSources {
 	src := health.ObserveSources{Now: h.Clock.Now(), RoleFault: h.Faults.View}
-	if h.Hosts != nil {
-		src.Hosts = h.Hosts(ctx)
-	}
-	if h.Guards != nil {
-		src.GuardPending = h.Guards(ctx)
-	}
+	src.Hosts = readOrBlind(ctx, h.Hosts, health.KindHostDisconnected, &src.Blind)
+	src.GuardPending = readOrBlind(ctx, h.Guards, health.KindRemoteGuardPending, &src.Blind)
 	if h.Incidents != nil {
 		src.ClassifyFailures = h.Incidents.ClassifyFailureCount()
 		src.RemoteShimStale = h.Incidents.RemoteShimStaleSnapshot()
@@ -81,6 +77,20 @@ func (h *HealthLoop) sources(ctx context.Context) health.ObserveSources {
 		}
 	}
 	return src
+}
+
+func readOrBlind[T any](ctx context.Context, read func(context.Context) ([]T, error), kind string, blind *[]string) []T {
+	if read == nil {
+		*blind = append(*blind, kind)
+		return nil
+	}
+	got, err := read(ctx)
+	if err != nil {
+		slog.Warn("incident probe source unreadable; its open incidents stay as they are this pass", "kind", kind, "error", err)
+		*blind = append(*blind, kind)
+		return nil
+	}
+	return got
 }
 
 func (h *HealthLoop) Pass(ctx context.Context) {

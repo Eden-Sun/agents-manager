@@ -31,7 +31,9 @@ daemon/src/app_ports_p6.rs	RunPaneReader／HostRuntime 未接上時回 PortUnava
 daemon/src/app_ports_p6.rs	RuntimeSet 的十個 supervisor ports 接上且移出 pendingPorts	wired	TestSupervisorPortsAreWiredInReplayModeAndNoLongerPending
 daemon/src/serve.rs	supervisor-health／supervisor-runtime 與復原步驟 190／200 已登記	wired	TestSupervisorLoopsAndRecoveryStepsAreRegisteredUnderTheirKnownNames
 daemon/src/serve.rs	--shadow-run 下 loop 啟動並在關機期限內 join（計畫 §3 (d)）	wired	TestSupervisorLoopsStartUnderShadowRunAndJoinOnShutdown
-daemon/src/runners/supervisor/api.rs	route group off → Rust（418）、on → Go（計畫 §3 (c)）	wired	TestSupervisorRouteGroupOffGoesToRustAndOnIsServedByGo
+daemon/src/runners/supervisor/api.rs	route group off → Rust（418）、on → Go（計畫 §3 (c)；只驗 adapter／routes.Handler，實際入口屬 P4，見 #2544）	adapter_only	TestSupervisorRouteGroupOffGoesToRustAndOnIsServedByGo
 daemon/src/service_auth.rs	service principal 過 Access（cmd 層）	wired	TestSupervisorServicePrincipalPassesAccessOnItsScopedRoute
 daemon/src/serve.rs	關機後 supapi 路由交還 Rust	wired	TestSupervisorShutdownHandsTheRoutesBackToRust
 crates/am-supervisor/src/supervisor/cli_refresh.rs	refresh_on_startup（復原步驟 190：內嵌 agm CLI、預設角色目錄、失敗不擋啟動）	wired	TestTheCLIRefreshStepInstallsTheEmbeddedScriptAndNeverFailsStartup
+crates/am-supervisor/src/supervisor/incidents.rs	observe：hosts 清單與 remote_guard_pending 快照未接／讀失敗標 blind、讀得到的空快照才結案（Rust incidents.rs:237、504）	wired	TestSupervisorHealthKeepsHostAndGuardIncidentsUntilAReadableSourceShowsThemGone
+daemon/src/runners/supervisor/api.rs	group-on 的 inbox 讀 shadow DB 且零 upstream；--shadow-db listener 仍隔離回 503 shadow_unwired（W0 #2517）	adapter_only	TestSupervisorInboxIsReadFromTheShadowDBOnlyBehindTheRouteGroupAndTheShadowListenerStaysIsolated

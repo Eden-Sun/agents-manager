@@ -51,8 +51,8 @@ type Config struct {
 
 	Supervisor  func() controller.Config
 	Thresholds  func() health.Thresholds
-	Hosts       func(ctx context.Context) []health.HostLink
-	Guards      func(ctx context.Context) []health.GuardPending
+	Hosts       func(ctx context.Context) ([]health.HostLink, error)
+	Guards      func(ctx context.Context) ([]health.GuardPending, error)
 	Snapshot    func(ctx context.Context) (map[string]any, error)
 	CodeCommits func(ctx context.Context) uint64
 }
