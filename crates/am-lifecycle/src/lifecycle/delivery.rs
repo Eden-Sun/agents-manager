@@ -134,6 +134,13 @@ impl Plan {
 }
 
 const TYPE_SETTLE_MS: u64 = 700;
+/// muse 把緊接在文字後面的 Enter 當成貼上的一部分（1.4.28 實測：間隔 ≤50 ms 變換行或被吞掉，≥150 ms 才送出）。
+const MUSE_SUBMIT_GAP_MS: u64 = 300;
+
+/// 字進框之後、按送出鍵之前至少要等多久。
+pub(super) fn submit_gap(kind: &str) -> Duration {
+    Duration::from_millis(if kind == "muse" { MUSE_SUBMIT_GAP_MS } else { 0 })
+}
 /// 送字後等輸入框畫出開頭的比對字，最多取幾個字元（#2226）。
 const ECHO_NEEDLE_CHARS: usize = 24;
 /// 比對字少於這個字元數就不等，直接走固定等待：太短的字容易撞到畫面上別處。
@@ -160,7 +167,7 @@ const ROW_SAFETY_COLS: usize = 6;
 pub fn echo_markers(kind: &str) -> &'static [&'static str] {
     match kind {
         "claude" => &["❯ ", "> "],
-        "grok" => &["❯ "],
+        "grok" | "muse" => &["❯ "],
         "codex" => &["› "],
         "agy" => &["> "],
         _ => &[],
@@ -637,7 +644,8 @@ pub async fn plan_delivery(
         };
     let resumed_claude = bot.kind == "claude" && (run.resume_session_id.is_some() || run.resume_outcome.is_some());
     let guarded_codex_paste = bot.kind == "codex" && (text.contains(['$', '@']) || text.starts_with('/'));
-    if !(force_pane || marked || resumed_claude || guarded_codex_paste || !agent_prompt_usable(client, &target).await) {
+    let timed_submit = !submit_gap(&bot.kind).is_zero();
+    if !(force_pane || marked || resumed_claude || guarded_codex_paste || timed_submit || !agent_prompt_usable(client, &target).await) {
         return Ok(Ok(Plan::AgentPrompt { target }));
     }
     let Some(pane) = run.pane_id.as_deref().map(str::trim).filter(|p| !p.is_empty()).map(str::to_string) else {
@@ -1122,6 +1130,7 @@ pub async fn type_text(
     if !dismiss_codex_completion(client, &pane, &bot.kind, &seen, text).await? {
         return Ok(Typing::Done(Delivered::Unproven("codex_completion_unresolved")));
     }
+    tokio::time::sleep(submit_gap(&bot.kind)).await;
     Ok(Typing::Ready(Typed { pane, proof, submit, offset, baseline, structured }))
 }
 
@@ -1463,6 +1472,24 @@ mod tests {
 
   GPT-6.2-Sol default · /tmp/am-codex-popup
 ";
+
+    #[test]
+    fn muse_waits_before_the_submit_key_and_is_proven_by_its_echo_row() {
+        use std::time::Duration;
+        assert!(super::submit_gap("muse") >= Duration::from_millis(150), "≤50 ms 的 Enter 會變成換行");
+        for kind in ["claude", "codex", "grok", "agy"] {
+            assert!(super::submit_gap(kind).is_zero(), "{kind}");
+        }
+        assert_eq!(super::echo_markers("muse"), &["❯ "]);
+        let inputs = super::ProofInputs { kind: "muse", host_is_local: true, hooks: false, session_id: None, transcript_path: None, codex_log: None, waited_for_log: false, pane_cols: Some(103) };
+        assert_eq!(super::choose_proof(&inputs, "hello muse probe").ok(), Some(super::Proof::EchoRow));
+        let idle = include_str!("fixtures/muse-1.4.28-idle-placeholder.ansi");
+        assert_eq!(super::box_state("muse", idle), super::BoxState::Empty);
+        for blocked in ["question.txt", "approval.txt", "model-menu.txt", "trust.txt"] {
+            let screen = std::fs::read_to_string(format!("{}/src/lifecycle/fixtures/muse-1.4.28-{blocked}", env!("CARGO_MANIFEST_DIR"))).unwrap();
+            assert_eq!(super::box_state("muse", &screen), super::BoxState::Unready, "{blocked}");
+        }
+    }
 
     #[test]
     fn codex_completion_footers_above_the_current_composer_are_detected() {

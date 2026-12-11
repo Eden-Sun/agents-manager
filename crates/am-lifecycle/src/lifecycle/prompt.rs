@@ -661,6 +661,11 @@ pub(super) fn agent_prompt_dialog_reason(kind: &str, screen: &str) -> Option<&'s
             || crate::tui_prompts::is_switch_model_dialog(screen) => Some("dialog_open"),
         "claude" if super::delivery::claude_open_choice_menu(screen) => Some("dialog_open"),
         "grok" if crate::tui_prompts::is_grok_trust_dialog(screen) => Some("dialog_open"),
+        "muse" => crate::capture::muse::blocked(screen).map(|b| match b {
+            crate::capture::muse::Blocked::Login => "needs_login",
+            crate::capture::muse::Blocked::Menu => "picker_open",
+            _ => "dialog_open",
+        }),
         "agy" => crate::agy_screen::blocking_dialog(screen).map(|d| d.reason()),
         "codex" if super::codex_hook_review::review_open(screen) => Some(super::codex_hook_review::REASON),
         "codex" if super::codex_cwd_prompt::prompt_open(screen) => Some(super::codex_cwd_prompt::REASON),
@@ -1569,6 +1574,20 @@ mod prompt_tests {
         let screen = include_str!("fixtures/codex-0.169.1-hooks-review.txt");
         assert_eq!(agent_prompt_dialog_reason("codex", screen), Some(crate::lifecycle::codex_hook_review::REASON));
         assert_eq!(agent_prompt_dialog_reason("codex", "• Done.\n\n› \n  gpt-5 · ~/project\n"), None);
+    }
+
+    #[test]
+    fn muse_blocking_screens_refuse_a_prompt_and_working_screens_do_not() {
+        assert_eq!(agent_prompt_dialog_reason("muse", include_str!("fixtures/muse-1.4.28-trust.txt")), Some("dialog_open"));
+        assert_eq!(agent_prompt_dialog_reason("muse", include_str!("fixtures/muse-1.4.28-login.txt")), Some("needs_login"));
+        assert_eq!(agent_prompt_dialog_reason("muse", include_str!("fixtures/muse-1.4.28-question.txt")), Some("dialog_open"));
+        assert_eq!(agent_prompt_dialog_reason("muse", include_str!("fixtures/muse-1.4.28-approval.txt")), Some("dialog_open"));
+        assert_eq!(agent_prompt_dialog_reason("muse", include_str!("fixtures/muse-1.4.28-model-menu.txt")), Some("picker_open"));
+        assert_eq!(agent_prompt_dialog_reason("muse", include_str!("fixtures/muse-1.4.28-idle-placeholder.ansi")), None);
+        assert_eq!(agent_prompt_dialog_reason("muse", include_str!("fixtures/muse-1.4.28-double-checking.txt")), None);
+        assert!(crate::lifecycle::poller::is_screen_busy(include_str!("fixtures/muse-1.4.28-double-checking.txt")), "回覆已在畫面上但回合未結束");
+        assert!(crate::lifecycle::poller::is_screen_busy(include_str!("fixtures/muse-1.4.28-question.txt")));
+        assert!(!crate::lifecycle::poller::is_screen_busy(include_str!("fixtures/muse-1.4.28-idle-placeholder.txt")));
     }
 }
 
