@@ -22,10 +22,13 @@ func (s *remoteSessions) RemoteSession(_ context.Context, host string, _ ports.H
 
 func (s *remoteSessions) ProbeTag(context.Context, string) (string, bool) { return "", false }
 
-type probeSockets struct{ err error }
+type probeSockets struct {
+	err   error
+	blank bool
+}
 
 func (s probeSockets) ProbeSocket(_ context.Context, fence ports.HostFence, session ports.SessionID) (string, error) {
-	if s.err != nil {
+	if s.err != nil || s.blank {
 		return "", s.err
 	}
 	return "/run/herdr/" + string(fence.HostID) + "/" + string(session) + ".sock", nil
@@ -87,6 +90,15 @@ func TestProbeClientsWithoutASocketResolverRefuseBeforeTouchingHerdr(t *testing.
 		}
 		if got := intentMethods(h); got != "" || len(sessions.hosts) != 0 {
 			t.Fatalf("%s: no probe session is ensured or borrowed first: %q %v", host, got, sessions.hosts)
+		}
+	}
+}
+
+func TestProbeClientsRefuseASessionWhoseResolverReturnsNoSocket(t *testing.T) {
+	for host, fence := range map[string]ports.HostFence{"local": {HostID: "local", Generation: 1}, "m": remote} {
+		pane, err := HerdrProbeClients{Herdr: shadow.NewReplayHerdr(nil, nil), Sessions: &remoteSessions{}, Sockets: probeSockets{blank: true}}.ClientForFence(context.Background(), host, fence)
+		if err == nil || pane != nil {
+			t.Fatal("a probe pane with no socket could not be keyed or cleaned up", host, pane, err)
 		}
 	}
 }
