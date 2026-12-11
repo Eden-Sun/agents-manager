@@ -2,6 +2,7 @@ package agylive
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
@@ -36,7 +37,7 @@ func (l *lockFake) LockBot(_ context.Context, bot ports.BotID) (ports.BotLockGua
 }
 
 type readCall struct {
-	host          ports.HostID
+	fence         ports.HostFence
 	session, pane string
 	source        ports.PaneReadSource
 	lines         uint32
@@ -51,7 +52,7 @@ type sessionHerdr struct {
 }
 
 func (h *sessionHerdr) PaneRead(_ context.Context, fence ports.HostFence, session ports.SessionID, pane string, src ports.PaneReadSource, lines uint32) (ports.HerdrPaneRead, error) {
-	h.calls = append(h.calls, readCall{fence.HostID, session, pane, src, lines, h.lock.held})
+	h.calls = append(h.calls, readCall{fence, session, pane, src, lines, h.lock.held})
 	return ports.HerdrPaneRead{Text: h.screens[session+"/"+string(src)]}, nil
 }
 
@@ -99,7 +100,7 @@ func newSamePane(t *testing.T) *samePaneFx {
 			if r.HerdrSession == nil {
 				return Pane{}, false
 			}
-			return Pane{Fence: ports.HostFence{HostID: "h-" + ports.HostID(r.ID)}, Session: *r.HerdrSession}, true
+			return Pane{Fence: fenceOf(r.ID), Session: *r.HerdrSession}, true
 		},
 		Emit:     func(context.Context, string, map[string]any) {},
 		EmitStat: func(_ context.Context, id string) { f.status = append(f.status, id) }}}
@@ -138,7 +139,7 @@ func allTrue(v []bool) bool {
 func TestTheBannerIsReadFromTheRunsOwnSessionAndRecordedUnderTheBotLock(t *testing.T) {
 	f, ctx := newSamePane(t), context.Background()
 	f.live.SyncRuntime(ctx, f.d, "kid", "rk", "w1:p1", "沒有框底\n")
-	want := readCall{"h-rk", "sA", "w1:p1", ports.PaneReadRecent, BannerLines, false}
+	want := readCall{fenceOf("rk"), "sA", "w1:p1", ports.PaneReadRecent, 1000, false}
 	if len(f.herdr.calls) != 1 || f.herdr.calls[0] != want {
 		t.Fatalf("鎖外讀現役 run 自己 session 的 recent：%+v", f.herdr.calls)
 	}
@@ -155,7 +156,7 @@ func TestTheVisibleReReadUsesTheRunsOwnSessionAndNotTheHint(t *testing.T) {
 	f, ctx := newSamePane(t), context.Background()
 	f.comp.next = `{"s":"compacted"}`
 	f.live.SyncRuntime(ctx, f.d, "kid", "rk", "w1:p1", screen("  ? for shortcuts      Gemini 3.8 Flash · low"))
-	want := readCall{"h-rk", "sA", "w1:p1", ports.PaneReadVisible, 60, true}
+	want := readCall{fenceOf("rk"), "sA", "w1:p1", ports.PaneReadVisible, 60, true}
 	if len(f.herdr.calls) != 1 || f.herdr.calls[0] != want {
 		t.Fatalf("鎖內讀現役 run 自己 session 的 visible 60 行：%+v", f.herdr.calls)
 	}
@@ -186,5 +187,37 @@ func TestARunWhosePaneDoesNotMatchIsNotRead(t *testing.T) {
 	}
 	if len(f.herdr.calls) != 0 {
 		t.Fatalf("%+v", f.herdr.calls)
+	}
+}
+
+func fenceOf(runID string) ports.HostFence {
+	return ports.HostFence{HostID: "h-" + runID, Generation: 7, Ticket: 42}
+}
+
+func TestAHintForARunWhosePaneIsMissingOrDifferentChangesNothing(t *testing.T) {
+	for name, c := range map[string]struct{ run, pane string }{"pane 不符": {"rk", "w1:p9"}, "pane 是 NULL": {"ro", "w1:p9"}} {
+		t.Run(name, func(t *testing.T) {
+			f, ctx := newSamePane(t), context.Background()
+			if name == "pane 是 NULL" {
+				if err := f.d.Store.DB.Write(ctx, func(q db.CoreConn) error {
+					_, err := q.ExecContext(ctx, "UPDATE runs SET pane_id = NULL WHERE id = 'ro'")
+					return err
+				}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			f.comp.next = `{"s":"compacted"}`
+			before := f.cols(t, c.run)
+			f.live.SyncRuntime(ctx, f.d, "kid", c.run, c.pane, screen("  ? for shortcuts      Gemini 3.8 Flash · high"))
+			if f.cols(t, c.run) != before || len(f.status) != 0 || len(f.herdr.calls) != 0 || f.comp.calls != 0 {
+				t.Fatalf("不讀、不寫、不發事件：%s→%s status %v reads %v comp %d", before, f.cols(t, c.run), f.status, f.herdr.calls, f.comp.calls)
+			}
+		})
+	}
+	f, ctx := newSamePane(t), context.Background()
+	f.comp.next = `{"s":"compacted"}`
+	f.live.SyncRuntime(ctx, f.d, "kid", "rk", "w1:p1", "沒有框底\n")
+	if got := f.cols(t, "rk"); !strings.HasSuffix(got, `{"s":"compacted"}`) || len(f.status) == 0 {
+		t.Fatalf("pane 對的照常壓縮：%s %v", got, f.status)
 	}
 }
