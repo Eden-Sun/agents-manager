@@ -365,6 +365,7 @@ func (c *core) validate() error {
 	}
 	problems = append(problems, c.events.inputProblems()...)
 	problems = append(problems, c.validateSchedule()...)
+	problems = append(problems, c.lcTurn.inputProblems()...)
 	if len(problems) == 0 {
 		return nil
 	}
