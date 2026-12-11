@@ -19,6 +19,7 @@ type previewWiring struct {
 	envs     preview.LiveEnvs
 	settings preview.LiveSettings
 	events   preview.LiveEvents
+	tunnels  preview.TunnelOps
 	proxy    *preview.Proxy
 	service  *preview.Service
 }
@@ -243,7 +244,8 @@ func wirePreview(c *core) error {
 	}
 	settings := preview.LiveSettings{Access: previewAccess{c}, Cfg: c.previewCfg}
 	events := preview.LiveEvents{Sink: &eventbus.Sink{Bus: c.bus}}
-	proxy, err := preview.NewProxy(previewTunnels{c: c, sealed: c.rt.Mode != ports.ModeLive}, previewAccess{c})
+	tunnels := previewTunnels{c: c, sealed: c.rt.Mode != ports.ModeLive}
+	proxy, err := preview.NewProxy(tunnels, previewAccess{c})
 	if err != nil {
 		return err
 	}
@@ -259,7 +261,7 @@ func wirePreview(c *core) error {
 		return err
 	}
 	svc.EnableRemoteAttach()
-	c.preview = previewWiring{sources: c.preview.sources, envs: envs, settings: settings, events: events, proxy: proxy, service: svc}
+	c.preview = previewWiring{sources: c.preview.sources, envs: envs, settings: settings, events: events, tunnels: tunnels, proxy: proxy, service: svc}
 	assembled := &apipreview.Assembled{Proxy: proxy, Service: svc, Missing: c.previewTicketMissing}
 	apipreview.Install(assembled)
 	c.onShutdown = append(c.onShutdown, func() { apipreview.Reset(assembled) })

@@ -106,3 +106,21 @@ func TestPreviewWatcherLoopJoinsAnInFlightWatcherOnShutdown(t *testing.T) {
 		t.Fatal("the released watcher never finished")
 	}
 }
+
+func TestPreviewShadowSealKeepsCloseAwayFromTheTunnelSource(t *testing.T) {
+	c := shadowCore(t, nil)
+	ops := &countingTunnels{}
+	c.preview.sources.tunnels = ops
+	previewTunnels{c: c}.Close(wireCtx, "m4p", 40000, 5173)
+	if ops.closes.Load() != 1 {
+		t.Fatal("control: an unsealed adapter closes through the source")
+	}
+	ops.closes.Store(0)
+	if c.preview.tunnels == nil {
+		t.Fatal("the assembled tunnel adapter must be kept")
+	}
+	c.preview.tunnels.Close(wireCtx, "m4p", 40000, 5173)
+	if n := ops.closes.Load(); n != 0 {
+		t.Fatalf("the shadow-sealed adapter reached the tunnel source: %d closes", n)
+	}
+}

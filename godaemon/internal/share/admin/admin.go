@@ -242,6 +242,10 @@ func ReserveRemoteShareBot(ctx context.Context, d AdminDeps, host, botID, profil
 	if err := d.Hosts.RemoteWired(); err != nil {
 		return "", false, NotWired(strings.TrimPrefix(err.Error(), "not_wired: "))
 	}
+	rootCfg, rootErr := d.Cfg.FoldersRoot(ctx)
+	if errors.Is(rootErr, ErrNotWired) {
+		return "", false, cfgErr(rootErr)
+	}
 	conn, ok := d.Hosts.HostConn(ctx, host)
 	if !ok || conn == nil {
 		return "", false, unreachable()
@@ -258,9 +262,8 @@ func ReserveRemoteShareBot(ctx context.Context, d AdminDeps, host, botID, profil
 		return "", false, unreachable()
 	}
 	inst, hasInst := conn.Instance()
-	rootCfg, err := d.Cfg.FoldersRoot(ctx)
-	if err != nil {
-		return "", false, cfgErr(err)
+	if rootErr != nil {
+		return "", false, cfgErr(rootErr)
 	}
 	var ws string
 	created := false

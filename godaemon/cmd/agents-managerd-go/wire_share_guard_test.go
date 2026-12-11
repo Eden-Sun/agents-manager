@@ -153,6 +153,24 @@ func TestShareRemoteSiteNeedsEveryHostSourceAndTellsADefaultInstanceFromAMissing
 		}
 	}
 	wire("")
+	for _, profile := range []string{sharecore.ProfileRestricted, sharecore.ProfileTrusted} {
+		before := c.deny.Calls()
+		if _, _, err := admin.ReserveRemoteShareBot(wireCtx, c.share.admin, "m4p", "nb", profile, sharecore.ShareFolderIn{Kind: "new", Name: "x"}, false); !isNotWired(err, "share settings") {
+			t.Fatalf("only share settings missing (%s): reserving a remote share bot must be 503 not_wired, got %v", profile, err)
+		}
+		if n := c.deny.Calls() - before; n != 0 {
+			t.Fatalf("only share settings missing (%s): no remote probe may run before the settings check, got %d host execs", profile, n)
+		}
+	}
+	c.share.sources.settings = func() (shareSettings, bool) { return shareSettings{}, true }
+	before := c.deny.Calls()
+	if _, _, err := admin.ReserveRemoteShareBot(wireCtx, c.share.admin, "m4p", "nb", sharecore.ProfileRestricted, sharecore.ShareFolderIn{Kind: "new", Name: "x"}, false); err == nil || isNotWired(err, "share settings") {
+		t.Fatalf("settings wired: the restricted reservation goes on to the remote preflight, got %v", err)
+	}
+	if c.deny.Calls() == before {
+		t.Fatal("control: with settings wired the restricted preflight reaches HostExec")
+	}
+	c.share.sources.settings = nil
 	site, err := admin.Resolve(wireCtx, c.share.site, "rb")
 	if err != nil || site.Remote == nil || site.Remote.Root != "/home/test/"+hosts.RemoteRootFor("", false) {
 		t.Fatalf("a wired source that confirms the default instance resolves the default root: %+v %v", site.Remote, err)
