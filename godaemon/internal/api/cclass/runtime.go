@@ -2,6 +2,7 @@ package cclass
 
 import (
 	"context"
+	"net/http"
 	"sync/atomic"
 	"time"
 
@@ -70,6 +71,8 @@ type Runtime struct {
 	External   ExternalAccess
 	Due        DueRestarter
 	Shells     HostShells
+	Stream     http.Handler
+	ShellWake  func(host, paneID string)
 	Login      LoginAssist
 	ShellIDs   ShellIdentityDeleter
 	Promoter   Promoter
