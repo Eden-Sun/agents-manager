@@ -42,15 +42,16 @@ type Snapshotter struct {
 	Config  func() Build
 	DataDir string
 	Home    string
+	HasHome bool
 	Probe   Probe
 }
 
-func New(store *db.CoreStore, dataDir, configPath, home string) *Snapshotter {
-	return &Snapshotter{Store: store, Lock: &SlotLock, Config: ConfigAt(configPath).Fresh, DataDir: dataDir, Home: home, Probe: SSHProbe}
+func New(store *db.CoreStore, dataDir, configPath, home string, hasHome bool) *Snapshotter {
+	return &Snapshotter{Store: store, Lock: &SlotLock, Config: ConfigAt(configPath).Fresh, DataDir: dataDir, Home: home, HasHome: hasHome, Probe: SSHProbe}
 }
 
-func NewShadow(store *db.CoreStore, dataDir, configPath, home string) *Snapshotter {
-	s := New(store, dataDir, configPath, home)
+func NewShadow(store *db.CoreStore, dataDir, configPath, home string, hasHome bool) *Snapshotter {
+	s := New(store, dataDir, configPath, home, hasHome)
 	s.Probe = ShadowProbe
 	return s
 }
@@ -197,7 +198,7 @@ func (s *Snapshotter) Enrich(v map[string]any) {
 	cfg := s.Config()
 	targets := s.enabledTargets(cfg.Remote)
 	localPool := false
-	if s.Home != "" {
+	if s.HasHome {
 		_, _, localPool = cfg.sameMachineSlotPool(cfg.EffectiveMaxConcurrent(), s.Home)
 	}
 	results := make([]*counts, len(targets))

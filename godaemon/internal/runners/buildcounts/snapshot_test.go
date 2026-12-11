@@ -39,7 +39,7 @@ func newSnap(t *testing.T, cfg Build, probe Probe) *Snapshotter {
 	cache = map[string]cached{}
 	cacheMu.Unlock()
 	store, _ := testdb.ShadowStore(t, "")
-	return &Snapshotter{Store: store, Lock: &sync.Mutex{}, Config: func() Build { return cfg }, DataDir: t.TempDir(), Home: t.TempDir(), Probe: probe}
+	return &Snapshotter{Store: store, Lock: &sync.Mutex{}, Config: func() Build { return cfg }, DataDir: t.TempDir(), Home: t.TempDir(), HasHome: true, Probe: probe}
 }
 
 func slot(t *testing.T, s *Snapshotter, holder, status string) {
@@ -149,10 +149,20 @@ func TestOnlyTheFirstSameMachineTargetSharesTheLocalPool(t *testing.T) {
 func TestWithoutHomeOrWithAPoolMaxOfZeroNothingIsDeducted(t *testing.T) {
 	cfg := parse(t, "[build.remote]\nenabled = true\nuser = \"me\"\nhost = \"localhost\"\nremote_root = \"no-home\"\n")
 	s := newSnap(t, cfg, func(remotecargo.BuildTarget, string) (uint64, uint64, error) { return 3, 0, nil })
-	s.Home = ""
+	s.Home, s.HasHome = "", false
 	slot(t, s, "h1", "held")
 	if v := snapshot(t, s); host(v, 0)["active"] != 3.0 || v["total_active"] != 4.0 {
 		t.Fatal(host(v, 0), v["total_active"])
+	}
+}
+
+func TestAnEmptyHomeStillDeductsTheSameMachinePoolLikeRustVarOs(t *testing.T) {
+	cfg := parse(t, "[build.remote]\nenabled = true\nuser = \"me\"\nhost = \"localhost\"\nremote_root = \"/srv/empty-home\"\n")
+	s := newSnap(t, cfg, func(remotecargo.BuildTarget, string) (uint64, uint64, error) { return 3, 0, nil })
+	s.Home, s.HasHome = "", true
+	slot(t, s, "h1", "held")
+	if v := snapshot(t, s); host(v, 0)["active"] != 2.0 || v["total_active"] != 3.0 {
+		t.Fatal("var_os gives Some(\"\") and same_machine_slot_pool does not look at home", host(v, 0), v["total_active"])
 	}
 }
 
@@ -535,7 +545,7 @@ func TestTheShadowSnapshotNeverRunsTheLockingCountScript(t *testing.T) {
 	if err := os.WriteFile(cfgPath, []byte("[build.remote]\nenabled = true\nuser = \"me\"\nhost = \"shadow-host\"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	s := NewShadow(store, t.TempDir(), cfgPath, t.TempDir())
+	s := NewShadow(store, t.TempDir(), cfgPath, t.TempDir(), true)
 	s.Lock = &sync.Mutex{}
 	v, err := s.Snapshot(bg)
 	if err != nil {
