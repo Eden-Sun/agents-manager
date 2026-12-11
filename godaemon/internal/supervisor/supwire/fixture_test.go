@@ -321,7 +321,7 @@ func newEnv(t *testing.T) *env {
 		},
 		Locks: e.host.BotLock, FS: e.host.LocalFS, Panes: e.host.RunPaneReader, Herdr: e.host.Herdr, HostRuntime: e.host.HostRuntime,
 		TurnBus: e.bus, Spawner: e.bg, Emit: e.emits.emit,
-		DataDir: t.TempDir(), PersonaDoc: "header\n---\nbody text\n",
+		DataDir: t.TempDir(), PersonaDoc: "header\n---\nbody text\n", EmbeddedCLI: fixtureCLI,
 		Supervisor: DefaultSupervisorConfig, Thresholds: DefaultThresholds,
 	}
 	return e
@@ -356,3 +356,5 @@ func (e *env) bot(id string) {
 	e.exec("INSERT INTO bots (id, project_id, name, kind, identity, args_json, autostart, inject_hooks, hook_token, created_at) VALUES (?,'p',?,'claude','cc0','[]',0,1,?,?)",
 		id, "name-"+id, "tok-"+id, db.Now())
 }
+
+const fixtureCLI = "#!/usr/bin/env python3\nprint('agm')\n"

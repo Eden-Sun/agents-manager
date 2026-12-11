@@ -9,9 +9,6 @@ daemon/src/app_ports_p6.rs	JudgeOps／HostProbes::process_dump／is_share_bot／
 daemon/src/app_ports_p6.rs	HostProbes::deploy_behind／release_triage_health_probe／due_actions_snapshot／primary_keep_warm_tick、BotLamp、responder notify／watchdog、coalesce_patrol、supervisor start／stop／assign／status、setup ensure_env／persona	not_ported	TestWhatIsNotPortedNeverReportsSuccess
 crates/am-supervisor/src/supervisor/setup.rs	persona_body／agm dir／write_file（0644 atomic）	wired	TestSetupWritesThroughTheLocalFSAndCutsThePersonaHeader
 crates/am-config/src/lib.rs	[supervisor] 預設值（config.Reader 尚無此段）	wired	TestTheDefaultsMatchTheRustConfigAndFailoverSources
-crates/am-supervisor/src/supervisor/store.rs	inbox（SELECT 逐字）	ported	TestTheInboxReadAndPruneSQLMatchesTheRustSourceVerbatim
-crates/am-supervisor/src/supervisor/store.rs	inbox 新到舊與 limit	ported	TestInboxListsTheNewestEventsFirstAndHonoursTheLimit
-crates/am-supervisor/src/supervisor/store.rs	prune_handled_events	ported	TestPruneDeletesOnlyOldHandledLogEventsAndKeepsTheBaselineDedupeKeys
 daemon/src/runners/supervisor/api.rs	inbox／open_inbox_count 讀取接線	wired	TestReadsComeFromTheShadowDB
 daemon/src/intents.rs	intent_failed 寫進 supervisor inbox（intents.SupervisorInbox）	wired	TestIntentFailuresLandInTheSupervisorInbox
 daemon/src/runners/supervisor/api.rs	lease_token_mismatch 字串 → 403（計畫 §3 粗體條件）	wired	TestAWrongLeaseTokenIsA403LeaseTokenMismatchAndTheLeaseIsUntouched
@@ -37,3 +34,4 @@ daemon/src/serve.rs	--shadow-run 下 loop 啟動並在關機期限內 join（計
 daemon/src/runners/supervisor/api.rs	route group off → Rust（418）、on → Go（計畫 §3 (c)）	wired	TestSupervisorRouteGroupOffGoesToRustAndOnIsServedByGo
 daemon/src/service_auth.rs	service principal 過 Access（cmd 層）	wired	TestSupervisorServicePrincipalPassesAccessOnItsScopedRoute
 daemon/src/serve.rs	關機後 supapi 路由交還 Rust	wired	TestSupervisorShutdownHandsTheRoutesBackToRust
+crates/am-supervisor/src/supervisor/cli_refresh.rs	refresh_on_startup（復原步驟 190：內嵌 agm CLI、預設角色目錄、失敗不擋啟動）	wired	TestTheCLIRefreshStepInstallsTheEmbeddedScriptAndNeverFailsStartup

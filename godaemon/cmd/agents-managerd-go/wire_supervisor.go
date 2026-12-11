@@ -4,6 +4,7 @@ import (
 	"context"
 	"log/slog"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/herdrshim"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/supapi"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/supervisor/supwire"
@@ -28,9 +29,10 @@ func wireSupervisor(c *core) error {
 				slog.Warn("supervisor event was not published", "kind", kind, "error", err)
 			}
 		},
-		DataDir:    c.shadowRoot,
-		Supervisor: supwire.DefaultSupervisorConfig,
-		Thresholds: supwire.DefaultThresholds,
+		DataDir:     c.shadowRoot,
+		EmbeddedCLI: herdrshim.AgmShim(),
+		Supervisor:  supwire.DefaultSupervisorConfig,
+		Thresholds:  supwire.DefaultThresholds,
 	})
 	if err != nil {
 		return err
