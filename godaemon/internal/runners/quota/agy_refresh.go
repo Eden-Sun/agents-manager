@@ -48,7 +48,7 @@ type AgyRefreshDeps[F any] interface {
 	RecordIdentityLoggedOut(ctx context.Context, host, name string, fence F) bool
 	EmitHostChanged(ctx context.Context, fence F)
 	BackoffActive(key string, fence F) bool
-	ClearBackoff(key string)
+	ClearIdentityBackoff(key string)
 	ClearBackoffSameFence(key string, fence F)
 	SetBackoff(key string, d time.Duration, fence F)
 	Sleep(ctx context.Context, d time.Duration)
@@ -219,7 +219,7 @@ func agyProbeIdentity[F any](ctx context.Context, d AgyRefreshDeps[F], host stri
 				return false
 			}
 		}
-		d.ClearBackoff(backoffKey)
+		d.ClearIdentityBackoff(backoffKey)
 		return true
 	}
 	switch IdentityFailPlanOf(fail.AuthRequired) {
@@ -227,7 +227,7 @@ func agyProbeIdentity[F any](ctx context.Context, d AgyRefreshDeps[F], host stri
 		if d.RecordIdentityLoggedOut(ctx, host, idn.Name, fence) {
 			d.EmitHostChanged(ctx, fence)
 		}
-		d.ClearBackoff(backoffKey)
+		d.ClearIdentityBackoff(backoffKey)
 	case IdentityCooldown:
 		d.SetBackoff(backoffKey, AgyRetryAfterFailure, fence)
 	}
