@@ -1,0 +1,97 @@
+package buildslots
+
+import (
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/cmd/remotecargo"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/routes"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/testdb"
+)
+
+const token = "ui-build-slots-token"
+
+type upstreamSpy struct{ hits int }
+
+func (u *upstreamSpy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Path == "/api/healthz" {
+		_, _ = w.Write([]byte(`{"ok":true}`))
+		return
+	}
+	u.hits++
+	w.WriteHeader(http.StatusTeapot)
+}
+
+func configure(t *testing.T, groups string, open func(string) (*db.CoreStore, error)) *upstreamSpy {
+	t.Helper()
+	prevOpen, prevProbe := openStore, probe
+	openStore = open
+	probe = func(remotecargo.BuildTarget, string) (uint64, uint64, error) {
+		return 0, 0, errors.New("no ssh in tests")
+	}
+	t.Cleanup(func() { openStore, probe = prevOpen, prevProbe })
+	t.Setenv(deps.P2GroupsEnv, groups)
+	dir, ro := testdb.Fresh(t, "")
+	up := &upstreamSpy{}
+	deps.Configure(deps.Deps{DB: ro, DataDir: dir, UIToken: auth.Fixed(token), Upstream: up})
+	t.Cleanup(deps.Reset)
+	return up
+}
+
+func shadow(t *testing.T) func(string) (*db.CoreStore, error) {
+	return func(string) (*db.CoreStore, error) {
+		store, _ := testdb.ShadowStore(t, "")
+		return store, nil
+	}
+}
+
+func get(headers ...string) *httptest.ResponseRecorder {
+	r := httptest.NewRequest(http.MethodGet, "/api/build-slots", nil)
+	for i := 0; i+1 < len(headers); i += 2 {
+		r.Header.Set(headers[i], headers[i+1])
+	}
+	w := httptest.NewRecorder()
+	routes.Handler(http.NotFoundHandler()).ServeHTTP(w, r)
+	return w
+}
+
+func TestTheUserGetsTheBuildSlotSnapshot(t *testing.T) {
+	up := configure(t, group, shadow(t))
+	w := get("X-AM-Token", token)
+	if w.Code != http.StatusOK || up.hits != 0 {
+		t.Fatal(w.Code, up.hits, w.Body.String())
+	}
+	var v map[string]any
+	if err := json.Unmarshal(w.Body.Bytes(), &v); err != nil {
+		t.Fatal(err)
+	}
+	for _, k := range []string{"max_concurrent", "cargo_jobs", "test_threads", "lease_ttl_secs", "active", "slots", "remote", "remote_runs", "total_active", "total_waiting"} {
+		if _, ok := v[k]; !ok {
+			t.Errorf("missing %s: %v", k, v)
+		}
+	}
+}
+
+func TestABotCannotReadTheBuildSlots(t *testing.T) {
+	up := configure(t, group, shadow(t))
+	if w := get("X-AM-Bot-Id", "b1", "X-AM-Bot-Token", "bot-token"); w.Code == http.StatusOK || up.hits != 0 {
+		t.Fatal(w.Code, up.hits)
+	}
+}
+
+func TestWithTheGroupOffOrNoStoreTheRequestGoesToRust(t *testing.T) {
+	up := configure(t, "", shadow(t))
+	if w := get("X-AM-Token", token); w.Code != http.StatusTeapot || up.hits != 1 {
+		t.Fatal("group off", w.Code, up.hits)
+	}
+	up = configure(t, group, func(string) (*db.CoreStore, error) { return nil, errors.New("no db") })
+	if w := get("X-AM-Token", token); w.Code != http.StatusTeapot || up.hits != 1 {
+		t.Fatal("no store", w.Code, up.hits)
+	}
+}
