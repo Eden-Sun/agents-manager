@@ -29,6 +29,7 @@ AG Man is not an IDE: there is no code editor, diff viewer, or git worktree mana
 | `codex` | OpenAI Codex CLI |
 | `grok` | xAI Grok CLI |
 | `agy` | Google Antigravity CLI |
+| `muse` | Meta Muse Code CLI |
 | `claude-api` | Anthropic API directly (no CLI; advisor role) |
 | `openai-api` | OpenAI API directly (no CLI; advisor role) |
 

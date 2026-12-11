@@ -89,9 +89,9 @@ pub async fn put_identity_disabled(
     Path(name): Path<String>,
     Json(b): Json<DisableIn>,
 ) -> Result<Json<Value>, LcError> {
-    if !["claude", "codex", "grok", "agy"].contains(&b.kind.as_str()) {
+    if !crate::config::valid_kind(&b.kind) {
         return Err(LcError::Bad(
-            "kind must be one of claude | codex | grok | agy".into(),
+            "kind must be one of claude | codex | grok | agy | muse".into(),
         ));
     }
     if name.trim().is_empty() {

@@ -2090,7 +2090,8 @@ pub const BOT_NAME_RE: &str = "1–32 個字，不可含 @ , : ;，空白只能�
 /// SPEC §2, §12. Also the herdr `agent.start` `kind` value.
 ///
 /// `agy` = Antigravity CLI（Google；2026-06-18 起取代對個人用戶停服的 Gemini CLI）。可執行檔就叫 `agy`，herdr 的 agent kind 同名。
-pub const KINDS: [&str; 4] = ["claude", "codex", "grok", "agy"];
+/// `muse` = Meta Muse Code（#2561）。可執行檔就叫 `muse`，herdr 的 agent kind 同名。
+pub const KINDS: [&str; 5] = ["claude", "codex", "grok", "agy", "muse"];
 
 /// grok `xhigh` needs grok-4.6+ (verified); per-model lists may be narrower, `effort_checked` drops rejects.
 /// claude `--effort` since 2.1 (verified 2.1.263); an unknown value only warns and falls back to default.

@@ -29,6 +29,7 @@ AG Man は IDE ではありません。コードエディタ、diff レビュー
 | `codex` | OpenAI Codex CLI |
 | `grok` | xAI Grok CLI |
 | `agy` | Google Antigravity CLI |
+| `muse` | Meta Muse Code CLI |
 | `claude-api` | Anthropic API 直結（CLI 不要・アドバイザー専用） |
 | `openai-api` | OpenAI API 直結（CLI 不要・アドバイザー専用） |
 

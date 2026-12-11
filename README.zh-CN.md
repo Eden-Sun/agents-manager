@@ -29,6 +29,7 @@ AG Man 不是 IDE：不提供代码编辑器、diff 审阅或 git worktree 管�
 | `codex` | OpenAI Codex CLI |
 | `grok` | xAI Grok CLI |
 | `agy` | Google Antigravity CLI |
+| `muse` | Meta Muse Code CLI |
 | `claude-api` | 直连 Anthropic API（无需 CLI；担任顾问） |
 | `openai-api` | 直连 OpenAI API（无需 CLI；担任顾问） |
 

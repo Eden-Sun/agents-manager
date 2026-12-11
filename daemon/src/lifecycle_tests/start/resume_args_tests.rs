@@ -27,6 +27,7 @@ fn started_args(e: &Env) -> Vec<Vec<String>> {
 fn provider_resume_arguments_are_exact() {
     assert_eq!(resume_args_by_kind("claude", "sid-1").unwrap(), vec!["--resume", "sid-1"]);
     assert_eq!(resume_args_by_kind("codex", "sid-1").unwrap(), vec!["resume", "sid-1"]);
+    assert_eq!(resume_args_by_kind("muse", "sid-1").unwrap(), vec!["resume", "sid-1"]);
     assert_eq!(resume_args_by_kind("grok", "sid-1").unwrap(), vec!["--resume", "sid-1"]);
     assert_eq!(resume_args_by_kind("gemini", "sid-1"), Err("unsupported_kind"));
     assert_eq!(resume_args_by_kind("claude", ""), Err("no_session_id"));

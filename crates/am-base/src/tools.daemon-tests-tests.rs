@@ -398,7 +398,7 @@ AM_ALIAS cc2='CLAUDE_CONFIG_DIR=$HOME/.claude-cc2 claude --dangerously-skip-perm
     /// claude 例外（見 [`claude_is_not_asked_over_ssh`]）；其餘每種 CLI 都要有一條 ssh 問法。
     #[test]
     fn every_other_kind_has_a_login_question() {
-        for k in crate::config::KINDS.iter().filter(|k| !matches!(**k, "claude" | "agy")) {
+        for k in crate::config::KINDS.iter().filter(|k| !matches!(**k, "claude" | "agy" | "muse")) {
             assert!(login_status_args(k).is_some(), "{k} has no login status command");
         }
         assert!(login_status_args("nope").is_none());

@@ -842,6 +842,7 @@ pub fn permission_args(kind: &str, auto_approve: bool) -> Vec<String> {
         ("codex", true) => vec!["--yolo".into()],
         ("grok", true) => vec!["--always-approve".into()],
         ("agy", true) => vec!["--dangerously-skip-permissions".into()],
+        ("muse", true) => vec!["--yolo".into()],
         ("codex", false) => vec!["-c".into(), "sandbox_mode=\"workspace-write\"".into()],
         _ => Vec::new(),
     }
@@ -849,7 +850,7 @@ pub fn permission_args(kind: &str, auto_approve: bool) -> Vec<String> {
 
 /// Daemon-injected CLI args that go *before* the bot's own; remote projects also upload the hook (§11.4).
 pub async fn injected_args(app: &(impl crate::capabilities::Cfg + crate::capabilities::DataDir + crate::capabilities::Db + crate::capabilities::ExePath + crate::capabilities::ListenPort + crate::hosts::HostInstance + crate::hosts::HostsAccess + crate::upstream_update::UpstreamWatch + ShareSessionRepo + SetupShareServices), bot: &db::Bot, project: &db::Project, env: &Value) -> anyhow::Result<Vec<String>> {
-    if !matches!(bot.kind.as_str(), "claude" | "codex" | "grok" | "agy") {
+    if !crate::config::valid_kind(&bot.kind) {
         anyhow::bail!("unknown bot kind {}", bot.kind);
     }
     let restricted = app.caged_workspace(&bot.id).await?;
@@ -925,6 +926,7 @@ pub async fn injected_args(app: &(impl crate::capabilities::Cfg + crate::capabil
                 }
                 vec![]
             }
+            "muse" => vec![],
             other => anyhow::bail!("unknown bot kind {other}"),
         };
         out.extend(hook_args);
@@ -1007,6 +1009,7 @@ pub async fn injected_args(app: &(impl crate::capabilities::Cfg + crate::capabil
             }
             vec![]
         }
+        "muse" => vec![],
         other => anyhow::bail!("unknown bot kind {other}"),
     };
     out.extend(hook_args);
@@ -1925,6 +1928,9 @@ mod model_args_tests {
     fn agy_takes_its_permission_flag_and_a_model_slug_but_no_effort_or_fast() {
         assert_eq!(super::permission_args("agy", true), vec!["--dangerously-skip-permissions"]);
         assert!(super::permission_args("agy", false).is_empty(), "沒開 auto_approve 就不帶，agy 自己的 toolPermission 照預設");
+        assert_eq!(super::permission_args("muse", true), vec!["--yolo"]);
+        assert!(super::permission_args("muse", false).is_empty());
+        assert!(model_args(&bot("muse", Some("m"), None, true)).is_empty(), "muse 的模型旗標等探勘結果");
         assert_eq!(model_args(&bot("agy", Some("gemini-3.8-flash-high"), None, true)), vec!["--model", "gemini-3.8-flash-high"]);
         assert_eq!(model_args(&bot("agy", Some("claude-opus-5-5-high"), None, true)), vec!["--model", "claude-opus-5-5-high"]);
         assert_eq!(model_args(&bot("agy", Some("claude-opus-5-5"), Some("high"), true)), vec!["--model", "claude-opus-5-5-high"], "摺疊後模型與強度分開存，啟動組回");
