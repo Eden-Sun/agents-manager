@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -93,5 +94,90 @@ func TestTheWriteBudgetIsConfigurablePerDatabaseAndZeroMeansNoLimitLikeRust(t *t
 	other := openRWForTest(t, makeDataDir(t, schemaguard.PinnedVersion))
 	if got := writeTxBudgetOf(context.Background(), laneFor(other)); got != writeTxBudget {
 		t.Fatalf("the setting is per database: %v", got)
+	}
+}
+
+type txFault struct{ sentinel error }
+
+func (e txFault) Error() string        { return "tx fault" }
+func (e txFault) Is(target error) bool { return target == e.sentinel }
+
+func TestARollbackFailureNeverWrapsAnyErrorFromInsideTheTransaction(t *testing.T) {
+	t.Parallel()
+	rw := openRWForTest(t, makeDataDir(t, schemaguard.PinnedVersion))
+	deferred := errors.New("api retention deferred")
+	disk := errors.New("disk I/O error")
+	ctx := context.WithValue(testContext(), rollbackHookKey{}, func(*sql.Tx) error { return disk })
+	for name, inner := range map[string]error{
+		"wrapped sentinel": fmt.Errorf("scan: %w", deferred),
+		"joined sentinel":  errors.Join(errors.New("other"), deferred),
+		"typed sentinel":   txFault{sentinel: deferred},
+	} {
+		err := WithWriteTx(ctx, rw, func(*sql.Tx) error { return inner })
+		if !errors.Is(err, ErrWriteTxRollback) || !errors.Is(err, disk) {
+			t.Fatal(name, err)
+		}
+		var fault txFault
+		if errors.Is(err, deferred) || errors.As(err, &fault) {
+			t.Fatal(name, "the rollback failure must not unwrap to the transaction's own error:", err)
+		}
+	}
+}
+
+func TestTheDefaultWriteBudgetIsExactlyTwoSeconds(t *testing.T) {
+	t.Parallel()
+	if writeTxBudget != 2*time.Second {
+		t.Fatal(writeTxBudget)
+	}
+	rw := openRWForTest(t, makeDataDir(t, schemaguard.PinnedVersion))
+	budget := writeTxBudgetOf(context.Background(), laneFor(rw))
+	if budget != 2*time.Second {
+		t.Fatal("a fresh database gets the 2 s budget:", budget)
+	}
+	start := time.Now()
+	ctx, cancel := txContext(context.Background(), budget)
+	defer cancel()
+	deadline, ok := ctx.Deadline()
+	if !ok || deadline.Before(start.Add(2*time.Second)) || deadline.After(time.Now().Add(2*time.Second)) {
+		t.Fatal("the transaction deadline is 2 s out:", deadline.Sub(start), ok)
+	}
+}
+
+func TestANonPositiveWriteBudgetMeansNoDeadline(t *testing.T) {
+	t.Parallel()
+	for _, d := range []time.Duration{0, -1, -time.Hour} {
+		ctx, cancel := txContext(context.Background(), d)
+		_, has := ctx.Deadline()
+		cancel()
+		if has {
+			t.Fatal(d, "must not set a deadline")
+		}
+	}
+	ctx, cancel := txContext(context.Background(), time.Nanosecond)
+	_, has := ctx.Deadline()
+	cancel()
+	if !has {
+		t.Fatal("the smallest positive budget still sets a deadline")
+	}
+	rw := openRWForTest(t, makeDataDir(t, schemaguard.PinnedVersion))
+	slow := func(ctx context.Context, key string) error {
+		return WithWriteTx(ctx, rw, func(tx *sql.Tx) error {
+			time.Sleep(60 * time.Millisecond)
+			_, err := tx.Exec("INSERT INTO quota_cache (key, quota_json, updated_at) VALUES (?, '{}', 't')", key)
+			return err
+		})
+	}
+	SetWriteTxBudget(rw, -time.Second)
+	if err := slow(context.Background(), "tx-neg-db"); err != nil {
+		t.Fatal("a negative database budget means no limit:", err)
+	}
+	SetWriteTxBudget(rw, 20*time.Millisecond)
+	for _, d := range []time.Duration{0, -time.Second} {
+		if err := slow(WithWriteTxBudget(context.Background(), d), "tx-ctx-"+d.String()); err != nil {
+			t.Fatal(d, "a non-positive context budget lifts the database limit:", err)
+		}
+	}
+	if quotaRows(t, rw) != 3 {
+		t.Fatal("all unlimited writes commit")
 	}
 }
