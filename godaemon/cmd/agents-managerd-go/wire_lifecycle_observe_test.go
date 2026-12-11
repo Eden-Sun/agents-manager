@@ -181,6 +181,7 @@ func TestObserveRuntimeIsBuiltOnceWithNoNilDependency(t *testing.T) {
 	problems = append(problems, depsFields(reflect.ValueOf(h.hookDeps(r)), "hookDeps")...)
 	problems = append(problems, depsFields(reflect.ValueOf(h.observedDeps(r)), "observedDeps")...)
 	problems = append(problems, depsFields(reflect.ValueOf(h.transcriptDeps(r)), "transcriptDeps")...)
+	problems = append(problems, depsFields(reflect.ValueOf(h.clients(r)), "clients")...)
 	problems = append(problems, nilFields(reflect.ValueOf(rt.processor), "processor", false)...)
 	problems = append(problems, nilFields(reflect.ValueOf(rt.tracker), "tracker", false)...)
 	problems = append(problems, nilFields(reflect.ValueOf(rt.transcript), "transcript", true)...)
