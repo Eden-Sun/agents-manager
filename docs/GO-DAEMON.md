@@ -171,6 +171,13 @@ Go 入口（`server.New`）對 Rust 的 URI 解析器不收的 request target �
 - 尚未接（等前面的單進 main）：`hook-spool-scanner` 迴圈（建構函式在 W1D #2529）、#2540 的服務（`obsUnported2540` 七項目前回 `observewire.Unported`）、真 core 回放守門（錄製樣本在 #2504）。
 - 對照表：`reports/go-p3-2520-test-mapping.tsv`。
 
+### live 畫面觀察（#2544，`internal/livesweep`、`internal/bgjobsobs`、`cmd/agents-managerd-go/wire_livesweep.go`）
+
+- 對應 Rust `runners/update_watch.rs` 的 `sweep_runs` 每輪對每個 running run 順手做的觀察：`claude_live`、`grok_live`、`agy_live` 與 `runners::background_jobs::observe`。Rust 沒有獨立迴圈，Go 也不另起：`livesweep.Observer` 只提供 `Observe(ctx, run, kind, screen)` 與 `Retain(ctx, active)`，由 update watcher 傳入它已讀好的畫面（grok／agy visible 60 行、claude／codex 80 行）與完整 active ID 集合。
+- 分派：grok 以畫面當 hint 呼叫 `groklive.SyncRuntime`；agy 先記背景工作再 `agylive.SyncRuntime`；claude 先記背景工作再 `claudelive.Observe`；codex 只記背景工作；沒有 pane 或不認得的 kind 不動。`Retain` 清背景工作帳、claude 基準、agy 橫幅嘗試次數。
+- 讀畫面一律經 `RunPaneReader`，先依 runID 查 DB，run 存在、pane 非 NULL 且等於要讀的 pane 才以該 run 的 bot 與 `herdr_session` 讀；reader 回錯就算讀不到。core 只有一份 `lcaux.BackgroundCounts`（`c.bgCounts`），supervisor 的 idle-sleep 讀同一份。
+- **尚未接（owner：#2538 update watcher，am-repo-jvj3bt／`go/2538`）**：正式 update watcher 每 30 秒的巡檢還沒呼叫 `Observer.Observe`／`Retain`，因為 watcher 尚未進 main。它進 main 後，把 `c.livesweep.observer` 接到它的 `ObserveRunScreen`／`RetainRunState` 掛點，並補「每輪自動觸發」的守門測試。另外兩項：claude 背景工作的 hook 對帳 `Reconcile` 目前原樣回傳畫面數，Rust 會採用寬限內的 hook 帳（屬 #2520）；Rust 背景清理一併清掉的 hook 帳與 composer warnings 也屬 #2520。Rust 同一輪的 codex runtime／prompt cache 與 claude prompt suggestion 不在本 Observer，仍是 #2544 的其他缺口。
+
 ## P3 事件匯流排與 `/ws`（P3-0d，`internal/eventbus`、`internal/ws`）
 
 元件在 P3-0d；接線在 W8（#2526，`cmd/agents-managerd-go/wire_events.go`）：
