@@ -112,7 +112,7 @@ daemon/src/api_bot/retention_tests.rs	r2_proof_read_error_preserves_session_and_
 daemon/src/api_bot/retention_tests.rs	r2_closed_startup_gate_never_prunes	godaemon/internal/apibot/runtime/retention_test.go	TestR2ClosedStartupGateNeverPrunes — restart_app 以未 ready 的 StartupGate 新建 Runtime 表示
 daemon/src/api_bot/retention_tests.rs	r2_changed_expiry_or_restore_invalidates_candidate_fence	godaemon/internal/apibot/runtime/retention_test.go	TestR2ChangedExpiryOrRestoreInvalidatesCandidateFence — race_point api_retention_before_tx 對應 Config.Race
 daemon/src/api_bot/retention_tests.rs	r2_failed_first_scan_is_retried_after_storage_repair	godaemon/internal/apibot/runtime/retention_test.go	TestR2FailedFirstScanIsRetriedAfterStorageRepair — 部分：第一次掃描改直接呼叫 RetentionScanOnce；schedule_retention_after_delete 背景排程 PENDING #2523（W4）
-daemon/src/api_bot/retention_tests.rs	r2_hourly_ticker_scans_only_after_first_hour		PENDING #2523（W4）：spawn_retention_ticker 背景 ticker 接線
+daemon/src/api_bot/retention_tests.rs	r2_hourly_ticker_scans_only_after_first_hour	godaemon/internal/apibot/runtime/retention_loop_test.go	TestR2HourlyTickerScansOnlyAfterFirstHour（#2523 W4 的 Retention.Loop）
 daemon/src/api_bot/retention_tests.rs	r2_unresolved_receipt_retains_all_ledger_and_message_data	godaemon/internal/apibot/runtime/retention_test.go	TestR2UnresolvedReceiptRetainsAllLedgerAndMessageData
 daemon/src/api_bot/retention_tests.rs	r2_project_route_cleans_child_adopted_after_snapshot		PENDING #2523（W4）：project 刪除路由與 delete_after_intent race 接線
 daemon/src/api_bot/retention_tests.rs	r2_bot_kind_read_error_fails_closed	godaemon/internal/apibot/runtime/retention_test.go	TestR2BotKindReadErrorFailsClosed

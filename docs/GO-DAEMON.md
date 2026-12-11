@@ -2066,9 +2066,20 @@ Rust `daemon/src/lifecycle_tests/hookrecv/` 共 80 條：已轉譯 62、近似 7
 - shortcut：身分標記用 `*tag`（非零大小，指標相等才代表同一筆 control；零大小型別的指標可能相等）；`Install` 目前把 `OnJoined` 當成 completion owner 與 session cursor 發佈的唯一掛鉤，真正的 settle 迴圈在第二段。
 - 尚未移植：`spawn_with_dependencies_body`、`production_dependencies`、`settle_joined_completion`（含 backoff／fence／probe）、`restore_startup_cursor_body`、`startup_recovery`／`startup_abandonment`／`startup_history`、`native_start`／`native_prompt`／`native_resume`／`same_run`／`explicit_retirement`（之後各段已補，見下）。逐條 Rust 測試的狀態見 `reports/go-p3-4f-test-mapping.tsv`。
 
+### apibot 接線（W4，#2523，`wire_apibot.go`）
+
+- `c.apibot`：`StartupGate`、`Runtime`、`Recovery`、`turnenv.Env`、`preflight.Preflight`、`Production`（正式 `SpawnPorts`）、`Native`、`runner.Sweeper`、`Retention`、給 lifecycle stop 用的 `APIBots`（`c.apibot.stop`，由 W1A 的 lifecycle run 取用）。
+- 啟動序：`apibot-startup-barrier` 是 order 20 的 recover step（Rust `serve.rs` 在 HTTP 503 之後、reconcile 之前）。barrier 要求 `state.Startup` 尚未就緒，否則判 `api_startup_not_exclusive` 並隔離，一次開機只判一次。
+- 迴圈：`apibot-retention`（`Retention.Loop`，第一次掃描在一小時後，之後每小時 `RetentionScanOnce`，#2516）、`apibot-sweeper`；`native.Close` 掛 `c.onShutdown`。
+- `internal/apibot/runtime.Production`：`Plan`（validated_turn、限制、系統提示、附件、每小時保險絲）、`VerifyProof`、`AdmitNativeDelivery`、`FailPendingTurn`；`ComposeSystemPrompt` 對應 `prompt.rs`。環境由 `runtime.TurnEnv` 提供。
+- `internal/apibot/turnenv.Env` 是 `TurnEnv` 的正式實作：限制與 key source 讀 `config.Config`（`[claude_api.api_bot]`／`[openai_api.api_bot]`），本機工具 `tools.NewLocal`、遠端 `tools.NewRemote`，附件走 `api/misc.ReadAttachment`。
+- `internal/apibot/tools.Local`（Rust `LocalTools`）：編輯器在開啟時釘住工作目錄 fd，每層 `openat(O_NOFOLLOW)`，只改單一連結的一般檔；bash 經 `ports.SandboxExecPort`（bwrap 參數在 `hostexec/sandbox_linux.go`），先過 kill guard 與 64 KiB 上限才進沙箱。非 unix 平台一律拒絕。
+- 晚綁定的輸入（`c.apibot.peers`，別的領域還沒進 core 前維持未接線、一律 fail-closed，`apibotPeers.missing()` 列出還缺哪些）：`Stop`（W1A 的 `stop.Service`；未接時 `StopBotLocked`／`BeginStop` 回 `upstream`）、`AgentMD`（W1A 的 `setup.Deps.LoadAgentMD`；未接時組系統提示回 `upstream`，回合不送出）、`Messages`（W1D 的 `messages.Service`；未接時 `message_added` 不送、記 warn）、`Auth`（W6 的 `hostauth.Manager`；未接時遠端專案視為未登記）。事件走 `apibotSink`，每次呼叫才讀 `c.rt.EventSink`／`TurnEvents`（W8），沒接上回 unavailable。
+- 其餘待別的單（`apibotGaps`）：設定目前每次讀 shadow 目錄的 `config.toml`（W6 的 config store 進 core 後改讀 store）；shadow 的 `HostExec` 沒有沙箱，本機工具一律拒絕；bot 的 `web_search`／`web_fetch` 設定預設值（#2534／#2510）；`api_native_prompt` 受理路徑（#2547，commit 後呼叫 `Production.SpawnNative`）。
+
 ### StartPreflight 正式實作（#2514，`internal/apibot/preflight`）
 
-`runtime.StartPreflight` 的正式實作；`Native.dependenciesReady` 的流程（gate、bot／project 檢查、預留門檻）仍在 `apibot/runtime`。**尚未接線**：`cmd/agents-managerd-go` 沒有建 `Native`。
+`runtime.StartPreflight` 的正式實作；`Native.dependenciesReady` 的流程（gate、bot／project 檢查、預留門檻）仍在 `apibot/runtime`。接線在 `wire_apibot.go`（W4）。
 
 | Rust 來源 | Go | 語意 |
 |---|---|---|
