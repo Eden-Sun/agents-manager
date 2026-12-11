@@ -2,20 +2,23 @@ package quota
 
 import (
 	"context"
+	"errors"
+	"fmt"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hosts"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 )
 
 type HerdrProbePane struct {
-	Herdr   ports.HerdrPort
-	Fence   ports.HostFence
-	Session ports.SessionID
+	Herdr      ports.HerdrPort
+	Fence      ports.HostFence
+	Session    ports.SessionID
+	SocketPath string
 }
 
 var _ ProbePane = HerdrProbePane{}
 
-func (p HerdrProbePane) Socket() string { return string(p.Fence.HostID) + "/" + string(p.Session) }
+func (p HerdrProbePane) Socket() string { return p.SocketPath }
 
 func (p HerdrProbePane) WorkspaceCreate(ctx context.Context, cwd, label string, env map[string]string) (string, string, error) {
 	ws, pane, err := p.Herdr.WorkspaceCreate(ctx, p.Fence, p.Session, cwd, label, env)
@@ -56,9 +59,16 @@ type RemoteProbeSessions interface {
 	ProbeTag(ctx context.Context, host string) (string, bool)
 }
 
+type ProbeSockets interface {
+	ProbeSocket(ctx context.Context, fence ports.HostFence, session ports.SessionID) (string, error)
+}
+
+var errNoProbeSockets = errors.New("probe socket resolver is not wired; refusing to open probe workspaces")
+
 type HerdrProbeClients struct {
 	Herdr    ports.HerdrPort
 	Sessions RemoteProbeSessions
+	Sockets  ProbeSockets
 }
 
 var _ ProbeClients = HerdrProbeClients{}
@@ -66,6 +76,9 @@ var _ ProbeClients = HerdrProbeClients{}
 func (c HerdrProbeClients) PortMode() ports.Mode { return c.Herdr.PortMode() }
 
 func (c HerdrProbeClients) ClientForFence(ctx context.Context, host string, fence ports.HostFence) (ProbePane, error) {
+	if c.Sockets == nil {
+		return nil, errNoProbeSockets
+	}
 	var session ports.SessionID
 	var err error
 	if fence.HostID == hosts.LocalHost {
@@ -76,7 +89,14 @@ func (c HerdrProbeClients) ClientForFence(ctx context.Context, host string, fenc
 	if err != nil {
 		return nil, err
 	}
-	return HerdrProbePane{Herdr: c.Herdr, Fence: fence, Session: session}, nil
+	socket, err := c.Sockets.ProbeSocket(ctx, fence, session)
+	if err != nil {
+		return nil, err
+	}
+	if socket == "" {
+		return nil, fmt.Errorf("no herdr socket for session `%s` on host `%s`", session, host)
+	}
+	return HerdrProbePane{Herdr: c.Herdr, Fence: fence, Session: session, SocketPath: socket}, nil
 }
 
 func (c HerdrProbeClients) ProbeTag(ctx context.Context, host string) (string, bool) {
