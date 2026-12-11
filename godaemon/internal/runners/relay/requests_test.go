@@ -2,6 +2,7 @@ package relay
 
 import (
 	"errors"
+	"math"
 	"os"
 	"regexp"
 	"strings"
@@ -832,5 +833,57 @@ func TestRelayRequestSQLMatchesTheRustFileVerbatim(t *testing.T) {
 	}
 	if !strings.Contains(string(sd), sqlExpertInternal) || !strings.Contains(string(sd), "Err(_) => Some(String::new())") {
 		t.Error("expert_internal drifted from specialist_dispatch.rs")
+	}
+}
+
+func TestTheFollowupWindowArithmeticIsChronosCheckedArithmetic(t *testing.T) {
+	base := time.Date(2026, 12, 11, 0, 0, 0, 0, time.UTC)
+	if c, ok := WindowCutoff(base, FollowCfg{WindowSec: 9223372037}); !ok || c != "1734-09-01T00:12:43.000Z" {
+		t.Fatalf("cutoff %q %v", c, ok)
+	}
+	if u, ok := ShiftSecs(base, 9223372037); !ok || isoMillis(u) != "2319-03-22T23:47:17.000Z" {
+		t.Fatalf("until %v %v", u, ok)
+	}
+	edge := time.Date(262142, 12, 31, 23, 59, 58, 0, time.UTC)
+	if _, ok := ShiftSecs(edge, 1); !ok {
+		t.Fatal("the last chrono second is in range")
+	}
+	if _, ok := ShiftSecs(edge, 2); ok {
+		t.Fatal("past chrono's last year")
+	}
+	if _, ok := ShiftSecs(time.Date(-262143, 1, 1, 0, 0, 1, 0, time.UTC), -2); ok {
+		t.Fatal("before chrono's first year")
+	}
+	if got := isoMillis(time.Date(10000, 1, 1, 0, 0, 0, 0, time.UTC)); got != "+10000-01-01T00:00:00.000Z" {
+		t.Fatal(got)
+	}
+	if s, ok := secsSince("1700-01-01T00:00:00.500Z", base); !ok || s != 10317283199 {
+		t.Fatalf("secsSince %d", s)
+	}
+	if s, _ := secsSince("2026-12-11T00:00:01.500Z", base); s != -1 {
+		t.Fatalf("secsSince truncates toward zero: %d", s)
+	}
+	if s, _ := secsSince("2026-12-11T00:00:01.200Z", base.Add(700*time.Millisecond)); s != 0 {
+		t.Fatalf("-0.5 s truncates to 0: %d", s)
+	}
+	for _, secs := range []int64{math.MaxInt64, math.MaxInt64 - base.Unix() - 1, math.MinInt64, -math.MaxInt64} {
+		if _, ok := ShiftSecs(base, secs); ok {
+			t.Fatalf("%d s is outside chrono's range", secs)
+		}
+	}
+}
+
+func TestAFollowupWindowPastTimeDurationStillWaits(t *testing.T) {
+	t.Parallel()
+	f := newFollowFx(t, -5*time.Second, -3*time.Second)
+	cfg := FollowCfg{WindowSec: 9223372037}
+	if err := f.deps.followup(f.ctx, f.id, cfg); err != nil {
+		t.Fatal(err)
+	}
+	notified := f.str("SELECT notified_at FROM relay_requests WHERE id=?", f.id)
+	n, _ := time.Parse(time.RFC3339Nano, *notified)
+	want := time.Unix(n.Unix()+9223372037, int64(n.Nanosecond())).UTC().Format("2006-01-02T15:04:05.000Z")
+	if v := f.deps.FollowupView(f.ctx, f.id, f.p.a, f.p.b, &f.t0, notified, cfg); v["state"] != "waiting" || v["until"] != want {
+		t.Fatalf("view = %v, want until %s", v, want)
 	}
 }

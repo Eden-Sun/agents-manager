@@ -41,7 +41,22 @@ var (
 	errAPIBotsMissing  = errors.New("relay runner: api bot port not wired")
 )
 
-func isoMillis(t time.Time) string { return t.UTC().Format("2006-01-02T15:04:05.000Z") }
+func isoMillis(t time.Time) string { return rstime.Time{Instant: t}.ISOMillis() }
+
+var (
+	chronoMin = time.Date(-262143, 1, 1, 0, 0, 0, 0, time.UTC)
+	chronoMax = time.Date(262142, 12, 31, 23, 59, 59, 999_999_999, time.UTC)
+)
+
+func ShiftSecs(t time.Time, secs int64) (time.Time, bool) {
+	out := time.Unix(t.Unix()+secs, int64(t.Nanosecond())).UTC()
+	return out, !out.Before(chronoMin) && !out.After(chronoMax)
+}
+
+func WindowCutoff(now time.Time, cfg FollowCfg) (string, bool) {
+	t, ok := ShiftSecs(now, -cfg.WindowSec)
+	return isoMillis(t), ok
+}
 
 func parseTS(s string) (time.Time, bool) {
 	t, ok := rstime.ParseRFC3339(s)
@@ -81,7 +96,14 @@ func secsSince(ts string, now time.Time) (int64, bool) {
 	if !ok {
 		return 0, false
 	}
-	return int64(now.Sub(t) / time.Second), true
+	d, ns := now.Unix()-t.Unix(), now.Nanosecond()-t.Nanosecond()
+	switch {
+	case d > 0 && ns < 0:
+		d--
+	case d < 0 && ns > 0:
+		d++
+	}
+	return d, true
 }
 
 type sender struct {
@@ -522,7 +544,10 @@ func (d *Deps) FollowupView(ctx context.Context, id, from, to string, turn, noti
 		return nil
 	}
 	n, _ := parseTS(*notifiedAt)
-	until := n.Add(time.Duration(cfg.WindowSec) * time.Second)
+	until, ok := ShiftSecs(n, cfg.WindowSec)
+	if !ok {
+		return nil
+	}
 	scan, err := d.followScan(ctx, id, from, to, *turn)
 	if err != nil {
 		return nil
@@ -538,7 +563,11 @@ func (d *Deps) FollowupView(ctx context.Context, id, from, to string, turn, noti
 }
 
 func (d *Deps) followupSweep(ctx context.Context, cfg FollowCfg) {
-	cutoff := isoMillis(time.Now().Add(-time.Duration(cfg.WindowSec) * time.Second))
+	cutoff, ok := WindowCutoff(time.Now(), cfg)
+	if !ok {
+		slog.Warn("relay followup sweep skipped: window is outside chrono's range", "window_sec", cfg.WindowSec)
+		return
+	}
 	var ids []string
 	if err := d.read(func(q db.CoreConn) error {
 		var err error
@@ -702,7 +731,11 @@ func (d *Deps) followup(ctx context.Context, id string, cfg FollowCfg) error {
 	if !ok {
 		return fmt.Errorf("relay followup: notified_at %q is not RFC 3339", notifiedAt)
 	}
-	until := isoMillis(n.Add(time.Duration(cfg.WindowSec) * time.Second))
+	untilAt, ok := ShiftSecs(n, cfg.WindowSec)
+	if !ok {
+		return fmt.Errorf("relay followup: %s plus %d s is outside chrono's range", notifiedAt, cfg.WindowSec)
+	}
+	until := isoMillis(untilAt)
 	text := fmt.Sprintf("[daemon 請求結果通知（後續，第 %d 則，最終：否），不是新請求] request_id=%s\n%s\n仍會追蹤目標接續的回合，直到目標開始新工作或 %s。\n\n%s", seq, id, answer, until, lcaux.NoticeEnd)
 	if d.Prompter == nil {
 		return errPrompterMissing
