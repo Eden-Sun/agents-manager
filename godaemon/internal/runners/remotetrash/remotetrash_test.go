@@ -1289,6 +1289,90 @@ func TestAnUnconfirmedScriptIsAnError(t *testing.T) {
 	}
 }
 
+func TestLinesEndOnlyAtALineFeedLikeRust(t *testing.T) {
+	for out, want := range map[string][]string{
+		"":             nil,
+		"\n":           {""},
+		"a":            {"a"},
+		"a\n":          {"a"},
+		"a\r\n":        {"a"},
+		"a\r":          {"a\r"},
+		"a\r\r\n":      {"a\r"},
+		"a\rb\n":       {"a\rb"},
+		"a\n\nb":       {"a", "", "b"},
+		"a\r\nb\r":     {"a", "b\r"},
+		"a\n\r":        {"a", "\r"},
+		"a\r\n\r\n":    {"a", ""},
+		"AM_IDS_END\r": {"AM_IDS_END\r"},
+	} {
+		if got := lines(out); !slices.Equal(got, want) {
+			t.Errorf("%q: %q", out, got)
+		}
+	}
+}
+
+type listingAs struct {
+	*shell
+	out string
+}
+
+func (l *listingAs) Exec(ctx context.Context, fence ports.HostFence, script string, stdin []byte) (ports.ExecResult, error) {
+	if isListing(script) {
+		return ports.ExecResult{Stdout: l.out}, nil
+	}
+	return l.shell.Exec(ctx, fence, script, stdin)
+}
+
+func isGC(script string) bool { return strings.Contains(script, "AM_TRASH_GC") }
+
+func TestAListingWhoseEndMarkerEndsInALoneCarriageReturnStopsTheRound(t *testing.T) {
+	for _, c := range []struct {
+		name, out string
+		confirmed bool
+	}{
+		{"bare", "AM_IDS_END", true},
+		{"lf", "AM_IDS_END\n", true},
+		{"crlf", "AM_IDS_END\r\n", true},
+		{"lone-cr", "AM_IDS_END\r", false},
+		{"lone-cr-after-ids", "AM_ID a\r\nAM_IDS_END\r", false},
+		{"cr-cr-lf", "AM_IDS_END\r\r\n", false},
+		{"cr-inside", "AM_IDS_END\rAM_ID a\n", false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			b := remote(t, "trashbox-end-"+c.name)
+			answer := &listingAs{shell: b.sh, out: c.out}
+			tr := New(Deps{Store: b.store, Locks: b.locks, Hosts: b.hosts, Exec: answer, Clock: b.clock})
+			live := b.bot("alfa")
+			remotepurge.Record(b.ctx, b.store, live, b.host, true, "")
+
+			ids, err := tr.BackedUpIDs(b.ctx, b.fence())
+			if c.confirmed != (err == nil) {
+				t.Error("listing", ids, err)
+			}
+			if err != nil && !strings.Contains(err.Error(), "did not confirm") {
+				t.Error(err)
+			}
+
+			tr.GCHost(b.ctx, b.host)
+
+			marks := b.column("SELECT bot_id FROM remote_bot_dir_purges")
+			gcs := b.sh.count(isGC)
+			if c.confirmed {
+				if len(marks) != 0 || gcs != 1 {
+					t.Fatal("a confirmed empty listing forgets the mark and goes on to clean", len(marks), gcs)
+				}
+				return
+			}
+			if len(marks) != 1 || *marks[0] != live {
+				t.Fatal("an unconfirmed listing must leave the purge mark alone", len(marks))
+			}
+			if gcs != 0 || b.sh.count(isRestore) != 0 {
+				t.Fatal("an unconfirmed listing must stop the round before any restore or clean", gcs)
+			}
+		})
+	}
+}
+
 type scripted struct {
 	shell
 	out      string

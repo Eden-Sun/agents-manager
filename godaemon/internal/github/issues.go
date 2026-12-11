@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"sort"
 	"strings"
 	"sync"
@@ -257,12 +259,11 @@ func (g *Detector) runOnHost(ctx context.Context, host, script string, timeout t
 }
 
 func (g *Detector) ListSubmodules(ctx context.Context, p db.Project, refresh bool) ([]Submodule, *Error) {
-	now := g.now()
 	if !refresh {
 		g.d.Submodules.mu.Lock()
 		e, ok := g.d.Submodules.m[p.ID]
 		g.d.Submodules.mu.Unlock()
-		if ok && now.Sub(e.at) < IssuesTTL {
+		if ok && g.now().Sub(e.at) < IssuesTTL {
 			return e.v, nil
 		}
 	}
@@ -293,7 +294,7 @@ func (g *Detector) ListSubmodules(ctx context.Context, p db.Project, refresh boo
 	}
 	sort.Slice(subs, func(i, j int) bool { return subs[i].Path < subs[j].Path })
 	g.d.Submodules.mu.Lock()
-	g.d.Submodules.m[p.ID] = stamped[[]Submodule]{now, subs}
+	g.d.Submodules.m[p.ID] = stamped[[]Submodule]{g.now(), subs}
 	g.d.Submodules.mu.Unlock()
 	return subs, nil
 }
@@ -350,7 +351,13 @@ func decode(out string, into any) *Error {
 	cleaned := strings.TrimSpace(StripANSI(out))
 	dec := json.NewDecoder(bytes.NewReader([]byte(cleaned)))
 	dec.UseNumber()
-	if err := dec.Decode(into); err != nil {
+	err := dec.Decode(into)
+	if err == nil {
+		if _, more := dec.Token(); more != io.EOF {
+			err = errors.New("trailing characters")
+		}
+	}
+	if err != nil {
 		return GHError(fmt.Sprintf("gh 回的不是 JSON（%v）: %s", err, cleaned))
 	}
 	return nil
@@ -372,9 +379,8 @@ func (g *Detector) ListIssues(ctx context.Context, projectID, repo, state string
 		return nil, e
 	}
 	key := fmt.Sprintf("%s|%s|%s|%d|%s", p.ID, repo, state, limit, query)
-	now := g.now()
 	if !refresh {
-		if v, ok := g.d.Issues.get(key, now); ok {
+		if v, ok := g.d.Issues.get(key, g.now()); ok {
 			return v, nil
 		}
 	}
@@ -403,7 +409,7 @@ func (g *Detector) ListIssues(ctx context.Context, projectID, repo, state string
 		"fetched_at":     db.Now(),
 		"issues":         issues,
 	}
-	g.d.Issues.Remember(key, v, now)
+	g.d.Issues.Remember(key, v, g.now())
 	return v, nil
 }
 

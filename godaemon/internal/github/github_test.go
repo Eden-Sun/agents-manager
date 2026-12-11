@@ -286,17 +286,18 @@ type env struct {
 	exec  *fakeExec
 	ev    *events
 	cache *Cache
+	clock *portstest.FakeClock
 	g     *Detector
 }
 
 func newEnv(t *testing.T) *env {
 	t.Helper()
 	store, _ := testdb.ShadowStore(t, "")
-	e := &env{t: t, ctx: context.Background(), store: store, auth: portstest.NewFakeHostAuthority(portstest.NewCallLog()), exec: &fakeExec{}, ev: &events{}, cache: NewCache()}
+	e := &env{t: t, ctx: context.Background(), store: store, auth: portstest.NewFakeHostAuthority(portstest.NewCallLog()), exec: &fakeExec{}, ev: &events{}, cache: NewCache(), clock: portstest.NewFakeClock(1791115200000)}
 	e.auth.SetLive(LocalHost, 1)
 	e.g = NewDetector(Deps{
 		Store: store, Exec: e.exec, Auth: e.auth, Events: e.ev, Cache: e.cache,
-		Issues: NewIssuesCache(), Submodules: NewSubmodulesCache(), Clock: portstest.NewFakeClock(1791115200000),
+		Issues: NewIssuesCache(), Submodules: NewSubmodulesCache(), Clock: e.clock,
 		RemotePath: func(context.Context, string) string { return "" },
 	})
 	return e
@@ -615,6 +616,83 @@ func TestGetIssueReturnsTheFullBody(t *testing.T) {
 	}
 	if _, er := e.g.GetIssue(e.ctx, "p", "", 9); er == nil || !strings.Contains(er.Msg, "找不到") {
 		t.Fatalf("%v", er)
+	}
+}
+
+func TestAGhAnswerWithAnythingAfterTheJSONIsRejectedAndNeverCached(t *testing.T) {
+	e := newEnv(t)
+	e.project("p", LocalHost, "/repo/p")
+	a, _ := ParseRemote("git@github.com:owner/r.git")
+	e.cache.publish("p", &a)
+	answer := ""
+	e.exec.run = func(string, string) (ports.ExecResult, error) { return ok(answer) }
+	for _, bad := range []string{"[] trailing", "[] []", "[]]", "[]\n{}", "[] 0", "[]\x00"} {
+		answer = bad
+		if v, er := e.g.ListIssues(e.ctx, "p", "", "open", 30, nil, false); er == nil || er.Kind != ErrUpstream || !strings.Contains(er.Msg, "gh 回的不是 JSON") {
+			t.Fatalf("%q: %v %v", bad, v, er)
+		}
+		if len(e.g.d.Issues.m) != 0 {
+			t.Fatalf("%q was cached", bad)
+		}
+	}
+	for _, bad := range []string{"{} trailing", "{} {}", "{}}", "{} null"} {
+		answer = bad
+		if v, er := e.g.GetIssue(e.ctx, "p", "", 9); er == nil || er.Kind != ErrUpstream || !strings.Contains(er.Msg, "gh 回的不是 JSON") {
+			t.Fatalf("%q: %v %v", bad, v, er)
+		}
+	}
+	before := e.exec.count()
+	answer = "\x1b[1m \r\n\t[] \t\r\n\x1b[m\n"
+	if v, er := e.g.ListIssues(e.ctx, "p", "", "open", 30, nil, false); er != nil || len(v["issues"].([]any)) != 0 {
+		t.Fatalf("%v %v", v, er)
+	}
+	if _, er := e.g.ListIssues(e.ctx, "p", "", "open", 30, nil, false); er != nil || e.exec.count() != before+1 {
+		t.Fatal("the well-formed answer is the one that gets cached")
+	}
+}
+
+func TestTheCacheWindowStartsWhenTheAnswerIsStoredNotWhenTheQueryBegan(t *testing.T) {
+	e := newEnv(t)
+	e.project("p", LocalHost, "/repo/p")
+	a, _ := ParseRemote("git@github.com:owner/r.git")
+	e.cache.publish("p", &a)
+	slow := 100 * time.Second
+	e.exec.run = func(_, cmd string) (ports.ExecResult, error) {
+		e.clock.Advance(slow)
+		if strings.Contains(cmd, "gh issue list") {
+			return ok("[]")
+		}
+		return ok("vendor/z|git@github.com:o/z.git\n")
+	}
+	p := db.Project{ID: "p", Host: LocalHost, Path: "/repo/p"}
+	list := func() {
+		t.Helper()
+		if _, er := e.g.ListIssues(e.ctx, "p", "", "open", 30, nil, false); er != nil {
+			t.Fatal(er)
+		}
+	}
+	subs := func() {
+		t.Helper()
+		if _, er := e.g.ListSubmodules(e.ctx, p, false); er != nil {
+			t.Fatal(er)
+		}
+	}
+	for name, ask := range map[string]func(){"issues": list, "submodules": subs} {
+		before := e.exec.count()
+		ask()
+		if e.exec.count() != before+1 {
+			t.Fatal(name, "the first ask runs the query")
+		}
+		e.clock.Advance(IssuesTTL - time.Second)
+		ask()
+		if e.exec.count() != before+1 {
+			t.Fatal(name, "a slow query must not eat into the 120 seconds")
+		}
+		e.clock.Advance(time.Second)
+		ask()
+		if e.exec.count() != before+2 {
+			t.Fatal(name, "120 seconds after it was stored the answer is stale")
+		}
 	}
 }
 

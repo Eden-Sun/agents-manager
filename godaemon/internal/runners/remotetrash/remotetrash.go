@@ -113,12 +113,14 @@ func gcScript(home, remoteRoot string, cutoff int64, maxKB uint64, known []strin
 }
 
 func lines(out string) []string {
-	parts := strings.Split(out, "\n")
-	if n := len(parts); n > 0 && parts[n-1] == "" {
+	parts := strings.SplitAfter(out, "\n")
+	if n := len(parts); parts[n-1] == "" {
 		parts = parts[:n-1]
 	}
 	for i, p := range parts {
-		parts[i] = strings.TrimSuffix(p, "\r")
+		if line, ended := strings.CutSuffix(p, "\n"); ended {
+			parts[i] = strings.TrimSuffix(line, "\r")
+		}
 	}
 	return parts
 }
