@@ -14,9 +14,8 @@ use axum::extract::{Request, State};
 use axum::http::{header, HeaderMap, StatusCode};
 use axum::middleware::Next;
 use axum::response::Response;
-use futures::StreamExt;
 use http_body::{Body as _, Frame, SizeHint};
-use http_body_util::{BodyExt, BodyStream, StreamBody};
+use http_body_util::BodyExt;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions};
@@ -565,10 +564,6 @@ pub async fn http_middleware(State(rec): State<Arc<GoldenRecorder>>, req: Reques
     let status = res.status().as_u16();
     let res_headers = res.headers().clone();
     let req_seen = req_tap.as_ref().map(|t| std::mem::take(&mut *lock_tap(t)));
-    let req_cap = match &req_seen {
-        None => BodyCapture::Omitted("too_large"),
-        Some(seen) => seen.capture(),
-    };
 
     if status == StatusCode::SWITCHING_PROTOCOLS.as_u16() || is_event_stream(&res_headers) || content_len_exceeds(&res_headers, MAX_BODY_BYTES) {
         let reason = if is_event_stream(&res_headers) || status == 101 { "stream" } else { "too_large" };
@@ -577,7 +572,7 @@ pub async fn http_middleware(State(rec): State<Arc<GoldenRecorder>>, req: Reques
             path: &path,
             query: query.as_deref(),
             req_headers: &req_headers,
-            req_body: req_cap,
+            req_body: req_capture(&req_seen),
             status,
             res_headers: &res_headers,
             res_body: BodyCapture::Omitted(reason),
@@ -589,34 +584,8 @@ pub async fn http_middleware(State(rec): State<Arc<GoldenRecorder>>, req: Reques
     }
 
     let (res_parts, res_body) = res.into_parts();
-    match capture_body(res_body, MAX_BODY_BYTES).await {
-        Captured::Whole(bytes, body) => {
-            rec.record_http(&HttpCall {
-                method: &method,
-                path: &path,
-                query: query.as_deref(),
-                req_headers: &req_headers,
-                req_body: req_cap,
-                status,
-                res_headers: &res_headers,
-                res_body: BodyCapture::Bytes(bytes.as_ref()),
-            });
-            Response::from_parts(res_parts, body)
-        }
-        Captured::Passthrough(body, reason) => {
-            rec.record_http(&HttpCall {
-                method: &method,
-                path: &path,
-                query: query.as_deref(),
-                req_headers: &req_headers,
-                req_body: req_cap,
-                status,
-                res_headers: &res_headers,
-                res_body: BodyCapture::Omitted(reason),
-            });
-            Response::from_parts(res_parts, body)
-        }
-    }
+    let call = PendingCall { method, path, query, req_headers, req_seen, status, res_headers };
+    Response::from_parts(res_parts, ResTee::wrap(res_body, MAX_BODY_BYTES, rec, call))
 }
 
 #[derive(Default)]
@@ -704,41 +673,100 @@ impl http_body::Body for ReqTee {
     }
 }
 
-enum Captured {
-    Whole(Bytes, Body),
-    Passthrough(Body, &'static str),
+fn req_capture(seen: &Option<ReqSeen>) -> BodyCapture<'_> {
+    match seen {
+        None => BodyCapture::Omitted("too_large"),
+        Some(seen) => seen.capture(),
+    }
 }
 
-fn replay(frames: Vec<Frame<Bytes>>, err: Option<axum::Error>, rest: Body) -> Body {
-    let head = futures::stream::iter(frames.into_iter().map(Ok).chain(err.map(Err)));
-    Body::new(StreamBody::new(head.chain(BodyStream::new(rest))))
+struct PendingCall {
+    method: String,
+    path: String,
+    query: Option<String>,
+    req_headers: HeaderMap,
+    req_seen: Option<ReqSeen>,
+    status: u16,
+    res_headers: HeaderMap,
 }
 
-async fn capture_body(mut body: Body, max: usize) -> Captured {
-    let mut frames: Vec<Frame<Bytes>> = Vec::new();
-    let mut len = 0;
-    while let Some(item) = body.frame().await {
-        match item {
-            Ok(frame) => {
-                let size = frame.data_ref().map_or(0, Bytes::len);
-                frames.push(frame);
-                if len + size > max {
-                    return Captured::Passthrough(replay(frames, None, body), "too_large");
-                }
-                len += size;
-            }
-            Err(e) => return Captured::Passthrough(replay(frames, Some(e), body), "body_error"),
+struct ResTee {
+    inner: Body,
+    max: usize,
+    buf: Vec<u8>,
+    rec: Arc<GoldenRecorder>,
+    call: Option<PendingCall>,
+}
+
+impl ResTee {
+    fn wrap(inner: Body, max: usize, rec: Arc<GoldenRecorder>, call: PendingCall) -> Body {
+        let mut tee = ResTee { inner, max, buf: Vec::new(), rec, call: Some(call) };
+        if tee.inner.is_end_stream() {
+            tee.finish(None);
         }
+        Body::new(tee)
     }
-    let mut buf = Vec::with_capacity(len);
-    for data in frames.iter().filter_map(Frame::data_ref) {
-        buf.extend_from_slice(data);
+
+    fn finish(&mut self, omitted: Option<&'static str>) {
+        let Some(call) = self.call.take() else {
+            return;
+        };
+        let buf = std::mem::take(&mut self.buf);
+        self.rec.record_http(&HttpCall {
+            method: &call.method,
+            path: &call.path,
+            query: call.query.as_deref(),
+            req_headers: &call.req_headers,
+            req_body: req_capture(&call.req_seen),
+            status: call.status,
+            res_headers: &call.res_headers,
+            res_body: match omitted {
+                Some(reason) => BodyCapture::Omitted(reason),
+                None => BodyCapture::Bytes(&buf),
+            },
+        });
     }
-    let bytes = Bytes::from(buf);
-    if frames.iter().any(Frame::is_trailers) {
-        Captured::Whole(bytes, replay(frames, None, Body::empty()))
-    } else {
-        Captured::Whole(bytes.clone(), Body::from(bytes))
+}
+
+impl http_body::Body for ResTee {
+    type Data = Bytes;
+    type Error = axum::Error;
+
+    fn poll_frame(mut self: std::pin::Pin<&mut Self>, cx: &mut std::task::Context<'_>) -> std::task::Poll<Option<Result<Frame<Bytes>, axum::Error>>> {
+        let polled = std::pin::Pin::new(&mut self.inner).poll_frame(cx);
+        if let std::task::Poll::Ready(item) = &polled {
+            match item {
+                Some(Ok(frame)) => {
+                    if let Some(data) = frame.data_ref() {
+                        if self.call.is_some() && self.buf.len() + data.len() > self.max {
+                            self.finish(Some("too_large"));
+                        } else if self.call.is_some() {
+                            self.buf.extend_from_slice(data);
+                        }
+                    }
+                    if self.inner.is_end_stream() {
+                        self.finish(None);
+                    }
+                }
+                Some(Err(_)) => self.finish(Some("body_error")),
+                None => self.finish(None),
+            }
+        }
+        polled
+    }
+
+    fn is_end_stream(&self) -> bool {
+        self.inner.is_end_stream()
+    }
+
+    fn size_hint(&self) -> SizeHint {
+        self.inner.size_hint()
+    }
+}
+
+impl Drop for ResTee {
+    fn drop(&mut self) {
+        self.finish(Some("incomplete"));
     }
 }
 
@@ -767,25 +795,40 @@ impl SseTap {
         SseTap { rec, method, path, pending: Vec::new(), skipping: false }
     }
 
-    fn feed(&mut self, mut chunk: &[u8]) {
-        if self.skipping {
-            let Some(end) = chunk.iter().position(|b| *b == b'\n') else {
-                return;
+    fn feed(&mut self, chunk: &[u8]) {
+        let mut ready: Vec<u8> = Vec::new();
+        let mut rest = chunk;
+        while !rest.is_empty() {
+            let (seg, ended, next) = match rest.iter().position(|b| *b == b'\n') {
+                Some(i) => (&rest[..i], true, &rest[i + 1..]),
+                None => (rest, false, &rest[rest.len()..]),
             };
-            self.skipping = false;
-            chunk = &chunk[end + 1..];
+            rest = next;
+            if self.skipping {
+                self.skipping = !ended;
+                continue;
+            }
+            if self.pending.len() + seg.len() > MAX_SSE_PENDING_BYTES {
+                self.flush(&mut ready);
+                self.pending = Vec::new();
+                self.skipping = !ended;
+                self.rec.record_sse(&self.method, &self.path, None);
+                continue;
+            }
+            self.pending.extend_from_slice(seg);
+            if ended {
+                ready.append(&mut self.pending);
+                ready.push(b'\n');
+            }
         }
-        self.pending.extend_from_slice(chunk);
-        if let Some(end) = self.pending.iter().rposition(|b| *b == b'\n') {
-            let rest = self.pending.split_off(end + 1);
-            let done = std::mem::replace(&mut self.pending, rest);
-            self.emit(&done[..end]);
+        self.flush(&mut ready);
+    }
+
+    fn flush(&self, ready: &mut Vec<u8>) {
+        if let Some((_, lines)) = ready.split_last() {
+            self.emit(lines);
         }
-        if self.pending.len() > MAX_SSE_PENDING_BYTES {
-            self.pending = Vec::new();
-            self.skipping = true;
-            self.rec.record_sse(&self.method, &self.path, None);
-        }
+        ready.clear();
     }
 
     fn emit(&self, bytes: &[u8]) {
@@ -1188,6 +1231,8 @@ fn match_rfc3339(bytes: &[u8], i: usize) -> Option<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use futures::StreamExt;
+    use http_body_util::{BodyStream, StreamBody};
     use axum::routing::{get, post};
     use axum::Router;
     use sqlx::sqlite::SqliteConnectOptions;
@@ -2069,22 +2114,41 @@ mod tests {
         Frame::trailers(map)
     }
 
+    fn pending_call() -> PendingCall {
+        PendingCall { method: "GET".into(), path: "/x".into(), query: None, req_headers: HeaderMap::new(), req_seen: None, status: 200, res_headers: HeaderMap::new() }
+    }
+
+    async fn tee_through(body: Body, max: usize, tag: &str) -> (Vec<String>, Value) {
+        let dir = temp_dir(tag);
+        let rec = GoldenRecorder::new(dir.clone(), false);
+        let frames = describe(&frames_of(ResTee::wrap(body, max, rec, pending_call())).await);
+        let lines = read_lines(&dir.join("http.jsonl"));
+        assert_eq!(lines.len(), 1, "exactly one http record per response");
+        let _ = fs::remove_dir_all(&dir);
+        (frames, lines[0]["res_body"].clone())
+    }
+
     #[tokio::test]
     async fn captured_bodies_pass_every_frame_through_including_errors_and_trailers() {
         let body = framed(vec![Ok(Frame::data(Bytes::from("A"))), Err(std::io::Error::other("boom")), Ok(Frame::data(Bytes::from("B"))), Ok(trailers())]);
-        let Captured::Passthrough(out, reason) = capture_body(body, MAX_BODY_BYTES).await else { panic!("an errored body must pass through") };
-        assert_eq!(reason, "body_error");
-        assert_eq!(describe(&frames_of(out).await), ["data:A", "error", "data:B", "trailers:42"]);
+        let (frames, res) = tee_through(body, MAX_BODY_BYTES, "tee-error").await;
+        assert_eq!(res, json!({ "omitted": true, "reason": "body_error" }));
+        assert_eq!(frames, ["data:A", "error", "data:B", "trailers:42"]);
 
         let body = framed(vec![Ok(Frame::data(Bytes::from("A"))), Ok(Frame::data(Bytes::from("B"))), Ok(trailers())]);
-        let Captured::Whole(bytes, out) = capture_body(body, MAX_BODY_BYTES).await else { panic!("a small body is captured whole") };
-        assert_eq!(&bytes[..], b"AB");
-        assert_eq!(describe(&frames_of(out).await), ["data:A", "data:B", "trailers:42"]);
+        let (frames, res) = tee_through(body, MAX_BODY_BYTES, "tee-trailers").await;
+        assert_eq!(res, "AB");
+        assert_eq!(frames, ["data:A", "data:B", "trailers:42"]);
+
+        let body = framed(vec![Ok(Frame::data(Bytes::from("A"))), Ok(Frame::data(Bytes::from("B")))]);
+        let (frames, res) = tee_through(body, MAX_BODY_BYTES, "tee-frames").await;
+        assert_eq!(res, "AB");
+        assert_eq!(frames, ["data:A", "data:B"], "frames without trailers must not be merged");
 
         let body = framed(vec![Ok(Frame::data(Bytes::from("AB"))), Ok(Frame::data(Bytes::from("CD"))), Ok(trailers())]);
-        let Captured::Passthrough(out, reason) = capture_body(body, 3).await else { panic!("an oversized body must pass through") };
-        assert_eq!(reason, "too_large");
-        assert_eq!(describe(&frames_of(out).await), ["data:AB", "data:CD", "trailers:42"]);
+        let (frames, res) = tee_through(body, 3, "tee-large").await;
+        assert_eq!(res, json!({ "omitted": true, "reason": "too_large" }));
+        assert_eq!(frames, ["data:AB", "data:CD", "trailers:42"]);
 
         let (out, seen) = ReqTee::wrap(framed(vec![Ok(Frame::data(Bytes::from("A"))), Err(std::io::Error::other("boom")), Ok(Frame::data(Bytes::from("B"))), Ok(trailers())]), MAX_BODY_BYTES);
         assert!(matches!(lock_tap(&seen).capture(), BodyCapture::Omitted("unread")));
@@ -2094,6 +2158,61 @@ mod tests {
         let (out, seen) = ReqTee::wrap(framed(vec![Ok(Frame::data(Bytes::from("A"))), Ok(Frame::data(Bytes::from("B"))), Ok(trailers())]), MAX_BODY_BYTES);
         assert_eq!(describe(&frames_of(out).await), ["data:A", "data:B", "trailers:42"]);
         assert!(matches!(lock_tap(&seen).capture(), BodyCapture::Bytes(b"AB")));
+    }
+
+    #[tokio::test]
+    async fn the_first_frame_reaches_the_client_before_the_second_exists() {
+        let dir = temp_dir("tee-live");
+        let rec = GoldenRecorder::new(dir.clone(), false);
+        let (tx, rx) = futures::channel::mpsc::unbounded::<Result<Frame<Bytes>, std::io::Error>>();
+        tx.unbounded_send(Ok(Frame::data(Bytes::from("A")))).unwrap();
+        let mut body = ResTee::wrap(Body::new(StreamBody::new(rx)), MAX_BODY_BYTES, rec, pending_call());
+        let first = tokio::time::timeout(std::time::Duration::from_secs(5), body.frame()).await.expect("the first frame must not wait for the second");
+        assert_eq!(first.unwrap().unwrap().into_data().unwrap(), "A");
+        assert!(!dir.join("http.jsonl").exists() || read_lines(&dir.join("http.jsonl")).is_empty(), "nothing is recorded before the body ends");
+        tx.unbounded_send(Ok(Frame::data(Bytes::from("B")))).unwrap();
+        drop(tx);
+        assert_eq!(describe(&frames_of(body).await), ["data:B"]);
+        assert_eq!(read_lines(&dir.join("http.jsonl"))[0]["res_body"], "AB");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn an_overlong_sse_line_is_skipped_however_the_stream_is_chunked() {
+        let max = MAX_SSE_PENDING_BYTES;
+        let at_limit = format!("data: {}", "a".repeat(max - 6));
+        let over = format!("data: {}", "b".repeat(max - 5));
+        assert_eq!((at_limit.len(), over.len()), (max, max + 1));
+        let stream = format!("data: before\n{at_limit}\n{over}\ndata: after\n\n");
+        let bytes = stream.as_bytes();
+        let over_end = bytes.len() - "\ndata: after\n\n".len();
+        let at_end = "data: before\n".len() + at_limit.len();
+        let cuts: Vec<Vec<usize>> = vec![vec![], vec![at_end, over_end], vec![at_end + 1, over_end + 1], (1..bytes.len() / 4096 + 1).map(|i| i * 4096).collect(), vec![over_end - 1, over_end]];
+        let mut seen: Vec<Vec<Value>> = Vec::new();
+        for (i, cut) in cuts.iter().enumerate() {
+            let (_, dir, live_dir, live) = armed_trace(&format!("sse-cut-{i}")).await;
+            let rec = GoldenRecorder::with_trace(dir.clone(), false, true);
+            rec.arm_trace(&live).await.unwrap();
+            let mut tap = SseTap::new(rec.clone(), "GET".into(), "/stream".into());
+            let mut from = 0;
+            for &to in cut.iter().chain(std::iter::once(&bytes.len())) {
+                tap.feed(&bytes[from..to]);
+                from = to;
+            }
+            drop(tap);
+            let lines: Vec<Value> = read_lines(&dir.join(TRACE_FILE)).into_iter().filter(|l| l["kind"] == "sse_out").flat_map(|l| l["lines"].as_array().unwrap().clone()).collect();
+            seen.push(lines);
+            live.close().await;
+            let _ = fs::remove_dir_all(&dir);
+            let _ = fs::remove_dir_all(&live_dir);
+        }
+        let omitted = json!({ "omitted": true, "reason": "line_too_large" });
+        for (i, lines) in seen.iter().enumerate() {
+            assert_eq!(lines.iter().filter(|l| **l == omitted).count(), 1, "cut {i}: the over-limit line is omitted exactly once");
+            assert!(lines.iter().any(|l| l["data"].as_str().is_some_and(|d| d.len() == max - 6)), "cut {i}: a line of exactly the limit is recorded");
+            assert!(!lines.iter().any(|l| l["data"].as_str().is_some_and(|d| d.starts_with("bbbb"))), "cut {i}: no part of the over-limit line is recorded");
+            assert!(lines.contains(&json!({ "data": "before" })) && lines.contains(&json!({ "data": "after" })), "cut {i}: neighbours are recorded");
+        }
     }
 
     #[tokio::test]
