@@ -34,6 +34,7 @@ func wireAPI(c *core) error {
 		Relocator: projectrelocate.Relocator{Store: c.store, Locks: c.rt.BotLock, LocalHome: apiLocalHome},
 		Projects:  projecthooks.Hooks{Store: c.store},
 		Stop:      u, Queued: u, Withdraw: u, Abandon: u, Prompt: u, Starting: u, Drafts: u, Typist: u, Draft: u, Hooks: apiHookSink{events: c.statusLineSubmitter},
+		Agents: apiAgents{c: c}, Recheck: u,
 	}
 	return apicore.Configure(c.api.runtime)
 }
@@ -82,6 +83,15 @@ func (c *core) apiEmit(kind string, payload map[string]any) {
 	if err := c.bus.Emit(context.Background(), kind, payload); err != nil {
 		slog.Warn("api/core event was not published", "kind", kind, "error", err)
 	}
+}
+
+type apiAgents struct{ c *core }
+
+func (a apiAgents) AgentsFresh(ctx context.Context) (ports.AgentsConfig, error) {
+	if r := a.c.rt.ConfigReader; r != nil {
+		return r.AgentsFresh(ctx)
+	}
+	return ports.AgentsConfig{}, apiPortMissing("ConfigReader")
 }
 
 func apiPortMissing(what string) error {
@@ -158,4 +168,7 @@ func (apiUnwired) SendTextRecorded(context.Context, string, string, bool, *strin
 }
 func (apiUnwired) ComposerDraft(context.Context, string) (map[string]any, error) {
 	return nil, apiPortMissing("DraftReader")
+}
+func (apiUnwired) Recheck(context.Context, string) (apicore.RecheckResult, error) {
+	return apicore.RecheckResult{}, apiPortMissing("Rechecker")
 }

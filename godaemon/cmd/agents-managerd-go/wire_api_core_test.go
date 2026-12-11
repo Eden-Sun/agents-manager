@@ -85,6 +85,7 @@ func TestEveryUnwiredAPIPortRefusesWithUnavailable(t *testing.T) {
 		"SendTextRecorded":    {func() error { _, err := u.SendTextRecorded(ctx, "b", "x", true, nil, true); return err }(), "Typist"},
 		"ComposerDraft":       {func() error { _, err := u.ComposerDraft(ctx, "b"); return err }(), "DraftReader"},
 		"Baseline":            {func() error { _, err := u.Baseline(ctx); return err }(), "stateview.BaselineSource"},
+		"Recheck":             {func() error { _, err := u.Recheck(ctx, "b"); return err }(), "Rechecker"},
 		"Sources.Config":      {func() error { _, err := s.Config(ctx); return err }(), "stateview.Sources"},
 		"Sources.Previews":    {func() error { _, err := s.Previews(ctx); return err }(), "stateview.Sources"},
 		"Sources.RunValue":    {func() error { _, err := s.RunValue(ctx, dbBot(), nil, nil); return err }(), "stateview.Sources"},

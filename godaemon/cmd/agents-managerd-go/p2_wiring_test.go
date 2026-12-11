@@ -25,6 +25,7 @@ var p2Groups = map[string][]string{
 		"POST /api/bots/{id}/interrupt",
 		"POST /api/bots/{id}/keys",
 		"POST /api/bots/{id}/prompt",
+		"POST /api/bots/{id}/recheck-status",
 		"POST /api/bots/{id}/restart",
 		"POST /api/bots/{id}/send-queued-now",
 		"POST /api/bots/{id}/start",

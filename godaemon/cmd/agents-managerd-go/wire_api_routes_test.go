@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"log/slog"
 	"net/http"
@@ -12,6 +13,8 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/hookrecv"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports/portstest"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/routes"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/testdb"
 )
@@ -36,6 +39,7 @@ func TestCoreRoutesAnswerNotWiredWhileTheirPortsAreMissing(t *testing.T) {
 	for _, c := range []struct{ method, path, body, what string }{
 		{http.MethodGet, "/api/state", "", "stateview.Sources"},
 		{http.MethodPost, "/api/bots/b1/stop", "{}", "Stopper"},
+		{http.MethodPost, "/api/bots/b1/recheck-status", "", "Rechecker"},
 		{http.MethodPost, "/api/projects", `{"path":` + jsonString(t, t.TempDir()) + `}`, "projects"},
 		{http.MethodPost, "/api/projects", `{"path":"/srv/app","host":"m4p"}`, "projects"},
 	} {
@@ -115,5 +119,20 @@ func TestAStatusLineWithoutAnEventsRuntimeIsLoggedNotSilentlyDropped(t *testing.
 	out := logged.String()
 	if !strings.Contains(out, "level=WARN") || !strings.Contains(out, "statusline hook dropped") || !strings.Contains(out, "bot=b1") {
 		t.Fatalf("want a warning naming the bot, got %q", out)
+	}
+}
+
+func TestTheAPIAgentsReaderUsesTheCoreConfigReaderOnceItIsWired(t *testing.T) {
+	c := shadowCore(t, nil)
+	agents := c.api.runtime.Agents
+	before := c.rt.ConfigReader
+	t.Cleanup(func() { c.rt.ConfigReader = before })
+	c.rt.ConfigReader = nil
+	_, err := agents.AgentsFresh(context.Background())
+	wantPortUnavailable(t, "AgentsFresh before W6", err, "ConfigReader")
+	c.rt.ConfigReader = portstest.NewFakeConfigReader(ports.ConfigSnapshot{Agents: ports.AgentsConfig{UserTimeZone: "Asia/Taipei"}})
+	got, err := agents.AgentsFresh(context.Background())
+	if err != nil || got.UserTimeZone != "Asia/Taipei" {
+		t.Fatalf("a config reader wired after wireAPI must be read when the prompt arrives: %+v %v", got, err)
 	}
 }

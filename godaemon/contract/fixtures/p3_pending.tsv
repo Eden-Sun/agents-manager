@@ -224,7 +224,6 @@ PUT	/api/bots/{id}/role	P3-4n-a #2501
 PATCH	/api/bots/{id}/role	P3-4n-a #2501	
 DELETE	/api/bots/{id}/role	P3-4n-a #2501	
 GET	/api/bots/{id}/recheck-status	P3-4n-b #2502	
-POST	/api/bots/{id}/recheck-status	P3-4n-b #2502	
 PUT	/api/bots/{id}/recheck-status	P3-4n-b #2502	
 PATCH	/api/bots/{id}/recheck-status	P3-4n-b #2502	
 DELETE	/api/bots/{id}/recheck-status	P3-4n-b #2502	
