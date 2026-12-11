@@ -9,6 +9,7 @@ import (
 )
 
 func TestNativeStartAndRetireSQLMatchTheRustSourcesVerbatim(t *testing.T) {
+	t.Parallel()
 	read := func(path string) string {
 		b, err := os.ReadFile(path)
 		if err != nil {

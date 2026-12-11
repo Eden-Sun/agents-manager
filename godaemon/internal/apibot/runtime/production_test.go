@@ -128,6 +128,7 @@ func newProdRigOn(t *testing.T, store *db.CoreStore) *prodRig {
 func (pr *prodRig) ports() *turnPorts { return &turnPorts{p: pr.prod} }
 
 func TestNewProductionRefusesAnyMissingDependency(t *testing.T) {
+	t.Parallel()
 	pr := newProdRig(t)
 	full := pr.prod.d
 	for name, strip := range map[string]func(*ProductionDeps){
@@ -148,6 +149,7 @@ func TestNewProductionRefusesAnyMissingDependency(t *testing.T) {
 }
 
 func TestProductionPlanBuildsTheTurnFromTheDurableRows(t *testing.T) {
+	t.Parallel()
 	pr := newProdRig(t)
 	pr.exec("UPDATE runs SET agent_name='am-api-1' WHERE id='r'")
 	pr.exec("UPDATE turns SET cache_ttl_secs=3600, queue_class='relay' WHERE id='t'")
@@ -183,6 +185,7 @@ func TestProductionPlanBuildsTheTurnFromTheDurableRows(t *testing.T) {
 }
 
 func TestProductionPlanExemptsUserTurnsFromTheHourlyFuseUnlessScheduled(t *testing.T) {
+	t.Parallel()
 	pr := newProdRig(t)
 	plan, err := pr.ports().Plan(context.Background(), key, false)
 	if err != nil || plan.Limits.MaxRequestsPerHour != 0 {
@@ -205,6 +208,7 @@ func TestProductionPlanExemptsUserTurnsFromTheHourlyFuseUnlessScheduled(t *testi
 }
 
 func TestProductionPlanRefusesAnIdentityThatNoLongerMatches(t *testing.T) {
+	t.Parallel()
 	for name, mutate := range map[string]string{
 		"deleted bot":     "UPDATE bots SET deleted_at='2026-01-02T00:00:00.000Z' WHERE id='b'",
 		"cli kind":        "UPDATE bots SET kind='claude' WHERE id='b'",
@@ -226,6 +230,7 @@ func TestProductionPlanRefusesAnIdentityThatNoLongerMatches(t *testing.T) {
 }
 
 func TestProductionPlanFailsClosedWhenADependencyIsUnavailable(t *testing.T) {
+	t.Parallel()
 	for name, breakIt := range map[string]func(*prodRig){
 		"limits disabled": func(pr *prodRig) { pr.env.limits, pr.env.refusal = nil, "api_bot_disabled" },
 		"no tools":        func(pr *prodRig) { pr.env.toolsErr = errors.New("sandbox unavailable") },
@@ -250,6 +255,7 @@ func TestProductionPlanFailsClosedWhenADependencyIsUnavailable(t *testing.T) {
 }
 
 func TestProductionPlanHandsItsToolsToTheCallerOnlyOnSuccess(t *testing.T) {
+	t.Parallel()
 	pr := newProdRig(t)
 	plan, err := pr.ports().Plan(context.Background(), key, false)
 	if err != nil || pr.env.opened != 1 || pr.env.closed.Load() != 0 {
@@ -262,6 +268,7 @@ func TestProductionPlanHandsItsToolsToTheCallerOnlyOnSuccess(t *testing.T) {
 }
 
 func TestProductionSpawnClosesTheToolsWhenTheTurnEnds(t *testing.T) {
+	t.Parallel()
 	pr := newProdRig(t)
 	if err := pr.prod.Spawn(context.Background(), key); err != nil {
 		t.Fatal(err)
@@ -273,6 +280,7 @@ func TestProductionSpawnClosesTheToolsWhenTheTurnEnds(t *testing.T) {
 }
 
 func TestProductionSpawnClosesTheToolsWhenItFailsAfterPlanning(t *testing.T) {
+	t.Parallel()
 	pr := newProdRig(t)
 	pr.exec("UPDATE bots SET kind='openai-api', model='gpt-6.2-sol' WHERE id='b'")
 	pr.attach(`[{"id":"a1","name":"x.png","mime":"image/png","size":3,"path":"/x.png"}]`)
@@ -289,6 +297,7 @@ func (pr *prodRig) attach(json string) {
 }
 
 func TestProductionPlanReadsAttachmentsForClaudeAndOnlyCountsThemForOpenAI(t *testing.T) {
+	t.Parallel()
 	two := `[{"id":"a1","name":"x.png","mime":"image/png","size":3,"path":"/x.png"},{"id":"a2","name":"y.png","mime":"image/png","size":3,"path":"/y.png"}]`
 	pr := newProdRig(t)
 	pr.attach(two)
@@ -320,6 +329,7 @@ func TestProductionPlanReadsAttachmentsForClaudeAndOnlyCountsThemForOpenAI(t *te
 }
 
 func TestProductionPlanPrefersTheRuntimePolicyOverTheConfiguredWebTools(t *testing.T) {
+	t.Parallel()
 	pr := newProdRig(t)
 	pr.env.search, pr.env.fetch = true, false
 	pr.exec(`UPDATE bots SET runtime_override_json='{"web_search":false,"web_fetch":true}' WHERE id='b'`)
@@ -345,6 +355,7 @@ func TestProductionPlanPrefersTheRuntimePolicyOverTheConfiguredWebTools(t *testi
 }
 
 func TestProductionSameConversationAcceptsAPendingDeliveryOnlyForANativeTurn(t *testing.T) {
+	t.Parallel()
 	pr := newProdRig(t)
 	pr.exec("UPDATE turns SET status='completed' WHERE id='t'")
 	pr.turn("t2", "in_flight", "pending")
@@ -364,6 +375,7 @@ func TestProductionSameConversationAcceptsAPendingDeliveryOnlyForANativeTurn(t *
 }
 
 func TestProductionExistingSessionOwnerReportsTheLiveSessionRow(t *testing.T) {
+	t.Parallel()
 	pr := newProdRig(t)
 	tp := pr.ports()
 	if run, exists, err := tp.ExistingSessionOwner(context.Background(), "b"); err != nil || exists || run != "" {
@@ -380,6 +392,7 @@ func TestProductionExistingSessionOwnerReportsTheLiveSessionRow(t *testing.T) {
 }
 
 func TestProductionAdmitNativeDeliveryCommitsOnlyThePlannedPendingTurn(t *testing.T) {
+	t.Parallel()
 	pr := newProdRig(t)
 	pr.exec("UPDATE turns SET delivery='pending' WHERE id='t'")
 	tp := pr.ports()
@@ -406,6 +419,7 @@ func TestProductionAdmitNativeDeliveryCommitsOnlyThePlannedPendingTurn(t *testin
 }
 
 func TestProductionAdmitNativeDeliveryRollsBackDuringShutdown(t *testing.T) {
+	t.Parallel()
 	pr := newProdRig(t)
 	pr.exec("UPDATE turns SET delivery='pending' WHERE id='t'")
 	tp := pr.ports()
@@ -422,6 +436,7 @@ func TestProductionAdmitNativeDeliveryRollsBackDuringShutdown(t *testing.T) {
 }
 
 func TestProductionFailPendingTurnRecordsTheProviderReasonAndEmitsOnce(t *testing.T) {
+	t.Parallel()
 	pr := newProdRig(t)
 	pr.exec("UPDATE turns SET delivery='pending' WHERE id='t'")
 	tp := pr.ports()
@@ -440,6 +455,7 @@ func TestProductionFailPendingTurnRecordsTheProviderReasonAndEmitsOnce(t *testin
 }
 
 func TestProductionVerifyProofRechecksTheDurableReceiptAndRevision(t *testing.T) {
+	t.Parallel()
 	pr := newProdRig(t)
 	prov := &spawnProvider{replies: []core.Response{answer("the answer")}}
 	if err := pr.rt.Spawn(context.Background(), newSpawnPorts(pr.rig, prov), key); err != nil {
@@ -461,6 +477,7 @@ func TestProductionVerifyProofRechecksTheDurableReceiptAndRevision(t *testing.T)
 }
 
 func TestProductionProgressSinkBroadcastsTurnProgress(t *testing.T) {
+	t.Parallel()
 	pr := newProdRig(t)
 	pr.ports().Progress()(map[string]any{"bot_id": "b", "turn_id": "t", "revision": 1})
 	events := pr.sink.EventsSnapshot()
@@ -470,6 +487,7 @@ func TestProductionProgressSinkBroadcastsTurnProgress(t *testing.T) {
 }
 
 func TestProductionSpawnIsRefusedUntilStartupRecoveryIsReady(t *testing.T) {
+	t.Parallel()
 	pr := newProdRig(t)
 	pr.rt.gate.state.Store(gatePending)
 	if err := pr.prod.Spawn(context.Background(), key); !errors.Is(err, stop.APIUpstream) {
@@ -484,6 +502,7 @@ func TestProductionSpawnIsRefusedUntilStartupRecoveryIsReady(t *testing.T) {
 }
 
 func TestProductionSpawnInstallsARunnerThatFailsClosedWithoutANetwork(t *testing.T) {
+	t.Parallel()
 	pr := newProdRig(t)
 	if err := pr.prod.Spawn(context.Background(), key); err != nil {
 		t.Fatal(err)
@@ -498,6 +517,7 @@ func TestProductionSpawnInstallsARunnerThatFailsClosedWithoutANetwork(t *testing
 }
 
 func TestProductionSQLAndPromptMatchTheRustSourcesVerbatim(t *testing.T) {
+	t.Parallel()
 	read := func(path string) string {
 		b, err := os.ReadFile(path)
 		if err != nil {

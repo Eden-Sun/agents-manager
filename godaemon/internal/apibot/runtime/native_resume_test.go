@@ -44,6 +44,7 @@ func (g *rig) mustRefuse(want ResumeProofKind, label string) ResumeProofError {
 }
 
 func TestResumeProofRequiresAppliedAndSettledCheckpointInBothModes(t *testing.T) {
+	t.Parallel()
 	g := resumeRig(t)
 	cur, err := g.proveOn(nil)
 	if err != nil || cur.Identity.SessionID != "s" || cur.Identity.RunID != "r" || cur.Identity.TurnID != "t" || cur.Revision != 1 {
@@ -89,6 +90,7 @@ func TestResumeProofRequiresAppliedAndSettledCheckpointInBothModes(t *testing.T)
 }
 
 func TestResumeProofNamesExpiredAndOversizedSessions(t *testing.T) {
+	t.Parallel()
 	g := resumeRig(t)
 	g.exec("UPDATE api_bot_sessions SET expires_at='2020-01-01T00:00:00+00:00'")
 	g.mustRefuse(ResumeSessionExpired, "expired")
@@ -101,6 +103,7 @@ func TestResumeProofNamesExpiredAndOversizedSessions(t *testing.T) {
 }
 
 func TestResumeProofRefusesAnotherProvidersCheckpoint(t *testing.T) {
+	t.Parallel()
 	g := resumeRig(t)
 	g.exec("UPDATE bots SET kind='openai-api'")
 	g.mustRefuse(ResumeUnconfirmed, "anthropic checkpoint on an openai bot")

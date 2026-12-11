@@ -32,6 +32,7 @@ func mustOmit(t *testing.T, prompt string, gone ...string) {
 }
 
 func TestAPIBotPromptContainsSandboxAndOmitsCLIRules(t *testing.T) {
+	t.Parallel()
 	prompt := ComposeSystemPrompt(promptBot(ptr("你是一位專業的程式碼審查專家。")), "claude-api-opus", "/home/u/proj/", nil, ptr("# 專案說明\n這是測試專案。"))
 	mustContain(t, prompt, "str_replace_based_edit_tool", "每次呼叫", "可以連網", "`/etc` 只唯讀掛入", "自動 compact", "/workspace", "HOME=/tmp",
 		"不能開子 agent", "沒有 herdr", "沒有 agent-browser", "沒有 outbox", "fork/resume", "名稱是 `claude-api-opus`", "以本段為準",
@@ -40,6 +41,7 @@ func TestAPIBotPromptContainsSandboxAndOmitsCLIRules(t *testing.T) {
 }
 
 func TestAPIBotPromptWithoutOptionalFields(t *testing.T) {
+	t.Parallel()
 	prompt := ComposeSystemPrompt(promptBot(nil), "api-worker", "/srv/p", nil, nil)
 	mustContain(t, prompt, "名稱是 `api-worker`", "/workspace", "str_replace_based_edit_tool", "可以連網", "`/etc` 只唯讀掛入", "自動 compact")
 	blank := ComposeSystemPrompt(promptBot(ptr("  ")), "api-worker", "/srv/p", nil, ptr("\n"))
@@ -49,6 +51,7 @@ func TestAPIBotPromptWithoutOptionalFields(t *testing.T) {
 }
 
 func TestRemotePromptDescribesAnUnsandboxedSSHAccountAndDropsBwrapFacts(t *testing.T) {
+	t.Parallel()
 	bot := promptBot(ptr("你是遠端助手。"))
 	prompt := ComposeSystemPrompt(bot, "api-remote", "/Users/u/proj/", ptr("mac_builder"), ptr("# 專案說明"))
 	mustContain(t, prompt, "主機 `mac_builder`", "沒有沙箱", "cwd 是專案目錄 `/Users/u/proj`", "`/workspace` 也代表它", "每次呼叫獨立", "`&&` 串接", "可以連網",

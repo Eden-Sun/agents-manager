@@ -461,6 +461,7 @@ func TestR2HistoryIdentityAndMixedPendingPreserveSession(t *testing.T) {
 }
 
 func TestRetentionScanReasonsAndStepsMatchRust(t *testing.T) {
+	t.Parallel()
 	raw, err := os.ReadFile("../../../../daemon/src/api_bot/retention.rs")
 	if err != nil {
 		t.Fatal(err)
