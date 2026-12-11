@@ -235,18 +235,39 @@ func commitWrite(ctx context.Context, db *sql.DB, fn func(*sql.Tx) error) error 
 	return nil
 }
 
+var errBudgetFired = errors.New("write tx budget fired")
+
 func txContext(ctx context.Context, budget time.Duration) (context.Context, context.CancelFunc) {
 	if budget > 0 {
-		return context.WithTimeout(ctx, budget)
+		return context.WithTimeoutCause(ctx, budget, errBudgetFired)
 	}
 	return context.WithCancel(ctx)
 }
 
-func budgetErr(ctx, txctx context.Context, err error) error {
-	if ctx.Err() == nil && errors.Is(txctx.Err(), context.DeadlineExceeded) {
-		return fmt.Errorf("%w: %w（交易內錯誤：%v）", ErrWriteTxBudget, txctx.Err(), err)
+type budgetError struct {
+	inner  error
+	driver *sqlite.Error
+}
+
+func (e *budgetError) Error() string {
+	return fmt.Sprintf("%v: %v（交易內錯誤：%v）", ErrWriteTxBudget, context.DeadlineExceeded, e.inner)
+}
+
+func (e *budgetError) Unwrap() []error {
+	out := []error{ErrWriteTxBudget, context.DeadlineExceeded}
+	if e.driver != nil {
+		out = append(out, e.driver)
 	}
-	return err
+	return out
+}
+
+func budgetErr(_, txctx context.Context, err error) error {
+	if !errors.Is(context.Cause(txctx), errBudgetFired) {
+		return err
+	}
+	be := &budgetError{inner: err}
+	errors.As(err, &be.driver)
+	return be
 }
 
 func SQLiteExtendedCode(err error) int {

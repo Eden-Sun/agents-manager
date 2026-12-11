@@ -230,3 +230,75 @@ type driverConnector struct{ d driver.Driver }
 func connectorFor(d driver.Driver) driver.Connector                    { return driverConnector{d} }
 func (c driverConnector) Connect(context.Context) (driver.Conn, error) { return c.d.Open("") }
 func (c driverConnector) Driver() driver.Driver                        { return c.d }
+
+func TestAParentCancelledAfterTheBudgetsAutoRollbackStillHidesTheSentinel(t *testing.T) {
+	t.Parallel()
+	drv := &rollbackFailDriver{entered: make(chan struct{})}
+	fake := sql.OpenDB(connectorFor(drv))
+	t.Cleanup(func() { fake.Close() })
+	deferred := errors.New("api retention deferred")
+	parent, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	err := WithWriteTx(WithWriteTxBudget(parent, 50*time.Millisecond), fake, func(*sql.Tx) error {
+		select {
+		case <-drv.entered:
+		case <-time.After(5 * time.Second):
+			t.Error("database/sql never rolled back at the deadline")
+		}
+		cancel()
+		return deferred
+	})
+	if errors.Is(err, deferred) || !errors.Is(err, ErrWriteTxBudget) {
+		t.Fatal("the budget fired first, so the unconfirmed rollback stays a budget error:", err)
+	}
+}
+
+func TestAParentThatEndsBeforeTheBudgetKeepsItsOwnClassification(t *testing.T) {
+	t.Parallel()
+	rw := openRWForTest(t, makeDataDir(t, schemaguard.PinnedVersion))
+	deferred := errors.New("deferred")
+	cancelled, cancel := context.WithCancel(context.Background())
+	err := WithWriteTx(WithWriteTxBudget(cancelled, time.Hour), rw, func(*sql.Tx) error {
+		cancel()
+		return deferred
+	})
+	if err != deferred {
+		t.Fatal("a parent cancel is not a budget error:", err)
+	}
+	short, stop := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	defer stop()
+	err = WithWriteTx(WithWriteTxBudget(short, time.Hour), rw, func(*sql.Tx) error {
+		<-short.Done()
+		return deferred
+	})
+	if err != deferred || errors.Is(err, ErrWriteTxBudget) {
+		t.Fatal("the parent's own deadline is not the write budget:", err)
+	}
+}
+
+func TestABudgetErrorKeepsTheSQLiteCodeButNotTheSentinel(t *testing.T) {
+	t.Parallel()
+	rw := openRWForTest(t, makeDataDir(t, schemaguard.PinnedVersion))
+	if _, err := rw.Exec("INSERT INTO quota_cache (key, quota_json, updated_at) VALUES ('tx-dup', '{}', 't')"); err != nil {
+		t.Fatal(err)
+	}
+	deferred := errors.New("deferred")
+	ctx := WithWriteTxBudget(context.Background(), 20*time.Millisecond)
+	err := WithWriteTx(ctx, rw, func(tx *sql.Tx) error {
+		_, err := tx.Exec("INSERT INTO quota_cache (key, quota_json, updated_at) VALUES ('tx-dup', '{}', 't')")
+		if err == nil {
+			t.Error("duplicate key accepted")
+		}
+		time.Sleep(80 * time.Millisecond)
+		return fmt.Errorf("%w: %w", deferred, err)
+	})
+	if !errors.Is(err, ErrWriteTxBudget) || !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatal(err)
+	}
+	if c := SQLiteExtendedCode(err); c != 1555 && c != 2067 {
+		t.Fatal("the driver's constraint code survives the budget wrapper:", c, err)
+	}
+	if errors.Is(err, deferred) {
+		t.Fatal("but the transaction's own sentinel does not:", err)
+	}
+}

@@ -537,3 +537,19 @@ func TestTheTidyUpClosesAnEmptyTabAndOnlyAnEmptyOne(t *testing.T) {
 		t.Fatal("busy tab still kept")
 	}
 }
+
+func TestARunInsertThatHitsTheActiveRunIndexAndOverrunsTheBudgetIsStillAConflict(t *testing.T) {
+	e := newEnv(t, `
+CREATE TABLE slow_rows (n INTEGER);
+WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM c WHERE x<2000) INSERT INTO slow_rows SELECT x FROM c;
+CREATE TRIGGER slow_run_insert BEFORE INSERT ON runs WHEN NEW.id <> 'rival' BEGIN SELECT count(*) FROM slow_rows a, slow_rows b; END;`)
+	bot := e.bot("overrun", "claude")
+	e.sw.beforeInsert = func() {
+		e.exec("INSERT INTO runs (id, bot_id, state, agent_status, started_at) VALUES ('rival', ?, 'running', 'idle', 't')", bot.ID)
+	}
+	ctx := db.WithWriteTxBudget(context.Background(), 10*time.Millisecond)
+	_, err := e.svc.StartBot(ctx, bot.ID)
+	if lcKind(err) != ports.LcConflict || lcBody(err)["run_id"] != "rival" {
+		t.Fatal("the unique-index conflict is still visible through the budget error (Rust has no budget and returns 409):", err)
+	}
+}

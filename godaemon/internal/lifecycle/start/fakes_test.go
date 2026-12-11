@@ -257,21 +257,22 @@ func (h *fakeHerdr) occupy(name, pane, terminal, kind, session string) {
 }
 
 type startWorld struct {
-	herdr       *fakeHerdr
-	identities  map[string]*ports.IdentityInfo
-	loggedOut   map[string]bool
-	recheck     map[string]*bool
-	onboarded   []string
-	stdout      string
-	flags       StartFlags
-	launchErr   error
-	pretrusted  []string
-	afterStart  func(runID string)
-	nudgeArmed  []string
-	priorBusy   *string
-	detectCalls int
-	detectErr   error
-	afterDetect map[string]*ports.IdentityInfo
+	beforeInsert func()
+	herdr        *fakeHerdr
+	identities   map[string]*ports.IdentityInfo
+	loggedOut    map[string]bool
+	recheck      map[string]*bool
+	onboarded    []string
+	stdout       string
+	flags        StartFlags
+	launchErr    error
+	pretrusted   []string
+	afterStart   func(runID string)
+	nudgeArmed   []string
+	priorBusy    *string
+	detectCalls  int
+	detectErr    error
+	afterDetect  map[string]*ports.IdentityInfo
 }
 
 func (w *world) Fence(_ context.Context, host string) (*ports.HostFence, error) {
@@ -349,7 +350,13 @@ func (w *world) StageLocal(context.Context, string, string, string) string { ret
 func (w *world) HasClaudeShape(string) bool                                { return true }
 func (w *world) RewindAnchor(context.Context, string)                      {}
 
-func (w *world) PriorRunEndedBusy(context.Context, db.Bot, bool) *string { return w.sw.priorBusy }
+func (w *world) PriorRunEndedBusy(context.Context, db.Bot, bool) *string {
+	if hook := w.sw.beforeInsert; hook != nil {
+		w.sw.beforeInsert = nil
+		hook()
+	}
+	return w.sw.priorBusy
+}
 func (w *world) BusyBeforeRestart(context.Context, db.Bot, bool) *string { return nil }
 func (w *world) Arm(_ context.Context, _ db.Bot, runID, busy string) {
 	w.sw.nudgeArmed = append(w.sw.nudgeArmed, runID+":"+busy)

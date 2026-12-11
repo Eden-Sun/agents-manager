@@ -54,6 +54,7 @@ type fakes struct {
 	turns    []string
 	messages []string
 	queued   []string
+	overrun  bool
 }
 
 func (f *fakes) ArmAfterOwedWrite(_ context.Context, run ports.RunID, _ ports.BotID, turn ports.TurnID) {
@@ -64,9 +65,16 @@ func (f *fakes) ArmAfterOwedWrite(_ context.Context, run ports.RunID, _ ports.Bo
 func (f *fakes) requeue(ctx context.Context, call string, turn ports.TurnID) error {
 	f.mu.Lock()
 	f.queued = append(f.queued, call+":"+turn)
+	overrun := f.overrun
 	f.mu.Unlock()
+	if overrun {
+		ctx = db.WithWriteTxBudget(ctx, 20*time.Millisecond)
+	}
 	return f.store.Write(ctx, func(q db.CoreConn) error {
 		_, err := q.ExecContext(ctx, "UPDATE turns SET status='queued', run_id=NULL WHERE id=? AND status='in_flight'", turn)
+		if err != nil && overrun {
+			time.Sleep(80 * time.Millisecond)
+		}
 		return err
 	})
 }
@@ -464,6 +472,24 @@ func TestAPutBackWhoseQueueSlotWasTakenClosesTheTurnAsFailedInsteadOfRetryingFor
 	eq(t, notes[0], SlotTakenNote)
 	eq(t, e.s.Owes("b"), 0, "帳清掉")
 	eq(t, e.turn(t, "p2").Status, "queued", "後來那則留在佇列")
+}
+
+func TestATakenQueueSlotThatAlsoOverranTheWriteBudgetStillClosesAsFailed(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	e.exec(t, "UPDATE turns SET queue_class='relay' WHERE id='t'")
+	e.exec(t, "INSERT INTO refuse_requeue_on VALUES (1)")
+	eq(t, e.s.PutBack(testCtx, "b", "c", "t", "login", "wait") != nil, true)
+	e.exec(t, "INSERT INTO turns (id, conversation_id, origin, status, delivery, client_request_id, prompt_text, queue_class, created_at) VALUES ('p2','c','web','queued','pending','crid-p2','P2','relay','t')")
+	e.exec(t, "DELETE FROM refuse_requeue_on")
+	e.f.mu.Lock()
+	e.f.overrun = true
+	e.f.mu.Unlock()
+	eq(t, e.s.SettleLocked(testCtx, "b"), error(nil), "唯一鍵衝突與預算逾時同時發生：照 Rust 看錯誤碼收成 failed")
+	tr := e.turn(t, "t")
+	eq(t, tr.Status+"|"+tr.Delivery, "failed|failed")
+	eq(t, e.notes(t, "t")[0], SlotTakenNote)
+	eq(t, e.s.Owes("b"), 0)
 }
 
 func TestAReleasedClaimIsWrittenAndLeavesNoDebt(t *testing.T) {
